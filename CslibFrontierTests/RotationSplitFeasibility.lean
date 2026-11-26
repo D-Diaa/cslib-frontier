@@ -89,6 +89,12 @@ example : ∃ d, nextCandidate input 0 [0] = some d ∧ d ∈ remaining input 0 
     ⟨rotation, hgenus, hrealizes, hsingleton⟩
   exact ⟨d, hd, hm⟩
 
+-- Recover the complete rotations, including the isolated vertex's empty word.
+example : ∃ c, recover input = some c ∧
+    RotationCertificate.verifyGenusZero input.graph c = true := by
+  obtain ⟨c, hc⟩ := (recover_exists_iff input).mpr ⟨hvalid, rotation, hgenus, hrealizes⟩
+  exact ⟨c, hc, (recover_sound hc).1⟩
+
 -- Moving the entire fiber retains old vertex 0 as the connector's singleton cycle.
 example : fiber (split input 0 [0, 1, 2, 4]).graph 0 = [7] := rfl
 

@@ -250,6 +250,39 @@ theorem Consecutive.exists_append {I : FixedRotationInput} {r : RotationSystem I
     rw [hae, hi', List.getD_append_right _ _ _ _ (le_refl _), Nat.sub_self]
     rfl
 
+/-- A consecutive block that enumerates its vertex fiber also has the prescribed closing step. -/
+theorem Consecutive.index_rotate_eq_nextInWord {I : FixedRotationInput}
+    {r : RotationSystem I.graph} {v : ℕ} {word : List ℕ}
+    (h : Consecutive r word) (hnd : word.Nodup)
+    (hwords : ∀ d, d ∈ word ↔ d ∈ fiber I.graph v)
+    (i : ℕ) (hi : i < word.length) (d : Dart I.graph) (hd : d.index = word.getD i 0) :
+    (r.rotate d).index = nextInWord word i := by
+  by_cases hnext : i + 1 < word.length
+  · simpa only [nextInWord, ite_eq_left hnext] using h i hnext d hd
+  let hb := fun a ha => (hwords a).mp ha
+  let L := blockDarts word hb
+  have hn : word ≠ [] := List.ne_nil_of_length_pos (Nat.zero_lt_of_lt hi)
+  have hspec := blockDarts_spec hn hnd hb
+  have hpos : 0 < L.length := hspec.2.1
+  have hlen : L.length = word.length := hspec.1
+  have hlast : L.length - 1 < L.length := Nat.sub_lt hpos (by decide)
+  let a := L[L.length - 1]'hlast
+  have hai : a.index = word.getD i 0 := by
+    have he : L.length - 1 = i := by omega
+    rw [← he]
+    exact get_blockDarts_index word hb _ hlast
+  have hda : d = a := (Dart.indexEquiv I.graph).injective (Fin.ext (hd.trans hai.symm))
+  have hav : a.vertex = v := vertex_blockDarts word hb (List.getElem_mem hlast)
+  have hr : (r.rotate a).vertex = v := (r.vertex_rotate a).trans hav
+  have hm : r.rotate a ∈ L := (mem_blockDarts word hb _).mpr
+    ((hwords _).mpr (hr ▸ index_mem_fiber _))
+  have hc := (block_boundary r.rotate L hpos hspec.2.2
+    (successive_blockDarts word hb r h)).2.mp hm
+  have hclose : r.rotate a = L[0]'hpos :=
+    (congrArg r.rotate hc.symm).trans (r.rotate.apply_symm_apply _)
+  rw [hda, hclose, nextInWord, ite_eq_right hnext]
+  exact get_blockDarts_index word hb _ hpos
+
 private def cutPermutation {α : Type} [DecidableEq α] (f : Perm α)
     (first last : α) : Perm (Option (Option α)) :=
   insertAfter (insertAfter f last)
