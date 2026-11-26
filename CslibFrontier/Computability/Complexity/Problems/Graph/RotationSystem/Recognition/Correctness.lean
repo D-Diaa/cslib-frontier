@@ -7,10 +7,12 @@ Authors: Erik Demaine, OpenAI
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.Parity
+public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.Recovery
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.HananiTutte
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.EmbeddingNecessity
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.ReferenceMovePerturbation
+import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.RecoveryInvariants
+import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.SplitFeasibility
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.SubdivisionContraction
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Realization.Equivalence
 import Mathlib.Data.List.GetD
@@ -176,5 +178,42 @@ theorem query_eq_true_iff_feasible (I : FixedRotationInput) :
       fun w hw => hI.1 ▸ List.mem_range.mpr (hI.2.1 w hw)
     obtain ⟨D, hD, hR⟩ := r.exists_polygonalDrawing hdecl hr
     exact query_eq_true_of_rotation_embedding hI hD hR hfixed
+
+/-- At a free vertex, a nonempty extendible prefix with darts still available admits a
+successful native append query. The candidate selected by the scan again extends to a
+genus-zero rotation satisfying all previously prescribed vertex orders. -/
+theorem nextCandidate_exists_of_consecutive {I : FixedRotationInput} (hI : Valid I)
+    {v : ℕ} (hv : v < I.graph.vertices.length) (hfree : I.orders.getD v none = none)
+    {block : List ℕ} (hne : block ≠ []) (hnd : block.Nodup)
+    (hb : ∀ d ∈ block, d ∈ fiber I.graph v) (hremaining : ∃ d, d ∈ remaining I v block)
+    (h : ∃ r : RotationSystem I.graph, r.NumericalGenusZero ∧ Realizes I r ∧ Consecutive r block) :
+    ∃ d, nextCandidate I v block = some d ∧ d ∈ remaining I v block ∧
+      ∃ r : RotationSystem I.graph, r.NumericalGenusZero ∧
+        Realizes I r ∧ Consecutive r (block ++ [d]) := by
+  obtain ⟨r, hr, hR, hcon⟩ := h
+  obtain ⟨e, he⟩ := hremaining
+  obtain ⟨d, hd, hnew, hc⟩ := hcon.exists_append hne hnd hb ⟨e, mem_remaining.mp he⟩
+  have append_mem {a : ℕ} (ha : a ∈ remaining I v block) :
+      ∀ q ∈ block ++ [a], q ∈ fiber I.graph v := by
+    intro q hq
+    rcases List.mem_append.mp hq with hq | hq
+    · exact hb q hq
+    · exact (List.mem_singleton.mp hq).symm ▸ (mem_remaining.mp ha).1
+  have append_nodup {a : ℕ} (ha : a ∈ remaining I v block) : (block ++ [a]).Nodup := by
+    simpa using hnd.concat (mem_remaining.mp ha).2
+  have append_nonempty (a : ℕ) : block ++ [a] ≠ [] := by simp
+  have hmem : d ∈ remaining I v block := mem_remaining.mpr ⟨hd, hnew⟩
+  have hquery : query (split I v (block ++ [d])) = true :=
+    (query_eq_true_iff_feasible _).mpr
+      ⟨valid_split hI hv hfree (append_nodup hmem) (append_mem hmem),
+        (feasible_split_iff hI hv hfree (append_nonempty d) (append_nodup hmem)
+          (append_mem hmem)).mpr ⟨r, hr, hR, hc⟩⟩
+  cases ha : nextCandidate I v block with
+  | none => exact (List.find?_eq_none.mp ha d hmem hquery).elim
+  | some a =>
+    obtain ⟨haMem, haQuery⟩ := nextCandidate_some ha
+    exact ⟨a, rfl, haMem,
+      (feasible_split_iff hI hv hfree (append_nonempty a) (append_nodup haMem)
+        (append_mem haMem)).mp ((query_eq_true_iff_feasible _).mp haQuery).2⟩
 
 end Cslib.Complexity.Graph.RotationRecognition

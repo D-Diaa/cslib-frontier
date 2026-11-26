@@ -194,6 +194,62 @@ private theorem successive_blockDarts {I : FixedRotationInput} {v : ℕ} (block 
   exact (hc i (by omega) _ (get_blockDarts_index block hb i (by omega))).trans
     (get_blockDarts_index block hb (i + 1) hi).symm
 
+/-- An incomplete nonempty consecutive block in a vertex rotation can be extended by
+the successor of its last dart. If that successor returned to the block, the block
+would be closed under rotation and would contain the whole vertex cycle. -/
+theorem Consecutive.exists_append {I : FixedRotationInput} {r : RotationSystem I.graph}
+    {v : ℕ} {block : List ℕ} (h : Consecutive r block) (hne : block ≠ [])
+    (hnd : block.Nodup) (hb : ∀ d ∈ block, d ∈ fiber I.graph v)
+    (hmissing : ∃ d ∈ fiber I.graph v, d ∉ block) :
+    ∃ d ∈ fiber I.graph v, d ∉ block ∧ Consecutive r (block ++ [d]) := by
+  let L := blockDarts block hb
+  obtain ⟨hlen, hpos, hnodup⟩ := blockDarts_spec hne hnd hb
+  let first := L[0]'hpos
+  have hl : L.length - 1 < L.length := Nat.sub_lt hpos (by decide)
+  let last := L[L.length - 1]'hl
+  let next := r.rotate last
+  have hlast : last ∈ L := List.getElem_mem hl
+  have hvertex : next.vertex = v :=
+    (r.vertex_rotate last).trans (vertex_blockDarts block hb hlast)
+  have hstep := successive_blockDarts block hb r h
+  refine ⟨next.index, hvertex ▸ index_mem_fiber next, ?_, ?_⟩
+  · intro hinside
+    have hn : next ∈ L := (mem_blockDarts block hb next).mpr hinside
+    have hclosed (d : Dart I.graph) (hd : d ∈ L) : r.rotate d ∈ L := by
+      by_cases he : d = last
+      · rw [he]
+        exact hn
+      · exact (mem_successor_block r.rotate L hpos hnodup hstep d).mpr (.inr ⟨hd, he⟩)
+    obtain ⟨d, hdf, hdb⟩ := hmissing
+    let a := (Dart.indexEquiv I.graph).symm ⟨d, (mem_fiber.mp hdf).1⟩
+    have ha : a.index = d := congrArg Fin.val ((Dart.indexEquiv I.graph).apply_symm_apply _)
+    have hav : a.vertex = v := by rw [← Dart.vertex_index, ha]; exact (mem_fiber.mp hdf).2
+    have hfirst : first ∈ L := List.getElem_mem hpos
+    have hfirstv := vertex_blockDarts block hb hfirst
+    have horbit (i : ℕ) : (r.rotate ^ i) first ∈ L := by
+      induction i with
+      | zero => exact hfirst
+      | succ i ih => rw [pow_succ', Equiv.Perm.mul_apply]; exact hclosed _ ih
+    obtain ⟨i, hi⟩ := ((r.sameCycle_iff _ _).mpr (hfirstv.trans hav.symm)).exists_nat_pow_eq
+    exact hdb (ha ▸ (mem_blockDarts block hb a).mp (hi ▸ horbit i))
+  · intro i hi a ha
+    simp only [List.length_append, List.length_singleton] at hi
+    have hindex : i < block.length := by omega
+    rw [List.getD_append _ _ _ _ hindex] at ha
+    by_cases hnext : i + 1 < block.length
+    · rw [List.getD_append _ _ _ _ hnext]
+      exact h i hnext a ha
+    have hlastIndex : i = L.length - 1 := by
+      rw [show L.length = block.length from hlen]
+      omega
+    have hlastGet : last.index = block.getD i 0 := by
+      rw [hlastIndex]
+      exact get_blockDarts_index block hb _ hl
+    have hae : a = last := (Dart.indexEquiv I.graph).injective (Fin.ext (ha.trans hlastGet.symm))
+    have hi' : i + 1 = block.length := by omega
+    rw [hae, hi', List.getD_append_right _ _ _ _ (le_refl _), Nat.sub_self]
+    rfl
+
 private def cutPermutation {α : Type} [DecidableEq α] (f : Perm α)
     (first last : α) : Perm (Option (Option α)) :=
   insertAfter (insertAfter f last)
