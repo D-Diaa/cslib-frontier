@@ -8,8 +8,8 @@ module
 -- upstream: local-only (ordinary-import regular-contact regression)
 
 import CslibFrontier.Computability.Complexity.Problems.Graph.ClosedPassages.Polygonal
-import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.SeparatorSide
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Rotation
+import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.SeparatorSide
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Star
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Subdrawing
 import CslibFrontier.Computability.Complexity.Problems.Graph.CutComponent
@@ -101,7 +101,7 @@ private abbrev splitStar : Cslib.Complexity.Graph :=
 
 private abbrev splitLabels := Function.update (id : ℕ → ℕ) 5 4
 
-private theorem star_even (n : ℕ) : (D n).EvenCrossings (fun v => v = n) := by
+private theorem star_even (n : ℕ) (marked : ℕ → Prop) : (D n).EvenCrossings marked := by
   intro e f hef _
   classical
   change (Route.line ⟨(e.val : ℝ) + 1, 1⟩ 0).intersectionParity
@@ -111,106 +111,6 @@ private theorem star_even (n : ℕ) : (D n).EvenCrossings (fun v => v = n) := by
   rintro ⟨z, hz, hz'⟩
   exact open_disjoint (n := n) ⟨e, (0 : Fin 1)⟩ ⟨f, (0 : Fin 1)⟩
     (fun h => hef (congrArg Sigma.fst h)) hz hz'
-
--- The second spoke is traversed in reverse, and the third is retained.
-example :
-    let i : Fin (starGraph 3).edges.length := ⟨0, by decide⟩
-    let j : Fin (starGraph 3).edges.length := ⟨1, by decide⟩
-    let k : Fin (starGraph 3).edges.length := ⟨2, by decide⟩
-    let p := (D 3).dartSequenceRoute (n := 1) (fun a => if a = 0 then (i, false) else (j, true))
-    ∃ q : Route, q.IsSimple ∧ q.start = p.start ∧ q.finish = p.finish ∧
-      q.intersectionParity ((D 3).route k) = p.intersectionParity ((D 3).route k) := by
-  intro i j k p
-  let path : Fin (1 + 1) → Dart (starGraph 3) := fun a =>
-    if a = 0 then (i, false) else (j, true)
-  let site : Fin (1 + 1 + 1) → ℕ := fun a => if a = 0 then 0 else if a = 1 then 3 else 1
-  have hedges : Function.Injective fun a => (path a).1 := by
-    unfold Function.Injective
-    decide
-  have hsite : Function.Injective site := by
-    unfold Function.Injective
-    decide
-  have hfrom : ∀ a, (path a).vertex = site a.castSucc := by decide
-  have hto : ∀ a, (path a).reverse.vertex = site a.succ := by decide
-  have hkeep : ∀ a, (path a).1 ∉ ({k} : Finset _) := by decide
-  obtain ⟨q, hq, _, hstart, hfinish, _, hcontacts⟩ :=
-    (regular 3).exists_dartSequenceRoute_replacement path hedges site hsite hfrom hto {k} hkeep
-  refine ⟨q, hq, hstart, hfinish, hcontacts.parity_eq ((D 3).route k) ?_⟩
-  intro z hz
-  exact Or.inr (Set.mem_iUnion.mpr ⟨⟨k, Finset.mem_singleton_self k⟩, hz⟩)
-
--- The reversed first spoke becomes a marker incident with the retained spoke at the marked center.
-example : ∃ A : PolygonalDrawing ⟨[0, 1, 2], [(2, 0), (1, 2)]⟩,
-    (A.route 0).IsSimple ∧ A.HasRegularContacts ∧
-      (A.route 0).intersectionParity (A.route 1) = false := by
-  let H : Cslib.Complexity.Graph := ⟨[0, 1, 2], [(1, 2)]⟩
-  let k : Fin (starGraph 2).edges.length := ⟨1, by decide⟩
-  let edges : Fin H.edges.length ↪ Fin (starGraph 2).edges.length :=
-    ⟨fun _ => k, fun x y _ => (Fin.fin_one_eq_zero x).trans (Fin.fin_one_eq_zero y).symm⟩
-  let path : Fin (0 + 1) → Dart (starGraph 2) := fun _ => (⟨0, by decide⟩, true)
-  let site : Fin (0 + 1 + 1) → ℕ := fun i => if i = 0 then 2 else 0
-  have hEnds : ∀ e b, Dart.vertex (G := starGraph 2) (edges e, b) =
-      Dart.vertex (G := H) (e, b) := by decide
-  have hdecl : ∀ v ∈ H.incidenceVertices, v ∈ H.vertices := by
-    intro v hv
-    change v ∈ [1, 2] at hv
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hv
-    rcases hv with rfl | rfl <;> decide
-  have hsite : Function.Injective site := by
-    unfold Function.Injective
-    decide
-  have hedges : Function.Injective fun i => (path i).1 :=
-    fun x y _ => (Fin.fin_one_eq_zero x).trans (Fin.fin_one_eq_zero y).symm
-  have hV : ∀ w ∈ H.vertices, w ∈ (starGraph 2).vertices := fun _ hw => hw
-  obtain ⟨A, _, _, _, hsimple, hreg, _, heven⟩ := (regular 2).exists_even_path_marker
-    (star_even 2) edges hEnds hdecl hV path hedges
-    site hsite (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (fun e ⟨b, h⟩ => by
-      have he : ∀ e b c, Dart.vertex (G := H) (e, b) = site 0 →
-          Dart.vertex (G := H) (e, c) ≠ site (Fin.last 1) := by decide
-      exact fun c => he e b c h)
-  exact ⟨A, hsimple, hreg, heven 0 1 (by decide) (.inr ⟨false, true, rfl, rfl⟩)⟩
-
--- Of two components and a direct terminal edge, only the selected component is retained.
-example :
-    let J : Cslib.Complexity.Graph := ⟨[0, 1, 2, 3], [(0, 2), (2, 1), (0, 3), (3, 1), (0, 1)]⟩
-    J.separatorSideEdges 0 1 {2} = {⟨0, by decide⟩, ⟨1, by decide⟩} := by decide
-
-private theorem star_two_opposite (w : ℕ) :
-    Function.Injective fun d : {d : Dart (starGraph 2) // d.vertex = w} =>
-      d.val.reverse.vertex := by
-  have h : ∀ d f : Dart (starGraph 2), d.vertex = f.vertex →
-      d.reverse.vertex = f.reverse.vertex → d = f := by decide
-  exact fun d f he => Subtype.ext (h d.val f.val (d.property.trans f.property.symm) he)
-
--- The two spokes through the center supply one marker between the leaves.
-example :
-    let a := starDartEquiv 2 (0, false)
-    let b := starDartEquiv 2 (1, false)
-    let H := (starGraph 2).separatorSide a.vertex b.vertex ∅
-    let J : Cslib.Complexity.Graph := ⟨H.vertices, (a.vertex, b.vertex) :: H.edges⟩
-    J.edges.length < (starGraph 2).edges.length ∧
-      ∃ (A : PolygonalDrawing J) (r : RotationSystem J),
-        A.HasRegularContacts ∧ A.EvenCrossings (fun v => v = 2) ∧ A.Realizes r ∧
-          A.direction (0, false) = (D 2).direction a ∧
-          A.direction (0, true) = (D 2).direction b := by
-  intro a b H J
-  let T : Set ℕ := {2}
-  have ha : a.reverse.vertex ∈ T := by decide
-  have hb : b.reverse.vertex ∈ T := by decide
-  have hr : ((starGraph 2).toSimpleGraph.induce T).Reachable
-      ⟨a.reverse.vertex, ha⟩ ⟨b.reverse.vertex, hb⟩ := by
-    have he : (⟨a.reverse.vertex, ha⟩ : T) = ⟨b.reverse.vertex, hb⟩ :=
-      Subtype.ext rfl
-    rw [he]
-  obtain ⟨hsmall, A, r, lift, _, _, _, _, hreg, heven, _, _, hR, hmarker, _, hd⟩ :=
-    (regular 2).exists_smaller_separatorSide
-    (star_even 2) (star_isEmbedding 2).simple (star_isEmbedding 2).vertices_injective
-    (starGraph_endpoints_declared 2) star_two_opposite
-    a b (by decide) ∅ (by simp) (by decide) (by simp) ha hb hr
-  refine ⟨hsmall, A, r, hreg, heven, hR, ?_, ?_⟩
-  · simpa only [hmarker false, Bool.false_eq_true, ↓reduceIte] using (hd (0, false)).2
-  · simpa only [hmarker true, ↓reduceIte] using (hd (0, true)).2
 
 private theorem split_center_pair (root : ℕ) (e f : Fin splitStar.edges.length)
     (hef : e ≠ f) (he : Dart.vertex (G := splitStar) (e, true) = root)
@@ -269,10 +169,134 @@ example :
         A.EvenCrossings ((fun v => v = 4) ∘ splitLabels) := by
     obtain ⟨A, hA, _, hv, _, _, hParity⟩ := (regular 4).exists_component_subdrawing
       E.symm.toEmbedding 5 4 (by decide) hsep hdecl (fun _ h => List.mem_cons.mp h) hback root
-    exact ⟨A, hA, hv, hParity _ (star_even 4)⟩
+    exact ⟨A, hA, hv, hParity _ (star_even 4 _)⟩
   obtain ⟨A, hA, hvA, heA⟩ := restrict 5
   obtain ⟨B, hB, hvB, heB⟩ := restrict 4
   exact ⟨A, B, hA, hB, by rw [hvA, hvB]; rfl, heA, heB⟩
+
+-- The second spoke is traversed in reverse, and the third is retained.
+example :
+    let i : Fin (starGraph 3).edges.length := ⟨0, by decide⟩
+    let j : Fin (starGraph 3).edges.length := ⟨1, by decide⟩
+    let k : Fin (starGraph 3).edges.length := ⟨2, by decide⟩
+    let p := (D 3).dartSequenceRoute (n := 1) (fun a => if a = 0 then (i, false) else (j, true))
+    ∃ q : Route, q.IsSimple ∧ q.start = p.start ∧ q.finish = p.finish ∧
+      q.intersectionParity ((D 3).route k) = p.intersectionParity ((D 3).route k) := by
+  intro i j k p
+  let path : Fin (1 + 1) → Dart (starGraph 3) := fun a =>
+    if a = 0 then (i, false) else (j, true)
+  let site : Fin (1 + 1 + 1) → ℕ := fun a => if a = 0 then 0 else if a = 1 then 3 else 1
+  have hedges : Function.Injective fun a => (path a).1 := by
+    unfold Function.Injective
+    decide
+  have hsite : Function.Injective site := by
+    unfold Function.Injective
+    decide
+  have hfrom : ∀ a, (path a).vertex = site a.castSucc := by decide
+  have hto : ∀ a, (path a).reverse.vertex = site a.succ := by decide
+  have hkeep : ∀ a, (path a).1 ∉ ({k} : Finset _) := by decide
+  obtain ⟨q, hq, _, hstart, hfinish, _, hcontacts⟩ :=
+    (regular 3).exists_dartSequenceRoute_replacement path hedges site hsite hfrom hto {k} hkeep
+  refine ⟨q, hq, hstart, hfinish, hcontacts.parity_eq ((D 3).route k) ?_⟩
+  intro z hz
+  exact Or.inr (Set.mem_iUnion.mpr ⟨⟨k, Finset.mem_singleton_self k⟩, hz⟩)
+
+-- The reversed first spoke becomes a marker incident with the retained spoke at the marked center.
+example : ∃ A : PolygonalDrawing ⟨[0, 1, 2], [(2, 0), (1, 2)]⟩,
+    (A.route 0).IsSimple ∧ A.HasRegularContacts ∧
+      (A.route 0).intersectionParity (A.route 1) = false := by
+  let H : Cslib.Complexity.Graph := ⟨[0, 1, 2], [(1, 2)]⟩
+  let k : Fin (starGraph 2).edges.length := ⟨1, by decide⟩
+  let edges : Fin H.edges.length ↪ Fin (starGraph 2).edges.length :=
+    ⟨fun _ => k, fun x y _ => (Fin.fin_one_eq_zero x).trans (Fin.fin_one_eq_zero y).symm⟩
+  let path : Fin (0 + 1) → Dart (starGraph 2) := fun _ => (⟨0, by decide⟩, true)
+  let site : Fin (0 + 1 + 1) → ℕ := fun i => if i = 0 then 2 else 0
+  have hEnds : ∀ e b, Dart.vertex (G := starGraph 2) (edges e, b) =
+      Dart.vertex (G := H) (e, b) := by decide
+  have hdecl : ∀ v ∈ H.incidenceVertices, v ∈ H.vertices := by
+    intro v hv
+    change v ∈ [1, 2] at hv
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hv
+    rcases hv with rfl | rfl <;> decide
+  have hsite : Function.Injective site := by
+    unfold Function.Injective
+    decide
+  have hedges : Function.Injective fun i => (path i).1 :=
+    fun x y _ => (Fin.fin_one_eq_zero x).trans (Fin.fin_one_eq_zero y).symm
+  have hV : ∀ w ∈ H.vertices, w ∈ (starGraph 2).vertices := fun _ hw => hw
+  obtain ⟨A, _, _, _, hsimple, hreg, _, heven⟩ := (regular 2).exists_even_path_marker
+    (star_even 2 (· = 2)) edges hEnds hdecl hV path hedges
+    site hsite (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (fun e ⟨b, h⟩ => by
+      have he : ∀ e b c, Dart.vertex (G := H) (e, b) = site 0 →
+          Dart.vertex (G := H) (e, c) ≠ site (Fin.last 1) := by decide
+      exact fun c => he e b c h)
+  exact ⟨A, hsimple, hreg, heven 0 1 (by decide) (.inr ⟨false, true, rfl, rfl⟩)⟩
+
+private abbrev diamond : Cslib.Complexity.Graph :=
+  ⟨[0, 1, 2, 3], [(0, 2), (2, 1), (0, 3), (3, 1), (0, 1)]⟩
+
+-- Of two components and a direct terminal edge, only the selected component is retained.
+example : diamond.separatorSideEdges 0 1 {2} = {⟨0, by decide⟩, ⟨1, by decide⟩} := by decide
+
+-- The edge into vertex 2 has a unique side, and the direct edge has none.
+example :
+    let v : {w : ℕ // w ≠ 0} := ⟨1, by decide⟩
+    let K := (diamond.toSimpleGraph.induce {w | w ≠ (0 : ℕ)}).induce {w | w ≠ v}
+    let edges (C : K.ConnectedComponent) :=
+      diamond.separatorSideEdges 0 1 (diamond.separatorComponentVertices 0 v C)
+    (∃! C, ⟨0, by decide⟩ ∈ edges C) ∧ ∀ C, ⟨4, by decide⟩ ∉ edges C := by
+  intro v K edges
+  have hG : ∀ w ∈ diamond.incidenceVertices, w ∈ diamond.vertices := by decide
+  constructor
+  · rcases separatorSideEdges_partition v hG ⟨0, by decide⟩ with h | h
+    · exact ((by decide : ¬(2 = 0 ∨ 2 = 1)) (h.1 true)).elim
+    · exact h
+  · intro C
+    rcases separatorSideEdges_partition v hG ⟨4, by decide⟩ with h | ⟨E, he, _⟩
+    · exact h.2 C
+    · have h := (mem_separatorSideEdges_component v E hG ⟨4, by decide⟩).mp he
+      rcases h with h | h
+      · obtain ⟨w, _, hw⟩ := ((mem_separatorComponentVertices v E _).mp h).2
+        exact (w.property hw).elim
+      · obtain ⟨_, ⟨w, _, rfl⟩, hw⟩ := ((mem_separatorComponentVertices v E _).mp h).2
+        exact (w.property (Subtype.ext hw)).elim
+
+private theorem star_two_opposite (w : ℕ) :
+    Function.Injective fun d : {d : Dart (starGraph 2) // d.vertex = w} =>
+      d.val.reverse.vertex := by
+  have h : ∀ d f : Dart (starGraph 2), d.vertex = f.vertex →
+      d.reverse.vertex = f.reverse.vertex → d = f := by decide
+  exact fun d f he => Subtype.ext (h d.val f.val (d.property.trans f.property.symm) he)
+
+-- The two spokes through the center supply one marker between the leaves.
+example :
+    let a := starDartEquiv 2 (0, false)
+    let b := starDartEquiv 2 (1, false)
+    let H := (starGraph 2).separatorSide a.vertex b.vertex ∅
+    let J : Cslib.Complexity.Graph := ⟨H.vertices, (a.vertex, b.vertex) :: H.edges⟩
+    J.edges.length < (starGraph 2).edges.length ∧
+      ∃ (A : PolygonalDrawing J) (r : RotationSystem J),
+        A.HasRegularContacts ∧ A.EvenCrossings (fun v => v = 2) ∧ A.Realizes r ∧
+          A.direction (0, false) = (D 2).direction a ∧
+          A.direction (0, true) = (D 2).direction b := by
+  intro a b H J
+  let T : Set ℕ := {2}
+  have ha : a.reverse.vertex ∈ T := by decide
+  have hb : b.reverse.vertex ∈ T := by decide
+  have hr : ((starGraph 2).toSimpleGraph.induce T).Reachable
+      ⟨a.reverse.vertex, ha⟩ ⟨b.reverse.vertex, hb⟩ := by
+    have he : (⟨a.reverse.vertex, ha⟩ : T) = ⟨b.reverse.vertex, hb⟩ :=
+      Subtype.ext rfl
+    rw [he]
+  obtain ⟨hsmall, A, r, lift, _, _, _, _, hreg, heven, _, _, hR, hmarker, _, hd⟩ :=
+    (regular 2).exists_smaller_separatorSide
+    (star_even 2 (· = 2)) (star_isEmbedding 2).simple (star_isEmbedding 2).vertices_injective
+    (starGraph_endpoints_declared 2) star_two_opposite
+    a b (by decide) ∅ (by simp) (by decide) (by simp) ha hb hr
+  refine ⟨hsmall, A, r, hreg, heven, hR, ?_, ?_⟩
+  · simpa only [hmarker false, Bool.false_eq_true, ↓reduceIte] using (hd (0, false)).2
+  · simpa only [hmarker true, ↓reduceIte] using (hd (0, true)).2
 
 private abbrev leftSpoke : (D 2).SegmentIndex := ⟨⟨0, by decide⟩, (0 : Fin 1)⟩
 private abbrev rightSpoke : (D 2).SegmentIndex := ⟨⟨1, by decide⟩, (0 : Fin 1)⟩
