@@ -723,6 +723,11 @@ per-slot and per-bucket metadata, shared backyard slab pools, SWAR B+-tree slice
   packedWords n_max (valBits V) w +
   auxWords
 
+/-- The large-regime layout reserves its first 32 words for the header. -/
+theorem headerWords_le_largeSpaceWhp (c U V w n_max : ℕ) : 32 ≤ largeSpaceWhp c U V w n_max := by
+  dsimp only [largeSpaceWhp]
+  lia
+
 /-- Total `w`-bit word footprint of the WHP succinct dictionary across all `n_max`. -/
 @[expose] def whpSpace (c U V w n_max : ℕ) : ℕ :=
   if n_max < whpThreshold c then
@@ -1178,7 +1183,7 @@ theorem slabScale_le_tMinWhp_cubed {c n_max : ℕ} (hth : whpThreshold c ≤ n_m
     have hell_eq : ell = Nat.clog 2 (Nat.clog 2 n_max) := by
       unfold ell Dynamic.logLogFactor; rw [max_eq_left (four_le_of_whpThreshold_le hth)]
     have hL_lt : 2 ^ (ell - 1) < Nat.clog 2 n_max := by
-      rw [hell_eq]; exact Nat.pow_pred_clog_lt_self Nat.one_lt_two hgt_clog
+      rw [hell_eq]; exact Nat.pow_pred_clog_lt_self 2 hgt_clog
     have hclog_le : Nat.clog 2 n_max ≤ m + 1 :=
       (Nat.clog_le_iff_le_pow Nat.one_lt_two).mpr (Nat.lt_pow_succ_log_self Nat.one_lt_two n_max).le
     set d := ell - 27
