@@ -8,12 +8,14 @@ module
 -- upstream: local-only (indexed path color regression)
 
 import CslibFrontier.Computability.Complexity.Problems.Graph.ClosedPassages.ComponentOrder
+import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.CrossingParityColors
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.SeparatingPairOrder
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.FaceDartColors
+import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.FiberOrder
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Realization.Forward
 import Mathlib.Data.Fin.VecNotation
 
-/-! Color transport along the subdivided arm of a three-arm graph. -/
+/-! Color transport along a subdivided arm and marked rotation preservation on a tetrahedron. -/
 
 set_option linter.privateModule false
 
@@ -43,6 +45,16 @@ private def color (d : Dart G) : Bool :=
 private theorem sector (d : Dart G) :
     color d + color (rotation.rotate.symm d) = label d.1 :=
   (by decide : ∀ d : Dart G, color d + color (rotation.rotate.symm d) = label d.1) d
+
+-- The first-hit prefix includes the anchor, whose edge is selected.
+example : (∑ d : {d : Dart G // d.vertex = 0},
+    if rotation.rotationDistance a₀ d.val ≤ rotation.rotationDistance a₀ a₀ then
+      label d.val.1 else 0) = true := by
+  have h := rotation.color_eq_prefix_of_sector color (fun d => label d.1) sector
+    (⟨a₀, rfl⟩ : {d : Dart G // d.vertex = 0}) ⟨a₀, rfl⟩
+  have hc : color a₀ = true := by decide
+  have ha : label a₀.1 = true := by decide
+  simpa only [hc, ha, Bool.add_eq_xor, Bool.xor_self, Bool.false_xor] using h.symm
 
 private abbrev path : Fin 2 → Dart G := ![a₀, (1, false)]
 
@@ -229,5 +241,68 @@ example :
     · exact ⟨hin, hin⟩
     · rfl
     · rfl
+
+private abbrev tetrahedron : Graph :=
+  ⟨[0, 1, 2, 3], [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)]⟩
+
+private abbrev tetrahedronCertificate : RotationCertificate :=
+  ⟨[2, 8, 4, 7, 0, 11, 1, 10, 6, 5, 3, 9]⟩
+
+private theorem tetrahedron_rotation_check :
+    RotationCertificate.verifyRotation tetrahedron tetrahedronCertificate = true := by decide
+
+private noncomputable def tetrahedronRotation : RotationSystem tetrahedron :=
+  RotationCertificate.decode _ _ tetrahedron_rotation_check
+
+private theorem tetrahedron_connected :
+    SimpleGraph.IsVertexConnected
+      (tetrahedron.toSimpleGraph.induce (↑tetrahedron.vertices.toFinset : Set ℕ)) 3 := by
+  classical
+  let names := tetrahedron.vertices.toFinset
+  have complete : tetrahedron.toSimpleGraph.induce (↑names : Set ℕ) =
+      SimpleGraph.completeGraph (↑names : Set ℕ) := by
+    ext u v
+    change tetrahedron.toSimpleGraph.Adj u.val v.val ↔ u ≠ v
+    rw [Graph.toSimpleGraph_adj, Subtype.coe_ne_coe]
+    refine ⟨And.left, fun h => ⟨h, ?_⟩⟩
+    have bounded (a : (↑names : Set ℕ)) : a.val < 4 := by
+      have h : a.val ∈ [0, 1, 2, 3] := List.mem_toFinset.mp a.property
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+      omega
+    have edges : ∀ i j : Fin 4, i ≠ j →
+        (i.val, j.val) ∈ tetrahedron.edges ∨ (j.val, i.val) ∈ tetrahedron.edges := by decide
+    exact edges ⟨u.val, bounded u⟩ ⟨v.val, bounded v⟩
+      (fun eq => h (Subtype.ext (congrArg Fin.val eq)))
+  change (tetrahedron.toSimpleGraph.induce (↑names : Set ℕ)).IsVertexConnected 3
+  rw [complete]
+  have hn : (3 : ℕ∞) < ENat.card (↑names : Set ℕ) := by
+    change (3 : ℕ∞) < (↑names : Set ℕ).encard
+    rw [Set.encard_coe_eq_coe_finsetCard, show names.card = 4 by decide]
+    decide
+  refine ⟨hn, fun X hX => ?_⟩
+  have : Nonempty (Xᶜ : Set (↑names : Set ℕ)) :=
+    (Set.ne_empty_iff_nonempty.mp fun h =>
+      lt_irrefl _ ((Set.encard_univ _ ▸ Set.compl_empty_iff.mp h ▸ hX).trans hn)).to_subtype
+  rw [SimpleGraph.induce_top]
+  exact ⟨SimpleGraph.preconnected_top⟩
+
+-- A concrete independently even drawing of the tetrahedron preserves all its marked successors.
+example : ∃ D : PolygonalDrawing tetrahedron, D.HasRegularContacts ∧
+    D.Realizes tetrahedronRotation ∧ D.EvenCrossings (fun _ => True) ∧
+      ∃ r : RotationSystem tetrahedron, r.NumericalGenusZero ∧
+        ∀ d : Dart tetrahedron, r.rotate d = tetrahedronRotation.rotate d := by
+  have hG : ∀ v ∈ tetrahedron.incidenceVertices, v ∈ tetrahedron.vertices := by decide
+  have hplanar : tetrahedronRotation.NumericalGenusZero :=
+    (RotationCertificate.verifyEuler_eq_true_iff tetrahedron_rotation_check).mp (by decide)
+  obtain ⟨D, hD, hR⟩ := tetrahedronRotation.exists_polygonalDrawing hG hplanar
+  have hreg := hD.hasRegularContacts (RotationSystem.vertex_mem hG) (by decide)
+  have heven : D.EvenCrossings (fun _ => True) :=
+    fun _ _ hne _ => crossingParity_of_embedding hD hne
+  have neighbors : ∀ a b : Dart tetrahedron,
+      a.vertex = b.vertex → a.reverse.vertex = b.reverse.vertex → a = b := by decide
+  obtain ⟨r, hz, hs⟩ := hreg.exists_numericalGenusZero_of_isVertexConnected hR
+    hD.simple hD.vertices_injective hG heven tetrahedron_connected
+    (fun _ a b h => Subtype.ext (neighbors a.val b.val (a.property.trans b.property.symm) h))
+  exact ⟨D, hreg, hR, heven, r, hz, fun d => hs d trivial⟩
 
 end CslibFrontierTests.DartPathColors
