@@ -32,7 +32,8 @@ a disjoint interior. An induced path connects their inner ends. The marker consu
 one edge, and the two distinct terminal edges of the path lie outside the retained side,
 giving a strict edge-count decrease. The smaller drawing satisfies the same regularity,
 incidence, and parity conditions. Its realized rotation reads the original outgoing
-directions of the retained darts and the two chosen marker darts. -/
+directions of the retained darts and the two chosen marker darts. At either marker
+endpoint, the lift covers exactly the side darts once the marker itself is omitted. -/
 theorem HasRegularContacts.exists_smaller_separatorSide {G : Graph} {D : PolygonalDrawing G}
     (hD : D.HasRegularContacts) {marked : ℕ → Prop} (heven : D.EvenCrossings marked)
     (hsimple : ∀ e, (D.route e).IsSimple)
@@ -59,7 +60,12 @@ theorem HasRegularContacts.exists_smaller_separatorSide {G : Graph} {D : Polygon
       A.Realizes r ∧ (∀ tag, lift (0, tag) = if tag then b else a) ∧
       (∀ (e : Fin H.edges.length) tag,
         lift (e.succ, tag) = ((G.separatorSideEdgeEquiv a.vertex b.vertex S e).val, tag)) ∧
-      ∀ d, (lift d).vertex = d.vertex ∧ A.direction d = D.direction (lift d) := by
+      (∀ d, (lift d).vertex = d.vertex ∧ A.direction d = D.direction (lift d)) ∧
+      ∀ (tag : Bool) (d : Dart G),
+        d.vertex = Dart.vertex (G := J) (0, tag) ∧
+          d.1 ∈ G.separatorSideEdges a.vertex b.vertex S ↔
+          ∃ x : Dart J, x.vertex = (Dart.vertex (G := J) (0, tag)) ∧
+            x ≠ (0, tag) ∧ lift x = d := by
   intro H J
   let u := a.vertex
   let v := b.vertex
@@ -233,7 +239,7 @@ theorem HasRegularContacts.exists_smaller_separatorSide {G : Graph} {D : Polygon
     (fun d => (hsimpleA d.1).germ_ne_zero d.2) (hreg.directions_injective hsimpleA)
   refine ⟨hsmall, A, r, ⟨liftDart, hLift⟩, hdecl, hvertex, hroute, hsimpleA, hreg, hEven,
     ?_, fun _ d f he => Subtype.ext (hOpp d.val f.val (d.property.trans f.property.symm) he),
-    hReal, fun _ => rfl, fun _ _ => rfl, ?_⟩
+    hReal, fun _ => rfl, fun _ _ => rfl, ?_, ?_⟩
   · intro w hw z hz he
     rw [hvertex] at he
     exact hvertices ((G.mem_separatorSide_vertices u v S w).mp hw).1
@@ -250,6 +256,25 @@ theorem HasRegularContacts.exists_smaller_separatorSide {G : Graph} {D : Polygon
       change (↑((A.route e.succ).germ tag).arg : Real.Angle) =
         ↑((D.route (edges e)).germ tag).arg
       rw [hroute]
+  · intro tag d
+    constructor
+    · rintro ⟨hd, hdC⟩
+      let e := index.symm ⟨d.1, hdC⟩
+      have he : edges e = d.1 := congrArg Subtype.val (index.apply_symm_apply _)
+      refine ⟨(e.succ, d.2), ?_, ?_, ?_⟩
+      · rw [hret, he]
+        exact hd
+      · exact fun h => Fin.succ_ne_zero e (congrArg Prod.fst h)
+      · change (edges e, d.2) = d
+        rw [he]
+    · rintro ⟨⟨i, t⟩, hv, hne, rfl⟩
+      rcases Fin.eq_zero_or_eq_succ i with rfl | ⟨e, rfl⟩
+      · cases tag <;> cases t
+        · exact (hne rfl).elim
+        · exact (hab hv.symm).elim
+        · exact (hab hv).elim
+        · exact (hne rfl).elim
+      · exact ⟨(hret e t).symm.trans hv, (index e).property⟩
 
 /-- Construct the smaller drawing for one actual component, using a path through a
 different component containing a declared vertex to supply the marker. -/
@@ -281,7 +306,11 @@ theorem HasRegularContacts.exists_smaller_separatorComponent {G : Graph} {D : Po
         A.Realizes r ∧ (∀ tag, lift (0, tag) = if tag then b else a) ∧
         (∀ (e : Fin H.edges.length) tag,
           lift (e.succ, tag) = ((G.separatorSideEdgeEquiv u v.val S e).val, tag)) ∧
-        ∀ d, (lift d).vertex = d.vertex ∧ A.direction d = D.direction (lift d) := by
+        (∀ d, (lift d).vertex = d.vertex ∧ A.direction d = D.direction (lift d)) ∧
+        ∀ (tag : Bool) (d : Dart G),
+          d.vertex = Dart.vertex (G := J) (0, tag) ∧ d.1 ∈ G.separatorSideEdges u v.val S ↔
+            ∃ x : Dart J, x.vertex = Dart.vertex (G := J) (0, tag) ∧
+              x ≠ (0, tag) ∧ lift x = d := by
   intro S H J
   obtain ⟨a, b, ha, hb, haE, hbE⟩ := Dart.exists_into_separating_component hconn v hu hv E hE
   let K := (G.toSimpleGraph.induce {w | w ≠ u}).induce {w | w ≠ v}

@@ -279,7 +279,8 @@ example :
       ∃ (A : PolygonalDrawing J) (r : RotationSystem J),
         A.HasRegularContacts ∧ A.EvenCrossings (fun v => v = 2) ∧ A.Realizes r ∧
           A.direction (0, false) = (D 2).direction a ∧
-          A.direction (0, true) = (D 2).direction b := by
+          A.direction (0, true) = (D 2).direction b ∧
+          ∀ tag (d : Dart J), d.vertex = Dart.vertex (G := J) (0, tag) → d = (0, tag) := by
   intro a b H J
   let T : Set ℕ := {2}
   have ha : a.reverse.vertex ∈ T := by decide
@@ -289,14 +290,19 @@ example :
     have he : (⟨a.reverse.vertex, ha⟩ : T) = ⟨b.reverse.vertex, hb⟩ :=
       Subtype.ext rfl
     rw [he]
-  obtain ⟨hsmall, A, r, lift, _, _, _, _, hreg, heven, _, _, hR, hmarker, _, hd⟩ :=
+  obtain ⟨hsmall, A, r, lift, _, _, _, _, hreg, heven, _, _, hR, hmarker, _, hd, hcov⟩ :=
     (regular 2).exists_smaller_separatorSide
     (star_even 2 (· = 2)) (star_isEmbedding 2).simple (star_isEmbedding 2).vertices_injective
     (starGraph_endpoints_declared 2) star_two_opposite
     a b (by decide) ∅ (by simp) (by decide) (by simp) ha hb hr
-  refine ⟨hsmall, A, r, hreg, heven, hR, ?_, ?_⟩
+  refine ⟨hsmall, A, r, hreg, heven, hR, ?_, ?_, ?_⟩
   · simpa only [hmarker false, Bool.false_eq_true, ↓reduceIte] using (hd (0, false)).2
   · simpa only [hmarker true, ↓reduceIte] using (hd (0, true)).2
+  · intro tag d hv
+    by_contra hne
+    have hm := ((hcov tag (lift d)).mpr ⟨d, hv, hne, rfl⟩).2
+    simp only [Cslib.Complexity.Graph.mem_separatorSideEdges, Finset.notMem_empty,
+      or_self, false_and] at hm
 
 private abbrev leftSpoke : (D 2).SegmentIndex := ⟨⟨0, by decide⟩, (0 : Fin 1)⟩
 private abbrev rightSpoke : (D 2).SegmentIndex := ⟨⟨1, by decide⟩, (0 : Fin 1)⟩

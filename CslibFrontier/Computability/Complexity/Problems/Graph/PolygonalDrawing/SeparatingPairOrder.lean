@@ -12,8 +12,10 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDra
 public import CslibFrontier.Computability.Complexity.Problems.Graph.SeparatorSide
 import CslibFrontier.Computability.Complexity.Problems.Graph.ClosedPassages.ComponentOrder
 import CslibFrontier.Computability.Complexity.Problems.Graph.DartConnectivity
+import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Rotation
 import CslibFrontier.Foundations.Combinatorics.SimpleGraph.Connectivity.Connected
 import Mathlib.Data.Fin.VecNotation
+import Mathlib.Data.List.OfFn
 
 /-!
 # Three choices through a separating pair
@@ -27,7 +29,9 @@ Sorting a finite list of the other choices at either end therefore gives opposit
 when both ranks are measured from the same reference choice.
 
 At a marked terminal, the darts from any one component side form a single clockwise
-interval when the order is cut at a dart outside the side.
+interval when the order is cut at a dart outside the side. The order inside the interval
+agrees with a smaller drawing that preserves outgoing directions. The lifted dart list
+after the marker is the original clockwise list filtered to that side.
 -/
 
 public section
@@ -360,5 +364,121 @@ theorem HasRegularContacts.exists_separatorSide_rank_interval {G : Graph}
     dsimp only
     rw [← edges_eq]
     exact h
+
+/-- At a marked terminal, a smaller drawing that retains the original outgoing directions
+orders the darts of a component side from its marker as the original rotation orders them
+from any outside dart. Both the marker direction and the original cut must come from
+outside the side. -/
+theorem HasRegularContacts.rotationDistance_lt_iff_of_separatorSide {G H : Graph}
+    {D : PolygonalDrawing G} {r : RotationSystem G} {marked : ℕ → Prop}
+    (hD : D.HasRegularContacts) (hsimple : ∀ e, (D.route e).IsSimple) (hR : D.Realizes r)
+    (hvertices : Set.InjOn D.vertex {w | w ∈ G.vertices})
+    (hG : ∀ w ∈ G.incidenceVertices, w ∈ G.vertices) (heven : D.EvenCrossings marked)
+    (hconn : (G.toSimpleGraph.induce (↑G.vertices.toFinset : Set ℕ)).IsVertexConnected 2)
+    {u : ℕ} (v : {w : ℕ // w ≠ u}) (hu : u ∈ G.vertices) (hv : v.val ∈ G.vertices)
+    (C : ((G.toSimpleGraph.induce {w | w ≠ u}).induce {w | w ≠ v}).ConnectedComponent)
+    {A : PolygonalDrawing H} {s : RotationSystem H} (hA : A.Realizes s) (lift : Dart H ↪ Dart G)
+    (hlift : ∀ d, (lift d).vertex = d.vertex ∧ A.direction d = D.direction (lift d))
+    (m : Dart H) (o : Dart G) (hz : m.vertex = u ∨ m.vertex = v.val) (hm : marked m.vertex)
+    (ho : o.vertex = m.vertex)
+    (hmC : (lift m).1 ∉ G.separatorSideEdges u v.val (G.separatorComponentVertices u v C))
+    (hoC : o.1 ∉ G.separatorSideEdges u v.val (G.separatorComponentVertices u v C))
+    {x y : Dart H} (hx : x.vertex = m.vertex) (hy : y.vertex = m.vertex)
+    (hxC : (lift x).1 ∈ G.separatorSideEdges u v.val (G.separatorComponentVertices u v C))
+    (hyC : (lift y).1 ∈ G.separatorSideEdges u v.val (G.separatorComponentVertices u v C)) :
+    s.rotationDistance m x < s.rotationDistance m y ↔
+      r.rotationDistance o (lift x) < r.rotationDistance o (lift y) := by
+  by_cases hxy : x = y
+  · subst y
+    simp
+  have hfiber (d : Dart H) (hd : d.vertex = m.vertex) : (lift d).vertex = (lift m).vertex :=
+    (hlift d).1.trans (hd.trans (hlift m).1.symm)
+  have hmx : m ≠ x := fun he => hmC (he ▸ hxC)
+  have hmy : m ≠ y := fun he => hmC (he ▸ hyC)
+  have hx' := (hlift x).1.trans hx
+  have hy' := (hlift y).1.trans hy
+  obtain ⟨a, b, _, _, _, _, hblock⟩ := hD.exists_separatorSide_rank_interval
+    hsimple hR hvertices hG heven hconn v hu hv hz hm C o (lift x) ho hx' hoC hxC
+  have hxr := (hblock (lift x) hx').mp hxC
+  have hyr := (hblock (lift y) hy').mp hyC
+  have hmr : r.rotationDistance o (lift m) < r.rotationDistance o a ∨
+      r.rotationDistance o b < r.rotationDistance o (lift m) := by
+    by_contra! h
+    exact hmC ((hblock (lift m) (hlift m).1).mpr h)
+  rw [← s.mem_rotationInterval_iff_lt_distance m x y hx.symm hy.symm hmx hxy hmy,
+    hA.rotationInterval_iff_of_direction_embedding hR lift hfiber (fun d _ => (hlift d).2.symm)
+      hx.symm (hx.trans hy.symm) hmx hxy hmy,
+    r.mem_rotationInterval_iff_ranks o (lift m) (lift x) (lift y)
+      (ho.trans (hlift m).1.symm) (ho.trans hx'.symm) (ho.trans hy'.symm)
+      (lift.injective.ne hmx) (lift.injective.ne hxy) (lift.injective.ne hmy)]
+  omega
+
+private theorem sourceTail_rank {G : Graph} (r : RotationSystem G) (o : Dart G)
+    (i : Fin (Function.minimalPeriod r.rotate o - 1)) :
+    r.rotationDistance o ((r.sourceTailEquiv o).symm i).val = i.val + 1 := by
+  rw [r.sourceTailEquiv_symm_val, r.rotationDistance_pow, Nat.mod_eq_of_lt (by omega)]
+
+/-- At a marked terminal, if a side drawing contains exactly the original side darts
+after its marker, lifting that entire tail gives the original tail filtered to the side.
+The original tail may start from any dart outside the side. -/
+theorem HasRegularContacts.separatorSide_tail_eq {G H : Graph}
+    {D : PolygonalDrawing G} {r : RotationSystem G} {marked : ℕ → Prop}
+    (hD : D.HasRegularContacts) (hsimple : ∀ e, (D.route e).IsSimple) (hR : D.Realizes r)
+    (hvertices : Set.InjOn D.vertex {w | w ∈ G.vertices})
+    (hG : ∀ w ∈ G.incidenceVertices, w ∈ G.vertices) (heven : D.EvenCrossings marked)
+    (hconn : (G.toSimpleGraph.induce (↑G.vertices.toFinset : Set ℕ)).IsVertexConnected 2)
+    {u : ℕ} (v : {w : ℕ // w ≠ u}) (hu : u ∈ G.vertices) (hv : v.val ∈ G.vertices)
+    (C : ((G.toSimpleGraph.induce {w | w ≠ u}).induce {w | w ≠ v}).ConnectedComponent)
+    {A : PolygonalDrawing H} {s : RotationSystem H} (hA : A.Realizes s) (lift : Dart H ↪ Dart G)
+    (hlift : ∀ d, (lift d).vertex = d.vertex ∧ A.direction d = D.direction (lift d))
+    (m : Dart H) (o : Dart G) (hz : m.vertex = u ∨ m.vertex = v.val) (hm : marked m.vertex)
+    (ho : o.vertex = m.vertex) :
+    let edges := G.separatorSideEdges u v.val (G.separatorComponentVertices u v C)
+    o.1 ∉ edges →
+    (∀ d : Dart G, d.vertex = m.vertex ∧ d.1 ∈ edges ↔
+      ∃ x : Dart H, x.vertex = m.vertex ∧ x ≠ m ∧ lift x = d) →
+    (List.ofFn fun i => lift ((s.sourceTailEquiv m).symm i).val) =
+      (List.ofFn fun i => ((r.sourceTailEquiv o).symm i).val).filter
+        (fun d => decide (d.1 ∈ edges)) := by
+  intro edges hoC hcover
+  have hmC : (lift m).1 ∉ edges := by
+    intro h
+    obtain ⟨x, _, hne, he⟩ := (hcover (lift m)).mp ⟨(hlift m).1, h⟩
+    exact hne (lift.injective he)
+  let e := r.sourceTailEquiv o
+  let f := s.sourceTailEquiv m
+  let rank := r.rotationDistance o
+  have hleft : (List.ofFn fun i => lift (f.symm i).val).Pairwise (fun a b => rank a < rank b) := by
+    apply List.pairwise_ofFn.mpr
+    intro i j hij
+    have hi := (f.symm i).property
+    have hj := (f.symm j).property
+    have hiC := ((hcover _).mpr ⟨_, hi.1, hi.2, rfl⟩).2
+    have hjC := ((hcover _).mpr ⟨_, hj.1, hj.2, rfl⟩).2
+    apply (hD.rotationDistance_lt_iff_of_separatorSide hsimple hR hvertices hG heven hconn
+      v hu hv C hA lift hlift m o hz hm ho hmC hoC hi.1 hj.1 hiC hjC).mp
+    rw [sourceTail_rank, sourceTail_rank]
+    exact Nat.add_lt_add_right hij _
+  have hright : (List.ofFn fun i => (e.symm i).val).Pairwise (fun a b => rank a < rank b) := by
+    apply List.pairwise_ofFn.mpr
+    intro i j hij
+    change r.rotationDistance o ((r.sourceTailEquiv o).symm i).val <
+      r.rotationDistance o ((r.sourceTailEquiv o).symm j).val
+    rw [sourceTail_rank, sourceTail_rank]
+    exact Nat.add_lt_add_right hij _
+  have hfiltered := hright.filter (fun d => decide (d.1 ∈ edges))
+  have hne {a b : Dart G} (h : rank a < rank b) : a ≠ b :=
+    fun he => (ne_of_lt h) (congrArg rank he)
+  apply List.Perm.eq_of_pairwise (fun _ _ _ _ h h' => (lt_asymm h h').elim) hleft hfiltered
+  refine (List.perm_ext_iff_of_nodup (hleft.imp hne) (hfiltered.imp hne)).mpr fun d => ?_
+  rw [List.mem_filter, List.mem_ofFn', List.mem_ofFn', decide_eq_true_eq]
+  constructor
+  · rintro ⟨i, rfl⟩
+    obtain ⟨hd, hdC⟩ := (hcover _).mpr ⟨_, (f.symm i).property.1, (f.symm i).property.2, rfl⟩
+    have hne : lift (f.symm i).val ≠ o := fun h => hoC (h ▸ hdC)
+    exact ⟨⟨e ⟨_, hd.trans ho.symm, hne⟩, congrArg Subtype.val (e.symm_apply_apply _)⟩, hdC⟩
+  · rintro ⟨⟨i, rfl⟩, hdC⟩
+    obtain ⟨x, hx, hne, he⟩ := (hcover _).mp ⟨(e.symm i).property.1.trans ho, hdC⟩
+    exact ⟨f ⟨x, hx, hne⟩, (congrArg (fun d => lift d.val) (f.symm_apply_apply _)).trans he⟩
 
 end Cslib.Complexity.Graph.PolygonalDrawing
