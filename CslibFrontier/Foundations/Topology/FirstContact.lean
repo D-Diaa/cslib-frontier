@@ -19,7 +19,8 @@ import Mathlib.Topology.Subpath
 A continuous path entering a closed set has a first contact time. Its prefix
 in the complement reaches every neighborhood of that contact. A continuous real
 function has a last crossing of a level between a lower starting value and a
-higher ending value.
+higher ending value, or a first crossing between a higher starting value and a
+lower ending value.
 -/
 
 public section
@@ -53,6 +54,17 @@ theorem Continuous.exists_last_level_before {f : ℝ → ℝ} (hf : Continuous f
   obtain ⟨u, hu, he⟩ := intermediate_value_Icc htb hf.continuousOn ⟨hlt.le, hb.le⟩
   have hut : t < u := hu.1.lt_of_ne (fun h => hlt.ne (h.symm ▸ he))
   exact (hafter u ⟨hut, hu.2⟩).ne he.symm
+
+open Set in
+/-- The first time on a compact interval at which a continuous real function
+reaches a level, starting strictly above it and ending at or below it. -/
+theorem Continuous.exists_first_level_after {f : ℝ → ℝ} (hf : Continuous f) {a b r : ℝ}
+    (hab : a ≤ b) (ha : r < f a) (hb : f b ≤ r) :
+    ∃ t ∈ Ioc a b, f t = r ∧ ∀ u ∈ Ico a t, r < f u := by
+  obtain ⟨t, ht, he, hafter⟩ := (hf.comp continuous_neg).exists_last_level_before
+    (neg_le_neg hab) (by simpa using hb) (by simpa using ha)
+  exact ⟨-t, ⟨by linarith [ht.2], by linarith [ht.1]⟩, by simpa using he, fun u hu => by
+    simpa using hafter (-u) ⟨by linarith [hu.2], neg_le_neg hu.1⟩⟩
 
 open Set in
 /-- A path from inside a closed ball to a point outside can be stopped on the

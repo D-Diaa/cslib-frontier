@@ -570,6 +570,28 @@ example : ∃ (r : ℝ) (x y : ℂ), x ∈ Metric.ball 1 r ∧ y ∈ Metric.sphe
     loopDrawing.isCompact_support.isClosed hA hconn hsub hcover' hx (Metric.mem_ball.mp hxball).le
   exact ⟨radius 0, x, y, hxball, hy, hj⟩
 
+-- The two darts of a loop give different first contacts on every small vertex circle.
+example : ∃ R > (0 : ℝ), ∀ r ∈ Ioc 0 R, ∃ x y : ℂ, x ≠ y ∧
+    x ∈ loopDrawing.support ∩ Metric.sphere 1 r ∧
+    y ∈ loopDrawing.support ∩ Metric.sphere 1 r := by
+  have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
+  let e : Fin oneLoop.edges.length := ⟨0, by decide⟩
+  let a : {d : oneLoop.Dart // d.vertex = 0} := ⟨(e, false), by decide⟩
+  let b : {d : oneLoop.Dart // d.vertex = 0} := ⟨(e, true), by decide⟩
+  obtain ⟨R, hR, hstar⟩ := loopDrawing_embedding.exists_vertex_star_to_sphere hdecl
+    (show 0 ∈ oneLoop.vertices by decide)
+  refine ⟨R, hR, fun r hr => ?_⟩
+  obtain ⟨x, p, _, hs, _, _, hmeet, hsub, _⟩ := hstar r hr
+  have hne : x a ≠ x b := by
+    intro he
+    have hcontact := hmeet a b (by decide) 1 1 ((p a).target.trans (he.trans (p b).target.symm))
+    have hdist := Metric.mem_sphere.mp (hs a)
+    rw [← (p a).target, hcontact, dist_self] at hdist
+    exact hr.1.ne hdist
+  have hsupp (d : {d : oneLoop.Dart // d.vertex = 0}) : x d ∈ loopDrawing.support :=
+    hsub d ⟨1, (p d).target⟩
+  exact ⟨x a, x b, hne, ⟨hsupp a, hs a⟩, ⟨hsupp b, hs b⟩⟩
+
 private theorem oneLoop_preconnected : oneLoop.induced.Preconnected := by
   intro a b
   have ha : a.val = 0 := List.mem_singleton.mp a.property
