@@ -73,7 +73,7 @@ theorem numericalGenusZero_iff_exists_continuous_diskCuts {G : Graph} (r : Rotat
   constructor
   · intro h
     obtain ⟨P, hP, hR⟩ := r.exists_polygonalDrawing hG h
-    obtain ⟨cuts, hcontact⟩ := hP.exists_diskCuts_along_germs hG
+    obtain ⟨cuts, hcontact, _⟩ := hP.exists_diskCuts_along_germs hG
     have hdir (d : G.Dart) : cuts.direction d = P.direction d := by
       obtain ⟨u, hu, he⟩ := hcontact d
       rw [ContinuousDrawing.DiskCuts.direction, PolygonalDrawing.toContinuousDrawing_vertex,

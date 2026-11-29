@@ -211,8 +211,9 @@ private theorem loopDrawing_embedding : loopDrawing.IsEmbedding where
 -- A loop closes at its declared vertex while its polygonal route remains simple.
 example : ∃ P : oneLoop.PolygonalDrawing, P.IsEmbedding ∧
     (∀ e, (P.route e).start = (P.route e).finish) ∧
-    ∃ cuts : P.toContinuousDrawing.DiskCuts, ∀ d : oneLoop.Dart, ∃ u ∈ Ioo (0 : ℝ) 1,
-      cuts.contact d = P.vertex d.vertex + u • P.germ d := by
+    ∃ cuts : P.toContinuousDrawing.DiskCuts,
+      (∀ d : oneLoop.Dart, ∃ u ∈ Ioo (0 : ℝ) 1, cuts.contact d = P.vertex d.vertex + u • P.germ d) ∧
+      cuts.support = P.support := by
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
   obtain ⟨cuts⟩ := loopDrawing_embedding.exists_diskCuts hdecl
   obtain ⟨P, hP, _, _⟩ :=
