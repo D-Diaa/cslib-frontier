@@ -522,8 +522,8 @@ private def preparedVisitCfg : AuxPDA.Cfg 8 Bool Bool Unit [] where
   tapes := { Turing.Cfg.init () [] with
     workTapes := fun i p =>
       if i = 0 then if p = 0 ∨ p = 1 then some false else none
-      else if i = 1 then if p = 0 then some true else if p = 1 then some false else none
-      else if i = 2 then if p = 0 then some false else if p = 1 then some true else none
+      else if i = 1 then if 0 ≤ p then (Cslib.BitString.lowBits (3 : ℕ).size 1)[p.toNat]? else none
+      else if i = 2 then if 0 ≤ p then (Cslib.BitString.lowBits (3 : ℕ).size 2)[p.toNat]? else none
       else if p = 0 then some (i = 4 || i = 5 || i = 7) else none }
   stack := pendingGateBits (N := 3) [2, 0]
 

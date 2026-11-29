@@ -14,6 +14,8 @@ import CslibFrontier.Computability.Machines.AuxPDA.BoundedSurfaceSpace
 public import CslibFrontier.Computability.Machines.AuxPDA.StackTransfer
 public import CslibFrontier.Computability.Machines.AuxPDA.Sequential
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Bit
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitList
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.Reverse
@@ -129,6 +131,21 @@ theorem popGateFrame_runBranch (tape : Fin k) (cfg : AuxPDA.Cfg k Bool Bool Unit
   exact (decodeReplayChoice_eq_some_iff _ _).mpr rfl
 
 open MultiTapeTM MultiTapeTM.ComputableInSpace in
+/-- Prepare the reversed frame that the native push reads. The binary gate count already
+accounts for the full padded width in the workspace bound. -/
+theorem reversedGateFrame_inSpace {α : Type} {enc : α ↪ List Bool} {budget count : α → ℕ}
+    {gate : ∀ x, Fin (count x)} (hcount : ComputableInSpace count enc encNat budget)
+    (hgate : ComputableInSpace (fun x => (gate x).val) enc encNat budget) :
+    ComputableInSpace (fun x => (Cslib.BitString.binaryWord (count x).size (gate x).val).reverse)
+      enc encBits budget := by
+  have hwidth : (fun x => (count x).size) ≼ budget := by
+    simpa only [length_encNat_eq_size] using hcount.length_le
+  refine (budget_comp_linear listToBits
+    (budget_lowBits (budget_comp_linear natSize hcount) hgate hwidth)).of_enc_eq fun x => ?_
+  rw [Cslib.BitString.binaryWord_reverse_eq_lowBits
+    ((gate x).isLt.trans (Nat.lt_size_self (count x)))]
+
+open MultiTapeTM MultiTapeTM.ComputableInSpace in
 /-- Decode a guessed replay word within the workspace for its bits and gate count.
 Malformed widths and unused values yield an absent result. Successful results are binary IDs
 that can be passed directly to the indexed edge query. -/
@@ -159,9 +176,9 @@ theorem decodeReplayChoice_inSpace {α : Type} {enc : α ↪ List Bool} {budget 
   · simp [decodeReplayChoice, hw]
 
 open AuxPDA AuxPDACompiler MultiTapeTM MultiTapeTM.ComputableInSpace in
-/-- Check a guessed OR-child word against the compiled circuit within the common register
-budget. The decoder rejects invalid words before any OR-edge query is needed. -/
-theorem compileAuxPDA_replayOrChild_inSpace {α ρ : Type} {encA : α ↪ List Bool}
+/-- Check a guessed OR-child word against the compiled circuit and prepare its reversed
+push frame within the common register budget. Invalid words and non-edges yield no frame. -/
+theorem compileAuxPDA_replayOrFrame_inSpace {α ρ : Type} {encA : α ↪ List Bool}
     {encR : ρ ↪ List Bool} {s t budget : ρ × α → ℕ}
     {k mStack mState : ℕ} {StackSym State : Type}
     (M : AuxPDA k Bool StackSym State)
@@ -176,9 +193,11 @@ theorem compileAuxPDA_replayOrChild_inSpace {α ρ : Type} {encA : α ↪ List B
     (hb : ComputableInSpace bits (encPair encR encA) encBits budget) :
     ComputableInSpace (fun p =>
       let C := compileAuxPDA M eStack eState (encA p.2) (s p) (t p)
-      ((decodeReplayChoice (compiledGateCount mStack mState k (encA p.2).length (s p) (t p))
-        (bits p)).map fun g => @decide (C.orChild (parent p) g) (Classical.propDecidable _)).getD
-          false) (encPair encR encA) encBool budget := by
+      let count := compiledGateCount mStack mState k (encA p.2).length (s p) (t p)
+      ((decodeReplayChoice count (bits p)).filter
+        fun g => @decide (C.orChild (parent p) g) (Classical.propDecidable _)).map
+          fun g => (Cslib.BitString.binaryWord count.size g.val).reverse)
+      (encPair encR encA) (encOption encBits) budget := by
   let count (p : ρ × α) := compiledGateCount mStack mState k (encA p.2).length (s p) (t p)
   let checked (p : ρ × α) := decodeReplayChoice (count p) (bits p)
   let fallback (p : ρ × α) : Fin (count p) := ⟨0, Nat.zero_lt_succ _⟩
@@ -192,10 +211,19 @@ theorem compileAuxPDA_replayOrChild_inSpace {α ρ : Type} {encA : α ↪ List B
     (budget_optionGetD 0 hdecode).of_enc_eq fun p => congrArg encNat (by
       cases h : checked p <;> simp [child, checked, h, fallback])
   have hedge := compileAuxPDA_orChild_inSpace M eStack eState hContext hs hRadius ht hg hchild
+  have hframe := reversedGateFrame_inSpace (gate := child) hcount hchild
   refine (budget_ite ((budget_optionIsSome hdecode).of_enc_eq
     (g := fun p => (checked p).isSome) fun p => by simp [checked])
-    hedge (budget_const false)).of_enc_eq fun p => congrArg encBool ?_
-  cases h : checked p <;> simp [checked, child, h, count]
+    (budget_ite hedge (budget_optionSome hframe) (budget_const none))
+    (budget_const none)).of_enc_eq fun p => congrArg (encOption encBits) ?_
+  cases h : checked p with
+  | none => simp [checked, h, count]
+  | some g =>
+    have hc : child p = g := by simp [child, h]
+    simp only [checked, count] at h
+    by_cases he : (compileAuxPDA M eStack eState (encA p.2) (s p) (t p)).orChild (parent p) g
+    · simp [h, hc, count, he]
+    · simp [h, hc, he]
 
 /-! ## Gate visit controller -/
 
