@@ -86,6 +86,12 @@ example : (Quotient.mk _ (polygonDart (F := identical) ⟨⟨0, by decide⟩, �
   rw [polygonFaceEquiv_black, polygonFaceEquiv_black] at he
   exact (by decide : (0 : Fin 2) ≠ 1) (Sum.inl.inj he)
 
+-- Retaining the second row of a duplicate pair keeps its designated facial walk.
+example : AdmitsScopeFaceDrawing ([⟨(), [7]⟩] : CSP Unit ℕ) := by
+  have h := (admitsScopeFaceDrawing_iff_ordered_incidence identical).mpr
+    ⟨identicalRotation, (verifyEuler_eq_true_iff (by decide)).mp (by decide), identical_order⟩
+  exact h.of_sublist (.cons _ (.refl _))
+
 private abbrev disconnected : CSP Unit ℕ := [⟨(), [7]⟩, ⟨(), [2 ^ 100]⟩]
 private noncomputable def disconnectedRotation :
     Graph.RotationSystem (incidenceGraph disconnected) :=
