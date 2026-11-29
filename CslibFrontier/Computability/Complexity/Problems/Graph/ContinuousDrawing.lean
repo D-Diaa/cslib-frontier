@@ -693,18 +693,19 @@ theorem DiskCuts.mem_support_iff_in_halfDisk {D : ContinuousDrawing G} (cuts : D
 
 /-- Sample the trimmed arcs on one sufficiently fine mesh. Their endpoints are the
 prescribed contacts, their supports are disjoint, and each support avoids the half-radius
-vertex disks, the radial segments belonging to other edges, and a specified closed
-set disjoint from the support after the cuts. -/
+vertex disks and the radial segments belonging to other edges. Each route stays in its prescribed
+open neighborhood of the trimmed arc. -/
 theorem DiskCuts.exists_polygonal_middle_routes {D : ContinuousDrawing G} (cuts : D.DiskCuts)
     (h : D.IsEmbedding) (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
-    {K : Set ℂ} (hK : IsClosed K) (havoid : Disjoint cuts.support K) :
+    {W : Fin G.edges.length → Set ℂ} (hW : ∀ e, IsOpen (W e))
+    (hsub : ∀ e, cuts.trimmed e ⊆ W e) :
     ∃ p : Fin G.edges.length → Route,
       (∀ e, (p e).start = cuts.contact (e, false) ∧ (p e).finish = cuts.contact (e, true)) ∧
       (Pairwise fun e f => Disjoint (p e).support (p f).support) ∧
       (∀ e v, v ∈ G.vertices →
         Disjoint (p e).support (Metric.closedBall (D.vertex v) (cuts.radius v / 2))) ∧
       (∀ e (d : G.Dart), d.1 ≠ e → Disjoint (p e).support (cuts.radialSegment d)) ∧
-      ∀ e, Disjoint (p e).support K := by
+      ∀ e, (p e).support ⊆ W e := by
   let γ (e : Fin G.edges.length) : ℝ → ℂ := (cuts.trimmedPath e).extend
   have hγ (e : Fin G.edges.length) : ContinuousOn (γ e) (Icc 0 1) :=
     (cuts.trimmedPath e).continuous_extend.continuousOn
@@ -734,12 +735,14 @@ theorem DiskCuts.exists_polygonal_middle_routes {D : ContinuousDrawing G} (cuts 
       exact (avoid e (cuts.isCompact_radialSegment d).isClosed hdisj).mono
         fun _ hdisj _ => hdisj
     · exact Filter.Eventually.of_forall fun _ he => (hd he).elim
-  have hclosed : ∀ᶠ m : ℕ in atTop, ∀ e, Disjoint (Route.sampled (γ e) m).support K :=
-    Filter.eventually_all.mpr fun e =>
-      avoid e hK (havoid.mono_left fun z hz => Or.inl (Or.inr (mem_iUnion.mpr ⟨e, hz⟩)))
-  obtain ⟨m, hm, hv, hs, hclosed⟩ := (hsep.and (hdisks.and (hsegments.and hclosed))).exists
+  have hneighborhood : ∀ᶠ m : ℕ in atTop, ∀ e, (Route.sampled (γ e) m).support ⊆ W e :=
+    Filter.eventually_all.mpr fun e => (avoid e (hW e).isClosed_compl
+      (disjoint_compl_right_iff_subset.mpr (hsub e))).mono fun _ hd =>
+        disjoint_compl_right_iff_subset.mp hd
+  obtain ⟨m, hm, hv, hs, hneighborhood⟩ :=
+    (hsep.and (hdisks.and (hsegments.and hneighborhood))).exists
   refine ⟨fun e => Route.sampled (γ e) m, ?_, hm, fun e v hmem =>
-    hv e ⟨v, List.mem_toFinset.mpr hmem⟩, hs, hclosed⟩
+    hv e ⟨v, List.mem_toFinset.mpr hmem⟩, hs, hneighborhood⟩
   intro e
   exact ⟨(Route.sampled_start _ _).trans (cuts.trimmedPath e).extend_zero,
     (Route.sampled_finish _ _).trans (cuts.trimmedPath e).extend_one⟩

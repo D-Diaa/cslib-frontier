@@ -256,7 +256,18 @@ theorem DiskCuts.exists_polygonal_embedding {D : ContinuousDrawing G} (cuts : D.
       Disjoint P.support K ∧
       ∀ v ∈ G.vertices, ∀ z ∈ Metric.ball (D.vertex v) (cuts.radius v / 4),
         z ∈ P.support ↔ z ∈ cuts.support := by
-  obtain ⟨p, ends, sep, avoid, radial, hclosed⟩ := cuts.exists_simple_middle_routes h hG hK havoid
+  obtain ⟨p, ends, hhom, sep, avoid, radial⟩ :=
+    cuts.exists_simple_middle_routes h hG (U := fun _ => Kᶜ)
+      (fun _ => hK.isOpen_compl)
+      (fun e z hz hk => Set.disjoint_left.mp havoid (cuts.range_middlePath_subset_support e hz) hk)
+  have hclosed (e : Fin G.edges.length) : Disjoint (p e).support K := by
+    obtain ⟨H, hH⟩ := hhom e
+    rw [← compl_compl K, disjoint_compl_right_iff_subset, ← (p e).image_toPath_extend,
+      (p e).toPath.image_extend_of_subset Subset.rfl]
+    rintro _ ⟨t, rfl⟩
+    have hz : H.toHomotopy (1, t) ∈ Kᶜ := hH (1, t)
+    rw [H.toHomotopy.apply_one] at hz
+    exact hz
   let P := attach (D := D) p
   have ep e := And.intro (ends e).2.1 (ends e).2.2
   have vertexContacts (e : Fin G.edges.length) (i : Fin (P.route e).segments)

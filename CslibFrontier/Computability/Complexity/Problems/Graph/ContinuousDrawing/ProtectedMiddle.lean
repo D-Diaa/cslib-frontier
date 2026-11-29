@@ -8,11 +8,13 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing
+public import CslibFrontier.Foundations.Geometry.Polygonal.RoutePath
+public import Mathlib.Topology.Homotopy.Path
+public import Mathlib.Topology.MetricSpace.Thickening
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Certificate
 import CslibFrontier.Foundations.Geometry.ArcComplement
 import CslibFrontier.Foundations.Geometry.Polygonal.AttachmentParameters
 import CslibFrontier.Foundations.Geometry.Polygonal.SimpleReplacement
-public import Mathlib.Topology.MetricSpace.Thickening
 import Mathlib.Analysis.Convex.Basic
 import Mathlib.Analysis.Convex.PathConnected
 import Mathlib.Analysis.Normed.Module.Connected
@@ -519,22 +521,33 @@ private theorem extendMiddle_mem (cuts : D.DiskCuts) (p : Fin G.edges.length →
 
 /-- Each edge admits a simple middle route between its inner contacts. The supports
 are disjoint, avoid the open quarter-radius vertex disks, and meet the protected radial segments
-only at the corresponding endpoints. They avoid a specified closed set disjoint
-from the support after the cuts. -/
+only at the corresponding endpoints. The replacement paths are homotopic rel endpoints
+to the continuous middle paths inside any prescribed open neighborhoods. -/
 theorem DiskCuts.exists_simple_middle_routes (cuts : D.DiskCuts) (h : D.IsEmbedding)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
-    {K : Set ℂ} (hK : IsClosed K) (havoid : Disjoint cuts.support K) :
+    {U : Fin G.edges.length → Set ℂ} (hU : ∀ e, IsOpen (U e))
+    (hsub : ∀ e, range (cuts.middlePath e) ⊆ U e) :
     ∃ q : Fin G.edges.length → Route,
-      (∀ e, (q e).IsSimple ∧
-        (q e).start = cuts.innerContact (e, false) ∧ (q e).finish = cuts.innerContact (e, true)) ∧
+      ∃ ends : ∀ e, (q e).IsSimple ∧
+        (q e).start = cuts.innerContact (e, false) ∧ (q e).finish = cuts.innerContact (e, true),
+      (∀ e, ∃ H : (cuts.middlePath e).Homotopy
+        ((q e).toPath.cast (ends e).2.1.symm (ends e).2.2.symm), ∀ st, H st ∈ U e) ∧
       Pairwise (fun e f => Disjoint (q e).support (q f).support) ∧
       (∀ e v, v ∈ G.vertices →
         Disjoint (q e).support (Metric.ball (D.vertex v) (cuts.radius v / 4))) ∧
-      (∀ e (d : G.Dart) z, z ∈ cuts.innerSegment d → z ∈ (q e).support →
-        d.1 = e ∧ z = cuts.innerContact d) ∧
-      ∀ e, Disjoint (q e).support K := by
-  obtain ⟨p, ends, sep, avoid, radial, hclosed⟩ :=
-    cuts.exists_polygonal_middle_routes h hG hK havoid
+      ∀ e (d : G.Dart) z, z ∈ cuts.innerSegment d → z ∈ (q e).support →
+        d.1 = e ∧ z = cuts.innerContact d := by
+  choose W hW hmiddle hhomotopy using fun e =>
+    exists_open_forall_path_homotopy_of_injective (cuts.middlePath e)
+      (cuts.middlePath_injective h hG e) (hU e) (hsub e)
+  have hparts (e : Fin G.edges.length) :
+      (segment ℝ (cuts.innerContact (e, false)) (cuts.contact (e, false)) ∪ cuts.trimmed e) ∪
+        segment ℝ (cuts.innerContact (e, true)) (cuts.contact (e, true)) ⊆ W e := by
+    rw [← cuts.range_middlePath]
+    exact hmiddle e
+  obtain ⟨p, ends, sep, avoid, radial, hnear⟩ :=
+    cuts.exists_polygonal_middle_routes h hG hW
+      (fun e => subset_union_right.trans (subset_union_left.trans (hparts e)))
   have replacements (e : Fin G.edges.length) : ∃ q : Route, q.IsSimple ∧
       q.start = cuts.innerContact (e, false) ∧ q.finish = cuts.innerContact (e, true) ∧
       q.support ⊆ (extendMiddle cuts p e).support := by
@@ -552,7 +565,22 @@ theorem DiskCuts.exists_simple_middle_routes (cuts : D.DiskCuts) (h : D.IsEmbedd
       z ∈ (p e).support ∨ ∃ b : Bool,
         z ∈ segment ℝ (cuts.innerContact (e, b)) (cuts.contact (e, b)) :=
     extendMiddle_mem cuts p ends e ((hs e).2.2.2 hz)
-  refine ⟨q, fun e => ⟨(hs e).1, (hs e).2.1, (hs e).2.2.1⟩, ?_, ?_, ?_, ?_⟩
+  let endpoint (e : Fin G.edges.length) := And.intro (hs e).1
+    (And.intro (hs e).2.1 (hs e).2.2.1)
+  refine ⟨q, endpoint, ?_, ?_, ?_, ?_⟩
+  · intro e
+    apply hhomotopy e
+    rw [show range ((q e).toPath.cast (endpoint e).2.1.symm (endpoint e).2.2.symm) =
+        (q e).support by
+      change range (q e).toPath = (q e).support
+      rw [← (q e).image_toPath_extend]
+      exact ((q e).toPath.image_extend_of_subset Subset.rfl).symm]
+    intro z hz
+    rcases support e hz with hm | ⟨b, hb⟩
+    · exact hnear e hm
+    · cases b
+      · exact hparts e (Or.inl (Or.inl hb))
+      · exact hparts e (Or.inr hb)
   · intro e f hef
     apply Set.disjoint_left.mpr
     intro z hz hw
@@ -580,12 +608,5 @@ theorem DiskCuts.exists_simple_middle_routes (cuts : D.DiskCuts) (h : D.IsEmbedd
         (inner_subset_halfDisk cuts d (vertex_mem hG d) hz)).elim
     · obtain ⟨he, hz'⟩ := inner_outer_contact cuts h hG hz hb
       exact ⟨congrArg Prod.fst he, hz'⟩
-  · intro e
-    apply Set.disjoint_left.mpr
-    intro z hz hzk
-    rcases support e hz with hme | ⟨b, hb⟩
-    · exact Set.disjoint_left.mp (hclosed e) hme hzk
-    · exact Set.disjoint_left.mp havoid
-        (Or.inr (mem_iUnion.mpr ⟨(e, b), outer_subset_radial cuts (e, b) hb⟩)) hzk
 
 end Cslib.Complexity.Graph.ContinuousDrawing

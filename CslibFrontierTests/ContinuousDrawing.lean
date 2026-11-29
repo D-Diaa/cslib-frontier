@@ -141,7 +141,8 @@ example :
   have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
   obtain ⟨cuts⟩ := drawing_embedding.exists_diskCuts hdecl
   obtain ⟨p, hends, hsep, hdisks, hsegments, _⟩ :=
-    cuts.exists_polygonal_middle_routes drawing_embedding hdecl isClosed_empty disjoint_bot_right
+    cuts.exists_polygonal_middle_routes drawing_embedding hdecl
+      (W := fun _ => univ) (fun _ => isOpen_univ) (fun _ => subset_univ _)
   let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
   let f : Fin twoEdges.edges.length := ⟨1, by decide⟩
   refine ⟨cuts, p e, p f, (cuts.contact_injective drawing_embedding).ne (by decide),
@@ -202,8 +203,9 @@ example :
       Disjoint q.support (cuts.innerSegment (f, false)) := by
   have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
   obtain ⟨cuts⟩ := drawing_embedding.exists_diskCuts hdecl
-  obtain ⟨q, hends, _, _, hstub, _⟩ :=
-    cuts.exists_simple_middle_routes drawing_embedding hdecl isClosed_empty disjoint_bot_right
+  obtain ⟨q, hends, _, _, _, hstub⟩ :=
+    cuts.exists_simple_middle_routes drawing_embedding hdecl
+      (U := fun _ => univ) (fun _ => isOpen_univ) (fun _ => subset_univ _)
   let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
   let f : Fin twoEdges.edges.length := ⟨1, by decide⟩
   refine ⟨cuts, q e, (hends e).1, (hends e).2.2, Set.disjoint_left.mpr ?_⟩
@@ -470,32 +472,47 @@ example : Nat.card {C : Set ℂ | ∃ z ∉ loopDrawing.support,
     connectedComponentIn loopDrawing.supportᶜ z = C} = 3 at he
   omega
 
+private theorem loopDrawing_support_disjoint_zero_two :
+    Disjoint loopDrawing.support ({0, 2} : Set ℂ) := by
+  rw [loopDrawing_support]
+  apply Set.disjoint_left.mpr
+  intro z hz hk
+  have hn := mem_sphere_zero_iff_norm.mp hz
+  rcases hk with rfl | hk
+  · norm_num at hn
+  · obtain rfl := mem_singleton_iff.mp hk
+    norm_num at hn
+
 -- The loop and its radial replacement are homotopic while avoiding a point on each side.
 example : ∃ cuts : loopDrawing.DiskCuts, ∀ e,
     ∃ H : (loopDrawing.route e).Homotopy (cuts.routeWithRadialEnds e),
       ∀ st, H st ≠ 0 ∧ H st ≠ 2 := by
   let K : Set ℂ := {0, 2}
   have hK : IsClosed K := ((Set.finite_singleton (2 : ℂ)).insert 0).isClosed
-  have hnorm (z : ℂ) (hz : z ∈ loopDrawing.support) : ‖z‖ = 1 := by
-    rcases hz with hz | hz
-    · obtain ⟨v, _, rfl⟩ := hz
-      change ‖(1 : ℂ)‖ = 1
-      exact norm_one
-    · obtain ⟨e, t, ht, rfl⟩ := mem_iUnion.mp hz
-      rw [loopDrawing_extend e ht, norm_circleMap_zero, abs_one]
-  have hdisj : Disjoint loopDrawing.support K := by
-    apply Set.disjoint_left.mpr
-    intro z hz hk
-    have hn := hnorm z hz
-    rcases hk with rfl | hk
-    · norm_num at hn
-    · obtain rfl := mem_singleton_iff.mp hk
-      norm_num at hn
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
-  obtain ⟨cuts, hs⟩ := loopDrawing_embedding.exists_diskCuts_homotopic_avoiding hdecl hK hdisj
+  obtain ⟨cuts, hs⟩ := loopDrawing_embedding.exists_diskCuts_homotopic_avoiding
+    hdecl hK loopDrawing_support_disjoint_zero_two
   refine ⟨cuts, fun e => ?_⟩
   obtain ⟨H, hH⟩ := hs e
   exact ⟨H, fun st => ⟨fun he => hH st (Or.inl he), fun he => hH st (Or.inr he)⟩⟩
+
+-- Straightening the cut middle of the loop avoids both its center and an exterior point.
+example : ∃ (cuts : loopDrawing.DiskCuts) (e : Fin oneLoop.edges.length) (q : Route)
+    (hs : q.start = cuts.innerContact (e, false)) (hf : q.finish = cuts.innerContact (e, true)),
+    q.IsSimple ∧ ∃ H : (cuts.middlePath e).Homotopy (q.toPath.cast hs.symm hf.symm),
+      ∀ st, H st ≠ 0 ∧ H st ≠ 2 := by
+  let K : Set ℂ := {0, 2}
+  have hK : IsClosed K := ((Set.finite_singleton (2 : ℂ)).insert 0).isClosed
+  have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
+  obtain ⟨cuts, hc, _⟩ := loopDrawing_embedding.exists_diskCuts_preserving_joins_on_closed
+    hdecl hK loopDrawing_support_disjoint_zero_two
+  obtain ⟨q, hends, hhom, _⟩ := cuts.exists_simple_middle_routes loopDrawing_embedding hdecl
+    (U := fun _ => Kᶜ) (fun _ => hK.isOpen_compl) (fun e z hz hk =>
+      Set.disjoint_left.mp hc (cuts.range_middlePath_subset_support e hz) hk)
+  let e : Fin oneLoop.edges.length := ⟨0, by decide⟩
+  obtain ⟨H, hH⟩ := hhom e
+  exact ⟨cuts, e, q e, (hends e).2.1, (hends e).2.2, (hends e).1, H,
+    fun st => ⟨fun he => hH st (Or.inl he), fun he => hH st (Or.inr he)⟩⟩
 
 -- Cutting a continuous loop leaves a simple middle path whose complement is path connected.
 example : ∃ (cuts : loopDrawing.DiskCuts) (e : Fin oneLoop.edges.length),
