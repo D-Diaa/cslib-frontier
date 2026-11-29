@@ -89,14 +89,7 @@ example :
     have hi : |preEntry.tapes.workTapePos i| ≤ (queryEntryRadius : ℤ) := by
       rw [← Int.natCast_natAbs, Int.ofNat_le]
       exact Finset.le_sup (f := fun j => (preEntry.tapes.workTapePos j).natAbs) (Finset.mem_univ i)
-    have hb := prefixQuery_abs_workTapePos_sub_le_space tm layout hclock hspace hr i
-    have ht := abs_add_le (final.tapes.workTapePos i - preEntry.tapes.workTapePos i)
-      (preEntry.tapes.workTapePos i)
-    rw [sub_add_cancel] at ht
-    change _ ≤ ((queryEntryRadius + space : ℕ) : ℤ)
-    have hmove : |final.tapes.workTapePos i - preEntry.tapes.workTapePos i| ≤ (space : ℤ) := hb
-    push_cast
-    omega
+    exact prefixQuery_abs_workTapePos_le_of_space tm layout hclock hspace hr i hi
   refine ⟨k, Q, tm, _, _, trace, out, hc, hprefix hentry hqueryBound, hout, hh, hs, ?_, ?_⟩
   · rw [hp]
     change done.workTapePos (layout (Fin.last k).castSucc) = 0

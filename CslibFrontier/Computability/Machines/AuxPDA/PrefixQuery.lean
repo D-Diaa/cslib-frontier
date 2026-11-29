@@ -96,17 +96,24 @@ theorem prefixQuery_runBranch {Q : Type} {m : ℕ} (tm : MultiTapeTM k Symbol Q)
         (⟨embed layout start tapes heads, stack⟩ : AuxPDA.Cfg m Symbol StackSym _ input) _ hhalt)
 
 open MultiTapeTM in
-/-- The query's occurrence prefixes inherit the simulator's work-head displacement bound. -/
-theorem prefixQuery_abs_workTapePos_sub_le_space {Q : Type} {m : ℕ} {input : List Symbol}
+/-- A bound on the simulator's visited cells adds to a bound on the starting head coordinates
+to bound every occurrence prefix of the query. -/
+theorem prefixQuery_abs_workTapePos_le_of_space {Q : Type} {m : ℕ} {input : List Symbol}
     (tm : MultiTapeTM k Symbol Q) (layout : Fin (k + 1) ↪ Fin m)
     {cfg out : AuxPDA.Cfg m Symbol StackSym (InputPrefix.Control Q) input}
-    {fuel s : ℕ} {indices : List ℕ}
+    {fuel r s : ℕ} {indices : List ℕ}
     (hclock : (prefixQuery tm layout).HaltsWithin fuel cfg)
     (hspace : (MultiTapeNTM.RunPath.ofDeterministic
       ((InputPrefix.machine tm).extendTapes layout) cfg.tapes fuel).space ≤ s)
-    (h : (prefixQuery tm layout).runBranch cfg indices = some out) (i : Fin m) :
-    |out.tapes.workTapePos i - cfg.tapes.workTapePos i| ≤ (s : ℤ) :=
-  ofDeterministic_abs_workTapePos_sub_le_space _ cfg out hclock hspace h i
+    (h : (prefixQuery tm layout).runBranch cfg indices = some out) (i : Fin m)
+    (hpos : |cfg.tapes.workTapePos i| ≤ (r : ℤ)) :
+    |out.tapes.workTapePos i| ≤ (r + s : ℕ) := by
+  have hb := ofDeterministic_abs_workTapePos_sub_le_space _ cfg out hclock hspace h i
+  have ht := abs_add_le (out.tapes.workTapePos i - cfg.tapes.workTapePos i)
+    (cfg.tapes.workTapePos i)
+  rw [sub_add_cancel] at ht
+  push_cast
+  omega
 
 open MultiTapeTM MultiTapeTM.ComputableInSpace in
 /-- A workspace certificate for a query on registers and read-only input gives a reusable

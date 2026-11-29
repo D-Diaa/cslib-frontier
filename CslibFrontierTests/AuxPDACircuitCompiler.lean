@@ -550,6 +550,16 @@ private abbrev dyckWeightGate : DyckEdgeGate := matchedDyckEdge.2
 private abbrev dyckWeightGateWord :=
   finWord dyckWeightGate
 
+private def workHeadRadius {m : ℕ} {Q : Type} {input : List Bool}
+    (cfg : Turing.Cfg m Bool Q input) : ℕ :=
+  Finset.univ.sup fun i => (cfg.workTapePos i).natAbs
+
+private theorem abs_workTapePos_le_workHeadRadius {m : ℕ} {Q : Type} {input : List Bool}
+    (cfg : Turing.Cfg m Bool Q input) (i : Fin m) :
+    |cfg.workTapePos i| ≤ (workHeadRadius cfg : ℤ) := by
+  rw [← Int.natCast_natAbs, Int.ofNat_le]
+  exact Finset.le_sup (f := fun j => (cfg.workTapePos j).natAbs) (Finset.mem_univ i)
+
 -- The compiled query replaces a live nonzero accumulator, preserves the seed, and leaves the
 -- pending gate in place. The weight comes from a compiled AND gate.
 open CountingAuxPDA ComputableInSpace in
@@ -568,11 +578,13 @@ example (seed : Fin (codeLength dyckGateCount 0) → Bool) :
       let pending := pendingGateBits [matchedDyckEdge.1]
       let entry := ⟨(embed e raw (fun _ _ => none) (fun _ => 0)).withState (some machine.q₀),
         pending⟩
-      ∃! trace, ∃ out, machine.runBranch entry trace = some out ∧ out.Halted ∧
+      (∃! trace, ∃ out, machine.runBranch entry trace = some out ∧ out.Halted ∧
         out.stack = pending ∧ out.tapes.inputPos = 0 ∧
         out.tapes.workTapes (copy 0) = tapeOfList next ∧ out.tapes.workTapePos (copy 0) = 0 ∧
         out.tapes.workTapes (e 1) = tapeOfList dyckWeightGateWord ∧
-        out.tapes.workTapePos (e 1) = 0 := by
+        out.tapes.workTapePos (e 1) = 0) ∧
+      ∃ radius : ℕ, ∀ indices out, machine.runBranch entry indices = some out → ∀ i,
+        |out.tapes.workTapePos i| ≤ (radius : ℤ) := by
   let request : (List Bool × ReplayWeightState) × Unit :=
     ((dyckWeightGateWord, ⟨List.ofFn seed, 9⟩), ())
   let budget (p : (List Bool × ReplayWeightState) × Unit) :=
@@ -583,7 +595,7 @@ example (seed : Fin (codeLength dyckGateCount 0) → Bool) :
       encReplayWeightState budget :=
     compileAuxPDA_replayWeightAdvance_inSpace dyck1AuxPDA unitEquivFin1 unitEquivFin1
       (.refl _) (budget_const 0) (.of_le fun _ => Nat.zero_le _) (budget_const 3)
-  obtain ⟨k, Q, _, tm, _, _, _, hquery⟩ :=
+  obtain ⟨k, Q, _, tm, _, _, W, hquery⟩ :=
     exists_prefixQuery_of_inSpace (· = request) (budget request) hf (.refl _)
       (fun p hp => hp ▸ Nat.le_mul_of_pos_right _ (Nat.succ_pos _))
   let layout := dyckWeightQueryTapes k
@@ -596,20 +608,21 @@ example (seed : Fin (codeLength dyckGateCount 0) → Bool) :
     (fun _ _ => none) (fun _ => 0)
   let pending := pendingGateBits [matchedDyckEdge.1]
   obtain ⟨_, _, h⟩ := hquery request rfl
-  obtain ⟨_, ⟨_, ⟨_, hrun⟩, _⟩⟩ := (h layout ready.workTapes ready.workTapePos).2 pending
+  obtain ⟨hspace, htrace⟩ := h layout ready.workTapes ready.workTapePos
+  obtain ⟨hqueryClock, ⟨_, ⟨_, hrun⟩, _⟩⟩ := htrace pending
   have hsep (i : Fin (k + 1)) : layout i.castSucc ∉ Set.range e := by
     rintro ⟨j, hj⟩
     have he := congrArg Fin.val hj
     change k + 1 + j.val = i.val at he
     omega
-  obtain ⟨_, trace, ⟨out, hr, hh, hs, hp, _, hw, hhead, hgate, hgHead⟩, _⟩ :=
+  obtain ⟨_, ⟨trace, ⟨out, hr, hh, hs, hp, _, hw, hhead, hgate, hgHead⟩, _⟩, hwork⟩ :=
     advanceNativeReplayWeight_runBranch (input := dyckEdgeWord) tm layout e copy
       rfl hsep rfl rfl rfl rawGate old next
       (fun _ _ => none) (fun _ => 0) (fun _ => rfl) (fun _ => rfl) pending hrun
   have hnext : f request =
       ⟨List.ofFn seed, 9 + (dyck1Circuit dyckEdgeWord).generatedGateWeight seed dyckWeightGate⟩ :=
     replayWeightAdvance_binaryWord _ dyckWeightGate seed 9
-  refine ⟨k, Q, tm, trace, ⟨out, ?_, hh, hs, hp, ?_, ?_, hgate, hgHead⟩, ?_⟩
+  refine ⟨k, Q, tm, ⟨trace, ⟨out, ?_, hh, hs, hp, ?_, ?_, hgate, hgHead⟩, ?_⟩, ?_⟩
   · simpa only [advanceNativeReplayWeight, Sequential.left, seq_q₀, Cfg.withState, Cfg.mapState,
       Option.elim_some] using hr
   · rw [hw, Function.update_self]
@@ -624,6 +637,21 @@ example (seed : Fin (codeLength dyckGateCount 0) → Bool) :
     apply runBranch_unique_of_actions_length_le_one machine hd ht _ hterminal hh
     simpa only [machine, advanceNativeReplayWeight, Sequential.left, seq_q₀, Cfg.withState,
       Cfg.mapState, Option.elim_some] using hr
+  · let o : Fin 4 → ℤ := ![1, 0, 0, 0]
+    let raw := embed e (FreezeInput.atPos (input := dyckEdgeWord) 0
+      (tapesCfg [] ![[], rawGate, [], old] o o [])) (fun _ _ => none) (fun _ => 0)
+    let pre := frame (encPair encBits encBits (rawGate, old))
+    let queryStart : AuxPDA.Cfg (k + 1 + 4) Bool Bool _ dyckEdgeWord :=
+      ⟨embed layout (InputPrefix.config pre (tm.initCfg (pre ++ dyckEdgeWord)))
+        ready.workTapes ready.workTapePos, pending⟩
+    let space := W * (Nat.log2 dyckEdgeWord.length + 1) + (k + 1 + 4 - (k + 1 + 1))
+    have hb := hwork (r := workHeadRadius raw) (q := workHeadRadius queryStart.tapes + space)
+      (abs_workTapePos_le_workHeadRadius raw)
+      (fun choices out hr i => prefixQuery_abs_workTapePos_le_of_space tm layout
+        hqueryClock hspace hr i (abs_workTapePos_le_workHeadRadius queryStart.tapes i))
+    exact ⟨_, fun choices out hr => hb choices out (by
+      simpa only [advanceNativeReplayWeight, Sequential.left, seq_q₀, Cfg.withState, Cfg.mapState,
+        Option.elim_some] using hr)⟩
 
 private def dyckInspectionScratch (word : List Bool) : Cfg 3 Bool Unit dyckEdgeWord :=
   (wordsCfgAt dyckEdgeWord 0 (some ()) ![[], word, []] []).shift ![1, 0, 0]
@@ -680,13 +708,15 @@ example :
       let initial := embed e (dyckInspectionScratch marks) (fun _ _ => none) (fun _ => 0)
       let entry := Sequential.left inspect (Sequential.left (rewindAuxWorkWord (e 1))
         ⟨initial, pendingGateBits [matchedDyckEdge.1, matchedDyckEdge.2]⟩)
-      ∃ trace out, machine.runBranch entry trace = some out ∧ out.Halted ∧
+      (∃ trace out, machine.runBranch entry trace = some out ∧ out.Halted ∧
         out.stack = pendingGateBits [matchedDyckEdge.2] ∧
         out.tapes.inputPos = 0 ∧
         gateVisitKind (dyckInspectionVisitTapes k) out.tapes.inputSymbol
-          out.tapes.workTapeSymbols out.topSym = .or := by
+          out.tapes.workTapeSymbols out.topSym = .or) ∧
+      ∃ radius : ℕ, ∀ indices out, machine.runBranch entry indices = some out → ∀ i,
+        |out.tapes.workTapePos i| ≤ (radius : ℤ) := by
   let p : List Bool × Unit := (dyckParentWord, ())
-  obtain ⟨k, Q, _, tm, _, _, _, hquery⟩ :=
+  obtain ⟨k, Q, _, tm, _, _, W, hquery⟩ :=
     exists_prefixQuery_of_inSpace (· = p) (dyckInspectionBudget p)
       dyckInspection_inSpace (.refl _) (fun q hq => hq ▸
         Nat.le_mul_of_pos_right _ (Nat.succ_pos _))
@@ -698,7 +728,8 @@ example :
     (fun _ _ => none) (fun _ => 0)
   let pending := pendingGateBits [matchedDyckEdge.2]
   obtain ⟨_, _, h⟩ := hquery p rfl
-  obtain ⟨_, ⟨_, ⟨_, hrun⟩, _⟩⟩ := (h layout ready.workTapes ready.workTapePos).2 pending
+  obtain ⟨hspace, htrace⟩ := h layout ready.workTapes ready.workTapePos
+  obtain ⟨hqueryClock, ⟨_, ⟨_, hrun⟩, _⟩⟩ := htrace pending
   rw [show dyckInspection p = .or from dyckInspection_or] at hrun
   let finish := wordsCfg (frame dyckParentWord ++ dyckEdgeWord) (none : Option Q)
     (Function.update (fun _ => []) (Fin.last k)
@@ -738,7 +769,7 @@ example :
       rfl
     · exact (embed_workTapePos_of_notMem_range _ _ _ _ (hspare i hi).1).trans
         (embed_workTapePos_of_notMem_range _ _ _ _ (hspare i hi).2)
-  obtain ⟨_, inspectTrace, ⟨decoded, hinspect, hh, hs, hpos, hkind, _⟩, _⟩ :=
+  obtain ⟨_, ⟨inspectTrace, ⟨decoded, hinspect, hh, hs, hpos, hkind, _⟩, _⟩, hwork⟩ :=
     inspectGateAnswer_runBranch (input := dyckEdgeWord) tm layout e d (dyckInspectionVisitTapes k)
       rfl hsep hsource (fun _ => rfl) rfl rfl dyckParentWord .or
       (fun _ _ => none) (fun _ => 0) pending (fun _ => rfl) (fun _ => rfl)
@@ -753,7 +784,7 @@ example :
   have hhead : cfg.tapes.workTapePos (e 1) = 0 := by
     rw [show cfg.tapes = initial from rfl, embed_workTapePos_embed]
     rfl
-  obtain ⟨_, popTrace, hpop, _⟩ := popGateRegister_runBranch (e 1) cfg
+  obtain ⟨hpopClock, popTrace, hpop, _⟩ := popGateRegister_runBranch (e 1) cfg
     matchedDyckEdge.1 [matchedDyckEdge.2] marks (List.length_replicate ..) rfl rfl hmarks hhead
   let loaded := embed e (dyckInspectionScratch dyckParentWord) (fun _ _ => none) (fun _ => 0)
   have htapes : Function.update initial.workTapes (e 1) (tapeOfList dyckParentWord) =
@@ -778,8 +809,23 @@ example :
       (Sequential.start inspect
         ⟨loaded.withState (State' := Unit ⊕ RewindWorkState) none, pending⟩) inspectTrace =
         some decoded := hinspect
-  refine ⟨k, Q, tm, popTrace ++ inspectTrace, Sequential.right decoded,
-    Sequential.runBranch_append _ _ hpop rfl hcall, Option.map_eq_none_iff.mpr hh, hs, hpos, hkind⟩
+  refine ⟨k, Q, tm, ⟨popTrace ++ inspectTrace, Sequential.right decoded,
+    Sequential.runBranch_append _ _ hpop rfl hcall, Option.map_eq_none_iff.mpr hh, hs, hpos, hkind⟩,
+    ?_⟩
+  let pre := frame dyckParentWord
+  let queryStart : AuxPDA.Cfg (k + 1 + 3 + 6) Bool Bool _ dyckEdgeWord :=
+    ⟨embed layout (InputPrefix.config pre (tm.initCfg (pre ++ dyckEdgeWord)))
+      ready.workTapes ready.workTapePos, pending⟩
+  let space := W * (Nat.log2 dyckEdgeWord.length + 1) + (k + 1 + 3 + 6 - (k + 1 + 1))
+  have hInspect := hwork
+    (r := workHeadRadius loaded) (q := workHeadRadius queryStart.tapes + space)
+    (abs_workTapePos_le_workHeadRadius loaded)
+    (fun choices out hr i => prefixQuery_abs_workTapePos_le_of_space tm layout
+      hqueryClock hspace hr i (abs_workTapePos_le_workHeadRadius queryStart.tapes i))
+  exact ⟨_, fun _ _ hr =>
+    Sequential.abs_workTapePos_le_of_deterministic_first (popGateRegister (e 1)) inspect
+      (popGateRegister_actions_length_le_one (e 1)) hpop rfl (hpopClock.length_le hpop)
+      (abs_workTapePos_le_workHeadRadius initial) hInspect hr⟩
 
 private abbrev encDyckReplayRegisters := encPair encBits encBits
 
@@ -849,7 +895,7 @@ private def dyckReplayTapes (k : ℕ) : GateVisitTapes (k + 1 + 4) where
   status := dyckPairTapes k 2
   tagBits := fun _ => dyckPairTapes k 2
 
-private abbrev dyckReplayMarks := List.replicate dyckGateCount.size false
+private abbrev dyckReplayMarks := List.replicate dyckGateCount.size true
 
 open CountingAuxPDA ComputableInSpace MultiTapeCTM.GuessMachine in
 -- The marked start has one successful trace per Dyck OR child and an all-branches clock.
@@ -933,7 +979,8 @@ example :
     fun h => hguessOutside ⟨(Fin.last k).castSucc, h.symm⟩
   obtain ⟨hclock, hvisit, hclass, ⟨equiv, _⟩, hworkspace⟩ := gateVisitCase_or_of_prefixQuery
     (input := dyckEdgeWord) tm layout e tapes rfl hsep rfl rfl hd circuit matchedDyckEdge.1 pending
-    (fun _ _ => none) (fun _ => 0) (fun _ => rfl) (fun _ => rfl)
+    dyckReplayMarks (List.length_replicate ..) (fun _ _ => none) (fun _ => 0)
+    (fun _ => rfl) (fun _ => rfl)
     (C * (dyckEdgeWord.length + 1) ^ d) (by
       intro guess hlen
       let p : DyckReplayQuery := ((dyckParentWord, guess), ())
@@ -973,8 +1020,6 @@ example :
       obtain ⟨_, ht, h⟩ := hquery p ⟨rfl, hlen⟩
       obtain ⟨hs, htrace⟩ := h layout ready.workTapes ready.workTapePos
       obtain ⟨hc, _⟩ := htrace (pendingGateBits pending)
-      have hmove : |out.tapes.workTapePos i - cfg.tapes.workTapePos i| ≤ (space : ℤ) :=
-        prefixQuery_abs_workTapePos_sub_le_space tm layout hc hs hr' i
       have hentry : |cfg.tapes.workTapePos i| ≤ (r : ℤ) := by
         change |(embed layout source ready.workTapes ready.workTapePos).workTapePos i| ≤ _
         by_cases hi : i ∈ Set.range layout
@@ -1012,11 +1057,7 @@ example :
             have heq : ready.workTapePos (e 3) = -((frame dyckParentWord).length : ℤ) := hguess
             rw [heq, abs_neg, abs_of_nonneg (Int.natCast_nonneg _)]
             exact Int.ofNat_le.mpr (Nat.le_succ _)
-      have ht := abs_add_le (out.tapes.workTapePos i - cfg.tapes.workTapePos i)
-        (cfg.tapes.workTapePos i)
-      rw [sub_add_cancel] at ht
-      push_cast
-      omega
+      exact prefixQuery_abs_workTapePos_le_of_space tm layout hc hs hr' i hentry
   · intro accept
     let word := (dyckReplayRequest accept).1.2
     have hlen : word.length = dyckGateCount.size := by

@@ -556,13 +556,15 @@ example :
       machine.branches trace.length start = {trace} ∧ machine.runBranch start trace = some out ∧
       out.stack = pendingGateBits (N := 3) [1, 2, 0] ∧
       out.tapes.workTapePos frameTape = 0 ∧
-      out.tapes.workTapes frameTape = tapeOfList (finWord (2 : Fin 3)) := by
+      out.tapes.workTapes frameTape = tapeOfList (finWord (2 : Fin 3)) ∧
+      ∀ choices result, machine.runBranch start choices = some result →
+        ∀ i, |result.tapes.workTapePos i| ≤ (7 : ℤ) := by
   dsimp only
   let tail := preparedVisitNoop.seq
     (dispatch (gateVisitCase preparedVisitTapes preparedVisitNoop)
       (gateVisitKind preparedVisitTapes))
   let frameTape := preparedVisitTapes.frame
-  obtain ⟨_, popTrace, hpop, _⟩ := popGateRegister_runBranch frameTape preparedVisitCfg
+  obtain ⟨hpopClock, popTrace, hpop, _⟩ := popGateRegister_runBranch frameTape preparedVisitCfg
     (2 : Fin 3) [0] [false, false] rfl rfl rfl rfl rfl
   let mid : AuxPDA.Cfg 8 Bool Bool (Unit ⊕ MultiTapeTM.RewindWorkState) [] :=
     ⟨{ preparedVisitCfg.tapes.withState none with
@@ -596,18 +598,32 @@ example :
     hcaseDet hcaseRun hhalt
   have hkind : gateVisitKind preparedVisitTapes inspected.tapes.inputSymbol
       inspected.tapes.workTapeSymbols inspected.topSym = kind := rfl
-  obtain ⟨hbranches, hclock⟩ := gateVisit_branches preparedVisitTapes preparedVisitNoop
+  obtain ⟨hbranches, hclock, hworkspace⟩ := gateVisit_branches preparedVisitTapes preparedVisitNoop
     preparedVisitNoop hdet hpop rfl hinspect rfl hkind caseTrace.length
   change _ = Finset.image _ ((cases kind).branches caseTrace.length checked) at hbranches
   rw [hcaseBranches, Finset.image_singleton] at hbranches
   refine ⟨popTrace ++ List.replicate 8 0, Sequential.right out, ?_, ?_,
-    Sequential.runBranch_append (popGateRegister frameTape) tail hpop rfl hout, hs, hh, hw⟩
+    Sequential.runBranch_append (popGateRegister frameTape) tail hpop rfl hout, hs, hh, hw, ?_⟩
   · rw [List.length_append]
     exact hclock hcaseClock
   · rw [List.length_append]
     have htrace : [0] ++ 0 :: caseTrace = List.replicate 8 0 := by decide
     rw [List.append_assoc, htrace] at hbranches
     exact hbranches
+  · intro choices result hr i
+    have hzero : |(0 : ℤ)| ≤ 0 := by decide
+    have hi (js dst) (h : preparedVisitNoop.runBranch
+        (Sequential.start preparedVisitNoop mid) js = some dst) :
+        ∀ j, |dst.tapes.workTapePos j| ≤ (6 : ℤ) := by
+      have hc := haltsWithin_of_runBranch_of_actions_length_le_one _ hdet hinspect rfl
+      exact abs_workTapePos_le_of_length_le (r := 0) h (fun _ => hzero)
+        ((hc.length_le h).trans (by decide : ([0] : List ℕ).length ≤ 6))
+    have hc (js dst) (h : (cases kind).runBranch checked js = some dst) :
+        ∀ j, |dst.tapes.workTapePos j| ≤ (6 : ℤ) :=
+      abs_workTapePos_le_of_length_le (r := 0) h (fun _ => hzero) (hcaseClock.length_le h)
+    have hb := hworkspace (r := 0) (q := 6) (fun _ => hzero) hi hc choices result hr i
+    have hn : popTrace.length ≤ 7 := hpopClock.length_le hpop
+    exact hb.trans (Int.ofNat_le.mpr (max_le (by simpa only [Nat.zero_add] using hn) (by decide)))
 
 private abbrev resetScratch : List (Fin 8) := [1, 2]
 
@@ -721,6 +737,7 @@ example :
     let entry := Sequential.start reset replayResetCfg
     ∃ before after clean final, reset.runBranch entry before = some clean ∧ clean.Halted ∧
       ReplayVisitReady layout clean (N := 3) [2] replayResetWeight ∧
+      (∀ i, |clean.tapes.workTapePos i| ≤ (1 : ℤ)) ∧
       (reset.seq pop).runBranch (Sequential.left pop entry) (before ++ after) = some final ∧
       final.stack = [] ∧ final.tapes.workTapes layout.weight =
         tapeOfList (encReplayWeightState replayResetWeight) := by
@@ -728,7 +745,7 @@ example :
   let reset := replayVisitReset layout
   let pop := popGateRegister layout.gate.frame
   have hcores : ReplayLiveRegisters layout replayResetCfg (N := 3) [2] replayResetWeight := by
-    refine ⟨rfl, rfl, rfl, rfl, ⟨[false, false], rfl, ?_⟩, rfl, ?_, rfl⟩
+    refine ⟨rfl, rfl, rfl, rfl, ⟨[false, false], rfl, ?_⟩, rfl, ?_, rfl, rfl⟩
     · funext z
       change tapeOfList [false, false] (z - 0) = _
       rw [sub_zero]
@@ -771,7 +788,8 @@ example :
   have hentry : Sequential.start pop clean =
       Sequential.left (rewindAuxWorkWord layout.gate.frame) ready := rfl
   have h := Sequential.runBranch_append reset pop hreset hhalt (hentry.symm ▸ hpop)
-  refine ⟨before, after, clean, _, hreset, hhalt, hready, h, rfl, ?_⟩
+  have hheads := hready.abs_workTapePos_le 1 (by decide) (by decide)
+  refine ⟨before, after, clean, _, hreset, hhalt, hready, hheads, h, rfl, ?_⟩
   change Function.update clean.tapes.workTapes layout.gate.frame (tapeOfList (finWord (2 : Fin 3)))
     layout.weight = _
   rw [Function.update_of_ne (show layout.weight ≠ layout.gate.frame by decide)]
@@ -804,7 +822,7 @@ example :
   let root : Fin 3 := 1
   have hblank : ∀ i ∈ layout.scratch, words i = [] := by decide
   have hready : ReplayVisitReady layout cfg ([] : List (Fin 3)) replayResetWeight := by
-    refine ⟨⟨rfl, rfl, rfl, rfl, ⟨[true, false], rfl, rfl⟩, rfl, rfl, rfl⟩,
+    refine ⟨⟨rfl, rfl, rfl, rfl, ⟨[true, false], rfl, rfl⟩, rfl, rfl, rfl, rfl⟩,
       ⟨[false, false], rfl, rfl⟩, rfl, ?_, fun _ _ => rfl⟩
     intro i hi
     change tapeOfList (words i) = _
@@ -1028,31 +1046,20 @@ example :
     start [2, 0] hstart
   have hspace (p : (body.repeatWhile (replayLoopGuard preparedVisitTapes)).toAuxPDA.RunPath [])
       (hp : p.head = Loop.check start) : p.space ≤ 120 := by
-    let valid (cfg : AuxPDA.Cfg 8 Bool Bool (Unit ⊕ RewindWorkState) []) :=
-      ∃ pending, ready cfg pending
-    let cells : Fin 8 → Finset ℤ := fun _ => Finset.Icc (-7) 7
-    have hstart' : valid start := ⟨_, hstart⟩
-    have hnonempty (cfg) (hv : valid cfg)
-        (htest : Loop.test (replayLoopGuard preparedVisitTapes) cfg = true) :
-        ∃ g pending, ready cfg (g :: pending) := by
-      obtain ⟨pending, hr⟩ := hv
-      cases pending with
-      | nil => simp [Loop.test, replayLoopGuard, AuxPDA.Cfg.topSym, hr.1, pendingGateBits] at htest
-      | cons g pending => exact ⟨g, pending, hr⟩
-    have hb := Loop.space_le_of_invariant body (replayLoopGuard preparedVisitTapes) valid cells
-      (fun cfg ⟨pending, h⟩ i => by simp [cells, h.2.2.1])
-      (fun cfg hv htest indices out hr i => by
-        obtain ⟨g, pending, hg⟩ := hnonempty cfg hv htest
-        have hn := (hround cfg g pending hg).1.length_le hr
-        have hmove := body.abs_workTapePos_sub_le_length hr i
-        rw [show (Loop.enter body cfg).tapes.workTapePos i = 0 from congrFun hg.2.2.1 i,
-          sub_zero] at hmove
-        exact Finset.mem_Icc.mpr (abs_le.mp (hmove.trans (by exact_mod_cast hn : _ ≤ (7 : ℤ)))))
-      (fun cfg hv htest indices out hr hh => by
-        obtain ⟨g, pending, h⟩ := hnonempty cfg hv htest
-        exact ⟨pending, hroundSound cfg g pending h indices out hr hh⟩)
-      start hstart' p hp
-    exact hb.trans_eq (by decide)
+    have hzero : |(0 : ℤ)| ≤ 7 := by decide
+    exact replayLoop_space_le body preparedVisitTapes ready 7 hready
+      (fun cfg _ h i => by
+        rw [show cfg.tapes.workTapePos i = 0 from congrFun h.2.2.1 i]
+        exact hzero)
+      (fun cfg g pending h indices out hr =>
+        abs_workTapePos_le_of_length_le (r := 0) hr
+          (fun i => by
+            rw [show (Loop.enter body cfg).tapes.workTapePos i = 0 from congrFun h.2.2.1 i]
+            exact (by decide : |(0 : ℤ)| ≤ 0))
+          ((hround cfg g pending h).1.length_le hr))
+      (fun cfg g pending h indices out hr hh =>
+        Or.inr ⟨pending, hroundSound cfg g pending h indices out hr hh⟩)
+      start [2, 0] hstart p hp
   let weighted (c : AuxPDA.Cfg 8 Bool Bool (Unit ⊕ RewindWorkState) [])
       (pending : List (Fin 3)) (count : ℕ) := ready c pending ∧ count = 0
   have hvisit (cfg g pending count choice next) (h : weighted cfg (g :: pending) count)
