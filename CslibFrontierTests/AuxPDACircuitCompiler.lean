@@ -573,7 +573,8 @@ example :
     change k + 1 + j.val = i.val at he
     omega
   obtain ⟨_, frameTrace, hframe, _⟩ :=
-    frameWorkWord_prefixQuery_runBranch (input := dyckEdgeWord) tm layout e rfl hsep dyckParentWord
+    frameWorkWord_prefixQuery_runBranch (input := dyckEdgeWord) tm layout e rfl hsep
+      dyckParentWord 0
       (fun _ _ => none) (fun _ => 0) (fun _ => rfl) (fun _ => rfl) pending (out := done) hrun hhalt
   let marks := List.replicate dyckGateCount.size false
   let initial := embed e (dyckInspectionScratch marks) (fun _ _ => none) (fun _ => 0)

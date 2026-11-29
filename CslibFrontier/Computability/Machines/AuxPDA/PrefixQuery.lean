@@ -13,7 +13,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Inp
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.ExtendTapes
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Cursor
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.RunsBetween
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordMoves
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.HaltingTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.FrameMachines
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelNormalForm
@@ -295,6 +295,96 @@ theorem runsBetween_frameWorkWord {input : List Bool} (pos : Fin (input.length +
   · simp only [frameWorkWord, wordsCfgAt, Cfg.withState]
     exact hspace.trans (by rw [length_frame]; omega)
 
+/-- Select the framed parent and the destination holding the second word. -/
+private def pairWorkTapes : Fin 2 ↪ Fin 4 :=
+  ⟨![0, 3], by decide⟩
+
+/-- Form the framed encoding of two raw words on work tapes 1 and 3. Tapes 0 and 2
+are blank scratch. The joined word replaces the second word and its left endpoint
+moves left by the framed first word's length. -/
+noncomputable def packWorkPair :=
+  (frameWorkWord.extendTapes (Fin.castSuccEmb : Fin 3 ↪ Fin 4)).seq
+    ((prependWorkWord Bool).extendTapes pairWorkTapes)
+
+/-- With the heads on the first cells of the two words and their blank scratch tapes,
+the packing machine preserves the first word and physical input cursor. Its time and
+visited work cells are linear in the length of the first word. -/
+theorem runsBetween_packWorkPair {input : List Bool} (pos : Fin (input.length + 2))
+    (first second : List Bool) (origins : Fin 4 → ℤ) (out : List Bool) :
+    let start := FreezeInput.atPos pos (tapesCfg [] ![[], first, [], second] origins origins out)
+    let finalOrigins := Function.update origins 3 (origins 3 - (frame first).length)
+    let finish := FreezeInput.atPos pos
+      (tapesCfg [] ![[], first, [], encPair encBits encBits (first, second)] finalOrigins
+        finalOrigins out)
+    let steps := 6 * first.length + 15 + ((frame first).length + 1 + ((frame first).length + 2))
+    RunsBetween packWorkPair start finish steps (4 * (steps + 1)) := by
+  let e : Fin 3 ↪ Fin 4 := Fin.castSuccEmb
+  let onInput {n : ℕ} (c : Cfg n Bool Unit []) := FreezeInput.atPos pos c
+  let start := tapesCfg [] ![[], first, [], second] origins origins out
+  let middle := tapesCfg [] ![frame first, first, [], second] origins origins out
+  let ends := Function.update origins 3 (origins 3 - (frame first).length)
+  let final := tapesCfg [] ![[], first, [], frame first ++ second] ends ends out
+  have hwords (x : List Bool) :
+      onInput (viewCfg e (tapesCfg [] ![x, first, [], second] origins origins out)) =
+        (wordsCfgAt input pos (none : Option Unit) ![x, first, []] out).shift (origins ∘ e) := by
+    refine Cfg.ext rfl rfl ?_ ?_ rfl
+    · funext i z
+      fin_cases i <;> rfl
+    · funext i
+      exact (zero_add (origins (e i))).symm
+  have hframe : RunsBetween frameWorkWord (onInput (viewCfg e start)) (onInput (viewCfg e middle))
+      (6 * first.length + 15) (6 * first.length + 20) := by
+    change RunsBetween frameWorkWord
+      (onInput (viewCfg e (tapesCfg [] ![[], first, [], second] origins origins out)))
+      (onInput (viewCfg e (tapesCfg [] ![frame first, first, [], second] origins origins out))) _ _
+    simp only [hwords]
+    exact runsBetween_frameWorkWord pos first (origins ∘ e) out
+  have hframe' := hframe.extendTapes e (c := onInput start)
+  have hmid : embed e (viewCfg e middle) start.workTapes start.workTapePos = middle := by
+    dsimp only [middle, start]
+    rw [viewCfg_tapesCfg]
+    apply embed_tapesCfg e
+    · exact fun _ => ⟨rfl, rfl, rfl⟩
+    · intro j hj
+      fin_cases j
+      · exact (hj ⟨0, rfl⟩).elim
+      · exact (hj ⟨1, rfl⟩).elim
+      · exact (hj ⟨2, rfl⟩).elim
+      · exact ⟨rfl, rfl, rfl⟩
+  change RunsBetween (frameWorkWord.extendTapes e) (onInput start)
+    (onInput (embed e (viewCfg e middle) start.workTapes start.workTapePos)) _ _ at hframe'
+  rw [hmid] at hframe'
+  let pairOrigins := ![origins 0, origins 3]
+  let pairEnds := ![origins 0, origins 3 - (frame first).length]
+  let separated := tapesCfg [] ![frame first, second] pairOrigins pairOrigins out
+  let joined := tapesCfg [] ![[], frame first ++ second] pairEnds pairEnds out
+  have hjoin := runsBetween_prependWorkWord (frame first) second (origins 0) (origins 3) pos out
+  have hview : viewCfg pairWorkTapes middle = separated := by
+    refine Cfg.ext rfl rfl ?_ ?_ rfl
+    · funext i z
+      fin_cases i <;> rfl
+    · funext i
+      fin_cases i <;> rfl
+  change RunsBetween (prependWorkWord Bool) (onInput separated) (onInput joined) _ _ at hjoin
+  rw [← hview] at hjoin
+  have hjoin' := hjoin.extendTapes pairWorkTapes (c := onInput middle)
+  have hfinal : embed pairWorkTapes joined middle.workTapes middle.workTapePos = final := by
+    apply embed_tapesCfg (ws := ![frame first, first, [], second]) (o := origins) (h := origins)
+    · intro j
+      fin_cases j <;> simp [pairWorkTapes, pairEnds, ends]
+    · intro j hj
+      fin_cases j
+      · exact (hj ⟨0, rfl⟩).elim
+      · simp [ends]
+      · simp [ends]
+      · exact (hj ⟨1, rfl⟩).elim
+  change RunsBetween ((prependWorkWord Bool).extendTapes pairWorkTapes) (onInput middle)
+    (onInput (embed pairWorkTapes joined middle.workTapes middle.workTapePos)) _ _ at hjoin'
+  rw [hfinal] at hjoin'
+  have h := hframe'.seq hjoin'
+  dsimp only
+  exact RunsBetween.of_runFrom h.1
+
 end Turing.MultiTapeTM
 
 namespace Turing.CountingAuxPDA
@@ -348,16 +438,17 @@ variable {input : List Bool}
 
 /-- Frame a live register on the selected prefix tape and then run the query on that prefix.
 The framing and query share the prefix tape, and the query's other selected tapes start blank.
-The two phases have a single complete occurrence trace and leave the auxiliary stack unchanged. -/
+The live register begins at `origin` with its head on the first cell. The two phases have a
+single complete occurrence trace and leave the auxiliary stack unchanged. -/
 theorem frameWorkWord_prefixQuery_runBranch {Q : Type}
     (tm : MultiTapeTM k Bool Q) (layout : Fin (k + 1) ↪ Fin m)
     (e : Fin 3 ↪ Fin m) (hshared : e 0 = layout (Fin.last k))
     (hsep : ∀ i : Fin k, layout i.castSucc ∉ Set.range e)
-    (word : List Bool) (tapes : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ)
+    (word : List Bool) (origin : ℤ) (tapes : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ)
     (hblank : ∀ i : Fin k, tapes (layout i.castSucc) = fun _ => none)
     (hhead : ∀ i : Fin k, heads (layout i.castSucc) = 0) (stack : List StackSym) :
-    let before := (wordsCfgAt input 0 (some ()) ![[], word, []] []).shift ![1, 0, 0]
-    let after := (wordsCfgAt input 0 (some ()) ![frame word, word, []] []).shift ![1, 0, 0]
+    let before := (wordsCfgAt input 0 (some ()) ![[], word, []] []).shift ![1, origin, 0]
+    let after := (wordsCfgAt input 0 (some ()) ![frame word, word, []] []).shift ![1, origin, 0]
     let ready := embed e after tapes heads
     let prep := ofMultiTapeCTM (MultiTapeCTM.ofDeterministic (frameWorkWord.extendTapes e))
     let query := prefixQuery tm layout
@@ -370,8 +461,8 @@ theorem frameWorkWord_prefixQuery_runBranch {Q : Type}
       (prep.seq query).HaltsWithin (6 * word.length + 15 + indices.length) entry ∧
         ∃! trace, (prep.seq query).runBranch entry trace =
           some (Sequential.right (⟨out, stack⟩ : AuxPDA.Cfg m Bool StackSym _ input)) := by
-  let before := (wordsCfgAt input 0 (some ()) ![[], word, []] []).shift ![1, 0, 0]
-  let after := (wordsCfgAt input 0 (some ()) ![frame word, word, []] []).shift ![1, 0, 0]
+  let before := (wordsCfgAt input 0 (some ()) ![[], word, []] []).shift ![1, origin, 0]
+  let after := (wordsCfgAt input 0 (some ()) ![frame word, word, []] []).shift ![1, origin, 0]
   let laden := embed e before tapes heads
   let ready := embed e after tapes heads
   let frameTM := frameWorkWord.extendTapes e
@@ -391,7 +482,7 @@ theorem frameWorkWord_prefixQuery_runBranch {Q : Type}
   have hf : RunsBetween frameTM laden ready (6 * word.length + 15)
       (6 * word.length + 20 + (m - 3)) := by
     have h : RunsBetween frameWorkWord before after (6 * word.length + 15)
-        (6 * word.length + 20) := runsBetween_frameWorkWord 0 word ![1, 0, 0] []
+        (6 * word.length + 20) := runsBetween_frameWorkWord 0 word ![1, origin, 0] []
     rw [← hview] at h
     have hr : embed e after laden.workTapes laden.workTapePos = ready := by
       refine Cfg.ext rfl rfl (funext fun i => ?_) (funext fun i => ?_) rfl <;>
