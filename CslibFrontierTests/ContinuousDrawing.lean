@@ -416,23 +416,29 @@ example :
   exact ⟨cuts, ε, hε, Metric.self_subset_thickening hε _ ⟨1, (cuts.middlePath e).target⟩,
     hradial d (by decide), hpath, hjoin⟩
 
--- The selected middle path in a drawing with a shared vertex has exactly one
--- grid-boundary crossing on each of its two tails.
+-- One simple boundary cycle crosses both tails in the adjacent-edge drawing.
 example :
     let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
-    ∃ (cuts : drawing.DiskCuts) (g : Cslib.Orthogonal.SquareGrid)
-      (cells : Finset Cslib.Orthogonal.Point),
-      Disjoint (g.boundarySupport cells) (range (cuts.middlePath e)) ∧
-      g.boundarySupport cells ∩ cuts.support ⊆
-        cuts.innerSegment (e, false) ∪ cuts.innerSegment (e, true) ∧
-      JoinedIn (g.boundarySupport cells)ᶜ
-        (drawing.vertex (twoEdges.edgeEndpoint e false))
+    ∃ (cuts : drawing.DiskCuts) (p : Route), p.IsSimple ∧ p.finish = p.start ∧
+      Disjoint p.support (range (cuts.middlePath e)) ∧
+      p.support ∩ cuts.support ⊆ cuts.innerSegment (e, false) ∪ cuts.innerSegment (e, true) ∧
+      JoinedIn p.supportᶜ (drawing.vertex (twoEdges.edgeEndpoint e false))
         (drawing.vertex (twoEdges.edgeEndpoint e true)) ∧
-      ∀ side : Bool, (∀ j, g.point j ∉ cuts.innerSegment (e, side)) ∧
-        ∃! z, z ∈ cuts.innerSegment (e, side) ∩ g.boundarySupport cells := by
+      ∀ side : Bool, (∀ k : Fin (p.segments + 1), p.point k ∉ cuts.innerSegment (e, side)) ∧
+        ∃! z, z ∈ cuts.innerSegment (e, side) ∩ p.support := by
   have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
   obtain ⟨cuts⟩ := drawing_embedding.exists_diskCuts hdecl
-  exact ⟨cuts, cuts.exists_middlePath_grid_boundary drawing_embedding hdecl _⟩
+  exact ⟨cuts, cuts.exists_middlePath_boundary_cycle drawing_embedding hdecl _⟩
+
+-- The same conclusion holds when both tails start at the same graph vertex.
+example :
+    ∃ (cuts : loopDrawing.DiskCuts) (p : Route), p.IsSimple ∧ p.finish = p.start ∧
+      ∀ side : Bool, ∃! z, z ∈ cuts.innerSegment (⟨0, by decide⟩, side) ∩ p.support := by
+  have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
+  obtain ⟨cuts⟩ := loopDrawing_embedding.exists_diskCuts hdecl
+  obtain ⟨p, hsimple, hclosed, _, _, _, hcross⟩ :=
+    cuts.exists_middlePath_boundary_cycle loopDrawing_embedding hdecl ⟨0, by decide⟩
+  exact ⟨cuts, p, hsimple, hclosed, fun side => (hcross side).2⟩
 
 -- The corner at the shared vertex of the two edges has both boundary sides.
 example :

@@ -11,6 +11,8 @@ public import CslibFrontier.Foundations.Geometry.Polygonal.ComplexMul
 public import CslibFrontier.Foundations.Geometry.Polygonal.RouteParity
 import CslibFrontier.Foundations.Geometry.Polygonal.RayParityDirection
 import CslibFrontier.Foundations.Geometry.Polygonal.RouteInterior
+import CslibFrontier.Foundations.Geometry.Polygonal.SampledRoute
+import CslibFrontier.Foundations.Geometry.Polygonal.SimpleReplacement
 
 /-!
 # Intersection parity of polygonal routes
@@ -373,6 +375,66 @@ theorem intersectionParity_add_eq_rayParity_of_matching_pairs {p q r s : Route}
   have hsum := congrArg₂ (fun a b : Bool => a + b) h₁ h₂
   convert hsum using 1 <;> abel_nf
   simp only [two_zsmul, BooleanRing.add_self, add_zero]
+
+/-- Two segments have equal crossing parity with a simple closed route if their
+initial points are joined in its complement, their final points are joined there,
+and the segments avoid the listed points of the closed route. -/
+theorem IsSimple.intersectionParity_lines_eq_of_joinedIn {p : Route} (hp : p.IsSimple)
+    (hclosed : p.finish = p.start) {a b c d : ℂ} (hab : a ≠ b) (hcd : c ≠ d)
+    (hstart : JoinedIn p.supportᶜ a c) (hfinish : JoinedIn p.supportᶜ b d)
+    (hnodes₁ : ∀ k : Fin (p.segments + 1), p.point k ∉ segment ℝ a b)
+    (hnodes₂ : ∀ k : Fin (p.segments + 1), p.point k ∉ segment ℝ c d) :
+    p.intersectionParity (line a b) = p.intersectionParity (line c d) := by
+  classical
+  have sample {x y : ℂ} (hxy : JoinedIn p.supportᶜ x y) :
+      ∃ q : Route, q.start = x ∧ q.finish = y ∧ q.support ⊆ p.supportᶜ ∧
+        (x ≠ y → q.IsSimple) := by
+    obtain ⟨q, hx, hy, hq⟩ := exists_support_subset_of_joinedIn p.isClosed_support.isOpen_compl hxy
+    by_cases he : x = y
+    · exact ⟨q, hx, hy, hq, fun hn => (hn he).elim⟩
+    obtain ⟨r, hr, hrx, hry, hrs⟩ := q.exists_simple_replacement_subset_support
+      (fun h => he (hx.symm.trans (h.trans hy)))
+    exact ⟨r, hrx.trans hx, hry.trans hy, hrs.trans hq, fun _ => hr⟩
+  obtain ⟨r, ha, hc, hr, hrs⟩ := sample hstart
+  obtain ⟨s, hb, hd, hs, hss⟩ := sample hfinish
+  let routes : Fin 5 → Route := ![p, line a b, line c d, r, s]
+  let nodes := Finset.univ.biUnion fun k => Finset.univ.image (routes k).point
+  have hm (k : Fin 5) (i : Fin ((routes k).segments + 1)) : (routes k).point i ∈ nodes :=
+    Finset.mem_biUnion.mpr ⟨k, Finset.mem_univ _, Finset.mem_image_of_mem _ (Finset.mem_univ _)⟩
+  obtain ⟨u, hu, hinj⟩ := exists_mul_im_injOn nodes
+  have height (k : Fin 5) (i : Fin (routes k).segments)
+      (hne : (routes k).point i.castSucc ≠ (routes k).point i.succ) :
+      (u * (routes k).point i.castSucc).im ≠ (u * (routes k).point i.succ).im :=
+    fun he => hne (hinj (hm k _) (hm k _) he)
+  have transport (k : Fin 5) (hk : ∀ i : Fin (routes k).segments,
+      (routes k).point i.castSucc ≠ (routes k).point i.succ)
+      (hpq : ∀ i : Fin (p.segments + 1), p.point i ∉ (routes k).support)
+      (hqp : ∀ i : Fin ((routes k).segments + 1), (routes k).point i ∉ p.support) :
+      p.rayParity u (routes k).finish + p.rayParity u (routes k).start =
+        p.intersectionParity (routes k) :=
+    rayParity_add_eq_intersectionParity_of_closed hclosed hu (fun i => height 0 i (hp.segment_ne i))
+      (fun i => height k i (hk i)) hpq hqp
+  have agrees (k : Fin 5) {x y : ℂ} (hx : (routes k).start = x) (hy : (routes k).finish = y)
+      (hsub : (routes k).support ⊆ p.supportᶜ) (hS : x ≠ y → (routes k).IsSimple) :
+      p.rayParity u x = p.rayParity u y := by
+    by_cases h : x = y
+    · exact congrArg (p.rayParity u) h
+    have hdisj : Disjoint p.support (routes k).support :=
+      Set.disjoint_left.mpr fun _ hp' hq' => hsub hq' hp'
+    have he := transport k (hS h).segment_ne
+      (fun i hi => Set.disjoint_left.mp hdisj (p.point_mem_support i) hi)
+      (fun i => hsub ((routes k).point_mem_support i))
+    rw [intersectionParity_eq_zero_of_disjoint hdisj, hx, hy] at he
+    exact (BooleanRing.add_eq_zero' _ _ |>.mp he).symm
+  have hline₁ := transport 1 (fun i => by fin_cases i; exact hab)
+    (fun i => support_line a b ▸ hnodes₁ i)
+    (fun i => by fin_cases i; exacts [hstart.source_mem, hfinish.source_mem])
+  have hline₂ := transport 2 (fun i => by fin_cases i; exact hcd)
+    (fun i => support_line c d ▸ hnodes₂ i)
+    (fun i => by fin_cases i; exacts [hstart.target_mem, hfinish.target_mem])
+  change p.rayParity u b + p.rayParity u a = p.intersectionParity (line a b) at hline₁
+  change p.rayParity u d + p.rayParity u c = p.intersectionParity (line c d) at hline₂
+  rw [← hline₁, ← hline₂, agrees 3 ha hc hr hrs, agrees 4 hb hd hs hss]
 
 /-- Two closed polygonal routes with nondegenerate segments and reciprocal node avoidance
 have even parity of open segment-pair events. The common axis is constructed from the

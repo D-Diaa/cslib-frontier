@@ -9,7 +9,10 @@ module
 
 public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.ProtectedMiddle
 public import CslibFrontier.Foundations.Geometry.Orthogonal.GridCover
+public import CslibFrontier.Foundations.Geometry.Polygonal.Route
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Certificate
+import CslibFrontier.Foundations.Geometry.Orthogonal.GridCycle
+import CslibFrontier.Foundations.Geometry.Polygonal.RouteIntersectionParity
 
 /-!
 # Grid cells at protected edge joins
@@ -109,7 +112,7 @@ private theorem DiskCuts.exists_mesh_bound_for_middlePath_boundary (cuts : D.Dis
 from the middle path. It meets the cut drawing only on the two inner tails, once
 on each tail and away from grid vertices. Both original endpoint vertices are
 joined in its complement. -/
-theorem DiskCuts.exists_middlePath_grid_boundary (cuts : D.DiskCuts) (h : D.IsEmbedding)
+private theorem DiskCuts.exists_middlePath_grid_boundary (cuts : D.DiskCuts) (h : D.IsEmbedding)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) (e : Fin G.edges.length) :
     ∃ (g : SquareGrid) (cells : Finset Point),
       Disjoint (g.boundarySupport cells) (range (cuts.middlePath e)) ∧
@@ -147,5 +150,71 @@ theorem DiskCuts.exists_middlePath_grid_boundary (cuts : D.DiskCuts) (h : D.IsEm
   exact g.existsUnique_mem_boundarySupport_of_tail
     (havoid c hcMark _ (vertex_mem hG (e, side))) hc hcMark
     (fun j hj hmeet => htail side g hsmall c hc j ((hmark j).mp hj) hmeet)
+
+/-- A protected middle path has a simple closed polygonal route meeting the cut
+drawing exactly once on each tail, in the interior of a segment of the closed
+route. Both original endpoint vertices are joined outside the route. -/
+theorem DiskCuts.exists_middlePath_boundary_cycle (cuts : D.DiskCuts) (h : D.IsEmbedding)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) (e : Fin G.edges.length) :
+    ∃ p : Cslib.Polygonal.Route, p.IsSimple ∧ p.finish = p.start ∧
+      Disjoint p.support (range (cuts.middlePath e)) ∧
+      p.support ∩ cuts.support ⊆ cuts.innerSegment (e, false) ∪ cuts.innerSegment (e, true) ∧
+      JoinedIn p.supportᶜ (D.vertex (G.edgeEndpoint e false)) (D.vertex (G.edgeEndpoint e true)) ∧
+      ∀ side : Bool, (∀ k : Fin (p.segments + 1), p.point k ∉ cuts.innerSegment (e, side)) ∧
+        ∃! z, z ∈ cuts.innerSegment (e, side) ∩ p.support := by
+  obtain ⟨g, cells, hmiddle, hcut, hout, ht⟩ := cuts.exists_middlePath_grid_boundary h hG e
+  obtain ⟨z, hz, huniq⟩ := (ht false).2
+  obtain ⟨f, hf⟩ := mem_iUnion.mp hz.2
+  obtain ⟨hf, hzside⟩ := mem_iUnion.mp hf
+  obtain ⟨v, w, hw, he⟩ := exists_cycle_mem_edges_gridBoundary hf
+  let p := g.walkRoute w
+  have hlen : 0 < w.length := by have := hw.three_le_length; omega
+  have hsub : p.support ⊆ g.boundarySupport cells := by
+    change (g.walkRoute w).support ⊆ _
+    rw [g.support_walkRoute hlen]
+    intro y hy
+    obtain ⟨s, hs⟩ := mem_iUnion.mp hy
+    obtain ⟨hs, hy⟩ := mem_iUnion.mp hs
+    have hmarked := edgeSet_gridBoundary cells ▸ w.edges_subset_edgeSet hs
+    exact mem_iUnion.mpr ⟨s, mem_iUnion.mpr ⟨hmarked, hy⟩⟩
+  have hzs : z ∈ p.support := by
+    change z ∈ (g.walkRoute w).support
+    rw [g.support_walkRoute hlen]
+    exact mem_iUnion.mpr ⟨f, mem_iUnion.mpr ⟨he, hzside⟩⟩
+  have hdisj := hmiddle.mono_left hsub
+  have houter := hout.mono (compl_subset_compl.mpr hsub)
+  have hinner : JoinedIn p.supportᶜ
+      (cuts.innerContact (e, false)) (cuts.innerContact (e, true)) :=
+    ⟨cuts.middlePath e, fun t hs => Set.disjoint_left.mp hdisj hs (mem_range_self t)⟩
+  have hnodes (side : Bool) (k : Fin (p.segments + 1)) :
+      p.point k ∉ cuts.innerSegment (e, side) :=
+    (ht side).1 (w.getVert k.val)
+  have htailNe (side : Bool) :
+      D.vertex (G.edgeEndpoint e side) ≠ cuts.innerContact (e, side) :=
+    (cuts.innerContact_ne_vertex (e, side) (vertex_mem hG (e, side))).symm
+  have hsimple := g.isSimple_walkRoute_of_isCycle hw
+  have hclosed := (g.start_eq_finish_walkRoute w).symm
+  have hfirst : ∃! y, y ∈ cuts.innerSegment (e, false) ∩ p.support :=
+    ⟨z, ⟨hz.1, hzs⟩, fun y hy => huniq y ⟨hy.1, hsub hy.2⟩⟩
+  have hodd := hsimple.intersectionParity_line_eq_true houter.source_mem hinner.source_mem
+    (hnodes false) hfirst
+  have hparity := hsimple.intersectionParity_lines_eq_of_joinedIn hclosed
+    (htailNe false) (htailNe true) houter hinner (hnodes false) (hnodes true)
+  have hsecond : (cuts.innerSegment (e, true) ∩ p.support).Nonempty := by
+    by_contra! hempty
+    have hno := Set.disjoint_iff_inter_eq_empty.mpr hempty
+    have hz := Cslib.Polygonal.Route.intersectionParity_eq_zero_of_disjoint
+      (p := p) (r := Cslib.Polygonal.Route.line _ _)
+      (by rw [Cslib.Polygonal.Route.support_line]; exact hno.symm)
+    rw [hodd] at hparity
+    exact Bool.noConfusion (hparity.trans hz)
+  obtain ⟨y, hy⟩ := hsecond
+  obtain ⟨x, _, hx⟩ := (ht true).2
+  refine ⟨p, hsimple, hclosed, hdisj, (inter_subset_inter_left _ hsub).trans hcut,
+    houter, fun side => ?_⟩
+  refine ⟨hnodes side, ?_⟩
+  cases side
+  · exact hfirst
+  · exact ⟨y, hy, fun a ha => (hx a ⟨ha.1, hsub ha.2⟩).trans (hx y ⟨hy.1, hsub hy.2⟩).symm⟩
 
 end Cslib.Complexity.Graph.ContinuousDrawing

@@ -48,7 +48,7 @@ private theorem point_injective (g : SquareGrid) : Function.Injective g.point :=
   exact complexPoint_injective (g.place_injective (by simpa only [g.place_complexPoint] using h))
 
 /-- Place the vertices of a nonempty boundary walk in order on the affine grid. -/
-noncomputable def walkRoute (g : SquareGrid) {cells : Finset Point} {u v : Point}
+@[expose] noncomputable def walkRoute (g : SquareGrid) {cells : Finset Point} {u v : Point}
     (w : (gridBoundary cells).Walk u v) : Polygonal.Route where
   bends := w.length - 1
   point i := g.point (w.getVert i.val)
