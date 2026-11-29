@@ -20,6 +20,7 @@ import CslibFrontier.Foundations.Geometry.ComplementLogarithm
 import CslibFrontier.Foundations.Geometry.Polygonal.RayParity
 import CslibFrontier.Foundations.Geometry.Polygonal.Segment
 import CslibFrontier.Foundations.Geometry.Polygonal.SimpleReplacement
+import CslibFrontier.Foundations.Geometry.StripCrossing
 import CslibFrontier.Foundations.Topology.PathConnected
 import Mathlib.Analysis.Convex.PathConnected
 import Mathlib.Analysis.Normed.Affine.AddTorsor
@@ -576,12 +577,14 @@ example : ∃ (r : ℝ) (x y : ℂ), x ∈ Metric.ball 1 r ∧ y ∈ Metric.sphe
     loopDrawing.isCompact_support.isClosed hA hconn hsub hcover' hx (Metric.mem_ball.mp hxball).le
   exact ⟨radius 0, x, y, hxball, hy, hj⟩
 
--- The loop gives two distinct contacts and a free point in their oriented interval.
+-- The loop gives distinct contacts, a free point, and a simple sector boundary.
 example : ∃ R > (0 : ℝ), ∀ r ∈ Ioc 0 R, ∃ x y : ℂ, x ≠ y ∧
     x ∈ loopDrawing.support ∩ Metric.sphere 1 r ∧
     y ∈ loopDrawing.support ∩ Metric.sphere 1 r ∧
-    ∃ z ∈ Metric.sphere 1 r \ loopDrawing.support,
-      sbtw ((x - 1).arg : Real.Angle) ((z - 1).arg : Real.Angle) ((y - 1).arg : Real.Angle) := by
+    (∃ z ∈ Metric.sphere 1 r \ loopDrawing.support,
+      sbtw ((x - 1).arg : Real.Angle) ((z - 1).arg : Real.Angle) ((y - 1).arg : Real.Angle)) ∧
+    ∃ (pa : Path x (1 : ℂ)) (pb : Path (1 : ℂ) y) (arc : Path y x),
+      InjOn ((pa.trans pb).trans arc).extend (Ico 0 1) := by
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
   let e : Fin oneLoop.edges.length := ⟨0, by decide⟩
   let a : {d : oneLoop.Dart // d.vertex = 0} := ⟨(e, false), by decide⟩
@@ -589,7 +592,7 @@ example : ∃ R > (0 : ℝ), ∀ r ∈ Ioc 0 R, ∃ x y : ℂ, x ≠ y ∧
   obtain ⟨R, hR, hstar⟩ := loopDrawing_embedding.exists_vertex_star_to_sphere hdecl
     (show 0 ∈ oneLoop.vertices by decide)
   refine ⟨R, hR, fun r hr => ?_⟩
-  obtain ⟨x, p, _, hs, _, _, hmeet, hsub, hfree, _, _⟩ := hstar r hr
+  obtain ⟨x, p, _, hs, hinj, hinside, hmeet, hsub, hfree, _, _⟩ := hstar r hr
   have hne : x a ≠ x b := by
     intro he
     have hcontact := hmeet a b (by decide) 1 1 ((p a).target.trans (he.trans (p b).target.symm))
@@ -598,7 +601,16 @@ example : ∃ R > (0 : ℝ), ∀ r ∈ Ioc 0 R, ∃ x y : ℂ, x ≠ y ∧
     exact hr.1.ne hdist
   have hsupp (d : {d : oneLoop.Dart // d.vertex = 0}) : x d ∈ loopDrawing.support :=
     hsub d ⟨1, (p d).target⟩
-  exact ⟨x a, x b, hne, ⟨hsupp a, hs a⟩, ⟨hsupp b, hs b⟩, hfree a b (by decide)⟩
+  refine ⟨x a, x b, hne, ⟨hsupp a, hs a⟩, ⟨hsupp b, hs b⟩, hfree a b (by decide), ?_⟩
+  have hreverse (t : unitInterval) (ht : t ≠ 0) :
+      (p a).symm t ∈ Metric.ball (loopDrawing.vertex 0) r := by
+    change p a (unitInterval.symm t) ∈ _
+    exact hinside a _ (fun he => ht (unitInterval.symm_involutive.injective
+      (he.trans unitInterval.symm_zero.symm)))
+  obtain ⟨arc, _, _, _, hloop⟩ := exists_sector_boundary_loop hr.1 hne (hs a) (hs b)
+    (p a).symm (p b) ((hinj a).comp unitInterval.symm_involutive.injective) (hinj b)
+    hreverse (hinside b) (fun s t => hmeet a b (by decide) (unitInterval.symm s) t)
+  exact ⟨(p a).symm, p b, arc, hloop⟩
 
 open Graph.RotationSystem in
 -- The sector of a specified loop dart has three exits and two joins in shrinking balls.

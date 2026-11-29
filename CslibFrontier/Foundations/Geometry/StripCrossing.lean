@@ -301,6 +301,107 @@ theorem exists_eq_of_paths_in_closedBall_of_alternates {z a b c d : ℂ} {r : �
     (by rintro _ ⟨j, rfl⟩; exact hmaps (hq (Set.mem_range_self j)))
   exact ⟨i, j, hinj (hp (Set.mem_range_self i)) (hq (Set.mem_range_self j)) hij⟩
 
+private theorem injOn_extend_of_injective {a b : ℂ} {p : Path a b} (hp : Function.Injective p) :
+    InjOn p.extend unitInterval := by
+  intro s hs t ht he
+  rw [p.extend_apply hs, p.extend_apply ht] at he
+  exact congrArg Subtype.val (hp he)
+
+private theorem ordered_trans_eq_or_endpoints {a b c : ℂ} (p : Path a b) (q : Path b c)
+    (hp : InjOn p.extend unitInterval) (hq : InjOn q.extend unitInterval)
+    (hmeet : ∀ s ∈ unitInterval, ∀ t ∈ unitInterval, p.extend s = q.extend t →
+      (s = 1 ∧ t = 0) ∨ (s = 0 ∧ t = 1))
+    {s t : ℝ} (hs : s ∈ unitInterval) (ht : t ∈ unitInterval) (hst : s ≤ t)
+    (he : (p.trans q).extend s = (p.trans q).extend t) :
+    s = t ∨ (s = 0 ∧ t = 1) := by
+  by_cases ht' : t ≤ 1 / 2
+  · have hs' := hst.trans ht'
+    rw [p.extend_trans_of_le_half q hs', p.extend_trans_of_le_half q ht'] at he
+    have heq := hp (by constructor <;> linarith [hs.1]) (by constructor <;> linarith [ht.1]) he
+    exact .inl (by linarith)
+  by_cases hs' : s ≤ 1 / 2
+  · have ht'' := le_of_not_ge ht'
+    rw [p.extend_trans_of_le_half q hs', p.extend_trans_of_half_le q ht''] at he
+    rcases hmeet _ (by constructor <;> linarith [hs.1]) _
+        (by constructor <;> linarith [ht.2]) he with ⟨h0, h1⟩ | ⟨h0, h1⟩
+    · exact .inl (by linarith)
+    · exact .inr ⟨by linarith, by linarith⟩
+  have hs'' := le_of_not_ge hs'
+  have ht'' := hs''.trans hst
+  rw [p.extend_trans_of_half_le q hs'', p.extend_trans_of_half_le q ht''] at he
+  have heq := hq (by constructor <;> linarith [hs.2]) (by constructor <;> linarith [ht.2]) he
+  exact .inl (by linarith)
+
+/-- Two incident arms meeting only at their common center form a simple loop
+when closed by the oriented arc from the second endpoint back to the first.
+The circle arc's interior parameters lie in the corresponding open sector. -/
+theorem exists_sector_boundary_loop {z a b : ℂ} {r : ℝ} (hr : 0 < r) (hab : a ≠ b)
+    (ha : a ∈ Metric.sphere z r) (hb : b ∈ Metric.sphere z r)
+    (p : Path a z) (q : Path z b) (hp : Function.Injective p) (hq : Function.Injective q)
+    (hpinside : ∀ t : unitInterval, t ≠ 0 → p t ∈ Metric.ball z r)
+    (hqinside : ∀ t : unitInterval, t ≠ 1 → q t ∈ Metric.ball z r)
+    (hmeet : ∀ s t : unitInterval, p s = q t → p s = z) :
+    ∃ arc : Path b a, Function.Injective arc ∧ (∀ t, arc t ∈ Metric.sphere z r) ∧
+      (∀ t : unitInterval, t ≠ 0 → t ≠ 1 →
+        sbtw ((b - z).arg : Real.Angle) ((arc t - z).arg : Real.Angle)
+          ((a - z).arg : Real.Angle)) ∧
+      InjOn ((p.trans q).trans arc).extend (Ico 0 1) := by
+  obtain ⟨arc, harc, hsphere, hsector⟩ := Polygonal.exists_injective_sphere_arc hr hb ha hab.symm
+  let c := p.trans q
+  have hjoin (u : ℝ) (hu : u ∈ unitInterval) (v : ℝ) (hv : v ∈ unitInterval)
+      (hev : p.extend u = q.extend v) : (u = 1 ∧ v = 0) ∨ (u = 0 ∧ v = 1) := by
+    rw [p.extend_apply hu, q.extend_apply hv] at hev
+    have hz := hmeet ⟨u, hu⟩ ⟨v, hv⟩ hev
+    exact .inl ⟨congrArg Subtype.val (hp (hz.trans p.target.symm)),
+      congrArg Subtype.val (hq (hev.symm.trans (hz.trans q.source.symm)))⟩
+  have hcross (s t : ℝ) (hs : s ∈ unitInterval) (ht : t ∈ unitInterval) (hst : s ≤ t)
+      (he : c.extend s = c.extend t) : s = t := by
+    rcases ordered_trans_eq_or_endpoints p q (injOn_extend_of_injective hp)
+        (injOn_extend_of_injective hq) hjoin hs ht hst he with h | ⟨rfl, rfl⟩
+    · exact h
+    · exact (hab (by simpa only [Path.extend_zero, Path.extend_one] using he)).elim
+  have hc : InjOn c.extend unitInterval := fun s hs t ht he =>
+    (le_total s t).elim (fun h => hcross s t hs ht h he)
+      (fun h => (hcross t s ht hs h he.symm).symm)
+  have hcInside (s : ℝ) (hs : s ∈ Ioo 0 1) : c.extend s ∈ Metric.ball z r := by
+    by_cases hs' : s ≤ 1 / 2
+    · change (p.trans q).extend s ∈ _
+      rw [p.extend_trans_of_le_half q hs']
+      have hmem : 2 * s ∈ unitInterval := ⟨by linarith [hs.1], by linarith⟩
+      rw [p.extend_apply hmem]
+      exact hpinside _ (fun he => hs.1.ne' (by
+        have he' : 2 * s = 0 := congrArg Subtype.val he
+        linarith))
+    · change (p.trans q).extend s ∈ _
+      rw [p.extend_trans_of_half_le q (le_of_not_ge hs')]
+      have hmem : 2 * s - 1 ∈ unitInterval := ⟨by linarith, by linarith [hs.2]⟩
+      rw [q.extend_apply hmem]
+      exact hqinside _ (fun he => hs.2.ne (by
+        have he' : 2 * s - 1 = 1 := congrArg Subtype.val he
+        linarith))
+  have haI := injOn_extend_of_injective harc
+  have hdisj (s : ℝ) (hs : s ∈ unitInterval) (t : ℝ) (ht : t ∈ unitInterval)
+      (he : c.extend s = arc.extend t) : (s = 1 ∧ t = 0) ∨ (s = 0 ∧ t = 1) := by
+    rcases hs.1.eq_or_lt with hzero | hpos
+    · subst s
+      exact .inr ⟨rfl, haI ht ⟨zero_le_one, le_rfl⟩
+        (he.symm.trans (c.extend_zero.trans arc.extend_one.symm))⟩
+    rcases hs.2.eq_or_lt with hone | hlt
+    · subst s
+      exact .inl ⟨rfl, haI ht ⟨le_rfl, zero_le_one⟩
+        (he.symm.trans (c.extend_one.trans arc.extend_zero.symm))⟩
+    have ht' : arc.extend t ∈ Metric.sphere z r := by rw [arc.extend_apply ht]; exact hsphere _
+    exact (Set.disjoint_left.mp Metric.sphere_disjoint_ball (he.symm ▸ ht')
+      (hcInside s ⟨hpos, hlt⟩)).elim
+  refine ⟨arc, harc, hsphere, hsector, ?_⟩
+  have ordered {s t : ℝ} (hs : s ∈ Ico 0 1) (ht : t ∈ Ico 0 1) (hle : s ≤ t)
+      (he : (c.trans arc).extend s = (c.trans arc).extend t) : s = t :=
+    (ordered_trans_eq_or_endpoints c arc hc haI hdisj
+      ⟨hs.1, hs.2.le⟩ ⟨ht.1, ht.2.le⟩ hle he).resolve_right (fun h => ht.2.ne h.2)
+  intro s hs t ht he
+  exact (le_total s t).elim (fun h => ordered hs ht h he)
+    (fun h => (ordered ht hs h he.symm).symm)
+
 /-- Paths from the disk center that stay in the open disk until their last point
 divide the boundary into gaps. Two free boundary points can join in the closed
 disk avoiding the paths exactly when one of their two open circular arcs contains

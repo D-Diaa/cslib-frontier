@@ -167,6 +167,56 @@ theorem circlePoint_of_arg {u : ℂ} (z : ℂ) (s φ : ℝ)
   rw [circlePoint, ← hc, ← hs, Complex.ofReal_mul, mul_assoc, Complex.ofReal_cos,
     Complex.ofReal_sin, Complex.norm_mul_cos_add_sin_mul_I, Complex.real_smul]
 
+/-- The oriented arc between distinct points of a positive-radius circle has an injective
+parametrization. Every interior parameter has angle strictly between the endpoints. -/
+theorem exists_injective_sphere_arc {z a b : ℂ} {r : ℝ} (hr : 0 < r)
+    (ha : a ∈ Metric.sphere z r) (hb : b ∈ Metric.sphere z r) (hab : a ≠ b) :
+    ∃ p : Path a b, Function.Injective p ∧ (∀ t, p t ∈ Metric.sphere z r) ∧
+      ∀ t : unitInterval, t ≠ 0 → t ≠ 1 →
+        sbtw ((a - z).arg : Real.Angle) ((p t - z).arg : Real.Angle)
+          ((b - z).arg : Real.Angle) := by
+  let α := (a - z).arg
+  have point_eq {w : ℂ} {θ : ℝ} (hw : w ∈ Metric.sphere z r)
+      (hθ : ((w - z).arg : Real.Angle) = θ) : circlePoint z r θ = w := by
+    have he : ‖w - z‖ = r := by simpa only [dist_eq_norm] using Metric.mem_sphere.mp hw
+    calc
+      circlePoint z r θ = z + (w - z) := by
+        simpa only [one_mul, one_smul, he] using circlePoint_of_arg z 1 θ hθ
+      _ = w := by abel
+  have ha' : circlePoint z r α = a := point_eq ha rfl
+  obtain ⟨β, hβ, he⟩ := exists_lift_in_open_turn (α := α) (θ := (b - z).arg)
+    (fun h => hab (ha'.symm.trans (point_eq hb h)))
+  have hb' : circlePoint z r β = b := point_eq hb he.symm
+  let θ (t : ℝ) := α + t * (β - α)
+  have hθ (t : unitInterval) : θ t ∈ Icc α β := by
+    dsimp only [θ]
+    constructor
+    · linarith [mul_nonneg t.property.1 (sub_nonneg.mpr hβ.1.le)]
+    · linarith [mul_le_of_le_one_left (sub_nonneg.mpr hβ.1.le) t.property.2]
+  let p : Path a b := Path.ofLine (f := fun t => circlePoint z r (θ t))
+    (by unfold θ circlePoint; fun_prop) (by simpa only [θ, zero_mul, add_zero] using ha')
+    (by simpa only [θ, one_mul, add_sub_cancel] using hb')
+  refine ⟨p, ?_, fun t => circlePoint_mem_sphere z hr.le (θ t), ?_⟩
+  · intro s t hst
+    change circlePoint z r (θ s) = circlePoint z r (θ t) at hst
+    have harg := congrArg (fun w : ℂ => ((w - z).arg : Real.Angle)) hst
+    rw [arg_circlePoint_sub z hr, arg_circlePoint_sub z hr] at harg
+    let : Fact ((0 : ℝ) < 2 * Real.pi) := ⟨Real.two_pi_pos⟩
+    have heq := (AddCircle.coe_eq_coe_iff_of_mem_Ico (p := 2 * Real.pi)
+      ⟨(hθ s).1, (hθ s).2.trans_lt hβ.2⟩ ⟨(hθ t).1, (hθ t).2.trans_lt hβ.2⟩).mp harg
+    exact Subtype.ext (mul_right_cancel₀ (sub_ne_zero.mpr hβ.1.ne') (add_left_cancel heq))
+  · intro t ht₀ ht₁
+    have hpos : (0 : ℝ) < t := t.property.1.lt_of_ne (fun h => ht₀ (Subtype.ext h.symm))
+    have hlt : (t : ℝ) < 1 := t.property.2.lt_of_ne (fun h => ht₁ (Subtype.ext h))
+    change sbtw (α : Real.Angle) ((circlePoint z r (θ t) - z).arg : Real.Angle)
+      ((b - z).arg : Real.Angle)
+    rw [arg_circlePoint_sub z hr, ← he]
+    apply sbtw_angle_of_lt_of_span_lt
+    · exact lt_add_of_pos_right _ (mul_pos hpos (sub_pos.mpr hβ.1))
+    · dsimp only [θ]
+      linarith [mul_lt_mul_of_pos_right hlt (sub_pos.mpr hβ.1)]
+    · linarith [hβ.2]
+
 /-- Two free points on a circle can be joined along it if the open oriented arc
 between them misses the obstacle. -/
 theorem joinedIn_sphere_sdiff_of_no_between {z a b : ℂ} {r : ℝ} (hr : 0 < r)
@@ -177,34 +227,13 @@ theorem joinedIn_sphere_sdiff_of_no_between {z a b : ℂ} {r : ℝ} (hr : 0 < r)
   by_cases hab : a = b
   · subst b
     exact JoinedIn.refl ha
-  let α := (a - z).arg
-  have point_eq {w : ℂ} {θ : ℝ} (hw : w ∈ Metric.sphere z r)
-      (hθ : ((w - z).arg : Real.Angle) = θ) : circlePoint z r θ = w := by
-    have he : ‖w - z‖ = r := by simpa only [dist_eq_norm] using Metric.mem_sphere.mp hw
-    calc
-      circlePoint z r θ = z + (w - z) := by
-        simpa only [one_mul, one_smul, he] using circlePoint_of_arg z 1 θ hθ
-      _ = w := by abel
-  have ha' : circlePoint z r α = a := point_eq ha.1 rfl
-  obtain ⟨β, hβ, he⟩ := exists_lift_in_open_turn (α := α) (θ := (b - z).arg)
-    (fun h => hab (ha'.symm.trans (point_eq hb.1 h)))
-  have hb' : circlePoint z r β = b := point_eq hb.1 he.symm
-  let U := circlePoint z r '' Icc α β
-  have hU : IsPathConnected U :=
-    ((convex_Icc α β).isPathConnected ⟨α, left_mem_Icc.mpr hβ.1.le⟩).image
-      (by unfold circlePoint; fun_prop)
-  refine (hU.joinedIn _ ⟨α, left_mem_Icc.mpr hβ.1.le, ha'⟩ _
-    ⟨β, right_mem_Icc.mpr hβ.1.le, hb'⟩).mono ?_
-  rintro _ ⟨θ, hθ, rfl⟩
-  have hs := circlePoint_mem_sphere z hr.le θ
-  refine ⟨hs, fun hk => ?_⟩
-  rcases hθ.1.eq_or_lt with rfl | hleft
-  · exact ha.2 (ha' ▸ hk)
-  rcases hθ.2.eq_or_lt with rfl | hright
-  · exact hb.2 (hb' ▸ hk)
-  apply hfree _ ⟨hs, hk⟩
-  rw [arg_circlePoint_sub z hr, ← he]
-  exact sbtw_angle_of_lt_of_span_lt hleft hright (by linarith [hβ.2])
+  obtain ⟨p, _, hs, hbetween⟩ := exists_injective_sphere_arc hr ha.1 hb.1 hab
+  refine ⟨p, fun t => ⟨hs t, ?_⟩⟩
+  by_cases ht₀ : t = 0
+  · simpa only [ht₀, p.source] using ha.2
+  by_cases ht₁ : t = 1
+  · simpa only [ht₁, p.target] using hb.2
+  exact fun hm => hfree _ ⟨hs t, hm⟩ (hbetween t ht₀ ht₁)
 
 /-- An open circular arc between points in two disjoint closed sets contains a
 point outside both sets. -/
