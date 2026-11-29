@@ -292,6 +292,25 @@ private instance : DecidableRel exCircuit.orChild := fun
   | ⟨0, _⟩, _ | ⟨1, _⟩, _ | ⟨2, _⟩, _ | ⟨3, _⟩, _ | ⟨4, _⟩, _ | ⟨5, _⟩, _ |
     ⟨7, _⟩, _ => inferInstanceAs (Decidable False)
 
+-- The online replay chooses one OR child and visits the remaining gates deterministically.
+example :
+    exCircuit.replayOnlineFrom (fun _ => 1) 7 [6] [some 3, none, none, none] 0 =
+      some 4 := rfl
+
+example :
+    exCircuit.replayOnlineFrom (fun _ => 1) 7 [6] [some 3, some 0, none, none] 0 =
+      none := rfl
+
+-- Fixed-width branch words distinguish a valid index from an unused value and a short word.
+example : decodeReplayChoice 5 [true, false, false] = some 4 := rfl
+example : decodeReplayChoice 5 [true, false, true] = none := rfl
+example : decodeReplayChoice 5 [false, false] = none := rfl
+
+-- A binary AND pushes right then left, so the left child is the top frame.
+example :
+    exCircuit.replayStackVisit none (pendingGateBits (N := 9) [3, 4]) =
+      some (pendingGateBits (N := 9) [0, 1, 4]) := rfl
+
 -- With unit gate weights, the shorter child tree uniquely minimizes the next layer.
 example :
     exCircuit.checkNextLayer (k := 1) (fun _ => 1)
