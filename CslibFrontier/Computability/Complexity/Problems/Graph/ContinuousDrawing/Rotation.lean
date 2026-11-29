@@ -171,6 +171,54 @@ theorem existsUnique_vertexSector (cuts : D.DiskCuts)
         (Ne.symm hfixed)).1 rfl lo.val (lo.property.trans hd.1.symm) (fun h => hne h.symm) hne'
           hinter)
 
+/-- The oriented face successor crosses the empty angular gap from the reversed
+incoming ray to the outgoing ray. A turn at a leaf has one ray and a full turn
+of complement directions. -/
+theorem faceNext_eq_and_inVertexSector_iff (cuts : D.DiskCuts)
+    {r : RotationSystem G} (hR : cuts.ClockwiseOrder r)
+    {a b : G.Dart} {θ : Real.Angle} (hvertex : a.reverse.vertex = b.vertex) :
+    r.faceNext a = b ∧ cuts.InVertexSector r b θ ↔
+      if a.reverse = b then
+        (∀ c : G.Dart, c.vertex = b.vertex → c = b) ∧ θ ≠ cuts.direction b
+      else
+        sbtw (cuts.direction a.reverse) θ (cuts.direction b) ∧
+          ∀ c : G.Dart, c.vertex = b.vertex →
+            ¬ sbtw (cuts.direction a.reverse) (cuts.direction c) (cuts.direction b) := by
+  have hstep : r.faceNext a = b ↔ r.rotate b = a.reverse := by
+    change r.rotate.symm a.reverse = b ↔ r.rotate b = a.reverse
+    constructor
+    · intro he
+      simpa only [Equiv.apply_symm_apply] using (congrArg r.rotate he).symm
+    · intro he
+      exact r.rotate.injective ((r.rotate.apply_symm_apply a.reverse).trans he.symm)
+  rw [hstep]
+  by_cases hleaf : a.reverse = b
+  · rw [ite_eq_left hleaf]
+    constructor
+    · rintro ⟨hrot, hsector⟩
+      have hfixed := hrot.trans hleaf
+      rw [InVertexSector, ite_eq_left hfixed] at hsector
+      exact ⟨fun c hc => (((r.sameCycle_iff b c).2 hc.symm).eq_of_left hfixed).symm, hsector⟩
+    · rintro ⟨hall, hangle⟩
+      have hfixed := hall (r.rotate b) (r.vertex_rotate b)
+      exact ⟨hfixed.trans hleaf.symm, by rwa [InVertexSector, ite_eq_left hfixed]⟩
+  · rw [ite_eq_right hleaf]
+    have hstep' := r.rotate_eq_iff_no_intermediate b a.reverse hvertex.symm (Ne.symm hleaf)
+    have hbetween (c : G.Dart) (hc : c.vertex = b.vertex) (hcb : c ≠ b) (hca : c ≠ a.reverse) :=
+      hR b c a.reverse hc.symm (hc.trans hvertex.symm) hcb.symm hca (Ne.symm hleaf)
+    constructor
+    · rintro ⟨hrot, hsector⟩
+      have hmove : r.rotate b ≠ b := fun he => hleaf (hrot.symm.trans he)
+      rw [InVertexSector, ite_eq_right hmove, hrot] at hsector
+      refine ⟨hsector, fun c hc hangle => ?_⟩
+      have hcb : c ≠ b := fun he => sbtw_irrefl_right (he ▸ hangle)
+      have hca : c ≠ a.reverse := fun he => sbtw_irrefl_left (he ▸ hangle)
+      exact hstep'.1 hrot c hc hcb hca ((hbetween c hc hcb hca).1 hangle)
+    · rintro ⟨hangle, hgap⟩
+      have hrot := hstep'.2 fun c hc hcb hca hm => hgap c hc ((hbetween c hc hcb hca).2 hm)
+      have hmove : r.rotate b ≠ b := fun he => hleaf (hrot.symm.trans he)
+      exact ⟨hrot, by rwa [InVertexSector, ite_eq_right hmove, hrot]⟩
+
 /-- A complement access path from a vertex has a unique sector at its last contact
 with the vertex circle. The inward ray at that contact joins the path's target
 in the cut complement. -/

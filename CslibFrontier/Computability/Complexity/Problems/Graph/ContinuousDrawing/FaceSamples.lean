@@ -651,38 +651,49 @@ theorem DiskCuts.exists_face_equiv_complement (cuts : D.DiskCuts)
   exact ⟨Equiv.ofBijective f ⟨hinj, hsurj⟩⟩
 
 /-- A polygonal replacement realizes the common rotation of sufficiently small
-radial cuts and matches every component of the original complement. A complement
-access path ending in the protected set selects a unique last-contact sector.
-Its dart's face orbit maps to the original component of that endpoint.
-Distinct face orbits of one graph component have distinct images. -/
+radial cuts and matches every component of the original complement. For a finite
+family of complement access paths, one radius bound fixes all their last-contact
+sectors. Each selected dart's face orbit maps to its access path's original
+complement component. Distinct face orbits of one graph component have distinct
+images. -/
 theorem IsEmbedding.exists_original_face_map_with_polygonal_sides (hD : D.IsEmbedding)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) (hE : G.edges ≠ [])
-    {K : Set ℂ} (hK : IsClosed K) (hKvertex : ∀ v ∈ G.vertices, D.vertex v ∉ K) :
-    ∃ (ε : ℝ) (cuts : D.DiskCuts) (r : RotationSystem G) (Q : PolygonalDrawing G),
-      0 < ε ∧ (∀ v ∈ G.vertices, cuts.radius v < ε) ∧
+    {ι : Type*} [Finite ι] (a : ι → G.Dart) (x : ι → ℂ)
+    (p : ∀ i, Path (D.vertex (a i).vertex) (x i))
+    (hp : ∀ i (t : unitInterval), t ≠ 0 → p i t ∉ D.support) :
+    ∃ (ε : ℝ) (cuts : D.DiskCuts) (r : RotationSystem G) (Q : PolygonalDrawing G)
+      (d : ι → G.Dart), 0 < ε ∧ (∀ v ∈ G.vertices, cuts.radius v < ε) ∧
       (∀ C : D.DiskCuts, (∀ v ∈ G.vertices, C.radius v < ε) → C.ClockwiseOrder r) ∧
-      Q.IsEmbedding ∧ Q.vertex = D.vertex ∧ Q.Realizes r ∧
+      r.NumericalGenusZero ∧ Q.IsEmbedding ∧ Q.vertex = D.vertex ∧ Q.Realizes r ∧
+      (∀ i, (d i).vertex = (a i).vertex) ∧
+      (∀ C : D.DiskCuts, (∀ v ∈ G.vertices, C.radius v < ε) →
+        ∀ i, ∃ t : unitInterval,
+          p i t ∈ Metric.sphere (D.vertex (a i).vertex) (C.radius (a i).vertex) ∧
+          (∀ u : unitInterval, t < u →
+            C.radius (a i).vertex < dist (p i u) (D.vertex (a i).vertex)) ∧
+          C.InVertexSector r (d i) ((p i t - D.vertex (a i).vertex).arg : Real.Angle)) ∧
       let A := {C : Set ℂ | ∃ z ∉ D.support, connectedComponentIn D.supportᶜ z = C}
       let B := {C : Set ℂ | ∃ z ∉ Q.support, connectedComponentIn Q.supportᶜ z = C}
       ∃ (f : r.Face → A) (E : A ≃ B), Function.Surjective f ∧
-        (∀ d e, RotationCertificate.SameComponent G d.vertex e.vertex →
-          (f (Quotient.mk _ d) = f (Quotient.mk _ e) ↔ r.faceNext.SameCycle d e)) ∧
-        (∀ d (i : Fin (Q.route d.1).segments),
-          Q.IsSegmentSideComponent ⟨d.1, i⟩ (if d.2 then 1 else -1)
-            (E (f (Quotient.mk _ d))).val) ∧
-        ∀ (a : G.Dart) (x : ℂ), x ∈ K → ∀ p : Path (D.vertex a.vertex) x,
-          (∀ t : unitInterval, t ≠ 0 → p t ∉ D.support) →
-          cuts.radius a.vertex < dist x (D.vertex a.vertex) →
-          (∀ v ∈ G.vertices, v ≠ a.vertex →
-            Disjoint (range p) (Metric.closedBall (D.vertex v) (cuts.radius v))) →
-          ∃ t : unitInterval, p t ∈ Metric.sphere (D.vertex a.vertex) (cuts.radius a.vertex) ∧
-            (∀ u : unitInterval, t < u → cuts.radius a.vertex < dist (p u) (D.vertex a.vertex)) ∧
-            ∃! d : G.Dart, d.vertex = a.vertex ∧
-              cuts.InVertexSector r d ((p t - D.vertex a.vertex).arg : Real.Angle) ∧
-              (f (Quotient.mk _ d)).val = connectedComponentIn D.supportᶜ x := by
-  obtain ⟨ε, r, hε, _, _, hstable⟩ := hD.exists_stable_diskCuts_rotation hG
+        (∀ b c, RotationCertificate.SameComponent G b.vertex c.vertex →
+          (f (Quotient.mk _ b) = f (Quotient.mk _ c) ↔ r.faceNext.SameCycle b c)) ∧
+        (∀ b (j : Fin (Q.route b.1).segments),
+          Q.IsSegmentSideComponent ⟨b.1, j⟩ (if b.2 then 1 else -1)
+            (E (f (Quotient.mk _ b))).val) ∧
+        ∀ i, (f (Quotient.mk _ (d i))).val = connectedComponentIn D.supportᶜ (x i) := by
+  obtain ⟨ε₀, r, hε₀, hgenus, _, hrotation⟩ := hD.exists_stable_diskCuts_rotation hG
+  obtain ⟨ε, d, hε, hεle, hd, hsectors⟩ :=
+    hD.exists_stable_access_vertexSectors hG hε₀ hrotation a p hp
+  have hxD (i : ι) : x i ∉ D.support := by simpa only [(p i).target] using hp i 1 one_ne_zero
+  have hKvertex (v : ℕ) (hv : v ∈ G.vertices) : D.vertex v ∉ range x := by
+    rintro ⟨i, he⟩
+    apply hxD i
+    rw [he]
+    exact Or.inl ⟨v, hv, rfl⟩
   obtain ⟨cuts, E₁, W, hsmall, _, hKW, _, hWmatch, _, _⟩ :=
-    hD.exists_diskCuts_preserving_frontiers hG hε hK hKvertex
+    hD.exists_diskCuts_preserving_frontiers hG hε (finite_range x).isClosed hKvertex
+  have hstable (C : D.DiskCuts) (hC : ∀ v ∈ G.vertices, C.radius v < ε) :=
+    hrotation C (fun v hv => (hC v hv).trans_le hεle)
   have hR := hstable cuts hsmall
   obtain ⟨Q, hQ, hqv, hqR, sample, hs, E₂, hshared, hsector, hside⟩ :=
     cuts.exists_polygonal_embedding_with_complement_equiv hD hG hR hE
@@ -700,7 +711,11 @@ theorem IsEmbedding.exists_original_face_map_with_polygonal_sides (hD : D.IsEmbe
     Quotient.lift (E₁.symm ∘ cutComponent)
       (fun d e h => congrArg E₁.symm ((heq d e).mpr
         ((horbit d e (r.sameComponent_of_sameFace hG h)).mpr h)))
-  refine ⟨ε, cuts, r, Q, hε, hsmall, hstable, hQ, hqv, hqR, f, E₁.trans E₂, ?_, ?_, ?_, ?_⟩
+  refine ⟨ε, cuts, r, Q, d, hε, hsmall, hstable, hgenus, hQ, hqv, hqR, hd, ?_,
+    f, E₁.trans E₂, ?_, ?_, ?_, ?_⟩
+  · intro C hC i
+    obtain ⟨t, ht, htail, _, hangle⟩ := hsectors C hC i
+    exact ⟨t, ht, htail, hangle⟩
   · intro C
     obtain ⟨d, hd, _⟩ := hshared (E₁ C)
     have he : cutComponent d = E₁ C := Subtype.ext hd
@@ -713,45 +728,41 @@ theorem IsEmbedding.exists_original_face_map_with_polygonal_sides (hD : D.IsEmbe
       (E₂ (E₁ (E₁.symm (cutComponent d)))).val
     rw [Equiv.apply_symm_apply]
     exact hside d i
-  · intro a x hx p hp hfar hclear
-    obtain ⟨t, ht, hpost, hray, d, ⟨hd, hangle⟩, huniq⟩ :=
-      cuts.exists_access_vertexSector hD hG hR a p hp hfar hclear
-    have hv := vertex_mem hG a
-    let z := D.vertex a.vertex
-    refine ⟨t, ht, hpost, ⟨d, ⟨hd, hangle, ?_⟩,
-      fun e he => huniq e ⟨he.1, he.2.1⟩⟩⟩
-    let w := AffineMap.lineMap z (p t) (1 / 8 : ℝ)
-    have hw : dist w z = (1 / 8) * cuts.radius a.vertex := by
-      change dist (AffineMap.lineMap z (p t) (1 / 8 : ℝ)) z = _
+  · intro i
+    obtain ⟨t, ht, _, hray, hangle⟩ := hsectors cuts hsmall i
+    have hv := vertex_mem hG (a i)
+    let z := D.vertex (a i).vertex
+    let w := AffineMap.lineMap z (p i t) (1 / 8 : ℝ)
+    have hw : dist w z = (1 / 8) * cuts.radius (a i).vertex := by
+      change dist (AffineMap.lineMap z (p i t) (1 / 8 : ℝ)) z = _
       rw [dist_lineMap_left, dist_comm z, Metric.mem_sphere.mp ht]
       norm_num
-    have hdisk : dist w z ∈ Ioo 0 (cuts.radius a.vertex / 4) := by
+    have hdisk : dist w z ∈ Ioo 0 (cuts.radius (a i).vertex / 4) := by
       rw [hw]
       constructor <;> linarith [cuts.radius_pos _ hv]
-    have harg : (w - z).arg = (p t - z).arg := by
-      change ((AffineMap.lineMap z (p t) (1 / 8 : ℝ)) - z).arg = _
+    have harg : (w - z).arg = (p i t - z).arg := by
+      change ((AffineMap.lineMap z (p i t) (1 / 8 : ℝ)) - z).arg = _
       rw [AffineMap.lineMap_apply_module', add_sub_cancel_right, Complex.real_smul,
         Complex.arg_ofReal_mul (by norm_num : (0 : ℝ) < 1 / 8)]
-    have hangle' : cuts.InVertexSector r d ((w - D.vertex d.vertex).arg : Real.Angle) := by
-      rw [hd]
-      change cuts.InVertexSector r d ((w - z).arg : Real.Angle)
+    have hangle' : cuts.InVertexSector r (d i) ((w - D.vertex (d i).vertex).arg : Real.Angle) := by
+      rw [hd i]
+      change cuts.InVertexSector r (d i) ((w - z).arg : Real.Angle)
       rw [harg]
       exact hangle
-    have hxsample : JoinedIn cuts.supportᶜ x (sample d) :=
+    have hxsample : JoinedIn cuts.supportᶜ (x i) (sample (d i)) :=
       (hray (1 / 8) (by constructor <;> norm_num)).trans
-        (hsector d w (by simpa only [hd, z] using hdisk) hangle')
-    have hxD : x ∉ D.support := by simpa only [p.target] using hp 1 one_ne_zero
-    let C := (⟨_, x, hxD, rfl⟩ : {C : Set ℂ | ∃ z ∉ D.support,
+        (hsector (d i) w (by simpa only [hd i, z] using hdisk) hangle')
+    let C := (⟨_, x i, hxD i, rfl⟩ : {C : Set ℂ | ∃ z ∉ D.support,
       connectedComponentIn D.supportᶜ z = C})
-    have hxmatch : x ∈ (E₁ C).val := by
-      have hm : x ∈ C.val ∩ W := ⟨mem_connectedComponentIn hxD, hKW hx⟩
+    have hxmatch : x i ∈ (E₁ C).val := by
+      have hm : x i ∈ C.val ∩ W := ⟨mem_connectedComponentIn (hxD i), hKW (mem_range_self i)⟩
       rw [hWmatch C] at hm
       exact hm.1
     obtain ⟨y, _, hy⟩ := (E₁ C).property
-    have he : cutComponent d = E₁ C := Subtype.ext
+    have he : cutComponent (d i) = E₁ C := Subtype.ext
       (hxsample.connectedComponentIn_eq.symm.trans
         ((connectedComponentIn_eq (hy.symm ▸ hxmatch)).symm.trans hy))
-    change (E₁.symm (cutComponent d)).val = C.val
+    change (E₁.symm (cutComponent (d i))).val = C.val
     rw [he, E₁.symm_apply_apply]
 
 /-- The face orbits of a disk-contact rotation cover the components of the
@@ -764,9 +775,9 @@ theorem IsEmbedding.exists_original_face_map (hD : D.IsEmbedding)
       cuts.ClockwiseOrder r ∧ Function.Surjective f ∧
         ∀ d e, RotationCertificate.SameComponent G d.vertex e.vertex →
           (f (Quotient.mk _ d) = f (Quotient.mk _ e) ↔ r.faceNext.SameCycle d e) := by
-  obtain ⟨_, cuts, r, _, _, hsmall, hstable, _, _, _, f, _, hsurj, horbit, _, _⟩ :=
+  obtain ⟨_, cuts, r, _, _, _, hsmall, hstable, _, _, _, _, _, _, f, _, hsurj, horbit, _, _⟩ :=
     hD.exists_original_face_map_with_polygonal_sides hG hE
-      isClosed_empty (fun _ _ => notMem_empty _)
+      (fun i : Fin 0 => i.elim0) (fun i => i.elim0) (fun i => i.elim0) (fun i => i.elim0)
   exact ⟨cuts, r, f, hstable cuts hsmall, hsurj, horbit⟩
 
 /-- If the graph has an edge, the original drawing has finitely many complementary

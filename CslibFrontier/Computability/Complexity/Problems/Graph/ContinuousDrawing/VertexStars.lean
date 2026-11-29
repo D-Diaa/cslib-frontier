@@ -699,6 +699,8 @@ theorem IsEmbedding.exists_stable_access_vertexSector (h : D.IsEmbedding)
       ∀ Q : D.DiskCuts, (∀ v ∈ G.vertices, Q.radius v < ε) →
         ∃ t : unitInterval, p t ∈ sphere (D.vertex a.vertex) (Q.radius a.vertex) ∧
           (∀ u : unitInterval, t < u → Q.radius a.vertex < dist (p u) (D.vertex a.vertex)) ∧
+          (∀ s ∈ Ioc (0 : ℝ) 1,
+            JoinedIn Q.supportᶜ x (AffineMap.lineMap (D.vertex a.vertex) (p t) s)) ∧
           Q.InVertexSector r d ((p t - D.vertex a.vertex).arg : Real.Angle) := by
   let T := {b : G.Dart // b.vertex = a.vertex ∧ r.rotate b ≠ b}
   have hvert (b : T) : (r.rotate b.val).vertex = a.vertex :=
@@ -724,8 +726,8 @@ theorem IsEmbedding.exists_stable_access_vertexSector (h : D.IsEmbedding)
       (hcompat Q (fun v hv => (hQ v hv).trans_le hεη)).2
   obtain ⟨s, hs, hsAfter, _, d, ⟨hd, hsSector⟩, _⟩ := haccess P hP
   refine ⟨ε, d, hε, hεle, hd, ⟨P, hP⟩, fun Q hQ => ?_⟩
-  obtain ⟨t, ht, htAfter, _, e, ⟨he, htSector⟩, _⟩ := haccess Q hQ
-  refine ⟨t, ht, htAfter, ?_⟩
+  obtain ⟨t, ht, htAfter, htRay, e, ⟨he, htSector⟩, _⟩ := haccess Q hQ
+  refine ⟨t, ht, htAfter, htRay, ?_⟩
   by_cases hleaf : r.rotate d = d
   · have heq := ((r.sameCycle_iff d e).2 (hd.trans he.symm)).eq_of_left hleaf
     simpa only [← heq] using htSector
@@ -745,5 +747,30 @@ theorem IsEmbedding.exists_stable_access_vertexSector (h : D.IsEmbedding)
           (P.direction d) ↔
         sbtw (Q.direction (r.rotate d)) ((p t - D.vertex a.vertex).arg : Real.Angle)
           (Q.direction d)).mp hsSector
+
+/-- One radius bound fixes the sector labels of every path in a finite family
+of complement accesses. Every cut below the bound also retains the connections
+from the access targets to the corresponding inward rays. -/
+theorem IsEmbedding.exists_stable_access_vertexSectors (h : D.IsEmbedding)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
+    {ε₀ : ℝ} (hε₀ : 0 < ε₀) {r : RotationSystem G}
+    (hrot : ∀ cuts : D.DiskCuts, (∀ v ∈ G.vertices, cuts.radius v < ε₀) →
+      cuts.ClockwiseOrder r)
+    {ι : Type*} [Finite ι] (a : ι → G.Dart) {x : ι → ℂ}
+    (p : ∀ i, Path (D.vertex (a i).vertex) (x i))
+    (hp : ∀ i (t : unitInterval), t ≠ 0 → p i t ∉ D.support) :
+    ∃ (ε : ℝ) (d : ι → G.Dart), 0 < ε ∧ ε ≤ ε₀ ∧ (∀ i, (d i).vertex = (a i).vertex) ∧
+      ∀ Q : D.DiskCuts, (∀ v ∈ G.vertices, Q.radius v < ε) →
+        ∀ i, ∃ t : unitInterval, p i t ∈ sphere (D.vertex (a i).vertex) (Q.radius (a i).vertex) ∧
+          (∀ u : unitInterval, t < u →
+            Q.radius (a i).vertex < dist (p i u) (D.vertex (a i).vertex)) ∧
+          (∀ s ∈ Ioc (0 : ℝ) 1,
+            JoinedIn Q.supportᶜ (x i) (AffineMap.lineMap (D.vertex (a i).vertex) (p i t) s)) ∧
+          Q.InVertexSector r (d i) ((p i t - D.vertex (a i).vertex).arg : Real.Angle) := by
+  have hi (i : ι) := h.exists_stable_access_vertexSector hG hε₀ hrot (a i) (p i) (hp i)
+  choose radius d hpos _ hv _ hsector using hi
+  obtain ⟨δ, hδ, hle⟩ := exists_pos_le_finite_family radius hpos
+  refine ⟨min ε₀ δ, d, lt_min hε₀ hδ, min_le_left _ _, hv, fun Q hQ i => ?_⟩
+  exact hsector i Q (fun v hv => (hQ v hv).trans_le ((min_le_right _ _).trans (hle i)))
 
 end Cslib.Complexity.Graph.ContinuousDrawing

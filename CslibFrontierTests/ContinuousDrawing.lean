@@ -562,9 +562,9 @@ example : ∃ P : oneLoop.PolygonalDrawing, P.IsEmbedding ∧
     change 1 + Nat.card {C : Set ℂ | ∃ z ∉ loopDrawing.support,
       connectedComponentIn loopDrawing.supportᶜ z = C} = 3 at he
     omega
-  obtain ⟨_, _, _, P, _, _, _, hP, _, _, _, E, _, _, _, _⟩ :=
+  obtain ⟨_, _, _, P, _, _, _, _, _, hP, _, _, _, _, _, E, _, _, _, _⟩ :=
     loopDrawing_embedding.exists_original_face_map_with_polygonal_sides hdecl (by decide)
-      isClosed_empty (fun _ _ => notMem_empty _)
+      (fun i : Fin 0 => i.elim0) (fun i => i.elim0) (fun i => i.elim0) (fun i => i.elim0)
   exact ⟨P, hP, hcard, (Nat.card_congr E).symm.trans hcard⟩
 
 private theorem loopDrawing_support_disjoint_zero_two :
@@ -811,123 +811,118 @@ private theorem cut_support_im (cuts : drawing.DiskCuts) {z : ℂ} (hz : z ∈ c
     rw [lineMap_im, hc]
     simp only [drawing, Complex.natCast_im, sub_self, mul_zero, add_zero]
 
+private noncomputable def verticalAccess (v : ℕ) :
+    Path (drawing.vertex v) (drawing.vertex v + Complex.I) := Path.segment _ _
+
+private theorem verticalAccess_avoids_drawing (v : ℕ) (t : unitInterval) (ht : t ≠ 0) :
+    verticalAccess v t ∉ drawing.support := by
+  intro hs
+  have hz := drawing_support_im hs
+  change (AffineMap.lineMap (drawing.vertex v)
+    (drawing.vertex v + Complex.I) (t : ℝ)).im = 0 at hz
+  rw [lineMap_im, Complex.add_im, Complex.I_im] at hz
+  simp only [drawing, Complex.natCast_im, zero_add, sub_zero, mul_one] at hz
+  exact ht (Subtype.ext hz)
+
 open Graph.RotationSystem in
--- A path from the leaf into the original complement reads the face on both
--- consecutive boundary occurrences of the bridge.
+-- Accesses at both leaves select their respective darts in the same original face.
+-- That face also has the reverse occurrence of the first bridge.
 example :
-    let a : twoEdges.Dart := (⟨0, by decide⟩, false)
+    let a : Fin 2 → twoEdges.Dart := ![(⟨0, by decide⟩, false), (⟨1, by decide⟩, true)]
     let C := connectedComponentIn drawing.supportᶜ Complex.I
     ∃ (r : Graph.RotationSystem twoEdges)
       (f : r.Face → {B : Set ℂ | ∃ z ∉ drawing.support,
         connectedComponentIn drawing.supportᶜ z = B}),
-      Function.Surjective f ∧ a.reverse ≠ a ∧ r.faceNext a.reverse = a ∧
-        (f (Quotient.mk _ a)).val = C ∧ (f (Quotient.mk _ a.reverse)).val = C := by
-  let a : twoEdges.Dart := (⟨0, by decide⟩, false)
+      Function.Surjective f ∧ (a 0).reverse ≠ a 0 ∧ r.faceNext (a 0).reverse = a 0 ∧
+        (f (Quotient.mk _ (a 0).reverse)).val = C ∧
+        ∀ i, (f (Quotient.mk _ (a i))).val = C := by
+  let a : Fin 2 → twoEdges.Dart := ![(⟨0, by decide⟩, false), (⟨1, by decide⟩, true)]
+  let x (i : Fin 2) := drawing.vertex (a i).vertex + Complex.I
+  let p (i : Fin 2) := verticalAccess (a i).vertex
   have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
-  have hpoint0 : drawing.vertex a.vertex = 0 := rfl
-  let p : Path (drawing.vertex a.vertex) Complex.I := Path.segment _ _
-  have hpIm (t : unitInterval) : (p t).im = t := by
-    change (AffineMap.lineMap (drawing.vertex a.vertex) Complex.I (t : ℝ)).im = t
-    rw [hpoint0, lineMap_im, Complex.zero_im, Complex.I_im]
-    ring
-  have hp (t : unitInterval) (ht : t ≠ 0) : p t ∉ drawing.support := by
-    intro hz
-    have he := drawing_support_im hz
-    rw [hpIm] at he
-    exact ht (Subtype.ext he)
-  have hKvertex (v : ℕ) (_ : v ∈ twoEdges.vertices) :
-      drawing.vertex v ∉ ({Complex.I} : Set ℂ) := by
-    rw [mem_singleton_iff]
-    intro he
-    have h := congrArg Complex.im he
-    simp [drawing] at h
-  obtain ⟨_, cuts, r, _, _, _, _, _, _, _, f, _, hsurj, _, _, haccess⟩ :=
-    drawing_embedding.exists_original_face_map_with_polygonal_sides hdecl (by decide)
-      isClosed_singleton hKvertex
-  have hsingle : ∀ d : twoEdges.Dart, d.vertex = a.vertex → d = a := by decide
-  have hleaf : r.rotate a = a := hsingle _ (r.vertex_rotate a)
-  have hfar : cuts.radius a.vertex < dist Complex.I (drawing.vertex a.vertex) := by
-    have hn : a.vertex ≠ 1 := by decide
-    have h1 : (1 : ℕ) ∈ twoEdges.vertices := by decide
-    have ha := vertex_mem hdecl a
-    have hout : drawing.vertex 1 ∉
-        Metric.closedBall (drawing.vertex a.vertex) (cuts.radius a.vertex) :=
-      fun hm => Set.disjoint_left.mp (cuts.disks_disjoint _ ha _ h1 hn) hm
-        (Metric.mem_closedBall_self (cuts.radius_pos _ h1).le)
-    have hpoint1 : drawing.vertex 1 = 1 := rfl
-    rw [Metric.mem_closedBall, hpoint1, hpoint0, dist_zero_right, norm_one] at hout
-    rw [hpoint0, dist_zero_right, Complex.norm_I]
-    exact lt_of_not_ge hout
-  have hclear (w : ℕ) (hw : w ∈ twoEdges.vertices) (hne : w ≠ a.vertex) :
-      Disjoint (range p) (Metric.closedBall (drawing.vertex w) (cuts.radius w)) := by
-    apply Set.disjoint_left.mpr
-    rintro _ ⟨t, rfl⟩ ht
-    have hout : drawing.vertex a.vertex ∉
-        Metric.closedBall (drawing.vertex w) (cuts.radius w) :=
-      fun hm => Set.disjoint_left.mp (cuts.disks_disjoint _ hw _ (vertex_mem hdecl a) hne) hm
-        (Metric.mem_closedBall_self (cuts.radius_pos _ (vertex_mem hdecl a)).le)
-    have hpre : (p t).re = 0 := by
-      change (AffineMap.lineMap (drawing.vertex a.vertex) Complex.I (t : ℝ)).re = 0
-      simp [hpoint0, AffineMap.lineMap_apply_module]
-    have hdist : dist (drawing.vertex a.vertex) (drawing.vertex w) ≤
-        dist (p t) (drawing.vertex w) := by
-      have hleft : dist (drawing.vertex a.vertex) (drawing.vertex w) = (w : ℝ) := by
-        rw [hpoint0, dist_eq_norm, zero_sub, norm_neg]
-        exact Complex.norm_natCast w
-      have hh := Complex.abs_re_le_norm (p t - drawing.vertex w)
-      rw [Complex.sub_re, hpre, zero_sub, abs_neg] at hh
-      rw [hleft, dist_eq_norm]
-      simpa [drawing] using hh
-    exact hout (Metric.mem_closedBall.mpr (hdist.trans (Metric.mem_closedBall.mp ht)))
-  obtain ⟨_, _, _, d, ⟨hd, _, hface⟩, _⟩ :=
-    haccess a Complex.I (mem_singleton _) p hp hfar hclear
-  rw [hsingle d hd] at hface
-  have hnext : r.faceNext a.reverse = a := by
-    change r.rotate.symm a.reverse.reverse = a
-    rw [Graph.Dart.reverse_reverse]
-    apply r.rotate.injective
-    rw [Equiv.apply_symm_apply, hleaf]
-  have hcycle : r.faceNext.SameCycle a.reverse a := by
-    have h : r.faceNext.SameCycle a.reverse (r.faceNext a.reverse) :=
+  obtain ⟨_, cuts, r, _, d, _, hsmall, hclock, _, _, _, _, hd, hcontacts,
+    f, _, hsurj, _, _, hface⟩ :=
+    drawing_embedding.exists_original_face_map_with_polygonal_sides hdecl (by decide) a x p
+      (fun i => verticalAccess_avoids_drawing (a i).vertex)
+  have hsingle (i : Fin 2) : ∀ b : twoEdges.Dart, b.vertex = (a i).vertex → b = a i := by
+    fin_cases i <;> decide
+  have hfirst : drawing.vertex (a 0).vertex = 0 := rfl
+  have hx₀ : x 0 = Complex.I := by
+    change drawing.vertex (a 0).vertex + Complex.I = Complex.I
+    rw [hfirst, zero_add]
+  have hxim (i : Fin 2) : (x i).im = 1 := by simp [x, drawing, Complex.add_im]
+  have hj : JoinedIn drawing.supportᶜ (x 0) (x 1) := by
+    refine ⟨Path.segment _ _, fun t hs => ?_⟩
+    have he := drawing_support_im hs
+    rw [Path.segment_apply, lineMap_im, hxim, hxim] at he
+    norm_num at he
+  have hface' (i : Fin 2) :
+      (f (Quotient.mk _ (a i))).val = connectedComponentIn drawing.supportᶜ Complex.I := by
+    have hmark := hface i
+    rw [hsingle i (d i) (hd i)] at hmark
+    refine hmark.trans ?_
+    rw [← hx₀]
+    fin_cases i
+    · rfl
+    · exact hj.connectedComponentIn_eq.symm
+  have hleaf : r.rotate (a 0) = a 0 := hsingle _ _ (r.vertex_rotate _)
+  have hnext : r.faceNext (a 0).reverse = a 0 := by
+    obtain ⟨t, _, _, ht⟩ := hcontacts cuts hsmall 0
+    rw [hsingle 0 (d 0) (hd 0), Graph.ContinuousDrawing.DiskCuts.InVertexSector,
+      ite_eq_left hleaf] at ht
+    have hturn := cuts.faceNext_eq_and_inVertexSector_iff (hclock cuts hsmall)
+      (a := (a 0).reverse) (b := a 0)
+      (θ := ((p 0 t - drawing.vertex (a 0).vertex).arg : Real.Angle))
+      (by rw [Graph.Dart.reverse_reverse])
+    exact (hturn.mpr (by
+      rw [Graph.Dart.reverse_reverse, ite_eq_left rfl]
+      exact ⟨hsingle 0, ht⟩)).1
+  have hcycle : r.faceNext.SameCycle (a 0).reverse (a 0) := by
+    have h : r.faceNext.SameCycle (a 0).reverse (r.faceNext (a 0).reverse) :=
       Equiv.Perm.sameCycle_apply_right.mpr .rfl
     simpa only [hnext] using h
-  refine ⟨r, f, hsurj, by decide, hnext, hface, ?_⟩
+  refine ⟨r, f, hsurj, by decide, hnext, ?_, hface'⟩
   rw [Quotient.sound hcycle]
-  exact hface
+  exact hface' 0
 
 open Graph.RotationSystem in
 -- A vertical access path at the shared vertex chooses one of its two sectors
 -- even when the disks are chosen again.
 example :
     let a : twoEdges.Dart := (⟨0, by decide⟩, true)
-    let p := Path.segment (drawing.vertex a.vertex) (drawing.vertex a.vertex + Complex.I)
+    let p := verticalAccess a.vertex
     ∃ (r : Graph.RotationSystem twoEdges) (ε : ℝ) (d : twoEdges.Dart),
       0 < ε ∧ d.vertex = a.vertex ∧ r.rotate d ≠ d ∧
       (∃ cuts : drawing.DiskCuts, ∀ v ∈ twoEdges.vertices, cuts.radius v < ε) ∧
       ∀ cuts : drawing.DiskCuts, (∀ v ∈ twoEdges.vertices, cuts.radius v < ε) →
         ∃ t : unitInterval, p t ∈ Metric.sphere (drawing.vertex a.vertex) (cuts.radius a.vertex) ∧
-          cuts.InVertexSector r d ((p t - drawing.vertex a.vertex).arg : Real.Angle) := by
+          cuts.InVertexSector r d ((p t - drawing.vertex a.vertex).arg : Real.Angle) ∧
+          ∀ b : twoEdges.Dart, b.vertex = d.vertex →
+            ¬ sbtw (cuts.direction (r.rotate d)) (cuts.direction b) (cuts.direction d) := by
   let a : twoEdges.Dart := (⟨0, by decide⟩, true)
-  let p := Path.segment (drawing.vertex a.vertex) (drawing.vertex a.vertex + Complex.I)
+  let p := verticalAccess a.vertex
   have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
-  have hp (t : unitInterval) (ht : t ≠ 0) : p t ∉ drawing.support := by
-    intro hs
-    have hz := drawing_support_im hs
-    change (AffineMap.lineMap (drawing.vertex a.vertex)
-      (drawing.vertex a.vertex + Complex.I) (t : ℝ)).im = 0 at hz
-    rw [lineMap_im, Complex.add_im, Complex.I_im] at hz
-    simp only [drawing, Complex.natCast_im, zero_add, sub_zero, mul_one] at hz
-    exact ht (Subtype.ext hz)
   obtain ⟨ε₀, r, hε₀, _, _, hrot⟩ := drawing_embedding.exists_stable_diskCuts_rotation hdecl
-  obtain ⟨ε, d, hε, _, hd, hcuts, hsector⟩ :=
-    drawing_embedding.exists_stable_access_vertexSector hdecl hε₀ hrot a p hp
+  obtain ⟨ε, d, hε, hle, hd, hcuts, hsector⟩ :=
+    drawing_embedding.exists_stable_access_vertexSector hdecl hε₀ hrot a p
+      (verticalAccess_avoids_drawing a.vertex)
   have hpeer : ∀ d : twoEdges.Dart, d.vertex = a.vertex →
       ∃ e : twoEdges.Dart, e.vertex = d.vertex ∧ e ≠ d := by decide
   obtain ⟨e, he, hne⟩ := hpeer d hd
-  refine ⟨r, ε, d, hε, hd, fun hf => ?_, hcuts, fun cuts hsmall => ?_⟩
-  · exact hne (((r.sameCycle_iff d e).mpr he.symm).eq_of_left hf).symm
-  · obtain ⟨t, ht, _, hd⟩ := hsector cuts hsmall
-    exact ⟨t, ht, hd⟩
+  have hmove : r.rotate d ≠ d :=
+    fun hf => hne (((r.sameCycle_iff d e).mpr he.symm).eq_of_left hf).symm
+  refine ⟨r, ε, d, hε, hd, hmove, hcuts, fun cuts hsmall => ?_⟩
+  obtain ⟨t, ht, _, _, hangle⟩ := hsector cuts hsmall
+  have hstep : r.faceNext (r.rotate d).reverse = d := by
+    change r.rotate.symm (r.rotate d).reverse.reverse = d
+    rw [Graph.Dart.reverse_reverse, Equiv.symm_apply_apply]
+  have hturn := cuts.faceNext_eq_and_inVertexSector_iff
+    (hrot cuts (fun v hv => (hsmall v hv).trans_le hle))
+    (a := (r.rotate d).reverse) (b := d) (θ := ((p t - drawing.vertex a.vertex).arg : Real.Angle))
+    (by rw [Graph.Dart.reverse_reverse, r.vertex_rotate])
+  have hgap := hturn.mp ⟨hstep, hangle⟩
+  rw [Graph.Dart.reverse_reverse, ite_eq_right hmove] at hgap
+  exact ⟨t, ht, hangle, hgap.2⟩
 
 -- The same approximation preserves paths above and below the real-axis drawing
 -- and leaves the isolated vertex alone in its quarter-radius disk.
