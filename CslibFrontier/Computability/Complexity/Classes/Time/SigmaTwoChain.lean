@@ -134,9 +134,9 @@ private def cvPos (v : List Bool) : ℕ := leadingTrues (v.drop (leadingTrues v 
 
 /-- **The chain verifier.** On the encoded parameter `pb`, the start word `w₀`, the existential
 block `u` and the universal block `v`: from index `i` on, with no word left it accepts, at the last
-word `w` it accepts when the replay `rG u (delimit pb ++ w)` of the goal test begins with `true`, and
-at a word `w` followed by `w'` it accepts when the replay `rF u (delimit pb ++ delimit w ++ bw)` of
-the step agrees at position `j` with `delimit w' ++ [true]`. Here `bw` is the parameter framed at
+word `w` it accepts when the replay `rG u (delimit pb ++ w)` of the goal test begins with `true`,
+and at a word `w` followed by `w'` it accepts when the replay `rF u (delimit pb ++ delimit w ++ bw)`
+of the step agrees at position `j` with `delimit w' ++ [true]`. Here `bw` is the parameter framed at
 the start of `u`, and `i` and `j` are read off `v` by `cvPos` and `leadingTrues`. -/
 private def chainCheck (rF rG : List Bool × List Bool → List Bool) (pb w₀ u v : List Bool) : Bool :=
   (cvRest w₀ u v).isEmpty ||

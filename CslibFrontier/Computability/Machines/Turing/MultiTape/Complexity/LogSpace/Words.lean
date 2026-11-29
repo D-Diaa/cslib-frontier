@@ -56,10 +56,10 @@ unary numbers, as well as bounded-count batch evaluation (`map_range_const`, `ma
   `.unaryBoundedMap`: unary-number operations.
 * `Turing.MultiTapeTM.ComputableInLogSpace.map_range_const`, `.map_range_of_le`,
   `.mapToBits_range_const`, `.mapToBits_range_of_le`: bounded-count batch evaluation.
-* `Turing.MultiTapeTM.ComputableInLogSpace.encoding_comp`, `.delimit`, `.undelimit`, `.fst'`, `.snd'`,
-  `.bool_and`, `.bool_or`, `.ite_decide`: raw encoding views, framing, projections of a computed
-  pair, Boolean connectives and case distinctions on decidable propositions, in the form used by
-  `fun_prop`, with which the closure rules and word operations above are registered.
+* `Turing.MultiTapeTM.ComputableInLogSpace.encoding_comp`, `.delimit`, `.undelimit`, `.fst'`,
+  `.snd'`, `.bool_and`, `.bool_or`, `.ite_decide`: raw encoding views, framing, projections of a
+  computed pair, Boolean connectives and case distinctions on decidable propositions, in the form
+  used by `fun_prop`, with which the closure rules and word operations above are registered.
 
 ## References
 

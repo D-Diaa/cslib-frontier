@@ -45,8 +45,8 @@ scheme decides `L` exactly, in time polynomial in `2^{|x|}`. So `(L, U) ∈ Heur
 
 `Cslib.Complexity.PaddedFrame.ensemble` collapses the uniform ensemble at the prefix code of framed
 words (`Cslib.Complexity.HeaderParser.ensemble`). The padded word `delimit u ++ 1^m` gets
-probability exactly `2^{-(2|u|+1)}` (`Cslib.Complexity.PaddedFrame.ensemble_dist_delimit_append`), and
-the ensemble is polynomial-time computable. If `2^{|u|} ≤ m` and `N = 2|u| + 1 + m`, this
+probability exactly `2^{-(2|u|+1)}` (`Cslib.Complexity.PaddedFrame.ensemble_dist_delimit_append`),
+and the ensemble is polynomial-time computable. If `2^{|u|} ≤ m` and `N = 2|u| + 1 + m`, this
 probability is at least `1/(2N²)`. So under `DistNP ⊆ HeurP`, every problem in `NP` paired with this
 ensemble has a polynomial-time decider that is correct on all exponentially padded instances. That
 is the hypothesis `Cslib.Complexity.ExpPaddedNPEasy` of the padding argument

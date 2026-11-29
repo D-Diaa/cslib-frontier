@@ -103,8 +103,8 @@ attribute [fun_prop] encTMSATInstance_machine_polyTime encTMSATInstance_input_po
 
 namespace TMSATInstance
 
-/-- The witness `u` makes the machine of `a` accept `⟨a.input, u⟩ = delimit a.input ++ u`: run by the
-universal interpreter for `a.steps` steps, it has halted with the output `[true]`. -/
+/-- The witness `u` makes the machine of `a` accept `⟨a.input, u⟩ = delimit a.input ++ u`: run by
+the universal interpreter for `a.steps` steps, it has halted with the output `[true]`. -/
 @[expose] def Accepts (a : TMSATInstance) (u : List Bool) : Prop :=
   universal (a.machine, (encProd encBits encBits (a.input, u)).map eBit, a.steps) =
     ([eBit true], true)

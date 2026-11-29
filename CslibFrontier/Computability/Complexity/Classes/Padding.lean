@@ -243,7 +243,8 @@ theorem exists_computableInO_delimit_append_two_pow {f : ℕ → ℕ}
       (fun a => delimit (enc a) ++ List.replicate (2 ^ f (enc a).length) true) enc encBits
       (fun a => 2 ^ (d * f (enc a).length)) S := by
   obtain ⟨d, hpad⟩ := exists_computableInO_two_pow_length hf
-  refine ⟨d + 2, _, (computableInO_delimit_append_replicate (t := fun n => 2 ^ f n) hpad).mono_time 4
+  refine ⟨d + 2, _, (computableInO_delimit_append_replicate (t :=
+    fun n => 2 ^ f n) hpad).mono_time 4
     fun a => ?_⟩
   have := padTime_add_one_le (d := d) (hn (enc a).length) le_rfl
   rw [pow_add] at this

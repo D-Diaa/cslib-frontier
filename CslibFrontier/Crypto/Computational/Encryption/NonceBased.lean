@@ -197,8 +197,8 @@ theorem decodeFramed_eq_some_iff (v w u : List Bool) :
 
 /-- Canonical parameter-free word codec for `D = Unit` nonce-based CPA queries:
 encodes `(pair, (), nonce)` on the single word channel as
-`delimit pair.msg₀ ++ delimit pair.msg₁ ++ nonce`, decodes two framed message prefixes followed by the
-raw `nonce` suffix via `decodeFramed`, and encodes `Option (List Bool)` replies with
+`delimit pair.msg₀ ++ delimit pair.msg₁ ++ nonce`, decodes two framed message prefixes followed by
+the raw `nonce` suffix via `decodeFramed`, and encodes `Option (List Bool)` replies with
 `encOption encBits` (`none ↦ []`, `some ct ↦ true :: ct`). -/
 @[expose]
 def unitCPACodec :

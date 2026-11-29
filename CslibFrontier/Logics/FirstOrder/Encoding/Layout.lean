@@ -165,7 +165,8 @@ theorem getElem?_encStructure_tableStart_length_add (a : EncodedStructure) (q : 
 /-- There is a bit at the start of every table. -/
 theorem getElem?_encStructure_tableStart_isSome {a : EncodedStructure} {i : ℕ}
     (hi : i < a.2.length) : ((encStructure a)[tableStart a i]?).isSome := by
-  rw [← Nat.add_zero (tableStart a i), getElem?_encStructure_tableStart_add, flatMap_delimit_drop hi]
+  rw [← Nat.add_zero (tableStart a i), getElem?_encStructure_tableStart_add,
+    flatMap_delimit_drop hi]
   simp [length_delimit]
 
 /-! ### Prefixes through the first tables -/

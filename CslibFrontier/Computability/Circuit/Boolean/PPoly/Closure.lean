@@ -32,9 +32,9 @@ The same advice-string mechanism eliminates quantifiers nonuniformly. Suppose `M
 replace `M` by an advice string listing its circuits up to length `2 |x| + 1 + p |x|`. This turns
 the existential quantifier over `w` of length `p |x|` in `delimit x ++ w ∈ M` into a language in
 `NP`. Hence the existential projection remains in `P/poly` when `NP ⊆ P/poly`
-(`Cslib.Complexity.mem_PPoly_of_exists_delimit_append`) [Karp and Lipton, Section 3][KarpLipton1980].
-Combined with closure under reductions and complement, this gives existential and universal
-quantifier elimination over polynomial-length witnesses for any instance encoding.
+(`Cslib.Complexity.mem_PPoly_of_exists_delimit_append`) [Karp and Lipton, Section
+3][KarpLipton1980]. Combined with closure under reductions and complement, this gives existential
+and universal quantifier elimination over polynomial-length witnesses for any instance encoding.
 
 ## Main results
 
