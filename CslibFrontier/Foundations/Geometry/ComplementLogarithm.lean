@@ -10,11 +10,13 @@ module
 public import CslibFrontier.Init
 public import Mathlib.Analysis.Complex.Exponential
 public import Mathlib.Topology.Connected.PathConnected
+public import Mathlib.Topology.Homotopy.Contractible
 import CslibFrontier.Foundations.Analysis.Kakutani
 import CslibFrontier.Foundations.Topology.PathConnected
 import Mathlib.Analysis.Complex.CoveringMap
 import Mathlib.Analysis.Complex.Tietze
 import Mathlib.Analysis.Normed.Module.Connected
+import Mathlib.Analysis.SpecialFunctions.Complex.Log
 import Mathlib.LinearAlgebra.Complex.FiniteDimensional
 import Mathlib.Topology.Homotopy.Lifting
 
@@ -149,5 +151,41 @@ theorem joinedIn_compl_iff_exists_log_ratio {A : Set ℂ} (hA : IsCompact A)
     intro z
     change Complex.exp (-g z) = _
     rw [Complex.exp_neg, hg, inv_div]
+
+/-- A compact contractible subset of the complex plane has path-connected complement. -/
+theorem isPathConnected_compl_of_compact_contractible {A : Set ℂ}
+    (hA : IsCompact A) [ContractibleSpace ↥A] : IsPathConnected Aᶜ := by
+  rw [isPathConnected_iff]
+  constructor
+  · obtain ⟨r, hr⟩ := hA.isBounded.subset_closedBall (0 : ℂ)
+    let s := max 0 r + 1
+    have hs : 0 ≤ s := (le_max_left _ _).trans (le_add_of_nonneg_right zero_le_one)
+    refine ⟨(s : ℂ), fun hm => ?_⟩
+    have he := mem_closedBall_zero_iff.mp (hr hm)
+    rw [Complex.norm_real, Real.norm_eq_abs, abs_of_nonneg hs] at he
+    exact ((le_max_right 0 r).trans_lt (lt_add_one _)).not_ge he
+  · intro a ha b hb
+    let ratio : C(↥A, ℂ) :=
+      ⟨fun z => ((z : ℂ) - a) / ((z : ℂ) - b),
+        (continuous_subtypeVal.sub continuous_const).div
+          (continuous_subtypeVal.sub continuous_const)
+          (fun z => sub_ne_zero.mpr fun he => hb (he ▸ z.property))⟩
+    have hne (z : ↥A) : ratio z ≠ 0 :=
+      div_ne_zero (sub_ne_zero.mpr fun he => ha (he ▸ z.property))
+        (sub_ne_zero.mpr fun he => hb (he ▸ z.property))
+    obtain ⟨z₀, ⟨H⟩⟩ := id_nullhomotopic ↥A
+    let F := ratio.comp H.symm.toContinuousMap
+    let g : C(↥A, ℂ) := ContinuousMap.const _ (Complex.log (ratio z₀))
+    have hzero (z : ↥A) : Complex.exp (g z) = F (0, z) := by
+      change Complex.exp (Complex.log (ratio z₀)) = ratio (H.symm (0, z))
+      rw [H.symm.apply_zero]
+      exact Complex.exp_log (hne z₀)
+    obtain ⟨g', hg'⟩ := exists_log_at_one_of_exists_log_at_zero F
+      (fun p => hne (H.symm p)) g hzero
+    apply (joinedIn_compl_iff_exists_log_ratio hA ha hb).mpr
+    refine ⟨g', fun z => ?_⟩
+    have he := hg' z
+    change Complex.exp (g' z) = ratio (H.symm (1, z)) at he
+    rwa [H.symm.apply_one] at he
 
 end Cslib

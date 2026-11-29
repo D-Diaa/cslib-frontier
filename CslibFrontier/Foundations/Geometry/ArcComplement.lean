@@ -10,24 +10,22 @@ module
 public import CslibFrontier.Init
 public import Mathlib.Analysis.Complex.Basic
 public import Mathlib.Topology.Connected.PathConnected
-import CslibFrontier.Foundations.Analysis.Kakutani
+import CslibFrontier.Foundations.Geometry.ComplementLogarithm
 import CslibFrontier.Foundations.Topology.PathConnected
-import Mathlib.Analysis.Complex.Tietze
 import Mathlib.Analysis.Convex.Contractible
-import Mathlib.Analysis.Normed.Module.Connected
-import Mathlib.LinearAlgebra.Complex.FiniteDimensional
+import Mathlib.Analysis.LocallyConvex.WithSeminorms
 import Mathlib.Topology.Covering.AddCircle
 import Mathlib.Topology.Homotopy.Lifting
+import Mathlib.Topology.MetricSpace.HausdorffDistance
 import Mathlib.Topology.Order.IntermediateValue
 
 /-!
 # Complements of plane arcs
 
 The complement of an injectively parametrized closed plane arc is path connected.
-Following the retraction argument in [Maehara1984], Lemma 1, extend the inverse arc
-parameter by Tietze and replace a bounded complementary component by its retract
-onto the arc. The resulting map fixes the plane outside a bounded set, so Brouwer
-implies that it hits every point, including the point in the replaced component.
+This is the arc complement result of [Maehara1984], Lemma 1. Here it follows from
+the continuous logarithm criterion for complements of compact plane sets and
+contractibility of the arc.
 Removal also preserves path connectedness within any open connected neighborhood of the arc.
 The relative version uses the Phragmén–Brouwer property via lifting to the real line.
 
@@ -40,67 +38,16 @@ public section
 
 namespace Cslib
 
-open Bornology Metric Set
-
-private theorem not_isBounded_of_frontier_subset_arc {a b : ℂ} (p : Path a b)
-    (hp : Function.Injective p) {K : Set ℂ} (hfront : frontier K ⊆ range p)
-    (hne : (K \ range p).Nonempty) : ¬ IsBounded K := by
-  classical
-  intro hk
-  obtain ⟨o, ho, hno⟩ := hne
-  let A := range p
-  have hA : IsCompact A := isCompact_range p.continuous
-  let e := (p.continuous.isClosedEmbedding hp).isEmbedding.toHomeomorph
-  let : TietzeExtension ↥A := TietzeExtension.of_homeo e.symm
-  obtain ⟨g, hg⟩ := ContinuousMap.exists_restrict_eq hA.isClosed (ContinuousMap.id ↥A)
-  let Q : ℂ → ℂ := K.piecewise (fun z => (g z : ℂ)) id
-  have hQ : Continuous Q := by
-    apply Continuous.piecewise _ (continuous_subtypeVal.comp g.continuous) continuous_id
-    intro z hz
-    exact congrArg Subtype.val (DFunLike.congr_fun hg ⟨z, hfront hz⟩)
-  have hQin {z : ℂ} (hz : z ∈ K) : Q z ∈ A := by
-    change K.piecewise (fun x => (g x : ℂ)) id z ∈ A
-    rw [Set.piecewise_eq_of_mem _ _ _ hz]
-    exact (g z).property
-  have hQout (z : ℂ) (hz : z ∉ K) : Q z = z := Set.piecewise_eq_of_notMem K _ _ hz
-  obtain ⟨z, hzQ⟩ := Brouwer.surjective_of_eq_id_off_bounded hk hQ hQout o
-  by_cases hzK : z ∈ K
-  · exact hno (hzQ ▸ hQin hzK)
-  · exact hzK ((hQout z hzK).symm.trans hzQ ▸ ho)
+open Metric Set
 
 /-- The complement of the range of an injective path in the complex plane is path connected. -/
 theorem isPathConnected_compl_range_of_injective_path {a b : ℂ}
     (p : Path a b) (hp : Function.Injective p) : IsPathConnected (range p)ᶜ := by
-  let A := range p
-  have hA : IsCompact A := isCompact_range p.continuous
-  obtain ⟨r, hr⟩ := hA.isBounded.subset_closedBall (0 : ℂ)
-  have hrank : 1 < Module.rank ℝ ℂ := by rw [Complex.rank_real_complex]; norm_num
-  have hsphere {R : ℝ} (hR : r < R) : sphere (0 : ℂ) R ⊆ Aᶜ := by
-    intro z hz hza
-    exact hR.not_ge ((mem_sphere_zero_iff_norm.mp hz) ▸ mem_closedBall_zero_iff.mp (hr hza))
-  have reaches {x : ℂ} (hx : x ∈ Aᶜ) {R : ℝ} (hxR : ‖x‖ ≤ R) :
-      ∃ w ∈ sphere (0 : ℂ) R, JoinedIn Aᶜ x w := by
-    let K := connectedComponentIn Aᶜ x
-    have hxK : x ∈ K := mem_connectedComponentIn hx
-    have hKu : ¬ IsBounded K := not_isBounded_of_frontier_subset_arc p hp
-      (hA.isClosed.frontier_connectedComponentIn_compl_subset x) ⟨x, hxK, hx⟩
-    exact hA.isClosed.isOpen_compl.exists_joinedIn_sphere_of_unbounded_component
-      hx (by rwa [dist_zero_right]) hKu
-  rw [isPathConnected_iff]
-  constructor
-  · have h := isPathConnected_sphere hrank (0 : ℂ) (r := max 0 r + 1) (by positivity)
-    exact h.nonempty.mono (hsphere ((le_max_right _ _).trans_lt (lt_add_one _)))
-  · intro x hx y hy
-    let R := max r (max ‖x‖ ‖y‖) + 1
-    have hmax : max ‖x‖ ‖y‖ ≤ R :=
-      (le_max_right _ _).trans (le_add_of_nonneg_right zero_le_one)
-    have hxR : ‖x‖ ≤ R := (le_max_left _ _).trans hmax
-    have hyR : ‖y‖ ≤ R := (le_max_right _ _).trans hmax
-    obtain ⟨u, hu, hxu⟩ := reaches hx hxR
-    obtain ⟨v, hv, hyv⟩ := reaches hy hyR
-    have hs := isPathConnected_sphere hrank (0 : ℂ) (norm_nonneg x |>.trans hxR)
-    exact hxu.trans (((hs.joinedIn u hu v hv).mono
-      (hsphere ((le_max_left _ _).trans_lt (lt_add_one _)))).trans hyv.symm)
+  have : ContractibleSpace unitInterval :=
+    (convex_Icc (0 : ℝ) 1).contractibleSpace ⟨0, le_rfl, zero_le_one⟩
+  have : ContractibleSpace ↥(range p) :=
+    (p.continuous.isClosedEmbedding hp).isEmbedding.toHomeomorph.symm.contractibleSpace
+  exact isPathConnected_compl_of_compact_contractible (isCompact_range p.continuous)
 
 -- The two real lifts on the cover differ by one on all but one intersection component.
 private theorem isConnected_inter_of_cover {U V : Set ℂ} (hU : IsOpen U) (hV : IsOpen V)
@@ -188,28 +135,35 @@ private theorem isConnected_inter_of_cover {U V : Set ℂ} (hU : IsOpen U) (hV :
     show v y = -f y + 1 from piecewise_eq_of_notMem _ _ _ hyK] at he
   linarith
 
+/-- Removing a closed plane set with path-connected complement from an open
+path-connected neighborhood containing it leaves that neighborhood path connected. -/
+theorem isPathConnected_sdiff_of_isPathConnected_compl {U A : Set ℂ}
+    (hU : IsOpen U) (hUc : IsPathConnected U)
+    (hA : IsClosed A) (hpc : IsPathConnected Aᶜ) (hsub : A ⊆ U) :
+    IsPathConnected (U \ A) := by
+  have hcover : U ∪ Aᶜ = univ := by
+    refine eq_univ_of_forall fun z => ?_
+    by_cases hz : z ∈ A
+    · exact Or.inl (hsub hz)
+    · exact Or.inr hz
+  have hne : (U ∩ Aᶜ).Nonempty := by
+    by_contra h
+    have he : A = U := hsub.antisymm fun z hz => by
+      by_contra hz'
+      exact h ⟨z, hz, hz'⟩
+    have hc : IsClopen A := ⟨hA, he ▸ hU⟩
+    rcases isClopen_iff.mp hc with h0 | h1
+    · exact hUc.nonempty.ne_empty (he.symm.trans h0)
+    · exact hpc.nonempty.ne_empty (by rw [h1, compl_univ])
+  exact (hU.inter hA.isOpen_compl).isConnected_iff_isPathConnected.mp
+    (isConnected_inter_of_cover hU hA.isOpen_compl hUc.isConnected hpc.isConnected hcover hne)
+
 /-- Deleting an injectively parametrized plane arc from any open path-connected
 neighborhood of its whole range leaves a path-connected set. -/
 theorem isPathConnected_sdiff_range_of_injective_path {U : Set ℂ}
     (hU : IsOpen U) (hUc : IsPathConnected U) {a b : ℂ} (p : Path a b)
-    (hp : Function.Injective p) (hsub : range p ⊆ U) : IsPathConnected (U \ range p) := by
-  have hpc := isPathConnected_compl_range_of_injective_path p hp
-  have hA := isCompact_range p.continuous |>.isClosed
-  have hcover : U ∪ (range p)ᶜ = univ := by
-    refine eq_univ_of_forall fun z => ?_
-    by_cases hz : z ∈ range p
-    · exact Or.inl (hsub hz)
-    · exact Or.inr hz
-  have hne : (U ∩ (range p)ᶜ).Nonempty := by
-    by_contra h
-    have he : range p = U := hsub.antisymm fun z hz => by
-      by_contra hz'
-      exact h ⟨z, hz, hz'⟩
-    have hc : IsClopen (range p) := ⟨hA, he ▸ hU⟩
-    rcases isClopen_iff.mp hc with h0 | h1
-    · exact (range_nonempty p).ne_empty h0
-    · exact hpc.nonempty.ne_empty (by rw [h1, compl_univ])
-  exact (hU.inter hA.isOpen_compl).isConnected_iff_isPathConnected.mp
-    (isConnected_inter_of_cover hU hA.isOpen_compl hUc.isConnected hpc.isConnected hcover hne)
+    (hp : Function.Injective p) (hsub : range p ⊆ U) : IsPathConnected (U \ range p) :=
+  isPathConnected_sdiff_of_isPathConnected_compl hU hUc (isCompact_range p.continuous).isClosed
+    (isPathConnected_compl_range_of_injective_path p hp) hsub
 
 end Cslib
