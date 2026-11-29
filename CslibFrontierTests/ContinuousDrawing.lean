@@ -806,18 +806,34 @@ example :
     (r.rotationDistance_pos_of_ne a c (hab.trans hbc) hnac.symm), by rw [zero_add, pow_one]; rfl⟩
 
 open Graph.RotationSystem in
--- Arbitrarily small disk cuts at the three-port star read the same rotation.
+-- The first contacts at the three-port star read the stable rotation of the smaller cuts.
 example : ∃ (D : (starGraph 3).ContinuousDrawing) (_ : D.IsEmbedding)
     (ε : ℝ) (P : D.DiskCuts) (r : Graph.RotationSystem (starGraph 3)),
     0 < ε ∧ r.NumericalGenusZero ∧ (∀ v ∈ (starGraph 3).vertices, P.radius v < ε) ∧
     P.ClockwiseOrder r ∧
-    ∀ Q : D.DiskCuts, (∀ v ∈ (starGraph 3).vertices, Q.radius v < ε) → Q.ClockwiseOrder r := by
+    (∀ Q : D.DiskCuts, (∀ v ∈ (starGraph 3).vertices, Q.radius v < ε) → Q.ClockwiseOrder r) ∧
+    ∃ (R : ℝ) (x : {d : (starGraph 3).Dart // d.vertex = 3} → ℂ), 0 < R ∧
+      (∀ d, x d ∈ Metric.sphere (D.vertex 3) R) ∧
+      ∀ a b c, a ≠ b → a ≠ c → b ≠ c →
+        (sbtw ((x c - D.vertex 3).arg : Real.Angle) ((x b - D.vertex 3).arg : Real.Angle)
+          ((x a - D.vertex 3).arg : Real.Angle) ↔ b.val ∈ r.rotationInterval a.val c.val) := by
   let hdecl := starGraph_endpoints_declared 3
   obtain ⟨D, hD, _, _⟩ :=
     ((starRotation 3).numericalGenusZero_iff_exists_continuous_diskCuts hdecl).mp
       (numericalGenusZero_starRotation 3)
   obtain ⟨ε, r, hε, hr, ⟨P, hP⟩, hall⟩ := hD.exists_stable_diskCuts_rotation hdecl
-  exact ⟨D, hD, ε, P, r, hε, hr, hP, hall P hP, hall⟩
+  refine ⟨D, hD, ε, P, r, hε, hr, hP, hall P hP, hall, ?_⟩
+  have hv : 3 ∈ (starGraph 3).vertices := by decide
+  obtain ⟨R, hR, hstar⟩ := hD.exists_vertex_star_to_sphere hdecl hv
+  obtain ⟨x, _, _, hsphere, _, _, _, _, _, δ, hδ, _, _, hcompare⟩ := hstar R ⟨hR, le_rfl⟩
+  obtain ⟨Q, _, hQ, _⟩ := hD.exists_diskCuts_complementEquiv hdecl (lt_min hε hδ)
+  have hrot := hall Q (fun w hw => (hQ w hw).trans_le (min_le_left _ _))
+  refine ⟨R, x, hR, hsphere, fun a b c hab hac hbc => ?_⟩
+  exact (hcompare Q ((hQ 3 hv).trans_le (min_le_right _ _)) c b a
+    hbc.symm hac.symm hab.symm).symm.trans
+    (hrot a.val b.val c.val (a.property.trans b.property.symm) (b.property.trans c.property.symm)
+      (fun he => hab (Subtype.ext he)) (fun he => hbc (Subtype.ext he))
+      (fun he => hac (Subtype.ext he)))
 
 -- An interior point on the first edge has points on both local sides of its segment.
 example : ∃ (P : twoEdges.PolygonalDrawing) (i : P.SegmentIndex),
