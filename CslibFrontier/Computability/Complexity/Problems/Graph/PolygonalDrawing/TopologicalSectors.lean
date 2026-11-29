@@ -500,11 +500,9 @@ theorem IsEmbedding.exists_dart_components (hD : D.IsEmbedding)
     rcases d with ⟨e, b⟩
     cases b <;> rfl
   rw [hsign] at hprev
-  have hnonzero (b : Bool) : (if b then (1 : ℝ) else -1) ≠ 0 := by cases b <;> norm_num
-  have hp := hD.segment_side_component_unique (D.segmentEnd d.reverse).1 (hnonzero d.2)
-    (hcomp d _) hprev
+  have hp := hD.segment_side_component_unique (D.segmentEnd d.reverse).1 (hcomp d _) hprev
   have hn := hD.segment_side_component_unique (D.segmentEnd (r.faceNext d)).1
-    (hnonzero (r.faceNext d).2) (hcomp (r.faceNext d) _) hnext
+    (hcomp (r.faceNext d) _) hnext
   exact hn.trans hp.symm
 
 end Cslib.Complexity.Graph.PolygonalDrawing
