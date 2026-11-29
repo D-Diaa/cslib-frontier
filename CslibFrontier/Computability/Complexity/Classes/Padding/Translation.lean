@@ -139,7 +139,7 @@ theorem DTIME_comp_subset_of_subset {f₁ f₂ : ℕ → ℕ} (hf₁ : Monotone 
   let B : Set (List Bool) := {y | (if guard y then indicator A (unpad y) else false) = true}
   have hguard : ComputableInO guard encBits encBool (fun y => y.length) fun y => y.length := by
     have hle : ComputableInPolyTime (fun p : ℕ × ℕ => decide (G p.1 ≤ p.2))
-        (encPair encNat encNat) encBool :=
+        (encProd encNat encNat) encBool :=
       ComputableInPolyTime.binary_le.comp
         ((hG.comp (.fst encNat encNat)).prod (.snd encNat encNat))
     have hlens := (ComputableInO.lengthNat.comp computableInO_unpad).prod ComputableInO.lengthNat

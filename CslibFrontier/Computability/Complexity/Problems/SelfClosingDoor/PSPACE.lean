@@ -47,7 +47,7 @@ private def stateDecoder : Decoder encState :=
     (fun p => State.mk p.1 p.2) (fun s => (s.location, s.bits))
     (fun s => by cases s; rfl) (fun _ => rfl)
 
-private def decode (word : List Bool) : State := stateDecoder.decode (unframe word.tail)
+private def decode (word : List Bool) : State := stateDecoder.decode (undelimit word.tail)
 
 private def budget (I : Instance) : ℕ := 3 * (encInstance I).length + 1
 
@@ -60,7 +60,7 @@ private def accept (I : Instance) : List Bool :=
   true :: List.replicate (2 * budget I + 1) false
 
 private theorem decode_stateWord (I : Instance) (s : State) : decode (stateWord I s) = s := by
-  simp only [decode, stateWord, List.tail_cons, BitString.padWord, unframe_frame_append,
+  simp only [decode, stateWord, List.tail_cons, BitString.padWord, undelimit_delimit_append,
     stateDecoder.decode_enc]
 
 private theorem stateWord_ne_accept (I : Instance) (s : State) : stateWord I s ≠ accept I := by
@@ -91,7 +91,7 @@ private theorem state_bound {I : Instance} {s : State}
   have hl := location_bound hr
   have hv : s.bits.length = I.doors.length := hr.valid I.initial_valid
   have hm := (length_le_length_encList encDoor I.doors).trans (encInstance_doors_length_le I)
-  simp only [encState_apply, encStateFields, length_encPair, encBits_apply, budget]; omega
+  simp only [encState_apply, encStateFields, length_encProd, encBits_apply, budget]; omega
 
 private theorem length_stateWord {I : Instance} {s : State}
     (hr : Reachable I.doors I.initial s) : (stateWord I s).length = width I := by
@@ -179,7 +179,7 @@ private theorem width_polyTime : ComputableInPolyTime width encInstance encUnary
 
 private theorem code_polyTime :
     ComputableInPolyTime (fun p : Instance × State => stateWord p.1 p.2)
-      (encPair encInstance encState) encBits :=
+      (encProd encInstance encState) encBits :=
   .bitsCons (.const false) (.bitsPadWord (budget_polyTime.comp (.fst _ _))
     ((ComputableInPolyTime.of_eq (f := encState) fun _ => rfl).comp (.snd _ _)))
 

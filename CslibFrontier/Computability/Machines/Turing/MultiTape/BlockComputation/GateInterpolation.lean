@@ -104,14 +104,14 @@ theorem initial_inSpace : ComputableInSpace (initial (k := k) (Q := Q))
     (budget_const (encB := encNat) 0))
   exact (budget_comp_linear
     (of_inO (ComputableInO.inl (QueryGate.encState encContext)
-      (encPair (QueryGate.encState encContext) (SupplierChunk.encState (k := k) (Q := Q)))))
+      (encProd (QueryGate.encState encContext) (SupplierChunk.encState (k := k) (Q := Q)))))
     hcaller).of_enc_eq fun _ => rfl
 
 /-- Preparing each table request uses native space linear in the actual caller storage. -/
 theorem start_inSpace (e : Q ≃ Fin s) :
     ComputableInSpace (start (k := k) e) (QueryGate.encState encContext)
       SupplierChunk.encState (fun a => (QueryGate.encState encContext a).length) := by
-  have hpar := fst (QueryGate.encParams encContext) (encPair encNat encNat)
+  have hpar := fst (QueryGate.encParams encContext) (encProd encNat encNat)
   have hctx := hpar.fst'
   have hN := budget_comp_linear (of_inO encContext_inputLength_inO) hctx
   have hb := budget_comp_linear (of_inO encContext_blockWidth_inO) hctx
@@ -121,7 +121,7 @@ theorem start_inSpace (e : Q ≃ Fin s) :
   have hchunk := budget_comp_linear (of_inO encContext_chunk_inO) hctx
   have hstride := budget_comp_linear (of_inO encContext_stride_inO) hctx
   have hlimit := hpar.snd'.snd'.snd'
-  have hcounter := (snd (QueryGate.encParams encContext) (encPair encNat encNat)).fst'
+  have hcounter := (snd (QueryGate.encParams encContext) (encProd encNat encNat)).fst'
   exact (budget_comp_linear (SupplierChunk.prepare_inSpace (k := k) e)
     (budget_prod (budget_prod hm hchunk)
       (Supplier.encArgs_mk_budget hN hb hσ hi hlimit hcounter hstride))).of_enc_eq
@@ -137,8 +137,8 @@ theorem machine_query_inSpace (M : MultiTapeTM k Bool Q) (e : Q ≃ Fin s) :
 
 /-- A local transition includes initialization, table steps and extracting the returned value. -/
 theorem machine_next_inSpace (M : MultiTapeTM k Bool Q) (e : Q ≃ Fin s) :
-    ComputableInSpace (machine M e).next (encPair encState (encOption encBool)) encState
-      (fun a => (encPair encState (encOption encBool) a).length) :=
+    ComputableInSpace (machine M e).next (encProd encState (encOption encBool)) encState
+      (fun a => (encProd encState (encOption encBool) a).length) :=
   QueryGate.machine_next_inSpace encContext SupplierChunk.encState template
     (SupplierChunk.machine M e) (start e) (SupplierChunk.answer M e)
     (SupplierChunk.machine_next_inSpace M e) (SupplierChunk.machine_halted_inSpace M e)
@@ -146,8 +146,8 @@ theorem machine_next_inSpace (M : MultiTapeTM k Bool Q) (e : Q ≃ Fin s) :
 
 /-- The interpolation/table composition emits no intermediate output. -/
 theorem machine_emit_inSpace (M : MultiTapeTM k Bool Q) (e : Q ≃ Fin s) :
-    ComputableInSpace (machine M e).emit (encPair encState (encOption encBool)) encBits
-      (fun a => (encPair encState (encOption encBool) a).length) :=
+    ComputableInSpace (machine M e).emit (encProd encState (encOption encBool)) encBits
+      (fun a => (encProd encState (encOption encBool) a).length) :=
   QueryGate.machine_emit_inSpace encContext SupplierChunk.encState template
     (SupplierChunk.machine M e) (start e) (SupplierChunk.answer M e) (start_inSpace e)
 

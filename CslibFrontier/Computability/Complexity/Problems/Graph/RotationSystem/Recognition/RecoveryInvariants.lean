@@ -184,8 +184,8 @@ theorem length_enc_advance (I : FixedRotationInput) (v : ℕ) (state : Option (L
         have hb : (encNat d).length ≤ 2 * I.graph.edges.length := by
           rw [encNat_apply, Nat.size_eq_bits_len]
           exact (Nat.size_le_self _).trans hlt.le
-        simp only [encOption_some, List.length_cons, length_encList, List.map_append,
-          List.sum_append, List.map_singleton, List.sum_singleton]
+        simp only [encOption_some, List.length_cons, encList_append, encList_singleton,
+          List.length_append, length_delimit]
         omega
 
 /-- Prescribing an order keeps the original graph unchanged. -/
@@ -214,9 +214,9 @@ theorem length_enc_prescribe_le (I : FixedRotationInput) (v : ℕ) (word : List 
   have hsum := List.sum_le_sum hs
   simp only [List.sum_map_add, hbase, List.map_const', List.sum_const_nat,
     List.length_zipIdx] at hsum
-  simp only [encFixedRotationInput_apply, encFixedRotationInputFields, length_encPair,
-    prescribe, length_encList, List.map_map]
-  simpa only [Nat.add_assoc, Function.comp_def, size, length_encList] using
+  simp only [encFixedRotationInput_apply, encFixedRotationInputFields, length_encProd,
+    prescribe, length_encList_eq_sum_map, List.map_map]
+  simpa only [Nat.add_assoc, Function.comp_def, size, length_encList_eq_sum_map] using
     Nat.add_le_add_left hsum (2 * (encGraph I.graph).length + 1)
 
 /-- A successful outer step retains the original graph/table width and adds only bounded

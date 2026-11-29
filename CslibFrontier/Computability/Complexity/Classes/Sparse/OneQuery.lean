@@ -291,22 +291,22 @@ private theorem stage_eq (label : List (Literal ℕ) → List (Literal ℕ) → 
 
 /-- A stage is polynomial-time, uniformly in the formula, the bound and the nodes. -/
 private theorem computableInPolyTime_stage {key : CNF ℕ → List Bool × Bool}
-    (hkey : ComputableInPolyTime key encCNF (encPair encBits encBool)) :
+    (hkey : ComputableInPolyTime key encCNF (encProd encBits encBool)) :
     ComputableInPolyTime
       (fun r : (CNF ℕ × ℕ) × List (List (Literal ℕ)) =>
         stage (fun a b => key (Mahaney.disj r.1.1 a b)) r.1.2 r.2)
-      (encPair (encPair encCNF encUnary) encNodes) encNodes := by
+      (encProd (encProd encCNF encUnary) encNodes) encNodes := by
   simp only [stage_eq, Mahaney.disj]
   fun_prop
 
 /-- A level of the search is polynomial-time, uniformly in the formula, the bound, the nodes and
 the occurrence. -/
 private theorem computableInPolyTime_level {key : CNF ℕ → List Bool × Bool}
-    (hkey : ComputableInPolyTime key encCNF (encPair encBits encBool)) :
+    (hkey : ComputableInPolyTime key encCNF (encProd encBits encBool)) :
     ComputableInPolyTime
       (fun q : ((CNF ℕ × ℕ) × List (List (Literal ℕ))) × ℕ =>
         prune (fun a b => key (Mahaney.disj q.1.1.1 a b)) q.1.1.2 (Fortune.expand q.2 q.1.2))
-      (encPair (encPair (encPair encCNF encUnary) encNodes) encNat) encNodes :=
+      (encProd (encProd (encProd encCNF encUnary) encNodes) encNat) encNodes :=
   Mahaney.computableInPolyTime_iterate_expand
     (step := fun r : CNF ℕ × ℕ => stage (fun a b => key (Mahaney.disj r.1 a b)) r.2)
     (computableInPolyTime_stage hkey) fun _ i _ => iterate_stage_sublist i _
@@ -315,7 +315,7 @@ private theorem computableInPolyTime_level {key : CNF ℕ → List Bool × Bool}
 bound `t` computed in unary. Each level keeps at most `2 t + 2` nodes, each fixing at most as
 many occurrences as `φ` has. -/
 theorem computableInPolyTime_accepts {key : CNF ℕ → List Bool × Bool}
-    (hkey : ComputableInPolyTime key encCNF (encPair encBits encBool)) {t : CNF ℕ → ℕ}
+    (hkey : ComputableInPolyTime key encCNF (encProd encBits encBool)) {t : CNF ℕ → ℕ}
     (ht : ComputableInPolyTime t encCNF encUnary) :
     ComputableInPolyTime (fun φ => accepts key (t φ) φ) encCNF encBool :=
   Fortune.computableInPolyTime_acceptsWith (par := fun φ => (φ, t φ))
@@ -362,9 +362,9 @@ theorem mem_SAT_iff_signedKey {S : Set β} {r : CNF ℕ → ℕ} {q : CNF ℕ ×
 /-- Signed labels are polynomial-time when the reduction is. -/
 theorem computableInPolyTime_signedKey {r : CNF ℕ → ℕ} {q : CNF ℕ × ℕ → β}
     {d : CNF ℕ × List Bool → Bool} (hr : ComputableInPolyTime r encCNF encUnary)
-    (hq : ComputableInPolyTime q (encPair encCNF encUnary) encB)
-    (hd : ComputableInPolyTime d (encPair encCNF encBits) encBool) :
-    ComputableInPolyTime (signedKey encB r q d) encCNF (encPair encBits encBool) := by
+    (hq : ComputableInPolyTime q (encProd encCNF encUnary) encB)
+    (hd : ComputableInPolyTime d (encProd encCNF encBits) encBool) :
+    ComputableInPolyTime (signedKey encB r q d) encCNF (encProd encBits encBool) := by
   fun_prop [signedKey]
 
 end SignedKey

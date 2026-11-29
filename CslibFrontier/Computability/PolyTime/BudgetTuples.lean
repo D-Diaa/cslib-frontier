@@ -58,19 +58,19 @@ abbrev ScanState : Type := ℕ × ℕ × List ℕ × Option (List ℕ)
 
 /-- The encoding of `ScanState`. -/
 @[expose] def encScanState : ScanState ↪ List Bool :=
-  encPair encNat (encPair encUnary (encPair (encList encNat) (encOption (encList encNat))))
+  encProd encNat (encProd encUnary (encProd (encList encNat) (encOption (encList encNat))))
 
 /-- The inputs `(ws, p, β)` of `budgetNext`, in binary. -/
 @[expose] def encBudgetInput : List ℕ × ℕ × List ℕ ↪ List Bool :=
-  encPair (encList encNat) (encPair encNat (encList encNat))
+  encProd (encList encNat) (encProd encNat (encList encNat))
 
 /-- **One step of the scan is polynomial-time.** -/
 theorem computableInPolyTime_scanStep :
     ComputableInPolyTime (fun q : ScanState × (ℕ × ℕ) => scanStep q.1 q.2)
-      (encPair encScanState (encPair encNat encNat)) encScanState := by
+      (encProd encScanState (encProd encNat encNat)) encScanState := by
   unfold encScanState
-  let enc := encPair (encPair encNat (encPair encUnary
-    (encPair (encList encNat) (encOption (encList encNat))))) (encPair encNat encNat)
+  let enc := encProd (encProd encNat (encProd encUnary
+    (encProd (encList encNat) (encOption (encList encNat))))) (encProd encNat encNat)
   have hr : ComputableInPolyTime (fun q : ScanState × (ℕ × ℕ) => q.1.1) enc encNat := by fun_prop
   have hrest : ComputableInPolyTime (fun q : ScanState × (ℕ × ℕ) => q.1.2.1) enc encUnary := by
     fun_prop
@@ -106,7 +106,7 @@ private theorem map_snd_zip_prefix (ws β : List ℕ) : (ws.zip β).map Prod.snd
 /-- A prefix has a shorter encoding. -/
 private theorem length_encList_le_of_prefix {l₁ l₂ : List ℕ} (h : l₁ <+: l₂) :
     (encList encNat l₁).length ≤ (encList encNat l₂).length := by
-  rw [length_encList, length_encList]
+  rw [length_encList_eq_sum_map, length_encList_eq_sum_map]
   exact (h.sublist.map _).sum_le_sum fun _ _ => Nat.zero_le _
 
 /-- A successor has at most one more bit. -/
@@ -159,7 +159,8 @@ theorem computableInPolyTime_budgetNext :
     · cases hl
       have hle := length_encList_le_of_prefix hprefix
       have hsucc := length_encNat_succ_le b
-      simp only [length_encList, List.map_append, List.sum_append, List.map_cons, List.sum_cons,
+      simp only [length_encList_eq_sum_map, List.map_append, List.sum_append, List.map_cons,
+        List.sum_cons,
         List.map_replicate, List.sum_replicate, List.map_nil, List.sum_nil, smul_eq_mul] at hle ⊢
       rw [show (encNat 0).length = 0 from rfl]
       have : s.2.1 - 1 ≤ ws.length := (Nat.sub_le _ _).trans hrest
@@ -179,7 +180,7 @@ theorem computableInPolyTime_budgetNext :
       | some l => simp only [encOption_some, List.length_cons]; have := hbest l rfl; omega
     have hlen : ws.length ≤ (encList encNat ws).length := by
       clear hpre hrest hbest hbl
-      rw [length_encList]
+      rw [length_encList_eq_sum_map]
       induction ws with
       | nil => simp
       | cons _ _ ih => simp only [List.length_cons, List.map_cons, List.sum_cons]; omega

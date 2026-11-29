@@ -105,11 +105,11 @@ open Cslib.Probability Cslib.Probability.PMF Turing.MultiTapeTM
 open scoped NNReal ENNReal
 
 @[local fun_prop]
-private theorem computableInPolyTime_encPair_coe {γ : Type} {encIn : γ ↪ List Bool}
+private theorem computableInPolyTime_encProd_coe {γ : Type} {encIn : γ ↪ List Bool}
     {u v : γ → List Bool}
     (hu : ComputableInPolyTime u encIn encBits)
     (hv : ComputableInPolyTime v encIn encBits) :
-    ComputableInPolyTime (fun a => (encPair encBits encBits) (u a, v a)) encIn encBits :=
+    ComputableInPolyTime (fun a => (encProd encBits encBits) (u a, v a)) encIn encBits :=
   ComputableInPolyTime.encoding_comp (hu.prod hv)
 
 /-! ### Randomized Carter–Wegman MAC (Boneh–Shoup Section 7.4, Theorem 7.9) -/
@@ -513,16 +513,16 @@ given a polynomial-time message-length schedule `msgLen : ℕ → ℕ`, a strict
 `hash : ℕ → List Bool → List Bool → List Bool`, and a polynomial-time PRF family
 `family : List Bool → List Bool → List Bool`:
 * `keyGen n` samples `k ← seed n` and `prfKey ← BitString.sampleList n`, returning the framed pair
-  `encPair encBits encBits (k, prfKey)`.
-* `sign sk msg` recovers `k := unframe sk`, `prfKey := dropFrame sk`, and `n := prfKey.length`,
-  samples a fresh uniform `n`-bit nonce `nonce ← BitString.sampleList n`, and when
-  `msg.length == msgLen n` returns the framed pair `encPair encBits encBits (nonce, tag)` where
+  `encProd encBits encBits (k, prfKey)`.
+* `sign sk msg` recovers `k := undelimit sk`, `prfKey := dropDelimited sk`, and `n :=
+  prfKey.length`, samples a fresh uniform `n`-bit nonce `nonce ← BitString.sampleList n`, and when
+  `msg.length == msgLen n` returns the framed pair `encProd encBits encBits (nonce, tag)` where
   `tag = BitString.listXor n [hash n k msg, (prfOracle family n prfKey nonce).take n]` (and `[]`
   otherwise).
-* `verify sk msg fullTag` decodes `nonce := unframe fullTag`, computes the expected `n`-bit tag
+* `verify sk msg fullTag` decodes `nonce := undelimit fullTag`, computes the expected `n`-bit tag
   `tag := BitString.listXor n [hash n k msg, (prfOracle family n prfKey nonce).take n]`, and checks
   `msg.length == msgLen n`, `nonce.length == n`, and
-  `encPair encBits encBits (nonce, tag) == fullTag`. -/
+  `encProd encBits encBits (nonce, tag) == fullTag`. -/
 noncomputable def carterWegmanRandomMAC (msgLen : ℕ → ℕ)
     (seed : ℕ → ProbComp (List Bool))
     (hash : ℕ → List Bool → List Bool → List Bool)
@@ -534,34 +534,34 @@ noncomputable def carterWegmanRandomMAC (msgLen : ℕ → ℕ)
       (encKeyedInput encBits) encBits)
     (hfamily : ComputableInPolyTime
       (fun p : List Bool × List Bool => family p.1 p.2)
-      (encPair encBits encBits) encBits) : MACScheme where
+      (encProd encBits encBits) encBits) : MACScheme where
   msgLen := msgLen
   msgLen_polyTime := hmsgLen
   keyGen := carterWegmanKeyGen seed
   sign sk msg := do
-    let nonce ← BitString.sampleList (dropFrame sk).length
-    let k := unframe sk
-    let prfKey := dropFrame sk
+    let nonce ← BitString.sampleList (dropDelimited sk).length
+    let k := undelimit sk
+    let prfKey := dropDelimited sk
     let n := prfKey.length
     return if msg.length == msgLen n then
-      encPair encBits encBits
+      encProd encBits encBits
         (nonce, BitString.listXor n [hash n k msg, (prfOracle family n prfKey nonce).take n])
     else
       []
   verify sk msg fullTag :=
-    let k := unframe sk
-    let prfKey := dropFrame sk
+    let k := undelimit sk
+    let prfKey := dropDelimited sk
     let n := prfKey.length
-    let nonce := unframe fullTag
+    let nonce := undelimit fullTag
     let tag := BitString.listXor n [hash n k msg, (prfOracle family n prfKey nonce).take n]
     (msg.length == msgLen n) && (nonce.length == n) &&
-      (encPair encBits encBits (nonce, tag) == fullTag)
+      (encProd encBits encBits (nonce, tag) == fullTag)
   keyGen_ppt := isPPTOn_carterWegmanKeyGen hseed
   sign_ppt := by
     have hh : ComputableInPolyTime
         (fun p : (List Bool × List Bool) × List Bool =>
-          hash (dropFrame p.1.1).length (unframe p.1.1) p.1.2)
-        (encPair (encPair encBits encBits) encBits) encBits :=
+          hash (dropDelimited p.1.1).length (undelimit p.1.1) p.1.2)
+        (encProd (encProd encBits encBits) encBits) encBits :=
       hhash.comp (ComputableInPolyTime.prod (by fun_prop)
         (ComputableInPolyTime.prod (by fun_prop) (by fun_prop)))
     refine (ComputableInPolyTime.sampleList (by fun_prop)).bind_with ?_
@@ -570,8 +570,8 @@ noncomputable def carterWegmanRandomMAC (msgLen : ℕ → ℕ)
   verify_polyTime := by
     have hh : ComputableInPolyTime
         (fun p : List Bool × List Bool × List Bool =>
-          hash (dropFrame p.1).length (unframe p.1) p.2.1)
-        (encPair encBits (encPair encBits encBits)) encBits :=
+          hash (dropDelimited p.1).length (undelimit p.1) p.2.1)
+        (encProd encBits (encProd encBits encBits)) encBits :=
       hhash.comp (ComputableInPolyTime.prod (by fun_prop)
         (ComputableInPolyTime.prod (by fun_prop) (by fun_prop)))
     dsimp only
@@ -583,7 +583,7 @@ noncomputable def carterWegmanRandomMAC (msgLen : ℕ → ℕ)
     rcases hsk with ⟨k, -, prfKey, hprfKey, rfl⟩
     have hprfLen : prfKey.length = n := BitString.length_of_mem_support_uniformList hprfKey
     rcases htag with ⟨nonce, hnonce, rfl⟩
-    simp only [encPair_apply, encBits_apply, dropFrame_frame_append, unframe_frame_append,
+    simp only [encProd_apply, encBits_apply, dropDelimited_delimit_append, undelimit_delimit_append,
       hprfLen, hmsg, beq_self_eq_true, ↓reduceIte] at hnonce ⊢
     have hnonceLen : nonce.length = n := BitString.length_of_mem_support_uniformList hnonce
     simp [hnonceLen]
@@ -598,7 +598,7 @@ private noncomputable def cwRandomNonceLogHandler (msgLen : ℕ → ℕ)
       let nonce ← ProbOracleComp.sample (BitString.sampleList n)
       (fun pad =>
         let tag := BitString.listXor n [hash n k msg, pad]
-        let fullTag := encPair encBits encBits (nonce, tag)
+        let fullTag := encProd encBits encBits (nonce, tag)
         (fullTag, (msg, fullTag) :: queriedPairs)) <$>
         (List.take n <$> ProbOracleComp.query ((), nonce))
     else
@@ -612,12 +612,12 @@ noncomputable def prfRandomNonceToPrfDistinguisher (msgLen : ℕ → ℕ)
     (hash : ℕ → List Bool → List Bool → List Bool) (adversary : Forger) :
     OracleDistinguisher :=
   prfLogDistinguisher seed (cwRandomNonceLogHandler msgLen hash) adversary
-    (fun ((_, fullTag), _) => unframe fullTag)
+    (fun ((_, fullTag), _) => undelimit fullTag)
     (fun n k ((msg, fullTag), tr) pad =>
-      let nonce := unframe fullTag
+      let nonce := undelimit fullTag
       let tag := BitString.listXor n [hash n k msg, pad]
       (msg.length == msgLen n) && (nonce.length == n) && !tr.contains (msg, fullTag) &&
-        (encPair encBits encBits (nonce, tag) == fullTag))
+        (encProd encBits encBits (nonce, tag) == fullTag))
 
 /-- `prfRandomNonceToPrfDistinguisher` is uniformly strict oracle-PPT (`IsOraclePPT encBool`)
 whenever `msgLen`, `seed`, `hash`, and `adversary` are uniformly polynomial-time / strict PPT. -/
@@ -629,14 +629,14 @@ theorem isOraclePPT_prfRandomNonceToPrfDistinguisher
     (hhash : ComputableInPolyTime
       (fun ((n, k, m) : ℕ × List Bool × List Bool) => hash n k m)
       (encKeyedInput encBits) encBits)
-    (hadversary : IsOraclePPT (encPair encBits encBits) adversary) :
+    (hadversary : IsOraclePPT (encProd encBits encBits) adversary) :
     IsOraclePPT encBool (prfRandomNonceToPrfDistinguisher msgLen seed hash adversary) := by
   have hhash' : ComputableInPolyTime
       (fun p : ℕ × List Bool × List Bool => hash p.1 p.2.1 p.2.2)
       (encKeyedInput encBits) encBits := hhash
   have hhandler : IsOraclePPTOn
-      (encHandlerCall encLogCaller (encFinite Unit) (encList (encPair encBits encBits)))
-      (encPair encBits (encList (encPair encBits encBits)))
+      (encHandlerCall encLogCaller (encFinite Unit) (encList (encProd encBits encBits)))
+      (encProd encBits (encList (encProd encBits encBits)))
       (fun ⟨((n, _), k), request, log⟩ => cwRandomNonceLogHandler msgLen hash n k request log) := by
     unfold cwRandomNonceLogHandler
     exact IsOraclePPTOn.cond (by fun_prop)
@@ -678,7 +678,7 @@ theorem eval_prfRealGame_prfRandomNonceToPrfDistinguisher
       (encKeyedInput encBits) encBits)
     (hfamily : ComputableInPolyTime
       (fun p : List Bool × List Bool => family p.1 p.2)
-      (encPair encBits encBits) encBits)
+      (encProd encBits encBits) encBits)
     (adversary : Forger) (n : ℕ) :
     ProbComp.eval (prfRealGame id family
       (prfRandomNonceToPrfDistinguisher msgLen seed hash adversary) n) =
@@ -695,7 +695,7 @@ theorem eval_prfRealGame_prfRandomNonceToPrfDistinguisher
   · intro k prfKey hprfLen request state
     dsimp only [cwRandomNonceLogHandler, MACScheme.signingPairOracle,
       MACScheme.signingPairOracleOn, M, carterWegmanRandomMAC]
-    simp only [encPair_apply, encBits_apply, unframe_frame_append, dropFrame_frame_append,
+    simp only [encProd_apply, encBits_apply, undelimit_delimit_append, dropDelimited_delimit_append,
       hprfLen]
     by_cases hcond : (request.2.length == msgLen n) = true
     · simp [hcond, pmf_norm, Functor.map_map, OracleComp.interpret_bind,
@@ -703,21 +703,21 @@ theorem eval_prfRealGame_prfRandomNonceToPrfDistinguisher
         ProbComp.interpret_unifFin]
     · simp [Bool.eq_false_iff.mpr hcond]
   · intro k prfKey hprfLen ⟨⟨msg, fullTag⟩, tr⟩
-    simp only [M, carterWegmanRandomMAC, encPair_apply, encBits_apply, unframe_frame_append,
-      dropFrame_frame_append, hprfLen]
-    cases (msg.length == msgLen n) <;> cases ((unframe fullTag).length == n) <;>
+    simp only [M, carterWegmanRandomMAC, encProd_apply, encBits_apply, undelimit_delimit_append,
+      dropDelimited_delimit_append, hprfLen]
+    cases (msg.length == msgLen n) <;> cases ((undelimit fullTag).length == n) <;>
       cases tr.contains (msg, fullTag) <;> rfl
 
 open scoped List
 
 private def toRandomBitTriple (msgLen : ℕ → ℕ) (n : ℕ) (out : List Bool × List Bool) :
     (BitString (msgLen n) × BitString n) × BitString n :=
-  ((BitString.ofList (msgLen n) out.1, BitString.ofList n (unframe out.2)),
-    BitString.ofList n (dropFrame out.2))
+  ((BitString.ofList (msgLen n) out.1, BitString.ofList n (undelimit out.2)),
+    BitString.ofList n (dropDelimited out.2))
 
 private def ofRandomBitTriple {m n : ℕ} (e : (BitString m × BitString n) × BitString n) :
     List Bool × List Bool :=
-  (List.ofFn e.1.1, encPair encBits encBits (List.ofFn e.1.2, List.ofFn e.2))
+  (List.ofFn e.1.1, encProd encBits encBits (List.ofFn e.1.2, List.ofFn e.2))
 
 private def adaptRandomNonceStep (msgLen : ℕ → ℕ) (n : ℕ) (request : Unit × List Bool)
     (queriedPairs : List (List Bool × List Bool)) :
@@ -726,7 +726,7 @@ private def adaptRandomNonceStep (msgLen : ℕ → ℕ) (n : ℕ) (request : Uni
   let msg := request.2
   if msg.length == msgLen n then
     (fun xt : BitString n × BitString n =>
-      let fullTag := encPair encBits encBits (List.ofFn xt.1, List.ofFn xt.2)
+      let fullTag := encProd encBits encBits (List.ofFn xt.1, List.ofFn xt.2)
       (fullTag, (msg, fullTag) :: queriedPairs)) <$>
       ProbOracleComp.query (BitString.ofList (msgLen n) msg)
   else
@@ -759,11 +759,11 @@ private theorem cwRandomNonceAccept_imp_checkRandomNonceSUF
     (cand : List Bool × List Bool) (init : List (List Bool × List Bool))
     (tr : List ((BitString (msgLen n) × BitString n) × BitString n))
     (hsub : tr.map ofRandomBitTriple <+ init.reverse)
-    (hcheck : ((cand.1.length == msgLen n) && ((unframe cand.2).length == n) &&
+    (hcheck : ((cand.1.length == msgLen n) && ((undelimit cand.2).length == n) &&
       !init.contains cand &&
-      (encPair encBits encBits (unframe cand.2,
+      (encProd encBits encBits (undelimit cand.2,
         BitString.listXor n
-          [hash n k cand.1, (randomFunctionOracle n table (unframe cand.2)).take n]) ==
+          [hash n k cand.1, (randomFunctionOracle n table (undelimit cand.2)).take n]) ==
         cand.2)) = true) :
     checkRandomNonceSUF
       (fun k (m : BitString (msgLen n)) => BitString.ofList n (hash n k (List.ofFn m)))
@@ -772,12 +772,12 @@ private theorem cwRandomNonceAccept_imp_checkRandomNonceSUF
     beq_iff_eq] at hcheck
   rcases hcheck with ⟨⟨⟨hmsg, hnonce⟩, hnotmem⟩, hfullTag⟩
   have hdrop :
-      dropFrame cand.2 =
+      dropDelimited cand.2 =
         BitString.listXor n
-          [hash n k cand.1, (randomFunctionOracle n table (unframe cand.2)).take n] := by
-    simpa only [encPair_apply, encBits_apply, dropFrame_frame_append] using
-      congrArg dropFrame hfullTag.symm
-  have htag : (dropFrame cand.2).length = n := hdrop ▸ BitString.length_listXor _ _
+          [hash n k cand.1, (randomFunctionOracle n table (undelimit cand.2)).take n] := by
+    simpa only [encProd_apply, encBits_apply, dropDelimited_delimit_append] using
+      congrArg dropDelimited hfullTag.symm
+  have htag : (dropDelimited cand.2).length = n := hdrop ▸ BitString.length_listXor _ _
   have hround : ofRandomBitTriple (toRandomBitTriple msgLen n cand) = cand := by
     dsimp only [ofRandomBitTriple, toRandomBitTriple]
     rw [BitString.ofFn_ofList hmsg, BitString.ofFn_ofList hnonce, BitString.ofFn_ofList htag,
@@ -882,7 +882,7 @@ theorem sufCmaGame_carterWegmanRandomMAC_toReal_le
       (encKeyedInput encBits) encBits)
     (hfamily : ComputableInPolyTime
       (fun p : List Bool × List Bool => family p.1 p.2)
-      (encPair encBits encBits) encBits)
+      (encProd encBits encBits) encBits)
     {n Q : ℕ} {ε : ℝ≥0∞}
     (hh : IsDeltaUniversalHash (ProbComp.eval (seed n))
       (fun k (m : BitString (msgLen n)) => BitString.ofList n (hash n k (List.ofFn m))) ε)

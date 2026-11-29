@@ -110,8 +110,8 @@ def compile (inputCount : ℕ) (code : List (Op × List ℕ) × List ℕ) :
 
 /-- Encode the complete schedule and all binary output selectors. -/
 abbrev encCompiled : List (List Node) × List ℕ ↪ List Bool :=
-  Turing.MultiTapeTM.encPair (Turing.MultiTapeTM.encList (Turing.MultiTapeTM.encList encNode))
-    (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encNat)
+  Cslib.Encoding.encProd (Cslib.Encoding.encList (Cslib.Encoding.encList encNode))
+    (Cslib.Encoding.encList Cslib.Encoding.encNat)
 
 /-- `compile` preserves the designated output wire indices unchanged. -/
 @[simp] theorem compile_outputs (inputCount : ℕ) (code : List (Op × List ℕ) × List ℕ) :

@@ -109,7 +109,7 @@ example : LFP.ModelChecker.modelChecker graphVocabulary backwardEdge
 
 -- The native machine certificate is discoverable by the usual automation.
 example : Turing.MultiTapeTM.ComputableInPolyTime
-    (LFP.ModelChecker.modelChecker vocabulary nested) encStructure Turing.MultiTapeTM.encBool := by
+    (LFP.ModelChecker.modelChecker vocabulary nested) encStructure Cslib.Encoding.encBool := by
   fun_prop
 
 end CslibFrontierTests.FOLeastFixedPointPolyTime

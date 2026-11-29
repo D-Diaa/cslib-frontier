@@ -53,7 +53,7 @@ theorem polyTime_constTree :
 def constFS (_ : List Bool × List Bool) : List (List Bool) := [[false], [true]]
 
 theorem polyTime_constFS :
-    ComputableInPolyTime constFS (encPair encBits encBits) (encList encBits) :=
+    ComputableInPolyTime constFS (encProd encBits encBits) (encList encBits) :=
   ComputableInPolyTime.const _
 
 /-- A one-coin, one-query PCP verifier whose `queryTable` has 2 entries (`[1000, 5]`). -/
@@ -163,7 +163,7 @@ example :
   let tBound : ℕ → ℕ := fun u => ct * (u + 1) ^ dt
   let sBound : ℕ → ℕ := fun u => cs * (u + 1) ^ ds
   refine ⟨k, State, hfin, tm, tBound, sBound, by fun_prop, by fun_prop, fun m x N => ?_⟩
-  have henc : (encBits x).length = x.length := by simp [encBits_apply]
+  have henc : (encBits x).length = x.length := by simp
   have hp := hrun m x (List.replicate N true)
   have ht_le : t0 (m + (encBits x).length) ≤ tBound (m + x.length) :=
     (htle _).trans (Nat.mul_le_mul_left ct (Nat.pow_le_pow_left (by omega) dt))
@@ -186,7 +186,7 @@ example (σ m N : ℕ) (x : List Bool) :
         (micaliVerifyRawBounded toyVerifier σ m x (List.replicate N true))
         (m * 1 * (kilianDepth toyVerifier x + 1)) ∧
     (∃ tBound : ℕ → ℕ, PolynomiallyBounded tBound ∧
-      ComputesOracleInTimeAndQueriesOn (encPair (encMicaliRawInput encBits) encBits) encBool
+      ComputesOracleInTimeAndQueriesOn (encProd (encMicaliRawInput encBits) encBits) encBool
         (fun p => tBound (p.1.sigma + p.1.reps + (encBits p.1.stmt).length))
         (fun p => 1 + p.1.reps * 1 * (kilianDepth toyVerifier p.1.stmt + 1))
         (micaliVerifyRawWord toyVerifier encBits 1 1)) := by
@@ -238,10 +238,10 @@ example :
     ∃ (V : PCPVerifier (List Bool)) (compile : List Bool × List Bool → List Bool)
       (c d : ℕ) (tWordBound : ℕ → ℕ),
       V.PolyTime encBits ∧
-      ComputableInPolyTime compile (encPair encBits encBits) encBits ∧
+      ComputableInPolyTime compile (encProd encBits encBits) encBits ∧
       (∀ σ m, micaliHonestRawGame V [true] (compile ([true], [true])) σ m = PMF.pure true) ∧
       PolynomiallyBounded tWordBound ∧
-      ComputesOracleInTimeAndQueriesOn (encPair (encMicaliRawInput encBits) encBits) encBool
+      ComputesOracleInTimeAndQueriesOn (encProd (encMicaliRawInput encBits) encBits) encBool
         (fun p => tWordBound (p.1.sigma + p.1.reps + (encBits p.1.stmt).length))
         (fun p => 1 + p.1.reps * d * (kilianDepth V p.1.stmt + 1))
         (micaliVerifyRawWord V encBits c d) ∧

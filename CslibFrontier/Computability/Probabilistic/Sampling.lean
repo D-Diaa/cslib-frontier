@@ -48,7 +48,7 @@ private def coinMachine : Turing.MultiTapePTM 0 Bool Unit where
 /-- Sampling one fair bit is strict PPT for every fixed input encoding. -/
 @[fun_prop]
 theorem isPPTOn_uniform_bool {α : Type} (input : α ↪ List Bool) :
-    IsPPTOn input Turing.MultiTapeTM.encBool (fun _ => ProbComp.uniform Bool) := by
+    IsPPTOn input Cslib.Encoding.encBool (fun _ => ProbComp.uniform Bool) := by
   refine ⟨0, Unit, inferInstance, coinMachine, 1, 0, fun a => ?_⟩
   change (ProbComp.eval (ProbComp.uniform Bool)).map (fun bit => [bit]) = _
   simp [Turing.MultiTapePTM.runClosed, Turing.MultiTapePTM.run, Turing.MultiTapePTM.runFrom,
@@ -58,9 +58,9 @@ theorem isPPTOn_uniform_bool {α : Type} (input : α ↪ List Bool) :
 
 /-- Uniform words have one finite fair-coin implementation for all unary input lengths. -/
 theorem isPPTOn_sampleList :
-    IsPPTOn Turing.MultiTapeTM.encUnary Turing.MultiTapeTM.encBits BitString.sampleList := by
+    IsPPTOn Turing.MultiTapeTM.encUnary Cslib.Encoding.encBits BitString.sampleList := by
   refine ⟨0, Unit, inferInstance, Turing.MultiTapePTM.uniformListMachine, 1, 1, fun n => ?_⟩
-  simpa only [BitString.eval_sampleList, Turing.MultiTapeTM.encBits, Function.Embedding.coe_refl,
+  simpa only [BitString.eval_sampleList, Turing.MultiTapeTM.coe_encBits,
     Turing.MultiTapeTM.encUnary_apply, List.length_replicate, pow_one, one_mul, PMF.map_id] using
     (Turing.MultiTapePTM.eval_uniformListMachine (Turing.MultiTapeTM.encUnary n)).symm
 
@@ -70,7 +70,7 @@ theorem IsPPTOn.of_seeded {α β : Type} {input : α ↪ List Bool} {output : β
     {count : α → ℕ} {f : α × List Bool → β}
     (hcount : Turing.MultiTapeTM.ComputableInPolyTime count input Turing.MultiTapeTM.encUnary)
     (hf : Turing.MultiTapeTM.ComputableInPolyTime f
-      (Turing.MultiTapeTM.encPair input Turing.MultiTapeTM.encBits) output) :
+      (Cslib.Encoding.encProd input Cslib.Encoding.encBits) output) :
     IsPPTOn input output (fun a => (fun w => f (a, w)) <$> BitString.sampleList (count a)) :=
   (isPPTOn_sampleList.preprocess hcount).map_with hf
 

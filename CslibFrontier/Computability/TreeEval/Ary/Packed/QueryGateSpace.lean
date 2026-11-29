@@ -32,16 +32,16 @@ variable {γ τ : Type}
 
 /-- Binary parameters, retaining the explicitly encoded supplier context. -/
 abbrev encParams (encG : γ ↪ List Bool) : Params γ ↪ List Bool :=
-  encPair encG (encPair encNat3 (encPair (encList encNat) encNat))
+  encProd encG (encProd encNat3 (encProd (encList encNat) encNat))
 
 /-- One caller state, with one assignment counter and one accumulator. -/
 abbrev encState (encG : γ ↪ List Bool) : State γ ↪ List Bool :=
-  encPair (encParams encG) (encPair encNat encNat)
+  encProd (encParams encG) (encProd encNat encNat)
 
 /-- The active caller or one suspended caller with one callee state. -/
 abbrev encMachineState (encG : γ ↪ List Bool) (encT : τ ↪ List Bool) :
     State γ ⊕ (State γ × τ) ↪ List Bool :=
-  encSum (encState encG) (encPair (encState encG) encT)
+  encSum (encState encG) (encProd (encState encG) encT)
 
 /-- A completed-call prefix stores only its parameters and binary counters. In particular,
 the number of table assignments does not multiply the retained point or context. -/
@@ -118,11 +118,11 @@ theorem request_inSpace (encG : γ ↪ List Bool) (encT : τ ↪ List Bool)
       fun q => (encState encG q).length) :
     ComputableInSpace (request start) (encState encG) (encOption encT)
       (fun q => (encState encG q).length) := by
-  have hpar := fst (encParams encG) (encPair encNat encNat)
+  have hpar := fst (encParams encG) (encProd encNat encNat)
   have hrest := snd' hpar
   have hpointLimit := snd' hrest
   have hlimit := snd' hpointLimit
-  have hk := fst' (snd (encParams encG) (encPair encNat encNat))
+  have hk := fst' (snd (encParams encG) (encProd encNat encNat))
   have hsome := budget_comp_linear
     (of_inO (ComputableInDegree.optionSome (enc₁ := encT) (enc := encOption encT)).inO_one) hstart
   refine (budget_ite (budget_natLt hk hlimit) hsome
@@ -136,8 +136,8 @@ theorem resume_inSpace (encG : γ ↪ List Bool) (encT : τ ↪ List Bool)
     (answer : τ → ℕ)
     (hanswer : ComputableInSpace answer encT encNat fun t => (encT t).length) :
     ComputableInSpace (fun q : State γ × τ => resume answer q.1 q.2)
-      (encPair (encState encG) encT) (encState encG)
-      (fun q => (encPair (encState encG) encT q).length) := by
+      (encProd (encState encG) encT) (encState encG)
+      (fun q => (encProd (encState encG) encT q).length) := by
   have hq := fst (encState encG) encT
   have ht := snd (encState encG) encT
   have hpar := fst' hq
@@ -168,9 +168,9 @@ theorem resume_inSpace (encG : γ ↪ List Bool) (encT : τ ↪ List Bool)
 theorem controller_halted_inSpace (encG : γ ↪ List Bool) (q : Params γ) :
     ComputableInSpace (controller q).halted (encState encG) encBool
       (fun st => (encState encG st).length) := by
-  have hpar := fst (encParams encG) (encPair encNat encNat)
+  have hpar := fst (encParams encG) (encProd encNat encNat)
   have hlimit := snd' (snd' (snd' hpar))
-  have hk := fst' (snd (encParams encG) (encPair encNat encNat))
+  have hk := fst' (snd (encParams encG) (encProd encNat encNat))
   refine (budget_finite (encC := encBool) Bool.not (budget_natLt hk hlimit)).of_enc_eq ?_
   intro st
   simp only [controller]
@@ -192,16 +192,16 @@ theorem machine_query_inSpace (encG : γ ↪ List Bool) (encT : τ ↪ List Bool
 /-- The complete returned-table update has a native linear local-space certificate. -/
 theorem machine_next_inSpace (encG : γ ↪ List Bool) (encT : τ ↪ List Bool)
     (q : Params γ) (N : QueryMachine τ) (start : State γ → τ) (answer : τ → ℕ)
-    (hnext : ComputableInSpace N.next (encPair encT (encOption encBool)) encT
-      fun p => (encPair encT (encOption encBool) p).length)
+    (hnext : ComputableInSpace N.next (encProd encT (encOption encBool)) encT
+      fun p => (encProd encT (encOption encBool) p).length)
     (hhalted : ComputableInSpace N.halted encT encBool fun t => (encT t).length)
     (hstart : ComputableInSpace start (encState encG) encT
       fun st => (encState encG st).length)
     (hanswer : ComputableInSpace answer encT encNat fun t => (encT t).length) :
     ComputableInSpace (machine q N start answer).next
-      (encPair (encMachineState encG encT) (encOption encBool))
+      (encProd (encMachineState encG encT) (encOption encBool))
       (encMachineState encG encT)
-      (fun st => (encPair (encMachineState encG encT) (encOption encBool) st).length) :=
+      (fun st => (encProd (encMachineState encG encT) (encOption encBool) st).length) :=
   QueryMachine.withCalls_next_inSpace _ _ _ _ _ _
     (fst _ _) hnext hhalted (request_inSpace encG encT start hstart)
     (resume_inSpace encG encT answer hanswer)
@@ -212,8 +212,8 @@ theorem machine_emit_inSpace (encG : γ ↪ List Bool) (encT : τ ↪ List Bool)
     (hstart : ComputableInSpace start (encState encG) encT
       fun st => (encState encG st).length) :
     ComputableInSpace (machine q N start answer).emit
-      (encPair (encMachineState encG encT) (encOption encBool)) encBits
-      (fun st => (encPair (encMachineState encG encT) (encOption encBool) st).length) :=
+      (encProd (encMachineState encG encT) (encOption encBool)) encBits
+      (fun st => (encProd (encMachineState encG encT) (encOption encBool) st).length) :=
   QueryMachine.withCalls_emit_inSpace _ _ _ _ _ _
     (budget_const []) (request_inSpace encG encT start hstart)
 

@@ -182,7 +182,7 @@ private theorem check_iff (x : JobSequencingInstance) (σ : List Job) :
     rw [List.count_eq_zero_of_not_mem hj.1, List.count_eq_zero_of_not_mem hj.2]
 
 private theorem computableInPolyTime_check :
-    ComputableInPolyTime check (encPair encJobSequencing (encList encJob)) encBool := by
+    ComputableInPolyTime check (encProd encJobSequencing (encList encJob)) encBool := by
   fun_prop [check]
 
 /-- A total decoder for `Job` induced by `encJob`'s binary triple layout. -/
@@ -198,8 +198,8 @@ encoded with the length of the encoded list of jobs. -/
 theorem mem_NP : JobSequencing ∈ NP encJobSequencing :=
   mem_NP_of_witness (p := Polynomial.X) (Decoder.list decoderJob)
     computableInPolyTime_check check_iff fun x σ hσ => ⟨σ, hσ, by
-      rw [Polynomial.eval_X, encJobSequencing_apply, length_encPair, length_encList,
-        (hσ.1.map _).sum_eq, ← length_encList]
+      rw [Polynomial.eval_X, encJobSequencing_apply, length_encProd, length_encList_eq_sum_map,
+        (hσ.1.map _).sum_eq, ← length_encList_eq_sum_map]
       dsimp only; omega⟩
 
 /-- A job of time and penalty `a` with deadline `t`. -/

@@ -17,7 +17,7 @@ import CslibFrontier.Tactic.PolyTime.Init
 The base-two ceiling logarithm of a binary natural is computed from its bit length and a
 comparison with the preceding power of two. The primary certificate returns its result in unary,
 with length at most the binary input length, and binary-output frontends convert that unary
-counter to `Turing.MultiTapeTM.encNat`. Zero and one both return zero. The ordinary polynomial-time
+counter to `Cslib.Encoding.encNat`. Zero and one both return zero. The ordinary polynomial-time
 certificates use the existing binary size, power, comparison and unary-to-binary providers; they
 never expand the input natural into a unary word.
 

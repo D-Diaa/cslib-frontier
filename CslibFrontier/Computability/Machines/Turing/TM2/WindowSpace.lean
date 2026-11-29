@@ -179,7 +179,7 @@ theorem computableInPolyTime_ofList {Γ Q α : Type} [Inhabited Γ] {encIn : α 
     [Finite Γ] [Finite Q] {q : α → Q} {input : α → List Γ} {radius : α → ℕ}
     (hq : Turing.MultiTapeTM.ComputableInPolyTime q encIn (Turing.MultiTapeTM.encFinite Q))
     (hi : Turing.MultiTapeTM.ComputableInPolyTime input encIn
-      (Turing.MultiTapeTM.encList (Turing.MultiTapeTM.encFinite Γ)))
+      (Cslib.Encoding.encList (Turing.MultiTapeTM.encFinite Γ)))
     (hr : Turing.MultiTapeTM.ComputableInPolyTime radius encIn Turing.MultiTapeTM.encUnary) :
     Turing.MultiTapeTM.ComputableInPolyTime (fun a => Cfg.ofList (q a) (input a) (radius a))
       encIn (encCfg (Γ := Γ) (Q := Q)) := by

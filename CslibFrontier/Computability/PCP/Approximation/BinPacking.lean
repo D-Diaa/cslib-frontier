@@ -56,7 +56,7 @@ namespace BinPacking
 
 /-- A bin-packing instance `(l, C)`, all numbers in binary: the item sizes `l` as a framed list of
 framed entries, followed by the capacity `C`, unframed. -/
-abbrev encBinPacking : List ℕ × ℕ ↪ List Bool := encPair (encList encNat) encNat
+abbrev encBinPacking : List ℕ × ℕ ↪ List Bool := encProd (encList encNat) encNat
 
 /-- A list of bins, such as the packing an algorithm returns: the concatenation of the framed bins,
 each the concatenation of its framed item sizes in binary. This is the layout

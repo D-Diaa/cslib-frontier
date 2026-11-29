@@ -294,16 +294,16 @@ theorem isPPT_sanitizeWordCollisionFinder {inLen : ℕ → ℕ}
       Turing.MultiTapeTM.encUnary Turing.MultiTapeTM.encUnary)
     (heval : Turing.MultiTapeTM.ComputableInPolyTime
       (fun p : ℕ × List Bool => evalWord p.1 p.2)
-      (Turing.MultiTapeTM.encPair Turing.MultiTapeTM.encUnary Turing.MultiTapeTM.encBits)
-      Turing.MultiTapeTM.encBits)
-    (hA : Probability.IsPPT Turing.MultiTapeTM.encBits A) :
-    Probability.IsPPT Turing.MultiTapeTM.encBits
+      (Cslib.Encoding.encProd Turing.MultiTapeTM.encUnary Cslib.Encoding.encBits)
+      Cslib.Encoding.encBits)
+    (hA : Probability.IsPPT Cslib.Encoding.encBits A) :
+    Probability.IsPPT Cslib.Encoding.encBits
       (sanitizeWordCollisionFinder inLen evalWord A) := by
   let Q := (ℕ × List Bool) × List Bool
-  let encL := Turing.MultiTapeTM.encPair Turing.MultiTapeTM.encUnary Turing.MultiTapeTM.encBits
-  let encQ : Q ↪ List Bool := Turing.MultiTapeTM.encPair encL Turing.MultiTapeTM.encBits
-  have hfst := Turing.MultiTapeTM.ComputableInPolyTime.fst encL Turing.MultiTapeTM.encBits
-  have hraw := Turing.MultiTapeTM.ComputableInPolyTime.snd encL Turing.MultiTapeTM.encBits
+  let encL := Cslib.Encoding.encProd Turing.MultiTapeTM.encUnary Cslib.Encoding.encBits
+  let encQ : Q ↪ List Bool := Cslib.Encoding.encProd encL Cslib.Encoding.encBits
+  have hfst := Turing.MultiTapeTM.ComputableInPolyTime.fst encL Cslib.Encoding.encBits
+  have hraw := Turing.MultiTapeTM.ComputableInPolyTime.snd encL Cslib.Encoding.encBits
   have hpost := (((hraw.trans .length_bits).beq (hinLen.comp hfst.fst')).bool_and'
     ((heval.comp (hfst.fst'.prod hraw)).beq (heval.comp hfst))).ite hraw hfst.snd'
   exact IsPPTOn.isPPT (hA.on.bind_with
@@ -374,15 +374,15 @@ structure AdversaryInaccessibleEntropyFamily where
   /-- Plain polynomial-time word-evaluation certificate. -/
   polyTime_evalWord : Turing.MultiTapeTM.ComputableInPolyTime
     (fun p : ℕ × List Bool => evalWord p.1 p.2)
-    (Turing.MultiTapeTM.encPair Turing.MultiTapeTM.encUnary Turing.MultiTapeTM.encBits)
-    Turing.MultiTapeTM.encBits
+    (Cslib.Encoding.encProd Turing.MultiTapeTM.encUnary Cslib.Encoding.encBits)
+    Cslib.Encoding.encBits
   /-- Fixed output width `outLen n` on `(inLen n)`-bit inputs. -/
   length_evalWord : ∀ n z, z.length = inLen n → (evalWord n z).length = outLen n
   /-- Definition 3.9 ($\forall A, \exists L_A$): every uniform strict-PPT collision finder admits a
   witnessing accessible-set family. -/
   exists_accessibleSet_of_collisionFinder :
     ∀ A : ℕ → List Bool → ProbComp (List Bool),
-      Probability.IsPPT Turing.MultiTapeTM.encBits A →
+      Probability.IsPPT Cslib.Encoding.encBits A →
       IsWordCollisionFinder inLen evalWord A →
       ∃ accSet : (n : ℕ) → BitString (inLen n) → Finset (BitString (inLen n)),
         IsAccessibleEntropyWitness inLen outLen denom evalWord A accSet
@@ -392,7 +392,7 @@ strict-PPT adversaries. -/
 theorem AdversaryInaccessibleEntropyFamily.exists_accessibleSet
     (F : AdversaryInaccessibleEntropyFamily)
     (A : ℕ → List Bool → ProbComp (List Bool))
-    (hA : Probability.IsPPT Turing.MultiTapeTM.encBits A) :
+    (hA : Probability.IsPPT Cslib.Encoding.encBits A) :
     ∃ accSet : (n : ℕ) → BitString (F.inLen n) → Finset (BitString (F.inLen n)),
       IsAccessibleEntropyWitness F.inLen F.outLen F.denom F.evalWord A accSet := by
   obtain ⟨accSet, hself, hsub, hgap, hesc⟩ := F.exists_accessibleSet_of_collisionFinder
@@ -432,8 +432,8 @@ structure InaccessibleEntropyFamily where
   /-- Plain polynomial-time word-evaluation certificate. -/
   polyTime_evalWord : Turing.MultiTapeTM.ComputableInPolyTime
     (fun p : ℕ × List Bool => evalWord p.1 p.2)
-    (Turing.MultiTapeTM.encPair Turing.MultiTapeTM.encUnary Turing.MultiTapeTM.encBits)
-    Turing.MultiTapeTM.encBits
+    (Cslib.Encoding.encProd Turing.MultiTapeTM.encUnary Cslib.Encoding.encBits)
+    Cslib.Encoding.encBits
   /-- Fixed output width `outLen n` on `(inLen n)`-bit inputs. -/
   length_evalWord : ∀ n z, z.length = inLen n → (evalWord n z).length = outLen n
   /-- Reflexivity $z \in L_0(n, z)$ at every input. -/
@@ -453,7 +453,7 @@ structure InaccessibleEntropyFamily where
   /-- Every uniform strict-PPT adversary has negligible probability of outputting an `(inLen n)`-bit
   colliding preimage outside `accSet n`. -/
   escape_negligible : ∀ A : ℕ → List Bool → ProbComp (List Bool),
-    Probability.IsPPT Turing.MultiTapeTM.encBits A →
+    Probability.IsPPT Cslib.Encoding.encBits A →
       Negligible (fun n =>
         Game.succProbability (ProbComp.eval
           (accessibleEscapeGame evalWord inLen accSet A n)))

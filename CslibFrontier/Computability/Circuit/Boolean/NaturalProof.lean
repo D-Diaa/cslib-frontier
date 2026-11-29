@@ -278,7 +278,7 @@ a problem decided in time polynomial in the length of the truth table has circui
 size (`P_subset_PPolyOn`). -/
 theorem NaturalProof.IsNatural.PPoly_of_P
     (hC : IsNatural {L : Language Bool | (L : Set (List Bool)) ∈ Complexity.P
-      Turing.MultiTapeTM.encBits} C) : IsNatural PPoly C :=
+      Cslib.Encoding.encBits} C) : IsNatural PPoly C :=
   hC.mono (fun _ hL => mem_PPolyOn_encBits_iff.1 (P_subset_PPolyOn hL)) fun _ => le_rfl
 
 /-! ### The Razborov–Rudich distinguisher -/

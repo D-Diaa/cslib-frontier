@@ -13,7 +13,7 @@ public import CslibFrontier.Foundations.Data.Nat.ChineseRemainder
 /-!
 # Polynomial-time two-modulus Chinese Remainder recombination
 
-Polynomial-time certificate for `Cslib.crtCombine` on binary naturals (`Turing.MultiTapeTM.encNat`).
+Polynomial-time certificate for `Cslib.crtCombine` on binary naturals (`Cslib.Encoding.encNat`).
 
 ## Main results
 

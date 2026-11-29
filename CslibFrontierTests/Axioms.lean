@@ -274,9 +274,9 @@ info: 'Cslib.Logic.PL.CNF.mem_vars_compact_lt' depends on axioms:
 #guard_msgs (whitespace := lax) in
 #print axioms Cslib.Logic.PL.CNF.mem_vars_compact_lt
 
-/-- info: 'Turing.MultiTapeTM.encSum' depends on axioms: [propext] -/
+/-- info: 'Cslib.Encoding.encSum' depends on axioms: [propext] -/
 #guard_msgs in
-#print axioms Turing.MultiTapeTM.encSum
+#print axioms Cslib.Encoding.encSum
 
 /--
 info: 'Cslib.Circuits.Circuit.cost_program_replicate' depends on axioms:

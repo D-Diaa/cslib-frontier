@@ -80,14 +80,14 @@ example : ∃ (k : ℕ) (State : Type) (_ : Finite State) (machine : MultiTapePT
 -- A functional random program obtains a witness that also halts on malformed encoded inputs.
 example : ∃ (k : ℕ) (State : Type) (_ : Finite State) (machine : MultiTapePTM k Bool State)
     (c d : ℕ),
-    (∀ bit : Bool, (ProbComp.eval (ProbComp.uniform Bool)).map MultiTapeTM.encBool =
-      ProbComp.eval (machine.runClosed (c * ((MultiTapeTM.encBool bit).length + 1) ^ d)
-        (MultiTapeTM.encBool bit))) ∧
+    (∀ bit : Bool, (ProbComp.eval (ProbComp.uniform Bool)).map Cslib.Encoding.encBool =
+      ProbComp.eval (machine.runClosed (c * ((Cslib.Encoding.encBool bit).length + 1) ^ d)
+        (Cslib.Encoding.encBool bit))) ∧
     ∀ input,
     ∀ final ∈ (ProbComp.eval (machine.runConfigFrom (ProbComp.uniform Bool) Empty.elim
       (c * (input.length + 1) ^ d) (machine.initialConfig input))).support,
       final.tapes.state = none :=
-  (show Probability.IsPPTOn MultiTapeTM.encBool MultiTapeTM.encBool
+  (show Probability.IsPPTOn Cslib.Encoding.encBool Cslib.Encoding.encBool
     (fun _ => ProbComp.uniform Bool) by fun_prop).exists_halting_machine
 
 end CslibFrontierTests.PolynomialClock

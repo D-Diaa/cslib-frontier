@@ -14,7 +14,7 @@ public import Mathlib.Data.Nat.Size
 # Binary sign-magnitude integers
 
 `encIntBin` encodes an integer by a sign bit, `true` for negative integers, followed by the binary
-digits of its magnitude (`Turing.MultiTapeTM.encNat`), least significant first. The magnitude is
+digits of its magnitude (`Cslib.Encoding.encNat`), least significant first. The magnitude is
 not framed: the sign is a single leading bit, the digits are the rest of the word, and the
 magnitude is the tail of the code, so the binary natural arithmetic applies to it directly. A
 negative integer has a nonzero magnitude, so zero has the single code `[false]`. An integer `z`

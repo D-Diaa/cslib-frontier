@@ -48,7 +48,7 @@ example : ∃ y, ExecWithin 64 AKS.program (.init [91]) y (AKS.time (Nat.size 91
   omega
 
 /-- **PRIMES is in `P`**, for the binary encoding of naturals. -/
-example : {n : ℕ | n.Prime} ∈ Cslib.Complexity.P Turing.MultiTapeTM.encNat :=
+example : {n : ℕ | n.Prime} ∈ Cslib.Complexity.P Cslib.Encoding.encNat :=
   Cslib.Complexity.primes_mem_P
 
 end CslibFrontierTests.WordRAMAKSProgram

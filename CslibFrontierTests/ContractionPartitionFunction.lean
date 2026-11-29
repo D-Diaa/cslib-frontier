@@ -81,12 +81,12 @@ example : count 2 1 (CSP.hardCoreWeight 1) ([] : CSP Bool ℕ) = 1 := by decide
 example : ∃ (count : CSP Bool ℕ → ℕ) (T S : CSP Bool ℕ → ℕ) (e b : ℕ),
     (∀ F : CSP Bool ℕ, (∀ c ∈ F, 1 ≤ c.scope.length ∧ c.scope.length ≤ 2) →
       count F = F.partitionFunction (CSP.hardCoreWeight 1)) ∧
-    Turing.MultiTapeTM.ComputableInO count (encCSP Turing.MultiTapeTM.encBool
-      Turing.MultiTapeTM.encNat) Turing.MultiTapeTM.encNat T S ∧
-    (∀ F, S F = ((encCSP Turing.MultiTapeTM.encBool Turing.MultiTapeTM.encNat F).length + 1) ^ b) ∧
+    Turing.MultiTapeTM.ComputableInO count (encCSP Cslib.Encoding.encBool
+      Cslib.Encoding.encNat) Cslib.Encoding.encNat T S ∧
+    (∀ F, S F = ((encCSP Cslib.Encoding.encBool Cslib.Encoding.encNat F).length + 1) ^ b) ∧
     ∀ Δ : ℕ, ∃ A : ℕ, ∀ F : CSP Bool ℕ, (∀ v, F.vars.count v ≤ Δ) →
       T F ≤ 2 ^ (A * (F.numVars + 1) / Nat.sqrt (Nat.log 2 (F.numVars + 2))) *
-        ((encCSP Turing.MultiTapeTM.encBool Turing.MultiTapeTM.encNat F).length + 1) ^ e :=
+        ((encCSP Cslib.Encoding.encBool Cslib.Encoding.encNat F).length + 1) ^ e :=
   exists_partitionFunctionCounter_of_finite _ 2 (CSP.hardCoreWeight 1)
 
 -- The path meets the hypotheses of the independent-set counter with `Δ = 2`, and every variable
@@ -103,13 +103,13 @@ example : ∃ (count : CSP Bool ℕ → ℕ) (T S : CSP Bool ℕ → ℕ) (e b :
     (∀ (n : ℕ) (E : List (ℕ × ℕ)), (∀ x ∈ E, x.1 < n ∧ x.2 < n) →
       count (CSP.hardCore n E) =
         ∑ I ∈ (Finset.range n).powerset with ∀ x ∈ E, ¬(x.1 ∈ I ∧ x.2 ∈ I), 1 ^ I.card) ∧
-    Turing.MultiTapeTM.ComputableInO count (encCSP Turing.MultiTapeTM.encBool
-      Turing.MultiTapeTM.encNat) Turing.MultiTapeTM.encNat T S ∧
-    (∀ F, S F = ((encCSP Turing.MultiTapeTM.encBool Turing.MultiTapeTM.encNat F).length + 1) ^ b) ∧
+    Turing.MultiTapeTM.ComputableInO count (encCSP Cslib.Encoding.encBool
+      Cslib.Encoding.encNat) Cslib.Encoding.encNat T S ∧
+    (∀ F, S F = ((encCSP Cslib.Encoding.encBool Cslib.Encoding.encNat F).length + 1) ^ b) ∧
     ∀ Δ : ℕ, ∃ A : ℕ, ∀ (n : ℕ) (E : List (ℕ × ℕ)), (∀ x ∈ E, x.1 < n ∧ x.2 < n) →
       (∀ v, (E.flatMap fun x => [x.1, x.2]).count v ≤ Δ) →
       T (CSP.hardCore n E) ≤ 2 ^ (A * (n + 1) / Nat.sqrt (Nat.log 2 (n + 2))) *
-        ((encCSP Turing.MultiTapeTM.encBool Turing.MultiTapeTM.encNat
+        ((encCSP Cslib.Encoding.encBool Cslib.Encoding.encNat
           (CSP.hardCore n E)).length + 1) ^ e :=
   exists_hardCoreCounter 1
 

@@ -53,7 +53,7 @@ example : count 3 ([[(0, true)], []] : CNF ℕ) = 0 := by
 -- The counter for width three, and its fixed-density form.
 example : ∃ (count : CNF ℕ → ℕ) (A e b : ℕ),
     (∀ φ : CNF ℕ, (∀ c ∈ φ, c.length ≤ 3) → count φ = φ.modelCount) ∧
-    Turing.MultiTapeTM.ComputableInO count encCNF Turing.MultiTapeTM.encNat
+    Turing.MultiTapeTM.ComputableInO count encCNF Cslib.Encoding.encNat
       (fun φ => 2 ^ (A * (φ.length + 1) / Nat.sqrt (Nat.log 2 (φ.numVars + 2))) *
         ((encCNF φ).length + 1) ^ e)
       (fun φ => ((encCNF φ).length + 1) ^ b) :=

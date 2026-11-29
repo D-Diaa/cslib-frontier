@@ -971,7 +971,7 @@ theorem computableInPolyTime_reduce : ComputableInPolyTime reduce encGraph encGr
     unfold gadgetVertices
     fun_prop
   have he : ComputableInPolyTime (fun G => G.edges.flatMap (gadgetArcs (layers G))) encGraph
-      (encList (encPair encNat encNat)) := by
+      (encList (encProd encNat encNat)) := by
     unfold gadgetArcs
     fun_prop
   exact encGraph_mk_polyTime hv he
@@ -1011,7 +1011,7 @@ end SharpCycle
 number of simple directed cycles, is computable in polynomial time with binary output, then
 `P = NP`, for every encoding. -/
 theorem P_eq_NP_of_computableInPolyTime_SharpCycle
-    (h : Turing.MultiTapeTM.ComputableInPolyTime SharpCycle encGraph Turing.MultiTapeTM.encNat)
+    (h : Turing.MultiTapeTM.ComputableInPolyTime SharpCycle encGraph Cslib.Encoding.encNat)
     {α : Type} (enc : α ↪ List Bool) : P enc = NP enc :=
   DirHamCycle_npComplete.P_eq_NP_of_mem_P (SharpCycle.DirHamCycle_mem_P h) enc
 
@@ -1019,7 +1019,7 @@ theorem P_eq_NP_of_computableInPolyTime_SharpCycle
 a deterministic polynomial-time factor-`1/2` approximation to `#CYCLE` implies `P = NP`.
 For binary natural output the guarantee `#CYCLE/2 ≤ A ≤ 2#CYCLE` is written without division. -/
 theorem P_eq_NP_of_polyTime_approx_SharpCycle {A : Graph → ℕ}
-    (hA : Turing.MultiTapeTM.ComputableInPolyTime A encGraph Turing.MultiTapeTM.encNat)
+    (hA : Turing.MultiTapeTM.ComputableInPolyTime A encGraph Cslib.Encoding.encNat)
     (hlo : ∀ G, SharpCycle G ≤ 2 * A G) (hhi : ∀ G, A G ≤ 2 * SharpCycle G)
     {α : Type} (enc : α ↪ List Bool) : P enc = NP enc :=
   DirHamCycle_npComplete.P_eq_NP_of_mem_P (SharpCycle.DirHamCycle_mem_P_of_approx hA hlo hhi) enc

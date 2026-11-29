@@ -182,7 +182,7 @@ theorem acceptProb_eq_sum {V : WordOracleComp Operation Bool} {t : ℕ} {x : Lis
     (hV : ∀ (S : Type) (oracle : Operation × List Bool → StateT S PMF (List Bool)) s,
       (OracleComp.interpret
         (OracleComp.sumHandler (fun n => StateT.lift (ProbComp.unifOracle n)) oracle)
-          (Turing.MultiTapeTM.encBool <$> V)).run s =
+          (Cslib.Encoding.encBool <$> V)).run s =
       (OracleComp.interpret
         (OracleComp.sumHandler (fun n => StateT.lift (ProbComp.unifOracle n)) oracle)
           (M.runOracle t x)).run s)
@@ -196,7 +196,7 @@ theorem acceptProb_eq_sum {V : WordOracleComp Operation Bool} {t : ℕ} {x : Lis
     _root_.PMF.monad_map_eq_map, PMF.map_comp] at h
   have hl : acceptProb V P = ((OracleComp.interpret (OracleComp.sumHandler
       (fun n => StateT.lift (ProbComp.unifOracle n)) P.respond) V).run P.init).map
-        ((fun z => decide (z.1 = [true])) ∘ fun p => (Turing.MultiTapeTM.encBool p.1, p.2))
+        ((fun z => decide (z.1 = [true])) ∘ fun p => (Cslib.Encoding.encBool p.1, p.2))
           true := by
     rw [acceptProb, Prover.run_eq_runWith, ProbOracleComp.runWith_eq_run_interpret]
     congr 2 with z : 1

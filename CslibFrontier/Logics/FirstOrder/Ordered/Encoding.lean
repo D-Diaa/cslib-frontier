@@ -155,27 +155,27 @@ noncomputable def inputBit : (language v.powerLanguage).Formula (Fin 1) :=
   v.prefixBit v.count (.var 0)
 
 private theorem frame_true_iff (w : List Bool) (p : ℕ) :
-    (frame w)[p]? = some true ↔
+    (delimit w)[p]? = some true ↔
       ∃ j < w.length, p = 2 * j ∨ (w[j]? = some true ∧ p = 2 * j + 1) := by
   constructor
   · intro h
     have hp := (List.getElem?_eq_some_iff.mp h).choose
-    rw [length_frame] at hp
+    rw [length_delimit] at hp
     have hne : p ≠ 2 * w.length := fun he => by
-      rw [he, getElem?_frame_two_mul_length] at h; contradiction
+      rw [he, getElem?_delimit_two_mul_length] at h; contradiction
     have hj : p / 2 < w.length := by omega
     refine ⟨p / 2, hj, ?_⟩
     rcases Nat.mod_two_eq_zero_or_one p with hm | hm
     · exact Or.inl (by omega)
     · have he : p = 2 * (p / 2) + 1 := by omega
-      rw [he, getElem?_frame_two_mul_add_one hj] at h
+      rw [he, getElem?_delimit_two_mul_add_one hj] at h
       exact Or.inr ⟨h, he⟩
   · rintro ⟨j, hj, he | ⟨hb, he⟩⟩
-    · rw [he, getElem?_frame_two_mul hj]
-    · rw [he, getElem?_frame_two_mul_add_one hj, hb]
+    · rw [he, getElem?_delimit_two_mul hj]
+    · rw [he, getElem?_delimit_two_mul_add_one hj, hb]
 
 private theorem shifted_frame_true_iff (w : List Bool) (base p : ℕ) :
-    base ≤ p ∧ (frame w)[p - base]? = some true ↔
+    base ≤ p ∧ (delimit w)[p - base]? = some true ↔
       ∃ j < w.length, p = base + 2 * j ∨
         (w[j]? = some true ∧ p = base + 2 * j + 1) := by
   rw [frame_true_iff]
@@ -210,7 +210,7 @@ private theorem realize_prefixEnd {a : EncodedStructure} (ha : v.WellFormed a)
   | zero =>
     have hn : a.1 < B := (card_le_length_encStructure a).trans_lt hB
     rw [prefixEnd, realize_frameEnd _ _ _ _ a.1 hn hlt (fun _ => Iff.rfl)]
-    fo_simp [Nat.zero_add, encStructurePrefix_zero, length_frame, encUnary_apply,
+    fo_simp [Nat.zero_add, encStructurePrefix_zero, length_delimit, encUnary_apply,
       List.length_replicate]
   | succ m ih =>
     have hm' : m < v.count := by omega
@@ -218,7 +218,7 @@ private theorem realize_prefixEnd {a : EncodedStructure} (ha : v.WellFormed a)
     have hi : m + 1 = i.val + 1 := rfl
     have hp := v.prefix_length_lt ha hB (Nat.le_of_lt hm')
     have hs := v.prefix_length_lt ha hB hm
-    rw [hi, v.encStructurePrefix_succ, List.length_append, length_frame] at hs
+    rw [hi, v.encStructurePrefix_succ, List.length_append, length_delimit] at hs
     have hlen : (v.table a (v.symbol i)).length < B := by omega
     have hdom (j : Fin B) : (v.tableDomain i).Realize ![j] ↔
         j.val < (v.table a (v.symbol i)).length := by rw [ha.length_table]; exact Iff.rfl
@@ -228,7 +228,7 @@ private theorem realize_prefixEnd {a : EncodedStructure} (ha : v.WellFormed a)
       have hb := (ih (Nat.le_of_lt hm') _ (Sum.elim env u)).mp hu
       have he := (realize_frameEnd _ _ _ _ _ hlen hlt hdom).mp hf
       fo_simp at hb he
-      simpa only [hi, v.encStructurePrefix_succ, List.length_append, length_frame, Nat.add_assoc,
+      simpa only [hi, v.encStructurePrefix_succ, List.length_append, length_delimit, Nat.add_assoc,
         ← (hb : (v.encStructurePrefix a i.val).length = (u ()).val)] using
         (he : (u ()).val + 2 * (v.table a (v.symbol i)).length + 1 = (last.realize env).val)
     · intro he
@@ -236,7 +236,7 @@ private theorem realize_prefixEnd {a : EncodedStructure} (ha : v.WellFormed a)
         (ih (Nat.le_of_lt hm') _ _).mpr rfl,
         (realize_frameEnd _ _ _ _ _ hlen hlt hdom).mpr ?_⟩
       fo_simp
-      simpa only [hi, v.encStructurePrefix_succ, List.length_append, length_frame, Nat.add_assoc]
+      simpa only [hi, v.encStructurePrefix_succ, List.length_append, length_delimit, Nat.add_assoc]
         using he
 
 /-- The direct first-order length formula equals the length of the native machine input.

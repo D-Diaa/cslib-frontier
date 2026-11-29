@@ -53,7 +53,7 @@ additionally carry `program_certificate`; `binary_mod'` stays explicit alongside
 * `Turing.MultiTapeTM.ComputableInPolyTime.anyConst`: existential Boolean scan over a fixed list
   with input-dependent predicates.
 * `Turing.MultiTapeTM.ComputableInPolyTime.binary_mod'`: explicit remainder of computed binary
-  naturals on `Turing.MultiTapeTM.encNat`.
+  naturals on `Cslib.Encoding.encNat`.
 -/
 
 public section

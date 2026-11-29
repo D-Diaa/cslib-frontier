@@ -93,7 +93,7 @@ example {n m : ℕ} (C : Cslib.Circuits.Circuit Cslib.Circuits.Boolean.Unbounded
 `ρ`-approximation algorithm for MAX-3SAT unless `P = NP`. -/
 example : ∃ ρ : ℝ, ρ < 1 ∧ ∀ A : Cslib.Logic.PL.CNF ℕ → List ℕ,
     Turing.MultiTapeTM.ComputableInPolyTime A Cslib.Complexity.encCNF
-      (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encNat) →
+      (Cslib.Encoding.encList Cslib.Encoding.encNat) →
     (∀ φ : Cslib.Logic.PL.CNF ℕ, (∀ c ∈ φ, c.length ≤ 3) →
       ρ * (1 - φ.unsatVal) * φ.length ≤ φ.length - φ.countUnsat (fun v => decide (v ∈ A φ))) →
     ∀ {β : Type} (enc : β ↪ List Bool), Cslib.Complexity.P enc = Cslib.Complexity.NP enc :=

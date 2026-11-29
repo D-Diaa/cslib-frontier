@@ -26,7 +26,7 @@ private def doubled : Input := ⟨[⟨equality, [0, 1]⟩, ⟨equality, [0, 1]�
 
 -- The public certificate composes through ordinary native automation.
 example : Turing.MultiTapeTM.ComputableInPolyTime (fun i => (run i).isSome)
-    encInput Turing.MultiTapeTM.encBool := by fun_prop
+    encInput Cslib.Encoding.encBool := by fun_prop
 
 -- The first partner, rather than any arbitrary feasible meeting, is returned.
 example : run doubled = some (.inr (.inl ⟨[0, 1], [], ⟨0, []⟩, 1⟩)) := by decide

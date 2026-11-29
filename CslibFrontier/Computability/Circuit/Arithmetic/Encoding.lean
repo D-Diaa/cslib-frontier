@@ -55,7 +55,7 @@ instance [Finite F] : Finite (ArithOp F) :=
 
 /-- A sum tag, followed by the operation bit or encoded constant. -/
 def encoding (eF : F ↪ List Bool) : ArithOp F ↪ List Bool :=
-  equivSum.toEmbedding.trans (Turing.MultiTapeTM.encSum Turing.MultiTapeTM.encBool eF)
+  equivSum.toEmbedding.trans (Cslib.Encoding.encSum Cslib.Encoding.encBool eF)
 
 end Cslib.Circuits.ArithOp
 
@@ -71,7 +71,7 @@ abbrev encRatArithCircuit (m : ℕ) :
 rational input vectors `x : List ℚ`. -/
 abbrev encRatArithCircuitInput (m : ℕ) :
     (Σ n, Circuit (arithSignature ℚ) n m) × List ℚ ↪ List Bool :=
-  Turing.MultiTapeTM.encPair (encRatArithCircuit m)
-    (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encRat)
+  Cslib.Encoding.encProd (encRatArithCircuit m)
+    (Cslib.Encoding.encList Turing.MultiTapeTM.encRat)
 
 end Cslib.Circuits

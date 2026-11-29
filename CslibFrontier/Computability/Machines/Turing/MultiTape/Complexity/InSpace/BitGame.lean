@@ -177,14 +177,14 @@ private theorem iterate_stepS (L V P : α × List Bool → Bool) (k : ℕ) (x : 
 
 /-- A step of the evaluation is computable within the space of the state and of the tests. -/
 private theorem stepS_inSpace {L V P : α × List Bool → Bool} {SL SV SP : α × List Bool → ℕ}
-    (hL : ComputableInSpace L (encPair encIn encBits) encBool SL)
-    (hV : ComputableInSpace V (encPair encIn encBits) encBool SV)
-    (hP : ComputableInSpace P (encPair encIn encBits) encBool SP) :
-    ComputableInSpace (stepS L V P) (encPair encIn (encPair (encList encBool) (encOption encBool)))
-      (encPair encIn (encPair (encList encBool) (encOption encBool))) fun s =>
-        (encPair encIn (encPair (encList encBool) (encOption encBool)) s).length +
+    (hL : ComputableInSpace L (encProd encIn encBits) encBool SL)
+    (hV : ComputableInSpace V (encProd encIn encBits) encBool SV)
+    (hP : ComputableInSpace P (encProd encIn encBits) encBool SP) :
+    ComputableInSpace (stepS L V P) (encProd encIn (encProd (encList encBool) (encOption encBool)))
+      (encProd encIn (encProd (encList encBool) (encOption encBool))) fun s =>
+        (encProd encIn (encProd (encList encBool) (encOption encBool)) s).length +
           SL (s.1, s.2.1) + SV (s.1, s.2.1) + SP (s.1, s.2.1.tail) := by
-  set encS := encPair encIn (encPair (encList encBool) (encOption encBool))
+  set encS := encProd encIn (encProd (encList encBool) (encOption encBool))
   have hl : (fun s => (encS s).length) ≼ fun s => (encS s).length +
       SL (s.1, s.2.1) + SV (s.1, s.2.1) + SP (s.1, s.2.1.tail) := .of_le fun _ => by omega
   have hid := budget_id hl
@@ -219,9 +219,9 @@ and the player `P` of the positions are computable within the space `Q x` on rev
 at most `m x` moves, then the value of the game is computable within the space
 `O(|x| + m x + Q x)`. The bound `m x` need not be computable. -/
 theorem bitGame_value {L V P : α × List Bool → Bool} {SL SV SP : α × List Bool → ℕ}
-    (hL : ComputableInSpace L (encPair encIn encBits) encBool SL)
-    (hV : ComputableInSpace V (encPair encIn encBits) encBool SV)
-    (hP : ComputableInSpace P (encPair encIn encBits) encBool SP) {m Q : α → ℕ}
+    (hL : ComputableInSpace L (encProd encIn encBits) encBool SL)
+    (hV : ComputableInSpace V (encProd encIn encBits) encBool SV)
+    (hP : ComputableInSpace P (encProd encIn encBits) encBool SP) {m Q : α → ℕ}
     (hleaf : ∀ x u, u.length = m x → L (x, u) = true)
     (hspace : ∀ x u, u.length ≤ m x → SL (x, u) + SV (x, u) + SP (x, u) ≤ Q x) :
     ComputableInSpace
@@ -229,7 +229,7 @@ theorem bitGame_value {L V P : α × List Bool → Bool} {SL SV SP : α × List 
         (m x) [])
       encIn encBool fun x => (encIn x).length + m x + Q x := by
   classical
-  set encS := encPair encIn (encPair (encList encBool) (encOption encBool))
+  set encS := encProd encIn (encProd (encList encBool) (encOption encBool))
   let done : α × List Bool × Option Bool → Bool := fun s => s.2.1.isEmpty && s.2.2.isSome
   have hdone : ComputableInSpace done encS encBool fun s => (encS s).length := by
     have hid := budget_id (enc := encS) (S := fun s => (encS s).length) (.refl _)
@@ -262,9 +262,9 @@ theorem bitGame_value {L V P : α × List Bool → Bool} {SL SV SP : α × List 
     dsimp only at this ⊢
     have h₁ := hspace x w this
     have h₂ := hspace x w.tail (by rw [List.length_tail]; omega)
-    have h₃ : (encPair encIn (encPair (encList encBool) (encOption encBool)) (x, w, o)).length ≤
+    have h₃ : (encProd encIn (encProd (encList encBool) (encOption encBool)) (x, w, o)).length ≤
         2 * (encIn x).length + 6 * m x + 4 := by
-      simp only [length_encPair, length_encList_encBool]
+      simp only [length_encProd, length_encList_encBool]
       cases o <;> simp <;> omega
     have h₄ : (encS (x, w, o)).length ≤ 2 * (encIn x).length + 6 * m x + 4 := h₃
     omega
@@ -273,7 +273,7 @@ theorem bitGame_value {L V P : α × List Bool → Bool} {SL SV SP : α × List 
     generalize (BitGame.step _ _ _)^[j] ([], none) = s at this ⊢
     obtain ⟨w, o⟩ := s
     dsimp only at this ⊢
-    simp only [encS, length_encPair, length_encList_encBool]
+    simp only [encS, length_encProd, length_encList_encBool]
     cases o <;> simp <;> omega
   refine ((budget_optionGetD false h.snd'.snd').of_enc_eq fun x => ?_).weaken
     ⟨20, fun x => by dsimp only; omega⟩

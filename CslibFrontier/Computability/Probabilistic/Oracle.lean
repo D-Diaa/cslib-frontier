@@ -77,11 +77,11 @@ variable {Operation α β : Type} [DecidableEq Operation]
 /-- A fixed finite-control machine and polynomial clock supply a certificate directly. -/
 theorem of_machine [Finite Operation] {k : ℕ} {Control : Type} [Finite Control]
     (machine : Turing.MultiTapePTM k Bool Control Operation) (c d : ℕ) :
-    IsOraclePPTOn input Turing.MultiTapeTM.encBits
+    IsOraclePPTOn input Cslib.Encoding.encBits
       (fun a => machine.runOracle (c * ((input a).length + 1) ^ d) (input a)) := by
   refine ⟨inferInstance, k, Control, inferInstance, machine, c, d, ?_⟩
   intro a State oracle s
-  simp only [Turing.MultiTapeTM.encBits, Function.Embedding.coe_refl, id_map]
+  simp only [Turing.MultiTapeTM.coe_encBits, id_map]
 
 /-- Finiteness of the operation names is part of the certificate. -/
 theorem finite_operations {program : α → WordOracleComp Operation β}
@@ -101,8 +101,8 @@ theorem congr {program program' : α → WordOracleComp Operation β}
 /-- A program returning its declared encoding has the same strict oracle PPT certificates. -/
 theorem iff_encoded {program : α → WordOracleComp Operation β} :
     IsOraclePPTOn input output program ↔
-      IsOraclePPTOn input Turing.MultiTapeTM.encBits (fun a => output <$> program a) := by
-  simp only [IsOraclePPTOn, Turing.MultiTapeTM.encBits, Function.Embedding.coe_refl, id_map]
+      IsOraclePPTOn input Cslib.Encoding.encBits (fun a => output <$> program a) := by
+  simp only [IsOraclePPTOn, Turing.MultiTapeTM.coe_encBits, id_map]
 
 /-- Every supported encoded output has polynomial length, independently of all oracle replies. -/
 theorem length_le {program : α → WordOracleComp Operation β}

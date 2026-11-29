@@ -27,7 +27,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Tactic.Step
 /-!
 # Evaluating functions that depend only on a bounded suffix prefix
 
-If `f : α × List Bool → β` is computable in polynomial time on `encPair encA encBits`,
+If `f : α × List Bool → β` is computable in polynomial time on `encProd encA encBits`,
 `cap : α → ℕ` is unary polynomial-time on `encA`, and `f (a, raw) = f (a, raw.take (cap a + 1))`
 for all `a` and `raw`, then `f` is computed by a single deterministic multi-tape Turing machine
 whose worst-case time and space on `(a, raw)` are bounded by polynomials in `(encA a).length`
@@ -43,7 +43,7 @@ open Cslib
 
 section Helpers
 
-/-- Reads one binary `frame` from the input tape, echoing the raw framed bits verbatim and halting
+/-- Reads one binary `delimit` from the input tape, echoing the raw framed bits verbatim and halting
 on its terminating `false` marker. -/
 private def frameStopReader : InputReader Bool Bool where
   q₀ := false
@@ -53,11 +53,11 @@ private def frameStopReader : InputReader Bool Bool where
     | true, bit => (some false, some bit)
 
 private lemma read_frameStopReader (word rest : List Bool) :
-    frameStopReader.read false (frame word ++ rest) = (frame word, (frame word).length) := by
+    frameStopReader.read false (delimit word ++ rest) = (delimit word, (delimit word).length) := by
   induction word with
   | nil => rfl
   | cons bit word ih =>
-    rw [frame_cons, List.cons_append, List.cons_append,
+    rw [delimit_cons, List.cons_append, List.cons_append,
       frameStopReader.read_cons_of_some (q' := true) _ rfl,
       frameStopReader.read_cons_of_some (q' := false) _ rfl, ih]
     simp [frameStopReader, Nat.add_assoc]
@@ -501,19 +501,19 @@ theorem computableInTimeAndSpace_boundedPrefix
     {α β : Type} {encA : α ↪ List Bool} {encB : β ↪ List Bool}
     {cap : α → ℕ} {f : α × List Bool → β}
     (hcap : ComputableInPolyTime cap encA encUnary)
-    (hf : ComputableInPolyTime f (encPair encA encBits) encB)
+    (hf : ComputableInPolyTime f (encProd encA encBits) encB)
     (hagree : ∀ a (raw : List Bool), f (a, raw) = f (a, raw.take (cap a + 1))) :
     ∃ (k : ℕ) (State : Type) (_ : Finite State) (tm : MultiTapeTM k Bool State)
       (t s : ℕ → ℕ),
       PolynomiallyBounded t ∧ PolynomiallyBounded s ∧
-      tm.ComputesFunInTimeAndSpace (encPair encA encBits) encB f
+      tm.ComputesFunInTimeAndSpace (encProd encA encBits) encB f
         (fun p => t (encA p.1).length)
         (fun p => s (encA p.1).length) := by
-  have hunframe : ComputableInPolyTime unframe encBits encBits :=
-    Internal.DecoderWords.unframe_degree.computableInPolyTime
+  have hundelimit : ComputableInPolyTime undelimit encBits encBits :=
+    Internal.DecoderWords.undelimit_degree.computableInPolyTime
   have hcapSucc : ComputableInPolyTime (fun a => cap a + 1) encA encUnary :=
     ComputableInPolyTime.unary_add' hcap (ComputableInPolyTime.const 1)
-  obtain ⟨cU, dU, kU, SU, hfinU, tmU, htmU⟩ := Internal.NormalForm.polyTime hunframe
+  obtain ⟨cU, dU, kU, SU, hfinU, tmU, htmU⟩ := Internal.NormalForm.polyTime hundelimit
   obtain ⟨cC, dC, kC, SC, hfinC, tmC, htmC⟩ := Internal.NormalForm.polyTime hcapSucc
   obtain ⟨cV, dV, kV, SV, hfinV, tmV, htmV⟩ := Internal.NormalForm.polyTime hf
   let K : ℕ := 3 + (kU + 1) + (kC + 1) + (kV + 1)
@@ -549,22 +549,22 @@ theorem computableInTimeAndSpace_boundedPrefix
     let u := encA a
     let N := cap a + 1
     let L := u.length
-    let inp := encPair encA encBits (a, raw)
-    have hinp : inp = frame u ++ raw := by simp [inp, encPair_apply, encBits_apply, u]
+    let inp := encProd encA encBits (a, raw)
+    have hinp : inp = delimit u ++ raw := by simp [inp, encProd_apply, u]
     have hNle : N ≤ capBound L := by
       simpa [encUnary_apply, N, L, u, capBound] using (htmC a).length_output_le
-    have hlenFrame : (frame u).length = 2 * L + 1 := by simp [length_frame, u, L]
+    have hlenFrame : (delimit u).length = 2 * L + 1 := by simp [length_delimit, u, L]
     let ws₀ : Fin K → List Bool := fun _ => []
-    let ws₁ : Fin K → List Bool := Function.update ws₀ tV (frame u)
+    let ws₁ : Fin K → List Bool := Function.update ws₀ tV (delimit u)
     let ws₂ : Fin K → List Bool := Function.update ws₁ tU u
     let ws₃ : Fin K → List Bool := Function.update ws₂ tCap (encUnary N)
-    let ws₄ : Fin K → List Bool := Function.update ws₃ tV (frame u ++ raw.take N)
-    let p₁ : ℕ := 1 + (frame u).length
+    let ws₄ : Fin K → List Bool := Function.update ws₃ tV (delimit u ++ raw.take N)
+    let p₁ : ℕ := 1 + (delimit u).length
     let p₂ : ℕ := p₁ + min N raw.length
     have hspec1 : TransformsWordsAt m1 inp 1 p₁ ws₀ ws₁ []
-        (2 * (frame u).length + 4) ((frame u).length + 2 + (K - 1)) := by
+        (2 * (delimit u).length + 4) ((delimit u).length + 2 + (K - 1)) := by
       have hread : frameStopReader.read frameStopReader.q₀ (inp.drop (1 - 1)) =
-          (frame u, (frame u).length) := by
+          (delimit u, (delimit u).length) := by
         simpa [frameStopReader, hinp] using read_frameStopReader u raw
       have hwords := (transformsTapesAt_appendRead frameStopReader tV inp ⟨1, by simp⟩
         (by simp) []).wordsAt (p := 1)
@@ -576,11 +576,11 @@ theorem computableInTimeAndSpace_boundedPrefix
       · simp only [hread, List.nil_append, List.length_nil, Nat.zero_add]; omega
       · simp only [hread, List.nil_append, le_rfl]
     have hspec2 : TransformsWordsAt m2 inp p₁ p₁ ws₁ ws₂ []
-        (cU * ((frame u).length + 1) ^ dU + L + 6)
-        (cU * ((frame u).length + 1) ^ dU + 2 * (frame u).length + 2 * L + 3 * kU + 18 +
+        (cU * ((delimit u).length + 1) ^ dU + L + 6)
+        (cU * ((delimit u).length + 1) ^ dU + 2 * (delimit u).length + 2 * L + 3 * kU + 18 +
           (K - (kU + 1 + 2))) := by
-      have hslice := onWords_onSlice true (tm := tmU) (input := frame u) (output := u)
-        (by simpa [unframe_frame] using htmU (frame u)) (embU kU kC kV) (ws := ws₁)
+      have hslice := onWords_onSlice true (tm := tmU) (input := delimit u) (output := u)
+        (by simpa [undelimit_delimit] using htmU (delimit u)) (embU kU kC kV) (ws := ws₁)
         (fun j hj => by simp [ws₁, ws₀,
           Function.update_of_ne (Fin.ne_of_val_ne (embU_val_ne_zero kU kC kV j hj) : _ ≠ tV)])
         (by simp [embU_input, ws₁, tV])
@@ -604,13 +604,13 @@ theorem computableInTimeAndSpace_boundedPrefix
       exact (by simpa [L, u, N, ws₃, tCap, K] using hW :
         TransformsWords _ ws₂ ws₃ [] _ _).freezeInput inp p₁
     have hspec4 : TransformsWordsAt m4 inp p₁ p₂ ws₃ ws₄ []
-        (((frame u).length + 1) + (min N raw.length + 1) +
-          (((frame u).length + min N raw.length + 2) + (min N raw.length + 2)))
-        ((2 * ((frame u).length + 1 + 1)) + (2 * (min N raw.length + 1 + 1)) +
-          ((2 * ((frame u).length + min N raw.length + 2 + 1)) +
+        (((delimit u).length + 1) + (min N raw.length + 1) +
+          (((delimit u).length + min N raw.length + 2) + (min N raw.length + 2)))
+        ((2 * ((delimit u).length + 1 + 1)) + (2 * (min N raw.length + 1 + 1)) +
+          ((2 * ((delimit u).length + min N raw.length + 2 + 1)) +
             (2 * (min N raw.length + 2 + 1))) + (K - 2)) := by
       refine (transformsTapesAt_extendTapes
-        (transformsWordsAt_appendPrefixTM (frame u) raw N) (embCopy kU kC kV)).wordsAt
+        (transformsWordsAt_appendPrefixTM (delimit u) raw N) (embCopy kU kC kV)).wordsAt
         (fun _ hq => ⟨hinp, hq, funext fun j => by
           fin_cases j
           · simp [embCopy, ws₃, tCap]
@@ -627,11 +627,11 @@ theorem computableInTimeAndSpace_boundedPrefix
         simp [ws₄, Function.update_of_ne hneV, hx l hl]
     have hspec5 : TransformsWordsAt m5 inp p₂ p₂ ws₄ ws₄
         (encB (f (a, raw.take N)))
-        (cV * ((frame u ++ raw.take N).length + 1) ^ dV + 4)
-        (cV * ((frame u ++ raw.take N).length + 1) ^ dV +
-          2 * ((frame u ++ raw.take N).length + 2) + 2 * kV + 8 + (K - (kV + 2))) := by
+        (cV * ((delimit u ++ raw.take N).length + 1) ^ dV + 4)
+        (cV * ((delimit u ++ raw.take N).length + 1) ^ dV +
+          2 * ((delimit u ++ raw.take N).length + 2) + 2 * kV + 8 + (K - (kV + 2))) := by
       have hslice := inputFromWord_onSlice true (tm := tmV)
-        (input := encPair encA encBits (a, raw.take N)) (output := encB (f (a, raw.take N)))
+        (input := encProd encA encBits (a, raw.take N)) (output := encB (f (a, raw.take N)))
         (htmV (a, raw.take N)) (embV kU kC kV) (ws := ws₄)
         (fun j hj => by
           have hge := embV_val_ge_three kU kC kV j hj
@@ -640,33 +640,34 @@ theorem computableInTimeAndSpace_boundedPrefix
           have hneU : embV kU kC kV j ≠ tU := Fin.ne_of_val_ne (by dsimp [tU]; omega)
           simp [ws₄, ws₃, ws₂, ws₁, ws₀, Function.update_of_ne hneV, Function.update_of_ne hneCap,
             Function.update_of_ne hneU])
-        (by simp [embV_input, ws₄, tV, encPair_apply, encBits_apply, u])
-      simpa [encPair_apply, encBits_apply, u] using
+        (by simp [embV_input, ws₄, tV, encProd_apply, u])
+      simpa [encProd_apply, encBits_apply, u] using
         (hslice.words (fun _ => rfl) fun _ _ _ h => h).freezeInput inp p₂
     have hcomp := (hspec1.seq (hspec2.seq (hspec3.seq (hspec4.seq hspec5)))).congr
       (e₂ := encB (f (a, raw))) rfl rfl rfl rfl (by simp [N, ← hagree a raw])
     have hlen1 : (encUnary N).length ≤ capBound L := by simpa [encUnary_apply] using hNle
     have hmin : min N raw.length ≤ capBound L := (min_le_left _ _).trans hNle
-    have hW : (frame u ++ raw.take N).length ≤ wBound L := by
+    have hW : (delimit u ++ raw.take N).length ≤ wBound L := by
       simp only [List.length_append, hlenFrame, List.length_take, wBound]; omega
     have hpow := Nat.mul_le_mul_left cV (Nat.pow_le_pow_left (Nat.add_le_add_right hW 1) dV)
-    have ht_le : (2 * (frame u).length + 4) +
-        ((cU * ((frame u).length + 1) ^ dU + L + 6) +
+    have ht_le : (2 * (delimit u).length + 4) +
+        ((cU * ((delimit u).length + 1) ^ dU + L + 6) +
         ((cC * (L + 1) ^ dC + (encUnary N).length + 6) +
-        ((((frame u).length + 1) + (min N raw.length + 1) +
-          (((frame u).length + min N raw.length + 2) + (min N raw.length + 2))) +
-        (cV * ((frame u ++ raw.take N).length + 1) ^ dV + 4)))) ≤ tPoly L := by
+        ((((delimit u).length + 1) + (min N raw.length + 1) +
+          (((delimit u).length + min N raw.length + 2) + (min N raw.length + 2))) +
+        (cV * ((delimit u ++ raw.take N).length + 1) ^ dV + 4)))) ≤ tPoly L := by
       simp only [tPoly, wBound, capBound, hlenFrame] at hlen1 hmin hW hpow ⊢; omega
-    have hs_le : ((frame u).length + 2 + (K - 1)) +
-        ((cU * ((frame u).length + 1) ^ dU + 2 * (frame u).length + 2 * L + 3 * kU + 18 +
+    have hs_le : ((delimit u).length + 2 + (K - 1)) +
+        ((cU * ((delimit u).length + 1) ^ dU + 2 * (delimit u).length + 2 * L + 3 * kU + 18 +
           (K - (kU + 1 + 2))) +
         ((cC * (L + 1) ^ dC + 2 * L + 2 * (encUnary N).length + 3 * kC + 18 +
           (K - (kC + 1 + 2))) +
-        (((2 * ((frame u).length + 1 + 1)) + (2 * (min N raw.length + 1 + 1)) +
-          ((2 * ((frame u).length + min N raw.length + 2 + 1)) +
+        (((2 * ((delimit u).length + 1 + 1)) + (2 * (min N raw.length + 1 + 1)) +
+          ((2 * ((delimit u).length + min N raw.length + 2 + 1)) +
             (2 * (min N raw.length + 2 + 1))) + (K - 2)) +
-        (cV * ((frame u ++ raw.take N).length + 1) ^ dV +
-          2 * ((frame u ++ raw.take N).length + 2) + 2 * kV + 8 + (K - (kV + 2)))))) ≤ sPoly L := by
+        (cV * ((delimit u ++ raw.take N).length + 1) ^ dV +
+          2 * ((delimit u ++ raw.take N).length + 2) + 2 * kV + 8 + (K - (kV + 2)))))) ≤ sPoly L :=
+            by
       simp only [sPoly, wBound, capBound, hlenFrame] at hlen1 hmin hW hpow ⊢; omega
     obtain ⟨p', ws', _, hrun, ⟨_, _, _, rfl⟩, hspace⟩ :=
       (hcomp.mono ht_le hs_le) inp 1 ws₀ [] ⟨rfl, rfl, rfl⟩

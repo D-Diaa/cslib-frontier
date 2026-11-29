@@ -104,11 +104,11 @@ theorem isVerifier : IsVerifier encGraph (Polynomial.X ^ 2) verifier DirHamPathA
 /-- The `DirHamPathAny` verifier is polynomial-time. -/
 @[fun_prop]
 theorem computableInPolyTime_verifier :
-    ComputableInPolyTime verifier (encPair encGraph encBits) encBool := by
+    ComputableInPolyTime verifier (encProd encGraph encBits) encBool := by
   have hproj : ComputableInPolyTime
       (fun q : ((Graph × List ℕ) × ℕ) × ℕ => ((q.1.1.1, q.1.2), q.2))
-      (encPair (encPair (encPair encGraph (encList encNat)) encNat) encNat)
-      (encPair (encPair encGraph encNat) encNat) := by
+      (encProd (encProd (encProd encGraph (encList encNat)) encNat) encNat)
+      (encProd (encProd encGraph encNat) encNat) := by
     fun_prop
   refine Graph.computableInPolyTime_verifyOrdering (by unfold encGraph; fun_prop)
     (bool_and' ?_ (Graph.computableInPolyTime_chainBool

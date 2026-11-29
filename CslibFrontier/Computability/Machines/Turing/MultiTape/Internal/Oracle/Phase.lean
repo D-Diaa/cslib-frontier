@@ -111,7 +111,7 @@ theorem congr {program program' : α → WordOracleComp Operation γ}
 theorem iff_encoded {program : α → WordOracleComp Operation γ} :
     IsTidyOraclePPTOn input output program ↔
       IsTidyOraclePPTOn input encBits (fun a => output <$> program a) := by
-  simp only [IsTidyOraclePPTOn, encBits, Function.Embedding.coe_refl, id_map]
+  simp only [IsTidyOraclePPTOn, coe_encBits, id_map]
 
 /-- Every supported encoded output has polynomial length, independently of all oracle replies. -/
 theorem length_le {program : α → WordOracleComp Operation γ}
@@ -125,14 +125,14 @@ theorem length_le {program : α → WordOracleComp Operation γ}
 /-- One external call submits `query` on channel `op` and returns at most `limit` reply bits.
 Unframing the request, the call and scanning the unary limit are all charged. -/
 theorem query_take [Finite Operation] (op : Operation) :
-    IsTidyOraclePPTOn (encPair encBits encUnary) encBits (fun request : List Bool × ℕ =>
+    IsTidyOraclePPTOn (encProd encBits encUnary) encBits (fun request : List Bool × ℕ =>
       List.take request.2 <$>
         ProbOracleComp.query (spec := fun _ : Operation × List Bool => List Bool)
           (op, request.1)) := by
   refine ⟨inferInstance, 0, QueryTakeState ⊕ RewindState, inferInstance, queryTakePTM op, 4, 1,
     fun request => ((computesTidily_queryTakePTM op request.1 request.2).mono ?_).congr
       fun State oracle s => by simp [encBits]⟩
-  simp only [encPair_apply, encBits_apply, encUnary_apply, List.length_append, length_frame,
+  simp only [encProd_apply, encBits_apply, encUnary_apply, List.length_append, length_delimit,
     List.length_replicate]
   lia
 
@@ -173,7 +173,7 @@ private theorem exists_computesTidily_pure [Finite Operation] {f : α → γ}
 theorem pair {program : α → WordOracleComp Operation γ} {f : α → β}
     (hprogram : IsTidyOraclePPTOn input output program)
     (hf : ComputableInPolyTime f input middle) :
-    IsTidyOraclePPTOn input (encPair middle output)
+    IsTidyOraclePPTOn input (encProd middle output)
       (fun a => (fun b => (f a, b)) <$> program a) := by
   have := hprogram.1
   have hframe := ComputableInPolyTime.bitsFrame middle
@@ -184,7 +184,7 @@ theorem pair {program : α → WordOracleComp Operation γ} {f : α → β}
     (time := fun a => cp * ((input a).length + 1) ^ dp + c * ((input a).length + 1) ^ d)
     (by growth_poly) fun a => ?_
   have h := (hprepare a).append fun _ _ _ _ _ _ => hsource a
-  simp only [encBits, Function.Embedding.coe_refl, id_eq, pure_bind] at h
+  simp only [coe_encBits, id_eq, pure_bind] at h
   rw [Functor.map_map] at h ⊢
   exact h
 
@@ -223,7 +223,7 @@ theorem bind {first : α → WordOracleComp Operation β} {second : β → WordO
 theorem bind_with {first : α → WordOracleComp Operation β}
     {second : α → β → WordOracleComp Operation γ}
     (hfirst : IsTidyOraclePPTOn input middle first)
-    (hsecond : IsTidyOraclePPTOn (encPair input middle) output
+    (hsecond : IsTidyOraclePPTOn (encProd input middle) output
       (fun pair => second pair.1 pair.2)) :
     IsTidyOraclePPTOn input output (fun a => first a >>= second a) := by
   simpa only [bind_map_left] using
@@ -248,7 +248,7 @@ theorem map {program : α → WordOracleComp Operation β} {f : β → γ}
 /-- A deterministic callback may capture the original argument. -/
 theorem map_with {program : α → WordOracleComp Operation β} {f : α → β → γ}
     (hprogram : IsTidyOraclePPTOn input middle program)
-    (hf : ComputableInPolyTime (fun pair => f pair.1 pair.2) (encPair input middle) output) :
+    (hf : ComputableInPolyTime (fun pair => f pair.1 pair.2) (encProd input middle) output) :
     IsTidyOraclePPTOn input output (fun a => f a <$> program a) := by
   have := hprogram.1
   simpa only [bind_pure_comp] using

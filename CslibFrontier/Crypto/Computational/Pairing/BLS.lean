@@ -111,7 +111,7 @@ structure DecodablePairingGroupFamily extends PairingGroupFamily where
   /-- Testing membership in `Set.range (G₀.encode d)` is computable in polynomial time. -/
   computableInPolyTime_isElem₀ :
     ComputableInPolyTime (fun p : G₀.Desc × List Bool => (decode₀ p.1 p.2).isSome)
-      (encPair G₀.encDesc encBits) encBool
+      (encProd G₀.encDesc encBits) encBool
 
 namespace DecodablePairingGroupFamily
 
@@ -1515,7 +1515,7 @@ bits, test `P.isElem₀ (d, sig)`, and check
 /-- `blsWordSign` is uniformly strict oracle-PPT in the description, unary reply limit, secret key
 and message. -/
 theorem isOraclePPTOn_blsWordSign :
-    IsOraclePPTOn (encPair P.G₀.encDesc (encPair encUnary (encPair encBits encBits))) encBits
+    IsOraclePPTOn (encProd P.G₀.encDesc (encProd encUnary (encProd encBits encBits))) encBits
       (fun p : P.G₀.Desc × ℕ × List Bool × List Bool =>
         P.blsWordSign p.1 p.2.1 p.2.2.1 p.2.2.2) := by
   ppt [DecodablePairingGroupFamily.blsWordSign]
@@ -1524,7 +1524,7 @@ theorem isOraclePPTOn_blsWordSign :
 key, message and signature. -/
 theorem isOraclePPTOn_blsWordVerify :
     IsOraclePPTOn
-      (encPair P.G₀.encDesc (encPair encUnary (encPair encBits (encPair encBits encBits))))
+      (encProd P.G₀.encDesc (encProd encUnary (encProd encBits (encProd encBits encBits))))
       encBool
       (fun p : P.G₀.Desc × ℕ × List Bool × List Bool × List Bool =>
         P.blsWordVerify p.1 p.2.1 p.2.2.1 p.2.2.2.1 p.2.2.2.2) := by
@@ -1583,8 +1583,8 @@ theorem runWith_blsWordVerify (n : ℕ) (d : P.G₀.Desc) {limit : ℕ}
 
 private theorem ofBits_encScalar_eq (d : P.G₀.Desc) (α : ZMod (P.G₀.order d)) :
     (ofBits (P.G₁.toFamily.encScalar d α) : ZMod (P.G₀.order d)) = α := by
-  change ((ofBits (Turing.MultiTapeTM.encNat α.val) : ℕ) : ZMod (P.G₀.order d)) = α
-  have hnat : ofBits (Turing.MultiTapeTM.encNat α.val) = α.val :=
+  change ((ofBits (Cslib.Encoding.encNat α.val) : ℕ) : ZMod (P.G₀.order d)) = α
+  have hnat : ofBits (Cslib.Encoding.encNat α.val) = α.val :=
     Turing.MultiTapeTM.Decoder.nat.decode_enc α.val
   rw [hnat, ZMod.natCast_zmod_val]
 

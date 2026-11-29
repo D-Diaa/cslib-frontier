@@ -214,7 +214,7 @@ theorem mem_FormulaSIZEOn {α : Type*} {enc : α ↪ List Bool} {s : ℕ → ℕ
 `FormulaSIZE s`. -/
 @[simp]
 theorem mem_FormulaSIZEOn_encBits_iff {s : ℕ → ℕ} {A : Language Bool} :
-    (A : Set (List Bool)) ∈ FormulaSIZEOn Turing.MultiTapeTM.encBits s ↔ A ∈ FormulaSIZE s :=
+    (A : Set (List Bool)) ∈ FormulaSIZEOn Cslib.Encoding.encBits s ↔ A ∈ FormulaSIZE s :=
   ⟨fun ⟨L, hL, h⟩ => (Language.ext fun w => h w : A = L) ▸ hL,
     fun hA => ⟨A, hA, fun _ => Iff.rfl⟩⟩
 
@@ -241,7 +241,7 @@ theorem mem_FormulaPolyOn_iff_exists_mem_FormulaSIZEOn {α : Type*} {enc : α �
 `FormulaPoly`. -/
 @[simp]
 theorem mem_FormulaPolyOn_encBits_iff {A : Language Bool} :
-    (A : Set (List Bool)) ∈ FormulaPolyOn Turing.MultiTapeTM.encBits ↔ A ∈ FormulaPoly :=
+    (A : Set (List Bool)) ∈ FormulaPolyOn Cslib.Encoding.encBits ↔ A ∈ FormulaPoly :=
   ⟨fun ⟨L, hL, h⟩ => (Language.ext fun w => h w : A = L) ▸ hL,
     fun hA => ⟨A, hA, fun _ => Iff.rfl⟩⟩
 

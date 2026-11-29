@@ -102,7 +102,7 @@ example :
   ⟨haltId.partrec_eval,
    MultiTapeTM.IsComputable.computable_bits
      haltIdPolyTimeComputable.computableInPolyTime_id.isComputable,
-   (MultiTapeTM.MappingReducible.refl MultiTapeTM.encBits
+   (MultiTapeTM.MappingReducible.refl Cslib.Encoding.encBits
      MultiTapeTM.selfHaltingProblem).manyOneReducible_bits⟩
 
 /-! ### Kolmogorov complexity simulations and optimality -/

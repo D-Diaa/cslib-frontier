@@ -465,12 +465,12 @@ def IsIPGameVerifier (enc : α ↪ List Bool) (G : List (IPMove × Polynomial �
 and the transcript so far, nested to the right. The instance is encoded with `enc`, the coins and
 the transcript as raw bits. -/
 abbrev IPGame.encMsgInput (enc : α ↪ List Bool) : α × List Bool × ℕ × List Bool ↪ List Bool :=
-  encPair enc (encPair encBits (encPair encUnary encBits))
+  encProd enc (encProd encBits (encProd encUnary encBits))
 
 /-- The input of a verifier's decision: the instance, the coins and the whole transcript, nested to
 the right. The instance is encoded with `enc`, the coins and the transcript as raw bits. -/
 abbrev IPGame.encDecInput (enc : α ↪ List Bool) : α × List Bool × List Bool ↪ List Bool :=
-  encPair enc (encPair encBits encBits)
+  encProd enc (encProd encBits encBits)
 
 /-- The problems with polynomial-time private-coin game verifiers whose moves follow the pattern
 `π`, with polynomially many coins and polynomially long messages, with respect to the encoding

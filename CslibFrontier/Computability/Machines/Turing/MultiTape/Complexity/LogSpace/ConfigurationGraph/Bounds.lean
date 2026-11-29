@@ -126,7 +126,7 @@ theorem vertexID_lt_pow_of_runsInSpace (c : ℕ)
 theorem length_vertexID_le_of_runsInSpace (c : ℕ)
     (hs : ntm.RunsInSpace w (c * (Nat.log2 w.length + 1))) {v : FiniteCfg k Bool State}
     (hv : Relation.ReflTransGen ntm.ViewStep (ntm.initView w) v) :
-    (MultiTapeTM.encNat (vertexID (radix (radixExponent State c) w.length) v)).length ≤
+    (Cslib.Encoding.encNat (vertexID (radix (radixExponent State c) w.length) v)).length ≤
       (radixExponent State c * Fintype.card (Register k) + 1) *
         (Nat.log2 (w.length + 1) + 1) :=
   MultiTapeTM.length_encNat_le_of_le_pow (N := w.length + 1)

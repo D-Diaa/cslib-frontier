@@ -142,8 +142,8 @@ private theorem computableInPolyTime_intTableMulVec :
       (fun p : IntTable × List ℤ =>
         (List.range p.1.numRows).map fun r =>
           ListMatrix.dotProduct p.1.numCols (p.1.rows.getD r []) p.2)
-      (encPair IntTable.enc (encList encIntBin)) (encList encIntBin) := by
-  let encIn := encPair IntTable.enc (encList encIntBin)
+      (encProd IntTable.enc (encList encIntBin)) (encList encIntBin) := by
+  let encIn := encProd IntTable.enc (encList encIntBin)
   have hrows : ComputableInPolyTime (fun p : IntTable × List ℤ => List.range p.1.numRows)
       encIn (encList encUnary) := by
     have hnr : ComputableInPolyTime (fun p : IntTable × List ℤ => p.1.numRows)
@@ -152,8 +152,8 @@ private theorem computableInPolyTime_intTableMulVec :
   have hrowStep : ComputableInPolyTime
       (fun q : (IntTable × List ℤ) × ℕ =>
         ListMatrix.dotProduct q.1.1.numCols (q.1.1.rows.getD q.2 []) q.1.2)
-      (encPair encIn encUnary) encIntBin := by
-    let encQ := encPair encIn encUnary
+      (encProd encIn encUnary) encIntBin := by
+    let encQ := encProd encIn encUnary
     have hnc : ComputableInPolyTime (fun q : (IntTable × List ℤ) × ℕ => q.1.1.numCols)
         encQ encUnary := by fun_prop
     have hrowL : ComputableInPolyTime
@@ -225,7 +225,7 @@ private theorem computableInPolyTime_gridPost {α : Type} {encIn : α ↪ List B
       (fun a =>
         ((List.range (dim a)).map fun i => -((r' a).getD i 0) - q a * (bk a).getD i 0,
          (List.range (dim a)).map fun i => -((bk a).getD i 0)))
-      encIn (encPair (encList encIntBin) (encList encIntBin)) := by
+      encIn (encProd (encList encIntBin) (encList encIntBin)) := by
   fun_prop
 
 private theorem computableInPolyTime_vecIntToRat {α : Type} {encIn : α ↪ List Bool}
@@ -304,8 +304,8 @@ noncomputable def sampleGridGaussian (inp : GridSampleInput) : ProbComp (List �
 private theorem computableInPolyTime_gridReduceInt :
     ComputableInPolyTime
       (fun p : GridSampleInput × List ℤ => gridReduceInt p.1.dim p.1.modulus p.1.basis p.2)
-      (encPair GridSampleInput.enc (encList encIntBin))
-      (encPair (encList encIntBin) (encList encIntBin)) := by
+      (encProd GridSampleInput.enc (encList encIntBin))
+      (encProd (encList encIntBin) (encList encIntBin)) := by
   have hrhs := computableInPolyTime_gridRhs
     (dim := fun p : GridSampleInput × List ℤ => p.1.dim)
     (q := fun p => (p.1.modulus : ℤ)) (r' := Prod.snd)
@@ -320,10 +320,10 @@ private theorem computableInPolyTime_gridReduceInt :
 
 /-- Strict-PPT certificate for `sampleGridGaussian`. -/
 theorem isPPTOn_sampleGridGaussian :
-    IsPPTOn GridSampleInput.enc (encPair (encList encIntBin) (encList encIntBin))
+    IsPPTOn GridSampleInput.enc (encProd (encList encIntBin) (encList encIntBin))
       sampleGridGaussian := by
   have hcoord : ComputableInPolyTime (fun p : GridSampleInput × ℕ => gridCoordInput p.1 p.2)
-      (encPair GridSampleInput.enc encUnary) SampleZInput.enc := by
+      (encProd GridSampleInput.enc encUnary) SampleZInput.enc := by
     fun_prop [gridCoordInput]
   have htrav : IsPPTOn GridSampleInput.enc (encList encIntBin)
       (fun inp => (List.range inp.dim).mapM fun i => sampleZ (gridCoordInput inp i)) :=
@@ -469,7 +469,7 @@ private theorem computableInPolyTime_intTableRows :
 @[local fun_prop]
 private theorem computableInPolyTime_quotientIndex :
     ComputableInPolyTime (fun p : IntTable × IntTable => quotientIndex p.1 p.2)
-      (encPair IntTable.enc IntTable.enc) encNat := by
+      (encProd IntTable.enc IntTable.enc) encNat := by
   have := Cslib.Circuits.Rational.detRows_polytime
   fun_prop [quotientIndex]
 
@@ -495,8 +495,8 @@ private theorem computableInPolyTime_quotientReduceInt :
     ComputableInPolyTime
       (fun p : QuotientSampleInput × List ℕ =>
         quotientReduceInt p.1.dim p.1.basis p.1.sublattice p.2)
-      (encPair QuotientSampleInput.enc (encList encNat)) (encList encIntBin) := by
-  let encIn := encPair QuotientSampleInput.enc (encList encNat)
+      (encProd QuotientSampleInput.enc (encList encNat)) (encList encIntBin) := by
+  let encIn := encProd QuotientSampleInput.enc (encList encNat)
   have hdim : ComputableInPolyTime (fun p : QuotientSampleInput × List ℕ => p.1.dim)
       encIn encUnary := by fun_prop
   have hB : ComputableInPolyTime (fun p : QuotientSampleInput × List ℕ => p.1.basis)
@@ -514,7 +514,7 @@ private theorem computableInPolyTime_quotientReduceInt :
 /-- Strict-PPT certificate for `sampleQuotientModS`. -/
 theorem isPPTOn_sampleQuotientModS :
     IsPPTOn QuotientSampleInput.enc (encList encIntBin) sampleQuotientModS := by
-  have hcoord : IsPPTOn (encPair QuotientSampleInput.enc encUnary) encNat
+  have hcoord : IsPPTOn (encProd QuotientSampleInput.enc encUnary) encNat
       (fun p : QuotientSampleInput × ℕ =>
         sampleModNat
           (if quotientIndex p.1.basis p.1.sublattice = 0 then 0

@@ -47,7 +47,7 @@ example : verifier (φ, search (fun ψ => decide (encCNF ψ ∈ encCNF '' SAT)) 
 
 /-- The search is polynomial time relative to any oracle language. -/
 example (A : Set (List Bool)) :
-    ∃ g : CNF ℕ → List Bool, ComputableInPolyTimeWithOracle A g encCNF Turing.MultiTapeTM.encBits :=
+    ∃ g : CNF ℕ → List Bool, ComputableInPolyTimeWithOracle A g encCNF Cslib.Encoding.encBits :=
   ⟨_, computableInPolyTimeWithOracle_search A⟩
 
 end CslibFrontierTests.OracleSelfReduction

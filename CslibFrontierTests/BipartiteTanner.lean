@@ -382,7 +382,7 @@ example :
         (fun q : TannerSearch.SmallBiasCeilParams =>
           TannerSearch.findSmallBiasShiftsCeil q.r q.p q.q)
         TannerSearch.encSmallBiasCeilParams
-        (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encBits)
+        (Cslib.Encoding.encList Cslib.Encoding.encBits)
         (fun q =>
           2 ^ (TannerSearch.smallBiasCeil q.r q.p q.q * q.r + q.r) *
             ((TannerSearch.encSmallBiasCeilParams q).length + 1) ^ eT)
@@ -392,7 +392,7 @@ example :
         (fun q : TannerSearch.TannerParityParams =>
           TannerSearch.tannerParityTestsWithBound q.maxVerts q.m q.r q.d q.c q.h q.p q.q)
         TannerSearch.encTannerParityParams
-        (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encBits)
+        (Cslib.Encoding.encList Cslib.Encoding.encBits)
         (fun q =>
           2 ^ (q.d * q.r + q.r + (q.c * q.d + q.d)) *
             ((TannerSearch.encTannerParityParams q).length + 1) ^ e)

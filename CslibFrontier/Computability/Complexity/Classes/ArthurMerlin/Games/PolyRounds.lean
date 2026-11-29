@@ -83,7 +83,7 @@ theorem AMMove.toBool_injective : Function.Injective AMMove.toBool := by
 
 /-- Binary encoding of a public-coin game shape as a framed list of `(move, unary length)` pairs. -/
 abbrev encAMShape : List (AMMove × ℕ) ↪ List Bool :=
-  encList (encPair encAMMove encUnary)
+  encList (encProd encAMMove encUnary)
 
 namespace AMGame
 
@@ -128,26 +128,26 @@ theorem computableInPolyTime_copyTranscript_dyn {γ : Type} {encIn : γ ↪ List
     (hm : ComputableInPolyTime m encIn encUnary) (hi : ComputableInPolyTime i encIn encUnary)
     (hg : ComputableInPolyTime g encIn encAMShape) (hw : ComputableInPolyTime w encIn encBits) :
     ComputableInPolyTime (fun x => copyTranscript (m x) (i x) (g x) (w x)) encIn encBits := by
-  let eP := encPair (encPair encUnary encUnary) (encPair encBits encBits)
-  let eX := encPair encAMMove encUnary
+  let eP := encProd (encProd encUnary encUnary) (encProd encBits encBits)
+  let eX := encProd encAMMove encUnary
   have hstep : ComputableInPolyTime
       (fun p : (CopyStepParam × (List Bool × List Bool)) × (AMMove × ℕ) =>
         copyStep p.1.1 p.1.2 p.2)
-      (encPair eP eX) (encPair encBits encBits) := by
+      (encProd eP eX) (encProd encBits encBits) := by
     have hp := (fst eP eX).fst'
     have hs := (fst eP eX).snd'
     have hn := (snd eP eX).snd'
     have hrow : ComputableInPolyTime
         (fun p : (CopyStepParam × (List Bool × List Bool)) × (AMMove × ℕ) =>
-          BitString.listRow p.2.2 p.1.1.2 p.1.2.1) (encPair eP eX) encBits := by fun_prop
+          BitString.listRow p.2.2 p.1.1.2 p.1.2.1) (encProd eP eX) encBits := by fun_prop
     exact (bitsDropWithInput hs.fst' (unary_mul' hp.fst' hn)).prod
       (bitsAppend hs.snd' hrow)
   obtain ⟨c₁, d₁, hwlen⟩ := (show PolyBounded (fun x => (encIn x).length) (fun x => (w x).length)
     from by simpa only [encBits_apply] using hw.polyBounded_length).exists_le
   obtain ⟨c₂, d₂, hglen⟩ := hg.polyBounded_length.exists_le
   have hspec := ComputableInPolyTime.foldlWith_spec
-    (encP := encPair encUnary encUnary) (encB := encPair encBits encBits)
-    (encA := encPair encAMMove encUnary) (encL := encAMShape)
+    (encP := encProd encUnary encUnary) (encB := encProd encBits encBits)
+    (encA := encProd encAMMove encUnary) (encL := encAMShape)
     (par := fun x => (m x, i x)) (list := g) (init := fun x => (w x, []))
     (step := copyStep) (hm.prod hi) hg (hw.prod (ComputableInPolyTime.const [])) hstep
     (fun x pre st => st.1.length ≤ (w x).length ∧ st.2.length = transcriptLength pre)
@@ -175,7 +175,7 @@ theorem computableInPolyTime_copyTranscript_dyn {γ : Type} {encIn : γ ↪ List
           exact Nat.le_add_right _ _
         exact ((hlen.trans (transcriptLength_le_length_encAMShape (g x))).trans (hglen x)).trans
           (Nat.mul_le_mul_left _ (Nat.pow_le_pow_right (Nat.succ_pos _) (le_max_right _ _)))
-      simp only [length_encPair, encBits_apply]
+      simp only [length_encProd, encBits_apply]
       calc 2 * st.1.length + 1 + st.2.length
           ≤ 2 * (c₁ * P) + P + 2 * (c₂ * P) := by have := hst.1; have := hst.2; omega
         _ = (2 * c₁ + 1 + 2 * c₂) * P := by ring)
@@ -249,7 +249,7 @@ length `n` is `π n`. -/
   {A | ∃ (g : ℕ → List (AMMove × ℕ)) (V : α × List Bool → Bool),
     (∀ n, (g n).map Prod.fst = π n) ∧
       ComputableInPolyTime g encUnary encAMShape ∧
-      ComputableInPolyTime V (encPair enc encBits) encBool ∧
+      ComputableInPolyTime V (encProd enc encBits) encBool ∧
       IsAMPolyGameVerifier enc g V A}
 
 /-- `AM[k(n)]` for input-length-dependent alternating move count `k : ℕ → ℕ`, Arthur first. -/

@@ -373,8 +373,8 @@ private theorem exists_ofDeterministic_of_mem_L (h : A ∈ L enc) :
       if f a = true then 2 ^ u else 0 := by
     rw [MultiTapePTM.acceptCoins_ofDeterministic, hout]
     have hcond : ((tm.runFrom (tm.initCfg (enc a)) u).Halted ∧
-        MultiTapeTM.encBool (f a) = [true]) ↔ f a = true := by
-      simp only [MultiTapeTM.encBool_apply, List.cons.injEq, and_true]
+        Cslib.Encoding.encBool (f a) = [true]) ↔ f a = true := by
+      simp only [Cslib.Encoding.encBool_apply, List.cons.injEq, and_true]
       exact and_iff_right hhalt
     simp only [hcond]
   refine ⟨hspace, u, MultiTapeTM.runsInTime_of_halted hhalt,

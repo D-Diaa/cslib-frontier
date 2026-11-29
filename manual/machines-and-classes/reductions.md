@@ -286,7 +286,7 @@ assumed as a substitute. Complete NL/P instances, Theorem 3.5, and Sections 4–
 ## Selectivity
 
 A P-selector for `A : Set α` is a function `f : α → α → α` that is polynomial-time on pairs encoded
-with `encPair enc enc`, returns one of its two arguments, and returns a member of `A` whenever
+with `encProd enc enc`, returns one of its two arguments, and returns a member of `A` whenever
 either argument is one. Import
 [`Classes.Selective`](../../CslibFrontier/Computability/Complexity/Classes/Selective.lean) for
 `IsSelector` and `PSel enc`. `mem_PSel_iff_bool` converts to a Boolean selector

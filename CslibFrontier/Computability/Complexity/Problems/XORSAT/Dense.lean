@@ -257,7 +257,7 @@ theorem length_step_le (F : System) : (encSystem (step F)).length ≤ (encSystem
   length_encSystem_map_le _ (length_clear_le _) F
 
 private theorem clear_polyTime : ComputableInPolyTime
-    (fun q : Row × Row => clear q.1 q.2) (encPair encRow encRow) encRow := by
+    (fun q : Row × Row => clear q.1 q.2) (encProd encRow encRow) encRow := by
   unfold clear
   fun_prop
 

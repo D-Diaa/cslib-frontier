@@ -58,7 +58,7 @@ example :
 /-- The solver supplied by promise-P accepts a concrete unique-matching instance and rejects a
 concrete no-matching instance; clients need no determinant or permanent representation work. -/
 example : ∃ f : List (List Bool) → Bool,
-    Turing.MultiTapeTM.ComputableInPolyTime f encBoolTable Turing.MultiTapeTM.encBool ∧
+    Turing.MultiTapeTM.ComputableInPolyTime f encBoolTable Cslib.Encoding.encBool ∧
     f [[true], [false, true]] = true ∧ f [[false]] = false := by
   obtain ⟨f, hf, hy, hn⟩ := mem_PromiseP_iff.mp uniqueBipartiteMatching_mem_PromiseP
   refine ⟨f, hf, hy _ ?_, hn _ ?_⟩ <;>

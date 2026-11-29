@@ -25,7 +25,7 @@ open Turing MultiTapeTM Cslib.TreeEval.Ary.Packed
 open Cslib.TreeEval.Ary.Packed.QueryGate
 
 abbrev Entry := ℕ × Bool × ℕ
-abbrev encEntry : Entry ↪ List Bool := encPair encNat (encPair encBool encNat)
+abbrev encEntry : Entry ↪ List Bool := encProd encNat (encProd encBool encNat)
 
 /-- Return the requested original-input bit in a numeric accumulator. -/
 def supplier : QueryMachine Entry where
@@ -81,11 +81,11 @@ private theorem query_native :
 
 private theorem halt_native :
     ComputableInSpace supplier.halted encEntry encBool (fun t => (encEntry t).length) :=
-  ComputableInSpace.fst' (ComputableInSpace.snd encNat (encPair encBool encNat))
+  ComputableInSpace.fst' (ComputableInSpace.snd encNat (encProd encBool encNat))
 
 private theorem next_native :
-    ComputableInSpace supplier.next (encPair encEntry (encOption encBool)) encEntry
-      (fun t => (encPair encEntry (encOption encBool) t).length) := by
+    ComputableInSpace supplier.next (encProd encEntry (encOption encBool)) encEntry
+      (fun t => (encProd encEntry (encOption encBool) t).length) := by
   open ComputableInSpace in
     exact budget_prod (fst' (fst encEntry (encOption encBool)))
       (budget_prod (budget_const true)
@@ -96,17 +96,17 @@ private theorem start_native :
     ComputableInSpace start (encState encUnit) encEntry
       (fun q => (encState encUnit q).length) := by
   open ComputableInSpace in
-    exact budget_prod (fst' (snd (encParams encUnit) (encPair encNat encNat)))
+    exact budget_prod (fst' (snd (encParams encUnit) (encProd encNat encNat)))
       (budget_prod (budget_const false) (budget_const 0))
 
 private theorem answer_native :
     ComputableInSpace answer encEntry encNat (fun t => (encEntry t).length) :=
-  ComputableInSpace.snd' (ComputableInSpace.snd encNat (encPair encBool encNat))
+  ComputableInSpace.snd' (ComputableInSpace.snd encNat (encProd encBool encNat))
 
 example : ComputableInSpace loop.next
-    (encPair (encMachineState encUnit encEntry) (encOption encBool))
+    (encProd (encMachineState encUnit encEntry) (encOption encBool))
     (encMachineState encUnit encEntry)
-    (fun t => (encPair (encMachineState encUnit encEntry) (encOption encBool) t).length) :=
+    (fun t => (encProd (encMachineState encUnit encEntry) (encOption encBool) t).length) :=
   machine_next_inSpace encUnit encEntry params supplier start answer
     next_native halt_native start_native answer_native
 

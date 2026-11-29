@@ -67,9 +67,9 @@ example : (emitCoin.explicitBlockNetwork [] 2 (scheduleOfNat 0 1 1)
 example : MultiTapeTM.ComputableInPolyTime (fun σ : ℕ =>
     ((explicitNetworkNum (Equiv.ofUnique Unit (Fin 1)) 2 emitCoin [] 1 σ).numEdges,
       (explicitNetworkNum (Equiv.ofUnique Unit (Fin 1)) 2 emitCoin [] 1 σ).vertices))
-    MultiTapeTM.encNat (MultiTapeTM.encPair MultiTapeTM.encUnary
-      (MultiTapeTM.encList (MultiTapeTM.encPair (MultiTapeTM.encList MultiTapeTM.encNat)
-        (MultiTapeTM.encList MultiTapeTM.encNat)))) :=
+    Cslib.Encoding.encNat (Cslib.Encoding.encProd MultiTapeTM.encUnary
+      (Cslib.Encoding.encList (Cslib.Encoding.encProd (Cslib.Encoding.encList Cslib.Encoding.encNat)
+        (Cslib.Encoding.encList Cslib.Encoding.encNat)))) :=
   computableInPolyTime_explicitNetworkNum (Equiv.ofUnique Unit (Fin 1)) emitCoin (.const _)
     (.const _) (fun _ => two_pos) (.const _) MultiTapeTM.ComputableInPolyTime.id' (.const 4)
     (fun _ => le_refl 4)

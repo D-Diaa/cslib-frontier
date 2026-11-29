@@ -138,10 +138,10 @@ example : ∃ c₁ c₂ t, DecidableInTimeAndSpace startsTrue encBits t
 /-! ### Named runtime fields preserve the encoded words -/
 
 private abbrev encParamTuple : Bool × ℕ × ℕ × Option Bool ↪ List Bool :=
-  encPair encBool (encPair encNat (encPair encNat (encOption encBool)))
+  encProd encBool (encProd encNat (encProd encNat (encOption encBool)))
 
 example (s : Runtime) : encRuntime s =
-    encPair encNat (encPair encBool (Cslib.Reachability.Savitch.encRound encParamTuple))
+    encProd encNat (encProd encBool (Cslib.Reachability.Savitch.encRound encParamTuple))
       (s.counter, s.started,
         (((s.round.setup.params.overflowMode, s.round.setup.params.radix,
           s.round.setup.params.inputLength, s.round.setup.params.symbol), s.round.setup.width),

@@ -676,7 +676,7 @@ private theorem eventually_four_mul_sub_le_size_of_computes_explicitDisperser :
 /-- There exists an explicit language in `P` (`explicitDisperserLanguage`) whose `N`-bit slices
 require at least `4 * N - 54 * N / (Nat.log 2 N + 1) - 9` genuinely binary `B₂` gates. -/
 theorem exists_mem_P_eventually_four_mul_sub_le_cost :
-    ∃ L : Language Bool, L ∈ P Turing.MultiTapeTM.encBits ∧
+    ∃ L : Language Bool, L ∈ P Cslib.Encoding.encBits ∧
       ∀ᶠ N in atTop, ∀ (C : Circuit (fullSignature 2 Bool) N 1),
         C.Computes fullInterpretation (single (L.slice N)) →
         4 * (N : ℝ) - 54 * (N : ℝ) / ((Nat.log 2 N : ℝ) + 1) - 9 ≤
@@ -688,7 +688,7 @@ theorem exists_mem_P_eventually_four_mul_sub_le_cost :
 /-- There exists an explicit language in `P` (`explicitDisperserLanguage`) whose `N`-bit slices
 require Boolean circuits of size at least `4 * N - 54 * N / (Nat.log 2 N + 1) - 9`. -/
 theorem exists_mem_P_eventually_four_mul_sub_le_size :
-    ∃ L : Language Bool, L ∈ P Turing.MultiTapeTM.encBits ∧
+    ∃ L : Language Bool, L ∈ P Cslib.Encoding.encBits ∧
       ∀ᶠ N in atTop, ∀ (C : Circuit (fullSignature 2 Bool) N 1),
         C.Computes fullInterpretation (single (L.slice N)) →
         4 * (N : ℝ) - 54 * (N : ℝ) / ((Nat.log 2 N : ℝ) + 1) - 9 ≤ (C.size : ℝ) := by
@@ -725,7 +725,7 @@ private theorem eventually_four_mul_sub_le_size_of_computes_primeDisperser :
 eventually require at least `4 * N - 19332 * N ^ (4 / 5)` genuinely binary `B₂` gates
 (`binaryB2Cost`, with constants and unary negations free). -/
 theorem exists_mem_P_eventually_le_cost_primeDisperser :
-    ∃ L : Language Bool, L ∈ P Turing.MultiTapeTM.encBits ∧
+    ∃ L : Language Bool, L ∈ P Cslib.Encoding.encBits ∧
       ∀ᶠ N in atTop, ∀ (C : Circuit (fullSignature 2 Bool) N 1),
         C.Computes fullInterpretation (single (L.slice N)) →
         4 * (N : ℝ) - 19332 * (N : ℝ) ^ ((4 : ℝ) / 5) ≤ (C.program.cost binaryB2Cost : ℝ) :=
@@ -736,7 +736,7 @@ theorem exists_mem_P_eventually_le_cost_primeDisperser :
 /-- Unconditional explicit language in `P` (`Li.primeDisperserLanguage`) whose `N`-bit slices
 eventually require Boolean circuits of total size at least `4 * N - 19332 * N ^ (4 / 5)`. -/
 theorem exists_mem_P_eventually_le_size_primeDisperser :
-    ∃ L : Language Bool, L ∈ P Turing.MultiTapeTM.encBits ∧
+    ∃ L : Language Bool, L ∈ P Cslib.Encoding.encBits ∧
       ∀ᶠ N in atTop, ∀ (C : Circuit (fullSignature 2 Bool) N 1),
         C.Computes fullInterpretation (single (L.slice N)) →
         4 * (N : ℝ) - 19332 * (N : ℝ) ^ ((4 : ℝ) / 5) ≤ (C.size : ℝ) :=

@@ -261,7 +261,7 @@ private abbrev dyck1Out (w : List Bool) :=
 -- Read the two parameters of the Dyck compiler directly from its input.
 example : ComputableInSpace
     (fun w : List Bool => (compiledSurfaceCount 1 1 0 w.length 0, compiledRounds (w.length + 1)))
-    encBits (encPair encNat encNat) (fun w => Nat.log2 w.length + 1) := by
+    encBits (encProd encNat encNat) (fun w => Nat.log2 w.length + 1) := by
   simpa only [encBits_apply, Nat.zero_mul, pow_one, one_mul] using
     compiledDimensions_inSpace encBits 1 1 0 0 1 1
 
@@ -316,7 +316,7 @@ example :
       (∀ w, ∃ seed, (C w).IsMinIsolating ((C w).generatedGateWeight seed)) := by
   have hmem : {w | dyck1Balance 0 w = true} ∈ LogCFL encBits :=
     ⟨0, Unit, Unit, inferInstance, inferInstance, dyck1AuxPDA, 0, fun w => w.length + 1,
-      PolyBounded.of_forall_le 1 1 fun w => by simp [encBits_apply],
+      PolyBounded.of_forall_le 1 1 fun w => by simp,
       dyck1_decides.mono (fun _ => by simp) (fun _ => le_rfl)⟩
   obtain ⟨N, C, out, -, -, -, -, -, -, -, -, -, hpoly, hnorm, heval, -, hiso, -, -⟩ :=
     LogCFL.exists_normalForm_circuit_family_certified hmem

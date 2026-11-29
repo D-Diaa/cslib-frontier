@@ -46,7 +46,7 @@ Issue #4323; the full `O(log N)` dimension construction of [X. Li][Li2023] remai
 * `Cslib.AffineDisperser.Li.computableInPolyTime_primeDisperser`: `fun x => primeDisperser
   x.length (BitString.ofList x.length x)` is computable in polynomial time.
 * `Cslib.AffineDisperser.Li.primeDisperserLanguage_mem_P`: `(primeDisperserLanguage : Set
-  (List Bool)) ∈ Cslib.Complexity.P Turing.MultiTapeTM.encBits`.
+  (List Bool)) ∈ Cslib.Complexity.P Cslib.Encoding.encBits`.
 * `Cslib.AffineDisperser.Li.exists_mem_P_eventually_le_size_primeDisperser`: unconditional
   explicit `P` language with a `3.5 * N - 15036 * N ^ (4 / 5)` Boolean circuit size lower bound.
 
@@ -78,7 +78,7 @@ theorem computableInPolyTime_primeSymDeg :
 @[fun_prop]
 theorem computableInPolyTime_primeDisperserBits :
     ComputableInPolyTime (fun p : ℕ × List Bool => primeDisperserBits p.1 p.2)
-      (encPair encUnary encBits) encBool := by
+      (encProd encUnary encBits) encBool := by
   simpa only [Function.comp_def, primeDisperserBits] using
     computableInPolyTime_traceSymCoords.comp
       ((((computableInPolyTime_powerMulTable.comp

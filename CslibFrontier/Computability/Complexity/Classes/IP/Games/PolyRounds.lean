@@ -112,7 +112,7 @@ theorem IPMove.toBool_injective : Function.Injective IPMove.toBool := by
 /-- Binary encoding of a private-coin game shape as a framed list of `(move, unary length)`
 pairs. -/
 abbrev encIPShape : List (IPMove × ℕ) ↪ List Bool :=
-  encList (encPair encIPMove encUnary)
+  encList (encProd encIPMove encUnary)
 
 private theorem computableInPolyTime_ipMoveCases {γ β : Type} {encIn : γ ↪ List Bool}
     {encOut : β ↪ List Bool} {m : γ → IPMove} {f : γ → IPMove → β}
@@ -186,9 +186,9 @@ theorem computableInPolyTime_toAM_dyn {γ : Type} {encIn : γ ↪ List Bool}
     {g : γ → List (IPMove × ℕ)} (hg : ComputableInPolyTime g encIn encIPShape) :
     ComputableInPolyTime (fun x => toAM (g x)) encIn encAMShape := by
   have h1 : ComputableInPolyTime (fun x : γ × (IPMove × ℕ) => x.2.1.toAM)
-      (encPair encIn (encPair encIPMove encUnary)) encAMMove :=
+      (encProd encIn (encProd encIPMove encUnary)) encAMMove :=
     (show ComputableInPolyTime (fun x : γ × (IPMove × ℕ) => x.2.1)
-        (encPair encIn (encPair encIPMove encUnary)) encIPMove by fun_prop).of_enc_eq
+        (encProd encIn (encProd encIPMove encUnary)) encIPMove by fun_prop).of_enc_eq
       fun x => by cases x.2.1 <;> rfl
   exact (ComputableInPolyTime.mapWithInput hg (f := fun _ x => (x.1.toAM, x.2))
     (h1.prod (by fun_prop))).of_enc_eq fun _ => rfl
@@ -205,7 +205,7 @@ theorem computableInPolyTime_verifierMoves_dyn {γ : Type} {encIn : γ ↪ List 
     {g : γ → List (IPMove × ℕ)} (hg : ComputableInPolyTime g encIn encIPShape) :
     ComputableInPolyTime (fun x => verifierMoves (g x)) encIn encUnary := by
   have hw : ComputableInPolyTime (fun e : IPMove × ℕ => if e.1 = .verifier then 1 else 0)
-      (encPair encIPMove encUnary) encUnary :=
+      (encProd encIPMove encUnary) encUnary :=
     computableInPolyTime_ipMoveCases (f := fun _ m => if m = .verifier then 1 else 0)
       (by fun_prop) (by fun_prop) (by fun_prop)
   refine (computableInPolyTime_listSum hg _ hw fun x pre hpre => ?_).of_enc_eq fun x =>
@@ -218,7 +218,7 @@ theorem computableInPolyTime_verifierMoves_dyn {γ : Type} {encIn : γ ↪ List 
         simp only [List.map_cons, List.sum_cons, List.length_cons]
         split_ifs <;> omega
     exact hle.trans (hpre.length_le.trans
-      (SizedListEncoding.length_le (encA := encPair encIPMove encUnary) (encL := encIPShape) _))
+      (SizedListEncoding.length_le (encA := encProd encIPMove encUnary) (encL := encIPShape) _))
   · induction g x with
     | nil => rfl
     | cons a l ih =>
@@ -343,7 +343,7 @@ theorem computableInPolyTime_agrees_dyn {γ : Type} {enc : α ↪ List Bool} {en
       (fun x => agrees (fun j p => msg (a x, c x, j, p)) (g x) (j₀ x) (p₀ x) (t₀ x))
       encIn encBool := by
   let encAg : (((α × List Bool) × AgreesState) × (IPMove × ℕ)) ↪ List Bool :=
-    encPair (encPair (encPair enc encBits) encAgreesState) (encPair encIPMove encUnary)
+    encProd (encProd (encProd enc encBits) encAgreesState) (encProd encIPMove encUnary)
   have hstep : ComputableInPolyTime
       (fun q : ((α × List Bool) × AgreesState) × (IPMove × ℕ) => agreesStep msg q.1.1 q.1.2 q.2)
       encAg encAgreesState := by
@@ -375,8 +375,8 @@ theorem computableInPolyTime_agrees_dyn {γ : Type} {enc : α ↪ List Bool} {en
       ((PolyBounded.const 4).mul (hp₀.polyBounded_length.add ht₀.polyBounded_length))).add
         (.const 6)
   have hspec := ComputableInPolyTime.foldlWith_spec
-    (encP := encPair enc encBits) (encB := encAgreesState)
-    (encA := encPair encIPMove encUnary) (encL := encIPShape)
+    (encP := encProd enc encBits) (encB := encAgreesState)
+    (encA := encProd encIPMove encUnary) (encL := encIPShape)
     (par := fun x => (a x, c x)) (list := g)
     (init := fun x => { j := j₀ x, p := p₀ x, t := t₀ x, ok := true }) (step := agreesStep msg)
     (ha.prod hc) hg (by fun_prop) hstep
@@ -391,8 +391,8 @@ theorem computableInPolyTime_agrees_dyn {γ : Type} {enc : α ↪ List Bool} {en
     (fun x pre st hpre ⟨hj', hlen'⟩ => by
       have hpfx : pre.length ≤ (encIPShape (g x)).length :=
         hpre.length_le.trans
-          (SizedListEncoding.length_le (encA := encPair encIPMove encUnary) (encL := encIPShape) _)
-      simp only [encAgreesState_apply, length_encPair, encUnary_apply,
+          (SizedListEncoding.length_le (encA := encProd encIPMove encUnary) (encL := encIPShape) _)
+      simp only [encAgreesState_apply, length_encProd, encUnary_apply,
         List.length_replicate, encBits_apply, encBool_apply, List.length_singleton]
       omega)
   exact ((show ComputableInPolyTime (fun st : AgreesState => st.ok) encAgreesState encBool by
@@ -425,7 +425,7 @@ theorem computableInPolyTime_repeatMsg_dyn {γ : Type} {enc : α ↪ List Bool} 
         (fun i => fun j' p' => msg (a x, BitString.listRow (ρ x) i (c x), j', p'))
         (j x) (p x))
       encIn encBits := by
-  have hx1 : ComputableInPolyTime (fun y : γ × ℕ => y.1) (encPair encIn encUnary) encIn := .fst _ _
+  have hx1 : ComputableInPolyTime (fun y : γ × ℕ => y.1) (encProd encIn encUnary) encIn := .fst _ _
   have htake := computableInPolyTime_toAM_dyn
     (ComputableInPolyTime.listTakeWithInput (hg.comp hx1) (hj.comp hx1))
   have hcopy := AMGame.computableInPolyTime_copyTranscript_dyn
@@ -455,7 +455,7 @@ theorem computableInPolyTime_repeatDec_dyn {γ : Type} {enc : α ↪ List Bool} 
       (fun x => repeatDec (T x) (g x)
         (fun i t => dec (a x, BitString.listRow (ρ x) i (c x), t)) (w x))
       encIn encBool := by
-  have hx1 : ComputableInPolyTime (fun y : γ × ℕ => y.1) (encPair encIn encUnary) encIn := .fst _ _
+  have hx1 : ComputableInPolyTime (fun y : γ × ℕ => y.1) (encProd encIn encUnary) encIn := .fst _ _
   have hcopy := AMGame.computableInPolyTime_copyTranscript_dyn
     (hT.comp hx1) (.snd _ _) (computableInPolyTime_toAM_dyn (hg.comp hx1)) (hw.comp hx1)
   have hrow := ComputableInPolyTime.bitsRowWithInput (hρ.comp hx1) (.snd _ _) (hc.comp hx1)
@@ -481,7 +481,7 @@ theorem computableInPolyTime_shape_dyn {γ : Type} {encIn : γ ↪ List Bool}
     | .verifier => [(.arthur, B x * (y.2 + Z x) + B x), (.merlin, B x + (y.2 + Z x))]
     | .prover => [(.merlin, y.2)]
   have hf : ComputableInPolyTime (fun p : γ × (IPMove × ℕ) => stepFn p.1 p.2)
-      (encPair encIn (encPair encIPMove encUnary)) encAMShape :=
+      (encProd encIn (encProd encIPMove encUnary)) encAMShape :=
     computableInPolyTime_ipMoveCases (encOut := encAMShape)
       (f := fun (p : γ × (IPMove × ℕ)) (m : IPMove) => stepFn p.1 (m, p.2.2))
       (by fun_prop) (by dsimp only [stepFn]; fun_prop) (by dsimp only [stepFn]; fun_prop)
@@ -538,11 +538,11 @@ private theorem computableInPolyTime_checkStep :
     ComputableInPolyTime
       (fun q : ((ℕ × ℕ × ℕ) × CheckState) × (IPMove × ℕ) =>
         checkStep q.1.1.1 q.1.1.2.1 q.1.1.2.2 q.1.2 q.2)
-      (encPair (encPair (encPair encUnary (encPair encUnary encUnary)) encCheckState)
-        (encPair encIPMove encUnary))
+      (encProd (encProd (encProd encUnary (encProd encUnary encUnary)) encCheckState)
+        (encProd encIPMove encUnary))
       encCheckState := by
-  let encCh := encPair (encPair (encPair encUnary (encPair encUnary encUnary)) encCheckState)
-    (encPair encIPMove encUnary)
+  let encCh := encProd (encProd (encProd encUnary (encProd encUnary encUnary)) encCheckState)
+    (encProd encIPMove encUnary)
   have hstq : ComputableInPolyTime
       (fun q : ((ℕ × ℕ × ℕ) × CheckState) × (IPMove × ℕ) => q.1.2) encCh encCheckState :=
     (ComputableInPolyTime.fst _ _).snd'
@@ -610,8 +610,8 @@ theorem computableInPolyTime_check_dyn {γ : Type} {encIn : γ ↪ List Bool}
         ((hp.polyBounded_length.add hg.polyBounded_length).add hw.polyBounded_length))).add
         (.const 8)
   have hspec := ComputableInPolyTime.foldlWith_spec
-    (encP := encPair encUnary (encPair encUnary encUnary))
-    (encB := encCheckState) (encA := encPair encIPMove encUnary) (encL := encIPShape)
+    (encP := encProd encUnary (encProd encUnary encUnary))
+    (encB := encCheckState) (encA := encProd encIPMove encUnary) (encL := encIPShape)
     (par := fun x => (B x, Z x, K x)) (list := g)
     (init := fun x => { κ := κ x, p := p x, w := w x, ok := true })
     (step := fun par => checkStep par.1 par.2.1 par.2.2)
@@ -632,7 +632,7 @@ theorem computableInPolyTime_check_dyn {γ : Type} {encIn : γ ↪ List Bool}
     (fun x pre st hpre ⟨hκ', hp', hw'⟩ => by
       have htr : transcriptLength pre ≤ (encIPShape (g x)).length :=
         (transcriptLength_le_of_prefix hpre).trans (transcriptLength_le_length_encIPShape (g x))
-      simp only [encCheckState_apply, length_encPair, encUnary_apply, List.length_replicate,
+      simp only [encCheckState_apply, length_encProd, encUnary_apply, List.length_replicate,
         encBits_apply, encBool_apply, List.length_singleton]
       omega)
   have hst := hspec.1
@@ -791,8 +791,8 @@ private theorem mergeMerlin_eq_mergeFlush (g : List (AMMove × ℕ)) :
 
 private theorem computableInPolyTime_mergeStep :
     ComputableInPolyTime (fun q : MergeState × (AMMove × ℕ) => mergeStep q.1 q.2)
-      (encPair encMergeState (encPair encAMMove encUnary)) encMergeState := by
-  let encMe := encPair encMergeState (encPair encAMMove encUnary)
+      (encProd encMergeState (encProd encAMMove encUnary)) encMergeState := by
+  let encMe := encProd encMergeState (encProd encAMMove encUnary)
   have haBranch : ComputableInPolyTime
       (fun q : MergeState × (AMMove × ℕ) => mergeStep q.1 (.arthur, q.2.2))
       encMe encMergeState := by
@@ -803,7 +803,7 @@ private theorem computableInPolyTime_mergeStep :
     have hsome : ComputableInPolyTime
         (fun p : (MergeState × (AMMove × ℕ)) × ℕ =>
           MergeState.mk none ((AMMove.arthur, p.1.2.2) :: (AMMove.merlin, p.2) :: p.1.1.history))
-        (encPair encMe encUnary) encMergeState := by
+        (encProd encMe encUnary) encMergeState := by
       fun_prop
     exact (ComputableInPolyTime.optionElimWithInput (encMergeState_pending_polyTime (.fst _ _))
       hnone hsome).of_enc_eq fun q => by dsimp only [mergeStep]; cases q.1.pending <;> rfl
@@ -835,7 +835,7 @@ theorem computableInPolyTime_mergeMerlin {γ : Type} {encIn : γ ↪ List Bool}
       have hm1 : (encAMMove y.1).length = 1 := by cases y.1 <;> rfl
       enc_len [encAMShape, hm1, AMGame.transcriptLength, List.map_cons, List.sum_cons] at ih ⊢
   have hspec := ComputableInPolyTime.foldl_spec
-    (encB := encMergeState) (encA := encPair encAMMove encUnary) (encL := encAMShape)
+    (encB := encMergeState) (encA := encProd encAMMove encUnary) (encL := encAMShape)
     (step := mergeStep) hg (ComputableInPolyTime.const (MergeState.mk none []))
     computableInPolyTime_mergeStep
     (fun _ pre st => st.pending.getD 0 + AMGame.transcriptLength st.history ≤
@@ -855,22 +855,22 @@ theorem computableInPolyTime_mergeMerlin {γ : Type} {encIn : γ ↪ List Bool}
         exact Nat.le_add_right _ _
       have hgL : pre.length ≤ (encAMShape (g x)).length :=
         hpre.length_le.trans
-          (SizedListEncoding.length_le (encA := encPair encAMMove encUnary) (encL := encAMShape) _)
+          (SizedListEncoding.length_le (encA := encProd encAMMove encUnary) (encL := encAMShape) _)
       have hgT : AMGame.transcriptLength pre ≤ (encAMShape (g x)).length :=
         hsubT.trans (AMGame.transcriptLength_le_length_encAMShape (g x))
       have hOptLen : (encOption encUnary st.pending).length ≤ 1 + st.pending.getD 0 := by
         cases st.pending <;> simp
       have hAcc := hAccLen st.history
-      simp only [encMergeState_apply, length_encPair]
+      simp only [encMergeState_apply, length_encProd]
       omega)
   have hst := hspec.1
   have hoptOut := encMergeState_pending_polyTime hst
   have haccOut := encMergeState_history_polyTime hst
   have hcons : ComputableInPolyTime
       (fun p : γ × ℕ => (AMMove.merlin, p.2) :: ((g p.1).foldl mergeStep ⟨none, []⟩).history)
-      (encPair encIn encUnary) encAMShape := by
+      (encProd encIn encUnary) encAMShape := by
     have he : ComputableInPolyTime (fun p : γ × ℕ => (AMMove.merlin, p.2))
-        (encPair encIn encUnary) (encPair encAMMove encUnary) :=
+        (encProd encIn encUnary) (encProd encAMMove encUnary) :=
       (ComputableInPolyTime.const AMMove.merlin).prod (.snd _ _)
     exact he.cons' (haccOut.comp (.fst _ _))
   have hpreRev : ComputableInPolyTime
@@ -1117,7 +1117,7 @@ private theorem computableInPolyTime_truncShape {g₀ : ℕ → List (IPMove × 
     (hgp₀ : ComputableInPolyTime g₀ encUnary encIPShape) :
     ComputableInPolyTime (truncShape g₀) encUnary encIPShape :=
   have hlen : ComputableInPolyTime (fun n => (g₀ n).length) encUnary encUnary :=
-    (ComputableInPolyTime.length_list (encPair encIPMove encUnary)).comp hgp₀
+    (ComputableInPolyTime.length_list (encProd encIPMove encUnary)).comp hgp₀
   ((computableInPolyTime_unaryOdd hlen).ite
     (ComputableInPolyTime.listTakeWithInput hgp₀ (hlen.unary_sub' (.const 1))) hgp₀).of_enc_eq
     fun n => by simp only [truncShape, decide_eq_true_eq]
@@ -1138,8 +1138,8 @@ private theorem computableInPolyTime_truncDec {enc : α ↪ List Bool} {g₀ : �
     (hdec₀ : ComputableInPolyTime dec₀ (encDecInput enc) encBool) :
     ComputableInPolyTime (truncDec enc g₀ msg₀ dec₀) (encDecInput enc) encBool := by
   have hg₀n := hgp₀.comp ((ComputableInPolyTime.encoding_length enc).comp
-    (.fst enc (encPair encBits encBits)))
-  have hlen := (ComputableInPolyTime.length_list (encPair encIPMove encUnary)).comp hg₀n
+    (.fst enc (encProd encBits encBits)))
+  have hlen := (ComputableInPolyTime.length_list (encProd encIPMove encUnary)).comp hg₀n
   have hsub := hlen.unary_sub' (.const 1)
   have hlast : ComputableInPolyTime (fun x : α × List Bool × List Bool =>
       ((g₀ (enc x.1).length).getLastD (.verifier, 0)).2) (encDecInput enc) encUnary :=
@@ -1277,11 +1277,11 @@ private theorem computableInPolyTime_gsReveal {enc : α ↪ List Bool}
     (hR : ComputableInPolyTime R encUnary encUnary)
     (hmsg₀ : ComputableInPolyTime msg₀ (encMsgInput enc) encBits)
     (hdec₁ : ComputableInPolyTime dec₁ (encDecInput enc) encBool)
-    (hq : ComputableInPolyTime q (encPair enc encBits) encBits) :
+    (hq : ComputableInPolyTime q (encProd enc encBits) encBits) :
     ComputableInPolyTime (fun x : α × List Bool => gsReveal enc g₁ ρ₀ msg₀ dec₁ R x.1 (q x))
-      (encPair enc encBits) encBool := by
+      (encProd enc encBits) encBool := by
   have hn : ComputableInPolyTime (fun x : α × List Bool => (enc x.1).length)
-      (encPair enc encBits) encUnary := (ComputableInPolyTime.encoding_length enc).comp (.fst _ _)
+      (encProd enc encBits) encUnary := (ComputableInPolyTime.encoding_length enc).comp (.fst _ _)
   have haM : ComputableInPolyTime (fun y : α × List Bool × ℕ × List Bool => y.1)
       (encMsgInput enc) enc := .fst _ _
   have hnM := (ComputableInPolyTime.encoding_length enc).comp haM
@@ -1312,12 +1312,12 @@ private theorem computableInPolyTime_gsVAM {enc : α ↪ List Bool} {g₀ : ℕ 
     (hρ : ComputableInPolyTime ρ₀ encUnary encUnary)
     (hmsg₀ : ComputableInPolyTime msg₀ (encMsgInput enc) encBits)
     (hdec₀ : ComputableInPolyTime dec₀ (encDecInput enc) encBool) :
-    ComputableInPolyTime (gsVAM enc g₀ ρ₀ msg₀ dec₀) (encPair enc encBits) encBool := by
+    ComputableInPolyTime (gsVAM enc g₀ ρ₀ msg₀ dec₀) (encProd enc encBits) encBool := by
   have hg₁ := computableInPolyTime_truncShape hgp₀
   have hdec₁ := computableInPolyTime_truncDec hgp₀ hmsg₀ hdec₀
   have hR := computableInPolyTime_gsR hg₁ hρ
   have hn : ComputableInPolyTime (fun x : α × List Bool => (enc x.1).length)
-      (encPair enc encBits) encUnary := (ComputableInPolyTime.encoding_length enc).comp (.fst _ _)
+      (encProd enc encBits) encUnary := (ComputableInPolyTime.encoding_length enc).comp (.fst _ _)
   exact computableInPolyTime_check_dyn ((computableInPolyTime_gsB hg₁ hρ).comp hn)
     ((computableInPolyTime_gsZ hg₁ hρ).comp hn) ((computableInPolyTime_gsK hg₁ hρ).comp hn)
     ((computableInPolyTime_gsRep hg₁ hρ).comp hn)

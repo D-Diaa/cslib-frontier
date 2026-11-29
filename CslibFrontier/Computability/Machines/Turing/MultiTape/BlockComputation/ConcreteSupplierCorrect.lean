@@ -58,7 +58,7 @@ private theorem need_ret {p d r : ℕ} [Fact p.Prime]
 @[expose] noncomputable def replySpace (k s : ℕ) (Q : Type)
     (N b σ q m alphabet limit p d r : ℕ) : ℕ :=
   gateSpace k s Q N b σ q m alphabet limit p d r +
-    r * (2 * (MultiTapeTM.encNat p).length + 1) + 9
+    r * (2 * (Cslib.Encoding.encNat p).length + 1) + 9
 
 /-- Every actual canonical request returns at its first halt and satisfies `ReplyCorrect`. -/
 theorem exists_first_reply_correct {k q s p r m : ℕ} {Q : Type} [Finite Q] [Fact p.Prime]

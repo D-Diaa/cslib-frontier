@@ -48,7 +48,7 @@ abbrev Input (γ : Type) := γ × (ℕ × ℕ × ℕ) × List ℕ
 
 /-- The original parameters without a precomputed assignment limit. -/
 abbrev encInput {γ : Type} (encG : γ ↪ List Bool) : Input γ ↪ List Bool :=
-  encPair encG (encPair encNat3 (encList encNat))
+  encProd encG (encProd encNat3 (encList encNat))
 
 /-- The `(p, s, n)` modulus, alphabet-size, and coordinate-count triple of `Input`. -/
 abbrev Input.gridParams {γ : Type} (q : Input γ) : ℕ × ℕ × ℕ := q.2.1
@@ -77,8 +77,8 @@ theorem prepare_inSpace {γ : Type} (encG : γ ↪ List Bool) :
       (initializationSpace encG) := by
   have hin : (fun q : Input γ => (encInput encG q).length) ≼ initializationSpace encG :=
     .of_le fun q => by simp only [initializationSpace]; omega
-  have hctx := (fst encG (encPair encNat3 (encList encNat))).weaken hin
-  have hrest := (snd encG (encPair encNat3 (encList encNat))).weaken hin
+  have hctx := (fst encG (encProd encNat3 (encList encNat))).weaken hin
+  have hrest := (snd encG (encProd encNat3 (encList encNat))).weaken hin
   have hpsn := fst' hrest
   have hpoint := snd' hrest
   have hs := fst' (snd' hpsn)

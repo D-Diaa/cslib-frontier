@@ -70,7 +70,7 @@ structure Registers (φ β : Type) where
 the framed list of waiting frames, and the stopping bit. -/
 private enc_structure encRegisters (φ : Type) (β : Type) (encF : φ ↪ List Bool)
     (encB : β ↪ List Bool) : Registers φ β logspace where
-  config : (encPair encF (encOption encB)), callers : (encList encF), done : encBool
+  config : (encProd encF (encOption encB)), callers : (encList encF), done : encBool
 
 /-- The registers after the body has answered: a call saves the resumed frame and gives control
 to the callee; a returned value goes to the innermost waiting frame, or ends the recursion. The
@@ -90,17 +90,17 @@ variable {encA : α ↪ List Bool} (encF : φ ↪ List Bool) (encB : β ↪ List
 /-- The registers after an answer, within space linear in the registers and the answer. -/
 theorem advance_inSpace (d : φ) :
     ComputableInSpace (advance (β := β) d)
-      (encPair (encRegisters φ β encF encB) (encSum (encPair encF encF) encB))
+      (encProd (encRegisters φ β encF encB) (encSum (encProd encF encF) encB))
       (encRegisters φ β encF encB)
       fun q =>
-        (encPair (encRegisters φ β encF encB) (encSum (encPair encF encF) encB) q).length := by
+        (encProd (encRegisters φ β encF encB) (encSum (encProd encF encF) encB) q).length := by
   have hcall : ComputableInSpace
       (fun p : Registers φ β × (φ × φ) => (⟨(p.2.2, none), p.2.1 :: p.1.callers, false⟩ :
         Registers φ β))
-      (encPair (encRegisters φ β encF encB) (encPair encF encF)) (encRegisters φ β encF encB)
-      fun p => (encPair (encRegisters φ β encF encB) (encPair encF encF) p).length := by
-    have hr := fst (encRegisters φ β encF encB) (encPair encF encF)
-    have hsc := snd (encRegisters φ β encF encB) (encPair encF encF)
+      (encProd (encRegisters φ β encF encB) (encProd encF encF)) (encRegisters φ β encF encB)
+      fun p => (encProd (encRegisters φ β encF encB) (encProd encF encF) p).length := by
+    have hr := fst (encRegisters φ β encF encB) (encProd encF encF)
+    have hsc := snd (encRegisters φ β encF encB) (encProd encF encF)
     exact encRegisters_mk_budget φ β encF encB
       (budget_prod hsc.snd' (budget_const none))
       (budget_cons hsc.fst' (encRegisters_callers_budget φ β encF encB hr))
@@ -108,8 +108,8 @@ theorem advance_inSpace (d : φ) :
   have hret : ComputableInSpace
       (fun p : Registers φ β × β => if p.1.callers.isEmpty then (⟨(d, some p.2), [], true⟩ :
         Registers φ β) else ⟨(p.1.callers.headD d, some p.2), p.1.callers.tail, false⟩)
-      (encPair (encRegisters φ β encF encB) encB) (encRegisters φ β encF encB)
-      fun p => (encPair (encRegisters φ β encF encB) encB p).length := by
+      (encProd (encRegisters φ β encF encB) encB) (encRegisters φ β encF encB)
+      fun p => (encProd (encRegisters φ β encF encB) encB p).length := by
     have hc := encRegisters_callers_budget φ β encF encB (fst (encRegisters φ β encF encB) encB)
     have hv := budget_optionSome (snd (encRegisters φ β encF encB) encB)
     exact budget_ite (budget_isEmpty hc)
@@ -125,27 +125,27 @@ variable {encF encB}
 logarithm of the length of the input; a round that stops needs no more than the registers. -/
 theorem step_inSpace (d : φ) {body : (φ × Option β) × α → (φ × φ) ⊕ β}
     {T : (φ × Option β) × α → ℕ}
-    (hbody : ComputableInSpace body (encPair (encPair encF (encOption encB)) encA)
-      (encSum (encPair encF encF) encB) T) :
-    ComputableInSpace (step d body) (encPair (encRegisters φ β encF encB) encA)
+    (hbody : ComputableInSpace body (encProd (encProd encF (encOption encB)) encA)
+      (encSum (encProd encF encF) encB) T) :
+    ComputableInSpace (step d body) (encProd (encRegisters φ β encF encB) encA)
       (encOption (encRegisters φ β encF encB)) fun p =>
         (encRegisters φ β encF encB p.1).length + Nat.log2 (encA p.2).length +
           if p.1.done then 0 else T (p.1.config, p.2) +
             (encRegisters φ β encF encB p.1).length + Nat.log2 (encA p.2).length := by
   have hreg : ComputableInSpace (fun p : Registers φ β × α => p.1)
-      (encPair (encRegisters φ β encF encB) encA) (encRegisters φ β encF encB)
+      (encProd (encRegisters φ β encF encB) encA) (encRegisters φ β encF encB)
       fun p => (encRegisters φ β encF encB p.1).length + Nat.log2 (encA p.2).length :=
     (ComputableInLogSpace.fst _ encA).inSpace_context (.of_le fun _ => Nat.le_add_right _ _)
   -- the frame in control and the input: a logspace rearrangement of the registers and the input
   have hproj : ComputableInLogSpace (fun p : Registers φ β × α => (p.1.config, p.2))
-      (encPair (encRegisters φ β encF encB) encA)
-      (encPair (encPair encF (encOption encB)) encA) := by fun_prop
+      (encProd (encRegisters φ β encF encB) encA)
+      (encProd (encProd encF (encOption encB)) encA) := by fun_prop
   have hbody' : ComputableInSpace (fun p : Registers φ β × α => body (p.1.config, p.2))
-      (encPair (encRegisters φ β encF encB) encA) (encSum (encPair encF encF) encB)
+      (encProd (encRegisters φ β encF encB) encA) (encSum (encProd encF encF) encB)
       fun p => T (p.1.config, p.2) + (encRegisters φ β encF encB p.1).length +
         Nat.log2 (encA p.2).length :=
     (hbody.comp_logSpace hproj).weaken ⟨3, fun p => by
-      have := log2_length_encPair_le (encRegisters φ β encF encB) encA p
+      have := log2_length_encProd_le (encRegisters φ β encF encB) encA p
       dsimp only
       omega⟩
   have hadv := budget_optionSome (budget_comp_linear (advance_inSpace encF encB d)
@@ -165,7 +165,7 @@ def cost (l : List φ) : ℕ := (l.map fun g => (encF g).length + 1).sum
 
 /-- The encoded list of waiting frames is within twice their cost. -/
 theorem length_encList_le (l : List φ) : (encList encF l).length ≤ 2 * cost encF l := by
-  rw [length_encList]
+  rw [length_encList_eq_sum_map]
   induction l with
   | nil => simp [cost]
   | cons g l ih =>
@@ -226,7 +226,7 @@ theorem inv_round {a : α} {d : φ} {M : ℕ} {body : (φ × Option β) × α �
       need (saved, some (val (child, none))) ≤ need c)
     (hret : ∀ c v, Reach c → body (c, a) = .inr v → val c = v)
     (hout : ∀ c, Reach c → need c ≤ K →
-      (encSum (encPair encF encF) encB (body (c, a))).length ≤ M)
+      (encSum (encProd encF encF) encB (body (c, a))).length ≤ M)
     (hKM : K ≤ M) {m : ℕ} {s s' : Registers φ β}
     (h : Inv encF encB val rank need Reach result K d M m s) (hs : step d body (s, a) = some s') :
     ∃ m' < m, Inv encF encB val rank need Reach result K d M m' s' := by
@@ -243,7 +243,7 @@ theorem inv_round {a : α} {d : φ} {M : ℕ} {body : (φ × Option β) × α �
     obtain ⟨saved, child⟩ := sc
     obtain ⟨hRc, hRs, hrc, hrs, hval⟩ := hcall config saved child hR hb
     obtain ⟨hn₁, hn₂⟩ := hspace config saved child hR hb
-    rw [hb, encSum_inl, List.length_cons, length_encPair] at hlen
+    rw [hb, encSum_inl, List.length_cons, length_encProd] at hlen
     rw [show advance d (⟨config, callers, false⟩, Sum.inl (saved, child)) =
       ⟨(child, none), saved :: callers, false⟩ from rfl]
     have hpow := three_pow_add_lt hrc hrs
@@ -297,12 +297,12 @@ theorem length_encRegisters_le {d : φ} {M m : ℕ} {s : Registers φ β}
     (h : Inv encF encB val rank need Reach result K d M m s) :
     (encRegisters φ β encF encB s).length ≤ 6 * M + 4 * K + 4 * (encF d).length + 10 := by
   rcases h with ⟨rfl, hres, -⟩ | ⟨-, -, hK, -, hf, ho, -⟩
-  · simp only [encRegisters_apply, encRegistersFields, length_encPair, encOption_some,
-      List.length_cons, length_encList, List.map_nil, List.sum_nil, encBool_apply,
+  · simp only [encRegisters_apply, encRegistersFields, length_encProd, encOption_some,
+      List.length_cons, length_encList_eq_sum_map, List.map_nil, List.sum_nil, encBool_apply,
       List.length_nil]
     omega
   · have hl := length_encList_le encF s.callers
-    simp only [encRegisters_apply, encRegistersFields, length_encPair, encBool_apply,
+    simp only [encRegisters_apply, encRegistersFields, length_encProd, encBool_apply,
       List.length_singleton]
     omega
 
@@ -353,8 +353,8 @@ theorem recWith {body : (φ × Option β) × α → (φ × φ) ⊕ β} {init : �
     {T : (φ × Option β) × α → ℕ} (val : α → φ × Option β → β)
     (rank need : α → φ × Option β → ℕ) (Reach : α → φ × Option β → Prop)
     (hinit : ComputableInSpace init encA encF S)
-    (hbody : ComputableInSpace body (encPair (encPair encF (encOption encB)) encA)
-      (encSum (encPair encF encF) encB) T)
+    (hbody : ComputableInSpace body (encProd (encProd encF (encOption encB)) encA)
+      (encSum (encProd encF encF) encB) T)
     (hstart : ∀ a, Reach a (init a, none))
     (hcall : ∀ a c saved child, Reach a c → body (c, a) = .inl (saved, child) →
       Reach a (child, none) ∧ Reach a (saved, some (val a (child, none))) ∧

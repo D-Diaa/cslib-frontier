@@ -133,10 +133,10 @@ theorem forall_clause_pad {p : Clause ℕ → Prop} (hp : ∀ c : Clause ℕ, c.
 
 /-- Padding is polynomial-time. -/
 theorem computableInPolyTime_pad :
-    ComputableInPolyTime (fun p : CNF ℕ × List Bool => pad p.1 p.2) (encPair encCNF encBits)
+    ComputableInPolyTime (fun p : CNF ℕ × List Bool => pad p.1 p.2) (encProd encCNF encBits)
       encCNF := by
   have hN : ComputableInPolyTime (fun p : CNF ℕ × List Bool => ofBits (p.2 ++ [true]))
-      (encPair encCNF encBits) encNat :=
+      (encProd encCNF encBits) encNat :=
     ComputableInPolyTime.bitsToNat.comp
       (ComputableInPolyTime.bitsAppend (ComputableInPolyTime.snd encCNF encBits)
         (ComputableInPolyTime.const [true]))

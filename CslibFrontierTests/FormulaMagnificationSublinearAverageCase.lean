@@ -100,7 +100,7 @@ example {L : Language Bool} (hag : ∀ x, x ∈ SuccinctMCSP ↔ SuccinctMCSP.en
 example (hhard : ¬ ∃ D : ∀ n, ZeroErrorFormula (2 ^ n),
       (fun n => ((D n).leafSize : ℝ)) =o[atTop] (fun n => (2 : ℝ) ^ n) ∧
         MCSP.SolvesOnAverage MCSP.sqrtThreshold (fun n => n) fun n => (D n).eval) :
-    ∃ L : Language Bool, (L : Set (List Bool)) ∈ Complexity.NP Turing.MultiTapeTM.encBits ∧
+    ∃ L : Language Bool, (L : Set (List Bool)) ∈ Complexity.NP Cslib.Encoding.encBits ∧
       L ∉ FormulaPoly :=
   exists_NP_not_mem_FormulaPoly_of_sqrtThreshold_average_case_hard hhard
 
@@ -108,7 +108,7 @@ example (hhard : ¬ ∃ D : ∀ n, ZeroErrorFormula (2 ^ n),
 example (hhard : ¬ ∃ D : ∀ n, ZeroErrorFormula (2 ^ n),
       (fun n => ((D n).leafSize : ℝ)) =o[atTop] (fun n => (2 : ℝ) ^ n) ∧
         MCSP.SolvesOnAverage MCSP.sqrtThreshold (fun _ => 2) fun n => (D n).eval) :
-    ∃ L : Language Bool, (L : Set (List Bool)) ∈ Complexity.NP Turing.MultiTapeTM.encBits ∧
+    ∃ L : Language Bool, (L : Set (List Bool)) ∈ Complexity.NP Cslib.Encoding.encBits ∧
       L ∉ FormulaPoly :=
   exists_NP_not_mem_FormulaPoly_of_sqrtThreshold_half_average_case_hard hhard
 
@@ -116,7 +116,7 @@ example (hhard : ¬ ∃ D : ∀ n, ZeroErrorFormula (2 ^ n),
 example (hhard : ¬ ∃ D : ∀ n, ZeroErrorFormula (2 ^ n),
       (fun n => ((D n).leafSize : ℝ)) =o[atTop] (fun n => (2 : ℝ) ^ n) ∧
         MCSP.SolvesOnAverage (fun n => 2 ^ Nat.sqrt n) (fun n => n) fun n => (D n).eval) :
-    ∃ L : Language Bool, (L : Set (List Bool)) ∈ Complexity.NP Turing.MultiTapeTM.encBits ∧
+    ∃ L : Language Bool, (L : Set (List Bool)) ∈ Complexity.NP Cslib.Encoding.encBits ∧
       L ∉ FormulaPoly :=
   exists_NP_not_mem_FormulaPoly_of_zero_error_average_case_sublinear_hard
     (MCSP.subexponentiallyBounded_sqrtThreshold.mono_of_le

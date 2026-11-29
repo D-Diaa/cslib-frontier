@@ -188,11 +188,11 @@ and their list framing are charged. Any list with at most the full register coun
 theorem length_encList_residues_le (hd : 0 < d) (hb : 0 < b) (values : List ℕ)
     (hlen : values.length ≤ (d + 1) * chunkCount d b)
     (hres : ∀ v ∈ values, v < fieldModulus d b) :
-    (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encNat values).length ≤
+    (Cslib.Encoding.encList Cslib.Encoding.encNat values).length ≤
       9 * (d + 1) * (b + chunkWidth d b) := by
-  have hlist := Turing.MultiTapeTM.length_encList_le Turing.MultiTapeTM.encNat values
+  have hlist := Turing.MultiTapeTM.length_encList_le Cslib.Encoding.encNat values
     (b := (fieldModulus d b).size) fun v hv => by
-      rw [Turing.MultiTapeTM.encNat_apply, Nat.size_eq_bits_len]
+      rw [Cslib.Encoding.encNat_apply, Nat.size_eq_bits_len]
       exact Nat.size_le_size (hres v hv).le
   calc
     _ ≤ values.length * (2 * (fieldModulus d b).size + 1) := hlist
@@ -211,7 +211,7 @@ theorem chunkWidth_le (d b : ℕ) : chunkWidth d b ≤ d.size + b := by
 theorem length_encList_residues_le_affine (hd : 0 < d) (hb : 0 < b) (values : List ℕ)
     (hlen : values.length ≤ (d + 1) * chunkCount d b)
     (hres : ∀ v ∈ values, v < fieldModulus d b) :
-    (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encNat values).length ≤
+    (Cslib.Encoding.encList Cslib.Encoding.encNat values).length ≤
       18 * (d + 1) * b + 9 * (d + 1) * d.size := by
   nlinarith [length_encList_residues_le hd hb values hlen hres, chunkWidth_le d b]
 

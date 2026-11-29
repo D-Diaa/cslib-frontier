@@ -23,7 +23,7 @@ example : PWithAdvice (fun _ => 1) ⊂ PPoly ∧
     Set.exists_of_ssubset (PWithAdvice_const_ssubset_succ 1)⟩
 
 -- The zero-bit boundary agrees with the established ordinary P class.
-example : P Turing.MultiTapeTM.encBits ⊂ PWithAdvice (fun _ => 1) := by
+example : P Cslib.Encoding.encBits ⊂ PWithAdvice (fun _ => 1) := by
   rw [← PWithAdvice_zero_eq_P]
   exact PWithAdvice_const_ssubset_succ 0
 

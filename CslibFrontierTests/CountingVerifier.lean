@@ -130,7 +130,7 @@ example : ∃ (k : ℕ) (State : Type) (_ : Finite State) (machine : MultiTapeCT
       machine.rejectCount (clock.eval input.length) (Cfg.init machine.initial input) = 0 := by
   simpa only [MultiTapeTM.encBits_apply, Polynomial.eval_zero, Complexity.acceptCount_true,
     pow_zero, Nat.sub_self] using
-    exists_verifier_counting_machine MultiTapeTM.encBits 0 (fun _ => true)
+    exists_verifier_counting_machine Cslib.Encoding.encBits 0 (fun _ => true)
     (.const true)
 
 -- Four distinct witnesses may have the identical Boolean output; all four occurrences count.
@@ -141,7 +141,7 @@ example : ∃ (k : ℕ) (State : Type) (_ : Finite State) (machine : MultiTapeCT
       machine.rejectCount (clock.eval input.length) (Cfg.init machine.initial input) = 0 := by
   simpa only [MultiTapeTM.encBits_apply, Polynomial.eval_C, Complexity.acceptCount_true,
     Nat.reducePow, Nat.sub_self] using
-    exists_verifier_counting_machine MultiTapeTM.encBits (Polynomial.C 2) (fun _ => true)
+    exists_verifier_counting_machine Cslib.Encoding.encBits (Polynomial.C 2) (fun _ => true)
     (.const true)
 
 -- The all-rejecting empty witness is still a terminal branch, and supplies the zero #P function.
@@ -152,7 +152,7 @@ example : ∃ (k : ℕ) (State : Type) (_ : Finite State) (machine : MultiTapeCT
       machine.rejectCount (clock.eval input.length) (Cfg.init machine.initial input) = 1 := by
   simpa only [MultiTapeTM.encBits_apply, Polynomial.eval_zero, Complexity.acceptCount_false,
     pow_zero, Nat.sub_zero] using
-    exists_verifier_counting_machine MultiTapeTM.encBits 0 (fun _ => false)
+    exists_verifier_counting_machine Cslib.Encoding.encBits 0 (fun _ => false)
     (.const false)
 
 end CslibFrontierTests.CountingVerifier

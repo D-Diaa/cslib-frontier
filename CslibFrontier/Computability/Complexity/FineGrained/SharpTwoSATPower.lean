@@ -102,12 +102,12 @@ theorem SharpSH.not_computableInPowerExpTime_sharpTwoSAT_threeOccurrence
     simpa only [one_mul] using
       hsolver.comp_polyTime (hquery odd) (K := 3300) hsize zero_le_one hp.le
   have hsub : ComputableInPolyTime (fun xy : ℕ × ℕ => xy.1 - xy.2)
-      (encPair encNat encNat) encNat :=
+      (encProd encNat encNat) encNat :=
     ComputableInPolyTime.binary_sub'
       (ComputableInPolyTime.fst _ _) (ComputableInPolyTime.snd _ _)
   obtain ⟨e, he⟩ := ComputableInExpTime.of_computableInPolyTime (μ := fun _ => 0) hsub
   have hpost : ComputableInPowerExpTime (fun xy : ℕ × ℕ => xy.1 - xy.2)
-      (encPair encNat encNat) encNat (fun _ => 0) 0 := ⟨0, e, by simpa using he⟩
+      (encProd encNat encNat) encNat (fun _ => 0) 0 := ⟨0, e, by simpa using he⟩
   have hsum := hpost.comp ((hcount false).prod (hcount true)) (b := 0) (K := 0)
     (fun _ => by simp) (by norm_num)
   have hcorrect :

@@ -256,7 +256,7 @@ theorem encodePedersenCommit_encode (d : F.Desc) (h : F.Carrier d) (m r : ℕ) :
 /-- Encoded Pedersen commitment evaluation is computable in polynomial time. -/
 theorem computableInPolyTime_encodePedersenCommit :
     ComputableInPolyTime F.encodePedersenCommit
-      (encPair F.encDesc (encPair encBits (encPair encNat encNat))) encBits := by
+      (encProd F.encDesc (encProd encBits (encProd encNat encNat))) encBits := by
   have hgen := F.computableInPolyTime_generator
   have hsmul := F.computableInPolyTime_smul
   have hadd := F.computableInPolyTime_add
@@ -504,7 +504,7 @@ theorem validPedersenMessageBool_eq_true_iff (d : F.Desc) (m : List Bool) :
 @[fun_prop]
 theorem computableInPolyTime_validPedersenMessageBool :
     ComputableInPolyTime (fun p : F.Desc × List Bool => F.validPedersenMessageBool p.1 p.2)
-      (encPair F.encDesc encBits) encBool := by
+      (encProd F.encDesc encBits) encBool := by
   have horder := F.computableInPolyTime_order
   unfold validPedersenMessageBool
   fun_prop
@@ -537,7 +537,7 @@ theorem encodePedersenVerify_encode (d : F.Desc) (h : F.Carrier d) (m c o : List
 /-- Encoded Pedersen verification is polynomial-time in all of its input words. -/
 theorem computableInPolyTime_encodePedersenVerify :
     ComputableInPolyTime F.encodePedersenVerify
-      (encPair (encPair F.encDesc encBits) (encPair encBits (encPair encBits encBits)))
+      (encProd (encProd F.encDesc encBits) (encProd encBits (encProd encBits encBits)))
       encBool := by
   have horder := F.computableInPolyTime_order
   have hcommit := F.computableInPolyTime_encodePedersenCommit
@@ -559,9 +559,9 @@ noncomputable def pedersenKeyDist (setup : ℕ → PMF F.Desc) (n : ℕ) : PMF F
 ([BonehShoup2023], Section 8.12, Definition 8.8, p. 344, and Section 10.6.1, p. 414;
 [Pedersen1991], Section 3). -/
 noncomputable def pedersenScheme : CommitmentScheme F.PedersenKey where
-  encodeKey := ⟨fun k => encPair F.encDesc encBits (k.1, F.encode k.1 k.2), by
+  encodeKey := ⟨fun k => encProd F.encDesc encBits (k.1, F.encode k.1 k.2), by
     rintro ⟨d, h⟩ ⟨d', h'⟩ heq
-    obtain ⟨hd, hh⟩ := Prod.ext_iff.mp ((encPair F.encDesc encBits).injective heq)
+    obtain ⟨hd, hh⟩ := Prod.ext_iff.mp ((encProd F.encDesc encBits).injective heq)
     cases hd
     cases F.encode_injective d hh
     rfl⟩
@@ -574,7 +574,7 @@ noncomputable def pedersenScheme : CommitmentScheme F.PedersenKey where
 
 @[simp]
 theorem pedersenScheme_encodeKey (k : F.PedersenKey) :
-    F.pedersenScheme.encodeKey k = encPair F.encDesc encBits (k.1, F.encode k.1 k.2) := rfl
+    F.pedersenScheme.encodeKey k = encProd F.encDesc encBits (k.1, F.encode k.1 k.2) := rfl
 
 /-- The typed hiding adversary run by a word-level one at the group `d`. It gives the word-level
 adversary the encoded key and reads its two message words as exponents, as `pedersenScheme`
@@ -773,7 +773,7 @@ theorem pedersenBindingGame_eq (setup : ℕ → PMF F.Desc)
 
 /-- Turn a `pedersenScheme` binding adversary into a discrete-logarithm adversary
 ([BonehShoup2023], Section 10.6.1, Theorem 10.4, pp. 414–415). It gives the adversary the
-encoded Pedersen key `encPair F.encDesc encBits input`. When the reply `(c, (m₀, o₀), (m₁, o₁))`
+encoded Pedersen key `encProd F.encDesc encBits input`. When the reply `(c, (m₀, o₀), (m₁, o₁))`
 is a binding collision, checked with `encodePedersenVerify` on the encoded key, it outputs `α` in
 binary, computed with `extractNat` from the two openings; otherwise it outputs `[]`, the binary
 word of `0`. On every key it is the typed reduction `pedersenToDL` run on the adversary read
@@ -782,7 +782,7 @@ def pedersenToDLAdversary
     (adversary : ℕ → List Bool →
       ProbComp (List Bool × (List Bool × List Bool) × (List Bool × List Bool)))
     (n : ℕ) (input : F.Desc × List Bool) : ProbComp (List Bool) := do
-  let out ← adversary n (encPair F.encDesc encBits input)
+  let out ← adversary n (encProd F.encDesc encBits input)
   let openings := out.2
   let open₀ := openings.1
   let open₁ := openings.2
@@ -850,15 +850,15 @@ theorem succProbability_pedersenBindingGame_le_discreteLogGame (setup : ℕ → 
 theorem isPPTOn_pedersenToDLAdversary
     {adversary : ℕ → List Bool →
       ProbComp (List Bool × (List Bool × List Bool) × (List Bool × List Bool))}
-    (hA : IsPPTOn (encPair encUnary encBits)
-      (encPair encBits (encPair (encPair encBits encBits) (encPair encBits encBits)))
+    (hA : IsPPTOn (encProd encUnary encBits)
+      (encProd encBits (encProd (encProd encBits encBits) (encProd encBits encBits)))
       (fun input => adversary input.1 input.2)) :
-    IsPPTOn (encPair encUnary (encPair F.encDesc encBits)) encBits
+    IsPPTOn (encProd encUnary (encProd F.encDesc encBits)) encBits
       (fun input => F.pedersenToDLAdversary adversary input.1 input.2) := by
   unfold pedersenToDLAdversary
   refine (hA.preprocess
     (prepare := fun input : ℕ × F.Desc × List Bool =>
-      (input.1, encPair F.encDesc encBits input.2)) (by fun_prop)).bind_with ?_
+      (input.1, encProd F.encDesc encBits input.2)) (by fun_prop)).bind_with ?_
   have hverify := F.computableInPolyTime_encodePedersenVerify
   exact (by fun_prop : ComputableInPolyTime
     (fun p : (ℕ × F.Desc × List Bool) ×
@@ -869,8 +869,8 @@ theorem isPPTOn_pedersenToDLAdversary
         (extractNat (F.order p.1.2.1) (ofBits p.2.2.2.2) (ofBits p.2.2.1.1)
           (ofBits p.2.2.1.2) (ofBits p.2.2.2.1)).bits
       else [])
-    (encPair (encPair encUnary (encPair F.encDesc encBits))
-      (encPair encBits (encPair (encPair encBits encBits) (encPair encBits encBits))))
+    (encProd (encProd encUnary (encProd F.encDesc encBits))
+      (encProd encBits (encProd (encProd encBits encBits) (encProd encBits encBits))))
     encBits).isPPTOn
 
 end Cslib.Crypto.PrimeOrderGroupFamily

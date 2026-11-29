@@ -28,7 +28,7 @@ import Mathlib.Data.List.GetD
 `SubsetSum` is the set of instances `x : SubsetSumInstance` of a list `x.numbers` of natural
 numbers, possibly with repetitions, and a target `x.target` such that some sub-multiset of
 `x.numbers` sums to `x.target` [Sipser, Section 7.3][Sipser2013]. All numbers are encoded in
-binary (`Turing.MultiTapeTM.encNat`, digits least significant first); the `NP`-hardness proved here
+binary (`Cslib.Encoding.encNat`, digits least significant first); the `NP`-hardness proved here
 is for this encoding and is not strong `NP`-hardness. A certificate is a mask selecting entries of
 `x.numbers` (`Cslib.Complexity.maskSelect`), and the verifier adds the selected numbers in binary.
 
@@ -146,14 +146,14 @@ theorem isVerifier :
     IsVerifier encSubsetSum Polynomial.X verifier SubsetSum :=
   isVerifier_maskVerifier (fun x => by
     rw [Polynomial.eval_X]
-    exact (length_le_length_encList _ _).trans (length_le_encPair_left _ _ (x.numbers, x.target)))
+    exact (length_le_length_encList _ _).trans (length_le_encProd_left _ _ (x.numbers, x.target)))
     fun _ _ _ => by simp
 
 /-- The `SubsetSum` verifier is polynomial-time: it selects the masked numbers, adds them in
 binary and compares the sum with the target. -/
 @[fun_prop]
 theorem computableInPolyTime_verifier :
-    ComputableInPolyTime verifier (encPair encSubsetSum encBits) encBool :=
+    ComputableInPolyTime verifier (encProd encSubsetSum encBits) encBool :=
   computableInPolyTime_maskVerifier (encγ := encNat) (by fun_prop) (by fun_prop)
 
 /-- `SubsetSum` belongs to `NP`. -/
@@ -536,14 +536,14 @@ private theorem eight_pow : ComputableInPolyTime (fun p : ℕ => 8 ^ p) encUnary
 theorem computableInPolyTime_covers :
     ComputableInPolyTime
       (fun p : ((CNF ℕ × ℕ) × Bool) × ℕ => covers p.1.1.1 p.1.1.2 p.1.2 p.2)
-      (encPair (encPair (encPair encCNF encUnary) encBool) encUnary) encBool := by
+      (encProd (encProd (encProd encCNF encUnary) encBool) encUnary) encBool := by
   fun_prop [covers]
 
 /-- Listing the digit positions of a literal number is polynomial-time. -/
 @[fun_prop]
 theorem computableInPolyTime_literalDigits :
     ComputableInPolyTime (fun p : (CNF ℕ × ℕ) × Bool => literalDigits p.1.1 p.1.2 p.2)
-      (encPair (encPair encCNF encUnary) encBool) (encList encUnary) := by
+      (encProd (encProd encCNF encUnary) encBool) (encList encUnary) := by
   fun_prop [literalDigits]
 
 /-- Composition rule for `literalDigits`. -/

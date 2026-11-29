@@ -65,7 +65,7 @@ private def echo : MultiTapePTM 0 Bool Unit where
 
 /-- `echo` decides `{true}` (encoded as one-symbol words) with no error within one step. -/
 private theorem echo_decides :
-    echo.DecidesWithBoundedErrorInTime MultiTapeTM.encBool {b | b = true} fun _ => 1 := by
+    echo.DecidesWithBoundedErrorInTime Cslib.Encoding.encBool {b | b = true} fun _ => 1 := by
   intro a
   refine ⟨fun final hfinal => ?_, ?_⟩
   · rw [MultiTapePTM.eval_runClosedConfigFrom_eq_map_coins, PMF.mem_support_map_iff] at hfinal
@@ -78,14 +78,14 @@ private theorem echo_decides :
     · rw [show MultiTapeTM.indicator {b : Bool | b = true} false = false by
         simp [MultiTapeTM.indicator]]
       rw [show (Finset.univ.filter fun r : Fin 1 → Bool =>
-          echo.runClosedCoins (List.ofFn r) (MultiTapeTM.encBool false) = [false]).card = 2 by
+          echo.runClosedCoins (List.ofFn r) (Cslib.Encoding.encBool false) = [false]).card = 2 by
         decide]
       norm_num [ENNReal.div_self]
       exact ENNReal.div_le_of_le_mul (by norm_num)
     · rw [show MultiTapeTM.indicator {b : Bool | b = true} true = true by
         simp [MultiTapeTM.indicator]]
       rw [show (Finset.univ.filter fun r : Fin 1 → Bool =>
-          echo.runClosedCoins (List.ofFn r) (MultiTapeTM.encBool true) = [true]).card = 2 by
+          echo.runClosedCoins (List.ofFn r) (Cslib.Encoding.encBool true) = [true]).card = 2 by
         decide]
       norm_num [ENNReal.div_self]
       exact ENNReal.div_le_of_le_mul (by norm_num)
@@ -149,13 +149,14 @@ example (x : List Bool) (τ : ℕ) (hτ : Nat.card (Action 0 Bool Bool) ≤ τ) 
 
 /-! ### Class-level normal forms -/
 
-example : {b : Bool | b = true} ∈ Complexity.BPTIME MultiTapeTM.encBool fun _ => 1 :=
+example : {b : Bool | b = true} ∈ Complexity.BPTIME Cslib.Encoding.encBool fun _ => 1 :=
   ⟨1, 0, 0, Unit, inferInstance, echo, by simpa using echo_decides⟩
 
-example (h : {b : Bool | b = true} ∈ Complexity.BPTIME MultiTapeTM.encBool fun _ => 1) :
+example (h : {b : Bool | b = true} ∈ Complexity.BPTIME Cslib.Encoding.encBool fun _ => 1) :
     ∃ (k : ℕ) (State : Type) (_ : Finite State) (machine : MultiTapePTM k Bool State)
       (c₁ c₂ : ℕ), ∀ a τ, c₁ * 1 + c₂ ≤ τ →
-        (a ∈ {b : Bool | b = true} ↔ 2 ^ τ < 2 * machine.acceptCount (MultiTapeTM.encBool a) τ) :=
+        (a ∈ {b : Bool | b = true} ↔ 2 ^ τ < 2 * machine.acceptCount (Cslib.Encoding.encBool a) τ)
+          :=
   Complexity.exists_acceptCount_of_mem_BPTIME h
 
 end CslibFrontierTests.HPVChoiceCount

@@ -76,7 +76,7 @@ theorem isPolyTime_amplifyIter_clog {Input : Type} {input : Input ↪ List Bool}
     (hrotate : ∀ n (v : Fin n) d, rotate (n, v.val, d) =
       (((family n).rot (v, d)).1.val, ((family n).rot (v, d)).2))
     (hcost : ComputableInPolyTime rotate
-      (encPair encUnary (encPair encUnary labelEncoding)) (encPair encUnary labelEncoding))
+      (encProd encUnary (encProd encUnary labelEncoding)) (encProd encUnary labelEncoding))
     (fallback : Constraint) (T q : ℕ) [NeZero q] :
     ComputableInPolyTime
       (fun x => amplifyIter fallback rotate T q (Nat.clog 2 (graph x).edges.length) (graph x))
@@ -96,9 +96,9 @@ theorem isPolyTime_amplifyIter_clog {Input : Type} {input : Input ↪ List Bool}
            ring
       _ ≤ _ := Nat.mul_le_mul_left _ (Nat.le_add_left _ _)
   have heval :=
-    isPolyTime_constraintTableEval (α := SelectedAlphabet) (encPair encBool (encPi encBool))
+    isPolyTime_constraintTableEval (α := SelectedAlphabet) (encProd encBool (encPi encBool))
   have hamplify := isPolyTime_amplify (graph := id) (eval := id)
-    (alphabet := encPair encBool (encPi encBool)) .id' hcost heval fallback T q
+    (alphabet := encProd encBool (encPi encBool)) .id' hcost heval fallback T q
   unfold amplifyIter
   apply ComputableInPolyTime.iterate (by fun_prop) hgraph (by fun_prop)
     (polyBounded_iterationSize_clog hgraph factor descriptorBound)

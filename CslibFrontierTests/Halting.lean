@@ -145,10 +145,10 @@ polynomial-time reduction). -/
 example :
     IsDecidable {w : List Bool | w.isEmpty = true} encBits ∧
     IsDecidable (∅ : Set (List Bool)) encBits ∧
-    ¬IsDecidable haltingProblemᶜ (encPair encBits encBits) ∧
-    ¬IsDecidable acceptanceProblem (encPair encBits encBits) ∧
-    MappingReducible encBits (encPair encBits encBits) selfHaltingProblemᶜ haltingProblemᶜ ∧
-    MappingReducible encBits (encPair encBits encBits) selfHaltingProblem haltingProblem ∧
+    ¬IsDecidable haltingProblemᶜ (encProd encBits encBits) ∧
+    ¬IsDecidable acceptanceProblem (encProd encBits encBits) ∧
+    MappingReducible encBits (encProd encBits encBits) selfHaltingProblemᶜ haltingProblemᶜ ∧
+    MappingReducible encBits (encProd encBits encBits) selfHaltingProblem haltingProblem ∧
     MappingReducible encBits encBits selfHaltingProblem selfHaltingProblem :=
   ⟨isDecidable_iff.mpr ⟨List.isEmpty,
      (ListEncoding.isEmpty (enc₁ := encBool) (enc := encBits)).isComputable,
@@ -181,9 +181,9 @@ example :
     descLen (hardwire emptyDescription []) <
       descLen (hardwire oneTransitionDescription [true, false]) ∧
     descLen (hardwire emptyDescription []) ≤
-      2500 * ((encPair eDesc encBits (emptyDescription, [])).length) ^ 2 ∧
+      2500 * ((encProd eDesc encBits (emptyDescription, [])).length) ^ 2 ∧
     descLen (hardwire oneTransitionDescription [true, false]) ≤
-      2500 * ((encPair eDesc encBits
+      2500 * ((encProd eDesc encBits
         (oneTransitionDescription, [true, false])).length) ^ 2 := by
   refine ⟨rfl, rfl, ?_, Hardwire.descLen_hardwire_le _ _, ?_⟩
   · -- The concrete comparison unfolds nested framed structure and list encodings.

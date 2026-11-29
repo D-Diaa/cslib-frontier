@@ -43,7 +43,7 @@ example (keyGen : ℕ → ProbComp (List Bool × List Bool))
 /-- The negative fixture needs no secret key. -/
 def tagKeyGen (_ : ℕ) : ProbComp (List Bool × List Bool) := pure ([], [])
 
-theorem tagKeyGen_ppt : IsPPTOn encUnary (encPair encBits encBits) tagKeyGen :=
+theorem tagKeyGen_ppt : IsPPTOn encUnary (encProd encBits encBits) tagKeyGen :=
   (ComputableInPolyTime.const ([], [])).isPPTOn
 
 /-- A redundant tag is prepended to the ciphertext. This fixture is correct but insecure. -/
@@ -57,33 +57,33 @@ def tagDecrypt (_ : ℕ) (_ : List Bool) (ct : List Bool) : Option (List Bool) :
 /-- Query the flipped tag and compare its bounded reply to the shown key. Reading at most
 `shownKey.length + 1` bits gives a strict oracle-PPT adversary even for arbitrarily long replies. -/
 def tagDistinguisher : OracleDistinguisher := fun _ input => do
-  let key := unframe (dropFrame input)
-  let ct := dropFrame (dropFrame input)
+  let key := undelimit (dropDelimited input)
+  let ct := dropDelimited (dropDelimited input)
   let reply ← List.take (key.length + 1) <$>
     ProbOracleComp.query (spec := fun _ : Unit × List Bool => List Bool) ((), true :: ct.tail)
   return reply == true :: key
 
 theorem tagDistinguisher_ppt : IsOraclePPT encBool tagDistinguisher := by
-  have hquery : IsOraclePPTOn (encPair encUnary encBits) encBits
-      (fun p : ℕ × List Bool => List.take ((unframe (dropFrame p.2)).length + 1) <$>
+  have hquery : IsOraclePPTOn (encProd encUnary encBits) encBits
+      (fun p : ℕ × List Bool => List.take ((undelimit (dropDelimited p.2)).length + 1) <$>
         ProbOracleComp.query (spec := fun _ : Unit × List Bool => List Bool)
-          ((), true :: (dropFrame (dropFrame p.2)).tail)) :=
+          ((), true :: (dropDelimited (dropDelimited p.2)).tail)) :=
     IsOraclePPTOn.query_take () (by fun_prop) (by fun_prop)
-  exact (hquery.map_with (f := fun p reply => reply == true :: unframe (dropFrame p.2))
+  exact (hquery.map_with (f := fun p reply => reply == true :: undelimit (dropDelimited p.2))
     (by fun_prop)).isOraclePPT
 
 /-- The second query is chosen only after observing rejection of the first, challenge query. -/
 def adaptiveTagDistinguisher : OracleDistinguisher := fun n input => do
   let reply ← List.take 1 <$>
     ProbOracleComp.query (spec := fun _ : Unit × List Bool => List Bool)
-      ((), dropFrame (dropFrame input))
+      ((), dropDelimited (dropDelimited input))
   if reply.isEmpty then tagDistinguisher n input else pure false
 
 theorem adaptiveTagDistinguisher_ppt : IsOraclePPT encBool adaptiveTagDistinguisher := by
-  have hfirst : IsOraclePPTOn (encPair encUnary encBits) encBits
+  have hfirst : IsOraclePPTOn (encProd encUnary encBits) encBits
       (fun p : ℕ × List Bool => List.take 1 <$>
         ProbOracleComp.query (spec := fun _ : Unit × List Bool => List Bool)
-          ((), dropFrame (dropFrame p.2))) :=
+          ((), dropDelimited (dropDelimited p.2))) :=
     IsOraclePPTOn.query_take () (by fun_prop) (by fun_prop)
   apply IsOraclePPTOn.isOraclePPT
   exact hfirst.bind_with (IsOraclePPTOn.cond (by fun_prop)
@@ -93,24 +93,24 @@ theorem adaptiveTagDistinguisher_ppt : IsOraclePPT encBool adaptiveTagDistinguis
 private theorem eval_adaptiveContinuation (n : ℕ) (sk pk k ct : List Bool) :
     ProbComp.eval (kemCCAContinuation tagDecrypt adaptiveTagDistinguisher n sk pk k ct) =
       ProbComp.eval (kemCCAContinuation tagDecrypt tagDistinguisher n sk pk k ct) := by
-  simp only [kemCCAContinuation, adaptiveTagDistinguisher, encPair_apply, encBits_apply,
-    dropFrame_frame_append]
+  simp only [kemCCAContinuation, adaptiveTagDistinguisher, encProd_apply, encBits_apply,
+    dropDelimited_delimit_append]
   simp only [OracleComp.interpret_bind, OracleComp.interpret_map,
     ProbOracleComp.interpret_query, StateT.run_bind, StateT.run_map]
   simp [StateT.run, cca2Phase2Oracle]
 
-theorem tagEncrypt_ppt : IsPPTOn (encPair encUnary (encPair encBits encBits)) encBits
+theorem tagEncrypt_ppt : IsPPTOn (encProd encUnary (encProd encBits encBits)) encBits
     (fun p => tagEncrypt p.1 p.2.1 p.2.2) := by
   unfold tagEncrypt
   ppt
 
 theorem tagDecrypt_polytime : ComputableInPolyTime
     (fun p => tagDecrypt p.1 p.2.1 p.2.2)
-    (encPair encUnary (encPair encBits encBits)) (encOption encBits) := by
+    (encProd encUnary (encProd encBits encBits)) (encOption encBits) := by
   unfold tagDecrypt
   fun_prop
 
-example : IsPPTOn (encPair encUnary encBits) (encPair encBits encBits)
+example : IsPPTOn (encProd encUnary encBits) (encProd encBits encBits)
     (fun p => encryptKeyEncaps (fun n => 2 * n) tagEncrypt p.1 p.2) :=
   isPPTOn_encryptKeyEncaps (by fun_prop) tagEncrypt_ppt
 
@@ -141,7 +141,7 @@ example (n : ℕ) :
     cca2Phase2Oracle encBits tagDecrypt n [] [false] ((), [false]) () = pure ([], ()) ∧
     cca2Phase2Oracle encBits tagDecrypt n [] [false] ((), []) () = pure ([], ()) ∧
     cca2Phase2Oracle encBits tagDecrypt n [] [false] ((), [true]) () = pure ([true], ()) := by
-  simp [cca2Phase2Oracle, tagDecrypt, encOption, encBits_apply]
+  simp [cca2Phase2Oracle, tagDecrypt, encOption]
 
 /-- At zero width the actual correct encrypted-key fixture has identical real and ideal
 oracle games for every adversary, including arbitrary adaptive query sequences. -/
@@ -165,8 +165,8 @@ private theorem eval_tagContinuation (n : ℕ) (k shown : List Bool)
     (hlen : k.length = shown.length) :
     ProbComp.eval (kemCCAContinuation tagDecrypt tagDistinguisher n [] [] shown (false :: k)) =
       PMF.pure (decide (shown = k)) := by
-  simp only [kemCCAContinuation, tagDistinguisher, encPair_apply, encBits_apply,
-    unframe_frame_append, dropFrame_frame_append, List.tail_cons]
+  simp only [kemCCAContinuation, tagDistinguisher, encProd_apply, encBits_apply,
+    undelimit_delimit_append, dropDelimited_delimit_append, List.tail_cons]
   simp only [ProbComp.eval_bind, ProbComp.eval_pure,
     OracleComp.interpret_bind, OracleComp.interpret_pure, OracleComp.interpret_map,
     ProbOracleComp.interpret_query, StateT.run_bind, StateT.run_pure, StateT.run_map]

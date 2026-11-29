@@ -304,7 +304,7 @@ private theorem computableInPolyTime_stage {key : CNF ℕ → List Bool}
     ComputableInPolyTime
       (fun r : (CNF ℕ × ℕ) × List (List (Literal ℕ)) =>
         stage (fun a b => key (disj r.1.1 a b)) r.1.2 r.2)
-      (encPair (encPair encCNF encUnary) encNodes) encNodes := by
+      (encProd (encProd encCNF encUnary) encNodes) encNodes := by
   simp only [stage_eq, disj]
   fun_prop
 
@@ -315,15 +315,15 @@ iterate keeps a sublist of the expanded level. -/
 theorem computableInPolyTime_iterate_expand {π : Type} {encP : π ↪ List Bool}
     {step : π → List (List (Literal ℕ)) → List (List (Literal ℕ))}
     (hstep : ComputableInPolyTime (fun r : π × List (List (Literal ℕ)) => step r.1 r.2)
-      (encPair encP encNodes) encNodes)
+      (encProd encP encNodes) encNodes)
     (hsub : ∀ r i l, ((step r)^[i] l).Sublist l) :
     ComputableInPolyTime
       (fun q : (π × List (List (Literal ℕ))) × ℕ =>
         (step q.1.1)^[(Fortune.expand q.2 q.1.2).length] (Fortune.expand q.2 q.1.2))
-      (encPair (encPair encP encNodes) encNat) encNodes := by
+      (encProd (encProd encP encNodes) encNat) encNodes := by
   have hexpand : ComputableInPolyTime
       (fun q : (π × List (List (Literal ℕ))) × ℕ => Fortune.expand q.2 q.1.2)
-      (encPair (encPair encP encNodes) encNat) encNodes := by
+      (encProd (encProd encP encNodes) encNat) encNodes := by
     unfold Fortune.expand
     fun_prop
   exact iterateWith (par := fun q => q.1.1) (init := fun q => Fortune.expand q.2 q.1.2)
@@ -337,7 +337,7 @@ private theorem computableInPolyTime_level {key : CNF ℕ → List Bool}
     ComputableInPolyTime
       (fun q : ((CNF ℕ × ℕ) × List (List (Literal ℕ))) × ℕ =>
         prune (fun a b => key (disj q.1.1.1 a b)) q.1.1.2 (Fortune.expand q.2 q.1.2))
-      (encPair (encPair (encPair encCNF encUnary) encNodes) encNat) encNodes :=
+      (encProd (encProd (encProd encCNF encUnary) encNodes) encNat) encNodes :=
   computableInPolyTime_iterate_expand
     (step := fun r : CNF ℕ × ℕ => stage (fun a b => key (disj r.1 a b)) r.2)
     (computableInPolyTime_stage hkey) fun _ i _ => iterate_stage_sublist i _
@@ -363,7 +363,7 @@ theorem length_encCNF_disj_le {φ : CNF ℕ} {a b : List (Literal ℕ)} (ha : �
     (encCNF (disj φ a b)).length ≤
       a.length * b.length * (16 * (encCNF φ).length + 21) + (encCNF φ).length := by
   have hclause (c) (hc : c ∈ a.flatMap fun l => b.map fun m => [l, m]) :
-      (encList (encPair encNat encBool) c).length ≤ 8 * (encCNF φ).length + 10 := by
+      (encList (encProd encNat encBool) c).length ≤ 8 * (encCNF φ).length + 10 := by
     simp only [List.mem_flatMap, List.mem_map] at hc
     obtain ⟨l, hl, m, hm, rfl⟩ := hc
     have h₁ := length_encNat_le_of_mem_vars (ha l hl)

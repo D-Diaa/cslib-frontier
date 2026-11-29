@@ -78,12 +78,12 @@ variable {π : Type} {encP : π ↪ List Bool}
 /-- The encoding of the inputs of Savitch's algorithm: the parameter of the edge test, the width and
 the depth in unary, and the endpoints. -/
 abbrev encArgs (encP : π ↪ List Bool) : π × ℕ × ℕ × List Bool × List Bool ↪ List Bool :=
-  encPair encP (encPair encUnary (encPair encUnary (encPair encBits encBits)))
+  encProd encP (encProd encUnary (encProd encUnary (encProd encBits encBits)))
 
 /-- The encoding of the inputs `(p, u, v)` of the edge test: the parameter `p`, framed, then the
 endpoints `u`, framed, and `v`, as themselves. -/
 abbrev encEdgeArgs (encP : π ↪ List Bool) : π × List Bool × List Bool ↪ List Bool :=
-  encPair encP (encPair encBits encBits)
+  encProd encP (encProd encBits encBits)
 
 /-- The largest value of `T` on the parameter `p` and two words of width `w`. -/
 def edgeMax (T : π × List Bool × List Bool → ℕ) (p : π) (w : ℕ) : ℕ :=
@@ -105,7 +105,7 @@ def Frame.fields (f : Frame) : ℕ × List Bool × List Bool × List Bool × Boo
 
 /-- The encoding of the fields of a frame: the level in unary, the words as themselves. -/
 abbrev encFrameFields : ℕ × List Bool × List Bool × List Bool × Bool ↪ List Bool :=
-  encPair encUnary (encPair encBits (encPair encBits (encPair encBits encBool)))
+  encProd encUnary (encProd encBits (encProd encBits (encProd encBits encBool)))
 
 /-- Frames encoded by their fields. -/
 def encFrame : Frame ↪ List Bool :=
@@ -120,20 +120,20 @@ def Reg.toPair : Reg → Option (ℕ × List Bool × List Bool) × Bool
   | .ret b => (none, b)
 
 /-- The encoding of the arguments of a call: the level in unary, the words as themselves. -/
-abbrev encCall : ℕ × List Bool × List Bool ↪ List Bool := encPair encUnary (encPair encBits encBits)
+abbrev encCall : ℕ × List Bool × List Bool ↪ List Bool := encProd encUnary (encProd encBits encBits)
 
 /-- Registers encoded by `Reg.toPair`. -/
 def encReg : Reg ↪ List Bool :=
-  ⟨fun r => encPair (encOption encCall) encBool r.toPair, fun r r' h => by
-    have := (encPair (encOption encCall) encBool).injective h
+  ⟨fun r => encProd (encOption encCall) encBool r.toPair, fun r r' h => by
+    have := (encProd (encOption encCall) encBool).injective h
     cases r <;> cases r' <;> simp_all [Reg.toPair]⟩
 
 /-- States encoded as the list of their frames followed by their register. -/
 def encState : State ↪ List Bool :=
-  ⟨fun s => encPair (encList encFrame) encReg (s.stack, s.reg), fun s s' h => by
+  ⟨fun s => encProd (encList encFrame) encReg (s.stack, s.reg), fun s s' h => by
     obtain ⟨⟩ := s
     obtain ⟨⟩ := s'
-    simpa using (encPair (encList encFrame) encReg).injective h⟩
+    simpa using (encProd (encList encFrame) encReg).injective h⟩
 
 /-! ### The step in linear time, apart from the edge test -/
 
@@ -196,13 +196,13 @@ attribute [local fun_prop] ComputableInDegree.increment
 
 /-- Conjunction. -/
 @[local fun_prop] private lemma and_deg :
-    ComputableInDegree (fun p : Bool × Bool => p.1 && p.2) (encPair encBool encBool) encBool
+    ComputableInDegree (fun p : Bool × Bool => p.1 && p.2) (encProd encBool encBool) encBool
       1 0 :=
   of_finite _
 
 /-- Disjunction. -/
 @[local fun_prop] private lemma or_deg :
-    ComputableInDegree (fun p : Bool × Bool => p.1 || p.2) (encPair encBool encBool) encBool
+    ComputableInDegree (fun p : Bool × Bool => p.1 || p.2) (encProd encBool encBool) encBool
       1 0 :=
   of_finite _
 
@@ -222,15 +222,15 @@ attribute [local fun_prop] ComputableInDegree.unary_pred
 /-- The stack of a state. -/
 @[local fun_prop] private lemma stack_deg :
     ComputableInDegree State.stack encState (encList encFrame) 1 1 :=
-  of_unframe fun s => by simp [encState]
+  of_undelimit fun s => by simp [encState]
 
 /-- The register of a state. -/
 @[local fun_prop] private lemma reg_deg : ComputableInDegree State.reg encState encReg 1 1 :=
-  of_dropFrame fun s => by simp [encState]
+  of_dropDelimited fun s => by simp [encState]
 
 /-- The register as a pair, the identity on encoded values. -/
 @[local fun_prop] private lemma toPair_deg :
-    ComputableInDegree Reg.toPair encReg (encPair (encOption encCall) encBool) 1 1 :=
+    ComputableInDegree Reg.toPair encReg (encProd (encOption encCall) encBool) 1 1 :=
   of_eq fun _ => rfl
 
 /-- The fields of a frame, the identity on encoded values. -/
@@ -262,7 +262,7 @@ private lemma fields_deg : ComputableInDegree Frame.fields encFrame encFrameFiel
 /-- A state from its stack and register, the identity on encoded values. -/
 @[local fun_prop] private lemma stateMk_deg :
     ComputableInDegree (fun p : List Frame × Reg => State.mk p.1 p.2)
-      (encPair (encList encFrame) encReg) encState 1 1 :=
+      (encProd (encList encFrame) encReg) encState 1 1 :=
   of_eq fun _ => rfl
 
 /-- A frame from its fields, the identity on encoded values. -/
@@ -336,7 +336,7 @@ private theorem step_eq (edge : List Bool → List Bool → Bool) (w : ℕ) (s :
 
 /-- The step on the states other than calls at level `0`, in linear time. -/
 @[local fun_prop] private lemma restStep_deg :
-    ComputableInDegree (fun r : ℕ × State => restStep r.1 r.2) (encPair encUnary encState)
+    ComputableInDegree (fun r : ℕ × State => restStep r.1 r.2) (encProd encUnary encState)
       encState 1 1 := by
   unfold restStep
   fun_prop (disch := first | apply le_refl | lia)
@@ -358,15 +358,15 @@ theorem length_encFrame (f : Frame) :
     (encFrame f).length =
       2 * f.level + 2 * f.src.length + 2 * f.dst.length + 2 * f.mid.length + 5 := by
   change (encFrameFields f.fields).length = _
-  simp only [Frame.fields, length_encPair, encUnary_apply, encBits_apply, encBool_apply,
+  simp only [Frame.fields, length_encProd, encUnary_apply, encBits_apply, encBool_apply,
     List.length_replicate, List.length_singleton]
   omega
 
 /-- The length of an encoded pending call. -/
 theorem length_encReg_call (i : ℕ) (u v : List Bool) :
     (encReg (.call i u v)).length = 4 * i + 4 * u.length + 2 * v.length + 8 := by
-  change (encPair (encOption encCall) encBool (some (i, u, v), false)).length = _
-  simp only [length_encPair, encOption_some, List.length_cons, encUnary_apply, encBits_apply,
+  change (encProd (encOption encCall) encBool (some (i, u, v), false)).length = _
+  simp only [length_encProd, encOption_some, List.length_cons, encUnary_apply, encBits_apply,
     encBool_apply, List.length_replicate, List.length_nil]
   omega
 
@@ -387,7 +387,7 @@ def roundStep (edge : π → List Bool → List Bool → Bool) (q : (π × ℕ) 
 
 /-- The encoding of the states of the iteration, with the width in unary. -/
 abbrev encRound (encP : π ↪ List Bool) : (π × ℕ) × State ↪ List Bool :=
-  encPair (encPair encP encUnary) encState
+  encProd (encProd encP encUnary) encState
 
 /-- The cost `T` of the edge test, with the parameter `p`, on the endpoints of the pending call, if
 any. -/
@@ -431,10 +431,10 @@ theorem computableInO_roundStep {edge : π → List Bool → List Bool → Bool}
     fun_prop (disch := first | apply le_refl | lia)
   have hends : ComputableInDegree
       (fun q : (π × ℕ) × State => (q.2.args.2.1, q.2.args.2.2)) (encRound encP)
-      (encPair encBits encBits) 1 1 := by
+      (encProd encBits encBits) 1 1 := by
     fun_prop (disch := first | apply le_refl | lia)
   have hkeep : ComputableInDegree (fun q : (π × ℕ) × State => q.1) (encRound encP)
-      (encPair encP encUnary) 1 1 := by
+      (encProd encP encUnary) 1 1 := by
     fun_prop (disch := first | apply le_refl | lia)
   have hstack : ComputableInDegree (fun q : (π × ℕ) × State => q.2.stack) (encRound encP)
       (encList encFrame) 1 1 := by
@@ -448,7 +448,7 @@ theorem computableInO_roundStep {edge : π → List Bool → List Bool → Bool}
   all_goals
     dsimp only
     have hE : (encReg q.2.reg).length ≤ (encRound encP q).length := by
-      have h₁ : (encState q.2).length ≤ (encRound encP q).length := length_le_encPair_right _ _ q
+      have h₁ : (encState q.2).length ≤ (encRound encP q).length := length_le_encProd_right _ _ q
       have := length_encState q.2; omega
   · have hsq : (encRound encP q).length + 1 ≤ ((encRound encP q).length + 1) ^ 2 :=
       Nat.le_self_pow (by decide) _
@@ -476,7 +476,7 @@ theorem roundStep_iterate (edge : π → List Bool → List Bool → Bool) (p : 
   | zero => rfl
   | succ k ih => rw [Function.iterate_succ_apply', ih, Function.iterate_succ_apply']; rfl
 
-/-- The frames of a run from a call at level `d` with words of width `w`: a frame with `n` frames
+/-- The frames of a run from a call at level `d` with words of width `w`: a delimit with `n` frames
 below it is at a level below `d - n`, and its words have width `w`. -/
 def StackOk (w d : ℕ) : List Frame → Prop
   | [] => True
@@ -582,7 +582,7 @@ private theorem length_encRound_le {p : π} {w d : ℕ} {s : State} (h : Invaria
   have := length_encState_le h
   have hw : w + 1 ≤ (d + 1) * (d + w + 1) :=
     (by omega : w + 1 ≤ d + w + 1).trans (Nat.le_mul_of_pos_left _ (by omega))
-  simp only [encRound, length_encPair, encUnary_apply, List.length_replicate, stateBound,
+  simp only [encRound, length_encProd, encUnary_apply, List.length_replicate, stateBound,
     Nat.mul_assoc] at this ⊢
   omega
 
@@ -626,41 +626,41 @@ private theorem foldl_countStep (p n : ℕ) (acc : List Bool) :
 
 /-- The number of rounds, `(w + 2) * (d + 1)` ones in binary, from `w` and `d` in unary. -/
 private theorem steps_inO :
-    ComputableInO (fun t : ℕ × ℕ => steps t.1 t.2) (encPair encUnary encUnary)
+    ComputableInO (fun t : ℕ × ℕ => steps t.1 t.2) (encProd encUnary encUnary)
       encNat (fun t => (t.2 + 2) * ((t.1 + 2) * (t.2 + 1))) fun t => (t.1 + 2) * (t.2 + 1) := by
-  have hpar : ComputableInDegree (fun t : ℕ × ℕ => t.1 + 2) (encPair encUnary encUnary)
+  have hpar : ComputableInDegree (fun t : ℕ × ℕ => t.1 + 2) (encProd encUnary encUnary)
       encUnary 1 1 :=
     (unary_succ.comp (unary_succ.comp (fst encUnary encUnary))).mono
   have hlist : ComputableInDegree (fun t : ℕ × ℕ => List.replicate (t.2 + 1) true)
-      (encPair encUnary encUnary) encBits 1 1 :=
+      (encProd encUnary encUnary) encBits 1 1 :=
     ((unary_succ.comp (snd encUnary encUnary)).mono).of_enc_eq fun _ => rfl
   have hstep : ComputableInDegree
       (fun r : (ℕ × List Bool) × Bool => countStep r.1.1 r.1.2 r.2)
-      (encPair (encPair encUnary encBits) encBool) encBits 1 1 :=
-    (((snd encUnary encBits).comp (fst (encPair encUnary encBits) encBool)).append
-      ((fst encUnary encBits).comp (fst (encPair encUnary encBits) encBool))
+      (encProd (encProd encUnary encBits) encBool) encBits 1 1 :=
+    (((snd encUnary encBits).comp (fst (encProd encUnary encBits) encBool)).append
+      ((fst encUnary encBits).comp (fst (encProd encUnary encBits) encBool))
       (enc₂ := encUnary) fun _ => rfl).mono
   have hacc (t : ℕ × ℕ) (i : ℕ) : (((List.replicate (t.2 + 1) true).take i).foldl
       (countStep (t.1 + 2)) []).length ≤ (t.1 + 2) * (t.2 + 1) := by
     rw [List.take_replicate, foldl_countStep, List.nil_append, List.length_replicate, Nat.mul_comm]
     exact Nat.mul_le_mul_left _ (min_le_right _ _)
   have hRQ (t : ℕ × ℕ) (i : ℕ) (_ : i < (List.replicate (t.2 + 1) true).length) :
-      (encPair (encPair encUnary encBits) encBool
+      (encProd (encProd encUnary encBits) encBool
         ((t.1 + 2, ((List.replicate (t.2 + 1) true).take i).foldl (countStep (t.1 + 2)) []),
           (List.replicate (t.2 + 1) true)[i])).length ≤ 6 * ((t.1 + 2) * (t.2 + 1)) + 4 := by
     have := hacc t i
     have := Nat.le_mul_of_pos_right (t.1 + 2) (by omega : 0 < t.2 + 1)
-    simp only [length_encPair, encUnary_apply, encBits_apply, encBool_apply,
+    simp only [length_encProd, encUnary_apply, encBits_apply, encBool_apply,
       List.length_replicate, List.length_singleton]; omega
   have hfold := ComputableInO.foldlWith (encL := encBits) (encB := encBits)
     hpar.inO_one hlist.inO_one (ComputableInO.const []) hstep.inO_one
     (R := fun t => 6 * ((t.1 + 2) * (t.2 + 1)) + 4) (Q := fun t => 6 * ((t.1 + 2) * (t.2 + 1)) + 4)
     (B := fun t => (t.1 + 2) * (t.2 + 1)) hRQ hRQ (fun t i _ => by simpa using hacc t i)
   refine (hfold.mono 32 (fun t => ?_) fun t => ?_).of_enc_eq fun t => ?_
-  · simp only [length_encPair, encUnary_apply, encBits_apply, List.length_replicate]
+  · simp only [length_encProd, encUnary_apply, encBits_apply, List.length_replicate]
     ring_nf; omega
   · have hK : t.1 + t.2 + 2 ≤ (t.1 + 2) * (t.2 + 1) := by rw [Nat.add_mul, Nat.mul_add]; omega
-    simp only [length_encPair, encUnary_apply, encBits_apply, List.length_replicate]
+    simp only [length_encProd, encUnary_apply, encBits_apply, List.length_replicate]
     generalize (t.1 + 2) * (t.2 + 1) = K at hK ⊢; omega
   · rw [encNat_steps, foldl_countStep, List.nil_append, encBits_apply, Nat.mul_comm]
 
@@ -676,7 +676,7 @@ private lemma init_deg : ComputableInDegree
 /-- The width and the depth, from the arguments, in linear time. -/
 private lemma widthDepth_deg : ComputableInDegree
     (fun t : π × ℕ × ℕ × List Bool × List Bool => (t.2.1, t.2.2.1)) (encArgs encP)
-    (encPair encUnary encUnary) 1 1 := by
+    (encProd encUnary encUnary) 1 1 := by
   fun_prop (disch := first | apply le_refl | lia)
 
 /-- The answer, from a round, in linear time. -/
@@ -821,13 +821,13 @@ theorem exists_polyBounded_space_savitch {γ : Type} {encIn : γ ↪ List Bool}
   -- the stack, the parameter and the edge test are polynomial in the encoded arguments
   set L := fun x => (encArgs encP (par x, width x, depth x, src x, dst x)).length
   have hL (x : γ) : depth x ≤ L x ∧ width x ≤ L x ∧ (encP (par x)).length ≤ L x := by
-    simp only [L, encArgs, length_encPair, encUnary_apply, List.length_replicate]
+    simp only [L, encArgs, length_encProd, encUnary_apply, List.length_replicate]
     omega
   have hE (x : γ) : edgeMax se (par x) (width x) ≤ cs * (5 * L x + 3) ^ ds :=
     listMax_le fun u hu => listMax_le fun v hv => by
       refine (hcs _).trans (Nat.mul_le_mul_left cs (Nat.pow_le_pow_left ?_ ds))
       have := hL x
-      simp only [length_encPair, encBits_apply, mem_enumList.mp hu, mem_enumList.mp hv]
+      simp only [length_encProd, encBits_apply, mem_enumList.mp hu, mem_enumList.mp hv]
       omega
   have hpoly : Cslib.PolynomiallyBounded
       fun n => (n + 1) * (2 * n + 1) + n + cs * (5 * n + 3) ^ ds + 1 := by

@@ -43,7 +43,7 @@ def Frame.equiv : Frame ≃ ℕ × Fin 4 × Bool × Fin 3 where
 
 /-- The encoding of frames. -/
 def encFrame : Frame ↪ List Bool :=
-  encOfEquiv Frame.equiv (encPair encNat (encFinEnum (Fin 4 × Bool × Fin 3)))
+  encOfEquiv Frame.equiv (encProd encNat (encFinEnum (Fin 4 × Bool × Fin 3)))
 
 /-- A mode as an option. -/
 def Mode.equiv : Mode ≃ Option (Bool × Fin 3) where
@@ -77,7 +77,7 @@ theorem Ctl.toTuple_injective : Function.Injective Ctl.toTuple := by
 
 /-- The encoding of tuples of control states. -/
 abbrev encCtlTuple : Fin 7 × ℕ × ℕ × List ℕ ↪ List Bool :=
-  encPair (encFinEnum (Fin 7)) (encPair encNat (encPair encNat (encList encNat)))
+  encProd (encFinEnum (Fin 7)) (encProd encNat (encProd encNat (encList encNat)))
 
 /-- The encoding of control states. -/
 def encCtl : Ctl ↪ List Bool :=
@@ -85,7 +85,7 @@ def encCtl : Ctl ↪ List Bool :=
 
 /-- The encoding of registers. -/
 abbrev encRegs : Regs ↪ List Bool :=
-  encPair (encList encNat) (encPair (encList encNat) (encList encNat))
+  encProd (encList encNat) (encProd (encList encNat) (encList encNat))
 
 /-- The tuples of states. -/
 abbrev Tuple := ((ℕ × ℕ × ℕ) × Regs) × (List Frame × Mode) × (Fin 7 × ℕ × ℕ × List ℕ)
@@ -102,8 +102,8 @@ theorem State.toTuple_injective : Function.Injective State.toTuple := by
 
 /-- The encoding of tuples of states. -/
 abbrev encTuple : Tuple ↪ List Bool :=
-  encPair (encPair (encPair encNat (encPair encNat encNat)) encRegs)
-    (encPair (encPair (encList encFrame) encMode) encCtlTuple)
+  encProd (encProd (encProd encNat (encProd encNat encNat)) encRegs)
+    (encProd (encProd (encList encFrame) encMode) encCtlTuple)
 
 /-- **The encoding of states.** -/
 def encState : State ↪ List Bool :=

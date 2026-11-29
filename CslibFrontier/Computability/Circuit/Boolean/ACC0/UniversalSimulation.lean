@@ -110,7 +110,7 @@ private def decOp : Decoder encOp where
       simp only [encOp, Function.Embedding.coeFn_mk, toNat_opOfNat]).exists_degree
 
 /-- Total polynomial-time decoder for `(gates, outputWire)` pairs. -/
-private def decGatesOutput : Decoder (encPair (encList encGate) encNat) :=
+private def decGatesOutput : Decoder (encProd (encList encGate) encNat) :=
   Decoder.pair (Decoder.list (Decoder.pair decOp (Decoder.list Decoder.nat))) Decoder.nat
 
 /-! ### The `CircuitEval` language in `P` -/
@@ -119,14 +119,14 @@ private def decGatesOutput : Decoder (encPair (encList encGate) encNat) :=
 number. Appending `List.ofFn x` yields a word of length `(evalPrefix C).length + n` whose
 membership in `circuitEvalLanguage` equals `C.eval interpretation x 0`. -/
 @[expose] def evalPrefix {n : ℕ} (C : Circuit signature n 1) : List Bool :=
-  frame (encPair (encList encGate) encNat (C.code.1, (C.outputs 0).toNat))
+  delimit (encProd (encList encGate) encNat (C.code.1, (C.outputs 0).toNat))
 
-/-- Total polynomial-time evaluator of a word `frame (enc (gates, o)) ++ x`. -/
+/-- Total polynomial-time evaluator of a word `delimit (enc (gates, o)) ++ x`. -/
 private def evalCircuitWord (w : List Bool) : Bool :=
-  let go := decGatesOutput.decode (unframe w)
-  evalOutput (dropFrame w) go.1 go.2
+  let go := decGatesOutput.decode (undelimit w)
+  evalOutput (dropDelimited w) go.1 go.2
 
-/-- The De Morgan circuit-evaluation language on words `frame (enc (gates, o)) ++ x`. -/
+/-- The De Morgan circuit-evaluation language on words `delimit (enc (gates, o)) ++ x`. -/
 def circuitEvalLanguage : Language Bool :=
   {w | evalCircuitWord w = true}
 
@@ -143,7 +143,7 @@ theorem mem_circuitEvalLanguage_evalPrefix {n : ℕ} (C : Circuit signature n 1)
     (x : BitString n) :
     evalPrefix C ++ List.ofFn x ∈ circuitEvalLanguage ↔ C.eval interpretation x 0 = true := by
   change evalCircuitWord (evalPrefix C ++ List.ofFn x) = true ↔ _
-  rw [evalCircuitWord, evalPrefix, unframe_frame_append, dropFrame_frame_append,
+  rw [evalCircuitWord, evalPrefix, undelimit_delimit_append, dropDelimited_delimit_append,
     decGatesOutput.decode_enc, ← C.eval_eq_evalOutput x 0]
 
 /-! ### Tight `O((T + 1) log(n + T + 2))` prefix length bound -/
@@ -166,13 +166,13 @@ theorem length_evalPrefix_le {n : ℕ} (C : Circuit signature n 1) :
   have hgates : (encList encGate C.code.1).length ≤ C.size * (23 + 8 * L) :=
     length_encList_encGate_le C hwire
   have hout : (encNat (C.outputs 0).toNat).length ≤ L := hwire (C.outputs 0)
-  have hpair : (encPair (encList encGate) encNat (C.code.1, (C.outputs 0).toNat)).length ≤
+  have hpair : (encProd (encList encGate) encNat (C.code.1, (C.outputs 0).toNat)).length ≤
       2 * (C.size * (23 + 8 * L)) + 1 + L := by
-    rw [length_encPair]
+    rw [length_encProd]
     dsimp only
     omega
   have hframe : (evalPrefix C).length ≤ 4 * (C.size * (23 + 8 * L)) + 3 + 2 * L := by
-    rw [evalPrefix, length_frame]
+    rw [evalPrefix, length_delimit]
     omega
   have h23 : 23 + 8 * L ≤ 31 * L := by omega
   have hC1 : C.size * (23 + 8 * L) ≤ C.size * (31 * L) := Nat.mul_le_mul_left _ h23

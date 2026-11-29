@@ -1148,13 +1148,13 @@ theorem _root_.Turing.MultiTapeTM.ComputableInPolyTime.exists_wordRAM {f : α �
 the value itself. -/
 theorem _root_.Turing.MultiTapeTM.ComputableInPolyTime.exists_wordRAM_nat {f : α → ℕ}
     {encIn : α ↪ List Bool}
-    (h : Turing.MultiTapeTM.ComputableInPolyTime f encIn Turing.MultiTapeTM.encNat) :
+    (h : Turing.MultiTapeTM.ComputableInPolyTime f encIn Cslib.Encoding.encNat) :
     ∃ (r : ℕ) (p : Program .additive r) (T W : ℕ → ℕ), PolynomiallyBounded T ∧
       PolynomiallyBounded W ∧ p.ComputesInTime (fun _ a => (encIn a).map Bool.toNat)
         (fun a _ => T (encIn a).length) (fun a w => W (encIn a).length ≤ w) f := by
   obtain ⟨r, p, T, W, hT, hW, hp⟩ := h.exists_wordRAM
-  have hf : (fun a => BitString.lsbValue (Turing.MultiTapeTM.encNat (f a))) = f :=
-    funext fun a => by rw [Turing.MultiTapeTM.encNat_apply, BitString.lsbValue_bits]
+  have hf : (fun a => BitString.lsbValue (Cslib.Encoding.encNat (f a))) = f :=
+    funext fun a => by rw [Cslib.Encoding.encNat_apply, BitString.lsbValue_bits]
   exact ⟨r, p, T, W, hT, hW, hf ▸ hp⟩
 
 end PolyTime

@@ -14,7 +14,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.P
 
 Mathlib's pairing function `Nat.pair a b` is `b * b + a` when `a < b` and `a * a + a + b`
 otherwise. It is therefore a case distinction between binary sums and products, and is computable
-in polynomial time on the binary encoding `Turing.MultiTapeTM.encNat`. The unary version is
+in polynomial time on the binary encoding `Cslib.Encoding.encNat`. The unary version is
 `Turing.MultiTapeTM.ComputableInPolyTime.unary_pair`.
 
 ## Main results
@@ -32,7 +32,7 @@ namespace Turing.MultiTapeTM.ComputableInPolyTime
 /-- The natural-number pairing function `Nat.pair`, with both arguments and the result in binary.
 -/
 theorem binary_pair :
-    ComputableInPolyTime (fun p : ℕ × ℕ => Nat.pair p.1 p.2) (encPair encNat encNat) encNat := by
+    ComputableInPolyTime (fun p : ℕ × ℕ => Nat.pair p.1 p.2) (encProd encNat encNat) encNat := by
   have hfst := fst encNat encNat
   have hsnd := snd encNat encNat
   have h : (fun p : ℕ × ℕ => Nat.pair p.1 p.2) = fun p =>

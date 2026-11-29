@@ -386,9 +386,9 @@ theorem IPGame.computableInPolyTime_repeatVerifierMsg {enc : α ↪ List Bool}
     ((ComputableInPolyTime.fst _ _).comp (.snd _ _)).comp (.snd _ _)
   have hp : ComputableInPolyTime (fun x : α × List Bool × ℕ × List Bool => x.2.2.2) E encBits :=
     ((ComputableInPolyTime.snd _ _).comp (.snd _ _)).comp (.snd _ _)
-  have hx1 : ComputableInPolyTime (fun y : (α × List Bool × ℕ × List Bool) × ℕ => y.1) (encPair E
+  have hx1 : ComputableInPolyTime (fun y : (α × List Bool × ℕ × List Bool) × ℕ => y.1) (encProd E
       encUnary) E := .fst _ _
-  have hi : ComputableInPolyTime (fun y : (α × List Bool × ℕ × List Bool) × ℕ => y.2) (encPair E
+  have hi : ComputableInPolyTime (fun y : (α × List Bool × ℕ × List Bool) × ℕ => y.2) (encProd E
       encUnary) encUnary := .snd _ _
   have hlen := computableInPolyTime_moveLength G (hn.comp hx1) (hj.comp hx1)
   have hcopy := computableInPolyTime_copyTranscript_take G (hn.comp hx1) (ht.comp hx1) hi
@@ -421,9 +421,9 @@ theorem IPGame.computableInPolyTime_repeatVerifierDec {enc : α ↪ List Bool}
     (ComputableInPolyTime.fst _ _).comp (.snd _ _)
   have hw : ComputableInPolyTime (fun x : α × List Bool × List Bool => x.2.2) E encBits :=
     (ComputableInPolyTime.snd _ _).comp (.snd _ _)
-  have hx1 : ComputableInPolyTime (fun y : (α × List Bool × List Bool) × ℕ => y.1) (encPair E
+  have hx1 : ComputableInPolyTime (fun y : (α × List Bool × List Bool) × ℕ => y.1) (encProd E
       encUnary) E := .fst _ _
-  have hi : ComputableInPolyTime (fun y : (α × List Bool × List Bool) × ℕ => y.2) (encPair E
+  have hi : ComputableInPolyTime (fun y : (α × List Bool × List Bool) × ℕ => y.2) (encProd E
       encUnary) encUnary := .snd _ _
   have hcopy := AMGame.computableInPolyTime_copyTranscript (G.map fun x => (x.1.toAM, x.2))
     (hn.comp hx1) (ht.comp hx1) hi (hw.comp hx1)

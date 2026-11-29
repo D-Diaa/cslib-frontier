@@ -48,7 +48,7 @@ abbrev encMasks := encList (encList encBool)
 @[expose] def encOpcode : Opcode ↪ List Bool := encFinEnum Opcode
 
 /-- Encode instruction lists using unary offsets and fixed fragment tags. -/
-@[expose] def encProgram : Program ↪ List Bool := encList (encPair encUnary encOpcode)
+@[expose] def encProgram : Program ↪ List Bool := encList (encProd encUnary encOpcode)
 
 /-- Emit instructions for the normalized source's quantifiers and literal masks. -/
 @[expose]
@@ -66,7 +66,7 @@ theorem computableInPolyTime_collect {α : Type} {input : α ↪ List Bool}
   fun_prop
 
 private abbrev encScan :=
-  encPair encUnary (encPair encUnary (encPair (encList encBool) encBool))
+  encProd encUnary (encProd encUnary (encProd (encList encBool) encBool))
 
 private theorem computableInPolyTime_seen {α : Type} {input : α ↪ List Bool}
     {m : α → List Bool} {i : α → ℕ} {seen : α → Bool}
@@ -93,14 +93,14 @@ private theorem computableInPolyTime_scanData :
   have hi := ComputableInPolyTime.snd encScan encUnary
   have ha : ComputableInPolyTime
       (fun p : (ℕ × ℕ × List Bool × Bool) × ℕ => p.1.1 + p.2)
-      (encPair encScan encUnary) encUnary := by unfold encScan; fun_prop
+      (encProd encScan encUnary) encUnary := by unfold encScan; fun_prop
   have hb := ComputableInPolyTime.listGetDWithInput (hm.comp hp) hi false
   have hc := computableInPolyTime_collect ha
     (computableInPolyTime_seen (hm.comp hp) hi (hs.comp hp)) hb
   have hr : ComputableInPolyTime (fun p : ℕ × ℕ × List Bool × Bool => List.range p.2.1)
       encScan (encList encUnary) := by fun_prop
   have hf := ComputableInPolyTime.flatMapWithInput
-    (encB := encPair encUnary encOpcode)
+    (encB := encProd encUnary encOpcode)
     (f := fun p i => collect (p.1 + i) (p.2.2.2 || (p.2.2.1.take i).any id)
       (p.2.2.1.getD i false)) hr hc
   have he := computableInPolyTime_seen hm hn hs
@@ -122,12 +122,12 @@ theorem computableInPolyTime_scan {α : Type} {input : α ↪ List Bool}
   computableInPolyTime_scanData.comp (hk.prod (hn.prod (hm.prod hs)))
 
 private abbrev encNetwork : (ℕ × ℕ × List (List Bool)) ↪ List Bool :=
-  encPair encUnary (encPair encUnary encMasks)
+  encProd encUnary (encProd encUnary encMasks)
 
 private theorem computableInPolyTime_conjoinRow :
     ComputableInPolyTime (fun p : (ℕ × ℕ × List (List Bool)) × List Bool =>
       scan p.1.1 p.1.2.1 p.2 false ++ [(p.1.1 + p.1.2.1, Opcode.conj)])
-      (encPair encNetwork (encList encBool)) encProgram := by
+      (encProd encNetwork (encList encBool)) encProgram := by
   unfold encNetwork encProgram
   fun_prop
 
@@ -177,7 +177,7 @@ theorem computableInPolyTime_network {α : Type} {input : α ↪ List Bool}
 @[fun_prop]
 theorem computableInPolyTime_chain :
     ComputableInPolyTime (fun p : ℕ × List Quantifier => chain p.1 p.2)
-      (encPair encUnary (encList Source.encQuantifier)) encProgram := by
+      (encProd encUnary (encList Source.encQuantifier)) encProgram := by
   have htag : ComputableInPolyTime (fun q : Quantifier =>
       match q with | .ex => Opcode.ex | .all => Opcode.all)
       Source.encQuantifier encOpcode := by
@@ -186,10 +186,10 @@ theorem computableInPolyTime_chain :
       (by intro a b h; cases a <;> cases b <;> simp_all)
     exact ComputableInPolyTime.of_finite _
   have hc :=
-    ((ComputableInPolyTime.fst (encPair encUnary (encList Source.encQuantifier))
+    ((ComputableInPolyTime.fst (encProd encUnary (encList Source.encQuantifier))
       Source.encQuantifier).fst').prod
       (htag.comp (ComputableInPolyTime.snd
-        (encPair encUnary (encList Source.encQuantifier)) Source.encQuantifier))
+        (encProd encUnary (encList Source.encQuantifier)) Source.encQuantifier))
   exact ComputableInPolyTime.mapWithInput (ComputableInPolyTime.snd _ _) hc
 
 private theorem computableInPolyTime_terminalData :

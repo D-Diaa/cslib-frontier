@@ -169,7 +169,7 @@ theorem exists_NP_not_isBigO_formulaSize_of_approxMCSP_poly_hard
       (∀ T : BitString (2 ^ n), List.ofFn T ∈ ApproxMCSP.noSet s₂ k →
         F.eval interpretation T = false) →
       ((2 ^ n : ℕ) : ℝ) ^ (1 + ε) < (F.leafSize : ℝ)) :
-    ∃ L : Language Bool, (L : Set (List Bool)) ∈ Complexity.NP Turing.MultiTapeTM.encBits ∧
+    ∃ L : Language Bool, (L : Set (List Bool)) ∈ Complexity.NP Cslib.Encoding.encBits ∧
       ∃ δ : ℝ, 0 < δ ∧ ¬ ((fun m => (formulaSize (L.slice m) : ℝ))
         =O[atTop] (fun m => (2 : ℝ) ^ ((m : ℝ) ^ δ))) := by
   obtain ⟨δ, hδ, hhardδ⟩ := exists_pos_not_isBigO_formulaSize_of_approxMCSP_hard

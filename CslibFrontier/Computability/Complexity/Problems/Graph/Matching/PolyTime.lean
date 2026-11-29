@@ -49,7 +49,7 @@ attribute [local fun_prop] CSP.computableInPolyTime_tableExactlyOne
 /-- The nonempty choice scope is built in polynomial time, retaining binary names. -/
 theorem computableInPolyTime_matchingScope :
     ComputableInPolyTime (fun p : Graph × ℕ => p.1.matchingScope p.2)
-      (encPair encGraph encNat) (encList encNat) := by
+      (encProd encGraph encNat) (encList encNat) := by
   unfold matchingScope incident
   fun_prop
 
@@ -68,13 +68,13 @@ theorem computableInPolyTime_matchingInstance :
   have hchoice : ComputableInPolyTime
       (fun p : Graph × ℕ => Constraint.mk
         (CSP.Table.exactlyOne (p.1.matchingScope p.2)) (p.1.matchingScope p.2))
-      (encPair encGraph encNat) (encConstraint CSP.encTable encNat) :=
+      (encProd encGraph encNat) (encConstraint CSP.encTable encNat) :=
     encConstraint_mk_polyTime
       (CSP.computableInPolyTime_tableExactlyOne.comp computableInPolyTime_matchingScope)
       computableInPolyTime_matchingScope
   have hpin : ComputableInPolyTime
       (fun p : Graph × ℕ => Constraint.mk (CSP.Table.pinTable false) [2 * p.2 + 1])
-      (encPair encGraph encNat) (encConstraint CSP.encTable encNat) :=
+      (encProd encGraph encNat) (encConstraint CSP.encTable encNat) :=
     encConstraint_mk_polyTime (ComputableInPolyTime.const _) (by fun_prop)
   unfold matchingInstance
   exact ComputableInPolyTime.listAppend'
@@ -87,7 +87,7 @@ attribute [local fun_prop] computableInPolyTime_matchingInstance
 theorem computableInPolyTime_selectedBit :
     ComputableInPolyTime (fun p : (CSP CSP.Table ℕ × List Bool) × ℕ =>
       selectedBit p.1.1 p.1.2 p.2)
-      (encPair CSP.EdgeAugmenting.encBuffer encNat) encBool := by
+      (encProd CSP.EdgeAugmenting.encBuffer encNat) encBool := by
   unfold selectedBit
   fun_prop
 
@@ -99,12 +99,12 @@ theorem computableInPolyTime_matchingPositions :
       encMatchingBuffer (encList encNat) := by
   unfold matchingPositions encMatchingBuffer
   have hr : ComputableInPolyTime (fun p : Graph × List Bool => List.range p.1.edgeList.length)
-      (encPair encGraph (encList encBool)) (encList encUnary) := by fun_prop
+      (encProd encGraph (encList encBool)) (encList encUnary) := by fun_prop
   have hb := hr.reencodeList ComputableInPolyTime.unary_to_binary
   apply ComputableInPolyTime.filterWithInput hb
   have hbody : ComputableInPolyTime
       (fun p : (Graph × List Bool) × ℕ => ((p.1.1.matchingInstance, p.1.2), 2 * p.2))
-      (encPair encMatchingBuffer encNat) (encPair CSP.EdgeAugmenting.encBuffer encNat) := by
+      (encProd encMatchingBuffer encNat) (encProd CSP.EdgeAugmenting.encBuffer encNat) := by
     fun_prop
   exact computableInPolyTime_selectedBit.comp hbody
 
@@ -113,7 +113,7 @@ attribute [local fun_prop] computableInPolyTime_matchingPositions
 /-- Converting positions to actual original endpoint pairs is native polynomial-time. -/
 theorem computableInPolyTime_edgesAtPositions :
     ComputableInPolyTime (fun p : Graph × List ℕ => p.1.edgesAtPositions p.2)
-      (encPair encGraph (encList encNat)) encMatching := by
+      (encProd encGraph (encList encNat)) encMatching := by
   unfold edgesAtPositions encMatching
   apply ComputableInPolyTime.mapWithInput (ComputableInPolyTime.snd _ _)
   apply ComputableInPolyTime.listGetD_binary (encL := encMatching) (0, 0)
@@ -135,7 +135,7 @@ theorem computableInPolyTime_maximumMatching :
 /-- Checking full vertex coverage scans the actual lists of vertices and selected edges. -/
 theorem computableInPolyTime_coversVertices :
     ComputableInPolyTime (fun p : Graph × List (ℕ × ℕ) => p.1.coversVertices p.2)
-      (encPair encGraph encMatching) encBool := by
+      (encProd encGraph encMatching) encBool := by
   unfold coversVertices incident encMatching
   fun_prop
 

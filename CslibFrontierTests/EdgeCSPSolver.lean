@@ -26,7 +26,7 @@ private def starTable : Table :=
 
 -- Every model test is an ordinary native machine certificate on the complete raw encoding.
 example : Turing.MultiTapeTM.ComputableInPolyTime checkModel
-    (encCSP encTable Turing.MultiTapeTM.encNat) Turing.MultiTapeTM.encBool := by fun_prop
+    (encCSP encTable Cslib.Encoding.encNat) Cslib.Encoding.encBool := by fun_prop
 
 example : Program.decideSAT [] = true := by decide
 example : Program.optimize [] = some [] := by decide
@@ -152,15 +152,15 @@ example : Program.safeImprove ⟨[⟨⟨2 ^ 250, [[]]⟩, []⟩], []⟩ = none :
 example : Program.safeImprove ⟨[], []⟩ = none := by decide
 
 -- Complete ordinary native certificates have no input-validity runtime premise.
-example : evenEdgeSAT ∈ Cslib.Complexity.P (encCSP encTable Turing.MultiTapeTM.encNat) :=
+example : evenEdgeSAT ∈ Cslib.Complexity.P (encCSP encTable Cslib.Encoding.encNat) :=
   evenEdgeSAT_mem_P
 example : Turing.MultiTapeTM.ComputableInPolyTime EdgeSolver.optimize
-    (encCSP encTable Turing.MultiTapeTM.encNat)
-    (Turing.MultiTapeTM.encOption (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encBool)) :=
+    (encCSP encTable Cslib.Encoding.encNat)
+    (Turing.MultiTapeTM.encOption (Cslib.Encoding.encList Cslib.Encoding.encBool)) :=
   EdgeSolver.computableInPolyTime_optimize
 example : Turing.MultiTapeTM.ComputableInPolyTime EdgeSolver.solve
-    (encCSP encTable Turing.MultiTapeTM.encNat)
-    (Turing.MultiTapeTM.encOption (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encBool)) :=
+    (encCSP encTable Cslib.Encoding.encNat)
+    (Turing.MultiTapeTM.encOption (Cslib.Encoding.encList Cslib.Encoding.encBool)) :=
   EdgeSolver.computableInPolyTime_solve
 example (F : CSP Table ℕ) : decideSAT F = true ↔ F ∈ evenEdgeSAT := decideSAT_eq_true_full F
 

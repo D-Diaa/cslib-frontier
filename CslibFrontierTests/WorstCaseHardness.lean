@@ -103,7 +103,7 @@ disperser) is in `E`. -/
 example (M : ℕ) : (encodedLanguage
     {x : List Bool | AffineDisperser.explicitDisperser x.length
       (BitString.ofList x.length x) = true} M : Set (List Bool)) ∈
-    Complexity.E Turing.MultiTapeTM.encBits :=
+    Complexity.E Cslib.Encoding.encBits :=
   HardnessEncoding.encodedLanguage_mem_E
     (Complexity.P_subset_E AffineDisperser.setOf_explicitDisperser_mem_P) M
 

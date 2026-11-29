@@ -56,7 +56,7 @@ theorem val_ctx (β : List ℕ) :
 -- One native machine computes the native entry.
 noncomputable example : Cslib.GenericRAM.NativeCertificate
     (fun q : PacketCtx × (List (ℕ × Bool) × List ℕ) => packetEntryNative q.1 q.2.1 q.2.2)
-    encEntryInput (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encNat) :=
+    encEntryInput (Cslib.Encoding.encList Cslib.Encoding.encNat) :=
   entryCertificate
 
 /-- The descriptor of the tiny packet vertex: a row port in slot `0`, then a column port in slot

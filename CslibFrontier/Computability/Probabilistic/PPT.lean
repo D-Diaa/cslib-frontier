@@ -97,11 +97,11 @@ theorem IsPPTOn.length_le (h : IsPPTOn input output program) :
 
 /-- A program returning its declared encoding has the same machine-level contract. -/
 theorem isPPTOn_iff_encoded : IsPPTOn input output program ↔
-    IsPPTOn input Turing.MultiTapeTM.encBits (fun a => output <$> program a) := by
+    IsPPTOn input Cslib.Encoding.encBits (fun a => output <$> program a) := by
   have hmap (a : α) : ProbComp.eval (output <$> program a) =
       (ProbComp.eval (program a)).map output := by
     rw [ProbComp.eval_map]
-  simp only [IsPPTOn, hmap, Turing.MultiTapeTM.encBits, Function.Embedding.coe_refl, PMF.map_id]
+  simp only [IsPPTOn, hmap, Turing.MultiTapeTM.coe_encBits, PMF.map_id]
 
 end Cslib.Probability
 

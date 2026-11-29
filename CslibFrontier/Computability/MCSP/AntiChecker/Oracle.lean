@@ -104,7 +104,7 @@ threshold in unary, followed by the framed list of its samples, each the framed 
 followed by its label. -/
 enc_structure encQuery : Query where
   arity : encUnary, size : encUnary, power : encUnary, threshold : encUnary,
-  samples : (encList (encPair encBits encBool))
+  samples : (encList (encProd encBits encBool))
 
 /-- The query with unary parameters `n`, `s`, `ℓ`, `u` and the labelled samples `P` of a function
 on `n` inputs. -/
@@ -120,8 +120,8 @@ theorem length_encQuery (q : Query) :
       2 * (2 * (encBits p.1).length + 1 + (encBool p.2).length) + 1 = 4 * p.1.length + 5 := by
     simp only [encBits_apply, encBool_apply, List.length_singleton]
     ring
-  simp only [encQuery_apply, encQueryFields, length_encPair, encUnary_apply,
-    List.length_replicate, length_encList, h]
+  simp only [encQuery_apply, encQueryFields, length_encProd, encUnary_apply,
+    List.length_replicate, length_encList_eq_sum_map, h]
   ring
 
 /-- **The length of a greedy query**: `2 (n + s + ℓ + u) + 4 + t (4 n + 5)` for `t` samples of a

@@ -814,7 +814,7 @@ variable {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
 /-- The fields of a state of the recursion, as pairs. -/
 private theorem stateFields_inSpace :
     ComputableInSpace (fun st : Savitch.State => (st.stack, st.reg.toPair)) encState
-      (encPair (encList encFrame) (encPair (encOption encCall) encBool))
+      (encProd (encList encFrame) (encProd (encOption encCall) encBool))
       fun st => (encState st).length :=
   of_inO (ComputableInO.of_eq fun _ => rfl)
 
@@ -825,7 +825,7 @@ private theorem budget_stack {st : α → Savitch.State} (h : ComputableInSpace 
 
 /-- The register as a pair, within a budget. -/
 private theorem budget_reg {st : α → Savitch.State} (h : ComputableInSpace st enc encState S) :
-    ComputableInSpace (fun a => (st a).reg.toPair) enc (encPair (encOption encCall) encBool) S :=
+    ComputableInSpace (fun a => (st a).reg.toPair) enc (encProd (encOption encCall) encBool) S :=
   (budget_comp_linear stateFields_inSpace h).snd'
 
 /-- The value of the source of the pending call, within a budget. -/
@@ -861,7 +861,7 @@ theorem halted_inSpace :
     (show ComputableInSpace
       (fun s : Runtime => (s.started, s.round.setup.params.overflowMode,
         returned s.round.recursion)) encRuntime
-      (encPair encBool (encPair encBool encBool)) (fun s => (encRuntime s).length)
+      (encProd encBool (encProd encBool encBool)) (fun s => (encRuntime s).length)
       from by space)).of_enc_eq fun _ => rfl
 
 /-- The restart test, in space linear in the state. -/
@@ -870,7 +870,7 @@ theorem restarts_inSpace :
   exact (budget_finite (fun p : Bool × Bool => p.1 && p.2)
     (show ComputableInSpace
       (fun s : Runtime => (s.round.setup.params.overflowMode, returned s.round.recursion))
-      encRuntime (encPair encBool encBool) (fun s => (encRuntime s).length)
+      encRuntime (encProd encBool encBool) (fun s => (encRuntime s).length)
       from by space)).of_enc_eq fun _ => rfl
 
 /-- The answer, in space linear in the state. -/
@@ -882,10 +882,10 @@ theorem finish_inSpace :
 /-- The edge test of the graph on words, in linear space. -/
 private theorem paramEdge_inSpace : ComputableInSpace
     (fun q : EdgeParams × List Bool × List Bool => paramEdge ntm q.1 q.2.1 q.2.2)
-    (encPair encEdgeParams (encPair encBits encBits)) encBool
-    fun q => (encPair encEdgeParams (encPair encBits encBits) q).length := by
-  have hp := fst encEdgeParams (encPair encBits encBits)
-  have huv := snd encEdgeParams (encPair encBits encBits)
+    (encProd encEdgeParams (encProd encBits encBits)) encBool
+    fun q => (encProd encEdgeParams (encProd encBits encBits) q).length := by
+  have hp := fst encEdgeParams (encProd encBits encBits)
+  have huv := snd encEdgeParams (encProd encBits encBits)
   have hmode := encEdgeParams_overflowMode_budget hp
   have hB := encEdgeParams_radix_budget hp
   have hn := encEdgeParams_inputLength_budget hp
@@ -895,7 +895,7 @@ private theorem paramEdge_inSpace : ComputableInSpace
   have hvalU := budget_comp_linear (of_inO ComputableInO.bitsToNat) hu
   have hvalV := budget_comp_linear (of_inO ComputableInO.bitsToNat) hv
   have hin : (fun q : EdgeParams × List Bool × List Bool =>
-      (encPair encEdgeParams (encPair encBits encBits) q).length) ≼ _ := .refl _
+      (encProd encEdgeParams (encProd encBits encBits) q).length) ≼ _ := .refl _
   have he := edgeWithSymbol_budget ntm hB hn hvalU hvalV hsym
   have ho := overflow_budget ntm hB hn hvalU hsym
   have hb := bad_budget (k := k) (State := State) hB hn hvalU
@@ -918,7 +918,7 @@ private theorem roundStep_inSpace :
   · have hreg := length_encReg_call i u v
     have hst := length_encState q.2
     rw [h, hreg] at hst
-    simp only [Reg.edgeCost, encRound, length_encPair, encBits_apply] at hst ⊢
+    simp only [Reg.edgeCost, encRound, length_encProd, encBits_apply] at hst ⊢
     omega
   · simp only [Reg.edgeCost]
     omega
@@ -964,8 +964,8 @@ attribute [local fun_prop] initRound_budget startRadix_budget
 
 /-- A step of the machine, in space linear in the state and the bit read. -/
 theorem next_inSpace : ComputableInSpace (next ntm)
-    (encPair encRuntime (encOption encBool)) encRuntime
-    fun p => (encPair encRuntime (encOption encBool) p).length := by
+    (encProd encRuntime (encOption encBool)) encRuntime
+    fun p => (encProd encRuntime (encOption encBool) p).length := by
   have hstep := roundStep_inSpace ntm
   have hrestart := restarts_inSpace
   have hconvert : ComputableInSpace SimulationRound.ofRound (encRound encEdgeParams)

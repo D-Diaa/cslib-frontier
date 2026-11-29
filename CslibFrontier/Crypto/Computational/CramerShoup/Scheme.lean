@@ -179,7 +179,7 @@ open Probability Turing.MultiTapeTM
 (1CCA with associated data, [BonehShoup2023], Section 12.7, Definition 12.7, printed
 pp. 501–502) over message space `Msg` and associated-data space `AD`.
 Both stages have access to the single-channel decryption oracle (`Operation = Unit`), where each
-decryption query is a framed pair `encPair encBits encBits (ct, ad)`. -/
+decryption query is a framed pair `encProd encBits encBits (ct, ad)`. -/
 structure ADCCA2AdversaryOf (Msg AD : Type) where
   /-- Phase 1: given the unary security parameter `n` and encoded public key `pk`, make decryption
   queries, choose two challenge messages `(m₀, m₁) : Msg × Msg` together with challenge associated
@@ -195,9 +195,9 @@ structure ADCCA2AdversaryOf.IsPPT {Msg AD : Type} (encMsg : Msg ↪ List Bool)
     (encAD : AD ↪ List Bool) (adversary : ADCCA2AdversaryOf Msg AD) : Prop where
   /-- Phase 1 message and associated-data selection is uniform strict oracle PPT on `(n, pk)`. -/
   choose : IsOraclePPT (Operation := Unit)
-    (encPair (encPair (encPair encMsg encMsg) encAD) encBits) adversary.choose
+    (encProd (encProd (encProd encMsg encMsg) encAD) encBits) adversary.choose
   /-- Phase 2 guessing is uniform strict oracle PPT on `(n, state, ct)`. -/
-  guess : IsOraclePPTOn (Operation := Unit) (encPair encUnary (encPair encBits encBits)) encBool
+  guess : IsOraclePPTOn (Operation := Unit) (encProd encUnary (encProd encBits encBits)) encBool
     (fun ⟨n, state, ct⟩ => adversary.guess n state ct)
 
 /-- Challenge header `((m₀, m₁), ad)` of an `ADCCA2AdversaryOf` choice `(((m₀, m₁), ad), state)`. -/
@@ -363,7 +363,7 @@ theorem ADCCA2AdversaryOf.IsPPT.query_bounds {Msg AD : Type} {encMsg : Msg ↪ L
   obtain ⟨cs, ds, hlen⟩ := hA.choose.on.length_le
   refine ⟨c₁, d₁, c₂ * 4 ^ d₂, d₂, cs * 2 ^ ds, ds, fun n pk => (hchoose n pk).1,
     fun n state ct => ?_, fun n pk State oracle s s' choice hmem => ?_⟩
-  · have hsize : (encPair encUnary (encPair encBits encBits) (n, state, ct)).length + 1 ≤
+  · have hsize : (encProd encUnary (encProd encBits encBits) (n, state, ct)).length + 1 ≤
         4 * (n + state.length + ct.length + 2) := by
       enc_len
     have hpoly := Nat.mul_le_mul_left c₂ (Nat.pow_le_pow_left hsize d₂)
@@ -371,9 +371,9 @@ theorem ADCCA2AdversaryOf.IsPPT.query_bounds {Msg AD : Type} {encMsg : Msg ↪ L
     exact (hguess (n, state, ct)).1.mono hpoly
   · have hbound := hlen (n, pk) State oracle s s' choice hmem
     have hstate : choice.2.length ≤
-        (encPair (encPair (encPair encMsg encMsg) encAD) encBits choice).length := by
+        (encProd (encProd (encProd encMsg encMsg) encAD) encBits choice).length := by
       enc_len
-    have hsize : (encPair encUnary encBits (n, pk)).length + 1 ≤
+    have hsize : (encProd encUnary encBits (n, pk)).length + 1 ≤
         2 * (n + pk.length + 2) := by
       enc_len
     have hpoly := Nat.mul_le_mul_left cs (Nat.pow_le_pow_left hsize ds)
@@ -409,8 +409,8 @@ theorem CCA2AdversaryOf.IsPPT.toADUnit {Msg : Type} {encMsg : Msg ↪ List Bool}
     {adversary : CCA2AdversaryOf Msg} (hA : adversary.IsPPT encMsg) :
     adversary.toADUnit.IsPPT encMsg (encFinEnum Unit) where
   choose := (hA.choose.on.map
-    (((ComputableInPolyTime.fst (encPair encMsg encMsg) encBits).prod (.const ())).prod
-      (ComputableInPolyTime.snd (encPair encMsg encMsg) encBits))).isOraclePPT
+    (((ComputableInPolyTime.fst (encProd encMsg encMsg) encBits).prod (.const ())).prod
+      (ComputableInPolyTime.snd (encProd encMsg encMsg) encBits))).isOraclePPT
   guess := hA.guess
 
 /-- `CCA2AdversaryOf.toADUnit` preserves per-stage decryption-query bounds. -/
@@ -424,29 +424,29 @@ theorem CCA2AdversaryOf.IsQueryBounded.toADUnit {Msg : Type} {adversary : CCA2Ad
    hQ.2⟩
 
 /-- Phase 1 decryption oracle with associated data ([BonehShoup2023], Section 12.7,
-Definition 12.7, printed pp. 501–502): unpack `request.2` into ciphertext `unframe request.2` and
-associated data `dropFrame request.2`, and reply with
-`encOption encOut (decrypt n sk (unframe request.2) (dropFrame request.2))`. -/
+Definition 12.7, printed pp. 501–502): unpack `request.2` into ciphertext `undelimit request.2` and
+associated data `dropDelimited request.2`, and reply with
+`encOption encOut (decrypt n sk (undelimit request.2) (dropDelimited request.2))`. -/
 def cca2ADPhase1Oracle {Out : Type} (encOut : Out ↪ List Bool)
     (decrypt : ℕ → List Bool → List Bool → List Bool → Option Out)
     (n : ℕ) (sk : List Bool) (request : Unit × List Bool) :
     StateT Unit ProbComp (List Bool) :=
-  fun s => pure (encOption encOut (decrypt n sk (unframe request.2) (dropFrame request.2)), s)
+  fun s => pure (encOption encOut (decrypt n sk (undelimit request.2) (dropDelimited request.2)), s)
 
 /-- Phase 2 decryption oracle with associated data ([BonehShoup2023], Section 12.7,
-Definition 12.7, printed pp. 501–502): unpack `request.2` into `(unframe request.2,
-dropFrame request.2)`, reject the challenge pair `(ct, ad)` with `[]` (`encOption encOut none`),
+Definition 12.7, printed pp. 501–502): unpack `request.2` into `(undelimit request.2,
+dropDelimited request.2)`, reject the challenge pair `(ct, ad)` with `[]` (`encOption encOut none`),
 and answer all other queries with
-`encOption encOut (decrypt n sk (unframe request.2) (dropFrame request.2))`. -/
+`encOption encOut (decrypt n sk (undelimit request.2) (dropDelimited request.2))`. -/
 def cca2ADPhase2Oracle {Out : Type} (encOut : Out ↪ List Bool)
     (decrypt : ℕ → List Bool → List Bool → List Bool → Option Out)
     (n : ℕ) (sk ct ad : List Bool) (request : Unit × List Bool) :
     StateT Unit ProbComp (List Bool) :=
   fun s =>
-    if (unframe request.2 == ct) && (dropFrame request.2 == ad) then
+    if (undelimit request.2 == ct) && (dropDelimited request.2 == ad) then
       pure ([], s)
     else
-      pure (encOption encOut (decrypt n sk (unframe request.2) (dropFrame request.2)), s)
+      pure (encOption encOut (decrypt n sk (undelimit request.2) (dropDelimited request.2)), s)
 
 /-- Single-challenge 1CCA experiment with associated data ([BonehShoup2023], Section 12.7,
 Definition 12.7, printed pp. 501–502) and challenge-pair admissibility predicate
@@ -542,36 +542,36 @@ variable (F : PrimeOrderGroupFamily)
 
 /-- Canonical framing of a 3-tuple of bit strings. -/
 def encBits3 : (List Bool × List Bool × List Bool) ↪ List Bool :=
-  encPair encBits (encPair encBits encBits)
+  encProd encBits (encProd encBits encBits)
 
 /-- Unpack a canonically framed 3-tuple of bit strings. -/
 def decodeBits3 (w : List Bool) : List Bool × List Bool × List Bool :=
-  let r1 := dropFrame w
-  (unframe w, unframe r1, dropFrame r1)
+  let r1 := dropDelimited w
+  (undelimit w, undelimit r1, dropDelimited r1)
 
 @[simp]
 theorem decodeBits3_encBits3 (p : List Bool × List Bool × List Bool) :
     decodeBits3 (encBits3 p) = p := by
   rcases p with ⟨a, b, c⟩
-  simp only [encBits3, decodeBits3, encPair_apply, encBits_apply, unframe_frame_append,
-    dropFrame_frame_append]
+  simp only [encBits3, decodeBits3, encProd_apply, encBits_apply, undelimit_delimit_append,
+    dropDelimited_delimit_append]
 
 /-- Canonical framing of a 4-tuple of bit strings. -/
 def encBits4 : (List Bool × List Bool × List Bool × List Bool) ↪ List Bool :=
-  encPair encBits (encPair encBits (encPair encBits encBits))
+  encProd encBits (encProd encBits (encProd encBits encBits))
 
 /-- Unpack a canonically framed 4-tuple of bit strings. -/
 def decodeBits4 (w : List Bool) : List Bool × List Bool × List Bool × List Bool :=
-  let r1 := dropFrame w
-  let r2 := dropFrame r1
-  (unframe w, unframe r1, unframe r2, dropFrame r2)
+  let r1 := dropDelimited w
+  let r2 := dropDelimited r1
+  (undelimit w, undelimit r1, undelimit r2, dropDelimited r2)
 
 @[simp]
 theorem decodeBits4_encBits4 (p : List Bool × List Bool × List Bool × List Bool) :
     decodeBits4 (encBits4 p) = p := by
   rcases p with ⟨a, b, c, d⟩
-  simp only [encBits4, decodeBits4, encPair_apply, encBits_apply, unframe_frame_append,
-    dropFrame_frame_append]
+  simp only [encBits4, decodeBits4, encProd_apply, encBits_apply, undelimit_delimit_append,
+    dropDelimited_delimit_append]
 
 /-- Extract the framed `(v, w, e, ad)` 4-tuple from an encoded 4-tuple ciphertext `ct` and
 associated-data bit string `ad`. -/
@@ -585,37 +585,37 @@ theorem extractCramerShoupTuple_encBits4 (v w e z' ad : List Bool) :
   simp only [extractCramerShoupTuple, decodeBits4_encBits4, csCtV, csCtW, csCtE, csCtTail, csCtBody]
 
 /-- Unpack a decryption-oracle query `req` into `(ct, ad)`: when `hasAD = true`, unpack the framed
-pair `(unframe req, dropFrame req)`; when `hasAD = false`, treat `req` as `ct` with empty associated
-data `[]`. -/
+pair `(undelimit req, dropDelimited req)`; when `hasAD = false`, treat `req` as `ct` with empty
+associated data `[]`. -/
 def splitCramerShoupQuery (hasAD : Bool) (req : List Bool) : List Bool × List Bool :=
-  if hasAD then (unframe req, dropFrame req) else (req, [])
+  if hasAD then (undelimit req, dropDelimited req) else (req, [])
 
 /-- `decodeBits4` is computable in polynomial time. -/
 theorem computableInPolyTime_decodeBits4 :
     ComputableInPolyTime decodeBits4 encBits
-      (encPair encBits (encPair encBits (encPair encBits encBits))) :=
-  let hr1 := ComputableInPolyTime.dropFrame
-  let hr2 := ComputableInPolyTime.dropFrame.comp' hr1
-  ComputableInPolyTime.unframe.prod
-    ((ComputableInPolyTime.unframe.comp' hr1).prod
-      ((ComputableInPolyTime.unframe.comp' hr2).prod
-        (ComputableInPolyTime.dropFrame.comp' hr2)))
+      (encProd encBits (encProd encBits (encProd encBits encBits))) :=
+  let hr1 := ComputableInPolyTime.dropDelimited
+  let hr2 := ComputableInPolyTime.dropDelimited.comp' hr1
+  ComputableInPolyTime.undelimit.prod
+    ((ComputableInPolyTime.undelimit.comp' hr1).prod
+      ((ComputableInPolyTime.undelimit.comp' hr2).prod
+        (ComputableInPolyTime.dropDelimited.comp' hr2)))
 
 /-- `extractCramerShoupTuple` is computable in polynomial time. -/
 theorem computableInPolyTime_extractCramerShoupTuple :
     ComputableInPolyTime
       (fun p : List Bool × List Bool => extractCramerShoupTuple p.1 p.2)
-      (encPair encBits encBits) encBits :=
+      (encProd encBits encBits) encBits :=
   let h := computableInPolyTime_decodeBits4.comp' (ComputableInPolyTime.fst encBits encBits)
   (h.fst'.prod (h.snd'.fst'.prod
     (h.snd'.snd'.fst'.prod (ComputableInPolyTime.snd encBits encBits)))).encoding_comp
 
 /-- `splitCramerShoupQuery` is computable in polynomial time. -/
 theorem computableInPolyTime_splitCramerShoupQuery (hasAD : Bool) :
-    ComputableInPolyTime (splitCramerShoupQuery hasAD) encBits (encPair encBits encBits) := by
+    ComputableInPolyTime (splitCramerShoupQuery hasAD) encBits (encProd encBits encBits) := by
   cases hasAD
   · exact (ComputableInPolyTime.of_eq fun _ => rfl).prod (.const [])
-  · exact ComputableInPolyTime.unframe.prod ComputableInPolyTime.dropFrame
+  · exact ComputableInPolyTime.undelimit.prod ComputableInPolyTime.dropDelimited
 
 /-! ### Algebraic Multiplicative Cramer–Shoup ([BonehShoup2023], Section 12.5.3 & Exercise 12.27) -/
 
@@ -673,9 +673,9 @@ theorem isCramerShoupHashInput_iff (hasAD : Bool) {isElem : F.Desc × List Bool 
 /-- `isCramerShoupHashInput` is decidable in polynomial time whenever `isElem` is. -/
 theorem computableInPolyTime_isCramerShoupHashInput (hasAD : Bool)
     {isElem : F.Desc × List Bool → Bool}
-    (hisElem : ComputableInPolyTime isElem (encPair F.encDesc encBits) encBool) :
+    (hisElem : ComputableInPolyTime isElem (encProd F.encDesc encBits) encBool) :
     ComputableInPolyTime (fun ⟨d, x⟩ => F.isCramerShoupHashInput hasAD isElem d x)
-      (encPair F.encDesc encBits) encBool :=
+      (encProd F.encDesc encBits) encBool :=
   let hd := ComputableInPolyTime.fst F.encDesc encBits
   let hx := ComputableInPolyTime.snd F.encDesc encBits
   let hparts := computableInPolyTime_decodeBits4.comp' hx
@@ -764,7 +764,7 @@ theorem cramerShoupDecrypt_cramerShoupEncrypt
 /-- Encoding of a 6-tuple secret key `((s, t), ((s₁, t₁), (s₂, t₂)))` of natural-number
 exponents. -/
 abbrev encCramerShoupSK : ((ℕ × ℕ) × ((ℕ × ℕ) × (ℕ × ℕ))) ↪ List Bool :=
-  encPair (encPair encNat encNat) (encPair (encPair encNat encNat) (encPair encNat encNat))
+  encProd (encProd encNat encNat) (encProd (encProd encNat encNat) (encProd encNat encNat))
 
 /-- Encoded group negation `-x = (q - 1) • x` computed via `F.smul (d, F.order d - 1, z)`. -/
 def encodeGroupNeg (d : F.Desc) (z : List Bool) : List Bool :=
@@ -812,7 +812,7 @@ theorem encodeProjHash2_encode (d : F.Desc) (s₁ t₁ s₂ t₂ r : ℕ) (v w :
 key word presented to a 1CCA adversary. -/
 def encodeCramerShoupPublicKeyValues (d : F.Desc)
     (pk : F.Carrier d × F.Carrier d × F.Carrier d × F.Carrier d) : List Bool :=
-  encPair F.encDesc encBits4
+  encProd F.encDesc encBits4
     (d, (F.encode d (csPkU pk), F.encode d (csPkH pk),
       F.encode d (csPkH₁ pk), F.encode d (csPkH₂ pk)))
 
@@ -821,7 +821,7 @@ def encodeCramerShoupPublicKeyValues (d : F.Desc)
 `sk = ((s, t), ((s₁, t₁), (s₂, t₂)))`. -/
 def encodeCramerShoupPublicKey (d : F.Desc) (u : List Bool)
     (sk : (ℕ × ℕ) × ((ℕ × ℕ) × (ℕ × ℕ))) : List Bool :=
-  encPair F.encDesc encBits4 (d, (u, F.encodeProjHashAux d (csSkS sk) (csSkT sk) u,
+  encProd F.encDesc encBits4 (d, (u, F.encodeProjHashAux d (csSkS sk) (csSkT sk) u,
     F.encodeProjHashAux d (csSkS₁ sk) (csSkT₁ sk) u,
     F.encodeProjHashAux d (csSkS₂ sk) (csSkT₂ sk) u))
 
@@ -1011,9 +1011,9 @@ private theorem computableInPolyTime_encodeProjHash2
 theorem computableInPolyTime_encodeCramerShoupPublicKey :
     ComputableInPolyTime
       (fun ⟨d, u, sk⟩ => F.encodeCramerShoupPublicKey d u sk)
-      (encPair F.encDesc (encPair encBits encCramerShoupSK)) encBits :=
-  let hd := ComputableInPolyTime.fst F.encDesc (encPair encBits encCramerShoupSK)
-  let hrest := ComputableInPolyTime.snd F.encDesc (encPair encBits encCramerShoupSK)
+      (encProd F.encDesc (encProd encBits encCramerShoupSK)) encBits :=
+  let hd := ComputableInPolyTime.fst F.encDesc (encProd encBits encCramerShoupSK)
+  let hrest := ComputableInPolyTime.snd F.encDesc (encProd encBits encCramerShoupSK)
   let hu := hrest.fst'
   let hsk := hrest.snd'
   let hg := F.computableInPolyTime_generator.comp' hd
@@ -1028,14 +1028,14 @@ theorem computableInPolyTime_encodeCramerShoupPublicKey :
 computable in polynomial time whenever `H` is. -/
 theorem computableInPolyTime_encodeCramerShoupChallenge
     {H : F.Desc × List Bool → List Bool}
-    (hH : ComputableInPolyTime H (encPair F.encDesc encBits) encBits) :
+    (hH : ComputableInPolyTime H (encProd F.encDesc encBits) encBits) :
     ComputableInPolyTime
       (fun ⟨d, sk, v, w, m, ad⟩ => F.encodeCramerShoupChallenge H d sk v w m ad)
-      (encPair F.encDesc (encPair encCramerShoupSK
-        (encPair encBits (encPair encBits (encPair encBits encBits)))))
+      (encProd F.encDesc (encProd encCramerShoupSK
+        (encProd encBits (encProd encBits (encProd encBits encBits)))))
       encBits :=
-  let Erest := encPair encCramerShoupSK
-    (encPair encBits (encPair encBits (encPair encBits encBits)))
+  let Erest := encProd encCramerShoupSK
+    (encProd encBits (encProd encBits (encProd encBits encBits)))
   let hd := ComputableInPolyTime.fst F.encDesc Erest
   let h1 := ComputableInPolyTime.snd F.encDesc Erest
   let hsk := h1.fst'
@@ -1058,16 +1058,16 @@ theorem computableInPolyTime_encodeCramerShoupChallenge
 /-- Word-level Cramer–Shoup encryption is computable in polynomial time whenever `H` is. -/
 theorem computableInPolyTime_encodeCramerShoupEncrypt
     {H : F.Desc × List Bool → List Bool}
-    (hH : ComputableInPolyTime H (encPair F.encDesc encBits) encBits) :
+    (hH : ComputableInPolyTime H (encProd F.encDesc encBits) encBits) :
     ComputableInPolyTime
       (fun ⟨d, pk, m, ad, b⟩ => F.encodeCramerShoupEncrypt H d pk m ad b)
-      (encPair F.encDesc (encPair encBits4 (encPair encBits (encPair encBits encNat)))) encBits :=
-  let Erest := encPair encBits4 (encPair encBits (encPair encBits encNat))
+      (encProd F.encDesc (encProd encBits4 (encProd encBits (encProd encBits encNat)))) encBits :=
+  let Erest := encProd encBits4 (encProd encBits (encProd encBits encNat))
   let hd := ComputableInPolyTime.fst F.encDesc Erest
   let h1 := ComputableInPolyTime.snd F.encDesc Erest
   let hpk : ComputableInPolyTime (fun p => p.2.1)
-      (encPair F.encDesc Erest)
-      (encPair encBits (encPair encBits (encPair encBits encBits))) := h1.fst'
+      (encProd F.encDesc Erest)
+      (encProd encBits (encProd encBits (encProd encBits encBits))) := h1.fst'
   let h2 := h1.snd'
   let hm := h2.fst'
   let h3 := h2.snd'
@@ -1089,13 +1089,13 @@ theorem computableInPolyTime_encodeCramerShoupEncrypt
 `isElem` are computable in polynomial time. -/
 theorem computableInPolyTime_decodeCramerShoup
     {H : F.Desc × List Bool → List Bool} {isElem : F.Desc × List Bool → Bool}
-    (hH : ComputableInPolyTime H (encPair F.encDesc encBits) encBits)
-    (hisElem : ComputableInPolyTime isElem (encPair F.encDesc encBits) encBool) :
+    (hH : ComputableInPolyTime H (encProd F.encDesc encBits) encBits)
+    (hisElem : ComputableInPolyTime isElem (encProd F.encDesc encBits) encBool) :
     ComputableInPolyTime
       (fun ⟨d, sk, ct, ad⟩ => F.decodeCramerShoup H isElem d sk ct ad)
-      (encPair F.encDesc (encPair encCramerShoupSK (encPair encBits encBits)))
+      (encProd F.encDesc (encProd encCramerShoupSK (encProd encBits encBits)))
       (encOption encBits) :=
-  let Erest := encPair encCramerShoupSK (encPair encBits encBits)
+  let Erest := encProd encCramerShoupSK (encProd encBits encBits)
   let hd := ComputableInPolyTime.fst F.encDesc Erest
   let h1 := ComputableInPolyTime.snd F.encDesc Erest
   let hsk := h1.fst'

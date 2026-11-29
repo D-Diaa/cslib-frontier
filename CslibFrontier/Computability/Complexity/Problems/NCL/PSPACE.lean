@@ -161,7 +161,7 @@ private theorem decideConfig_eq_true_iff (x : Input) : decideConfig x = true ↔
 including graphs with loops. -/
 theorem AndOrNCL_mem_PSPACE : AndOrNCL ∈ PSPACE encAndOrNCL := by
   have hand : ComputableInPolyTime (fun p : Bool × Bool => p.1 && p.2)
-      (encPair encBool encBool) encBool := by fun_prop
+      (encProd encBool encBool) encBool := by fun_prop
   have hf : ComputableInPolySpace decideConfig encAndOrNCL encBool :=
     (ComputableInPolySpace.of_polyTime hand).comp
       ((ComputableInPolySpace.of_polyTime computableInPolyTime_guard).prod

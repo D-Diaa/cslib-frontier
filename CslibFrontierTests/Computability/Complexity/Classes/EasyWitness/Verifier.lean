@@ -38,8 +38,8 @@ open Cslib Cslib.Complexity Cslib.Complexity.EasyWitness Turing Turing.MultiTape
 private theorem polyTime_length :
     ComputableInPolyTime (fun x : List Bool => x.length) encBits encNat :=
   ComputableInO.lengthNat.computableInPolyTime
-    (.of_forall_le 1 1 fun l => by simp [encBits_apply])
-    (.of_forall_le 1 1 fun l => by simp [encBits_apply])
+    (.of_forall_le 1 1 fun l => by simp)
+    (.of_forall_le 1 1 fun l => by simp)
 
 /-- The time of the equality test on a pair of words. -/
 private def eqTime (p : List Bool × List Bool) : ℕ :=
@@ -48,8 +48,8 @@ private def eqTime (p : List Bool × List Bool) : ℕ :=
 /-- The equality test on a pair of words is computable in quadratic time and linear space. -/
 private theorem computableInO_eq :
     ComputableInO (fun p : List Bool × List Bool => decide (p.1 = p.2))
-      (encPair encBits encBits) encBool eqTime
-      (fun p => (encPair encBits encBits p).length) :=
+      (encProd encBits encBits) encBool eqTime
+      (fun p => (encProd encBits encBits p).length) :=
   ComputableInO.eq encBits
 
 /-- The quadratic time bound on witnesses of the length of the instance. -/
@@ -66,7 +66,7 @@ def eqVerifier : ExactLengthVerifier where
   witnessLen x := x.length
   verify p := decide (p.1 = p.2)
   time := eqTime
-  space p := (encPair encBits encBits p).length
+  space p := (encProd encBits encBits p).length
   witnessLen_polyTime := polyTime_length
   verify_computableInO := computableInO_eq
 

@@ -97,7 +97,7 @@ example :
 /-- The equality of words, as an edge test with a trivial parameter, in the calculus. -/
 private theorem exists_inO_eq : ∃ T S, ComputableInO
     (fun q : Unit × List Bool × List Bool => decide (q.2.1 = q.2.2))
-    (encPair encUnit (encPair encBits encBits)) encBool T S :=
+    (encProd encUnit (encProd encBits encBits)) encBool T S :=
   ⟨_, _, ComputableInO.eqWords.comp (ComputableInO.snd encUnit _)⟩
 
 -- Savitch's algorithm at depth `n`, with the width, the endpoints and the edge test fixed.
@@ -120,7 +120,7 @@ example : ∃ t s, PolyBounded (fun n : ℕ => (encUnary n).length) s ∧
       t s := by
   have hedge : ComputableInPolyTime
       (fun q : Unit × List Bool × List Bool => decide (q.2.1 = q.2.2))
-      (encPair encUnit (encPair encBits encBits)) encBool :=
+      (encProd encUnit (encProd encBits encBits)) encBool :=
     (ComputableInDegree.eqWords.comp
       (ComputableInDegree.snd encUnit _)).computableInPolyTime
   have hin : ComputableInPolyTime (fun n : ℕ => ((), 1, n, [false], [true])) encUnary

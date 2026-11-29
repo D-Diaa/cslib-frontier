@@ -40,7 +40,7 @@ open Reader Turing MultiTapeTM ComputableInSpace
 
 /-- Binary encoding of four natural parameters, in the order `(p,s,a,x)` for `basisWeight`. -/
 abbrev encBasisArgs : ℕ × ℕ × ℕ × ℕ ↪ List Bool :=
-  encPair encNat (encPair encNat (encPair encNat encNat))
+  encProd encNat (encProd encNat (encProd encNat encNat))
 
 attribute [local fun_prop] addMod_inSpace mulMod_inSpace negMod_inSpace unitInv_inSpace
 
@@ -53,7 +53,7 @@ theorem basisFactor_inSpace :
 attribute [local fun_prop] basisFactor_inSpace
 
 private abbrev encBasisState : (ℕ × ℕ × ℕ) × ℕ × ℕ ↪ List Bool :=
-  encPair encNat3 (encPair encNat encNat)
+  encProd encNat3 (encProd encNat encNat)
 
 private theorem basisStep_inSpace :
     ComputableInSpace basisStep encBasisState encBasisState fun q => (encBasisState q).length := by

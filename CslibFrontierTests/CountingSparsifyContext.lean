@@ -53,22 +53,22 @@ example (N : ℕ) : ((stepWith (fun _ : ℕ => countingThreshold 2) 2 (fun x => 
 
 /-- One step for a runtime base `M` given in binary, with any leaf counter certificate. -/
 example {g : ℕ × CNF ℕ → ℕ} {t s : ℕ × CNF ℕ → ℕ}
-    (hg : ComputableInO g (encPair encNat encCNF) encNat t s) (K : ℕ) :
+    (hg : ComputableInO g (encProd encNat encCNF) encNat t s) (K : ℕ) :
     ∃ d, ComputableInO (stepWith (fun c => countingThreshold c) K g)
-      (encPair encNat (encPair encUnary (encPair (encList encCNF) encNat)))
-      (encPair encNat (encPair encUnary (encPair (encList encCNF) encNat)))
-      (fun x => ((encPair encNat (encPair encUnary (encPair (encList encCNF) encNat)) x).length +
+      (encProd encNat (encProd encUnary (encProd (encList encCNF) encNat)))
+      (encProd encNat (encProd encUnary (encProd (encList encCNF) encNat)))
+      (fun x => ((encProd encNat (encProd encUnary (encProd (encList encCNF) encNat)) x).length +
           1) ^ d +
         if x.2.2.1.isEmpty = false ∧ isSparse (countingThreshold x.1) K (x.2.2.1.headD []) = true
         then t (x.1, x.2.2.1.headD []) +
-          ((encPair encNat (encPair encUnary (encPair (encList encCNF) encNat)) x).length +
+          ((encProd encNat (encProd encUnary (encProd (encList encCNF) encNat)) x).length +
             (encNat (g (x.1, x.2.2.1.headD []))).length + 1) ^ d
         else 0)
-      (fun x => ((encPair encNat (encPair encUnary (encPair (encList encCNF) encNat)) x).length +
+      (fun x => ((encProd encNat (encProd encUnary (encProd (encList encCNF) encNat)) x).length +
           1) ^ d +
         if x.2.2.1.isEmpty = false ∧ isSparse (countingThreshold x.1) K (x.2.2.1.headD []) = true
         then s (x.1, x.2.2.1.headD []) +
-          ((encPair encNat (encPair encUnary (encPair (encList encCNF) encNat)) x).length +
+          ((encProd encNat (encProd encUnary (encProd (encList encCNF) encNat)) x).length +
             (encNat (g (x.1, x.2.2.1.headD []))).length + 1) ^ d
         else 0) :=
   exists_computableInO_stepWith computableInPolyTime_countingThreshold_le_binary K hg

@@ -47,7 +47,7 @@ theorem compiledDimensions_inSpace {α : Type} (enc : α ↪ List Bool)
         let n := (enc x).length
         (compiledSurfaceCount stackSize stateCount tapes n (spaceFactor * (Nat.log2 n + 1)),
           compiledRounds (timeFactor * (n + 1) ^ timeDegree)))
-      enc (encPair encNat encNat) (fun x => Nat.log2 (enc x).length + 1) := by
+      enc (encProd encNat encNat) (fun x => Nat.log2 (enc x).length + 1) := by
   have hn := inputLength_inSpace enc
   have hwidth := budget_comp_linear natSize hn
   have hlog := budget_natSucc (budget_natPred hwidth)

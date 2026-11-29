@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.TreeEval.Ary.Packed
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
 public import CslibFrontier.Foundations.Data.BitString.Binary
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Bit
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.List.Bool
 import CslibFrontier.Tactic.EncLen
 
 /-!
@@ -35,7 +36,7 @@ abbrev Args := (ℕ × ℕ × ℕ × ℕ × ℕ) × List ℕ
 
 /-- Every parameter is binary; the bank retains the raw controller's framed cell encoding. -/
 abbrev encArgs : Args ↪ List Bool :=
-  encPair (encPair encNat (encPair encNat (encPair encNat (encPair encNat encNat))))
+  encProd (encProd encNat (encProd encNat (encProd encNat (encProd encNat encNat))))
     (encList encNat)
 
 /-- Check output capacity and field-width payment using the actual input bank. No exponential
@@ -54,7 +55,7 @@ private def count (q : Args) : ℕ := if valid q then q.1.1 else 0
 
 private abbrev Work := Args × ℕ × List Bool
 private abbrev encWork : Work ↪ List Bool :=
-  encPair encArgs (encPair encNat (encList encBool))
+  encProd encArgs (encProd encNat (encList encBool))
 
 private def step (s : Work) : Work := (s.1, s.2.1 + 1, s.2.2 ++ [bit s.1 s.2.1])
 
@@ -102,13 +103,13 @@ private theorem count_le_encoding (q : Args) : count q ≤ (encList encNat q.2).
 
 private theorem valid_inSpace :
     ComputableInSpace valid encArgs encBool (fun q => (encArgs q).length) := by
-  have hpar := fst (encPair encNat (encPair encNat (encPair encNat (encPair encNat encNat))))
+  have hpar := fst (encProd encNat (encProd encNat (encProd encNat (encProd encNat encNat))))
     (encList encNat)
   have hb := fst' hpar
   have hm := fst' (snd' hpar)
   have hp := fst' (snd' (snd' hpar))
   have hr := fst' (snd' (snd' (snd' hpar)))
-  have hbank := snd (encPair encNat (encPair encNat (encPair encNat (encPair encNat encNat))))
+  have hbank := snd (encProd encNat (encProd encNat (encProd encNat (encProd encNat encNat))))
     (encList encNat)
   have hnot := fun {f : Args → Bool} (h : ComputableInSpace f encArgs encBool
     (fun q => (encArgs q).length)) => budget_finite (encC := encBool) Bool.not h
@@ -126,8 +127,8 @@ private theorem valid_inSpace :
 
 private theorem step_inSpace :
     ComputableInSpace step encWork encWork (fun s => (encWork s).length) := by
-  have hq := fst encArgs (encPair encNat (encList encBool))
-  have hrest := snd encArgs (encPair encNat (encList encBool))
+  have hq := fst encArgs (encProd encNat (encList encBool))
+  have hrest := snd encArgs (encProd encNat (encList encBool))
   have hj := fst' hrest
   have hout := snd' hrest
   have hpar := fst' hq
@@ -148,7 +149,7 @@ word. No finite lookup on banks and no list of bit indices is used by the certif
 theorem decode_inSpace :
     ComputableInSpace decode encArgs (encList encBool) (fun q => (encArgs q).length) := by
   have hb := fst' (fst
-    (encPair encNat (encPair encNat (encPair encNat (encPair encNat encNat))))
+    (encProd encNat (encProd encNat (encProd encNat (encProd encNat encNat))))
     (encList encNat))
   have hn := budget_ite valid_inSpace hb
     (budget_const (encB := encNat) 0)
@@ -161,14 +162,14 @@ theorem decode_inSpace :
       (encWork (step^[i] (q, 0, []))).length ≤ 16 * ((encArgs q).length + 1) := by
     rw [iterate_step]
     have hn := count_le_encoding q
-    have hl := length_le_encPair_right
-      (encPair encNat (encPair encNat (encPair encNat (encPair encNat encNat))))
+    have hl := length_le_encProd_right
+      (encProd encNat (encProd encNat (encProd encNat (encProd encNat encNat))))
       (encList encNat) q
     have hc := length_encNat_le_self i
     have hout : (encList encBool ((List.range i).map (fun j => bit q j))).length =
         3 * i := by
-      simp [length_encList, List.map_map, Function.comp_def, encBool_apply, Nat.mul_comm]
-    simp only [encWork, length_encPair, Nat.zero_add, List.nil_append] at ⊢
+      simp [length_encList_encBool, -length_encList]
+    simp only [encWork, length_encProd, Nat.zero_add, List.nil_append] at ⊢
     rw [hout]
     enc_len at hl
   have hloop := ComputableInSpace.iterate (hn.of_enc_eq fun _ => rfl) hinit step_inSpace
@@ -180,7 +181,7 @@ theorem decode_inSpace :
     have hb' := (length_encNat_mono (count_le_encoding q)).trans
       (length_encNat_le_self (encList encNat q.2).length)
     have hl : (encList encNat q.2).length ≤ (encArgs q).length :=
-      length_le_encPair_right _ (encList encNat) q
+      length_le_encProd_right _ (encList encNat) q
     dsimp only [count] at hb' ⊢
     omega
   · intro q

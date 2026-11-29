@@ -75,8 +75,8 @@ example {n fuel k j : ℕ} {edge : Fin n → Fin n → List Bool}
     (hactive : 0 < fuel) (hj : j ≤ n) (index : Fin j → Fin n) (a : RoundUpdate)
     (ha : a ∈ Fin.foldlM j (fun a i => scanVertex edge (callback k t) k a (index i))
       ⟨t, false⟩) :
-    k < n ∧ (Turing.MultiTapeTM.encNat a.tally.count).length ≤ Nat.log2 (1 + n * n) + 1 ∧
-      (Turing.MultiTapeTM.encNat a.tally.lengthSum).length ≤ Nat.log2 (n * n * n) + 1 := by
+    k < n ∧ (Cslib.Encoding.encNat a.tally.count).length ≤ Nat.log2 (1 + n * n) + 1 ∧
+      (Cslib.Encoding.encNat a.tally.lengthSum).length ≤ Nat.log2 (n * n * n) + 1 := by
   obtain ⟨hk, _, hc, hs⟩ := h.prefix_bounds hactive hj index a ha
   exact ⟨hk, Turing.MultiTapeTM.length_encNat_le_log2 hc,
     Turing.MultiTapeTM.length_encNat_le_log2 hs⟩

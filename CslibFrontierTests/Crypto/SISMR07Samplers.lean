@@ -356,14 +356,14 @@ example :
 /-! ### 4. Strict-PPT runtime certificates -/
 
 example : IsPPTOn GridSampleInput.enc
-    (Turing.MultiTapeTM.encPair
-      (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encIntBin)
-      (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encIntBin))
+    (Cslib.Encoding.encProd
+      (Cslib.Encoding.encList Turing.MultiTapeTM.encIntBin)
+      (Cslib.Encoding.encList Turing.MultiTapeTM.encIntBin))
     sampleGridGaussian :=
   isPPTOn_sampleGridGaussian
 
 example : IsPPTOn QuotientSampleInput.enc
-    (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encIntBin)
+    (Cslib.Encoding.encList Turing.MultiTapeTM.encIntBin)
     sampleQuotientModS :=
   isPPTOn_sampleQuotientModS
 

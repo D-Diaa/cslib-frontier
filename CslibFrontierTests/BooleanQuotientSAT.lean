@@ -253,7 +253,7 @@ example :
       SAT ∈ PSPACE encCNF ∧
       UNSAT ∈ PSPACE encCNF ∧
       USAT ∈ PSPACE encCNF ∧
-      Turing.MultiTapeTM.ComputableInPolySpace SharpSAT encCNF Turing.MultiTapeTM.encNat := by
+      Turing.MultiTapeTM.ComputableInPolySpace SharpSAT encCNF Cslib.Encoding.encNat := by
   have hg_nv : gapFormula.numVars = 2 := by
     rw [← CNF.length_distinctVars]
     decide

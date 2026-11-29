@@ -33,7 +33,7 @@ Both run in linear time and in work space linear in the first operand.
 
 * `ComputableInO.natSub`: truncated subtraction in quadratic time and linear charged space.
 * `Turing.MultiTapeTM.computableInTimeAndSpace_natLt`: strict comparison within
-  `3 * (encPair encNat encNat p).length + 1` steps and `(encNat p.1).length + 2` work-tape cells.
+  `3 * (encProd encNat encNat p).length + 1` steps and `(encNat p.1).length + 2` work-tape cells.
 * `Turing.MultiTapeTM.computableInTimeAndSpace_natLe`,
   `Turing.MultiTapeTM.computableInTimeAndSpace_natEq`: non-strict comparison and equality
   within the same bounds.
@@ -92,32 +92,32 @@ private lemma encBool_natLe (p : ℕ × ℕ) :
   simp [Nat.le_iff_lt_or_eq]
 
 /-- **Binary comparison in linear time.** One zip transducer decides `a < b` from
-`encPair encNat encNat (a, b)` within `3 * (encPair encNat encNat p).length + 1` steps and
+`encProd encNat encNat (a, b)` within `3 * (encProd encNat encNat p).length + 1` steps and
 `(encNat p.1).length + 2` work-tape cells. -/
 public theorem computableInTimeAndSpace_natLt :
-    ComputableInTimeAndSpace (fun p : ℕ × ℕ => decide (p.1 < p.2)) (encPair encNat encNat) encBool
-      (fun p => 3 * (encPair encNat encNat p).length + 1) (fun p => (encNat p.1).length + 2) :=
+    ComputableInTimeAndSpace (fun p : ℕ × ℕ => decide (p.1 < p.2)) (encProd encNat encNat) encBool
+      (fun p => 3 * (encProd encNat encNat p).length + 1) (fun p => (encNat p.1).length + 2) :=
   (ltZip false).computableInTimeAndSpace encBool_natLt
 
 /-- Binary comparison in linear time and work space, from `computableInTimeAndSpace_natLt`. -/
 public theorem ComputableInDegree.natLt :
     ComputableInDegree (fun p : ℕ × ℕ => decide (p.1 < p.2))
-      (encPair encNat encNat) encBool 1 1 :=
+      (encProd encNat encNat) encBool 1 1 :=
   (ltZip false).computableInDegree encBool_natLt
 
 /-- **Non-strict binary comparison in linear time.** One zip transducer decides `a ≤ b` from
-`encPair encNat encNat (a, b)` within `3 * (encPair encNat encNat p).length + 1` steps and
+`encProd encNat encNat (a, b)` within `3 * (encProd encNat encNat p).length + 1` steps and
 `(encNat p.1).length + 2` work-tape cells. -/
 public theorem computableInTimeAndSpace_natLe :
-    ComputableInTimeAndSpace (fun p : ℕ × ℕ => decide (p.1 ≤ p.2)) (encPair encNat encNat) encBool
-      (fun p => 3 * (encPair encNat encNat p).length + 1) (fun p => (encNat p.1).length + 2) :=
+    ComputableInTimeAndSpace (fun p : ℕ × ℕ => decide (p.1 ≤ p.2)) (encProd encNat encNat) encBool
+      (fun p => 3 * (encProd encNat encNat p).length + 1) (fun p => (encNat p.1).length + 2) :=
   (ltZip true).computableInTimeAndSpace encBool_natLe
 
 /-- Non-strict binary comparison in linear time and work space, from
 `computableInTimeAndSpace_natLe`. -/
 public theorem ComputableInDegree.natLe :
     ComputableInDegree (fun p : ℕ × ℕ => decide (p.1 ≤ p.2))
-      (encPair encNat encNat) encBool 1 1 :=
+      (encProd encNat encNat) encBool 1 1 :=
   (ltZip true).computableInDegree encBool_natLe
 
 /-- Equality as a zip transducer; the state records whether all digits read so far agree. -/
@@ -152,17 +152,17 @@ private lemma encBool_natEq (p : ℕ × ℕ) :
   simp [eqZip]
 
 /-- **Binary equality in linear time.** One zip transducer decides `a = b` from
-`encPair encNat encNat (a, b)` within `3 * (encPair encNat encNat p).length + 1` steps and
+`encProd encNat encNat (a, b)` within `3 * (encProd encNat encNat p).length + 1` steps and
 `(encNat p.1).length + 2` work-tape cells. -/
 public theorem computableInTimeAndSpace_natEq :
-    ComputableInTimeAndSpace (fun p : ℕ × ℕ => decide (p.1 = p.2)) (encPair encNat encNat) encBool
-      (fun p => 3 * (encPair encNat encNat p).length + 1) (fun p => (encNat p.1).length + 2) :=
+    ComputableInTimeAndSpace (fun p : ℕ × ℕ => decide (p.1 = p.2)) (encProd encNat encNat) encBool
+      (fun p => 3 * (encProd encNat encNat p).length + 1) (fun p => (encNat p.1).length + 2) :=
   eqZip.computableInTimeAndSpace encBool_natEq
 
 /-- Binary equality in linear time and work space, from `computableInTimeAndSpace_natEq`. -/
 public theorem ComputableInDegree.natEq :
     ComputableInDegree (fun p : ℕ × ℕ => decide (p.1 = p.2))
-      (encPair encNat encNat) encBool 1 1 :=
+      (encProd encNat encNat) encBool 1 1 :=
   eqZip.computableInDegree encBool_natEq
 
 end Turing.MultiTapeTM
@@ -170,26 +170,26 @@ end Turing.MultiTapeTM
 namespace Turing.MultiTapeTM.ComputableInO
 
 private abbrev encCursor :=
-  encPair (encPair encBits encBits) (encPair encBool encBits)
+  encProd (encProd encBits encBits) (encProd encBool encBits)
 
 private theorem cursorStep_inO :
-    ComputableInO (fun p => BinarySub.cursorStep p.1 p.2) (encPair encCursor encBool) encCursor
-      (fun p => (encPair encCursor encBool p).length)
-      (fun p => (encPair encCursor encBool p).length) := by
+    ComputableInO (fun p => BinarySub.cursorStep p.1 p.2) (encProd encCursor encBool) encCursor
+      (fun p => (encProd encCursor encBool p).length)
+      (fun p => (encProd encCursor encBool p).length) := by
   have hs := ComputableInDegree.fst encCursor encBool
-  have hw := (ComputableInDegree.fst (encPair encBits encBits)
-    (encPair encBool encBits)).comp hs
+  have hw := (ComputableInDegree.fst (encProd encBits encBits)
+    (encProd encBool encBits)).comp hs
   have hl := (ComputableInDegree.fst encBits encBits).comp hw
   have hr := (ComputableInDegree.snd encBits encBits).comp hw
-  have ha := (ComputableInDegree.snd (encPair encBits encBits)
-    (encPair encBool encBits)).comp hs
+  have ha := (ComputableInDegree.snd (encProd encBits encBits)
+    (encProd encBool encBits)).comp hs
   have hc := (ComputableInDegree.fst encBool encBits).comp ha
   have hout := (ComputableInDegree.snd encBool encBits).comp ha
   have hheads := (Internal.DecoderWords.bool_degree.comp hl).prod
     (Internal.DecoderWords.bool_degree.comp hr)
   have hflags := (ComputableInDegree.of_finite
-    (encIn := encPair encBool (encPair encBool encBool))
-    (encMid := encPair encBool encBool) fun q : Bool × (Bool × Bool) =>
+    (encIn := encProd encBool (encProd encBool encBool))
+    (encMid := encProd encBool encBool) fun q : Bool × (Bool × Bool) =>
       (BinarySub.borrow q.1 q.2.1 q.2.2, q.1 ^^ q.2.1 ^^ q.2.2)).comp (hc.prod hheads)
   have hborrow := (ComputableInDegree.fst encBool encBool).comp hflags
   have hdigit := (ComputableInDegree.snd encBool encBool).comp hflags
@@ -197,13 +197,13 @@ private theorem cursorStep_inO :
     (Internal.DecoderWords.tail_degree.comp hr)).prod
     (hborrow.prod (hout.append hdigit (encOut := encBits) fun _ => rfl))
   exact (show ComputableInDegree (fun p => BinarySub.cursorStep p.1 p.2)
-    (encPair encCursor encBool) encCursor 1 1 from hround.mono).inO_one
+    (encProd encCursor encBool) encCursor 1 1 from hround.mono).inO_one
 
 /-- **Truncated subtraction in binary**, `b - a` from `(a, b)`. -/
 public theorem natSub :
-    ComputableInO (fun p : ℕ × ℕ => p.2 - p.1) (encPair encNat encNat) encNat
-      (fun p => ((encPair encNat encNat p).length + 1) ^ 2)
-      fun p => (encPair encNat encNat p).length + 1 := by
+    ComputableInO (fun p : ℕ × ℕ => p.2 - p.1) (encProd encNat encNat) encNat
+      (fun p => ((encProd encNat encNat p).length + 1) ^ 2)
+      fun p => (encProd encNat encNat p).length + 1 := by
   let clock (p : ℕ × ℕ) := p.2.bits ++ p.1.bits
   let init (p : ℕ × ℕ) := ((p.2.bits, p.1.bits), (false, ([] : List Bool)))
   have hbits : ComputableInO Nat.bits encNat encBits (fun n => (encNat n).length)
@@ -212,38 +212,38 @@ public theorem natSub :
   have hr := hbits.comp_linear (fst encNat encNat)
   have hclock := hl.append hr (encOut := encBits) (g := clock) fun _ => rfl
   have hinit := (hl.prod hr).prod
-    (const (encMid := encPair encBool encBits) (false, ([] : List Bool)))
+    (const (encMid := encProd encBool encBits) (false, ([] : List Bool)))
   have hstate (p : ℕ × ℕ) (i : ℕ) :
       (encCursor (((clock p).take i).foldl BinarySub.cursorStep (init p))).length ≤
-        8 * (encPair encNat encNat p).length + 10 := by
+        8 * (encProd encNat encNat p).length + 10 := by
     obtain ⟨hl, hr, ho⟩ := BinarySub.cursorStep_lengths ((clock p).take i)
       p.2.bits p.1.bits (false, [])
     have ht : ((clock p).take i).length ≤ p.2.bits.length + p.1.bits.length :=
       (List.length_take_le' i (clock p)).trans_eq (by simp only [clock, List.length_append])
-    simp only [encCursor, init, length_encPair, encBits_apply, encBool_apply,
+    simp only [encCursor, init, length_encProd, encBits_apply, encBool_apply,
       List.length_singleton, encNat_apply]
     simp only [List.length_nil, Nat.zero_add] at ho
     omega
   have hround (p : ℕ × ℕ) (i : ℕ) (hi : i < (clock p).length) :
-      (encPair encCursor encBool
+      (encProd encCursor encBool
         (((clock p).take i).foldl BinarySub.cursorStep (init p), (clock p)[i])).length ≤
-        20 * (encPair encNat encNat p).length + 30 := by
+        20 * (encProd encNat encNat p).length + 30 := by
     have := hstate p i
-    rw [length_encPair]
+    rw [length_encProd]
     simp only [encBool_apply, List.length_singleton]
     omega
   have hfold := (foldl hclock hinit cursorStep_inO
-    (R := fun p => 20 * (encPair encNat encNat p).length + 30)
-    (Q := fun p => 20 * (encPair encNat encNat p).length + 30)
-    (B := fun p => 8 * (encPair encNat encNat p).length + 10)
+    (R := fun p => 20 * (encProd encNat encNat p).length + 30)
+    (Q := fun p => 20 * (encProd encNat encNat p).length + 30)
+    (B := fun p => 8 * (encProd encNat encNat p).length + 10)
     hround hround (fun p i _ => hstate p i)).mono
-    (T' := fun p => ((encPair encNat encNat p).length + 1) ^ 2)
-    (S' := fun p => (encPair encNat encNat p).length + 1) 100
+    (T' := fun p => ((encProd encNat encNat p).length + 1) ^ 2)
+    (S' := fun p => (encProd encNat encNat p).length + 1) 100
     (fun p => by
-      simp only [clock, encBits_apply, List.length_append, length_encPair, encNat_apply]
+      simp only [clock, encBits_apply, List.length_append, length_encProd, encNat_apply]
       nlinarith)
     (fun p => by
-      simp only [clock, encBits_apply, List.length_append, length_encPair, encNat_apply]
+      simp only [clock, encBits_apply, List.length_append, length_encProd, encNat_apply]
       omega)
   have hacc := hfold.snd'
   have heq (p : ℕ × ℕ) : ((clock p).foldl BinarySub.cursorStep (init p)).2 =
@@ -252,7 +252,7 @@ public theorem natSub :
     simp only [clock, List.length_append, BinarySub.digitPairs]
   have h := hacc.fst'.ite (const 0) (bitsToNat.comp_linear hacc.snd')
   refine (h.mono 3 (fun p => ?_) (fun p => ?_)).of_enc_eq fun p => ?_
-  · split_ifs <;> simp only [length_encPair, encNat_apply] <;> nlinarith
+  · split_ifs <;> simp only [length_encProd, encNat_apply] <;> nlinarith
   · split_ifs <;> omega
   · change encNat (p.2 - p.1) = encNat
       (if ((clock p).foldl BinarySub.cursorStep (init p)).2.1 then 0
@@ -263,11 +263,11 @@ public theorem natSub :
 /-- **The strict order in binary**, from the linear zip-transducer certificate
 `Turing.MultiTapeTM.computableInTimeAndSpace_natLt`. -/
 public theorem natLt :
-    ComputableInO (fun p : ℕ × ℕ => decide (p.1 < p.2)) (encPair encNat encNat) encBool
-      (fun p => ((encPair encNat encNat p).length + 1) ^ 2)
-      fun p => (encPair encNat encNat p).length + 1 :=
+    ComputableInO (fun p : ℕ × ℕ => decide (p.1 < p.2)) (encProd encNat encNat) encBool
+      (fun p => ((encProd encNat encNat p).length + 1) ^ 2)
+      fun p => (encProd encNat encNat p).length + 1 :=
   (of_linear ComputableInDegree.natLt).mono 1
-    (fun p => by have := Nat.le_self_pow two_ne_zero ((encPair encNat encNat p).length + 1); omega)
+    (fun p => by have := Nat.le_self_pow two_ne_zero ((encProd encNat encNat p).length + 1); omega)
     (fun _ => by omega)
 
 end Turing.MultiTapeTM.ComputableInO

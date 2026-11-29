@@ -18,7 +18,7 @@ before the input. The output encoding is explicit and workspace may have any len
 bound. This is the function analogue of `DTIME`, using the same native computation predicate;
 it is not a class of decision problems.
 
-For natural-valued counting functions, use the binary output encoding `Turing.MultiTapeTM.encNat`.
+For natural-valued counting functions, use the binary output encoding `Cslib.Encoding.encNat`.
 No extra output-length charge is imposed beyond writing the encoded output within the time bound.
 
 ## Main definitions

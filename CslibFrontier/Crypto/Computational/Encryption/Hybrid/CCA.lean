@@ -64,7 +64,7 @@ def kemCCAContinuation (decaps : ℕ → List Bool → List Bool → Option (Lis
   let result ← (OracleComp.interpret
     (OracleComp.sumHandler (fun m => StateT.lift (ProbComp.unifFin m))
       (cca2Phase2Oracle encBits decaps n sk ct))
-    (distinguisher n (encPair encBits (encPair encBits encBits) (pk, (k, ct))))).run ()
+    (distinguisher n (encProd encBits (encProd encBits encBits) (pk, (k, ct))))).run ()
   return result.1
 
 /-- Real KEM experiment with adaptive postchallenge decapsulation queries. -/

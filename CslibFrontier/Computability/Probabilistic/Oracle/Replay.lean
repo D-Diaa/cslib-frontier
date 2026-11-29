@@ -45,13 +45,13 @@ open Cslib Cslib.Probability MultiTapeTM
 @[fun_prop] theorem isOraclePPTOn_runCoins {k : ℕ} {Control Operation : Type}
     [Finite Control] [Finite Operation] [DecidableEq Operation]
     (machine : MultiTapePTM k Bool Control Operation) :
-    IsOraclePPTOn (encPair encBits encBits) encBits
+    IsOraclePPTOn (encProd encBits encBits) encBits
       (fun p : List Bool × List Bool =>
         machine.runCoins (fun op word => ProbOracleComp.query (op, word)) p.1 p.2) := by
   obtain ⟨k', Control', hfinite, target, c, ht⟩ := machine.exists_oracleReplay
   refine ⟨inferInstance, k', Control', hfinite, target, c, 1, ?_⟩
   intro p Store oracle s
-  simp only [encBits, Function.Embedding.coe_refl, id_map, pow_one]
+  simp only [coe_encBits, id_map, pow_one]
   rw [ProbOracleComp.runWith_eq_run_interpret, ProbOracleComp.runWith_eq_run_interpret]
   exact (ht p.1 p.2 _ _ _ (ProbOracleComp.sample (ProbComp.uniform Bool))
     (fun op word => ProbOracleComp.query (op, word))
@@ -73,7 +73,7 @@ theorem IsOraclePPTOn.exists_savedCoins {Operation α β : Type} [DecidableEq Op
     {program : α → WordOracleComp Operation β} (h : IsOraclePPTOn input output program) :
     ∃ (k : ℕ) (Control : Type) (_ : Finite Control)
       (machine : MultiTapePTM k Bool Control Operation) (c d : ℕ),
-      IsOraclePPTOn (encPair encBits encBits) encBits
+      IsOraclePPTOn (encProd encBits encBits) encBits
         (fun p : List Bool × List Bool =>
           machine.runCoins (fun op word => ProbOracleComp.query (op, word)) p.1 p.2) ∧
       ∀ a (Store : Type) (oracle : Operation × List Bool → StateT Store PMF (List Bool)) s,

@@ -550,7 +550,7 @@ uniform inputs, defined in
   parameters are polynomial-time functions of any encoded input; `computableInPolyTime_polarize_log`
   specializes it to the parameters of `SDInstance.exists_polarize`.
   `SDInstance.exists_computableInPolyTime_polarize_unary` is the source's form, with the error
-  parameter `k` a separate unary input: one map on `encPair encSDInstance encUnary` with error
+  parameter `k` a separate unary input: one map on `encProd encSDInstance encUnary` with error
   `(1/2)^(k + 1)`.
   `SDInstance.exists_computableInPolyTime_polarize` instead takes `k = K x` for a function `K` of
   the instance. Use
@@ -590,7 +590,7 @@ cover:
 - the length-indexed polarization on the same instances;
 - the polarization with the error parameter `k` in unary on the same instances, for every `k`;
 - `SDInstance.computableInPolyTime_polarize_comp` on `p ↦ p.1.polarize 1 2 p.2` over
-  `encPair encSDInstance encUnary`.
+  `encProd encSDInstance encUnary`.
 
 Run `scripts/build.sh CslibFrontierTests.StatisticalDifference` and
 `scripts/build.sh CslibFrontierTests.StatisticalDifferencePolyTime`.
@@ -1680,7 +1680,7 @@ The working sequence is: choose the input/output encodings, write the program, s
 ```lean
 example (test : List Bool × Bool × ℕ → Bool)
     (htest : ComputableInPolyTime test
-      (encPair encBits (encPair encBool encUnary)) encBool) :
+      (encProd encBits (encProd encBool encUnary)) encBool) :
     IsPPTOn encBits encBool (fun word => do
       let bit ← ProbComp.uniform Bool
       pure ((List.range word.length).any fun i => test (word, bit, i))) := by
@@ -2098,7 +2098,7 @@ Check freshness against raw ciphertext words. The test's native `adaptiveTagDist
 
 For hybrid ciphertexts, use [`hybridDecrypt`](../../CslibFrontier/Crypto/Computational/Encryption/Hybrid.lean)
 with Option-valued decapsulation and symmetric decryption. It first checks that re-encoding
-`(unframe ct, dropFrame ct)` gives exactly `ct`, then propagates either component's `none` result.
+`(undelimit ct, dropDelimited ct)` gives exactly `ct`, then propagates either component's `none` result.
 Apply `hybridDecrypt_hybridEncrypt` with component correctness returning `some k` and `some msg`;
 `computableInPolyTime_hybridDecrypt` takes the corresponding certificates with `encOption` outputs.
 The [hybrid clients](../../CslibFrontierTests/Crypto/HybridEncryption.lean) show why the framing check

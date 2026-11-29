@@ -289,7 +289,7 @@ abbrev encElems : List (List ℕ) ↪ List Bool :=
   encList (encList encNat)
 
 theorem length_encList_le_of_small {c : List ℕ} (h : Small p fl c) :
-    (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encNat c).length ≤
+    (Cslib.Encoding.encList Cslib.Encoding.encNat c).length ≤
       fl.length * (2 * (p + 1) + 1) :=
   length_encList_le h.1 h.2
 
@@ -298,9 +298,9 @@ theorem length_encList_le_of_small {c : List ℕ} (h : Small p fl c) :
 theorem length_encPoly_le {P : List (List ℕ)} {n : ℕ} (hlen : P.length ≤ n)
     (h : ∀ c ∈ P, Small p fl c) :
     (encPoly P).length ≤ n * (2 * (fl.length * (2 * (p + 1) + 1)) + 1) := by
-  rw [Turing.MultiTapeTM.length_encList]
-  calc (P.map fun c => 2 * (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encNat c).length + 1).sum
-      ≤ (P.map fun c => 2 * (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encNat c).length +
+  rw [Turing.MultiTapeTM.length_encList_eq_sum_map]
+  calc (P.map fun c => 2 * (Cslib.Encoding.encList Cslib.Encoding.encNat c).length + 1).sum
+      ≤ (P.map fun c => 2 * (Cslib.Encoding.encList Cslib.Encoding.encNat c).length +
           1).length • (2 * (fl.length * (2 * (p + 1) + 1)) + 1) :=
         List.sum_le_length_nsmul _ _ fun m hm => by
           obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hm
@@ -447,7 +447,7 @@ theorem computableInPolyTime_peval {p : α → ℕ} {fl z : α → List ℕ} {P 
   simp only [peval, List.foldr_eq_foldl_reverse]
   have hstep : ComputableInPolyTime
       (fun q : (α × List ℕ) × List ℕ => add (p q.1.1) (fl q.1.1) q.2 (mul (p q.1.1) (fl q.1.1)
-        (z q.1.1) q.1.2)) (encPair (encPair encIn (encList encNat)) (encList encNat))
+        (z q.1.1) q.1.2)) (encProd (encProd encIn (encList encNat)) (encList encNat))
       (encList encNat) := by fun_prop
   have hzero : ComputableInPolyTime (fun x => zero (fl x)) encIn (encList encNat) :=
     computableInPolyTime_tabulate (g := fun _ _ => 0) (lengthPolyTime hfl)
@@ -474,7 +474,7 @@ theorem computableInPolyTime_basisNum {p : α → ℕ} {fl : α → List ℕ} {v
   have hstep : ComputableInPolyTime
       (fun q : (α × List (List ℕ)) × ℕ => if q.2 = i q.1.1 then q.1.2
         else pmulLinear (p q.1.1) (fl q.1.1) ((v q.1.1).getD q.2 []) q.1.2)
-      (encPair (encPair encIn encS) encUnary) encS := by fun_prop
+      (encProd (encProd encIn encS) encUnary) encS := by fun_prop
   have hfold := ComputableInPolyTime.foldlWith_spec (encA := encUnary)
     (encL := encList encUnary) (par := fun x => x)
     (step := fun x P j => if j = i x then P else pmulLinear (p x) (fl x) ((v x).getD j []) P)
@@ -512,7 +512,7 @@ theorem computableInPolyTime_basisDen {p : α → ℕ} {fl : α → List ℕ} {v
       (fun q : (α × List ℕ) × ℕ => if q.2 = i q.1.1 then q.1.2
         else mul (p q.1.1) (fl q.1.1) q.1.2 (sub (p q.1.1) (fl q.1.1) ((v q.1.1).getD (i q.1.1) [])
           ((v q.1.1).getD q.2 [])))
-      (encPair (encPair encIn (encList encNat)) encUnary) (encList encNat) := by fun_prop
+      (encProd (encProd encIn (encList encNat)) encUnary) (encList encNat) := by fun_prop
   exact ComputableInPolyTime.foldlWithInput_of_bounded_growth
     (encA := encUnary) (encL := encList encUnary)
     (step := fun x d j => if j = i x then d
@@ -540,7 +540,7 @@ theorem computableInPolyTime_interp {p : α → ℕ} {fl : α → List ℕ} {v y
         (psmul (p q.1.1) (fl q.1.1) (mul (p q.1.1) (fl q.1.1) ((y q.1.1).getD q.2 [])
           (inv (p q.1.1) (fl q.1.1) (basisDen (p q.1.1) (fl q.1.1) (v q.1.1) q.2)))
           (basisNum (p q.1.1) (fl q.1.1) (v q.1.1) q.2)))
-      (encPair (encPair encIn encS) encUnary) encS := by fun_prop
+      (encProd (encProd encIn encS) encUnary) encS := by fun_prop
   have hfold := ComputableInPolyTime.foldlWith_spec (encA := encUnary)
     (encL := encList encUnary) (par := fun x => x)
     (step := fun x P i => padd (p x) (fl x) P

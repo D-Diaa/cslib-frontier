@@ -128,7 +128,7 @@ theorem exists_NP_not_mem_FormulaPoly_of_zero_error_average_case_subexp_hard
       (Finset.univ.filter fun T : BitString (2 ^ n) =>
         F.eval interpretation T = true).card ≤ 2 ^ (2 ^ n - n) →
       2 ^ (n / d) < F.leafSize) :
-    ∃ L : Language Bool, (L : Set (List Bool)) ∈ Complexity.NP Turing.MultiTapeTM.encBits ∧
+    ∃ L : Language Bool, (L : Set (List Bool)) ∈ Complexity.NP Cslib.Encoding.encBits ∧
       L ∉ FormulaPoly := by
   obtain ⟨L, hL, hag⟩ := SuccinctMCSP.exists_language_mem_NP
   exact ⟨L, hL, not_mem_FormulaPoly_of_zero_error_average_case_subexp_hard hs hd hhard hag⟩

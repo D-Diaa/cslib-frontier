@@ -56,7 +56,7 @@ def bitReader : QueryMachine (Bool × Bool) where
   halted := Prod.fst
   finish _ := [true, true]
 
-abbrev encReader : Bool × Bool ↪ List Bool := encPair encBool encBool
+abbrev encReader : Bool × Bool ↪ List Bool := encProd encBool encBool
 
 def start (_ : Query.RequestArgs Unit) : Bool × Bool := (false, false)
 def answer (q : Bool × Bool) : Reply := (1, [if q.2 then 1 else 0])
@@ -74,9 +74,9 @@ example : evaluator.runFrom [true] (.inl root) 5 =
 example : (Query.machine root bitReader start answer).output [true] 3 = [] := rfl
 
 example : ComputableInSpace evaluator.next
-    (encPair (Query.encMachineState encUnit encReader) (encOption encBool))
+    (encProd (Query.encMachineState encUnit encReader) (encOption encBool))
     (Query.encMachineState encUnit encReader)
-    (fun q => (encPair (Query.encMachineState encUnit encReader) (encOption encBool) q).length) :=
+    (fun q => (encProd (Query.encMachineState encUnit encReader) (encOption encBool) q).length) :=
   Query.machine_next_inSpace encUnit encReader template bitReader start answer
     (ComputableInSpace.of_finite _) (ComputableInSpace.of_finite _)
     (ComputableInSpace.budget_const _) (ComputableInSpace.of_finite _)

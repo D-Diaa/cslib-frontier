@@ -14,7 +14,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelTake
 /-!
 # Taking and dropping list elements in linear time
 
-Taking or dropping the first `n` elements of a list encoded by `Turing.MultiTapeTM.encList`, with
+Taking or dropping the first `n` elements of a list encoded by `Cslib.Encoding.encList`, with
 `n` in unary, has cost and output degree one. Both are computed by the one-tape machine
 `Turing.MultiTapeTM.TakeDropUnary.toTM`, which copies the count to its work tape and then streams
 the encoded list once, moving the work head at every element boundary. Folding over the count or
@@ -34,13 +34,13 @@ variable {α : Type}
 output degree one. -/
 private theorem cut (keep : Bool) (enc : α ↪ List Bool) :
     ComputableInDegree (fun p : List α × ℕ => if keep then p.1.take p.2 else p.1.drop p.2)
-      (encPair (encList enc) encUnary) (encList enc) 1 1 :=
+      (encProd (encList enc) encUnary) (encList enc) 1 1 :=
   of_bounds ⟨5, fun p => by
       dsimp only
       rw [pow_one]
       omega⟩
     ⟨2, fun p => by
-      have h := length_le_encPair_right (encList enc) encUnary p
+      have h := length_le_encProd_right (encList enc) encUnary p
       rw [encUnary_apply, List.length_replicate] at h
       dsimp only
       rw [pow_one]
@@ -50,13 +50,13 @@ private theorem cut (keep : Bool) (enc : α ↪ List Bool) :
 /-- Taking the first `n` elements, with `n` in unary, in linear time. -/
 public theorem takeUnary (enc : α ↪ List Bool) :
     ComputableInDegree (fun p : List α × ℕ => p.1.take p.2)
-      (encPair (encList enc) encUnary) (encList enc) 1 1 :=
+      (encProd (encList enc) encUnary) (encList enc) 1 1 :=
   cut true enc
 
 /-- Dropping the first `n` elements, with `n` in unary, in linear time. -/
 public theorem dropUnary (enc : α ↪ List Bool) :
     ComputableInDegree (fun p : List α × ℕ => p.1.drop p.2)
-      (encPair (encList enc) encUnary) (encList enc) 1 1 :=
+      (encProd (encList enc) encUnary) (encList enc) 1 1 :=
   cut false enc
 
 end Turing.MultiTapeTM.ComputableInDegree

@@ -46,7 +46,7 @@ once and uses no work tape:
 namespace Turing.MultiTapeTM
 
 /-- The framed binary encoding of triples of natural numbers. -/
-public abbrev encNat3 : ℕ × ℕ × ℕ ↪ List Bool := encPair encNat (encPair encNat encNat)
+public abbrev encNat3 : ℕ × ℕ × ℕ ↪ List Bool := encProd encNat (encProd encNat encNat)
 
 namespace NatSucc
 
@@ -115,7 +115,7 @@ public lemma run_predTransducer (n : ℕ) : predTransducer.run none n.bits = (n 
       rcases Nat.eq_zero_or_pos m with rfl | hm
       · rfl
       · rw [Nat.bit0_bits m hm.ne']
-        simp [Nat.bits_eq_nil_iff, hm.ne']
+        simp [hm.ne']
 
 /-- The predecessor transducer, started in its designated initial state, computes saturating
 binary predecessor. -/

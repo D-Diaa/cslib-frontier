@@ -20,7 +20,7 @@ Many polynomial-time and parsimonious reductions allocate fresh natural-number v
 names across several disjoint roles — original vertices or variables, fixed hub/pendant gadgets,
 clause-splitting pairs, occurrence-splitting triples, or layered arc gadgets — and then discharge
 injectivity, non-collision between roles, partial decoding, binary bit-length bounds, and
-`ComputableInPolyTime` certificates under `Turing.MultiTapeTM.encNat`.
+`ComputableInPolyTime` certificates under `Cslib.Encoding.encNat`.
 
 `Cslib.Complexity.NatCodec α` packages a computable numbering `encode : α → ℕ` together with its
 exact partial inverse `decode? : ℕ → Option α` (`decode? n = some a ↔ encode a = n`). Combinators
@@ -409,7 +409,7 @@ theorem computableInPolyTime_pair {α β : Type} {encA : α ↪ List Bool} {encB
     {c₁ : NatCodec α} {c₂ : NatCodec β}
     (hc₁ : ComputableInPolyTime (fun a => c₁ a) encA encNat)
     (hc₂ : ComputableInPolyTime (fun b => c₂ b) encB encNat) :
-    ComputableInPolyTime (fun p => c₁.pair c₂ p) (encPair encA encB) encNat :=
+    ComputableInPolyTime (fun p => c₁.pair c₂ p) (encProd encA encB) encNat :=
   binary_pair' (hc₁.comp (fst encA encB)) (hc₂.comp (snd encA encB))
 
 end PolyTime

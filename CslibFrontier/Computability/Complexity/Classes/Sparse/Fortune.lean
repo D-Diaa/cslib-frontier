@@ -339,7 +339,7 @@ literals, and a literal `(v, b)` is encoded as the pair of `v` in binary (`encNa
 `b`. Shared by the polynomial-time searches of Fortune's and Mahaney's theorems and their
 extensions. -/
 abbrev encNodes : List (List (Literal ℕ)) ↪ List Bool :=
-  encList (encList (encPair encNat encBool))
+  encList (encList (encProd encNat encBool))
 
 /-- One level of the search is polynomial-time, uniformly in the formula, the bound, the nodes
 and the occurrence. -/
@@ -348,7 +348,7 @@ private theorem computableInPolyTime_step {key : CNF ℕ → List Bool}
     ComputableInPolyTime
       (fun p : ((CNF ℕ × ℕ) × List (List (Literal ℕ))) × ℕ =>
         prune (fun a => key (units a ++ p.1.1.1)) p.1.1.2 (expand p.2 p.1.2))
-      (encPair (encPair (encPair encCNF encUnary) encNodes) encNat) encNodes := by
+      (encProd (encProd (encProd encCNF encUnary) encNodes) encNat) encNodes := by
   unfold prune expand units
   fun_prop
 
@@ -356,7 +356,7 @@ private theorem computableInPolyTime_step {key : CNF ℕ → List Bool}
 of length at most `L (4 L + 5)`, where `L` is the length of the encoding of `φ`. -/
 theorem length_encNode_le {φ : CNF ℕ} {a : List (Literal ℕ)} (ha : ∀ l ∈ a, l.1 ∈ φ.vars)
     (hlen : a.length ≤ φ.vars.length) :
-    (encList (encPair encNat encBool) a).length ≤
+    (encList (encProd encNat encBool) a).length ≤
       (encCNF φ).length * (4 * (encCNF φ).length + 5) :=
   (length_encList_le_of_mem_vars ha).trans
     (Nat.mul_le_mul_right _ (hlen.trans (length_vars_le φ)))
@@ -365,9 +365,9 @@ theorem length_encNode_le {φ : CNF ℕ} {a : List (Literal ℕ)} (ha : ∀ l �
 theorem computableInPolyTime_verifier_units_append :
     ComputableInPolyTime
       (fun p : CNF ℕ × List (Literal ℕ) => verifier (units p.2 ++ p.1, p.2.map Prod.snd))
-      (encPair encCNF (encList (encPair encNat encBool))) encBool := by
+      (encProd encCNF (encList (encProd encNat encBool))) encBool := by
   have hformula : ComputableInPolyTime (fun p : CNF ℕ × List (Literal ℕ) => units p.2 ++ p.1)
-      (encPair encCNF (encList (encPair encNat encBool))) encCNF := by
+      (encProd encCNF (encList (encProd encNat encBool))) encCNF := by
     unfold units encCNF
     fun_prop
   exact computableInPolyTime_verifier.comp
@@ -381,7 +381,7 @@ theorem computableInPolyTime_acceptsWith {π : Type} {encP : π ↪ List Bool} {
     {prune : π → List (List (Literal ℕ)) → List (List (Literal ℕ))}
     (hprune : ComputableInPolyTime
       (fun q : (π × List (List (Literal ℕ))) × ℕ => prune q.1.1 (expand q.2 q.1.2))
-      (encPair (encPair encP encNodes) encNat) encNodes)
+      (encProd (encProd encP encNodes) encNat) encNodes)
     (hsub : ∀ p l, ∀ a ∈ prune p l, a ∈ l) {width : CNF ℕ → ℕ}
     (hwidth : PolyBounded (fun φ => (encCNF φ).length) width)
     (hlen : ∀ φ l, (prune (par φ) l).length ≤ width φ) :

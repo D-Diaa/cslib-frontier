@@ -56,10 +56,10 @@ noncomputable def pedersenPublicOperations : F.pedersenScheme.PublicOperations w
   commit_polyTime := by
     have hkey : ComputableInPolyTime
         (fun k : F.PedersenKey => (k.1, F.encode k.1 k.2))
-        F.pedersenScheme.encodeKey (encPair F.encDesc encBits) := .of_eq fun _ => rfl
+        F.pedersenScheme.encodeKey (encProd F.encDesc encBits) := .of_eq fun _ => rfl
     have hpublic := hkey.comp
-      (ComputableInPolyTime.fst F.pedersenScheme.encodeKey (encPair encBits encBits))
-    have hrest := ComputableInPolyTime.snd F.pedersenScheme.encodeKey (encPair encBits encBits)
+      (ComputableInPolyTime.fst F.pedersenScheme.encodeKey (encProd encBits encBits))
+    have hrest := ComputableInPolyTime.snd F.pedersenScheme.encodeKey (encProd encBits encBits)
     have hm := ComputableInPolyTime.bitsToNat.comp hrest.fst'
     have hr := ComputableInPolyTime.bitsToNat.comp hrest.snd'
     exact (F.computableInPolyTime_encodePedersenCommit.comp
@@ -67,11 +67,11 @@ noncomputable def pedersenPublicOperations : F.pedersenScheme.PublicOperations w
   verify_polyTime := by
     have hkey : ComputableInPolyTime
         (fun k : F.PedersenKey => (k.1, F.encode k.1 k.2))
-        F.pedersenScheme.encodeKey (encPair F.encDesc encBits) := .of_eq fun _ => rfl
+        F.pedersenScheme.encodeKey (encProd F.encDesc encBits) := .of_eq fun _ => rfl
     have hpublic := hkey.comp (ComputableInPolyTime.fst F.pedersenScheme.encodeKey
-      (encPair encBits (encPair encBits encBits)))
+      (encProd encBits (encProd encBits encBits)))
     have hrest := ComputableInPolyTime.snd F.pedersenScheme.encodeKey
-      (encPair encBits (encPair encBits encBits))
+      (encProd encBits (encProd encBits encBits))
     have hv := F.computableInPolyTime_encodePedersenVerify.comp (hpublic.prod hrest)
     convert hv using 1
     funext ⟨⟨d, h⟩, m, c, o⟩

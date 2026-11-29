@@ -90,7 +90,7 @@ theorem exists_length_encList_shortMembers_le (hS : S ∈ SPARSE encBits) :
           have := (mem_shortMembers.mp hw).2
           simp only [encBits_apply]
           omega
-  rw [length_encList]
+  rw [length_encList_eq_sum_map]
   calc _ ≤ (shortMembers S n).length * (2 * n + 1) := hsum
     _ ≤ c * (n + 1) ^ d * (2 * (n + 1)) := Nat.mul_le_mul (hcensus n) (by omega)
     _ = 2 * c * (n + 1) ^ (d + 1) := by ring
@@ -105,17 +105,17 @@ theorem PWithOracle_subset_PPolyOn (hS : S ∈ SPARSE encBits) (enc : α ↪ Lis
     (hF.comp (g := fun x : List (List Bool) × α => (x.2, x.1))
       ((ComputableInPolyTime.snd _ _).prod (.fst _ _)) :
       ComputableInPolyTime (fun x : List (List Bool) × α => F (x.2, x.1))
-        (encPair (encList encBits) enc) encBool)
+        (encProd (encList encBits) enc) encBool)
   obtain ⟨c, d, hadv⟩ := exists_length_encList_shortMembers_le hS
   let adv : ℕ → List Bool := fun n => encList encBits (shortMembers S (q.eval n))
   have hadvPoly : PolynomiallyBounded fun n => (adv n).length :=
     PolynomiallyBounded.mono_of_le (g := fun n => c * (q.eval n + 1) ^ d) (by fun_prop)
       fun _ => hadv _
-  refine ⟨{x : List Bool | frame (adv x.length) ++ x ∈ M},
+  refine ⟨{x : List Bool | delimit (adv x.length) ++ x ∈ M},
     PPoly.of_advice hM adv hadvPoly (fun _ => Iff.rfl), fun a => ?_⟩
-  change a ∈ L ↔ frame (adv (enc a).length) ++ enc a ∈ M
+  change a ∈ L ↔ delimit (adv (enc a).length) ++ enc a ∈ M
   have hFM' := hFM (shortMembers S (q.eval (enc a).length), a)
-  rw [encPair_apply, Function.comp_apply] at hFM'
+  rw [encProd_apply, Function.comp_apply] at hFM'
   rw [hL a, ← hFM', hFS a _ fun w hw => by simp only [mem_shortMembers, hw, and_true]]
 
 /-- **A sparse Turing-hard set for `NP` collapses `PH` to `Σ₂`**: if `SAT` is decided in

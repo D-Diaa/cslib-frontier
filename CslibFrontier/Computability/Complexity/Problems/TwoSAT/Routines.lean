@@ -247,7 +247,7 @@ private theorem reaches_cmpVarCode_end (hk₁ : k ≤ v₁.bits.length) (hk₂ :
       simp only [(hl₂.literal_digit hk₂').2.1, readLabel, hne, ↓reduceIte]
       exact Reaches.refl _
     · rw [show pos₂ + 8 * v₁.bits.length + 3 = pos₂ + 8 * v₂.bits.length + 3 by rw [hk₂']]
-      have heq : v₁ = v₂ := Turing.MultiTapeTM.encNat.injective
+      have heq : v₁ = v₂ := Cslib.Encoding.encNat.injective
         (by simpa using List.ext_getElem hk₂' fun k' h₁ h₂ => hpre k' h₁ h₂ h₁)
       simp only [hl₂.literal_end.2.1, readLabel, heq, ↓reduceIte]
       exact Reaches.refl _

@@ -50,7 +50,7 @@ def regLen (x : Tuple) : ℕ :=
   x.regs.1.length + x.regs.2.1.length + x.regs.2.2.length + x.acc.length
 
 /-- The encoding of the inputs of a step. -/
-abbrev encStepInT : Tuple × Bool ↪ List Bool := encPair encTuple encBool
+abbrev encStepInT : Tuple × Bool ↪ List Bool := encProd encTuple encBool
 
 /-- **The space budget of a step**, on the tuple and the bit read. -/
 def stepBudget (y : Tuple × Bool) : ℕ :=
@@ -100,7 +100,7 @@ private theorem hBit : ComputableInSpace (fun y : Tuple × Bool => y.2) encStepI
     stepBudget := projT_inSpace (snd _ _)
 
 private theorem hParams : ComputableInSpace (fun y : Tuple × Bool => y.1.1.1) encStepInT
-    (encPair encNat (encPair encNat encNat)) stepBudget := fst' (fst' hTup)
+    (encProd encNat (encProd encNat encNat)) stepBudget := fst' (fst' hTup)
 
 theorem ell_inSpace : ComputableInSpace (fun y : Tuple × Bool => y.1.ell) encStepInT encNat
     stepBudget := fst' hParams
@@ -117,7 +117,7 @@ private theorem hRegs : ComputableInSpace
     stepBudget := snd' (fst' hTup)
 
 private theorem hStackMode : ComputableInSpace (fun y : Tuple × Bool => y.1.2.1) encStepInT
-    (encPair (encList encFrame) encMode) stepBudget := fst' (snd' hTup)
+    (encProd (encList encFrame) encMode) stepBudget := fst' (snd' hTup)
 
 theorem stack_inSpace : ComputableInSpace (fun y : Tuple × Bool => y.1.stack) encStepInT
     (encList encFrame) stepBudget := fst' hStackMode
@@ -210,7 +210,7 @@ end Build
 section Branches
 
 /-- The encoding of the results of a step. -/
-abbrev encStepOut : Tuple × List Bool ↪ List Bool := encPair encTuple encBits
+abbrev encStepOut : Tuple × List Bool ↪ List Bool := encProd encTuple encBits
 
 private theorem out_inSpace {T : Tuple × Bool → Tuple}
     (hT : ComputableInSpace T encStepInT encTuple stepBudget) :
@@ -263,7 +263,7 @@ private theorem hReplicate :
       (encList encNat) stepBudget := by
   refine budget_comp replicate (budget_prod ell_inSpace (hConstNat 0)) (.const_mul 64 ?_)
   exact mul_le_stepBudget (fun y => by dsimp only; omega) fun y => by
-    simp only [length_encPair]; have : (encNat 0).length = 0 := rfl; omega
+    simp only [length_encProd]; have : (encNat 0).length = 0 := rfl; omega
 
 /-- The search for the prime. -/
 private theorem branch2_inSpace :

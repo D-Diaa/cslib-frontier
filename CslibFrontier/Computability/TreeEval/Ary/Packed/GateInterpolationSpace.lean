@@ -41,7 +41,7 @@ open Reader Turing MultiTapeTM ComputableInSpace
 
 /-- Encode the modulus, alphabet size, coordinate count, assignment index and point in binary. -/
 abbrev encGridWeightArgs : (ℕ × ℕ × ℕ × ℕ) × List ℕ ↪ List Bool :=
-  encPair encBasisArgs (encList encNat)
+  encProd encBasisArgs (encList encNat)
 
 /-- All intermediate products fit within the modulus plus one, including malformed zero
 moduli and the empty product. -/
@@ -59,10 +59,10 @@ private abbrev GridWeightPar := (ℕ × ℕ) × List ℕ
 private abbrev GridWeightState := GridWeightPar × ℕ × ℕ × ℕ
 
 private abbrev encGridWeightPar : GridWeightPar ↪ List Bool :=
-  encPair (encPair encNat encNat) (encList encNat)
+  encProd (encProd encNat encNat) (encList encNat)
 
 private abbrev encGridWeightState : GridWeightState ↪ List Bool :=
-  encPair encGridWeightPar encNat3
+  encProd encGridWeightPar encNat3
 
 private def gridWeightStateStep (q : GridWeightState) : GridWeightState :=
   (q.1, gridWeightStep q.1.1.1 q.1.1.2 q.1.2 q.2)

@@ -161,7 +161,7 @@ theorem mem_PPolyOn {α : Type*} {enc : α ↪ List Bool} {A : Set α} :
 /-- Over bitstrings (`encBits`), membership in `PPolyOn encBits` is membership in `PPoly`. -/
 @[simp]
 theorem mem_PPolyOn_encBits_iff {A : Language Bool} :
-    (A : Set (List Bool)) ∈ PPolyOn Turing.MultiTapeTM.encBits ↔ A ∈ PPoly :=
+    (A : Set (List Bool)) ∈ PPolyOn Cslib.Encoding.encBits ↔ A ∈ PPoly :=
   ⟨fun ⟨L, hL, h⟩ => (Language.ext fun w => h w : A = L) ▸ hL,
     fun hA => ⟨A, hA, fun _ => Iff.rfl⟩⟩
 

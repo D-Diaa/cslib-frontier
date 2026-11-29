@@ -154,7 +154,7 @@ polynomial; use `fun_prop` with explicit bounds for `ComputableInO`.
 Before searching, `polytime` and `ppt` prepare the goal the same way. `polytime [f, g]` (or
 `ppt [f, g]`) unfolds the definitions `f` and `g` in the goal and inlines the `let`s this exposes;
 use it for a program defined in the same module, instead of a separate `unfold`. Both forms also
-replace local encoding `let`s, such as `let EIn := encPair encUnary encBits`, by their values, and
+replace local encoding `let`s, such as `let EIn := encProd encUnary encBits`, by their values, and
 add the certificates stored in fields of local structures as local facts: a scheme `S` contributes
 fields such as `S.encrypt_ppt`, an admissibility hypothesis `hA` its stage certificates. A hint
 that does not occur in the goal is an error. The checked
@@ -482,7 +482,7 @@ pairs, leaf encodings, framed list constructors, local encodings, locations, sca
 diagnostics. This proves encoding arithmetic; it does not construct a computation or resource
 certificate.
 
-When replacing a consecutive `simp only [length_encPair, encUnary_apply, …]` and `omega`
+When replacing a consecutive `simp only [length_encProd, encUnary_apply, …]` and `omega`
 proof, keep any additional unfolding or arithmetic lemmas as arguments to `enc_len` and preserve
 the original location. For example, a local record equation still belongs in
 `enc_len [encInstance_apply]`; the tactic does not discover that equation. Keep nonlinear
@@ -505,7 +505,7 @@ finite-table entries (`encPi`); add a membership proof for an encoded list eleme
 The [sparse CNF compiler](../../CslibFrontier/Computability/PolyTime/CNF/SparsePolyCompile.lean)
 uses this before composing component bounds with growth estimates. Keep the intermediate
 container explicit when a bound crosses both a list and a pair. For a concrete pair, simp may
-not match its reduced projection: use `length_le_encPair_left ea eb (a, b)` or the right-hand
+not match its reduced projection: use `length_le_encProd_left ea eb (a, b)` or the right-hand
 provider directly. List counts and suffixes omit the element encoding from the goal, so they
 are not collection rules: use `SizedListEncoding.length_le (encA := ea) (encL := el) xs` or
 `SizedListEncoding.length_drop_le (encA := ea) (encL := el) xs i`.

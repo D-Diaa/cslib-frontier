@@ -31,7 +31,7 @@ private def exampleInput : Input :=
 
 -- The public certificate composes through ordinary native `fun_prop` inference.
 example : Turing.MultiTapeTM.ComputableInPolyTime (fun input => (run input).isSome)
-    encInput Turing.MultiTapeTM.encBool := by fun_prop
+    encInput Cslib.Encoding.encBool := by fun_prop
 
 -- The excluded start is allowed as the actual endpoint.
 example : run exampleInput = some ⟨1, [(3, 2)]⟩ := by decide

@@ -117,7 +117,7 @@ example : Complexity.PolyTimeComplete Complexity.L Complexity.encUSTCON Complexi
 
 -- Completeness for `L` under logspace reductions is weak: the reduction composes the decider of
 -- the source problem with the identity, so the one-bit problem `{true}` is complete.
-example : Complexity.LogSpaceComplete Complexity.L Turing.MultiTapeTM.encBool ({true} : Set Bool) :=
+example : Complexity.LogSpaceComplete Complexity.L Cslib.Encoding.encBool ({true} : Set Bool) :=
   ⟨⟨id, Turing.MultiTapeTM.ComputableInLogSpace.id, fun _ => Iff.rfl⟩,
     fun _ _ _ ⟨f, hf, hA⟩ => ⟨f, hf, hA⟩⟩
 

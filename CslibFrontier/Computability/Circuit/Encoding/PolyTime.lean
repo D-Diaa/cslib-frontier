@@ -15,7 +15,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 # Reading an encoded circuit
 
 `Cslib.Circuits.Circuit.encCircuit` encodes a circuit as a dependent pair of its number of inputs
-and the circuit (`Turing.MultiTapeTM.encSigma`), whose second component is encoded by its code.
+and the circuit (`Cslib.Encoding.encSigma`), whose second component is encoded by its code.
 Reading it as the plain pair of the number of inputs and the code is therefore free, after which the
 pair projections read either part.
 
@@ -37,7 +37,7 @@ variable {σ : Signature}
 encoded words are the same. -/
 theorem computableInPolyTime_arity_code (encOp : σ.Op ↪ List Bool) (m : ℕ) :
     ComputableInPolyTime (fun c : Σ n, Circuit σ n m => (c.1, c.2.code)) (encCircuit encOp m)
-      (encPair encUnary (encCode encOp)) := by
+      (encProd encUnary (encCode encOp)) := by
   unfold encCircuit
   exact ComputableInPolyTime.sigmaView encUnary (encCode encOp)
     (fun n (c : Circuit σ n m) => c.code) fun _ _ => rfl

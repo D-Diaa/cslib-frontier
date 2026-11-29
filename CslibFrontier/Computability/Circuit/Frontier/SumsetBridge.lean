@@ -380,12 +380,12 @@ theorem mem_P_and_eventually_switched_lt_multiarySize_of_isSumsetExtractor
     {f : ∀ n, BitString n → Bool} {k : ℕ → ℕ} {ε : ℕ → ℝ}
     (hf : Turing.MultiTapeTM.ComputableInPolyTime
       (fun x : List Bool => f x.length (BitString.ofList x.length x))
-      Turing.MultiTapeTM.encBits Turing.MultiTapeTM.encBool)
+      Cslib.Encoding.encBits Cslib.Encoding.encBool)
     (hext : ∀ᶠ n in atTop,
       IsSumsetExtractor (fun x : BitString n => fun _ : Fin 1 => f n x) (k n) (k n) (ε n))
     (hk : (fun n => (k n : ℝ)) =o[atTop] fun n => (n : ℝ))
     (hε : ∃ c < 1 / 2, ∀ᶠ n in atTop, ε n ≤ c) :
-    (Language.ofSlices f : Set (List Bool)) ∈ Cslib.Complexity.P Turing.MultiTapeTM.encBits ∧
+    (Language.ofSlices f : Set (List Bool)) ∈ Cslib.Complexity.P Cslib.Encoding.encBits ∧
       ∀ δ > 0, ∀ᶠ n in atTop, ∀ (σ : Signature.{v}) (I : Interpretation σ Bool) (Acc : Set Bool)
         (c : Circuit σ n 1), c.FanInAtMost 2 →
           c.Decides I Acc {x : BitString n | (Language.ofSlices f).slice n x = true} →

@@ -85,8 +85,8 @@ theorem mem_NP {Rel : Type} [Finite Rel] (encRel : Rel ↪ List Bool) (arity : R
     ⟨CSP.RotationInstance.constraints, by fun_prop, fun _ => Iff.rfl⟩
   have hcheck : ComputableInPolyTime
       (fun I : CSP.RotationInstance Rel => CSP.verifyRotationCertificate I.constraints I.rotation)
-      (CSP.encRotationInstance encRel) Turing.MultiTapeTM.encBool :=
-    (CSP.computableInPolyTime_verifyRotationCertificate encRel Turing.MultiTapeTM.encNat).comp
+      (CSP.encRotationInstance encRel) Cslib.Encoding.encBool :=
+    (CSP.computableInPolyTime_verifyRotationCertificate encRel Cslib.Encoding.encNat).comp
       (g := fun I : CSP.RotationInstance Rel => (I.constraints, I.rotation))
       (by unfold CSP.encCSPRotationCertificate; fun_prop)
   apply mem_NP_of_guard hcheck (hforget.mem_NP (CSPSAT.mem_NP encRel arity sem))

@@ -154,10 +154,10 @@ theorem computableInPolyTime_accepts {key : ℕ → CNF ℕ → List ℕ}
       (fun q : ((CNF ℕ × ℕ) × List (List (Literal ℕ))) × ℕ =>
         (prune (fun j a => key j (atLeast a ++ q.1.1.1)) q.1.1.2 D
           (Fortune.expand q.2 q.1.2).reverse).reverse)
-      (encPair (encPair (encPair encCNF encUnary) encNodes) encNat) encNodes := by
+      (encProd (encProd (encProd encCNF encUnary) encNodes) encNat) encNodes := by
     have hprune := computableInPolyTime_prune
-      (encIn := encPair (encPair (encPair encCNF encUnary) encNodes) encNat)
-      (encA := encList (encPair encNat encBool)) (encK := encUnary)
+      (encIn := encProd (encProd (encProd encCNF encUnary) encNodes) encNat)
+      (encA := encList (encProd encNat encBool)) (encK := encUnary)
       (Q := fun (q : ((CNF ℕ × ℕ) × List (List (Literal ℕ))) × ℕ) j a =>
         key j (atLeast a ++ q.1.1.1))
       (s := fun q => q.1.1.2) (N := fun q => (Fortune.expand q.2 q.1.2).reverse) D
@@ -194,7 +194,7 @@ theorem SAT_mem_P_of_polyTimeCTTReducible {β γ : Type} {encB : β ↪ List Boo
     fun_prop
   have hnode (j : ℕ) : ComputableInPolyTime
       (fun p : CNF ℕ × List (Literal ℕ) => key j (atLeast p.2 ++ p.1))
-      (encPair encCNF (encList (encPair encNat encBool))) (encList encUnary) := by
+      (encProd encCNF (encList (encProd encNat encBool))) (encList encUnary) := by
     have := hkey j
     fun_prop
   choose p hp using fun j => (hnode j).polyBounded_length.exists_polynomial
@@ -221,7 +221,7 @@ theorem SAT_mem_P_of_polyTimeCTTReducible {β γ : Type} {encB : β ↪ List Boo
       (Finset.single_le_sum (f := fun j => (p j).eval _) (fun _ _ => Nat.zero_le _)
         (Finset.mem_range.2 hj))
     have := Fortune.length_encNode_le ha hlen
-    rw [length_encPair]
+    rw [length_encProd]
     simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_X, Polynomial.eval_ofNat,
       Polynomial.eval_one]
     omega

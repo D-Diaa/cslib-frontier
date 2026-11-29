@@ -75,12 +75,12 @@ theorem PPoly.of_sparse {s : ℕ → ℕ} (hs : PolynomiallyBounded s)
 /-- **Sparse languages are in P/poly**, for sparseness in the census form of
 `Cslib.Complexity.SPARSE`: the words of length exactly `n` are among those of length at most `n`. -/
 theorem PPoly.of_mem_SPARSE
-    (h : (L : Set (List Bool)) ∈ Complexity.SPARSE Turing.MultiTapeTM.encBits) : L ∈ PPoly := by
+    (h : (L : Set (List Bool)) ∈ Complexity.SPARSE Cslib.Encoding.encBits) : L ∈ PPoly := by
   obtain ⟨p, hp, hL⟩ := h
   refine PPoly.of_sparse hp fun n => ?_
   have hle := (Set.encard_le_encard (show ((({x : BitString n | L.slice n x = true} :
       Finset (BitString n)).image List.ofFn : Finset (List Bool)) : Set (List Bool)) ⊆
-      {w ∈ (L : Set (List Bool)) | (Turing.MultiTapeTM.encBits w).length ≤ n} from fun w hw => by
+      {w ∈ (L : Set (List Bool)) | (Cslib.Encoding.encBits w).length ≤ n} from fun w hw => by
         simp only [coe_image, coe_filter, mem_univ, true_and, Set.mem_image, Set.mem_ofPred_eq,
           Language.slice_eq_true_iff] at hw
         obtain ⟨x, hx, rfl⟩ := hw

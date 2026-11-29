@@ -140,7 +140,7 @@ theorem _root_.Cslib.Quantum.UniformCircuitFamily.exists_polynomial_gate_bound
     (F : UniformCircuitFamily) : ∃ d c₁ c₂ : ℕ, ∀ n, (F.gates n).length ≤ c₁ * n ^ d + c₂ := by
   obtain ⟨c, d, hc⟩ := F.computableInPolyTime_gates.polyBounded_length.exists_le
   refine ⟨d, c * 2 ^ d, c, fun n => ?_⟩
-  have h1 := (Turing.MultiTapeTM.length_le_length_encList encGateCode (F.gates n)).trans (hc n)
+  have h1 := (Cslib.Encoding.length_le_length_encList encGateCode (F.gates n)).trans (hc n)
   rw [encUnary_apply, List.length_replicate] at h1
   have h2 : (n + 1) ^ d ≤ 2 ^ d * n ^ d + 1 := by
     rcases Nat.eq_zero_or_pos n with rfl | hn

@@ -22,7 +22,7 @@ import Mathlib.Analysis.SpecialFunctions.Pow.NthRootLemmas
 # Polynomial-time integer square roots on binary naturals
 
 `Nat.sqrt m` (`⌊√m⌋`) is the integer square root `Nat.nthRoot 2 m`, so it is computable in
-polynomial time over `Turing.MultiTapeTM.encNat` by the integer root
+polynomial time over `Cslib.Encoding.encNat` by the integer root
 `Turing.MultiTapeTM.ComputableInPolyTime.binary_nthRoot'` at exponent `2`.
 
 ## Main results

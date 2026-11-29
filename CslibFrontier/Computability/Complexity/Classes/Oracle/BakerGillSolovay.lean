@@ -117,7 +117,7 @@ time. -/
 private theorem computableInPolyTime_all_and :
     ComputableInPolyTime
       (fun pair : (List Bool × List Bool) × Bool => pair.1.1.all id && pair.2)
-      (encPair (encPair encBits encBits) encBool) encBool :=
+      (encProd (encProd encBits encBits) encBool) encBool :=
   ComputableInPolyTime.bool_and.comp
     ((ComputableInPolyTime.bitsAllWithInput (test := fun _ => id)
       ((ComputableInPolyTime.fst _ _).comp (.fst _ _)) (.snd _ _)).prod (.snd _ _))
@@ -134,8 +134,8 @@ theorem unaryLengthLanguage_mem_NPWithOracle (B : Set (List Bool)) :
       (.snd encBits encBits)).map_with
       (g := fun (xu : List Bool × List Bool) b => xu.1.all id && b)
       BakerGillSolovay.computableInPolyTime_all_and, fun x => ?_⟩
-  · simp only [unaryLengthLanguage, Set.mem_ofPred_eq, Polynomial.eval_X, encBits,
-      Function.Embedding.refl_apply, Bool.and_eq_true, List.all_eq_true, id, decide_eq_true_eq]
+  · simp only [unaryLengthLanguage, Set.mem_ofPred_eq, Polynomial.eval_X, encBits_apply,
+    Bool.and_eq_true, List.all_eq_true, id, decide_eq_true_eq]
     exact ⟨fun ⟨hall, w, hw, hlen⟩ => ⟨w, hlen, hall, hw⟩,
       fun ⟨w, hlen, hall, hw⟩ => ⟨hall, w, hw, hlen⟩⟩
 
@@ -159,7 +159,7 @@ theorem exists_unaryLengthLanguage_not_reducibleWithOracle {α : Type}
   obtain ⟨n, hn⟩ := hB ⟨k, m, machine, c, d⟩
   apply hn
   have houtput := hrun (List.replicate n true) (languageOracle B)
-  simp only [hprogram, encBits, Function.Embedding.refl_apply, List.length_replicate] at houtput
+  simp only [hprogram, encBits_apply, List.length_replicate] at houtput
   simp only [Candidate.output, Candidate.clock, OracleComp.interpret_map, houtput]
   change decide (enc (f (List.replicate n true)) ∈ enc '' L) = true ↔ _
   rw [decide_eq_true_eq, enc.injective.mem_set_image, ← hf, replicate_mem_unaryLengthLanguage]

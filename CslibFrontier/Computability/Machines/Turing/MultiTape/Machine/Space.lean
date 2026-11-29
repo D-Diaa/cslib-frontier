@@ -433,21 +433,21 @@ theorem length_encFiniteCfg_le {s : ℕ} (hs : ntm.RunsInSpace input s)
       (fun i z => by rw [p.head_eq]; rfl) (fun i => by rw [p.head_eq]; rfl) tape
     exact (hrep.workTapes tape).spaceUsed_le (hhead.trans_le hle)
       fun z hz => (hcells z hz).trans_le hle
-  have hwork : (MultiTapeTM.encPi (MultiTapeTM.encBiTape MultiTapeTM.encBool)
+  have hwork : (MultiTapeTM.encPi (MultiTapeTM.encBiTape Cslib.Encoding.encBool)
       finite.workTapes).length ≤ k * (2 * (12 * (4 * s + 1)) + 1) := by
-    simpa using MultiTapeTM.length_encPi_le (MultiTapeTM.encBiTape MultiTapeTM.encBool)
-      finite.workTapes fun tape => (MultiTapeTM.length_encBiTape_le MultiTapeTM.encBool _
+    simpa using MultiTapeTM.length_encPi_le (MultiTapeTM.encBiTape Cslib.Encoding.encBool)
+      finite.workTapes fun tape => (MultiTapeTM.length_encBiTape_le Cslib.Encoding.encBool _
         (bound := 1) (by simp)).trans (by have := htape tape; nlinarith)
   have hcontrol := MultiTapeTM.length_encFinite_lt finite.state
   have hin : finite.input.length = input.length := by rw [hrep.input]
   have hpos : finite.inputPos.val ≤ input.length + 1 := by grind
   have hout : finite.output.length ≤ 1 := hrep.output ▸ length_outputClass_le _
-  have hw : 2 * (MultiTapeTM.encPi (MultiTapeTM.encBiTape MultiTapeTM.encBool)
+  have hw : 2 * (MultiTapeTM.encPi (MultiTapeTM.encBiTape Cslib.Encoding.encBool)
       finite.workTapes).length ≤ 200 * k * (input.length + s + 1) := by nlinarith
   have hc : 2 * (MultiTapeTM.encFinite (Option State) finite.state).length + 2 ≤
       2 * Nat.card (Option State) * (input.length + s + 1) := by nlinarith
-  simp only [MultiTapeTM.encFiniteCfg_apply, MultiTapeTM.length_encPair, MultiTapeTM.encBits,
-    Function.Embedding.refl_apply, MultiTapeTM.encUnary_apply, List.length_replicate]
+  simp only [MultiTapeTM.encFiniteCfg_apply, Cslib.Encoding.length_encProd,
+    Turing.MultiTapeTM.encBits_apply, MultiTapeTM.encUnary_apply, List.length_replicate]
   nlinarith
 
 end Size

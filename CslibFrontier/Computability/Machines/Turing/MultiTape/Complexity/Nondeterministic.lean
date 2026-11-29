@@ -14,7 +14,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Nondetermini
 # Deciding problems with nondeterministic machines
 
 A nondeterministic machine accepts an input when some computation path ends halted with output
-`[true]`, the encoding `Turing.MultiTapeTM.encBool true` used by verifiers and deterministic
+`[true]`, the encoding `Cslib.Encoding.encBool true` used by verifiers and deterministic
 deciders. Paths that halt with another output, and paths ending in a stuck configuration, do not
 accept. A machine decides `A` in time `t` [Arora and Barak, Definition 2.5][AroraBarak09] when
 on every encoded instance `enc a`, every computation path of at least `t a` steps ends halted, and
@@ -293,7 +293,7 @@ its prefixes and its halted extensions visit no more cells than the run, and it 
 when it halts with output `[true]`. -/
 theorem _root_.Turing.MultiTapeTM.ComputesFunInTimeAndSpace.decidesInSpace
     {tm : MultiTapeTM k Bool State} {enc : α ↪ List Bool} {f : α → Bool} {t s : α → ℕ}
-    {A : Set α} (htm : tm.ComputesFunInTimeAndSpace enc MultiTapeTM.encBool f t s)
+    {A : Set α} (htm : tm.ComputesFunInTimeAndSpace enc Cslib.Encoding.encBool f t s)
     (hA : ∀ a, a ∈ A ↔ f a = true) : tm.toMultiTapeNTM.DecidesInSpace enc A s := by
   refine ⟨fun a => ?_, fun a => ?_⟩
   swap
@@ -318,7 +318,7 @@ theorem _root_.Turing.MultiTapeTM.ComputesFunInTimeAndSpace.decidesInSpace
 space `s`. -/
 theorem _root_.Turing.MultiTapeTM.ComputableInTimeAndSpace.exists_decidesInSpace
     {enc : α ↪ List Bool} {f : α → Bool} {t s : α → ℕ} {A : Set α}
-    (h : MultiTapeTM.ComputableInTimeAndSpace f enc MultiTapeTM.encBool t s)
+    (h : MultiTapeTM.ComputableInTimeAndSpace f enc Cslib.Encoding.encBool t s)
     (hA : ∀ a, a ∈ A ↔ f a = true) :
     ∃ (k : ℕ) (State : Type) (_ : Finite State) (ntm : MultiTapeNTM k Bool State),
       ntm.DecidesInSpace enc A s :=

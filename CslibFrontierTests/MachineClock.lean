@@ -96,9 +96,9 @@ example : (OracleComp.interpret countCoins
 
 -- Budget generation is a reusable functional certificate, including zero coefficient and degree.
 example : MultiTapeTM.ComputableInPolyTime (MultiTapeTM.PolynomialClock.budget 0 7)
-    MultiTapeTM.encBits MultiTapeTM.encBits := by fun_prop
+    Cslib.Encoding.encBits Cslib.Encoding.encBits := by fun_prop
 
 example : MultiTapeTM.ComputableInPolyTime (MultiTapeTM.PolynomialClock.budget 5 0)
-    MultiTapeTM.encBits MultiTapeTM.encBits := by fun_prop
+    Cslib.Encoding.encBits Cslib.Encoding.encBits := by fun_prop
 
 end CslibFrontierTests.MachineClock

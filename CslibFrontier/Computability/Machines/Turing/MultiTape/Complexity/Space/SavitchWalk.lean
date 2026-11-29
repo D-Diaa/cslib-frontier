@@ -109,8 +109,8 @@ private theorem fitZip_run (w : ℕ) (u : List Bool) :
 
 /-- **A word fitted to a width**, by keeping or padding its digits, in linear space. -/
 private theorem fit_inSpace :
-    ComputableInSpace (fun q : ℕ × List Bool => q.2.takeD q.1 false) (encPair encUnary encBits)
-      encBits fun q => (encPair encUnary encBits q).length :=
+    ComputableInSpace (fun q : ℕ × List Bool => q.2.takeD q.1 false) (encProd encUnary encBits)
+      encBits fun q => (encProd encUnary encBits q).length :=
   of_inO (ZipTransducer.computableInDegree fitZip fun q => by
     rw [encBits_apply, encUnary_apply, encBits_apply, fitZip_run]).inO_one
 
@@ -145,7 +145,7 @@ private theorem widthZip_run (w : ℕ) (u : List Bool) (b : Bool) :
 /-- **Whether a word has a given width**, in linear space. -/
 private theorem width_inSpace :
     ComputableInSpace (fun q : ℕ × List Bool => decide (q.2.length = q.1))
-      (encPair encUnary encBits) encBool fun q => (encPair encUnary encBits q).length :=
+      (encProd encUnary encBits) encBool fun q => (encProd encUnary encBits q).length :=
   of_inO (ZipTransducer.computableInDegree widthZip fun q => by
     rw [encBool_apply, encUnary_apply, encBits_apply, show widthZip.q₀ = true from rfl,
       widthZip_run, Bool.true_and]).inO_one
@@ -250,7 +250,7 @@ private theorem midLoop_eq (edge : π → List Bool → List Bool → Bool) (p :
 
 /-- The encoded state of the search: the arguments and the candidate. -/
 private abbrev encLoop (encP : π ↪ List Bool) : Args π × List Bool ↪ List Bool :=
-  encPair (encArgs encP) encBits
+  encProd (encArgs encP) encBits
 
 /-- The work space of a midpoint: the arguments, and Savitch's algorithm at width `w` and level
 `i`. -/
@@ -291,8 +291,8 @@ private theorem midLoop_inSpace [Inhabited π] {edge : π → List Bool → List
     refine (of_inO (computableInO_savitch (edge := edge) hedge hinO
       (fun _ => List.takeD_length ..) fun _ => List.takeD_length ..)).weaken
       (.of_le_linear 2 0 fun s => ?_)
-    have h₁ : (encP s.1.1).length ≤ (encArgs encP s.1).length := length_le_encPair_left _ _ _
-    have h₂ : (encArgs encP s.1).length ≤ (encLoop encP s).length := length_le_encPair_left _ _ _
+    have h₁ : (encP s.1.1).length ≤ (encArgs encP s.1).length := length_le_encProd_left _ _ _
+    have h₂ : (encArgs encP s.1).length ≤ (encLoop encP s).length := length_le_encProd_left _ _ _
     simp only [Bl, loopSpace]
     omega
   have htest : ComputableInSpace (fun s => loopTest edge s.1 s.2) (encLoop encP) encBool Bl :=
@@ -312,7 +312,7 @@ private theorem midLoop_inSpace [Inhabited π] {edge : π → List Bool → List
   have hlen (a : Args π) (k : ℕ) :
       (encLoop encP ((loopStep edge)^[k] (a, List.replicate a.2.1 false))).length =
         2 * (encArgs encP a).length + 1 + a.2.1 := by
-    rw [iterate_loopStep, length_encPair, encBits_apply, length_iterate_searchStep,
+    rw [iterate_loopStep, length_encProd, encBits_apply, length_iterate_searchStep,
       List.length_replicate]
   have hbound (a : Args π) (k : ℕ) :
       Bl ((loopStep edge)^[k] (a, List.replicate a.2.1 false)) ≤ 4 * loopSpace encP Se a + 1 ∧
@@ -386,10 +386,10 @@ theorem computableInSpace_midpoint {γ : Type} {encIn : γ ↪ List Bool}
 /-! ### A round of the walk -/
 
 /-- A pending target encoded as the word followed by its level in unary. -/
-abbrev encEntry : List Bool × ℕ ↪ List Bool := encPair encBits encUnary
+abbrev encEntry : List Bool × ℕ ↪ List Bool := encProd encBits encUnary
 
 /-- A state of the walk encoded as the current vertex followed by the list of pending targets. -/
-abbrev encState : State ↪ List Bool := encPair encBits (encList encEntry)
+abbrev encState : State ↪ List Bool := encProd encBits (encList encEntry)
 
 /-- **A round of the walk**, carrying the parameter of the edge test and the width with the
 state. -/
@@ -399,7 +399,7 @@ state. -/
 
 /-- A round encoded as the parameter, the width in unary and the state. -/
 abbrev encRound (encP : π ↪ List Bool) : (π × ℕ) × State ↪ List Bool :=
-  encPair (encPair encP encUnary) encState
+  encProd (encProd encP encUnary) encState
 
 /-- The level of the next target, and `0` for an empty stack. -/
 @[expose] def topLevel : State → ℕ
@@ -478,7 +478,7 @@ theorem computableInSpace_roundStep {edge : π → List Bool → List Bool → B
       (show topLevel q.2 - 1 + q.1.2 + 1 ≤ topLevel q.2 + q.1.2 + 1 by omega)
     omega
   · have : (encP q.1.1).length ≤ (encRound encP q).length :=
-      (length_le_encPair_left _ _ _).trans (length_le_encPair_left _ _ _)
+      (length_le_encProd_left _ _ _).trans (length_le_encProd_left _ _ _)
     simp only [Br, roundSpace]
     omega
   · simp only [Br, roundSpace]
@@ -500,10 +500,10 @@ theorem length_encState_le {w d : ℕ} {s : State} (hw : Width w s) (hd : Levels
   have hlist : (encList encEntry stack).length ≤ stack.length * (2 * (2 * w + 1 + d) + 1) :=
     length_encList_le encEntry stack fun e he => by
       have := hd.le_of_mem e he
-      rw [length_encPair, encBits_apply, encUnary_apply, List.length_replicate, hst e he]
+      rw [length_encProd, encBits_apply, encUnary_apply, List.length_replicate, hst e he]
       omega
   have hlen := Nat.mul_le_mul_right (2 * (2 * w + 1 + d) + 1) hd.length_le
-  rw [length_encPair, encBits_apply, hc]
+  rw [length_encProd, encBits_apply, hc]
   nlinarith
 
 /-- The next target of a stack within depth `d` is at a level at most `d`. -/
@@ -565,9 +565,9 @@ theorem computableInSpace_run {γ : Type} {encIn : γ ↪ List Bool}
       (levelsLE_singleton (depth x) (dst x)) k
     refine ⟨?_, topLevel_le hd⟩
     have := length_encState_le hw hd
-    have h₁ := length_le_encPair_right (encPair encP encUnary) encState
+    have h₁ := length_le_encProd_right (encProd encP encUnary) encState
       ((par x, width x), (step (edge (par x)) (width x))^[k] (src x, [(dst x, depth x)]))
-    simp only [length_encPair, encUnary_apply, List.length_replicate, B] at this h₁ ⊢
+    simp only [length_encProd, encUnary_apply, List.length_replicate, B] at this h₁ ⊢
     omega
   have hiter := iterate hn hinit (computableInSpace_roundStep (edge := edge) hedge)
     (Q := fun x => B x + (depth x + 1) * (depth x + width x + 1) + edgeMax Se (par x) (width x))

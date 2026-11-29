@@ -133,7 +133,7 @@ theorem PSPACE_subset_EXP : PSPACE enc ⊆ EXP enc := by
       (fun a => 2 * ntm.codeWidth c d (enc a) + 2) enc encUnary :=
     ComputableInPolyTime.unary_add.comp ((ComputableInPolyTime.unary_mul.comp
       ((ComputableInPolyTime.const 2).prod hwidth)).prod (ComputableInPolyTime.const 2))
-  set encE := encPair (encFinEnum Unit) (encPair encBits encBits)
+  set encE := encProd (encFinEnum Unit) (encProd encBits encBits)
   have hedge : ComputableInPolyTime
       (fun q : Unit × List Bool × List Bool => (fun _ => ntm.codeEdge) q.1 q.2.1 q.2.2)
       encE encBool :=
@@ -205,21 +205,21 @@ quantifier at a time: an existential block by `Cslib.Complexity.setOf_exists_mem
 universal block as the complement of an existential block for the negated verifier. -/
 private theorem alternationSet_mem_PSPACE (ps : List (Polynomial ℕ)) :
     ∀ (q : Bool) (V : α × List Bool → Bool),
-      ComputableInPolyTime V (encPair enc encBits) encBool →
-        alternationSet enc q ps V ∈ PSPACE (encPair enc encBits) := by
+      ComputableInPolyTime V (encProd enc encBits) encBool →
+        alternationSet enc q ps V ∈ PSPACE (encProd enc encBits) := by
   induction ps with
   | nil =>
     intro q V hV
     exact P_subset_PSPACE ⟨V, hV, fun x => by simp [alternationSet]⟩
   | cons p ps ih =>
     have hex (V : α × List Bool → Bool)
-        (hV : ComputableInPolyTime V (encPair enc encBits) encBool) :
-        alternationSet enc true (p :: ps) V ∈ PSPACE (encPair enc encBits) := by
+        (hV : ComputableInPolyTime V (encProd enc encBits) encBool) :
+        alternationSet enc true (p :: ps) V ∈ PSPACE (encProd enc encBits) := by
       -- the remaining quantifiers, after the first block of certificates
       have hB := (polyTimeReducible_append (alternationSet enc false ps V)).mem_PSPACE
         (ih false V hV)
       have hℓ : ComputableInPolyTime (fun x : α × List Bool => p.eval (enc x.1).length)
-          (encPair enc encBits) encUnary :=
+          (encProd enc encBits) encUnary :=
         ((ComputableInPolyTime.unary_eval p).comp
           (ComputableInPolyTime.encoding_length enc)).comp (.fst _ _)
       convert setOf_exists_mem_PSPACE hB (hℓ) using 1

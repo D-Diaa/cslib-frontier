@@ -144,7 +144,7 @@ abbrev State : Type := ℕ × (List (CNF ℕ) × ℕ)
 /-- States encoded as framed tuples, with the declared variable count in unary and the accumulator
 in binary. -/
 abbrev encState : State ↪ List Bool :=
-  encPair encUnary (encPair (encList encCNF) encNat)
+  encProd encUnary (encProd (encList encCNF) encNat)
 
 /-- Weight a leaf's occurring-variable model count `c` by `2 ^ (n - ψ.numVars)` for the unused
 declared variables. -/
@@ -584,7 +584,7 @@ private theorem computableInPolyTime_inner (M K : ℕ) :
 /-- Popping a sparse leaf and adding its weighted count is polynomial-time. -/
 theorem computableInPolyTime_leafUpdate :
     ComputableInPolyTime (fun p : State × ℕ => leafUpdate p.1 p.2)
-      (encPair encState encNat) encState := by
+      (encProd encState encNat) encState := by
   have hvars := SAT.computableInPolyTime_distinctVars
   have heq : (fun p : State × ℕ => leafUpdate p.1 p.2) = fun p =>
       (p.1.1, (p.1.2.1.tail,
@@ -684,11 +684,11 @@ private theorem polyBounded_length_encNat_rounds (B : ℕ) :
   omega
 
 private theorem length_encLiteral_le_of_mem_vars {φ : CNF ℕ} {l : Literal ℕ}
-    (hl : l.1 ∈ φ.vars.toFinset) : (encPair encNat encBool l).length ≤ (encCNF φ).length := by
+    (hl : l.1 ∈ φ.vars.toFinset) : (encProd encNat encBool l).length ≤ (encCNF φ).length := by
   obtain ⟨l', hl'F, hl'eq⟩ := List.mem_map.mp (List.mem_toFinset.mp hl)
   obtain ⟨D, hD, hl'D⟩ := List.mem_flatten.mp hl'F
-  simpa only [encCNF, length_encPair, encBool_apply, List.length_singleton, hl'eq] using
-    (length_le_encList_of_mem (encPair encNat encBool) hl'D).trans (length_le_encList_of_mem _ hD)
+  simpa only [encCNF, length_encProd, encBool_apply, List.length_singleton, hl'eq] using
+    (length_le_encList_of_mem (encProd encNat encBool) hl'D).trans (length_le_encList_of_mem _ hD)
 
 section Sizes
 
@@ -721,7 +721,7 @@ theorem length_encState_le {stk : List {ψ : CNF ℕ // CountingNormalized K ψ}
   have hlist' := hlist.trans (Nat.mul_le_mul_right _ hstk)
   have hacc' := length_encNat_le_of_le_two_pow hacc
   have hn := CNF.length_distinctVars φ
-  simp only [encState, length_encPair, encUnary_apply, List.length_replicate, hn, stateBound]
+  simp only [encState, length_encProd, encUnary_apply, List.length_replicate, hn, stateBound]
   omega
 
 end Sizes

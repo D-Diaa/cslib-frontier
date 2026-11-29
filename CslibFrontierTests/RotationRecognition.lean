@@ -79,6 +79,6 @@ example : ofCSP ([⟨2 ^ 250, [0, 0]⟩, ⟨0, []⟩] : CSP ℕ ℕ) =
 
 -- The native program is uniform on arbitrary raw binary names and relation metadata.
 example : Turing.MultiTapeTM.ComputableInPolyTime (recoverCSP (Rel := ℕ) (V := ℕ))
-    (encCSP Turing.MultiTapeTM.encNat Turing.MultiTapeTM.encNat)
+    (encCSP Cslib.Encoding.encNat Cslib.Encoding.encNat)
     (Turing.MultiTapeTM.encOption encRotationCertificate) :=
-  recoverCSP_polyTime Turing.MultiTapeTM.encNat Turing.MultiTapeTM.encNat
+  recoverCSP_polyTime Cslib.Encoding.encNat Cslib.Encoding.encNat

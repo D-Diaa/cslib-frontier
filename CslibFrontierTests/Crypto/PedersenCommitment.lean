@@ -126,8 +126,8 @@ def trivialBindingAdversary :
 
 /-- `trivialBindingAdversary` is uniform strict PPT. -/
 theorem isPPTOn_trivialBindingAdversary :
-    IsPPTOn (encPair encUnary encBits)
-      (encPair encBits (encPair (encPair encBits encBits) (encPair encBits encBits)))
+    IsPPTOn (encProd encUnary encBits)
+      (encProd encBits (encProd (encProd encBits encBits) (encProd encBits encBits)))
       (fun input => trivialBindingAdversary input.1 input.2) :=
   ComputableInPolyTime.isPPTOn (ComputableInPolyTime.const _)
 
@@ -176,8 +176,8 @@ def cheat : ℕ → List Bool →
 /-- `openScheme` is not binding (`¬ openScheme.Binding`). -/
 example : ¬ openScheme.Binding (fun _ => PMF.pure ()) := by
   intro h
-  have hA : IsPPTOn (encPair encUnary encBits)
-      (encPair encBits (encPair (encPair encBits encBits) (encPair encBits encBits)))
+  have hA : IsPPTOn (encProd encUnary encBits)
+      (encProd encBits (encProd (encProd encBits encBits) (encProd encBits encBits)))
       (fun input => cheat input.1 input.2) :=
     ComputableInPolyTime.isPPTOn (ComputableInPolyTime.const _)
   have hs : ∀ n, Game.succProbability

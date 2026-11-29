@@ -16,7 +16,7 @@ public import CslibFrontier.Tactic.PolyTime.Init
 /-!
 # Polynomial-time division and remainder on binary naturals
 
-Schoolbook shift-and-subtract long division over the binary encoding `Turing.MultiTapeTM.encNat`.
+Schoolbook shift-and-subtract long division over the binary encoding `Cslib.Encoding.encNat`.
 The dividend's binary digits are reversed to most-significant-bit-first order and folded with
 `Turing.MultiTapeTM.BinaryDiv.divModStep`, which shifts the running remainder by one bit, adds the
 next dividend bit, and subtracts the divisor whenever it fits. A zero divisor never subtracts, so

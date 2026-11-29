@@ -233,7 +233,7 @@ theorem SAT.atLeast_append_mem_SAT_iff_mem_LeftSAT {φ : CNF ℕ} {a : List (Lit
 /-- `SAT.atLeast` is polynomial-time. -/
 @[fun_prop]
 theorem SAT.computableInPolyTime_atLeast :
-    ComputableInPolyTime atLeast (encList (encPair encNat encBool)) encCNF := by
+    ComputableInPolyTime atLeast (encList (encProd encNat encBool)) encCNF := by
   unfold atLeast encCNF
   fun_prop
 
@@ -248,7 +248,7 @@ theorem LeftSAT_polyTimeReducible_SAT :
       else [[]],
     ?_, fun ⟨φ, w⟩ => ?_⟩
   · have hφ : ComputableInPolyTime (fun x : LeftSATInstance => x.formula) encLeftSAT
-        (encList (encList (encPair encNat encBool))) := by
+        (encList (encList (encProd encNat encBool))) := by
       change ComputableInPolyTime LeftSATInstance.formula encLeftSAT encCNF
       fun_prop
     have hw : ComputableInPolyTime (fun x : LeftSATInstance => x.word) encLeftSAT

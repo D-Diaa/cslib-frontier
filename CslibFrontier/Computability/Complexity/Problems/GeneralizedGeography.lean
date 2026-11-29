@@ -123,7 +123,7 @@ structure GeneralizedGeographyInstance where
 /-- Encoding of `GeneralizedGeographyInstance` as a pair `(graph, start)`. -/
 enc_structure encGeneralizedGeography : GeneralizedGeographyInstance where
   graph : encGraph,
-  start : Turing.MultiTapeTM.encNat
+  start : Cslib.Encoding.encNat
 
 attribute [fun_prop] encGeneralizedGeography_graph_polyTime
   encGeneralizedGeography_start_polyTime encGeneralizedGeography_mk_polyTime

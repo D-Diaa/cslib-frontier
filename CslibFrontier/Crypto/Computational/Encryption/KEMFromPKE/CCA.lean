@@ -64,7 +64,7 @@ noncomputable def kemToCCAAdversary (keyLen : ℕ → ℕ)
     (distinguisher : OracleDistinguisher) : CCA2AdversaryOf (List Bool) where
   choose n pk := ProbOracleComp.sample (kemToPKEChoose keyLen n pk)
   guess n state ct := distinguisher n
-    (encPair encBits (encPair encBits encBits) (unframe state, (dropFrame state, ct)))
+    (encProd encBits (encProd encBits encBits) (undelimit state, (dropDelimited state, ct)))
 
 /-- The source PKE experiment's prechallenge oracle is unused by this reduction. -/
 theorem kemToCCAAdversary_choose_isQueryBounded (keyLen : ℕ → ℕ)
@@ -95,7 +95,7 @@ private theorem eval_cca2GameOn_kemToCCAAdversary (keyLen : ℕ → ℕ)
         ProbComp.eval (kemCCAContinuation decrypt distinguisher n keys.2 keys.1 k₀ ct)) := by
   simp only [pmf_norm, cca2GameOn, kemToCCAAdversary, kemToPKEChoose, kemCCAContinuation,
     ProbOracleComp.eval_run_interpret_eq_runWith, ProbOracleComp.runWith_sample,
-    BitString.eval_sampleList, ChoiceOut.msg₀, ChoiceOut.msg₁, ChoiceOut.msgs, encPair_apply,
+    BitString.eval_sampleList, ChoiceOut.msg₀, ChoiceOut.msg₁, ChoiceOut.msgs, encProd_apply,
     encBits_apply, apply_ite ProbComp.eval]
   congr 1 with keys : 1
   refine PMF.bind_congr_on_support _ _ _ fun k₀ hk₀ => ?_
@@ -196,11 +196,11 @@ theorem isPPTOn_kemCCAGames_encryptKeyEncaps {keyLen : ℕ → ℕ}
     {decrypt : ℕ → List Bool → List Bool → Option (List Bool)}
     {distinguisher : OracleDistinguisher}
     (hkeyLen : ComputableInPolyTime keyLen encUnary encUnary)
-    (hkeyGen : IsPPTOn encUnary (encPair encBits encBits) keyGen)
-    (hencrypt : IsPPTOn (encPair encUnary (encPair encBits encBits)) encBits
+    (hkeyGen : IsPPTOn encUnary (encProd encBits encBits) keyGen)
+    (hencrypt : IsPPTOn (encProd encUnary (encProd encBits encBits)) encBits
       (fun p => encrypt p.1 p.2.1 p.2.2))
     (hdecrypt : ComputableInPolyTime (fun p => decrypt p.1 p.2.1 p.2.2)
-      (encPair encUnary (encPair encBits encBits)) (encOption encBits))
+      (encProd encUnary (encProd encBits encBits)) (encOption encBits))
     (hdist : IsOraclePPT encBool distinguisher) :
     IsPPTOn encUnary encBool
       (kemCCARealGame keyGen (encryptKeyEncaps keyLen encrypt) decrypt distinguisher) ∧
@@ -208,7 +208,7 @@ theorem isPPTOn_kemCCAGames_encryptKeyEncaps {keyLen : ℕ → ℕ}
       (kemCCAIdealGame keyLen keyGen (encryptKeyEncaps keyLen encrypt) decrypt distinguisher) := by
   have hvalid : ComputableInPolyTime
       (fun p : ℕ × List Bool × List Bool × List Bool => p.2.2.1.length == p.2.2.2.length)
-      (encPair encUnary (encPair encBits (encPair encBits encBits))) encBool := by fun_prop
+      (encProd encUnary (encProd encBits (encProd encBits encBits))) encBool := by fun_prop
   have hgame := isPPTOn_cca2GameOn
     (valid := fun _ _ (m₀ m₁ : List Bool) => m₀.length == m₁.length)
     hvalid hkeyGen hencrypt hdecrypt

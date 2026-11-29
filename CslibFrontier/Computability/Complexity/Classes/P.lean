@@ -17,7 +17,7 @@ A decision problem is a set `A : Set α` of instances, together with an encoding
 `enc : α ↪ List Bool` of instances as binary words, in the style of
 `Turing.MultiTapeTM.DecidableInTimeAndSpace`. It is in `P` when a Boolean function deciding
 membership is computable in polynomial time (`Turing.MultiTapeTM.ComputableInPolyTime`) with
-respect to `enc` and the encoding `Turing.MultiTapeTM.encBool` of answers
+respect to `enc` and the encoding `Cslib.Encoding.encBool` of answers
 [Arora and Barak, Definition 1.13][AroraBarak09]. Equivalently, `A ∈ P enc` when upstream
 `Turing.MultiTapeTM.DecidableInTimeAndSpace` holds within time and space bounded by polynomially
 bounded functions of the length of the encoded instance

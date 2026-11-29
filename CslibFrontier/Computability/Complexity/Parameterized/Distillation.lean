@@ -67,7 +67,7 @@ polynomial time with unary output, such as a number of vertices, is a polynomial
 relation (`Cslib.Complexity.IsPolyEquivalence.of_key`).
 
 The distillation is computed in time polynomial in the length `t + 2 (|x₁| + ⋯ + |xₜ|)` of the
-encoded list `[x₁, …, xₜ]` (`Turing.MultiTapeTM.encList`, `Turing.MultiTapeTM.length_encList`);
+encoded list `[x₁, …, xₜ]` (`Cslib.Encoding.encList`, `length_encList_eq_sum_map`);
 [BodlaenderJansenKratsch2014, Definition 4] bounds the time by a polynomial in `∑ |xᵢ|`. A bound
 polynomial in `∑ |xᵢ|` is also polynomial in the encoded length, so the time hypothesis here is
 weaker, and the theorem correspondingly stronger; the two agree up to the polynomial when no
@@ -122,7 +122,7 @@ structure IsPolyEquivalence (enc : α ↪ List Bool) (r : α × α → Bool) : P
   /-- `r` is an equivalence relation. -/
   equivalence : Equivalence fun a b => r (a, b) = true
   /-- `r` is decidable in polynomial time. -/
-  polyTime : ComputableInPolyTime r (encPair enc enc) encBool
+  polyTime : ComputableInPolyTime r (encProd enc enc) encBool
   /-- The instances up to any length meet polynomially many classes. -/
   classes : ∃ c : ℕ → ℕ, PolynomiallyBounded c ∧ ∀ n, ∃ T : Finset α, #T ≤ c n ∧
     ∀ a, (enc a).length ≤ n → ∃ z ∈ T, r (z, a) = true
@@ -271,7 +271,7 @@ private theorem exists_orCompression_advice {r : α × α → Bool}
       mem_biUnion.2 ⟨z, hzT, hgS⟩, ?_⟩
     · obtain ⟨j, rfl⟩ := List.mem_ofFn.1 hb
       exact hr.trans (hr.symm hz) ((hR z _).1 (hg j)).2.2
-    · rw [length_encList]
+    · rw [length_encList_eq_sum_map]
       have := List.sum_le_length_nsmul ((List.ofFn g).map fun b => 2 * (enc b).length + 1)
         (2 * n + 1) (by
           simp only [List.mem_map, List.mem_ofFn]
@@ -321,29 +321,29 @@ theorem compl_mem_NPPoly_of_orCompression (D : Decoder enc) {r : α × α → Bo
     decide (p.1.2 ∈ p.2) && p.2.all (fun b => r (p.1.2, b)) &&
       decide (encB (f p.2) ∈ D'.decode p.1.1) &&
       decide ((encList enc p.2).length ≤ Q.eval (enc p.1.2).length)
-  have hcheck : ComputableInPolyTime check (encPair (encPair encBits enc) (encList enc))
+  have hcheck : ComputableInPolyTime check (encProd (encProd encBits enc) (encList enc))
       encBool := by
     have hx : ComputableInPolyTime (fun p : (List Bool × α) × List α => p.1.2)
-        (encPair (encPair encBits enc) (encList enc)) enc := (fst _ _).snd'
+        (encProd (encProd encBits enc) (encList enc)) enc := (fst _ _).snd'
     have hl : ComputableInPolyTime (fun p : (List Bool × α) × List α => p.2)
-        (encPair (encPair encBits enc) (encList enc)) (encList enc) := snd _ _
+        (encProd (encProd encBits enc) (encList enc)) (encList enc) := snd _ _
     have hw : ComputableInPolyTime (fun p : (List Bool × α) × List α => p.1.1)
-        (encPair (encPair encBits enc) (encList enc)) encBits := (fst _ _).fst'
+        (encProd (encProd encBits enc) (encList enc)) encBits := (fst _ _).fst'
     refine bool_and' (bool_and' (bool_and' (decide_mem hl hx) ?_) ?_) ?_
     · exact allWithInput hl (hr.polyTime.comp ((hx.comp (fst _ enc)).prod (snd _ enc)))
     · exact decide_mem (D'.computableInPolyTime.comp hw)
         (of_enc_eq (hf.comp hl) fun _ => rfl)
     · exact unary_le' ((encoding_length (encList enc)).comp hl)
         ((unary_eval Q).comp ((encoding_length enc).comp hx))
-  have hNP : {x : List Bool × α | ∃ l, check (x, l) = true} ∈ NP (encPair encBits enc) := by
+  have hNP : {x : List Bool × α | ∃ l, check (x, l) = true} ∈ NP (encProd encBits enc) := by
     refine mem_NP_of_witness (p := Q) (R := fun x l => check (x, l) = true) (Decoder.list D) hcheck
       (fun _ _ => Iff.rfl) fun x l hl => ⟨l, hl, ?_⟩
     simp only [check, Bool.and_eq_true, decide_eq_true_eq] at hl
-    exact hl.2.trans (Q.eval_mono (length_le_encPair_right _ _ _))
+    exact hl.2.trans (Q.eval_mono (length_le_encProd_right _ _ _))
   refine ⟨adv, ?_, _, hNP, fun a => ?_⟩
   · refine PolynomiallyBounded.mono_of_le (g := fun n => c n * (n + 1) * (2 * t n + 1))
       (by fun_prop) fun n => ?_
-    simp only [adv, length_encList, encBits_apply]
+    simp only [adv, length_encList_eq_sum_map, encBits_apply]
     have hsum := List.sum_le_length_nsmul ((S n).toList.map fun w => 2 * w.length + 1)
       (2 * t n + 1) (by
         simp only [List.mem_map, Finset.mem_toList]

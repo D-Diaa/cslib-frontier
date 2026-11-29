@@ -388,16 +388,16 @@ variable {γ α κ : Type} {encIn : γ ↪ List Bool} {encA : α ↪ List Bool} 
 omit [DecidableEq κ] in
 /-- The queries at a position are polynomial-time. -/
 theorem computableInPolyTime_queriesAt {Q : γ → α → List κ} {N : γ → List α}
-    (hQ : ComputableInPolyTime (fun p : γ × α => Q p.1 p.2) (encPair encIn encA) (encList encK))
+    (hQ : ComputableInPolyTime (fun p : γ × α => Q p.1 p.2) (encProd encIn encA) (encList encK))
     (hN : ComputableInPolyTime N encIn (encList encA)) :
     ComputableInPolyTime (fun p : γ × ℕ => queriesAt (Q p.1) (N p.1) p.2)
-      (encPair encIn encUnary) (encList encK) := by
+      (encProd encIn encUnary) (encList encK) := by
   fun_prop [queriesAt]
 
 /-- `SEARCH-RIGHT` from a computed position is polynomial-time. -/
 theorem computableInPolyTime_searchRightFrom {Q : γ → α → List κ} {s : γ → ℕ} {N : γ → List α}
     {l : γ → ℕ}
-    (hQ : ComputableInPolyTime (fun p : γ × α => Q p.1 p.2) (encPair encIn encA) (encList encK))
+    (hQ : ComputableInPolyTime (fun p : γ × α => Q p.1 p.2) (encProd encIn encA) (encList encK))
     (hs : ComputableInPolyTime s encIn encUnary) (hN : ComputableInPolyTime N encIn (encList encA))
     (hl : ComputableInPolyTime l encIn encUnary) :
     ComputableInPolyTime (fun x => searchRightFrom (Q x) (s x) (N x) (l x)) encIn
@@ -408,7 +408,7 @@ theorem computableInPolyTime_searchRightFrom {Q : γ → α → List κ} {s : γ
 /-- `SEARCH-LEFT` from a computed position is polynomial-time. -/
 theorem computableInPolyTime_searchLeftFrom {Q : γ → α → List κ} {s : γ → ℕ} {N : γ → List α}
     {r : γ → ℕ}
-    (hQ : ComputableInPolyTime (fun p : γ × α => Q p.1 p.2) (encPair encIn encA) (encList encK))
+    (hQ : ComputableInPolyTime (fun p : γ × α => Q p.1 p.2) (encProd encIn encA) (encList encK))
     (hs : ComputableInPolyTime s encIn encUnary) (hN : ComputableInPolyTime N encIn (encList encA))
     (hr : ComputableInPolyTime r encIn encUnary) :
     ComputableInPolyTime (fun x => searchLeftFrom (Q x) (s x) (N x) (r x)) encIn
@@ -420,20 +420,20 @@ theorem computableInPolyTime_searchLeftFrom {Q : γ → α → List κ} {s : γ 
 polynomial-time, uniformly in the start positions. -/
 theorem computableInPolyTime_prunePositions {Q : γ → ℕ → α → List κ} {s : γ → ℕ}
     {N : γ → List α}
-    (hQ : ∀ j, ComputableInPolyTime (fun p : γ × α => Q p.1 j p.2) (encPair encIn encA)
+    (hQ : ∀ j, ComputableInPolyTime (fun p : γ × α => Q p.1 j p.2) (encProd encIn encA)
       (encList encK))
     (hs : ComputableInPolyTime s encIn encUnary) (hN : ComputableInPolyTime N encIn (encList encA))
     (n d : ℕ) :
     ComputableInPolyTime (fun p : γ × List ℕ => prunePositions (Q p.1) (s p.1) (N p.1) n d p.2)
-      (encPair encIn (encList encUnary)) (encList encUnary) := by
+      (encProd encIn (encList encUnary)) (encList encUnary) := by
   induction n generalizing d with
   | zero => exact const _
   | succ n ih =>
     have hright : ComputableInPolyTime
         (fun p : γ × List ℕ => p.2.flatMap (searchRightFrom (Q p.1 (2 * d)) (s p.1) (N p.1)))
-        (encPair encIn (encList encUnary)) (encList encUnary) :=
+        (encProd encIn (encList encUnary)) (encList encUnary) :=
       flatMapWithInput (snd _ _) (computableInPolyTime_searchRightFrom
-        (encIn := encPair (encPair encIn (encList encUnary)) encUnary)
+        (encIn := encProd (encProd encIn (encList encUnary)) encUnary)
         (Q := fun q => Q q.1.1 (2 * d)) (s := fun q => s q.1.1) (N := fun q => N q.1.1)
         (l := fun q => q.2)
         ((hQ (2 * d)).comp ((((fst _ _).comp (fst _ _)).comp (fst _ encA)).prod (snd _ encA)))
@@ -441,9 +441,9 @@ theorem computableInPolyTime_prunePositions {Q : γ → ℕ → α → List κ} 
     have hleft : ComputableInPolyTime
         (fun p : γ × List ℕ => (p.2.flatMap (searchRightFrom (Q p.1 (2 * d)) (s p.1)
           (N p.1))).flatMap (searchLeftFrom (Q p.1 (2 * d + 1)) (s p.1) (N p.1)))
-        (encPair encIn (encList encUnary)) (encList encUnary) :=
+        (encProd encIn (encList encUnary)) (encList encUnary) :=
       flatMapWithInput hright (computableInPolyTime_searchLeftFrom
-        (encIn := encPair (encPair encIn (encList encUnary)) encUnary)
+        (encIn := encProd (encProd encIn (encList encUnary)) encUnary)
         (Q := fun q => Q q.1.1 (2 * d + 1)) (s := fun q => s q.1.1) (N := fun q => N q.1.1)
         (r := fun q => q.2)
         ((hQ (2 * d + 1)).comp ((((fst _ _).comp (fst _ _)).comp (fst _ encA)).prod
@@ -456,7 +456,7 @@ theorem computableInPolyTime_prunePositions {Q : γ → ℕ → α → List κ} 
 queries, bound and level. -/
 theorem computableInPolyTime_prune {Q : γ → ℕ → α → List κ} {s : γ → ℕ} {N : γ → List α}
     (D : ℕ)
-    (hQ : ∀ j, ComputableInPolyTime (fun p : γ × α => Q p.1 j p.2) (encPair encIn encA)
+    (hQ : ∀ j, ComputableInPolyTime (fun p : γ × α => Q p.1 j p.2) (encProd encIn encA)
       (encList encK))
     (hs : ComputableInPolyTime s encIn encUnary)
     (hN : ComputableInPolyTime N encIn (encList encA)) :

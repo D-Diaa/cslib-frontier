@@ -65,7 +65,7 @@ private theorem getLastD_fp {α : Type} {encA : α ↪ List Bool} {l : α → Li
 private theorem encodeSignature_funProp {α : Type} {encA : α ↪ List Bool}
     {leaf : α → List Bool} {certs : α → List (List Bool × List Bool)} {last : α → List Bool}
     (hl : ComputableInPolyTime leaf encA encBits)
-    (hc : ComputableInPolyTime certs encA (encList (encPair encBits encBits)))
+    (hc : ComputableInPolyTime certs encA (encList (encProd encBits encBits)))
     (hs : ComputableInPolyTime last encA encBits) :
     ComputableInPolyTime (fun a => encodeSignature (leaf a) (certs a) (last a)) encA encBits := by
   unfold encodeSignature; fun_prop
@@ -74,28 +74,28 @@ private theorem encodeSignature_funProp {α : Type} {encA : α ↪ List Bool}
 private theorem signatureDecoder_funProp {α : Type} {encA : α ↪ List Bool} {s : α → List Bool}
     (hs : ComputableInPolyTime s encA encBits) :
     ComputableInPolyTime (fun a => signatureDecoder.decode (s a)) encA
-      (encPair encBits (encPair (encList (encPair encBits encBits)) encBits)) :=
+      (encProd encBits (encProd (encList (encProd encBits encBits)) encBits)) :=
   signatureDecoder.computableInPolyTime.comp hs
 
 /-- The visited node-to-slot cache, encoded as a list of entries; each entry is a node path in
 binary followed by its slot in unary, the path framed. -/
 private abbrev encNodeCache : NodeSlotCache ↪ List Bool :=
-  encList (encPair encBits encUnary)
+  encList (encProd encBits encUnary)
 
 /-- The edge-signature cache, encoded as a list of entries; each entry is an edge (a node path in
 binary followed by the edge bit in unary, the path framed), framed, followed by its signature in
 binary. -/
 private abbrev encEdgeCache : EdgeSigCache ↪ List Bool :=
-  encList (encPair (encPair encBits encUnary) encBits)
+  encList (encProd (encProd encBits encUnary) encBits)
 
 /-- A list of pairs of words, such as the pre-sampled node key pairs or a certificate chain;
 each pair is its first word in binary, framed, followed by its second word in binary. -/
 private abbrev encKeys : List (List Bool × List Bool) ↪ List Bool :=
-  encList (encPair encBits encBits)
+  encList (encProd encBits encBits)
 
 /-- Multi-tape encoding of `TreeLog`: queried messages (framed), sampled leaves (framed), and the
 leaf-collision abort flag, each list holding its words in binary. Matches
-`encPair (encList encBits) (encPair (encList encBits) encBool)`. -/
+`encProd (encList encBits) (encProd (encList encBits) encBool)`. -/
 private enc_structure encTreeLog : TreeLog where
   queried : (encList encBits),
   seenLeaves : (encList encBits),
@@ -103,33 +103,33 @@ private enc_structure encTreeLog : TreeLog where
 
 private example (l : TreeLog) :
     encTreeLog l =
-      encPair (encList encBits) (encPair (encList encBits) encBool)
+      encProd (encList encBits) (encProd (encList encBits) encBool)
         (l.queried, l.seenLeaves, l.bad) := rfl
 
 /-- The state of `plantedTreeHandler`, encoded as a nested pair: the visited node cache (framed)
 and the edge-signature cache, framed together, followed by `encTreeLog` (the queried messages,
 sampled leaves, and abort flag). -/
 private abbrev encPlantedState : PlantedState ↪ List Bool :=
-  encPair (encPair encNodeCache encEdgeCache) encTreeLog
+  encProd (encProd encNodeCache encEdgeCache) encTreeLog
 
 /-- The chain state of `certifyPlanted`, encoded as a nested pair: the node path in binary
 (framed), the slot in unary (framed) and the certificates (key/signature word pairs, `encKeys`),
 framed together, followed by the visited node cache (framed) and the edge-signature cache. -/
 private abbrev encPlantedCert : PlantedCertState ↪ List Bool :=
-  encPair (encPair encBits (encPair encUnary encKeys)) (encPair encNodeCache encEdgeCache)
+  encProd (encProd encBits (encProd encUnary encKeys)) (encProd encNodeCache encEdgeCache)
 
 private theorem length_fst_getD_keys_le (keys : List (List Bool × List Bool)) (idx : ℕ) :
     (keys.getD idx ([], [])).1.length ≤ (encKeys keys).length := by
   by_cases h : idx < keys.length
-  · exact (length_le_encPair_left encBits encBits _).trans
-      (length_le_encList_of_mem (encPair encBits encBits) (List.getD_mem _ h))
+  · exact (length_le_encProd_left encBits encBits _).trans
+      (length_le_encList_of_mem (encProd encBits encBits) (List.getD_mem _ h))
   · rw [List.getD_eq_default _ _ (Nat.le_of_not_lt h)]
     exact Nat.zero_le _
 
 @[local fun_prop]
 private theorem isPPTOn_plantNodeKeys (S : IndexedSignatureScheme) {slotBound : ℕ → ℕ}
     (hslot : ComputableInPolyTime slotBound encUnary encUnary) :
-    IsPPTOn (encPair (encPair encUnary encBits) encUnary) encKeys
+    IsPPTOn (encProd (encProd encUnary encBits) encUnary) encKeys
       (fun c : (ℕ × List Bool) × ℕ => plantNodeKeys S slotBound c.1.1 c.2 c.1.2) := by
   have _ := S.keyGen_ppt
   dsimp only [plantNodeKeys]
@@ -141,7 +141,7 @@ private theorem isOraclePPTOn_visitNodeM {γ : Type} {enc : γ ↪ List Bool}
     (hcap : ComputableInPolyTime cap enc encUnary)
     (hpath : ComputableInPolyTime path enc encBits)
     (hvisited : ComputableInPolyTime visited enc encNodeCache) :
-    IsOraclePPTOn enc (encPair encUnary encNodeCache)
+    IsOraclePPTOn enc (encProd encUnary encNodeCache)
       (fun a => visitNodeM (cap a) (path a) (visited a)) :=
   IsOraclePPTOn.memoize (compute := fun a _ => pure (min (visited a).length (cap a)))
     (ComputableInPolyTime.isOraclePPTOn (by fun_prop)) hpath hvisited
@@ -158,7 +158,7 @@ private theorem isOraclePPTOn_signEdgeM (S : IndexedSignatureScheme) {γ : Type}
     (hu : ComputableInPolyTime u enc encUnary)
     (hmsg : ComputableInPolyTime msg enc encBits)
     (hedges : ComputableInPolyTime edges enc encEdgeCache) :
-    IsOraclePPTOn enc (encPair encBits encEdgeCache)
+    IsOraclePPTOn enc (encProd encBits encEdgeCache)
       (fun a => signEdgeM S (keys a) (target a) (sigCap a) (path a) (idx a) (u a) (msg a)
         (edges a)) := by
   have _ := S.sign_ppt
@@ -166,7 +166,7 @@ private theorem isOraclePPTOn_signEdgeM (S : IndexedSignatureScheme) {γ : Type}
   exact IsOraclePPTOn.memoize
     (compute := fun a _ =>
       if idx a = target a then
-        List.take (sigCap a) <$> ProbOracleComp.query ((), encPair encUnary encBits (u a, msg a))
+        List.take (sigCap a) <$> ProbOracleComp.query ((), encProd encUnary encBits (u a, msg a))
       else
         List.take (sigCap a) <$>
           ProbOracleComp.sample (S.sign ((keys a).getD (idx a) ([], [])).2 (u a) (msg a)))
@@ -199,14 +199,14 @@ private abbrev CertLoopIn.edges (a : CertLoopIn) := a.2.2
 
 private theorem isOraclePPTOn_certifyStepPlanted (S : IndexedSignatureScheme) :
     IsOraclePPTOn
-      (encPair (encPair encKeys (encPair (encPair encUnary encUnary) encBits)) encPlantedCert)
+      (encProd (encProd encKeys (encProd (encProd encUnary encUnary) encBits)) encPlantedCert)
       encPlantedCert
       (fun q : (List (List Bool × List Bool) × (ℕ × ℕ) × List Bool) × PlantedCertState =>
         certifyStepPlanted S q.1.1 q.1.2.1.1 q.1.2.1.2 q.1.2.2 q.2) := by
   let encIn :=
-    encPair (encPair encKeys (encPair (encPair encUnary encUnary) encBits)) encPlantedCert
-  let encMid := encPair encIn (encPair encUnary encNodeCache)
-  let encEnd := encPair encMid (encPair encBits encEdgeCache)
+    encProd (encProd encKeys (encProd (encProd encUnary encUnary) encBits)) encPlantedCert
+  let encMid := encProd encIn (encProd encUnary encNodeCache)
+  let encEnd := encProd encMid (encProd encBits encEdgeCache)
   have hbit : ComputableInPolyTime (fun q => q.1.2.2.getD q.2.1.1.length false) encIn encBool :=
     .bitsGetDWithInput (by fun_prop) (by fun_prop) false
   have hpath : ComputableInPolyTime
@@ -269,14 +269,14 @@ private theorem plantedLoopInv_step (S : IndexedSignatureScheme) {Mv Me : ℕ} (
       simpa only [OracleComp.eq_of_mem_supportWith_pure hval, encUnary_apply,
         List.length_replicate] using (Nat.min_le_right _ _).trans hMv)
     hvisStep
-  have heBound := ProbOracleComp.memoize_call_size_le (encPair encBits encUnary) encBits
+  have heBound := ProbOracleComp.memoize_call_size_le (encProd encBits encUnary) encBits
     (fun _ => signEdgeRaw S keys target sigCap idx
       (leaf.getD node.length false).toNat (keys.getD childIdx ([], [])).1)
     (node, (leaf.getD node.length false).toNat) edges Me hinv.edges_le
     (fun _ hval =>
       (length_le_of_mem_support_signEdgeRaw S keys target sigCap idx _ _ hval).trans hMe)
     hedgStep
-  simp only [length_encPair, encBits_apply, encUnary_apply, List.length_replicate,
+  simp only [length_encProd, encBits_apply, encUnary_apply, List.length_replicate,
     List.length_append, List.length_singleton, hinv.node_len] at hvBound heBound
   refine ⟨by simp [hinv.node_len], hvBound.1, by simp [hinv.certs_len],
     fun c hc => (List.mem_append.mp hc).elim (hinv.certs_bound c) fun h =>
@@ -293,7 +293,7 @@ private theorem plantedLoopInv_enc_bounds {Mv Me d i : ℕ} {a : CertLoopIn}
       (encNodeCache a.visited).length + d * (4 * (d + 1) + 2 * Mv + 3) ∧
     (encEdgeCache state.2.2).length ≤
       (encEdgeCache a.edges).length + d * (8 * d + 2 * Me + 11) := by
-  refine ⟨le_trans (length_encList_le (encPair encBits encBits) _ fun c hc => by
+  refine ⟨le_trans (length_encList_le (encProd encBits encBits) _ fun c hc => by
       obtain ⟨h1, h2⟩ := hinv.certs_bound c hc
       enc_len) (Nat.mul_le_mul_right _ (hinv.certs_len ▸ hi)),
     hinv.visited_enc_le.trans (by gcongr),
@@ -302,14 +302,14 @@ private theorem plantedLoopInv_enc_bounds {Mv Me d i : ℕ} {a : CertLoopIn}
 private theorem isOraclePPTOn_certifyPlanted (S : IndexedSignatureScheme) {depth : ℕ → ℕ}
     (hdepth : ComputableInPolyTime depth encUnary encUnary) :
     IsOraclePPTOn
-      (encPair (encPair encKeys (encPair (encPair encUnary encUnary) (encPair encUnary encBits)))
-        (encPair encNodeCache encEdgeCache))
+      (encProd (encProd encKeys (encProd (encProd encUnary encUnary) (encProd encUnary encBits)))
+        (encProd encNodeCache encEdgeCache))
       encPlantedCert
       (fun a : CertLoopIn =>
         certifyPlanted S depth a.keys a.target a.sigCap a.parameter a.leaf a.2) := by
   let encLoopIn :=
-    encPair (encPair encKeys (encPair (encPair encUnary encUnary) (encPair encUnary encBits)))
-      (encPair encNodeCache encEdgeCache)
+    encProd (encProd encKeys (encProd (encProd encUnary encUnary) (encProd encUnary encBits)))
+      (encProd encNodeCache encEdgeCache)
   obtain ⟨cd, dd, hdd⟩ := hdepth.polyBounded_length.exists_le
   simp only [encUnary_apply, List.length_replicate] at hdd
   have hleIn (a : CertLoopIn) :
@@ -318,7 +318,7 @@ private theorem isOraclePPTOn_certifyPlanted (S : IndexedSignatureScheme) {depth
       (encNodeCache a.visited).length ≤ (encLoopIn a).length ∧
       (encEdgeCache a.edges).length ≤ (encLoopIn a).length := by
     rcases a with ⟨⟨keys, _, ⟨n, leaf⟩⟩, ⟨visited, edges⟩⟩
-    have hk := length_le_length_encList (encPair encBits encBits) keys
+    have hk := length_le_length_encList (encProd encBits encBits) keys
     enc_len [CertLoopIn.keys, CertLoopIn.sigCap, CertLoopIn.parameter, CertLoopIn.visited,
       CertLoopIn.edges, encLoopIn, encKeys]
   let bound (L : ℕ) : ℕ :=
@@ -340,11 +340,11 @@ private theorem isOraclePPTOn_certifyPlanted (S : IndexedSignatureScheme) {depth
     (fun a => ⟨rfl, Nat.zero_le _, rfl, List.forall_mem_nil _,
       fun e he => by
         simpa only [encUnary_apply, List.length_replicate] using
-          ((length_le_encPair_right encBits encUnary e).trans
-            (length_le_encList_of_mem (encPair encBits encUnary) he)).trans (hleIn a).2.2.2.2.1,
+          ((length_le_encProd_right encBits encUnary e).trans
+            (length_le_encList_of_mem (encProd encBits encUnary) he)).trans (hleIn a).2.2.2.2.1,
       fun e he =>
-        ((length_le_encPair_right (encPair encBits encUnary) encBits e).trans
-          (length_le_encList_of_mem (encPair (encPair encBits encUnary) encBits) he)).trans
+        ((length_le_encProd_right (encProd encBits encUnary) encBits e).trans
+          (length_le_encList_of_mem (encProd (encProd encBits encUnary) encBits) he)).trans
           (hleIn a).2.2.2.2.2,
       by simp, by simp⟩)
     (fun a i state _ hinv next hnext =>
@@ -370,20 +370,20 @@ private theorem isOraclePPTOn_plantedTreeHandler (S : IndexedSignatureScheme)
     {depth sigCap : ℕ → ℕ}
     (hdepth : ComputableInPolyTime depth encUnary encUnary)
     (hsigCap : ComputableInPolyTime sigCap encUnary encUnary) :
-    let encCaller := encPair (encPair (encPair encUnary encBits) encUnary) encKeys
+    let encCaller := encProd (encProd (encProd encUnary encBits) encUnary) encKeys
     IsOraclePPTOn
-      (encPair encCaller (encPair (encPair (encFinEnum Unit) encBits) encPlantedState))
-      (encPair encBits encPlantedState)
+      (encProd encCaller (encProd (encProd (encFinEnum Unit) encBits) encPlantedState))
+      (encProd encBits encPlantedState)
       (fun pair : ForgerCaller × ((Unit × List Bool) × PlantedState) =>
         plantedTreeHandler S depth pair.1.2 pair.1.1.2 (sigCap pair.1.1.1.1) pair.1.1.1.1
           pair.2.1 pair.2.2) := by
   intro encCaller
-  let encH := encPair encCaller (encPair (encPair (encFinEnum Unit) encBits) encPlantedState)
-  let encHL := encPair encH encBits
+  let encH := encProd encCaller (encProd (encProd (encFinEnum Unit) encBits) encPlantedState)
+  let encHL := encProd encH encBits
   have hcert := (isOraclePPTOn_certifyPlanted S hdepth).preprocess (input := encHL)
     (prepare := fun q => (((q.1.1.2, (q.1.1.1.2, sigCap q.1.1.1.1.1), (q.1.1.1.1.1, q.2)),
       (q.1.2.2.1.1, q.1.2.2.1.2)) : CertLoopIn)) (by fun_prop)
-  have hsignLast := isOraclePPTOn_signEdgeM S (enc := encPair encHL encPlantedCert)
+  have hsignLast := isOraclePPTOn_signEdgeM S (enc := encProd encHL encPlantedCert)
     (keys := fun r => r.1.1.1.2) (target := fun r => r.1.1.1.1.2)
     (sigCap := fun r => sigCap r.1.1.1.1.1.1) (path := fun r => r.2.1.1)
     (idx := fun r => r.2.1.2.1) (u := fun r => (r.1.2.getLastD false).toNat)
@@ -431,7 +431,7 @@ private theorem plantedTreeHandler_preserve (S : IndexedSignatureScheme) (depth 
   obtain ⟨hvis, hedg⟩ := hinv
   have hqCons : (encList encBits (request.2 :: queried)).length ≤
       (encList encBits queried).length + (2 * request.2.length + 2) := by
-    simp only [encList_cons, List.length_append, length_frame, encBits_apply]; omega
+    simp only [encList_cons, List.length_append, length_delimit, encBits_apply]; omega
   have hpure (b' : Bool) :
       ((∀ e ∈ visited, e.2 ≤ c.2.length) ∧ (∀ e ∈ edges, e.2.length ≤ sigCap c.1.1.1)) ∧
       (encPlantedState ((visited, edges), ⟨request.2 :: queried, seenLeaves, b'⟩)).length ≤
@@ -455,18 +455,18 @@ private theorem plantedTreeHandler_preserve (S : IndexedSignatureScheme) (depth 
         ⟨rfl, Nat.zero_le _, rfl, by simp, hvis, hedg, by simp [loopIn], by simp [loopIn]⟩
         (fun i st _ hi => plantedLoopInv_step S loopIn le_rfl le_rfl i st hi) _ hcert
       obtain ⟨-, hvB, heB⟩ := plantedLoopInv_enc_bounds (Nat.sub_le (depth c.1.1.1) 1) hloop
-      have heLast := ProbOracleComp.memoize_call_size_le (encPair encBits encUnary) encBits
+      have heLast := ProbOracleComp.memoize_call_size_le (encProd encBits encUnary) encBits
         (fun _ => signEdgeRaw S c.2 c.1.2 (sigCap c.1.1.1) idx
           (leaf.getLastD false).toNat request.2)
         (node, (leaf.getLastD false).toNat) edges' (sigCap c.1.1.1) hloop.edges_le
         (fun _ hval =>
           length_le_of_mem_support_signEdgeRaw S c.2 c.1.2 (sigCap c.1.1.1) idx _ _ hval)
         hsig
-      simp only [length_encPair, encBits_apply, encUnary_apply, List.length_replicate,
+      simp only [length_encProd, encBits_apply, encUnary_apply, List.length_replicate,
         hloop.node_len] at heLast
       have hslCons : (encList encBits (leaf :: seenLeaves)).length ≤
           (encList encBits seenLeaves).length + (2 * depth c.1.1.1 + 2) := by
-        simp only [encList_cons, List.length_append, length_frame, encBits_apply, hleafLen]; omega
+        simp only [encList_cons, List.length_append, length_delimit, encBits_apply, hleafLen]; omega
       refine ⟨⟨hloop.visited_le, heLast.2.1⟩, ?_⟩
       rw [plantedState_length_eq, plantedState_length_eq]
       dsimp only [plantedStateGrowth, loopIn, CertLoopIn.visited, CertLoopIn.edges,
@@ -479,10 +479,10 @@ private theorem computableInPolyTime_extractForgery :
     ComputableInPolyTime
       (fun q : ((ℕ × ℕ) × NodeSlotCache) × (List Bool × List Bool) =>
         extractForgery q.1.1.1 q.1.1.2 q.1.2 q.2.1 q.2.2)
-      (encPair (encPair (encPair encUnary encUnary) encNodeCache) (encPair encBits encBits))
-      (encPair encUnary (encPair encBits encBits)) := by
-  let encIn := encPair (encPair (encPair encUnary encUnary) encNodeCache) (encPair encBits encBits)
-  let encMid := encPair encIn (encPair (encPair encBits (encPair encKeys encBits)) encUnary)
+      (encProd (encProd (encProd encUnary encUnary) encNodeCache) (encProd encBits encBits))
+      (encProd encUnary (encProd encBits encBits)) := by
+  let encIn := encProd (encProd (encProd encUnary encUnary) encNodeCache) (encProd encBits encBits)
+  let encMid := encProd encIn (encProd (encProd encBits (encProd encKeys encBits)) encUnary)
   have hmid : ComputableInPolyTime
       (fun q => (q, signatureDecoder.decode q.2.2,
         ((q.1.2.filter fun e => e.2 == q.1.1.2).headD ([], 0)).1.length)) encIn encMid := by
@@ -496,7 +496,7 @@ private theorem computableInPolyTime_extractForgery :
       (fun t => if t.2.2 + 1 < t.1.1.1.1 then
         ((t.2.1.1.getD t.2.2 false).toNat, t.2.1.2.1.getD t.2.2 ([], []))
         else ((t.2.1.1.getD t.2.2 false).toNat, t.1.2.1, t.2.1.2.2))
-      encMid (encPair encUnary (encPair encBits encBits)) :=
+      encMid (encProd encUnary (encProd encBits encBits)) :=
     .ite_decide (by fun_prop) (hbit.prod hentry) (hbit.prod (by fun_prop))
   exact (hstep.comp hmid).of_enc_eq fun _ => by simp only [Function.comp_apply, extractForgery]
 
@@ -506,15 +506,15 @@ theorem isOraclePPT_indexedForger (S : IndexedSignatureScheme) {depth slotBound 
     (hdepth : ComputableInPolyTime depth encUnary encUnary)
     (hslot : ComputableInPolyTime slotBound encUnary encUnary)
     (hsigCap : ComputableInPolyTime sigCap encUnary encUnary)
-    {adversary : Forger} (hA : IsOraclePPT (encPair encBits encBits) adversary) :
-    IsOraclePPT (encPair encUnary (encPair encBits encBits))
+    {adversary : Forger} (hA : IsOraclePPT (encProd encBits encBits) adversary) :
+    IsOraclePPT (encProd encUnary (encProd encBits encBits))
       (indexedForger S depth slotBound sigCap adversary) := by
-  let encCaller := encPair (encPair (encPair encUnary encBits) encUnary) encKeys
+  let encCaller := encProd (encProd (encProd encUnary encBits) encUnary) encKeys
   have hgrowthP : ComputableInPolyTime (fun p : ForgerCaller × List Bool =>
-      plantedStateGrowth depth sigCap p.1 p.2) (encPair encCaller encBits) encUnary := by
+      plantedStateGrowth depth sigCap p.1 p.2) (encProd encCaller encBits) encUnary := by
     dsimp only [plantedStateGrowth]
     fun_prop
-  have hgrowth : PolyBounded (fun p => (encPair encCaller encBits p).length)
+  have hgrowth : PolyBounded (fun p => (encProd encCaller encBits p).length)
       (fun p => plantedStateGrowth depth sigCap p.1 p.2) := by
     simpa only [encUnary_apply, List.length_replicate] using hgrowthP.polyBounded_length
   have hrun := hA.run_interpret_preprocess_open_of_bounded_growth (External := Unit)
@@ -522,7 +522,7 @@ theorem isOraclePPT_indexedForger (S : IndexedSignatureScheme) {depth slotBound 
     (handler := fun c : ForgerCaller =>
       plantedTreeHandler S depth c.2 c.1.2 (sigCap c.1.1.1) c.1.1.1)
     (prepare := fun c : ForgerCaller =>
-      (c.1.1.1, encPair encUnary encBits (c.1.1.1, (c.2.getD 0 ([], [])).1)))
+      (c.1.1.1, encProd encUnary encBits (c.1.1.1, (c.2.getD 0 ([], [])).1)))
     (initial := fun _ => initPlantedState)
     (growth := plantedStateGrowth depth sigCap)
     (by fun_prop) (isOraclePPTOn_plantedTreeHandler S hdepth hsigCap)
@@ -535,8 +535,8 @@ theorem isOraclePPT_indexedForger (S : IndexedSignatureScheme) {depth slotBound 
     (by fun_prop : ComputableInPolyTime
       (fun pair : ForgerCaller × ((List Bool × List Bool) × PlantedState) =>
         (((depth pair.1.1.1.1, pair.1.1.2), pair.2.2.1.1), (pair.2.1.1, pair.2.1.2)))
-      (encPair encCaller (encPair (encPair encBits encBits) encPlantedState))
-      (encPair (encPair (encPair encUnary encUnary) encNodeCache) (encPair encBits encBits)))
+      (encProd encCaller (encProd (encProd encBits encBits) encPlantedState))
+      (encProd (encProd (encProd encUnary encUnary) encNodeCache) (encProd encBits encBits)))
   refine IsOraclePPTOn.isOraclePPT ?_
   unfold indexedForger indexedForgerAt
   exact ((isPPTOn_sampleDyadicIndex (by fun_prop)).isOraclePPTOn).bind_with

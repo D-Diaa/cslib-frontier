@@ -51,8 +51,8 @@ example : wordStep (ready (pathChild 0)) 3 [false, false, false] [true, true, fa
 
 /-- The child of the path map, in space linear in its arguments. -/
 private theorem pathChild_inSpace (a : Fin 1) :
-    ComputableInSpace (fun (p, i) => pathChild p i a) (encPair encNat encNat) encNat
-      fun q => (encPair encNat encNat q).length :=
+    ComputableInSpace (fun (p, i) => pathChild p i a) (encProd encNat encNat) encNat
+      fun q => (encProd encNat encNat q).length :=
   budget_natPred (snd _ _)
 
 /-- A pebble bound one above the parameter, in space linear in it. -/
@@ -62,16 +62,16 @@ private theorem succ_inSpace :
 
 /-- Readiness on the path map, in linear space. -/
 example : ComputableInSpace (fun (p, w, i) => ready (pathChild p) w i)
-    (encPair encNat (encPair encBits encNat)) encBool
-    fun (p, w, i) => (encPair encNat (encPair encBits encNat) (p, w, i)).length +
-      (encPair encNat encNat (p, i)).length :=
+    (encProd encNat (encProd encBits encNat)) encBool
+    fun (p, w, i) => (encProd encNat (encProd encBits encNat) (p, w, i)).length +
+      (encProd encNat encNat (p, i)).length :=
   ready_inSpace pathChild_inSpace
 
 /-- A move on the path map with `p + 1` pebbles, in linear space, as an edge test. -/
 example : ∃ T, ComputableInO (fun (p, u, v) => wordStep (ready (pathChild p)) (p + 1) u v)
-    (encPair encNat (encPair encBits encBits)) encBool T
-    fun (p, u, v) => (encPair encNat (encPair encBits encBits) (p, u, v)).length +
-      (encPair encNat encNat (p, diffIndex u v)).length + (encNat p).length :=
+    (encProd encNat (encProd encBits encBits)) encBool T
+    fun (p, u, v) => (encProd encNat (encProd encBits encBits) (p, u, v)).length +
+      (encProd encNat encNat (p, diffIndex u v)).length + (encNat p).length :=
   (wordStep_inSpace pathChild_inSpace succ_inSpace).exists_inO
 
 /-- Savitch's algorithm decides reachability along moves on the path map, in the space of its stack
@@ -86,8 +86,8 @@ example {γ : Type} {encIn : γ ↪ List Bool} {par width depth : γ → ℕ} {s
         (width x) (depth x) (src x) (dst x))
       encIn encBool T fun x => Sin x + (depth x + 1) * (depth x + width x + 1) +
         (encNat (par x)).length + Reachability.edgeMax (fun (p, u, v) =>
-          (encPair encNat (encPair encBits encBits) (p, u, v)).length +
-            (encPair encNat encNat (p, diffIndex u v)).length + (encNat p).length)
+          (encProd encNat (encProd encBits encBits) (p, u, v)).length +
+            (encProd encNat encNat (p, diffIndex u v)).length + (encNat p).length)
           (par x) (width x) := by
   obtain ⟨_, hedge⟩ := (wordStep_inSpace pathChild_inSpace succ_inSpace).exists_inO
   exact ⟨_, Reachability.computableInO_savitch
@@ -96,9 +96,9 @@ example {γ : Type} {encIn : γ ↪ List Bool} {par width depth : γ → ℕ} {s
 /-- The stored values of the children on the path map, in linear space. -/
 example : ComputableInSpace
     (fun (p, t, i) => (List.finRange 1).map fun a => (t.lookup (pathChild p i a)).getD [])
-    (encPair encNat (encPair encTable encNat)) (encList encBits)
-    fun (p, t, i) => (encPair encNat (encPair encTable encNat) (p, t, i)).length +
-      (encPair encNat encNat (p, i)).length :=
+    (encProd encNat (encProd encTable encNat)) (encList encBits)
+    fun (p, t, i) => (encProd encNat (encProd encTable encNat) (p, t, i)).length +
+      (encProd encNat encNat (p, i)).length :=
   childValues_inSpace pathChild_inSpace
 
 /-! ### Table updates within a budget -/

@@ -147,7 +147,7 @@ theorem exists_polyBounded_space_savitchDecide {α : Type} (enc : α ↪ List Bo
   have hwidth := computableInPolyTime_codeWidth (ntm := ntm) (enc := enc) c d
   have hedge : ComputableInPolyTime
       (fun q : Unit × List Bool × List Bool => (fun _ => ntm.codeEdge) q.1 q.2.1 q.2.2)
-      (encPair (encFinEnum Unit) (encPair encBits encBits)) encBool :=
+      (encProd (encFinEnum Unit) (encProd encBits encBits)) encBool :=
     ntm.computableInPolyTime_codeEdge (by fun_prop) (by fun_prop)
   have hin : ComputableInPolyTime
       (fun a => ((), ntm.viewCodeWidth c d (enc a), ntm.viewCodeWidth c d (enc a),

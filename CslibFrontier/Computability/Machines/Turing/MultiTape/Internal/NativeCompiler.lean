@@ -463,7 +463,7 @@ theorem. -/
 
 /-- The named finite-state transducer that frames an encoded value. -/
 @[expose] def encodeFrame {β : Type*} (enc : β ↪ List Bool) :
-    NativeCompiler (fun b => frame (enc b)) enc encBits := by
+    NativeCompiler (fun b => delimit (enc b)) enc encBits := by
   let FrameState := (Unit × Option Bool × Bool) ⊕ RewindState
   letI : Fintype FrameState := inferInstance
   let frameTable : MultiTapeMachine 0 Bool FrameState Empty Id :=
@@ -481,7 +481,7 @@ theorem. -/
       rw [MultiTapeMachine.toTM_seq]
       have h := (Encodings.frameT.computesInTimeAndSpace_toTM (enc a))
         |>.computesTidily_seq_explicitRewind
-      have hout : encBits (frame (enc a)) =
+      have hout : encBits (delimit (enc a)) =
           Encodings.frameT.run Encodings.frameT.q₀ (enc a) := by
         simpa only [encBits_apply] using (Encodings.frameT_run (enc a)).symm
       rw [hout]
@@ -498,7 +498,7 @@ output is framed by `encodeFrame`, then the right output is appended. -/
     {f : α → β} {g : α → γ}
     {encIn : α ↪ List Bool} {encLeft : β ↪ List Bool} {encRight : γ ↪ List Bool}
     (left : NativeCompiler f encIn encLeft) (right : NativeCompiler g encIn encRight) :
-    NativeCompiler (fun a => (f a, g a)) encIn (encPair encLeft encRight) := by
+    NativeCompiler (fun a => (f a, g a)) encIn (encProd encLeft encRight) := by
   let framed := (encodeFrame encLeft).comp left
   letI := framed.stateFintype
   letI := right.stateFintype
@@ -512,7 +512,7 @@ output is framed by `encodeFrame`, then the right output is appended. -/
     workspace := fun a => framed.workspace a + right.workspace a +
       2 * max framed.tapeCount right.tapeCount
     computes := fun a => by
-      simpa only [encPair_apply, encBits_apply] using
+      simpa only [encProd_apply, encBits_apply] using
         MultiTapeMachine.computesTidilyInTimeAndSpace_append
           (framed.computes a) (right.computes a)
   }

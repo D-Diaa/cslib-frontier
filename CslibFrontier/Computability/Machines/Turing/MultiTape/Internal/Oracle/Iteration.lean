@@ -90,7 +90,7 @@ theorem iterate_spec {initial : α → σ} {count : α → ℕ}
   refine ⟨?_, fun a => OracleComp.iterate_invariant (invariant a) (hbase a)
     (fun i state hi hstate => hpreserve a i state hi hstate)⟩
   have hops := hstep.1
-  let encode : ℕ × σ ↪ List Bool := encPair encUnary stateEncoding
+  let encode : ℕ × σ ↪ List Bool := encProd encUnary stateEncoding
   let body (pair : ℕ × σ) : WordOracleComp Operation (List Bool) :=
     if pair.1 = 0 then pure [] else (fun next => encode (pair.1 - 1, next)) <$> step pair.2
   have hbody : IsTidyOraclePPTOn encode encBits body := by
@@ -111,7 +111,7 @@ theorem iterate_spec {initial : α → σ} {count : α → ℕ}
     encode.injective.extend_apply _ _ pair
   have hencode (pair : ℕ × σ) :
       (encode pair).length = 2 * pair.1 + 1 + (stateEncoding pair.2).length := by
-    simp only [encode, length_encPair, encUnary_apply, List.length_replicate]
+    simp only [encode, length_encProd, encUnary_apply, List.length_replicate]
   have hloop (c count : ℕ) (state : σ) :
       OracleComp.iterate count wordStep (encode (c + count, state)) =
         (fun final => encode (c, final)) <$> OracleComp.iterate count step state :=
@@ -142,7 +142,7 @@ theorem iterate_spec {initial : α → σ} {count : α → ℕ}
         have hsize := hbound a n state hn.le hstate
         refine ((hmachine (count a - n, state)).mono ?_).congr fun State oracle s => ?_
         · exact Nat.mul_le_mul_left cB (Nat.pow_le_pow_left (by dsimp only [bound]; lia) dB)
-        · simp only [encBits, Function.Embedding.coe_refl, id_map]
+        · simp only [coe_encBits, id_map]
       · rintro n hn word ⟨state, rfl, hstate⟩ State oracle s s' next hnext
         rw [hwordStep] at hnext
         have hpositive : count a - n ≠ 0 := by lia
@@ -150,13 +150,13 @@ theorem iterate_spec {initial : α → σ} {count : α → ℕ}
         have hnext' := ProbOracleComp.mem_support_of_mem oracle hnext
         obtain ⟨final, hfinal, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hnext'
         refine ⟨⟨final, by rw [Nat.sub_sub], hpreserve a n state hn hstate final hfinal⟩, ?_⟩
-        simp [encode, encPair_apply, frame]
+        simp [encode, encProd_apply, delimit]
       · rintro word ⟨state, rfl, hstate⟩
         have hlength := hencode (count a - count a, state)
         have hsize := hbound a (count a) state le_rfl hstate
         refine ((hmachine (count a - count a, state)).mono ?_).congr fun State oracle s => ?_
         · exact Nat.mul_le_mul_left cB (Nat.pow_le_pow_left (by dsimp only [bound]; lia) dB)
-        · simp only [body, Nat.sub_self, ↓reduceIte, encBits, Function.Embedding.coe_refl,
+        · simp only [body, Nat.sub_self, ↓reduceIte, coe_encBits,
             id_map]
       · rintro n hn word ⟨state, rfl, hstate⟩
         rw [hencode]
@@ -164,7 +164,7 @@ theorem iterate_spec {initial : α → σ} {count : α → ℕ}
         dsimp only [bound]
         lia
     have hprepare' : prepare.ComputesTidily (input a) (tp a) (pure start) := by
-      simpa only [encBits, Function.Embedding.coe_refl, id_eq, map_pure, Function.comp_apply]
+      simpa only [coe_encBits, id_eq, map_pure, Function.comp_apply]
         using hprepare a
     have hcomp := hprepare'.comp true
       (prog₂ := fun _ => OracleComp.iterate (count a) wordStep start)
@@ -184,7 +184,7 @@ theorem iterateWith_spec {initial : α → σ} {count : α → ℕ}
     {step : α → σ → WordOracleComp Operation σ}
     (hcount : ComputableInPolyTime count input encUnary)
     (hinitial : ComputableInPolyTime initial input stateEncoding)
-    (hstep : IsTidyOraclePPTOn (encPair input stateEncoding) stateEncoding
+    (hstep : IsTidyOraclePPTOn (encProd input stateEncoding) stateEncoding
       (fun pair => step pair.1 pair.2))
     (invariant : α → ℕ → σ → Prop) (hbase : ∀ a, invariant a 0 (initial a))
     (hpreserve : ∀ a i state, i < count a → invariant a i state →
@@ -212,7 +212,7 @@ theorem iterateWith_spec {initial : α → σ} {count : α → ℕ}
     ((((PolyBounded.const 2).mul .self).add hsize).add (.const 1))
     (by
       rintro a i ⟨captured, state⟩ hi ⟨rfl, hstate⟩
-      simp only [length_encPair]
+      simp only [length_encProd]
       have := hbound captured i state hi hstate
       lia)).1
   refine (hpacked.map (ComputableInPolyTime.snd input stateEncoding)).congr ?_
@@ -227,7 +227,7 @@ theorem iterateWith_of_bounded_growth {initial : α → σ} {count : α → ℕ}
     {step : α → σ → WordOracleComp Operation σ}
     (hcount : ComputableInPolyTime count input encUnary)
     (hinitial : ComputableInPolyTime initial input stateEncoding)
-    (hstep : IsTidyOraclePPTOn (encPair input stateEncoding) stateEncoding
+    (hstep : IsTidyOraclePPTOn (encProd input stateEncoding) stateEncoding
       (fun pair => step pair.1 pair.2))
     {growth : α → ℕ} (hpoly : PolyBounded (fun a => (input a).length) growth)
     (hgrowth : ∀ a state, ∀ next ∈ OracleComp.support (step a state),

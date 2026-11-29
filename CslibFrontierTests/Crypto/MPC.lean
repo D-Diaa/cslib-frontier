@@ -813,9 +813,9 @@ example {res : List Bool × Unit}
         (fun _ _ => []) (fun _ b => [b]) ![(true, true), (false, false)]) ()).support) :
     ∃ b : Bool,
       res.1 =
-        Turing.MultiTapeTM.encPair
-          (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encBits)
-          (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encBits)
+        Cslib.Encoding.encProd
+          (Cslib.Encoding.encList Cslib.Encoding.encBits)
+          (Cslib.Encoding.encList Cslib.Encoding.encBits)
           ([[], []], [[b], [!b]]) := by
   have hfst : res.1 ∈ ((Cslib.ProbOracleComp.runWith ot14WordHandler
       (twoPartyMulProtocol.runEncoded
@@ -873,7 +873,7 @@ example :
         (gmwOT14RandomizedSim 2 a a a (C a))) ∧
       Cslib.Probability.IsOraclePPTOn
         (encFamilyRunInput Turing.MultiTapeTM.encUnary 2 id)
-        Turing.MultiTapeTM.encBits
+        Cslib.Encoding.encBits
         (fun inp =>
           (gmwOT14RandomizedProtocol 2 inp.index inp.index inp.index (C inp.index)).runEncoded
             (encGMWPartyView 2 inp.index inp.index inp.index (C inp.index))
@@ -881,7 +881,7 @@ example :
       (∀ (I : Finset (Fin 2)), I ≠ Finset.univ →
         Cslib.Probability.IsPPTOn
           (encFamilySimInput Turing.MultiTapeTM.encUnary 2 id id I)
-          Turing.MultiTapeTM.encBits
+          Cslib.Encoding.encBits
           (fun inp =>
             encodeCoalitionView
                 (encGMWPartyView 2 inp.index inp.index inp.index (C inp.index)) I <$>
@@ -893,13 +893,13 @@ example :
     Turing.MultiTapeTM.ComputableInPolyTime.id'
     ((Turing.MultiTapeTM.ComputableInPolyTime.bitsTail.comp
         (Turing.MultiTapeTM.ComputableInPolyTime.snd
-          Turing.MultiTapeTM.encUnary Turing.MultiTapeTM.encBits)))
+          Turing.MultiTapeTM.encUnary Cslib.Encoding.encBits)))
 
 /-! The family input records keep the former `Sigma` words. -/
 
 example {α : Type} (enc : α ↪ List Bool) (m : ℕ) (n : α → ℕ) (inp : FamilyRunInput α m n) :
     encFamilyRunInput enc m n inp =
-      Turing.MultiTapeTM.encPair enc Turing.MultiTapeTM.encBits
+      Cslib.Encoding.encProd enc Cslib.Encoding.encBits
         (inp.index, List.ofFn
           ((BitString.blocksEquiv (α := Bool) (m := m) (k := n inp.index)).symm inp.inputs)) :=
   rfl
@@ -907,8 +907,8 @@ example {α : Type} (enc : α ↪ List Bool) (m : ℕ) (n : α → ℕ) (inp : F
 example {α : Type} (enc : α ↪ List Bool) (m : ℕ) (n k : α → ℕ) (I : Finset (Fin m))
     (inp : FamilySimInput α m n k I) :
     encFamilySimInput enc m n k I inp =
-      Turing.MultiTapeTM.encPair enc
-        (Turing.MultiTapeTM.encPair Turing.MultiTapeTM.encBits Turing.MultiTapeTM.encBits)
+      Cslib.Encoding.encProd enc
+        (Cslib.Encoding.encProd Cslib.Encoding.encBits Cslib.Encoding.encBits)
         (inp.index, (extendCoalitionBits I inp.inputs, extendCoalitionBits I inp.outputs)) :=
   rfl
 

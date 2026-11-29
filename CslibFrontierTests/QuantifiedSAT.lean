@@ -46,15 +46,15 @@ example : QBF.all 0 (.or (.var 0) (.not (.var 0))) ∉ SigmaSAT 2 := by decide
 example : PrenexQBF.parse true 2 (.ex 7 (.all 9 (.or (.var 7) (.var 9)))) =
     ⟨[[7], [9]], .or (.var 7) (.var 9)⟩ := rfl
 example (a : PrenexQBF) : encPrenexQBF a =
-    Turing.MultiTapeTM.encPair
-      (Turing.MultiTapeTM.encList (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encNat))
+    Cslib.Encoding.encProd
+      (Cslib.Encoding.encList (Cslib.Encoding.encList Cslib.Encoding.encNat))
       encQBF (a.blocks, a.matrix) := rfl
 
 -- The shared scan accepts input-dependent predicates without domain-specific proof plumbing.
 example : Turing.MultiTapeTM.ComputableInPolyTime
     (fun p : List ℕ × ℕ => p.1.takeWhile (fun n => n < p.2))
-    (Turing.MultiTapeTM.encPair (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encNat)
-      Turing.MultiTapeTM.encNat) (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encNat) := by
+    (Cslib.Encoding.encProd (Cslib.Encoding.encList Cslib.Encoding.encNat)
+      Cslib.Encoding.encNat) (Cslib.Encoding.encList Cslib.Encoding.encNat) := by
   fun_prop
 
 -- Extracting the shared matrix preserves the existing TQBF formula syntax exactly.

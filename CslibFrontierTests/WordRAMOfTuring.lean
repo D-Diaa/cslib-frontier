@@ -116,9 +116,9 @@ example {inp : List Bool} {t w : ℕ}
 uniform word-RAM program from the bits of its input. -/
 example : ∃ (r : ℕ) (p : Program .additive r) (T W : ℕ → ℕ), PolynomiallyBounded T ∧
     PolynomiallyBounded W ∧
-      p.ComputesInTime (fun _ (v : ℕ) => (MultiTapeTM.encNat v).map Bool.toNat)
-        (fun v _ => T (MultiTapeTM.encNat v).length)
-        (fun v w => W (MultiTapeTM.encNat v).length ≤ w) id :=
-  (MultiTapeTM.ComputableInPolyTime.id' (encIn := MultiTapeTM.encNat)).exists_wordRAM_nat
+      p.ComputesInTime (fun _ (v : ℕ) => (Cslib.Encoding.encNat v).map Bool.toNat)
+        (fun v _ => T (Cslib.Encoding.encNat v).length)
+        (fun v w => W (Cslib.Encoding.encNat v).length ≤ w) id :=
+  (MultiTapeTM.ComputableInPolyTime.id' (encIn := Cslib.Encoding.encNat)).exists_wordRAM_nat
 
 end CslibFrontierTests.WordRAMOfTuring

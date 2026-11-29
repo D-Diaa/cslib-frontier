@@ -211,7 +211,7 @@ theorem countFrom_revealPayoff (msg : List Bool → ℕ → List Bool → List B
 theorem computableInPolyTime_agrees {γ : Type} {encIn : γ ↪ List Bool}
     (G : List (IPMove × Polynomial ℕ)) {len : γ → ℕ} {msg : γ × ℕ × List Bool → List Bool}
     (hlen : ComputableInPolyTime len encIn encUnary)
-    (hmsg : ComputableInPolyTime msg (encPair encIn (encPair encUnary encBits)) encBits)
+    (hmsg : ComputableInPolyTime msg (encProd encIn (encProd encUnary encBits)) encBits)
     {j : γ → ℕ} {p t : γ → List Bool} (hj : ComputableInPolyTime j encIn encUnary)
     (hp : ComputableInPolyTime p encIn encBits) (ht : ComputableInPolyTime t encIn encBits) :
     ComputableInPolyTime (fun x => agrees (fun j p => msg (x, j, p)) (evalShape G (len x)) (j x)
@@ -240,16 +240,16 @@ theorem computableInPolyTime_revealPayoff {γ : Type} {encIn : γ ↪ List Bool}
     (G : List (IPMove × Polynomial ℕ)) {len L : γ → ℕ}
     {msg : γ × List Bool × ℕ × List Bool → List Bool} {dec : γ × List Bool × List Bool → Bool}
     (hlen : ComputableInPolyTime len encIn encUnary) (hL : ComputableInPolyTime L encIn encUnary)
-    (hmsg : ComputableInPolyTime msg (encPair encIn (encPair encBits (encPair encUnary encBits)))
+    (hmsg : ComputableInPolyTime msg (encProd encIn (encProd encBits (encProd encUnary encBits)))
       encBits)
-    (hdec : ComputableInPolyTime dec (encPair encIn (encPair encBits encBits)) encBool)
+    (hdec : ComputableInPolyTime dec (encProd encIn (encProd encBits encBits)) encBool)
     {w : γ → List Bool} (hw : ComputableInPolyTime w encIn encBits) :
     ComputableInPolyTime (fun x => revealPayoff (fun c j p => msg (x, c, j, p))
       (fun c t => dec (x, c, t)) (evalShape G (len x)) (L x) (w x)) encIn encBool := by
   have hc := ComputableInPolyTime.bitsDropWithInput hw hL
   have ht := ComputableInPolyTime.bitsTakeWithInput hw hL
   have hmsg' : ComputableInPolyTime (fun y : γ × ℕ × List Bool => msg (y.1, w y.1 |>.drop (L y.1),
-      y.2.1, y.2.2)) (encPair encIn (encPair encUnary encBits)) encBits :=
+      y.2.1, y.2.2)) (encProd encIn (encProd encUnary encBits)) encBits :=
     hmsg.comp ((ComputableInPolyTime.fst _ _).prod ((hc.comp (.fst _ _)).prod (.snd _ _)))
   exact (ComputableInPolyTime.bool_and' (computableInPolyTime_agrees G hlen hmsg'
     (.const 0) (.const []) ht) (hdec.comp (ComputableInPolyTime.id'.prod (hc.prod ht)))).of_enc_eq
@@ -291,21 +291,21 @@ theorem computableInPolyTime_amVerifier {enc : α ↪ List Bool} (G : List (IPMo
     {dec : α × List Bool × List Bool → Bool}
     (hmsg : ComputableInPolyTime msg (encMsgInput enc) encBits)
     (hdec : ComputableInPolyTime dec (encDecInput enc) encBool) :
-    ComputableInPolyTime (amVerifier enc G ρ B Z T msg dec) (encPair enc encBits) encBool := by
-  have hn : ComputableInPolyTime (fun x : α × List Bool => (enc x.1).length) (encPair enc encBits)
+    ComputableInPolyTime (amVerifier enc G ρ B Z T msg dec) (encProd enc encBits) encBool := by
+  have hn : ComputableInPolyTime (fun x : α × List Bool => (enc x.1).length) (encProd enc encBits)
       encUnary := (ComputableInPolyTime.encoding_length enc).comp (.fst _ _)
   have hB := (ComputableInPolyTime.unary_eval B).comp hn
   have hL : ComputableInPolyTime (fun x : α × List Bool =>
-      transcriptLength (evalShape G (enc x.1).length)) (encPair enc encBits) encUnary := by
+      transcriptLength (evalShape G (enc x.1).length)) (encProd enc encBits) encUnary := by
     refine ((ComputableInPolyTime.unary_eval
       (AMGame.transcriptLengthPoly (G.map fun x => (x.1.toAM, x.2)))).comp hn).of_enc_eq
       fun x => ?_
     simp only [Function.comp_apply, ← AMGame.transcriptLength_evalShape, ← toAM_evalShape,
       transcriptLength_toAM]
   have hignore {δ ε : Type} {e : δ ↪ List Bool} {out : ε ↪ List Bool}
-      {f : α × δ → ε} (hf : ComputableInPolyTime f (encPair enc e) out) :
+      {f : α × δ → ε} (hf : ComputableInPolyTime f (encProd enc e) out) :
       ComputableInPolyTime (fun q : (α × List Bool) × δ => f (q.1.1, q.2))
-        (encPair (encPair enc encBits) e) out := hf.comp (by fun_prop)
+        (encProd (encProd enc encBits) e) out := hf.comp (by fun_prop)
   exact computableInPolyTime_check (G ++ [(.verifier, ρ)]) (B := fun x => B.eval (enc x.1).length)
     (Z := fun x => Z.eval (enc x.1).length)
     (K := fun x => threshold ((G.map Prod.fst).count .verifier + 1) (B.eval (enc x.1).length))

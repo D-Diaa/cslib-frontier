@@ -50,13 +50,13 @@ after `i.2.2` steps, and whether it has halted. -/
 
 /-- The encoding of inputs of the universal function, with the number of steps in binary. -/
 public abbrev eIn : Desc × List ℕ × ℕ ↪ List Bool :=
-  encPair eDesc (encPair (encList encUnary) encNat)
+  encProd eDesc (encProd (encList encUnary) encNat)
 
 /-- The encoding of outputs of the universal function. -/
-public abbrev eOut : List ℕ × Bool ↪ List Bool := encPair (encList encUnary) encBool
+public abbrev eOut : List ℕ × Bool ↪ List Bool := encProd (encList encUnary) encBool
 
 /-- The state of the simulation: the context of a step and the output so far. -/
-public abbrev eRun : Ctx × List ℕ ↪ List Bool := encPair eCtx (encList encUnary)
+public abbrev eRun : Ctx × List ℕ ↪ List Bool := encProd eCtx (encList encUnary)
 
 /-- A round of the simulation: a step, collecting the emitted symbol. -/
 @[expose] public def round (s : Ctx × List ℕ) : Ctx × List ℕ :=
@@ -78,7 +78,7 @@ lemma round_inO : ComputableInO round eRun eRun (fun s => stepTime s.1 + (eRun s
   have hstep := step_inO.comp' (fst eCtx (encList encUnary))
   refine .mono (by unfold round; fun_prop) 8 (fun s => ?_) fun s => ?_
   all_goals
-    have h₁ := length_le_encPair_left eCtx (encList encUnary) s
+    have h₁ := length_le_encProd_left eCtx (encList encUnary) s
     dsimp only [eRun] at *
     omega
 
@@ -92,7 +92,7 @@ lemma length_blanks (k : ℕ) : (encList eTape (List.replicate k Tape.blank)).le
   induction k with
   | zero => rfl
   | succ k ih =>
-    rw [List.replicate_succ, encList_cons, List.length_append, length_frame, ih]
+    rw [List.replicate_succ, encList_cons, List.length_append, length_delimit, ih]
     simp [Tape.blank]
     omega
 
@@ -111,7 +111,7 @@ lemma blanks_inO : ComputableInO (fun n => List.replicate n Tape.blank) encUnary
     (R := fun n => 18 * n + 4) (Q := fun n => 18 * n + 4) (B := fun n => 9 * n)
     (fun n i hi => ?_) (fun n i hi => ?_) (fun n i hi => ?_)).mono 64 (fun n => ?_)
       fun n => ?_).of_enc_eq fun n => ?_
-  all_goals simp only [hacc, length_encPair, length_blanks, encUnary_apply, encBits_apply,
+  all_goals simp only [hacc, length_encProd, length_blanks, encUnary_apply, encBits_apply,
     List.length_replicate, encBool_apply, List.length_singleton] at *
   · omega
   · omega
@@ -125,7 +125,7 @@ description. -/
 public lemma init_inO : ComputableInO init eDesc eCfg (fun d => ((eDesc d).length + 1) ^ 2)
     fun d => (eDesc d).length + 1 := by
   have hf := (of_linear (.of_eq (f := fun d : Desc => (d.tapes, d.q₀, d.table)) (encIn := eDesc)
-    (encMid := encPair encUnary (encPair encUnary (encList (encPair eKey eAct)))) fun _ => rfl))
+    (encMid := encProd encUnary (encProd encUnary (encList (encProd eKey eAct)))) fun _ => rfl))
   have hq := (ComputableInDegree.optionSome (enc₁ := encUnary) (enc := eSym)).inO_one
     |>.comp_linear hf.snd'.fst'
   have ht := blanks_inO.comp hf.fst'
@@ -133,7 +133,7 @@ public lemma init_inO : ComputableInO init eDesc eCfg (fun d => ((eDesc d).lengt
     fun d => ?_).of_enc_eq fun _ => rfl
   all_goals
     have : d.tapes ≤ (eDesc d).length := by
-      simp only [eDesc_apply, length_encPair, encUnary_apply, List.length_replicate]; omega
+      simp only [eDesc_apply, length_encProd, encUnary_apply, List.length_replicate]; omega
   · nlinarith
   · omega
 
@@ -152,7 +152,7 @@ lemma length_eRun_le (d : Desc) (x : List ℕ) {k t : ℕ} (hk : k ≤ t) :
   have h₅ := (length_encList_le encUnary _ (b := descLen d) fun o ho => by
     simpa using h₃ o ho).trans (Nat.mul_le_mul_right (2 * descLen d + 1) (h₂.trans hk))
   rw [round_iterate]
-  simp only [length_encPair, runBound] at *
+  simp only [length_encProd, runBound] at *
   omega
 
 lemma universal_eq (i : Desc × List ℕ × ℕ) : universal i =
@@ -170,9 +170,9 @@ public theorem computableInO_universal :
         runBound (descLen i.1) (encList encUnary i.2.1).length i.2.2 +
           ((encNat i.2.2).length + 1) ^ 2) + ((eIn i).length + 1) ^ 2)
       fun i => runBound (descLen i.1) (encList encUnary i.2.1).length i.2.2 + (eIn i).length := by
-  have hd := fst eDesc (encPair (encList encUnary) encNat)
-  have hx := (snd eDesc (encPair (encList encUnary) encNat)).fst'
-  have ht := (snd eDesc (encPair (encList encUnary) encNat)).snd'
+  have hd := fst eDesc (encProd (encList encUnary) encNat)
+  have hx := (snd eDesc (encProd (encList encUnary) encNat)).fst'
+  have ht := (snd eDesc (encProd (encList encUnary) encNat)).snd'
   have hinit := (((hd.prod hx).prod (init_inO.comp hd)).prod
     (const (encMid := encList encUnary) [])).of_enc_eq (encOut := eRun)
     (g := fun i : Desc × List ℕ × ℕ => (((i.1, i.2.1), init i.1), ([] : List ℕ))) fun _ => rfl
@@ -198,7 +198,7 @@ public theorem computableInO_universal :
       -- bridge for #862: tidy client of the plain `state_inO`
       |>.comp_linear (state_inO.comp_linear hiter.fst'.snd'))
   refine ((hiter.snd'.prod hhalted).mono 16 (fun i => ?_) fun i => ?_).of_enc_eq fun i => ?_
-  · have h₁ : (eDesc i.1).length ≤ (eIn i).length := length_le_encPair_left _ _ i
+  · have h₁ : (eDesc i.1).length ≤ (eIn i).length := length_le_encProd_left _ _ i
     have h₂ := Nat.pow_le_pow_left (Nat.add_le_add_right h₁ 1) 2
     have h₃ : (eIn i).length + 1 ≤ ((eIn i).length + 1) ^ 2 := Nat.le_self_pow two_ne_zero _
     have h₄ := Nat.mul_le_mul_left (i.2.2 + 1)
@@ -212,9 +212,9 @@ public theorem computableInO_universal :
     rw [Nat.mul_left_comm] at h₄
     dsimp only [eIn, descLen] at *
     omega
-  · have h₁ : (eDesc i.1).length ≤ (eIn i).length := length_le_encPair_left _ _ i
+  · have h₁ : (eDesc i.1).length ≤ (eIn i).length := length_le_encProd_left _ _ i
     have h₂ : (encNat i.2.2).length ≤ (eIn i).length :=
-      (length_le_encPair_right _ _ i.2).trans (length_le_encPair_right _ _ i)
+      (length_le_encProd_right _ _ i.2).trans (length_le_encProd_right _ _ i)
     dsimp only [eIn, descLen] at *
     omega
   · rw [universal_eq]

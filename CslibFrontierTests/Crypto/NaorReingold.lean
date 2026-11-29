@@ -59,13 +59,13 @@ example :
 /-- The plain product certificate composes with the entire captured input. -/
 example {α : Type} {input : α ↪ List Bool} {initial : α → ℕ}
     {steps : α → List (ℕ × Bool)}
-    (hi : Turing.MultiTapeTM.ComputableInPolyTime initial input Turing.MultiTapeTM.encNat)
+    (hi : Turing.MultiTapeTM.ComputableInPolyTime initial input Cslib.Encoding.encNat)
     (hs : Turing.MultiTapeTM.ComputableInPolyTime steps input
-      (Turing.MultiTapeTM.encList
-        (Turing.MultiTapeTM.encPair Turing.MultiTapeTM.encNat Turing.MultiTapeTM.encBool))) :
+      (Cslib.Encoding.encList
+        (Cslib.Encoding.encProd Cslib.Encoding.encNat Cslib.Encoding.encBool))) :
     Turing.MultiTapeTM.ComputableInPolyTime
       (fun a => PrimeOrderGroupFamily.naorReingoldProdNat (initial a) (steps a)) input
-      Turing.MultiTapeTM.encNat := by
+      Cslib.Encoding.encNat := by
   fail_if_success (clear hi; fun_prop)
   fail_if_success (clear hs; fun_prop)
   fun_prop
@@ -110,7 +110,7 @@ example :
       (fun p : List Bool × List Bool =>
         schnorrGroups.naorReingoldSeededPRF (fun _ => d23) (fun _ => 6)
           (fun n => n + 5) id p.1 p.2)
-      (encPair encBits encBits) encBits :=
+      (encProd encBits encBits) encBits :=
   schnorrGroups.computableInPolyTime_naorReingoldSeededPRF
     (ComputableInPolyTime.const d23)
     (ComputableInPolyTime.const 6)
@@ -132,7 +132,7 @@ def singleQueryDistinguisher : OracleDistinguisher :=
       (List.take 1 <$> ProbOracleComp.query ((), [true, true]))
 
 theorem isOraclePPT_singleQueryDistinguisher : IsOraclePPT encBool singleQueryDistinguisher := by
-  have hq : IsOraclePPTOn (encPair encUnary encBits) encBits
+  have hq : IsOraclePPTOn (encProd encUnary encBits) encBits
       (fun _ : ℕ × List Bool => List.take 1 <$> ProbOracleComp.query ((), [true, true])) :=
     IsOraclePPTOn.query_take () (by fun_prop) (by fun_prop)
   unfold singleQueryDistinguisher

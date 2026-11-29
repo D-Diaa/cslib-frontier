@@ -48,7 +48,7 @@ example {ce : ℚ} {w : ℕ → ℕ → ℚ} {bp : ℕ → ℕ → ℕ → ℕ �
 
 /-- An explicit language in `P` (`explicitDisperserLanguage`) whose `N`-bit slices eventually
 require at least `3.6 * N` genuinely binary `B₂` gates. -/
-example : ∃ L : Language Bool, L ∈ P Turing.MultiTapeTM.encBits ∧
+example : ∃ L : Language Bool, L ∈ P Cslib.Encoding.encBits ∧
     ∀ᶠ N in atTop, ∀ (C : Circuit (fullSignature 2 Bool) N 1),
       C.Computes fullInterpretation (single (L.slice N)) →
       36 * N ≤ 10 * C.program.cost binaryB2Cost := by
@@ -67,7 +67,7 @@ example : ∃ L : Language Bool, L ∈ P Turing.MultiTapeTM.encBits ∧
 
 /-- Unconditional language in `P` (`Li.primeDisperserLanguage`) requiring
 `4 * N - 19332 * N ^ (4 / 5)` genuinely binary `B₂` gates. -/
-example : ∃ L : Language Bool, L ∈ P Turing.MultiTapeTM.encBits ∧
+example : ∃ L : Language Bool, L ∈ P Cslib.Encoding.encBits ∧
     ∀ᶠ N in atTop, ∀ (C : Circuit (fullSignature 2 Bool) N 1),
       C.Computes fullInterpretation (single (L.slice N)) →
       4 * (N : ℝ) - 19332 * (N : ℝ) ^ ((4 : ℝ) / 5) ≤ (C.program.cost binaryB2Cost : ℝ) :=

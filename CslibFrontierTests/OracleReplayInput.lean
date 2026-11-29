@@ -41,7 +41,7 @@ example : (OracleComp.interpret record (machine.runCoins query [] [])).run 4 ≠
   decide
 
 -- The certificate measures the full encoded pair, including arbitrarily long supplied input.
-example : IsOraclePPTOn (encPair encBits encBits) encBits
+example : IsOraclePPTOn (encProd encBits encBits) encBits
     (fun p : List Bool × List Bool =>
       machine.runCoins (fun op word => ProbOracleComp.query (op, word)) p.1 p.2) := by
   fun_prop
@@ -55,7 +55,7 @@ private noncomputable def observe (p : WordOracleComp Bool (List Bool)) (s : ℕ
 -- An actual uniform two-step oracle machine has a certified replay and a joint-law decomposition.
 -- The empty ordinary input still permits a query and a stateful reply.
 example : ∃ (fuel : ℕ) (replay : List Bool × List Bool → WordOracleComp Bool (List Bool)),
-    IsOraclePPTOn (encPair encBits encBits) encBits replay ∧
+    IsOraclePPTOn (encProd encBits encBits) encBits replay ∧
     ∀ s, observe (machine.runOracle 2 []) s =
       (BitString.uniformList fuel).bind (fun coins => observe (replay (coins, [])) s) := by
   have h : IsOraclePPTOn encBits encBits (fun input => machine.runOracle 2 input) := by
@@ -65,7 +65,7 @@ example : ∃ (fuel : ℕ) (replay : List Bool × List Bool → WordOracleComp B
   refine ⟨c, (fun p => native.runCoins (fun op word => ProbOracleComp.query (op, word)) p.1 p.2),
     hefficient, ?_⟩
   intro s
-  simpa only [encBits, Function.Embedding.coe_refl, id_map, id_eq, List.length_nil,
+  simpa only [coe_encBits, id_map, id_eq, List.length_nil,
     zero_add, one_pow,
     mul_one, observe] using heq [] ℕ handler s
 

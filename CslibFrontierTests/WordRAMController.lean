@@ -265,7 +265,7 @@ example (_f : ℕ → ℕ)
     (_h : UniformComputableInPolyTime .standard _f (fun _ n => [n]) id) : True := by
   fail_if_success
     have : Turing.MultiTapeTM.ComputableInPolyTime _f
-        Turing.MultiTapeTM.encNat Turing.MultiTapeTM.encNat := by polytime
+        Cslib.Encoding.encNat Cslib.Encoding.encNat := by polytime
   trivial
 
 /-! ## Relational demonic caller admissibility regression -/

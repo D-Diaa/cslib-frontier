@@ -47,7 +47,7 @@ function. -/
 example (f : List Bool → List Bool) (hf : WeakOneWay f) :
     (∃ F : List Bool → List Bool,
       OneWay F ∧ Turing.MultiTapeTM.ComputableInPolyTime F
-        Turing.MultiTapeTM.encBits Turing.MultiTapeTM.encBits) ∧
+        Cslib.Encoding.encBits Cslib.Encoding.encBits) ∧
       ((∃ F : List Bool → List Bool, OneWay F) ↔ (∃ g : List Bool → List Bool, WeakOneWay g)) := by
   obtain ⟨F, hF⟩ := hf.exists_oneWay
   exact ⟨⟨F, hF, hF.polyTime⟩, exists_oneWay_iff_exists_weakOneWay⟩

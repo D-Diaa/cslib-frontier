@@ -255,7 +255,7 @@ theorem computableInPolyTime_majority {γ : Type} {encIn : γ ↪ List Bool}
     (G : List (AMMove × Polynomial ℕ)) {len k : γ → ℕ} {W : γ → List Bool → Bool}
     {w : γ → List Bool}
     (hlen : ComputableInPolyTime len encIn encUnary) (hk : ComputableInPolyTime k encIn encUnary)
-    (hW : ComputableInPolyTime (fun p : γ × List Bool => W p.1 p.2) (encPair encIn encBits)
+    (hW : ComputableInPolyTime (fun p : γ × List Bool => W p.1 p.2) (encProd encIn encBits)
       encBool)
     (hw : ComputableInPolyTime w encIn encBits) :
     ComputableInPolyTime (fun x => majority (evalShape G (len x)) (k x) (W x) (w x))
@@ -287,8 +287,8 @@ def amplifiedVerifier (enc : α ↪ List Bool) (G : List (AMMove × Polynomial �
 
 theorem computableInPolyTime_amplifiedVerifier {enc : α ↪ List Bool}
     (G : List (AMMove × Polynomial ℕ)) (k : Polynomial ℕ) {V : α × List Bool → Bool}
-    (hV : ComputableInPolyTime V (encPair enc encBits) encBool) :
-    ComputableInPolyTime (amplifiedVerifier enc G k V) (encPair enc encBits) encBool := by
+    (hV : ComputableInPolyTime V (encProd enc encBits) encBool) :
+    ComputableInPolyTime (amplifiedVerifier enc G k V) (encProd enc encBits) encBool := by
   have hlen := (ComputableInPolyTime.encoding_length enc).comp (.fst enc encBits)
   exact computableInPolyTime_majority G hlen ((ComputableInPolyTime.unary_eval k).comp hlen)
     (hV.comp ((ComputableInPolyTime.fst _ _).fst'.prod (.snd _ _))) (.snd _ _)
@@ -346,7 +346,7 @@ theorem mem_AMGameClass_iff_forall_errorExponent {enc : α ↪ List Bool} {π : 
     {A : Set α} :
     A ∈ AMGameClass enc π ↔ ∀ e : Polynomial ℕ, ∃ (G : List (AMMove × Polynomial ℕ))
       (V : α × List Bool → Bool), G.map Prod.fst = π ∧
-        ComputableInPolyTime V (encPair enc encBits) encBool ∧
+        ComputableInPolyTime V (encProd enc encBits) encBool ∧
           IsAMGameVerifierWithErrorExponent enc e G V A := by
   refine ⟨?_, fun h =>
     have ⟨G, V, hG, hV, hA⟩ := h 2

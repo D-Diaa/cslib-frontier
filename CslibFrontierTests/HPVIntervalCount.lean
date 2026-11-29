@@ -73,7 +73,7 @@ example : walk.intervalCount 2 [true] J₀ δ₁ c₀ (fun _ _ _ => none) c₁ w
 example : MultiTapeTM.ComputableInPolyTime (fun x : List Bool =>
     (⟨x, 2, J₀, δ₁, controlData c₀, fun _ => windowCells 2 fun _ _ => none, controlData c₁,
       fun h => windowCells 2 (w₁ h)⟩ : IntervalData 1 Bool).count walk)
-    MultiTapeTM.encBits MultiTapeTM.encUnary :=
+    Cslib.Encoding.encBits MultiTapeTM.encUnary :=
   computableInPolyTime_localIntervalCount walk
     (IntervalData.computableInPolyTime_mk MultiTapeTM.ComputableInPolyTime.id'
       (.const _) (.const _) (.const _) (.const _) (.const _) (.const _) (.const _))

@@ -183,8 +183,8 @@ theorem toTM0Halt_terminal (output : List (tm.Γ tm.k₁)) :
 alphabet encodings. -/
 private theorem computableInPolyTime_trInit [∀ k, Finite (tm.Γ k)] (k : tm.K) :
     Turing.MultiTapeTM.ComputableInPolyTime (TM2to1.trInit k)
-      (Turing.MultiTapeTM.encList (Turing.MultiTapeTM.encFinite (tm.Γ k)))
-      (Turing.MultiTapeTM.encList (Turing.MultiTapeTM.encFinite (TM2to1.Γ' tm.K tm.Γ))) := by
+      (Cslib.Encoding.encList (Turing.MultiTapeTM.encFinite (tm.Γ k)))
+      (Cslib.Encoding.encList (Turing.MultiTapeTM.encFinite (TM2to1.Γ' tm.K tm.Γ))) := by
   let encΓ := encFinite (TM2to1.Γ' tm.K tm.Γ)
   have hlist := (map (of_finite
       (fun a : tm.Γ k => (false, Function.update (fun _ => none) k (some a)))
@@ -217,10 +217,10 @@ open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInPolyTime
 /-- Reading the source binary input and constructing its single-tape initial word takes
 polynomial time. -/
 theorem computableInPolyTime_toTM0Input {encIn : α ↪ List Bool}
-    (h : TM2Computable encIn Turing.MultiTapeTM.encBool f) [∀ k, Finite (h.tm.Γ k)] :
+    (h : TM2Computable encIn Cslib.Encoding.encBool f) [∀ k, Finite (h.tm.Γ k)] :
     Turing.MultiTapeTM.ComputableInPolyTime
       (fun a => TM2to1.trInit h.tm.k₀ (List.map h.inputAlphabet.symm (encIn a))) encIn
-      (Turing.MultiTapeTM.encList
+      (Cslib.Encoding.encList
         (Turing.MultiTapeTM.encFinite (TM2to1.Γ' h.tm.K h.tm.Γ))) := by
   have hi : ComputableInPolyTime (fun a => encIn a) encIn encBits := of_eq fun _ => rfl
   have hm := (map (of_finite h.inputAlphabet.symm
@@ -230,7 +230,7 @@ theorem computableInPolyTime_toTM0Input {encIn : α ↪ List Bool}
 /-- A Boolean stack-machine computation with bounded stacks gives a finite single-tape decider:
 the actual output is reached inside the linear stack-space window, and native reachability of
 the canonical true output is equivalent to the computed Boolean being true. -/
-theorem toTM0_bool (h : TM2Computable ea Turing.MultiTapeTM.encBool f) {space : α → ℕ}
+theorem toTM0_bool (h : TM2Computable ea Cslib.Encoding.encBool f) {space : α → ℕ}
     (hs : h.StacksBounded space) :
     (∀ a, HeadPosition.ReachesWithin (h.tm.toTM0) (-1)
       (space a + TM2to1.headOverhead h.tm.m)

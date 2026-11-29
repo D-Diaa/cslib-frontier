@@ -445,7 +445,7 @@ variable {γ α κ : Type} {encIn : γ ↪ List Bool} {encA : α ↪ List Bool} 
 /-- The test of `SEARCH-RIGHT` is polynomial-time. -/
 theorem computableInPolyTime_hasNewQuery {Q : γ → α → List κ} {s : γ → ℕ}
     {pre : γ → List α} {z : γ → α}
-    (hQ : ComputableInPolyTime (fun p : γ × α => Q p.1 p.2) (encPair encIn encA) (encList encK))
+    (hQ : ComputableInPolyTime (fun p : γ × α => Q p.1 p.2) (encProd encIn encA) (encList encK))
     (hs : ComputableInPolyTime s encIn encUnary)
     (hpre : ComputableInPolyTime pre encIn (encList encA))
     (hz : ComputableInPolyTime z encIn encA) :
@@ -454,15 +454,15 @@ theorem computableInPolyTime_hasNewQuery {Q : γ → α → List κ} {s : γ →
 
 /-- **`SEARCH-RIGHT` is polynomial-time**, for polynomial-time queries, bound and level. -/
 theorem computableInPolyTime_searchRight {Q : γ → α → List κ} {s : γ → ℕ} {l : γ → List α}
-    (hQ : ComputableInPolyTime (fun p : γ × α => Q p.1 p.2) (encPair encIn encA) (encList encK))
+    (hQ : ComputableInPolyTime (fun p : γ × α => Q p.1 p.2) (encProd encIn encA) (encList encK))
     (hs : ComputableInPolyTime s encIn encUnary)
     (hl : ComputableInPolyTime l encIn (encList encA)) :
     ComputableInPolyTime (fun x => searchRight (Q x) (s x) (l x)) encIn (encList encA) := by
   have htest : ComputableInPolyTime (fun p : γ × ((α × α) × ℕ) =>
       hasNewQuery (Q p.1) (s p.1) ((l p.1).take (p.2.2 + 1)) p.2.1.2)
-      (encPair encIn (encPair (encPair encA encA) encUnary)) encBool :=
+      (encProd encIn (encProd (encProd encA encA) encUnary)) encBool :=
     computableInPolyTime_hasNewQuery
-      (encIn := encPair encIn (encPair (encPair encA encA) encUnary)) (encA := encA)
+      (encIn := encProd encIn (encProd (encProd encA encA) encUnary)) (encA := encA)
       (Q := fun p : γ × ((α × α) × ℕ) => Q p.1) (s := fun p => s p.1)
       (pre := fun p => (l p.1).take (p.2.2 + 1)) (z := fun p => p.2.1.2)
       (by fun_prop) (by fun_prop) (by fun_prop) (by fun_prop)
@@ -477,10 +477,10 @@ private theorem computableInPolyTime_level {key : CNF ℕ → List (List Bool)}
     ComputableInPolyTime
       (fun q : ((CNF ℕ × ℕ) × List (List (Literal ℕ))) × ℕ =>
         prune (fun a => key (atLeast a ++ q.1.1.1)) q.1.1.2 (Fortune.expand q.2 q.1.2))
-      (encPair (encPair (encPair encCNF encUnary) encNodes) encNat) encNodes := by
+      (encProd (encProd (encProd encCNF encUnary) encNodes) encNat) encNodes := by
   have hsearch := computableInPolyTime_searchRight
-    (encIn := encPair (encPair (encPair encCNF encUnary) encNodes) encNat)
-    (encA := encList (encPair encNat encBool)) (encK := encBits)
+    (encIn := encProd (encProd (encProd encCNF encUnary) encNodes) encNat)
+    (encA := encList (encProd encNat encBool)) (encK := encBits)
     (Q := fun (q : ((CNF ℕ × ℕ) × List (List (Literal ℕ))) × ℕ) a => key (atLeast a ++ q.1.1.1))
     (s := fun q => q.1.1.2) (l := fun q => (Fortune.expand q.2 q.1.2).reverse)
     (by fun_prop) (by fun_prop) (by unfold Fortune.expand; fun_prop)
@@ -513,7 +513,7 @@ theorem SAT_mem_P {β : Type} {encB : β ↪ List Bool} {S : Set β} (hS : S ∈
   set key : CNF ℕ → List (List Bool) := fun ψ => (List.range (r ψ)).map fun i => encB (q (ψ, i))
   have hkey : ComputableInPolyTime key encCNF (encList encBits) := by fun_prop
   have hnode : ComputableInPolyTime (fun p : CNF ℕ × List (Literal ℕ) => key (atLeast p.2 ++ p.1))
-      (encPair encCNF (encList (encPair encNat encBool))) (encList encBits) := by
+      (encProd encCNF (encList (encProd encNat encBool))) (encList encBits) := by
     fun_prop
   obtain ⟨p, hp⟩ := hnode.polyBounded_length.exists_polynomial
   obtain ⟨C, D, hCD⟩ := exists_card_le_of_mem_SPARSE (image_mem_SPARSE_encBits_iff.mpr hS)
@@ -530,7 +530,7 @@ theorem SAT_mem_P {β : Type} {encB : β ↪ List Bool} {S : Set β} (hS : S ∈
   · refine (SizedListEncoding.length_elem_le (encA := encBits) (encL := encList encBits) _ w
       hw).trans ((hp (φ, a)).trans (Polynomial.eval_mono _ ?_))
     have hnode := Fortune.length_encNode_le ha hlen
-    simp only [length_encPair]
+    simp only [length_encProd]
     omega
   · simpa [Q] using hCD _ T fun w hw => by simpa using hT w hw
 

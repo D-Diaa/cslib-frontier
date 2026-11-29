@@ -61,7 +61,7 @@ example :
 example {B L_coeff : ℕ}
     (hTB : CountingSparsify.CountingTreeBound 2 3 B L_coeff (by decide) (by decide))
     {f tf : CNF ℕ → ℕ}
-    (hf : Turing.MultiTapeTM.ComputableInO f encCNF Turing.MultiTapeTM.encNat tf tf)
+    (hf : Turing.MultiTapeTM.ComputableInO f encCNF Cslib.Encoding.encNat tf tf)
     (hf_eq : ∀ χ : CNF ℕ, (∀ c ∈ χ, c.length ≤ 3) → (∀ v, χ.vars.count v ≤ 3) →
       χ.vars.toFinset = Finset.range χ.numVars → f χ = χ.modelCount)
     {δ : ℝ} (hδ : 0 ≤ δ) {c e : ℕ}
@@ -75,7 +75,7 @@ example {B L_coeff : ℕ}
 example {B L_coeff : ℕ}
     (hTB : CountingSparsify.CountingTreeBound 2 3 B L_coeff (by decide) (by decide))
     {f tf : CNF ℕ → ℕ}
-    (hf : Turing.MultiTapeTM.ComputableInO f encCNF Turing.MultiTapeTM.encNat tf tf)
+    (hf : Turing.MultiTapeTM.ComputableInO f encCNF Cslib.Encoding.encNat tf tf)
     (hf_eq : ∀ χ : CNF ℕ, (∀ c ∈ χ, c.length ≤ 3) → (∀ v, χ.vars.count v ≤ 3) →
       χ.vars.toFinset = Finset.range χ.numVars → f χ = χ.modelCount)
     {δ : ℝ} (hδ : 0 ≤ δ) {c e : ℕ}
@@ -96,9 +96,9 @@ example (h : SH) :
 
 /-- #SH excludes a square-root exponent for exact counting in both size parameters. -/
 example (h : SharpSH) :
-    (¬ComputableInPowerExpTime SharpThreeSATThree encCNF Turing.MultiTapeTM.encNat
+    (¬ComputableInPowerExpTime SharpThreeSATThree encCNF Cslib.Encoding.encNat
       CNF.numVars (1 / 2)) ∧
-    (¬ComputableInPowerExpTime SharpThreeSATThree encCNF Turing.MultiTapeTM.encNat
+    (¬ComputableInPowerExpTime SharpThreeSATThree encCNF Cslib.Encoding.encNat
       List.length (1 / 2)) :=
   ⟨h.not_computableInPowerExpTime_sharpThreeSATThree_numVars (by norm_num) (by norm_num),
     h.not_computableInPowerExpTime_sharpThreeSATThree_length (by norm_num) (by norm_num)⟩
