@@ -1331,13 +1331,13 @@ theorem gateVisitCase_or_of_prefixQuery {Q : Type} (tm : MultiTapeTM (k + 1) Boo
   obtain ⟨guess, tail, hlen, htrace, _, hf⟩ := hclass hr hh
   exact ⟨guess, tail, hlen, htrace, hf⟩
 
-/-- Decoding a known gate answer and selecting its case prepend the same trace to each
+/-- A deterministic inspection and case selection prepend the same trace to each
 complete branch of the case. The case receives the full decoded tapes and stack. -/
-theorem decodeGateAnswer_dispatch_branches {Check : Type}
-    (tapes : GateVisitTapes k) (e : Fin 7 ↪ Fin k)
-    (orCheck : CountingAuxPDA k Bool Bool Check)
-    {cfg done : AuxPDA.Cfg k Bool Bool GateAnswerDecoderState input} {preTrace : List ℕ}
-    (hrun : (decodeGateAnswerAux e).runBranch cfg preTrace = some done) (hh : done.Halted)
+theorem inspect_dispatch_branches {Inspect Check : Type} (tapes : GateVisitTapes k)
+    (inspect : CountingAuxPDA k Bool Bool Inspect) (orCheck : CountingAuxPDA k Bool Bool Check)
+    (hdet : ∀ c : AuxPDA.Cfg k Bool Bool Inspect input, (inspect.actions c).length ≤ 1)
+    {cfg done : AuxPDA.Cfg k Bool Bool Inspect input} {preTrace : List ℕ}
+    (hrun : inspect.runBranch cfg preTrace = some done) (hh : done.Halted)
     {kind : GateKind Unit}
     (hkind : gateVisitKind tapes done.tapes.inputSymbol done.tapes.workTapeSymbols
       done.topSym = kind) (fuel : ℕ) :
@@ -1345,31 +1345,27 @@ theorem decodeGateAnswer_dispatch_branches {Check : Type}
     let selection := dispatch cases (gateVisitKind tapes)
     let entry := Sequential.left selection cfg
     let caseStart := Dispatch.start cases kind done
-    let machine := (decodeGateAnswerAux e).seq selection
+    let machine := inspect.seq selection
     machine.branches (preTrace.length + (fuel + 1)) entry =
       ((cases kind).branches fuel caseStart).image (fun trace => preTrace ++ 0 :: trace) ∧
       ((cases kind).HaltsWithin fuel caseStart →
         machine.HaltsWithin (preTrace.length + (fuel + 1)) entry) := by
-  let decode := decodeGateAnswerAux e
   let cases := gateVisitCase tapes orCheck
   let selection := dispatch cases (gateVisitKind tapes)
-  have hdet (c : AuxPDA.Cfg k Bool Bool GateAnswerDecoderState input) :
-      (decode.actions c).length ≤ 1 :=
-    ofDeterministic_actions_length_le_one _ c
-  have hu (indices : List ℕ) (out : AuxPDA.Cfg k Bool Bool GateAnswerDecoderState input)
-      (hr : decode.runBranch cfg indices = some out) (ho : out.Halted) : indices = preTrace :=
-    runBranch_unique_of_actions_length_le_one decode hdet hr hrun ho hh
+  have hu (indices : List ℕ) (out : AuxPDA.Cfg k Bool Bool Inspect input)
+      (hr : inspect.runBranch cfg indices = some out) (ho : out.Halted) : indices = preTrace :=
+    runBranch_unique_of_actions_length_le_one inspect hdet hr hrun ho hh
   have hentry : Sequential.start selection done = Dispatch.entry (GateCaseState Check) done := rfl
   have hk : Dispatch.selected (gateVisitKind tapes) done = kind := hkind
   dsimp only
   constructor
-  · change (decode.seq selection).branches _ _ = _
-    rw [Sequential.branches_of_unique_first decode selection hrun hh hu, hentry,
+  · change (inspect.seq selection).branches _ _ = _
+    rw [Sequential.branches_of_unique_first inspect selection hrun hh hu, hentry,
       Dispatch.branches_entry, hk, Finset.image_image]
     rfl
   · intro hcase
-    have hclock := haltsWithin_of_runBranch_of_actions_length_le_one decode hdet hrun hh
-    apply Sequential.haltsWithin_left decode selection hclock
+    have hclock := haltsWithin_of_runBranch_of_actions_length_le_one inspect hdet hrun hh
+    apply Sequential.haltsWithin_left inspect selection hclock
     intro indices out hr ho
     rw [hu indices out hr ho, hrun, Option.some.injEq] at hr
     rw [← hr, hentry]
@@ -1417,8 +1413,8 @@ theorem decodeGateAnswer_dispatch_deterministic_runBranch {Check : Type}
   have hsingle := (cases kind).branches_eq_singleton_of_actions_length_le_one hd hcase hout
     (le_refl suffix.length)
   have hcaseClock := (cases kind).haltsWithin_of_runBranch_of_actions_length_le_one hd hcase hout
-  obtain ⟨hb, hclock⟩ := decodeGateAnswer_dispatch_branches tapes e orCheck hrun hh hkind
-    suffix.length
+  obtain ⟨hb, hclock⟩ := inspect_dispatch_branches tapes (decodeGateAnswerAux e) orCheck
+    (ofDeterministic_actions_length_le_one _) hrun hh hkind suffix.length
   have hsel : Dispatch.selected (gateVisitKind tapes) done = kind := hkind
   have hselection :
       selection.runBranch (Sequential.start selection done) (0 :: suffix) =
@@ -1539,6 +1535,196 @@ noncomputable def gateVisit (tapes : GateVisitTapes k) {Inspect Check : Type}
     CountingAuxPDA k Bool Bool (GateVisitState Inspect Check) :=
   (popGateRegister tapes.frame).seq
     (inspect.seq (dispatch (gateVisitCase tapes orCheck) (gateVisitKind tapes)))
+
+open MultiTapeTM in
+/-- Popping the gate frame and performing its inspection prepend fixed traces to every branch
+of the selected case. An all-branches clock for the case bounds the complete gate visit. -/
+theorem gateVisit_branches {Inspect Check : Type} (tapes : GateVisitTapes k)
+    (inspect : CountingAuxPDA k Bool Bool Inspect) (orCheck : CountingAuxPDA k Bool Bool Check)
+    (hdet : ∀ c : AuxPDA.Cfg k Bool Bool Inspect input, (inspect.actions c).length ≤ 1)
+    {start popped : AuxPDA.Cfg k Bool Bool (Unit ⊕ RewindWorkState) input}
+    {inspected : AuxPDA.Cfg k Bool Bool Inspect input} {popTrace queryTrace : List ℕ}
+    (hpop : (popGateRegister tapes.frame).runBranch start popTrace = some popped)
+    (hpopped : popped.Halted)
+    (hquery : inspect.runBranch (Sequential.start inspect popped) queryTrace = some inspected)
+    (hinspected : inspected.Halted) {kind : GateKind Unit}
+    (hkind : gateVisitKind tapes inspected.tapes.inputSymbol inspected.tapes.workTapeSymbols
+      inspected.topSym = kind) (fuel : ℕ) :
+    let cases := gateVisitCase tapes orCheck
+    let selection := dispatch cases (gateVisitKind tapes)
+    let entry := Sequential.left (inspect.seq selection) start
+    let target := Dispatch.start cases kind inspected
+    let bound := popTrace.length + (queryTrace.length + (fuel + 1))
+    (gateVisit tapes inspect orCheck).branches bound entry =
+      ((cases kind).branches fuel target).image
+        (fun trace => popTrace ++ queryTrace ++ 0 :: trace) ∧
+      ((cases kind).HaltsWithin fuel target → (gateVisit tapes inspect orCheck).HaltsWithin
+        bound entry) := by
+  let pop := popGateRegister tapes.frame
+  let cases := gateVisitCase tapes orCheck
+  let selection := dispatch cases (gateVisitKind tapes)
+  let afterPop := inspect.seq selection
+  have hpopDet := popGateRegister_actions_length_le_one (input := input) tapes.frame
+  have hu (indices) (out : AuxPDA.Cfg k Bool Bool (Unit ⊕ RewindWorkState) input)
+      (hr : pop.runBranch start indices = some out) (hh : out.Halted) : indices = popTrace :=
+    runBranch_unique_of_actions_length_le_one pop hpopDet hr hpop hh hpopped
+  have hentry : Sequential.start afterPop popped =
+      Sequential.left selection (Sequential.start inspect popped) := by
+    simp only [afterPop, Sequential.start, Sequential.left, seq_q₀, Cfg.withState, Cfg.mapState,
+      Option.elim_some]
+  obtain ⟨hbranches, hclock⟩ :=
+    inspect_dispatch_branches tapes inspect orCheck hdet hquery hinspected hkind fuel
+  dsimp only
+  constructor
+  · change (pop.seq afterPop).branches _ _ = _
+    rw [Sequential.branches_of_unique_first pop afterPop hpop hpopped hu, hentry, hbranches,
+      Finset.image_image]
+    apply congrArg (fun f =>
+      ((cases kind).branches fuel (Dispatch.start cases kind inspected)).image f)
+    funext trace
+    exact (List.append_assoc popTrace queryTrace (0 :: trace)).symm
+  · intro hcase
+    have hp := haltsWithin_of_runBranch_of_actions_length_le_one pop hpopDet hpop hpopped
+    apply Sequential.haltsWithin_left pop afterPop hp
+    intro indices out hr hh
+    rw [hu indices out hr hh, hpop, Option.some.injEq] at hr
+    rw [← hr, hentry]
+    exact hclock hcase
+
+open MultiTapeTM in
+/-- Inspect the raw gate register and decode the buffered answer for the native dispatcher. -/
+noncomputable def inspectGateAnswer {Q : Type} (tm : MultiTapeTM (k + 1) Bool Q)
+    (query : Fin (k + 1 + 1) ↪ Fin N) (framing : Fin 3 ↪ Fin N) (decoder : Fin 7 ↪ Fin N) :=
+  ((ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic
+    (frameWorkWord.extendTapes framing))).seq (prefixQuery tm query)).seq
+      (decodeGateAnswerAux decoder)
+
+open MultiTapeTM in
+/-- An inspection query returning an encoded gate kind can hand its buffered output directly
+to the decoder. From a prepared raw register, the composed phase has a unique complete trace
+and gives the dispatcher the selected tag and both child words at their first cells. -/
+theorem inspectGateAnswer_runBranch {Q : Type} (tm : MultiTapeTM (k + 1) Bool Q)
+    (query : Fin (k + 1 + 1) ↪ Fin N) (framing : Fin 3 ↪ Fin N) (decoder : Fin 7 ↪ Fin N)
+    (tapes : GateVisitTapes N)
+    (hshared : framing 0 = query (Fin.last (k + 1)))
+    (hsep : ∀ i : Fin (k + 1), query i.castSucc ∉ Set.range framing)
+    (hsource : decoder 5 = query (Fin.last k).castSucc)
+    (htag : ∀ i : Fin 3, tapes.tagBits i = decoder ((i.castAdd 2).castAdd 2))
+    (hleft : tapes.left = decoder 3) (hright : tapes.right = decoder 4)
+    (word : List Bool) (kind : GateKind (List Bool))
+    (otherTapes : Fin N → ℤ → Option Bool) (heads : Fin N → ℤ) (stack : List Bool)
+    (hblank : ∀ i : Fin (k + 1), otherTapes (query i.castSucc) = fun _ => none)
+    (hhead : ∀ i : Fin (k + 1), heads (query i.castSucc) = 0) :
+    let pre := frame word
+    let packed := embed framing
+      ((wordsCfgAt input 0 (some ()) ![pre, word, []] []).shift ![1, 0, 0]) otherTapes heads
+    let source := Function.update (fun _ => []) (Fin.last k) (encGateKind encBits kind)
+    let initial := InputPrefix.config pre (tm.initCfg (pre ++ input))
+    let answer := InputPrefix.config pre (wordsCfg (pre ++ input) (none : Option Q) source [])
+    let buffered := embed query answer packed.workTapes packed.workTapePos
+    let raw := (wordsCfgAt input 0 (some ()) ![[], word, []] []).shift ![1, 0, 0]
+    let machine := inspectGateAnswer tm query framing decoder
+    let cfg := ⟨(embed framing raw otherTapes heads).withState (some machine.q₀), stack⟩
+    ∀ {indices},
+      (prefixQuery tm query).runBranch
+          ⟨embed query initial packed.workTapes packed.workTapePos, stack⟩ indices =
+        some ⟨buffered, stack⟩ →
+      (∀ i : Fin 7, i ≠ 5 → buffered.workTapes (decoder i) = fun _ => none) →
+      (∀ i : Fin 7, buffered.workTapePos (decoder i) = 0) →
+      machine.HaltsWithin
+        (6 * word.length + 15 + indices.length + (30 * (encGateKind encBits kind).length + 80))
+        cfg ∧
+        ∃! trace, ∃ out, machine.runBranch cfg trace = some out ∧ out.Halted ∧
+          out.stack = stack ∧ out.tapes.inputPos = 0 ∧
+          gateVisitKind tapes out.tapes.inputSymbol out.tapes.workTapeSymbols out.topSym =
+            kind.map (fun _ => ()) ∧
+          out.tapes.workTapePos tapes.left = 0 ∧ out.tapes.workTapePos tapes.right = 0 ∧
+          out.tapes.workTapes tapes.left = tapeOfList (gateAnswerWord (.inr true) kind) ∧
+          out.tapes.workTapes tapes.right = tapeOfList (gateAnswerWord (.inr false) kind) := by
+  dsimp only
+  intro indices hquery hspare hheads
+  let pre := frame word
+  let packed := embed framing
+    ((wordsCfgAt input 0 (some ()) ![pre, word, []] []).shift ![1, 0, 0]) otherTapes heads
+  let source := Function.update (fun _ => []) (Fin.last k) (encGateKind encBits kind)
+  let answer := InputPrefix.config pre (wordsCfg (pre ++ input) (none : Option Q) source [])
+  let buffered := embed query answer packed.workTapes packed.workTapePos
+  let frameTM := frameWorkWord.extendTapes framing
+  let prepare := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic frameTM)
+  let inspect := prepare.seq (prefixQuery tm query)
+  let decode := decodeGateAnswerAux decoder
+  let raw := (wordsCfgAt input 0 (some ()) ![[], word, []] []).shift ![1, 0, 0]
+  let start := embed framing raw otherTapes heads
+  have hhalt : buffered.Halted := (InputPrefix.config_halted_iff pre _).mpr
+    (show (wordsCfg (pre ++ input) (none : Option Q) source []).Halted from rfl)
+  obtain ⟨hclock, queryTrace, hrun, _⟩ :=
+    frameWorkWord_prefixQuery_runBranch tm query framing hshared hsep word 0
+      otherTapes heads hblank hhead stack hquery hhalt
+  have hqueryLen := hclock.length_le hrun
+  let ws : Fin 7 → List Bool := Function.update (fun _ => []) 5 (encGateKind encBits kind)
+  have hws (i : Fin 7) (hi : i ≠ 5) : ws i = [] := Function.update_of_ne hi _ _
+  have hclear (i : Fin 5) : ws (i.castAdd 2) = [] := by
+    apply hws
+    intro he
+    exact (Nat.ne_of_lt i.isLt) (congrArg Fin.val he)
+  obtain ⟨_, _, ⟨decodeTrace, ⟨hdecodeLen, hdec⟩, _⟩, hkind, hl, hr⟩ :=
+    decodeGateAnswerAux_runBranch (input := input) tapes decoder htag hleft hright kind 0 ws
+      buffered.workTapes buffered.workTapePos stack []
+      (Function.update_self _ _ _) (hws 6 (by decide)) hclear
+  have htapes (i : Fin 7) :
+      buffered.workTapes (decoder i) = (wordsCfgAt input 0 (some decode.q₀) ws []).workTapes i := by
+    by_cases hi : i = 5
+    · subst i
+      rw [hsource, embed_workTapes_embed, InputPrefix.config_workTapes]
+      simp [source, ws, wordsCfg, wordsCfgAt]
+    · rw [hspare i hi]
+      simp [wordsCfgAt, hws i hi]
+  have hdata : embed decoder (wordsCfgAt input 0 (some decode.q₀) ws [])
+      buffered.workTapes buffered.workTapePos = buffered.withState (some decode.q₀) := by
+    rw [embed_eq_of_forall_embed decoder _ htapes hheads]
+    have ha := InputPrefix.config_wordsCfg (input := input) pre
+      (frame_ne_nil word) (none : Option Q) source []
+    refine Cfg.ext rfl ?_ rfl rfl ?_
+    · exact (congrArg Cfg.inputPos ha).symm
+    · exact (congrArg Cfg.output ha).symm
+  let ready := embed decoder (wordsCfgAt input 0 (none : Option GateAnswerDecoderState)
+    (decodedGateAnswerWords (Function.Embedding.refl (Fin 7)) kind ws) [])
+    buffered.workTapes buffered.workTapePos
+  change decode.runBranch
+    ⟨embed decoder (wordsCfgAt input 0 (some decode.q₀) ws [])
+      buffered.workTapes buffered.workTapePos, stack⟩ decodeTrace = some ⟨ready, stack⟩ at hdec
+  rw [hdata] at hdec
+  have hmid {State : Type} : (Sequential.right (First := State) (⟨buffered, stack⟩ :
+      AuxPDA.Cfg N Bool Bool _ input)).Halted := Option.map_eq_none_iff.mpr hhalt
+  have hfull := Sequential.runBranch_append inspect decode hrun hmid hdec
+  have hentry : Sequential.left decode (Sequential.left (prefixQuery tm query)
+      ⟨start.withState (some prepare.q₀), stack⟩) =
+      ⟨start.withState (some (inspectGateAnswer tm query framing decoder).q₀), stack⟩ := by
+    simp only [Sequential.left, Cfg.withState, Cfg.mapState, Option.elim_some, inspectGateAnswer,
+      seq_q₀, prepare, frameTM]
+  rw [hentry] at hfull
+  have hdet (c : AuxPDA.Cfg N Bool Bool _ input) :
+      ((inspectGateAnswer tm query framing decoder).actions c).length ≤ 1 :=
+    seq_actions_length_le_one inspect decode
+      (seq_actions_length_le_one prepare (prefixQuery tm query)
+        (ofDeterministic_actions_length_le_one frameTM)
+        (prefixQuery_actions_length_le_one tm query))
+      (ofDeterministic_actions_length_le_one _) c
+  have hfinished {State : Type} : (Sequential.right (First := State)
+      (⟨ready, stack⟩ : AuxPDA.Cfg N Bool Bool _ input)).Halted := rfl
+  have hbound := haltsWithin_of_runBranch_of_actions_length_le_one _ hdet hfull hfinished
+  refine ⟨hbound.mono ?_, queryTrace ++ decodeTrace, ⟨_, hfull, hfinished, rfl, rfl,
+    hkind, ?_, ?_, hl, hr⟩, ?_⟩
+  · rw [List.length_append]
+    exact Nat.add_le_add hqueryLen hdecodeLen
+  · change ready.workTapePos tapes.left = 0
+    rw [hleft, embed_workTapePos_embed]
+    rfl
+  · change ready.workTapePos tapes.right = 0
+    rw [hright, embed_workTapePos_embed]
+    rfl
+  · rintro other ⟨out, hr, hh, _⟩
+    exact runBranch_unique_of_actions_length_le_one _ hdet hr hfull hh hfinished
 
 /-- Continue depth-first replay while the pending stack is nonempty and the status tape
 still records success. Rejection stops the loop even when frames remain on the stack. -/

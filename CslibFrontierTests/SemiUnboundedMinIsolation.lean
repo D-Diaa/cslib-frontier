@@ -550,8 +550,9 @@ example :
     let frameTape := preparedVisitTapes.frame
     let start := Sequential.left tail
       (Sequential.left (rewindAuxWorkWord frameTape) preparedVisitCfg)
-    ∃ trace out, (gateVisit preparedVisitTapes preparedVisitNoop preparedVisitNoop).runBranch
-        start trace = some out ∧
+    let machine := gateVisit preparedVisitTapes preparedVisitNoop preparedVisitNoop
+    ∃ trace out, machine.HaltsWithin trace.length start ∧
+      machine.branches trace.length start = {trace} ∧ machine.runBranch start trace = some out ∧
       out.stack = pendingGateBits (N := 3) [1, 2, 0] ∧
       out.tapes.workTapePos frameTape = 0 ∧
       out.tapes.workTapes frameTape = tapeOfList (Cslib.BitString.binaryWord (3 : ℕ).size 2) := by
@@ -572,8 +573,40 @@ example :
       out.tapes.workTapes frameTape = tapeOfList (Cslib.BitString.binaryWord (3 : ℕ).size 2) := by
     exact ⟨_, rfl, rfl, rfl, rfl⟩
   obtain ⟨out, hout, hs, hh, hw⟩ := htail
-  exact ⟨_, Sequential.right out,
+  let inspected : AuxPDA.Cfg 8 Bool Bool Unit [] := ⟨mid.tapes.withState none, mid.stack⟩
+  have hinspect : preparedVisitNoop.runBranch (Sequential.start preparedVisitNoop mid) [0] =
+      some inspected := rfl
+  have hdet (c : AuxPDA.Cfg 8 Bool Bool Unit []) :
+      (preparedVisitNoop.actions c).length ≤ 1 := by
+    cases h : c.tapes.state <;> simp [actions, h, preparedVisitNoop]
+  let cases := gateVisitCase preparedVisitTapes preparedVisitNoop
+  let kind : GateKind Unit := .and (.binary () ())
+  let checked := Dispatch.start cases kind inspected
+  let caseTrace := List.replicate 6 0
+  have hcase : ∃ final, (cases kind).runBranch checked caseTrace = some final ∧
+      final.Halted := ⟨_, rfl, rfl⟩
+  obtain ⟨final, hcaseRun, hhalt⟩ := hcase
+  have hcaseDet (c : AuxPDA.Cfg 8 Bool Bool _ []) : ((cases kind).actions c).length ≤ 1 :=
+    seq_actions_length_le_one _ _ (pushWorkWord_actions_length_le_one preparedVisitTapes.right)
+      (pushWorkWord_actions_length_le_one preparedVisitTapes.left) c
+  have hcaseBranches := branches_eq_singleton_of_actions_length_le_one (cases kind)
+    hcaseDet hcaseRun hhalt (le_refl caseTrace.length)
+  have hcaseClock := haltsWithin_of_runBranch_of_actions_length_le_one (cases kind)
+    hcaseDet hcaseRun hhalt
+  have hkind : gateVisitKind preparedVisitTapes inspected.tapes.inputSymbol
+      inspected.tapes.workTapeSymbols inspected.topSym = kind := rfl
+  obtain ⟨hbranches, hclock⟩ := gateVisit_branches preparedVisitTapes preparedVisitNoop
+    preparedVisitNoop hdet hpop rfl hinspect rfl hkind caseTrace.length
+  change _ = Finset.image _ ((cases kind).branches caseTrace.length checked) at hbranches
+  rw [hcaseBranches, Finset.image_singleton] at hbranches
+  refine ⟨popTrace ++ List.replicate 8 0, Sequential.right out, ?_, ?_,
     Sequential.runBranch_append (popGateRegister frameTape) tail hpop rfl hout, hs, hh, hw⟩
+  · rw [List.length_append]
+    exact hclock hcaseClock
+  · rw [List.length_append]
+    have htrace : [0] ++ 0 :: caseTrace = List.replicate 8 0 := by decide
+    rw [List.append_assoc, htrace] at hbranches
+    exact hbranches
 
 -- A true verdict transfers the prepared frame from the left buffer.
 open Turing.CountingAuxPDA in

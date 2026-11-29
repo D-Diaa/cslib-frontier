@@ -13,6 +13,7 @@ import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.BalancedCircuit
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.NativeReplay
 import CslibFrontier.Computability.Machines.AuxPDA.BoundedSurfaceSpace
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
+import Mathlib.Data.Fin.Tuple.Embedding
 
 /-!
 # Tests for the normal-form `AuxPDA → LayeredSemiUnboundedCircuit` compiler
@@ -529,14 +530,53 @@ example : dyckInspection ([], ()) = .leaf false := by
 private def dyckInspectionScratch (word : List Bool) : Cfg 3 Bool Unit dyckEdgeWord :=
   (wordsCfgAt dyckEdgeWord 0 (some ()) ![[], word, []] []).shift ![1, 0, 0]
 
+private abbrev dyckInspectionQueryTapes (k : ℕ) :
+    Fin (k + 1 + 1) ↪ Fin (k + 1 + 3 + 6) := Fin.castAddEmb 8
+
+private abbrev dyckInspectionFrameTapes (k : ℕ) : Fin 3 ↪ Fin (k + 1 + 3 + 6) :=
+  (Fin.natAddEmb (k + 1)).trans (Fin.castAddEmb 6)
+
+private def dyckInspectionDecoderTapes (k : ℕ) : Fin 7 ↪ Fin (k + 1 + 3 + 6) := by
+  let spare : Fin 6 ↪ Fin (k + 1 + 3 + 6) := Fin.natAddEmb (k + 1 + 3)
+  have h : dyckInspectionQueryTapes k (Fin.last k).castSucc ∉ Set.range spare := by
+    rintro ⟨j, hj⟩
+    have he := congrArg Fin.val hj
+    change k + 1 + 3 + j.val = k at he
+    omega
+  exact ((Equiv.swap (5 : Fin 7) 6).toEmbedding).trans (Fin.Embedding.snoc spare h)
+
+private theorem dyckInspectionDecoderTapes_spare (k : ℕ) (i : Fin 7) (hi : i ≠ 5) :
+    k + 1 + 3 ≤ (dyckInspectionDecoderTapes k i).val := by
+  let swap := Equiv.swap (5 : Fin 7) 6
+  have hs : swap i ≠ Fin.last 6 := by
+    intro h
+    apply hi
+    apply swap.injective
+    simpa [swap] using h
+  simp only [dyckInspectionDecoderTapes, Function.Embedding.trans_apply, Equiv.toEmbedding_apply]
+  generalize he : swap i = j
+  cases j using Fin.lastCases with
+  | last => exact (hs he).elim
+  | cast j =>
+    rw [Fin.Embedding.snoc_castSucc]
+    change k + 1 + 3 ≤ k + 1 + 3 + j.val
+    omega
+
+private def dyckInspectionVisitTapes (k : ℕ) : GateVisitTapes (k + 1 + 3 + 6) where
+  frame := dyckInspectionFrameTapes k 1
+  left := dyckInspectionDecoderTapes k 3
+  right := dyckInspectionDecoderTapes k 4
+  guess := dyckInspectionFrameTapes k 2
+  status := dyckInspectionDecoderTapes k 6
+  tagBits := fun i => dyckInspectionDecoderTapes k ((i.castAdd 2).castAdd 2)
+
 open CountingAuxPDA ComputableInSpace in
--- Run the compiled inspection on a gate popped from the actual pending stack.
+-- The compiled inspection reads the popped Dyck gate and sets the dispatcher's OR tag.
 example :
     ∃ (k : ℕ) (Q : Type) (tm : MultiTapeTM (k + 1) Bool Q),
-      let layout : Fin (k + 1 + 1) ↪ Fin (k + 1 + 3) := Fin.castAddEmb 2
-      let e : Fin 3 ↪ Fin (k + 1 + 3) := Fin.natAddEmb (k + 1)
-      let prep := ofMultiTapeCTM (MultiTapeCTM.ofDeterministic (frameWorkWord.extendTapes e))
-      let inspect := prep.seq (prefixQuery tm layout)
+      let layout := dyckInspectionQueryTapes k
+      let e := dyckInspectionFrameTapes k
+      let inspect := inspectGateAnswer tm layout e (dyckInspectionDecoderTapes k)
       let machine := (popGateRegister (e 1)).seq inspect
       let marks := List.replicate dyckGateCount.size false
       let initial := embed e (dyckInspectionScratch marks) (fun _ _ => none) (fun _ => 0)
@@ -544,16 +584,17 @@ example :
         ⟨initial, pendingGateBits [matchedDyckEdge.1, matchedDyckEdge.2]⟩)
       ∃ trace out, machine.runBranch entry trace = some out ∧ out.Halted ∧
         out.stack = pendingGateBits [matchedDyckEdge.2] ∧
-        out.tapes.workTapePos (layout (Fin.last k).castSucc) = 0 ∧
-        out.tapes.workTapes (layout (Fin.last k).castSucc) =
-          tapeOfList (encGateKind encBits (GateKind.or : GateKind (List Bool))) := by
+        out.tapes.inputPos = 0 ∧
+        gateVisitKind (dyckInspectionVisitTapes k) out.tapes.inputSymbol
+          out.tapes.workTapeSymbols out.topSym = .or := by
   let p : List Bool × Unit := (dyckParentWord, ())
   obtain ⟨k, Q, _, tm, _, _, _, hquery⟩ :=
     exists_prefixQuery_of_inSpace (· = p) (dyckInspectionBudget p)
       dyckInspection_inSpace (.refl _) (fun q hq => hq ▸
         Nat.le_mul_of_pos_right _ (Nat.succ_pos _))
-  let layout : Fin (k + 1 + 1) ↪ Fin (k + 1 + 3) := Fin.castAddEmb 2
-  let e : Fin 3 ↪ Fin (k + 1 + 3) := Fin.natAddEmb (k + 1)
+  let layout := dyckInspectionQueryTapes k
+  let e := dyckInspectionFrameTapes k
+  let d := dyckInspectionDecoderTapes k
   let ready := embed e ((wordsCfgAt dyckEdgeWord 0 (some ())
     ![frame dyckParentWord, dyckParentWord, []] []).shift ![1, 0, 0])
     (fun _ _ => none) (fun _ => 0)
@@ -566,19 +607,47 @@ example :
       (encGateKind encBits (GateKind.or : GateKind (List Bool)))) []
   let done := embed layout (InputPrefix.config (frame dyckParentWord) finish)
     ready.workTapes ready.workTapePos
-  have hhalt : done.Halted := (InputPrefix.config_halted_iff (frame dyckParentWord) finish).mpr rfl
   have hsep (i : Fin (k + 1)) : layout i.castSucc ∉ Set.range e := by
     rintro ⟨j, hj⟩
     have he := congrArg Fin.val hj
     change k + 1 + j.val = i.val at he
     omega
-  obtain ⟨_, frameTrace, hframe, _⟩ :=
-    frameWorkWord_prefixQuery_runBranch (input := dyckEdgeWord) tm layout e rfl hsep
-      dyckParentWord 0
-      (fun _ _ => none) (fun _ => 0) (fun _ => rfl) (fun _ => rfl) pending (out := done) hrun hhalt
+  have hsource : d 5 = layout (Fin.last k).castSucc := by
+    simp only [d, dyckInspectionDecoderTapes, Function.Embedding.trans_apply,
+      Equiv.toEmbedding_apply, Equiv.swap_apply_left,
+      show (6 : Fin 7) = Fin.last 6 from rfl, Fin.Embedding.snoc_last]
+    rfl
+  have hspare (i : Fin 7) (hi : i ≠ 5) : d i ∉ Set.range layout ∧ d i ∉ Set.range e := by
+    have hv : k + 1 + 3 ≤ (d i).val := dyckInspectionDecoderTapes_spare k i hi
+    constructor
+    · rintro ⟨j, hj⟩
+      have he := congrArg Fin.val hj
+      change j.val = (d i).val at he
+      have := j.isLt
+      omega
+    · rintro ⟨j, hj⟩
+      have he := congrArg Fin.val hj
+      change k + 1 + j.val = (d i).val at he
+      have := j.isLt
+      omega
+  have hblank (i : Fin 7) (hi : i ≠ 5) : done.workTapes (d i) = fun _ => none := by
+    exact (embed_workTapes_of_notMem_range _ _ _ _ (hspare i hi).1).trans
+      (embed_workTapes_of_notMem_range _ _ _ _ (hspare i hi).2)
+  have hheads (i : Fin 7) : done.workTapePos (d i) = 0 := by
+    by_cases hi : i = 5
+    · subst i
+      rw [hsource, embed_workTapePos_embed, InputPrefix.config_workTapePos]
+      rfl
+    · exact (embed_workTapePos_of_notMem_range _ _ _ _ (hspare i hi).1).trans
+        (embed_workTapePos_of_notMem_range _ _ _ _ (hspare i hi).2)
+  obtain ⟨_, inspectTrace, ⟨decoded, hinspect, hh, hs, hpos, hkind, _⟩, _⟩ :=
+    inspectGateAnswer_runBranch (input := dyckEdgeWord) tm layout e d (dyckInspectionVisitTapes k)
+      rfl hsep hsource (fun _ => rfl) rfl rfl dyckParentWord .or
+      (fun _ _ => none) (fun _ => 0) pending (fun _ => rfl) (fun _ => rfl)
+      hrun hblank hheads
   let marks := List.replicate dyckGateCount.size false
   let initial := embed e (dyckInspectionScratch marks) (fun _ _ => none) (fun _ => 0)
-  let cfg : AuxPDA.Cfg (k + 1 + 3) Bool Bool Unit dyckEdgeWord :=
+  let cfg : AuxPDA.Cfg (k + 1 + 3 + 6) Bool Bool Unit dyckEdgeWord :=
     ⟨initial, pendingGateBits [matchedDyckEdge.1, matchedDyckEdge.2]⟩
   have hmarks : cfg.tapes.workTapes (e 1) = tapeOfList marks := by
     exact (embed_workTapes_embed e (dyckInspectionScratch marks) _ _ 1).trans (by
@@ -606,24 +675,13 @@ example :
   change (popGateRegister (e 1)).runBranch (Sequential.left (rewindAuxWorkWord (e 1)) cfg)
     popTrace = some ⟨_, pending⟩ at hpop
   rw [hsame] at hpop
-  let prep := ofMultiTapeCTM (StackSym := Bool)
-    (MultiTapeCTM.ofDeterministic (frameWorkWord.extendTapes e))
-  let inspect := prep.seq (prefixQuery tm layout)
+  let inspect := inspectGateAnswer tm layout e d
   have hcall : inspect.runBranch
       (Sequential.start inspect
-        ⟨loaded.withState (State' := Unit ⊕ RewindWorkState) none, pending⟩) frameTrace =
-        some (Sequential.right ⟨done, pending⟩) := by
-    simpa only [inspect, prep, Sequential.start, Sequential.left, Cfg.withState, Cfg.mapState,
-      seq_q₀, Option.elim_some, loaded, dyckInspectionScratch] using hframe
-  refine ⟨k, Q, tm, popTrace ++ frameTrace, _,
-    Sequential.runBranch_append _ _ hpop rfl hcall, ?_, rfl, ?_, ?_⟩
-  · exact Option.map_eq_none_iff.mpr (Option.map_eq_none_iff.mpr hhalt)
-  · change done.workTapePos (layout (Fin.last k).castSucc) = 0
-    rw [embed_workTapePos_embed, InputPrefix.config_workTapePos]
-    rfl
-  · change done.workTapes (layout (Fin.last k).castSucc) = _
-    rw [embed_workTapes_embed, InputPrefix.config_workTapes]
-    simp only [finish, wordsCfg, Function.update_self]
+        ⟨loaded.withState (State' := Unit ⊕ RewindWorkState) none, pending⟩) inspectTrace =
+        some decoded := hinspect
+  refine ⟨k, Q, tm, popTrace ++ inspectTrace, Sequential.right decoded,
+    Sequential.runBranch_append _ _ hpop rfl hcall, Option.map_eq_none_iff.mpr hh, hs, hpos, hkind⟩
 
 private abbrev encDyckReplayRegisters := encPair encBits encBits
 
