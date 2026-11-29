@@ -30,6 +30,50 @@ A continuous chart of a convex region supplies access paths from its boundary.
 
 public section
 
+open Set in
+private theorem ContinuousMap.exists_path_to_interior_of_convex {E X : Type*}
+    [NormedAddCommGroup E] [NormedSpace ℝ E] [TopologicalSpace X] {Q : Set E}
+    (F : C(Q, X)) (hQ : Convex ℝ Q) (a b : Q) (hb : b.val ∈ interior Q) :
+    ∃ p : Path (F a) (F b), ∀ t : unitInterval, t ≠ 0 →
+      ∃ x : Q, x.val ∈ interior Q ∧ F x = p t := by
+  let s := Path.segment a.val b.val
+  have hs (t : unitInterval) : s t ∈ Q := hQ.lineMap_mem a.property b.property t.property
+  let f (t : unitInterval) := F ⟨s t, hs t⟩
+  let p : Path (F a) (F b) := {
+    toFun := f
+    continuous_toFun := F.continuous.comp (s.continuous.subtype_mk _)
+    source' := congrArg F (Subtype.ext s.source)
+    target' := congrArg F (Subtype.ext s.target) }
+  refine ⟨p, fun t ht => ⟨⟨s t, hs t⟩, ?_, rfl⟩⟩
+  have ht' : 0 < (t : ℝ) := t.property.1.lt_of_ne fun he => ht (Subtype.ext he.symm)
+  change AffineMap.lineMap a.val b.val (t : ℝ) ∈ interior Q
+  rw [AffineMap.lineMap_apply_module', add_comm]
+  exact hQ.add_smul_sub_mem_interior a.property hb ⟨ht', t.property.2⟩
+
+open Set in
+/-- Two points in a continuous chart of a convex set can be joined by a path
+whose intermediate values lie in the image of the chart's interior. -/
+theorem ContinuousMap.exists_path_through_interior_of_convex {E X : Type*} [NormedAddCommGroup E]
+    [NormedSpace ℝ E] [TopologicalSpace X] {Q : Set E} (F : C(Q, X))
+    (hQ : Convex ℝ Q) (hint : (interior Q).Nonempty) (a b : Q) :
+    ∃ p : Path (F a) (F b), ∀ t : unitInterval, t ≠ 0 → t ≠ 1 →
+      ∃ x : Q, x.val ∈ interior Q ∧ F x = p t := by
+  obtain ⟨z, hz⟩ := hint
+  let c : Q := ⟨z, interior_subset hz⟩
+  obtain ⟨p, hp⟩ := F.exists_path_to_interior_of_convex hQ a c hz
+  obtain ⟨q, hq⟩ := F.exists_path_to_interior_of_convex hQ b c hz
+  refine ⟨p.trans q.symm, fun t ht₀ ht₁ => ?_⟩
+  rw [Path.trans_apply]
+  split
+  · apply hp
+    intro he
+    have hval : 2 * (t : ℝ) = 0 := congrArg Subtype.val he
+    exact ht₀ (Subtype.ext (show (t : ℝ) = 0 by linarith only [hval]))
+  · apply hq
+    intro he
+    have hval : 1 - (2 * (t : ℝ) - 1) = 0 := congrArg Subtype.val he
+    exact ht₁ (Subtype.ext (show (t : ℝ) = 1 by linarith only [hval]))
+
 open Metric Set in
 /-- A continuous map of a convex set gives a path from each mapped point into the
 image of its interior. The path can stay in any open neighborhood of its source. -/
@@ -40,35 +84,21 @@ theorem ContinuousMap.exists_access_path_of_convex {E X : Type*} [NormedAddCommG
     ∃ b, ∃ p : Path (F a) b, ∀ t : unitInterval, t ≠ 0 →
       p t ∈ U ∧ ∃ x : Q, x.val ∈ interior Q ∧ F x = p t := by
   obtain ⟨q, hq⟩ := hint
-  let s := Path.segment a.val q
-  have hs (t : unitInterval) : s t ∈ Q :=
-    hQ.lineMap_mem a.property (interior_subset hq) t.property
-  let f (t : unitInterval) := F ⟨s t, hs t⟩
-  have hf : Continuous f := F.continuous.comp (s.continuous.subtype_mk _)
-  have hstart : f 0 = F a := congrArg F (Subtype.ext s.source)
+  obtain ⟨s, hs⟩ := F.exists_path_to_interior_of_convex hQ a ⟨q, interior_subset hq⟩ hq
   obtain ⟨ε, hε, hsmall⟩ :=
-    Metric.isOpen_iff.mp (hU.preimage hf) 0 (show f 0 ∈ U from hstart.symm ▸ ha)
+    Metric.isOpen_iff.mp (hU.preimage s.continuous) 0 (show s 0 ∈ U from s.source.symm ▸ ha)
   let u : unitInterval := ⟨min (ε / 2) 1, (lt_min (half_pos hε) one_pos).le, min_le_right _ _⟩
   let time (t : unitInterval) := Icc.convexComb (0 : unitInterval) u t
   have htime (t : unitInterval) : (time t : ℝ) = (t : ℝ) * (u : ℝ) := by simp [time]
-  let p : Path (F a) (f u) := {
-    toFun t := f (time t)
-    continuous_toFun := hf.comp (by unfold time; fun_prop)
-    source' := (congrArg f (Icc.convexComb_zero _ _)).trans hstart
-    target' := congrArg f (Icc.convexComb_one _ _) }
-  refine ⟨f u, p, fun t ht => ⟨hsmall ?_, ⟨⟨s (time t), hs _⟩, ?_, rfl⟩⟩⟩
+  let p := (s.subpath 0 u).cast s.source.symm rfl
+  refine ⟨s u, p, fun t ht => ⟨hsmall ?_, hs (time t) ?_⟩⟩
   · change dist (time t : ℝ) 0 < ε
     rw [dist_zero_right, Real.norm_of_nonneg (time t).property.1, htime]
     exact (mul_le_of_le_one_left u.property.1 t.property.2).trans_lt
       ((min_le_left _ _).trans_lt (half_lt_self hε))
   · have ht' : 0 < (t : ℝ) := t.property.1.lt_of_ne fun he => ht (Subtype.ext he.symm)
     have hu' : 0 < (u : ℝ) := lt_min (half_pos hε) one_pos
-    have hi : (time t : ℝ) ∈ Ioc 0 1 :=
-      ⟨by rw [htime]; exact mul_pos ht' hu', (time t).property.2⟩
-    change AffineMap.lineMap a.val q (time t : ℝ) ∈ interior Q
-    rw [AffineMap.lineMap_apply_module']
-    exact add_comm a.val ((time t : ℝ) • (q - a.val)) ▸
-      hQ.add_smul_sub_mem_interior a.property hq hi
+    exact fun he => (mul_pos ht' hu').ne' ((htime t).symm.trans (congrArg Subtype.val he))
 
 open Filter Metric Set in
 open scoped Topology in

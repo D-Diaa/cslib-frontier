@@ -988,6 +988,22 @@ example : ∃ b, ∃ p : Path (1 : ℂ) b, ∀ t : unitInterval, t ≠ 0 →
   rw [loopDrawing_support, ← he] at hs
   exact (Metric.mem_ball.mp hz).ne (Metric.mem_sphere.mp hs)
 
+-- The same chart joins specified antipodes through the open disk.
+example : ∃ p : Path (1 : ℂ) (-1), ∀ t : unitInterval, t ≠ 0 → t ≠ 1 →
+    p t ∈ Metric.ball 0 1 := by
+  let Q := Metric.closedBall (0 : ℂ) 1
+  let a : Q := ⟨1, by simp [Q]⟩
+  let b : Q := ⟨-1, by simp [Q]⟩
+  have hQ : interior Q = Metric.ball (0 : ℂ) 1 := interior_closedBall _ one_ne_zero
+  obtain ⟨p, hp⟩ := (ContinuousMap.subtypeVal Q).exists_path_through_interior_of_convex
+    (convex_closedBall _ _) (hQ.symm ▸ ⟨0, Metric.mem_ball_self zero_lt_one⟩) a b
+  have ha : (ContinuousMap.subtypeVal Q) a = (1 : ℂ) := rfl
+  have hb : (ContinuousMap.subtypeVal Q) b = (-1 : ℂ) := rfl
+  refine ⟨p.cast ha.symm hb.symm, fun t ht₀ ht₁ => ?_⟩
+  obtain ⟨z, hz, he⟩ := hp t ht₀ ht₁
+  change p t ∈ Metric.ball 0 1
+  exact he ▸ (hQ ▸ hz)
+
 -- An interior point on the first edge has points on both local sides of its segment.
 example : ∃ (P : twoEdges.PolygonalDrawing) (i : P.SegmentIndex),
     let z := (P.route i.1).eval i.2 (1 / 2)
