@@ -9,8 +9,8 @@ module
 
 import CslibFrontier.Computability.Complexity.Classes.LogCFL
 import CslibFrontier.Computability.Machines.AuxPDA.Surface
-import CslibFrontier.Computability.Machines.AuxPDA.StackTransfer
-import CslibFrontier.Computability.Machines.AuxPDA.Sequential
+import all CslibFrontier.Computability.Machines.AuxPDA.StackTransfer
+import all CslibFrontier.Computability.Machines.AuxPDA.Sequential
 
 /-!
 # Tests for the native `AuxPDA` machine model, counting form, surface realizability, and `LogCFL`
