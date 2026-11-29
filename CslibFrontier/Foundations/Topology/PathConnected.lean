@@ -69,6 +69,65 @@ theorem IsOpen.joinedIn_iff_connectedComponentIn_eq {X : Type*}
     (he.symm ▸ mem_connectedComponentIn hy)).mono (connectedComponentIn_subset _ _)
 
 open Set in
+/-- If two open sets have a common set of component representatives and agree on
+which pairs of representatives can be joined, their components correspond bijectively.
+Matched components share a representative and contain the same representatives. -/
+theorem IsOpen.exists_componentEquiv_of_shared_points {X : Type*} [TopologicalSpace X]
+    [LocallyPathConnectedSpace X] {A B S : Set X} (hA : IsOpen A) (hB : IsOpen B)
+    (hsA : S ⊆ A) (hsB : S ⊆ B)
+    (hcoverA : ∀ x ∈ A, ∃ y ∈ S, JoinedIn A x y)
+    (hcoverB : ∀ x ∈ B, ∃ y ∈ S, JoinedIn B x y)
+    (hjoin : ∀ x ∈ S, ∀ y ∈ S, JoinedIn A x y ↔ JoinedIn B x y) :
+    ∃ E : {C : Set X | ∃ z ∈ A, connectedComponentIn A z = C} ≃
+        {C : Set X | ∃ z ∈ B, connectedComponentIn B z = C},
+      (∀ C, ∃ z ∈ S, connectedComponentIn A z = C.val ∧
+        connectedComponentIn B z = (E C).val) ∧
+      ∀ C, ∀ z ∈ S, z ∈ C.val ↔ z ∈ (E C).val := by
+  let CA := {C : Set X | ∃ z ∈ A, connectedComponentIn A z = C}
+  let CB := {C : Set X | ∃ z ∈ B, connectedComponentIn B z = C}
+  have hp (c : CA) : ∃ z ∈ S, connectedComponentIn A z = c.val := by
+    obtain ⟨x, hx, he⟩ := c.property
+    obtain ⟨z, hz, hj⟩ := hcoverA x hx
+    exact ⟨z, hz, hj.connectedComponentIn_eq.symm.trans he⟩
+  choose p hpS hpA using hp
+  let f (c : CA) : CB := ⟨_, p c, hsB (hpS c), rfl⟩
+  have heqA (x y : X) (hx : x ∈ S) (hy : y ∈ S) :=
+    hA.joinedIn_iff_connectedComponentIn_eq (hsA hx) (hsA hy)
+  have heqB (x y : X) (hx : x ∈ S) (hy : y ∈ S) :=
+    hB.joinedIn_iff_connectedComponentIn_eq (hsB hx) (hsB hy)
+  have hinj : Function.Injective f := by
+    intro a b he
+    have hBj := (heqB (p a) (p b) (hpS a) (hpS b)).mpr (congrArg Subtype.val he)
+    have hAj := (hjoin (p a) (hpS a) (p b) (hpS b)).mpr hBj
+    exact Subtype.ext ((hpA a).symm.trans (hAj.connectedComponentIn_eq.trans (hpA b)))
+  have hsurj : Function.Surjective f := by
+    intro b
+    obtain ⟨x, hx, he⟩ := b.property
+    obtain ⟨y, hy, hj⟩ := hcoverB x hx
+    let a : CA := ⟨_, y, hsA hy, rfl⟩
+    have hAj := (heqA (p a) y (hpS a) hy).mpr (hpA a)
+    have hBj := (hjoin (p a) (hpS a) y hy).mp hAj
+    exact ⟨a, Subtype.ext (hBj.connectedComponentIn_eq.trans
+      (hj.connectedComponentIn_eq.symm.trans he))⟩
+  refine ⟨Equiv.ofBijective f ⟨hinj, hsurj⟩, fun c => ⟨p c, hpS c, hpA c, rfl⟩, ?_⟩
+  intro c z hz
+  change z ∈ c.val ↔ z ∈ (f c).val
+  constructor
+  · intro hm
+    have hEq : connectedComponentIn A (p c) = connectedComponentIn A z :=
+      connectedComponentIn_eq ((hpA c).symm ▸ hm)
+    have hAj := (heqA (p c) z (hpS c) hz).mpr hEq
+    have hBj := (hjoin (p c) (hpS c) z hz).mp hAj
+    change z ∈ connectedComponentIn B (p c)
+    exact hBj.connectedComponentIn_eq.symm ▸ mem_connectedComponentIn (hsB hz)
+  · intro hm
+    have hEq : connectedComponentIn B (p c) = connectedComponentIn B z :=
+      connectedComponentIn_eq hm
+    have hBj := (heqB (p c) z (hpS c) hz).mpr hEq
+    have hAj := (hjoin (p c) (hpS c) z hz).mpr hBj
+    exact (hAj.connectedComponentIn_eq.symm.trans (hpA c)) ▸ mem_connectedComponentIn (hsA hz)
+
+open Set in
 /-- The boundary of a component of the complement of a closed set lies in that closed set. -/
 theorem IsClosed.frontier_connectedComponentIn_compl_subset {X : Type*}
     [TopologicalSpace X] [LocallyConnectedSpace X] {A : Set X} (hA : IsClosed A) (x : X) :

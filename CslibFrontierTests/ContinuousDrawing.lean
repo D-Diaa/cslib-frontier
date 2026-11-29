@@ -471,14 +471,21 @@ private theorem oneLoop_preconnected : oneLoop.induced.Preconnected := by
   subst b
   exact .refl a
 
--- Euler's formula counts the two components of the original circular loop.
-example : Nat.card {C : Set ℂ | ∃ z ∉ loopDrawing.support,
-    connectedComponentIn loopDrawing.supportᶜ z = C} = 2 := by
+-- The original loop and its matched polygonal replacement both have two regions.
+example : ∃ P : oneLoop.PolygonalDrawing, P.IsEmbedding ∧
+    Nat.card {C : Set ℂ | ∃ z ∉ loopDrawing.support,
+      connectedComponentIn loopDrawing.supportᶜ z = C} = 2 ∧
+    Nat.card {C : Set ℂ | ∃ z ∉ P.support, connectedComponentIn P.supportᶜ z = C} = 2 := by
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
-  have he := loopDrawing_embedding.compl_components_euler hdecl oneLoop_preconnected (by decide)
-  change 1 + Nat.card {C : Set ℂ | ∃ z ∉ loopDrawing.support,
-    connectedComponentIn loopDrawing.supportᶜ z = C} = 3 at he
-  omega
+  have hcard : Nat.card {C : Set ℂ | ∃ z ∉ loopDrawing.support,
+      connectedComponentIn loopDrawing.supportᶜ z = C} = 2 := by
+    have he := loopDrawing_embedding.compl_components_euler hdecl oneLoop_preconnected (by decide)
+    change 1 + Nat.card {C : Set ℂ | ∃ z ∉ loopDrawing.support,
+      connectedComponentIn loopDrawing.supportᶜ z = C} = 3 at he
+    omega
+  obtain ⟨_, _, P, _, hP, _, _, _, E, _, _, _⟩ :=
+    loopDrawing_embedding.exists_original_face_map_with_polygonal_sides hdecl (by decide)
+  exact ⟨P, hP, hcard, (Nat.card_congr E).symm.trans hcard⟩
 
 private theorem loopDrawing_support_disjoint_zero_two :
     Disjoint loopDrawing.support ({0, 2} : Set ℂ) := by

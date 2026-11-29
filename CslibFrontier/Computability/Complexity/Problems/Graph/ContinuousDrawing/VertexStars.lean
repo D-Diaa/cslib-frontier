@@ -244,60 +244,6 @@ theorem DiskCuts.exists_exterior_complement_point (cuts : D.DiskCuts) (h : D.IsE
       exact ⟨B, hB, isPathConnected_compl_of_compact_contractible hB, hs, hcover⟩) hx
   exact ⟨y, hj, fun v hv => hy ⟨v, hv⟩⟩
 
-private theorem exists_componentEquiv_of_shared_points {A B S : Set ℂ} (hA : IsClosed A)
-    (hB : IsClosed B) (hsA : S ⊆ Aᶜ) (hsB : S ⊆ Bᶜ)
-    (hcoverA : ∀ x ∉ A, ∃ y ∈ S, JoinedIn Aᶜ x y)
-    (hcoverB : ∀ x ∉ B, ∃ y ∈ S, JoinedIn Bᶜ x y)
-    (hjoin : ∀ x ∈ S, ∀ y ∈ S, JoinedIn Aᶜ x y ↔ JoinedIn Bᶜ x y) :
-    ∃ E : {C : Set ℂ | ∃ z ∉ A, connectedComponentIn Aᶜ z = C} ≃
-        {C : Set ℂ | ∃ z ∉ B, connectedComponentIn Bᶜ z = C},
-      (∀ C, ∃ z ∈ S, connectedComponentIn Aᶜ z = C.val ∧
-        connectedComponentIn Bᶜ z = (E C).val) ∧
-      ∀ C, ∀ z ∈ S, z ∈ C.val ↔ z ∈ (E C).val := by
-  let CA := {C : Set ℂ | ∃ z ∉ A, connectedComponentIn Aᶜ z = C}
-  let CB := {C : Set ℂ | ∃ z ∉ B, connectedComponentIn Bᶜ z = C}
-  have hp (c : CA) : ∃ z ∈ S, connectedComponentIn Aᶜ z = c.val := by
-    obtain ⟨x, hx, he⟩ := c.property
-    obtain ⟨z, hz, hj⟩ := hcoverA x hx
-    exact ⟨z, hz, hj.connectedComponentIn_eq.symm.trans he⟩
-  choose p hpS hpA using hp
-  let f (c : CA) : CB := ⟨_, p c, hsB (hpS c), rfl⟩
-  have heqA (x y : ℂ) (hx : x ∈ S) (hy : y ∈ S) :=
-    hA.isOpen_compl.joinedIn_iff_connectedComponentIn_eq (hsA hx) (hsA hy)
-  have heqB (x y : ℂ) (hx : x ∈ S) (hy : y ∈ S) :=
-    hB.isOpen_compl.joinedIn_iff_connectedComponentIn_eq (hsB hx) (hsB hy)
-  have hinj : Function.Injective f := by
-    intro a b he
-    have hBj := (heqB (p a) (p b) (hpS a) (hpS b)).mpr (congrArg Subtype.val he)
-    have hAj := (hjoin (p a) (hpS a) (p b) (hpS b)).mpr hBj
-    exact Subtype.ext ((hpA a).symm.trans (hAj.connectedComponentIn_eq.trans (hpA b)))
-  have hsurj : Function.Surjective f := by
-    intro b
-    obtain ⟨x, hx, he⟩ := b.property
-    obtain ⟨y, hy, hj⟩ := hcoverB x hx
-    let a : CA := ⟨_, y, hsA hy, rfl⟩
-    have hAj := (heqA (p a) y (hpS a) hy).mpr (hpA a)
-    have hBj := (hjoin (p a) (hpS a) y hy).mp hAj
-    exact ⟨a, Subtype.ext (hBj.connectedComponentIn_eq.trans
-      (hj.connectedComponentIn_eq.symm.trans he))⟩
-  refine ⟨Equiv.ofBijective f ⟨hinj, hsurj⟩, fun c => ⟨p c, hpS c, hpA c, rfl⟩, ?_⟩
-  intro c z hz
-  change z ∈ c.val ↔ z ∈ (f c).val
-  constructor
-  · intro hm
-    have hEq : connectedComponentIn Aᶜ (p c) = connectedComponentIn Aᶜ z :=
-      connectedComponentIn_eq ((hpA c).symm ▸ hm)
-    have hAj := (heqA (p c) z (hpS c) hz).mpr hEq
-    have hBj := (hjoin (p c) (hpS c) z hz).mp hAj
-    change z ∈ connectedComponentIn Bᶜ (p c)
-    exact hBj.connectedComponentIn_eq.symm ▸ mem_connectedComponentIn (hsB hz)
-  · intro hm
-    have hEq : connectedComponentIn Bᶜ (p c) = connectedComponentIn Bᶜ z :=
-      connectedComponentIn_eq hm
-    have hBj := (heqB (p c) z (hpS c) hz).mpr hEq
-    have hAj := (hjoin (p c) (hpS c) z hz).mpr hBj
-    exact (hAj.connectedComponentIn_eq.symm.trans (hpA c)) ▸ mem_connectedComponentIn (hsA hz)
-
 /-- Radial cuts can be chosen so that the original and cut supports and
 the frontiers of matched complementary components agree on an open
 neighborhood of a prescribed closed set missing the vertices. -/
@@ -397,8 +343,9 @@ theorem IsEmbedding.exists_diskCuts_preserving_frontiers (h : D.IsEmbedding)
       fun he => hz.1 ((houtside hz.2 he) ▸ p.2.property)
     exact joinedIn_compl_iff_of_homotopy_homeomorph
       D.isCompact_support cuts.isCompact_support E F h0 h1 (hav hx) (hav hy)
-  obtain ⟨e, he, hmatch⟩ := exists_componentEquiv_of_shared_points
-    D.isCompact_support.isClosed cuts.isCompact_support.isClosed hsD hsC hrepD hrepC hj
+  obtain ⟨e, he, hmatch⟩ := IsOpen.exists_componentEquiv_of_shared_points
+    D.isCompact_support.isClosed.isOpen_compl cuts.isCompact_support.isClosed.isOpen_compl
+    hsD hsC hrepD hrepC hj
   have : Finite V := G.vertices.finite_toSet
   let W := (⋃ v : V, closedBall (D.vertex v) (radius v))ᶜ
   have hopenW : IsOpen W := (isClosed_iUnion_of_finite fun _ => isClosed_closedBall).isOpen_compl
