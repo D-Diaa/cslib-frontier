@@ -354,7 +354,9 @@ open RotationSystem in
 successor. For a leaf the gap makes a full turn between two lifts of its ray. -/
 theorem Realizes.exists_empty_sector_of_inverse_rotate {r : RotationSystem G}
     (hR : D.Realizes r) (d : G.Dart) :
-    ∃ α β : ℝ, α < β ∧ D.direction d = α ∧ D.direction (r.rotate.symm d) = β ∧
+    ∃ α β : ℝ, α < β ∧
+      (if r.rotate.symm d = d then β = α + 2 * Real.pi else β < α + 2 * Real.pi) ∧
+      D.direction d = α ∧ D.direction (r.rotate.symm d) = β ∧
       ∀ θ ∈ Ioo α β, ∀ e : G.Dart, e.vertex = d.vertex → (θ : Real.Angle) ≠ D.direction e := by
   let next := r.rotate.symm d
   have hrot : r.rotate next = d := r.rotate.apply_symm_apply d
@@ -363,7 +365,9 @@ theorem Realizes.exists_empty_sector_of_inverse_rotate {r : RotationSystem G}
   · let α := (D.germ d).arg
     have hβ : (α : Real.Angle) = ((α + 2 * Real.pi : ℝ) : Real.Angle) := by
       rw [Real.Angle.coe_add, Real.Angle.coe_two_pi, add_zero]
-    refine ⟨α, α + 2 * Real.pi, lt_add_of_pos_right _ Real.two_pi_pos, rfl, ?_, ?_⟩
+    refine ⟨α, α + 2 * Real.pi, lt_add_of_pos_right _ Real.two_pi_pos, ?_, rfl, ?_, ?_⟩
+    · change (if next = d then _ else _)
+      rw [ite_eq_left hn]
     · exact (congrArg D.direction hn).trans hβ
     intro θ hθ e heq hh
     have hfixed : r.rotate d = d := hn ▸ hrot
@@ -381,7 +385,10 @@ theorem Realizes.exists_empty_sector_of_inverse_rotate {r : RotationSystem G}
       hn (hR.directions_injective d next hv.symm
         (congrArg (fun x : ℝ => (x : Real.Angle)) h)).symm
     obtain ⟨α, β, hab, hspan, ha, hb⟩ := exists_angle_lifts (D.germ d) (D.germ next) hne
-    refine ⟨α, β, hab, ha, hb, fun θ hθ e heq hh => ?_⟩
+    refine ⟨α, β, hab, ?_, ha, hb, fun θ hθ e heq hh => ?_⟩
+    · change (if next = d then _ else _)
+      rw [ite_eq_right hn]
+      linarith
     have hgap := sbtw_angle_of_lt_of_span_lt hθ.1 hθ.2 hspan
     have hbetween : sbtw (D.direction d) (D.direction e) (D.direction next) := by
       change sbtw (↑(D.germ d).arg) (D.direction e) (↑(D.germ next).arg)
@@ -397,7 +404,7 @@ theorem IsEmbedding.exists_open_vertex_sector (hD : D.IsEmbedding)
     {r : RotationSystem G} (hR : D.Realizes r) (d : G.Dart) (hv : d.vertex ∈ G.vertices) :
     ∃ R > 0, ∃ α β : ℝ, α < β ∧ D.direction d = α ∧ D.direction (r.rotate.symm d) = β ∧
       ∀ ρ ∈ Ioo 0 R, ∀ θ ∈ Ioo α β, circlePoint (D.vertex d.vertex) ρ θ ∉ D.support := by
-  obtain ⟨α, β, hab, ha, hb, hgap⟩ := hR.exists_empty_sector_of_inverse_rotate d
+  obtain ⟨α, β, hab, _, ha, hb, hgap⟩ := hR.exists_empty_sector_of_inverse_rotate d
   obtain ⟨R, hRpos, hlocal⟩ := direction_of_local_vertex_support hD d.vertex hv
   let z := D.vertex d.vertex
   refine ⟨R, hRpos, α, β, hab, ha, hb, fun ρ hρ θ hθ => ?_⟩
