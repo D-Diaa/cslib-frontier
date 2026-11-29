@@ -38,7 +38,7 @@ encoding.
 
 * `Turing.MultiTapeTM.ComputableInO.take'`, `.drop'`: prefixes and suffixes of a list, with a unary
   count.
-* `Turing.MultiTapeTM.ComputableInO.listAppend'`, `.frame'`, `.undelimit'`, `.dropDelimited'`,
+* `Turing.MultiTapeTM.ComputableInO.listAppend'`, `.delimit'`, `.undelimit'`, `.dropDelimited'`,
   `.bitsAppend'`: list concatenation, framing and bit-string concatenation preserving producer
   bounds.
 * `Turing.MultiTapeTM.ComputableInO.optionToList`, `.optionToList'`: option-to-list conversion
@@ -190,7 +190,7 @@ theorem listAppend' {u v : γ → List α} (hu : ComputableInO u encIn (encList 
 
 /-- Frame a computed bit string, within its bounds. -/
 @[fun_prop]
-theorem frame' {w : γ → List Bool} (hw : ComputableInO w encIn encBits T S) :
+theorem delimit' {w : γ → List Bool} (hw : ComputableInO w encIn encBits T S) :
     ComputableInO (fun x => delimit (w x)) encIn encBits T S :=
   (of_linear (ComputableInDegree.of_delimit (encIn := encBits) (encMid := encBits)
     fun _ => rfl)).comp_linear hw

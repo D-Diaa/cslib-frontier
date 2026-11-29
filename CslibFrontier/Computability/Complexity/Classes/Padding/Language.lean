@@ -27,7 +27,7 @@ bounds for it.
 ## Main results
 
 * `Cslib.Complexity.mem_polynomialPadded_iff`: membership of an arbitrary word.
-* `Cslib.Complexity.frame_append_replicate_mem_polynomialPadded_iff`: a word padded with at least
+* `Cslib.Complexity.delimit_append_replicate_mem_polynomialPadded_iff`: a word padded with at least
   `(|y| + 1) ^ k` ones is in the padded language exactly when `y ∈ A`.
 -/
 
@@ -50,7 +50,7 @@ theorem mem_polynomialPadded_iff {A : Set (List Bool)} {k : ℕ} {x : List Bool}
 
 /-- A word `delimit y ++ 1^L` with `L ≥ (|y| + 1) ^ k` is in the padded language exactly when
 `y ∈ A`. -/
-theorem frame_append_replicate_mem_polynomialPadded_iff {A : Set (List Bool)} {k L : ℕ}
+theorem delimit_append_replicate_mem_polynomialPadded_iff {A : Set (List Bool)} {k L : ℕ}
     {y : List Bool} (hL : (y.length + 1) ^ k ≤ L) :
     delimit y ++ List.replicate L true ∈ polynomialPadded A k ↔ y ∈ A := by
   rw [mem_polynomialPadded_iff, undelimit_delimit_append, List.length_append, length_delimit,

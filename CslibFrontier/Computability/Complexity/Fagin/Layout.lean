@@ -21,7 +21,7 @@ On the canonical power structure `(Fin B, v.powerStructure a B)` for a well-form
 the input tape word `u = delimit (encStructure a)` and its length `u.length` as unary predicates on
 `Fin B`.
 
-Because `encStructure a = delimit (encUnary a.1) ++ (a.2.flatMap frame)` and
+Because `encStructure a = delimit (encUnary a.1) ++ (a.2.flatMap delimit)` and
 `u = delimit (encStructure a)`, every stage of the binary encoding is an application of
 `Cslib.Encoding.delimit` at some starting offset `base`. We therefore axiomatize a single
 stride-2 framing step (`FO.frameChunkSentence`) in first-order logic using the linear order
@@ -357,7 +357,7 @@ noncomputable def layoutESOSentence : ESO.Sentence (v.powerLanguage.sum inputVar
   arity := layoutArity v.count
   matrix := v.layoutMatrix
 
-private theorem length_frame_encUnary_lt {a : EncodedStructure} (ha : v.WellFormed a) {B : ℕ}
+private theorem length_delimit_encUnary_lt {a : EncodedStructure} (ha : v.WellFormed a) {B : ℕ}
     (hB : (delimit (encStructure a)).length < B) :
     0 + (delimit (encUnary a.1)).length < B := by
   have h1 := v.length_encStructurePrefix_le a (Nat.zero_le v.count)
@@ -487,7 +487,7 @@ private theorem realize_layoutMatrix_sound {a : EncodedStructure} (ha : v.WellFo
     | zero =>
       obtain ⟨hnext, hout⟩ :=
         FO.nextBase_and_getElem?_frame_of_realize_frameChunkSentence hlt
-          (v.length_frame_encUnary_lt ha hB) (v.realize_layoutIsElem_iff a B I_in R)
+          (v.length_delimit_encUnary_lt ha hB) (v.realize_layoutIsElem_iff a B I_in R)
           (v.realize_top_iff_getElem?_encUnary a B I_in R) hbase0' hchunk0
       simp only [Nat.zero_add, Nat.sub_zero, ← v.encStructurePrefix_zero a] at hnext hout
       exact ⟨hnext, fun p hp => hout p (Nat.zero_le _) hp⟩
@@ -562,7 +562,7 @@ private theorem realize_layoutMatrix_complete {a : EncodedStructure} (ha : v.Wel
     rw [v.getElem?_encStructure_of_lt_prefix ha hp]
   fo_simp [layoutMatrix, FO.realize_isZero hlt]
   refine ⟨⟨⟨fun x => hbase0 (x 0), ?_⟩, ?_⟩, ?_⟩
-  · refine FO.realize_frameChunkSentence_of_canonical hlt (v.length_frame_encUnary_lt ha hB)
+  · refine FO.realize_frameChunkSentence_of_canonical hlt (v.length_delimit_encUnary_lt ha hB)
       (v.realize_layoutIsElem_iff a B I_in R) (v.realize_top_iff_getElem?_encUnary a B I_in R)
       hbase0 (fun z => by rw [hbase_char]; simp [v.encStructurePrefix_zero])
       (fun j p => by change ((j : ℕ) ≤ a.1 ∧ (p : ℕ) = 2 * (j : ℕ)) ↔ _; simp)

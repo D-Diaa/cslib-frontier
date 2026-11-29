@@ -273,7 +273,7 @@ private theorem universalTM_runFor_machineHeader_append {k : ℕ} {State : Type}
 
 /-- Running `universalTMRunFor` on the framed description of a finite-state binary `MultiTapeTM`
 followed by an input `w` is running the machine itself on `w`, step for step. -/
-theorem universalTMRunFor_frame_eDesc_append {k : ℕ} {State : Type} [Fintype State]
+theorem universalTMRunFor_delimit_eDesc_append {k : ℕ} {State : Type} [Fintype State]
     (eS : State ↪ ℕ) (tm : MultiTapeTM k Bool State) (w : List Bool) (t : ℕ) :
     universalTMRunFor (delimit (eDesc (desc eS eBit tm)) ++ w) t = tm.runFor w t :=
   universalTM_runFor_machineHeader_append eS tm w t

@@ -758,7 +758,7 @@ theorem subcubeState_nil_zero_eq_slice_yesSet (s : ℕ → ℕ) (n : ℕ) (T : B
     ← exists_isMinSubcubeCert_iff, subcubeState_eq_true_iff]
   simp
 
-private theorem length_frame_encHeader_add_le {n s : ℕ} {p : List Bool} (hp : p.length ≤ n)
+private theorem length_delimit_encHeader_add_le {n s : ℕ} {p : List Bool} (hp : p.length ≤ n)
     (j : Fin (stateWidth n s)) :
     (delimit (encHeader ⟨n, s, p, (j : ℕ)⟩)).length + (stateWidth n s + stateWidth n s) ≤
       48 * (n + s + 1) ^ 2 := by
@@ -797,7 +797,7 @@ theorem exists_complexity_yesSet_le_of_NP_subset_PPoly
         (single (L.slice ((delimit (encHeader ⟨n, s n, p, (j : ℕ)⟩)).length +
           (stateWidth n (s n) + stateWidth n (s n))))) ≤ M :=
     (hc₀ _).trans (Nat.mul_le_mul_left c₀
-      (Nat.pow_le_pow_left (Nat.add_le_add_right (length_frame_encHeader_add_le hp j) 1) c₀))
+      (Nat.pow_le_pow_left (Nat.add_le_add_right (length_delimit_encHeader_add_le hp j) 1) c₀))
   have htree : complexity interpretation
       (fun T : BitString (2 ^ n) => subcubeState n (s n) ((truthTable n).symm T) []) ≤
       2 ^ n * (stateWidth n (s n) * (M + 3)) := by

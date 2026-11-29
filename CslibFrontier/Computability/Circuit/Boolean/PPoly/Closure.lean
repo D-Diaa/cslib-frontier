@@ -32,7 +32,7 @@ The same advice-string mechanism eliminates quantifiers nonuniformly. Suppose `M
 replace `M` by an advice string listing its circuits up to length `2 |x| + 1 + p |x|`. This turns
 the existential quantifier over `w` of length `p |x|` in `delimit x ++ w ∈ M` into a language in
 `NP`. Hence the existential projection remains in `P/poly` when `NP ⊆ P/poly`
-(`Cslib.Complexity.mem_PPoly_of_exists_frame_append`) [Karp and Lipton, Section 3][KarpLipton1980].
+(`Cslib.Complexity.mem_PPoly_of_exists_delimit_append`) [Karp and Lipton, Section 3][KarpLipton1980].
 Combined with closure under reductions and complement, this gives existential and universal
 quantifier elimination over polynomial-length witnesses for any instance encoding.
 
@@ -43,7 +43,7 @@ quantifier elimination over polynomial-length witnesses for any instance encodin
 * `Cslib.Circuits.Boolean.PPolyOn.imp`: closure of `PPolyOn` under implication.
 * `Cslib.Complexity.PolyTimeReducible.mem_PPolyOn`: preimages of `P/poly` are closed under
   polynomial-time many-one reductions.
-* `Cslib.Complexity.mem_PPoly_of_exists_frame_append`,
+* `Cslib.Complexity.mem_PPoly_of_exists_delimit_append`,
   `Cslib.Complexity.PPolyOn.exists_of_computableInPolyTime_length`,
   `Cslib.Complexity.PPolyOn.forall_of_computableInPolyTime_length`: nonuniform existential and
   universal quantifier elimination in `P/poly` under `NP ⊆ P/poly`.
@@ -117,7 +117,7 @@ of length `p |x|` is in `P/poly`: replacing `M` by an advice string listing its 
 length `2 |x| + 1 + p |x|` turns the existential quantifier over `w` into a language in `NP`, and
 hardwiring the advice string (`Cslib.Circuits.Boolean.PPoly.of_advice`) gives circuits of polynomial
 size [Karp and Lipton, Section 3][KarpLipton1980]. -/
-theorem mem_PPoly_of_exists_frame_append
+theorem mem_PPoly_of_exists_delimit_append
     (hNP : NP encBits ⊆ PPolyOn encBits)
     {M : Language Bool} (hM : M ∈ PPoly) (p : Polynomial ℕ) :
     ({x : List Bool | ∃ w : List Bool, w.length = p.eval x.length ∧ delimit x ++ w ∈ M} :
@@ -162,7 +162,7 @@ theorem PPolyOn.exists_of_computableInPolyTime_length
   obtain ⟨M, hM, hBM⟩ := (polyTimeReducible_take hN {p : α × List Bool | P p.1 p.2}).mem_PPolyOn hP
   obtain ⟨p, hp⟩ := hN.polyBounded.exists_polynomial
   refine ⟨{x : List Bool | ∃ w : List Bool, w.length = p.eval x.length ∧ delimit x ++ w ∈ M},
-    mem_PPoly_of_exists_frame_append hNP hM p, fun a => ?_⟩
+    mem_PPoly_of_exists_delimit_append hNP hM p, fun a => ?_⟩
   have hBM' (w : List Bool) : P a (w.take (N a)) ↔ delimit (enc a) ++ w ∈ M := by
     simpa [encProd_apply, encBits_apply] using hBM (a, w)
   exact (List.exists_length_eq_take_iff (P := P a) (hp a)).symm.trans

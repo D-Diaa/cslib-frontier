@@ -17,7 +17,7 @@ public import CslibFrontier.Computability.Probabilistic.Internal.Oracle.AuxClock
 In auxiliary-input cryptography (such as Goldreich's definition of auxiliary-input zero knowledge),
 a probabilistic machine receives a primary input `a : α` together with an arbitrary, potentially
 unbounded auxiliary input word `z : List Bool` on its input tape `encProd input encBits (a, z) =
-frame (input a) ++ z`, while its polynomial step bound `c * ((input a).length + 1) ^ d` is a
+delimit (input a) ++ z`, while its polynomial step bound `c * ((input a).length + 1) ^ d` is a
 function of the primary input length `(input a).length` alone.
 
 `IsPPTWithAux` and `IsOraclePPTWithAux` capture this machine contract for closed and oracle

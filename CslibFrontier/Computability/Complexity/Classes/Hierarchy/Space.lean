@@ -298,7 +298,7 @@ theorem setOf_spaceDiagonal_notMem_DSPACE {f G : ℕ → ℕ} (hlog : ∀ n, 4 *
   have hlen := (List.length_append ..).trans
     (congrArg (· + pad.length) (length_delimit (eDesc (desc eS eBit tm))))
   have htiny : tinyDesc (delimit (eDesc (desc eS eBit tm)) ++ pad) = true :=
-    tinyDesc_frame_append (by omega)
+    tinyDesc_delimit_append (by omega)
   generalize hx : delimit (eDesc (desc eS eBit tm)) ++ pad = x at hlen htiny
   obtain ⟨h₁, h₂⟩ := hN x.length (by omega)
   have hl := hlog x.length

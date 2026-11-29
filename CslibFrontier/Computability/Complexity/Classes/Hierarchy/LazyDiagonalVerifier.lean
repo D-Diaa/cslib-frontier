@@ -51,7 +51,7 @@ namespace Cslib.Complexity.Diagonal
 open Turing Turing.MultiTapeTM Turing.MultiTapeTM.Universal
 
 /-- Description, input and certificate encoding for lazy acceptance simulation.
-The word is `delimit description ++ frame input ++ certificate`. -/
+The word is `delimit description ++ delimit input ++ certificate`. -/
 abbrev encLazyAcceptsInput : (List Bool × List Bool × List Bool) ↪ List Bool :=
   encProd encBits (encProd encBits encBits)
 

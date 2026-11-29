@@ -255,7 +255,7 @@ def ofVerifier (D : Decoder enc) (hV : ComputableInPolyTime V (encProd enc encBi
 
 /-- A framed encoded instance followed by an accepted certificate of the prescribed length proves
 that instance. -/
-theorem ofVerifier_frame_append (D : Decoder enc)
+theorem ofVerifier_delimit_append (D : Decoder enc)
     (hV : ComputableInPolyTime V (encProd enc encBits) encBool)
     (hVL : IsVerifier enc p V L) {a₀ : α} (ha₀ : a₀ ∈ L) {a : α} {w : List Bool}
     (hw : w.length = p.eval (enc a).length) (hVw : V (a, w) = true) :
@@ -276,7 +276,7 @@ theorem polynomiallyBounded_ofVerifier (D : Decoder enc)
     (ofVerifier D hV hVL ha₀).PolynomiallyBounded := by
   refine ⟨2 * .X + 1 + p, fun a ha => ?_⟩
   obtain ⟨w, hw, hVw⟩ := (hVL a).1 ha
-  exact ⟨_, ofVerifier_frame_append D hV hVL ha₀ hw hVw, by simp [length_delimit, hw]⟩
+  exact ⟨_, ofVerifier_delimit_append D hV hVL ha₀ hw hVw, by simp [length_delimit, hw]⟩
 
 end OfVerifier
 

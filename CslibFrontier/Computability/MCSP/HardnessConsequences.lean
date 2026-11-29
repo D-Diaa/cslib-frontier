@@ -44,7 +44,7 @@ reductions (`Cslib.Complexity.NPHard`), several structural collapses and class s
    for every language in `NP`, and in particular every tally/sparse language in `NP`), so they
    formalize the full-`NPHard` specialization of Theorem 4.1. For any problem `A ∈ NEXP`, a
    problem `Bpad ∈ NP` decides `A` on exponentially padded instances
-   (`Cslib.Complexity.exists_mem_NP_frame_append_mem_iff_of_mem_NTIME`), and the `NP`-hardness
+   (`Cslib.Complexity.exists_mem_NP_delimit_append_mem_iff_of_mem_NTIME`), and the `NP`-hardness
    reduction `R` (applied only to `Bpad`) maps padded instances `z (enc a)` of length
    `2 ^ poly(|enc a|)` to `MCSP` instances `R (z (enc a))`. Reading the
    `(R (z (enc a))).table` bit at position `y` defines a problem in `EXP` on pairs `(enc a, y)`,
@@ -341,7 +341,7 @@ open _root_.Turing _root_.Turing.MultiTapeTM Circuits Circuits.Boolean MCSP
 This theorem assumes full `NPHard MCSP.encInstance MCSP` (which implies the hypothesis for every
 language in `NP`, and in particular every tally/sparse language in `NP`; the proof applies `hHard`
 only to the padded language `Bpad ∈ NP` given by
-`Cslib.Complexity.exists_mem_NP_frame_append_mem_iff_of_mem_NTIME`), and shows that if
+`Cslib.Complexity.exists_mem_NP_delimit_append_mem_iff_of_mem_NTIME`), and shows that if
 `EXP encBits ⊆ PPolyOn encBits` then `NEXP enc ⊆ EXP enc` for every encoding `enc` of
 instances. -/
 theorem NEXP_subset_EXP_of_MCSP_npHard_of_EXP_subset_PPoly
@@ -350,7 +350,7 @@ theorem NEXP_subset_EXP_of_MCSP_npHard_of_EXP_subset_PPoly
     NEXP enc ⊆ EXP enc := by
   intro A hA
   obtain ⟨k, hk⟩ := mem_NEXP_iff.mp hA
-  obtain ⟨Bpad, hBpad, hABpad⟩ := exists_mem_NP_frame_append_mem_iff_of_mem_NTIME hk
+  obtain ⟨Bpad, hBpad, hABpad⟩ := exists_mem_NP_delimit_append_mem_iff_of_mem_NTIME hk
   obtain ⟨R, hR, hR_iff⟩ := hHard encBits Bpad hBpad
   let f (n : ℕ) : ℕ := n ^ (k + 1) + 1
   have hf : ComputableInPolyTime f encUnary encUnary := by

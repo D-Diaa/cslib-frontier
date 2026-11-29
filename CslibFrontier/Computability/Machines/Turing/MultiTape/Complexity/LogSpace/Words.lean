@@ -56,7 +56,7 @@ unary numbers, as well as bounded-count batch evaluation (`map_range_const`, `ma
   `.unaryBoundedMap`: unary-number operations.
 * `Turing.MultiTapeTM.ComputableInLogSpace.map_range_const`, `.map_range_of_le`,
   `.mapToBits_range_const`, `.mapToBits_range_of_le`: bounded-count batch evaluation.
-* `Turing.MultiTapeTM.ComputableInLogSpace.encoding_comp`, `.frame`, `.undelimit`, `.fst'`, `.snd'`,
+* `Turing.MultiTapeTM.ComputableInLogSpace.encoding_comp`, `.delimit`, `.undelimit`, `.fst'`, `.snd'`,
   `.bool_and`, `.bool_or`, `.ite_decide`: raw encoding views, framing, projections of a computed
   pair, Boolean connectives and case distinctions on decidable propositions, in the form used by
   `fun_prop`, with which the closure rules and word operations above are registered.
@@ -284,7 +284,7 @@ private def framePayloadsT : Transducer Bool Bool where
   length_step_le q b := by cases q <;> simp
   length_final_le _ := by simp
 
-private theorem framePayloadsT_run_frame (w rest : List Bool) :
+private theorem framePayloadsT_run_delimit (w rest : List Bool) :
     framePayloadsT.run false (delimit w ++ rest) = w ++ framePayloadsT.run false rest := by
   induction w with
   | nil => rfl
@@ -299,7 +299,7 @@ theorem listFlatten (enc : β ↪ List Bool) :
     | nil => rfl
     | cons a l ih =>
       change _ = framePayloadsT.run false _ at ih ⊢
-      rw [encList_cons, framePayloadsT_run_frame, ← ih, List.flatten_cons, encList_append]
+      rw [encList_cons, framePayloadsT_run_delimit, ← ih, List.flatten_cons, encList_append]
 
 /-- Reading the head of a framed list with a default value `d` in logarithmic space. -/
 theorem listHeadD (d : β) :
@@ -319,7 +319,7 @@ private def frameCountT : Transducer Bool Bool where
   length_step_le q a := by cases q <;> cases a <;> simp
   length_final_le _ := by simp
 
-private theorem frameCountT_run_frame (w rest : List Bool) :
+private theorem frameCountT_run_delimit (w rest : List Bool) :
     frameCountT.run false (delimit w ++ rest) = true :: frameCountT.run false rest := by
   induction w with
   | nil => rfl
@@ -332,7 +332,7 @@ theorem listLength : ComputableInLogSpace (fun l : List β => l.length) (encList
     | nil => rfl
     | cons b l ih =>
       change _ = frameCountT.run false _ at ih ⊢
-      rw [encList_cons, frameCountT_run_frame, ← ih]
+      rw [encList_cons, frameCountT_run_delimit, ← ih]
       simp [List.replicate_succ]
 
 /-- Concatenating two bit words computed in logarithmic space from a common input. -/

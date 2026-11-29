@@ -28,7 +28,7 @@ example : (guessMachine.runList 3
   rw [runList_prependOutput]
   decide
 
--- Write frame [false] = [true, false, false], without moving the real input head.
+-- Write delimit [false] = [true, false, false], without moving the real input head.
 private def frameOne : MultiTapeTM 0 Bool (Fin 3) :=
   MultiTapeTM.ofTr 0 fun state _ _ =>
     { inputTape := 0, workTapes := Fin.elim0, output := some (state == 0)

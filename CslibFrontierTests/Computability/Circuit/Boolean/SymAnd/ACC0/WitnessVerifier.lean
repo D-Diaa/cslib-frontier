@@ -169,7 +169,7 @@ theorem valid_satisfying_witness_passes :
       (delimit (Circuit.encCode Unbounded.encExtOp testWitnessTrue.code)) =
       some testWitnessTrue := by
     simpa only [List.append_nil] using
-      decodeExtWitness_frame_append testWitnessTrue depth_testWitnessTrue []
+      decodeExtWitness_delimit_append testWitnessTrue depth_testWitnessTrue []
   have hsat : (toCNFExt 2 testDecoder).eval
       (fun y => testWitnessTrue.eval (Unbounded.extInterpretation (modGate 2)) y 0) = true := by
     rw [eval_toCNFExt_eq_true_iff]

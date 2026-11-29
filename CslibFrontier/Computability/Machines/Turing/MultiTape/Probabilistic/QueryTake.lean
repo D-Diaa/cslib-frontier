@@ -262,7 +262,7 @@ theorem run_copyReply (x : List Bool)
     refine Prod.ext ?_ rfl
     tm_step [config, ch', List.append_assoc, getElem?_toList_append_drop_take]
 
-/-- Scanning `frame rem` in state `.marker` appends `rem` to channel `op`'s query buffer and
+/-- Scanning `delimit rem` in state `.marker` appends `rem` to channel `op`'s query buffer and
 submits the accumulated query in `2 * rem.length + 2` steps, entering `.copyReply`. -/
 theorem run_frame (x : List Bool)
     (oracle : Operation × List Bool → StateT OracleState PMF (List Bool))

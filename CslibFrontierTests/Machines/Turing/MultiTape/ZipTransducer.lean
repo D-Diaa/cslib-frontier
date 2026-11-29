@@ -48,7 +48,7 @@ example : longerZip.run false [true, true, true] [false] = [true, true, true, fa
 example : longerZip.run false [] [false, true] = [false, false] := by
   simp [longerZip]
 
--- The machine on `frame [true, false] ++ [false, false, true]`: the input has length `8`, so the
+-- The machine on `delimit [true, false] ++ [false, false, true]`: the input has length `8`, so the
 -- run takes at most `25` steps, and the work head visits the four cells `-1, 0, 1, 2`.
 example : orZip.toTM.ComputesInTimeAndSpace (delimit [true, false] ++ [false, false, true])
     [true, false, true] 25 4 := by

@@ -46,7 +46,7 @@ example (pad : List Bool) (hpad : 2 ^ 2 ^ (eDesc (descN eUnit eBit coin)).length
     omega
   have hdec : decodeDesc (Diagonal.tinyCut (delimit (eDesc (descN eUnit eBit coin)) ++ pad)) =
       descN eUnit eBit coin := by
-    rw [Diagonal.tinyCut_of_tinyDesc (Diagonal.tinyDesc_frame_append hpad),
+    rw [Diagonal.tinyCut_of_tinyDesc (Diagonal.tinyDesc_delimit_append hpad),
       decodeDesc_undelimit_delimit_append]
   have hlen : (delimit (eDesc (descN eUnit eBit coin)) ++ pad).length =
       2 * (eDesc (descN eUnit eBit coin)).length + 1 + pad.length := by

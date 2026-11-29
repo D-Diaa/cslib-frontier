@@ -242,12 +242,12 @@ def ordinaryEncoder : Nat := 0
 
     def test_enc_structure_root_name_ignores_the_current_namespace(self) -> None:
         self.write("CslibFrontier/Demo/Encoding.lean", "namespace Inner\n"
-                   "enc_structure _root_.Outer.encProd : Pair where\n"
+                   "enc_structure _root_.Outer.encPair : Pair where\n"
                    "  first : encUnary\nend Inner\n")
-        for name in ["Outer.encProd", "Outer.encProdFields", "Outer.encProd_apply"]:
+        for name in ["Outer.encPair", "Outer.encPairFields", "Outer.encPair_apply"]:
             self.assertEqual(self.check(f"`{name}`"), {})
-        self.assertEqual(list(self.check("`Inner.Outer.encProdFields`")),
-                         ["Inner.Outer.encProdFields"])
+        self.assertEqual(list(self.check("`Inner.Outer.encPairFields`")),
+                         ["Inner.Outer.encPairFields"])
 
     def test_enc_structure_field_is_not_a_command(self) -> None:
         self.write("CslibFrontier/Demo/State.lean", "structure ToolState where\n"

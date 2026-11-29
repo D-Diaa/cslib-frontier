@@ -57,7 +57,7 @@ an out-of-domain nonce, or a repeated nonce sets `ok := false` independently of 
 `NonceCipher.INDCPA` defines asymptotic uniform chosen-plaintext security at `D = Unit` over bit
 words (`List Bool`), adapting `IsOraclePPT encBool` distinguishers through the fixed canonical
 word codec `NonceCipher.unitCPACodec`, which encodes `(pair, (), nonce)` as
-`frame pair.msg₀ ++ frame pair.msg₁ ++ nonce` and encodes optional ciphertext replies via
+`delimit pair.msg₀ ++ delimit pair.msg₁ ++ nonce` and encodes optional ciphertext replies via
 `encOption encBits`. Fixing the codec avoids free codec parameters whose padding could make runtime
 budgets vacuous.
 
@@ -197,7 +197,7 @@ theorem decodeFramed_eq_some_iff (v w u : List Bool) :
 
 /-- Canonical parameter-free word codec for `D = Unit` nonce-based CPA queries:
 encodes `(pair, (), nonce)` on the single word channel as
-`frame pair.msg₀ ++ frame pair.msg₁ ++ nonce`, decodes two framed message prefixes followed by the
+`delimit pair.msg₀ ++ delimit pair.msg₁ ++ nonce`, decodes two framed message prefixes followed by the
 raw `nonce` suffix via `decodeFramed`, and encodes `Option (List Bool)` replies with
 `encOption encBits` (`none ↦ []`, `some ct ↦ true :: ct`). -/
 @[expose]

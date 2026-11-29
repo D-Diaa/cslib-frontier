@@ -26,7 +26,7 @@ public section
 
 namespace Turing.MultiTapeTM
 
-/-- A captured comparison uses `frame (delimit (encIn x) ++ encA a) ++ encA b`: the input
+/-- A captured comparison uses `delimit (delimit (encIn x) ++ encA a) ++ encA b`: the input
 and first argument form a framed pair, followed by the unframed second argument. -/
 abbrev encCapturedComparison {α γ : Type} (encIn : γ ↪ List Bool) (encA : α ↪ List Bool) :
     ((γ × α) × α) ↪ List Bool :=

@@ -48,7 +48,7 @@ noncomputable abbrev firstTrueSystem : ProofSystem (encProd encBool encBool) Fir
 /-- Acceptance: the framed member `(true, false)` with `2 ^ 0` padding bits proves itself. -/
 example : firstTrueSystem (delimit (encProd encBool encBool (true, false)) ++ [false]) =
     (true, false) := by
-  simpa using ProofSystem.exhaustive_frame_append_replicate (.pair .bool .bool)
+  simpa using ProofSystem.exhaustive_delimit_append_replicate (.pair .bool .bool)
     polyTime_firstTrue_verifier isVerifier_compl_firstTrue (a₀ := (true, true)) rfl
     (a := (true, false)) rfl
 

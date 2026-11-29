@@ -620,7 +620,7 @@ theorem streamEmit_eq_parseRun {enc : β ↪ List Bool} (s : ParseState) (l : Li
   | cons b l ih => rw [streamEmit, ih, parseRun, encList_append]
 
 /-- In the second phase, a frame `[true, b₁, …, true, bₙ, false]` is one vector. -/
-theorem parseRun_frame_snd (i k : ℕ) (v : List Bool) (rest : List Bool) :
+theorem parseRun_delimit_snd (i k : ℕ) (v : List Bool) (rest : List Bool) :
     parseRun f g ((((true, false), false), i), k) (delimit v ++ rest) =
       bitsOut (f k) i v ++ g true k ++ parseRun f g ((((true, false), false), 0), k + 1) rest := by
   induction v generalizing i with
@@ -637,11 +637,11 @@ theorem parseRun_frames_snd (k : ℕ) (vs : List (List Bool)) (rest : List Bool)
   induction vs generalizing k with
   | nil => simp [vecsOut]
   | cons v vs ih =>
-    rw [List.flatMap_cons, List.append_assoc, parseRun_frame_snd, ih]
+    rw [List.flatMap_cons, List.append_assoc, parseRun_delimit_snd, ih]
     simp [vecsOut, List.append_assoc, Nat.add_assoc, Nat.add_comm 1 vs.length]
 
 /-- In the first phase, the outer frame marks each bit `c` of the inner frames as `[true, c]`. -/
-theorem parseRun_frame_fst (i k : ℕ) (v : List Bool) (rest : List Bool) :
+theorem parseRun_delimit_fst (i k : ℕ) (v : List Bool) (rest : List Bool) :
     parseRun f g ((((false, false), false), i), k)
         ((delimit v).flatMap (fun b => [true, b]) ++ rest) =
       bitsOut (f k) i v ++ g false k ++
@@ -661,7 +661,7 @@ theorem parseRun_frames_fst (k : ℕ) (vs : List (List Bool)) (rest : List Bool)
   induction vs generalizing k with
   | nil => simp [vecsOut]
   | cons v vs ih =>
-    rw [List.flatMap_cons, List.flatMap_append, List.append_assoc, parseRun_frame_fst, ih]
+    rw [List.flatMap_cons, List.flatMap_append, List.append_assoc, parseRun_delimit_fst, ih]
     simp [vecsOut, List.append_assoc, Nat.add_assoc, Nat.add_comm 1 vs.length]
 
 /-- **The parser on an encoded instance**: it emits the outputs of the first list, then those of

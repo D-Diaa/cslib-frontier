@@ -129,7 +129,7 @@ def decoder : Decoder encNEXPBoundedAcceptanceInstance :=
     (fun ⟨m, x, s⟩ => ⟨m, x, s⟩) (fun a => (a.machine, a.input, a.steps))
     (fun _ => rfl) (fun _ => rfl)
 
-/-- The certificate `c` makes the machine of `a` accept `⟨a.input, c⟩ = frame a.input ++ c` within
+/-- The certificate `c` makes the machine of `a` accept `⟨a.input, c⟩ = delimit a.input ++ c` within
 `a.steps` steps: run by the universal interpreter for `a.steps` steps, it has halted with the
 output `[true]`. -/
 @[expose] def Accepts (a : NEXPBoundedAcceptanceInstance) (c : List Bool) : Prop :=

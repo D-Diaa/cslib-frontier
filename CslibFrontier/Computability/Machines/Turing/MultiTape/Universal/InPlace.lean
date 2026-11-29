@@ -133,7 +133,7 @@ public instance : Finite InState :=
 @[expose] public def tok (n : ℕ) : List Bool := List.replicate n true ++ [false]
 
 /-- The translator skips a framed word at the start of the input. -/
-public lemma inTr_run_frame (w v : List Bool) :
+public lemma inTr_run_delimit (w v : List Bool) :
     inTr.run .descMarker (delimit w ++ v) = inTr.run .marker v := by
   induction w with
   | nil => rfl
@@ -156,7 +156,7 @@ public lemma inTr_run_symbol (n : ℕ) (v : List Bool) :
 
 /-- The events of an input made of a framed word, a framed list of symbols `x` and anything else
 are the events of the symbols of `x`. -/
-public theorem inTr_events_frame (w : List Bool) (x : List ℕ) (v : List Bool) :
+public theorem inTr_events_delimit (w : List Bool) (x : List ℕ) (v : List Bool) :
     inTr.events (delimit w ++ (delimit (encList encUnary x) ++ v)) = (x.map tok).flatten := by
   have hx (v : List Bool) : inTr.run .marker (doubled (encList encUnary x) ++ v) =
       ((inTr.run .marker v).1, (x.map tok).flatten ++ (inTr.run .marker v).2) := by
@@ -164,14 +164,14 @@ public theorem inTr_events_frame (w : List Bool) (x : List ℕ) (v : List Bool) 
     | nil => simp
     | cons n x ih =>
       simp [encList_cons, List.append_assoc, encUnary_apply, inTr_run_symbol, ih]
-  rw [Translator.events, show inTr.q₀ = .descMarker from rfl, inTr_run_frame, delimit_eq_doubled,
+  rw [Translator.events, show inTr.q₀ = .descMarker from rfl, inTr_run_delimit, delimit_eq_doubled,
     List.append_assoc, hx, List.singleton_append]
   simp [Translator.run, inTr_run_steps]
 
 /-- **The events of the encoded input** are the events of the symbols of `x`. -/
 public theorem events_eIn (d : Desc) (x : List ℕ) (t : ℕ) :
     inTr.events (eIn (d, x, t)) = (x.map tok).flatten :=
-  inTr_events_frame _ _ _
+  inTr_events_delimit _ _ _
 
 /-! ### The countdown -/
 
@@ -526,7 +526,7 @@ public instance : Finite ExState :=
       exacts [⟨0, rfl⟩, ⟨1, rfl⟩, ⟨2, rfl⟩, ⟨3, rfl⟩, ⟨4, rfl⟩]
 
 /-- Copies the framed description, drops the framed input and copies the rest, the number of
-steps (`Turing.MultiTapeTM.Universal.extractT_run_frame`). -/
+steps (`Turing.MultiTapeTM.Universal.extractT_run_delimit`). -/
 public def extractT : Transducer Bool ExState where
   q₀ := .descMarker
   step
@@ -542,7 +542,7 @@ public def extractT : Transducer Bool ExState where
   length_final_le _ := by simp
 
 /-- The extracting transducer copies a framed word and drops the framed word after it. -/
-public lemma extractT_run_frame (w u v : List Bool) :
+public lemma extractT_run_delimit (w u v : List Bool) :
     extractT.run extractT.q₀ (delimit w ++ (delimit u ++ v)) = delimit w ++ v := by
   have h₁ (w v : List Bool) :
       extractT.run .descMarker (delimit w ++ v) = delimit w ++ extractT.run .marker v := by
@@ -565,7 +565,7 @@ public lemma foldInit_inO : ComputableInO foldInit eIn eSt
     fun i => (encProd eDesc encNat (i.1, i.2.2)).length + 1 := by
   have hext := ComputableInO.of_transducer extractT (f := fun i : Desc × List ℕ × ℕ =>
     (i.1, i.2.2)) (encIn := eIn) (encOut := encProd eDesc encNat)
-    fun i => (extractT_run_frame (eDesc i.1) (encList encUnary i.2.1) (encNat i.2.2)).symm
+    fun i => (extractT_run_delimit (eDesc i.1) (encList encUnary i.2.1) (encNat i.2.2)).symm
   have hd := fst eDesc encNat
   have ht := snd eDesc encNat
   have hg := (hd.prod (init_inO.comp hd)).prod

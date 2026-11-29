@@ -135,7 +135,7 @@ theorem witnessVerifier_eq_true_iff {D : Decoder encW} {check : α × β → Boo
 /-- A certificate framing the encoding of a witness, followed by any bits, is checked as that
 witness. -/
 @[simp]
-theorem witnessVerifier_frame_append (D : Decoder encW) (check : α × β → Bool) (a : α) (b : β)
+theorem witnessVerifier_delimit_append (D : Decoder encW) (check : α × β → Bool) (a : α) (b : β)
     (v : List Bool) : witnessVerifier D check (a, delimit (encW b) ++ v) = check (a, b) := by
   simp [witnessVerifier, D.decode_enc]
 
@@ -154,7 +154,7 @@ theorem isVerifier_witnessVerifier (D : Decoder encW) {check : α × β → Bool
   · simp only [length_delimit, Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_ofNat,
       Polynomial.eval_one]
     omega
-  · rw [witnessVerifier_frame_append]
+  · rw [witnessVerifier_delimit_append]
     exact (hR a b').2 hb'
 
 /-- The verifier of a witness relation is polynomial-time when its check is. -/

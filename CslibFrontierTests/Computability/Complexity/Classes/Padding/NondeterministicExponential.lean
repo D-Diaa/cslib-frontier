@@ -46,9 +46,9 @@ theorem padded_univ_mem_NTIME :
     polynomialPadded Set.univ (1 + 1) ∈ NTIME encBits (fun n => 2 ^ n) :=
   polynomialPadded_mem_NTIME_two_pow le_rfl univ_mem_NTIME_two_pow
 
-/-- A word `frame [true] ++ 1 ^ 4` is long enough: `(1 + 1) ^ 2 ≤ 4`. -/
+/-- A word `delimit [true] ++ 1 ^ 4` is long enough: `(1 + 1) ^ 2 ≤ 4`. -/
 example : delimit [true] ++ List.replicate 4 true ∈ polynomialPadded Set.univ (1 + 1) :=
-  (frame_append_replicate_mem_polynomialPadded_iff (by norm_num)).2 trivial
+  (delimit_append_replicate_mem_polynomialPadded_iff (by norm_num)).2 trivial
 
 /-- The decoder is total: `[true]` has no terminating frame bit, yet `undelimit [true] = []` and
 `(0 + 1) ^ 2 ≤ 1`, so `[true]` is in the padded language of `univ`. -/
@@ -59,7 +59,7 @@ example : [true] ∈ polynomialPadded Set.univ (1 + 1) :=
 example : ([] : List Bool) ∉ polynomialPadded Set.univ (1 + 1) := by
   simp
 
-/-- Padding is not trivial: `frame y`, `|y| = 3`, with one padding bit is shorter than `4 ^ 2`. -/
+/-- Padding is not trivial: `delimit y`, `|y| = 3`, with one padding bit is shorter than `4 ^ 2`. -/
 example :
     delimit [true, true, true] ++ List.replicate 1 true ∉ polynomialPadded Set.univ (1 + 1) := by
   intro h

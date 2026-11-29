@@ -18,7 +18,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.PolyTime
 /-!
 # Bounded halting with a binary time bound
 
-The instance `BoundedComputation.mk d x c = frame (eDesc d) ++ delimit x ++ c` asks whether the
+The instance `BoundedComputation.mk d x c = delimit (eDesc d) ++ delimit x ++ c` asks whether the
 binary multi-tape machine described by `d` accepts the input `x` within `binaryValue c` steps, that
 is, halts with the output `[true]`. The semantics is that of the universal function
 `Turing.MultiTapeTM.Universal.universal`, which runs a described machine for a given number of

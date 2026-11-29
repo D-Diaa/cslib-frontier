@@ -141,7 +141,7 @@ theorem tallyOf_mem_NP {B : Set (List Bool)} (hB : B ∈ NP encBits) : tallyOf B
     exact ⟨fun x => tallyDecode x.length, by fun_prop, fun _ => Iff.rfl⟩
   exact inter_mem_NP (P_subset_NP hones) (hdec.mem_NP hB)
 
-theorem tallyEncode_frame_append {u : List Bool} {m : ℕ} (hm : 2 ^ u.length ≤ m) :
+theorem tallyEncode_delimit_append {u : List Bool} {m : ℕ} (hm : 2 ^ u.length ≤ m) :
     tallyEncode (delimit u ++ List.replicate m true) = Nat.pair (tallyCode u) m := by
   have hc := tallyCode_lt u
   rw [pow_succ] at hc
@@ -160,7 +160,7 @@ theorem expPaddedNPEasy_of_tally
       (h (tallyOf B) (tallyOf_mem_TALLY B) (tallyOf_mem_NP hB)), fun u m hm => ?_⟩
   · have := computableInPolyTime_tallyEncode
     fun_prop
-  · simp [tallyOf, tallyEncode_frame_append hm, tallyDecode_pair_tallyCode]
+  · simp [tallyOf, tallyEncode_delimit_append hm, tallyDecode_pair_tallyCode]
 
 /-- **If every tally problem in `NP` is in `P`, then `EXP = NEXP`**
 [Arora and Barak, Exercise 2.23][AroraBarak07]. -/

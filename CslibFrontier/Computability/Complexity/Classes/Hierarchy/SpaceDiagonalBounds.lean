@@ -41,7 +41,7 @@ exponential length beyond `N`, its framed encoding is tiny and decodes back to i
 theorem exists_decodeDesc_tinyCut_eq (d : Desc) (N : ℕ) :
     ∃ x : List Bool, N ≤ x.length ∧ tinyDesc x = true ∧ decodeDesc (tinyCut x) = d := by
   have htiny : tinyDesc (delimit (eDesc d) ++ List.replicate (N + 2 ^ 2 ^ (eDesc d).length) false) =
-      true := tinyDesc_frame_append (by rw [List.length_replicate]; exact Nat.le_add_left _ _)
+      true := tinyDesc_delimit_append (by rw [List.length_replicate]; exact Nat.le_add_left _ _)
   refine ⟨_, ?_, htiny, ?_⟩
   · rw [List.length_append, List.length_replicate]
     exact (Nat.le_add_right N _).trans (Nat.le_add_left _ _)

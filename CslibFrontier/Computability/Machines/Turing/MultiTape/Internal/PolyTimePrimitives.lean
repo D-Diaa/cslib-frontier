@@ -25,7 +25,7 @@ or bridge participates in their statements or derivations.
 
 * `ComputableInPolyTime.comp`, `.trans`, `.pair`, `.ite`, `.foldl`: direct closure rules.
 * `ComputableInPolyTime.fst`, `.snd`: ordinary encoded-pair projections.
-* `ComputableInPolyTime.frame`, `.undelimit`, `.dropDelimited`: total word framing and parsers.
+* `ComputableInPolyTime.delimit`, `.undelimit`, `.dropDelimited`: total word framing and parsers.
 -/
 
 public section

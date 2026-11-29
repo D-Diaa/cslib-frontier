@@ -269,7 +269,7 @@ namespace PolyTimeChoiceGreedyInput
 
 /-- Left-associated pair encoding `(((I × S) × R) × A)` for candidate branch transitions: encodes
 `(((input, state), round), choice)` as
-`frame (frame (delimit (encI input) ++ encS state) ++ encR round) ++ encA choice`, framing each
+`delimit (delimit (delimit (encI input) ++ encS state) ++ encR round) ++ encA choice`, framing each
 nested left component with `Cslib.Encoding.delimit` followed by the unframed `encA choice`. -/
 abbrev encChoiceInput {I R A S : Type}
     (encI : I ↪ List Bool) (encS : S ↪ List Bool) (encR : R ↪ List Bool) (encA : A ↪ List Bool) :

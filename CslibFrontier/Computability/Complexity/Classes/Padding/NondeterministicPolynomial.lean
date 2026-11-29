@@ -205,7 +205,7 @@ theorem mem_NTIME_of_polynomialPadded_mem {A : Set (List Bool)} {a k : ℕ} (ha 
       _ ≤ 2 ^ s * R y ^ a := Nat.mul_le_mul_right _ hs
       _ = ℓ y := by rw [hRa, Nat.mul_comm, ← pow_add]
   have hset : A = {y | ∃ w : List Bool, w.length = ℓ y ∧ V' (y, w) = true} :=
-    Set.ext fun y => (frame_append_replicate_mem_polynomialPadded_iff (hR y)).symm.trans
+    Set.ext fun y => (delimit_append_replicate_mem_polynomialPadded_iff (hR y)).symm.trans
       (hc (pad y) (ℓ y) (by simpa only [encBits_apply] using hℓ' y))
   rw [hset]
   -- the certificate length and the verifier, as plain computations

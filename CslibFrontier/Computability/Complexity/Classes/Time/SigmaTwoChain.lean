@@ -77,7 +77,7 @@ private theorem eq_of_forall_take_drop {P Q : List Bool}
 
 /-- A framed word followed by `true` that is a prefix of another framed word followed by `true`
 is that word. -/
-private theorem eq_of_frame_prefix {w X : List Bool}
+private theorem eq_of_delimit_prefix {w X : List Bool}
     (h : delimit w ++ [true] <+: delimit X ++ [true]) : w = X :=
   let ⟨_, hr⟩ := h
   (delimit_append_inj (List.append_assoc _ _ _ ▸ hr)).1
@@ -134,8 +134,8 @@ private def cvPos (v : List Bool) : ℕ := leadingTrues (v.drop (leadingTrues v 
 
 /-- **The chain verifier.** On the encoded parameter `pb`, the start word `w₀`, the existential
 block `u` and the universal block `v`: from index `i` on, with no word left it accepts, at the last
-word `w` it accepts when the replay `rG u (frame pb ++ w)` of the goal test begins with `true`, and
-at a word `w` followed by `w'` it accepts when the replay `rF u (frame pb ++ delimit w ++ bw)` of
+word `w` it accepts when the replay `rG u (delimit pb ++ w)` of the goal test begins with `true`, and
+at a word `w` followed by `w'` it accepts when the replay `rF u (delimit pb ++ delimit w ++ bw)` of
 the step agrees at position `j` with `delimit w' ++ [true]`. Here `bw` is the parameter framed at
 the start of `u`, and `i` and `j` are read off `v` by `cvPos` and `leadingTrues`. -/
 private def chainCheck (rF rG : List Bool × List Bool → List Bool) (pb w₀ u v : List Bool) : Bool :=
@@ -292,7 +292,7 @@ private theorem chainCheck_inO {rF rG : List Bool × List Bool → List Bool} {P
   -- the replay of the step and the comparison at the chosen position
   have hinF : Lin enc (fun x => delimit (Pb x.1) ++ (delimit ((cvRest w₀ x.2.1 x.2.2).headD []) ++
       undelimit x.2.1)) encBits :=
-    (hpb.frame'.bitsAppend' (hw.frame'.bitsAppend' hu.undelimit')).mono 3
+    (hpb.delimit'.bitsAppend' (hw.delimit'.bitsAppend' hu.undelimit')).mono 3
       (fun _ => by omega) fun _ => by omega
   have hrFx : Lin enc (fun x => rF (x.2.1, delimit (Pb x.1) ++
       (delimit ((cvRest w₀ x.2.1 x.2.2).headD []) ++ undelimit x.2.1))) encBits :=
@@ -303,7 +303,7 @@ private theorem chainCheck_inO {rF rG : List Bool × List Bool → List Bool} {P
     lin_pair ComputableInDegree.bitsTake.inO_one
       (lin_pair ComputableInDegree.bitsDrop.inO_one hrFx hj) (ComputableInO.const 1)
   have hQ : Lin enc (fun x => delimit ((cvRest w₀ x.2.1 x.2.2).tail.headD []) ++ [true]) encBits :=
-    (hw'.frame'.bitsAppend' (ComputableInO.const [true])).mono 2
+    (hw'.delimit'.bitsAppend' (ComputableInO.const [true])).mono 2
       (fun _ => by omega) fun _ => by omega
   have hrhs : Lin enc (fun x => ((delimit ((cvRest w₀ x.2.1 x.2.2).tail.headD []) ++ [true]).drop
       (cvPos x.2.2)).take 1) encBits :=
@@ -312,7 +312,7 @@ private theorem chainCheck_inO {rF rG : List Bool × List Bool → List Bool} {P
   have htc := lin_eq_short hlhs hrhs (fun _ => by simp) (fun _ => by simp)
   -- the replay of the goal test
   have hinG : Lin enc (fun x => delimit (Pb x.1) ++ (cvRest w₀ x.2.1 x.2.2).headD []) encBits :=
-    (hpb.frame'.bitsAppend' hw).mono 2 (fun _ => by omega) fun _ => by omega
+    (hpb.delimit'.bitsAppend' hw).mono 2 (fun _ => by omega) fun _ => by omega
   have hg2 : Lin enc (fun x => (rG (x.2.1, delimit (Pb x.1) ++
       (cvRest w₀ x.2.1 x.2.2).headD [])).take 2) encBits :=
     lin_pair ComputableInDegree.bitsTake.inO_one (lin_pair hrG hu hinG) (ComputableInO.const 2)
@@ -475,7 +475,7 @@ theorem mem_SigmaTwoTIME_of_chain {π σ : Type} {eP : π ↪ List Bool} {eS : �
             hV (pick k j L) (length_pick (by omega))
         have hpre := hpreF u (P a, (step^[k] s₀, bw))
         simp only [encProd_apply, encBits_apply, encBool_apply, eq_of_forall_take_drop hpos] at hpre
-        rw [← List.tail_drop, ihk, List.tail_cons, eq_of_frame_prefix hpre,
+        rw [← List.tail_drop, ihk, List.tail_cons, eq_of_delimit_prefix hpre,
           Function.iterate_succ_apply', ← List.tail_drop, hwr, List.tail_cons]
     set m := (frames E).length with hm
     have hR : cvRest (eS s₀) u (pick m 0 L) = [eS (step^[m] s₀)] := by

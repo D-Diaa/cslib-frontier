@@ -310,7 +310,7 @@ def decodeExtWitness (d r : ℕ) (w : List Bool) :
 
 /-- Decoding a framed encoding of a valid depth-`≤ d` circuit recovers it regardless of trailing
 padding bits. -/
-theorem decodeExtWitness_frame_append {d r : ℕ} (W : Circuit Unbounded.extSignature r 1)
+theorem decodeExtWitness_delimit_append {d r : ℕ} (W : Circuit Unbounded.extSignature r 1)
     (hdepth : W.depth ≤ d) (pad : List Bool) :
     decodeExtWitness d r (delimit (Circuit.encCode Unbounded.encExtOp W.code) ++ pad) = some W := by
   simp only [decodeExtWitness, undelimit_delimit_append, decExtCode.decode_enc, ↓reduceIte,
@@ -427,7 +427,7 @@ theorem exists_cert_not_mem_SignatureCircuitSAT_iff {q r : ℕ} (m : ℕ)
     set w := delimit u ++ List.replicate (2 * L + 1 - (delimit u).length) false
     have hflen : (delimit u).length ≤ 2 * L + 1 := by rw [length_delimit]; omega
     refine ⟨w, ?_, (not_mem_SignatureCircuitSAT_certificateCircuitExt_iff m D d w).2
-      ⟨W, decodeExtWitness_frame_append W hdepth _, hsat⟩⟩
+      ⟨W, decodeExtWitness_delimit_append W hdepth _, hsat⟩⟩
     simp only [w, List.length_append, List.length_replicate]
     omega
 

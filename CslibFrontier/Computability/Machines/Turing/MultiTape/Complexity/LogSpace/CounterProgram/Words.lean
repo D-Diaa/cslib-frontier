@@ -240,7 +240,7 @@ def rangeProgram : CounterProgram where
   registers := 4
 
 /-- The bits written for the element `i`: its unary digits, framed. -/
-private theorem frame_replicate (i : ℕ) :
+private theorem delimit_replicate (i : ℕ) :
     delimit (List.replicate i true) = (List.range i).flatMap (fun _ => [true,
       true]) ++ [false] := by
   simp only [delimit, List.flatMap_replicate]
@@ -580,7 +580,7 @@ theorem range : ComputableInLogSpace List.range encUnary (encList encUnary) := b
   simp only [encUnary_apply, List.length_replicate, pow_one]
   obtain ⟨regs, h, hregs⟩ := reachesOut_rangeProgram n
   refine ⟨(11, regs), _, [], h, rfl, ?_, hregs⟩
-  simp [encList, Function.comp_def, frame_replicate]
+  simp [encList, Function.comp_def, delimit_replicate]
 
 /-- **Looking up the element at a unary index** in a list, in logarithmic space. -/
 theorem getElem? {α : Type} (enc : α ↪ List Bool) :

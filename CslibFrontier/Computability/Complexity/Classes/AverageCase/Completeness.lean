@@ -197,7 +197,7 @@ theorem distHard_problem : DistHard DistNP problem := by
     have := Fintype.ofFinite State
     let eS : State ↪ ℕ := (Fintype.equivFin State).toEmbedding.trans Fin.valEmbedding
     exact ⟨Universal.eDesc (Universal.desc eS Universal.eBit tm),
-      universalTMRunFor_frame_eDesc_append eS tm⟩
+      universalTMRunFor_delimit_eDesc_append eS tm⟩
   obtain ⟨cT, dT, hTle⟩ := polynomiallyBounded_iff_le.mp hT
   -- the clock: enough for the verifier on `(code x, delimit x ++ w)`
   obtain ⟨R, hR⟩ : ∃ R : Polynomial ℕ, ∀ n, R.eval n =

@@ -131,7 +131,7 @@ theorem getElem?_encStructure_two_mul_card (a : EncodedStructure) :
   rw [encStructure_eq, List.getElem?_append_left (by simp [length_delimit])]
   simpa using getElem?_delimit_two_mul_length (List.replicate a.1 true)
 
-private theorem flatMap_frame_drop {a : EncodedStructure} {i : ℕ} (hi : i < a.2.length) :
+private theorem flatMap_delimit_drop {a : EncodedStructure} {i : ℕ} (hi : i < a.2.length) :
     (a.2.drop i).flatMap delimit = delimit a.2[i] ++ (a.2.drop (i + 1)).flatMap delimit := by
   rw [List.drop_eq_getElem_cons hi, List.flatMap_cons]
 
@@ -139,14 +139,14 @@ private theorem flatMap_frame_drop {a : EncodedStructure} {i : ℕ} (hi : i < a.
 theorem getElem?_encStructure_tableStart_two_mul {a : EncodedStructure} {i j : ℕ}
     (hi : i < a.2.length) (hj : j < a.2[i].length) :
     (encStructure a)[tableStart a i + 2 * j]? = some true := by
-  rw [getElem?_encStructure_tableStart_add, flatMap_frame_drop hi,
+  rw [getElem?_encStructure_tableStart_add, flatMap_delimit_drop hi,
     List.getElem?_append_left (by simp only [length_delimit]; omega), getElem?_delimit_two_mul hj]
 
 /-- The bits of a table. -/
 theorem getElem?_encStructure_tableStart_two_mul_add_one {a : EncodedStructure} {i j : ℕ}
     (hi : i < a.2.length) (hj : j < a.2[i].length) :
     (encStructure a)[tableStart a i + 2 * j + 1]? = some a.2[i][j] := by
-  rw [Nat.add_assoc, getElem?_encStructure_tableStart_add, flatMap_frame_drop hi,
+  rw [Nat.add_assoc, getElem?_encStructure_tableStart_add, flatMap_delimit_drop hi,
     List.getElem?_append_left (by simp only [length_delimit]; omega),
     getElem?_delimit_two_mul_add_one hj, List.getElem?_eq_getElem hj]
 
@@ -154,7 +154,7 @@ theorem getElem?_encStructure_tableStart_two_mul_add_one {a : EncodedStructure} 
 theorem getElem?_encStructure_tableStart_two_mul_length {a : EncodedStructure} {i : ℕ}
     (hi : i < a.2.length) :
     (encStructure a)[tableStart a i + 2 * a.2[i].length]? = some false := by
-  rw [getElem?_encStructure_tableStart_add, flatMap_frame_drop hi,
+  rw [getElem?_encStructure_tableStart_add, flatMap_delimit_drop hi,
     List.getElem?_append_left (by simp [length_delimit]), getElem?_delimit_two_mul_length]
 
 /-- Nothing follows the last table. -/
@@ -165,7 +165,7 @@ theorem getElem?_encStructure_tableStart_length_add (a : EncodedStructure) (q : 
 /-- There is a bit at the start of every table. -/
 theorem getElem?_encStructure_tableStart_isSome {a : EncodedStructure} {i : ℕ}
     (hi : i < a.2.length) : ((encStructure a)[tableStart a i]?).isSome := by
-  rw [← Nat.add_zero (tableStart a i), getElem?_encStructure_tableStart_add, flatMap_frame_drop hi]
+  rw [← Nat.add_zero (tableStart a i), getElem?_encStructure_tableStart_add, flatMap_delimit_drop hi]
   simp [length_delimit]
 
 /-! ### Prefixes through the first tables -/

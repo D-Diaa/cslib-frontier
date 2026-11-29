@@ -82,7 +82,7 @@ theorem not_NEXP_subset_NP : ¬ (NEXP encBits ⊆ NP encBits) := by
   let J (n : ℕ) : ℕ := 2 ^ (2 ^ n)
   let L : Set (List Bool) := {x | timeDiagonal J x = true}
   obtain ⟨B, hB, hLB⟩ :=
-    exists_mem_NP_frame_append_mem_iff_of_mem_NTIME timeDiagonal_two_pow_two_pow_mem_NTIME
+    exists_mem_NP_delimit_append_mem_iff_of_mem_NTIME timeDiagonal_two_pow_two_pow_mem_NTIME
   let h₁ (y : List Bool) : List Bool := y ++ List.replicate (2 ^ y.length) true
   let g₂ (x : List Bool) : List Bool := delimit x ++ List.replicate (2 ^ (x.length + 4)) true
   have hB₁ : h₁ ⁻¹' B ∈ NP encBits := hSub (preimage_append_two_pow_mem_NEXP hB)

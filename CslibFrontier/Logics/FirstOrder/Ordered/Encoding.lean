@@ -154,7 +154,7 @@ noncomputable def inputLength : (language v.powerLanguage).Formula (Fin 1) :=
 noncomputable def inputBit : (language v.powerLanguage).Formula (Fin 1) :=
   v.prefixBit v.count (.var 0)
 
-private theorem frame_true_iff (w : List Bool) (p : ℕ) :
+private theorem delimit_true_iff (w : List Bool) (p : ℕ) :
     (delimit w)[p]? = some true ↔
       ∃ j < w.length, p = 2 * j ∨ (w[j]? = some true ∧ p = 2 * j + 1) := by
   constructor
@@ -174,11 +174,11 @@ private theorem frame_true_iff (w : List Bool) (p : ℕ) :
     · rw [he, getElem?_delimit_two_mul hj]
     · rw [he, getElem?_delimit_two_mul_add_one hj, hb]
 
-private theorem shifted_frame_true_iff (w : List Bool) (base p : ℕ) :
+private theorem shifted_delimit_true_iff (w : List Bool) (base p : ℕ) :
     base ≤ p ∧ (delimit w)[p - base]? = some true ↔
       ∃ j < w.length, p = base + 2 * j ∨
         (w[j]? = some true ∧ p = base + 2 * j + 1) := by
-  rw [frame_true_iff]
+  rw [delimit_true_iff]
   constructor
   · rintro ⟨hp, j, hj, he | ⟨hb, he⟩⟩
     exacts [⟨j, hj, Or.inl (by omega)⟩, ⟨j, hj, Or.inr ⟨hb, by omega⟩⟩]
@@ -271,7 +271,7 @@ private theorem realize_prefixBit {a : EncodedStructure} (ha : v.WellFormed a)
       (encUnary a.1) hdom hbit
     fo_simp [Nat.zero_add] at hf
     simpa only [prefixBit, encStructurePrefix_zero] using
-      hf.trans (frame_true_iff _ _).symm
+      hf.trans (delimit_true_iff _ _).symm
   | succ m ih =>
     have hm' : m < v.count := by omega
     let i : Fin v.count := ⟨m, hm'⟩
@@ -291,12 +291,12 @@ private theorem realize_prefixBit {a : EncodedStructure} (ha : v.WellFormed a)
       have hb := (v.realize_prefixEnd ha hB (Nat.le_of_lt hm') _ _).mp hu
       have hf' := (realize_frameBit _ _ _ _ _ _ hdom hbit).mp hf
       fo_simp at hb hf'
-      exact (shifted_frame_true_iff _ _ _).mpr (hb ▸ hf')
+      exact (shifted_delimit_true_iff _ _ _).mpr (hb ▸ hf')
     · refine ⟨fun _ => ⟨(v.encStructurePrefix a m).length, hp⟩,
         (v.realize_prefixEnd ha hB (Nat.le_of_lt hm') _ _).mpr rfl,
         (realize_frameBit _ _ _ _ _ _ hdom hbit).mpr ?_⟩
       fo_simp
-      exact (shifted_frame_true_iff _ _ _).mp hf
+      exact (shifted_delimit_true_iff _ _ _).mp hf
 
 /-- The direct first-order input-bit formula recognizes precisely the set bits of the existing
 native machine encoding, including its frame markers and rejecting terminators and padding. -/

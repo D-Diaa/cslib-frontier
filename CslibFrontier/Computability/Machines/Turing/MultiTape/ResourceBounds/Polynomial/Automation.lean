@@ -336,7 +336,7 @@ private def isPrimitiveEnc (c : Name) : Bool :=
   c == `Cslib.Encoding.encProd || c == `Cslib.Encoding.encList ||
   c == `Turing.MultiTapeTM.encUnary || c == `Cslib.Encoding.encBits ||
   c == `Cslib.Encoding.encDelimited || c == `Cslib.Encoding.encNat ||
-  c == `Cslib.Encoding.encBool || c == `Turing.MultiTapeTM.encUnit ||
+  c == `Cslib.Encoding.encBool || c == `Cslib.Encoding.encSubsingleton ||
   c == `Turing.MultiTapeTM.encOption || c == `Cslib.Encoding.encSum
 
 /-- If `enc` is an `enc_structure`-style encoding whose `<name>_apply` theorem rewrites

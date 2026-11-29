@@ -64,7 +64,7 @@ theorem polyTimeReducible_polynomialPadded (A : Set (List Bool)) {k : ℕ} (hk :
   ⟨_, (computableInO_polynomialPadding hk).computableInPolyTime
     ⟨fun n => (n + 1) ^ (2 * k), by fun_prop, fun _ => le_rfl⟩
     ⟨fun n => (n + 1) ^ k, by fun_prop, fun _ => le_rfl⟩,
-    fun _ => (frame_append_replicate_mem_polynomialPadded_iff le_rfl).symm⟩
+    fun _ => (delimit_append_replicate_mem_polynomialPadded_iff le_rfl).symm⟩
 
 /-- **Padding into deterministic space.** If `A` is in deterministic space `O((n + 1) ^ (b * k))`,
 with `1 ≤ b`, then its padded language with exponent `k` is in deterministic space

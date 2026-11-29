@@ -49,7 +49,7 @@ example (A : Set (List Bool)) : delimit [true] ∉ polynomialPadded A 2 := by
 -- Any padding length at least `(|y| + 1) ^ k` works, as used by the unpadding direction.
 example (A : Set (List Bool)) (y : List Bool) :
     delimit y ++ List.replicate ((y.length + 1) ^ 2 + 5) true ∈ polynomialPadded A 2 ↔ y ∈ A :=
-  frame_append_replicate_mem_polynomialPadded_iff (Nat.le_add_right _ _)
+  delimit_append_replicate_mem_polynomialPadded_iff (Nat.le_add_right _ _)
 
 -- The `DSPACE` bridges compose: a problem in `DSPACE s` is decided in the quantitative calculus
 -- within space `O(s n)`, and that decider puts it back in `DSPACE s`.

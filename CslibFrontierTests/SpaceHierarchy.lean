@@ -82,7 +82,7 @@ example (b : Bool) (pad : List Bool)
   obtain ⟨hhalt, hout⟩ := runFrom_answer b (delimit (eDesc (desc unitNum eBit (answer b))) ++ pad)
     (t := 2 ^ ((delimit (eDesc (desc unitNum eBit (answer b))) ++ pad).length + 1) ^ 2)
     Nat.one_le_two_pow
-  refine spaceDiagonal_desc unitNum (answer b) pad _ (Diagonal.tinyDesc_frame_append hpad) ?_
+  refine spaceDiagonal_desc unitNum (answer b) pad _ (Diagonal.tinyDesc_delimit_append hpad) ?_
     hhalt hout
   have hn := length_encNat_le ((List.map eBit (delimit (eDesc (desc unitNum eBit
     (answer b))) ++ pad)).length + 1)

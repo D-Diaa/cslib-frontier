@@ -210,7 +210,7 @@ theorem exists_etimeBoundedComplexity_condUniversalTM_le_ofMultiTapeTM {k : ℕ}
     have hprog : condUniversalTMProgram (hdr ++ w) y = hdr ++ encProd encBits encBits (w, y) := by
       simp [condUniversalTMProgram, hdr]
     rw [condUniversalTM_runFor, condUniversalTMRunFor, hprog,
-      universalTMRunFor_frame_eDesc_append]
+      universalTMRunFor_delimit_eDesc_append]
     rfl
   rw [← hrun] at hmem
   refine (etimeBoundedComplexity_le_length hmem).trans ?_

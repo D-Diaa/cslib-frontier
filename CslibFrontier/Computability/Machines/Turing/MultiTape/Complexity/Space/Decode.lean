@@ -92,7 +92,7 @@ def cellsTransducer : Transducer Bool (Option (Option Bool) × Bool) where
   length_final_le state := by split_ifs <;> simp
 
 /-- The transducer emits the bits of a framed cell and continues after its frame. -/
-theorem cellsTransducer_run_frame (cell : Option Bool) (rest : List Bool) :
+theorem cellsTransducer_run_delimit (cell : Option Bool) (rest : List Bool) :
     cellsTransducer.run (none, false) (delimit (encOption encBool cell) ++ rest) =
       cellBits cell ++ cellsTransducer.run (none, false) rest := by
   rcases cell with _ | _ | _ <;> rfl
@@ -104,7 +104,7 @@ theorem cellsTransducer_run_encList (cells : List (Option Bool)) :
   change cellsTransducer.run (none, false) _ = _
   induction cells with
   | nil => rfl
-  | cons cell cells ih => rw [encList_cons, cellsTransducer_run_frame, ih, List.flatMap_cons]
+  | cons cell cells ih => rw [encList_cons, cellsTransducer_run_delimit, ih, List.flatMap_cons]
 
 /-! ### Stack tapes -/
 
