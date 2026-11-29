@@ -505,4 +505,12 @@ example :
     ((popWorkWord (0 : Fin 1)).runBranch (transferCfg [true]) [0, 0]).map
       (fun c => (c.tapes.state, c.tapes.output)) = some (none, [false]) := rfl
 
+example :
+    ((guessWorkWord (0 : Fin 1)).runBranch (transferCfg [true, false]) [1, 0, 0]).map
+      (fun c => (c.tapes.workTapes 0 0, c.tapes.workTapes 0 1, c.stack)) =
+      some (some true, some false, [true, false]) := rfl
+
+example :
+    ((guessWorkWord (0 : Fin 1)).branches 3 (transferCfg [true])).card = 4 := by decide
+
 end CslibFrontierTests.AuxPDAModel

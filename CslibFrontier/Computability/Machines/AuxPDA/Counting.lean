@@ -523,22 +523,22 @@ theorem CountsInTimeAndSpace.decidesInTimeAndSpace {α : Type*}
 
 /-! ### Embedding multi-tape counting Turing machines -/
 
-/-- Embed any `MultiTapeCTM` into a `CountingAuxPDA` with dummy stack alphabet `PUnit` that leaves
-the stack unchanged (`StackOp.stay`) on every occurrence. -/
+/-- Embed any `MultiTapeCTM` into a `CountingAuxPDA` that leaves the stack unchanged
+(`StackOp.stay`) on every occurrence. -/
 def ofMultiTapeCTM (M : MultiTapeCTM k Symbol State) :
-    CountingAuxPDA k Symbol PUnit State where
+    CountingAuxPDA k Symbol StackSym State where
   q₀ := M.initial
   tr q inp work _ :=
     (M.tr q inp work Empty.elim).map fun act =>
       ⟨MultiTapeMachine.Action.emptyOracleEquiv act, .stay⟩
 
 lemma ofMultiTapeCTM_actions (M : MultiTapeCTM k Symbol State)
-    (c : Turing.Cfg k Symbol State input) (s : List PUnit) :
+    (c : Turing.Cfg k Symbol State input) (s : List StackSym) :
     (ofMultiTapeCTM M).actions ⟨c, s⟩ = (M.actions c).map (fun act => ⟨act, .stay⟩) := by
   cases hs : c.state <;> simp [actions, MultiTapeCTM.actions, ofMultiTapeCTM, hs]
 
 theorem ofMultiTapeCTM_toAuxPDA (M : MultiTapeCTM k Symbol State) :
-    (ofMultiTapeCTM M).toAuxPDA = AuxPDA.ofMultiTapeNTM M.toNTM := by
+    (ofMultiTapeCTM (StackSym := PUnit) M).toAuxPDA = AuxPDA.ofMultiTapeNTM M.toNTM := by
   cases M
   simp only [toAuxPDA, ofMultiTapeCTM, AuxPDA.ofMultiTapeNTM, MultiTapeCTM.toNTM]
   congr 1
@@ -548,14 +548,14 @@ theorem ofMultiTapeCTM_toAuxPDA (M : MultiTapeCTM k Symbol State) :
     fun ⟨rfl, ha⟩ => ⟨MultiTapeMachine.Action.emptyOracleEquiv.symm tape, ha, by simp, rfl⟩⟩
 
 lemma ofMultiTapeCTM_step? (M : MultiTapeCTM k Symbol State)
-    (c : Turing.Cfg k Symbol State input) (s : List PUnit) (i : ℕ) :
+    (c : Turing.Cfg k Symbol State input) (s : List StackSym) (i : ℕ) :
     (ofMultiTapeCTM M).step? ⟨c, s⟩ i = (M.step? c i).map (fun c' => ⟨c', s⟩) := by
   simp only [step?, MultiTapeCTM.step?, ofMultiTapeCTM_actions, List.getElem?_map,
     Option.bind_map, Option.map_map]
   cases (M.actions c)[i]? <;> rfl
 
 lemma ofMultiTapeCTM_runBranch (M : MultiTapeCTM k Symbol State)
-    (c : Turing.Cfg k Symbol State input) (s : List PUnit) (choices : List ℕ) :
+    (c : Turing.Cfg k Symbol State input) (s : List StackSym) (choices : List ℕ) :
     (ofMultiTapeCTM M).runBranch ⟨c, s⟩ choices =
       (M.runBranch c choices).map (fun c' => ⟨c', s⟩) := by
   induction choices generalizing c with
@@ -565,7 +565,7 @@ lemma ofMultiTapeCTM_runBranch (M : MultiTapeCTM k Symbol State)
     cases M.step? c i <;> [rfl; exact ih _]
 
 theorem ofMultiTapeCTM_branches (M : MultiTapeCTM k Symbol State) (fuel : ℕ)
-    (c : Turing.Cfg k Symbol State input) (s : List PUnit) :
+    (c : Turing.Cfg k Symbol State input) (s : List StackSym) :
     (ofMultiTapeCTM M).branches fuel ⟨c, s⟩ = M.branches fuel c := by
   ext choices
   simp only [mem_branches_iff, MultiTapeCTM.mem_branches_iff, ofMultiTapeCTM_runBranch,
@@ -574,7 +574,7 @@ theorem ofMultiTapeCTM_branches (M : MultiTapeCTM k Symbol State) (fuel : ℕ)
     fun ⟨hlen, c', hc', hh⟩ => ⟨hlen, ⟨c', s⟩, ⟨c', hc', rfl⟩, hh⟩⟩
 
 theorem ofMultiTapeCTM_haltsWithin_iff (M : MultiTapeCTM k Symbol State) (fuel : ℕ)
-    (c : Turing.Cfg k Symbol State input) (s : List PUnit) :
+    (c : Turing.Cfg k Symbol State input) (s : List StackSym) :
     (ofMultiTapeCTM M).HaltsWithin fuel ⟨c, s⟩ ↔ M.HaltsWithin fuel c := by
   induction fuel generalizing c with
   | zero => constructor <;> rintro ⟨hh⟩ <;> exact .halt hh
@@ -595,7 +595,7 @@ theorem ofMultiTapeCTM_haltsWithin_iff (M : MultiTapeCTM k Symbol State) (fuel :
         exact (ih _).mpr (hnext (idx.cast hlen_eq))
 
 theorem ofMultiTapeCTM_acceptCount (M : MultiTapeCTM k Bool State) {input : List Bool}
-    (fuel : ℕ) (c : Turing.Cfg k Bool State input) (s : List PUnit) :
+    (fuel : ℕ) (c : Turing.Cfg k Bool State input) (s : List StackSym) :
     (ofMultiTapeCTM M).acceptCount fuel ⟨c, s⟩ = M.acceptCount fuel c := by
   simp only [acceptCount, MultiTapeCTM.acceptCount, branchCount, MultiTapeCTM.branchCount,
     ofMultiTapeCTM_branches, ofMultiTapeCTM_runBranch]
