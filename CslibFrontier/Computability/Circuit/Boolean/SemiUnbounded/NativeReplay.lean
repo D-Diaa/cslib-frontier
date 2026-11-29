@@ -2994,6 +2994,73 @@ theorem nativeReplayVisit_branches {Weight Inspect Check : Type} (layout : Repla
     exact abs_workTapePos_le_of_length_le hf (hwork before mid hb)
       ((hreset before mid hb hh).length_le hf)
 
+/-- A case trace first acquires the deterministic dispatcher prefix and then the reset
+suffix. The correspondence tracks the resulting trace and its complete configuration. -/
+private theorem nativeReplayVisit_case_equiv {Weight Inspect Check Case : Type}
+    (layout : ReplayVisitLayout k) (weight : CountingAuxPDA k Bool Bool Weight)
+    (inspect : CountingAuxPDA k Bool Bool Inspect) (check : CountingAuxPDA k Bool Bool Check)
+    (cfg : AuxPDA.Cfg k Bool Bool (GateVisitState (Weight ⊕ Inspect) Check) input)
+    (caseMachine : CountingAuxPDA k Bool Bool Case) (caseStart : AuxPDA.Cfg k Bool Bool Case input)
+    (prefixTrace : List ℕ → List ℕ) (hinj : Function.Injective prefixTrace)
+    (tagged : AuxPDA.Cfg k Bool Bool Case input →
+      AuxPDA.Cfg k Bool Bool (GateVisitState (Weight ⊕ Inspect) Check) input)
+    (htagged : ∀ out, out.Halted → (tagged out).Halted)
+    {fuel caseFuel bound radius : ℕ} :
+    let visit := gateVisit layout.gate (weight.seq inspect) check
+    let reset := replayVisitReset layout
+    let body := nativeReplayVisit layout weight inspect check
+    let entry := Sequential.left reset cfg
+    visit.HaltsWithin fuel cfg →
+    (∀ trace out, visit.runBranch cfg trace = some out →
+      ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ)) →
+    visit.branches fuel cfg = (caseMachine.branches caseFuel caseStart).image prefixTrace →
+    (∀ trace out, caseMachine.runBranch caseStart trace = some out →
+      visit.runBranch cfg (prefixTrace trace) = some (tagged out)) →
+    (∀ trace out, caseMachine.runBranch caseStart trace = some out → out.Halted →
+      reset.HaltsWithin bound (Sequential.start reset (tagged out))) →
+    body.HaltsWithin (fuel + bound) entry ∧
+      (∀ trace out, body.runBranch entry trace = some out →
+        ∀ i, |out.tapes.workTapePos i| ≤ (radius + bound : ℕ)) ∧
+      ∃ traces : ↥(caseMachine.branches caseFuel caseStart) ≃ ↥(body.branches (fuel + bound) entry),
+        ∀ before out, caseMachine.runBranch caseStart before.val = some out → out.Halted →
+          ∃ after final, reset.runBranch (Sequential.start reset (tagged out)) after = some final ∧
+            final.Halted ∧ (traces before).val = prefixTrace before.val ++ after ∧
+            body.runBranch entry (traces before).val = some (Sequential.right final) := by
+  intro visit reset body entry hc hpos hb happend hreset
+  have hresetVisit (trace out) (hr : visit.runBranch cfg trace = some out) (hh : out.Halted) :
+      reset.HaltsWithin bound (Sequential.start reset out) := by
+    have hm := (visit.mem_branches_iff cfg fuel trace).mpr ⟨hc.length_le hr, out, hr, hh⟩
+    rw [hb] at hm
+    obtain ⟨suffix, hs, rfl⟩ := Finset.mem_image.mp hm
+    obtain ⟨_, done, hcase, hd⟩ :=
+      (caseMachine.mem_branches_iff caseStart caseFuel suffix).mp hs
+    rw [happend suffix done hcase, Option.some.injEq] at hr
+    exact hr ▸ hreset suffix done hcase hd
+  obtain ⟨hbody, ⟨clean, hclean⟩, hspace⟩ :=
+    nativeReplayVisit_branches layout weight inspect check cfg hc hresetVisit
+  let encode : ↥(caseMachine.branches caseFuel caseStart) → ↥(visit.branches fuel cfg) :=
+    fun b => ⟨prefixTrace b.val, by rw [hb]; exact Finset.mem_image.mpr ⟨_, b.property, rfl⟩⟩
+  have encode_bij : Function.Bijective encode := by
+    constructor
+    · intro a b h
+      exact Subtype.ext (hinj (congrArg Subtype.val h))
+    · intro b
+      have hm := congrArg (fun ts : Finset (List ℕ) => b.val ∈ ts) hb
+      obtain ⟨a, ha, hab⟩ := Finset.mem_image.mp (hm.mp b.property)
+      exact ⟨⟨a, ha⟩, Subtype.ext hab⟩
+  let lift := Equiv.ofBijective encode encode_bij
+  refine ⟨hbody, hspace hpos, lift.trans clean, ?_⟩
+  intro before out hr hh
+  obtain ⟨mid, after, final, hm, _, ha, hf, htrace⟩ := hclean (lift before)
+  have hrun := happend before.val out hr
+  change visit.runBranch cfg (prefixTrace before.val) = some mid at hm
+  rw [hrun, Option.some.injEq] at hm
+  subst mid
+  refine ⟨after, final, ha, hf, htrace, ?_⟩
+  change body.runBranch entry (clean (lift before)).val = _
+  rw [htrace]
+  exact Sequential.runBranch_append visit reset hrun (htagged out hh) ha
+
 /-! ## Combined compiler-query workspace -/
 
 /-- Four retained registers, eight local scratch registers, and a separate block for each
@@ -5136,6 +5203,215 @@ private theorem compiledReplayVisit_nonOr_runBranch {kw ki ko count : ℕ} {Qw Q
     exact ⟨⟨hready.stack_eq, hready.success, hready.input_pos, hready.output_nil, hready.frame_word,
       hready.frame_pos, hready.weight_word, hready.weight_pos, hready.status_pos⟩,
       hready.guess_word, hready.guess_pos, hready.scratch_blank, hready.scratch_pos⟩
+
+private noncomputable def replayFilterEquiv {α β : Type} {s : Finset α} {t : Finset β}
+    (e : ↥s ≃ ↥t) (p : α → Bool) (q : β → Bool)
+    (h : ∀ x : ↥s, p x.val = q (e x).val) :
+    ↥(s.filter fun x => p x) ≃ ↥(t.filter fun y => q y) := by
+  let source (x : ↥(s.filter fun x => p x)) : ↥s :=
+    ⟨x.val, (Finset.mem_filter.mp x.property).1⟩
+  refine Equiv.ofBijective (fun x => ⟨(e (source x)).val, Finset.mem_filter.mpr
+    ⟨(e (source x)).property, (h (source x)) ▸ (Finset.mem_filter.mp x.property).2⟩⟩) ?_
+  constructor
+  · intro x y hxy
+    have he : e (source x) = e (source y) :=
+      Subtype.ext (congrArg (fun z : ↥(t.filter fun y => q y) => z.val) hxy)
+    exact Subtype.ext (congrArg (fun z : ↥s => z.val) (e.injective he))
+  · intro y
+    let b : ↥t := ⟨y.val, (Finset.mem_filter.mp y.property).1⟩
+    let a := e.symm b
+    have hab : e a = b := e.apply_symm_apply b
+    have hp : p a.val := by
+      rw [h a, hab]
+      exact (Finset.mem_filter.mp y.property).2
+    refine ⟨⟨a.val, Finset.mem_filter.mpr ⟨a.property, hp⟩⟩, Subtype.ext ?_⟩
+    exact congrArg (fun z : ↥t => z.val) hab
+
+open MultiTapeTM in
+/-- The full compiled OR visit has one successful occurrence trace per actual child.
+Its prelude, dispatch, and cleanup retain the choice and restore readiness on that child. -/
+private theorem compiledReplayVisit_or_runBranches {kw ki ko count : ℕ} {Qw Qi Qo : Type}
+    (weightTM : MultiTapeTM (kw + 1) Bool Qw) (kindTM : MultiTapeTM (ki + 1) Bool Qi)
+    (orTM : MultiTapeTM (ko + 1) Bool Qo)
+    (C : LayeredSemiUnboundedCircuit (Fin count)) [DecidableRel C.orChild]
+    (g : Fin count) (pending : List (Fin count)) (old next : ReplayWeightState)
+    (clockW spaceW clockI spaceI clockO spaceO : ℕ)
+    (hweight : ReplayBufferedQuery weightTM input
+      (encPair encBits encBits (finWord g, encReplayWeightState old))
+      (encReplayWeightState next) clockW spaceW)
+    (hkind : ReplayBufferedQuery kindTM input (finWord g)
+      (encGateKind encBits .or) clockI spaceI)
+    (hor : ∀ guess : List Bool, guess.length = count.size →
+      ReplayBufferedQuery orTM input (encPair encBits encBits (finWord g, guess))
+        (encOption encBits (C.replayOrFrame g guess)) clockO spaceO)
+    (cfg : AuxPDA.Cfg (replayWorkTapes kw ki ko) Bool Bool Unit input)
+    (ready : ReplayVisitReady (compiledReplayLayout kw ki ko) cfg (g :: pending) old)
+    (hstate : cfg.tapes.state = some ()) :
+    let layout := compiledReplayLayout kw ki ko
+    let body := compiledReplayVisit weightTM kindTM orTM
+    let entry := ⟨cfg.tapes.withState (some body.q₀), cfg.stack⟩
+    let gate := finWord g
+    let oldWord := encReplayWeightState old
+    let newWord := encReplayWeightState next
+    let answer : GateKind (List Bool) := .or
+    let width := (frame (encPair encBits encBits (gate, oldWord))).length + newWord.length +
+      (frame gate).length + replayGateAnswerScratchWidth answer
+    let popClock := 2 * count.size + 3
+    let preludeClock := replayWeightPreparationSteps gate oldWord + clockW +
+      replayWeightInstallationSteps gate oldWord newWord +
+      (6 * gate.length + 15 + clockI + (30 * (encGateKind encBits answer).length + 80))
+    let caseClock := 31 * count.size + 47 + clockO
+    let resetClock := 2 * count.size + 1 +
+      (layout.scratch.length * (4 * replayOrScratchWidth count width + 5) + 2)
+    let time := popClock + (preludeClock + (caseClock + 1)) + resetClock
+    let radiusW := replayWeightHeadBound gate oldWord newWord
+      (spaceW + (replayWorkTapes kw ki ko - (kw + 1 + 1)))
+    let radiusI := replayInspectionHeadBound gate answer radiusW
+      (spaceI + (replayWorkTapes kw ki ko - (ki + 1 + 1)))
+    let queryRadius := max 1 (max radiusI (frame gate).length) +
+      (spaceO + (replayWorkTapes kw ki ko - (ko + 1 + 1)))
+    let radiusO := max (radiusI + (28 * count.size + 41)) queryRadius + (count.size + 3)
+    let radius := max (1 + popClock) radiusO + resetClock
+    let successes := (body.branches time entry).filter fun trace =>
+      (body.runBranch entry trace).any (fun out =>
+        out.tapes.workTapeSymbols layout.gate.status == some true)
+    body.HaltsWithin time entry ∧
+      (∀ trace out, body.runBranch entry trace = some out → ∀ i,
+        |out.tapes.workTapePos i| ≤ (radius : ℤ)) ∧
+      ∃ traces : {child : Fin count // C.orChild g child} ≃ ↥successes,
+        ∀ child, ∃ out, body.runBranch entry (traces child).val = some out ∧
+          out.Halted ∧ ReplayVisitReady layout out (child.val :: pending) next := by
+  intro layout body entry gate oldWord newWord answer width popClock preludeClock caseClock
+    resetClock time radiusW radiusI queryRadius radiusO radius successes
+  obtain ⟨popTrace, preTrace, inspected, hpopLen, hpreLen, htag, hlive, hScratch, hframe,
+    hlp, _, hl, _, hheads, _, hkeep, happend, hcases⟩ :=
+    compiledReplayVisit_dispatch weightTM kindTM orTM g pending old next answer clockW spaceW
+      clockI spaceI hweight hkind cfg ready hstate
+  let weight := advanceNativeReplayWeight weightTM (replayWeightQuery kw ki ko)
+    (replayWeightInput kw ki ko) (replayWeightOutput kw ki ko)
+  let inspect := inspectGateAnswer kindTM (replayKindQuery kw ki ko) (replayKindInput kw ki ko)
+    (replayKindOutput kw ki ko)
+  let check := packedOrCheck orTM (replayOrQuery kw ki ko) (replayOrInput kw ki ko)
+  let reset := replayVisitReset layout
+  let visit := gateVisit layout.gate (weight.seq inspect) check
+  let visitStart := Sequential.left ((weight.seq inspect).seq
+    (dispatch (gateVisitCase layout.gate check) (gateVisitKind layout.gate)))
+      (Sequential.left (rewindAuxWorkWord layout.gate.frame) cfg)
+  let visitEntry := Sequential.left reset visitStart
+  let caseMachine := gateVisitCase layout.gate check .or
+  let caseStart := Dispatch.start (gateVisitCase layout.gate check) .or inspected
+  have hlBlank : inspected.tapes.workTapes layout.gate.left = fun _ => none := by
+    simpa only [answer, gateAnswerWord, tapeOfList_nil] using hl
+  obtain ⟨hcase, heffect, ⟨childrenToCase, hchildren⟩, hcasePos⟩ :=
+    compiledReplayVisit_or_case orTM C g pending old next clockO spaceO radiusI hor cfg inspected
+      ready hlive hframe hlBlank hlp hkeep hheads width hScratch htag
+  obtain ⟨hbranches, hvisit, hvisitPos⟩ := hcases caseClock
+  let fuel := popTrace.length + (preTrace.length + (caseClock + 1))
+  let prefixTrace (suffix : List ℕ) := popTrace ++ preTrace ++ 0 :: suffix
+  have hpref : Function.Injective prefixTrace := by
+    intro a b h
+    change (popTrace ++ preTrace) ++ 0 :: a = (popTrace ++ preTrace) ++ 0 :: b at h
+    exact List.cons.inj (List.append_cancel_left h) |>.2
+  let tagCase (done : (fun {S : Type}
+      (_ : CountingAuxPDA (replayWorkTapes kw ki ko) Bool Bool S) =>
+      AuxPDA.Cfg (replayWorkTapes kw ki ko) Bool Bool S input) caseMachine) :=
+    Sequential.right (First := Unit ⊕ RewindWorkState)
+      (Sequential.right (First := (fun {State : Type} (_ : CountingAuxPDA _ Bool Bool State) =>
+        State) (weight.seq inspect)) (Dispatch.embed (State := GateCaseState _) .or done))
+  have htagCase (out) (h : out.Halted) : (tagCase out).Halted :=
+    Option.map_eq_none_iff.mpr (Option.map_eq_none_iff.mpr (Option.map_eq_none_iff.mpr h))
+  have hvisitReset (js out) (hx : caseMachine.runBranch caseStart js = some out)
+      (ho : out.Halted) :
+      reset.HaltsWithin resetClock (Sequential.start reset (tagCase out)) := by
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hreset, _, _⟩ := heffect js out hx ho
+    exact hreset
+  have hradius : radiusI ≤ radiusO := by
+    dsimp only [radiusO]
+    omega
+  obtain ⟨hclock, hspace, traceEquiv, htrace⟩ := nativeReplayVisit_case_equiv
+    layout weight inspect check visitStart caseMachine caseStart prefixTrace hpref tagCase
+      htagCase (hvisit hcase) (hvisitPos hradius hcasePos) hbranches happend hvisitReset
+  have hentry : visitEntry = entry := by
+    simp only [visitEntry, visitStart, entry, body, compiledReplayVisit, nativeReplayVisit,
+      gateVisit, popGateRegister, Sequential.left, seq_q₀, Cfg.withState, Cfg.mapState,
+      hstate, Option.elim_some]
+  have hclockBound : fuel + resetClock ≤ time := by
+    dsimp only [fuel, time]
+    exact Nat.add_le_add_right
+      (Nat.add_le_add hpopLen (Nat.add_le_add_right hpreLen _)) _
+  let acceptsCase (js : List ℕ) := (caseMachine.runBranch caseStart js).any
+    (fun out => out.tapes.workTapeSymbols layout.gate.status == some true)
+  let acceptsVisit (js : List ℕ) := (body.runBranch visitEntry js).any
+    (fun out => out.tapes.workTapeSymbols layout.gate.status == some true)
+  have hcorrespond (b : ↥(caseMachine.branches caseClock caseStart)) :
+      acceptsCase b.val = acceptsVisit (traceEquiv b).val := by
+    obtain ⟨_, out, hr, hh⟩ := (caseMachine.mem_branches_iff _ _ _).mp b.property
+    obtain ⟨_, _, _, _, _, hflag, _, _, _, _, _, _, _, _, hresetFlag, _⟩ :=
+      heffect b.val out hr hh
+    obtain ⟨after, final, hclean, hfinal, _, hf⟩ := htrace b out hr hh
+    change body.runBranch visitEntry (traceEquiv b).val = some (Sequential.right final) at hf
+    dsimp only [acceptsCase, acceptsVisit]
+    rw [hr, hf, Option.any_some, Option.any_some]
+    change (out.tapes.workTapeSymbols layout.gate.status == some true) =
+      (final.tapes.workTapeSymbols layout.gate.status == some true)
+    rw [hflag, hresetFlag after final hclean hfinal]
+  let lift := replayFilterEquiv traceEquiv acceptsCase acceptsVisit hcorrespond
+  let childrenToVisit := childrenToCase.trans lift
+  have haligned (child : {child : Fin count // C.orChild g child}) :
+      ∃ out, body.runBranch visitEntry (childrenToVisit child).val = some out ∧ out.Halted ∧
+        ReplayVisitReady layout out (child.val :: pending) next := by
+    let b := childrenToCase child
+    let source : ↥(caseMachine.branches caseClock caseStart) :=
+      ⟨b.val, (Finset.mem_filter.mp b.property).1⟩
+    obtain ⟨_, out, hr, hh⟩ := (caseMachine.mem_branches_iff _ _ _).mp source.property
+    obtain ⟨_, caseOut, _, hc, hs⟩ := hchildren child
+    change caseMachine.runBranch caseStart b.val = some caseOut at hc
+    change caseMachine.runBranch caseStart b.val = some out at hr
+    rw [hr, Option.some.injEq] at hc
+    subst caseOut
+    obtain ⟨guess, _, _, _, hstack, _, _, _, _, _, _, _, _, _, _, hready⟩ :=
+      heffect b.val out hr hh
+    have hchild : C.replayOrChild g guess = some child.val := by
+      have he := pendingGateBits_injective (hstack.symm.trans hs)
+      cases h : C.replayOrChild g guess with
+      | none =>
+        simp only [h, Option.toList_none, List.nil_append] at he
+        have hv := congrArg List.length he
+        simp at hv
+      | some c => simpa only [h, Option.toList_some, List.singleton_append,
+          List.cons.injEq, and_true, Option.some.injEq] using he
+    obtain ⟨after, final, ha, hf, _, hfull⟩ := htrace source out hr hh
+    obtain ⟨after', other, ha', hf', hready'⟩ := hready (by simp [hchild])
+    change reset.runBranch (Sequential.start reset (tagCase out)) after' = some other at ha'
+    have he := runBranch_unique_of_actions_length_le_one reset
+      (replayVisitReset_actions_length_le_one layout) ha' ha hf' hf
+    rw [he, ha, Option.some.injEq] at ha'
+    subst other
+    have hreadyFinal : ReplayVisitReady layout final (child.val :: pending) next := by
+      simpa only [hchild, Option.toList_some, List.singleton_append] using hready'
+    refine ⟨Sequential.right final, hfull, Option.map_eq_none_iff.mpr hf,
+      ⟨⟨hreadyFinal.stack_eq, hreadyFinal.success, hreadyFinal.input_pos, hreadyFinal.output_nil,
+        hreadyFinal.frame_word, hreadyFinal.frame_pos, hreadyFinal.weight_word,
+        hreadyFinal.weight_pos, hreadyFinal.status_pos⟩, hreadyFinal.guess_word,
+        hreadyFinal.guess_pos, hreadyFinal.scratch_blank, hreadyFinal.scratch_pos⟩⟩
+  let Accepting (start : AuxPDA.Cfg (replayWorkTapes kw ki ko) Bool Bool _ input)
+      (branches : Finset (List ℕ)) : Prop :=
+    ∃ traces : {child : Fin count // C.orChild g child} ≃ ↥(branches.filter fun trace =>
+        (body.runBranch start trace).any (fun out =>
+          out.tapes.workTapeSymbols layout.gate.status == some true)),
+      ∀ child, ∃ out, body.runBranch start (traces child).val = some out ∧ out.Halted ∧
+        ReplayVisitReady layout out (child.val :: pending) next
+  have haccept : Accepting visitEntry (body.branches (fuel + resetClock) visitEntry) :=
+    ⟨childrenToVisit, haligned⟩
+  have hlarge : Accepting visitEntry (body.branches time visitEntry) :=
+    (congrArg (Accepting visitEntry) (hclock.branches_eq hclockBound)).mpr haccept
+  refine ⟨hentry ▸ hclock.mono hclockBound, ?_, ?_⟩
+  · intro trace out hr i
+    rw [← hentry] at hr
+    have hle := Nat.add_le_add_right
+      (max_le_max (Nat.add_le_add_left hpopLen 1) (le_refl radiusO)) resetClock
+    exact (hspace trace out hr i).trans (Int.ofNat_le.mpr hle)
+  · exact (congrArg (fun start => Accepting start (body.branches time start)) hentry).mp hlarge
 
 /-- Continue depth-first replay while the pending stack is nonempty and the status tape
 still records success. Rejection stops the loop even when frames remain on the stack. -/
