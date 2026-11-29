@@ -292,6 +292,29 @@ theorem runBranch_workTapePos
             rw [runBranch_cons, hi, Option.bind_some]
             exact hr) hm after final ht) hrest
 
+/-- A short deterministic first phase adds at most its clock to the entry head bound.
+The sequence stays within the larger of that bound and the second phase's head bound. -/
+theorem abs_workTapePos_le_of_deterministic_first
+    {start mid : AuxPDA.Cfg k Symbol StackSym First input} {trace : List ℕ} {r n q : ℕ}
+    (hdet : ∀ cfg : AuxPDA.Cfg k Symbol StackSym First input, (first.actions cfg).length ≤ 1)
+    (htrace : first.runBranch start trace = some mid) (hhalt : mid.Halted)
+    (hlen : trace.length ≤ n) (hstart : ∀ i, |start.tapes.workTapePos i| ≤ (r : ℤ))
+    (hnext : ∀ indices out, second.runBranch (Sequential.start second mid) indices = some out →
+      ∀ i, |out.tapes.workTapePos i| ≤ (q : ℤ))
+    {indices out} (h : (first.seq second).runBranch (Sequential.left second start) indices =
+      some out) : ∀ i, |out.tapes.workTapePos i| ≤ (max (r + n) q : ℕ) := by
+  have hc := haltsWithin_of_runBranch_of_actions_length_le_one first hdet htrace hhalt
+  apply Sequential.runBranch_workTapePos first second start
+    (P := fun pos => ∀ i, |pos i| ≤ (max (r + n) q : ℕ)) _ _ h
+  · intro before middle hr i
+    exact (abs_workTapePos_le_of_length_le hr hstart ((hc.length_le hr).trans hlen) i).trans
+      (Int.ofNat_le.mpr (le_max_left _ _))
+  · intro before middle hr hh after final hf i
+    have he := runBranch_unique_of_actions_length_le_one first hdet hr htrace hh hhalt
+    rw [he, htrace, Option.some.injEq] at hr
+    subst middle
+    exact (hnext after final hf i).trans (Int.ofNat_le.mpr (le_max_right _ _))
+
 /-- Once the first phase has halted along a trace, the remaining occurrences replay
 exactly in the second phase. -/
 theorem runBranch_suffix {cfg middle : AuxPDA.Cfg k Symbol StackSym First input}

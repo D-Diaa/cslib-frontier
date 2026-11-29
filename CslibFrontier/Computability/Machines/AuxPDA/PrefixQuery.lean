@@ -449,43 +449,6 @@ theorem rewindAuxWorkWord_runBranch {State : Type} {input : List Symbol} (tape :
 
 variable {input : List Bool}
 
-private theorem abs_workTapePos_le_of_length_le {K : ℕ} {State : Type} {input : List Bool}
-    {machine : CountingAuxPDA K Bool StackSym State}
-    {cfg out : AuxPDA.Cfg K Bool StackSym State input}
-    {r n : ℕ} {indices : List ℕ} (h : machine.runBranch cfg indices = some out)
-    (hpos : ∀ i, |cfg.tapes.workTapePos i| ≤ (r : ℤ)) (ht : indices.length ≤ n) :
-    ∀ i, |out.tapes.workTapePos i| ≤ (r + n : ℕ) := by
-  intro i
-  have hmove := machine.abs_workTapePos_sub_le_length h i
-  have htriangle := abs_add_le (out.tapes.workTapePos i - cfg.tapes.workTapePos i)
-    (cfg.tapes.workTapePos i)
-  rw [sub_add_cancel] at htriangle
-  have hi := hpos i
-  push_cast
-  omega
-
-private theorem abs_workTapePos_seq_le {K : ℕ} {First Second : Type} {input : List Bool}
-    (first : CountingAuxPDA K Bool StackSym First) (second : CountingAuxPDA K Bool StackSym Second)
-    {start mid : AuxPDA.Cfg K Bool StackSym First input} {trace : List ℕ} {r n q : ℕ}
-    (hdet : ∀ cfg : AuxPDA.Cfg K Bool StackSym First input, (first.actions cfg).length ≤ 1)
-    (htrace : first.runBranch start trace = some mid) (hhalt : mid.Halted)
-    (hlen : trace.length ≤ n) (hstart : ∀ i, |start.tapes.workTapePos i| ≤ (r : ℤ))
-    (hnext : ∀ indices out, second.runBranch (Sequential.start second mid) indices = some out →
-      ∀ i, |out.tapes.workTapePos i| ≤ (q : ℤ))
-    {indices out} (h : (first.seq second).runBranch (Sequential.left second start) indices =
-      some out) : ∀ i, |out.tapes.workTapePos i| ≤ (max (r + n) q : ℕ) := by
-  have hc := haltsWithin_of_runBranch_of_actions_length_le_one first hdet htrace hhalt
-  apply Sequential.runBranch_workTapePos first second start
-    (P := fun pos => ∀ i, |pos i| ≤ (max (r + n) q : ℕ)) _ _ h
-  · intro before middle hr i
-    exact (abs_workTapePos_le_of_length_le hr hstart ((hc.length_le hr).trans hlen) i).trans
-      (Int.ofNat_le.mpr (le_max_left _ _))
-  · intro before middle hr hh after final hf i
-    have he := runBranch_unique_of_actions_length_le_one first hdet hr htrace hh hhalt
-    rw [he, htrace, Option.some.injEq] at hr
-    subst middle
-    exact (hnext after final hf i).trans (Int.ofNat_le.mpr (le_max_right _ _))
-
 /-- Frame a live register on the selected prefix tape and then run the query on that prefix.
 The framing and query share the prefix tape, and the query's other selected tapes start blank.
 The live register begins at `origin` with its head on the first cell. The two phases have a
@@ -600,8 +563,8 @@ theorem frameWorkWord_prefixQuery_runBranch {Q : Type}
     omega
   · exact fun other hr => runBranch_unique_of_actions_length_le_one _ hdet hr hfull hh' hh'
   · intro r q hstart hqueryBound choices result hr
-    apply abs_workTapePos_seq_le prep query (ofDeterministic_actions_length_le_one frameTM)
-      hprep rfl htrace hstart _ hr
+    apply Sequential.abs_workTapePos_le_of_deterministic_first prep query
+      (ofDeterministic_actions_length_le_one frameTM) hprep rfl htrace hstart _ hr
     intro after out ho
     change query.runBranch ⟨ready.withState (some query.q₀), stack⟩ after = some out at ho
     rw [← hentry] at ho
@@ -823,7 +786,7 @@ theorem packedPrefixQuery_runBranch {Q : Type} (tm : MultiTapeTM k Bool Q)
           (max (r + packSteps + (6 * word.length + 15)) q : ℕ) := by
       rw [← hstart, ← hp] at ho
       exact hframeBound (r := r + packSteps) (q := q) hFrameStart hqueryBound js out ho
-    have hb := abs_workTapePos_seq_le pack (framing.seq query)
+    have hb := Sequential.abs_workTapePos_le_of_deterministic_first pack (framing.seq query)
       (ofDeterministic_actions_length_le_one packTM) hpre rfl hpreLen hStarts hnext hr i
     exact hb.trans (Int.ofNat_le.mpr
       (max_le ((Nat.le_add_right _ _).trans (le_max_left _ _)) le_rfl))

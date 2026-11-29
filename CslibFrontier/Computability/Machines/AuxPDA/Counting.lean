@@ -321,6 +321,23 @@ theorem abs_workTapePos_sub_le_length (M : CountingAuxPDA k Symbol StackSym Stat
     rw [List.length_cons, Nat.cast_add, Nat.cast_one]
     exact add_le_add (ih hrest) hmove
 
+/-- A length bound on a replay increases a symmetric bound on the starting head coordinates
+by at most that length. -/
+theorem abs_workTapePos_le_of_length_le
+    {machine : CountingAuxPDA k Symbol StackSym State}
+    {cfg out : AuxPDA.Cfg k Symbol StackSym State input}
+    {r n : ℕ} {indices : List ℕ} (h : machine.runBranch cfg indices = some out)
+    (hpos : ∀ i, |cfg.tapes.workTapePos i| ≤ (r : ℤ)) (ht : indices.length ≤ n) :
+    ∀ i, |out.tapes.workTapePos i| ≤ (r + n : ℕ) := by
+  intro i
+  have hmove := machine.abs_workTapePos_sub_le_length h i
+  have htriangle := abs_add_le (out.tapes.workTapePos i - cfg.tapes.workTapePos i)
+    (cfg.tapes.workTapePos i)
+  rw [sub_add_cancel] at htriangle
+  have hi := hpos i
+  push_cast
+  omega
+
 /-- If all reachable work heads stay in fixed sets of cells, the space of every path
 from the same entry is at most the sum of the sizes of those sets. -/
 theorem space_le_of_runBranch (M : CountingAuxPDA k Symbol StackSym State)

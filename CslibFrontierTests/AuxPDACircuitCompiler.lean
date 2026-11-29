@@ -855,6 +855,7 @@ open CountingAuxPDA ComputableInSpace MultiTapeCTM.GuessMachine in
 -- The marked start has one successful trace per Dyck OR child and an all-branches clock.
 -- A valid guess pushes its child, and a fixed-width out-of-range guess rejects.
 -- Either exit leaves the packed guess at the position used by the scratch reset.
+-- Every prefix stays within a bound derived from the compiled query's visited cells.
 example :
     ∃ (k : ℕ) (Q : Type) (tm : MultiTapeTM (k + 1) Bool Q),
       let check := packedOrCheck tm (dyckQueryTapes k) (dyckPairTapes k)
@@ -874,6 +875,8 @@ example :
             (fun out => out.tapes.workTapeSymbols tapes.status == some true)).card =
           Nat.card {child : DyckEdgeGate // (dyck1Circuit dyckEdgeWord).orChild
             matchedDyckEdge.1 child}) ∧
+        (∃ radius : ℕ, ∀ indices out, machine.runBranch entry indices = some out → ∀ i,
+          |out.tapes.workTapePos i| ≤ (radius : ℤ)) ∧
         (∀ accept : Bool,
           let guess := (dyckReplayRequest accept).1.2
           ∃ tail out, machine.runBranch entry (trace guess ++ tail) = some out ∧ out.Halted ∧
@@ -895,7 +898,7 @@ example :
       (encDyckReplayRegisters (dyckParentWord, word)).length =
         (encDyckReplayRegisters (dyckParentWord, dyckReplayMarks)).length := by
     simp [encDyckReplayRegisters, encPair_apply, hlen]
-  obtain ⟨k, Q, _, tm, C, d, _, hquery⟩ :=
+  obtain ⟨k, Q, _, tm, C, d, W, hquery⟩ :=
     exists_prefixQuery_of_inSpace live bound dyckReplayAnswer_inSpace (.refl _) (by
       rintro ⟨⟨parent, word⟩, ⟨⟩⟩ ⟨rfl, hlen⟩
       have he : dyckReplayBudget ((dyckParentWord, word), ()) = bound := by
@@ -928,7 +931,7 @@ example :
     omega
   have hguessLeft : tapes.guess ≠ tapes.left :=
     fun h => hguessOutside ⟨(Fin.last k).castSucc, h.symm⟩
-  obtain ⟨hclock, hvisit, hclass, equiv, _⟩ := gateVisitCase_or_of_prefixQuery
+  obtain ⟨hclock, hvisit, hclass, ⟨equiv, _⟩, hworkspace⟩ := gateVisitCase_or_of_prefixQuery
     (input := dyckEdgeWord) tm layout e tapes rfl hsep rfl rfl hd circuit matchedDyckEdge.1 pending
     (fun _ _ => none) (fun _ => 0) (fun _ => rfl) (fun _ => rfl)
     (C * (dyckEdgeWord.length + 1) ^ d) (by
@@ -943,8 +946,77 @@ example :
         replayOrWords_binaryWord circuit matchedDyckEdge.1 guess
       rw [he] at hrun
       exact ⟨indices, hi.trans ht, hrun⟩)
-  refine ⟨⟨_, hclock, ?_⟩, ?_, ?_⟩
+  refine ⟨⟨_, hclock, ?_⟩, ?_, ?_, ?_⟩
   · exact (Nat.card_eq_finsetCard _).symm.trans (Nat.card_congr equiv.symm)
+  · let r := (frame dyckParentWord).length + 1
+    let space := W * (Nat.log2 dyckEdgeWord.length + 1) + (k + 1 + 4 - (k + 1 + 1))
+    refine ⟨_, hworkspace (r := 1) (q := r + space) ?_ ?_⟩
+    · intro i
+      let data := FreezeInput.atPos (input := dyckEdgeWord) 0
+        (tapesCfg [] ![[], dyckParentWord, [], dyckReplayMarks] ![1, 0, 0, 0] ![1, 0, 0, 0] [])
+      change |(embed e data (fun _ _ => none) (fun _ => 0)).workTapePos i| ≤ (1 : ℤ)
+      by_cases hi : i ∈ Set.range e
+      · obtain ⟨j, rfl⟩ := hi
+        rw [embed_workTapePos_embed]
+        fin_cases j <;> decide
+      · rw [embed_workTapePos_of_notMem_range _ _ _ _ hi]
+        decide
+    · intro guess hlen indices out hr i
+      let p : DyckReplayQuery := ((dyckParentWord, guess), ())
+      let ready := packedPrefixQueryReady (input := dyckEdgeWord) e dyckParentWord guess
+        (fun _ _ => none) (fun _ => 0)
+      let pre := frame (encPair encBits encBits (dyckParentWord, guess))
+      let source := InputPrefix.config pre (tm.initCfg (pre ++ dyckEdgeWord))
+      let cfg : AuxPDA.Cfg (k + 1 + 4) Bool Bool _ dyckEdgeWord :=
+        ⟨embed layout source ready.workTapes ready.workTapePos, pendingGateBits pending⟩
+      have hr' : (prefixQuery tm layout).runBranch cfg indices = some out := hr
+      obtain ⟨_, ht, h⟩ := hquery p ⟨rfl, hlen⟩
+      obtain ⟨hs, htrace⟩ := h layout ready.workTapes ready.workTapePos
+      obtain ⟨hc, _⟩ := htrace (pendingGateBits pending)
+      have hmove : |out.tapes.workTapePos i - cfg.tapes.workTapePos i| ≤ (space : ℤ) :=
+        prefixQuery_abs_workTapePos_sub_le_space tm layout hc hs hr' i
+      have hentry : |cfg.tapes.workTapePos i| ≤ (r : ℤ) := by
+        change |(embed layout source ready.workTapes ready.workTapePos).workTapePos i| ≤ _
+        by_cases hi : i ∈ Set.range layout
+        · obtain ⟨j, rfl⟩ := hi
+          rw [embed_workTapePos_embed]
+          have hsource : source.workTapePos = Fin.lastCases 1 (fun _ => 0) := by
+            dsimp only [source]
+            rw [initCfg_eq_wordsCfg, InputPrefix.config_wordsCfg _ (frame_ne_nil _)]
+          rw [hsource]
+          cases j using Fin.lastCases <;> simp [r] <;> omega
+        · have hge : k + 1 ≤ i.val := by
+            by_contra! h
+            exact hi ⟨⟨i.val, by omega⟩, Fin.ext rfl⟩
+          obtain ⟨j, he⟩ : ∃ j : Fin 4, e j = i := by
+            refine ⟨⟨i.val - (k + 1), by omega⟩, Fin.ext ?_⟩
+            change k + 1 + (i.val - (k + 1)) = i.val
+            omega
+          rw [embed_workTapePos_of_notMem_range _ _ _ _ hi, ← he]
+          obtain ⟨_, hguess, _, hscratch, _, hparent⟩ :=
+            packedPrefixQueryReady_registers (input := dyckEdgeWord) e dyckParentWord guess
+              (fun _ _ => none) (fun _ => 0)
+          have hzero : j ≠ 0 := by
+            intro h
+            rw [h] at he
+            exact hi ⟨Fin.last (k + 1), he⟩
+          fin_cases j
+          · exact (hzero rfl).elim
+          · change |ready.workTapePos (e 1)| ≤ _
+            rw [show ready.workTapePos (e 1) = 0 from hparent]
+            simp
+          · change |ready.workTapePos (e 2)| ≤ _
+            rw [show ready.workTapePos (e 2) = 0 from hscratch]
+            simp
+          · change |ready.workTapePos (e 3)| ≤ (r : ℤ)
+            have heq : ready.workTapePos (e 3) = -((frame dyckParentWord).length : ℤ) := hguess
+            rw [heq, abs_neg, abs_of_nonneg (Int.natCast_nonneg _)]
+            exact Int.ofNat_le.mpr (Nat.le_succ _)
+      have ht := abs_add_le (out.tapes.workTapePos i - cfg.tapes.workTapePos i)
+        (cfg.tapes.workTapePos i)
+      rw [sub_add_cancel] at ht
+      push_cast
+      omega
   · intro accept
     let word := (dyckReplayRequest accept).1.2
     have hlen : word.length = dyckGateCount.size := by

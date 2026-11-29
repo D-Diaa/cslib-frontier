@@ -1015,7 +1015,8 @@ theorem transferOrAnswer_runBranch (tapes : GateVisitTapes k)
 open MultiTapeTM in
 /-- Consume the buffered output of a deterministic OR-child check. The composed machine
 has a unique complete trace, and its transfer preserves the non-status tape contents,
-physical input cursor and output left by the check. -/
+physical input cursor and output left by the check. Transferring the answer enlarges the
+work-head bound of the check by at most the frame width plus three. -/
 theorem transferOrAnswer_after_runBranch {State : Type}
     (check : CountingAuxPDA k Bool Bool State)
     (hdet : ∀ cfg : AuxPDA.Cfg k Bool Bool State input, (check.actions cfg).length ≤ 1)
@@ -1030,9 +1031,9 @@ theorem transferOrAnswer_after_runBranch {State : Type}
           (child.map fun g => (finWord g).reverse))[j]?) :
     let machine := check.seq (transferOrAnswer tapes)
     let entry := Sequential.left (transferOrAnswer tapes) start
-    let trace := indices ++ (0 :: if child.isSome then 0 :: List.replicate (N.size + 1) 0
-      else [0, 0])
-    machine.HaltsWithin trace.length entry ∧ ∃ out, machine.runBranch entry trace = some out ∧
+    let suffix := 0 :: if child.isSome then 0 :: List.replicate (N.size + 1) 0 else [0, 0]
+    let trace := indices ++ suffix
+    machine.HaltsWithin trace.length entry ∧ (∃ out, machine.runBranch entry trace = some out ∧
       out.Halted ∧ out.stack = pendingGateBits (child.toList ++ pending) ∧
         out.tapes.workTapeSymbols tapes.status = some child.isSome ∧
         out.tapes.workTapePos =
@@ -1040,7 +1041,11 @@ theorem transferOrAnswer_after_runBranch {State : Type}
             (done.tapes.workTapePos tapes.left + (N.size : ℤ) + 1) else done.tapes.workTapePos) ∧
         out.tapes.inputPos = done.tapes.inputPos ∧ out.tapes.output = done.tapes.output ∧
         (∀ i, i ≠ tapes.status → out.tapes.workTapes i = done.tapes.workTapes i) ∧
-        ∀ js target, machine.runBranch entry js = some target → target.Halted → js = trace := by
+        ∀ js target, machine.runBranch entry js = some target → target.Halted → js = trace) ∧
+      ∀ {r : ℕ}, (∀ choices out, check.runBranch start choices = some out →
+        ∀ i, |out.tapes.workTapePos i| ≤ (r : ℤ)) →
+        ∀ choices out, machine.runBranch entry choices = some out →
+          ∀ i, |out.tapes.workTapePos i| ≤ (r + (N.size + 3) : ℕ) := by
   let next : AuxPDA.Cfg k Bool Bool Unit input := ⟨done.tapes.withState (some ()), done.stack⟩
   obtain ⟨out, hrun', hhalt, hstack', hflag, hheads, hinput, houtput, hwork⟩ :=
     transferOrAnswer_runBranch tapes next child pending rfl hstatus hstack hword
@@ -1053,11 +1058,25 @@ theorem transferOrAnswer_after_runBranch {State : Type}
       transferOrAnswer, seq_q₀, prepareOrAnswer, Option.elim_some] using hrun'
   have hfull := Sequential.runBranch_append check (transferOrAnswer tapes) hrun hdone htransfer
   have hh : (Sequential.right (First := State) out).Halted := Option.map_eq_none_iff.mpr hhalt
-  have hboth := seq_actions_length_le_one check (transferOrAnswer tapes)
-    hdet (transferOrAnswer_actions_length_le_one tapes)
+  let transfer := transferOrAnswer tapes
+  have htdet := transferOrAnswer_actions_length_le_one (input := input) tapes
+  have hboth := seq_actions_length_le_one check transfer hdet htdet
   refine ⟨haltsWithin_of_runBranch_of_actions_length_le_one _ hboth hfull hh,
-    _, hfull, hh, hstack', hflag, hheads, hinput, houtput, hwork, ?_⟩
-  exact fun _ _ hr ht => runBranch_unique_of_actions_length_le_one _ hboth hr hfull ht hh
+    ⟨_, hfull, hh, hstack', hflag, hheads, hinput, houtput, hwork, ?_⟩, ?_⟩
+  · exact fun _ _ hr ht => runBranch_unique_of_actions_length_le_one _ hboth hr hfull ht hh
+  · intro r hpos choices final hr
+    apply Sequential.runBranch_workTapePos check transfer start
+      (P := fun pos => ∀ i, |pos i| ≤ (r + (N.size + 3) : ℕ)) _ _ hr
+    · intro before mid hb i
+      exact (hpos before mid hb i).trans (Int.ofNat_le.mpr (Nat.le_add_right _ _))
+    · intro before mid hb hm after out' hf
+      have he := runBranch_unique_of_actions_length_le_one check hdet hb hrun hm hdone
+      rw [he, hrun, Option.some.injEq] at hb
+      subst mid
+      have hc := haltsWithin_of_runBranch_of_actions_length_le_one transfer htdet htransfer hhalt
+      have hn : after.length ≤ N.size + 3 :=
+        (hc.length_le hf).trans (by cases child <;> simp)
+      exact abs_workTapePos_le_of_length_le hf (hpos indices done hrun) hn
 
 /-- The internal states of each gate case. The OR case guesses, checks, and then dispatches
 to a transfer or a rejecting halt. -/
@@ -1147,20 +1166,21 @@ theorem gateVisitCase_or_packed_runBranch {Q : Type} (tm : MultiTapeTM k Bool Q)
       (tapesCfg [] ![[], parent, [], word] origins origins [])
     let entry := embed e (registers marks) otherTapes otherHeads
     let query := packedPrefixQuery tm layout e Bool
+    let queryStart : AuxPDA.Cfg N Bool Bool _ input :=
+      ⟨(embed e (registers guess) otherTapes otherHeads).withState (some query.q₀),
+        pendingGateBits pending⟩
     let check := packedOrCheck tm layout e
     let start : AuxPDA.Cfg N Bool Bool Unit input :=
       ⟨entry.withState (some ()), pendingGateBits pending⟩
     let continuation := check.seq (transferOrAnswer tapes)
     let machine := gateVisitCase tapes check .or
     ∀ {queryTrace result},
-      query.runBranch
-        ⟨(embed e (registers guess) otherTapes otherHeads).withState (some query.q₀),
-          pendingGateBits pending⟩ queryTrace = some result →
+      query.runBranch queryStart queryTrace = some result →
       result.Halted → result.stack = pendingGateBits pending →
       (∀ j : ℕ, result.tapes.workTapes tapes.left (result.tapes.workTapePos tapes.left + (j : ℤ)) =
         (encOption encBits
           (child.map fun g => (finWord g).reverse))[j]?) →
-      ∃ tail out, machine.runBranch (Sequential.left continuation start) (trace guess ++ tail) =
+      (∃ tail out, machine.runBranch (Sequential.left continuation start) (trace guess ++ tail) =
         some out ∧ out.Halted ∧ out.stack = pendingGateBits (child.toList ++ pending) ∧
         out.tapes.workTapeSymbols tapes.status = some child.isSome ∧
         tail.length ≤ guess.length + 2 + queryTrace.length + (gateCount.size + 3) ∧
@@ -1171,7 +1191,13 @@ theorem gateVisitCase_or_packed_runBranch {Q : Type} (tm : MultiTapeTM k Bool Q)
         out.tapes.inputPos = result.tapes.inputPos ∧ out.tapes.output = result.tapes.output ∧
         (∀ i, i ≠ tapes.status → out.tapes.workTapes i = result.tapes.workTapes i) ∧
         ∀ js target, machine.runBranch (Sequential.left continuation start) (trace guess ++ js) =
-          some target → target.Halted → js = tail := by
+          some target → target.Halted → js = tail) ∧
+      ∀ {r q : ℕ}, (∀ i, |start.tapes.workTapePos i| ≤ (r : ℤ)) →
+        (∀ js out, query.runBranch queryStart js = some out →
+          ∀ i, |out.tapes.workTapePos i| ≤ (q : ℤ)) →
+        ∀ js out, machine.runBranch (Sequential.left continuation start) (trace guess ++ js) =
+          some out → ∀ i, |out.tapes.workTapePos i| ≤
+            (max (r + (2 * guess.length + 3)) q + (gateCount.size + 3) : ℕ) := by
   dsimp only
   intro queryTrace result hquery hhalt hstack hword
   let origins : Fin 4 → ℤ := ![1, 0, 0, 0]
@@ -1250,7 +1276,7 @@ theorem gateVisitCase_or_packed_runBranch {Q : Type} (tm : MultiTapeTM k Bool Q)
   have hcheck := Sequential.runBranch_append rewind query hre rfl hquery
   have hchalt : (Sequential.right (First := RewindWorkState) result).Halted :=
     Option.map_eq_none_iff.mpr hhalt
-  obtain ⟨_, out, hout, ho, hs, hf, hheads, hinput, houtput, hwork, hu⟩ :=
+  obtain ⟨_, ⟨out, hout, ho, hs, hf, hheads, hinput, houtput, hwork, hu⟩, htailSpace⟩ :=
     transferOrAnswer_after_runBranch
     (packedOrCheck tm layout e) (packedOrCheck_actions_length_le_one tm layout e)
     tapes child pending hstatus hcheck hchalt hstack hword
@@ -1273,14 +1299,34 @@ theorem gateVisitCase_or_packed_runBranch {Q : Type} (tm : MultiTapeTM k Bool Q)
   have htailLen : tail.length ≤ guess.length + 2 + queryTrace.length + (gateCount.size + 3) := by
     simp only [tail, List.length_append]
     omega
-  refine ⟨tail, _, hall, Option.map_eq_none_iff.mpr ho, hs, hf, htailLen,
-    hheads, hinput, houtput, hwork, ?_⟩
-  intro js target hr ht
-  change ((guessWorkWord tapes.guess).seq continuation).runBranch
-    (Sequential.left continuation start) (trace guess ++ js) = some target at hr
-  rw [Sequential.runBranch_suffix _ continuation hg rfl, Option.map_eq_some_iff] at hr
-  obtain ⟨tailOut, hr, rfl⟩ := hr
-  exact hu js tailOut (hstart ▸ hr) (Option.map_eq_none_iff.mp ht)
+  refine ⟨⟨tail, _, hall, Option.map_eq_none_iff.mpr ho, hs, hf, htailLen,
+    hheads, hinput, houtput, hwork, ?_⟩, ?_⟩
+  · intro js target hr ht
+    change ((guessWorkWord tapes.guess).seq continuation).runBranch
+      (Sequential.left continuation start) (trace guess ++ js) = some target at hr
+    rw [Sequential.runBranch_suffix _ continuation hg rfl, Option.map_eq_some_iff] at hr
+    obtain ⟨tailOut, hr, rfl⟩ := hr
+    exact hu js tailOut (hstart ▸ hr) (Option.map_eq_none_iff.mp ht)
+  · intro r q hentryPos hqueryPos js target hr i
+    have hguessLen : (trace guess).length ≤ guess.length + 1 := (length_trace guess).le
+    have hafterGuess := abs_workTapePos_le_of_length_le hg hentryPos hguessLen
+    have hcheckPos (choices result) (h : (packedOrCheck tm layout e).runBranch
+        (Sequential.left query (Sequential.start rewind guessed)) choices = some result) :
+        ∀ i, |result.tapes.workTapePos i| ≤ (max (r + (2 * guess.length + 3)) q : ℕ) := by
+      have hrecover (idx result) (hrun : query.runBranch
+          (Sequential.start query (⟨ready.withState (none : Option RewindWorkState), start.stack⟩ :
+            AuxPDA.Cfg N Bool Bool _ input)) idx = some result) :
+          ∀ i, |result.tapes.workTapePos i| ≤ (q : ℤ) := hqueryPos idx result hrun
+      have hb := Sequential.abs_workTapePos_le_of_deterministic_first rewind query
+        (rewindAuxWorkWord_actions_length_le_one (e 3)) hre rfl hrevLen hafterGuess hrecover h
+      intro i
+      convert hb i using 1
+      omega
+    change ((guessWorkWord tapes.guess).seq continuation).runBranch
+      (Sequential.left continuation start) (trace guess ++ js) = some target at hr
+    rw [Sequential.runBranch_suffix _ continuation hg rfl, Option.map_eq_some_iff] at hr
+    obtain ⟨tailOut, hr, rfl⟩ := hr
+    exact htailSpace hcheckPos js tailOut (hstart ▸ hr) i
 
 open MultiTapeCTM.GuessMachine in
 private theorem orVisitSuccessEquiv {State : Type} {count fuel : ℕ}
@@ -1372,7 +1418,9 @@ Every fixed-width word has one complete continuation, with the decoded OR child 
 on success and the pending stack preserved on failure. The clock adds the costs of
 guessing, rewinding, packing, framing and transferring the answer. Every completed
 trace starts with the occurrence trace of one fixed-width word. The successful traces
-are in bijection with the OR children and each trace pushes its corresponding child. -/
+are in bijection with the OR children and each trace pushes its corresponding child.
+Every occurrence prefix stays within the query's work-head bound enlarged by the linear
+cost of preparation and transfer. -/
 theorem gateVisitCase_or_of_prefixQuery {Q : Type} (tm : MultiTapeTM (k + 1) Bool Q)
     (layout : Fin (k + 1 + 1) ↪ Fin N) (e : Fin 4 ↪ Fin N) (tapes : GateVisitTapes N)
     (hshared : e 0 = layout (Fin.last (k + 1)))
@@ -1399,6 +1447,11 @@ theorem gateVisitCase_or_of_prefixQuery {Q : Type} (tm : MultiTapeTM (k + 1) Boo
           indices = some ⟨embed layout done ready.workTapes ready.workTapePos,
             pendingGateBits pending⟩) :
     let parentWord := finWord parent
+    let queryEntry (guess : List Bool) : AuxPDA.Cfg N Bool Bool _ input :=
+      let pre := frame (encPair encBits encBits (parentWord, guess))
+      let ready := packedPrefixQueryReady (input := input) e parentWord guess otherTapes otherHeads
+      ⟨embed layout (InputPrefix.config pre (tm.initCfg (pre ++ input)))
+        ready.workTapes ready.workTapePos, pendingGateBits pending⟩
     let reply (guess : List Bool) :=
       let pre := frame (encPair encBits encBits (parentWord, guess))
       let ready := packedPrefixQueryReady (input := input) e parentWord guess otherTapes otherHeads
@@ -1435,12 +1488,24 @@ theorem gateVisitCase_or_of_prefixQuery {Q : Type} (tm : MultiTapeTM (k + 1) Boo
       let successes := (machine.branches (31 * count.size + 47 + queryClock) entry).filter
         fun indices => (machine.runBranch entry indices).any
           (fun out => out.tapes.workTapeSymbols tapes.status == some true)
-      ∃ branches : {child : Fin count // C.orChild parent child} ≃ ↥successes,
+      (∃ branches : {child : Fin count // C.orChild parent child} ≃ ↥successes,
         ∀ child, ∃ tail out, (branches child).val =
           trace (finWord child.val) ++ tail ∧
           machine.runBranch entry (branches child).val = some out ∧
-          out.stack = pendingGateBits (child.val :: pending) := by
+          out.stack = pendingGateBits (child.val :: pending)) ∧
+      ∀ {r q : ℕ}, (∀ i, |start.tapes.workTapePos i| ≤ (r : ℤ)) →
+        (∀ guess, guess.length = count.size → ∀ js out,
+          (prefixQuery tm layout).runBranch (queryEntry guess) js = some out →
+          ∀ i, |out.tapes.workTapePos i| ≤ (q : ℤ)) →
+        ∀ js out, machine.runBranch entry js = some out → ∀ i,
+          |out.tapes.workTapePos i| ≤
+            (max (r + (28 * count.size + 41)) q + (count.size + 3) : ℕ) := by
   let parentWord := finWord parent
+  let queryEntry (guess : List Bool) : AuxPDA.Cfg N Bool Bool _ input :=
+    let pre := frame (encPair encBits encBits (parentWord, guess))
+    let ready := packedPrefixQueryReady (input := input) e parentWord guess otherTapes otherHeads
+    ⟨embed layout (InputPrefix.config pre (tm.initCfg (pre ++ input)))
+      ready.workTapes ready.workTapePos, pendingGateBits pending⟩
   let reply (guess : List Bool) :=
     let pre := frame (encPair encBits encBits (parentWord, guess))
     let ready := packedPrefixQueryReady (input := input) e parentWord guess otherTapes otherHeads
@@ -1469,8 +1534,14 @@ theorem gateVisitCase_or_of_prefixQuery {Q : Type} (tm : MultiTapeTM (k + 1) Boo
             (count.size + 1 : ℕ) else (reply guess).workTapePos) ∧
         out.tapes.inputPos = 0 ∧ out.tapes.output = [] ∧
         (∀ i, i ≠ tapes.status → out.tapes.workTapes i = (reply guess).workTapes i) ∧
-        ∀ js target, machine.runBranch entry (trace guess ++ js) = some target →
-          target.Halted → js = tail := by
+        (∀ js target, machine.runBranch entry (trace guess ++ js) = some target →
+          target.Halted → js = tail) ∧
+        ∀ {r q : ℕ}, (∀ i, |start.tapes.workTapePos i| ≤ (r : ℤ)) →
+          (∀ js out, (prefixQuery tm layout).runBranch (queryEntry guess) js = some out →
+            ∀ i, |out.tapes.workTapePos i| ≤ (q : ℤ)) →
+          ∀ js out, machine.runBranch entry (trace guess ++ js) = some out → ∀ i,
+            |out.tapes.workTapePos i| ≤
+            (max (r + (28 * count.size + 41)) q + (count.size + 3) : ℕ) := by
     let child := C.replayOrChild parent guess
     let answer := encOption encBits (C.replayOrFrame parent guess)
     let pre := frame (encPair encBits encBits (parentWord, guess))
@@ -1480,7 +1551,7 @@ theorem gateVisitCase_or_of_prefixQuery {Q : Type} (tm : MultiTapeTM (k + 1) Boo
     let done := embed layout (InputPrefix.config pre answerCfg) ready.workTapes ready.workTapePos
     obtain ⟨indices, hindices, hrun⟩ := hquery guess hlen
     have hhalt : done.Halted := (InputPrefix.config_halted_iff pre answerCfg).mpr rfl
-    obtain ⟨hc, ⟨_, ⟨checked, hcheck, hh, htapes, hp, hs, hpos, hout⟩, _⟩, _⟩ :=
+    obtain ⟨hc, ⟨_, ⟨checked, hcheck, hh, htapes, hp, hs, hpos, hout⟩, _⟩, hpackedSpace⟩ :=
       packedPrefixQuery_runBranch (input := input) tm layout e hshared hsep parentWord guess
         otherTapes otherHeads hblank hhead (pendingGateBits pending) hrun hhalt
     have hword (j : ℕ) : checked.tapes.workTapes tapes.left
@@ -1496,7 +1567,7 @@ theorem gateVisitCase_or_of_prefixQuery {Q : Type} (tm : MultiTapeTM (k + 1) Boo
       congrArg (encOption encBits) (C.replayOrFrame_eq_map_child parent guess)
     simp only [ha] at hword
     have hm : marks.length = guess.length := by simp [marks, hlen]
-    obtain ⟨tail, out, hr, ho, hs', hf, ht, hfheads, hfpos, hfout, hfwork, hu⟩ :=
+    obtain ⟨⟨tail, out, hr, ho, hs', hf, ht, hfheads, hfpos, hfout, hfwork, hu⟩, hspace⟩ :=
       gateVisitCase_or_packed_runBranch
       tm layout e tapes hguess hstatus parentWord marks guess hm child pending
       otherTapes otherHeads hcheck hh hs hword
@@ -1513,9 +1584,23 @@ theorem gateVisitCase_or_of_prefixQuery {Q : Type} (tm : MultiTapeTM (k + 1) Boo
     have hzero : done.inputPos = 0 := congrArg Cfg.inputPos hphysical
     have hnil : done.output = [] := congrArg Cfg.output hphysical
     refine ⟨tail, out, hr, ho, hs', hf, htail, ?_, hfpos.trans (hpos.trans hzero),
-      hfout.trans (hout.trans hnil), fun i hi => (hfwork i hi).trans (congrFun htapes i), hu⟩
-    rw [hfheads, hp, hleftPos, zero_add]
-    rfl
+      hfout.trans (hout.trans hnil), fun i hi => (hfwork i hi).trans (congrFun htapes i), hu, ?_⟩
+    · rw [hfheads, hp, hleftPos, zero_add]
+      rfl
+    · intro r q hstart hquerySpace js result hexec i
+      have he : (encPair encBits encBits (parentWord, guess)).length = 3 * count.size + 1 := by
+        rw [length_encPair, encBits_apply, encBits_apply, hparent, hlen]
+        omega
+      have hb := hspace hstart (hpackedSpace hstart hquerySpace) js result hexec i
+      have hshift : (frame parentWord).length = 2 * count.size + 1 := by
+        rw [length_frame, hparent]
+      rw [he, hshift, hlen, hparent] at hb
+      have hclock : r + (6 * count.size + 15 +
+          (2 * count.size + 1 + 1 + (2 * count.size + 1 + 2))) +
+          (6 * (3 * count.size + 1) + 15) = r + (28 * count.size + 41) := by omega
+      rw [hclock, max_eq_right (le_trans (by omega : r + (2 * count.size + 3) ≤
+        r + (28 * count.size + 41)) (le_max_left _ _))] at hb
+      exact hb
   have hp : start.tapes.workTapePos tapes.guess = 0 := by
     rw [hguess]
     change (embed e data otherTapes otherHeads).workTapePos (e 3) = 0
@@ -1538,7 +1623,7 @@ theorem gateVisitCase_or_of_prefixQuery {Q : Type} (tm : MultiTapeTM (k + 1) Boo
     have hclock := gateVisitCase_or_haltsWithin tapes check
       (packedOrCheck_actions_length_le_one tm layout e) start count.size fuel rfl hmarked hend
       (fun word hlen => by
-        obtain ⟨tail, out, hr, hh, _, _, htail, _, _, _, _, _⟩ := hvisit word hlen
+        obtain ⟨tail, out, hr, hh, _, _, htail, _, _, _, _, _, _⟩ := hvisit word hlen
         exact ⟨tail, out, htail, hr, hh⟩)
     exact hclock.mono (by dsimp only [fuel]; omega)
   have heach (guess : List Bool) (hlen : guess.length = count.size) :
@@ -1548,7 +1633,7 @@ theorem gateVisitCase_or_of_prefixQuery {Q : Type} (tm : MultiTapeTM (k + 1) Boo
         out.tapes.workTapeSymbols tapes.status = some child.isSome ∧
         ∀ js target, machine.runBranch entry (trace guess ++ js) = some target →
           target.Halted → js = tail := by
-    obtain ⟨tail, out, hr, hh, hs, hf, _, _, _, _, _, hu⟩ := hvisit guess hlen
+    obtain ⟨tail, out, hr, hh, hs, hf, _, _, _, _, _, hu, _⟩ := hvisit guess hlen
     exact ⟨tail, out, hr, hh, hs, hf, hu⟩
   have hclass {indices out} (hr : machine.runBranch entry indices = some out)
       (ho : out.Halted) :
@@ -1578,17 +1663,37 @@ theorem gateVisitCase_or_of_prefixQuery {Q : Type} (tm : MultiTapeTM (k + 1) Boo
     obtain ⟨guess, hlen, rfl⟩ := (guessWorkWord_mem_branches tapes.guess start count.size
       rfl hmarked hend before).mp ((mem_branches_iff _ _ _ _).mpr
         ⟨hguessClock.length_le hbefore, mid, hbefore, hmid⟩)
-    obtain ⟨tail, final', hr', _, hs, hf, _, hheads, hpos, hout, hwork, hu⟩ := hvisit guess hlen
+    obtain ⟨tail, final', hr', _, hs, hf, _, hheads, hpos, hout, hwork, hu, _⟩ :=
+      hvisit guess hlen
     have he := hu after out hr ho
     subst after
     rw [hr', Option.some.injEq] at hr
     exact ⟨guess, tail, hlen, rfl, hr ▸ hs, hr ▸ hf, hr ▸ hheads, hr ▸ hpos, hr ▸ hout,
       hr ▸ hwork⟩
-  refine ⟨hclock, heach, fun _ _ => hclass, ?_⟩
-  apply orVisitSuccessEquiv machine entry tapes.status C parent pending hclock heach
-  intro indices out hr hh
-  obtain ⟨guess, tail, hlen, htrace, _, hf, _, _, _, _⟩ := hclass hr hh
-  exact ⟨guess, tail, hlen, htrace, hf⟩
+  refine ⟨hclock, heach, fun _ _ => hclass, ?_, ?_⟩
+  · apply orVisitSuccessEquiv machine entry tapes.status C parent pending hclock heach
+    intro indices out hr hh
+    obtain ⟨guess, tail, hlen, htrace, _, hf, _, _, _, _⟩ := hclass hr hh
+    exact ⟨guess, tail, hlen, htrace, hf⟩
+  · intro r q hstart hquerySpace js result hr
+    let guesser := guessWorkWord (StackSym := Bool) tapes.guess
+    let continuation := check.seq (transferOrAnswer tapes)
+    have hg := guessWorkWord_haltsWithin tapes.guess start count.size rfl hmarked hend
+    apply Sequential.runBranch_workTapePos guesser continuation start
+      (P := fun pos => ∀ i, |pos i| ≤
+        (max (r + (28 * count.size + 41)) q + (count.size + 3) : ℕ)) _ _ hr
+    · intro js mid h i
+      have hb := abs_workTapePos_le_of_length_le h hstart (hg.length_le h) i
+      have he : r + (count.size + 1) ≤ r + (28 * count.size + 41) := by omega
+      exact hb.trans (Int.ofNat_le.mpr
+        (he.trans ((le_max_left _ _).trans (Nat.le_add_right _ _))))
+    · intro before mid hb hh after final hf
+      obtain ⟨guess, hlen, rfl⟩ := (guessWorkWord_mem_branches tapes.guess start count.size
+        rfl hmarked hend before).mp ((mem_branches_iff _ _ _ _).mpr
+          ⟨hg.length_le hb, mid, hb, hh⟩)
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hpos⟩ := hvisit guess hlen
+      exact hpos hstart (hquerySpace guess hlen) after _
+        (Sequential.runBranch_append guesser continuation hb hh hf)
 
 /-- A deterministic inspection and case selection prepend the same trace to each
 complete branch of the case. The case receives the full decoded tapes and stack. -/
