@@ -9,7 +9,7 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Ge
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Neighborhood
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Points
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Star
-import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalSectors
+import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalFaces
 import CslibFrontier.Computability.Complexity.Problems.Graph.ClosedPassages.Loop
 import Mathlib.Tactic.FinCases
 
@@ -188,6 +188,34 @@ example : ∃ comp : loopGraph.Dart → Set ℂ,
     .refl (by decide)
   have hn := (horbit _ _ hc).mp he
   exact Bool.false_ne_true (congrArg Prod.snd (hn.eq_of_left rfl))
+
+-- The two face orbits exhaust the actual complement components of the triangle.
+example : Nat.card {C : Set ℂ | ∃ z ∉ loopDrawing.support,
+    connectedComponentIn loopDrawing.supportᶜ z = C} = 2 := by
+  have hconn : loopGraph.induced.Preconnected := by
+    intro a b
+    have ha : a.val = 7 := by simpa using a.property
+    have hb : b.val = 7 := by simpa using b.property
+    have h : a = b := Subtype.ext (ha.trans hb.symm)
+    subst b
+    exact .refl a
+  obtain ⟨f, _⟩ := loop_embedding.exists_face_equiv_complement loop_realizes (by decide) hconn
+    (by decide)
+  let orbit : loopGraph.Dart → loopRotation.Face := Quotient.mk _
+  have hfix : ∀ d, loopRotation.faceNext d = d := by decide
+  have hinj : Function.Injective orbit := by
+    intro a b h
+    have hs : loopRotation.faceNext.SameCycle a b := Quotient.exact h
+    exact hs.eq_of_left (hfix a)
+  have hsurj : Function.Surjective orbit := fun q =>
+    Quotient.inductionOn q (fun d => ⟨d, rfl⟩)
+  rw [Nat.card_congr ((Equiv.ofBijective orbit ⟨hinj, hsurj⟩).trans f).symm,
+    Nat.card_eq_fintype_card]
+  decide
+
+-- Isolated declared points, including repeats, leave one region.
+example : IsPathConnected (PolygonalDrawing.points [7, 7, 100]).supportᶜ :=
+  PolygonalDrawing.isPathConnected_compl_support_of_edges_eq_nil rfl
 
 -- A bridge's one incident germ at each endpoint realizes its singleton rotations.
 private theorem bridge_realizes : (PolygonalDrawing.star 1).Realizes (starRotation 1) where
