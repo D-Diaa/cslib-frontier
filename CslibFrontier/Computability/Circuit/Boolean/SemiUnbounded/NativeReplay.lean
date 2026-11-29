@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.ProofTreeReplay
+public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.GateAnswer
 public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.CompilerParametersSpace
 public import CslibFrontier.Computability.Machines.AuxPDA.StackTransfer
 public import CslibFrontier.Computability.Machines.AuxPDA.PrefixQuery
@@ -454,6 +455,92 @@ theorem gateVisitKind_of_encoding {G : Type} (tapes : GateVisitTapes k)
   | leaf b => rfl
   | and inputs => cases inputs <;> rfl
   | or => rfl
+
+open MultiTapeTM in
+/-- Read a buffered inspection answer on the controller's selected tag and child tapes. -/
+noncomputable def decodeGateAnswerAux (e : Fin 7 ↪ Fin k) :
+    CountingAuxPDA k Bool Bool GateAnswerDecoderState :=
+  ofMultiTapeCTM (MultiTapeCTM.ofDeterministic
+    ((decodeGateAnswer (Function.Embedding.refl (Fin 7))).extendTapes e))
+
+open MultiTapeTM in
+/-- The decoder sets the controller's local view and delivers both child payloads with heads
+at their first cells. It preserves unselected tapes, the stack, and the physical input cursor.
+Only the seven selected work heads need to start at cell zero. -/
+theorem decodeGateAnswerAux_runBranch (tapes : GateVisitTapes k) (e : Fin 7 ↪ Fin k)
+    (htag : ∀ i : Fin 3, tapes.tagBits i = e ((i.castAdd 2).castAdd 2))
+    (hleft : tapes.left = e 3) (hright : tapes.right = e 4)
+    (kind : GateKind (List Bool)) (pos : Fin (input.length + 2)) (ws : Fin 7 → List Bool)
+    (tapeCells : Fin k → ℤ → Option Bool) (heads : Fin k → ℤ) (stack output : List Bool)
+    (hsource : ws 5 = encGateKind encBits kind) (hscratch : ws 6 = [])
+    (hblank : ∀ i : Fin 5, ws (i.castAdd 2) = []) :
+    let idTapes := Function.Embedding.refl (Fin 7)
+    let tm := (decodeGateAnswer idTapes).extendTapes e
+    let M := decodeGateAnswerAux e
+    let start := embed e (wordsCfgAt input pos (some M.q₀) ws output) tapeCells heads
+    let done := embed e (wordsCfgAt input pos (none : Option GateAnswerDecoderState)
+      (decodedGateAnswerWords idTapes kind ws) output) tapeCells heads
+    let time := 30 * (encGateKind encBits kind).length + 80
+    (MultiTapeNTM.RunPath.ofDeterministic tm start time).space ≤
+      30 * (encGateKind encBits kind).length + 130 + (k - 7) ∧
+      M.HaltsWithin time ⟨start, stack⟩ ∧
+      (∃! trace, trace.length ≤ time ∧ M.runBranch ⟨start, stack⟩ trace = some ⟨done, stack⟩) ∧
+      gateVisitKind tapes done.inputSymbol done.workTapeSymbols stack.head? =
+        kind.map (fun _ => ()) ∧
+      done.workTapes tapes.left = tapeOfList (gateAnswerWord (.inr true) kind) ∧
+      done.workTapes tapes.right = tapeOfList (gateAnswerWord (.inr false) kind) := by
+  let idTapes := Function.Embedding.refl (Fin 7)
+  let localTM := decodeGateAnswer idTapes
+  let tm := localTM.extendTapes e
+  let M := decodeGateAnswerAux e
+  let before := wordsCfgAt input pos (some localTM.q₀) ws output
+  let after := wordsCfgAt input pos (none : Option GateAnswerDecoderState)
+    (decodedGateAnswerWords idTapes kind ws) output
+  let start := embed e before tapeCells heads
+  let done := embed e after tapeCells heads
+  let time := 30 * (encGateKind encBits kind).length + 80
+  have hm : M.q₀ = localTM.q₀ := by
+    simp [M, localTM, idTapes, decodeGateAnswerAux, ofMultiTapeCTM,
+      MultiTapeCTM.ofDeterministic, MultiTapeTM.extendTapes, MultiTapeTM.adapt]
+  have h := transformsWordsAt_decodeGateAnswer idTapes kind input pos.val ws hsource hscratch hblank
+  obtain ⟨p', _, _, hrun, ⟨_, hp', rfl, rfl⟩, hspace⟩ :=
+    h input pos ws output ⟨rfl, rfl, rfl⟩
+  have hp : p' = pos := Fin.ext hp'
+  rw [hp, List.append_nil] at hrun
+  have he : tm.runFrom start time = done := by
+    dsimp only [tm, start, done]
+    rw [← embedHom_apply localTM, runFrom_map, embedHom_apply,
+      show localTM.runFrom before time = after from hrun]
+  have hh : (tm.runFrom start time).Halted := by rw [he]; rfl
+  have hc := (ofMultiTapeCTM_haltsWithin_iff (MultiTapeCTM.ofDeterministic tm) time start stack).mpr
+    ((MultiTapeCTM.haltsWithin_ofDeterministic_iff tm time start).mpr hh)
+  have htrace := existsUnique_runBranch_ofDeterministic tm
+    (⟨start, stack⟩ : AuxPDA.Cfg k Bool Bool _ input) time hh
+  rw [he] at htrace
+  dsimp only
+  change (MultiTapeNTM.RunPath.ofDeterministic tm
+    (embed e (wordsCfgAt input pos (some M.q₀) ws output) tapeCells heads) time).space ≤ _ ∧ _
+  rw [hm]
+  refine ⟨(space_embed_le localTM e before tapeCells heads time).trans ?_, hc, htrace,
+    ?_, ?_, ?_⟩
+  · exact Nat.add_le_add_right hspace _
+  · apply gateVisitKind_of_encoding tapes encBits kind
+    intro i
+    rw [htag, embed_workTapeSymbols_embed]
+    change tapeOfList
+      (decodedGateAnswerWords idTapes kind ws (idTapes ((i.castAdd 2).castAdd 2))) 0 = _
+    rw [decodedGateAnswerWords_destination idTapes, tapeOfList_zero]
+    have hi : gateAnswerPartAt (i.castAdd 2) = .inl i := by fin_cases i <;> rfl
+    rw [hi, gateAnswerWord]
+    cases (encGateKind encBits kind)[i.val]? <;> rfl
+  · rw [hleft, embed_workTapes_embed]
+    change tapeOfList (decodedGateAnswerWords idTapes kind ws (idTapes ((3 : Fin 5).castAdd 2))) = _
+    rw [decodedGateAnswerWords_destination idTapes]
+    rfl
+  · rw [hright, embed_workTapes_embed]
+    change tapeOfList (decodedGateAnswerWords idTapes kind ws (idTapes ((4 : Fin 5).castAdd 2))) = _
+    rw [decodedGateAnswerWords_destination idTapes]
+    rfl
 
 /-- Finish a leaf case, leaving the stack in place and setting the rejection flag if false. -/
 def finishGateLeaf (tapes : GateVisitTapes k) (truth : Bool) : CountingAuxPDA k Bool Bool Unit where

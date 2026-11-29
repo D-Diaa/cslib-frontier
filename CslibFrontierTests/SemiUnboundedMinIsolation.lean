@@ -614,4 +614,55 @@ example :
       (fun out => (out.stack, out.tapes.workTapeSymbols preparedVisitTapes.status)) =
       some (pendingGateBits (N := 3) [2, 0], some false) := rfl
 
+open Turing Turing.MultiTapeTM in
+private def answerTapes : GateVisitTapes 8 where
+  frame := 5
+  left := 3
+  right := 4
+  guess := 6
+  status := 6
+  tagBits := Fin.castAdd 5
+
+-- The two different payloads start on the correct work heads after decoding a binary answer.
+open Turing Turing.MultiTapeTM Turing.CountingAuxPDA in
+example :
+    let kind := GateKind.and (.binary [true, false] [false, true])
+    let ws := Function.update (fun _ => []) (5 : Fin 7) (encGateKind encBits kind)
+    let e : Fin 7 ↪ Fin 8 := Fin.castSuccEmb
+    let machine := decodeGateAnswerAux e
+    let start := embed e (wordsCfgAt [true] 0 (some machine.q₀) ws [])
+      (fun _ _ => some true) (fun _ => 3)
+    ∃ trace out, machine.runBranch ⟨start, [true, false]⟩ trace = some out ∧
+      out.Halted ∧ out.stack = [true, false] ∧ out.tapes.inputPos = 0 ∧
+      gateVisitKind answerTapes out.tapes.inputSymbol out.tapes.workTapeSymbols
+        out.stack.head? = .and (.binary () ()) ∧
+      out.tapes.workTapePos answerTapes.left = 0 ∧
+      out.tapes.workTapePos answerTapes.right = 0 ∧
+      out.tapes.workTapes answerTapes.left = tapeOfList [true, false] ∧
+      out.tapes.workTapes answerTapes.right = tapeOfList [false, true] ∧
+      out.tapes.workTapePos (Fin.last 7) = 3 ∧
+      out.tapes.workTapeSymbols (Fin.last 7) = some true := by
+  let kind := GateKind.and (.binary [true, false] [false, true])
+  let ws := Function.update (fun _ => []) (5 : Fin 7) (encGateKind encBits kind)
+  let e : Fin 7 ↪ Fin 8 := Fin.castSuccEmb
+  have hblank (i : Fin 5) : ws (i.castAdd 2) = [] := by
+    refine Function.update_of_ne (fun hi => ?_) _ _
+    have hv := congrArg Fin.val hi
+    change i.val = 5 at hv
+    omega
+  obtain ⟨_, _, ⟨indices, ⟨_, hrun⟩, _⟩, htag, hleft, hright⟩ :=
+    decodeGateAnswerAux_runBranch (input := [true]) answerTapes e (fun i => Fin.ext rfl)
+      rfl rfl kind 0 ws (fun _ _ => some true) (fun _ => 3) [true, false] []
+      (Function.update_self ..) rfl hblank
+  have hout : Fin.last 7 ∉ Set.range e := by
+    rintro ⟨i, hi⟩
+    exact (Nat.ne_of_lt i.isLt) (congrArg Fin.val hi)
+  refine ⟨indices, _, hrun, rfl, rfl, rfl, htag, ?_, ?_, hleft, hright, ?_, ?_⟩
+  · rw [show answerTapes.left = e 3 from rfl, embed_workTapePos_embed]
+    rfl
+  · rw [show answerTapes.right = e 4 from rfl, embed_workTapePos_embed]
+    rfl
+  · rw [embed_workTapePos_of_notMem_range _ _ _ _ hout]
+  · rw [Cfg.workTapeSymbols, embed_workTapes_of_notMem_range _ _ _ _ hout]
+
 end CslibFrontierTests.SemiUnboundedMinIsolation
