@@ -12,6 +12,8 @@ public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.Compiler
 public import CslibFrontier.Computability.Machines.AuxPDA.StackTransfer
 public import CslibFrontier.Computability.Machines.AuxPDA.Sequential
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.InputPrefix
+public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.OutputToTape
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Bit
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitList
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
@@ -35,6 +37,53 @@ namespace Cslib.Circuits.Boolean.LayeredSemiUnboundedCircuit
 open _root_.Turing _root_.Turing.CountingAuxPDA
 
 variable {N k : ℕ} {input : List Bool}
+
+open MultiTapeTM in
+/-- Run a deterministic gate query on framed registers followed by the original input.
+The registers are prepared on the prefix tape. The answer is written to a separate work tape. -/
+noncomputable def replayQuery {Q : Type} (tm : MultiTapeTM k Bool Q) :
+    CountingAuxPDA (k + 1 + 1) Bool Bool (InputPrefix.Control Q) :=
+  ofMultiTapeCTM (MultiTapeCTM.ofDeterministic (InputPrefix.machine tm).outputToTape)
+
+open MultiTapeTM in
+/-- The query has one complete native trace under its doubled clock. Its answer is buffered
+on the work tape, and the pending proof-tree stack is retained. -/
+theorem existsUnique_runReplayQuery {Q : Type} (tm : MultiTapeTM k Bool Q)
+    (pre : List Bool) (cfg : Cfg k Bool Q (pre ++ input)) (stack : List Bool)
+    {t : ℕ} (ht : tm.HaltsAt cfg t) :
+    ∃! indices : List ℕ, indices.length ≤ 2 * t ∧
+      (replayQuery tm).runBranch ⟨outCfg (InputPrefix.config pre cfg), stack⟩ indices =
+        some ⟨outCfg (InputPrefix.config pre (tm.runFrom cfg t)), stack⟩ := by
+  let query := InputPrefix.machine tm
+  have hrun : query.outputToTape.runFrom (outCfg (InputPrefix.config pre cfg)) (2 * t) =
+      outCfg (InputPrefix.config pre (tm.runFrom cfg t)) := by
+    rw [← outCfgHom_apply query, runFrom_map, outCfgHom_apply, InputPrefix.runFrom_config]
+  have hhalt : (query.outputToTape.runFrom (outCfg (InputPrefix.config pre cfg))
+      (2 * t)).Halted := by
+    rw [hrun]
+    exact (InputPrefix.config_halted_iff pre _).mpr ht.halted
+  simpa only [hrun, replayQuery, query] using
+    (CountingAuxPDA.existsUnique_runBranch_ofDeterministic query.outputToTape
+      (⟨outCfg (InputPrefix.config pre cfg), stack⟩ : AuxPDA.Cfg _ Bool Bool _ input) _ hhalt)
+
+open MultiTapeTM in
+/-- The deterministic routine underlying a replay query adds only the stored prefix, the
+buffered answer and the boundary cells to the source workspace. -/
+theorem replayQuery_space_le {Q : Type} (tm : MultiTapeTM k Bool Q)
+    (pre : List Bool) (cfg : Cfg k Bool Q (pre ++ input)) (t : ℕ) :
+    (MultiTapeNTM.RunPath.ofDeterministic (InputPrefix.machine tm).outputToTape
+      (outCfg (InputPrefix.config pre cfg)) (2 * t)).space ≤
+      (MultiTapeNTM.RunPath.ofDeterministic tm cfg t).space +
+        (pre.length + 2) + ((tm.runFrom cfg t).output.length + 1) := by
+  let query := InputPrefix.machine tm
+  let path := MultiTapeNTM.RunPath.ofDeterministic query (InputPrefix.config pre cfg) (2 * t)
+  have hspace := space_map_outCfgHom_le query path
+  rw [MultiTapeNTM.RunPath.map_ofDeterministic] at hspace
+  have houtput : path.last.output = (tm.runFrom cfg t).output := by
+    change (query.runFrom (InputPrefix.config pre cfg) (2 * t)).output = _
+    rw [InputPrefix.runFrom_config, InputPrefix.config_output]
+  rw [houtput] at hspace
+  exact hspace.trans (Nat.add_le_add_right (InputPrefix.space_runPath_le tm pre cfg t) _)
 
 /-- Read the marked interval holding a gate frame. The native guess and pop write every cell
 of the interval. The default bit only makes this word reader total on arbitrary tapes. -/
