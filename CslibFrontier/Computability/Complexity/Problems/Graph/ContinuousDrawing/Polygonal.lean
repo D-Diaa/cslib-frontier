@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Erik Demaine. All rights reserved.
+Copyright (c) 2026 Erik Demaine, OpenAI. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Erik Demaine
+Authors: Erik Demaine, OpenAI
 -/
 
 module
@@ -57,19 +57,6 @@ private theorem attach_germ {D : ContinuousDrawing G} (cuts : D.DiskCuts)
       (Route.endpoint_prepend _ _ true).trans (ends e).2
     simp [PolygonalDrawing.germ, attach, Dart.vertex, hf]
 
-private theorem eval_attach_cases {D : ContinuousDrawing G} (p : Fin G.edges.length → Route)
-    (e : Fin G.edges.length) (i : Fin ((attach (D := D) p).route e).segments) (t : ℝ) :
-    (∃ j : Fin (p e).segments, ((attach (D := D) p).route e).eval i t = (p e).eval j t) ∨
-    (((attach (D := D) p).route e).eval i t =
-        AffineMap.lineMap (D.vertex (G.edgeEndpoint e false)) (p e).start t ∧
-      ((attach (D := D) p).route e).position i t = t) ∨
-    (((attach (D := D) p).route e).eval i t =
-        AffineMap.lineMap (p e).finish (D.vertex (G.edgeEndpoint e true)) t ∧
-      ((attach (D := D) p).route e).position i t = ((p e).segments : ℝ) + 1 + t) := by
-  rcases Route.attach_eval_cases _ (p e) _ i t with ⟨j, hj, _⟩ | h
-  · exact Or.inl ⟨j, hj⟩
-  · exact Or.inr h
-
 private theorem eval_in_middle_or_radial {D : ContinuousDrawing G} (cuts : D.DiskCuts)
     (p : Fin G.edges.length → Route)
     (ends : ∀ e, (p e).start = cuts.innerContact (e, false) ∧
@@ -78,16 +65,16 @@ private theorem eval_in_middle_or_radial {D : ContinuousDrawing G} (cuts : D.Dis
     {t : ℝ} (ht : t ∈ Icc 0 1) :
     let z := ((attach (D := D) p).route e).eval i t
     z ∈ (p e).support ∨ ∃ b : Bool, z ∈ cuts.innerSegment (e, b) := by
-  rcases eval_attach_cases p e i t with ⟨j, hj⟩ | ⟨he, _⟩ | ⟨he, _⟩
-  · exact Or.inl (((p e).mem_support_iff _).mpr ⟨j, t, ht, hj.symm⟩)
-  · refine Or.inr ⟨false, ?_⟩
-    rw [show ((attach (D := D) p).route e).eval i t = _ from he, (ends e).1]
-    exact lineMap_mem_segment ℝ _ _ ht
-  · refine Or.inr ⟨true, ?_⟩
-    rw [show ((attach (D := D) p).route e).eval i t = _ from he, (ends e).2]
-    change _ ∈ segment ℝ (D.vertex (G.edgeEndpoint e true)) (cuts.innerContact (e, true))
-    rw [segment_symm ℝ]
-    exact lineMap_mem_segment ℝ _ _ ht
+  have hz := ((attach (D := D) p).route e).at_mem_support i ht
+  change _ ∈ (((p e).prepend (D.vertex (G.edgeEndpoint e false))).append
+    (D.vertex (G.edgeEndpoint e true))).support at hz
+  rw [Route.support_attach, (ends e).1, (ends e).2] at hz
+  rcases hz with (hm | hs) | hf
+  · exact .inl hm
+  · exact .inr ⟨false, hs⟩
+  · exact .inr ⟨true, by
+      change _ ∈ segment ℝ (D.vertex (G.edgeEndpoint e true)) (cuts.innerContact (e, true))
+      rwa [segment_symm ℝ]⟩
 
 open RotationSystem in
 private theorem radial_vertex_eq {D : ContinuousDrawing G} (cuts : D.DiskCuts)
@@ -114,7 +101,8 @@ private theorem attach_vertex_contacts {D : ContinuousDrawing G} (cuts : D.DiskC
   have param : ∀ b : Bool, D.vertex v ∈ cuts.innerSegment (e, b) →
       Dart.vertex (e, b) = v :=
     fun b => radial_vertex_eq cuts hG (e, b) hv
-  rcases eval_attach_cases p e i t with ⟨j, hj⟩ | ⟨hz, hp⟩ | ⟨hz, hp⟩
+  rcases Route.attach_eval_cases (D.vertex (G.edgeEndpoint e false)) (p e)
+    (D.vertex (G.edgeEndpoint e true)) i t with ⟨j, hj, _⟩ | ⟨hz, hp⟩ | ⟨hz, hp⟩
   · exact (avoid e v hv (((p e).mem_support_iff _).mpr ⟨j, t, ht, hj.symm.trans he⟩)).elim
   · rw [(ends e).1] at hz
     have hv' := param false ((hz.symm.trans he) ▸ lineMap_mem_segment ℝ _ _ ht)
@@ -122,6 +110,7 @@ private theorem attach_vertex_contacts {D : ContinuousDrawing G} (cuts : D.DiskC
     have ht0 : t = 0 := (AffineMap.lineMap_injective ℝ hne) (by
       rw [AffineMap.lineMap_apply_zero]
       exact (hz.symm.trans he).trans (congrArg D.vertex hv').symm)
+    change ((attach (D := D) p).route e).position i t = t at hp
     exact ⟨false, by rw [Route.AtEnd, hp, ht0]; rfl, hv'⟩
   · rw [(ends e).2] at hz
     have hline : D.vertex v ∈ segment ℝ (cuts.innerContact (e, true))
@@ -134,6 +123,7 @@ private theorem attach_vertex_contacts {D : ContinuousDrawing G} (cuts : D.DiskC
     have ht1 : t = 1 := (AffineMap.lineMap_injective ℝ hne) (by
       rw [AffineMap.lineMap_apply_one]
       exact (hz.symm.trans he).trans (congrArg D.vertex hv').symm)
+    change ((attach (D := D) p).route e).position i t = ((p e).segments : ℝ) + 1 + t at hp
     refine ⟨true, ?_, hv'⟩
     rw [Route.AtEnd, hp, ht1]
     change ((p e).segments : ℝ) + 1 + 1 =

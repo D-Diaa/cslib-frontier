@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Erik Demaine. All rights reserved.
+Copyright (c) 2026 Erik Demaine, OpenAI. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Erik Demaine
+Authors: Erik Demaine, OpenAI
 -/
 
 module
@@ -508,16 +508,11 @@ private theorem extendMiddle_mem (cuts : D.DiskCuts) (p : Fin G.edges.length →
     (e : Fin G.edges.length) {z : ℂ} (hz : z ∈ (extendMiddle cuts p e).support) :
     z ∈ (p e).support ∨ ∃ b : Bool,
       z ∈ segment ℝ (cuts.innerContact (e, b)) (cuts.contact (e, b)) := by
-  obtain ⟨i, t, ht, he⟩ := ((extendMiddle cuts p e).mem_support_iff z).mp hz
-  rcases Route.attach_eval_cases (cuts.innerContact (e, false)) (p e)
-    (cuts.innerContact (e, true)) i t with ⟨j, hj, _⟩ | ⟨hs, _⟩ | ⟨hf, _⟩
-  · exact Or.inl (((p e).mem_support_iff _).mpr ⟨j, t, ht, hj.symm.trans he⟩)
-  · refine Or.inr ⟨false, ?_⟩
-    rw [← (ends e).1, ← (hs.symm.trans he)]
-    exact lineMap_mem_segment ℝ _ _ ht
-  · refine Or.inr ⟨true, ?_⟩
-    rw [segment_symm ℝ, ← (ends e).2, ← (hf.symm.trans he)]
-    exact lineMap_mem_segment ℝ _ _ ht
+  rw [extendMiddle, Route.support_attach, (ends e).1, (ends e).2] at hz
+  rcases hz with (hm | hs) | hf
+  · exact .inl hm
+  · exact .inr ⟨false, hs⟩
+  · exact .inr ⟨true, by rwa [segment_symm ℝ]⟩
 
 /-- Each edge admits a simple middle route between its inner contacts. The supports
 are disjoint, avoid the open quarter-radius vertex disks, and meet the protected radial segments
