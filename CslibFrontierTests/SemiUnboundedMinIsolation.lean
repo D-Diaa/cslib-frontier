@@ -306,6 +306,12 @@ example : decodeReplayChoice 5 [true, false, false] = some 4 := rfl
 example : decodeReplayChoice 5 [true, false, true] = none := rfl
 example : decodeReplayChoice 5 [false, false] = none := rfl
 
+-- A valid OR edge reverses the whole word, including the padding of the child ID.
+example : exCircuit.replayOrFrame 6 [false, false, true, true] =
+    some [true, true, false, false] := rfl
+example : exCircuit.replayOrFrame 6 [false, false, false, true] = none := rfl
+example : exCircuit.replayOrFrame 6 [true, false, false, true] = none := rfl
+
 -- A binary AND pushes right then left, so the left child is the top frame.
 example :
     exCircuit.replayStackVisit none (pendingGateBits (N := 9) [3, 4]) =
