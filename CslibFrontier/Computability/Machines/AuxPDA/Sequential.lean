@@ -262,14 +262,23 @@ theorem runBranch_right (cfg : AuxPDA.Cfg k Symbol StackSym Second input) (indic
     simp only [runBranch_cons, step_right first second]
     cases second.step? cfg i <;> simp [ih]
 
+/-- Once the first phase has halted along a trace, the remaining occurrences replay
+exactly in the second phase. -/
+theorem runBranch_suffix {cfg middle : AuxPDA.Cfg k Symbol StackSym First input}
+    {before : List ℕ} (hfirst : first.runBranch cfg before = some middle)
+    (hhalt : middle.Halted) (after : List ℕ) :
+    (first.seq second).runBranch (left second cfg) (before ++ after) =
+      (second.runBranch (start second middle) after).map right := by
+  rw [CountingAuxPDA.runBranch_append, runBranch_left first second hfirst, Option.bind_some,
+    left_halted second middle hhalt, runBranch_right]
+
 /-- Concatenating the phase traces runs both phases with no added occurrence at handoff. -/
 theorem runBranch_append {cfg middle : AuxPDA.Cfg k Symbol StackSym First input}
     {final : AuxPDA.Cfg k Symbol StackSym Second input} {before after : List ℕ}
     (hfirst : first.runBranch cfg before = some middle) (hhalt : middle.Halted)
     (hsecond : second.runBranch (start second middle) after = some final) :
     (first.seq second).runBranch (left second cfg) (before ++ after) = some (right final) := by
-  rw [CountingAuxPDA.runBranch_append, runBranch_left first second hfirst, Option.bind_some,
-    left_halted second middle hhalt, runBranch_right first second, hsecond, Option.map_some]
+  rw [runBranch_suffix first second hfirst hhalt after, hsecond, Option.map_some]
 
 private theorem right_injective :
     Function.Injective (right (k := k) (Symbol := Symbol) (StackSym := StackSym)
