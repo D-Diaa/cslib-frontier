@@ -65,9 +65,9 @@ example : ∃ q : ℝ, 0 < q ∧ q < 1 ∧
 -- Two exact binary answers are paired at the original exponent power.
 example : ∃ q : ℝ, 0 < q ∧ q < 1 ∧
     ComputesWithErrorInPowerExpTime (fun _ : Bool => (7, 7))
-      encBool (encPair encNat encNat) (1 / 3) (fun _ => 0) q := by
+      encBool (encProd encNat encNat) (1 / 3) (fun _ => 0) q := by
   obtain ⟨q, hq, hq', h⟩ := seededNatSolver (ε := 1 / 3) (by norm_num)
-  let encOutput := encPair encNat encNat
+  let encOutput := encProd encNat encNat
   have hid : ComputableInPolyTime (id : ℕ × ℕ → ℕ × ℕ) encOutput encOutput :=
     ComputableInPolyTime.id'
   have hpair := h.combine_polyTime hq.le h hid
