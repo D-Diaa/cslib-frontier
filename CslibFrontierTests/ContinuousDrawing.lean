@@ -341,7 +341,7 @@ example : ∃ (cuts : loopDrawing.DiskCuts) (a b : ℂ),
   have hKvertex (v : ℕ) (_ : v ∈ oneLoop.vertices) : loopDrawing.vertex v ∉ K := by
     change (1 : ℂ) ∉ K
     norm_num [K]
-  obtain ⟨cuts, E, W, ρ, hscale, _, hKW, _, hmatch, _, _, hanchors⟩ :=
+  obtain ⟨cuts, E, W, ρ, hscale, _, hKW, _, hmatch, _, _, _, hanchors⟩ :=
     loopDrawing_embedding.exists_diskCuts_preserving_frontiers hdecl zero_lt_one hK hKvertex
   let x (side : Bool) : ℂ := if side then 2 else 0
   let p (side : Bool) : Path (loopDrawing.vertex 0) (x side) := Path.segment _ _
@@ -477,7 +477,7 @@ example : ∃ cuts : loopDrawing.DiskCuts, (∀ v ∈ oneLoop.vertices, cuts.rad
   have hKvertex (v : ℕ) (_ : v ∈ oneLoop.vertices) : loopDrawing.vertex v ∉ K := by
     change (1 : ℂ) ∉ K
     norm_num [K]
-  obtain ⟨cuts, e, W, _, hscale, _, hKW, hsupport, hcomponents, hfrontiers, _, _⟩ :=
+  obtain ⟨cuts, e, W, _, hscale, _, hKW, hsupport, hcomponents, hfrontiers, _, _, _⟩ :=
     loopDrawing_embedding.exists_diskCuts_preserving_frontiers hdecl
       (show (0 : ℝ) < 1 / 100 by norm_num) hK hKvertex
   have hsmall v hv := (hscale v hv).1.trans_le (hscale v hv).2
@@ -827,10 +827,10 @@ example :
   let x := 1 + a
   let y := 1 - a
   let U := Metric.ball (1 : ℂ) (1 / 2)
-  let K : Set ℂ := {x, y}
+  let K : Set ℂ := {x, y} ∪ Metric.sphere (1 : ℂ) (1 / 2)
   have hxIm : x.im = 1 / 4 := by simp [x, a, Complex.add_im, Complex.mul_im]
   have hyIm : y.im = -(1 / 4) := by simp [y, a, Complex.sub_im, Complex.mul_im]
-  have hd : Disjoint drawing.support K := by
+  have hd : Disjoint drawing.support ({x, y} : Set ℂ) := by
     apply Set.disjoint_left.mpr
     rintro z hz (rfl | rfl)
     · linarith [drawing_support_im hz]
@@ -851,14 +851,23 @@ example :
       norm_num [drawing, Metric.mem_sphere, dist_eq_norm, ← Complex.ofReal_natCast,
         ← Complex.ofReal_one, ← Complex.ofReal_sub]
   have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
-  obtain ⟨cuts, _, hcut, hj⟩ := drawing_embedding.exists_diskCuts_preserving_ball_joins hdecl
-    ((Set.finite_singleton y).insert x).isClosed hd (by norm_num) (ε := 1 / 8) (by norm_num)
-    hboundary
-  have hxK : x ∈ K := Or.inl rfl
-  have hyK : y ∈ K := Or.inr rfl
-  refine ⟨cuts, ⟨hx, fun hm => Set.disjoint_left.mp hcut hm hxK⟩,
-    ⟨hy, fun hm => Set.disjoint_left.mp hcut hm hyK⟩, fun h => ?_⟩
-  have hjoin := (hj x ⟨hxK, hx⟩ y ⟨hyK, hy⟩).mpr h
+  have hK : IsClosed K := ((Set.finite_singleton y).insert x).isClosed.union Metric.isClosed_sphere
+  have hKvertex (v : ℕ) (hv : v ∈ twoEdges.vertices) : drawing.vertex v ∉ K := fun hm =>
+    hm.elim (Set.disjoint_left.mp hd (Or.inl ⟨v, hv, rfl⟩)) (hboundary v hv)
+  obtain ⟨cuts, _, W, _, _, _, hKW, hsupport, _, _, _, hj, _⟩ :=
+    drawing_embedding.exists_diskCuts_preserving_frontiers hdecl (ε := 1 / 8) (by norm_num)
+      hK hKvertex
+  have hxW : x ∈ W := hKW (Or.inl (Or.inl rfl))
+  have hyW : y ∈ W := hKW (Or.inl (Or.inr rfl))
+  have hxD : x ∉ drawing.support := fun hm => Set.disjoint_left.mp hd hm (Or.inl rfl)
+  have hyD : y ∉ drawing.support := fun hm => Set.disjoint_left.mp hd hm (Or.inr rfl)
+  have hcut {z : ℂ} (hz : z ∈ W) (hzD : z ∉ drawing.support) : z ∉ cuts.support := by
+    intro hm
+    have hmem : z ∈ cuts.support ∩ W := ⟨hm, hz⟩
+    rw [← hsupport] at hmem
+    exact hzD hmem.1
+  refine ⟨cuts, ⟨hx, hcut hxW hxD⟩, ⟨hy, hcut hyW hyD⟩, fun h => ?_⟩
+  have hjoin := (hj 1 (1 / 2) subset_union_right x ⟨hxW, hx⟩ hxD y ⟨hyW, hy⟩ hyD).mpr h
   obtain ⟨z, ⟨t, rfl⟩, hz⟩ := (isPreconnected_range hjoin.somePath.continuous).intermediate_value
     (⟨1, hjoin.somePath.target⟩ : y ∈ range hjoin.somePath)
     (⟨0, hjoin.somePath.source⟩ : x ∈ range hjoin.somePath)

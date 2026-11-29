@@ -286,6 +286,36 @@ theorem joinedIn_compl_union_iff_of_homotopy_homeomorph {A B K : Set ℂ}
   exact joinedIn_compl_iff_of_homotopy_homeomorph (hA.union hK) (hB.union hK)
     (he'.homeoOfEquivCompactToT2) ⟨g, hg⟩ hg0 (fun _ => rfl) (havoid haK ha) (havoid hbK hb)
 
+private theorem joinedIn_ball_sdiff_iff {A : Set ℂ} {c x y : ℂ} {R : ℝ}
+    (hx : x ∈ Metric.ball c R) :
+    JoinedIn (Metric.ball c R \ A) x y ↔ JoinedIn (A ∪ Metric.sphere c R)ᶜ x y := by
+  refine ⟨fun h => h.mono (fun z hz hm => ?_), fun h => ⟨h.somePath, fun t => ?_⟩⟩
+  · rcases hm with hm | hm
+    · exact hz.2 hm
+    · exact (Metric.mem_ball.mp hz.1).ne (Metric.mem_sphere.mp hm)
+  refine ⟨Metric.mem_ball.mpr (lt_of_not_ge fun ht => ?_), fun ht => h.somePath_mem t (Or.inl ht)⟩
+  have hp := isPreconnected_range h.somePath.continuous
+  obtain ⟨z, ⟨s, rfl⟩, hz⟩ := hp.intermediate_value
+    (⟨0, h.somePath.source⟩ : x ∈ range h.somePath) (mem_range_self t)
+    (continuous_id.dist continuous_const).continuousOn ⟨(Metric.mem_ball.mp hx).le, ht⟩
+  exact h.somePath_mem s (Or.inr (Metric.mem_sphere.mpr hz))
+
+/-- If the support moves without crossing or changing the boundary sphere,
+the homotopy also preserves complement joins within the ball. -/
+theorem joinedIn_ball_sdiff_iff_of_homotopy_homeomorph {A B : Set ℂ}
+    (hA : IsCompact A) (hB : IsCompact B) (E : ↥A ≃ₜ ↥B) (F : C(unitInterval × ↥A, ℂ))
+    (h0 : ∀ z : ↥A, F (0, z) = z) (h1 : ∀ z : ↥A, F (1, z) = (E z).val)
+    {c a b : ℂ} {R : ℝ}
+    (hfixed : ∀ t (z : ↥A), F (t, z) = z ∨ z.val ∉ sphere c R ∧ F (t, z) ∉ sphere c R)
+    (ha : a ∈ ball c R) (hb : b ∈ ball c R)
+    (haF : ∀ p, F p ≠ a) (hbF : ∀ p, F p ≠ b) :
+    JoinedIn (ball c R \ A) a b ↔ JoinedIn (ball c R \ B) a b := by
+  have hs {z : ℂ} (hz : z ∈ ball c R) : z ∉ sphere c R :=
+    fun hm => (mem_ball.mp hz).ne (mem_sphere.mp hm)
+  exact (joinedIn_ball_sdiff_iff ha).trans
+    ((joinedIn_compl_union_iff_of_homotopy_homeomorph hA hB (isCompact_sphere c R)
+      E F h0 h1 hfixed (hs ha) (hs hb) haF hbF).trans (joinedIn_ball_sdiff_iff ha).symm)
+
 /-- A compact contractible subset of the complex plane has path-connected complement. -/
 theorem isPathConnected_compl_of_compact_contractible {A : Set ℂ}
     (hA : IsCompact A) [ContractibleSpace ↥A] : IsPathConnected Aᶜ := by

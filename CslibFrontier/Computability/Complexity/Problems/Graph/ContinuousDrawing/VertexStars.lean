@@ -488,7 +488,9 @@ theorem DiskCuts.exists_exterior_complement_point (cuts : D.DiskCuts) (h : D.IsE
 original and cut supports and the frontiers of matched complementary components
 agree near a prescribed closed set missing the vertices. A cut-complement point
 in a deformation disk can reach its boundary within that closed disk. The boundary
-point lies in the corresponding original component. -/
+point lies in the corresponding original component. The same cuts preserve joins
+inside balls whose spheres are protected, for complementary points in the common
+neighborhood. -/
 theorem IsEmbedding.exists_diskCuts_preserving_frontiers (h : D.IsEmbedding)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
     {ε : ℝ} (hε : 0 < ε)
@@ -504,6 +506,9 @@ theorem IsEmbedding.exists_diskCuts_preserving_frontiers (h : D.IsEmbedding)
       (∀ C, ∃ z ∉ D.support, z ∉ cuts.support ∧
         connectedComponentIn D.supportᶜ z = C.val ∧
         connectedComponentIn cuts.supportᶜ z = (e C).val) ∧
+      (∀ (c : ℂ) (R : ℝ), sphere c R ⊆ K →
+        ∀ x ∈ W ∩ ball c R, x ∉ D.support → ∀ y ∈ W ∩ ball c R, y ∉ D.support →
+          (JoinedIn (ball c R \ D.support) x y ↔ JoinedIn (ball c R \ cuts.support) x y)) ∧
       ∀ v ∈ G.vertices, ∀ x ∈ closedBall (D.vertex v) (ρ v), x ∉ cuts.support →
         ∃ y ∈ sphere (D.vertex v) (ρ v), ∃ hy : y ∉ D.support,
           JoinedIn (cuts.supportᶜ ∩ closedBall (D.vertex v) (ρ v)) x y ∧
@@ -595,11 +600,11 @@ theorem IsEmbedding.exists_diskCuts_preserving_frontiers (h : D.IsEmbedding)
       (fun v => hcutStar v v.property) hx
     have hy' : exterior y := fun v hv => hy ⟨v, hv⟩
     exact ⟨y, ⟨fun hm => hj.target_mem ((hshared hy').mp hm), hy'⟩, hj⟩
+  have hav {z : ℂ} (hz : z ∈ S) (p : unitInterval × ↥D.support) : F p ≠ z :=
+    fun he => hz.1 ((houtside hz.2 he) ▸ p.2.property)
   have hj (x : ℂ) (hx : x ∈ S) (y : ℂ) (hy : y ∈ S) :
-      JoinedIn D.supportᶜ x y ↔ JoinedIn cuts.supportᶜ x y := by
-    have hav {z : ℂ} (hz : z ∈ S) (p : unitInterval × ↥D.support) : F p ≠ z :=
-      fun he => hz.1 ((houtside hz.2 he) ▸ p.2.property)
-    exact joinedIn_compl_iff_of_homotopy_homeomorph
+      JoinedIn D.supportᶜ x y ↔ JoinedIn cuts.supportᶜ x y :=
+    joinedIn_compl_iff_of_homotopy_homeomorph
       D.isCompact_support cuts.isCompact_support E F h0 h1 (hav hx) (hav hy)
   obtain ⟨e, he, hmatch⟩ := IsOpen.exists_componentEquiv_of_shared_points
     D.isCompact_support.isClosed.isOpen_compl cuts.isCompact_support.isClosed.isOpen_compl
@@ -633,12 +638,23 @@ theorem IsEmbedding.exists_diskCuts_preserving_frontiers (h : D.IsEmbedding)
         exact ⟨fun h => (hC h hm).elim, fun h => (hC' h ((hshared (hWext hz)).mp hm)).elim⟩
       · exact hmatch C z ⟨hm, hWext hz⟩
     · simp only [mem_inter_iff, hz, and_false]
-  refine ⟨cuts, e, W, ρ, hsmall, hopenW, hKW, hsupport, hcomponents, ?_, fun C => ?_, ?_⟩
+  refine ⟨cuts, e, W, ρ, hsmall, hopenW, hKW, hsupport, hcomponents, ?_, fun C => ?_, ?_, ?_⟩
   · intro C
     rw [← frontier_inter_open_inter (s := C.val) hopenW,
       ← frontier_inter_open_inter (s := (e C).val) hopenW, hcomponents C]
   · obtain ⟨z, hz, hD, hC⟩ := he C
     exact ⟨z, hsD hz, hsC hz, hD, hC⟩
+  · intro c R hsphere x hx hxD y hy hyD
+    have havoid (v : ℕ) (hv : v ∈ G.vertices) {z : ℂ} (hz : z ∈ U v) : z ∉ sphere c R :=
+      fun hm => Set.disjoint_left.mp (hclear v hv) (hsub v (ball_subset_closedBall hz)) (hsphere hm)
+    have hfixed (t : unitInterval) (z : ↥D.support) :
+        F (t, z) = z ∨ z.val ∉ sphere c R ∧ F (t, z) ∉ sphere c R := by
+      rcases hloc t z with he | ⟨v, hv, hz, hto⟩
+      · exact Or.inl he
+      · exact Or.inr ⟨havoid v hv hz, havoid v hv hto⟩
+    exact joinedIn_ball_sdiff_iff_of_homotopy_homeomorph D.isCompact_support
+      cuts.isCompact_support E F h0 h1 hfixed hx.2 hy.2
+      (hav ⟨hxD, hWext hx.1⟩) (hav ⟨hyD, hWext hy.1⟩)
   · intro v hv x hx hxcut
     obtain ⟨B, hB, hBconn, hBsub, hcover⟩ := hcutStar v hv
     obtain ⟨y, hy, hpath⟩ := exists_joinedIn_sphere_of_local_cover
@@ -672,7 +688,7 @@ theorem IsEmbedding.exists_diskCuts_complementEquiv (h : D.IsEmbedding)
       ∀ C, ∃ z ∉ D.support, z ∉ cuts.support ∧
         connectedComponentIn D.supportᶜ z = C.val ∧
         connectedComponentIn cuts.supportᶜ z = (e C).val := by
-  obtain ⟨cuts, e, _, _, hsmall, _, _, _, _, _, hcommon, _⟩ :=
+  obtain ⟨cuts, e, _, _, hsmall, _, _, _, _, _, hcommon, _, _⟩ :=
     h.exists_diskCuts_preserving_frontiers hG hε isClosed_empty (fun _ _ => notMem_empty _)
   exact ⟨cuts, e, fun v hv => (hsmall v hv).1.trans_le (hsmall v hv).2, hcommon⟩
 
