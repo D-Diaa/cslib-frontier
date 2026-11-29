@@ -7,6 +7,7 @@ Authors: Erik Demaine
 -- upstream: candidate
 
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.FaceSamples
+import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Star
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalSupport
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.IntervalOrder
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Star
@@ -370,3 +371,60 @@ example : ∃ P : twoEdges.PolygonalDrawing, P.IsEmbedding ∧ P.vertex = drawin
   obtain ⟨P, hP, hv, hdisj⟩ := drawing_embedding.exists_polygonal_embedding_avoiding hdecl hK havoid
   rw [← P.toContinuousDrawing_support] at hdisj
   exact ⟨P, hP, hv, p, fun t ht => Set.disjoint_left.mp hdisj ht (mem_range_self t)⟩
+
+-- The corner at the shared vertex of the two edges has both boundary sides.
+example :
+    let a : twoEdges.Dart := (⟨0, by decide⟩, true)
+    let b : twoEdges.Dart := (⟨1, by decide⟩, false)
+    ∃ (P : twoEdges.PolygonalDrawing) (_ : P.IsEmbedding) (face : Set ℂ),
+      P.IsSegmentSideComponent (P.segmentEnd a).1 1 face ∧
+      P.IsSegmentSideComponent (P.segmentEnd b).1 1 face := by
+  let a : twoEdges.Dart := (⟨0, by decide⟩, true)
+  let b : twoEdges.Dart := (⟨1, by decide⟩, false)
+  have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
+  obtain ⟨cuts⟩ := drawing_embedding.exists_diskCuts hdecl
+  obtain ⟨r, _, hR⟩ := cuts.exists_rotation drawing_embedding hdecl
+  have heq : a.vertex = b.vertex := by decide
+  have hne : a ≠ b := by decide
+  have hnot : r.rotate a ≠ a := fun h =>
+    hne (((r.sameCycle_iff a b).mpr heq).eq_of_left h)
+  have hcases : ∀ d : twoEdges.Dart, d.vertex = a.vertex → d = a ∨ d = b := by decide
+  have hrot : r.rotate a = b := (hcases (r.rotate a) (r.vertex_rotate a)).resolve_left hnot
+  obtain ⟨sample, _, hsides⟩ := cuts.exists_vertex_sector_samples drawing_embedding hdecl hR
+  obtain ⟨P, hP, hv, hg, _, hlocal⟩ :=
+    cuts.exists_polygonal_embedding drawing_embedding hdecl isClosed_empty disjoint_bot_right
+  obtain ⟨hleft, hright⟩ := hsides hP hv (cuts.direction_eq_of_germ_eq hg) hlocal a
+  rw [hrot] at hleft
+  exact ⟨P, hP, connectedComponentIn P.supportᶜ (sample a), hright, hleft⟩
+
+open Graph.RotationSystem in
+-- The opposite ends of a polygonal bridge have distinct samples in the same cut face.
+example : ∃ (cuts : (Graph.PolygonalDrawing.star 1).toContinuousDrawing.DiskCuts) (z w : ℂ),
+    z ≠ w ∧ z ∉ cuts.support ∧ w ∉ cuts.support ∧
+    connectedComponentIn cuts.supportᶜ z = connectedComponentIn cuts.supportᶜ w := by
+  let hP := Graph.PolygonalDrawing.star_isEmbedding 1
+  let r := hP.rotation
+  let a := starDartEquiv 1 (0, false)
+  let hdecl := starGraph_endpoints_declared 1
+  obtain ⟨cuts, sample, _, _, hs, horbit⟩ :=
+    hP.exists_diskCuts_with_face_samples hP.realizes_rotation hdecl
+  have hsingle : ∀ d e : (starGraph 1).Dart, e.vertex = d.vertex → e = d := by decide
+  have hrotate (d : (starGraph 1).Dart) : r.rotate d = d :=
+    hsingle d (r.rotate d) (r.vertex_rotate d)
+  have hstep : r.faceNext a = a.reverse := by
+    change r.rotate.symm a.reverse = a.reverse
+    apply r.rotate.injective
+    rw [Equiv.apply_symm_apply, hrotate]
+  have hcycle : r.faceNext.SameCycle a a.reverse := by
+    rw [← hstep]
+    exact Equiv.Perm.sameCycle_apply_right.mpr .rfl
+  refine ⟨cuts, sample a, sample a.reverse, ?_, (hs a).2, (hs a.reverse).2,
+    (horbit a a.reverse (sameComponent_reverse hdecl a)).mpr hcycle⟩
+  have hin (d : (starGraph 1).Dart) :
+      sample d ∈ Metric.closedBall ((Graph.PolygonalDrawing.star 1).vertex d.vertex)
+        (cuts.radius d.vertex) :=
+    Metric.closedBall_subset_closedBall (by linarith [cuts.radius_pos _ (vertex_mem hdecl d)])
+      (Metric.ball_subset_closedBall (hs d).1)
+  intro he
+  exact Set.disjoint_left.mp (cuts.disks_disjoint _ (vertex_mem hdecl a)
+    _ (vertex_mem hdecl a.reverse) (by decide)) (hin a) (he.symm ▸ hin a.reverse)

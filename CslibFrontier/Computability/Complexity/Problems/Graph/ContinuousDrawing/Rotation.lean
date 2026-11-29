@@ -37,15 +37,28 @@ variable {G : Graph} {D : ContinuousDrawing G}
       (sbtw (cuts.direction c) (cuts.direction b) (cuts.direction a) ↔
         b ∈ r.rotationInterval a c)
 
+/-- A positive multiple of the disk contact vector has the same direction. -/
+theorem direction_eq_of_germ_eq (cuts : D.DiskCuts) {P : PolygonalDrawing G}
+    (hg : ∀ d, P.germ d = (1 / 4 : ℝ) • (cuts.contact d - D.vertex d.vertex))
+    (d : G.Dart) : P.direction d = cuts.direction d := by
+  rw [PolygonalDrawing.direction, hg, direction, Complex.real_smul,
+    Complex.arg_ofReal_mul (by norm_num : (0 : ℝ) < 1 / 4)]
+
+/-- A contact along a positive fraction of an outgoing segment has its direction. -/
+theorem direction_eq_of_contact_eq {P : PolygonalDrawing G} (cuts : P.toContinuousDrawing.DiskCuts)
+    (hc : ∀ d : G.Dart, ∃ u ∈ Set.Ioo (0 : ℝ) 1, cuts.contact d = P.vertex d.vertex + u • P.germ d)
+    (d : G.Dart) : P.direction d = cuts.direction d := by
+  obtain ⟨u, hu, he⟩ := hc d
+  rw [direction, PolygonalDrawing.toContinuousDrawing_vertex, he, add_sub_cancel_left,
+    PolygonalDrawing.direction, Complex.real_smul, Complex.arg_ofReal_mul hu.1]
+
 /-- A polygonal embedding with the protected radial germs realizes exactly the
 rotations with the clockwise order of the disk contacts. -/
 theorem clockwiseOrder_iff_realizes_of_germ_eq (cuts : D.DiskCuts) {P : PolygonalDrawing G}
     (hP : P.IsEmbedding) {r : RotationSystem G}
     (hg : ∀ d, P.germ d = (1 / 4 : ℝ) • (cuts.contact d - D.vertex d.vertex)) :
     cuts.ClockwiseOrder r ↔ P.Realizes r := by
-  have hdir (d : G.Dart) : P.direction d = cuts.direction d := by
-    rw [PolygonalDrawing.direction, hg, direction, Complex.real_smul,
-      Complex.arg_ofReal_mul (by norm_num : (0 : ℝ) < 1 / 4)]
+  have hdir := cuts.direction_eq_of_germ_eq hg
   refine ⟨fun hclock => ⟨hP.germ_ne_zero, hP.directions_injective, ?_⟩, fun hR => ?_⟩
   · simpa only [ClockwiseOrder, hdir] using hclock
   · simpa only [ClockwiseOrder, hdir] using hR.clockwise
@@ -74,13 +87,9 @@ theorem numericalGenusZero_iff_exists_continuous_diskCuts {G : Graph} (r : Rotat
   · intro h
     obtain ⟨P, hP, hR⟩ := r.exists_polygonalDrawing hG h
     obtain ⟨cuts, hcontact, _⟩ := hP.exists_diskCuts_along_germs hG
-    have hdir (d : G.Dart) : cuts.direction d = P.direction d := by
-      obtain ⟨u, hu, he⟩ := hcontact d
-      rw [ContinuousDrawing.DiskCuts.direction, PolygonalDrawing.toContinuousDrawing_vertex,
-        he, add_sub_cancel_left, PolygonalDrawing.direction, Complex.real_smul,
-        Complex.arg_ofReal_mul hu.1]
     exact ⟨P.toContinuousDrawing, hP.toContinuousDrawing, cuts, by
-      simpa only [ContinuousDrawing.DiskCuts.ClockwiseOrder, hdir] using hR.clockwise⟩
+      simpa only [ContinuousDrawing.DiskCuts.ClockwiseOrder,
+        cuts.direction_eq_of_contact_eq hcontact] using hR.clockwise⟩
   · rintro ⟨D, hD, cuts, hclock⟩
     obtain ⟨s, hs, hsclock⟩ := cuts.exists_rotation hD hG
     have hrot : r.rotate = s.rotate := by

@@ -7,13 +7,13 @@ Authors: Erik Demaine
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Germs
 public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalSupport
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Realization.Basic
-import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Germs
+public import CslibFrontier.Foundations.Geometry.Polygonal.CircleGaps
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Neighborhood
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Certificate
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Realization.Sectors
-import CslibFrontier.Foundations.Geometry.Polygonal.CircleGaps
 import CslibFrontier.Foundations.Geometry.Polygonal.Germs
 import CslibFrontier.Foundations.Geometry.Polygonal.RouteInterior
 import Mathlib.Analysis.SpecialFunctions.Complex.Arg
@@ -451,45 +451,64 @@ private theorem Realizes.exists_empty_sector_of_inverse_rotate {r : RotationSyst
     have hen : e ≠ next := fun he => sbtw_irrefl_right (he ▸ hbetween)
     exact hR.not_sbtw_inverse_rotate d e heq hed hen hbetween
 
-/-- The sector between an incoming dart's reversal and the successor selected by the
-rotation carries the same complement component. A leaf uses a full open turn. -/
+/-- A realized rotation bounds a small open sector in the complement at each dart.
+A leaf uses the full turn with its outgoing ray removed. -/
+theorem IsEmbedding.exists_open_vertex_sector (hD : D.IsEmbedding)
+    {r : RotationSystem G} (hR : D.Realizes r) (d : G.Dart) (hv : d.vertex ∈ G.vertices) :
+    ∃ R > 0, ∃ α β : ℝ, α < β ∧ D.direction d = α ∧ D.direction (r.rotate.symm d) = β ∧
+      ∀ ρ ∈ Ioo 0 R, ∀ θ ∈ Ioo α β, circlePoint (D.vertex d.vertex) ρ θ ∉ D.support := by
+  obtain ⟨α, β, hab, ha, hb, hgap⟩ := hR.exists_empty_sector_of_inverse_rotate d
+  obtain ⟨R, hRpos, hlocal⟩ := direction_of_local_vertex_support hD d.vertex hv
+  let z := D.vertex d.vertex
+  refine ⟨R, hRpos, α, β, hab, ha, hb, fun ρ hρ θ hθ => ?_⟩
+  intro hs
+  have hdist : dist (circlePoint z ρ θ) z = ρ := circlePoint_mem_sphere z hρ.1.le θ
+  have hne : circlePoint z ρ θ ≠ z := by
+    intro he
+    rw [he, dist_self] at hdist
+    exact hρ.1.ne hdist
+  obtain ⟨e, he, hangle⟩ := hlocal _ (hdist.trans_lt hρ.2) hs hne
+  exact hgap θ hθ e he ((arg_circlePoint_sub z hρ.1 θ).symm.trans hangle)
+
+/-- A sample in an empty open sector at a vertex gives the component immediately to
+the left of its lower boundary dart and to the right of its upper boundary dart. -/
+theorem IsEmbedding.vertex_sector_side_components (hD : D.IsEmbedding)
+    (a b : G.Dart) (hv : b.vertex = a.vertex) {R α β : ℝ}
+    (hR : 0 < R) (hab : α < β) (ha : D.direction a = α) (hb : D.direction b = β)
+    (havoid : ∀ ρ ∈ Ioo 0 R, ∀ θ ∈ Ioo α β, circlePoint (D.vertex a.vertex) ρ θ ∉ D.support)
+    {ρ θ : ℝ} (hρ : ρ ∈ Ioo 0 R) (hθ : θ ∈ Ioo α β) :
+    let face := connectedComponentIn D.supportᶜ (circlePoint (D.vertex a.vertex) ρ θ)
+    D.IsSegmentSideComponent (D.segmentEnd a).1 (if a.2 then -1 else 1) face ∧
+      D.IsSegmentSideComponent (D.segmentEnd b).1 (if b.2 then 1 else -1) face := by
+  obtain ⟨face, hface⟩ :=
+    exists_component_of_avoiding_circle_points D.support (D.vertex a.vertex) hR hab havoid
+  dsimp only
+  rw [(hface ρ hρ θ hθ).2]
+  have ha' : ((rayEndVector D.segmentStart D.segmentFinish (D.segmentEnd a)).arg : Real.Angle) =
+      (α : Real.Angle) := by simpa only [D.segmentEnd_vector, direction] using ha
+  have hb' : ((rayEndVector D.segmentStart D.segmentFinish (D.segmentEnd b)).arg : Real.Angle) =
+      (β : Real.Angle) := by simpa only [D.segmentEnd_vector, direction] using hb
+  have hs := segmentSideComponent_of_sector hD (D.segmentEnd a) false hR hab ha'
+    (by simpa only [D.segmentEnd_endpoint] using hface)
+  have ht := segmentSideComponent_of_sector hD (D.segmentEnd b) true hR hab hb'
+    (by simpa only [D.segmentEnd_endpoint, hv] using hface)
+  refine ⟨?_, ht⟩
+  change D.IsSegmentSideComponent (D.segmentEnd a).1 (if a.2 = false then 1 else -1) face at hs
+  cases h : a.2 <;> simpa only [h, Bool.false_eq_true, Bool.true_eq_false, ↓reduceIte] using hs
+
 private theorem IsEmbedding.exists_component_at_vertex_sector (hD : D.IsEmbedding)
     {r : RotationSystem G} (hR : D.Realizes r) (d : G.Dart) (hv : d.vertex ∈ G.vertices) :
     ∃ face : Set ℂ,
       D.IsSegmentSideComponent (D.segmentEnd d).1 (if d.2 then -1 else 1) face ∧
       D.IsSegmentSideComponent (D.segmentEnd (r.rotate.symm d)).1
         (if (r.rotate.symm d).2 then 1 else -1) face := by
-  let next := r.rotate.symm d
-  have hrot : r.rotate next = d := r.rotate.apply_symm_apply d
-  have hnext : next.vertex = d.vertex :=
-    (r.vertex_rotate next).symm.trans (congrArg Dart.vertex hrot)
-  obtain ⟨α, β, hab, ha, hb, hgap⟩ := hR.exists_empty_sector_of_inverse_rotate d
-  obtain ⟨R, hRpos, hlocal⟩ := direction_of_local_vertex_support hD d.vertex hv
-  let z := D.vertex d.vertex
-  have havoid (ρ : ℝ) (hρ : ρ ∈ Ioo 0 R) (θ : ℝ) (hθ : θ ∈ Ioo α β) :
-      circlePoint z ρ θ ∉ D.support := by
-    intro hs
-    have hdist : dist (circlePoint z ρ θ) z = ρ := circlePoint_mem_sphere z hρ.1.le θ
-    have hne : circlePoint z ρ θ ≠ z := by
-      intro he
-      rw [he, dist_self] at hdist
-      exact hρ.1.ne hdist
-    obtain ⟨e, he, hangle⟩ := hlocal _ (hdist.trans_lt hρ.2) hs hne
-    exact hgap θ hθ e he ((arg_circlePoint_sub z hρ.1 θ).symm.trans hangle)
-  obtain ⟨face, hface⟩ := exists_component_of_avoiding_circle_points D.support z hRpos hab havoid
-  have ha' : ((rayEndVector D.segmentStart D.segmentFinish (D.segmentEnd d)).arg : Real.Angle) =
-      (α : Real.Angle) := by simpa only [D.segmentEnd_vector, direction] using ha
-  have hb' : ((rayEndVector D.segmentStart D.segmentFinish (D.segmentEnd next)).arg : Real.Angle) =
-      (β : Real.Angle) := by simpa only [D.segmentEnd_vector, direction, next] using hb
-  have hs := segmentSideComponent_of_sector hD (D.segmentEnd d) false hRpos hab ha'
-    (by simpa only [D.segmentEnd_endpoint, z] using hface)
-  have ht := segmentSideComponent_of_sector hD (D.segmentEnd next) true hRpos hab hb'
-    (by simpa only [D.segmentEnd_endpoint, hnext, z] using hface)
-  refine ⟨face, ?_, ?_⟩
-  · change D.IsSegmentSideComponent (D.segmentEnd d).1 (if d.2 = false then 1 else -1) face at hs
-    cases h : d.2 <;> simpa only [h, Bool.false_eq_true, Bool.true_eq_false, ↓reduceIte] using hs
-  · change D.IsSegmentSideComponent (D.segmentEnd next).1 (if next.2 then 1 else -1) face
-    exact ht
+  obtain ⟨R, hr, α, β, hab, ha, hb, havoid⟩ := hD.exists_open_vertex_sector hR d hv
+  obtain ⟨ρ, hρ⟩ := exists_between hr
+  obtain ⟨θ, hθ⟩ := exists_between hab
+  have hnext : (r.rotate.symm d).vertex = d.vertex :=
+    (r.vertex_rotate (r.rotate.symm d)).symm.trans
+      (congrArg Dart.vertex (r.rotate.apply_symm_apply d))
+  exact ⟨_, hD.vertex_sector_side_components d (r.rotate.symm d) hnext hr hab ha hb havoid hρ hθ⟩
 
 /-- The component immediately to the right of a directed edge follows its entire route
 and is unchanged by the face successor of a realized rotation. -/
