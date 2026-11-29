@@ -215,14 +215,23 @@ private theorem loopDrawing_embedding : loopDrawing.IsEmbedding where
 example : ∃ (cuts : loopDrawing.DiskCuts) (e : Fin oneLoop.edges.length),
     Function.Injective (cuts.trimmedPath e) ∧ range (cuts.trimmedPath e) = cuts.trimmed e ∧
       cuts.contact (e, false) ≠ cuts.contact (e, true) ∧
-      IsPathConnected (range (cuts.middlePath e))ᶜ := by
+      IsPathConnected (range (cuts.middlePath e))ᶜ ∧
+      range (cuts.middlePath e) ∩ cuts.innerSegment (e, false) =
+        {cuts.innerContact (e, false)} := by
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
   obtain ⟨cuts⟩ := loopDrawing_embedding.exists_diskCuts hdecl
   let e : Fin oneLoop.edges.length := ⟨0, by decide⟩
-  exact ⟨cuts, e, cuts.trimmedPath_injective loopDrawing_embedding e, cuts.range_trimmedPath e,
+  refine ⟨cuts, e, cuts.trimmedPath_injective loopDrawing_embedding e, cuts.range_trimmedPath e,
     (cuts.contact_injective loopDrawing_embedding).ne (by decide),
     Cslib.isPathConnected_compl_range_of_injective_path _
-      (cuts.middlePath_injective loopDrawing_embedding hdecl e)⟩
+      (cuts.middlePath_injective loopDrawing_embedding hdecl e), ?_⟩
+  ext z
+  constructor
+  · rintro ⟨hz, hd⟩
+    exact (cuts.eq_innerContact_of_mem_middlePath_innerSegment
+      loopDrawing_embedding hdecl hz hd).2
+  · rintro rfl
+    exact ⟨⟨0, (cuts.middlePath e).source⟩, right_mem_segment ℝ _ _⟩
 
 -- A loop closes at its declared vertex while its polygonal route remains simple.
 example : ∃ P : oneLoop.PolygonalDrawing, P.IsEmbedding ∧

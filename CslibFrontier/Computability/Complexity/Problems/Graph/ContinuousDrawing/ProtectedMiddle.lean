@@ -244,6 +244,68 @@ theorem DiskCuts.middlePath_injective (cuts : D.DiskCuts) (h : D.IsEmbedding)
       exact (Set.disjoint_left.mp (outerSegments_disjoint cuts h hG hne) hw hr).elim
     · exact (cuts.eq_contact_of_mem_trimmed_radialSegment h hG hw (outer_subset_radial cuts _ hr)).2
 
+private theorem trimmed_disjoint_innerSegment (cuts : D.DiskCuts) (h : D.IsEmbedding)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) (e : Fin G.edges.length) (d : G.Dart) :
+    Disjoint (cuts.trimmed e) (cuts.innerSegment d) := by
+  refine Set.disjoint_left.mpr fun z hz hinner => ?_
+  have he := (cuts.eq_contact_of_mem_trimmed_radialSegment h hG hz
+    (cuts.innerSegment_subset_radialSegment d hinner)).2
+  have hd := vertex_mem hG d
+  have hb := Metric.mem_closedBall.mp (inner_subset_halfDisk cuts d hd hinner)
+  rw [he, Metric.mem_sphere.mp (cuts.contact_mem_sphere d)] at hb
+  linarith [cuts.radius_pos d.vertex hd]
+
+/-- An inner radial segment meets the continuous middle path only at its prescribed join. -/
+theorem DiskCuts.eq_innerContact_of_mem_middlePath_innerSegment
+    (cuts : D.DiskCuts) (h : D.IsEmbedding) (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
+    {e : Fin G.edges.length} {d : G.Dart} {z : ℂ}
+    (hz : z ∈ range (cuts.middlePath e)) (hd : z ∈ cuts.innerSegment d) :
+    d.1 = e ∧ z = cuts.innerContact d := by
+  have outer {b : Bool} (hb : z ∈ segment ℝ (cuts.innerContact (e, b)) (cuts.contact (e, b))) :
+      d.1 = e ∧ z = cuts.innerContact d := by
+    obtain ⟨he, hz⟩ := inner_outer_contact cuts h hG hd hb
+    exact ⟨congrArg Prod.fst he, hz⟩
+  rw [cuts.range_middlePath] at hz
+  rcases hz with (hstart | htrim) | hfinish
+  · exact outer hstart
+  · exact (Set.disjoint_left.mp (trimmed_disjoint_innerSegment cuts h hG e d) htrim hd).elim
+  · exact outer hfinish
+
+/-- Near a protected join, the middle path agrees with its straight outer radial segment. -/
+theorem DiskCuts.exists_ball_middlePath_eq_outerSegment (cuts : D.DiskCuts) (h : D.IsEmbedding)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) (d : G.Dart) :
+    ∃ r > 0, ∀ z ∈ Metric.ball (cuts.innerContact d) r,
+      z ∈ range (cuts.middlePath d.1) ↔
+        z ∈ segment ℝ (cuts.innerContact d) (cuts.contact d) := by
+  let other := segment ℝ (cuts.innerContact d.reverse) (cuts.contact d.reverse)
+  have hother : IsCompact other := by
+    change IsCompact (segment ℝ (cuts.innerContact d.reverse) (cuts.contact d.reverse))
+    rw [segment_eq_image_lineMap]
+    exact isCompact_Icc.image AffineMap.lineMap_continuous
+  have hclosed := ((cuts.isCompact_trimmed d.1).union hother).isClosed
+  have hmid : cuts.innerContact d ∉ cuts.trimmed d.1 := fun hz =>
+    Set.disjoint_left.mp (trimmed_disjoint_innerSegment cuts h hG d.1 d) hz
+      (right_mem_segment ℝ _ _)
+  have hne : d ≠ d.reverse := d.reverse_ne.symm
+  have hopp : cuts.innerContact d ∉ other := fun hz =>
+    Set.disjoint_left.mp (outerSegments_disjoint cuts h hG hne)
+      (left_mem_segment ℝ _ _) hz
+  obtain ⟨r, hr, hsub⟩ := Metric.isOpen_iff.mp hclosed.isOpen_compl (cuts.innerContact d) (by
+    rintro (hz | hz)
+    · exact hmid hz
+    · exact hopp hz)
+  refine ⟨r, hr, fun z hz => ?_⟩
+  have ht : z ∉ cuts.trimmed d.1 := fun hn => hsub hz (Or.inl hn)
+  have ho : z ∉ other := fun hn => hsub hz (Or.inr hn)
+  rw [cuts.range_middlePath]
+  rcases d with ⟨e, side⟩
+  cases side
+  · change z ∈ (_ ∪ cuts.trimmed e) ∪ _ ↔ _
+    exact ⟨by rintro ((h | h) | h); exacts [h, (ht h).elim, (ho h).elim],
+      fun hz' => Or.inl (Or.inl hz')⟩
+  · change z ∈ (_ ∪ cuts.trimmed e) ∪ _ ↔ _
+    exact ⟨by rintro ((h | h) | h); exacts [(ho h).elim, (ht h).elim, h], Or.inr⟩
+
 /-- A uniform open thickening of the middle path misses every other edge and all
 declared vertices, and its complement of the middle path is path connected.
 The endpoint vertices can be joined outside the thickening. Their own radial
