@@ -275,13 +275,17 @@ example :
     let C := K.connectedComponentMk two
     let edges := parallelSideGraph.separatorSideEdges 0 1
       (parallelSideGraph.separatorComponentVertices 0 one C)
+    let tail := List.ofFn fun i => ((parallelSideRotation.sourceTailEquiv o).symm i).val
+    let pieces (i : Bool) := if i then edges else {2}
     ∃ (A : PolygonalDrawing parallelSideDrawingGraph) (s : RotationSystem parallelSideDrawingGraph)
       (lift : Dart parallelSideDrawingGraph ↪ Dart parallelSideGraph),
       A.Realizes s ∧ lift (1, true) = (1, true) ∧ lift (2, true) = (4, true) ∧
         (List.ofFn fun i => lift ((s.sourceTailEquiv (0, true)).symm i).val) =
-          (List.ofFn fun i => ((parallelSideRotation.sourceTailEquiv o).symm i).val).filter
-            (fun d => decide (d.1 ∈ edges)) := by
-  intro o K C edges
+          tail.filter (fun d => decide (d.1 ∈ edges)) ∧
+        ∃ i j : Bool, i ≠ j ∧
+          [i, j].flatMap (fun k => tail.filter (fun d => decide (d.1 ∈ pieces k))) =
+            tail.filter (fun d => [i, j].any (fun k => decide (d.1 ∈ pieces k))) := by
+  intro o K C edges tail pieces
   have hG : ∀ v ∈ parallelSideGraph.incidenceVertices, v ∈ parallelSideGraph.vertices := by decide
   have hplanar : parallelSideRotation.NumericalGenusZero :=
     (RotationCertificate.verifyEuler_eq_true_iff parallel_side_rotation_check).mp (by decide)
@@ -330,26 +334,104 @@ example :
   let s := A.rotationOfDirections hinj
   have hA : A.Realizes s := A.realizes_rotationOfDirections
     (fun d => hD.germ_ne_zero (lift d)) hinj
-  refine ⟨A, s, lift, hA, rfl, rfl, ?_⟩
-  apply hreg.separatorSide_tail_eq hD.simple hR hD.vertices_injective hG heven hconn
-    one (by decide) (by decide) C hA lift (fun d => ⟨hend d.1 d.2, hdir d⟩)
-    (0, true) o (Or.inr rfl) rfl rfl (outside 3 rfl rfl)
-  intro d
-  have originalDarts : ∀ a : Dart parallelSideGraph, a.vertex = 1 →
-      a = (1, true) ∨ a = (2, true) ∨ a = (3, true) ∨ a = (4, true) := by decide
-  have smallerDarts : ∀ a : Dart parallelSideDrawingGraph, a.vertex = 1 → a ≠ (0, true) →
-      a = (1, true) ∨ a = (2, true) := by decide
-  constructor
-  · rintro ⟨hd, hm⟩
-    rcases originalDarts d hd with rfl | rfl | rfl | rfl
-    · exact ⟨(1, true), rfl, by decide, rfl⟩
-    · exact (outside 2 rfl rfl hm).elim
-    · exact (outside 3 rfl rfl hm).elim
-    · exact ⟨(2, true), rfl, by decide, rfl⟩
-  · rintro ⟨a, ha, hne, rfl⟩
-    rcases smallerDarts a ha hne with rfl | rfl
-    · exact ⟨rfl, inside 1 rfl⟩
-    · exact ⟨rfl, inside 4 rfl⟩
+  refine ⟨A, s, lift, hA, rfl, rfl, ?_, ?_⟩
+  · apply hreg.separatorSide_tail_eq hD.simple hR hD.vertices_injective hG heven hconn
+      one (by decide) (by decide) C hA lift (fun d => ⟨hend d.1 d.2, hdir d⟩)
+      (0, true) o (Or.inr rfl) rfl rfl (outside 3 rfl rfl)
+    intro d
+    have originalDarts : ∀ a : Dart parallelSideGraph, a.vertex = 1 →
+        a = (1, true) ∨ a = (2, true) ∨ a = (3, true) ∨ a = (4, true) := by decide
+    have smallerDarts : ∀ a : Dart parallelSideDrawingGraph, a.vertex = 1 → a ≠ (0, true) →
+        a = (1, true) ∨ a = (2, true) := by decide
+    constructor
+    · rintro ⟨hd, hm⟩
+      rcases originalDarts d hd with rfl | rfl | rfl | rfl
+      · exact ⟨(1, true), rfl, by decide, rfl⟩
+      · exact (outside 2 rfl rfl hm).elim
+      · exact (outside 3 rfl rfl hm).elim
+      · exact ⟨(2, true), rfl, by decide, rfl⟩
+    · rintro ⟨a, ha, hne, rfl⟩
+      rcases smallerDarts a ha hne with rfl | rfl
+      · exact ⟨rfl, inside 1 rfl⟩
+      · exact ⟨rfl, inside 4 rfl⟩
+  · let port (i : Bool) : Dart parallelSideGraph := if i then (1, true) else (2, true)
+    have hport (i : Bool) : (port i).vertex = 1 ∧ (port i).1 ∈ pieces i := by
+      cases i
+      · exact ⟨rfl, Finset.mem_singleton_self _⟩
+      · exact ⟨rfl, inside 1 rfl⟩
+    have hpieces (i : Bool) : pieces i = {(port i).1} ∨ ∃ E : K.ConnectedComponent,
+        pieces i = parallelSideGraph.separatorSideEdges 0 1
+          (parallelSideGraph.separatorComponentVertices 0 one E) := by
+      cases i
+      · exact Or.inl rfl
+      · exact Or.inr ⟨C, rfl⟩
+    have houtside (i : Bool) : o.1 ∉ pieces i := by
+      cases i
+      · decide
+      · exact outside 3 rfl rfl
+    have hdisj : Disjoint (pieces false) (pieces true) :=
+      Finset.disjoint_singleton_left.mpr (outside 2 rfl rfl)
+    have hne : parallelSideRotation.rotationDistance o (port false) ≠
+        parallelSideRotation.rotationDistance o (port true) := by
+      intro h
+      exact (by decide : port false ≠ port true)
+        ((parallelSideRotation.rotationDistance_eq_iff_eq o (port false) (port true) rfl rfl).mp h)
+    have assemble (i j : Bool) (hij : Disjoint (pieces i) (pieces j))
+        (hlt : parallelSideRotation.rotationDistance o (port i) <
+          parallelSideRotation.rotationDistance o (port j)) :
+        [i, j].flatMap (fun k => tail.filter (fun d => decide (d.1 ∈ pieces k))) =
+          tail.filter (fun d => [i, j].any (fun k => decide (d.1 ∈ pieces k))) := by
+      have hsorted : [i, j].Pairwise (fun a b =>
+          Disjoint (pieces a) (pieces b) ∧
+            parallelSideRotation.rotationDistance o (port a) <
+              parallelSideRotation.rotationDistance o (port b)) := by
+        apply List.pairwise_cons.mpr
+        refine ⟨?_, by simp⟩
+        intro b hb
+        rw [List.mem_singleton.mp hb]
+        exact ⟨hij, hlt⟩
+      exact hreg.separatorPieces_tail_eq hD.simple hR hD.vertices_injective hG heven hconn
+        one (by decide) (by decide) (Or.inr rfl) rfl pieces port hport hpieces o rfl [i, j]
+        hsorted (fun k _ => houtside k)
+    rcases lt_or_gt_of_ne hne with hlt | hgt
+    · exact ⟨false, true, by decide, assemble false true hdisj hlt⟩
+    · exact ⟨true, false, by decide, assemble true false hdisj.symm hgt⟩
+
+-- Excluding the subdivided arm leaves the two parallel direct pieces. Their common
+-- list reconstructs the filtered clockwise tails in reverse orders at the terminals.
+example :
+    let K := (G.toSimpleGraph.induce {w | w ≠ (0 : ℕ)}).induce {w | w ≠ one}
+    let C := K.connectedComponentMk two
+    let pieces := G.separatorPieces 0 one
+    let reads (cut : Dart G) (ref : ↥pieces) (order : List ↥pieces) :=
+      let tail := List.ofFn fun k => ((rotation.sourceTailEquiv cut).symm k).val
+      order.flatMap (fun p : ↥pieces =>
+        tail.filter (fun d => decide (d.1 ∈ G.separatorPieceEdges 0 one p.val))) =
+        tail.filter (fun d => decide (d.1 ∉ G.separatorPieceEdges 0 one ref.val))
+    ∃ (ref : ↥pieces) (a b : ↥pieces → Dart G) (order : List ↥pieces),
+      ref.val = .inl C ∧ order.Nodup ∧
+        Sum.inr 2 ∈ order.map Subtype.val ∧ Sum.inr 3 ∈ order.map Subtype.val ∧
+        reads (a ref) ref order ∧ reads (b ref) ref order.reverse := by
+  intro K C pieces reads
+  have hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices := by decide
+  obtain ⟨D, hD, hR⟩ := rotation.exists_polygonalDrawing hG rotation_genus_zero
+  have hreg := hD.hasRegularContacts (RotationSystem.vertex_mem hG) (by decide)
+  have heven : D.EvenCrossings (fun _ => True) :=
+    fun _ _ hne _ => crossingParity_of_embedding hD hne
+  let ref : ↥pieces := ⟨.inl C, (G.mem_separatorPieces_component 0 one C).mpr
+    ⟨two, rfl, by decide⟩⟩
+  obtain ⟨a, b, order, _, hn, horder, ha, hb⟩ :=
+    hreg.exists_separatorPiece_order hD.simple hR hD.vertices_injective hG heven
+      two_connected one (by decide) (by decide) ref
+  have direct_mem (e : Fin G.edges.length) (he : .inr e ∈ pieces) :
+      Sum.inr e ∈ order.map Subtype.val := by
+    let p : ↥pieces := ⟨.inr e, he⟩
+    refine List.mem_map.mpr ⟨p, (horder p).mpr ?_, rfl⟩
+    intro h
+    cases congrArg Subtype.val h
+  exact ⟨ref, a, b, order, rfl, hn,
+    direct_mem 2 ((G.mem_separatorPieces_edge 0 one 2).mpr (by decide)),
+    direct_mem 3 ((G.mem_separatorPieces_edge 0 one 3).mpr (by decide)), ha trivial, hb trivial⟩
 
 private def spurComponents (k : Fin 3) : Option awayPair.ConnectedComponent :=
   if k = 0 then some armComponent else none
