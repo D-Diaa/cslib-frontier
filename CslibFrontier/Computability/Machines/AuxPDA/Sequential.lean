@@ -262,6 +262,36 @@ theorem runBranch_right (cfg : AuxPDA.Cfg k Symbol StackSym Second input) (indic
     simp only [runBranch_cons, step_right first second]
     cases second.step? cfg i <;> simp [ih]
 
+/-- A predicate on work-head positions holds through the sequence if it holds on
+every first-phase prefix and on every second-phase prefix from a completed first phase. -/
+theorem runBranch_workTapePos
+    (cfg : AuxPDA.Cfg k Symbol StackSym First input) (P : (Fin k → ℤ) → Prop)
+    (hfirst : ∀ indices out, first.runBranch cfg indices = some out → P out.tapes.workTapePos)
+    (hsecond : ∀ before middle, first.runBranch cfg before = some middle → middle.Halted →
+      ∀ after out, second.runBranch (start second middle) after = some out →
+        P out.tapes.workTapePos)
+    {indices : List ℕ} {out : AuxPDA.Cfg k Symbol StackSym (First ⊕ Second) input}
+    (h : (first.seq second).runBranch (left second cfg) indices = some out) :
+    P out.tapes.workTapePos := by
+  induction indices generalizing cfg with
+  | nil =>
+    obtain rfl := Option.some.inj h
+    exact hfirst [] cfg rfl
+  | cons i rest ih =>
+    by_cases hh : cfg.Halted
+    · rw [left_halted second cfg hh, runBranch_right, Option.map_eq_some_iff] at h
+      obtain ⟨final, hr, rfl⟩ := h
+      exact hsecond [] cfg rfl hh (i :: rest) final hr
+    · obtain ⟨next, hstep, hrest⟩ := Option.bind_eq_some_iff.mp h
+      rw [step_left first second cfg hh, Option.map_eq_some_iff] at hstep
+      obtain ⟨mid, hi, rfl⟩ := hstep
+      exact ih mid (fun js final hr => hfirst (i :: js) final (by
+        rw [runBranch_cons, hi, Option.bind_some]
+        exact hr)) (fun js middle hr hm after final ht =>
+          hsecond (i :: js) middle (by
+            rw [runBranch_cons, hi, Option.bind_some]
+            exact hr) hm after final ht) hrest
+
 /-- Once the first phase has halted along a trace, the remaining occurrences replay
 exactly in the second phase. -/
 theorem runBranch_suffix {cfg middle : AuxPDA.Cfg k Symbol StackSym First input}

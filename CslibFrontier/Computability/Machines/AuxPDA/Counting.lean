@@ -712,6 +712,31 @@ theorem ofDeterministic_actions_length_le_one {State Alphabet Stack : Type}
   | none => simp [MultiTapeCTM.actions, hc]
   | some q => simp [MultiTapeCTM.actions_ofDeterministic _ c q hc]
 
+/-- The lift of a bounded deterministic run stays within its certified space of the
+starting work heads. This applies to every occurrence prefix, including the empty trace. -/
+theorem ofDeterministic_abs_workTapePos_sub_le_space {State Alphabet Stack : Type}
+    {input : List Alphabet} (tm : MultiTapeTM k Alphabet State)
+    (cfg out : AuxPDA.Cfg k Alphabet Stack State input) {fuel s : ℕ} {indices : List ℕ}
+    (hclock : (ofMultiTapeCTM (MultiTapeCTM.ofDeterministic tm)).HaltsWithin fuel cfg)
+    (hspace : (MultiTapeNTM.RunPath.ofDeterministic tm cfg.tapes fuel).space ≤ s)
+    (h : (ofMultiTapeCTM (MultiTapeCTM.ofDeterministic tm)).runBranch cfg indices = some out)
+    (i : Fin k) : |out.tapes.workTapePos i - cfg.tapes.workTapePos i| ≤ (s : ℤ) := by
+  have hlen := hclock.length_le h
+  obtain ⟨cfgTapes, cfgStack⟩ := cfg
+  rw [ofMultiTapeCTM_runBranch, Option.map_eq_some_iff] at h
+  obtain ⟨result, hrun, rfl⟩ := h
+  obtain ⟨_, hr⟩ := MultiTapeCTM.runBranch_ofDeterministic_eq_some tm cfgTapes result indices hrun
+  let p := MultiTapeNTM.RunPath.ofDeterministic tm cfgTapes fuel
+  have hz : result.workTapePos i ∈ p.visitedByTapeHead i :=
+    MultiTapeNTM.RunPath.mem_visitedByTapeHead_ofDeterministic.mpr
+      ⟨indices.length, hlen, by rw [hr]⟩
+  have hd := MultiTapeNTM.RunPath.natAbs_le_spaceUsedByTape_of_mem_visited p hz
+  have hi : p.spaceUsedByTape i ≤ p.space :=
+    Finset.single_le_sum (fun j _ => Nat.zero_le (p.spaceUsedByTape j)) (Finset.mem_univ i)
+  have hb := (hd.trans hi).trans hspace
+  rw [← Int.natCast_natAbs, Int.ofNat_le]
+  exact hb
+
 /-- A deterministic tape routine has exactly one complete AuxPDA occurrence trace under
 a sufficient clock. Running the routine leaves the existing stack untouched. -/
 theorem existsUnique_runBranch_ofDeterministic {State : Type} {Symbol StackSym : Type}

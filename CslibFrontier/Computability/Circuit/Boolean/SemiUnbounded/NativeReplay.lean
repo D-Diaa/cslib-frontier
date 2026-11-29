@@ -1480,7 +1480,7 @@ theorem gateVisitCase_or_of_prefixQuery {Q : Type} (tm : MultiTapeTM (k + 1) Boo
     let done := embed layout (InputPrefix.config pre answerCfg) ready.workTapes ready.workTapePos
     obtain ⟨indices, hindices, hrun⟩ := hquery guess hlen
     have hhalt : done.Halted := (InputPrefix.config_halted_iff pre answerCfg).mpr rfl
-    obtain ⟨hc, _, ⟨checked, hcheck, hh, htapes, hp, hs, hpos, hout⟩, _⟩ :=
+    obtain ⟨hc, ⟨_, ⟨checked, hcheck, hh, htapes, hp, hs, hpos, hout⟩, _⟩, _⟩ :=
       packedPrefixQuery_runBranch (input := input) tm layout e hshared hsep parentWord guess
         otherTapes otherHeads hblank hhead (pendingGateBits pending) hrun hhalt
     have hword (j : ℕ) : checked.tapes.workTapes tapes.left
@@ -1920,7 +1920,7 @@ theorem inspectGateAnswer_runBranch {Q : Type} (tm : MultiTapeTM (k + 1) Bool Q)
   let start := embed framing raw otherTapes heads
   have hhalt : buffered.Halted := (InputPrefix.config_halted_iff pre _).mpr
     (show (wordsCfg (pre ++ input) (none : Option Q) source []).Halted from rfl)
-  obtain ⟨hclock, queryTrace, hrun, _⟩ :=
+  obtain ⟨hclock, ⟨queryTrace, hrun, _⟩, _⟩ :=
     frameWorkWord_prefixQuery_runBranch tm query framing hshared hsep word 0
       otherTapes heads hblank hhead stack hquery hhalt
   have hqueryLen := hclock.length_le hrun
@@ -2236,7 +2236,7 @@ theorem advanceNativeReplayWeight_runBranch {Q : Type} (tm : MultiTapeTM (k + 1)
   let done := embed layout (InputPrefix.config pre reply) ready.workTapes ready.workTapePos
   let query := packedPrefixQuery tm layout registers Bool
   have hhalt : done.Halted := (InputPrefix.config_halted_iff pre reply).mpr rfl
-  obtain ⟨hclock, trace, ⟨buffered, hr, hh, hw, hp, hs, hinput, hout⟩, _⟩ :=
+  obtain ⟨hclock, ⟨trace, ⟨buffered, hr, hh, hw, hp, hs, hinput, hout⟩, _⟩, _⟩ :=
     packedPrefixQuery_runBranch tm layout registers hshared hsep gate old tapes heads
       hblank hhead stack hquery hhalt
   have houtside {i : Fin 4} (hi : i ≠ 0) : registers i ∉ Set.range layout := by
