@@ -601,27 +601,27 @@ example : ∃ R > (0 : ℝ), ∀ r ∈ Ioc 0 R, ∃ x y : ℂ, x ≠ y ∧
   exact ⟨x a, x b, hne, ⟨hsupp a, hs a⟩, ⟨hsupp b, hs b⟩, hfree a b (by decide)⟩
 
 open Graph.RotationSystem in
--- Three exits at the loop vertex give two joins in shrinking balls in the original complement.
+-- The sector of a specified loop dart has three exits and two joins in shrinking balls.
 example :
     let e : Fin oneLoop.edges.length := ⟨0, by decide⟩
     let a : {d : oneLoop.Dart // d.vertex = 0} := ⟨(e, false), by decide⟩
     let b : {d : oneLoop.Dart // d.vertex = 0} := ⟨(e, true), by decide⟩
-    ∃ (R : ℝ) (cuts : loopDrawing.DiskCuts) (z : ℂ) (x : Fin 4 → {d : oneLoop.Dart //
+    ∃ (R : ℝ) (x : Fin 4 → {d : oneLoop.Dart //
         d.vertex = 0} → ℂ) (y : Fin 4 → ℂ),
-      0 < R ∧ z ∉ cuts.support ∧
+      0 < R ∧
       (∀ i, y i ∈ Metric.sphere (1 : ℂ) (![R / 2, R / 4, R / 8, R] i) \
         loopDrawing.support) ∧
       JoinedIn (Metric.ball (1 : ℂ) R \ loopDrawing.support) (y 0) (y 1) ∧
       JoinedIn (Metric.ball (1 : ℂ) (R / 2) \ loopDrawing.support) (y 1) (y 2) ∧
-      ∀ i, (sbtw (cuts.direction a.val) ((z - 1).arg : Real.Angle) (cuts.direction b.val) ↔
-        sbtw ((x i a - 1).arg : Real.Angle) ((y i - 1).arg : Real.Angle)
-          ((x i b - 1).arg : Real.Angle)) := by
+      ∀ i, sbtw ((x i b - 1).arg : Real.Angle) ((y i - 1).arg : Real.Angle)
+        ((x i a - 1).arg : Real.Angle) := by
   let e : Fin oneLoop.edges.length := ⟨0, by decide⟩
   let a : {d : oneLoop.Dart // d.vertex = 0} := ⟨(e, false), by decide⟩
   let b : {d : oneLoop.Dart // d.vertex = 0} := ⟨(e, true), by decide⟩
   have hv : 0 ∈ oneLoop.vertices := by decide
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
-  obtain ⟨R, hR, x, _, hjoins⟩ := loopDrawing_embedding.exists_joined_vertex_circle_exits hdecl hv
+  obtain ⟨η, _, R, hR, x, _, hjoins⟩ :=
+    loopDrawing_embedding.exists_joined_vertex_sector_exits hdecl hv
   let rad : Fin 4 → ℝ := ![R / 2, R / 4, R / 8, R]
   have hrad (i : Fin 4) : rad i ∈ Ioc (0 : ℝ) R := by
     fin_cases i
@@ -633,20 +633,21 @@ example :
       exact ⟨by linarith, by linarith⟩
     · exact ⟨hR, le_rfl⟩
   let r (i : Fin 4) : Ioc (0 : ℝ) R := ⟨rad i, hrad i⟩
-  obtain ⟨cuts, _, hcuts⟩ := hjoins r R hR
-  obtain ⟨rotation, _, hrot⟩ := cuts.exists_rotation loopDrawing_embedding hdecl
-  obtain ⟨sample, hsample, _, _, _⟩ :=
-    cuts.exists_vertex_sector_samples loopDrawing_embedding hdecl hrot
-  have hz : sample a.val ∈ Metric.ball (1 : ℂ) (cuts.radius 0 / 4) \ cuts.support :=
-    hsample a.val
-  have hz' : sample a.val ∈ Metric.closedBall (1 : ℂ) (cuts.radius 0) :=
-    Metric.closedBall_subset_closedBall (by linarith [cuts.radius_pos 0 hv])
-      (Metric.ball_subset_closedBall hz.1)
-  obtain ⟨y, hy, hj, ho⟩ := hcuts _ hz' hz.2
-  exact ⟨R, cuts, sample a.val, fun i => x (r i), y, hR, hz.2, hy,
-    hj 0 1 3 (by change R / 2 < R; linarith) (by change R / 4 < R; linarith),
-    hj 1 2 0 (by change R / 4 < R / 2; linarith) (by change R / 8 < R / 2; linarith),
-    fun i => ho i a b (by decide)⟩
+  obtain ⟨y, hy, hj, ho⟩ := hjoins r
+  have hne : η.rotate a.val ≠ a.val := fun he => (by decide : a.val ≠ b.val)
+    (((η.sameCycle_iff a.val b.val).mpr (a.property.trans b.property.symm)).eq_of_left he)
+  have hcases : ∀ d : oneLoop.Dart, d = a.val ∨ d = b.val := by decide
+  have he : η.rotate a.val = b.val := (hcases _).resolve_left hne
+  have hprev : (⟨η.rotate a.val, (η.vertex_rotate a.val).trans a.property⟩ :
+      {d : oneLoop.Dart // d.vertex = 0}) = b := Subtype.ext he
+  refine ⟨R, fun i => x (r i), y a, hR, hy a,
+    hj a 0 1 3 (by change R / 2 < R; linarith) (by change R / 4 < R; linarith),
+    hj a 1 2 0 (by change R / 4 < R / 2; linarith) (by change R / 8 < R / 2; linarith),
+    fun i => ?_⟩
+  change sbtw ((x (r i) b - loopDrawing.vertex 0).arg : Real.Angle)
+    ((y a i - loopDrawing.vertex 0).arg : Real.Angle)
+    ((x (r i) a - loopDrawing.vertex 0).arg : Real.Angle)
+  simpa only [ite_eq_right hne, hprev] using ho a i
 
 private theorem oneLoop_preconnected : oneLoop.induced.Preconnected := by
   intro a b
@@ -898,7 +899,7 @@ example : ∃ (D : (starGraph 3).ContinuousDrawing) (_ : D.IsEmbedding)
   have hradius : Q.radius 3 < δ := (hQ 3 hv).trans_le
     ((min_le_left _ _).trans (min_le_right _ _))
   obtain ⟨horder, q, hq, hmeet, hqs, hfirst, hradial⟩ := hcompare Q hradius
-  obtain ⟨sample, hsample, _, hside, _⟩ := Q.exists_vertex_sector_samples hD hdecl hrot
+  obtain ⟨sample, hsample, _, _, hside, _⟩ := Q.exists_vertex_sector_samples hD hdecl hrot
   refine ⟨Q, R, x, hR, hsphere, fun d => hqs d ⟨1, (q d).target⟩, ?_, ?_⟩
   · intro d
     have hz : sample d.val ∈ Metric.ball (D.vertex 3) (Q.radius 3 / 4) \ Q.support := by
@@ -1345,7 +1346,8 @@ example :
     hne (((r.sameCycle_iff a b).mpr heq).eq_of_left h)
   have hcases : ∀ d : twoEdges.Dart, d.vertex = a.vertex → d = a ∨ d = b := by decide
   have hrot : r.rotate a = b := (hcases (r.rotate a) (r.vertex_rotate a)).resolve_left hnot
-  obtain ⟨sample, _, hsides, _, _⟩ := cuts.exists_vertex_sector_samples drawing_embedding hdecl hR
+  obtain ⟨sample, _, _, hsides, _, _⟩ :=
+    cuts.exists_vertex_sector_samples drawing_embedding hdecl hR
   obtain ⟨P, hP, hv, hg, _, hlocal⟩ :=
     cuts.exists_polygonal_embedding drawing_embedding hdecl isClosed_empty disjoint_bot_right
   obtain ⟨hleft, hright⟩ := hsides hP hv (cuts.direction_eq_of_germ_eq hg) hlocal a
