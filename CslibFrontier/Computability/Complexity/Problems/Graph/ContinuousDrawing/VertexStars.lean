@@ -15,6 +15,7 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Cert
 import CslibFrontier.Foundations.Geometry.ArcComplement
 import CslibFrontier.Foundations.Geometry.ComplementLogarithm
 import CslibFrontier.Foundations.Geometry.Polygonal.AnnularPaths
+import CslibFrontier.Foundations.Geometry.Polygonal.CircleGaps
 import CslibFrontier.Foundations.Geometry.StripCrossing
 import CslibFrontier.Foundations.Topology.FirstContact
 import CslibFrontier.Foundations.Topology.PathConnected
@@ -434,12 +435,54 @@ theorem IsEmbedding.exists_vertex_stars (h : D.IsEmbedding)
     h.exists_vertex_stars_avoiding hG isClosed_empty (fun _ _ => notMem_empty _)
   exact ⟨radius, hpos, hdisj, hstar⟩
 
+private theorem IsEmbedding.exists_free_sphere_point_between (h : D.IsEmbedding)
+    {v : ℕ} {r : ℝ} (hr : 0 < r)
+    (hlocal : D.support ∩ sphere (D.vertex v) r ⊆ insert (D.vertex v)
+      (⋃ d : {d : G.Dart // d.vertex = v}, range (endArc (D := D) d)))
+    {d e : {d : G.Dart // d.vertex = v}} (hde : d ≠ e) {s t : unitInterval}
+    (ha : endArc (D := D) d s ∈ sphere (D.vertex v) r)
+    (hb : endArc (D := D) e t ∈ sphere (D.vertex v) r) :
+    ∃ z ∈ sphere (D.vertex v) r \ D.support,
+      sbtw ((endArc (D := D) d s - D.vertex v).arg : Real.Angle)
+        ((z - D.vertex v).arg : Real.Angle)
+        ((endArc (D := D) e t - D.vertex v).arg : Real.Angle) := by
+  let DartAt := {d : G.Dart // d.vertex = v}
+  let E := sphere (D.vertex v) r
+  let A := E ∩ range (endArc (D := D) d)
+  let B := E ∩ ⋃ j : {j : DartAt // j ≠ d}, range (endArc (D := D) j.val)
+  have hA : IsClosed A := isClosed_sphere.inter
+    (isCompact_range (endArc (D := D) d).continuous).isClosed
+  have hB : IsClosed B := isClosed_sphere.inter
+    (isCompact_iUnion fun j : {j : DartAt // j ≠ d} =>
+      isCompact_range (endArc (D := D) j.val).continuous).isClosed
+  have hcenter : D.vertex v ∉ E := fun he => hr.ne
+    (by simpa only [dist_self] using mem_sphere.mp he)
+  have hdisj : Disjoint A B := by
+    apply Set.disjoint_left.mpr
+    rintro _ ⟨hz, s, rfl⟩ ⟨_, hb⟩
+    obtain ⟨j, t, heq⟩ := mem_iUnion.mp hb
+    exact hcenter ((endArc_meet h d j.val (Ne.symm j.property) s t heq.symm) ▸ hz)
+  have hcover : D.support ∩ E ⊆ A ∪ B := by
+    rintro w ⟨hw, hwE⟩
+    rcases hlocal ⟨hw, hwE⟩ with rfl | hwStar
+    · exact (hcenter hwE).elim
+    · obtain ⟨j, hj⟩ := mem_iUnion.mp hwStar
+      by_cases heq : j = d
+      · subst j
+        exact Or.inl ⟨hwE, hj⟩
+      · exact Or.inr ⟨hwE, mem_iUnion.mpr ⟨⟨j, heq⟩, hj⟩⟩
+  obtain ⟨z, hz, horder⟩ := exists_sphere_sdiff_between_of_disjoint_closed hr
+    hA hB hdisj ⟨ha, ha, mem_range_self s⟩
+    ⟨hb, hb, mem_iUnion.mpr ⟨⟨e, hde.symm⟩, mem_range_self t⟩⟩
+  exact ⟨z, ⟨hz.1, fun hw => hz.2 (hcover ⟨hw, hz.1⟩)⟩, horder⟩
+
 /-- Inside a sufficiently small circle about a vertex, each incident dart has an
 injective initial path to its first point on the circle. The paths meet only at
 the vertex, and together with the vertex they exhaust the drawing in some
 neighborhood of the vertex. This includes the two darts of a loop and the empty
 family at an isolated vertex. Two of the initial paths separate the two open
-boundary intervals between their endpoints in the disk complement. The angular
+boundary intervals between their endpoints in the disk complement. Each such
+interval contains a point outside the original drawing. The angular
 order of the first contacts agrees with the last contacts of any disk cut whose
 radius is below the smaller neighborhood bound. -/
 theorem IsEmbedding.exists_vertex_star_to_sphere (h : D.IsEmbedding)
@@ -453,6 +496,9 @@ theorem IsEmbedding.exists_vertex_star_to_sphere (h : D.IsEmbedding)
         (∀ d (t : unitInterval), t ≠ 1 → p d t ∈ ball (D.vertex v) r) ∧
         (∀ d e, d ≠ e → ∀ s t, p d s = p e t → p d s = D.vertex v) ∧
         (∀ d, range (p d) ⊆ D.support) ∧
+        (∀ d e, d ≠ e → ∃ z ∈ sphere (D.vertex v) r \ D.support,
+          sbtw ((x d - D.vertex v).arg : Real.Angle) ((z - D.vertex v).arg : Real.Angle)
+            ((x e - D.vertex v).arg : Real.Angle)) ∧
         (∀ d e, d ≠ e → ∀ {a b}, a ∈ sphere (D.vertex v) r → b ∈ sphere (D.vertex v) r →
           Xor (sbtw ((x d - D.vertex v).arg : Real.Angle) ((a - D.vertex v).arg : Real.Angle)
               ((x e - D.vertex v).arg : Real.Angle))
@@ -500,7 +546,7 @@ theorem IsEmbedding.exists_vertex_star_to_sphere (h : D.IsEmbedding)
   have hsupp (d : DartAt) : range (p d) ⊆ D.support := by
     rintro _ ⟨s, rfl⟩
     exact endArc_mem_support d (time d s)
-  refine ⟨_, p, ?_, hsphere, ?_, hinside, fun _ _ => hmeet, hsupp, ?_, ?_⟩
+  refine ⟨_, p, ?_, hsphere, ?_, hinside, fun _ _ => hmeet, hsupp, ?_, ?_, ?_⟩
   · intro d
     refine ⟨(τ d : ℝ) / 3, ⟨div_pos (hτ d) (by norm_num), by linarith [(τ d).property.2]⟩,
       fun t => ?_⟩
@@ -514,6 +560,11 @@ theorem IsEmbedding.exists_vertex_star_to_sphere (h : D.IsEmbedding)
     have hval := congrArg Subtype.val (endArc_injective h hv d he)
     apply Subtype.ext
     exact mul_right_cancel₀ (hτ d).ne' ((htime d s).symm.trans (hval.trans (htime d t)))
+  · intro d e hde
+    exact h.exists_free_sphere_point_between hr.1
+      (fun _ hz => (hlocal v hv).2
+        ⟨hz.1, closedBall_subset_closedBall hr.2 (sphere_subset_closedBall hz.2)⟩)
+      hde (hsphere d) (hsphere e)
   · intro d e hde a b ha hb halt hj
     have hball (d : DartAt) : range (p d) ⊆ closedBall (D.vertex v) r := by
       rintro _ ⟨s, rfl⟩

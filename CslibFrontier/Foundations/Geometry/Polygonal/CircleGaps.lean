@@ -12,6 +12,7 @@ public import Mathlib.Topology.Connected.PathConnected
 import Mathlib.Analysis.Convex.PathConnected
 import Mathlib.Analysis.SpecialFunctions.Complex.Arg
 import Mathlib.Data.Finset.Lattice.Fold
+import Mathlib.Topology.Connected.Clopen
 
 /-!
 # Gaps separating two finite circular blocks
@@ -204,6 +205,27 @@ theorem joinedIn_sphere_sdiff_of_no_between {z a b : ℂ} {r : ℝ} (hr : 0 < r)
   apply hfree _ ⟨hs, hk⟩
   rw [arg_circlePoint_sub z hr, ← he]
   exact sbtw_angle_of_lt_of_span_lt hleft hright (by linarith [hβ.2])
+
+/-- An open circular arc between points in two disjoint closed sets contains a
+point outside both sets. -/
+theorem exists_sphere_sdiff_between_of_disjoint_closed {z a b : ℂ} {r : ℝ} (hr : 0 < r)
+    {A B : Set ℂ} (hA : IsClosed A) (hB : IsClosed B) (hdisj : Disjoint A B)
+    (ha : a ∈ Metric.sphere z r ∩ A) (hb : b ∈ Metric.sphere z r ∩ B) :
+    ∃ w ∈ Metric.sphere z r \ (A ∪ B),
+      sbtw ((a - z).arg : Real.Angle) ((w - z).arg : Real.Angle) ((b - z).arg : Real.Angle) := by
+  by_contra h
+  have hj := joinedIn_sphere_sdiff_of_no_between hr (K := (A ∪ B)ᶜ)
+    ⟨ha.1, fun he => he (Or.inl ha.2)⟩ ⟨hb.1, fun he => he (Or.inr hb.2)⟩
+    (fun w hw hs => h ⟨w, ⟨hw.1, hw.2⟩, hs⟩)
+  have hsub : range hj.somePath ⊆ A ∪ B := by
+    rintro _ ⟨t, rfl⟩
+    exact not_not.mp (hj.somePath_mem t).2
+  have hsep := isPreconnected_iff_subset_of_disjoint_closed.mp
+    (isPreconnected_range hj.somePath.continuous) A B hA hB hsub
+    (by rw [disjoint_iff_inter_eq_empty.mp hdisj, inter_empty])
+  rcases hsep with hleft | hright
+  · exact Set.disjoint_left.mp hdisj (hleft ⟨1, hj.somePath.target⟩) hb.2
+  · exact Set.disjoint_left.mp hdisj ha.2 (hright ⟨0, hj.somePath.source⟩)
 
 private theorem im_circlePoint_div {u : ℂ} (hu : u ≠ 0) (z : ℂ) {ρ : ℝ} (hρ : 0 < ρ)
     (θ φ : ℝ) (hφ : (u.arg : Real.Angle) = φ) :
