@@ -6,7 +6,7 @@ Authors: Erik Demaine, OpenAI
 
 -- upstream: candidate
 
-import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.Polygonal
 
 /-! # Continuous disk cuts for a nonempty drawing -/
 
@@ -87,3 +87,31 @@ example :
   intro z hz hz'
   exact (cuts.eq_vertex_of_mem_radialSegments drawing_embedding hdecl
     (by decide) hz hz').2
+
+-- The attached edges meet at the common named vertex, using their correct endpoints.
+example :
+    let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
+    let f : Fin twoEdges.edges.length := ⟨1, by decide⟩
+    ∃ P : twoEdges.PolygonalDrawing, (P.route e).finish = (P.route f).start ∧
+      ∀ (i : Fin (P.route e).segments) (j : Fin (P.route f).segments) (s t : ℝ),
+        s ∈ Icc 0 1 → t ∈ Icc 0 1 → (P.route e).eval i s = (P.route f).eval j t →
+          (P.route e).AtEnd i s true ∧ (P.route f).AtEnd j t false := by
+  have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
+  obtain ⟨cuts⟩ := drawing_embedding.exists_diskCuts hdecl
+  obtain ⟨P, _, _, _, hcontacts⟩ :=
+    cuts.exists_polygonal_with_endpoint_contacts drawing_embedding hdecl
+  let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
+  let f : Fin twoEdges.edges.length := ⟨1, by decide⟩
+  have hshared : Graph.Dart.vertex (G := twoEdges) (e, true) =
+      Graph.Dart.vertex (G := twoEdges) (f, false) := by decide
+  have he : (P.route e).finish = P.vertex (Graph.Dart.vertex (G := twoEdges) (e, true)) :=
+    P.endpoint_eq e true
+  have hf : (P.route f).start = P.vertex (Graph.Dart.vertex (G := twoEdges) (f, false)) :=
+    P.endpoint_eq f false
+  refine ⟨P, he.trans ((congrArg P.vertex hshared).trans hf.symm), ?_⟩
+  intro i j s t hs ht heq
+  obtain ⟨b, c, hb, hc, hbc⟩ := hcontacts e f (by decide) i j s t hs ht heq
+  have onlyShared : ∀ b c : Bool, Graph.Dart.vertex (G := twoEdges) (e, b) =
+      Graph.Dart.vertex (G := twoEdges) (f, c) → b = true ∧ c = false := by decide
+  obtain ⟨rfl, rfl⟩ := onlyShared b c hbc
+  exact ⟨hb, hc⟩

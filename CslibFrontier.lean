@@ -4756,6 +4756,7 @@ public import CslibFrontier.Languages.Probabilistic.Vector
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinct.Migration.ParamsCompute.HashCore
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Planar.Routing
 public import CslibFrontier.Foundations.Analysis.BernoulliInequality
+public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.Polygonal
 public import CslibFrontier.Computability.Circuit.Boolean.Routing
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.AllFields
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.Quantitative

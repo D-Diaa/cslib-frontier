@@ -301,15 +301,24 @@ theorem DiskCuts.contact_mem_sphere {D : ContinuousDrawing G} (cuts : D.DiskCuts
   · exact cuts.finish_sphere e
 
 /-- The straight segment from a vertex to the corresponding contact on its disk. -/
-noncomputable def DiskCuts.radialSegment {D : ContinuousDrawing G} (cuts : D.DiskCuts)
+@[expose] noncomputable def DiskCuts.radialSegment {D : ContinuousDrawing G} (cuts : D.DiskCuts)
     (d : G.Dart) : Set ℂ :=
   segment ℝ (D.vertex d.vertex) (cuts.contact d)
 
-private theorem DiskCuts.radialSegment_subset_disk {D : ContinuousDrawing G} (cuts : D.DiskCuts)
+/-- A radial segment stays in its vertex's closed disk. -/
+theorem DiskCuts.radialSegment_subset_disk {D : ContinuousDrawing G} (cuts : D.DiskCuts)
     (d : G.Dart) (hd : d.vertex ∈ G.vertices) :
     cuts.radialSegment d ⊆ Metric.closedBall (D.vertex d.vertex) (cuts.radius d.vertex) :=
   (convex_closedBall _ _).segment_subset (Metric.mem_closedBall_self (cuts.radius_pos _ hd).le)
     (Metric.sphere_subset_closedBall (cuts.contact_mem_sphere d))
+
+/-- Positive disk radii separate contacts from their vertices. -/
+theorem DiskCuts.contact_ne_vertex {D : ContinuousDrawing G} (cuts : D.DiskCuts)
+    (d : G.Dart) (hd : d.vertex ∈ G.vertices) : cuts.contact d ≠ D.vertex d.vertex := by
+  intro he
+  have hdisk := Metric.mem_sphere.mp (cuts.contact_mem_sphere d)
+  rw [he, dist_self] at hdisk
+  exact (cuts.radius_pos _ hd).ne' hdisk.symm
 
 /-- Two different radial segments can meet only at the vertex they share. -/
 theorem DiskCuts.eq_vertex_of_mem_radialSegments {D : ContinuousDrawing G} (cuts : D.DiskCuts)
@@ -416,12 +425,7 @@ private theorem DiskCuts.trimmed_disjoint_other_radialSegment {D : ContinuousDra
     using heq.symm)
   have ht1 : t ≠ 1 := fun ht1 => hneContact (by simpa only [ht1, AffineMap.lineMap_apply_one]
     using heq.symm)
-  have hneEnds : D.vertex v ≠ cuts.contact d := by
-    intro heq
-    have hsd := Metric.mem_sphere.mp (cuts.contact_mem_sphere d)
-    change dist (cuts.contact d) (D.vertex v) = cuts.radius v at hsd
-    rw [← heq, dist_self] at hsd
-    exact hpos.ne' hsd.symm
+  have hneEnds : D.vertex v ≠ cuts.contact d := (cuts.contact_ne_vertex d hv).symm
   have hopen := openSegment_subset_ball_of_ne hcenter hcontact hneEnds
     (heq ▸ lineMap_mem_openSegment ℝ _ _ ⟨ht.1.lt_of_ne ht0.symm, ht.2.lt_of_ne ht1⟩)
   exact (Metric.mem_ball.mp hopen).ne hs
