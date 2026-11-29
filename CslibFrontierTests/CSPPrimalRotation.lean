@@ -116,6 +116,17 @@ example : ∃ (G : Graph) (D : Graph.PolygonalDrawing G) (hD : D.IsEmbedding),
   obtain ⟨G, D, hD, hV, hconn, _, ⟨walks⟩⟩ := h.exists_connected_on_distinctVars (by decide)
   exact ⟨G, D, hD, hV, hconn, ⟨walks.faceEmbedding⟩⟩
 
+-- A third declared variable can remain unused while the two scopes retain distinct faces.
+example : ∃ (G : Graph) (D : Graph.PolygonalDrawing G) (hD : D.IsEmbedding),
+    G.induced.Connected ∧ Nonempty (PositiveConstraint disconnected ↪ hD.rotation.Face) ∧
+      Nonempty (↥({0, 7, 2 ^ 100} : Finset ℕ) ≃ G.vertices.toFinset) := by
+  have h := (admitsScopeFaceDrawing_iff_ordered_incidence disconnected).mpr
+    ⟨disconnectedRotation, (verifyEuler_eq_true_iff (by decide)).mp (by decide), disconnected_order⟩
+  have cover : ∀ v ∈ disconnected.vars, v ∈ ({0, 7, 2 ^ 100} : Finset ℕ) := by decide
+  obtain ⟨G, D, hD, hconn, _, names, walks, _⟩ :=
+    h.exists_connected_on_declaredVars (by decide) cover
+  exact ⟨G, D, hD, hconn, ⟨walks.faceEmbedding⟩, ⟨names⟩⟩
+
 private abbrev emptyBody : CSP Unit ℕ := []
 private noncomputable def emptyRotation : Graph.RotationSystem (incidenceGraph emptyBody) :=
   decode _ ⟨[]⟩ (by decide)
@@ -125,6 +136,16 @@ private theorem empty_order : RespectsArgumentOrder emptyRotation :=
 example : polygonGraph emptyBody = ⟨[], []⟩ := by decide
 example : AdmitsScopeFaceDrawing ([⟨(), []⟩] : CSP Unit ℕ) :=
   (admitsScopeFaceDrawing_iff_connected_or_noVars _).mpr (.inl (by decide))
+
+-- A singleton declaration also works when even its only variable has no occurrences.
+example : ∃ (G : Graph) (D : Graph.PolygonalDrawing G), D.IsEmbedding ∧ G.induced.Connected ∧
+    Nonempty (↥({7} : Finset ℕ) ≃ G.vertices.toFinset) := by
+  have h : AdmitsScopeFaceDrawing emptyBody :=
+    (admitsScopeFaceDrawing_iff_connected_or_noVars _).mpr (.inl (by decide))
+  have cover : ∀ v ∈ emptyBody.vars, v ∈ ({7} : Finset ℕ) := by simp [CSP.vars]
+  obtain ⟨G, D, hD, hc, _, names, _, _⟩ :=
+    h.exists_connected_on_declaredVars (by decide) cover
+  exact ⟨G, D, hD, hc, ⟨names⟩⟩
 
 example : (polygonRotation emptyRotation).NumericalGenusZero :=
   (numericalGenusZero_polygon_iff emptyRotation empty_order).mpr
