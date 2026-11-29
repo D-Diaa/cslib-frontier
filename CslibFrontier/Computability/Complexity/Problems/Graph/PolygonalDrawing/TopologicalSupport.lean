@@ -49,6 +49,27 @@ theorem isCompact_support : IsCompact D.support := by
   rw [segment_eq_image_lineMap]
   exact isCompact_Icc.image AffineMap.lineMap_continuous
 
+/-- A small ball can meet the drawing only at its center or on segments containing the center.
+This includes the case of a declared isolated vertex. -/
+theorem exists_support_ball_only_incident (z : ℂ) :
+    ∃ R > 0, ∀ w ∈ Metric.ball z R, w ∈ D.support →
+      w = z ∨ ∃ i : D.SegmentIndex,
+        w ∈ segment ℝ (D.segmentStart i) (D.segmentFinish i) ∧
+        z ∈ segment ℝ (D.segmentStart i) (D.segmentFinish i) := by
+  let vertices := {v // v ∈ G.vertices}
+  let _ : Finite vertices := G.vertices.finite_toSet.to_subtype
+  let A : D.SegmentIndex ⊕ vertices → ℂ := Sum.elim D.segmentStart (D.vertex ∘ Subtype.val)
+  let B : D.SegmentIndex ⊕ vertices → ℂ := Sum.elim D.segmentFinish (D.vertex ∘ Subtype.val)
+  obtain ⟨R, hR, hlocal⟩ := exists_ball_only_incident_segments A B z
+  refine ⟨R, hR, fun w hw hs => ?_⟩
+  rcases hs with ⟨v, hv, rfl⟩ | he
+  · have hz : z ∈ segment ℝ (D.vertex v) (D.vertex v) :=
+      hlocal (.inr ⟨v, hv⟩) _ hw (left_mem_segment ℝ _ _)
+    exact Or.inl ((by simpa only [segment_same, mem_singleton_iff] using hz : z = D.vertex v).symm)
+  · obtain ⟨e, h⟩ := mem_iUnion.mp he
+    obtain ⟨i, hi⟩ := mem_iUnion.mp h
+    exact Or.inr ⟨⟨e, i⟩, hi, hlocal (.inl ⟨e, i⟩) w hw hi⟩
+
 private theorem IsEmbedding.segment_eq_of_eval_eq {D : PolygonalDrawing G} (hD : D.IsEmbedding)
     (i j : D.SegmentIndex) {s t : ℝ} (hs : s ∈ Ioo 0 1) (ht : t ∈ Icc 0 1)
     (heq : (D.route i.1).eval i.2 s = (D.route j.1).eval j.2 t) : i = j := by
@@ -72,32 +93,20 @@ theorem IsEmbedding.exists_segment_ball_support_eq {D : PolygonalDrawing G} (hD 
   let z := (D.route i.1).eval i.2 t
   let a := D.segmentStart i
   let b := D.segmentFinish i
-  let vertices := {v // v ∈ G.vertices}
-  let _ : Finite vertices := G.vertices.finite_toSet.to_subtype
-  let A : D.SegmentIndex ⊕ vertices → ℂ := Sum.elim D.segmentStart (D.vertex ∘ Subtype.val)
-  let B : D.SegmentIndex ⊕ vertices → ℂ := Sum.elim D.segmentFinish (D.vertex ∘ Subtype.val)
-  obtain ⟨δ, hδ, hlocal⟩ := exists_ball_only_incident_segments A B z
+  obtain ⟨δ, hδ, hlocal⟩ := D.exists_support_ball_only_incident z
   have hd : 0 < dist a b := dist_pos.mpr ((hD.simple i.1).segment_ne i.2)
   let radius := min t (1 - t) * dist a b
   have hr : 0 < radius := mul_pos (lt_min ht.1 (sub_pos.mpr ht.2)) hd
   let ε := min δ radius
   refine ⟨ε, lt_min hδ hr, Set.Subset.antisymm ?_ ?_⟩
-  · rintro w ⟨hw, ⟨v, hv, rfl⟩ | hs⟩
-    · have hz : z ∈ segment ℝ (D.vertex v) (D.vertex v) :=
-        hlocal (.inr ⟨v, hv⟩) _ (Metric.ball_subset_ball (min_le_left _ _) hw)
-          (left_mem_segment ℝ _ _)
-      rw [segment_same, mem_singleton_iff] at hz
-      obtain ⟨c, hc, _⟩ := hD.vertex_contacts i.1 i.2 t ⟨ht.1.le, ht.2.le⟩ v hv hz
-      exact ((D.route i.1).not_atEnd_of_mem_Ioo i.2 ht c hc).elim
-    · obtain ⟨e, he⟩ := mem_iUnion.mp hs
-      obtain ⟨j, hj⟩ := mem_iUnion.mp he
-      have hz : z ∈ segment ℝ (D.segmentStart ⟨e, j⟩) (D.segmentFinish ⟨e, j⟩) :=
-        hlocal (.inl ⟨e, j⟩) w (Metric.ball_subset_ball (min_le_left _ _) hw) hj
-      rw [segment_eq_image_lineMap] at hz
+  · rintro w ⟨hw, hs⟩
+    rcases hlocal w (Metric.ball_subset_ball (min_le_left _ _) hw) hs with
+      rfl | ⟨⟨e, j⟩, hj, hz⟩
+    · exact ⟨hw, ⟨t, rfl⟩⟩
+    · rw [segment_eq_image_lineMap] at hz
       obtain ⟨s, hs, heq⟩ := hz
       have hidx : i = (⟨e, j⟩ : D.SegmentIndex) :=
         hD.segment_eq_of_eval_eq i ⟨e, j⟩ ht hs heq.symm
-      change w ∈ segment ℝ (D.segmentStart ⟨e, j⟩) (D.segmentFinish ⟨e, j⟩) at hj
       have hseg : w ∈ segment ℝ a b := by
         change w ∈ segment ℝ (D.segmentStart i) (D.segmentFinish i)
         rwa [hidx]
@@ -239,13 +248,44 @@ theorem IsEmbedding.exists_segment_ball_component_eq {D : PolygonalDrawing G} (h
   · exact ⟨hx, mul_pos (h hp) (h (mem_connectedComponentIn hw))⟩
   · exact ⟨hx, mul_pos_of_neg_of_neg (h hp) (h (mem_connectedComponentIn hw))⟩
 
+/-- The plane-complement component incident along a segment on the selected side.
+A positive sign selects the left side and a negative sign selects the right side. -/
+@[expose] def IsSegmentSideComponent (i : D.SegmentIndex) (sign : ℝ) (face : Set ℂ) : Prop :=
+  ∀ t ∈ Ioo (0 : ℝ) 1, ∃ ε > 0,
+    ∀ w ∈ Metric.ball ((D.route i.1).eval i.2 t) ε \ D.support,
+      0 < D.segmentSide i w * sign → connectedComponentIn D.supportᶜ w = face
+
+private theorem exists_point_of_selected_side {S : Set ℂ} {f : ℂ → ℝ} {sign : ℝ}
+    (hsign : sign ≠ 0) (hpos : ∃ w ∈ S, 0 < f w) (hneg : ∃ w ∈ S, f w < 0) :
+    ∃ w ∈ S, 0 < f w * sign := by
+  rcases lt_or_gt_of_ne hsign with hs | hs
+  · obtain ⟨w, hw, hf⟩ := hneg
+    exact ⟨w, hw, mul_pos_of_neg_of_neg hf hs⟩
+  · obtain ⟨w, hw, hf⟩ := hpos
+    exact ⟨w, hw, mul_pos hf hs⟩
+
+/-- For a nonzero sign, the complement component incident on that side is unique. -/
+theorem IsEmbedding.segment_side_component_unique {D : PolygonalDrawing G}
+    (hD : D.IsEmbedding) (i : D.SegmentIndex) {sign : ℝ} (hsign : sign ≠ 0)
+    {left right : Set ℂ} (hl : D.IsSegmentSideComponent i sign left)
+    (hr : D.IsSegmentSideComponent i sign right) : left = right := by
+  have ht : (1 / 2 : ℝ) ∈ Ioo 0 1 := ⟨by norm_num, by norm_num⟩
+  obtain ⟨a, ha, hla⟩ := hl (1 / 2) ht
+  obtain ⟨b, hb, hrb⟩ := hr (1 / 2) ht
+  obtain ⟨R, hR, hsmall⟩ := hD.exists_segment_ball_component_eq i ht
+  let ε := min (min a b) R
+  have hε := lt_min (lt_min ha hb) hR
+  have hsource := hsmall ε ⟨hε, min_le_right _ _⟩
+  obtain ⟨w, hw, hwside⟩ := exists_point_of_selected_side hsign hsource.1 hsource.2.1
+  have hwA := Metric.ball_subset_ball ((min_le_left (min a b) R).trans (min_le_left a b)) hw.1
+  have hwB := Metric.ball_subset_ball ((min_le_left (min a b) R).trans (min_le_right a b)) hw.1
+  exact (hla w ⟨hwA, hw.2⟩ hwside).symm.trans (hrb w ⟨hwB, hw.2⟩ hwside)
+
 /-- A fixed side of a listed segment is incident with the same component of the plane
-complement at every interior point. A positive sign selects the left side. -/
+complement at every interior point. -/
 theorem IsEmbedding.exists_component_along_segment_side {D : PolygonalDrawing G}
     (hD : D.IsEmbedding) (i : D.SegmentIndex) (sign : ℝ) (hsign : sign ≠ 0) :
-    ∃ face : Set ℂ, ∀ t ∈ Ioo (0 : ℝ) 1, ∃ ε > 0,
-      ∀ w ∈ Metric.ball ((D.route i.1).eval i.2 t) ε \ D.support,
-        0 < D.segmentSide i w * sign → connectedComponentIn D.supportᶜ w = face := by
+    ∃ face : Set ℂ, D.IsSegmentSideComponent i sign face := by
   classical
   let T := Ioo (0 : ℝ) 1
   let point (t : T) := (D.route i.1).eval i.2 t.val
@@ -254,11 +294,7 @@ theorem IsEmbedding.exists_component_along_segment_side {D : PolygonalDrawing G}
   have sample (t : T) (ε : ℝ) (hε : ε ∈ Ioc 0 (R t)) :
       ∃ w ∈ Metric.ball (point t) ε \ D.support, 0 < side w * sign := by
     have h := hlocal t ε hε
-    rcases lt_or_gt_of_ne hsign with hneg | hpos
-    · obtain ⟨w, hw, hside⟩ := h.2.1
-      exact ⟨w, hw, mul_pos_of_neg_of_neg hside hneg⟩
-    · obtain ⟨w, hw, hside⟩ := h.1
-      exact ⟨w, hw, mul_pos hside hpos⟩
+    exact exists_point_of_selected_side hsign h.1 h.2.1
   choose w hw hside using fun t : T => sample t (R t) ⟨hR t, le_rfl⟩
   let label (t : T) := connectedComponentIn D.supportᶜ (w t)
   have agrees (t : T) {z : ℂ} (hz : z ∈ Metric.ball (point t) (R t) \ D.support)
