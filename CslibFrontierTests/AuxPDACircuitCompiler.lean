@@ -519,20 +519,21 @@ private theorem matchedDyckEdge_isEdge :
   decide +kernel
 
 open LayeredSemiUnboundedCircuit ComputableInSpace in
--- The compiled test returns its true bit on the buffered work tape while retaining unrelated
--- controller tapes and the pending stack.
+-- The compiled test reads true at the rewound answer head and retains the pending stack and
+-- unrelated controller tape.
 example :
-    ∃ (k : ℕ) (Q : Type) (tm : MultiTapeTM k Bool Q),
+    ∃ (k : ℕ) (Q : Type) (tm : MultiTapeTM (k + 1) Bool Q),
       let layout : Fin (k + 1 + 1) ↪ Fin (k + 1 + 1 + 1) := Fin.castSuccEmb
       let pre := frame (encDyckEdgeRegisters matchedDyckEdge.1)
       let start : AuxPDA.Cfg (k + 1 + 1 + 1) Bool Bool (InputPrefix.Control Q) dyckEdgeWord :=
-        ⟨embed layout (outCfg (InputPrefix.config pre (tm.initCfg (pre ++ dyckEdgeWord))))
+        ⟨embed layout (InputPrefix.config pre (tm.initCfg (pre ++ dyckEdgeWord)))
           (fun _ _ => some false) (fun _ => 0), [false, true]⟩
       ∃ t indices out,
         (replayQuery tm layout).HaltsWithin t start ∧
         (replayQuery tm layout).runBranch start indices = some out ∧
         out.stack = [false, true] ∧
-        out.tapes.workTapes (layout (Fin.last (k + 1))) 0 = some true ∧
+        out.tapes.workTapePos (layout (Fin.last k).castSucc) = 0 ∧
+        out.tapes.workTapeSymbols (layout (Fin.last k).castSucc) = some true ∧
         out.tapes.workTapes (Fin.last (k + 1 + 1)) 0 = some false := by
   obtain ⟨k, Q, _, tm, _, _, _, hquery⟩ :=
     exists_replayQuery_of_inSpace (· = matchedDyckEdge) (dyckEdgeBudget matchedDyckEdge)
@@ -541,8 +542,11 @@ example :
   obtain ⟨t, _, h⟩ := hquery matchedDyckEdge rfl
   obtain ⟨hclock, ⟨indices, ⟨_, hrun⟩, _⟩⟩ :=
     (h (Fin.castSuccEmb (n := k + 1 + 1)) (fun _ _ => some false) (fun _ => 0)).2 [false, true]
-  refine ⟨k, Q, tm, 2 * t, indices, _, hclock, hrun, rfl, ?_, ?_⟩
-  · rw [embed_workTapes_embed, outCfg_workTapes_last, InputPrefix.config_output]
+  refine ⟨k, Q, tm, 2 * t, indices, _, hclock, hrun, rfl, ?_, ?_, ?_⟩
+  · rw [embed_workTapePos_embed, InputPrefix.config_workTapePos]
+    rfl
+  · simp only [Cfg.workTapeSymbols, embed_workTapes_embed, embed_workTapePos_embed,
+      InputPrefix.config_workTapes, InputPrefix.config_workTapePos]
     have htrue : dyckEdgeVerdict matchedDyckEdge = true := by
       unfold dyckEdgeVerdict
       exact @decide_eq_true _ (Classical.propDecidable _) matchedDyckEdge_isEdge

@@ -146,9 +146,14 @@ theorem config_halted_iff (pre : List Symbol) (c : Cfg k Symbol Q (pre ++ input)
     (i : Fin k) : (config pre c).workTapePos i.castSucc = c.workTapePos i := by
   simp [config]
 
+/-- Stable simulator configurations keep the contents of the original work tapes. -/
+@[simp] theorem config_workTapes (pre : List Symbol) (c : Cfg k Symbol Q (pre ++ input))
+    (i : Fin k) : (config pre c).workTapes i.castSucc = c.workTapes i := by
+  simp [config]
+
 private theorem workSymbol_config (pre : List Symbol) (c : Cfg k Symbol Q (pre ++ input))
     (i : Fin k) : (config pre c).workTapeSymbols i.castSucc = c.workTapeSymbols i := by
-  simp [config, Cfg.workTapeSymbols]
+  simp only [Cfg.workTapeSymbols, config_workTapes, config_workTapePos]
 
 private theorem activeSymbol_config (pre : List Symbol) (c : Cfg k Symbol Q (pre ++ input)) :
     (if region pre c.inputPos.val = .stored then (config pre c).workTapeSymbols (Fin.last k)

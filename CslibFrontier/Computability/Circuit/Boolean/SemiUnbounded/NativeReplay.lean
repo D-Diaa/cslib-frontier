@@ -13,7 +13,6 @@ public import CslibFrontier.Computability.Machines.AuxPDA.StackTransfer
 public import CslibFrontier.Computability.Machines.AuxPDA.Sequential
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.InputPrefix
-public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.OutputToTape
 public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.ExtendTapes
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Bit
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitList
@@ -24,7 +23,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.HaltingTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.Reverse
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelNormalForm
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Tidy.Defs
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.OutputToTape
 import Mathlib.Data.Nat.Log
 import Mathlib.Data.Nat.Size
 
@@ -44,38 +43,34 @@ open _root_.Turing _root_.Turing.CountingAuxPDA
 variable {N k : ℕ} {input : List Bool}
 
 open MultiTapeTM in
-/-- Run a deterministic gate query on selected work tapes. The framed registers are prepared on
-the prefix tape. The answer is written to a separate work tape. -/
+/-- Run a deterministic gate query on selected work tapes. The last selected tape supplies
+the framed registers, followed by the physical input. The query itself writes its answer. -/
 noncomputable def replayQuery {Q : Type} {m : ℕ} (tm : MultiTapeTM k Bool Q)
-    (layout : Fin (k + 1 + 1) ↪ Fin m) : CountingAuxPDA m Bool Bool (InputPrefix.Control Q) :=
-  ofMultiTapeCTM
-    (MultiTapeCTM.ofDeterministic ((InputPrefix.machine tm).outputToTape.extendTapes layout))
+    (layout : Fin (k + 1) ↪ Fin m) : CountingAuxPDA m Bool Bool (InputPrefix.Control Q) :=
+  ofMultiTapeCTM (MultiTapeCTM.ofDeterministic ((InputPrefix.machine tm).extendTapes layout))
 
 open MultiTapeTM in
-/-- Every branch of the query halts within the doubled clock. Its unique complete trace buffers
-the answer on a work tape, retaining the pending stack and the other work tapes. -/
+/-- Every branch of the query halts within the doubled clock. Its unique complete trace
+retains the pending stack and the unselected work tapes. -/
 theorem runReplayQuery {Q : Type} {m : ℕ} (tm : MultiTapeTM k Bool Q)
     (pre : List Bool) (cfg : Cfg k Bool Q (pre ++ input))
-    (layout : Fin (k + 1 + 1) ↪ Fin m) (tapes : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ)
+    (layout : Fin (k + 1) ↪ Fin m) (tapes : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ)
     (stack : List Bool)
     {t : ℕ} (ht : (tm.runFrom cfg t).Halted) :
-    let start := embed layout (outCfg (InputPrefix.config pre cfg)) tapes heads
-    let final := embed layout (outCfg (InputPrefix.config pre (tm.runFrom cfg t))) tapes heads
+    let start := embed layout (InputPrefix.config pre cfg) tapes heads
+    let final := embed layout (InputPrefix.config pre (tm.runFrom cfg t)) tapes heads
     (replayQuery tm layout).HaltsWithin (2 * t) ⟨start, stack⟩ ∧
       ∃! indices : List ℕ, indices.length ≤ 2 * t ∧
         (replayQuery tm layout).runBranch ⟨start, stack⟩ indices = some ⟨final, stack⟩ := by
-  let query := InputPrefix.machine tm
-  let body := query.outputToTape
-  let start := outCfg (InputPrefix.config pre cfg)
-  let final := outCfg (InputPrefix.config pre (tm.runFrom cfg t))
-  have hrun : body.runFrom start (2 * t) = final := by
-    change query.outputToTape.runFrom (outCfg (InputPrefix.config pre cfg)) (2 * t) = _
-    rw [← outCfgHom_apply query, runFrom_map, outCfgHom_apply, InputPrefix.runFrom_config]
+  let body := InputPrefix.machine tm
+  let start := InputPrefix.config pre cfg
+  let final := InputPrefix.config pre (tm.runFrom cfg t)
   let embedded := body.extendTapes layout
   have hr : embedded.runFrom (embed layout start tapes heads) (2 * t) =
       embed layout final tapes heads := by
     dsimp only [embedded]
-    rw [← embedHom_apply body, runFrom_map, embedHom_apply, hrun]
+    rw [← embedHom_apply body, runFrom_map, embedHom_apply,
+      show body.runFrom start (2 * t) = final from InputPrefix.runFrom_config tm pre cfg t]
   have hhalt : (embedded.runFrom (embed layout start tapes heads) (2 * t)).Halted := by
     rw [hr]
     exact (InputPrefix.config_halted_iff pre _).mpr ht
@@ -83,28 +78,9 @@ theorem runReplayQuery {Q : Type} {m : ℕ} (tm : MultiTapeTM k Bool Q)
   · exact (ofMultiTapeCTM_haltsWithin_iff (MultiTapeCTM.ofDeterministic embedded)
       (2 * t) (embed layout start tapes heads) stack).mpr
       ((MultiTapeCTM.haltsWithin_ofDeterministic_iff embedded _ _).mpr hhalt)
-  · simpa only [hr, replayQuery, embedded, body, query, start, final] using
+  · simpa only [hr, replayQuery, embedded, body, start, final] using
       (CountingAuxPDA.existsUnique_runBranch_ofDeterministic embedded
         (⟨embed layout start tapes heads, stack⟩ : AuxPDA.Cfg m Bool Bool _ input) _ hhalt)
-
-open MultiTapeTM in
-/-- The deterministic routine underlying a replay query adds only the stored prefix, the
-buffered answer and the boundary cells to the source workspace. -/
-theorem replayQuery_space_le {Q : Type} (tm : MultiTapeTM k Bool Q)
-    (pre : List Bool) (cfg : Cfg k Bool Q (pre ++ input)) (t : ℕ) :
-    (MultiTapeNTM.RunPath.ofDeterministic (InputPrefix.machine tm).outputToTape
-      (outCfg (InputPrefix.config pre cfg)) (2 * t)).space ≤
-      (MultiTapeNTM.RunPath.ofDeterministic tm cfg t).space +
-        (pre.length + 2) + ((tm.runFrom cfg t).output.length + 1) := by
-  let query := InputPrefix.machine tm
-  let path := MultiTapeNTM.RunPath.ofDeterministic query (InputPrefix.config pre cfg) (2 * t)
-  have hspace := space_map_outCfgHom_le query path
-  rw [MultiTapeNTM.RunPath.map_ofDeterministic] at hspace
-  have houtput : path.last.output = (tm.runFrom cfg t).output := by
-    change (query.runFrom (InputPrefix.config pre cfg) (2 * t)).output = _
-    rw [InputPrefix.runFrom_config, InputPrefix.config_output]
-  rw [houtput] at hspace
-  exact hspace.trans (Nat.add_le_add_right (InputPrefix.space_runPath_le tm pre cfg t) _)
 
 open MultiTapeTM MultiTapeTM.ComputableInSpace in
 /-- A workspace certificate for a query on registers and read-only input gives a reusable
@@ -117,18 +93,19 @@ theorem exists_replayQuery_of_inSpace {ρ α β : Type}
     (h : ComputableInSpace f (encPair encR encA) encB S)
     (hctx : CoversContext encR encA S)
     (hbudget : ∀ p, live p → S p ≤ s * (Nat.log2 (encA p.2).length + 1)) :
-    ∃ (k : ℕ) (Q : Type) (_ : Finite Q) (tm : MultiTapeTM k Bool Q) (C d W : ℕ),
+    ∃ (k : ℕ) (Q : Type) (_ : Finite Q) (tm : MultiTapeTM (k + 1) Bool Q) (C d W : ℕ),
       ∀ p, live p →
         let input := encA p.2
         let pre := frame (encR p.1)
-        let cfg := outCfg (InputPrefix.config pre (tm.initCfg (pre ++ input)))
-        let done := outCfg (InputPrefix.config pre
-          (wordsCfg (pre ++ input) none (fun _ => []) (encB (f p)) : Cfg k Bool Q _))
+        let cfg := InputPrefix.config pre (tm.initCfg (pre ++ input))
+        let done := InputPrefix.config pre
+          (wordsCfg (pre ++ input) none
+            (Function.update (fun _ => []) (Fin.last k) (encB (f p))) [] : Cfg (k + 1) Bool Q _)
         ∃ t, 2 * t ≤ C * (input.length + 1) ^ d ∧
           ∀ {m : ℕ} (layout : Fin (k + 1 + 1) ↪ Fin m)
               (tapes : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ),
             (MultiTapeNTM.RunPath.ofDeterministic
-              ((InputPrefix.machine tm).outputToTape.extendTapes layout)
+              ((InputPrefix.machine tm).extendTapes layout)
               (embed layout cfg tapes heads) (2 * t)).space ≤
                 W * (Nat.log2 input.length + 1) + (m - (k + 1 + 1)) ∧
             ∀ stack : List Bool,
@@ -143,10 +120,10 @@ theorem exists_replayQuery_of_inSpace {ρ α β : Type}
   let V := c * (s + 1)
   let A := 2 * B + 2
   obtain ⟨d, hd⟩ := raw.toMultiTapeNTM.exists_runsInTime_polynomial_of_runsInSpace_log V
-  let tm := tidy false true raw
+  let tm := (tidy false true raw).outputToWord
   let D := (2 * (A + 1)) ^ d
-  let W := 3 * V + 2 * j * (3 * V + 2 * j + 3) + 2 * B + 4
-  refine ⟨j + j, _, inferInstance, tm, 2 * (4 * D + 3 * V + 2 * j + 4), d + 1, W,
+  let W := 4 * V + 2 * j * (3 * V + 2 * j + 3) + 2 * j + 2 * B + 7
+  refine ⟨j + j, _, inferInstance, tm, 2 * (4 * D + 4 * V + 2 * j + 6), d + 1, W,
     ?_⟩
   intro p hp
   let w := encA p.2
@@ -183,21 +160,25 @@ theorem exists_replayQuery_of_inSpace {ρ α β : Type}
     simpa only [encPair_apply] using hr p
   have hclock : raw.RunsInTime (pre ++ w) (polyClock d m) :=
     hd (hrun.2.2.mono (hv.trans (Nat.mul_le_mul_left _ hlog))) hrun.2.1
-  let t := 2 * polyClock d m + 3 * v + 2 * j + 4
-  let cells := 2 * v + 2 * j * (3 * v + 2 * j + 3)
-  have hclean := computesTidily_iff_runFrom.mp
-    (ComputesInTimeAndSpace.computesTidily_tidy (by decide : false ≠ true)
-      (⟨hrun.1, hclock, hrun.2.2⟩ :
-        raw.ComputesInTimeAndSpace (pre ++ w) (encB (f p)) (polyClock d m) v))
+  have hclean := (ComputesInTimeAndSpace.computesTidily_tidy (by decide : false ≠ true)
+    (⟨hrun.1, hclock, hrun.2.2⟩ :
+      raw.ComputesInTimeAndSpace (pre ++ w) (encB (f p)) (polyClock d m) v)).outputToWord
+  obtain ⟨_, _, ⟨rfl, rfl⟩, path, hhead, hlast, htime, hspace⟩ :=
+    (transformsTapes_iff_nil_output.mp hclean) (pre ++ w) (fun _ => []) ⟨rfl, rfl⟩
+  let t := path.time
   let start := tm.initCfg (pre ++ w)
-  let stop : Cfg (j + j) Bool
-      ((Option Q ⊕ ClearListState (List.finRange j).length) ⊕ RewindState) (pre ++ w) :=
-    wordsCfg (pre ++ w) none (fun _ => []) (encB (f p))
-  have hend : tm.runFrom start t = stop := by
-    simpa only [start, t, tm, stop, initCfg_eq_wordsCfg] using hclean.1
-  have hcells :
-      (MultiTapeNTM.RunPath.ofDeterministic tm start t).space ≤ cells := by
-    simpa only [start, t, tm, cells, initCfg_eq_wordsCfg] using hclean.2
+  have hstart : path.head = start := hhead.trans (initCfg_eq_wordsCfg (tm := tm) _).symm
+  have hend : tm.runFrom start t = wordsCfg (pre ++ w) none
+      (Function.update (fun _ => []) (Fin.last (j + j)) (encB (f p))) [] := by
+    rw [← hstart]
+    exact (runPath_last_eq_runFrom path).symm.trans hlast
+  have hcells : (MultiTapeNTM.RunPath.ofDeterministic tm start t).space ≤
+      2 * v + 2 * j * (3 * v + 2 * j + 3) + 2 * (encB (f p)).length + (j + j) + 4 := by
+    rw [← hstart]
+    change (MultiTapeNTM.RunPath.ofDeterministic
+      (tidy false true raw).outputToWord path.head path.time).space ≤ _
+    rw [← path.eq_ofDeterministic]
+    exact hspace
   refine ⟨t, ?_, ?_⟩
   · have hc : polyClock d m ≤ 2 * (D * (w.length + 1) ^ d) := by
       dsimp only [polyClock, D]
@@ -214,25 +195,26 @@ theorem exists_replayQuery_of_inSpace {ρ α β : Type}
       exact Nat.le_mul_of_pos_left _ (pow_pos (Nat.succ_pos _) _)
     have hC := hc.trans (Nat.mul_le_mul_left 2 (Nat.mul_le_mul_left D hpow))
     have hV := hv.trans (Nat.mul_le_mul_left V (hL.trans hlin))
-    have hJ : 2 * j + 4 ≤ (2 * j + 4) * E :=
+    have hout := (hresult p).trans hV
+    have hJ : 2 * j + 6 ≤ (2 * j + 6) * E :=
       Nat.le_mul_of_pos_right _ (pow_pos (Nat.succ_pos _) _)
-    change 2 * t ≤ 2 * (4 * D + 3 * V + 2 * j + 4) * E
+    change 2 * t ≤ 2 * (4 * D + 4 * V + 2 * j + 6) * E
     calc
-      2 * t ≤ 2 * (4 * (D * E) + 3 * (V * E) + (2 * j + 4) * E) := by
-        dsimp only [t]
+      2 * t ≤ 2 * (4 * (D * E) + 4 * (V * E) + (2 * j + 6) * E) := by
+        change t ≤ 2 * polyClock d m + 3 * v + 2 * j + 4 + (encB (f p)).length + 2 at htime
         omega
       _ = _ := by ring
   · intro mt layout tapes heads
     refine ⟨?_, ?_⟩
-    · let body := (InputPrefix.machine tm).outputToTape
-      let path := MultiTapeNTM.RunPath.ofDeterministic body
-        (outCfg (InputPrefix.config pre start)) (2 * t)
-      have hembed := space_map_embedHom_le body layout tapes heads path
+    · let body := InputPrefix.machine tm
+      let simPath := MultiTapeNTM.RunPath.ofDeterministic body
+        (InputPrefix.config pre start) (2 * t)
+      have hembed := space_map_embedHom_le body layout tapes heads simPath
       rw [MultiTapeNTM.RunPath.map_ofDeterministic, embedHom_apply] at hembed
       refine hembed.trans (Nat.add_le_add_right ?_ (mt - (j + j + 1 + 1)))
-      have htotal := replayQuery_space_le tm pre start t
-      rw [hend] at htotal
-      change path.space ≤ _ + (pre.length + 2) + ((encB (f p)).length + 1) at htotal
+      have htotal : simPath.space ≤
+          (MultiTapeNTM.RunPath.ofDeterministic tm start t).space + (pre.length + 2) :=
+        InputPrefix.space_runPath_le tm pre start t
       have hout := (hresult p).trans hv
       have hV := Nat.mul_le_mul_left 3 hv
       have hJ : 2 * j + 3 ≤ (2 * j + 3) * L :=
@@ -241,18 +223,18 @@ theorem exists_replayQuery_of_inSpace {ρ α β : Type}
         (show 3 * v + (2 * j + 3) ≤ (3 * V + (2 * j + 3)) * L by
           rw [Nat.add_mul, Nat.mul_assoc]
           exact Nat.add_le_add hV hJ)
-      have hc : 4 ≤ 4 * L := Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
-      change path.space ≤ W * L
+      have hc : 2 * j + 7 ≤ (2 * j + 7) * L := Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
+      change simPath.space ≤ W * L
       calc
-        _ ≤ 3 * (V * L) + 2 * j * ((3 * V + 2 * j + 3) * L) + 2 * (B * L) + 4 * L := by
+        _ ≤ 4 * (V * L) + 2 * j * ((3 * V + 2 * j + 3) * L) +
+            2 * (B * L) + (2 * j + 7) * L := by
           have hB' : 2 * j * (3 * v + 2 * j + 3) ≤ 2 * j * ((3 * V + 2 * j + 3) * L) := by
             simpa only [Nat.add_assoc] using hB
-          dsimp only [cells] at hcells
           omega
         _ = _ := by dsimp only [W]; ring
     · intro stack
       have hhalt : (tm.runFrom start t).Halted := by rw [hend]; rfl
-      simpa only [hend, start, stop] using
+      simpa only [hend, start] using
         runReplayQuery tm pre start layout tapes heads stack hhalt
 
 /-- Read the marked interval holding a gate frame. The native guess and pop write every cell
@@ -315,7 +297,9 @@ theorem pushGateFrame_runBranch (tape : Fin k) (cfg : AuxPDA.Cfg k Bool Bool Uni
       cfg.tapes.workTapes tape (cfg.tapes.workTapePos tape + (j : ℤ)) =
         (Cslib.BitString.binaryWord N.size g.val).reverse[j]?) :
     ∃ out, (pushWorkWord tape).runBranch cfg (List.replicate (N.size + 1) 0) = some out ∧
-      out.Halted ∧ out.stack = pendingGateBits (g :: pending) := by
+      out.Halted ∧ out.stack = pendingGateBits (g :: pending) ∧
+        out.tapes.workTapes = cfg.tapes.workTapes ∧
+          ∀ i, i ≠ tape → out.tapes.workTapePos i = cfg.tapes.workTapePos i := by
   let frame := Cslib.BitString.binaryWord N.size g.val
   have hlen : frame.reverse.length = N.size := by
     rw [List.length_reverse]
@@ -323,7 +307,8 @@ theorem pushGateFrame_runBranch (tape : Fin k) (cfg : AuxPDA.Cfg k Bool Bool Uni
   have h := pushWorkWord_runBranch tape cfg frame.reverse hstate
     (by simpa only [hlen] using hword)
   rw [hlen] at h
-  exact ⟨_, h, rfl, by simp [pendingGateBits, hstack, frame]⟩
+  exact ⟨_, h, rfl, by simp [pendingGateBits, hstack, frame], rfl,
+    fun _ hi => Function.update_of_ne hi _ _⟩
 
 /-- The native pop removes exactly one gate frame and writes its ID in the prepared interval.
 All later pending frames are preserved. -/
@@ -638,6 +623,7 @@ theorem orTransfer_rejected {State : Type} (tapes : GateVisitTapes k)
 frame above the old pending frames. -/
 theorem orTransfer_accepted {State : Type} (tapes : GateVisitTapes k)
     (cfg : AuxPDA.Cfg k Bool Bool State input) (g : Fin N) (pending : List (Fin N))
+    (hdisjoint : tapes.left ≠ tapes.status)
     (h : cfg.tapes.workTapeSymbols tapes.status = some true)
     (hstack : cfg.stack = pendingGateBits pending)
     (hword : ∀ j ≤ N.size,
@@ -645,13 +631,14 @@ theorem orTransfer_accepted {State : Type} (tapes : GateVisitTapes k)
         (Cslib.BitString.binaryWord N.size g.val).reverse[j]?) :
     ∃ out, (orTransfer tapes).runBranch (Dispatch.entry (fun _ : Bool => Unit) cfg)
         (0 :: List.replicate (N.size + 1) 0) = some out ∧
-        out.Halted ∧ out.stack = pendingGateBits (g :: pending) := by
+        out.Halted ∧ out.stack = pendingGateBits (g :: pending) ∧
+          out.tapes.workTapeSymbols tapes.status = some true := by
   let start : AuxPDA.Cfg k Bool Bool Unit input :=
     ⟨cfg.tapes.withState (some ()), cfg.stack⟩
-  obtain ⟨out, hr, hh, hs⟩ :=
+  obtain ⟨out, hr, hh, hs, hwork, hheads⟩ :=
     pushGateFrame_runBranch tapes.left start g pending rfl hstack hword
   let tagged := Dispatch.embed (State := fun _ : Bool => Unit) true out
-  refine ⟨tagged, ?_, ?_, hs⟩
+  refine ⟨tagged, ?_, ?_, hs, ?_⟩
   · unfold orTransfer
     rw [Dispatch.runBranch_entry]
     simp only [Dispatch.selected, h, Option.getD_some, ite_true]
@@ -662,6 +649,9 @@ theorem orTransfer_accepted {State : Type} (tapes : GateVisitTapes k)
   · have he : out.tapes.state = none := hh
     change (Dispatch.embed (State := fun _ : Bool => Unit) true out).tapes.state = none
     simp [Dispatch.embed, Cfg.mapState, he]
+  · change out.tapes.workTapes tapes.status (out.tapes.workTapePos tapes.status) = some true
+    rw [hwork, hheads _ hdisjoint.symm]
+    exact h
 
 /-- Read the optional OR answer on the left child tape. Record its verdict and advance past
 the presence tag on success, leaving the head at the reversed child frame. -/
@@ -724,29 +714,74 @@ theorem transferOrAnswer_runBranch (tapes : GateVisitTapes k)
           (child.map fun g => (Cslib.BitString.binaryWord N.size g.val).reverse))[j]?) :
     ∃ out, (transferOrAnswer tapes).runBranch (Sequential.left (orTransfer tapes) cfg)
         (0 :: if child.isSome then 0 :: List.replicate (N.size + 1) 0 else [0, 0]) = some out ∧
-      out.Halted ∧ out.stack = pendingGateBits (child.toList ++ pending) := by
+      out.Halted ∧ out.stack = pendingGateBits (child.toList ++ pending) ∧
+        out.tapes.workTapeSymbols tapes.status = some child.isSome := by
   obtain ⟨mid, hmid, hmhalt, hmstack, hflag, hframe⟩ :=
     prepareOrAnswer_runBranch tapes cfg _ hstate hdisjoint hword
   cases child with
   | none =>
     have hfalse : (mid.tapes.workTapeSymbols tapes.status).getD false = false := by
       simp [hflag]
-    obtain ⟨out, hrun, hh, hstack', _⟩ := orTransfer_rejected tapes mid hfalse
+    obtain ⟨out, hrun, hh, hstack', hstatus⟩ := orTransfer_rejected tapes mid hfalse
     have hr := Sequential.runBranch_append (prepareOrAnswer tapes) (orTransfer tapes)
       hmid hmhalt hrun
-    refine ⟨Sequential.right out, ?_, ?_, ?_⟩
+    refine ⟨Sequential.right out, ?_, ?_, ?_, hstatus⟩
     · exact hr
     · exact Option.map_eq_none_iff.mpr hh
     · exact hstack'.trans (hmstack.trans hstack)
   | some g =>
-    obtain ⟨out, hrun, hh, hstack'⟩ := orTransfer_accepted tapes mid g pending
+    obtain ⟨out, hrun, hh, hstack', hstatus⟩ := orTransfer_accepted tapes mid g pending hdisjoint
       (by simpa only [Option.map_some, Option.isSome_some] using hflag)
       (hmstack.trans hstack) (fun j _ => hframe _ rfl j)
     have hr := Sequential.runBranch_append (prepareOrAnswer tapes) (orTransfer tapes)
       hmid hmhalt hrun
-    refine ⟨Sequential.right out, ?_, ?_, hstack'⟩
+    refine ⟨Sequential.right out, ?_, ?_, hstack', hstatus⟩
     · exact hr
     · exact Option.map_eq_none_iff.mpr hh
+
+open MultiTapeTM in
+/-- Consume the rewound output of a deterministic OR-child query without an intervening copy.
+The composite trace preserves the older stack frames and pushes exactly the returned child,
+if one is present. -/
+theorem replayQuery_transferOrAnswer_runBranch {Q : Type}
+    (tm : MultiTapeTM (k + 1) Bool Q) (layout : Fin (k + 1 + 1) ↪ Fin N)
+    (tapes : GateVisitTapes N) (pre : List Bool) {gateCount : ℕ}
+    (child : Option (Fin gateCount)) (pending : List (Fin gateCount))
+    (otherTapes : Fin N → ℤ → Option Bool) (otherHeads : Fin N → ℤ)
+    (hleft : layout (Fin.last k).castSucc = tapes.left) (hstatus : tapes.left ≠ tapes.status)
+    {start : AuxPDA.Cfg N Bool Bool (InputPrefix.Control Q) input} {indices : List ℕ}
+    (hrun : (replayQuery tm layout).runBranch start indices = some
+      ⟨embed layout (InputPrefix.config pre (wordsCfg (pre ++ input) (none : Option Q)
+        (Function.update (fun _ => []) (Fin.last k) (encOption encBits
+          (child.map fun g => (Cslib.BitString.binaryWord gateCount.size g.val).reverse))) []))
+        otherTapes otherHeads, pendingGateBits pending⟩) :
+    ∃ out, ((replayQuery tm layout).seq (transferOrAnswer tapes)).runBranch
+        (Sequential.left (transferOrAnswer tapes) start)
+        (indices ++ (0 :: if child.isSome then 0 :: List.replicate (gateCount.size + 1) 0
+          else [0, 0])) = some out ∧
+      out.Halted ∧ out.stack = pendingGateBits (child.toList ++ pending) ∧
+        out.tapes.workTapeSymbols tapes.status = some child.isSome := by
+  let word := encOption encBits
+    (child.map fun g => (Cslib.BitString.binaryWord gateCount.size g.val).reverse)
+  let done : AuxPDA.Cfg N Bool Bool (InputPrefix.Control Q) input :=
+    ⟨embed layout (InputPrefix.config pre (wordsCfg (pre ++ input) (none : Option Q)
+      (Function.update (fun _ => []) (Fin.last k) word) [])) otherTapes otherHeads,
+      pendingGateBits pending⟩
+  let next : AuxPDA.Cfg N Bool Bool Unit input := ⟨done.tapes.withState (some ()), done.stack⟩
+  have hword (j : ℕ) : next.tapes.workTapes tapes.left
+      (next.tapes.workTapePos tapes.left + (j : ℤ)) = word[j]? := by
+    dsimp only [next, done, Cfg.withState]
+    rw [← hleft, embed_workTapes_embed, embed_workTapePos_embed,
+      InputPrefix.config_workTapes, InputPrefix.config_workTapePos]
+    simp only [wordsCfg, zero_add, Function.update_self, tapeOfList_ofNat]
+  obtain ⟨out, hrun', hhalt, hstack, hflag⟩ :=
+    transferOrAnswer_runBranch tapes next child pending rfl hstatus rfl hword
+  have hdone : done.Halted := (InputPrefix.config_halted_iff pre _).mpr rfl
+  refine ⟨Sequential.right out, ?_, Option.map_eq_none_iff.mpr hhalt, hstack, hflag⟩
+  apply Sequential.runBranch_append (replayQuery tm layout) (transferOrAnswer tapes) hrun hdone
+  change (transferOrAnswer tapes).runBranch (Sequential.start (transferOrAnswer tapes) done) _ = _
+  simpa only [Sequential.left, Sequential.start, next, Cfg.mapState, Cfg.withState,
+    transferOrAnswer, seq_q₀, prepareOrAnswer, Option.elim_some] using hrun'
 
 /-- The internal states of each gate case. The OR case guesses, checks, and then dispatches
 to a transfer or a rejecting halt. -/
@@ -805,7 +840,7 @@ theorem gateVisitCase_binary_runBranch (tapes : GateVisitTapes k) {Check : Type}
     intro j hj
     simpa only [next, Sequential.start, Cfg.withState, middle, Function.update_of_ne hdisjoint]
       using hleft j hj
-  obtain ⟨out, hout, hh, hs⟩ :=
+  obtain ⟨out, hout, hh, hs, _⟩ :=
     pushGateFrame_runBranch tapes.left next l (r :: pending) rfl hnext hnextLeft
   refine ⟨Sequential.right out, Sequential.runBranch_append _ _ hr rfl hout, ?_, hs⟩
   have he : out.tapes.state = none := hh
