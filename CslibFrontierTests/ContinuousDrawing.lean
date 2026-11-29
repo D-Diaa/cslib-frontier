@@ -269,14 +269,42 @@ example : ∃ (cuts : loopDrawing.DiskCuts) (w z : ℂ), w ∉ cuts.support ∧ 
     · exact (hbc h).elim
     · exact (hac h).elim
   obtain ⟨sample, hs, horbit⟩ :=
-    cuts.exists_complement_samples_distinguishing_face_orbits loopDrawing_embedding hdecl hclock
+    cuts.exists_complement_samples_same_face_iff loopDrawing_embedding hdecl hclock
   let a : oneLoop.Dart := (0, false)
   let b : oneLoop.Dart := (0, true)
   have hc : Graph.RotationCertificate.SameComponent oneLoop a.vertex b.vertex :=
     .refl (by decide)
   refine ⟨cuts, sample a, sample b, (hs a).2, (hs b).2, fun he => ?_⟩
-  have h := horbit a b hc he
+  have h := (horbit a b hc).mp he
   exact Bool.false_ne_true (congrArg Prod.snd (h.eq_of_left rfl))
+
+open Graph.RotationSystem in
+-- The face successor of a dart goes to a different vertex of the two-edge path.
+-- Its sector sample stays in the same component of the continuous cut complement.
+example : ∃ (cuts : drawing.DiskCuts) (w z : ℂ), w ≠ z ∧ w ∉ cuts.support ∧ z ∉ cuts.support ∧
+    connectedComponentIn cuts.supportᶜ w = connectedComponentIn cuts.supportᶜ z := by
+  have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
+  obtain ⟨cuts⟩ := drawing_embedding.exists_diskCuts hdecl
+  obtain ⟨r, _, hclock⟩ := cuts.exists_rotation drawing_embedding hdecl
+  obtain ⟨sample, hs, horbit⟩ :=
+    cuts.exists_complement_samples_same_face_iff drawing_embedding hdecl hclock
+  let a : twoEdges.Dart := (⟨0, by decide⟩, false)
+  let b := r.faceNext a
+  have hrot : r.rotate b = a.reverse := r.rotate.apply_symm_apply a.reverse
+  have hb : b.vertex = a.reverse.vertex :=
+    (r.vertex_rotate b).symm.trans (congrArg Graph.Dart.vertex hrot)
+  have hverts : a.vertex ≠ b.vertex := fun he => (by decide : a.vertex ≠ a.reverse.vertex)
+    (he.trans hb)
+  have hDisk (d : twoEdges.Dart) :
+      sample d ∈ Metric.closedBall (drawing.vertex d.vertex) (cuts.radius d.vertex) :=
+    Metric.ball_subset_closedBall
+      (Metric.ball_subset_ball (by linarith [cuts.radius_pos _ (vertex_mem hdecl d)]) (hs d).1)
+  have hne : sample a ≠ sample b := fun he =>
+    Set.disjoint_left.mp (cuts.disks_disjoint _ (vertex_mem hdecl a) _ (vertex_mem hdecl b) hverts)
+      (hDisk a) (he.symm ▸ hDisk b)
+  have hf : r.faceNext.SameCycle a b := (Equiv.Perm.sameCycle_apply_left.mpr .rfl).symm
+  exact ⟨cuts, sample a, sample b, hne, (hs a).2, (hs b).2,
+    (horbit a b (r.sameComponent_of_sameFace hdecl hf)).mpr hf⟩
 
 open Graph.RotationSystem in
 -- Three distinct ports at the center retain their clockwise order on the cut circle.
@@ -489,7 +517,7 @@ example :
     hne (((r.sameCycle_iff a b).mpr heq).eq_of_left h)
   have hcases : ∀ d : twoEdges.Dart, d.vertex = a.vertex → d = a ∨ d = b := by decide
   have hrot : r.rotate a = b := (hcases (r.rotate a) (r.vertex_rotate a)).resolve_left hnot
-  obtain ⟨sample, _, hsides⟩ := cuts.exists_vertex_sector_samples drawing_embedding hdecl hR
+  obtain ⟨sample, _, hsides, _⟩ := cuts.exists_vertex_sector_samples drawing_embedding hdecl hR
   obtain ⟨P, hP, hv, hg, _, hlocal⟩ :=
     cuts.exists_polygonal_embedding drawing_embedding hdecl isClosed_empty disjoint_bot_right
   obtain ⟨hleft, hright⟩ := hsides hP hv (cuts.direction_eq_of_germ_eq hg) hlocal a

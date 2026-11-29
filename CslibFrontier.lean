@@ -10082,6 +10082,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.P
 public import CslibFrontier.Foundations.Control.Monad.FindM
 public import CslibFrontier.Computability.WordRAM.Realization.Glue
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.TowerPlan.EndUnits
+public import CslibFrontier.Foundations.Topology.PathConnected
 public import CslibFrontier.Computability.Interactive.Sumcheck
 public import CslibFrontier.Computability.Circuit.Frontier.Layouts.Gaussian.PairBound.CertChecker
 public import CslibFrontier.Foundations.RingTheory.MvPolynomial.PurePower.SeparatedCriticalValues

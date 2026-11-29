@@ -12,6 +12,7 @@ public import Mathlib.Topology.Connected.PathConnected
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.FaceColors
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Rotation
 import CslibFrontier.Foundations.Geometry.Polygonal.Neighborhood
+import CslibFrontier.Foundations.Topology.PathConnected
 import Mathlib.Analysis.Convex.PathConnected
 
 /-!
@@ -98,13 +99,6 @@ theorem IsSimple.exists_distinct_side_components {p : Route} (hp : p.IsSimple)
       rw [← hsupport]
       exact hside z (hsupport.symm ▸ hz) hsign⟩
 
-private theorem component_eq_of_joinedIn {U : Set ℂ} {x y : ℂ} (h : JoinedIn U x y) :
-    connectedComponentIn U y = connectedComponentIn U x := by
-  let _ : PreconnectedSpace unitInterval := Subtype.preconnectedSpace isPreconnected_Icc
-  let γ := h.somePath
-  exact (connectedComponentIn_eq ((isPreconnected_range γ.continuous).subset_connectedComponentIn
-    ⟨0, γ.source⟩ (range_subset_iff.mpr h.somePath_mem) ⟨1, γ.target⟩)).symm
-
 /-- Two straight segments entering a simple closed route from the same complement
 component cross its oriented segments in the same direction. The crossings are
 unique and interior to both segments. -/
@@ -167,7 +161,7 @@ theorem IsSimple.mul_direction_im_pos_of_joinedIn {p : Route} (hp : p.IsSimple)
       · have hd : 0 < direction side := (le_of_not_gt h).lt_of_ne (hne' side).symm
         simpa only [tag, decide_eq_false h, Bool.false_eq_true, ↓reduceIte, mul_neg_one, neg_pos]
           using mul_neg_of_neg_of_pos hrneg hd
-    apply (component_eq_of_joinedIn hjoin).symm.trans
+    apply hjoin.connectedComponentIn_eq.trans
     refine hball _ ⟨hrball, hbefore r ⟨hr0, le_rfl⟩⟩ ?_
     rw [lineMap_side_eq_mul_of_intersection (hp.segment_ne (i side)) (he side)]
     exact hsign
@@ -178,7 +172,7 @@ theorem IsSimple.mul_direction_im_pos_of_joinedIn {p : Route} (hp : p.IsSimple)
     · exact (hlabels he).elim
     · exact (hlabels he.symm).elim
     · rfl
-  have htag := hinj ((hcomp false).symm.trans ((component_eq_of_joinedIn hj).symm.trans
+  have htag := hinj ((hcomp false).symm.trans (hj.connectedComponentIn_eq.trans
     (hcomp true)))
   by_cases h : direction false < 0
   · have ht' : tag true = true := htag.symm.trans (decide_eq_true h)
