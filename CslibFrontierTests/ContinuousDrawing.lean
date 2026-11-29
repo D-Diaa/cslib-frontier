@@ -416,7 +416,7 @@ example :
   exact ⟨cuts, ε, hε, Metric.self_subset_thickening hε _ ⟨1, (cuts.middlePath e).target⟩,
     hradial d (by decide), hpath, hjoin⟩
 
--- A fine grid around the first edge misses the adjacent edge and preserves an exterior join.
+-- A fine grid at a shared vertex can isolate the two tails without using lattice vertices.
 example :
     let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
     ∃ (cuts : drawing.DiskCuts) (g : Cslib.Orthogonal.SquareGrid)
@@ -426,14 +426,33 @@ example :
         cuts.innerSegment (e, false) ∪ cuts.innerSegment (e, true) ∧
       JoinedIn (g.boundarySupport cells)ᶜ
         (drawing.vertex (twoEdges.edgeEndpoint e false))
-        (drawing.vertex (twoEdges.edgeEndpoint e true)) := by
+        (drawing.vertex (twoEdges.edgeEndpoint e true)) ∧
+      ∀ side : Bool, (∀ j, g.point j ∉ cuts.innerSegment (e, side)) ∧
+        ∃ c, cuts.innerContact (e, side) ∈ g.openCell c ∧
+          ∀ j ∈ cells, (g.cell j ∩ cuts.innerSegment (e, side)).Nonempty → j = c := by
   let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
   have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
   obtain ⟨cuts⟩ := drawing_embedding.exists_diskCuts hdecl
   obtain ⟨δ, hδ, hgrid⟩ := cuts.exists_mesh_bound_for_middlePath_boundary drawing_embedding hdecl e
-  let g : Cslib.Orthogonal.SquareGrid := ⟨0, δ / 2, by linarith⟩
-  obtain ⟨cells, _, hdisj, hs, hjoin⟩ := hgrid g (by change δ / 2 < δ; linarith)
-  exact ⟨cuts, g, cells, hdisj, hs, hjoin⟩
+  choose bound hbound htail using fun side : Bool =>
+    cuts.exists_mesh_bound_for_innerSegment drawing_embedding hdecl (e, side)
+  let r := min δ (min (bound false) (bound true))
+  have hr : 0 < r := lt_min hδ (lt_min (hbound false) (hbound true))
+  have hr' : r / 2 < r := by linarith
+  obtain ⟨g, hg, hins, hverts⟩ := Cslib.Orthogonal.SquareGrid.exists_translation_avoiding_contacts
+    (r / 2) (by linarith) (fun side : Bool => cuts.innerContact (e, side))
+    (fun side : Bool => drawing.vertex (twoEdges.edgeEndpoint e side))
+    (fun side : Bool => cuts.innerContact (e, side))
+  obtain ⟨cells, hmark, hdisj, hs, hjoin⟩ := hgrid g (hg ▸ hr'.trans_le (min_le_left _ _))
+  refine ⟨cuts, g, cells, hdisj, hs, hjoin, fun side => ⟨hverts side, ?_⟩⟩
+  obtain ⟨c, hc⟩ := hins side
+  have hsmall : g.mesh < bound side := by
+    rw [hg]
+    apply hr'.trans_le
+    cases side
+    · exact (min_le_right _ _).trans (min_le_left _ _)
+    · exact (min_le_right _ _).trans (min_le_right _ _)
+  exact ⟨c, hc, fun j hj hmeet => htail side g hsmall c hc j ((hmark j).mp hj) hmeet⟩
 
 -- The corner at the shared vertex of the two edges has both boundary sides.
 example :

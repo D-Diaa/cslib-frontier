@@ -14,6 +14,7 @@ public import Mathlib.Topology.MetricSpace.Thickening
 import CslibFrontier.Foundations.Geometry.Orthogonal.Macrocell
 import CslibFrontier.Foundations.Geometry.Orthogonal.Polygonal
 import Mathlib.Analysis.Convex.Basic
+import Mathlib.Analysis.Real.Cardinality
 import Mathlib.Algebra.Order.Floor.Ring
 import Mathlib.Topology.Algebra.Affine
 
@@ -80,6 +81,16 @@ theorem mem_cell_iff {g : SquareGrid} {c : Point} {z : ℂ} :
     constructor <;> rintro ⟨hl, hr⟩ <;> exact ⟨by linarith, by linarith⟩
   simp only [cell, mem_preimage, normalizedCoordinates, closedCell, mem_ofPred_eq, mul_one]
   rw [← and_assoc, axis c.1 z.re g.origin.re, axis c.2 z.im g.origin.im]
+
+private theorem mem_openCell_iff_normalized {g : SquareGrid} {c : Point} {z : ℂ} :
+    z ∈ g.openCell c ↔
+      ((c.1 : ℝ) < (z.re - g.origin.re) / g.mesh ∧
+        (z.re - g.origin.re) / g.mesh < (c.1 : ℝ) + 1) ∧
+      ((c.2 : ℝ) < (z.im - g.origin.im) / g.mesh ∧
+        (z.im - g.origin.im) / g.mesh < (c.2 : ℝ) + 1) := by
+  simp only [openCell, mem_preimage, normalizedCoordinates, Cslib.Orthogonal.openCell,
+    mem_ofPred_eq, mul_one, Int.cast_mul, Int.cast_ofNat, Int.cast_add, Int.cast_one,
+    mul_lt_mul_iff_right₀ two_pos, and_assoc]
 
 /-- Inclusion of integer coordinates commutes with the two affine coordinate maps. -/
 theorem point_re (g : SquareGrid) (c : Point) :
@@ -231,6 +242,80 @@ theorem exists_mesh_bound_for_tail {K : Set ℂ} (hK : IsCompact K) {v a b : ℂ
   have hza := hbetween.trans_left_right (mem_segment_iff_wbtw.mp hzT)
   have haw := hza.symm.trans_left_right (mem_segment_iff_wbtw.mp (hlocal ⟨hwK, hw⟩)).symm
   exact (g.convex_cell c).segment_subset hzc hwc haw.symm.mem_segment
+
+private theorem exists_notMem_real {A : Set ℝ} (hA : A.Countable) : ∃ x, x ∉ A := by
+  by_contra! h
+  exact not_countable_univ ((eq_univ_of_forall h) ▸ hA)
+
+private theorem exists_openCell_of_avoids_lines (g : SquareGrid) (z : ℂ)
+    (hx : ∀ k : ℤ, z.re ≠ g.origin.re + g.mesh * (k : ℝ))
+    (hy : ∀ k : ℤ, z.im ≠ g.origin.im + g.mesh * (k : ℝ)) :
+    ∃ c, z ∈ g.openCell c := by
+  have axis (x a : ℝ) (h : ∀ k : ℤ, x ≠ a + g.mesh * (k : ℝ)) :
+      (⌊(x - a) / g.mesh⌋ : ℤ) < (x - a) / g.mesh := by
+    refine (Int.floor_le _).lt_of_ne fun he => h ⌊(x - a) / g.mesh⌋ ?_
+    have he' := (eq_div_iff g.mesh_pos.ne').mp he
+    rw [mul_comm] at he'
+    linarith
+  let x := (z.re - g.origin.re) / g.mesh
+  let y := (z.im - g.origin.im) / g.mesh
+  exact ⟨(⌊x⌋, ⌊y⌋), mem_openCell_iff_normalized.mpr
+    ⟨⟨axis _ _ hx, Int.lt_floor_add_one x⟩, ⟨axis _ _ hy, Int.lt_floor_add_one y⟩⟩⟩
+
+/-- At any positive mesh, translate the grid so every specified point is inside
+an open cell and no grid vertex belongs to any specified segment. -/
+theorem exists_translation_avoiding_contacts {ι κ : Type*} [Countable ι] [Countable κ]
+    (h : ℝ) (hpos : 0 < h) (p : ι → ℂ) (a b : κ → ℂ) :
+    ∃ g : SquareGrid, g.mesh = h ∧
+      (∀ i, ∃ c, p i ∈ g.openCell c) ∧
+      ∀ i c, g.point c ∉ _root_.segment ℝ (a i) (b i) := by
+  let badPointX (s : ι × ℤ) := (p s.1).re - h * (s.2 : ℝ)
+  let badLineX (s : κ × ℤ) := (a s.1).re - h * (s.2 : ℝ)
+  obtain ⟨x, hx⟩ := exists_notMem_real
+    ((countable_range badPointX).union (countable_range badLineX))
+  let badPointY (s : ι × ℤ) := (p s.1).im - h * (s.2 : ℝ)
+  let badLineY (s : κ × Point) :=
+    (a s.1).im - h * (s.2.2 : ℝ) + ((b s.1).im - (a s.1).im) *
+      ((x + h * (s.2.1 : ℝ) - (a s.1).re) / ((b s.1).re - (a s.1).re))
+  obtain ⟨y, hy⟩ := exists_notMem_real
+    ((countable_range badPointY).union (countable_range badLineY))
+  let g : SquareGrid := ⟨⟨x, y⟩, h, hpos⟩
+  refine ⟨g, rfl, ?_, ?_⟩
+  · intro i
+    apply exists_openCell_of_avoids_lines
+    · intro k he
+      apply hx (.inl ⟨(i, k), ?_⟩)
+      change (p i).re = x + h * (k : ℝ) at he
+      dsimp only [badPointX]
+      linarith
+    · intro k he
+      apply hy (.inl ⟨(i, k), ?_⟩)
+      change (p i).im = y + h * (k : ℝ) at he
+      dsimp only [badPointY]
+      linarith
+  · intro i c hc
+    obtain ⟨t, _, ht⟩ := (show g.point c ∈
+      AffineMap.lineMap (a i) (b i) '' Icc (0 : ℝ) 1 by rwa [← segment_eq_image_lineMap])
+    have hre := congrArg Complex.re ht
+    have him := congrArg Complex.im ht
+    simp only [point_re, AffineMap.lineMap_apply_module', Complex.add_re,
+      Complex.smul_re, Complex.sub_re, smul_eq_mul] at hre
+    simp only [point_im, AffineMap.lineMap_apply_module', Complex.add_im,
+      Complex.smul_im, Complex.sub_im, smul_eq_mul] at him
+    change t * ((b i).re - (a i).re) + (a i).re = x + h * (c.1 : ℝ) at hre
+    change t * ((b i).im - (a i).im) + (a i).im = y + h * (c.2 : ℝ) at him
+    by_cases he : (b i).re = (a i).re
+    · apply hx (.inr ⟨(i, c.1), ?_⟩)
+      simp only [he, sub_self, mul_zero, zero_add] at hre
+      dsimp only [badLineX]
+      linarith
+    · apply hy (.inr ⟨(i, c), ?_⟩)
+      have hparam : t =
+          (x + h * (c.1 : ℝ) - (a i).re) / ((b i).re - (a i).re) :=
+        (eq_div_iff (sub_ne_zero.mpr he)).mpr (by linarith)
+      dsimp only [badLineY]
+      rw [← hparam]
+      linarith
 
 end SquareGrid
 end Cslib.Orthogonal
