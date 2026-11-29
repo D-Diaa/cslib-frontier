@@ -589,14 +589,17 @@ theorem DiskCuts.exists_face_equiv_complement (cuts : D.DiskCuts)
     exact Quotient.sound ((horbit d e hde).mp he)
   exact ⟨Equiv.ofBijective f ⟨hinj, hsurj⟩⟩
 
-/-- A polygonal replacement realizes the rotation of the radial cuts and matches every
-component of the original complement. Each orbit of the face permutation is mapped to
+/-- A polygonal replacement realizes the original drawing's common rotation for
+sufficiently small radial cuts and matches every component of the original complement.
+Each orbit of the face permutation is mapped to
 the original component corresponding to the directed polygonal sides of that orbit.
 Distinct orbits in the same graph component have distinct images. -/
 theorem IsEmbedding.exists_original_face_map_with_polygonal_sides (hD : D.IsEmbedding)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) (hE : G.edges ≠ []) :
-    ∃ (cuts : D.DiskCuts) (r : RotationSystem G) (Q : PolygonalDrawing G),
-      cuts.ClockwiseOrder r ∧ Q.IsEmbedding ∧ Q.vertex = D.vertex ∧ Q.Realizes r ∧
+    ∃ (ε : ℝ) (cuts : D.DiskCuts) (r : RotationSystem G) (Q : PolygonalDrawing G),
+      0 < ε ∧ (∀ v ∈ G.vertices, cuts.radius v < ε) ∧
+      (∀ C : D.DiskCuts, (∀ v ∈ G.vertices, C.radius v < ε) → C.ClockwiseOrder r) ∧
+      Q.IsEmbedding ∧ Q.vertex = D.vertex ∧ Q.Realizes r ∧
       let A := {C : Set ℂ | ∃ z ∉ D.support, connectedComponentIn D.supportᶜ z = C}
       let B := {C : Set ℂ | ∃ z ∉ Q.support, connectedComponentIn Q.supportᶜ z = C}
       ∃ (f : r.Face → A) (E : A ≃ B), Function.Surjective f ∧
@@ -605,8 +608,9 @@ theorem IsEmbedding.exists_original_face_map_with_polygonal_sides (hD : D.IsEmbe
         ∀ d (i : Fin (Q.route d.1).segments),
           Q.IsSegmentSideComponent ⟨d.1, i⟩ (if d.2 then 1 else -1)
             (E (f (Quotient.mk _ d))).val := by
-  obtain ⟨cuts, E₁, _⟩ := hD.exists_diskCuts_complementEquiv hG
-  obtain ⟨r, _, hR⟩ := cuts.exists_rotation hD hG
+  obtain ⟨ε, r, hε, _, _, hstable⟩ := hD.exists_stable_diskCuts_rotation hG
+  obtain ⟨cuts, E₁, hsmall, _⟩ := hD.exists_diskCuts_complementEquiv hG hε
+  have hR := hstable cuts hsmall
   obtain ⟨Q, hQ, hqv, hqR, sample, hs, E₂, hshared, hside⟩ :=
     cuts.exists_polygonal_embedding_with_complement_equiv hD hG hR hE
   let cutComponent (d : G.Dart) :
@@ -623,7 +627,7 @@ theorem IsEmbedding.exists_original_face_map_with_polygonal_sides (hD : D.IsEmbe
     Quotient.lift (E₁.symm ∘ cutComponent)
       (fun d e h => congrArg E₁.symm ((heq d e).mpr
         ((horbit d e (r.sameComponent_of_sameFace hG h)).mpr h)))
-  refine ⟨cuts, r, Q, hR, hQ, hqv, hqR, f, E₁.trans E₂, ?_, ?_, ?_⟩
+  refine ⟨ε, cuts, r, Q, hε, hsmall, hstable, hQ, hqv, hqR, f, E₁.trans E₂, ?_, ?_, ?_⟩
   · intro C
     obtain ⟨d, hd, _⟩ := hshared (E₁ C)
     have he : cutComponent d = E₁ C := Subtype.ext hd
@@ -647,9 +651,9 @@ theorem IsEmbedding.exists_original_face_map (hD : D.IsEmbedding)
       cuts.ClockwiseOrder r ∧ Function.Surjective f ∧
         ∀ d e, RotationCertificate.SameComponent G d.vertex e.vertex →
           (f (Quotient.mk _ d) = f (Quotient.mk _ e) ↔ r.faceNext.SameCycle d e) := by
-  obtain ⟨cuts, r, _, hR, _, _, _, f, _, hsurj, horbit, _⟩ :=
+  obtain ⟨_, cuts, r, _, _, hsmall, hstable, _, _, _, f, _, hsurj, horbit, _⟩ :=
     hD.exists_original_face_map_with_polygonal_sides hG hE
-  exact ⟨cuts, r, f, hR, hsurj, horbit⟩
+  exact ⟨cuts, r, f, hstable cuts hsmall, hsurj, horbit⟩
 
 /-- If the graph has an edge, the original drawing has finitely many complementary
 components, with cardinality at most the number of darts. -/
@@ -672,7 +676,7 @@ theorem IsEmbedding.exists_diskCuts_with_complement_embedding
       ∀ C, ∃ z ∉ D.support, z ∉ cuts.support ∧
         connectedComponentIn D.supportᶜ z = C.val ∧
         connectedComponentIn cuts.supportᶜ z = (f C).val := by
-  obtain ⟨cuts, e, he⟩ := hD.exists_diskCuts_complementEquiv hG
+  obtain ⟨cuts, e, _, he⟩ := hD.exists_diskCuts_complementEquiv hG zero_lt_one
   exact ⟨cuts, e.toEmbedding, he⟩
 
 /-- Euler's formula for the complementary components of a continuous
@@ -682,7 +686,7 @@ theorem IsEmbedding.compl_components_euler
     (hconn : G.induced.Preconnected) (hE : G.edges ≠ []) :
     let C := {C : Set ℂ | ∃ z ∉ D.support, connectedComponentIn D.supportᶜ z = C}
     G.vertices.toFinset.card + Nat.card C = G.edges.length + 2 := by
-  obtain ⟨cuts, e, _⟩ := hD.exists_diskCuts_complementEquiv hG
+  obtain ⟨cuts, e, _, _⟩ := hD.exists_diskCuts_complementEquiv hG zero_lt_one
   obtain ⟨r, hgenus, hR⟩ := cuts.exists_rotation hD hG
   obtain ⟨f⟩ := cuts.exists_face_equiv_complement hD hG hR hconn hE
   have hc : ∀ u ∈ G.vertices, ∀ v ∈ G.vertices, RotationCertificate.SameComponent G u v :=

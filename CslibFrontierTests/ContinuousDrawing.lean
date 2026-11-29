@@ -346,8 +346,9 @@ example : ∃ cuts : loopDrawing.DiskCuts, Disjoint cuts.support (insert 0 (Metr
   exact not_joinedIn_loopDrawing_compl_of_norm hz'
     ((hj 0 (mem_insert _ _) z (mem_insert_of_mem _ hz)).mp hj')
 
--- Cuts preserve a point on the frontier of the component containing the loop's center.
-example : ∃ cuts : loopDrawing.DiskCuts, (0 : ℂ) ∉ cuts.support ∧
+-- Small cuts preserve a point on the frontier of the component containing the loop's center.
+example : ∃ cuts : loopDrawing.DiskCuts, (∀ v ∈ oneLoop.vertices, cuts.radius v < 1 / 100) ∧
+    (0 : ℂ) ∉ cuts.support ∧
     (-1 : ℂ) ∈ frontier (connectedComponentIn cuts.supportᶜ (0 : ℂ)) := by
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
   have hcenter : (0 : ℂ) ∉ loopDrawing.support := by
@@ -377,8 +378,9 @@ example : ∃ cuts : loopDrawing.DiskCuts, (0 : ℂ) ∉ cuts.support ∧
   have hKvertex (v : ℕ) (_ : v ∈ oneLoop.vertices) : loopDrawing.vertex v ∉ K := by
     change (1 : ℂ) ∉ K
     norm_num [K]
-  obtain ⟨cuts, e, W, _, hKW, hsupport, hcomponents, hfrontiers, _⟩ :=
-    loopDrawing_embedding.exists_diskCuts_preserving_frontiers hdecl hK hKvertex
+  obtain ⟨cuts, e, W, hsmall, _, hKW, hsupport, hcomponents, hfrontiers, _⟩ :=
+    loopDrawing_embedding.exists_diskCuts_preserving_frontiers hdecl
+      (show (0 : ℝ) < 1 / 100 by norm_num) hK hKvertex
   have h0W : (0 : ℂ) ∈ W := hKW (mem_insert _ _)
   have h0cut : (0 : ℂ) ∉ cuts.support := by
     intro hm
@@ -395,7 +397,7 @@ example : ∃ cuts : loopDrawing.DiskCuts, (0 : ℂ) ∉ cuts.support ∧
   have hm : (-1 : ℂ) ∈ frontier C.val ∩ W :=
     ⟨hboundary, hKW (mem_insert_of_mem _ (mem_singleton _))⟩
   rw [hfrontiers C] at hm
-  exact ⟨cuts, h0cut, hcomponent.symm ▸ hm.1⟩
+  exact ⟨cuts, hsmall, h0cut, hcomponent.symm ▸ hm.1⟩
 
 -- The unit circle distinguishes an exterior pair from an interior/exterior pair.
 example :
@@ -483,7 +485,7 @@ example : ∃ P : oneLoop.PolygonalDrawing, P.IsEmbedding ∧
     change 1 + Nat.card {C : Set ℂ | ∃ z ∉ loopDrawing.support,
       connectedComponentIn loopDrawing.supportᶜ z = C} = 3 at he
     omega
-  obtain ⟨_, _, P, _, hP, _, _, _, E, _, _, _⟩ :=
+  obtain ⟨_, _, _, P, _, _, _, hP, _, _, _, E, _, _, _⟩ :=
     loopDrawing_embedding.exists_original_face_map_with_polygonal_sides hdecl (by decide)
   exact ⟨P, hP, hcard, (Nat.card_congr E).symm.trans hcard⟩
 

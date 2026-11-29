@@ -287,6 +287,7 @@ theorem IsEmbedding.exists_diskCuts_with_local_supportHomotopy {D : ContinuousDr
     (U : ℕ → Set ℂ) (hopen : ∀ v, IsOpen (U v)) (hconv : ∀ v, Convex ℝ (U v))
     (hv : ∀ v ∈ G.vertices, D.vertex v ∈ U v) :
     ∃ (cuts : D.DiskCuts) (F : C(unitInterval × ↥D.support, ℂ)) (E : ↥D.support ≃ₜ ↥cuts.support),
+      (∀ v ∈ G.vertices, Metric.closedBall (D.vertex v) (cuts.radius v) ⊆ U v) ∧
       (∀ z : ↥D.support, F (0, z) = z) ∧ (∀ z : ↥D.support, F (1, z) = (E z).val) ∧
       ∀ s (z : ↥D.support), F (s, z) = z ∨
         ∃ v ∈ G.vertices, z.val ∈ U v ∧ F (s, z) ∈ U v := by
@@ -295,7 +296,7 @@ theorem IsEmbedding.exists_diskCuts_with_local_supportHomotopy {D : ContinuousDr
   choose H hmid hleft hright using
     fun e => cuts.exists_routeHomotopy hG U hconv hdisks e (hstart e) (hfinish e)
   obtain ⟨F, E, h0, h1, _, hvertex, hedge⟩ := cuts.exists_supportHomotopy_homeomorph h hG H
-  refine ⟨cuts, F, E, h0, h1, fun s z => ?_⟩
+  refine ⟨cuts, F, E, hdisks, h0, h1, fun s z => ?_⟩
   obtain ⟨z, hz⟩ := z
   rcases hz with hpoint | hroute
   · obtain ⟨v, hmem, rfl⟩ := hpoint
