@@ -269,7 +269,7 @@ example :
       ⟨6, rfl⟩ [⟨6, rfl⟩] ⟨0, 0, none⟩ = some ⟨1, 4, some 4⟩ := by
   have h : replayAtLayerGate (C := exCircuit) (k := 2) (fun _ => 1) ⟨6, rfl⟩ [3] = some 4 :=
     pt6Via3.replay_choices_of_layer (fun _ => 1)
-  simp only [LayerChoices.scan, h]
+  simp only [LayerChoices.scan, scanWeights, h, Option.map_some]
   rfl
 
 -- A skipped target has no recorded weight.
@@ -285,6 +285,24 @@ example :
       ⟨6, rfl⟩ [⟨6, rfl⟩] ⟨0, 0, none⟩ = none := by
   simp only [LayerChoices.scan]
   rfl
+
+private instance : DecidableRel exCircuit.orChild := fun
+  | ⟨6, _⟩, c => inferInstanceAs (Decidable (c = 3 ∨ c = 4 ∨ c = 5))
+  | ⟨8, _⟩, c => inferInstanceAs (Decidable (c = 7))
+  | ⟨0, _⟩, _ | ⟨1, _⟩, _ | ⟨2, _⟩, _ | ⟨3, _⟩, _ | ⟨4, _⟩, _ | ⟨5, _⟩, _ |
+    ⟨7, _⟩, _ => inferInstanceAs (Decidable False)
+
+-- With unit gate weights, the shorter child tree uniquely minimizes the next layer.
+example :
+    exCircuit.checkNextLayer (k := 1) (fun _ => 1)
+      (fun c => if c = 3 then some 3 else if c = 4 then some 2 else none)
+      (List.finRange 9) [⟨6, rfl⟩] = some ⟨1, 3, none⟩ := rfl
+
+-- With zero gate weights, both true children minimize the OR tree and the scan rejects.
+example :
+    exCircuit.checkNextLayer (k := 1) (fun _ => 0)
+      (fun c => if c = 3 ∨ c = 4 then some 0 else none)
+      (List.finRange 9) [⟨6, rfl⟩] = none := rfl
 
 -- The Justesen family isolates `exCircuit` with explicit seed-length and magnitude bounds.
 example :
@@ -429,6 +447,13 @@ private theorem x1OrX2NormalForm_inNormalForm : x1OrX2NormalForm.InNormalForm wh
 example :
     ∃ seed, x1OrX2NormalForm.IsMinIsolating (x1OrX2NormalForm.generatedGateWeight seed) :=
   x1OrX2NormalForm.exists_generatedGateWeight_isMinIsolating x1OrX2NormalForm_inNormalForm
+
+-- Two occurrences of the same child both contribute to a binary AND proof tree.
+example : andMinimumWeight 1 (fun (_ : Unit) => some 3) (.binary () ()) = some 7 := rfl
+
+example :
+    andMinimumWeight 1 (fun b : Bool => if b then some 3 else none) (.binary true false) =
+      none := rfl
 
 -- False children never count, including when the least finite weight is zero.
 example : ([none, none] : List (Option ℕ)).foldl OrMinimum.step none = none := rfl
