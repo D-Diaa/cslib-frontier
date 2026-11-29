@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Machines.AuxPDA.Counting
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Counting.Deterministic
 
 /-!
 # Sequencing counting auxiliary pushdown automata
@@ -307,6 +308,24 @@ theorem haltsWithin_left {cfg : AuxPDA.Cfg k Symbol StackSym First input} {fuel 
   exact haltsWithin_right first second (hcontinuation indices middle hr hh)
 
 end Sequential
+
+/-- A deterministic tape routine has exactly one complete AuxPDA occurrence trace under
+a sufficient clock. Running the routine leaves the existing stack untouched. -/
+theorem existsUnique_runBranch_ofDeterministic {State : Type} {Symbol StackSym : Type}
+    {input : List Symbol} (machine : MultiTapeTM k Symbol State)
+    (cfg : AuxPDA.Cfg k Symbol StackSym State input) (fuel : ℕ)
+    (h : (machine.runFrom cfg.tapes fuel).Halted) :
+    ∃! indices : List ℕ, indices.length ≤ fuel ∧
+      (ofMultiTapeCTM (MultiTapeCTM.ofDeterministic machine)).runBranch cfg indices =
+        some ⟨machine.runFrom cfg.tapes fuel, cfg.stack⟩ := by
+  have hsingle := MultiTapeCTM.existsUnique_runBranch_ofDeterministic machine cfg.tapes fuel h
+  refine (existsUnique_congr fun indices => and_congr_right fun _ => ?_).mp hsingle
+  cases cfg with
+  | mk tapes stack =>
+    rw [ofMultiTapeCTM_runBranch, Option.map_eq_some_iff]
+    exact ⟨fun hr => ⟨_, hr, rfl⟩, fun ⟨out, hr, he⟩ => by
+      have hout : out = machine.runFrom tapes fuel := congrArg AuxPDA.Cfg.tapes he
+      exact hout ▸ hr⟩
 
 /-! ## Repeated phases -/
 
