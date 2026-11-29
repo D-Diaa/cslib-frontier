@@ -13,13 +13,13 @@ public import Mathlib.Topology.Connected.PathConnected
 public import Mathlib.Topology.Homotopy.Contractible
 public import Mathlib.Topology.Homotopy.Path
 import CslibFrontier.Foundations.Geometry.ComplementLogarithm
+import CslibFrontier.Foundations.Topology.FirstContact
 import CslibFrontier.Foundations.Topology.PathConnected
 import Mathlib.Analysis.Convex.Contractible
 import Mathlib.Analysis.LocallyConvex.WithSeminorms
 import Mathlib.Topology.Covering.AddCircle
 import Mathlib.Topology.Homotopy.Lifting
 import Mathlib.Topology.MetricSpace.HausdorffDistance
-import Mathlib.Topology.Order.IntermediateValue
 import Mathlib.Topology.TietzeExtension
 
 /-!
@@ -214,11 +214,13 @@ theorem contractibleSpace_insert_iUnion_range_of_paths
       rw [hfinish, hpoint]
 
 /-- If the support inside a closed disk is covered by a compact subset with
-path-connected complement, each complementary point in the disk can reach its circle. -/
+path-connected complement, each complementary point can reach its circle while
+staying in the closed disk. -/
 theorem exists_joinedIn_sphere_of_local_cover {A B : Set ℂ} (hA : IsClosed A)
     (hB : IsCompact B) (hconn : IsPathConnected Bᶜ) (hBA : B ⊆ A)
     {x c : ℂ} {r : ℝ} (hcover : A ∩ closedBall c r ⊆ B)
-    (hx : x ∉ A) (hxr : dist x c ≤ r) : ∃ y ∈ sphere c r, JoinedIn Aᶜ x y := by
+    (hx : x ∉ A) (hxr : dist x c ≤ r) :
+    ∃ y ∈ sphere c r, JoinedIn (Aᶜ ∩ closedBall c r) x y := by
   let K := connectedComponentIn Aᶜ x
   have hxK : x ∈ K := mem_connectedComponentIn hx
   have hopen : IsOpen K := hA.isOpen_compl.connectedComponentIn
@@ -245,11 +247,10 @@ theorem exists_joinedIn_sphere_of_local_cover {A B : Set ℂ} (hA : IsClosed A)
       ((le_max_left _ _).trans_lt (hs.trans_eq hy.symm)).not_ge (mem_closedBall.mp (hb hm))
     exact ((le_max_right _ _).trans_lt (hs.trans_eq hy.symm)).not_ge (hsmall y (hsub hyB))
   obtain ⟨y, hyK, hy⟩ := hfar
-  obtain ⟨z, hzK, hzs⟩ := hconnected.isPreconnected.intermediate_value hxK hyK
-    (continuous_id.dist continuous_const).continuousOn (show r ∈ Icc _ _ from ⟨hxr, hy.le⟩)
   have hpc := hopen.isConnected_iff_isPathConnected.mp hconnected
-  exact ⟨z, mem_sphere.mpr hzs,
-    (hpc.joinedIn x hxK z hzK).mono (connectedComponentIn_subset _ _)⟩
+  have hj : JoinedIn Aᶜ x y :=
+    (hpc.joinedIn x hxK y hyK).mono (connectedComponentIn_subset _ _)
+  exact hj.exists_joinedIn_closedBall_sphere hxr hy
 
 /-- Local covers by compact sets with path-connected complements allow each
 component to reach outside a disjoint family of open disks. -/
@@ -266,7 +267,7 @@ theorem exists_joinedIn_outside_disjoint_disks_of_local_covers {A : Set ℂ} (hA
     obtain ⟨B, hB, hpc, hs, hc⟩ := hcover i
     obtain ⟨y, hy, hj⟩ :=
       exists_joinedIn_sphere_of_local_cover hA hB hpc hs hc hx (mem_ball.mp hi).le
-    refine ⟨y, hj, fun j hjin => ?_⟩
+    refine ⟨y, hj.mono inter_subset_left, fun j hjin => ?_⟩
     by_cases he : i = j
     · subst j
       exact (mem_ball.mp hjin).ne (mem_sphere.mp hy)

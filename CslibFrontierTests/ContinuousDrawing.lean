@@ -519,12 +519,11 @@ example : ∃ P : oneLoop.PolygonalDrawing, P.IsEmbedding ∧
   exact ⟨P, hP, (hj 1 2).mpr joinedIn_loopDrawing_compl,
     fun h => not_joinedIn_loopDrawing_compl ((hj 0 1).mp h)⟩
 
--- A complementary point close to the loop vertex can reach the outside of its disk.
-example : ∃ (r : ℝ) (x y : ℂ), x ∈ Metric.ball 1 r ∧
-    JoinedIn loopDrawing.supportᶜ x y ∧ y ∉ Metric.ball 1 r := by
+-- A complementary point close to the loop vertex can reach the circle without leaving the disk.
+example : ∃ (r : ℝ) (x y : ℂ), x ∈ Metric.ball 1 r ∧ y ∈ Metric.sphere 1 r ∧
+    JoinedIn (loopDrawing.supportᶜ ∩ Metric.closedBall 1 r) x y := by
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
-  obtain ⟨radius, hpos, _, hrep⟩ :=
-    loopDrawing_embedding.exists_vertex_disks_with_exterior_complement_points hdecl
+  obtain ⟨radius, hpos, _, hstars⟩ := loopDrawing_embedding.exists_vertex_stars hdecl
   have hv : 0 ∈ oneLoop.vertices := by decide
   have hr := hpos 0 hv
   let x : ℂ := ((1 + radius 0 / 2 : ℝ) : ℂ)
@@ -533,15 +532,21 @@ example : ∃ (r : ℝ) (x y : ℂ), x ∈ Metric.ball 1 r ∧
     change ‖((1 + radius 0 / 2 : ℝ) : ℂ)‖ ≠ 1
     rw [Complex.norm_real, Real.norm_eq_abs, abs_of_pos (by linarith)]
     linarith
-  obtain ⟨y, hj, hy⟩ := hrep x hx
-  refine ⟨radius 0, x, y, ?_, hj, hy 0 hv⟩
-  have hxsub : x - 1 = ((radius 0 / 2 : ℝ) : ℂ) := by
-    dsimp only [x]
-    rw [Complex.ofReal_add, Complex.ofReal_one]
-    abel
-  rw [Metric.mem_ball, dist_eq_norm, hxsub, Complex.norm_real, Real.norm_eq_abs,
-    abs_of_pos (by linarith)]
-  linarith
+  have hxball : x ∈ Metric.ball 1 (radius 0) := by
+    have hxsub : x - 1 = ((radius 0 / 2 : ℝ) : ℂ) := by
+      dsimp only [x]
+      rw [Complex.ofReal_add, Complex.ofReal_one]
+      abel
+    rw [Metric.mem_ball, dist_eq_norm, hxsub, Complex.norm_real, Real.norm_eq_abs,
+      abs_of_pos (by linarith)]
+    linarith
+  obtain ⟨A, hA, hcontract, hsub, hcover⟩ := hstars 0 hv
+  let : ContractibleSpace ↥A := hcontract
+  have hcover' : loopDrawing.support ∩ Metric.closedBall 1 (radius 0) ⊆ A := hcover
+  have hconn := Cslib.isPathConnected_compl_of_compact_contractible hA
+  obtain ⟨y, hy, hj⟩ := Cslib.exists_joinedIn_sphere_of_local_cover
+    loopDrawing.isCompact_support.isClosed hA hconn hsub hcover' hx (Metric.mem_ball.mp hxball).le
+  exact ⟨radius 0, x, y, hxball, hy, hj⟩
 
 private theorem oneLoop_preconnected : oneLoop.induced.Preconnected := by
   intro a b

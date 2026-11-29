@@ -12,9 +12,9 @@ public import Mathlib.Topology.Connected.PathConnected
 public import Mathlib.Topology.Connected.LocallyPathConnected
 public import Mathlib.Topology.MetricSpace.Bounded
 public import Mathlib.Topology.Subpath
+import CslibFrontier.Foundations.Topology.FirstContact
 import Mathlib.Algebra.Order.Floor.Semiring
 import Mathlib.Topology.LocallyFinite
-import Mathlib.Topology.Order.IntermediateValue
 
 /-!
 # A path lies in one connected component
@@ -250,9 +250,8 @@ theorem IsOpen.exists_joinedIn_sphere_of_unbounded_component
   obtain ⟨y, hyK, hyr⟩ : ∃ y ∈ K, r < dist y c := by
     by_contra! hsmall
     exact hu (isBounded_closedBall.subset fun y hy => mem_closedBall.mpr (hsmall y hy))
-  obtain ⟨w, hwK, hw⟩ := hK.isPreconnected.intermediate_value hxK hyK
-    (continuous_id.dist continuous_const).continuousOn
-      (show r ∈ Icc (dist x c) (dist y c) from ⟨hr, hyr.le⟩)
   have hpaths := hU.connectedComponentIn.isConnected_iff_isPathConnected.mp hK
-  exact ⟨w, mem_sphere.mpr hw,
-    (hpaths.joinedIn x hxK w hwK).mono (connectedComponentIn_subset _ _)⟩
+  have hj : JoinedIn U x y :=
+    (hpaths.joinedIn x hxK y hyK).mono (connectedComponentIn_subset _ _)
+  obtain ⟨w, hw, hball⟩ := hj.exists_joinedIn_closedBall_sphere hr hyr
+  exact ⟨w, hw, hball.mono inter_subset_left⟩
