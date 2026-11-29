@@ -2885,6 +2885,187 @@ theorem nativeReplayVisit_branches {Weight Inspect Check : Type} (layout : Repla
     exact abs_workTapePos_le_of_length_le hf (hwork before mid hb)
       ((hreset before mid hb hh).length_le hf)
 
+/-! ## Combined compiler-query workspace -/
+
+/-- Four retained registers, eight local scratch registers, and a separate block for each
+callback. Each callback's final tape supplies its stored input prefix. -/
+private abbrev replayWorkTapes (kw ki ko : ℕ) :=
+  12 + (kw + 1 + 1) + (ki + 1 + 1) + (ko + 1 + 1)
+
+private def replayRegister (kw ki ko : ℕ) : Fin 12 ↪ Fin (replayWorkTapes kw ki ko) :=
+  Fin.castLEEmb (by unfold replayWorkTapes; omega)
+
+private def replayWeightQuery (kw ki ko : ℕ) :
+    Fin (kw + 1 + 1) ↪ Fin (replayWorkTapes kw ki ko) :=
+  ((Fin.natAddEmb 12).trans (Fin.castAddEmb (ki + 1 + 1))).trans (Fin.castAddEmb (ko + 1 + 1))
+
+private def replayKindQuery (kw ki ko : ℕ) :
+    Fin (ki + 1 + 1) ↪ Fin (replayWorkTapes kw ki ko) :=
+  (Fin.natAddEmb (12 + (kw + 1 + 1))).trans (Fin.castAddEmb (ko + 1 + 1))
+
+private def replayOrQuery (kw ki ko : ℕ) :
+    Fin (ko + 1 + 1) ↪ Fin (replayWorkTapes kw ki ko) :=
+  Fin.natAddEmb (12 + (kw + 1 + 1) + (ki + 1 + 1))
+
+private def compiledReplayLayout (kw ki ko : ℕ) : ReplayVisitLayout (replayWorkTapes kw ki ko) where
+  gate :=
+    { frame := replayRegister kw ki ko 0
+      guess := replayRegister kw ki ko 1
+      status := replayRegister kw ki ko 2
+      left := replayOrQuery kw ki ko (Fin.last ko).castSucc
+      right := replayRegister kw ki ko 10
+      tagBits := fun i => replayRegister kw ki ko ((Fin.natAdd 7 i).castAdd 2) }
+  weight := replayRegister kw ki ko 3
+  scratch := (List.finRange _).filter fun i => 4 ≤ i.val
+  origin := fun i => if i = replayWeightQuery kw ki ko (Fin.last (kw + 1)) ∨
+      i = replayKindQuery kw ki ko (Fin.last (ki + 1)) ∨
+      i = replayOrQuery kw ki ko (Fin.last (ko + 1)) then 1 else 0
+  scratch_nodup := (List.nodup_finRange _).filter _
+  registers_nodup := by
+    simp [replayRegister, List.nodup_cons, Fin.ext_iff]
+  scratch_separate := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false]
+    rintro i (rfl | rfl | rfl | rfl) <;> simp [replayRegister]
+
+private theorem compiledReplayLayout_cover (kw ki ko : ℕ) :
+    let layout := compiledReplayLayout kw ki ko
+    ∀ i, i ∈ [layout.gate.frame, layout.gate.guess, layout.gate.status, layout.weight] ∨
+      i ∈ layout.scratch := by
+  intro layout i
+  simp only [layout, compiledReplayLayout, List.mem_cons, List.not_mem_nil, or_false,
+    List.mem_filter, List.mem_finRange, true_and, decide_eq_true_eq, replayRegister, Fin.ext_iff,
+    Fin.coe_castLEEmb, Fin.val_castLE]
+  omega
+
+private theorem compiledReplayLayout_origin_le (kw ki ko : ℕ)
+    (i : Fin (replayWorkTapes kw ki ko)) :
+    |(compiledReplayLayout kw ki ko).origin i| ≤ 1 := by
+  unfold compiledReplayLayout
+  dsimp only
+  split <;> decide
+
+private theorem compiledReplayLayout_ready_head_bound {kw ki ko count : ℕ}
+    {State : Type} {input : List Bool}
+    {c : AuxPDA.Cfg (replayWorkTapes kw ki ko) Bool Bool State input}
+    {pending : List (Fin count)} {weight : ReplayWeightState}
+    (ready : ReplayVisitReady (compiledReplayLayout kw ki ko) c pending weight) :
+    ∀ i, |c.tapes.workTapePos i| ≤ 1 :=
+  ready.abs_workTapePos_le 1 (compiledReplayLayout_cover kw ki ko)
+    fun i _ => compiledReplayLayout_origin_le kw ki ko i
+
+private theorem compiledReplayLayout_query_scratch (kw ki ko : ℕ) :
+    let layout := compiledReplayLayout kw ki ko
+    (∀ i : Fin (kw + 1), replayWeightQuery kw ki ko i.castSucc ∈ layout.scratch ∧
+      layout.origin (replayWeightQuery kw ki ko i.castSucc) = 0) ∧
+    (∀ i : Fin (ki + 1), replayKindQuery kw ki ko i.castSucc ∈ layout.scratch ∧
+      layout.origin (replayKindQuery kw ki ko i.castSucc) = 0) ∧
+    (∀ i : Fin (ko + 1), replayOrQuery kw ki ko i.castSucc ∈ layout.scratch ∧
+      layout.origin (replayOrQuery kw ki ko i.castSucc) = 0) := by
+  dsimp only
+  refine ⟨fun i => ?_, fun i => ?_, fun i => ?_⟩ <;>
+    simp [compiledReplayLayout, replayWeightQuery, replayKindQuery, replayOrQuery,
+      Fin.ext_iff] <;> omega
+
+private def replayWeightInput (kw ki ko : ℕ) : Fin 4 ↪ Fin (replayWorkTapes kw ki ko) where
+  toFun := ![replayWeightQuery kw ki ko (Fin.last (kw + 1)), replayRegister kw ki ko 0,
+    replayRegister kw ki ko 4, replayRegister kw ki ko 3]
+  inj' := by
+    intro i j h
+    fin_cases i <;> fin_cases j <;>
+      simp [Fin.ext_iff, replayRegister, replayWeightQuery] at h ⊢ <;> omega
+
+private def replayWeightOutput (kw ki ko : ℕ) : Fin 3 ↪ Fin (replayWorkTapes kw ki ko) where
+  toFun := ![replayRegister kw ki ko 3, replayWeightQuery kw ki ko (Fin.last kw).castSucc,
+    replayRegister kw ki ko 4]
+  inj' := by
+    intro i j h
+    fin_cases i <;> fin_cases j <;>
+      simp [Fin.ext_iff, replayRegister, replayWeightQuery] at h ⊢ <;> omega
+
+private def replayKindInput (kw ki ko : ℕ) : Fin 3 ↪ Fin (replayWorkTapes kw ki ko) where
+  toFun := ![replayKindQuery kw ki ko (Fin.last (ki + 1)), replayRegister kw ki ko 0,
+    replayRegister kw ki ko 5]
+  inj' := by
+    intro i j h
+    fin_cases i <;> fin_cases j <;>
+      simp [Fin.ext_iff, replayRegister, replayKindQuery] at h ⊢ <;> omega
+
+private def replayKindOutput (kw ki ko : ℕ) : Fin 7 ↪ Fin (replayWorkTapes kw ki ko) where
+  toFun := ![replayRegister kw ki ko 7, replayRegister kw ki ko 8, replayRegister kw ki ko 9,
+    replayOrQuery kw ki ko (Fin.last ko).castSucc, replayRegister kw ki ko 10,
+    replayKindQuery kw ki ko (Fin.last ki).castSucc, replayRegister kw ki ko 11]
+  inj' := by
+    intro i j h
+    fin_cases i <;> fin_cases j <;>
+      simp [Fin.ext_iff, replayRegister, replayOrQuery, replayKindQuery] at h ⊢ <;> omega
+
+private def replayOrInput (kw ki ko : ℕ) : Fin 4 ↪ Fin (replayWorkTapes kw ki ko) where
+  toFun := ![replayOrQuery kw ki ko (Fin.last (ko + 1)), replayRegister kw ki ko 0,
+    replayRegister kw ki ko 6, replayRegister kw ki ko 1]
+  inj' := by
+    intro i j h
+    fin_cases i <;> fin_cases j <;>
+      simp [Fin.ext_iff, replayRegister, replayOrQuery] at h ⊢ <;> omega
+
+private theorem replayWeightQuery_separate (kw ki ko : ℕ) (i : Fin (kw + 1)) :
+    replayWeightQuery kw ki ko i.castSucc ∉ Set.range (replayWeightInput kw ki ko) := by
+  rintro ⟨j, hj⟩
+  fin_cases j <;> simp [replayWeightInput, replayWeightQuery, replayRegister, Fin.ext_iff] at hj <;>
+    omega
+
+private theorem replayKindQuery_separate (kw ki ko : ℕ) (i : Fin (ki + 1)) :
+    replayKindQuery kw ki ko i.castSucc ∉ Set.range (replayKindInput kw ki ko) := by
+  rintro ⟨j, hj⟩
+  fin_cases j <;> simp [replayKindInput, replayKindQuery, replayRegister, Fin.ext_iff] at hj <;>
+    omega
+
+private theorem replayOrQuery_separate (kw ki ko : ℕ) (i : Fin (ko + 1)) :
+    replayOrQuery kw ki ko i.castSucc ∉ Set.range (replayOrInput kw ki ko) := by
+  rintro ⟨j, hj⟩
+  fin_cases j <;> simp [replayOrInput, replayOrQuery, replayRegister, Fin.ext_iff] at hj <;> omega
+
+private theorem replayKindOutput_tagBits (kw ki ko : ℕ) (i : Fin 3) :
+    (compiledReplayLayout kw ki ko).gate.tagBits i =
+      replayKindOutput kw ki ko ((i.castAdd 2).castAdd 2) := by
+  fin_cases i <;> rfl
+
+open MultiTapeTM in
+/-- The three stored-prefix callbacks share the retained registers of one replay visit.
+The OR callback's output tape doubles as the left child tape of the inspection phase. -/
+private noncomputable def compiledReplayVisit {kw ki ko : ℕ} {Qw Qi Qo : Type}
+    (weight : MultiTapeTM (kw + 1) Bool Qw) (kind : MultiTapeTM (ki + 1) Bool Qi)
+    (orChild : MultiTapeTM (ko + 1) Bool Qo) :=
+  nativeReplayVisit (compiledReplayLayout kw ki ko)
+    (advanceNativeReplayWeight weight (replayWeightQuery kw ki ko)
+      (replayWeightInput kw ki ko) (replayWeightOutput kw ki ko))
+    (inspectGateAnswer kind (replayKindQuery kw ki ko) (replayKindInput kw ki ko)
+      (replayKindOutput kw ki ko))
+    (packedOrCheck orChild (replayOrQuery kw ki ko) (replayOrInput kw ki ko))
+
+open MultiTapeTM in
+private theorem compiledReplayVisit_finite {kw ki ko : ℕ} {Qw Qi Qo : Type}
+    [Finite Qw] [Finite Qi] [Finite Qo]
+    (weight : MultiTapeTM (kw + 1) Bool Qw) (kind : MultiTapeTM (ki + 1) Bool Qi)
+    (orChild : MultiTapeTM (ko + 1) Bool Qo) :
+    (fun {State : Type} (_ : CountingAuxPDA (replayWorkTapes kw ki ko) Bool Bool State) =>
+      Finite State) (compiledReplayVisit weight kind orChild) := by
+  let : Finite (GateKind Unit) := Finite.of_equiv _ (GateKind.equivSum Unit).symm
+  let {Check : Type} [Finite Check] (tag : GateKind Unit) : Finite (GateCaseState Check tag) := by
+    cases tag with
+    | leaf => infer_instance
+    | and inputs => cases inputs <;> infer_instance
+    | or => infer_instance
+  let (scratch : List (Fin (replayWorkTapes kw ki ko))) (packed : Bool) :
+      Finite ((if packed then EraseFrameState else Unit) ⊕ ClearWorkTapesState scratch) := by
+    cases packed
+    · exact (inferInstance : Finite (Unit ⊕ ClearWorkTapesState scratch))
+    · exact (inferInstance : Finite (EraseFrameState ⊕ ClearWorkTapesState scratch))
+  simp only [ite_true]
+  change Finite ((_ ⊕ (_ ⊕ Option (Σ tag : GateKind Unit, GateCaseState _ tag))) ⊕ _)
+  repeat' first
+    | exact inferInstance
+    | refine @Finite.instSum _ _ ?_ ?_
+
 /-- Continue depth-first replay while the pending stack is nonempty and the status tape
 still records success. Rejection stops the loop even when frames remain on the stack. -/
 def replayLoopGuard (tapes : GateVisitTapes k) (_ : Option Bool)
