@@ -98,10 +98,7 @@ theorem tsum_jointLaw_cons_mul (μ : PMF α) (laws : List (PMF α)) (k : List α
 
 theorem tsum_jointLaw_nil_mul (k : List α → ℝ≥0∞) :
     ∑' xs, jointLaw ([] : List (PMF α)) xs * k xs = k [] := by
-  rw [jointLaw_nil, tsum_eq_single []]
-  · simp
-  · intro xs hxs
-    simp [PMF.pure_apply, hxs]
+  rw [jointLaw_nil, Cslib.Probability.PMF.tsum_pure_mul]
 
 /-- The reward collected by the rule `stop` on the remaining observations `xs` after the history
 `past` (most recent first): it stops at the first `x` with `stop (x :: past)` and collects

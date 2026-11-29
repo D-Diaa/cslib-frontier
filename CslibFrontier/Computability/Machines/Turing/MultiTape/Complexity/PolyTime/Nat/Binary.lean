@@ -21,6 +21,7 @@ public import CslibFrontier.Foundations.Data.Nat.Bits
 public import CslibFrontier.Foundations.Data.Nat.BinarySize
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.Subtraction
 import CslibFrontier.Foundations.Data.BitString.List.Binary
+import CslibFrontier.Foundations.Data.List.Fold
 import CslibFrontier.Tactic.PolyTime.Init
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.BinaryAddition
 import Mathlib.Data.List.GetD
@@ -101,11 +102,12 @@ theorem size_sum_le {l : List ℕ} {b : ℕ} (h : ∀ n ∈ l, n.size ≤ b) :
 end Nat
 
 namespace Turing.MultiTapeTM.BinarySub
+
 /-- Any zero-preserving bitwise operation on `ℕ` is read off by folding `op` over `digitPairs`. -/
 private lemma bitwise_eq (op : Bool → Bool → Bool) (h0 : op false false = false) (p : ℕ × ℕ) :
     Nat.bitwise op p.1 p.2 =
       ofBits ((digitPairs p).foldl (fun acc d => acc ++ [op d.1 d.2]) []) := by
-  rw [foldlMap, List.nil_append, ofBits]
+  rw [List.foldl_append_singleton_eq_append_map, List.nil_append, ofBits]
   have hmap : (digitPairs p).map (fun d => op d.1 d.2) =
       (List.range (p.1.bits.length + p.2.bits.length)).map
         (Nat.bitwise op p.1 p.2).testBit := by
@@ -184,6 +186,12 @@ theorem binary_two_pow : ComputableInPolyTime (fun k : ℕ => 2 ^ k) encUnary en
       rw [Nat.pow_succ]
       lia)
   simpa only [hfold] using h
+
+/-- Testing a binary number for positivity is polynomial-time. -/
+theorem binary_pos :
+    ComputableInPolyTime (fun n : ℕ => decide (0 < n)) encNat encBool :=
+  ComputableInPolyTime.binary_lt.comp
+    ((ComputableInPolyTime.const 0).prod ComputableInPolyTime.id')
 
 /-- Strictly compare computed binary values, fixing their intermediate encodings. -/
 @[fun_prop]

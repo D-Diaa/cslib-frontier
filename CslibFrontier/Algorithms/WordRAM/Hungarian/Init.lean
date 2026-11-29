@@ -270,8 +270,8 @@ private theorem exec_initMinvCode {w n bC M W : ℕ} {C : Fin n × Fin n → ℕ
   have hf8 : Fits w (d + y.regs idx) := hfit.of_le (by omega)
   have hf9 : Fits w (y.regs idx + 1) := hfit.of_le (by omega)
   refine WP.exists_execWithin ?_
-  unfold initMinvBody
-  wram_exec [hrr_y, hby.hrn, hby.hbaseC, hby.hbaseNZ, hby.hbaseY, hby.hbaseMinv, hby.hone,
+  wram_exec [initMinvBody,
+    hrr_y, hby.hrn, hby.hbaseC, hby.hbaseNZ, hby.hbaseY, hby.hbaseMinv, hby.hone,
     hC_rj, hnz_j, hy_r, hle_sub, hf1, hf2, hf3, hf4, hf5, hf6, hf7, hf8, hf9]
   exact ⟨by wram_simp [d, hred_eq], fun i hi => by wram_simp [hr i hi], by wram_simp⟩
 

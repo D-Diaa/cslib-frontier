@@ -32,8 +32,7 @@ is mapped injectively by `φ` onto a set shattered by `G` (`SetShatters.injOn_of
 With the map `Fin.succ`, this transfers bounds from a class on `Fin (n + 1)` to its tails. The tails
 whose two extensions both lie in the class shatter one coordinate fewer
 (`SetShatters.insert_zero_of_cons`, `SetShatters.card_add_one_le_of_cons`). These two transfers
-drive the coordinate-by-coordinate induction of Haussler's packing bound and of the one-inclusion
-graph density bound.
+drive the coordinate-by-coordinate induction of Haussler's packing bound.
 
 ## Main definitions
 
@@ -166,7 +165,8 @@ private theorem exists_finset_of_setShatters_dualClass {C : ConceptClass α Bool
   classical
   have hw (G : F.powerset) :
       ∃ x : α, ∀ c ∈ F, (c : α → Bool) x = true ↔ c ∈ (G : Finset ↥C) := by
-    obtain ⟨_, ⟨x, rfl⟩, hx⟩ := hF ↑(G : Finset ↥C) (by exact_mod_cast Finset.mem_powerset.1 G.2)
+    obtain ⟨_, ⟨x, rfl⟩, hx⟩ :=
+      hF ↑(G : Finset ↥C) (by exact_mod_cast Finset.mem_powerset.1 G.property)
     refine ⟨x, fun c hc => ?_⟩
     have := Set.ext_iff.1 hx c
     simp only [mem_inter_iff, mem_preimage, mem_singleton_iff, Finset.mem_coe, hc,
@@ -218,7 +218,7 @@ theorem card_le_of_setShatters_dualClass {C : ConceptClass α Bool} {d : ℕ}
     obtain ⟨A, hA, hTA⟩ := hTs (show hVfin.toFinset ⊆ T from by
       intro x hx; exact hV (hVfin.mem_toFinset.1 hx))
     obtain ⟨c, -, rfl⟩ := Finset.mem_image.1 hA
-    refine ⟨c, c.2, Set.ext fun x => ?_⟩
+    refine ⟨c, c.property, Set.ext fun x => ?_⟩
     have := Finset.ext_iff.1 hTA x
     simp only [Finset.mem_inter, hτ, Set.Finite.mem_toFinset] at this
     simp only [mem_inter_iff, mem_preimage, mem_singleton_iff, Finset.mem_coe]

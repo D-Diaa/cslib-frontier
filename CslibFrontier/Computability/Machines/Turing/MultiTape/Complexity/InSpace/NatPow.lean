@@ -87,4 +87,22 @@ theorem twoPowUnary :
   simpa only [encUnary_apply, List.length_replicate] using
     (of_inO (ComputableInDegree.two_pow_length encUnary).inO_one)
 
+/-- Powers of a fixed base fit in any workspace budget that covers the exponent's value. -/
+theorem budget_natPow_constBase {α : Type} {enc : α ↪ List Bool} {S n : α → ℕ}
+    (base : ℕ)
+    (hn : ComputableInSpace n enc encNat S) (hb : n ≼ S) :
+    ComputableInSpace (fun a => base ^ n a) enc encNat S := by
+  let width := (encNat base).length
+  refine budget_natPow_variable (budget_const base) hn
+    (BigOLe.trans (.of_le_linear (width + 1) (width + 1) fun a => ?_) hb)
+  have hsize := length_encNat_le_self (n a)
+  change (n a + 1) * width + (encNat (n a)).length + 1 ≤ (width + 1) * n a + (width + 1)
+  nlinarith only [hsize]
+
+/-- A binary power of two fits in any budget that bounds the value of its exponent. -/
+theorem budget_twoPow {α : Type} {enc : α ↪ List Bool} {S n : α → ℕ}
+    (hn : ComputableInSpace n enc encNat S) (hb : n ≼ S) :
+    ComputableInSpace (fun a => 2 ^ n a) enc encNat S :=
+  budget_natPow_constBase 2 hn hb
+
 end Turing.MultiTapeTM.ComputableInSpace

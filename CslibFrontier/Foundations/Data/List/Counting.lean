@@ -24,6 +24,7 @@ import Mathlib.Data.List.Nodup
 * `List.sum_map_le_length_mul`: terms bounded by `B` have sum at most `|l| B`.
 * `List.decide_mem_eq_any`: membership as a scan of the list.
 * `List.not_any_one_lt_countP_iff_nodup`: duplicate-freeness as a scan of the list.
+* `List.count_true_map_beq`: counting true equality indicators counts occurrences.
 * `List.countP_and_not_add_countP_and`: members satisfying one predicate split by whether
   they satisfy another.
 * `List.existsUnique_fin_of_countP_eq_one`, `List.existsUnique_mem_of_countP_eq_one`: a Boolean
@@ -83,6 +84,11 @@ theorem List.not_any_one_lt_countP_iff_nodup {α : Type*} [DecidableEq α] (l : 
   · exact h a ha
   · rw [List.count_eq_zero_of_not_mem ha]
     omega
+
+/-- Counting true equality indicators gives the number of occurrences of the target. -/
+theorem List.count_true_map_beq {α : Type*} [BEq α] (xs : List α) (a : α) :
+    (xs.map (· == a)).count true = xs.count a := by
+  simp only [List.count_eq_countP, List.countP_map, Function.comp_def, beq_true]
 
 /-- Partitioning the elements of a list satisfying `p` by whether they satisfy `q`. -/
 theorem List.countP_and_not_add_countP_and {α : Type*} (p q : α → Prop) [DecidablePred p]

@@ -9,7 +9,9 @@ module
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.StoredLoop
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.BitsGetElem
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.CounterProgram.Unary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.ListOption
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
 
 /-!
 # Reading the input at a stored position
@@ -30,6 +32,15 @@ public section
 
 namespace Turing.MultiTapeTM
 
+/-- `⌊log₂⌋` of the length of a word, within logarithmic space. -/
+theorem ComputableInSpace.log2BitsLength :
+    ComputableInSpace (fun w : List Bool => Nat.log2 w.length) encBits encNat
+      fun w => Nat.log2 (encBits w).length :=
+  (ComputableInLogSpace.unaryToBinary
+      (ComputableInLogSpace.unaryLog2 ComputableInLogSpace.bitsLength)).inSpace_of_length_log
+    ⟨1, fun w => by
+      simpa only [one_mul, encBits_apply] using
+        length_encNat_le_log2 (Nat.log2_le_self w.length)⟩
 /-- **Reading the input at a stored position.** The bit of the encoded input `a` at the position
 `i`, `none` past its end, as a function of the stored binary index and the input, within the
 binary length of the index plus the logarithm of the length of the input. The index is the first

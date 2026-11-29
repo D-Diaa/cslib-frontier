@@ -368,7 +368,6 @@ section MachineComplexity
 variable {α : Type} {H : List Bool → List Bool → List Bool} {V : PCPVerifier α}
   {enc : α ↪ List Bool} {c : ℕ}
 
-attribute [local irreducible] ComputableInPolyTime in
 /-- `kilianRawProverCap` is computable in polynomial time in unary from `KilianChallengeInput`. -/
 @[program_certificate]
 theorem computableInPolyTime_kilianRawProverCap
