@@ -95,12 +95,12 @@ private theorem DiskCuts.joinedIn_of_near_sector_side (cuts : D.DiskCuts)
   have hzero {q : ℂ} (hq : q ∈ Metric.ball z ε) (hcut : q ∈ cuts.support) :
       ((q - v) / u).im = 0 := by
     have hqW := hlocalW (Metric.ball_subset_ball (min_le_left _ _) hq)
-    have hqHalf : q ∈ Metric.closedBall v (cuts.radius d.vertex / 2) := by
+    have hqDisk : q ∈ Metric.closedBall v (cuts.radius d.vertex) := by
       apply Metric.mem_closedBall.mpr
       have hm : dist q v < R := hqW.1
       dsimp only [R] at hm
       linarith [cuts.radius_pos _ (vertex_mem hG d)]
-    rcases (cuts.mem_support_iff_in_halfDisk hG (vertex_mem hG d) hqHalf).mp hcut
+    rcases (cuts.mem_support_iff_in_disk hG (vertex_mem hG d) hqDisk).mp hcut
       with he | ⟨a, _, haq⟩
     · exact (hqW.2 (mem_singleton_iff.mpr he)).elim
     have haz : z ∈ cuts.radialSegment a :=
@@ -229,13 +229,13 @@ theorem DiskCuts.exists_vertex_sector_samples (cuts : D.DiskCuts)
         intro he
         rw [he, dist_self] at hdist
         exact hρ.1.ne' hdist.symm
-      have hhalf : w ∈ Metric.closedBall z (cuts.radius d.vertex / 2) := by
+      have hfull : w ∈ Metric.closedBall z (cuts.radius d.vertex) := by
         apply Metric.mem_closedBall.mpr
         rw [hdist]
         have hlt := hρ.2
         change ρ < cuts.radius d.vertex / 4 at hlt
         linarith [cuts.radius_pos _ (vertex_mem hG d)]
-      rcases (cuts.mem_support_iff_in_halfDisk hG (vertex_mem hG d) hhalf).mp hm
+      rcases (cuts.mem_support_iff_in_disk hG (vertex_mem hG d) hfull).mp hm
         with he | ⟨e, he, hseg⟩
       · exact hne he
       have hray : w ∈ segment ℝ z (cuts.contact e) := by

@@ -22,6 +22,7 @@ import CslibFrontier.Foundations.Geometry.Polygonal.Segment
 import CslibFrontier.Foundations.Geometry.Polygonal.SimpleReplacement
 import CslibFrontier.Foundations.Topology.PathConnected
 import Mathlib.Analysis.Convex.PathConnected
+import Mathlib.Analysis.Normed.Affine.AddTorsor
 import Mathlib.Analysis.SpecialFunctions.Complex.CircleMap
 
 /-! # Continuous disk cuts for a nonempty drawing -/
@@ -321,6 +322,82 @@ private theorem not_joinedIn_loopDrawing_compl_of_norm {w : ℂ} (hw : 1 ≤ ‖
 
 private theorem not_joinedIn_loopDrawing_compl : ¬ JoinedIn loopDrawing.supportᶜ (0 : ℂ) 2 :=
   not_joinedIn_loopDrawing_compl_of_norm (by norm_num)
+
+-- Access paths to the loop's vertex continue into the cut disk on opposite sides.
+example : ∃ (cuts : loopDrawing.DiskCuts) (a b : ℂ),
+    a ∈ Metric.ball 1 (cuts.radius 0 / 4) ∧ b ∈ Metric.ball 1 (cuts.radius 0 / 4) ∧
+      JoinedIn cuts.supportᶜ 0 a ∧ JoinedIn cuts.supportᶜ 2 b ∧
+      ¬ JoinedIn cuts.supportᶜ a b := by
+  have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
+  have hv : 0 ∈ oneLoop.vertices := by decide
+  let K : Set ℂ := {0, 2}
+  have hK : IsClosed K := ((Set.finite_singleton (2 : ℂ)).insert 0).isClosed
+  have hKvertex (v : ℕ) (_ : v ∈ oneLoop.vertices) : loopDrawing.vertex v ∉ K := by
+    change (1 : ℂ) ∉ K
+    norm_num [K]
+  obtain ⟨cuts, E, W, hsmall, _, hKW, _, hmatch, _, _⟩ :=
+    loopDrawing_embedding.exists_diskCuts_preserving_frontiers hdecl zero_lt_one hK hKvertex
+  let x (side : Bool) : ℂ := if side then 2 else 0
+  let p (side : Bool) : Path (loopDrawing.vertex 0) (x side) := Path.segment _ _
+  have hp (side : Bool) (t : unitInterval) (ht : t ≠ 0) : p side t ∉ loopDrawing.support := by
+    have ht₀ : 0 < (t : ℝ) := t.property.1.lt_of_ne (fun h => ht (Subtype.ext h.symm))
+    have ht₁ : (t : ℝ) ≤ 1 := t.property.2
+    rw [loopDrawing_support, mem_sphere_zero_iff_norm]
+    change ‖AffineMap.lineMap (1 : ℂ) (x side) (t : ℝ)‖ ≠ 1
+    cases side
+    · have he : AffineMap.lineMap (1 : ℂ) (x false) (t : ℝ) = ((1 - (t : ℝ) : ℝ) : ℂ) := by
+        simp [x, AffineMap.lineMap_apply_module, Complex.ofReal_sub, Complex.real_smul]
+      rw [he, Complex.norm_real, Real.norm_of_nonneg (sub_nonneg.mpr ht₁)]
+      linarith
+    · have he : AffineMap.lineMap (1 : ℂ) (x true) (t : ℝ) = ((1 + (t : ℝ) : ℝ) : ℂ) := by
+        simp only [x, ↓reduceIte, AffineMap.lineMap_apply_module, Complex.real_smul,
+          Complex.ofReal_add, Complex.ofReal_sub, Complex.ofReal_one]
+        ring
+      rw [he, Complex.norm_real, Real.norm_of_nonneg (by linarith)]
+      linarith
+  have hpoint (side : Bool) : cuts.radius 0 < dist (x side) (loopDrawing.vertex 0) := by
+    have h := hsmall 0 hv
+    change cuts.radius 0 < dist (x side) 1
+    cases side <;> norm_num [x, dist_eq_norm] <;> linarith
+  have hacc (side : Bool) :
+      ∃ z ∈ Metric.ball 1 (cuts.radius 0 / 4), JoinedIn cuts.supportᶜ (x side) z := by
+    obtain ⟨t, ht, _, hj⟩ := cuts.exists_last_contact_with_access_ray hdecl hv (p side)
+      (hp side) (hpoint side) (fun w hw hne => (hne (by simpa using hw)).elim)
+    refine ⟨AffineMap.lineMap _ (p side t) (1 / 8), ?_, hj (1 / 8) (by constructor <;> norm_num)⟩
+    change dist (AffineMap.lineMap (loopDrawing.vertex 0) (p side t) (1 / 8))
+      (loopDrawing.vertex 0) < cuts.radius 0 / 4
+    rw [dist_lineMap_left, dist_comm (loopDrawing.vertex 0), Metric.mem_sphere.mp ht]
+    norm_num
+    linarith [cuts.radius_pos 0 hv]
+  obtain ⟨a, haDisk, ha⟩ := hacc false
+  obtain ⟨b, hbDisk, hb⟩ := hacc true
+  refine ⟨cuts, a, b, haDisk, hbDisk, ha, hb, fun hab => ?_⟩
+  have h0 : (0 : ℂ) ∉ loopDrawing.support := by
+    have h := hp false 1 one_ne_zero
+    rwa [(p false).target] at h
+  let C : {C : Set ℂ | ∃ z ∉ loopDrawing.support,
+      connectedComponentIn loopDrawing.supportᶜ z = C} := ⟨_, 0, h0, rfl⟩
+  have h0W : (0 : ℂ) ∈ W := hKW (mem_insert _ _)
+  have h2W : (2 : ℂ) ∈ W := hKW (mem_insert_of_mem _ (mem_singleton _))
+  have h0C : (0 : ℂ) ∈ (E C).val := by
+    have hm : (0 : ℂ) ∈ C.val ∩ W := ⟨mem_connectedComponentIn h0, h0W⟩
+    rw [hmatch C] at hm
+    exact hm.1
+  obtain ⟨z, _, hz⟩ := (E C).property
+  have h0cut : connectedComponentIn cuts.supportᶜ (0 : ℂ) = (E C).val :=
+    (connectedComponentIn_eq (hz.symm ▸ h0C)).symm.trans hz
+  have hjoined : JoinedIn cuts.supportᶜ (0 : ℂ) 2 := ha.trans (hab.trans hb.symm)
+  have h2cut : (2 : ℂ) ∈ (E C).val := by
+    rw [← h0cut, hjoined.connectedComponentIn_eq]
+    exact mem_connectedComponentIn hjoined.target_mem
+  have h2C : (2 : ℂ) ∈ C.val := by
+    have hm : (2 : ℂ) ∈ (E C).val ∩ W := ⟨h2cut, h2W⟩
+    rw [← hmatch C] at hm
+    exact hm.1
+  have h2 : (2 : ℂ) ∉ loopDrawing.support := connectedComponentIn_subset _ _ h2C
+  exact not_joinedIn_loopDrawing_compl
+    ((loopDrawing.isCompact_support.isClosed.isOpen_compl.joinedIn_iff_connectedComponentIn_eq
+      h0 h2).mpr (connectedComponentIn_eq h2C))
 
 -- One choice of cuts protects an entire exterior circle from the interior point.
 example : ∃ cuts : loopDrawing.DiskCuts, Disjoint cuts.support (insert 0 (Metric.sphere 0 2)) ∧
@@ -746,10 +823,10 @@ example : ∃ (cuts : drawing.DiskCuts) (P : twoEdges.PolygonalDrawing), P.IsEmb
   have hv : 3 ∈ twoEdges.vertices := by decide
   have hno : ∀ d : twoEdges.Dart, d.vertex ≠ 3 := by decide
   refine ⟨cuts, P, hP, hjoin false, hjoin true, fun z hz => (hlocal 3 hv z hz).trans ?_⟩
-  have hhalf : z ∈ Metric.closedBall (drawing.vertex 3) (cuts.radius 3 / 2) :=
+  have hfull : z ∈ Metric.closedBall (drawing.vertex 3) (cuts.radius 3) :=
     Metric.closedBall_subset_closedBall (by linarith [cuts.radius_pos 3 hv])
       (Metric.ball_subset_closedBall hz)
-  rw [cuts.mem_support_iff_in_halfDisk hdecl hv hhalf]
+  rw [cuts.mem_support_iff_in_disk hdecl hv hfull]
   exact ⟨fun h => h.elim id (fun ⟨d, hd, _⟩ => (hno d hd).elim), Or.inl⟩
 
 -- Choose disks and a replacement that preserve a path in the original complement.

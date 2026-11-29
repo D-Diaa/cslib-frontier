@@ -322,7 +322,9 @@ private theorem DiskCuts.exists_attached_embedding {D : ContinuousDrawing G} (cu
       · exact (Set.disjoint_left.mp (avoid e v hv) hm hz).elim
       · exact Or.inr (mem_iUnion.mpr ⟨(e, b), cuts.innerSegment_subset_radialSegment _ hr⟩)
     · intro hmem
-      rcases (cuts.mem_support_iff_in_halfDisk hG hv hb).mp hmem with rfl | ⟨d, hd, hr⟩
+      have hb' := Metric.closedBall_subset_closedBall (show cuts.radius v / 2 ≤ cuts.radius v
+        by linarith [cuts.radius_pos v hv]) hb
+      rcases (cuts.mem_support_iff_in_disk hG hv hb').mp hmem with rfl | ⟨d, hd, hr⟩
       · exact Or.inl ⟨v, hv, rfl⟩
       · apply attach_inner_subset_support cuts p ep d
         exact cuts.mem_innerSegment_of_mem_radialSegment d (vertex_mem hG d) hr (by

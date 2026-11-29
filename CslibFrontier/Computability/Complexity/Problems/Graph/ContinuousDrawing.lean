@@ -12,11 +12,15 @@ public import CslibFrontier.Foundations.Geometry.Polygonal.Route
 public import Mathlib.Analysis.Complex.Basic
 public import Mathlib.Topology.Path
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Certificate
+import CslibFrontier.Foundations.Geometry.Polygonal.CircleGaps
 import CslibFrontier.Foundations.Geometry.Polygonal.SampledRoute
+import Mathlib.Analysis.Convex.PathConnected
 import Mathlib.Analysis.Convex.StrictConvexSpace
 import Mathlib.Analysis.InnerProductSpace.Convex
+import Mathlib.Analysis.Normed.Affine.AddTorsor
 import Mathlib.Topology.Order.Compact
 import Mathlib.Topology.Order.IntermediateValue
+import Mathlib.Topology.Subpath
 
 /-!
 # Simultaneous vertex-disk cuts for continuous graph embeddings
@@ -663,33 +667,128 @@ theorem DiskCuts.dist_on_radial {D : ContinuousDrawing G} (cuts : D.DiskCuts) (d
   exact congrArg (t * ·) (Metric.mem_sphere.mp (cuts.contact_mem_sphere d))
 
 open RotationSystem in
-/-- Inside a half-radius vertex disk, the support after the cuts consists of
-the vertex itself and its incident radial segments. -/
-theorem DiskCuts.mem_support_iff_in_halfDisk {D : ContinuousDrawing G} (cuts : D.DiskCuts)
+/-- In a closed vertex disk, the cut support consists of the vertex and its
+incident radial segments. The retained middle arcs meet it at their contacts. -/
+theorem DiskCuts.mem_support_iff_in_disk {D : ContinuousDrawing G} (cuts : D.DiskCuts)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
     {v : ℕ} (hv : v ∈ G.vertices) {z : ℂ}
-    (hz : z ∈ Metric.closedBall (D.vertex v) (cuts.radius v / 2)) :
+    (hz : z ∈ Metric.closedBall (D.vertex v) (cuts.radius v)) :
     z ∈ cuts.support ↔ z = D.vertex v ∨ ∃ d : G.Dart, d.vertex = v ∧ z ∈ cuts.radialSegment d := by
   have hp := cuts.radius_pos v hv
-  have hzFull : z ∈ Metric.closedBall (D.vertex v) (cuts.radius v) :=
-    Metric.closedBall_subset_closedBall (by linarith) hz
   have in_same_disk {w : ℕ} (hw : w ∈ G.vertices)
       (hzw : z ∈ Metric.closedBall (D.vertex w) (cuts.radius w)) : w = v := by
     by_contra hne
-    exact Set.disjoint_left.mp (cuts.disks_disjoint w hw v hv hne) hzw hzFull
+    exact Set.disjoint_left.mp (cuts.disks_disjoint w hw v hv hne) hzw hz
   refine ⟨?_, ?_⟩
   · rintro ((hvertex | htrimmed) | hradial)
     · obtain ⟨w, hw, rfl⟩ := hvertex
       have he := in_same_disk hw (Metric.mem_closedBall_self (cuts.radius_pos w hw).le)
       exact Or.inl (congrArg D.vertex he)
     · obtain ⟨e, he⟩ := mem_iUnion.mp htrimmed
-      exact (Set.disjoint_left.mp (cuts.trimmed_disjoint_inner_disk hG e v hv) he hz).elim
+      obtain ⟨d, _, hd, rfl⟩ := cuts.contact_of_trimmed_mem_disk hG hv he hz
+      exact Or.inr ⟨d, hd, right_mem_segment ℝ _ _⟩
     · obtain ⟨d, hd⟩ := mem_iUnion.mp hradial
       exact Or.inr ⟨d, in_same_disk (vertex_mem hG d)
         (cuts.radialSegment_subset_disk d (vertex_mem hG d) hd), hd⟩
   · rintro (rfl | ⟨d, _, hd⟩)
     · exact Or.inl (Or.inl ⟨v, hv, rfl⟩)
     · exact Or.inr (mem_iUnion.mpr ⟨d, hd⟩)
+
+open RotationSystem in
+/-- Follow the last contact of a complement access path radially into the cut
+disk. The ray stays in the same cut-complement component as the path's target. -/
+theorem DiskCuts.exists_last_contact_with_access_ray {D : ContinuousDrawing G} (cuts : D.DiskCuts)
+    (hG : ∀ w ∈ G.incidenceVertices, w ∈ G.vertices)
+    {v : ℕ} (hv : v ∈ G.vertices) {x : ℂ} (p : Path (D.vertex v) x)
+    (hp : ∀ t : unitInterval, t ≠ 0 → p t ∉ D.support)
+    (hx : cuts.radius v < dist x (D.vertex v))
+    (hclear : ∀ w ∈ G.vertices, w ≠ v →
+      Disjoint (range p) (Metric.closedBall (D.vertex w) (cuts.radius w))) :
+    ∃ t : unitInterval, p t ∈ Metric.sphere (D.vertex v) (cuts.radius v) ∧
+      (∀ u : unitInterval, t < u → cuts.radius v < dist (p u) (D.vertex v)) ∧
+      ∀ s ∈ Ioc (0 : ℝ) 1,
+        JoinedIn cuts.supportᶜ x (AffineMap.lineMap (D.vertex v) (p t) s) := by
+  let f (t : ℝ) := dist (p.extend t) (D.vertex v)
+  have hf : Continuous f := p.continuous_extend.dist continuous_const
+  have hr := cuts.radius_pos v hv
+  have hf₀ : f 0 = 0 := by simp [f]
+  have hf₁ : f 1 = dist x (D.vertex v) := by simp [f]
+  obtain ⟨t, ht, he, hafter⟩ := exists_last_level_before hf zero_le_one
+    (hf₀.symm ▸ hr.le) (hf₁.symm ▸ hx)
+  let u : unitInterval := ⟨t, ht.1, ht.2.le⟩
+  have hu : dist (p u) (D.vertex v) = cuts.radius v := by
+    change dist (p.extend (u : ℝ)) (D.vertex v) = cuts.radius v at he
+    rwa [p.extend_apply u.property] at he
+  have hu₀ : u ≠ 0 := by
+    intro h
+    rw [h, p.source, dist_self] at hu
+    exact hr.ne' hu.symm
+  have htail (w : unitInterval) (hw : u < w) : cuts.radius v < dist (p w) (D.vertex v) := by
+    simpa only [f, p.extend_apply w.property] using hafter (w : ℝ) ⟨hw, w.property.2⟩
+  have hcontact (d : G.Dart) : cuts.contact d ∈ D.support := by
+    obtain ⟨e, side⟩ := d
+    apply Or.inr
+    apply mem_iUnion.mpr
+    refine ⟨e, ?_⟩
+    cases side
+    · exact ⟨cuts.start e, Ioo_subset_Icc_self
+        ⟨(cuts.start_mem e).1, (cuts.start_mem e).2.trans (by norm_num)⟩, rfl⟩
+    · exact ⟨cuts.finish e, Ioo_subset_Icc_self
+        ⟨(by norm_num : (0 : ℝ) < 2 / 3).trans (cuts.finish_mem e).1, (cuts.finish_mem e).2⟩, rfl⟩
+  have hray (s : ℝ) (hs : s ∈ Ioc (0 : ℝ) 1) :
+      AffineMap.lineMap (D.vertex v) (p u) s ∉ cuts.support := by
+    let z := AffineMap.lineMap (D.vertex v) (p u) s
+    have hdist : dist z (D.vertex v) = s * cuts.radius v := by
+      dsimp only [z]
+      rw [dist_lineMap_left, Real.norm_of_nonneg hs.1.le, dist_comm, hu]
+    have hz : z ∈ Metric.closedBall (D.vertex v) (cuts.radius v) :=
+      Metric.mem_closedBall.mpr (hdist.trans_le (mul_le_of_le_one_left hr.le hs.2))
+    have hzne : z ≠ D.vertex v := by
+      intro he
+      rw [he, dist_self] at hdist
+      exact (mul_pos hs.1 hr).ne' hdist.symm
+    intro hm
+    rcases (cuts.mem_support_iff_in_disk hG hv hz).mp hm with he | ⟨d, hd, hseg⟩
+    · exact hzne he
+    · have ha : (z - D.vertex v).arg = (p u - D.vertex v).arg := by
+        dsimp only [z]
+        rw [AffineMap.lineMap_apply_module', add_sub_cancel_right,
+          Complex.real_smul, Complex.arg_ofReal_mul hs.1]
+      have hb := arg_sub_eq_of_mem_segment_left hseg (by simpa only [hd] using hzne)
+      rw [hd, ha] at hb
+      have hc : ‖p u - D.vertex v‖ = ‖cuts.contact d - D.vertex v‖ := by
+        rw [← dist_eq_norm, ← dist_eq_norm, hu, ← hd]
+        exact (Metric.mem_sphere.mp (cuts.contact_mem_sphere d)).symm
+      have he : p u = cuts.contact d :=
+        sub_left_inj.mp (Complex.ext_norm_arg hc hb)
+      exact hp u hu₀ (by rw [he]; exact hcontact d)
+  have hcutTail (w : unitInterval) (hw : u ≤ w) : p w ∉ cuts.support := by
+    rcases hw.eq_or_lt with rfl | hw
+    · simpa only [AffineMap.lineMap_apply_one] using hray 1 ⟨zero_lt_one, le_rfl⟩
+    have hw₀ : w ≠ 0 := fun h => (h ▸ hw).not_ge u.property.1
+    rintro ((hvertex | htrimmed) | hradial)
+    · exact hp w hw₀ (Or.inl hvertex)
+    · obtain ⟨e, k, hk, he⟩ := mem_iUnion.mp htrimmed
+      exact hp w hw₀ (Or.inr (mem_iUnion.mpr
+        ⟨e, k, Ioo_subset_Icc_self (cuts.trimmedTimes_subset e hk), he⟩))
+    · obtain ⟨d, hd⟩ := mem_iUnion.mp hradial
+      have hdecl := vertex_mem hG d
+      have hball := cuts.radialSegment_subset_disk d hdecl hd
+      by_cases hdv : d.vertex = v
+      · rw [hdv] at hball
+        exact (htail w hw).not_ge (Metric.mem_closedBall.mp hball)
+      · exact Set.disjoint_left.mp (hclear _ hdecl hdv) (mem_range_self w) hball
+  have hj : JoinedIn cuts.supportᶜ (p u) x := by
+    refine ⟨(p.subpath u 1).cast rfl p.target.symm, fun w => ?_⟩
+    change p (Icc.convexComb u 1 w) ∉ cuts.support
+    exact hcutTail _ (Icc.le_convexComb u.property.2 _)
+  refine ⟨u, Metric.mem_sphere.mpr hu, htail, fun s hs => hj.symm.trans ?_⟩
+  let A := (AffineMap.lineMap (D.vertex v) (p u)) '' Ioc (0 : ℝ) 1
+  have hA : IsPathConnected A :=
+    ((convex_Ioc (0 : ℝ) 1).isPathConnected ⟨1, zero_lt_one, le_rfl⟩).image
+      AffineMap.lineMap_continuous
+  exact (hA.joinedIn _ ⟨1, ⟨zero_lt_one, le_rfl⟩, AffineMap.lineMap_apply_one _ _⟩ _
+    ⟨s, hs, rfl⟩).mono (by rintro _ ⟨a, ha, rfl⟩; exact hray a ha)
 
 /-- Sample the trimmed arcs on one sufficiently fine mesh. Their endpoints are the
 prescribed contacts, their supports are disjoint, and each support avoids the half-radius
