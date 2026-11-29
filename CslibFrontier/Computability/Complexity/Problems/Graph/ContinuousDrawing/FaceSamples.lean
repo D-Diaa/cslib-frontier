@@ -690,8 +690,9 @@ theorem IsEmbedding.exists_original_face_map_with_polygonal_sides (hD : D.IsEmbe
     apply hxD i
     rw [he]
     exact Or.inl ⟨v, hv, rfl⟩
-  obtain ⟨cuts, E₁, W, hsmall, _, hKW, _, hWmatch, _, _⟩ :=
+  obtain ⟨cuts, E₁, W, _, hneighborhood, _, hKW, _, hWmatch, _, _, _⟩ :=
     hD.exists_diskCuts_preserving_frontiers hG hε (finite_range x).isClosed hKvertex
+  have hsmall v hv := (hneighborhood v hv).1.trans_le (hneighborhood v hv).2
   have hstable (C : D.DiskCuts) (hC : ∀ v ∈ G.vertices, C.radius v < ε) :=
     hrotation C (fun v hv => (hC v hv).trans_le hεle)
   have hR := hstable cuts hsmall

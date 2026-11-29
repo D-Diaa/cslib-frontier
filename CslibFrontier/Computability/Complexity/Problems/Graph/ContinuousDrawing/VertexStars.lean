@@ -486,7 +486,9 @@ theorem DiskCuts.exists_exterior_complement_point (cuts : D.DiskCuts) (h : D.IsE
 
 /-- Radial cuts of radius below any positive bound can be chosen so that the
 original and cut supports and the frontiers of matched complementary components
-agree on an open neighborhood of a prescribed closed set missing the vertices. -/
+agree near a prescribed closed set missing the vertices. A cut-complement point
+in a deformation disk can reach its boundary within that closed disk. The boundary
+point lies in the corresponding original component. -/
 theorem IsEmbedding.exists_diskCuts_preserving_frontiers (h : D.IsEmbedding)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
     {ε : ℝ} (hε : 0 < ε)
@@ -494,14 +496,18 @@ theorem IsEmbedding.exists_diskCuts_preserving_frontiers (h : D.IsEmbedding)
     ∃ (cuts : D.DiskCuts)
       (e : {C : Set ℂ | ∃ z ∉ D.support, connectedComponentIn D.supportᶜ z = C} ≃
         {C : Set ℂ | ∃ z ∉ cuts.support, connectedComponentIn cuts.supportᶜ z = C})
-      (W : Set ℂ),
-      (∀ v ∈ G.vertices, cuts.radius v < ε) ∧
+      (W : Set ℂ) (ρ : ℕ → ℝ),
+      (∀ v ∈ G.vertices, cuts.radius v < ρ v ∧ ρ v ≤ ε) ∧
       IsOpen W ∧ K ⊆ W ∧ D.support ∩ W = cuts.support ∩ W ∧
       (∀ C, C.val ∩ W = (e C).val ∩ W) ∧
       (∀ C, frontier C.val ∩ W = frontier (e C).val ∩ W) ∧
-      ∀ C, ∃ z ∉ D.support, z ∉ cuts.support ∧
+      (∀ C, ∃ z ∉ D.support, z ∉ cuts.support ∧
         connectedComponentIn D.supportᶜ z = C.val ∧
-        connectedComponentIn cuts.supportᶜ z = (e C).val := by
+        connectedComponentIn cuts.supportᶜ z = (e C).val) ∧
+      ∀ v ∈ G.vertices, ∀ x ∈ closedBall (D.vertex v) (ρ v), x ∉ cuts.support →
+        ∃ y ∈ sphere (D.vertex v) (ρ v), ∃ hy : y ∉ D.support,
+          JoinedIn (cuts.supportᶜ ∩ closedBall (D.vertex v) (ρ v)) x y ∧
+          (e ⟨_, y, hy, rfl⟩).val = connectedComponentIn cuts.supportᶜ x := by
   obtain ⟨radius, hpos, hdisj, hclear, hstar⟩ := h.exists_vertex_stars_avoiding hG hK hKvertex
   let ρ (v : ℕ) := min (radius v) ε
   have hρ (v : ℕ) (hv : v ∈ G.vertices) : 0 < ρ v := lt_min (hpos v hv) hε
@@ -510,9 +516,8 @@ theorem IsEmbedding.exists_diskCuts_preserving_frontiers (h : D.IsEmbedding)
   let U (v : ℕ) := ball (D.vertex v) (ρ v)
   obtain ⟨cuts, F, E, hcuts, h0, h1, hloc⟩ := h.exists_diskCuts_with_local_supportHomotopy hG U
     (fun _ => isOpen_ball) (fun _ => convex_ball _ _) (fun v hv => mem_ball_self (hρ v hv))
-  have hsmall (v : ℕ) (hv : v ∈ G.vertices) : cuts.radius v < ε :=
-    radius_lt_of_closedBall_subset_ball hε.le
-      ((hcuts v hv).trans (ball_subset_ball (min_le_right _ _)))
+  have hsmall (v : ℕ) (hv : v ∈ G.vertices) : cuts.radius v < ρ v ∧ ρ v ≤ ε :=
+    ⟨radius_lt_of_closedBall_subset_ball (hρ v hv).le (hcuts v hv), min_le_right _ _⟩
   have hdisj' (v : ℕ) (hv : v ∈ G.vertices) (w : ℕ) (hw : w ∈ G.vertices) (hne : v ≠ w) :
       Disjoint (closedBall (D.vertex v) (ρ v)) (closedBall (D.vertex w) (ρ w)) :=
     (hdisj v hv w hw hne).mono (hsub v) (hsub w)
@@ -628,12 +633,32 @@ theorem IsEmbedding.exists_diskCuts_preserving_frontiers (h : D.IsEmbedding)
         exact ⟨fun h => (hC h hm).elim, fun h => (hC' h ((hshared (hWext hz)).mp hm)).elim⟩
       · exact hmatch C z ⟨hm, hWext hz⟩
     · simp only [mem_inter_iff, hz, and_false]
-  refine ⟨cuts, e, W, hsmall, hopenW, hKW, hsupport, hcomponents, ?_, fun C => ?_⟩
+  refine ⟨cuts, e, W, ρ, hsmall, hopenW, hKW, hsupport, hcomponents, ?_, fun C => ?_, ?_⟩
   · intro C
     rw [← frontier_inter_open_inter (s := C.val) hopenW,
       ← frontier_inter_open_inter (s := (e C).val) hopenW, hcomponents C]
   · obtain ⟨z, hz, hD, hC⟩ := he C
     exact ⟨z, hsD hz, hsC hz, hD, hC⟩
+  · intro v hv x hx hxcut
+    obtain ⟨B, hB, hBconn, hBsub, hcover⟩ := hcutStar v hv
+    obtain ⟨y, hy, hpath⟩ := exists_joinedIn_sphere_of_local_cover
+      cuts.isCompact_support.isClosed hB hBconn hBsub hcover hxcut (mem_closedBall.mp hx)
+    have hyext : exterior y := by
+      intro w hw hyw
+      by_cases heq : v = w
+      · subst w
+        exact (mem_ball.mp hyw).ne (mem_sphere.mp hy)
+      · exact Set.disjoint_left.mp (hdisj' v hv w hw heq)
+          (sphere_subset_closedBall hy) (ball_subset_closedBall hyw)
+    have hj := hpath.mono inter_subset_left
+    have hyD : y ∉ D.support := fun hm => hj.target_mem ((hshared hyext).mp hm)
+    let C := (⟨_, y, hyD, rfl⟩ : {C : Set ℂ | ∃ z ∉ D.support,
+      connectedComponentIn D.supportᶜ z = C})
+    have hyC : y ∈ (e C).val := (hmatch C y ⟨hyD, hyext⟩).mp (mem_connectedComponentIn hyD)
+    obtain ⟨z, _, hz⟩ := (e C).property
+    have heq : (e C).val = connectedComponentIn cuts.supportᶜ y :=
+      hz.symm.trans (connectedComponentIn_eq (hz.symm ▸ hyC))
+    exact ⟨y, hy, hyD, hpath, heq.trans hj.connectedComponentIn_eq.symm⟩
 
 /-- Radial cuts of radius below any positive bound match the original and cut
 complementary components bijectively. Each matched pair contains a common
@@ -647,9 +672,9 @@ theorem IsEmbedding.exists_diskCuts_complementEquiv (h : D.IsEmbedding)
       ∀ C, ∃ z ∉ D.support, z ∉ cuts.support ∧
         connectedComponentIn D.supportᶜ z = C.val ∧
         connectedComponentIn cuts.supportᶜ z = (e C).val := by
-  obtain ⟨cuts, e, _, hsmall, _, _, _, _, _, hcommon⟩ :=
+  obtain ⟨cuts, e, _, _, hsmall, _, _, _, _, _, hcommon, _⟩ :=
     h.exists_diskCuts_preserving_frontiers hG hε isClosed_empty (fun _ _ => notMem_empty _)
-  exact ⟨cuts, e, hsmall, hcommon⟩
+  exact ⟨cuts, e, fun v hv => (hsmall v hv).1.trans_le (hsmall v hv).2, hcommon⟩
 
 private theorem IsEmbedding.exists_diskCuts_access_cutoff (h : D.IsEmbedding)
     {v : ℕ} (hv : v ∈ G.vertices) {x : ℂ} (p : Path (D.vertex v) x)

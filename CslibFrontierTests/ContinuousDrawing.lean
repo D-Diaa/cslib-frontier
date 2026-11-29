@@ -328,7 +328,12 @@ private theorem not_joinedIn_loopDrawing_compl : ¬ JoinedIn loopDrawing.support
 example : ∃ (cuts : loopDrawing.DiskCuts) (a b : ℂ),
     a ∈ Metric.ball 1 (cuts.radius 0 / 4) ∧ b ∈ Metric.ball 1 (cuts.radius 0 / 4) ∧
       JoinedIn cuts.supportᶜ 0 a ∧ JoinedIn cuts.supportᶜ 2 b ∧
-      ¬ JoinedIn cuts.supportᶜ a b := by
+      ¬ JoinedIn cuts.supportᶜ a b ∧
+      ∃ (ρ : ℝ) (a' b' : ℂ), a' ∈ Metric.sphere 1 ρ ∧ b' ∈ Metric.sphere 1 ρ ∧
+        a' ∉ loopDrawing.support ∧ b' ∉ loopDrawing.support ∧
+        JoinedIn (cuts.supportᶜ ∩ Metric.closedBall 1 ρ) a a' ∧
+        JoinedIn (cuts.supportᶜ ∩ Metric.closedBall 1 ρ) b b' ∧
+        ¬ JoinedIn loopDrawing.supportᶜ a' b' := by
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
   have hv : 0 ∈ oneLoop.vertices := by decide
   let K : Set ℂ := {0, 2}
@@ -336,7 +341,7 @@ example : ∃ (cuts : loopDrawing.DiskCuts) (a b : ℂ),
   have hKvertex (v : ℕ) (_ : v ∈ oneLoop.vertices) : loopDrawing.vertex v ∉ K := by
     change (1 : ℂ) ∉ K
     norm_num [K]
-  obtain ⟨cuts, E, W, hsmall, _, hKW, _, hmatch, _, _⟩ :=
+  obtain ⟨cuts, E, W, ρ, hscale, _, hKW, _, hmatch, _, _, hanchors⟩ :=
     loopDrawing_embedding.exists_diskCuts_preserving_frontiers hdecl zero_lt_one hK hKvertex
   let x (side : Bool) : ℂ := if side then 2 else 0
   let p (side : Bool) : Path (loopDrawing.vertex 0) (x side) := Path.segment _ _
@@ -357,7 +362,7 @@ example : ∃ (cuts : loopDrawing.DiskCuts) (a b : ℂ),
       rw [he, Complex.norm_real, Real.norm_of_nonneg (by linarith)]
       linarith
   have hpoint (side : Bool) : cuts.radius 0 < dist (x side) (loopDrawing.vertex 0) := by
-    have h := hsmall 0 hv
+    have h := (hscale 0 hv).1.trans_le (hscale 0 hv).2
     change cuts.radius 0 < dist (x side) 1
     cases side <;> norm_num [x, dist_eq_norm] <;> linarith
   have hacc (side : Bool) :
@@ -372,7 +377,23 @@ example : ∃ (cuts : loopDrawing.DiskCuts) (a b : ℂ),
     linarith [cuts.radius_pos 0 hv]
   obtain ⟨a, haDisk, ha⟩ := hacc false
   obtain ⟨b, hbDisk, hb⟩ := hacc true
-  refine ⟨cuts, a, b, haDisk, hbDisk, ha, hb, fun hab => ?_⟩
+  suffices hsep : ¬ JoinedIn cuts.supportᶜ a b by
+    have hbound : cuts.radius 0 / 4 ≤ ρ 0 := by
+      linarith [(hscale 0 hv).1, cuts.radius_pos 0 hv]
+    obtain ⟨a', ha', haD, haPath, haLabel⟩ :=
+      hanchors 0 hv a (Metric.ball_subset_closedBall.trans
+        (Metric.closedBall_subset_closedBall hbound) haDisk) ha.target_mem
+    obtain ⟨b', hb', hbD, hbPath, hbLabel⟩ :=
+      hanchors 0 hv b (Metric.ball_subset_closedBall.trans
+        (Metric.closedBall_subset_closedBall hbound) hbDisk) hb.target_mem
+    refine ⟨cuts, a, b, haDisk, hbDisk, ha, hb, hsep,
+      ρ 0, a', b', ha', hb', haD, hbD, haPath, hbPath, fun hj => ?_⟩
+    apply hsep
+    apply (cuts.isCompact_support.isClosed.isOpen_compl.joinedIn_iff_connectedComponentIn_eq
+      ha.target_mem hb.target_mem).mpr
+    exact haLabel.symm.trans
+      ((congrArg (fun C => (E C).val) (Subtype.ext hj.connectedComponentIn_eq)).trans hbLabel)
+  intro hab
   have h0 : (0 : ℂ) ∉ loopDrawing.support := by
     have h := hp false 1 one_ne_zero
     rwa [(p false).target] at h
@@ -456,9 +477,10 @@ example : ∃ cuts : loopDrawing.DiskCuts, (∀ v ∈ oneLoop.vertices, cuts.rad
   have hKvertex (v : ℕ) (_ : v ∈ oneLoop.vertices) : loopDrawing.vertex v ∉ K := by
     change (1 : ℂ) ∉ K
     norm_num [K]
-  obtain ⟨cuts, e, W, hsmall, _, hKW, hsupport, hcomponents, hfrontiers, _⟩ :=
+  obtain ⟨cuts, e, W, _, hscale, _, hKW, hsupport, hcomponents, hfrontiers, _, _⟩ :=
     loopDrawing_embedding.exists_diskCuts_preserving_frontiers hdecl
       (show (0 : ℝ) < 1 / 100 by norm_num) hK hKvertex
+  have hsmall v hv := (hscale v hv).1.trans_le (hscale v hv).2
   have h0W : (0 : ℂ) ∈ W := hKW (mem_insert _ _)
   have h0cut : (0 : ℂ) ∉ cuts.support := by
     intro hm
