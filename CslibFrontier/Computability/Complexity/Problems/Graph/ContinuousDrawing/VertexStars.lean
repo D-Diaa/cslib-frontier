@@ -9,10 +9,13 @@ module
 
 public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing
 public import Mathlib.Topology.Homotopy.Contractible
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.ComplementTransport
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Certificate
 import CslibFrontier.Foundations.Geometry.ArcComplement
 import CslibFrontier.Foundations.Geometry.ComplementLogarithm
+import CslibFrontier.Foundations.Topology.PathConnected
 import Mathlib.Analysis.Convex.PathConnected
+import Mathlib.Analysis.Normed.Module.Convex
 
 /-!
 # Contractible neighborhoods in continuous graph drawings
@@ -226,5 +229,142 @@ theorem DiskCuts.exists_exterior_complement_point (cuts : D.DiskCuts) (h : D.IsE
       obtain ⟨B, hB, hcontract, hs, hcover⟩ := cuts.exists_vertex_star h hG v.property
       exact ⟨B, hB, isPathConnected_compl_of_compact_contractible hB, hs, hcover⟩) hx
   exact ⟨y, hj, fun v hv => hy ⟨v, hv⟩⟩
+
+private theorem exists_componentEquiv_of_shared_points {A B S : Set ℂ} (hA : IsClosed A)
+    (hB : IsClosed B) (hsA : S ⊆ Aᶜ) (hsB : S ⊆ Bᶜ)
+    (hcoverA : ∀ x ∉ A, ∃ y ∈ S, JoinedIn Aᶜ x y)
+    (hcoverB : ∀ x ∉ B, ∃ y ∈ S, JoinedIn Bᶜ x y)
+    (hjoin : ∀ x ∈ S, ∀ y ∈ S, JoinedIn Aᶜ x y ↔ JoinedIn Bᶜ x y) :
+    ∃ E : {C : Set ℂ | ∃ z ∉ A, connectedComponentIn Aᶜ z = C} ≃
+        {C : Set ℂ | ∃ z ∉ B, connectedComponentIn Bᶜ z = C},
+      ∀ C, ∃ z ∈ S, connectedComponentIn Aᶜ z = C.val ∧
+        connectedComponentIn Bᶜ z = (E C).val := by
+  let CA := {C : Set ℂ | ∃ z ∉ A, connectedComponentIn Aᶜ z = C}
+  let CB := {C : Set ℂ | ∃ z ∉ B, connectedComponentIn Bᶜ z = C}
+  have hp (c : CA) : ∃ z ∈ S, connectedComponentIn Aᶜ z = c.val := by
+    obtain ⟨x, hx, he⟩ := c.property
+    obtain ⟨z, hz, hj⟩ := hcoverA x hx
+    exact ⟨z, hz, hj.connectedComponentIn_eq.symm.trans he⟩
+  choose p hpS hpA using hp
+  let f (c : CA) : CB := ⟨_, p c, hsB (hpS c), rfl⟩
+  have heqA (x y : ℂ) (hx : x ∈ S) (hy : y ∈ S) :=
+    hA.isOpen_compl.joinedIn_iff_connectedComponentIn_eq (hsA hx) (hsA hy)
+  have heqB (x y : ℂ) (hx : x ∈ S) (hy : y ∈ S) :=
+    hB.isOpen_compl.joinedIn_iff_connectedComponentIn_eq (hsB hx) (hsB hy)
+  have hinj : Function.Injective f := by
+    intro a b he
+    have hBj := (heqB (p a) (p b) (hpS a) (hpS b)).mpr (congrArg Subtype.val he)
+    have hAj := (hjoin (p a) (hpS a) (p b) (hpS b)).mpr hBj
+    exact Subtype.ext ((hpA a).symm.trans (hAj.connectedComponentIn_eq.trans (hpA b)))
+  have hsurj : Function.Surjective f := by
+    intro b
+    obtain ⟨x, hx, he⟩ := b.property
+    obtain ⟨y, hy, hj⟩ := hcoverB x hx
+    let a : CA := ⟨_, y, hsA hy, rfl⟩
+    have hAj := (heqA (p a) y (hpS a) hy).mpr (hpA a)
+    have hBj := (hjoin (p a) (hpS a) y hy).mp hAj
+    exact ⟨a, Subtype.ext (hBj.connectedComponentIn_eq.trans
+      (hj.connectedComponentIn_eq.symm.trans he))⟩
+  exact ⟨Equiv.ofBijective f ⟨hinj, hsurj⟩, fun c => ⟨p c, hpS c, hpA c, rfl⟩⟩
+
+/-- Some radial cuts match all original and cut complementary components
+bijectively. Each matched pair contains a common point. The construction
+chooses these points outside the neighborhoods where the support changes. -/
+theorem IsEmbedding.exists_diskCuts_complementEquiv (h : D.IsEmbedding)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) :
+    ∃ (cuts : D.DiskCuts)
+      (e : {C : Set ℂ | ∃ z ∉ D.support, connectedComponentIn D.supportᶜ z = C} ≃
+        {C : Set ℂ | ∃ z ∉ cuts.support, connectedComponentIn cuts.supportᶜ z = C}),
+      ∀ C, ∃ z ∉ D.support, z ∉ cuts.support ∧
+        connectedComponentIn D.supportᶜ z = C.val ∧
+        connectedComponentIn cuts.supportᶜ z = (e C).val := by
+  obtain ⟨radius, hpos, hdisj, hstar⟩ := h.exists_vertex_stars hG
+  let U (v : ℕ) := ball (D.vertex v) (radius v)
+  obtain ⟨cuts, F, E, h0, h1, hloc⟩ := h.exists_diskCuts_with_local_supportHomotopy hG U
+    (fun _ => isOpen_ball) (fun _ => convex_ball _ _) (fun v hv => mem_ball_self (hpos v hv))
+  let exterior (z : ℂ) := ∀ v ∈ G.vertices, z ∉ U v
+  have houtside {z : ℂ} (hz : exterior z) {s : unitInterval} {w : ↥D.support}
+      (he : F (s, w) = z) : w.val = z := by
+    rcases hloc s w with hf | ⟨v, hv, _, hw⟩
+    · exact hf.symm.trans he
+    · exact (hz v hv (he ▸ hw)).elim
+  have hshared {z : ℂ} (hz : exterior z) : z ∈ D.support ↔ z ∈ cuts.support := by
+    constructor
+    · intro hm
+      let w : ↥D.support := ⟨z, hm⟩
+      have he : F (1, w) = z := by
+        rcases hloc 1 w with hf | ⟨v, hv, hw, _⟩
+        · exact hf
+        · exact (hz v hv hw).elim
+      exact ((h1 w).symm.trans he) ▸ (E w).property
+    · intro hm
+      let w := E.symm ⟨z, hm⟩
+      have he : F (1, w) = z :=
+        (h1 w).trans (congrArg Subtype.val (E.apply_symm_apply ⟨z, hm⟩))
+      exact (houtside hz he) ▸ w.property
+  have hcutStar (v : ℕ) (hv : v ∈ G.vertices) :
+      ∃ B : Set ℂ, IsCompact B ∧ IsPathConnected Bᶜ ∧ B ⊆ cuts.support ∧
+        cuts.support ∩ closedBall (D.vertex v) (radius v) ⊆ B := by
+    obtain ⟨A, hA, hcontract, hs, hcover⟩ := hstar v hv
+    let f (a : ↥A) : ℂ := (E ⟨a.val, hs a.property⟩).val
+    have hf : Continuous f :=
+      continuous_subtypeVal.comp (E.continuous.comp (continuous_subtypeVal.subtype_mk _))
+    have hinj : Function.Injective f := by
+      intro a b hab
+      have heq : (⟨a.val, hs a.property⟩ : ↥D.support) = ⟨b.val, hs b.property⟩ :=
+        E.injective (Subtype.ext hab)
+      exact Subtype.ext (congrArg (fun z : ↥D.support => z.val) heq)
+    have : CompactSpace ↥A := isCompact_iff_compactSpace.mp hA
+    have : ContractibleSpace ↥(range f) :=
+      (hf.isClosedEmbedding hinj).isEmbedding.toHomeomorph.symm.contractibleSpace
+    have hcompact := isCompact_range hf
+    refine ⟨range f, hcompact, isPathConnected_compl_of_compact_contractible hcompact, ?_, ?_⟩
+    · rintro _ ⟨a, rfl⟩
+      exact (E ⟨a.val, hs a.property⟩).property
+    · rintro z ⟨hz, hzv⟩
+      let w := E.symm ⟨z, hz⟩
+      have he : F (1, w) = z :=
+        (h1 w).trans (congrArg Subtype.val (E.apply_symm_apply ⟨z, hz⟩))
+      have hwv : w.val ∈ closedBall (D.vertex v) (radius v) := by
+        rcases hloc 1 w with hf' | ⟨u, hu, hw, hnew⟩
+        · exact (he.symm.trans hf') ▸ hzv
+        · by_cases huv : u = v
+          · subst u
+            exact ball_subset_closedBall hw
+          · exact (Set.disjoint_left.mp (hdisj u hu v hv huv)
+              (ball_subset_closedBall (he ▸ hnew)) hzv).elim
+      let a : ↥A := ⟨w.val, hcover ⟨w.property, hwv⟩⟩
+      exact ⟨a, congrArg Subtype.val (E.apply_symm_apply ⟨z, hz⟩)⟩
+  let V := {v // v ∈ G.vertices}
+  have hpair : Pairwise fun v w : V =>
+      Disjoint (closedBall (D.vertex v) (radius v)) (closedBall (D.vertex w) (radius w)) :=
+    fun v w hne => hdisj v v.property w w.property (fun he => hne (Subtype.ext he))
+  let S := {z | z ∉ D.support ∧ exterior z}
+  have hsD : S ⊆ D.supportᶜ := fun z hz => hz.1
+  have hsC : S ⊆ cuts.supportᶜ := fun z hz hm => hz.1 ((hshared hz.2).mpr hm)
+  have hrepD (x : ℂ) (hx : x ∉ D.support) : ∃ y ∈ S, JoinedIn D.supportᶜ x y := by
+    obtain ⟨y, hj, hy⟩ := exists_joinedIn_outside_disjoint_disks_of_local_covers
+      D.isCompact_support.isClosed (fun v : V => D.vertex v) (fun v => radius v) hpair
+      (fun v => by
+        obtain ⟨A, hA, hcontract, hs, hcover⟩ := hstar v v.property
+        exact ⟨A, hA, isPathConnected_compl_of_compact_contractible hA, hs, hcover⟩) hx
+    exact ⟨y, ⟨hj.target_mem, fun v hv => hy ⟨v, hv⟩⟩, hj⟩
+  have hrepC (x : ℂ) (hx : x ∉ cuts.support) : ∃ y ∈ S, JoinedIn cuts.supportᶜ x y := by
+    obtain ⟨y, hj, hy⟩ := exists_joinedIn_outside_disjoint_disks_of_local_covers
+      cuts.isCompact_support.isClosed (fun v : V => D.vertex v) (fun v => radius v) hpair
+      (fun v => hcutStar v v.property) hx
+    have hy' : exterior y := fun v hv => hy ⟨v, hv⟩
+    exact ⟨y, ⟨fun hm => hj.target_mem ((hshared hy').mp hm), hy'⟩, hj⟩
+  have hj (x : ℂ) (hx : x ∈ S) (y : ℂ) (hy : y ∈ S) :
+      JoinedIn D.supportᶜ x y ↔ JoinedIn cuts.supportᶜ x y := by
+    have hav {z : ℂ} (hz : z ∈ S) (p : unitInterval × ↥D.support) : F p ≠ z :=
+      fun he => hz.1 ((houtside hz.2 he) ▸ p.2.property)
+    exact joinedIn_compl_iff_of_homotopy_homeomorph
+      D.isCompact_support cuts.isCompact_support E F h0 h1 (hav hx) (hav hy)
+  obtain ⟨e, he⟩ := exists_componentEquiv_of_shared_points
+    D.isCompact_support.isClosed cuts.isCompact_support.isClosed hsD hsC hrepD hrepC hj
+  exact ⟨cuts, e, fun C => by
+    obtain ⟨z, hz, hD, hC⟩ := he C
+    exact ⟨z, hsD hz, hsC hz, hD, hC⟩⟩
 
 end Cslib.Complexity.Graph.ContinuousDrawing

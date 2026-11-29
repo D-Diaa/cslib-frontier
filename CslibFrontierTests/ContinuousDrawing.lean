@@ -402,40 +402,22 @@ example : ∃ (r : ℝ) (x y : ℂ), x ∈ Metric.ball 1 r ∧
     abs_of_pos (by linarith)]
   linarith
 
--- The original continuous loop has exactly two complementary components.
+private theorem oneLoop_preconnected : oneLoop.induced.Preconnected := by
+  intro a b
+  have ha : a.val = 0 := List.mem_singleton.mp a.property
+  have hb : b.val = 0 := List.mem_singleton.mp b.property
+  have h : a = b := Subtype.ext (ha.trans hb.symm)
+  subst b
+  exact .refl a
+
+-- Euler's formula counts the two components of the original circular loop.
 example : Nat.card {C : Set ℂ | ∃ z ∉ loopDrawing.support,
     connectedComponentIn loopDrawing.supportᶜ z = C} = 2 := by
-  let C := {C : Set ℂ | ∃ z ∉ loopDrawing.support,
-    connectedComponentIn loopDrawing.supportᶜ z = C}
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
-  obtain ⟨hfin, hupper⟩ := loopDrawing_embedding.finite_compl_components hdecl (by decide)
-  have hout (b : Bool) : (if b then (2 : ℂ) else 0) ∉ loopDrawing.support := by
-    intro h
-    have he := mem_sphere_zero_iff_norm.mp (loopDrawing_support ▸ h)
-    cases b <;> norm_num at he
-  let f (b : Bool) : C := ⟨_, _, hout b, rfl⟩
-  have hf : Function.Injective f := by
-    have hne : f false ≠ f true := by
-      intro he
-      have hcompact : IsCompact (Metric.sphere (0 : ℂ) 1) := isCompact_sphere _ _
-      have hopen := hcompact.isClosed.isOpen_compl
-      have hj := (hopen.joinedIn_iff_connectedComponentIn_eq
-        (loopDrawing_support ▸ hout false) (loopDrawing_support ▸ hout true)).mpr
-        (loopDrawing_support ▸ congrArg Subtype.val he)
-      exact not_joinedIn_loopDrawing_compl (loopDrawing_support.symm ▸ hj)
-    intro a b he
-    cases a <;> cases b
-    · rfl
-    · exact (hne he).elim
-    · exact (hne he.symm).elim
-    · rfl
-  have hlower := Nat.card_le_card_of_injective f hf
-  have hbool : Nat.card Bool = 2 := by simp [Nat.card_eq_fintype_card]
-  have hdart : Nat.card oneLoop.Dart = 2 := by simp [Graph.Dart, Nat.card_eq_fintype_card]
-  change Nat.card C = 2
-  rw [hbool] at hlower
-  rw [hdart] at hupper
-  exact le_antisymm hupper hlower
+  have he := loopDrawing_embedding.compl_components_euler hdecl oneLoop_preconnected (by decide)
+  change 1 + Nat.card {C : Set ℂ | ∃ z ∉ loopDrawing.support,
+    connectedComponentIn loopDrawing.supportᶜ z = C} = 3 at he
+  omega
 
 -- The loop and its radial replacement are homotopic while avoiding a point on each side.
 example : ∃ cuts : loopDrawing.DiskCuts, ∀ e,
@@ -520,15 +502,9 @@ example : ∃ cuts : loopDrawing.DiskCuts, Nat.card {C : Set ℂ | ∃ z ∉ cut
     · exact (hab h).elim
     · exact (hbc h).elim
     · exact (hac h).elim
-  have hconn : oneLoop.induced.Preconnected := by
-    intro a b
-    have ha : a.val = 0 := List.mem_singleton.mp a.property
-    have hb : b.val = 0 := List.mem_singleton.mp b.property
-    have h : a = b := Subtype.ext (ha.trans hb.symm)
-    subst b
-    exact .refl a
   obtain ⟨f⟩ :=
-    cuts.exists_face_equiv_complement loopDrawing_embedding hdecl hclock hconn (by decide)
+    cuts.exists_face_equiv_complement loopDrawing_embedding hdecl hclock oneLoop_preconnected
+      (by decide)
   let orbit : oneLoop.Dart → oneLoopRotation.Face := Quotient.mk _
   have hfix : ∀ d, oneLoopRotation.faceNext d = d := by decide
   have hinj : Function.Injective orbit := by
