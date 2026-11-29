@@ -854,6 +854,7 @@ private abbrev dyckReplayMarks := List.replicate dyckGateCount.size false
 open CountingAuxPDA ComputableInSpace MultiTapeCTM.GuessMachine in
 -- The marked start has one successful trace per Dyck OR child and an all-branches clock.
 -- A valid guess pushes its child, and a fixed-width out-of-range guess rejects.
+-- Either exit leaves the packed guess at the position used by the scratch reset.
 example :
     ∃ (k : ℕ) (Q : Type) (tm : MultiTapeTM (k + 1) Bool Q),
       let check := packedOrCheck tm (dyckQueryTapes k) (dyckPairTapes k)
@@ -878,6 +879,10 @@ example :
           ∃ tail out, machine.runBranch entry (trace guess ++ tail) = some out ∧ out.Halted ∧
             out.stack = pendingGateBits ((dyckChild accept).toList ++ pending) ∧
             out.tapes.workTapeSymbols tapes.status = some accept ∧
+            out.tapes.workTapePos tapes.left =
+              (if accept then (dyckGateCount.size + 1 : ℕ) else 0) ∧
+            out.tapes.workTapePos tapes.guess = -(frame dyckParentWord).length ∧
+            out.tapes.inputPos = 0 ∧ out.tapes.output = [] ∧
             ∀ js target, machine.runBranch entry (trace guess ++ js) = some target →
               target.Halted → js = tail) ∧
         ∀ indices out, machine.runBranch entry indices = some out → out.Halted →
@@ -916,6 +921,13 @@ example :
     have he' := congrArg Fin.val he
     change k = k + 1 + 2 at he'
     omega
+  have hguessOutside : tapes.guess ∉ Set.range layout := by
+    rintro ⟨i, hi⟩
+    have h := congrArg Fin.val hi
+    change i.val = k + 1 + 3 at h
+    omega
+  have hguessLeft : tapes.guess ≠ tapes.left :=
+    fun h => hguessOutside ⟨(Fin.last k).castSucc, h.symm⟩
   obtain ⟨hclock, hvisit, hclass, equiv, _⟩ := gateVisitCase_or_of_prefixQuery
     (input := dyckEdgeWord) tm layout e tapes rfl hsep rfl rfl hd circuit matchedDyckEdge.1 pending
     (fun _ _ => none) (fun _ => 0) (fun _ => rfl) (fun _ => rfl)
@@ -947,9 +959,41 @@ example :
     rw [he] at hs
     obtain ⟨tail, out, hr, hh, hstack, hf, hu⟩ := hs
     have hf' : (dyckChild accept).isSome = accept := by cases accept <;> rfl
-    exact ⟨tail, out, hr, hh, hstack, hf.trans (congrArg some hf'), hu⟩
+    have hfaccept := hf.trans (congrArg some hf')
+    obtain ⟨guess, _, _, _, _, hguessFlag, hheads, hin, hout, _⟩ := hclass _ _ hr hh
+    have haccept : (circuit.replayOrChild matchedDyckEdge.1 guess).isSome = accept :=
+      Option.some.inj (hguessFlag.symm.trans hfaccept)
+    let ready := packedPrefixQueryReady (input := dyckEdgeWord) e dyckParentWord guess
+      (fun _ _ => none) (fun _ => 0)
+    let pre := frame (encPair encBits encBits (dyckParentWord, guess))
+    let reply := embed layout (InputPrefix.config pre (wordsCfg (pre ++ dyckEdgeWord)
+      (none : Option Q) (Function.update (fun _ => []) (Fin.last k)
+        (encOption encBits (circuit.replayOrFrame matchedDyckEdge.1 guess))) []))
+      ready.workTapes ready.workTapePos
+    have hp : reply.workTapePos tapes.left = 0 := by
+      change reply.workTapePos (layout (Fin.last k).castSucc) = _
+      rw [show reply = embed layout _ ready.workTapes ready.workTapePos from rfl,
+        embed_workTapePos_embed, InputPrefix.config_workTapePos]
+      rfl
+    have hg : reply.workTapePos tapes.guess = -(frame dyckParentWord).length := by
+      rw [show reply = embed layout _ ready.workTapes ready.workTapePos from rfl,
+        embed_workTapePos_of_notMem_range _ _ _ _ hguessOutside]
+      exact (packedPrefixQueryReady_registers (input := dyckEdgeWord) e dyckParentWord guess
+        (fun _ _ => none) (fun _ => 0)).2.1
+    have hheads' : out.tapes.workTapePos =
+        (if (circuit.replayOrChild matchedDyckEdge.1 guess).isSome then
+          Function.update reply.workTapePos tapes.left (dyckGateCount.size + 1 : ℕ)
+          else reply.workTapePos) := hheads
+    rw [haccept] at hheads'
+    refine ⟨tail, out, hr, hh, hstack, hfaccept, ?_, ?_, hin, hout, hu⟩
+    · change out.tapes.workTapePos tapes.left = _
+      rw [hheads']
+      cases accept <;> simp [hp]
+    · change out.tapes.workTapePos tapes.guess = _
+      rw [hheads']
+      cases accept <;> simp [hguessLeft, hg]
   · intro indices out hr hh htrue
-    obtain ⟨guess, _, _, _, hs, hf⟩ := hclass indices out hr hh
+    obtain ⟨guess, _, _, _, hs, hf, _, _, _, _⟩ := hclass indices out hr hh
     cases hc : circuit.replayOrChild matchedDyckEdge.1 guess with
     | none =>
       change out.tapes.workTapeSymbols tapes.status = some true at htrue
