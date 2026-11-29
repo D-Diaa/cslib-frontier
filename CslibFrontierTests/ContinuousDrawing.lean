@@ -346,3 +346,26 @@ example : ∃ (cuts : drawing.DiskCuts) (P : twoEdges.PolygonalDrawing), P.IsEmb
       (Metric.ball_subset_closedBall hz)
   rw [cuts.mem_support_iff_in_halfDisk hdecl hv hhalf]
   exact ⟨fun h => h.elim id (fun ⟨d, hd, _⟩ => (hno d hd).elim), Or.inl⟩
+
+-- Choose disks and a replacement that preserve a path in the original complement.
+example : ∃ P : twoEdges.PolygonalDrawing, P.IsEmbedding ∧ P.vertex = drawing.vertex ∧
+    JoinedIn P.toContinuousDrawing.supportᶜ Complex.I (3 + Complex.I) := by
+  let p := Path.segment Complex.I (3 + Complex.I)
+  have hK : IsClosed (Set.range p) := (isCompact_range p.continuous).isClosed
+  have havoid : Disjoint drawing.support (Set.range p) := by
+    apply Set.disjoint_left.mpr
+    intro z hz hp
+    have hzero : z.im = 0 := by
+      rcases hz with hvertex | hedge
+      · obtain ⟨v, _, rfl⟩ := hvertex
+        exact Complex.natCast_im v
+      · obtain ⟨e, t, ht, rfl⟩ := mem_iUnion.mp hedge
+        rw [extend_drawing e ht, Complex.ofReal_im]
+    obtain ⟨t, rfl⟩ := hp
+    dsimp only [p] at hzero
+    rw [Path.segment_apply, lineMap_im] at hzero
+    norm_num [Complex.add_im] at hzero
+  have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
+  obtain ⟨P, hP, hv, hdisj⟩ := drawing_embedding.exists_polygonal_embedding_avoiding hdecl hK havoid
+  rw [← P.toContinuousDrawing_support] at hdisj
+  exact ⟨P, hP, hv, p, fun t ht => Set.disjoint_left.mp hdisj ht (mem_range_self t)⟩

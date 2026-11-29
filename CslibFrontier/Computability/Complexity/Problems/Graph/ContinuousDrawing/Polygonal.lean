@@ -361,6 +361,24 @@ theorem toContinuousDrawing_route_extend (e : Fin G.edges.length) (i : Fin (P.ro
       (P.route e).eval i t :=
   (P.route e).toPath_extend_eq_eval i ht
 
+/-- Traversing the segments as paths preserves the full support of the drawing. -/
+@[simp] theorem toContinuousDrawing_support : P.toContinuousDrawing.support = P.support := by
+  have he (e : Fin G.edges.length) :
+      (P.toContinuousDrawing.route e).extend '' Icc (0 : ℝ) 1 = (P.route e).support := by
+    ext z
+    constructor
+    · rintro ⟨t, ht, rfl⟩
+      obtain ⟨i, u, hu, _, heval⟩ := (P.route e).exists_eval_toPath ⟨t, ht⟩
+      exact ((P.route e).mem_support_iff _).mpr
+        ⟨i, u, hu, ((Path.extend_apply _ ht).trans heval).symm⟩
+    · intro hz
+      obtain ⟨i, t, ht, rfl⟩ := ((P.route e).mem_support_iff _).mp hz
+      have hn : 0 < ((P.route e).segments : ℝ) := by positivity
+      have hpos := (P.route e).position_mem i ht
+      exact ⟨_, ⟨div_nonneg hpos.1 hn.le, (div_le_one hn).mpr hpos.2⟩,
+        P.toContinuousDrawing_route_extend e i ht⟩
+  simp only [ContinuousDrawing.support, PolygonalDrawing.support, toContinuousDrawing_vertex, he]
+
 private theorem exists_open_segment_evaluation (e : Fin G.edges.length) {x : ℝ}
     (hx : x ∈ Ioo 0 1) :
     ∃ (i : Fin (P.route e).segments) (t : ℝ), t ∈ Icc 0 1 ∧
@@ -421,7 +439,8 @@ theorem IsEmbedding.exists_diskCuts_along_germs {P : PolygonalDrawing G} (h : P.
     refine ⟨inv_pos.mpr (mul_pos (by norm_num) (hp e)), ?_⟩
     rw [← one_div]
     exact one_div_le_one_div_of_le (by norm_num) (by linarith [hn e])
-  obtain ⟨cuts, hsmall⟩ := h.toContinuousDrawing.exists_diskCuts_within hG window hwindow
+  obtain ⟨cuts, hsmall, _⟩ := h.toContinuousDrawing.exists_diskCuts_within hG window hwindow
+    isClosed_empty (fun _ _ => notMem_empty _)
   refine ⟨cuts, ?_⟩
   rintro ⟨e, b⟩
   let t := if b then cuts.finish e else cuts.start e
@@ -463,6 +482,19 @@ namespace Cslib.Complexity.Graph.ContinuousDrawing
 
 variable {G : Graph}
 
+/-- An embedded continuous drawing can be replaced polygonally at the same vertex
+positions while avoiding a specified closed set disjoint from its original support. -/
+theorem IsEmbedding.exists_polygonal_embedding_avoiding {D : ContinuousDrawing G}
+    (hD : D.IsEmbedding) (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
+    {K : Set ℂ} (hK : IsClosed K) (havoid : Disjoint D.support K) :
+    ∃ P : PolygonalDrawing G, P.IsEmbedding ∧ P.vertex = D.vertex ∧ Disjoint P.support K := by
+  obtain ⟨cuts, _, hdisks⟩ := hD.exists_diskCuts_within hG (fun _ => 1 / 3)
+    (fun _ => ⟨by norm_num, le_rfl⟩) hK
+    (fun v hv => Set.disjoint_left.mp havoid (Or.inl ⟨v, hv, rfl⟩))
+  obtain ⟨P, hP, hv, _, hd, _⟩ :=
+    cuts.exists_polygonal_embedding hD hG hK (cuts.support_disjoint hG havoid hdisks)
+  exact ⟨P, hP, hv, hd⟩
+
 /-- A graph with declared edge endpoints admits a continuous embedding exactly when it
 admits a polygonal embedding. Both conversions preserve the vertex positions. -/
 theorem exists_embedding_iff_exists_polygonalEmbedding
@@ -470,8 +502,8 @@ theorem exists_embedding_iff_exists_polygonalEmbedding
     (∃ D : ContinuousDrawing G, D.IsEmbedding) ↔ ∃ P : PolygonalDrawing G, P.IsEmbedding := by
   constructor
   · rintro ⟨D, hD⟩
-    obtain ⟨cuts⟩ := hD.exists_diskCuts hG
-    obtain ⟨P, hP, _, _⟩ := cuts.exists_polygonal_embedding hD hG isClosed_empty disjoint_bot_right
+    obtain ⟨P, hP, _, _⟩ :=
+      hD.exists_polygonal_embedding_avoiding hG isClosed_empty disjoint_bot_right
     exact ⟨P, hP⟩
   · rintro ⟨P, hP⟩
     exact ⟨P.toContinuousDrawing, hP.toContinuousDrawing⟩
