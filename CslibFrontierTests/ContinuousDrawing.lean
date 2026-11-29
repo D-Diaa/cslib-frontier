@@ -879,28 +879,9 @@ example :
       rw [hleft, dist_eq_norm]
       simpa [drawing] using hh
     exact hout (Metric.mem_closedBall.mpr (hdist.trans (Metric.mem_closedBall.mp ht)))
-  obtain ⟨t, ht, _, hface⟩ := haccess a Complex.I (mem_singleton _) p hp hfar hclear
-  have ht0 : t ≠ 0 := by
-    intro he
-    have hh := Metric.mem_sphere.mp ht
-    rw [he, p.source, dist_self] at hh
-    exact (cuts.radius_pos _ (vertex_mem hdecl a)).ne' hh.symm
-  have hangle : cuts.InVertexSector r a ((p t - drawing.vertex a.vertex).arg : Real.Angle) := by
-    rw [Graph.ContinuousDrawing.DiskCuts.InVertexSector, ite_eq_left hleaf,
-      Graph.ContinuousDrawing.DiskCuts.direction]
-    intro he
-    have hc : cuts.contact a ∈ cuts.support :=
-      Or.inr (mem_iUnion.mpr ⟨a, right_mem_segment ℝ _ _⟩)
-    have hsin := congrArg Real.Angle.sin he
-    have hpos : (0 : ℝ) < t := t.property.1.lt_of_ne (fun h => ht0 (Subtype.ext h.symm))
-    have hsub : ∀ w : ℂ, w - drawing.vertex a.vertex = w := by rw [hpoint0]; exact sub_zero
-    rw [Real.Angle.sin_coe, Real.Angle.sin_coe, Complex.sin_arg, Complex.sin_arg,
-      hsub, hsub, hpIm, cut_support_im cuts hc, zero_div] at hsin
-    have hnorm : 0 < ‖p t‖ := by
-      have h := congrArg (dist (p t)) hpoint0
-      rw [← dist_zero_right, ← h, Metric.mem_sphere.mp ht]
-      exact cuts.radius_pos _ (vertex_mem hdecl a)
-    exact (div_pos hpos hnorm).ne' hsin
+  obtain ⟨_, _, _, d, ⟨hd, _, hface⟩, _⟩ :=
+    haccess a Complex.I (mem_singleton _) p hp hfar hclear
+  rw [hsingle d hd] at hface
   have hnext : r.faceNext a.reverse = a := by
     change r.rotate.symm a.reverse.reverse = a
     rw [Graph.Dart.reverse_reverse]
@@ -910,9 +891,43 @@ example :
     have h : r.faceNext.SameCycle a.reverse (r.faceNext a.reverse) :=
       Equiv.Perm.sameCycle_apply_right.mpr .rfl
     simpa only [hnext] using h
-  refine ⟨r, f, hsurj, by decide, hnext, hface hangle, ?_⟩
+  refine ⟨r, f, hsurj, by decide, hnext, hface, ?_⟩
   rw [Quotient.sound hcycle]
-  exact hface hangle
+  exact hface
+
+open Graph.RotationSystem in
+-- A vertical access path at the shared vertex chooses one of its two sectors
+-- even when the disks are chosen again.
+example :
+    let a : twoEdges.Dart := (⟨0, by decide⟩, true)
+    let p := Path.segment (drawing.vertex a.vertex) (drawing.vertex a.vertex + Complex.I)
+    ∃ (r : Graph.RotationSystem twoEdges) (ε : ℝ) (d : twoEdges.Dart),
+      0 < ε ∧ d.vertex = a.vertex ∧ r.rotate d ≠ d ∧
+      (∃ cuts : drawing.DiskCuts, ∀ v ∈ twoEdges.vertices, cuts.radius v < ε) ∧
+      ∀ cuts : drawing.DiskCuts, (∀ v ∈ twoEdges.vertices, cuts.radius v < ε) →
+        ∃ t : unitInterval, p t ∈ Metric.sphere (drawing.vertex a.vertex) (cuts.radius a.vertex) ∧
+          cuts.InVertexSector r d ((p t - drawing.vertex a.vertex).arg : Real.Angle) := by
+  let a : twoEdges.Dart := (⟨0, by decide⟩, true)
+  let p := Path.segment (drawing.vertex a.vertex) (drawing.vertex a.vertex + Complex.I)
+  have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
+  have hp (t : unitInterval) (ht : t ≠ 0) : p t ∉ drawing.support := by
+    intro hs
+    have hz := drawing_support_im hs
+    change (AffineMap.lineMap (drawing.vertex a.vertex)
+      (drawing.vertex a.vertex + Complex.I) (t : ℝ)).im = 0 at hz
+    rw [lineMap_im, Complex.add_im, Complex.I_im] at hz
+    simp only [drawing, Complex.natCast_im, zero_add, sub_zero, mul_one] at hz
+    exact ht (Subtype.ext hz)
+  obtain ⟨ε₀, r, hε₀, _, _, hrot⟩ := drawing_embedding.exists_stable_diskCuts_rotation hdecl
+  obtain ⟨ε, d, hε, _, hd, hcuts, hsector⟩ :=
+    drawing_embedding.exists_stable_access_vertexSector hdecl hε₀ hrot a p hp
+  have hpeer : ∀ d : twoEdges.Dart, d.vertex = a.vertex →
+      ∃ e : twoEdges.Dart, e.vertex = d.vertex ∧ e ≠ d := by decide
+  obtain ⟨e, he, hne⟩ := hpeer d hd
+  refine ⟨r, ε, d, hε, hd, fun hf => ?_, hcuts, fun cuts hsmall => ?_⟩
+  · exact hne (((r.sameCycle_iff d e).mpr he.symm).eq_of_left hf).symm
+  · obtain ⟨t, ht, _, hd⟩ := hsector cuts hsmall
+    exact ⟨t, ht, hd⟩
 
 -- The same approximation preserves paths above and below the real-axis drawing
 -- and leaves the isolated vertex alone in its quarter-radius disk.

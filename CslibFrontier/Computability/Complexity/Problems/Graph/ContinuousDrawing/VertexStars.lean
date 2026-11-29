@@ -18,6 +18,7 @@ import CslibFrontier.Foundations.Geometry.Polygonal.AnnularPaths
 import CslibFrontier.Foundations.Topology.PathConnected
 import Mathlib.Analysis.Convex.PathConnected
 import Mathlib.Analysis.Normed.Module.Convex
+import Mathlib.Topology.MetricSpace.HausdorffDistance
 
 /-!
 # Contractible neighborhoods in continuous graph drawings
@@ -310,6 +311,17 @@ private theorem radius_lt_of_closedBall_subset_ball {z : ℂ} {r ε : ℝ} (hε 
     rw [dist_eq_norm, add_sub_cancel_left, Complex.norm_real, Real.norm_of_nonneg hε]
   exact (mem_ball.mp (h (mem_closedBall.mpr (hz.trans_le hn)))).ne hz
 
+private theorem exists_pos_le_finite_family {ι : Type*} [Finite ι] (radius : ι → ℝ)
+    (hpos : ∀ i, 0 < radius i) : ∃ ε > (0 : ℝ), ∀ i, ε ≤ radius i := by
+  let S : Set ℝ := insert 1 (range radius)
+  have hS : S.Finite := (finite_range radius).insert 1
+  obtain ⟨ε, hε, hle⟩ := hS.isCompact.exists_isLeast ⟨1, mem_insert _ _⟩
+  refine ⟨ε, ?_, fun i => hle (mem_insert_of_mem _ (mem_range_self i))⟩
+  rcases hε with he | ⟨i, rfl⟩
+  · rw [he]
+    exact zero_lt_one
+  · exact hpos i
+
 /-- The rotation read from the last contacts of an embedded drawing is fixed for
 all sufficiently small choices of vertex disks. Such cuts exist, and their
 common rotation has numerical genus zero. -/
@@ -324,14 +336,7 @@ theorem IsEmbedding.exists_stable_diskCuts_rotation (h : D.IsEmbedding)
   have htriple (t : T) := h.exists_stable_disk_contact_order (vertex_mem hG t.val.1)
     t.property.1 t.property.2.1 t.property.2.2.1 t.property.2.2.2.1 t.property.2.2.2.2
   choose radius hpos hstable using htriple
-  let S : Set ℝ := insert 1 (range radius)
-  have hS : S.Finite := (finite_range radius).insert 1
-  obtain ⟨ε, hε, hle⟩ := hS.isCompact.exists_isLeast ⟨1, mem_insert _ _⟩
-  have hε₀ : 0 < ε := by
-    rcases hε with h | ⟨t, rfl⟩
-    · rw [h]
-      exact zero_lt_one
-    · exact hpos t
+  obtain ⟨ε, hε₀, hle⟩ := exists_pos_le_finite_family radius hpos
   let U (v : ℕ) := ball (D.vertex v) ε
   obtain ⟨P, hP, _, _⟩ := h.exists_diskCuts_within_vertex_neighborhoods hG U
     (fun _ => isOpen_ball) (fun v _ => mem_ball_self hε₀)
@@ -341,7 +346,7 @@ theorem IsEmbedding.exists_stable_diskCuts_rotation (h : D.IsEmbedding)
   refine ⟨ε, r, hε₀, hr, ⟨P, hsmall⟩, fun Q hQ a b c hab hbc hneab hnebc hneac => ?_⟩
   let t : T := ⟨(c, b, a), hbc.symm, (hab.trans hbc).symm, hnebc.symm,
     hneac.symm, hneab.symm⟩
-  have hδ : ε ≤ radius t := hle (mem_insert_of_mem _ (mem_range_self t))
+  have hδ : ε ≤ radius t := hle t
   have hv := vertex_mem hG c
   have horder := hstable t P Q ((hsmall _ hv).trans_le hδ) ((hQ _ hv).trans_le hδ)
   have heq : sbtw (P.direction c) (P.direction b) (P.direction a) ↔
@@ -645,5 +650,100 @@ theorem IsEmbedding.exists_diskCuts_complementEquiv (h : D.IsEmbedding)
   obtain ⟨cuts, e, _, hsmall, _, _, _, _, _, hcommon⟩ :=
     h.exists_diskCuts_preserving_frontiers hG hε isClosed_empty (fun _ _ => notMem_empty _)
   exact ⟨cuts, e, hsmall, hcommon⟩
+
+private theorem IsEmbedding.exists_diskCuts_access_cutoff (h : D.IsEmbedding)
+    {v : ℕ} (hv : v ∈ G.vertices) {x : ℂ} (p : Path (D.vertex v) x)
+    (hp : ∀ t : unitInterval, t ≠ 0 → p t ∉ D.support) :
+    ∃ δ > (0 : ℝ), ∀ cuts : D.DiskCuts, (∀ w ∈ G.vertices, cuts.radius w < δ) →
+      cuts.radius v < dist x (D.vertex v) ∧
+      (∀ w ∈ G.vertices, w ≠ v →
+        Disjoint (range p) (closedBall (D.vertex w) (cuts.radius w))) := by
+  let W : Set ℕ := {w | w ∈ G.vertices ∧ w ≠ v}
+  let Z := D.vertex '' W
+  have hW : W.Finite := G.vertices.finite_toSet.subset (fun _ hw => hw.1)
+  have hZD : Disjoint (range p) Z := by
+    apply Set.disjoint_left.mpr
+    rintro _ ⟨s, rfl⟩ ⟨w, ⟨hw, hwv⟩, he⟩
+    by_cases hs : s = 0
+    · rw [hs, p.source] at he
+      exact hwv (h.vertices_injective hw hv he)
+    · exact hp s hs (Or.inl ⟨w, hw, he⟩)
+  obtain ⟨ρ, hρ, hsep⟩ := Metric.exists_pos_forall_lt_edist (isCompact_range p.continuous)
+    (hW.image D.vertex).isClosed hZD
+  have hx : x ≠ D.vertex v := fun he =>
+    hp 1 one_ne_zero (Or.inl ⟨v, hv, he.symm.trans p.target.symm⟩)
+  have hρ₀ : 0 < (ρ : ℝ) := by exact_mod_cast hρ
+  let δ := min (ρ : ℝ) (dist x (D.vertex v))
+  refine ⟨δ, lt_min hρ₀ (dist_pos.mpr hx), fun cuts hcuts =>
+    ⟨(hcuts v hv).trans_le (min_le_right _ _), fun w hw hne => ?_⟩⟩
+  apply Set.disjoint_left.mpr
+  rintro _ ⟨s, rfl⟩ hm
+  have hh := hsep (p s) (mem_range_self s) (D.vertex w) (mem_image_of_mem _ ⟨hw, hne⟩)
+  rw [edist_nndist, ENNReal.coe_lt_coe] at hh
+  have hdist : (ρ : ℝ) < dist (p s) (D.vertex w) := by exact_mod_cast hh
+  exact ((hcuts w hw).trans ((min_le_left _ _).trans_lt hdist)).not_ge (mem_closedBall.mp hm)
+
+/-- Once the rotations of all sufficiently small cuts agree, the sector chosen
+by an original complement access path is also fixed for sufficiently small cuts.
+The same dart is selected even when several sectors border one complement
+component. -/
+theorem IsEmbedding.exists_stable_access_vertexSector (h : D.IsEmbedding)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
+    {ε₀ : ℝ} (hε₀ : 0 < ε₀) {r : RotationSystem G}
+    (hrot : ∀ cuts : D.DiskCuts, (∀ v ∈ G.vertices, cuts.radius v < ε₀) →
+      cuts.ClockwiseOrder r)
+    (a : G.Dart) {x : ℂ} (p : Path (D.vertex a.vertex) x)
+    (hp : ∀ t : unitInterval, t ≠ 0 → p t ∉ D.support) :
+    ∃ (ε : ℝ) (d : G.Dart), 0 < ε ∧ ε ≤ ε₀ ∧ d.vertex = a.vertex ∧
+      (∃ P : D.DiskCuts, ∀ v ∈ G.vertices, P.radius v < ε) ∧
+      ∀ Q : D.DiskCuts, (∀ v ∈ G.vertices, Q.radius v < ε) →
+        ∃ t : unitInterval, p t ∈ sphere (D.vertex a.vertex) (Q.radius a.vertex) ∧
+          (∀ u : unitInterval, t < u → Q.radius a.vertex < dist (p u) (D.vertex a.vertex)) ∧
+          Q.InVertexSector r d ((p t - D.vertex a.vertex).arg : Real.Angle) := by
+  let T := {b : G.Dart // b.vertex = a.vertex ∧ r.rotate b ≠ b}
+  have hvert (b : T) : (r.rotate b.val).vertex = a.vertex :=
+    (r.vertex_rotate b.val).trans b.property.1
+  let q (b : T) : Path (D.vertex (r.rotate b.val).vertex) x :=
+    p.cast (congrArg D.vertex (hvert b)) rfl
+  have hdata (b : T) := h.exists_stable_access_contact_order
+    (vertex_mem hG (r.rotate b.val)) (r.vertex_rotate b.val) b.property.2 (q b)
+    (by simpa only [q, Path.cast_coe] using hp)
+  choose radius hpos hstable using hdata
+  obtain ⟨δ, hδ, hδle⟩ := exists_pos_le_finite_family radius hpos
+  obtain ⟨η, hη, hcompat⟩ := h.exists_diskCuts_access_cutoff (vertex_mem hG a) p hp
+  let ε := min ε₀ (min η δ)
+  have hε : 0 < ε := lt_min hε₀ (lt_min hη hδ)
+  have hεle : ε ≤ ε₀ := min_le_left _ _
+  have hεη : ε ≤ η := (min_le_right _ _).trans (min_le_left _ _)
+  have hεδ : ε ≤ δ := (min_le_right _ _).trans (min_le_right _ _)
+  obtain ⟨P, _, hP, _⟩ := h.exists_diskCuts_complementEquiv hG hε
+  have haccess (Q : D.DiskCuts) (hQ : ∀ v ∈ G.vertices, Q.radius v < ε) :=
+    Q.exists_access_vertexSector h hG (hrot Q (fun v hv => (hQ v hv).trans_le hεle))
+      a p hp
+      (hcompat Q (fun v hv => (hQ v hv).trans_le hεη)).1
+      (hcompat Q (fun v hv => (hQ v hv).trans_le hεη)).2
+  obtain ⟨s, hs, hsAfter, _, d, ⟨hd, hsSector⟩, _⟩ := haccess P hP
+  refine ⟨ε, d, hε, hεle, hd, ⟨P, hP⟩, fun Q hQ => ?_⟩
+  obtain ⟨t, ht, htAfter, _, e, ⟨he, htSector⟩, _⟩ := haccess Q hQ
+  refine ⟨t, ht, htAfter, ?_⟩
+  by_cases hleaf : r.rotate d = d
+  · have heq := ((r.sameCycle_iff d e).2 (hd.trans he.symm)).eq_of_left hleaf
+    simpa only [← heq] using htSector
+  · let b : T := ⟨d, hd, hleaf⟩
+    have hbound (R : D.DiskCuts) (hR : ∀ v ∈ G.vertices, R.radius v < ε) :
+        R.radius (r.rotate b.val).vertex < radius b :=
+      (hR _ (vertex_mem hG _)).trans_le (hεδ.trans (hδle b))
+    have ho := hstable b P Q (hbound P hP) (hbound Q hQ) s t
+      (by simpa only [q, Path.cast_coe, hvert] using hs)
+      (by simpa only [q, Path.cast_coe, hvert] using hsAfter)
+      (by simpa only [q, Path.cast_coe, hvert] using ht)
+      (by simpa only [q, Path.cast_coe, hvert] using htAfter)
+    rw [DiskCuts.InVertexSector, ite_eq_right hleaf] at hsSector ⊢
+    have hvd := (r.vertex_rotate d).trans hd
+    exact (by simpa only [q, Path.cast_coe, b, hvd] using ho :
+      sbtw (P.direction (r.rotate d)) ((p s - D.vertex a.vertex).arg : Real.Angle)
+          (P.direction d) ↔
+        sbtw (Q.direction (r.rotate d)) ((p t - D.vertex a.vertex).arg : Real.Angle)
+          (Q.direction d)).mp hsSector
 
 end Cslib.Complexity.Graph.ContinuousDrawing
