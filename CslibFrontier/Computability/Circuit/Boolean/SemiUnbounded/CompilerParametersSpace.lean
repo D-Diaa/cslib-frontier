@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.AuxPDACompiler
+public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.GateEncoding
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.BalancedCircuitSpace
 import CslibFrontier.Computability.Machines.AuxPDA.BoundedSurfaceSpace
@@ -16,11 +17,12 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace
 import CslibFrontier.Foundations.Data.Nat.BinarySize
 
 /-!
-# Native logspace parameters of the AuxPDA circuit compiler
+# Native workspace certificates for the AuxPDA circuit compiler
 
 The circuit dimensions are the number of bounded surfaces and the number of balancing rounds.
 They can be obtained directly from the read-only input using the logarithmic space window and
-polynomial clock used by the LogCFL circuit-family construction.
+polynomial clock used by the LogCFL circuit-family construction. The indexed circuit also
+supports queries for its layers, gate kinds, ordered AND inputs and OR edges.
 -/
 
 public section
@@ -62,6 +64,48 @@ theorem compiledDimensions_inSpace {α : Type} (enc : α ↪ List Bool)
     (budget_natPow (budget_natSucc hn) timeDegree)
   exact budget_prod (AuxPDA.boundedSurfaceCard_inSpace stackSize (stateCount + 1) tapes hn
     hspace hRadius) (compiledRounds_inSpace htime)
+
+section Gates
+
+variable {α : Type} {enc : α ↪ List Bool} {s t budget : α → ℕ} {word : α → List Bool}
+  {k mStack mState : ℕ} {StackSym State : Type*}
+  (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack) (eState : State ≃ Fin mState)
+  {gate : ∀ x : α, Fin (compiledGateCount mStack mState k (word x).length (s x) (t x))}
+
+/-- Read the layer of a compiled gate within the workspace for its ID and compiler parameters. -/
+theorem compileAuxPDA_layer_inSpace
+    (hn : ComputableInSpace (fun x => (word x).length) enc encNat budget)
+    (hs : ComputableInSpace s enc encNat budget) (hRadius : s ≼ budget)
+    (ht : ComputableInSpace t enc encNat budget)
+    (hg : ComputableInSpace (fun x => (gate x).val) enc encNat budget) :
+    ComputableInSpace (fun x => (compileAuxPDA M eStack eState (word x) (s x) (t x)).layer
+      (gate x)) enc encNat budget :=
+  balancedCircuitFin_layer_inSpace
+    (boundedSurfaceCard_inSpace mStack (mState + 1) k hn hs hRadius)
+    (compiledRounds_inSpace ht) hg
+
+/-- Read the kind and ordered AND inputs of a compiled gate in the same workspace. -/
+theorem compileAuxPDA_kind_inSpace
+    (hn : ComputableInSpace (fun x => (word x).length) enc encNat budget)
+    (hs : ComputableInSpace s enc encNat budget) (hRadius : s ≼ budget)
+    (ht : ComputableInSpace t enc encNat budget)
+    (hg : ComputableInSpace (fun x => (gate x).val) enc encNat budget) :
+    ComputableInSpace (fun x => ((compileAuxPDA M eStack eState (word x) (s x) (t x)).kind
+      (gate x)).map Fin.val) enc (encGateKind encNat) budget := by
+  let M' := M.withEmptyStackHalt
+  let drained := drainStateEquivFin eState
+  have hstart : ComputableInSpace (fun x =>
+      (drainSurfaceEquivFin eStack eState (word x) (s x)
+        (initBoundedSurface M' (word x) (s x))).val)
+      enc encNat budget :=
+    (boundedSurfaceStartIndex_inSpace mStack (mState + 1) k
+      (optionEquivFin drained (some M'.q₀)).val hs hRadius).of_enc_eq fun x =>
+        congrArg encNat (boundedSurfaceStartIndex_eq M' eStack drained (word x) (s x)).symm
+  exact balancedCircuitFin_kind_inSpace
+    (boundedSurfaceCard_inSpace mStack (mState + 1) k hn hs hRadius)
+    (compiledRounds_inSpace ht) hstart hg
+
+end Gates
 
 /-- Query an OR edge of the compiled AuxPDA circuit within the common workspace for its stored
 gate indices, clock and space window, using the original input as a read-only context. -/

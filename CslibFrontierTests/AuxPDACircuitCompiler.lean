@@ -432,10 +432,13 @@ example :
       (Fin.valEmbedding.trans encNat) (encGateKind encNat) (fun g => (encNat g.val).length) := by
   have hid := budget_id
     (enc := (Fin.valEmbedding (n := compiledGateCount 1 1 0 0 0 1)).trans encNat) (.refl _)
-  exact ⟨balancedCircuitFin_layer_inSpace (budget_const _) (budget_const _)
-      (hid.of_enc_eq fun _ => rfl),
-    balancedCircuitFin_kind_inSpace (budget_const _) (budget_const _) (budget_const _)
-      (hid.of_enc_eq fun _ => rfl)⟩
+  have hg := hid.of_enc_eq (encC := encNat) (g := fun g => g.val) fun _ => rfl
+  have hRadius : (fun _ : Fin (compiledGateCount 1 1 0 0 0 1) => 0) ≼
+      (fun g => (encNat g.val).length) := .of_le fun _ => Nat.zero_le _
+  exact ⟨compileAuxPDA_layer_inSpace dyck1AuxPDA unitEquivFin1 unitEquivFin1
+      (budget_const 0) (budget_const 0) hRadius (budget_const 1) hg,
+    compileAuxPDA_kind_inSpace dyck1AuxPDA unitEquivFin1 unitEquivFin1
+      (budget_const 0) (budget_const 0) hRadius (budget_const 1) hg⟩
 
 private abbrev TestGate := Fin (balancedGateCount 2 1)
 
