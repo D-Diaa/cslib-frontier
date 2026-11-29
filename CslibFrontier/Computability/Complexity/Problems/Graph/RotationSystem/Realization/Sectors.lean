@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Realization.Basic
+import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.IntervalOrder
 
 /-!
 # Empty geometric sectors of a literal clockwise realization
@@ -32,14 +33,9 @@ theorem Realizes.not_sbtw_inverse_rotate {G : Graph} {D : PolygonalDrawing G}
   by_cases had : a = d
   · rw [had]
     exact sbtw_irrefl_left_right
-  have hdist : r.rotationDistance a d = 1 := by
-    refine r.rotationDistance_eq a d hav 1 (by simpa only [pow_one] using hrotate) fun k hk => ?_
-    obtain rfl : k = 0 := by omega
-    simpa only [pow_zero, Equiv.Perm.one_apply] using had
-  have hinterval : r.rotationInterval a d = {d} := by
-    simp [RotationSystem.rotationInterval, hdist, hrotate]
   intro h
   have hmem := (hR.clockwise a e d (hav.trans hvertex.symm) hvertex heprev.symm hed had).mp h
-  exact hed (Finset.mem_singleton.mp (hinterval ▸ hmem))
+  exact (r.rotate_eq_iff_no_intermediate a d hav had).mp hrotate
+    e (hvertex.trans hav.symm) heprev hed hmem
 
 end Cslib.Complexity.Graph.PolygonalDrawing

@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Erik Demaine
 -/
 
-import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem
+import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.DiskContacts
 
 /-! Ordered constraint ports retain direction, cyclic wraparound and repeated positions. -/
 
@@ -50,6 +50,15 @@ example : CSP.Occurrence.var (F := repeated) ⟨⟨0, by decide⟩, ⟨0, by dec
 
 example : incidenceDart (F := repeated) ⟨⟨0, by decide⟩, ⟨0, by decide⟩⟩ true ≠
     incidenceDart (F := repeated) ⟨⟨0, by decide⟩, ⟨1, by decide⟩⟩ true := by decide
+
+-- A repeated variable still gives two distinct ports in the clockwise order. The nullary
+-- constraint is an isolated point and contributes no ports to the witness.
+private abbrev repeatedWithNullary : CSP Unit ℕ := repeated ++ [⟨(), []⟩]
+
+example : ∃ (D : (incidenceGraph repeatedWithNullary).ContinuousDrawing)
+    (_ : D.IsEmbedding) (cuts : D.DiskCuts), RespectsArgumentOrderAtCuts cuts := by
+  apply (exists_bounded_rotationCertificate_iff_exists_ordered_diskCuts repeatedWithNullary).mp
+  exact ⟨⟨[2, 3, 0, 5, 4, 1]⟩, by decide +kernel, by decide +kernel⟩
 
 example (r : Graph.RotationSystem (incidenceGraph ([⟨(), []⟩] : CSP Unit ℕ))) :
     RespectsArgumentOrder r := by
