@@ -15,6 +15,7 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.V
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.FaceColors
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.ConnectedEuler
 import CslibFrontier.Foundations.Geometry.Polygonal.Neighborhood
+import CslibFrontier.Foundations.Topology.FirstContact
 import CslibFrontier.Foundations.Topology.PathConnected
 import Mathlib.Analysis.Convex.PathConnected
 import Mathlib.Analysis.Normed.Module.Connected

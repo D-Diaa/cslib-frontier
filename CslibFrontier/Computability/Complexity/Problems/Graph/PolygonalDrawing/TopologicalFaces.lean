@@ -13,7 +13,7 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Fa
 import CslibFrontier.Foundations.Geometry.FiniteLineAvoidance
 import Mathlib.Analysis.Normed.Module.Connected
 import Mathlib.LinearAlgebra.Complex.FiniteDimensional
-import CslibFrontier.Foundations.Topology.PathConnected
+import CslibFrontier.Foundations.Topology.FirstContact
 
 /-!
 # Faces of an embedded polygonal drawing

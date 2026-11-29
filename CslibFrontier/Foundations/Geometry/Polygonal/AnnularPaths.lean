@@ -11,7 +11,7 @@ public import CslibFrontier.Foundations.Geometry.Polygonal.FiniteAngleOrder
 public import Mathlib.Topology.MetricSpace.Lipschitz
 public import Mathlib.Topology.Path
 import CslibFrontier.Foundations.Geometry.StripCrossing
-import CslibFrontier.Foundations.Topology.PathConnected
+import CslibFrontier.Foundations.Topology.FirstContact
 import Mathlib.Topology.Subpath
 import Mathlib.Analysis.Complex.CoveringMap
 import Mathlib.Topology.Homotopy.Lifting
@@ -28,7 +28,9 @@ Two clockwise enumerations of distinct ports determine matched continuous paths 
 the annulus. The distance from the center grows linearly, while the arguments interpolate
 between compatible real lifts. These paths supply continuous routing for a later polygonal
 construction. On the closed unit interval they also have Lipschitz bounds for estimating
-chord lengths. This is original finite geometry.
+chord lengths. Conversely, disjoint paths that stay strictly in the annulus between
+their endpoints preserve cyclic order. This gives a stable order of last contacts
+with sufficiently small circles for paths meeting at a common origin.
 -/
 
 public section
