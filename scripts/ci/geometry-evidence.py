@@ -13,7 +13,7 @@ import time
 import tomllib
 
 VARIANTS = {'before': '766b0ce0eff144c7d68afe12c024d975c2730b3e',
-            'after': '515cf8d4842cd49c1789fe9219583a7f29fb3383'}
+            'after': '0ddb7257c9293720fb10dd26b3d4e914e84c888d'}
 MAIN = '766b0ce0eff144c7d68afe12c024d975c2730b3e'
 ROOT = 'CslibFrontier/Computability/Complexity/Problems/SAT/Planar/'
 CLIENTS = {'CrossoverLayoutChecks': 154, 'PairedCrossoverLayoutChecks': 162,
