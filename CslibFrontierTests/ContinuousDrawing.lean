@@ -19,6 +19,7 @@ import CslibFrontier.Foundations.Geometry.ComplementLogarithm
 import CslibFrontier.Foundations.Geometry.Polygonal.RayParity
 import CslibFrontier.Foundations.Geometry.Polygonal.Segment
 import CslibFrontier.Foundations.Geometry.Polygonal.SimpleReplacement
+import CslibFrontier.Foundations.Topology.PathConnected
 import Mathlib.Analysis.Convex.PathConnected
 import Mathlib.Analysis.SpecialFunctions.Complex.CircleMap
 
@@ -347,6 +348,41 @@ example : ∃ cuts : loopDrawing.DiskCuts,
   obtain ⟨cuts, _, hcut⟩ := loopDrawing_embedding.exists_diskCuts_preserving_joins hdecl x hx
   exact ⟨cuts, (hcut 1 2).mpr joinedIn_loopDrawing_compl,
     fun h => not_joinedIn_loopDrawing_compl ((hcut 0 1).mp h)⟩
+
+-- The original continuous loop has exactly two complementary components.
+example : Nat.card {C : Set ℂ | ∃ z ∉ loopDrawing.support,
+    connectedComponentIn loopDrawing.supportᶜ z = C} = 2 := by
+  let C := {C : Set ℂ | ∃ z ∉ loopDrawing.support,
+    connectedComponentIn loopDrawing.supportᶜ z = C}
+  have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
+  obtain ⟨hfin, hupper⟩ := loopDrawing_embedding.finite_compl_components hdecl (by decide)
+  have hout (b : Bool) : (if b then (2 : ℂ) else 0) ∉ loopDrawing.support := by
+    intro h
+    have he := mem_sphere_zero_iff_norm.mp (loopDrawing_support ▸ h)
+    cases b <;> norm_num at he
+  let f (b : Bool) : C := ⟨_, _, hout b, rfl⟩
+  have hf : Function.Injective f := by
+    have hne : f false ≠ f true := by
+      intro he
+      have hcompact : IsCompact (Metric.sphere (0 : ℂ) 1) := isCompact_sphere _ _
+      have hopen := hcompact.isClosed.isOpen_compl
+      have hj := (hopen.joinedIn_iff_connectedComponentIn_eq
+        (loopDrawing_support ▸ hout false) (loopDrawing_support ▸ hout true)).mpr
+        (loopDrawing_support ▸ congrArg Subtype.val he)
+      exact not_joinedIn_loopDrawing_compl (loopDrawing_support.symm ▸ hj)
+    intro a b he
+    cases a <;> cases b
+    · rfl
+    · exact (hne he).elim
+    · exact (hne he.symm).elim
+    · rfl
+  have hlower := Nat.card_le_card_of_injective f hf
+  have hbool : Nat.card Bool = 2 := by simp [Nat.card_eq_fintype_card]
+  have hdart : Nat.card oneLoop.Dart = 2 := by simp [Graph.Dart, Nat.card_eq_fintype_card]
+  change Nat.card C = 2
+  rw [hbool] at hlower
+  rw [hdart] at hupper
+  exact le_antisymm hupper hlower
 
 -- The loop and its radial replacement are homotopic while avoiding a point on each side.
 example : ∃ cuts : loopDrawing.DiskCuts, ∀ e,

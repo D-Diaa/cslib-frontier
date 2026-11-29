@@ -35,6 +35,18 @@ theorem JoinedIn.connectedComponentIn_eq {X : Type*} [TopologicalSpace X]
       ⟨0, γ.source⟩ (Set.range_subset_iff.mpr h.somePath_mem) ⟨1, γ.target⟩)
 
 
+/-- In an open set of a locally path-connected space, two points are joined
+within the set exactly when their relative connected components agree. -/
+theorem IsOpen.joinedIn_iff_connectedComponentIn_eq {X : Type*}
+    [TopologicalSpace X] [LocallyPathConnectedSpace X] {U : Set X} (hU : IsOpen U)
+    {x y : X} (hx : x ∈ U) (hy : y ∈ U) :
+    JoinedIn U x y ↔ connectedComponentIn U x = connectedComponentIn U y := by
+  refine ⟨JoinedIn.connectedComponentIn_eq, fun he => ?_⟩
+  have hp := hU.connectedComponentIn.isConnected_iff_isPathConnected.mp
+    (isConnected_connectedComponentIn_iff.mpr hx)
+  exact (hp.joinedIn x (mem_connectedComponentIn hx) y
+    (he.symm ▸ mem_connectedComponentIn hy)).mono (connectedComponentIn_subset _ _)
+
 open Set in
 /-- The boundary of a component of the complement of a closed set lies in that closed set. -/
 theorem IsClosed.frontier_connectedComponentIn_compl_subset {X : Type*}

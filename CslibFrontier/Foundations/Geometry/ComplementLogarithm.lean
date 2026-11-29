@@ -138,14 +138,13 @@ theorem joinedIn_compl_iff_exists_log_ratio {A : Set ℂ} (hA : IsCompact A)
   refine ⟨exists_log_of_joinedIn_compl, ?_⟩
   rintro ⟨g, hg⟩
   by_contra h
-  have hsep {x y : ℂ} (hx : x ∉ A) (hxy : ¬ JoinedIn Aᶜ x y) :
-      y ∉ connectedComponentIn Aᶜ x := fun hy =>
-    hxy (((hA.isClosed.isOpen_compl.connectedComponentIn.isConnected_iff_isPathConnected.mp
-      (isConnected_connectedComponentIn_iff.mpr hx)).joinedIn x
-        (mem_connectedComponentIn hx) y hy).mono (connectedComponentIn_subset _ _))
+  have hsep {x y : ℂ} (hx : x ∉ A) (hy : y ∉ A) (hxy : ¬ JoinedIn Aᶜ x y) :
+      y ∉ connectedComponentIn Aᶜ x := fun hmem =>
+    hxy ((hA.isClosed.isOpen_compl.joinedIn_iff_connectedComponentIn_eq hx hy).mpr
+      (connectedComponentIn_eq hmem))
   rcases isBounded_component_or_of_not_joinedIn_compl hA ha hb h with hk | hk
-  · exact not_exists_log_of_bounded_component hA.isClosed ha hb hk (hsep ha h) g hg
-  · refine not_exists_log_of_bounded_component hA.isClosed hb ha hk (hsep hb (h ∘ JoinedIn.symm))
+  · exact not_exists_log_of_bounded_component hA.isClosed ha hb hk (hsep ha hb h) g hg
+  · refine not_exists_log_of_bounded_component hA.isClosed hb ha hk (hsep hb ha (h ∘ JoinedIn.symm))
       ⟨fun z => -g z, g.continuous.neg⟩ ?_
     intro z
     change Complex.exp (-g z) = _

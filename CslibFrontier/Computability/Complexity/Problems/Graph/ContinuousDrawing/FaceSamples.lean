@@ -10,8 +10,10 @@ module
 public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.Rotation
 public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalSectors
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Certificate
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.ComplementTransport
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.GridBoundary
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.FaceColors
+import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.ConnectedEuler
 import CslibFrontier.Foundations.Geometry.Polygonal.Neighborhood
 import CslibFrontier.Foundations.Topology.PathConnected
 import Mathlib.Analysis.Convex.PathConnected
@@ -497,14 +499,8 @@ theorem DiskCuts.exists_complement_samples_same_face_iff (cuts : D.DiskCuts)
   refine ⟨sample, hs, (fun d e hde => ⟨?_, fun he => ?_⟩),
     cuts.exists_joinedIn_sample hD hG hradial⟩
   · intro heq
-    have hopen : IsOpen (connectedComponentIn cuts.supportᶜ (sample d)) :=
-      cuts.isCompact_support.isClosed.isOpen_compl.connectedComponentIn
-    have hpc := hopen.isConnected_iff_isPathConnected.mp
-      (isConnected_connectedComponentIn_iff.mpr (hs d).2)
-    obtain ⟨p, hp⟩ := hpc.joinedIn _ (mem_connectedComponentIn (hs d).2)
-      _ (heq.symm ▸ mem_connectedComponentIn (hs e).2)
-    have hj : JoinedIn cuts.supportᶜ (sample d) (sample e) :=
-      ⟨p, fun t => connectedComponentIn_subset _ _ (hp t)⟩
+    have hj := (cuts.isCompact_support.isClosed.isOpen_compl.joinedIn_iff_connectedComponentIn_eq
+      (hs d).2 (hs e).2).mpr heq
     obtain ⟨Q, hQ, hqv, hqg, hjQ, hqLocal⟩ := cuts.exists_polygonal_embedding_preserving_joins hD hG
       (fun _ : Unit => sample d) (fun _ => sample e) (fun _ => hj)
     have hqR := (cuts.clockwiseOrder_iff_realizes_of_germ_eq hQ hqg).mp hR
@@ -555,25 +551,100 @@ theorem DiskCuts.exists_face_equiv_complement (cuts : D.DiskCuts)
     exact Quotient.sound ((horbit d e hde).mp he)
   exact ⟨Equiv.ofBijective f ⟨hinj, hsurj⟩⟩
 
-/-- If there are no edges, only finitely many declared points are removed, and
-the cut complement is path connected. -/
-theorem DiskCuts.isPathConnected_compl_support_of_edges_eq_nil (cuts : D.DiskCuts)
-    (hE : G.edges = []) : IsPathConnected cuts.supportᶜ := by
-  let V := D.vertex '' {v | v ∈ G.vertices}
-  have noEdge (e : Fin G.edges.length) : False := by
-    simpa only [hE, List.length_nil, Nat.not_lt_zero] using e.isLt
-  have hs : cuts.support = V := by
-    apply le_antisymm
-    · rintro w ((hv | he) | hd)
-      · exact hv
-      · obtain ⟨e, _⟩ := mem_iUnion.mp he
-        exact (noEdge e).elim
-      · obtain ⟨d, _⟩ := mem_iUnion.mp hd
-        exact (noEdge d.1).elim
-    · exact fun _ hw => Or.inl (Or.inl hw)
-  rw [hs]
+private theorem IsEmbedding.exists_component_embedding_of_finite_family
+    (hD : D.IsEmbedding) (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
+    {ι : Type*} [Finite ι]
+    (f : ι ↪ {C : Set ℂ | ∃ z ∉ D.support, connectedComponentIn D.supportᶜ z = C}) :
+    ∃ (cuts : D.DiskCuts)
+      (g : ι ↪ {C : Set ℂ | ∃ z ∉ cuts.support, connectedComponentIn cuts.supportᶜ z = C}),
+      ∀ i, ∃ z ∉ D.support, z ∉ cuts.support ∧
+        connectedComponentIn D.supportᶜ z = (f i).val ∧
+        connectedComponentIn cuts.supportᶜ z = (g i).val := by
+  choose x hx hcomp using fun i => (f i).property
+  obtain ⟨cuts, hcut, hjoins⟩ := hD.exists_diskCuts_preserving_joins hG x hx
+  let g (i : ι) : {C : Set ℂ | ∃ z ∉ cuts.support, connectedComponentIn cuts.supportᶜ z = C} :=
+    ⟨_, x i, hcut i, rfl⟩
+  refine ⟨cuts, ⟨g, fun i j he => f.injective (Subtype.ext ?_)⟩,
+    fun i => ⟨x i, hx i, hcut i, hcomp i, rfl⟩⟩
+  have hg : connectedComponentIn cuts.supportᶜ (x i) = connectedComponentIn cuts.supportᶜ (x j) :=
+    congrArg Subtype.val he
+  have hj := (cuts.isCompact_support.isClosed.isOpen_compl.joinedIn_iff_connectedComponentIn_eq
+    (hcut i) (hcut j)).mpr hg
+  exact (hcomp i).symm.trans (((hjoins i j).mp hj).connectedComponentIn_eq.trans (hcomp j))
+
+/-- If the graph has an edge, the original drawing has finitely many complementary
+components, with cardinality at most the number of darts. -/
+theorem IsEmbedding.finite_compl_components
+    (hD : D.IsEmbedding) (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) (hE : G.edges ≠ []) :
+    let C := {C : Set ℂ | ∃ z ∉ D.support, connectedComponentIn D.supportᶜ z = C}
+    Finite C ∧ Nat.card C ≤ Nat.card G.Dart := by
+  let C := {C : Set ℂ | ∃ z ∉ D.support, connectedComponentIn D.supportᶜ z = C}
+  have hcap {ι : Type} [Finite ι] (f : ι ↪ C) : Nat.card ι ≤ Nat.card G.Dart := by
+    obtain ⟨cuts, g, _⟩ := hD.exists_component_embedding_of_finite_family hG f
+    obtain ⟨r, _, hR⟩ := cuts.exists_rotation hD hG
+    obtain ⟨v, hv, _⟩ := cuts.exists_face_map_complement hD hG hR hE
+    have := Finite.of_surjective v hv
+    exact (Nat.card_le_card_of_injective g g.injective).trans
+      ((Nat.card_le_card_of_surjective v hv).trans
+        (Nat.card_le_card_of_surjective _ Quotient.mk_surjective))
+  rcases finite_or_infinite C with hfin | hinf
+  · exact ⟨hfin, hcap (Function.Embedding.refl C)⟩
+  · let f : Fin (Nat.card G.Dart + 1) ↪ C :=
+      Fin.valEmbedding.trans (Infinite.natEmbedding C)
+    have hf := hcap f
+    rw [Nat.card_fin] at hf
+    omega
+
+/-- A choice of disk cuts represents every component of the original complement
+in distinct components of the cut complement, with a common point witnessing
+each original and cut component pair. -/
+theorem IsEmbedding.exists_diskCuts_with_complement_embedding
+    (hD : D.IsEmbedding) (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) (hE : G.edges ≠ []) :
+    ∃ (cuts : D.DiskCuts)
+      (f : {C : Set ℂ | ∃ z ∉ D.support, connectedComponentIn D.supportᶜ z = C} ↪
+        {C : Set ℂ | ∃ z ∉ cuts.support, connectedComponentIn cuts.supportᶜ z = C}),
+      ∀ C, ∃ z ∉ D.support, z ∉ cuts.support ∧
+        connectedComponentIn D.supportᶜ z = C.val ∧
+        connectedComponentIn cuts.supportᶜ z = (f C).val := by
+  have := (hD.finite_compl_components hG hE).1
+  exact hD.exists_component_embedding_of_finite_family hG (Function.Embedding.refl _)
+
+/-- For a connected embedded graph with an edge, the Euler face count bounds
+the number of components of the original complement. -/
+theorem IsEmbedding.compl_components_euler_bound
+    (hD : D.IsEmbedding) (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
+    (hconn : G.induced.Preconnected) (hE : G.edges ≠ []) :
+    let C := {C : Set ℂ | ∃ z ∉ D.support, connectedComponentIn D.supportᶜ z = C}
+    G.vertices.toFinset.card + Nat.card C ≤ G.edges.length + 2 := by
+  obtain ⟨cuts, f, _⟩ := hD.exists_diskCuts_with_complement_embedding hG hE
+  obtain ⟨r, hgenus, hR⟩ := cuts.exists_rotation hD hG
+  obtain ⟨e⟩ := cuts.exists_face_equiv_complement hD hG hR hconn hE
+  have hcard := Nat.card_le_card_of_injective (f.trans e.symm.toEmbedding)
+    (f.trans e.symm.toEmbedding).injective
+  have hc : ∀ u ∈ G.vertices, ∀ v ∈ G.vertices, RotationCertificate.SameComponent G u v :=
+    fun u hu v hv => ⟨hu, hv, hconn ⟨u, hu⟩ ⟨v, hv⟩⟩
+  let d : G.Dart := (⟨0, List.length_pos_iff.mpr hE⟩, false)
+  exact (Nat.add_le_add_left hcard _).trans_eq
+    ((r.numericalGenusZero_iff_connected_euler hG hc d).mp hgenus)
+
+/-- The complement of an edgeless drawing is the plane minus finitely many points,
+so it is path connected. -/
+theorem isPathConnected_compl_support_of_edges_eq_nil (D : ContinuousDrawing G)
+    (hE : G.edges = []) : IsPathConnected D.supportᶜ := by
+  have : IsEmpty (Fin G.edges.length) := by rw [hE, List.length_nil]; infer_instance
+  simp only [support, iUnion_of_empty, union_empty]
   exact (G.vertices.finite_toSet.image D.vertex).countable.isPathConnected_compl_of_one_lt_rank
     (by rw [Complex.rank_real_complex]; norm_num)
+
+/-- For an edgeless graph, cutting preserves the support and the complement
+is path connected. -/
+theorem DiskCuts.isPathConnected_compl_support_of_edges_eq_nil (cuts : D.DiskCuts)
+    (hE : G.edges = []) : IsPathConnected cuts.supportᶜ := by
+  have : IsEmpty (Fin G.edges.length) := by rw [hE, List.length_nil]; infer_instance
+  have hs : cuts.support = D.support := by
+    simp only [DiskCuts.support, ContinuousDrawing.support, iUnion_of_empty, union_empty]
+  rw [hs]
+  exact D.isPathConnected_compl_support_of_edges_eq_nil hE
 
 end Cslib.Complexity.Graph.ContinuousDrawing
 
