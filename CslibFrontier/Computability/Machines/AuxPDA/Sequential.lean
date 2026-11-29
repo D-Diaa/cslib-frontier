@@ -43,12 +43,12 @@ def right (cfg : AuxPDA.Cfg k Symbol StackSym Second input) :
   ⟨cfg.tapes.mapState (Option.map .inr), cfg.stack⟩
 
 /-- Redirect a first-phase halt to the entry of the second phase. -/
-def leftAction (next : Second) (act : AuxPDA.Action k Symbol StackSym First) :
+private def leftAction (next : Second) (act : AuxPDA.Action k Symbol StackSym First) :
     AuxPDA.Action k Symbol StackSym (First ⊕ Second) :=
   ⟨{act.tape with state := some (act.tape.state.elim (.inr next) .inl)}, act.stackOp⟩
 
 /-- Embed an action from the second phase, preserving halting. -/
-def rightAction (act : AuxPDA.Action k Symbol StackSym Second) :
+private def rightAction (act : AuxPDA.Action k Symbol StackSym Second) :
     AuxPDA.Action k Symbol StackSym (First ⊕ Second) :=
   ⟨{act.tape with state := act.tape.state.map .inr}, act.stackOp⟩
 
@@ -62,6 +62,7 @@ end Sequential
 open Sequential
 
 /-- Sequence two counting phases while retaining tapes, stack and occurrence order. -/
+@[no_expose]
 def seq (first : CountingAuxPDA k Symbol StackSym First)
     (second : CountingAuxPDA k Symbol StackSym Second) :
     CountingAuxPDA k Symbol StackSym (First ⊕ Second) where

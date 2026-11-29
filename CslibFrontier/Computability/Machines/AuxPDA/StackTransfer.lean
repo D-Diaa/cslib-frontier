@@ -113,17 +113,20 @@ theorem pushWorkWord_haltsWithin {wordIn : List Bool} (tape : Fin k)
   cases hc : c.tapes.state <;> cases hw : c.tapes.workTapeSymbols tape <;>
     simp [actions, pushWorkWord, hc, hw]
 
+private def writeWorkBitAction (tape : Fin k) (bit : Bool) : Turing.Action k Bool Unit :=
+  ⟨0, fun i => if i = tape then (some (some bit), 1) else (none, 0), none, some ()⟩
+
 /-- Pop a bit into every nonblank cell encountered on the designated work tape, moving right.
 The first blank terminates the transfer. If the stack runs out first, the machine halts
 with a false output instead of attempting to pop an empty stack. -/
+@[no_expose]
 def popWorkWord (tape : Fin k) : CountingAuxPDA k Bool Bool Unit where
   q₀ := ()
   tr _ _ work top :=
     match work tape, top with
     | none, _ => [⟨⟨0, fun _ => (none, 0), none, none⟩, .stay⟩]
     | some _, none => [⟨⟨0, fun _ => (none, 0), some false, none⟩, .stay⟩]
-    | some _, some bit =>
-      [⟨⟨0, fun i => if i = tape then (some (some bit), 1) else (none, 0), none, some ()⟩, .pop⟩]
+    | some _, some bit => [⟨writeWorkBitAction tape bit, .pop⟩]
 
 private def writeWorkBit {wordIn : List Bool} (tape : Fin k) (bit : Bool)
     (cfg : Turing.Cfg k Bool Unit wordIn) : Turing.Cfg k Bool Unit wordIn :=
@@ -132,6 +135,15 @@ private def writeWorkBit {wordIn : List Bool} (tape : Fin k) (bit : Bool)
     workTapes := Function.update cfg.workTapes tape
       (Function.update (cfg.workTapes tape) (cfg.workTapePos tape) (some bit))
     workTapePos := Function.update cfg.workTapePos tape (cfg.workTapePos tape + 1) }
+
+private theorem writeWorkBitAction_apply {wordIn : List Bool} (tape : Fin k) (bit : Bool)
+    (cfg : Turing.Cfg k Bool Unit wordIn) :
+    (writeWorkBitAction tape bit).apply cfg = writeWorkBit tape bit cfg := by
+  refine Cfg.ext rfl (moveInputPos_zero _) ?_ ?_ (List.append_nil _)
+  · funext i
+    by_cases hi : i = tape <;> simp [Turing.Action.apply, writeWorkBitAction, writeWorkBit, hi]
+  · funext i
+    by_cases hi : i = tape <;> simp [Turing.Action.apply, writeWorkBitAction, writeWorkBit, hi]
 
 private theorem writeWorkBit_read_ahead {wordIn : List Bool} (tape : Fin k) (bit : Bool)
     (cfg : Turing.Cfg k Bool Unit wordIn) (j : ℕ) :
@@ -147,6 +159,17 @@ private theorem writeWorkBit_read_ahead {wordIn : List Bool} (tape : Fin k) (bit
   push_cast
   omega
 
+private theorem writeWorkBit_marked_suffix {wordIn : List Bool} {n : ℕ} (tape : Fin k)
+    (cfg : Turing.Cfg k Bool Unit wordIn) (bit : Bool)
+    (hmarks : ∀ j < n + 1,
+      (cfg.workTapes tape (cfg.workTapePos tape + (j : ℤ))).isSome)
+    (hblank : cfg.workTapes tape (cfg.workTapePos tape + ((n + 1 : ℕ) : ℤ)) = none) :
+    let next := writeWorkBit tape bit cfg
+    (∀ j < n, (next.workTapes tape (next.workTapePos tape + (j : ℤ))).isSome) ∧
+      next.workTapes tape (next.workTapePos tape + (n : ℤ)) = none := by
+  exact ⟨fun j hj => by rw [writeWorkBit_read_ahead]; exact hmarks (j + 1) (Nat.succ_lt_succ hj),
+    by rw [writeWorkBit_read_ahead]; exact hblank⟩
+
 private theorem popWorkWord_step_bit {wordIn : List Bool} (tape : Fin k) (bit : Bool)
     (cfg : AuxPDA.Cfg k Bool Bool Unit wordIn) (stack : List Bool)
     (hstate : cfg.tapes.state = some ()) (hstack : cfg.stack = bit :: stack)
@@ -158,13 +181,7 @@ private theorem popWorkWord_step_bit {wordIn : List Bool} (tape : Fin k) (bit : 
   | some mark =>
     simp only [step?, actions, hstate, popWorkWord, hs, AuxPDA.Cfg.topSym, hstack, List.head?_cons,
       List.getElem?_cons_zero, Option.bind_some, AuxPDA.Action.apply?,
-      AuxPDA.StackOp.apply?_pop_cons, Option.map_some, Turing.Action.apply, moveInputPos_zero,
-      Option.toList_none, List.append_nil, writeWorkBit]
-    congr 3
-    · funext i
-      by_cases hi : i = tape <;> simp [hi, Function.update]
-    · funext i
-      by_cases hi : i = tape <;> simp [hi, Function.update]
+      AuxPDA.StackOp.apply?_pop_cons, Option.map_some, writeWorkBitAction_apply]
 
 private theorem popWorkWord_step_blank {wordIn : List Bool} (tape : Fin k)
     (cfg : AuxPDA.Cfg k Bool Bool Unit wordIn) (hstate : cfg.tapes.state = some ())
@@ -220,13 +237,7 @@ theorem popWorkWord_runBranch {wordIn : List Bool} (tape : Fin k)
       simpa [Turing.Cfg.workTapeSymbols] using hmarks 0 (by simp)
     let next : AuxPDA.Cfg k Bool Bool Unit wordIn :=
       ⟨writeWorkBit tape bit cfg.tapes, word ++ rest⟩
-    have hcell (j : ℕ) := writeWorkBit_read_ahead tape bit cfg.tapes j
-    have hmark' (j : ℕ) (hj : j < word.length) :
-        (next.tapes.workTapes tape (next.tapes.workTapePos tape + (j : ℤ))).isSome := by
-      rw [hcell]
-      exact hmarks (j + 1) (Nat.succ_lt_succ hj)
-    have hblank' : next.tapes.workTapes tape (next.tapes.workTapePos tape + (word.length : ℤ)) =
-        none := by rw [hcell]; exact hblank
+    obtain ⟨hmark', hblank'⟩ := writeWorkBit_marked_suffix tape cfg.tapes bit hmarks hblank
     have hrun := ih next rfl rfl hmark' hblank'
     rw [List.length_cons, List.replicate_succ, runBranch,
       popWorkWord_step_bit tape bit cfg (word ++ rest) hstate hstack hm]
@@ -256,14 +267,13 @@ variable {StackSym : Type*}
 
 /-- Guess one bit per nonblank cell on a selected work tape, in left-to-right order. The first
 blank terminates the phase. The transition indices are the guessed bits, with a singleton halt. -/
+@[no_expose]
 def guessWorkWord (tape : Fin k) : CountingAuxPDA k Bool StackSym Unit :=
   ofMultiTapeCTM
     { initial := ()
       tr := fun _ _ work _ =>
         (if (work tape).isSome then
-          [false, true].map fun bit =>
-            (⟨0, fun i => if i = tape then (some (some bit), 1) else (none, 0),
-              none, some ()⟩ : Turing.Action k Bool Unit)
+          [false, true].map (writeWorkBitAction tape)
         else [⟨0, fun _ => (none, 0), none, none⟩]).map
           MultiTapeMachine.Action.emptyOracleEquiv.symm }
 
@@ -276,9 +286,7 @@ private theorem guessWorkWord_step_bit {wordIn : List Bool} (tape : Fin k) (bit 
     simp only [step?, actions, hstate, guessWorkWord, ofMultiTapeCTM, hmark, ite_true,
       List.map_cons, List.map_nil, List.getElem?_cons_zero, List.getElem?_cons_succ,
       Bool.toNat_false, Bool.toNat_true, Equiv.apply_symm_apply, Option.bind_some,
-      AuxPDA.Action.apply?, AuxPDA.StackOp.apply?_stay, Option.map_some, Turing.Action.apply,
-      moveInputPos_zero, Option.toList_none, List.append_nil, writeWorkBit] <;>
-    congr 3 <;> funext i <;> by_cases hi : i = tape <;> simp [hi, Function.update]
+      AuxPDA.Action.apply?, AuxPDA.StackOp.apply?_stay, Option.map_some, writeWorkBitAction_apply]
 
 private theorem guessWorkWord_step_blank {wordIn : List Bool} (tape : Fin k)
     (cfg : AuxPDA.Cfg k Bool StackSym Unit wordIn) (hstate : cfg.tapes.state = some ())
@@ -315,13 +323,7 @@ theorem guessWorkWord_runBranch {wordIn : List Bool} (tape : Fin k)
       simpa [Turing.Cfg.workTapeSymbols] using hmarks 0 (by simp)
     let next : AuxPDA.Cfg k Bool StackSym Unit wordIn :=
       ⟨writeWorkBit tape bit cfg.tapes, cfg.stack⟩
-    have hcell (j : ℕ) := writeWorkBit_read_ahead tape bit cfg.tapes j
-    have hmark' (j : ℕ) (hj : j < word.length) :
-        (next.tapes.workTapes tape (next.tapes.workTapePos tape + (j : ℤ))).isSome := by
-      rw [hcell]
-      exact hmarks (j + 1) (Nat.succ_lt_succ hj)
-    have hblank' : next.tapes.workTapes tape (next.tapes.workTapePos tape + (word.length : ℤ)) =
-        none := by rw [hcell]; exact hblank
+    obtain ⟨hmark', hblank'⟩ := writeWorkBit_marked_suffix tape cfg.tapes bit hmarks hblank
     rw [trace_cons, runBranch, guessWorkWord_step_bit tape bit cfg hstate hm]
     change (guessWorkWord tape).runBranch next _ = _
     rw [ih next rfl hmark' hblank']
@@ -334,17 +336,6 @@ private theorem guessWorkWord_actions_length {wordIn : List Bool} (tape : Fin k)
       if (cfg.tapes.workTapeSymbols tape).isSome then 2 else 1 := by
   cases hs : cfg.tapes.workTapeSymbols tape <;>
     simp [actions, guessWorkWord, ofMultiTapeCTM, hstate, hs]
-
-private theorem guessWorkWord_marked_suffix {wordIn : List Bool} {n : ℕ} (tape : Fin k)
-    (cfg : Turing.Cfg k Bool Unit wordIn) (bit : Bool)
-    (hmarks : ∀ j < n + 1,
-      (cfg.workTapes tape (cfg.workTapePos tape + (j : ℤ))).isSome)
-    (hblank : cfg.workTapes tape (cfg.workTapePos tape + ((n + 1 : ℕ) : ℤ)) = none) :
-    let next := writeWorkBit tape bit cfg
-    (∀ j < n, (next.workTapes tape (next.workTapePos tape + (j : ℤ))).isSome) ∧
-      next.workTapes tape (next.workTapePos tape + (n : ℤ)) = none := by
-  exact ⟨fun j hj => by rw [writeWorkBit_read_ahead]; exact hmarks (j + 1) (Nat.succ_lt_succ hj),
-    by rw [writeWorkBit_read_ahead]; exact hblank⟩
 
 /-- Guessing on a marked interval of length `n` has an all-branches clock of `n + 1`. -/
 theorem guessWorkWord_haltsWithin {wordIn : List Bool} (tape : Fin k)
@@ -391,7 +382,7 @@ theorem guessWorkWord_haltsWithin {wordIn : List Bool} (tape : Fin k)
     · intro i target htarget
       rw [happly i, Option.some.injEq] at htarget
       subst target
-      obtain ⟨hm', hb'⟩ := guessWorkWord_marked_suffix tape cfg.tapes (i.val == 1) hmarks hblank
+      obtain ⟨hm', hb'⟩ := writeWorkBit_marked_suffix tape cfg.tapes (i.val == 1) hmarks hblank
       exact ih _ rfl hm' hb'
 
 open MultiTapeCTM.GuessMachine in
@@ -450,7 +441,7 @@ theorem guessWorkWord_mem_branches {wordIn : List Bool} (tape : Fin k)
         have he := guessWorkWord_step_bit tape bit cfg hstate hmark
         rw [hbit, hstep, Option.some.injEq] at he
         subst next
-        obtain ⟨hm', hb'⟩ := guessWorkWord_marked_suffix tape cfg.tapes bit hmarks hblank
+        obtain ⟨hm', hb'⟩ := writeWorkBit_marked_suffix tape cfg.tapes bit hmarks hblank
         obtain ⟨word, hword, hr⟩ := ih _ rfl hm' hb' _ hrest
         exact ⟨bit :: word, by simp [hword], by rw [trace_cons, hbit, ← hr]⟩
   · rintro ⟨word, rfl, rfl⟩
