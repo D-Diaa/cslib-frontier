@@ -209,6 +209,18 @@ private theorem loopDrawing_embedding : loopDrawing.IsEmbedding where
     fin_cases f
     rfl
 
+-- Cutting a continuous loop leaves a simple path with distinct boundary contacts.
+example : ∃ (cuts : loopDrawing.DiskCuts) (e : Fin oneLoop.edges.length),
+    Function.Injective (cuts.trimmedPath e) ∧ range (cuts.trimmedPath e) = cuts.trimmed e ∧
+      cuts.contact (e, false) ≠ cuts.contact (e, true) ∧
+      Function.Injective (cuts.middlePath e) := by
+  have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
+  obtain ⟨cuts⟩ := loopDrawing_embedding.exists_diskCuts hdecl
+  let e : Fin oneLoop.edges.length := ⟨0, by decide⟩
+  exact ⟨cuts, e, cuts.trimmedPath_injective loopDrawing_embedding e, cuts.range_trimmedPath e,
+    (cuts.contact_injective loopDrawing_embedding).ne (by decide),
+    cuts.middlePath_injective loopDrawing_embedding hdecl e⟩
+
 -- A loop closes at its declared vertex while its polygonal route remains simple.
 example : ∃ P : oneLoop.PolygonalDrawing, P.IsEmbedding ∧
     (∀ e, (P.route e).start = (P.route e).finish) ∧

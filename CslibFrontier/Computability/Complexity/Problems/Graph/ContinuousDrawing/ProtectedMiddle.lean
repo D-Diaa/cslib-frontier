@@ -12,11 +12,14 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Cert
 import CslibFrontier.Foundations.Geometry.Polygonal.AttachmentParameters
 import CslibFrontier.Foundations.Geometry.Polygonal.SimpleReplacement
 import Mathlib.Analysis.Convex.Basic
+import Mathlib.Analysis.Convex.PathConnected
 
 /-!
 # Simple middle routes with protected radial segments
 
-Retain the inner quarter of each radial segment for the final attachment. Append the
+The continuous path between inner contacts has the trimmed arc and the two outer radial
+portions as its support, and it is injective. For polygonal replacements, retain the inner
+quarter of each radial segment for the final attachment. Append the
 outer three quarters to the sampled middle route, then replace its support by a simple
 subroute. The two inner contacts are distinct even for loops. The simple middle routes
 miss all declared vertices and meet the protected segments only at the prescribed joins.
@@ -159,6 +162,85 @@ theorem DiskCuts.innerContact_injective (cuts : D.DiskCuts) (h : D.IsEmbedding)
     (inner_mem_radial cuts d) (he.symm ▸ inner_mem_radial cuts f)
   exact cuts.innerContact_ne_vertex d (vertex_mem hG d) hh.2
 
+private theorem outerSegments_disjoint (cuts : D.DiskCuts) (h : D.IsEmbedding)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) {d f : G.Dart} (hne : d ≠ f) :
+    Disjoint (segment ℝ (cuts.innerContact d) (cuts.contact d))
+      (segment ℝ (cuts.innerContact f) (cuts.contact f)) := by
+  refine Set.disjoint_left.mpr fun _ hd hf => ?_
+  obtain ⟨_, hv⟩ := cuts.eq_vertex_of_mem_radialSegments h hG hne
+    (outer_subset_radial cuts _ hd) (outer_subset_radial cuts _ hf)
+  exact outer_ne_vertex cuts d (vertex_mem hG d) hd hv
+
+private theorem trans_injective_of_contact {X : Type*} [TopologicalSpace X] {x y z : X}
+    {p : Path x y} {q : Path y z} (hp : Function.Injective p) (hq : Function.Injective q)
+    (hcontact : ∀ w ∈ range p, w ∈ range q → w = y) :
+    Function.Injective (p.trans q) := by
+  have ordered (s t : unitInterval) (hst : (s : ℝ) ≤ t) (he : (p.trans q) s = (p.trans q) t) :
+      s = t := by
+    rw [Path.trans_apply, Path.trans_apply] at he
+    split_ifs at he with hs ht ht
+    · have ht' := congrArg Subtype.val (hp he)
+      apply Subtype.ext
+      change 2 * (s : ℝ) = 2 * (t : ℝ) at ht'
+      linarith
+    · have hw := hcontact _ ⟨_, he⟩ ⟨_, rfl⟩
+      have ht' := congrArg Subtype.val (hq (hw.trans q.source.symm))
+      change 2 * (t : ℝ) - 1 = 0 at ht'
+      linarith [not_le.mp ht]
+    · exact (hs (hst.trans ht)).elim
+    · have ht' := congrArg Subtype.val (hq he)
+      apply Subtype.ext
+      change 2 * (s : ℝ) - 1 = 2 * (t : ℝ) - 1 at ht'
+      linarith
+  intro s t he
+  exact (le_total (s : ℝ) t).elim (fun hst => ordered s t hst he)
+    (fun hts => (ordered t s hts he.symm).symm)
+
+/-- The continuous middle path between the protected inner contacts, with the outer
+parts of both radial segments attached. -/
+noncomputable def DiskCuts.middlePath (cuts : D.DiskCuts) (e : Fin G.edges.length) :
+    Path (cuts.innerContact (e, false)) (cuts.innerContact (e, true)) :=
+  ((Path.segment (cuts.innerContact (e, false)) (cuts.contact (e, false))).trans
+    (cuts.trimmedPath e)).trans
+    (Path.segment (cuts.contact (e, true)) (cuts.innerContact (e, true)))
+
+/-- The middle path has the trimmed arc and precisely the two outer radial portions as its
+support. -/
+theorem DiskCuts.range_middlePath (cuts : D.DiskCuts) (e : Fin G.edges.length) :
+    range (cuts.middlePath e) =
+      (segment ℝ (cuts.innerContact (e, false)) (cuts.contact (e, false)) ∪ cuts.trimmed e) ∪
+        segment ℝ (cuts.innerContact (e, true)) (cuts.contact (e, true)) := by
+  rw [middlePath, Path.trans_range, Path.trans_range, Path.range_segment, Path.range_segment,
+    cuts.range_trimmedPath, segment_symm ℝ (cuts.contact (e, true))]
+
+/-- Adding the outer radial portions still gives a simple middle path, including for loops. -/
+theorem DiskCuts.middlePath_injective (cuts : D.DiskCuts) (h : D.IsEmbedding)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) (e : Fin G.edges.length) :
+    Function.Injective (cuts.middlePath e) := by
+  have hinner_ne (d : G.Dart) : cuts.innerContact d ≠ cuts.contact d := by
+    intro he
+    have hne := (cuts.contact_ne_vertex d (vertex_mem hG d)).symm
+    have ht : (1 / 4 : ℝ) = 1 := AffineMap.lineMap_injective ℝ hne
+      (he.trans (AffineMap.lineMap_apply_one _ _).symm)
+    norm_num at ht
+  unfold DiskCuts.middlePath
+  apply trans_injective_of_contact
+  · apply trans_injective_of_contact
+      (Path.segment_injective_of_ne (hinner_ne (e, false))) (cuts.trimmedPath_injective h e)
+    intro w hw htrim
+    rw [Path.range_segment] at hw
+    rw [cuts.range_trimmedPath] at htrim
+    exact (cuts.eq_contact_of_mem_trimmed_radialSegment h hG htrim
+      (outer_subset_radial cuts _ hw)).2
+  · exact Path.segment_injective_of_ne (hinner_ne (e, true)).symm
+  · intro w hw hr
+    rw [Path.trans_range, Path.range_segment, cuts.range_trimmedPath] at hw
+    rw [Path.range_segment, segment_symm ℝ (cuts.contact (e, true))] at hr
+    rcases hw with hw | hw
+    · have hne : ((e, false) : G.Dart) ≠ (e, true) := by simp
+      exact (Set.disjoint_left.mp (outerSegments_disjoint cuts h hG hne) hw hr).elim
+    · exact (cuts.eq_contact_of_mem_trimmed_radialSegment h hG hw (outer_subset_radial cuts _ hr)).2
+
 private noncomputable def extendMiddle (cuts : D.DiskCuts) (p : Fin G.edges.length → Route)
     (e : Fin G.edges.length) : Route :=
   ((p e).prepend (cuts.innerContact (e, false))).append (cuts.innerContact (e, true))
@@ -235,9 +317,7 @@ theorem DiskCuts.exists_simple_middle_routes (cuts : D.DiskCuts) (h : D.IsEmbedd
     · exact Set.disjoint_left.mp (radial f (e, b) hef) hmf
         (outer_subset_radial cuts (e, b) hb)
     have hne : ((e, b) : G.Dart) ≠ (f, c) := fun he => hef (congrArg Prod.fst he)
-    obtain ⟨_, hv⟩ := cuts.eq_vertex_of_mem_radialSegments h hG hne
-      (outer_subset_radial cuts (e, b) hb) (outer_subset_radial cuts (f, c) hc)
-    exact outer_ne_vertex cuts (e, b) (vertex_mem hG _) hb hv
+    exact Set.disjoint_left.mp (outerSegments_disjoint cuts h hG hne) hb hc
   · intro e v hv
     apply Set.disjoint_left.mpr
     intro z hz hb
