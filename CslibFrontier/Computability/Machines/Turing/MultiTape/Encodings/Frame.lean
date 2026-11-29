@@ -21,32 +21,32 @@ import Mathlib.Data.List.GetD
 A frame followed by a word, as written on a work tape, splits at each framed bit into the pairs
 before it, the pair `true, c` of the bit `c`, and the frame of the rest
 (`Turing.MultiTapeTM.delimit_append_cons`), so a machine can locate the tag and the bit of each pair
-and overwrite the bit in place (`Turing.MultiTapeTM.set_frame_append_cons`).
+and overwrite the bit in place (`Turing.MultiTapeTM.set_delimit_append_cons`).
 
 ## Main results
 
 * `Turing.MultiTapeTM.getElem_delimit`: the bit at each position of `delimit w`.
-* `Turing.MultiTapeTM.getElem?_frame_two_mul`, `Turing.MultiTapeTM.getElem?_frame_two_mul_add_one`,
-  `Turing.MultiTapeTM.getElem?_frame_two_mul_length`: the marker, data, and terminator bits of
+* `Turing.MultiTapeTM.getElem?_delimit_two_mul`, `Turing.MultiTapeTM.getElem?_delimit_two_mul_add_one`,
+  `Turing.MultiTapeTM.getElem?_delimit_two_mul_length`: the marker, data, and terminator bits of
   `delimit w` by position.
-* `Turing.MultiTapeTM.forall_getElem?_frame_iff`: a predicate agrees with `delimit w` placed at
+* `Turing.MultiTapeTM.forall_getElem?_delimit_iff`: a predicate agrees with `delimit w` placed at
   offset `base` iff it agrees with the markers, the bits of `w`, and the terminator.
 * `Turing.MultiTapeTM.forall_getElem?_append_iff`: a predicate agrees with the bits of `u ++ w` iff
   it agrees with `u` and with `w` shifted by `u.length`.
-* `Turing.MultiTapeTM.getD_frame_two_mul`, `Turing.MultiTapeTM.getD_frame_two_mul_add_one`:
+* `Turing.MultiTapeTM.getD_delimit_two_mul`, `Turing.MultiTapeTM.getD_delimit_two_mul_add_one`:
   indexed access to markers and input bits with default `false`.
 * `Turing.MultiTapeTM.length_flatMap_delimit`: the length of a list of framed words.
 * `Turing.MultiTapeTM.length_undelimit_le`: the word framed at the start of a word is no longer than
   the word.
 * `Turing.MultiTapeTM.delimit_append_cons`: a frame split at a framed bit.
-* `Turing.MultiTapeTM.getElem?_frame_append_cons`: the tags of a frame followed by a word (see
+* `Turing.MultiTapeTM.getElem?_delimit_append_cons`: the tags of a frame followed by a word (see
   `CslibFrontier/Computability/Machines/Turing/MultiTape/Encodings/Frame/Lookup.lean` for
-  `Turing.MultiTapeTM.getElem?_frame_append`, `Turing.MultiTapeTM.getElem?_frame_append_length`,
-  and `Turing.MultiTapeTM.getElem?_frame_append_boundary`).
-* `Turing.MultiTapeTM.lt_length_frame_append_cons`,
-  `Turing.MultiTapeTM.two_mul_length_le_length_frame_append`: positions within a frame followed by
+  `Turing.MultiTapeTM.getElem?_delimit_append`, `Turing.MultiTapeTM.getElem?_delimit_append_length`,
+  and `Turing.MultiTapeTM.getElem?_delimit_append_boundary`).
+* `Turing.MultiTapeTM.lt_length_delimit_append_cons`,
+  `Turing.MultiTapeTM.two_mul_length_le_length_delimit_append`: positions within a frame followed by
   a word.
-* `Turing.MultiTapeTM.set_frame_append_cons`: overwriting a framed bit in place.
+* `Turing.MultiTapeTM.set_delimit_append_cons`: overwriting a framed bit in place.
 -/
 
 public section

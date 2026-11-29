@@ -22,7 +22,7 @@ description, its transitions, their keys and their actions. The same constructiv
 the signed unary head position and zipper fields of a work tape.
 
 A description framed at the start of a word is recovered whatever follows it
-(`Turing.MultiTapeTM.Universal.decodeDesc_undelimit_frame_append`), so a description can be padded
+(`Turing.MultiTapeTM.Universal.decodeDesc_undelimit_delimit_append`), so a description can be padded
 to any length.
 
 ## Main definitions
@@ -34,7 +34,7 @@ to any length.
 ## Main results
 
 * `Turing.MultiTapeTM.Universal.decodeDesc_eDesc`: decoding inverts the encoding.
-* `Turing.MultiTapeTM.Universal.decodeDesc_undelimit_frame_append`: padded descriptions.
+* `Turing.MultiTapeTM.Universal.decodeDesc_undelimit_delimit_append`: padded descriptions.
 * `Turing.MultiTapeTM.Universal.exists_computableInDegree_decodeDesc`: decoding is
   computable within bounds of fixed degrees.
 -/

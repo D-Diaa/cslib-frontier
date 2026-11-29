@@ -17,10 +17,10 @@ They depend only on the framing format, independently of either machine construc
 
 ## Main results
 
-* `Turing.MultiTapeTM.getElem?_frame_append`: the marker and data bit at each framed position.
-* `Turing.MultiTapeTM.getElem?_frame_append_length`: the terminator after the framed pairs.
-* `Turing.MultiTapeTM.getElem?_frame_append_boundary`: every bit of the suffix beyond the frame.
-* `Turing.MultiTapeTM.length_frame_append`: the length of a frame followed by a suffix.
+* `Turing.MultiTapeTM.getElem?_delimit_append`: the marker and data bit at each framed position.
+* `Turing.MultiTapeTM.getElem?_delimit_append_length`: the terminator after the framed pairs.
+* `Turing.MultiTapeTM.getElem?_delimit_append_boundary`: every bit of the suffix beyond the frame.
+* `Turing.MultiTapeTM.length_delimit_append`: the length of a frame followed by a suffix.
 -/
 
 public section
