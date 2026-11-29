@@ -382,6 +382,81 @@ theorem haltsWithin_left {cfg : AuxPDA.Cfg k Symbol StackSym First input} {fuel 
   rw [left_halted second middle hh]
   exact haltsWithin_right first second (hcontinuation indices middle hr hh)
 
+/-- Appending a deterministic continuation with a uniform halting clock preserves the
+multiplicity of completed first-phase traces. The correspondence appends the continuation
+on the exact tapes and stack reached by each trace. -/
+theorem branches_equiv_of_deterministic_second (cfg : AuxPDA.Cfg k Symbol StackSym First input)
+    {fuel bound : ℕ} (hfirst : first.HaltsWithin fuel cfg)
+    (hdet : ∀ c : AuxPDA.Cfg k Symbol StackSym Second input, (second.actions c).length ≤ 1)
+    (hsecond : ∀ indices middle, first.runBranch cfg indices = some middle →
+      middle.Halted → second.HaltsWithin bound (start second middle)) :
+    ∃ correspondence : ↥(first.branches fuel cfg) ≃
+        ↥((first.seq second).branches (fuel + bound) (left second cfg)),
+      ∀ before, ∃ middle after final,
+        first.runBranch cfg before.val = some middle ∧ middle.Halted ∧
+        second.runBranch (start second middle) after = some final ∧ final.Halted ∧
+        (correspondence before).val = before.val ++ after := by
+  classical
+  have next (before : ↥(first.branches fuel cfg)) :
+      ∃ middle after final, before.val.length ≤ fuel ∧ after.length ≤ bound ∧
+        first.runBranch cfg before.val = some middle ∧ middle.Halted ∧
+        second.runBranch (start second middle) after = some final ∧ final.Halted := by
+    obtain ⟨hlen, mid, hrun, hhalt⟩ :=
+      (mem_branches_iff first cfg fuel before.val).mp before.property
+    obtain ⟨after, ha⟩ := (hsecond before.val mid hrun hhalt).branches_nonempty
+    obtain ⟨hlen', final, hr, hh⟩ :=
+      (mem_branches_iff second (start second mid) bound after).mp ha
+    exact ⟨mid, after, final, hlen, hlen', hrun, hhalt, hr, hh⟩
+  choose middle after final hlen hlen' hrun hhalt hafter hdone using next
+  let joined (before : ↥(first.branches fuel cfg)) :=
+    before.val ++ after before
+  have hcomplete (before : ↥(first.branches fuel cfg)) :
+      (first.seq second).runBranch (left second cfg) (joined before) =
+        some (right (final before)) :=
+    runBranch_append first second (hrun before) (hhalt before) (hafter before)
+  have hterminal (before : ↥(first.branches fuel cfg)) :
+      (right (First := First) (final before)).Halted :=
+    Option.map_eq_none_iff.mpr (hdone before)
+  let lift (before : ↥(first.branches fuel cfg)) :
+      ↥((first.seq second).branches (fuel + bound) (left second cfg)) :=
+    ⟨joined before, (mem_branches_iff _ _ _ _).mpr
+      ⟨by simpa only [joined, List.length_append] using Nat.add_le_add (hlen before) (hlen' before),
+        _, hcomplete before, hterminal before⟩⟩
+  have hinjective : Function.Injective lift := by
+    intro a b he
+    have hs : joined a = joined b := congrArg Subtype.val he
+    have hf : final a = final b := by
+      have hu := hcomplete a
+      rw [hs, hcomplete b, Option.some.injEq] at hu
+      exact right_injective hu.symm
+    apply Subtype.ext
+    obtain ⟨_, _, hu⟩ :=
+      (runBranch_eq_some_iff_unique_prefix first second cfg (final a) (hdone a)
+        (joined a)).mp (hcomplete a)
+    exact (hu a.val ⟨middle a, after a, rfl, hrun a, hhalt a, hafter a⟩).trans
+      (hu b.val ⟨middle b, after b, hs, hrun b, hhalt b, hf.symm ▸ hafter b⟩).symm
+  have hsurjective : Function.Surjective lift := by
+    intro whole
+    obtain ⟨_, out, hr, hh⟩ := (mem_branches_iff _ _ _ _).mp whole.property
+    let dest : AuxPDA.Cfg k Symbol StackSym Second input :=
+      ⟨out.tapes.withState none, out.stack⟩
+    have hdest : right (First := First) dest = out := by
+      exact AuxPDA.Cfg.ext (Cfg.ext hh.symm rfl rfl rfl rfl) rfl
+    rw [← hdest] at hr
+    obtain ⟨before, ⟨mid, suffix, hs, ht, hm, hu⟩, _⟩ :=
+      (runBranch_eq_some_iff_unique_prefix first second cfg dest rfl whole.val).mp hr
+    let original : ↥(first.branches fuel cfg) :=
+      ⟨before, (mem_branches_iff _ _ _ _).mpr ⟨hfirst.length_le ht, mid, ht, hm⟩⟩
+    have he : mid = middle original := Option.some.inj (ht.symm.trans (hrun original))
+    have hu' : second.runBranch (start second (middle original)) suffix = some dest := he ▸ hu
+    have htrail := runBranch_unique_of_actions_length_le_one second hdet
+      (hafter original) hu' (hdone original) (show dest.Halted from rfl)
+    refine ⟨original, Subtype.ext ?_⟩
+    exact (congrArg (before ++ ·) htrail).trans hs.symm
+  exact ⟨Equiv.ofBijective lift ⟨hinjective, hsurjective⟩, fun before =>
+    ⟨middle before, after before, final before, hrun before, hhalt before,
+      hafter before, hdone before, rfl⟩⟩
+
 end Sequential
 
 /-! ## Selecting a phase from the current local view -/
@@ -471,6 +546,22 @@ private theorem step_entry (cfg : AuxPDA.Cfg k Symbol StackSym First input) :
     (dispatch phase select).step? (entry State cfg) 0 = some (embed tag (start phase tag cfg)) := by
   rw [step?, actions_entry]
   simp [AuxPDA.Action.apply?, Turing.Action.apply, entry, start, embed, Cfg.mapState, Cfg.withState]
+
+/-- Dispatch preserves determinism when every selectable phase is deterministic. -/
+theorem actions_length_le_one
+    (hdet : ∀ tag (cfg : AuxPDA.Cfg k Symbol StackSym (State tag) input),
+      ((phase tag).actions cfg).length ≤ 1)
+    (cfg : AuxPDA.Cfg k Symbol StackSym (Option (Σ tag, State tag)) input) :
+    ((dispatch phase select).actions cfg).length ≤ 1 := by
+  rcases hc : cfg.tapes.state with _ | (_ | ⟨tag, q⟩)
+  · simp [actions, hc]
+  · simp [actions, hc, dispatch]
+  · let small : AuxPDA.Cfg k Symbol StackSym (State tag) input :=
+      ⟨cfg.tapes.withState (some q), cfg.stack⟩
+    have hsmall : embed tag small = cfg :=
+      AuxPDA.Cfg.ext (Cfg.ext hc.symm rfl rfl rfl rfl) rfl
+    rw [← hsmall, actions_embed phase select, List.length_map]
+    exact hdet tag small
 
 /-- Replaying in a selected phase changes only the control encoding of its endpoint. -/
 theorem runBranch_embed (tag : Tag) (cfg : AuxPDA.Cfg k Symbol StackSym (State tag) input)

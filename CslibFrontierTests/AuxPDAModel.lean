@@ -349,12 +349,22 @@ private def ambiguousMachine : CountingAuxPDA 0 Bool Unit Unit where
   q₀ := ()
   tr _ _ _ _ := [dyck1HaltAct true, dyck1HaltAct true]
 
+private def silentHaltAction : AuxPDA.Action 0 Bool Unit Unit :=
+  ⟨⟨0, Fin.elim0, none, none⟩, .stay⟩
+
+private def silentHaltMachine : CountingAuxPDA 0 Bool Unit Unit where
+  q₀ := ()
+  tr _ _ _ _ := [silentHaltAction]
+
 /-- `ambiguousMachine` accepts `[]` nondeterministically, yet has `acceptCount = 2` (failing the
-unambiguous `f a ≤ 1` bound of `UAuxPDA`). -/
+unambiguous `f a ≤ 1` bound of `UAuxPDA`). A deterministic continuation keeps both occurrences,
+even though their configurations coincide. -/
 example :
     ambiguousMachine.toAuxPDA.Accepts [] ∧
     ambiguousMachine.HaltsWithin 1 (ambiguousMachine.toAuxPDA.initCfg []) ∧
-    ambiguousMachine.acceptCount 1 (ambiguousMachine.toAuxPDA.initCfg []) = 2 := by
+    ambiguousMachine.acceptCount 1 (ambiguousMachine.toAuxPDA.initCfg []) = 2 ∧
+    ((ambiguousMachine.seq silentHaltMachine).branches 2
+      (Sequential.left silentHaltMachine (ambiguousMachine.toAuxPDA.initCfg []))).card = 2 := by
   let init : AuxPDA.Cfg 0 Bool Unit Unit [] := ambiguousMachine.toAuxPDA.initCfg []
   have hact : ambiguousMachine.actions init = [dyck1HaltAct true, dyck1HaltAct true] := rfl
   have hH : ambiguousMachine.HaltsWithin 1 init := by
@@ -390,7 +400,24 @@ example :
     have hpos : 0 < ambiguousMachine.acceptCount 1 init := by omega
     obtain ⟨p, hp, hh, hout⟩ := (hH.branchCount_pos_iff (· == [true])).mp hpos
     exact ⟨⟨p, hp⟩, hh, beq_iff_eq.mp hout⟩
-  exact ⟨hAcc, hH, hC⟩
+  have hdet (cfg : AuxPDA.Cfg 0 Bool Unit Unit []) :
+      (silentHaltMachine.actions cfg).length ≤ 1 := by
+    cases h : cfg.tapes.state <;> simp [actions, h, silentHaltMachine]
+  have hnext (mid : AuxPDA.Cfg 0 Bool Unit Unit []) :
+      silentHaltMachine.HaltsWithin 1 (Sequential.start silentHaltMachine mid) := by
+    let start := Sequential.start silentHaltMachine mid
+    let done : AuxPDA.Cfg 0 Bool Unit Unit [] :=
+      ⟨silentHaltAction.tape.apply start.tapes, mid.stack⟩
+    have he : silentHaltMachine.runBranch start [0] = some done := by
+      simp [start, done, runBranch_cons, step?, actions, Sequential.start, silentHaltMachine,
+        silentHaltAction, AuxPDA.Action.apply?, runBranch_nil]
+    exact haltsWithin_of_runBranch_of_actions_length_le_one silentHaltMachine hdet he rfl
+  obtain ⟨equiv, _⟩ := Sequential.branches_equiv_of_deterministic_second
+    ambiguousMachine silentHaltMachine init hH hdet (fun _ mid _ _ => hnext mid)
+  have hc : ((ambiguousMachine.seq silentHaltMachine).branches 2
+      (Sequential.left silentHaltMachine init)).card = (ambiguousMachine.branches 1 init).card := by
+    simpa only [Fintype.card_coe] using (Fintype.card_congr equiv).symm
+  exact ⟨hAcc, hH, hC, hc.trans (by decide)⟩
 
 /-! ## 4. Empty-stack pop / stack underflow boundary -/
 

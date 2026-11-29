@@ -666,16 +666,11 @@ example :
     (by decide) (by decide) packedVisitExit (some resetParent) resetGuess
     resetWords resetOrigins resetOffsets hpacked ht hh hb
   let clean : AuxPDA.Cfg 8 Bool Bool (EraseFrameState ⊕ ClearWorkTapesState resetScratch)
-      [false, true] := ⟨{
-    packedVisitExit.tapes.withState none with
-    workTapes := fun i => if i ∈ resetScratch then fun _ => none
-      else if i = preparedVisitTapes.guess then tapeOfList resetGuess
-      else packedVisitExit.tapes.workTapes i
-    workTapePos := fun i => if i ∈ resetScratch then resetOrigins i
-      else if i = preparedVisitTapes.guess then 0 else packedVisitExit.tapes.workTapePos i },
-    packedVisitExit.stack⟩
-  have hbefore : reset.runBranch (Sequential.start reset packedVisitExit) before = some clean := by
-    simpa only [Option.isSome_some, true_and] using hreset
+      [false, true] :=
+    ⟨(restoredGateScratch preparedVisitTapes resetScratch resetOrigins true resetGuess
+      packedVisitExit.tapes).withState none, packedVisitExit.stack⟩
+  have hbefore : reset.runBranch (Sequential.start reset packedVisitExit) before = some clean :=
+    hreset
   let ready : AuxPDA.Cfg 8 Bool Bool Unit [false, true] :=
     ⟨clean.tapes.withState (some ()), clean.stack⟩
   have hmarks : ready.tapes.workTapes preparedVisitTapes.frame = tapeOfList [false, false] := by
@@ -690,6 +685,97 @@ example :
     (hentry.symm ▸ hpop)
   exact ⟨before, after, clean, _, hbefore, rfl, h, rfl, rfl, rfl, rfl, rfl, rfl,
     rfl, rfl, rfl, rfl⟩
+
+private def replayResetLayout : ReplayVisitLayout 9 where
+  gate := ⟨0, 1, 2, 3, 4, ![5, 6, 7]⟩
+  weight := 8
+  scratch := [1, 2, 5, 6, 7]
+  origin := ![0, 0, 1, 0, 0, 0, 0, 0, 0]
+  scratch_nodup := by decide
+  registers_nodup := by decide
+  scratch_separate := by decide
+
+private def replayResetWeight : ReplayWeightState := ⟨[true, false], 9⟩
+
+open Turing.MultiTapeTM in
+private def replayResetWords : Fin 9 → List Bool :=
+  ![[false, false], [true, false, true], [], frame resetParent ++ resetGuess,
+    [true], [true], [true], [], encReplayWeightState replayResetWeight]
+
+private def replayResetOffsets : Fin 9 → ℕ := ![0, 3, 0, 0, 0, 0, 0, 0, 0]
+
+open Turing Turing.MultiTapeTM Turing.CountingAuxPDA in
+private def replayResetCfg : AuxPDA.Cfg 9 Bool Bool Unit [false, true] :=
+  let origins := Function.update replayResetLayout.origin 3 (-(frame resetParent).length : ℤ)
+  ⟨FreezeInput.atPos 0
+    (tapesCfg [] replayResetWords origins (fun i => (replayResetOffsets i : ℤ) + origins i) []),
+    pendingGateBits (N := 3) [2]⟩
+
+-- The retained OR tag selects unpacking before the sweep clears the tag tapes. The resulting
+-- configuration satisfies the invariant for another pop and physically retains the seed/total.
+open Turing Turing.MultiTapeTM Turing.CountingAuxPDA in
+example :
+    let layout := replayResetLayout
+    let reset := replayVisitReset layout
+    let pop := popGateRegister layout.gate.frame
+    let entry := Sequential.start reset replayResetCfg
+    ∃ before after clean final, reset.runBranch entry before = some clean ∧ clean.Halted ∧
+      ReplayVisitReady layout clean (N := 3) [2] replayResetWeight ∧
+      (reset.seq pop).runBranch (Sequential.left pop entry) (before ++ after) = some final ∧
+      final.stack = [] ∧ final.tapes.workTapes layout.weight =
+        tapeOfList (encReplayWeightState replayResetWeight) := by
+  let layout := replayResetLayout
+  let reset := replayVisitReset layout
+  let pop := popGateRegister layout.gate.frame
+  have hcores : ReplayLiveRegisters layout replayResetCfg (N := 3) [2] replayResetWeight := by
+    refine ⟨rfl, rfl, rfl, rfl, ⟨[false, false], rfl, ?_⟩, rfl, ?_, rfl⟩
+    · funext z
+      change tapeOfList [false, false] (z - 0) = _
+      rw [sub_zero]
+    · funext z
+      change tapeOfList (encReplayWeightState replayResetWeight) (z - 0) = _
+      rw [sub_zero]
+  have hmode : Dispatch.selected (replayVisitWasOr layout) replayResetCfg = true := rfl
+  have hp : replayResetCfg.tapes.workTapes layout.gate.guess =
+      (fun z => tapeOfList (frame resetParent ++ resetGuess) (z + (frame resetParent).length)) := by
+    funext z
+    change tapeOfList (frame resetParent ++ resetGuess) (z - -(frame resetParent).length) = _
+    rw [sub_neg_eq_add]
+  have hs (i : Fin 9) (hi : i ∈ layout.scratch) : i ≠ 3 := by
+    rintro rfl
+    exact (by decide : (3 : Fin 9) ∉ replayResetLayout.scratch) hi
+  have hsTape (i : Fin 9) (hi : i ∈ layout.scratch) :
+      replayResetCfg.tapes.workTapes i =
+        fun z => tapeOfList (replayResetWords i) (z - layout.origin i) := by
+    funext z
+    change tapeOfList (replayResetWords i)
+      (z - Function.update layout.origin 3 (-(frame resetParent).length : ℤ) i) = _
+    rw [Function.update_of_ne (hs i hi)]
+  have hsHead (i : Fin 9) (hi : i ∈ layout.scratch) :
+      replayResetCfg.tapes.workTapePos i = (replayResetOffsets i : ℤ) + layout.origin i := by
+    change (replayResetOffsets i : ℤ) +
+      Function.update layout.origin 3 (-(frame resetParent).length : ℤ) i = _
+    rw [Function.update_of_ne (hs i hi)]
+  have hlen (i : Fin 9) (_hi : i ∈ layout.scratch) :
+      replayResetOffsets i ≤ (replayResetWords i).length := by
+    fin_cases i <;> decide
+  obtain ⟨_, before, clean, hreset, hhalt, hready⟩ :=
+    replayVisitReset_ready layout replayResetCfg (N := 3) [2] replayResetWeight hcores
+      (some resetParent) hmode resetGuess rfl hp rfl replayResetWords replayResetOffsets
+      hsTape hsHead hlen
+  let ready : AuxPDA.Cfg 9 Bool Bool Unit [false, true] :=
+    ⟨clean.tapes.withState (some ()), clean.stack⟩
+  obtain ⟨marks, hwidth, hmarks⟩ := hready.frame_word
+  obtain ⟨_, after, hpop, _⟩ := popGateRegister_runBranch layout.gate.frame ready
+    (2 : Fin 3) [] marks hwidth rfl hready.stack_eq hmarks hready.frame_pos
+  have hentry : Sequential.start pop clean =
+      Sequential.left (rewindAuxWorkWord layout.gate.frame) ready := rfl
+  have h := Sequential.runBranch_append reset pop hreset hhalt (hentry.symm ▸ hpop)
+  refine ⟨before, after, clean, _, hreset, hhalt, hready, h, rfl, ?_⟩
+  change Function.update clean.tapes.workTapes layout.gate.frame (tapeOfList (finWord (2 : Fin 3)))
+    layout.weight = _
+  rw [Function.update_of_ne (show layout.weight ≠ layout.gate.frame by decide)]
+  exact hready.weight_word
 
 -- A true verdict transfers the prepared frame from the left buffer.
 open Turing.CountingAuxPDA in

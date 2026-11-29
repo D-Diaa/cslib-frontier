@@ -1893,6 +1893,17 @@ noncomputable def restoreGateScratch (tapes : GateVisitTapes k) (scratch : List 
   ofMultiTapeCTM (MultiTapeCTM.ofDeterministic
     ((restoreGateGuess tapes.guess packed).seq (clearWorkTapes Bool scratch)))
 
+/-- The data left after restoring a gate's scratch tapes and, when selected, unpacking
+its guess. All selected scratch heads return to their original coordinates. -/
+def restoredGateScratch {State : Type} (tapes : GateVisitTapes k)
+    (scratch : List (Fin k)) (origins : Fin k → ℤ) (packed : Bool) (guess : List Bool)
+    (cfg : Cfg k Bool State input) : Cfg k Bool Unit input :=
+  { cfg.withState none with
+    workTapes := fun i => if i ∈ scratch then fun _ => none
+      else if packed ∧ i = tapes.guess then tapeOfList guess else cfg.workTapes i
+    workTapePos := fun i => if i ∈ scratch then origins i
+      else if packed ∧ i = tapes.guess then 0 else cfg.workTapePos i }
+
 open MultiTapeTM in
 private theorem runsBetween_restoreGateGuess (tape : Fin k) (c : Cfg k Bool Unit input)
     (parent : Option (List Bool)) (guess : List Bool)
@@ -2211,12 +2222,8 @@ theorem restoreGateScratch_runBranch {State : Type} (tapes : GateVisitTapes k)
     let machine := restoreGateScratch tapes scratch parent.isSome
     let cost := parent.elim 1 (fun word => 2 * word.length + 1) +
       ((scratch.map fun i => offsets i + 2 + 3 * ((words i).length + 1)).sum + 1)
-    let work := fun i => if i ∈ scratch then fun _ => none
-      else if parent.isSome ∧ i = tapes.guess then tapeOfList guess else cfg.tapes.workTapes i
-    let heads := fun i => if i ∈ scratch then origins i
-      else if parent.isSome ∧ i = tapes.guess then 0 else cfg.tapes.workTapePos i
-    let finish : AuxPDA.Cfg k Bool Bool _ input :=
-      ⟨{ cfg.tapes.withState none with workTapes := work, workTapePos := heads }, cfg.stack⟩
+    let data := restoredGateScratch tapes scratch origins parent.isSome guess cfg.tapes
+    let finish : AuxPDA.Cfg k Bool Bool _ input := ⟨data.withState none, cfg.stack⟩
     machine.HaltsWithin cost (Sequential.start machine cfg) ∧
       ∃! trace, machine.runBranch (Sequential.start machine cfg) trace = some finish := by
   let c := cfg.tapes.withState (none : Option Unit)
@@ -2262,18 +2269,218 @@ theorem restoreGateScratch_runBranch {State : Type} (tapes : GateVisitTapes k)
       Cfg k Bool Unit input).withState
         (none : Option ((if parent.isSome then EraseFrameState else Unit) ⊕
           ClearWorkTapesState scratch)) =
-        { cfg.tapes.withState none with
-          workTapes := fun i => if i ∈ scratch then fun _ => none
-            else if parent.isSome ∧ i = tapes.guess then tapeOfList guess else cfg.tapes.workTapes i
-          workTapePos := fun i => if i ∈ scratch then origins i
-            else if parent.isSome ∧ i = tapes.guess then 0 else cfg.tapes.workTapePos i } :=
-    Cfg.ext rfl hdata.1 (funext fun i => by simp only [Cfg.withState, (he i).1])
-      (funext fun i => by simp only [Cfg.withState, (he i).2]) hdata.2
+        (restoredGateScratch tapes scratch origins parent.isSome guess cfg.tapes).withState none :=
+    Cfg.ext rfl hdata.1
+      (funext fun i => by simp only [restoredGateScratch, Cfg.withState, (he i).1])
+      (funext fun i => by simp only [restoredGateScratch, Cfg.withState, (he i).2]) hdata.2
   rw [hf] at hr
   have hdet := ofDeterministic_actions_length_le_one (input := input) (Stack := Bool) tm
   refine ⟨(haltsWithin_of_runBranch_of_actions_length_le_one _ hdet hr rfl).mono hlen,
     trace, hr, ?_⟩
   exact fun other ho => runBranch_unique_of_actions_length_le_one _ hdet ho hr rfl rfl
+
+/-- The mutable tape layout of a replay visit. The gate register, guess register, status,
+and weight stay live across visits. The scratch tapes return to their specified origins. -/
+structure ReplayVisitLayout (k : ℕ) where
+  /-- The tapes read by the gate dispatcher and transfer cases. -/
+  gate : GateVisitTapes k
+  /-- The live seed and weight register. -/
+  weight : Fin k
+  /-- The finite list of tapes to clear after each visit. -/
+  scratch : List (Fin k)
+  /-- The coordinate where each scratch word starts. -/
+  origin : Fin k → ℤ
+  /-- Each scratch tape is cleared once. -/
+  scratch_nodup : scratch.Nodup
+  /-- The four retained registers have distinct tapes. -/
+  registers_nodup : [gate.frame, gate.guess, gate.status, weight].Nodup
+  /-- The scratch sweep cannot overwrite retained registers. -/
+  scratch_separate : ∀ i ∈ [gate.frame, gate.guess, gate.status, weight], i ∉ scratch
+
+/-- The live part of a successful visit, before or after the scratch reset. -/
+structure ReplayLiveRegisters {State : Type} (layout : ReplayVisitLayout k)
+    (cfg : AuxPDA.Cfg k Bool Bool State input) (pending : List (Fin N))
+    (weight : ReplayWeightState) : Prop where
+  /-- The native stack holds the pending gates in visit order. -/
+  stack_eq : cfg.stack = pendingGateBits pending
+  /-- The visit still records success. -/
+  success : cfg.tapes.workTapeSymbols layout.gate.status = some true
+  /-- The input head is at the left boundary. -/
+  input_pos : cfg.tapes.inputPos = 0
+  /-- The visit has emitted no verdict. -/
+  output_nil : cfg.tapes.output = []
+  /-- The gate register still has a complete marked interval for the next pop. -/
+  frame_word : ∃ word, word.length = N.size ∧
+    cfg.tapes.workTapes layout.gate.frame = tapeOfList word
+  /-- The gate register is at its first cell. -/
+  frame_pos : cfg.tapes.workTapePos layout.gate.frame = 0
+  /-- The encoded seed and total occupy the weight register from cell zero. -/
+  weight_word : cfg.tapes.workTapes layout.weight = tapeOfList (encReplayWeightState weight)
+  /-- The weight register is at its first cell. -/
+  weight_pos : cfg.tapes.workTapePos layout.weight = 0
+
+/-- The entry invariant for another visit. The guess register is marked, and the scratch
+words are empty with their heads at their layout's origins. -/
+structure ReplayVisitReady {State : Type} (layout : ReplayVisitLayout k)
+    (cfg : AuxPDA.Cfg k Bool Bool State input) (pending : List (Fin N))
+    (weight : ReplayWeightState) : Prop
+    extends ReplayLiveRegisters layout cfg pending weight where
+  /-- Guessing can overwrite a complete fixed-width marked interval. -/
+  guess_word : ∃ word, word.length = N.size ∧
+    cfg.tapes.workTapes layout.gate.guess = tapeOfList word
+  /-- The guess register is at its first cell. -/
+  guess_pos : cfg.tapes.workTapePos layout.gate.guess = 0
+  /-- All clearable scratch words are empty. -/
+  scratch_blank : ∀ i ∈ layout.scratch, cfg.tapes.workTapes i = fun _ => none
+  /-- All scratch heads are back at their initial positions. -/
+  scratch_pos : ∀ i ∈ layout.scratch, cfg.tapes.workTapePos i = layout.origin i
+
+/-- The retained gate tag decides whether the guess on the OR tape must be unpacked. -/
+def replayVisitWasOr (layout : ReplayVisitLayout k) (inp : Option Bool)
+    (work : Fin k → Option Bool) (top : Option Bool) : Bool :=
+  match gateVisitKind layout.gate inp work top with
+  | .or => true
+  | _ => false
+
+/-- Select the unpacking sweep for an OR gate and the ordinary sweep for the other cases. -/
+noncomputable def replayVisitReset (layout : ReplayVisitLayout k) :=
+  dispatch (restoreGateScratch layout.gate layout.scratch) (replayVisitWasOr layout)
+
+private theorem replayVisitReset_actions_length_le_one (layout : ReplayVisitLayout k)
+    (cfg : AuxPDA.Cfg k Bool Bool _ input) :
+    ((replayVisitReset layout).actions cfg).length ≤ 1 := by
+  apply Dispatch.actions_length_le_one
+  intro packed
+  exact ofDeterministic_actions_length_le_one _
+
+open MultiTapeTM in
+/-- A successful visit whose scratch words still occupy their allocated intervals can restore
+the full entry invariant. In the OR case the guess interval is recovered by removing its packed
+prefix, and in every case the seed and accumulated weight are retained. -/
+theorem replayVisitReset_ready {State : Type} (layout : ReplayVisitLayout k)
+    (cfg : AuxPDA.Cfg k Bool Bool State input) (pending : List (Fin N)) (weight : ReplayWeightState)
+    (live : ReplayLiveRegisters layout cfg pending weight)
+    (parent : Option (List Bool))
+    (hmode : Dispatch.selected (replayVisitWasOr layout) cfg = parent.isSome)
+    (guess : List Bool) (hglen : guess.length = N.size)
+    (hguess : cfg.tapes.workTapes layout.gate.guess = match parent with
+      | none => tapeOfList guess
+      | some word => fun z => tapeOfList (frame word ++ guess) (z + (frame word).length))
+    (hguessPos : cfg.tapes.workTapePos layout.gate.guess = match parent with
+      | none => 0
+      | some word => -(frame word).length)
+    (words : Fin k → List Bool) (offsets : Fin k → ℕ)
+    (ht : ∀ i ∈ layout.scratch, cfg.tapes.workTapes i =
+      fun z => tapeOfList (words i) (z - layout.origin i))
+    (hh : ∀ i ∈ layout.scratch, cfg.tapes.workTapePos i = (offsets i : ℤ) + layout.origin i)
+    (hb : ∀ i ∈ layout.scratch, offsets i ≤ (words i).length) :
+    let machine := replayVisitReset layout
+    let cost := parent.elim 1 (fun word => 2 * word.length + 1) +
+      ((layout.scratch.map fun i => offsets i + 2 + 3 * ((words i).length + 1)).sum + 1)
+    machine.HaltsWithin (cost + 1) (Sequential.start machine cfg) ∧
+      ∃ trace out, machine.runBranch (Sequential.start machine cfg) trace = some out ∧
+        out.Halted ∧ ReplayVisitReady layout out pending weight := by
+  let tapes := layout.gate
+  let cores := [tapes.frame, tapes.guess, tapes.status, layout.weight]
+  have hg : tapes.guess ∉ layout.scratch :=
+    layout.scratch_separate _ (List.mem_cons_of_mem _ List.mem_cons_self)
+  have hpacked (word : List Bool) (he : parent = some word) :
+      cfg.tapes.workTapes tapes.guess =
+        (fun z => tapeOfList (frame word ++ guess) (z + (frame word).length)) ∧
+      cfg.tapes.workTapePos tapes.guess = -(frame word).length := by
+    subst parent
+    exact ⟨hguess, hguessPos⟩
+  obtain ⟨hclock, trace, hrun, _⟩ := restoreGateScratch_runBranch tapes layout.scratch
+    layout.scratch_nodup hg cfg parent guess words layout.origin offsets hpacked ht hh hb
+  let data := restoredGateScratch tapes layout.scratch layout.origin parent.isSome guess cfg.tapes
+  have hkeep (i : Fin k) (hi : i ∈ cores) (hne : i ≠ tapes.guess) :
+      data.workTapes i = cfg.tapes.workTapes i ∧ data.workTapePos i = cfg.tapes.workTapePos i := by
+    simp [data, restoredGateScratch, Cfg.withState, layout.scratch_separate i hi, hne]
+  have hn : cores.Nodup := layout.registers_nodup
+  have hfg : tapes.frame ≠ tapes.guess := fun he =>
+    (List.nodup_cons.mp hn).1 (he ▸ List.mem_cons_self)
+  have hgs := (List.nodup_cons.mp (List.nodup_cons.mp hn).2).1
+  have hsg : tapes.status ≠ tapes.guess := fun he => hgs (he ▸ List.mem_cons_self)
+  have hwg : layout.weight ≠ tapes.guess := fun he =>
+    hgs (he ▸ List.mem_cons_of_mem _ List.mem_cons_self)
+  have hframe := hkeep tapes.frame (by simp [cores]) hfg
+  have hstatus := hkeep tapes.status (by simp [cores]) hsg
+  have hweight := hkeep layout.weight (by simp [cores]) hwg
+  let phase := restoreGateScratch tapes layout.scratch
+  let select := replayVisitWasOr layout
+  let cost := parent.elim 1 (fun word => 2 * word.length + 1) +
+    ((layout.scratch.map fun i => offsets i + 2 + 3 * ((words i).length + 1)).sum + 1)
+  have hc : (phase (Dispatch.selected select cfg)).HaltsWithin cost
+      (Dispatch.start phase (Dispatch.selected select cfg) cfg) := by
+    rw [show Dispatch.selected select cfg = parent.isSome from hmode]
+    exact hclock
+  have hclock' := Dispatch.haltsWithin_entry phase select cfg cost hc
+  have hr : (replayVisitReset layout).runBranch
+      (Sequential.start (replayVisitReset layout) cfg) (0 :: trace) =
+      some (Dispatch.embed parent.isSome ⟨data.withState none, cfg.stack⟩) := by
+    change (dispatch phase (replayVisitWasOr layout)).runBranch
+      (Dispatch.entry _ cfg) (0 :: trace) = _
+    rw [Dispatch.runBranch_entry, hmode]
+    have hs : (phase parent.isSome).runBranch (Dispatch.start phase parent.isSome cfg) trace =
+        some ⟨data.withState none, cfg.stack⟩ := hrun
+    rw [hs]
+    rfl
+  refine ⟨hclock', 0 :: trace, _, hr, rfl,
+    ⟨⟨live.stack_eq, ?_, live.input_pos, live.output_nil, ?_, hframe.2.trans live.frame_pos,
+      hweight.1.trans live.weight_word, hweight.2.trans live.weight_pos⟩,
+      ⟨guess, hglen, ?_⟩, ?_, ?_, ?_⟩⟩
+  · change data.workTapes tapes.status (data.workTapePos tapes.status) = some true
+    rw [hstatus.1, hstatus.2]
+    exact live.success
+  · obtain ⟨word, hw, htape⟩ := live.frame_word
+    exact ⟨word, hw, hframe.1.trans htape⟩
+  · change data.workTapes tapes.guess = tapeOfList guess
+    cases parent with
+    | none => simpa [data, restoredGateScratch, Cfg.withState, tapes, hg] using hguess
+    | some _ => simp [data, restoredGateScratch, Cfg.withState, hg]
+  · change data.workTapePos tapes.guess = 0
+    cases parent with
+    | none => simpa [data, restoredGateScratch, Cfg.withState, tapes, hg] using hguessPos
+    | some _ => simp [data, restoredGateScratch, Cfg.withState, hg]
+  · intro i hi
+    change data.workTapes i = _
+    simp [data, restoredGateScratch, Cfg.withState, hi]
+  · intro i hi
+    change data.workTapePos i = _
+    simp [data, restoredGateScratch, Cfg.withState, hi]
+
+/-- One visit of the repeated controller. It pops the current gate, advances its weight
+register, inspects the gate and runs its transfer, then cleans the scratch tapes. -/
+noncomputable def nativeReplayVisit {Weight Inspect Check : Type} (layout : ReplayVisitLayout k)
+    (weight : CountingAuxPDA k Bool Bool Weight) (inspect : CountingAuxPDA k Bool Bool Inspect)
+    (check : CountingAuxPDA k Bool Bool Check) :=
+  (gateVisit layout.gate (weight.seq inspect) check).seq (replayVisitReset layout)
+
+/-- A bounded reset of the tapes left by each gate branch extends the same branch with a unique
+suffix. Hence including the reset in the visit adds to the clock and preserves its exact
+completed-branch multiplicity. -/
+theorem nativeReplayVisit_branches {Weight Inspect Check : Type} (layout : ReplayVisitLayout k)
+    (weight : CountingAuxPDA k Bool Bool Weight) (inspect : CountingAuxPDA k Bool Bool Inspect)
+    (check : CountingAuxPDA k Bool Bool Check)
+    (cfg : AuxPDA.Cfg k Bool Bool (GateVisitState (Weight ⊕ Inspect) Check) input)
+    {fuel bound : ℕ} :
+    let visit := gateVisit layout.gate (weight.seq inspect) check
+    let reset := replayVisitReset layout
+    let entry := Sequential.left reset cfg
+    visit.HaltsWithin fuel cfg →
+    (∀ before mid, visit.runBranch cfg before = some mid → mid.Halted →
+      reset.HaltsWithin bound (Sequential.start reset mid)) →
+    (nativeReplayVisit layout weight inspect check).HaltsWithin (fuel + bound) entry ∧
+      ∃ correspondence : ↥(visit.branches fuel cfg) ≃
+          ↥((nativeReplayVisit layout weight inspect check).branches (fuel + bound) entry),
+        ∀ before, ∃ mid after final,
+          visit.runBranch cfg before.val = some mid ∧ mid.Halted ∧
+          reset.runBranch (Sequential.start reset mid) after = some final ∧ final.Halted ∧
+          (correspondence before).val = before.val ++ after := by
+  intro visit reset entry hvisit hreset
+  exact ⟨Sequential.haltsWithin_left visit reset hvisit hreset,
+    Sequential.branches_equiv_of_deterministic_second visit reset cfg hvisit
+      (replayVisitReset_actions_length_le_one layout) hreset⟩
 
 /-- Continue depth-first replay while the pending stack is nonempty and the status tape
 still records success. Rejection stops the loop even when frames remain on the stack. -/

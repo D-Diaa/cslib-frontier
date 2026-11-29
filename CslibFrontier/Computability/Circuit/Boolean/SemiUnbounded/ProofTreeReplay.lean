@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded
-public import CslibFrontier.Foundations.Data.BitString.List.Binary
+public import CslibFrontier.Foundations.Data.BitString.List.FinWord
 import Mathlib.Data.Nat.Size
 import CslibFrontier.Foundations.Data.Nat.Log
 
@@ -140,6 +140,26 @@ theorem pendingVisitBound_lt_of_replayGate [DecidableRel C.orChild]
         have := hpos g
         omega
       · simp [replayGate, hk, hc] at h
+
+/-- A successful visit uses at least one unit of the remaining visit budget. If each visit
+costs at most `bound`, the running total plus the budget for pending gates cannot increase. -/
+theorem replayWeightPotential_le_of_replayGate [DecidableRel C.orChild]
+    {g : G} {pending next : List G} {choice : Option G}
+    (hvisit : replayGate (C.kind g) (fun c => decide (C.orChild g c)) choice pending = some next)
+    (total weight bound : ℕ) (hweight : weight ≤ bound) :
+    total + weight + C.pendingVisitBound next * bound ≤
+      total + C.pendingVisitBound (g :: pending) * bound := by
+  have hcost := Nat.mul_le_mul_right bound
+    (Nat.succ_le_of_lt (C.pendingVisitBound_lt_of_replayGate hvisit))
+  calc
+    total + weight + C.pendingVisitBound next * bound ≤
+        total + bound + C.pendingVisitBound next * bound :=
+      Nat.add_le_add_right (Nat.add_le_add_left hweight total) _
+    _ = total + (C.pendingVisitBound next + 1) * bound := by
+      rw [Nat.add_mul, Nat.one_mul]
+      omega
+    _ ≤ total + C.pendingVisitBound (g :: pending) * bound :=
+      Nat.add_le_add_left hcost total
 
 /-- Logarithmic AND-depth bounds a single root's visit budget by a polynomial
 in the size parameter. -/
