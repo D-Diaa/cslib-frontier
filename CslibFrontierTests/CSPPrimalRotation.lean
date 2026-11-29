@@ -101,6 +101,15 @@ example : ¬ SameComponent (polygonGraph disconnected) 0 1 := by
   rw [← componentBool_eq_true_iff (by decide)]
   decide
 
+-- The two unary face walks admit a connected witness on exactly the two variables.
+example : ∃ (G : Graph) (D : Graph.PolygonalDrawing G) (hD : D.IsEmbedding),
+    G.vertices = [0, 1] ∧ G.induced.Connected ∧
+      Nonempty (ScopeFaceWalks disconnected hD.rotation) := by
+  have h := (admitsScopeFaceDrawing_iff_ordered_incidence disconnected).mpr
+    ⟨disconnectedRotation, (verifyEuler_eq_true_iff (by decide)).mp (by decide), disconnected_order⟩
+  obtain ⟨G, D, hD, hV, hconn, _, hfaces⟩ := h.exists_connected_on_distinctVars (by decide)
+  exact ⟨G, D, hD, hV, hconn, hfaces⟩
+
 private abbrev emptyBody : CSP Unit ℕ := []
 private noncomputable def emptyRotation : Graph.RotationSystem (incidenceGraph emptyBody) :=
   decode _ ⟨[]⟩ (by decide)
