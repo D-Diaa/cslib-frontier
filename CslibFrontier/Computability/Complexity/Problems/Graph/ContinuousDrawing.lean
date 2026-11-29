@@ -14,12 +14,12 @@ public import Mathlib.Topology.Path
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Certificate
 import CslibFrontier.Foundations.Geometry.Polygonal.CircleGaps
 import CslibFrontier.Foundations.Geometry.Polygonal.SampledRoute
+import CslibFrontier.Foundations.Topology.FirstContact
 import Mathlib.Analysis.Convex.PathConnected
 import Mathlib.Analysis.Convex.StrictConvexSpace
 import Mathlib.Analysis.InnerProductSpace.Convex
 import Mathlib.Analysis.Normed.Affine.AddTorsor
 import Mathlib.Topology.Order.Compact
-import Mathlib.Topology.Order.IntermediateValue
 import Mathlib.Topology.Subpath
 
 /-!
@@ -103,24 +103,10 @@ structure DiskCuts where
   outside : ∀ e t, t ∈ Ioo (start e) (finish e) → ∀ v ∈ G.vertices,
     (D.route e).extend t ∉ Metric.closedBall (D.vertex v) (radius v)
 
-private theorem exists_last_level_before {f : ℝ → ℝ} (hf : Continuous f) {a b r : ℝ}
-    (hab : a ≤ b) (ha : f a ≤ r) (hb : r < f b) :
-    ∃ t ∈ Ico a b, f t = r ∧ ∀ u ∈ Ioc t b, r < f u := by
-  let sublevel := Icc a b ∩ f ⁻¹' Iic r
-  have hc : IsCompact sublevel := isCompact_Icc.inter_right (isClosed_Iic.preimage hf)
-  obtain ⟨t, ⟨⟨hta, htb⟩, ht⟩, greatest⟩ := hc.exists_isGreatest ⟨a, ⟨le_rfl, hab⟩, ha⟩
-  have hbefore : t < b := htb.lt_of_ne (fun he => hb.not_ge (he ▸ ht))
-  have hafter (u : ℝ) (hu : u ∈ Ioc t b) : r < f u := by
-    exact lt_of_not_ge (fun he => hu.1.not_ge (greatest ⟨⟨hta.trans hu.1.le, hu.2⟩, he⟩))
-  refine ⟨t, ⟨hta, hbefore⟩, le_antisymm ht (le_of_not_gt fun hlt => ?_), hafter⟩
-  obtain ⟨u, hu, he⟩ := intermediate_value_Icc htb hf.continuousOn ⟨hlt.le, hb.le⟩
-  have hut : t < u := hu.1.lt_of_ne (fun h => hlt.ne (h.symm ▸ he))
-  exact (hafter u ⟨hut, hu.2⟩).ne he.symm
-
 private theorem exists_first_level_after {f : ℝ → ℝ} (hf : Continuous f) {a b r : ℝ}
     (hab : a ≤ b) (ha : r < f a) (hb : f b ≤ r) :
     ∃ t ∈ Ioc a b, f t = r ∧ ∀ u ∈ Ico a t, r < f u := by
-  obtain ⟨t, ht, he, hafter⟩ := exists_last_level_before (hf.comp continuous_neg)
+  obtain ⟨t, ht, he, hafter⟩ := (hf.comp continuous_neg).exists_last_level_before
     (neg_le_neg hab) (by simpa using hb) (by simpa using ha)
   exact ⟨-t, ⟨by linarith [ht.2], by linarith [ht.1]⟩, by simpa using he, fun u hu => by
     simpa using hafter (-u) ⟨by linarith [hu.2], neg_le_neg hu.1⟩⟩
@@ -262,8 +248,8 @@ theorem IsEmbedding.exists_diskCuts_within {D : ContinuousDrawing G} (h : D.IsEm
   have hstart (e : Fin G.edges.length) : ∃ s ∈ Ioo 0 (δ e),
       dist ((D.route e).extend s) (D.vertex (first e)) = radius (first e) ∧
       ∀ t ∈ Ioc s (δ e), radius (first e) < dist ((D.route e).extend t) (D.vertex (first e)) := by
-    obtain ⟨s, hs, he, hout⟩ := exists_last_level_before
-      ((D.route e).continuous_extend.dist continuous_const) (hδlow e).le
+    obtain ⟨s, hs, he, hout⟩ :=
+      ((D.route e).continuous_extend.dist continuous_const).exists_last_level_before (hδlow e).le
       (by simpa only [Path.extend_zero, first, dist_self] using (hpos _ (hfirst e)).le)
       (hmiddle e _ ⟨le_rfl, by linarith [hδhigh e]⟩ _ (hfirst e))
     refine ⟨s, ⟨hs.1.lt_of_ne ?_, hs.2⟩, he, hout⟩
@@ -713,7 +699,7 @@ theorem DiskCuts.exists_last_contact_with_access_ray {D : ContinuousDrawing G} (
   have hr := cuts.radius_pos v hv
   have hf₀ : f 0 = 0 := by simp [f]
   have hf₁ : f 1 = dist x (D.vertex v) := by simp [f]
-  obtain ⟨t, ht, he, hafter⟩ := exists_last_level_before hf zero_le_one
+  obtain ⟨t, ht, he, hafter⟩ := hf.exists_last_level_before zero_le_one
     (hf₀.symm ▸ hr.le) (hf₁.symm ▸ hx)
   let u : unitInterval := ⟨t, ht.1, ht.2.le⟩
   have hu : dist (p u) (D.vertex v) = cuts.radius v := by
