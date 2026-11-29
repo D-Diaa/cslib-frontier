@@ -144,7 +144,7 @@ example :
   have hz : dipoleRotation.NumericalGenusZero :=
     (Graph.RotationCertificate.verifyEuler_eq_true_iff (by decide :
       Graph.RotationCertificate.verifyRotation dipole dipoleTable = true)).mp (by decide)
-  obtain ⟨K, t, lift, u, _, ht, _, _, _, _, _, _, hf, hb⟩ :=
+  obtain ⟨K, t, lift, u, _, ht, _, _, _, _, _, _, _, hf, hb⟩ :=
     exists_numericalGenusZero_glueMarkerList (fun _ : Fin 3 => dipole)
       (fun _ => dipoleRotation) (fun _ => (0, false)) (fun _ => by decide)
       (fun _ => hz) (fun _ => by decide) 0 [1, 2] (by decide)

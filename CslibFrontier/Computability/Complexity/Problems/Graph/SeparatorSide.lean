@@ -370,6 +370,77 @@ theorem disjoint_separatorPieceEdges {G : Graph} {u : ℕ} (v : {w : ℕ // w �
   obtain ⟨_, _, huniq⟩ := existsUnique_separatorPiece_of_edge v hG e
   exact hne ((huniq p ⟨hp, hep⟩).trans (huniq q ⟨hq, heq⟩).symm)
 
+/-- Two separator pieces that meet at a nonterminal dart vertex are the same piece. -/
+theorem separatorPiece_eq_of_common_interior {G : Graph} {u : ℕ}
+    (v : {w : ℕ // w ≠ u}) {p q : G.SeparatorPiece u v}
+    (hp : p ∈ G.separatorPieces u v) (hq : q ∈ G.separatorPieces u v)
+    {d e : Dart G} (hd : d.1 ∈ G.separatorPieceEdges u v p)
+    (he : e.1 ∈ G.separatorPieceEdges u v q)
+    (hv : d.vertex = e.vertex) (hu : d.vertex ≠ u) (hneq : d.vertex ≠ v.val) : p = q := by
+  let K := (G.toSimpleGraph.induce {w | w ≠ u}).induce {w | w ≠ v}
+  let x : {w : {w : ℕ // w ≠ u} // w ≠ v} :=
+    ⟨⟨d.vertex, hu⟩, fun h => hneq (congrArg Subtype.val h)⟩
+  have component {p : G.SeparatorPiece u v} (hp : p ∈ G.separatorPieces u v)
+      (f : Dart G) (hf : f.1 ∈ G.separatorPieceEdges u v p)
+      (h : f.vertex = d.vertex) : p = .inl (K.connectedComponentMk x) := by
+    rcases p with C | i
+    · have hm : f.vertex ∈ G.separatorComponentVertices u v C :=
+        (((G.mem_separatorSideEdges u v.val _ f.1).mp hf).2 f.2).resolve_right
+          (fun ht => ht.elim (fun hf' => hu (h.symm.trans hf'))
+            (fun hf' => hneq (h.symm.trans hf')))
+      obtain ⟨_, ⟨y, hy, rfl⟩, heq⟩ := ((mem_separatorComponentVertices v C _).mp hm).2
+      have hyx : y = x := Subtype.ext (Subtype.ext (heq.trans h))
+      exact congrArg Sum.inl ((C.mem_supp_iff x).mp (hyx ▸ hy)).symm
+    · have hi : f.1 = i := Finset.mem_singleton.mp hf
+      have ht := (G.mem_separatorPieces_edge u v i).mp hp f.2
+      rw [← hi] at ht
+      exact (ht.elim (fun ht => hu (h.symm.trans ht)) (fun ht => hneq (h.symm.trans ht))).elim
+  exact (component hp d hd rfl).trans (component hq e he hv.symm).symm
+
+/-- Read an original dart from the enumerated piece containing its indexed edge.
+The inverse records that unique piece and keeps the original end tag. -/
+@[expose] noncomputable def separatorPieceDartEquiv (G : Graph) (u : ℕ) (v : {w : ℕ // w ≠ u})
+    (hG : ∀ w ∈ G.incidenceVertices, w ∈ G.vertices) :
+    (Σ p : ↥(G.separatorPieces u v), {d : Dart G // d.1 ∈ G.separatorPieceEdges u v p.val}) ≃
+      Dart G :=
+  Equiv.ofBijective (fun x => x.2.val) ⟨by
+    rintro ⟨p, d, hd⟩ ⟨q, e, he⟩ h
+    change d = e at h
+    subst e
+    obtain ⟨_, _, unique⟩ := existsUnique_separatorPiece_of_edge v hG d.1
+    have hpq : p = q := Subtype.ext ((unique p.val ⟨p.property, hd⟩).trans
+      (unique q.val ⟨q.property, he⟩).symm)
+    subst q
+    rfl, by
+    intro d
+    obtain ⟨p, ⟨hp, hd⟩, _⟩ := existsUnique_separatorPiece_of_edge v hG d.1
+    exact ⟨⟨⟨p, hp⟩, ⟨d, hd⟩⟩, rfl⟩⟩
+
+/-- At a nonterminal vertex, the piece tag and local label describe the entire
+original vertex fiber. At a terminal, all pieces use the same label. -/
+theorem separatorPieceDartEquiv_vertex_eq_iff (G : Graph) (u : ℕ) (v : {w : ℕ // w ≠ u})
+    (hG : ∀ w ∈ G.incidenceVertices, w ∈ G.vertices)
+    (x y : Σ p : ↥(G.separatorPieces u v), {d : Dart G // d.1 ∈ G.separatorPieceEdges u v p.val}) :
+    let e := G.separatorPieceDartEquiv u v hG
+    (e x).vertex = (e y).vertex ↔
+      ((e x).vertex = u ∧ (e y).vertex = u) ∨
+        ((e x).vertex = v.val ∧ (e y).vertex = v.val) ∨
+        (x.1, (e x).vertex) = (y.1, (e y).vertex) := by
+  intro e
+  constructor
+  · intro hv
+    by_cases hu : (e x).vertex = u
+    · exact Or.inl ⟨hu, hv.symm.trans hu⟩
+    by_cases hV : (e x).vertex = v.val
+    · exact Or.inr (Or.inl ⟨hV, hv.symm.trans hV⟩)
+    · exact Or.inr (Or.inr (Prod.ext (Subtype.ext
+        (separatorPiece_eq_of_common_interior v x.1.property y.1.property
+          x.2.property y.2.property hv hu hV)) hv))
+  · rintro (⟨hx, hy⟩ | ⟨hx, hy⟩ | h)
+    · exact hx.trans hy.symm
+    · exact hx.trans hy.symm
+    · exact congrArg Prod.snd h
+
 /-- In a loopless 2-connected graph, each enumerated piece has an outgoing representative
 at each terminal. The representatives enter the component or are the two ends of the edge. -/
 theorem exists_darts_separatorPiece {G : Graph} {u : ℕ} (v : {w : ℕ // w ≠ u})

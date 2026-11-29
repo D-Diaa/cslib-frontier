@@ -3677,6 +3677,7 @@ public import CslibFrontier.Foundations.Combinatorics.AffineDisperser.Explicit
 public import CslibFrontier.Computability.Automata.MPDA.WellNested
 public import CslibFrontier.Computability.Circuit.Boolean.PopulationCount.PolyTime
 public import CslibFrontier.Logics.Propositional.Parity
+public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.SeparatorJoin
 public import CslibFrontier.MachineLearning.UniformLearning.CIKK.Complexity
 public import CslibFrontier.Probability.HashFamily.MatrixKernel
 public import CslibFrontier.Computability.Complexity.Classes.IP.TQBF.Words
