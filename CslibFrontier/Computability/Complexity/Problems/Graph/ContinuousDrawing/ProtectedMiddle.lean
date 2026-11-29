@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDr
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Certificate
 import CslibFrontier.Foundations.Geometry.Polygonal.AttachmentParameters
 import CslibFrontier.Foundations.Geometry.Polygonal.SimpleReplacement
+public import Mathlib.Topology.MetricSpace.Thickening
 import Mathlib.Analysis.Convex.Basic
 import Mathlib.Analysis.Convex.PathConnected
 
@@ -240,6 +241,59 @@ theorem DiskCuts.middlePath_injective (cuts : D.DiskCuts) (h : D.IsEmbedding)
     · have hne : ((e, false) : G.Dart) ≠ (e, true) := by simp
       exact (Set.disjoint_left.mp (outerSegments_disjoint cuts h hG hne) hw hr).elim
     · exact (cuts.eq_contact_of_mem_trimmed_radialSegment h hG hw (outer_subset_radial cuts _ hr)).2
+
+/-- A uniform open thickening of the middle path misses every other edge and all
+declared vertices. Only the two radial segments of the indexed edge may meet it. -/
+theorem DiskCuts.exists_thickening_middlePath (cuts : D.DiskCuts) (h : D.IsEmbedding)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) (e : Fin G.edges.length) :
+    ∃ ε > 0, let U := Metric.thickening ε (range (cuts.middlePath e))
+      (∀ v ∈ G.vertices, D.vertex v ∉ U) ∧
+      (∀ f, f ≠ e → Disjoint U (cuts.trimmed f)) ∧
+      (∀ d : G.Dart, d.1 ≠ e → Disjoint U (cuts.radialSegment d)) := by
+  let V := D.vertex '' {v | v ∈ G.vertices}
+  let M := ⋃ f : {f : Fin G.edges.length // f ≠ e}, cuts.trimmed f
+  let R := ⋃ d : {d : G.Dart // d.1 ≠ e}, cuts.radialSegment d
+  have hclosed : IsClosed ((V ∪ M) ∪ R) :=
+    (((G.vertices.finite_toSet.image D.vertex).isCompact.union
+      (isCompact_iUnion fun f : {f : Fin G.edges.length // f ≠ e} =>
+        cuts.isCompact_trimmed f)).union
+      (isCompact_iUnion fun d : {d : G.Dart // d.1 ≠ e} => cuts.isCompact_radialSegment d)).isClosed
+  have havoid : Disjoint (range (cuts.middlePath e)) ((V ∪ M) ∪ R) := by
+    apply Set.disjoint_left.mpr
+    intro z hz hbad
+    have radial {d : G.Dart} (hd : d.1 = e)
+        (hseg : z ∈ segment ℝ (cuts.innerContact d) (cuts.contact d)) : False := by
+      have hrad := outer_subset_radial cuts d hseg
+      rcases hbad with (hv | hm) | hr
+      · obtain ⟨v, hv, rfl⟩ := hv
+        exact outer_avoids_quarter_disk cuts hG d v hv hseg
+          (Metric.mem_ball_self (by linarith [cuts.radius_pos v hv]))
+      · obtain ⟨f, hf⟩ := mem_iUnion.mp hm
+        have he := (cuts.eq_contact_of_mem_trimmed_radialSegment h hG hf hrad).1
+        exact f.property (he.symm.trans hd)
+      · obtain ⟨f, hf⟩ := mem_iUnion.mp hr
+        have hne : (f : G.Dart) ≠ d := fun he => f.property (congrArg Prod.fst he |>.trans hd)
+        have he := (cuts.eq_vertex_of_mem_radialSegments h hG hne hf hrad)
+        exact outer_ne_vertex cuts d (vertex_mem hG d) hseg (he.2.trans (congrArg D.vertex he.1))
+    rw [cuts.range_middlePath] at hz
+    rcases hz with (ha | ht) | hb
+    · exact radial (d := (e, false)) rfl ha
+    · rcases hbad with (hv | hm) | hr
+      · obtain ⟨v, hv, rfl⟩ := hv
+        obtain ⟨t, ht, he⟩ := ht
+        exact h.vertex_contacts e t
+          ⟨(cuts.start_mem e).1.trans_le ht.1, ht.2.trans_lt (cuts.finish_mem e).2⟩ v hv he
+      · obtain ⟨f, hf⟩ := mem_iUnion.mp hm
+        exact Set.disjoint_left.mp (cuts.trimmed_disjoint h f.property) hf ht
+      · obtain ⟨d, hd⟩ := mem_iUnion.mp hr
+        exact d.property (cuts.eq_contact_of_mem_trimmed_radialSegment h hG ht hd).1
+    · exact radial (d := (e, true)) rfl hb
+  obtain ⟨ε, hε, hsep⟩ := havoid.exists_thickenings
+    (isCompact_range (cuts.middlePath e).continuous) hclosed
+  have hsep := hsep.mono_right (Metric.self_subset_thickening hε _)
+  exact ⟨ε, hε, fun v hv hz => Set.disjoint_left.mp hsep hz (Or.inl (Or.inl ⟨v, hv, rfl⟩)),
+    fun f hf => hsep.mono_right (fun _ hz => Or.inl (Or.inr (mem_iUnion.mpr ⟨⟨f, hf⟩, hz⟩))),
+    fun d hd => hsep.mono_right (fun _ hz => Or.inr (mem_iUnion.mpr ⟨⟨d, hd⟩, hz⟩))⟩
 
 private noncomputable def extendMiddle (cuts : D.DiskCuts) (p : Fin G.edges.length → Route)
     (e : Fin G.edges.length) : Route :=

@@ -485,7 +485,8 @@ theorem DiskCuts.eq_contact_of_mem_trimmed_radialSegment {D : ContinuousDrawing 
     exact cuts.contact_ne_vertex k (vertex_mem hG k) hvertex
   exact ⟨he ▸ hk, congrArg cuts.contact he⟩
 
-private theorem DiskCuts.isCompact_radialSegment {D : ContinuousDrawing G} (cuts : D.DiskCuts)
+/-- A radial segment is compact. -/
+theorem DiskCuts.isCompact_radialSegment {D : ContinuousDrawing G} (cuts : D.DiskCuts)
     (d : G.Dart) : IsCompact (cuts.radialSegment d) := by
   unfold radialSegment
   rw [segment_eq_image_lineMap]

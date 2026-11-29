@@ -7,6 +7,7 @@ Authors: Erik Demaine
 -- upstream: candidate
 
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.FaceSamples
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.ProtectedMiddle
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Star
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalSupport
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.IntervalOrder
@@ -383,6 +384,21 @@ example : ∃ P : twoEdges.PolygonalDrawing, P.IsEmbedding ∧ P.vertex = drawin
   obtain ⟨P, hP, hv, hdisj⟩ := drawing_embedding.exists_polygonal_embedding_avoiding hdecl hK havoid
   rw [← P.toContinuousDrawing_support] at hdisj
   exact ⟨P, hP, hv, p, fun t ht => Set.disjoint_left.mp hdisj ht (mem_range_self t)⟩
+
+-- The middle neighborhood reaches its own inner contact without touching the next edge.
+example :
+    let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
+    let d : twoEdges.Dart := (⟨1, by decide⟩, false)
+    ∃ (cuts : drawing.DiskCuts) (ε : ℝ), 0 < ε ∧
+      let U := Metric.thickening ε (range (cuts.middlePath e))
+      cuts.innerContact (e, true) ∈ U ∧ Disjoint U (cuts.radialSegment d) := by
+  let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
+  let d : twoEdges.Dart := (⟨1, by decide⟩, false)
+  have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
+  obtain ⟨cuts⟩ := drawing_embedding.exists_diskCuts hdecl
+  obtain ⟨ε, hε, _, _, hradial⟩ := cuts.exists_thickening_middlePath drawing_embedding hdecl e
+  exact ⟨cuts, ε, hε, Metric.self_subset_thickening hε _ ⟨1, (cuts.middlePath e).target⟩,
+    hradial d (by decide)⟩
 
 -- The corner at the shared vertex of the two edges has both boundary sides.
 example :
