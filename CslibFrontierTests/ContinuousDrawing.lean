@@ -9,7 +9,9 @@ Authors: Erik Demaine, OpenAI
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.AccessSectors
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.FromPolygonal
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.Polygonal
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorSamples
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.VertexSectors
+import CslibFrontier.Foundations.Geometry.Polygonal.CircleGaps
 import CslibFrontier.Foundations.Geometry.Polygonal.Segment
 import CslibFrontier.Foundations.Geometry.Polygonal.SimpleReplacement
 import Mathlib.Analysis.SpecialFunctions.Complex.CircleMap
@@ -136,7 +138,10 @@ example :
     let b : twoEdges.Dart := (⟨0, by decide⟩, false)
     ∃ (cuts : drawing.DiskCuts) (r : Graph.RotationSystem twoEdges) (θ : Real.Angle),
       r.faceNext b.reverse = b ∧ cuts.InVertexSector r b θ ∧
-      ∃! d : twoEdges.Dart, d.vertex = b.vertex ∧ cuts.InVertexSector r d θ := by
+      (∃! d : twoEdges.Dart, d.vertex = b.vertex ∧ cuts.InVertexSector r d θ) ∧
+      ∃ w ∈ Metric.ball (drawing.vertex b.vertex) (cuts.radius b.vertex) \ cuts.support,
+        JoinedIn cuts.supportᶜ
+          (circlePoint (drawing.vertex b.vertex) (cuts.radius b.vertex / 2) θ.toReal) w := by
   let b : twoEdges.Dart := (⟨0, by decide⟩, false)
   have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
   obtain ⟨cuts⟩ := drawing_embedding.exists_diskCuts hdecl
@@ -149,9 +154,21 @@ example :
   have hturn := (cuts.faceNext_eq_and_inVertexSector_iff hclock (θ := θ) hvertex).mpr (by
     rw [Graph.Dart.reverse_reverse, ite_eq_left rfl]
     exact ⟨hleaf, hθ⟩)
+  have hv : b.vertex ∈ twoEdges.vertices := by decide
+  have hr := cuts.radius_pos _ hv
+  obtain ⟨w, hw, _, hjoin⟩ :=
+    cuts.exists_vertex_sector_sample drawing_embedding hdecl hclock b hr le_rfl
+  let x := circlePoint (drawing.vertex b.vertex) (cuts.radius b.vertex / 2) θ.toReal
+  have hhalf : 0 < cuts.radius b.vertex / 2 := half_pos hr
+  have hx : dist x (drawing.vertex b.vertex) ∈ Ioo 0 (cuts.radius b.vertex) := by
+    rw [Metric.mem_sphere.mp (circlePoint_mem_sphere _ hhalf.le _)]
+    exact ⟨hhalf, half_lt_self hr⟩
+  have hxSector : cuts.InVertexSector r b ((x - drawing.vertex b.vertex).arg : Real.Angle) := by
+    rw [arg_circlePoint_sub _ hhalf, Real.Angle.coe_toReal]
+    exact hturn.2
   exact ⟨cuts, r, θ, hturn.1, hturn.2,
     cuts.existsUnique_vertexSector drawing_embedding hclock b (fun c hc => by
-      simpa only [hleaf c hc] using hθ)⟩
+      simpa only [hleaf c hc] using hθ), w, hw, hjoin x hx hxSector⟩
 
 -- Adjacent edges take different time windows and every disk avoids its prescribed point.
 example :
