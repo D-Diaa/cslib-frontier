@@ -97,6 +97,23 @@ private theorem inner_mem_iff (cuts : D.DiskCuts) (d : G.Dart) {z : ℂ} :
     AffineMap.lineMap_apply_zero]
   rfl
 
+/-- The radial segment splits at the inner contact into the protected tail and
+the straight outer part. -/
+theorem DiskCuts.radialSegment_eq_union_inner_outer (cuts : D.DiskCuts) (d : G.Dart) :
+    cuts.radialSegment d =
+      cuts.innerSegment d ∪ segment ℝ (cuts.innerContact d) (cuts.contact d) := by
+  apply Subset.antisymm
+  · intro z hz
+    change z ∈ segment ℝ (D.vertex d.vertex) (cuts.contact d) at hz
+    rw [segment_eq_image_lineMap] at hz
+    obtain ⟨t, ht, rfl⟩ := hz
+    rcases le_total t (1 / 4) with h | h
+    · exact .inl ((inner_mem_iff cuts d).mpr ⟨t, ⟨ht.1, h⟩, rfl⟩)
+    · exact .inr ((outer_mem_iff cuts d).mpr ⟨t, ⟨h, ht.2⟩, rfl⟩)
+  · rintro z (hz | hz)
+    · exact cuts.innerSegment_subset_radialSegment d hz
+    · exact outer_subset_radial cuts d hz
+
 /-- A radial segment agrees with its protected inner part inside the open
 quarter-radius disk of its vertex. -/
 theorem DiskCuts.mem_innerSegment_of_mem_radialSegment (cuts : D.DiskCuts) (d : G.Dart)

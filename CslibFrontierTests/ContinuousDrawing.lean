@@ -6,6 +6,7 @@ Authors: Erik Demaine
 
 -- upstream: candidate
 
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.GridBoundary
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.FaceSamples
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.ProtectedMiddle
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Star
@@ -414,6 +415,25 @@ example :
     cuts.exists_thickening_middlePath drawing_embedding hdecl e
   exact ⟨cuts, ε, hε, Metric.self_subset_thickening hε _ ⟨1, (cuts.middlePath e).target⟩,
     hradial d (by decide), hpath, hjoin⟩
+
+-- A fine grid around the first edge misses the adjacent edge and preserves an exterior join.
+example :
+    let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
+    ∃ (cuts : drawing.DiskCuts) (g : Cslib.Orthogonal.SquareGrid)
+      (cells : Finset Cslib.Orthogonal.Point),
+      Disjoint (g.boundarySupport cells) (range (cuts.middlePath e)) ∧
+      g.boundarySupport cells ∩ cuts.support ⊆
+        cuts.innerSegment (e, false) ∪ cuts.innerSegment (e, true) ∧
+      JoinedIn (g.boundarySupport cells)ᶜ
+        (drawing.vertex (twoEdges.edgeEndpoint e false))
+        (drawing.vertex (twoEdges.edgeEndpoint e true)) := by
+  let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
+  have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
+  obtain ⟨cuts⟩ := drawing_embedding.exists_diskCuts hdecl
+  obtain ⟨δ, hδ, hgrid⟩ := cuts.exists_mesh_bound_for_middlePath_boundary drawing_embedding hdecl e
+  let g : Cslib.Orthogonal.SquareGrid := ⟨0, δ / 2, by linarith⟩
+  obtain ⟨cells, _, hdisj, hs, hjoin⟩ := hgrid g (by change δ / 2 < δ; linarith)
+  exact ⟨cuts, g, cells, hdisj, hs, hjoin⟩
 
 -- The corner at the shared vertex of the two edges has both boundary sides.
 example :

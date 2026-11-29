@@ -9,11 +9,13 @@ module
 
 public import CslibFrontier.Foundations.Geometry.Orthogonal.GridBoundary
 public import Mathlib.Analysis.Complex.Basic
+public import Mathlib.Analysis.Convex.Between
 public import Mathlib.Topology.MetricSpace.Thickening
 import CslibFrontier.Foundations.Geometry.Orthogonal.Macrocell
 import CslibFrontier.Foundations.Geometry.Orthogonal.Polygonal
 import Mathlib.Analysis.Convex.Basic
 import Mathlib.Algebra.Order.Floor.Ring
+import Mathlib.Topology.Algebra.Affine
 
 /-!
 # Square covers of compact plane sets
@@ -44,11 +46,22 @@ namespace SquareGrid
 noncomputable def point (g : SquareGrid) (c : Point) : ℂ :=
   g.origin + g.mesh • complexPoint c
 
+private noncomputable def normalizedCoordinates (g : SquareGrid) (z : ℂ) : ℝ × ℝ :=
+  (2 * ((z.re - g.origin.re) / g.mesh), 2 * ((z.im - g.origin.im) / g.mesh))
+
 /-- The closed cell indexed by its lower-left vertex. Apply the inverse grid
 coordinates to the existing lattice square of side two. -/
-def cell (g : SquareGrid) (c : Point) : Set ℂ :=
-  {z | (2 * ((z.re - g.origin.re) / g.mesh), 2 * ((z.im - g.origin.im) / g.mesh)) ∈
-    closedCell 1 c}
+noncomputable def cell (g : SquareGrid) (c : Point) : Set ℂ :=
+  g.normalizedCoordinates ⁻¹' closedCell 1 c
+
+/-- The open cell indexed by its lower-left vertex. -/
+noncomputable def openCell (g : SquareGrid) (c : Point) : Set ℂ :=
+  g.normalizedCoordinates ⁻¹' Cslib.Orthogonal.openCell 1 c
+
+/-- Only the corresponding closed cell contains a point in an open cell. -/
+theorem cell_eq_of_mem_openCell_of_mem_cell {g : SquareGrid} {c d : Point} {z : ℂ}
+    (hc : z ∈ g.openCell c) (hd : z ∈ g.cell d) : c = d :=
+  cell_eq_of_mem_open_closed zero_lt_one hc hd
 
 /-- Membership in a closed cell is the pair of inclusive coordinate bounds. -/
 theorem mem_cell_iff {g : SquareGrid} {c : Point} {z : ℂ} :
@@ -65,7 +78,7 @@ theorem mem_cell_iff {g : SquareGrid} {c : Point} {z : ℂ} :
       mul_le_mul_iff_right₀ two_pos, le_div_iff₀ g.mesh_pos, div_le_iff₀ g.mesh_pos]
     rw [mul_comm (k : ℝ) g.mesh, mul_comm ((k : ℝ) + 1) g.mesh]
     constructor <;> rintro ⟨hl, hr⟩ <;> exact ⟨by linarith, by linarith⟩
-  simp only [cell, closedCell, mem_ofPred_eq, mul_one]
+  simp only [cell, mem_preimage, normalizedCoordinates, closedCell, mem_ofPred_eq, mul_one]
   rw [← and_assoc, axis c.1 z.re g.origin.re, axis c.2 z.im g.origin.im]
 
 /-- Inclusion of integer coordinates commutes with the two affine coordinate maps. -/
@@ -93,6 +106,10 @@ private theorem convex_cell (g : SquareGrid) (c : Point) : Convex ℝ (g.cell c)
 noncomputable def sideSupport (g : SquareGrid) : Sym2 Point → Set ℂ :=
   Sym2.lift ⟨fun a b => _root_.segment ℝ (g.point a) (g.point b),
     fun a b => segment_symm ℝ (g.point a) (g.point b)⟩
+
+/-- The geometric union of the exposed grid sides. -/
+@[expose] noncomputable def boundarySupport (g : SquareGrid) (cells : Finset Point) : Set ℂ :=
+  ⋃ e ∈ gridBoundaryEdges cells, g.sideSupport e
 
 /-- A square side is contained in the closed cell. -/
 theorem sideSupport_cellSide_subset (g : SquareGrid) (c : Point) (i : Fin 4) :
@@ -179,6 +196,41 @@ theorem exists_cover (g : SquareGrid) {K : Set ℂ} (hK : IsCompact K) :
     intro hzK
     rw [← cellSide_cellAcross c i] at hz
     exact hother ((hmark _).mpr ⟨z, g.sideSupport_cellSide_subset _ _ hz, hzK⟩)
+
+/-- For a sufficiently fine grid, every cell meeting both a compact set and a
+straight segment approaching it contains their unique contact, provided the compact
+set locally continues along the same line beyond that contact. -/
+theorem exists_mesh_bound_for_tail {K : Set ℂ} (hK : IsCompact K) {v a b : ℂ}
+    (hbetween : Wbtw ℝ v a b)
+    (hcontact : ∀ z ∈ _root_.segment ℝ v a, z ∈ K → z = a)
+    {r : ℝ} (hr : 0 < r) (hlocal : K ∩ Metric.ball a r ⊆ _root_.segment ℝ a b) :
+    ∃ δ > 0, ∀ (g : SquareGrid), g.mesh < δ → ∀ (c : Point),
+      (g.cell c ∩ K).Nonempty → (g.cell c ∩ _root_.segment ℝ v a).Nonempty → a ∈ g.cell c := by
+  let T := _root_.segment ℝ v a \ Metric.ball a (r / 2)
+  have hs : IsCompact (_root_.segment ℝ v a) := by
+    rw [segment_eq_image_lineMap]
+    exact isCompact_Icc.image AffineMap.lineMap_continuous
+  have hT : IsCompact T := hs.diff Metric.isOpen_ball
+  have hdisj : Disjoint T K := by
+    refine Set.disjoint_left.mpr fun z hz hzK => ?_
+    exact hz.2 (hcontact z hz.1 hzK ▸ Metric.mem_ball_self (by linarith))
+  obtain ⟨ε, hε, hsep⟩ := hdisj.exists_thickenings hT hK.isClosed
+  refine ⟨min (ε / 3) (r / 6), lt_min (by linarith) (by linarith), ?_⟩
+  rintro g hg c ⟨w, hwc, hwK⟩ ⟨z, hzc, hzT⟩
+  have hzw := dist_le_two_mesh_of_mem_cell hzc hwc
+  have hmeshε : g.mesh < ε / 3 := hg.trans_le (min_le_left _ _)
+  have hmeshr : g.mesh < r / 6 := hg.trans_le (min_le_right _ _)
+  have hz : z ∈ Metric.ball a (r / 2) := by
+    by_contra hz
+    exact Set.disjoint_left.mp hsep (Metric.self_subset_thickening hε T ⟨hzT, hz⟩)
+      (Metric.mem_thickening_iff.mpr ⟨w, hwK, hzw.trans_lt (by linarith [g.mesh_pos])⟩)
+  have hw : w ∈ Metric.ball a r := by
+    have h := dist_triangle w z a
+    rw [dist_comm w z] at h
+    exact Metric.mem_ball.mpr (by linarith [Metric.mem_ball.mp hz])
+  have hza := hbetween.trans_left_right (mem_segment_iff_wbtw.mp hzT)
+  have haw := hza.symm.trans_left_right (mem_segment_iff_wbtw.mp (hlocal ⟨hwK, hw⟩)).symm
+  exact (g.convex_cell c).segment_subset hzc hwc haw.symm.mem_segment
 
 end SquareGrid
 end Cslib.Orthogonal
