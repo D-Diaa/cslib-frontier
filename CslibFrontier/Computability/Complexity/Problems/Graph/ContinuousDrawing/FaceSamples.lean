@@ -11,7 +11,6 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDr
 public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalSectors
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Certificate
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.ComplementTransport
-import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.GridBoundary
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.VertexStars
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.FaceColors
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.ConnectedEuler
@@ -28,11 +27,10 @@ import Mathlib.Topology.Algebra.Module.LocallyConvex
 
 Polygonal replacements sharing a disk cut have a common support close to the vertices.
 At each vertex, one sample sits in a sector between successive radial segments.
-It records both boundary sides of the sector in every replacement. A path joining
-two samples in the cut complement transfers to a polygonal replacement, where
-distinct face orbits in one graph component are separated. In the other direction,
-the boundary arcs of each protected middle path connect the samples of a dart
-and its face successor inside the cut complement.
+It records both boundary sides of the sector in every replacement. A single
+polygonal replacement preserves all sample joins and separations. The polygonal
+face-orbit theorem then identifies the cut complement components within each
+graph component.
 -/
 
 public section
@@ -277,55 +275,6 @@ theorem DiskCuts.exists_vertex_sector_samples (cuts : D.DiskCuts)
   exact ⟨sample, hs, (fun hQ hv hg hlocal d =>
     hside d hQ hv hg (hlocal _ (vertex_mem hG d))), fun d => ⟨hright d, hleft d⟩⟩
 
-private theorem DiskCuts.MiddleBoundary.joinedIn_of_tail_samples {cuts : D.DiskCuts}
-    {e : Fin G.edges.length} (B : cuts.MiddleBoundary e) (side : Bool) {x y : ℂ}
-    (hx : cuts.JoinsRadialSide x (e, side) true)
-    (hy : cuts.JoinsRadialSide y (e, !side) false) : JoinedIn cuts.supportᶜ x y := by
-  obtain ⟨hA, hC, _, hcover⟩ := B.arcs
-  obtain ⟨early, sign, hsign, hports⟩ := B.arcs_approach_tail_sides
-  let σ (b : Bool) := if b = early then sign else -sign
-  have hflip : σ (!side) = -σ side := by cases side <;> cases early <;> simp [σ]
-  have hcases : σ side = -1 ∨ σ side = 1 := by
-    rcases hsign with he | he <;> by_cases h : side = early <;> simp [σ, he, h]
-  obtain ⟨δ, hδ, hx⟩ := hx (B.tailTime side) (B.tailTime_mem side)
-  obtain ⟨ε, hε, hy⟩ := hy (B.tailTime (!side)) (B.tailTime_mem (!side))
-  let z (b : Bool) := B.route.eval (B.index b) (B.boundaryTime b)
-  let raySide (b : Bool) (w : ℂ) := ((w - D.vertex (G.edgeEndpoint e b)) /
-    (cuts.innerContact (e, b) - D.vertex (G.edgeEndpoint e b))).im
-  have hx' (w : ℂ) (hw : w ∈ Metric.ball (z side) δ) (h : 0 < raySide side w * (-1)) :
-      JoinedIn cuts.supportᶜ x w :=
-    hx w (by
-      change w ∈ Metric.ball (B.route.eval (B.index side) (B.boundaryTime side)) δ at hw
-      rwa [B.contact_eq side] at hw) h
-  have hy' (w : ℂ) (hw : w ∈ Metric.ball (z (!side)) ε) (h : 0 < raySide (!side) w * 1) :
-      JoinedIn cuts.supportᶜ y w :=
-    hy w (by
-      change w ∈ Metric.ball (B.route.eval (B.index (!side)) (B.boundaryTime (!side))) ε at hw
-      rwa [B.contact_eq (!side)] at hw) h
-  have hsub : (_ ∪ _) ⊆ cuts.supportᶜ := fun _ hw =>
-    (show _ ∈ B.route.support \ cuts.support from hcover ▸ hw).2
-  rcases hcases with h | h
-  · have h' : σ (!side) = 1 := by rw [hflip, h]; norm_num
-    obtain ⟨w, hw, hws⟩ := (hports side δ hδ).1
-    obtain ⟨t, ht, hts⟩ := (hports (!side) ε hε).1
-    have hwSign : 0 < raySide side w * σ side := hws
-    have htSign : 0 < raySide (!side) t * σ (!side) := hts
-    rw [h] at hwSign
-    rw [h'] at htSign
-    exact (hx' w hw.2 hwSign).trans
-      (((hA.joinedIn _ hw.1 _ ht.1).mono (subset_union_left.trans hsub)).trans
-        (hy' t ht.2 htSign).symm)
-  · have h' : σ (!side) = -1 := by rw [hflip, h]
-    obtain ⟨w, hw, hws⟩ := (hports side δ hδ).2
-    obtain ⟨t, ht, hts⟩ := (hports (!side) ε hε).2
-    have hwSign : 0 < raySide side w * (-σ side) := hws
-    have htSign : 0 < raySide (!side) t * (-σ (!side)) := hts
-    rw [h] at hwSign
-    rw [h', neg_neg] at htSign
-    exact (hx' w hw.2 hwSign).trans
-      (((hC.joinedIn _ hw.1 _ ht.1).mono (subset_union_right.trans hsub)).trans
-        (hy' t ht.2 htSign).symm)
-
 private theorem DiskCuts.join_sample_of_tail_hit (cuts : D.DiskCuts)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) {r : RotationSystem G}
     {sample : G.Dart → ℂ}
@@ -488,31 +437,31 @@ theorem DiskCuts.exists_complement_samples_same_face_iff (cuts : D.DiskCuts)
           connectedComponentIn cuts.supportᶜ (sample e) ↔ r.faceNext.SameCycle d e)) ∧
       (G.edges ≠ [] → ∀ w ∉ cuts.support, ∃ d, JoinedIn cuts.supportᶜ w (sample d)) := by
   obtain ⟨sample, hs, hstable, hradial⟩ := cuts.exists_vertex_sector_samples hD hG hR
-  let comp (d : G.Dart) := connectedComponentIn cuts.supportᶜ (sample d)
-  have hsem : Function.Semiconj comp r.faceNext (1 : Equiv.Perm (Set ℂ)) := by
-    intro d
-    have hrot : r.rotate (r.faceNext d) = d.reverse := r.rotate.apply_symm_apply d.reverse
-    have hl := (hradial (r.faceNext d)).2
-    rw [hrot] at hl
-    obtain ⟨B⟩ := cuts.exists_middleBoundary hD hG d.1
-    have hj := B.joinedIn_of_tail_samples d.2 (hradial d).1 hl
-    exact hj.connectedComponentIn_eq.symm
-  refine ⟨sample, hs, (fun d e hde => ⟨?_, fun he => ?_⟩),
-    cuts.exists_joinedIn_sample hD hG hradial⟩
-  · intro heq
-    have hj := (cuts.isCompact_support.isClosed.isOpen_compl.joinedIn_iff_connectedComponentIn_eq
-      (hs d).2 (hs e).2).mpr heq
-    obtain ⟨Q, hQ, hqv, hqg, hjQ, hqLocal⟩ := cuts.exists_polygonal_embedding_preserving_joins hD hG
-      (fun _ : Unit => sample d) (fun _ => sample e) (fun _ => hj)
-    have hqR := (cuts.clockwiseOrder_iff_realizes_of_germ_eq hQ hqg).mp hR
-    obtain ⟨comp, hcomp, horbit⟩ := hQ.exists_dart_components_sameFace_iff hqR hG
-    have hlabel (a : G.Dart) : connectedComponentIn Q.supportᶜ (sample a) = comp a := by
-      have hsign : (if a.2 then (1 : ℝ) else -1) ≠ 0 := by cases h : a.2 <;> norm_num [h]
-      have hsides := hstable hQ hqv (cuts.direction_eq_of_germ_eq hqg) hqLocal a
-      exact hQ.segment_side_component_unique _ hsign hsides.2 (hcomp a _)
-    have hc := (hjQ ()).connectedComponentIn_eq
-    exact (horbit d e hde).mp ((hlabel d).symm.trans (hc.trans (hlabel e)))
-  · exact Equiv.Perm.sameCycle_one.mp (he.map_of_semiconj hsem)
+  let K := range sample
+  have hK : IsClosed K := (finite_range sample).isClosed
+  have havoid : Disjoint cuts.support K := by
+    apply Set.disjoint_left.mpr
+    rintro _ hz ⟨d, rfl⟩
+    exact (hs d).2 hz
+  obtain ⟨Q, hQ, hqv, hqg, hdisj, hjoin, hqLocal⟩ :=
+    cuts.exists_polygonal_embedding_preserving_joins_on_closed hD hG hK havoid
+  have hqR := (cuts.clockwiseOrder_iff_realizes_of_germ_eq hQ hqg).mp hR
+  obtain ⟨comp, hcomp, horbit⟩ := hQ.exists_dart_components_sameFace_iff hqR hG
+  have hlabel (d : G.Dart) : connectedComponentIn Q.supportᶜ (sample d) = comp d := by
+    have hsign : (if d.2 then (1 : ℝ) else -1) ≠ 0 := by cases h : d.2 <;> norm_num [h]
+    have hsides := hstable hQ hqv (cuts.direction_eq_of_germ_eq hqg) hqLocal d
+    exact hQ.segment_side_component_unique _ hsign hsides.2 (hcomp d _)
+  refine ⟨sample, hs, fun d e hde => ?_, cuts.exists_joinedIn_sample hD hG hradial⟩
+  have hmem (a : G.Dart) : sample a ∉ Q.support :=
+    fun hm => Set.disjoint_left.mp hdisj hm (mem_range_self a)
+  have horb := horbit d e hde
+  rw [← hlabel d, ← hlabel e] at horb
+  have hcut := cuts.isCompact_support.isClosed.isOpen_compl.joinedIn_iff_connectedComponentIn_eq
+    (hs d).2 (hs e).2
+  have hpoly := Q.isCompact_support.isClosed.isOpen_compl.joinedIn_iff_connectedComponentIn_eq
+    (hmem d) (hmem e)
+  exact hcut.symm.trans ((hjoin _ (mem_range_self d) _ (mem_range_self e)).symm.trans
+    (hpoly.trans horb))
 
 /-- With at least one edge, the face orbits of the disk-contact rotation
 surject onto the components of the cut complement. Orbits in a single graph

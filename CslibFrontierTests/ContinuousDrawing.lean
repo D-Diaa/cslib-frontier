@@ -418,18 +418,26 @@ example :
     have hj := (Cslib.joinedIn_compl_iff_exists_log_ratio hA h0 h2).mpr hlog
     exact not_joinedIn_loopDrawing_compl (loopDrawing_support.symm ▸ hj)
 
--- One cut preserves both a connected exterior pair and a separated pair across the loop.
-example : ∃ cuts : loopDrawing.DiskCuts,
-    JoinedIn cuts.supportᶜ (2 : ℂ) 3 ∧ ¬ JoinedIn cuts.supportᶜ (0 : ℂ) 2 := by
+-- A single polygonal replacement preserves both a join and a separation of the original loop.
+example : ∃ P : oneLoop.PolygonalDrawing, P.IsEmbedding ∧
+    JoinedIn P.supportᶜ (2 : ℂ) 3 ∧ ¬ JoinedIn P.supportᶜ (0 : ℂ) 2 := by
   let x : Fin 3 → ℂ := ![0, 2, 3]
-  have hx (i : Fin 3) : x i ∉ loopDrawing.support := by
-    intro h
-    have he := mem_sphere_zero_iff_norm.mp (loopDrawing_support ▸ h)
+  let K := range x
+  have hK : IsClosed K := (finite_range x).isClosed
+  have hd : Disjoint loopDrawing.support K := by
+    apply Set.disjoint_left.mpr
+    rintro _ hz ⟨i, rfl⟩
+    have he := mem_sphere_zero_iff_norm.mp (loopDrawing_support ▸ hz)
     fin_cases i <;> norm_num [x] at he
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
-  obtain ⟨cuts, _, hcut⟩ := loopDrawing_embedding.exists_diskCuts_preserving_joins hdecl x hx
-  exact ⟨cuts, (hcut 1 2).mpr joinedIn_loopDrawing_compl,
-    fun h => not_joinedIn_loopDrawing_compl ((hcut 0 1).mp h)⟩
+  obtain ⟨cuts, hdisj, hcut⟩ :=
+    loopDrawing_embedding.exists_diskCuts_preserving_joins_on_closed hdecl hK hd
+  obtain ⟨P, hP, _, _, _, hpoly, _⟩ :=
+    cuts.exists_polygonal_embedding_preserving_joins_on_closed loopDrawing_embedding hdecl hK hdisj
+  have hj (i j : Fin 3) := (hpoly _ (mem_range_self i) _ (mem_range_self j)).trans
+    (hcut _ (mem_range_self i) _ (mem_range_self j))
+  exact ⟨P, hP, (hj 1 2).mpr joinedIn_loopDrawing_compl,
+    fun h => not_joinedIn_loopDrawing_compl ((hj 0 1).mp h)⟩
 
 -- A complementary point close to the loop vertex can reach the outside of its disk.
 example : ∃ (r : ℝ) (x y : ℂ), x ∈ Metric.ball 1 r ∧
