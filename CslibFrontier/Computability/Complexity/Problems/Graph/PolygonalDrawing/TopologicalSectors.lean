@@ -215,7 +215,7 @@ private theorem segmentSideComponent_of_sector (hD : D.IsEmbedding) (k : D.Segme
     change (if finish = upper then (1 : ℝ) else -1) ≠ 0
     split <;> norm_num
   obtain ⟨F, hF⟩ := hD.exists_component_along_segment_side i σ hσ
-  obtain ⟨ε, hε, hnear⟩ := hF t ht
+  obtain ⟨ε, hε, hnear⟩ := hF.2 t ht
   obtain ⟨θ, hθ, hball, hsign⟩ :=
     exists_circlePoint_near_sector_end_on_side hu z hρ.1 hab upper harg hε
   let w := circlePoint z ρ θ
@@ -318,7 +318,7 @@ theorem IsEmbedding.exists_component_along_route_side (hD : D.IsEmbedding)
   | zero => exact hface
   | succ i hi =>
     obtain ⟨next, hprev, hnext⟩ := hD.exists_component_at_bend e i.castSucc i.succ rfl left
-    exact hD.segment_side_component_unique _ hsign hprev hi ▸ hnext
+    exact hD.segment_side_component_unique _ hprev hi ▸ hnext
 
 private theorem direction_of_local_vertex_support (hD : D.IsEmbedding) (v : ℕ)
     (hv : v ∈ G.vertices) : ∃ R > 0, ∀ w ∈ Metric.ball (D.vertex v) R, w ∈ D.support →
