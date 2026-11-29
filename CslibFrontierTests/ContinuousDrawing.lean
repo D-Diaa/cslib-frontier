@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Erik Demaine, OpenAI. All rights reserved.
+Copyright (c) 2026 Erik Demaine. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Erik Demaine, OpenAI
+Authors: Erik Demaine
 -/
 
 -- upstream: candidate
@@ -10,8 +10,10 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.R
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalSupport
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.IntervalOrder
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Star
+import CslibFrontier.Foundations.Geometry.Polygonal.RayParity
 import CslibFrontier.Foundations.Geometry.Polygonal.Segment
 import CslibFrontier.Foundations.Geometry.Polygonal.SimpleReplacement
+import Mathlib.Analysis.Convex.PathConnected
 import Mathlib.Analysis.SpecialFunctions.Complex.CircleMap
 
 /-! # Continuous disk cuts for a nonempty drawing -/
@@ -83,8 +85,8 @@ example :
         z = drawing.vertex 1) := by
   have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
   obtain ⟨cuts⟩ := drawing_embedding.exists_diskCuts hdecl
-  obtain ⟨p, hends, hsep, hdisks, hsegments⟩ :=
-    cuts.exists_polygonal_middle_routes drawing_embedding hdecl
+  obtain ⟨p, hends, hsep, hdisks, hsegments, _⟩ :=
+    cuts.exists_polygonal_middle_routes drawing_embedding hdecl isClosed_empty disjoint_bot_right
   let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
   let f : Fin twoEdges.edges.length := ⟨1, by decide⟩
   refine ⟨cuts, p e, p f, (cuts.contact_injective drawing_embedding).ne (by decide),
@@ -104,7 +106,8 @@ example :
           (P.route e).AtEnd i s true ∧ (P.route f).AtEnd j t false := by
   have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
   obtain ⟨cuts⟩ := drawing_embedding.exists_diskCuts hdecl
-  obtain ⟨P, hP, _, _⟩ := cuts.exists_polygonal_embedding drawing_embedding hdecl
+  obtain ⟨P, hP, _, _⟩ :=
+    cuts.exists_polygonal_embedding drawing_embedding hdecl isClosed_empty disjoint_bot_right
   let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
   let f : Fin twoEdges.edges.length := ⟨1, by decide⟩
   have hshared : Graph.Dart.vertex (G := twoEdges) (e, true) =
@@ -144,7 +147,8 @@ example :
       Disjoint q.support (cuts.innerSegment (f, false)) := by
   have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
   obtain ⟨cuts⟩ := drawing_embedding.exists_diskCuts hdecl
-  obtain ⟨q, hends, _, _, hstub⟩ := cuts.exists_simple_middle_routes drawing_embedding hdecl
+  obtain ⟨q, hends, _, _, hstub, _⟩ :=
+    cuts.exists_simple_middle_routes drawing_embedding hdecl isClosed_empty disjoint_bot_right
   let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
   let f : Fin twoEdges.edges.length := ⟨1, by decide⟩
   refine ⟨cuts, q e, (hends e).1, (hends e).2.2, Set.disjoint_left.mpr ?_⟩
@@ -211,7 +215,8 @@ example : ∃ P : oneLoop.PolygonalDrawing, P.IsEmbedding ∧
       cuts.contact d = P.vertex d.vertex + u • P.germ d := by
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
   obtain ⟨cuts⟩ := loopDrawing_embedding.exists_diskCuts hdecl
-  obtain ⟨P, hP, _, _⟩ := cuts.exists_polygonal_embedding loopDrawing_embedding hdecl
+  obtain ⟨P, hP, _, _⟩ :=
+    cuts.exists_polygonal_embedding loopDrawing_embedding hdecl isClosed_empty disjoint_bot_right
   refine ⟨P, hP, ?_, hP.exists_diskCuts_along_germs hdecl⟩
   intro e
   have h : Graph.Dart.vertex (G := oneLoop) (e, false) =
@@ -252,7 +257,8 @@ example : ∃ (P : twoEdges.PolygonalDrawing) (i : P.SegmentIndex),
       b ∉ connectedComponentIn (Metric.ball z ε \ P.support) a := by
   have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
   obtain ⟨cuts⟩ := drawing_embedding.exists_diskCuts hdecl
-  obtain ⟨P, hP, _, _⟩ := cuts.exists_polygonal_embedding drawing_embedding hdecl
+  obtain ⟨P, hP, _, _⟩ :=
+    cuts.exists_polygonal_embedding drawing_embedding hdecl isClosed_empty disjoint_bot_right
   let i : P.SegmentIndex := ⟨⟨0, by decide⟩, 0⟩
   obtain ⟨ε, hε, hwitness⟩ :=
     hP.exists_segment_ball_component_eq i (t := 1 / 2) ⟨by norm_num, by norm_num⟩
@@ -260,3 +266,48 @@ example : ∃ (P : twoEdges.PolygonalDrawing) (i : P.SegmentIndex),
   refine ⟨P, i, ε, hε, a, ha, b, hb, ?_⟩
   rw [hcomp a ha]
   exact fun hm => (mul_neg_of_neg_of_pos hb' ha').not_gt hm.2
+
+private theorem cut_support_im (cuts : drawing.DiskCuts) {z : ℂ} (hz : z ∈ cuts.support) :
+    z.im = 0 := by
+  have route_im (e : Fin twoEdges.edges.length) {t : ℝ} (ht : t ∈ Icc 0 1) :
+      ((drawing.route e).extend t).im = 0 := by
+    rw [extend_drawing e ht, Complex.ofReal_im]
+  rcases hz with (hv | ht) | hr
+  · obtain ⟨v, _, rfl⟩ := hv
+    exact Complex.natCast_im v
+  · obtain ⟨e, he⟩ := mem_iUnion.mp ht
+    obtain ⟨t, hu, heq⟩ :
+        ∃ t ∈ Icc (cuts.start e) (cuts.finish e), (drawing.route e).extend t = z := he
+    rw [← heq]
+    exact route_im e
+      ⟨(cuts.start_mem e).1.le.trans hu.1, hu.2.trans (cuts.finish_mem e).2.le⟩
+  · obtain ⟨⟨e, b⟩, hb⟩ := mem_iUnion.mp hr
+    have htime : (if b then cuts.finish e else cuts.start e) ∈ Icc (0 : ℝ) 1 := by
+      cases b
+      · exact ⟨(cuts.start_mem e).1.le, (cuts.start_mem e).2.le.trans (by norm_num)⟩
+      · exact ⟨(by norm_num : (0 : ℝ) ≤ 2 / 3).trans (cuts.finish_mem e).1.le,
+          (cuts.finish_mem e).2.le⟩
+    have hc : (cuts.contact (e, b)).im = 0 := route_im e htime
+    change z ∈ segment ℝ (drawing.vertex _) (cuts.contact (e, b)) at hb
+    rw [segment_eq_image_lineMap] at hb
+    obtain ⟨t, _, rfl⟩ := hb
+    rw [lineMap_im, hc]
+    simp only [drawing, Complex.natCast_im, sub_self, mul_zero, add_zero]
+
+-- A single approximation preserves connections between distinct points above and below
+-- the real-axis drawing, including its isolated declared vertex.
+example : ∃ P : twoEdges.PolygonalDrawing, P.IsEmbedding ∧
+    JoinedIn P.supportᶜ Complex.I (3 + Complex.I) ∧
+    JoinedIn P.supportᶜ (-Complex.I) (3 - Complex.I) := by
+  have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
+  obtain ⟨cuts⟩ := drawing_embedding.exists_diskCuts hdecl
+  let x : Bool → ℂ := fun b => if b then -Complex.I else Complex.I
+  let y : Bool → ℂ := fun b => 3 + x b
+  have hj (b : Bool) : JoinedIn cuts.supportᶜ (x b) (y b) := by
+    refine ⟨Path.segment _ _, fun t ht => ?_⟩
+    have h := cut_support_im cuts ht
+    rw [Path.segment_apply, lineMap_im] at h
+    cases b <;> norm_num [x, y, Complex.add_im] at h
+  obtain ⟨P, hP, _, _, hjoin⟩ :=
+    cuts.exists_polygonal_embedding_preserving_joins drawing_embedding hdecl x y hj
+  exact ⟨P, hP, hjoin false, hjoin true⟩

@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Erik Demaine, OpenAI. All rights reserved.
+Copyright (c) 2026 Erik Demaine. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Erik Demaine, OpenAI
+Authors: Erik Demaine
 -/
 
 module
@@ -448,17 +448,26 @@ private theorem DiskCuts.trimmed_disjoint_other_radialSegment {D : ContinuousDra
     (heq ▸ lineMap_mem_openSegment ℝ _ _ ⟨ht.1.lt_of_ne ht0.symm, ht.2.lt_of_ne ht1⟩)
   exact (Metric.mem_ball.mp hopen).ne hs
 
+/-- The set obtained by retaining each closed trimmed arc, replacing its two end
+portions by radial segments, and including all declared vertices. -/
+@[expose] noncomputable def DiskCuts.support {D : ContinuousDrawing G} (cuts : D.DiskCuts) :
+    Set ℂ :=
+  (D.vertex '' {v | v ∈ G.vertices} ∪ ⋃ e, cuts.trimmed e) ∪ ⋃ d, cuts.radialSegment d
+
 /-- Sample the trimmed arcs on one sufficiently fine mesh. Their endpoints are the
 prescribed contacts, their supports are disjoint, and each support avoids the half-radius
-vertex disks and all radial segments belonging to other edges. -/
+vertex disks, the radial segments belonging to other edges, and a specified closed
+set disjoint from the support after the cuts. -/
 theorem DiskCuts.exists_polygonal_middle_routes {D : ContinuousDrawing G} (cuts : D.DiskCuts)
-    (h : D.IsEmbedding) (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) :
+    (h : D.IsEmbedding) (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
+    {K : Set ℂ} (hK : IsClosed K) (havoid : Disjoint cuts.support K) :
     ∃ p : Fin G.edges.length → Route,
       (∀ e, (p e).start = cuts.contact (e, false) ∧ (p e).finish = cuts.contact (e, true)) ∧
       (Pairwise fun e f => Disjoint (p e).support (p f).support) ∧
       (∀ e v, v ∈ G.vertices →
         Disjoint (p e).support (Metric.closedBall (D.vertex v) (cuts.radius v / 2))) ∧
-      ∀ e (d : G.Dart), d.1 ≠ e → Disjoint (p e).support (cuts.radialSegment d) := by
+      (∀ e (d : G.Dart), d.1 ≠ e → Disjoint (p e).support (cuts.radialSegment d)) ∧
+      ∀ e, Disjoint (p e).support K := by
   let γ (e : Fin G.edges.length) (t : ℝ) :=
     (D.route e).extend (AffineMap.lineMap (cuts.start e) (cuts.finish e) t)
   have hγ (e : Fin G.edges.length) : ContinuousOn (γ e) (Icc 0 1) :=
@@ -498,9 +507,12 @@ theorem DiskCuts.exists_polygonal_middle_routes {D : ContinuousDrawing G} (cuts 
       rw [segment_eq_image_lineMap]
       exact isCompact_Icc.image (by fun_prop)
     · exact Filter.Eventually.of_forall fun _ he => (hd he).elim
-  obtain ⟨m, hm, hv, hs⟩ := (hsep.and (hdisks.and hsegments)).exists
+  have hclosed : ∀ᶠ m : ℕ in atTop, ∀ e, Disjoint (Route.sampled (γ e) m).support K :=
+    Filter.eventually_all.mpr fun e =>
+      avoid e hK (havoid.mono_left fun z hz => Or.inl (Or.inr (mem_iUnion.mpr ⟨e, hz⟩)))
+  obtain ⟨m, hm, hv, hs, hclosed⟩ := (hsep.and (hdisks.and (hsegments.and hclosed))).exists
   refine ⟨fun e => Route.sampled (γ e) m, ?_, hm, fun e v hmem =>
-    hv e ⟨v, List.mem_toFinset.mpr hmem⟩, hs⟩
+    hv e ⟨v, List.mem_toFinset.mpr hmem⟩, hs, hclosed⟩
   intro e
   constructor
   · rw [Route.sampled_start]

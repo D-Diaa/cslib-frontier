@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Erik Demaine, OpenAI. All rights reserved.
+Copyright (c) 2026 Erik Demaine. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Erik Demaine, OpenAI
+Authors: Erik Demaine
 -/
 
 module
@@ -168,17 +168,21 @@ private theorem extendMiddle_mem (cuts : D.DiskCuts) (p : Fin G.edges.length →
 
 /-- Each edge admits a simple middle route between its inner contacts. The supports
 are disjoint, omit all declared vertices, and meet the protected radial segments
-only at the corresponding endpoints. -/
+only at the corresponding endpoints. They avoid a specified closed set disjoint
+from the support after the cuts. -/
 theorem DiskCuts.exists_simple_middle_routes (cuts : D.DiskCuts) (h : D.IsEmbedding)
-    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) :
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
+    {K : Set ℂ} (hK : IsClosed K) (havoid : Disjoint cuts.support K) :
     ∃ q : Fin G.edges.length → Route,
       (∀ e, (q e).IsSimple ∧
         (q e).start = cuts.innerContact (e, false) ∧ (q e).finish = cuts.innerContact (e, true)) ∧
       Pairwise (fun e f => Disjoint (q e).support (q f).support) ∧
       (∀ e v, v ∈ G.vertices → D.vertex v ∉ (q e).support) ∧
-      ∀ e (d : G.Dart) z, z ∈ cuts.innerSegment d → z ∈ (q e).support →
-        d.1 = e ∧ z = cuts.innerContact d := by
-  obtain ⟨p, ends, sep, avoid, radial⟩ := cuts.exists_polygonal_middle_routes h hG
+      (∀ e (d : G.Dart) z, z ∈ cuts.innerSegment d → z ∈ (q e).support →
+        d.1 = e ∧ z = cuts.innerContact d) ∧
+      ∀ e, Disjoint (q e).support K := by
+  obtain ⟨p, ends, sep, avoid, radial, hclosed⟩ :=
+    cuts.exists_polygonal_middle_routes h hG hK havoid
   have replacements (e : Fin G.edges.length) : ∃ q : Route, q.IsSimple ∧
       q.start = cuts.innerContact (e, false) ∧ q.finish = cuts.innerContact (e, true) ∧
       q.support ⊆ (extendMiddle cuts p e).support := by
@@ -196,7 +200,7 @@ theorem DiskCuts.exists_simple_middle_routes (cuts : D.DiskCuts) (h : D.IsEmbedd
       z ∈ (p e).support ∨ ∃ b : Bool,
         z ∈ segment ℝ (cuts.innerContact (e, b)) (cuts.contact (e, b)) :=
     extendMiddle_mem cuts p ends e ((hs e).2.2.2 hz)
-  refine ⟨q, fun e => ⟨(hs e).1, (hs e).2.1, (hs e).2.2.1⟩, ?_, ?_, ?_⟩
+  refine ⟨q, fun e => ⟨(hs e).1, (hs e).2.1, (hs e).2.2.1⟩, ?_, ?_, ?_, ?_⟩
   · intro e f hef
     apply Set.disjoint_left.mpr
     intro z hz hw
@@ -223,5 +227,12 @@ theorem DiskCuts.exists_simple_middle_routes (cuts : D.DiskCuts) (h : D.IsEmbedd
         (inner_subset_halfDisk cuts d (vertex_mem hG d) hz)).elim
     · obtain ⟨he, hz'⟩ := inner_outer_contact cuts h hG hz hb
       exact ⟨congrArg Prod.fst he, hz'⟩
+  · intro e
+    apply Set.disjoint_left.mpr
+    intro z hz hzk
+    rcases support e hz with hme | ⟨b, hb⟩
+    · exact Set.disjoint_left.mp (hclosed e) hme hzk
+    · exact Set.disjoint_left.mp havoid
+        (Or.inr (mem_iUnion.mpr ⟨(e, b), outer_subset_radial cuts (e, b) hb⟩)) hzk
 
 end Cslib.Complexity.Graph.ContinuousDrawing

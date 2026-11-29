@@ -42,7 +42,8 @@ with the same clockwise order. -/
 theorem exists_rotation (cuts : D.DiskCuts) (hD : D.IsEmbedding)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) :
     ∃ r : RotationSystem G, r.NumericalGenusZero ∧ cuts.ClockwiseOrder r := by
-  obtain ⟨P, hP, _, hg⟩ := cuts.exists_polygonal_embedding hD hG
+  obtain ⟨P, hP, _, hg, _⟩ :=
+    cuts.exists_polygonal_embedding hD hG isClosed_empty disjoint_bot_right
   have hdir (d : G.Dart) : P.direction d = cuts.direction d := by
     rw [PolygonalDrawing.direction, hg, direction, Complex.real_smul,
       Complex.arg_ofReal_mul (by norm_num : (0 : ℝ) < 1 / 4)]
