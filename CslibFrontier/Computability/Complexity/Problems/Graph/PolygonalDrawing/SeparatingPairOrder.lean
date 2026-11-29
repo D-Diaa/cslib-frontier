@@ -479,7 +479,7 @@ private theorem sourceTail_rank {G : Graph} (r : RotationSystem G) (o : Dart G)
   rw [r.sourceTailEquiv_symm_val, r.rotationDistance_pow, Nat.mod_eq_of_lt (by omega)]
 
 private theorem sourceTail_pairwise {G : Graph} (r : RotationSystem G) (o : Dart G) :
-    (List.ofFn fun i => ((r.sourceTailEquiv o).symm i).val).Pairwise
+    (r.sourceTail o).Pairwise
       (fun a b => r.rotationDistance o a < r.rotationDistance o b) := by
   apply List.pairwise_ofFn.mpr
   intro i j hij
@@ -515,17 +515,16 @@ theorem HasRegularContacts.separatorSide_tail_eq {G H : Graph}
     o.1 ∉ edges →
     (∀ d : Dart G, d.vertex = m.vertex ∧ d.1 ∈ edges ↔
       ∃ x : Dart H, x.vertex = m.vertex ∧ x ≠ m ∧ lift x = d) →
-    (List.ofFn fun i => lift ((s.sourceTailEquiv m).symm i).val) =
-      (List.ofFn fun i => ((r.sourceTailEquiv o).symm i).val).filter
-        (fun d => decide (d.1 ∈ edges)) := by
+    (s.sourceTail m).map lift = (r.sourceTail o).filter (fun d => decide (d.1 ∈ edges)) := by
   intro edges hoC hcover
   have hmC : (lift m).1 ∉ edges := by
     intro h
     obtain ⟨x, _, hne, he⟩ := (hcover (lift m)).mp ⟨(hlift m).1, h⟩
     exact hne (lift.injective he)
-  let e := r.sourceTailEquiv o
   let f := s.sourceTailEquiv m
   let rank := r.rotationDistance o
+  change (List.ofFn fun i => (f.symm i).val).map lift = _
+  rw [List.map_ofFn]
   have hleft : (List.ofFn fun i => lift (f.symm i).val).Pairwise (fun a b => rank a < rank b) := by
     apply List.pairwise_ofFn.mpr
     intro i j hij
@@ -540,14 +539,14 @@ theorem HasRegularContacts.separatorSide_tail_eq {G H : Graph}
   apply eq_of_pairwise_rank_and_mem hleft
     ((sourceTail_pairwise r o).filter (fun d => decide (d.1 ∈ edges)))
   intro d
-  rw [List.mem_filter, List.mem_ofFn', List.mem_ofFn', decide_eq_true_eq]
+  rw [List.mem_filter, List.mem_ofFn', r.mem_sourceTail_iff, decide_eq_true_eq]
   constructor
   · rintro ⟨i, rfl⟩
     obtain ⟨hd, hdC⟩ := (hcover _).mpr ⟨_, (f.symm i).property.1, (f.symm i).property.2, rfl⟩
     have hne : lift (f.symm i).val ≠ o := fun h => hoC (h ▸ hdC)
-    exact ⟨⟨e ⟨_, hd.trans ho.symm, hne⟩, congrArg Subtype.val (e.symm_apply_apply _)⟩, hdC⟩
-  · rintro ⟨⟨i, rfl⟩, hdC⟩
-    obtain ⟨x, hx, hne, he⟩ := (hcover _).mp ⟨(e.symm i).property.1.trans ho, hdC⟩
+    exact ⟨⟨hd.trans ho.symm, hne⟩, hdC⟩
+  · rintro ⟨⟨hd, _⟩, hdC⟩
+    obtain ⟨x, hx, hne, he⟩ := (hcover _).mp ⟨hd.trans ho, hdC⟩
     exact ⟨f ⟨x, hx, hne⟩, (congrArg (fun d => lift d.val) (f.symm_apply_apply _)).trans he⟩
 
 /-- Concatenating disjoint separator blocks in representative rank order reconstructs
@@ -570,15 +569,13 @@ theorem HasRegularContacts.separatorPieces_tail_eq {G : Graph}
     (hsorted : order.Pairwise fun i j => Disjoint (pieces i) (pieces j) ∧
       r.rotationDistance o (port i) < r.rotationDistance o (port j))
     (hout : ∀ i ∈ order, o.1 ∉ pieces i) :
-    let tail := List.ofFn fun k => ((r.sourceTailEquiv o).symm k).val
+    let tail := r.sourceTail o
     order.flatMap (fun i => tail.filter (fun d => decide (d.1 ∈ pieces i))) =
       tail.filter (fun d => order.any (fun i => decide (d.1 ∈ pieces i))) := by
   intro tail
   let block (i : ι) := tail.filter (fun d => decide (d.1 ∈ pieces i))
-  have incident (d : Dart G) (hd : d ∈ tail) : d.vertex = z := by
-    change d ∈ List.ofFn _ at hd
-    obtain ⟨k, rfl⟩ := (List.mem_ofFn' _ _).mp hd
-    exact ((r.sourceTailEquiv o).symm k).property.1.trans ho
+  have incident (d : Dart G) (hd : d ∈ tail) : d.vertex = z :=
+    ((r.mem_sourceTail_iff o d).mp hd).1.trans ho
   have memBlock (i : ι) (d : Dart G) : d ∈ block i ↔ d ∈ tail ∧ d.1 ∈ pieces i := by
     simp [block]
   have htail := sourceTail_pairwise r o
@@ -614,7 +611,7 @@ theorem HasRegularContacts.exists_separatorPiece_order {G : Graph}
     let ι := ↥(G.separatorPieces u v)
     let edges (i : ι) := G.separatorPieceEdges u v i.val
     let agrees (cut : Dart G) (order : List ι) :=
-      let tail := List.ofFn fun k => ((r.sourceTailEquiv cut).symm k).val
+      let tail := r.sourceTail cut
       order.flatMap (fun i => tail.filter (fun d => decide (d.1 ∈ edges i))) =
         tail.filter (fun d => decide (d.1 ∉ edges o))
     ∃ (a b : ι → Dart G) (order : List ι),

@@ -275,12 +275,12 @@ example :
     let C := K.connectedComponentMk two
     let edges := parallelSideGraph.separatorSideEdges 0 1
       (parallelSideGraph.separatorComponentVertices 0 one C)
-    let tail := List.ofFn fun i => ((parallelSideRotation.sourceTailEquiv o).symm i).val
+    let tail := parallelSideRotation.sourceTail o
     let pieces (i : Bool) := if i then edges else {2}
     ∃ (A : PolygonalDrawing parallelSideDrawingGraph) (s : RotationSystem parallelSideDrawingGraph)
       (lift : Dart parallelSideDrawingGraph ↪ Dart parallelSideGraph),
       A.Realizes s ∧ lift (1, true) = (1, true) ∧ lift (2, true) = (4, true) ∧
-        (List.ofFn fun i => lift ((s.sourceTailEquiv (0, true)).symm i).val) =
+        (s.sourceTail (0, true)).map lift =
           tail.filter (fun d => decide (d.1 ∈ edges)) ∧
         ∃ i j : Bool, i ≠ j ∧
           [i, j].flatMap (fun k => tail.filter (fun d => decide (d.1 ∈ pieces k))) =
@@ -404,7 +404,7 @@ example :
     let C := K.connectedComponentMk two
     let pieces := G.separatorPieces 0 one
     let reads (cut : Dart G) (ref : ↥pieces) (order : List ↥pieces) :=
-      let tail := List.ofFn fun k => ((rotation.sourceTailEquiv cut).symm k).val
+      let tail := rotation.sourceTail cut
       order.flatMap (fun p : ↥pieces =>
         tail.filter (fun d => decide (d.1 ∈ G.separatorPieceEdges 0 one p.val))) =
         tail.filter (fun d => decide (d.1 ∉ G.separatorPieceEdges 0 one ref.val))
