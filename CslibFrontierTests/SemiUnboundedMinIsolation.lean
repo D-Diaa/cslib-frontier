@@ -963,6 +963,7 @@ example :
       ⟨preparedVisitCfg.tapes.withState (some body.q₀), preparedVisitCfg.stack⟩
     let loop := body.repeatWhile (replayLoopGuard preparedVisitTapes)
     loop.HaltsWithin 17 (Loop.check start) ∧
+      (∀ p : loop.toAuxPDA.RunPath [], p.head = Loop.check start → p.space ≤ 120) ∧
       (∃ indices out, loop.runBranch (Loop.check start) indices = some out ∧ out.Halted ∧
         out.stack = [] ∧ out.tapes.workTapeSymbols preparedVisitTapes.status = some true) ∧
       let single := { start with stack := pendingGateBits (N := 3) [2] }
@@ -984,7 +985,7 @@ example :
       (pending : List (Fin 3)) : Prop :=
     cfg.stack = pendingGateBits pending ∧
       cfg.tapes.workTapeSymbols preparedVisitTapes.status = some true ∧
-      cfg.tapes.workTapePos tape = 0 ∧
+      cfg.tapes.workTapePos = (fun _ => 0) ∧
       ∃ marks : List Bool, marks.length = (3 : ℕ).size ∧ cfg.tapes.workTapes tape = tapeOfList marks
   have hstart : ready start [2, 0] := ⟨rfl, rfl, rfl, [false, false], rfl, rfl⟩
   have hready (cfg pending) (h : ready cfg pending) :
@@ -998,7 +999,7 @@ example :
     obtain ⟨hs, hf, hp, marks, hm, htapes⟩ := h
     let raw : AuxPDA.Cfg 8 Bool Bool Unit [] := ⟨cfg.tapes.withState (some ()), cfg.stack⟩
     obtain ⟨hc, indices, hr, _⟩ := popGateRegister_runBranch tape raw g pending marks hm
-      rfl hs htapes hp
+      rfl hs htapes (congrFun hp tape)
     have he : Sequential.left (rewindAuxWorkWord tape) raw = Loop.enter body cfg := by
       simp only [Loop.enter, body, popGateRegister, seq_q₀, Sequential.left, raw, Cfg.withState,
         Cfg.mapState, Option.elim_some, popWorkWord]
@@ -1025,6 +1026,33 @@ example :
     (fun cfg g pending h indices out hr hh =>
       Or.inr ⟨none, pending, rfl, hroundSound cfg g pending h indices out hr hh⟩)
     start [2, 0] hstart
+  have hspace (p : (body.repeatWhile (replayLoopGuard preparedVisitTapes)).toAuxPDA.RunPath [])
+      (hp : p.head = Loop.check start) : p.space ≤ 120 := by
+    let valid (cfg : AuxPDA.Cfg 8 Bool Bool (Unit ⊕ RewindWorkState) []) :=
+      ∃ pending, ready cfg pending
+    let cells : Fin 8 → Finset ℤ := fun _ => Finset.Icc (-7) 7
+    have hstart' : valid start := ⟨_, hstart⟩
+    have hnonempty (cfg) (hv : valid cfg)
+        (htest : Loop.test (replayLoopGuard preparedVisitTapes) cfg = true) :
+        ∃ g pending, ready cfg (g :: pending) := by
+      obtain ⟨pending, hr⟩ := hv
+      cases pending with
+      | nil => simp [Loop.test, replayLoopGuard, AuxPDA.Cfg.topSym, hr.1, pendingGateBits] at htest
+      | cons g pending => exact ⟨g, pending, hr⟩
+    have hb := Loop.space_le_of_invariant body (replayLoopGuard preparedVisitTapes) valid cells
+      (fun cfg ⟨pending, h⟩ i => by simp [cells, h.2.2.1])
+      (fun cfg hv htest indices out hr i => by
+        obtain ⟨g, pending, hg⟩ := hnonempty cfg hv htest
+        have hn := (hround cfg g pending hg).1.length_le hr
+        have hmove := body.abs_workTapePos_sub_le_length hr i
+        rw [show (Loop.enter body cfg).tapes.workTapePos i = 0 from congrFun hg.2.2.1 i,
+          sub_zero] at hmove
+        exact Finset.mem_Icc.mpr (abs_le.mp (hmove.trans (by exact_mod_cast hn : _ ≤ (7 : ℤ)))))
+      (fun cfg hv htest indices out hr hh => by
+        obtain ⟨g, pending, h⟩ := hnonempty cfg hv htest
+        exact ⟨pending, hroundSound cfg g pending h indices out hr hh⟩)
+      start hstart' p hp
+    exact hb.trans_eq (by decide)
   let weighted (c : AuxPDA.Cfg 8 Bool Bool (Unit ⊕ RewindWorkState) [])
       (pending : List (Fin 3)) (count : ℕ) := ready c pending ∧ count = 0
   have hvisit (cfg g pending count choice next) (h : weighted cfg (g :: pending) count)
@@ -1043,7 +1071,7 @@ example :
   obtain ⟨indices, final, hr, hfinal, _⟩ := replayLoop_runBranch_of_online body
     preparedVisitTapes circuit (fun _ => 0) weighted
     (fun cfg pending _ h => hready cfg pending h.1) hvisit ⟨hstart, rfl⟩ ht
-  refine ⟨hclock, ⟨indices, Loop.finish final, hr, rfl, hfinal.1, hfinal.2.1⟩, ?_⟩
+  refine ⟨hclock, hspace, ⟨indices, Loop.finish final, hr, rfl, hfinal.1, hfinal.2.1⟩, ?_⟩
   let single := { start with stack := pendingGateBits (N := 3) [2] }
   have hsingle : weighted single [2] 0 := ⟨⟨rfl, hstart.2⟩, rfl⟩
   let tree : ProofTree circuit (2 : Fin 3) := .leaf rfl

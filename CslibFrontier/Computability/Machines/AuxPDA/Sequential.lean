@@ -860,6 +860,65 @@ private theorem haltsWithin_embed {cfg : AuxPDA.Cfg k Symbol StackSym State inpu
   rw [embed_halted out hh]
   exact hcontinuation indices out hr hh
 
+/-- Fixed work-tape cell sets bound the entire loop, including partial visits. The guard
+does not move work heads, so one bound for the body prefixes applies to every iteration. -/
+theorem space_le_of_invariant
+    (valid : AuxPDA.Cfg k Symbol StackSym State input → Prop) (cells : Fin k → Finset ℤ)
+    (hvalid : ∀ c, valid c → ∀ i, c.tapes.workTapePos i ∈ cells i)
+    (hprefix : ∀ c, valid c → test guard c = true → ∀ indices out,
+      body.runBranch (enter body c) indices = some out →
+      ∀ i, out.tapes.workTapePos i ∈ cells i)
+    (hnext : ∀ c, valid c → test guard c = true → ∀ indices out,
+      body.runBranch (enter body c) indices = some out → out.Halted → valid out)
+    (cfg : AuxPDA.Cfg k Symbol StackSym State input) (hcfg : valid cfg)
+    (p : (body.repeatWhile guard).toAuxPDA.RunPath input) (hhead : p.head = check cfg) :
+    p.space ≤ ∑ i, (cells i).card := by
+  let invariant (c : AuxPDA.Cfg k Symbol StackSym (Option State) input) : Prop :=
+    (∃ entry, valid entry ∧ c = check entry) ∨
+    (∃ entry, valid entry ∧ c = finish entry) ∨
+    ∃ entry indices out, valid entry ∧ test guard entry = true ∧
+      body.runBranch (enter body entry) indices = some out ∧ ¬out.Halted ∧ c = embed out
+  have hinvariant {c d} {i : ℕ} (hc : invariant c)
+      (hs : (body.repeatWhile guard).step? c i = some d) : invariant d := by
+    rcases hc with ⟨entry, hv, rfl⟩ | ⟨entry, _, rfl⟩ |
+      ⟨entry, indices, out, hv, ht, hr, hnot, rfl⟩
+    · cases i with
+      | succ i => simp [step_check_succ] at hs
+      | zero =>
+        rw [step_check] at hs
+        cases ht : test guard entry with
+        | false =>
+          simp only [ht, Bool.false_eq_true, ite_false, Option.some.injEq] at hs
+          exact Or.inr (Or.inl ⟨entry, hv, hs.symm⟩)
+        | true =>
+          simp only [ht, ite_true, Option.some.injEq] at hs
+          exact Or.inr (Or.inr ⟨entry, [], enter body entry, hv, ht, rfl,
+            (by simp [enter, Cfg.withState, AuxPDA.Cfg.Halted]), hs.symm⟩)
+    · rw [(body.repeatWhile guard).step?_of_halted (show (finish entry).Halted from rfl)] at hs
+      contradiction
+    · rw [step_embed body guard out hnot, Option.map_eq_some_iff] at hs
+      obtain ⟨next, hi, rfl⟩ := hs
+      have hn : body.runBranch (enter body entry) (indices ++ [i]) = some next := by
+        simp [runBranch_append, hr, runBranch_cons, hi]
+      by_cases hh : next.Halted
+      · exact Or.inl ⟨next, hnext entry hv ht _ _ hn hh, embed_halted next hh⟩
+      · exact Or.inr (Or.inr ⟨entry, indices ++ [i], next, hv, ht, hn, hh, rfl⟩)
+  have hreach {c out} {indices} (hc : invariant c)
+      (hr : (body.repeatWhile guard).runBranch c indices = some out) : invariant out := by
+    induction indices generalizing c with
+    | nil => exact (Option.some.inj hr) ▸ hc
+    | cons i rest ih =>
+      obtain ⟨mid, hs, hr'⟩ := Option.bind_eq_some_iff.mp hr
+      exact ih (hinvariant hc hs) hr'
+  apply (body.repeatWhile guard).space_le_of_runBranch p cells
+  intro indices out hr i
+  rw [hhead] at hr
+  rcases hreach (Or.inl ⟨cfg, hcfg, rfl⟩) hr with ⟨entry, hv, rfl⟩ | ⟨entry, hv, rfl⟩ |
+    ⟨entry, indices', mid, hv, ht, hb, _, rfl⟩
+  · exact hvalid entry hv i
+  · exact hvalid entry hv i
+  · exact hprefix entry hv ht indices' mid hb i
+
 /-- If every complete iteration decreases a natural rank, the loop halts within its initial
 rank times the body clock plus one per guard visit. The invariant holds at each new guard
 visit, including those reached along branches that eventually reject. -/

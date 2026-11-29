@@ -287,6 +287,56 @@ theorem exists_runBranch_of_runningPath (M : CountingAuxPDA k Symbol StackSym St
     obtain ⟨i, hstep⟩ := (M.step_toAuxPDA_iff hs.1).mp hs.2
     exact ⟨indices ++ [i], by simp [runBranch_append, hi, runBranch_cons, hstep], by simp [hlen]⟩
 
+/-- Every unlabelled path has an occurrence replay with the same endpoints. A path can
+include stationary steps after halting, which are omitted from its occurrence replay. -/
+theorem exists_runBranch_of_runPath (M : CountingAuxPDA k Symbol StackSym State)
+    (p : M.toAuxPDA.RunPath input) : ∃ indices, M.runBranch p.head indices = some p.last := by
+  induction p using RelSeries.inductionOn' with
+  | singleton cfg => exact ⟨[], rfl⟩
+  | snoc p next hs ih =>
+    obtain ⟨indices, hi⟩ := ih
+    rw [RelSeries.head_snoc, RelSeries.last_snoc]
+    by_cases hh : p.last.Halted
+    · have he : next = p.last := (M.toAuxPDA.step_of_halt hh).mp hs
+      exact ⟨indices, he ▸ hi⟩
+    · obtain ⟨i, hstep⟩ := (M.step_toAuxPDA_iff hh).mp hs
+      exact ⟨indices ++ [i], by simp [runBranch_append, hi, runBranch_cons, hstep]⟩
+
+/-- The displacement of a work head during a replay is at most the number of occurrences. -/
+theorem abs_workTapePos_sub_le_length (M : CountingAuxPDA k Symbol StackSym State)
+    {cfg out : AuxPDA.Cfg k Symbol StackSym State input} {indices : List ℕ}
+    (h : M.runBranch cfg indices = some out) (i : Fin k) :
+    |out.tapes.workTapePos i - cfg.tapes.workTapePos i| ≤ (indices.length : ℤ) := by
+  induction indices generalizing cfg with
+  | nil =>
+    obtain rfl := Option.some.inj h
+    simp
+  | cons j indices ih =>
+    obtain ⟨mid, hstep, hrest⟩ := Option.bind_eq_some_iff.mp h
+    have hlive : ¬ cfg.Halted := fun hh => by simp [M.step?_of_halted hh] at hstep
+    have hmove := AuxPDA.Step.workTapePos_le ((M.step_toAuxPDA_iff hlive).mpr ⟨j, hstep⟩) i
+    have hle := abs_sub_le (out.tapes.workTapePos i) (mid.tapes.workTapePos i)
+      (cfg.tapes.workTapePos i)
+    refine hle.trans ?_
+    rw [List.length_cons, Nat.cast_add, Nat.cast_one]
+    exact add_le_add (ih hrest) hmove
+
+/-- If all reachable work heads stay in fixed sets of cells, the space of every path
+from the same entry is at most the sum of the sizes of those sets. -/
+theorem space_le_of_runBranch (M : CountingAuxPDA k Symbol StackSym State)
+    (p : M.toAuxPDA.RunPath input) (cells : Fin k → Finset ℤ)
+    (h : ∀ indices out, M.runBranch p.head indices = some out →
+      ∀ i, out.tapes.workTapePos i ∈ cells i) :
+    p.space ≤ ∑ i, (cells i).card := by
+  apply Finset.sum_le_sum
+  intro i _
+  apply Finset.card_le_card
+  intro z hz
+  obtain ⟨c, ⟨j, hj⟩, rfl⟩ := p.mem_visitedByTapeHead.mp hz
+  obtain ⟨indices, hr⟩ := M.exists_runBranch_of_runPath (p.take j)
+  rw [RelSeries.head_take, RelSeries.last_take, hj] at hr
+  exact h indices c hr i
+
 /-- A successful occurrence replay yields a path of running `toAuxPDA` steps. -/
 theorem exists_runningPath_of_runBranch (M : CountingAuxPDA k Symbol StackSym State)
     {c d : AuxPDA.Cfg k Symbol StackSym State input} {indices : List ℕ}
