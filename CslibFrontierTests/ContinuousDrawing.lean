@@ -7,6 +7,7 @@ Authors: Erik Demaine, OpenAI
 -- upstream: candidate
 
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.Rotation
+import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalSupport
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.IntervalOrder
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Star
 import CslibFrontier.Foundations.Geometry.Polygonal.Segment
@@ -243,3 +244,19 @@ example :
   rw [rotationInterval]
   exact Finset.mem_image.mpr ⟨0, Finset.mem_range.mpr
     (r.rotationDistance_pos_of_ne a c (hab.trans hbc) hnac.symm), by rw [zero_add, pow_one]; rfl⟩
+
+-- An interior point on the first edge has points on both local sides of its segment.
+example : ∃ (P : twoEdges.PolygonalDrawing) (i : P.SegmentIndex),
+    let z := (P.route i.1).eval i.2 (1 / 2)
+    ∃ ε > 0, ∃ a ∈ Metric.ball z ε \ P.support, ∃ b ∈ Metric.ball z ε \ P.support,
+      b ∉ connectedComponentIn (Metric.ball z ε \ P.support) a := by
+  have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
+  obtain ⟨cuts⟩ := drawing_embedding.exists_diskCuts hdecl
+  obtain ⟨P, hP, _, _⟩ := cuts.exists_polygonal_embedding drawing_embedding hdecl
+  let i : P.SegmentIndex := ⟨⟨0, by decide⟩, 0⟩
+  obtain ⟨ε, hε, hwitness⟩ :=
+    hP.exists_segment_ball_component_eq i (t := 1 / 2) ⟨by norm_num, by norm_num⟩
+  obtain ⟨⟨a, ha, ha'⟩, ⟨b, hb, hb'⟩, hcomp⟩ := hwitness ε ⟨hε, le_rfl⟩
+  refine ⟨P, i, ε, hε, a, ha, b, hb, ?_⟩
+  rw [hcomp a ha]
+  exact fun hm => (mul_neg_of_neg_of_pos hb' ha').not_gt hm.2
