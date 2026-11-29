@@ -792,6 +792,207 @@ private theorem DiskCuts.extend_mem_endArc_ranges_of_mem_disk (cuts : D.DiskCuts
     ⟨(le_of_not_ge hstart), (le_of_not_ge hfinish)⟩
   exact (hlocal (he ▸ hball)).imp (fun hh => ⟨hh.1, hh.2.le⟩) (fun hh => ⟨hh.1, hh.2.le⟩)
 
+private theorem DiskCuts.radial_access_avoids_support (cuts : D.DiskCuts)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) {v : ℕ} (hv : v ∈ G.vertices)
+    {z : ℂ} (hz : z ∈ closedBall (D.vertex v) (cuts.radius v)) (hfree : z ∉ cuts.support)
+    {w : ℂ} (hw : w ∈ segment ℝ (D.vertex v) z) (hwv : w ≠ D.vertex v) :
+    w ∉ cuts.support := by
+  intro hm
+  have hwBall := (convex_closedBall (D.vertex v) (cuts.radius v)).segment_subset
+    (mem_closedBall_self (cuts.radius_pos v hv).le) hz hw
+  rcases (cuts.mem_support_iff_in_disk hG hv hwBall).mp hm with he | ⟨d, hd, hray⟩
+  · exact hwv he
+  have hseg : w ∈ segment ℝ (D.vertex v) (cuts.contact d) := by
+    simpa only [DiskCuts.radialSegment, hd] using hray
+  have hang := (arg_sub_eq_of_mem_segment_left hseg hwv).symm.trans
+    (arg_sub_eq_of_mem_segment_left hw hwv)
+  let s := dist z (D.vertex v) / cuts.radius v
+  have hs : s ∈ Icc (0 : ℝ) 1 :=
+    ⟨div_nonneg dist_nonneg (cuts.radius_pos v hv).le,
+      (div_le_one (cuts.radius_pos v hv)).mpr (mem_closedBall.mp hz)⟩
+  let a := AffineMap.lineMap (D.vertex v) (cuts.contact d) s
+  have ha : a ∈ segment ℝ (D.vertex v) (cuts.contact d) := lineMap_mem_segment ℝ _ _ hs
+  have hdist : dist a (D.vertex v) = dist z (D.vertex v) := by
+    have he := cuts.dist_on_radial d hs.1
+    rw [hd, div_mul_cancel₀ _ (cuts.radius_pos v hv).ne'] at he
+    exact he
+  have hzv : z ≠ D.vertex v := fun he => hfree (Or.inl (Or.inl ⟨v, hv, he.symm⟩))
+  have hav : a ≠ D.vertex v := fun he => (dist_pos.mpr hzv).ne'
+    (by simpa only [he, dist_self] using hdist.symm)
+  have heq : a = z := sub_left_injective (Complex.ext_norm_arg
+    (by simpa only [dist_eq_norm] using hdist) ((arg_sub_eq_of_mem_segment_left ha hav).trans hang))
+  apply hfree
+  exact Or.inr (mem_iUnion.mpr ⟨d, by simpa only [DiskCuts.radialSegment, hd, heq] using ha⟩)
+
+private theorem exists_proper_radial_access {S : Set ℂ} {c z y : ℂ} {r : ℝ}
+    (hc : c ∈ S) (hz : z ∈ ball c r) (hy : y ∈ sphere c r)
+    (hseg : ∀ w ∈ segment ℝ c z, w ≠ c → w ∉ S) (hj : JoinedIn Sᶜ z y) :
+    ∃ w ∈ sphere c r, JoinedIn (Sᶜ ∩ closedBall c r) z w ∧ ∃ p : Path c w,
+      (∀ t : unitInterval, t ≠ 0 → p t ∉ S) ∧
+      (∀ t : unitInterval, t ≠ 1 → p t ∈ ball c r) ∧
+      ∃ ρ > (0 : ℝ), ∀ t : unitInterval, dist (p t) c ≤ ρ → p t ∈ segment ℝ c z := by
+  let q := hj.somePath
+  obtain ⟨t, ht, hdist, hpre⟩ := q.exists_first_sphere_contact
+    (mem_ball.mp hz) (mem_sphere.mp hy).ge
+  let s := Path.segment c z
+  let tail := (q.subpath 0 t).cast q.source.symm rfl
+  let p := s.trans tail
+  have hr : 0 < r := dist_nonneg.trans_lt (mem_ball.mp hz)
+  have htime : StrictMono (Icc.convexComb (0 : unitInterval) t) :=
+    strictMono_prefix_time (t.property.1.lt_of_ne (fun h => ht (Subtype.ext h.symm)))
+  have htail (u : unitInterval) : tail u ∉ S :=
+    hj.somePath_mem (Icc.convexComb 0 t u)
+  have htailBall (u : unitInterval) (hu : u ≠ 1) : tail u ∈ ball c r := by
+    apply mem_ball.mpr
+    apply hpre
+    have hu' : u < 1 := u.property.2.lt_of_ne (fun h => hu (Subtype.ext h))
+    simpa only [Icc.convexComb_one] using htime hu'
+  have hf : Continuous (fun u => dist (tail u) c) := tail.continuous.dist continuous_const
+  obtain ⟨u, _, hmin⟩ := isCompact_univ.exists_isMinOn ⟨0, mem_univ _⟩ hf.continuousOn
+  have hpos : 0 < dist (tail u) c :=
+    dist_pos.mpr (fun he => htail u (he.symm ▸ hc))
+  have hs (u : unitInterval) : s u ∈ segment ℝ c z := by
+    rw [← Path.range_segment]
+    exact mem_range_self u
+  refine ⟨q t, mem_sphere.mpr hdist, ?_, p, ?_, ?_, dist (tail u) c / 2, half_pos hpos, ?_⟩
+  · refine ⟨tail, fun a => ⟨htail a, ?_⟩⟩
+    by_cases ha : a = 1
+    · rw [ha, tail.target]
+      exact mem_closedBall.mpr hdist.le
+    · exact ball_subset_closedBall (htailBall a ha)
+  · intro a ha
+    change (s.trans tail) a ∉ S
+    rw [Path.trans_apply]
+    split
+    · refine hseg _ (hs _) (fun he => ha (Subtype.ext ?_))
+      have hn : c ≠ z := fun he => hj.source_mem (he ▸ hc)
+      have he' := (Path.segment_injective_of_ne hn) (he.trans s.source.symm)
+      have he'' := congrArg Subtype.val he'
+      change 2 * (a : ℝ) = 0 at he''
+      change (a : ℝ) = 0
+      linarith only [he'']
+    · exact htail _
+  · intro a ha
+    change (s.trans tail) a ∈ ball c r
+    rw [Path.trans_apply]
+    split
+    · exact (convex_ball c r).segment_subset (mem_ball_self hr) hz (hs _)
+    · apply htailBall
+      intro he
+      have he' := congrArg Subtype.val he
+      change 2 * (a : ℝ) - 1 = 1 at he'
+      apply ha
+      apply Subtype.ext
+      change (a : ℝ) = 1
+      linarith only [he']
+  · intro a hclose
+    have hmem : p a ∈ range s ∪ range tail := Path.trans_range s tail ▸ mem_range_self a
+    rcases hmem with ⟨j, hj⟩ | ⟨j, hj⟩
+    · exact hj ▸ hs j
+    · have hcj : dist (tail j) c ≤ dist (tail u) c / 2 := by rwa [hj]
+      exact (((hmin (mem_univ j)).trans hcj).not_gt (half_lt_self hpos)).elim
+
+private theorem sbtw_arg_radial_germs_iff_ends {c : ℂ} {a b : Fin 3 → ℂ} {r ρ : ℝ}
+    (p : ∀ i, Path c (b i)) (hr : 0 < r) (hρ : 0 < ρ)
+    (hend : ∀ i, b i ∈ sphere c r)
+    (hinside : ∀ i (t : unitInterval), t ≠ 1 → p i t ∈ ball c r)
+    (hradial : ∀ i (t : unitInterval), dist (p i t) c ≤ ρ → p i t ∈ segment ℝ c (a i))
+    (hdisj : ∀ i j, i ≠ j → ∀ (s t : unitInterval), s ≠ 0 → t ≠ 0 → p i s ≠ p j t) :
+    sbtw ((a 0 - c).arg : Real.Angle) ((a 1 - c).arg : Real.Angle)
+      ((a 2 - c).arg : Real.Angle) ↔
+    sbtw ((b 0 - c).arg : Real.Angle) ((b 1 - c).arg : Real.Angle)
+      ((b 2 - c).arg : Real.Angle) := by
+  let ρ' := min ρ (r / 2)
+  have hρ' : 0 < ρ' := lt_min hρ (half_pos hr)
+  have hρr : ρ' < r := (min_le_right _ _).trans_lt (half_lt_self hr)
+  have hcontact (i : Fin 3) : ∃ t : unitInterval, t < 1 ∧ dist (p i t) c = ρ' ∧
+      ∀ u : unitInterval, t < u → ρ' < dist (p i u) c := by
+    let f (u : ℝ) := dist ((p i).extend u) c
+    have hf : Continuous f := (p i).continuous_extend.dist continuous_const
+    obtain ⟨t, ht, he, hpost⟩ := hf.exists_last_level_before zero_le_one
+      (by simpa only [f, Path.extend_zero, dist_self] using hρ'.le)
+      (by simpa only [f, Path.extend_one, mem_sphere.mp (hend i)] using hρr)
+    let s : unitInterval := ⟨t, ht.1, ht.2.le⟩
+    refine ⟨s, ht.2, ?_, fun u hu => ?_⟩
+    · change dist ((p i).extend (s : ℝ)) c = ρ' at he
+      rwa [(p i).extend_apply s.property] at he
+    · simpa only [f, (p i).extend_apply u.property] using hpost u ⟨hu, u.property.2⟩
+  choose t ht hdist hpost using hcontact
+  have harg (i : Fin 3) : (p i (t i) - c).arg = (a i - c).arg := by
+    apply arg_sub_eq_of_mem_segment_left
+      (hradial i (t i) ((hdist i).trans_le (min_le_left _ _)))
+    exact dist_pos.mp (hρ'.trans_eq (hdist i).symm)
+  have ho := sbtw_arg_last_contacts_iff_first_contacts p hρ' hρr t (fun _ => 1) ht hdist
+    (fun i => by simpa only [Path.target] using mem_sphere.mp (hend i)) hpost
+    (fun i u hu => mem_ball.mp (hinside i u hu.ne)) hdisj
+  simpa only [Path.target, harg] using ho
+
+/-- A complement point inside a cut disk can follow its bounded escape to the
+outer circle without changing its sector relative to any pair of incident arms.
+The arms reach the outer circle for the first time at their given endpoints. -/
+theorem DiskCuts.exists_escape_preserving_contact_order (cuts : D.DiskCuts)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) {v : ℕ} (hv : v ∈ G.vertices)
+    {r : ℝ} (hr : cuts.radius v < r) {x : {d : G.Dart // d.vertex = v} → ℂ}
+    (q : ∀ d, Path (D.vertex v) (x d))
+    (hx : ∀ d, x d ∈ sphere (D.vertex v) r)
+    (hq : ∀ d, Function.Injective (q d))
+    (hmeet : ∀ d e, d ≠ e → ∀ t u, q d t = q e u → q d t = D.vertex v)
+    (hsupport : ∀ d, range (q d) ⊆ cuts.support)
+    (hfirst : ∀ d (t : unitInterval), t ≠ 1 → q d t ∈ ball (D.vertex v) r)
+    (hradial : ∀ d, range (q d) ∩ closedBall (D.vertex v) (cuts.radius v) ⊆
+      cuts.radialSegment d.val)
+    {z y : ℂ} (hz : z ∈ closedBall (D.vertex v) (cuts.radius v))
+    (hy : y ∈ sphere (D.vertex v) r) (hjoin : JoinedIn cuts.supportᶜ z y) :
+    ∃ w ∈ sphere (D.vertex v) r, JoinedIn (cuts.supportᶜ ∩ closedBall (D.vertex v) r) z w ∧
+      ∀ a b, a ≠ b →
+        (sbtw (cuts.direction a.val) ((z - D.vertex v).arg : Real.Angle)
+          (cuts.direction b.val) ↔
+          sbtw ((x a - D.vertex v).arg : Real.Angle) ((w - D.vertex v).arg : Real.Angle)
+            ((x b - D.vertex v).arg : Real.Angle)) := by
+  let c := D.vertex v
+  have hc : c ∈ cuts.support := Or.inl (Or.inl ⟨v, hv, rfl⟩)
+  have hz' : z ∈ ball c r := mem_ball.mpr ((mem_closedBall.mp hz).trans_lt hr)
+  obtain ⟨w, hw, hj, p, hfree, hp, ρ, hρ, hray⟩ := exists_proper_radial_access hc hz' hy
+    (fun u hu huc =>
+      cuts.radial_access_avoids_support hG hv hz hjoin.source_mem hu huc) hjoin
+  refine ⟨w, hw, hj, fun a b hab => ?_⟩
+  · let ends : Fin 3 → ℂ := Fin.cases (x a) (Fin.cases w (fun _ => x b))
+    let rays : Fin 3 → ℂ :=
+      Fin.cases (cuts.contact a.val) (Fin.cases z (fun _ => cuts.contact b.val))
+    let paths : ∀ i, Path c (ends i) := Fin.cases (q a) (Fin.cases p (fun _ => q b))
+    have hdisj (i j : Fin 3) (hij : i ≠ j) (s t : unitInterval) (hs : s ≠ 0) (ht : t ≠ 0)
+        (he : paths i s = paths j t) : False := by
+      fin_cases i <;> fin_cases j
+      · exact hij rfl
+      · exact hfree t ht (he ▸ hsupport a (mem_range_self s))
+      · exact hs (hq a ((hmeet a b hab s t he).trans (q a).source.symm))
+      · exact hfree s hs (he.symm ▸ hsupport a (mem_range_self t))
+      · exact hij rfl
+      · exact hfree s hs (he.symm ▸ hsupport b (mem_range_self t))
+      · exact hs (hq b ((hmeet b a hab.symm s t he).trans (q b).source.symm))
+      · exact hfree t ht (he ▸ hsupport b (mem_range_self s))
+      · exact hij rfl
+    have hray' (d : {d : G.Dart // d.vertex = v}) (t : unitInterval)
+        (ht : dist (q d t) c ≤ min (cuts.radius v) ρ) :
+        q d t ∈ segment ℝ c (cuts.contact d.val) := by
+      simpa only [c, DiskCuts.radialSegment, d.property] using hradial d
+        ⟨mem_range_self t, mem_closedBall.mpr (ht.trans (min_le_left _ _))⟩
+    have ho := sbtw_arg_radial_germs_iff_ends (a := rays) paths
+      ((cuts.radius_pos v hv).trans hr) (lt_min (cuts.radius_pos v hv) hρ)
+      (fun i => by fin_cases i; exacts [hx a, hw, hx b])
+      (fun i t ht => by fin_cases i; exacts [hfirst a t ht, hp t ht, hfirst b t ht])
+      (fun i t ht => by
+        fin_cases i
+        · exact hray' a t ht
+        · exact hray t (ht.trans (min_le_right _ _))
+        · exact hray' b t ht)
+      hdisj
+    change (sbtw ((cuts.contact a.val - c).arg : Real.Angle) ((z - c).arg : Real.Angle)
+      ((cuts.contact b.val - c).arg : Real.Angle) ↔
+      sbtw ((x a - c).arg : Real.Angle) ((w - c).arg : Real.Angle)
+        ((x b - c).arg : Real.Angle)) at ho
+    simpa only [DiskCuts.direction, a.property, b.property, c] using ho
+
 /-- For sufficiently small vertex disks, a point of the cut complement inside
 any concentric subdisk can reach that subdisk's boundary through the complement.
 The full incident end arcs cover even those parts of the cut drawing that return

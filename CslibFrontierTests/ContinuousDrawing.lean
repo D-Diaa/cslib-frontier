@@ -809,7 +809,7 @@ example :
 
 open Graph.RotationSystem in
 -- At the three-port star, small cuts retain the outer contacts and their rotation.
--- Every radial sector sample can reach the outer circle inside the cut complement.
+-- Every radial sector sample can reach the corresponding sector on the outer circle.
 example : ∃ (D : (starGraph 3).ContinuousDrawing) (_ : D.IsEmbedding)
     (ε : ℝ) (P : D.DiskCuts) (r : Graph.RotationSystem (starGraph 3)),
     0 < ε ∧ r.NumericalGenusZero ∧ (∀ v ∈ (starGraph 3).vertices, P.radius v < ε) ∧
@@ -822,7 +822,12 @@ example : ∃ (D : (starGraph 3).ContinuousDrawing) (_ : D.IsEmbedding)
         ∃ z ∈ Metric.ball (D.vertex 3) (Q.radius 3 / 4),
           Q.JoinsRadialSide z d.val true ∧
             ∃ y ∈ Metric.sphere (D.vertex 3) R,
-              JoinedIn (Q.supportᶜ ∩ Metric.closedBall (D.vertex 3) R) z y) ∧
+              JoinedIn (Q.supportᶜ ∩ Metric.closedBall (D.vertex 3) R) z y ∧
+                ∀ a b, a ≠ b →
+                  (sbtw (Q.direction a.val) ((z - D.vertex 3).arg : Real.Angle)
+                    (Q.direction b.val) ↔
+                    sbtw ((x a - D.vertex 3).arg : Real.Angle)
+                      ((y - D.vertex 3).arg : Real.Angle) ((x b - D.vertex 3).arg : Real.Angle))) ∧
       ∀ a b c, a ≠ b → a ≠ c → b ≠ c →
         (sbtw ((x c - D.vertex 3).arg : Real.Angle) ((x b - D.vertex 3).arg : Real.Angle)
           ((x a - D.vertex 3).arg : Real.Angle) ↔ b.val ∈ r.rotationInterval a.val c.val) := by
@@ -844,17 +849,22 @@ example : ∃ (D : (starGraph 3).ContinuousDrawing) (_ : D.IsEmbedding)
     ((min_le_left _ _).trans (min_le_left _ _)))
   have hradius : Q.radius 3 < δ := (hQ 3 hv).trans_le
     ((min_le_left _ _).trans (min_le_right _ _))
-  obtain ⟨horder, q, _, _, hqs, _, _⟩ := hcompare Q hradius
+  obtain ⟨horder, q, hq, hmeet, hqs, hfirst, hradial⟩ := hcompare Q hradius
   obtain ⟨sample, hsample, _, hside, _⟩ := Q.exists_vertex_sector_samples hD hdecl hrot
   refine ⟨Q, R, x, hR, hsphere, fun d => hqs d ⟨1, (q d).target⟩, ?_, ?_⟩
   · intro d
     have hz : sample d.val ∈ Metric.ball (D.vertex 3) (Q.radius 3 / 4) \ Q.support := by
       simpa only [d.property] using hsample d.val
-    refine ⟨sample d.val, hz.1, (hside d.val).1, hescape Q
-      (fun w hw => (hQ w hw).le.trans (min_le_right _ _)) 3 hv R
-      (min_le_right _ _) _ ?_ hz.2⟩
-    exact Metric.closedBall_subset_closedBall
-      (by linarith [Q.radius_pos 3 hv]) (Metric.ball_subset_closedBall hz.1)
+    have hzDisk : sample d.val ∈ Metric.closedBall (D.vertex 3) (Q.radius 3) :=
+      Metric.closedBall_subset_closedBall
+        (by linarith [Q.radius_pos 3 hv]) (Metric.ball_subset_closedBall hz.1)
+    have hcutR := hradius.trans hδR
+    obtain ⟨y, hy, hj⟩ := hescape Q
+      (fun w hw => (hQ w hw).le.trans (min_le_right _ _)) 3 hv R (min_le_right _ _) _
+      (Metric.closedBall_subset_closedBall hcutR.le hzDisk) hz.2
+    exact ⟨sample d.val, hz.1, (hside d.val).1,
+      Q.exists_escape_preserving_contact_order hdecl hv hcutR q hsphere hq hmeet hqs hfirst
+        hradial hzDisk hy (hj.mono inter_subset_left)⟩
   · intro a b c hab hac hbc
     exact (horder c b a hbc.symm hac.symm hab.symm).symm.trans
       (hrot a.val b.val c.val (a.property.trans b.property.symm) (b.property.trans c.property.symm)
