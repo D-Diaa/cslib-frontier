@@ -9,11 +9,13 @@ module
 
 public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Certificate
+import CslibFrontier.Foundations.Geometry.ArcComplement
 import CslibFrontier.Foundations.Geometry.Polygonal.AttachmentParameters
 import CslibFrontier.Foundations.Geometry.Polygonal.SimpleReplacement
 public import Mathlib.Topology.MetricSpace.Thickening
 import Mathlib.Analysis.Convex.Basic
 import Mathlib.Analysis.Convex.PathConnected
+import Mathlib.Analysis.Normed.Module.Connected
 
 /-!
 # Simple middle routes with protected radial segments
@@ -243,13 +245,17 @@ theorem DiskCuts.middlePath_injective (cuts : D.DiskCuts) (h : D.IsEmbedding)
     · exact (cuts.eq_contact_of_mem_trimmed_radialSegment h hG hw (outer_subset_radial cuts _ hr)).2
 
 /-- A uniform open thickening of the middle path misses every other edge and all
-declared vertices. Only the two radial segments of the indexed edge may meet it. -/
+declared vertices, and its complement of the middle path is path connected.
+The endpoint vertices can be joined outside the thickening. Their own radial
+segments may still enter the thickening. -/
 theorem DiskCuts.exists_thickening_middlePath (cuts : D.DiskCuts) (h : D.IsEmbedding)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) (e : Fin G.edges.length) :
     ∃ ε > 0, let U := Metric.thickening ε (range (cuts.middlePath e))
       (∀ v ∈ G.vertices, D.vertex v ∉ U) ∧
       (∀ f, f ≠ e → Disjoint U (cuts.trimmed f)) ∧
-      (∀ d : G.Dart, d.1 ≠ e → Disjoint U (cuts.radialSegment d)) := by
+      (∀ d : G.Dart, d.1 ≠ e → Disjoint U (cuts.radialSegment d)) ∧
+      IsPathConnected (U \ range (cuts.middlePath e)) ∧
+      JoinedIn Uᶜ (D.vertex (G.edgeEndpoint e false)) (D.vertex (G.edgeEndpoint e true)) := by
   let V := D.vertex '' {v | v ∈ G.vertices}
   let M := ⋃ f : {f : Fin G.edges.length // f ≠ e}, cuts.trimmed f
   let R := ⋃ d : {d : G.Dart // d.1 ≠ e}, cuts.radialSegment d
@@ -288,12 +294,39 @@ theorem DiskCuts.exists_thickening_middlePath (cuts : D.DiskCuts) (h : D.IsEmbed
       · obtain ⟨d, hd⟩ := mem_iUnion.mp hr
         exact d.property (cuts.eq_contact_of_mem_trimmed_radialSegment h hG ht hd).1
     · exact radial (d := (e, true)) rfl hb
-  obtain ⟨ε, hε, hsep⟩ := havoid.exists_thickenings
-    (isCompact_range (cuts.middlePath e).continuous) hclosed
+  let p := cuts.middlePath e
+  let A := range p
+  have hA := isCompact_range p.continuous
+  have hp := cuts.middlePath_injective h hG e
+  have endpoint_outside (side : Bool) : D.vertex (G.edgeEndpoint e side) ∈ Aᶜ := by
+    intro hv
+    exact Set.disjoint_left.mp havoid hv (Or.inl (Or.inl ⟨_, vertex_mem hG (e, side), rfl⟩))
+  obtain ⟨q, hq⟩ := (isPathConnected_compl_range_of_injective_path p hp).joinedIn
+    _ (endpoint_outside false) _ (endpoint_outside true)
+  have hq_disjoint : Disjoint A (range q) :=
+    Set.disjoint_left.mpr (by rintro _ hz ⟨t, rfl⟩; exact hq t hz)
+  obtain ⟨ε, hε, hsep⟩ := (havoid.union_right hq_disjoint).exists_thickenings
+    hA (hclosed.union (isCompact_range q.continuous).isClosed)
   have hsep := hsep.mono_right (Metric.self_subset_thickening hε _)
-  exact ⟨ε, hε, fun v hv hz => Set.disjoint_left.mp hsep hz (Or.inl (Or.inl ⟨v, hv, rfl⟩)),
-    fun f hf => hsep.mono_right (fun _ hz => Or.inl (Or.inr (mem_iUnion.mpr ⟨⟨f, hf⟩, hz⟩))),
-    fun d hd => hsep.mono_right (fun _ hz => Or.inr (mem_iUnion.mpr ⟨⟨d, hd⟩, hz⟩))⟩
+  have hrest := hsep.mono_right subset_union_left
+  let U := Metric.thickening ε A
+  have hAU : A ⊆ U := Metric.self_subset_thickening hε A
+  let : PathConnectedSpace unitInterval := isPathConnected_iff_pathConnectedSpace.mp
+    ((convex_Icc (0 : ℝ) 1).isPathConnected ⟨0, le_rfl, zero_le_one⟩)
+  have hAc : IsPathConnected A := isPathConnected_range p.continuous
+  have hUc : IsPathConnected U := by
+    obtain ⟨x, hx⟩ := hAc.nonempty
+    refine ⟨x, hAU hx, fun y hy => ?_⟩
+    obtain ⟨z, hz, hzy⟩ := Metric.mem_thickening_iff.mp hy
+    have hball : Metric.ball z ε ⊆ U := fun w hw =>
+      Metric.mem_thickening_iff.mpr ⟨z, hz, hw⟩
+    exact ((hAc.joinedIn x hx z hz).mono hAU).trans
+      (((Metric.isPathConnected_ball hε).joinedIn z (Metric.mem_ball_self hε) y hzy).mono hball)
+  refine ⟨ε, hε, fun v hv hz => Set.disjoint_left.mp hrest hz (Or.inl (Or.inl ⟨v, hv, rfl⟩)),
+    fun f hf => hrest.mono_right (fun _ hz => Or.inl (Or.inr (mem_iUnion.mpr ⟨⟨f, hf⟩, hz⟩))),
+    fun d hd => hrest.mono_right (fun _ hz => Or.inr (mem_iUnion.mpr ⟨⟨d, hd⟩, hz⟩)), ?_, ?_⟩
+  · exact isPathConnected_sdiff_range_of_injective_path Metric.isOpen_thickening hUc p hp hAU
+  · exact ⟨q, fun t ht => Set.disjoint_left.mp hsep ht (Or.inr (mem_range_self t))⟩
 
 private noncomputable def extendMiddle (cuts : D.DiskCuts) (p : Fin G.edges.length → Route)
     (e : Fin G.edges.length) : Route :=

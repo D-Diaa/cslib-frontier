@@ -12,6 +12,7 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.St
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalSupport
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.IntervalOrder
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Star
+import CslibFrontier.Foundations.Geometry.ArcComplement
 import CslibFrontier.Foundations.Geometry.Polygonal.RayParity
 import CslibFrontier.Foundations.Geometry.Polygonal.Segment
 import CslibFrontier.Foundations.Geometry.Polygonal.SimpleReplacement
@@ -210,17 +211,18 @@ private theorem loopDrawing_embedding : loopDrawing.IsEmbedding where
     fin_cases f
     rfl
 
--- Cutting a continuous loop leaves a simple path with distinct boundary contacts.
+-- Cutting a continuous loop leaves a simple middle path whose complement is path connected.
 example : ∃ (cuts : loopDrawing.DiskCuts) (e : Fin oneLoop.edges.length),
     Function.Injective (cuts.trimmedPath e) ∧ range (cuts.trimmedPath e) = cuts.trimmed e ∧
       cuts.contact (e, false) ≠ cuts.contact (e, true) ∧
-      Function.Injective (cuts.middlePath e) := by
+      IsPathConnected (range (cuts.middlePath e))ᶜ := by
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
   obtain ⟨cuts⟩ := loopDrawing_embedding.exists_diskCuts hdecl
   let e : Fin oneLoop.edges.length := ⟨0, by decide⟩
   exact ⟨cuts, e, cuts.trimmedPath_injective loopDrawing_embedding e, cuts.range_trimmedPath e,
     (cuts.contact_injective loopDrawing_embedding).ne (by decide),
-    cuts.middlePath_injective loopDrawing_embedding hdecl e⟩
+    Cslib.isPathConnected_compl_range_of_injective_path _
+      (cuts.middlePath_injective loopDrawing_embedding hdecl e)⟩
 
 -- A loop closes at its declared vertex while its polygonal route remains simple.
 example : ∃ P : oneLoop.PolygonalDrawing, P.IsEmbedding ∧
@@ -385,20 +387,24 @@ example : ∃ P : twoEdges.PolygonalDrawing, P.IsEmbedding ∧ P.vertex = drawin
   rw [← P.toContinuousDrawing_support] at hdisj
   exact ⟨P, hP, hv, p, fun t ht => Set.disjoint_left.mp hdisj ht (mem_range_self t)⟩
 
--- The middle neighborhood reaches its own inner contact without touching the next edge.
+-- The middle neighborhood is still path connected after deleting the arc and misses the next edge.
 example :
     let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
     let d : twoEdges.Dart := (⟨1, by decide⟩, false)
     ∃ (cuts : drawing.DiskCuts) (ε : ℝ), 0 < ε ∧
       let U := Metric.thickening ε (range (cuts.middlePath e))
-      cuts.innerContact (e, true) ∈ U ∧ Disjoint U (cuts.radialSegment d) := by
+      cuts.innerContact (e, true) ∈ U ∧ Disjoint U (cuts.radialSegment d) ∧
+      IsPathConnected (U \ range (cuts.middlePath e)) ∧
+      JoinedIn Uᶜ (drawing.vertex (twoEdges.edgeEndpoint e false))
+        (drawing.vertex (twoEdges.edgeEndpoint e true)) := by
   let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
   let d : twoEdges.Dart := (⟨1, by decide⟩, false)
   have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
   obtain ⟨cuts⟩ := drawing_embedding.exists_diskCuts hdecl
-  obtain ⟨ε, hε, _, _, hradial⟩ := cuts.exists_thickening_middlePath drawing_embedding hdecl e
+  obtain ⟨ε, hε, _, _, hradial, hpath, hjoin⟩ :=
+    cuts.exists_thickening_middlePath drawing_embedding hdecl e
   exact ⟨cuts, ε, hε, Metric.self_subset_thickening hε _ ⟨1, (cuts.middlePath e).target⟩,
-    hradial d (by decide)⟩
+    hradial d (by decide), hpath, hjoin⟩
 
 -- The corner at the shared vertex of the two edges has both boundary sides.
 example :
