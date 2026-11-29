@@ -2590,6 +2590,66 @@ theorem replayVisitReset_ready {State : Type} (layout : ReplayVisitLayout k)
     change data.workTapePos i = _
     simp [data, restoredGateScratch, Cfg.withState, hi]
 
+open MultiTapeTM in
+/-- Start the pending stack with the root by pushing its reversed frame, then rewind the
+same register so it can receive the first popped gate. -/
+noncomputable def startReplayStack (tape : Fin k) :
+    CountingAuxPDA k Bool Bool (Unit ⊕ RewindWorkState) :=
+  (pushWorkWord tape).seq (rewindAuxWorkWord tape)
+
+open MultiTapeTM in
+/-- A ready setup with an empty stack and a reversed root word becomes ready for the first
+visit. The start-up has one complete trace and keeps the seed, total, and scratch registers. -/
+theorem startReplayStack_runBranch (layout : ReplayVisitLayout k)
+    (cfg : AuxPDA.Cfg k Bool Bool Unit input) (root : Fin N) (weight : ReplayWeightState)
+    (ready : ReplayVisitReady layout cfg ([] : List (Fin N)) weight)
+    (hstate : cfg.tapes.state = some ())
+    (hframe : cfg.tapes.workTapes layout.gate.frame = tapeOfList (finWord root).reverse) :
+    let machine := startReplayStack layout.gate.frame
+    let entry := Sequential.left (rewindAuxWorkWord layout.gate.frame) cfg
+    let finish : AuxPDA.Cfg k Bool Bool (Unit ⊕ RewindWorkState) input :=
+      ⟨cfg.tapes.withState none, pendingGateBits [root]⟩
+    machine.HaltsWithin (2 * N.size + 3) entry ∧
+      (∃! trace, machine.runBranch entry trace = some finish) ∧
+      ReplayVisitReady layout finish [root] weight := by
+  let tape := layout.gate.frame
+  let word := (finWord root).reverse
+  have hw : word.length = N.size := by simp [word]
+  have hread (j : ℕ) (_ : j ≤ N.size) :
+      cfg.tapes.workTapes tape (cfg.tapes.workTapePos tape + (j : ℤ)) = word[j]? := by
+    rw [show cfg.tapes.workTapePos tape = 0 from ready.frame_pos, hframe, zero_add,
+      tapeOfList_ofNat]
+  obtain ⟨mid, hpush, hhalt, hstack, hwork, hheads, hinput, houtput⟩ :=
+    pushGateFrame_runBranch tape cfg root [] hstate ready.stack_eq hread
+  have hmid : mid.tapes.workTapePos tape = (N.size : ℤ) := by
+    rw [hheads, Function.update_self, show cfg.tapes.workTapePos tape = 0 from ready.frame_pos,
+      zero_add]
+  obtain ⟨after, ⟨ht, hrewind⟩, _⟩ := rewindAuxWorkWord_runBranch tape mid word N.size
+    (congrFun hwork tape |>.trans hframe) hmid hw.ge
+  have hcleanHeads : Function.update mid.tapes.workTapePos tape 0 = cfg.tapes.workTapePos := by
+    rw [hheads, Function.update_idem, ← show cfg.tapes.workTapePos tape = 0 from ready.frame_pos,
+      Function.update_eq_self]
+  let finish : AuxPDA.Cfg k Bool Bool (Unit ⊕ RewindWorkState) input :=
+    ⟨cfg.tapes.withState none, pendingGateBits [root]⟩
+  have hr := Sequential.runBranch_append (pushWorkWord tape) (rewindAuxWorkWord tape)
+    hpush hhalt hrewind
+  have hs : (startReplayStack tape).runBranch (Sequential.left (rewindAuxWorkWord tape) cfg)
+      (List.replicate (N.size + 1) 0 ++ after) = some finish := by
+    refine hr.trans (congrArg some (AuxPDA.Cfg.ext ?_ hstack))
+    exact Cfg.ext rfl hinput hwork hcleanHeads houtput
+  have hdet := seq_actions_length_le_one (input := input) (pushWorkWord tape)
+    (rewindAuxWorkWord tape) (pushWorkWord_actions_length_le_one tape)
+    (rewindAuxWorkWord_actions_length_le_one tape)
+  have hc := haltsWithin_of_runBranch_of_actions_length_le_one _ hdet hs rfl
+  have hlen : (List.replicate (N.size + 1) (0 : ℕ) ++ after).length ≤ 2 * N.size + 3 := by
+    simp only [List.length_append, List.length_replicate]
+    omega
+  refine ⟨hc.mono hlen, ⟨_, hs, ?_⟩,
+    ⟨⟨rfl, ready.success, ready.input_pos, ready.output_nil, ready.frame_word, ready.frame_pos,
+      ready.weight_word, ready.weight_pos⟩, ready.guess_word, ready.guess_pos,
+      ready.scratch_blank, ready.scratch_pos⟩⟩
+  exact fun _ hu => runBranch_unique_of_actions_length_le_one _ hdet hu hs rfl rfl
+
 /-- One visit of the repeated controller. It pops the current gate, advances its weight
 register, inspects the gate and runs its transfer, then cleans the scratch tapes. -/
 noncomputable def nativeReplayVisit {Weight Inspect Check : Type} (layout : ReplayVisitLayout k)

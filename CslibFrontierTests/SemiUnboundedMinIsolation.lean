@@ -777,6 +777,52 @@ example :
   rw [Function.update_of_ne (show layout.weight ≠ layout.gate.frame by decide)]
   exact hready.weight_word
 
+-- A non-palindromic root is pushed in the correct order, then popped into its canonical word.
+open Turing Turing.MultiTapeTM Turing.CountingAuxPDA in
+example :
+    let layout := replayResetLayout
+    let words : Fin 9 → List Bool :=
+      ![[true, false], [], [], [false, false], [true], [], [], [],
+        encReplayWeightState replayResetWeight]
+    let cfg : AuxPDA.Cfg 9 Bool Bool Unit [false, true] :=
+      ⟨⟨some (), 0, fun i => tapeOfList (words i), layout.origin, []⟩, []⟩
+    let boot := startReplayStack layout.gate.frame
+    let pop := popGateRegister layout.gate.frame
+    let machine := boot.seq pop
+    ∃ trace out, machine.runBranch (Sequential.start machine cfg) trace = some out ∧
+      out.Halted ∧ out.stack = [] ∧
+      out.tapes.workTapes layout.gate.frame = tapeOfList [false, true] ∧
+      out.tapes.workTapes layout.weight = tapeOfList (encReplayWeightState replayResetWeight) := by
+  let layout := replayResetLayout
+  let words : Fin 9 → List Bool :=
+    ![[true, false], [], [], [false, false], [true], [], [], [],
+      encReplayWeightState replayResetWeight]
+  let cfg : AuxPDA.Cfg 9 Bool Bool Unit [false, true] :=
+    ⟨⟨some (), 0, fun i => tapeOfList (words i), layout.origin, []⟩, []⟩
+  let boot := startReplayStack layout.gate.frame
+  let pop := popGateRegister layout.gate.frame
+  let root : Fin 3 := 1
+  have hblank : ∀ i ∈ layout.scratch, words i = [] := by decide
+  have hready : ReplayVisitReady layout cfg ([] : List (Fin 3)) replayResetWeight := by
+    refine ⟨⟨rfl, rfl, rfl, rfl, ⟨[true, false], rfl, rfl⟩, rfl, rfl, rfl⟩,
+      ⟨[false, false], rfl, rfl⟩, rfl, ?_, fun _ _ => rfl⟩
+    intro i hi
+    change tapeOfList (words i) = _
+    rw [hblank i hi, tapeOfList_nil]
+  have hframe : (finWord root).reverse = [true, false] := by decide +kernel
+  obtain ⟨_, ⟨first, hfirst, _⟩, _⟩ :=
+    startReplayStack_runBranch layout cfg root replayResetWeight hready rfl
+      (congrArg tapeOfList hframe.symm)
+  let next := { cfg with stack := pendingGateBits [root] }
+  obtain ⟨_, ⟨second, hsecond, _⟩⟩ :=
+    popGateRegister_runBranch layout.gate.frame next root [] [true, false]
+      rfl rfl rfl rfl rfl
+  have h := Sequential.runBranch_append boot pop hfirst rfl hsecond
+  refine ⟨first ++ second, _, h, rfl, rfl, ?_, rfl⟩
+  change Function.update cfg.tapes.workTapes layout.gate.frame (tapeOfList (finWord root))
+    layout.gate.frame = _
+  rw [Function.update_self, show finWord root = [false, true] by decide +kernel]
+
 -- A true verdict transfers the prepared frame from the left buffer.
 open Turing.CountingAuxPDA in
 example :
