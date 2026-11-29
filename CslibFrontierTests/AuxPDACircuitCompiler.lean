@@ -42,6 +42,7 @@ namespace CslibFrontierTests.AuxPDACircuitCompiler
 
 open Turing Turing.AuxPDA Turing.MultiTapeTM Cslib.Complexity
 open Cslib.Circuits.Boolean Cslib.Circuits.Boolean.LayeredSemiUnboundedCircuit
+open Cslib.BitString
 open Cslib.Circuits.Boolean.AuxPDACompiler
 open Cslib.Code.JustesenFamily Cslib.Reachability.Hoza
 
@@ -498,7 +499,7 @@ private theorem matchedDyckEdge_isEdge :
   simp only [Equiv.symm_apply_apply]
   decide +kernel
 
-private abbrev dyckParentWord := Cslib.BitString.binaryWord dyckGateCount.size matchedDyckEdge.1.val
+private abbrev dyckParentWord := finWord matchedDyckEdge.1
 
 private noncomputable def dyckInspection (p : List Bool × Unit) : GateKind (List Bool) :=
   (dyck1Circuit (encDyckEdgeInput p.2)).replayGateKind p.1
@@ -523,7 +524,7 @@ private theorem dyckInspection_or : dyckInspection (dyckParentWord, ()) = .or :=
 -- An empty register produces a rejecting leaf.
 example : dyckInspection ([], ()) = .leaf false := by
   change (dyck1Circuit dyckEdgeWord).replayGateKind [] = .leaf false
-  have hbad : decodeReplayChoice dyckGateCount [] = none := by decide +kernel
+  have hbad : decodeFinWord (N := dyckGateCount) [] = none := by decide +kernel
   rw [replayGateKind, hbad]
   rfl
 
@@ -547,7 +548,7 @@ private def dyckWeightCopyTapes (k : ℕ) : Fin 3 ↪ Fin (k + 1 + 4) := by
 private abbrev dyckWeightGate : DyckEdgeGate := matchedDyckEdge.2
 
 private abbrev dyckWeightGateWord :=
-  Cslib.BitString.binaryWord dyckGateCount.size dyckWeightGate.val
+  finWord dyckWeightGate
 
 -- The compiled query replaces a live nonzero accumulator, preserves the seed, and leaves the
 -- pending gate in place. The weight comes from a compiled AND gate.
@@ -807,7 +808,7 @@ private abbrev invalidDyckChildWord :=
 private def dyckReplayRequest (accept : Bool) : DyckReplayQuery :=
   ⟨⟨dyckParentWord,
     ((dyckChild accept).map fun g =>
-      Cslib.BitString.binaryWord dyckGateCount.size g.val).getD invalidDyckChildWord⟩, ()⟩
+      finWord g).getD invalidDyckChildWord⟩, ()⟩
 
 private theorem dyckReplayChild_eq (accept : Bool) :
     @replayOrChild dyckGateCount (dyck1Circuit dyckEdgeWord)
@@ -816,24 +817,23 @@ private theorem dyckReplayChild_eq (accept : Bool) :
   cases accept
   · change @replayOrChild _ (dyck1Circuit dyckEdgeWord) (fun _ _ => Classical.propDecidable _)
       matchedDyckEdge.1 invalidDyckChildWord = none
-    have hbad : decodeReplayChoice dyckGateCount invalidDyckChildWord = none := by decide +kernel
+    have hbad : decodeFinWord (N := dyckGateCount) invalidDyckChildWord = none := by decide +kernel
     rw [replayOrChild, hbad]
     rfl
-  · let word := Cslib.BitString.binaryWord dyckGateCount.size matchedDyckEdge.2.val
+  · let word := finWord matchedDyckEdge.2
     change @replayOrChild _ (dyck1Circuit dyckEdgeWord) (fun _ _ => Classical.propDecidable _)
       matchedDyckEdge.1 word = some matchedDyckEdge.2
-    have hgood := (decodeReplayChoice_eq_some_iff word matchedDyckEdge.2).mpr rfl
+    have hgood := (decodeFinWord_eq_some_iff word matchedDyckEdge.2).mpr rfl
     exact (@replayOrChild_eq_some_iff dyckGateCount (dyck1Circuit dyckEdgeWord)
       (fun _ _ => Classical.propDecidable _) matchedDyckEdge.1 matchedDyckEdge.2 word).mpr
         ⟨hgood, matchedDyckEdge_isEdge⟩
 
 -- A valid child frame cannot make a malformed parent pass the compiled OR query.
-example : dyckReplayAnswer (([], Cslib.BitString.binaryWord dyckGateCount.size
-    matchedDyckEdge.2.val), ()) = none := by
-  have hbad : decodeReplayChoice dyckGateCount [] = none := by decide +kernel
-  change (decodeReplayChoice dyckGateCount []).bind (fun parent =>
+example : dyckReplayAnswer (([], finWord matchedDyckEdge.2), ()) = none := by
+  have hbad : decodeFinWord (N := dyckGateCount) [] = none := by decide +kernel
+  change (decodeFinWord (N := dyckGateCount) []).bind (fun parent =>
     @replayOrFrame _ (dyck1Circuit dyckEdgeWord) (fun _ _ => Classical.propDecidable _) parent
-      (Cslib.BitString.binaryWord dyckGateCount.size matchedDyckEdge.2.val)) = none
+      (finWord matchedDyckEdge.2)) = none
   simp only [hbad, Option.bind]
 
 private abbrev dyckPairTapes (k : ℕ) : Fin 4 ↪ Fin (k + 1 + 4) := Fin.natAddEmb (k + 1)

@@ -31,6 +31,7 @@ set_option linter.privateModule false
 namespace CslibFrontierTests.SemiUnboundedMinIsolation
 
 open Cslib.Circuits.Boolean
+open Cslib.BitString
 open Cslib.Circuits.Boolean.LayeredSemiUnboundedCircuit
 
 /-! ## 1. A two-AND-level normal-form circuit with multiple proof trees and a false gate
@@ -304,9 +305,9 @@ example :
       none := rfl
 
 -- Fixed-width branch words distinguish a valid index from an unused value and a short word.
-example : decodeReplayChoice 5 [true, false, false] = some 4 := rfl
-example : decodeReplayChoice 5 [true, false, true] = none := rfl
-example : decodeReplayChoice 5 [false, false] = none := rfl
+example : decodeFinWord (N := 5) [true, false, false] = some 4 := rfl
+example : decodeFinWord (N := 5) [true, false, true] = none := rfl
+example : decodeFinWord (N := 5) [false, false] = none := rfl
 
 -- A valid OR edge reverses the whole word, including the padding of the child ID.
 example : exCircuit.replayOrFrame 6 [false, false, true, true] =
@@ -501,7 +502,7 @@ private def markedFrameCfg : AuxPDA.Cfg 1 Bool Bool Unit [] where
 open Turing.CountingAuxPDA in
 example :
     (((guessWorkWord (0 : Fin 1)).runBranch markedFrameCfg [1, 0, 0, 0]).bind
-      (fun out => decodeReplayChoice 5 (readGateFrame 5 (out.tapes.workTapes 0) 0))) =
+      (fun out => decodeFinWord (N := 5) (readGateFrame 5 (out.tapes.workTapes 0) 0))) =
       some 4 := rfl
 
 open Turing.CountingAuxPDA in
@@ -509,7 +510,7 @@ example :
     ∃! indices : List ℕ,
       indices ∈ (guessWorkWord (0 : Fin 1)).branches 4 markedFrameCfg ∧
       ∃ out, (guessWorkWord (0 : Fin 1)).runBranch markedFrameCfg indices = some out ∧
-        decodeReplayChoice 5 (readGateFrame 5 (out.tapes.workTapes 0) 0) = some 4 := by
+        decodeFinWord (N := 5) (readGateFrame 5 (out.tapes.workTapes 0) 0) = some 4 := by
   apply existsUnique_guessGateFrame 0 markedFrameCfg (4 : Fin 5) rfl
   · intro j hj
     change j < 3 at hj
@@ -555,7 +556,7 @@ example :
       machine.branches trace.length start = {trace} ∧ machine.runBranch start trace = some out ∧
       out.stack = pendingGateBits (N := 3) [1, 2, 0] ∧
       out.tapes.workTapePos frameTape = 0 ∧
-      out.tapes.workTapes frameTape = tapeOfList (Cslib.BitString.binaryWord (3 : ℕ).size 2) := by
+      out.tapes.workTapes frameTape = tapeOfList (finWord (2 : Fin 3)) := by
   dsimp only
   let tail := preparedVisitNoop.seq
     (dispatch (gateVisitCase preparedVisitTapes preparedVisitNoop)
@@ -566,11 +567,11 @@ example :
   let mid : AuxPDA.Cfg 8 Bool Bool (Unit ⊕ MultiTapeTM.RewindWorkState) [] :=
     ⟨{ preparedVisitCfg.tapes.withState none with
       workTapes := Function.update preparedVisitCfg.tapes.workTapes frameTape
-        (tapeOfList (Cslib.BitString.binaryWord (3 : ℕ).size 2)) }, pendingGateBits (N := 3) [0]⟩
+        (tapeOfList (finWord (2 : Fin 3))) }, pendingGateBits (N := 3) [0]⟩
   let afterPop := Sequential.start tail mid
   have htail : ∃ out, tail.runBranch afterPop (List.replicate 8 0) = some out ∧
       out.stack = pendingGateBits (N := 3) [1, 2, 0] ∧ out.tapes.workTapePos frameTape = 0 ∧
-      out.tapes.workTapes frameTape = tapeOfList (Cslib.BitString.binaryWord (3 : ℕ).size 2) := by
+      out.tapes.workTapes frameTape = tapeOfList (finWord (2 : Fin 3)) := by
     exact ⟨_, rfl, rfl, rfl, rfl⟩
   obtain ⟨out, hout, hs, hh, hw⟩ := htail
   let inspected : AuxPDA.Cfg 8 Bool Bool Unit [] := ⟨mid.tapes.withState none, mid.stack⟩
@@ -794,13 +795,13 @@ example :
   · rw [Cfg.workTapeSymbols, embed_workTapes_of_notMem_range _ _ _ _ hout]
   · have hl (j : ℕ) (_ : j ≤ (3 : ℕ).size) :
         ready.workTapes answerTapes.left (ready.workTapePos answerTapes.left + (j : ℤ)) =
-          (Cslib.BitString.binaryWord (3 : ℕ).size (1 : Fin 3).val).reverse[j]? := by
+          (finWord (1 : Fin 3)).reverse[j]? := by
       rw [show ready.workTapes answerTapes.left = tapeOfList [true, false] from hleft,
         hleftPos, zero_add, tapeOfList_ofNat]
       rfl
     have hr (j : ℕ) (_ : j ≤ (3 : ℕ).size) :
         ready.workTapes answerTapes.right (ready.workTapePos answerTapes.right + (j : ℤ)) =
-          (Cslib.BitString.binaryWord (3 : ℕ).size (2 : Fin 3).val).reverse[j]? := by
+          (finWord (2 : Fin 3)).reverse[j]? := by
       rw [show ready.workTapes answerTapes.right = tapeOfList [false, true] from hright,
         hrightPos, zero_add, tapeOfList_ofNat]
       rfl
@@ -858,7 +859,7 @@ example :
       simp only [Loop.enter, body, popGateRegister, seq_q₀, Sequential.left, raw, Cfg.withState,
         Cfg.mapState, Option.elim_some, popWorkWord]
     rw [he] at hc hr
-    let word := Cslib.BitString.binaryWord (3 : ℕ).size g.val
+    let word := finWord g
     refine ⟨hc, indices, _, hr, rfl, rfl, ?_, hp, ?_⟩
     · have hd : preparedVisitTapes.status ≠ tape := by decide
       change Function.update cfg.tapes.workTapes tape (tapeOfList word)

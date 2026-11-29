@@ -42,6 +42,7 @@ unique checking continuation and derives an all-branches clock from uniform cont
 namespace Cslib.Circuits.Boolean.LayeredSemiUnboundedCircuit
 
 open _root_.Turing _root_.Turing.CountingAuxPDA
+open Cslib.BitString
 
 variable {N k : ℕ} {input : List Bool}
 
@@ -70,7 +71,7 @@ theorem existsUnique_guessGateFrame (tape : Fin k) (cfg : AuxPDA.Cfg k Bool Bool
     (hblank : cfg.tapes.workTapes tape (cfg.tapes.workTapePos tape + (N.size : ℤ)) = none) :
     ∃! indices : List ℕ, indices ∈ (guessWorkWord tape).branches (N.size + 1) cfg ∧
       ∃ out, (guessWorkWord tape).runBranch cfg indices = some out ∧
-        decodeReplayChoice N (readGateFrame N (out.tapes.workTapes tape)
+        decodeFinWord (N := N) (readGateFrame N (out.tapes.workTapes tape)
           (cfg.tapes.workTapePos tape)) = some g := by
   have hrun (word : List Bool) (hw : word.length = N.size) :
       ∃ out, (guessWorkWord tape).runBranch cfg (trace word) = some out ∧
@@ -80,21 +81,21 @@ theorem existsUnique_guessGateFrame (tape : Fin k) (cfg : AuxPDA.Cfg k Bool Bool
     refine ⟨_, h, ?_⟩
     simpa only [Function.update_self] using
       readGateFrame_writeBlock (cfg.tapes.workTapes tape) (cfg.tapes.workTapePos tape) word hw
-  let canonical := Cslib.BitString.binaryWord N.size g.val
+  let canonical := finWord g
   have hwidth : canonical.length = N.size :=
-    Cslib.BitString.length_binaryWord (g.isLt.trans (Nat.lt_size_self N))
+    length_finWord g
   have hbranches := guessWorkWord_mem_branches tape cfg N.size hstate hmarks hblank
   obtain ⟨out, hout, hword⟩ := hrun canonical hwidth
   refine ⟨trace canonical, ⟨(hbranches _).mpr ⟨canonical, hwidth, rfl⟩,
     out, hout, ?_⟩, ?_⟩
   · rw [hword]
-    exact (decodeReplayChoice_eq_some_iff _ _).mpr rfl
+    exact (decodeFinWord_eq_some_iff _ _).mpr rfl
   · rintro indices ⟨hi, out', hresult, hdecoded⟩
     obtain ⟨word, hw, rfl⟩ := (hbranches _).mp hi
     obtain ⟨out'', hout', hactual⟩ := hrun word hw
     rw [hout', Option.some.injEq] at hresult
     rw [← hresult, hactual] at hdecoded
-    rw [(decodeReplayChoice_eq_some_iff _ _).mp hdecoded]
+    rw [(decodeFinWord_eq_some_iff _ _).mp hdecoded]
 
 /-- A prepared reversed gate frame is pushed by the native machine in one pass. The original
 stack is retained below the new gate. -/
@@ -103,15 +104,15 @@ theorem pushGateFrame_runBranch (tape : Fin k) (cfg : AuxPDA.Cfg k Bool Bool Uni
     (hstack : cfg.stack = pendingGateBits pending)
     (hword : ∀ j ≤ N.size,
       cfg.tapes.workTapes tape (cfg.tapes.workTapePos tape + (j : ℤ)) =
-        (Cslib.BitString.binaryWord N.size g.val).reverse[j]?) :
+        (finWord g).reverse[j]?) :
     ∃ out, (pushWorkWord tape).runBranch cfg (List.replicate (N.size + 1) 0) = some out ∧
       out.Halted ∧ out.stack = pendingGateBits (g :: pending) ∧
         out.tapes.workTapes = cfg.tapes.workTapes ∧
           ∀ i, i ≠ tape → out.tapes.workTapePos i = cfg.tapes.workTapePos i := by
-  let frame := Cslib.BitString.binaryWord N.size g.val
+  let frame := finWord g
   have hlen : frame.reverse.length = N.size := by
     rw [List.length_reverse]
-    exact Cslib.BitString.length_binaryWord (g.isLt.trans (Nat.lt_size_self N))
+    exact length_finWord g
   have h := pushWorkWord_runBranch tape cfg frame.reverse hstate
     (by simpa only [hlen] using hword)
   rw [hlen] at h
@@ -143,16 +144,16 @@ theorem popGateRegister_runBranch (tape : Fin k) (cfg : AuxPDA.Cfg k Bool Bool U
     (hmarks : cfg.tapes.workTapes tape = tapeOfList marks)
     (hhead : cfg.tapes.workTapePos tape = 0) :
     let entry := Sequential.left (rewindAuxWorkWord tape) cfg
-    let word := Cslib.BitString.binaryWord N.size g.val
+    let word := finWord g
     let finish : AuxPDA.Cfg k Bool Bool (Unit ⊕ RewindWorkState) input :=
       ⟨{ cfg.tapes.withState none with
         workTapes := Function.update cfg.tapes.workTapes tape (tapeOfList word) },
         pendingGateBits pending⟩
     (popGateRegister tape).HaltsWithin (2 * N.size + 3) entry ∧
       ∃! trace, (popGateRegister tape).runBranch entry trace = some finish := by
-  let word := Cslib.BitString.binaryWord N.size g.val
+  let word := finWord g
   have hw : word.length = N.size :=
-    Cslib.BitString.length_binaryWord (g.isLt.trans (Nat.lt_size_self N))
+    length_finWord g
   let mid : AuxPDA.Cfg k Bool Bool Unit input :=
     ⟨{ cfg.tapes with
       state := none
@@ -217,10 +218,10 @@ open MultiTapeTM MultiTapeTM.ComputableInSpace in
 /-- Decode a guessed replay word within the workspace for its bits and gate count.
 Malformed widths and unused values yield an absent result. Successful results are binary IDs
 that can be passed directly to the indexed edge query. -/
-theorem decodeReplayChoice_inSpace {α : Type} {enc : α ↪ List Bool} {budget count : α → ℕ}
+theorem decodeFinWord_inSpace {α : Type} {enc : α ↪ List Bool} {budget count : α → ℕ}
     {bits : α → List Bool} (hcount : ComputableInSpace count enc encNat budget)
     (hbits : ComputableInSpace bits enc encBits budget) :
-    ComputableInSpace (fun x => (decodeReplayChoice (count x) (bits x)).map Fin.val)
+    ComputableInSpace (fun x => (decodeFinWord (N := count x) (bits x)).map Fin.val)
       enc (encOption encNat) budget := by
   have hvalue : ComputableInSpace (fun x => Cslib.BitString.binaryValue (bits x))
       enc encNat budget :=
@@ -235,21 +236,21 @@ theorem decodeReplayChoice_inSpace {α : Type} {enc : α ↪ List Bool} {budget 
       congrArg (encOption encNat) ?_
   by_cases hw : (bits x).length = (count x).size
   · by_cases hv : Cslib.BitString.binaryValue (bits x) < count x <;>
-      simp [decodeReplayChoice, hw, hv]
-  · simp [decodeReplayChoice, hw]
+      simp [decodeFinWord, hw, hv]
+  · simp [decodeFinWord, hw]
 
 /-- Decode the guessed word and retain its gate ID exactly when it is an OR child. -/
 def replayOrChild (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild]
     (parent : Fin N) (bits : List Bool) : Option (Fin N) := do
-  let child ← decodeReplayChoice N bits
+  let child ← decodeFinWord (N := N) bits
   if C.orChild parent child then some child else none
 
 /-- A successful guess encodes the chosen child and follows a circuit edge. -/
 theorem replayOrChild_eq_some_iff (C : LayeredSemiUnboundedCircuit (Fin N))
     [DecidableRel C.orChild] (parent child : Fin N) (bits : List Bool) :
     C.replayOrChild parent bits = some child ↔
-      decodeReplayChoice N bits = some child ∧ C.orChild parent child := by
-  cases h : decodeReplayChoice N bits with
+      decodeFinWord (N := N) bits = some child ∧ C.orChild parent child := by
+  cases h : decodeFinWord (N := N) bits with
   | none => simp [replayOrChild, h]
   | some g =>
     by_cases he : C.orChild parent g <;> simp [replayOrChild, h, he] <;> aesop
@@ -263,20 +264,20 @@ def replayOrFrame (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orCh
 theorem replayOrFrame_eq_map_child (C : LayeredSemiUnboundedCircuit (Fin N))
     [DecidableRel C.orChild] (parent : Fin N) (bits : List Bool) :
     C.replayOrFrame parent bits = (C.replayOrChild parent bits).map (fun child =>
-      (Cslib.BitString.binaryWord N.size child.val).reverse) := by
+      (finWord child).reverse) := by
   cases h : C.replayOrChild parent bits with
   | none => simp [replayOrFrame, h]
   | some child =>
     have hc := ((C.replayOrChild_eq_some_iff parent child bits).mp h).1
     simp only [replayOrFrame, h, Option.map_some, Option.some.injEq]
-    exact congrArg List.reverse ((decodeReplayChoice_eq_some_iff _ _).mp hc)
+    exact congrArg List.reverse ((decodeFinWord_eq_some_iff _ _).mp hc)
 
 /-- A successful buffered answer identifies the chosen edge and its canonical push word. -/
 theorem replayOrFrame_eq_some_iff (C : LayeredSemiUnboundedCircuit (Fin N))
     [DecidableRel C.orChild] (parent : Fin N) (bits frame : List Bool) :
     C.replayOrFrame parent bits = some frame ↔ ∃ child,
-      decodeReplayChoice N bits = some child ∧ C.orChild parent child ∧
-        frame = (Cslib.BitString.binaryWord N.size child.val).reverse := by
+      decodeFinWord (N := N) bits = some child ∧ C.orChild parent child ∧
+        frame = (finWord child).reverse := by
   rw [C.replayOrFrame_eq_map_child, Option.map_eq_some_iff]
   simp only [C.replayOrChild_eq_some_iff, and_assoc]
   exact exists_congr (fun _ => and_congr_right (fun _ => and_congr_right (fun _ => eq_comm)))
@@ -305,12 +306,12 @@ theorem compileAuxPDA_replayOrFrame_inSpace {α ρ : Type} {encA : α ↪ List B
         (parent p) (bits p))
       (encPair encR encA) (encOption encBits) budget := by
   let count (p : ρ × α) := compiledGateCount mStack mState k (encA p.2).length (s p) (t p)
-  let checked (p : ρ × α) := decodeReplayChoice (count p) (bits p)
+  let checked (p : ρ × α) := decodeFinWord (N := count p) (bits p)
   let fallback (p : ρ × α) : Fin (count p) := ⟨0, Nat.zero_lt_succ _⟩
   let child (p : ρ × α) : Fin (count p) := (checked p).getD (fallback p)
   have hcount : ComputableInSpace count (encPair encR encA) encNat budget :=
     compiledGateCount_inSpace mStack mState k (budget_inputLength hContext) hs hRadius ht
-  have hdecode := decodeReplayChoice_inSpace hcount hb
+  have hdecode := decodeFinWord_inSpace hcount hb
   have hchild : ComputableInSpace (fun p => (child p).val) (encPair encR encA) encNat budget :=
     (budget_optionGetD 0 hdecode).of_enc_eq fun p => congrArg encNat (by
       cases h : checked p <;> simp [child, checked, h, fallback])
@@ -333,15 +334,15 @@ theorem compileAuxPDA_replayOrFrame_inSpace {α ρ : Type} {encA : α ↪ List B
 is rejected before testing the chosen edge. -/
 def replayOrWords (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild]
     (words : List Bool × List Bool) : Option (List Bool) := do
-  let parent ← decodeReplayChoice N words.1
+  let parent ← decodeFinWord (N := N) words.1
   C.replayOrFrame parent words.2
 
 /-- For the current gate's canonical frame, the raw query checks just the guessed child. -/
 theorem replayOrWords_binaryWord (C : LayeredSemiUnboundedCircuit (Fin N))
     [DecidableRel C.orChild] (parent : Fin N) (bits : List Bool) :
-    C.replayOrWords (Cslib.BitString.binaryWord N.size parent.val, bits) =
+    C.replayOrWords (finWord parent, bits) =
       C.replayOrFrame parent bits := by
-  simp [replayOrWords, (decodeReplayChoice_eq_some_iff _ parent).mpr rfl]
+  simp [replayOrWords, (decodeFinWord_eq_some_iff _ parent).mpr rfl]
 
 open AuxPDA AuxPDACompiler MultiTapeTM MultiTapeTM.ComputableInSpace in
 /-- The compiled OR query consumes the popped parent and guessed child as two raw bit words.
@@ -361,7 +362,7 @@ theorem compileAuxPDA_replayOrWords_inSpace {α : Type} {encA : α ↪ List Bool
       (encPair (encPair encBits encBits) encA) (encOption encBits) budget := by
   let count (p : (List Bool × List Bool) × α) :=
     compiledGateCount mStack mState k (encA p.2).length (s p) (t p)
-  let checked (p : (List Bool × List Bool) × α) := decodeReplayChoice (count p) p.1.1
+  let checked (p : (List Bool × List Bool) × α) := decodeFinWord (N := count p) p.1.1
   let fallback (p : (List Bool × List Bool) × α) : Fin (count p) := ⟨0, Nat.zero_lt_succ _⟩
   let parent (p : (List Bool × List Bool) × α) := (checked p).getD (fallback p)
   have hcount : ComputableInSpace count _ encNat budget :=
@@ -369,7 +370,7 @@ theorem compileAuxPDA_replayOrWords_inSpace {α : Type} {encA : α ↪ List Bool
   have hregisters := budget_registers hContext
   have hfirst := budget_comp_linear (fst encBits encBits) hregisters
   have hguess := budget_comp_linear (snd encBits encBits) hregisters
-  have hdecode := decodeReplayChoice_inSpace hcount hfirst
+  have hdecode := decodeFinWord_inSpace hcount hfirst
   have hparent : ComputableInSpace (fun p => (parent p).val) _ encNat budget :=
     (budget_optionGetD 0 hdecode).of_enc_eq fun p => congrArg encNat (by
       cases h : checked p <;> simp [parent, checked, h, fallback])
@@ -434,8 +435,7 @@ theorem compileAuxPDA_replayKind_inSpace {α : Type} {enc : α ↪ List Bool}
     (hg : ComputableInSpace (fun x => (gate x).val) enc encNat budget) :
     ComputableInSpace (fun x =>
       (((compileAuxPDA M eStack eState (word x) (s x) (t x)).kind (gate x)).map fun g =>
-        (Cslib.BitString.binaryWord (compiledGateCount mStack mState k
-          (word x).length (s x) (t x)).size g.val).reverse))
+        (finWord g).reverse))
       enc (encGateKind encBits) budget := by
   let count (x : α) := compiledGateCount mStack mState k (word x).length (s x) (t x)
   have hcount : ComputableInSpace count enc encNat budget :=
@@ -449,7 +449,7 @@ theorem compileAuxPDA_replayKind_inSpace {α : Type} {enc : α ↪ List Bool}
       (snd encNat encNat) (.of_le hwidth))
   refine (budget_comp_linear (mapGateKind_inSpace hbits) (budget_prod hcount hkind)).of_enc_eq
     fun x => congrArg (encGateKind encBits) ?_
-  have hframe (g : Fin (count x)) : (Cslib.BitString.binaryWord (count x).size g.val).reverse =
+  have hframe (g : Fin (count x)) : (finWord g).reverse =
       Cslib.BitString.lowBits (count x).size g.val :=
     Cslib.BitString.binaryWord_reverse_eq_lowBits (g.isLt.trans (Nat.lt_size_self (count x)))
   cases (compileAuxPDA M eStack eState (word x) (s x) (t x)).kind (gate x) with
@@ -461,14 +461,14 @@ theorem compileAuxPDA_replayKind_inSpace {α : Type} {enc : α ↪ List Bool}
 selects a false leaf. Child frames are reversed for the left-to-right stack transfer. -/
 def replayGateKind (C : LayeredSemiUnboundedCircuit (Fin N)) (bits : List Bool) :
     GateKind (List Bool) :=
-  ((decodeReplayChoice N bits).map fun g => (C.kind g).map fun child =>
-    (Cslib.BitString.binaryWord N.size child.val).reverse).getD (.leaf false)
+  ((decodeFinWord (N := N) bits).map fun g => (C.kind g).map fun child =>
+    (finWord child).reverse).getD (.leaf false)
 
 /-- The canonical popped frame selects its gate kind and prepared child words. -/
 theorem replayGateKind_binaryWord (C : LayeredSemiUnboundedCircuit (Fin N)) (g : Fin N) :
-    C.replayGateKind (Cslib.BitString.binaryWord N.size g.val) =
-      (C.kind g).map (fun child => (Cslib.BitString.binaryWord N.size child.val).reverse) := by
-  simp [replayGateKind, (decodeReplayChoice_eq_some_iff _ g).mpr rfl]
+    C.replayGateKind (finWord g) =
+      (C.kind g).map (fun child => (finWord child).reverse) := by
+  simp [replayGateKind, (decodeFinWord_eq_some_iff _ g).mpr rfl]
 
 open AuxPDA AuxPDACompiler MultiTapeTM MultiTapeTM.ComputableInSpace in
 /-- The compiler's inspection query accepts the raw popped frame as its stored register.
@@ -484,13 +484,13 @@ theorem compileAuxPDA_replayGateKind_inSpace {α : Type} {encA : α ↪ List Boo
       replayGateKind (compileAuxPDA M eStack eState (encA p.2) (s p) (t p)) p.1)
       (encPair encBits encA) (encGateKind encBits) budget := by
   let count (p : List Bool × α) := compiledGateCount mStack mState k (encA p.2).length (s p) (t p)
-  let decoded (p : List Bool × α) := decodeReplayChoice (count p) p.1
+  let decoded (p : List Bool × α) := decodeFinWord (N := count p) p.1
   let fallback (p : List Bool × α) : Fin (count p) := ⟨0, Nat.zero_lt_succ _⟩
   let gate (p : List Bool × α) : Fin (count p) := (decoded p).getD (fallback p)
   have hn := budget_inputLength hContext
   have hcount : ComputableInSpace count (encPair encBits encA) encNat budget :=
     compiledGateCount_inSpace mStack mState k hn hs hRadius ht
-  have hdecode := decodeReplayChoice_inSpace hcount (budget_registers hContext)
+  have hdecode := decodeFinWord_inSpace hcount (budget_registers hContext)
   have hgate : ComputableInSpace (fun p => (gate p).val) (encPair encBits encA) encNat budget :=
     (budget_optionGetD 0 hdecode).of_enc_eq fun p => congrArg encNat (by
       cases h : decoded p <;> simp [gate, decoded, h, fallback])
@@ -522,7 +522,7 @@ abbrev encReplayWeightQuery : List Bool × ReplayWeightState ↪ List Bool :=
 leave the total unchanged, and the seed is preserved on every input. -/
 def replayWeightAdvance (C : LayeredSemiUnboundedCircuit (Fin N))
     (p : List Bool × ReplayWeightState) : ReplayWeightState :=
-  match decodeReplayChoice N p.1 with
+  match decodeFinWord (N := N) p.1 with
   | none => p.2
   | some g =>
     ⟨p.2.seed, p.2.total + WeightGenerator.evalInput
@@ -531,9 +531,9 @@ def replayWeightAdvance (C : LayeredSemiUnboundedCircuit (Fin N))
 /-- A canonical gate word and seed add the same gate weight used in proof-tree replay. -/
 theorem replayWeightAdvance_binaryWord (C : LayeredSemiUnboundedCircuit (Fin N))
     (g : Fin N) (seed : Fin (Cslib.Code.JustesenFamily.codeLength N 0) → Bool) (total : ℕ) :
-    C.replayWeightAdvance (Cslib.BitString.binaryWord N.size g.val, ⟨List.ofFn seed, total⟩) =
+    C.replayWeightAdvance (finWord g, ⟨List.ofFn seed, total⟩) =
       ⟨List.ofFn seed, total + C.generatedGateWeight seed g⟩ := by
-  rw [replayWeightAdvance, (decodeReplayChoice_eq_some_iff _ g).mpr rfl]
+  rw [replayWeightAdvance, (decodeFinWord_eq_some_iff _ g).mpr rfl]
   change ReplayWeightState.mk (List.ofFn seed)
     (total + WeightGenerator.evalInput (WeightGenerator.canonicalInput C seed g)) = _
   rw [WeightGenerator.evalInput_canonicalInput]
@@ -622,7 +622,7 @@ theorem compileAuxPDA_replayWeightAdvance_inSpace {α : Type} {encA : α ↪ Lis
       (encPair encReplayWeightQuery encA) encReplayWeightState budget := by
   let count (p : (List Bool × ReplayWeightState) × α) :=
     compiledGateCount mStack mState k (encA p.2).length (s p) (t p)
-  let decoded (p : (List Bool × ReplayWeightState) × α) := decodeReplayChoice (count p) p.1.1
+  let decoded (p : (List Bool × ReplayWeightState) × α) := decodeFinWord (N := count p) p.1.1
   let fallback (p : (List Bool × ReplayWeightState) × α) : Fin (count p) :=
     ⟨0, Nat.zero_lt_succ _⟩
   let gate (p : (List Bool × ReplayWeightState) × α) := (decoded p).getD (fallback p)
@@ -634,7 +634,7 @@ theorem compileAuxPDA_replayWeightAdvance_inSpace {α : Type} {encA : α ↪ Lis
   have hstate := budget_comp_linear (snd encBits encReplayWeightState) hr
   have hseed := encReplayWeightState_seed_budget hstate
   have htotal := encReplayWeightState_total_budget hstate
-  have hdecode := decodeReplayChoice_inSpace hcount hword
+  have hdecode := decodeFinWord_inSpace hcount hword
   have hgate : ComputableInSpace (fun p => (gate p).val) _ encNat budget :=
     (budget_optionGetD 0 hdecode).of_enc_eq fun p => congrArg encNat (by
       cases h : decoded p <;> simp [gate, decoded, h, fallback])
@@ -835,7 +835,7 @@ theorem orTransfer_accepted {State : Type} (tapes : GateVisitTapes k)
     (hstack : cfg.stack = pendingGateBits pending)
     (hword : ∀ j ≤ N.size,
       cfg.tapes.workTapes tapes.left (cfg.tapes.workTapePos tapes.left + (j : ℤ)) =
-        (Cslib.BitString.binaryWord N.size g.val).reverse[j]?) :
+        (finWord g).reverse[j]?) :
     ∃ out, (orTransfer tapes).runBranch (Dispatch.entry (fun _ : Bool => Unit) cfg)
         (0 :: List.replicate (N.size + 1) 0) = some out ∧
         out.Halted ∧ out.stack = pendingGateBits (g :: pending) ∧
@@ -931,7 +931,7 @@ theorem transferOrAnswer_runBranch (tapes : GateVisitTapes k)
     (hword : ∀ j : ℕ,
       cfg.tapes.workTapes tapes.left (cfg.tapes.workTapePos tapes.left + (j : ℤ)) =
         (MultiTapeTM.encOption MultiTapeTM.encBits
-          (child.map fun g => (Cslib.BitString.binaryWord N.size g.val).reverse))[j]?) :
+          (child.map fun g => (finWord g).reverse))[j]?) :
     ∃ out, (transferOrAnswer tapes).runBranch (Sequential.left (orTransfer tapes) cfg)
         (0 :: if child.isSome then 0 :: List.replicate (N.size + 1) 0 else [0, 0]) = some out ∧
       out.Halted ∧ out.stack = pendingGateBits (child.toList ++ pending) ∧
@@ -973,7 +973,7 @@ theorem transferOrAnswer_after_runBranch {State : Type}
     (hword : ∀ j : ℕ,
       done.tapes.workTapes tapes.left (done.tapes.workTapePos tapes.left + (j : ℤ)) =
         (encOption encBits
-          (child.map fun g => (Cslib.BitString.binaryWord N.size g.val).reverse))[j]?) :
+          (child.map fun g => (finWord g).reverse))[j]?) :
     let machine := check.seq (transferOrAnswer tapes)
     let entry := Sequential.left (transferOrAnswer tapes) start
     let trace := indices ++ (0 :: if child.isSome then 0 :: List.replicate (N.size + 1) 0
@@ -1099,7 +1099,7 @@ theorem gateVisitCase_or_packed_runBranch {Q : Type} (tm : MultiTapeTM k Bool Q)
       result.Halted → result.stack = pendingGateBits pending →
       (∀ j : ℕ, result.tapes.workTapes tapes.left (result.tapes.workTapePos tapes.left + (j : ℤ)) =
         (encOption encBits
-          (child.map fun g => (Cslib.BitString.binaryWord gateCount.size g.val).reverse))[j]?) →
+          (child.map fun g => (finWord g).reverse))[j]?) →
       ∃ tail out, machine.runBranch (Sequential.left continuation start) (trace guess ++ tail) =
         some out ∧ out.Halted ∧ out.stack = pendingGateBits (child.toList ++ pending) ∧
         out.tapes.workTapeSymbols tapes.status = some child.isSome ∧
@@ -1235,19 +1235,19 @@ private theorem orVisitSuccessEquiv {State : Type} {count fuel : ℕ}
         (fun out => out.tapes.workTapeSymbols status == some true)
     ∃ branches : {child : Fin count // C.orChild parent child} ≃ ↥successes,
       ∀ child, ∃ tail out, (branches child).val =
-        trace (Cslib.BitString.binaryWord count.size child.val.val) ++ tail ∧
+        trace (finWord child.val) ++ tail ∧
         machine.runBranch entry (branches child).val = some out ∧
         out.stack = pendingGateBits (child.val :: pending) := by
   classical
   let successes := (machine.branches fuel entry).filter fun indices =>
     (machine.runBranch entry indices).any (fun out => out.tapes.workTapeSymbols status == some true)
   let Child := {child : Fin count // C.orChild parent child}
-  let word (child : Child) := Cslib.BitString.binaryWord count.size child.val.val
+  let word (child : Child) := finWord child.val
   have hlen (child : Child) : (word child).length = count.size :=
-    Cslib.BitString.length_binaryWord (child.val.isLt.trans (Nat.lt_size_self count))
+    length_finWord child.val
   have hchild (child : Child) : C.replayOrChild parent (word child) = some child.val :=
     (C.replayOrChild_eq_some_iff parent child.val _).mpr
-      ⟨(decodeReplayChoice_eq_some_iff _ _).mpr rfl, child.property⟩
+      ⟨(decodeFinWord_eq_some_iff _ _).mpr rfl, child.property⟩
   have heach (child : Child) :
       ∃ tail out, machine.runBranch entry (trace (word child) ++ tail) = some out ∧ out.Halted ∧
         out.stack = pendingGateBits (child.val :: pending) ∧
@@ -1287,7 +1287,7 @@ private theorem orVisitSuccessEquiv {State : Type} {count fuel : ℕ}
     | some child =>
       obtain ⟨hdecode, hedge⟩ := (C.replayOrChild_eq_some_iff parent child guess).mp hchoice
       let g : Child := ⟨child, hedge⟩
-      have hw : guess = word g := (decodeReplayChoice_eq_some_iff _ _).mp hdecode
+      have hw : guess = word g := (decodeFinWord_eq_some_iff _ _).mp hdecode
       have hn : machine.runBranch entry (trace (word g) ++ suffix) = some result := by
         rw [← hw, ← htrace]
         exact hrun
@@ -1318,7 +1318,7 @@ theorem gateVisitCase_or_of_prefixQuery {Q : Type} (tm : MultiTapeTM (k + 1) Boo
     (hhead : ∀ i : Fin (k + 1), otherHeads (layout i.castSucc) = 0)
     (queryClock : ℕ)
     (hquery : ∀ guess : List Bool, guess.length = count.size →
-      let parentWord := Cslib.BitString.binaryWord count.size parent.val
+      let parentWord := finWord parent
       let pre := frame (encPair encBits encBits (parentWord, guess))
       let ready := packedPrefixQueryReady (input := input) e parentWord guess otherTapes otherHeads
       let init := InputPrefix.config pre (tm.initCfg (pre ++ input))
@@ -1330,7 +1330,7 @@ theorem gateVisitCase_or_of_prefixQuery {Q : Type} (tm : MultiTapeTM (k + 1) Boo
           ⟨embed layout init ready.workTapes ready.workTapePos, pendingGateBits pending⟩
           indices = some ⟨embed layout done ready.workTapes ready.workTapePos,
             pendingGateBits pending⟩) :
-    let parentWord := Cslib.BitString.binaryWord count.size parent.val
+    let parentWord := finWord parent
     let marks := List.replicate count.size false
     let data := FreezeInput.atPos (input := input) 0
       (tapesCfg [] ![[], parentWord, [], marks] ![1, 0, 0, 0] ![1, 0, 0, 0] [])
@@ -1357,10 +1357,10 @@ theorem gateVisitCase_or_of_prefixQuery {Q : Type} (tm : MultiTapeTM (k + 1) Boo
           (fun out => out.tapes.workTapeSymbols tapes.status == some true)
       ∃ branches : {child : Fin count // C.orChild parent child} ≃ ↥successes,
         ∀ child, ∃ tail out, (branches child).val =
-          trace (Cslib.BitString.binaryWord count.size child.val.val) ++ tail ∧
+          trace (finWord child.val) ++ tail ∧
           machine.runBranch entry (branches child).val = some out ∧
           out.stack = pendingGateBits (child.val :: pending) := by
-  let parentWord := Cslib.BitString.binaryWord count.size parent.val
+  let parentWord := finWord parent
   let marks := List.replicate count.size false
   let data := FreezeInput.atPos (input := input) 0
     (tapesCfg [] ![[], parentWord, [], marks] ![1, 0, 0, 0] ![1, 0, 0, 0] [])
@@ -1371,7 +1371,7 @@ theorem gateVisitCase_or_of_prefixQuery {Q : Type} (tm : MultiTapeTM (k + 1) Boo
   let entry := Sequential.left (check.seq (transferOrAnswer tapes)) start
   let fuel := 30 * count.size + 46 + queryClock
   have hparent : parentWord.length = count.size :=
-    Cslib.BitString.length_binaryWord (parent.isLt.trans (Nat.lt_size_self count))
+    length_finWord parent
   have hvisit (guess : List Bool) (hlen : guess.length = count.size) :
       let child := C.replayOrChild parent guess
       ∃ tail out, machine.runBranch entry (trace guess ++ tail) = some out ∧ out.Halted ∧
@@ -1400,7 +1400,7 @@ theorem gateVisitCase_or_of_prefixQuery {Q : Type} (tm : MultiTapeTM (k + 1) Boo
         InputPrefix.config_workTapePos]
       simp only [answerCfg, wordsCfg, zero_add, Function.update_self, tapeOfList_ofNat]
     have ha : answer = encOption encBits (child.map fun g =>
-        (Cslib.BitString.binaryWord count.size g.val).reverse) :=
+        (finWord g).reverse) :=
       congrArg (encOption encBits) (C.replayOrFrame_eq_map_child parent guess)
     simp only [ha] at hword
     have hm : marks.length = guess.length := by simp [marks, hlen]
@@ -1586,18 +1586,18 @@ theorem gateVisitCase_binary_runBranch (tapes : GateVisitTapes k) {Check : Type}
     (hstack : cfg.stack = pendingGateBits pending) (hdisjoint : tapes.left ≠ tapes.right)
     (hleft : ∀ j ≤ N.size,
       cfg.tapes.workTapes tapes.left (cfg.tapes.workTapePos tapes.left + (j : ℤ)) =
-        (Cslib.BitString.binaryWord N.size l.val).reverse[j]?)
+        (finWord l).reverse[j]?)
     (hright : ∀ j ≤ N.size,
       cfg.tapes.workTapes tapes.right (cfg.tapes.workTapePos tapes.right + (j : ℤ)) =
-        (Cslib.BitString.binaryWord N.size r.val).reverse[j]?) :
+        (finWord r).reverse[j]?) :
     ∃ out, (gateVisitCase tapes orCheck (.and (.binary () ()))).runBranch
       (Sequential.left (pushWorkWord tapes.left) cfg)
       (List.replicate (N.size + 1) 0 ++ List.replicate (N.size + 1) 0) = some out ∧
         out.Halted ∧ out.stack = pendingGateBits (l :: r :: pending) := by
-  let frame := Cslib.BitString.binaryWord N.size r.val
+  let frame := finWord r
   have hlen : frame.reverse.length = N.size := by
     rw [List.length_reverse]
-    exact Cslib.BitString.length_binaryWord (r.isLt.trans (Nat.lt_size_self N))
+    exact length_finWord r
   let middle : AuxPDA.Cfg k Bool Bool Unit input :=
     ⟨{cfg.tapes with
       state := none
@@ -1613,7 +1613,7 @@ theorem gateVisitCase_binary_runBranch (tapes : GateVisitTapes k) {Check : Type}
     simp [next, Sequential.start, middle, pendingGateBits, hstack, frame]
   have hnextLeft : ∀ j ≤ N.size,
       next.tapes.workTapes tapes.left (next.tapes.workTapePos tapes.left + (j : ℤ)) =
-        (Cslib.BitString.binaryWord N.size l.val).reverse[j]? := by
+        (finWord l).reverse[j]? := by
     intro j hj
     simpa only [next, Sequential.start, Cfg.withState, middle, Function.update_of_ne hdisjoint]
       using hleft j hj
@@ -1638,10 +1638,10 @@ theorem decodeGateAnswer_dispatch_binary_runBranch {Check : Type}
     (hstack : done.stack = pendingGateBits pending) (hdisjoint : tapes.left ≠ tapes.right)
     (hleft : ∀ j ≤ N.size,
       done.tapes.workTapes tapes.left (done.tapes.workTapePos tapes.left + (j : ℤ)) =
-        (Cslib.BitString.binaryWord N.size l.val).reverse[j]?)
+        (finWord l).reverse[j]?)
     (hright : ∀ j ≤ N.size,
       done.tapes.workTapes tapes.right (done.tapes.workTapePos tapes.right + (j : ℤ)) =
-        (Cslib.BitString.binaryWord N.size r.val).reverse[j]?) :
+        (finWord r).reverse[j]?) :
     let selection := dispatch (gateVisitCase tapes orCheck) (gateVisitKind tapes)
     let entry := Sequential.left selection cfg
     let machine := (decodeGateAnswerAux e).seq selection
