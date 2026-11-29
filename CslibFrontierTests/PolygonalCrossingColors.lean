@@ -7,6 +7,7 @@ Authors: Erik Demaine
 module
 -- upstream: local-only (ordinary-import tests for drawings with crossings)
 
+import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.CrossingSplice
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.IntersectionParity
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Equality
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Realization.Equivalence
@@ -432,5 +433,13 @@ example :
     ⟨i, j, hij, hi, hj⟩
   exact ⟨z, ρ z, hpos z hz, hi, hj, (hends z hz j).2,
     hseg i j hij z hi hj k (by decide) (by decide)⟩
+
+-- The two simple edges crossing each other once retain both routes and their odd parity.
+example : ∃ E : PolygonalDrawing G, E.HasRegularContacts ∧
+    E.route 0 = straight ∧ E.route 1 = zig true ∧
+    (E.route 0).intersectionParity (E.route 1) = true := by
+  obtain ⟨E, _, hreg, _, fixed, _, parity⟩ := (regular true).exists_simple_routes
+  exact ⟨E, hreg, fixed 0 (simple true 0), fixed 1 (simple true 1),
+    (parity 0 1 (by decide)).trans (crossing_parity true)⟩
 
 end CslibFrontierTests.PolygonalCrossingColors
