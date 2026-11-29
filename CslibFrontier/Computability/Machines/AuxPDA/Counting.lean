@@ -284,6 +284,34 @@ inductive HaltsWithin (M : CountingAuxPDA k Symbol StackSym State) :
         HaltsWithin M fuel nextCfg) :
       HaltsWithin M (fuel + 1) cfg
 
+/-- A successful halting trace of a machine with at most one occurrence per configuration
+bounds every computation from its starting configuration. -/
+theorem haltsWithin_of_runBranch_of_actions_length_le_one
+    (M : CountingAuxPDA k Symbol StackSym State)
+    (hdet : ∀ cfg : AuxPDA.Cfg k Symbol StackSym State input, (M.actions cfg).length ≤ 1)
+    {cfg final : AuxPDA.Cfg k Symbol StackSym State input} {indices : List ℕ}
+    (hrun : M.runBranch cfg indices = some final) (hhalt : final.Halted) :
+    M.HaltsWithin indices.length cfg := by
+  induction indices generalizing cfg with
+  | nil =>
+    obtain rfl : cfg = final := Option.some.inj hrun
+    exact .halt hhalt
+  | cons index rest ih =>
+    obtain ⟨next, hstep, hrest⟩ := Option.bind_eq_some_iff.mp hrun
+    obtain ⟨hindex, heffect⟩ := (M.step?_eq_some_iff _ _ _).mp hstep
+    have hsingle (i : Fin (M.actions cfg).length) : i.val = index := by
+      have hi := i.isLt
+      have hle := hdet cfg
+      omega
+    apply HaltsWithin.step
+    · intro hnil
+      simp [hnil] at hindex
+    · intro i
+      simp only [hsingle i, heffect, Option.isSome_some]
+    · intro i target htarget
+      simp only [hsingle i, heffect, Option.some.injEq] at htarget
+      exact htarget ▸ ih hrest
+
 /-- A counting-machine clock bounds every unlabelled `toAuxPDA` path from `cfg`. -/
 theorem HaltsWithin.paths_halted {M : CountingAuxPDA k Symbol StackSym State}
     {fuel : ℕ} {cfg : AuxPDA.Cfg k Symbol StackSym State input} (h : M.HaltsWithin fuel cfg) :

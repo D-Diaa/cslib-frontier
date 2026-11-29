@@ -9,6 +9,7 @@ module
 
 import CslibFrontier.Computability.Complexity.Classes.LogCFL
 import CslibFrontier.Computability.Machines.AuxPDA.Surface
+import CslibFrontier.Computability.Machines.AuxPDA.StackTransfer
 
 /-!
 # Tests for the native `AuxPDA` machine model, counting form, surface realizability, and `LogCFL`
@@ -483,5 +484,25 @@ example :
     (realizable_decomp (by decide : 2 ≤ 4)).mpr (.inr ⟨s2, 2, 2, by decide, by decide, rfl,
       hReal02, hReal24⟩)
   exact ⟨hReal02, hReal24, hReal04⟩
+
+/-! ## Boolean stack transfers -/
+
+private def transferCfg (stack : List Bool) : AuxPDA.Cfg 1 Bool Bool Unit [] where
+  tapes := { Turing.Cfg.init () [] with
+    workTapes := fun _ z => if z = 0 then some false else if z = 1 then some true else none }
+  stack := stack
+
+example :
+    ((pushWorkWord (0 : Fin 1)).runBranch (transferCfg [false]) [0, 0, 0]).map
+      (fun c => c.stack) = some [true, false, false] := rfl
+
+example :
+    ((popWorkWord (0 : Fin 1)).runBranch (transferCfg [true, false, true]) [0, 0, 0]).map
+      (fun c => (c.tapes.workTapes 0 0, c.tapes.workTapes 0 1, c.stack)) =
+      some (some true, some false, [true]) := rfl
+
+example :
+    ((popWorkWord (0 : Fin 1)).runBranch (transferCfg [true]) [0, 0]).map
+      (fun c => (c.tapes.state, c.tapes.output)) = some (none, [false]) := rfl
 
 end CslibFrontierTests.AuxPDAModel
