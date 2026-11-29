@@ -112,7 +112,7 @@ gate indices, clock and space window, using the original input as a read-only co
 theorem compileAuxPDA_orChild_inSpace {α ρ : Type} {encA : α ↪ List Bool}
     {encR : ρ ↪ List Bool} {s t budget : ρ × α → ℕ}
     {k mStack mState : ℕ} {StackSym State : Type}
-    [Fintype StackSym] [Fintype State] (M : AuxPDA k Bool StackSym State)
+    (M : AuxPDA k Bool StackSym State)
     (eStack : StackSym ≃ Fin mStack) (eState : State ≃ Fin mState)
     {parent child : ∀ p : ρ × α,
       Fin (compiledGateCount mStack mState k (encA p.2).length (s p) (t p))}
@@ -128,6 +128,8 @@ theorem compileAuxPDA_orChild_inSpace {α ρ : Type} {encA : α ↪ List Bool}
           (encA p.2) (s p) (t p)
       @decide (@LayeredSemiUnboundedCircuit.orChild G C (parent p) (child p))
         (Classical.propDecidable _)) (encPair encR encA) encBool budget := by
+  let : Fintype StackSym := Fintype.ofEquiv _ eStack.symm
+  let : Fintype State := Fintype.ofEquiv _ eState.symm
   let M' := M.withEmptyStackHalt
   let drained := drainStateEquivFin eState
   let e (p : ρ × α) := boundedSurfaceEquivFin (k := k) eStack drained (encA p.2) (s p)
