@@ -430,4 +430,13 @@ example :
     ∃ seed, x1OrX2NormalForm.IsMinIsolating (x1OrX2NormalForm.generatedGateWeight seed) :=
   x1OrX2NormalForm.exists_generatedGateWeight_isMinIsolating x1OrX2NormalForm_inNormalForm
 
+-- False children never count, including when the least finite weight is zero.
+example : ([none, none] : List (Option ℕ)).foldl OrMinimum.step none = none := rfl
+
+example :
+    [some 4, some 4, none, some 0].foldl OrMinimum.step none = some ⟨0, false⟩ := rfl
+
+example :
+    [some 0, none, some 2, some 0].foldl OrMinimum.step none = some ⟨0, true⟩ := rfl
+
 end CslibFrontierTests.SemiUnboundedMinIsolation
