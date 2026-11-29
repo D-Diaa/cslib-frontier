@@ -116,17 +116,18 @@ private theorem endArc_meet (h : D.IsEmbedding) {v : ℕ}
     · rfl
   exact (hside (hclock t.property.2 u.property.2 htime)).elim
 
-/-- Disjoint vertex disks in the original drawing have their local support
-covered by compact contractible stars within the drawing. -/
-theorem IsEmbedding.exists_vertex_stars (h : D.IsEmbedding)
-    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) :
+private theorem IsEmbedding.exists_vertex_stars_avoiding (h : D.IsEmbedding)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
+    {K : Set ℂ} (hK : IsClosed K) (hKvertex : ∀ v ∈ G.vertices, D.vertex v ∉ K) :
     ∃ radius : ℕ → ℝ, (∀ v ∈ G.vertices, 0 < radius v) ∧
       (∀ v ∈ G.vertices, ∀ w ∈ G.vertices, v ≠ w →
         Disjoint (closedBall (D.vertex v) (radius v)) (closedBall (D.vertex w) (radius w))) ∧
+      (∀ v ∈ G.vertices, Disjoint (closedBall (D.vertex v) (radius v)) K) ∧
       ∀ v ∈ G.vertices, ∃ A : Set ℂ, IsCompact A ∧ ContractibleSpace ↥A ∧
         A ⊆ D.support ∧ D.support ∩ closedBall (D.vertex v) (radius v) ⊆ A := by
-  obtain ⟨radius, hpos, hdisj, hlocal⟩ := h.exists_vertex_disks_avoiding_other_arcs hG
-  refine ⟨radius, hpos, hdisj, fun v hv => ?_⟩
+  obtain ⟨radius, hpos, hdisj, hclear, hlocal⟩ :=
+    h.exists_vertex_disks_avoiding_other_arcs hG hK hKvertex
+  refine ⟨radius, hpos, hdisj, hclear, fun v hv => ?_⟩
   let A := insert (D.vertex v) (⋃ d : {d : G.Dart // d.vertex = v}, range (endArc (D := D) d))
   refine ⟨A, (isCompact_iUnion fun d => isCompact_range (endArc (D := D) d).continuous).insert _,
     contractibleSpace_insert_iUnion_range_of_paths endArc (endArc_injective h hv) (endArc_meet h),
@@ -157,6 +158,19 @@ theorem IsEmbedding.exists_vertex_stars (h : D.IsEmbedding)
         change (D.route e).extend (1 - 3 * (1 - t) / 3) = _
         congr 1
         ring
+
+/-- Disjoint vertex disks in the original drawing have their local support
+covered by compact contractible stars within the drawing. -/
+theorem IsEmbedding.exists_vertex_stars (h : D.IsEmbedding)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) :
+    ∃ radius : ℕ → ℝ, (∀ v ∈ G.vertices, 0 < radius v) ∧
+      (∀ v ∈ G.vertices, ∀ w ∈ G.vertices, v ≠ w →
+        Disjoint (closedBall (D.vertex v) (radius v)) (closedBall (D.vertex w) (radius w))) ∧
+      ∀ v ∈ G.vertices, ∃ A : Set ℂ, IsCompact A ∧ ContractibleSpace ↥A ∧
+        A ⊆ D.support ∧ D.support ∩ closedBall (D.vertex v) (radius v) ⊆ A := by
+  obtain ⟨radius, hpos, hdisj, _, hstar⟩ :=
+    h.exists_vertex_stars_avoiding hG isClosed_empty (fun _ _ => notMem_empty _)
+  exact ⟨radius, hpos, hdisj, hstar⟩
 
 /-- Inside the half-radius disk the cut support is covered by the compact
 contractible star of all the incident radial segments. -/
@@ -237,8 +251,9 @@ private theorem exists_componentEquiv_of_shared_points {A B S : Set ℂ} (hA : I
     (hjoin : ∀ x ∈ S, ∀ y ∈ S, JoinedIn Aᶜ x y ↔ JoinedIn Bᶜ x y) :
     ∃ E : {C : Set ℂ | ∃ z ∉ A, connectedComponentIn Aᶜ z = C} ≃
         {C : Set ℂ | ∃ z ∉ B, connectedComponentIn Bᶜ z = C},
-      ∀ C, ∃ z ∈ S, connectedComponentIn Aᶜ z = C.val ∧
-        connectedComponentIn Bᶜ z = (E C).val := by
+      (∀ C, ∃ z ∈ S, connectedComponentIn Aᶜ z = C.val ∧
+        connectedComponentIn Bᶜ z = (E C).val) ∧
+      ∀ C, ∀ z ∈ S, z ∈ C.val ↔ z ∈ (E C).val := by
   let CA := {C : Set ℂ | ∃ z ∉ A, connectedComponentIn Aᶜ z = C}
   let CB := {C : Set ℂ | ∃ z ∉ B, connectedComponentIn Bᶜ z = C}
   have hp (c : CA) : ∃ z ∈ S, connectedComponentIn Aᶜ z = c.val := by
@@ -265,20 +280,41 @@ private theorem exists_componentEquiv_of_shared_points {A B S : Set ℂ} (hA : I
     have hBj := (hjoin (p a) (hpS a) y hy).mp hAj
     exact ⟨a, Subtype.ext (hBj.connectedComponentIn_eq.trans
       (hj.connectedComponentIn_eq.symm.trans he))⟩
-  exact ⟨Equiv.ofBijective f ⟨hinj, hsurj⟩, fun c => ⟨p c, hpS c, hpA c, rfl⟩⟩
+  refine ⟨Equiv.ofBijective f ⟨hinj, hsurj⟩, fun c => ⟨p c, hpS c, hpA c, rfl⟩, ?_⟩
+  intro c z hz
+  change z ∈ c.val ↔ z ∈ (f c).val
+  constructor
+  · intro hm
+    have hEq : connectedComponentIn Aᶜ (p c) = connectedComponentIn Aᶜ z :=
+      connectedComponentIn_eq ((hpA c).symm ▸ hm)
+    have hAj := (heqA (p c) z (hpS c) hz).mpr hEq
+    have hBj := (hjoin (p c) (hpS c) z hz).mp hAj
+    change z ∈ connectedComponentIn Bᶜ (p c)
+    exact hBj.connectedComponentIn_eq.symm ▸ mem_connectedComponentIn (hsB hz)
+  · intro hm
+    have hEq : connectedComponentIn Bᶜ (p c) = connectedComponentIn Bᶜ z :=
+      connectedComponentIn_eq hm
+    have hBj := (heqB (p c) z (hpS c) hz).mpr hEq
+    have hAj := (hjoin (p c) (hpS c) z hz).mpr hBj
+    exact (hAj.connectedComponentIn_eq.symm.trans (hpA c)) ▸ mem_connectedComponentIn (hsA hz)
 
-/-- Some radial cuts match all original and cut complementary components
-bijectively. Each matched pair contains a common point. The construction
-chooses these points outside the neighborhoods where the support changes. -/
-theorem IsEmbedding.exists_diskCuts_complementEquiv (h : D.IsEmbedding)
-    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) :
+/-- Radial cuts can be chosen so that the original and cut supports and
+the frontiers of matched complementary components agree on an open
+neighborhood of a prescribed closed set missing the vertices. -/
+theorem IsEmbedding.exists_diskCuts_preserving_frontiers (h : D.IsEmbedding)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
+    {K : Set ℂ} (hK : IsClosed K) (hKvertex : ∀ v ∈ G.vertices, D.vertex v ∉ K) :
     ∃ (cuts : D.DiskCuts)
       (e : {C : Set ℂ | ∃ z ∉ D.support, connectedComponentIn D.supportᶜ z = C} ≃
-        {C : Set ℂ | ∃ z ∉ cuts.support, connectedComponentIn cuts.supportᶜ z = C}),
+        {C : Set ℂ | ∃ z ∉ cuts.support, connectedComponentIn cuts.supportᶜ z = C})
+      (W : Set ℂ),
+      IsOpen W ∧ K ⊆ W ∧ D.support ∩ W = cuts.support ∩ W ∧
+      (∀ C, C.val ∩ W = (e C).val ∩ W) ∧
+      (∀ C, frontier C.val ∩ W = frontier (e C).val ∩ W) ∧
       ∀ C, ∃ z ∉ D.support, z ∉ cuts.support ∧
         connectedComponentIn D.supportᶜ z = C.val ∧
         connectedComponentIn cuts.supportᶜ z = (e C).val := by
-  obtain ⟨radius, hpos, hdisj, hstar⟩ := h.exists_vertex_stars hG
+  obtain ⟨radius, hpos, hdisj, hclear, hstar⟩ := h.exists_vertex_stars_avoiding hG hK hKvertex
   let U (v : ℕ) := ball (D.vertex v) (radius v)
   obtain ⟨cuts, F, E, h0, h1, hloc⟩ := h.exists_diskCuts_with_local_supportHomotopy hG U
     (fun _ => isOpen_ball) (fun _ => convex_ball _ _) (fun v hv => mem_ball_self (hpos v hv))
@@ -361,10 +397,57 @@ theorem IsEmbedding.exists_diskCuts_complementEquiv (h : D.IsEmbedding)
       fun he => hz.1 ((houtside hz.2 he) ▸ p.2.property)
     exact joinedIn_compl_iff_of_homotopy_homeomorph
       D.isCompact_support cuts.isCompact_support E F h0 h1 (hav hx) (hav hy)
-  obtain ⟨e, he⟩ := exists_componentEquiv_of_shared_points
+  obtain ⟨e, he, hmatch⟩ := exists_componentEquiv_of_shared_points
     D.isCompact_support.isClosed cuts.isCompact_support.isClosed hsD hsC hrepD hrepC hj
-  exact ⟨cuts, e, fun C => by
-    obtain ⟨z, hz, hD, hC⟩ := he C
-    exact ⟨z, hsD hz, hsC hz, hD, hC⟩⟩
+  have : Finite V := G.vertices.finite_toSet
+  let W := (⋃ v : V, closedBall (D.vertex v) (radius v))ᶜ
+  have hopenW : IsOpen W := (isClosed_iUnion_of_finite fun _ => isClosed_closedBall).isOpen_compl
+  have hKW : K ⊆ W := fun z hz hm => by
+    obtain ⟨v, hv⟩ := mem_iUnion.mp hm
+    exact Set.disjoint_left.mp (hclear v v.property) hv hz
+  have hWext {z : ℂ} (hz : z ∈ W) : exterior z :=
+    fun v hv hball => hz (mem_iUnion.mpr ⟨⟨v, hv⟩, ball_subset_closedBall hball⟩)
+  have hsupport : D.support ∩ W = cuts.support ∩ W := by
+    ext z
+    exact ⟨fun hz => ⟨(hshared (hWext hz.2)).mp hz.1, hz.2⟩,
+      fun hz => ⟨(hshared (hWext hz.2)).mpr hz.1, hz.2⟩⟩
+  have hcomponents (C : {C : Set ℂ | ∃ z ∉ D.support, connectedComponentIn D.supportᶜ z = C}) :
+      C.val ∩ W = (e C).val ∩ W := by
+    ext z
+    by_cases hz : z ∈ W
+    · simp only [mem_inter_iff, hz, and_true]
+      by_cases hm : z ∈ D.support
+      · have hC : C.val ⊆ D.supportᶜ := by
+          obtain ⟨_, _, hc⟩ := C.property
+          rw [← hc]
+          exact connectedComponentIn_subset _ _
+        have hC' : (e C).val ⊆ cuts.supportᶜ := by
+          obtain ⟨_, _, hc⟩ := (e C).property
+          rw [← hc]
+          exact connectedComponentIn_subset _ _
+        exact ⟨fun h => (hC h hm).elim, fun h => (hC' h ((hshared (hWext hz)).mp hm)).elim⟩
+      · exact hmatch C z ⟨hm, hWext hz⟩
+    · simp only [mem_inter_iff, hz, and_false]
+  refine ⟨cuts, e, W, hopenW, hKW, hsupport, hcomponents, ?_, fun C => ?_⟩
+  · intro C
+    rw [← frontier_inter_open_inter (s := C.val) hopenW,
+      ← frontier_inter_open_inter (s := (e C).val) hopenW, hcomponents C]
+  · obtain ⟨z, hz, hD, hC⟩ := he C
+    exact ⟨z, hsD hz, hsC hz, hD, hC⟩
+
+/-- Some radial cuts match all original and cut complementary components
+bijectively. Each matched pair contains a common point. The construction
+chooses these points outside the neighborhoods where the support changes. -/
+theorem IsEmbedding.exists_diskCuts_complementEquiv (h : D.IsEmbedding)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) :
+    ∃ (cuts : D.DiskCuts)
+      (e : {C : Set ℂ | ∃ z ∉ D.support, connectedComponentIn D.supportᶜ z = C} ≃
+        {C : Set ℂ | ∃ z ∉ cuts.support, connectedComponentIn cuts.supportᶜ z = C}),
+      ∀ C, ∃ z ∉ D.support, z ∉ cuts.support ∧
+        connectedComponentIn D.supportᶜ z = C.val ∧
+        connectedComponentIn cuts.supportᶜ z = (e C).val := by
+  obtain ⟨cuts, e, _, _, _, _, _, _, hcommon⟩ :=
+    h.exists_diskCuts_preserving_frontiers hG isClosed_empty (fun _ _ => notMem_empty _)
+  exact ⟨cuts, e, hcommon⟩
 
 end Cslib.Complexity.Graph.ContinuousDrawing
