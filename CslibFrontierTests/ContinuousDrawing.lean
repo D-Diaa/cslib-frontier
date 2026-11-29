@@ -6,7 +6,9 @@ Authors: Erik Demaine, OpenAI
 
 -- upstream: candidate
 
-import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.Polygonal
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.Rotation
+import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.IntervalOrder
+import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Star
 import CslibFrontier.Foundations.Geometry.Polygonal.Segment
 import CslibFrontier.Foundations.Geometry.Polygonal.SimpleReplacement
 import Mathlib.Analysis.SpecialFunctions.Complex.CircleMap
@@ -203,13 +205,41 @@ private theorem loopDrawing_embedding : loopDrawing.IsEmbedding where
 
 -- A loop closes at its declared vertex while its polygonal route remains simple.
 example : ∃ P : oneLoop.PolygonalDrawing, P.IsEmbedding ∧
-    ∀ e, (P.route e).start = (P.route e).finish := by
+    (∀ e, (P.route e).start = (P.route e).finish) ∧
+    ∃ cuts : P.toContinuousDrawing.DiskCuts, ∀ d : oneLoop.Dart, ∃ u ∈ Ioo (0 : ℝ) 1,
+      cuts.contact d = P.vertex d.vertex + u • P.germ d := by
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
   obtain ⟨cuts⟩ := loopDrawing_embedding.exists_diskCuts hdecl
   obtain ⟨P, hP, _, _⟩ := cuts.exists_polygonal_embedding loopDrawing_embedding hdecl
-  refine ⟨P, hP, fun e => ?_⟩
+  refine ⟨P, hP, ?_, hP.exists_diskCuts_along_germs hdecl⟩
+  intro e
   have h : Graph.Dart.vertex (G := oneLoop) (e, false) =
       Graph.Dart.vertex (G := oneLoop) (e, true) := by
     fin_cases e
     decide
   exact (P.endpoint_eq e false).trans ((congrArg P.vertex h).trans (P.endpoint_eq e true).symm)
+
+open Graph.RotationSystem in
+-- Three distinct ports at the center retain their clockwise order on the cut circle.
+example :
+    let a := starDartEquiv 3 (0, true)
+    let b := starDartEquiv 3 (1, true)
+    let c := starDartEquiv 3 (2, true)
+    ∃ (D : (starGraph 3).ContinuousDrawing) (_ : D.IsEmbedding) (cuts : D.DiskCuts),
+      sbtw (cuts.direction c) (cuts.direction b) (cuts.direction a) := by
+  let a := starDartEquiv 3 (0, true)
+  let b := starDartEquiv 3 (1, true)
+  let c := starDartEquiv 3 (2, true)
+  let r := starRotation 3
+  obtain ⟨D, hD, cuts, horder⟩ :=
+    (r.numericalGenusZero_iff_exists_continuous_diskCuts (starGraph_endpoints_declared 3)).mp
+      (numericalGenusZero_starRotation 3)
+  have hab : a.vertex = b.vertex := by simp [a, b]
+  have hbc : b.vertex = c.vertex := by simp [b, c]
+  have hnab : a ≠ b := (starDartEquiv 3).injective.ne (by decide)
+  have hnbc : b ≠ c := (starDartEquiv 3).injective.ne (by decide)
+  have hnac : a ≠ c := (starDartEquiv 3).injective.ne (by decide)
+  refine ⟨D, hD, cuts, (horder a b c hab hbc hnab hnbc hnac).mpr ?_⟩
+  rw [rotationInterval]
+  exact Finset.mem_image.mpr ⟨0, Finset.mem_range.mpr
+    (r.rotationDistance_pos_of_ne a c (hab.trans hbc) hnac.symm), by rw [zero_add, pow_one]; rfl⟩

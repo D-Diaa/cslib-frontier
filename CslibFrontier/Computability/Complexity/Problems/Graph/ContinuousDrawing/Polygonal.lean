@@ -12,12 +12,15 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDra
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Certificate
 import CslibFrontier.Foundations.Geometry.Polygonal.AttachmentParameters
 import CslibFrontier.Foundations.Geometry.Polygonal.Germs
+import CslibFrontier.Foundations.Geometry.Polygonal.RoutePath
 
 /-!
-# Polygonal realization of a continuous drawing
+# Continuous and polygonal drawings
 
 Attaching the protected radial segments to the simple middle routes produces a
 polygonal embedding. Its outgoing directions agree with the disk contacts.
+Conversely, traversing the segments of a polygonal drawing at fixed time increments gives
+continuous edge paths with exactly the original segment evaluations.
 -/
 
 public section
@@ -250,5 +253,143 @@ theorem DiskCuts.exists_polygonal_embedding {D : ContinuousDrawing G} (cuts : D.
     exact ⟨u, v, hu, hw, huv.trans hvw.symm⟩
   · intro d
     exact (attach_germ cuts p ep d).trans (cuts.innerContact_sub_vertex d)
+
+end Cslib.Complexity.Graph.ContinuousDrawing
+
+namespace Cslib.Complexity.Graph.PolygonalDrawing
+
+open Cslib.Polygonal Set
+
+variable {G : Graph} (P : PolygonalDrawing G)
+
+/-- Traverse the listed segments of each edge on equal subintervals of its path time. -/
+noncomputable def toContinuousDrawing : ContinuousDrawing G where
+  vertex := P.vertex
+  route e := (P.route e).toPath.cast (P.endpoint_eq e false).symm (P.endpoint_eq e true).symm
+
+/-- Traversing the segments leaves the placement of vertex names fixed. -/
+@[simp] theorem toContinuousDrawing_vertex : P.toContinuousDrawing.vertex = P.vertex := by rfl
+
+/-- Path evaluation at a normalized segment position recovers the original segment. -/
+theorem toContinuousDrawing_route_extend (e : Fin G.edges.length) (i : Fin (P.route e).segments)
+    {t : ℝ} (ht : t ∈ Icc 0 1) :
+    (P.toContinuousDrawing.route e).extend ((P.route e).position i t / (P.route e).segments) =
+      (P.route e).eval i t :=
+  (P.route e).toPath_extend_eq_eval i ht
+
+private theorem exists_open_segment_evaluation (e : Fin G.edges.length) {x : ℝ}
+    (hx : x ∈ Ioo 0 1) :
+    ∃ (i : Fin (P.route e).segments) (t : ℝ), t ∈ Icc 0 1 ∧
+      ((P.route e).segments : ℝ) * x = (P.route e).position i t ∧
+      (∀ b, ¬(P.route e).AtEnd i t b) ∧
+      (P.toContinuousDrawing.route e).extend x = (P.route e).eval i t := by
+  obtain ⟨i, t, ht, hpos, he⟩ := (P.route e).exists_eval_toPath ⟨x, hx.1.le, hx.2.le⟩
+  have hn : 0 < ((P.route e).segments : ℝ) := by positivity
+  refine ⟨i, t, ht, hpos, ?_, (Path.extend_apply _ ⟨hx.1.le, hx.2.le⟩).trans he⟩
+  intro b hb
+  have hlo : 0 < ((P.route e).segments : ℝ) * x := mul_pos hn hx.1
+  have hhi : ((P.route e).segments : ℝ) * x < (P.route e).segments :=
+    mul_lt_of_lt_one_right hn hx.2
+  cases b
+  · exact hlo.ne' (hpos.trans hb)
+  · exact hhi.ne (hpos.trans hb)
+
+/-- Traversing an embedded polygonal drawing gives a continuous embedding, including loops. -/
+theorem IsEmbedding.toContinuousDrawing {P : PolygonalDrawing G} (h : P.IsEmbedding) :
+    P.toContinuousDrawing.IsEmbedding where
+  vertices_injective := h.vertices_injective
+  simple := by
+    intro e x hx y hy he
+    obtain ⟨i, s, hs, hxs, hxi, hxe⟩ := P.exists_open_segment_evaluation e hx
+    obtain ⟨j, t, ht, hyt, hyj, hye⟩ := P.exists_open_segment_evaluation e hy
+    rcases h.simple e i j s t hs ht (hxe.symm.trans (he.trans hye)) with hpos | ⟨ha, _⟩ | ⟨_, hb⟩
+    · have hn : 0 < ((P.route e).segments : ℝ) := by positivity
+      exact mul_left_cancel₀ hn.ne' (hxs.trans (hpos.trans hyt.symm))
+    · exact (hxi false ha).elim
+    · exact (hyj false hb).elim
+  vertex_contacts := by
+    intro e x hx v hv he
+    obtain ⟨i, t, ht, _, hi, heval⟩ := P.exists_open_segment_evaluation e hx
+    obtain ⟨b, hb, _⟩ := h.vertex_contacts e i t ht v hv (heval.symm.trans he)
+    exact hi b hb
+  edge_contacts := by
+    intro e f hne x y hx hy he
+    obtain ⟨i, s, hs, _, hi, hxe⟩ := P.exists_open_segment_evaluation e hx
+    obtain ⟨j, t, ht, _, _, hye⟩ := P.exists_open_segment_evaluation f hy
+    obtain ⟨b, _, hb, _, _⟩ := h.edge_contacts e f hne i j s t hs ht
+      (hxe.symm.trans (he.trans hye))
+    exact hi b hb
+
+/-- A polygonal embedding can be cut so that the contact at each dart lies on the
+original outgoing segment, at a strictly positive fraction of its germ. -/
+theorem IsEmbedding.exists_diskCuts_along_germs {P : PolygonalDrawing G} (h : P.IsEmbedding)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) :
+    ∃ cuts : P.toContinuousDrawing.DiskCuts, ∀ d : G.Dart, ∃ u ∈ Ioo (0 : ℝ) 1,
+      cuts.contact d = P.vertex d.vertex + u • P.germ d := by
+  let n (e : Fin G.edges.length) : ℝ := (P.route e).segments
+  have hn (e : Fin G.edges.length) : 1 ≤ n e := by
+    dsimp only [n, Route.segments]
+    exact_mod_cast Nat.le_add_left 1 (P.route e).bends
+  have hp e : 0 < n e := zero_lt_one.trans_le (hn e)
+  let window e := (3 * n e)⁻¹
+  have hwindow (e : Fin G.edges.length) : window e ∈ Ioc 0 (1 / 3) := by
+    change 0 < (3 * n e)⁻¹ ∧ (3 * n e)⁻¹ ≤ 1 / 3
+    refine ⟨inv_pos.mpr (mul_pos (by norm_num) (hp e)), ?_⟩
+    rw [← one_div]
+    exact one_div_le_one_div_of_le (by norm_num) (by linarith [hn e])
+  obtain ⟨cuts, hsmall⟩ := h.toContinuousDrawing.exists_diskCuts_within hG window hwindow
+  refine ⟨cuts, ?_⟩
+  rintro ⟨e, b⟩
+  let t := if b then cuts.finish e else cuts.start e
+  let a := if b then 1 - t else t
+  have hapos : 0 < a := by
+    cases b
+    · exact (cuts.start_mem e).1
+    · exact sub_pos.mpr (cuts.finish_mem e).2
+  have hcap : a < window e := by
+    cases b
+    · exact (hsmall e).1
+    · change 1 - cuts.finish e < window e
+      linarith [(hsmall e).2]
+  let u := n e * a
+  have hu : u ∈ Ioo (0 : ℝ) 1 := by
+    refine ⟨mul_pos (hp e) hapos, ?_⟩
+    calc
+      u < n e * window e := mul_lt_mul_of_pos_left hcap (hp e)
+      _ < 1 := by
+        dsimp only [window]
+        rw [← div_eq_mul_inv, div_lt_one (mul_pos (by norm_num) (hp e))]
+        linarith [hp e]
+  let q := P.route e
+  have htime : q.position (q.endSegment b) (Route.endTime b u) / n e = t := by
+    rw [q.position_near_end, div_eq_iff (hp e).ne']
+    cases b <;> simp only [↓reduceIte, Bool.false_eq_true, u, a] <;>
+      change _ = t * n e <;> ring
+  have heval := P.toContinuousDrawing_route_extend e (q.endSegment b)
+    (Route.endTime_mem b ⟨hu.1.le, hu.2.le⟩)
+  change (P.toContinuousDrawing.route e).extend
+    (q.position (q.endSegment b) (Route.endTime b u) / n e) = _ at heval
+  rw [htime, q.eval_near_end, P.endpoint_eq e b] at heval
+  exact ⟨u, hu, by
+    simpa only [ContinuousDrawing.DiskCuts.contact, PolygonalDrawing.germ] using heval⟩
+
+end Cslib.Complexity.Graph.PolygonalDrawing
+
+namespace Cslib.Complexity.Graph.ContinuousDrawing
+
+variable {G : Graph}
+
+/-- A graph with declared edge endpoints admits a continuous embedding exactly when it
+admits a polygonal embedding. Both conversions preserve the vertex positions. -/
+theorem exists_embedding_iff_exists_polygonalEmbedding
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) :
+    (∃ D : ContinuousDrawing G, D.IsEmbedding) ↔ ∃ P : PolygonalDrawing G, P.IsEmbedding := by
+  constructor
+  · rintro ⟨D, hD⟩
+    obtain ⟨cuts⟩ := hD.exists_diskCuts hG
+    obtain ⟨P, hP, _, _⟩ := cuts.exists_polygonal_embedding hD hG
+    exact ⟨P, hP⟩
+  · rintro ⟨P, hP⟩
+    exact ⟨P.toContinuousDrawing, hP.toContinuousDrawing⟩
 
 end Cslib.Complexity.Graph.ContinuousDrawing
