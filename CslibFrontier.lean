@@ -5772,6 +5772,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Uni.Alph
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Derivation
 public import CslibFrontier.Computability.LogSpaceDerandomization.PolynomialAtomCutoffs
 public import CslibFrontier.Foundations.Data.BitString.Weight
+public import CslibFrontier.Computability.Complexity.RealAlgebraic.SingleEquationCounting
 public import CslibFrontier.Foundations.Data.Code.LowDegreeExtension.Constant
 public import CslibFrontier.Computability.Probabilistic.Oracle.Time.Basic
 public import CslibFrontier.Computability.PCP.TwoProverGame.LinearSystemPerfect
@@ -7160,6 +7161,7 @@ public import CslibFrontier.Computability.Complexity.Problems.NCL.HWord.Metadata
 public import CslibFrontier.Foundations.Combinatorics.LineCode.HighRate.Packing
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Diagram.Typing
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.GroupCirculant.Eigenvalues
+public import CslibFrontier.Foundations.LinearAlgebra.Tensor.Specialization
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Counting
 public import CslibFrontier.Crypto.Protocols.MPC.PolyTime.Encoding
 public import CslibFrontier.Computability.Complexity.Classes.MIP.AxisSoundness
@@ -7872,6 +7874,7 @@ public import CslibFrontier.Languages.Probabilistic.Oracle.Substitution
 public import CslibFrontier.Foundations.Data.Fintype.AgreeOn
 public import CslibFrontier.GameTheory.Congestion.CapacityAugmentation
 public import CslibFrontier.Computability.TreeEval.Ary.Packed.RawControllerEncoding
+public import CslibFrontier.Computability.Circuit.Arithmetic.MatrixMultiplication.Characteristic
 public import CslibFrontier.Computability.Complexity.Problems.SAT.ExactOne.DrawingCosts
 public import CslibFrontier.Crypto.Computational.Nonuniform.Advice
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.RotationMap.Family
@@ -9541,6 +9544,7 @@ public import CslibFrontier.Computability.Complexity.Problems.SAT.Planar.PairedB
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Flat.EndPoints
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.TrackedRun
 public import CslibFrontier.Computability.LogSpaceDerandomization.RootMetric.FiniteEnvelope
+public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.ProofTreeReplay
 public import CslibFrontier.Crypto.Computational.OneWayToPRF
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Planar.GridRouting
 public import CslibFrontier.Foundations.RingTheory.MvPolynomial.PurePower.CriticalValueParameterDegree
