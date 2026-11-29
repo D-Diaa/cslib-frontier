@@ -282,6 +282,51 @@ theorem IsEmbedding.segment_side_component_unique {D : PolygonalDrawing G}
   have hwB := Metric.ball_subset_ball ((min_le_left (min a b) R).trans (min_le_right a b)) hw.1
   exact (hla w ⟨hwA, hw.2⟩ hwside).symm.trans (hrb w ⟨hwB, hw.2⟩ hwside)
 
+private theorem side_product_pos {a b sign : ℝ} (hsign : sign ≠ 0)
+    (ha : 0 < a * sign) (hb : 0 < b * sign) : 0 < a * b := by
+  have hprod := mul_pos ha hb
+  rw [show (a * sign) * (b * sign) = (a * b) * (sign * sign) by ring] at hprod
+  exact (mul_pos_iff_of_pos_right (mul_self_pos.mpr hsign)).mp hprod
+
+/-- A sample on a given side of an interior segment point stays in that side's component
+in another drawing with the same support near the point and the same oriented side function.
+The sample is chosen before the other drawing and its neighborhood for the component witness. -/
+theorem IsEmbedding.exists_stable_segment_side_sample {D : PolygonalDrawing G}
+    (hD : D.IsEmbedding) (i : D.SegmentIndex) {t : ℝ} (ht : t ∈ Ioo 0 1)
+    {R sign : ℝ} (hR : 0 < R) (hsign : sign ≠ 0) :
+    let z := (D.route i.1).eval i.2 t
+    ∃ w ∈ Metric.ball z R \ D.support,
+      ∀ {H : Graph} {Q : PolygonalDrawing H} (j : Q.SegmentIndex) {u : ℝ}, u ∈ Ioo 0 1 →
+        (Q.route j.1).eval j.2 u = z →
+        Q.segmentSide j = D.segmentSide i →
+        (∀ p ∈ Metric.ball z R, p ∈ Q.support ↔ p ∈ D.support) →
+        ∀ {face : Set ℂ}, Q.IsSegmentSideComponent j sign face →
+          connectedComponentIn Q.supportᶜ w = face := by
+  let z := (D.route i.1).eval i.2 t
+  obtain ⟨r, hr, hsmall⟩ := hD.exists_segment_ball_component_eq i ht
+  let B := min R r
+  have hB : B ∈ Ioc 0 r := ⟨lt_min hR hr, min_le_right R r⟩
+  have hlocal := hsmall B hB
+  obtain ⟨w, hw, hs⟩ := exists_point_of_selected_side hsign hlocal.1 hlocal.2.1
+  have hbR : Metric.ball z B ⊆ Metric.ball z R := Metric.ball_subset_ball (min_le_left R r)
+  refine ⟨w, ⟨hbR hw.1, hw.2⟩, ?_⟩
+  intro H Q j u hu heq hside hagree face hf
+  obtain ⟨a, ha, hnear⟩ := hf u hu
+  let ε := min a B
+  have hε : ε ∈ Ioc 0 r := ⟨lt_min ha hB.1, (min_le_right a B).trans hB.2⟩
+  have hsmaller := hsmall ε hε
+  obtain ⟨p, hp, hps⟩ := exists_point_of_selected_side hsign hsmaller.1 hsmaller.2.1
+  have hpB := Metric.ball_subset_ball (min_le_right a B) hp.1
+  have hpComp : p ∈ connectedComponentIn (Metric.ball z B \ D.support) w := by
+    rw [hlocal.2.2 _ hw]
+    exact ⟨hpB, side_product_pos hsign hps hs⟩
+  have hsub : Metric.ball z B \ D.support ⊆ Q.supportᶜ :=
+    fun q hq hmem => hq.2 ((hagree q (hbR hq.1)).mp hmem)
+  have hcomp := connectedComponentIn_eq (connectedComponentIn_mono w hsub hpComp)
+  exact hcomp.trans (hnear p
+    ⟨heq.symm ▸ Metric.ball_subset_ball (min_le_left a B) hp.1, hsub ⟨hpB, hp.2⟩⟩
+    (by rwa [hside]))
+
 /-- A fixed side of a listed segment is incident with the same component of the plane
 complement at every interior point. -/
 theorem IsEmbedding.exists_component_along_segment_side {D : PolygonalDrawing G}
@@ -300,10 +345,7 @@ theorem IsEmbedding.exists_component_along_segment_side {D : PolygonalDrawing G}
   let label (t : T) := connectedComponentIn D.supportᶜ (w t)
   have agrees (t : T) {z : ℂ} (hz : z ∈ Metric.ball (point t) (R t) \ D.support)
       (hzside : 0 < side z * sign) : connectedComponentIn D.supportᶜ z = label t := by
-    have hprod := mul_pos hzside (hside t)
-    rw [show (side z * sign) * (side (w t) * sign) =
-      (side z * side (w t)) * (sign * sign) by ring] at hprod
-    have hpos := (mul_pos_iff_of_pos_right (mul_self_pos.mpr hsign)).mp hprod
+    have hpos := side_product_pos hsign hzside (hside t)
     have hm : z ∈ connectedComponentIn (Metric.ball (point t) (R t) \ D.support) (w t) := by
       rw [(hlocal t (R t) ⟨hR t, le_rfl⟩).2.2 _ (hw t)]
       exact ⟨hz.1, hpos⟩

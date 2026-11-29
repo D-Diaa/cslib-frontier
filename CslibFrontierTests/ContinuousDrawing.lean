@@ -6,7 +6,7 @@ Authors: Erik Demaine
 
 -- upstream: candidate
 
-import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.Rotation
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.FaceSamples
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalSupport
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.IntervalOrder
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Star
@@ -224,6 +224,32 @@ example : ∃ P : oneLoop.PolygonalDrawing, P.IsEmbedding ∧
     fin_cases e
     decide
   exact (P.endpoint_eq e false).trans ((congrArg P.vertex h).trans (P.endpoint_eq e true).symm)
+
+private def oneLoopRotation : Graph.RotationSystem oneLoop where
+  rotate := Graph.Dart.reversal oneLoop
+  sameCycle_iff := by decide
+
+-- The two ends of a continuous loop have samples in different cut-complement regions.
+example : ∃ (cuts : loopDrawing.DiskCuts) (w z : ℂ), w ∉ cuts.support ∧ z ∉ cuts.support ∧
+    connectedComponentIn cuts.supportᶜ w ≠ connectedComponentIn cuts.supportᶜ z := by
+  have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
+  obtain ⟨cuts⟩ := loopDrawing_embedding.exists_diskCuts hdecl
+  have hclock : cuts.ClockwiseOrder oneLoopRotation := by
+    intro a b c _ _ hab hbc hac
+    have h : ∀ a b c : oneLoop.Dart, a = b ∨ b = c ∨ a = c := by decide
+    rcases h a b c with h | h | h
+    · exact (hab h).elim
+    · exact (hbc h).elim
+    · exact (hac h).elim
+  obtain ⟨sample, hs, horbit⟩ :=
+    cuts.exists_complement_samples_distinguishing_face_orbits loopDrawing_embedding hdecl hclock
+  let a : oneLoop.Dart := (0, false)
+  let b : oneLoop.Dart := (0, true)
+  have hc : Graph.RotationCertificate.SameComponent oneLoop a.vertex b.vertex :=
+    .refl (by decide)
+  refine ⟨cuts, sample a, sample b, (hs a).2, (hs b).2, fun he => ?_⟩
+  have h := horbit a b hc he
+  exact Bool.false_ne_true (congrArg Prod.snd (h.eq_of_left rfl))
 
 open Graph.RotationSystem in
 -- Three distinct ports at the center retain their clockwise order on the cut circle.

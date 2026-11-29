@@ -448,11 +448,24 @@ private theorem DiskCuts.trimmed_disjoint_other_radialSegment {D : ContinuousDra
     (heq ▸ lineMap_mem_openSegment ℝ _ _ ⟨ht.1.lt_of_ne ht0.symm, ht.2.lt_of_ne ht1⟩)
   exact (Metric.mem_ball.mp hopen).ne hs
 
+private theorem DiskCuts.isCompact_radialSegment {D : ContinuousDrawing G} (cuts : D.DiskCuts)
+    (d : G.Dart) : IsCompact (cuts.radialSegment d) := by
+  unfold radialSegment
+  rw [segment_eq_image_lineMap]
+  exact isCompact_Icc.image AffineMap.lineMap_continuous
+
 /-- The set obtained by retaining each closed trimmed arc, replacing its two end
 portions by radial segments, and including all declared vertices. -/
 @[expose] noncomputable def DiskCuts.support {D : ContinuousDrawing G} (cuts : D.DiskCuts) :
     Set ℂ :=
   (D.vertex '' {v | v ∈ G.vertices} ∪ ⋃ e, cuts.trimmed e) ∪ ⋃ d, cuts.radialSegment d
+
+/-- The support after the disk cuts is compact, including the finitely many
+declared vertex points and all retained arcs and radial segments. -/
+theorem DiskCuts.isCompact_support {D : ContinuousDrawing G} (cuts : D.DiskCuts) :
+    IsCompact cuts.support :=
+  (((G.vertices.finite_toSet.image D.vertex).isCompact).union
+    (isCompact_iUnion cuts.isCompact_trimmed)).union (isCompact_iUnion cuts.isCompact_radialSegment)
 
 /-- Distance along a radial segment is the nonnegative segment parameter times
 the disk radius. -/
@@ -539,12 +552,8 @@ theorem DiskCuts.exists_polygonal_middle_routes {D : ContinuousDrawing G} (cuts 
       Disjoint (Route.sampled (γ e) m).support (cuts.radialSegment d) := by
     refine Filter.eventually_all.mpr fun e => Filter.eventually_all.mpr fun d => ?_
     by_cases hd : d.1 ≠ e
-    · refine (avoid e ?_ (cuts.trimmed_disjoint_other_radialSegment h hG hd)).mono
-        fun _ hdisj _ => hdisj
-      apply IsCompact.isClosed
-      unfold radialSegment
-      rw [segment_eq_image_lineMap]
-      exact isCompact_Icc.image (by fun_prop)
+    · exact (avoid e (cuts.isCompact_radialSegment d).isClosed
+        (cuts.trimmed_disjoint_other_radialSegment h hG hd)).mono fun _ hdisj _ => hdisj
     · exact Filter.Eventually.of_forall fun _ he => (hd he).elim
   have hclosed : ∀ᶠ m : ℕ in atTop, ∀ e, Disjoint (Route.sampled (γ e) m).support K :=
     Filter.eventually_all.mpr fun e =>

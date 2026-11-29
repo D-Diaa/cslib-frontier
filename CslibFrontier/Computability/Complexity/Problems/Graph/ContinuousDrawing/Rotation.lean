@@ -37,6 +37,19 @@ variable {G : Graph} {D : ContinuousDrawing G}
       (sbtw (cuts.direction c) (cuts.direction b) (cuts.direction a) ↔
         b ∈ r.rotationInterval a c)
 
+/-- A polygonal embedding with the protected radial germs realizes exactly the
+rotations with the clockwise order of the disk contacts. -/
+theorem clockwiseOrder_iff_realizes_of_germ_eq (cuts : D.DiskCuts) {P : PolygonalDrawing G}
+    (hP : P.IsEmbedding) {r : RotationSystem G}
+    (hg : ∀ d, P.germ d = (1 / 4 : ℝ) • (cuts.contact d - D.vertex d.vertex)) :
+    cuts.ClockwiseOrder r ↔ P.Realizes r := by
+  have hdir (d : G.Dart) : P.direction d = cuts.direction d := by
+    rw [PolygonalDrawing.direction, hg, direction, Complex.real_smul,
+      Complex.arg_ofReal_mul (by norm_num : (0 : ℝ) < 1 / 4)]
+  refine ⟨fun hclock => ⟨hP.germ_ne_zero, hP.directions_injective, ?_⟩, fun hR => ?_⟩
+  · simpa only [ClockwiseOrder, hdir] using hclock
+  · simpa only [ClockwiseOrder, hdir] using hR.clockwise
+
 /-- Every set of disk cuts of a continuous embedding gives a numerical genus-zero rotation
 with the same clockwise order. -/
 theorem exists_rotation (cuts : D.DiskCuts) (hD : D.IsEmbedding)
@@ -44,11 +57,8 @@ theorem exists_rotation (cuts : D.DiskCuts) (hD : D.IsEmbedding)
     ∃ r : RotationSystem G, r.NumericalGenusZero ∧ cuts.ClockwiseOrder r := by
   obtain ⟨P, hP, _, hg, _⟩ :=
     cuts.exists_polygonal_embedding hD hG isClosed_empty disjoint_bot_right
-  have hdir (d : G.Dart) : P.direction d = cuts.direction d := by
-    rw [PolygonalDrawing.direction, hg, direction, Complex.real_smul,
-      Complex.arg_ofReal_mul (by norm_num : (0 : ℝ) < 1 / 4)]
-  exact ⟨hP.rotation, hP.numericalGenusZero hG hP.realizes_rotation, by
-    simpa only [ClockwiseOrder, hdir] using hP.realizes_rotation.clockwise⟩
+  exact ⟨hP.rotation, hP.numericalGenusZero hG hP.realizes_rotation,
+    (cuts.clockwiseOrder_iff_realizes_of_germ_eq hP hg).mpr hP.realizes_rotation⟩
 
 end Cslib.Complexity.Graph.ContinuousDrawing.DiskCuts
 
