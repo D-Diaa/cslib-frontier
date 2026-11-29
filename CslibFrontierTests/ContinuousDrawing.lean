@@ -134,22 +134,32 @@ example : ∃ cuts : drawing.DiskCuts, ((1 / 2 : ℝ) : ℂ) ∈ cuts.support :=
 example :
     let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
     let f : Fin twoEdges.edges.length := ⟨1, by decide⟩
-    ∃ (cuts : drawing.DiskCuts) (p q : Route), cuts.contact (e, true) ≠ cuts.contact (f, false) ∧
+    ∃ (cuts : drawing.DiskCuts) (p q : Route), Function.Injective cuts.contact ∧
       p.finish = cuts.contact (e, true) ∧ q.start = cuts.contact (f, false) ∧
       Disjoint p.support q.support ∧ Disjoint p.support (cuts.radialSegment (f, false)) ∧
       Disjoint p.support (Metric.closedBall (drawing.vertex 3) (cuts.radius 3 / 2)) ∧
+      p.support ⊆ {z : ℂ | z.re < 3} ∧
       (∀ z ∈ cuts.radialSegment (e, true), z ∈ cuts.radialSegment (f, false) →
         z = drawing.vertex 1) := by
   have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
   obtain ⟨cuts⟩ := drawing_embedding.exists_diskCuts hdecl
-  obtain ⟨p, hends, hsep, hdisks, hsegments, _⟩ :=
+  let W : Set ℂ := {z | z.re < 3}
+  have hW : IsOpen W := isOpen_lt Complex.continuous_re continuous_const
+  have htrim (e : Fin twoEdges.edges.length) : cuts.trimmed e ⊆ W := by
+    rintro _ ⟨t, ht, rfl⟩
+    have ht' : t ∈ Icc 0 1 :=
+      ⟨(cuts.start_mem e).1.le.trans ht.1, ht.2.trans (cuts.finish_mem e).2.le⟩
+    change ((drawing.route e).extend t).re < 3
+    rw [extend_drawing e ht', Complex.ofReal_re]
+    fin_cases e <;> norm_num <;> linarith [ht'.2]
+  obtain ⟨p, hends, hsep, hdisks, hsegments, hWroute⟩ :=
     cuts.exists_polygonal_middle_routes drawing_embedding hdecl
-      (W := fun _ => univ) (fun _ => isOpen_univ) (fun _ => subset_univ _)
+      (W := fun _ => W) (fun _ => hW) htrim
   let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
   let f : Fin twoEdges.edges.length := ⟨1, by decide⟩
-  refine ⟨cuts, p e, p f, (cuts.contact_injective drawing_embedding).ne (by decide),
+  refine ⟨cuts, p e, p f, cuts.contact_injective drawing_embedding,
     (hends e).2, (hends f).1, hsep (by decide), hsegments e (f, false) (by decide),
-    hdisks e 3 (by decide), ?_⟩
+    hdisks e 3 (by decide), hWroute e, ?_⟩
   intro z hz hz'
   exact (cuts.eq_vertex_of_mem_radialSegments drawing_embedding hdecl
     (by decide) hz hz').2
