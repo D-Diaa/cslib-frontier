@@ -11,6 +11,10 @@ public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.ProofTre
 public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.GateEncoding
 public import CslibFrontier.Computability.Machines.AuxPDA.StackTransfer
 public import CslibFrontier.Computability.Machines.AuxPDA.Sequential
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.Reverse
 import Mathlib.Data.Nat.Size
 
 /-!
@@ -122,6 +126,36 @@ theorem popGateFrame_runBranch (tape : Fin k) (cfg : AuxPDA.Cfg k Bool Bool Unit
   simp only [Function.update_self, hread]
   exact (decodeReplayChoice_eq_some_iff _ _).mpr rfl
 
+open MultiTapeTM MultiTapeTM.ComputableInSpace in
+/-- Decode a guessed replay word within the workspace for its bits and gate count.
+Malformed widths and unused values yield an absent result. Successful results are binary IDs
+that can be passed directly to the indexed edge query. -/
+theorem decodeReplayChoice_inSpace {α : Type} {enc : α ↪ List Bool} {budget count : α → ℕ}
+    {bits : α → List Bool} (hcount : ComputableInSpace count enc encNat budget)
+    (hbits : ComputableInSpace bits enc encBits budget) :
+    ComputableInSpace (fun x => (decodeReplayChoice (count x) (bits x)).map Fin.val)
+      enc (encOption encNat) budget := by
+  have hreverse : ComputableInSpace List.reverse encBits encBits List.length := by
+    refine ⟨fun w => 2 * (encBits w).length + 2, 1, ?_, ?_⟩
+    · exact (computableInTimeAndSpace_reverse (encIn := encBits) (encOut := encBits)
+        (f := List.reverse) fun _ => rfl).mono (fun _ => le_rfl) (fun _ => Nat.zero_le _)
+    · intro w
+      simp
+  have hvalue : ComputableInSpace (fun x => Cslib.BitString.binaryValue (bits x))
+      enc encNat budget :=
+    (budget_ofBits (budget_comp_linear hreverse hbits)).of_enc_eq fun x => congrArg encNat
+      (by simp only [ofBits, Cslib.BitString.binaryValue, List.foldr_reverse, Nat.bit_val])
+  have hlength := (inputLength encBits).mono_le fun w => Nat.log2_le_self (encBits w).length
+  have hwidth := budget_natEq (budget_comp_linear hlength hbits)
+    (budget_comp_linear natSize hcount)
+  refine (budget_ite hwidth (budget_ite (budget_natLt hvalue hcount)
+    (budget_optionSome hvalue) (budget_const none)) (budget_const none)).of_enc_eq fun x =>
+      congrArg (encOption encNat) ?_
+  by_cases hw : (bits x).length = (count x).size
+  · by_cases hv : Cslib.BitString.binaryValue (bits x) < count x <;>
+      simp [decodeReplayChoice, hw, hv]
+  · simp [decodeReplayChoice, hw]
+
 /-! ## Gate visit controller -/
 
 /-- Work tapes shared by the native gate visit and its query phases.
@@ -212,6 +246,35 @@ theorem orTransfer_rejected {State : Type} (tapes : GateVisitTapes k)
     rw [he]
     rfl
   · simp [Dispatch.embed, Cfg.mapState, Cfg.workTapeSymbols, halted]
+
+/-- A true OR verdict and a prepared child buffer push exactly the corresponding gate
+frame above the old pending frames. -/
+theorem orTransfer_accepted {State : Type} (tapes : GateVisitTapes k)
+    (cfg : AuxPDA.Cfg k Bool Bool State input) (g : Fin N) (pending : List (Fin N))
+    (h : cfg.tapes.workTapeSymbols tapes.status = some true)
+    (hstack : cfg.stack = pendingGateBits pending)
+    (hword : ∀ j ≤ N.size,
+      cfg.tapes.workTapes tapes.left (cfg.tapes.workTapePos tapes.left + (j : ℤ)) =
+        (Cslib.BitString.binaryWord N.size g.val).reverse[j]?) :
+    ∃ out, (orTransfer tapes).runBranch (Dispatch.entry (fun _ : Bool => Unit) cfg)
+        (0 :: List.replicate (N.size + 1) 0) = some out ∧
+        out.Halted ∧ out.stack = pendingGateBits (g :: pending) := by
+  let start : AuxPDA.Cfg k Bool Bool Unit input :=
+    ⟨cfg.tapes.withState (some ()), cfg.stack⟩
+  obtain ⟨out, hr, hh, hs⟩ :=
+    pushGateFrame_runBranch tapes.left start g pending rfl hstack hword
+  let tagged := Dispatch.embed (State := fun _ : Bool => Unit) true out
+  refine ⟨tagged, ?_, ?_, hs⟩
+  · unfold orTransfer
+    rw [Dispatch.runBranch_entry]
+    simp only [Dispatch.selected, h, Option.getD_some, ite_true]
+    change ((pushWorkWord tapes.left).runBranch start (List.replicate (N.size + 1) 0)).map
+      (Dispatch.embed (State := fun _ : Bool => Unit) true) = _
+    rw [hr]
+    rfl
+  · have he : out.tapes.state = none := hh
+    change (Dispatch.embed (State := fun _ : Bool => Unit) true out).tapes.state = none
+    simp [Dispatch.embed, Cfg.mapState, he]
 
 /-- The internal states of each gate case. The OR case guesses, checks, and then dispatches
 to a transfer or a rejecting halt. -/
