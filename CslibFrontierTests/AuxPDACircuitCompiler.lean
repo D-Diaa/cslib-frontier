@@ -527,6 +527,103 @@ example : dyckInspection ([], ()) = .leaf false := by
   rw [replayGateKind, hbad]
   rfl
 
+private abbrev dyckWeightQueryTapes (k : ℕ) :
+    Fin (k + 1 + 1) ↪ Fin (k + 1 + 4) := Fin.castAddEmb 3
+
+private abbrev dyckWeightRegisterTapes (k : ℕ) :
+    Fin 4 ↪ Fin (k + 1 + 4) := Fin.natAddEmb (k + 1)
+
+private def dyckWeightCopyTapes (k : ℕ) : Fin 3 ↪ Fin (k + 1 + 4) := by
+  let e := dyckWeightRegisterTapes k
+  let layout := dyckWeightQueryTapes k
+  let slots : Fin 3 → Fin (k + 1 + 4) := ![e 3, layout (Fin.last k).castSucc, e 2]
+  refine ⟨slots, ?_⟩
+  have hval (i : Fin 3) : (slots i).val = ![k + 4, k, k + 3] i := by fin_cases i <;> rfl
+  intro i j h
+  have he := congrArg Fin.val h
+  rw [hval, hval] at he
+  fin_cases i <;> fin_cases j <;> first | rfl | simp at he
+
+private abbrev dyckWeightGate : DyckEdgeGate := matchedDyckEdge.2
+
+private abbrev dyckWeightGateWord :=
+  Cslib.BitString.binaryWord dyckGateCount.size dyckWeightGate.val
+
+-- The compiled query replaces a live nonzero accumulator, preserves the seed, and leaves the
+-- pending gate in place. The weight comes from a compiled AND gate.
+open CountingAuxPDA ComputableInSpace in
+example (seed : Fin (codeLength dyckGateCount 0) → Bool) :
+    ∃ (k : ℕ) (Q : Type) (tm : MultiTapeTM (k + 1) Bool Q),
+      let layout := dyckWeightQueryTapes k
+      let e := dyckWeightRegisterTapes k
+      let copy := dyckWeightCopyTapes k
+      let old := encReplayWeightState ⟨List.ofFn seed, 9⟩
+      let next := encReplayWeightState
+        ⟨List.ofFn seed, 9 + (dyck1Circuit dyckEdgeWord).generatedGateWeight seed dyckWeightGate⟩
+      let machine := advanceNativeReplayWeight tm layout e copy
+      let o : Fin 4 → ℤ := ![1, 0, 0, 0]
+      let raw := FreezeInput.atPos (input := dyckEdgeWord) 0
+        (tapesCfg [] ![[], dyckWeightGateWord, [], old] o o [])
+      let pending := pendingGateBits [matchedDyckEdge.1]
+      let entry := ⟨(embed e raw (fun _ _ => none) (fun _ => 0)).withState (some machine.q₀),
+        pending⟩
+      ∃! trace, ∃ out, machine.runBranch entry trace = some out ∧ out.Halted ∧
+        out.stack = pending ∧ out.tapes.inputPos = 0 ∧
+        out.tapes.workTapes (copy 0) = tapeOfList next ∧ out.tapes.workTapePos (copy 0) = 0 ∧
+        out.tapes.workTapes (e 1) = tapeOfList dyckWeightGateWord ∧
+        out.tapes.workTapePos (e 1) = 0 := by
+  let request : (List Bool × ReplayWeightState) × Unit :=
+    ((dyckWeightGateWord, ⟨List.ofFn seed, 9⟩), ())
+  let budget (p : (List Bool × ReplayWeightState) × Unit) :=
+    (encReplayWeightQuery p.1).length + Nat.log2 (encDyckEdgeInput p.2).length
+  let f (p : (List Bool × ReplayWeightState) × Unit) :=
+    (dyck1Circuit (encDyckEdgeInput p.2)).replayWeightAdvance p.1
+  have hf : ComputableInSpace f (encPair encReplayWeightQuery encDyckEdgeInput)
+      encReplayWeightState budget :=
+    compileAuxPDA_replayWeightAdvance_inSpace dyck1AuxPDA unitEquivFin1 unitEquivFin1
+      (.refl _) (budget_const 0) (.of_le fun _ => Nat.zero_le _) (budget_const 3)
+  obtain ⟨k, Q, _, tm, _, _, _, hquery⟩ :=
+    exists_prefixQuery_of_inSpace (· = request) (budget request) hf (.refl _)
+      (fun p hp => hp ▸ Nat.le_mul_of_pos_right _ (Nat.succ_pos _))
+  let layout := dyckWeightQueryTapes k
+  let e := dyckWeightRegisterTapes k
+  let copy := dyckWeightCopyTapes k
+  let rawGate := dyckWeightGateWord
+  let old := encReplayWeightState request.1.2
+  let next := encReplayWeightState (f request)
+  let ready := packedPrefixQueryReady (input := dyckEdgeWord) e rawGate old
+    (fun _ _ => none) (fun _ => 0)
+  let pending := pendingGateBits [matchedDyckEdge.1]
+  obtain ⟨_, _, h⟩ := hquery request rfl
+  obtain ⟨_, ⟨_, ⟨_, hrun⟩, _⟩⟩ := (h layout ready.workTapes ready.workTapePos).2 pending
+  have hsep (i : Fin (k + 1)) : layout i.castSucc ∉ Set.range e := by
+    rintro ⟨j, hj⟩
+    have he := congrArg Fin.val hj
+    change k + 1 + j.val = i.val at he
+    omega
+  obtain ⟨_, trace, ⟨out, hr, hh, hs, hp, _, hw, hhead, hgate, hgHead⟩, _⟩ :=
+    advanceNativeReplayWeight_runBranch (input := dyckEdgeWord) tm layout e copy
+      rfl hsep rfl rfl rfl rawGate old next
+      (fun _ _ => none) (fun _ => 0) (fun _ => rfl) (fun _ => rfl) pending hrun
+  have hnext : f request =
+      ⟨List.ofFn seed, 9 + (dyck1Circuit dyckEdgeWord).generatedGateWeight seed dyckWeightGate⟩ :=
+    replayWeightAdvance_binaryWord _ dyckWeightGate seed 9
+  refine ⟨k, Q, tm, trace, ⟨out, ?_, hh, hs, hp, ?_, ?_, hgate, hgHead⟩, ?_⟩
+  · simpa only [advanceNativeReplayWeight, Sequential.left, seq_q₀, Cfg.withState, Cfg.mapState,
+      Option.elim_some] using hr
+  · rw [hw, Function.update_self]
+    exact congrArg (fun state => tapeOfList (encReplayWeightState state)) hnext
+  · rw [hhead, Function.update_self]
+  · rintro other ⟨target, ht, hterminal, _⟩
+    let machine := advanceNativeReplayWeight tm layout e copy
+    have hd (c : AuxPDA.Cfg (k + 1 + 4) Bool Bool _ dyckEdgeWord) :
+        (machine.actions c).length ≤ 1 :=
+      seq_actions_length_le_one _ _ (packedPrefixQuery_actions_length_le_one tm layout e)
+        (ofDeterministic_actions_length_le_one (commitReplayWeight copy)) c
+    apply runBranch_unique_of_actions_length_le_one machine hd ht _ hterminal hh
+    simpa only [machine, advanceNativeReplayWeight, Sequential.left, seq_q₀, Cfg.withState,
+      Cfg.mapState, Option.elim_some] using hr
+
 private def dyckInspectionScratch (word : List Bool) : Cfg 3 Bool Unit dyckEdgeWord :=
   (wordsCfgAt dyckEdgeWord 0 (some ()) ![[], word, []] []).shift ![1, 0, 0]
 

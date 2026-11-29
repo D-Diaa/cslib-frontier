@@ -31,15 +31,27 @@ namespace Cslib.Circuits.Boolean.AuxPDACompiler
 
 open _root_.Turing _root_.Turing.AuxPDA Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
 
+private theorem compiledRounds_eq_width (t : ℕ) :
+    compiledRounds t = 6 * (4 * t + 3).size := by
+  rw [compiledRounds, roundsForSize, Nat.log2_eq_size_sub_one,
+    Nat.sub_add_cancel (Nat.size_pos.mpr (by omega))]
+
 /-- The round count uses the binary width of a positive tree-size bound. -/
 theorem compiledRounds_inSpace {α : Type} {enc : α ↪ List Bool} {t budget : α → ℕ}
     (ht : ComputableInSpace t enc encNat budget) :
     ComputableInSpace (fun x => compiledRounds (t x)) enc encNat budget := by
   have hsize := budget_natAdd (budget_natMul (budget_const 4) ht) (budget_const 3)
   have hrounds := budget_natMul (budget_const 6) (budget_comp_linear natSize hsize)
-  refine hrounds.of_enc_eq fun x => congrArg encNat ?_
-  unfold compiledRounds roundsForSize
-  rw [Nat.log2_eq_size_sub_one, Nat.sub_add_cancel (Nat.size_pos.mpr (by omega))]
+  exact hrounds.of_enc_eq fun x => congrArg encNat (compiledRounds_eq_width (t x))
+
+/-- The numeric round count is linear in any budget that computes the binary clock. -/
+theorem compiledRounds_le_budget {α : Type} {enc : α ↪ List Bool}
+    {t budget : α → ℕ} (ht : ComputableInSpace t enc encNat budget) :
+    (fun x => compiledRounds (t x)) ≼ budget := by
+  have htree := budget_natAdd (budget_natMul (budget_const 4) ht) (budget_const 3)
+  have hsize : (fun x => (4 * t x + 3).size) ≼ budget := by
+    simpa only [length_encNat_eq_size] using htree.length_le
+  simpa only [compiledRounds_eq_width] using hsize.const_mul 6
 
 /-- Compute the circuit dimensions from the encoded input for the compiler's logarithmic window
 and polynomial clock, within logarithmic workspace. -/

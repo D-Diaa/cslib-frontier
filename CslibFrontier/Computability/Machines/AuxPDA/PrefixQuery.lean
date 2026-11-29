@@ -579,6 +579,39 @@ def packedPrefixQueryReady (e : Fin 4 ↪ Fin m) (first second : List Bool)
     ((wordsCfgAt input 0 (some ()) ![frame word, word, []] []).shift ![1, origin, 0])
     packed.workTapes packed.workTapePos
 
+open MultiTapeTM in
+/-- The packed register begins just to the left of the original second word, whose letters
+start at cell zero. The first word and the blank framing scratch are retained at cell zero. -/
+theorem packedPrefixQueryReady_registers (e : Fin 4 ↪ Fin m) (first second : List Bool)
+    (tapes : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ) :
+    let c := packedPrefixQueryReady (input := input) e first second tapes heads
+    c.workTapes (e 3) = (fun z => tapeOfList (frame first ++ second) (z + (frame first).length)) ∧
+      c.workTapePos (e 3) = -(frame first).length ∧
+      c.workTapes (e 2) = tapeOfList [] ∧ c.workTapePos (e 2) = 0 ∧
+      c.workTapes (e 1) = tapeOfList first ∧ c.workTapePos (e 1) = 0 := by
+  have hfirst : e 1 ∉ Set.range (pairPrefixTapes e) := by
+    rintro ⟨i, hi⟩
+    have ht := e.injective (show e ((⟨![0, 3, 2], by decide⟩ : Fin 3 ↪ Fin 4) i) = e 1
+      from hi)
+    fin_cases i
+    · exact (by decide : (0 : Fin 4) ≠ 1) ht
+    · exact (by decide : (3 : Fin 4) ≠ 1) ht
+    · exact (by decide : (2 : Fin 4) ≠ 1) ht
+  dsimp only [packedPrefixQueryReady]
+  rw [embed_workTapes_of_notMem_range _ _ _ _ hfirst,
+    embed_workTapePos_of_notMem_range _ _ _ _ hfirst, embed_workTapes_embed,
+    embed_workTapePos_embed]
+  rw [show e 3 = pairPrefixTapes e 1 from rfl, show e 2 = pairPrefixTapes e 2 from rfl,
+    embed_workTapes_embed, embed_workTapePos_embed, embed_workTapes_embed, embed_workTapePos_embed]
+  refine ⟨funext fun z => ?_, zero_add _, funext fun z => ?_, rfl,
+    funext fun z => ?_, rfl⟩
+  · change tapeOfList (frame first ++ second) (z - -(frame first).length) = _
+    rw [sub_neg_eq_add]
+  · change tapeOfList [] (z - 0) = tapeOfList [] z
+    rw [sub_zero]
+  · change tapeOfList first (z - 0) = tapeOfList first z
+    rw [sub_zero]
+
 /-- The packed query starts on two raw words on tapes `e 1` and `e 3` at cell zero.
 It uses `e 0` as the prefix tape, `e 2` as blank scratch, and leaves the existing stack intact.
 The linear preparation cost adds to the query's occurrence clock. -/
@@ -605,7 +638,8 @@ theorem packedPrefixQuery_runBranch {Q : Type} (tm : MultiTapeTM k Bool Q)
       machine.HaltsWithin (packSteps + (6 * word.length + 15 + indices.length)) cfg ∧
         ∃! trace, ∃ final, machine.runBranch cfg trace = some final ∧ final.Halted ∧
           final.tapes.workTapes = out.workTapes ∧ final.tapes.workTapePos = out.workTapePos ∧
-          final.stack = stack := by
+          final.stack = stack ∧ final.tapes.inputPos = out.inputPos ∧
+          final.tapes.output = out.output := by
   dsimp only
   intro indices out hquery hhalt
   let word := encPair encBits encBits (first, second)
@@ -696,7 +730,7 @@ theorem packedPrefixQuery_runBranch {Q : Type} (tm : MultiTapeTM k Bool Q)
   have hdet := packedPrefixQuery_actions_length_le_one
     (StackSym := StackSym) (input := input) tm layout e
   have hclock := haltsWithin_of_runBranch_of_actions_length_le_one _ hdet hseq hstop
-  refine ⟨hclock.mono ?_, preTrace ++ tail, ⟨_, hseq, hstop, rfl, rfl, rfl⟩, ?_⟩
+  refine ⟨hclock.mono ?_, preTrace ++ tail, ⟨_, hseq, hstop, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩
   · rw [List.length_append]
     exact Nat.add_le_add hpreLen htailLen
   · rintro other ⟨_, hr, ht, _⟩

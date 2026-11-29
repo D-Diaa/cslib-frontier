@@ -9,9 +9,11 @@ module
 
 public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.ProofTreeReplay
 public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.GateAnswer
+public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.WeightGenerator
 public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.CompilerParametersSpace
 public import CslibFrontier.Computability.Machines.AuxPDA.StackTransfer
 public import CslibFrontier.Computability.Machines.AuxPDA.PrefixQuery
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.CopyWord
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Bit
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitList
@@ -20,6 +22,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.Reverse
+import Mathlib.Tactic.FinCases
 import Mathlib.Data.Nat.Log
 import Mathlib.Data.Nat.Size
 
@@ -496,6 +499,153 @@ theorem compileAuxPDA_replayGateKind_inSpace {α : Type} {encA : α ↪ List Boo
     fun p => congrArg (encGateKind encBits) ?_
   cases h : decoded p <;> simp [decoded, count] at h <;>
     simp [replayGateKind, gate, decoded, count, h]
+
+open MultiTapeTM in
+/-- The live Justesen seed and accumulated proof-tree weight. -/
+structure ReplayWeightState where
+  /-- Seed bits in increasing index order. -/
+  seed : List Bool
+  /-- Total weight of gates already visited, counted with multiplicity. -/
+  total : ℕ
+
+open MultiTapeTM in
+/-- The framed raw seed followed by the accumulated weight in binary. -/
+enc_structure encReplayWeightState : ReplayWeightState where
+  seed : encBits, total : encNat
+
+open MultiTapeTM in
+/-- The framed popped gate word followed by the encoded seed and running total. -/
+abbrev encReplayWeightQuery : List Bool × ReplayWeightState ↪ List Bool :=
+  encPair encBits encReplayWeightState
+
+/-- Append the popped gate's contribution to the running total. Invalid gate words
+leave the total unchanged, and the seed is preserved on every input. -/
+def replayWeightAdvance (C : LayeredSemiUnboundedCircuit (Fin N))
+    (p : List Bool × ReplayWeightState) : ReplayWeightState :=
+  match decodeReplayChoice N p.1 with
+  | none => p.2
+  | some g =>
+    ⟨p.2.seed, p.2.total + WeightGenerator.evalInput
+      ⟨⟨N, C.andLevel g, C.isAndGate g, g.val⟩, p.2.seed⟩⟩
+
+/-- A canonical gate word and seed add the same gate weight used in proof-tree replay. -/
+theorem replayWeightAdvance_binaryWord (C : LayeredSemiUnboundedCircuit (Fin N))
+    (g : Fin N) (seed : Fin (Cslib.Code.JustesenFamily.codeLength N 0) → Bool) (total : ℕ) :
+    C.replayWeightAdvance (Cslib.BitString.binaryWord N.size g.val, ⟨List.ofFn seed, total⟩) =
+      ⟨List.ofFn seed, total + C.generatedGateWeight seed g⟩ := by
+  rw [replayWeightAdvance, (decodeReplayChoice_eq_some_iff _ g).mpr rfl]
+  change ReplayWeightState.mk (List.ofFn seed)
+    (total + WeightGenerator.evalInput (WeightGenerator.canonicalInput C seed g)) = _
+  rw [WeightGenerator.evalInput_canonicalInput]
+
+open MultiTapeTM MultiTapeTM.ComputableInSpace in
+private theorem gateKindAnd_inSpace :
+    ComputableInSpace (fun kind : GateKind ℕ => match kind with
+      | .and _ => true
+      | _ => false) (encGateKind encNat) encBool
+      (fun kind => (encGateKind encNat kind).length) := by
+  let encArgs := encSum encNat (encPair encNat encNat)
+  let encTail := encSum encArgs encUnit
+  have htail : ComputableInSpace (fun x : (ℕ ⊕ (ℕ × ℕ)) ⊕ Unit => x.isLeft)
+      encTail encBool (fun x => (encTail x).length) :=
+    of_inO (ComputableInO.isLeft_deg encArgs encUnit).inO_one
+  have hleaf : ComputableInSpace (fun _ : Bool => false) encBool encBool
+      (fun b => (encBool b).length) := budget_const false
+  apply ((sumElim hleaf htail).of_encIn_eq (GateKind.equivSum ℕ) fun _ => rfl).of_enc_eq
+  intro kind
+  cases kind with
+  | leaf b => rfl
+  | or => rfl
+  | and children => cases children <;> rfl
+
+open AuxPDA AuxPDACompiler MultiTapeTM MultiTapeTM.ComputableInSpace in
+private theorem compileAuxPDA_weightAt_inSpace {α : Type} {enc : α ↪ List Bool}
+    {word : α → List Bool} {s t budget : α → ℕ}
+    {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
+    (eState : State ≃ Fin mState)
+    {gate : ∀ x : α, Fin (compiledGateCount mStack mState k (word x).length (s x) (t x))}
+    {seed : α → List Bool}
+    (hn : ComputableInSpace (fun x => (word x).length) enc encNat budget)
+    (hs : ComputableInSpace s enc encNat budget) (hRadius : s ≼ budget)
+    (ht : ComputableInSpace t enc encNat budget)
+    (hg : ComputableInSpace (fun x => (gate x).val) enc encNat budget)
+    (hseed : ComputableInSpace seed enc encBits budget) :
+    ComputableInSpace (fun x =>
+      let C := compileAuxPDA M eStack eState (word x) (s x) (t x)
+      WeightGenerator.evalInput ⟨⟨compiledGateCount mStack mState k (word x).length (s x) (t x),
+        C.andLevel (gate x), C.isAndGate (gate x), (gate x).val⟩, seed x⟩)
+      enc encNat budget := by
+  let circuit (x : α) := compileAuxPDA M eStack eState (word x) (s x) (t x)
+  let count (x : α) := compiledGateCount mStack mState k (word x).length (s x) (t x)
+  let request (x : α) : WeightGenerator.Input :=
+    ⟨⟨count x, (circuit x).andLevel (gate x), (circuit x).isAndGate (gate x), (gate x).val⟩,
+      seed x⟩
+  have hcount : ComputableInSpace count enc encNat budget :=
+    compiledGateCount_inSpace mStack mState k hn hs hRadius ht
+  have hlayer := compileAuxPDA_layer_inSpace M eStack eState hn hs hRadius ht hg
+  have hlevel : ComputableInSpace (fun x => (circuit x).andLevel (gate x)) enc encNat budget :=
+    budget_natDiv hlayer (budget_const 2)
+  have hkind := compileAuxPDA_kind_inSpace M eStack eState hn hs hRadius ht hg
+  have hand : ComputableInSpace (fun x => (circuit x).isAndGate (gate x)) enc encBool budget :=
+    (budget_comp_linear gateKindAnd_inSpace hkind).of_enc_eq fun x => congrArg encBool (by
+      unfold isAndGate
+      cases (circuit x).kind (gate x) <;> rfl)
+  have hrequest : ComputableInSpace request enc WeightGenerator.encInput budget :=
+    WeightGenerator.encInput_mk_budget
+      (WeightGenerator.encHeader_mk_budget hcount hlevel hand hg) hseed
+  have hdepth : (fun x => (request x).header.andLevel + 1) ≼ budget := by
+    apply BigOLe.trans (.of_le _) ((compiledRounds_le_budget ht).add (.const 3 _))
+    intro x
+    change (circuit x).andLevel (gate x) + 1 ≤ (compiledRounds (t x) + 2) + 1
+    exact Nat.add_le_add_right
+      (compileAuxPDA_andLevel_le M eStack eState (word x) (s x) (t x) (gate x)) 1
+  have hrequestBudget : (fun x => (WeightGenerator.encInput (request x)).length +
+      (request x).header.andLevel + 1) ≼ budget := by
+    simpa only [Nat.add_assoc] using hrequest.length_le.add hdepth
+  exact budget_comp WeightGenerator.evalInput_inSpace hrequest hrequestBudget
+
+open AuxPDA AuxPDACompiler MultiTapeTM MultiTapeTM.ComputableInSpace in
+/-- The compiled replay weight update reads its gate and the seed/total registers next to
+the original read-only input. The compiler's layer and kind queries supply the Justesen
+metadata in the same workspace as the stored registers and the compiler parameters. -/
+theorem compileAuxPDA_replayWeightAdvance_inSpace {α : Type} {encA : α ↪ List Bool}
+    {s t budget : (List Bool × ReplayWeightState) × α → ℕ}
+    {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
+    (eState : State ≃ Fin mState) (hContext : CoversContext encReplayWeightQuery encA budget)
+    (hs : ComputableInSpace s (encPair encReplayWeightQuery encA) encNat budget)
+    (hRadius : s ≼ budget)
+    (ht : ComputableInSpace t (encPair encReplayWeightQuery encA) encNat budget) :
+    ComputableInSpace (fun p =>
+      replayWeightAdvance (compileAuxPDA M eStack eState (encA p.2) (s p) (t p)) p.1)
+      (encPair encReplayWeightQuery encA) encReplayWeightState budget := by
+  let count (p : (List Bool × ReplayWeightState) × α) :=
+    compiledGateCount mStack mState k (encA p.2).length (s p) (t p)
+  let decoded (p : (List Bool × ReplayWeightState) × α) := decodeReplayChoice (count p) p.1.1
+  let fallback (p : (List Bool × ReplayWeightState) × α) : Fin (count p) :=
+    ⟨0, Nat.zero_lt_succ _⟩
+  let gate (p : (List Bool × ReplayWeightState) × α) := (decoded p).getD (fallback p)
+  have hn := budget_inputLength hContext
+  have hr := budget_registers hContext
+  have hcount : ComputableInSpace count (encPair encReplayWeightQuery encA) encNat budget :=
+    compiledGateCount_inSpace mStack mState k hn hs hRadius ht
+  have hword := budget_comp_linear (fst encBits encReplayWeightState) hr
+  have hstate := budget_comp_linear (snd encBits encReplayWeightState) hr
+  have hseed := encReplayWeightState_seed_budget hstate
+  have htotal := encReplayWeightState_total_budget hstate
+  have hdecode := decodeReplayChoice_inSpace hcount hword
+  have hgate : ComputableInSpace (fun p => (gate p).val) _ encNat budget :=
+    (budget_optionGetD 0 hdecode).of_enc_eq fun p => congrArg encNat (by
+      cases h : decoded p <;> simp [gate, decoded, h, fallback])
+  have hweight := compileAuxPDA_weightAt_inSpace M eStack eState hn hs hRadius ht hgate hseed
+  have hnext := encReplayWeightState_mk_budget hseed (budget_natAdd htotal hweight)
+  apply (budget_ite (budget_optionIsSome hdecode) hnext hstate).of_enc_eq
+  intro p
+  apply congrArg encReplayWeightState
+  cases hd : decoded p with
+  | none => simp [replayWeightAdvance, decoded, count, hd]
+  | some g => simp [replayWeightAdvance, gate, decoded, count, hd]
 
 /-! ## Gate visit controller -/
 
@@ -1238,7 +1388,7 @@ theorem gateVisitCase_or_of_prefixQuery {Q : Type} (tm : MultiTapeTM (k + 1) Boo
     let done := embed layout (InputPrefix.config pre answerCfg) ready.workTapes ready.workTapePos
     obtain ⟨indices, hindices, hrun⟩ := hquery guess hlen
     have hhalt : done.Halted := (InputPrefix.config_halted_iff pre answerCfg).mpr rfl
-    obtain ⟨hc, steps, ⟨checked, hcheck, hh, htapes, hp, hs⟩, _⟩ :=
+    obtain ⟨hc, steps, ⟨checked, hcheck, hh, htapes, hp, hs, _, _⟩, _⟩ :=
       packedPrefixQuery_runBranch (input := input) tm layout e hshared hsep parentWord guess
         otherTapes otherHeads hblank hhead (pendingGateBits pending) hrun hhalt
     have hword (j : ℕ) : checked.tapes.workTapes tapes.left
@@ -1794,6 +1944,254 @@ private theorem runsBetween_restoreGateGuess (tape : Fin k) (c : Cfg k Bool Unit
     refine Cfg.ext rfl rfl ?_ rfl rfl
     exact congrArg (Function.update c.workTapes tape) (funext fun z => by
       simp [stop, FreezeInput.atPos])
+
+open MultiTapeTM in
+/-- Replace a packed replay register by the buffered query answer. Tape `copy 0` holds
+the packed old register, `copy 1` holds the answer, and `copy 2` is blank scratch. -/
+noncomputable def commitReplayWeight (copy : Fin 3 ↪ Fin k) :=
+  (restoreGateGuess (copy 0) true).seq
+    ((clearWorkTapes Bool [copy 0]).seq
+      ((copyWord (Function.Embedding.refl (Fin 3)) true).freezeInput.extendTapes copy))
+
+open MultiTapeTM in
+private theorem runsBetween_copyReplayWeight (copy : Fin 3 ↪ Fin k) (c : Cfg k Bool Unit input)
+    (word : List Bool)
+    (ht : ∀ i, c.workTapes (copy i) = tapeOfList (![[], word, []] i))
+    (hp : ∀ i, c.workTapePos (copy i) = 0) :
+    RunsBetween ((copyWord (Function.Embedding.refl (Fin 3)) true).freezeInput.extendTapes copy)
+      c { c with workTapes := Function.update c.workTapes (copy 0) (tapeOfList word) }
+      (3 * word.length + 10) (4 * word.length + 3 + 15 + (k - 3)) := by
+  let idTapes := Function.Embedding.refl (Fin 3)
+  let ws : Fin 3 → List Bool := ![[], word, []]
+  let updated := Function.update ws 0 word
+  let start := wordsCfgAt input c.inputPos (none : Option Unit) ws c.output
+  let finish := wordsCfgAt input c.inputPos (none : Option Unit) updated c.output
+  obtain ⟨pos', words', output', hr, ⟨hp', hw, ho⟩, hspace⟩ :=
+    (transformsTapes_copyWord idTapes true word).freezeInput
+      input c.inputPos ws c.output ⟨rfl, rfl, rfl⟩
+  subst pos' words' output'
+  rw [List.append_nil] at hr
+  have hstart : viewCfg copy c = start.withState c.state :=
+    Cfg.ext rfl rfl (funext ht) (funext hp) rfl
+  have hrun : RunsBetween (copyWord idTapes true).freezeInput (viewCfg copy c) finish
+      (3 * word.length + 10) (4 * word.length + 3 + 15) := by
+    rw [hstart]
+    exact ⟨hr, hspace⟩
+  have h := hrun.extendTapes copy
+  have hwork : (embed copy finish c.workTapes c.workTapePos).workTapes =
+      Function.update c.workTapes (copy 0) (tapeOfList word) := by
+    funext i
+    by_cases hi : i ∈ Set.range copy
+    · obtain ⟨j, rfl⟩ := hi
+      rw [embed_workTapes_embed, Function.update_apply]
+      change tapeOfList (updated j) = _
+      by_cases hj : j = 0
+      · subst j
+        simp [updated]
+      · rw [ite_eq_right (fun h => hj (copy.injective h))]
+        simpa only [updated, Function.update_of_ne hj] using (ht j).symm
+    · rw [embed_workTapes_of_notMem_range _ _ _ _ hi,
+        Function.update_of_ne (fun he => hi ⟨0, he.symm⟩)]
+  have hheads : (embed copy finish c.workTapes c.workTapePos).workTapePos = c.workTapePos := by
+    funext i
+    by_cases hi : i ∈ Set.range copy
+    · obtain ⟨j, rfl⟩ := hi
+      rw [embed_workTapePos_embed, hp]
+      rfl
+    · exact embed_workTapePos_of_notMem_range _ _ _ _ hi
+  refine ⟨?_, h.2⟩
+  rw [h.1]
+  exact Cfg.ext rfl rfl hwork hheads rfl
+
+open MultiTapeTM in
+/-- An answer at cell zero replaces the packed register at cell zero. The source answer,
+physical input head and other work tapes are retained. Both time and visited cells are
+linear in the lengths of the gate word, old register and answer. -/
+theorem runsBetween_commitReplayWeight (copy : Fin 3 ↪ Fin k) (c : Cfg k Bool Unit input)
+    (gate old next : List Bool)
+    (hpack : c.workTapes (copy 0) =
+      fun z => tapeOfList (frame gate ++ old) (z + (frame gate).length))
+    (hpackHead : c.workTapePos (copy 0) = -(frame gate).length)
+    (hanswer : c.workTapes (copy 1) = tapeOfList next)
+    (hscratch : c.workTapes (copy 2) = tapeOfList [])
+    (hanswerHead : c.workTapePos (copy 1) = 0)
+    (hscratchHead : c.workTapePos (copy 2) = 0) :
+    let cost := (2 * gate.length + 1) + ((0 + 2 + 3 * (old.length + 1) + 1) +
+      (3 * next.length + 10))
+    RunsBetween (commitReplayWeight copy) c
+      { c with
+        workTapes := Function.update c.workTapes (copy 0) (tapeOfList next)
+        workTapePos := Function.update c.workTapePos (copy 0) 0 }
+      cost (k * (cost + 1)) := by
+  let tape := copy 0
+  let unpacked : Cfg k Bool Unit input := { c with
+    workTapes := Function.update c.workTapes tape (tapeOfList old)
+    workTapePos := Function.update c.workTapePos tape 0 }
+  have hunpack := runsBetween_restoreGateGuess tape c (some gate) old
+    (fun _ h => Option.some.inj h ▸ ⟨hpack, hpackHead⟩)
+  let clear : Cfg k Bool Unit input := { unpacked with
+    workTapes := fun i => if i ∈ [tape] then fun _ => none else unpacked.workTapes i
+    workTapePos := fun i => if i ∈ [tape] then 0 else unpacked.workTapePos i }
+  have hclear := runsBetween_clearWorkTapes [tape] (List.nodup_singleton _) unpacked
+    (fun _ => old) (fun _ => 0) (fun _ => 0)
+    (by simp [unpacked]) (by simp [unpacked]) (fun _ _ => Nat.zero_le _)
+  have ht (i : Fin 3) : clear.workTapes (copy i) = tapeOfList (![[], next, []] i) := by
+    fin_cases i <;> simp [clear, unpacked, tape, copy.injective.eq_iff, hanswer, hscratch]
+  have hp (i : Fin 3) : clear.workTapePos (copy i) = 0 := by
+    fin_cases i <;> simp [clear, unpacked, tape, copy.injective.eq_iff, hanswerHead, hscratchHead]
+  have hcopy := runsBetween_copyReplayWeight copy clear next ht hp
+  have hfull := hunpack.seq (hclear.seq hcopy)
+  have hfin : { clear with workTapes := Function.update clear.workTapes tape (tapeOfList next) } =
+      { c with
+        workTapes := Function.update c.workTapes tape (tapeOfList next)
+        workTapePos := Function.update c.workTapePos tape 0 } := by
+    refine Cfg.ext rfl rfl (funext fun i => ?_) (funext fun i => ?_) rfl <;>
+      by_cases hi : i = tape <;> simp [clear, unpacked, hi]
+  rw [hfin] at hfull
+  apply RunsBetween.of_runFrom
+  exact hfull.1
+
+open MultiTapeTM in
+/-- Apply the packed weight query and install its answer on the live accumulator tape. -/
+noncomputable def advanceNativeReplayWeight {Q : Type} (tm : MultiTapeTM (k + 1) Bool Q)
+    (layout : Fin (k + 1 + 1) ↪ Fin N) (registers : Fin 4 ↪ Fin N) (copy : Fin 3 ↪ Fin N) :=
+  (packedPrefixQuery tm layout registers Bool).seq
+    (ofMultiTapeCTM (MultiTapeCTM.ofDeterministic (commitReplayWeight copy)))
+
+open MultiTapeTM in
+/-- Running a buffered weight query on the live gate and accumulator installs the exact
+answer back at the accumulator's original head coordinate. The phases have a unique
+complete trace and preserve the popped gate, physical input cursor and pending stack. -/
+theorem advanceNativeReplayWeight_runBranch {Q : Type} (tm : MultiTapeTM (k + 1) Bool Q)
+    (layout : Fin (k + 1 + 1) ↪ Fin N) (registers : Fin 4 ↪ Fin N) (copy : Fin 3 ↪ Fin N)
+    (hshared : registers 0 = layout (Fin.last (k + 1)))
+    (hsep : ∀ i : Fin (k + 1), layout i.castSucc ∉ Set.range registers)
+    (hstate : copy 0 = registers 3) (hanswer : copy 1 = layout (Fin.last k).castSucc)
+    (hscratch : copy 2 = registers 2)
+    (gate old next : List Bool) (tapes : Fin N → ℤ → Option Bool) (heads : Fin N → ℤ)
+    (hblank : ∀ i : Fin (k + 1), tapes (layout i.castSucc) = fun _ => none)
+    (hhead : ∀ i : Fin (k + 1), heads (layout i.castSucc) = 0) (stack : List Bool) :
+    let word := encPair encBits encBits (gate, old)
+    let pre := frame word
+    let ready := packedPrefixQueryReady (input := input) registers gate old tapes heads
+    let initial := InputPrefix.config pre (tm.initCfg (pre ++ input))
+    let reply := wordsCfg (pre ++ input) (none : Option Q)
+      (Function.update (fun _ => []) (Fin.last k) next) []
+    let done := embed layout (InputPrefix.config pre reply) ready.workTapes ready.workTapePos
+    let origins : Fin 4 → ℤ := ![1, 0, 0, 0]
+    let raw := FreezeInput.atPos (input := input) 0
+      (tapesCfg [] ![[], gate, [], old] origins origins [])
+    let query := packedPrefixQuery tm layout registers Bool
+    let store := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic
+      (commitReplayWeight copy))
+    let entry := Sequential.left store
+      ⟨(embed registers raw tapes heads).withState (some query.q₀), stack⟩
+    let packSteps := 6 * gate.length + 15 + ((frame gate).length + 1 + ((frame gate).length + 2))
+    let storeSteps := (2 * gate.length + 1) + ((0 + 2 + 3 * (old.length + 1) + 1) +
+      (3 * next.length + 10))
+    ∀ {indices},
+      (prefixQuery tm layout).runBranch
+          ⟨embed layout initial ready.workTapes ready.workTapePos, stack⟩ indices =
+        some ⟨done, stack⟩ →
+      (advanceNativeReplayWeight tm layout registers copy).HaltsWithin
+        (packSteps + (6 * word.length + 15 + indices.length) + storeSteps) entry ∧
+      ∃! trace, ∃ final,
+        (advanceNativeReplayWeight tm layout registers copy).runBranch entry trace = some final ∧
+        final.Halted ∧ final.stack = stack ∧ final.tapes.inputPos = 0 ∧ final.tapes.output = [] ∧
+        final.tapes.workTapes = Function.update done.workTapes (copy 0) (tapeOfList next) ∧
+        final.tapes.workTapePos = Function.update done.workTapePos (copy 0) 0 ∧
+        final.tapes.workTapes (registers 1) = tapeOfList gate ∧
+        final.tapes.workTapePos (registers 1) = 0 := by
+  dsimp only
+  intro indices hquery
+  let word := encPair encBits encBits (gate, old)
+  let pre := frame word
+  let ready := packedPrefixQueryReady (input := input) registers gate old tapes heads
+  let words := Function.update (fun _ => []) (Fin.last k) next
+  let reply := wordsCfg (pre ++ input) (none : Option Q) words []
+  let done := embed layout (InputPrefix.config pre reply) ready.workTapes ready.workTapePos
+  let query := packedPrefixQuery tm layout registers Bool
+  have hhalt : done.Halted := (InputPrefix.config_halted_iff pre reply).mpr rfl
+  obtain ⟨hclock, trace, ⟨buffered, hr, hh, hw, hp, hs, hinput, hout⟩, _⟩ :=
+    packedPrefixQuery_runBranch tm layout registers hshared hsep gate old tapes heads
+      hblank hhead stack hquery hhalt
+  have houtside {i : Fin 4} (hi : i ≠ 0) : registers i ∉ Set.range layout := by
+    rintro ⟨j, hj⟩
+    cases j using Fin.lastCases with
+    | last => exact hi (registers.injective (hj.symm.trans hshared.symm))
+    | cast j => exact hsep j ⟨i, hj.symm⟩
+  have h3 := houtside (i := 3) (by decide)
+  have h2 := houtside (i := 2) (by decide)
+  have h1 := houtside (i := 1) (by decide)
+  obtain ⟨hpacked, hpHead, hscratchBlank, hsHead, hgateWord, hgHead⟩ :=
+    packedPrefixQueryReady_registers (input := input) registers gate old tapes heads
+  let c := buffered.tapes.withState (none : Option Unit)
+  have hdata : c.inputPos = 0 ∧ c.output = [] := by
+    have hwords := InputPrefix.config_wordsCfg (input := input) pre
+      (frame_ne_nil word) (none : Option Q) words []
+    exact ⟨hinput.trans (congrArg Cfg.inputPos hwords),
+      hout.trans (congrArg Cfg.output hwords)⟩
+  let storeSteps := (2 * gate.length + 1) +
+    ((0 + 2 + 3 * (old.length + 1) + 1) + (3 * next.length + 10))
+  have hc : RunsBetween (commitReplayWeight copy) c
+      { c with
+        workTapes := Function.update c.workTapes (copy 0) (tapeOfList next)
+        workTapePos := Function.update c.workTapePos (copy 0) 0 }
+      storeSteps (N * (storeSteps + 1)) := by
+    apply runsBetween_commitReplayWeight copy c gate old next
+    · change buffered.tapes.workTapes (copy 0) = _
+      rw [hstate, hw, embed_workTapes_of_notMem_range _ _ _ _ h3]
+      exact hpacked
+    · change buffered.tapes.workTapePos (copy 0) = _
+      rw [hstate, hp, embed_workTapePos_of_notMem_range _ _ _ _ h3]
+      exact hpHead
+    · change buffered.tapes.workTapes (copy 1) = _
+      rw [hanswer, hw, embed_workTapes_embed, InputPrefix.config_workTapes]
+      simp [wordsCfg]
+    · change buffered.tapes.workTapes (copy 2) = _
+      rw [hscratch, hw, embed_workTapes_of_notMem_range _ _ _ _ h2]
+      exact hscratchBlank
+    · change buffered.tapes.workTapePos (copy 1) = 0
+      rw [hanswer, hp, embed_workTapePos_embed, InputPrefix.config_workTapePos]
+      rfl
+    · change buffered.tapes.workTapePos (copy 2) = 0
+      rw [hscratch, hp, embed_workTapePos_of_notMem_range _ _ _ _ h2]
+      exact hsHead
+  let storeTM := commitReplayWeight copy
+  let store := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic storeTM)
+  have hentry : Sequential.start store buffered =
+      (⟨c.withState (some storeTM.q₀), buffered.stack⟩ : AuxPDA.Cfg N Bool Bool _ input) := rfl
+  have hfinish :
+      (storeTM.runFrom (Sequential.start store buffered).tapes storeSteps).Halted := by
+    rw [hentry, hc.1]
+    rfl
+  obtain ⟨suffix, ⟨hlen, hstore⟩, _⟩ :=
+    existsUnique_runBranch_ofDeterministic storeTM (Sequential.start store buffered) _ hfinish
+  have hrun := Sequential.runBranch_append query store hr hh hstore
+  rw [hentry, hc.1] at hrun
+  have hdet (cfg : AuxPDA.Cfg N Bool Bool _ input) :
+      ((query.seq store).actions cfg).length ≤ 1 :=
+    seq_actions_length_le_one query store (packedPrefixQuery_actions_length_le_one tm layout _)
+      (ofDeterministic_actions_length_le_one storeTM) cfg
+  have hclock' := haltsWithin_of_runBranch_of_actions_length_le_one _ hdet hrun rfl
+  have hgate : registers 1 ≠ copy 0 := by
+    rw [hstate, registers.injective.ne_iff]
+    decide
+  refine ⟨hclock'.mono ?_, trace ++ suffix,
+    ⟨_, hrun, rfl, hs, hdata.1, hdata.2, ?_, ?_, ?_, ?_⟩, ?_⟩
+  · rw [List.length_append]
+    exact Nat.add_le_add (hclock.length_le hr) hlen
+  · exact congrArg (Function.update · (copy 0) (tapeOfList next)) hw
+  · exact congrArg (Function.update · (copy 0) 0) hp
+  · change Function.update buffered.tapes.workTapes (copy 0) (tapeOfList next)
+      (registers 1) = _
+    rw [Function.update_of_ne hgate, hw, embed_workTapes_of_notMem_range _ _ _ _ h1]
+    exact hgateWord
+  · change Function.update buffered.tapes.workTapePos (copy 0) 0 (registers 1) = _
+    rw [Function.update_of_ne hgate, hp, embed_workTapePos_of_notMem_range _ _ _ _ h1]
+    exact hgHead
+  · rintro other ⟨out, ho, hhalted, _⟩
+    exact runBranch_unique_of_actions_length_le_one _ hdet ho hrun hhalted rfl
 
 open MultiTapeTM in
 /-- Reusing a visit's scratch tapes adds one deterministic suffix. It returns each scratch head to

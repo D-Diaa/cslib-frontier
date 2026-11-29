@@ -63,7 +63,7 @@ example :
     (Function.update (fun _ => []) (Fin.last k) (encNat 1)) []
   let done := embed layout (InputPrefix.config pre finish) ready.workTapes ready.workTapePos
   have hhalt : done.Halted := (InputPrefix.config_halted_iff pre finish).mpr rfl
-  obtain ⟨hc, trace, ⟨out, hout, hh, ht, hp, hs⟩, _⟩ :=
+  obtain ⟨hc, trace, ⟨out, hout, hh, ht, hp, hs, _, _⟩, _⟩ :=
     packedPrefixQuery_runBranch tm layout e rfl hsep request.1.1 request.1.2
       (fun _ _ => none) (fun _ => 0) (fun _ => rfl) (fun _ => rfl) ([3, 7] : List Nat) hrun hhalt
   refine ⟨k, Q, tm, _, trace, out, hc, hout, hh, hs, ?_, ?_⟩
