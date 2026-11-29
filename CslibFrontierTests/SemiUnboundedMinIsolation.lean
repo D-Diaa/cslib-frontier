@@ -508,4 +508,39 @@ example :
     simp [markedFrameCfg, Turing.Cfg.init, show (j : ℤ) < 3 by omega]
   · rfl
 
+open Turing Turing.CountingAuxPDA in
+private def preparedVisitTapes : GateVisitTapes 8 where
+  frame := 0
+  left := 1
+  right := 2
+  guess := 3
+  status := 4
+  tagBits := ![5, 6, 7]
+
+open Turing Turing.CountingAuxPDA in
+private def preparedVisitCfg : AuxPDA.Cfg 8 Bool Bool Unit [] where
+  tapes := { Turing.Cfg.init () [] with
+    workTapes := fun i p =>
+      if i = 0 then if p = 0 ∨ p = 1 then some false else none
+      else if i = 1 then if p = 0 then some true else if p = 1 then some false else none
+      else if i = 2 then if p = 0 then some false else if p = 1 then some true else none
+      else if p = 0 then some (i = 4 || i = 5 || i = 7) else none }
+  stack := pendingGateBits (N := 3) [2, 0]
+
+open Turing Turing.CountingAuxPDA in
+private def preparedVisitNoop : CountingAuxPDA 8 Bool Bool Unit where
+  q₀ := ()
+  tr _ _ _ _ := [⟨⟨0, fun _ => (none, 0), none, none⟩, .stay⟩]
+
+-- The fixture has the binary-AND tag and the two prepared reversed child frames.
+-- The full controller pops the parent, inspects, selects the AND case, then pushes right/left.
+open Turing.CountingAuxPDA in
+example :
+    let tail := preparedVisitNoop.seq
+      (dispatch (gateVisitCase preparedVisitTapes preparedVisitNoop)
+        (gateVisitKind preparedVisitTapes))
+    ((gateVisit preparedVisitTapes preparedVisitNoop preparedVisitNoop).runBranch
+      (Sequential.left tail preparedVisitCfg) (List.replicate 11 0)).map (fun cfg => cfg.stack) =
+      some (pendingGateBits (N := 3) [1, 2, 0]) := rfl
+
 end CslibFrontierTests.SemiUnboundedMinIsolation
