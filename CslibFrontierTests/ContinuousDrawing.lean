@@ -306,15 +306,43 @@ private theorem joinedIn_loopDrawing_compl : JoinedIn loopDrawing.supportᶜ (2 
   exact (show 1 < z.re from hz).not_ge
     ((Complex.re_le_norm z).trans (mem_sphere_zero_iff_norm.mp hmem).le)
 
-private theorem not_joinedIn_loopDrawing_compl : ¬ JoinedIn loopDrawing.supportᶜ (0 : ℂ) 2 := by
+private theorem not_joinedIn_loopDrawing_compl_of_norm {w : ℂ} (hw : 1 ≤ ‖w‖) :
+    ¬ JoinedIn loopDrawing.supportᶜ (0 : ℂ) w := by
   rw [loopDrawing_support]
   intro hj
   have hp := isPreconnected_range hj.somePath.continuous
   obtain ⟨z, ⟨t, rfl⟩, hz⟩ := hp.intermediate_value
     (⟨0, hj.somePath.source⟩ : (0 : ℂ) ∈ range hj.somePath)
-    (⟨1, hj.somePath.target⟩ : (2 : ℂ) ∈ range hj.somePath)
-    continuous_norm.continuousOn (show (1 : ℝ) ∈ Icc ‖(0 : ℂ)‖ ‖(2 : ℂ)‖ by norm_num)
+    (⟨1, hj.somePath.target⟩ : w ∈ range hj.somePath)
+    continuous_norm.continuousOn ⟨by rw [norm_zero]; exact zero_le_one, hw⟩
   exact hj.somePath_mem t (mem_sphere_zero_iff_norm.mpr hz)
+
+private theorem not_joinedIn_loopDrawing_compl : ¬ JoinedIn loopDrawing.supportᶜ (0 : ℂ) 2 :=
+  not_joinedIn_loopDrawing_compl_of_norm (by norm_num)
+
+-- One choice of cuts protects an entire exterior circle from the interior point.
+example : ∃ cuts : loopDrawing.DiskCuts, Disjoint cuts.support (insert 0 (Metric.sphere 0 2)) ∧
+    ∀ z ∈ Metric.sphere (0 : ℂ) 2, ¬ JoinedIn cuts.supportᶜ (0 : ℂ) z := by
+  have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
+  let K := insert (0 : ℂ) (Metric.sphere 0 2)
+  have hK : IsClosed K := by
+    simpa only [singleton_union] using
+      (isClosed_singleton (x := (0 : ℂ))).union (isCompact_sphere (0 : ℂ) 2).isClosed
+  have havoid : Disjoint loopDrawing.support K := by
+    apply Set.disjoint_left.mpr
+    intro z hz hzK
+    have hnorm := mem_sphere_zero_iff_norm.mp (loopDrawing_support ▸ hz)
+    rcases hzK with hz0 | hz2
+    · rw [hz0, norm_zero] at hnorm
+      exact zero_ne_one hnorm
+    · have he := mem_sphere_zero_iff_norm.mp hz2
+      linarith
+  obtain ⟨cuts, hc, hj⟩ := loopDrawing_embedding.exists_diskCuts_preserving_joins_on_closed
+    hdecl hK havoid
+  refine ⟨cuts, hc, fun z hz hj' => ?_⟩
+  have hz' : 1 ≤ ‖z‖ := by rw [mem_sphere_zero_iff_norm.mp hz]; norm_num
+  exact not_joinedIn_loopDrawing_compl_of_norm hz'
+    ((hj 0 (mem_insert _ _) z (mem_insert_of_mem _ hz)).mp hj')
 
 -- The unit circle distinguishes an exterior pair from an interior/exterior pair.
 example :
