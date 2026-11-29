@@ -5204,6 +5204,116 @@ private theorem compiledReplayVisit_nonOr_runBranch {kw ki ko count : ℕ} {Qw Q
       hready.frame_pos, hready.weight_word, hready.weight_pos, hready.status_pos⟩,
       hready.guess_word, hready.guess_pos, hready.scratch_blank, hready.scratch_pos⟩
 
+/-- The successful branches of a visit realize exactly the online stack update. For a legal
+choice, the resulting pending stack identifies a unique native occurrence trace. -/
+private structure ReplayVisitCorrect {State : Type} (layout : ReplayVisitLayout k)
+    (body : CountingAuxPDA k Bool Bool State) (entry : AuxPDA.Cfg k Bool Bool State input)
+    (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild]
+    (g : Fin N) (pending : List (Fin N)) (weight : ReplayWeightState) : Prop where
+  sound : ∀ trace out, body.runBranch entry trace = some out → out.Halted →
+    out.tapes.workTapeSymbols layout.gate.status = some true →
+    ∃ choice next, replayGate (C.kind g) (fun c => decide (C.orChild g c)) choice pending =
+      some next ∧ ReplayVisitReady layout out next weight
+  complete : ∀ choice next,
+    replayGate (C.kind g) (fun c => decide (C.orChild g c)) choice pending = some next →
+    ∃! trace, ∃ out, body.runBranch entry trace = some out ∧ out.Halted ∧
+      ReplayVisitReady layout out next weight
+
+private theorem replayVisitCorrect_of_traceEquiv {State A : Type} (layout : ReplayVisitLayout k)
+    (body : CountingAuxPDA k Bool Bool State) (entry : AuxPDA.Cfg k Bool Bool State input)
+    (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild]
+    (g : Fin N) (pending : List (Fin N)) (weight : ReplayWeightState)
+    {fuel : ℕ} (hclock : body.HaltsWithin fuel entry)
+    (target : A → List (Fin N)) (hinj : Function.Injective target)
+    (hlegal : ∀ a, ∃ choice, replayGate (C.kind g) (fun c => decide (C.orChild g c)) choice
+      pending = some (target a))
+    (hcover : ∀ choice next, replayGate (C.kind g) (fun c => decide (C.orChild g c)) choice
+      pending = some next → ∃ a, target a = next) :
+    let successes := (body.branches fuel entry).filter fun trace =>
+      (body.runBranch entry trace).any (fun out =>
+        out.tapes.workTapeSymbols layout.gate.status == some true)
+    ∀ e : A ≃ ↥successes,
+      (∀ a, ∃ out, body.runBranch entry (e a).val = some out ∧ out.Halted ∧
+        ReplayVisitReady layout out (target a) weight) →
+      ReplayVisitCorrect layout body entry C g pending weight := by
+  intro successes e he
+  have recover (trace out) (hr : body.runBranch entry trace = some out) (hh : out.Halted)
+      (hf : out.tapes.workTapeSymbols layout.gate.status = some true) :
+      ∃ a, (e a).val = trace ∧ ReplayVisitReady layout out (target a) weight := by
+    have hm : trace ∈ successes := by
+      apply Finset.mem_filter.mpr
+      refine ⟨(body.mem_branches_iff entry fuel trace).mpr
+        ⟨hclock.length_le hr, out, hr, hh⟩, ?_⟩
+      simp [hr, hf]
+    let a := e.symm ⟨trace, hm⟩
+    have htrace : (e a).val = trace :=
+      congrArg (fun b : ↥successes => b.val) (e.apply_symm_apply ⟨trace, hm⟩)
+    obtain ⟨final, ht, _, hready⟩ := he a
+    rw [htrace, hr, Option.some.injEq] at ht
+    subst final
+    exact ⟨a, htrace, hready⟩
+  constructor
+  · intro trace out hr hh hf
+    obtain ⟨a, _, hrdy⟩ := recover trace out hr hh hf
+    obtain ⟨c, hc⟩ := hlegal a
+    exact ⟨c, target a, hc, hrdy⟩
+  · intro choice next hstep
+    obtain ⟨a, ha⟩ := hcover choice next hstep
+    obtain ⟨out, hr, hh, hrdy⟩ := he a
+    refine ⟨(e a).val, ⟨out, hr, hh, ha ▸ hrdy⟩, ?_⟩
+    rintro other ⟨out', hr', hh', hrdy'⟩
+    obtain ⟨b, hb, hready⟩ := recover other out' hr' hh' hrdy'.success
+    have heq := pendingGateBits_injective (hready.stack_eq.symm.trans hrdy'.stack_eq)
+    have hba : b = a := hinj (heq.trans ha.symm)
+    simpa only [hba] using hb.symm
+
+private theorem replayGate_nonOr_eq {G : Type} (kind : GateKind G) (hne : kind ≠ .or)
+    (allow : G → Bool) (choice : Option G) (pending : List G) :
+    replayGate kind allow choice pending =
+      if choice.isSome then none else replayGate kind (fun _ => false) none pending := by
+  cases kind with
+  | or => exact (hne rfl).elim
+  | leaf b => cases b <;> cases choice <;> rfl
+  | and children => cases children <;> cases choice <;> rfl
+
+private theorem replayVisitCorrect_of_singleTrace {State : Type} (layout : ReplayVisitLayout k)
+    (body : CountingAuxPDA k Bool Bool State) (entry : AuxPDA.Cfg k Bool Bool State input)
+    (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild]
+    (g : Fin N) (pending : List (Fin N)) (weight : ReplayWeightState)
+    (hne : C.kind g ≠ .or) {fuel : ℕ} (hclock : body.HaltsWithin fuel entry) :
+    let result := replayGate (C.kind g) (fun _ => false) none pending
+    (∃ trace out, body.branches fuel entry = {trace} ∧ body.runBranch entry trace = some out ∧
+      out.Halted ∧ out.tapes.workTapeSymbols layout.gate.status = some result.isSome ∧
+      ∀ carried, result = some carried → ReplayVisitReady layout out carried weight) →
+    ReplayVisitCorrect layout body entry C g pending weight := by
+  intro result h
+  obtain ⟨trace, out, hb, hr, hh, hf, hready⟩ := h
+  have onlyTrace (other final) (hr' : body.runBranch entry other = some final)
+      (hf' : final.Halted) : other = trace := by
+    have hm := (body.mem_branches_iff entry fuel other).mpr
+      ⟨hclock.length_le hr', final, hr', hf'⟩
+    rwa [hb, Finset.mem_singleton] at hm
+  constructor
+  · intro other final ht hh' hflag
+    obtain rfl := onlyTrace other final ht hh'
+    rw [hr, Option.some.injEq] at ht
+    subst final
+    have hv : result.isSome = true := Option.some.inj (hf.symm.trans hflag)
+    cases hsome : result with
+    | none => simp [hsome] at hv
+    | some next =>
+      refine ⟨none, next, ?_, hready next hsome⟩
+      rw [replayGate_nonOr_eq (C.kind g) hne]
+      exact hsome
+  · intro choice next hstep
+    rw [replayGate_nonOr_eq (C.kind g) hne] at hstep
+    have hsome : result = some next := by
+      split at hstep
+      · contradiction
+      · exact hstep
+    exact ⟨trace, ⟨out, hr, hh, hready next hsome⟩, fun other ⟨final, ht, hh', _⟩ =>
+      onlyTrace other final ht hh'⟩
+
 private noncomputable def replayFilterEquiv {α β : Type} {s : Finset α} {t : Finset β}
     (e : ↥s ≃ ↥t) (p : α → Bool) (q : β → Bool)
     (h : ∀ x : ↥s, p x.val = q (e x).val) :
@@ -5412,6 +5522,110 @@ private theorem compiledReplayVisit_or_runBranches {kw ki ko count : ℕ} {Qw Qi
       (max_le_max (Nat.add_le_add_left hpopLen 1) (le_refl radiusO)) resetClock
     exact (hspace trace out hr i).trans (Int.ofNat_le.mpr hle)
   · exact (congrArg (fun start => Accepting start (body.branches time start)) hentry).mp hlarge
+
+open MultiTapeTM in
+/-- A compiled visit realizes the online stack step for the actual gate kind. One clock
+and one head bound cover the deterministic and nondeterministic cases. -/
+private theorem compiledReplayVisit_correct {kw ki ko count : ℕ} {Qw Qi Qo : Type}
+    (weightTM : MultiTapeTM (kw + 1) Bool Qw) (kindTM : MultiTapeTM (ki + 1) Bool Qi)
+    (orTM : MultiTapeTM (ko + 1) Bool Qo)
+    (C : LayeredSemiUnboundedCircuit (Fin count)) [DecidableRel C.orChild]
+    (g : Fin count) (pending : List (Fin count)) (old next : ReplayWeightState)
+    (clockW spaceW clockI spaceI clockO spaceO : ℕ)
+    (hweight : ReplayBufferedQuery weightTM input
+      (encPair encBits encBits (finWord g, encReplayWeightState old))
+      (encReplayWeightState next) clockW spaceW)
+    (hkind : ReplayBufferedQuery kindTM input (finWord g)
+      (encGateKind encBits ((C.kind g).map fun child => (finWord child).reverse)) clockI spaceI)
+    (hor : ∀ guess : List Bool, guess.length = count.size →
+      ReplayBufferedQuery orTM input (encPair encBits encBits (finWord g, guess))
+        (encOption encBits (C.replayOrFrame g guess)) clockO spaceO)
+    (cfg : AuxPDA.Cfg (replayWorkTapes kw ki ko) Bool Bool Unit input)
+    (ready : ReplayVisitReady (compiledReplayLayout kw ki ko) cfg (g :: pending) old)
+    (hstate : cfg.tapes.state = some ()) :
+    let layout := compiledReplayLayout kw ki ko
+    let body := compiledReplayVisit weightTM kindTM orTM
+    let entry := ⟨cfg.tapes.withState (some body.q₀), cfg.stack⟩
+    let gate := finWord g
+    let oldWord := encReplayWeightState old
+    let newWord := encReplayWeightState next
+    let answer := (C.kind g).map fun child => (finWord child).reverse
+    let width := (frame (encPair encBits encBits (gate, oldWord))).length + newWord.length +
+      (frame gate).length + replayGateAnswerScratchWidth answer
+    let popClock := 2 * count.size + 3
+    let preludeClock := replayWeightPreparationSteps gate oldWord + clockW +
+      replayWeightInstallationSteps gate oldWord newWord +
+      (6 * gate.length + 15 + clockI + (30 * (encGateKind encBits answer).length + 80))
+    let caseClock := 31 * count.size + 47 + clockO
+    let resetClock := 2 * count.size + 1 +
+      (layout.scratch.length * (4 * replayOrScratchWidth count width + 5) + 2)
+    let time := popClock + (preludeClock + (caseClock + 1)) + resetClock
+    let radiusW := replayWeightHeadBound gate oldWord newWord
+      (spaceW + (replayWorkTapes kw ki ko - (kw + 1 + 1)))
+    let radiusI := replayInspectionHeadBound gate answer radiusW
+      (spaceI + (replayWorkTapes kw ki ko - (ki + 1 + 1)))
+    let queryRadius := max 1 (max radiusI (frame gate).length) +
+      (spaceO + (replayWorkTapes kw ki ko - (ko + 1 + 1)))
+    let radiusO := max (radiusI + (28 * count.size + 41)) queryRadius + (count.size + 3)
+    let radius := max (1 + popClock) radiusO + resetClock
+    body.HaltsWithin time entry ∧
+      (∀ trace out, body.runBranch entry trace = some out → ∀ i,
+        |out.tapes.workTapePos i| ≤ (radius : ℤ)) ∧
+      ReplayVisitCorrect layout body entry C g pending next := by
+  intro layout body entry gate oldWord newWord answer width popClock preludeClock caseClock
+    resetClock time radiusW radiusI queryRadius radiusO radius
+  by_cases hk : C.kind g = .or
+  · have hkind' : ReplayBufferedQuery kindTM input (finWord g)
+        (encGateKind encBits .or) clockI spaceI := by
+      rw [hk] at hkind
+      exact hkind
+    obtain ⟨hc, hp, e, he⟩ := compiledReplayVisit_or_runBranches weightTM kindTM orTM C g pending
+      old next clockW spaceW clockI spaceI clockO spaceO hweight hkind' hor cfg ready hstate
+    refine ⟨?_, ?_, ?_⟩
+    · simpa only [time, resetClock, preludeClock, width, answer, hk, GateKind.map] using hc
+    · simpa only [radius, radiusO, queryRadius, radiusI, resetClock, width, answer, hk,
+        GateKind.map] using hp
+    · let target (child : {child : Fin count // C.orChild g child}) := child.val :: pending
+      refine replayVisitCorrect_of_traceEquiv layout body entry C g pending next hc target
+        ?_ ?_ ?_ e he
+      · intro a b h
+        exact Subtype.ext (List.cons.inj h).1
+      · intro child
+        exact ⟨some child.val, by simp [hk, replayGate, child.property, target]⟩
+      · intro choice carried hs
+        rw [hk] at hs
+        cases choice with
+        | none => simp [replayGate] at hs
+        | some child =>
+          by_cases h : C.orChild g child
+          · exact ⟨⟨child, h⟩, by simpa [replayGate, h, target] using hs⟩
+          · simp [replayGate, h] at hs
+  · obtain ⟨hc, hp, hsingle⟩ := compiledReplayVisit_nonOr_runBranch weightTM kindTM orTM g
+      pending (C.kind g) hk old next clockW spaceW clockI spaceI hweight hkind cfg ready hstate
+    let detReset := 1 + (layout.scratch.length * (4 * max width count.size + 5) + 2)
+    have hwidth : max width count.size ≤ replayOrScratchWidth count width := by
+      unfold replayOrScratchWidth
+      exact max_le (by omega) (by omega)
+    have hreset : detReset ≤ resetClock := by
+      have hu : 4 * max width count.size + 5 ≤ 4 * replayOrScratchWidth count width + 5 := by
+        omega
+      have hm := Nat.mul_le_mul_left layout.scratch.length hu
+      dsimp only [detReset, resetClock]
+      omega
+    have hfuel : 2 * (count.size + 1) ≤ caseClock := by
+      dsimp only [caseClock]
+      omega
+    have hspace : radiusI + 2 * (count.size + 1) ≤ radiusO := by
+      dsimp only [radiusO]
+      omega
+    have ht : popClock + (preludeClock + (2 * (count.size + 1) + 1)) + detReset ≤ time :=
+      Nat.add_le_add (Nat.add_le_add_left (Nat.add_le_add_left
+        (Nat.add_le_add_right hfuel 1) preludeClock) popClock) hreset
+    have hr : max (1 + popClock) (radiusI + 2 * (count.size + 1)) + detReset ≤ radius :=
+      Nat.add_le_add (max_le_max le_rfl hspace) hreset
+    exact ⟨hc.mono ht, fun trace out h i =>
+      (hp trace out h i).trans (Int.ofNat_le.mpr hr),
+      replayVisitCorrect_of_singleTrace layout body entry C g pending next hk hc hsingle⟩
 
 /-- Continue depth-first replay while the pending stack is nonempty and the status tape
 still records success. Rejection stops the loop even when frames remain on the stack. -/
