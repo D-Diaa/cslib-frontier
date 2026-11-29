@@ -10,6 +10,7 @@ module
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.AuxPDACompiler
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.CompilerParametersSpace
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.BalancedCircuitSpace
+import CslibFrontier.Computability.Machines.AuxPDA.BoundedSurfaceSpace
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 
 /-!
@@ -265,6 +266,26 @@ example : ComputableInSpace
   simpa only [encBits_apply, Nat.zero_mul, pow_one, one_mul] using
     compiledDimensions_inSpace encBits 1 1 0 0 1 1
 
+private abbrev DyckEmptySurface := Fin (compiledSurfaceCount 1 1 0 0 0)
+
+private abbrev encDyckEmptySurface : DyckEmptySurface ↪ List Bool :=
+  Fin.valEmbedding.trans encNat
+
+-- The drain-augmented compiler's accepting endpoints are read from the binary surface ID.
+open ComputableInSpace in
+example : ComputableInSpace
+    (fun v : DyckEmptySurface =>
+      decide ((drainSurfaceEquivFin unitEquivFin1 unitEquivFin1 [] 0).symm v).IsAcceptingEmpty)
+    encDyckEmptySurface encBool (fun v => (encDyckEmptySurface v).length) := by
+  have hi := (budget_id (enc := encDyckEmptySurface) (.refl _)).of_enc_eq
+    (g := fun v : DyckEmptySurface => v.val) (encC := encNat) fun _ => rfl
+  refine (boundedSurfaceDigits_acceptsEmpty_inSpace 1 2 0 hi
+    (budget_const 0) (.of_le fun _ => Nat.zero_le _)).of_enc_eq fun v => congrArg encBool ?_
+  apply Bool.eq_iff_iff.mpr
+  rw [decide_eq_true_eq]
+  exact (boundedSurfaceDigits_acceptsEmpty_iff unitEquivFin1
+    ((Equiv.optionCongr unitEquivFin1).trans (finSuccEquiv 1).symm) [] 0 v).symm
+
 /-- For every word `w`, the compiled `dyck1AuxPDA` circuit is strictly in `InNormalForm`, agrees
 exactly with `dyck1Balance 0 w = true` and `dyck1AuxPDA.Accepts w`, and admits a min-isolating
 Justesen seed. -/
@@ -340,5 +361,29 @@ example :
       (hid.of_enc_eq fun _ => rfl),
     balancedCircuitFin_kind_inSpace (budget_const _) (budget_const _) (budget_const _)
       (hid.of_enc_eq fun _ => rfl)⟩
+
+private abbrev TestGate := Fin (balancedGateCount 2 1)
+
+private abbrev encTestGate : TestGate ↪ List Bool := Fin.valEmbedding.trans encNat
+
+private abbrev testEdgeCircuit : LayeredSemiUnboundedCircuit TestGate :=
+  balancedCircuitFin (0 : Fin 2) (· = 1) (fun _ _ => False) (fun _ _ _ _ => False) 1
+
+open ComputableInSpace in
+example : ComputableInSpace
+    (fun p : TestGate × TestGate => decide (testEdgeCircuit.orChild p.1 p.2))
+    (encPair encTestGate encTestGate) encBool
+    (fun p => (encPair encTestGate encTestGate p).length) := by
+  have hp := (fst encTestGate encTestGate).of_enc_eq
+    (g := fun p : TestGate × TestGate => p.1.val) (encC := encNat) fun _ => rfl
+  have hc := (snd encTestGate encTestGate).of_enc_eq
+    (g := fun p : TestGate × TestGate => p.2.val) (encC := encNat) fun _ => rfl
+  unfold testEdgeCircuit
+  exact balancedCircuitFin_orChild_inSpace (fun _ v => decide (v = 1))
+    (fun _ _ _ => false) (fun _ _ _ _ _ => false)
+    (fun _ v => by simp [Fin.ext_iff])
+    (fun _ _ _ => by simp) (fun _ _ _ _ _ => by simp)
+    (fun h => budget_natEq h (budget_const 1)) (fun _ _ => budget_const false)
+    (fun _ _ _ _ => budget_const false) (budget_const 2) (budget_const 1) hp hc
 
 end CslibFrontierTests.AuxPDACircuitCompiler
