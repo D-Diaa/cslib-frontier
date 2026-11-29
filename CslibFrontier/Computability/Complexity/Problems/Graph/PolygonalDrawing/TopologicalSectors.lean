@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalSupport
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Realization.Basic
+import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Germs
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Neighborhood
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Certificate
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Realization.Sectors
@@ -193,14 +194,8 @@ private theorem exists_circle_point_near_end (z : ℂ) (ρ α β : ℝ) (hαβ :
     ⟨Metric.mem_ball_self hε, Metric.mem_ball_self Real.pi_pos⟩
   exact ⟨θ, hbetween, by simpa only [Metric.mem_ball, Real.dist_eq] using hθ.2, hθ.1⟩
 
-private def segmentEnd (i : D.SegmentIndex) (finish : Bool) : ℂ :=
-  if finish then D.segmentFinish i else D.segmentStart i
-
-private def segmentOut (i : D.SegmentIndex) (finish : Bool) : ℂ :=
-  segmentEnd i (!finish) - segmentEnd i finish
-
 private theorem segmentOut_ne_zero (hD : D.IsEmbedding) (i : D.SegmentIndex) (finish : Bool) :
-    segmentOut i finish ≠ 0 := by
+    rayEndVector D.segmentStart D.segmentFinish (i, finish) ≠ 0 := by
   have h := (hD.simple i.1).segment_ne i.2
   cases finish
   · exact sub_ne_zero.mpr h.symm
@@ -209,9 +204,10 @@ private theorem segmentOut_ne_zero (hD : D.IsEmbedding) (i : D.SegmentIndex) (fi
 private theorem segmentSide_at_end (hD : D.IsEmbedding) (i : D.SegmentIndex)
     (finish : Bool) (w : ℂ) :
     D.segmentSide i w = (if finish then -1 else 1) *
-      ((w - segmentEnd i finish) / segmentOut i finish).im := by
+      ((w - rayEndpoint D.segmentStart D.segmentFinish (i, finish)) /
+        rayEndVector D.segmentStart D.segmentFinish (i, finish)).im := by
   cases finish
-  · simp [segmentSide, segmentEnd, segmentOut]
+  · simp [segmentSide, rayEndpoint, rayEndVector]
   · let a := D.segmentStart i
     let z := D.segmentFinish i
     have he : w - a = (w - z) + (z - a) := by abel
@@ -221,16 +217,17 @@ private theorem segmentSide_at_end (hD : D.IsEmbedding) (i : D.SegmentIndex)
       Complex.add_im, Complex.one_im, add_zero, ← neg_sub a z, div_neg, Complex.neg_im]
     simp
 
-private theorem segmentSideComponent_of_sector (hD : D.IsEmbedding) (i : D.SegmentIndex)
-    (finish upper : Bool) {R α β : ℝ} (hR : 0 < R) (hab : α < β)
-    (harg : ((segmentOut i finish).arg : Real.Angle) =
+private theorem segmentSideComponent_of_sector (hD : D.IsEmbedding) (k : D.SegmentIndex × Bool)
+    (upper : Bool) {R α β : ℝ} (hR : 0 < R) (hab : α < β)
+    (harg : ((rayEndVector D.segmentStart D.segmentFinish k).arg : Real.Angle) =
       ((if upper then β else α : ℝ) : Real.Angle)) {face : Set ℂ}
     (hsector : ∀ ρ ∈ Ioo 0 R, ∀ θ ∈ Ioo α β,
-      circlePoint (segmentEnd i finish) ρ θ ∉ D.support ∧
-        connectedComponentIn D.supportᶜ (circlePoint (segmentEnd i finish) ρ θ) = face) :
-    D.IsSegmentSideComponent i (if finish = upper then 1 else -1) face := by
-  let z := segmentEnd i finish
-  let u := segmentOut i finish
+      let w := circlePoint (rayEndpoint D.segmentStart D.segmentFinish k) ρ θ
+      w ∉ D.support ∧ connectedComponentIn D.supportᶜ w = face) :
+    D.IsSegmentSideComponent k.1 (if k.2 = upper then 1 else -1) face := by
+  rcases k with ⟨i, finish⟩
+  let z := rayEndpoint D.segmentStart D.segmentFinish (i, finish)
+  let u := rayEndVector D.segmentStart D.segmentFinish (i, finish)
   let φ := if upper then β else α
   let σ : ℝ := if finish = upper then 1 else -1
   have hu := segmentOut_ne_zero hD i finish
@@ -304,17 +301,18 @@ private theorem IsEmbedding.exists_component_at_bend_of_angles (hD : D.IsEmbeddi
   obtain ⟨R, hR, face, hsector⟩ := hD.exists_component_of_bend_sector e left i j hij hαβ hgap ha hb
   have hz : (D.route e).point i.succ = (D.route e).point j.castSucc :=
     (AffineMap.lineMap_apply_one _ _).symm.trans (eval_eq_at_bend i j hij)
-  have hc : ((segmentOut (D := D) ⟨e, j⟩ false).arg : Real.Angle) =
+  have hc : ((rayEndVector D.segmentStart D.segmentFinish (⟨e, j⟩, false)).arg : Real.Angle) =
       ((if !left then β else α : ℝ) : Real.Angle) := by
     change (((D.route e).point j.succ - (D.route e).point j.castSucc).arg : Real.Angle) = _
     rw [← hz]
     cases left <;> exact hb
-  have he : ((segmentOut (D := D) ⟨e, i⟩ true).arg : Real.Angle) =
+  have he : ((rayEndVector D.segmentStart D.segmentFinish (⟨e, i⟩, true)).arg : Real.Angle) =
       ((if left then β else α : ℝ) : Real.Angle) := by
     cases left <;> exact ha
-  have hleft := segmentSideComponent_of_sector hD ⟨e, i⟩ true left hR hαβ he hsector
-  have hEnd : segmentEnd (D := D) ⟨e, j⟩ false = (D.route e).point i.succ := hz.symm
-  have hright := segmentSideComponent_of_sector hD ⟨e, j⟩ false (!left) hR hαβ hc
+  have hleft := segmentSideComponent_of_sector hD (⟨e, i⟩, true) left hR hαβ he hsector
+  have hEnd : rayEndpoint D.segmentStart D.segmentFinish (⟨e, j⟩, false) =
+      (D.route e).point i.succ := hz.symm
+  have hright := segmentSideComponent_of_sector hD (⟨e, j⟩, false) (!left) hR hαβ hc
     (hEnd.symm ▸ hsector)
   exact ⟨face, by cases left <;> exact hleft, by cases left <;> exact hright⟩
 
@@ -375,25 +373,6 @@ theorem IsEmbedding.exists_component_along_route_side (hD : D.IsEmbedding)
     obtain ⟨next, hprev, hnext⟩ := hD.exists_component_at_bend e i.castSucc i.succ rfl left
     exact hD.segment_side_component_unique _ hsign hprev hi ▸ hnext
 
-private def dartSegment (d : G.Dart) : D.SegmentIndex := ⟨d.1, (D.route d.1).endSegment d.2⟩
-
-private theorem segmentEnd_dartSegment (d : G.Dart) :
-    segmentEnd (D := D) (dartSegment d) d.2 = D.vertex d.vertex := by
-  rcases d with ⟨e, b⟩
-  cases b
-  · exact D.endpoint_eq e false
-  · simpa only [dartSegment, segmentEnd, Route.endSegment, Route.endpoint, Route.finish,
-      segmentFinish, Fin.succ_last, ↓reduceIte] using D.endpoint_eq e true
-
-private theorem segmentOut_dartSegment (d : G.Dart) :
-    segmentOut (D := D) (dartSegment d) d.2 = D.germ d := by
-  rcases d with ⟨e, b⟩
-  cases b
-  · rfl
-  · simp only [segmentOut, segmentEnd, dartSegment, ↓reduceIte, Bool.not_true,
-      Bool.false_eq_true, Route.endSegment, germ, Route.germ, Route.finish, segmentStart,
-      segmentFinish, Fin.succ_last]
-
 private theorem direction_of_local_vertex_support (hD : D.IsEmbedding) (v : ℕ)
     (hv : v ∈ G.vertices) : ∃ R > 0, ∀ w ∈ Metric.ball (D.vertex v) R, w ∈ D.support →
       w ≠ D.vertex v → ∃ a : G.Dart, a.vertex = v ∧
@@ -406,14 +385,16 @@ private theorem direction_of_local_vertex_support (hD : D.IsEmbedding) (v : ℕ)
   · exact (hne he).elim
   have hi := hvertex e i w (Metric.ball_subset_ball (min_le_right _ _) hw) hseg
   have hdir (d : G.Dart) (hd : d.vertex = v)
-      (hseg' : w ∈ segment ℝ (segmentEnd (D := D) (dartSegment d) d.2)
-        (segmentEnd (D := D) (dartSegment d) (!d.2))) :
+      (hseg' : w ∈ segment ℝ (rayEndpoint D.segmentStart D.segmentFinish (D.segmentEnd d))
+        (rayEndpoint D.segmentStart D.segmentFinish ((D.segmentEnd d).1, !d.2))) :
       ((w - D.vertex v).arg : Real.Angle) = D.direction d := by
-    have hz : segmentEnd (D := D) (dartSegment d) d.2 = D.vertex v :=
-      (segmentEnd_dartSegment d).trans (congrArg D.vertex hd)
-    rw [show D.direction d = ((segmentOut (D := D) (dartSegment d) d.2).arg : Real.Angle) by
-      rw [segmentOut_dartSegment, direction], segmentOut, ← hz]
-    exact congrArg (fun x : ℝ => (x : Real.Angle))
+    have hz : rayEndpoint D.segmentStart D.segmentFinish (D.segmentEnd d) = D.vertex v :=
+      (D.segmentEnd_endpoint d).trans (congrArg D.vertex hd)
+    have hu : ((rayEndVector D.segmentStart D.segmentFinish (D.segmentEnd d)).arg : Real.Angle) =
+        D.direction d := by rw [D.segmentEnd_vector, direction]
+    rw [← hu, ← hz]
+    rcases d with ⟨e, b⟩
+    cases b <;> exact congrArg (fun x : ℝ => (x : Real.Angle))
       (arg_sub_eq_of_mem_segment_left hseg' (hz.symm ▸ hne))
   rcases hi with ⟨hi, hd⟩ | ⟨hi, hd⟩
   · have hei : i = (D.route e).endSegment false := Fin.ext hi
@@ -475,8 +456,8 @@ rotation carries the same complement component. A leaf uses a full open turn. -/
 private theorem IsEmbedding.exists_component_at_vertex_sector (hD : D.IsEmbedding)
     {r : RotationSystem G} (hR : D.Realizes r) (d : G.Dart) (hv : d.vertex ∈ G.vertices) :
     ∃ face : Set ℂ,
-      D.IsSegmentSideComponent (dartSegment d) (if d.2 then -1 else 1) face ∧
-      D.IsSegmentSideComponent (dartSegment (r.rotate.symm d))
+      D.IsSegmentSideComponent (D.segmentEnd d).1 (if d.2 then -1 else 1) face ∧
+      D.IsSegmentSideComponent (D.segmentEnd (r.rotate.symm d)).1
         (if (r.rotate.symm d).2 then 1 else -1) face := by
   let next := r.rotate.symm d
   have hrot : r.rotate next = d := r.rotate.apply_symm_apply d
@@ -496,19 +477,19 @@ private theorem IsEmbedding.exists_component_at_vertex_sector (hD : D.IsEmbeddin
     obtain ⟨e, he, hangle⟩ := hlocal _ (hdist.trans_lt hρ.2) hs hne
     exact hgap θ hθ e he ((arg_circlePoint_sub z hρ.1 θ).symm.trans hangle)
   obtain ⟨face, hface⟩ := exists_component_of_avoiding_circle_points D.support z hRpos hab havoid
-  have ha' : ((segmentOut (D := D) (dartSegment d) d.2).arg : Real.Angle) = (α : Real.Angle) :=
-    by simpa only [segmentOut_dartSegment, direction] using ha
-  have hb' : ((segmentOut (D := D) (dartSegment next) next.2).arg : Real.Angle) =
-      (β : Real.Angle) :=
-    by simpa only [segmentOut_dartSegment, direction, next] using hb
-  have hs := segmentSideComponent_of_sector hD (dartSegment d) d.2 false hRpos hab ha'
-    (by simpa only [segmentEnd_dartSegment, z] using hface)
-  have ht := segmentSideComponent_of_sector hD (dartSegment next) next.2 true hRpos hab hb'
-    (by simpa only [segmentEnd_dartSegment, hnext, z] using hface)
+  have ha' : ((rayEndVector D.segmentStart D.segmentFinish (D.segmentEnd d)).arg : Real.Angle) =
+      (α : Real.Angle) := by simpa only [D.segmentEnd_vector, direction] using ha
+  have hb' : ((rayEndVector D.segmentStart D.segmentFinish (D.segmentEnd next)).arg : Real.Angle) =
+      (β : Real.Angle) := by simpa only [D.segmentEnd_vector, direction, next] using hb
+  have hs := segmentSideComponent_of_sector hD (D.segmentEnd d) false hRpos hab ha'
+    (by simpa only [D.segmentEnd_endpoint, z] using hface)
+  have ht := segmentSideComponent_of_sector hD (D.segmentEnd next) true hRpos hab hb'
+    (by simpa only [D.segmentEnd_endpoint, hnext, z] using hface)
   refine ⟨face, ?_, ?_⟩
-  · cases h : d.2 <;> simpa only [h, Bool.false_eq_true, Bool.true_eq_false, ↓reduceIte] using hs
-  · change D.IsSegmentSideComponent (dartSegment next) (if next.2 then 1 else -1) face
-    cases h : next.2 <;> simpa only [h, Bool.false_eq_true, ↓reduceIte] using ht
+  · change D.IsSegmentSideComponent (D.segmentEnd d).1 (if d.2 = false then 1 else -1) face at hs
+    cases h : d.2 <;> simpa only [h, Bool.false_eq_true, Bool.true_eq_false, ↓reduceIte] using hs
+  · change D.IsSegmentSideComponent (D.segmentEnd next).1 (if next.2 then 1 else -1) face
+    exact ht
 
 /-- The component immediately to the right of a directed edge follows its entire route
 and is unchanged by the face successor of a realized rotation. -/
@@ -528,9 +509,9 @@ theorem IsEmbedding.exists_dart_components (hD : D.IsEmbedding)
     cases b <;> rfl
   rw [hsign] at hprev
   have hnonzero (b : Bool) : (if b then (1 : ℝ) else -1) ≠ 0 := by cases b <;> norm_num
-  have hp := hD.segment_side_component_unique (dartSegment d.reverse) (hnonzero d.2)
+  have hp := hD.segment_side_component_unique (D.segmentEnd d.reverse).1 (hnonzero d.2)
     (hcomp d _) hprev
-  have hn := hD.segment_side_component_unique (dartSegment (r.faceNext d))
+  have hn := hD.segment_side_component_unique (D.segmentEnd (r.faceNext d)).1
     (hnonzero (r.faceNext d).2) (hcomp (r.faceNext d) _) hnext
   exact hn.trans hp.symm
 
