@@ -3066,6 +3066,230 @@ private theorem compiledReplayVisit_finite {kw ki ko : ℕ} {Qw Qi Qo : Type}
     | exact inferInstance
     | refine @Finite.instSum _ _ ?_ ?_
 
+open MultiTapeTM in
+/-- A buffered deterministic callback can run with arbitrary surrounding tapes and stack.
+The space bound includes one visited cell for each unselected tape. -/
+private def ReplayBufferedQuery {k : ℕ} {Q : Type} (tm : MultiTapeTM (k + 1) Bool Q)
+    (input request answer : List Bool) (clock space : ℕ) : Prop :=
+  ∀ {m : ℕ} (layout : Fin (k + 1 + 1) ↪ Fin m)
+    (tapes : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ) (stack : List Bool),
+    let pre := frame request
+    let cfg := embed layout (InputPrefix.config pre (tm.initCfg (pre ++ input))) tapes heads
+    let result := InputPrefix.config pre (wordsCfg (pre ++ input) (none : Option Q)
+      (Function.update (fun _ => []) (Fin.last k) answer) [])
+    let query := prefixQuery tm layout (StackSym := Bool)
+    ∃ fuel ≤ clock, query.HaltsWithin fuel ⟨cfg, stack⟩ ∧
+      (MultiTapeNTM.RunPath.ofDeterministic ((InputPrefix.machine tm).extendTapes layout)
+        cfg fuel).space ≤ space + (m - (k + 1 + 1)) ∧
+      ∃ trace, query.runBranch ⟨cfg, stack⟩ trace = some ⟨embed layout result tapes heads, stack⟩
+
+open MultiTapeTM MultiTapeTM.ComputableInSpace in
+private theorem exists_replayBufferedQuery_of_inSpace {Register Input Answer : Type}
+    {encR : Register ↪ List Bool} {encI : Input ↪ List Bool} {encA : Answer ↪ List Bool}
+    {f : Register × Input → Answer} {S : Register × Input → ℕ}
+    (live : Register × Input → Prop) (s : ℕ)
+    (h : ComputableInSpace f (encPair encR encI) encA S)
+    (hctx : CoversContext encR encI S)
+    (hbudget : ∀ p, live p → S p ≤ s * (Nat.log2 (encI p.2).length + 1)) :
+    ∃ (k : ℕ) (Q : Type) (_ : Finite Q) (tm : MultiTapeTM (k + 1) Bool Q) (C d W : ℕ),
+      ∀ p, live p → ReplayBufferedQuery tm (encI p.2) (encR p.1) (encA (f p))
+        (C * ((encI p.2).length + 1) ^ d) (W * (Nat.log2 (encI p.2).length + 1)) := by
+  obtain ⟨k, Q, hQ, tm, C, d, W, hrun⟩ := exists_prefixQuery_of_inSpace live s h hctx hbudget
+  refine ⟨k, Q, hQ, tm, C, d, W, fun p hp _ layout tapes heads stack => ?_⟩
+  obtain ⟨t, ht, h⟩ := hrun p hp
+  obtain ⟨hs, hresult⟩ := h layout tapes heads
+  obtain ⟨hc, ⟨trace, ⟨_, hr⟩, _⟩⟩ := hresult stack
+  exact ⟨2 * t, ht, hc, hs, trace, hr⟩
+
+open MultiTapeTM in
+/-- The weight callback runs directly after popping a marked gate. It updates the live
+accumulator, preserves the other retained registers, and leaves the inspection workspace
+untouched. Its bound charges the stored query's visited cells and the short tape sweeps. -/
+private theorem compiledReplayVisit_weight_part {kw ki ko count : ℕ} {Q : Type}
+    (tm : MultiTapeTM (kw + 1) Bool Q) (g : Fin count) (pending : List (Fin count))
+    (old next : ReplayWeightState) (clock space : ℕ)
+    (hquery : ReplayBufferedQuery tm input
+      (encPair encBits encBits (finWord g, encReplayWeightState old))
+      (encReplayWeightState next) clock space)
+    (cfg : AuxPDA.Cfg (replayWorkTapes kw ki ko) Bool Bool Unit input)
+    (ready : ReplayVisitReady (compiledReplayLayout kw ki ko) cfg (g :: pending) old)
+    (hstate : cfg.tapes.state = some ()) :
+    let layout := compiledReplayLayout kw ki ko
+    let query := replayWeightQuery kw ki ko
+    let registers := replayWeightInput kw ki ko
+    let weight := advanceNativeReplayWeight tm query registers (replayWeightOutput kw ki ko)
+    let pop := popGateRegister layout.gate.frame
+    let start := Sequential.left (rewindAuxWorkWord layout.gate.frame) cfg
+    let a := (finWord g).length
+    let b := (encReplayWeightState old).length
+    let c := (encReplayWeightState next).length
+    let pack := 6 * a + 15 + ((frame (finWord g)).length + 1 + ((frame (finWord g)).length + 2))
+      + (6 * (encPair encBits encBits (finWord g, encReplayWeightState old)).length + 15)
+    let store := (2 * a + 1) + ((0 + 2 + 3 * (b + 1) + 1) + (3 * c + 10))
+    let popClock := 2 * count.size + 3
+    let radius := max (1 + pack) (max 1 (frame (finWord g)).length + space +
+      (replayWorkTapes kw ki ko - (kw + 1 + 1))) + store
+    pop.HaltsWithin popClock start ∧
+      ∃ popTrace popped weightTrace after, pop.runBranch start popTrace = some popped ∧
+        popped.Halted ∧
+        weight.HaltsWithin (pack + clock + store) (Sequential.start weight popped) ∧
+        weight.runBranch (Sequential.start weight popped) weightTrace = some after ∧ after.Halted ∧
+        (∀ trace out, weight.runBranch (Sequential.start weight popped) trace = some out →
+          ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ)) ∧
+        ReplayLiveRegisters layout after pending next ∧
+        after.tapes.workTapes layout.gate.frame = tapeOfList (finWord g) ∧
+        ∀ i, i ∉ Set.range registers → i ∉ Set.range query →
+          after.tapes.workTapes i = cfg.tapes.workTapes i ∧
+          after.tapes.workTapePos i = cfg.tapes.workTapePos i := by
+  intro layout query registers weight pop start a b c pack store popClock radius
+  let copy := replayWeightOutput kw ki ko
+  let gate := finWord g
+  let oldWord := encReplayWeightState old
+  let newWord := encReplayWeightState next
+  obtain ⟨marks, hmarks, hframe⟩ := ready.frame_word
+  obtain ⟨hpopClock, ⟨popTrace, hpop, _⟩⟩ := popGateRegister_runBranch layout.gate.frame cfg
+    g pending marks hmarks hstate ready.stack_eq hframe ready.frame_pos
+  let popped : AuxPDA.Cfg (replayWorkTapes kw ki ko) Bool Bool (Unit ⊕ RewindWorkState) input :=
+    ⟨{ cfg.tapes.withState none with
+        workTapes := Function.update cfg.tapes.workTapes layout.gate.frame (tapeOfList gate) },
+      pendingGateBits pending⟩
+  have hpopHalted : popped.Halted := rfl
+  let tapes := popped.tapes.workTapes
+  let heads := popped.tapes.workTapePos
+  have hheads : ∀ i, |heads i| ≤ (1 : ℤ) :=
+    fun i => compiledReplayLayout_ready_head_bound (c := cfg) ready i
+  have hbackground (i : Fin (kw + 1)) :
+      tapes (query i.castSucc) = (fun _ => none) ∧ heads (query i.castSucc) = 0 := by
+    obtain ⟨hm, hz⟩ := (compiledReplayLayout_query_scratch kw ki ko).1 i
+    have hne : query i.castSucc ≠ layout.gate.frame := by
+      intro he
+      exact layout.scratch_separate _ List.mem_cons_self (he ▸ hm)
+    exact ⟨(Function.update_of_ne hne _ _).trans (ready.scratch_blank _ hm),
+      (ready.scratch_pos _ hm).trans hz⟩
+  have hprefixMem : registers 0 ∈ layout.scratch := by
+    change replayWeightQuery kw ki ko (Fin.last (kw + 1)) ∈ layout.scratch
+    simp [layout, compiledReplayLayout, replayWeightQuery]
+    omega
+  have hprefixPos : layout.origin (registers 0) = 1 := by
+    change layout.origin (replayWeightQuery kw ki ko (Fin.last (kw + 1))) = 1
+    simp [layout, compiledReplayLayout]
+  have hscratchMem : registers 2 ∈ layout.scratch := by
+    simp [layout, compiledReplayLayout, registers, replayWeightInput, replayRegister]
+  have hscratchPos : layout.origin (registers 2) = 0 := by
+    simp [layout, compiledReplayLayout, registers, replayWeightInput, replayRegister,
+      replayWeightQuery, replayKindQuery, replayOrQuery, Fin.ext_iff]
+    omega
+  have hgate : registers 1 = layout.gate.frame := rfl
+  have hnil (z : ℤ) : tapeOfList ([] : List Bool) z = none := by
+    cases z <;> simp [tapeOfList]
+  have hretained (i) (hi : i ≠ layout.gate.frame) : tapes i = cfg.tapes.workTapes i :=
+    Function.update_of_ne hi (tapeOfList gate) cfg.tapes.workTapes
+  have hdata (j : Fin 4) :
+      tapes (registers j) = tapeOfList (![[], gate, [], oldWord] j) ∧
+      heads (registers j) = (![1, 0, 0, 0] : Fin 4 → ℤ) j := by
+    have hp : registers 0 ≠ layout.gate.frame :=
+      hgate ▸ registers.injective.ne (by decide : (0 : Fin 4) ≠ 1)
+    have hs : registers 2 ≠ layout.gate.frame :=
+      hgate ▸ registers.injective.ne (by decide : (2 : Fin 4) ≠ 1)
+    have ha : registers 3 ≠ layout.gate.frame :=
+      hgate ▸ registers.injective.ne (by decide : (3 : Fin 4) ≠ 1)
+    fin_cases j
+    · change tapes (registers 0) = tapeOfList [] ∧ heads (registers 0) = 1
+      refine ⟨(hretained _ hp).trans ((ready.scratch_blank _ hprefixMem).trans
+        (funext fun z => (hnil z).symm)), (ready.scratch_pos _ hprefixMem).trans hprefixPos⟩
+    · change tapes (registers 1) = tapeOfList gate ∧ heads (registers 1) = 0
+      rw [hgate]
+      refine ⟨?_, ready.frame_pos⟩
+      change Function.update cfg.tapes.workTapes layout.gate.frame (tapeOfList gate)
+        layout.gate.frame = tapeOfList gate
+      exact Function.update_self _ _ _
+    · change tapes (registers 2) = tapeOfList [] ∧ heads (registers 2) = 0
+      refine ⟨(hretained _ hs).trans ((ready.scratch_blank _ hscratchMem).trans
+        (funext fun z => (hnil z).symm)), (ready.scratch_pos _ hscratchMem).trans hscratchPos⟩
+    · change tapes (registers 3) = tapeOfList oldWord ∧ heads (registers 3) = 0
+      exact ⟨(hretained _ ha).trans ready.weight_word, ready.weight_pos⟩
+  let packed := packedPrefixQueryReady (input := input) registers gate oldWord tapes heads
+  obtain ⟨fuel, hfuel, hqueryClock, hspace, queryTrace, hrun⟩ :=
+    hquery query packed.workTapes packed.workTapePos popped.stack
+  have hqueryLen := (hqueryClock.length_le hrun).trans hfuel
+  obtain ⟨hwClock, ⟨weightTrace, ⟨after, hw, hh, hstack, hinput, houtput, htapes, hpos, hg, hp⟩, _⟩,
+    hwork⟩ := advanceNativeReplayWeight_runBranch (input := input) tm query registers copy
+      rfl (replayWeightQuery_separate kw ki ko) rfl rfl rfl gate oldWord newWord tapes heads
+      (fun i => (hbackground i).1) (fun i => (hbackground i).2) popped.stack hrun
+  let raw := FreezeInput.atPos (input := input) 0
+    (tapesCfg [] ![[], gate, [], oldWord] ![1, 0, 0, 0] ![1, 0, 0, 0] [])
+  have hraw :
+      embed registers raw tapes heads = popped.tapes.withState raw.state := by
+    have hw (j : Fin 4) : tapes (registers j) = raw.workTapes j := by
+      rw [(hdata j).1]
+      funext z
+      fin_cases j <;> simp [raw, FreezeInput.atPos, tapesCfg, hnil]
+    have hp (j : Fin 4) : heads (registers j) = raw.workTapePos j := (hdata j).2
+    rw [embed_eq_of_forall_embed registers raw hw hp]
+    exact Cfg.ext rfl ready.input_pos.symm rfl rfl ready.output_nil.symm
+  have hwStart :
+      Sequential.left (ofMultiTapeCTM (MultiTapeCTM.ofDeterministic (commitReplayWeight copy)))
+        ⟨(embed registers raw tapes heads).withState
+          (some (packedPrefixQuery tm query registers Bool).q₀), popped.stack⟩ =
+        Sequential.start weight popped := by
+    rw [hraw]
+    simp only [weight, advanceNativeReplayWeight, Sequential.left, Sequential.start, seq_q₀,
+      Cfg.withState, Cfg.mapState, Option.elim_some]
+  rw [hwStart] at hw hwork hwClock
+  have hwClock' : weight.HaltsWithin (pack + clock + store) (Sequential.start weight popped) :=
+    hwClock.mono (by dsimp only [pack, gate, oldWord, newWord, a, b, c, store]; omega)
+  have hkeep (i) (hr : i ∉ Set.range registers) (hq : i ∉ Set.range query) :
+      after.tapes.workTapes i = cfg.tapes.workTapes i ∧
+        after.tapes.workTapePos i = cfg.tapes.workTapePos i := by
+    have hnc : i ≠ copy 0 := fun he => hr ⟨3, he.symm⟩
+    have hnf : i ≠ layout.gate.frame := fun he => hr ⟨1, he.symm⟩
+    have hd := packedPrefixQueryReady_preserves (input := input)
+      registers gate oldWord tapes heads hr
+    constructor
+    · rw [htapes, Function.update_of_ne hnc, embed_workTapes_of_notMem_range _ _ _ _ hq, hd.1]
+      exact Function.update_of_ne hnf _ _
+    · rw [hpos, Function.update_of_ne hnc, embed_workTapePos_of_notMem_range _ _ _ _ hq, hd.2]
+      rfl
+  have hstatusR : layout.gate.status ∉ Set.range registers := by
+    rintro ⟨j, h⟩
+    fin_cases j <;>
+      simp [layout, compiledReplayLayout, registers, replayWeightInput, replayRegister,
+        replayWeightQuery, Fin.ext_iff] at h
+    omega
+  have hstatusQ : layout.gate.status ∉ Set.range query := by
+    rintro ⟨j, h⟩
+    simp [layout, compiledReplayLayout, query, replayRegister, replayWeightQuery, Fin.ext_iff] at h
+    omega
+  have hbound (trace) (out) (hrun : weight.runBranch (Sequential.start weight popped) trace =
+      some out) (i) :
+      |out.tapes.workTapePos i| ≤
+        (max (1 + pack) (max 1 (frame gate).length + space +
+          (replayWorkTapes kw ki ko - (kw + 1 + 1))) + store : ℕ) := by
+    let q := max 1 (frame gate).length + (space + (replayWorkTapes kw ki ko - (kw + 1 + 1)))
+    have hpacked := packedPrefixQueryReady_abs_workTapePos_le (input := input)
+      registers gate oldWord tapes heads hheads
+    let pre := frame (encPair encBits encBits (gate, oldWord))
+    have hinit := prefixQuery_initial_abs_workTapePos_le (input := input)
+      tm pre (frame_ne_nil _) query packed.workTapes packed.workTapePos hpacked
+    have hpos' := hwork (r := 1) (q := q) hheads (fun js out hj j =>
+      prefixQuery_abs_workTapePos_le_of_space tm query hqueryClock hspace hj j (by
+        simpa only [← max_assoc, max_self] using hinit j)) trace out hrun i
+    simpa only [q, pack, store, a, b, c, gate, oldWord, newWord, Nat.add_assoc] using hpos'
+  have hstatus := hkeep _ hstatusR hstatusQ
+  have hlive : ReplayLiveRegisters layout after pending next := by
+    refine ⟨hstack, ?_, hinput, houtput, ⟨gate, length_finWord g, hg⟩, hp, ?_, ?_,
+      hstatus.2.trans ready.status_pos⟩
+    · change after.tapes.workTapes layout.gate.status (after.tapes.workTapePos layout.gate.status) =
+        some true
+      rw [hstatus.1, hstatus.2]
+      exact ready.success
+    · change after.tapes.workTapes (copy 0) = tapeOfList newWord
+      rw [htapes, Function.update_self]
+    · change after.tapes.workTapePos (copy 0) = 0
+      rw [hpos, Function.update_self]
+  exact ⟨hpopClock, popTrace, popped, weightTrace, after, hpop, hpopHalted, hwClock', hw, hh,
+    hbound, hlive, hg, hkeep⟩
+
 /-- Continue depth-first replay while the pending stack is nonempty and the status tape
 still records success. Rejection stops the loop even when frames remain on the stack. -/
 def replayLoopGuard (tapes : GateVisitTapes k) (_ : Option Bool)

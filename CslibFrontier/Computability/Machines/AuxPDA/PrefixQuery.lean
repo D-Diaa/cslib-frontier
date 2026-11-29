@@ -115,6 +115,24 @@ theorem prefixQuery_abs_workTapePos_le_of_space {Q : Type} {m : ℕ} {input : Li
   push_cast
   omega
 
+open MultiTapeTM in
+/-- Starting a query puts the stored-prefix head at one and the other selected heads at zero.
+Unselected work heads retain their starting positions. -/
+theorem prefixQuery_initial_abs_workTapePos_le {Q : Type} {m : ℕ}
+    (tm : MultiTapeTM k Symbol Q) (pre : List Symbol) (hpre : pre ≠ [])
+    (layout : Fin (k + 1) ↪ Fin m) (tapes : Fin m → ℤ → Option Symbol) (heads : Fin m → ℤ)
+    {r : ℕ} (hr : ∀ i, |heads i| ≤ (r : ℤ)) (i : Fin m) :
+    |(embed layout (InputPrefix.config pre (tm.initCfg (pre ++ input)))
+      tapes heads).workTapePos i| ≤ (max 1 r : ℕ) := by
+  by_cases hi : i ∈ Set.range layout
+  · obtain ⟨j, rfl⟩ := hi
+    rw [embed_workTapePos_embed, tm.initCfg_eq_wordsCfg, InputPrefix.config_wordsCfg pre hpre]
+    cases j using Fin.lastCases with
+    | last => simp
+    | cast j => simp
+  · rw [embed_workTapePos_of_notMem_range _ _ _ _ hi]
+    exact (hr i).trans (Int.ofNat_le.mpr (le_max_right _ _))
+
 open MultiTapeTM MultiTapeTM.ComputableInSpace in
 /-- A workspace certificate for a query on registers and read-only input gives a reusable
 native query routine on the live register values. The selected machine clears its scratch
@@ -614,6 +632,22 @@ def packedPrefixQueryReady (e : Fin 4 ↪ Fin m) (first second : List Bool)
     ((wordsCfgAt input 0 (some ()) ![frame word, word, []] []).shift ![1, origin, 0])
     packed.workTapes packed.workTapePos
 
+/-- The packer changes only its four selected work tapes. -/
+theorem packedPrefixQueryReady_preserves {i : Fin m} (e : Fin 4 ↪ Fin m)
+    (first second : List Bool) (tapes : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ)
+    (hi : i ∉ Set.range e) :
+    let c := packedPrefixQueryReady (input := input) e first second tapes heads
+    c.workTapes i = tapes i ∧ c.workTapePos i = heads i := by
+  have hprefix : i ∉ Set.range (pairPrefixTapes e) := by
+    rintro ⟨j, hj⟩
+    apply hi
+    exact ⟨(⟨![0, 3, 2], by decide⟩ : Fin 3 ↪ Fin 4) j, hj⟩
+  dsimp only [packedPrefixQueryReady]
+  rw [embed_workTapes_of_notMem_range _ _ _ _ hprefix,
+    embed_workTapePos_of_notMem_range _ _ _ _ hprefix,
+    embed_workTapes_of_notMem_range _ _ _ _ hi, embed_workTapePos_of_notMem_range _ _ _ _ hi]
+  exact ⟨rfl, rfl⟩
+
 open MultiTapeTM in
 /-- The packed register begins just to the left of the original second word, whose letters
 start at cell zero. The first word and the blank framing scratch are retained at cell zero. -/
@@ -646,6 +680,42 @@ theorem packedPrefixQueryReady_registers (e : Fin 4 ↪ Fin m) (first second : L
     rw [sub_zero]
   · change tapeOfList first (z - 0) = tapeOfList first z
     rw [sub_zero]
+
+/-- Packing only adds a leftward offset of at most the first frame's length.
+Unselected heads still satisfy the background radius. -/
+theorem packedPrefixQueryReady_abs_workTapePos_le (e : Fin 4 ↪ Fin m)
+    (first second : List Bool) (tapes : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ)
+    {r : ℕ} (hr : ∀ i, |heads i| ≤ (r : ℤ)) (i : Fin m) :
+    |(packedPrefixQueryReady (input := input) e first second tapes heads).workTapePos i| ≤
+      (max r (frame first).length : ℕ) := by
+  let c := packedPrefixQueryReady (input := input) e first second tapes heads
+  by_cases hi : i ∈ Set.range e
+  · obtain ⟨j, rfl⟩ := hi
+    have hs := packedPrefixQueryReady_registers (input := input) e first second tapes heads
+    have hprefix : c.workTapePos (e 0) = 1 := by
+      dsimp only [c, packedPrefixQueryReady]
+      rw [show e 0 = pairPrefixTapes e 0 from rfl, embed_workTapePos_embed]
+      rfl
+    change |c.workTapePos (e j)| ≤ _
+    fin_cases j
+    · change |c.workTapePos (e 0)| ≤ _
+      rw [hprefix, abs_one, ← Int.natCast_one, Int.ofNat_le]
+      exact (Nat.succ_le_of_lt (List.length_pos_of_ne_nil (frame_ne_nil first))).trans
+        (le_max_right _ _)
+    · change |(packedPrefixQueryReady (input := input) e first second tapes heads).workTapePos
+        (e 1)| ≤ _
+      rw [hs.2.2.2.2.2, abs_zero]
+      exact Int.natCast_nonneg _
+    · change |(packedPrefixQueryReady (input := input) e first second tapes heads).workTapePos
+        (e 2)| ≤ _
+      rw [hs.2.2.2.1, abs_zero]
+      exact Int.natCast_nonneg _
+    · change |(packedPrefixQueryReady (input := input) e first second tapes heads).workTapePos
+        (e 3)| ≤ _
+      rw [hs.2.1, abs_neg, abs_of_nonneg (Int.natCast_nonneg _), Int.ofNat_le]
+      exact le_max_right _ _
+  · rw [(packedPrefixQueryReady_preserves (input := input) e first second tapes heads hi).2]
+    exact (hr i).trans (Int.ofNat_le.mpr (le_max_left _ _))
 
 /-- The packed query starts on two raw words on tapes `e 1` and `e 3` at cell zero.
 It uses `e 0` as the prefix tape, `e 2` as blank scratch, and leaves the existing stack intact.

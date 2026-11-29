@@ -641,14 +641,15 @@ example (seed : Fin (codeLength dyckGateCount 0) → Bool) :
     let raw := embed e (FreezeInput.atPos (input := dyckEdgeWord) 0
       (tapesCfg [] ![[], rawGate, [], old] o o [])) (fun _ _ => none) (fun _ => 0)
     let pre := frame (encPair encBits encBits (rawGate, old))
-    let queryStart : AuxPDA.Cfg (k + 1 + 4) Bool Bool _ dyckEdgeWord :=
-      ⟨embed layout (InputPrefix.config pre (tm.initCfg (pre ++ dyckEdgeWord)))
-        ready.workTapes ready.workTapePos, pending⟩
     let space := W * (Nat.log2 dyckEdgeWord.length + 1) + (k + 1 + 4 - (k + 1 + 1))
-    have hb := hwork (r := workHeadRadius raw) (q := workHeadRadius queryStart.tapes + space)
+    have hpacked := packedPrefixQueryReady_abs_workTapePos_le (input := dyckEdgeWord)
+      e rawGate old (fun _ _ => none) (fun _ => 0) (r := 0) (fun _ => by simp)
+    have hstart := prefixQuery_initial_abs_workTapePos_le (input := dyckEdgeWord)
+      tm pre (frame_ne_nil _) layout ready.workTapes ready.workTapePos hpacked
+    have hb := hwork (r := workHeadRadius raw) (q := max 1 (max 0 (frame rawGate).length) + space)
       (abs_workTapePos_le_workHeadRadius raw)
       (fun choices out hr i => prefixQuery_abs_workTapePos_le_of_space tm layout
-        hqueryClock hspace hr i (abs_workTapePos_le_workHeadRadius queryStart.tapes i))
+        hqueryClock hspace hr i (hstart i))
     exact ⟨_, fun choices out hr => hb choices out (by
       simpa only [advanceNativeReplayWeight, Sequential.left, seq_q₀, Cfg.withState, Cfg.mapState,
         Option.elim_some] using hr)⟩
