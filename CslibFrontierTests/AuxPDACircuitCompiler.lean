@@ -624,38 +624,41 @@ example :
     rw [embed_workTapes_embed, InputPrefix.config_workTapes]
     simp only [finish, wordsCfg, Function.update_self]
 
-private abbrev encDyckReplayRegisters := encPair encDyckEdgeGate encBits
+private abbrev encDyckReplayRegisters := encPair encBits encBits
 
-private abbrev DyckReplayQuery := (DyckEdgeGate × List Bool) × Unit
+private abbrev DyckReplayQuery := (List Bool × List Bool) × Unit
 
 private abbrev dyckReplayBudget (p : DyckReplayQuery) :=
   (encDyckReplayRegisters p.1).length + Nat.log2 (encDyckEdgeInput p.2).length
 
 private noncomputable def dyckReplayAnswer (p : DyckReplayQuery) : Option (List Bool) :=
   let C := dyck1Circuit (encDyckEdgeInput p.2)
-  @replayOrFrame _ C (fun g c => Classical.propDecidable (C.orChild g c)) p.1.1 p.1.2
+  @replayOrWords _ C (fun g c => Classical.propDecidable (C.orChild g c)) p.1
 
 open ComputableInSpace in
 private theorem dyckReplayAnswer_inSpace : ComputableInSpace dyckReplayAnswer
     (encPair encDyckReplayRegisters encDyckEdgeInput) (encOption encBits) dyckReplayBudget := by
   have hcontext : CoversContext encDyckReplayRegisters encDyckEdgeInput dyckReplayBudget := .refl _
-  have regs := budget_registers hcontext
-  have hparent := (fst' regs).of_enc_eq
-    (g := fun p : DyckReplayQuery => p.1.1.val) (encC := encNat) fun _ => rfl
-  exact compileAuxPDA_replayOrFrame_inSpace dyck1AuxPDA unitEquivFin1 unitEquivFin1 hcontext
-    (budget_const 0) (.of_le fun _ => Nat.zero_le _) (budget_const 3) hparent (snd' regs)
+  exact compileAuxPDA_replayOrWords_inSpace dyck1AuxPDA unitEquivFin1 unitEquivFin1 hcontext
+    (budget_const 0) (.of_le fun _ => Nat.zero_le _) (budget_const 3)
 
 private abbrev dyckChild (accept : Bool) : Option DyckEdgeGate :=
   if accept then some matchedDyckEdge.2 else none
 
 private def dyckReplayRequest (accept : Bool) : DyckReplayQuery :=
-  ⟨⟨matchedDyckEdge.1,
+  ⟨⟨Cslib.BitString.binaryWord dyckGateCount.size matchedDyckEdge.1.val,
     ((dyckChild accept).map fun g => Cslib.BitString.binaryWord dyckGateCount.size g.val).getD []⟩,
     ()⟩
 
 private theorem dyckReplayAnswer_eq (accept : Bool) :
     dyckReplayAnswer (dyckReplayRequest accept) = (dyckChild accept).map (fun g =>
       (Cslib.BitString.binaryWord dyckGateCount.size g.val).reverse) := by
+  let bits := ((dyckChild accept).map fun g =>
+    Cslib.BitString.binaryWord dyckGateCount.size g.val).getD []
+  change @replayOrWords dyckGateCount (dyck1Circuit dyckEdgeWord)
+    (fun _ _ => Classical.propDecidable _)
+    (Cslib.BitString.binaryWord dyckGateCount.size matchedDyckEdge.1.val, bits) = _
+  rw [replayOrWords_binaryWord]
   cases accept
   · change @replayOrFrame _ (dyck1Circuit dyckEdgeWord) (fun _ _ => Classical.propDecidable _)
       matchedDyckEdge.1 [] = none
@@ -668,6 +671,15 @@ private theorem dyckReplayAnswer_eq (accept : Bool) :
     have hgood := (decodeReplayChoice_eq_some_iff word matchedDyckEdge.2).mpr rfl
     rw [replayOrFrame, hgood]
     simp [matchedDyckEdge_isEdge]
+
+-- A valid child frame cannot make a malformed parent pass the compiled OR query.
+example : dyckReplayAnswer (([], Cslib.BitString.binaryWord dyckGateCount.size
+    matchedDyckEdge.2.val), ()) = none := by
+  have hbad : decodeReplayChoice dyckGateCount [] = none := by decide +kernel
+  change (decodeReplayChoice dyckGateCount []).bind (fun parent =>
+    @replayOrFrame _ (dyck1Circuit dyckEdgeWord) (fun _ _ => Classical.propDecidable _) parent
+      (Cslib.BitString.binaryWord dyckGateCount.size matchedDyckEdge.2.val)) = none
+  simp only [hbad, Option.bind]
 
 private def dyckReplayTapes (k : ℕ) : GateVisitTapes (k + 1 + 1 + 1) where
   frame := Fin.last (k + 1 + 1)

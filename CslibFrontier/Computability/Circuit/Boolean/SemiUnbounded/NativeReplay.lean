@@ -298,6 +298,58 @@ theorem compileAuxPDA_replayOrFrame_inSpace {α ρ : Type} {encA : α ↪ List B
     by_cases he : (compileAuxPDA M eStack eState (encA p.2) (s p) (t p)).orChild (parent p) g <;>
       simp [he]
 
+/-- Check the raw parent and child words supplied by the native OR case. A malformed parent
+is rejected before testing the chosen edge. -/
+def replayOrWords (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild]
+    (words : List Bool × List Bool) : Option (List Bool) := do
+  let parent ← decodeReplayChoice N words.1
+  C.replayOrFrame parent words.2
+
+/-- For the current gate's canonical frame, the raw query checks just the guessed child. -/
+theorem replayOrWords_binaryWord (C : LayeredSemiUnboundedCircuit (Fin N))
+    [DecidableRel C.orChild] (parent : Fin N) (bits : List Bool) :
+    C.replayOrWords (Cslib.BitString.binaryWord N.size parent.val, bits) =
+      C.replayOrFrame parent bits := by
+  simp [replayOrWords, (decodeReplayChoice_eq_some_iff _ parent).mpr rfl]
+
+open AuxPDA AuxPDACompiler MultiTapeTM MultiTapeTM.ComputableInSpace in
+/-- The compiled OR query consumes the popped parent and guessed child as two raw bit words.
+It validates both IDs and checks the edge in the common register budget. The stored pair's
+first word is framed, followed by the unframed second word. -/
+theorem compileAuxPDA_replayOrWords_inSpace {α : Type} {encA : α ↪ List Bool}
+    {s t budget : (List Bool × List Bool) × α → ℕ} {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
+    (eState : State ≃ Fin mState)
+    (hContext : CoversContext (encPair encBits encBits) encA budget)
+    (hs : ComputableInSpace s (encPair (encPair encBits encBits) encA) encNat budget)
+    (hRadius : s ≼ budget)
+    (ht : ComputableInSpace t (encPair (encPair encBits encBits) encA) encNat budget) :
+    ComputableInSpace (fun p =>
+      let C := compileAuxPDA M eStack eState (encA p.2) (s p) (t p)
+      @replayOrWords _ C (fun g c => Classical.propDecidable (C.orChild g c)) p.1)
+      (encPair (encPair encBits encBits) encA) (encOption encBits) budget := by
+  let count (p : (List Bool × List Bool) × α) :=
+    compiledGateCount mStack mState k (encA p.2).length (s p) (t p)
+  let checked (p : (List Bool × List Bool) × α) := decodeReplayChoice (count p) p.1.1
+  let fallback (p : (List Bool × List Bool) × α) : Fin (count p) := ⟨0, Nat.zero_lt_succ _⟩
+  let parent (p : (List Bool × List Bool) × α) := (checked p).getD (fallback p)
+  have hcount : ComputableInSpace count _ encNat budget :=
+    compiledGateCount_inSpace mStack mState k (budget_inputLength hContext) hs hRadius ht
+  have hregisters := budget_registers hContext
+  have hfirst := budget_comp_linear (fst encBits encBits) hregisters
+  have hguess := budget_comp_linear (snd encBits encBits) hregisters
+  have hdecode := decodeReplayChoice_inSpace hcount hfirst
+  have hparent : ComputableInSpace (fun p => (parent p).val) _ encNat budget :=
+    (budget_optionGetD 0 hdecode).of_enc_eq fun p => congrArg encNat (by
+      cases h : checked p <;> simp [parent, checked, h, fallback])
+  have hcheck := compileAuxPDA_replayOrFrame_inSpace M eStack eState
+    hContext hs hRadius ht hparent hguess
+  refine (budget_ite (budget_optionIsSome hdecode) hcheck (budget_const none)).of_enc_eq
+    fun p => congrArg (encOption encBits) ?_
+  cases h : checked p with
+  | none => simp [replayOrWords, checked, count, h]
+  | some g => simp [replayOrWords, parent, checked, count, h]
+
 open MultiTapeTM MultiTapeTM.ComputableInSpace in
 private theorem mapGateKind_inSpace {ρ G H : Type} {encR : ρ ↪ List Bool}
     {encG : G ↪ List Bool} {encH : H ↪ List Bool} {f : ρ × G → H}
