@@ -68,6 +68,11 @@ theorem DiskCuts.innerSegment_subset_radialSegment (cuts : D.DiskCuts) (d : G.Da
     cuts.innerSegment d ⊆ cuts.radialSegment d :=
   (convex_segment _ _).segment_subset (left_mem_segment ℝ _ _) (inner_mem_radial cuts d)
 
+/-- The protected tail is part of the cut drawing. -/
+theorem DiskCuts.innerSegment_subset_support (cuts : D.DiskCuts) (d : G.Dart) :
+    cuts.innerSegment d ⊆ cuts.support := fun _ hz =>
+  Or.inr (mem_iUnion.mpr ⟨d, cuts.innerSegment_subset_radialSegment d hz⟩)
+
 private theorem outer_subset_radial (cuts : D.DiskCuts) (d : G.Dart) :
     segment ℝ (cuts.innerContact d) (cuts.contact d) ⊆ cuts.radialSegment d :=
   (convex_segment _ _).segment_subset (inner_mem_radial cuts d) (right_mem_segment ℝ _ _)
@@ -224,6 +229,14 @@ noncomputable def DiskCuts.middlePath (cuts : D.DiskCuts) (e : Fin G.edges.lengt
     (cuts.trimmedPath e)).trans
     (Path.segment (cuts.contact (e, true)) (cuts.innerContact (e, true)))
 
+/-- Each inner contact belongs to its edge's middle path. -/
+theorem DiskCuts.innerContact_mem_range_middlePath (cuts : D.DiskCuts)
+    (e : Fin G.edges.length) (side : Bool) :
+    cuts.innerContact (e, side) ∈ range (cuts.middlePath e) := by
+  cases side
+  · exact ⟨0, (cuts.middlePath e).source⟩
+  · exact ⟨1, (cuts.middlePath e).target⟩
+
 /-- The middle path has the trimmed arc and precisely the two outer radial portions as its
 support. -/
 theorem DiskCuts.range_middlePath (cuts : D.DiskCuts) (e : Fin G.edges.length) :
@@ -322,6 +335,75 @@ theorem DiskCuts.exists_ball_middlePath_eq_outerSegment (cuts : D.DiskCuts) (h :
       fun hz' => Or.inl (Or.inl hz')⟩
   · change z ∈ (_ ∪ cuts.trimmed e) ∪ _ ↔ _
     exact ⟨by rintro ((h | h) | h); exacts [(ho h).elim, (ht h).elim, h], Or.inr⟩
+
+/-- The middle path traverses part of the cut drawing. -/
+theorem DiskCuts.range_middlePath_subset_support (cuts : D.DiskCuts) (e : Fin G.edges.length) :
+    range (cuts.middlePath e) ⊆ cuts.support := by
+  rw [cuts.range_middlePath]
+  rintro z ((h₁ | h₂) | h₃)
+  · exact Or.inr (mem_iUnion.mpr ⟨(e, false), outer_subset_radial cuts (e, false) h₁⟩)
+  · exact Or.inl (Or.inr (mem_iUnion.mpr ⟨e, h₂⟩))
+  · exact Or.inr (mem_iUnion.mpr ⟨(e, true), outer_subset_radial cuts (e, true) h₃⟩)
+
+/-- Every point of the cut drawing is either a declared vertex, on the middle
+path of an edge, or strictly inside a protected radial tail. -/
+theorem DiskCuts.mem_support_cases (cuts : D.DiskCuts)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) {z : ℂ} (hz : z ∈ cuts.support) :
+    z ∈ D.vertex '' {v | v ∈ G.vertices} ∨
+      (∃ e, z ∈ range (cuts.middlePath e)) ∨
+      ∃ d : G.Dart, z ∈ openSegment ℝ (D.vertex d.vertex) (cuts.innerContact d) := by
+  rcases hz with (hv | ht) | hr
+  · exact Or.inl hv
+  · obtain ⟨e, he⟩ := mem_iUnion.mp ht
+    exact Or.inr (Or.inl ⟨e, cuts.range_middlePath e ▸ Or.inl (Or.inr he)⟩)
+  · obtain ⟨d, hd⟩ := mem_iUnion.mp hr
+    rw [cuts.radialSegment_eq_union_inner_outer] at hd
+    obtain ⟨e, side⟩ := d
+    have hinner := cuts.innerContact_mem_range_middlePath e side
+    rcases hd with hin | hout
+    · by_cases hv : z = D.vertex (Dart.vertex (e, side))
+      · exact Or.inl ⟨_, vertex_mem hG (e, side), hv.symm⟩
+      by_cases ht : z = cuts.innerContact (e, side)
+      · exact Or.inr (Or.inl ⟨e, ht.symm ▸ hinner⟩)
+      exact Or.inr (Or.inr ⟨(e, side),
+        mem_openSegment_of_ne_left_right (Ne.symm hv) (Ne.symm ht) hin⟩)
+    · refine Or.inr (Or.inl ⟨e, ?_⟩)
+      rw [cuts.range_middlePath e]
+      cases side
+      · exact Or.inl (Or.inl hout)
+      · exact Or.inr hout
+
+/-- A neighborhood that avoids declared vertices and all other routes meets
+the cut drawing only on the protected edge's middle path and two inner tails. -/
+theorem DiskCuts.inter_support_subset_middlePath_union_innerSegments (cuts : D.DiskCuts)
+    (e : Fin G.edges.length) {U : Set ℂ}
+    (hvertex : ∀ v ∈ G.vertices, D.vertex v ∉ U)
+    (htrim : ∀ f, f ≠ e → Disjoint U (cuts.trimmed f))
+    (hradial : ∀ d : G.Dart, d.1 ≠ e → Disjoint U (cuts.radialSegment d)) :
+    U ∩ cuts.support ⊆ range (cuts.middlePath e) ∪
+      (cuts.innerSegment (e, false) ∪ cuts.innerSegment (e, true)) := by
+  rintro z ⟨hz, (hv | ht) | hd⟩
+  · obtain ⟨v, hv, rfl⟩ := hv
+    exact (hvertex v hv hz).elim
+  · obtain ⟨f, hf⟩ := mem_iUnion.mp ht
+    by_cases hfe : f = e
+    · subst f
+      exact Or.inl (cuts.range_middlePath e ▸ Or.inl (Or.inr hf))
+    · exact (Set.disjoint_left.mp (htrim f hfe) hz hf).elim
+  · obtain ⟨⟨f, side⟩, hf⟩ := mem_iUnion.mp hd
+    by_cases hfe : f = e
+    · subst f
+      rw [cuts.radialSegment_eq_union_inner_outer] at hf
+      rcases hf with hf | hf
+      · cases side
+        · exact Or.inr (Or.inl hf)
+        · exact Or.inr (Or.inr hf)
+      · apply Or.inl
+        rw [cuts.range_middlePath]
+        cases side
+        · exact Or.inl (Or.inl hf)
+        · exact Or.inr hf
+    · exact (Set.disjoint_left.mp (hradial (f, side) hfe) hz hf).elim
 
 /-- A uniform open thickening of the middle path misses every other edge and all
 declared vertices, and its complement of the middle path is path connected.

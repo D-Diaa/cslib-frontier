@@ -84,32 +84,11 @@ private theorem DiskCuts.exists_mesh_bound_for_middlePath_boundary (cuts : D.Dis
   refine ⟨cells, hmark, fun c hc v hv hvc => hvertex v hv (hcell c hc hvc),
     Set.disjoint_left.mpr (fun _ hz => (hB hz).2), ?_,
     hjoin.mono (compl_subset_compl.mpr hU)⟩
-  rintro z ⟨hz, (hv | ht) | hd⟩
-  · obtain ⟨v, hv, rfl⟩ := hv
-    exact (hvertex v hv (hU hz)).elim
-  · obtain ⟨f, hf⟩ := mem_iUnion.mp ht
-    by_cases hfe : f = e
-    · subst f
-      have hm : z ∈ range (cuts.middlePath e) := by
-        rw [cuts.range_middlePath]
-        exact Or.inl (Or.inr hf)
-      exact ((hB hz).2 hm).elim
-    · exact (Set.disjoint_left.mp (htrim f hfe) (hU hz) hf).elim
-  · obtain ⟨⟨f, side⟩, hf⟩ := mem_iUnion.mp hd
-    by_cases hfe : f = e
-    · subst f
-      rw [cuts.radialSegment_eq_union_inner_outer] at hf
-      rcases hf with hf | hf
-      · cases side
-        · exact Or.inl hf
-        · exact Or.inr hf
-      · apply ((hB hz).2 ?_).elim
-        change z ∈ range (cuts.middlePath e)
-        rw [cuts.range_middlePath]
-        cases side
-        · exact Or.inl (Or.inl hf)
-        · exact Or.inr hf
-    · exact (Set.disjoint_left.mp (hradial (f, side) hfe) (hU hz) hf).elim
+  intro z hz
+  rcases cuts.inter_support_subset_middlePath_union_innerSegments e hvertex htrim hradial
+      ⟨hU hz.1, hz.2⟩ with hm | ht
+  · exact ((hB hz.1).2 hm).elim
+  · exact ht
 
 /-- The exposed boundary of a grid cover of a protected middle path is disjoint
 from the middle path. It meets the cut drawing only on the two inner tails, once
@@ -144,10 +123,7 @@ private theorem DiskCuts.exists_middlePath_grid_boundary (cuts : D.DiskCuts) (h 
     cases side
     · exact (min_le_right _ _).trans (min_le_left _ _)
     · exact (min_le_right _ _).trans (min_le_right _ _)
-  have hm : cuts.innerContact (e, side) ∈ range (cuts.middlePath e) := by
-    cases side
-    · exact ⟨0, (cuts.middlePath e).source⟩
-    · exact ⟨1, (cuts.middlePath e).target⟩
+  have hm := cuts.innerContact_mem_range_middlePath e side
   have hcMark := (hmark c).mpr
     ⟨_, interior_subset ((g.interior_cell c).symm ▸ hc), hm⟩
   exact g.existsUnique_mem_boundarySupport_of_tail
@@ -270,10 +246,7 @@ theorem DiskCuts.exists_middleBoundary (cuts : D.DiskCuts) (h : D.IsEmbedding)
     · exact hj.source_mem
     · exact hj.target_mem
   have hin (side : Bool) : a side ∉ p.support := by
-    apply fun hs => Set.disjoint_left.mp hm hs ?_
-    cases side
-    · exact ⟨0, (cuts.middlePath e).source⟩
-    · exact ⟨1, (cuts.middlePath e).target⟩
+    exact fun hs => Set.disjoint_left.mp hm hs (cuts.innerContact_mem_range_middlePath e side)
   choose z hz huniq using fun side => (htail side).2
   have hr (side : Bool) :
       ∃ (i : Fin p.segments) (s t : ℝ), s ∈ Ioo 0 1 ∧ t ∈ Ioo 0 1 ∧
@@ -291,8 +264,7 @@ theorem DiskCuts.exists_middleBoundary (cuts : D.DiskCuts) (h : D.IsEmbedding)
     exact ⟨i, s, t, hs', ht, he, hzt⟩
   choose i s t hs ht hpz htz using hr
   have h1 (side : Bool) : z side ∈ cuts.support :=
-    Or.inr (mem_iUnion.mpr
-      ⟨(e, side), cuts.innerSegment_subset_radialSegment (e, side) (hz side).1⟩)
+    cuts.innerSegment_subset_support (e, side) (hz side).1
   refine ⟨{
     route := p
     simple := hp

@@ -256,9 +256,9 @@ private def oneLoopRotation : Graph.RotationSystem oneLoop where
   rotate := Graph.Dart.reversal oneLoop
   sameCycle_iff := by decide
 
--- The two ends of a continuous loop have samples in different cut-complement regions.
-example : ∃ (cuts : loopDrawing.DiskCuts) (w z : ℂ), w ∉ cuts.support ∧ z ∉ cuts.support ∧
-    connectedComponentIn cuts.supportᶜ w ≠ connectedComponentIn cuts.supportᶜ z := by
+-- The two face orbits exhaust the complement components of the cut circular loop.
+example : ∃ cuts : loopDrawing.DiskCuts, Nat.card {C : Set ℂ | ∃ z ∉ cuts.support,
+    connectedComponentIn cuts.supportᶜ z = C} = 2 := by
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
   obtain ⟨cuts⟩ := loopDrawing_embedding.exists_diskCuts hdecl
   have hclock : cuts.ClockwiseOrder oneLoopRotation := by
@@ -268,15 +268,27 @@ example : ∃ (cuts : loopDrawing.DiskCuts) (w z : ℂ), w ∉ cuts.support ∧ 
     · exact (hab h).elim
     · exact (hbc h).elim
     · exact (hac h).elim
-  obtain ⟨sample, hs, horbit⟩ :=
-    cuts.exists_complement_samples_same_face_iff loopDrawing_embedding hdecl hclock
-  let a : oneLoop.Dart := (0, false)
-  let b : oneLoop.Dart := (0, true)
-  have hc : Graph.RotationCertificate.SameComponent oneLoop a.vertex b.vertex :=
-    .refl (by decide)
-  refine ⟨cuts, sample a, sample b, (hs a).2, (hs b).2, fun he => ?_⟩
-  have h := (horbit a b hc).mp he
-  exact Bool.false_ne_true (congrArg Prod.snd (h.eq_of_left rfl))
+  have hconn : oneLoop.induced.Preconnected := by
+    intro a b
+    have ha : a.val = 0 := List.mem_singleton.mp a.property
+    have hb : b.val = 0 := List.mem_singleton.mp b.property
+    have h : a = b := Subtype.ext (ha.trans hb.symm)
+    subst b
+    exact .refl a
+  obtain ⟨f⟩ :=
+    cuts.exists_face_equiv_complement loopDrawing_embedding hdecl hclock hconn (by decide)
+  let orbit : oneLoop.Dart → oneLoopRotation.Face := Quotient.mk _
+  have hfix : ∀ d, oneLoopRotation.faceNext d = d := by decide
+  have hinj : Function.Injective orbit := by
+    intro a b h
+    have hs : oneLoopRotation.faceNext.SameCycle a b := Quotient.exact h
+    exact hs.eq_of_left (hfix a)
+  have hsurj : Function.Surjective orbit := fun q =>
+    Quotient.inductionOn q (fun d => ⟨d, rfl⟩)
+  refine ⟨cuts, ?_⟩
+  rw [Nat.card_congr ((Equiv.ofBijective orbit ⟨hinj, hsurj⟩).trans f).symm,
+    Nat.card_eq_fintype_card]
+  decide
 
 open Graph.RotationSystem in
 -- The face successor of a dart goes to a different vertex of the two-edge path.
@@ -286,7 +298,7 @@ example : ∃ (cuts : drawing.DiskCuts) (w z : ℂ), w ≠ z ∧ w ∉ cuts.supp
   have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
   obtain ⟨cuts⟩ := drawing_embedding.exists_diskCuts hdecl
   obtain ⟨r, _, hclock⟩ := cuts.exists_rotation drawing_embedding hdecl
-  obtain ⟨sample, hs, horbit⟩ :=
+  obtain ⟨sample, hs, horbit, _⟩ :=
     cuts.exists_complement_samples_same_face_iff drawing_embedding hdecl hclock
   let a : twoEdges.Dart := (⟨0, by decide⟩, false)
   let b := r.faceNext a
