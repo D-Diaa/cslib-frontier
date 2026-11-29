@@ -12,15 +12,112 @@ public import Mathlib.Topology.Connected.PathConnected
 public import Mathlib.Topology.Connected.LocallyPathConnected
 public import Mathlib.Topology.MetricSpace.Bounded
 public import Mathlib.Topology.Subpath
+import Mathlib.Algebra.Order.Floor.Semiring
+import Mathlib.Topology.LocallyFinite
 import Mathlib.Topology.Order.IntermediateValue
 
 /-!
 # A path lies in one connected component
 
 Two points joined inside a set have the same relative connected component.
+A chain of joins in shrinking balls gives a path from their center into the set.
 -/
 
 public section
+
+open Filter Metric Set in
+open scoped Topology in
+/-- A chain of joins staying in shrinking balls about `v` gives an access path
+from `v` to its first point, staying in `U` at every positive time. -/
+theorem exists_access_path_of_shrinking_joins {X : Type*} [PseudoMetricSpace X]
+    {U : Set X} {v : X} (x : ℕ → X) (r : ℕ → ℝ) (hr : Tendsto r atTop (𝓝 0))
+    (hj : ∀ n, JoinedIn (U ∩ ball v (r n)) (x n) (x (n + 1))) :
+    ∃ p : Path v (x 0), ∀ t : unitInterval, t ≠ 0 → p t ∈ U := by
+  classical
+  let q (u : ℝ) := (hj (Nat.floor u)).somePath.extend (u - Nat.floor u)
+  have hqmem (u : ℝ) : q u ∈ U ∩ ball v (r (Nat.floor u)) := by
+    have hm : q u ∈ range (hj (Nat.floor u)).somePath.extend := mem_range_self _
+    rw [Path.extend_range] at hm
+    obtain ⟨t, ht⟩ := hm
+    exact ht ▸ (hj _).somePath_mem t
+  let J (n : ℕ) := Icc (n : ℝ) ((n : ℝ) + 1)
+  have hfinite : LocallyFinite J := by
+    intro u
+    obtain ⟨N, hN⟩ := exists_nat_gt (u + 1)
+    refine ⟨Iio (u + 1), Iio_mem_nhds (lt_add_one _), (finite_Iio N).subset ?_⟩
+    rintro n ⟨w, hw, hw'⟩
+    exact_mod_cast hw.1.trans_lt (hw'.trans hN)
+  have hcover : (⋃ n, J n) = Ici (0 : ℝ) := by
+    ext u
+    constructor
+    · rintro hu
+      obtain ⟨n, hn⟩ := mem_iUnion.mp hu
+      exact (Nat.cast_nonneg n).trans hn.1
+    · intro hu
+      exact mem_iUnion.mpr ⟨Nat.floor u, Nat.floor_le hu, (Nat.lt_floor_add_one u).le⟩
+  have hq : ContinuousOn q (Ici (0 : ℝ)) := by
+    rw [← hcover]
+    apply hfinite.continuousOn_iUnion (fun _ => isClosed_Icc)
+    intro n
+    have hshift : Continuous (fun u : ℝ => u - n) := continuous_id.sub continuous_const
+    refine ((hj n).somePath.continuous_extend.comp hshift).continuousOn.congr ?_
+    intro u hu
+    change (hj (Nat.floor u)).somePath.extend (u - Nat.floor u) =
+      (hj n).somePath.extend (u - n)
+    have hu₀ : 0 ≤ u := (Nat.cast_nonneg n).trans hu.1
+    rcases hu.2.eq_or_lt with he | hlt
+    · have hn : ((n + 1 : ℕ) : ℝ) = u := by rw [Nat.cast_add, Nat.cast_one, he]
+      have hfloor : Nat.floor u = n + 1 :=
+        (Nat.floor_eq_iff hu₀).2 ⟨hn.le, hn.symm.trans_lt (lt_add_one _)⟩
+      have hone : u - (n : ℝ) = 1 := by rw [he, add_sub_cancel_left]
+      rw [hfloor, hn, sub_self, Path.extend_zero]
+      change x (n + 1) = (hj n).somePath.extend (u - n)
+      rw [hone, Path.extend_one]
+    · have hfloor : Nat.floor u = n := (Nat.floor_eq_iff hu₀).2 ⟨hu.1, hlt⟩
+      rw [hfloor]
+  let time (t : unitInterval) := (t : ℝ)⁻¹ - 1
+  let f (t : unitInterval) := if t = 0 then v else q (time t)
+  have hpos (t : unitInterval) (ht : t ≠ 0) : 0 < (t : ℝ) :=
+    t.property.1.lt_of_ne fun he => ht (Subtype.ext he.symm)
+  have htime (t : unitInterval) (ht : t ≠ 0) : time t ∈ Ici (0 : ℝ) :=
+    sub_nonneg.mpr ((one_le_inv₀ (hpos t ht)).2 t.property.2)
+  have hf : Continuous f := by
+    apply continuous_iff_continuousAt.mpr
+    intro t
+    by_cases ht : t = 0
+    · subst t
+      rw [Metric.continuousAt_iff]
+      intro ε hε
+      obtain ⟨N, hN⟩ := eventually_atTop.mp (hr.eventually (Iio_mem_nhds hε))
+      refine ⟨((N : ℝ) + 1)⁻¹, by positivity, fun t ht => ?_⟩
+      by_cases ht₀ : t = 0
+      · simpa only [ht₀, dist_self] using hε
+      have ht' : (t : ℝ) < ((N : ℝ) + 1)⁻¹ := by
+        change dist (t : ℝ) (0 : ℝ) < _ at ht
+        rwa [Real.dist_eq, sub_zero, abs_of_nonneg t.property.1] at ht
+      have hle : (N : ℝ) ≤ time t := by
+        have hlt := (lt_inv_comm₀ (hpos t ht₀) (by positivity : 0 < (N : ℝ) + 1)).mp ht'
+        change (N : ℝ) ≤ (t : ℝ)⁻¹ - 1
+        linarith
+      have hrad : r (Nat.floor (time t)) < ε := hN _ (Nat.le_floor hle)
+      simpa only [f, ite_eq_right ht₀, ite_eq_left rfl] using (hqmem (time t)).2.trans hrad
+    · let S : Set unitInterval := {0}ᶜ
+      have hcts : ContinuousOn time S :=
+        (continuous_subtypeVal.continuousOn.inv₀
+          (fun s hs => (hpos s hs).ne')).sub continuousOn_const
+      have hcf : ContinuousOn f S :=
+        (hq.comp hcts (fun s hs => htime s hs)).congr (fun s hs => ite_eq_right hs)
+      exact (hcf t ht).continuousAt (isClosed_singleton.isOpen_compl.mem_nhds ht)
+  refine ⟨⟨⟨f, hf⟩, ite_eq_left rfl, ?_⟩, fun t ht => ?_⟩
+  · change (if (1 : unitInterval) = 0 then v else q (time 1)) = x 0
+    rw [ite_eq_right one_ne_zero]
+    have htime₁ : time 1 = 0 := by simp [time]
+    rw [htime₁]
+    change (hj (Nat.floor (0 : ℝ))).somePath.extend (0 - Nat.floor (0 : ℝ)) = x 0
+    rw [Nat.floor_zero, Nat.cast_zero, sub_zero, Path.extend_zero]
+  · change (if t = 0 then v else q (time t)) ∈ U
+    rw [ite_eq_right ht]
+    exact (hqmem _).1
 
 /-- Three consecutive subpaths are homotopic rel endpoints to the direct subpath
 through the range of the original path. -/

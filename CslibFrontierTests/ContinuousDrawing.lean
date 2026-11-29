@@ -24,6 +24,7 @@ import CslibFrontier.Foundations.Topology.PathConnected
 import Mathlib.Analysis.Convex.PathConnected
 import Mathlib.Analysis.Normed.Affine.AddTorsor
 import Mathlib.Analysis.SpecialFunctions.Complex.CircleMap
+import Mathlib.Analysis.SpecificLimits.Basic
 
 /-! # Continuous disk cuts for a nonempty drawing -/
 
@@ -886,18 +887,53 @@ private theorem cut_support_im (cuts : drawing.DiskCuts) {z : ℂ} (hz : z ∈ c
     rw [lineMap_im, hc]
     simp only [drawing, Complex.natCast_im, sub_self, mul_zero, add_zero]
 
+-- The same shrinking joins give access at both a leaf and the shared vertex.
+open scoped Topology in
+private theorem exists_verticalAccess (v : ℕ) :
+    ∃ p : Path (drawing.vertex v) (drawing.vertex v + Complex.I),
+      ∀ t : unitInterval, t ≠ 0 → p t ∉ drawing.support := by
+  let z := drawing.vertex v
+  let δ (n : ℕ) : ℝ := 1 / ((n : ℝ) + 1)
+  let x (n : ℕ) : ℂ := z + δ n • Complex.I
+  let B (n : ℕ) := Metric.ball z (2 * δ n)
+  let H := {w : ℂ | 0 < w.im}
+  have hδ (n : ℕ) : 0 < δ n := by dsimp only [δ]; positivity
+  have hdist (n : ℕ) : dist (x n) z = δ n := by
+    simp only [x, dist_eq_norm, add_sub_cancel_left, norm_smul, Complex.norm_I, mul_one,
+      Real.norm_eq_abs, abs_of_pos (hδ n)]
+  have hupper (n : ℕ) : x n ∈ H := by
+    change 0 < (z + δ n • Complex.I).im
+    simpa only [Complex.add_im, Complex.real_smul, Complex.mul_im, Complex.I_im, Complex.I_re,
+      Complex.ofReal_re, Complex.ofReal_im, mul_one, zero_mul, add_zero, drawing,
+      Complex.natCast_im, zero_add, z] using hδ n
+  have hH : Convex ℝ H := (convex_Ioi 0).linear_preimage Complex.imLm
+  have hj (n : ℕ) : JoinedIn (drawing.supportᶜ ∩ B n) (x n) (x (n + 1)) := by
+    have hmono : δ (n + 1) ≤ δ n := by
+      dsimp only [δ]
+      simp only [Nat.cast_add, Nat.cast_one]
+      exact div_le_div_of_nonneg_left zero_le_one (by positivity) (by linarith)
+    have hleft : x n ∈ H ∩ B n := ⟨hupper n, by
+      change dist (x n) z < 2 * δ n
+      rw [hdist]
+      linarith [hδ n]⟩
+    have hright : x (n + 1) ∈ H ∩ B n := ⟨hupper _, by
+      change dist (x (n + 1)) z < 2 * δ n
+      rw [hdist]
+      linarith [hδ n]⟩
+    have hconn := (hH.inter (convex_ball z (2 * δ n))).isPathConnected ⟨x n, hleft⟩
+    exact (hconn.joinedIn _ hleft _ hright).mono fun w hw =>
+      ⟨fun hm => (show 0 < w.im from hw.1).ne' (drawing_support_im hm), hw.2⟩
+  have hr : Filter.Tendsto (fun n => 2 * δ n) Filter.atTop (𝓝 0) := by
+    simpa only [mul_zero] using (tendsto_one_div_add_atTop_nhds_zero_nat (𝕜 := ℝ)).const_mul 2
+  have hx : x 0 = drawing.vertex v + Complex.I := by simp [x, z, δ]
+  rw [← hx]
+  exact exists_access_path_of_shrinking_joins x (fun n => 2 * δ n) hr hj
+
 private noncomputable def verticalAccess (v : ℕ) :
-    Path (drawing.vertex v) (drawing.vertex v + Complex.I) := Path.segment _ _
+    Path (drawing.vertex v) (drawing.vertex v + Complex.I) := (exists_verticalAccess v).choose
 
 private theorem verticalAccess_avoids_drawing (v : ℕ) (t : unitInterval) (ht : t ≠ 0) :
-    verticalAccess v t ∉ drawing.support := by
-  intro hs
-  have hz := drawing_support_im hs
-  change (AffineMap.lineMap (drawing.vertex v)
-    (drawing.vertex v + Complex.I) (t : ℝ)).im = 0 at hz
-  rw [lineMap_im, Complex.add_im, Complex.I_im] at hz
-  simp only [drawing, Complex.natCast_im, zero_add, sub_zero, mul_one] at hz
-  exact ht (Subtype.ext hz)
+    verticalAccess v t ∉ drawing.support := (exists_verticalAccess v).choose_spec t ht
 
 open Graph.RotationSystem in
 -- Accesses at both leaves select their respective darts in the same original face.
