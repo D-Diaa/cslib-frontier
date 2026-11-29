@@ -328,6 +328,49 @@ theorem compileAuxPDA_replayKind_inSpace {α : Type} {enc : α ↪ List Bool}
   | or => rfl
   | and inputs => cases inputs <;> simp [GateKind.map, AndInputs.map, hframe, count]
 
+/-- Inspect the fixed-width gate frame popped by the native replay. A malformed frame
+selects a false leaf. Child frames are reversed for the left-to-right stack transfer. -/
+def replayGateKind (C : LayeredSemiUnboundedCircuit (Fin N)) (bits : List Bool) :
+    GateKind (List Bool) :=
+  ((decodeReplayChoice N bits).map fun g => (C.kind g).map fun child =>
+    (Cslib.BitString.binaryWord N.size child.val).reverse).getD (.leaf false)
+
+/-- The canonical popped frame selects its gate kind and prepared child words. -/
+theorem replayGateKind_binaryWord (C : LayeredSemiUnboundedCircuit (Fin N)) (g : Fin N) :
+    C.replayGateKind (Cslib.BitString.binaryWord N.size g.val) =
+      (C.kind g).map (fun child => (Cslib.BitString.binaryWord N.size child.val).reverse) := by
+  simp [replayGateKind, (decodeReplayChoice_eq_some_iff _ g).mpr rfl]
+
+open AuxPDA AuxPDACompiler MultiTapeTM MultiTapeTM.ComputableInSpace in
+/-- The compiler's inspection query accepts the raw popped frame as its stored register.
+It checks the gate ID and produces the native controller's gate kind and child words
+within the common register budget. -/
+theorem compileAuxPDA_replayGateKind_inSpace {α : Type} {encA : α ↪ List Bool}
+    {s t budget : List Bool × α → ℕ} {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
+    (eState : State ≃ Fin mState) (hContext : CoversContext encBits encA budget)
+    (hs : ComputableInSpace s (encPair encBits encA) encNat budget) (hRadius : s ≼ budget)
+    (ht : ComputableInSpace t (encPair encBits encA) encNat budget) :
+    ComputableInSpace (fun p =>
+      replayGateKind (compileAuxPDA M eStack eState (encA p.2) (s p) (t p)) p.1)
+      (encPair encBits encA) (encGateKind encBits) budget := by
+  let count (p : List Bool × α) := compiledGateCount mStack mState k (encA p.2).length (s p) (t p)
+  let decoded (p : List Bool × α) := decodeReplayChoice (count p) p.1
+  let fallback (p : List Bool × α) : Fin (count p) := ⟨0, Nat.zero_lt_succ _⟩
+  let gate (p : List Bool × α) : Fin (count p) := (decoded p).getD (fallback p)
+  have hn := budget_inputLength hContext
+  have hcount : ComputableInSpace count (encPair encBits encA) encNat budget :=
+    compiledGateCount_inSpace mStack mState k hn hs hRadius ht
+  have hdecode := decodeReplayChoice_inSpace hcount (budget_registers hContext)
+  have hgate : ComputableInSpace (fun p => (gate p).val) (encPair encBits encA) encNat budget :=
+    (budget_optionGetD 0 hdecode).of_enc_eq fun p => congrArg encNat (by
+      cases h : decoded p <;> simp [gate, decoded, h, fallback])
+  have hkind := compileAuxPDA_replayKind_inSpace M eStack eState hn hs hRadius ht hgate
+  refine (budget_ite (budget_optionIsSome hdecode) hkind (budget_const (.leaf false))).of_enc_eq
+    fun p => congrArg (encGateKind encBits) ?_
+  cases h : decoded p <;> simp [decoded, count] at h <;>
+    simp [replayGateKind, gate, decoded, count, h]
+
 /-! ## Gate visit controller -/
 
 /-- Work tapes shared by the native gate visit and its query phases.

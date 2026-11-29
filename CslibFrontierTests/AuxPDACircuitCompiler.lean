@@ -497,6 +497,30 @@ private theorem matchedDyckEdge_isEdge :
   simp only [Equiv.symm_apply_apply]
   decide +kernel
 
+open ComputableInSpace in
+-- Inspect the popped OR gate directly. An empty register produces a rejecting leaf.
+example :
+    let inspect (p : List Bool × Unit) := (dyck1Circuit (encDyckEdgeInput p.2)).replayGateKind p.1
+    let budget (p : List Bool × Unit) :=
+      (encBits p.1).length + Nat.log2 (encDyckEdgeInput p.2).length
+    ComputableInSpace inspect (encPair encBits encDyckEdgeInput) (encGateKind encBits) budget ∧
+      inspect (Cslib.BitString.binaryWord dyckGateCount.size matchedDyckEdge.1.val, ()) = .or ∧
+      inspect ([], ()) = .leaf false := by
+  dsimp only
+  refine ⟨?_, ?_, ?_⟩
+  · exact compileAuxPDA_replayGateKind_inSpace dyck1AuxPDA unitEquivFin1 unitEquivFin1
+      (.refl _) (budget_const 0) (.of_le fun _ => Nat.zero_le _) (budget_const 3)
+  · change (dyck1Circuit dyckEdgeWord).replayGateKind
+      (Cslib.BitString.binaryWord dyckGateCount.size matchedDyckEdge.1.val) = .or
+    rw [replayGateKind_binaryWord (dyck1Circuit dyckEdgeWord) matchedDyckEdge.1]
+    simp only [matchedDyckEdge, compileAuxPDA, balancedCircuitFin,
+      LayeredSemiUnboundedCircuit.reindex, Equiv.symm_apply_apply, balancedCircuit,
+      BalancedGate.kind, GateKind.map]
+  · change (dyck1Circuit dyckEdgeWord).replayGateKind [] = .leaf false
+    have hbad : decodeReplayChoice dyckGateCount [] = none := by decide +kernel
+    rw [replayGateKind, hbad]
+    rfl
+
 private abbrev encDyckReplayRegisters := encPair encDyckEdgeGate encBits
 
 private abbrev DyckReplayQuery := (DyckEdgeGate × List Bool) × Unit
