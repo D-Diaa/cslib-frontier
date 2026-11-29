@@ -5689,6 +5689,7 @@ public import CslibFrontier.Foundations.Data.List.ModifyLast
 public import CslibFrontier.Foundations.Combinatorics.FunctionalGraph.HittingTime
 public import CslibFrontier.Computability.Circuit.Boolean.BinaryCost
 public import CslibFrontier.Algorithms.WordRAM.OddCycleTransversal
+public import CslibFrontier.Computability.Machines.AuxPDA.Sequential
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.CutIntervalGenus
 public import CslibFrontier.Algorithms.Lean.TSP.HeldKarp
 public import CslibFrontier.Foundations.Data.Code.ProximityGap.Johnson.Siegel
