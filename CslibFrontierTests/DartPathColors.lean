@@ -397,22 +397,22 @@ example :
     · exact ⟨false, true, by decide, assemble false true hdisj hlt⟩
     · exact ⟨true, false, by decide, assemble true false hdisj.symm hgt⟩
 
--- Excluding the subdivided arm leaves the two parallel direct pieces. Their common
--- list reconstructs the filtered clockwise tails in reverse orders at the terminals.
+-- With the subdivided arm as the reference piece, the two parallel direct pieces
+-- occur separately. The blocks in opposite orders give the entire terminal successors.
 example :
     let K := (G.toSimpleGraph.induce {w | w ≠ (0 : ℕ)}).induce {w | w ≠ one}
     let C := K.connectedComponentMk two
     let pieces := G.separatorPieces 0 one
-    let reads (cut : Dart G) (ref : ↥pieces) (order : List ↥pieces) :=
-      let tail := rotation.sourceTail cut
-      order.flatMap (fun p : ↥pieces =>
-        tail.filter (fun d => decide (d.1 ∈ G.separatorPieceEdges 0 one p.val))) =
-        tail.filter (fun d => decide (d.1 ∉ G.separatorPieceEdges 0 one ref.val))
+    let block (cut : Dart G) (p : ↥pieces) :=
+      (rotation.sourceTail cut).filter (fun d => decide (d.1 ∈ G.separatorPieceEdges 0 one p.val))
+    let reads (word : List (Dart G)) (z : ℕ) :=
+      word.Nodup ∧ ∀ d : Dart G, d.vertex = z → word.formPerm d = rotation.rotate d
     ∃ (ref : ↥pieces) (a b : ↥pieces → Dart G) (order : List ↥pieces),
       ref.val = .inl C ∧ order.Nodup ∧
         Sum.inr 2 ∈ order.map Subtype.val ∧ Sum.inr 3 ∈ order.map Subtype.val ∧
-        reads (a ref) ref order ∧ reads (b ref) ref order.reverse := by
-  intro K C pieces reads
+        reads (block b₀ ref ++ order.flatMap (block (a ref))) 0 ∧
+        reads (order.reverse.flatMap (block (b ref)) ++ block b₁ ref) 1 := by
+  intro K C pieces block reads
   have hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices := by decide
   obtain ⟨D, hD, hR⟩ := rotation.exists_polygonalDrawing hG rotation_genus_zero
   have hreg := hD.hasRegularContacts (RotationSystem.vertex_mem hG) (by decide)
@@ -429,9 +429,15 @@ example :
     refine List.mem_map.mpr ⟨p, (horder p).mpr ?_, rfl⟩
     intro h
     cases congrArg Subtype.val h
+  have edgeTwo : Sum.inr 2 ∈ pieces := (G.mem_separatorPieces_edge 0 one 2).mpr (by decide)
+  have outside : (2 : Fin G.edges.length) ∉ G.separatorPieceEdges 0 one ref.val := by
+    have hdisj := disjoint_separatorPieceEdges one hG ref.property edgeTwo (by
+      intro h
+      cases h)
+    exact fun h => Finset.disjoint_left.mp hdisj h (Finset.mem_singleton_self 2)
   exact ⟨ref, a, b, order, rfl, hn,
-    direct_mem 2 ((G.mem_separatorPieces_edge 0 one 2).mpr (by decide)),
-    direct_mem 3 ((G.mem_separatorPieces_edge 0 one 3).mpr (by decide)), ha trivial, hb trivial⟩
+    direct_mem 2 edgeTwo, direct_mem 3 ((G.mem_separatorPieces_edge 0 one 3).mpr (by decide)),
+    ha trivial b₀ (by decide) outside, hb trivial b₁ (by decide) outside⟩
 
 private def spurComponents (k : Fin 3) : Option awayPair.ConnectedComponent :=
   if k = 0 then some armComponent else none
