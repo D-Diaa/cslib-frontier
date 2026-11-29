@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.IntersectionParity
 import Mathlib.Data.Finset.Max
+import Mathlib.Data.List.FinRange
 import Mathlib.Dynamics.PeriodicPts.Lemmas
 import CslibFrontier.Tactic.LRATTauto
 
@@ -372,6 +373,69 @@ theorem sourceTailEquiv_symm_val {G : Graph} (r : RotationSystem G) (o : Dart G)
     (i : Fin (Function.minimalPeriod r.rotate o - 1)) :
     ((r.sourceTailEquiv o).symm i).val = (r.rotate ^ (i.val + 1)) o := rfl
 
+/-- The clockwise dart list of the source cycle, starting just after the cut dart. -/
+@[expose] noncomputable def sourceTail {G : Graph} (r : RotationSystem G) (o : Dart G) :
+    List (Dart G) :=
+  List.ofFn fun i => ((r.sourceTailEquiv o).symm i).val
+
+/-- The source tail contains all other darts of the cut dart's vertex. -/
+theorem mem_sourceTail_iff {G : Graph} (r : RotationSystem G) (o d : Dart G) :
+    d ∈ r.sourceTail o ↔ d.vertex = o.vertex ∧ d ≠ o := by
+  let e := r.sourceTailEquiv o
+  rw [sourceTail, List.mem_ofFn]
+  constructor
+  · rintro ⟨i, rfl⟩
+    exact (e.symm i).property
+  · intro h
+    exact ⟨e ⟨d, h⟩, congrArg Subtype.val (e.symm_apply_apply _)⟩
+
+/-- Reading one rooted cycle by successor iteration gives the cut dart followed by the
+source tail. The readout can map into another graph's dart coordinates. -/
+theorem map_range_eq_cons_sourceTail {G : Graph} (r : RotationSystem G) (o : Dart G) {α : Type*}
+    (read : Dart G → α) :
+    ((List.range (Function.minimalPeriod r.rotate o)).map fun i => read (r.rotate^[i] o)) =
+      read o :: (r.sourceTail o).map read := by
+  let n := Function.minimalPeriod r.rotate o
+  have hpos : 0 < n := Function.minimalPeriod_pos_of_mem_periodicPts
+    (r.rotate.injective.mem_periodicPts o)
+  have hn : n = (n - 1).succ := by omega
+  calc
+    _ = (List.range (n - 1).succ).map (fun i => read (r.rotate^[i] o)) := by
+      exact congrArg (fun k => (List.range k).map fun i => read (r.rotate^[i] o)) hn
+    _ = _ := by
+      rw [List.range_succ_eq_map, List.map_cons, List.map_map]
+      simp only [Function.iterate_zero_apply, sourceTail, List.ofFn_eq_map, List.map_map,
+        sourceTailEquiv_symm_val, ← r.rotate.iterate_eq_pow]
+      rw [← List.map_coe_finRange_eq_range, List.map_map]
+      rfl
+
+/-- A dart embedding that commutes with the clockwise successors on the chosen
+vertex fiber carries its full ordered tail. -/
+theorem sourceTail_eq_map_of_semiconj {H : Graph} (s : RotationSystem H)
+    (e : Dart G ↪ Dart H) (o : Dart G)
+    (h : ∀ d, d.vertex = o.vertex → e (r.rotate d) = s.rotate (e d)) :
+    s.sourceTail (e o) = (r.sourceTail o).map e := by
+  have iterates (n : ℕ) : e (r.rotate^[n] o) = s.rotate^[n] (e o) := by
+    induction n with
+    | zero => rfl
+    | succ n ih =>
+      rw [Function.iterate_succ_apply', Function.iterate_succ_apply', ← ih]
+      apply h
+      rw [r.rotate.iterate_eq_pow]
+      exact (r.sameCycle_iff _ _).mp (Equiv.Perm.sameCycle_pow_left.mpr .rfl)
+  have hperiod : Function.minimalPeriod s.rotate (e o) = Function.minimalPeriod r.rotate o :=
+    Function.minimalPeriod_eq_minimalPeriod_iff.mpr fun k => by
+      change s.rotate^[k] (e o) = e o ↔ r.rotate^[k] o = o
+      rw [← iterates k, e.injective.eq_iff]
+  have hword : ((List.range (Function.minimalPeriod s.rotate (e o))).map
+      fun k => id (s.rotate^[k] (e o))) =
+      (List.range (Function.minimalPeriod r.rotate o)).map fun k => e (r.rotate^[k] o) := by
+    rw [hperiod]
+    exact List.map_congr_left fun k _ => (iterates k).symm
+  rw [s.map_range_eq_cons_sourceTail (e o) id, r.map_range_eq_cons_sourceTail o e,
+    List.map_id] at hword
+  exact (List.cons.inj hword).2
+
 /-- A strict interval based at its rank origin compares the two terminal ranks. -/
 theorem mem_rotationInterval_iff_lt_distance (a b c : Dart G)
     (hab : a.vertex = b.vertex) (hac : a.vertex = c.vertex)
@@ -417,18 +481,18 @@ theorem rotationDistance_le_iff_portRank_between (a b d : Dart G)
       (r.mem_rotationInterval_iff_portRank a d b had (had.symm.trans hab) (Ne.symm hda) hdb he)
   omega
 
-/-- A dart equivalence that matches one vertex fiber and its directed intervals carries
-the successor there. The correspondence of vertex labels is only needed at that fiber. -/
-theorem rotate_eq_of_equiv_incident_intervals {H : Graph} (s : RotationSystem H)
-    (e : Dart G ≃ Dart H) (a : Dart G)
+/-- A dart embedding that covers one target vertex fiber and matches its directed
+intervals carries the successor there. -/
+theorem rotate_eq_of_embedding_incident_intervals {H : Graph} (s : RotationSystem H)
+    (e : Dart G ↪ Dart H) (a : Dart G)
     (hfiber : ∀ d, d.vertex = a.vertex ↔ (e d).vertex = (e a).vertex)
+    (hcover : ∀ d, d.vertex = (e a).vertex → d ∈ Set.range e)
     (horder : ∀ b c : Dart G, a.vertex = b.vertex → b.vertex = c.vertex →
       a ≠ b → b ≠ c → a ≠ c →
       (b ∈ r.rotationInterval a c ↔ e b ∈ s.rotationInterval (e a) (e c))) :
     e (r.rotate a) = s.rotate (e a) := by
   classical
-  let b := e.symm (s.rotate (e a))
-  have hb : e b = s.rotate (e a) := e.apply_symm_apply _
+  obtain ⟨b, hb⟩ := hcover (s.rotate (e a)) (s.vertex_rotate (e a))
   have hab : a.vertex = b.vertex :=
     ((hfiber b).mpr ((congrArg Dart.vertex hb).trans (s.vertex_rotate (e a)))).symm
   have hc := r.vertex_rotate a
@@ -460,6 +524,7 @@ theorem rotate_eq_of_same_incident_intervals (s : RotationSystem G) (a : Dart G)
     (horder : ∀ b c : Dart G, a.vertex = b.vertex → b.vertex = c.vertex →
       a ≠ b → b ≠ c → a ≠ c → (b ∈ r.rotationInterval a c ↔ b ∈ s.rotationInterval a c)) :
     r.rotate a = s.rotate a :=
-  r.rotate_eq_of_equiv_incident_intervals s (Equiv.refl _) a (fun _ => Iff.rfl) horder
+  r.rotate_eq_of_embedding_incident_intervals s (Function.Embedding.refl _) a
+    (fun _ => Iff.rfl) (fun d _ => ⟨d, rfl⟩) horder
 
 end Cslib.Complexity.Graph.RotationSystem
