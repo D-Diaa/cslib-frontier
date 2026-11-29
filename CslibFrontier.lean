@@ -3909,6 +3909,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.NormalizedAtom
 public import CslibFrontier.Computability.Communication.Nondeterministic.ExtensionComplexity
 public import CslibFrontier.Computability.Complexity.Classes.ApproximationSchemes
 public import CslibFrontier.Computability.Probabilistic.Sampling.BitString
+public import CslibFrontier.Computability.Complexity.Problems.CSP.PlanarSAT.Hardness
 public import CslibFrontier.Computability.Streaming.Distinctness
 public import CslibFrontier.Computability.PCP.TwoProverGame.LowIndividualDegree.InductionBase
 public import CslibFrontier.Computability.Complexity.Classes.Sparse
