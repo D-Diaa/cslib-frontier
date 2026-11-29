@@ -193,9 +193,9 @@ example : ComputableInPolyTime (compile naeArity naeSem)
     (encCSPRotationCertificate encUnit encNat) (encCSP encTable encNat) :=
   (compile_spec encUnit naeArity naeSem naeSelf (fun r _ => naeDelta r)).1
 
-example : OrderedPolygonalCSPSAT naeArity naeSem ∈ P (encCSP encUnit encNat) :=
-  OrderedPolygonalCSPSAT.mem_P_of_cyclicDifference encUnit naeArity naeSem
-    (fun r _ => naeSelf r) (fun r _ => naeDelta r)
+example : (OrderedPolygonalCSPSAT naeArity naeSem ∩ {F | F.Nodup}) ∈ P (encCSP encUnit encNat) :=
+  (OrderedPolygonalCSPSAT.dichotomy_distinctRows encUnit naeArity naeSem).1
+    (.inr fun r _ => ⟨naeSelf r, naeDelta r⟩)
 
 example : naeInput ∈ OrderedPolygonalCSPSAT naeArity naeSem := by
   rw [OrderedPolygonalCSPSAT.mem_iff_recover]

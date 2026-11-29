@@ -49,6 +49,25 @@ structure ScopeFaceWalks (F : CSP Rel V) {G : Graph} (r : Graph.RotationSystem G
   /-- Each constraint's designated boundary follows its cyclic scope. -/
   successor : ∀ o, r.faceNext (darts o) = darts (argumentPermutation F o)
 
+omit [DecidableEq V] in
+/-- The designated scope walks assign distinct faces to distinct positive-arity rows.
+The face is the orbit of the dart at the row's first argument. -/
+def ScopeFaceWalks.faceEmbedding {F : CSP Rel V} {G : Graph} {r : Graph.RotationSystem G}
+    (walks : ScopeFaceWalks F r) : PositiveConstraint F ↪ r.Face where
+  toFun i := Quotient.mk _ (walks.darts ⟨i.val, ⟨0, i.property⟩⟩)
+  inj' := by
+    intro i j h
+    let o : F.Occurrence := ⟨i.val, ⟨0, i.property⟩⟩
+    let p : F.Occurrence := ⟨j.val, ⟨0, j.property⟩⟩
+    have hface : r.faceNext.SameCycle (walks.darts o) (walks.darts p) := Quotient.exact h
+    obtain ⟨n, hn⟩ := hface.exists_nat_pow_eq
+    have hs : Function.Semiconj walks.darts (argumentPermutation F) r.faceNext :=
+      fun a => (walks.successor a).symm
+    have hp := (hs.iterate_right n) o
+    rw [Equiv.Perm.iterate_eq_pow, Equiv.Perm.iterate_eq_pow, hn] at hp
+    exact Subtype.ext ((sameCycle_argumentPermutation o p).mp
+      ⟨(n : ℤ), by rw [zpow_natCast]; exact walks.darts.injective hp⟩)
+
 /-- A genus-zero facial representation induces an ordered genus-zero incidence rotation.
 This allows shared and auxiliary edges in the facial representation. -/
 theorem ScopeFaceWalks.exists_ordered_incidence_rotation {F : CSP Rel V} {G : Graph}
