@@ -9,6 +9,7 @@ module
 
 import CslibFrontier.Computability.Complexity.Problems.Graph.ClosedPassages.ComponentOrder
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.CrossingParityColors
+import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.HananiTutte
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.SeparatingPairOrder
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Rotation
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Subdrawing
@@ -123,6 +124,29 @@ private theorem crossingParity_of_embedding {K : Graph} {D : PolygonalDrawing K}
   exact hD.segment_interior_disjoint ⟨a, s⟩ ⟨b, t⟩
     (fun he => hne (congrArg Sigma.fst he).symm) w hw
     (openSegment_subset_segment ℝ _ _ hzt)
+
+-- The square has a separating pair at 0 and 1. The embedding preserves all four rotations.
+example :
+    let sq : Graph := ⟨[0, 1, 2, 3], [(0, 2), (2, 1), (0, 3), (3, 1)]⟩
+    let cert : RotationCertificate := ⟨[4, 2, 1, 7, 0, 6, 5, 3]⟩
+    let r := RotationCertificate.decode sq cert (by decide)
+    ∃ (E : PolygonalDrawing sq) (t : RotationSystem sq),
+      E.IsEmbedding ∧ E.Realizes t ∧ ∀ d, t.rotate d = r.rotate d := by
+  intro sq cert r
+  have hG : ∀ v ∈ sq.incidenceVertices, v ∈ sq.vertices := by decide
+  have hr : r.NumericalGenusZero :=
+    (RotationCertificate.verifyEuler_eq_true_iff (by decide :
+      RotationCertificate.verifyRotation sq cert = true)).mp (by decide)
+  have simple : ∀ d e : Dart sq, d.vertex = e.vertex →
+      d.reverse.vertex = e.reverse.vertex → d = e := by decide
+  obtain ⟨D, hD, hR⟩ := r.exists_polygonalDrawing hG hr
+  have hreg := hD.hasRegularContacts (RotationSystem.vertex_mem hG) (by decide)
+  have heven : D.EvenCrossings (fun _ => True) :=
+    fun _ _ hne _ => crossingParity_of_embedding hD hne
+  obtain ⟨E, t, hE, ht, preserve⟩ := hreg.exists_embedding_of_evenCrossings hR hD.simple
+    hD.vertices_injective hG (fun _ d e h =>
+      Subtype.ext (simple d.val e.val (d.property.trans e.property.symm) h)) heven
+  exact ⟨E, t, hE, ht, fun d => preserve d trivial⟩
 
 private theorem rotation_genus_zero : rotation.NumericalGenusZero := by
   have hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices := by decide

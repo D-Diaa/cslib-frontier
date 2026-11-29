@@ -9,6 +9,7 @@ module
 
 import CslibFrontier.Computability.Complexity.Problems.Graph.ClosedPassages.Polygonal
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.CutVertex
+import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.HananiTutte
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Rotation
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.SeparatorSide
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Star
@@ -307,6 +308,16 @@ private theorem star_two_opposite (w : ℕ) :
   have h : ∀ d f : Dart (starGraph 2), d.vertex = f.vertex →
       d.reverse.vertex = f.reverse.vertex → d = f := by decide
   exact fun d f he => Subtype.ext (h d.val f.val (d.property.trans f.property.symm) he)
+
+-- The embedding theorem preserves the entire clockwise rotation when all vertices are marked.
+example : ∃ (E : PolygonalDrawing (starGraph 2)) (t : RotationSystem (starGraph 2)),
+    E.IsEmbedding ∧ E.Realizes t ∧
+      ∀ d, t.rotate d = (star_isEmbedding 2).rotation.rotate d := by
+  obtain ⟨E, t, hE, hreal, hagree⟩ := (regular 2).exists_embedding_of_evenCrossings
+    (star_isEmbedding 2).realizes_rotation (star_isEmbedding 2).simple
+    (star_isEmbedding 2).vertices_injective (starGraph_endpoints_declared 2) star_two_opposite
+    (star_even 2 fun _ => True)
+  exact ⟨E, t, hE, hreal, fun d => hagree d trivial⟩
 
 -- The two spokes through the center supply one marker between the leaves.
 example :
