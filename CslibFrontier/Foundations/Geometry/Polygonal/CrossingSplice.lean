@@ -285,16 +285,6 @@ private theorem intervalSupport_subset (p : Route) (i j : Fin p.segments) {s t :
   have hhi : (if k = j then t else 1) ≤ 1 := by split_ifs <;> first | assumption | exact le_rfl
   exact p.at_mem_support k ⟨hlo.trans hu.1, hu.2.trans hhi⟩
 
-private theorem intersectionParity_eq_zero_of_disjoint {p r : Route}
-    (h : Disjoint p.support r.support) : p.intersectionParity r = 0 := by
-  classical
-  unfold intersectionParity
-  refine Finset.sum_eq_zero fun i _ => Finset.sum_eq_zero fun j _ => decide_eq_false ?_
-  rintro ⟨z, hi, hj⟩
-  exact Set.disjoint_left.mp h
-    (Set.mem_iUnion.mpr ⟨i, openSegment_subset_segment ℝ _ _ hi⟩)
-    (Set.mem_iUnion.mpr ⟨j, openSegment_subset_segment ℝ _ _ hj⟩)
-
 private theorem intervalParity_splice (p : Route) {i j : Fin p.segments} (hij : i < j)
     (r : Route) {li ui lj uj : ℝ} (hli : 0 < li) (hi : li < ui) (hui : ui < 1)
     (hlj : 0 < lj) (hj : lj < uj) (huj : uj < 1)

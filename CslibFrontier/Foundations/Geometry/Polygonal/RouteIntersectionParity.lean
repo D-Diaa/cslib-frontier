@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Foundations.Geometry.Polygonal.ComplexMul
 public import CslibFrontier.Foundations.Geometry.Polygonal.RouteParity
 import CslibFrontier.Foundations.Geometry.Polygonal.RayParityDirection
+import CslibFrontier.Foundations.Geometry.Polygonal.RouteInterior
 
 /-!
 # Intersection parity of polygonal routes
@@ -34,6 +35,17 @@ open Classical in
   ∑ i : Fin p.segments, ∑ j : Fin q.segments, decide
     ((openSegment ℝ (p.point i.castSucc) (p.point i.succ) ∩
       openSegment ℝ (q.point j.castSucc) (q.point j.succ)).Nonempty)
+
+/-- Disjoint route supports have no indexed intersection events. -/
+theorem intersectionParity_eq_zero_of_disjoint {p r : Route}
+    (h : Disjoint p.support r.support) : p.intersectionParity r = 0 := by
+  classical
+  unfold intersectionParity
+  refine Finset.sum_eq_zero fun i _ => Finset.sum_eq_zero fun j _ => decide_eq_false ?_
+  rintro ⟨z, hi, hj⟩
+  exact Set.disjoint_left.mp h
+    (Set.mem_iUnion.mpr ⟨i, openSegment_subset_segment ℝ _ _ hi⟩)
+    (Set.mem_iUnion.mpr ⟨j, openSegment_subset_segment ℝ _ _ hj⟩)
 
 /-- Interchanging the routes preserves the parity of their indexed intersections. -/
 theorem intersectionParity_symm (p q : Route) :
@@ -76,6 +88,40 @@ theorem intersectionParity_line_line (a b c d : ℂ) :
   unfold intersectionParity
   change (∑ i : Fin 1, ∑ j : Fin 1, _) = _
   rw [Fin.sum_univ_one, Fin.sum_univ_one]; rfl
+
+/-- A segment meeting a simple route at a unique point, away from both routes'
+listed points, has odd intersection parity with that route. -/
+theorem IsSimple.intersectionParity_line_eq_true {p : Route} (hp : p.IsSimple)
+    {a b : ℂ} (ha : a ∉ p.support) (hb : b ∉ p.support)
+    (hnodes : ∀ k : Fin (p.segments + 1), p.point k ∉ segment ℝ a b)
+    (h : ∃! z, z ∈ segment ℝ a b ∩ p.support) :
+    p.intersectionParity (line a b) = true := by
+  classical
+  obtain ⟨z, hz, huniq⟩ := h
+  obtain ⟨i, hi⟩ := Set.mem_iUnion.mp hz.2
+  have hline : z ∈ openSegment ℝ a b :=
+    mem_openSegment_of_ne_left_right (fun he => ha (he ▸ hz.2)) (fun he => hb (he ▸ hz.2)) hz.1
+  let meets (j : Fin p.segments) :=
+    (openSegment ℝ (p.point j.castSucc) (p.point j.succ) ∩ openSegment ℝ a b).Nonempty
+  have hzi : z ∈ openSegment ℝ (p.point i.castSucc) (p.point i.succ) :=
+    mem_openSegment_of_ne_left_right (fun he => hnodes i.castSucc (he ▸ hz.1))
+      (fun he => hnodes i.succ (he ▸ hz.1)) hi
+  have hmeet : meets i := ⟨z, hzi, hline⟩
+  have unique (j : Fin p.segments) (hj : meets j) : j = i := by
+    obtain ⟨w, hwj, hwl⟩ := hj
+    have hw := huniq w ⟨openSegment_subset_segment ℝ _ _ hwl,
+      Set.mem_iUnion.mpr ⟨j, openSegment_subset_segment ℝ _ _ hwj⟩⟩
+    rw [openSegment_eq_image_lineMap] at hzi hwj
+    obtain ⟨s, hs, hsz⟩ := hzi
+    obtain ⟨t, ht, htw⟩ := hwj
+    exact (hp.index_time_eq_of_eval_eq_of_mem_Ioo j i ht ⟨hs.1.le, hs.2.le⟩
+      (htw.trans (hw.trans hsz.symm))).1
+  change (∑ j : Fin p.segments, ∑ _ : Fin 1, decide (meets j)) = true
+  simp only [Fin.sum_univ_one]
+  rw [Finset.sum_eq_single i]
+  · exact decide_eq_true hmeet
+  · exact fun j _ hji => decide_eq_false fun hj => hji (unique j hj)
+  · simp
 
 /-- Nonzero complex multiplication preserves incidence of the open segment pairs. -/
 theorem intersectionParity_mulComplex (p q : Route) {u : ℂ} (hu : u ≠ 0) :
