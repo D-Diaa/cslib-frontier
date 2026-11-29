@@ -252,6 +252,8 @@ theorem popWorkWord_haltsWithin {wordIn : List Bool} (tape : Fin k)
 
 /-! ### Guessing a word into a marked interval -/
 
+variable {StackSym : Type*}
+
 /-- Guess one bit per nonblank cell on a selected work tape, in left-to-right order. The first
 blank terminates the phase. The transition indices are the guessed bits, with a singleton halt. -/
 def guessWorkWord (tape : Fin k) : CountingAuxPDA k Bool StackSym Unit :=
