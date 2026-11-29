@@ -42,7 +42,7 @@ theorem length_encList_eq_sum_map (l : List α) :
   simp [List.sum_map_add, List.sum_map_mul_left]
 
 /-- Reversing a list preserves the full encoded size, including each element's framing. -/
-@[simp] theorem length_encList_reverse (l : List α) :
+theorem length_encList_reverse (l : List α) :
     (encList enc l.reverse).length = (encList enc l).length := by
   simp
 
