@@ -345,6 +345,17 @@ theorem haltsWithin_left {cfg : AuxPDA.Cfg k Symbol StackSym First input} {fuel 
 
 end Sequential
 
+/-- The auxiliary lift of a deterministic tape machine offers at most one occurrence. -/
+theorem ofDeterministic_actions_length_le_one {State Alphabet Stack : Type}
+    {input : List Alphabet}
+    (tm : MultiTapeTM k Alphabet State) (cfg : AuxPDA.Cfg k Alphabet Stack State input) :
+    ((ofMultiTapeCTM (MultiTapeCTM.ofDeterministic tm)).actions cfg).length ≤ 1 := by
+  obtain ⟨c, stack⟩ := cfg
+  rw [ofMultiTapeCTM_actions, List.length_map]
+  cases hc : c.state with
+  | none => simp [MultiTapeCTM.actions, hc]
+  | some q => simp [MultiTapeCTM.actions_ofDeterministic _ c q hc]
+
 /-- A deterministic tape routine has exactly one complete AuxPDA occurrence trace under
 a sufficient clock. Running the routine leaves the existing stack untouched. -/
 theorem existsUnique_runBranch_ofDeterministic {State : Type} {Symbol StackSym : Type}

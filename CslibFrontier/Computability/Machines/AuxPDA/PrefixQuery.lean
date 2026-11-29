@@ -12,8 +12,13 @@ public import CslibFrontier.Computability.Machines.AuxPDA.Sequential
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.InputPrefix
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.ExtendTapes
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Cursor
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.RunsBetween
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.HaltingTime
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.FrameMachines
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelNormalForm
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelOnWords
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelTransducer
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.OutputToTape
 import Mathlib.Data.Nat.Log
 
@@ -38,6 +43,22 @@ automaton. The last selected tape supplies a prepared prefix followed by the phy
 noncomputable def prefixQuery {Q : Type} {m : ℕ} (tm : MultiTapeTM k Symbol Q)
     (layout : Fin (k + 1) ↪ Fin m) : CountingAuxPDA m Symbol StackSym (InputPrefix.Control Q) :=
   ofMultiTapeCTM (MultiTapeCTM.ofDeterministic ((InputPrefix.machine tm).extendTapes layout))
+
+open MultiTapeTM in
+/-- The initial state of a prefix query reads from the prepared prefix. -/
+theorem prefixQuery_q₀ {Q : Type} {m : ℕ} (tm : MultiTapeTM k Symbol Q)
+    (layout : Fin (k + 1) ↪ Fin m) :
+    (prefixQuery (StackSym := StackSym) tm layout).q₀ = .run .stored tm.q₀ := by
+  simp [prefixQuery, ofMultiTapeCTM, MultiTapeCTM.ofDeterministic, InputPrefix.machine_q₀,
+    MultiTapeTM.extendTapes, MultiTapeTM.adapt]
+
+open MultiTapeTM in
+/-- A prefix query offers at most one transition occurrence at every configuration. -/
+theorem prefixQuery_actions_length_le_one {Q : Type} {m : ℕ} (tm : MultiTapeTM k Symbol Q)
+    (layout : Fin (k + 1) ↪ Fin m)
+    (cfg : AuxPDA.Cfg m Symbol StackSym (InputPrefix.Control Q) input) :
+    ((prefixQuery tm layout).actions cfg).length ≤ 1 :=
+  ofDeterministic_actions_length_le_one _ cfg
 
 open MultiTapeTM in
 /-- Every branch of the query halts within the doubled clock. Its unique complete trace
@@ -71,18 +92,6 @@ theorem prefixQuery_runBranch {Q : Type} {m : ℕ} (tm : MultiTapeTM k Symbol Q)
   · simpa only [hr, prefixQuery, embedded, body, start, final] using
       (CountingAuxPDA.existsUnique_runBranch_ofDeterministic embedded
         (⟨embed layout start tapes heads, stack⟩ : AuxPDA.Cfg m Symbol StackSym _ input) _ hhalt)
-
-open MultiTapeTM in
-/-- A prefix query offers at most one transition occurrence at every configuration. -/
-theorem prefixQuery_actions_length_le_one {Q : Type} {m : ℕ} (tm : MultiTapeTM k Symbol Q)
-    (layout : Fin (k + 1) ↪ Fin m)
-    (cfg : AuxPDA.Cfg m Symbol StackSym (InputPrefix.Control Q) input) :
-    ((prefixQuery tm layout).actions cfg).length ≤ 1 := by
-  obtain ⟨c, stack⟩ := cfg
-  rw [prefixQuery, ofMultiTapeCTM_actions, List.length_map]
-  cases hc : c.state with
-  | none => simp [MultiTapeCTM.actions, hc]
-  | some q => simp [MultiTapeCTM.actions_ofDeterministic _ c q hc]
 
 open MultiTapeTM MultiTapeTM.ComputableInSpace in
 /-- A workspace certificate for a query on registers and read-only input gives a reusable
@@ -238,5 +247,163 @@ theorem exists_prefixQuery_of_inSpace {ρ α β : Type}
       have hhalt : (tm.runFrom start t).Halted := by rw [hend]; rfl
       simpa only [hend, start] using
         prefixQuery_runBranch tm pre start layout tapes heads stack hhalt
+
+end Turing.CountingAuxPDA
+
+namespace Turing.MultiTapeTM
+
+/-- Read a word on work tape `1`, writing its frame on blank work tape `0`.
+Tape `2` is blank scratch. The physical input head is stationary. -/
+noncomputable def frameWorkWord :
+    MultiTapeTM 3 Bool
+      (MarkWorkState ⊕ (((Unit × Option Bool × Bool) ⊕ RewindState) ⊕ RewindWorkState) ⊕
+        MarkWorkState) :=
+  ((Encodings.frameT.toTM.seq (rewindInput Bool)).onWords true).freezeInput
+
+/-- Framing uses linear time and work cells and preserves the source word and physical
+input cursor. Both word heads finish at their entry coordinates, which can be chosen
+independently. -/
+theorem runsBetween_frameWorkWord {input : List Bool} (pos : Fin (input.length + 2))
+    (word : List Bool) (origins : Fin 3 → ℤ) (out : List Bool) :
+    RunsBetween frameWorkWord
+      ((wordsCfgAt input pos (some ()) ![[], word, []] out).shift origins)
+      ((wordsCfgAt input pos (some ()) ![frame word, word, []] out).shift origins)
+      (6 * word.length + 15) (6 * word.length + 20) := by
+  have htidy := Encodings.frameT.computesTidily word
+  rw [show Encodings.frameT.q₀ = () from rfl, Encodings.frameT_run] at htidy
+  have h := (htidy.onWords true).freezeInput
+  have hws : ![[], word, []] =
+      Function.update (fun _ : Fin 3 => ([] : List Bool)) 1 word := by
+    funext i
+    fin_cases i <;> simp [Function.update]
+  obtain ⟨pos', ws', emitted, hrun, ⟨rfl, hwords, rfl⟩, hspace⟩ :=
+    h input pos ![[], word, []] out hws
+  have hout : ws' = ![frame word, word, []] := by
+    rw [hwords]
+    funext i
+    fin_cases i <;> simp [Function.update]
+  rw [hout] at hrun
+  have htime : 4 * word.length + 8 + (frame word).length + 6 = 6 * word.length + 15 := by
+    rw [length_frame]
+    omega
+  rw [htime] at hrun hspace
+  apply RunsBetween.shift
+  refine ⟨?_, ?_⟩
+  · simpa only [frameWorkWord, wordsCfgAt, Cfg.withState, List.append_nil] using hrun
+  · simp only [frameWorkWord, wordsCfgAt, Cfg.withState]
+    exact hspace.trans (by rw [length_frame]; omega)
+
+end Turing.MultiTapeTM
+
+namespace Turing.CountingAuxPDA
+
+open MultiTapeTM
+
+variable {k m : ℕ} {StackSym : Type} {input : List Bool}
+
+/-- Frame a live register on the selected prefix tape and then run the query on that prefix.
+The framing and query share the prefix tape, and the query's other selected tapes start blank.
+The two phases have a single complete occurrence trace and leave the auxiliary stack unchanged. -/
+theorem frameWorkWord_prefixQuery_runBranch {Q : Type}
+    (tm : MultiTapeTM k Bool Q) (layout : Fin (k + 1) ↪ Fin m)
+    (e : Fin 3 ↪ Fin m) (hshared : e 0 = layout (Fin.last k))
+    (hsep : ∀ i : Fin k, layout i.castSucc ∉ Set.range e)
+    (word : List Bool) (tapes : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ)
+    (hblank : ∀ i : Fin k, tapes (layout i.castSucc) = fun _ => none)
+    (hhead : ∀ i : Fin k, heads (layout i.castSucc) = 0) (stack : List StackSym) :
+    let before := (wordsCfgAt input 0 (some ()) ![[], word, []] []).shift ![1, 0, 0]
+    let after := (wordsCfgAt input 0 (some ()) ![frame word, word, []] []).shift ![1, 0, 0]
+    let ready := embed e after tapes heads
+    let prep := ofMultiTapeCTM (MultiTapeCTM.ofDeterministic (frameWorkWord.extendTapes e))
+    let query := prefixQuery tm layout
+    let init := InputPrefix.config (frame word) (tm.initCfg (frame word ++ input))
+    let entry := Sequential.left query
+      ⟨(embed e before tapes heads).withState (some prep.q₀), stack⟩
+    ∀ {indices out},
+      query.runBranch ⟨embed layout init ready.workTapes ready.workTapePos, stack⟩ indices =
+        some ⟨out, stack⟩ → out.Halted →
+      (prep.seq query).HaltsWithin (6 * word.length + 15 + indices.length) entry ∧
+        ∃! trace, (prep.seq query).runBranch entry trace =
+          some (Sequential.right (⟨out, stack⟩ : AuxPDA.Cfg m Bool StackSym _ input)) := by
+  let before := (wordsCfgAt input 0 (some ()) ![[], word, []] []).shift ![1, 0, 0]
+  let after := (wordsCfgAt input 0 (some ()) ![frame word, word, []] []).shift ![1, 0, 0]
+  let laden := embed e before tapes heads
+  let ready := embed e after tapes heads
+  let frameTM := frameWorkWord.extendTapes e
+  let prep := ofMultiTapeCTM (StackSym := StackSym) (MultiTapeCTM.ofDeterministic frameTM)
+  let query := prefixQuery (StackSym := StackSym) tm layout
+  let init := InputPrefix.config (frame word) (tm.initCfg (frame word ++ input))
+  have hinit : init =
+      ⟨some (.run .stored tm.q₀), 0, Fin.lastCases (fun z => tapeOfList (frame word) (z - 1))
+        (fun _ => fun _ => none), Fin.lastCases 1 (fun _ => 0), []⟩ := by
+    dsimp only [init]
+    rw [initCfg_eq_wordsCfg, InputPrefix.config_wordsCfg _ (frame_ne_nil word)]
+    simp only [tapeOfList_nil, Option.map_some]
+  have hview : viewCfg e laden = before := by
+    refine Cfg.ext rfl rfl (funext fun i => ?_) (funext fun i => ?_) rfl
+    · exact embed_workTapes_embed e before tapes heads i
+    · exact embed_workTapePos_embed e before tapes heads i
+  have hf : RunsBetween frameTM laden ready (6 * word.length + 15)
+      (6 * word.length + 20 + (m - 3)) := by
+    have h : RunsBetween frameWorkWord before after (6 * word.length + 15)
+        (6 * word.length + 20) := runsBetween_frameWorkWord 0 word ![1, 0, 0] []
+    rw [← hview] at h
+    have hr : embed e after laden.workTapes laden.workTapePos = ready := by
+      refine Cfg.ext rfl rfl (funext fun i => ?_) (funext fun i => ?_) rfl <;>
+        simp only [laden, ready, embed] <;> cases partialInv e i <;> rfl
+    rw [← hr]
+    exact h.extendTapes e
+  have ht : ∀ i, ready.workTapes (layout i) = init.workTapes i := by
+    intro i
+    induction i using Fin.lastCases with
+    | last =>
+      rw [← hshared, embed_workTapes_embed, hinit]
+      simp [after, Cfg.shift, wordsCfgAt]
+    | cast i =>
+      rw [embed_workTapes_of_notMem_range _ _ _ _ (hsep i), hblank i, hinit]
+      simp
+  have hp : ∀ i, ready.workTapePos (layout i) = init.workTapePos i := by
+    intro i
+    induction i using Fin.lastCases with
+    | last =>
+      rw [← hshared, embed_workTapePos_embed, hinit]
+      simp [after, Cfg.shift, wordsCfgAt]
+    | cast i =>
+      rw [embed_workTapePos_of_notMem_range _ _ _ _ (hsep i), hhead i, hinit]
+      simp
+  have hentry : embed layout init ready.workTapes ready.workTapePos =
+      ready.withState (some query.q₀) := by
+    rw [embed_eq_of_forall_embed layout init ht hp]
+    refine Cfg.ext ?_ ?_ rfl rfl ?_
+    · rw [hinit]
+      exact congrArg some (prefixQuery_q₀ (StackSym := StackSym) tm layout).symm
+    · change init.inputPos = 0
+      rw [hinit]
+    · change init.output = []
+      rw [hinit]
+  dsimp only
+  intro indices out hrun hhalt
+  change query.runBranch ⟨embed layout init ready.workTapes ready.workTapePos, stack⟩ indices =
+    some ⟨out, stack⟩ at hrun
+  rw [hentry] at hrun
+  have hh : (frameTM.runFrom (laden.withState (some frameTM.q₀))
+      (6 * word.length + 15)).Halted := by rw [hf.1]; rfl
+  obtain ⟨trace, ⟨htrace, hprep⟩, _⟩ := existsUnique_runBranch_ofDeterministic frameTM
+    (⟨laden.withState (some frameTM.q₀), stack⟩ : AuxPDA.Cfg m Bool StackSym _ input) _ hh
+  rw [hf.1] at hprep
+  have hfull := Sequential.runBranch_append prep query hprep rfl hrun
+  have hh' {First : Type} :
+      (Sequential.right (First := First)
+        (⟨out, stack⟩ : AuxPDA.Cfg m Bool StackSym _ input)).Halted :=
+    Option.map_eq_none_iff.mpr hhalt
+  have hdet (cfg : AuxPDA.Cfg m Bool StackSym _ input) :
+      ((prep.seq query).actions cfg).length ≤ 1 :=
+    seq_actions_length_le_one prep query (ofDeterministic_actions_length_le_one frameTM)
+      (prefixQuery_actions_length_le_one tm layout) cfg
+  have hclock := haltsWithin_of_runBranch_of_actions_length_le_one _ hdet hfull hh'
+  refine ⟨hclock.mono ?_, trace ++ indices, hfull, ?_⟩
+  · simp only [List.length_append]
+    omega
+  · exact fun other hr => runBranch_unique_of_actions_length_le_one _ hdet hr hfull hh' hh'
 
 end Turing.CountingAuxPDA
