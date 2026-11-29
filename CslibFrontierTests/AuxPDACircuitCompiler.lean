@@ -697,8 +697,8 @@ private def dyckReplayTapes (k : ℕ) : GateVisitTapes (k + 1 + 4) where
 private abbrev dyckReplayMarks := List.replicate dyckGateCount.size false
 
 open CountingAuxPDA ComputableInSpace MultiTapeCTM.GuessMachine in
--- The marked start has an all-branches clock. A valid Dyck edge pushes its child, and a
--- fixed-width out-of-range guess rejects. Each word's guess trace has a unique continuation.
+-- The marked start has one successful trace per Dyck OR child and an all-branches clock.
+-- A valid guess pushes its child, and a fixed-width out-of-range guess rejects.
 example :
     ∃ (k : ℕ) (Q : Type) (tm : MultiTapeTM (k + 1) Bool Q),
       let check := packedOrCheck tm (dyckQueryTapes k) (dyckPairTapes k)
@@ -712,7 +712,12 @@ example :
         ⟨(embed (dyckPairTapes k) data (fun _ _ => none) (fun _ => 0)).withState (some ()),
           pendingGateBits pending⟩
       let entry := Sequential.left continuation start
-      (∃ fuel, machine.HaltsWithin fuel entry) ∧
+      (∃ fuel, machine.HaltsWithin fuel entry ∧
+        ((machine.branches fuel entry).filter fun indices =>
+          (machine.runBranch entry indices).any
+            (fun out => out.tapes.workTapeSymbols tapes.status == some true)).card =
+          Nat.card {child : DyckEdgeGate // (dyck1Circuit dyckEdgeWord).orChild
+            matchedDyckEdge.1 child}) ∧
         (∀ accept : Bool,
           let guess := (dyckReplayRequest accept).1.2
           ∃ tail out, machine.runBranch entry (trace guess ++ tail) = some out ∧ out.Halted ∧
@@ -756,8 +761,8 @@ example :
     have he' := congrArg Fin.val he
     change k = k + 1 + 2 at he'
     omega
-  obtain ⟨hclock, hvisit, hclass⟩ := gateVisitCase_or_of_prefixQuery (input := dyckEdgeWord)
-    tm layout e tapes rfl hsep rfl rfl hd circuit matchedDyckEdge.1 pending
+  obtain ⟨hclock, hvisit, hclass, equiv, _⟩ := gateVisitCase_or_of_prefixQuery
+    (input := dyckEdgeWord) tm layout e tapes rfl hsep rfl rfl hd circuit matchedDyckEdge.1 pending
     (fun _ _ => none) (fun _ => 0) (fun _ => rfl) (fun _ => rfl)
     (C * (dyckEdgeWord.length + 1) ^ d) (by
       intro guess hlen
@@ -771,7 +776,8 @@ example :
         replayOrWords_binaryWord circuit matchedDyckEdge.1 guess
       rw [he] at hrun
       exact ⟨indices, hi.trans ht, hrun⟩)
-  refine ⟨⟨_, hclock⟩, ?_, ?_⟩
+  refine ⟨⟨_, hclock, ?_⟩, ?_, ?_⟩
+  · exact (Nat.card_eq_finsetCard _).symm.trans (Nat.card_congr equiv.symm)
   · intro accept
     let word := (dyckReplayRequest accept).1.2
     have hlen : word.length = dyckGateCount.size := by

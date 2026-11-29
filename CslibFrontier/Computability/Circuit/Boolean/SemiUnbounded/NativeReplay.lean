@@ -1059,12 +1059,97 @@ theorem gateVisitCase_or_packed_runBranch {Q : Type} (tm : MultiTapeTM k Bool Q)
   obtain ⟨tailOut, hr, rfl⟩ := hr
   exact hu js tailOut (hstart ▸ hr) (Option.map_eq_none_iff.mp ht)
 
+open MultiTapeCTM.GuessMachine in
+private theorem orVisitSuccessEquiv {State : Type} {count fuel : ℕ}
+    (machine : CountingAuxPDA N Bool Bool State) (entry : AuxPDA.Cfg N Bool Bool State input)
+    (status : Fin N) (C : LayeredSemiUnboundedCircuit (Fin count)) [DecidableRel C.orChild]
+    (parent : Fin count) (pending : List (Fin count))
+    (hclock : machine.HaltsWithin fuel entry)
+    (hvisit : ∀ guess : List Bool, guess.length = count.size →
+      let child := C.replayOrChild parent guess
+      ∃ tail out, machine.runBranch entry (trace guess ++ tail) = some out ∧ out.Halted ∧
+        out.stack = pendingGateBits (child.toList ++ pending) ∧
+        out.tapes.workTapeSymbols status = some child.isSome ∧
+        ∀ js target, machine.runBranch entry (trace guess ++ js) = some target →
+          target.Halted → js = tail)
+    (hclass : ∀ indices out, machine.runBranch entry indices = some out → out.Halted →
+      ∃ guess tail, guess.length = count.size ∧ indices = trace guess ++ tail ∧
+        out.tapes.workTapeSymbols status = some (C.replayOrChild parent guess).isSome) :
+    let successes := (machine.branches fuel entry).filter fun indices =>
+      (machine.runBranch entry indices).any
+        (fun out => out.tapes.workTapeSymbols status == some true)
+    ∃ branches : {child : Fin count // C.orChild parent child} ≃ ↥successes,
+      ∀ child, ∃ tail out, (branches child).val =
+        trace (Cslib.BitString.binaryWord count.size child.val.val) ++ tail ∧
+        machine.runBranch entry (branches child).val = some out ∧
+        out.stack = pendingGateBits (child.val :: pending) := by
+  classical
+  let successes := (machine.branches fuel entry).filter fun indices =>
+    (machine.runBranch entry indices).any (fun out => out.tapes.workTapeSymbols status == some true)
+  let Child := {child : Fin count // C.orChild parent child}
+  let word (child : Child) := Cslib.BitString.binaryWord count.size child.val.val
+  have hlen (child : Child) : (word child).length = count.size :=
+    Cslib.BitString.length_binaryWord (child.val.isLt.trans (Nat.lt_size_self count))
+  have hchild (child : Child) : C.replayOrChild parent (word child) = some child.val :=
+    (C.replayOrChild_eq_some_iff parent child.val _).mpr
+      ⟨(decodeReplayChoice_eq_some_iff _ _).mpr rfl, child.property⟩
+  have heach (child : Child) :
+      ∃ tail out, machine.runBranch entry (trace (word child) ++ tail) = some out ∧ out.Halted ∧
+        out.stack = pendingGateBits (child.val :: pending) ∧
+        out.tapes.workTapeSymbols status = some true ∧
+        ∀ js target, machine.runBranch entry (trace (word child) ++ js) = some target →
+          target.Halted → js = tail := by
+    have h := hvisit (word child) (hlen child)
+    dsimp only at h
+    simpa only [hchild child, Option.toList_some, List.singleton_append, Option.isSome_some]
+      using h
+  choose tail out hr hh hs hf hu using heach
+  let follow (child : Child) : ↥successes :=
+    ⟨trace (word child) ++ tail child, Finset.mem_filter.mpr
+      ⟨(machine.mem_branches_iff _ _ _).mpr
+        ⟨hclock.length_le (hr child), out child, hr child, hh child⟩,
+        by simp [hr child, hf child]⟩⟩
+  have hprefix (child : Child) : (follow child).val.take (count.size + 1) = trace (word child) := by
+    have h := (length_trace (word child)).trans (congrArg (· + 1) (hlen child))
+    change (trace (word child) ++ tail child).take (count.size + 1) = _
+    rw [← h, List.take_append_of_le_length le_rfl, List.take_length]
+  have hinj : Function.Injective follow := by
+    intro a b hab
+    have htr : trace (word a) = trace (word b) :=
+      (hprefix a).symm.trans (hab ▸ hprefix b)
+    have he := congrArg (C.replayOrChild parent) (trace_injective htr)
+    rw [hchild a, hchild b] at he
+    exact Subtype.ext (Option.some.inj he)
+  have hsurj : Function.Surjective follow := by
+    intro branch
+    obtain ⟨hm, hsuc⟩ := Finset.mem_filter.mp branch.property
+    obtain ⟨_, result, hrun, hhalt⟩ := (machine.mem_branches_iff _ _ _).mp hm
+    have hstatus : result.tapes.workTapeSymbols status = some true := by
+      simpa [hrun] using hsuc
+    obtain ⟨guess, suffix, _, htrace, hflag⟩ := hclass branch.val result hrun hhalt
+    cases hchoice : C.replayOrChild parent guess with
+    | none => simp [hchoice, hstatus] at hflag
+    | some child =>
+      obtain ⟨hdecode, hedge⟩ := (C.replayOrChild_eq_some_iff parent child guess).mp hchoice
+      let g : Child := ⟨child, hedge⟩
+      have hw : guess = word g := (decodeReplayChoice_eq_some_iff _ _).mp hdecode
+      have hn : machine.runBranch entry (trace (word g) ++ suffix) = some result := by
+        rw [← hw, ← htrace]
+        exact hrun
+      have ht := hu g suffix result hn hhalt
+      refine ⟨g, Subtype.ext ?_⟩
+      change trace (word g) ++ tail g = branch.val
+      rw [← ht, ← hw, htrace]
+  exact ⟨Equiv.ofBijective follow ⟨hinj, hsurj⟩,
+    fun child => ⟨tail child, out child, rfl, hr child, hs child⟩⟩
+
 open MultiTapeTM MultiTapeCTM.GuessMachine in
 /-- Lift a uniform clock for the buffered OR-child query to the full native gate visit.
 Every fixed-width word has one complete continuation, with the decoded OR child pushed
 on success and the pending stack preserved on failure. The clock adds the costs of
 guessing, rewinding, packing, framing and transferring the answer. Every completed
-trace starts with the occurrence trace of one fixed-width word. -/
+trace starts with the occurrence trace of one fixed-width word. The successful traces
+are in bijection with the OR children and each trace pushes its corresponding child. -/
 theorem gateVisitCase_or_of_prefixQuery {Q : Type} (tm : MultiTapeTM (k + 1) Bool Q)
     (layout : Fin (k + 1 + 1) ↪ Fin N) (e : Fin 4 ↪ Fin N) (tapes : GateVisitTapes N)
     (hshared : e 0 = layout (Fin.last (k + 1)))
@@ -1107,11 +1192,19 @@ theorem gateVisitCase_or_of_prefixQuery {Q : Type} (tm : MultiTapeTM (k + 1) Boo
           out.tapes.workTapeSymbols tapes.status = some child.isSome ∧
           ∀ js target, machine.runBranch entry (trace guess ++ js) = some target →
             target.Halted → js = tail) ∧
-      ∀ indices out, machine.runBranch entry indices = some out → out.Halted →
+      (∀ indices out, machine.runBranch entry indices = some out → out.Halted →
         ∃ guess tail, guess.length = count.size ∧ indices = trace guess ++ tail ∧
           let child := C.replayOrChild parent guess
           out.stack = pendingGateBits (child.toList ++ pending) ∧
-            out.tapes.workTapeSymbols tapes.status = some child.isSome := by
+            out.tapes.workTapeSymbols tapes.status = some child.isSome) ∧
+      let successes := (machine.branches (31 * count.size + 47 + queryClock) entry).filter
+        fun indices => (machine.runBranch entry indices).any
+          (fun out => out.tapes.workTapeSymbols tapes.status == some true)
+      ∃ branches : {child : Fin count // C.orChild parent child} ≃ ↥successes,
+        ∀ child, ∃ tail out, (branches child).val =
+          trace (Cslib.BitString.binaryWord count.size child.val.val) ++ tail ∧
+          machine.runBranch entry (branches child).val = some out ∧
+          out.stack = pendingGateBits (child.val :: pending) := by
   let parentWord := Cslib.BitString.binaryWord count.size parent.val
   let marks := List.replicate count.size false
   let data := FreezeInput.atPos (input := input) 0
@@ -1183,17 +1276,28 @@ theorem gateVisitCase_or_of_prefixQuery {Q : Type} (tm : MultiTapeTM (k + 1) Boo
   have hend : start.tapes.workTapes tapes.guess
       (start.tapes.workTapePos tapes.guess + (count.size : ℤ)) = none := by
     rw [hp, hmarkers, zero_add, tapeOfList_ofNat, List.getElem?_eq_none_iff, List.length_replicate]
-  refine ⟨?_, ?_, ?_⟩
-  · have hclock := gateVisitCase_or_haltsWithin tapes check
+  have hclock : machine.HaltsWithin (31 * count.size + 47 + queryClock) entry := by
+    have hclock := gateVisitCase_or_haltsWithin tapes check
       (packedOrCheck_actions_length_le_one tm layout e) start count.size fuel rfl hmarked hend
       (fun word hlen => by
         obtain ⟨tail, out, hr, hh, _, _, htail, _⟩ := hvisit word hlen
         exact ⟨tail, out, htail, hr, hh⟩)
     exact hclock.mono (by dsimp only [fuel]; omega)
-  · intro guess hlen
+  have heach (guess : List Bool) (hlen : guess.length = count.size) :
+      let child := C.replayOrChild parent guess
+      ∃ tail out, machine.runBranch entry (trace guess ++ tail) = some out ∧ out.Halted ∧
+        out.stack = pendingGateBits (child.toList ++ pending) ∧
+        out.tapes.workTapeSymbols tapes.status = some child.isSome ∧
+        ∀ js target, machine.runBranch entry (trace guess ++ js) = some target →
+          target.Halted → js = tail := by
     obtain ⟨tail, out, hr, hh, hs, hf, _, hu⟩ := hvisit guess hlen
     exact ⟨tail, out, hr, hh, hs, hf, hu⟩
-  · intro indices out hr ho
+  have hclass {indices out} (hr : machine.runBranch entry indices = some out)
+      (ho : out.Halted) :
+      ∃ guess tail, guess.length = count.size ∧ indices = trace guess ++ tail ∧
+        let child := C.replayOrChild parent guess
+        out.stack = pendingGateBits (child.toList ++ pending) ∧
+          out.tapes.workTapeSymbols tapes.status = some child.isSome := by
     let guesser := guessWorkWord (StackSym := Bool) tapes.guess
     let continuation := check.seq (transferOrAnswer tapes)
     let halt {S : Type} (cfg : AuxPDA.Cfg N Bool Bool S input) :
@@ -1216,6 +1320,11 @@ theorem gateVisitCase_or_of_prefixQuery {Q : Type} (tm : MultiTapeTM (k + 1) Boo
     subst after
     rw [hr', Option.some.injEq] at hr
     exact ⟨guess, tail, hlen, rfl, hr ▸ hs, hr ▸ hf⟩
+  refine ⟨hclock, heach, fun _ _ => hclass, ?_⟩
+  apply orVisitSuccessEquiv machine entry tapes.status C parent pending hclock heach
+  intro indices out hr hh
+  obtain ⟨guess, tail, hlen, htrace, _, hf⟩ := hclass hr hh
+  exact ⟨guess, tail, hlen, htrace, hf⟩
 
 /-- Decoding a known gate answer and selecting its case prepend the same trace to each
 complete branch of the case. The case receives the full decoded tapes and stack. -/
