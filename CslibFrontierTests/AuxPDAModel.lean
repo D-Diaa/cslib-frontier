@@ -530,4 +530,72 @@ example :
     (((pushWorkWord (0 : Fin 2)).seq (popWorkWord 1)).branches 6
       (Sequential.left (popWorkWord 1) transferCfgTwo)).card = 1 := by decide
 
+private def drainGuard (_ : Option Bool) (_ : Fin 0 → Option Bool) (top : Option Unit) : Bool :=
+  top.isSome
+
+private def drainTestCfg : AuxPDA.Cfg 0 Bool Unit Unit [] :=
+  ⟨Turing.Cfg.init () [], [(), (), ()]⟩
+
+-- Each nonempty test invokes one pop. The next test halts when the stack is empty.
+example :
+    ((underflowMachine.repeatWhile drainGuard).runBranch (Loop.check drainTestCfg)
+      (List.replicate 7 0)).map (fun c => (c.tapes.state, c.stack)) = some (none, []) := rfl
+
+example :
+    ((underflowMachine.repeatWhile drainGuard).branches 7 (Loop.check drainTestCfg)).card =
+      1 := by decide
+
+private theorem drain_step (cfg : AuxPDA.Cfg 0 Bool Unit Unit [])
+    (bit : Unit) (rest : List Unit) (hs : cfg.stack = bit :: rest) :
+    underflowMachine.step? (Loop.enter underflowMachine cfg) 0 =
+      some ⟨{cfg.tapes with state := none, output := cfg.tapes.output ++ [true]}, rest⟩ := by
+  simp only [CountingAuxPDA.step?, CountingAuxPDA.actions, Loop.enter, underflowMachine,
+    Turing.Cfg.withState, List.getElem?_cons_zero, Option.bind_some, AuxPDA.Action.apply?, hs,
+    AuxPDA.StackOp.apply?_pop_cons, Option.map_some, Turing.Action.apply, moveInputPos_zero]
+  congr 3 <;> exact funext fun i => i.elim0
+
+example : (underflowMachine.repeatWhile drainGuard).HaltsWithin 7 (Loop.check drainTestCfg) := by
+  let rank (c : AuxPDA.Cfg 0 Bool Unit Unit []) := c.stack.length
+  refine Loop.haltsWithin_of_rank underflowMachine drainGuard (fun _ => True) rank 1
+    ?_ ?_ drainTestCfg trivial
+  · intro cfg _ htest
+    cases hs : cfg.stack with
+    | nil => simp [Loop.test, drainGuard, Cfg.topSym, hs] at htest
+    | cons bit rest =>
+      refine ⟨by simp [rank, hs], ?_⟩
+      have hr : underflowMachine.runBranch (Loop.enter underflowMachine cfg) [0] =
+          some ⟨{cfg.tapes with state := none, output := cfg.tapes.output ++ [true]}, rest⟩ := by
+        simp [CountingAuxPDA.runBranch, drain_step cfg bit rest hs]
+      exact underflowMachine.haltsWithin_of_runBranch_of_actions_length_le_one
+        (fun c => by cases h : c.tapes.state <;> simp [CountingAuxPDA.actions,
+          underflowMachine, h]) hr rfl
+  · intro cfg _ htest indices out hrun hh
+    cases hs : cfg.stack with
+    | nil => simp [Loop.test, drainGuard, Cfg.topSym, hs] at htest
+    | cons bit rest =>
+      have he : (Loop.enter underflowMachine cfg).tapes.state = some () := rfl
+      cases indices with
+      | nil =>
+        obtain rfl := Option.some.inj hrun
+        change (Loop.enter underflowMachine cfg).tapes.state = none at hh
+        rw [he] at hh
+        contradiction
+      | cons index indices =>
+        cases index with
+        | succ index =>
+          simp [CountingAuxPDA.runBranch_cons, CountingAuxPDA.step?, CountingAuxPDA.actions,
+            Loop.enter, Turing.Cfg.withState, underflowMachine] at hrun
+        | zero =>
+          let next : AuxPDA.Cfg 0 Bool Unit Unit [] :=
+            ⟨{cfg.tapes with state := none, output := cfg.tapes.output ++ [true]}, rest⟩
+          have hstep : underflowMachine.step? (Loop.enter underflowMachine cfg) 0 = some next :=
+            drain_step cfg bit rest hs
+          rw [CountingAuxPDA.runBranch_cons, hstep, Option.bind_some,
+            underflowMachine.runBranch_of_halted (show next.Halted from rfl)] at hrun
+          split at hrun
+          · have ho := Option.some.inj hrun
+            subst out
+            simp [rank, next, hs]
+          · contradiction
+
 end CslibFrontierTests.AuxPDAModel
