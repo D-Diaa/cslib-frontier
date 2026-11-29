@@ -1312,6 +1312,99 @@ theorem IsEmbedding.exists_diskCuts_complementEquiv (h : D.IsEmbedding)
     h.exists_diskCuts_preserving_frontiers hG hε isClosed_empty (fun _ _ => notMem_empty _)
   exact ⟨cuts, e, fun v hv => (hsmall v hv).1.trans_le (hsmall v hv).2, hcommon⟩
 
+/-- A finite family of small concentric vertex circles has simultaneous labelled
+exits. A single cut-complement point in the inner radial disk gives one exit
+on each circle. Their angular orders relative to incident contacts agree with
+the sample's order in the cut, and the exits join in the original complement
+inside every ball in the family that strictly contains their two circles. -/
+theorem IsEmbedding.exists_joined_vertex_circle_exits (h : D.IsEmbedding)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) {v : ℕ} (hv : v ∈ G.vertices) :
+    ∃ R₀ > (0 : ℝ),
+      ∃ x : Ioc (0 : ℝ) R₀ → {d : G.Dart // d.vertex = v} → ℂ,
+        (∀ r d, x r d ∈ sphere (D.vertex v) r.val ∩ D.support) ∧
+        ∀ {ι : Type*} [Finite ι] (r : ι → Ioc (0 : ℝ) R₀) (ε : ℝ), 0 < ε →
+          ∃ cuts : D.DiskCuts,
+            (∀ w ∈ G.vertices, cuts.radius w < ε) ∧
+            ∀ z ∈ closedBall (D.vertex v) (cuts.radius v), z ∉ cuts.support →
+              ∃ y : ι → ℂ,
+                (∀ i, y i ∈ sphere (D.vertex v) (r i).val \ D.support) ∧
+                (∀ i j k, (r i).val < (r k).val → (r j).val < (r k).val →
+                  JoinedIn (ball (D.vertex v) (r k).val \ D.support) (y i) (y j)) ∧
+                ∀ i a b, a ≠ b →
+                  (sbtw (cuts.direction a.val) ((z - D.vertex v).arg : Real.Angle)
+                    (cuts.direction b.val) ↔
+                    sbtw ((x (r i) a - D.vertex v).arg : Real.Angle)
+                      ((y i - D.vertex v).arg : Real.Angle)
+                      ((x (r i) b - D.vertex v).arg : Real.Angle)) := by
+  obtain ⟨limit, hlimit, hstar⟩ := h.exists_vertex_star_to_sphere hG hv
+  obtain ⟨escape, hescape, hesc⟩ := h.exists_cut_complement_escape_radius hG
+  obtain ⟨radius, hpos, hdisj, _⟩ := h.exists_vertex_stars hG
+  let R₀ := min limit (min escape (radius v))
+  have hlim : R₀ ≤ limit := min_le_left _ _
+  have hescLim : R₀ ≤ escape := (min_le_right _ _).trans (min_le_left _ _)
+  have hradLim : R₀ ≤ radius v := (min_le_right _ _).trans (min_le_right _ _)
+  let Small := Ioc (0 : ℝ) R₀
+  have hstars (r : Small) := hstar r.val ⟨r.property.1, r.property.2.trans hlim⟩
+  choose x p _ hsphere _ _ _ hsupp _ _ δ hδ hδr _ hcompare using hstars
+  have hclear (r : Small) (w : ℕ) (hw : w ∈ G.vertices) :
+      D.vertex w ∉ sphere (D.vertex v) r.val := by
+    intro hmem
+    by_cases he : w = v
+    · subst w
+      exact r.property.1.ne (by simpa only [dist_self] using mem_sphere.mp hmem)
+    · exact Set.disjoint_left.mp (hdisj w hw v hv he) (mem_closedBall_self (hpos w hw).le)
+        (closedBall_subset_closedBall (r.property.2.trans hradLim) (sphere_subset_closedBall hmem))
+  refine ⟨R₀, lt_min hlimit (lt_min hescape (hpos v hv)), x,
+    fun r d => ⟨hsphere r d, hsupp r d ⟨1, (p r d).target⟩⟩, ?_⟩
+  intro ι _ r ε hε
+  obtain ⟨bound, hbound, hle⟩ := exists_pos_le_finite_family (fun i => δ (r i)) (fun i => hδ (r i))
+  let ε' := min ε (min bound escape)
+  let K := ⋃ i, sphere (D.vertex v) (r i).val
+  have hK : IsClosed K := isClosed_iUnion_of_finite fun _ => isClosed_sphere
+  have hKv (w : ℕ) (hw : w ∈ G.vertices) : D.vertex w ∉ K := by
+    intro hm
+    obtain ⟨i, hi⟩ := mem_iUnion.mp hm
+    exact hclear (r i) w hw hi
+  obtain ⟨cuts, _, W, ρ, hsmall, _, hKW, hsupport, _, _, _, htransport, _⟩ :=
+    h.exists_diskCuts_preserving_frontiers hG (lt_min hε (lt_min hbound hescape)) hK hKv
+  have hcut (w : ℕ) (hw : w ∈ G.vertices) : cuts.radius w < ε' :=
+    (hsmall w hw).1.trans_le (hsmall w hw).2
+  have hcutEsc (w : ℕ) (hw : w ∈ G.vertices) : cuts.radius w ≤ escape :=
+    (hcut w hw).le.trans ((min_le_right _ _).trans (min_le_right _ _))
+  refine ⟨cuts, fun w hw => (hcut w hw).trans_le (min_le_left _ _), ?_⟩
+  intro z hz hfree
+  have exits (i : ι) : ∃ y ∈ sphere (D.vertex v) (r i).val,
+      JoinedIn (cuts.supportᶜ ∩ closedBall (D.vertex v) (r i).val) z y ∧
+      ∀ a b, a ≠ b →
+        (sbtw (cuts.direction a.val) ((z - D.vertex v).arg : Real.Angle) (cuts.direction b.val) ↔
+          sbtw ((x (r i) a - D.vertex v).arg : Real.Angle) ((y - D.vertex v).arg : Real.Angle)
+            ((x (r i) b - D.vertex v).arg : Real.Angle)) := by
+    have hlt : cuts.radius v < δ (r i) :=
+      (hcut v hv).trans_le ((min_le_right _ _).trans ((min_le_left _ _).trans (hle i)))
+    have hlt' := hlt.trans (hδr (r i))
+    obtain ⟨y, hy, hj⟩ := hesc cuts hcutEsc v hv (r i).val
+      ((r i).property.2.trans hescLim) z (closedBall_subset_closedBall hlt'.le hz) hfree
+    obtain ⟨_, q, hq, hmeet, hqs, hfirst, hradial⟩ := hcompare (r i) cuts hlt
+    exact cuts.exists_escape_preserving_contact_order hG hv hlt' q (hsphere (r i)) hq hmeet
+      hqs hfirst hradial hz hy (hj.mono inter_subset_left)
+  choose y hy hjoin horder using exits
+  have hyW (i : ι) : y i ∈ W := hKW (mem_iUnion.mpr ⟨i, hy i⟩)
+  have hyD (i : ι) : y i ∉ D.support := by
+    intro hm
+    have hmem : y i ∈ D.support ∩ W := ⟨hm, hyW i⟩
+    rw [hsupport] at hmem
+    exact (hjoin i).target_mem.1 hmem.1
+  refine ⟨y, fun i => ⟨hy i, hyD i⟩, fun i j k hi hj => ?_, horder⟩
+  have hjoin' (s : ι) (hs : (r s).val < (r k).val) :
+      JoinedIn (ball (D.vertex v) (r k).val \ cuts.support) z (y s) :=
+    (hjoin s).mono fun _ hm => ⟨mem_ball.mpr ((mem_closedBall.mp hm.2).trans_lt hs), hm.1⟩
+  have hKk : sphere (D.vertex v) (r k).val ⊆ K :=
+    subset_iUnion (fun s => sphere (D.vertex v) (r s).val) k
+  have hball (s : ι) (hs : (r s).val < (r k).val) : y s ∈ W ∩ ball (D.vertex v) (r k).val :=
+    ⟨hyW s, mem_ball.mpr ((mem_sphere.mp (hy s)).trans_lt hs)⟩
+  exact (htransport _ _ hKk _ (hball i hi) (hyD i) _ (hball j hj) (hyD j)).mpr
+    ((hjoin' i hi).symm.trans (hjoin' j hj))
+
 private theorem IsEmbedding.exists_diskCuts_access_cutoff (h : D.IsEmbedding)
     {v : ℕ} (hv : v ∈ G.vertices) {x : ℂ} (p : Path (D.vertex v) x)
     (hp : ∀ t : unitInterval, t ≠ 0 → p t ∉ D.support) :
