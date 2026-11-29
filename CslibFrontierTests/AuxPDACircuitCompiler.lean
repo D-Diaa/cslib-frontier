@@ -557,7 +557,7 @@ example :
       let layout : Fin (k + 1 + 1) ↪ Fin (k + 1 + 1 + 1) := Fin.castSuccEmb
       let tapes := dyckReplayTapes k
       let transfer := transferOrAnswer tapes
-      let machine := (replayQuery tm layout).seq transfer
+      let machine := (prefixQuery tm layout).seq transfer
       ∀ accept : Bool,
         let pre := frame (encDyckReplayRegisters (dyckReplayRequest accept).1)
         let pending := [matchedDyckEdge.1]
@@ -573,7 +573,7 @@ example :
   let bound := dyckReplayBudget (dyckReplayRequest true) +
     dyckReplayBudget (dyckReplayRequest false)
   obtain ⟨k, Q, _, tm, _, _, _, hquery⟩ :=
-    exists_replayQuery_of_inSpace (fun p => ∃ b, p = dyckReplayRequest b) bound
+    exists_prefixQuery_of_inSpace (fun p => ∃ b, p = dyckReplayRequest b) bound
       dyckReplayAnswer_inSpace (.refl _) (by
         rintro _ ⟨b, rfl⟩
         refine (show dyckReplayBudget (dyckReplayRequest b) ≤ bound from ?_).trans
@@ -596,7 +596,7 @@ example :
     change k = k + 1 + 1 at he'
     omega
   obtain ⟨hc, out, hr, hh, hs, hf, hu⟩ :=
-    replayQuery_transferOrAnswer_runBranch tm layout (dyckReplayTapes k) _
+    prefixQuery_transferOrAnswer_runBranch tm layout (dyckReplayTapes k) _
       (dyckChild accept) pending (fun _ _ => some true) (fun _ => 0) rfl hd hrun
   have hf' : (dyckChild accept).isSome = accept := by cases accept <;> rfl
   exact ⟨_, out, hc, hr, hh, hs, hf.trans (congrArg some hf'), hu⟩
