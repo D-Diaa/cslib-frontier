@@ -851,7 +851,11 @@ example :
       ∃ choices final, visit.HaltsWithin choices.length entry ∧
         visit.branches choices.length entry = {choices} ∧
         visit.runBranch entry choices = some final ∧ final.Halted ∧
-        final.stack = pendingGateBits (N := 3) [1, 2, 2] := by
+        final.stack = pendingGateBits (N := 3) [1, 2, 2] ∧
+        final.tapes.workTapePos answerTapes.left = 2 ∧
+        final.tapes.workTapePos answerTapes.right = 2 ∧
+        final.tapes.workTapePos (Fin.last 7) = 3 ∧
+        final.tapes.inputPos = 0 ∧ final.tapes.output = [] := by
   let kind := GateKind.and (.binary [true, false] [false, true])
   let ws := Function.update (fun _ => []) (5 : Fin 7) (encGateKind encBits kind)
   let e : Fin 7 ↪ Fin 8 := Fin.castSuccEmb
@@ -891,10 +895,18 @@ example :
       rw [show ready.workTapes answerTapes.right = tapeOfList [false, true] from hright,
         hrightPos, zero_add, tapeOfList_ofNat]
       rfl
-    obtain ⟨hclock, hbranches, final, hvisit, hhalt, hstack⟩ :=
+    obtain ⟨hclock, hbranches, final, hvisit, hhalt, hstack, _, hheads, hinput, houtput⟩ :=
       decodeGateAnswer_dispatch_binary_runBranch answerTapes e preparedVisitNoop hrun rfl
         (1 : Fin 3) (2 : Fin 3) [2] htag rfl (by decide) hl hr
-    exact ⟨_, final, hclock, hbranches, hvisit, hhalt, hstack⟩
+    refine ⟨_, final, hclock, hbranches, hvisit, hhalt, hstack, ?_, ?_, ?_, hinput, houtput⟩
+    · rw [hheads, Function.update_self, hleftPos]
+      rfl
+    · rw [hheads, Function.update_of_ne (by decide : answerTapes.right ≠ answerTapes.left),
+        Function.update_self, hrightPos]
+      rfl
+    · rw [hheads, Function.update_of_ne (by decide : Fin.last 7 ≠ answerTapes.left),
+        Function.update_of_ne (by decide : Fin.last 7 ≠ answerTapes.right),
+        embed_workTapePos_of_notMem_range _ _ _ _ hout]
 
 open Turing Turing.CountingAuxPDA Turing.MultiTapeTM in
 -- Two true leaves consume two native frames. The rewind after the first pop leaves the

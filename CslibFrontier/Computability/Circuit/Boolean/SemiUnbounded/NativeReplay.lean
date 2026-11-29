@@ -98,7 +98,7 @@ theorem existsUnique_guessGateFrame (tape : Fin k) (cfg : AuxPDA.Cfg k Bool Bool
     rw [(decodeFinWord_eq_some_iff _ _).mp hdecoded]
 
 /-- A prepared reversed gate frame is pushed by the native machine in one pass. The original
-stack is retained below the new gate. -/
+stack is retained and only the designated work head moves, to the end of the frame. -/
 theorem pushGateFrame_runBranch (tape : Fin k) (cfg : AuxPDA.Cfg k Bool Bool Unit input)
     (g : Fin N) (pending : List (Fin N)) (hstate : cfg.tapes.state = some ())
     (hstack : cfg.stack = pendingGateBits pending)
@@ -108,7 +108,9 @@ theorem pushGateFrame_runBranch (tape : Fin k) (cfg : AuxPDA.Cfg k Bool Bool Uni
     ∃ out, (pushWorkWord tape).runBranch cfg (List.replicate (N.size + 1) 0) = some out ∧
       out.Halted ∧ out.stack = pendingGateBits (g :: pending) ∧
         out.tapes.workTapes = cfg.tapes.workTapes ∧
-          ∀ i, i ≠ tape → out.tapes.workTapePos i = cfg.tapes.workTapePos i := by
+        out.tapes.workTapePos = Function.update cfg.tapes.workTapePos tape
+          (cfg.tapes.workTapePos tape + (N.size : ℤ)) ∧
+        out.tapes.inputPos = cfg.tapes.inputPos ∧ out.tapes.output = cfg.tapes.output := by
   let frame := finWord g
   have hlen : frame.reverse.length = N.size := by
     rw [List.length_reverse]
@@ -116,8 +118,7 @@ theorem pushGateFrame_runBranch (tape : Fin k) (cfg : AuxPDA.Cfg k Bool Bool Uni
   have h := pushWorkWord_runBranch tape cfg frame.reverse hstate
     (by simpa only [hlen] using hword)
   rw [hlen] at h
-  exact ⟨_, h, rfl, by simp [pendingGateBits, hstack, frame], rfl,
-    fun _ hi => Function.update_of_ne hi _ _⟩
+  exact ⟨_, h, rfl, by simp [pendingGateBits, hstack, frame], rfl, rfl, rfl, rfl⟩
 
 open MultiTapeTM in
 /-- Pop a gate frame into the marked register and rewind its head for inspection. -/
@@ -782,23 +783,38 @@ def finishGateLeaf (tapes : GateVisitTapes k) (truth : Bool) : CountingAuxPDA k 
     [⟨⟨0, fun i => (if truth = false ∧ i = tapes.status then some (some false) else none, 0),
       none, none⟩, .stay⟩]
 
-/-- The leaf transition keeps the pending stack. A false leaf clears the success flag,
-and a true leaf preserves it. -/
+/-- The leaf transition keeps the pending stack and all head positions. A false leaf
+clears the success flag, and a true leaf leaves all tape contents unchanged. -/
 theorem finishGateLeaf_runBranch (tapes : GateVisitTapes k)
     (cfg : AuxPDA.Cfg k Bool Bool Unit input) (truth : Bool) (hstate : cfg.tapes.state = some ()) :
     ∃ out, (finishGateLeaf tapes truth).runBranch cfg [0] = some out ∧
       out.Halted ∧ out.stack = cfg.stack ∧
       out.tapes.workTapeSymbols tapes.status =
-        if truth then cfg.tapes.workTapeSymbols tapes.status else some false := by
+        (if truth then cfg.tapes.workTapeSymbols tapes.status else some false) ∧
+      out.tapes.workTapePos = cfg.tapes.workTapePos ∧
+      out.tapes.inputPos = cfg.tapes.inputPos ∧ out.tapes.output = cfg.tapes.output ∧
+      ∀ i, truth = true ∨ i ≠ tapes.status → out.tapes.workTapes i = cfg.tapes.workTapes i := by
   let act : Turing.Action k Bool Unit :=
     ⟨0, fun i => (if truth = false ∧ i = tapes.status then some (some false) else none, 0),
       none, none⟩
   let done : AuxPDA.Cfg k Bool Bool Unit input := ⟨act.apply cfg.tapes, cfg.stack⟩
-  refine ⟨done, ?_, rfl, rfl, ?_⟩
+  refine ⟨done, ?_, rfl, rfl, ?_, ?_, ?_, ?_, ?_⟩
   · simp only [runBranch_cons, step?, actions, hstate, finishGateLeaf, List.getElem?_cons_zero,
       Option.bind_some, AuxPDA.Action.apply?, AuxPDA.StackOp.apply?_stay, Option.map_some,
       runBranch_nil, act, done]
   · cases truth <;> simp [done, act, Turing.Action.apply, Cfg.workTapeSymbols]
+  · funext i
+    simp [done, act, Turing.Action.apply]
+  · exact moveInputPos_zero _
+  · simp [done, act, Turing.Action.apply]
+  · intro i hi
+    have hwrite : ¬ (truth = false ∧ i = tapes.status) := by
+      rintro ⟨hf, rfl⟩
+      simp [hf] at hi
+    funext z
+    change (act.apply cfg.tapes).workTapes i z = _
+    rw [Turing.Action.apply_workTapes_eq_ite]
+    simp [act, hwrite]
 
 /-- Push the prepared child frame only on a true verdict. A blank verdict also rejects. -/
 def orTransfer (tapes : GateVisitTapes k) :
@@ -816,7 +832,7 @@ theorem orTransfer_rejected {State : Type} (tapes : GateVisitTapes k)
   unfold orTransfer
   rw [Dispatch.runBranch_entry]
   simp only [Dispatch.selected, h, ite_true, Bool.false_eq_true, ite_false]
-  obtain ⟨out, hr, hh, hs, hf⟩ :=
+  obtain ⟨out, hr, hh, hs, hf, _, _, _, _⟩ :=
     finishGateLeaf_runBranch tapes ⟨cfg.tapes.withState (some ()), cfg.stack⟩ false rfl
   refine ⟨Dispatch.embed (State := fun _ : Bool => Unit) false out, ?_,
     (Dispatch.embed_halted_iff (State := fun _ : Bool => Unit) false out).mpr hh, hs, hf⟩
@@ -842,7 +858,7 @@ theorem orTransfer_accepted {State : Type} (tapes : GateVisitTapes k)
           out.tapes.workTapeSymbols tapes.status = some true := by
   let start : AuxPDA.Cfg k Bool Bool Unit input :=
     ⟨cfg.tapes.withState (some ()), cfg.stack⟩
-  obtain ⟨out, hr, hh, hs, hwork, hheads⟩ :=
+  obtain ⟨out, hr, hh, hs, hwork, hheads, _, _⟩ :=
     pushGateFrame_runBranch tapes.left start g pending rfl hstack hword
   let tagged := Dispatch.embed (State := fun _ : Bool => Unit) true out
   refine ⟨tagged, ?_, ?_, hs, ?_⟩
@@ -857,7 +873,7 @@ theorem orTransfer_accepted {State : Type} (tapes : GateVisitTapes k)
     change (Dispatch.embed (State := fun _ : Bool => Unit) true out).tapes.state = none
     simp [Dispatch.embed, Cfg.mapState, he]
   · change out.tapes.workTapes tapes.status (out.tapes.workTapePos tapes.status) = some true
-    rw [hwork, hheads _ hdisjoint.symm]
+    rw [hwork, hheads, Function.update_of_ne hdisjoint.symm]
     exact h
 
 /-- Read the optional OR answer on the left child tape. Record its verdict and advance past
@@ -1579,7 +1595,8 @@ theorem decodeGateAnswer_dispatch_deterministic_runBranch {Check : Type}
   rw [hb, hsingle, Finset.image_singleton]
 
 /-- For prepared child buffers on distinct tapes, the binary case pushes both gate frames
-in depth-first order and halts with the remaining pending frames intact. -/
+in depth-first order. It moves just the two child heads to the ends of their words, preserving
+the work contents and physical input and output. -/
 theorem gateVisitCase_binary_runBranch (tapes : GateVisitTapes k) {Check : Type}
     (orCheck : CountingAuxPDA k Bool Bool Check) (cfg : AuxPDA.Cfg k Bool Bool Unit input)
     (l r : Fin N) (pending : List (Fin N)) (hstate : cfg.tapes.state = some ())
@@ -1593,36 +1610,33 @@ theorem gateVisitCase_binary_runBranch (tapes : GateVisitTapes k) {Check : Type}
     ∃ out, (gateVisitCase tapes orCheck (.and (.binary () ()))).runBranch
       (Sequential.left (pushWorkWord tapes.left) cfg)
       (List.replicate (N.size + 1) 0 ++ List.replicate (N.size + 1) 0) = some out ∧
-        out.Halted ∧ out.stack = pendingGateBits (l :: r :: pending) := by
-  let frame := finWord r
-  have hlen : frame.reverse.length = N.size := by
-    rw [List.length_reverse]
-    exact length_finWord r
-  let middle : AuxPDA.Cfg k Bool Bool Unit input :=
-    ⟨{cfg.tapes with
-      state := none
-      workTapePos := Function.update cfg.tapes.workTapePos tapes.right
-        (cfg.tapes.workTapePos tapes.right + (N.size : ℤ))}, frame ++ cfg.stack⟩
-  have hpush := pushWorkWord_runBranch tapes.right cfg frame.reverse hstate
-    (by simpa only [hlen] using hright)
-  have hr : (pushWorkWord tapes.right).runBranch cfg (List.replicate (N.size + 1) 0) =
-      some middle := by
-    simpa only [hlen, List.reverse_reverse, middle] using hpush
+        out.Halted ∧ out.stack = pendingGateBits (l :: r :: pending) ∧
+        out.tapes.workTapes = cfg.tapes.workTapes ∧
+        out.tapes.workTapePos = Function.update
+          (Function.update cfg.tapes.workTapePos tapes.right
+            (cfg.tapes.workTapePos tapes.right + (N.size : ℤ))) tapes.left
+          (cfg.tapes.workTapePos tapes.left + (N.size : ℤ)) ∧
+        out.tapes.inputPos = cfg.tapes.inputPos ∧ out.tapes.output = cfg.tapes.output := by
+  obtain ⟨middle, hr, hm, hmidStack, hmidWork, hmidPos, hmidInput, hmidOutput⟩ :=
+    pushGateFrame_runBranch tapes.right cfg r pending hstate hstack hright
   let next := Sequential.start (pushWorkWord tapes.left) middle
-  have hnext : next.stack = pendingGateBits (r :: pending) := by
-    simp [next, Sequential.start, middle, pendingGateBits, hstack, frame]
   have hnextLeft : ∀ j ≤ N.size,
       next.tapes.workTapes tapes.left (next.tapes.workTapePos tapes.left + (j : ℤ)) =
         (finWord l).reverse[j]? := by
     intro j hj
-    simpa only [next, Sequential.start, Cfg.withState, middle, Function.update_of_ne hdisjoint]
-      using hleft j hj
-  obtain ⟨out, hout, hh, hs, _⟩ :=
-    pushGateFrame_runBranch tapes.left next l (r :: pending) rfl hnext hnextLeft
-  refine ⟨Sequential.right out, Sequential.runBranch_append _ _ hr rfl hout, ?_, hs⟩
-  have he : out.tapes.state = none := hh
-  change (Sequential.right (First := Unit) out).tapes.state = none
-  simp [Sequential.right, Cfg.mapState, he]
+    change middle.tapes.workTapes tapes.left (middle.tapes.workTapePos tapes.left + (j : ℤ)) = _
+    rw [hmidWork, hmidPos, Function.update_of_ne hdisjoint]
+    exact hleft j hj
+  obtain ⟨out, hl, ho, hstack', hwork, hpos, hinput, houtput⟩ :=
+    pushGateFrame_runBranch tapes.left next l (r :: pending) rfl hmidStack hnextLeft
+  refine ⟨Sequential.right out, Sequential.runBranch_append _ _ hr hm hl,
+    Option.map_eq_none_iff.mpr ho, hstack', hwork.trans hmidWork, ?_,
+    hinput.trans hmidInput, houtput.trans hmidOutput⟩
+  change out.tapes.workTapePos = _
+  rw [hpos]
+  change Function.update middle.tapes.workTapePos tapes.left
+    (middle.tapes.workTapePos tapes.left + (N.size : ℤ)) = _
+  rw [hmidPos, Function.update_of_ne hdisjoint]
 
 /-- With decoded binary child words, dispatch has one complete trace and pushes the two
 children in left-to-right replay order. The clock covers the decoder, selector, and both
@@ -1649,12 +1663,18 @@ theorem decodeGateAnswer_dispatch_binary_runBranch {Check : Type}
       List.replicate (N.size + 1) 0)
     machine.HaltsWithin trace.length entry ∧ machine.branches trace.length entry = {trace} ∧
       ∃ out, machine.runBranch entry trace = some out ∧ out.Halted ∧
-        out.stack = pendingGateBits (l :: r :: pending) := by
+        out.stack = pendingGateBits (l :: r :: pending) ∧
+        out.tapes.workTapes = done.tapes.workTapes ∧
+        out.tapes.workTapePos = Function.update
+          (Function.update done.tapes.workTapePos tapes.right
+            (done.tapes.workTapePos tapes.right + (N.size : ℤ))) tapes.left
+          (done.tapes.workTapePos tapes.left + (N.size : ℤ)) ∧
+        out.tapes.inputPos = done.tapes.inputPos ∧ out.tapes.output = done.tapes.output := by
   let kind : GateKind Unit := .and (.binary () ())
   let cases := gateVisitCase tapes orCheck
   let base : AuxPDA.Cfg k Bool Bool Unit input := ⟨done.tapes.withState (some ()), done.stack⟩
   let suffix := List.replicate (N.size + 1) 0 ++ List.replicate (N.size + 1) 0
-  obtain ⟨out, hr, ho, hstack'⟩ :=
+  obtain ⟨out, hr, ho, hstack', hwork, hpos, hinput, houtput⟩ :=
     gateVisitCase_binary_runBranch tapes orCheck base l r pending rfl hstack hdisjoint hleft hright
   have hstart : Sequential.left (pushWorkWord tapes.left) base =
       Dispatch.start cases kind done := by
@@ -1668,7 +1688,7 @@ theorem decodeGateAnswer_dispatch_binary_runBranch {Check : Type}
   exact ⟨hclock, hbranch, _, htrace,
     Option.map_eq_none_iff.mpr
       ((Dispatch.embed_halted_iff (State := GateCaseState Check) kind out).mpr ho),
-    hstack'⟩
+    hstack', hwork, hpos, hinput, houtput⟩
 
 open MultiTapeTM in
 /-- Control states for popping and rewinding a gate, inspecting it, and dispatching to its case. -/
