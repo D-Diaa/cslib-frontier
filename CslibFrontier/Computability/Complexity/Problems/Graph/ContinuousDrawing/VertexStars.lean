@@ -7,12 +7,14 @@ Authors: Erik Demaine
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing
+public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.Rotation
+public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Angle
 public import Mathlib.Topology.Homotopy.Contractible
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.ComplementTransport
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Certificate
 import CslibFrontier.Foundations.Geometry.ArcComplement
 import CslibFrontier.Foundations.Geometry.ComplementLogarithm
+import CslibFrontier.Foundations.Geometry.Polygonal.AnnularPaths
 import CslibFrontier.Foundations.Topology.PathConnected
 import Mathlib.Analysis.Convex.PathConnected
 import Mathlib.Analysis.Normed.Module.Convex
@@ -29,7 +31,7 @@ public section
 
 namespace Cslib.Complexity.Graph.ContinuousDrawing
 
-open Metric RotationSystem Set
+open Cslib.Polygonal Metric RotationSystem Set
 
 variable {G : Graph} {D : ContinuousDrawing G}
 
@@ -115,6 +117,144 @@ private theorem endArc_meet (h : D.IsEmbedding) {v : ℕ}
       linarith
     · rfl
   exact (hside (hclock t.property.2 u.property.2 htime)).elim
+
+/-- At a declared vertex, the order of any three distinct outgoing contacts is
+independent of the disk cuts once the radius at that vertex is sufficiently small. -/
+theorem IsEmbedding.exists_stable_disk_contact_order (h : D.IsEmbedding)
+    {a b c : G.Dart} (ha : a.vertex ∈ G.vertices)
+    (hab : a.vertex = b.vertex) (hac : a.vertex = c.vertex)
+    (hnab : a ≠ b) (hnac : a ≠ c) (hnbc : b ≠ c) :
+    ∃ δ > (0 : ℝ), ∀ (P Q : D.DiskCuts), P.radius a.vertex < δ → Q.radius a.vertex < δ →
+      (sbtw ((P.contact a - D.vertex a.vertex).arg : Real.Angle)
+          ((P.contact b - D.vertex a.vertex).arg : Real.Angle)
+          ((P.contact c - D.vertex a.vertex).arg : Real.Angle) ↔
+        sbtw ((Q.contact a - D.vertex a.vertex).arg : Real.Angle)
+          ((Q.contact b - D.vertex a.vertex).arg : Real.Angle)
+          ((Q.contact c - D.vertex a.vertex).arg : Real.Angle)) := by
+  let d : Fin 3 → {x : G.Dart // x.vertex = a.vertex} := ![⟨a, rfl⟩, ⟨b, hab.symm⟩, ⟨c, hac.symm⟩]
+  have hd : Function.Injective d := by
+    intro i j he
+    have heq := congrArg Subtype.val he
+    fin_cases i <;> fin_cases j
+    all_goals first
+      | rfl
+      | exact (hnab heq).elim
+      | exact (hnab heq.symm).elim
+      | exact (hnac heq).elim
+      | exact (hnac heq.symm).elim
+      | exact (hnbc heq).elim
+      | exact (hnbc heq.symm).elim
+  let Z := D.vertex a.vertex
+  let A (i : Fin 3) := ((endArc (D := D) (d i)).map
+    (continuous_id.sub (continuous_const (y := Z)))).cast (sub_self Z).symm rfl
+  have hA (i : Fin 3) (t : unitInterval) : A i t = endArc (D := D) (d i) t - Z := rfl
+  have hne (i : Fin 3) (t : unitInterval) (ht : t ≠ 0) : A i t ≠ 0 := by
+    rw [hA, sub_ne_zero]
+    exact fun he => ht (endArc_injective h ha (d i) (he.trans (endArc (d i)).source.symm))
+  have hdisj (i j : Fin 3) (hij : i ≠ j) (t u : unitInterval) (ht : t ≠ 0) (_ : u ≠ 0) :
+      A i t ≠ A j u := by
+    intro he
+    rw [hA, hA] at he
+    exact hne i t ht (sub_eq_zero.mpr (endArc_meet h (d i) (d j) (hd.ne hij) t u
+      (sub_left_injective he)))
+  let R := min (min ‖A 0 1‖ ‖A 1 1‖) ‖A 2 1‖ / 2
+  have hmin : 0 < min (min ‖A 0 1‖ ‖A 1 1‖) ‖A 2 1‖ :=
+    lt_min (lt_min (norm_pos_iff.mpr (hne 0 1 one_ne_zero))
+      (norm_pos_iff.mpr (hne 1 1 one_ne_zero))) (norm_pos_iff.mpr (hne 2 1 one_ne_zero))
+  have hfar (i : Fin 3) : R < ‖A i 1‖ := by
+    apply (half_lt_self hmin).trans_le
+    fin_cases i
+    · exact (min_le_left _ _).trans (min_le_left _ _)
+    · exact (min_le_left _ _).trans (min_le_right _ _)
+    · exact min_le_right _ _
+  obtain ⟨δ, v, hδ, _, hstable⟩ :=
+    exists_stable_sbtw_last_contacts A (half_pos hmin)
+      (fun i => (hfar i).trans_eq (congrArg norm (A i).target)) hne hdisj
+  let time (P : D.DiskCuts) (i : Fin 3) : unitInterval :=
+    ⟨if (d i).val.2 then 3 * (1 - P.finish (d i).val.1) else 3 * P.start (d i).val.1,
+      by split <;> linarith [(P.finish_mem (d i).val.1).2, (P.start_mem (d i).val.1).1],
+      by split <;> linarith [(P.finish_mem (d i).val.1).1, (P.start_mem (d i).val.1).2]⟩
+  have hpoint (P : D.DiskCuts) (i : Fin 3) :
+      A i (time P i) = P.contact (d i).val - Z := by
+    rw [hA]
+    change (D.route (d i).val.1).extend (endTime (d i).val.2 (time P i)) - Z =
+      P.contact (d i).val - Z
+    rw [DiskCuts.contact]
+    congr 2
+    cases he : (d i).val.2 <;> simp only [endTime, time, he, Bool.false_eq_true, ↓reduceIte] <;>
+      ring
+  have hnorm (P : D.DiskCuts) (i : Fin 3) : ‖A i (time P i)‖ = P.radius a.vertex := by
+    have hvertex := congrArg D.vertex (d i).property
+    have hradius := congrArg P.radius (d i).property
+    change D.vertex (d i).val.vertex = Z at hvertex
+    rw [hpoint, ← hvertex, ← dist_eq_norm, ← hradius]
+    cases he : (d i).val.2
+    · simpa only [DiskCuts.contact, he, Bool.false_eq_true, ↓reduceIte, Dart.vertex] using
+        (Metric.mem_sphere.mp (P.start_sphere (d i).val.1))
+    · simpa only [DiskCuts.contact, he, ↓reduceIte, Dart.vertex] using
+        (Metric.mem_sphere.mp (P.finish_sphere (d i).val.1))
+  have hpost (P : D.DiskCuts) (i : Fin 3) (u : unitInterval) (hu : time P i < u) :
+      P.radius a.vertex < ‖A i u‖ := by
+    have hlt : (time P i : ℝ) < (u : ℝ) := hu
+    have hin : endTime (d i).val.2 u ∈ Ioo (P.start (d i).val.1) (P.finish (d i).val.1) := by
+      cases he : (d i).val.2 <;>
+        simp only [endTime, time, he, Bool.false_eq_true, ↓reduceIte] at hlt ⊢ <;>
+        constructor <;> linarith [u.property.2, (P.start_mem (d i).val.1).2,
+          (P.finish_mem (d i).val.1).1]
+    have hout := P.outside (d i).val.1 _ hin a.vertex ha
+    change P.radius a.vertex < ‖(D.route (d i).val.1).extend (endTime (d i).val.2 u) - Z‖
+    exact lt_of_not_ge fun hle => hout (Metric.mem_closedBall.mpr ((dist_eq_norm _ _).trans_le hle))
+  refine ⟨δ, hδ, fun P Q hp hq => ?_⟩
+  have he := (hstable (P.radius_pos _ ha) hp (time P) (hnorm P) (hpost P)).trans
+    (hstable (Q.radius_pos _ ha) hq (time Q) (hnorm Q) (hpost Q)).symm
+  have hda : (d 0).val = a := rfl
+  have hdb : (d 1).val = b := rfl
+  have hdc : (d 2).val = c := rfl
+  simpa only [hpoint, hda, hdb, hdc, Z] using he
+
+/-- The rotation read from the last contacts of an embedded drawing is fixed for
+all sufficiently small choices of vertex disks. Such cuts exist, and their
+common rotation has numerical genus zero. -/
+theorem IsEmbedding.exists_stable_diskCuts_rotation (h : D.IsEmbedding)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) :
+    ∃ (ε : ℝ) (r : RotationSystem G), 0 < ε ∧ r.NumericalGenusZero ∧
+      (∃ P : D.DiskCuts, ∀ v ∈ G.vertices, P.radius v < ε) ∧
+      ∀ Q : D.DiskCuts, (∀ v ∈ G.vertices, Q.radius v < ε) → Q.ClockwiseOrder r := by
+  let T := {p : G.Dart × G.Dart × G.Dart //
+    p.1.vertex = p.2.1.vertex ∧ p.1.vertex = p.2.2.vertex ∧
+      p.1 ≠ p.2.1 ∧ p.1 ≠ p.2.2 ∧ p.2.1 ≠ p.2.2}
+  have htriple (t : T) := h.exists_stable_disk_contact_order (vertex_mem hG t.val.1)
+    t.property.1 t.property.2.1 t.property.2.2.1 t.property.2.2.2.1 t.property.2.2.2.2
+  choose radius hpos hstable using htriple
+  let S : Set ℝ := insert 1 (range radius)
+  have hS : S.Finite := (finite_range radius).insert 1
+  obtain ⟨ε, hε, hle⟩ := hS.isCompact.exists_isLeast ⟨1, mem_insert _ _⟩
+  have hε₀ : 0 < ε := by
+    rcases hε with h | ⟨t, rfl⟩
+    · rw [h]
+      exact zero_lt_one
+    · exact hpos t
+  let U (v : ℕ) := ball (D.vertex v) ε
+  obtain ⟨P, hP, _, _⟩ := h.exists_diskCuts_within_vertex_neighborhoods hG U
+    (fun _ => isOpen_ball) (fun v _ => mem_ball_self hε₀)
+  have hsmall (v : ℕ) (hv : v ∈ G.vertices) : P.radius v < ε := by
+    by_contra! hn
+    let z := D.vertex v + (ε : ℂ)
+    have hz : dist z (D.vertex v) = ε := by
+      rw [dist_eq_norm, show z - D.vertex v = (ε : ℂ) from add_sub_cancel_left _ _,
+        Complex.norm_real, Real.norm_of_nonneg hε₀.le]
+    exact (mem_ball.mp (hP v hv (mem_closedBall.mpr (hz.trans_le hn)))).ne hz
+  obtain ⟨r, hr, hPr⟩ := P.exists_rotation h hG
+  refine ⟨ε, r, hε₀, hr, ⟨P, hsmall⟩, fun Q hQ a b c hab hbc hneab hnebc hneac => ?_⟩
+  let t : T := ⟨(c, b, a), hbc.symm, (hab.trans hbc).symm, hnebc.symm,
+    hneac.symm, hneab.symm⟩
+  have hδ : ε ≤ radius t := hle (mem_insert_of_mem _ (mem_range_self t))
+  have hv := vertex_mem hG c
+  have horder := hstable t P Q ((hsmall _ hv).trans_le hδ) ((hQ _ hv).trans_le hδ)
+  have heq : sbtw (P.direction c) (P.direction b) (P.direction a) ↔
+      sbtw (Q.direction c) (Q.direction b) (Q.direction a) := by
+    simpa only [DiskCuts.direction, hab, hbc] using horder
+  exact heq.symm.trans (hPr a b c hab hbc hneab hnebc hneac)
 
 private theorem IsEmbedding.exists_vertex_stars_avoiding (h : D.IsEmbedding)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)

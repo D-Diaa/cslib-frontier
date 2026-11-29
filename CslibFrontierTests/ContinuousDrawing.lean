@@ -665,6 +665,20 @@ example :
   exact Finset.mem_image.mpr ⟨0, Finset.mem_range.mpr
     (r.rotationDistance_pos_of_ne a c (hab.trans hbc) hnac.symm), by rw [zero_add, pow_one]; rfl⟩
 
+open Graph.RotationSystem in
+-- Arbitrarily small disk cuts at the three-port star read the same rotation.
+example : ∃ (D : (starGraph 3).ContinuousDrawing) (_ : D.IsEmbedding)
+    (ε : ℝ) (P : D.DiskCuts) (r : Graph.RotationSystem (starGraph 3)),
+    0 < ε ∧ r.NumericalGenusZero ∧ (∀ v ∈ (starGraph 3).vertices, P.radius v < ε) ∧
+    P.ClockwiseOrder r ∧
+    ∀ Q : D.DiskCuts, (∀ v ∈ (starGraph 3).vertices, Q.radius v < ε) → Q.ClockwiseOrder r := by
+  let hdecl := starGraph_endpoints_declared 3
+  obtain ⟨D, hD, _, _⟩ :=
+    ((starRotation 3).numericalGenusZero_iff_exists_continuous_diskCuts hdecl).mp
+      (numericalGenusZero_starRotation 3)
+  obtain ⟨ε, r, hε, hr, ⟨P, hP⟩, hall⟩ := hD.exists_stable_diskCuts_rotation hdecl
+  exact ⟨D, hD, ε, P, r, hε, hr, hP, hall P hP, hall⟩
+
 -- An interior point on the first edge has points on both local sides of its segment.
 example : ∃ (P : twoEdges.PolygonalDrawing) (i : P.SegmentIndex),
     let z := (P.route i.1).eval i.2 (1 / 2)
