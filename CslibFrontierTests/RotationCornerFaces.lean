@@ -55,4 +55,23 @@ example : (mixedRotation.insertEdge (0, false) (0, false)).NumericalGenusZero :=
 example : (mixedRotation.insertEdge (0, false) (0, true)).NumericalGenusZero :=
   numericalGenusZero_insertEdge _ (by decide) mixedGenus _ _ (by decide +kernel)
 
+-- Joining the two edge components preserves the separate loop and declared point.
+example : (mixedRotation.insertEdge (0, false) (1, false)).NumericalGenusZero := by
+  apply numericalGenusZero_insertEdge_of_not_sameComponent _ (by decide) mixedGenus
+  change ¬ Graph.RotationCertificate.SameComponent mixed 0 2
+  rw [← Graph.RotationCertificate.componentBool_eq_true_iff (by decide)]
+  decide
+
+example :
+    Graph.RotationCertificate.SameComponent
+      (cornerGraph (G := mixed) (0, false) (1, false)) 1 3 := by
+  rw [← Graph.RotationCertificate.componentBool_eq_true_iff (by decide)]
+  decide
+
+-- The appended edge leaves the third component's face successor unchanged.
+example : (mixedRotation.insertEdge (0, false) (1, false)).faceNext
+    (oldCornerDart (G := mixed) (0, false) (1, false) (2, true)) =
+      oldCornerDart (G := mixed) (0, false) (1, false) (mixedRotation.faceNext (2, true)) :=
+  faceNext_insertEdge_old mixedRotation _ _ _ (by decide +kernel) (by decide +kernel)
+
 end CslibFrontierTests.RotationCornerFaces
