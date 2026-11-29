@@ -379,6 +379,25 @@ theorem IsEmbedding.exists_stable_diskCuts_rotation (h : D.IsEmbedding)
     simpa only [DiskCuts.direction, hab, hbc] using horder
   exact heq.symm.trans (hPr a b c hab hbc hneab hnebc hneac)
 
+private theorem extend_mem_iUnion_endArc_ranges {v : ℕ} {e : Fin G.edges.length} {t : ℝ}
+    (ht : t ∈ Icc 0 1)
+    (hnear : (G.edgeEndpoint e false = v ∧ t ≤ 1 / 3) ∨
+      (G.edgeEndpoint e true = v ∧ 2 / 3 ≤ t)) :
+    (D.route e).extend t ∈ ⋃ d : {d : G.Dart // d.vertex = v}, range (endArc (D := D) d) := by
+  rcases hnear with ⟨he, htime⟩ | ⟨he, htime⟩
+  · let d : {d : G.Dart // d.vertex = v} := ⟨(e, false), he⟩
+    let u : unitInterval := ⟨3 * t, by constructor <;> linarith [ht.1]⟩
+    refine mem_iUnion.mpr ⟨d, u, ?_⟩
+    change (D.route e).extend (3 * t / 3) = _
+    congr 1
+    ring
+  · let d : {d : G.Dart // d.vertex = v} := ⟨(e, true), he⟩
+    let u : unitInterval := ⟨3 * (1 - t), by constructor <;> linarith [ht.2]⟩
+    refine mem_iUnion.mpr ⟨d, u, ?_⟩
+    change (D.route e).extend (1 - 3 * (1 - t) / 3) = _
+    congr 1
+    ring
+
 private theorem IsEmbedding.exists_vertex_disks_with_endArcs (h : D.IsEmbedding)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
     {K : Set ℂ} (hK : IsClosed K) (hKvertex : ∀ v ∈ G.vertices, D.vertex v ∉ K) :
@@ -410,20 +429,20 @@ private theorem IsEmbedding.exists_vertex_disks_with_endArcs (h : D.IsEmbedding)
       subst w
       exact mem_insert _ _
     · obtain ⟨e, t, ht, rfl⟩ := mem_iUnion.mp he
-      apply mem_insert_of_mem
-      rcases hlocal v hv e t ht hball with ⟨he, htime⟩ | ⟨he, htime⟩
-      · let d : {d : G.Dart // d.vertex = v} := ⟨(e, false), he⟩
-        let u : unitInterval := ⟨3 * t, by constructor <;> linarith [ht.1]⟩
-        refine mem_iUnion.mpr ⟨d, u, ?_⟩
-        change (D.route e).extend (3 * t / 3) = _
-        congr 1
-        ring
-      · let d : {d : G.Dart // d.vertex = v} := ⟨(e, true), he⟩
-        let u : unitInterval := ⟨3 * (1 - t), by constructor <;> linarith [ht.2]⟩
-        refine mem_iUnion.mpr ⟨d, u, ?_⟩
-        change (D.route e).extend (1 - 3 * (1 - t) / 3) = _
-        congr 1
-        ring
+      exact mem_insert_of_mem _ (extend_mem_iUnion_endArc_ranges ht <|
+        (hlocal v hv e t ht hball).imp (fun hh => ⟨hh.1, hh.2.le⟩) (fun hh => ⟨hh.1, hh.2.le⟩))
+
+private theorem IsEmbedding.isCompact_contractible_endArc_star (h : D.IsEmbedding)
+    {v : ℕ} (hv : v ∈ G.vertices) :
+    let A := insert (D.vertex v) (⋃ d : {d : G.Dart // d.vertex = v}, range (endArc (D := D) d))
+    IsCompact A ∧ ContractibleSpace ↥A ∧ A ⊆ D.support := by
+  let p := fun d : {d : G.Dart // d.vertex = v} => endArc (D := D) d
+  refine ⟨(isCompact_iUnion fun d => isCompact_range (p d).continuous).insert _,
+    contractibleSpace_insert_iUnion_range_of_paths p (endArc_injective h hv) (endArc_meet h), ?_⟩
+  rintro z (rfl | hz)
+  · exact Or.inl ⟨v, hv, rfl⟩
+  · obtain ⟨d, t, rfl⟩ := mem_iUnion.mp hz
+    exact endArc_mem_support d t
 
 private theorem IsEmbedding.exists_vertex_stars_avoiding (h : D.IsEmbedding)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
@@ -437,14 +456,8 @@ private theorem IsEmbedding.exists_vertex_stars_avoiding (h : D.IsEmbedding)
   obtain ⟨radius, hpos, hdisj, hclear, hlocal⟩ :=
     h.exists_vertex_disks_with_endArcs hG hK hKvertex
   refine ⟨radius, hpos, hdisj, hclear, fun v hv => ?_⟩
-  let A := insert (D.vertex v) (⋃ d : {d : G.Dart // d.vertex = v}, range (endArc (D := D) d))
-  refine ⟨A, (isCompact_iUnion fun d => isCompact_range (endArc (D := D) d).continuous).insert _,
-    contractibleSpace_insert_iUnion_range_of_paths endArc (endArc_injective h hv) (endArc_meet h),
-    ?_, (hlocal v hv).2⟩
-  rintro z (rfl | hz)
-  · exact Or.inl ⟨v, hv, rfl⟩
-  · obtain ⟨d, t, rfl⟩ := mem_iUnion.mp hz
-    exact endArc_mem_support d t
+  obtain ⟨hcompact, hcontract, hsub⟩ := h.isCompact_contractible_endArc_star hv
+  exact ⟨_, hcompact, hcontract, hsub, (hlocal v hv).2⟩
 
 /-- Disjoint vertex disks in the original drawing have their local support
 covered by compact contractible stars within the drawing. -/
@@ -745,6 +758,76 @@ theorem IsEmbedding.exists_vertex_star_to_sphere (h : D.IsEmbedding)
         sbtw (angle τ a) (angle τ b) (angle τ c)) at horder
       simpa only [angle, hpoint, DiskCuts.direction, a.property, b.property, c.property]
         using horder
+
+private theorem DiskCuts.extend_mem_endArc_ranges_of_mem_disk (cuts : D.DiskCuts)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) {R : ℕ → ℝ}
+    (hdisj : ∀ v ∈ G.vertices, ∀ w ∈ G.vertices, v ≠ w →
+      Disjoint (closedBall (D.vertex v) (R v)) (closedBall (D.vertex w) (R w)))
+    (hsmall : ∀ w ∈ G.vertices, cuts.radius w ≤ R w)
+    {v : ℕ} (hv : v ∈ G.vertices) {e : Fin G.edges.length} {t : ℝ} (ht : t ∈ Icc 0 1)
+    (hlocal : (D.route e).extend t ∈ closedBall (D.vertex v) (R v) →
+      (G.edgeEndpoint e false = v ∧ t < 1 / 3) ∨
+      (G.edgeEndpoint e true = v ∧ 2 / 3 < t))
+    (hball : (cuts.toContinuousDrawing.route e).extend t ∈ closedBall (D.vertex v) (R v)) :
+    (cuts.toContinuousDrawing.route e).extend t ∈
+      ⋃ d : {d : G.Dart // d.vertex = v}, range (endArc (D := cuts.toContinuousDrawing) d) := by
+  have hvertex (d : G.Dart)
+      (hradial : (cuts.toContinuousDrawing.route e).extend t ∈ cuts.radialSegment d) :
+      d.vertex = v := by
+    have hd := vertex_mem hG d
+    by_contra hne
+    exact Set.disjoint_left.mp (hdisj d.vertex hd v hv hne)
+      (closedBall_subset_closedBall (hsmall d.vertex hd)
+        (cuts.radialSegment_subset_disk d hd hradial)) hball
+  apply extend_mem_iUnion_endArc_ranges ht
+  by_cases hstart : t ≤ cuts.start e
+  · exact Or.inl ⟨hvertex (e, false)
+      (cuts.toContinuousDrawing_extend_mem_radialSegment (e, false) ⟨ht.1, hstart⟩),
+      hstart.trans (cuts.start_mem e).2.le⟩
+  by_cases hfinish : cuts.finish e ≤ t
+  · exact Or.inr ⟨hvertex (e, true)
+      (cuts.toContinuousDrawing_extend_mem_radialSegment (e, true) ⟨hfinish, ht.2⟩),
+      (cuts.finish_mem e).1.le.trans hfinish⟩
+  have he := cuts.toContinuousDrawing_extend_eq_of_mem_trimmed e
+    ⟨(le_of_not_ge hstart), (le_of_not_ge hfinish)⟩
+  exact (hlocal (he ▸ hball)).imp (fun hh => ⟨hh.1, hh.2.le⟩) (fun hh => ⟨hh.1, hh.2.le⟩)
+
+/-- For sufficiently small vertex disks, a point of the cut complement inside
+any concentric subdisk can reach that subdisk's boundary through the complement.
+The full incident end arcs cover even those parts of the cut drawing that return
+to the subdisk after their first boundary contacts. -/
+theorem IsEmbedding.exists_cut_complement_escape_radius (h : D.IsEmbedding)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) :
+    ∃ R > (0 : ℝ), ∀ cuts : D.DiskCuts, (∀ w ∈ G.vertices, cuts.radius w ≤ R) →
+        ∀ v ∈ G.vertices, ∀ r ≤ R, ∀ z ∈ closedBall (D.vertex v) r, z ∉ cuts.support →
+          ∃ y ∈ sphere (D.vertex v) r,
+            JoinedIn (cuts.supportᶜ ∩ closedBall (D.vertex v) r) z y := by
+  obtain ⟨radius, hpos, hdisj, _, hlocal⟩ :=
+    h.exists_vertex_disks_avoiding_other_arcs hG isClosed_empty (fun _ _ => notMem_empty _)
+  let V := {v // v ∈ G.vertices}
+  obtain ⟨R, hR, hle⟩ := exists_pos_le_finite_family (fun v : V => radius v)
+    (fun v => hpos v v.property)
+  refine ⟨R, hR, fun cuts hsmall v hv r hr z hz hfree => ?_⟩
+  let A := insert (D.vertex v)
+    (⋃ d : {d : G.Dart // d.vertex = v}, range (endArc (D := cuts.toContinuousDrawing) d))
+  obtain ⟨hcompact, hcontract, hsub⟩ :=
+    (cuts.toContinuousDrawing_isEmbedding h hG).isCompact_contractible_endArc_star hv
+  have hcover : cuts.support ∩ closedBall (D.vertex v) r ⊆ A := by
+    rw [← cuts.toContinuousDrawing_support]
+    rintro x ⟨hs, hball⟩
+    have hb := closedBall_subset_closedBall (hr.trans (hle ⟨v, hv⟩)) hball
+    rcases hs with ⟨w, hw, rfl⟩ | he
+    · have heq : w = v := by
+        by_contra hne
+        exact Set.disjoint_left.mp (hdisj w hw v hv hne) (mem_closedBall_self (hpos w hw).le) hb
+      exact Or.inl (congrArg D.vertex heq)
+    · obtain ⟨e, t, ht, rfl⟩ := mem_iUnion.mp he
+      exact mem_insert_of_mem _ (cuts.extend_mem_endArc_ranges_of_mem_disk hG hdisj
+        (fun w hw => (hsmall w hw).trans (hle ⟨w, hw⟩)) hv ht (hlocal v hv e t ht) hb)
+  rw [cuts.toContinuousDrawing_support] at hsub
+  exact exists_joinedIn_sphere_of_local_cover cuts.isCompact_support.isClosed
+    hcompact (isPathConnected_compl_of_compact_contractible hcompact) hsub hcover
+    hfree (mem_closedBall.mp hz)
 
 /-- Inside the half-radius disk the cut support is covered by the compact
 contractible star of all the incident radial segments. -/

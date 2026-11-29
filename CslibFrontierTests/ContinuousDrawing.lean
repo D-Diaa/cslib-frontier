@@ -808,7 +808,8 @@ example :
     (r.rotationDistance_pos_of_ne a c (hab.trans hbc) hnac.symm), by rw [zero_add, pow_one]; rfl⟩
 
 open Graph.RotationSystem in
--- The first contacts at the three-port star read the stable rotation of the smaller cuts.
+-- At the three-port star, small cuts retain the outer contacts and their rotation.
+-- Every radial sector sample can reach the outer circle inside the cut complement.
 example : ∃ (D : (starGraph 3).ContinuousDrawing) (_ : D.IsEmbedding)
     (ε : ℝ) (P : D.DiskCuts) (r : Graph.RotationSystem (starGraph 3)),
     0 < ε ∧ r.NumericalGenusZero ∧ (∀ v ∈ (starGraph 3).vertices, P.radius v < ε) ∧
@@ -817,6 +818,11 @@ example : ∃ (D : (starGraph 3).ContinuousDrawing) (_ : D.IsEmbedding)
     ∃ (Q : D.DiskCuts) (R : ℝ) (x : {d : (starGraph 3).Dart // d.vertex = 3} → ℂ), 0 < R ∧
       (∀ d, x d ∈ Metric.sphere (D.vertex 3) R) ∧
       (∀ d, x d ∈ Q.support) ∧
+      (∀ d : {d : (starGraph 3).Dart // d.vertex = 3},
+        ∃ z ∈ Metric.ball (D.vertex 3) (Q.radius 3 / 4),
+          Q.JoinsRadialSide z d.val true ∧
+            ∃ y ∈ Metric.sphere (D.vertex 3) R,
+              JoinedIn (Q.supportᶜ ∩ Metric.closedBall (D.vertex 3) R) z y) ∧
       ∀ a b c, a ≠ b → a ≠ c → b ≠ c →
         (sbtw ((x c - D.vertex 3).arg : Real.Angle) ((x b - D.vertex 3).arg : Real.Angle)
           ((x a - D.vertex 3).arg : Real.Angle) ↔ b.val ∈ r.rotationInterval a.val c.val) := by
@@ -827,18 +833,33 @@ example : ∃ (D : (starGraph 3).ContinuousDrawing) (_ : D.IsEmbedding)
   obtain ⟨ε, r, hε, hr, ⟨P, hP⟩, hall⟩ := hD.exists_stable_diskCuts_rotation hdecl
   refine ⟨D, hD, ε, P, r, hε, hr, hP, hall P hP, hall, ?_⟩
   have hv : 3 ∈ (starGraph 3).vertices := by decide
-  obtain ⟨R, hR, hstar⟩ := hD.exists_vertex_star_to_sphere hdecl hv
-  obtain ⟨x, _, _, hsphere, _, _, _, _, _, _, δ, hδ, _, _, hcompare⟩ := hstar R ⟨hR, le_rfl⟩
-  obtain ⟨Q, _, hQ, _⟩ := hD.exists_diskCuts_complementEquiv hdecl (lt_min hε hδ)
-  have hrot := hall Q (fun w hw => (hQ w hw).trans_le (min_le_left _ _))
-  obtain ⟨horder, q, _, _, hqs, _, _⟩ :=
-    hcompare Q ((hQ 3 hv).trans_le (min_le_right _ _))
-  refine ⟨Q, R, x, hR, hsphere, fun d => hqs d ⟨1, (q d).target⟩,
-    fun a b c hab hac hbc => ?_⟩
-  exact (horder c b a hbc.symm hac.symm hab.symm).symm.trans
-    (hrot a.val b.val c.val (a.property.trans b.property.symm) (b.property.trans c.property.symm)
-      (fun he => hab (Subtype.ext he)) (fun he => hbc (Subtype.ext he))
-      (fun he => hac (Subtype.ext he)))
+  obtain ⟨B, hB, hescape⟩ := hD.exists_cut_complement_escape_radius hdecl
+  obtain ⟨R₀, hR₀, hstar⟩ := hD.exists_vertex_star_to_sphere hdecl hv
+  let R := min R₀ B
+  have hR : 0 < R := lt_min hR₀ hB
+  obtain ⟨x, _, _, hsphere, _, _, _, _, _, _, δ, hδ, hδR, _, hcompare⟩ :=
+    hstar R ⟨hR, min_le_left _ _⟩
+  obtain ⟨Q, _, hQ, _⟩ := hD.exists_diskCuts_complementEquiv hdecl (lt_min (lt_min hε hδ) hB)
+  have hrot := hall Q (fun w hw => (hQ w hw).trans_le
+    ((min_le_left _ _).trans (min_le_left _ _)))
+  have hradius : Q.radius 3 < δ := (hQ 3 hv).trans_le
+    ((min_le_left _ _).trans (min_le_right _ _))
+  obtain ⟨horder, q, _, _, hqs, _, _⟩ := hcompare Q hradius
+  obtain ⟨sample, hsample, _, hside, _⟩ := Q.exists_vertex_sector_samples hD hdecl hrot
+  refine ⟨Q, R, x, hR, hsphere, fun d => hqs d ⟨1, (q d).target⟩, ?_, ?_⟩
+  · intro d
+    have hz : sample d.val ∈ Metric.ball (D.vertex 3) (Q.radius 3 / 4) \ Q.support := by
+      simpa only [d.property] using hsample d.val
+    refine ⟨sample d.val, hz.1, (hside d.val).1, hescape Q
+      (fun w hw => (hQ w hw).le.trans (min_le_right _ _)) 3 hv R
+      (min_le_right _ _) _ ?_ hz.2⟩
+    exact Metric.closedBall_subset_closedBall
+      (by linarith [Q.radius_pos 3 hv]) (Metric.ball_subset_closedBall hz.1)
+  · intro a b c hab hac hbc
+    exact (horder c b a hbc.symm hac.symm hab.symm).symm.trans
+      (hrot a.val b.val c.val (a.property.trans b.property.symm) (b.property.trans c.property.symm)
+        (fun he => hab (Subtype.ext he)) (fun he => hbc (Subtype.ext he))
+        (fun he => hac (Subtype.ext he)))
 
 -- An interior point on the first edge has points on both local sides of its segment.
 example : ∃ (P : twoEdges.PolygonalDrawing) (i : P.SegmentIndex),
