@@ -34,6 +34,40 @@ namespace Cslib.Complexity.Graph.RotationSystem
 
 variable {G : Graph} (r : RotationSystem G)
 
+private theorem pow_apply_eq_of_semiconj {H : Graph} (s : RotationSystem H)
+    (e : Dart G ↪ Dart H) (h : Function.Semiconj e r.rotate s.rotate) (a : Dart G) (n : ℕ) :
+    (s.rotate ^ n) (e a) = e ((r.rotate ^ n) a) := by
+  simpa only [Equiv.Perm.iterate_eq_pow] using (h.iterate_right n a).symm
+
+/-- An injective map that commutes with the successors preserves first-hit distance. -/
+theorem rotationDistance_eq_of_semiconj {H : Graph} (s : RotationSystem H)
+    (e : Dart G ↪ Dart H) (h : Function.Semiconj e r.rotate s.rotate) (a b : Dart G) :
+    s.rotationDistance (e a) (e b) = r.rotationDistance a b := by
+  classical
+  have hpow := r.pow_apply_eq_of_semiconj s e h a
+  have hcycle : s.rotate.SameCycle (e a) (e b) ↔ r.rotate.SameCycle a b := by
+    refine ⟨fun hs => ?_, fun hr => hr.map_of_semiconj h⟩
+    obtain ⟨n, hn⟩ := hs.exists_nat_pow_eq
+    rw [hpow] at hn
+    exact ⟨(n : ℤ), by rw [zpow_natCast]; exact e.injective hn⟩
+  by_cases hab : r.rotate.SameCycle a b
+  · have hv := (r.sameCycle_iff a b).mp hab
+    apply s.rotationDistance_eq _ _ ((s.sameCycle_iff _ _).mp (hcycle.mpr hab))
+    · rw [hpow, r.pow_rotationDistance a b hv]
+    · intro n hn heq
+      rw [hpow] at heq
+      exact r.pow_ne_of_lt_rotationDistance a b hv hn (e.injective heq)
+  · simp only [rotationDistance, hab, hcycle, ↓reduceDIte]
+
+/-- An injective map that commutes with the successors preserves membership in each
+literal directed rotation interval. -/
+theorem mem_rotationInterval_iff_of_semiconj {H : Graph} (s : RotationSystem H)
+    (e : Dart G ↪ Dart H) (h : Function.Semiconj e r.rotate s.rotate) (a b c : Dart G) :
+    e b ∈ s.rotationInterval (e a) (e c) ↔ b ∈ r.rotationInterval a c := by
+  classical
+  simp only [rotationInterval, r.rotationDistance_eq_of_semiconj s e h, Finset.mem_image,
+    r.pow_apply_eq_of_semiconj s e h, e.injective.eq_iff]
+
 /-- First-hit distance is bounded by any successful forward iterate. -/
 theorem rotationDistance_le {a b : Dart G} (hab : a.vertex = b.vertex) {n : ℕ}
     (hn : (r.rotate ^ n) a = b) : r.rotationDistance a b ≤ n := by
@@ -96,6 +130,20 @@ private theorem add_mod_eq_iff {a b c n : ℕ} (ha : a < n) (hb : b < n) (hc : c
   by_cases h : a + b < n
   · rw [Nat.mod_eq_of_lt h]; omega
   · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+
+/-- If two darts occur in order from a common origin, the distance between
+them is the difference of their first-hit ranks. -/
+theorem rotationDistance_eq_sub_of_le {o a b : Dart G}
+    (hoa : o.vertex = a.vertex) (hob : o.vertex = b.vertex)
+    (hle : r.rotationDistance o a ≤ r.rotationDistance o b) :
+    r.rotationDistance a b = r.rotationDistance o b - r.rotationDistance o a := by
+  have hab := hoa.symm.trans hob
+  have hp := r.rotationDistance_lt_period hab
+  rw [r.period_eq o a hoa] at hp
+  have h := r.rotationDistance_pow_from o a hoa (r.rotationDistance a b)
+  rw [r.pow_rotationDistance a b hab] at h
+  rcases (add_mod_eq_iff (r.rotationDistance_lt_period hoa) hp
+    (r.rotationDistance_lt_period hob)).mp h.symm with h | h <;> omega
 
 /-- The actual directed rotation interval is the cyclic order of first-hit ranks at
 any chosen cut. All three darts must be distinct and belong to that vertex cycle. -/
@@ -369,31 +417,49 @@ theorem rotationDistance_le_iff_portRank_between (a b d : Dart G)
       (r.mem_rotationInterval_iff_portRank a d b had (had.symm.trans hab) (Ne.symm hda) hdb he)
   omega
 
+/-- A dart equivalence that matches one vertex fiber and its directed intervals carries
+the successor there. The correspondence of vertex labels is only needed at that fiber. -/
+theorem rotate_eq_of_equiv_incident_intervals {H : Graph} (s : RotationSystem H)
+    (e : Dart G ≃ Dart H) (a : Dart G)
+    (hfiber : ∀ d, d.vertex = a.vertex ↔ (e d).vertex = (e a).vertex)
+    (horder : ∀ b c : Dart G, a.vertex = b.vertex → b.vertex = c.vertex →
+      a ≠ b → b ≠ c → a ≠ c →
+      (b ∈ r.rotationInterval a c ↔ e b ∈ s.rotationInterval (e a) (e c))) :
+    e (r.rotate a) = s.rotate (e a) := by
+  classical
+  let b := e.symm (s.rotate (e a))
+  have hb : e b = s.rotate (e a) := e.apply_symm_apply _
+  have hab : a.vertex = b.vertex :=
+    ((hfiber b).mpr ((congrArg Dart.vertex hb).trans (s.vertex_rotate (e a)))).symm
+  have hc := r.vertex_rotate a
+  have hc' := (hfiber (r.rotate a)).mp hc
+  have fixed {K : Graph} (t : RotationSystem K) (x y : Dart K)
+      (ht : t.rotate x = x) (hxy : x.vertex = y.vertex) : y = x :=
+    (t.pow_rotationDistance x y hxy).symm.trans (Equiv.Perm.pow_apply_eq_self_of_apply_eq_self ht _)
+  by_cases hr : r.rotate a = a
+  · rw [hr, ← hb, fixed r a b hr hab]
+  by_cases hs : s.rotate (e a) = e a
+  · exact (fixed s (e a) (e (r.rotate a)) hs hc'.symm).trans hs.symm
+  by_contra hne
+  have hpos := s.rotationDistance_pos_of_ne (e a) (e (r.rotate a)) hc'.symm (e.injective.ne hr)
+  have hm : e b ∈ s.rotationInterval (e a) (e (r.rotate a)) :=
+    Finset.mem_image.mpr ⟨0, Finset.mem_range.mpr hpos, by simp only [zero_add, pow_one, hb]⟩
+  have h := (horder b (r.rotate a) hab (hab.symm.trans hc.symm)
+    (fun he => hs (hb.symm.trans (congrArg e he.symm)))
+    (fun he => hne ((congrArg e he.symm).trans hb)) (Ne.symm hr)).mpr hm
+  obtain ⟨k, hk, heq⟩ := Finset.mem_image.mp h
+  have hlt := Finset.mem_range.mp hk
+  rw [r.rotationDistance_rotate_of_ne a a rfl hr, r.rotationDistance_self] at hlt
+  have hsucc : r.rotate a = b := by
+    simpa only [Nat.lt_one_iff.mp hlt, zero_add, pow_one] using heq
+  exact hne ((congrArg e hsucc).trans hb)
+
 /-- The clockwise betweenness of distinct triples starting at a dart fixes its successor.
 This also covers endpoint fibers with fewer than three darts. -/
 theorem rotate_eq_of_same_incident_intervals (s : RotationSystem G) (a : Dart G)
     (horder : ∀ b c : Dart G, a.vertex = b.vertex → b.vertex = c.vertex →
       a ≠ b → b ≠ c → a ≠ c → (b ∈ r.rotationInterval a c ↔ b ∈ s.rotationInterval a c)) :
-    r.rotate a = s.rotate a := by
-  classical
-  have fixed (t u : RotationSystem G) (ht : t.rotate a = a) : u.rotate a = a := by
-    obtain ⟨n, hn⟩ :=
-      ((t.sameCycle_iff a (u.rotate a)).mpr (u.vertex_rotate a).symm).exists_nat_pow_eq
-    exact hn.symm.trans ((t.rotate.iterate_eq_pow n).symm ▸ Function.IsFixedPt.iterate ht n)
-  by_cases hr : r.rotate a = a
-  · exact hr.trans (fixed r s hr).symm
-  by_cases hs : s.rotate a = a
-  · exact (fixed s r hs).trans hs.symm
-  by_contra hne
-  have hpos := s.rotationDistance_pos_of_ne a (r.rotate a) (r.vertex_rotate a).symm hr
-  have hm : s.rotate a ∈ s.rotationInterval a (r.rotate a) :=
-    Finset.mem_image.mpr ⟨0, Finset.mem_range.mpr hpos, by simp only [zero_add, pow_one]⟩
-  have h := (horder (s.rotate a) (r.rotate a) (s.vertex_rotate a).symm
-    ((s.vertex_rotate a).trans (r.vertex_rotate a).symm)
-    (Ne.symm hs) (Ne.symm hne) (Ne.symm hr)).mpr hm
-  obtain ⟨k, hk, heq⟩ := Finset.mem_image.mp h
-  have hlt := Finset.mem_range.mp hk
-  rw [r.rotationDistance_rotate_of_ne a a rfl hr, r.rotationDistance_self] at hlt
-  exact hne (by simpa only [Nat.lt_one_iff.mp hlt, zero_add, pow_one] using heq)
+    r.rotate a = s.rotate a :=
+  r.rotate_eq_of_equiv_incident_intervals s (Equiv.refl _) a (fun _ => Iff.rfl) horder
 
 end Cslib.Complexity.Graph.RotationSystem
