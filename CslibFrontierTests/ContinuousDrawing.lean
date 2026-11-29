@@ -932,6 +932,41 @@ example : ∃ (D : (starGraph 3).ContinuousDrawing) (_ : D.IsEmbedding)
         (fun he => hab (Subtype.ext he)) (fun he => hbc (Subtype.ext he))
         (fun he => hac (Subtype.ext he)))
 
+open Graph.RotationSystem in
+-- The third arm of a three-port star lies in the unbounded complement off the center.
+example : ∃ (D : (starGraph 3).ContinuousDrawing) (x y : ℂ)
+    (pa : Path x (D.vertex 3)) (pb : Path (D.vertex 3) y) (arc : Path y x)
+    (w : ℂ) (pc : Path (D.vertex 3) w),
+    InjOn ((pa.trans pb).trans arc).extend (Ico 0 1) ∧
+      ∀ z ∈ range pc \ {D.vertex 3},
+        ¬ Bornology.IsBounded (connectedComponentIn (range ((pa.trans pb).trans arc))ᶜ z) := by
+  let hdecl := starGraph_endpoints_declared 3
+  obtain ⟨D, hD, _, _⟩ :=
+    ((starRotation 3).numericalGenusZero_iff_exists_continuous_diskCuts hdecl).mp
+      (numericalGenusZero_starRotation 3)
+  obtain ⟨η, _, R, hR, hstar⟩ :=
+    hD.exists_vertex_sector_boundaries hdecl (show 3 ∈ (starGraph 3).vertices by decide)
+  obtain ⟨x, p, _, _, hboundary⟩ := hstar R ⟨hR, le_rfl⟩
+  let dart (i : Fin 3) : {d : (starGraph 3).Dart // d.vertex = 3} :=
+    ⟨starDartEquiv 3 (i, true), by simp⟩
+  have hinj : Function.Injective fun i => (dart i).val :=
+    fun _ _ he => congrArg Prod.fst ((starDartEquiv 3).injective he)
+  have hmove : η.rotate (dart 0).val ≠ (dart 0).val := by
+    intro hfix
+    exact hinj.ne (by decide : (0 : Fin 3) ≠ 1)
+      (((η.sameCycle_iff (dart 0).val (dart 1).val).2
+        ((dart 0).property.trans (dart 1).property.symm)).eq_of_left hfix)
+  obtain ⟨arc, hsimple, _, _, _, hmiss⟩ := hboundary (dart 0) hmove
+  let a := (⟨η.rotate (dart 0).val, (η.vertex_rotate _).trans (dart 0).property⟩ :
+    {d : (starGraph 3).Dart // d.vertex = 3})
+  have ht (i : Fin 3) (hi : i ≠ 0) (ha : dart i ≠ a) := hmiss (dart i) ha
+    (fun he => hinj.ne hi (congrArg Subtype.val he))
+  by_cases ha : dart 1 = a
+  · refine ⟨D, _, _, _, _, arc, _, _, hsimple, ht 2 (by decide) ?_⟩
+    exact fun he => hinj.ne (by decide : (2 : Fin 3) ≠ 1)
+      (congrArg Subtype.val (he.trans ha.symm))
+  · exact ⟨D, _, _, _, _, arc, _, _, hsimple, ht 1 (by decide) ha⟩
+
 -- An interior point on the first edge has points on both local sides of its segment.
 example : ∃ (P : twoEdges.PolygonalDrawing) (i : P.SegmentIndex),
     let z := (P.route i.1).eval i.2 (1 / 2)

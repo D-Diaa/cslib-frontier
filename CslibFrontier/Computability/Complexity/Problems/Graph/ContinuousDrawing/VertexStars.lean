@@ -759,6 +759,153 @@ theorem IsEmbedding.exists_vertex_star_to_sphere (h : D.IsEmbedding)
       simpa only [angle, hpoint, DiskCuts.direction, a.property, b.property, c.property]
         using horder
 
+private theorem not_isBounded_componentIn_compl_of_sphere {K : Set ℂ} {c x : ℂ}
+    {r : ℝ} (hr : 0 < r) (hK : K ⊆ closedBall c r)
+    (hx : x ∈ sphere c r) (hfree : x ∉ K) :
+    ¬ Bornology.IsBounded (connectedComponentIn Kᶜ x) := by
+  let ray (t : ℝ) := c + t • (x - c)
+  have hstart : ray 1 = x := by simp [ray]
+  have hdist (t : ℝ) (ht : t ∈ Ici (1 : ℝ)) : dist (ray t) c = t * r := by
+    change dist (c + t • (x - c)) c = t * r
+    rw [dist_eq_norm, add_sub_cancel_left, norm_smul,
+      Real.norm_of_nonneg (zero_le_one.trans ht), ← dist_eq_norm, mem_sphere.mp hx]
+  have hsub : ray '' Ici 1 ⊆ Kᶜ := by
+    rintro _ ⟨t, ht, rfl⟩ hk
+    rcases eq_or_lt_of_le ht with rfl | hlt
+    · exact hfree (hstart ▸ hk)
+    · have hle := mem_closedBall.mp (hK hk)
+      rw [hdist t ht] at hle
+      linarith [mul_lt_mul_of_pos_right hlt hr]
+  have hcont : Continuous ray := by unfold ray; fun_prop
+  have hcomponent := (isPreconnected_Ici.image ray hcont.continuousOn).subset_connectedComponentIn
+    (⟨1, le_rfl, hstart⟩ : x ∈ ray '' Ici 1) hsub
+  intro hbounded
+  obtain ⟨R, hR⟩ := hbounded.subset_closedBall c
+  let t := max 1 (R / r + 1)
+  have ht : t ∈ Ici (1 : ℝ) := le_max_left _ _
+  have hle := mem_closedBall.mp (hR (hcomponent (mem_image_of_mem ray ht)))
+  rw [hdist t ht] at hle
+  have hlarge : R / r + 1 ≤ t := le_max_right _ _
+  linarith [(div_le_iff₀ hr).mp (show R / r ≤ t - 1 by linarith)]
+
+/-- One genus-zero rotation labels the first contacts on every sufficiently small
+vertex circle. For a dart moved by this rotation, its two bounding arms and the
+oriented circle arc form a simple closed path. Away from the common vertex,
+each other cropped arm lies in an unbounded component of its complement. The
+cropped star agrees with the drawing in a smaller neighborhood of the vertex. -/
+theorem IsEmbedding.exists_vertex_sector_boundaries (h : D.IsEmbedding)
+    (hG : ∀ w ∈ G.incidenceVertices, w ∈ G.vertices) {v : ℕ} (hv : v ∈ G.vertices) :
+    ∃ η : RotationSystem G, η.NumericalGenusZero ∧ ∃ R > (0 : ℝ), ∀ r ∈ Ioc 0 R,
+      ∃ (x : {d : G.Dart // d.vertex = v} → ℂ) (p : ∀ d, Path (D.vertex v) (x d)),
+        (∀ d, range (p d) ⊆ D.support) ∧
+        (∃ δ > (0 : ℝ), δ < r ∧ D.support ∩ ball (D.vertex v) δ =
+          insert (D.vertex v) (⋃ d, range (p d)) ∩ ball (D.vertex v) δ) ∧
+        ∀ d, η.rotate d.val ≠ d.val →
+          let a : {e : G.Dart // e.vertex = v} :=
+            ⟨η.rotate d.val, (η.vertex_rotate d.val).trans d.property⟩
+          ∃ arc : Path (x a) (x d),
+            let boundary := ((p d).symm.trans (p a)).trans arc
+            InjOn boundary.extend (Ico 0 1) ∧
+            (∀ t, arc t ∈ sphere (D.vertex v) r) ∧
+            (∀ t : unitInterval, t ≠ 0 → t ≠ 1 →
+              sbtw ((x a - D.vertex v).arg : Real.Angle) ((arc t - D.vertex v).arg : Real.Angle)
+                ((x d - D.vertex v).arg : Real.Angle)) ∧
+            range boundary ⊆ closedBall (D.vertex v) r ∧
+            ∀ e, e ≠ a → e ≠ d → ∀ z ∈ range (p e) \ {D.vertex v},
+              ¬ Bornology.IsBounded (connectedComponentIn (range boundary)ᶜ z) := by
+  obtain ⟨ε, η, hε, hgenus, _, hrotation⟩ := h.exists_stable_diskCuts_rotation hG
+  obtain ⟨R, hR, hstar⟩ := h.exists_vertex_star_to_sphere hG hv
+  refine ⟨η, hgenus, R, hR, fun r hr => ?_⟩
+  obtain ⟨x, p, _, hsphere, hinj, hinside, hmeet, hsupp, _, _, δ, hδ, hδr, hcover, hcompare⟩ :=
+    hstar r hr
+  obtain ⟨cuts, hcuts, _, _⟩ := h.exists_diskCuts_within_vertex_neighborhoods hG
+    (fun w => ball (D.vertex w) (min δ ε)) (fun _ => isOpen_ball)
+    (fun _ _ => mem_ball_self (lt_min hδ hε))
+  have hsmall (w : ℕ) (hw : w ∈ G.vertices) : cuts.radius w < min δ ε :=
+    radius_lt_of_closedBall_subset_ball (lt_min hδ hε).le (hcuts w hw)
+  have hclock := hrotation cuts (fun w hw => (hsmall w hw).trans_le (min_le_right _ _))
+  have horder := (hcompare cuts ((hsmall v hv).trans_le (min_le_left _ _))).1
+  refine ⟨x, p, hsupp, ⟨δ, hδ, hδr, hcover⟩, ?_⟩
+  intro d hmove
+  dsimp only
+  let a : {e : G.Dart // e.vertex = v} :=
+    ⟨η.rotate d.val, (η.vertex_rotate d.val).trans d.property⟩
+  change ∃ arc : Path (x a) (x d), _
+  have had : a ≠ d := fun he => hmove (congrArg Subtype.val he)
+  have hxa : x d ≠ x a := by
+    intro he
+    have hc := hmeet d a had.symm 1 1 ((p d).target.trans (he.trans (p a).target.symm))
+    exact hr.1.ne (by simpa only [← (p d).target, hc, dist_self] using mem_sphere.mp (hsphere d))
+  have hreverse (t : unitInterval) (ht : t ≠ 0) :
+      (p d).symm t ∈ ball (D.vertex v) r :=
+    hinside d _ (fun he => ht (unitInterval.symm_involutive.injective
+      (he.trans unitInterval.symm_zero.symm)))
+  obtain ⟨arc, _, harc, hsector, hsimple⟩ :=
+    exists_sector_boundary_loop hr.1 hxa (hsphere d) (hsphere a)
+      (p d).symm (p a) ((hinj d).comp unitInterval.symm_involutive.injective) (hinj a)
+      hreverse (hinside a) (fun s t => hmeet d a had.symm (unitInterval.symm s) t)
+  have harm (e) : range (p e) ⊆ closedBall (D.vertex v) r := by
+    rintro _ ⟨t, rfl⟩
+    by_cases ht : t = 1
+    · rw [ht, (p e).target]
+      exact sphere_subset_closedBall (hsphere e)
+    · exact ball_subset_closedBall (hinside e t ht)
+  have hgap (e) (hea : e ≠ a) (hed : e ≠ d) :
+      ¬ sbtw ((x a - D.vertex v).arg : Real.Angle) ((x e - D.vertex v).arg : Real.Angle)
+        ((x d - D.vertex v).arg : Real.Angle) := by
+    intro hs
+    have hm := (hclock d.val e.val a.val (d.property.trans e.property.symm)
+      (e.property.trans a.property.symm) (fun he => hed (Subtype.ext he.symm))
+      (fun he => hea (Subtype.ext he)) (fun he => had (Subtype.ext he.symm))).mp
+      ((horder a e d hea.symm had hed).mpr hs)
+    exact (η.rotate_eq_iff_no_intermediate d.val a.val (d.property.trans a.property.symm)
+      (Ne.symm hmove)).mp rfl e.val (e.property.trans d.property.symm)
+      (fun he => hed (Subtype.ext he)) (fun he => hea (Subtype.ext he)) hm
+  let boundary := ((p d).symm.trans (p a)).trans arc
+  have hrange : range boundary = (range (p d) ∪ range (p a)) ∪ range arc := by
+    dsimp only [boundary]
+    rw [Path.trans_range, Path.trans_range, Path.symm_range]
+  have hball : range boundary ⊆ closedBall (D.vertex v) r := by
+    rw [hrange]
+    exact union_subset (union_subset (harm d) (harm a))
+      (by rintro _ ⟨t, rfl⟩; exact sphere_subset_closedBall (harc t))
+  have hmiss (e) (hea : e ≠ a) (hed : e ≠ d) :
+      Disjoint (range (p e) \ {D.vertex v}) (range boundary) := by
+    rw [hrange]
+    apply Set.disjoint_left.mpr
+    rintro z ⟨⟨s, rfl⟩, hz⟩ ((⟨t, he⟩ | ⟨t, he⟩) | ⟨t, he⟩)
+    · exact hz (hmeet e d hed s t he.symm)
+    · exact hz (hmeet e a hea s t he.symm)
+    · have he₁ : s = 1 :=
+        not_ne_iff.mp (fun hs => (mem_ball.mp (hinside e s hs)).ne
+          (mem_sphere.mp (he ▸ harc t)))
+      by_cases ht₀ : t = 0
+      · rw [ht₀, arc.source] at he
+        exact hz (hmeet e a hea s 1 (he.symm.trans (p a).target.symm))
+      by_cases ht₁ : t = 1
+      · rw [ht₁, arc.target] at he
+        exact hz (hmeet e d hed s 1 (he.symm.trans (p d).target.symm))
+      rw [he₁, (p e).target] at he
+      exact hgap e hea hed (he ▸ hsector t ht₀ ht₁)
+  refine ⟨arc, hsimple, harc, hsector, hball, ?_⟩
+  rintro e hea hed _ ⟨⟨s, rfl⟩, hs⟩
+  have hs₀ : (0 : unitInterval) < s := by
+    refine s.property.1.lt_of_ne fun he => hs ?_
+    have hzero : s = 0 := Subtype.ext he.symm
+    rw [hzero, (p e).source]
+    exact mem_singleton _
+  have htail : (p e) '' Ici s ⊆ (range boundary)ᶜ := by
+    rintro _ ⟨t, ht, rfl⟩ hm
+    have htz : p e t ≠ D.vertex v := fun he =>
+      ((hs₀.trans_le ht).ne') (hinj e (he.trans (p e).source.symm))
+    exact Set.disjoint_left.mp (hmiss e hea hed) ⟨mem_range_self _, htz⟩ hm
+  have hcomponent := (isPreconnected_Ici.image (p e) (p e).continuous.continuousOn)
+    |>.subset_connectedComponentIn (mem_image_of_mem (p e) (show s ∈ Ici s from le_rfl)) htail
+  have hx : x e ∈ (p e) '' Ici s := ⟨1, s.property.2, (p e).target⟩
+  change ¬ Bornology.IsBounded (connectedComponentIn (range boundary)ᶜ (p e s))
+  rw [connectedComponentIn_eq (hcomponent hx)]
+  exact not_isBounded_componentIn_compl_of_sphere hr.1 hball (hsphere e) (htail hx)
+
 private theorem DiskCuts.extend_mem_endArc_ranges_of_mem_disk (cuts : D.DiskCuts)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) {R : ℕ → ℝ}
     (hdisj : ∀ v ∈ G.vertices, ∀ w ∈ G.vertices, v ≠ w →
