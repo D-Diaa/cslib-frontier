@@ -9,6 +9,7 @@ Authors: Erik Demaine
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.GridBoundary
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.FaceSamples
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.ProtectedMiddle
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.RadialHomotopy
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Star
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalSupport
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.IntervalOrder
@@ -76,6 +77,32 @@ private theorem drawing_embedding : drawing.IsEmbedding where
     all_goals
       norm_num at hre
       linarith [ha.1, ha.2, hb.1, hb.2]
+
+-- The two ends of an edge can be confined in different neighborhoods.
+example :
+    let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
+    ∃ cuts : drawing.DiskCuts,
+      (∀ t ∈ Icc 0 (cuts.start e), ((drawing.route e).extend t).re < 1 / 4) ∧
+      ∀ t ∈ Icc (cuts.finish e) 1, 3 / 4 < ((drawing.route e).extend t).re := by
+  dsimp only
+  let U (v : ℕ) := {z : ℂ | |z.re - (v : ℝ)| < 1 / 4}
+  have hU (v : ℕ) : IsOpen (U v) :=
+    isOpen_lt (Complex.continuous_re.sub continuous_const).abs continuous_const
+  have hV (v : ℕ) : drawing.vertex v ∈ U v := by
+    change |(v : ℂ).re - (v : ℝ)| < 1 / 4
+    rw [Complex.natCast_re, sub_self, abs_zero]
+    norm_num
+  have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
+  obtain ⟨cuts, _, hstart, hfinish⟩ :=
+    drawing_embedding.exists_diskCuts_within_vertex_neighborhoods hdecl U hU (fun v _ => hV v)
+  let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
+  refine ⟨cuts, ?_, ?_⟩
+  · intro t ht
+    have hl : |((drawing.route e).extend t).re - ((0 : ℕ) : ℝ)| < 1 / 4 := hstart e t ht
+    linarith [(abs_lt.mp hl).2]
+  · intro t ht
+    have hr : |((drawing.route e).extend t).re - ((1 : ℕ) : ℝ)| < 1 / 4 := hfinish e t ht
+    linarith [(abs_lt.mp hr).1]
 
 -- A specified edge midpoint survives cuts confined to the complement of that point.
 example : ∃ cuts : drawing.DiskCuts, ((1 / 2 : ℝ) : ℂ) ∈ cuts.support := by
@@ -232,6 +259,33 @@ private theorem loopDrawing_embedding : loopDrawing.IsEmbedding where
     fin_cases e
     fin_cases f
     rfl
+
+-- The loop and its radial replacement are homotopic while avoiding a point on each side.
+example : ∃ cuts : loopDrawing.DiskCuts, ∀ e,
+    ∃ H : (loopDrawing.route e).Homotopy (cuts.routeWithRadialEnds e),
+      ∀ st, H st ≠ 0 ∧ H st ≠ 2 := by
+  let K : Set ℂ := {0, 2}
+  have hK : IsClosed K := ((Set.finite_singleton (2 : ℂ)).insert 0).isClosed
+  have hnorm (z : ℂ) (hz : z ∈ loopDrawing.support) : ‖z‖ = 1 := by
+    rcases hz with hz | hz
+    · obtain ⟨v, _, rfl⟩ := hz
+      change ‖(1 : ℂ)‖ = 1
+      exact norm_one
+    · obtain ⟨e, t, ht, rfl⟩ := mem_iUnion.mp hz
+      rw [loopDrawing_extend e ht, norm_circleMap_zero, abs_one]
+  have hdisj : Disjoint loopDrawing.support K := by
+    apply Set.disjoint_left.mpr
+    intro z hz hk
+    have hn := hnorm z hz
+    rcases hk with rfl | hk
+    · norm_num at hn
+    · obtain rfl := mem_singleton_iff.mp hk
+      norm_num at hn
+  have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
+  obtain ⟨cuts, hs⟩ := loopDrawing_embedding.exists_diskCuts_homotopic_avoiding hdecl hK hdisj
+  refine ⟨cuts, fun e => ?_⟩
+  obtain ⟨H, hH⟩ := hs e
+  exact ⟨H, fun st => ⟨fun he => hH st (Or.inl he), fun he => hH st (Or.inr he)⟩⟩
 
 -- Cutting a continuous loop leaves a simple middle path whose complement is path connected.
 example : ∃ (cuts : loopDrawing.DiskCuts) (e : Fin oneLoop.edges.length),

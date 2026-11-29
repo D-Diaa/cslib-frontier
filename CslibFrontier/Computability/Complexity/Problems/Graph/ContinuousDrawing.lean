@@ -125,22 +125,23 @@ open RotationSystem in
 private theorem exists_disjoint_vertex_disks (h : D.IsEmbedding)
     (δ : Fin G.edges.length → ℝ) (hδ : ∀ e, δ e ∈ Ioc 0 (1 / 3))
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
-    {K : Set ℂ} (hK : IsClosed K) (hKvertices : ∀ v ∈ G.vertices, D.vertex v ∉ K) :
+    (K : ℕ → Set ℂ) (hK : ∀ v, IsClosed (K v))
+    (hKvertices : ∀ v ∈ G.vertices, D.vertex v ∉ K v) :
     ∃ radius : ℕ → ℝ, (∀ v ∈ G.vertices, 0 < radius v) ∧
       (∀ v ∈ G.vertices, ∀ w ∈ G.vertices, v ≠ w →
         Disjoint (Metric.closedBall (D.vertex v) (radius v))
           (Metric.closedBall (D.vertex w) (radius w))) ∧
       (∀ v ∈ G.vertices, ∀ e t, t ∈ cutWindow δ v e →
         radius v < dist ((D.route e).extend t) (D.vertex v)) ∧
-      ∀ v ∈ G.vertices, Disjoint (Metric.closedBall (D.vertex v) (radius v)) K := by
+      ∀ v ∈ G.vertices, Disjoint (Metric.closedBall (D.vertex v) (radius v)) (K v) := by
   let obstacles (v : ℕ) := (D.vertex '' {w | w ∈ G.vertices ∧ w ≠ v} ∪
-    ⋃ e : Fin G.edges.length, (D.route e).extend '' cutWindow δ v e) ∪ K
+    ⋃ e : Fin G.edges.length, (D.route e).extend '' cutWindow δ v e) ∪ K v
   have hclosed (v : ℕ) : IsClosed (obstacles v) := by
     have hfinite : {w | w ∈ G.vertices ∧ w ≠ v}.Finite :=
       G.vertices.toFinset.finite_toSet.subset (fun _ hw => List.mem_toFinset.mpr hw.1)
     exact ((hfinite.image _).isClosed.union
       (isClosed_iUnion_of_finite fun e =>
-        (isCompact_Icc.image (D.route e).continuous_extend).isClosed)).union hK
+        (isCompact_Icc.image (D.route e).continuous_extend).isClosed)).union (hK v)
   have hcenter (v : ℕ) (hv : v ∈ G.vertices) : D.vertex v ∉ obstacles v := by
     rintro ((⟨w, ⟨hw, hne⟩, he⟩ | he) | hmem)
     · exact hne (h.vertices_injective hw hv he)
@@ -198,15 +199,16 @@ private theorem exists_disjoint_vertex_disks (h : D.IsEmbedding)
 /-- All edges of a continuous embedding can be trimmed simultaneously at disjoint round
 vertex disks. Prescribed positive windows of at most a third of each path bound where
 the cuts are made. The open trimmed paths stay outside every disk. The disks
-avoid a specified closed set that misses all declared vertex points. -/
+avoid the prescribed closed obstacle at each vertex, which must miss that vertex. -/
 theorem IsEmbedding.exists_diskCuts_within {D : ContinuousDrawing G} (h : D.IsEmbedding)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
     (δ : Fin G.edges.length → ℝ) (hδ : ∀ e, δ e ∈ Ioc 0 (1 / 3))
-    {K : Set ℂ} (hK : IsClosed K) (hKvertices : ∀ v ∈ G.vertices, D.vertex v ∉ K) :
+    (K : ℕ → Set ℂ) (hK : ∀ v, IsClosed (K v))
+    (hKvertices : ∀ v ∈ G.vertices, D.vertex v ∉ K v) :
     ∃ cuts : D.DiskCuts, (∀ e, cuts.start e < δ e ∧ 1 - δ e < cuts.finish e) ∧
-      ∀ v ∈ G.vertices, Disjoint (Metric.closedBall (D.vertex v) (cuts.radius v)) K := by
+      ∀ v ∈ G.vertices, Disjoint (Metric.closedBall (D.vertex v) (cuts.radius v)) (K v) := by
   obtain ⟨radius, hpos, hdisj, hwindow, hclear⟩ :=
-    D.exists_disjoint_vertex_disks h δ hδ hG hK hKvertices
+    D.exists_disjoint_vertex_disks h δ hδ hG K hK hKvertices
   have hδlow e : 0 < δ e := (hδ e).1
   have hδhigh e : δ e ≤ 1 / 3 := (hδ e).2
   let first (e : Fin G.edges.length) := G.edgeEndpoint e false
@@ -273,7 +275,8 @@ theorem IsEmbedding.exists_diskCuts_within {D : ContinuousDrawing G} (h : D.IsEm
 theorem IsEmbedding.exists_diskCuts {D : ContinuousDrawing G} (h : D.IsEmbedding)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) : Nonempty D.DiskCuts := by
   obtain ⟨cuts, _⟩ := h.exists_diskCuts_within hG (fun _ => 1 / 3)
-    (fun _ => ⟨by norm_num, le_rfl⟩) isClosed_empty (fun _ _ => notMem_empty _)
+    (fun _ => ⟨by norm_num, le_rfl⟩) (fun _ => ∅) (fun _ => isClosed_empty)
+    (fun _ _ => notMem_empty _)
   exact ⟨cuts⟩
 
 /-- The boundary contact of a dart is the cut at that end of its edge. -/
@@ -309,7 +312,8 @@ theorem DiskCuts.contact_injective {D : ContinuousDrawing G} (cuts : D.DiskCuts)
     (e : Fin G.edges.length) : Set ℂ :=
   (D.route e).extend '' Icc (cuts.start e) (cuts.finish e)
 
-private theorem DiskCuts.trimmedTime_lt {D : ContinuousDrawing G} (cuts : D.DiskCuts)
+/-- The time of the first cut precedes that of the second cut, including for a loop. -/
+theorem DiskCuts.trimmedTime_lt {D : ContinuousDrawing G} (cuts : D.DiskCuts)
     (e : Fin G.edges.length) : cuts.start e < cuts.finish e := by
   linarith [(cuts.start_mem e).2, (cuts.finish_mem e).1]
 
@@ -524,29 +528,31 @@ theorem DiskCuts.isCompact_support {D : ContinuousDrawing G} (cuts : D.DiskCuts)
     (isCompact_iUnion cuts.isCompact_trimmed)).union (isCompact_iUnion cuts.isCompact_radialSegment)
 
 open RotationSystem in
-/-- The disk cuts can be confined to any open neighborhood of the declared
-vertex points. The cut drawing and original embedding have identical support
-outside that neighborhood. -/
-theorem IsEmbedding.exists_diskCuts_preserving_support_outside {D : ContinuousDrawing G}
+/-- Choose disjoint disk cuts so that each disk and the original end arcs it
+replaces stay in that vertex's prescribed open neighborhood. -/
+theorem IsEmbedding.exists_diskCuts_within_vertex_neighborhoods {D : ContinuousDrawing G}
     (h : D.IsEmbedding) (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
-    {U : Set ℂ} (hU : IsOpen U) (hV : ∀ v ∈ G.vertices, D.vertex v ∈ U) :
-    ∃ cuts : D.DiskCuts, cuts.support \ U = D.support \ U := by
+    (U : ℕ → Set ℂ) (hU : ∀ v, IsOpen (U v)) (hV : ∀ v ∈ G.vertices, D.vertex v ∈ U v) :
+    ∃ cuts : D.DiskCuts,
+      (∀ v ∈ G.vertices, Metric.closedBall (D.vertex v) (cuts.radius v) ⊆ U v) ∧
+      (∀ e t, t ∈ Icc 0 (cuts.start e) → (D.route e).extend t ∈ U (G.edgeEndpoint e false)) ∧
+      ∀ e t, t ∈ Icc (cuts.finish e) 1 → (D.route e).extend t ∈ U (G.edgeEndpoint e true) := by
   have near_ends (e : Fin G.edges.length) :
       ∃ δ ∈ Ioc (0 : ℝ) (1 / 3),
-        (∀ t ∈ Icc 0 δ, (D.route e).extend t ∈ U) ∧
-        (∀ t ∈ Icc (1 - δ) 1, (D.route e).extend t ∈ U) := by
+        (∀ t ∈ Icc 0 δ, (D.route e).extend t ∈ U (G.edgeEndpoint e false)) ∧
+        (∀ t ∈ Icc (1 - δ) 1, (D.route e).extend t ∈ U (G.edgeEndpoint e true)) := by
     let p := (D.route e).extend
     have hp : Continuous p := (D.route e).continuous_extend
-    have hp0 : p 0 ∈ U := by
-      change (D.route e).extend 0 ∈ U
+    have hp0 : p 0 ∈ U (G.edgeEndpoint e false) := by
+      change (D.route e).extend 0 ∈ U (G.edgeEndpoint e false)
       rw [Path.extend_zero]
       exact hV _ (vertex_mem hG (e, false))
-    have hp1 : p 1 ∈ U := by
-      change (D.route e).extend 1 ∈ U
+    have hp1 : p 1 ∈ U (G.edgeEndpoint e true) := by
+      change (D.route e).extend 1 ∈ U (G.edgeEndpoint e true)
       rw [Path.extend_one]
       exact hV _ (vertex_mem hG (e, true))
-    obtain ⟨a, ha, hnear0⟩ := Metric.isOpen_iff.mp (hU.preimage hp) 0 hp0
-    obtain ⟨b, hb, hnear1⟩ := Metric.isOpen_iff.mp (hU.preimage hp) 1 hp1
+    obtain ⟨a, ha, hnear0⟩ := Metric.isOpen_iff.mp ((hU _).preimage hp) 0 hp0
+    obtain ⟨b, hb, hnear1⟩ := Metric.isOpen_iff.mp ((hU _).preimage hp) 1 hp1
     let δ := min (min a b / 2) (1 / 3)
     have hab : 0 < min a b := lt_min ha hb
     have hδa : δ < a := (min_le_left _ _).trans_lt
@@ -564,8 +570,25 @@ theorem IsEmbedding.exists_diskCuts_preserving_support_outside {D : ContinuousDr
       have hlt := ht.1.trans_lt' (sub_lt_sub_left hδb 1)
       linarith
   choose δ hδ hbegin hend using near_ends
-  obtain ⟨cuts, htimes, hclear⟩ := h.exists_diskCuts_within hG δ hδ hU.isClosed_compl
-    (fun v hv hn => hn (hV v hv))
+  obtain ⟨cuts, htimes, hclear⟩ := h.exists_diskCuts_within hG δ hδ (fun v => (U v)ᶜ)
+    (fun v => (hU v).isClosed_compl) (fun v hv hn => hn (hV v hv))
+  refine ⟨cuts, ?_, ?_, ?_⟩
+  · intro v hv z hz
+    by_contra hn
+    exact Set.disjoint_left.mp (hclear v hv) hz hn
+  · exact fun e t ht => hbegin e t ⟨ht.1, ht.2.trans (htimes e).1.le⟩
+  · exact fun e t ht => hend e t ⟨(htimes e).2.le.trans ht.1, ht.2⟩
+
+open RotationSystem in
+/-- The disk cuts can be confined to any open neighborhood of the declared
+vertex points. The cut drawing and original embedding have identical support
+outside that neighborhood. -/
+theorem IsEmbedding.exists_diskCuts_preserving_support_outside {D : ContinuousDrawing G}
+    (h : D.IsEmbedding) (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
+    {U : Set ℂ} (hU : IsOpen U) (hV : ∀ v ∈ G.vertices, D.vertex v ∈ U) :
+    ∃ cuts : D.DiskCuts, cuts.support \ U = D.support \ U := by
+  obtain ⟨cuts, hclear, hbegin, hend⟩ :=
+    h.exists_diskCuts_within_vertex_neighborhoods hG (fun _ => U) (fun _ => hU) hV
   refine ⟨cuts, Set.ext fun w => ⟨?_, ?_⟩⟩
   · rintro ⟨hw, hnU⟩
     refine ⟨?_, hnU⟩
@@ -577,8 +600,7 @@ theorem IsEmbedding.exists_diskCuts_preserving_support_outside {D : ContinuousDr
       exact Or.inr (mem_iUnion.mpr ⟨e, ⟨t, ⟨htime.1.le, htime.2.le⟩, rfl⟩⟩)
     · obtain ⟨d, hd⟩ := mem_iUnion.mp hr
       have hv := vertex_mem hG d
-      exact (Set.disjoint_left.mp (hclear d.vertex hv)
-        (cuts.radialSegment_subset_disk d hv hd) hnU).elim
+      exact (hnU (hclear d.vertex hv (cuts.radialSegment_subset_disk d hv hd))).elim
   · rintro ⟨hw, hnU⟩
     refine ⟨?_, hnU⟩
     rcases hw with hv | hRoutes
@@ -589,10 +611,10 @@ theorem IsEmbedding.exists_diskCuts_preserving_support_outside {D : ContinuousDr
       have hnotU : (D.route e).extend t ∉ U := by rwa [hpoint]
       have hstart : cuts.start e ≤ t := by
         by_contra! hs
-        exact hnotU (hbegin e t ⟨ht.1, (hs.trans (htimes e).1).le⟩)
+        exact hnotU (hbegin e t ⟨ht.1, hs.le⟩)
       have hfinish : t ≤ cuts.finish e := by
         by_contra! hf
-        exact hnotU (hend e t ⟨((htimes e).2.trans hf).le, ht.2⟩)
+        exact hnotU (hend e t ⟨hf.le, ht.2⟩)
       exact Or.inl (Or.inr (mem_iUnion.mpr ⟨e, ⟨t, ⟨hstart, hfinish⟩, hpoint⟩⟩))
 
 /-- Distance along a radial segment is the nonnegative segment parameter times

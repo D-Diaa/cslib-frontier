@@ -442,7 +442,7 @@ theorem IsEmbedding.exists_diskCuts_along_germs {P : PolygonalDrawing G} (h : P.
     rw [← one_div]
     exact one_div_le_one_div_of_le (by norm_num) (by linarith [hn e])
   obtain ⟨cuts, hsmall, _⟩ := h.toContinuousDrawing.exists_diskCuts_within hG window hwindow
-    isClosed_empty (fun _ _ => notMem_empty _)
+    (fun _ => ∅) (fun _ => isClosed_empty) (fun _ _ => notMem_empty _)
   have hscale (e : Fin G.edges.length) : n e * window e < 1 := by
     dsimp only [window]
     rw [← div_eq_mul_inv, div_lt_one (mul_pos (by norm_num) (hp e))]
@@ -550,7 +550,7 @@ theorem IsEmbedding.exists_polygonal_embedding_avoiding {D : ContinuousDrawing G
     {K : Set ℂ} (hK : IsClosed K) (havoid : Disjoint D.support K) :
     ∃ P : PolygonalDrawing G, P.IsEmbedding ∧ P.vertex = D.vertex ∧ Disjoint P.support K := by
   obtain ⟨cuts, _, hdisks⟩ := hD.exists_diskCuts_within hG (fun _ => 1 / 3)
-    (fun _ => ⟨by norm_num, le_rfl⟩) hK
+    (fun _ => ⟨by norm_num, le_rfl⟩) (fun _ => K) (fun _ => hK)
     (fun v hv => Set.disjoint_left.mp havoid (Or.inl ⟨v, hv, rfl⟩))
   obtain ⟨P, hP, hv, _, hd, _⟩ :=
     cuts.exists_polygonal_embedding hD hG hK (cuts.support_disjoint hG havoid hdisks)
