@@ -648,4 +648,26 @@ example :
   simpa only [hrun, hstack] using existsUnique_runBranch_ofDeterministic readTransferBit
     (transferCfg [true, false]) 1 (by rw [hrun])
 
+private def transferPhase (guess : Bool) : CountingAuxPDA 1 Bool Bool Unit :=
+  if guess then guessWorkWord 0 else pushWorkWord 0
+
+private def transferSelect (_ : Option Bool) (_ : Fin 1 → Option Bool)
+    (top : Option Bool) : Bool :=
+  top.getD false
+
+-- A true stack top selects guessing. The two marked cells yield four traces after dispatch.
+example :
+    ((dispatch transferPhase transferSelect).branches 4
+      (Dispatch.entry (fun _ => Unit) (transferCfg [true]))).card = 4 := by decide
+
+-- A false stack top selects the deterministic push instead.
+example :
+    ((dispatch transferPhase transferSelect).runBranch
+      (Dispatch.entry (fun _ => Unit) (transferCfg [false])) [0, 0, 0, 0]).map
+      (fun cfg => cfg.stack) = some [true, false, false] := rfl
+
+example :
+    (dispatch transferPhase transferSelect).runBranch
+      (Dispatch.entry (fun _ => Unit) (transferCfg [true])) [1, 0, 0, 0] = none := rfl
+
 end CslibFrontierTests.AuxPDAModel
