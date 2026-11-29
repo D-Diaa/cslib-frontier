@@ -123,6 +123,9 @@ private theorem empty_order : RespectsArgumentOrder emptyRotation :=
   (verifyArgumentOrder_eq_true_iff (by decide)).mp (by decide)
 
 example : polygonGraph emptyBody = ⟨[], []⟩ := by decide
+example : AdmitsScopeFaceDrawing ([⟨(), []⟩] : CSP Unit ℕ) :=
+  (admitsScopeFaceDrawing_iff_connected_or_noVars _).mpr (.inl (by decide))
+
 example : (polygonRotation emptyRotation).NumericalGenusZero :=
   (numericalGenusZero_polygon_iff emptyRotation empty_order).mpr
     ((verifyEuler_eq_true_iff (by decide)).mp (by decide))

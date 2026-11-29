@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.Primal.Recognition
+import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Points
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.CornerGenus
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.FaceRestriction
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.ParallelFace
@@ -273,5 +274,36 @@ theorem AdmitsScopeFaceDrawing.exists_connected_on_distinctVars {F : CSP Rel V}
   have he : s = hE.rotation :=
     ext_rotate (Equiv.ext (hR.rotate_eq hE.realizes_rotation))
   exact ⟨G, E, hE, hverts, hconn, hG, ⟨he ▸ hw⟩⟩
+
+/-- With no occurring variables, every scope is nullary and the empty drawing suffices.
+This is a statement about the drawing alone. Satisfiability still checks every row. -/
+private theorem admitsScopeFaceDrawing_of_numVars_eq_zero {F : CSP Rel V} (h : F.numVars = 0) :
+    AdmitsScopeFaceDrawing F := by
+  have noOccurrence (o : F.Occurrence) : False := by
+    have hpos : 0 < F.numVars :=
+      Finset.card_pos.mpr ⟨o.var, List.mem_toFinset.mpr o.var_mem⟩
+    omega
+  refine ⟨⟨[], []⟩, Graph.PolygonalDrawing.points [],
+    Graph.PolygonalDrawing.points_isEmbedding [], ?_, ⟨?_⟩⟩
+  · simp [Graph.incidenceVertices]
+  · exact ⟨⟨fun o => (noOccurrence o).elim, fun o => (noOccurrence o).elim⟩,
+      fun o => (noOccurrence o).elim, fun o => (noOccurrence o).elim⟩
+
+/-- Scope-face planarity can use a connected drawing on exactly the occurring variables.
+If every scope is nullary, the empty drawing suffices under the convention that nullary
+rows require no designated face. -/
+theorem admitsScopeFaceDrawing_iff_connected_or_noVars (F : CSP Rel V) :
+    AdmitsScopeFaceDrawing F ↔ F.numVars = 0 ∨
+      ∃ (G : Graph) (D : Graph.PolygonalDrawing G) (hD : D.IsEmbedding),
+        G.vertices = List.range F.numVars ∧ G.induced.Connected ∧
+        (∀ v ∈ G.incidenceVertices, v ∈ G.vertices) ∧ Nonempty (ScopeFaceWalks F hD.rotation) := by
+  constructor
+  · intro h
+    rcases Nat.eq_zero_or_pos F.numVars with hzero | hpos
+    · exact Or.inl hzero
+    · exact Or.inr (h.exists_connected_on_distinctVars hpos)
+  · rintro (hzero | ⟨G, D, hD, _, _, hG, hwalks⟩)
+    · exact admitsScopeFaceDrawing_of_numVars_eq_zero hzero
+    · exact ⟨G, D, hD, hG, hwalks⟩
 
 end Cslib.Complexity.CSP
