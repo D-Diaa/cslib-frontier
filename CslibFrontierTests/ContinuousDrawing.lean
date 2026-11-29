@@ -581,7 +581,7 @@ example : ∃ R > (0 : ℝ), ∀ r ∈ Ioc 0 R, ∃ x y : ℂ, x ≠ y ∧
   obtain ⟨R, hR, hstar⟩ := loopDrawing_embedding.exists_vertex_star_to_sphere hdecl
     (show 0 ∈ oneLoop.vertices by decide)
   refine ⟨R, hR, fun r hr => ?_⟩
-  obtain ⟨x, p, _, hs, _, _, hmeet, hsub, _⟩ := hstar r hr
+  obtain ⟨x, p, _, hs, _, _, hmeet, hsub, _, _⟩ := hstar r hr
   have hne : x a ≠ x b := by
     intro he
     have hcontact := hmeet a b (by decide) 1 1 ((p a).target.trans (he.trans (p b).target.symm))
