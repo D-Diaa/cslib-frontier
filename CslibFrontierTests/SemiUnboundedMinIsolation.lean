@@ -543,4 +543,21 @@ example :
       (Sequential.left tail preparedVisitCfg) (List.replicate 11 0)).map (fun cfg => cfg.stack) =
       some (pendingGateBits (N := 3) [1, 2, 0]) := rfl
 
+-- A true verdict transfers the prepared frame from the left buffer.
+open Turing.CountingAuxPDA in
+example :
+    ((orTransfer preparedVisitTapes).runBranch
+      (Dispatch.entry (fun _ : Bool => Unit) preparedVisitCfg) [0, 0, 0, 0]).map
+      (fun out => out.stack) = some (pendingGateBits (N := 3) [1, 2, 0]) := rfl
+
+-- A failed verdict preserves the stack even with valid-looking bits in the transfer buffer.
+open Turing.CountingAuxPDA in
+example :
+    let cfg := { preparedVisitCfg with
+      tapes := {preparedVisitCfg.tapes with
+        workTapes := Function.update preparedVisitCfg.tapes.workTapes 4 fun _ => some false} }
+    ((orTransfer preparedVisitTapes).runBranch
+      (Dispatch.entry (fun _ : Bool => Unit) cfg) [0, 0]).map
+      (fun out => out.stack) = some (pendingGateBits (N := 3) [2, 0]) := rfl
+
 end CslibFrontierTests.SemiUnboundedMinIsolation

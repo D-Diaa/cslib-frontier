@@ -164,27 +164,72 @@ theorem gateVisitKind_of_encoding {G : Type} (tapes : GateVisitTapes k)
   | and inputs => cases inputs <;> rfl
   | or => rfl
 
-/-- The internal machine states of each gate case. The OR case runs a raw bit guess,
-then a caller-supplied check and transfer. -/
+/-- Finish a leaf case, leaving the stack in place and setting the rejection flag if false. -/
+def finishGateLeaf (tapes : GateVisitTapes k) (truth : Bool) : CountingAuxPDA k Bool Bool Unit where
+  q₀ := ()
+  tr _ _ _ _ :=
+    [⟨⟨0, fun i => (if truth = false ∧ i = tapes.status then some (some false) else none, 0),
+      none, none⟩, .stay⟩]
+
+/-- Push the prepared child frame only on a true verdict. A blank verdict also rejects. -/
+def orTransfer (tapes : GateVisitTapes k) :
+    CountingAuxPDA k Bool Bool (Option (Σ _ : Bool, Unit)) :=
+  dispatch (fun valid => if valid then pushWorkWord tapes.left else finishGateLeaf tapes false)
+    (fun _ work _ => (work tapes.status).getD false)
+
+/-- A rejected OR child leaves the pending stack untouched and records a false status. -/
+theorem orTransfer_rejected {State : Type} (tapes : GateVisitTapes k)
+    (cfg : AuxPDA.Cfg k Bool Bool State input)
+    (h : (cfg.tapes.workTapeSymbols tapes.status).getD false = false) :
+    ∃ out, (orTransfer tapes).runBranch (Dispatch.entry (fun _ : Bool => Unit) cfg)
+        [0, 0] = some out ∧ out.Halted ∧ out.stack = cfg.stack ∧
+          out.tapes.workTapeSymbols tapes.status = some false := by
+  unfold orTransfer
+  rw [Dispatch.runBranch_entry]
+  simp only [Dispatch.selected, h, ite_true, Bool.false_eq_true, ite_false]
+  let halted : AuxPDA.Cfg k Bool Bool Unit input :=
+    ⟨{cfg.tapes with
+      state := none
+      workTapes := Function.update cfg.tapes.workTapes tapes.status
+        (Function.update (cfg.tapes.workTapes tapes.status)
+          (cfg.tapes.workTapePos tapes.status) (some false))}, cfg.stack⟩
+  have he :
+      (finishGateLeaf tapes false).runBranch
+        ⟨cfg.tapes.withState (some ()), cfg.stack⟩ [0] = some halted := by
+    simp only [runBranch_cons, step?, actions, finishGateLeaf, Cfg.withState,
+      true_and, List.getElem?_cons_zero, Option.bind_some, AuxPDA.Action.apply?,
+      AuxPDA.StackOp.apply?_stay, Option.map_some, runBranch_nil,
+      Turing.Action.apply, moveInputPos_zero, Option.toList_none, List.append_nil, halted]
+    congr 3
+    · funext i
+      by_cases hi : i = tapes.status <;> simp [hi, Function.update]
+    · funext i
+      by_cases hi : i = tapes.status <;> simp [hi]
+  refine ⟨Dispatch.embed (State := fun _ : Bool => Unit) false halted, ?_, rfl, rfl, ?_⟩
+  · change ((finishGateLeaf tapes false).runBranch
+      ⟨cfg.tapes.withState (some ()), cfg.stack⟩ [0]).map
+        (Dispatch.embed (State := fun _ : Bool => Unit) false) = _
+    rw [he]
+    rfl
+  · simp [Dispatch.embed, Cfg.mapState, Cfg.workTapeSymbols, halted]
+
+/-- The internal states of each gate case. The OR case guesses, checks, and then dispatches
+to a transfer or a rejecting halt. -/
 abbrev GateCaseState (Check : Type) : GateKind Unit → Type
   | .leaf _ | .and (.unary _) => Unit
   | .and (.binary _ _) => Unit ⊕ Unit
-  | .or => Unit ⊕ Check
+  | .or => Unit ⊕ (Check ⊕ Option (Σ _ : Bool, Unit))
 
-/-- Handle a gate kind after inspection. A true leaf preserves the stack; a false leaf sets
-the rejection flag. An AND pushes its prepared child frames with the left child on top.
-The OR phase guesses its marked word and hands it to the specified check-and-transfer phase. -/
+/-- Handle a gate kind after inspection. The AND cases push their prepared child frames with
+the left child on top. The OR case guesses a marked word, checks it, and transfers the prepared
+child only on a true verdict. -/
 def gateVisitCase (tapes : GateVisitTapes k) {Check : Type}
     (orCheck : CountingAuxPDA k Bool Bool Check) :
     (kind : GateKind Unit) → CountingAuxPDA k Bool Bool (GateCaseState Check kind)
-  | .leaf b =>
-    { q₀ := ()
-      tr := fun _ _ _ _ =>
-        [⟨⟨0, fun i => (if b = false ∧ i = tapes.status then some (some false) else none, 0),
-          none, none⟩, .stay⟩] }
+  | .leaf b => finishGateLeaf tapes b
   | .and (.unary _) => pushWorkWord tapes.left
   | .and (.binary _ _) => (pushWorkWord tapes.right).seq (pushWorkWord tapes.left)
-  | .or => (guessWorkWord tapes.guess).seq orCheck
+  | .or => (guessWorkWord tapes.guess).seq (orCheck.seq (orTransfer tapes))
 
 /-- For prepared child buffers on distinct tapes, the binary case pushes both gate frames
 in depth-first order and halts with the remaining pending frames intact. -/
@@ -238,8 +283,8 @@ abbrev GateVisitState (Inspect Check : Type) :=
 
 /-- Compose the native pop, a gate inspection routine, and the gate-case controller.
 The inspection routine prepares the gate-kind bits and the child intervals. The OR
-continuation is responsible for rejecting unused IDs and nonchildren, and for pushing
-a valid selected child. -/
+check sets the verdict for unused IDs and nonchildren and prepares the reversed child
+frame on success. The controller performs the conditional push. -/
 def gateVisit (tapes : GateVisitTapes k) {Inspect Check : Type}
     (inspect : CountingAuxPDA k Bool Bool Inspect) (orCheck : CountingAuxPDA k Bool Bool Check) :
     CountingAuxPDA k Bool Bool (GateVisitState Inspect Check) :=
