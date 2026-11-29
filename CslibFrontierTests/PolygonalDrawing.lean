@@ -152,18 +152,22 @@ example : loopDrawing.IsEmbedding := loop_embedding
 -- sector wraps across the principal argument cut to reach the outgoing segment.
 example : ∃ face : Set ℂ, loopDrawing.IsSegmentSideComponent ⟨0, 0⟩ (-1) face ∧
     loopDrawing.IsSegmentSideComponent ⟨0, 1⟩ (-1) face :=
-  loop_embedding.exists_right_component_at_bend 0 0 1 (by decide)
+  loop_embedding.exists_component_at_bend 0 0 1 (by decide) false
 
 example : ∃ face : Set ℂ, ∀ i : Fin (loopDrawing.route 0).segments,
     loopDrawing.IsSegmentSideComponent ⟨0, i⟩ (-1) face :=
-  loop_embedding.exists_right_component_along_route 0
+  loop_embedding.exists_component_along_route_side 0 false
+
+example : ∃ face : Set ℂ, ∀ i : Fin (loopDrawing.route 0).segments,
+    loopDrawing.IsSegmentSideComponent ⟨0, i⟩ 1 face :=
+  loop_embedding.exists_component_along_route_side 0 true
 
 private def loopRotation : RotationSystem loopGraph where
   rotate := Dart.reversal loopGraph
   sameCycle_iff := by decide
 
 -- The loop has two indexed germs and realizes the actual two-dart rotation.
-example : loopDrawing.Realizes loopRotation where
+private theorem loop_realizes : loopDrawing.Realizes loopRotation where
   nonzero := loop_embedding.germ_ne_zero
   directions_injective := loop_embedding.directions_injective
   clockwise := by
@@ -174,14 +178,35 @@ example : loopDrawing.Realizes loopRotation where
     · exact False.elim (hbc h)
     · exact False.elim (hac h)
 
+example : ∃ comp : loopGraph.Dart → Set ℂ,
+    (∀ d (i : Fin (loopDrawing.route d.1).segments),
+      loopDrawing.IsSegmentSideComponent ⟨d.1, i⟩ (if d.2 then 1 else -1) (comp d)) ∧
+    ∀ d, comp (loopRotation.faceNext d) = comp d :=
+  loop_embedding.exists_dart_components loop_realizes (by decide)
+
 -- A bridge's one incident germ at each endpoint realizes its singleton rotations.
-example : (PolygonalDrawing.star 1).Realizes (starRotation 1) where
+private theorem bridge_realizes : (PolygonalDrawing.star 1).Realizes (starRotation 1) where
   nonzero := (PolygonalDrawing.star_isEmbedding 1).germ_ne_zero
   directions_injective := (PolygonalDrawing.star_isEmbedding 1).directions_injective
   clockwise := by
     intro a b _ hv _ hab _ _
     have h : ∀ a b : Dart (starGraph 1), a.vertex = b.vertex → a = b := by decide
     exact False.elim (hab (h a b hv))
+
+-- The two directions along a bridge have the same adjacent component.
+example : ∃ face : Set ℂ, ∀ d : (starGraph 1).Dart,
+    (PolygonalDrawing.star 1).IsSegmentSideComponent ⟨d.1, 0⟩
+      (if d.2 then 1 else -1) face := by
+  obtain ⟨comp, hside, hnext⟩ := (PolygonalDrawing.star_isEmbedding 1).exists_dart_components
+    bridge_realizes (starGraph_endpoints_declared 1)
+  let start : (starGraph 1).Dart := (⟨0, by decide⟩, false)
+  refine ⟨comp start, fun d => ?_⟩
+  have h : d = start ∨ d = (starRotation 1).faceNext start :=
+    (by decide : ∀ a : (starGraph 1).Dart, a = start ∨ a = (starRotation 1).faceNext start) d
+  rcases h with rfl | rfl
+  · exact hside _ _
+  · rw [← hnext start]
+    exact hside _ _
 
 private def bowed (upper : Bool) : Route where
   bends := 1

@@ -8,6 +8,10 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalSupport
+public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Realization.Basic
+import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Neighborhood
+import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Certificate
+import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Realization.Sectors
 import CslibFrontier.Foundations.Geometry.Polygonal.CircleGaps
 import CslibFrontier.Foundations.Geometry.Polygonal.Germs
 import CslibFrontier.Foundations.Geometry.Polygonal.RouteInterior
@@ -17,7 +21,8 @@ import Mathlib.Analysis.SpecialFunctions.Complex.Arg
 # Local sectors of an embedded polygonal drawing
 
 Near a route bend, only the two adjacent segments remain. An angular sector avoiding those
-directions links the right sides of the two segments in the complement of the drawing.
+directions links the corresponding sides of the two segments in the complement of the drawing.
+At a graph vertex, the sector selected by the rotation connects the sides for successive darts.
 -/
 
 public section
@@ -113,15 +118,15 @@ private theorem exists_component_of_avoiding_circle_points (K : Set ℂ) (z : �
   exact (connectedComponentIn_eq (hC.subset_connectedComponentIn hc hsub
     ⟨(s, t), ⟨hs, ht⟩, rfl⟩)).symm
 
-/-- The open counterclockwise sector from the backward ray to the forward ray at a bend
-lies in one component of the plane complement. The real representatives specify a turn
-strictly shorter than one full revolution. -/
 private theorem IsEmbedding.exists_component_of_bend_sector (hD : D.IsEmbedding)
-    (e : Fin G.edges.length)
+    (e : Fin G.edges.length) (left : Bool)
     (i j : Fin (D.route e).segments) (hij : j.val = i.val + 1) {α β : ℝ} (hαβ : α < β)
-    (hspan : β - α < 2 * Real.pi)
-    (ha : (((D.route e).point i.castSucc - (D.route e).point i.succ).arg : Real.Angle) = α)
-    (hb : (((D.route e).point j.succ - (D.route e).point i.succ).arg : Real.Angle) = β) :
+    (hgap : ∀ θ ∈ Ioo α β, (θ : Real.Angle) ≠ (if left then (β : Real.Angle) else α) ∧
+      (θ : Real.Angle) ≠ (if left then (α : Real.Angle) else β))
+    (ha : (((D.route e).point i.castSucc - (D.route e).point i.succ).arg : Real.Angle) =
+      (if left then (β : Real.Angle) else α))
+    (hb : (((D.route e).point j.succ - (D.route e).point i.succ).arg : Real.Angle) =
+      (if left then (α : Real.Angle) else β)) :
     let z := (D.route e).point i.succ
     ∃ R > 0, ∃ face : Set ℂ, ∀ ρ ∈ Ioo 0 R, ∀ θ ∈ Ioo α β,
       circlePoint z ρ θ ∉ D.support ∧
@@ -135,14 +140,13 @@ private theorem IsEmbedding.exists_component_of_bend_sector (hD : D.IsEmbedding)
   have hw : w ∈ Metric.ball z R := hdist.trans_lt hρ.2
   have hne : w ≠ z := fun he => hρ.1.ne' (hdist.symm.trans (he ▸ dist_self z))
   have hangle : ((w - z).arg : Real.Angle) = (θ : Real.Angle) := arg_circlePoint_sub z hρ.1 θ
-  have hsbtw := sbtw_angle_of_lt_of_span_lt hθ.1 hθ.2 hspan
   rcases hlocal w hw hs with hleft | hright
   · have he := (congrArg (fun t : ℝ => (t : Real.Angle))
       (arg_sub_eq_of_mem_segment_left hleft hne)).trans ha
-    exact sbtw_irrefl_left ((hangle.symm.trans he) ▸ hsbtw)
+    exact (hgap θ hθ).1 (hangle.symm.trans he)
   · have he := (congrArg (fun t : ℝ => (t : Real.Angle))
       (arg_sub_eq_of_mem_segment_left hright hne)).trans hb
-    exact sbtw_irrefl_right ((hangle.symm.trans he) ▸ hsbtw)
+    exact (hgap θ hθ).2 (hangle.symm.trans he)
 
 private theorem circlePoint_of_arg {u : ℂ} (z : ℂ) (s φ : ℝ)
     (hφ : (u.arg : Real.Angle) = φ) :
@@ -189,92 +193,146 @@ private theorem exists_circle_point_near_end (z : ℂ) (ρ α β : ℝ) (hαβ :
     ⟨Metric.mem_ball_self hε, Metric.mem_ball_self Real.pi_pos⟩
   exact ⟨θ, hbetween, by simpa only [Metric.mem_ball, Real.dist_eq] using hθ.2, hθ.1⟩
 
-/-- The component immediately to the right of a route is preserved through an interior bend.
-The angle representatives specify the counterclockwise gap from the backward to the
-forward ray. -/
-private theorem IsEmbedding.exists_right_component_at_bend_of_angles (hD : D.IsEmbedding)
+private def segmentEnd (i : D.SegmentIndex) (finish : Bool) : ℂ :=
+  if finish then D.segmentFinish i else D.segmentStart i
+
+private def segmentOut (i : D.SegmentIndex) (finish : Bool) : ℂ :=
+  segmentEnd i (!finish) - segmentEnd i finish
+
+private theorem segmentOut_ne_zero (hD : D.IsEmbedding) (i : D.SegmentIndex) (finish : Bool) :
+    segmentOut i finish ≠ 0 := by
+  have h := (hD.simple i.1).segment_ne i.2
+  cases finish
+  · exact sub_ne_zero.mpr h.symm
+  · exact sub_ne_zero.mpr h
+
+private theorem segmentSide_at_end (hD : D.IsEmbedding) (i : D.SegmentIndex)
+    (finish : Bool) (w : ℂ) :
+    D.segmentSide i w = (if finish then -1 else 1) *
+      ((w - segmentEnd i finish) / segmentOut i finish).im := by
+  cases finish
+  · simp [segmentSide, segmentEnd, segmentOut]
+  · let a := D.segmentStart i
+    let z := D.segmentFinish i
+    have he : w - a = (w - z) + (z - a) := by abel
+    have hza : z - a ≠ 0 := sub_ne_zero.mpr ((hD.simple i.1).segment_ne i.2).symm
+    change ((w - a) / (z - a)).im = (if true then -1 else 1) * ((w - z) / (a - z)).im
+    rw [he, add_div, div_self hza,
+      Complex.add_im, Complex.one_im, add_zero, ← neg_sub a z, div_neg, Complex.neg_im]
+    simp
+
+private theorem segmentSideComponent_of_sector (hD : D.IsEmbedding) (i : D.SegmentIndex)
+    (finish upper : Bool) {R α β : ℝ} (hR : 0 < R) (hab : α < β)
+    (harg : ((segmentOut i finish).arg : Real.Angle) =
+      ((if upper then β else α : ℝ) : Real.Angle)) {face : Set ℂ}
+    (hsector : ∀ ρ ∈ Ioo 0 R, ∀ θ ∈ Ioo α β,
+      circlePoint (segmentEnd i finish) ρ θ ∉ D.support ∧
+        connectedComponentIn D.supportᶜ (circlePoint (segmentEnd i finish) ρ θ) = face) :
+    D.IsSegmentSideComponent i (if finish = upper then 1 else -1) face := by
+  let z := segmentEnd i finish
+  let u := segmentOut i finish
+  let φ := if upper then β else α
+  let σ : ℝ := if finish = upper then 1 else -1
+  have hu := segmentOut_ne_zero hD i finish
+  have hn : 0 < ‖u‖ := norm_pos_iff.mpr hu
+  let δ := min R ‖u‖
+  have hδ : 0 < δ := lt_min hR hn
+  let ρ := δ / 2
+  have hρ : ρ ∈ Ioo 0 R := ⟨half_pos hδ, (half_lt_self hδ).trans_le (min_le_left _ _)⟩
+  let s := ρ / ‖u‖
+  have hs : s ∈ Ioo 0 1 := ⟨div_pos hρ.1 hn, (div_lt_one hn).mpr
+    ((half_lt_self hδ).trans_le (min_le_right _ _))⟩
+  let t := if finish then 1 - s else s
+  have ht : t ∈ Ioo 0 1 := by
+    cases finish
+    · exact hs
+    · exact ⟨sub_pos.mpr hs.2, sub_lt_self _ hs.1⟩
+  have hcenter : circlePoint z ρ φ = (D.route i.1).eval i.2 t := by
+    have he := circlePoint_of_arg z s φ harg
+    have hr : s * ‖u‖ = ρ := div_mul_cancel₀ _ hn.ne'
+    rw [hr] at he
+    cases finish
+    · change circlePoint z ρ φ = AffineMap.lineMap (D.segmentStart i) (D.segmentFinish i) s
+      rw [AffineMap.lineMap_apply_module', add_comm]
+      exact he
+    · change circlePoint z ρ φ = AffineMap.lineMap (D.segmentStart i) (D.segmentFinish i) (1 - s)
+      rw [AffineMap.lineMap_apply_one_sub, AffineMap.lineMap_apply_module', add_comm]
+      exact he
+  have hσ : σ ≠ 0 := by
+    change (if finish = upper then (1 : ℝ) else -1) ≠ 0
+    split <;> norm_num
+  obtain ⟨F, hF⟩ := hD.exists_component_along_segment_side i σ hσ
+  obtain ⟨ε, hε, hnear⟩ := hF t ht
+  obtain ⟨θ, hθ, hdiff, hball⟩ := exists_circle_point_near_end z ρ α β hab upper hε
+  let w := circlePoint z ρ θ
+  have him : ((w - z) / u).im = ρ / ‖u‖ * Real.sin (θ - φ) :=
+    im_circlePoint_div hu z hρ.1 θ φ harg
+  have hsign : 0 < ((w - z) / u).im * (if upper then -1 else 1) := by
+    rw [him]
+    cases upper
+    · exact mul_pos (mul_pos hs.1 (Real.sin_pos_of_pos_of_lt_pi
+        (sub_pos.mpr hθ.1) (abs_lt.mp hdiff).2)) one_pos
+    · exact mul_pos_of_neg_of_neg (mul_neg_of_pos_of_neg hs.1
+        (Real.sin_neg_of_neg_of_neg_pi_lt (sub_neg.mpr hθ.2) (abs_lt.mp hdiff).1))
+        (by norm_num)
+  have hpoint : 0 < D.segmentSide i w * σ := by
+    rw [segmentSide_at_end hD i finish w]
+    change 0 < ((if finish then -1 else 1) * ((w - z) / u).im) * σ
+    cases finish <;> cases upper <;> simpa [σ] using hsign
+  obtain ⟨havoid, heq⟩ := hsector ρ hρ θ hθ
+  have hlabel : F = face := (hnear w ⟨hcenter ▸ hball, havoid⟩ hpoint).symm.trans heq
+  exact hlabel ▸ hF
+
+private theorem IsEmbedding.exists_component_at_bend_of_angles (hD : D.IsEmbedding)
     (e : Fin G.edges.length) (i j : Fin (D.route e).segments) (hij : j.val = i.val + 1)
-    {α β : ℝ} (hαβ : α < β) (hspan : β - α < 2 * Real.pi)
-    (ha : (((D.route e).point i.castSucc - (D.route e).point i.succ).arg : Real.Angle) = α)
-    (hb : (((D.route e).point j.succ - (D.route e).point i.succ).arg : Real.Angle) = β) :
-    ∃ face : Set ℂ, D.IsSegmentSideComponent ⟨e, i⟩ (-1) face ∧
-      D.IsSegmentSideComponent ⟨e, j⟩ (-1) face := by
-  obtain ⟨R, hR, face, hsector⟩ := hD.exists_component_of_bend_sector e i j hij hαβ hspan ha hb
-  let p := D.route e
-  let z := p.point i.succ
-  let a := p.point i.castSucc
-  let b := p.point j.succ
-  have hz : z = p.point j.castSucc := (AffineMap.lineMap_apply_one a z).symm.trans
-    (eval_eq_at_bend i j hij)
-  have hu : a - z ≠ 0 := sub_ne_zero.mpr ((hD.simple e).segment_ne i)
-  have hv : b - z ≠ 0 := sub_ne_zero.mpr (by
-    rw [hz]
-    exact ((hD.simple e).segment_ne j).symm)
-  let radius := min R (min ‖a - z‖ ‖b - z‖)
-  let ρ := radius / 2
-  have hpos : 0 < radius := lt_min hR (lt_min (norm_pos_iff.mpr hu) (norm_pos_iff.mpr hv))
-  have hρ : 0 < ρ := half_pos hpos
-  have hρR : ρ ∈ Ioo 0 R := ⟨hρ, (half_lt_self hpos).trans_le (min_le_left _ _)⟩
-  have smallLeft : ρ < ‖a - z‖ := (half_lt_self hpos).trans_le
-    ((min_le_right _ _).trans (min_le_left _ _))
-  have smallRight : ρ < ‖b - z‖ := (half_lt_self hpos).trans_le
-    ((min_le_right _ _).trans (min_le_right _ _))
-  let s := ρ / ‖a - z‖
-  let t := ρ / ‖b - z‖
-  have hs : s ∈ Ioo 0 1 := ⟨div_pos hρ (norm_pos_iff.mpr hu),
-    (div_lt_one (norm_pos_iff.mpr hu)).mpr smallLeft⟩
-  have ht : t ∈ Ioo 0 1 := ⟨div_pos hρ (norm_pos_iff.mpr hv),
-    (div_lt_one (norm_pos_iff.mpr hv)).mpr smallRight⟩
-  have hleft : circlePoint z ρ α = p.eval i (1 - s) := by
-    have he := circlePoint_of_arg z s α ha
-    have hr : s * ‖a - z‖ = ρ := div_mul_cancel₀ _ (norm_ne_zero_iff.mpr hu)
-    rw [hr] at he
-    rw [Route.eval, AffineMap.lineMap_apply_one_sub, AffineMap.lineMap_apply_module', add_comm]
-    exact he
-  have hright : circlePoint z ρ β = p.eval j t := by
-    have he := circlePoint_of_arg z t β hb
-    have hr : t * ‖b - z‖ = ρ := div_mul_cancel₀ _ (norm_ne_zero_iff.mpr hv)
-    rw [hr] at he
-    rw [Route.eval, ← hz, AffineMap.lineMap_apply_module', add_comm]
-    exact he
-  obtain ⟨leftFace, hLF⟩ := hD.exists_component_along_segment_side ⟨e, i⟩ (-1) (by norm_num)
-  obtain ⟨rightFace, hRF⟩ := hD.exists_component_along_segment_side ⟨e, j⟩ (-1) (by norm_num)
-  have hLF' : leftFace = face := by
-    obtain ⟨ε, hε, hnear⟩ := hLF (1 - s) ⟨sub_pos.mpr hs.2, sub_lt_self _ hs.1⟩
-    obtain ⟨θ, hθ, hdiff, hball⟩ := exists_circle_point_near_end z ρ α β hαβ false hε
-    let w := circlePoint z ρ θ
-    have hposSide : 0 < ((w - z) / (a - z)).im := by
-      rw [im_circlePoint_div hu z hρ θ α ha]
-      exact mul_pos hs.1 (Real.sin_pos_of_pos_of_lt_pi (sub_pos.mpr hθ.1) (abs_lt.mp hdiff).2)
-    have hside : D.segmentSide ⟨e, i⟩ w < 0 := by
-      have he : w - a = (w - z) + (z - a) := by abel
-      change ((w - a) / (z - a)).im < 0
-      rw [he, add_div, div_self (sub_ne_zero.mpr ((hD.simple e).segment_ne i).symm),
-        Complex.add_im, Complex.one_im, add_zero, ← neg_sub a z, div_neg, Complex.neg_im]
-      exact neg_neg_of_pos hposSide
-    have hnear' := hnear w ⟨hleft ▸ hball, (hsector ρ hρR θ hθ).1⟩
-      (mul_pos_of_neg_of_neg hside (by norm_num))
-    exact hnear'.symm.trans (hsector ρ hρR θ hθ).2
-  have hRF' : rightFace = face := by
-    obtain ⟨ε, hε, hnear⟩ := hRF t ht
-    obtain ⟨θ, hθ, hdiff, hball⟩ := exists_circle_point_near_end z ρ α β hαβ true hε
-    let w := circlePoint z ρ θ
-    have hside : D.segmentSide ⟨e, j⟩ w < 0 := by
-      change ((w - p.point j.castSucc) / (b - p.point j.castSucc)).im < 0
-      rw [← hz, im_circlePoint_div hv z hρ θ β hb]
-      exact mul_neg_of_pos_of_neg ht.1
-        (Real.sin_neg_of_neg_of_neg_pi_lt (sub_neg.mpr hθ.2) (abs_lt.mp hdiff).1)
-    have hnear' := hnear w ⟨hright ▸ hball, (hsector ρ hρR θ hθ).1⟩
-      (mul_pos_of_neg_of_neg hside (by norm_num))
-    exact hnear'.symm.trans (hsector ρ hρR θ hθ).2
-  exact ⟨face, hLF' ▸ hLF, hRF' ▸ hRF⟩
+    (left : Bool) {α β : ℝ} (hαβ : α < β) (hspan : β - α < 2 * Real.pi)
+    (ha : (((D.route e).point i.castSucc - (D.route e).point i.succ).arg : Real.Angle) =
+      (if left then (β : Real.Angle) else α))
+    (hb : (((D.route e).point j.succ - (D.route e).point i.succ).arg : Real.Angle) =
+      (if left then (α : Real.Angle) else β)) :
+    ∃ face : Set ℂ, D.IsSegmentSideComponent ⟨e, i⟩ (if left then 1 else -1) face ∧
+      D.IsSegmentSideComponent ⟨e, j⟩ (if left then 1 else -1) face := by
+  have hgap (θ : ℝ) (hθ : θ ∈ Ioo α β) :
+      (θ : Real.Angle) ≠ (if left then (β : Real.Angle) else α) ∧
+        (θ : Real.Angle) ≠ (if left then (α : Real.Angle) else β) := by
+    have h := sbtw_angle_of_lt_of_span_lt hθ.1 hθ.2 hspan
+    have hα : (θ : Real.Angle) ≠ α := fun he => sbtw_irrefl_left (he ▸ h)
+    have hβ : (θ : Real.Angle) ≠ β := fun he => sbtw_irrefl_right (he ▸ h)
+    cases left
+    · exact ⟨hα, hβ⟩
+    · exact ⟨hβ, hα⟩
+  obtain ⟨R, hR, face, hsector⟩ := hD.exists_component_of_bend_sector e left i j hij hαβ hgap ha hb
+  have hz : (D.route e).point i.succ = (D.route e).point j.castSucc :=
+    (AffineMap.lineMap_apply_one _ _).symm.trans (eval_eq_at_bend i j hij)
+  have hc : ((segmentOut (D := D) ⟨e, j⟩ false).arg : Real.Angle) =
+      ((if !left then β else α : ℝ) : Real.Angle) := by
+    change (((D.route e).point j.succ - (D.route e).point j.castSucc).arg : Real.Angle) = _
+    rw [← hz]
+    cases left <;> exact hb
+  have he : ((segmentOut (D := D) ⟨e, i⟩ true).arg : Real.Angle) =
+      ((if left then β else α : ℝ) : Real.Angle) := by
+    cases left <;> exact ha
+  have hleft := segmentSideComponent_of_sector hD ⟨e, i⟩ true left hR hαβ he hsector
+  have hEnd : segmentEnd (D := D) ⟨e, j⟩ false = (D.route e).point i.succ := hz.symm
+  have hright := segmentSideComponent_of_sector hD ⟨e, j⟩ false (!left) hR hαβ hc
+    (hEnd.symm ▸ hsector)
+  exact ⟨face, by cases left <;> exact hleft, by cases left <;> exact hright⟩
+
+private theorem exists_angle_lifts (x y : ℂ) (hxy : x.arg ≠ y.arg) :
+    ∃ α β : ℝ, α < β ∧ β - α < 2 * Real.pi ∧
+      (x.arg : Real.Angle) = α ∧ (y.arg : Real.Angle) = β := by
+  rcases lt_or_gt_of_ne hxy with hlt | hgt
+  · exact ⟨_, _, hlt, by linarith [Complex.arg_le_pi y, Complex.neg_pi_lt_arg x], rfl, rfl⟩
+  · refine ⟨x.arg, y.arg + 2 * Real.pi,
+      by linarith [Complex.arg_le_pi x, Complex.neg_pi_lt_arg y], by linarith, rfl, ?_⟩
+    rw [Real.Angle.coe_add, Real.Angle.coe_two_pi, add_zero]
 
 /-- Both consecutive segments of a route have the same plane-complement component
-on their right sides at a bend. -/
-theorem IsEmbedding.exists_right_component_at_bend (hD : D.IsEmbedding) (e : Fin G.edges.length)
-    (i j : Fin (D.route e).segments) (hij : j.val = i.val + 1) :
-    ∃ face : Set ℂ, D.IsSegmentSideComponent ⟨e, i⟩ (-1) face ∧
-      D.IsSegmentSideComponent ⟨e, j⟩ (-1) face := by
+on the selected side at a bend. -/
+theorem IsEmbedding.exists_component_at_bend (hD : D.IsEmbedding) (e : Fin G.edges.length)
+    (i j : Fin (D.route e).segments) (hij : j.val = i.val + 1) (left : Bool) :
+    ∃ face : Set ℂ, D.IsSegmentSideComponent ⟨e, i⟩ (if left then 1 else -1) face ∧
+      D.IsSegmentSideComponent ⟨e, j⟩ (if left then 1 else -1) face := by
   let p := D.route e
   let z := p.point i.succ
   let u := p.point i.castSucc - z
@@ -296,27 +354,184 @@ theorem IsEmbedding.exists_right_component_at_bend (hD : D.IsEmbedding) (e : Fin
     have heq' := ((hD.simple e).index_time_eq_of_eval_eq_of_mem_Ioo i j hmem
       ⟨ht.1.le, ht.2.le⟩ heq).1
     omega
-  rcases lt_or_gt_of_ne hne with hlt | hgt
-  · exact hD.exists_right_component_at_bend_of_angles e i j hij hlt
-      (by linarith [Complex.arg_le_pi v, Complex.neg_pi_lt_arg u]) rfl rfl
-  · have hlt : u.arg < v.arg + 2 * Real.pi := by
-      linarith [Complex.arg_le_pi u, Complex.neg_pi_lt_arg v]
-    have hβ : (v.arg : Real.Angle) = ((v.arg + 2 * Real.pi : ℝ) : Real.Angle) := by
-      rw [Real.Angle.coe_add, Real.Angle.coe_two_pi, add_zero]
-    exact hD.exists_right_component_at_bend_of_angles e i j hij hlt (by linarith) rfl hβ
+  cases left
+  · obtain ⟨α, β, hlt, hspan, ha, hb⟩ := exists_angle_lifts u v hne
+    exact hD.exists_component_at_bend_of_angles e i j hij false hlt hspan ha hb
+  · obtain ⟨α, β, hlt, hspan, ha, hb⟩ := exists_angle_lifts v u hne.symm
+    exact hD.exists_component_at_bend_of_angles e i j hij true hlt hspan hb ha
 
-/-- One component of the plane complement runs along the right side of an entire
+/-- One component of the plane complement runs along the selected side of an entire
 listed route, including across all its interior bends. -/
-theorem IsEmbedding.exists_right_component_along_route (hD : D.IsEmbedding)
-    (e : Fin G.edges.length) :
-    ∃ face : Set ℂ, ∀ i : Fin (D.route e).segments, D.IsSegmentSideComponent ⟨e, i⟩ (-1) face := by
-  have hsign : (-1 : ℝ) ≠ 0 := by norm_num
-  obtain ⟨face, hface⟩ := hD.exists_component_along_segment_side ⟨e, 0⟩ (-1) hsign
+theorem IsEmbedding.exists_component_along_route_side (hD : D.IsEmbedding)
+    (e : Fin G.edges.length) (left : Bool) :
+    ∃ face : Set ℂ, ∀ i : Fin (D.route e).segments,
+      D.IsSegmentSideComponent ⟨e, i⟩ (if left then 1 else -1) face := by
+  have hsign : (if left then (1 : ℝ) else -1) ≠ 0 := by cases left <;> norm_num
+  obtain ⟨face, hface⟩ := hD.exists_component_along_segment_side ⟨e, 0⟩ _ hsign
   refine ⟨face, fun i => ?_⟩
   induction i using Fin.induction with
   | zero => exact hface
   | succ i hi =>
-    obtain ⟨next, hprev, hnext⟩ := hD.exists_right_component_at_bend e i.castSucc i.succ rfl
+    obtain ⟨next, hprev, hnext⟩ := hD.exists_component_at_bend e i.castSucc i.succ rfl left
     exact hD.segment_side_component_unique _ hsign hprev hi ▸ hnext
+
+private def dartSegment (d : G.Dart) : D.SegmentIndex := ⟨d.1, (D.route d.1).endSegment d.2⟩
+
+private theorem segmentEnd_dartSegment (d : G.Dart) :
+    segmentEnd (D := D) (dartSegment d) d.2 = D.vertex d.vertex := by
+  rcases d with ⟨e, b⟩
+  cases b
+  · exact D.endpoint_eq e false
+  · simpa only [dartSegment, segmentEnd, Route.endSegment, Route.endpoint, Route.finish,
+      segmentFinish, Fin.succ_last, ↓reduceIte] using D.endpoint_eq e true
+
+private theorem segmentOut_dartSegment (d : G.Dart) :
+    segmentOut (D := D) (dartSegment d) d.2 = D.germ d := by
+  rcases d with ⟨e, b⟩
+  cases b
+  · rfl
+  · simp only [segmentOut, segmentEnd, dartSegment, ↓reduceIte, Bool.not_true,
+      Bool.false_eq_true, Route.endSegment, germ, Route.germ, Route.finish, segmentStart,
+      segmentFinish, Fin.succ_last]
+
+private theorem direction_of_local_vertex_support (hD : D.IsEmbedding) (v : ℕ)
+    (hv : v ∈ G.vertices) : ∃ R > 0, ∀ w ∈ Metric.ball (D.vertex v) R, w ∈ D.support →
+      w ≠ D.vertex v → ∃ a : G.Dart, a.vertex = v ∧
+        ((w - D.vertex v).arg : Real.Angle) = D.direction a := by
+  obtain ⟨r, hr, hloc⟩ := D.exists_support_ball_only_incident (D.vertex v)
+  obtain ⟨s, hs, hvertex⟩ := hD.exists_vertex_ball v hv
+  refine ⟨min r s, lt_min hr hs, fun w hw hsupport hne => ?_⟩
+  rcases hloc w (Metric.ball_subset_ball (min_le_left _ _) hw) hsupport with
+    he | ⟨⟨e, i⟩, hseg, _⟩
+  · exact (hne he).elim
+  have hi := hvertex e i w (Metric.ball_subset_ball (min_le_right _ _) hw) hseg
+  have hdir (d : G.Dart) (hd : d.vertex = v)
+      (hseg' : w ∈ segment ℝ (segmentEnd (D := D) (dartSegment d) d.2)
+        (segmentEnd (D := D) (dartSegment d) (!d.2))) :
+      ((w - D.vertex v).arg : Real.Angle) = D.direction d := by
+    have hz : segmentEnd (D := D) (dartSegment d) d.2 = D.vertex v :=
+      (segmentEnd_dartSegment d).trans (congrArg D.vertex hd)
+    rw [show D.direction d = ((segmentOut (D := D) (dartSegment d) d.2).arg : Real.Angle) by
+      rw [segmentOut_dartSegment, direction], segmentOut, ← hz]
+    exact congrArg (fun x : ℝ => (x : Real.Angle))
+      (arg_sub_eq_of_mem_segment_left hseg' (hz.symm ▸ hne))
+  rcases hi with ⟨hi, hd⟩ | ⟨hi, hd⟩
+  · have hei : i = (D.route e).endSegment false := Fin.ext hi
+    subst i
+    exact ⟨(e, false), hd, hdir (e, false) hd hseg⟩
+  · have hei : i = (D.route e).endSegment true := Fin.ext (by
+      change i.val = (D.route e).bends
+      change i.val + 1 = (D.route e).bends + 1 at hi
+      omega)
+    subst i
+    refine ⟨(e, true), hd, hdir (e, true) hd ?_⟩
+    change w ∈ segment ℝ (segmentFinish D ⟨e, (D.route e).endSegment true⟩)
+      (segmentStart D ⟨e, (D.route e).endSegment true⟩)
+    rw [segment_symm]
+    exact hseg
+
+open RotationSystem in
+private theorem Realizes.exists_empty_sector_of_inverse_rotate {r : RotationSystem G}
+    (hR : D.Realizes r) (d : G.Dart) :
+    ∃ α β : ℝ, α < β ∧ D.direction d = α ∧ D.direction (r.rotate.symm d) = β ∧
+      ∀ θ ∈ Ioo α β, ∀ e : G.Dart, e.vertex = d.vertex → (θ : Real.Angle) ≠ D.direction e := by
+  let next := r.rotate.symm d
+  have hrot : r.rotate next = d := r.rotate.apply_symm_apply d
+  have hv : next.vertex = d.vertex := (r.vertex_rotate next).symm.trans (congrArg Dart.vertex hrot)
+  by_cases hn : next = d
+  · let α := (D.germ d).arg
+    have hβ : (α : Real.Angle) = ((α + 2 * Real.pi : ℝ) : Real.Angle) := by
+      rw [Real.Angle.coe_add, Real.Angle.coe_two_pi, add_zero]
+    refine ⟨α, α + 2 * Real.pi, lt_add_of_pos_right _ Real.two_pi_pos, rfl, ?_, ?_⟩
+    · exact (congrArg D.direction hn).trans hβ
+    intro θ hθ e heq hh
+    have hfixed : r.rotate d = d := hn ▸ hrot
+    have he : d = e := ((r.sameCycle_iff d e).mpr heq.symm).eq_of_left hfixed
+    have he' : (θ : Real.Angle) = α := hh.trans (congrArg D.direction he.symm)
+    obtain ⟨n, hn⟩ := Real.Angle.angle_eq_iff_two_pi_dvd_sub.mp he'
+    have hp : (0 : ℝ) < 2 * Real.pi * (n : ℝ) := hn ▸ sub_pos.mpr hθ.1
+    have hnpos : (0 : ℝ) < (n : ℝ) := pos_of_mul_pos_right hp Real.two_pi_pos.le
+    have hni : (0 : ℤ) < n := by exact_mod_cast hnpos
+    have hnr : (1 : ℝ) ≤ n := by exact_mod_cast (show 1 ≤ n by omega)
+    have hle := mul_le_mul_of_nonneg_left hnr Real.two_pi_pos.le
+    rw [mul_one, ← hn] at hle
+    linarith [hθ.2]
+  · have hne : (D.germ d).arg ≠ (D.germ next).arg := fun h =>
+      hn (hR.directions_injective d next hv.symm
+        (congrArg (fun x : ℝ => (x : Real.Angle)) h)).symm
+    obtain ⟨α, β, hab, hspan, ha, hb⟩ := exists_angle_lifts (D.germ d) (D.germ next) hne
+    refine ⟨α, β, hab, ha, hb, fun θ hθ e heq hh => ?_⟩
+    have hgap := sbtw_angle_of_lt_of_span_lt hθ.1 hθ.2 hspan
+    have hbetween : sbtw (D.direction d) (D.direction e) (D.direction next) := by
+      change sbtw (↑(D.germ d).arg) (D.direction e) (↑(D.germ next).arg)
+      rw [ha, hb, ← hh]
+      exact hgap
+    have hed : e ≠ d := fun he => sbtw_irrefl_left (he ▸ hbetween)
+    have hen : e ≠ next := fun he => sbtw_irrefl_right (he ▸ hbetween)
+    exact hR.not_sbtw_inverse_rotate d e heq hed hen hbetween
+
+/-- The sector between an incoming dart's reversal and the successor selected by the
+rotation carries the same complement component. A leaf uses a full open turn. -/
+private theorem IsEmbedding.exists_component_at_vertex_sector (hD : D.IsEmbedding)
+    {r : RotationSystem G} (hR : D.Realizes r) (d : G.Dart) (hv : d.vertex ∈ G.vertices) :
+    ∃ face : Set ℂ,
+      D.IsSegmentSideComponent (dartSegment d) (if d.2 then -1 else 1) face ∧
+      D.IsSegmentSideComponent (dartSegment (r.rotate.symm d))
+        (if (r.rotate.symm d).2 then 1 else -1) face := by
+  let next := r.rotate.symm d
+  have hrot : r.rotate next = d := r.rotate.apply_symm_apply d
+  have hnext : next.vertex = d.vertex :=
+    (r.vertex_rotate next).symm.trans (congrArg Dart.vertex hrot)
+  obtain ⟨α, β, hab, ha, hb, hgap⟩ := hR.exists_empty_sector_of_inverse_rotate d
+  obtain ⟨R, hRpos, hlocal⟩ := direction_of_local_vertex_support hD d.vertex hv
+  let z := D.vertex d.vertex
+  have havoid (ρ : ℝ) (hρ : ρ ∈ Ioo 0 R) (θ : ℝ) (hθ : θ ∈ Ioo α β) :
+      circlePoint z ρ θ ∉ D.support := by
+    intro hs
+    have hdist : dist (circlePoint z ρ θ) z = ρ := circlePoint_mem_sphere z hρ.1.le θ
+    have hne : circlePoint z ρ θ ≠ z := by
+      intro he
+      rw [he, dist_self] at hdist
+      exact hρ.1.ne hdist
+    obtain ⟨e, he, hangle⟩ := hlocal _ (hdist.trans_lt hρ.2) hs hne
+    exact hgap θ hθ e he ((arg_circlePoint_sub z hρ.1 θ).symm.trans hangle)
+  obtain ⟨face, hface⟩ := exists_component_of_avoiding_circle_points D.support z hRpos hab havoid
+  have ha' : ((segmentOut (D := D) (dartSegment d) d.2).arg : Real.Angle) = (α : Real.Angle) :=
+    by simpa only [segmentOut_dartSegment, direction] using ha
+  have hb' : ((segmentOut (D := D) (dartSegment next) next.2).arg : Real.Angle) =
+      (β : Real.Angle) :=
+    by simpa only [segmentOut_dartSegment, direction, next] using hb
+  have hs := segmentSideComponent_of_sector hD (dartSegment d) d.2 false hRpos hab ha'
+    (by simpa only [segmentEnd_dartSegment, z] using hface)
+  have ht := segmentSideComponent_of_sector hD (dartSegment next) next.2 true hRpos hab hb'
+    (by simpa only [segmentEnd_dartSegment, hnext, z] using hface)
+  refine ⟨face, ?_, ?_⟩
+  · cases h : d.2 <;> simpa only [h, Bool.false_eq_true, Bool.true_eq_false, ↓reduceIte] using hs
+  · change D.IsSegmentSideComponent (dartSegment next) (if next.2 then 1 else -1) face
+    cases h : next.2 <;> simpa only [h, Bool.false_eq_true, ↓reduceIte] using ht
+
+/-- The component immediately to the right of a directed edge follows its entire route
+and is unchanged by the face successor of a realized rotation. -/
+theorem IsEmbedding.exists_dart_components (hD : D.IsEmbedding)
+    {r : RotationSystem G} (hR : D.Realizes r)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) :
+    ∃ comp : G.Dart → Set ℂ,
+      (∀ d (i : Fin (D.route d.1).segments),
+        D.IsSegmentSideComponent ⟨d.1, i⟩ (if d.2 then 1 else -1) (comp d)) ∧
+      ∀ d, comp (r.faceNext d) = comp d := by
+  choose comp hcomp using fun d : G.Dart => hD.exists_component_along_route_side d.1 d.2
+  refine ⟨comp, hcomp, fun d => ?_⟩
+  obtain ⟨face, hprev, hnext⟩ := hD.exists_component_at_vertex_sector hR d.reverse
+    (RotationSystem.vertex_mem hG d.reverse)
+  have hsign : (if d.reverse.2 then (-1 : ℝ) else 1) = (if d.2 then 1 else -1) := by
+    rcases d with ⟨e, b⟩
+    cases b <;> rfl
+  rw [hsign] at hprev
+  have hnonzero (b : Bool) : (if b then (1 : ℝ) else -1) ≠ 0 := by cases b <;> norm_num
+  have hp := hD.segment_side_component_unique (dartSegment d.reverse) (hnonzero d.2)
+    (hcomp d _) hprev
+  have hn := hD.segment_side_component_unique (dartSegment (r.faceNext d))
+    (hnonzero (r.faceNext d).2) (hcomp (r.faceNext d) _) hnext
+  exact hn.trans hp.symm
 
 end Cslib.Complexity.Graph.PolygonalDrawing
