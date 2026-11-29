@@ -133,15 +133,6 @@ theorem exists_circle_gaps_of_finite_blocks {z : ℂ} {ρ : ℝ} (hρ : 0 < ρ)
       sbtw_angle_of_lt_of_span_lt (hBgap x hx) (hB x hx).2.1.2
         (by linarith [hgap.1])
 
-/-- A point of a straight radial segment away from its base has the segment's direction. -/
-theorem arg_sub_eq_of_mem_segment_left {z q w : ℂ}
-    (hw : w ∈ segment ℝ z q) (hne : w ≠ z) : (w - z).arg = (q - z).arg := by
-  rw [segment_eq_image_lineMap] at hw
-  obtain ⟨s, hs, rfl⟩ := hw
-  have hp : 0 < s := hs.1.lt_of_ne (fun h => hne (by rw [← h, AffineMap.lineMap_apply_zero]))
-  rw [AffineMap.lineMap_apply_module', add_sub_cancel_right, Complex.real_smul,
-    Complex.arg_ofReal_mul hp]
-
 /-- An angle lift identifies the circle point with a real multiple of its direction. -/
 theorem circlePoint_of_arg {u : ℂ} (z : ℂ) (s φ : ℝ)
     (hφ : (u.arg : Real.Angle) = φ) :
