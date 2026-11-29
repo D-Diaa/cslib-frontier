@@ -8,7 +8,7 @@ module
 
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.LayerScan
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.MinIsolation
-import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.ProofTreeReplay
+import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.NativeReplay
 
 /-!
 # Tests for min-isolation of proof trees in layered semi-unbounded circuits
@@ -482,5 +482,30 @@ example :
 
 example :
     [some 0, none, some 2, some 0].foldl OrMinimum.step none = some ⟨0, true⟩ := rfl
+
+open Turing Turing.CountingAuxPDA in
+private def markedFrameCfg : AuxPDA.Cfg 1 Bool Bool Unit [] where
+  tapes := { Turing.Cfg.init () [] with
+    workTapes := fun _ i => if 0 ≤ i ∧ i < 3 then some false else none }
+  stack := [false]
+
+-- The frame reader observes the bits actually written by the native guessing phase.
+open Turing.CountingAuxPDA in
+example :
+    (((guessWorkWord (0 : Fin 1)).runBranch markedFrameCfg [1, 0, 0, 0]).bind
+      (fun out => decodeReplayChoice 5 (readGateFrame 5 (out.tapes.workTapes 0) 0))) =
+      some 4 := rfl
+
+open Turing.CountingAuxPDA in
+example :
+    ∃! indices : List ℕ,
+      indices ∈ (guessWorkWord (0 : Fin 1)).branches 4 markedFrameCfg ∧
+      ∃ out, (guessWorkWord (0 : Fin 1)).runBranch markedFrameCfg indices = some out ∧
+        decodeReplayChoice 5 (readGateFrame 5 (out.tapes.workTapes 0) 0) = some 4 := by
+  apply existsUnique_guessGateFrame 0 markedFrameCfg (4 : Fin 5) rfl
+  · intro j hj
+    change j < 3 at hj
+    simp [markedFrameCfg, Turing.Cfg.init, show (j : ℤ) < 3 by omega]
+  · rfl
 
 end CslibFrontierTests.SemiUnboundedMinIsolation
