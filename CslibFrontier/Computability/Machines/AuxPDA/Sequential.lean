@@ -319,6 +319,37 @@ theorem runBranch_eq_some_iff_unique_prefix
   · rintro ⟨before, ⟨middle, after, rfl, hfirst, hm, hsecond⟩, -⟩
     exact runBranch_append first second hfirst hm hsecond
 
+/-- When the first phase has a unique complete trace, sequencing prepends it to the
+complete traces of the continuation, with the continuation's own clock. -/
+theorem branches_of_unique_first {cfg middle : AuxPDA.Cfg k Symbol StackSym First input}
+    {before : List ℕ} (hrun : first.runBranch cfg before = some middle) (hh : middle.Halted)
+    (hunique : ∀ indices out, first.runBranch cfg indices = some out → out.Halted →
+      indices = before) (fuel : ℕ) :
+    (first.seq second).branches (before.length + fuel) (left second cfg) =
+      (second.branches fuel (start second middle)).image (before ++ ·) := by
+  ext indices
+  simp only [Finset.mem_image, mem_branches_iff]
+  constructor
+  · rintro ⟨hlen, out, hfull, hhalt⟩
+    let final : AuxPDA.Cfg k Symbol StackSym Second input := ⟨out.tapes.withState none, out.stack⟩
+    have hout : right final = out := by
+      have hs : out.tapes.state = none := hhalt
+      exact AuxPDA.Cfg.ext (Cfg.ext hs.symm rfl rfl rfl rfl) rfl
+    rw [← hout] at hfull
+    obtain ⟨before', ⟨mid, after, rfl, hprefix, hmid, hafter⟩, _⟩ :=
+      (runBranch_eq_some_iff_unique_prefix first second cfg final rfl indices).mp hfull
+    have hp := hunique before' mid hprefix hmid
+    subst before'
+    rw [hrun, Option.some.injEq] at hprefix
+    subst mid
+    have hafterLen : after.length ≤ fuel := by
+      simpa only [List.length_append, Nat.add_le_add_iff_left] using hlen
+    exact ⟨after, ⟨hafterLen, final, hafter, rfl⟩, rfl⟩
+  · rintro ⟨after, ⟨hlen, out, hafter, hhalt⟩, rfl⟩
+    have hs : out.tapes.state = none := hhalt
+    exact ⟨by simpa only [List.length_append, Nat.add_le_add_iff_left] using hlen,
+      right out, runBranch_append first second hrun hh hafter, Option.map_eq_none_iff.mpr hs⟩
+
 /-- The second phase keeps its original all-branches clock in the combined machine. -/
 theorem haltsWithin_right {cfg : AuxPDA.Cfg k Symbol StackSym Second input} {fuel : ℕ}
     (h : second.HaltsWithin fuel cfg) :
@@ -457,7 +488,8 @@ theorem runBranch_entry (cfg : AuxPDA.Cfg k Symbol StackSym First input)
       runBranch_embed phase select, ite_true]
   | succ index => simp [runBranch_cons, step?, actions_entry phase select]
 
-private theorem embed_halted_iff (tag : Tag)
+/-- Tagging a case configuration preserves whether it has halted. -/
+theorem embed_halted_iff (tag : Tag)
     (cfg : AuxPDA.Cfg k Symbol StackSym (State tag) input) :
     (embed tag cfg).Halted ↔ cfg.Halted := by
   cases hs : cfg.tapes.state <;> simp [AuxPDA.Cfg.Halted, Cfg.Halted, embed, Cfg.mapState, hs]

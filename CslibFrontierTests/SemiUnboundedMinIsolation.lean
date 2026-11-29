@@ -623,7 +623,7 @@ private def answerTapes : GateVisitTapes 8 where
   status := 6
   tagBits := Fin.castAdd 5
 
--- The two different payloads start on the correct work heads after decoding a binary answer.
+-- Decode two distinct binary payloads and dispatch their ordered pushes.
 open Turing Turing.MultiTapeTM Turing.CountingAuxPDA in
 example :
     let kind := GateKind.and (.binary [true, false] [false, true])
@@ -641,7 +641,15 @@ example :
       out.tapes.workTapes answerTapes.left = tapeOfList [true, false] ∧
       out.tapes.workTapes answerTapes.right = tapeOfList [false, true] ∧
       out.tapes.workTapePos (Fin.last 7) = 3 ∧
-      out.tapes.workTapeSymbols (Fin.last 7) = some true := by
+      out.tapes.workTapeSymbols (Fin.last 7) = some true ∧
+      let selection := dispatch (gateVisitCase answerTapes preparedVisitNoop)
+        (gateVisitKind answerTapes)
+      let entry := Sequential.left selection ⟨start, [true, false]⟩
+      let visit := machine.seq selection
+      ∃ choices final, visit.HaltsWithin choices.length entry ∧
+        visit.branches choices.length entry = {choices} ∧
+        visit.runBranch entry choices = some final ∧ final.Halted ∧
+        final.stack = pendingGateBits (N := 3) [1, 2, 2] := by
   let kind := GateKind.and (.binary [true, false] [false, true])
   let ws := Function.update (fun _ => []) (5 : Fin 7) (encGateKind encBits kind)
   let e : Fin 7 ↪ Fin 8 := Fin.castSuccEmb
@@ -657,12 +665,33 @@ example :
   have hout : Fin.last 7 ∉ Set.range e := by
     rintro ⟨i, hi⟩
     exact (Nat.ne_of_lt i.isLt) (congrArg Fin.val hi)
-  refine ⟨indices, _, hrun, rfl, rfl, rfl, htag, ?_, ?_, hleft, hright, ?_, ?_⟩
-  · rw [show answerTapes.left = e 3 from rfl, embed_workTapePos_embed]
+  let ready := embed e (wordsCfgAt [true] 0 (none : Option GateAnswerDecoderState)
+    (decodedGateAnswerWords (Function.Embedding.refl (Fin 7)) kind ws) [])
+    (fun _ _ => some true) (fun _ => 3)
+  have hleftPos : ready.workTapePos answerTapes.left = 0 := by
+    rw [show answerTapes.left = e 3 from rfl, embed_workTapePos_embed]
     rfl
-  · rw [show answerTapes.right = e 4 from rfl, embed_workTapePos_embed]
+  have hrightPos : ready.workTapePos answerTapes.right = 0 := by
+    rw [show answerTapes.right = e 4 from rfl, embed_workTapePos_embed]
     rfl
+  refine ⟨indices, _, hrun, rfl, rfl, rfl, htag, hleftPos, hrightPos, hleft, hright, ?_, ?_, ?_⟩
   · rw [embed_workTapePos_of_notMem_range _ _ _ _ hout]
   · rw [Cfg.workTapeSymbols, embed_workTapes_of_notMem_range _ _ _ _ hout]
+  · have hl (j : ℕ) (_ : j ≤ (3 : ℕ).size) :
+        ready.workTapes answerTapes.left (ready.workTapePos answerTapes.left + (j : ℤ)) =
+          (Cslib.BitString.binaryWord (3 : ℕ).size (1 : Fin 3).val).reverse[j]? := by
+      rw [show ready.workTapes answerTapes.left = tapeOfList [true, false] from hleft,
+        hleftPos, zero_add, tapeOfList_ofNat]
+      rfl
+    have hr (j : ℕ) (_ : j ≤ (3 : ℕ).size) :
+        ready.workTapes answerTapes.right (ready.workTapePos answerTapes.right + (j : ℤ)) =
+          (Cslib.BitString.binaryWord (3 : ℕ).size (2 : Fin 3).val).reverse[j]? := by
+      rw [show ready.workTapes answerTapes.right = tapeOfList [false, true] from hright,
+        hrightPos, zero_add, tapeOfList_ofNat]
+      rfl
+    obtain ⟨hclock, hbranches, final, hvisit, hhalt, hstack⟩ :=
+      decodeGateAnswer_dispatch_binary_runBranch answerTapes e preparedVisitNoop hrun rfl
+        (1 : Fin 3) (2 : Fin 3) [2] htag rfl (by decide) hl hr
+    exact ⟨_, final, hclock, hbranches, hvisit, hhalt, hstack⟩
 
 end CslibFrontierTests.SemiUnboundedMinIsolation

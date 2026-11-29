@@ -302,6 +302,22 @@ theorem exists_runningPath_of_runBranch (M : CountingAuxPDA k Symbol StackSym St
     have hstep : M.toAuxPDA.Step c p.head := hp ▸ (M.step_toAuxPDA_iff hnot).mpr ⟨i, hs⟩
     exact ⟨p.cons c ⟨hnot, hstep⟩, rfl, by simpa using hlast, by simp [hlen]⟩
 
+/-- A complete trace of a deterministic phase is its only branch under any clock
+that includes that trace. -/
+theorem branches_eq_singleton_of_actions_length_le_one
+    (M : CountingAuxPDA k Symbol StackSym State)
+    (hdet : ∀ cfg : AuxPDA.Cfg k Symbol StackSym State input, (M.actions cfg).length ≤ 1)
+    {cfg out : AuxPDA.Cfg k Symbol StackSym State input} {trace : List ℕ} {fuel : ℕ}
+    (hrun : M.runBranch cfg trace = some out) (hh : out.Halted) (hlen : trace.length ≤ fuel) :
+    M.branches fuel cfg = {trace} := by
+  ext indices
+  simp only [mem_branches_iff, Finset.mem_singleton]
+  constructor
+  · rintro ⟨_, final, hr, hf⟩
+    exact M.runBranch_unique_of_actions_length_le_one hdet hr hrun hf hh
+  · rintro rfl
+    exact ⟨hlen, out, hrun, hh⟩
+
 /-- Every branch from `cfg` halts within `fuel` steps, with no stuck configurations and no stack
 underflow on any reachable transition occurrence. -/
 inductive HaltsWithin (M : CountingAuxPDA k Symbol StackSym State) :

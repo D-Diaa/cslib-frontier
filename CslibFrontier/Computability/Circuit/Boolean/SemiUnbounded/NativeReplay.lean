@@ -28,6 +28,9 @@ import Mathlib.Data.Nat.Size
 
 The Boolean stack operations and the child-guess phase act on the fixed-width gate frames of
 the online proof-tree checker. A valid gate ID has exactly one native guessing trace.
+Decoding a gate answer and dispatching to its case add a fixed prefix to the case's traces.
+For a binary AND gate with prepared child words, the unique complete trace pushes both
+children in left-to-right replay order.
 -/
 
 @[expose] public section
@@ -549,6 +552,24 @@ def finishGateLeaf (tapes : GateVisitTapes k) (truth : Bool) : CountingAuxPDA k 
     [⟨⟨0, fun i => (if truth = false ∧ i = tapes.status then some (some false) else none, 0),
       none, none⟩, .stay⟩]
 
+/-- The leaf transition keeps the pending stack. A false leaf clears the success flag,
+and a true leaf preserves it. -/
+theorem finishGateLeaf_runBranch (tapes : GateVisitTapes k)
+    (cfg : AuxPDA.Cfg k Bool Bool Unit input) (truth : Bool) (hstate : cfg.tapes.state = some ()) :
+    ∃ out, (finishGateLeaf tapes truth).runBranch cfg [0] = some out ∧
+      out.Halted ∧ out.stack = cfg.stack ∧
+      out.tapes.workTapeSymbols tapes.status =
+        if truth then cfg.tapes.workTapeSymbols tapes.status else some false := by
+  let act : Turing.Action k Bool Unit :=
+    ⟨0, fun i => (if truth = false ∧ i = tapes.status then some (some false) else none, 0),
+      none, none⟩
+  let done : AuxPDA.Cfg k Bool Bool Unit input := ⟨act.apply cfg.tapes, cfg.stack⟩
+  refine ⟨done, ?_, rfl, rfl, ?_⟩
+  · simp only [runBranch_cons, step?, actions, hstate, finishGateLeaf, List.getElem?_cons_zero,
+      Option.bind_some, AuxPDA.Action.apply?, AuxPDA.StackOp.apply?_stay, Option.map_some,
+      runBranch_nil, act, done]
+  · cases truth <;> simp [done, act, Turing.Action.apply, Cfg.workTapeSymbols]
+
 /-- Push the prepared child frame only on a true verdict. A blank verdict also rejects. -/
 def orTransfer (tapes : GateVisitTapes k) :
     CountingAuxPDA k Bool Bool (Option (Σ _ : Bool, Unit)) :=
@@ -565,31 +586,15 @@ theorem orTransfer_rejected {State : Type} (tapes : GateVisitTapes k)
   unfold orTransfer
   rw [Dispatch.runBranch_entry]
   simp only [Dispatch.selected, h, ite_true, Bool.false_eq_true, ite_false]
-  let halted : AuxPDA.Cfg k Bool Bool Unit input :=
-    ⟨{cfg.tapes with
-      state := none
-      workTapes := Function.update cfg.tapes.workTapes tapes.status
-        (Function.update (cfg.tapes.workTapes tapes.status)
-          (cfg.tapes.workTapePos tapes.status) (some false))}, cfg.stack⟩
-  have he :
-      (finishGateLeaf tapes false).runBranch
-        ⟨cfg.tapes.withState (some ()), cfg.stack⟩ [0] = some halted := by
-    simp only [runBranch_cons, step?, actions, finishGateLeaf, Cfg.withState,
-      true_and, List.getElem?_cons_zero, Option.bind_some, AuxPDA.Action.apply?,
-      AuxPDA.StackOp.apply?_stay, Option.map_some, runBranch_nil,
-      Turing.Action.apply, moveInputPos_zero, Option.toList_none, List.append_nil, halted]
-    congr 3
-    · funext i
-      by_cases hi : i = tapes.status <;> simp [hi, Function.update]
-    · funext i
-      by_cases hi : i = tapes.status <;> simp [hi]
-  refine ⟨Dispatch.embed (State := fun _ : Bool => Unit) false halted, ?_, rfl, rfl, ?_⟩
-  · change ((finishGateLeaf tapes false).runBranch
-      ⟨cfg.tapes.withState (some ()), cfg.stack⟩ [0]).map
-        (Dispatch.embed (State := fun _ : Bool => Unit) false) = _
-    rw [he]
-    rfl
-  · simp [Dispatch.embed, Cfg.mapState, Cfg.workTapeSymbols, halted]
+  obtain ⟨out, hr, hh, hs, hf⟩ :=
+    finishGateLeaf_runBranch tapes ⟨cfg.tapes.withState (some ()), cfg.stack⟩ false rfl
+  refine ⟨Dispatch.embed (State := fun _ : Bool => Unit) false out, ?_,
+    (Dispatch.embed_halted_iff (State := fun _ : Bool => Unit) false out).mpr hh, hs, hf⟩
+  change ((finishGateLeaf tapes false).runBranch
+    ⟨cfg.tapes.withState (some ()), cfg.stack⟩ [0]).map
+      (Dispatch.embed (State := fun _ : Bool => Unit) false) = _
+  rw [hr]
+  rfl
 
 /-- A true OR verdict and a prepared child buffer push exactly the corresponding gate
 frame above the old pending frames. -/
@@ -801,6 +806,107 @@ def gateVisitCase (tapes : GateVisitTapes k) {Check : Type}
   | .and (.binary _ _) => (pushWorkWord tapes.right).seq (pushWorkWord tapes.left)
   | .or => (guessWorkWord tapes.guess).seq (orCheck.seq (transferOrAnswer tapes))
 
+/-- Decoding a known gate answer and selecting its case prepend the same trace to each
+complete branch of the case. The case receives the full decoded tapes and stack. -/
+theorem decodeGateAnswer_dispatch_branches {Check : Type}
+    (tapes : GateVisitTapes k) (e : Fin 7 ↪ Fin k)
+    (orCheck : CountingAuxPDA k Bool Bool Check)
+    {cfg done : AuxPDA.Cfg k Bool Bool GateAnswerDecoderState input} {preTrace : List ℕ}
+    (hrun : (decodeGateAnswerAux e).runBranch cfg preTrace = some done) (hh : done.Halted)
+    {kind : GateKind Unit}
+    (hkind : gateVisitKind tapes done.tapes.inputSymbol done.tapes.workTapeSymbols
+      done.topSym = kind) (fuel : ℕ) :
+    let cases := gateVisitCase tapes orCheck
+    let selection := dispatch cases (gateVisitKind tapes)
+    let entry := Sequential.left selection cfg
+    let caseStart := Dispatch.start cases kind done
+    let machine := (decodeGateAnswerAux e).seq selection
+    machine.branches (preTrace.length + (fuel + 1)) entry =
+      ((cases kind).branches fuel caseStart).image (fun trace => preTrace ++ 0 :: trace) ∧
+      ((cases kind).HaltsWithin fuel caseStart →
+        machine.HaltsWithin (preTrace.length + (fuel + 1)) entry) := by
+  let decode := decodeGateAnswerAux e
+  let cases := gateVisitCase tapes orCheck
+  let selection := dispatch cases (gateVisitKind tapes)
+  have hdet (c : AuxPDA.Cfg k Bool Bool GateAnswerDecoderState input) :
+      (decode.actions c).length ≤ 1 :=
+    ofDeterministic_actions_length_le_one _ c
+  have hu (indices : List ℕ) (out : AuxPDA.Cfg k Bool Bool GateAnswerDecoderState input)
+      (hr : decode.runBranch cfg indices = some out) (ho : out.Halted) : indices = preTrace :=
+    runBranch_unique_of_actions_length_le_one decode hdet hr hrun ho hh
+  have hentry : Sequential.start selection done = Dispatch.entry (GateCaseState Check) done := rfl
+  have hk : Dispatch.selected (gateVisitKind tapes) done = kind := hkind
+  dsimp only
+  constructor
+  · change (decode.seq selection).branches _ _ = _
+    rw [Sequential.branches_of_unique_first decode selection hrun hh hu, hentry,
+      Dispatch.branches_entry, hk, Finset.image_image]
+    rfl
+  · intro hcase
+    have hclock := haltsWithin_of_runBranch_of_actions_length_le_one decode hdet hrun hh
+    apply Sequential.haltsWithin_left decode selection hclock
+    intro indices out hr ho
+    rw [hu indices out hr ho, hrun, Option.some.injEq] at hr
+    rw [← hr, hentry]
+    exact Dispatch.haltsWithin_entry cases (gateVisitKind tapes) done fuel (hk.symm ▸ hcase)
+
+/-- Leaves and AND cases have at most one transition occurrence at each configuration. -/
+private theorem gateVisitCase_actions_length_le_one {Check : Type} (tapes : GateVisitTapes k)
+    (orCheck : CountingAuxPDA k Bool Bool Check) (kind : GateKind Unit)
+    (hne : kind ≠ .or) (cfg : AuxPDA.Cfg k Bool Bool (GateCaseState Check kind) input) :
+    ((gateVisitCase tapes orCheck kind).actions cfg).length ≤ 1 := by
+  cases kind with
+  | leaf b => cases hs : cfg.tapes.state <;> simp [actions, hs, gateVisitCase, finishGateLeaf]
+  | or => exact (hne rfl).elim
+  | and children =>
+    cases children with
+    | unary _ => exact pushWorkWord_actions_length_le_one tapes.left cfg
+    | binary _ _ =>
+      exact seq_actions_length_le_one _ _ (pushWorkWord_actions_length_le_one tapes.right)
+        (pushWorkWord_actions_length_le_one tapes.left) cfg
+
+/-- A complete trace of the selected leaf or AND case gives the unique branch of the
+decoder and dispatcher, with the selector's occurrence inserted after the decoder. -/
+theorem decodeGateAnswer_dispatch_deterministic_runBranch {Check : Type}
+    (tapes : GateVisitTapes k) (e : Fin 7 ↪ Fin k)
+    (orCheck : CountingAuxPDA k Bool Bool Check)
+    {cfg done : AuxPDA.Cfg k Bool Bool GateAnswerDecoderState input} {preTrace : List ℕ}
+    (hrun : (decodeGateAnswerAux e).runBranch cfg preTrace = some done) (hh : done.Halted)
+    {kind : GateKind Unit}
+    (hkind : gateVisitKind tapes done.tapes.inputSymbol done.tapes.workTapeSymbols
+      done.topSym = kind) (hne : kind ≠ .or)
+    {suffix : List ℕ} {out : AuxPDA.Cfg k Bool Bool (GateCaseState Check kind) input}
+    (hcase : (gateVisitCase tapes orCheck kind).runBranch
+      (Dispatch.start (gateVisitCase tapes orCheck) kind done) suffix = some out)
+    (hout : out.Halted) :
+    let selection := dispatch (gateVisitCase tapes orCheck) (gateVisitKind tapes)
+    let machine := (decodeGateAnswerAux e).seq selection
+    let entry := Sequential.left selection cfg
+    let trace := preTrace ++ 0 :: suffix
+    machine.HaltsWithin trace.length entry ∧ machine.branches trace.length entry = {trace} ∧
+      machine.runBranch entry trace =
+        some (Sequential.right (Dispatch.embed (State := GateCaseState Check) kind out)) := by
+  let cases := gateVisitCase tapes orCheck
+  let selection := dispatch cases (gateVisitKind tapes)
+  have hd := gateVisitCase_actions_length_le_one (input := input) tapes orCheck kind hne
+  have hsingle := (cases kind).branches_eq_singleton_of_actions_length_le_one hd hcase hout
+    (le_refl suffix.length)
+  have hcaseClock := (cases kind).haltsWithin_of_runBranch_of_actions_length_le_one hd hcase hout
+  obtain ⟨hb, hclock⟩ := decodeGateAnswer_dispatch_branches tapes e orCheck hrun hh hkind
+    suffix.length
+  have hsel : Dispatch.selected (gateVisitKind tapes) done = kind := hkind
+  have hselection :
+      selection.runBranch (Sequential.start selection done) (0 :: suffix) =
+        some (Dispatch.embed (State := GateCaseState Check) kind out) := by
+    change selection.runBranch (Dispatch.entry (GateCaseState Check) done) (0 :: suffix) = _
+    rw [Dispatch.runBranch_entry, hsel]
+    exact congrArg (Option.map (Dispatch.embed kind)) hcase
+  change ((decodeGateAnswerAux e).seq selection).HaltsWithin (preTrace ++ 0 :: suffix).length
+    (Sequential.left selection cfg) ∧ _
+  rw [List.length_append, List.length_cons]
+  refine ⟨hclock hcaseClock, ?_, Sequential.runBranch_append _ _ hrun hh hselection⟩
+  rw [hb, hsingle, Finset.image_singleton]
+
 /-- For prepared child buffers on distinct tapes, the binary case pushes both gate frames
 in depth-first order and halts with the remaining pending frames intact. -/
 theorem gateVisitCase_binary_runBranch (tapes : GateVisitTapes k) {Check : Type}
@@ -846,6 +952,52 @@ theorem gateVisitCase_binary_runBranch (tapes : GateVisitTapes k) {Check : Type}
   have he : out.tapes.state = none := hh
   change (Sequential.right (First := Unit) out).tapes.state = none
   simp [Sequential.right, Cfg.mapState, he]
+
+/-- With decoded binary child words, dispatch has one complete trace and pushes the two
+children in left-to-right replay order. The clock covers the decoder, selector, and both
+stack transfers. -/
+theorem decodeGateAnswer_dispatch_binary_runBranch {Check : Type}
+    (tapes : GateVisitTapes k) (e : Fin 7 ↪ Fin k)
+    (orCheck : CountingAuxPDA k Bool Bool Check)
+    {cfg done : AuxPDA.Cfg k Bool Bool GateAnswerDecoderState input} {preTrace : List ℕ}
+    (hrun : (decodeGateAnswerAux e).runBranch cfg preTrace = some done) (hh : done.Halted)
+    (l r : Fin N) (pending : List (Fin N))
+    (hkind : gateVisitKind tapes done.tapes.inputSymbol done.tapes.workTapeSymbols
+      done.topSym = .and (.binary () ()))
+    (hstack : done.stack = pendingGateBits pending) (hdisjoint : tapes.left ≠ tapes.right)
+    (hleft : ∀ j ≤ N.size,
+      done.tapes.workTapes tapes.left (done.tapes.workTapePos tapes.left + (j : ℤ)) =
+        (Cslib.BitString.binaryWord N.size l.val).reverse[j]?)
+    (hright : ∀ j ≤ N.size,
+      done.tapes.workTapes tapes.right (done.tapes.workTapePos tapes.right + (j : ℤ)) =
+        (Cslib.BitString.binaryWord N.size r.val).reverse[j]?) :
+    let selection := dispatch (gateVisitCase tapes orCheck) (gateVisitKind tapes)
+    let entry := Sequential.left selection cfg
+    let machine := (decodeGateAnswerAux e).seq selection
+    let trace := preTrace ++ 0 :: (List.replicate (N.size + 1) 0 ++
+      List.replicate (N.size + 1) 0)
+    machine.HaltsWithin trace.length entry ∧ machine.branches trace.length entry = {trace} ∧
+      ∃ out, machine.runBranch entry trace = some out ∧ out.Halted ∧
+        out.stack = pendingGateBits (l :: r :: pending) := by
+  let kind : GateKind Unit := .and (.binary () ())
+  let cases := gateVisitCase tapes orCheck
+  let base : AuxPDA.Cfg k Bool Bool Unit input := ⟨done.tapes.withState (some ()), done.stack⟩
+  let suffix := List.replicate (N.size + 1) 0 ++ List.replicate (N.size + 1) 0
+  obtain ⟨out, hr, ho, hstack'⟩ :=
+    gateVisitCase_binary_runBranch tapes orCheck base l r pending rfl hstack hdisjoint hleft hright
+  have hstart : Sequential.left (pushWorkWord tapes.left) base =
+      Dispatch.start cases kind done := by
+    simp only [Sequential.left, Dispatch.start, base, cases, kind, gateVisitCase, Cfg.withState,
+      Cfg.mapState, seq_q₀, Option.elim_some, pushWorkWord]
+  change (cases kind).runBranch (Sequential.left (pushWorkWord tapes.left) base) suffix =
+    some out at hr
+  rw [hstart] at hr
+  obtain ⟨hclock, hbranch, htrace⟩ := decodeGateAnswer_dispatch_deterministic_runBranch
+    tapes e orCheck hrun hh hkind (by simp) hr ho
+  exact ⟨hclock, hbranch, _, htrace,
+    Option.map_eq_none_iff.mpr
+      ((Dispatch.embed_halted_iff (State := GateCaseState Check) kind out).mpr ho),
+    hstack'⟩
 
 open MultiTapeTM in
 /-- Control states for popping and rewinding a gate, inspecting it, and dispatching to its case. -/
