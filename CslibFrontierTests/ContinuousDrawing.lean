@@ -294,11 +294,13 @@ private theorem cut_support_im (cuts : drawing.DiskCuts) {z : ℂ} (hz : z ∈ c
     rw [lineMap_im, hc]
     simp only [drawing, Complex.natCast_im, sub_self, mul_zero, add_zero]
 
--- A single approximation preserves connections between distinct points above and below
--- the real-axis drawing, including its isolated declared vertex.
-example : ∃ P : twoEdges.PolygonalDrawing, P.IsEmbedding ∧
+-- The same approximation preserves paths above and below the real-axis drawing
+-- and leaves the isolated vertex alone in its quarter-radius disk.
+example : ∃ (cuts : drawing.DiskCuts) (P : twoEdges.PolygonalDrawing), P.IsEmbedding ∧
     JoinedIn P.supportᶜ Complex.I (3 + Complex.I) ∧
-    JoinedIn P.supportᶜ (-Complex.I) (3 - Complex.I) := by
+    JoinedIn P.supportᶜ (-Complex.I) (3 - Complex.I) ∧
+    ∀ z ∈ Metric.ball (drawing.vertex 3) (cuts.radius 3 / 4),
+      z ∈ P.support ↔ z = drawing.vertex 3 := by
   have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
   obtain ⟨cuts⟩ := drawing_embedding.exists_diskCuts hdecl
   let x : Bool → ℂ := fun b => if b then -Complex.I else Complex.I
@@ -308,6 +310,13 @@ example : ∃ P : twoEdges.PolygonalDrawing, P.IsEmbedding ∧
     have h := cut_support_im cuts ht
     rw [Path.segment_apply, lineMap_im] at h
     cases b <;> norm_num [x, y, Complex.add_im] at h
-  obtain ⟨P, hP, _, _, hjoin⟩ :=
+  obtain ⟨P, hP, _, _, hjoin, hlocal⟩ :=
     cuts.exists_polygonal_embedding_preserving_joins drawing_embedding hdecl x y hj
-  exact ⟨P, hP, hjoin false, hjoin true⟩
+  have hv : 3 ∈ twoEdges.vertices := by decide
+  have hno : ∀ d : twoEdges.Dart, d.vertex ≠ 3 := by decide
+  refine ⟨cuts, P, hP, hjoin false, hjoin true, fun z hz => (hlocal 3 hv z hz).trans ?_⟩
+  have hhalf : z ∈ Metric.closedBall (drawing.vertex 3) (cuts.radius 3 / 2) :=
+    Metric.closedBall_subset_closedBall (by linarith [cuts.radius_pos 3 hv])
+      (Metric.ball_subset_closedBall hz)
+  rw [cuts.mem_support_iff_in_halfDisk hdecl hv hhalf]
+  exact ⟨fun h => h.elim id (fun ⟨d, hd, _⟩ => (hno d hd).elim), Or.inl⟩

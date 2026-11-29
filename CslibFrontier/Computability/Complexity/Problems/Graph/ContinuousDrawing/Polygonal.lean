@@ -219,16 +219,43 @@ private theorem attach_simple {D : ContinuousDrawing G} (cuts : D.DiskCuts)
         (AffineMap.lineMap_apply_one _ _).symm)))
     exact Or.inr ⟨by rw [Route.AtEnd, hp, hs0]; rfl, ht1⟩
 
+private theorem attach_inner_subset_support {D : ContinuousDrawing G} (cuts : D.DiskCuts)
+    (p : Fin G.edges.length → Route)
+    (ends : ∀ e, (p e).start = cuts.innerContact (e, false) ∧
+      (p e).finish = cuts.innerContact (e, true)) (d : G.Dart) :
+    cuts.innerSegment d ⊆ (attach (D := D) p).support := by
+  intro z hz
+  rcases d with ⟨e, b⟩
+  refine mem_union_right _ (mem_iUnion.mpr ⟨e, ?_⟩)
+  change z ∈ (((p e).prepend (D.vertex (G.edgeEndpoint e false))).append
+    (D.vertex (G.edgeEndpoint e true))).support
+  rw [Route.support_append]
+  cases b
+  · change z ∈ segment ℝ (D.vertex (G.edgeEndpoint e false)) (cuts.innerContact (e, false)) at hz
+    rw [← (ends e).1, segment_eq_image_lineMap] at hz
+    obtain ⟨t, ht, he⟩ := hz
+    exact Or.inl (((p e).prepend _).mem_support_iff _ |>.mpr
+      ⟨0, t, ht, (Route.eval_prepend_zero _ _ _).trans he⟩)
+  · apply Or.inr
+    have hf : ((p e).prepend (D.vertex (G.edgeEndpoint e false))).finish =
+        cuts.innerContact (e, true) :=
+      (Route.endpoint_prepend _ _ true).trans (ends e).2
+    rw [hf, segment_symm]
+    exact hz
+
 open RotationSystem in
 /-- A continuous drawing with disjoint disk cuts has a polygonal embedding at the same
 vertex positions. Each outgoing germ is a positive multiple of its disk contact vector.
-A specified closed set disjoint from the support after the cuts remains disjoint. -/
+The supports agree inside the open quarter-radius vertex disks. A specified closed
+set disjoint from the support after the cuts remains disjoint. -/
 theorem DiskCuts.exists_polygonal_embedding {D : ContinuousDrawing G} (cuts : D.DiskCuts)
     (h : D.IsEmbedding) (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
     {K : Set ℂ} (hK : IsClosed K) (havoid : Disjoint cuts.support K) :
     ∃ P : PolygonalDrawing G, P.IsEmbedding ∧ P.vertex = D.vertex ∧
       (∀ d, P.germ d = (1 / 4 : ℝ) • (cuts.contact d - D.vertex d.vertex)) ∧
-      Disjoint P.support K := by
+      Disjoint P.support K ∧
+      ∀ v ∈ G.vertices, ∀ z ∈ Metric.ball (D.vertex v) (cuts.radius v / 4),
+        z ∈ P.support ↔ z ∈ cuts.support := by
   obtain ⟨p, ends, sep, avoid, radial, hclosed⟩ := cuts.exists_simple_middle_routes h hG hK havoid
   let P := attach (D := D) p
   have ep e := And.intro (ends e).2.1 (ends e).2.2
@@ -236,9 +263,11 @@ theorem DiskCuts.exists_polygonal_embedding {D : ContinuousDrawing G} (cuts : D.
       {t : ℝ} (ht : t ∈ Icc 0 1) {v : ℕ} (hv : v ∈ G.vertices)
       (he : (P.route e).eval i t = P.vertex v) :
       ∃ b, (P.route e).AtEnd i t b ∧ Dart.vertex (e, b) = v :=
-    attach_vertex_contacts cuts hG p ep avoid e i ht hv he
+    attach_vertex_contacts cuts hG p ep
+      (fun e v hv hm => Set.disjoint_left.mp (avoid e v hv) hm
+        (Metric.mem_ball_self (by linarith [cuts.radius_pos v hv]))) e i ht hv he
   refine ⟨P, ⟨h.vertices_injective, attach_simple cuts h hG p ep (fun e => (ends e).1) radial,
-    fun e i _ ht _ hv he => vertexContacts e i ht hv he, ?_⟩, rfl, ?_, ?_⟩
+    fun e i _ ht _ hv he => vertexContacts e i ht hv he, ?_⟩, rfl, ?_, ?_, ?_⟩
   · intro e f hne i j s t hs ht heq
     rcases eval_in_middle_or_radial cuts p ep e i hs with hm | ⟨b, hb⟩
     · rcases eval_in_middle_or_radial cuts p ep f j ht with hn | ⟨c, hc⟩
@@ -266,9 +295,27 @@ theorem DiskCuts.exists_polygonal_embedding {D : ContinuousDrawing G} (cuts : D.
     · exact Set.disjoint_left.mp (hclosed e) hm hzk
     · exact Set.disjoint_left.mp havoid
         (Or.inr (mem_iUnion.mpr ⟨(e, b), cuts.innerSegment_subset_radialSegment _ hb⟩)) hzk
+  · intro v hv z hz
+    have hp := cuts.radius_pos v hv
+    have hb : z ∈ Metric.closedBall (D.vertex v) (cuts.radius v / 2) :=
+      Metric.closedBall_subset_closedBall (by linarith) (Metric.ball_subset_closedBall hz)
+    constructor
+    · rintro (hvertex | hr)
+      · exact Or.inl (Or.inl hvertex)
+      obtain ⟨e, he⟩ := mem_iUnion.mp hr
+      obtain ⟨i, t, ht, rfl⟩ := ((P.route e).mem_support_iff _).mp he
+      rcases eval_in_middle_or_radial cuts p ep e i ht with hm | ⟨b, hr⟩
+      · exact (Set.disjoint_left.mp (avoid e v hv) hm hz).elim
+      · exact Or.inr (mem_iUnion.mpr ⟨(e, b), cuts.innerSegment_subset_radialSegment _ hr⟩)
+    · intro hmem
+      rcases (cuts.mem_support_iff_in_halfDisk hG hv hb).mp hmem with rfl | ⟨d, hd, hr⟩
+      · exact Or.inl ⟨v, hv, rfl⟩
+      · apply attach_inner_subset_support cuts p ep d
+        exact cuts.mem_innerSegment_of_mem_radialSegment d (vertex_mem hG d) hr (by
+          simpa only [hd] using hz)
 
 /-- One polygonal replacement preserves any finite family of connections in the
-complement of the support after the cuts. -/
+complement of the support after the cuts and agrees with that support near vertices. -/
 theorem DiskCuts.exists_polygonal_embedding_preserving_joins {D : ContinuousDrawing G}
     (cuts : D.DiskCuts) (h : D.IsEmbedding)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
@@ -276,7 +323,9 @@ theorem DiskCuts.exists_polygonal_embedding_preserving_joins {D : ContinuousDraw
     (hjoin : ∀ i, JoinedIn cuts.supportᶜ (x i) (y i)) :
     ∃ P : PolygonalDrawing G, P.IsEmbedding ∧ P.vertex = D.vertex ∧
       (∀ d, P.germ d = (1 / 4 : ℝ) • (cuts.contact d - D.vertex d.vertex)) ∧
-      ∀ i, JoinedIn P.supportᶜ (x i) (y i) := by
+      (∀ i, JoinedIn P.supportᶜ (x i) (y i)) ∧
+      ∀ v ∈ G.vertices, ∀ z ∈ Metric.ball (D.vertex v) (cuts.radius v / 4),
+        z ∈ P.support ↔ z ∈ cuts.support := by
   let K := ⋃ i, Set.range (hjoin i).somePath
   have hK : IsClosed K := isClosed_iUnion_of_finite fun i =>
     (isCompact_range (hjoin i).somePath.continuous).isClosed
@@ -285,9 +334,9 @@ theorem DiskCuts.exists_polygonal_embedding_preserving_joins {D : ContinuousDraw
     intro z hz hzk
     obtain ⟨i, t, rfl⟩ := mem_iUnion.mp hzk
     exact (hjoin i).somePath_mem t hz
-  obtain ⟨P, hP, hv, hg, hd⟩ := cuts.exists_polygonal_embedding h hG hK hav
-  exact ⟨P, hP, hv, hg, fun i => ⟨(hjoin i).somePath, fun t hpt =>
-    Set.disjoint_left.mp hd hpt (mem_iUnion.mpr ⟨i, mem_range_self t⟩)⟩⟩
+  obtain ⟨P, hP, hv, hg, hd, hlocal⟩ := cuts.exists_polygonal_embedding h hG hK hav
+  exact ⟨P, hP, hv, hg, (fun i => ⟨(hjoin i).somePath, fun t hpt =>
+    Set.disjoint_left.mp hd hpt (mem_iUnion.mpr ⟨i, mem_range_self t⟩)⟩), hlocal⟩
 
 end Cslib.Complexity.Graph.ContinuousDrawing
 

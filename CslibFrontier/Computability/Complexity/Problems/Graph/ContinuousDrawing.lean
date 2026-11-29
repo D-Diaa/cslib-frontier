@@ -454,6 +454,45 @@ portions by radial segments, and including all declared vertices. -/
     Set ℂ :=
   (D.vertex '' {v | v ∈ G.vertices} ∪ ⋃ e, cuts.trimmed e) ∪ ⋃ d, cuts.radialSegment d
 
+/-- Distance along a radial segment is the nonnegative segment parameter times
+the disk radius. -/
+theorem DiskCuts.dist_on_radial {D : ContinuousDrawing G} (cuts : D.DiskCuts) (d : G.Dart)
+    {t : ℝ} (ht : 0 ≤ t) :
+    dist (AffineMap.lineMap (D.vertex d.vertex) (cuts.contact d) t) (D.vertex d.vertex) =
+      t * cuts.radius d.vertex := by
+  rw [AffineMap.lineMap_apply_module', dist_eq_norm, add_sub_cancel_right, norm_smul,
+    Real.norm_of_nonneg ht, ← dist_eq_norm]
+  exact congrArg (t * ·) (Metric.mem_sphere.mp (cuts.contact_mem_sphere d))
+
+open RotationSystem in
+/-- Inside a half-radius vertex disk, the support after the cuts consists of
+the vertex itself and its incident radial segments. -/
+theorem DiskCuts.mem_support_iff_in_halfDisk {D : ContinuousDrawing G} (cuts : D.DiskCuts)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
+    {v : ℕ} (hv : v ∈ G.vertices) {z : ℂ}
+    (hz : z ∈ Metric.closedBall (D.vertex v) (cuts.radius v / 2)) :
+    z ∈ cuts.support ↔ z = D.vertex v ∨ ∃ d : G.Dart, d.vertex = v ∧ z ∈ cuts.radialSegment d := by
+  have hp := cuts.radius_pos v hv
+  have hzFull : z ∈ Metric.closedBall (D.vertex v) (cuts.radius v) :=
+    Metric.closedBall_subset_closedBall (by linarith) hz
+  have in_same_disk {w : ℕ} (hw : w ∈ G.vertices)
+      (hzw : z ∈ Metric.closedBall (D.vertex w) (cuts.radius w)) : w = v := by
+    by_contra hne
+    exact Set.disjoint_left.mp (cuts.disks_disjoint w hw v hv hne) hzw hzFull
+  refine ⟨?_, ?_⟩
+  · rintro ((hvertex | htrimmed) | hradial)
+    · obtain ⟨w, hw, rfl⟩ := hvertex
+      have he := in_same_disk hw (Metric.mem_closedBall_self (cuts.radius_pos w hw).le)
+      exact Or.inl (congrArg D.vertex he)
+    · obtain ⟨e, he⟩ := mem_iUnion.mp htrimmed
+      exact (Set.disjoint_left.mp (cuts.trimmed_disjoint_inner_disk hG e v hv) he hz).elim
+    · obtain ⟨d, hd⟩ := mem_iUnion.mp hradial
+      exact Or.inr ⟨d, in_same_disk (vertex_mem hG d)
+        (cuts.radialSegment_subset_disk d (vertex_mem hG d) hd), hd⟩
+  · rintro (rfl | ⟨d, _, hd⟩)
+    · exact Or.inl (Or.inl ⟨v, hv, rfl⟩)
+    · exact Or.inr (mem_iUnion.mpr ⟨d, hd⟩)
+
 /-- Sample the trimmed arcs on one sufficiently fine mesh. Their endpoints are the
 prescribed contacts, their supports are disjoint, and each support avoids the half-radius
 vertex disks, the radial segments belonging to other edges, and a specified closed
