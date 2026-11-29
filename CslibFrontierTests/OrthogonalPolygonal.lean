@@ -7,7 +7,7 @@ Authors: Erik Demaine
 module
 
 public import CslibFrontier.Computability.Complexity.Problems.Graph.OrthogonalDrawing.Polygonal
-import CslibFrontier.Foundations.Geometry.Orthogonal.GridCover
+import CslibFrontier.Foundations.Geometry.Orthogonal.GridCycle
 
 /-!
 A genuine one-edge integer drawing supplies the polygonal embedding contract, including
@@ -81,6 +81,30 @@ example : cellSide (0, 0) 1 ∉ gridBoundaryEdges adjacentCells ∧
   refine ⟨?_, exists_cycle_mem_edges_gridBoundary hout⟩
   rw [cellSide_mem_gridBoundaryEdges_iff]
   decide
+
+-- The cycle of two adjacent cells remains simple and keeps the selected side
+-- after changing the origin and scale.
+example :
+    let g : SquareGrid := ⟨1, 2, by norm_num⟩
+    ∃ p : Cslib.Polygonal.Route, p.IsSimple ∧ p.start = p.finish ∧
+      g.sideSupport (cellSide (0, 0) 0) ⊆ p.support ∧
+      p.support ⊆ g.boundarySupport adjacentCells := by
+  let g : SquareGrid := ⟨1, 2, by norm_num⟩
+  have hout : cellSide (0, 0) 0 ∈ gridBoundaryEdges adjacentCells := by
+    rw [cellSide_mem_gridBoundaryEdges_iff]
+    decide
+  obtain ⟨v, w, hw, he⟩ := exists_cycle_mem_edges_gridBoundary hout
+  have hlen : 0 < w.length := by have := hw.three_le_length; omega
+  refine ⟨g.walkRoute w, g.isSimple_walkRoute_of_isCycle hw, g.start_eq_finish_walkRoute w,
+    ?_, ?_⟩
+  · rw [g.support_walkRoute hlen]
+    exact fun z hz => Set.mem_iUnion.mpr ⟨_, Set.mem_iUnion.mpr ⟨he, hz⟩⟩
+  · rw [g.support_walkRoute hlen]
+    intro z hz
+    obtain ⟨e, hz⟩ := Set.mem_iUnion.mp hz
+    obtain ⟨hmem, hside⟩ := Set.mem_iUnion.mp hz
+    have hmarked := edgeSet_gridBoundary adjacentCells ▸ w.edges_subset_edgeSet hmem
+    exact Set.mem_iUnion.mpr ⟨e, Set.mem_iUnion.mpr ⟨hmarked, hside⟩⟩
 
 private def unitGrid : SquareGrid := ⟨0, 1, zero_lt_one⟩
 

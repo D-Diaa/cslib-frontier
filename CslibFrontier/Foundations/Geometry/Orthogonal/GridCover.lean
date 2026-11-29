@@ -196,7 +196,7 @@ theorem existsUnique_mem_frontier_of_segment (g : SquareGrid) (c : Point) {v a :
   exact congrArg p (Subtype.ext hseq)
 
 /-- The geometric segment of the unoriented lattice edge. -/
-noncomputable def sideSupport (g : SquareGrid) : Sym2 Point → Set ℂ :=
+@[expose] noncomputable def sideSupport (g : SquareGrid) : Sym2 Point → Set ℂ :=
   Sym2.lift ⟨fun a b => _root_.segment ℝ (g.point a) (g.point b),
     fun a b => segment_symm ℝ (g.point a) (g.point b)⟩
 
