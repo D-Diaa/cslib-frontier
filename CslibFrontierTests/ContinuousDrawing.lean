@@ -496,10 +496,14 @@ example : ∃ cuts : loopDrawing.DiskCuts, ∀ e,
   obtain ⟨H, hH⟩ := hs e
   exact ⟨H, fun st => ⟨fun he => hH st (Or.inl he), fun he => hH st (Or.inr he)⟩⟩
 
--- Straightening the cut middle of the loop avoids both its center and an exterior point.
+-- The full radial loop can be straightened while avoiding its center and an exterior point.
 example : ∃ (cuts : loopDrawing.DiskCuts) (e : Fin oneLoop.edges.length) (q : Route)
     (hs : q.start = cuts.innerContact (e, false)) (hf : q.finish = cuts.innerContact (e, true)),
-    q.IsSimple ∧ ∃ H : (cuts.middlePath e).Homotopy (q.toPath.cast hs.symm hf.symm),
+    q.IsSimple ∧ ∃ H : (cuts.routeWithRadialEnds e).Homotopy
+      (((Path.segment (loopDrawing.vertex (oneLoop.edgeEndpoint e false))
+        (cuts.innerContact (e, false))).trans (q.toPath.cast hs.symm hf.symm)).trans
+        (Path.segment (cuts.innerContact (e, true))
+          (loopDrawing.vertex (oneLoop.edgeEndpoint e true)))),
       ∀ st, H st ≠ 0 ∧ H st ≠ 2 := by
   let K : Set ℂ := {0, 2}
   have hK : IsClosed K := ((Set.finite_singleton (2 : ℂ)).insert 0).isClosed
@@ -511,8 +515,15 @@ example : ∃ (cuts : loopDrawing.DiskCuts) (e : Fin oneLoop.edges.length) (q : 
       Set.disjoint_left.mp hc (cuts.range_middlePath_subset_support e hz) hk)
   let e : Fin oneLoop.edges.length := ⟨0, by decide⟩
   obtain ⟨H, hH⟩ := hhom e
-  exact ⟨cuts, e, q e, (hends e).2.1, (hends e).2.2, (hends e).1, H,
-    fun st => ⟨fun he => hH st (Or.inl he), fun he => hH st (Or.inr he)⟩⟩
+  have hroute : range (cuts.routeWithRadialEnds e) ⊆ Kᶜ := by
+    intro z hz hk
+    apply Set.disjoint_left.mp hc _ hk
+    rw [← cuts.toContinuousDrawing_support]
+    exact Or.inr (mem_iUnion.mpr ⟨e,
+      ((cuts.routeWithRadialEnds e).image_extend_of_subset Subset.rfl).symm ▸ hz⟩)
+  obtain ⟨J, hJ⟩ := cuts.exists_routeHomotopy_of_middle e H hroute hH
+  exact ⟨cuts, e, q e, (hends e).2.1, (hends e).2.2, (hends e).1, J,
+    fun st => ⟨fun he => hJ st (Or.inl he), fun he => hJ st (Or.inr he)⟩⟩
 
 -- Cutting a continuous loop leaves a simple middle path whose complement is path connected.
 example : ∃ (cuts : loopDrawing.DiskCuts) (e : Fin oneLoop.edges.length),

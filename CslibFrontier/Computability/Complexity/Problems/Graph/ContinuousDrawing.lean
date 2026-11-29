@@ -357,7 +357,7 @@ private theorem DiskCuts.trimmedTimes_subset {D : ContinuousDrawing G} (cuts : D
   fun _ ht => ⟨(cuts.start_mem e).1.trans_le ht.1, ht.2.trans_lt (cuts.finish_mem e).2⟩
 
 /-- Traverse the trimmed arc from its first boundary contact to its second. -/
-noncomputable def DiskCuts.trimmedPath {D : ContinuousDrawing G} (cuts : D.DiskCuts)
+@[expose] noncomputable def DiskCuts.trimmedPath {D : ContinuousDrawing G} (cuts : D.DiskCuts)
     (e : Fin G.edges.length) : Path (cuts.contact (e, false)) (cuts.contact (e, true)) :=
   Path.ofLine (f := fun t =>
     (D.route e).extend (AffineMap.lineMap (cuts.start e) (cuts.finish e) t))

@@ -225,7 +225,7 @@ private theorem trans_injective_of_contact {X : Type*} [TopologicalSpace X] {x y
 
 /-- The continuous middle path between the protected inner contacts, with the outer
 parts of both radial segments attached. -/
-noncomputable def DiskCuts.middlePath (cuts : D.DiskCuts) (e : Fin G.edges.length) :
+@[expose] noncomputable def DiskCuts.middlePath (cuts : D.DiskCuts) (e : Fin G.edges.length) :
     Path (cuts.innerContact (e, false)) (cuts.innerContact (e, true)) :=
   ((Path.segment (cuts.innerContact (e, false)) (cuts.contact (e, false))).trans
     (cuts.trimmedPath e)).trans

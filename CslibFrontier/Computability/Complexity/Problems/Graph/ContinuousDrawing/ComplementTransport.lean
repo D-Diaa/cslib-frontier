@@ -198,23 +198,31 @@ theorem DiskCuts.toContinuousDrawing_support {D : ContinuousDrawing G} (cuts : D
   congr 1
   exact iUnion_congr fun e => (cuts.routeWithRadialEnds e).image_extend_of_subset Subset.rfl
 
-/-- The homotopy assembled from the radial edge homotopies starts at inclusion
-and ends at a homeomorphism onto the cut support. Its evaluation agrees with the
+/-- The homotopy assembled from endpoint-fixed edge homotopies starts at inclusion
+and ends at a homeomorphism onto the target embedding’s support. Its evaluation agrees with the
 given edge homotopies and fixes all declared vertices throughout. -/
-theorem DiskCuts.exists_supportHomotopy_homeomorph {D : ContinuousDrawing G} (cuts : D.DiskCuts)
+theorem IsEmbedding.exists_supportHomotopy_homeomorph {D : ContinuousDrawing G}
     (h : D.IsEmbedding) (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
-    (H : ∀ e, (D.route e).Homotopy (cuts.routeWithRadialEnds e)) :
-    ∃ (F : C(unitInterval × ↥D.support, ℂ)) (E : ↥D.support ≃ₜ ↥cuts.support),
+    {q : ∀ e : Fin G.edges.length,
+      Path (D.vertex (G.edgeEndpoint e false)) (D.vertex (G.edgeEndpoint e true))}
+    (hq : (⟨D.vertex, q⟩ : ContinuousDrawing G).IsEmbedding)
+    (H : ∀ e, (D.route e).Homotopy (q e)) :
+    let Q : ContinuousDrawing G := ⟨D.vertex, q⟩
+    ∃ (F : C(unitInterval × ↥D.support, ℂ)) (E : ↥D.support ≃ₜ ↥Q.support),
       (∀ z : ↥D.support, F (0, z) = z) ∧ (∀ z : ↥D.support, F (1, z) = (E z).val) ∧
       (∀ s, range (F.curry s) = D.vertex '' {v | v ∈ G.vertices} ∪ ⋃ e, range ((H e).eval s)) ∧
       (∀ s v (hv : v ∈ G.vertices), F (s, ⟨D.vertex v, Or.inl ⟨v, hv, rfl⟩⟩) = D.vertex v) ∧
       ∀ s e (t : unitInterval) (ht : D.route e t ∈ D.support),
         F (s, ⟨D.route e t, ht⟩) = H e (s, t) := by
   obtain ⟨F, h0, hF, hv, he⟩ := h.exists_supportHomotopy hG H
-  let Q := cuts.toContinuousDrawing
+  let Q : ContinuousDrawing G := ⟨D.vertex, q⟩
   have hQ : range (F.curry 1) = Q.support := by
-    rw [hF 1, cuts.toContinuousDrawing_support, cuts.support_eq_union_routes]
+    rw [hF 1]
     simp only [Path.Homotopy.eval_one]
+    change (D.vertex '' {v | v ∈ G.vertices} ∪ ⋃ e, range (q e)) =
+      D.vertex '' {v | v ∈ G.vertices} ∪ ⋃ e, (q e).extend '' unitInterval
+    congr 1
+    exact iUnion_congr fun e => ((q e).image_extend_of_subset Subset.rfl).symm
   let f (z : ↥D.support) : ↥Q.support := ⟨F (1, z), hQ ▸ mem_range_self z⟩
   have hf : Continuous f := (F.curry 1).continuous.subtype_mk _
   have hsurj : Function.Surjective f := by
@@ -223,7 +231,7 @@ theorem DiskCuts.exists_supportHomotopy_homeomorph {D : ContinuousDrawing G} (cu
     obtain ⟨w, hw⟩ := hz
     exact ⟨w, Subtype.ext hw⟩
   obtain ⟨R, _, _, hv', he'⟩ :=
-    (cuts.toContinuousDrawing_isEmbedding h hG).exists_supportHomotopy hG (fun e => (H e).symm)
+    hq.exists_supportHomotopy hG (fun e => (H e).symm)
   have hleft (z : ↥D.support) : R (1, f z) = z.val := by
     obtain ⟨z, hz⟩ := z
     rcases hz with hvertex | hroute
@@ -254,8 +262,23 @@ theorem DiskCuts.exists_supportHomotopy_homeomorph {D : ContinuousDrawing G} (cu
     Subtype.ext ((hleft a).symm.trans ((congrArg (fun z => R (1, z)) hab).trans (hleft b)))
   have : CompactSpace ↥D.support := isCompact_iff_compactSpace.mp D.isCompact_support
   have hhome : IsHomeomorph f := isHomeomorph_iff_continuous_bijective.mpr ⟨hf, hinj, hsurj⟩
-  let E := (hhome.homeomorph f).trans (Homeomorph.setCongr cuts.toContinuousDrawing_support)
-  exact ⟨F, E, h0, fun _ => rfl, hF, hv, he⟩
+  exact ⟨F, hhome.homeomorph f, h0, fun _ => rfl, hF, hv, he⟩
+
+/-- The homotopy assembled from the radial edge homotopies starts at inclusion
+and ends at a homeomorphism onto the cut support. Its evaluation agrees with the
+given edge homotopies and fixes all declared vertices throughout. -/
+theorem DiskCuts.exists_supportHomotopy_homeomorph {D : ContinuousDrawing G} (cuts : D.DiskCuts)
+    (h : D.IsEmbedding) (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
+    (H : ∀ e, (D.route e).Homotopy (cuts.routeWithRadialEnds e)) :
+    ∃ (F : C(unitInterval × ↥D.support, ℂ)) (E : ↥D.support ≃ₜ ↥cuts.support),
+      (∀ z : ↥D.support, F (0, z) = z) ∧ (∀ z : ↥D.support, F (1, z) = (E z).val) ∧
+      (∀ s, range (F.curry s) = D.vertex '' {v | v ∈ G.vertices} ∪ ⋃ e, range ((H e).eval s)) ∧
+      (∀ s v (hv : v ∈ G.vertices), F (s, ⟨D.vertex v, Or.inl ⟨v, hv, rfl⟩⟩) = D.vertex v) ∧
+      ∀ s e (t : unitInterval) (ht : D.route e t ∈ D.support),
+        F (s, ⟨D.route e t, ht⟩) = H e (s, t) := by
+  obtain ⟨F, E, h0, h1, hF, hv, he⟩ :=
+    h.exists_supportHomotopy_homeomorph hG (cuts.toContinuousDrawing_isEmbedding h hG) H
+  exact ⟨F, E.trans (Homeomorph.setCongr cuts.toContinuousDrawing_support), h0, h1, hF, hv, he⟩
 
 /-- Choose radial cuts and a support homotopy that moves points only within
 one of the prescribed convex vertex neighborhoods. -/
@@ -299,23 +322,35 @@ theorem IsEmbedding.exists_diskCuts_with_local_supportHomotopy {D : ContinuousDr
       exact hfinish e t ⟨hr.le, ht.2⟩
     exact Or.inl (hmid e s u ⟨le_of_not_gt hl, le_of_not_gt hr⟩)
 
-private theorem IsEmbedding.exists_supportHomotopy_to_diskCuts {D : ContinuousDrawing G}
+/-- When edge homotopies and the declared vertices avoid a set, all joins and
+separations between points of that set are preserved by the target embedding. -/
+theorem IsEmbedding.preserves_joins_of_routeHomotopy {D : ContinuousDrawing G}
     (h : D.IsEmbedding) (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
-    {K : Set ℂ} (hK : IsClosed K) (havoid : Disjoint D.support K) :
-    ∃ (cuts : D.DiskCuts) (F : C(unitInterval × ↥D.support, ℂ)) (E : ↥D.support ≃ₜ ↥cuts.support),
-      (∀ z : ↥D.support, F (0, z) = z) ∧ (∀ z : ↥D.support, F (1, z) = (E z).val) ∧
-      ∀ st, F st ∉ K := by
-  obtain ⟨cuts, hs⟩ := h.exists_diskCuts_homotopic_avoiding hG hK havoid
-  choose H hH using hs
-  obtain ⟨F, E, h0, h1, hF, _, _⟩ := cuts.exists_supportHomotopy_homeomorph h hG H
-  refine ⟨cuts, F, E, h0, h1, ?_⟩
-  rintro ⟨s, z⟩ hz
-  have hmem : F (s, z) ∈ range (F.curry s) := mem_range_self z
-  rw [hF s] at hmem
-  rcases hmem with hv | he
-  · exact Set.disjoint_left.mp havoid (Or.inl hv) hz
-  · obtain ⟨e, t, ht⟩ := mem_iUnion.mp he
-    exact hH e (s, t) (ht.symm ▸ hz)
+    {q : ∀ e : Fin G.edges.length,
+      Path (D.vertex (G.edgeEndpoint e false)) (D.vertex (G.edgeEndpoint e true))}
+    (hq : (⟨D.vertex, q⟩ : ContinuousDrawing G).IsEmbedding)
+    (H : ∀ e, (D.route e).Homotopy (q e)) {K : Set ℂ}
+    (hvertices : ∀ v ∈ G.vertices, D.vertex v ∉ K) (havoid : ∀ e st, H e st ∉ K) :
+    let Q : ContinuousDrawing G := ⟨D.vertex, q⟩
+    Disjoint Q.support K ∧
+      ∀ x ∈ K, ∀ y ∈ K, JoinedIn Q.supportᶜ x y ↔ JoinedIn D.supportᶜ x y := by
+  intro Q
+  obtain ⟨F, E, h0, h1, hF, _, _⟩ := h.exists_supportHomotopy_homeomorph hG hq H
+  have havoids {x : ℂ} (hx : x ∈ K) (p : unitInterval × ↥D.support) : F p ≠ x := by
+    intro he
+    rcases p with ⟨s, z⟩
+    have hmem : F (s, z) ∈ range (F.curry s) := mem_range_self z
+    rw [hF s] at hmem
+    rcases hmem with ⟨v, hv, hval⟩ | hmem
+    · exact hvertices v hv ((hval.trans he).symm ▸ hx)
+    · obtain ⟨e, t, ht⟩ := mem_iUnion.mp hmem
+      exact havoid e (s, t) ((ht.trans he).symm ▸ hx)
+  refine ⟨Set.disjoint_left.mpr ?_, fun x hx y hy => ?_⟩
+  · intro z hz hzK
+    exact havoids hzK (1, E.symm ⟨z, hz⟩)
+      ((h1 _).trans (congrArg Subtype.val (E.apply_symm_apply ⟨z, hz⟩)))
+  · exact (Cslib.joinedIn_compl_iff_of_homotopy_homeomorph D.isCompact_support
+      Q.isCompact_support E F h0 h1 (havoids hx) (havoids hy)).symm
 
 /-- For a closed set disjoint from the original support, one choice of cuts
 preserves all complement connections between points of the closed set. -/
@@ -324,15 +359,15 @@ theorem IsEmbedding.exists_diskCuts_preserving_joins_on_closed {D : ContinuousDr
     {K : Set ℂ} (hK : IsClosed K) (havoid : Disjoint D.support K) :
     ∃ cuts : D.DiskCuts, Disjoint cuts.support K ∧
       ∀ x ∈ K, ∀ y ∈ K, JoinedIn cuts.supportᶜ x y ↔ JoinedIn D.supportᶜ x y := by
-  obtain ⟨cuts, F, E, h0, h1, hF⟩ := h.exists_supportHomotopy_to_diskCuts hG hK havoid
-  have havoids {x : ℂ} (hx : x ∈ K) (p : unitInterval × ↥D.support) :
-      F p ≠ x := fun he => hF p (he.symm ▸ hx)
-  refine ⟨cuts, Set.disjoint_left.mpr ?_, fun x hx y hy => ?_⟩
-  · intro z hz hzK
-    exact havoids hzK (1, E.symm ⟨z, hz⟩)
-      ((h1 _).trans (congrArg Subtype.val (E.apply_symm_apply ⟨z, hz⟩)))
-  · exact (Cslib.joinedIn_compl_iff_of_homotopy_homeomorph D.isCompact_support
-      cuts.isCompact_support E F h0 h1 (havoids hx) (havoids hy)).symm
+  obtain ⟨cuts, hs⟩ := h.exists_diskCuts_homotopic_avoiding hG hK havoid
+  choose H hH using hs
+  refine ⟨cuts, ?_⟩
+  have hh := h.preserves_joins_of_routeHomotopy hG (cuts.toContinuousDrawing_isEmbedding h hG) H
+    (fun v hv => Set.disjoint_left.mp havoid (Or.inl ⟨v, hv, rfl⟩)) hH
+  change Disjoint cuts.toContinuousDrawing.support K ∧
+    ∀ x ∈ K, ∀ y ∈ K,
+      JoinedIn cuts.toContinuousDrawing.supportᶜ x y ↔ JoinedIn D.supportᶜ x y at hh
+  rwa [cuts.toContinuousDrawing_support] at hh
 
 /-- A simultaneous choice of vertex disks preserves all complement connections and
 separations among any finite family of points outside the original drawing. -/
