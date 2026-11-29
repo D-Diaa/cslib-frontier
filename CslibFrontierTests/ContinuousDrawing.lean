@@ -440,6 +440,37 @@ example :
     cuts.exists_middlePath_boundary_cycle loopDrawing_embedding hdecl ⟨0, by decide⟩
   exact ⟨cuts, p, hsimple, hclosed, fun side => (hcross side).2⟩
 
+-- A complementary arc joins points on opposite sides of the two outward tails
+-- of a loop, arbitrarily close to the two crossings.
+example :
+    let e : Fin oneLoop.edges.length := ⟨0, by decide⟩
+    ∃ (cuts : loopDrawing.DiskCuts) (B : cuts.MiddleBoundary e),
+      ∀ r > 0, ∃ x y : ℂ,
+        x ∈ Metric.ball (B.route.eval (B.index false) (B.boundaryTime false)) r ∧
+        y ∈ Metric.ball (B.route.eval (B.index true) (B.boundaryTime true)) r ∧
+        let raySide (side : Bool) (w : ℂ) :=
+          ((w - 1) / (cuts.innerContact (e, side) - 1)).im
+        raySide false x * raySide true y < 0 ∧ JoinedIn cuts.supportᶜ x y := by
+  let e : Fin oneLoop.edges.length := ⟨0, by decide⟩
+  have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
+  obtain ⟨cuts⟩ := loopDrawing_embedding.exists_diskCuts hdecl
+  obtain ⟨B⟩ := cuts.exists_middleBoundary loopDrawing_embedding hdecl e
+  obtain ⟨hA, _, _, hcover⟩ := B.arcs
+  obtain ⟨early, sign, hsign, hports⟩ := B.arcs_approach_tail_sides
+  refine ⟨cuts, B, fun r hr => ?_⟩
+  obtain ⟨x, hx, hxs⟩ := (hports false r hr).1
+  obtain ⟨y, hy, hys⟩ := (hports true r hr).1
+  refine ⟨x, y, hx.2, hy.2, ?_, (hA.joinedIn _ hx.1 _ hy.1).mono ?_⟩
+  · cases early <;> rcases hsign with hsg | hsg <;>
+      simp only [hsg, Bool.false_eq_true, Bool.true_eq_false, ↓reduceIte, mul_one,
+        mul_neg_one, neg_neg, neg_pos] at hxs hys
+    · exact mul_neg_of_pos_of_neg hxs hys
+    · exact mul_neg_of_neg_of_pos hxs hys
+    · exact mul_neg_of_neg_of_pos hxs hys
+    · exact mul_neg_of_pos_of_neg hxs hys
+  · intro w hw
+    exact (show w ∈ B.route.support \ cuts.support from hcover ▸ Or.inl hw).2
+
 -- The corner at the shared vertex of the two edges has both boundary sides.
 example :
     let a : twoEdges.Dart := (⟨0, by decide⟩, true)
