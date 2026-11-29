@@ -230,25 +230,48 @@ theorem decodeReplayChoice_inSpace {α : Type} {enc : α ↪ List Bool} {budget 
       simp [decodeReplayChoice, hw, hv]
   · simp [decodeReplayChoice, hw]
 
+/-- Decode the guessed word and retain its gate ID exactly when it is an OR child. -/
+def replayOrChild (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild]
+    (parent : Fin N) (bits : List Bool) : Option (Fin N) := do
+  let child ← decodeReplayChoice N bits
+  if C.orChild parent child then some child else none
+
+/-- A successful guess encodes the chosen child and follows a circuit edge. -/
+theorem replayOrChild_eq_some_iff (C : LayeredSemiUnboundedCircuit (Fin N))
+    [DecidableRel C.orChild] (parent child : Fin N) (bits : List Bool) :
+    C.replayOrChild parent bits = some child ↔
+      decodeReplayChoice N bits = some child ∧ C.orChild parent child := by
+  cases h : decodeReplayChoice N bits with
+  | none => simp [replayOrChild, h]
+  | some g =>
+    by_cases he : C.orChild parent g <;> simp [replayOrChild, h, he] <;> aesop
+
 /-- Validate an OR choice and reverse its fixed-width word for the stack push. -/
 def replayOrFrame (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild]
-    (parent : Fin N) (bits : List Bool) : Option (List Bool) := do
-  let child ← decodeReplayChoice N bits
-  if C.orChild parent child then some bits.reverse else none
+    (parent : Fin N) (bits : List Bool) : Option (List Bool) :=
+  (C.replayOrChild parent bits).map (fun _ => bits.reverse)
 
-/-- A successful query identifies the chosen edge and returns the canonical frame of its child. -/
+/-- The buffered answer contains the canonical reversed word of the chosen child. -/
+theorem replayOrFrame_eq_map_child (C : LayeredSemiUnboundedCircuit (Fin N))
+    [DecidableRel C.orChild] (parent : Fin N) (bits : List Bool) :
+    C.replayOrFrame parent bits = (C.replayOrChild parent bits).map (fun child =>
+      (Cslib.BitString.binaryWord N.size child.val).reverse) := by
+  cases h : C.replayOrChild parent bits with
+  | none => simp [replayOrFrame, h]
+  | some child =>
+    have hc := ((C.replayOrChild_eq_some_iff parent child bits).mp h).1
+    simp only [replayOrFrame, h, Option.map_some, Option.some.injEq]
+    exact congrArg List.reverse ((decodeReplayChoice_eq_some_iff _ _).mp hc)
+
+/-- A successful buffered answer identifies the chosen edge and its canonical push word. -/
 theorem replayOrFrame_eq_some_iff (C : LayeredSemiUnboundedCircuit (Fin N))
     [DecidableRel C.orChild] (parent : Fin N) (bits frame : List Bool) :
     C.replayOrFrame parent bits = some frame ↔ ∃ child,
       decodeReplayChoice N bits = some child ∧ C.orChild parent child ∧
         frame = (Cslib.BitString.binaryWord N.size child.val).reverse := by
-  cases h : decodeReplayChoice N bits with
-  | none => simp [replayOrFrame, h]
-  | some child =>
-    have hword := (decodeReplayChoice_eq_some_iff bits child).mp h
-    by_cases he : C.orChild parent child
-    · simp [replayOrFrame, h, he, congrArg List.reverse hword, eq_comm]
-    · simp [replayOrFrame, h, he]
+  rw [C.replayOrFrame_eq_map_child, Option.map_eq_some_iff]
+  simp only [C.replayOrChild_eq_some_iff, and_assoc]
+  exact exists_congr (fun _ => and_congr_right (fun _ => and_congr_right (fun _ => eq_comm)))
 
 open AuxPDA AuxPDACompiler MultiTapeTM MultiTapeTM.ComputableInSpace in
 /-- Check a guessed OR-child word against the compiled circuit and prepare its reversed
@@ -290,14 +313,13 @@ theorem compileAuxPDA_replayOrFrame_inSpace {α ρ : Type} {encA : α ↪ List B
     (budget_ite hedge (budget_optionSome hframe) (budget_const none))
     (budget_const none)).of_enc_eq fun p => congrArg (encOption encBits) ?_
   cases h : checked p with
-  | none => simp [replayOrFrame, checked, h, count]
+  | none => simp [replayOrFrame, replayOrChild, checked, h, count]
   | some g =>
     have hc : child p = g := by simp [child, h]
     simp only [checked, count] at h
-    simp only [replayOrFrame, h, Option.isSome_some, ite_true]
     rw [hc]
     by_cases he : (compileAuxPDA M eStack eState (encA p.2) (s p) (t p)).orChild (parent p) g <;>
-      simp [he]
+      simp [replayOrFrame, replayOrChild, h, he]
 
 /-- Check the raw parent and child words supplied by the native OR case. A malformed parent
 is rejected before testing the chosen edge. -/
@@ -1036,6 +1058,164 @@ theorem gateVisitCase_or_packed_runBranch {Q : Type} (tm : MultiTapeTM k Bool Q)
   rw [Sequential.runBranch_suffix _ continuation hg rfl, Option.map_eq_some_iff] at hr
   obtain ⟨tailOut, hr, rfl⟩ := hr
   exact hu js tailOut (hstart ▸ hr) (Option.map_eq_none_iff.mp ht)
+
+open MultiTapeTM MultiTapeCTM.GuessMachine in
+/-- Lift a uniform clock for the buffered OR-child query to the full native gate visit.
+Every fixed-width word has one complete continuation, with the decoded OR child pushed
+on success and the pending stack preserved on failure. The clock adds the costs of
+guessing, rewinding, packing, framing and transferring the answer. Every completed
+trace starts with the occurrence trace of one fixed-width word. -/
+theorem gateVisitCase_or_of_prefixQuery {Q : Type} (tm : MultiTapeTM (k + 1) Bool Q)
+    (layout : Fin (k + 1 + 1) ↪ Fin N) (e : Fin 4 ↪ Fin N) (tapes : GateVisitTapes N)
+    (hshared : e 0 = layout (Fin.last (k + 1)))
+    (hsep : ∀ i : Fin (k + 1), layout i.castSucc ∉ Set.range e)
+    (hguess : tapes.guess = e 3) (hleft : tapes.left = layout (Fin.last k).castSucc)
+    (hstatus : tapes.left ≠ tapes.status) {count : ℕ}
+    (C : LayeredSemiUnboundedCircuit (Fin count)) [DecidableRel C.orChild]
+    (parent : Fin count) (pending : List (Fin count))
+    (otherTapes : Fin N → ℤ → Option Bool) (otherHeads : Fin N → ℤ)
+    (hblank : ∀ i : Fin (k + 1), otherTapes (layout i.castSucc) = fun _ => none)
+    (hhead : ∀ i : Fin (k + 1), otherHeads (layout i.castSucc) = 0)
+    (queryClock : ℕ)
+    (hquery : ∀ guess : List Bool, guess.length = count.size →
+      let parentWord := Cslib.BitString.binaryWord count.size parent.val
+      let pre := frame (encPair encBits encBits (parentWord, guess))
+      let ready := packedPrefixQueryReady (input := input) e parentWord guess otherTapes otherHeads
+      let init := InputPrefix.config pre (tm.initCfg (pre ++ input))
+      let answer := encOption encBits (C.replayOrFrame parent guess)
+      let done := InputPrefix.config pre (wordsCfg (pre ++ input) (none : Option Q)
+        (Function.update (fun _ => []) (Fin.last k) answer) [])
+      ∃ indices, indices.length ≤ queryClock ∧
+        (prefixQuery tm layout).runBranch
+          ⟨embed layout init ready.workTapes ready.workTapePos, pendingGateBits pending⟩
+          indices = some ⟨embed layout done ready.workTapes ready.workTapePos,
+            pendingGateBits pending⟩) :
+    let parentWord := Cslib.BitString.binaryWord count.size parent.val
+    let marks := List.replicate count.size false
+    let data := FreezeInput.atPos (input := input) 0
+      (tapesCfg [] ![[], parentWord, [], marks] ![1, 0, 0, 0] ![1, 0, 0, 0] [])
+    let start : AuxPDA.Cfg N Bool Bool Unit input :=
+      ⟨(embed e data otherTapes otherHeads).withState (some ()), pendingGateBits pending⟩
+    let check := packedOrCheck tm layout e
+    let machine := gateVisitCase tapes check .or
+    let entry := Sequential.left (check.seq (transferOrAnswer tapes)) start
+    machine.HaltsWithin (31 * count.size + 47 + queryClock) entry ∧
+      (∀ guess : List Bool, guess.length = count.size →
+        let child := C.replayOrChild parent guess
+        ∃ tail out, machine.runBranch entry (trace guess ++ tail) = some out ∧ out.Halted ∧
+          out.stack = pendingGateBits (child.toList ++ pending) ∧
+          out.tapes.workTapeSymbols tapes.status = some child.isSome ∧
+          ∀ js target, machine.runBranch entry (trace guess ++ js) = some target →
+            target.Halted → js = tail) ∧
+      ∀ indices out, machine.runBranch entry indices = some out → out.Halted →
+        ∃ guess tail, guess.length = count.size ∧ indices = trace guess ++ tail ∧
+          let child := C.replayOrChild parent guess
+          out.stack = pendingGateBits (child.toList ++ pending) ∧
+            out.tapes.workTapeSymbols tapes.status = some child.isSome := by
+  let parentWord := Cslib.BitString.binaryWord count.size parent.val
+  let marks := List.replicate count.size false
+  let data := FreezeInput.atPos (input := input) 0
+    (tapesCfg [] ![[], parentWord, [], marks] ![1, 0, 0, 0] ![1, 0, 0, 0] [])
+  let start : AuxPDA.Cfg N Bool Bool Unit input :=
+    ⟨(embed e data otherTapes otherHeads).withState (some ()), pendingGateBits pending⟩
+  let check := packedOrCheck tm layout e
+  let machine := gateVisitCase tapes check .or
+  let entry := Sequential.left (check.seq (transferOrAnswer tapes)) start
+  let fuel := 30 * count.size + 46 + queryClock
+  have hparent : parentWord.length = count.size :=
+    Cslib.BitString.length_binaryWord (parent.isLt.trans (Nat.lt_size_self count))
+  have hvisit (guess : List Bool) (hlen : guess.length = count.size) :
+      let child := C.replayOrChild parent guess
+      ∃ tail out, machine.runBranch entry (trace guess ++ tail) = some out ∧ out.Halted ∧
+        out.stack = pendingGateBits (child.toList ++ pending) ∧
+        out.tapes.workTapeSymbols tapes.status = some child.isSome ∧ tail.length ≤ fuel ∧
+        ∀ js target, machine.runBranch entry (trace guess ++ js) = some target →
+          target.Halted → js = tail := by
+    let child := C.replayOrChild parent guess
+    let answer := encOption encBits (C.replayOrFrame parent guess)
+    let pre := frame (encPair encBits encBits (parentWord, guess))
+    let ready := packedPrefixQueryReady (input := input) e parentWord guess otherTapes otherHeads
+    let answerCfg := wordsCfg (pre ++ input) (none : Option Q)
+      (Function.update (fun _ => []) (Fin.last k) answer) []
+    let done := embed layout (InputPrefix.config pre answerCfg) ready.workTapes ready.workTapePos
+    obtain ⟨indices, hindices, hrun⟩ := hquery guess hlen
+    have hhalt : done.Halted := (InputPrefix.config_halted_iff pre answerCfg).mpr rfl
+    obtain ⟨hc, steps, ⟨checked, hcheck, hh, htapes, hp, hs⟩, _⟩ :=
+      packedPrefixQuery_runBranch (input := input) tm layout e hshared hsep parentWord guess
+        otherTapes otherHeads hblank hhead (pendingGateBits pending) hrun hhalt
+    have hword (j : ℕ) : checked.tapes.workTapes tapes.left
+        (checked.tapes.workTapePos tapes.left + (j : ℤ)) = answer[j]? := by
+      rw [htapes, hp, hleft]
+      change done.workTapes (layout (Fin.last k).castSucc)
+        (done.workTapePos (layout (Fin.last k).castSucc) + (j : ℤ)) = _
+      rw [embed_workTapes_embed, embed_workTapePos_embed, InputPrefix.config_workTapes,
+        InputPrefix.config_workTapePos]
+      simp only [answerCfg, wordsCfg, zero_add, Function.update_self, tapeOfList_ofNat]
+    have ha : answer = encOption encBits (child.map fun g =>
+        (Cslib.BitString.binaryWord count.size g.val).reverse) :=
+      congrArg (encOption encBits) (C.replayOrFrame_eq_map_child parent guess)
+    simp only [ha] at hword
+    have hm : marks.length = guess.length := by simp [marks, hlen]
+    obtain ⟨tail, out, hr, ho, hs', hf, ht, hu⟩ := gateVisitCase_or_packed_runBranch
+      tm layout e tapes hguess hstatus parentWord marks guess hm child pending
+      otherTapes otherHeads hcheck hh hs hword
+    have hsteps := hc.length_le hcheck
+    rw [length_encPair, length_frame, encBits_apply, encBits_apply, hparent, hlen] at hsteps
+    have htail : tail.length ≤ fuel := by
+      dsimp only [fuel]
+      omega
+    exact ⟨tail, out, hr, ho, hs', hf, htail, hu⟩
+  have hp : start.tapes.workTapePos tapes.guess = 0 := by
+    rw [hguess]
+    change (embed e data otherTapes otherHeads).workTapePos (e 3) = 0
+    rw [embed_workTapePos_embed]
+    rfl
+  have hmarkers : start.tapes.workTapes tapes.guess = tapeOfList marks := by
+    rw [hguess]
+    change (embed e data otherTapes otherHeads).workTapes (e 3) = _
+    rw [embed_workTapes_embed]
+    simp [data, FreezeInput.atPos, tapesCfg]
+  have hmarked (j : ℕ) (hj : j < count.size) : (start.tapes.workTapes tapes.guess
+      (start.tapes.workTapePos tapes.guess + (j : ℤ))).isSome := by
+    rw [hp, hmarkers, zero_add, tapeOfList_ofNat,
+      List.getElem?_eq_getElem (by simpa [marks] using hj)]
+    rfl
+  have hend : start.tapes.workTapes tapes.guess
+      (start.tapes.workTapePos tapes.guess + (count.size : ℤ)) = none := by
+    rw [hp, hmarkers, zero_add, tapeOfList_ofNat, List.getElem?_eq_none_iff, List.length_replicate]
+  refine ⟨?_, ?_, ?_⟩
+  · have hclock := gateVisitCase_or_haltsWithin tapes check
+      (packedOrCheck_actions_length_le_one tm layout e) start count.size fuel rfl hmarked hend
+      (fun word hlen => by
+        obtain ⟨tail, out, hr, hh, _, _, htail, _⟩ := hvisit word hlen
+        exact ⟨tail, out, htail, hr, hh⟩)
+    exact hclock.mono (by dsimp only [fuel]; omega)
+  · intro guess hlen
+    obtain ⟨tail, out, hr, hh, hs, hf, _, hu⟩ := hvisit guess hlen
+    exact ⟨tail, out, hr, hh, hs, hf, hu⟩
+  · intro indices out hr ho
+    let guesser := guessWorkWord (StackSym := Bool) tapes.guess
+    let continuation := check.seq (transferOrAnswer tapes)
+    let halt {S : Type} (cfg : AuxPDA.Cfg N Bool Bool S input) :
+        AuxPDA.Cfg N Bool Bool S input := ⟨cfg.tapes.withState none, cfg.stack⟩
+    let final := halt (Sequential.start continuation out)
+    have hright : Sequential.right (First := Unit) final = out := by
+      have hstate : out.tapes.state = none := ho
+      exact AuxPDA.Cfg.ext (Cfg.ext hstate.symm rfl rfl rfl rfl) rfl
+    have hrun : (guesser.seq continuation).runBranch (Sequential.left continuation start)
+          indices = some (Sequential.right final) := hr.trans (congrArg some hright.symm)
+    obtain ⟨before, ⟨mid, after, rfl, hbefore, hmid, _⟩, _⟩ :=
+      (Sequential.runBranch_eq_some_iff_unique_prefix guesser continuation start final
+        rfl indices).mp hrun
+    have hguessClock := guessWorkWord_haltsWithin tapes.guess start count.size rfl hmarked hend
+    obtain ⟨guess, hlen, rfl⟩ := (guessWorkWord_mem_branches tapes.guess start count.size
+      rfl hmarked hend before).mp ((mem_branches_iff _ _ _ _).mpr
+        ⟨hguessClock.length_le hbefore, mid, hbefore, hmid⟩)
+    obtain ⟨tail, final', hr', _, hs, hf, _, hu⟩ := hvisit guess hlen
+    have he := hu after out hr ho
+    subst after
+    rw [hr', Option.some.injEq] at hr
+    exact ⟨guess, tail, hlen, rfl, hr ▸ hs, hr ▸ hf⟩
 
 /-- Decoding a known gate answer and selecting its case prepend the same trace to each
 complete branch of the case. The case receives the full decoded tapes and stack. -/

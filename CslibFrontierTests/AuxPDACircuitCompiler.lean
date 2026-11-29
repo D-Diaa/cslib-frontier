@@ -654,27 +654,23 @@ private def dyckReplayRequest (accept : Bool) : DyckReplayQuery :=
     ((dyckChild accept).map fun g =>
       Cslib.BitString.binaryWord dyckGateCount.size g.val).getD invalidDyckChildWord⟩, ()⟩
 
-private theorem dyckReplayAnswer_eq (accept : Bool) :
-    dyckReplayAnswer (dyckReplayRequest accept) = (dyckChild accept).map (fun g =>
-      (Cslib.BitString.binaryWord dyckGateCount.size g.val).reverse) := by
-  let bits := ((dyckChild accept).map fun g =>
-    Cslib.BitString.binaryWord dyckGateCount.size g.val).getD invalidDyckChildWord
-  change @replayOrWords dyckGateCount (dyck1Circuit dyckEdgeWord)
-    (fun _ _ => Classical.propDecidable _)
-    (Cslib.BitString.binaryWord dyckGateCount.size matchedDyckEdge.1.val, bits) = _
-  rw [replayOrWords_binaryWord]
+private theorem dyckReplayChild_eq (accept : Bool) :
+    @replayOrChild dyckGateCount (dyck1Circuit dyckEdgeWord)
+      (fun _ _ => Classical.propDecidable _) matchedDyckEdge.1 (dyckReplayRequest accept).1.2 =
+        dyckChild accept := by
   cases accept
-  · change @replayOrFrame _ (dyck1Circuit dyckEdgeWord) (fun _ _ => Classical.propDecidable _)
+  · change @replayOrChild _ (dyck1Circuit dyckEdgeWord) (fun _ _ => Classical.propDecidable _)
       matchedDyckEdge.1 invalidDyckChildWord = none
     have hbad : decodeReplayChoice dyckGateCount invalidDyckChildWord = none := by decide +kernel
-    rw [replayOrFrame, hbad]
+    rw [replayOrChild, hbad]
     rfl
   · let word := Cslib.BitString.binaryWord dyckGateCount.size matchedDyckEdge.2.val
-    change @replayOrFrame _ (dyck1Circuit dyckEdgeWord) (fun _ _ => Classical.propDecidable _)
-      matchedDyckEdge.1 word = some word.reverse
+    change @replayOrChild _ (dyck1Circuit dyckEdgeWord) (fun _ _ => Classical.propDecidable _)
+      matchedDyckEdge.1 word = some matchedDyckEdge.2
     have hgood := (decodeReplayChoice_eq_some_iff word matchedDyckEdge.2).mpr rfl
-    rw [replayOrFrame, hgood]
-    simp [matchedDyckEdge_isEdge]
+    exact (@replayOrChild_eq_some_iff dyckGateCount (dyck1Circuit dyckEdgeWord)
+      (fun _ _ => Classical.propDecidable _) matchedDyckEdge.1 matchedDyckEdge.2 word).mpr
+        ⟨hgood, matchedDyckEdge_isEdge⟩
 
 -- A valid child frame cannot make a malformed parent pass the compiled OR query.
 example : dyckReplayAnswer (([], Cslib.BitString.binaryWord dyckGateCount.size
@@ -700,20 +696,6 @@ private def dyckReplayTapes (k : ℕ) : GateVisitTapes (k + 1 + 4) where
 
 private abbrev dyckReplayMarks := List.replicate dyckGateCount.size false
 
-private theorem dyckReplayAnswer_exists (word : List Bool) :
-    ∃ child : Option DyckEdgeGate, dyckReplayAnswer ((dyckParentWord, word), ()) =
-      child.map (fun g => (Cslib.BitString.binaryWord dyckGateCount.size g.val).reverse) := by
-  let C := dyck1Circuit dyckEdgeWord
-  let _ : DecidableRel C.orChild := fun _ _ => Classical.propDecidable _
-  change ∃ child : Option DyckEdgeGate, C.replayOrWords (dyckParentWord, word) =
-    child.map (fun g => (Cslib.BitString.binaryWord dyckGateCount.size g.val).reverse)
-  rw [replayOrWords_binaryWord C matchedDyckEdge.1]
-  cases hr : C.replayOrFrame matchedDyckEdge.1 word with
-  | none => exact ⟨none, rfl⟩
-  | some frame =>
-    obtain ⟨child, _, _, hframe⟩ := (C.replayOrFrame_eq_some_iff _ _ _).mp hr
-    exact ⟨some child, congrArg some hframe⟩
-
 open CountingAuxPDA ComputableInSpace MultiTapeCTM.GuessMachine in
 -- The marked start has an all-branches clock. A valid Dyck edge pushes its child, and a
 -- fixed-width out-of-range guess rejects. Each word's guess trace has a unique continuation.
@@ -731,13 +713,17 @@ example :
           pendingGateBits pending⟩
       let entry := Sequential.left continuation start
       (∃ fuel, machine.HaltsWithin fuel entry) ∧
-        ∀ accept : Bool,
+        (∀ accept : Bool,
           let guess := (dyckReplayRequest accept).1.2
           ∃ tail out, machine.runBranch entry (trace guess ++ tail) = some out ∧ out.Halted ∧
             out.stack = pendingGateBits ((dyckChild accept).toList ++ pending) ∧
             out.tapes.workTapeSymbols tapes.status = some accept ∧
             ∀ js target, machine.runBranch entry (trace guess ++ js) = some target →
-              target.Halted → js = tail := by
+              target.Halted → js = tail) ∧
+        ∀ indices out, machine.runBranch entry indices = some out → out.Halted →
+          out.tapes.workTapeSymbols tapes.status = some true →
+          ∃ child, (dyck1Circuit dyckEdgeWord).orChild matchedDyckEdge.1 child ∧
+            out.stack = pendingGateBits (child :: pending) := by
   let bound := dyckReplayBudget ((dyckParentWord, dyckReplayMarks), ())
   let live (p : DyckReplayQuery) := p.1.1 = dyckParentWord ∧ p.1.2.length = dyckGateCount.size
   have hregLen (word : List Bool) (hlen : word.length = dyckGateCount.size) :
@@ -758,19 +744,8 @@ example :
   let layout := dyckQueryTapes k
   let e := dyckPairTapes k
   let tapes := dyckReplayTapes k
-  let check := packedOrCheck tm layout e
-  let continuation := check.seq (transferOrAnswer tapes)
-  let machine := gateVisitCase tapes check .or
-  let data := FreezeInput.atPos (input := dyckEdgeWord) 0
-    (tapesCfg [] ![[], dyckParentWord, [], dyckReplayMarks] ![1, 0, 0, 0] ![1, 0, 0, 0] [])
-  let start : AuxPDA.Cfg (k + 1 + 4) Bool Bool Unit dyckEdgeWord :=
-    ⟨(embed e data (fun _ _ => none) (fun _ => 0)).withState (some ()), pendingGateBits pending⟩
-  let entry := Sequential.left continuation start
-  let packSteps := 6 * dyckParentWord.length + 15 +
-    ((frame dyckParentWord).length + 1 + ((frame dyckParentWord).length + 2))
-  let registerLength := (encDyckReplayRegisters (dyckParentWord, dyckReplayMarks)).length
-  let querySteps := packSteps + (6 * registerLength + 15 + C * (dyckEdgeWord.length + 1) ^ d)
-  let fuel := dyckGateCount.size + 2 + querySteps + (dyckGateCount.size + 3)
+  let circuit := dyck1Circuit dyckEdgeWord
+  let _ : DecidableRel circuit.orChild := fun _ _ => Classical.propDecidable _
   have hsep (i : Fin (k + 1)) : layout i.castSucc ∉ Set.range e := by
     rintro ⟨j, hj⟩
     have he := congrArg Fin.val hj
@@ -781,78 +756,22 @@ example :
     have he' := congrArg Fin.val he
     change k = k + 1 + 2 at he'
     omega
-  have hvisit (word : List Bool) (hlen : word.length = dyckGateCount.size)
-      (child : Option DyckEdgeGate)
-      (hvalue : dyckReplayAnswer ((dyckParentWord, word), ()) = child.map (fun g =>
-        (Cslib.BitString.binaryWord dyckGateCount.size g.val).reverse)) :
-      ∃ tail out, machine.runBranch entry (trace word ++ tail) = some out ∧ out.Halted ∧
-        out.stack = pendingGateBits (child.toList ++ pending) ∧
-        out.tapes.workTapeSymbols tapes.status = some child.isSome ∧ tail.length ≤ fuel ∧
-        ∀ js target, machine.runBranch entry (trace word ++ js) = some target →
-          target.Halted → js = tail := by
-    let words := (dyckParentWord, word)
-    let ready := packedPrefixQueryReady (input := dyckEdgeWord) e words.1 words.2
-      (fun _ _ => none) (fun _ => 0)
-    obtain ⟨t, ht, h⟩ := hquery (words, ()) ⟨rfl, hlen⟩
-    obtain ⟨_, ⟨indices, ⟨hi, hrun⟩, _⟩⟩ :=
-      (h layout ready.workTapes ready.workTapePos).2 (pendingGateBits pending)
-    rw [hvalue] at hrun
-    let answer := encOption encBits (child.map fun g =>
-      (Cslib.BitString.binaryWord dyckGateCount.size g.val).reverse)
-    let pre := frame (encDyckReplayRegisters words)
-    let answerCfg := wordsCfg (pre ++ dyckEdgeWord) (none : Option Q)
-      (Function.update (fun _ => []) (Fin.last k) answer) []
-    let final := InputPrefix.config pre answerCfg
-    let done := embed layout final ready.workTapes ready.workTapePos
-    have hhalt : done.Halted := (InputPrefix.config_halted_iff pre answerCfg).mpr rfl
-    obtain ⟨hc, steps, ⟨checked, hcheck, hh, htapes, hp, hs⟩, _⟩ :=
-      packedPrefixQuery_runBranch (input := dyckEdgeWord) tm layout e rfl hsep words.1 words.2
-        (fun _ _ => none) (fun _ => 0) (fun _ => rfl) (fun _ => rfl) (pendingGateBits pending)
-        hrun hhalt
-    have hword (j : ℕ) : checked.tapes.workTapes tapes.left
-        (checked.tapes.workTapePos tapes.left + (j : ℤ)) = answer[j]? := by
-      rw [htapes, hp]
-      change done.workTapes (layout (Fin.last k).castSucc)
-        (done.workTapePos (layout (Fin.last k).castSucc) + (j : ℤ)) = _
-      rw [embed_workTapes_embed, embed_workTapePos_embed, InputPrefix.config_workTapes,
-        InputPrefix.config_workTapePos]
-      simp only [answerCfg, wordsCfg, zero_add, Function.update_self, tapeOfList_ofNat]
-    have hm : dyckReplayMarks.length = words.2.length := by
-      change (List.replicate dyckGateCount.size false).length = word.length
-      rw [List.length_replicate, hlen]
-    obtain ⟨tail, out, hr, hh', hs', hf, hl, hu⟩ := gateVisitCase_or_packed_runBranch
-      tm layout e tapes rfl hd dyckParentWord dyckReplayMarks words.2 hm child pending
-      (fun _ _ => none) (fun _ => 0) hcheck hh hs hword
-    have hlenSteps := hc.length_le hcheck
-    change steps.length ≤ packSteps + (6 * (encDyckReplayRegisters
-      (dyckParentWord, word)).length + 15 + indices.length) at hlenSteps
-    rw [hregLen word hlen] at hlenSteps
-    have hbound : steps.length ≤ querySteps :=
-      hlenSteps.trans (Nat.add_le_add_left (Nat.add_le_add_left (hi.trans ht) _) _)
-    have htail : tail.length ≤ fuel := by
-      change tail.length ≤ dyckGateCount.size + 2 + querySteps + (dyckGateCount.size + 3)
-      exact hl.trans (Nat.add_le_add_right (Nat.add_le_add (by rw [hlen]) hbound) _)
-    exact ⟨tail, out, hr, hh', hs', hf, htail, hu⟩
-  constructor
-  · have hp : start.tapes.workTapePos tapes.guess = 0 := by
-      change (embed e data (fun _ _ => none) (fun _ => 0)).workTapePos (e 3) = 0
-      rw [embed_workTapePos_embed]
-      rfl
-    have hmarkers : start.tapes.workTapes tapes.guess = tapeOfList dyckReplayMarks := by
-      change (embed e data (fun _ _ => none) (fun _ => 0)).workTapes (e 3) = _
-      rw [embed_workTapes_embed]
-      simp [data, FreezeInput.atPos, tapesCfg]
-    refine ⟨_, gateVisitCase_or_haltsWithin tapes check
-      (packedOrCheck_actions_length_le_one tm layout e) start dyckGateCount.size fuel rfl
-      (fun j hj => ?_) ?_ ?_⟩
-    · rw [hp, hmarkers, zero_add, tapeOfList_ofNat, List.getElem?_eq_getElem (by simpa using hj)]
-      rfl
-    · rw [hp, hmarkers, zero_add, tapeOfList_ofNat, List.getElem?_eq_none_iff,
-        List.length_replicate]
-    · intro word hlen
-      obtain ⟨child, hvalue⟩ := dyckReplayAnswer_exists word
-      obtain ⟨tail, out, hr, hh, _, _, htail, _⟩ := hvisit word hlen child hvalue
-      exact ⟨tail, out, htail, hr, hh⟩
+  obtain ⟨hclock, hvisit, hclass⟩ := gateVisitCase_or_of_prefixQuery (input := dyckEdgeWord)
+    tm layout e tapes rfl hsep rfl rfl hd circuit matchedDyckEdge.1 pending
+    (fun _ _ => none) (fun _ => 0) (fun _ => rfl) (fun _ => rfl)
+    (C * (dyckEdgeWord.length + 1) ^ d) (by
+      intro guess hlen
+      let p : DyckReplayQuery := ((dyckParentWord, guess), ())
+      let ready := packedPrefixQueryReady (input := dyckEdgeWord) e dyckParentWord guess
+        (fun _ _ => none) (fun _ => 0)
+      obtain ⟨_, ht, h⟩ := hquery p ⟨rfl, hlen⟩
+      obtain ⟨_, ⟨indices, ⟨hi, hrun⟩, _⟩⟩ :=
+        (h layout ready.workTapes ready.workTapePos).2 (pendingGateBits pending)
+      have he : dyckReplayAnswer p = circuit.replayOrFrame matchedDyckEdge.1 guess :=
+        replayOrWords_binaryWord circuit matchedDyckEdge.1 guess
+      rw [he] at hrun
+      exact ⟨indices, hi.trans ht, hrun⟩)
+  refine ⟨⟨_, hclock⟩, ?_, ?_⟩
   · intro accept
     let word := (dyckReplayRequest accept).1.2
     have hlen : word.length = dyckGateCount.size := by
@@ -860,9 +779,22 @@ example :
       · exact Cslib.BitString.length_binaryWord (Nat.lt_size_self dyckGateCount)
       · exact Cslib.BitString.length_binaryWord
           (matchedDyckEdge.2.isLt.trans (Nat.lt_size_self dyckGateCount))
-    obtain ⟨tail, out, hr, hh, hs, hf, _, hu⟩ :=
-      hvisit word hlen (dyckChild accept) (dyckReplayAnswer_eq accept)
+    have hs := hvisit word hlen
+    have he : circuit.replayOrChild matchedDyckEdge.1 word = dyckChild accept :=
+      dyckReplayChild_eq accept
+    dsimp only at hs
+    rw [he] at hs
+    obtain ⟨tail, out, hr, hh, hstack, hf, hu⟩ := hs
     have hf' : (dyckChild accept).isSome = accept := by cases accept <;> rfl
-    exact ⟨tail, out, hr, hh, hs, hf.trans (congrArg some hf'), hu⟩
+    exact ⟨tail, out, hr, hh, hstack, hf.trans (congrArg some hf'), hu⟩
+  · intro indices out hr hh htrue
+    obtain ⟨guess, _, _, _, hs, hf⟩ := hclass indices out hr hh
+    cases hc : circuit.replayOrChild matchedDyckEdge.1 guess with
+    | none =>
+      change out.tapes.workTapeSymbols tapes.status = some true at htrue
+      simp [hc, htrue] at hf
+    | some child =>
+      refine ⟨child, ((replayOrChild_eq_some_iff _ _ _ _).mp hc).2, ?_⟩
+      simpa only [hc, Option.toList_some, List.singleton_append] using hs
 
 end CslibFrontierTests.AuxPDACircuitCompiler
