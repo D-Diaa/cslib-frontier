@@ -10,6 +10,7 @@ module
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.AuxPDACompiler
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.CompilerParametersSpace
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.BalancedCircuitSpace
+import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.NativeReplay
 import CslibFrontier.Computability.Machines.AuxPDA.BoundedSurfaceSpace
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 
@@ -480,12 +481,13 @@ private abbrev DyckEdgeQuery := (DyckEdgeGate × DyckEdgeGate) × Unit
 private abbrev dyckEdgeBudget (p : DyckEdgeQuery) :=
   (encDyckEdgeRegisters p.1).length + Nat.log2 (encDyckEdgeInput p.2).length
 
+private noncomputable def dyckEdgeVerdict (p : DyckEdgeQuery) : Bool :=
+  @decide ((dyck1Circuit (encDyckEdgeInput p.2)).orChild p.1.1 p.1.2)
+    (Classical.propDecidable _)
+
 -- Both supplied gate IDs live in the registers, next to the read-only input `[false, true]`.
 open ComputableInSpace in
-example : ComputableInSpace
-    (fun p : DyckEdgeQuery =>
-      @decide ((dyck1Circuit (encDyckEdgeInput p.2)).orChild p.1.1 p.1.2)
-        (Classical.propDecidable _))
+private theorem dyckEdgeVerdict_inSpace : ComputableInSpace dyckEdgeVerdict
     (encPair encDyckEdgeRegisters encDyckEdgeInput) encBool dyckEdgeBudget := by
   have hcontext : CoversContext encDyckEdgeRegisters encDyckEdgeInput dyckEdgeBudget := .refl _
   have registers := budget_registers hcontext
@@ -497,20 +499,57 @@ example : ComputableInSpace
     (budget_const 0) (.of_le fun _ => Nat.zero_le _) (budget_const 3) hparent hchild
 
 -- The round-zero context gate has an edge to true via the matched push and pop on the input.
-example :
-    let start := initBoundedSurface dyck1AuxPDA.withEmptyStackHalt dyckEdgeWord 0
-    let middle := { start with inputPos := 2, topSym := some () }
-    let finish := { start with inputPos := 3 }
-    let surface := drainSurfaceEquivFin unitEquivFin1 unitEquivFin1 dyckEdgeWord 0
-    let gate := balancedGateEquivFin (compiledSurfaceCount 1 1 0 dyckEdgeWord.length 0)
-      (compiledRounds (dyckEdgeWord.length + 1))
-    (dyck1Circuit dyckEdgeWord).orChild
-      (gate (.orQ 0 (surface start) (surface finish) (surface middle) (surface middle)))
-      (gate .andTrue) := by
-  simp only [compileAuxPDA, balancedCircuitFin, LayeredSemiUnboundedCircuit.reindex,
-    Equiv.symm_apply_apply, balancedCircuit, BalancedGate.orChild]
+private def matchedDyckEdge : DyckEdgeQuery :=
+  let start := initBoundedSurface dyck1AuxPDA.withEmptyStackHalt dyckEdgeWord 0
+  let middle := { start with inputPos := 2, topSym := some () }
+  let finish := { start with inputPos := 3 }
+  let surface := drainSurfaceEquivFin unitEquivFin1 unitEquivFin1 dyckEdgeWord 0
+  let gate := balancedGateEquivFin (compiledSurfaceCount 1 1 0 dyckEdgeWord.length 0)
+    (compiledRounds (dyckEdgeWord.length + 1))
+  ⟨⟨gate (.orQ 0 (surface start) (surface finish) (surface middle) (surface middle)),
+    gate .andTrue⟩, ()⟩
+
+private theorem matchedDyckEdge_isEdge :
+    (dyck1Circuit dyckEdgeWord).orChild matchedDyckEdge.1.1 matchedDyckEdge.1.2 := by
+  simp only [matchedDyckEdge, compileAuxPDA, balancedCircuitFin,
+    LayeredSemiUnboundedCircuit.reindex, Equiv.symm_apply_apply, balancedCircuit,
+    BalancedGate.orChild]
   right
   simp only [Equiv.symm_apply_apply]
   decide +kernel
+
+open LayeredSemiUnboundedCircuit ComputableInSpace in
+-- The compiled test returns its true bit on the buffered work tape while retaining unrelated
+-- controller tapes and the pending stack.
+example :
+    ∃ (k : ℕ) (Q : Type) (tm : MultiTapeTM k Bool Q),
+      let layout : Fin (k + 1 + 1) ↪ Fin (k + 1 + 1 + 1) := Fin.castSuccEmb
+      let pre := frame (encDyckEdgeRegisters matchedDyckEdge.1)
+      let start : AuxPDA.Cfg (k + 1 + 1 + 1) Bool Bool (InputPrefix.Control Q) dyckEdgeWord :=
+        ⟨embed layout (outCfg (InputPrefix.config pre (tm.initCfg (pre ++ dyckEdgeWord))))
+          (fun _ _ => some false) (fun _ => 0), [false, true]⟩
+      ∃ t indices out,
+        (replayQuery tm layout).HaltsWithin t start ∧
+        (replayQuery tm layout).runBranch start indices = some out ∧
+        out.stack = [false, true] ∧
+        out.tapes.workTapes (layout (Fin.last (k + 1))) 0 = some true ∧
+        out.tapes.workTapes (Fin.last (k + 1 + 1)) 0 = some false := by
+  obtain ⟨k, Q, _, tm, _, _, _, hquery⟩ :=
+    exists_replayQuery_of_inSpace (· = matchedDyckEdge) (dyckEdgeBudget matchedDyckEdge)
+      dyckEdgeVerdict_inSpace (.refl _) (fun p hp => hp ▸ by
+        exact Nat.le_mul_of_pos_right _ (Nat.succ_pos _))
+  obtain ⟨t, _, h⟩ := hquery matchedDyckEdge rfl
+  obtain ⟨hclock, ⟨indices, ⟨_, hrun⟩, _⟩⟩ :=
+    (h (Fin.castSuccEmb (n := k + 1 + 1)) (fun _ _ => some false) (fun _ => 0)).2 [false, true]
+  refine ⟨k, Q, tm, 2 * t, indices, _, hclock, hrun, rfl, ?_, ?_⟩
+  · rw [embed_workTapes_embed, outCfg_workTapes_last, InputPrefix.config_output]
+    have htrue : dyckEdgeVerdict matchedDyckEdge = true := by
+      unfold dyckEdgeVerdict
+      exact @decide_eq_true _ (Classical.propDecidable _) matchedDyckEdge_isEdge
+    simp [wordsCfg, htrue, encBool_apply, tapeOfList_zero]
+  · rw [embed_workTapes_of_notMem_range]
+    rintro ⟨i, hi⟩
+    have hval := congrArg Fin.val hi
+    exact (Nat.ne_of_lt i.isLt) hval
 
 end CslibFrontierTests.AuxPDACircuitCompiler

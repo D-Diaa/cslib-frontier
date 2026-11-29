@@ -663,23 +663,108 @@ theorem orTransfer_accepted {State : Type} (tapes : GateVisitTapes k)
     change (Dispatch.embed (State := fun _ : Bool => Unit) true out).tapes.state = none
     simp [Dispatch.embed, Cfg.mapState, he]
 
+/-- Read the optional OR answer on the left child tape. Record its verdict and advance past
+the presence tag on success, leaving the head at the reversed child frame. -/
+def prepareOrAnswer (tapes : GateVisitTapes k) : CountingAuxPDA k Bool Bool Unit where
+  q₀ := ()
+  tr _ _ work _ :=
+    let valid := work tapes.left == some true
+    [⟨⟨0, fun i => (if i = tapes.status then some (some valid) else none,
+      if valid && i == tapes.left then 1 else 0), none, none⟩, .stay⟩]
+
+/-- A buffered OR answer becomes the local verdict and child interval expected by
+`orTransfer`. The preparation step leaves the pending stack unchanged. -/
+theorem prepareOrAnswer_runBranch (tapes : GateVisitTapes k)
+    (cfg : AuxPDA.Cfg k Bool Bool Unit input) (answer : Option (List Bool))
+    (hstate : cfg.tapes.state = some ()) (hdisjoint : tapes.left ≠ tapes.status)
+    (hword : ∀ j : ℕ,
+      cfg.tapes.workTapes tapes.left (cfg.tapes.workTapePos tapes.left + (j : ℤ)) =
+        (MultiTapeTM.encOption MultiTapeTM.encBits answer)[j]?) :
+    ∃ out, (prepareOrAnswer tapes).runBranch cfg [0] = some out ∧
+      out.Halted ∧ out.stack = cfg.stack ∧
+        out.tapes.workTapeSymbols tapes.status = some answer.isSome ∧
+        ∀ word, answer = some word → ∀ j : ℕ,
+          out.tapes.workTapes tapes.left (out.tapes.workTapePos tapes.left + (j : ℤ)) =
+            word[j]? := by
+  let valid := (cfg.tapes.workTapeSymbols tapes.left == some true)
+  have hv : valid = answer.isSome := by
+    have h := hword 0
+    cases answer <;> simpa [valid, Cfg.workTapeSymbols, MultiTapeTM.encBits_apply] using
+      congrArg (· == some true) h
+  let act : Turing.Action k Bool Unit :=
+    ⟨0, fun i => (if i = tapes.status then some (some valid) else none,
+      if valid && i == tapes.left then 1 else 0), none, none⟩
+  let out : AuxPDA.Cfg k Bool Bool Unit input := ⟨act.apply cfg.tapes, cfg.stack⟩
+  refine ⟨out, ?_, rfl, rfl, ?_, ?_⟩
+  · simp only [runBranch_cons, step?, actions, hstate, prepareOrAnswer, List.getElem?_cons_zero,
+      Option.bind_some, AuxPDA.Action.apply?, AuxPDA.StackOp.apply?_stay, Option.map_some,
+      runBranch_nil, valid, act, out]
+  · simp [out, act, Turing.Action.apply, Cfg.workTapeSymbols, hdisjoint.symm, hv]
+  · rintro word rfl j
+    have hn : ((j + 1 : ℕ) : ℤ) = 1 + j := by push_cast; omega
+    simpa only [out, act, Turing.Action.apply, hdisjoint, ite_false, hv, Option.isSome_some,
+      beq_self_eq_true, Bool.and_self, ite_true, hn, SignType.coe_one, Int.add_assoc,
+      MultiTapeTM.encOption_some, MultiTapeTM.encBits_apply, List.getElem?_cons_succ] using
+      hword (j + 1)
+
+/-- Interpret a buffered optional frame at its first cell, then either push it or reject. -/
+def transferOrAnswer (tapes : GateVisitTapes k) :
+    CountingAuxPDA k Bool Bool (Unit ⊕ Option (Σ _ : Bool, Unit)) :=
+  (prepareOrAnswer tapes).seq (orTransfer tapes)
+
+/-- The tagged result of a query selects a stack transfer. A present child is pushed above the
+old stack. An absent result leaves the pending stack intact. -/
+theorem transferOrAnswer_runBranch (tapes : GateVisitTapes k)
+    (cfg : AuxPDA.Cfg k Bool Bool Unit input) (child : Option (Fin N)) (pending : List (Fin N))
+    (hstate : cfg.tapes.state = some ()) (hdisjoint : tapes.left ≠ tapes.status)
+    (hstack : cfg.stack = pendingGateBits pending)
+    (hword : ∀ j : ℕ,
+      cfg.tapes.workTapes tapes.left (cfg.tapes.workTapePos tapes.left + (j : ℤ)) =
+        (MultiTapeTM.encOption MultiTapeTM.encBits
+          (child.map fun g => (Cslib.BitString.binaryWord N.size g.val).reverse))[j]?) :
+    ∃ out, (transferOrAnswer tapes).runBranch (Sequential.left (orTransfer tapes) cfg)
+        (0 :: if child.isSome then 0 :: List.replicate (N.size + 1) 0 else [0, 0]) = some out ∧
+      out.Halted ∧ out.stack = pendingGateBits (child.toList ++ pending) := by
+  obtain ⟨mid, hmid, hmhalt, hmstack, hflag, hframe⟩ :=
+    prepareOrAnswer_runBranch tapes cfg _ hstate hdisjoint hword
+  cases child with
+  | none =>
+    have hfalse : (mid.tapes.workTapeSymbols tapes.status).getD false = false := by
+      simp [hflag]
+    obtain ⟨out, hrun, hh, hstack', _⟩ := orTransfer_rejected tapes mid hfalse
+    have hr := Sequential.runBranch_append (prepareOrAnswer tapes) (orTransfer tapes)
+      hmid hmhalt hrun
+    refine ⟨Sequential.right out, ?_, ?_, ?_⟩
+    · exact hr
+    · exact Option.map_eq_none_iff.mpr hh
+    · exact hstack'.trans (hmstack.trans hstack)
+  | some g =>
+    obtain ⟨out, hrun, hh, hstack'⟩ := orTransfer_accepted tapes mid g pending
+      (by simpa only [Option.map_some, Option.isSome_some] using hflag)
+      (hmstack.trans hstack) (fun j _ => hframe _ rfl j)
+    have hr := Sequential.runBranch_append (prepareOrAnswer tapes) (orTransfer tapes)
+      hmid hmhalt hrun
+    refine ⟨Sequential.right out, ?_, ?_, hstack'⟩
+    · exact hr
+    · exact Option.map_eq_none_iff.mpr hh
+
 /-- The internal states of each gate case. The OR case guesses, checks, and then dispatches
 to a transfer or a rejecting halt. -/
 abbrev GateCaseState (Check : Type) : GateKind Unit → Type
   | .leaf _ | .and (.unary _) => Unit
   | .and (.binary _ _) => Unit ⊕ Unit
-  | .or => Unit ⊕ (Check ⊕ Option (Σ _ : Bool, Unit))
+  | .or => Unit ⊕ (Check ⊕ (Unit ⊕ Option (Σ _ : Bool, Unit)))
 
 /-- Handle a gate kind after inspection. The AND cases push their prepared child frames with
-the left child on top. The OR case guesses a marked word, checks it, and transfers the prepared
-child only on a true verdict. -/
+the left child on top. The OR case guesses a marked word, checks it, and interprets the buffered
+optional child frame. -/
 def gateVisitCase (tapes : GateVisitTapes k) {Check : Type}
     (orCheck : CountingAuxPDA k Bool Bool Check) :
     (kind : GateKind Unit) → CountingAuxPDA k Bool Bool (GateCaseState Check kind)
   | .leaf b => finishGateLeaf tapes b
   | .and (.unary _) => pushWorkWord tapes.left
   | .and (.binary _ _) => (pushWorkWord tapes.right).seq (pushWorkWord tapes.left)
-  | .or => (guessWorkWord tapes.guess).seq (orCheck.seq (orTransfer tapes))
+  | .or => (guessWorkWord tapes.guess).seq (orCheck.seq (transferOrAnswer tapes))
 
 /-- For prepared child buffers on distinct tapes, the binary case pushes both gate frames
 in depth-first order and halts with the remaining pending frames intact. -/
@@ -733,8 +818,8 @@ abbrev GateVisitState (Inspect Check : Type) :=
 
 /-- Compose the native pop, a gate inspection routine, and the gate-case controller.
 The inspection routine prepares the gate-kind bits and the child intervals. The OR
-check sets the verdict for unused IDs and nonchildren and prepares the reversed child
-frame on success. The controller performs the conditional push. -/
+check puts the optional reversed child frame on the left tape with the head at the tag.
+The controller records the verdict and pushes a frame on success. -/
 def gateVisit (tapes : GateVisitTapes k) {Inspect Check : Type}
     (inspect : CountingAuxPDA k Bool Bool Inspect) (orCheck : CountingAuxPDA k Bool Bool Check) :
     CountingAuxPDA k Bool Bool (GateVisitState Inspect Check) :=

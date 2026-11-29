@@ -9,6 +9,8 @@ module
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.LayerScan
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.MinIsolation
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.NativeReplay
+import all CslibFrontier.Computability.Machines.AuxPDA.Sequential
+import all CslibFrontier.Computability.Machines.AuxPDA.StackTransfer
 
 /-!
 # Tests for min-isolation of proof trees in layered semi-unbounded circuits
@@ -565,5 +567,27 @@ example :
     ((orTransfer preparedVisitTapes).runBranch
       (Dispatch.entry (fun _ : Bool => Unit) cfg) [0, 0]).map
       (fun out => out.stack) = some (pendingGateBits (N := 3) [2, 0]) := rfl
+
+private def bufferedOrCfg (word : List Bool) : Turing.AuxPDA.Cfg 8 Bool Bool Unit [] :=
+  { preparedVisitCfg with
+    tapes := { preparedVisitCfg.tapes with
+      workTapes := Function.update preparedVisitCfg.tapes.workTapes preparedVisitTapes.left
+        (Turing.tapeOfList word) } }
+
+-- The true option tag is consumed before pushing the frame for gate 1.
+open Turing.CountingAuxPDA in
+example :
+    ((transferOrAnswer preparedVisitTapes).runBranch
+      (Sequential.left (orTransfer preparedVisitTapes) (bufferedOrCfg [true, true, false]))
+      [0, 0, 0, 0, 0]).map (fun out => out.stack) =
+      some (pendingGateBits (N := 3) [1, 2, 0]) := rfl
+
+-- An absent answer replaces the previous true verdict and leaves the pending stack intact.
+open Turing.CountingAuxPDA in
+example :
+    ((transferOrAnswer preparedVisitTapes).runBranch
+      (Sequential.left (orTransfer preparedVisitTapes) (bufferedOrCfg [])) [0, 0, 0]).map
+      (fun out => (out.stack, out.tapes.workTapeSymbols preparedVisitTapes.status)) =
+      some (pendingGateBits (N := 3) [2, 0], some false) := rfl
 
 end CslibFrontierTests.SemiUnboundedMinIsolation
