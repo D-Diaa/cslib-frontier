@@ -523,6 +523,78 @@ theorem DiskCuts.isCompact_support {D : ContinuousDrawing G} (cuts : D.DiskCuts)
   (((G.vertices.finite_toSet.image D.vertex).isCompact).union
     (isCompact_iUnion cuts.isCompact_trimmed)).union (isCompact_iUnion cuts.isCompact_radialSegment)
 
+open RotationSystem in
+/-- The disk cuts can be confined to any open neighborhood of the declared
+vertex points. The cut drawing and original embedding have identical support
+outside that neighborhood. -/
+theorem IsEmbedding.exists_diskCuts_preserving_support_outside {D : ContinuousDrawing G}
+    (h : D.IsEmbedding) (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
+    {U : Set ℂ} (hU : IsOpen U) (hV : ∀ v ∈ G.vertices, D.vertex v ∈ U) :
+    ∃ cuts : D.DiskCuts, cuts.support \ U = D.support \ U := by
+  have near_ends (e : Fin G.edges.length) :
+      ∃ δ ∈ Ioc (0 : ℝ) (1 / 3),
+        (∀ t ∈ Icc 0 δ, (D.route e).extend t ∈ U) ∧
+        (∀ t ∈ Icc (1 - δ) 1, (D.route e).extend t ∈ U) := by
+    let p := (D.route e).extend
+    have hp : Continuous p := (D.route e).continuous_extend
+    have hp0 : p 0 ∈ U := by
+      change (D.route e).extend 0 ∈ U
+      rw [Path.extend_zero]
+      exact hV _ (vertex_mem hG (e, false))
+    have hp1 : p 1 ∈ U := by
+      change (D.route e).extend 1 ∈ U
+      rw [Path.extend_one]
+      exact hV _ (vertex_mem hG (e, true))
+    obtain ⟨a, ha, hnear0⟩ := Metric.isOpen_iff.mp (hU.preimage hp) 0 hp0
+    obtain ⟨b, hb, hnear1⟩ := Metric.isOpen_iff.mp (hU.preimage hp) 1 hp1
+    let δ := min (min a b / 2) (1 / 3)
+    have hab : 0 < min a b := lt_min ha hb
+    have hδa : δ < a := (min_le_left _ _).trans_lt
+      ((half_lt_self hab).trans_le (min_le_left _ _))
+    have hδb : δ < b := (min_le_left _ _).trans_lt
+      ((half_lt_self hab).trans_le (min_le_right _ _))
+    refine ⟨δ, ⟨lt_min (half_pos hab) (by norm_num), min_le_right _ _⟩, ?_, ?_⟩
+    · intro t ht
+      apply hnear0
+      rw [Metric.mem_ball, Real.dist_eq, sub_zero, abs_of_nonneg ht.1]
+      exact ht.2.trans_lt hδa
+    · intro t ht
+      apply hnear1
+      rw [Metric.mem_ball, Real.dist_eq, abs_of_nonpos (sub_nonpos.mpr ht.2)]
+      have hlt := ht.1.trans_lt' (sub_lt_sub_left hδb 1)
+      linarith
+  choose δ hδ hbegin hend using near_ends
+  obtain ⟨cuts, htimes, hclear⟩ := h.exists_diskCuts_within hG δ hδ hU.isClosed_compl
+    (fun v hv hn => hn (hV v hv))
+  refine ⟨cuts, Set.ext fun w => ⟨?_, ?_⟩⟩
+  · rintro ⟨hw, hnU⟩
+    refine ⟨?_, hnU⟩
+    rcases hw with (hv | hm) | hr
+    · exact Or.inl hv
+    · obtain ⟨e, ht⟩ := mem_iUnion.mp hm
+      obtain ⟨t, ht, rfl⟩ := ht
+      have htime := cuts.trimmedTimes_subset e ht
+      exact Or.inr (mem_iUnion.mpr ⟨e, ⟨t, ⟨htime.1.le, htime.2.le⟩, rfl⟩⟩)
+    · obtain ⟨d, hd⟩ := mem_iUnion.mp hr
+      have hv := vertex_mem hG d
+      exact (Set.disjoint_left.mp (hclear d.vertex hv)
+        (cuts.radialSegment_subset_disk d hv hd) hnU).elim
+  · rintro ⟨hw, hnU⟩
+    refine ⟨?_, hnU⟩
+    rcases hw with hv | hRoutes
+    · exact Or.inl (Or.inl hv)
+    · obtain ⟨e, he⟩ := mem_iUnion.mp hRoutes
+      have hWitness : ∃ t : ℝ, t ∈ Icc 0 1 ∧ (D.route e).extend t = w := he
+      obtain ⟨t, ht, hpoint⟩ := hWitness
+      have hnotU : (D.route e).extend t ∉ U := by rwa [hpoint]
+      have hstart : cuts.start e ≤ t := by
+        by_contra! hs
+        exact hnotU (hbegin e t ⟨ht.1, (hs.trans (htimes e).1).le⟩)
+      have hfinish : t ≤ cuts.finish e := by
+        by_contra! hf
+        exact hnotU (hend e t ⟨((htimes e).2.trans hf).le, ht.2⟩)
+      exact Or.inl (Or.inr (mem_iUnion.mpr ⟨e, ⟨t, ⟨hstart, hfinish⟩, hpoint⟩⟩))
+
 /-- Distance along a radial segment is the nonnegative segment parameter times
 the disk radius. -/
 theorem DiskCuts.dist_on_radial {D : ContinuousDrawing G} (cuts : D.DiskCuts) (d : G.Dart)

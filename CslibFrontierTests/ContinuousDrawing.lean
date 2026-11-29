@@ -77,6 +77,27 @@ private theorem drawing_embedding : drawing.IsEmbedding where
       norm_num at hre
       linarith [ha.1, ha.2, hb.1, hb.2]
 
+-- A specified edge midpoint survives cuts confined to the complement of that point.
+example : ∃ cuts : drawing.DiskCuts, ((1 / 2 : ℝ) : ℂ) ∈ cuts.support := by
+  let q : ℂ := ((1 / 2 : ℝ) : ℂ)
+  have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
+  have hV : ∀ v ∈ twoEdges.vertices, drawing.vertex v ∈ ({q} : Set ℂ)ᶜ := by
+    intro v hv
+    have hv' : v = 0 ∨ v = 1 ∨ v = 2 ∨ v = 3 := by simpa [twoEdges] using hv
+    intro he
+    have hr := congrArg Complex.re (mem_singleton_iff.mp he)
+    simp only [drawing, Complex.natCast_re, q, Complex.ofReal_re] at hr
+    rcases hv' with rfl | rfl | rfl | rfl <;> norm_num at hr
+  obtain ⟨cuts, hs⟩ := drawing_embedding.exists_diskCuts_preserving_support_outside hdecl
+    isClosed_singleton.isOpen_compl hV
+  let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
+  have he : (drawing.route e).extend (1 / 2) = q := by
+    rw [extend_drawing e ⟨by norm_num, by norm_num⟩]
+    norm_num [e, q]
+  have hD : q ∈ drawing.support \ ({q} : Set ℂ)ᶜ :=
+    ⟨Or.inr (mem_iUnion.mpr ⟨e, ⟨1 / 2, ⟨by norm_num, by norm_num⟩, he⟩⟩), by simp⟩
+  exact ⟨cuts, (hs.symm ▸ hD).1⟩
+
 -- The adjacent edges keep distinct contacts at their shared vertex and miss the isolated disk.
 example :
     let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
