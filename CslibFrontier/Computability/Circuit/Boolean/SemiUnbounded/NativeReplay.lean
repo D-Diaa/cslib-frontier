@@ -110,29 +110,71 @@ theorem pushGateFrame_runBranch (tape : Fin k) (cfg : AuxPDA.Cfg k Bool Bool Uni
   exact ⟨_, h, rfl, by simp [pendingGateBits, hstack, frame], rfl,
     fun _ hi => Function.update_of_ne hi _ _⟩
 
-/-- The native pop removes exactly one gate frame and writes its ID in the prepared interval.
-All later pending frames are preserved. -/
-theorem popGateFrame_runBranch (tape : Fin k) (cfg : AuxPDA.Cfg k Bool Bool Unit input)
-    (g : Fin N) (pending : List (Fin N)) (hstate : cfg.tapes.state = some ())
+open MultiTapeTM in
+/-- Pop a gate frame into the marked register and rewind its head for inspection. -/
+noncomputable def popGateRegister (tape : Fin k) :
+    CountingAuxPDA k Bool Bool (Unit ⊕ RewindWorkState) :=
+  (popWorkWord tape).seq (rewindAuxWorkWord tape)
+
+open MultiTapeTM in
+/-- The popped gate becomes a complete binary word with its head at cell zero.
+The other work tapes, input cursor, and pending gate frames below the popped frame are preserved.
+The pop and rewind use a single complete trace, within `2 * N.size + 3` transitions. -/
+theorem popGateRegister_runBranch (tape : Fin k) (cfg : AuxPDA.Cfg k Bool Bool Unit input)
+    (g : Fin N) (pending : List (Fin N)) (marks : List Bool)
+    (hlen : marks.length = N.size) (hstate : cfg.tapes.state = some ())
     (hstack : cfg.stack = pendingGateBits (g :: pending))
-    (hmarks : ∀ j < N.size,
-      (cfg.tapes.workTapes tape (cfg.tapes.workTapePos tape + (j : ℤ))).isSome)
-    (hblank : cfg.tapes.workTapes tape (cfg.tapes.workTapePos tape + (N.size : ℤ)) = none) :
-    ∃ out, (popWorkWord tape).runBranch cfg (List.replicate (N.size + 1) 0) = some out ∧
-      out.Halted ∧ out.stack = pendingGateBits pending ∧
-        decodeReplayChoice N (readGateFrame N (out.tapes.workTapes tape)
-          (cfg.tapes.workTapePos tape)) = some g := by
-  let frame := Cslib.BitString.binaryWord N.size g.val
-  have hlen : frame.length = N.size :=
+    (hmarks : cfg.tapes.workTapes tape = tapeOfList marks)
+    (hhead : cfg.tapes.workTapePos tape = 0) :
+    let entry := Sequential.left (rewindAuxWorkWord tape) cfg
+    let word := Cslib.BitString.binaryWord N.size g.val
+    let finish : AuxPDA.Cfg k Bool Bool (Unit ⊕ RewindWorkState) input :=
+      ⟨{ cfg.tapes.withState none with
+        workTapes := Function.update cfg.tapes.workTapes tape (tapeOfList word) },
+        pendingGateBits pending⟩
+    (popGateRegister tape).HaltsWithin (2 * N.size + 3) entry ∧
+      ∃! trace, (popGateRegister tape).runBranch entry trace = some finish := by
+  let word := Cslib.BitString.binaryWord N.size g.val
+  have hw : word.length = N.size :=
     Cslib.BitString.length_binaryWord (g.isLt.trans (Nat.lt_size_self N))
-  have h := popWorkWord_runBranch tape cfg frame (pendingGateBits pending) hstate hstack
-    (by simpa only [hlen] using hmarks) (by simpa only [hlen] using hblank)
-  have hread := readGateFrame_writeBlock (cfg.tapes.workTapes tape)
-    (cfg.tapes.workTapePos tape) frame hlen
-  refine ⟨_, (congrArg (fun n => (popWorkWord tape).runBranch cfg (List.replicate (n + 1) 0))
-    hlen).symm.trans h, rfl, rfl, ?_⟩
-  simp only [Function.update_self, hread]
-  exact (decodeReplayChoice_eq_some_iff _ _).mpr rfl
+  let mid : AuxPDA.Cfg k Bool Bool Unit input :=
+    ⟨{ cfg.tapes with
+      state := none
+      workTapes := Function.update cfg.tapes.workTapes tape (tapeOfList word)
+      workTapePos := Function.update cfg.tapes.workTapePos tape (word.length : ℤ) },
+      pendingGateBits pending⟩
+  have hmarks' : ∀ j < word.length,
+      (cfg.tapes.workTapes tape (cfg.tapes.workTapePos tape + (j : ℤ))).isSome := by
+    intro j hj
+    rw [hmarks, hhead, zero_add, tapeOfList_ofNat,
+      List.getElem?_eq_getElem (by simpa only [hw, hlen] using hj)]
+    rfl
+  have hblank : cfg.tapes.workTapes tape
+      (cfg.tapes.workTapePos tape + (word.length : ℤ)) = none := by
+    rw [hmarks, hhead, zero_add, tapeOfList_ofNat, List.getElem?_eq_none_iff, hlen, hw]
+  have hpop : (popWorkWord tape).runBranch cfg (List.replicate (word.length + 1) 0) =
+      some mid := by
+    have hr := popWorkWord_runBranch tape cfg word (pendingGateBits pending) hstate
+      (by simpa only [word, pendingGateBits, List.flatMap_cons] using hstack) hmarks' hblank
+    simpa only [hmarks, hhead, zero_add,
+      CopyBlock.writeBlock_tapeOfList marks word (hlen.trans hw.symm), mid] using hr
+  obtain ⟨rewindTrace, ⟨htime, hrewind⟩, _⟩ := rewindAuxWorkWord_runBranch tape mid word
+    word.length (Function.update_self _ _ _) (Function.update_self _ _ _) le_rfl
+  have hfull := Sequential.runBranch_append (popWorkWord tape) (rewindAuxWorkWord tape)
+    hpop rfl hrewind
+  simp only [mid, Function.update_idem,
+    show Function.update cfg.tapes.workTapePos tape 0 = cfg.tapes.workTapePos by
+      rw [← hhead, Function.update_eq_self],
+    Sequential.right, Cfg.withState, Cfg.mapState, Option.map_none] at hfull
+  have hdet (c : AuxPDA.Cfg k Bool Bool (Unit ⊕ RewindWorkState) input) :
+      ((popGateRegister tape).actions c).length ≤ 1 :=
+    seq_actions_length_le_one (popWorkWord tape) (rewindAuxWorkWord tape)
+      (popWorkWord_actions_length_le_one tape) (rewindAuxWorkWord_actions_length_le_one tape) c
+  have hc := haltsWithin_of_runBranch_of_actions_length_le_one _ hdet hfull rfl
+  refine ⟨hc.mono ?_, _, hfull, fun _ hr =>
+    runBranch_unique_of_actions_length_le_one _ hdet hr hfull rfl rfl⟩
+  simp only [List.length_append, List.length_replicate]
+  omega
 
 open MultiTapeTM MultiTapeTM.ComputableInSpace in
 /-- Prepare the reversed frame that the native push reads. The binary gate count already
@@ -718,18 +760,20 @@ theorem gateVisitCase_binary_runBranch (tapes : GateVisitTapes k) {Check : Type}
   change (Sequential.right (First := Unit) out).tapes.state = none
   simp [Sequential.right, Cfg.mapState, he]
 
-/-- Control states for popping a gate, inspecting it, and dispatching to its case. -/
+open MultiTapeTM in
+/-- Control states for popping and rewinding a gate, inspecting it, and dispatching to its case. -/
 abbrev GateVisitState (Inspect Check : Type) :=
-  Unit ⊕ (Inspect ⊕ Option (Σ kind : GateKind Unit, GateCaseState Check kind))
+  (Unit ⊕ RewindWorkState) ⊕ (Inspect ⊕ Option (Σ kind : GateKind Unit, GateCaseState Check kind))
 
-/-- Compose the native pop, a gate inspection routine, and the gate-case controller.
-The inspection routine prepares the gate-kind bits and the child intervals. The OR
+/-- Pop and rewind the current gate, inspect its register, and dispatch to its gate case.
+Inspection starts with the gate word head at its first cell and prepares the gate-kind
+bits and child intervals. The OR
 check puts the optional reversed child frame on the left tape with the head at the tag.
 The controller records the verdict and pushes a frame on success. -/
-def gateVisit (tapes : GateVisitTapes k) {Inspect Check : Type}
+noncomputable def gateVisit (tapes : GateVisitTapes k) {Inspect Check : Type}
     (inspect : CountingAuxPDA k Bool Bool Inspect) (orCheck : CountingAuxPDA k Bool Bool Check) :
     CountingAuxPDA k Bool Bool (GateVisitState Inspect Check) :=
-  (popWorkWord tapes.frame).seq
+  (popGateRegister tapes.frame).seq
     (inspect.seq (dispatch (gateVisitCase tapes orCheck) (gateVisitKind tapes)))
 
 end Cslib.Circuits.Boolean.LayeredSemiUnboundedCircuit

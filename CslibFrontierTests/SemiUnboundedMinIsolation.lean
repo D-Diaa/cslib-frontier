@@ -529,7 +529,7 @@ open Turing Turing.CountingAuxPDA in
 private def preparedVisitCfg : AuxPDA.Cfg 8 Bool Bool Unit [] where
   tapes := { Turing.Cfg.init () [] with
     workTapes := fun i p =>
-      if i = 0 then if p = 0 ∨ p = 1 then some false else none
+      if i = 0 then Turing.tapeOfList [false, false] p
       else if i = 1 then if 0 ≤ p then (Cslib.BitString.lowBits (3 : ℕ).size 1)[p.toNat]? else none
       else if i = 2 then if 0 ≤ p then (Cslib.BitString.lowBits (3 : ℕ).size 2)[p.toNat]? else none
       else if p = 0 then some (i = 4 || i = 5 || i = 7) else none }
@@ -541,15 +541,39 @@ private def preparedVisitNoop : CountingAuxPDA 8 Bool Bool Unit where
   tr _ _ _ _ := [⟨⟨0, fun _ => (none, 0), none, none⟩, .stay⟩]
 
 -- The fixture has the binary-AND tag and the two prepared reversed child frames.
--- The full controller pops the parent, inspects, selects the AND case, then pushes right/left.
-open Turing.CountingAuxPDA in
+-- The full controller pops and rewinds the parent, then pushes right/left.
+open Turing Turing.CountingAuxPDA in
 example :
     let tail := preparedVisitNoop.seq
       (dispatch (gateVisitCase preparedVisitTapes preparedVisitNoop)
         (gateVisitKind preparedVisitTapes))
-    ((gateVisit preparedVisitTapes preparedVisitNoop preparedVisitNoop).runBranch
-      (Sequential.left tail preparedVisitCfg) (List.replicate 11 0)).map (fun cfg => cfg.stack) =
-      some (pendingGateBits (N := 3) [1, 2, 0]) := rfl
+    let frameTape := preparedVisitTapes.frame
+    let start := Sequential.left tail
+      (Sequential.left (rewindAuxWorkWord frameTape) preparedVisitCfg)
+    ∃ trace out, (gateVisit preparedVisitTapes preparedVisitNoop preparedVisitNoop).runBranch
+        start trace = some out ∧
+      out.stack = pendingGateBits (N := 3) [1, 2, 0] ∧
+      out.tapes.workTapePos frameTape = 0 ∧
+      out.tapes.workTapes frameTape = tapeOfList (Cslib.BitString.binaryWord (3 : ℕ).size 2) := by
+  dsimp only
+  let tail := preparedVisitNoop.seq
+    (dispatch (gateVisitCase preparedVisitTapes preparedVisitNoop)
+      (gateVisitKind preparedVisitTapes))
+  let frameTape := preparedVisitTapes.frame
+  obtain ⟨_, popTrace, hpop, _⟩ := popGateRegister_runBranch frameTape preparedVisitCfg
+    (2 : Fin 3) [0] [false, false] rfl rfl rfl rfl rfl
+  let mid : AuxPDA.Cfg 8 Bool Bool (Unit ⊕ MultiTapeTM.RewindWorkState) [] :=
+    ⟨{ preparedVisitCfg.tapes.withState none with
+      workTapes := Function.update preparedVisitCfg.tapes.workTapes frameTape
+        (tapeOfList (Cslib.BitString.binaryWord (3 : ℕ).size 2)) }, pendingGateBits (N := 3) [0]⟩
+  let afterPop := Sequential.start tail mid
+  have htail : ∃ out, tail.runBranch afterPop (List.replicate 8 0) = some out ∧
+      out.stack = pendingGateBits (N := 3) [1, 2, 0] ∧ out.tapes.workTapePos frameTape = 0 ∧
+      out.tapes.workTapes frameTape = tapeOfList (Cslib.BitString.binaryWord (3 : ℕ).size 2) := by
+    exact ⟨_, rfl, rfl, rfl, rfl⟩
+  obtain ⟨out, hout, hs, hh, hw⟩ := htail
+  exact ⟨_, Sequential.right out,
+    Sequential.runBranch_append (popGateRegister frameTape) tail hpop rfl hout, hs, hh, hw⟩
 
 -- A true verdict transfers the prepared frame from the left buffer.
 open Turing.CountingAuxPDA in

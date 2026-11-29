@@ -299,7 +299,50 @@ namespace Turing.CountingAuxPDA
 
 open MultiTapeTM
 
-variable {k m : ℕ} {StackSym : Type} {input : List Bool}
+variable {k m : ℕ} {Symbol StackSym : Type}
+
+/-- Rewind the selected work word while leaving the auxiliary stack in place. -/
+noncomputable def rewindAuxWorkWord (tape : Fin k) :
+    CountingAuxPDA k Symbol StackSym RewindWorkState :=
+  ofMultiTapeCTM (MultiTapeCTM.ofDeterministic ((rewindWork Symbol).extendTapes (tapeEmb tape)))
+
+/-- The word rewind is deterministic at the level of transition occurrences. -/
+theorem rewindAuxWorkWord_actions_length_le_one {input : List Symbol} (tape : Fin k)
+    (cfg : AuxPDA.Cfg k Symbol StackSym RewindWorkState input) :
+    ((rewindAuxWorkWord tape).actions cfg).length ≤ 1 :=
+  ofDeterministic_actions_length_le_one _ cfg
+
+/-- The selected word head returns to zero. All tape contents, the physical input cursor,
+the output, and the stack are preserved. -/
+theorem rewindAuxWorkWord_runBranch {State : Type} {input : List Symbol} (tape : Fin k)
+    (cfg : AuxPDA.Cfg k Symbol StackSym State input) (word : List Symbol) (p : ℕ)
+    (hword : cfg.tapes.workTapes tape = tapeOfList word)
+    (hpos : cfg.tapes.workTapePos tape = p) (hp : p ≤ word.length) :
+    let phase := rewindAuxWorkWord (Symbol := Symbol) (StackSym := StackSym) tape
+    let finish : AuxPDA.Cfg k Symbol StackSym RewindWorkState input :=
+      ⟨{ cfg.tapes.withState none with
+        workTapePos := Function.update cfg.tapes.workTapePos tape 0 }, cfg.stack⟩
+    ∃! trace, trace.length ≤ p + 2 ∧
+      phase.runBranch (Sequential.start phase cfg) trace = some finish := by
+  let tm := (rewindWork Symbol).extendTapes (tapeEmb tape)
+  let start := cfg.tapes.withState (some tm.q₀)
+  have hsmall : oneTapeCfg tape start =
+      ⟨some (rewindWork Symbol).q₀, cfg.tapes.inputPos, fun _ => tapeOfList word,
+        fun _ => (p : ℤ), cfg.tapes.output⟩ := by
+    exact Cfg.ext rfl rfl (funext fun _ => hword) (funext fun _ => hpos) rfl
+  have hrun : tm.runFrom start (p + 2) =
+      { cfg.tapes.withState none with
+        workTapePos := Function.update cfg.tapes.workTapePos tape 0 } := by
+    dsimp only [tm]
+    rw [runFrom_tapeEmb, hsmall, runFrom_rewindWork_none _ _ _ rfl hp, embed_tapeEmb]
+    simp [start, Cfg.withState, ← hword]
+  have hhalt : (tm.runFrom start (p + 2)).Halted := by rw [hrun]; rfl
+  simpa only [rewindAuxWorkWord, tm, Sequential.start, hrun, start, ofMultiTapeCTM,
+    MultiTapeCTM.ofDeterministic] using
+    existsUnique_runBranch_ofDeterministic tm
+      (⟨start, cfg.stack⟩ : AuxPDA.Cfg k Symbol StackSym _ input) (p + 2) hhalt
+
+variable {input : List Bool}
 
 /-- Frame a live register on the selected prefix tape and then run the query on that prefix.
 The framing and query share the prefix tape, and the query's other selected tapes start blank.

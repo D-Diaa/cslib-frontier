@@ -246,6 +246,12 @@ theorem popWorkWord_runBranch {wordIn : List Bool} (tape : Fin k)
     simp [next, writeWorkBit, Function.update, writeWordBlock_cons, Int.add_assoc,
       Int.add_comm (1 : ℤ)]
 
+/-- A native pop offers at most one transition occurrence. -/
+theorem popWorkWord_actions_length_le_one {wordIn : List Bool} (tape : Fin k)
+    (cfg : AuxPDA.Cfg k Bool Bool Unit wordIn) : ((popWorkWord tape).actions cfg).length ≤ 1 := by
+  cases hc : cfg.tapes.state <;> cases hw : cfg.tapes.workTapeSymbols tape <;>
+    cases ht : cfg.topSym <;> simp [actions, popWorkWord, hc, hw, ht]
+
 /-- Every pop branch for the marked word halts within its length plus the closing blank test. -/
 theorem popWorkWord_haltsWithin {wordIn : List Bool} (tape : Fin k)
     (cfg : AuxPDA.Cfg k Bool Bool Unit wordIn) (word rest : List Bool)
@@ -255,11 +261,9 @@ theorem popWorkWord_haltsWithin {wordIn : List Bool} (tape : Fin k)
     (hblank : cfg.tapes.workTapes tape (cfg.tapes.workTapePos tape + (word.length : ℤ)) = none) :
     (popWorkWord tape).HaltsWithin (word.length + 1) cfg := by
   rw [← List.length_replicate (a := (0 : ℕ)) (n := word.length + 1)]
-  refine (popWorkWord tape).haltsWithin_of_runBranch_of_actions_length_le_one
-    ?_ (popWorkWord_runBranch tape cfg word rest hstate hstack hmarks hblank) rfl
-  intro c
-  cases hc : c.tapes.state <;> cases hw : c.tapes.workTapeSymbols tape <;>
-    cases ht : c.topSym <;> simp [actions, popWorkWord, hc, hw, ht]
+  exact (popWorkWord tape).haltsWithin_of_runBranch_of_actions_length_le_one
+    (popWorkWord_actions_length_le_one tape)
+    (popWorkWord_runBranch tape cfg word rest hstate hstack hmarks hblank) rfl
 
 /-! ### Guessing a word into a marked interval -/
 
