@@ -26,7 +26,8 @@ and overwrite the bit in place (`Turing.MultiTapeTM.set_delimit_append_cons`).
 ## Main results
 
 * `Turing.MultiTapeTM.getElem_delimit`: the bit at each position of `delimit w`.
-* `Turing.MultiTapeTM.getElem?_delimit_two_mul`, `Turing.MultiTapeTM.getElem?_delimit_two_mul_add_one`,
+* `Turing.MultiTapeTM.getElem?_delimit_two_mul`,
+  `Turing.MultiTapeTM.getElem?_delimit_two_mul_add_one`,
   `Turing.MultiTapeTM.getElem?_delimit_two_mul_length`: the marker, data, and terminator bits of
   `delimit w` by position.
 * `Turing.MultiTapeTM.forall_getElem?_delimit_iff`: a predicate agrees with `delimit w` placed at
