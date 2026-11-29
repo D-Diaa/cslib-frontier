@@ -132,7 +132,7 @@ theorem compileAuxPDA_orChild_inSpace {α ρ : Type} {encA : α ↪ List Bool}
   let : Fintype State := Fintype.ofEquiv _ eState.symm
   let M' := M.withEmptyStackHalt
   let drained := drainStateEquivFin eState
-  let e (p : ρ × α) := boundedSurfaceEquivFin (k := k) eStack drained (encA p.2) (s p)
+  let e (p : ρ × α) := drainSurfaceEquivFin (k := k) eStack eState (encA p.2) (s p)
   let read (p : ρ × α) (i : ℕ) :=
     boundedSurfaceInputSymbol mStack (mState + 1) k (s p) i (encA p.2)
   let accept (p : ρ × α) (v : ℕ) :=
@@ -142,6 +142,9 @@ theorem compileAuxPDA_orChild_inSpace {α ρ : Type} {encA : α ↪ List Bool}
   let pushPop (p : ρ × α) (u a b v : ℕ) :=
     boundedPushPopWithSymbols eStack drained M' (encA p.2).length (s p) u a b v
       (read p u) (read p b)
+  have hread_eq (p : ρ × α) (u : BoundedSurfaceCfg k StackSym (Option State)
+      (encA p.2) (s p)) : read p (e p u).val = u.inputSymbol :=
+    boundedSurfaceInputSymbol_eq (eStack := eStack) (eState := drained) u
   have hn := budget_inputLength hContext
   have hread {i : ρ × α → ℕ}
       (hi : ComputableInSpace i (encPair encR encA) encNat budget) :
@@ -168,16 +171,16 @@ theorem compileAuxPDA_orChild_inSpace {α ρ : Type} {encA : α ↪ List Bool}
   · intro p u v
     obtain ⟨u, rfl⟩ := (e p).surjective u
     obtain ⟨v, rfl⟩ := (e p).surjective v
-    dsimp only [stay, read, e]
-    rw [boundedSurfaceInputSymbol_eq u, Equiv.symm_apply_apply, Equiv.symm_apply_apply]
+    dsimp only [stay]
+    rw [hread_eq p u, Equiv.symm_apply_apply, Equiv.symm_apply_apply]
     exact boundedStayWithSymbol_eq_true eStack drained M' u v
   · intro p u a b v
     obtain ⟨u, rfl⟩ := (e p).surjective u
     obtain ⟨a, rfl⟩ := (e p).surjective a
     obtain ⟨b, rfl⟩ := (e p).surjective b
     obtain ⟨v, rfl⟩ := (e p).surjective v
-    dsimp only [pushPop, read, e]
-    rw [boundedSurfaceInputSymbol_eq u, boundedSurfaceInputSymbol_eq b]
+    dsimp only [pushPop]
+    rw [hread_eq p u, hread_eq p b]
     simp only [Equiv.symm_apply_apply]
     exact boundedPushPopWithSymbols_eq_true eStack drained M' u a b v
   · intro v hv
@@ -189,7 +192,7 @@ theorem compileAuxPDA_orChild_inSpace {α ρ : Type} {encA : α ↪ List Bool}
       hu ha hb hv (hread hu) (hread hb)
   · intro p
     apply congrArg encBool
-    dsimp only [compileAuxPDA, e, M', drainSurfaceEquivFin, drained]
+    dsimp only [compileAuxPDA, e, M']
     congr 1
 
 end Cslib.Circuits.Boolean.AuxPDACompiler
