@@ -8,7 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.ProofTreeReplay
-public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.GateEncoding
+public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.CompilerParametersSpace
+import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.BalancedCircuitSpace
+import CslibFrontier.Computability.Machines.AuxPDA.BoundedSurfaceSpace
 public import CslibFrontier.Computability.Machines.AuxPDA.StackTransfer
 public import CslibFrontier.Computability.Machines.AuxPDA.Sequential
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
@@ -28,7 +30,7 @@ the online proof-tree checker. A valid gate ID has exactly one native guessing t
 
 namespace Cslib.Circuits.Boolean.LayeredSemiUnboundedCircuit
 
-open Turing Turing.CountingAuxPDA
+open _root_.Turing _root_.Turing.CountingAuxPDA
 
 variable {N k : ℕ} {input : List Bool}
 
@@ -155,6 +157,45 @@ theorem decodeReplayChoice_inSpace {α : Type} {enc : α ↪ List Bool} {budget 
   · by_cases hv : Cslib.BitString.binaryValue (bits x) < count x <;>
       simp [decodeReplayChoice, hw, hv]
   · simp [decodeReplayChoice, hw]
+
+open AuxPDA AuxPDACompiler MultiTapeTM MultiTapeTM.ComputableInSpace in
+/-- Check a guessed OR-child word against the compiled circuit within the common register
+budget. The decoder rejects invalid words before any OR-edge query is needed. -/
+theorem compileAuxPDA_replayOrChild_inSpace {α ρ : Type} {encA : α ↪ List Bool}
+    {encR : ρ ↪ List Bool} {s t budget : ρ × α → ℕ}
+    {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State)
+    (eStack : StackSym ≃ Fin mStack) (eState : State ≃ Fin mState)
+    {parent : ∀ p : ρ × α,
+      Fin (compiledGateCount mStack mState k (encA p.2).length (s p) (t p))}
+    {bits : ρ × α → List Bool}
+    (hContext : CoversContext encR encA budget)
+    (hs : ComputableInSpace s (encPair encR encA) encNat budget) (hRadius : s ≼ budget)
+    (ht : ComputableInSpace t (encPair encR encA) encNat budget)
+    (hg : ComputableInSpace (fun p => (parent p).val) (encPair encR encA) encNat budget)
+    (hb : ComputableInSpace bits (encPair encR encA) encBits budget) :
+    ComputableInSpace (fun p =>
+      let C := compileAuxPDA M eStack eState (encA p.2) (s p) (t p)
+      ((decodeReplayChoice (compiledGateCount mStack mState k (encA p.2).length (s p) (t p))
+        (bits p)).map fun g => @decide (C.orChild (parent p) g) (Classical.propDecidable _)).getD
+          false) (encPair encR encA) encBool budget := by
+  let count (p : ρ × α) := compiledGateCount mStack mState k (encA p.2).length (s p) (t p)
+  let checked (p : ρ × α) := decodeReplayChoice (count p) (bits p)
+  let fallback (p : ρ × α) : Fin (count p) := ⟨0, Nat.zero_lt_succ _⟩
+  let child (p : ρ × α) : Fin (count p) := (checked p).getD (fallback p)
+  have hcount : ComputableInSpace count (encPair encR encA) encNat budget :=
+    balancedGateCount_inSpace
+      (boundedSurfaceCard_inSpace mStack (mState + 1) k (budget_inputLength hContext) hs hRadius)
+      (compiledRounds_inSpace ht)
+  have hdecode := decodeReplayChoice_inSpace hcount hb
+  have hchild : ComputableInSpace (fun p => (child p).val) (encPair encR encA) encNat budget :=
+    (budget_optionGetD 0 hdecode).of_enc_eq fun p => congrArg encNat (by
+      cases h : checked p <;> simp [child, checked, h, fallback])
+  have hedge := compileAuxPDA_orChild_inSpace M eStack eState hContext hs hRadius ht hg hchild
+  refine (budget_ite ((budget_optionIsSome hdecode).of_enc_eq
+    (g := fun p => (checked p).isSome) fun p => by simp [checked])
+    hedge (budget_const false)).of_enc_eq fun p => congrArg encBool ?_
+  cases h : checked p <;> simp [checked, child, h, count]
 
 /-! ## Gate visit controller -/
 
