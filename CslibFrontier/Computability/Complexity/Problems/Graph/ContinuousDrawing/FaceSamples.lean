@@ -57,15 +57,6 @@ private theorem joinedIn_circle_sector (K : Set ℂ) (z : ℂ) {R α β ρ₁ ρ
   exact (hT.joinedIn _ ⟨(ρ₁, θ₁), ⟨hρ₁, hθ₁⟩, rfl⟩ _ ⟨(ρ₂, θ₂), ⟨hρ₂, hθ₂⟩, rfl⟩).mono
     (by rintro _ ⟨⟨a, b⟩, ⟨ha, hb⟩, rfl⟩; exact havoid a ha b hb)
 
-private theorem exists_lift_in_open_turn {α θ : ℝ} (hne : (θ : Real.Angle) ≠ α) :
-    ∃ τ ∈ Ioo α (α + 2 * Real.pi), (τ : Real.Angle) = θ := by
-  let τ := toIcoMod Real.two_pi_pos α θ
-  have hτ := toIcoMod_mem_Ico Real.two_pi_pos α θ
-  have he : (τ : Real.Angle) = θ := Real.Angle.coe_toIcoMod _ _
-  exact ⟨τ, ⟨hτ.1.lt_of_ne (fun h =>
-    hne (he.symm.trans (congrArg (fun s : ℝ => (s : Real.Angle)) h.symm))),
-    hτ.2⟩, he⟩
-
 private theorem exists_lift_in_open_sector {α β θ : ℝ} (hβ : β ∈ Ioo α (α + 2 * Real.pi))
     (hθ : sbtw (α : Real.Angle) (θ : Real.Angle) (β : Real.Angle)) :
     ∃ τ ∈ Ioo α β, (τ : Real.Angle) = θ := by

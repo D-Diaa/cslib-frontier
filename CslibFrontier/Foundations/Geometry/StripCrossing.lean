@@ -10,8 +10,9 @@ module
 public import CslibFrontier.Init
 public import Mathlib.Analysis.SpecialFunctions.Complex.Arg
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Angle
+public import Mathlib.Topology.Connected.PathConnected
 public import Mathlib.Topology.Path
-import CslibFrontier.Foundations.Geometry.Polygonal.CircleChord
+import CslibFrontier.Foundations.Geometry.Polygonal.CircleGaps
 import Mathlib.Geometry.Euclidean.Sphere.Basic
 import Mathlib.LinearAlgebra.Complex.FiniteDimensional
 import CslibFrontier.Foundations.Analysis.Kakutani
@@ -27,6 +28,8 @@ Brouwer's fixed-point theorem to the two path parameters, projected to the unit
 square. Extending a path along the bounding lines then rules out reversed endpoint
 order for disjoint paths across a strip. In a disk, alternating endpoints force a
 crossing by mapping the disk injectively into a square.
+For paths from the center to the boundary, their endpoints determine which
+boundary points can join in the disk complement.
 -/
 
 public section
@@ -297,5 +300,74 @@ theorem exists_eq_of_paths_in_closedBall_of_alternates {z a b c d : ℂ} {r : �
     (by rintro _ ⟨i, rfl⟩; exact hmaps (hp (Set.mem_range_self i)))
     (by rintro _ ⟨j, rfl⟩; exact hmaps (hq (Set.mem_range_self j)))
   exact ⟨i, j, hinj (hp (Set.mem_range_self i)) (hq (Set.mem_range_self j)) hij⟩
+
+/-- Paths from the disk center that stay in the open disk until their last point
+divide the boundary into gaps. Two free boundary points can join in the closed
+disk avoiding the paths exactly when one of their two open circular arcs contains
+no path endpoint. -/
+theorem joinedIn_closedBall_sdiff_star_iff {ι : Type*} {z : ℂ} {r : ℝ} (hr : 0 < r)
+    {x : ι → ℂ} (p : ∀ i, Path z (x i))
+    (hx : ∀ i, x i ∈ Metric.sphere z r)
+    (hp : ∀ i (t : unitInterval), t ≠ 1 → p i t ∈ Metric.ball z r)
+    {a b : ℂ} (ha : a ∈ Metric.sphere z r \ range x)
+    (hb : b ∈ Metric.sphere z r \ range x) :
+    JoinedIn (Metric.closedBall z r \ insert z (⋃ i, range (p i))) a b ↔
+      (∀ i, ¬ sbtw ((a - z).arg : Real.Angle) ((x i - z).arg : Real.Angle)
+        ((b - z).arg : Real.Angle)) ∨
+      (∀ i, ¬ sbtw ((b - z).arg : Real.Angle) ((x i - z).arg : Real.Angle)
+        ((a - z).arg : Real.Angle)) := by
+  let S := insert z (⋃ i, range (p i))
+  have hboundary {w : ℂ} (hw : w ∈ Metric.sphere z r) (hS : w ∈ S) : w ∈ range x := by
+    rcases hS with rfl | hS
+    · exact (hr.ne (by simpa only [dist_self] using Metric.mem_sphere.mp hw)).elim
+    obtain ⟨i, t, rfl⟩ := mem_iUnion.mp hS
+    by_cases ht : t = 1
+    · exact ⟨i, ht ▸ (p i).target.symm⟩
+    · exact (Set.disjoint_left.mp Metric.sphere_disjoint_ball hw (hp i t ht)).elim
+  have hball (i : ι) : range (p i) ⊆ Metric.closedBall z r := by
+    rintro _ ⟨t, rfl⟩
+    by_cases ht : t = 1
+    · rw [ht, (p i).target]
+      exact Metric.sphere_subset_closedBall (hx i)
+    · exact Metric.ball_subset_closedBall (hp i t ht)
+  have hjoin {u v : ℂ} (hu : u ∈ Metric.sphere z r \ range x)
+      (hv : v ∈ Metric.sphere z r \ range x)
+      (hgap : ∀ i, ¬ sbtw ((u - z).arg : Real.Angle) ((x i - z).arg : Real.Angle)
+        ((v - z).arg : Real.Angle)) :
+      JoinedIn (Metric.closedBall z r \ S) u v := by
+    have h := joinedIn_sphere_sdiff_of_no_between hr
+      ⟨hu.1, fun hS => hu.2 (hboundary hu.1 hS)⟩
+      ⟨hv.1, fun hS => hv.2 (hboundary hv.1 hS)⟩ (by
+        rintro w ⟨hw, hS⟩
+        obtain ⟨i, rfl⟩ := hboundary hw hS
+        exact hgap i)
+    exact h.mono fun _ hw => ⟨Metric.sphere_subset_closedBall hw.1, hw.2⟩
+  constructor
+  · intro h
+    by_contra! hnone
+    obtain ⟨⟨i, hi⟩, ⟨j, hj⟩⟩ := hnone
+    have hab : a ≠ b := by
+      intro he
+      subst b
+      exact sbtw_irrefl_left_right hi
+    have hne : x i ≠ x j := fun he => hj.not_sbtw (he ▸ hi)
+    let q := (p i).symm.trans (p j)
+    have hq : range q = range (p i) ∪ range (p j) := by
+      change range ((p i).symm.trans (p j)) = _
+      rw [Path.trans_range, Path.symm_range]
+    have hqS : range q ⊆ S := by
+      rw [hq]
+      exact union_subset (fun _ hw => mem_insert_of_mem z (mem_iUnion.mpr ⟨i, hw⟩))
+        (fun _ hw => mem_insert_of_mem z (mem_iUnion.mpr ⟨j, hw⟩))
+    obtain ⟨s, t, he⟩ := exists_eq_of_paths_in_closedBall_of_alternates ha.1 hb.1 (hx i) (hx j)
+      hab hne (fun he => ha.2 ⟨i, he.symm⟩) (fun he => hb.2 ⟨i, he⟩)
+      (fun he => ha.2 ⟨j, he.symm⟩) (fun he => hb.2 ⟨j, he⟩)
+      (Or.inl ⟨hi, hj.not_sbtw⟩) h.somePath q
+      (by rintro _ ⟨s, rfl⟩; exact (h.somePath_mem s).1)
+      (by rw [hq]; exact union_subset (hball i) (hball j))
+    exact (h.somePath_mem s).2 (he.symm ▸ hqS (mem_range_self t))
+  · rintro (hgap | hgap)
+    · exact hjoin ha hb hgap
+    · exact (hjoin hb ha hgap).symm
 
 end Cslib.Polygonal

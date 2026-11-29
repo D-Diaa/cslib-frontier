@@ -8,6 +8,8 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Foundations.Geometry.Polygonal.CircleChord
+public import Mathlib.Topology.Connected.PathConnected
+import Mathlib.Analysis.Convex.PathConnected
 import Mathlib.Analysis.SpecialFunctions.Complex.Arg
 import Mathlib.Data.Finset.Lattice.Fold
 
@@ -17,6 +19,7 @@ import Mathlib.Data.Finset.Lattice.Fold
 Real angle representatives in a single turn determine two actual gap points on the
 circle. Finite extrema choose the second gap internally. Empty blocks retain the
 specified cut: when one block is empty, both gaps lie in that block's empty slot.
+An open circular arc free of obstacles joins its endpoints along the circle.
 -/
 
 public section
@@ -24,6 +27,16 @@ public section
 namespace Cslib.Polygonal
 
 open Set
+
+/-- Lift an angle distinct from the cut to a real parameter strictly within one turn. -/
+theorem exists_lift_in_open_turn {α θ : ℝ} (hne : (θ : Real.Angle) ≠ α) :
+    ∃ τ ∈ Ioo α (α + 2 * Real.pi), (τ : Real.Angle) = θ := by
+  let τ := toIcoMod Real.two_pi_pos α θ
+  have hτ := toIcoMod_mem_Ico Real.two_pi_pos α θ
+  have he : (τ : Real.Angle) = θ := Real.Angle.coe_toIcoMod _ _
+  exact ⟨τ, ⟨hτ.1.lt_of_ne (fun h =>
+    hne (he.symm.trans (congrArg (fun s : ℝ => (s : Real.Angle)) h.symm))),
+    hτ.2⟩, he⟩
 
 /-- Cutting before two real representatives in one turn turns their circular order
 into their strict linear order. Equal representatives give no strict betweenness. -/
@@ -152,6 +165,45 @@ theorem circlePoint_of_arg {u : ℂ} (z : ℂ) (s φ : ℝ)
     simpa only [Real.Angle.sin_coe] using congrArg Real.Angle.sin hφ
   rw [circlePoint, ← hc, ← hs, Complex.ofReal_mul, mul_assoc, Complex.ofReal_cos,
     Complex.ofReal_sin, Complex.norm_mul_cos_add_sin_mul_I, Complex.real_smul]
+
+/-- Two free points on a circle can be joined along it if the open oriented arc
+between them misses the obstacle. -/
+theorem joinedIn_sphere_sdiff_of_no_between {z a b : ℂ} {r : ℝ} (hr : 0 < r)
+    {K : Set ℂ} (ha : a ∈ Metric.sphere z r \ K) (hb : b ∈ Metric.sphere z r \ K)
+    (hfree : ∀ w ∈ Metric.sphere z r ∩ K, ¬ sbtw
+      ((a - z).arg : Real.Angle) ((w - z).arg : Real.Angle) ((b - z).arg : Real.Angle)) :
+    JoinedIn (Metric.sphere z r \ K) a b := by
+  by_cases hab : a = b
+  · subst b
+    exact JoinedIn.refl ha
+  let α := (a - z).arg
+  have point_eq {w : ℂ} {θ : ℝ} (hw : w ∈ Metric.sphere z r)
+      (hθ : ((w - z).arg : Real.Angle) = θ) : circlePoint z r θ = w := by
+    have he : ‖w - z‖ = r := by simpa only [dist_eq_norm] using Metric.mem_sphere.mp hw
+    calc
+      circlePoint z r θ = z + (w - z) := by
+        simpa only [one_mul, one_smul, he] using circlePoint_of_arg z 1 θ hθ
+      _ = w := by abel
+  have ha' : circlePoint z r α = a := point_eq ha.1 rfl
+  obtain ⟨β, hβ, he⟩ := exists_lift_in_open_turn (α := α) (θ := (b - z).arg)
+    (fun h => hab (ha'.symm.trans (point_eq hb.1 h)))
+  have hb' : circlePoint z r β = b := point_eq hb.1 he.symm
+  let U := circlePoint z r '' Icc α β
+  have hU : IsPathConnected U :=
+    ((convex_Icc α β).isPathConnected ⟨α, left_mem_Icc.mpr hβ.1.le⟩).image
+      (by unfold circlePoint; fun_prop)
+  refine (hU.joinedIn _ ⟨α, left_mem_Icc.mpr hβ.1.le, ha'⟩ _
+    ⟨β, right_mem_Icc.mpr hβ.1.le, hb'⟩).mono ?_
+  rintro _ ⟨θ, hθ, rfl⟩
+  have hs := circlePoint_mem_sphere z hr.le θ
+  refine ⟨hs, fun hk => ?_⟩
+  rcases hθ.1.eq_or_lt with rfl | hleft
+  · exact ha.2 (ha' ▸ hk)
+  rcases hθ.2.eq_or_lt with rfl | hright
+  · exact hb.2 (hb' ▸ hk)
+  apply hfree _ ⟨hs, hk⟩
+  rw [arg_circlePoint_sub z hr, ← he]
+  exact sbtw_angle_of_lt_of_span_lt hleft hright (by linarith [hβ.2])
 
 private theorem im_circlePoint_div {u : ℂ} (hu : u ≠ 0) (z : ℂ) {ρ : ℝ} (hρ : 0 < ρ)
     (θ φ : ℝ) (hφ : (u.arg : Real.Angle) = φ) :

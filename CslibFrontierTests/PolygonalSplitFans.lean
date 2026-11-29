@@ -8,6 +8,7 @@ import CslibFrontier.Foundations.Geometry.Polygonal.CircleConnector
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Realization.EdgeTransport
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Star
 import CslibFrontier.Foundations.Geometry.StripCrossing
+import Mathlib.Analysis.Convex.PathConnected
 
 /-!
 Automatic two-fan geometry on actual finite circle points, including arbitrary degrees and
@@ -48,6 +49,30 @@ example :
     hab hcd hac hcb had hdb).mp ⟨0, hmid 1, hmid Complex.I⟩
   exact exists_eq_of_paths_in_closedBall_of_alternates ha one_mem_unit_circle hc I_mem_unit_circle
     hab hcd hac hcb had hdb halt
+
+-- A single radial segment leaves one boundary gap, so any two free points can join.
+example {a b : ℂ} (ha : a ∈ Metric.sphere (0 : ℂ) 1 \ ({1} : Set ℂ))
+    (hb : b ∈ Metric.sphere (0 : ℂ) 1 \ ({1} : Set ℂ)) :
+    JoinedIn (Metric.closedBall (0 : ℂ) 1 \ segment ℝ 0 1) a b := by
+  let x : Unit → ℂ := fun _ => 1
+  let p : ∀ i, Path (0 : ℂ) (x i) := fun _ => Path.segment 0 1
+  have hp : ∀ i (t : unitInterval), t ≠ 1 → p i t ∈ Metric.ball (0 : ℂ) 1 := by
+    intro i t ht
+    change Path.segment (0 : ℂ) 1 t ∈ Metric.ball 0 1
+    rw [Path.segment_apply, AffineMap.lineMap_apply_module, smul_zero, zero_add,
+      Complex.real_smul, mul_one, Metric.mem_ball, dist_zero_right, Complex.norm_real,
+      Real.norm_of_nonneg t.property.1]
+    exact t.property.2.lt_of_ne (fun he => ht (Subtype.ext he))
+  have hcontact : Set.range x = ({1} : Set ℂ) := by simp [x]
+  have hstar : insert (0 : ℂ) (⋃ i, Set.range (p i)) = segment ℝ 0 1 := by
+    simp [p, Path.range_segment, Set.iUnion_const, left_mem_segment]
+  have h := joinedIn_closedBall_sdiff_star_iff zero_lt_one p (fun _ => one_mem_unit_circle)
+    hp (hcontact.symm ▸ ha) (hcontact.symm ▸ hb)
+  rw [← hstar]
+  apply h.mpr
+  by_cases hs : sbtw ((a - 0).arg : Real.Angle) ((1 : ℂ) - 0).arg ((b - 0).arg : Real.Angle)
+  · exact Or.inr (fun _ => hs.not_sbtw)
+  · exact Or.inl (fun _ => hs)
 
 -- Opposite sides of the inscribed square have no interior contact.
 example :
