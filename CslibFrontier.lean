@@ -2486,6 +2486,7 @@ public import CslibFrontier.Probability.SmallBias.Code
 public import CslibFrontier.Computability.Circuit.Boolean.WeightedThreshold.ScalarActivity
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.Ramsey.Erdos
 public import CslibFrontier.Foundations.Analysis.HarmonicMean
+public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.AtomProgram
 public import CslibFrontier.Computability.Complexity.Problems.Permanent.ThreeSAT
 public import CslibFrontier.Computability.Circuit.Boolean.Modular.Multiply.PolyTime
 public import CslibFrontier.Computability.Circuit.Frontier.Compiler.Hypergraph.Gaussian.ParamSelection
@@ -6317,6 +6318,7 @@ public import CslibFrontier.Logics.FirstOrder.Raw.Primrec
 public import CslibFrontier.Probability.PlantedClique.Degree
 public import CslibFrontier.GameTheory.P2P.Generosity
 public import CslibFrontier.Logics.FirstOrder.ZeroOneLaw.ExtensionAxiom
+public import CslibFrontier.Computability.PolyTime.CSP.OccurrenceInitialization
 public import CslibFrontier.Computability.Complexity.Classes.SharpP.Space
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.GroupProgram.Roles
 public import CslibFrontier.Computability.LogSpaceDerandomization.NormalizedAtomRows.ReserveOutput
@@ -6679,6 +6681,7 @@ public import CslibFrontier.Crypto.Computational.MLDSA.SignedMatrix
 public import CslibFrontier.Computability.Complexity.Fagin.Tableau.Semantics
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Decision.VisitorBounds
 public import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.Reduction.PolyTime
+public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.OccurrenceInitialization
 public import CslibFrontier.Computability.Circuit.Frontier.Layouts.Matching
 public import CslibFrontier.Computability.Interactive.ThreeMove
 public import CslibFrontier.Computability.LogSpaceDerandomization.HierarchyCanonicalTargets
@@ -10699,6 +10702,7 @@ public import CslibFrontier.Foundations.Order.AntitoneSwap
 public import CslibFrontier.Crypto.Primitives.PRP.Finite
 public import CslibFrontier.Computability.WordRAM.OfTuring
 public import CslibFrontier.Computability.Circuit.Frontier.TensorRank.ThreeWayCut.QuotientColoring
+public import CslibFrontier.Computability.PolyTime.CSP.Atom
 public import CslibFrontier.Foundations.Algebra.Polynomial.SignLabelPolynomialBounds
 public import CslibFrontier.Computability.Circuit.Frontier.Layouts.Carving
 public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.SquareMove

@@ -7,6 +7,7 @@ Authors: OpenAI
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.AtomProgram
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Embedding.Atom
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.DoubleStar
 import CslibFrontier.Logics.Propositional.CSP.Planar.Embedding.Restriction
@@ -336,5 +337,50 @@ theorem atomBoundaryCertificate_accepted (arity : Rel → ℕ) (sem : Rel → Li
     (r : Rel) : verify (PPGadget.atom (arity := arity) (sem := sem) r).body
       (List.ofFn Sum.inl) (atomBoundaryCertificate (arity r)) = true :=
   (Witness.atom arity sem r).accepted
+
+/-- The whole numeric family is the existing ordered two-star certificate, including
+zero arity. The equality identifies complete lists, not just selected accepted entries. -/
+theorem numericAtomBoundaryCertificate_eq (n : ℕ) :
+    numericAtomBoundaryCertificate n = atomBoundaryCertificate n := by
+  suffices hs : (numericAtomBoundaryCertificate n).successor =
+      (atomBoundaryCertificate n).successor from congrArg Graph.RotationCertificate.mk hs
+  apply List.ext_getElem
+  · rw [length_numericAtomBoundaryCertificate, length_atomBoundaryCertificate]
+  · intro d hd hd'
+    have hwindow : d < 4 * n := by simpa only [length_numericAtomBoundaryCertificate] using hd
+    rw [← List.getD_eq_getElem _ 0 hd, ← List.getD_eq_getElem _ 0 hd',
+      getD_numericAtomBoundaryCertificate, ite_eq_left hwindow]
+    let e := d / 2
+    have he : e < 2 * n := by dsimp only [e]; omega
+    have hm := Nat.mod_lt d (by decide : 0 < 2)
+    by_cases hside : d % 2 = 0
+    · have hdval : d = 2 * e := by dsimp only [e]; omega
+      simp only [ite_eq_left hside]
+      by_cases hbody : e < n
+      · let i : Fin n := ⟨e, hbody⟩
+        have h := getD_atomBoundary_body_even i
+        rw [← hdval] at h
+        have hv : n + i.rev.val = 2 * n - 1 - e := by simp only [i, Fin.rev]; omega
+        rw [hv] at h
+        exact h.symm
+      · let i : Fin n := ⟨2 * n - 1 - e, by omega⟩
+        have hindex : 2 * (n + i.rev.val) = d := by simp only [i, Fin.rev]; omega
+        change 2 * (2 * n - 1 - e) = (atomBoundaryCertificate n).successor.getD d 0
+        rw [← hindex, getD_atomBoundary_probe_even]
+    · have hdval : d = 2 * e + 1 := by dsimp only [e]; omega
+      simp only [ite_eq_right hside]
+      by_cases hbody : e < n
+      · let i : Fin n := ⟨e, hbody⟩
+        have h := getD_atomBoundary_odd false i
+        simp only [Bool.false_eq_true, ite_false, Nat.zero_add, i] at h
+        rw [← hdval] at h
+        simpa only [val_finRotate, i, e, ite_eq_left (show d / 2 < n from hbody),
+          Nat.sub_zero, Nat.zero_add] using h.symm
+      · let i : Fin n := ⟨e - n, by omega⟩
+        have hindex : 2 * (n + i.val) + 1 = d := by dsimp only [i]; omega
+        have h := getD_atomBoundary_odd true i
+        simp only [ite_true] at h
+        rw [hindex] at h
+        simpa only [val_finRotate, i, e, ite_eq_right (show ¬d / 2 < n from hbody)] using h.symm
 
 end Cslib.Complexity.CSP.OrderedBoundary
