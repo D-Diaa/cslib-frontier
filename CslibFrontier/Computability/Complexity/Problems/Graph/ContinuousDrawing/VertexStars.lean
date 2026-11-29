@@ -134,6 +134,14 @@ private theorem endArc_mem_support {v : ℕ} (d : {d : G.Dart // d.vertex = v}) 
     endArc (D := D) d t ∈ D.support :=
   Or.inr (mem_iUnion.mpr ⟨d.val.1, endTime d.val.2 t, endTime_mem t.property _, rfl⟩)
 
+private theorem strictMono_prefix_time {t : unitInterval} (ht : (0 : ℝ) < t) :
+    StrictMono (Icc.convexComb (0 : unitInterval) t) := by
+  intro a b hab
+  change (Icc.convexComb (0 : unitInterval) t a : ℝ) <
+    (Icc.convexComb (0 : unitInterval) t b : ℝ)
+  simpa only [Icc.coe_convexComb, show ((0 : unitInterval) : ℝ) = 0 from rfl, mul_zero, zero_add]
+    using mul_lt_mul_of_pos_right (show (a : ℝ) < b from hab) ht
+
 private theorem injective_triple {α : Type*} {a b c : α}
     (hab : a ≠ b) (hac : a ≠ c) (hbc : b ≠ c) : Function.Injective ![a, b, c] := by
   simp only [Matrix.vecCons, Fin.cons_injective_iff]
@@ -186,7 +194,11 @@ private theorem DiskCuts.exists_endArc_last_contact (cuts : D.DiskCuts) {v : ℕ
     (hv : v ∈ G.vertices) (d : {d : G.Dart // d.vertex = v}) :
     ∃ t : unitInterval, endArc (D := D) d t = cuts.contact d.val ∧
       dist (endArc (D := D) d t) (D.vertex v) = cuts.radius v ∧
-      (∀ u : unitInterval, t < u → cuts.radius v < dist (endArc (D := D) d u) (D.vertex v)) := by
+      (∀ u : unitInterval, t < u → cuts.radius v < dist (endArc (D := D) d u) (D.vertex v)) ∧
+      (∀ u : unitInterval, t ≤ u →
+        endArc (D := cuts.toContinuousDrawing) d u = endArc (D := D) d u) ∧
+      ∀ u : unitInterval, u ≤ t →
+        endArc (D := cuts.toContinuousDrawing) d u ∈ cuts.radialSegment d.val := by
   let t : unitInterval :=
     ⟨if d.val.2 then 3 * (1 - cuts.finish d.val.1) else 3 * cuts.start d.val.1,
       by split <;> linarith [(cuts.finish_mem d.val.1).2, (cuts.start_mem d.val.1).1],
@@ -196,15 +208,27 @@ private theorem DiskCuts.exists_endArc_last_contact (cuts : D.DiskCuts) {v : ℕ
     rw [DiskCuts.contact]
     congr 1
     cases he : d.val.2 <;> simp only [endTime, t, he, Bool.false_eq_true, ↓reduceIte] <;> ring
-  refine ⟨t, he, ?_, fun u hu => ?_⟩
+  refine ⟨t, he, ?_, ?_, ?_, ?_⟩
   · rw [he]
     simpa only [d.property] using Metric.mem_sphere.mp (cuts.contact_mem_sphere d.val)
-  · have hlt : (t : ℝ) < (u : ℝ) := hu
+  · intro u hu
+    have hlt : (t : ℝ) < (u : ℝ) := hu
     have hin : endTime d.val.2 u ∈ Ioo (cuts.start d.val.1) (cuts.finish d.val.1) := by
       cases he : d.val.2 <;> simp only [endTime, t, he, Bool.false_eq_true, ↓reduceIte] at hlt ⊢ <;>
         constructor <;> linarith [u.property.2, (cuts.start_mem d.val.1).2,
           (cuts.finish_mem d.val.1).1]
     exact lt_of_not_ge fun hle => cuts.outside d.val.1 _ hin v hv (mem_closedBall.mpr hle)
+  · intro u hu
+    have hle : (t : ℝ) ≤ (u : ℝ) := hu
+    apply cuts.toContinuousDrawing_extend_eq_of_mem_trimmed
+    cases hs : d.val.2 <;> simp only [endTime, t, hs, Bool.false_eq_true, ↓reduceIte] at hle ⊢ <;>
+      constructor <;> linarith [u.property.2, (cuts.start_mem d.val.1).2,
+        (cuts.finish_mem d.val.1).1]
+  · intro u hu
+    have hle : (u : ℝ) ≤ (t : ℝ) := hu
+    apply cuts.toContinuousDrawing_extend_mem_radialSegment
+    cases hs : d.val.2 <;> simp only [endTime, t, hs, Bool.false_eq_true, ↓reduceIte] at hle ⊢ <;>
+      constructor <;> linarith [u.property.1]
 
 /-- At a declared vertex, the order of any three distinct outgoing contacts is
 independent of the disk cuts once the radius at that vertex is sufficiently small. -/
@@ -227,7 +251,7 @@ theorem IsEmbedding.exists_stable_disk_contact_order (h : D.IsEmbedding)
     (fun i j hij s t hs _ he => endArc_avoids_center h ha (d i) hs
       (endArc_meet h (d i) (d j) (hd.ne hij) s t he))
   have hdata (P : D.DiskCuts) (i : Fin 3) := P.exists_endArc_last_contact ha (d i)
-  choose time hpoint hnorm hpost using hdata
+  choose time hpoint hnorm hpost _ _ using hdata
   refine ⟨δ, hδ, fun P Q hp hq => ?_⟩
   have he := hstable (P.radius_pos _ ha) hp (Q.radius_pos _ ha) hq
     (time P) (time Q) (hnorm P) (hpost P) (hnorm Q) (hpost Q)
@@ -285,8 +309,8 @@ theorem IsEmbedding.exists_stable_access_contact_order (h : D.IsEmbedding)
         (∀ i, dist (q i (k i)) (D.vertex v) = C.radius v) ∧
         (∀ i w, k i < w → C.radius v < dist (q i w) (D.vertex v)) ∧
         q 0 (k 0) = C.contact a ∧ q 1 (k 1) = p u ∧ q 2 (k 2) = C.contact b := by
-    obtain ⟨sa, heA, hdA, hA⟩ := C.exists_endArc_last_contact ha da
-    obtain ⟨sb, heB, hdB, hB⟩ := C.exists_endArc_last_contact ha db
+    obtain ⟨sa, heA, hdA, hA, _, _⟩ := C.exists_endArc_last_contact ha da
+    obtain ⟨sb, heB, hdB, hB, _, _⟩ := C.exists_endArc_last_contact ha db
     let k : Fin 3 → unitInterval := ![sa, u, sb]
     refine ⟨k, ?_, ?_, heA, rfl, heB⟩
     · intro i
@@ -476,6 +500,60 @@ private theorem IsEmbedding.exists_free_sphere_point_between (h : D.IsEmbedding)
     ⟨hb, hb, mem_iUnion.mpr ⟨⟨e, hde.symm⟩, mem_range_self t⟩⟩
   exact ⟨z, ⟨hz.1, fun hw => hz.2 (hcover ⟨hw, hz.1⟩)⟩, horder⟩
 
+private theorem DiskCuts.exists_vertex_paths_of_last_le_first (cuts : D.DiskCuts)
+    (h : D.IsEmbedding) (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
+    {v : ℕ} (hv : v ∈ G.vertices) {r : ℝ} (hr : cuts.radius v < r)
+    {τ s : {d : G.Dart // d.vertex = v} → unitInterval}
+    (hst : ∀ d, s d < τ d)
+    (hbefore : ∀ d u, u < τ d → endArc (D := D) d u ∈ ball (D.vertex v) r)
+    (hpost : ∀ d u, s d < u → cuts.radius v < dist (endArc (D := D) d u) (D.vertex v))
+    (hkeep : ∀ d u, s d ≤ u →
+      endArc (D := cuts.toContinuousDrawing) d u = endArc (D := D) d u)
+    (hradial : ∀ d u, u ≤ s d → endArc (D := cuts.toContinuousDrawing) d u ∈
+      cuts.radialSegment d.val) :
+    ∃ q : ∀ d : {d : G.Dart // d.vertex = v}, Path (D.vertex v) (endArc (D := D) d (τ d)),
+      (∀ d, Function.Injective (q d)) ∧
+      (∀ d e, d ≠ e → ∀ t u, q d t = q e u → q d t = D.vertex v) ∧
+      (∀ d, range (q d) ⊆ cuts.support) ∧
+      (∀ d (t : unitInterval), t ≠ 1 → q d t ∈ ball (D.vertex v) r) ∧
+      ∀ d, range (q d) ∩ closedBall (D.vertex v) (cuts.radius v) ⊆ cuts.radialSegment d.val := by
+  let DartAt := {d : G.Dart // d.vertex = v}
+  let a (d : DartAt) := endArc (D := cuts.toContinuousDrawing) d
+  let q (d : DartAt) : Path (D.vertex v) (endArc (D := D) d (τ d)) :=
+    ((a d).subpath 0 (τ d)).cast (a d).source.symm (hkeep d _ (hst d).le).symm
+  let time (d : DartAt) := Icc.convexComb (0 : unitInterval) (τ d)
+  have hq (d : DartAt) (t : unitInterval) : q d t = a d (time d t) := rfl
+  have ht (d : DartAt) : StrictMono (time d) :=
+    strictMono_prefix_time ((s d).property.1.trans_lt (hst d))
+  have hD := cuts.toContinuousDrawing_isEmbedding h hG
+  have hradialBall (d : DartAt) {z : ℂ} (hz : z ∈ cuts.radialSegment d.val) :
+      z ∈ closedBall (D.vertex v) (cuts.radius v) := by
+    simpa only [d.property] using cuts.radialSegment_subset_disk d.val (d.property.symm ▸ hv) hz
+  refine ⟨q, fun d => (endArc_injective hD hv d).comp (ht d).injective, ?_, ?_, ?_, ?_⟩
+  · intro d e hde t u he
+    exact endArc_meet hD d e hde _ _ he
+  · rintro d _ ⟨t, rfl⟩
+    rw [← cuts.toContinuousDrawing_support, hq]
+    exact endArc_mem_support d (time d t)
+  · intro d t ht₁
+    rw [hq]
+    by_cases hle : time d t ≤ s d
+    · exact mem_ball.mpr ((mem_closedBall.mp
+        (hradialBall d (hradial d _ hle))).trans_lt hr)
+    · rw [show a d (time d t) = endArc (D := D) d (time d t) from
+        hkeep d _ (le_of_not_ge hle)]
+      apply hbefore
+      have hlt : t < 1 := t.property.2.lt_of_ne (fun he => ht₁ (Subtype.ext he))
+      simpa only [time, Icc.convexComb_one] using (ht d) hlt
+  · rintro d _ ⟨⟨t, rfl⟩, hball⟩
+    have hle : time d t ≤ s d := by
+      by_contra! hlt
+      have hdist := mem_closedBall.mp hball
+      rw [hq, show a d (time d t) = endArc (D := D) d (time d t) from
+        hkeep d _ hlt.le] at hdist
+      exact (hpost d _ hlt).not_ge hdist
+    exact hradial d _ hle
+
 /-- Inside a sufficiently small circle about a vertex, each incident dart has an
 injective initial path to its first point on the circle. The paths meet only at
 the vertex, and together with the vertex they exhaust the drawing in some
@@ -484,7 +562,8 @@ family at an isolated vertex. Two of the initial paths separate the two open
 boundary intervals between their endpoints in the disk complement. Each such
 interval contains a point outside the original drawing. The angular
 order of the first contacts agrees with the last contacts of any disk cut whose
-radius is below the smaller neighborhood bound. -/
+radius is below the smaller neighborhood bound. That cut also gives initial
+paths with the same outer endpoints and straight portions in the cut disk. -/
 theorem IsEmbedding.exists_vertex_star_to_sphere (h : D.IsEmbedding)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) {v : ℕ} (hv : v ∈ G.vertices) :
     ∃ R > (0 : ℝ), ∀ r ∈ Ioc 0 R,
@@ -509,10 +588,17 @@ theorem IsEmbedding.exists_vertex_star_to_sphere (h : D.IsEmbedding)
           (D.support ∩ ball (D.vertex v) δ =
             insert (D.vertex v) (⋃ d, range (p d)) ∩ ball (D.vertex v) δ) ∧
           ∀ cuts : D.DiskCuts, cuts.radius v < δ →
-            ∀ a b c, a ≠ b → a ≠ c → b ≠ c →
+            (∀ a b c, a ≠ b → a ≠ c → b ≠ c →
               (sbtw (cuts.direction a.val) (cuts.direction b.val) (cuts.direction c.val) ↔
               sbtw ((x a - D.vertex v).arg : Real.Angle) ((x b - D.vertex v).arg : Real.Angle)
-                ((x c - D.vertex v).arg : Real.Angle)) := by
+                ((x c - D.vertex v).arg : Real.Angle))) ∧
+            ∃ q : ∀ d, Path (D.vertex v) (x d),
+              (∀ d, Function.Injective (q d)) ∧
+              (∀ d e, d ≠ e → ∀ t u, q d t = q e u → q d t = D.vertex v) ∧
+              (∀ d, range (q d) ⊆ cuts.support) ∧
+              (∀ d (t : unitInterval), t ≠ 1 → q d t ∈ ball (D.vertex v) r) ∧
+              ∀ d, range (q d) ∩ closedBall (D.vertex v) (cuts.radius v) ⊆
+                cuts.radialSegment d.val := by
   obtain ⟨R, hR, _, _, hlocal⟩ := h.exists_vertex_disks_with_endArcs hG isClosed_empty
     (fun _ _ => notMem_empty _)
   refine ⟨R v, hR v hv, fun r hr => ?_⟩
@@ -556,10 +642,7 @@ theorem IsEmbedding.exists_vertex_star_to_sphere (h : D.IsEmbedding)
     unfold endTime
     split <;> congr 1 <;> ring
   · intro d s t he
-    rw [hp, hp] at he
-    have hval := congrArg Subtype.val (endArc_injective h hv d he)
-    apply Subtype.ext
-    exact mul_right_cancel₀ (hτ d).ne' ((htime d s).symm.trans (hval.trans (htime d t)))
+    exact ((endArc_injective h hv d).comp (strictMono_prefix_time (hτ d)).injective) he
   · intro d e hde
     exact h.exists_free_sphere_point_between hr.1
       (fun _ hz => (hlocal v hv).2
@@ -640,10 +723,13 @@ theorem IsEmbedding.exists_vertex_star_to_sphere (h : D.IsEmbedding)
         · exact ⟨Or.inl ⟨v, hv, rfl⟩, hb⟩
         · obtain ⟨d, s, rfl⟩ := mem_iUnion.mp hz
           exact ⟨by simpa only [hp] using endArc_mem_support d (time d s), hb⟩
-    · intro cuts hcuts a b c hab hac hbc
-      choose s hpoint hdist hpost using cuts.exists_endArc_last_contact hv
+    · intro cuts hcuts
+      choose s hpoint hdist hpost hkeep hradial using cuts.exists_endArc_last_contact hv
       have hslt (d : DartAt) : s d < τ d :=
         before d (mem_ball.mpr ((hdist d).trans_lt hcuts))
+      refine ⟨?_, cuts.exists_vertex_paths_of_last_le_first h hG hv (hcuts.trans hδr)
+        hslt hbefore hpost hkeep hradial⟩
+      intro a b c hab hac hbc
       let d : Fin 3 → DartAt := ![a, b, c]
       have hd : Function.Injective d := injective_triple hab hac hbc
       have horder := sbtw_arg_last_contacts_iff_first_contacts

@@ -814,8 +814,9 @@ example : ∃ (D : (starGraph 3).ContinuousDrawing) (_ : D.IsEmbedding)
     0 < ε ∧ r.NumericalGenusZero ∧ (∀ v ∈ (starGraph 3).vertices, P.radius v < ε) ∧
     P.ClockwiseOrder r ∧
     (∀ Q : D.DiskCuts, (∀ v ∈ (starGraph 3).vertices, Q.radius v < ε) → Q.ClockwiseOrder r) ∧
-    ∃ (R : ℝ) (x : {d : (starGraph 3).Dart // d.vertex = 3} → ℂ), 0 < R ∧
+    ∃ (Q : D.DiskCuts) (R : ℝ) (x : {d : (starGraph 3).Dart // d.vertex = 3} → ℂ), 0 < R ∧
       (∀ d, x d ∈ Metric.sphere (D.vertex 3) R) ∧
+      (∀ d, x d ∈ Q.support) ∧
       ∀ a b c, a ≠ b → a ≠ c → b ≠ c →
         (sbtw ((x c - D.vertex 3).arg : Real.Angle) ((x b - D.vertex 3).arg : Real.Angle)
           ((x a - D.vertex 3).arg : Real.Angle) ↔ b.val ∈ r.rotationInterval a.val c.val) := by
@@ -830,9 +831,11 @@ example : ∃ (D : (starGraph 3).ContinuousDrawing) (_ : D.IsEmbedding)
   obtain ⟨x, _, _, hsphere, _, _, _, _, _, _, δ, hδ, _, _, hcompare⟩ := hstar R ⟨hR, le_rfl⟩
   obtain ⟨Q, _, hQ, _⟩ := hD.exists_diskCuts_complementEquiv hdecl (lt_min hε hδ)
   have hrot := hall Q (fun w hw => (hQ w hw).trans_le (min_le_left _ _))
-  refine ⟨R, x, hR, hsphere, fun a b c hab hac hbc => ?_⟩
-  exact (hcompare Q ((hQ 3 hv).trans_le (min_le_right _ _)) c b a
-    hbc.symm hac.symm hab.symm).symm.trans
+  obtain ⟨horder, q, _, _, hqs, _, _⟩ :=
+    hcompare Q ((hQ 3 hv).trans_le (min_le_right _ _))
+  refine ⟨Q, R, x, hR, hsphere, fun d => hqs d ⟨1, (q d).target⟩,
+    fun a b c hab hac hbc => ?_⟩
+  exact (horder c b a hbc.symm hac.symm hab.symm).symm.trans
     (hrot a.val b.val c.val (a.property.trans b.property.symm) (b.property.trans c.property.symm)
       (fun he => hab (Subtype.ext he)) (fun he => hbc (Subtype.ext he))
       (fun he => hac (Subtype.ext he)))
