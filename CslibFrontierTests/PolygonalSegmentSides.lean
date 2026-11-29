@@ -22,6 +22,9 @@ open Cslib.Complexity Cslib.Complexity.Graph Set
 abbrev edge : (PolygonalDrawing.star 1).SegmentIndex :=
   ⟨⟨0, by decide⟩, ⟨0, by decide⟩⟩
 
+example (face : Set ℂ) : ¬(PolygonalDrawing.star 1).IsSegmentSideComponent edge 0 face :=
+  fun h => h.1 rfl
+
 example :
     let D := PolygonalDrawing.star 1
     let z := (D.route edge.1).eval edge.2 (1 / 2)

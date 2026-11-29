@@ -235,9 +235,10 @@ theorem IsEmbedding.exists_segment_ball_component_eq {D : PolygonalDrawing G} (h
   · exact ⟨hx, mul_pos_of_neg_of_neg (h hp) (h (mem_connectedComponentIn hw))⟩
 
 /-- The plane-complement component incident along a segment on the selected side.
-A positive sign selects the left side and a negative sign selects the right side. -/
+A positive sign selects the left side and a negative sign selects the right side.
+The sign must be nonzero. -/
 @[expose] def IsSegmentSideComponent (i : D.SegmentIndex) (sign : ℝ) (face : Set ℂ) : Prop :=
-  ∀ t ∈ Ioo (0 : ℝ) 1, ∃ ε > 0,
+  sign ≠ 0 ∧ ∀ t ∈ Ioo (0 : ℝ) 1, ∃ ε > 0,
     ∀ w ∈ Metric.ball ((D.route i.1).eval i.2 t) ε \ D.support,
       0 < D.segmentSide i w * sign → connectedComponentIn D.supportᶜ w = face
 
@@ -250,19 +251,19 @@ private theorem exists_point_of_selected_side {S : Set ℂ} {f : ℂ → ℝ} {s
   · obtain ⟨w, hw, hf⟩ := hpos
     exact ⟨w, hw, mul_pos hf hs⟩
 
-/-- For a nonzero sign, the complement component incident on that side is unique. -/
+/-- The complement component incident on a selected side is unique. -/
 theorem IsEmbedding.segment_side_component_unique {D : PolygonalDrawing G}
-    (hD : D.IsEmbedding) (i : D.SegmentIndex) {sign : ℝ} (hsign : sign ≠ 0)
+    (hD : D.IsEmbedding) (i : D.SegmentIndex) {sign : ℝ}
     {left right : Set ℂ} (hl : D.IsSegmentSideComponent i sign left)
     (hr : D.IsSegmentSideComponent i sign right) : left = right := by
   have ht : (1 / 2 : ℝ) ∈ Ioo 0 1 := ⟨by norm_num, by norm_num⟩
-  obtain ⟨a, ha, hla⟩ := hl (1 / 2) ht
-  obtain ⟨b, hb, hrb⟩ := hr (1 / 2) ht
+  obtain ⟨a, ha, hla⟩ := hl.2 (1 / 2) ht
+  obtain ⟨b, hb, hrb⟩ := hr.2 (1 / 2) ht
   obtain ⟨R, hR, hsmall⟩ := hD.exists_segment_ball_component_eq i ht
   let ε := min (min a b) R
   have hε := lt_min (lt_min ha hb) hR
   have hsource := hsmall ε ⟨hε, min_le_right _ _⟩
-  obtain ⟨w, hw, hwside⟩ := exists_point_of_selected_side hsign hsource.1 hsource.2.1
+  obtain ⟨w, hw, hwside⟩ := exists_point_of_selected_side hl.1 hsource.1 hsource.2.1
   have hwA := Metric.ball_subset_ball ((min_le_left (min a b) R).trans (min_le_left a b)) hw.1
   have hwB := Metric.ball_subset_ball ((min_le_left (min a b) R).trans (min_le_right a b)) hw.1
   exact (hla w ⟨hwA, hw.2⟩ hwside).symm.trans (hrb w ⟨hwB, hw.2⟩ hwside)
@@ -312,7 +313,7 @@ theorem IsEmbedding.exists_component_along_segment_side {D : PolygonalDrawing G}
       (agrees t ⟨Metric.ball_subset_ball' hst hp.1, hp.2⟩ hps)
   let _ : PreconnectedSpace T := Subtype.preconnectedSpace isPreconnected_Ioo
   let t₀ : T := ⟨1 / 2, by change (1 / 2 : ℝ) ∈ Ioo 0 1; constructor <;> norm_num⟩
-  refine ⟨label t₀, fun t ht => ⟨R ⟨t, ht⟩, hR ⟨t, ht⟩, fun w hw hp => ?_⟩⟩
+  refine ⟨label t₀, hsign, fun t ht => ⟨R ⟨t, ht⟩, hR ⟨t, ht⟩, fun w hw hp => ?_⟩⟩
   exact (agrees ⟨t, ht⟩ hw hp).trans (hlc.apply_eq_of_preconnectedSpace ⟨t, ht⟩ t₀)
 
 end Cslib.Complexity.Graph.PolygonalDrawing
