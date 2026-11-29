@@ -226,9 +226,6 @@ theorem IsEmbedding.exists_diskCuts_preserving_joins {D : ContinuousDrawing G}
     exact hav (1, w)
   have hxc (i : ι) : x i ∉ cuts.support :=
     fun hz => Set.disjoint_left.mp hcut hz (Or.inl (mem_range_self i))
-  have hD : IsCompact D.support :=
-    ((G.vertices.finite_toSet.image D.vertex).isCompact).union
-      (isCompact_iUnion fun e => isCompact_Icc.image (D.route e).continuous_extend)
   refine ⟨cuts, hxc, fun i j => ⟨?_, ?_⟩⟩
   · intro hjoin
     obtain ⟨g, hg⟩ :=
@@ -251,7 +248,7 @@ theorem IsEmbedding.exists_diskCuts_preserving_joins {D : ContinuousDrawing G}
           (F (unitInterval.symm 0, z) - x i) / (F (unitInterval.symm 0, z) - x j)
         rw [unitInterval.symm_zero]
         exact hg (start z))
-    apply (Cslib.joinedIn_compl_iff_exists_log_ratio hD (hx i) (hx j)).mpr
+    apply (Cslib.joinedIn_compl_iff_exists_log_ratio D.isCompact_support (hx i) (hx j)).mpr
     refine ⟨g', fun z => ?_⟩
     have hz := hg' z
     change Complex.exp (g' z) =

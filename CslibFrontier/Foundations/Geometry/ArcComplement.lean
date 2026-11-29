@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import Mathlib.Analysis.Complex.Basic
 public import Mathlib.Topology.Connected.PathConnected
+public import Mathlib.Topology.Homotopy.Contractible
 import CslibFrontier.Foundations.Geometry.ComplementLogarithm
 import CslibFrontier.Foundations.Topology.PathConnected
 import Mathlib.Analysis.Convex.Contractible
@@ -48,6 +49,168 @@ theorem isPathConnected_compl_range_of_injective_path {a b : ℂ}
   have : ContractibleSpace ↥(range p) :=
     (p.continuous.isClosedEmbedding hp).isEmbedding.toHomeomorph.symm.contractibleSpace
   exact isPathConnected_compl_of_compact_contractible (isCompact_range p.continuous)
+
+/-- A finite family of embedded arcs meeting only at their common start
+contracts to that start. The inserted center covers the empty family. -/
+theorem contractibleSpace_insert_iUnion_range_of_paths
+    {X : Type*} [TopologicalSpace X] [T2Space X] {ι : Type*} [Finite ι]
+    {a : X} {b : ι → X} (p : ∀ i, Path a (b i)) (hinj : ∀ i, Function.Injective (p i))
+    (hmeet : ∀ i j, i ≠ j → ∀ t u, p i t = p j u → p i t = a) :
+    ContractibleSpace ↥(insert a (⋃ i, range (p i))) := by
+  classical
+  let A := insert a (⋃ i, range (p i))
+  let center : ↥A := ⟨a, mem_insert a _⟩
+  let point (i : ι) (t : unitInterval) : ↥A :=
+    ⟨p i t, mem_insert_of_mem _ (mem_iUnion.mpr ⟨i, mem_range_self t⟩)⟩
+  have hpoint (i : ι) : point i 0 = center := Subtype.ext (p i).source
+  let shrink (s t : unitInterval) : unitInterval :=
+    ⟨(unitInterval.symm s : ℝ) * t,
+      mul_nonneg (unitInterval.symm s).property.1 t.property.1,
+      (mul_le_of_le_one_left t.property.1 (unitInterval.symm s).property.2).trans t.property.2⟩
+  have hshrink : Continuous (fun st : unitInterval × unitInterval => shrink st.1 st.2) :=
+    (((continuous_subtypeVal.comp unitInterval.continuous_symm).comp continuous_fst).mul
+      (continuous_subtypeVal.comp continuous_snd)).subtype_mk _
+  have hzero (s : unitInterval) : shrink s 0 = 0 := Subtype.ext (mul_zero _)
+  have hstart (t : unitInterval) : shrink 0 t = t := by
+    apply Subtype.ext
+    change (unitInterval.symm 0 : ℝ) * t = t
+    rw [unitInterval.symm_zero]
+    exact one_mul _
+  have hfinish (t : unitInterval) : shrink 1 t = 0 := by
+    apply Subtype.ext
+    change (unitInterval.symm 1 : ℝ) * t = 0
+    rw [unitInterval.symm_one]
+    exact zero_mul _
+  let : TopologicalSpace ι := ⊥
+  let : DiscreteTopology ι := ⟨rfl⟩
+  let T := unitInterval ⊕ (ι × (unitInterval × unitInterval))
+  let q : T → unitInterval × ↥A :=
+    Sum.elim (fun s => (s, center)) (fun ist => (ist.2.1, point ist.1 ist.2.2))
+  let f : T → ↥A := Sum.elim (fun _ => center)
+    (fun ist => point ist.1 (shrink ist.2.1 ist.2.2))
+  have hpointc (i : ι) : Continuous (point i) := (p i).continuous.subtype_mk _
+  have hq : Continuous q := continuous_sumElim.mpr
+    ⟨continuous_id.prodMk continuous_const, continuous_prod_of_discrete_left.mpr
+      fun i => continuous_fst.prodMk ((hpointc i).comp continuous_snd)⟩
+  have hf : Continuous f := continuous_sumElim.mpr
+    ⟨continuous_const, continuous_prod_of_discrete_left.mpr fun i => (hpointc i).comp hshrink⟩
+  have hsurj : Function.Surjective q := by
+    rintro ⟨s, z, hz⟩
+    rcases hz with rfl | hz
+    · exact ⟨Sum.inl s, rfl⟩
+    · obtain ⟨i, t, rfl⟩ := mem_iUnion.mp hz
+      exact ⟨Sum.inr (i, s, t), rfl⟩
+  have hat (i : ι) {t : unitInterval} (ht : p i t = a) : t = 0 :=
+    hinj i (ht.trans (p i).source.symm)
+  have hfactor : f.FactorsThrough q := by
+    rintro (s | ⟨i, s, t⟩) (r | ⟨j, r, u⟩) he
+    · rfl
+    · have hu : u = 0 := hat j (congrArg (fun st => st.2.val) he).symm
+      change center = point j (shrink r u)
+      rw [hu, hzero, hpoint]
+    · have ht : t = 0 := hat i (congrArg (fun st => st.2.val) he)
+      change point i (shrink s t) = center
+      rw [ht, hzero, hpoint]
+    · have hsr : s = r := congrArg Prod.fst he
+      subst r
+      have heq : p i t = p j u := congrArg (fun st => st.2.val) he
+      change point i (shrink s t) = point j (shrink s u)
+      by_cases hij : i = j
+      · subst j
+        rw [hinj i heq]
+      · have ht := hmeet i j hij t u heq
+        rw [hat i ht, hat j (heq.symm.trans ht), hzero, hpoint, hpoint]
+  obtain ⟨F, hF⟩ := (Function.factorsThrough_iff f).mp hfactor
+  have hc : Continuous F :=
+    (Topology.IsQuotientMap.of_surjective_continuous hsurj hq).continuous_iff.mpr (hF ▸ hf)
+  have hval (w : T) : f w = F (q w) := congrFun hF w
+  apply (contractible_iff_id_nullhomotopic ↥A).mpr
+  refine ⟨center, ⟨{
+    toFun := F
+    continuous_toFun := hc
+    map_zero_left := ?_
+    map_one_left := ?_ }⟩⟩
+  · intro z
+    obtain ⟨w, hw⟩ := hsurj (0, z)
+    change F (0, z) = z
+    rw [← hw, ← hval]
+    rcases w with s | ⟨i, s, t⟩
+    · exact (congrArg Prod.snd hw)
+    · have hs : s = 0 := congrArg Prod.fst hw
+      subst s
+      change point i (shrink 0 t) = z
+      exact (congrArg (point i) (hstart t)).trans (congrArg Prod.snd hw)
+  · intro z
+    obtain ⟨w, hw⟩ := hsurj (1, z)
+    change F (1, z) = center
+    rw [← hw, ← hval]
+    rcases w with s | ⟨i, s, t⟩
+    · rfl
+    · have hs : s = 1 := congrArg Prod.fst hw
+      subst s
+      change point i (shrink 1 t) = center
+      rw [hfinish, hpoint]
+
+/-- If the support inside a closed disk is covered by a compact subset with
+path-connected complement, each complementary point in the disk can reach its circle. -/
+theorem exists_joinedIn_sphere_of_local_cover {A B : Set ℂ} (hA : IsClosed A)
+    (hB : IsCompact B) (hconn : IsPathConnected Bᶜ) (hBA : B ⊆ A)
+    {x c : ℂ} {r : ℝ} (hcover : A ∩ closedBall c r ⊆ B)
+    (hx : x ∉ A) (hxr : dist x c ≤ r) : ∃ y ∈ sphere c r, JoinedIn Aᶜ x y := by
+  let K := connectedComponentIn Aᶜ x
+  have hxK : x ∈ K := mem_connectedComponentIn hx
+  have hopen : IsOpen K := hA.isOpen_compl.connectedComponentIn
+  have hconnected : IsConnected K := isConnected_connectedComponentIn_iff.mpr hx
+  have hfar : ∃ y ∈ K, r < dist y c := by
+    by_contra! hsmall
+    have hKball : K ⊆ closedBall c r := fun z hz => mem_closedBall.mpr (hsmall z hz)
+    have hfront : frontier K ⊆ B := fun z hz =>
+      hcover ⟨hA.frontier_connectedComponentIn_compl_subset x hz,
+        (isClosed_closedBall.closure_subset_iff.mpr hKball) (frontier_subset_closure hz)⟩
+    have hsub : Bᶜ ⊆ K := hconn.isConnected.isPreconnected.subset_of_closure_inter_subset hopen
+      ⟨x, fun hm => hx (hBA hm), hxK⟩ (fun z hz => by
+        by_contra hnot
+        exact hz.2 (hfront ⟨hz.1, fun hzint => hnot (interior_subset hzint)⟩))
+    obtain ⟨b, hb⟩ := hB.isBounded.subset_closedBall c
+    let s := max 0 (max b r) + 1
+    have hsp : 0 ≤ s := (le_max_left _ _).trans (le_add_of_nonneg_right zero_le_one)
+    let y := c + (s : ℂ)
+    have hy : dist y c = s := by
+      have he : y - c = (s : ℂ) := by dsimp only [y]; abel
+      rw [dist_eq_norm, he, Complex.norm_real, Real.norm_eq_abs, abs_of_nonneg hsp]
+    have hs : max b r < s := (le_max_right _ _).trans_lt (lt_add_one _)
+    have hyB : y ∉ B := fun hm =>
+      ((le_max_left _ _).trans_lt (hs.trans_eq hy.symm)).not_ge (mem_closedBall.mp (hb hm))
+    exact ((le_max_right _ _).trans_lt (hs.trans_eq hy.symm)).not_ge (hsmall y (hsub hyB))
+  obtain ⟨y, hyK, hy⟩ := hfar
+  obtain ⟨z, hzK, hzs⟩ := hconnected.isPreconnected.intermediate_value hxK hyK
+    (continuous_id.dist continuous_const).continuousOn (show r ∈ Icc _ _ from ⟨hxr, hy.le⟩)
+  have hpc := hopen.isConnected_iff_isPathConnected.mp hconnected
+  exact ⟨z, mem_sphere.mpr hzs,
+    (hpc.joinedIn x hxK z hzK).mono (connectedComponentIn_subset _ _)⟩
+
+/-- Local covers by compact sets with path-connected complements allow each
+component to reach outside a disjoint family of open disks. -/
+theorem exists_joinedIn_outside_disjoint_disks_of_local_covers {A : Set ℂ} (hA : IsClosed A)
+    {ι : Type*} (center : ι → ℂ) (radius : ι → ℝ)
+    (hd : Pairwise fun i j => Disjoint (closedBall (center i) (radius i))
+      (closedBall (center j) (radius j)))
+    (hcover : ∀ i, ∃ B : Set ℂ, IsCompact B ∧ IsPathConnected Bᶜ ∧ B ⊆ A ∧
+      A ∩ closedBall (center i) (radius i) ⊆ B)
+    {x : ℂ} (hx : x ∉ A) :
+    ∃ y, JoinedIn Aᶜ x y ∧ ∀ i, y ∉ ball (center i) (radius i) := by
+  by_cases hin : ∃ i, x ∈ ball (center i) (radius i)
+  · obtain ⟨i, hi⟩ := hin
+    obtain ⟨B, hB, hpc, hs, hc⟩ := hcover i
+    obtain ⟨y, hy, hj⟩ :=
+      exists_joinedIn_sphere_of_local_cover hA hB hpc hs hc hx (mem_ball.mp hi).le
+    refine ⟨y, hj, fun j hjin => ?_⟩
+    by_cases he : i = j
+    · subst j
+      exact (mem_ball.mp hjin).ne (mem_sphere.mp hy)
+    · exact Set.disjoint_left.mp (hd he) (sphere_subset_closedBall hy)
+        (ball_subset_closedBall hjin)
+  · exact ⟨x, JoinedIn.refl hx, fun i hi => hin ⟨i, hi⟩⟩
 
 -- The two real lifts on the cover differ by one on all but one intersection component.
 private theorem isConnected_inter_of_cover {U V : Set ℂ} (hU : IsOpen U) (hV : IsOpen V)

@@ -10,6 +10,7 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.C
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.GridBoundary
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.FaceSamples
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.ProtectedMiddle
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.VertexStars
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Star
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalSupport
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.IntervalOrder
@@ -348,6 +349,30 @@ example : ∃ cuts : loopDrawing.DiskCuts,
   obtain ⟨cuts, _, hcut⟩ := loopDrawing_embedding.exists_diskCuts_preserving_joins hdecl x hx
   exact ⟨cuts, (hcut 1 2).mpr joinedIn_loopDrawing_compl,
     fun h => not_joinedIn_loopDrawing_compl ((hcut 0 1).mp h)⟩
+
+-- A complementary point close to the loop vertex can reach the outside of its disk.
+example : ∃ (r : ℝ) (x y : ℂ), x ∈ Metric.ball 1 r ∧
+    JoinedIn loopDrawing.supportᶜ x y ∧ y ∉ Metric.ball 1 r := by
+  have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
+  obtain ⟨radius, hpos, _, hrep⟩ :=
+    loopDrawing_embedding.exists_vertex_disks_with_exterior_complement_points hdecl
+  have hv : 0 ∈ oneLoop.vertices := by decide
+  have hr := hpos 0 hv
+  let x : ℂ := ((1 + radius 0 / 2 : ℝ) : ℂ)
+  have hx : x ∉ loopDrawing.support := by
+    rw [loopDrawing_support, mem_sphere_zero_iff_norm]
+    change ‖((1 + radius 0 / 2 : ℝ) : ℂ)‖ ≠ 1
+    rw [Complex.norm_real, Real.norm_eq_abs, abs_of_pos (by linarith)]
+    linarith
+  obtain ⟨y, hj, hy⟩ := hrep x hx
+  refine ⟨radius 0, x, y, ?_, hj, hy 0 hv⟩
+  have hxsub : x - 1 = ((radius 0 / 2 : ℝ) : ℂ) := by
+    dsimp only [x]
+    rw [Complex.ofReal_add, Complex.ofReal_one]
+    abel
+  rw [Metric.mem_ball, dist_eq_norm, hxsub, Complex.norm_real, Real.norm_eq_abs,
+    abs_of_pos (by linarith)]
+  linarith
 
 -- The original continuous loop has exactly two complementary components.
 example : Nat.card {C : Set ℂ | ∃ z ∉ loopDrawing.support,
