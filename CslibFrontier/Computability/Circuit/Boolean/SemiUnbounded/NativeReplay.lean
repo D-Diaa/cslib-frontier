@@ -122,6 +122,14 @@ noncomputable def popGateRegister (tape : Fin k) :
   (popWorkWord tape).seq (rewindAuxWorkWord tape)
 
 open MultiTapeTM in
+/-- Popping and rewinding a gate offers at most one transition per configuration. -/
+theorem popGateRegister_actions_length_le_one (tape : Fin k)
+    (cfg : AuxPDA.Cfg k Bool Bool (Unit ⊕ RewindWorkState) input) :
+    ((popGateRegister tape).actions cfg).length ≤ 1 :=
+  seq_actions_length_le_one (popWorkWord tape) (rewindAuxWorkWord tape)
+    (popWorkWord_actions_length_le_one tape) (rewindAuxWorkWord_actions_length_le_one tape) cfg
+
+open MultiTapeTM in
 /-- The popped gate becomes a complete binary word with its head at cell zero.
 The other work tapes, input cursor, and pending gate frames below the popped frame are preserved.
 The pop and rewind use a single complete trace, within `2 * N.size + 3` transitions. -/
@@ -171,10 +179,7 @@ theorem popGateRegister_runBranch (tape : Fin k) (cfg : AuxPDA.Cfg k Bool Bool U
     show Function.update cfg.tapes.workTapePos tape 0 = cfg.tapes.workTapePos by
       rw [← hhead, Function.update_eq_self],
     Sequential.right, Cfg.withState, Cfg.mapState, Option.map_none] at hfull
-  have hdet (c : AuxPDA.Cfg k Bool Bool (Unit ⊕ RewindWorkState) input) :
-      ((popGateRegister tape).actions c).length ≤ 1 :=
-    seq_actions_length_le_one (popWorkWord tape) (rewindAuxWorkWord tape)
-      (popWorkWord_actions_length_le_one tape) (rewindAuxWorkWord_actions_length_le_one tape) c
+  have hdet := popGateRegister_actions_length_le_one (input := input) tape
   have hc := haltsWithin_of_runBranch_of_actions_length_le_one _ hdet hfull rfl
   refine ⟨hc.mono ?_, _, hfull, fun _ hr =>
     runBranch_unique_of_actions_length_le_one _ hdet hr hfull rfl rfl⟩
@@ -1534,5 +1539,136 @@ noncomputable def gateVisit (tapes : GateVisitTapes k) {Inspect Check : Type}
     CountingAuxPDA k Bool Bool (GateVisitState Inspect Check) :=
   (popGateRegister tapes.frame).seq
     (inspect.seq (dispatch (gateVisitCase tapes orCheck) (gateVisitKind tapes)))
+
+/-- Continue depth-first replay while the pending stack is nonempty and the status tape
+still records success. Rejection stops the loop even when frames remain on the stack. -/
+def replayLoopGuard (tapes : GateVisitTapes k) (_ : Option Bool)
+    (work : Fin k → Option Bool) (top : Option Bool) : Bool :=
+  (work tapes.status == some true) && top.isSome
+
+private theorem replayLoopGuard_test_eq_true {State : Type} (tapes : GateVisitTapes k)
+    (cfg : AuxPDA.Cfg k Bool Bool State input) :
+    Loop.test (replayLoopGuard tapes) cfg = true ↔
+      cfg.tapes.workTapeSymbols tapes.status = some true ∧ cfg.stack ≠ [] := by
+  unfold Loop.test replayLoopGuard
+  cases h : cfg.stack <;> simp [AuxPDA.Cfg.topSym, h]
+
+/-- A replay loop with a verified per-visit clock is bounded by the total unfolding bound of its
+initial pending stack. A successful visit must implement the online stack update and restore
+the ready invariant. A rejecting visit needs no further stack invariant. -/
+theorem replayLoop_haltsWithin {State : Type} (body : CountingAuxPDA k Bool Bool State)
+    (tapes : GateVisitTapes k) (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild]
+    (ready : AuxPDA.Cfg k Bool Bool State input → List (Fin N) → Prop)
+    (hready : ∀ cfg pending, ready cfg pending →
+      cfg.stack = pendingGateBits pending ∧ cfg.tapes.workTapeSymbols tapes.status = some true)
+    (visitClock : ℕ)
+    (hbody : ∀ cfg g pending, ready cfg (g :: pending) →
+      body.HaltsWithin visitClock (Loop.enter body cfg))
+    (hvisit : ∀ cfg g pending, ready cfg (g :: pending) → ∀ indices out,
+      body.runBranch (Loop.enter body cfg) indices = some out → out.Halted →
+        out.tapes.workTapeSymbols tapes.status ≠ some true ∨
+          ∃ choice next, replayGate (C.kind g) (fun c => decide (C.orChild g c)) choice pending =
+            some next ∧ ready out next)
+    (cfg : AuxPDA.Cfg k Bool Bool State input) (pending : List (Fin N))
+    (hcfg : ready cfg pending) :
+    (body.repeatWhile (replayLoopGuard tapes)).HaltsWithin
+      (C.pendingVisitBound pending * (visitClock + 1) + 1) (Loop.check cfg) := by
+  classical
+  let recover := Function.invFun (pendingGateBits (N := N))
+  let valid (c : AuxPDA.Cfg k Bool Bool State input) :=
+    c.tapes.workTapeSymbols tapes.status ≠ some true ∨ ready c (recover c.stack)
+  let rank (c : AuxPDA.Cfg k Bool Bool State input) :=
+    if c.tapes.workTapeSymbols tapes.status = some true then
+      C.pendingVisitBound (recover c.stack) else 0
+  have hrecover (c) (stack) (hr : ready c stack) : recover c.stack = stack := by
+    rw [(hready c stack hr).1]
+    exact Function.leftInverse_invFun pendingGateBits_injective stack
+  have hrank (c) (stack) (hr : ready c stack) : rank c = C.pendingVisitBound stack := by
+    simp only [rank, (hready c stack hr).2, ite_true, hrecover c stack hr]
+  have hpos (g : Fin N) (rest : List (Fin N)) : 0 < C.pendingVisitBound (g :: rest) := by
+    simp only [pendingVisitBound, List.map_cons, List.sum_cons, pow_succ]
+    have := Nat.two_pow_pos (C.layer g)
+    omega
+  have hnonempty (c) (hv : valid c) (ht : Loop.test (replayLoopGuard tapes) c = true) :
+      ∃ g rest, ready c (g :: rest) := by
+    obtain ⟨hf, hs⟩ := (replayLoopGuard_test_eq_true tapes c).mp ht
+    rcases hv with he | hv
+    · exact (he hf).elim
+    · cases h : recover c.stack with
+      | nil =>
+        rw [h] at hv
+        exact (hs (hready c [] hv).1).elim
+      | cons g rest =>
+        exact ⟨g, rest, h ▸ hv⟩
+  have hin : valid cfg := Or.inr ((hrecover cfg pending hcfg).symm ▸ hcfg)
+  suffices (body.repeatWhile (replayLoopGuard tapes)).HaltsWithin
+      (rank cfg * (visitClock + 1) + 1) (Loop.check cfg) by
+    simpa only [hrank cfg pending hcfg] using this
+  apply Loop.haltsWithin_of_rank body (replayLoopGuard tapes) valid rank visitClock _ _ cfg hin
+  · intro c hc ht
+    obtain ⟨g, rest, hr⟩ := hnonempty c hc ht
+    rw [hrank c (g :: rest) hr]
+    exact ⟨hpos g rest, hbody c g rest hr⟩
+  · intro c hc ht indices out hrun hout
+    obtain ⟨g, rest, hr⟩ := hnonempty c hc ht
+    rw [hrank c (g :: rest) hr]
+    rcases hvisit c g rest hr indices out hrun hout with stop | ⟨choice, next, hstep, hn⟩
+    · exact ⟨Or.inl stop, by simpa only [rank, stop, ite_false] using hpos g rest⟩
+    · refine ⟨Or.inr ((hrecover out next hn).symm ▸ hn), ?_⟩
+      rw [hrank out next hn]
+      exact C.pendingVisitBound_lt_of_replayGate hstep
+
+/-- Lift a successful online proof-tree replay to a native loop trace. The per-visit certificate
+accounts for the stack update and addition of the gate weight to the live total. -/
+theorem replayLoop_runBranch_of_online {State : Type}
+    (body : CountingAuxPDA k Bool Bool State) (tapes : GateVisitTapes k)
+    (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild] (w : Fin N → ℕ)
+    (ready : AuxPDA.Cfg k Bool Bool State input → List (Fin N) → ℕ → Prop)
+    (hready : ∀ cfg pending weight, ready cfg pending weight →
+      cfg.stack = pendingGateBits pending ∧ cfg.tapes.workTapeSymbols tapes.status = some true)
+    (hvisit : ∀ cfg g pending weight choice next, ready cfg (g :: pending) weight →
+      replayGate (C.kind g) (fun c => decide (C.orChild g c)) choice pending = some next →
+        ∃ indices out, body.runBranch (Loop.enter body cfg) indices = some out ∧
+          out.Halted ∧ ready out next (weight + w g))
+    {cfg : AuxPDA.Cfg k Bool Bool State input} {pending : List (Fin N)}
+    {visits : List (Option (Fin N))} {fuel weight total : ℕ}
+    (hcfg : ready cfg pending weight)
+    (htrace : C.replayOnlineFrom w fuel pending visits weight = some total) :
+    ∃ indices final, (body.repeatWhile (replayLoopGuard tapes)).runBranch
+      (Loop.check cfg) indices = some (Loop.finish final) ∧ ready final [] total := by
+  have hdone (budget : ℕ) (c : AuxPDA.Cfg k Bool Bool State input)
+      (choices : List (Option (Fin N))) (value : ℕ) (hc : ready c [] value)
+      (ht : C.replayOnlineFrom w budget [] choices value = some total) :
+      ∃ indices final, (body.repeatWhile (replayLoopGuard tapes)).runBranch
+        (Loop.check c) indices = some (Loop.finish final) ∧ ready final [] total := by
+    cases choices with
+    | nil =>
+      have he : value = total := by
+        cases budget <;> simpa [replayOnlineFrom] using ht
+      have hstop : Loop.test (replayLoopGuard tapes) c = false := by
+        apply Bool.eq_false_iff.mpr
+        intro h
+        exact ((replayLoopGuard_test_eq_true tapes c).mp h).2 (hready c [] value hc).1
+      exact ⟨[0], c, Loop.runBranch_done body (replayLoopGuard tapes) c hstop, he ▸ hc⟩
+    | cons choice rest =>
+      cases budget <;> simp [replayOnlineFrom] at ht
+  induction fuel generalizing cfg pending visits weight with
+  | zero =>
+    cases pending with
+    | nil => exact hdone 0 cfg visits weight hcfg htrace
+    | cons g rest =>
+      cases visits <;> simp [replayOnlineFrom] at htrace
+  | succ fuel ih =>
+    cases pending with
+    | nil => exact hdone (fuel + 1) cfg visits weight hcfg htrace
+    | cons g pending =>
+      obtain ⟨choice, rest, next, _, hstep, htail⟩ := replayOnlineFrom_cons_some w htrace
+      obtain ⟨firstTrace, mid, hr, hh, hmid⟩ := hvisit cfg g pending weight choice next hcfg hstep
+      obtain ⟨suffix, final, hrun, hfinal⟩ := ih hmid htail
+      obtain ⟨hstack, hflag⟩ := hready cfg (g :: pending) weight hcfg
+      have hguard : Loop.test (replayLoopGuard tapes) cfg = true :=
+        (replayLoopGuard_test_eq_true tapes cfg).mpr ⟨hflag, by simp [hstack]⟩
+      refine ⟨0 :: (firstTrace ++ suffix), final, ?_, hfinal⟩
+      rwa [Loop.runBranch_iteration body (replayLoopGuard tapes) hguard hr hh suffix]
 
 end Cslib.Circuits.Boolean.LayeredSemiUnboundedCircuit

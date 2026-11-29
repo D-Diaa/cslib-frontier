@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded
 public import CslibFrontier.Foundations.Data.BitString.List.Binary
 import Mathlib.Data.Nat.Size
+import CslibFrontier.Foundations.Data.Nat.Log
 
 /-!
 # Replaying a proof tree with a stack of gates
@@ -85,6 +86,76 @@ theorem replayVisit_eq_some_iff [DecidableRel C.orChild]
       · simp +contextual [replayVisit, replayGate, hkind, h, ExistsUnique,
           Option.forall, Option.exists]
 
+/-- The remaining visit bound sums the full binary unfolding bound of each pending gate. -/
+@[expose] def pendingVisitBound (C : LayeredSemiUnboundedCircuit G) (pending : List G) : ℕ :=
+  (pending.map fun g => 2 ^ (C.layer g + 1) - 1).sum
+
+/-- A successful visit strictly decreases the remaining visit bound, including when one gate
+is replaced by two children. -/
+theorem pendingVisitBound_lt_of_replayGate [DecidableRel C.orChild]
+    {g : G} {pending next : List G} {choice : Option G}
+    (h : replayGate (C.kind g) (fun c => decide (C.orChild g c)) choice pending = some next) :
+    C.pendingVisitBound next < C.pendingVisitBound (g :: pending) := by
+  have hpos (gate : G) : 0 < 2 ^ C.layer gate := Nat.two_pow_pos _
+  cases hk : C.kind g with
+  | leaf b =>
+    cases b <;> cases choice <;> simp only [replayGate, hk, reduceCtorEq, Option.some.injEq] at h
+    subst next
+    simp only [pendingVisitBound, List.map_cons, List.sum_cons, pow_succ]
+    have := hpos g
+    omega
+  | and children =>
+    cases children with
+    | unary child =>
+      cases choice <;> simp only [replayGate, hk, reduceCtorEq, Option.some.injEq] at h
+      subst next
+      simp only [pendingVisitBound, List.map_cons, List.sum_cons]
+      rw [C.layer_andUnary hk, pow_succ]
+      have := hpos g
+      omega
+    | binary left right =>
+      cases choice <;> simp only [replayGate, hk, reduceCtorEq, Option.some.injEq] at h
+      subst next
+      obtain ⟨hl, hr⟩ := C.layer_andBinary hk
+      simp only [pendingVisitBound, List.map_cons, List.sum_cons]
+      rw [hl, hr, pow_succ]
+      have := hpos g
+      omega
+  | or =>
+    cases choice with
+    | none => simp [replayGate, hk] at h
+    | some child =>
+      by_cases hc : C.orChild g child
+      · simp only [replayGate, hk, decide_eq_true hc, ite_true, Option.some.injEq] at h
+        subst next
+        simp only [pendingVisitBound, List.map_cons, List.sum_cons]
+        rw [C.layer_orChild hk hc, pow_succ]
+        have := hpos g
+        omega
+      · simp [replayGate, hk, hc] at h
+
+/-- Logarithmic AND-depth bounds a single root's visit budget by a polynomial
+in the size parameter. -/
+theorem pendingVisitBound_singleton_le_of_andLevel_le (C : LayeredSemiUnboundedCircuit G)
+    (g : G) (n depthFactor : ℕ) (h : C.andLevel g ≤ depthFactor * (Nat.log2 n + 1)) :
+    C.pendingVisitBound [g] ≤ (2 * (n + 1)) ^ (2 * depthFactor + 2) := by
+  let logSize := Nat.log2 n + 1
+  have hd : C.layer g + 1 ≤ 2 * (C.andLevel g + 1) := by
+    simp only [andLevel]
+    omega
+  have hb : 2 * (C.andLevel g + 1) ≤ (2 * depthFactor + 2) * logSize := by
+    change C.andLevel g ≤ depthFactor * logSize at h
+    have hp : 1 ≤ logSize := Nat.succ_le_succ (Nat.zero_le _)
+    rw [Nat.mul_add, Nat.add_mul, Nat.mul_assoc, Nat.mul_one]
+    exact Nat.add_le_add (Nat.mul_le_mul_left 2 h) (Nat.mul_le_mul_left 2 hp)
+  calc
+    C.pendingVisitBound [g] ≤ 2 ^ (C.layer g + 1) := by
+      simp [pendingVisitBound]
+    _ ≤ 2 ^ ((2 * depthFactor + 2) * logSize) := Nat.pow_le_pow_right (by decide) (hd.trans hb)
+    _ = (2 ^ logSize) ^ (2 * depthFactor + 2) := by rw [← pow_mul, Nat.mul_comm logSize]
+    _ ≤ (2 * (n + 1)) ^ (2 * depthFactor + 2) :=
+      Nat.pow_le_pow_left (Nat.two_pow_log2_succ_le n) _
+
 /-- Replay using one unit of fuel per visited gate and a running weight total.
 Success requires consuming all pending gates and OR choices. -/
 @[expose] def replayProofTreeFrom (C : LayeredSemiUnboundedCircuit G) [DecidableRel C.orChild]
@@ -117,7 +188,9 @@ private theorem replayVisit_of_replayGate [DecidableRel C.orChild]
   intro other ho
   cases choice <;> cases other <;> simp_all
 
-private theorem replayOnlineFrom_cons_some [DecidableRel C.orChild]
+/-- A successful online visit on a nonempty stack has one legal current choice, followed by
+successful replay from the updated stack and weight. -/
+theorem replayOnlineFrom_cons_some [DecidableRel C.orChild]
     (w : G → ℕ) {fuel : ℕ} {g : G} {pending : List G} {trace : List (Option G)}
     {start total : ℕ} (h : C.replayOnlineFrom w (fuel + 1) (g :: pending) trace start =
       some total) :
@@ -260,6 +333,33 @@ theorem popPendingGateBits_cons {N : ℕ} (g : Fin N) (stack : List (Fin N)) :
     exact List.drop_left' hlen
   have hdecode := (decodeReplayChoice_eq_some_iff _ g).mpr htake
   simp [popPendingGateBits, hdrop, hdecode]
+
+/-- Exactly the empty pending stack has an empty frame encoding. -/
+@[simp] theorem pendingGateBits_eq_nil_iff {N : ℕ} (pending : List (Fin N)) :
+    pendingGateBits pending = [] ↔ pending = [] := by
+  cases pending with
+  | nil => simp [pendingGateBits]
+  | cons gate rest =>
+    refine ⟨fun h => ?_, fun h => by cases h⟩
+    have hlen := congrArg List.length h
+    rw [length_pendingGateBits, List.length_nil] at hlen
+    have hp : 0 < (gate :: rest).length * N.size :=
+      Nat.mul_pos (Nat.succ_pos _) (Nat.size_pos.mpr (Nat.zero_lt_of_lt gate.isLt))
+    omega
+
+/-- The fixed-width stack encoding determines the pending gate IDs. -/
+theorem pendingGateBits_injective {N : ℕ} :
+    Function.Injective (pendingGateBits (N := N)) := by
+  intro first second h
+  induction first generalizing second with
+  | nil => exact ((pendingGateBits_eq_nil_iff second).mp h.symm).symm
+  | cons gate pending ih =>
+    cases second with
+    | nil => exact (List.cons_ne_nil _ _ ((pendingGateBits_eq_nil_iff _).mp h)).elim
+    | cons next rest =>
+      have he := congrArg (popPendingGateBits N) h
+      rw [popPendingGateBits_cons, popPendingGateBits_cons, Option.some.injEq, Prod.mk.injEq] at he
+      rw [he.1, ih he.2]
 
 /-- Read one gate frame, check its online choice, and push its children as Boolean frames.
 The already pending frames are untouched. -/

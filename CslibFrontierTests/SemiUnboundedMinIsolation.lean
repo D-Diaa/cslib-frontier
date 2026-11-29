@@ -694,4 +694,85 @@ example :
         (1 : Fin 3) (2 : Fin 3) [2] htag rfl (by decide) hl hr
     exact ⟨_, final, hclock, hbranches, hvisit, hhalt, hstack⟩
 
+open Turing Turing.CountingAuxPDA Turing.MultiTapeTM in
+-- Two true leaves consume two native frames. The rewind after the first pop leaves the
+-- marked frame ready for the second pop, and the closing guard keeps the success flag.
+example :
+    let body := popGateRegister preparedVisitTapes.frame
+    let start : AuxPDA.Cfg 8 Bool Bool _ [] :=
+      ⟨preparedVisitCfg.tapes.withState (some body.q₀), preparedVisitCfg.stack⟩
+    let loop := body.repeatWhile (replayLoopGuard preparedVisitTapes)
+    loop.HaltsWithin 17 (Loop.check start) ∧
+      ∃ indices out, loop.runBranch (Loop.check start) indices = some out ∧ out.Halted ∧
+        out.stack = [] ∧ out.tapes.workTapeSymbols preparedVisitTapes.status = some true := by
+  let circuit : LayeredSemiUnboundedCircuit (Fin 3) :=
+    { layer := fun _ => 0
+      kind := fun _ => .leaf true
+      orChild := fun _ _ => False
+      layer_andUnary := fun h => by cases h
+      layer_andBinary := fun h => by cases h
+      layer_orChild := fun h => by cases h }
+  let _ : DecidableRel circuit.orChild := fun _ _ => instDecidableFalse
+  let tape := preparedVisitTapes.frame
+  let body := popGateRegister tape
+  let start : AuxPDA.Cfg 8 Bool Bool _ [] :=
+    ⟨preparedVisitCfg.tapes.withState (some body.q₀), preparedVisitCfg.stack⟩
+  let ready (cfg : AuxPDA.Cfg 8 Bool Bool (Unit ⊕ RewindWorkState) [])
+      (pending : List (Fin 3)) : Prop :=
+    cfg.stack = pendingGateBits pending ∧
+      cfg.tapes.workTapeSymbols preparedVisitTapes.status = some true ∧
+      cfg.tapes.workTapePos tape = 0 ∧
+      ∃ marks : List Bool, marks.length = (3 : ℕ).size ∧ cfg.tapes.workTapes tape = tapeOfList marks
+  have hstart : ready start [2, 0] := ⟨rfl, rfl, rfl, [false, false], rfl, rfl⟩
+  have hready (cfg pending) (h : ready cfg pending) :
+      cfg.stack = pendingGateBits pending ∧
+        cfg.tapes.workTapeSymbols preparedVisitTapes.status = some true :=
+    ⟨h.1, h.2.1⟩
+  have hround (cfg) (g : Fin 3) (pending : List (Fin 3)) (h : ready cfg (g :: pending)) :
+      body.HaltsWithin (2 * (3 : ℕ).size + 3) (Loop.enter body cfg) ∧
+        ∃ indices out, body.runBranch (Loop.enter body cfg) indices = some out ∧
+          out.Halted ∧ ready out pending := by
+    obtain ⟨hs, hf, hp, marks, hm, htapes⟩ := h
+    let raw : AuxPDA.Cfg 8 Bool Bool Unit [] := ⟨cfg.tapes.withState (some ()), cfg.stack⟩
+    obtain ⟨hc, indices, hr, _⟩ := popGateRegister_runBranch tape raw g pending marks hm
+      rfl hs htapes hp
+    have he : Sequential.left (rewindAuxWorkWord tape) raw = Loop.enter body cfg := by
+      simp only [Loop.enter, body, popGateRegister, seq_q₀, Sequential.left, raw, Cfg.withState,
+        Cfg.mapState, Option.elim_some, popWorkWord]
+    rw [he] at hc hr
+    let word := Cslib.BitString.binaryWord (3 : ℕ).size g.val
+    refine ⟨hc, indices, _, hr, rfl, rfl, ?_, hp, ?_⟩
+    · have hd : preparedVisitTapes.status ≠ tape := by decide
+      change Function.update cfg.tapes.workTapes tape (tapeOfList word)
+        preparedVisitTapes.status (cfg.tapes.workTapePos preparedVisitTapes.status) = some true
+      rwa [Function.update_of_ne hd]
+    · refine ⟨word, Cslib.BitString.length_binaryWord (g.isLt.trans (Nat.lt_size_self 3)), ?_⟩
+      change Function.update cfg.tapes.workTapes tape (tapeOfList word) tape = tapeOfList word
+      exact Function.update_self _ _ _
+  have hclock := replayLoop_haltsWithin body preparedVisitTapes circuit ready hready
+    (2 * (3 : ℕ).size + 3) (fun cfg g pending h => (hround cfg g pending h).1)
+    (by
+      intro cfg g pending h indices out hr hh
+      obtain ⟨_, known, final, hrun, hhalt, hnext⟩ := hround cfg g pending h
+      have he := runBranch_unique_of_actions_length_le_one body
+        (popGateRegister_actions_length_le_one tape) hr hrun hh hhalt
+      rw [he, hrun, Option.some.injEq] at hr
+      exact Or.inr ⟨none, pending, rfl, hr ▸ hnext⟩)
+    start [2, 0] hstart
+  have ht : circuit.replayOnlineFrom (fun _ => 0) 2 [2, 0] [none, none] 0 = some 0 := rfl
+  obtain ⟨indices, final, hr, hfinal, _⟩ := replayLoop_runBranch_of_online body
+    preparedVisitTapes circuit (fun _ => 0) (fun cfg pending count => ready cfg pending ∧ count = 0)
+    (fun cfg pending _ h => hready cfg pending h.1)
+    (by
+      intro cfg g pending count choice next h hc
+      cases choice with
+      | none =>
+        have he : pending = next := Option.some.inj hc
+        subst next
+        obtain ⟨_, indices, out, hr, hh, hn⟩ := hround cfg g pending h.1
+        exact ⟨indices, out, hr, hh, hn, h.2⟩
+      | some _ => cases hc)
+    ⟨hstart, rfl⟩ ht
+  exact ⟨hclock, indices, Loop.finish final, hr, rfl, hfinal.1, hfinal.2.1⟩
+
 end CslibFrontierTests.SemiUnboundedMinIsolation
