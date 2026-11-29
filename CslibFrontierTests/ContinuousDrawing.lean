@@ -787,6 +787,81 @@ private theorem drawing_support_im {z : ℂ} (hz : z ∈ drawing.support) : z.im
   · obtain ⟨e, t, ht, rfl⟩ := mem_iUnion.mp he
     exact drawing_route_im e ht
 
+-- The two real edges cross the ball at their common vertex and separate its upper
+-- and lower halves. Cutting near the vertex preserves this separation in the ball.
+example :
+    let a : ℂ := ((1 / 4 : ℝ) : ℂ) * Complex.I
+    let U := Metric.ball (1 : ℂ) (1 / 2)
+    ∃ cuts : drawing.DiskCuts, (1 + a) ∈ U \ cuts.support ∧ (1 - a) ∈ U \ cuts.support ∧
+      ¬ JoinedIn (U \ cuts.support) (1 + a) (1 - a) := by
+  dsimp only
+  let a : ℂ := ((1 / 4 : ℝ) : ℂ) * Complex.I
+  let x := 1 + a
+  let y := 1 - a
+  let U := Metric.ball (1 : ℂ) (1 / 2)
+  let K : Set ℂ := {x, y}
+  have hxIm : x.im = 1 / 4 := by simp [x, a, Complex.add_im, Complex.mul_im]
+  have hyIm : y.im = -(1 / 4) := by simp [y, a, Complex.sub_im, Complex.mul_im]
+  have hd : Disjoint drawing.support K := by
+    apply Set.disjoint_left.mpr
+    rintro z hz (rfl | rfl)
+    · linarith [drawing_support_im hz]
+    · linarith [drawing_support_im hz]
+  have ha : ‖a‖ = 1 / 4 := by norm_num [a, norm_mul, Complex.norm_real, Real.norm_eq_abs]
+  have hx : x ∈ U := by
+    change dist (1 + a) (1 : ℂ) < 1 / 2
+    rw [dist_eq_norm, add_sub_cancel_left, ha]
+    norm_num
+  have hy : y ∈ U := by
+    change dist (1 - a) (1 : ℂ) < 1 / 2
+    rw [dist_eq_norm, show 1 - a - 1 = -a by abel, norm_neg, ha]
+    norm_num
+  have hboundary : ∀ v ∈ twoEdges.vertices, drawing.vertex v ∉ Metric.sphere (1 : ℂ) (1 / 2) := by
+    intro v hv
+    have hv' : v = 0 ∨ v = 1 ∨ v = 2 ∨ v = 3 := by simpa [twoEdges] using hv
+    rcases hv' with rfl | rfl | rfl | rfl <;>
+      norm_num [drawing, Metric.mem_sphere, dist_eq_norm, ← Complex.ofReal_natCast,
+        ← Complex.ofReal_one, ← Complex.ofReal_sub]
+  have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
+  obtain ⟨cuts, _, hcut, hj⟩ := drawing_embedding.exists_diskCuts_preserving_ball_joins hdecl
+    ((Set.finite_singleton y).insert x).isClosed hd (by norm_num) (ε := 1 / 8) (by norm_num)
+    hboundary
+  have hxK : x ∈ K := Or.inl rfl
+  have hyK : y ∈ K := Or.inr rfl
+  refine ⟨cuts, ⟨hx, fun hm => Set.disjoint_left.mp hcut hm hxK⟩,
+    ⟨hy, fun hm => Set.disjoint_left.mp hcut hm hyK⟩, fun h => ?_⟩
+  have hjoin := (hj x ⟨hxK, hx⟩ y ⟨hyK, hy⟩).mpr h
+  obtain ⟨z, ⟨t, rfl⟩, hz⟩ := (isPreconnected_range hjoin.somePath.continuous).intermediate_value
+    (⟨1, hjoin.somePath.target⟩ : y ∈ range hjoin.somePath)
+    (⟨0, hjoin.somePath.source⟩ : x ∈ range hjoin.somePath)
+    Complex.continuous_im.continuousOn (show (0 : ℝ) ∈ Icc y.im x.im by rw [hxIm, hyIm]; norm_num)
+  let w := hjoin.somePath t
+  have hw : ‖w - 1‖ < 1 / 2 := by
+    rw [← dist_eq_norm]
+    exact (hjoin.somePath_mem t).1
+  have hre := (Complex.abs_re_le_norm (w - 1)).trans_lt hw
+  rw [Complex.sub_re, Complex.one_re, abs_lt] at hre
+  have hwIm : w.im = 0 := hz
+  have he : (w.re : ℂ) = w :=
+    Complex.ext (Complex.ofReal_re _) ((Complex.ofReal_im _).trans hwIm.symm)
+  apply (hjoin.somePath_mem t).2
+  apply Or.inr
+  by_cases hle : w.re ≤ 1
+  · let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
+    have ht : w.re ∈ Icc (0 : ℝ) 1 := ⟨by linarith [hre.1], hle⟩
+    refine mem_iUnion.mpr ⟨e, w.re, ht, ?_⟩
+    change (drawing.route e).extend w.re = w
+    rw [extend_drawing e ht]
+    change (((0 : ℝ) + w.re : ℝ) : ℂ) = w
+    rwa [zero_add]
+  · let e : Fin twoEdges.edges.length := ⟨1, by decide⟩
+    have ht : w.re - 1 ∈ Icc (0 : ℝ) 1 := ⟨by linarith, by linarith [hre.2]⟩
+    refine mem_iUnion.mpr ⟨e, w.re - 1, ht, ?_⟩
+    change (drawing.route e).extend (w.re - 1) = w
+    rw [extend_drawing e ht]
+    change (((1 : ℝ) + (w.re - 1) : ℝ) : ℂ) = w
+    rwa [add_comm, sub_add_cancel]
+
 private theorem cut_support_im (cuts : drawing.DiskCuts) {z : ℂ} (hz : z ∈ cuts.support) :
     z.im = 0 := by
   rcases hz with (hv | ht) | hr

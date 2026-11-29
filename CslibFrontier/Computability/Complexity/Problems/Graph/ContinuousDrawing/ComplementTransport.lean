@@ -10,6 +10,8 @@ module
 public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.RadialHomotopy
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Certificate
 import CslibFrontier.Foundations.Geometry.ComplementLogarithm
+import Mathlib.Analysis.Normed.Module.RCLike.Real
+import Mathlib.Topology.MetricSpace.HausdorffDistance
 
 /-!
 # Complement connections under continuous disk cuts
@@ -383,5 +385,69 @@ theorem IsEmbedding.exists_diskCuts_preserving_joins {D : ContinuousDrawing G}
     (finite_range x).isClosed hdisj
   exact ⟨cuts, fun i hz => Set.disjoint_left.mp hc hz (mem_range_self i),
     fun i j => hj (x i) (mem_range_self i) (x j) (mem_range_self j)⟩
+
+private theorem joinedIn_ball_sdiff_iff {A : Set ℂ} {c x y : ℂ} {R : ℝ}
+    (hx : x ∈ Metric.ball c R) :
+    JoinedIn (Metric.ball c R \ A) x y ↔ JoinedIn (A ∪ Metric.sphere c R)ᶜ x y := by
+  refine ⟨fun h => h.mono (fun z hz hm => ?_), fun h => ⟨h.somePath, fun t => ?_⟩⟩
+  · rcases hm with hm | hm
+    · exact hz.2 hm
+    · exact (Metric.mem_ball.mp hz.1).ne (Metric.mem_sphere.mp hm)
+  refine ⟨Metric.mem_ball.mpr (lt_of_not_ge fun ht => ?_), fun ht => h.somePath_mem t (Or.inl ht)⟩
+  have hp := isPreconnected_range h.somePath.continuous
+  obtain ⟨z, ⟨s, rfl⟩, hz⟩ := hp.intermediate_value
+    (⟨0, h.somePath.source⟩ : x ∈ range h.somePath) (mem_range_self t)
+    (continuous_id.dist continuous_const).continuousOn ⟨(Metric.mem_ball.mp hx).le, ht⟩
+  exact h.somePath_mem s (Or.inr (Metric.mem_sphere.mpr hz))
+
+/-- A disk cut can preserve all complement joins restricted to a given open ball,
+between points of a protected closed set. The boundary sphere may cross edges,
+provided it misses the declared vertices. All vertex disks fit inside the
+prescribed neighborhoods of radius `ε`. -/
+theorem IsEmbedding.exists_diskCuts_preserving_ball_joins {D : ContinuousDrawing G}
+    (h : D.IsEmbedding) (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
+    {K : Set ℂ} (hK : IsClosed K) (havoid : Disjoint D.support K)
+    {c : ℂ} {R ε : ℝ} (hR : 0 < R) (hε : 0 < ε)
+    (hboundary : ∀ v ∈ G.vertices, D.vertex v ∉ Metric.sphere c R) :
+    ∃ cuts : D.DiskCuts,
+      (∀ v ∈ G.vertices, Metric.closedBall (D.vertex v) (cuts.radius v) ⊆
+        Metric.ball (D.vertex v) ε) ∧
+      Disjoint cuts.support K ∧
+      ∀ x ∈ K ∩ Metric.ball c R, ∀ y ∈ K ∩ Metric.ball c R,
+        JoinedIn (Metric.ball c R \ D.support) x y ↔
+          JoinedIn (Metric.ball c R \ cuts.support) x y := by
+  let S := Metric.sphere c R
+  have hS : IsCompact S := isCompact_sphere c R
+  have hclosed : IsClosed (K ∪ S) := hK.union hS.isClosed
+  have hne : (K ∪ S).Nonempty := (NormedSpace.sphere_nonempty.mpr hR.le).mono subset_union_right
+  let U (v : ℕ) := Metric.ball (D.vertex v) (min ε (Metric.infDist (D.vertex v) (K ∪ S)))
+  have hU (v : ℕ) : U v ⊆ (K ∪ S)ᶜ :=
+    (Metric.ball_subset_ball (min_le_right _ _)).trans Metric.ball_infDist_subset_compl
+  have hc (v : ℕ) (hv : v ∈ G.vertices) : D.vertex v ∈ U v :=
+    Metric.mem_ball_self (lt_min hε ((hclosed.notMem_iff_infDist_pos hne).mp
+      (fun hm => hm.elim (Set.disjoint_left.mp havoid (Or.inl ⟨v, hv, rfl⟩)) (hboundary v hv))))
+  obtain ⟨cuts, F, E, hcuts, h0, h1, hmove⟩ := h.exists_diskCuts_with_local_supportHomotopy hG U
+    (fun _ => Metric.isOpen_ball) (fun _ => convex_ball _ _) hc
+  have hav {x : ℂ} (hx : x ∈ K) (p : unitInterval × ↥D.support) : F p ≠ x := by
+    intro he
+    rcases hmove p.1 p.2 with hfix | ⟨v, _, _, hm⟩
+    · exact Set.disjoint_left.mp havoid ((hfix.symm.trans he) ▸ p.2.property) hx
+    · exact hU v hm (Or.inl (he.symm ▸ hx))
+  have hfix (t : unitInterval) (z : ↥D.support) :
+      F (t, z) = z ∨ z.val ∉ S ∧ F (t, z) ∉ S := by
+    rcases hmove t z with h | ⟨v, _, hfrom, hto⟩
+    · exact Or.inl h
+    · exact Or.inr ⟨fun hs => hU v hfrom (Or.inr hs), fun hs => hU v hto (Or.inr hs)⟩
+  refine ⟨cuts, fun v hv => (hcuts v hv).trans (Metric.ball_subset_ball (min_le_left _ _)),
+    Set.disjoint_left.mpr ?_, fun x hx y hy => ?_⟩
+  · intro x hx hxK
+    exact hav hxK (1, E.symm ⟨x, hx⟩)
+      ((h1 _).trans (congrArg Subtype.val (E.apply_symm_apply ⟨x, hx⟩)))
+  · have hs {z : ℂ} (hz : z ∈ Metric.ball c R) : z ∉ S :=
+      fun hm => (Metric.mem_ball.mp hz).ne (Metric.mem_sphere.mp hm)
+    exact (joinedIn_ball_sdiff_iff hx.2).trans
+      ((Cslib.joinedIn_compl_union_iff_of_homotopy_homeomorph D.isCompact_support
+        cuts.isCompact_support hS E F h0 h1 hfix (hs hx.2) (hs hy.2) (hav hx.1) (hav hy.1)).trans
+        (joinedIn_ball_sdiff_iff hx.2).symm)
 
 end Cslib.Complexity.Graph.ContinuousDrawing

@@ -199,6 +199,93 @@ theorem joinedIn_compl_iff_of_homotopy_homeomorph {A B : Set ℂ} (hA : IsCompac
       (F (unitInterval.symm 1, z) - a) / (F (unitInterval.symm 1, z) - b) at hz
     rwa [unitInterval.symm_one, h0] at hz
 
+/-- Complement joins are preserved in the presence of a fixed compact obstacle.
+The homotopy fixes points of the support on the obstacle and keeps the other
+points off it. The two query points must also be avoided throughout. -/
+theorem joinedIn_compl_union_iff_of_homotopy_homeomorph {A B K : Set ℂ}
+    (hA : IsCompact A) (hB : IsCompact B) (hK : IsCompact K)
+    (E : ↥A ≃ₜ ↥B) (F : C(unitInterval × ↥A, ℂ))
+    (h0 : ∀ z : ↥A, F (0, z) = z) (h1 : ∀ z : ↥A, F (1, z) = (E z).val)
+    (hKmove : ∀ s (z : ↥A), F (s, z) = z ∨ (z.val ∉ K ∧ F (s, z) ∉ K))
+    {a b : ℂ} (haK : a ∉ K) (hbK : b ∉ K)
+    (ha : ∀ p, F p ≠ a) (hb : ∀ p, F p ≠ b) :
+    JoinedIn (A ∪ K)ᶜ a b ↔ JoinedIn (B ∪ K)ᶜ a b := by
+  classical
+  let U := ↥(A ∪ K)
+  let g (p : unitInterval × U) : ℂ :=
+    if h : p.2.val ∈ A then F (p.1, ⟨p.2.val, h⟩) else p.2.val
+  have hgA (s : unitInterval) (z : U) (hz : z.val ∈ A) :
+      g (s, z) = F (s, ⟨z.val, hz⟩) := dite_eq_left hz
+  have hgK (s : unitInterval) (z : U) (hz : z.val ∈ K) : g (s, z) = z := by
+    by_cases h : z.val ∈ A
+    · rw [hgA s z h]
+      exact (hKmove s ⟨z.val, h⟩).resolve_right (fun hm => hm.1 hz)
+    · exact dite_eq_right h
+  let P : Set (unitInterval × U) := {p | p.2.val ∈ A}
+  let Q : Set (unitInterval × U) := {p | p.2.val ∈ K}
+  have hval : Continuous (fun p : unitInterval × U => p.2.val) :=
+    continuous_subtypeVal.comp continuous_snd
+  have hgP : ContinuousOn g P := by
+    rw [continuousOn_iff_continuous_domRestrict]
+    let f (p : ↥P) : unitInterval × ↥A := (p.val.1, ⟨p.val.2.val, p.property⟩)
+    have hf : Continuous f := (continuous_fst.comp continuous_subtypeVal).prodMk
+      ((hval.comp continuous_subtypeVal).subtype_mk _)
+    exact (F.continuous.comp hf).congr (fun p => (hgA p.val.1 p.val.2 p.property).symm)
+  have hgQ : ContinuousOn g Q := hval.continuousOn.congr (fun p hp => hgK p.1 p.2 hp)
+  have hcover : P ∪ Q = univ := eq_univ_of_forall fun p => p.2.property
+  have hg : Continuous g := continuousOn_univ.mp (hcover ▸
+    hgP.union_of_isClosed hgQ (hA.isClosed.preimage hval) (hK.isClosed.preimage hval))
+  have htarget (z : U) : g (1, z) ∈ B ∪ K := by
+    rcases z.property with hz | hz
+    · rw [hgA 1 z hz, h1]
+      exact Or.inl (E ⟨z.val, hz⟩).property
+    · rw [hgK 1 z hz]
+      exact Or.inr hz
+  let e (z : U) : ↥(B ∪ K) := ⟨g (1, z), htarget z⟩
+  have heA (z : U) (hz : z.val ∈ A) : (e z).val = (E ⟨z.val, hz⟩).val :=
+    (hgA 1 z hz).trans (h1 _)
+  have hefix (z : U) (hz : z.val ∈ K) : (e z).val = z := hgK 1 z hz
+  have heK (z : U) (hz : (e z).val ∈ K) : (e z).val = z := by
+    rcases z.property with hA' | hK'
+    · rw [heA z hA'] at hz ⊢
+      rcases hKmove 1 ⟨z.val, hA'⟩ with h | h
+      · exact (h1 _).symm.trans h
+      · exact (h.2 ((h1 _) ▸ hz)).elim
+    · exact hefix z hK'
+  have hinj : Function.Injective e := by
+    intro x y hxy
+    have h := congrArg Subtype.val hxy
+    by_cases hk : (e x).val ∈ K
+    · exact Subtype.ext ((heK x hk).symm.trans (h.trans (heK y (h ▸ hk))))
+    · have hx : x.val ∈ A := x.property.resolve_right (fun hx => hk ((hefix x hx).symm ▸ hx))
+      have hy : y.val ∈ A := y.property.resolve_right
+        (fun hy => hk (h.symm ▸ ((hefix y hy).symm ▸ hy)))
+      rw [heA x hx, heA y hy] at h
+      exact Subtype.ext (congrArg (fun z : ↥A => z.val) (E.injective (Subtype.ext h)))
+  have hsurj : Function.Surjective e := by
+    intro y
+    rcases y.property with hy | hy
+    · let z := E.symm ⟨y.val, hy⟩
+      refine ⟨⟨z.val, Or.inl z.property⟩, Subtype.ext ?_⟩
+      exact (heA _ z.property).trans (congrArg Subtype.val (E.apply_symm_apply _))
+    · exact ⟨⟨y.val, Or.inr hy⟩, Subtype.ext (hgK 1 _ hy)⟩
+  let : CompactSpace U := isCompact_iff_compactSpace.mp (hA.union hK)
+  let e' := Equiv.ofBijective e ⟨hinj, hsurj⟩
+  have he' : Continuous e' := (hg.comp (continuous_const.prodMk continuous_id)).subtype_mk _
+  have hg0 (z : U) : g (0, z) = z := by
+    rcases z.property with hz | hz
+    · exact (hgA 0 z hz).trans (h0 _)
+    · exact hgK 0 z hz
+  have havoid {x : ℂ} (hxK : x ∉ K) (hx : ∀ p, F p ≠ x) (p) : g p ≠ x := by
+    rcases p with ⟨s, z⟩
+    rcases z.property with hz | hz
+    · rw [hgA s z hz]
+      exact hx _
+    · rw [hgK s z hz]
+      exact fun h => hxK (h ▸ hz)
+  exact joinedIn_compl_iff_of_homotopy_homeomorph (hA.union hK) (hB.union hK)
+    (he'.homeoOfEquivCompactToT2) ⟨g, hg⟩ hg0 (fun _ => rfl) (havoid haK ha) (havoid hbK hb)
+
 /-- A compact contractible subset of the complex plane has path-connected complement. -/
 theorem isPathConnected_compl_of_compact_contractible {A : Set ℂ}
     (hA : IsCompact A) [ContractibleSpace ↥A] : IsPathConnected Aᶜ := by
