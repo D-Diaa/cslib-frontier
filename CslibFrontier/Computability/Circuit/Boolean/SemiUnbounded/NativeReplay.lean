@@ -9,13 +9,13 @@ module
 
 public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.ProofTreeReplay
 public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.CompilerParametersSpace
-import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.BalancedCircuitSpace
-import CslibFrontier.Computability.Machines.AuxPDA.BoundedSurfaceSpace
 public import CslibFrontier.Computability.Machines.AuxPDA.StackTransfer
 public import CslibFrontier.Computability.Machines.AuxPDA.Sequential
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Bit
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitList
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Sum
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.Reverse
@@ -203,9 +203,7 @@ theorem compileAuxPDA_replayOrFrame_inSpace {α ρ : Type} {encA : α ↪ List B
   let fallback (p : ρ × α) : Fin (count p) := ⟨0, Nat.zero_lt_succ _⟩
   let child (p : ρ × α) : Fin (count p) := (checked p).getD (fallback p)
   have hcount : ComputableInSpace count (encPair encR encA) encNat budget :=
-    balancedGateCount_inSpace
-      (boundedSurfaceCard_inSpace mStack (mState + 1) k (budget_inputLength hContext) hs hRadius)
-      (compiledRounds_inSpace ht)
+    compiledGateCount_inSpace mStack mState k (budget_inputLength hContext) hs hRadius ht
   have hdecode := decodeReplayChoice_inSpace hcount hb
   have hchild : ComputableInSpace (fun p => (child p).val) (encPair encR encA) encNat budget :=
     (budget_optionGetD 0 hdecode).of_enc_eq fun p => congrArg encNat (by
@@ -224,6 +222,82 @@ theorem compileAuxPDA_replayOrFrame_inSpace {α ρ : Type} {encA : α ↪ List B
     by_cases he : (compileAuxPDA M eStack eState (encA p.2) (s p) (t p)).orChild (parent p) g
     · simp [h, hc, count, he]
     · simp [h, hc, he]
+
+open MultiTapeTM MultiTapeTM.ComputableInSpace in
+private theorem mapGateKind_inSpace {ρ G H : Type} {encR : ρ ↪ List Bool}
+    {encG : G ↪ List Bool} {encH : H ↪ List Bool} {f : ρ × G → H}
+    (hf : ComputableInSpace f (encPair encR encG) encH
+      (fun p => (encPair encR encG p).length)) :
+    ComputableInSpace (fun p : ρ × GateKind G => p.2.map (fun g => f (p.1, g)))
+      (encPair encR (encGateKind encG)) (encGateKind encH)
+      (fun p => (encPair encR (encGateKind encG) p).length) := by
+  have hleaf : ComputableInSpace (fun p : ρ × Bool => GateKind.leaf p.2)
+      (encPair encR encBool) (encGateKind encH)
+      (fun p => (encPair encR encBool p).length) :=
+    (budget_sumInl (encC := encSum (encSum encH (encPair encH encH)) encUnit)
+      (snd encR encBool)).of_enc_eq fun _ => rfl
+  have hunary : ComputableInSpace (fun p : ρ × G => GateKind.and (.unary (f p)))
+      (encPair encR encG) (encGateKind encH) (fun p => (encPair encR encG p).length) :=
+    (budget_sumInr (encB := encBool) (budget_sumInl (encC := encUnit)
+      (budget_sumInl (encC := encPair encH encH) hf))).of_enc_eq fun _ => rfl
+  let encChildren := encPair encG encG
+  have hleft := budget_comp_linear hf
+    (budget_prod (fst encR encChildren) (budget_comp_linear (fst encG encG) (snd encR encChildren)))
+  have hright := budget_comp_linear hf
+    (budget_prod (fst encR encChildren) (budget_comp_linear (snd encG encG) (snd encR encChildren)))
+  have hbinary : ComputableInSpace (fun p : ρ × (G × G) =>
+      GateKind.and (.binary (f (p.1, p.2.1)) (f (p.1, p.2.2))))
+      (encPair encR encChildren) (encGateKind encH)
+      (fun p => (encPair encR encChildren p).length) :=
+    (budget_sumInr (encB := encBool) (budget_sumInl (encC := encUnit)
+      (budget_sumInr (encB := encH) (budget_prod hleft hright)))).of_enc_eq fun _ => rfl
+  have hor : ComputableInSpace (fun _ : ρ × Unit => GateKind.or)
+      (encPair encR encUnit) (encGateKind encH)
+      (fun p => (encPair encR encUnit p).length) := budget_const (GateKind.or : GateKind H)
+  refine ((sumElimSnd hleaf (sumElimSnd (sumElimSnd hunary hbinary) hor)).of_encIn_eq
+    (fun p : ρ × GateKind G => (p.1, GateKind.equivSum G p.2)) (fun _ => rfl)).of_enc_eq ?_
+  rintro ⟨_, kind⟩
+  cases kind with
+  | leaf b => rfl
+  | or => rfl
+  | and inputs => cases inputs <;> rfl
+
+open AuxPDA AuxPDACompiler MultiTapeTM MultiTapeTM.ComputableInSpace in
+/-- Inspect a compiled gate and prepare the ordered reversed frames for its AND children.
+The tag of the gate kind is retained for native dispatch. -/
+theorem compileAuxPDA_replayKind_inSpace {α : Type} {enc : α ↪ List Bool}
+    {s t budget : α → ℕ} {word : α → List Bool} {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State)
+    (eStack : StackSym ≃ Fin mStack) (eState : State ≃ Fin mState)
+    {gate : ∀ x : α, Fin (compiledGateCount mStack mState k (word x).length (s x) (t x))}
+    (hn : ComputableInSpace (fun x => (word x).length) enc encNat budget)
+    (hs : ComputableInSpace s enc encNat budget) (hRadius : s ≼ budget)
+    (ht : ComputableInSpace t enc encNat budget)
+    (hg : ComputableInSpace (fun x => (gate x).val) enc encNat budget) :
+    ComputableInSpace (fun x =>
+      (((compileAuxPDA M eStack eState (word x) (s x) (t x)).kind (gate x)).map fun g =>
+        (Cslib.BitString.binaryWord (compiledGateCount mStack mState k
+          (word x).length (s x) (t x)).size g.val).reverse))
+      enc (encGateKind encBits) budget := by
+  let count (x : α) := compiledGateCount mStack mState k (word x).length (s x) (t x)
+  have hcount : ComputableInSpace count enc encNat budget :=
+    compiledGateCount_inSpace mStack mState k hn hs hRadius ht
+  have hkind := compileAuxPDA_kind_inSpace M eStack eState hn hs hRadius ht hg
+  have hwidth (p : ℕ × ℕ) : p.1.size ≤ (encPair encNat encNat p).length := by
+    rw [← length_encNat_eq_size, length_encPair]
+    omega
+  have hbits := budget_comp_linear listToBits
+    (budget_lowBits (budget_comp_linear natSize (fst encNat encNat))
+      (snd encNat encNat) (.of_le hwidth))
+  refine (budget_comp_linear (mapGateKind_inSpace hbits) (budget_prod hcount hkind)).of_enc_eq
+    fun x => congrArg (encGateKind encBits) ?_
+  have hframe (g : Fin (count x)) : (Cslib.BitString.binaryWord (count x).size g.val).reverse =
+      Cslib.BitString.lowBits (count x).size g.val :=
+    Cslib.BitString.binaryWord_reverse_eq_lowBits (g.isLt.trans (Nat.lt_size_self (count x)))
+  cases (compileAuxPDA M eStack eState (word x) (s x) (t x)).kind (gate x) with
+  | leaf b => rfl
+  | or => rfl
+  | and inputs => cases inputs <;> simp [GateKind.map, AndInputs.map, hframe, count]
 
 /-! ## Gate visit controller -/
 

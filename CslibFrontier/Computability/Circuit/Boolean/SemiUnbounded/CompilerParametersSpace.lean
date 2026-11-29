@@ -65,6 +65,17 @@ theorem compiledDimensions_inSpace {α : Type} (enc : α ↪ List Bool)
   exact budget_prod (AuxPDA.boundedSurfaceCard_inSpace stackSize (stateCount + 1) tapes hn
     hspace hRadius) (compiledRounds_inSpace htime)
 
+/-- The binary gate count of the indexed compiler fits in the workspace used for its parameters
+and bounded surfaces. -/
+theorem compiledGateCount_inSpace {α : Type} {enc : α ↪ List Bool} {n s t budget : α → ℕ}
+    (stackSize stateCount tapes : ℕ)
+    (hn : ComputableInSpace n enc encNat budget) (hs : ComputableInSpace s enc encNat budget)
+    (hRadius : s ≼ budget) (ht : ComputableInSpace t enc encNat budget) :
+    ComputableInSpace (fun x => compiledGateCount stackSize stateCount tapes (n x) (s x) (t x))
+      enc encNat budget :=
+  balancedGateCount_inSpace (boundedSurfaceCard_inSpace stackSize (stateCount + 1) tapes
+    hn hs hRadius) (compiledRounds_inSpace ht)
+
 section Gates
 
 variable {α : Type} {enc : α ↪ List Bool} {s t budget : α → ℕ} {word : α → List Bool}
