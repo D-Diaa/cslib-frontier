@@ -5766,6 +5766,7 @@ public import CslibFrontier.Crypto.Computational.DiffieHellman.Equivalents
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.TwoCases.Cube
 public import CslibFrontier.Foundations.Data.Nat.Card
 public import CslibFrontier.Crypto.Computational.Pseudoentropy.ThreeSource.Candidates
+public import CslibFrontier.Foundations.Geometry.Orthogonal.GridCover
 public import CslibFrontier.Computability.WordRAM.SymbolicExec.CanonicalCall
 public import CslibFrontier.Computability.TreeEval.Ary.Packed.RawControllerQuery
 public import CslibFrontier.Foundations.Probability.Gaussian.ConvexCap
@@ -9115,6 +9116,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.OLo
 public import CslibFrontier.Computability.Complexity.Problems.CSP.IncidenceRelabel
 public import CslibFrontier.Computability.Complexity.Problems.CircuitValue.Compilation
 public import CslibFrontier.Algorithms.Reachability.InductiveCounting
+public import CslibFrontier.Foundations.Geometry.Orthogonal.GridBoundary
 public import CslibFrontier.Foundations.MeasureTheory.Integral.IntegralEqImproper
 public import CslibFrontier.Foundations.Combinatorics.Expander.IteratedProd
 public import CslibFrontier.Crypto.Primitives.PRG.Nisan

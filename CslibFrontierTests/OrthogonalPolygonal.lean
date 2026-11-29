@@ -7,6 +7,7 @@ Authors: Erik Demaine
 module
 
 public import CslibFrontier.Computability.Complexity.Problems.Graph.OrthogonalDrawing.Polygonal
+import CslibFrontier.Foundations.Geometry.Orthogonal.GridCover
 
 /-!
 A genuine one-edge integer drawing supplies the polygonal embedding contract, including
@@ -67,5 +68,41 @@ example : (validDrawing.polygonalDrawing.route edge).endpoint false =
 
 example : validDrawing.polygonalDrawing.vertex 7 ≠ validDrawing.polygonalDrawing.vertex 23 :=
   validDrawing.isEmbedding_polygonalDrawing.vertex_ne (by decide) (by decide) (by decide)
+
+private def adjacentCells : Finset Point := {(0, 0), (1, 0)}
+
+-- The seam disappears, and an exterior side belongs to a cycle on the remaining sides.
+example : cellSide (0, 0) 1 ∉ gridBoundaryEdges adjacentCells ∧
+    ∃ (v : Point) (w : (gridBoundary adjacentCells).Walk v v),
+      w.IsCycle ∧ cellSide (0, 0) 0 ∈ w.edges := by
+  have hout : cellSide (0, 0) 0 ∈ gridBoundaryEdges adjacentCells := by
+    rw [cellSide_mem_gridBoundaryEdges_iff]
+    decide
+  refine ⟨?_, exists_cycle_mem_edges_gridBoundary hout⟩
+  rw [cellSide_mem_gridBoundaryEdges_iff]
+  decide
+
+private def unitGrid : SquareGrid := ⟨0, 1, zero_lt_one⟩
+
+-- A point on a grid corner marks the cells on both sides of its incident sides.
+example : ∃ cells : Finset Point,
+    cellSide (0, 0) 0 ∉ gridBoundaryEdges cells ∧
+    cellSide (0, 0) 2 ∈ gridBoundaryEdges cells ∧
+    ∀ e ∈ gridBoundaryEdges cells, 0 ∉ unitGrid.sideSupport e := by
+  obtain ⟨cells, hmark, _, hboundary⟩ :=
+    unitGrid.exists_cover (K := {(0 : ℂ)}) isCompact_singleton
+  have hzero (c : Point) : c ∈ cells ↔ (0 : ℂ) ∈ unitGrid.cell c := by
+    rw [hmark]
+    simp
+  have hbase : (0, 0) ∈ cells := (hzero _).mpr (by norm_num [SquareGrid.mem_cell_iff, unitGrid])
+  have hbelow : cellAcross (0, 0) 0 ∈ cells :=
+    (hzero _).mpr (by norm_num [SquareGrid.mem_cell_iff, cellAcross, unitGrid])
+  have habove : cellAcross (0, 0) 2 ∉ cells := by
+    rw [hzero]
+    norm_num [SquareGrid.mem_cell_iff, cellAcross, unitGrid]
+  refine ⟨cells, ?_, (cellSide_mem_gridBoundaryEdges_iff _ _ _).mpr (.inl ⟨hbase, habove⟩), ?_⟩
+  · rw [cellSide_mem_gridBoundaryEdges_iff]
+    simp [hbase, hbelow]
+  · exact fun e he hz => (hboundary e he hz).2 rfl
 
 end CslibFrontierTests.OrthogonalPolygonal
