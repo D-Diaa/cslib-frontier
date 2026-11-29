@@ -13,7 +13,10 @@ public import Mathlib.Analysis.Convex.Between
 public import Mathlib.Topology.MetricSpace.Thickening
 import CslibFrontier.Foundations.Geometry.Orthogonal.Macrocell
 import CslibFrontier.Foundations.Geometry.Orthogonal.Polygonal
+import Mathlib.Analysis.Complex.ReImTopology
 import Mathlib.Analysis.Convex.Basic
+import Mathlib.Analysis.Convex.PathConnected
+import Mathlib.Analysis.Convex.Topology
 import Mathlib.Analysis.Real.Cardinality
 import Mathlib.Algebra.Order.Floor.Ring
 import Mathlib.Topology.Algebra.Affine
@@ -92,6 +95,40 @@ private theorem mem_openCell_iff_normalized {g : SquareGrid} {c : Point} {z : �
     mem_ofPred_eq, mul_one, Int.cast_mul, Int.cast_ofNat, Int.cast_add, Int.cast_one,
     mul_lt_mul_iff_right₀ two_pos, and_assoc]
 
+private theorem cell_eq_rectangle (g : SquareGrid) (c : Point) :
+    g.cell c =
+      Icc (g.origin.re + g.mesh * (c.1 : ℝ)) (g.origin.re + g.mesh * ((c.1 : ℝ) + 1)) ×ℂ
+      Icc (g.origin.im + g.mesh * (c.2 : ℝ)) (g.origin.im + g.mesh * ((c.2 : ℝ) + 1)) := by
+  ext z
+  exact mem_cell_iff
+
+/-- The affine grid cell is closed. -/
+theorem isClosed_cell (g : SquareGrid) (c : Point) : IsClosed (g.cell c) := by
+  rw [g.cell_eq_rectangle]
+  exact isClosed_Icc.reProdIm isClosed_Icc
+
+/-- Membership in an open cell is the pair of strict coordinate bounds. -/
+theorem mem_openCell_iff {g : SquareGrid} {c : Point} {z : ℂ} :
+    z ∈ g.openCell c ↔
+      (g.origin.re + g.mesh * (c.1 : ℝ) < z.re ∧
+        z.re < g.origin.re + g.mesh * ((c.1 : ℝ) + 1)) ∧
+      (g.origin.im + g.mesh * (c.2 : ℝ) < z.im ∧
+        z.im < g.origin.im + g.mesh * ((c.2 : ℝ) + 1)) := by
+  rw [mem_openCell_iff_normalized]
+  have axis (k : ℤ) (x a : ℝ) :
+      (k : ℝ) < (x - a) / g.mesh ∧ (x - a) / g.mesh < (k : ℝ) + 1 ↔
+      a + g.mesh * (k : ℝ) < x ∧ x < a + g.mesh * ((k : ℝ) + 1) := by
+    simp only [lt_div_iff₀ g.mesh_pos, div_lt_iff₀ g.mesh_pos]
+    rw [mul_comm (k : ℝ) g.mesh, mul_comm ((k : ℝ) + 1) g.mesh]
+    constructor <;> rintro ⟨hl, hr⟩ <;> exact ⟨by linarith, by linarith⟩
+  rw [axis c.1 z.re g.origin.re, axis c.2 z.im g.origin.im]
+
+/-- The topological interior of a closed square is the corresponding open square. -/
+theorem interior_cell (g : SquareGrid) (c : Point) : interior (g.cell c) = g.openCell c := by
+  rw [g.cell_eq_rectangle, Complex.interior_reProdIm, interior_Icc, interior_Icc]
+  ext z
+  exact mem_openCell_iff.symm
+
 /-- Inclusion of integer coordinates commutes with the two affine coordinate maps. -/
 theorem point_re (g : SquareGrid) (c : Point) :
     (g.point c).re = g.origin.re + g.mesh * (c.1 : ℝ) := by
@@ -113,6 +150,51 @@ private theorem convex_cell (g : SquareGrid) (c : Point) : Convex ℝ (g.cell c)
   exact ((convex_Icc _ _).linear_preimage Complex.reCLM.toLinearMap).inter
     ((convex_Icc _ _).linear_preimage Complex.imCLM.toLinearMap)
 
+/-- A straight segment from outside a square to an interior point meets its
+frontier at exactly one point. -/
+theorem existsUnique_mem_frontier_of_segment (g : SquareGrid) (c : Point) {v a : ℂ}
+    (hv : v ∉ g.cell c) (ha : a ∈ g.openCell c) :
+    ∃! z, z ∈ _root_.segment ℝ v a ∧ z ∈ frontier (g.cell c) := by
+  have haI : a ∈ interior (g.cell c) := (g.interior_cell c).symm ▸ ha
+  let p := Path.segment v a
+  let S : Set unitInterval := p ⁻¹' g.cell c
+  have h0 : (0 : unitInterval) ∉ S := fun hz => hv (p.source ▸ hz)
+  have h1 : (1 : unitInterval) ∈ S := by
+    change p 1 ∈ g.cell c
+    rw [p.target]
+    exact interior_subset haI
+  let : PreconnectedSpace unitInterval := Subtype.preconnectedSpace isPreconnected_Icc
+  obtain ⟨t, ht⟩ := nonempty_frontier_iff.mpr
+    ⟨⟨1, h1⟩, fun h => h0 (h.symm ▸ mem_univ _)⟩
+  have hft := p.continuous.frontier_preimage_subset (g.cell c) ht
+  refine ⟨p t, ⟨(Path.range_segment v a) ▸ mem_range_self t, hft⟩, ?_⟩
+  intro z hz
+  obtain ⟨s, rfl⟩ := (Path.range_segment v a).symm ▸ hz.1
+  have interior_after (s t : unitInterval) (hst : (s : ℝ) < t) (ht1 : (t : ℝ) < 1)
+      (hs : p s ∈ frontier (g.cell c)) : p t ∈ interior (g.cell c) := by
+    have hsCell := (g.isClosed_cell c).frontier_subset hs
+    apply (g.convex_cell c).openSegment_self_interior_subset_interior hsCell haI
+    let f : ℝ →ᵃ[ℝ] ℂ := AffineMap.lineMap v a
+    change f t ∈ _root_.openSegment ℝ (f s) a
+    have hfa : f 1 = a := AffineMap.lineMap_apply_one _ _
+    rw [← hfa, ← image_openSegment, openSegment_eq_Ioo (hst.trans ht1)]
+    exact ⟨t, ⟨hst, ht1⟩, rfl⟩
+  have outside_interior {z : ℂ} (hz : z ∈ frontier (g.cell c)) : z ∉ interior (g.cell c) := by
+    rw [(g.isClosed_cell c).frontier_eq] at hz
+    exact hz.2
+  have before_end (s : unitInterval) (hs : p s ∈ frontier (g.cell c)) : (s : ℝ) < 1 := by
+    apply s.property.2.lt_of_ne
+    intro he
+    have h : s = 1 := Subtype.ext he
+    rw [h, p.target] at hs
+    exact outside_interior hs haI
+  have hseq : (s : ℝ) = (t : ℝ) := by
+    rcases lt_trichotomy (s : ℝ) t with h | h | h
+    · exact (outside_interior hft (interior_after s t h (before_end t hft) hz.2)).elim
+    · exact h
+    · exact (outside_interior hz.2 (interior_after t s h (before_end s hz.2) hft)).elim
+  exact congrArg p (Subtype.ext hseq)
+
 /-- The geometric segment of the unoriented lattice edge. -/
 noncomputable def sideSupport (g : SquareGrid) : Sym2 Point → Set ℂ :=
   Sym2.lift ⟨fun a b => _root_.segment ℝ (g.point a) (g.point b),
@@ -129,6 +211,119 @@ theorem sideSupport_cellSide_subset (g : SquareGrid) (c : Point) (i : Fin 4) :
     simp only [point_re, point_im, Int.cast_add, Int.cast_one] <;>
     exact ⟨⟨by nlinarith [g.mesh_pos], by nlinarith [g.mesh_pos]⟩,
       ⟨by nlinarith [g.mesh_pos], by nlinarith [g.mesh_pos]⟩⟩
+
+private theorem axisSegment_eq_rectangle {a b : ℂ} (h : a.re = b.re ∨ a.im = b.im) :
+    _root_.segment ℝ a b = uIcc a.re b.re ×ℂ uIcc a.im b.im := by
+  have hre (t : ℝ) :
+      (AffineMap.lineMap a b t).re = AffineMap.lineMap a.re b.re t :=
+    AffineMap.apply_lineMap Complex.reCLM.toLinearMap.toAffineMap a b t
+  have him (t : ℝ) :
+      (AffineMap.lineMap a b t).im = AffineMap.lineMap a.im b.im t :=
+    AffineMap.apply_lineMap Complex.imCLM.toLinearMap.toAffineMap a b t
+  ext z
+  rw [segment_eq_image_lineMap, Complex.mem_reProdIm]
+  constructor
+  · rintro ⟨t, ht, rfl⟩
+    rw [hre, him, ← segment_eq_uIcc, ← segment_eq_uIcc]
+    exact ⟨lineMap_mem_segment ℝ _ _ ht, lineMap_mem_segment ℝ _ _ ht⟩
+  · rintro ⟨hzr, hzi⟩
+    rcases h with h | h
+    · rw [← segment_eq_uIcc, segment_eq_image_lineMap] at hzi
+      obtain ⟨t, ht, he⟩ := hzi
+      have hr : z.re = b.re := by simpa only [h, uIcc_self, mem_singleton_iff] using hzr
+      refine ⟨t, ht, Complex.ext ?_ ((him t).trans he)⟩
+      rw [hre, h, AffineMap.lineMap_same_apply, hr]
+    · rw [← segment_eq_uIcc, segment_eq_image_lineMap] at hzr
+      obtain ⟨t, ht, he⟩ := hzr
+      have hi : z.im = b.im := by simpa only [h, uIcc_self, mem_singleton_iff] using hzi
+      refine ⟨t, ht, Complex.ext ((hre t).trans he) ?_⟩
+      rw [him, h, AffineMap.lineMap_same_apply, hi]
+
+/-- The frontier of a closed grid square is the union of its four sides. -/
+theorem frontier_cell_eq_sides (g : SquareGrid) (c : Point) :
+    frontier (g.cell c) = ⋃ i : Fin 4, g.sideSupport (cellSide c i) := by
+  let lx := g.origin.re + g.mesh * (c.1 : ℝ)
+  let ux := g.origin.re + g.mesh * ((c.1 : ℝ) + 1)
+  let ly := g.origin.im + g.mesh * (c.2 : ℝ)
+  let uy := g.origin.im + g.mesh * ((c.2 : ℝ) + 1)
+  have hx : lx ≤ ux := by dsimp only [lx, ux]; nlinarith [g.mesh_pos]
+  have hy : ly ≤ uy := by dsimp only [ly, uy]; nlinarith [g.mesh_pos]
+  have h₀ : g.sideSupport (cellSide c 0) = Icc lx ux ×ℂ {ly} := by
+    change _root_.segment ℝ (g.point c) (g.point (c.1 + 1, c.2)) = _
+    rw [axisSegment_eq_rectangle (.inr (by simp only [point_im]))]
+    simp only [point_re, point_im, Int.cast_add, Int.cast_one, uIcc_self]
+    change uIcc lx ux ×ℂ {ly} = _
+    rw [uIcc_of_le hx]
+  have h₁ : g.sideSupport (cellSide c 1) = {ux} ×ℂ Icc ly uy := by
+    change _root_.segment ℝ (g.point (c.1 + 1, c.2)) (g.point (c.1 + 1, c.2 + 1)) = _
+    rw [axisSegment_eq_rectangle (.inl (by simp only [point_re]))]
+    simp only [point_re, point_im, Int.cast_add, Int.cast_one, uIcc_self]
+    change {ux} ×ℂ uIcc ly uy = _
+    rw [uIcc_of_le hy]
+  have h₂ : g.sideSupport (cellSide c 2) = Icc lx ux ×ℂ {uy} := by
+    change _root_.segment ℝ (g.point (c.1 + 1, c.2 + 1)) (g.point (c.1, c.2 + 1)) = _
+    rw [segment_symm, axisSegment_eq_rectangle (.inr (by simp only [point_im]))]
+    simp only [point_re, point_im, Int.cast_add, Int.cast_one, uIcc_self]
+    change uIcc lx ux ×ℂ {uy} = _
+    rw [uIcc_of_le hx]
+  have h₃ : g.sideSupport (cellSide c 3) = {lx} ×ℂ Icc ly uy := by
+    change _root_.segment ℝ (g.point (c.1, c.2 + 1)) (g.point c) = _
+    rw [segment_symm, axisSegment_eq_rectangle (.inl (by simp only [point_re]))]
+    simp only [point_re, point_im, Int.cast_add, Int.cast_one, uIcc_self]
+    change {lx} ×ℂ uIcc ly uy = _
+    rw [uIcc_of_le hy]
+  have hcell : g.cell c = Icc lx ux ×ℂ Icc ly uy := g.cell_eq_rectangle c
+  rw [hcell, Complex.frontier_reProdIm, isClosed_Icc.closure_eq,
+    isClosed_Icc.closure_eq, frontier_Icc hx, frontier_Icc hy]
+  ext z
+  simp only [mem_iUnion, mem_union, Complex.mem_reProdIm, mem_insert_iff, mem_singleton_iff]
+  constructor
+  · rintro (⟨hr, hi | hi⟩ | ⟨hr | hr, hi⟩)
+    · exact ⟨0, h₀.symm ▸ ⟨hr, hi⟩⟩
+    · exact ⟨2, h₂.symm ▸ ⟨hr, hi⟩⟩
+    · exact ⟨3, h₃.symm ▸ ⟨hr, hi⟩⟩
+    · exact ⟨1, h₁.symm ▸ ⟨hr, hi⟩⟩
+  · rintro ⟨i, hi⟩
+    fin_cases i
+    · change z ∈ g.sideSupport (cellSide c 0) at hi
+      rw [h₀] at hi
+      exact Or.inl ⟨hi.1, Or.inl hi.2⟩
+    · change z ∈ g.sideSupport (cellSide c 1) at hi
+      rw [h₁] at hi
+      exact Or.inr ⟨Or.inr hi.1, hi.2⟩
+    · change z ∈ g.sideSupport (cellSide c 2) at hi
+      rw [h₂] at hi
+      exact Or.inl ⟨hi.1, Or.inr hi.2⟩
+    · change z ∈ g.sideSupport (cellSide c 3) at hi
+      rw [h₃] at hi
+      exact Or.inr ⟨Or.inl hi.1, hi.2⟩
+
+/-- A segment entering the interior of the only marked cell it meets crosses the
+exposed sides exactly once. -/
+theorem existsUnique_mem_boundarySupport_of_tail (g : SquareGrid) {cells : Finset Point}
+    {c : Point} {v a : ℂ} (hv : v ∉ g.cell c) (ha : a ∈ g.openCell c) (hc : c ∈ cells)
+    (honly : ∀ d ∈ cells, (g.cell d ∩ _root_.segment ℝ v a).Nonempty → d = c) :
+    ∃! z, z ∈ _root_.segment ℝ v a ∩ g.boundarySupport cells := by
+  obtain ⟨z, hz, huniq⟩ := g.existsUnique_mem_frontier_of_segment c hv ha
+  have hfront := hz.2
+  rw [g.frontier_cell_eq_sides] at hfront
+  obtain ⟨i, hi⟩ := mem_iUnion.mp hfront
+  have hother : cellAcross c i ∉ cells := by
+    intro hmarked
+    have hside : z ∈ g.sideSupport (cellSide (cellAcross c i) (i + 2)) := by
+      rwa [cellSide_cellAcross]
+    exact cellAcross_ne c i
+      (honly _ hmarked ⟨z, g.sideSupport_cellSide_subset _ _ hside, hz.1⟩)
+  have hexposed := (cellSide_mem_gridBoundaryEdges_iff cells c i).mpr (Or.inl ⟨hc, hother⟩)
+  refine ⟨z, ⟨hz.1, mem_iUnion.mpr ⟨cellSide c i, mem_iUnion.mpr ⟨hexposed, hi⟩⟩⟩,
+    fun w hw => ?_⟩
+  obtain ⟨e, he⟩ := mem_iUnion.mp hw.2
+  obtain ⟨he, hside⟩ := mem_iUnion.mp he
+  obtain ⟨d, hd, j, rfl⟩ := exists_cellSide_of_mem_gridBoundaryEdges he
+  have hdc := honly d hd ⟨w, g.sideSupport_cellSide_subset d j hside, hw.1⟩
+  subst d
+  apply huniq w
+  exact ⟨hw.1, g.frontier_cell_eq_sides c ▸ mem_iUnion.mpr ⟨j, hside⟩⟩
 
 private theorem mem_some_cell (g : SquareGrid) (z : ℂ) : ∃ c, z ∈ g.cell c := by
   let x := (z.re - g.origin.re) / g.mesh
@@ -181,6 +376,13 @@ private theorem dist_le_two_mesh_of_mem_cell {g : SquareGrid} {c : Point} {z w :
   have hy : |z.im - w.im| ≤ g.mesh := abs_le.mpr ⟨by nlinarith, by nlinarith⟩
   linarith
 
+/-- Every point of a cell that meets a set is within three mesh lengths of that set. -/
+theorem cell_subset_thickening_of_meets (g : SquareGrid) {K : Set ℂ} {c : Point}
+    (h : (g.cell c ∩ K).Nonempty) : g.cell c ⊆ Metric.thickening (3 * g.mesh) K := by
+  obtain ⟨w, hwc, hwK⟩ := h
+  exact fun z hzc => Metric.mem_thickening_iff.mpr ⟨w, hwK,
+    (dist_le_two_mesh_of_mem_cell hzc hwc).trans_lt (by linarith [g.mesh_pos])⟩
+
 /-- Mark exactly the cells meeting a compact set. Their union covers the set and
 each exposed side is disjoint from the set and lies within three mesh lengths of it. -/
 theorem exists_cover (g : SquareGrid) {K : Set ℂ} (hK : IsCompact K) :
@@ -200,10 +402,8 @@ theorem exists_cover (g : SquareGrid) {K : Set ℂ} (hK : IsCompact K) :
     have hother : cellAcross c i ∉ cells :=
       ((cellSide_mem_gridBoundaryEdges_iff cells c i).mp he).elim And.right
         (fun h => (h.1 hc).elim)
-    have hzc := g.sideSupport_cellSide_subset c i hz
-    obtain ⟨w, hwc, hwK⟩ := (hmark c).mp hc
-    refine ⟨Metric.mem_thickening_iff.mpr ⟨w, hwK,
-      (dist_le_two_mesh_of_mem_cell hzc hwc).trans_lt (by linarith [g.mesh_pos])⟩, ?_⟩
+    refine ⟨g.cell_subset_thickening_of_meets ((hmark c).mp hc)
+      (g.sideSupport_cellSide_subset c i hz), ?_⟩
     intro hzK
     rw [← cellSide_cellAcross c i] at hz
     exact hother ((hmark _).mpr ⟨z, g.sideSupport_cellSide_subset _ _ hz, hzK⟩)

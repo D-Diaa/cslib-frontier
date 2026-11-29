@@ -36,6 +36,11 @@ bottom side and proceeding counterclockwise. The sides themselves are unoriented
 @[expose] def cellAcross (c : Point) (i : Fin 4) : Point :=
   ![(c.1, c.2 - 1), (c.1 + 1, c.2), (c.1, c.2 + 1), (c.1 - 1, c.2)] i
 
+/-- The cell across a side is different from the original cell. -/
+theorem cellAcross_ne (c : Point) (i : Fin 4) : cellAcross c i ≠ c := by
+  rcases c with ⟨x, y⟩
+  fin_cases i <;> simp [cellAcross]
+
 private theorem cellSide_eq_cellSide_iff {c d : Point} {i j : Fin 4} :
     cellSide d j = cellSide c i ↔ (d = c ∧ j = i) ∨ (d = cellAcross c i ∧ j = i + 2) := by
   rcases c with ⟨x, y⟩

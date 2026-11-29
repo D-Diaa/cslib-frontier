@@ -105,4 +105,13 @@ example : ∃ cells : Finset Point,
     simp [hbase, hbelow]
   · exact fun e he hz => (hboundary e he hz).2 rfl
 
+-- A segment entering the interior from the left meets the square frontier once.
+example :
+    let v : ℂ := ⟨-1, 1 / 2⟩
+    let a : ℂ := ⟨1 / 2, 1 / 2⟩
+    ∃! z, z ∈ _root_.segment ℝ v a ∧ z ∈ frontier (unitGrid.cell (0, 0)) := by
+  apply unitGrid.existsUnique_mem_frontier_of_segment
+  · norm_num [SquareGrid.mem_cell_iff, unitGrid]
+  · norm_num [SquareGrid.mem_openCell_iff, unitGrid]
+
 end CslibFrontierTests.OrthogonalPolygonal
