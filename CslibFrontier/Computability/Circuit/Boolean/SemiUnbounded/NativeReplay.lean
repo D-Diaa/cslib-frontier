@@ -1585,10 +1585,6 @@ theorem replayLoop_haltsWithin {State : Type} (body : CountingAuxPDA k Bool Bool
     exact Function.leftInverse_invFun pendingGateBits_injective stack
   have hrank (c) (stack) (hr : ready c stack) : rank c = C.pendingVisitBound stack := by
     simp only [rank, (hready c stack hr).2, ite_true, hrecover c stack hr]
-  have hpos (g : Fin N) (rest : List (Fin N)) : 0 < C.pendingVisitBound (g :: rest) := by
-    simp only [pendingVisitBound, List.map_cons, List.sum_cons, pow_succ]
-    have := Nat.two_pow_pos (C.layer g)
-    omega
   have hnonempty (c) (hv : valid c) (ht : Loop.test (replayLoopGuard tapes) c = true) :
       ∃ g rest, ready c (g :: rest) := by
     obtain ⟨hf, hs⟩ := (replayLoopGuard_test_eq_true tapes c).mp ht
@@ -1608,15 +1604,179 @@ theorem replayLoop_haltsWithin {State : Type} (body : CountingAuxPDA k Bool Bool
   · intro c hc ht
     obtain ⟨g, rest, hr⟩ := hnonempty c hc ht
     rw [hrank c (g :: rest) hr]
-    exact ⟨hpos g rest, hbody c g rest hr⟩
+    exact ⟨C.pendingVisitBound_pos_cons g rest, hbody c g rest hr⟩
   · intro c hc ht indices out hrun hout
     obtain ⟨g, rest, hr⟩ := hnonempty c hc ht
     rw [hrank c (g :: rest) hr]
     rcases hvisit c g rest hr indices out hrun hout with stop | ⟨choice, next, hstep, hn⟩
-    · exact ⟨Or.inl stop, by simpa only [rank, stop, ite_false] using hpos g rest⟩
+    · refine ⟨Or.inl stop, ?_⟩
+      simpa only [rank, stop, ite_false] using C.pendingVisitBound_pos_cons g rest
     · refine ⟨Or.inr ((hrecover out next hn).symm ▸ hn), ?_⟩
       rw [hrank out next hn]
       exact C.pendingVisitBound_lt_of_replayGate hstep
+
+section ReplayTrace
+
+variable {State : Type} {body : CountingAuxPDA k Bool Bool State} {tapes : GateVisitTapes k}
+  {C : LayeredSemiUnboundedCircuit (Fin N)} [DecidableRel C.orChild] {w : Fin N → ℕ}
+  {ready : AuxPDA.Cfg k Bool Bool State input → List (Fin N) → ℕ → Prop}
+
+-- Record the exact splitting of a successful native loop trace into the online visits.
+private inductive NativeReplayTrace (body : CountingAuxPDA k Bool Bool State)
+    (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild] (w : Fin N → ℕ)
+    (ready : AuxPDA.Cfg k Bool Bool State input → List (Fin N) → ℕ → Prop) :
+    AuxPDA.Cfg k Bool Bool State input → List (Fin N) → ℕ → List (Option (Fin N)) → List ℕ →
+      AuxPDA.Cfg k Bool Bool State input → ℕ → Prop
+  | done {cfg weight} (h : ready cfg [] weight) :
+      NativeReplayTrace body C w ready cfg [] weight [] [0] cfg weight
+  | visit {cfg mid final g pending next weight total choice rest before after}
+      (h : ready cfg (g :: pending) weight)
+      (hstep : replayGate (C.kind g) (fun c => decide (C.orChild g c)) choice pending = some next)
+      (hrun : body.runBranch (Loop.enter body cfg) before = some mid) (hh : mid.Halted)
+      (tail : NativeReplayTrace body C w ready mid next (weight + w g) rest after final total) :
+      NativeReplayTrace body C w ready cfg (g :: pending) weight (choice :: rest)
+        (0 :: (before ++ after)) final total
+
+private theorem NativeReplayTrace.of_online
+    (hvisit : ∀ cfg g pending weight choice next, ready cfg (g :: pending) weight →
+      replayGate (C.kind g) (fun c => decide (C.orChild g c)) choice pending = some next →
+        ∃ indices out, body.runBranch (Loop.enter body cfg) indices = some out ∧
+          out.Halted ∧ ready out next (weight + w g))
+    {cfg pending visits fuel weight total} (hcfg : ready cfg pending weight)
+    (htrace : C.replayOnlineFrom w fuel pending visits weight = some total) :
+    ∃ indices final, NativeReplayTrace body C w ready cfg pending weight visits indices
+      final total := by
+  have hdone (budget c choices value) (hc : ready c [] value)
+      (ht : C.replayOnlineFrom w budget [] choices value = some total) :
+      ∃ indices final, NativeReplayTrace body C w ready c [] value choices indices final total := by
+    cases choices with
+    | nil =>
+      have he : value = total := by cases budget <;> simpa [replayOnlineFrom] using ht
+      subst total
+      exact ⟨[0], c, .done hc⟩
+    | cons choice rest => cases budget <;> simp [replayOnlineFrom] at ht
+  induction fuel generalizing cfg pending visits weight with
+  | zero =>
+    cases pending with
+    | nil => exact hdone 0 cfg visits weight hcfg htrace
+    | cons g rest => cases visits <;> simp [replayOnlineFrom] at htrace
+  | succ fuel ih =>
+    cases pending with
+    | nil => exact hdone _ cfg visits weight hcfg htrace
+    | cons g pending =>
+      obtain ⟨choice, rest, next, rfl, hstep, htail⟩ := replayOnlineFrom_cons_some w htrace
+      obtain ⟨before, mid, hr, hh, hmid⟩ := hvisit cfg g pending weight choice next hcfg hstep
+      obtain ⟨after, final, h⟩ := ih hmid htail
+      exact ⟨0 :: (before ++ after), final, .visit hcfg hstep hr hh h⟩
+
+private theorem NativeReplayTrace.runBranch
+    (hready : ∀ cfg pending weight, ready cfg pending weight →
+      cfg.stack = pendingGateBits pending ∧ cfg.tapes.workTapeSymbols tapes.status = some true)
+    {cfg pending weight visits indices final total}
+    (h : NativeReplayTrace body C w ready cfg pending weight visits indices final total) :
+    (body.repeatWhile (replayLoopGuard tapes)).runBranch (Loop.check cfg) indices =
+      some (Loop.finish final) ∧ ready final [] total := by
+  induction h with
+  | @done cfg weight h =>
+    have hs : Loop.test (replayLoopGuard tapes) cfg = false := Bool.eq_false_iff.mpr fun ht =>
+      ((replayLoopGuard_test_eq_true tapes cfg).mp ht).2 (hready cfg [] weight h).1
+    exact ⟨Loop.runBranch_done body (replayLoopGuard tapes) cfg hs, h⟩
+  | @visit cfg mid final g pending next weight total choice rest before after h _ hr hh _ ih =>
+    obtain ⟨hs, hf⟩ := hready cfg (g :: pending) weight h
+    have hg : Loop.test (replayLoopGuard tapes) cfg = true :=
+      (replayLoopGuard_test_eq_true tapes cfg).mpr ⟨hf, by simp [hs]⟩
+    exact ⟨(Loop.runBranch_iteration body (replayLoopGuard tapes) hg hr hh after).trans ih.1,
+      ih.2⟩
+
+private theorem NativeReplayTrace.of_success
+    (hready : ∀ cfg pending weight, ready cfg pending weight →
+      cfg.stack = pendingGateBits pending ∧ cfg.tapes.workTapeSymbols tapes.status = some true)
+    (hsound : ∀ cfg g pending weight, ready cfg (g :: pending) weight → ∀ indices out,
+      body.runBranch (Loop.enter body cfg) indices = some out → out.Halted →
+      out.tapes.workTapeSymbols tapes.status = some true →
+        ∃ choice next, replayGate (C.kind g) (fun c => decide (C.orChild g c)) choice pending =
+          some next ∧ ready out next (weight + w g))
+    {cfg pending weight indices out} (hcfg : ready cfg pending weight)
+    (hr : (body.repeatWhile (replayLoopGuard tapes)).runBranch (Loop.check cfg) indices = some out)
+    (hh : out.Halted) (hflag : out.tapes.workTapeSymbols tapes.status = some true) :
+    ∃ visits final total, NativeReplayTrace body C w ready cfg pending weight visits indices
+      final total ∧ Loop.finish final = out := by
+  generalize hn : indices.length = n
+  induction n using Nat.strong_induction_on generalizing cfg pending weight indices with
+  | ind n ih =>
+    cases pending with
+    | nil =>
+      have hs : Loop.test (replayLoopGuard tapes) cfg = false := Bool.eq_false_iff.mpr fun ht =>
+        ((replayLoopGuard_test_eq_true tapes cfg).mp ht).2 (hready cfg [] weight hcfg).1
+      obtain ⟨rfl, hf⟩ := (Loop.runBranch_eq_some_iff_of_test_false body (replayLoopGuard tapes)
+        cfg out hh indices hs).mp hr
+      exact ⟨[], cfg, weight, .done hcfg, hf.symm⟩
+    | cons g pending =>
+      obtain ⟨hs, hf⟩ := hready cfg (g :: pending) weight hcfg
+      have ht : Loop.test (replayLoopGuard tapes) cfg = true :=
+        (replayLoopGuard_test_eq_true tapes cfg).mpr ⟨hf, by simp [hs]⟩
+      obtain ⟨before, ⟨mid, after, rfl, hfirst, hhalt, hrest⟩, _⟩ :=
+        (Loop.runBranch_eq_some_iff_of_test_true body (replayLoopGuard tapes)
+          cfg out hh indices ht).mp hr
+      have hm : mid.tapes.workTapeSymbols tapes.status = some true := by
+        by_contra hbad
+        have hf : Loop.test (replayLoopGuard tapes) mid = false := Bool.eq_false_iff.mpr fun ht =>
+          hbad ((replayLoopGuard_test_eq_true tapes mid).mp ht).1
+        obtain ⟨_, he⟩ := (Loop.runBranch_eq_some_iff_of_test_false body (replayLoopGuard tapes)
+          mid out hh after hf).mp hrest
+        rw [he] at hflag
+        exact hbad hflag
+      obtain ⟨choice, next, hstep, hnext⟩ := hsound cfg g pending weight hcfg before mid
+        hfirst hhalt hm
+      have hlt : after.length < n := by
+        simp only [List.length_cons, List.length_append] at hn
+        omega
+      obtain ⟨visits, final, total, htail, he⟩ := ih after.length hlt hnext hrest rfl
+      exact ⟨choice :: visits, final, total, .visit hcfg hstep hfirst hhalt htail, he⟩
+
+private theorem NativeReplayTrace.online {cfg pending weight visits indices final total}
+    (h : NativeReplayTrace body C w ready cfg pending weight visits indices final total)
+    {fuel : ℕ} (hbound : C.pendingVisitBound pending ≤ fuel) :
+    C.replayOnlineFrom w fuel pending visits weight = some total := by
+  induction h generalizing fuel with
+  | done => cases fuel <;> rfl
+  | @visit cfg mid final g pending next weight total choice rest before after _ hstep _ _ _ ih =>
+    cases fuel with
+    | zero => exact ((C.pendingVisitBound_pos_cons g pending).not_ge hbound).elim
+    | succ fuel =>
+      simp only [replayOnlineFrom, hstep]
+      exact ih (Nat.lt_succ_iff.mp ((C.pendingVisitBound_lt_of_replayGate hstep).trans_le hbound))
+
+private theorem NativeReplayTrace.trace_eq
+    (hunique : ∀ cfg g pending weight choice next, ready cfg (g :: pending) weight →
+      replayGate (C.kind g) (fun c => decide (C.orChild g c)) choice pending = some next →
+      ∀ before other mid mid',
+        body.runBranch (Loop.enter body cfg) before = some mid → mid.Halted →
+        ready mid next (weight + w g) →
+        body.runBranch (Loop.enter body cfg) other = some mid' → mid'.Halted →
+        ready mid' next (weight + w g) → other = before)
+    {cfg pending weight visits indices other final final' total total'}
+    (h : NativeReplayTrace body C w ready cfg pending weight visits indices final total)
+    (h' : NativeReplayTrace body C w ready cfg pending weight visits other final' total') :
+    other = indices := by
+  have beginReady {cfg pending weight visits indices final total}
+      (h : NativeReplayTrace body C w ready cfg pending weight visits indices final total) :
+      ready cfg pending weight := by cases h <;> assumption
+  induction h generalizing other final' total' with
+  | done => cases h'; rfl
+  | @visit cfg mid final g pending next weight total choice rest before after hc hs hr hh tail ih =>
+    cases h' with
+    | @visit _ mid' _ _ _ next' _ _ _ _ before' after' _ hs' hr' hh' tail' =>
+      have he := Option.some.inj (hs'.symm.trans hs)
+      subst next'
+      have ht := hunique cfg g pending weight choice next hc hs before before' mid mid'
+        hr hh (beginReady tail) hr' hh' (beginReady tail')
+      subst before'
+      have hm := Option.some.inj (hr'.symm.trans hr)
+      subst mid'
+      rw [ih tail']
+
+end ReplayTrace
 
 /-- Lift a successful online proof-tree replay to a native loop trace. The per-visit certificate
 accounts for the stack update and addition of the gate weight to the live total. -/
@@ -1636,39 +1796,58 @@ theorem replayLoop_runBranch_of_online {State : Type}
     (htrace : C.replayOnlineFrom w fuel pending visits weight = some total) :
     ∃ indices final, (body.repeatWhile (replayLoopGuard tapes)).runBranch
       (Loop.check cfg) indices = some (Loop.finish final) ∧ ready final [] total := by
-  have hdone (budget : ℕ) (c : AuxPDA.Cfg k Bool Bool State input)
-      (choices : List (Option (Fin N))) (value : ℕ) (hc : ready c [] value)
-      (ht : C.replayOnlineFrom w budget [] choices value = some total) :
-      ∃ indices final, (body.repeatWhile (replayLoopGuard tapes)).runBranch
-        (Loop.check c) indices = some (Loop.finish final) ∧ ready final [] total := by
-    cases choices with
-    | nil =>
-      have he : value = total := by
-        cases budget <;> simpa [replayOnlineFrom] using ht
-      have hstop : Loop.test (replayLoopGuard tapes) c = false := by
-        apply Bool.eq_false_iff.mpr
-        intro h
-        exact ((replayLoopGuard_test_eq_true tapes c).mp h).2 (hready c [] value hc).1
-      exact ⟨[0], c, Loop.runBranch_done body (replayLoopGuard tapes) c hstop, he ▸ hc⟩
-    | cons choice rest =>
-      cases budget <;> simp [replayOnlineFrom] at ht
-  induction fuel generalizing cfg pending visits weight with
-  | zero =>
-    cases pending with
-    | nil => exact hdone 0 cfg visits weight hcfg htrace
-    | cons g rest =>
-      cases visits <;> simp [replayOnlineFrom] at htrace
-  | succ fuel ih =>
-    cases pending with
-    | nil => exact hdone (fuel + 1) cfg visits weight hcfg htrace
-    | cons g pending =>
-      obtain ⟨choice, rest, next, _, hstep, htail⟩ := replayOnlineFrom_cons_some w htrace
-      obtain ⟨firstTrace, mid, hr, hh, hmid⟩ := hvisit cfg g pending weight choice next hcfg hstep
-      obtain ⟨suffix, final, hrun, hfinal⟩ := ih hmid htail
-      obtain ⟨hstack, hflag⟩ := hready cfg (g :: pending) weight hcfg
-      have hguard : Loop.test (replayLoopGuard tapes) cfg = true :=
-        (replayLoopGuard_test_eq_true tapes cfg).mpr ⟨hflag, by simp [hstack]⟩
-      refine ⟨0 :: (firstTrace ++ suffix), final, ?_, hfinal⟩
-      rwa [Loop.runBranch_iteration body (replayLoopGuard tapes) hguard hr hh suffix]
+  obtain ⟨indices, final, h⟩ := NativeReplayTrace.of_online hvisit hcfg htrace
+  exact ⟨indices, final, h.runBranch hready⟩
+
+/-- If a weight has just one online transcript, a replay loop with sound and complete
+per-visit certificates has just one successful native trace returning that weight.
+Each legal visit must have a unique native trace for its stack update, and the terminal
+readout must agree with the accumulated weight in the ready invariant. -/
+theorem replayLoop_existsUnique_at_weight {State : Type}
+    (body : CountingAuxPDA k Bool Bool State) (tapes : GateVisitTapes k)
+    (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild] (w : Fin N → ℕ)
+    (ready : AuxPDA.Cfg k Bool Bool State input → List (Fin N) → ℕ → Prop)
+    (readTotal : AuxPDA.Cfg k Bool Bool (Option State) input → ℕ)
+    (hready : ∀ cfg pending weight, ready cfg pending weight →
+      cfg.stack = pendingGateBits pending ∧ cfg.tapes.workTapeSymbols tapes.status = some true)
+    (hread : ∀ cfg weight, ready cfg [] weight → readTotal (Loop.finish cfg) = weight)
+    (hvisit : ∀ cfg g pending weight choice next, ready cfg (g :: pending) weight →
+      replayGate (C.kind g) (fun c => decide (C.orChild g c)) choice pending = some next →
+        ∃ indices out, body.runBranch (Loop.enter body cfg) indices = some out ∧
+          out.Halted ∧ ready out next (weight + w g))
+    (hsound : ∀ cfg g pending weight, ready cfg (g :: pending) weight → ∀ indices out,
+      body.runBranch (Loop.enter body cfg) indices = some out → out.Halted →
+      out.tapes.workTapeSymbols tapes.status = some true →
+        ∃ choice next, replayGate (C.kind g) (fun c => decide (C.orChild g c)) choice pending =
+          some next ∧ ready out next (weight + w g))
+    (hunique : ∀ cfg g pending weight choice next, ready cfg (g :: pending) weight →
+      replayGate (C.kind g) (fun c => decide (C.orChild g c)) choice pending = some next →
+      ∀ before other mid mid',
+        body.runBranch (Loop.enter body cfg) before = some mid → mid.Halted →
+        ready mid next (weight + w g) →
+        body.runBranch (Loop.enter body cfg) other = some mid' → mid'.Halted →
+        ready mid' next (weight + w g) → other = before)
+    {cfg : AuxPDA.Cfg k Bool Bool State input} {pending : List (Fin N)} {weight target : ℕ}
+    (hcfg : ready cfg pending weight)
+    (hOnline : ∃! visits, C.replayOnlineFrom w (C.pendingVisitBound pending)
+      pending visits weight = some target) :
+    ∃! indices, ∃ out, (body.repeatWhile (replayLoopGuard tapes)).runBranch (Loop.check cfg)
+        indices = some out ∧ out.Halted ∧ out.tapes.workTapeSymbols tapes.status = some true ∧
+        readTotal out = target := by
+  obtain ⟨visits, hv, huniqOnline⟩ := hOnline
+  obtain ⟨indices, final, htrace⟩ := NativeReplayTrace.of_online hvisit hcfg hv
+  obtain ⟨hr, hf⟩ := htrace.runBranch hready
+  refine ⟨indices, ⟨Loop.finish final, hr, rfl, (hready final [] target hf).2,
+    hread final target hf⟩, ?_⟩
+  rintro other ⟨out, hrun, hh, hflag, htotal⟩
+  obtain ⟨visits', final', total', htrace', he⟩ :=
+    NativeReplayTrace.of_success hready hsound hcfg hrun hh hflag
+  have hweight := hread final' total' (htrace'.runBranch hready).2
+  rw [he, htotal] at hweight
+  have honline := htrace'.online le_rfl
+  rw [← hweight] at honline
+  have hsame := huniqOnline visits' honline
+  subst visits'
+  exact htrace.trace_eq hunique htrace'
 
 end Cslib.Circuits.Boolean.LayeredSemiUnboundedCircuit

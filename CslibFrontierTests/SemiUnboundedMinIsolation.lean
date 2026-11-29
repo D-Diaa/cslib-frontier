@@ -703,8 +703,11 @@ example :
       ⟨preparedVisitCfg.tapes.withState (some body.q₀), preparedVisitCfg.stack⟩
     let loop := body.repeatWhile (replayLoopGuard preparedVisitTapes)
     loop.HaltsWithin 17 (Loop.check start) ∧
-      ∃ indices out, loop.runBranch (Loop.check start) indices = some out ∧ out.Halted ∧
-        out.stack = [] ∧ out.tapes.workTapeSymbols preparedVisitTapes.status = some true := by
+      (∃ indices out, loop.runBranch (Loop.check start) indices = some out ∧ out.Halted ∧
+        out.stack = [] ∧ out.tapes.workTapeSymbols preparedVisitTapes.status = some true) ∧
+      let single := { start with stack := pendingGateBits (N := 3) [2] }
+      ∃! indices, ∃ out, loop.runBranch (Loop.check single) indices = some out ∧ out.Halted ∧
+        out.tapes.workTapeSymbols preparedVisitTapes.status = some true := by
   let circuit : LayeredSemiUnboundedCircuit (Fin 3) :=
     { layer := fun _ => 0
       kind := fun _ => .leaf true
@@ -749,30 +752,59 @@ example :
     · refine ⟨word, Cslib.BitString.length_binaryWord (g.isLt.trans (Nat.lt_size_self 3)), ?_⟩
       change Function.update cfg.tapes.workTapes tape (tapeOfList word) tape = tapeOfList word
       exact Function.update_self _ _ _
+  have hroundSound (cfg g pending) (h : ready cfg (g :: pending)) (indices out)
+      (hr : body.runBranch (Loop.enter body cfg) indices = some out) (hh : out.Halted) :
+      ready out pending := by
+    obtain ⟨_, known, final, hrun, hhalt, hnext⟩ := hround cfg g pending h
+    have he := runBranch_unique_of_actions_length_le_one body
+      (popGateRegister_actions_length_le_one tape) hr hrun hh hhalt
+    rw [he, hrun, Option.some.injEq] at hr
+    exact hr ▸ hnext
   have hclock := replayLoop_haltsWithin body preparedVisitTapes circuit ready hready
     (2 * (3 : ℕ).size + 3) (fun cfg g pending h => (hround cfg g pending h).1)
-    (by
-      intro cfg g pending h indices out hr hh
-      obtain ⟨_, known, final, hrun, hhalt, hnext⟩ := hround cfg g pending h
-      have he := runBranch_unique_of_actions_length_le_one body
-        (popGateRegister_actions_length_le_one tape) hr hrun hh hhalt
-      rw [he, hrun, Option.some.injEq] at hr
-      exact Or.inr ⟨none, pending, rfl, hr ▸ hnext⟩)
+    (fun cfg g pending h indices out hr hh =>
+      Or.inr ⟨none, pending, rfl, hroundSound cfg g pending h indices out hr hh⟩)
     start [2, 0] hstart
+  let weighted (c : AuxPDA.Cfg 8 Bool Bool (Unit ⊕ RewindWorkState) [])
+      (pending : List (Fin 3)) (count : ℕ) := ready c pending ∧ count = 0
+  have hvisit (cfg g pending count choice next) (h : weighted cfg (g :: pending) count)
+      (hc : replayGate (circuit.kind g) (fun v => decide (circuit.orChild g v))
+        choice pending = some next) :
+      ∃ indices out, body.runBranch (Loop.enter body cfg) indices = some out ∧ out.Halted ∧
+        weighted out next (count + (fun _ : Fin 3 => 0) g) := by
+    cases choice with
+    | none =>
+      have he : pending = next := Option.some.inj hc
+      subst next
+      obtain ⟨_, indices, out, hr, hh, hn⟩ := hround cfg g pending h.1
+      exact ⟨indices, out, hr, hh, hn, h.2⟩
+    | some _ => cases hc
   have ht : circuit.replayOnlineFrom (fun _ => 0) 2 [2, 0] [none, none] 0 = some 0 := rfl
   obtain ⟨indices, final, hr, hfinal, _⟩ := replayLoop_runBranch_of_online body
-    preparedVisitTapes circuit (fun _ => 0) (fun cfg pending count => ready cfg pending ∧ count = 0)
-    (fun cfg pending _ h => hready cfg pending h.1)
-    (by
-      intro cfg g pending count choice next h hc
-      cases choice with
-      | none =>
-        have he : pending = next := Option.some.inj hc
-        subst next
-        obtain ⟨_, indices, out, hr, hh, hn⟩ := hround cfg g pending h.1
-        exact ⟨indices, out, hr, hh, hn, h.2⟩
-      | some _ => cases hc)
-    ⟨hstart, rfl⟩ ht
-  exact ⟨hclock, indices, Loop.finish final, hr, rfl, hfinal.1, hfinal.2.1⟩
+    preparedVisitTapes circuit (fun _ => 0) weighted
+    (fun cfg pending _ h => hready cfg pending h.1) hvisit ⟨hstart, rfl⟩ ht
+  refine ⟨hclock, ⟨indices, Loop.finish final, hr, rfl, hfinal.1, hfinal.2.1⟩, ?_⟩
+  let single := { start with stack := pendingGateBits (N := 3) [2] }
+  have hsingle : weighted single [2] 0 := ⟨⟨rfl, hstart.2⟩, rfl⟩
+  let tree : ProofTree circuit (2 : Fin 3) := .leaf rfl
+  have hmin : IsMinOn (ProofTree.weight (fun _ => 0)) Set.univ tree :=
+    isMinOn_univ_iff.mpr (fun _ => Nat.zero_le _)
+  have huniqueTree (q : ProofTree circuit (2 : Fin 3))
+      (_ : IsMinOn (ProofTree.weight (fun _ => 0)) Set.univ q) : q = tree := by
+    cases q with
+    | leaf _ => rfl
+    | andUnary h _ => cases h
+    | andBinary h _ _ => cases h
+    | orChoice h _ _ => cases h
+  have h := replayLoop_existsUnique_at_weight body preparedVisitTapes circuit (fun _ => 0)
+    weighted (fun _ => 0) (fun cfg pending _ hc => hready cfg pending hc.1)
+    (fun _ _ hc => hc.2.symm) hvisit
+    (fun cfg g pending count hc steps out hr hh _ =>
+      ⟨none, pending, rfl, hroundSound cfg g pending hc.1 steps out hr hh, hc.2⟩)
+    (fun _ _ _ _ _ _ _ _ _ _ _ _ hr hh _ hr' hh' _ =>
+      runBranch_unique_of_actions_length_le_one body (popGateRegister_actions_length_le_one tape)
+        hr' hr hh' hh)
+    hsingle (tree.existsUnique_online_min (fun _ => 0) hmin huniqueTree)
+  simpa only [tree, ProofTree.weight, forall_const, and_true] using h
 
 end CslibFrontierTests.SemiUnboundedMinIsolation

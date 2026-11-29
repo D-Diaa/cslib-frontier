@@ -90,6 +90,13 @@ theorem replayVisit_eq_some_iff [DecidableRel C.orChild]
 @[expose] def pendingVisitBound (C : LayeredSemiUnboundedCircuit G) (pending : List G) : ℕ :=
   (pending.map fun g => 2 ^ (C.layer g + 1) - 1).sum
 
+/-- A pending gate contributes at least one remaining visit. -/
+theorem pendingVisitBound_pos_cons (C : LayeredSemiUnboundedCircuit G)
+    (g : G) (pending : List G) : 0 < C.pendingVisitBound (g :: pending) := by
+  simp only [pendingVisitBound, List.map_cons, List.sum_cons, pow_succ]
+  have := Nat.two_pow_pos (C.layer g)
+  omega
+
 /-- A successful visit strictly decreases the remaining visit bound, including when one gate
 is replaced by two children. -/
 theorem pendingVisitBound_lt_of_replayGate [DecidableRel C.orChild]
@@ -653,5 +660,23 @@ theorem ProofTree.existsUnique_replay_min [DecidableRel C.orChild] (w : G → �
   have hq : IsMinOn (ProofTree.weight w) Set.univ q :=
     isMinOn_univ_iff.mpr fun r => hweight.symm ▸ isMinOn_univ_iff.mp hp r
   rw [← hchoices, huniq q hq]
+
+/-- A unique minimum proof tree has a unique online transcript, including the deterministic
+visits between its OR choices. -/
+theorem ProofTree.existsUnique_online_min [DecidableRel C.orChild] (w : G → ℕ) {g : G}
+    (p : ProofTree C g) (hp : IsMinOn (ProofTree.weight w) Set.univ p)
+    (huniq : ∀ q : ProofTree C g, IsMinOn (ProofTree.weight w) Set.univ q → q = p) :
+    ∃! visits, C.replayOnlineFrom w (C.pendingVisitBound [g]) [g] visits 0 = some (p.weight w) := by
+  let fuel := C.pendingVisitBound [g]
+  have hbound : fuel = 2 ^ (C.layer g + 1) - 1 := by simp [fuel, pendingVisitBound]
+  obtain ⟨choices, hc, hunique⟩ := p.existsUnique_replay_min w hp huniq
+  rw [← hbound] at hc hunique
+  change C.replayProofTreeFrom w fuel [g] choices 0 = some (p.weight w) at hc
+  obtain ⟨visits, ⟨_, hv⟩, hvisit⟩ :=
+    (C.replayProofTreeFrom_eq_some_iff_unique_online w fuel [g] choices 0 _).mp hc
+  refine ⟨visits, hv, ?_⟩
+  intro other ho
+  exact hvisit other ⟨hunique _ (replayProofTreeFrom_eq_some_of_online w fuel [g] other 0 _ ho),
+    ho⟩
 
 end Cslib.Circuits.Boolean.LayeredSemiUnboundedCircuit
