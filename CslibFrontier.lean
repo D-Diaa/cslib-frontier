@@ -2014,6 +2014,7 @@ public import CslibFrontier.Algorithms.ShortestPaths.Tripartite
 public import CslibFrontier.DataStructure.VanEmdeBoas.Predecessor
 public import CslibFrontier.Crypto.Primitives.Garbling.Arithmetic.CRT
 public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.BoundedCap
+public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.ComplementTransport
 public import CslibFrontier.Foundations.LinearAlgebra.Tensor.Separate
 public import CslibFrontier.Computability.Complexity.Problems.QuantifiedSAT.Completeness
 public import CslibFrontier.Foundations.Data.MvPolynomial.Bihomogeneous
@@ -7103,6 +7104,7 @@ public import CslibFrontier.Algorithms.WordRAM.ThreeSum.ChanHe.TraversalFrames
 public import CslibFrontier.MachineLearning.PACLearning.SRM
 public import CslibFrontier.Computability.Complexity.Problems.Hamiltonian.Undirected
 public import CslibFrontier.Foundations.BooleanAnalysis.AffineDegree
+public import CslibFrontier.Foundations.Geometry.ComplementLogarithm
 public import CslibFrontier.Algorithms.Lean.StableMatching.Blocking
 public import CslibFrontier.Computability.Complexity.Classes.Alternation.DeterministicSpace
 public import CslibFrontier.Computability.Complexity.Problems.NCL.ConstraintGraph.Simulation

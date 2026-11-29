@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import Mathlib.Analysis.Complex.Basic
 public import Mathlib.Topology.Connected.PathConnected
 import CslibFrontier.Foundations.Analysis.Kakutani
+import CslibFrontier.Foundations.Topology.PathConnected
 import Mathlib.Analysis.Complex.Tietze
 import Mathlib.Analysis.Convex.Contractible
 import Mathlib.Analysis.Normed.Module.Connected
@@ -61,48 +62,11 @@ private theorem not_isBounded_of_frontier_subset_arc {a b : ℂ} (p : Path a b)
     change K.piecewise (fun x => (g x : ℂ)) id z ∈ A
     rw [Set.piecewise_eq_of_mem _ _ _ hz]
     exact (g z).property
-  have hQout {z : ℂ} (hz : z ∉ K) : Q z = z := Set.piecewise_eq_of_notMem K _ _ hz
-  obtain ⟨rK, hrK⟩ := hk.subset_closedBall (0 : ℂ)
-  obtain ⟨rA, hrA⟩ := hA.isBounded.subset_closedBall (0 : ℂ)
-  let B := closedBall o (max 0 (rK + rA))
-  let f (z : ℂ) := z - Q z + o
-  have hf : MapsTo f B B := by
-    intro z _
-    change dist (f z) o ≤ max 0 (rK + rA)
-    rw [dist_eq_norm]
-    change ‖z - Q z + o - o‖ ≤ _
-    rw [add_sub_cancel_right]
-    by_cases hz : z ∈ K
-    · exact (norm_sub_le _ _).trans ((add_le_add
-        (mem_closedBall_zero_iff.mp (hrK hz)) (mem_closedBall_zero_iff.mp (hrA (hQin hz)))).trans
-          (le_max_right _ _))
-    · rw [hQout hz, sub_self, norm_zero]
-      exact le_max_left _ _
-  obtain ⟨z, _, hz⟩ := Brouwer.exists_isFixedPt_of_isCompact_convex
-    ⟨o, mem_closedBall_self (le_max_left _ _)⟩ (isCompact_closedBall _ _)
-    (convex_closedBall _ _) hf
-    (continuous_id.sub hQ |>.add continuous_const).continuousOn
-  have hzQ : Q z = o := by
-    change z - Q z + o = z at hz
-    calc
-      Q z = (Q z - z) + z := by abel
-      _ = (Q z - z) + (z - Q z + o) := congrArg ((Q z - z) + ·) hz.symm
-      _ = o := by abel
+  have hQout (z : ℂ) (hz : z ∉ K) : Q z = z := Set.piecewise_eq_of_notMem K _ _ hz
+  obtain ⟨z, hzQ⟩ := Brouwer.surjective_of_eq_id_off_bounded hk hQ hQout o
   by_cases hzK : z ∈ K
   · exact hno (hzQ ▸ hQin hzK)
-  · exact hzK ((hQout hzK).symm.trans hzQ ▸ ho)
-
-private theorem frontier_component_subset {A : Set ℂ} (hA : IsClosed A) (x : ℂ) :
-    frontier (connectedComponentIn Aᶜ x) ⊆ A := by
-  intro z hz
-  by_contra hzA
-  have hzo : z ∈ connectedComponentIn Aᶜ z := mem_connectedComponentIn hzA
-  obtain ⟨w, hzw, hxw⟩ := mem_closure_iff.mp (frontier_subset_closure hz) _
-    (hA.isOpen_compl.connectedComponentIn) hzo
-  have he : connectedComponentIn Aᶜ x = connectedComponentIn Aᶜ z :=
-    (connectedComponentIn_eq hxw).trans (connectedComponentIn_eq hzw).symm
-  rw [he, (hA.isOpen_compl.connectedComponentIn).frontier_eq] at hz
-  exact hz.2 hzo
+  · exact hzK ((hQout z hzK).symm.trans hzQ ▸ ho)
 
 /-- The complement of the range of an injective path in the complex plane is path connected. -/
 theorem isPathConnected_compl_range_of_injective_path {a b : ℂ}
@@ -118,18 +82,10 @@ theorem isPathConnected_compl_range_of_injective_path {a b : ℂ}
       ∃ w ∈ sphere (0 : ℂ) R, JoinedIn Aᶜ x w := by
     let K := connectedComponentIn Aᶜ x
     have hxK : x ∈ K := mem_connectedComponentIn hx
-    have hK := isConnected_connectedComponentIn_iff.mpr hx
     have hKu : ¬ IsBounded K := not_isBounded_of_frontier_subset_arc p hp
-      (frontier_component_subset hA.isClosed x) ⟨x, hxK, hx⟩
-    obtain ⟨y, hyK, hyR⟩ : ∃ y ∈ K, R < ‖y‖ := by
-      by_contra! h
-      exact hKu (isBounded_closedBall.subset fun y hy => mem_closedBall_zero_iff.mpr (h y hy))
-    obtain ⟨w, hwK, hw⟩ := hK.isPreconnected.intermediate_value hxK hyK
-      continuous_norm.continuousOn (show R ∈ Icc ‖x‖ ‖y‖ from ⟨hxR, hyR.le⟩)
-    have hopen : IsOpen K := hA.isClosed.isOpen_compl.connectedComponentIn
-    have hpaths := hopen.isConnected_iff_isPathConnected.mp hK
-    exact ⟨w, mem_sphere_zero_iff_norm.mpr hw,
-      (hpaths.joinedIn x hxK w hwK).mono (connectedComponentIn_subset _ _)⟩
+      (hA.isClosed.frontier_connectedComponentIn_compl_subset x) ⟨x, hxK, hx⟩
+    exact hA.isClosed.isOpen_compl.exists_joinedIn_sphere_of_unbounded_component
+      hx (by rwa [dist_zero_right]) hKu
   rw [isPathConnected_iff]
   constructor
   · have h := isPathConnected_sphere hrank (0 : ℂ) (r := max 0 r + 1) (by positivity)
@@ -168,7 +124,8 @@ private theorem isConnected_inter_of_cover {U V : Set ℂ} (hU : IsOpen U) (hV :
   intro y hy
   by_contra hyK
   have hfront : frontier K ⊆ (U ∩ V)ᶜ := by
-    simpa only [K, compl_compl] using frontier_component_subset (hU.inter hV).isClosed_compl x
+    simpa only [K, compl_compl] using
+      (hU.inter hV).isClosed_compl.frontier_connectedComponentIn_compl_subset x
   let dU (z : ℂ) := infDist z Uᶜ
   let dV (z : ℂ) := infDist z Vᶜ
   have posU {z : ℂ} (hz : z ∈ U) : 0 < dU z :=

@@ -6,15 +6,16 @@ Authors: Erik Demaine
 
 -- upstream: candidate
 
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.ComplementTransport
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.GridBoundary
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.FaceSamples
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.ProtectedMiddle
-import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.RadialHomotopy
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Star
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalSupport
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.IntervalOrder
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Star
 import CslibFrontier.Foundations.Geometry.ArcComplement
+import CslibFrontier.Foundations.Geometry.ComplementLogarithm
 import CslibFrontier.Foundations.Geometry.Polygonal.RayParity
 import CslibFrontier.Foundations.Geometry.Polygonal.Segment
 import CslibFrontier.Foundations.Geometry.Polygonal.SimpleReplacement
@@ -259,6 +260,93 @@ private theorem loopDrawing_embedding : loopDrawing.IsEmbedding where
     fin_cases e
     fin_cases f
     rfl
+
+private theorem loopDrawing_support : loopDrawing.support = Metric.sphere (0 : ℂ) 1 := by
+  ext z
+  constructor
+  · rintro (hz | hz)
+    · obtain ⟨v, _, rfl⟩ := hz
+      exact mem_sphere_zero_iff_norm.mpr norm_one
+    · obtain ⟨e, t, ht, rfl⟩ := mem_iUnion.mp hz
+      rw [loopDrawing_extend e ht, mem_sphere_zero_iff_norm, norm_circleMap_zero, abs_one]
+  · intro hz
+    let θ := if z.arg < 0 then z.arg + 2 * Real.pi else z.arg
+    have hθ : θ ∈ Icc (0 : ℝ) (2 * Real.pi) := by
+      unfold θ
+      split_ifs with h
+      · constructor <;> linarith [Complex.neg_pi_lt_arg z, Real.pi_pos]
+      · constructor <;> linarith [Complex.arg_le_pi z, Real.pi_pos]
+    have hcircle : circleMap 0 1 θ = z := by
+      have he := circleMap_zero_norm_arg z
+      rw [mem_sphere_zero_iff_norm.mp hz] at he
+      unfold θ
+      split_ifs
+      · exact (periodic_circleMap 0 1 z.arg).trans he
+      · exact he
+    let e : Fin oneLoop.edges.length := ⟨0, by decide⟩
+    let t := θ / (2 * Real.pi)
+    have hp : 0 < 2 * Real.pi := by positivity
+    have ht : t ∈ Icc 0 1 := ⟨div_nonneg hθ.1 hp.le, (div_le_one hp).mpr hθ.2⟩
+    apply Or.inr
+    refine mem_iUnion.mpr ⟨e, t, ht, ?_⟩
+    rw [loopDrawing_extend e ht, show 2 * Real.pi * t = θ by
+      exact mul_div_cancel₀ _ hp.ne']
+    exact hcircle
+
+private theorem joinedIn_loopDrawing_compl : JoinedIn loopDrawing.supportᶜ (2 : ℂ) 3 := by
+  rw [loopDrawing_support]
+  let U := {z : ℂ | 1 < z.re}
+  have hU : Convex ℝ U := (convex_Ioi 1).linear_preimage Complex.reLm
+  have h2U : (2 : ℂ) ∈ U := by norm_num [U]
+  have h3U : (3 : ℂ) ∈ U := by norm_num [U]
+  refine ((hU.isPathConnected ⟨2, h2U⟩).joinedIn _ h2U _ h3U).mono ?_
+  intro z hz hmem
+  exact (show 1 < z.re from hz).not_ge
+    ((Complex.re_le_norm z).trans (mem_sphere_zero_iff_norm.mp hmem).le)
+
+private theorem not_joinedIn_loopDrawing_compl : ¬ JoinedIn loopDrawing.supportᶜ (0 : ℂ) 2 := by
+  rw [loopDrawing_support]
+  intro hj
+  have hp := isPreconnected_range hj.somePath.continuous
+  obtain ⟨z, ⟨t, rfl⟩, hz⟩ := hp.intermediate_value
+    (⟨0, hj.somePath.source⟩ : (0 : ℂ) ∈ range hj.somePath)
+    (⟨1, hj.somePath.target⟩ : (2 : ℂ) ∈ range hj.somePath)
+    continuous_norm.continuousOn (show (1 : ℝ) ∈ Icc ‖(0 : ℂ)‖ ‖(2 : ℂ)‖ by norm_num)
+  exact hj.somePath_mem t (mem_sphere_zero_iff_norm.mpr hz)
+
+-- The unit circle distinguishes an exterior pair from an interior/exterior pair.
+example :
+    let A := Metric.sphere (0 : ℂ) 1
+    (∃ g : C(↥A, ℂ), ∀ z, Complex.exp (g z) = ((z : ℂ) - 2) / ((z : ℂ) - 3)) ∧
+    ¬ (∃ g : C(↥A, ℂ), ∀ z, Complex.exp (g z) = (z : ℂ) / ((z : ℂ) - 2)) := by
+  let A := Metric.sphere (0 : ℂ) 1
+  have hA : IsCompact A := isCompact_sphere _ _
+  have hnorm : ∀ z ∈ A, ‖z‖ = 1 := fun _ hz => mem_sphere_zero_iff_norm.mp hz
+  have h0 : (0 : ℂ) ∉ A := fun h => by simpa only [norm_zero, zero_ne_one] using hnorm 0 h
+  have h2 : (2 : ℂ) ∉ A := fun h => by have hn := hnorm 2 h; norm_num at hn
+  have h3 : (3 : ℂ) ∉ A := fun h => by have hn := hnorm 3 h; norm_num at hn
+  change (∃ g : C(↥A, ℂ), ∀ z, Complex.exp (g z) = ((z : ℂ) - 2) / ((z : ℂ) - 3)) ∧ _
+  constructor
+  · apply (Cslib.joinedIn_compl_iff_exists_log_ratio hA h2 h3).mp
+    simpa only [loopDrawing_support, A] using joinedIn_loopDrawing_compl
+  · intro h
+    have hlog : ∃ g : C(↥A, ℂ), ∀ z,
+        Complex.exp (g z) = ((z : ℂ) - 0) / ((z : ℂ) - 2) := by simpa only [sub_zero] using h
+    have hj := (Cslib.joinedIn_compl_iff_exists_log_ratio hA h0 h2).mpr hlog
+    exact not_joinedIn_loopDrawing_compl (loopDrawing_support.symm ▸ hj)
+
+-- One cut preserves both a connected exterior pair and a separated pair across the loop.
+example : ∃ cuts : loopDrawing.DiskCuts,
+    JoinedIn cuts.supportᶜ (2 : ℂ) 3 ∧ ¬ JoinedIn cuts.supportᶜ (0 : ℂ) 2 := by
+  let x : Fin 3 → ℂ := ![0, 2, 3]
+  have hx (i : Fin 3) : x i ∉ loopDrawing.support := by
+    intro h
+    have he := mem_sphere_zero_iff_norm.mp (loopDrawing_support ▸ h)
+    fin_cases i <;> norm_num [x] at he
+  have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
+  obtain ⟨cuts, _, hcut⟩ := loopDrawing_embedding.exists_diskCuts_preserving_joins hdecl x hx
+  exact ⟨cuts, (hcut 1 2).mpr joinedIn_loopDrawing_compl,
+    fun h => not_joinedIn_loopDrawing_compl ((hcut 0 1).mp h)⟩
 
 -- The loop and its radial replacement are homotopic while avoiding a point on each side.
 example : ∃ cuts : loopDrawing.DiskCuts, ∀ e,

@@ -10,6 +10,8 @@ module
 public import CslibFrontier.Init
 public import Mathlib.Topology.Connected.PathConnected
 import Mathlib.Analysis.Convex.PathConnected
+public import Mathlib.Topology.Connected.LocallyPathConnected
+public import Mathlib.Topology.MetricSpace.Bounded
 import Mathlib.Topology.Order.IntermediateValue
 
 /-!
@@ -32,6 +34,42 @@ theorem JoinedIn.connectedComponentIn_eq {X : Type*} [TopologicalSpace X]
     ((isPreconnected_range γ.continuous).subset_connectedComponentIn
       ⟨0, γ.source⟩ (Set.range_subset_iff.mpr h.somePath_mem) ⟨1, γ.target⟩)
 
+
+open Set in
+/-- The boundary of a component of the complement of a closed set lies in that closed set. -/
+theorem IsClosed.frontier_connectedComponentIn_compl_subset {X : Type*}
+    [TopologicalSpace X] [LocallyConnectedSpace X] {A : Set X} (hA : IsClosed A) (x : X) :
+    frontier (connectedComponentIn Aᶜ x) ⊆ A := by
+  intro z hz
+  by_contra hzA
+  have hzo : z ∈ connectedComponentIn Aᶜ z := mem_connectedComponentIn hzA
+  obtain ⟨w, hzw, hxw⟩ := mem_closure_iff.mp (frontier_subset_closure hz) _
+    (hA.isOpen_compl.connectedComponentIn) hzo
+  have he : connectedComponentIn Aᶜ x = connectedComponentIn Aᶜ z :=
+    (connectedComponentIn_eq hxw).trans (connectedComponentIn_eq hzw).symm
+  rw [he, (hA.isOpen_compl.connectedComponentIn).frontier_eq] at hz
+  exact hz.2 hzo
+
+open Bornology Metric Set in
+/-- A point in an unbounded component of an open set can be joined within the
+component to every sphere whose closed ball contains that point. -/
+theorem IsOpen.exists_joinedIn_sphere_of_unbounded_component
+    {X : Type*} [PseudoMetricSpace X] [LocallyPathConnectedSpace X] {U : Set X}
+    (hU : IsOpen U) {x c : X} (hx : x ∈ U) {r : ℝ} (hr : dist x c ≤ r)
+    (hu : ¬ IsBounded (connectedComponentIn U x)) :
+    ∃ w ∈ sphere c r, JoinedIn U x w := by
+  let K := connectedComponentIn U x
+  have hxK : x ∈ K := mem_connectedComponentIn hx
+  have hK := isConnected_connectedComponentIn_iff.mpr hx
+  obtain ⟨y, hyK, hyr⟩ : ∃ y ∈ K, r < dist y c := by
+    by_contra! hsmall
+    exact hu (isBounded_closedBall.subset fun y hy => mem_closedBall.mpr (hsmall y hy))
+  obtain ⟨w, hwK, hw⟩ := hK.isPreconnected.intermediate_value hxK hyK
+    (continuous_id.dist continuous_const).continuousOn
+      (show r ∈ Icc (dist x c) (dist y c) from ⟨hr, hyr.le⟩)
+  have hpaths := hU.connectedComponentIn.isConnected_iff_isPathConnected.mp hK
+  exact ⟨w, mem_sphere.mpr hw,
+    (hpaths.joinedIn x hxK w hwK).mono (connectedComponentIn_subset _ _)⟩
 
 /-- The first time on a compact interval that a continuous function reaches a closed
 set, starting outside the set and ending in it. -/
