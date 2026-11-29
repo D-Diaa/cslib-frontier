@@ -702,6 +702,19 @@ def transferOrAnswer (tapes : GateVisitTapes k) :
     CountingAuxPDA k Bool Bool (Unit ⊕ Option (Σ _ : Bool, Unit)) :=
   (prepareOrAnswer tapes).seq (orTransfer tapes)
 
+private theorem transferOrAnswer_actions_length_le_one (tapes : GateVisitTapes k)
+    (cfg : AuxPDA.Cfg k Bool Bool (Unit ⊕ Option (Σ _ : Bool, Unit)) input) :
+    ((transferOrAnswer tapes).actions cfg).length ≤ 1 := by
+  apply seq_actions_length_le_one
+  · intro c
+    cases hc : c.tapes.state <;> simp [actions, hc, prepareOrAnswer]
+  · intro c
+    rcases hc : c.tapes.state with _ | (_ | ⟨valid, q⟩)
+    · simp [actions, hc]
+    · simp [actions, hc, orTransfer, dispatch]
+    · cases valid <;> cases hw : c.tapes.workTapeSymbols tapes.left <;>
+        simp [actions, hc, orTransfer, dispatch, pushWorkWord, finishGateLeaf, hw]
+
 /-- The tagged result of a query selects a stack transfer. A present child is pushed above the
 old stack. An absent result leaves the pending stack intact. -/
 theorem transferOrAnswer_runBranch (tapes : GateVisitTapes k)
@@ -741,8 +754,8 @@ theorem transferOrAnswer_runBranch (tapes : GateVisitTapes k)
 
 open MultiTapeTM in
 /-- Consume the rewound output of a deterministic OR-child query without an intervening copy.
-The composite trace preserves the older stack frames and pushes exactly the returned child,
-if one is present. -/
+The two phases have a single complete trace. It preserves the older stack frames and pushes
+exactly the returned child, if present. -/
 theorem replayQuery_transferOrAnswer_runBranch {Q : Type}
     (tm : MultiTapeTM (k + 1) Bool Q) (layout : Fin (k + 1 + 1) ↪ Fin N)
     (tapes : GateVisitTapes N) (pre : List Bool) {gateCount : ℕ}
@@ -755,12 +768,14 @@ theorem replayQuery_transferOrAnswer_runBranch {Q : Type}
         (Function.update (fun _ => []) (Fin.last k) (encOption encBits
           (child.map fun g => (Cslib.BitString.binaryWord gateCount.size g.val).reverse))) []))
         otherTapes otherHeads, pendingGateBits pending⟩) :
-    ∃ out, ((replayQuery tm layout).seq (transferOrAnswer tapes)).runBranch
-        (Sequential.left (transferOrAnswer tapes) start)
-        (indices ++ (0 :: if child.isSome then 0 :: List.replicate (gateCount.size + 1) 0
-          else [0, 0])) = some out ∧
+    let machine := (replayQuery tm layout).seq (transferOrAnswer tapes)
+    let entry := Sequential.left (transferOrAnswer tapes) start
+    let trace := indices ++ (0 :: if child.isSome then 0 :: List.replicate (gateCount.size + 1) 0
+      else [0, 0])
+    machine.HaltsWithin trace.length entry ∧ ∃ out, machine.runBranch entry trace = some out ∧
       out.Halted ∧ out.stack = pendingGateBits (child.toList ++ pending) ∧
-        out.tapes.workTapeSymbols tapes.status = some child.isSome := by
+        out.tapes.workTapeSymbols tapes.status = some child.isSome ∧
+          ∀ js target, machine.runBranch entry js = some target → target.Halted → js = trace := by
   let word := encOption encBits
     (child.map fun g => (Cslib.BitString.binaryWord gateCount.size g.val).reverse)
   let done : AuxPDA.Cfg N Bool Bool (InputPrefix.Control Q) input :=
@@ -777,11 +792,28 @@ theorem replayQuery_transferOrAnswer_runBranch {Q : Type}
   obtain ⟨out, hrun', hhalt, hstack, hflag⟩ :=
     transferOrAnswer_runBranch tapes next child pending rfl hstatus rfl hword
   have hdone : done.Halted := (InputPrefix.config_halted_iff pre _).mpr rfl
-  refine ⟨Sequential.right out, ?_, Option.map_eq_none_iff.mpr hhalt, hstack, hflag⟩
-  apply Sequential.runBranch_append (replayQuery tm layout) (transferOrAnswer tapes) hrun hdone
-  change (transferOrAnswer tapes).runBranch (Sequential.start (transferOrAnswer tapes) done) _ = _
-  simpa only [Sequential.left, Sequential.start, next, Cfg.mapState, Cfg.withState,
-    transferOrAnswer, seq_q₀, prepareOrAnswer, Option.elim_some] using hrun'
+  dsimp only
+  have htransfer : (transferOrAnswer tapes).runBranch
+      (Sequential.start (transferOrAnswer tapes) done)
+      (0 :: if child.isSome then 0 :: List.replicate (gateCount.size + 1) 0 else [0, 0]) =
+        some out := by
+    simpa only [Sequential.left, Sequential.start, next, Cfg.mapState, Cfg.withState,
+      transferOrAnswer, seq_q₀, prepareOrAnswer, Option.elim_some] using hrun'
+  have hfull := Sequential.runBranch_append (replayQuery tm layout) (transferOrAnswer tapes)
+    hrun hdone htransfer
+  have hh : (Sequential.right (First := InputPrefix.Control Q) out).Halted :=
+    Option.map_eq_none_iff.mpr hhalt
+  have hdet (c : AuxPDA.Cfg N Bool Bool _ input) :
+      (((replayQuery tm layout).seq (transferOrAnswer tapes)).actions c).length ≤ 1 := by
+    apply seq_actions_length_le_one _ _ ?_ (transferOrAnswer_actions_length_le_one tapes)
+    rintro ⟨cfg, stack⟩
+    rw [replayQuery, ofMultiTapeCTM_actions, List.length_map]
+    cases hc : cfg.state with
+    | none => simp [MultiTapeCTM.actions, hc]
+    | some q => simp [MultiTapeCTM.actions_ofDeterministic _ cfg q hc]
+  refine ⟨haltsWithin_of_runBranch_of_actions_length_le_one _ hdet hfull hh,
+    _, hfull, hh, hstack, hflag, ?_⟩
+  exact fun _ _ hr ht => runBranch_unique_of_actions_length_le_one _ hdet hr hfull ht hh
 
 /-- The internal states of each gate case. The OR case guesses, checks, and then dispatches
 to a transfer or a rejecting halt. -/
