@@ -608,6 +608,88 @@ example :
     rw [List.append_assoc, htrace] at hbranches
     exact hbranches
 
+private abbrev resetScratch : List (Fin 8) := [1, 2]
+
+private abbrev resetParent : List Bool := [true, false]
+
+private abbrev resetGuess : List Bool := [false, true]
+
+private abbrev resetWords : Fin 8 → List Bool :=
+  ![[false, false], [true, false, true], [], Turing.MultiTapeTM.frame resetParent ++ resetGuess,
+    [true], [], [], []]
+
+private abbrev resetOrigins : Fin 8 → ℤ :=
+  ![0, 0, 1, -(Turing.MultiTapeTM.frame resetParent).length, 0, 0, 0, 0]
+
+private abbrev resetOffsets : Fin 8 → ℕ := ![0, 3, 0, 0, 0, 0, 0, 0]
+
+open Turing Turing.MultiTapeTM Turing.CountingAuxPDA in
+private def packedVisitExit : AuxPDA.Cfg 8 Bool Bool Unit [false, true] :=
+  ⟨FreezeInput.atPos 2 (tapesCfg [] resetWords resetOrigins
+    (fun i => (resetOffsets i : ℤ) + resetOrigins i) [true]),
+    pendingGateBits (N := 3) [2]⟩
+
+-- The OR reset removes the negative-origin prefix, clears a consumed buffer at its
+-- frontier and keeps a blank prefix buffer at cell one. The next visit can pop its gate.
+open Turing Turing.MultiTapeTM Turing.CountingAuxPDA in
+example :
+    let reset := restoreGateScratch preparedVisitTapes resetScratch true
+    let pop := popGateRegister preparedVisitTapes.frame
+    let start := Sequential.start reset packedVisitExit
+    ∃ before after clean final, reset.runBranch start before = some clean ∧ clean.Halted ∧
+      (reset.seq pop).runBranch (Sequential.left pop start) (before ++ after) = some final ∧
+      clean.tapes.workTapes preparedVisitTapes.guess = tapeOfList resetGuess ∧
+      clean.tapes.workTapePos preparedVisitTapes.guess = 0 ∧
+      clean.tapes.workTapes 1 = (fun _ => none) ∧ clean.tapes.workTapePos 1 = 0 ∧
+      clean.tapes.workTapes 2 = (fun _ => none) ∧ clean.tapes.workTapePos 2 = 1 ∧
+      final.stack = [] ∧ final.tapes.workTapeSymbols preparedVisitTapes.status = some true ∧
+      final.tapes.inputPos = 2 ∧ final.tapes.output = [true] := by
+  let reset := restoreGateScratch preparedVisitTapes resetScratch true
+  let pop := popGateRegister preparedVisitTapes.frame
+  have hpacked (word : List Bool) (hw : some resetParent = some word) :
+      packedVisitExit.tapes.workTapes preparedVisitTapes.guess =
+        (fun z => tapeOfList (frame word ++ resetGuess) (z + (frame word).length)) ∧
+      packedVisitExit.tapes.workTapePos preparedVisitTapes.guess = -(frame word).length := by
+    cases hw
+    refine ⟨funext fun z => ?_, rfl⟩
+    change tapeOfList (frame resetParent ++ resetGuess) (z - -(frame resetParent).length) = _
+    rw [sub_neg_eq_add]
+  have ht (i : Fin 8) (_ : i ∈ resetScratch) :
+      packedVisitExit.tapes.workTapes i = fun z => tapeOfList (resetWords i) (z - resetOrigins i) :=
+    rfl
+  have hh (i : Fin 8) (_ : i ∈ resetScratch) :
+      packedVisitExit.tapes.workTapePos i = (resetOffsets i : ℤ) + resetOrigins i := rfl
+  have hb (i : Fin 8) (hi : i ∈ resetScratch) : resetOffsets i ≤ (resetWords i).length := by
+    rcases show i = 1 ∨ i = 2 from by simpa using hi with rfl | rfl <;> decide
+  obtain ⟨_, before, hreset, _⟩ := restoreGateScratch_runBranch preparedVisitTapes resetScratch
+    (by decide) (by decide) packedVisitExit (some resetParent) resetGuess
+    resetWords resetOrigins resetOffsets hpacked ht hh hb
+  let clean : AuxPDA.Cfg 8 Bool Bool (EraseFrameState ⊕ ClearWorkTapesState resetScratch)
+      [false, true] := ⟨{
+    packedVisitExit.tapes.withState none with
+    workTapes := fun i => if i ∈ resetScratch then fun _ => none
+      else if i = preparedVisitTapes.guess then tapeOfList resetGuess
+      else packedVisitExit.tapes.workTapes i
+    workTapePos := fun i => if i ∈ resetScratch then resetOrigins i
+      else if i = preparedVisitTapes.guess then 0 else packedVisitExit.tapes.workTapePos i },
+    packedVisitExit.stack⟩
+  have hbefore : reset.runBranch (Sequential.start reset packedVisitExit) before = some clean := by
+    simpa only [Option.isSome_some, true_and] using hreset
+  let ready : AuxPDA.Cfg 8 Bool Bool Unit [false, true] :=
+    ⟨clean.tapes.withState (some ()), clean.stack⟩
+  have hmarks : ready.tapes.workTapes preparedVisitTapes.frame = tapeOfList [false, false] := by
+    funext z
+    change tapeOfList [false, false] (z - 0) = _
+    rw [sub_zero]
+  obtain ⟨_, after, hpop, _⟩ := popGateRegister_runBranch preparedVisitTapes.frame ready
+    (2 : Fin 3) [] [false, false] rfl rfl rfl hmarks rfl
+  have hentry : Sequential.start pop clean =
+      Sequential.left (rewindAuxWorkWord preparedVisitTapes.frame) ready := rfl
+  have h := Sequential.runBranch_append reset pop hbefore (show clean.Halted from rfl)
+    (hentry.symm ▸ hpop)
+  exact ⟨before, after, clean, _, hbefore, rfl, h, rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl, rfl, rfl, rfl⟩
+
 -- A true verdict transfers the prepared frame from the left buffer.
 open Turing.CountingAuxPDA in
 example :

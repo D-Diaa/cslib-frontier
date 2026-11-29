@@ -1726,6 +1726,157 @@ theorem inspectGateAnswer_runBranch {Q : Type} (tm : MultiTapeTM (k + 1) Bool Q)
   · rintro other ⟨out, hr, hh, _⟩
     exact runBranch_unique_of_actions_length_le_one _ hdet hr hfull hh hfinished
 
+open MultiTapeTM in
+/-- Unpack the guess after an OR query, or leave it in place for other gate kinds. -/
+noncomputable def restoreGateGuess (tape : Fin k) (packed : Bool) :
+    MultiTapeTM k Bool (if packed then EraseFrameState else Unit) :=
+  match packed with
+  | true => eraseFrame.freezeInput.extendTapes (tapeEmb tape)
+  | false => nop k Bool
+
+open MultiTapeTM in
+/-- Restore the work tapes before the next visit. An OR case removes the framed parent
+from its guess tape, then all cases clear the selected scratch tapes. -/
+noncomputable def restoreGateScratch (tapes : GateVisitTapes k) (scratch : List (Fin k))
+    (packed : Bool) : CountingAuxPDA k Bool Bool
+      ((if packed then EraseFrameState else Unit) ⊕ ClearWorkTapesState scratch) :=
+  ofMultiTapeCTM (MultiTapeCTM.ofDeterministic
+    ((restoreGateGuess tapes.guess packed).seq (clearWorkTapes Bool scratch)))
+
+open MultiTapeTM in
+private theorem runsBetween_restoreGateGuess (tape : Fin k) (c : Cfg k Bool Unit input)
+    (parent : Option (List Bool)) (guess : List Bool)
+    (hpacked : ∀ word, parent = some word →
+      c.workTapes tape = (fun z => tapeOfList (frame word ++ guess) (z + (frame word).length)) ∧
+      c.workTapePos tape = -(frame word).length) :
+    let d : Cfg k Bool Unit input :=
+      if parent.isSome then
+        { c with workTapes := Function.update c.workTapes tape (tapeOfList guess)
+                 workTapePos := Function.update c.workTapePos tape 0 }
+      else c
+    let cost := parent.elim 1 (fun word => 2 * word.length + 1)
+    RunsBetween (restoreGateGuess tape parent.isSome) c d cost (k * (cost + 1)) := by
+  cases parent with
+  | none =>
+    apply RunsBetween.of_runFrom
+    change (nop k Bool).runFrom (c.withState (some ())) 1 = c.withState none
+    exact runFrom_nop_withState c
+  | some word =>
+    obtain ⟨hw, hp⟩ := hpacked word rfl
+    let o : ℤ := -(frame word).length
+    have hz : o + (frame word).length = 0 := by simp [o]
+    let start : Cfg 1 Bool Unit [] :=
+      tapesCfg [] (fun _ => frame word ++ guess) (fun _ => o) (fun _ => o) c.output
+    let stop : Cfg 1 Bool Unit [] :=
+      tapesCfg [] (fun _ => guess) (fun _ => 0) (fun _ => 0) c.output
+    have hview : viewCfg (tapeEmb tape) c =
+        (FreezeInput.atPos c.inputPos start).withState c.state := by
+      refine Cfg.ext rfl rfl (funext fun _ => ?_) (funext fun _ => hp) rfl
+      change c.workTapes tape = _
+      rw [hw]
+      funext z
+      change tapeOfList (frame word ++ guess) (z + (frame word).length) =
+        tapeOfList (frame word ++ guess) (z - o)
+      rw [show z - o = z + (frame word).length by exact sub_neg_eq_add _ _]
+    have hsmall : RunsBetween eraseFrame.freezeInput (viewCfg (tapeEmb tape) c)
+        (FreezeInput.atPos c.inputPos stop) (2 * word.length + 1) (1 * (2 * word.length + 1 + 1)) :=
+      RunsBetween.of_runFrom (by
+        rw [hview]
+        change eraseFrame.freezeInput.runFrom (FreezeInput.atPos c.inputPos
+          (start.withState (some eraseFrame.q₀))) _ = _
+        rw [FreezeInput.runFrom_atPos]
+        exact congrArg (FreezeInput.atPos c.inputPos) (by
+          simpa only [start, stop, hz] using (runsBetween_eraseFrame word guess o c.output).1))
+    have h := hsmall.extendTapes (tapeEmb tape) (c := c)
+    apply RunsBetween.of_runFrom
+    simp only [Option.isSome_some, Option.elim_some, restoreGateGuess]
+    rw [h.1, embed_tapeEmb]
+    refine Cfg.ext rfl rfl ?_ rfl rfl
+    exact congrArg (Function.update c.workTapes tape) (funext fun z => by
+      simp [stop, FreezeInput.atPos])
+
+open MultiTapeTM in
+/-- Reusing a visit's scratch tapes adds one deterministic suffix. It returns each scratch head to
+its original coordinate and, after an OR query, restores the original-width guess word at cell
+zero. The pending stack, physical input and tapes outside the reset are preserved. -/
+theorem restoreGateScratch_runBranch {State : Type} (tapes : GateVisitTapes k)
+    (scratch : List (Fin k)) (hn : scratch.Nodup) (hguess : tapes.guess ∉ scratch)
+    (cfg : AuxPDA.Cfg k Bool Bool State input) (parent : Option (List Bool)) (guess : List Bool)
+    (words : Fin k → List Bool) (origins : Fin k → ℤ) (offsets : Fin k → ℕ)
+    (hpacked : ∀ word, parent = some word →
+      cfg.tapes.workTapes tapes.guess =
+        (fun z => tapeOfList (frame word ++ guess) (z + (frame word).length)) ∧
+      cfg.tapes.workTapePos tapes.guess = -(frame word).length)
+    (ht : ∀ i ∈ scratch, cfg.tapes.workTapes i = fun z => tapeOfList (words i) (z - origins i))
+    (hh : ∀ i ∈ scratch, cfg.tapes.workTapePos i = (offsets i : ℤ) + origins i)
+    (hb : ∀ i ∈ scratch, offsets i ≤ (words i).length) :
+    let machine := restoreGateScratch tapes scratch parent.isSome
+    let cost := parent.elim 1 (fun word => 2 * word.length + 1) +
+      ((scratch.map fun i => offsets i + 2 + 3 * ((words i).length + 1)).sum + 1)
+    let work := fun i => if i ∈ scratch then fun _ => none
+      else if parent.isSome ∧ i = tapes.guess then tapeOfList guess else cfg.tapes.workTapes i
+    let heads := fun i => if i ∈ scratch then origins i
+      else if parent.isSome ∧ i = tapes.guess then 0 else cfg.tapes.workTapePos i
+    let finish : AuxPDA.Cfg k Bool Bool _ input :=
+      ⟨{ cfg.tapes.withState none with workTapes := work, workTapePos := heads }, cfg.stack⟩
+    machine.HaltsWithin cost (Sequential.start machine cfg) ∧
+      ∃! trace, machine.runBranch (Sequential.start machine cfg) trace = some finish := by
+  let c := cfg.tapes.withState (none : Option Unit)
+  let d : Cfg k Bool Unit input :=
+    if parent.isSome then { c with
+      workTapes := Function.update c.workTapes tapes.guess (tapeOfList guess)
+      workTapePos := Function.update c.workTapePos tapes.guess 0 } else c
+  have hfirst := runsBetween_restoreGateGuess tapes.guess c parent guess hpacked
+  have hd (i : Fin k) (hi : i ≠ tapes.guess) :
+      d.workTapes i = cfg.tapes.workTapes i ∧ d.workTapePos i = cfg.tapes.workTapePos i := by
+    by_cases hp : parent.isSome <;> simp [d, c, hp, Cfg.withState, Function.update_of_ne hi]
+  have hne (i : Fin k) (hi : i ∈ scratch) : i ≠ tapes.guess := fun he => hguess (he ▸ hi)
+  have hclear := runsBetween_clearWorkTapes scratch hn d words origins offsets
+    (fun i hi => (hd i (hne i hi)).1.trans (ht i hi))
+    (fun i hi => (hd i (hne i hi)).2.trans (hh i hi)) hb
+  let tm := (restoreGateGuess tapes.guess parent.isSome).seq (clearWorkTapes Bool scratch)
+  let machine := restoreGateScratch tapes scratch parent.isSome
+  have hentry : Sequential.start machine cfg =
+      ⟨c.withState (some tm.q₀), cfg.stack⟩ := rfl
+  have hrun := (hfirst.seq hclear).1
+  have hhalt : (tm.runFrom (c.withState (some tm.q₀))
+      (parent.elim 1 (fun word => 2 * word.length + 1) +
+        ((scratch.map fun i => offsets i + 2 + 3 * ((words i).length + 1)).sum + 1))).Halted := by
+    rw [hrun]
+    rfl
+  obtain ⟨trace, ⟨hlen, hr⟩, _⟩ := existsUnique_runBranch_ofDeterministic tm
+    (⟨c.withState (some tm.q₀), cfg.stack⟩ : AuxPDA.Cfg k Bool Bool _ input) _ hhalt
+  have he : ∀ i, d.workTapes i =
+        (if parent.isSome ∧ i = tapes.guess then tapeOfList guess else cfg.tapes.workTapes i) ∧
+      d.workTapePos i =
+        (if parent.isSome ∧ i = tapes.guess then 0 else cfg.tapes.workTapePos i) := by
+    intro i
+    by_cases hp : parent.isSome <;> by_cases hi : i = tapes.guess <;>
+      simp [d, c, hp, hi, Cfg.withState]
+  rw [hrun] at hr
+  dsimp only
+  rw [show Sequential.start (restoreGateScratch tapes scratch parent.isSome) cfg = _ from hentry]
+  have hdata : d.inputPos = cfg.tapes.inputPos ∧ d.output = cfg.tapes.output := by
+    by_cases hp : parent.isSome <;> simp [d, c, hp, Cfg.withState]
+  have hf : ({ d with
+      workTapes := fun i => if i ∈ scratch then fun _ => none else d.workTapes i
+      workTapePos := fun i => if i ∈ scratch then origins i else d.workTapePos i } :
+      Cfg k Bool Unit input).withState
+        (none : Option ((if parent.isSome then EraseFrameState else Unit) ⊕
+          ClearWorkTapesState scratch)) =
+        { cfg.tapes.withState none with
+          workTapes := fun i => if i ∈ scratch then fun _ => none
+            else if parent.isSome ∧ i = tapes.guess then tapeOfList guess else cfg.tapes.workTapes i
+          workTapePos := fun i => if i ∈ scratch then origins i
+            else if parent.isSome ∧ i = tapes.guess then 0 else cfg.tapes.workTapePos i } :=
+    Cfg.ext rfl hdata.1 (funext fun i => by simp only [Cfg.withState, (he i).1])
+      (funext fun i => by simp only [Cfg.withState, (he i).2]) hdata.2
+  rw [hf] at hr
+  have hdet := ofDeterministic_actions_length_le_one (input := input) (Stack := Bool) tm
+  refine ⟨(haltsWithin_of_runBranch_of_actions_length_le_one _ hdet hr rfl).mono hlen,
+    trace, hr, ?_⟩
+  exact fun other ho => runBranch_unique_of_actions_length_le_one _ hdet ho hr rfl rfl
+
 /-- Continue depth-first replay while the pending stack is nonempty and the status tape
 still records success. Rejection stops the loop even when frames remain on the stack. -/
 def replayLoopGuard (tapes : GateVisitTapes k) (_ : Option Bool)
