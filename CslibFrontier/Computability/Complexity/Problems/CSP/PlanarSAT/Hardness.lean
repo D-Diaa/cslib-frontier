@@ -8,17 +8,20 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Problems.CSP.PlanarSAT
+import CslibFrontier.Computability.Complexity.Problems.CSP.Hardness
 import CslibFrontier.Computability.Complexity.Problems.CSP.RotationHardness
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.CSPCorrectness
+import CslibFrontier.Computability.PolyTime.CSP.OccurrenceInitialization
 
 /-!
-# Ordered polygonal CSP hardness without common complement
+# Ordered polygonal CSP hardness
 
 The supplied-rotation hardness reduction transfers to bare CSP instances. Erasing a valid
 certificate preserves membership. An invalid certificate maps to a fixed malformed scope,
 so a bad supplied certificate for a satisfiable instance cannot turn a no into a yes.
 This bridge supplies the branch outside the six Schaefer cases and common complement.
-The common-complement hardness branch requires the separate native CROSS compiler.
+For a language with common complement and a nonempty relation with a bad cyclic
+difference, the native CROSS compiler constructs a planar instance from an ordinary CSP.
 -/
 
 public section
@@ -26,6 +29,7 @@ public section
 namespace Cslib.Complexity.OrderedPolygonalCSPSAT
 
 open Cslib.Logic.PL Cslib.Logic.PL.CSP Turing.MultiTapeTM Graph.RotationRecognition
+open Cslib.BitString CSP.CrossInsertion
 
 variable {Rel : Type}
 
@@ -92,5 +96,77 @@ theorem npComplete_of_not_hasSchaeferPolymorphism_of_not_hasComplement [Finite R
   exact ⟨mem_NP encRel arity sem,
     (RotationCSPSAT.npHard_of_not_hasSchaeferPolymorphism_of_not_hasComplement
       encRel arity sem h hn).trans (rotation_reduces encRel arity sem r₀)⟩
+
+/-- Outside the six Schaefer cases, a common complement and a nonempty relation with
+non-even-delta-matroid cyclic differences imply native NP-completeness on the ordinary
+encoding. The CROSS program builds the certificate internally and outputs only the
+constraint list. Malformed input scopes stay malformed. -/
+theorem npComplete_of_hasComplement_of_badCyclicDifference [Finite Rel]
+    (encRel : Rel ↪ List Bool) (arity : Rel → ℕ) (sem : Rel → List Bool → Bool)
+    (h : ¬HasSchaeferPolymorphism arity sem)
+    (hnot : HasPolymorphism arity sem (fun a : Fin 1 → Bool => !(a 0)))
+    (r : Rel) (hne : (booleanRelation arity sem r).Nonempty)
+    (hbad : ¬IsEvenDeltaMatroid (cyclicDifferenceRelation (booleanRelation arity sem r))) :
+    NPComplete (encCSP encRel encNat) (OrderedPolygonalCSPSAT arity sem) := by
+  obtain ⟨g, ⟨w⟩⟩ := Crossover.exists_orderedCrossGadget h hnot r hne hbad
+  refine ⟨mem_NP encRel arity sem,
+    (CSPSAT.npComplete_of_not_hasSchaeferPolymorphism encRel arity sem h).2.trans
+      ⟨fun F => (sortAndCloseInitializedOccurrences g w F).body, ?_, ?_⟩⟩
+  · exact encState_body_polyTime encRel
+      (computableInPolyTime_sortAndCloseInitializedOccurrences g w encRel)
+  · intro F
+    let K := sortAndCloseInitializedOccurrences g w F
+    have hc : CSP.verifyRotationCertificate K.body K.rotation = true :=
+      (accepted_sortAndCloseInitializedOccurrences g w F).2.2
+    change F ∈ CSPSAT arity sem ↔ K.body ∈ OrderedPolygonalCSPSAT arity sem
+    rw [← mem_iff_of_verified ⟨K.body, K.rotation⟩ hc, CSPSAT.mem_iff]
+    have hw := wellFormed_sortAndCloseInitializedOccurrences_iff g w F
+    have hs := satisfiable_sortAndCloseInitializedOccurrences_iff g w F
+    exact ⟨fun ⟨hwell, hsat⟩ => ⟨hw.mpr hwell, hc, hs.mpr hsat⟩,
+      fun ⟨hwell, _, hsat⟩ => ⟨hw.mp hwell, hs.mp hsat⟩⟩
+
+/-- The dichotomy for fixed finite Boolean constraint languages in the indexed polygonal
+model, corresponding to [KazdaKolmogorovRolinek2018], arXiv:1602.03124v6, §3, Theorem 16.
+Definition 12 describes constraint scopes by facial vertex lists. The plane-instance
+convention in [DvorakKupec2015], printed pp. 432–434, uses a set of constraints and a
+connected plane graph on the declared variables. Here each nonempty indexed scope is
+assigned a face walk of a polygonal drawing, allowing shared boundary edges and auxiliary
+vertices and edges. `mem_iff_scopeFaceDrawing` identifies this formal convention with the
+ordered incidence predicate used by the decider and reductions.
+
+The six Schaefer polymorphisms state the ordinary tractable cases. The planar case requires
+that each nonempty relation is self-complementary and has an even-delta-matroid cyclic difference.
+
+The framed input contains binary names without a drawing or certificate. A scope retains
+its indexed argument positions, including repeats, and a nullary constraint needs no
+face. Exact arities and constraint satisfaction are checked on input, including rejection
+of any constraint whose relation is empty. -/
+theorem dichotomy [Finite Rel] (encRel : Rel ↪ List Bool)
+    (arity : Rel → ℕ) (sem : Rel → List Bool → Bool) :
+    let tractable := HasSchaeferPolymorphism arity sem ∨
+      ∀ r, (booleanRelation arity sem r).Nonempty →
+        IsSelfComplementary (booleanRelation arity sem r) ∧
+          IsEvenDeltaMatroid (cyclicDifferenceRelation (booleanRelation arity sem r))
+    (tractable → OrderedPolygonalCSPSAT arity sem ∈ P (encCSP encRel encNat)) ∧
+      (¬tractable → NPComplete (encCSP encRel encNat) (OrderedPolygonalCSPSAT arity sem)) := by
+  constructor
+  · rintro (h | h)
+    · exact mem_P_of_hasSchaeferPolymorphism encRel arity sem h
+    · exact mem_P_of_cyclicDifference encRel arity sem
+        (fun r hr => (h r hr).1) (fun r hr => (h r hr).2)
+  · intro hn
+    classical
+    have hSch : ¬HasSchaeferPolymorphism arity sem := fun h => hn (.inl h)
+    by_cases hnot : HasPolymorphism arity sem (fun a : Fin 1 → Bool => !(a 0))
+    · have hbad : ¬∀ r, (booleanRelation arity sem r).Nonempty →
+          IsEvenDeltaMatroid (cyclicDifferenceRelation (booleanRelation arity sem r)) := by
+        intro h
+        exact hn (.inr fun r hr => ⟨Crossover.isSelfComplementary_of_hasComplement hnot r, h r hr⟩)
+      obtain ⟨r, hr⟩ := not_forall.mp hbad
+      obtain ⟨hne, hdelta⟩ := not_imp.mp hr
+      exact npComplete_of_hasComplement_of_badCyclicDifference
+        encRel arity sem hSch hnot r hne hdelta
+    · exact npComplete_of_not_hasSchaeferPolymorphism_of_not_hasComplement
+        encRel arity sem hSch hnot
 
 end Cslib.Complexity.OrderedPolygonalCSPSAT
