@@ -8,19 +8,25 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import Mathlib.Analysis.SpecialFunctions.Complex.Arg
+public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Angle
 public import Mathlib.Topology.Path
+import CslibFrontier.Foundations.Geometry.Polygonal.CircleChord
+import Mathlib.Geometry.Euclidean.Sphere.Basic
+import Mathlib.LinearAlgebra.Complex.FiniteDimensional
 import CslibFrontier.Foundations.Analysis.Kakutani
 import Mathlib.Analysis.Convex.PathConnected
 import Mathlib.LinearAlgebra.FiniteDimensional.Basic
 import Mathlib.Topology.Order.ProjIcc
 
 /-!
-# Crossing paths in a rectangle and in a strip
+# Crossing paths in rectangles, strips and disks
 
 Paths joining opposite pairs of sides of a rectangle intersect. The proof applies
 Brouwer's fixed-point theorem to the two path parameters, projected to the unit
 square. Extending a path along the bounding lines then rules out reversed endpoint
-order for disjoint paths across a strip.
+order for disjoint paths across a strip. In a disk, alternating endpoints force a
+crossing by mapping the disk injectively into a square.
 -/
 
 public section
@@ -164,3 +170,132 @@ theorem exists_eq_of_paths_crossing_strip {a b c d : ℝ × ℝ}
     exact (hstart.not_ge (hpt ▸ hm.1)).elim
 
 end Cslib
+
+namespace Cslib.Polygonal
+
+open Set
+
+open scoped RealInnerProductSpace in
+/-- Two paths in a closed disk intersect when their four distinct endpoints
+alternate on its boundary circle. -/
+theorem exists_eq_of_paths_in_closedBall_of_alternates {z a b c d : ℂ} {r : ℝ}
+    (ha : a ∈ Metric.sphere z r) (hb : b ∈ Metric.sphere z r)
+    (hc : c ∈ Metric.sphere z r) (hd : d ∈ Metric.sphere z r)
+    (hab : a ≠ b) (hcd : c ≠ d) (hac : a ≠ c) (hcb : c ≠ b) (had : a ≠ d) (hdb : d ≠ b)
+    (halt : Xor (sbtw ((a - z).arg : Real.Angle) ((c - z).arg : Real.Angle)
+        ((b - z).arg : Real.Angle))
+      (sbtw ((a - z).arg : Real.Angle) ((d - z).arg : Real.Angle) ((b - z).arg : Real.Angle)))
+    (p : Path a b) (q : Path c d)
+    (hp : Set.range p ⊆ Metric.closedBall z r) (hq : Set.range q ⊆ Metric.closedBall z r) :
+    ∃ i j : unitInterval, p i = q j := by
+  obtain ⟨o, hoab, hocd⟩ :=
+    (circle_chord_inter_iff_alternates ha hb hc hd hab hcd hac hcb had hdb).mpr halt
+  have hr₀ : 0 ≤ r := Metric.mem_sphere.mp ha ▸ dist_nonneg
+  have hr : 0 < r := hr₀.lt_of_ne fun he =>
+    hab ((dist_eq_zero.mp ((Metric.mem_sphere.mp ha).trans he.symm)).trans
+      (dist_eq_zero.mp ((Metric.mem_sphere.mp hb).trans he.symm)).symm)
+  have ho : o ∈ Metric.ball z r := by
+    rw [← interior_closedBall z hr.ne']
+    exact (strictConvex_closedBall ℝ z r).openSegment_subset
+      (Metric.sphere_subset_closedBall ha) (Metric.sphere_subset_closedBall hb) hab hoab
+  obtain ⟨s, hs, hso⟩ := openSegment_eq_image_lineMap ℝ a b ▸ hoab
+  obtain ⟨t, ht, hto⟩ := openSegment_eq_image_lineMap ℝ c d ▸ hocd
+  let D := Metric.closedBall z r
+  -- Normalize the two coordinates by the same affine function at the chord intersection.
+  let L (w : ℂ) : ℂ →ᵃ[ℝ] ℝ := AffineMap.const ℝ ℂ (r ^ 2) -
+    (innerₗ ℂ (w - z)).toAffineMap.comp (AffineMap.id ℝ ℂ - AffineMap.const ℝ ℂ z)
+  have hL (u w : ℂ) : L w u = r ^ 2 - ⟪w - z, u - z⟫ := rfl
+  have hnorm {w : ℂ} (hw : w ∈ D) : ‖w - z‖ ≤ r := by
+    simpa only [dist_eq_norm] using Metric.mem_closedBall.mp hw
+  have hnonneg {u w : ℂ} (hu : u ∈ D) (hw : w ∈ D) : 0 ≤ L w u := by
+    rw [hL, sub_nonneg, pow_two]
+    exact (real_inner_le_norm _ _).trans
+      (mul_le_mul (hnorm hw) (hnorm hu) (norm_nonneg _) hr.le)
+  have hpos {w : ℂ} (hw : w ∈ D) : 0 < L w o := by
+    rw [hL, sub_pos, pow_two]
+    have ho' : ‖o - z‖ < r := by simpa only [dist_eq_norm] using Metric.mem_ball.mp ho
+    exact (real_inner_le_norm _ _).trans_lt <|
+      (mul_le_mul_of_nonneg_right (hnorm hw) (norm_nonneg _)).trans_lt
+        (mul_lt_mul_of_pos_left ho' hr)
+  have hzero {w : ℂ} (hw : w ∈ Metric.sphere z r) : L w w = 0 := by
+    have hw' : ‖w - z‖ = r := by simpa only [dist_eq_norm] using Metric.mem_sphere.mp hw
+    rw [hL, real_inner_self_eq_norm_sq, hw', sub_self]
+  have hblend {u v : ℂ} {k : ℝ} (hk : AffineMap.lineMap u v k = o) (w : ℂ) :
+      L w o = (1 - k) * L w u + k * L w v := by
+    rw [← hk, (L w).apply_lineMap, AffineMap.lineMap_apply_ring]
+  let f (u : ℂ) (k : ℝ) (w : ℂ) := (1 - k) * L w u / L w o
+  have hcoord {u v : ℂ} {k : ℝ} (hu : u ∈ Metric.sphere z r)
+      (hv : v ∈ Metric.sphere z r) (hk : k ∈ Set.Ioo 0 1)
+      (hko : AffineMap.lineMap u v k = o) :
+      Set.MapsTo (f u k) D unitInterval ∧ f u k u = 0 ∧ f u k v = 1 := by
+    have hus := Metric.sphere_subset_closedBall hu
+    have hvs := Metric.sphere_subset_closedBall hv
+    refine ⟨fun w hw => ⟨div_nonneg (mul_nonneg (sub_nonneg.mpr hk.2.le)
+      (hnonneg hus hw)) (hpos hw).le, (div_le_one (hpos hw)).mpr ?_⟩, ?_, ?_⟩
+    · rw [hblend hko w]
+      exact le_add_of_nonneg_right (mul_nonneg hk.1.le (hnonneg hvs hw))
+    · simp [f, hzero hu]
+    · have he : L v o = (1 - k) * L v u := by rw [hblend hko v, hzero hv, mul_zero, add_zero]
+      exact (div_eq_one_iff_eq (hpos hvs).ne').mpr he.symm
+  obtain ⟨hf₁, ha₀, hb₁⟩ := hcoord ha hb hs hso
+  obtain ⟨hf₂, hc₀, hd₁⟩ := hcoord hc hd ht hto
+  let F (w : ℂ) := (f a s w, f c t w)
+  have hcontinuousL (u : ℂ) : Continuous (fun w => L w u) :=
+    continuous_const.sub ((continuous_id.sub continuous_const).inner (𝕜 := ℝ) continuous_const)
+  have hf (u : ℂ) (k : ℝ) : ContinuousOn (f u k) D :=
+    (continuous_const.mul (hcontinuousL u)).continuousOn.div (hcontinuousL o).continuousOn
+      (fun _ hw => (hpos hw).ne')
+  have hF : ContinuousOn F D := (hf a s).prodMk (hf c t)
+  have hinj : Set.InjOn F D := by
+    -- The two coordinates determine the affine functions up to a common scalar.
+    intro u hu v hv he
+    let factor := L u o / L v o
+    have hscaleO : L u o = factor * L v o := (div_mul_cancel₀ _ (hpos hv).ne').symm
+    have scale {w : ℂ} {k : ℝ} (hk : k < 1) (heq : f w k u = f w k v) :
+        L u w = factor * L v w := by
+      dsimp only [f] at heq
+      rw [mul_div_assoc, mul_div_assoc] at heq
+      have heq' := (div_eq_div_iff (hpos hu).ne' (hpos hv).ne').mp
+        (mul_left_cancel₀ (sub_ne_zero.mpr hk.ne') heq)
+      rw [hscaleO, ← mul_assoc] at heq'
+      exact (mul_right_cancel₀ (hpos hv).ne' heq').trans (mul_comm _ _)
+    have hscaleA := scale hs.2 (congrArg Prod.fst he)
+    have hscaleC := scale ht.2 (congrArg Prod.snd he)
+    have hscaleB : L u b = factor * L v b := by
+      have heq := hscaleO
+      rw [hblend hso u, hblend hso v, hscaleA, mul_add] at heq
+      have heq' : s * (L u b - factor * L v b) = 0 := by linear_combination heq
+      exact sub_eq_zero.mp ((mul_eq_zero.mp heq').resolve_left hs.1.ne')
+    have hcos : EuclideanGeometry.Cospherical (Metric.sphere z r) :=
+      ⟨z, r, fun _ => Metric.mem_sphere.mp⟩
+    have hind := hcos.affineIndependent_of_mem_of_ne ha hb hc hab hac hcb.symm
+    have hspan := hind.affineSpan_eq_top_iff_card_eq_finrank_add_one.mpr
+      (by simp [Complex.finrank_real_complex])
+    have hmaps : L u = factor • L v := AffineMap.ext_on hspan (by
+      rintro _ ⟨i, rfl⟩
+      fin_cases i <;> first | exact hscaleA | exact hscaleB | exact hscaleC)
+    have hre : (L u) z = factor * (L v) z := DFunLike.congr_fun hmaps z
+    simp only [hL, sub_self, inner_zero_right, sub_zero] at hre
+    have hfactor : factor = 1 := mul_right_cancel₀ (pow_ne_zero 2 hr.ne')
+      (by simpa only [one_mul] using hre.symm)
+    rw [hfactor, one_smul] at hmaps
+    have hdot : ∀ w, ⟪u - z, w - z⟫ = ⟪v - z, w - z⟫ := fun w =>
+      sub_right_inj.mp (by simpa only [hL] using DFunLike.congr_fun hmaps w)
+    have hself := sub_eq_zero.mpr (hdot (u - v + z))
+    rw [add_sub_cancel_right, ← inner_sub_left, show (u - z) - (v - z) = u - v by abel] at hself
+    exact sub_eq_zero.mp (inner_self_eq_zero.mp hself)
+  let P := p.map' (hF.mono hp)
+  let Q := q.map' (hF.mono hq)
+  have hbox : Set.Icc (F a).1 (F b).1 ×ˢ Set.Icc (F c).2 (F d).2 =
+      (unitInterval : Set ℝ) ×ˢ unitInterval := by
+    change Set.Icc (f a s a) (f a s b) ×ˢ Set.Icc (f c t c) (f c t d) = _
+    rw [ha₀, hb₁, hc₀, hd₁]
+  have hmaps : MapsTo F D (Icc (F a).1 (F b).1 ×ˢ Icc (F c).2 (F d).2) := by
+    rw [hbox]
+    exact fun _ hw => ⟨hf₁ hw, hf₂ hw⟩
+  obtain ⟨i, j, hij⟩ := exists_eq_of_paths_crossing_rectangle P Q
+    (by rintro _ ⟨i, rfl⟩; exact hmaps (hp (Set.mem_range_self i)))
+    (by rintro _ ⟨j, rfl⟩; exact hmaps (hq (Set.mem_range_self j)))
+  exact ⟨i, j, hinj (hp (Set.mem_range_self i)) (hq (Set.mem_range_self j)) hij⟩
+
+end Cslib.Polygonal

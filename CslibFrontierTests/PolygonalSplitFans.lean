@@ -7,6 +7,7 @@ Authors: Erik Demaine, OpenAI
 import CslibFrontier.Foundations.Geometry.Polygonal.CircleConnector
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Realization.EdgeTransport
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Star
+import CslibFrontier.Foundations.Geometry.StripCrossing
 
 /-!
 Automatic two-fan geometry on actual finite circle points, including arbitrary degrees and
@@ -28,21 +29,25 @@ private theorem neg_mem_unit_circle {w : ℂ} (hw : w ∈ Metric.sphere (0 : ℂ
     -w ∈ Metric.sphere (0 : ℂ) 1 := by
   simpa only [Metric.mem_sphere, dist_zero_right, norm_neg] using hw
 
--- The two diameters meet at zero and their port ends alternate.
+-- The two diameters meet at zero, and arbitrary paths with these endpoints also meet.
 example :
-    Xor (sbtw ((-1 : ℂ).arg : Real.Angle) ((-Complex.I).arg : Real.Angle)
-        ((1 : ℂ).arg : Real.Angle))
-      (sbtw ((-1 : ℂ).arg : Real.Angle) (Complex.I.arg : Real.Angle)
-        ((1 : ℂ).arg : Real.Angle)) := by
-  have h := circle_chord_inter_iff_alternates
-    (neg_mem_unit_circle one_mem_unit_circle) one_mem_unit_circle
-    (neg_mem_unit_circle I_mem_unit_circle) I_mem_unit_circle
-    (by norm_num [Complex.ext_iff]) (by norm_num [Complex.ext_iff])
-    (by norm_num [Complex.ext_iff]) (by norm_num [Complex.ext_iff])
-    (by norm_num [Complex.ext_iff]) (by norm_num [Complex.ext_iff])
+    ∀ (p : Path (-1 : ℂ) 1) (q : Path (-Complex.I) Complex.I),
+      Set.range p ⊆ Metric.closedBall 0 1 → Set.range q ⊆ Metric.closedBall 0 1 →
+      ∃ s t : unitInterval, p s = q t := by
+  have hab : (-1 : ℂ) ≠ 1 := by norm_num [Complex.ext_iff]
+  have hcd : -Complex.I ≠ Complex.I := by norm_num [Complex.ext_iff]
+  have hac : (-1 : ℂ) ≠ -Complex.I := by norm_num [Complex.ext_iff]
+  have hcb : -Complex.I ≠ 1 := by norm_num [Complex.ext_iff]
+  have had : (-1 : ℂ) ≠ Complex.I := by norm_num [Complex.ext_iff]
+  have hdb : Complex.I ≠ 1 := by norm_num [Complex.ext_iff]
+  have ha := neg_mem_unit_circle one_mem_unit_circle
+  have hc := neg_mem_unit_circle I_mem_unit_circle
   have hmid (w : ℂ) : (0 : ℂ) ∈ openSegment ℝ (-w) w := by
     simpa only [midpoint_neg_self] using midpoint_mem_openSegment (𝕜 := ℝ) (-w) w
-  simpa only [sub_zero] using h.mp ⟨0, hmid 1, hmid Complex.I⟩
+  have halt := (circle_chord_inter_iff_alternates ha one_mem_unit_circle hc I_mem_unit_circle
+    hab hcd hac hcb had hdb).mp ⟨0, hmid 1, hmid Complex.I⟩
+  exact exists_eq_of_paths_in_closedBall_of_alternates ha one_mem_unit_circle hc I_mem_unit_circle
+    hab hcd hac hcb had hdb halt
 
 -- Opposite sides of the inscribed square have no interior contact.
 example :
