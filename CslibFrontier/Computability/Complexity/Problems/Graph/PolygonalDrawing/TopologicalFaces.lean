@@ -13,6 +13,7 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Fa
 import CslibFrontier.Foundations.Geometry.FiniteLineAvoidance
 import Mathlib.Analysis.Normed.Module.Connected
 import Mathlib.LinearAlgebra.Complex.FiniteDimensional
+import CslibFrontier.Foundations.Topology.PathConnected
 
 /-!
 # Faces of an embedded polygonal drawing
@@ -61,20 +62,13 @@ private theorem first_contact_from_complement (hD : D.IsEmbedding) (i₀ : D.Seg
     (connectedComponentIn_eq ((convex_ball w R).isPreconnected.subset_connectedComponentIn
       (Metric.mem_ball_self hR) hball hw')).symm
   let p := AffineMap.lineMap (k := ℝ) w' q
-  let T := Icc (0 : ℝ) 1 ∩ p ⁻¹' D.support
-  have hT : IsCompact T := isCompact_Icc.inter_right
-    (D.isCompact_support.isClosed.preimage AffineMap.lineMap_continuous)
   have hq : q ∈ D.support := mem_union_right _ (mem_iUnion.mpr
     ⟨i₀.1, (D.route i₀.1).at_mem_support i₀.2 (by constructor <;> norm_num)⟩)
-  have hTne : T.Nonempty := ⟨1, by simp [T, p, hq]⟩
-  obtain ⟨s, ⟨hs, hhit⟩, hmin⟩ := hT.exists_isLeast hTne
-  have hspos : 0 < s := by
-    refine hs.1.lt_of_ne ?_
-    intro h
-    have hzero : p s = w' := by simp [p, ← h]
-    exact hball hw' (hzero ▸ hhit)
-  have hfirst (u : ℝ) (hu : u ∈ Ico 0 s) : p u ∉ D.support :=
-    fun h => hu.2.not_ge (hmin ⟨⟨hu.1, hu.2.le.trans hs.2⟩, h⟩)
+  have hp0 : p 0 ∉ D.support := by
+    simpa only [p, AffineMap.lineMap_apply_zero, Set.mem_compl_iff] using hball hw'
+  have hp1 : p 1 ∈ D.support := by simpa only [p, AffineMap.lineMap_apply_one] using hq
+  obtain ⟨s, hs, hhit, hfirst⟩ := Continuous.exists_first_mem_closed
+    (f := p) AffineMap.lineMap_continuous zero_le_one D.isCompact_support.isClosed hp0 hp1
   have hsec : ∃ (i : D.SegmentIndex) (t : ℝ), t ∈ Ioo 0 1 ∧
       (D.route i.1).eval i.2 t = p s := by
     by_cases hq' : p s = q
@@ -107,7 +101,7 @@ private theorem first_contact_from_complement (hD : D.IsEmbedding) (i₀ : D.Seg
   · rintro ⟨v, hv⟩
     exact hlines (.inl i) v hv
   rw [hti, show p s = AffineMap.lineMap w' q s from rfl, AffineMap.lineMap_lineMap_right]
-  exact hfirst (u * s) ⟨mul_nonneg hu.1 hspos.le, mul_lt_of_lt_one_left hspos hu.2⟩
+  exact hfirst (u * s) ⟨mul_nonneg hu.1 hs.1.le, mul_lt_of_lt_one_left hs.1 hu.2⟩
 
 /-- Every component of the plane complement borders a dart on its right if the
 drawing has at least one listed edge. -/

@@ -50,6 +50,37 @@ theorem exists_ball_only_incident_segments {ι : Type*} [Finite ι] (a b : ι �
   apply hball hw
   exact Set.mem_iUnion.mpr ⟨i, by simpa only [hzi, ↓reduceIte] using hseg⟩
 
+/-- Near a strict interior point of a nondegenerate segment, a point with zero
+normalized side coordinate belongs to the segment. -/
+theorem exists_ball_subset_segment_of_im_eq_zero {a b : ℂ} (hab : a ≠ b)
+    {t : ℝ} (ht : t ∈ Set.Ioo 0 1) :
+    ∃ δ > 0, ∀ z ∈ Metric.ball (AffineMap.lineMap a b t) δ,
+      ((z - a) / (b - a)).im = 0 → z ∈ segment ℝ a b := by
+  let f (z : ℂ) := (z - a) / (b - a)
+  let g (z : ℂ) := (f z).re
+  have hn := sub_ne_zero.mpr hab.symm
+  have hg : Continuous g := by
+    dsimp only [g, f]
+    fun_prop
+  have hgt : g (AffineMap.lineMap a b t) = t := by
+    dsimp only [g, f]
+    rw [AffineMap.lineMap_apply_module', add_sub_cancel_right, Complex.real_smul,
+      mul_div_cancel_right₀ _ hn, Complex.ofReal_re]
+  let U := g ⁻¹' Set.Ioo 0 1
+  have hU : IsOpen U := isOpen_Ioo.preimage hg
+  have hc : AffineMap.lineMap a b t ∈ U := by
+    change g (AffineMap.lineMap a b t) ∈ Set.Ioo 0 1
+    rwa [hgt]
+  obtain ⟨δ, hδ, hball⟩ := Metric.isOpen_iff.mp hU _ hc
+  refine ⟨δ, hδ, fun z hz hside => ?_⟩
+  have hgz : g z ∈ Set.Ioo 0 1 := hball hz
+  have hreal : (g z : ℂ) = f z :=
+    Complex.ext rfl (by simpa only [Complex.ofReal_im] using hside.symm)
+  rw [segment_eq_image_lineMap]
+  refine ⟨g z, ⟨hgz.1.le, hgz.2.le⟩, ?_⟩
+  rw [AffineMap.lineMap_apply_module', Complex.real_smul, hreal]
+  exact (congrArg (· + a) (div_mul_cancel₀ (z - a) hn)).trans (sub_add_cancel z a)
+
 /-- At a unique intersection of two nondegenerate segments in both interiors,
 the two direction vectors are not real multiples. -/
 theorem div_direction_im_ne_zero_of_unique_intersection {a b c d : ℂ} {s t : ℝ}
