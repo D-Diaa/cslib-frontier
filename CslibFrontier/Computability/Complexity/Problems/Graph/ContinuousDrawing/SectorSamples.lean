@@ -7,10 +7,12 @@ Authors: Erik Demaine
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.ProtectedMiddle
 public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.VertexSectors
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.IntervalOrder
 import CslibFrontier.Foundations.Geometry.Polygonal.CircleGaps
 import Mathlib.Analysis.Convex.PathConnected
+import Mathlib.Analysis.Normed.Affine.AddTorsor
 
 /-!
 # Representatives of clockwise sectors in a vertex disk
@@ -18,10 +20,13 @@ import Mathlib.Analysis.Convex.PathConnected
 A real angular interval parametrizes a whole clockwise sector, including the full turn
 at a leaf. Its product with a positive radial interval is convex. The polar image gives
 paths to a sector representative that avoid the cut support.
+Near a strict point on either protected boundary tail, the appropriate open side lies
+in the sector, so its points can reach the same representative.
 
 ## Main results
 
 * `Cslib.Complexity.Graph.ContinuousDrawing.DiskCuts.exists_vertex_sector_sample`.
+* `Cslib.Complexity.Graph.ContinuousDrawing.DiskCuts.exists_near_protected_tail_inVertexSector`.
 -/
 
 public section
@@ -43,14 +48,17 @@ private theorem exists_lift_in_open_turn {α : ℝ} {θ : Real.Angle}
 
 private theorem exists_sector_lifts (cuts : D.DiskCuts) (hD : D.IsEmbedding)
     (r : RotationSystem G) (d : G.Dart) :
-    ∃ α β : ℝ, α < β ∧ ∀ θ : Real.Angle,
+    ∃ α β : ℝ, α < β ∧ (α : Real.Angle) = cuts.direction (r.rotate d) ∧
+      (β : Real.Angle) = cuts.direction d ∧ ∀ θ : Real.Angle,
       cuts.InVertexSector r d θ ↔ ∃ t ∈ Ioo α β, (t : Real.Angle) = θ := by
   let α := (cuts.direction (r.rotate d)).toReal
   have hα : (α : Real.Angle) = cuts.direction (r.rotate d) := Real.Angle.coe_toReal _
   by_cases hfixed : r.rotate d = d
   · have hbase : (α : Real.Angle) = cuts.direction d := hα.trans (congrArg cuts.direction hfixed)
     have hturn : α < α + 2 * Real.pi := lt_add_of_pos_right _ Real.two_pi_pos
-    refine ⟨α, _, hturn, fun θ => ?_⟩
+    have hend : ((α + 2 * Real.pi : ℝ) : Real.Angle) = cuts.direction d := by
+      rw [Real.Angle.coe_add, Real.Angle.coe_two_pi, add_zero, hbase]
+    refine ⟨α, _, hturn, hα, hend, fun θ => ?_⟩
     rw [InVertexSector, ite_eq_left hfixed, ← hbase]
     refine ⟨exists_lift_in_open_turn, fun ⟨t, ht, he⟩ h => ht.1.ne' ?_⟩
     let : Fact ((0 : ℝ) < 2 * Real.pi) := ⟨Real.two_pi_pos⟩
@@ -59,7 +67,7 @@ private theorem exists_sector_lifts (cuts : D.DiskCuts) (hD : D.IsEmbedding)
   · have hne : cuts.direction d ≠ (α : Real.Angle) := fun he =>
       hfixed (cuts.directions_injective hD (r.vertex_rotate d) (he.trans hα).symm)
     obtain ⟨β, hβ, hangle⟩ := exists_lift_in_open_turn hne
-    refine ⟨α, β, hβ.1, fun θ => ?_⟩
+    refine ⟨α, β, hβ.1, hα, hangle, fun θ => ?_⟩
     rw [InVertexSector, ite_eq_right hfixed, ← hα, ← hangle]
     constructor
     · intro h
@@ -102,7 +110,7 @@ theorem exists_vertex_sector_sample (cuts : D.DiskCuts) (hD : D.IsEmbedding)
       ∀ x, dist x z ∈ Ioo 0 R → cuts.InVertexSector r d ((x - z).arg : Real.Angle) →
         JoinedIn cuts.supportᶜ x w := by
   intro z
-  obtain ⟨α, β, hab, hlifts⟩ := cuts.exists_sector_lifts hD r d
+  obtain ⟨α, β, hab, _, _, hlifts⟩ := cuts.exists_sector_lifts hD r d
   let T := (fun p : ℝ × ℝ => circlePoint z p.1 p.2) '' (Ioo 0 R ×ˢ Ioo α β)
   have hTsub : T ⊆ Metric.ball z R \ cuts.support := by
     rintro _ ⟨⟨ρ, θ⟩, ⟨hρ, hθ⟩, rfl⟩
@@ -142,5 +150,88 @@ theorem exists_vertex_sector_sample (cuts : D.DiskCuts) (hD : D.IsEmbedding)
     have hpoint := sub_left_inj.mp hdiff
     exact (hT.joinedIn x ⟨(dist x z, t), ⟨hx, ht⟩, hpoint⟩ w hwT).mono
       (fun _ hp => (hTsub hp).2)
+
+/-- Near a strict point of a protected boundary tail, its sector occupies the side
+clockwise from the indexed dart, or counterclockwise from the successor dart.
+The side normal is computed using the actual outgoing tail vector. -/
+theorem exists_near_protected_tail_inVertexSector (cuts : D.DiskCuts) (hD : D.IsEmbedding)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) (r : RotationSystem G) (d : G.Dart)
+    (upper : Bool) {t : ℝ} (ht : t ∈ Ioo 0 1) :
+    let a := if upper then d else r.rotate d
+    let v := D.vertex a.vertex
+    let u := cuts.innerContact a - v
+    ∃ ε > 0, ∀ w ∈ Metric.ball (AffineMap.lineMap v (cuts.innerContact a) t) ε,
+      0 < ((w - v) / u).im * (if upper then -1 else 1) →
+      dist w (D.vertex d.vertex) ∈ Ioo 0 (cuts.radius d.vertex / 4) ∧
+        cuts.InVertexSector r d ((w - D.vertex d.vertex).arg : Real.Angle) := by
+  intro a v u
+  obtain ⟨α, β, hab, hα, hβ, hlifts⟩ := cuts.exists_sector_lifts hD r d
+  have ha : a.vertex = d.vertex := by cases upper <;> simp [a, r.vertex_rotate]
+  have hr := cuts.radius_pos _ (vertex_mem hG a)
+  have hu : u ≠ 0 := sub_ne_zero.mpr (cuts.innerContact_ne_vertex a (vertex_mem hG a))
+  have hunorm : ‖u‖ = cuts.radius a.vertex / 4 := by
+    change ‖cuts.innerContact a - D.vertex a.vertex‖ = _
+    rw [cuts.innerContact_sub_vertex, norm_smul,
+      Real.norm_of_nonneg (by norm_num : 0 ≤ (1 / 4 : ℝ)),
+      ← dist_eq_norm, Metric.mem_sphere.mp (cuts.contact_mem_sphere a)]
+    ring
+  let φ := if upper then β else α
+  have huarg : (u.arg : Real.Angle) = φ := by
+    change ((cuts.innerContact a - D.vertex a.vertex).arg : Real.Angle) = _
+    rw [cuts.innerContact_sub_vertex, Complex.real_smul,
+      Complex.arg_ofReal_mul (by norm_num : (0 : ℝ) < 1 / 4)]
+    change cuts.direction a = _
+    cases upper
+    · exact hα.symm
+    · exact hβ.symm
+  let z := AffineMap.lineMap v (cuts.innerContact a) t
+  let q (w : ℂ) := (w - v) / u
+  have hqz : q z = (t : ℂ) := by
+    dsimp only [q, z]
+    rw [AffineMap.lineMap_apply_module', add_sub_cancel_right, Complex.real_smul,
+      mul_div_cancel_right₀ _ hu]
+  have hargz : (q z).arg = 0 := by rw [hqz, Complex.arg_ofReal_of_nonneg ht.1.le]
+  have hcont : ContinuousAt (fun w => (q w).arg) z := by
+    have hq : Continuous q := by dsimp only [q]; fun_prop
+    have hslit : q z ∈ Complex.slitPlane := by
+      rw [hqz]
+      exact Or.inl (by simpa only [Complex.ofReal_re] using ht.1)
+    exact (Complex.continuousAt_arg hslit).comp hq.continuousAt
+  obtain ⟨δ, hδ, harg⟩ := Metric.continuousAt_iff.mp hcont (β - α) (sub_pos.mpr hab)
+  have hzdist : dist z v = t * (cuts.radius a.vertex / 4) := by
+    dsimp only [z]
+    rw [dist_lineMap_left, Real.norm_of_nonneg ht.1.le, dist_comm, dist_eq_norm]
+    exact congrArg (t * ·) hunorm
+  have hR : 0 < cuts.radius a.vertex / 4 := by positivity
+  have hz : dist z v ∈ Ioo 0 (cuts.radius a.vertex / 4) :=
+    hzdist.symm ▸ ⟨mul_pos ht.1 hR, mul_lt_of_lt_one_left hR ht.2⟩
+  have hopen : IsOpen {w | dist w v ∈ Ioo 0 (cuts.radius a.vertex / 4)} :=
+    isOpen_Ioo.preimage (continuous_id.dist continuous_const)
+  obtain ⟨η, hη, hrad⟩ := Metric.isOpen_iff.mp hopen z hz
+  refine ⟨min δ η, lt_min hδ hη, fun w hw hside => ?_⟩
+  have hradw : dist w v ∈ Ioo 0 (cuts.radius a.vertex / 4) :=
+    hrad (Metric.ball_subset_ball (min_le_right _ _) hw)
+  have hsmall := harg (Metric.ball_subset_ball (min_le_left _ _) hw : w ∈ Metric.ball z δ)
+  rw [hargz, Real.dist_eq, sub_zero, abs_lt] at hsmall
+  have hqne : q w ≠ 0 := by
+    intro he
+    change 0 < (q w).im * _ at hside
+    rw [he, Complex.zero_im, zero_mul] at hside
+    exact (lt_irrefl _ hside)
+  have hwphase : ((w - v).arg : Real.Angle) = (φ + (q w).arg : ℝ) := by
+    rw [Real.Angle.coe_add, ← huarg, ← Complex.arg_mul_coe_angle hu hqne, mul_comm]
+    exact congrArg (fun x : ℂ => (x.arg : Real.Angle)) (div_mul_cancel₀ _ hu).symm
+  have hinterior : φ + (q w).arg ∈ Ioo α β := by
+    change 0 < (q w).im * _ at hside
+    cases upper
+    · simp only [φ, ↓reduceIte, Bool.false_eq_true, mul_one] at hside ⊢
+      have hp : 0 < (q w).arg := (Complex.arg_nonneg_iff.mpr hside.le).lt_of_ne fun he =>
+        hside.ne' (Complex.arg_eq_zero_iff.mp he.symm).2
+      exact ⟨by linarith, by linarith [hsmall.2]⟩
+    · simp only [φ, ↓reduceIte, mul_neg_one] at hside ⊢
+      have hn := Complex.arg_neg_iff.mpr (neg_pos.mp hside)
+      exact ⟨by linarith [hsmall.1], by linarith⟩
+  have hsector := (hlifts _).mpr ⟨_, hinterior, hwphase.symm⟩
+  simpa only [v, ha] using And.intro hradw hsector
 
 end Cslib.Complexity.Graph.ContinuousDrawing.DiskCuts
