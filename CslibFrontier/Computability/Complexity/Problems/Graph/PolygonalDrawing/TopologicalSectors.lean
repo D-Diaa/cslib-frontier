@@ -92,14 +92,6 @@ private theorem IsEmbedding.exists_bend_ball_only_adjacent (hD : D.IsEmbedding)
       ⟨zero_le_one, le_rfl⟩ ht he
     exact (hnot b hb).elim
 
-private theorem arg_sub_eq_of_mem_segment_left {z q w : ℂ}
-    (hw : w ∈ segment ℝ z q) (hne : w ≠ z) : (w - z).arg = (q - z).arg := by
-  rw [segment_eq_image_lineMap] at hw
-  obtain ⟨s, hs, rfl⟩ := hw
-  have hp : 0 < s := hs.1.lt_of_ne (fun h => hne (by rw [← h, AffineMap.lineMap_apply_zero]))
-  rw [AffineMap.lineMap_apply_module', add_sub_cancel_right, Complex.real_smul,
-    Complex.arg_ofReal_mul hp]
-
 private theorem exists_component_of_avoiding_circle_points (K : Set ℂ) (z : ℂ)
     {R α β : ℝ} (hR : 0 < R) (hαβ : α < β)
     (havoid : ∀ ρ ∈ Ioo 0 R, ∀ θ ∈ Ioo α β, circlePoint z ρ θ ∉ K) :
@@ -148,51 +140,6 @@ private theorem IsEmbedding.exists_component_of_bend_sector (hD : D.IsEmbedding)
   · have he := (congrArg (fun t : ℝ => (t : Real.Angle))
       (arg_sub_eq_of_mem_segment_left hright hne)).trans hb
     exact (hgap θ hθ).2 (hangle.symm.trans he)
-
-private theorem circlePoint_of_arg {u : ℂ} (z : ℂ) (s φ : ℝ)
-    (hφ : (u.arg : Real.Angle) = φ) :
-    circlePoint z (s * ‖u‖) φ = z + s • u := by
-  have hc : Real.cos u.arg = Real.cos φ := by
-    simpa only [Real.Angle.cos_coe] using congrArg Real.Angle.cos hφ
-  have hs : Real.sin u.arg = Real.sin φ := by
-    simpa only [Real.Angle.sin_coe] using congrArg Real.Angle.sin hφ
-  rw [circlePoint, ← hc, ← hs, Complex.ofReal_mul, mul_assoc, Complex.ofReal_cos,
-    Complex.ofReal_sin, Complex.norm_mul_cos_add_sin_mul_I, Complex.real_smul]
-
-private theorem im_circlePoint_div {u : ℂ} (hu : u ≠ 0) (z : ℂ) {ρ : ℝ} (hρ : 0 < ρ)
-    (θ φ : ℝ) (hφ : (u.arg : Real.Angle) = φ) :
-    ((circlePoint z ρ θ - z) / u).im = ρ / ‖u‖ * Real.sin (θ - φ) := by
-  have hdist : dist (circlePoint z ρ θ) z = ρ := circlePoint_mem_sphere z hρ.le θ
-  have hne : circlePoint z ρ θ - z ≠ 0 := by
-    intro he
-    rw [sub_eq_zero.mp he, dist_self] at hdist
-    exact hρ.ne' hdist.symm
-  have harg := Complex.arg_div_coe_angle hne hu
-  rw [arg_circlePoint_sub z hρ θ, hφ, ← Real.Angle.coe_sub] at harg
-  have he := congrArg Real.Angle.sin harg
-  simp only [Real.Angle.sin_coe] at he
-  have hnorm : ‖(circlePoint z ρ θ - z) / u‖ = ρ / ‖u‖ := by
-    rw [norm_div, ← dist_eq_norm, hdist]
-  rw [← hnorm, ← he, Complex.norm_mul_sin_arg]
-
-private theorem exists_circle_point_near_end (z : ℂ) (ρ α β : ℝ) (hαβ : α < β)
-    (endTag : Bool) {ε : ℝ} (hε : 0 < ε) :
-    let φ := if endTag then β else α
-    ∃ θ ∈ Ioo α β, |θ - φ| < Real.pi ∧
-      circlePoint z ρ θ ∈ Metric.ball (circlePoint z ρ φ) ε := by
-  let φ := if endTag then β else α
-  let U := (circlePoint z ρ) ⁻¹' Metric.ball (circlePoint z ρ φ) ε ∩
-    Metric.ball φ Real.pi
-  have hcont : Continuous (circlePoint z ρ) := by unfold circlePoint; fun_prop
-  have hU : IsOpen U := (Metric.isOpen_ball.preimage hcont).inter Metric.isOpen_ball
-  have hφ : φ ∈ closure (Ioo α β) := by
-    rw [closure_Ioo hαβ.ne]
-    cases endTag
-    · exact ⟨le_rfl, hαβ.le⟩
-    · exact ⟨hαβ.le, le_rfl⟩
-  obtain ⟨θ, hθ, hbetween⟩ := mem_closure_iff.mp hφ U hU
-    ⟨Metric.mem_ball_self hε, Metric.mem_ball_self Real.pi_pos⟩
-  exact ⟨θ, hbetween, by simpa only [Metric.mem_ball, Real.dist_eq] using hθ.2, hθ.1⟩
 
 private theorem segmentOut_ne_zero (hD : D.IsEmbedding) (i : D.SegmentIndex) (finish : Bool) :
     rayEndVector D.segmentStart D.segmentFinish (i, finish) ≠ 0 := by
@@ -260,18 +207,9 @@ private theorem segmentSideComponent_of_sector (hD : D.IsEmbedding) (k : D.Segme
     split <;> norm_num
   obtain ⟨F, hF⟩ := hD.exists_component_along_segment_side i σ hσ
   obtain ⟨ε, hε, hnear⟩ := hF t ht
-  obtain ⟨θ, hθ, hdiff, hball⟩ := exists_circle_point_near_end z ρ α β hab upper hε
+  obtain ⟨θ, hθ, hball, hsign⟩ :=
+    exists_circlePoint_near_sector_end_on_side hu z hρ.1 hab upper harg hε
   let w := circlePoint z ρ θ
-  have him : ((w - z) / u).im = ρ / ‖u‖ * Real.sin (θ - φ) :=
-    im_circlePoint_div hu z hρ.1 θ φ harg
-  have hsign : 0 < ((w - z) / u).im * (if upper then -1 else 1) := by
-    rw [him]
-    cases upper
-    · exact mul_pos (mul_pos hs.1 (Real.sin_pos_of_pos_of_lt_pi
-        (sub_pos.mpr hθ.1) (abs_lt.mp hdiff).2)) one_pos
-    · exact mul_pos_of_neg_of_neg (mul_neg_of_pos_of_neg hs.1
-        (Real.sin_neg_of_neg_of_neg_pi_lt (sub_neg.mpr hθ.2) (abs_lt.mp hdiff).1))
-        (by norm_num)
   have hpoint : 0 < D.segmentSide i w * σ := by
     rw [segmentSide_at_end hD i finish w]
     change 0 < ((if finish then -1 else 1) * ((w - z) / u).im) * σ
@@ -412,7 +350,9 @@ private theorem direction_of_local_vertex_support (hD : D.IsEmbedding) (v : ℕ)
     exact hseg
 
 open RotationSystem in
-private theorem Realizes.exists_empty_sector_of_inverse_rotate {r : RotationSystem G}
+/-- The rotation gives an open angular gap between a dart and its inverse rotation
+successor. For a leaf the gap makes a full turn between two lifts of its ray. -/
+theorem Realizes.exists_empty_sector_of_inverse_rotate {r : RotationSystem G}
     (hR : D.Realizes r) (d : G.Dart) :
     ∃ α β : ℝ, α < β ∧ D.direction d = α ∧ D.direction (r.rotate.symm d) = β ∧
       ∀ θ ∈ Ioo α β, ∀ e : G.Dart, e.vertex = d.vertex → (θ : Real.Angle) ≠ D.direction e := by
