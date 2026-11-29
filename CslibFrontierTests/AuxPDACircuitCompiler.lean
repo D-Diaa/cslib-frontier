@@ -470,7 +470,7 @@ private abbrev DyckEdgeGate := Fin (compiledGateCount 1 1 0 dyckEdgeWord.length 
 
 private abbrev encDyckEdgeGate : DyckEdgeGate ↪ List Bool := Fin.valEmbedding.trans encNat
 
-private abbrev encDyckEdgeRegisters := encPair encDyckEdgeGate encDyckEdgeGate
+private abbrev encDyckEdgeRegisters := encProd encDyckEdgeGate encDyckEdgeGate
 
 private def encDyckEdgeInput : Unit ↪ List Bool :=
   ⟨fun _ => dyckEdgeWord, fun _ _ _ => Subsingleton.elim _ _⟩
@@ -486,7 +486,7 @@ example : ComputableInSpace
     (fun p : DyckEdgeQuery =>
       @decide ((dyck1Circuit (encDyckEdgeInput p.2)).orChild p.1.1 p.1.2)
         (Classical.propDecidable _))
-    (encPair encDyckEdgeRegisters encDyckEdgeInput) encBool dyckEdgeBudget := by
+    (encProd encDyckEdgeRegisters encDyckEdgeInput) encBool dyckEdgeBudget := by
   have hcontext : CoversContext encDyckEdgeRegisters encDyckEdgeInput dyckEdgeBudget := .refl _
   have registers := budget_registers hcontext
   have hparent := (fst' registers).of_enc_eq
