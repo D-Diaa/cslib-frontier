@@ -1104,3 +1104,23 @@ example : ∃ (cuts : (Graph.PolygonalDrawing.star 1).toContinuousDrawing.DiskCu
   intro he
   exact Set.disjoint_left.mp (cuts.disks_disjoint _ (vertex_mem hdecl a)
     _ (vertex_mem hdecl a.reverse) (by decide)) (hin a) (he.symm ▸ hin a.reverse)
+
+open Graph.RotationSystem in
+-- At a leaf, one straight access reaches the component on both sides of the bridge.
+example :
+    let P := Graph.PolygonalDrawing.star 1
+    let d := starDartEquiv 1 (0, false)
+    ∃ x : ℂ, (∀ t : unitInterval, t ≠ 0 → Path.segment (P.vertex d.vertex) x t ∉ P.support) ∧
+      let face := connectedComponentIn P.supportᶜ x
+      P.IsSegmentSideComponent (P.segmentEnd d).1 1 face ∧
+      P.IsSegmentSideComponent (P.segmentEnd d).1 (-1) face := by
+  dsimp only
+  let hP := Graph.PolygonalDrawing.star_isEmbedding 1
+  let d := starDartEquiv 1 (0, false)
+  have hsingle : ∀ a b : (starGraph 1).Dart, b.vertex = a.vertex → b = a := by decide
+  have hfixed : hP.rotation.rotate d = d := hsingle d _ (hP.rotation.vertex_rotate d)
+  have hinv : hP.rotation.rotate.symm d = d := (Equiv.symm_apply_eq _).mpr hfixed.symm
+  obtain ⟨x, hx, hleft, hright⟩ := hP.exists_vertex_sector_access hP.realizes_rotation d
+    (vertex_mem (starGraph_endpoints_declared 1) d)
+  rw [hinv] at hright
+  exact ⟨x, hx, hleft, hright⟩

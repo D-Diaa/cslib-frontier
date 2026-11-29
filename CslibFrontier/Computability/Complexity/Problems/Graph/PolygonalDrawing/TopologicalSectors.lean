@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDra
 public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalSupport
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Realization.Basic
 public import CslibFrontier.Foundations.Geometry.Polygonal.CircleGaps
+public import Mathlib.Analysis.Convex.PathConnected
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Neighborhood
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Certificate
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Realization.Sectors
@@ -24,6 +25,7 @@ import Mathlib.Analysis.SpecialFunctions.Complex.Arg
 Near a route bend, only the two adjacent segments remain. An angular sector avoiding those
 directions links the corresponding sides of the two segments in the complement of the drawing.
 At a graph vertex, the sector selected by the rotation connects the sides for successive darts.
+A straight access path from the vertex reaches that component through the open sector.
 -/
 
 public section
@@ -443,9 +445,13 @@ theorem IsEmbedding.vertex_sector_side_components (hD : D.IsEmbedding)
   change D.IsSegmentSideComponent (D.segmentEnd a).1 (if a.2 = false then 1 else -1) face at hs
   cases h : a.2 <;> simpa only [h, Bool.false_eq_true, Bool.true_eq_false, ↓reduceIte] using hs
 
-private theorem IsEmbedding.exists_component_at_vertex_sector (hD : D.IsEmbedding)
+/-- A straight access path from a vertex into the corner clockwise of `r.rotate.symm d`
+lies in the complement after its start. Its target component meets both directed
+boundary sides of this corner, including the full turn around a leaf. -/
+theorem IsEmbedding.exists_vertex_sector_access (hD : D.IsEmbedding)
     {r : RotationSystem G} (hR : D.Realizes r) (d : G.Dart) (hv : d.vertex ∈ G.vertices) :
-    ∃ face : Set ℂ,
+    ∃ x : ℂ, (∀ t : unitInterval, t ≠ 0 → Path.segment (D.vertex d.vertex) x t ∉ D.support) ∧
+      let face := connectedComponentIn D.supportᶜ x
       D.IsSegmentSideComponent (D.segmentEnd d).1 (if d.2 then -1 else 1) face ∧
       D.IsSegmentSideComponent (D.segmentEnd (r.rotate.symm d)).1
         (if (r.rotate.symm d).2 then 1 else -1) face := by
@@ -455,7 +461,20 @@ private theorem IsEmbedding.exists_component_at_vertex_sector (hD : D.IsEmbeddin
   have hnext : (r.rotate.symm d).vertex = d.vertex :=
     (r.vertex_rotate (r.rotate.symm d)).symm.trans
       (congrArg Dart.vertex (r.rotate.apply_symm_apply d))
-  exact ⟨_, hD.vertex_sector_side_components d (r.rotate.symm d) hnext hr hab ha hb havoid hρ hθ⟩
+  refine ⟨circlePoint (D.vertex d.vertex) ρ θ, ?_,
+    hD.vertex_sector_side_components d (r.rotate.symm d) hnext hr hab ha hb havoid hρ hθ⟩
+  intro t ht
+  have htpos : 0 < (t : ℝ) := t.property.1.lt_of_ne (fun he => ht (Subtype.ext he.symm))
+  have hrad : (t : ℝ) * ρ ∈ Ioo 0 R :=
+    ⟨mul_pos htpos hρ.1, (mul_le_of_le_one_left hρ.1.le t.property.2).trans_lt hρ.2⟩
+  let z := D.vertex d.vertex
+  change AffineMap.lineMap z (circlePoint z ρ θ) (t : ℝ) ∉ D.support
+  have hline : AffineMap.lineMap z (circlePoint z ρ θ) (t : ℝ) =
+      circlePoint z ((t : ℝ) * ρ) θ := by
+    rw [AffineMap.lineMap_apply_module', circlePoint, add_sub_cancel_left, Complex.real_smul,
+      add_comm, circlePoint, Complex.ofReal_mul, mul_assoc]
+  rw [hline]
+  exact havoid _ hrad _ hθ
 
 /-- The component immediately to the right of a directed edge follows its entire route
 and is unchanged by the face successor of a realized rotation. -/
@@ -468,7 +487,7 @@ theorem IsEmbedding.exists_dart_components (hD : D.IsEmbedding)
       ∀ d, comp (r.faceNext d) = comp d := by
   choose comp hcomp using fun d : G.Dart => hD.exists_component_along_route_side d.1 d.2
   refine ⟨comp, hcomp, fun d => ?_⟩
-  obtain ⟨face, hprev, hnext⟩ := hD.exists_component_at_vertex_sector hR d.reverse
+  obtain ⟨_, _, hprev, hnext⟩ := hD.exists_vertex_sector_access hR d.reverse
     (RotationSystem.vertex_mem hG d.reverse)
   have hsign : (if d.reverse.2 then (-1 : ℝ) else 1) = (if d.2 then 1 else -1) := by
     rcases d with ⟨e, b⟩
