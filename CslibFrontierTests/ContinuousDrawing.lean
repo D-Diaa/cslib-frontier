@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Erik Demaine. All rights reserved.
+Copyright (c) 2026 Erik Demaine, OpenAI. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Erik Demaine
+Authors: Erik Demaine, OpenAI
 -/
 
 -- upstream: candidate
@@ -233,33 +233,29 @@ private theorem loopDrawing_extend (e : Fin oneLoop.edges.length) {t : ℝ} (ht 
     (loopDrawing.route e).extend t = circleMap 0 1 ((2 * Real.pi) * t) :=
   (Path.extend_apply _ ht).trans rfl
 
+private theorem loopDrawing_injOn (e : Fin oneLoop.edges.length) :
+    InjOn (loopDrawing.route e).extend (Ico 0 1) := by
+  intro s hs t ht he
+  have hpos : 0 < 2 * Real.pi := by positivity
+  have hscale {u : ℝ} (hu : u ∈ Ico 0 1) : (2 * Real.pi) * u ∈ Ico 0 (2 * Real.pi) :=
+    ⟨mul_nonneg hpos.le hu.1, mul_lt_of_lt_one_right hpos hu.2⟩
+  rw [loopDrawing_extend e ⟨hs.1, hs.2.le⟩,
+    loopDrawing_extend e ⟨ht.1, ht.2.le⟩] at he
+  exact mul_left_cancel₀ hpos.ne'
+    ((injOn_circleMap_of_abs_sub_le' (c := 0) one_ne_zero (by rw [sub_zero]))
+      (hscale hs) (hscale ht) he)
+
 private theorem loopDrawing_embedding : loopDrawing.IsEmbedding where
   vertices_injective := by
     intro u hu v hv _
-    have h₁ : u = 0 := by simpa [oneLoop] using hu
-    have h₂ : v = 0 := by simpa [oneLoop] using hv
-    exact h₁.trans h₂.symm
-  simple := by
-    intro e s hs t ht he
-    rw [loopDrawing_extend e ⟨hs.1.le, hs.2.le⟩,
-      loopDrawing_extend e ⟨ht.1.le, ht.2.le⟩] at he
-    have hpos : 0 < 2 * Real.pi := by positivity
-    have habs : |(2 * Real.pi) * s - (2 * Real.pi) * t| < 2 * Real.pi := by
-      rw [← mul_sub, abs_mul, abs_of_pos hpos]
-      exact (mul_lt_iff_lt_one_right hpos).mpr (abs_lt.mpr ⟨by linarith [hs.1, ht.2],
-        by linarith [hs.2, ht.1]⟩)
-    exact mul_left_cancel₀ hpos.ne' (eq_of_circleMap_eq one_ne_zero habs he)
+    exact (List.mem_singleton.mp hu).trans (List.mem_singleton.mp hv).symm
+  simple := fun e => (loopDrawing_injOn e).mono Ioo_subset_Ico_self
   vertex_contacts := by
     intro e t ht v _ he
-    rw [loopDrawing_extend e ⟨ht.1.le, ht.2.le⟩] at he
-    change circleMap 0 1 ((2 * Real.pi) * t) = 1 at he
-    have hpos : 0 < 2 * Real.pi := by positivity
-    have ht' : (2 * Real.pi) * t ∈ Ico 0 (2 * Real.pi) :=
-      ⟨mul_nonneg hpos.le ht.1.le, mul_lt_of_lt_one_right hpos ht.2⟩
-    have hz : (0 : ℝ) ∈ Ico 0 (2 * Real.pi) := ⟨le_rfl, hpos⟩
-    have h := (injOn_circleMap_of_abs_sub_le' (c := 0) one_ne_zero (by rw [sub_zero]))
-      ht' hz (he.trans (by simp [circleMap]))
-    exact (mul_pos hpos ht.1).ne' h
+    have hz : (loopDrawing.route e).extend 0 = loopDrawing.vertex v :=
+      (loopDrawing.route e).extend_zero
+    exact ht.1.ne'
+      (loopDrawing_injOn e ⟨ht.1.le, ht.2⟩ ⟨le_rfl, zero_lt_one⟩ (he.trans hz.symm))
   edge_contacts := by
     intro e f hne
     apply (hne ?_).elim
@@ -670,9 +666,12 @@ example : ∃ (cuts : loopDrawing.DiskCuts) (e : Fin oneLoop.edges.length) (q : 
   exact ⟨cuts, e, q e, (hends e).2.1, (hends e).2.2, (hends e).1, J,
     fun st => ⟨fun he => hJ st (Or.inl he), fun he => hJ st (Or.inr he)⟩⟩
 
--- Cutting a continuous loop leaves a simple middle path whose complement is path connected.
+-- The cuts on a loop are distinct points on the same sphere. The simple middle path
+-- has path-connected complement.
 example : ∃ (cuts : loopDrawing.DiskCuts) (e : Fin oneLoop.edges.length),
     Function.Injective (cuts.trimmedPath e) ∧ range (cuts.trimmedPath e) = cuts.trimmed e ∧
+      cuts.contact (e, false) ∈ Metric.sphere (loopDrawing.vertex 0) (cuts.radius 0) ∧
+      cuts.contact (e, true) ∈ Metric.sphere (loopDrawing.vertex 0) (cuts.radius 0) ∧
       cuts.contact (e, false) ≠ cuts.contact (e, true) ∧
       IsPathConnected (range (cuts.middlePath e))ᶜ ∧
       range (cuts.middlePath e) ∩ cuts.innerSegment (e, false) =
@@ -681,6 +680,7 @@ example : ∃ (cuts : loopDrawing.DiskCuts) (e : Fin oneLoop.edges.length),
   obtain ⟨cuts⟩ := loopDrawing_embedding.exists_diskCuts hdecl
   let e : Fin oneLoop.edges.length := ⟨0, by decide⟩
   refine ⟨cuts, e, cuts.trimmedPath_injective loopDrawing_embedding e, cuts.range_trimmedPath e,
+    cuts.start_sphere e, cuts.finish_sphere e,
     (cuts.contact_injective loopDrawing_embedding).ne (by decide),
     Cslib.isPathConnected_compl_range_of_injective_path _
       (cuts.middlePath_injective loopDrawing_embedding hdecl e), ?_⟩
