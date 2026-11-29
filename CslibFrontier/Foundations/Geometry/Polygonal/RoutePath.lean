@@ -9,6 +9,8 @@ module
 
 public import CslibFrontier.Foundations.Geometry.Polygonal.Route
 public import Mathlib.Topology.Path
+public import Mathlib.Topology.Connected.PathConnected
+import Mathlib.Analysis.Convex.PathConnected
 import Mathlib.Analysis.Normed.Module.Convex
 import Mathlib.Topology.LocallyFinite
 
@@ -17,6 +19,8 @@ import Mathlib.Topology.LocallyFinite
 
 Each listed segment occupies one equal time interval. Adjacent pieces agree at their common
 endpoint, giving a continuous path with an exact evaluation formula for every closed piece.
+Deleting two interior points of a simple closed route leaves two path-connected
+arcs, given by the two cyclic intervals between their parameters.
 -/
 
 public section
@@ -140,5 +144,102 @@ theorem toPath_extend_eq_eval (i : Fin p.segments) {t : ℝ} (ht : t ∈ Icc 0 1
   apply p.pointAt_eq _ i ht
   change (p.segments : ℝ) * (p.position i t / (p.segments : ℝ)) = p.position i t
   rw [mul_div_cancel₀ _ p.segments_pos.ne']
+
+/-- Traversal of the unit interval covers the entire route support. -/
+theorem image_toPath_extend : p.toPath.extend '' Icc 0 1 = p.support := by
+  ext z
+  constructor
+  · rintro ⟨x, hx, rfl⟩
+    obtain ⟨i, t, ht, _, h⟩ := p.exists_eval_toPath ⟨x, hx⟩
+    rw [Path.extend_apply _ hx, h]
+    exact p.at_mem_support i ht
+  · intro hz
+    obtain ⟨i, t, ht, hz⟩ := (p.mem_support_iff z).mp hz
+    have hpos := p.position_mem i ht
+    refine ⟨p.position i t / p.segments, ⟨div_nonneg hpos.1 p.segments_pos.le,
+      (div_le_one p.segments_pos).mpr hpos.2⟩, ?_⟩
+    exact (p.toPath_extend_eq_eval i ht).trans hz
+
+/-- A simple route's traversal identifies only equal times or the two end times. -/
+theorem IsSimple.eq_or_ends_of_toPath_extend_eq {p : Route} (hp : p.IsSimple)
+    {s t : ℝ} (hs : s ∈ Icc 0 1) (ht : t ∈ Icc 0 1)
+    (he : p.toPath.extend s = p.toPath.extend t) :
+    s = t ∨ (s = 0 ∧ t = 1) ∨ (s = 1 ∧ t = 0) := by
+  obtain ⟨i, x, hx, hxi, hxs⟩ := p.exists_eval_toPath ⟨s, hs⟩
+  obtain ⟨j, y, hy, hyj, hyt⟩ := p.exists_eval_toPath ⟨t, ht⟩
+  rw [Path.extend_apply _ hs, Path.extend_apply _ ht, hxs, hyt] at he
+  change (p.segments : ℝ) * s = p.position i x at hxi
+  change (p.segments : ℝ) * t = p.position j y at hyj
+  have hzero {w : ℝ} (k : Fin p.segments) (z : ℝ)
+      (h : (p.segments : ℝ) * w = p.position k z) (hz : p.AtEnd k z false) : w = 0 := by
+    change p.position k z = 0 at hz
+    exact (mul_eq_zero.mp (h.trans hz)).resolve_left p.segments_pos.ne'
+  have hone {w : ℝ} (k : Fin p.segments) (z : ℝ)
+      (h : (p.segments : ℝ) * w = p.position k z) (hz : p.AtEnd k z true) : w = 1 := by
+    change p.position k z = (p.segments : ℝ) at hz
+    apply mul_left_cancel₀ p.segments_pos.ne'
+    exact h.trans (hz.trans (mul_one _).symm)
+  rcases hp i j x y hx hy he with h | ⟨h, k⟩ | ⟨h, k⟩
+  · exact .inl (mul_left_cancel₀ p.segments_pos.ne' (hxi.trans (h.trans hyj.symm)))
+  · exact .inr (.inl ⟨hzero _ _ hxi h, hone _ _ hyj k⟩)
+  · exact .inr (.inr ⟨hone _ _ hxi h, hzero _ _ hyj k⟩)
+
+/-- The cyclic intervals between two interior times on a simple closed route
+trace disjoint path-connected arcs covering the route minus the two cut points. -/
+theorem IsSimple.support_sdiff_pair_eq_arcs {p : Route} (hp : p.IsSimple)
+    (hclosed : p.finish = p.start) {u v : ℝ} (hu : 0 < u) (huv : u < v) (hv : v < 1) :
+    let f := p.toPath.extend
+    let A := f '' Ioo u v
+    let B := f '' (Ico 0 u ∪ Ioc v 1)
+    IsPathConnected A ∧ IsPathConnected B ∧ Disjoint A B ∧
+      A ∪ B = p.support \ {f u, f v} := by
+  let f := p.toPath.extend
+  have hcont : Continuous f := p.toPath.continuous_extend
+  have hwrap :
+      IsPathConnected (f '' Ico 0 u ∪ f '' Ioc v 1) := by
+    apply ((convex_Ico 0 u).isPathConnected ⟨0, le_rfl, hu⟩).image hcont |>.union
+      (((convex_Ioc v 1).isPathConnected ⟨1, hv, le_rfl⟩).image hcont)
+    refine ⟨p.start, ⟨0, ⟨le_rfl, hu⟩, p.toPath.extend_zero⟩,
+      ⟨1, ⟨hv, le_rfl⟩, p.toPath.extend_one.trans hclosed⟩⟩
+  have hsub : Ioo u v ∪ (Ico 0 u ∪ Ioc v 1) ⊆ Icc 0 1 := by
+    rintro t (ht | ht | ht)
+    · exact ⟨(hu.trans ht.1).le, (ht.2.trans hv).le⟩
+    · exact ⟨ht.1, (ht.2.trans (huv.trans hv)).le⟩
+    · exact ⟨(hu.trans (huv.trans ht.1)).le, ht.2⟩
+  have same_time {t x : ℝ} (ht : t ∈ Icc 0 1) (hx : x ∈ Ioo (0 : ℝ) 1)
+      (h : f t = f x) : t = x := by
+    rcases hp.eq_or_ends_of_toPath_extend_eq ht ⟨hx.1.le, hx.2.le⟩ h with he | ⟨_, he⟩ | ⟨_, he⟩
+    · exact he
+    · exact (hx.2.ne he).elim
+    · exact (hx.1.ne' he).elim
+  refine ⟨((convex_Ioo u v).isPathConnected (nonempty_Ioo.mpr huv)).image hcont,
+    image_union f _ _ ▸ hwrap, ?_, ?_⟩
+  · refine Set.disjoint_left.mpr ?_
+    rintro z ⟨x, hx, rfl⟩ ⟨t, ht, he⟩
+    obtain rfl := same_time (hsub (.inr ht)) ⟨hu.trans hx.1, hx.2.trans hv⟩ he
+    exact ht.elim (fun h => (h.2.trans hx.1).false) (fun h => (h.1.trans hx.2).false)
+  · rw [← image_union, ← p.image_toPath_extend]
+    ext z
+    constructor
+    · rintro ⟨t, ht, rfl⟩
+      refine ⟨⟨t, hsub ht, rfl⟩, ?_⟩
+      have avoid : t ≠ u ∧ t ≠ v := by
+        rcases ht with ht | ht | ht
+        · exact ⟨ht.1.ne', ht.2.ne⟩
+        · exact ⟨ht.2.ne, (ht.2.trans huv).ne⟩
+        · exact ⟨(huv.trans ht.1).ne', ht.1.ne'⟩
+      intro h
+      rcases mem_insert_iff.mp h with h | h
+      · exact avoid.1 (same_time (hsub ht) ⟨hu, huv.trans hv⟩ h)
+      · exact avoid.2 (same_time (hsub ht) ⟨hu.trans huv, hv⟩ (mem_singleton_iff.mp h))
+    · rintro ⟨⟨t, ht, rfl⟩, hne⟩
+      have htu : t ≠ u := fun h => hne (h ▸ mem_insert _ _)
+      have htv : t ≠ v := fun h => hne (h ▸ mem_insert_of_mem _ (mem_singleton _))
+      refine ⟨t, ?_, rfl⟩
+      by_cases h : t < u
+      · exact .inr (.inl ⟨ht.1, h⟩)
+      by_cases k : v < t
+      · exact .inr (.inr ⟨k, ht.2⟩)
+      exact .inl ⟨(le_of_not_gt h).lt_of_ne htu.symm, (le_of_not_gt k).lt_of_ne htv⟩
 
 end Cslib.Polygonal.Route

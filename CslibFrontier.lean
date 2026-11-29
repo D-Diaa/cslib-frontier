@@ -6447,6 +6447,7 @@ public import CslibFrontier.Crypto.Computational.MLDSA.FIPS204Signing
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Transfer
 public import CslibFrontier.Algorithms.Reachability.DoubleCounting.ControllerClock
 public import CslibFrontier.Crypto.Protocols.MPC.AllToAll
+public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.ClosedRouteSides
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Pruned.Kernel
 public import CslibFrontier.Algorithms.WordRAM.VariableElimination.ElimLoop
 public import CslibFrontier.Crypto.Computational.MerkleDamgard.LengthStrengthened

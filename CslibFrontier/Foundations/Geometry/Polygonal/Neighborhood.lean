@@ -50,6 +50,66 @@ theorem exists_ball_only_incident_segments {ι : Type*} [Finite ι] (a b : ι �
   apply hball hw
   exact Set.mem_iUnion.mpr ⟨i, by simpa only [hzi, ↓reduceIte] using hseg⟩
 
+/-- At a unique intersection of two nondegenerate segments in both interiors,
+the two direction vectors are not real multiples. -/
+theorem div_direction_im_ne_zero_of_unique_intersection {a b c d : ℂ} {s t : ℝ}
+    (hab : a ≠ b) (hcd : c ≠ d) (hs : s ∈ Set.Ioo 0 1) (ht : t ∈ Set.Ioo 0 1)
+    (he : AffineMap.lineMap a b s = AffineMap.lineMap c d t)
+    (huniq : (segment ℝ a b ∩ segment ℝ c d).Subsingleton) :
+    ((d - c) / (b - a)).im ≠ 0 := by
+  intro him
+  let k := ((d - c) / (b - a)).re
+  have hk : (k : ℂ) = (d - c) / (b - a) := Complex.ext rfl
+    (by rw [Complex.ofReal_im, him])
+  have hdir : d - c = k • (b - a) := by
+    rw [Complex.real_smul, hk, div_mul_cancel₀ _ (sub_ne_zero.mpr hab.symm)]
+  let f (r : ℝ) := s + (r - t) * k
+  have hf : Continuous f := (continuous_const.add
+    ((continuous_id.sub continuous_const).mul continuous_const))
+  have hft : f t = s := by simp [f]
+  let U := f ⁻¹' Set.Ioo 0 1 ∩ Set.Ioo (0 : ℝ) 1
+  have hU : IsOpen U := (isOpen_Ioo.preimage hf).inter isOpen_Ioo
+  obtain ⟨ε, hε, hball⟩ := Metric.isOpen_iff.mp hU t ⟨by rwa [Set.mem_preimage, hft], ht⟩
+  let r := t + ε / 2
+  have hr : r ∈ U := hball (by
+    rw [Metric.mem_ball, Real.dist_eq, show r - t = ε / 2 by dsimp [r]; ring,
+      abs_of_pos (half_pos hε)]
+    exact half_lt_self hε)
+  have heval : AffineMap.lineMap a b (f r) = AffineMap.lineMap c d r := by
+    calc
+      _ = AffineMap.lineMap a b s + ((r - t) * k) • (b - a) := by
+        simp only [f, AffineMap.lineMap_apply_module', add_smul]
+        abel
+      _ = _ := by
+        rw [he, ← smul_smul, ← hdir]
+        simp only [AffineMap.lineMap_apply_module', sub_smul]
+        abel
+  have h₁ : AffineMap.lineMap c d t ∈ segment ℝ a b ∩ segment ℝ c d :=
+    ⟨he ▸ lineMap_mem_segment ℝ _ _ ⟨hs.1.le, hs.2.le⟩,
+      lineMap_mem_segment ℝ _ _ ⟨ht.1.le, ht.2.le⟩⟩
+  have h₂ : AffineMap.lineMap c d r ∈ segment ℝ a b ∩ segment ℝ c d := by
+    obtain ⟨hl, hr⟩ : f r ∈ Set.Ioo 0 1 ∧ r ∈ Set.Ioo 0 1 := hr
+    exact ⟨heval ▸ lineMap_mem_segment ℝ _ _ ⟨hl.1.le, hl.2.le⟩,
+      lineMap_mem_segment ℝ _ _ ⟨hr.1.le, hr.2.le⟩⟩
+  have hrt := AffineMap.lineMap_injective ℝ hcd (huniq h₂ h₁)
+  dsimp only [r] at hrt
+  linarith
+
+/-- The normalized side of a point on a crossing line is its signed parameter
+distance from the intersection times the imaginary part of the direction ratio. -/
+theorem lineMap_side_eq_mul_of_intersection {a b c d : ℂ} {s t : ℝ}
+    (hab : a ≠ b) (he : AffineMap.lineMap a b s = AffineMap.lineMap c d t) (r : ℝ) :
+    ((AffineMap.lineMap c d r - a) / (b - a)).im = (r - t) * ((d - c) / (b - a)).im := by
+  have hsub : AffineMap.lineMap c d r - a = s • (b - a) + (r - t) • (d - c) := by
+    calc
+      _ = AffineMap.lineMap c d t - a + (r - t) • (d - c) := by
+        simp only [AffineMap.lineMap_apply_module', sub_smul]
+        abel
+      _ = _ := by rw [← he, AffineMap.lineMap_apply_module', add_sub_cancel_right]
+  rw [hsub, add_div, Complex.add_im, Complex.real_smul, Complex.real_smul,
+    mul_div_cancel_right₀ _ (sub_ne_zero.mpr hab.symm), mul_div_assoc,
+    ← Complex.real_smul, Complex.smul_im, Complex.ofReal_im, zero_add, smul_eq_mul]
+
 /-- Common interior points of two distinct indexed segments of an arrangement. -/
 @[expose] def openSegmentCrossings {ι : Type*} (a b : ι → ℂ) : Set ℂ :=
   {z | ∃ i j, i ≠ j ∧ z ∈ openSegment ℝ (a i) (b i) ∧ z ∈ openSegment ℝ (a j) (b j)}
