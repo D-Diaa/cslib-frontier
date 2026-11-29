@@ -8,7 +8,8 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.AuxPDACompiler
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpaceLib
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
+import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.BalancedCircuitSpace
 import CslibFrontier.Computability.Machines.AuxPDA.BoundedSurfaceSpace
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.InputLength
@@ -26,7 +27,7 @@ public section
 
 namespace Cslib.Circuits.Boolean.AuxPDACompiler
 
-open _root_.Turing Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
+open _root_.Turing _root_.Turing.AuxPDA Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
 
 /-- The round count uses the binary width of a positive tree-size bound. -/
 theorem compiledRounds_inSpace {α : Type} {enc : α ↪ List Bool} {t budget : α → ℕ}
@@ -61,5 +62,88 @@ theorem compiledDimensions_inSpace {α : Type} (enc : α ↪ List Bool)
     (budget_natPow (budget_natSucc hn) timeDegree)
   exact budget_prod (AuxPDA.boundedSurfaceCard_inSpace stackSize (stateCount + 1) tapes hn
     hspace hRadius) (compiledRounds_inSpace htime)
+
+/-- Query an OR edge of the compiled AuxPDA circuit within the common workspace for its stored
+gate indices, clock and space window, using the original input as a read-only context. -/
+theorem compileAuxPDA_orChild_inSpace {α ρ : Type} {encA : α ↪ List Bool}
+    {encR : ρ ↪ List Bool} {s t budget : ρ × α → ℕ}
+    {k mStack mState : ℕ} {StackSym State : Type}
+    [Fintype StackSym] [Fintype State] (M : AuxPDA k Bool StackSym State)
+    (eStack : StackSym ≃ Fin mStack) (eState : State ≃ Fin mState)
+    {parent child : ∀ p : ρ × α,
+      Fin (compiledGateCount mStack mState k (encA p.2).length (s p) (t p))}
+    (hContext : CoversContext encR encA budget)
+    (hs : ComputableInSpace s (encPair encR encA) encNat budget) (hRadius : s ≼ budget)
+    (ht : ComputableInSpace t (encPair encR encA) encNat budget)
+    (hg : ComputableInSpace (fun p => (parent p).val) (encPair encR encA) encNat budget)
+    (hc : ComputableInSpace (fun p => (child p).val) (encPair encR encA) encNat budget) :
+    ComputableInSpace (fun p : ρ × α =>
+      let G := Fin (compiledGateCount mStack mState k (encA p.2).length (s p) (t p))
+      let C : LayeredSemiUnboundedCircuit G :=
+        compileAuxPDA (k := k) (mStack := mStack) (mState := mState) M eStack eState
+          (encA p.2) (s p) (t p)
+      @decide (@LayeredSemiUnboundedCircuit.orChild G C (parent p) (child p))
+        (Classical.propDecidable _)) (encPair encR encA) encBool budget := by
+  let M' := M.withEmptyStackHalt
+  let drained := drainStateEquivFin eState
+  let e (p : ρ × α) := boundedSurfaceEquivFin (k := k) eStack drained (encA p.2) (s p)
+  let read (p : ρ × α) (i : ℕ) :=
+    boundedSurfaceInputSymbol mStack (mState + 1) k (s p) i (encA p.2)
+  let accept (p : ρ × α) (v : ℕ) :=
+    (boundedSurfaceDigits mStack (mState + 1) k (s p) v).acceptsEmpty
+  let stay (p : ρ × α) (u v : ℕ) :=
+    boundedStayWithSymbol eStack drained M' (encA p.2).length (s p) u v (read p u)
+  let pushPop (p : ρ × α) (u a b v : ℕ) :=
+    boundedPushPopWithSymbols eStack drained M' (encA p.2).length (s p) u a b v
+      (read p u) (read p b)
+  have hn := budget_inputLength hContext
+  have hread {i : ρ × α → ℕ}
+      (hi : ComputableInSpace i (encPair encR encA) encNat budget) :
+      ComputableInSpace (fun p => read p (i p)) (encPair encR encA)
+        (encOption encBool) budget :=
+    boundedSurfaceInputSymbol_inSpace mStack (mState + 1) k hContext hi hs hRadius
+  refine (@balancedCircuitFin_orChild_inSpace (α := ρ × α)
+    (enc := encPair encR encA) (budget := budget)
+    (S := fun p => boundedSurfaceCard mStack (mState + 1) k (encA p.2).length (s p))
+    (R := fun p => compiledRounds (t p)) (parent := parent) (child := child)
+    (start := fun p => e p (initBoundedSurface M' (encA p.2) (s p)))
+    (accept := fun p v => ((e p).symm v).IsAcceptingEmpty)
+    (stay := fun p u v => M'.BoundedStayStep ((e p).symm u) ((e p).symm v))
+    (pushPop := fun p u a b v =>
+      M'.BoundedPushPopStep ((e p).symm u) ((e p).symm a) ((e p).symm b) ((e p).symm v))
+    (fun _ _ => Classical.propDecidable _)
+    (fun _ _ _ => Classical.propDecidable _)
+    (fun _ _ _ _ _ => Classical.propDecidable _)
+    accept stay pushPop ?_ ?_ ?_ ?_ ?_ ?_
+    (boundedSurfaceCard_inSpace mStack (mState + 1) k hn hs hRadius)
+    (compiledRounds_inSpace ht) hg hc).of_enc_eq ?_
+  · intro p v
+    exact boundedSurfaceDigits_acceptsEmpty_iff eStack drained (encA p.2) (s p) v
+  · intro p u v
+    obtain ⟨u, rfl⟩ := (e p).surjective u
+    obtain ⟨v, rfl⟩ := (e p).surjective v
+    dsimp only [stay, read, e]
+    rw [boundedSurfaceInputSymbol_eq u, Equiv.symm_apply_apply, Equiv.symm_apply_apply]
+    exact boundedStayWithSymbol_eq_true eStack drained M' u v
+  · intro p u a b v
+    obtain ⟨u, rfl⟩ := (e p).surjective u
+    obtain ⟨a, rfl⟩ := (e p).surjective a
+    obtain ⟨b, rfl⟩ := (e p).surjective b
+    obtain ⟨v, rfl⟩ := (e p).surjective v
+    dsimp only [pushPop, read, e]
+    rw [boundedSurfaceInputSymbol_eq u, boundedSurfaceInputSymbol_eq b]
+    simp only [Equiv.symm_apply_apply]
+    exact boundedPushPopWithSymbols_eq_true eStack drained M' u a b v
+  · intro v hv
+    exact boundedSurfaceDigits_acceptsEmpty_inSpace mStack (mState + 1) k hv hs hRadius
+  · intro u v hu hv
+    exact boundedStayWithSymbol_inSpace eStack drained M' hn hs hRadius hu hv (hread hu)
+  · intro u a b v hu ha hb hv
+    exact boundedPushPopWithSymbols_inSpace eStack drained M' hn hs hRadius
+      hu ha hb hv (hread hu) (hread hb)
+  · intro p
+    apply congrArg encBool
+    dsimp only [compileAuxPDA, e, M', drainSurfaceEquivFin, drained]
+    congr 1
 
 end Cslib.Circuits.Boolean.AuxPDACompiler
