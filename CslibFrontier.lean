@@ -1667,6 +1667,7 @@ public import CslibFrontier.Foundations.Data.Nat.SqrtLog.LowerBound
 public import CslibFrontier.Computability.Complexity.Classes.Space.TQBF.Membership
 public import CslibFrontier.Logics.FirstOrder.Ordered.Reduction
 public import CslibFrontier.Foundations.Combinatorics.SmallSubsets
+public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.ParallelFace
 public import CslibFrontier.Algorithms.WordRAM.TreeDecomposition.IndependentSet.ParentPass
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.TreeDecomposition.Basic
 public import CslibFrontier.Foundations.Combinatorics.TupleCover
@@ -7250,6 +7251,7 @@ public import CslibFrontier.Computability.Complexity.Classes.Space.Closure
 public import CslibFrontier.Computability.Complexity.Problems.NCL.ConstraintGraph.SelectorNetwork.Program.Correctness
 public import CslibFrontier.Probability.OptimalStopping.TransversalSecretary
 public import CslibFrontier.Computability.Complexity.Classes.BQP.TensorContraction
+public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.FaceRestriction
 public import CslibFrontier.Computability.Distributed.Paxos.Liveness.SynodProtocolDelivery
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Substitution.CopyPartition
 public import CslibFrontier.Computability.Complexity.Problems.SAT.ExactOne.DrawingRouteContacts
@@ -7257,6 +7259,7 @@ public import CslibFrontier.Computability.Complexity.Problems.NCL.Diagram.Genera
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.IntersectionParity
 public import CslibFrontier.Probability.MarkovChain.Coupling
 public import CslibFrontier.Computability.PCP.Composition
+public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.Primal.GeneralFaces
 public import CslibFrontier.Computability.Circuit.Boolean.DeterministicDecomposable
 public import CslibFrontier.Computability.Complexity.Problems.Bipartite.LogSpace
 public import CslibFrontier.Foundations.Data.Polynomial.TruncatedAlgebra
@@ -9315,6 +9318,7 @@ public import CslibFrontier.GameTheory.Mechanism.Approximation.RelatedScheduling
 public import CslibFrontier.DataStructure.NearNeighbor.Angular
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.ComponentCounts
 public import CslibFrontier.Algorithms.Dijkstra.Invariant
+public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.Primal.Recognition
 public import CslibFrontier.Crypto.Computational.MLDSA.ChallengeRowProgramming
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Alternating.Space
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Lyubashevsky.Signature

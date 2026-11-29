@@ -280,4 +280,26 @@ private def torusNoPoint : RotationSystem (lastEdgeGraph oneLoop 0 0) where
 example : RotationCertificate.ofRotation torusNoPoint.deleteLastEdge = ⟨[1, 0]⟩ := by
   decide +kernel
 
+private abbrev retainedBridge : Graph := ⟨[0, 1, 2], [(0, 1)]⟩
+
+private def bridgeWithLoop : RotationSystem (lastEdgeGraph retainedBridge 2 2) where
+  rotate := Equiv.swap (lastEdgeDart retainedBridge 2 2 false)
+    (lastEdgeDart retainedBridge 2 2 true)
+  sameCycle_iff := by decide +kernel
+
+-- The two oriented sides of the bridge stay consecutive when the other component loses a loop.
+example : bridgeWithLoop.deleteLastEdge.faceNext (0, false) = (0, true) :=
+  bridgeWithLoop.faceNext_deleteLastEdge_of_step _ _ (by decide +kernel)
+
+example : ∃ r : RotationSystem retainedBridge, r.NumericalGenusZero ∧
+    r.faceNext (0, false) = (0, true) := by
+  have hG : ∀ v ∈ (lastEdgeGraph retainedBridge 2 2).incidenceVertices,
+      v ∈ retainedBridge.vertices := by decide
+  have hverify := RotationCertificate.verifyRotation_ofRotation bridgeWithLoop hG
+  have hz : bridgeWithLoop.NumericalGenusZero :=
+    RotationCertificate.decode_ofRotation bridgeWithLoop hG ▸
+      (RotationCertificate.verifyEuler_eq_true_iff hverify).mp (by decide)
+  obtain ⟨r, hr, hstep⟩ := exists_deleteEdgeSuffix retainedBridge [(2, 2)] bridgeWithLoop hG hz
+  exact ⟨r, hr, hstep _ _ (by decide +kernel)⟩
+
 end CslibFrontierTests.RotationEdgeDeletion
