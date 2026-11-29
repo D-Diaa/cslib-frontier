@@ -22,6 +22,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.Reverse
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import Mathlib.Tactic.FinCases
 import Mathlib.Data.Nat.Log
 import Mathlib.Data.Nat.Size
@@ -2613,6 +2614,14 @@ structure ReplayVisitReady {State : Type} (layout : ReplayVisitLayout k)
   scratch_blank : ∀ i ∈ layout.scratch, cfg.tapes.workTapes i = fun _ => none
   /-- All scratch heads are back at their initial positions. -/
   scratch_pos : ∀ i ∈ layout.scratch, cfg.tapes.workTapePos i = layout.origin i
+
+private theorem ReplayVisitReady.withState {State State' : Type} {layout : ReplayVisitLayout k}
+    {cfg : AuxPDA.Cfg k Bool Bool State input} {pending : List (Fin N)} {weight : ReplayWeightState}
+    (ready : ReplayVisitReady layout cfg pending weight) (state : Option State') :
+    ReplayVisitReady layout ⟨cfg.tapes.withState state, cfg.stack⟩ pending weight :=
+  ⟨⟨ready.stack_eq, ready.success, ready.input_pos, ready.output_nil, ready.frame_word,
+    ready.frame_pos, ready.weight_word, ready.weight_pos, ready.status_pos⟩,
+    ready.guess_word, ready.guess_pos, ready.scratch_blank, ready.scratch_pos⟩
 
 /-- The starting head bound of a ready visit comes from the scratch origins and the
 zero coordinates of the four live registers. -/
@@ -5523,6 +5532,169 @@ private theorem compiledReplayVisit_or_runBranches {kw ki ko count : ℕ} {Qw Qi
     exact (hspace trace out hr i).trans (Int.ofNat_le.mpr hle)
   · exact (congrArg (fun start => Accepting start (body.branches time start)) hentry).mp hlarge
 
+private structure ReplayVisitBounds where
+  scratchWidth : ℕ
+  popClock : ℕ
+  preludeClock : ℕ
+  caseClock : ℕ
+  resetClock : ℕ
+  inspectionRadius : ℕ
+  caseRadius : ℕ
+
+private def ReplayVisitBounds.clock (b : ReplayVisitBounds) : ℕ :=
+  b.popClock + (b.preludeClock + (b.caseClock + 1)) + b.resetClock
+
+private def ReplayVisitBounds.radius (b : ReplayVisitBounds) : ℕ :=
+  max (1 + b.popClock) b.caseRadius + b.resetClock
+
+open MultiTapeTM in
+private def compiledReplayVisitBounds (kw ki ko count : ℕ) (gate oldWord newWord : List Bool)
+    (answer : GateKind (List Bool)) (clockW spaceW clockI spaceI clockO spaceO : ℕ) :
+    ReplayVisitBounds :=
+  let layout := compiledReplayLayout kw ki ko
+  let width := (frame (encPair encBits encBits (gate, oldWord))).length + newWord.length +
+    (frame gate).length + replayGateAnswerScratchWidth answer
+  let popClock := 2 * count.size + 3
+  let preludeClock := replayWeightPreparationSteps gate oldWord + clockW +
+    replayWeightInstallationSteps gate oldWord newWord +
+    (6 * gate.length + 15 + clockI + (30 * (encGateKind encBits answer).length + 80))
+  let caseClock := 31 * count.size + 47 + clockO
+  let resetClock := 2 * count.size + 1 +
+    (layout.scratch.length * (4 * replayOrScratchWidth count width + 5) + 2)
+  let radiusW := replayWeightHeadBound gate oldWord newWord
+    (spaceW + (replayWorkTapes kw ki ko - (kw + 1 + 1)))
+  let radiusI := replayInspectionHeadBound gate answer radiusW
+    (spaceI + (replayWorkTapes kw ki ko - (ki + 1 + 1)))
+  let queryRadius := max 1 (max radiusI (frame gate).length) +
+    (spaceO + (replayWorkTapes kw ki ko - (ko + 1 + 1)))
+  let radiusO := max (radiusI + (28 * count.size + 41)) queryRadius + (count.size + 3)
+  ⟨width, popClock, preludeClock, caseClock, resetClock, radiusI, radiusO⟩
+
+private def replayVisitOverhead (kw ki ko count width : ℕ) : ℕ :=
+  (350 + (compiledReplayLayout kw ki ko).scratch.length * 75 +
+    replayWorkTapes kw ki ko * 3) * (count.size + width + 1)
+
+open MultiTapeTM in
+/-- Fixed-width identifiers and a common accumulator word width give one overhead bound
+for all visits, independently of the visited gate and of the current total. -/
+private theorem compiledReplayVisitBounds_le {kw ki ko count width : ℕ}
+    (g : Fin count) (kind : GateKind (Fin count)) (oldWord newWord : List Bool)
+    (hold : oldWord.length ≤ width) (hnew : newWord.length ≤ width)
+    (clockW spaceW clockI spaceI clockO spaceO : ℕ) :
+    let bounds := compiledReplayVisitBounds kw ki ko count (finWord g) oldWord newWord
+      (kind.map fun child => (finWord child).reverse) clockW spaceW clockI spaceI clockO spaceO
+    let overhead := replayVisitOverhead kw ki ko count width
+    bounds.clock ≤ clockW + clockI + clockO + overhead ∧
+      bounds.radius ≤ spaceW + spaceI + spaceO + overhead := by
+  intro bounds overhead
+  let gate := finWord g
+  let answer := kind.map fun child => (finWord child).reverse
+  let digits := count.size
+  let tapes := replayWorkTapes kw ki ko
+  let scratch := (compiledReplayLayout kw ki ko).scratch.length
+  let span := digits + width + 1
+  have he : overhead = 350 * span + scratch * (75 * span) + tapes * (3 * span) := by
+    change (350 + scratch * 75 + tapes * 3) * span = _
+    simp only [Nat.add_mul, Nat.mul_assoc]
+  have hgate : gate.length = digits := length_finWord g
+  have hframe : (frame gate).length = 2 * digits + 1 := by rw [length_frame, hgate]
+  have hpair :
+      (encPair encBits encBits (gate, oldWord)).length = 2 * digits + 1 + oldWord.length := by
+    rw [length_encPair, encBits_apply, encBits_apply, hgate]
+  have hanswer : (encGateKind encBits answer).length ≤ 3 * digits + 4 := by
+    cases kind with
+    | leaf b => change 2 ≤ _; omega
+    | or => change 2 ≤ _; omega
+    | and xs =>
+      cases xs with
+      | unary child =>
+        change (finWord child).reverse.length + 1 + 1 + 1 ≤ _
+        rw [List.length_reverse, length_finWord]
+        omega
+      | binary left right =>
+        change (encPair encBits encBits ((finWord left).reverse, (finWord right).reverse)).length
+          + 1 + 1 + 1 ≤ _
+        simp only [length_encPair, encBits_apply, List.length_reverse, length_finWord]
+        omega
+  have hpart (left : Bool) : (gateAnswerWord (.inr left) answer).length ≤ digits := by
+    cases kind with
+    | leaf b => exact Nat.zero_le _
+    | or => exact Nat.zero_le _
+    | and xs =>
+      cases xs <;> cases left <;>
+        simp only [answer, GateKind.map, AndInputs.map, gateAnswerWord, Bool.false_eq_true,
+          ite_false, ite_true, List.length_reverse, length_finWord, List.length_nil, Nat.zero_le,
+          digits, le_refl]
+  have hscratch : bounds.scratchWidth ≤ 11 * digits + 3 * width + 9 := by
+    change (frame (encPair encBits encBits (gate, oldWord))).length + newWord.length +
+      (frame gate).length + replayGateAnswerScratchWidth answer ≤ _
+    rw [length_frame, hpair, hframe]
+    unfold replayGateAnswerScratchWidth
+    have := hpart true
+    have := hpart false
+    omega
+  have hreset : bounds.resetClock ≤ 2 * digits + 3 + scratch * (75 * span) := by
+    have hw : 4 * replayOrScratchWidth count bounds.scratchWidth + 5 ≤ 75 * span := by
+      change 4 * (bounds.scratchWidth + (6 * digits + 3) + (digits + 1)) + 5 ≤ _
+      dsimp only [span]
+      omega
+    have hm := Nat.mul_le_mul_left scratch hw
+    change 2 * digits + 1 + (scratch * (4 * replayOrScratchWidth count bounds.scratchWidth + 5)
+      + 2) ≤ _
+    omega
+  have hprepare : replayWeightPreparationSteps gate oldWord ≤ 22 * digits + 6 * width + 41 := by
+    unfold replayWeightPreparationSteps
+    rw [hgate, hframe, hpair]
+    omega
+  have hinstall : replayWeightInstallationSteps gate oldWord newWord ≤
+      2 * digits + 6 * width + 17 := by
+    unfold replayWeightInstallationSteps
+    rw [hgate]
+    omega
+  have hprelude : bounds.preludeClock ≤ clockW + clockI + 120 * digits + 12 * width + 273 := by
+    change replayWeightPreparationSteps gate oldWord + clockW +
+      replayWeightInstallationSteps gate oldWord newWord +
+      (6 * gate.length + 15 + clockI + (30 * (encGateKind encBits answer).length + 80)) ≤ _
+    rw [hgate]
+    omega
+  have hqueryW : spaceW + (tapes - (kw + 1 + 1)) ≤ spaceW + tapes :=
+    Nat.add_le_add_left (Nat.sub_le _ _) _
+  have hqueryI : spaceI + (tapes - (ki + 1 + 1)) ≤ spaceI + tapes :=
+    Nat.add_le_add_left (Nat.sub_le _ _) _
+  have hqueryO : spaceO + (tapes - (ko + 1 + 1)) ≤ spaceO + tapes :=
+    Nat.add_le_add_left (Nat.sub_le _ _) _
+  let radiusW := replayWeightHeadBound gate oldWord newWord (spaceW + (tapes - (kw + 1 + 1)))
+  have hW : radiusW ≤ 24 * digits + 12 * width + 60 + spaceW + tapes := by
+    unfold radiusW replayWeightHeadBound
+    rw [hframe]
+    omega
+  have hI : bounds.inspectionRadius ≤ 120 * digits + 12 * width + 276 + spaceW + spaceI +
+      2 * tapes := by
+    change replayInspectionHeadBound gate answer radiusW (spaceI + (tapes - (ki + 1 + 1))) ≤ _
+    unfold replayInspectionHeadBound
+    rw [hgate]
+    omega
+  have hO : bounds.caseRadius ≤ 149 * digits + 12 * width + 320 + spaceW + spaceI +
+      spaceO + 3 * tapes := by
+    change max (bounds.inspectionRadius + (28 * digits + 41))
+      (max 1 (max bounds.inspectionRadius (frame gate).length) +
+        (spaceO + (tapes - (ko + 1 + 1)))) + (digits + 3) ≤ _
+    rw [hframe]
+    omega
+  have hpop : bounds.popClock = 2 * digits + 3 := rfl
+  have hcase : bounds.caseClock = 31 * digits + 47 + clockO := rfl
+  have htapes : 3 * tapes ≤ tapes * (3 * span) := by
+    have hspan : 3 ≤ 3 * span := by dsimp only [span]; omega
+    simpa only [Nat.mul_comm 3 tapes] using Nat.mul_le_mul_left tapes hspan
+  rw [he]
+  constructor
+  · unfold ReplayVisitBounds.clock
+    dsimp only [span] at *
+    omega
+  · unfold ReplayVisitBounds.radius
+    dsimp only [span] at *
+    omega
+
 open MultiTapeTM in
 /-- A compiled visit realizes the online stack step for the actual gate kind. One clock
 and one head bound cover the deterministic and nondeterministic cases. -/
@@ -5550,30 +5722,13 @@ private theorem compiledReplayVisit_correct {kw ki ko count : ℕ} {Qw Qi Qo : T
     let oldWord := encReplayWeightState old
     let newWord := encReplayWeightState next
     let answer := (C.kind g).map fun child => (finWord child).reverse
-    let width := (frame (encPair encBits encBits (gate, oldWord))).length + newWord.length +
-      (frame gate).length + replayGateAnswerScratchWidth answer
-    let popClock := 2 * count.size + 3
-    let preludeClock := replayWeightPreparationSteps gate oldWord + clockW +
-      replayWeightInstallationSteps gate oldWord newWord +
-      (6 * gate.length + 15 + clockI + (30 * (encGateKind encBits answer).length + 80))
-    let caseClock := 31 * count.size + 47 + clockO
-    let resetClock := 2 * count.size + 1 +
-      (layout.scratch.length * (4 * replayOrScratchWidth count width + 5) + 2)
-    let time := popClock + (preludeClock + (caseClock + 1)) + resetClock
-    let radiusW := replayWeightHeadBound gate oldWord newWord
-      (spaceW + (replayWorkTapes kw ki ko - (kw + 1 + 1)))
-    let radiusI := replayInspectionHeadBound gate answer radiusW
-      (spaceI + (replayWorkTapes kw ki ko - (ki + 1 + 1)))
-    let queryRadius := max 1 (max radiusI (frame gate).length) +
-      (spaceO + (replayWorkTapes kw ki ko - (ko + 1 + 1)))
-    let radiusO := max (radiusI + (28 * count.size + 41)) queryRadius + (count.size + 3)
-    let radius := max (1 + popClock) radiusO + resetClock
-    body.HaltsWithin time entry ∧
+    let bounds := compiledReplayVisitBounds kw ki ko count gate oldWord newWord answer
+      clockW spaceW clockI spaceI clockO spaceO
+    body.HaltsWithin bounds.clock entry ∧
       (∀ trace out, body.runBranch entry trace = some out → ∀ i,
-        |out.tapes.workTapePos i| ≤ (radius : ℤ)) ∧
+        |out.tapes.workTapePos i| ≤ (bounds.radius : ℤ)) ∧
       ReplayVisitCorrect layout body entry C g pending next := by
-  intro layout body entry gate oldWord newWord answer width popClock preludeClock caseClock
-    resetClock time radiusW radiusI queryRadius radiusO radius
+  intro layout body entry gate oldWord newWord answer bounds
   by_cases hk : C.kind g = .or
   · have hkind' : ReplayBufferedQuery kindTM input (finWord g)
         (encGateKind encBits .or) clockI spaceI := by
@@ -5582,8 +5737,9 @@ private theorem compiledReplayVisit_correct {kw ki ko count : ℕ} {Qw Qi Qo : T
     obtain ⟨hc, hp, e, he⟩ := compiledReplayVisit_or_runBranches weightTM kindTM orTM C g pending
       old next clockW spaceW clockI spaceI clockO spaceO hweight hkind' hor cfg ready hstate
     refine ⟨?_, ?_, ?_⟩
-    · simpa only [time, resetClock, preludeClock, width, answer, hk, GateKind.map] using hc
-    · simpa only [radius, radiusO, queryRadius, radiusI, resetClock, width, answer, hk,
+    · simpa only [bounds, compiledReplayVisitBounds, ReplayVisitBounds.clock, answer, hk,
+        GateKind.map] using hc
+    · simpa only [bounds, compiledReplayVisitBounds, ReplayVisitBounds.radius, answer, hk,
         GateKind.map] using hp
     · let target (child : {child : Fin count // C.orChild g child}) := child.val :: pending
       refine replayVisitCorrect_of_traceEquiv layout body entry C g pending next hc target
@@ -5602,26 +5758,31 @@ private theorem compiledReplayVisit_correct {kw ki ko count : ℕ} {Qw Qi Qo : T
           · simp [replayGate, h] at hs
   · obtain ⟨hc, hp, hsingle⟩ := compiledReplayVisit_nonOr_runBranch weightTM kindTM orTM g
       pending (C.kind g) hk old next clockW spaceW clockI spaceI hweight hkind cfg ready hstate
+    let width := bounds.scratchWidth
     let detReset := 1 + (layout.scratch.length * (4 * max width count.size + 5) + 2)
     have hwidth : max width count.size ≤ replayOrScratchWidth count width := by
       unfold replayOrScratchWidth
       exact max_le (by omega) (by omega)
-    have hreset : detReset ≤ resetClock := by
+    have hreset : detReset ≤ bounds.resetClock := by
       have hu : 4 * max width count.size + 5 ≤ 4 * replayOrScratchWidth count width + 5 := by
         omega
       have hm := Nat.mul_le_mul_left layout.scratch.length hu
-      dsimp only [detReset, resetClock]
+      change 1 + (layout.scratch.length * (4 * max width count.size + 5) + 2) ≤
+        2 * count.size + 1 +
+          (layout.scratch.length * (4 * replayOrScratchWidth count width + 5) + 2)
       omega
-    have hfuel : 2 * (count.size + 1) ≤ caseClock := by
-      dsimp only [caseClock]
+    have hfuel : 2 * (count.size + 1) ≤ bounds.caseClock := by
+      change _ ≤ 31 * count.size + 47 + clockO
       omega
-    have hspace : radiusI + 2 * (count.size + 1) ≤ radiusO := by
-      dsimp only [radiusO]
+    have hspace : bounds.inspectionRadius + 2 * (count.size + 1) ≤ bounds.caseRadius := by
+      change _ ≤ max (bounds.inspectionRadius + (28 * count.size + 41)) _ + (count.size + 3)
       omega
-    have ht : popClock + (preludeClock + (2 * (count.size + 1) + 1)) + detReset ≤ time :=
+    have ht : bounds.popClock + (bounds.preludeClock + (2 * (count.size + 1) + 1)) +
+        detReset ≤ bounds.clock :=
       Nat.add_le_add (Nat.add_le_add_left (Nat.add_le_add_left
-        (Nat.add_le_add_right hfuel 1) preludeClock) popClock) hreset
-    have hr : max (1 + popClock) (radiusI + 2 * (count.size + 1)) + detReset ≤ radius :=
+        (Nat.add_le_add_right hfuel 1) bounds.preludeClock) bounds.popClock) hreset
+    have hr : max (1 + bounds.popClock) (bounds.inspectionRadius + 2 * (count.size + 1)) +
+        detReset ≤ bounds.radius :=
       Nat.add_le_add (max_le_max le_rfl hspace) hreset
     exact ⟨hc.mono ht, fun trace out h i =>
       (hp trace out h i).trans (Int.ofNat_le.mpr hr),
@@ -5752,6 +5913,38 @@ theorem replayLoop_space_le {State : Type} (body : CountingAuxPDA k Bool Bool St
     rw [Int.card_Icc]
     omega
   simpa [cells, hcard, Nat.mul_comm] using hs
+
+open MultiTapeTM in
+/-- Read the little-endian total from the accumulator after skipping its framed seed.
+Only the first `width` cells of the allocated word can contribute to the readout. -/
+private def replayReadTotal {State : Type} (layout : ReplayVisitLayout k) (width : ℕ)
+    (cfg : AuxPDA.Cfg k Bool Bool State input) : ℕ :=
+  ofBits (dropFrame ((List.range width).filterMap fun (i : ℕ) =>
+    cfg.tapes.workTapes layout.weight (i : ℤ)))
+
+open MultiTapeTM in
+private theorem replayReadTotal_of_weightWord {State : Type}
+    (layout : ReplayVisitLayout k) (width : ℕ) (cfg : AuxPDA.Cfg k Bool Bool State input)
+    (weight : ReplayWeightState)
+    (ht : cfg.tapes.workTapes layout.weight = tapeOfList (encReplayWeightState weight))
+    (hw : (encReplayWeightState weight).length ≤ width) :
+    replayReadTotal layout width cfg = weight.total := by
+  let bits := encReplayWeightState weight
+  have hword : ((List.range width).filterMap fun (i : ℕ) => tapeOfList bits (i : ℤ)) = bits := by
+    have hcell : (fun i : ℕ => tapeOfList bits (i : ℤ)) = fun i => bits[i]? :=
+      funext fun i => tapeOfList_ofNat bits i
+    rw [hcell, show width = bits.length + (width - bits.length) from (Nat.add_sub_of_le hw).symm,
+      List.range_add, List.filterMap_append, List.filterMap_range_getElem?]
+    have hblank : (((List.range (width - bits.length)).map (bits.length + ·)).filterMap
+        fun i => bits[i]?) = [] := by
+      apply List.filterMap_eq_nil_iff.mpr
+      intro i hi
+      obtain ⟨j, _, rfl⟩ := List.mem_map.mp hi
+      exact List.getElem?_eq_none_iff.mpr (Nat.le_add_right _ _)
+    rw [hblank, List.append_nil]
+  rw [replayReadTotal, ht, hword]
+  change ofBits (dropFrame (frame weight.seed ++ encNat weight.total)) = weight.total
+  rw [dropFrame_frame_append, ofBits_encNat]
 
 section ReplayTrace
 
@@ -5987,5 +6180,163 @@ theorem replayLoop_existsUnique_at_weight {State : Type}
   have hsame := huniqOnline visits' honline
   subst visits'
   exact htrace.trace_eq hunique htrace'
+
+open MultiTapeTM in
+/-- The native loop preserves the replay potential, runs within the common visit bounds,
+and returns exactly the totals of the terminating online transcripts. -/
+private theorem compiledReplayLoop_correct {kw ki ko count : ℕ} {Qw Qi Qo : Type}
+    (weightTM : MultiTapeTM (kw + 1) Bool Qw) (kindTM : MultiTapeTM (ki + 1) Bool Qi)
+    (orTM : MultiTapeTM (ko + 1) Bool Qo)
+    (C : LayeredSemiUnboundedCircuit (Fin count)) [DecidableRel C.orChild]
+    (seed : List Bool) (w : Fin count → ℕ) (weightBound potential width : ℕ)
+    (hweightBound : ∀ g, w g ≤ weightBound)
+    (hwidth : ∀ n ≤ potential, (encReplayWeightState ⟨seed, n⟩).length ≤ width)
+    (clockW spaceW clockI spaceI clockO spaceO : ℕ)
+    (hweight : ∀ g n, n ≤ potential → n + w g ≤ potential →
+      ReplayBufferedQuery weightTM input
+        (encPair encBits encBits (finWord g, encReplayWeightState ⟨seed, n⟩))
+        (encReplayWeightState ⟨seed, n + w g⟩) clockW spaceW)
+    (hkind : ∀ g, ReplayBufferedQuery kindTM input (finWord g)
+      (encGateKind encBits ((C.kind g).map fun child => (finWord child).reverse)) clockI spaceI)
+    (hor : ∀ g (guess : List Bool), guess.length = count.size →
+      ReplayBufferedQuery orTM input (encPair encBits encBits (finWord g, guess))
+        (encOption encBits (C.replayOrFrame g guess)) clockO spaceO)
+    (cfg : AuxPDA.Cfg (replayWorkTapes kw ki ko) Bool Bool Unit input)
+    (pending : List (Fin count)) (initialWeight : ℕ)
+    (hcfg : ReplayVisitReady (compiledReplayLayout kw ki ko) cfg pending ⟨seed, initialWeight⟩)
+    (hpotential : initialWeight + C.pendingVisitBound pending * weightBound ≤ potential) :
+    let layout := compiledReplayLayout kw ki ko
+    let body := compiledReplayVisit weightTM kindTM orTM
+    let start := ⟨cfg.tapes.withState (some body.q₀), cfg.stack⟩
+    let loop := body.repeatWhile (replayLoopGuard layout.gate)
+    let overhead := replayVisitOverhead kw ki ko count width
+    let visitClock := clockW + clockI + clockO + overhead
+    let radius := spaceW + spaceI + spaceO + overhead + 1
+    let clock := C.pendingVisitBound pending * (visitClock + 1) + 1
+    let success (target : ℕ) (indices : List ℕ) :=
+      ∃ out, loop.runBranch (Loop.check start) indices = some out ∧ out.Halted ∧
+        out.tapes.workTapeSymbols layout.gate.status = some true ∧
+        replayReadTotal layout width out = target
+    let online (target : ℕ) (visits : List (Option (Fin count))) :=
+      C.replayOnlineFrom w (C.pendingVisitBound pending) pending visits initialWeight = some target
+    loop.HaltsWithin clock (Loop.check start) ∧
+      (∀ p : loop.toAuxPDA.RunPath input, p.head = Loop.check start →
+        p.space ≤ replayWorkTapes kw ki ko * (2 * radius + 1)) ∧
+      (∀ target, (∃ visits, online target visits) ↔ ∃ indices, success target indices) ∧
+      (∀ target, (∃! visits, online target visits) → ∃! indices, success target indices) := by
+  intro layout body start loop overhead visitClock radius clock success online
+  let ready := (fun {S : Type} (_ : CountingAuxPDA (replayWorkTapes kw ki ko) Bool Bool S) =>
+    fun (c : AuxPDA.Cfg (replayWorkTapes kw ki ko) Bool Bool S input) p n =>
+      ReplayVisitReady layout c p ⟨seed, n⟩ ∧
+        n + C.pendingVisitBound p * weightBound ≤ potential) body
+  let stateReady c p := ∃ n, ready c p n
+  have hstart : ready start pending initialWeight := ⟨hcfg.withState _, hpotential⟩
+  have hradius : 1 ≤ radius := Nat.le_add_left 1 _
+  have hready c p n (h : ready c p n) :=
+    And.intro h.1.stack_eq h.1.success
+  have hread c n (h : ready c [] n) : replayReadTotal layout width (Loop.finish c) = n :=
+    replayReadTotal_of_weightWord layout width (Loop.finish c) ⟨seed, n⟩ h.1.weight_word
+      (hwidth n (by have := h.2; omega))
+  have hvisit c g p n (h : ready c (g :: p) n) :
+      body.HaltsWithin visitClock (Loop.enter body c) ∧
+      (∀ indices out, body.runBranch (Loop.enter body c) indices = some out → ∀ i,
+        |out.tapes.workTapePos i| ≤ (radius : ℤ)) ∧
+      ReplayVisitCorrect layout body (Loop.enter body c) C g p ⟨seed, n + w g⟩ := by
+    let unit : AuxPDA.Cfg (replayWorkTapes kw ki ko) Bool Bool Unit input :=
+      ⟨c.tapes.withState (some ()), c.stack⟩
+    have hunit : ReplayVisitReady layout unit (g :: p) ⟨seed, n⟩ := h.1.withState _
+    have hn : n ≤ potential := by have := h.2; omega
+    have hw : n + w g ≤ potential := by
+      have hpositive := C.pendingVisitBound_pos_cons g p
+      have hcost := Nat.mul_le_mul_right weightBound (show 1 ≤ C.pendingVisitBound (g :: p)
+        from hpositive)
+      rw [Nat.one_mul] at hcost
+      have := hweightBound g
+      have := h.2
+      omega
+    obtain ⟨ht, hp, hc⟩ := compiledReplayVisit_correct weightTM kindTM orTM C g p
+      ⟨seed, n⟩ ⟨seed, n + w g⟩ clockW spaceW clockI spaceI clockO spaceO
+      (hweight g n hn hw) (hkind g) (hor g) unit hunit rfl
+    obtain ⟨hclock, hspace⟩ := compiledReplayVisitBounds_le (kw := kw) (ki := ki) (ko := ko)
+      g (C.kind g) _ _ (hwidth n hn) (hwidth (n + w g) hw)
+      clockW spaceW clockI spaceI clockO spaceO
+    exact ⟨ht.mono hclock, fun indices out hr i =>
+      (hp indices out hr i).trans (Int.ofNat_le.mpr (hspace.trans (Nat.le_succ _))), hc⟩
+  have hnext g p n (h : n + C.pendingVisitBound (g :: p) * weightBound ≤ potential)
+      choice next
+      (hstep : replayGate (C.kind g) (fun c => decide (C.orChild g c)) choice p = some next) :
+      n + w g + C.pendingVisitBound next * weightBound ≤ potential :=
+    (C.replayWeightPotential_le_of_replayGate hstep n (w g) weightBound (hweightBound g)).trans h
+  have hsound c g p n (h : ready c (g :: p) n) indices out
+      (hr : body.runBranch (Loop.enter body c) indices = some out) (hh : out.Halted)
+      (hf : out.tapes.workTapeSymbols layout.gate.status = some true) :
+      ∃ choice next, replayGate (C.kind g) (fun c => decide (C.orChild g c)) choice p =
+        some next ∧ ready out next (n + w g) := by
+    obtain ⟨choice, next, hs, hv⟩ := (hvisit c g p n h).2.2.sound indices out hr hh hf
+    exact ⟨choice, next, hs, hv, hnext g p n h.2 choice next hs⟩
+  have hcomplete c g p n choice next (h : ready c (g :: p) n)
+      (hs : replayGate (C.kind g) (fun c => decide (C.orChild g c)) choice p = some next) :
+      ∃! indices, ∃ out, body.runBranch (Loop.enter body c) indices = some out ∧
+        out.Halted ∧ ready out next (n + w g) := by
+    obtain ⟨indices, ⟨out, hr, hh, hv⟩, hu⟩ := (hvisit c g p n h).2.2.complete choice next hs
+    refine ⟨indices, ⟨out, hr, hh, hv, hnext g p n h.2 choice next hs⟩, ?_⟩
+    rintro other ⟨endCfg, hrun, hhalt, hvalid⟩
+    exact hu other ⟨endCfg, hrun, hhalt, hvalid.1⟩
+  have hfull c g p n choice next (h : ready c (g :: p) n)
+      (hs : replayGate (C.kind g) (fun c => decide (C.orChild g c)) choice p = some next) :=
+    (hcomplete c g p n choice next h hs).exists
+  have huniq c g p n choice next (h : ready c (g :: p) n)
+      (hs : replayGate (C.kind g) (fun c => decide (C.orChild g c)) choice p = some next)
+      before other mid mid'
+      (hb : body.runBranch (Loop.enter body c) before = some mid) (hh : mid.Halted)
+      (hm : ready mid next (n + w g))
+      (ho : body.runBranch (Loop.enter body c) other = some mid') (hh' : mid'.Halted)
+      (hm' : ready mid' next (n + w g)) :=
+    (hcomplete c g p n choice next h hs).unique ⟨mid', ho, hh', hm'⟩ ⟨mid, hb, hh, hm⟩
+  have hstate c p (h : stateReady c p) :
+      c.stack = pendingGateBits p ∧ c.tapes.workTapeSymbols layout.gate.status = some true := by
+    obtain ⟨n, hn⟩ := h
+    exact hready c p n hn
+  have hstateStep c g p (h : stateReady c (g :: p)) indices out
+      (hr : body.runBranch (Loop.enter body c) indices = some out) (hh : out.Halted) :
+      out.tapes.workTapeSymbols layout.gate.status ≠ some true ∨
+        ∃ choice next, replayGate (C.kind g) (fun c => decide (C.orChild g c)) choice p =
+          some next ∧ stateReady out next := by
+    by_cases hf : out.tapes.workTapeSymbols layout.gate.status = some true
+    · obtain ⟨n, hn⟩ := h
+      obtain ⟨choice, next, hs, hv⟩ := hsound c g p n hn indices out hr hh hf
+      exact Or.inr ⟨choice, next, hs, n + w g, hv⟩
+    · exact Or.inl hf
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · exact replayLoop_haltsWithin body layout.gate C stateReady hstate visitClock
+      (fun c g p ⟨n, hn⟩ => (hvisit c g p n hn).1) hstateStep start pending
+      ⟨initialWeight, hstart⟩
+  · intro path hhead
+    apply replayLoop_space_le body layout.gate stateReady radius hstate _ _ _ start pending
+      ⟨initialWeight, hstart⟩ path hhead
+    · intro c p ⟨n, hn⟩ i
+      exact (compiledReplayLayout_ready_head_bound hn.1 i).trans (Int.ofNat_le.mpr hradius)
+    · intro c g p ⟨n, hn⟩ indices out hr i
+      exact (hvisit c g p n hn).2.1 indices out hr i
+    · intro c g p h indices out hr hh
+      rcases hstateStep c g p h indices out hr hh with he | ⟨_, next, _, hv⟩
+      · exact Or.inl he
+      · exact Or.inr ⟨next, hv⟩
+  · intro target
+    constructor
+    · rintro ⟨visits, hv⟩
+      obtain ⟨indices, final, hr, hf⟩ := replayLoop_runBranch_of_online
+        body layout.gate C w ready hready hfull hstart hv
+      exact ⟨indices, Loop.finish final, hr, rfl, (hready final [] target hf).2,
+        hread final target hf⟩
+    · rintro ⟨indices, out, hr, hh, hf, ht⟩
+      obtain ⟨visits, final, total, htrace, he⟩ :=
+        NativeReplayTrace.of_success hready hsound hstart hr hh hf
+      have htotal := hread final total (htrace.runBranch hready).2
+      rw [he, ht] at htotal
+      exact ⟨visits, htotal ▸ htrace.online le_rfl⟩
+  · intro target hOnline
+    exact replayLoop_existsUnique_at_weight body layout.gate C w ready
+      (replayReadTotal layout width) hready hread hfull hsound huniq hstart hOnline
 
 end Cslib.Circuits.Boolean.LayeredSemiUnboundedCircuit
