@@ -906,6 +906,52 @@ theorem IsEmbedding.exists_vertex_sector_boundaries (h : D.IsEmbedding)
   rw [connectedComponentIn_eq (hcomponent hx)]
   exact not_isBounded_componentIn_compl_of_sphere hr.1 hball (hsphere e) (htail hx)
 
+/-- A chart into the bounded side of a sector boundary gives an access path in
+the original drawing. In the chosen neighborhood, the two bounding arms lie
+on the boundary and every other cropped arm lies off the bounded side. -/
+theorem exists_vertex_access_of_sector_chart {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
+    {v : ℕ} {U : Set ℂ} (hU : IsOpen U) (hvU : D.vertex v ∈ U)
+    {x : {d : G.Dart // d.vertex = v} → ℂ} (arm : ∀ d, Path (D.vertex v) (x d))
+    {a d : {d : G.Dart // d.vertex = v}} (arc : Path (x a) (x d))
+    (hcover : D.support ∩ U ⊆ insert (D.vertex v) (⋃ e, range (arm e)))
+    {Q : Set E} (hQ : Convex ℝ Q) (hint : (interior Q).Nonempty)
+    (F : C(Q, ℂ)) (q : Q) (hq : F q = D.vertex v) (y : ℂ) :
+    let boundary := range (((arm d).symm.trans (arm a)).trans arc)
+    let side := connectedComponentIn boundaryᶜ y
+    Bornology.IsBounded side →
+    (∀ q' : Q, q'.val ∈ interior Q → F q' ∈ side) →
+    (∀ e, e ≠ a → e ≠ d → ∀ z ∈ range (arm e) \ {D.vertex v},
+      ¬ Bornology.IsBounded (connectedComponentIn boundaryᶜ z)) →
+    ∃ w, ∃ p : Path (D.vertex v) w, ∀ t : unitInterval, t ≠ 0 →
+      p t ∈ side ∩ (U \ D.support) := by
+  dsimp only
+  let B := range (((arm d).symm.trans (arm a)).trans arc)
+  let S := connectedComponentIn Bᶜ y
+  change Bornology.IsBounded S → (∀ q' : Q, q'.val ∈ interior Q → F q' ∈ S) → _
+  intro hb hinto hother
+  have hbound : range (arm d) ∪ range (arm a) ⊆ B := by
+    dsimp only [B]
+    rw [Path.trans_range, Path.trans_range, Path.symm_range]
+    exact subset_union_left
+  have hvB : D.vertex v ∈ B := hbound (Or.inl ⟨0, (arm d).source⟩)
+  have havoid {z : ℂ} (hz : z ∈ S) (hzU : z ∈ U) : z ∉ D.support := by
+    intro hD
+    have hfree := connectedComponentIn_subset _ _ hz
+    have hzv : z ∉ {D.vertex v} := fun he => hfree ((mem_singleton_iff.mp he).symm ▸ hvB)
+    rcases hcover ⟨hD, hzU⟩ with he | he
+    · exact hzv he
+    obtain ⟨e, he⟩ := mem_iUnion.mp he
+    by_cases hea : e = a
+    · exact hfree (hbound (Or.inr (hea ▸ he)))
+    by_cases hed : e = d
+    · exact hfree (hbound (Or.inl (hed ▸ he)))
+    exact hother e hea hed z ⟨he, hzv⟩ (connectedComponentIn_eq hz ▸ hb)
+  obtain ⟨w, p, hp⟩ := F.exists_access_path_of_convex hQ hint q hU (hq.symm ▸ hvU)
+  refine ⟨w, p.cast hq.symm rfl, fun t ht => ?_⟩
+  obtain ⟨htU, q', hq', he⟩ := hp t ht
+  have htS : p t ∈ S := he ▸ hinto q' hq'
+  exact ⟨htS, htU, havoid htS htU⟩
+
 private theorem DiskCuts.extend_mem_endArc_ranges_of_mem_disk (cuts : D.DiskCuts)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) {R : ℕ → ℝ}
     (hdisj : ∀ v ∈ G.vertices, ∀ w ∈ G.vertices, v ≠ w →

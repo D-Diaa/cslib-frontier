@@ -967,6 +967,27 @@ example : ∃ (D : (starGraph 3).ContinuousDrawing) (x y : ℂ)
       (congrArg Subtype.val (he.trans ha.symm))
   · exact ⟨D, _, _, _, _, arc, _, _, hsimple, ht 1 (by decide) ha⟩
 
+-- A closed disk chart gives inward access at the loop's vertex in a prescribed neighborhood.
+example : ∃ b, ∃ p : Path (1 : ℂ) b, ∀ t : unitInterval, t ≠ 0 →
+    p t ∈ Metric.ball 1 (1 / 2) \ loopDrawing.support := by
+  let Q := Metric.closedBall (0 : ℂ) 1
+  let a : Q := ⟨1, by simp [Q]⟩
+  have hint : (interior Q).Nonempty := by
+    rw [show Q = Metric.closedBall (0 : ℂ) 1 from rfl, interior_closedBall _ one_ne_zero]
+    exact ⟨0, Metric.mem_ball_self zero_lt_one⟩
+  obtain ⟨b, p, hp⟩ := (ContinuousMap.subtypeVal Q).exists_access_path_of_convex
+    (convex_closedBall _ _) hint a (U := Metric.ball 1 (1 / 2)) Metric.isOpen_ball
+    (Metric.mem_ball_self (by norm_num))
+  have ha : (ContinuousMap.subtypeVal Q) a = (1 : ℂ) := rfl
+  refine ⟨b, p.cast ha.symm rfl, fun t ht => ?_⟩
+  obtain ⟨hb, z, hz, he⟩ := hp t ht
+  change z.val ∈ interior (Metric.closedBall (0 : ℂ) 1) at hz
+  rw [interior_closedBall _ one_ne_zero] at hz
+  change p t ∈ Metric.ball 1 (1 / 2) \ loopDrawing.support
+  refine ⟨hb, fun hs => ?_⟩
+  rw [loopDrawing_support, ← he] at hs
+  exact (Metric.mem_ball.mp hz).ne (Metric.mem_sphere.mp hs)
+
 -- An interior point on the first edge has points on both local sides of its segment.
 example : ∃ (P : twoEdges.PolygonalDrawing) (i : P.SegmentIndex),
     let z := (P.route i.1).eval i.2 (1 / 2)
