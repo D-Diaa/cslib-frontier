@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Erik Demaine, OpenAI
 -/
 
+import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.FaceColors
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Germs
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Neighborhood
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Points
@@ -183,6 +184,41 @@ example : ∃ comp : loopGraph.Dart → Set ℂ,
       loopDrawing.IsSegmentSideComponent ⟨d.1, i⟩ (if d.2 then 1 else -1) (comp d)) ∧
     ∀ d, comp (loopRotation.faceNext d) = comp d :=
   loop_embedding.exists_dart_components loop_realizes (by decide)
+
+-- Coloring the loop proves its two geometric sides belong to distinct components.
+example : ∃ left right : Set ℂ, left ≠ right ∧
+    loopDrawing.IsSegmentSideComponent ⟨0, 0⟩ 1 left ∧
+    loopDrawing.IsSegmentSideComponent ⟨0, 0⟩ (-1) right := by
+  have heven : loopGraph.VertexEven (fun _ => true) := by
+    intro v
+    unfold Graph.vertexParity
+    by_cases h : v = 7
+    · subst v
+      decide
+    · have hv : ∀ d : loopGraph.Dart, d.vertex = 7 := by decide
+      simp [hv, Ne.symm h, Bool.zero_eq_false, Bool.mul_eq_and]
+  obtain ⟨comp, hside, _, hcolor⟩ := loop_embedding.exists_complement_component_colors
+    loop_realizes (by decide)
+  obtain ⟨color, hjump⟩ := hcolor _ heven
+  refine ⟨comp (0, true), comp (0, false), ?_, hside (0, true) 0, hside (0, false) 0⟩
+  intro h
+  have he := hjump 0
+  rw [h, BooleanRing.add_self] at he
+  exact Bool.false_ne_true he
+
+-- Both darts are at the same vertex, but their singleton face orbits stay distinct.
+example : ∃ comp : loopGraph.Dart → Set ℂ,
+    (∀ d (i : Fin (loopDrawing.route d.1).segments),
+      loopDrawing.IsSegmentSideComponent ⟨d.1, i⟩ (if d.2 then 1 else -1) (comp d)) ∧
+    comp (0, false) ≠ comp (0, true) := by
+  obtain ⟨comp, hside, horbit⟩ := loop_embedding.exists_dart_components_sameFace_iff
+    loop_realizes (by decide)
+  refine ⟨comp, hside, fun he => ?_⟩
+  have hc : RotationCertificate.SameComponent loopGraph
+      (Dart.vertex (G := loopGraph) (0, false)) (Dart.vertex (G := loopGraph) (0, true)) :=
+    .refl (by decide)
+  have hn := (horbit _ _ hc).mp he
+  exact Bool.false_ne_true (congrArg Prod.snd (hn.eq_of_left rfl))
 
 -- A bridge's one incident germ at each endpoint realizes its singleton rotations.
 private theorem bridge_realizes : (PolygonalDrawing.star 1).Realizes (starRotation 1) where

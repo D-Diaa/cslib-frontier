@@ -126,7 +126,8 @@ vector as the positive real axis. Positive values lie to the left of the segment
 @[expose] noncomputable def segmentSide (i : D.SegmentIndex) (w : ℂ) : ℝ :=
   ((w - D.segmentStart i) / (D.segmentFinish i - D.segmentStart i)).im
 
-private theorem mem_range_lineMap_iff_side_eq_zero (i : D.SegmentIndex)
+/-- The normalized side coordinate vanishes exactly on the supporting line. -/
+theorem mem_range_lineMap_iff_side_eq_zero (i : D.SegmentIndex)
     (hne : D.segmentFinish i ≠ D.segmentStart i) (w : ℂ) :
     w ∈ range (AffineMap.lineMap (D.segmentStart i) (D.segmentFinish i) : ℝ → ℂ) ↔
       D.segmentSide i w = 0 := by
