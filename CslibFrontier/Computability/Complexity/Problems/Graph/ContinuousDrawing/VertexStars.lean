@@ -213,6 +213,8 @@ theorem IsEmbedding.exists_diskCuts_preserving_frontiers (h : D.IsEmbedding)
       Disjoint (closedBall (D.vertex v) (ρ v)) (closedBall (D.vertex w) (ρ w)) :=
     (hdisj v hv w hw hne).mono (hsub v) (hsub w)
   let exterior (z : ℂ) := ∀ v ∈ G.vertices, z ∉ U v
+  have hterminal (z : ↥cuts.support) : F (1, E.symm z) = z :=
+    (h1 (E.symm z)).trans (congrArg Subtype.val (E.apply_symm_apply z))
   have houtside {z : ℂ} (hz : exterior z) {s : unitInterval} {w : ↥D.support}
       (he : F (s, w) = z) : w.val = z := by
     rcases hloc s w with hf | ⟨v, hv, _, hw⟩
@@ -228,10 +230,7 @@ theorem IsEmbedding.exists_diskCuts_preserving_frontiers (h : D.IsEmbedding)
         · exact (hz v hv hw).elim
       exact ((h1 w).symm.trans he) ▸ (E w).property
     · intro hm
-      let w := E.symm ⟨z, hm⟩
-      have he : F (1, w) = z :=
-        (h1 w).trans (congrArg Subtype.val (E.apply_symm_apply ⟨z, hm⟩))
-      exact (houtside hz he) ▸ w.property
+      exact (houtside hz (hterminal ⟨z, hm⟩)) ▸ (E.symm ⟨z, hm⟩).property
   have hcutStar (v : ℕ) (hv : v ∈ G.vertices) :
       ∃ B : Set ℂ, IsBounded B ∧ IsPathConnected Bᶜ ∧ B ⊆ cuts.support ∧
         cuts.support ∩ closedBall (D.vertex v) (ρ v) ⊆ B := by
@@ -254,8 +253,7 @@ theorem IsEmbedding.exists_diskCuts_preserving_frontiers (h : D.IsEmbedding)
       exact (E ⟨a.val, hs a.property⟩).property
     · rintro z ⟨hz, hzv⟩
       let w := E.symm ⟨z, hz⟩
-      have he : F (1, w) = z :=
-        (h1 w).trans (congrArg Subtype.val (E.apply_symm_apply ⟨z, hz⟩))
+      have he : F (1, w) = z := hterminal ⟨z, hz⟩
       have hwv : w.val ∈ closedBall (D.vertex v) (ρ v) := by
         rcases hloc 1 w with hf' | ⟨u, hu, hw, hnew⟩
         · exact (he.symm.trans hf') ▸ hzv
@@ -308,23 +306,21 @@ theorem IsEmbedding.exists_diskCuts_preserving_frontiers (h : D.IsEmbedding)
     ext z
     exact ⟨fun hz => ⟨(hshared (hWext hz.2)).mp hz.1, hz.2⟩,
       fun hz => ⟨(hshared (hWext hz.2)).mpr hz.1, hz.2⟩⟩
+  have component_subset {A C : Set ℂ} (hC : ∃ z ∈ A, connectedComponentIn A z = C) :
+      C ⊆ A := by
+    obtain ⟨z, _, rfl⟩ := hC
+    exact connectedComponentIn_subset A z
   have hcomponents (C : {C : Set ℂ | ∃ z ∉ D.support, connectedComponentIn D.supportᶜ z = C}) :
       C.val ∩ W = (e C).val ∩ W := by
     ext z
-    by_cases hz : z ∈ W
-    · simp only [mem_inter_iff, hz, and_true]
-      by_cases hm : z ∈ D.support
-      · have hC : C.val ⊆ D.supportᶜ := by
-          obtain ⟨_, _, hc⟩ := C.property
-          rw [← hc]
-          exact connectedComponentIn_subset _ _
-        have hC' : (e C).val ⊆ cuts.supportᶜ := by
-          obtain ⟨_, _, hc⟩ := (e C).property
-          rw [← hc]
-          exact connectedComponentIn_subset _ _
-        exact ⟨fun h => (hC h hm).elim, fun h => (hC' h ((hshared (hWext hz)).mp hm)).elim⟩
-      · exact hmatch C z ⟨hm, hWext hz⟩
-    · simp only [mem_inter_iff, hz, and_false]
+    constructor
+    · rintro ⟨hzC, hzW⟩
+      have hzD : z ∉ D.support := component_subset (A := D.supportᶜ) C.property hzC
+      exact ⟨(hmatch C z ⟨hzD, hWext hzW⟩).mp hzC, hzW⟩
+    · rintro ⟨hzC, hzW⟩
+      have hzD : z ∉ D.support := fun hm =>
+        component_subset (A := cuts.supportᶜ) (e C).property hzC ((hshared (hWext hzW)).mp hm)
+      exact ⟨(hmatch C z ⟨hzD, hWext hzW⟩).mpr hzC, hzW⟩
   refine ⟨cuts, e, W, ρ, hsmall, hopenW, hKW, hsupport, hcomponents, ?_, fun C => ?_, ?_, ?_⟩
   · intro C
     rw [← frontier_inter_open_inter (s := C.val) hopenW,
