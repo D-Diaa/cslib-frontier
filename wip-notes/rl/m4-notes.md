@@ -32,3 +32,10 @@ Progress (after the list above): `Extend` (extension of matrices by zero, commut
 `mean_narrowTruth`, `lineScale_mul_mean_product`), `CopyLine` (`copyTable`, error, mean), `TailLine` (account, error, payment).
 Next: reassembly of the raw row (`sum` of bins + tail = matrix);
 row function instances (bin, copy bin, score, prep, aux); tasks and ranks; `est`; induction; endpoint.
+
+**The induction is closed**: `Estimator/Induction.lean`, `exists_trusted` (standard axioms). It assumes `e₀ ∈ [0,1]` and that the
+true rewards `rewardVec B e₀ l` are in `[0,1]` at every stage that fits. Files: `Bins`, `Tasks`, `Estimates`, `Facts` (shape),
+`MatrixFacts`, `Accounts` (lines add up), `Lines`, `Trusted`, `LineErrs`, `RowInduction`, `DetectorInduction`, `RewardInduction`.
+Next: (1) `rewardVec ∈ [0,1]` by transport of `rewardTransport_mulVec_le` (needs the hierarchy only up to a stage, see
+`sub_hierarchyReward_le_radix`); (2) endpoint: failure probability at the start vertex by `retained_vertex_tail_le`;
+(3) then M5-M8. The estimator's constants `C` are existential, so the machine only knows that they exist.
