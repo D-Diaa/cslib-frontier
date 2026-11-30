@@ -206,6 +206,30 @@ example : ¬ naeRepeated ∈ OrderedPolygonalCSPSAT naeArity naeSem := by
   rintro ⟨_, _, σ, hσ⟩
   cases h : σ 7 <;> simp [naeRepeated, CSP.eval, Constraint.eval, naeSem, h] at hσ
 
+private abbrev naeSameOrder : CSP Unit ℕ := naeInput ++ [⟨(), [1, 2, 0]⟩]
+private abbrev naeOppositeOrder : CSP Unit ℕ := naeInput ++ [⟨(), [0, 2, 1]⟩]
+
+private theorem naeSameOrder_reject :
+    (Graph.RotationRecognition.recoverCSP naeSameOrder).isSome = false := by
+  decide +kernel
+
+private theorem naeOppositeOrder_accept :
+    (Graph.RotationRecognition.recoverCSP naeOppositeOrder).isSome = true := by
+  decide +kernel
+
+-- The three shared variables force opposite cyclic orders at the two constraint sites.
+-- The same assignment satisfies both inputs, so the rejection comes from ordered planarity.
+example : (incidenceGraph naeSameOrder).edges.toFinset =
+      (incidenceGraph naeOppositeOrder).edges.toFinset ∧
+    naeSameOrder ∈ CSPSAT naeArity naeSem ∧
+    naeSameOrder ∉ OrderedPolygonalCSPSAT naeArity naeSem ∧
+    naeOppositeOrder ∈ OrderedPolygonalCSPSAT naeArity naeSem := by
+  refine ⟨by decide, ⟨by decide, fun n => decide (n ≠ 2), by decide⟩, ?_, ?_⟩
+  · rw [OrderedPolygonalCSPSAT.mem_iff_recover]
+    exact fun h => Bool.false_ne_true (naeSameOrder_reject.symm.trans h.1)
+  · rw [OrderedPolygonalCSPSAT.mem_iff_recover]
+    exact ⟨naeOppositeOrder_accept, by decide, fun n => decide (n ≠ 2), by decide⟩
+
 -- NAE fails the ordinary Schaefer criterion. CROSS supplies a bad cyclic difference
 -- while preserving the common complement shared with NAE.
 private def naeCrossArity (crossSymbol : Bool) : ℕ := if crossSymbol then 4 else 3
