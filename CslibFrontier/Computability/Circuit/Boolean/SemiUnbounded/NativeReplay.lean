@@ -15874,10 +15874,339 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
       obtain ⟨hword, hwidth, hworkspace⟩ := reads tail readback ⟨hStart ▸ hb, hd, hs, hq⟩
       exact ⟨hword, hwidth, hworkspace⟩
 
+private abbrev layerSweepScratchEmbedding (m scratch : ℕ) : Fin (m + 1) ↪ Fin (m + 1 + scratch) :=
+  Fin.castLEEmb (Nat.le_add_right _ _)
+
+open MultiTapeTM in
+/-- The sweep uses the lower tapes. Any installer scratch tapes above it stay blank. -/
+private def padLayerSweepWorkspace {m : ℕ} {S : Type} (scratch : ℕ)
+    (cfg : AuxPDA.Cfg (m + 1) Bool Bool S input) :
+    AuxPDA.Cfg (m + 1 + scratch) Bool Bool S input :=
+  cfg.embedTapes (layerSweepScratchEmbedding m scratch) (fun _ _ => none) (fun _ => 0)
+
+private def layerSweepMarkerTape (m scratch : ℕ) : Fin (scratch + 1) → Fin (m + 1 + scratch) :=
+  Fin.lastCases (layerSweepScratchEmbedding m scratch (Fin.last m))
+    (fun j => ⟨m + 1 + j.val, Nat.add_lt_add_left j.isLt _⟩)
+
+/-- Place the writer's last tape on the persistent marker and its other tapes above
+the sweep's workspace. -/
+private def layerSweepMarkerEmbedding (m scratch : ℕ) : Fin (scratch + 1) ↪ Fin (m + 1 + scratch) :=
+  ⟨layerSweepMarkerTape m scratch, by
+    intro i j h
+    cases i using Fin.lastCases with
+    | last =>
+      cases j using Fin.lastCases with
+      | last => rfl
+      | cast j =>
+        have he := congrArg Fin.val h
+        simp only [layerSweepMarkerTape, Fin.lastCases_last, Fin.lastCases_castSucc] at he
+        change m = m + 1 + j.val at he
+        exact (Nat.ne_of_lt (Nat.lt_of_lt_of_le (Nat.lt_succ_self m)
+          (Nat.le_add_right (m + 1) j.val)) he).elim
+    | cast i =>
+      cases j using Fin.lastCases with
+      | last =>
+        have he := congrArg Fin.val h
+        simp only [layerSweepMarkerTape, Fin.lastCases_last, Fin.lastCases_castSucc] at he
+        change m + 1 + i.val = m at he
+        exact (Nat.ne_of_lt (Nat.lt_of_lt_of_le (Nat.lt_succ_self m)
+          (Nat.le_add_right (m + 1) i.val)) he.symm).elim
+      | cast j =>
+        have he := congrArg Fin.val h
+        simp only [layerSweepMarkerTape, Fin.lastCases_castSucc] at he
+        change m + 1 + i.val = m + 1 + j.val at he
+        exact congrArg Fin.castSucc (Fin.ext (Nat.add_left_cancel he))⟩
+
+open MultiTapeTM in
+private theorem layerSweepMarkerEmbedding_embed
+    {m scratch : ℕ} {S Q : Type} (cfg : AuxPDA.Cfg m Bool Bool S input)
+    (hInput : cfg.tapes.inputPos = 0) (state : Option Q) (word : List Bool) :
+    let e := layerSweepMarkerEmbedding m scratch
+    let before := padLayerSweepWorkspace scratch (appendLayerTallyTape cfg [])
+    let target := padLayerSweepWorkspace scratch (appendLayerTallyTape cfg word)
+    let writerCfg : AuxPDA.Cfg (scratch + 1) Bool Bool Q input :=
+      ⟨wordsCfgAt input 0 state (Function.update (fun _ => []) (Fin.last scratch) word)
+        cfg.tapes.output, cfg.stack⟩
+    writerCfg.embedTapes e before.tapes.workTapes before.tapes.workTapePos =
+      ⟨target.tapes.withState state, cfg.stack⟩ := by
+  intro e before target writerCfg
+  let pad := layerSweepScratchEmbedding m scratch
+  let lift := layerAppendEmbedding m
+  let prepared := appendLayerTallyTape cfg word
+  have hRead (j : Fin (m + 1)) : target.tapes.workTapes (pad j) = prepared.tapes.workTapes j :=
+    embed_workTapes_embed pad prepared.tapes _ _ _
+  have hPos (j : Fin (m + 1)) : target.tapes.workTapePos (pad j) = prepared.tapes.workTapePos j :=
+    embed_workTapePos_embed pad prepared.tapes _ _ _
+  have hLast : e (Fin.last scratch) = pad (Fin.last m) := by
+    change layerSweepMarkerTape m scratch (Fin.last scratch) = _
+    rw [layerSweepMarkerTape, Fin.lastCases_last]
+  have hCast (j : Fin scratch) : (e j.castSucc).val = m + 1 + j.val := by
+    change (layerSweepMarkerTape m scratch j.castSucc).val = _
+    rw [layerSweepMarkerTape, Fin.lastCases_castSucc]
+  have hUpper (j : Fin scratch) : e j.castSucc ∉ Set.range pad := by
+    rintro ⟨i, hi⟩
+    have hv := congrArg Fin.val hi
+    rw [hCast] at hv
+    change i.val = m + 1 + j.val at hv
+    have := i.isLt
+    omega
+  have hLower (i) (hi : i ∉ Set.range e) : ∃ j : Fin m, pad (lift j) = i := by
+    have hlt : i.val < m := by
+      by_contra! hge
+      by_cases he : i.val = m
+      · exact hi ⟨Fin.last scratch, hLast.trans (Fin.ext he.symm)⟩
+      · let j : Fin scratch := ⟨i.val - (m + 1), by have := i.isLt; omega⟩
+        have hj : i.val = m + 1 + j.val := by dsimp only [j]; omega
+        exact hi ⟨j.castSucc, Fin.ext ((hCast j).trans hj.symm)⟩
+    exact ⟨⟨i.val, hlt⟩, Fin.ext rfl⟩
+  let embedded := writerCfg.embedTapes e before.tapes.workTapes before.tapes.workTapePos
+  change embedded = _
+  refine AuxPDA.Cfg.ext (Cfg.ext rfl ?_ ?_ ?_ rfl) rfl
+  · change 0 = cfg.tapes.inputPos
+    exact hInput.symm
+  · funext i
+    by_cases hi : i ∈ Set.range e
+    · obtain ⟨j, rfl⟩ := hi
+      rw [show embedded.tapes.workTapes (e j) = writerCfg.tapes.workTapes j from
+        embed_workTapes_embed e _ _ _ _]
+      induction j using Fin.lastCases with
+      | last =>
+        rw [hLast]
+        change tapeOfList (Function.update (fun _ => []) (Fin.last scratch) word
+          (Fin.last scratch)) = target.tapes.workTapes (pad (Fin.last m))
+        rw [Function.update_self, hRead]
+        exact (appendLayerTallyTape_last cfg word).1.symm
+      | cast j =>
+        change tapeOfList (Function.update (fun _ => []) (Fin.last scratch) word j.castSucc) =
+          target.tapes.workTapes (e j.castSucc)
+        rw [Function.update_of_ne (Fin.castSucc_ne_last j)]
+        have hz := embed_workTapes_of_notMem_range pad prepared.tapes (fun _ _ => none)
+          (fun _ => 0) (hUpper j)
+        change target.tapes.workTapes (e j.castSucc) = _ at hz
+        simpa only [tapeOfList_nil] using hz.symm
+    · rw [show embedded.tapes.workTapes i = before.tapes.workTapes i from
+        embed_workTapes_of_notMem_range e _ _ _ hi]
+      obtain ⟨j, rfl⟩ := hLower i hi
+      have hb : before.tapes.workTapes (pad (lift j)) = cfg.tapes.workTapes j :=
+        (embed_workTapes_embed pad (appendLayerTallyTape cfg []).tapes _ _ _).trans
+          (embed_workTapes_embed lift cfg.tapes _ _ _)
+      exact hb.trans ((hRead (lift j)).trans (embed_workTapes_embed lift cfg.tapes _ _ _)).symm
+  · funext i
+    by_cases hi : i ∈ Set.range e
+    · obtain ⟨j, rfl⟩ := hi
+      rw [show embedded.tapes.workTapePos (e j) = 0 from embed_workTapePos_embed e _ _ _ _]
+      induction j using Fin.lastCases with
+      | last =>
+        rw [hLast]
+        change 0 = target.tapes.workTapePos (pad (Fin.last m))
+        rw [hPos]
+        exact (appendLayerTallyTape_last cfg word).2.symm
+      | cast j =>
+        exact (embed_workTapePos_of_notMem_range pad prepared.tapes (fun _ _ => none)
+          (fun _ => 0) (hUpper j)).symm
+    · rw [show embedded.tapes.workTapePos i = before.tapes.workTapePos i from
+        embed_workTapePos_of_notMem_range e _ _ _ hi]
+      rfl
+
+open MultiTapeTM in
+/-- Write the input-dependent word directly into the marker slot and clear the writer's
+scratch tapes. The existing sweep registers are preserved exactly. -/
+private theorem exists_layerSweepMarkerWriter {A : Type} {encA : A ↪ List Bool}
+    {marker : A → List Bool} (m : ℕ)
+    (hmarker : ComputableInSpace marker encA encBits (fun a => (encA a).length.log2)) :
+    ∃ (scratch : ℕ) (Q : Type)
+      (writer : CountingAuxPDA (m + 1 + scratch) Bool Bool Q)
+      (clock : ℕ → ℕ) (spaceFactor : ℕ),
+      Finite Q ∧ Cslib.PolynomiallyBounded clock ∧
+      (∀ {input : List Bool} (cfg : AuxPDA.Cfg (m + 1 + scratch) Bool Bool Q input),
+        (writer.actions cfg).length ≤ 1) ∧
+      ∀ (a : A) (S : Type) (cfg : AuxPDA.Cfg m Bool Bool S (encA a))
+        (radius : ℕ), cfg.tapes.inputPos = 0 →
+        (∀ i, |cfg.tapes.workTapePos i| ≤ (radius : ℤ)) →
+        let start := Sequential.start writer
+          (padLayerSweepWorkspace scratch (appendLayerTallyTape cfg []))
+        let done := padLayerSweepWorkspace scratch (appendLayerTallyTape cfg (marker a))
+        writer.HaltsWithin (clock (encA a).length) start ∧
+          (∃ trace, writer.runBranch start trace = some ⟨done.tapes.withState none, done.stack⟩) ∧
+          ∀ trace reached, writer.runBranch start trace = some reached →
+            ∀ i, |reached.tapes.workTapePos i| ≤
+              (max radius (spaceFactor * ((encA a).length.log2 + 1)) : ℕ) := by
+  obtain ⟨scratch, Q, raw, clock, spaceFactor, hFinite, hPoly, hDet, hRun⟩ :=
+    exists_logspaceWordWriter (Stack := Bool) hmarker
+  let e := layerSweepMarkerEmbedding m scratch
+  let writer := raw.extendTapes e
+  have hExtendDet {input : List Bool} (cfg : AuxPDA.Cfg (m + 1 + scratch) Bool Bool Q input) :
+      (writer.actions cfg).length ≤ 1 := by
+    have h := hDet (⟨viewCfg e cfg.tapes, cfg.stack⟩ : AuxPDA.Cfg (scratch + 1) Bool Bool Q input)
+    cases hs : cfg.tapes.state with
+    | none => simp [actions, hs]
+    | some q =>
+      have hv : (viewCfg e cfg.tapes).state = some q := hs
+      simp only [actions, hv] at h
+      simp only [writer, CountingAuxPDA.extendTapes, actions, hs, List.length_map]
+      exact h
+  refine ⟨scratch, Q, writer, clock, spaceFactor, hFinite, hPoly, hExtendDet, ?_⟩
+  intro a S cfg radius hin hheads start done
+  let before := padLayerSweepWorkspace scratch (appendLayerTallyTape cfg [])
+  let small : AuxPDA.Cfg (scratch + 1) Bool Bool Q (encA a) :=
+    ⟨wordsCfgAt (encA a) 0 (some raw.q₀) (fun _ => []) cfg.tapes.output, cfg.stack⟩
+  let finished : AuxPDA.Cfg (scratch + 1) Bool Bool Q (encA a) :=
+    ⟨wordsCfgAt (encA a) 0 none (Function.update (fun _ => []) (Fin.last scratch) (marker a))
+      cfg.tapes.output, cfg.stack⟩
+  have hBlank : Function.update (fun _ : Fin (scratch + 1) => ([] : List Bool))
+      (Fin.last scratch) [] = fun _ => [] :=
+    Function.update_eq_self _ _
+  have hEntry : small.embedTapes e before.tapes.workTapes before.tapes.workTapePos = start := by
+    have h := layerSweepMarkerEmbedding_embed (scratch := scratch) cfg hin (some raw.q₀) []
+    rw [hBlank] at h
+    exact h
+  have hDone : finished.embedTapes e before.tapes.workTapes before.tapes.workTapePos =
+      ⟨done.tapes.withState none, done.stack⟩ :=
+    layerSweepMarkerEmbedding_embed (scratch := scratch) cfg hin none (marker a)
+  obtain ⟨hClock, ⟨trace, hTrace⟩, hSpace⟩ := hRun a cfg.stack cfg.tapes.output
+  refine ⟨?_, ⟨trace, ?_⟩, ?_⟩
+  · rw [← hEntry]
+    exact hClock.embedTapes e before.tapes.workTapes before.tapes.workTapePos
+  · rw [← hEntry]
+    change (raw.extendTapes e).runBranch _ trace = _
+    rw [runBranch_embedTapes]
+    rw [show raw.runBranch small trace = some finished from hTrace, Option.map_some, hDone]
+  · intro trace reached hr i
+    rw [← hEntry] at hr
+    change (raw.extendTapes e).runBranch _ _ = _ at hr
+    rw [runBranch_embedTapes] at hr
+    obtain ⟨r, hR, rfl⟩ := Option.map_eq_some_iff.mp hr
+    by_cases hi : i ∈ Set.range e
+    · obtain ⟨j, rfl⟩ := hi
+      change |(embed e r.tapes _ _).workTapePos (e j)| ≤ _
+      rw [embed_workTapePos_embed]
+      exact (hSpace trace r hR j).trans (Int.ofNat_le.mpr (le_max_right _ _))
+    · change |(embed e r.tapes _ _).workTapePos i| ≤ _
+      rw [embed_workTapePos_of_notMem_range _ _ _ _ hi]
+      let pad := layerSweepScratchEmbedding m scratch
+      let base := appendLayerTallyTape cfg []
+      have hs : |before.tapes.workTapePos i| ≤ (radius : ℤ) := by
+        change |(embed pad base.tapes (fun _ _ => none) (fun _ => 0)).workTapePos i| ≤ _
+        by_cases hx : i ∈ Set.range pad
+        · obtain ⟨j, rfl⟩ := hx
+          rw [embed_workTapePos_embed]
+          exact appendLayerTallyTape_abs_workTapePos_le cfg [] hheads j
+        · rw [embed_workTapePos_of_notMem_range _ _ _ _ hx]
+          exact (abs_zero : |(0 : ℤ)| = 0) ▸ Int.natCast_nonneg _
+      exact hs.trans (Int.ofNat_le.mpr (le_max_left _ _))
+
+/-- Run the marker writer once, then enter the sweep on the same tapes. -/
+private noncomputable def nativeLayerSweepFirstCall
+    {m scratch : ℕ} {Init State : Type}
+    (writer : CountingAuxPDA (m + 1 + scratch) Bool Bool Init)
+    (sweep : CountingAuxPDA (m + 1) Bool Bool State) :=
+  writer.seq (sweep.extendTapes (layerSweepScratchEmbedding m scratch))
+
+open MultiTapeTM in
+/-- The first call has a fixed deterministic setup trace followed by exactly a trace
+of the reusable sweep. Both phases obey the same bound on work-head positions. -/
+private theorem nativeLayerSweepFirstCall_correct {m scratch : ℕ} {S Init State : Type}
+    (writer : CountingAuxPDA (m + 1 + scratch) Bool Bool Init)
+    (sweep : CountingAuxPDA (m + 1) Bool Bool State)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (marker : List Bool)
+    (writerClock sweepClock radius : ℕ)
+    (det : ∀ c : AuxPDA.Cfg (m + 1 + scratch) Bool Bool Init input,
+      (writer.actions c).length ≤ 1) :
+    let cold := padLayerSweepWorkspace scratch (appendLayerTallyTape cfg [])
+    let marked := appendLayerTallyTape cfg marker
+    let setup := Sequential.start writer cold
+    let ready := Sequential.start sweep marked
+    let loaded : AuxPDA.Cfg (m + 1 + scratch) Bool Bool Init input :=
+      ⟨(padLayerSweepWorkspace scratch marked).tapes.withState none, cfg.stack⟩
+    writer.HaltsWithin writerClock setup →
+    (∃ trace, writer.runBranch setup trace = some loaded) →
+    (∀ trace out, writer.runBranch setup trace = some out →
+      ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ)) →
+    sweep.HaltsWithin sweepClock ready →
+    (∀ trace out, sweep.runBranch ready trace = some out →
+      ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ)) →
+    let first := nativeLayerSweepFirstCall writer sweep
+    let entry := Sequential.start first cold
+    first.HaltsWithin (writerClock + sweepClock) entry ∧
+      (∀ trace out, first.runBranch entry trace = some out →
+        ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ)) ∧
+      ∃ setupTrace, ∀ trace out, out.Halted →
+        (first.runBranch entry trace = some out ↔
+          ∃ tail reached, trace = setupTrace ++ tail ∧
+            sweep.runBranch ready tail = some reached ∧ reached.Halted ∧
+            out = Sequential.right (padLayerSweepWorkspace scratch reached)) := by
+  intro cold marked setup ready loaded hWriter ⟨setupTrace, hSetup⟩ hWriterHeads hSweep hSweepHeads
+    first entry
+  let pad := layerSweepScratchEmbedding m scratch
+  let extended := sweep.extendTapes pad
+  let readyLarge := padLayerSweepWorkspace scratch ready
+  have hEntry : entry = Sequential.left extended setup := by
+    refine AuxPDA.Cfg.ext (Cfg.ext ?_ rfl rfl rfl rfl) rfl
+    change some first.q₀ = some (Sum.inl writer.q₀)
+    exact congrArg some (seq_q₀ writer extended)
+  have hLoaded : Sequential.start extended loaded = readyLarge := rfl
+  have hStop : loaded.Halted := rfl
+  have hFinish : ∀ trace out, writer.runBranch setup trace = some out → out.Halted →
+      out = loaded := by
+    intro trace out hr hh
+    have he := runBranch_unique_of_actions_length_le_one writer det hr hSetup hh hStop
+    rw [he, hSetup] at hr
+    exact Option.some.inj hr.symm
+  have hLargeClock : extended.HaltsWithin sweepClock readyLarge :=
+    hSweep.embedTapes pad (fun _ _ => none) (fun _ => 0)
+  have hRun (tail : List ℕ) :
+      extended.runBranch readyLarge tail = (sweep.runBranch ready tail).map
+        (padLayerSweepWorkspace scratch) :=
+    sweep.runBranch_embedTapes pad (fun _ _ => none) (fun _ => 0) ready tail
+  refine ⟨?_, ?_, setupTrace, ?_⟩
+  · rw [hEntry]
+    apply Sequential.haltsWithin_left writer extended hWriter
+    intro trace out hr hh
+    rw [hFinish trace out hr hh, hLoaded]
+    exact hLargeClock
+  · intro trace c hr
+    rw [hEntry] at hr
+    apply Sequential.runBranch_workTapePos writer extended setup
+      (fun pos => ∀ i, |pos i| ≤ (radius : ℤ)) hWriterHeads _ hr
+    intro before mid hb hh tail out ht
+    rw [hFinish before mid hb hh, hLoaded, hRun] at ht
+    obtain ⟨small, hs, rfl⟩ := Option.map_eq_some_iff.mp ht
+    intro i
+    change |(embed pad small.tapes _ _).workTapePos i| ≤ _
+    by_cases hi : i ∈ Set.range pad
+    · obtain ⟨j, rfl⟩ := hi
+      rw [embed_workTapePos_embed]
+      exact hSweepHeads tail small hs j
+    · rw [embed_workTapePos_of_notMem_range _ _ _ _ hi, abs_zero]
+      exact Int.natCast_nonneg _
+  · intro trace out hh
+    let final : AuxPDA.Cfg (m + 1 + scratch) Bool Bool State input :=
+      ⟨out.tapes.withState none, out.stack⟩
+    have hOut : Sequential.right (First := Init) final = out :=
+      AuxPDA.Cfg.ext (Cfg.ext hh.symm rfl rfl rfl rfl) rfl
+    constructor
+    · intro hr
+      rw [hEntry, ← hOut] at hr
+      obtain ⟨tail, he, ht⟩ :=
+        (Sequential.runBranch_eq_some_iff_after_deterministic_first writer extended det
+          hSetup hStop final rfl trace).mp hr
+      rw [hLoaded, hRun] at ht
+      obtain ⟨small, hs, ht⟩ := Option.map_eq_some_iff.mp ht
+      refine ⟨tail, small, he, hs, ?_, ?_⟩
+      · have fh : final.Halted := rfl
+        rw [← ht] at fh
+        exact fh
+      · exact hOut.symm.trans (congrArg (Sequential.right (First := Init)) ht.symm)
+    · rintro ⟨tail, reached, rfl, hr, _, rfl⟩
+      rw [hEntry]
+      apply Sequential.runBranch_append writer extended hSetup hStop
+      rw [hLoaded, hRun, hr, Option.map_some]
+
 open AuxPDA AuxPDACompiler MultiTapeTM in
 /-- A layer-weight query with a persistent marker tape. A passing run returns the
 encoded reply and leaves the scratch workspace ready to load another request. The
-single-branch guarantee requires isolation and the correct tally for the queried layer. -/
+first call writes the marker from the physical input. The single-branch guarantee
+requires isolation and the correct tally for the queried layer. -/
 private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List Bool}
     {k mStack mState : ℕ} {StackSym State : Type}
     (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
@@ -15891,23 +16220,28 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
     let bound (n : ℕ) := compiledLayerWeightBound (count n) depth
     ∃ (core capacity : ℕ) (layout : ReplayVisitLayout core) (Control : Type)
       (machine : CountingAuxPDA (core + 2 + 4 + capacity + 1 + 1) Bool Bool Control)
-      (clock : ℕ → ℕ) (spaceFactor wordFactor markerFactor : ℕ),
+      (clock : ℕ → ℕ) (spaceFactor wordFactor markerFactor scratch : ℕ) (Boot : Type)
+      (writer : CountingAuxPDA (core + 2 + 4 + capacity + 1 + 1 + scratch) Bool Bool Boot)
+      (writerClock : ℕ → ℕ) (writerFactor : ℕ),
       let m := core + 2 + 4 + capacity + 1
       let lift := layerAppendEmbedding m
       let status := layerSweepStatusTape layout capacity
       let reply := Fin.last (core + 2 + 4 + capacity)
       let marker (a : A) := layerSweepResetMarker markerFactor (n a)
       let width (a : A) := wordFactor * ((n a).log2 + 1)
-      Finite Control ∧ Cslib.PolynomiallyBounded clock ∧
-        ComputableInSpace marker encA encBits (fun a => (n a).log2) ∧
+      Finite Control ∧ Finite Boot ∧ Cslib.PolynomiallyBounded clock ∧
+        Cslib.PolynomiallyBounded writerClock ∧
         ∀ (a : A) (level : ℕ) (target : LayerGate (C a) level)
           (seed : Fin (Cslib.Code.JustesenFamily.codeLength (count (n a)) 0) → Bool)
           (expectedCount expectedTotal : ℕ) (incoming : Fin 6 → List Bool),
           expectedCount ≤ count (n a) → expectedTotal ≤ count (n a) * bound (n a) →
           let request : LayerSweepRequest :=
             ⟨count (n a), level, target.val.val, List.ofFn seed, expectedCount, expectedTotal⟩
-          let start := Sequential.start machine
-            (appendLayerTallyTape (layerSweepLoadEntry layout incoming) (marker a))
+          let base := layerSweepLoadEntry (input := encA a) (capacity := capacity) layout incoming
+          let start := Sequential.start machine (appendLayerTallyTape base (marker a))
+          let first := nativeLayerSweepFirstCall writer machine
+          let cold := Sequential.start first (padLayerSweepWorkspace scratch
+            (appendLayerTallyTape base []))
           let w := (C a).generatedGateWeight seed
           let reference := LayerTranscript.minimum (C a) level w
           let accepts (trace : List ℕ) (out : AuxPDA.Cfg (m + 1) Bool Bool Control (encA a)) :=
@@ -15917,6 +16251,15 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
           incoming 5 = encLayerSweepRequest request →
           (∀ slot, slot ≠ 5 → (incoming slot).length ≤ 3 * width a) →
           machine.HaltsWithin (clock (n a)) start ∧
+            (first.HaltsWithin (writerClock (n a) + clock (n a)) cold ∧
+              (∀ path : first.toAuxPDA.RunPath (encA a), path.head = cold →
+                path.space ≤ (m + 1 + scratch) * (2 * max spaceFactor writerFactor + 1) *
+                  ((n a).log2 + 1)) ∧
+              ∃ setupTrace, ∀ trace out, out.Halted →
+                (first.runBranch cold trace = some out ↔
+                  ∃ tail reached, trace = setupTrace ++ tail ∧
+                    machine.runBranch start tail = some reached ∧ reached.Halted ∧
+                    out = Sequential.right (padLayerSweepWorkspace scratch reached))) ∧
             (∀ path : machine.toAuxPDA.RunPath (encA a), path.head = start →
               path.space ≤ spaceFactor * ((n a).log2 + 1)) ∧
             (∀ trace out, accepts trace out →
@@ -15937,6 +16280,8 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
     hFinite, hClock, hMarker, hsweep⟩ :=
     exists_compiledNativeLayerScan (encA := encA) M eStack eState spaceWindow timeFactor timeDegree
   let m := core + 2 + 4 + capacity + 1
+  obtain ⟨scratch, Boot, writer, writerClock, writerFactor, hBootFinite, hBootPoly, hBootDet,
+    hBoot⟩ := exists_layerSweepMarkerWriter m hMarker
   let lift := layerAppendEmbedding m
   let status := layerSweepStatusTape layout capacity
   let reply := Fin.last (core + 2 + 4 + capacity)
@@ -15965,9 +16310,10 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
   have hCallFinite : Finite (layerMachineState call) :=
     inferInstanceAs (Finite (S ⊕ Option (Σ b, LayerContinuationState WorkWindowResetState b)))
   refine ⟨core, capacity, layout, layerMachineState call, call, clock, spaceFactor, wordFactor,
-    markerFactor, hCallFinite, hpoly, hMarker, ?_⟩
+    markerFactor, scratch, Boot, writer, writerClock, writerFactor, hCallFinite, hBootFinite,
+    hpoly, hBootPoly, ?_⟩
   intro a level target seed expectedCount expectedTotal incoming hCount hTotal
-    request start w reference accepts hRequest hIncoming
+    request base start first cold w reference accepts hRequest hIncoming
   let L := (n a).log2 + 1
   let marker := layerSweepResetMarker markerFactor (n a)
   let rawStart := Sequential.start sweep (layerSweepLoadEntry (input := encA a) layout incoming)
@@ -15997,7 +16343,45 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
   have hTime' : call.HaltsWithin (clock (n a)) start := by
     rw [hEntry]
     exact hCallTime
-  refine ⟨hTime', ?_, ?_, ?_⟩
+  have hSpaceFactor : radiusFactor ≤ spaceFactor := calc
+    _ ≤ 2 * radiusFactor + 1 := by omega
+    _ = 1 * (2 * radiusFactor + 1) := (Nat.one_mul _).symm
+    _ ≤ (m + 1) * (2 * radiusFactor + 1) := Nat.mul_le_mul_right _ (Nat.succ_pos m)
+  have hStartHeads (trace out) (hr : call.runBranch start trace = some out) (i) :
+      |out.tapes.workTapePos i| ≤ (spaceFactor * L : ℕ) :=
+    (hCallHeads trace out (hEntry ▸ hr) i).trans
+      (Int.ofNat_le.mpr (hRadius.trans (Nat.mul_le_mul_right L hSpaceFactor)))
+  have hBaseHeads (i : Fin m) : |base.tapes.workTapePos i| ≤ (spaceFactor * L : ℕ) := by
+    have h := hStartHeads [] start rfl (lift i)
+    have hp : start.tapes.workTapePos (lift i) = base.tapes.workTapePos i :=
+      embed_workTapePos_embed lift base.tapes (fun _ => tapeOfList marker) (fun _ => 0) i
+    rw [hp] at h
+    exact h
+  obtain ⟨hWriterTime, hWriterTrace, hWriterHeads⟩ :=
+    hBoot a Unit base (spaceFactor * L) rfl hBaseHeads
+  let radius := max spaceFactor writerFactor * L
+  have hRadiusMax : max (spaceFactor * L) (writerFactor * L) ≤ radius :=
+    max_le (Nat.mul_le_mul_right L (le_max_left _ _))
+      (Nat.mul_le_mul_right L (le_max_right _ _))
+  obtain ⟨hFirstTime, hFirstHeads, hFirstTraces⟩ :=
+    nativeLayerSweepFirstCall_correct writer call base marker (writerClock (n a)) (clock (n a))
+      radius hBootDet hWriterTime hWriterTrace
+      (fun trace out hr i => (hWriterHeads trace out hr i).trans (Int.ofNat_le.mpr hRadiusMax))
+      hTime' (fun trace out hr i => (hStartHeads trace out hr i).trans
+        (Int.ofNat_le.mpr (Nat.mul_le_mul_right L (le_max_left _ _))))
+  refine ⟨hTime', ⟨hFirstTime, ?_, hFirstTraces⟩, ?_, ?_, ?_⟩
+  · intro path hp
+    apply le_trans (b := (m + 1 + scratch) * (2 * radius + 1))
+    · apply first.space_le_of_runBranch_headRadius path (fun _ => 0) radius
+      intro trace out hr i
+      rw [hp] at hr
+      simpa only [sub_zero] using hFirstHeads trace out hr i
+    · change (m + 1 + scratch) * (2 * (max spaceFactor writerFactor * L) + 1) ≤
+        (m + 1 + scratch) * (2 * max spaceFactor writerFactor + 1) * L
+      rw [Nat.mul_assoc]
+      apply Nat.mul_le_mul_left
+      simp only [Nat.add_mul, Nat.mul_assoc, Nat.one_mul]
+      omega
   · intro path hp
     apply le_trans (b := (m + 1) * (2 * (radiusFactor * L) + 1))
     · apply call.space_le_of_runBranch_headRadius path (fun _ => 0) (radiusFactor * L)
