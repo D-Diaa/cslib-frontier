@@ -569,6 +569,24 @@ def _root_.Turing.AuxPDA.Cfg.embedTapes (cfg : AuxPDA.Cfg k Alphabet StackSym Co
     AuxPDA.Cfg m Alphabet StackSym Control word :=
   ⟨embed e cfg.tapes extraTapes extraPos, cfg.stack⟩
 
+/-- Project selected work tapes, retaining the state, input cursor, output and stack. -/
+def _root_.Turing.AuxPDA.Cfg.viewTapes (cfg : AuxPDA.Cfg m Alphabet StackSym Control word)
+    (e : Fin k ↪ Fin m) : AuxPDA.Cfg k Alphabet StackSym Control word :=
+  ⟨viewCfg e cfg.tapes, cfg.stack⟩
+
+/-- Projecting an embedded auxiliary configuration recovers the original configuration. -/
+theorem _root_.Turing.AuxPDA.Cfg.viewTapes_embedTapes
+    (cfg : AuxPDA.Cfg k Alphabet StackSym Control word) (e : Fin k ↪ Fin m)
+    (cells : Fin m → ℤ → Option Alphabet) (heads : Fin m → ℤ) :
+    (cfg.embedTapes e cells heads).viewTapes e = cfg :=
+  AuxPDA.Cfg.ext (viewCfg_embed e cfg.tapes cells heads) rfl
+
+/-- Re-embedding a view with the ambient storage recovers the full configuration. -/
+theorem _root_.Turing.AuxPDA.Cfg.embedTapes_viewTapes
+    (cfg : AuxPDA.Cfg m Alphabet StackSym Control word) (e : Fin k ↪ Fin m) :
+    (cfg.viewTapes e).embedTapes e cfg.tapes.workTapes cfg.tapes.workTapePos = cfg :=
+  AuxPDA.Cfg.ext (embed_viewCfg e cfg.tapes) rfl
+
 /-- Reindex the work-tape action and retain the stack operation. -/
 def _root_.Turing.AuxPDA.Action.extendTapes (act : AuxPDA.Action k Alphabet StackSym Control)
     (e : Fin k ↪ Fin m) : AuxPDA.Action m Alphabet StackSym Control :=
@@ -637,6 +655,39 @@ theorem HaltsWithin.embedTapes {M : CountingAuxPDA k Alphabet StackSym Control}
     (fun c _ => actions_embedTapes M e extraTapes extraPos c)
     (extendTapeAction_apply? e extraTapes extraPos) h
     (fun _ _ _ hh => .halt hh)
+
+/-- An embedded phase replays on the selected view and keeps the unselected tapes. -/
+theorem runBranch_extendTapes_view
+    (M : CountingAuxPDA k Alphabet StackSym Control) (e : Fin k ↪ Fin m)
+    (cfg : AuxPDA.Cfg m Alphabet StackSym Control word) (indices : List ℕ) :
+    (M.extendTapes e).runBranch cfg indices =
+      (M.runBranch (cfg.viewTapes e) indices).map
+        (fun out => out.embedTapes e cfg.tapes.workTapes cfg.tapes.workTapePos) := by
+  calc
+    _ = (M.extendTapes e).runBranch
+        ((cfg.viewTapes e).embedTapes e cfg.tapes.workTapes cfg.tapes.workTapePos) indices :=
+      congrArg (fun c => (M.extendTapes e).runBranch c indices) (cfg.embedTapes_viewTapes e).symm
+    _ = _ := runBranch_embedTapes M e _ _ _ _
+
+/-- Selecting work tapes leaves the number and order of offered actions unchanged. -/
+theorem actions_extendTapes_view
+    (M : CountingAuxPDA k Alphabet StackSym Control) (e : Fin k ↪ Fin m)
+    (cfg : AuxPDA.Cfg m Alphabet StackSym Control word) :
+    (M.extendTapes e).actions cfg =
+      (M.actions (cfg.viewTapes e)).map (AuxPDA.Action.extendTapes · e) := by
+  calc
+    _ = (M.extendTapes e).actions
+        ((cfg.viewTapes e).embedTapes e cfg.tapes.workTapes cfg.tapes.workTapePos) :=
+      congrArg (M.extendTapes e).actions (cfg.embedTapes_viewTapes e).symm
+    _ = _ := actions_embedTapes M e _ _ _
+
+/-- A phase satisfies its clock on ambient tapes if it satisfies it on the selected view. -/
+theorem HaltsWithin.extendTapes_view
+    {M : CountingAuxPDA k Alphabet StackSym Control} {e : Fin k ↪ Fin m}
+    {cfg : AuxPDA.Cfg m Alphabet StackSym Control word} {fuel : ℕ}
+    (h : M.HaltsWithin fuel (cfg.viewTapes e)) :
+    (M.extendTapes e).HaltsWithin fuel cfg :=
+  (cfg.embedTapes_viewTapes e) ▸ h.embedTapes e cfg.tapes.workTapes cfg.tapes.workTapePos
 
 /-- An all-path space bound in the source gives a fixed interval for each embedded head.
 The centres and the unused tapes may contain arbitrary caller data. -/

@@ -25835,6 +25835,612 @@ private theorem inspectAndDispatchLayerExit_spec
     exact ⟨after, hAfter⟩
 
 
+/-- The controller, two independent packed-query banks, the live flag and the layer marker. -/
+private abbrev layerExitTapeCount (m a b : ℕ) := m + (a + 1 + 1) + (b + 1 + 1) + 2
+
+private def layerExitAdvancePad (m a b : ℕ) :
+    Fin (m + (a + 1 + 1)) ↪ Fin (layerExitTapeCount m a b) :=
+  Fin.castLEEmb (by unfold layerExitTapeCount; omega)
+
+private def layerExitVerdictPad (m a b : ℕ) :
+    Fin (m + (b + 1 + 1)) ↪ Fin (layerExitTapeCount m a b) :=
+  ⟨fun i => ⟨if i.val < m then i.val else i.val + (a + 1 + 1), by
+    unfold layerExitTapeCount
+    have hi := i.isLt
+    split <;> omega⟩, by
+      intro i j h
+      apply Fin.ext
+      have he := congrArg Fin.val h
+      change (if i.val < m then i.val else i.val + (a + 1 + 1)) =
+        (if j.val < m then j.val else j.val + (a + 1 + 1)) at he
+      split_ifs at he <;> omega⟩
+
+private def layerExitFlag (m a b : ℕ) : Fin (layerExitTapeCount m a b) :=
+  ⟨m + (a + 1 + 1) + (b + 1 + 1), by unfold layerExitTapeCount; omega⟩
+
+private def layerExitMarker (m a b : ℕ) : Fin (layerExitTapeCount m a b) :=
+  ⟨m + (a + 1 + 1) + (b + 1 + 1) + 1, by unfold layerExitTapeCount; omega⟩
+
+private theorem layerExitVerdictPad_base (m a b : ℕ) (i : Fin m) :
+    layerExitVerdictPad m a b (layerAdvancePad m b i) =
+      layerExitAdvancePad m a b (layerAdvancePad m a i) := by
+  apply Fin.ext
+  change (if i.val < m then i.val else i.val + (a + 1 + 1)) = i.val
+  exact ite_eq_left i.isLt
+
+private theorem layerExitVerdictPad_query_outside (m a b : ℕ) (i : Fin (b + 1 + 1)) :
+    layerExitVerdictPad m a b (layerAdvanceQuery m b i) ∉ Set.range (layerExitAdvancePad m a b) :=
+  by
+    rintro ⟨j, h⟩
+    have hj := j.isLt
+    have he := congrArg Fin.val h
+    change j.val = (if m + i.val < m then m + i.val else m + i.val + (a + 1 + 1)) at he
+    rw [ite_eq_right (by omega)] at he
+    omega
+
+private def padLayerExit {m : ℕ} {S : Type} (a b : ℕ)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (flag : List Bool) (marks visited : ℕ) :
+    AuxPDA.Cfg (layerExitTapeCount m a b) Bool Bool S input :=
+  (padLayerAdvance a cfg).embedTapes (layerExitAdvancePad m a b)
+    (fun i => if i = layerExitFlag m a b then tapeOfList flag
+      else if i = layerExitMarker m a b then tapeOfList (List.replicate marks true)
+      else fun _ => none)
+    (fun i => if i = layerExitMarker m a b then (visited : ℤ) else
+      if i = layerExitVerdictPad m a b (layerAdvanceQuery m b (Fin.last (b + 1))) then 1 else 0)
+
+private theorem viewCfg_padLayerExit_advance {m : ℕ} {S : Type}
+    (a b : ℕ) (cfg : AuxPDA.Cfg m Bool Bool S input) (flag : List Bool) (marks visited : ℕ) :
+    viewCfg (layerExitAdvancePad m a b) (padLayerExit a b cfg flag marks visited).tapes =
+      (padLayerAdvance a cfg).tapes :=
+  viewCfg_embed _ _ _ _
+
+private theorem viewCfg_padLayerExit_verdict {m : ℕ} {S : Type}
+    (a b : ℕ) (cfg : AuxPDA.Cfg m Bool Bool S input) (flag : List Bool) (marks visited : ℕ) :
+    viewCfg (layerExitVerdictPad m a b) (padLayerExit a b cfg flag marks visited).tapes =
+      (padLayerAdvance b cfg).tapes := by
+  let adv := layerExitAdvancePad m a b
+  let vote := layerExitVerdictPad m a b
+  let left := padLayerAdvance a cfg
+  let right := padLayerAdvance b cfg
+  let large := padLayerExit a b cfg flag marks visited
+  let outerCells (i : Fin (layerExitTapeCount m a b)) :=
+    if i = layerExitFlag m a b then tapeOfList flag
+    else if i = layerExitMarker m a b then tapeOfList (List.replicate marks true)
+    else fun _ => none
+  let outerHeads (i : Fin (layerExitTapeCount m a b)) : ℤ :=
+    if i = layerExitMarker m a b then (visited : ℤ) else
+      if i = vote (layerAdvanceQuery m b (Fin.last (b + 1))) then 1 else 0
+  have hRight (j : Fin (b + 1 + 1)) :
+      layerAdvanceQuery m b j ∉ Set.range (layerAdvancePad m b) := by
+    rintro ⟨i, h⟩
+    exact layerAdvancePad_notMem m b i ⟨j, h.symm⟩
+  have hOff (j : Fin (b + 1 + 1)) :
+      vote (layerAdvanceQuery m b j) ≠ layerExitFlag m a b ∧
+      vote (layerAdvanceQuery m b j) ≠ layerExitMarker m a b := by
+    have hj := j.isLt
+    have hVal : (vote (layerAdvanceQuery m b j)).val = m + j.val + (a + 1 + 1) := by
+      change (if m + j.val < m then m + j.val else m + j.val + (a + 1 + 1)) = _
+      exact ite_eq_right (by omega)
+    constructor <;> intro h
+    · have he := congrArg Fin.val h
+      change _ = m + (a + 1 + 1) + (b + 1 + 1) at he
+      omega
+    · have he := congrArg Fin.val h
+      change _ = m + (a + 1 + 1) + (b + 1 + 1) + 1 at he
+      omega
+  have hw (i : Fin (m + (b + 1 + 1))) :
+      large.tapes.workTapes (vote i) = right.tapes.workTapes i := by
+    refine Fin.addCases (fun j => ?_) (fun j => ?_) i
+    · change large.tapes.workTapes (vote (layerAdvancePad m b j)) =
+        right.tapes.workTapes (layerAdvancePad m b j)
+      rw [layerExitVerdictPad_base]
+      exact (embed_workTapes_embed adv left.tapes _ _ (layerAdvancePad m a j)).trans
+        ((embed_workTapes_embed (layerAdvancePad m a) cfg.tapes _ _ j).trans
+          (embed_workTapes_embed (layerAdvancePad m b) cfg.tapes _ _ j).symm)
+    · change large.tapes.workTapes (vote (layerAdvanceQuery m b j)) =
+        right.tapes.workTapes (layerAdvanceQuery m b j)
+      have hL := embed_workTapes_of_notMem_range adv left.tapes outerCells outerHeads
+        (layerExitVerdictPad_query_outside m a b j)
+      have hR : right.tapes.workTapes (layerAdvanceQuery m b j) = fun _ => none :=
+        embed_workTapes_of_notMem_range (layerAdvancePad m b) cfg.tapes _ _ (hRight j)
+      rw [hR]
+      refine hL.trans ?_
+      let atQuery := vote (layerAdvanceQuery m b j)
+      change (if atQuery = layerExitFlag m a b then tapeOfList flag
+        else if atQuery = layerExitMarker m a b then tapeOfList (List.replicate marks true)
+        else fun _ => none) = _
+      have hFlag : atQuery ≠ layerExitFlag m a b := (hOff j).1
+      have hMarker : atQuery ≠ layerExitMarker m a b := (hOff j).2
+      rw [ite_eq_right hFlag, ite_eq_right hMarker]
+  have hp (i : Fin (m + (b + 1 + 1))) :
+      large.tapes.workTapePos (vote i) = right.tapes.workTapePos i := by
+    refine Fin.addCases (fun j => ?_) (fun j => ?_) i
+    · change large.tapes.workTapePos (vote (layerAdvancePad m b j)) =
+        right.tapes.workTapePos (layerAdvancePad m b j)
+      rw [layerExitVerdictPad_base]
+      exact (embed_workTapePos_embed adv left.tapes _ _ (layerAdvancePad m a j)).trans
+        ((embed_workTapePos_embed (layerAdvancePad m a) cfg.tapes _ _ j).trans
+          (embed_workTapePos_embed (layerAdvancePad m b) cfg.tapes _ _ j).symm)
+    · change large.tapes.workTapePos (vote (layerAdvanceQuery m b j)) =
+        right.tapes.workTapePos (layerAdvanceQuery m b j)
+      have hL := embed_workTapePos_of_notMem_range adv left.tapes outerCells outerHeads
+        (layerExitVerdictPad_query_outside m a b j)
+      have hR : right.tapes.workTapePos (layerAdvanceQuery m b j) =
+          if layerAdvanceQuery m b j = layerAdvanceQuery m b (Fin.last (b + 1))
+            then 1 else 0 :=
+        embed_workTapePos_of_notMem_range (layerAdvancePad m b) cfg.tapes _ _ (hRight j)
+      rw [hR]
+      refine hL.trans ?_
+      let atQuery := vote (layerAdvanceQuery m b j)
+      change (if atQuery = layerExitMarker m a b then (visited : ℤ) else
+        if vote (layerAdvanceQuery m b j) = vote (layerAdvanceQuery m b (Fin.last (b + 1)))
+          then 1 else 0) = _
+      have hMarker : atQuery ≠ layerExitMarker m a b := (hOff j).2
+      rw [ite_eq_right hMarker]
+      by_cases h : layerAdvanceQuery m b j = layerAdvanceQuery m b (Fin.last (b + 1))
+      · rw [ite_eq_left (congrArg vote h), ite_eq_left h]
+      · rw [ite_eq_right (vote.injective.ne h), ite_eq_right h]
+  exact Cfg.ext rfl rfl (funext hw) (funext hp) rfl
+
+private theorem layerExitFlag_outside (m a b : ℕ) :
+    layerExitFlag m a b ∉ Set.range (layerExitAdvancePad m a b) := by
+  rintro ⟨i, h⟩
+  have hi := i.isLt
+  have he := congrArg Fin.val h
+  change i.val = m + (a + 1 + 1) + (b + 1 + 1) at he
+  omega
+
+private theorem layerExitMarker_outside (m a b : ℕ) :
+    layerExitMarker m a b ∉ Set.range (layerExitAdvancePad m a b) := by
+  rintro ⟨i, h⟩
+  have hi := i.isLt
+  have he := congrArg Fin.val h
+  change i.val = m + (a + 1 + 1) + (b + 1 + 1) + 1 at he
+  omega
+
+private theorem layerExitFlag_ne_marker (m a b : ℕ) :
+    layerExitFlag m a b ≠ layerExitMarker m a b := by
+  intro h
+  have he := congrArg Fin.val h
+  change m + (a + 1 + 1) + (b + 1 + 1) =
+    m + (a + 1 + 1) + (b + 1 + 1) + 1 at he
+  omega
+
+private theorem padLayerExit_flag {m : ℕ} {S : Type} (a b : ℕ)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (word : List Bool) (marks visited : ℕ) :
+    let padded := padLayerExit a b cfg word marks visited
+    let flag := layerExitFlag m a b
+    padded.tapes.workTapes flag = tapeOfList word ∧ padded.tapes.workTapePos flag = 0 := by
+  intro padded flag
+  let adv := layerExitAdvancePad m a b
+  let vote := layerExitVerdictPad m a b
+  let left := padLayerAdvance a cfg
+  let head := vote (layerAdvanceQuery m b (Fin.last (b + 1)))
+  have hHead : flag ≠ head := by
+    intro h
+    have he := congrArg Fin.val h
+    change m + (a + 1 + 1) + (b + 1 + 1) =
+      (if m + (b + 1) < m then m + (b + 1) else m + (b + 1) + (a + 1 + 1)) at he
+    rw [ite_eq_right (by omega)] at he
+    omega
+  have hOff := layerExitFlag_outside m a b
+  refine ⟨?_, ?_⟩
+  · have h : padded.tapes.workTapes flag =
+        (if flag = layerExitFlag m a b then tapeOfList word
+          else if flag = layerExitMarker m a b then tapeOfList (List.replicate marks true)
+          else fun _ => none) := embed_workTapes_of_notMem_range adv left.tapes _ _ hOff
+    exact h.trans (ite_eq_left rfl)
+  · have h : padded.tapes.workTapePos flag =
+        (if flag = layerExitMarker m a b then (visited : ℤ) else if flag = head then 1 else 0) :=
+      embed_workTapePos_of_notMem_range adv left.tapes _ _ hOff
+    rw [h, ite_eq_right (layerExitFlag_ne_marker m a b), ite_eq_right hHead]
+
+private theorem padLayerExit_marker {m : ℕ} {S : Type} (a b : ℕ)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (word : List Bool) (marks visited : ℕ) :
+    let padded := padLayerExit a b cfg word marks visited
+    let marker := layerExitMarker m a b
+    padded.tapes.workTapes marker = tapeOfList (List.replicate marks true) ∧
+      padded.tapes.workTapePos marker = (visited : ℤ) := by
+  intro padded marker
+  let adv := layerExitAdvancePad m a b
+  let vote := layerExitVerdictPad m a b
+  let left := padLayerAdvance a cfg
+  let head := vote (layerAdvanceQuery m b (Fin.last (b + 1)))
+  have hOff := layerExitMarker_outside m a b
+  refine ⟨?_, ?_⟩
+  · have h : padded.tapes.workTapes marker =
+        (if marker = layerExitFlag m a b then tapeOfList word
+          else if marker = layerExitMarker m a b then tapeOfList (List.replicate marks true)
+          else fun _ => none) := embed_workTapes_of_notMem_range adv left.tapes _ _ hOff
+    rw [h, ite_eq_right (layerExitFlag_ne_marker m a b).symm, ite_eq_left rfl]
+  · have h : padded.tapes.workTapePos marker =
+        (if marker = layerExitMarker m a b then (visited : ℤ)
+          else if marker = head then 1 else 0) :=
+      embed_workTapePos_of_notMem_range adv left.tapes _ _ hOff
+    exact h.trans (ite_eq_left rfl)
+
+private theorem padLayerExit_replaceFlag {m : ℕ} {S : Type} (a b : ℕ)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (old word : List Bool) (marks visited : ℕ) :
+    let before := padLayerExit a b cfg old marks visited
+    let flag := layerExitFlag m a b
+    let cells := Function.update before.tapes.workTapes flag (tapeOfList word)
+    { before with tapes := { before.tapes with workTapes := cells } } =
+      padLayerExit a b cfg word marks visited := by
+  intro before flag cells
+  let after := padLayerExit a b cfg word marks visited
+  let adv := layerExitAdvancePad m a b
+  let left := padLayerAdvance a cfg
+  let extras (value : List Bool) (i : Fin (layerExitTapeCount m a b)) :=
+    if i = flag then tapeOfList value
+    else if i = layerExitMarker m a b then tapeOfList (List.replicate marks true)
+    else fun _ => none
+  let heads (i : Fin (layerExitTapeCount m a b)) : ℤ :=
+    if i = layerExitMarker m a b then (visited : ℤ) else
+      if i = layerExitVerdictPad m a b (layerAdvanceQuery m b (Fin.last (b + 1))) then 1 else 0
+  refine AuxPDA.Cfg.ext (Cfg.ext rfl rfl (funext fun i => ?_) rfl rfl) rfl
+  change Function.update before.tapes.workTapes flag (tapeOfList word) i = after.tapes.workTapes i
+  by_cases hFlag : i = flag
+  · subst i
+    rw [Function.update_self]
+    exact (padLayerExit_flag a b cfg word marks visited).1.symm
+  · rw [Function.update_of_ne hFlag]
+    by_cases h : i ∈ Set.range adv
+    · obtain ⟨j, rfl⟩ := h
+      exact (embed_workTapes_embed adv left.tapes (extras old) heads j).trans
+        (embed_workTapes_embed adv left.tapes (extras word) heads j).symm
+    · have hEq : extras old i = extras word i := by
+        change (if i = flag then tapeOfList old else _) = (if i = flag then tapeOfList word else _)
+        rw [ite_eq_right hFlag, ite_eq_right hFlag]
+      exact (embed_workTapes_of_notMem_range adv left.tapes (extras old) heads h).trans
+        (hEq.trans (embed_workTapes_of_notMem_range adv left.tapes (extras word) heads h).symm)
+
+private theorem padLayerExit_moveMarker {m : ℕ} {S : Type} (a b : ℕ)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (word : List Bool) (marks visited : ℕ) :
+    let before := padLayerExit a b cfg word marks visited
+    let marker := layerExitMarker m a b
+    let heads : Fin (layerExitTapeCount m a b) → ℤ :=
+      fun i => before.tapes.workTapePos i + (if i = marker then 1 else 0)
+    { before with tapes := { before.tapes with workTapePos := heads } } =
+      padLayerExit a b cfg word marks (visited + 1) := by
+  intro before marker heads
+  let after := padLayerExit a b cfg word marks (visited + 1)
+  let adv := layerExitAdvancePad m a b
+  let left := padLayerAdvance a cfg
+  let extras (i : Fin (layerExitTapeCount m a b)) :=
+    if i = layerExitFlag m a b then tapeOfList word
+    else if i = marker then tapeOfList (List.replicate marks true)
+    else fun _ => none
+  let positions (level : ℕ) (i : Fin (layerExitTapeCount m a b)) : ℤ :=
+    if i = marker then (level : ℤ) else
+      if i = layerExitVerdictPad m a b (layerAdvanceQuery m b (Fin.last (b + 1))) then 1 else 0
+  refine AuxPDA.Cfg.ext (Cfg.ext rfl rfl rfl (funext fun i => ?_) rfl) rfl
+  change before.tapes.workTapePos i + (if i = marker then 1 else 0) = after.tapes.workTapePos i
+  by_cases hMarker : i = marker
+  · subst i
+    rw [ite_eq_left rfl, (padLayerExit_marker a b cfg word marks visited).2,
+      (padLayerExit_marker a b cfg word marks (visited + 1)).2, Nat.cast_succ]
+  · rw [ite_eq_right hMarker, add_zero]
+    by_cases h : i ∈ Set.range adv
+    · obtain ⟨j, rfl⟩ := h
+      exact (embed_workTapePos_embed adv left.tapes extras (positions visited) j).trans
+        (embed_workTapePos_embed adv left.tapes extras (positions (visited + 1)) j).symm
+    · have hEq : positions visited i = positions (visited + 1) i := by
+        change (if i = marker then (visited : ℤ) else _) =
+          (if i = marker then ((visited + 1 : ℕ) : ℤ) else _)
+        rw [ite_eq_right hMarker, ite_eq_right hMarker]
+      have hAfter := embed_workTapePos_of_notMem_range adv left.tapes extras
+        (positions (visited + 1)) h
+      exact (embed_workTapePos_of_notMem_range adv left.tapes extras (positions visited) h).trans
+        (hEq.trans hAfter.symm)
+
+/-- Changing the advance query's view preserves the verdict bank, flag and layer marker. -/
+private theorem padLayerExit_embedAdvance {m : ℕ} {S T : Type} (a b : ℕ)
+    (old : AuxPDA.Cfg m Bool Bool S input) (next : AuxPDA.Cfg m Bool Bool T input)
+    (word : List Bool) (marks visited : ℕ) :
+    let before := padLayerExit a b old word marks visited
+    (padLayerAdvance a next).embedTapes (layerExitAdvancePad m a b)
+      before.tapes.workTapes before.tapes.workTapePos =
+        padLayerExit a b next word marks visited := by
+  intro before
+  let adv := layerExitAdvancePad m a b
+  let cells (i : Fin (layerExitTapeCount m a b)) :=
+    if i = layerExitFlag m a b then tapeOfList word
+    else if i = layerExitMarker m a b then tapeOfList (List.replicate marks true)
+    else fun _ => none
+  let heads (i : Fin (layerExitTapeCount m a b)) : ℤ :=
+    if i = layerExitMarker m a b then (visited : ℤ) else
+      if i = layerExitVerdictPad m a b (layerAdvanceQuery m b (Fin.last (b + 1))) then 1 else 0
+  let left := (padLayerAdvance a next).tapes
+  let start := (padLayerAdvance a old).tapes
+  refine AuxPDA.Cfg.ext (Cfg.ext rfl rfl (funext fun i => ?_) (funext fun i => ?_) rfl) rfl
+  · change (embed adv left before.tapes.workTapes before.tapes.workTapePos).workTapes i =
+      (embed adv left cells heads).workTapes i
+    by_cases h : i ∈ Set.range adv
+    · obtain ⟨j, rfl⟩ := h
+      exact (embed_workTapes_embed adv left _ _ j).trans
+        (embed_workTapes_embed adv left cells heads j).symm
+    · exact (embed_workTapes_of_notMem_range adv left _ _ h).trans
+        ((embed_workTapes_of_notMem_range adv start cells heads h).trans
+          (embed_workTapes_of_notMem_range adv left cells heads h).symm)
+  · change (embed adv left before.tapes.workTapes before.tapes.workTapePos).workTapePos i =
+      (embed adv left cells heads).workTapePos i
+    by_cases h : i ∈ Set.range adv
+    · obtain ⟨j, rfl⟩ := h
+      exact (embed_workTapePos_embed adv left _ _ j).trans
+        (embed_workTapePos_embed adv left cells heads j).symm
+    · exact (embed_workTapePos_of_notMem_range adv left _ _ h).trans
+        ((embed_workTapePos_of_notMem_range adv start cells heads h).trans
+          (embed_workTapePos_of_notMem_range adv left cells heads h).symm)
+
+/-- Apply fixed work-head moves and optionally emit a bit, then halt. -/
+private noncomputable def layerBoundaryAction {m : ℕ}
+    (moves : Fin m → SignType) (bit : Option Bool) : MultiTapeTM m Bool Unit :=
+  ofTr () fun _ _ _ => ⟨0, (fun i => (none, moves i)), bit, none⟩
+
+private theorem runsBetween_layerBoundaryAction {m : ℕ}
+    (moves : Fin m → SignType) (bit : Option Bool) (cfg : Cfg m Bool Unit input) :
+    let out := { cfg with
+      workTapePos := fun i => cfg.workTapePos i + (moves i : ℤ)
+      output := cfg.output ++ bit.toList }
+    RunsBetween (layerBoundaryAction moves bit) cfg out 1 (m * 2) := by
+  intro out
+  apply RunsBetween.of_runFrom
+  rw [runFrom_one, step_of_state rfl]
+  simp only [layerBoundaryAction, tr_ofTr]
+  refine Cfg.ext rfl ?_ (funext fun _ => rfl) rfl rfl
+  simp [Action.apply_inputPos, Cfg.withState, out]
+
+private theorem rejectBit_prevents_acceptance (out : List Bool) : out ++ [false] ≠ [true] := by
+  intro h
+  have he := congrArg List.getLast? h
+  simp at he
+
+
+private noncomputable def layerExitBoundary {m : ℕ} (moves : Fin m → SignType)
+    (output : Option Bool) :=
+  let tm := layerBoundaryAction moves output
+  ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic tm)
+
+private def layerExitBasePad (m a b : ℕ) : Fin m ↪ Fin (layerExitTapeCount m a b) :=
+  (layerAdvancePad m a).trans (layerExitAdvancePad m a b)
+
+private def LayerExitPhaseState (Advance Verdict : Type) : LayerExitRoute → Type
+  | .reject => Unit
+  | .tie => Unit
+  | .next => Advance ⊕ Unit
+  | .verdict => Verdict ⊕ Unit
+
+/-- A rejected replay terminates with a false bit. A tagged tie stops the current seed attempt.
+A successful nonfinal scan restarts the controller and advances the marker. A final scan
+publishes the verdict and moves the live flag's head past its tag. -/
+private noncomputable def nativeLayerExitPhase {m a b : ℕ} {Advance Verdict : Type}
+    (advance : CountingAuxPDA (m + (a + 1 + 1)) Bool Bool Advance)
+    (verdict : CountingAuxPDA (m + (b + 1 + 1)) Bool Bool Verdict) :
+    ∀ route, CountingAuxPDA (layerExitTapeCount m a b) Bool Bool
+      (LayerExitPhaseState Advance Verdict route)
+  | .reject => layerExitBoundary (fun _ => 0) (some false)
+  | .tie => layerExitBoundary (fun _ => 0) none
+  | .next => (advance.extendTapes (layerExitAdvancePad m a b)).seq
+      (layerExitBoundary (fun i => if i = layerExitMarker m a b then 1 else 0) none)
+  | .verdict => (verdict.extendTapes (layerExitVerdictPad m a b)).seq
+      (layerExitBoundary (fun i => if i = layerExitFlag m a b then 1 else 0) none)
+
+/-- Clear the live flag, scan one layer, then select the continuation from the observed
+tally and remaining marker. Only a successful nonfinal scan restores a true live flag. -/
+private noncomputable def nativeLayerRound {m a b : ℕ} {Scan Advance Verdict : Type}
+    (scan : CountingAuxPDA m Bool Bool Scan)
+    (advance : CountingAuxPDA (m + (a + 1 + 1)) Bool Bool Advance)
+    (verdict : CountingAuxPDA (m + (b + 1 + 1)) Bool Bool Verdict) (tally : Fin m) :=
+  let pad := layerExitBasePad m a b
+  let flag := layerExitFlag m a b
+  let marker := layerExitMarker m a b
+  let follow := inspectAndDispatchLayerExit (nativeLayerExitPhase advance verdict)
+    (pad tally) flag marker
+  (clearLayerControllerTallyAux flag).seq ((scan.extendTapes pad).seq follow)
+
+private instance instFintypeLayerExitRoute : Fintype LayerExitRoute :=
+  ⟨{.reject, .tie, .next, .verdict}, fun route => by cases route <;> simp⟩
+
+private theorem nativeLayerRound_finite {m a b : ℕ} {Scan Advance Verdict : Type}
+    [Finite Scan] [Finite Advance] [Finite Verdict] (scan : CountingAuxPDA m Bool Bool Scan)
+    (advance : CountingAuxPDA (m + (a + 1 + 1)) Bool Bool Advance)
+    (verdict : CountingAuxPDA (m + (b + 1 + 1)) Bool Bool Verdict) (tally : Fin m) :
+    Finite (layerMachineState (nativeLayerRound scan advance verdict tally)) := by
+  have hCase (route : LayerExitRoute) :
+      Finite (LayerExitPhaseState Advance Verdict route) := by
+    cases route <;> unfold LayerExitPhaseState <;> infer_instance
+  let _ := hCase
+  change Finite (layerMachineState (clearLayerControllerTallyAux (layerExitFlag m a b)) ⊕
+    (Scan ⊕ Bool ⊕ Option
+      ((tag : LayerExitRoute) × LayerExitPhaseState Advance Verdict tag)))
+  dsimp only [clearLayerControllerTallyAux, layerMachineState]
+  infer_instance
+
+
+/-- Lift a completed advance into the outer workspace and move only its marker. -/
+private theorem nativeLayerNextPhase_of_run {m a b : ℕ} {S Advance Verdict : Type}
+    (advance : CountingAuxPDA (m + (a + 1 + 1)) Bool Bool Advance)
+    (verdict : CountingAuxPDA (m + (b + 1 + 1)) Bool Bool Verdict)
+    (previous : AuxPDA.Cfg m Bool Bool S input) (next : AuxPDA.Cfg m Bool Bool Advance input)
+    (marks visited clock : ℕ) (hHalt : next.Halted)
+    (hTime : advance.HaltsWithin clock (Sequential.start advance (padLayerAdvance a previous)))
+    (hDet : ∀ c : AuxPDA.Cfg _ Bool Bool Advance input, (advance.actions c).length ≤ 1)
+    (before : List ℕ) (hRun : advance.runBranch
+      (Sequential.start advance (padLayerAdvance a previous)) before =
+        some (padLayerAdvance a next)) :
+    let machine := nativeLayerExitPhase advance verdict .next
+    let padded := padLayerExit a b previous [true] marks visited
+    let start := Sequential.start machine padded
+    let next' : AuxPDA.Cfg m Bool Bool (Advance ⊕ Unit) input :=
+      ⟨next.tapes.withState none, next.stack⟩
+    let out := padLayerExit a b next' [true] marks (visited + 1)
+    machine.HaltsWithin (clock + 1) start ∧
+      (∃ trace, machine.runBranch start trace = some out ∧
+        ∀ other final, machine.runBranch start other = some final → final.Halted →
+          other = trace ∧ final = out) := by
+  intro machine padded start next' out
+  let pad := layerExitAdvancePad m a b
+  let marker := layerExitMarker m a b
+  let move i := if i = marker then (1 : SignType) else 0
+  let lifted := advance.extendTapes pad
+  let liftedStart := Sequential.start lifted padded
+  let boundary := layerExitBoundary move none
+  let liftedOut := padLayerExit a b next [true] marks visited
+  have hStart : start = Sequential.left boundary liftedStart :=
+    AuxPDA.Cfg.ext (Cfg.ext (congrArg some (seq_q₀ lifted boundary)) rfl rfl rfl rfl) rfl
+  have hView : liftedStart.viewTapes pad =
+      Sequential.start advance (padLayerAdvance a previous) := by
+    have h := viewCfg_padLayerExit_advance a b previous [true] marks visited
+    exact AuxPDA.Cfg.ext (congrArg (fun c => c.withState (some advance.q₀)) h) rfl
+  have hLifted : lifted.runBranch liftedStart before = some liftedOut := by
+    rw [runBranch_extendTapes_view, hView, hRun, Option.map_some]
+    exact congrArg some (padLayerExit_embedAdvance a b previous next [true] marks visited)
+  have hLiftedTime : lifted.HaltsWithin clock liftedStart :=
+    HaltsWithin.extendTapes_view (hView.symm ▸ hTime)
+  have hLDet (c : AuxPDA.Cfg _ Bool Bool Advance input) : (lifted.actions c).length ≤ 1 := by
+    change ((advance.extendTapes pad).actions c).length ≤ 1
+    simpa only [actions_extendTapes_view, List.length_map] using hDet (c.viewTapes pad)
+  have hLiftedHalt : liftedOut.Halted := hHalt
+  let destination : AuxPDA.Cfg m Bool Bool Unit input := ⟨next.tapes.withState none, next.stack⟩
+  let arrived := padLayerExit a b destination [true] marks (visited + 1)
+  have hMove : RunsBetween (layerBoundaryAction move none)
+      (liftedOut.tapes.withState (none : Option Unit)) arrived.tapes 1
+      (layerExitTapeCount m a b * 2) := by
+    have hStep := runsBetween_layerBoundaryAction move none
+      (liftedOut.tapes.withState (none : Option Unit))
+    have hMoved := congrArg AuxPDA.Cfg.tapes (padLayerExit_moveMarker
+      a b destination [true] marks visited)
+    have hHeads := congrArg Cfg.workTapePos hMoved
+    apply RunsBetween.of_runFrom
+    refine hStep.1.trans (Cfg.ext rfl rfl rfl ?_ ?_)
+    · exact funext fun i => by
+        change liftedOut.tapes.workTapePos i + (move i : ℤ) = arrived.tapes.workTapePos i
+        rw [← (show
+          (padLayerExit a b destination [true] marks visited).tapes.workTapePos i +
+            (if i = marker then 1 else 0) = arrived.tapes.workTapePos i from congrFun hHeads i)]
+        have hSame : liftedOut.tapes.workTapePos =
+            (padLayerExit a b destination [true] marks visited).tapes.workTapePos := rfl
+        rw [hSame]
+        by_cases hi : i = marker <;> simp [move, hi]
+    · exact List.append_nil _
+  obtain ⟨hFinishTime, ⟨after, hAfter, _⟩⟩ :=
+    deterministicAux_runBetween (layerBoundaryAction move none) liftedOut arrived.tapes hMove
+  have hCanonical : machine.runBranch start (before ++ after) = some out :=
+    hStart.symm ▸ Sequential.runBranch_append lifted boundary hLifted hLiftedHalt hAfter
+  have hOutHalt : out.Halted := rfl
+  refine ⟨?_, before ++ after, hCanonical, ?_⟩
+  · rw [hStart]
+    apply Sequential.haltsWithin_left lifted boundary hLiftedTime
+    intro trace middle hr hh
+    have he := runBranch_unique_of_actions_length_le_one lifted hLDet hr hLifted hh hLiftedHalt
+    rw [he, hLifted, Option.some.injEq] at hr
+    exact hr.symm ▸ hFinishTime
+  · intro other final hr hh
+    have hMD := seq_actions_length_le_one lifted boundary hLDet
+      (ofDeterministic_actions_length_le_one (layerBoundaryAction move none))
+    have he := runBranch_unique_of_actions_length_le_one machine hMD hr hCanonical hh hOutHalt
+    refine ⟨he, ?_⟩
+    rw [he] at hr
+    exact Option.some.inj (hr.symm.trans hCanonical)
+
+private theorem layerExitFlag_outside_verdict (m a b : ℕ) :
+    layerExitFlag m a b ∉ Set.range (layerExitVerdictPad m a b) := by
+  rintro ⟨i, h⟩
+  have hi := i.isLt
+  have he := congrArg Fin.val h
+  change (if i.val < m then i.val else i.val + (a + 1 + 1)) =
+    m + (a + 1 + 1) + (b + 1 + 1) at he
+  split_ifs at he <;> omega
+
+/-- Preserve the emitted word and move the head past the live flag's tag. The loop can stop
+while its trace still records a successful final scan. -/
+private theorem nativeLayerVerdictPhase_of_run {m a b : ℕ} {S Advance Verdict : Type}
+    (advance : CountingAuxPDA (m + (a + 1 + 1)) Bool Bool Advance)
+    (verdict : CountingAuxPDA (m + (b + 1 + 1)) Bool Bool Verdict)
+    (cfg : AuxPDA.Cfg m Bool Bool S input)
+    (result : AuxPDA.Cfg (m + (b + 1 + 1)) Bool Bool Verdict input)
+    (marks visited clock : ℕ) (hHalt : result.Halted)
+    (hTime : verdict.HaltsWithin clock (Sequential.start verdict (padLayerAdvance b cfg)))
+    (hDet : ∀ c : AuxPDA.Cfg _ Bool Bool Verdict input, (verdict.actions c).length ≤ 1)
+    (before : List ℕ) (hRun : verdict.runBranch
+      (Sequential.start verdict (padLayerAdvance b cfg)) before = some result) :
+    let machine := nativeLayerExitPhase advance verdict .verdict
+    let padded := padLayerExit a b cfg [true] marks visited
+    let flag := layerExitFlag m a b
+    let start := Sequential.start machine padded
+    machine.HaltsWithin (clock + 1) start ∧
+      (∃! trace, ∃ out, machine.runBranch start trace = some out ∧ out.Halted) ∧
+      ∀ trace out, machine.runBranch start trace = some out → out.Halted →
+        out.tapes.output = result.tapes.output ∧ out.tapes.workTapeSymbols flag = none ∧
+          out.tapes.workTapes flag 0 = some true := by
+  intro machine padded flag start
+  let pad := layerExitVerdictPad m a b
+  let lifted := verdict.extendTapes pad
+  let liftedStart := Sequential.start lifted padded
+  let move i := if i = flag then (1 : SignType) else 0
+  let boundary := layerExitBoundary move none
+  let liftedOut := result.embedTapes pad padded.tapes.workTapes padded.tapes.workTapePos
+  have hStart : start = Sequential.left boundary liftedStart :=
+    AuxPDA.Cfg.ext (Cfg.ext (congrArg some (seq_q₀ lifted boundary)) rfl rfl rfl rfl) rfl
+  have hView : liftedStart.viewTapes pad = Sequential.start verdict (padLayerAdvance b cfg) := by
+    have h := viewCfg_padLayerExit_verdict a b cfg [true] marks visited
+    exact AuxPDA.Cfg.ext (congrArg (fun c => c.withState (some verdict.q₀)) h) rfl
+  have hLifted : lifted.runBranch liftedStart before = some liftedOut := by
+    rw [runBranch_extendTapes_view, hView, hRun]
+    rfl
+  have hLiftedTime : lifted.HaltsWithin clock liftedStart :=
+    HaltsWithin.extendTapes_view (hView.symm ▸ hTime)
+  have hLDet (c : AuxPDA.Cfg _ Bool Bool Verdict input) : (lifted.actions c).length ≤ 1 := by
+    change ((verdict.extendTapes pad).actions c).length ≤ 1
+    simpa only [actions_extendTapes_view, List.length_map] using hDet (c.viewTapes pad)
+  have hLiftedHalt : liftedOut.Halted := hHalt
+  have hOutside : flag ∉ Set.range pad := layerExitFlag_outside_verdict m a b
+  have hFlag : liftedOut.tapes.workTapes flag = tapeOfList [true] :=
+    (embed_workTapes_of_notMem_range pad result.tapes _ _ hOutside).trans
+      (padLayerExit_flag a b cfg [true] marks visited).1
+  have hOrigin : liftedOut.tapes.workTapePos flag = 0 :=
+    (embed_workTapePos_of_notMem_range pad result.tapes _ _ hOutside).trans
+      (padLayerExit_flag a b cfg [true] marks visited).2
+  let walked := { liftedOut.tapes.withState (none : Option Unit) with
+    workTapePos := fun i => liftedOut.tapes.workTapePos i + (move i : ℤ)
+    output := liftedOut.tapes.output ++ [] }
+  have hWalk := runsBetween_layerBoundaryAction move none
+    (liftedOut.tapes.withState (none : Option Unit))
+  obtain ⟨hWalkTime, ⟨after, hAfter, _⟩⟩ :=
+    deterministicAux_runBetween (layerBoundaryAction move none) liftedOut walked hWalk
+  let last := Sequential.right (First := Verdict)
+    (⟨walked.withState none, liftedOut.stack⟩ : AuxPDA.Cfg _ Bool Bool Unit input)
+  have hExact : machine.runBranch start (before ++ after) = some last :=
+    hStart.symm ▸ Sequential.runBranch_append lifted boundary hLifted hLiftedHalt hAfter
+  have hLast : last.Halted := rfl
+  have hActions := seq_actions_length_le_one lifted boundary hLDet
+    (ofDeterministic_actions_length_le_one (layerBoundaryAction move none))
+  have hUnique tr out (hr : machine.runBranch start tr = some out) (hh : out.Halted) :
+      tr = before ++ after :=
+    runBranch_unique_of_actions_length_le_one machine hActions hr hExact hh hLast
+  refine ⟨?_, ⟨before ++ after, ⟨last, hExact, hLast⟩, ?_⟩, ?_⟩
+  · rw [hStart]
+    apply Sequential.haltsWithin_left lifted boundary hLiftedTime
+    intro tr mid hr hh
+    have he := runBranch_unique_of_actions_length_le_one lifted hLDet hr hLifted hh hLiftedHalt
+    rw [he, hLifted, Option.some.injEq] at hr
+    exact hr.symm ▸ hWalkTime
+  · rintro tr ⟨out, hr, hh⟩
+    exact hUnique tr out hr hh
+  · intro tr out hr hh
+    rw [hUnique tr out hr hh] at hr
+    have hEq : out = last := Option.some.inj (hr.symm.trans hExact)
+    subst out
+    refine ⟨List.append_nil _, ?_, ?_⟩
+    · change liftedOut.tapes.workTapes flag (liftedOut.tapes.workTapePos flag + (move flag : ℤ)) =
+        none
+      have hStep : (move flag : ℤ) = 1 := by simp [move]
+      calc
+        _ = tapeOfList [true] 1 := by rw [hFlag, hOrigin, hStep, zero_add]
+        _ = none := rfl
+    · change liftedOut.tapes.workTapes flag 0 = some true
+      exact congrFun hFlag 0
+
 end LayerContinuation
 
 end CompiledControllerTapeLayout
