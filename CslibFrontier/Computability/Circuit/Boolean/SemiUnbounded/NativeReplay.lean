@@ -12377,13 +12377,23 @@ open MultiTapeTM in
 All words come from the same retained request. -/
 private theorem exists_layerSweepEntryQuery {A : Type} (encA : A ↪ List Bool)
     (word : LayerSweepEntryWord) (factor : ℕ) :
-    ∃ (d : ℕ) (Q : Type) (_ : Finite Q) (tm : MultiTapeTM (d + 1) Bool Q) (B D W : ℕ),
+    ∃ (d : ℕ) (Q : Type) (_ : Finite Q) (tm : MultiTapeTM (d + 1) Bool Q) (B D W outputFactor : ℕ),
       ∀ (r : LayerSweepRequest) a,
         (encLayerSweepRequest r).length ≤ factor * ((encA a).length.log2 + 1) →
         ReplayBufferedQuery tm (encA a) (encLayerSweepRequest r) (r.entryWord word)
-          (B * ((encA a).length + 1) ^ D) (W * ((encA a).length.log2 + 1)) := by
-  simpa only [encBits_apply] using
-    exists_replayRegisterQuery encA factor (layerSweepEntryWord_inSpace word)
+          (B * ((encA a).length + 1) ^ D) (W * ((encA a).length.log2 + 1)) ∧
+        (r.entryWord word).length ≤ outputFactor * ((encA a).length.log2 + 1) := by
+  have hf := layerSweepEntryWord_inSpace word
+  obtain ⟨C, hC⟩ := hf.length_le
+  obtain ⟨d, Q, hQ, tm, B, D, W, hrun⟩ := exists_replayRegisterQuery encA factor hf
+  refine ⟨d, Q, hQ, tm, B, D, W, C * (factor + 1), fun r a hr => ⟨hrun r a hr, ?_⟩⟩
+  let L := (encA a).length.log2 + 1
+  have hL : 1 ≤ L := Nat.succ_pos _
+  have hOut : (r.entryWord word).length ≤ C * ((encLayerSweepRequest r).length + 1) := by
+    simpa only [encBits_apply] using hC r
+  refine hOut.trans ?_
+  rw [Nat.mul_assoc, Nat.add_mul, Nat.one_mul]
+  exact Nat.mul_le_mul_left C (Nat.add_le_add hr hL)
 
 open MultiTapeTM in
 /-- A certified indexed gate and the buffered guard query give an iteration of the actual
@@ -13413,6 +13423,119 @@ private abbrev layerComparisonQuery (base capacity k : ℕ) (h : k ≤ capacity)
     Fin (k + 1 + 1) ↪ Fin (base + 4 + capacity + 1) :=
   (layerQueryLayout base capacity k h).trans (layerAppendEmbedding _)
 
+/-- The cursor is written last because it initially contains the saved request. -/
+private def layerSweepEntryWord (slot : Fin 6) : LayerSweepEntryWord :=
+  ![.mark, .mark, .replayWeight, .guard, .expectedTally, .cursor] slot
+
+private def layerSweepEntryRegister {core : ℕ} (layout : ReplayVisitLayout core)
+    (slot : Fin 6) : Option (Fin (core + 2 + 1)) :=
+  let keep : Fin core ↪ Fin (core + 2 + 1) := Fin.castLEEmb (Nat.le_add_right core 3)
+  ![some (keep layout.gate.frame), some (keep layout.gate.guess), some (keep layout.weight),
+    some (layerScanFlag (core := core)).castSucc, none, some (Fin.last (core + 2))] slot
+
+private def layerSweepEntryCopy (base capacity : ℕ) :
+    Option (Fin (base + 1)) → Fin 3 ↪ Fin (base + 4 + capacity + 1)
+  | some i => (layerRegisterStoreLayout base capacity i).trans (layerAppendEmbedding _)
+  | none => layerComparisonCopy base capacity
+
+open MultiTapeTM in
+private noncomputable def writeLayerSweepEntry {core capacity k : ℕ} {Q : Type}
+    (layout : ReplayVisitLayout core) (slot : Fin 6)
+    (tm : MultiTapeTM (k + 1) Bool Q) (h : k ≤ capacity) :=
+  updateFramedReplayRegister tm (layerComparisonQuery (core + 2) capacity k h)
+    ((layerFrameLayout (core + 2) capacity).trans (layerAppendEmbedding _))
+    (layerSweepEntryCopy (core + 2) capacity (layerSweepEntryRegister layout slot))
+
+open MultiTapeTM in
+/-- Write one sweep-entry word from the retained request, leaving all other work tapes,
+heads, and input data intact. The ordered last write may replace the request itself. -/
+private theorem writeLayerSweepEntry_runBranch {core capacity k : ℕ} {S Q : Type}
+    (layout : ReplayVisitLayout core) (slot : Fin 6)
+    (tm : MultiTapeTM (k + 1) Bool Q) (h : k ≤ capacity)
+    (request : LayerSweepRequest) (old : List Bool) (clock space width : ℕ)
+    (hquery : ReplayBufferedQuery tm input (encLayerSweepRequest request)
+      (request.entryWord (layerSweepEntryWord slot)) clock space)
+    (hrequest : (encLayerSweepRequest request).length ≤ width) (hold : old.length ≤ width)
+    (hanswer : (request.entryWord (layerSweepEntryWord slot)).length ≤ width) :
+    let base := core + 2
+    let m := base + 4 + capacity
+    let lift := layerAppendEmbedding m
+    let query := layerComparisonQuery base capacity k h
+    let framing := (layerFrameLayout base capacity).trans lift
+    let copy := layerSweepEntryCopy base capacity (layerSweepEntryRegister layout slot)
+    let raw := encLayerSweepRequest request
+    let answer := request.entryWord (layerSweepEntryWord slot)
+    ∀ (cfg : AuxPDA.Cfg (m + 1) Bool Bool S input),
+      cfg.tapes.inputPos = 0 → cfg.tapes.output = [] →
+      (∀ i : Fin 3, cfg.tapes.workTapes (framing i) =
+        (fun z => tapeOfList (![[], raw, []] i) (z - (![1, 0, 0] i : ℤ))) ∧
+          cfg.tapes.workTapePos (framing i) = ![1, 0, 0] i) →
+      (∀ i : Fin (k + 1), cfg.tapes.workTapes (query i.castSucc) = (fun _ => none) ∧
+        cfg.tapes.workTapePos (query i.castSucc) = 0) →
+      cfg.tapes.workTapes (copy 0) = tapeOfList old → cfg.tapes.workTapePos (copy 0) = 0 →
+      let writer := writeLayerSweepEntry layout slot tm h
+      let entry := Sequential.start writer cfg
+      let data := { cfg.tapes with
+        workTapes := Function.update cfg.tapes.workTapes (copy 0) (tapeOfList answer) }
+      let done := ⟨data.withState none, cfg.stack⟩
+      writer.HaltsWithin (clock + layerQueryPadding width) entry ∧
+        (∃ trace, writer.runBranch entry trace = some done ∧
+          ∀ other out, writer.runBranch entry other = some out → out.Halted →
+            other = trace ∧ out = done) ∧
+        ∀ {radius : ℕ}, (∀ i, |cfg.tapes.workTapePos i| ≤ (radius : ℤ)) →
+          ∀ trace out, writer.runBranch entry trace = some out → ∀ i,
+            |out.tapes.workTapePos i| ≤
+              (radius + space + (m + 1 - (k + 1 + 1)) + layerQueryPadding width : ℕ) := by
+  intro base m lift query framing copy raw answer cfg hin hout hframing hblank hword hpos
+    writer entry done
+  let register := layerSweepEntryRegister layout slot
+  have hshared : framing 0 = query (Fin.last (k + 1)) := congrArg lift
+    (Fin.ext (layerQueryLayout_prefix_val base capacity k h).symm)
+  have hsep (i : Fin (k + 1)) : query i.castSucc ∉ Set.range framing := by
+    rintro ⟨j, hj⟩
+    exact layerQueryLayout_separate base capacity k h (Fin.last base) i ⟨j, lift.injective hj⟩
+  have hreg : copy 0 ∉ Set.range query := by
+    change layerSweepEntryCopy base capacity register 0 ∉ Set.range query
+    cases register with
+    | none =>
+      rintro ⟨j, hj⟩
+      exact layerAppend_last_notMem m ⟨_, hj⟩
+    | some reg =>
+      rintro ⟨j, hj⟩
+      exact layerQueryLayout_target_outside base capacity k h reg ⟨j, lift.injective hj⟩
+  have hsource : copy 1 = query (Fin.last k).castSucc := by
+    change layerSweepEntryCopy base capacity register 1 = _
+    cases register <;> exact congrArg lift
+      (Fin.ext (layerQueryLayout_answer_val base capacity k h).symm)
+  have hscratch : copy 2 = framing 2 := by
+    change layerSweepEntryCopy base capacity register 2 = _
+    cases register <;> rfl
+  obtain ⟨ht, ⟨trace, htrace, _⟩, hp⟩ := updateFramedReplayRegister_fromCfg tm query framing copy
+    hshared hsep hreg hsource hscratch raw old answer clock space hquery cfg hin hout
+    (fun i => (hframing i).1) (fun i => (hframing i).2) hword hpos (fun i => (hblank i).1)
+    (fun i => (hblank i).2)
+  change raw.length ≤ width at hrequest
+  change answer.length ≤ width at hanswer
+  have hTime : (6 * raw.length + 15) + clock +
+      ((2 + 3 * (old.length + 1) + 1) + (3 * answer.length + 10) +
+        replayReplyClearClock answer (frame raw)) ≤ clock + layerQueryPadding width := by
+    simp only [layerQueryPadding, replayReplyClearClock, length_frame]
+    omega
+  refine ⟨ht.mono hTime, ⟨trace, htrace, ?_⟩, ?_⟩
+  · intro other out ho hh
+    have he := runBranch_unique_of_actions_length_le_one writer
+      (updateFramedReplayRegister_actions_length_le_one tm query framing copy) ho htrace hh rfl
+    exact ⟨he, Option.some.inj ((he ▸ ho).symm.trans htrace)⟩
+  · intro radius hrad trace out hr i
+    have hi := hp hrad trace out hr i
+    change |out.tapes.workTapePos i| ≤ ((max (radius + (6 * raw.length + 15))
+      (max 1 radius + (space + (m + 1 - (k + 1 + 1)))) +
+      ((2 + 3 * (old.length + 1) + 1) + (3 * answer.length + 10) +
+        replayReplyClearClock answer (frame raw)) : ℕ) : ℤ) at hi
+    refine hi.trans (Int.ofNat_le.mpr ?_)
+    simp only [layerQueryPadding, replayReplyClearClock, length_frame]
+    omega
+
 open MultiTapeTM in
 private noncomputable def closeNativeLayerScan {base capacity k : ℕ} {Q : Type}
     (tm : MultiTapeTM (k + 1) Bool Q) (h : k ≤ capacity) :=
@@ -13592,8 +13715,8 @@ private theorem appendLayerTallyTape_reply_accepts {m : ℕ} {S : Type}
   cases h : tally.passes <;> simp [LayerTallyComparison.reply, encLayerWeightReply, h]
 
 open MultiTapeTM in
-/-- The initialized layer-call configuration as supplied by the six stored writes.
-All auxiliary stack and output data are empty at this boundary. -/
+/-- The entry configuration expected after the six request-dependent writes.
+The auxiliary stack and output tape are empty at this boundary. -/
 private def LayerSweepRequest.initialCfg {core capacity : ℕ} {S : Type}
     (r : LayerSweepRequest) (layout : ReplayVisitLayout core) :
     AuxPDA.Cfg (core + 2 + 4 + capacity + 1) Bool Bool S input :=
@@ -13605,18 +13728,15 @@ open MultiTapeTM in
 /-- The native entry queries compute exactly the words on the six initialized tapes. -/
 private theorem LayerSweepRequest.initialCfg_words
     {core capacity : ℕ} {S : Type} (r : LayerSweepRequest) (layout : ReplayVisitLayout core) :
-    let m := core + 2 + 4 + capacity
-    let lift := layerAppendEmbedding m
-    let keep := (layerReplayTapes core capacity).trans lift
     let cfg := r.initialCfg (input := input) (capacity := capacity) (S := S) layout
-    let stores (i : Fin (m + 1)) (word : LayerSweepEntryWord) :=
-      cfg.tapes.workTapes i = tapeOfList (r.entryWord word)
-    stores (keep layout.gate.frame) .mark ∧ stores (keep layout.gate.guess) .mark ∧
-      stores (keep layout.weight) .replayWeight ∧
-      stores (lift (layerFrameLayout (core + 2) capacity 1)) .cursor ∧
-      stores (lift (layerRegisterStoreLayout (core + 2) capacity layerScanFlag.castSucc 0))
-        .guard ∧ stores (Fin.last m) .expectedTally := by
-  intro m lift keep cfg stores
+    let destination (slot : Fin 6) :=
+      layerSweepEntryCopy (core + 2) capacity (layerSweepEntryRegister layout slot) 0
+    ∀ slot, cfg.tapes.workTapes (destination slot) =
+      tapeOfList (r.entryWord (layerSweepEntryWord slot)) := by
+  intro cfg destination slot
+  let m := core + 2 + 4 + capacity
+  let lift := layerAppendEmbedding m
+  let keep := (layerReplayTapes core capacity).trans lift
   let c := initialReplayCfg (input := input) (S := S) layout r.limit r.seed
   let scan := initialNativeLayerScan (input := input) (capacity := capacity) (S := S)
     layout r.limit r.level r.target r.seed
@@ -13641,18 +13761,54 @@ private theorem LayerSweepRequest.initialCfg_words
     exact (embed_workTapes_embed lift scan.tapes _ _ _).trans
       (embed_workTapes_of_notMem_range _ _ _ _ ho)
   have hb := initialReplayCfg_ready (input := input) (S := S) layout r.limit r.seed
-  refine ⟨?_, ?_, (hcore _).trans hb.weight_word, ?_, ?_, ?_⟩
-  · refine (hcore _).trans ?_
+  fin_cases slot
+  · change cfg.tapes.workTapes (keep layout.gate.frame) = tapeOfList (r.entryWord .mark)
+    refine (hcore _).trans ?_
     simp [c, initialReplayCfg, LayerSweepRequest.entryWord]
-  · refine (hcore _).trans ?_
+  · change cfg.tapes.workTapes (keep layout.gate.guess) = tapeOfList (r.entryWord .mark)
+    refine (hcore _).trans ?_
     simp [c, initialReplayCfg, LayerSweepRequest.entryWord]
-  · change cfg.tapes.workTapes (lift cursor) = _
-    rw [hextra (show core ≤ cursor.val by change core ≤ core + 2; omega)]
-    simp [words]
-  · change cfg.tapes.workTapes (lift guard) = _
+  · exact (hcore _).trans hb.weight_word
+  · change cfg.tapes.workTapes (lift guard) = tapeOfList (r.entryWord .guard)
     rw [hextra (show core ≤ guard.val from le_rfl)]
     simp only [words, ite_eq_right hguard, ite_true]
   · exact embed_workTapes_of_notMem_range _ _ _ _ (layerAppend_last_notMem m)
+  · change cfg.tapes.workTapes (lift cursor) = tapeOfList (r.entryWord .cursor)
+    rw [hextra (show core ≤ cursor.val by change core ≤ core + 2; omega)]
+    simp [words]
+
+private theorem layerSweepEntry_destination_injective {core capacity : ℕ}
+    (layout : ReplayVisitLayout core) :
+    Function.Injective (fun slot : Fin 6 =>
+      layerSweepEntryCopy (core + 2) capacity (layerSweepEntryRegister layout slot) 0) := by
+  let indices := [layout.gate.frame.val, layout.gate.guess.val, layout.weight.val,
+    core, core + 2 + 4 + capacity, core + 2]
+  have hn := layout.registers_nodup
+  simp only [List.nodup_cons, List.mem_cons, List.not_mem_nil, or_false] at hn
+  obtain ⟨hf, hg, _⟩ := hn
+  have hfg : layout.gate.frame.val ≠ layout.gate.guess.val := fun h => hf (Or.inl (Fin.ext h))
+  have hfw : layout.gate.frame.val ≠ layout.weight.val :=
+    fun h => hf (Or.inr (Or.inr (Fin.ext h)))
+  have hgw : layout.gate.guess.val ≠ layout.weight.val := fun h => hg (Or.inr (Fin.ext h))
+  have hfLt := layout.gate.frame.isLt
+  have hgLt := layout.gate.guess.isLt
+  have hwLt := layout.weight.isLt
+  have hd : indices.Nodup := by
+    simp [indices, List.nodup_cons]
+    omega
+  have hget (slot : Fin 6) :
+      (layerSweepEntryCopy (core + 2) capacity (layerSweepEntryRegister layout slot) 0).val =
+        indices[slot.val]'slot.isLt := by
+    fin_cases slot <;> rfl
+  intro i j he
+  exact Fin.ext (hd.getElem_inj_iff.mp
+    ((hget i).symm.trans ((congrArg Fin.val he).trans (hget j))))
+
+private theorem layerSweepEntry_keepsRequest {core capacity : ℕ}
+    (layout : ReplayVisitLayout core) (slot : Fin 6) (hslot : slot ≠ 5) :
+    layerSweepEntryCopy (core + 2) capacity (layerSweepEntryRegister layout slot) 0 ≠
+      layerAppendEmbedding (core + 2 + 4 + capacity) (layerFrameLayout (core + 2) capacity 1) :=
+  fun he => hslot (layerSweepEntry_destination_injective layout he)
 
 private noncomputable def checkedNativeLayerSweep {base capacity k : ℕ} {State Q : Type}
     (sweep : CountingAuxPDA (base + 4 + capacity) Bool Bool State)
