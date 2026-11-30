@@ -42,6 +42,11 @@ structure LayerScanTally where
   /-- Weight found for the distinguished gate, if its certificate has been replayed. -/
   targetWeight : Option ℕ
 
+/-- Record one checked certificate, remembering its weight when it is for the target gate. -/
+@[expose] def LayerScanTally.record (tally : LayerScanTally) (weight : ℕ)
+    (isTarget : Bool) : LayerScanTally :=
+  ⟨tally.count + 1, tally.total + weight, if isTarget then some weight else tally.targetWeight⟩
+
 /-- Accumulate query weights for a list of gates and optionally record the target's weight.
 A failed query aborts the scan, and a successful query without a weight skips its gate. -/
 @[expose] def scanWeights [DecidableEq G] (query : G → Option (Option ℕ))
@@ -52,8 +57,7 @@ A failed query aborts the scan, and a successful query without a weight skips it
     | none => none
     | some none => scanWeights query target gates tally
     | some (some weight) =>
-      let targetWeight := if some g = target then some weight else tally.targetWeight
-      scanWeights query target gates ⟨tally.count + 1, tally.total + weight, targetWeight⟩
+      scanWeights query target gates (tally.record weight (decide (some g = target)))
 
 /-- Check the selected replays, accumulating their tally and recording the target weight. -/
 @[expose] def LayerChoices.scan [DecidableEq G] [DecidableRel C.orChild] (w : G → ℕ)
@@ -104,15 +108,15 @@ private theorem scanWeights_eq_some_iff [DecidableEq G]
         rw [hfilter]
         cases target with
         | none =>
-          simp [scanWeights, hq, ih hnrest, selected, hnot, Nat.add_assoc, Nat.add_left_comm,
-            Nat.add_comm]
+          simp [scanWeights, LayerScanTally.record, hq, ih hnrest, selected, hnot,
+            Nat.add_assoc, Nat.add_left_comm, Nat.add_comm]
         | some target =>
           by_cases htarget : g = target
           · subst target
-            simp [scanWeights, hq, ih hnrest, selected, hnot, Nat.add_assoc, Nat.add_left_comm,
-              Nat.add_comm]
-          · simp [scanWeights, hq, ih hnrest, selected, hnot, htarget, Ne.symm htarget,
+            simp [scanWeights, LayerScanTally.record, hq, ih hnrest, selected, hnot,
               Nat.add_assoc, Nat.add_left_comm, Nat.add_comm]
+          · simp [scanWeights, LayerScanTally.record, hq, ih hnrest, selected, hnot, htarget,
+              Ne.symm htarget, Nat.add_assoc, Nat.add_left_comm, Nat.add_comm]
 
 /-- A complete scan checks the tally and returns the target's replayed weight when selected. -/
 theorem LayerChoices.scan_eq_iff_passes [Fintype G] [DecidableEq G] [DecidableRel C.orChild]

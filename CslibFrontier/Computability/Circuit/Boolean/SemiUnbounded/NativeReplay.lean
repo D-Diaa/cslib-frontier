@@ -15,6 +15,7 @@ public import CslibFrontier.Computability.Machines.AuxPDA.StackTransfer
 public import CslibFrontier.Computability.Machines.AuxPDA.PrefixQuery
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.CopyWord
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
+import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.LayerScan
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Bit
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitList
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
@@ -3454,6 +3455,59 @@ private theorem exists_compiledReplayWeightQuery {A : Type} {encA : A ↪ List B
   intro circuit m layout tapes heads stack
   simpa only [circuit, replayWeightAdvance_binaryWord] using
     hRun ((finWord g, ⟨List.ofFn seed, total⟩), a) hreq (m := m) layout tapes heads stack
+
+/-- A validated proof-tree weight and the tally it contributes to. -/
+private structure LayerTallyRequest where
+  /-- The accumulated tally before processing this gate. -/
+  tally : LayerScanTally
+  /-- The weight read from the completed root replay. -/
+  weight : ℕ
+  /-- Whether this gate is the one whose weight the caller requests. -/
+  isTarget : Bool
+
+open MultiTapeTM in
+/-- The framed count and total followed by the optional distinguished weight. -/
+private enc_structure encNativeLayerTally : LayerScanTally where
+  count : encNat,
+  total : encNat,
+  targetWeight : (encOption encNat)
+
+open MultiTapeTM in
+/-- The framed tally and proof-tree weight followed by the distinguished-gate bit. -/
+private enc_structure encLayerTallyRequest : LayerTallyRequest where
+  tally : encNativeLayerTally,
+  weight : encNat,
+  isTarget : encBool
+
+open MultiTapeTM MultiTapeTM.ComputableInSpace in
+/-- A single deterministic buffered query records the validated weight within the register
+budget. The query leaves its caller's stack and the other work tapes untouched. -/
+private theorem exists_layerTallyQuery {A : Type} (encA : A ↪ List Bool) (factor : ℕ) :
+    ∃ (d : ℕ) (Q : Type) (_ : Finite Q) (tm : MultiTapeTM (d + 1) Bool Q) (B D W : ℕ),
+      ∀ (request : LayerTallyRequest) a,
+        (encLayerTallyRequest request).length ≤ factor * ((encA a).length.log2 + 1) →
+        ReplayBufferedQuery tm (encA a) (encLayerTallyRequest request)
+          (encNativeLayerTally (request.tally.record request.weight request.isTarget))
+          (B * ((encA a).length + 1) ^ D) (W * ((encA a).length.log2 + 1)) := by
+  let budget := replayQueryBudget encLayerTallyRequest encA
+  have hctx : CoversContext encLayerTallyRequest encA budget := .of_le fun p =>
+    Nat.add_le_add_left (Nat.le_succ _) (encLayerTallyRequest p.1).length
+  have hr := budget_registers hctx
+  have ht := encLayerTallyRequest_tally_budget hr
+  have hw := encLayerTallyRequest_weight_budget hr
+  have hg := encLayerTallyRequest_isTarget_budget hr
+  have hupdate := encNativeLayerTally_mk_budget
+    (budget_natSucc (encNativeLayerTally_count_budget ht))
+    (budget_natAdd (encNativeLayerTally_total_budget ht) hw)
+    (budget_ite hg (budget_optionSome hw) (encNativeLayerTally_targetWeight_budget ht))
+  have hrecord : ComputableInSpace
+      (fun p : LayerTallyRequest × A => p.1.tally.record p.1.weight p.1.isTarget)
+      (encPair encLayerTallyRequest encA) encNativeLayerTally budget := hupdate
+  let live (p : LayerTallyRequest × A) :=
+    (encLayerTallyRequest p.1).length ≤ factor * ((encA p.2).length.log2 + 1)
+  obtain ⟨k, Q, hQ, tm, B, D, W, h⟩ :=
+    exists_replayBufferedQuery_of_inSpace live factor hrecord hctx (fun _ hp => hp)
+  exact ⟨k, Q, hQ, tm, B, D, W, fun request a hl => @h (request, a) hl⟩
 
 open MultiTapeTM in
 private def replayWeightPreparationSteps (gate old : List Bool) : ℕ :=
