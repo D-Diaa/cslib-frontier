@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import Mathlib.Analysis.Complex.Exponential
 public import Mathlib.Topology.Connected.PathConnected
+public import Mathlib.Topology.Homotopy.Contractible
 import CslibFrontier.Foundations.Analysis.Kakutani
 import Mathlib.Analysis.Complex.CoveringMap
 import Mathlib.Analysis.Complex.Tietze
@@ -31,6 +32,8 @@ This criterion also transports complement connections along a homotopy from
 the inclusion of the compact set to a homeomorphism onto its replacement.
 A fixed compact obstacle can be carried along in the homotopy. Taking a
 sphere as the obstacle preserves joins confined to its open ball.
+Contracting a compact set gives the logarithm needed to connect any two points
+in its complement.
 -/
 
 public section
@@ -355,5 +358,32 @@ theorem joinedIn_ball_sdiff_iff_of_homotopy_homeomorph {A B : Set ℂ}
   exact (joinedIn_ball_sdiff_iff ha).trans
     ((joinedIn_compl_union_iff_of_homotopy_homeomorph hA (isCompact_sphere c R)
       E F h0 h1 hfixed (hs ha) (hs hb) haF hbF).trans (joinedIn_ball_sdiff_iff ha).symm)
+
+/-- A compact contractible subset of the complex plane has path-connected complement. -/
+theorem isPathConnected_compl_of_compact_contractible {A : Set ℂ}
+    (hA : IsCompact A) [ContractibleSpace ↥A] : IsPathConnected Aᶜ := by
+  have hproper : A ≠ univ :=
+    fun h => NormedSpace.unbounded_univ ℝ ℂ (h ▸ hA.isBounded)
+  refine isPathConnected_iff.mpr ⟨ssubset_univ_iff_nonempty_compl.mp
+    (ssubset_of_subset_of_ne (subset_univ A) hproper), fun a ha b hb => ?_⟩
+  obtain ⟨z₀, ⟨H⟩⟩ := id_nullhomotopic ↥A
+  let F : C(unitInterval × ↥A, ℂ) :=
+    ⟨fun p => (H.symm p : ℂ), continuous_subtypeVal.comp H.symm.continuous⟩
+  let g : C(↥A, ℂ) := ContinuousMap.const _
+    (Complex.log (((z₀ : ℂ) - a) / ((z₀ : ℂ) - b)))
+  have hne (z : ↥A) (x : ℂ) (hx : x ∉ A) : (z : ℂ) ≠ x := fun he => hx (he ▸ z.property)
+  obtain ⟨g', hg'⟩ := exists_log_ratio_at_one F
+    (fun p => hne (H.symm p) a ha) (fun p => hne (H.symm p) b hb) g (by
+      intro z
+      change Complex.exp (g z) =
+        ((H.symm (0, z) : ℂ) - a) / ((H.symm (0, z) : ℂ) - b)
+      rw [H.symm.apply_zero]
+      exact Complex.exp_log (div_ne_zero (sub_ne_zero.mpr (hne z₀ a ha))
+        (sub_ne_zero.mpr (hne z₀ b hb))))
+  refine (joinedIn_compl_iff_exists_log_ratio hA ha hb).mpr ⟨g', fun z => ?_⟩
+  have he := hg' z
+  change Complex.exp (g' z) =
+    ((H.symm (1, z) : ℂ) - a) / ((H.symm (1, z) : ℂ) - b) at he
+  rwa [H.symm.apply_one] at he
 
 end Cslib
