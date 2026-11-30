@@ -16832,6 +16832,14 @@ private theorem layerSweepResetMarker_length_le (factor length : ℕ) :
     _ = _ := by ac_rfl
 
 open MultiTapeTM MultiTapeTM.ComputableInSpace in
+/-- Materialize the unary marks of a count already bounded by the work-space budget. -/
+private theorem computableInSpace_replicateTrue {A : Type} {encA : A ↪ List Bool}
+    {count budget : A → ℕ} (hCount : ComputableInSpace count encA encNat budget)
+    (hBound : count ≼ budget) :
+    ComputableInSpace (fun a => List.replicate (count a) true) encA encBits budget :=
+  (budget_comp (of_inO ComputableInO.natToUnary) hCount hBound).of_enc_eq fun _ => rfl
+
+open MultiTapeTM MultiTapeTM.ComputableInSpace in
 private theorem layerSweepResetMarker_inSpace {A : Type}
     (encA : A ↪ List Bool) (factor : ℕ) :
     ComputableInSpace (fun a => layerSweepResetMarker factor (encA a).length) encA encBits
@@ -16844,7 +16852,38 @@ private theorem layerSweepResetMarker_inSpace {A : Type}
     refine ⟨2 * factor, fun a => ?_⟩
     simpa only [layerSweepResetMarker, List.length_replicate] using
       layerSweepResetMarker_length_le factor (encA a).length
-  exact (budget_comp (of_inO ComputableInO.natToUnary) hRadius hBound).of_enc_eq fun _ => rfl
+  exact computableInSpace_replicateTrue hRadius hBound
+
+open MultiTapeTM MultiTapeTM.ComputableInSpace AuxPDACompiler in
+/-- One mark per nonfinal circuit layer. The cursor advances after each such scan and reads
+a blank when the final layer is reached. -/
+private theorem compiledLayerMarks_inSpace {A : Type} (encA : A ↪ List Bool)
+    (timeFactor timeDegree : ℕ) :
+    let budget (a : A) := (encA a).length.log2 + 1
+    let t (a : A) := timeFactor * ((encA a).length + 1) ^ timeDegree
+    let count (a : A) := 2 * compiledRounds (t a) + 3
+    ComputableInSpace (fun a => List.replicate (count a) true) encA encBits budget ∧
+      ∃ factor, ∀ a, count a ≤ factor * budget a := by
+  intro budget t count
+  obtain ⟨_, ht⟩ := compileAuxPDA_window_clock_inSpace encA 0 timeFactor timeDegree
+  have hClock : ComputableInSpace t encA encNat budget := ht
+  have hCount : ComputableInSpace count encA encNat budget :=
+    budget_natAdd (budget_natMul (budget_const 2) (compiledRounds_inSpace hClock)) (budget_const 3)
+  obtain ⟨C, hC⟩ := compiledRounds_le_budget hClock
+  have hBound (a) : count a ≤ (4 * C + 3) * budget a := by
+    change 2 * compiledRounds (t a) + 3 ≤ (4 * C + 3) * budget a
+    have hRound : compiledRounds (t a) ≤ C * (budget a + 1) := hC a
+    have hBudget : 1 ≤ budget a := Nat.succ_pos _
+    have hScale : compiledRounds (t a) ≤ 2 * (C * budget a) := calc
+      _ ≤ C * (budget a + 1) := hRound
+      _ ≤ C * (2 * budget a) :=
+        Nat.mul_le_mul_left C (show budget a + 1 ≤ 2 * budget a by omega)
+      _ = 2 * (C * budget a) := by rw [← Nat.mul_assoc, Nat.mul_comm C 2, Nat.mul_assoc]
+    rw [Nat.add_mul, Nat.mul_assoc]
+    omega
+  refine ⟨computableInSpace_replicateTrue hCount ?_, 4 * C + 3, hBound⟩
+  exact .of_le_linear (4 * C + 3) 0 fun a => by
+    simpa only [Nat.add_zero] using hBound a
 
 open AuxPDACompiler in
 private theorem compiledLayerCount_polynomiallyBounded {time : ℕ → ℕ}
@@ -24053,87 +24092,6 @@ private theorem compiledLayerController_iteration {core capacity k q : ℕ} {S Q
         exact he.symm.trans (congrArg (fun x => (equiv x).val) hs)
 
 
-/-- The live guard and completion tag select one halting trace satisfying the completion invariant.
-A failed iteration leaves both clear, so the next guard transition cannot accept. -/
-private theorem nativeLayerControllerLoop_existsUnique {m : ℕ} {S : Type}
-    (body : CountingAuxPDA m Bool Bool S) (state tally : Fin m)
-    (completed : AuxPDA.Cfg m Bool Bool (Option S) input → Prop)
-    (active : AuxPDA.Cfg m Bool Bool S input → ℕ → Prop)
-    (hGuard : ∀ c r, active c r → Loop.test (layerSucceededChoice state) c = true)
-    (hStep : ∀ c r, active c r →
-      (∃! trace, ∃ out, body.runBranch (Loop.enter body c) trace = some out ∧ out.Halted ∧
-        nativeLayerControllerProgress state tally out = true) ∧
-      ∀ trace out, body.runBranch (Loop.enter body c) trace = some out → out.Halted →
-        nativeLayerControllerProgress state tally out = true →
-        if Loop.test (layerSucceededChoice state) out then ∃ r' < r, active out r'
-        else completed (Loop.finish out))
-    (cfg : AuxPDA.Cfg m Bool Bool S input) (rank : ℕ) (h : active cfg rank) :
-    let guard := layerSucceededChoice state
-    let accepts (c : AuxPDA.Cfg m Bool Bool S input) (trace : List ℕ) : Prop :=
-      ∃ out, (body.repeatWhile guard).runBranch (Loop.check c) trace = some out ∧
-        out.Halted ∧ out.tapes.workTapes tally 0 = some true
-    (∃! trace, accepts cfg trace) ∧
-      ∀ trace out, (body.repeatWhile guard).runBranch (Loop.check cfg) trace = some out →
-        out.Halted → out.tapes.workTapes tally 0 = some true →
-        completed out := by
-  intro guard accepts
-  induction rank using Nat.strong_induction_on generalizing cfg with
-  | ind rank ih =>
-    have hTrue := hGuard cfg rank h
-    obtain ⟨⟨before, ⟨mid, hRun, hHalt, hProgress⟩, hBefore⟩, hDecrease⟩ := hStep cfg rank h
-    have hEffect := hDecrease before mid hRun hHalt hProgress
-    have hSuffix : (∃! trace, accepts mid trace) ∧
-        ∀ trace out, (body.repeatWhile guard).runBranch (Loop.check mid) trace = some out →
-          out.Halted → out.tapes.workTapes tally 0 = some true →
-          completed out := by
-      cases hg : Loop.test guard mid with
-      | true =>
-        rw [ite_eq_left (show Loop.test (layerSucceededChoice state) mid = true from hg)] at hEffect
-        obtain ⟨r', hRank, hActive⟩ := hEffect
-        exact ih r' hRank mid hActive
-      | false =>
-        have hFlag : mid.tapes.workTapes tally 0 = some true := by
-          change Loop.test (layerSucceededChoice state) mid = false at hg
-          simpa only [nativeLayerControllerProgress, hg, Bool.false_or, beq_iff_eq] using hProgress
-        simp only [show Loop.test (layerSucceededChoice state) mid = false from hg,
-          Bool.false_eq_true, ite_false] at hEffect
-        refine ⟨⟨[0], ⟨Loop.finish mid, Loop.runBranch_done body guard mid hg, rfl, hFlag⟩, ?_⟩,
-          ?_⟩
-        · rintro suffix ⟨out, hr, hh, _⟩
-          exact ((Loop.runBranch_eq_some_iff_of_test_false body guard mid out hh suffix hg).mp hr).1
-        · intro suffix out hr hh _
-          rw [((Loop.runBranch_eq_some_iff_of_test_false body guard mid out hh suffix hg).mp hr).2]
-          exact hEffect
-    obtain ⟨⟨after, ⟨out, hTail, hOut, hFlag⟩, hAfter⟩, hResult⟩ := hSuffix
-    have hWinner := (Loop.runBranch_iteration body guard hTrue hRun hHalt after).trans hTail
-    have hUnique : ∀ trace, accepts cfg trace → trace = 0 :: (before ++ after) := by
-      rintro trace ⟨final, hEnd, hFinal, hTagged⟩
-      obtain ⟨first, ⟨middle, last, hSplit, hr, hh, hs⟩, _⟩ :=
-        (Loop.runBranch_eq_some_iff_of_test_true body guard cfg final hFinal trace hTrue).mp hEnd
-      have hChosen : nativeLayerControllerProgress state tally middle = true := by
-        cases hg : Loop.test guard middle with
-        | true =>
-          change Loop.test (layerSucceededChoice state) middle = true at hg
-          simp only [nativeLayerControllerProgress, hg, Bool.true_or]
-        | false =>
-          obtain ⟨_, hFinish⟩ :=
-            (Loop.runBranch_eq_some_iff_of_test_false body guard middle final hFinal last hg).mp hs
-          change Loop.test (layerSucceededChoice state) middle = false at hg
-          rw [nativeLayerControllerProgress, hg, Bool.false_or, beq_iff_eq]
-          rw [hFinish] at hTagged
-          exact hTagged
-      have hEq : first = before := hBefore first ⟨middle, hr, hh, hChosen⟩
-      subst first
-      have hMid : middle = mid := Option.some.inj (hr.symm.trans hRun)
-      subst middle
-      exact hSplit.trans (congrArg (fun t => 0 :: (before ++ t))
-        (hAfter last ⟨final, hs, hFinal, hTagged⟩))
-    refine ⟨⟨0 :: (before ++ after), ⟨out, hWinner, hOut, hFlag⟩, hUnique⟩, ?_⟩
-    intro trace final hRunFinal hHaltFinal hTagged
-    have ht := hUnique trace ⟨final, hRunFinal, hHaltFinal, hTagged⟩
-    rw [ht, hWinner, Option.some.injEq] at hRunFinal
-    exact hRunFinal ▸ hResult after out hTail hOut hFlag
-
 /-- Run the ranked controller on its concrete workspace. The callbacks supply the
 compiled command query and the nested sweep for each requested gate of the previous layer.
 The tagged completion selects one full halting trace. -/
@@ -24367,7 +24325,8 @@ private theorem compiledLayerController_loopBounds {core capacity k q N : ℕ}
       exact ⟨cmd, reply, next, hCommand, hn, hv⟩
     · exact ⟨some state, ready, layer, bounded⟩
   have hCorrect (fuel : ℕ) (hf : state.rank N < fuel) :=
-    nativeLayerControllerLoop_existsUnique body (bank.registers 3) (tapes 4)
+    Loop.existsUnique_selectedTrace body (layerSucceededChoice (bank.registers 3))
+      (fun out => out.tapes.workTapes (tapes 4) 0 == some true)
       (fun out => out.tapes.workTapes (tapes 4) =
           tapeOfList (encLayerControllerTally (some (result fuel state))) ∧
         CompiledLayerControllerCompletion (capacity := capacity) (k := k) (q := q)
@@ -24429,8 +24388,10 @@ private theorem compiledLayerController_loopBounds {core capacity k q N : ℕ}
     cases st with
     | none => exact hv.2.2
     | some s => exact Bool.noConfusion ((hGuard last s hv).symm.trans hFalse)
-  exact ⟨hBounds.1, hBounds.2, (hCorrect _ (Nat.lt_succ_self _)).1,
-    hObserve, fun fuel hFuel => (hCorrect fuel hFuel).2⟩
+  refine ⟨hBounds.1, hBounds.2, ?_, hObserve, ?_⟩
+  · simpa only [beq_iff_eq] using (hCorrect _ (Nat.lt_succ_self _)).1
+  · intro fuel hFuel
+    simpa only [beq_iff_eq] using (hCorrect fuel hFuel).2
 
 open AuxPDA AuxPDACompiler Classical in
 private theorem exists_compiledLayerControllerLoop {A : Type} {encA : A ↪ List Bool}
@@ -25643,6 +25604,236 @@ private theorem compiledOutputLayer_tallyVerdict
       some (!decide ((LayerTranscript.minimum C top w).selected.card = 0)) := rfl
   rw [hValue, hCard]
   by_cases h : C.Eval output <;> simp [h]
+
+/-- Inspect the two leading option tags, retaining the tally and both head positions.
+An untagged branch leaves the flag blank. A tie writes false and a tally writes true. -/
+private noncomputable def inspectLayerTallyTag {m : ℕ} (tally flag : Fin m) :
+    MultiTapeTM m Bool Bool :=
+  MultiTapeTM.ofTr false fun read _ work =>
+    if read then
+      ⟨0, (fun i => if i = tally then (none, -1) else if i = flag then
+        (some (some (work tally == some true)), 0) else (none, 0)), none, none⟩
+    else if work tally = some true then
+      ⟨0, (fun i => (none, if i = tally then 1 else 0)), none, some true⟩
+    else
+      ⟨0, (fun _ => (none, 0)), none, none⟩
+
+private theorem runsBetween_inspectLayerTallyTag_untagged {m : ℕ} (tally flag : Fin m)
+    (cfg : Cfg m Bool Unit input) (hRead : cfg.workTapeSymbols tally ≠ some true) :
+    RunsBetween (inspectLayerTallyTag tally flag) cfg cfg 2 (m * 3) := by
+  let tm := inspectLayerTallyTag tally flag
+  apply RunsBetween.of_runFrom
+  change tm.runFrom (cfg.withState (some false)) 2 = cfg.withState none
+  have hStep : tm.step (cfg.withState (some false)) = cfg.withState none := by
+    rw [step_of_state rfl]
+    have h : (cfg.withState (some false)).workTapeSymbols tally ≠ some true := hRead
+    simp only [tm, inspectLayerTallyTag, tr_ofTr, Bool.false_eq_true, ite_false, h]
+    refine Cfg.ext rfl ?_ (funext fun _ => rfl) ?_ ?_
+    · simp [Action.apply_inputPos, Cfg.withState]
+    · funext i
+      simp [Action.apply_workTapePos, Cfg.withState]
+    · simp [Action.apply_output, Cfg.withState]
+  rw [runFrom_succ, runFrom_one, hStep, step_of_halt rfl]
+
+private theorem runsBetween_inspectLayerTallyTag_tagged {m : ℕ} (tally flag : Fin m)
+    (cfg : Cfg m Bool Unit input) (value : Option LayerScanTally) (hDistinct : tally ≠ flag)
+    (hWord : cfg.workTapes tally = tapeOfList (encLayerControllerTally (some value)))
+    (hOrigin : cfg.workTapePos tally = 0)
+    (hBlank : cfg.workTapes flag = tapeOfList []) (hFlag : cfg.workTapePos flag = 0) :
+    let out := { cfg with
+      workTapes := Function.update cfg.workTapes flag (tapeOfList [value.isSome]) }
+    RunsBetween (inspectLayerTallyTag tally flag) cfg out 2 (m * 3) := by
+  intro out
+  let tm := inspectLayerTallyTag tally flag
+  apply RunsBetween.of_runFrom
+  change tm.runFrom (cfg.withState (some false)) 2 = out.withState none
+  let next : Cfg m Bool Bool input := ⟨some true, cfg.inputPos, cfg.workTapes,
+    (fun i => cfg.workTapePos i + (if i = tally then 1 else 0)), cfg.output⟩
+  have hTag : (cfg.withState (some false)).workTapeSymbols tally = some true := by
+    change cfg.workTapes tally (cfg.workTapePos tally) = some true
+    rw [hWord, hOrigin]
+    rfl
+  have hFirst : tm.step (cfg.withState (some false)) = next := by
+    rw [step_of_state rfl]
+    simp only [tm, inspectLayerTallyTag, tr_ofTr, Bool.false_eq_true, ite_false, hTag, ite_true]
+    refine Cfg.ext rfl ?_ (funext fun _ => rfl) ?_ ?_
+    · simp [Action.apply_inputPos, Cfg.withState, next]
+    · funext i
+      by_cases hi : i = tally <;> simp [next, hi, Action.apply_workTapePos, Cfg.withState]
+    · simp [Action.apply_output, next, Cfg.withState]
+  have hVal : (next.workTapeSymbols tally == some true) = value.isSome := by
+    change (cfg.workTapes tally (cfg.workTapePos tally + (if tally = tally then 1 else 0)) ==
+      some true) = value.isSome
+    rw [hWord, hOrigin, ite_eq_left rfl, zero_add]
+    cases value <;> rfl
+  have hWritten : Function.update (cfg.workTapes flag) 0 (some value.isSome) =
+      tapeOfList [value.isSome] := by
+    rw [hBlank]
+    simpa only [List.nil_append, List.length_nil, Nat.cast_zero] using
+      (tapeOfList_append_single ([] : List Bool) value.isSome).symm
+  have hSecond : tm.step next = out.withState none := by
+    rw [step_of_state rfl]
+    simp only [tm, inspectLayerTallyTag, tr_ofTr, ite_true, hVal]
+    refine Cfg.ext rfl ?_ ?_ ?_ ?_
+    · simp [Action.apply_inputPos, next, out, Cfg.withState]
+    · funext i
+      by_cases h : i = flag
+      · subst i
+        have hp : next.workTapePos flag = 0 := by simp [next, hDistinct.symm, hFlag]
+        rw [Action.apply_workTapes]
+        simp only [hDistinct.symm, ite_false, ite_true, Cfg.withState, out, Function.update_self]
+        change Function.update (cfg.workTapes flag) (next.workTapePos flag) (some value.isSome) = _
+        rw [hp]
+        exact hWritten
+      · by_cases hi : i = tally <;>
+          simp [Action.apply_workTapes, next, out, Cfg.withState, hi, h, hDistinct]
+    · funext i
+      by_cases hi : i = tally <;> by_cases h : i = flag <;>
+        simp [Action.apply_workTapePos, hi, h, hDistinct.symm, next, out, Cfg.withState]
+    · simp [Action.apply_output, next, out, Cfg.withState]
+  rw [runFrom_succ, runFrom_one, hFirst, hSecond]
+
+
+private inductive LayerExitRoute where
+  | reject
+  | tie
+  | next
+  | verdict
+  deriving DecidableEq
+
+private def layerExitRoute (tag : Option (Option LayerScanTally)) (visited marks : ℕ) :
+    LayerExitRoute :=
+  match tag with
+  | none => .reject
+  | some none => .tie
+  | some (some _) => if visited < marks then .next else .verdict
+
+private def selectLayerExitRoute {m : ℕ} (flag marker : Fin m)
+    (_ : Option Bool) (work : Fin m → Option Bool) (_ : Option Bool) : LayerExitRoute :=
+  match work flag with
+  | none => .reject
+  | some false => .tie
+  | some true => if work marker = some true then .next else .verdict
+
+private theorem selectLayerExitRoute_of_words {m : ℕ} {S : Type} {input : List Bool}
+    (flag marker : Fin m) (cfg : AuxPDA.Cfg m Bool Bool S input)
+    (tag : Option (Option LayerScanTally)) (visited marks : ℕ)
+    (hFlag : cfg.tapes.workTapes flag = tapeOfList (tag.map Option.isSome).toList)
+    (hFlagHead : cfg.tapes.workTapePos flag = 0)
+    (hMarks : cfg.tapes.workTapes marker = tapeOfList (List.replicate marks true))
+    (hMarkHead : cfg.tapes.workTapePos marker = (visited : ℤ)) :
+    Dispatch.selected (selectLayerExitRoute flag marker) cfg =
+      layerExitRoute tag visited marks := by
+  have hBit : cfg.tapes.workTapeSymbols flag = tag.map Option.isSome := by
+    change cfg.tapes.workTapes flag (cfg.tapes.workTapePos flag) = _
+    rw [hFlag, hFlagHead]
+    cases tag <;> rfl
+  have hClock : cfg.tapes.workTapeSymbols marker =
+      if visited < marks then some true else none := by
+    change cfg.tapes.workTapes marker (cfg.tapes.workTapePos marker) = _
+    rw [hMarks, hMarkHead, tapeOfList_ofNat, List.getElem?_replicate]
+  unfold Dispatch.selected selectLayerExitRoute
+  rw [hBit, hClock]
+  rcases tag with _ | (_ | tally)
+  · rfl
+  · rfl
+  · by_cases h : visited < marks <;> simp [layerExitRoute, h]
+
+
+private noncomputable def inspectAndDispatchLayerExit {m : ℕ} {State : LayerExitRoute → Type}
+    (phase : ∀ route, CountingAuxPDA m Bool Bool (State route))
+    (tally flag marker : Fin m) :=
+  let inspect := inspectLayerTallyTag tally flag
+  let read := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic inspect)
+  read.seq (dispatch phase (selectLayerExitRoute flag marker))
+
+/-- A fixed inspection prefix reads the tally tag and selects one continuation from the current
+layer marker. This works both on a tagged scan and on a failed branch. -/
+private theorem inspectAndDispatchLayerExit_spec
+    {m : ℕ} {S : Type} {State : LayerExitRoute → Type}
+    (phase : ∀ route, CountingAuxPDA m Bool Bool (State route))
+    (tally flag marker : Fin m) (cfg : AuxPDA.Cfg m Bool Bool S input)
+    (tag : Option (Option LayerScanTally)) (visited marks : ℕ) (hSeparate : tally ≠ flag)
+    (hTag : match tag with
+      | none => cfg.tapes.workTapeSymbols tally ≠ some true
+      | some value =>
+          cfg.tapes.workTapes tally = tapeOfList (encLayerControllerTally (some value)) ∧
+            cfg.tapes.workTapePos tally = 0)
+    (hBlank : cfg.tapes.workTapes flag = tapeOfList []) (hFlag : cfg.tapes.workTapePos flag = 0)
+    (hMarks : cfg.tapes.workTapes marker = tapeOfList (List.replicate marks true))
+    (hMarker : cfg.tapes.workTapePos marker = (visited : ℤ)) (hFlagMarker : marker ≠ flag) :
+    let data : Cfg m Bool Unit input := { cfg.tapes.withState none with
+      workTapes := Function.update cfg.tapes.workTapes flag
+        (tapeOfList (tag.map Option.isSome).toList) }
+    let middle : AuxPDA.Cfg m Bool Bool Bool input := ⟨data.withState none, cfg.stack⟩
+    let route := layerExitRoute tag visited marks
+    let machine := inspectAndDispatchLayerExit phase tally flag marker
+    let start := Sequential.start machine cfg
+    ∃ before : List ℕ,
+      (∀ clock, (phase route).HaltsWithin clock (Dispatch.start phase route middle) →
+        machine.HaltsWithin (2 + (clock + 1)) start) ∧
+      (∀ i tail, machine.runBranch start (before ++ i :: tail) =
+        if i = 0 then ((phase route).runBranch (Dispatch.start phase route middle) tail).map
+          (fun reached => Sequential.right (Dispatch.embed route reached)) else none) ∧
+      ∀ trace out, machine.runBranch start trace = some out → out.Halted →
+        ∃ after, trace = before ++ after := by
+  intro data middle route machine start
+  let readTag := inspectLayerTallyTag tally flag
+  let readAux := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic readTag)
+  let select := selectLayerExitRoute flag marker
+  let choice := dispatch phase select
+  have hData : RunsBetween readTag (cfg.tapes.withState (none : Option Unit)) data 2 (m * 3) := by
+    cases tag with
+    | none =>
+      have hSame : data = cfg.tapes.withState (none : Option Unit) := by
+        refine Cfg.ext rfl rfl ?_ rfl rfl
+        change Function.update cfg.tapes.workTapes flag (tapeOfList []) = cfg.tapes.workTapes
+        rw [← hBlank, Function.update_eq_self]
+      rw [hSame]
+      exact runsBetween_inspectLayerTallyTag_untagged tally flag _ hTag
+    | some value =>
+      exact runsBetween_inspectLayerTallyTag_tagged tally flag _ value hSeparate
+        hTag.1 hTag.2 hBlank hFlag
+  obtain ⟨hTime, ⟨before, hBefore, hUnique⟩⟩ := deterministicAux_runBetween readTag cfg data hData
+  have hRead : Dispatch.selected select middle = route :=
+    selectLayerExitRoute_of_words flag marker middle tag visited marks
+      (Function.update_self ..) hFlag
+      ((Function.update_of_ne hFlagMarker _ _).trans hMarks) hMarker
+  have hStart : start = Sequential.left choice (Sequential.start readAux cfg) :=
+    AuxPDA.Cfg.ext (Cfg.ext (congrArg some (seq_q₀ readAux choice)) rfl rfl rfl rfl) rfl
+  have hDet : ∀ c : AuxPDA.Cfg m Bool Bool Bool input, (readAux.actions c).length ≤ 1 :=
+    ofDeterministic_actions_length_le_one readTag
+  refine ⟨before, ?_, ?_, ?_⟩
+  · intro clock hClock
+    rw [hStart]
+    apply Sequential.haltsWithin_left readAux choice hTime
+    intro before' mid hr hh
+    rw [(hUnique before' mid hr hh).2]
+    have h := Dispatch.haltsWithin_entry phase select middle clock
+    rw [hRead] at h
+    exact h hClock
+  · intro i after
+    change (readAux.seq choice).runBranch start (before ++ i :: after) = _
+    have hPrefix : readAux.runBranch (Sequential.start readAux cfg) before = some middle := hBefore
+    rw [hStart, Sequential.runBranch_suffix readAux choice hPrefix (show middle.Halted from rfl)]
+    change (((dispatch phase select).runBranch (Dispatch.entry State middle) (i :: after)).map
+      Sequential.right) = _
+    rw [Dispatch.runBranch_entry, hRead]
+    split
+    · rw [Option.map_map]
+      rfl
+    · rfl
+  · intro indices out hRun hHalt
+    let final : AuxPDA.Cfg m Bool Bool (layerMachineState choice) input :=
+      ⟨out.tapes.withState none, out.stack⟩
+    have hFinal : Sequential.right (First := Bool) final = out :=
+      AuxPDA.Cfg.ext (Cfg.ext (show out.tapes.state = none from hHalt).symm
+        rfl rfl rfl rfl) rfl
+    rw [hStart, ← hFinal] at hRun
+    obtain ⟨after, hAfter, _⟩ := (Sequential.runBranch_eq_some_iff_after_deterministic_first
+      readAux choice hDet hBefore rfl final rfl indices).mp hRun
+    exact ⟨after, hAfter⟩
+
 
 end LayerContinuation
 

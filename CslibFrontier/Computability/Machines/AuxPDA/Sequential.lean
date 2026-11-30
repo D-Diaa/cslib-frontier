@@ -1165,6 +1165,81 @@ theorem exists_finish_of_runBranch
         omega
       exact ih after.length hShort (hNext cfg hValid hGuard before next hBefore hDone) hAfter rfl
 
+/-- A decreasing loop whose iterations have one trace that either continues or reaches a
+selected terminal configuration itself has a unique selected trace. Each selected endpoint
+satisfies the terminal invariant. -/
+theorem existsUnique_selectedTrace
+    (body : CountingAuxPDA k Symbol StackSym State)
+    (guard : Option Symbol → (Fin k → Option Symbol) → Option StackSym → Bool)
+    (selected : AuxPDA.Cfg k Symbol StackSym (Option State) input → Bool)
+    (completed : AuxPDA.Cfg k Symbol StackSym (Option State) input → Prop)
+    (active : AuxPDA.Cfg k Symbol StackSym State input → ℕ → Prop)
+    (hGuard : ∀ c r, active c r → test guard c = true)
+    (hStep : ∀ c r, active c r →
+      (∃! trace, ∃ out, body.runBranch (enter body c) trace = some out ∧ out.Halted ∧
+        (test guard out || selected (finish out)) = true) ∧
+      ∀ trace out, body.runBranch (enter body c) trace = some out → out.Halted →
+        (test guard out || selected (finish out)) = true →
+        if test guard out then ∃ r' < r, active out r'
+        else completed (finish out))
+    (cfg : AuxPDA.Cfg k Symbol StackSym State input) (rank : ℕ) (h : active cfg rank) :
+    let accepts (c : AuxPDA.Cfg k Symbol StackSym State input) (trace : List ℕ) : Prop :=
+      ∃ out, (body.repeatWhile guard).runBranch (check c) trace = some out ∧
+        out.Halted ∧ selected out = true
+    (∃! trace, accepts cfg trace) ∧
+      ∀ trace out, (body.repeatWhile guard).runBranch (check cfg) trace = some out →
+        out.Halted → selected out = true → completed out := by
+  intro accepts
+  induction rank using Nat.strong_induction_on generalizing cfg with
+  | ind rank ih =>
+    have hTrue := hGuard cfg rank h
+    obtain ⟨⟨before, ⟨mid, hRun, hHalt, hProgress⟩, hBefore⟩, hDecrease⟩ := hStep cfg rank h
+    have hEffect := hDecrease before mid hRun hHalt hProgress
+    have hSuffix : (∃! trace, accepts mid trace) ∧
+        ∀ trace out, (body.repeatWhile guard).runBranch (check mid) trace = some out →
+          out.Halted → selected out = true →
+          completed out := by
+      cases hg : test guard mid with
+      | true =>
+        rw [ite_eq_left hg] at hEffect
+        obtain ⟨r', hRank, hActive⟩ := hEffect
+        exact ih r' hRank mid hActive
+      | false =>
+        have hFlag : selected (finish mid) = true := by
+          simpa only [hg, Bool.false_or] using hProgress
+        simp only [hg, Bool.false_eq_true, ite_false] at hEffect
+        refine ⟨⟨[0], ⟨finish mid, runBranch_done body guard mid hg, rfl, hFlag⟩, ?_⟩,
+          ?_⟩
+        · rintro suffix ⟨out, hr, hh, _⟩
+          exact ((runBranch_eq_some_iff_of_test_false body guard mid out hh suffix hg).mp hr).1
+        · intro suffix out hr hh _
+          rw [((runBranch_eq_some_iff_of_test_false body guard mid out hh suffix hg).mp hr).2]
+          exact hEffect
+    obtain ⟨⟨after, ⟨out, hTail, hOut, hFlag⟩, hAfter⟩, hResult⟩ := hSuffix
+    have hWinner := (runBranch_iteration body guard hTrue hRun hHalt after).trans hTail
+    have hUnique : ∀ trace, accepts cfg trace → trace = 0 :: (before ++ after) := by
+      rintro trace ⟨final, hEnd, hFinal, hTagged⟩
+      obtain ⟨first, ⟨middle, last, hSplit, hr, hh, hs⟩, _⟩ :=
+        (runBranch_eq_some_iff_of_test_true body guard cfg final hFinal trace hTrue).mp hEnd
+      have hChosen : (test guard middle || selected (finish middle)) = true := by
+        cases hg : test guard middle with
+        | true => rfl
+        | false =>
+          obtain ⟨_, hFinish⟩ :=
+            (runBranch_eq_some_iff_of_test_false body guard middle final hFinal last hg).mp hs
+          simpa only [hg, Bool.false_or, ← hFinish] using hTagged
+      have hEq : first = before := hBefore first ⟨middle, hr, hh, hChosen⟩
+      subst first
+      have hMid : middle = mid := Option.some.inj (hr.symm.trans hRun)
+      subst middle
+      exact hSplit.trans (congrArg (fun t => 0 :: (before ++ t))
+        (hAfter last ⟨final, hs, hFinal, hTagged⟩))
+    refine ⟨⟨0 :: (before ++ after), ⟨out, hWinner, hOut, hFlag⟩, hUnique⟩, ?_⟩
+    intro trace final hRunFinal hHaltFinal hTagged
+    have ht := hUnique trace ⟨final, hRunFinal, hHaltFinal, hTagged⟩
+    rw [ht, hWinner, Option.some.injEq] at hRunFinal
+    exact hRunFinal ▸ hResult after out hTail hOut hFlag
+
 end Loop
 
 end Loop
