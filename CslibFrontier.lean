@@ -4057,7 +4057,6 @@ public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Laplacian
 public import CslibFrontier.Computability.TreeEval.Ary.Packed.InterpolationSpace
 public import CslibFrontier.Algorithms.Lean.SteinerTree.KMB
 public import CslibFrontier.Logics.FirstOrder.Ordered.Projection.Reduction
-public import CslibFrontier.Computability.LogSpaceDerandomization.NormalizedAtomRows.Integrated
 public import CslibFrontier.Computability.Communication.Nondeterministic.ExtensionComplexity
 public import CslibFrontier.Computability.Complexity.Classes.ApproximationSchemes
 public import CslibFrontier.Computability.Probabilistic.Sampling.BitString
@@ -8363,6 +8362,7 @@ public import CslibFrontier.Algorithms.Lean.SuffixArray.Kasai
 public import CslibFrontier.Computability.QueryComplexity.SensitivitySeparation.Internal.SeparationArithmetic
 public import CslibFrontier.Computability.WangTile.SeededUndecidable
 public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.RowFunction
+public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.RowFunctionMoment
 public import CslibFrontier.Logics.Propositional.PseudoBoolean.Graph.Dimacs
 public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.BoundaryRotation
 public import CslibFrontier.Computability.Circuit.Boolean.Iteration.Active

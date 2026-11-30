@@ -194,6 +194,15 @@ The explicit allocation depends on the positive prefix horizon; recursive reserv
 copy routing and parameter/workspace growth remain open. See the module documentation and
 [ReserveOutput tests](../../CslibFrontierTests/ReserveOutput.lean) for the exact reserve and
 amplification.
+For a row function other than the normalized atom (the bins of the copies, scores,
+preparations), use `rowFunction_fourth_moment` of
+[ActualMoment](../../CslibFrontier/Computability/LogSpaceDerandomization/NormalizedAtomRows/ActualMoment.lean):
+it takes any `RowCompression.RowFunction` and any denominator in `[0, 1]` that vanishes at light
+entries, its conclusion is on the full rank mask, and its constant does not depend on the row
+function. `rowFunction_fourth_moment_oneSignal` needs no denominator. Both rest on
+`RowFunction.exists_moment_le` of
+[RowFunctionMoment](../../CslibFrontier/Computability/LogSpaceDerandomization/RowCompression/RowFunctionMoment.lean),
+which knows nothing of the hierarchy environment.
 `actual_normalized_fourth_moment_capacity` bounds the row fourth moment of the difference
 of output fourth roots by `C*ε^4`. Its output evaluates the actual compression iterate,
 unchanged initial default, raw increments and dyadic floor; its first rank is full terminal
