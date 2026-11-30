@@ -9,6 +9,7 @@ module
 import all CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.LayerScan
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.MinIsolation
 import all CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.NativeReplay
+import all CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.NativeLayerSweep
 import all CslibFrontier.Computability.Machines.AuxPDA.Sequential
 import all CslibFrontier.Computability.Machines.AuxPDA.StackTransfer
 
@@ -359,6 +360,110 @@ example :
   dsimp only [next]
   rw [← applyLayerReply_of_indexed state resume (some 3)]
   exact @h (ctx, some (some 3)) [true] hwidth
+
+-- One stored state prepares the child request and the continuation for its reply.
+open Cslib.Code.JustesenFamily in
+example (seed : Fin (codeLength 9 0) → Bool) :
+    let sweep : LayerSweepRequest := ⟨9, 2, 0, List.ofFn seed, 17, 253⟩
+    let tally : Option LayerScanTally := some ⟨2, 10, none⟩
+    let state : NextLayerState (Fin 9) := ⟨7, tally, .andRight 6 4⟩
+    let call : LayerChildCommand := ⟨⟨7, tally, .record 4⟩, ⟨9, 2, 6, List.ofFn seed, 17, 253⟩⟩
+    sweep.command exCircuit (by decide) (some (state.mapIndex Fin.val)) = some (.child call) ∧
+      applyLayerReply (call.resume, some (some 3)) = some ⟨8, some ⟨3, 17, none⟩, .inspect⟩ ∧
+      sweep.command exCircuit (by decide) none = none ∧
+      sweep.command exCircuit (by decide) (some ⟨9, none, .inspect⟩) = some (.done none) := by
+  intro sweep tally state call
+  refine ⟨?_, rfl, rfl, rfl⟩
+  rw [sweep.command_of_indexed exCircuit (by decide) seed rfl state]
+  rfl
+
+-- The prepared loop drops the rejected trace while retaining both equal successful traces
+-- and the accepted trace that reports a false child.
+example (seed : List Bool) :
+    let r : LayerSweepRequest := ⟨9, 2, 0, seed, 17, 253⟩
+    let state : NextLayerState ℕ := ⟨7, some ⟨2, 10, none⟩, .andRight 6 4⟩
+    let call (q : LayerSweepRequest) : List (Option (Option ℕ)) :=
+      if q.target = 6 then [none, some (some 3), some none, some (some 3)] else []
+    r.runPreparedFrom exCircuit (by decide) call 3 (some state) =
+      [some ⟨3, 17, none⟩, some ⟨2, 10, none⟩, some ⟨3, 17, none⟩] := rfl
+
+-- A tied minimum has both completion routing flags and a one-bit result tag.
+open Turing Turing.MultiTapeTM in
+example :
+    let rejected := encOption encLayerControllerCommand none
+    let tied := encOption encLayerControllerCommand (some (.done none))
+    let read (high : Bool) (word : List Bool) :=
+      (layerRouteFlagT high).run (layerRouteFlagT high).q₀ word
+    read true rejected = [false] ∧ read false rejected = [false] ∧
+      read true tied = [true] ∧ read false tied = [true] ∧
+      (layerCommandValueT false).run (layerCommandValueT false).q₀ tied = [true] :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+-- Selecting a longer child ID retains the seed and the nonzero count and weight sum.
+open Turing Turing.MultiTapeTM in
+example :
+    let context : LayerSweepRequest := ⟨130, 4, 0, [true, false, true], 17, 253⟩
+    let expected : LayerSweepRequest := ⟨130, 4, 129, [true, false, true], 17, 253⟩
+    let word := encLayerSweepRetarget (129, context)
+    (encLayerSweepRequest expected).length ≤ word.length ∧
+      ∃ (k : ℕ) (Q : Type) (tm : MultiTapeTM (k + 1) Bool Q) (clock space : ℕ),
+        ReplayBufferedQuery tm (encBits [true]) word (encLayerSweepRequest expected)
+          clock space := by
+  intro context expected word
+  refine ⟨context.retarget_length_le 129, ?_⟩
+  obtain ⟨k, Q, _, tm, B, D, W, h⟩ := exists_layerSweepRetargetQuery encBits word.length
+  have hwidth : word.length ≤ word.length * (((encBits [true]).length).log2 + 1) :=
+    Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
+  let n := (encBits [true]).length
+  have hSelected : context.retarget 129 = expected := rfl
+  refine ⟨k, Q, tm, B * (n + 1) ^ D, W * (n.log2 + 1), ?_⟩
+  rw [← hSelected]
+  exact @h context 129 [true] hwidth
+
+-- The appended layout has concrete disjoint space for the retained controller word.
+example :
+    let bank := LayerSweepRequestWriterTapes.appended 3 1 (1 : Fin 3)
+    bank.copy 0 = 1 ∧ bank.copy 1 = 4 ∧ bank.framing 0 = 5 ∧
+      bank.framing 1 = 6 ∧ bank.copy 2 = 7 := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+-- Replacing a longer request with a shorter one clears the old suffix and preserves the
+-- source word and the separate marker tape.
+open Turing Turing.MultiTapeTM in
+example :
+    let copy : Fin 3 ↪ Fin 4 := Fin.castAddEmb 1
+    let before := wordsCfgAt [false] 0 (none : Option Unit)
+      ![[true, true, true], [false], [], [true, false]] [true]
+    let tm := replaceWorkWord copy true
+    let after := tm.runFrom (before.withState (some tm.q₀)) 28
+    after.Halted ∧ after.inputPos = 0 ∧ after.output = [true] ∧
+      after.workTapes (copy 0) = tapeOfList [false] ∧
+      after.workTapes (copy 0) 1 = none ∧
+      after.workTapes (copy 1) = tapeOfList [false] ∧
+      after.workTapes (copy 2) = tapeOfList [] ∧
+      after.workTapes 3 = tapeOfList [true, false] := by
+  intro copy before tm after
+  have hw (i : Fin 3) :
+      before.workTapes (copy i) = tapeOfList (![[true, true, true], [false], []] i) := by
+    fin_cases i <;> rfl
+  have hp (i : Fin 3) : before.workTapePos (copy i) = 0 := rfl
+  have hr := (runsBetween_replaceWorkWord copy true before [true, true, true] [false] hw hp).1
+  change after = _ at hr
+  rw [hr]
+  refine ⟨rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_⟩
+  · simp only [Cfg.withState, Function.update_self]
+  · change Function.update before.workTapes (copy 0) (tapeOfList [false]) (copy 0) 1 = none
+    rw [Function.update_self]
+    rfl
+  · have h : copy 1 ≠ copy 0 := copy.injective.ne (by decide)
+    simp only [Cfg.withState, Function.update_of_ne h]
+    exact hw 1
+  · have h : copy 2 ≠ copy 0 := copy.injective.ne (by decide)
+    simp only [Cfg.withState, Function.update_of_ne h]
+    exact hw 2
+  · have h : (3 : Fin 4) ≠ copy 0 := by decide
+    simp only [Cfg.withState, Function.update_of_ne h]
+    rfl
 
 -- The stored OR query validates both IDs and returns the child's reversed push word.
 example :
@@ -1174,5 +1279,110 @@ example :
         hr' hr hh' hh)
     hsingle (tree.existsUnique_online_min (fun _ => 0) hmin huniqueTree)
   simpa only [tree, ProofTree.weight, forall_const, and_true] using h
+
+-- A completed command leaves its tally in place and clears the state to stop the loop.
+open Turing Turing.MultiTapeTM in
+example :
+    let layout : LayerControllerResetTapes 5 :=
+      ⟨Fin.castLEEmb (by decide), [3], by decide, by decide⟩
+    let ws : Fin 5 → List Bool := ![[true, false], [], [], [false], [true, true]]
+    let start : Turing.AuxPDA.Cfg 5 Bool Bool Unit [] :=
+      ⟨{ wordsCfgAt [] 0 none ws [] with workTapePos := ![0, 0, 0, 1, 0] }, [true]⟩
+    let machine := Turing.CountingAuxPDA.ofMultiTapeCTM (StackSym := Bool)
+      (Turing.MultiTapeCTM.ofDeterministic (resetLayerController layout))
+    ∃ trace out, machine.runBranch (Turing.CountingAuxPDA.Sequential.start machine start)
+        trace = some out ∧ out.Halted ∧
+      out.tapes.workTapes 0 = tapeOfList [] ∧ out.tapes.workTapes 3 = tapeOfList [] ∧
+      out.tapes.workTapePos 3 = 0 ∧ out.tapes.workTapes 4 = tapeOfList [true, true] ∧
+      out.stack = [true] := by
+  intro layout ws start machine
+  let offsets : Fin 5 → ℕ := ![0, 0, 0, 1, 0]
+  have hReady : LayerControllerResetReady layout (start.tapes.withState none)
+      [true, false] [] ws offsets := by
+    refine ⟨?_, ?_, ?_, ?_, ?_⟩
+    · intro i
+      fin_cases i <;> rfl
+    · intro i
+      fin_cases i <;> rfl
+    · intro i hi
+      have he : i = 3 := List.mem_singleton.mp hi
+      subst i
+      rfl
+    · intro i hi
+      have he : i = 3 := List.mem_singleton.mp hi
+      subst i
+      rfl
+    · intro i hi
+      have he : i = 3 := List.mem_singleton.mp hi
+      subst i
+      exact Nat.le_refl 1
+  obtain ⟨_, ⟨trace, hTrace, _⟩, _⟩ :=
+    resetLayerController_fromCfg layout start [true, false] [] ws offsets hReady
+  refine ⟨trace, _, hTrace, rfl, rfl, ?_, rfl, rfl, rfl⟩
+  exact tapeOfList_nil.symm
+
+-- A tied minimum stops the controller and still writes a completion tag.
+open Turing Turing.MultiTapeTM Turing.CountingAuxPDA in
+example :
+    let tapes := Function.Embedding.refl (Fin 6)
+    let value : LayerCommandValue := .inr none
+    let cfg : AuxPDA.Cfg 6 Bool Bool Unit [] :=
+      ⟨wordsCfgAt [] 0 none (layerValueEntryWords value) [], [false]⟩
+    let project := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic
+      (projectLiveLayerCommandValue false (layerValueProjection tapes)))
+    let reset := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic
+      (resetLayerController (layerValueResetTapes tapes false)))
+    let machine := project.seq reset
+    ∃ trace out, machine.runBranch (Sequential.start machine cfg) trace = some out ∧
+      out.Halted ∧ out.tapes.workTapes 2 = tapeOfList [] ∧
+      out.tapes.workTapes 4 = tapeOfList [true] ∧ out.stack = [false] := by
+  intro tapes value cfg project reset machine
+  have hWords (i : Fin 6) : cfg.tapes.workTapes (tapes i) =
+      tapeOfList (layerValueEntryWords value i) := rfl
+  obtain ⟨_, _, trace, hr, _⟩ := layerValueCommand_fromCfg tapes value cfg hWords (fun _ => rfl)
+  have hExit := layerValueExit_selected tapes value (cfg.tapes.withState none) hWords
+  exact ⟨trace, _, hr, rfl, hExit 2, hExit 4, rfl⟩
+
+-- Rejection ignores a marked, displaced reply and leaves the candidate tape blank.
+open Turing Turing.MultiTapeTM Turing.CountingAuxPDA in
+example :
+    let copy : Fin 3 ↪ Fin 4 := Fin.castLEEmb (by decide)
+    let cfg : AuxPDA.Cfg 4 Bool Bool Unit [] :=
+      ⟨{ wordsCfgAt [] 0 none ![[], [true, true], [], [false]] [] with
+        workTapePos := ![0, 1, 0, 0] }, [true]⟩
+    let publish := publishLayerChildState copy 3
+    ∃ trace out, publish.runBranch (Sequential.start publish cfg) trace = some out ∧
+      out.Halted ∧ out.tapes.workTapes 0 = tapeOfList [] ∧
+        out.tapes.workTapes 1 = tapeOfList [true, true] ∧
+        out.tapes.workTapePos 1 = 1 ∧ out.stack = [true] := by
+  intro copy cfg publish
+  have hReady : LayerChildPublicationReady copy 3 cfg none := by
+    refine ⟨rfl, rfl, ?_, ?_⟩ <;> intro hf <;> cases hf
+  obtain ⟨_, ⟨trace, hr, _⟩, _⟩ :=
+    publishLayerChildState_fromCfg copy 3 cfg none 0 (Nat.zero_le _) hReady
+  exact ⟨trace, _, hr, rfl, rfl, rfl, rfl, rfl⟩
+
+-- A successful false-child reply moves its successor and clears the nested reply tape.
+open Turing Turing.MultiTapeTM Turing.CountingAuxPDA in
+example :
+    let copy : Fin 3 ↪ Fin 4 := Fin.castLEEmb (by decide)
+    let context : LayerReplyContext := ⟨3, some ⟨2, 5, none⟩, .record 4⟩
+    let next := applyLayerReply (context, some none)
+    let word := encOption encNextLayerState next
+    let cfg : AuxPDA.Cfg 4 Bool Bool Unit [] :=
+      ⟨wordsCfgAt [] 0 none ![[], word, [], [true]] [], [false]⟩
+    let publish := publishLayerChildState copy 3
+    ∃ trace out, publish.runBranch (Sequential.start publish cfg) trace = some out ∧
+      out.Halted ∧ out.tapes.workTapes 0 = tapeOfList word ∧
+        out.tapes.workTapes 1 = tapeOfList [] ∧ out.tapes.workTapePos 1 = 0 ∧
+        out.tapes.workTapes 3 = tapeOfList [true] ∧ out.stack = [false] := by
+  intro copy context next word cfg publish
+  have hReady : LayerChildPublicationReady copy 3 cfg next := by
+    refine ⟨rfl, rfl, ?_, fun _ _ => rfl⟩
+    intro _ i
+    fin_cases i <;> rfl
+  obtain ⟨_, ⟨trace, hr, _⟩, _⟩ :=
+    publishLayerChildState_fromCfg copy 3 cfg next word.length le_rfl hReady
+  exact ⟨trace, _, hr, rfl, rfl, tapeOfList_nil.symm, rfl, rfl, rfl⟩
 
 end CslibFrontierTests.SemiUnboundedMinIsolation
