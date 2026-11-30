@@ -9875,6 +9875,22 @@ private theorem NativeLayerScanData.framing_blank {core capacity : ℕ} {S : Typ
     omega
 
 open MultiTapeTM in
+/-- The idle scan invariant certifies the physical replay status register. -/
+private theorem NativeLayerScanData.success {core capacity : ℕ} {S : Type}
+    {layout : ReplayVisitLayout core}
+    {cfg : AuxPDA.Cfg (core + 2 + 4 + capacity) Bool Bool S input}
+    {r : LayerScanRegisters} {seed flag : List Bool}
+    (ready : NativeLayerScanData (N := N) layout cfg r seed flag) :
+    cfg.tapes.workTapeSymbols (layerReplayTapes core capacity layout.gate.status) = some true := by
+  obtain ⟨_, replayed⟩ := ready.replay
+  let lift := layerReplayTapes core capacity
+  have hs := replayed.success
+  change Function.update (fun i => cfg.tapes.workTapes (lift i)) layout.gate.frame
+    (tapeOfList (List.replicate N.size true)) layout.gate.status
+    (cfg.tapes.workTapePos (lift layout.gate.status)) = some true at hs
+  rwa [Function.update_of_ne (layout.retained_ne_frame (by simp))] at hs
+
+open MultiTapeTM in
 private theorem NativeLayerScanData.withState {core capacity : ℕ} {S T : Type}
     {layout : ReplayVisitLayout core}
     {cfg : AuxPDA.Cfg (core + 2 + 4 + capacity) Bool Bool S input}
@@ -10344,6 +10360,32 @@ private theorem NativeLayerScanData.replayAndRecord_runBranch
       (Int.ofNat_le.mpr (hrecordPos trace mid hm hmid hstatusMid))
 
 open MultiTapeTM in
+private def layerResetClock (weight : ReplayWeightState) (clock : ℕ) : ℕ :=
+  let word := encReplayWeightState weight
+  let answer := encReplayWeightState weight.resetTotal
+  6 * word.length + 15 + clock +
+    ((2 + 3 * (word.length + 1) + 1) + (3 * answer.length + 10) +
+      replayReplyClearClock answer (frame word))
+
+open MultiTapeTM in
+private def layerResetRadius (weight : ReplayWeightState) (extra space radius : ℕ) : ℕ :=
+  let word := encReplayWeightState weight
+  let answer := encReplayWeightState weight.resetTotal
+  max (radius + (6 * word.length + 15)) (max 1 radius + (space + extra)) +
+    ((2 + 3 * (word.length + 1) + 1) + (3 * answer.length + 10) +
+      replayReplyClearClock answer (frame word))
+
+open MultiTapeTM in
+private abbrev nativePreparedReplayRoot {core capacity : ℕ} {S Replay : Type}
+    (layout : ReplayVisitLayout core)
+    (cfg : AuxPDA.Cfg (core + 2 + 4 + capacity) Bool Bool S input) (seed : List Bool)
+    (replay : CountingAuxPDA core Bool Bool Replay) : AuxPDA.Cfg core Bool Bool Replay input :=
+  let view := viewCfg (layerReplayTapes core capacity) cfg.tapes
+  ⟨{ view.withState (some replay.q₀) with
+    workTapes := Function.update view.workTapes layout.weight
+      (tapeOfList (encReplayWeightState ⟨seed, 0⟩)) }, cfg.stack⟩
+
+open MultiTapeTM in
 /-- On the selected branch, reset the replay total before visiting the prepared root.
 Each successful root trace has one complete tally suffix, and every successful completion
 records the weight of its root trace. -/
@@ -10368,21 +10410,10 @@ private theorem NativeLayerScanData.visit_runBranch
       recordTM hr
     let machine := reset.seq act
     let start := Sequential.start machine cfg
-    let view := viewCfg lift cfg.tapes
-    let root : AuxPDA.Cfg core Bool Bool Replay input := ⟨{
-      view.withState (some replay.q₀) with
-      workTapes := Function.update view.workTapes layout.weight
-        (tapeOfList (encReplayWeightState ⟨seed, 0⟩)) }, cfg.stack⟩
-    let word := encReplayWeightState ⟨seed, total⟩
-    let answer := encReplayWeightState ⟨seed, 0⟩
-    let resetCost := 6 * word.length + 15 + resetClock +
-      ((2 + 3 * (word.length + 1) + 1) + (3 * answer.length + 10) +
-        replayReplyClearClock answer (frame word))
-    let resetRadius (radius : ℕ) :=
-      max (radius + (6 * word.length + 15))
-        (max 1 radius + (resetSpace + (core + 2 + 4 + capacity - (kz + 1 + 1)))) +
-        ((2 + 3 * (word.length + 1) + 1) + (3 * answer.length + 10) +
-          replayReplyClearClock answer (frame word))
+    let root := nativePreparedReplayRoot layout cfg seed replay
+    let resetCost := layerResetClock ⟨seed, total⟩ resetClock
+    let resetRadius := layerResetRadius ⟨seed, total⟩
+      (core + 2 + 4 + capacity - (kz + 1 + 1)) resetSpace
     ∀ (replayClock recordClock recordSpace updateClock : ℕ)
       (totalAt : AuxPDA.Cfg core Bool Bool Replay input → ℕ),
       replay.HaltsWithin replayClock root →
@@ -10408,15 +10439,13 @@ private theorem NativeLayerScanData.visit_runBranch
                   machine.runBranch start (resetTrace ++ (before ++ (0 :: other))) =
                     some stopped →
                   stopped.Halted → other = after ∧ stopped = out) ∧
-          ∀ trace final, final.Halted →
-            final.tapes.workTapeSymbols (lift layout.gate.status) = some true →
-            machine.runBranch start trace = some (Sequential.right final) →
+          ∀ trace out, out.Halted →
+            out.tapes.workTapeSymbols (lift layout.gate.status) = some true →
+            machine.runBranch start trace = some out →
             ∃ before mid after, trace = resetTrace ++ (before ++ (0 :: after)) ∧
               replay.runBranch root before = some mid ∧ mid.Halted ∧
               mid.tapes.workTapeSymbols layout.gate.status = some true ∧
-              NativeLayerScanData (N := N) layout
-                (Sequential.right (First := layerMachineState reset) final)
-                (r.record (totalAt mid)) seed flag) ∧
+              NativeLayerScanData (N := N) layout out (r.record (totalAt mid)) seed flag) ∧
         ∀ startRadius replayRadius recordRadius : ℕ,
           (∀ i, |cfg.tapes.workTapePos i| ≤ (startRadius : ℤ)) →
           startRadius ≤ replayRadius →
@@ -10430,12 +10459,14 @@ private theorem NativeLayerScanData.visit_runBranch
           ∀ trace out, machine.runBranch start trace = some out →
             ∀ i, |out.tapes.workTapePos i| ≤
               (max (resetRadius startRadius) (max (replayRadius + 1) recordRadius) : ℕ) := by
-  intro kept lift reset act machine start view root word answer resetCost resetRadius
+  intro kept lift reset act machine start root resetCost resetRadius
     replayClock recordClock recordSpace updateClock totalAt hclock hready hcallback
   obtain ⟨hroot, hresetClock, ⟨resetTrace, hprefix, hall⟩, hresetPos⟩ :=
     ready.reset_runBranch prepared resetTM hz resetClock resetSpace hreset
   obtain ⟨hact, happend, hsplit, hactPos⟩ := ready.replayAndRecord_runBranch replay root recordTM hr
     replayClock recordClock recordSpace updateClock hclock totalAt hready hcallback
+  let view := viewCfg lift cfg.tapes
+  let answer := encReplayWeightState ⟨seed, 0⟩
   let next := { view with
     workTapes := Function.update view.workTapes layout.weight (tapeOfList answer) }
   let middle : AuxPDA.Cfg (core + 2 + 4 + capacity) Bool Bool (layerMachineState reset) input :=
@@ -10482,25 +10513,26 @@ private theorem NativeLayerScanData.visit_runBranch
       rw [hentry] at hsettled
       obtain ⟨heq, rfl⟩ := hu other settled hsettled (Option.map_eq_none_iff.mp hstop)
       exact ⟨heq, rfl⟩
-  · intro trace final hh hs hrun
-    rw [hstart] at hrun
+  · intro trace out hh hs hrun
+    let final : AuxPDA.Cfg (core + 2 + 4 + capacity) Bool Bool (layerMachineState act) input :=
+      ⟨out.tapes.withState none, out.stack⟩
+    have hout : Sequential.right (First := layerMachineState reset) final = out :=
+      AuxPDA.Cfg.ext (Cfg.ext hh.symm rfl rfl rfl rfl) rfl
+    rw [hstart, ← hout] at hrun
     obtain ⟨initialTrace, ⟨mid, tail, ht, hb, hm, htail⟩, _⟩ :=
-      (Sequential.runBranch_eq_some_iff_unique_prefix reset act first final hh trace).mp hrun
+      (Sequential.runBranch_eq_some_iff_unique_prefix reset act first final rfl trace).mp hrun
     obtain ⟨rfl, rfl⟩ := hall initialTrace mid hb hm
     let finish := runIfLayerStepSucceeded (lift layout.gate.status)
       (recordNativeLayerSlot recordTM (kept layout.weight) hr)
     let last : AuxPDA.Cfg (core + 2 + 4 + capacity) Bool Bool (layerMachineState finish) input :=
       ⟨final.tapes.withState none, final.stack⟩
-    have hfinal : final = Sequential.right (First := Replay) last := by
-      apply AuxPDA.Cfg.ext
-      · exact Cfg.ext (show final.tapes.state = none from hh) rfl rfl rfl rfl
-      · rfl
+    have hfinal : final = Sequential.right (First := Replay) last := rfl
     rw [hfinal] at htail
     obtain ⟨before, out, after, hsuffix, hrunRoot, hhalt, hsuccess, hdata⟩ :=
       hsplit tail last rfl hs (hentry ▸ htail)
     refine ⟨before, out, after, ?_, hrunRoot, hhalt, hsuccess, ?_⟩
     · rw [ht, hsuffix]
-    · rw [hfinal]
+    · rw [← hout, hfinal]
       exact hdata.withState none
 
   · intro startRadius replayRadius recordRadius hstartPos hrad hreplayPos hrecordPos
@@ -10626,14 +10658,7 @@ private theorem NativeLayerScanReady.guard_test {core capacity : ℕ} {S : Type}
     Loop.test (nativeLayerScanGuard (lift layout.gate.status) more) cfg =
       !((indexedLayerSlots D r.layer).drop r.cursor).isEmpty := by
   intro lift more
-  obtain ⟨_, hreplay⟩ := ready.replay
-  have hs : cfg.tapes.workTapeSymbols (lift layout.gate.status) = some true := by
-    have h := hreplay.success
-    change Function.update (fun i => cfg.tapes.workTapes (lift i)) layout.gate.frame
-      (tapeOfList (List.replicate N.size true)) layout.gate.status
-      (cfg.tapes.workTapePos (lift layout.gate.status)) = some true at h
-    rw [Function.update_of_ne (layout.retained_ne_frame (by simp))] at h
-    exact h
+  have hs : cfg.tapes.workTapeSymbols (lift layout.gate.status) = some true := ready.success
   have hm : cfg.tapes.workTapeSymbols more = some (decide (r.cursor < r.limit)) := by
     change cfg.tapes.workTapes more (cfg.tapes.workTapePos more) = _
     rw [ready.flag_word, ready.flag_pos]
@@ -11014,6 +11039,180 @@ private theorem NativeLayerScanReady.gate_runBranch
       exact (hskipSpace hp trace out hrun i).trans (Int.ofNat_le.mpr (le_max_left _ _))
     | true =>
       exact (hvisit (heligible rfl) trace out hrun i).trans (Int.ofNat_le.mpr (le_max_right _ _))
+
+open MultiTapeTM in
+/-- Certify the actual gate machine from its buffered queries and the root replay
+contract. Both the replay clock and its prefix-space bound apply to the root
+installed by this cursor, and each accepted visit records the decoded replay weight. -/
+private theorem NativeLayerScanReady.nativeGate_runBranch
+    {core capacity kc ks kz kr : ℕ} {S Qc Qs Qz Qr Replay : Type}
+    {layout : ReplayVisitLayout core}
+    {cfg : AuxPDA.Cfg (core + 2 + 4 + capacity) Bool Bool S input}
+    {r : LayerScanRegisters} {seed : List Bool}
+    (ready : NativeLayerScanReady (N := N) layout cfg r seed)
+    (D : LayeredSemiUnboundedCircuit (Fin N)) (hcursor : r.cursor < N)
+    (replay : CountingAuxPDA core Bool Bool Replay)
+    (cursorTM : MultiTapeTM (kc + 1) Bool Qc) (skipTM : MultiTapeTM (ks + 1) Bool Qs)
+    (resetTM : MultiTapeTM (kz + 1) Bool Qz) (recordTM : MultiTapeTM (kr + 1) Bool Qr)
+    (hc : kc ≤ capacity) (hs : ks ≤ capacity) (hz : kz ≤ capacity) (hr : kr ≤ capacity)
+    (cursorClock cursorSpace skipClock skipSpace : ℕ)
+    (hcursorQuery : ReplayBufferedQuery cursorTM input (encLayerScanRegisters r)
+      (encOption encBits (r.prepare D)) cursorClock cursorSpace)
+    (hskipQuery : ReplayBufferedQuery skipTM input (encLayerScanRegisters r)
+      (encLayerScanRegisters r.skip) skipClock skipSpace)
+    (resetClock resetSpace resetLimit resetRadius : ℕ)
+    (replayClock replayRadius recordClock recordSpace updateClock recordRadius : ℕ)
+    (radius : ℕ) (hpos : ∀ i, |cfg.tapes.workTapePos i| ≤ (radius : ℤ))
+    (hrad : radius ≤ replayRadius) (totalAt : AuxPDA.Cfg core Bool Bool Replay input → ℕ) :
+    let m := core + 2 + 4 + capacity
+    let lift := layerReplayTapes core capacity
+    let status := lift layout.gate.status
+    let word := encLayerScanRegisters r
+    let answer := r.prepare D
+    let query := layerQueryLayout (core + 2) capacity kc hc
+    let e := layerGateInstallLayout (capacity := capacity) layout.gate.frame
+    let prepared := nativeLayerPreparedCfg e (query (Fin.last (kc + 1))) answer cfg
+    let root := nativePreparedReplayRoot layout prepared seed replay
+    let gate := (nativeLayerScanGate replay layout cursorTM skipTM resetTM recordTM hc hs hz hr).2
+    let start := Sequential.start gate cfg
+    let flag := if answer.isSome then [true] else []
+    let cost := 12 * N.size + 53 + replayReplyClearClock (encOption encBits answer) (frame word)
+    let pack := 6 * word.length + 15
+    let skipWord := encLayerScanRegisters r.skip
+    let clear := replayReplyClearClock skipWord (frame word)
+    let store := (2 + 3 * (word.length + 1) + 1) + (3 * skipWord.length + 10)
+    let visitClock := resetLimit + (replayClock + (max updateClock 1 + 1))
+    let visitRadius := max resetRadius (max (replayRadius + 1) recordRadius)
+    let gateClock := (pack + cursorClock) +
+      (cost + (max (pack + skipClock + (store + clear)) visitClock + 1))
+    let queryRadius := max (radius + pack) (max 1 radius + (cursorSpace + (m - (kc + 1 + 1))))
+    let skipRadius := max (radius + pack) (max 1 radius + (skipSpace + (m - (ks + 1 + 1)))) +
+      (store + clear)
+    let gateRadius := max (queryRadius + cost) (max skipRadius visitRadius)
+    let replayed (trace : List ℕ) (weight : ℕ) :=
+      ∃ out, replay.runBranch root trace = some out ∧ out.Halted ∧
+        out.tapes.workTapeSymbols layout.gate.status = some true ∧ totalAt out = weight
+    (∀ total,
+      ReplayVisitReady layout ⟨viewCfg lift prepared.tapes, prepared.stack⟩
+        ([] : List (Fin N)) ⟨seed, total⟩ →
+      ReplayBufferedQuery resetTM input (encReplayWeightState ⟨seed, total⟩)
+          (encReplayWeightState ⟨seed, 0⟩) resetClock resetSpace ∧
+        layerResetClock ⟨seed, total⟩ resetClock ≤ resetLimit ∧
+        layerResetRadius ⟨seed, total⟩ (m - (kz + 1 + 1)) resetSpace radius ≤ resetRadius) →
+    (∀ rootWord, answer = some rootWord →
+      ReplayVisitReady layout root ([] : List (Fin N)) ⟨seed, 0⟩ →
+      root.tapes.workTapes layout.gate.frame = tapeOfList rootWord →
+      replay.HaltsWithin replayClock root ∧
+        (∀ trace out, replay.runBranch root trace = some out →
+          ∀ i, |out.tapes.workTapePos i| ≤ (replayRadius : ℤ)) ∧
+        ∀ trace out, replay.runBranch root trace = some out → out.Halted →
+          out.tapes.workTapeSymbols layout.gate.status = some true →
+          ReplayVisitReady layout out ([] : List (Fin N)) ⟨seed, totalAt out⟩) →
+    (∀ trace out, replay.runBranch root trace = some out → out.Halted →
+      out.tapes.workTapeSymbols layout.gate.status = some true →
+      let weight : ReplayWeightState := ⟨seed, totalAt out⟩
+      ReplayBufferedQuery recordTM input (encLayerScanRecord (weight, r))
+          (encLayerScanRegisters (r.record weight.total)) recordClock recordSpace ∧
+        layerRecordClock weight r recordClock ≤ updateClock ∧
+        layerRecordRadius weight r (m - (kr + 1 + 1)) recordSpace replayRadius ≤ recordRadius) →
+    gate.HaltsWithin gateClock start ∧
+      (∀ trace out, gate.runBranch start trace = some out →
+        ∀ i, |out.tapes.workTapePos i| ≤ (gateRadius : ℤ)) ∧
+      (∃ skipTrace skipped, gate.runBranch start skipTrace = some skipped ∧ skipped.Halted ∧
+        NativeLayerScanData (N := N) layout skipped r.skip seed flag ∧
+        ∀ trace out, gate.runBranch start trace = some out → out.Halted →
+          out.tapes.workTapeSymbols status = some true →
+          (trace = skipTrace ∧ out = skipped) ∨
+          (answer.isSome = true ∧ ∃ before weight, replayed before weight ∧
+            NativeLayerScanData (N := N) layout out (r.record weight) seed flag)) ∧
+      ∀ before weight, answer.isSome = true → replayed before weight →
+        ∃ trace out, gate.runBranch start trace = some out ∧ out.Halted ∧
+          NativeLayerScanData (N := N) layout out (r.record weight) seed flag := by
+  intro m lift status word answer query e prepared root gate start flag cost pack skipWord
+    clear store visitClock visitRadius gateClock queryRadius skipRadius gateRadius replayed
+    hreset hcore hrecord
+  let kept : Fin core ↪ Fin (core + 2) := Fin.castLEEmb (by omega)
+  let reset := resetNativeLayerReplayWeight resetTM hz (kept layout.weight)
+  let visit := reset.seq (replayAndRecordNativeLayerSlot replay kept layout.gate.status
+    layout.weight recordTM hr)
+  let entry := Sequential.start visit prepared
+  obtain ⟨hheads, hdata, hroot, hskipData, hgateClock, ⟨before, tail, hgateRun⟩, hgateSpace⟩ :=
+    ready.gate_runBranch D hcursor cursorTM skipTM hc hs visit cursorClock cursorSpace
+      skipClock skipSpace visitClock hcursorQuery hskipQuery
+  let skip := skipNativeLayerSlot (base := core + 2) skipTM hs
+  let TagState (take : Bool) := if take then layerMachineState visit else layerMachineState skip
+  let embedVisit (out : AuxPDA.Cfg m Bool Bool (layerMachineState visit) input) :
+      AuxPDA.Cfg m Bool Bool (layerMachineState gate) input :=
+    Sequential.right (Sequential.right (Dispatch.embed (State := TagState) true out))
+  have hhalted (out) (hh : out.Halted) : (embedVisit out).Halted :=
+    Option.map_eq_none_iff.mpr (Option.map_eq_none_iff.mpr
+      ((Dispatch.embed_halted_iff (State := TagState) true out).mpr hh))
+  have hembed (out) (hh : out.Halted) :
+      embedVisit out = ⟨out.tapes.withState none, out.stack⟩ :=
+    AuxPDA.Cfg.ext (Cfg.ext (show (embedVisit out).tapes.state = none from hhalted out hh)
+      rfl rfl rfl rfl) rfl
+  have hvisit (heligible : answer.isSome = true) :
+      visit.HaltsWithin visitClock entry ∧
+        (∀ trace out, visit.runBranch entry trace = some out →
+          ∀ i, |out.tapes.workTapePos i| ≤ (visitRadius : ℤ)) ∧
+        (∀ trace out, visit.runBranch entry trace = some out → out.Halted →
+          out.tapes.workTapeSymbols status = some true →
+          ∃ before weight, replayed before weight ∧
+            NativeLayerScanData (N := N) layout out (r.record weight) seed flag) ∧
+        ∀ before weight, replayed before weight →
+          ∃ trace out, visit.runBranch entry trace = some out ∧ out.Halted ∧
+            NativeLayerScanData (N := N) layout out (r.record weight) seed flag := by
+    obtain ⟨rootWord, hword⟩ := Option.isSome_iff_exists.mp heligible
+    obtain ⟨total, hprepared, hframe⟩ := hroot rootWord hword
+    obtain ⟨hq, ht, hw⟩ := hreset total hprepared
+    have hstartReady : ReplayVisitReady layout root ([] : List (Fin N)) ⟨seed, 0⟩ :=
+      (hprepared.writeWeight ⟨seed, 0⟩).withState (some replay.q₀)
+    have hstartWord : root.tapes.workTapes layout.gate.frame = tapeOfList rootWord := by
+      change Function.update (fun i => prepared.tapes.workTapes (lift i)) layout.weight
+        (tapeOfList (encReplayWeightState ⟨seed, 0⟩)) layout.gate.frame = _
+      rw [Function.update_of_ne (layout.retained_ne_frame (by simp)).symm]
+      exact hframe
+    obtain ⟨hclock, hspace, hreadyOut⟩ := hcore rootWord hword hstartReady hstartWord
+    obtain ⟨_, hvClock, ⟨resetTrace, hvComplete, hvSound⟩, hvSpace⟩ :=
+      hdata.visit_runBranch hprepared replay resetTM hz recordTM hr resetClock resetSpace hq
+        replayClock recordClock recordSpace updateClock totalAt hclock hreadyOut
+        (fun trace out hrun hh hs => ⟨(hrecord trace out hrun hh hs).1,
+          (hrecord trace out hrun hh hs).2.1⟩)
+    refine ⟨hvClock.mono (Nat.add_le_add_right ht _), ?_, ?_, ?_⟩
+    · intro trace out hrun i
+      have hp j : |prepared.tapes.workTapePos j| ≤ (radius : ℤ) := by
+        rw [hheads]
+        exact hpos j
+      exact (hvSpace radius replayRadius recordRadius hp hrad hspace
+        (fun trace out hrun hh hs => (hrecord trace out hrun hh hs).2.2) trace out hrun i).trans
+        (Int.ofNat_le.mpr (max_le_max_right _ hw))
+    · intro trace out hrun hh hs
+      obtain ⟨before, mid, _, _, hb, hm, hj, hv⟩ := hvSound trace out hh hs hrun
+      exact ⟨before, totalAt mid, ⟨mid, hb, hm, hj, rfl⟩, hv⟩
+    · rintro before weight ⟨mid, hb, hm, hj, rfl⟩
+      obtain ⟨out, ho, hv, after, ha, _⟩ := hvComplete before mid hb hm hj
+      exact ⟨resetTrace ++ (before ++ (0 :: after)), out, ha, ho, hv⟩
+  refine ⟨hgateClock (fun he => (hvisit he).1), ?_, ?_, ?_⟩
+  · exact hgateSpace radius visitRadius hpos (fun he => (hvisit he).2.1)
+  · refine ⟨before ++ (0 :: tail), _, ?_, rfl, hskipData, ?_⟩
+    · exact (hgateRun _ _ rfl).mpr (Or.inl ⟨rfl, rfl⟩)
+    · intro trace out hrun hh hsuccess
+      rcases (hgateRun trace out hh).mp hrun with hskip | ⟨rest, visited, he, _, hv, hhalt, rfl⟩
+      · exact Or.inl hskip
+      · obtain ⟨first, weight, hrep, hvalid⟩ :=
+          (hvisit he).2.2.1 rest visited hv hhalt hsuccess
+        refine Or.inr ⟨he, first, weight, hrep, ?_⟩
+        change NativeLayerScanData (N := N) layout (embedVisit visited) (r.record weight)
+          seed flag
+        rw [hembed visited hhalt]
+        exact hvalid.withState none
+  · intro first weight he hrep
+    obtain ⟨rest, visited, hv, hh, hvalid⟩ := (hvisit he).2.2.2 first weight hrep
+    refine ⟨before ++ (1 :: rest), embedVisit visited, ?_, hhalted visited hh, ?_⟩
+    · exact (hgateRun _ _ (hhalted visited hh)).mpr
+        (Or.inr ⟨rest, visited, he, rfl, hv, hh, rfl⟩)
+    · rw [hembed visited hh]
+      exact hvalid.withState none
 
 private def LayerSlot.Tree (slot : LayerSlot D level) : Type :=
   match slot with
