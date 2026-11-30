@@ -297,33 +297,33 @@ private instance : DecidableRel exCircuit.orChild := fun
 
 -- A later smaller child clears an earlier tie. Nonchildren are never queried.
 example :
-    exCircuit.checkNextLayerM (m := List) 1 (fun _ => 1)
+    exCircuit.runNextLayerController (m := List) 1 (fun _ => 1)
       (fun g => if g = 3 ∨ g = 4 then [some 4] else if g = 5 then [some 0] else []) =
-      [some ⟨1, 1, none⟩] := by
-  simp only [checkNextLayerM, nextTallyStepM, gateTallyWeightM, Fin.foldlM_eq_foldlM_finRange]
-  rfl
+      [some ⟨1, 1, none⟩] := rfl
 
 -- A completed tie check returns one negative verdict; a failed query has no outcome.
 example :
-    exCircuit.checkNextLayerM (m := List) 1 (fun _ => 1)
+    exCircuit.runNextLayerController (m := List) 1 (fun _ => 1)
       (fun g => if g = 3 ∨ g = 4 then [some 4] else if g = 5 then [none] else []) =
-      [none] := by
-  simp only [checkNextLayerM, nextTallyStepM, gateTallyWeightM, Fin.foldlM_eq_foldlM_finRange]
-  rfl
+      [none] := rfl
 
 example :
-    exCircuit.checkNextLayerM (m := List) 1 (fun _ => 1)
-      (fun g => if g = 3 ∨ g = 4 then [some 4] else []) = [] := by
-  simp only [checkNextLayerM, nextTallyStepM, gateTallyWeightM, Fin.foldlM_eq_foldlM_finRange]
-  rfl
+    exCircuit.runNextLayerController (m := List) 1 (fun _ => 1)
+      (fun g => if g = 3 ∨ g = 4 then [some 4] else []) = [] := rfl
 
 -- The two occurrences of the repeated AND child each retain callback multiplicity.
 example :
-    exCircuit.checkNextLayerM (m := List) 2 (fun _ => 1)
+    exCircuit.runNextLayerController (m := List) 2 (fun _ => 1)
       (fun g => if g = 6 then [some 3, some 3] else []) =
-      List.replicate 4 (some ⟨1, 7, none⟩) := by
-  simp only [checkNextLayerM, nextTallyStepM, gateTallyWeightM, Fin.foldlM_eq_foldlM_finRange]
-  rfl
+      List.replicate 4 (some ⟨1, 7, none⟩) := rfl
+
+-- A repeated input is requested again after the first reply, with its weight retained.
+example :
+    let initial : NextLayerState 9 := ⟨7, some ⟨0, 0, none⟩, .inspect⟩
+    let after := initial.continueQuery (.andFirst 6 1) (some 3)
+    exCircuit.nextLayerAction 2 (fun _ => 1) initial = .query 6 (.andFirst 6 1) ∧
+      exCircuit.nextLayerAction 2 (fun _ => 1) after = .query 6 (.record 4) := by
+  exact ⟨rfl, rfl⟩
 
 -- Selecting a longer child ID retains the seed and the nonzero count and weight sum.
 open Turing Turing.MultiTapeTM in

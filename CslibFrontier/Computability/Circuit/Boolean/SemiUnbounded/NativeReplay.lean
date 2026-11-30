@@ -16959,9 +16959,9 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
             ∃! p : ProofTree (C a) g.val, IsMinOn (ProofTree.weight w) Set.univ p) →
           let Isolated := ∀ g : LayerGate (C a) (level + 1), (C a).Eval g.val →
             ∃! p : ProofTree (C a) g.val, IsMinOn (ProofTree.weight w) Set.univ p
-          (Isolated → (C a).checkNextLayerM level w call =
+          (Isolated → (C a).runNextLayerController level w call =
             [some ⟨next.selected.card, ∑ g ∈ next.selected, next.weightAt w g, none⟩]) ∧
-          (¬ Isolated → (C a).checkNextLayerM level w call = [none]) := by
+          (¬ Isolated → (C a).runNextLayerController level w call = [none]) := by
   intro n s t count C depth bound
   obtain ⟨core, capacity, layout, S, sweep, sweepClock, markerFactor, wordFactor,
     hFinite, hClock, hMarker, hsweep⟩ :=
@@ -17030,6 +17030,7 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
       obtain ⟨_, _, _, _, _, _, hUnique⟩ := calls g prev.selected.card
         (∑ child ∈ prev.selected, prev.weightAt w child) incoming hCount hTotal hin hl
       exact (hUnique hIso rfl rfl).2.2
+    rw [runNextLayerController_eq_checkNextLayerM]
     exact checkNextLayerM_correct w query hCall hIso
   intro target expectedCount expectedTotal incoming hCount hTotal
     request base start first cold w reference accepts hRequest hIncoming
