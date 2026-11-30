@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDr
 public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.VertexSectors
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.IntervalOrder
 import CslibFrontier.Foundations.Geometry.Polygonal.CircleGaps
+import CslibFrontier.Foundations.Geometry.Polygonal.Germs
 import Mathlib.Analysis.Convex.PathConnected
 import Mathlib.Analysis.Normed.Affine.AddTorsor
 
