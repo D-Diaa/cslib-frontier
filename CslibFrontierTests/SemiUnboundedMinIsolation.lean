@@ -6,7 +6,7 @@ Authors: Christian Reitwiessner, Samuel Schlesinger
 
 module
 
-import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.LayerScan
+import all CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.LayerScan
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.MinIsolation
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.NativeReplay
 import all CslibFrontier.Computability.Machines.AuxPDA.Sequential
@@ -294,6 +294,36 @@ private instance : DecidableRel exCircuit.orChild := fun
   | ⟨8, _⟩, c => inferInstanceAs (Decidable (c = 7))
   | ⟨0, _⟩, _ | ⟨1, _⟩, _ | ⟨2, _⟩, _ | ⟨3, _⟩, _ | ⟨4, _⟩, _ | ⟨5, _⟩, _ |
     ⟨7, _⟩, _ => inferInstanceAs (Decidable False)
+
+-- A later smaller child clears an earlier tie. Nonchildren are never queried.
+example :
+    exCircuit.checkNextLayerM (m := List) 1 (fun _ => 1)
+      (fun g => if g = 3 ∨ g = 4 then [some 4] else if g = 5 then [some 0] else []) =
+      [some ⟨1, 1, none⟩] := by
+  simp only [checkNextLayerM, nextTallyStepM, gateTallyWeightM, Fin.foldlM_eq_foldlM_finRange]
+  rfl
+
+-- A completed tie check returns one negative verdict; a failed query has no outcome.
+example :
+    exCircuit.checkNextLayerM (m := List) 1 (fun _ => 1)
+      (fun g => if g = 3 ∨ g = 4 then [some 4] else if g = 5 then [none] else []) =
+      [none] := by
+  simp only [checkNextLayerM, nextTallyStepM, gateTallyWeightM, Fin.foldlM_eq_foldlM_finRange]
+  rfl
+
+example :
+    exCircuit.checkNextLayerM (m := List) 1 (fun _ => 1)
+      (fun g => if g = 3 ∨ g = 4 then [some 4] else []) = [] := by
+  simp only [checkNextLayerM, nextTallyStepM, gateTallyWeightM, Fin.foldlM_eq_foldlM_finRange]
+  rfl
+
+-- The two occurrences of the repeated AND child each retain callback multiplicity.
+example :
+    exCircuit.checkNextLayerM (m := List) 2 (fun _ => 1)
+      (fun g => if g = 6 then [some 3, some 3] else []) =
+      List.replicate 4 (some ⟨1, 7, none⟩) := by
+  simp only [checkNextLayerM, nextTallyStepM, gateTallyWeightM, Fin.foldlM_eq_foldlM_finRange]
+  rfl
 
 -- The online replay chooses one OR child and visits the remaining gates deterministically.
 example :

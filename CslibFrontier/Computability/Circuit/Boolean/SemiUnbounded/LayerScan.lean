@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.LayerReplay
+public import Mathlib.Data.Fintype.Fin
 import Mathlib.Data.Finset.Card
 
 /-!
@@ -22,7 +23,8 @@ This is the executable tally loop in van Melkebeek and Prakriya [VanMelkebeekPra
 preprint Appendix A, Algorithm 2, lines 1–12. The file also proves the OR-child streaming
 minimum and tie check used in Algorithm 3, lines 10–20. The accumulator records whether
 the least finite weight is repeated. The gate checker uses this result and the AND branch from
-lines 3–8 to compute each contribution to the next layer's tally.
+lines 3–8 to compute each contribution to the next layer's tally. The indexed fold
+`checkNextLayerM` runs that next-layer scan with effectful queries over binary gate IDs.
 -/
 
 public section
@@ -508,6 +510,12 @@ private theorem OrMinimum.or_gate_spec (w : G → ℕ) {g : G} (hkind : C.kind g
             (hstrict a ((hchildren a).mp ha) hac q)
         exact (huv ((hne u hu hqu).trans (hne v hv hqv).symm)).elim
 
+/-- A repeated finite minimum rejects the gate. With no finite child the gate is false;
+otherwise add the gate's own weight. -/
+@[expose] def OrMinimum.finish (weight : ℕ) : Option OrMinimum → Option (Option ℕ)
+  | none => some none
+  | some best => if best.tied then none else some (some (weight + best.weight))
+
 /-- Compute the next gate's contribution from the minimum weights of its children.
 The outer option rejects a tied minimum, while the inner option is absent for a false gate.
 For an OR gate, the enumeration is filtered to the gate's children. -/
@@ -518,9 +526,7 @@ For an OR gate, the enumeration is filtered to the gate's children. -/
   | .and inputs => some (andMinimumWeight (w g) query inputs)
   | .or =>
     let children := gates.filter fun c => decide (C.orChild g c)
-    match children.foldl (fun acc child => OrMinimum.step acc (query child)) none with
-    | none => some none
-    | some best => if best.tied then none else some (some (w g + best.weight))
+    OrMinimum.finish (w g) (children.foldl (fun acc child => OrMinimum.step acc (query child)) none)
 
 /-- With the exact child weights and isolation on the previous layer, the next gate's
 contribution is its reference transcript weight. The outer result is absent exactly when
@@ -580,11 +586,11 @@ theorem gateTallyWeight_spec [DecidableRel C.orChild] (w : G → ℕ)
     | none =>
       rw [hmin] at hspec
       dsimp only [children] at hmin
-      simpa only [gateTallyWeight, hkind, hmin] using success_of_false hspec
+      simpa only [gateTallyWeight, OrMinimum.finish, hkind, hmin] using success_of_false hspec
     | some best =>
       rw [hmin] at hspec
       dsimp only [children] at hmin
-      simp only [gateTallyWeight, hkind, hmin]
+      simp only [gateTallyWeight, OrMinimum.finish, hkind, hmin]
       obtain ⟨hproof, htie⟩ := hspec
       cases h : best.tied with
       | false =>
@@ -669,5 +675,188 @@ theorem checkNextLayer_eq_some_iff [Fintype G] [DecidableEq G] [DecidableRel C.o
     rw [hw g (hgood g), LayerTranscript.weightAt]
   cases tally
   simp only [hsum, reference, LayerScanTally.mk.injEq]
+
+section IndexedNextLayer
+
+variable {N : ℕ} {D : LayeredSemiUnboundedCircuit (Fin N)} {level : ℕ}
+variable {m : Type → Type} [Monad m]
+
+/-- Query an AND gate's children in order, stopping after a false first child. -/
+private def andMinimumWeightM (weight : ℕ) (query : Fin N → m (Option ℕ)) :
+    AndInputs (Fin N) → m (Option ℕ)
+  | .unary child => do
+    return (← query child).map (weight + ·)
+  | .binary left right => do
+    match ← query left with
+    | none => return none
+    | some lw => return (← query right).map (weight + lw + ·)
+
+/-- The bounded scan queries only OR children and keeps one minimum and tie flag. -/
+private def gateTallyWeightM (D : LayeredSemiUnboundedCircuit (Fin N))
+    [DecidableRel D.orChild] (w : Fin N → ℕ) (query : Fin N → m (Option ℕ))
+    (g : Fin N) : m (Option (Option ℕ)) := do
+  match D.kind g with
+  | .leaf b => return some (if b then some (w g) else none)
+  | .and inputs => return some (← andMinimumWeightM (w g) query inputs)
+  | .or =>
+    let best ← Fin.foldlM N (fun acc c =>
+      if D.orChild g c then do return OrMinimum.step acc (← query c)
+      else pure acc) none
+    return OrMinimum.finish (w g) best
+
+private theorem gateTallyWeightM_eq_pure [LawfulMonad m] [DecidableRel D.orChild]
+    (w : Fin N → ℕ) (query : Fin N → Option ℕ) (call : Fin N → m (Option ℕ))
+    (hcall : ∀ c, D.layer c = level → call c = pure (query c))
+    (g : {g // D.layer g = level + 1}) :
+    gateTallyWeightM D w call g.val = pure (D.gateTallyWeight w query (List.finRange N) g.val) := by
+  cases hk : D.kind g.val with
+  | leaf b => simp [gateTallyWeightM, gateTallyWeight, hk]
+  | and inputs =>
+    cases inputs with
+    | unary c =>
+      have hc := Nat.succ.inj ((D.layer_andUnary hk).trans g.property)
+      simp [gateTallyWeightM, gateTallyWeight, andMinimumWeightM, andMinimumWeight, hk, hcall c hc]
+    | binary l r =>
+      obtain ⟨hl, hr⟩ := D.layer_andBinary hk
+      have hLeft := hcall l (Nat.succ.inj (hl.trans g.property))
+      have hRight := hcall r (Nat.succ.inj (hr.trans g.property))
+      cases h : query l <;>
+        simp [gateTallyWeightM, gateTallyWeight, andMinimumWeightM, andMinimumWeight, hk,
+          hLeft, hRight, h, Option.map_eq_bind]
+  | or =>
+    have hw (acc : Option OrMinimum) (c : Fin N) :
+        (if D.orChild g.val c then do return OrMinimum.step acc (← call c) else pure acc) =
+          pure (if D.orChild g.val c then OrMinimum.step acc (query c) else acc) := by
+      by_cases hc : D.orChild g.val c
+      · have h := hcall c (Nat.succ.inj ((D.layer_orChild hk hc).trans g.property))
+        simp [hc, h]
+      · simp [hc]
+    simp only [gateTallyWeightM, gateTallyWeight, hk, funext₂ hw, Fin.foldlM_eq_foldlM_finRange,
+      List.foldlM_pure, pure_bind, List.foldl_ite_left]
+
+private def onNextLayer (D : LayeredSemiUnboundedCircuit (Fin N)) (level : ℕ) (g : Fin N) :
+    Option {g // D.layer g = level + 1} :=
+  if h : D.layer g = level + 1 then some ⟨g, h⟩ else none
+
+private def extendNextTally (tally : Option LayerScanTally) (weight : Option (Option ℕ)) :
+    Option LayerScanTally :=
+  tally.bind fun acc => weight.map fun value => value.elim acc (fun n => acc.record n false)
+
+private def nextTallyStepM (D : LayeredSemiUnboundedCircuit (Fin N))
+    [DecidableRel D.orChild] (w : Fin N → ℕ) (call : Fin N → m (Option ℕ))
+    (tally : Option LayerScanTally) (g : Fin N) : m (Option LayerScanTally) := do
+  match tally with
+  | none => return none
+  | some _ => return extendNextTally tally (← gateTallyWeightM D w call g)
+
+/-- Scan the next layer by increasing gate ID, keeping only the current tally and, at an
+OR gate, a child cursor and its running minimum. An absent callback weight denotes a false
+child. An absent final tally denotes a tie, with callback failure left to the ambient monad. -/
+def checkNextLayerM (D : LayeredSemiUnboundedCircuit (Fin N))
+    [DecidableRel D.orChild] (level : ℕ) (w : Fin N → ℕ)
+    (call : Fin N → m (Option ℕ)) : m (Option LayerScanTally) :=
+  Fin.foldlM N (fun tally g =>
+    match onNextLayer D level g with
+    | some gate => nextTallyStepM D w call tally gate.val
+    | none => pure tally) (some ⟨0, 0, none⟩)
+
+private theorem foldl_extendNextTally {G : Type} [DecidableEq G]
+    (weight : G → Option (Option ℕ)) (gates : List G) (tally : Option LayerScanTally) :
+    gates.foldl (fun acc g => extendNextTally acc (weight g)) tally =
+      tally.bind (scanWeights weight none gates) := by
+  induction gates generalizing tally with
+  | nil => cases tally <;> rfl
+  | cons g rest ih =>
+    rw [List.foldl_cons, ih]
+    cases tally with
+    | none => rfl
+    | some acc =>
+      cases hw : weight g with
+      | none => simp [extendNextTally, scanWeights, hw]
+      | some value => cases value <;> simp [extendNextTally, scanWeights, hw]
+
+private theorem checkNextLayerM_eq_pure [LawfulMonad m] [DecidableRel D.orChild]
+    (w : Fin N → ℕ) (query : Fin N → Option ℕ) (call : Fin N → m (Option ℕ))
+    (hcall : ∀ c, D.layer c = level → call c = pure (query c)) :
+    D.checkNextLayerM level w call =
+      pure (D.checkNextLayer w query (List.finRange N)
+        ((List.finRange N).filterMap (onNextLayer D level))) := by
+  let gates := List.finRange N
+  let f (acc : Option LayerScanTally) (g : {g // D.layer g = level + 1}) :=
+    nextTallyStepM D w call acc g.val
+  have he (acc : Option LayerScanTally) (g : {g // D.layer g = level + 1}) :
+      f acc g = pure (extendNextTally acc (D.gateTallyWeight w query gates g.val)) := by
+    cases acc with
+    | none => rfl
+    | some tally =>
+      simp [f, nextTallyStepM, gates, gateTallyWeightM_eq_pure w query call hcall g]
+  unfold checkNextLayerM
+  rw [Fin.foldlM_eq_foldlM_finRange]
+  let start : Option LayerScanTally := some ⟨0, 0, none⟩
+  have hfilter : _ = (gates.filterMap (onNextLayer D level)).foldlM f start :=
+    (List.foldlM_filterMap (f := onNextLayer D level) (g := f) (l := gates) (init := start)).symm
+  refine Eq.trans ?_ (hfilter.trans ?_)
+  · apply congrArg (fun step => gates.foldlM step start)
+    funext acc g
+    cases onNextLayer D level g <;> rfl
+  · rw [funext₂ he, List.foldlM_pure, foldl_extendNextTally]
+    rfl
+
+/-- If each previous-layer query returns exactly its reference weight, the scan returns the
+next layer's tally when that layer is isolated and reports a tie otherwise. The result is
+pure in the callback monad, so in the list interpretation it has exactly one outcome. -/
+theorem checkNextLayerM_correct [LawfulMonad m] [DecidableRel D.orChild]
+    (w : Fin N → ℕ) (call : Fin N → m (Option ℕ))
+    (hcall : ∀ g : {g // D.layer g = level},
+      call g.val = pure (((LayerTranscript.minimum D level w) g).map (ProofTree.weight w)))
+    (hisolated : ∀ g : {g // D.layer g = level}, D.Eval g.val →
+      ∃! p : ProofTree D g.val, IsMinOn (ProofTree.weight w) Set.univ p) :
+    let next := LayerTranscript.minimum D (level + 1) w
+    let Isolated := ∀ g : {g // D.layer g = level + 1}, D.Eval g.val →
+      ∃! p : ProofTree D g.val, IsMinOn (ProofTree.weight w) Set.univ p
+    (Isolated → D.checkNextLayerM level w call =
+      pure (some ⟨next.selected.card, ∑ g ∈ next.selected, next.weightAt w g, none⟩)) ∧
+    (¬ Isolated → D.checkNextLayerM level w call = pure none) := by
+  classical
+  intro next isolated
+  let query (c : Fin N) :=
+    if h : D.layer c = level then ((LayerTranscript.minimum D level w) ⟨c, h⟩).map
+      (ProofTree.weight w) else none
+  have hread (c : Fin N) (hc : D.layer c = level) :
+      call c = pure (query c) := by
+    simpa only [query, dite_eq_left hc] using hcall ⟨c, hc⟩
+  rw [checkNextLayerM_eq_pure w query call hread]
+  let gates := List.finRange N
+  let selected := gates.filterMap (onNextLayer D level)
+  have hsel (g : {g // D.layer g = level + 1}) : g ∈ selected :=
+    List.mem_filterMap.mpr
+      ⟨g.val, List.mem_finRange _, by simp [onNextLayer, g.property]⟩
+  have hnodup : selected.Nodup := by
+    apply (List.nodup_finRange N).filterMap
+    intro a b g ha hb
+    have he (c : Fin N) (hc : g ∈ onNextLayer D level c) : c = g.val := by
+      by_cases hl : D.layer c = level + 1
+      · simp only [onNextLayer, dite_eq_left hl, Option.mem_def, Option.some.injEq] at hc
+        exact congrArg Subtype.val hc
+      · simp [onNextLayer, hl] at hc
+    exact (he a ha).trans (he b hb).symm
+  have hweight (c : Fin N) (hc : D.layer c = level) (n : ℕ) :
+      query c = some n ↔
+        ∃ p : ProofTree D c, IsMinOn (ProofTree.weight w) Set.univ p ∧ p.weight w = n := by
+    simp only [query, dite_eq_left hc]
+    exact LayerTranscript.minimum_map_weight_eq_some_iff w ⟨c, hc⟩ n
+  have hs (t : LayerScanTally) :
+      D.checkNextLayer w query gates selected = some t ↔ isolated ∧
+        t = ⟨next.selected.card, ∑ g ∈ next.selected, next.weightAt w g, none⟩ :=
+    checkNextLayer_eq_some_iff w query gates (List.nodup_finRange N) List.mem_finRange selected
+      hnodup hsel hweight (fun c hc => hisolated ⟨c, hc⟩) t
+  change (isolated → pure (D.checkNextLayer w query gates selected) = _) ∧
+    (¬ isolated → pure (D.checkNextLayer w query gates selected) = _)
+  refine ⟨fun hi => congrArg pure ((hs _).mpr ⟨hi, rfl⟩), fun hi => congrArg pure ?_⟩
+  cases h : D.checkNextLayer w query gates selected with
+  | none => rfl
+  | some t => exact (hi ((hs t).mp h).1).elim
+
+end IndexedNextLayer
 
 end Cslib.Circuits.Boolean.LayeredSemiUnboundedCircuit
