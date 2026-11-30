@@ -3058,6 +3058,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.RootMetric.Gat
 public import CslibFrontier.Computability.LogSpaceDerandomization.RootMetric.Minkowski
 public import CslibFrontier.Computability.LogSpaceDerandomization.RootMetric.RelativeMean
 public import CslibFrontier.Computability.LogSpaceDerandomization.RootMetric.SlackNoise
+public import CslibFrontier.Computability.LogSpaceDerandomization.RootMetric.SlackPrefix
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Strassen.Initialize
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Alternating.WordGame
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.FoldCompiler
@@ -10434,6 +10435,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.ROABP
 public import CslibFrontier.Computability.Circuit.Boolean.Iteration.Record
 public import CslibFrontier.Computability.LogSpaceDerandomization.NormalizedAtomRows.ActualMoment
 public import CslibFrontier.Computability.LogSpaceDerandomization.NormalizedAtomRows.PrefixMoment
+public import CslibFrontier.Computability.LogSpaceDerandomization.NormalizedAtomRows.ScheduledMoment
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Pruned.Finish
 public import CslibFrontier.Algorithms.Lean.Query.Select.SecondMin.Trace
 public import CslibFrontier.Foundations.LinearAlgebra.Tensor.Amplify
