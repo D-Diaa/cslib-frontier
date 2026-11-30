@@ -17304,6 +17304,17 @@ private theorem layerSweepResetMarker_inSpace {A : Type}
       layerSweepResetMarker_length_le factor (encA a).length
   exact (budget_comp (of_inO ComputableInO.natToUnary) hRadius hBound).of_enc_eq fun _ => rfl
 
+open AuxPDACompiler in
+private theorem compiledLayerCount_polynomiallyBounded {time : ℕ → ℕ}
+    (hTime : Cslib.PolynomiallyBounded time) :
+    Cslib.PolynomiallyBounded (fun n => 2 * compiledRounds (time n) + 4) := by
+  let const := Cslib.PolynomiallyBounded.const
+  apply ((const 12).mul (((const 4).mul hTime).add (const 4))).add (const 4) |>.mono_of_le
+  intro n
+  have h := Nat.log2_le_self (4 * time n + 3)
+  change 2 * (6 * ((4 * time n + 3).log2 + 1)) + 4 ≤ 12 * (4 * time n + 4) + 4
+  omega
+
 open AuxPDA AuxPDACompiler MultiTapeTM in
 /-- A fixed counting AuxPDA loads a stored request and runs the checked layer sweep.
 With an isolating seed and the correct tally, exactly one complete trace sets both
@@ -17371,12 +17382,7 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
   have hbound : Cslib.PolynomiallyBounded bound := compiledLayerWeightBound_poly hcount depth
   have htime : Cslib.PolynomiallyBounded t :=
     (const timeFactor).mul ((Cslib.PolynomiallyBounded.id.add (const 1)).pow timeDegree)
-  have hlayers : Cslib.PolynomiallyBounded layers := by
-    apply ((const 12).mul (((const 4).mul htime).add (const 4))).add (const 4) |>.mono_of_le
-    intro n
-    have h := Nat.log2_le_self (4 * t n + 3)
-    change 2 * (6 * ((4 * t n + 3).log2 + 1)) + 4 ≤ 12 * (4 * t n + 4) + 4
-    omega
+  have hlayers : Cslib.PolynomiallyBounded layers := compiledLayerCount_polynomiallyBounded htime
   obtain ⟨factor, hwidth⟩ := exists_compiledLayerWordFactor count bound layers hcount hbound hlayers
   obtain ⟨kw, ki, ko, Qw, Qi, Qo, fw, fi, fo, weightTM, kindTM, orTM,
     replayClock, replaySpace, replayClockPoly, runRoot⟩ :=
@@ -23890,6 +23896,77 @@ private def LayerControllerIterationBudget.span (b : LayerControllerIterationBud
     (m k q : ℕ) : ℕ :=
   max (b.prefixSpan m k) (max (b.sweepRadius + (23 * b.wordWidth + 46)) (b.childSpan m q))
 
+/-- Specialize the uniform machine clocks and logarithmic widths to the input length. -/
+private def layerControllerBudgetAt (commandClock sweepClock replyClock : ℕ → ℕ)
+    (commandFactor wordFactor sweepFactor replyFactor replyWordFactor n : ℕ) :
+    LayerControllerIterationBudget :=
+  let L := n.log2 + 1
+  ⟨commandClock n, commandFactor * L, wordFactor * L, sweepClock n,
+    sweepFactor * L, replyClock n, replyFactor * L, replyWordFactor * L⟩
+
+private theorem layerControllerBudgetAt_clock_polynomiallyBounded
+    (commandClock sweepClock replyClock : ℕ → ℕ)
+    (commandFactor wordFactor sweepFactor replyFactor replyWordFactor : ℕ)
+    (hc : Cslib.PolynomiallyBounded commandClock)
+    (hs : Cslib.PolynomiallyBounded sweepClock)
+    (hr : Cslib.PolynomiallyBounded replyClock) :
+    Cslib.PolynomiallyBounded (fun n =>
+      (layerControllerBudgetAt commandClock sweepClock replyClock commandFactor wordFactor
+        sweepFactor replyFactor replyWordFactor n).clock) := by
+  let factor := 1000 * (wordFactor + replyWordFactor + 1)
+  apply (((hc.add hs).add hr).add
+    (Cslib.polynomiallyBounded_mul_log2_add_one factor)).mono_of_le
+  intro n
+  let L := n.log2 + 1
+  have hL : 1 ≤ L := Nat.succ_pos _
+  have hWidth : max (wordFactor * L) (replyWordFactor * L) ≤
+      wordFactor * L + replyWordFactor * L :=
+    max_le (Nat.le_add_right _ _) (Nat.le_add_left _ _)
+  have hReply : max (replyClock n + 96 * (replyWordFactor * L + 1)) 1 ≤
+      replyClock n + 96 * (replyWordFactor * L + 1) + 1 :=
+    max_le (Nat.le_add_right _ _) (Nat.le_add_left _ _)
+  change (commandClock n + 96 * (wordFactor * L + 1) + (8 * (wordFactor * L) + 30 + 1)) +
+    max (23 * (wordFactor * L) + 46)
+      ((9 * (wordFactor * L) + 28) + ((6 * (wordFactor * L) + 16) + sweepClock n) +
+        (max (replyClock n + 96 * (replyWordFactor * L + 1)) 1 + 1) +
+        (6 * (replyWordFactor * L) + 23) +
+        (26 * max (wordFactor * L) (replyWordFactor * L) + 42)) ≤
+    commandClock n + sweepClock n + replyClock n + factor * L
+  have hf : factor * L = 1000 * (wordFactor * L + replyWordFactor * L + L) := by
+    simp only [factor, Nat.mul_assoc, Nat.add_mul, Nat.one_mul]
+  rw [hf]
+  omega
+
+private theorem layerControllerBudgetAt_span_le
+    (commandClock sweepClock replyClock : ℕ → ℕ)
+    (commandFactor wordFactor sweepFactor replyFactor replyWordFactor n m k q : ℕ) :
+    (layerControllerBudgetAt commandClock sweepClock replyClock commandFactor wordFactor
+      sweepFactor replyFactor replyWordFactor n).span m k q ≤
+      1000 * (m + commandFactor + wordFactor + sweepFactor + replyFactor + replyWordFactor + 1) *
+        (n.log2 + 1) := by
+  let L := n.log2 + 1
+  have hL : 1 ≤ L := Nat.succ_pos _
+  have hm : m ≤ m * L := by
+    simpa only [Nat.mul_one] using Nat.mul_le_mul_left m hL
+  have hCmd : m - (k + 1 + 1) ≤ m * L := (Nat.sub_le _ _).trans hm
+  have hReply : m - (q + 1 + 1) ≤ m * L := (Nat.sub_le _ _).trans hm
+  have hWidth : max (wordFactor * L) (replyWordFactor * L) ≤
+      wordFactor * L + replyWordFactor * L :=
+    max_le (Nat.le_add_right _ _) (Nat.le_add_left _ _)
+  change max (sweepFactor * L + max (commandFactor * L + (m - (k + 1 + 1)) +
+        96 * (wordFactor * L + 1)) (8 * (wordFactor * L) + 30))
+      (max (sweepFactor * L + (23 * (wordFactor * L) + 46))
+        (sweepFactor * L + max (9 * (wordFactor * L) + 28) (6 * (wordFactor * L) + 16) +
+          replyFactor * L + (m - (q + 1 + 1)) + 96 * (replyWordFactor * L + 1) +
+          (6 * (replyWordFactor * L) + 23) +
+          (26 * max (wordFactor * L) (replyWordFactor * L) + 42))) ≤
+    1000 * (m + commandFactor + wordFactor + sweepFactor + replyFactor + replyWordFactor + 1) * L
+  rw [show 1000 * (m + commandFactor + wordFactor + sweepFactor + replyFactor + replyWordFactor +
+      1) * L = 1000 * (m * L + commandFactor * L + wordFactor * L + sweepFactor * L +
+        replyFactor * L + replyWordFactor * L + L) by
+      simp only [Nat.mul_assoc, Nat.add_mul, Nat.one_mul]]
+  omega
+
 private noncomputable def compiledLayerControllerChild {core capacity k q : ℕ} {S R : Type}
     (layout : ReplayVisitLayout core)
     (sweep : CountingAuxPDA (core + 2 + 4 + capacity + 1 + 1) Bool Bool S)
@@ -24194,7 +24271,8 @@ private theorem compiledLayerController_loopBounds {core capacity k q N : ℕ}
     {S Q R : Type} (layout : ReplayVisitLayout core)
     (sweep : CountingAuxPDA (core + 2 + 4 + capacity + 1 + 1) Bool Bool S)
     (commandTM : MultiTapeTM (k + 1) Bool Q) (replyTM : MultiTapeTM (q + 1) Bool R)
-    (marker : List Bool) (workspaceWidth cap : ℕ) (budget : LayerControllerIterationBudget)
+    (marker : List Bool) (workspaceWidth cap packetWidth : ℕ)
+    (budget : LayerControllerIterationBudget)
     (context : LayerSweepRequest) (C : LayeredSemiUnboundedCircuit (Fin N))
     [DecidableRel C.orChild] (hN : 0 < N)
     (seed : Fin (Cslib.Code.JustesenFamily.codeLength N 0) → Bool)
@@ -24202,11 +24280,12 @@ private theorem compiledLayerController_loopBounds {core capacity k q N : ℕ}
     (hWeight : ∀ g, C.generatedGateWeight seed g ≤ cap)
     (hRadius : 1 ≤ budget.sweepRadius)
     (hOrigin : ∀ i, |layout.origin i| ≤ (budget.sweepRadius : ℤ))
+    (hPacketWidth : packetWidth ≤ budget.wordWidth)
     (hQuery : ∀ state : NextLayerState (Fin N), state.NativeBounded N cap →
       let regs : LayerControllerRegisters := (context, some (state.mapIndex Fin.val))
       let word := encOption encLayerControllerCommand (context.command C hN regs.2)
       (encLayerControllerRegisters regs).length ≤ budget.wordWidth ∧
-        word.length ≤ budget.wordWidth ∧
+        word.length ≤ packetWidth ∧
         ReplayBufferedQuery commandTM input (encLayerControllerRegisters regs) word
           budget.commandClock budget.commandSpace)
     (hChild :
@@ -24218,7 +24297,7 @@ private theorem compiledLayerController_loopBounds {core capacity k q N : ℕ}
           (context, some (state.mapIndex Fin.val)) →
         ∀ (target : LayerGate C context.level) (cmd : LayerChildCommand),
           cmd.request = context.retarget target.val.val →
-          (layerChildControllerPacketWord cmd).length ≤ budget.wordWidth →
+          (layerChildControllerPacketWord cmd).length ≤ packetWidth →
           CompiledLayerControllerChildReady layout sweep replyTM marker workspaceWidth cap budget
             cfg cmd) :
     let n := core + 2 + 4 + capacity + 1 + 1
@@ -24267,7 +24346,7 @@ private theorem compiledLayerController_loopBounds {core capacity k q N : ℕ}
       s cap hl hb hWeight cmd hCommand
     obtain ⟨hWord, hPacket, hCode⟩ := hQuery s hb
     change (encOption encLayerControllerCommand (context.command C hN regs.2)).length ≤
-      budget.wordWidth at hPacket
+      packetWidth at hPacket
     change ReplayBufferedQuery commandTM input (encLayerControllerRegisters regs)
       (encOption encLayerControllerCommand (context.command C hN regs.2))
       budget.commandClock budget.commandSpace at hCode
@@ -24279,8 +24358,8 @@ private theorem compiledLayerController_loopBounds {core capacity k q N : ℕ}
       obtain ⟨target, hTarget, _⟩ := hInv
       exact hChild c s hw target arg hTarget hPacket
     obtain ⟨hHalt, hSpan, hExit⟩ := compiledLayerController_iteration layout sweep commandTM
-      replyTM marker workspaceWidth cap budget c regs cmd hw hRadius hOrigin hWord hPacket
-      hCode hPrepare
+      replyTM marker workspaceWidth cap budget c regs cmd hw hRadius hOrigin hWord
+      (hPacket.trans hPacketWidth) hCode hPrepare
     refine ⟨hHalt, hSpan, ?_⟩
     intro tr out hr hh
     obtain ⟨reply, hReply, hState, hStatePos, hLive, _⟩ := hExit tr out hr hh
@@ -24337,6 +24416,258 @@ private theorem compiledLayerController_loopBounds {core capacity k q N : ℕ}
   · exact fun c s h => ⟨(hStep c s h).1, (hStep c s h).2.1⟩
   · exact fun c s h => (hStep c s h).2.2
   · exact ⟨some state, ready, layer, bounded⟩
+
+open AuxPDA AuxPDACompiler in
+/-- On a preloaded layer with the previous minimum tally, the compiled controller needs
+polynomial time and logarithmic work space along every branch. -/
+private theorem exists_compiledLayerControllerLoop {A : Type} {encA : A ↪ List Bool}
+    {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
+    (eState : State ≃ Fin mState) (spaceWindow timeFactor timeDegree : ℕ) :
+    let n (a : A) := (encA a).length
+    let s (n : ℕ) := spaceWindow * (n.log2 + 1)
+    let t (n : ℕ) := timeFactor * (n + 1) ^ timeDegree
+    let count (n : ℕ) := compiledGateCount mStack mState k n (s n) (t n)
+    let C (a : A) := compileAuxPDA M eStack eState (encA a) (s (n a)) (t (n a))
+    ∃ (m : ℕ) (Control : Type) (machine : CountingAuxPDA m Bool Bool Control)
+      (clock : ℕ → ℕ) (spaceFactor : ℕ)
+      (entry : (a : A) → LayerSweepRequest → AuxPDA.Cfg m Bool Bool Control (encA a)),
+      Finite Control ∧ Cslib.PolynomiallyBounded clock ∧
+      ∀ (a : A) (level : ℕ)
+        (seed : Fin (Cslib.Code.JustesenFamily.codeLength (count (n a)) 0) → Bool),
+        level ≤ 2 * compiledRounds (t (n a)) + 4 →
+        let w := (C a).generatedGateWeight seed
+        let reference := LayerTranscript.minimum (C a) level w
+        (∀ g : LayerGate (C a) level, (C a).Eval g.val →
+          ∃! p : ProofTree (C a) g.val, IsMinOn (ProofTree.weight w) Set.univ p) →
+        let context : LayerSweepRequest :=
+          ⟨count (n a), level, 0, List.ofFn seed, reference.selected.card,
+            ∑ child ∈ reference.selected, reference.weightAt w child⟩
+        let start := entry a context
+        machine.HaltsWithin (clock (n a)) start ∧
+          ∀ path : machine.toAuxPDA.RunPath (encA a), path.head = start →
+            path.space ≤ spaceFactor * ((n a).log2 + 1) := by
+  classical
+  intro n s t count C
+  let depth := depthConstant timeFactor timeDegree
+  let cap (n : ℕ) := compiledLayerWeightBound (count n) depth
+  let layers (n : ℕ) := 2 * compiledRounds (t n) + 4
+  let const := Cslib.PolynomiallyBounded.const
+  have hCountPoly : Cslib.PolynomiallyBounded count :=
+    compileAuxPDA_gateCount_polynomiallyBounded mStack mState k spaceWindow timeFactor timeDegree
+  have hCapPoly : Cslib.PolynomiallyBounded cap := compiledLayerWeightBound_poly hCountPoly depth
+  have hTimePoly : Cslib.PolynomiallyBounded t :=
+    (const timeFactor).mul ((Cslib.PolynomiallyBounded.id.add (const 1)).pow timeDegree)
+  have hLayersPoly : Cslib.PolynomiallyBounded layers :=
+    compiledLayerCount_polynomiallyBounded hTimePoly
+  obtain ⟨inputFactor, hInput⟩ :=
+    exists_compiledControllerWordFactor count cap layers hCountPoly hCapPoly hLayersPoly
+  obtain ⟨kCmd, Q, hQ, commandTM, B, D, commandSpace, outputFactor, commandQuery⟩ :=
+    exists_compiledLayerCommandQuery encA M eStack eState spaceWindow timeFactor timeDegree
+      inputFactor
+  obtain ⟨core, capacity, layout, S, sweep, sweepClock, sweepFactor, workspaceFactor,
+    markerFactor, scratch, Boot, writer, writerClock, writerFactor, reqWork, ReqControl,
+    reqTM, reqClock, reqSpace, kReply, R, replyTM, replyClock, replySpace, replyWidth,
+    hS, hBoot, hReq, hR, hOrigin, hSweepPos, hReplyClock, hSweepClock, hWriterClock,
+    hRequestClock, hLayer⟩ :=
+    exists_compiledReusableLayerScan (encA := encA) M eStack eState spaceWindow timeFactor
+      timeDegree outputFactor
+  let commandClock (n : ℕ) := B * (n + 1) ^ D
+  have hCommandClock : Cslib.PolynomiallyBounded commandClock :=
+    (const B).mul ((Cslib.PolynomiallyBounded.id.add (const 1)).pow D)
+  let wordFactor := max inputFactor (max outputFactor workspaceFactor)
+  let budget := layerControllerBudgetAt commandClock sweepClock replyClock commandSpace wordFactor
+    sweepFactor replySpace replyWidth
+  have hBudgetClock : Cslib.PolynomiallyBounded (fun n => (budget n).clock) :=
+    layerControllerBudgetAt_clock_polynomiallyBounded commandClock sweepClock replyClock
+      commandSpace wordFactor sweepFactor replySpace replyWidth
+      hCommandClock hSweepClock hReplyClock
+  let iterations (n : ℕ) := count n * (count n + 3) + (count n + 2)
+  have hIterations : Cslib.PolynomiallyBounded iterations :=
+    (hCountPoly.mul (hCountPoly.add (const 3))).add (hCountPoly.add (const 2))
+  let clock (n : ℕ) := iterations n * ((budget n).clock + 1) + 1
+  have hClock : Cslib.PolynomiallyBounded clock :=
+    (hIterations.mul (hBudgetClock.add (const 1))).add (const 1)
+  let nested := core + 2 + 4 + capacity + 1 + 1
+  let m := controllerTapeCount nested kCmd kReply
+  let spanFactor := 1000 *
+    (m + commandSpace + wordFactor + sweepFactor + replySpace + replyWidth + 1)
+  let body := compiledLayerControllerBody layout sweep commandTM replyTM
+  let bank := controllerCommandBank nested kCmd kReply
+  let guard := layerSucceededChoice (bank.registers 3)
+  let machine := body.repeatWhile guard
+  let initial : NextLayerState (Fin 1) := ⟨0, some ⟨0, 0, none⟩, .inspect⟩
+  let boot (a : A) (context : LayerSweepRequest) :=
+    compiledLayerControllerEntry (capacity := capacity) (input := encA a) kCmd kReply layout
+      (layerSweepResetMarker markerFactor (n a)) (context, some (initial.mapIndex Fin.val))
+  let entry (a : A) (context : LayerSweepRequest) :
+      AuxPDA.Cfg m Bool Bool (Option (layerMachineState body)) (encA a) :=
+    Loop.check ⟨(boot a context).tapes.withState (none : Option (layerMachineState body)),
+      (boot a context).stack⟩
+  let _ : Finite S := hS
+  let _ : Finite Q := hQ
+  let _ : Finite R := hR
+  have hFinite : Finite (layerMachineState (compiledLayerControllerChild (k := kCmd)
+      layout sweep replyTM)) := by
+    let pad := controllerSweepPad nested kCmd kReply
+    let tapes := controllerRouteBlock nested kCmd kReply
+    let e := layerControllerChildPacketTapes tapes
+    let lift := layerAppendEmbedding (core + 2 + 4 + capacity + 1)
+    let status := pad (lift (layerSweepStatusTape layout capacity))
+    let reply := layerSweepReplySlot (capacity := capacity) layout
+    let copy := controllerChildCopy nested kCmd kReply
+      (lift (layerSweepEntryDestination layout capacity 5))
+    let r := controllerReplyBank nested kCmd kReply reply
+    let pub := controllerPublication nested kCmd kReply reply
+    let raw := nativeLayerChildCall pad e copy sweep
+    let call := nativeLayerSweepNextCall pad copy sweep
+    let _ : Finite (layerMachineState call) := nativeLayerSweepNextCall_finite pad copy sweep
+    let _ : Finite (layerMachineState raw) := by
+      dsimp only [raw, nativeLayerChildCall, loadLayerChildCommand, layerMachineState]
+      infer_instance
+    let _ : Finite (layerMachineState (nativeLayerReply replyTM r status)) :=
+      nativeLayerReply_finite replyTM r status
+    let _ : Finite (layerMachineState (publishLayerChildState pub status)) :=
+      publishLayerChildState_finite pub status
+    change Finite ((layerMachineState raw ⊕ layerMachineState (nativeLayerReply replyTM r status)) ⊕
+      layerMachineState (publishLayerChildState pub status))
+    infer_instance
+  let _ : Finite (layerMachineState (compiledLayerControllerChild (k := kCmd)
+      layout sweep replyTM)) := hFinite
+  let _ : Finite (layerMachineState body) :=
+    nativeLayerControllerStep_finite commandTM bank (controllerRouteBlock nested kCmd kReply)
+      (compiledLayerControllerChild (k := kCmd) layout sweep replyTM)
+  refine ⟨m, Option (layerMachineState body), machine, clock, m * (2 * spanFactor + 1),
+    entry, inferInstanceAs (Finite (Option (layerMachineState body))), hClock, ?_⟩
+  intro a level seed hLevel w reference hIso context start
+  let _ : DecidableRel (C a).orChild := fun _ _ => Classical.propDecidable _
+  let N := count (n a)
+  let L := (n a).log2 + 1
+  let workspaceWidth := workspaceFactor * L
+  let marker := layerSweepResetMarker markerFactor (n a)
+  let b := budget (n a)
+  let initialState : NextLayerState (Fin N) := ⟨0, some ⟨0, 0, none⟩, .inspect⟩
+  let cfg : AuxPDA.Cfg m Bool Bool (layerMachineState body) (encA a) :=
+    ⟨(boot a context).tapes.withState none, (boot a context).stack⟩
+  have hStart : start = Loop.check cfg := rfl
+  have hSeed : context.seed = List.ofFn seed := rfl
+  have hDepth (g : Fin N) : (C a).andLevel g ≤ depth * (N.log2 + 1) :=
+    compileAuxPDA_andLevel_le_log_gateCount M eStack eState (encA a) _ _
+      timeFactor timeDegree le_rfl g
+  have hProof (g : LayerGate (C a) level) (p : ProofTree (C a) g.val) :
+      p.weight w ≤ cap (n a) := generatedProofTree_weight_le _ depth hDepth seed p
+  have hWeight (g : Fin N) : w g ≤ cap (n a) := by
+    apply ((C a).generatedGateWeight_lt_bound seed g (hDepth g)).le.trans
+    change generatedGateWeightBound N (depth * (N.log2 + 1)) ≤
+      (2 * (N + 1)) ^ (2 * depth + 2) * generatedGateWeightBound N (depth * (N.log2 + 1))
+    have hOne : 1 ≤ (2 * (N + 1)) ^ (2 * depth + 2) :=
+      Nat.succ_le_of_lt (Nat.pow_pos (by omega))
+    simpa only [Nat.one_mul] using
+      Nat.mul_le_mul_right (generatedGateWeightBound N (depth * (N.log2 + 1))) hOne
+  obtain ⟨hCount, hTotal⟩ := reference.tally_bounds w (cap (n a)) hProof
+  have hWidthIn : inputFactor * L ≤ b.wordWidth :=
+    Nat.mul_le_mul_right L (le_max_left _ _)
+  have hWidthOut : outputFactor * L ≤ b.wordWidth :=
+    Nat.mul_le_mul_right L ((le_max_left _ _).trans (le_max_right _ _))
+  have hWidthWork : workspaceWidth ≤ b.wordWidth :=
+    Nat.mul_le_mul_right L ((le_max_right _ _).trans (le_max_right _ _))
+  have hL : 1 ≤ L := Nat.succ_pos _
+  have hRadius : 1 ≤ b.sweepRadius := Nat.mul_le_mul hSweepPos hL
+  have hLayout (i) : |layout.origin i| ≤ (b.sweepRadius : ℤ) :=
+    (hOrigin i).trans (Int.ofNat_le.mpr hRadius)
+  have hReady : CompiledLayerControllerWorkspace kCmd kReply layout marker workspaceWidth cfg
+      (context, some (initialState.mapIndex Fin.val)) := by
+    have h := compiledLayerControllerEntry_ready (capacity := capacity) (input := encA a)
+      kCmd kReply layout marker (context, some (initialState.mapIndex Fin.val)) workspaceWidth
+    exact ⟨h.1.congr rfl rfl, h.2⟩
+  have hLevelInit : initialState.RespectsLayer (C a) level := fun _ => trivial
+  have hBoundsInit := initialNextLayerState_nativeBounded N (cap (n a))
+  have hLayerTime := (hLayer a level seed).1
+  have hController := compiledLayerController_loopBounds layout sweep commandTM replyTM marker
+    workspaceWidth (cap (n a)) (outputFactor * L) b context (C a) (Nat.zero_lt_succ _)
+    seed hSeed hWeight hRadius hLayout hWidthOut ?_ ?_ cfg initialState hReady hLevelInit
+    hBoundsInit
+  · obtain ⟨hTime, hSpace⟩ := hController
+    rw [hStart]
+    refine ⟨hTime, fun path hp => (hSpace path hp).trans ?_⟩
+    have hSpan : b.span m kCmd kReply ≤ spanFactor * L :=
+      layerControllerBudgetAt_span_le commandClock sweepClock replyClock commandSpace wordFactor
+        sweepFactor replySpace replyWidth (n a) m kCmd kReply
+    change m * (2 * b.span m kCmd kReply + 1) ≤ m * (2 * spanFactor + 1) * L
+    rw [Nat.mul_assoc m (2 * spanFactor + 1) L]
+    apply Nat.mul_le_mul_left m
+    simp only [Nat.add_mul, Nat.one_mul, Nat.mul_assoc]
+    omega
+  · intro state hs regs word
+    have hTotal' : context.expectedTotal ≤ N * (3 * cap (n a)) :=
+      hTotal.trans (Nat.mul_le_mul_left _ (by omega))
+    have hin : (encLayerControllerRegisters regs).length ≤ inputFactor * L :=
+      hInput (n a) context state le_rfl hLevel (Nat.zero_le _) (by simp [context])
+        hCount hTotal' hs
+    obtain ⟨hQuery, hPacket⟩ := commandQuery regs a hin
+    change ReplayBufferedQuery commandTM (encA a) (encLayerControllerRegisters regs) word
+      b.commandClock b.commandSpace at hQuery
+    change word.length ≤ outputFactor * L at hPacket
+    refine ⟨?_, ?_, ?_⟩
+    · exact hin.trans hWidthIn
+    · exact hPacket
+    · exact hQuery
+  · intro current state hCurrent target cmd hTarget hPacket
+    have hReq : cmd.request =
+        ⟨N, level, target.val.val, List.ofFn seed, reference.selected.card,
+          ∑ child ∈ reference.selected, reference.weightAt w child⟩ := hTarget
+    let expected := (reference target).map (ProofTree.weight w)
+    have hExpected : NextLayerAnswerBounded (cap (n a)) expected := by
+      cases he : reference target with
+      | none => change NextLayerAnswerBounded (cap (n a)) ((reference target).map _)
+                rw [he]
+                trivial
+      | some p =>
+        change NextLayerAnswerBounded (cap (n a)) ((reference target).map _)
+        rw [he]
+        exact hProof target p
+    refine compiledLayerControllerChild_readyOfSweep hCurrent sweep replyTM cmd b expected
+      hExpected hRadius hLayout hWidthWork (hPacket.trans hWidthOut) ?_
+    intro words hw prepared sweepEntry start raw old first
+    have hPrepared : prepared 5 = encLayerSweepRequest
+        ⟨N, level, target.val.val, List.ofFn seed, reference.selected.card,
+          ∑ child ∈ reference.selected, reference.weightAt w child⟩ := by
+      change (Function.update words 5 (encLayerSweepRequest cmd.request)) 5 = _
+      rw [Function.update_self, hReq]
+    have hRest (i : Fin 6) (hi : i ≠ 5) : (prepared i).length ≤ 3 * workspaceWidth := by
+      change ((Function.update words 5 (encLayerSweepRequest cmd.request)) i).length ≤ _
+      rw [Function.update_of_ne hi]
+      exact (hw i).trans (by omega)
+    obtain ⟨hRun, _, _, _, _, _, hPublish⟩ := hLayerTime target reference.selected.card
+      (∑ child ∈ reference.selected, reference.weightAt w child) prepared hCount hTotal
+      hPrepared hRest
+    refine ⟨hRun.1, hRun.2, ?_⟩
+    intro hRaw hPlace hPub
+    have hKept : Function.update prepared 5 (words 5) = words := by
+      change Function.update (Function.update words 5 (encLayerSweepRequest cmd.request))
+        5 (words 5) = words
+      rw [Function.update_idem, Function.update_eq_self]
+    have hCommand : (⟨cmd.resume, ⟨N, level, target.val.val, List.ofFn seed,
+        reference.selected.card, ∑ child ∈ reference.selected, reference.weightAt w child⟩⟩ :
+          LayerChildCommand) = cmd := by
+      cases cmd
+      cases hReq
+      rfl
+    have hCmd := hPublish hIso rfl rfl
+    obtain ⟨_, _, _, hPublish⟩ := hCmd
+    let routed := layerCommandHandlerEntry
+      (layerValueRoute (layerControllerValueTapes (controllerRouteBlock nested kCmd kReply)))
+      (some (.child cmd)) current
+    have hSpecial := hPublish _ (controllerSweepPad nested kCmd kReply)
+      (layerControllerChildPacketTapes (controllerRouteBlock nested kCmd kReply))
+      (controllerChildCopy nested kCmd kReply (layerAppendEmbedding _
+        (layerSweepEntryDestination layout capacity 5)))
+      (controllerPublication nested kCmd kReply (layerSweepReplySlot layout))
+      (controllerReplyBank nested kCmd kReply (layerSweepReplySlot layout))
+      routed.tapes.workTapes routed.tapes.workTapePos (words 5) cmd.resume b.wordWidth
+    dsimp only at hSpecial
+    rw [hKept, hCommand] at hSpecial
+    exact hSpecial hPacket hRaw hPlace hPub
 
 end CompiledControllerTapeLayout
 
