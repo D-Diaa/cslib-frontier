@@ -1137,6 +1137,34 @@ theorem haltsWithin_of_rank
       convert htotal using 1
       omega
 
+/-- A halted loop reached the false guard at a configuration satisfying the iteration
+invariant. The halted configuration retains its tapes and stack. -/
+theorem exists_finish_of_runBranch
+    (body : CountingAuxPDA k Symbol StackSym State)
+    (guard : Option Symbol → (Fin k → Option Symbol) → Option StackSym → Bool)
+    (valid : AuxPDA.Cfg k Symbol StackSym State input → Prop)
+    (hNext : ∀ c, valid c → test guard c = true → ∀ trace next,
+      body.runBranch (enter body c) trace = some next → next.Halted → valid next)
+    {cfg : AuxPDA.Cfg k Symbol StackSym State input} (hValid : valid cfg)
+    {trace : List ℕ} {out : AuxPDA.Cfg k Symbol StackSym (Option State) input}
+    (hRun : (body.repeatWhile guard).runBranch (check cfg) trace = some out)
+    (hHalt : out.Halted) :
+    ∃ last, valid last ∧ test guard last = false ∧ out = finish last := by
+  generalize hLength : trace.length = n
+  induction n using Nat.strong_induction_on generalizing trace cfg with
+  | ind n ih =>
+    cases hGuard : test guard cfg with
+    | false =>
+      exact ⟨cfg, hValid, hGuard,
+        ((runBranch_eq_some_iff_of_test_false body guard cfg out hHalt trace hGuard).mp hRun).2⟩
+    | true =>
+      obtain ⟨before, ⟨next, after, hSplit, hBefore, hDone, hAfter⟩, _⟩ :=
+        (runBranch_eq_some_iff_of_test_true body guard cfg out hHalt trace hGuard).mp hRun
+      have hShort : after.length < n := by
+        rw [← hLength, hSplit, List.length_cons, List.length_append]
+        omega
+      exact ih after.length hShort (hNext cfg hValid hGuard before next hBefore hDone) hAfter rfl
+
 end Loop
 
 end Loop

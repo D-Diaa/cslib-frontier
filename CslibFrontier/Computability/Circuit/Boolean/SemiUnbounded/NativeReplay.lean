@@ -24187,6 +24187,8 @@ private theorem compiledLayerController_loopBounds {core capacity k q N : ℕ}
         p.space ≤ m * (2 * budget.span m k q + 1)) ∧
       (∃! trace, ∃ out, machine.runBranch (Loop.check cfg) trace = some out ∧
         out.Halted ∧ out.tapes.workTapes (tapes 4) 0 = some true) ∧
+      (∀ trace out, machine.runBranch (Loop.check cfg) trace = some out → out.Halted →
+        out.tapes.workTapeSymbols (tapes 4) = out.tapes.workTapes (tapes 4) 0) ∧
       ∀ fuel, state.rank N < fuel → ∀ trace out,
         machine.runBranch (Loop.check cfg) trace = some out → out.Halted →
         out.tapes.workTapes (tapes 4) 0 = some true →
@@ -24204,7 +24206,8 @@ private theorem compiledLayerController_loopBounds {core capacity k q N : ℕ}
   let stopped (c : AuxPDA.Cfg m Bool Bool (layerMachineState body) input) :=
     (c.tapes.workTapes (bank.registers 3) = tapeOfList [] ∧
       c.tapes.workTapePos (bank.registers 3) = 0) ∧
-      ∀ i, |c.tapes.workTapePos i| ≤ (budget.span m k q : ℤ)
+      (∀ i, |c.tapes.workTapePos i| ≤ (budget.span m k q : ℤ)) ∧
+      c.tapes.workTapeSymbols (tapes 4) = c.tapes.workTapes (tapes 4) 0
   let valid (c : AuxPDA.Cfg m Bool Bool (layerMachineState body) input) :
       Option (NextLayerState (Fin N)) → Prop
     | some s => active c s
@@ -24277,7 +24280,20 @@ private theorem compiledLayerController_loopBounds {core capacity k q N : ℕ}
     refine ⟨cmd, reply, ?_⟩
     have hStop (hn : cmd.nextState reply = none) : valid out none := by
       rw [hn] at hState
-      exact ⟨⟨hState, hStatePos⟩, hSpan tr out hr⟩
+      refine ⟨⟨hState, hStatePos⟩, hSpan tr out hr, ?_⟩
+      change out.tapes.workTapes (tapes 4) (out.tapes.workTapePos (tapes 4)) =
+        out.tapes.workTapes (tapes 4) 0
+      have hBlank (empty : cmd.tallyWord = []) :
+          out.tapes.workTapes (tapes 4) (out.tapes.workTapePos (tapes 4)) =
+            out.tapes.workTapes (tapes 4) 0 := by
+        have hw := hTally.trans (congrArg tapeOfList empty |>.trans tapeOfList_nil)
+        exact (congrFun hw _).trans (congrFun hw _).symm
+      cases hCmd : cmd with
+      | advance next => exact hBlank (hCmd ▸ rfl)
+      | child arg => exact hBlank (hCmd ▸ rfl)
+      | done tally =>
+        rw [hCmd] at hDone
+        exact congrArg _ hDone.1
     have hNext (next : NextLayerState (Fin N))
         (hn : cmd.nextState reply = some (next.mapIndex Fin.val))
         (hnl : next.RespectsLayer C context.level) (hnb : next.NativeBounded N cap) :
@@ -24341,7 +24357,7 @@ private theorem compiledLayerController_loopBounds {core capacity k q N : ℕ}
     · exact fun c h => h.1
     · intro c s hv i
       cases s with
-      | none => exact hv.2 i
+      | none => exact hv.2.1 i
       | some s =>
         exact (hv.1.headRadius budget.sweepRadius hRadius hOrigin i).trans
           (Int.ofNat_le.mpr hEntrySpan)
@@ -24387,13 +24403,36 @@ private theorem compiledLayerController_loopBounds {core capacity k q N : ℕ}
             cmd reply hCommand hNext
           exact ⟨remaining, Nat.lt_succ_self _, successor, hValid, by omega, h.symm.trans hResult⟩)
       cfg fuel ⟨state, ⟨ready, layer, bounded⟩, hf, rfl⟩
+  have hGuard (c) (s) (hv : active c s) :
+      Loop.test (layerSucceededChoice (bank.registers 3)) c = true :=
+    layerControllerGuard_of_word (bank.registers 3) c _
+      (hv.1.ready.registers.packed.words 3) (hv.1.ready.registers.packed.origins 3)
+  have hObserve trace out (hr : machine.runBranch (Loop.check cfg) trace = some out)
+      (hh : out.Halted) :
+      out.tapes.workTapeSymbols (tapes 4) = out.tapes.workTapes (tapes 4) 0 := by
+    let inv (c : AuxPDA.Cfg m Bool Bool (layerMachineState body) input) := ∃ st, valid c st
+    have hPreserve (c) (hc : inv c)
+        (ht : Loop.test (layerSucceededChoice (bank.registers 3)) c = true) tr mid
+        (hb : body.runBranch (Loop.enter body c) tr = some mid) (hd : mid.Halted) : inv mid := by
+      obtain ⟨st, hv⟩ := hc
+      cases st with
+      | none =>
+        have hn := layerControllerGuard_of_word (bank.registers 3) c none hv.1.1 hv.1.2
+        rw [hn] at ht
+        cases ht
+      | some s =>
+        obtain ⟨_, _, next, _, _, hNext, _⟩ := (hStep c s hv).2.2.2 tr mid hb hd
+        exact ⟨next, hNext⟩
+    obtain ⟨last, ⟨st, hv⟩, hFalse, rfl⟩ := Loop.exists_finish_of_runBranch body
+      (layerSucceededChoice (bank.registers 3)) inv hPreserve ⟨some state, ready, layer, bounded⟩
+      hr hh
+    cases st with
+    | none => exact hv.2.2
+    | some s => exact Bool.noConfusion ((hGuard last s hv).symm.trans hFalse)
   exact ⟨hBounds.1, hBounds.2, (hCorrect _ (Nat.lt_succ_self _)).1,
-    fun fuel hFuel => (hCorrect fuel hFuel).2⟩
+    hObserve, fun fuel hFuel => (hCorrect fuel hFuel).2⟩
 
 open AuxPDA AuxPDACompiler Classical in
-/-- Run a layer from any reusable controller workspace with the correct predecessor tally.
-The unique tagged trace publishes the next layer's tally or tie and preserves the workspace.
-Every branch takes polynomial time and logarithmic work space. -/
 private theorem exists_compiledLayerControllerLoop {A : Type} {encA : A ↪ List Bool}
     {k mStack mState : ℕ} {StackSym State : Type}
     (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
@@ -24440,6 +24479,8 @@ private theorem exists_compiledLayerControllerLoop {A : Type} {encA : A ↪ List
           path.space ≤ spaceFactor * ((n a).log2 + 1)) ∧
         (∃! trace, ∃ out, machine.runBranch start trace = some out ∧ out.Halted ∧
           out.tapes.workTapes tally 0 = some true) ∧
+        (∀ trace out, machine.runBranch start trace = some out → out.Halted →
+          out.tapes.workTapeSymbols tally = out.tapes.workTapes tally 0) ∧
         ∀ trace out, machine.runBranch start trace = some out → out.Halted →
           out.tapes.workTapes tally 0 = some true →
           out.tapes.workTapes tally = tapeOfList (encLayerControllerTally (some expected)) ∧
@@ -24581,13 +24622,14 @@ private theorem exists_compiledLayerControllerLoop {A : Type} {encA : A ↪ List
       exact h.1 hIsoNext
     · rename_i hTie
       exact h.2 hTie
-  have hController := compiledLayerController_loopBounds layout sweep commandTM replyTM marker
+  have hController := compiledLayerController_loopBounds layout sweep commandTM replyTM
+    marker
     workspaceWidth (cap (n a)) (outputFactor * L) b context (C a) (Nat.zero_lt_succ _)
     seed hSeed hWeight hRadius hLayout hWidthOut query ?_ ?_ cfg initialState hReady hLevelInit
     hBoundsInit
-  · obtain ⟨hTime, hSpace, hUnique, hValue⟩ := hController
+  · obtain ⟨hTime, hSpace, hUnique, hObserve, hValue⟩ := hController
     rw [hStart]
-    refine ⟨hTime, (fun path hp => (hSpace path hp).trans ?_), hUnique, ?_⟩
+    refine ⟨hTime, (fun path hp => (hSpace path hp).trans ?_), hUnique, hObserve, ?_⟩
     · have hSpan : b.span m kCmd kReply ≤ spanFactor * L :=
         layerControllerBudgetAt_span_le commandClock sweepClock replyClock commandSpace wordFactor
           sweepFactor replySpace replyWidth (n a) m kCmd kReply
