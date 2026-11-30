@@ -27,6 +27,11 @@ function of the entries.
 * `conditionalTableMean_terminal`: the mean of a function of the terminal frame.
 * `prepTruth_eq`: the true preparation by a row function.
 * `lineScale_mul_mean_mainTruth`: the true account of a dense line.
+
+## References
+
+* [OpenAI, *Exact Derandomization of Logarithmic Space: L = RL = BPL*][OpenAI2026LogSpace],
+  Section 7 (preprint, not peer reviewed). The true tables here are those of dense tasks.
 -/
 
 public section
