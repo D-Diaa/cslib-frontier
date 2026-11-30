@@ -5294,23 +5294,16 @@ private theorem layerExpectedTally_length_le {count total countCap totalCap : �
   omega
 
 open MultiTapeTM in
-private theorem layerTallyComparison_word_bounds
-    {D : LayeredSemiUnboundedCircuit (Fin N)} {level : ℕ}
-    (transcript : LayerTranscript D level) (w : Fin N → ℕ) (bound width : ℕ)
-    (hweight : ∀ (g : {g : Fin N // D.layer g = level}) (p : ProofTree D g.val), p.weight w ≤ bound)
-    (hwidth : 2 * N.size + (N * bound).size + 1 ≤ width)
-    (actual : LayerScanRegisters) (hactual : (encLayerScanRegisters actual).length ≤ width) :
-    let count := transcript.selected.card
-    let total := ∑ g ∈ transcript.selected, transcript.weightAt w g
-    (encPair encNat encNat (count, total)).length ≤ width ∧
-      (encLayerTallyComparison ⟨actual, count, total⟩).length ≤ 3 * width + 1 := by
-  intro count total
-  obtain ⟨hc, ht⟩ := transcript.tally_bounds w bound hweight
-  have h := (layerExpectedTally_length_le hc ht).trans hwidth
-  change (encPair encNat encNat (count, total)).length ≤ width at h
-  refine ⟨h, ?_⟩
-  change (encPair encLayerScanRegisters (encPair encNat encNat) (actual, count, total)).length ≤ _
-  simp only [length_encPair] at h ⊢
+private theorem layerTallyComparison_word_bounds (request : LayerTallyComparison) (width : ℕ)
+    (hactual : (encLayerScanRegisters request.actual).length ≤ width)
+    (hexpected : (encPair encNat encNat (request.expectedCount, request.expectedTotal)).length ≤
+      width) :
+    (encLayerTallyComparison request).length ≤ 3 * width + 1 := by
+  change (encPair encLayerScanRegisters (encPair encNat encNat)
+    (request.actual, request.expectedCount, request.expectedTotal)).length ≤ _
+  rw [length_encPair]
+  change 2 * (encLayerScanRegisters request.actual).length + 1 +
+    (encPair encNat encNat (request.expectedCount, request.expectedTotal)).length ≤ _
   omega
 
 open MultiTapeTM in
@@ -13333,6 +13326,23 @@ private noncomputable def checkedNativeLayerSweep {base capacity k : ℕ} {State
     (layerAppendEmbedding _ status) (closeNativeLayerScan tm h)
 
 open MultiTapeTM in
+/-- The accepted scan leaves a rewound encoded reply for a subsequent buffered query. -/
+private structure NativeLayerSweepReply {m : ℕ} {S : Type}
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (cursor : Fin m)
+    (width : ℕ) (r : LayerScanRegisters) : Prop where
+  word : cfg.tapes.workTapes cursor = tapeOfList (encLayerScanRegisters r)
+  width_le : (encLayerScanRegisters r).length ≤ width
+  cursor_pos : cfg.tapes.workTapePos cursor = 0
+  input_pos : cfg.tapes.inputPos = 0
+  output_nil : cfg.tapes.output = []
+  stack_nil : cfg.stack = []
+
+private def NativeLayerSweepReply.returns {m : ℕ} {S : Type}
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (cursor : Fin m)
+    (width : ℕ) (weight : Option ℕ) : Prop :=
+  ∃ r, NativeLayerSweepReply cfg cursor width r ∧ r.tally.targetWeight = weight
+
+open MultiTapeTM in
 /-- Append the tally check to a native sweep. The comparison runs only after a completed
 sweep and contributes exactly one possible completed suffix to each such trace. -/
 private theorem checkedNativeLayerSweep_correct
@@ -13374,8 +13384,7 @@ private theorem checkedNativeLayerSweep_correct
           (sweepRadius + space + (m + 1 - (k + 1 + 1)) + layerQueryPadding width) : ℕ)) ∧
       (∀ trace out, checked.runBranch start trace = some out → out.Halted → report out →
         ∃ before after r, trace = before ++ (0 :: after) ∧ qualifies r before ∧
-          out.tapes.workTapes (lift (layerFrameLayout (core + 2) capacity 1)) =
-            tapeOfList (encLayerScanRegisters r)) ∧
+          NativeLayerSweepReply out (lift (layerFrameLayout (core + 2) capacity 1)) width r) ∧
       ∀ r before, qualifies r before →
         ∃ after, (∃ out, checked.runBranch start (before ++ (0 :: after)) = some out ∧
           out.Halted ∧ report out) ∧
@@ -13483,10 +13492,32 @@ private theorem checkedNativeLayerSweep_correct
       change last.tapes.workTapeSymbols (Fin.last m) = some true at hb
       rw [he, appendLayerTallyTape_result] at hb
       exact Option.some.inj hb
-    · change last.tapes.workTapes (lift (layerFrameLayout (core + 2) capacity 1)) = _
-      rw [he]
-      exact (embed_workTapes_embed lift (initial.tapes.withState (none : Option
-        (layerMachineState close))) _ _ _).trans hd.cursor_word
+    · let cursor := layerFrameLayout (core + 2) capacity 1
+      have hwrd : (wrap last).tapes.workTapes (lift cursor) =
+          tapeOfList (encLayerScanRegisters r) := by
+        change last.tapes.workTapes (lift cursor) = _
+        rw [he]
+        exact (embed_workTapes_embed lift (initial.tapes.withState (none : Option
+          (layerMachineState close))) _ _ cursor).trans hd.cursor_word
+      have hpos : (wrap last).tapes.workTapePos (lift cursor) = 0 := by
+        change last.tapes.workTapePos (lift cursor) = _
+        rw [he]
+        exact (embed_workTapePos_embed lift (initial.tapes.withState (none : Option
+          (layerMachineState close))) _ _ cursor).trans hd.cursor_pos
+      obtain ⟨_, hcore⟩ := hd.replay
+      have hin : (wrap last).tapes.inputPos = 0 := by
+        change last.tapes.inputPos = _
+        rw [he]
+        exact hcore.input_pos
+      have hout : (wrap last).tapes.output = [] := by
+        change last.tapes.output = _
+        rw [he]
+        exact hcore.output_nil
+      have hs : (wrap last).stack = [] := by
+        change last.stack = _
+        rw [he]
+        exact hcore.stack_eq
+      exact ⟨hwrd, hw, hpos, hin, hout, hs⟩
   · intro r before hr
     obtain ⟨mid, hm, hh, hs, hd, hpass⟩ := hr
     obtain ⟨r', hd', hw', hq'⟩ := hready before mid hm hh hs
@@ -13559,7 +13590,8 @@ private theorem checkedNativeLayerSweep_unique
     (status : Fin (core + 2 + 4 + capacity)) (tm : MultiTapeTM (k + 1) Bool Q)
     (h : k ≤ capacity)
     (cfg : AuxPDA.Cfg (core + 2 + 4 + capacity) Bool Bool State input)
-    (seed flag : List Bool) (expectedCount expectedTotal : ℕ) (weight : Option ℕ) :
+    (seed flag : List Bool) (expectedCount expectedTotal width : ℕ)
+    (weight : Option ℕ) :
     let m := core + 2 + 4 + capacity
     let lift := layerAppendEmbedding m
     let cursor := layerFrameLayout (core + 2) capacity 1
@@ -13579,8 +13611,7 @@ private theorem checkedNativeLayerSweep_unique
         (layerMachineState checked) input) :=
       checked.runBranch start trace = some out ∧ out.Halted ∧ report out
     (∀ trace out, accepts trace out → ∃ before after r, trace = before ++ (0 :: after) ∧
-      qualifies r before ∧ out.tapes.workTapes (lift cursor) =
-        tapeOfList (encLayerScanRegisters r)) →
+      qualifies r before ∧ NativeLayerSweepReply out (lift cursor) width r) →
     (∀ r before, qualifies r before →
       ∃ after, (∃ out, accepts (before ++ (0 :: after)) out) ∧
         ∀ other out, checked.runBranch start (before ++ (0 :: other)) = some out →
@@ -13600,7 +13631,7 @@ private theorem checkedNativeLayerSweep_unique
       weight) →
     (∃! trace, ∃ out, accepts trace out) ∧
       ∀ trace out, accepts trace out →
-        (readTally (out.tapes.workTapes (lift cursor))).targetWeight = weight := by
+        NativeLayerSweepReply.returns out (lift cursor) width weight := by
   intro m lift cursor expected checked start report qualifies accepts sound complete ready
     readTally passes unique readWeight
   have hdecode {mid : AuxPDA.Cfg m Bool Bool State input} {r}
@@ -13630,13 +13661,11 @@ private theorem checkedNativeLayerSweep_unique
     obtain rfl := hdet a out hout.1 hout.2.1
     rfl
   · intro trace out hout
-    obtain ⟨b, a, r', _, hq, hword⟩ := sound trace out hout
+    obtain ⟨b, a, r', _, hq, hreply⟩ := sound trace out hout
     obtain ⟨last, hl, he⟩ := hpasses r' b hq
     have hw := readWeight b last hl
     rw [he] at hw
-    change ((layerRegistersOnTape _).elim _ _ : LayerScanTally).targetWeight = _
-    rw [hword, layerRegistersOnTape_eq]
-    exact hw
+    exact ⟨r', hreply, hw⟩
 
 open AuxPDA AuxPDACompiler MultiTapeTM in
 /-- A fixed counting AuxPDA implements the checked layer sweep for every compiled input and
@@ -13655,15 +13684,13 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
     let bound (n : ℕ) := compiledLayerWeightBound (count n) depth
     ∃ (core capacity : ℕ) (layout : ReplayVisitLayout core) (Entry Control : Type)
       (machine : CountingAuxPDA (core + 2 + 4 + capacity + 1) Bool Bool Control)
-      (clock : ℕ → ℕ) (spaceFactor : ℕ),
+      (clock : ℕ → ℕ) (spaceFactor wordFactor : ℕ),
       let m := core + 2 + 4 + capacity
       let lift := layerAppendEmbedding m
       let status := lift (layerReplayTapes core capacity layout.gate.status)
-      let cursor := lift (layerFrameLayout (core + 2) capacity 1)
-      let readTally (tapes : Fin (m + 1) → ℤ → Option Bool) :=
-        (layerRegistersOnTape (tapes cursor)).elim ⟨0, 0, none⟩ LayerScanRegisters.tally
+      let replyWidth (a : A) := Nat.mul wordFactor (Nat.succ (Nat.log2 (encA a).length))
       Finite Control ∧ Cslib.PolynomiallyBounded clock ∧
-        ∀ a level (target : LayerGate (C a) level)
+        ∀ (a : A) (level : ℕ) (target : LayerGate (C a) level)
           (seed : Fin (Cslib.Code.JustesenFamily.codeLength (count (n a)) 0) → Bool)
           (cfg : AuxPDA.Cfg m Bool Bool Entry (encA a)) (expectedCount expectedTotal : ℕ),
           NativeLayerIndexedReady layout cfg target (List.ofFn seed) (bound (n a))
@@ -13686,8 +13713,8 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
               expectedTotal = ∑ g ∈ reference.selected, reference.weightAt w g →
               (∃! trace, ∃ out, result trace out) ∧
               ∀ trace out, result trace out →
-                (readTally out.tapes.workTapes).targetWeight =
-                  (reference target).map (ProofTree.weight w)) := by
+                NativeLayerSweepReply.returns out (lift (layerFrameLayout (core + 2) capacity 1))
+                  (replyWidth a) ((reference target).map (ProofTree.weight w))) := by
   intro n s t count C depth bound
   let const := Cslib.PolynomiallyBounded.const
   let layers (n : ℕ) := 2 * compiledRounds (t n) + 4
@@ -13809,7 +13836,7 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
   let _ : Finite scan.1 :=
     nativeLayerScan_finite replay layout cursorTM skipTM resetTM recordTM moreTM hc hs hz hr hm
   refine ⟨core, capacity, layout, layerMachineState body, layerMachineState machine,
-    machine, clock, spaceFactor, checkedNativeLayerSweep_finite scan.2 status closeTM ht,
+    machine, clock, spaceFactor, factor, checkedNativeLayerSweep_finite scan.2 status closeTM ht,
     hclock, ?_⟩
   intro a level target seed cfg expectedCount expectedTotal hcfg hCount hTotal
     expected start w reference result
@@ -13858,13 +13885,11 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
     have hw := hregWidth r hInv.limit (hInv.layer.symm ▸ hlevel)
       (hInv.target_eq.symm ▸ target.val.isLt) hInv.bounded
     refine ⟨r, hd, hw, runClose _ a ?_⟩
-    change (encPair encLayerScanRegisters (encPair encNat encNat)
-      (r, expectedCount, expectedTotal)).length ≤ (3 * factor + 1) * L
-    change expected.length ≤ factor * L at hExpected
-    change (encLayerScanRegisters r).length ≤ factor * L at hw
-    simp only [length_encPair, ← show expected.length =
-      (encPair encNat encNat (expectedCount, expectedTotal)).length from rfl,
-      Nat.add_mul, Nat.one_mul, Nat.mul_assoc]
+    have hWord := layerTallyComparison_word_bounds ⟨r, expectedCount, expectedTotal⟩
+      (width length) hw hExpected
+    refine hWord.trans ?_
+    change 3 * (factor * L) + 1 ≤ (3 * factor + 1) * L
+    simp only [Nat.add_mul, Nat.one_mul, Nat.mul_assoc]
     omega
   obtain ⟨hTime, hHeads, hSound, hComplete⟩ :=
     checkedNativeLayerSweep_correct scan.2 status closeTM ht (Loop.check cfg)
@@ -13887,17 +13912,19 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
     simpa only [sub_zero] using hHeads trace out hr i
   · intro hIso heCount heTotal
     obtain ⟨hUnique, hWeight⟩ := hresult hIso
-    dsimp only [result]
-    rw [hStart]
-    apply checkedNativeLayerSweep_unique scan.2 status closeTM ht (Loop.check cfg)
-      (List.ofFn seed) (encBool false) expectedCount expectedTotal
+    have hRealized := checkedNativeLayerSweep_unique (N := count length) (layout := layout)
+      scan.2 status closeTM ht (Loop.check cfg)
+      (List.ofFn seed) (encBool false) expectedCount expectedTotal (width length)
       ((reference target).map (ProofTree.weight w))
       (fun trace out hOut => hSound trace out hOut.1 hOut.2.1 hOut.2.2) hComplete
       (fun trace mid hr hh hs => by
         obtain ⟨r, hd, _, _⟩ := hReady trace mid hr hh hs
         exact ⟨r, hd⟩)
-    · simpa only [heCount, heTotal] using hUnique
-    · simpa only [heCount, heTotal] using hWeight
+      (by simpa only [heCount, heTotal] using hUnique)
+      (by simpa only [heCount, heTotal] using hWeight)
+    dsimp only [result]
+    rw [hStart]
+    exact hRealized
 
 end LayerExecution
 
