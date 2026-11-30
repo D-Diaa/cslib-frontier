@@ -22,10 +22,9 @@ import CslibFrontier.Tactic.Space
 A value is computed by a tree of equality tests: the value of an inner node depends on its cursor
 and on whether the values of its two endpoints are equal. With the test
 `Cslib.Catalytic.nativeVertexProc` at every inner node, a suspended test stores a phase and a bit.
-On values
-of `n` bits and height `h`, the space is that of one cursor plus `O(n + h)`
-(`Cslib.Catalytic.nestedVertexEq_inSpace`), where a recursion that stores the values takes
-`O(n h)`.
+On values of `n` bits and height `h`, the space is that of one cursor and of its moves plus
+`O(n + h + log N)` on inputs of length `N` (`Cslib.Catalytic.nestedVertexEq_inSpace`), where a
+recursion that stores the values takes `O(n h)`.
 
 ## Main results
 
