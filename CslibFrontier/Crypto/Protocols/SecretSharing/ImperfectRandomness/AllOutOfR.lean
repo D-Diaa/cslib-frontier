@@ -173,7 +173,11 @@ theorem card_oddBranches (n : ℕ) : (oddBranches n).card = 2 ^ n := by
 /-- There are exactly `2^(n+1)-1` nonempty subsets of the parties. -/
 theorem card_branch (n : ℕ) : Fintype.card (Branch n) = 2 ^ (n + 1) - 1 := by
   classical
-  simp [Branch, Finset.nonempty_iff_ne_empty, Fintype.card_subtype_compl]
+  have e : Branch n ≃ {s : Finset (Fin (n + 1)) // s ≠ ∅} :=
+    Equiv.subtypeEquivRight fun _ => Finset.ne_empty_iff_nonempty.symm
+  rw [Fintype.card_congr e]
+  rw [Fintype.card_subtype_compl]
+  simp
 
 /-- The even class has one fewer member than the odd class. -/
 theorem card_evenBranches (n : ℕ) : (univ \ oddBranches n).card = 2 ^ n - 1 := by

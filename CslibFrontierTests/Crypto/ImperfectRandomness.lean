@@ -78,16 +78,4 @@ example : ∃ (sources : Finset V4 → PMF (Fin 4 → Bool))
     binary_string_separation 2 (by decide)
   exact ⟨sources, shr₁, shr₂, rec, hc, hp, he, hx 3 (by decide)⟩
 
-/-- The field-operation guarantee applies to the entire padded key alphabet. -/
-example (α m : V4) (k : PaddedKey V4) :
-    (shareWithFieldCost α m (k.1.getD .central, k.2)).ret =
-        (paddedFirst m k, paddedSecond α m k) ∧
-      (shareWithFieldCost α m (k.1.getD .central, k.2)).time ≤ 3 :=
-  shareWithFieldCost_padded_spec α m k
-
-example (α : V4) (s t : Share V4) :
-    (reconstructWithFieldCost α s t).ret = reconstruct α s t ∧
-      (reconstructWithFieldCost α s t).time ≤ 4 :=
-  reconstructWithFieldCost_spec α s t
-
 end CslibFrontierTests.ImperfectRandomness

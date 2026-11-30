@@ -1237,11 +1237,7 @@ Use `binary_string_separation` for the same separation on literal `Fin n → Boo
 alphabets. It supplies one scheme and source family, flat supports of size between
 $2^b$ and $2^{b+1}$, and the extraction obstruction for every positive output length.
 The checked two-bit client uses the same scheme for correctness, privacy and failure
-of arbitrary three-bit extractors. The encoding bijections are chosen noncomputably. The separate `shareWithFieldCost_spec`
-and `reconstructWithFieldCost_spec` certify the actual algebraic routines with at most
-three field operations for sharing and four for reconstruction. Each field arithmetic
-operation costs one; tags, pairing and field-coordinate access are free. These are
-field-operation bounds, with no bit-level runtime claim for arithmetic or encoding.
+of arbitrary three-bit extractors. The encoding bijections are chosen noncomputably. No arithmetic or encoding runtime bound is certified.
 The existing upstream `Scheme`
 fixes one generator, whereas this endpoint quantifies over a class of generator laws.
 
@@ -1286,8 +1282,7 @@ Import `CslibFrontier.Crypto.Protocols.SecretSharing.ImperfectRandomness.TwoOutO
 slopes in `GaloisField 2 b`, fixed message/share bijections onto `Fin b → Bool` and
 `Fin (b + 1) → Bool`, and the sharing map `bitShare`. These bijections transport actual sharing
 functions. They are noncomputable choices,
-so no bit-level runtime is claimed. Field operations have the convention of the preceding
-section. Theorem 4.1 itself states no additional runtime bound.
+so no bit-level runtime is claimed. Theorem 4.1 itself states no additional runtime bound.
 
 Keys are `(Fin (n - 1) ⊕ Fin n) × GaloisField 2 b`: the $n-1$ central branches are distinct keys,
 although their outputs agree. At a side key only its owning party receives a tagged index;
