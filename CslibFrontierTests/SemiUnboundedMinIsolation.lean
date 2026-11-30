@@ -319,11 +319,35 @@ example :
 
 -- A repeated input is requested again after the first reply, with its weight retained.
 example :
-    let initial : NextLayerState 9 := ⟨7, some ⟨0, 0, none⟩, .inspect⟩
+    let initial : NextLayerState (Fin 9) := ⟨7, some ⟨0, 0, none⟩, .inspect⟩
     let after := initial.continueQuery (.andFirst 6 1) (some 3)
     exCircuit.nextLayerAction 2 (fun _ => 1) initial = .query 6 (.andFirst 6 1) ∧
       exCircuit.nextLayerAction 2 (fun _ => 1) after = .query 6 (.record 4) := by
   exact ⟨rfl, rfl⟩
+
+-- A rejected sweep and an accepted false child have distinct controller results.
+open Turing Turing.MultiTapeTM in
+example :
+    let state : NextLayerState (Fin 9) := ⟨7, some ⟨2, 10, none⟩, .inspect⟩
+    let resume : NextLayerResume (Fin 9) := .andFirst 6 1
+    let ctx : LayerReplyContext := ⟨state.parent, state.tally, resume.mapIndex Fin.val⟩
+    let word := encLayerReplyInput (ctx, some (some 3))
+    let next := (state.continueQuery resume (some 3)).mapIndex Fin.val
+    applyLayerReply (ctx, none) = none ∧
+      applyLayerReply (ctx, some none) = some ⟨8, state.tally, .inspect⟩ ∧
+      ∃ (k : ℕ) (Q : Type) (tm : MultiTapeTM (k + 1) Bool Q) (clock space : ℕ),
+        ReplayBufferedQuery tm (encBits [true]) word
+          (encOption encNextLayerState (some next)) clock space := by
+  intro state resume ctx word next
+  refine ⟨rfl, rfl, ?_⟩
+  obtain ⟨k, Q, _, tm, B, D, W, h⟩ := exists_layerReplyQuery encBits word.length
+  let n := (encBits [true]).length
+  have hwidth : word.length ≤ word.length * (n.log2 + 1) :=
+    Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
+  refine ⟨k, Q, tm, B * (n + 1) ^ D, W * (n.log2 + 1), ?_⟩
+  dsimp only [next]
+  rw [← applyLayerReply_of_indexed state resume (some 3)]
+  exact @h (ctx, some (some 3)) [true] hwidth
 
 -- Selecting a longer child ID retains the seed and the nonzero count and weight sum.
 open Turing Turing.MultiTapeTM in

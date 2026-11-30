@@ -743,8 +743,9 @@ private def onNextLayer (D : LayeredSemiUnboundedCircuit (Fin N)) (level : ℕ) 
     Option {g // D.layer g = level + 1} :=
   if h : D.layer g = level + 1 then some ⟨g, h⟩ else none
 
-private def extendNextTally (tally : Option LayerScanTally) (weight : Option (Option ℕ)) :
-    Option LayerScanTally :=
+/-- Apply a gate contribution. The outer absence records a tied minimum. -/
+@[expose] def LayerScanTally.extendNext (tally : Option LayerScanTally)
+    (weight : Option (Option ℕ)) : Option LayerScanTally :=
   tally.bind fun acc => weight.map fun value => value.elim acc (fun n => acc.record n false)
 
 private def nextTallyStepM (D : LayeredSemiUnboundedCircuit (Fin N))
@@ -752,7 +753,7 @@ private def nextTallyStepM (D : LayeredSemiUnboundedCircuit (Fin N))
     (tally : Option LayerScanTally) (g : Fin N) : m (Option LayerScanTally) := do
   match tally with
   | none => return none
-  | some _ => return extendNextTally tally (← gateTallyWeightM D w call g)
+  | some _ => return LayerScanTally.extendNext tally (← gateTallyWeightM D w call g)
 
 private def nextLayerFoldStep (D : LayeredSemiUnboundedCircuit (Fin N))
     [DecidableRel D.orChild] (level : ℕ) (w : Fin N → ℕ)
@@ -772,7 +773,7 @@ def checkNextLayerM (D : LayeredSemiUnboundedCircuit (Fin N))
 
 private theorem foldl_extendNextTally {G : Type} [DecidableEq G]
     (weight : G → Option (Option ℕ)) (gates : List G) (tally : Option LayerScanTally) :
-    gates.foldl (fun acc g => extendNextTally acc (weight g)) tally =
+    gates.foldl (fun acc g => LayerScanTally.extendNext acc (weight g)) tally =
       tally.bind (scanWeights weight none gates) := by
   induction gates generalizing tally with
   | nil => cases tally <;> rfl
@@ -782,8 +783,8 @@ private theorem foldl_extendNextTally {G : Type} [DecidableEq G]
     | none => rfl
     | some acc =>
       cases hw : weight g with
-      | none => simp [extendNextTally, scanWeights, hw]
-      | some value => cases value <;> simp [extendNextTally, scanWeights, hw]
+      | none => simp [LayerScanTally.extendNext, scanWeights, hw]
+      | some value => cases value <;> simp [LayerScanTally.extendNext, scanWeights, hw]
 
 private theorem checkNextLayerM_eq_pure [LawfulMonad m] [DecidableRel D.orChild]
     (w : Fin N → ℕ) (query : Fin N → Option ℕ) (call : Fin N → m (Option ℕ))
@@ -795,7 +796,7 @@ private theorem checkNextLayerM_eq_pure [LawfulMonad m] [DecidableRel D.orChild]
   let f (acc : Option LayerScanTally) (g : {g // D.layer g = level + 1}) :=
     nextTallyStepM D w call acc g.val
   have he (acc : Option LayerScanTally) (g : {g // D.layer g = level + 1}) :
-      f acc g = pure (extendNextTally acc (D.gateTallyWeight w query gates g.val)) := by
+      f acc g = pure (LayerScanTally.extendNext acc (D.gateTallyWeight w query gates g.val)) := by
     cases acc with
     | none => rfl
     | some tally =>
@@ -868,34 +869,36 @@ theorem checkNextLayerM_correct [LawfulMonad m] [DecidableRel D.orChild]
   | some t => exact (hi ((hs t).mp h).1).elim
 
 /-- The finite control either inspects the next parent or retains the work of one parent. -/
-private inductive NextLayerPhase (N : ℕ) where
+inductive NextLayerPhase (Index : Type) where
   | inspect
-  | andRight (child : Fin N) (partialWeight : ℕ)
+  | andRight (child : Index) (partialWeight : ℕ)
   | orChildren (cursor : ℕ) (ownWeight : ℕ) (best : Option OrMinimum)
 
 /-- The outer cursor, the accumulated tally, and the current parent phase. -/
-private structure NextLayerState (N : ℕ) where
+structure NextLayerState (Index : Type) where
   parent : ℕ
   tally : Option LayerScanTally
-  phase : NextLayerPhase N
+  phase : NextLayerPhase Index
 
 /-- The data needed to resume after the requested child returns. -/
-private inductive NextLayerResume (N : ℕ) where
+inductive NextLayerResume (Index : Type) where
   | record (partialWeight : ℕ)
-  | andFirst (right : Fin N) (ownWeight : ℕ)
+  | andFirst (right : Index) (ownWeight : ℕ)
   | orChild (cursor : ℕ) (ownWeight : ℕ) (best : Option OrMinimum)
 
 private inductive NextLayerAction (N : ℕ) where
-  | advance (state : NextLayerState N)
-  | query (child : Fin N) (resume : NextLayerResume N)
+  | advance (state : NextLayerState (Fin N))
+  | query (child : Fin N) (resume : NextLayerResume (Fin N))
   | done (result : Option LayerScanTally)
 
-private def NextLayerState.finishGate (state : NextLayerState N)
-    (contribution : Option (Option ℕ)) : NextLayerState N :=
-  ⟨state.parent + 1, extendNextTally state.tally contribution, .inspect⟩
+/-- Record the completed gate and advance the parent cursor. -/
+@[expose] def NextLayerState.finishGate {Index : Type} (state : NextLayerState Index)
+    (contribution : Option (Option ℕ)) : NextLayerState Index :=
+  ⟨state.parent + 1, LayerScanTally.extendNext state.tally contribution, .inspect⟩
 
-private def NextLayerState.continueQuery (state : NextLayerState N)
-    (resume : NextLayerResume N) (answer : Option ℕ) : NextLayerState N :=
+/-- Resume with an admitted reply. An absent weight denotes a false child. -/
+@[expose] def NextLayerState.continueQuery {Index : Type} (state : NextLayerState Index)
+    (resume : NextLayerResume Index) (answer : Option ℕ) : NextLayerState Index :=
   match resume with
   | .record partialWeight => state.finishGate (some (answer.map (partialWeight + ·)))
   | .andFirst right ownWeight =>
@@ -905,8 +908,30 @@ private def NextLayerState.continueQuery (state : NextLayerState N)
   | .orChild cursor ownWeight best =>
     { state with phase := .orChildren (cursor + 1) ownWeight (OrMinimum.step best answer) }
 
+/-- Transport child identifiers while keeping the counters and weights. -/
+@[expose] def NextLayerState.mapIndex {I J : Type} (f : I → J)
+    (state : NextLayerState I) : NextLayerState J :=
+  ⟨state.parent, state.tally, match state.phase with
+    | .inspect => .inspect
+    | .andRight child weight => .andRight (f child) weight
+    | .orChildren cursor weight best => .orChildren cursor weight best⟩
+
+/-- Transport the child identifier retained by a continuation. -/
+@[expose] def NextLayerResume.mapIndex {I J : Type} (f : I → J) :
+    NextLayerResume I → NextLayerResume J
+  | .record weight => .record weight
+  | .andFirst right weight => .andFirst (f right) weight
+  | .orChild cursor weight best => .orChild cursor weight best
+
+/-- Erasing a bounded index to its binary number commutes with reply processing. -/
+theorem NextLayerState.mapIndex_continueQuery {I J : Type} (f : I → J)
+    (state : NextLayerState I) (resume : NextLayerResume I) (answer : Option ℕ) :
+    (state.continueQuery resume answer).mapIndex f =
+      (state.mapIndex f).continueQuery (resume.mapIndex f) answer := by
+  cases resume <;> cases answer <;> rfl
+
 private def nextLayerAction (D : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel D.orChild]
-    (level : ℕ) (w : Fin N → ℕ) (state : NextLayerState N) : NextLayerAction N :=
+    (level : ℕ) (w : Fin N → ℕ) (state : NextLayerState (Fin N)) : NextLayerAction N :=
   if h : state.parent < N then
     match state.tally with
     | none => .advance (state.finishGate none)
@@ -932,7 +957,7 @@ private def nextLayerAction (D : LayeredSemiUnboundedCircuit (Fin N)) [Decidable
 
 private def nextLayerRemaining (D : LayeredSemiUnboundedCircuit (Fin N))
     [DecidableRel D.orChild] (level : ℕ) (w : Fin N → ℕ)
-    (call : Fin N → m (Option ℕ)) (state : NextLayerState N) : m (Option LayerScanTally) :=
+    (call : Fin N → m (Option ℕ)) (state : NextLayerState (Fin N)) : m (Option LayerScanTally) :=
   let loop := Fin.foldlMFrom (nextLayerFoldStep D level w call)
   let finish (contribution : Option (Option ℕ)) :=
     let next := state.finishGate contribution
@@ -952,7 +977,7 @@ private def nextLayerRemaining (D : LayeredSemiUnboundedCircuit (Fin N))
     else pure state.tally
 
 private def runLayerAction (call : Fin N → m (Option ℕ))
-    (run : NextLayerState N → m (Option LayerScanTally)) (state : NextLayerState N) :
+    (run : NextLayerState (Fin N) → m (Option LayerScanTally)) (state : NextLayerState (Fin N)) :
     NextLayerAction N → m (Option LayerScanTally)
   | .advance next => run next
   | .query child resume => do
@@ -968,7 +993,7 @@ private theorem nextLayerRemaining_inspect [LawfulMonad m] [DecidableRel D.orChi
 
 /-- The resumable action uses exactly the callbacks in the indexed fold, with no call on a skip. -/
 private theorem nextLayerRemaining_step [LawfulMonad m] [DecidableRel D.orChild]
-    (level : ℕ) (w : Fin N → ℕ) (call : Fin N → m (Option ℕ)) (state : NextLayerState N) :
+    (level : ℕ) (w : Fin N → ℕ) (call : Fin N → m (Option ℕ)) (state : NextLayerState (Fin N)) :
     nextLayerRemaining D level w call state =
       runLayerAction call (nextLayerRemaining D level w call) state
         (nextLayerAction D level w state) := by
@@ -982,7 +1007,7 @@ private theorem nextLayerRemaining_step [LawfulMonad m] [DecidableRel D.orChild]
         cases onNextLayer D level ⟨parent, hp⟩ <;> rfl
       cases phase <;>
         simp [nextLayerRemaining, nextLayerAction, hp, runLayerAction, NextLayerState.finishGate,
-          Fin.foldlMFrom_step _ _ hp, hstep, extendNextTally]
+          Fin.foldlMFrom_step _ _ hp, hstep, LayerScanTally.extendNext]
     | some tally =>
       cases phase with
       | inspect =>
@@ -1014,7 +1039,7 @@ private theorem nextLayerRemaining_step [LawfulMonad m] [DecidableRel D.orChild]
               nextLayerAction, hp, hl, hk, g, runLayerAction, NextLayerState.finishGate,
               nextLayerRemaining]
         · simp [nextLayerFoldStep, onNextLayer, nextLayerAction, hp, hl, g, runLayerAction,
-            NextLayerState.finishGate, extendNextTally, nextLayerRemaining_inspect]
+            NextLayerState.finishGate, LayerScanTally.extendNext, nextLayerRemaining_inspect]
       | andRight child weight =>
         simp [nextLayerRemaining, nextLayerAction, hp, runLayerAction, NextLayerState.continueQuery,
           NextLayerState.finishGate]
@@ -1033,21 +1058,21 @@ private theorem nextLayerRemaining_step [LawfulMonad m] [DecidableRel D.orChild]
         Fin.foldlMFrom_of_le _ _ (Nat.le_of_not_gt hp)]
 
 
-private def NextLayerPhase.rank : NextLayerPhase N → ℕ
+private def NextLayerPhase.rank : NextLayerPhase (Fin N) → ℕ
   | .inspect => N + 2
   | .andRight .. => 1
   | .orChildren cursor _ _ => N - cursor + 1
 
-private theorem NextLayerPhase.rank_le (phase : NextLayerPhase N) : phase.rank ≤ N + 2 := by
+private theorem NextLayerPhase.rank_le (phase : NextLayerPhase (Fin N)) : phase.rank ≤ N + 2 := by
   cases phase with
   | inspect => exact le_rfl
   | andRight => exact Nat.le_succ_of_le (Nat.succ_pos _)
   | orChildren cursor => exact (Nat.succ_le_succ (Nat.sub_le N cursor)).trans (Nat.le_succ _)
 
-private def NextLayerState.rank (state : NextLayerState N) : ℕ :=
+private def NextLayerState.rank (state : NextLayerState (Fin N)) : ℕ :=
   (N - state.parent) * (N + 3) + state.phase.rank
 
-private theorem NextLayerState.finishGate_rank_lt (state : NextLayerState N)
+private theorem NextLayerState.finishGate_rank_lt (state : NextLayerState (Fin N))
     (hp : state.parent < N) (contribution : Option (Option ℕ)) :
     (state.finishGate contribution).rank < state.rank := by
   have hm : (N - (state.parent + 1)) + 1 = N - state.parent := by omega
@@ -1059,13 +1084,13 @@ private theorem NextLayerState.finishGate_rank_lt (state : NextLayerState N)
   rw [he]
   omega
 
-private def NextLayerAction.Decreases (state : NextLayerState N) : NextLayerAction N → Prop
+private def NextLayerAction.Decreases (state : NextLayerState (Fin N)) : NextLayerAction N → Prop
   | .advance next => next.rank < state.rank
   | .query _ resume => ∀ answer, (state.continueQuery resume answer).rank < state.rank
   | .done _ => True
 
 private theorem nextLayerAction_decreases [DecidableRel D.orChild]
-    (level : ℕ) (w : Fin N → ℕ) (state : NextLayerState N) :
+    (level : ℕ) (w : Fin N → ℕ) (state : NextLayerState (Fin N)) :
     (nextLayerAction D level w state).Decreases state := by
   obtain ⟨parent, tally, phase⟩ := state
   by_cases hp : parent < N
@@ -1127,7 +1152,7 @@ private theorem nextLayerAction_decreases [DecidableRel D.orChild]
 
 private def runNextLayerFrom (D : LayeredSemiUnboundedCircuit (Fin N))
     [DecidableRel D.orChild] (level : ℕ) (w : Fin N → ℕ) (call : Fin N → m (Option ℕ)) :
-    ℕ → NextLayerState N → m (Option LayerScanTally)
+    ℕ → NextLayerState (Fin N) → m (Option LayerScanTally)
   | 0, _ => pure none
   | fuel + 1, state =>
     runLayerAction call (runNextLayerFrom D level w call fuel) state
@@ -1135,7 +1160,7 @@ private def runNextLayerFrom (D : LayeredSemiUnboundedCircuit (Fin N))
 
 private theorem runNextLayerFrom_eq_remaining [LawfulMonad m] [DecidableRel D.orChild]
     (level : ℕ) (w : Fin N → ℕ) (call : Fin N → m (Option ℕ))
-    (fuel : ℕ) (state : NextLayerState N) (hFuel : state.rank < fuel) :
+    (fuel : ℕ) (state : NextLayerState (Fin N)) (hFuel : state.rank < fuel) :
     runNextLayerFrom D level w call fuel state = nextLayerRemaining D level w call state := by
   induction fuel generalizing state with
   | zero => exact (Nat.not_lt_zero _ hFuel).elim
@@ -1174,7 +1199,7 @@ theorem runNextLayerController_eq_checkNextLayerM [LawfulMonad m] [DecidableRel 
 
 
 private def NextLayerState.RespectsLayer (D : LayeredSemiUnboundedCircuit (Fin N))
-    (level : ℕ) (state : NextLayerState N) : Prop :=
+    (level : ℕ) (state : NextLayerState (Fin N)) : Prop :=
   ∀ hp : state.parent < N,
     match state.phase with
     | .inspect => True
@@ -1183,14 +1208,15 @@ private def NextLayerState.RespectsLayer (D : LayeredSemiUnboundedCircuit (Fin N
       D.layer ⟨state.parent, hp⟩ = level + 1 ∧ D.kind ⟨state.parent, hp⟩ = .or
 
 private def NextLayerAction.RespectsLayer (D : LayeredSemiUnboundedCircuit (Fin N))
-    (level : ℕ) (state : NextLayerState N) : NextLayerAction N → Prop
+    (level : ℕ) (state : NextLayerState (Fin N)) : NextLayerAction N → Prop
   | .advance next => next.RespectsLayer D level
   | .query child resume =>
     D.layer child = level ∧ ∀ answer, (state.continueQuery resume answer).RespectsLayer D level
   | .done _ => True
 
 private theorem nextLayerAction_respectsLayer [DecidableRel D.orChild]
-    (level : ℕ) (w : Fin N → ℕ) (state : NextLayerState N) (hs : state.RespectsLayer D level) :
+    (level : ℕ) (w : Fin N → ℕ) (state : NextLayerState (Fin N))
+    (hs : state.RespectsLayer D level) :
     (nextLayerAction D level w state).RespectsLayer D level state := by
   obtain ⟨parent, tally, phase⟩ := state
   by_cases hp : parent < N
@@ -1248,7 +1274,7 @@ private theorem nextLayerAction_respectsLayer [DecidableRel D.orChild]
 private theorem runNextLayerFrom_congr [DecidableRel D.orChild]
     (level : ℕ) (w : Fin N → ℕ) (call other : Fin N → m (Option ℕ))
     (agree : ∀ child, D.layer child = level → call child = other child)
-    (fuel : ℕ) (state : NextLayerState N) (hs : state.RespectsLayer D level) :
+    (fuel : ℕ) (state : NextLayerState (Fin N)) (hs : state.RespectsLayer D level) :
     runNextLayerFrom D level w call fuel state = runNextLayerFrom D level w other fuel state := by
   induction fuel generalizing state with
   | zero => rfl
