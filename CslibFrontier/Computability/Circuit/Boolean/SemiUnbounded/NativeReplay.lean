@@ -13293,6 +13293,438 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
     cfg hcfg
   exact ⟨ht, fun path hhead => (hp path hhead).trans (hspace length), hfinal, hresult⟩
 
+private abbrev layerAppendEmbedding (m : ℕ) : Fin m ↪ Fin (m + 1) :=
+  Fin.castLEEmb (Nat.le_succ m)
+
+private theorem layerAppend_last_notMem (m : ℕ) :
+    Fin.last m ∉ Set.range (layerAppendEmbedding m) := by
+  rintro ⟨i, hi⟩
+  exact (Nat.ne_of_lt i.isLt) (congrArg Fin.val hi)
+
+open MultiTapeTM in
+private def appendLayerTallyTape {m : ℕ} {S : Type}
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (word : List Bool) :
+    AuxPDA.Cfg (m + 1) Bool Bool S input :=
+  cfg.embedTapes (layerAppendEmbedding m) (fun _ => tapeOfList word) (fun _ => 0)
+
+open MultiTapeTM in
+private theorem appendLayerTallyTape_abs_workTapePos_le {m radius : ℕ} {S : Type}
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (word : List Bool)
+    (h : ∀ i, |cfg.tapes.workTapePos i| ≤ (radius : ℤ)) (i : Fin (m + 1)) :
+    |(appendLayerTallyTape cfg word).tapes.workTapePos i| ≤ (radius : ℤ) := by
+  let lift := layerAppendEmbedding m
+  change |(embed lift cfg.tapes (fun _ => tapeOfList word) (fun _ => 0)).workTapePos i| ≤ _
+  by_cases hi : i ∈ Set.range lift
+  · obtain ⟨j, rfl⟩ := hi
+    rw [embed_workTapePos_embed]
+    exact h j
+  · rw [embed_workTapePos_of_notMem_range _ _ _ _ hi, abs_zero]
+    exact Int.natCast_nonneg _
+
+private def layerComparisonRegisters (base capacity : ℕ) :
+    Fin 4 ↪ Fin (base + 4 + capacity + 1) :=
+  let m := base + 4 + capacity
+  let lift := layerAppendEmbedding m
+  let frame := layerFrameLayout base capacity
+  ⟨Fin.lastCases (Fin.last m) (lift ∘ frame), by
+    intro i j he
+    cases i using Fin.lastCases <;> cases j using Fin.lastCases
+    · rfl
+    · simp only [Fin.lastCases_last, Fin.lastCases_castSucc, Function.comp_apply] at he
+      exact ((layerAppend_last_notMem m) ⟨_, he.symm⟩).elim
+    · simp only [Fin.lastCases_last, Fin.lastCases_castSucc, Function.comp_apply] at he
+      exact ((layerAppend_last_notMem m) ⟨_, he⟩).elim
+    · simp only [Fin.lastCases_castSucc, Function.comp_apply] at he
+      exact congrArg Fin.castSucc (frame.injective (lift.injective he))⟩
+
+private def layerComparisonCopy (base capacity : ℕ) :
+    Fin 3 ↪ Fin (base + 4 + capacity + 1) :=
+  let m := base + 4 + capacity
+  let lift := layerAppendEmbedding m
+  let store := layerStoreLayout base capacity
+  ⟨Fin.cases (Fin.last m) (fun i : Fin 2 => lift (store i.succ)), by
+    intro i j he
+    cases i using Fin.cases <;> cases j using Fin.cases
+    · rfl
+    · simp only [Fin.cases_zero, Fin.cases_succ] at he
+      exact ((layerAppend_last_notMem m) ⟨_, he.symm⟩).elim
+    · simp only [Fin.cases_zero, Fin.cases_succ] at he
+      exact ((layerAppend_last_notMem m) ⟨_, he⟩).elim
+    · simp only [Fin.cases_succ] at he
+      exact store.injective (lift.injective he)⟩
+
+private abbrev layerComparisonQuery (base capacity k : ℕ) (h : k ≤ capacity) :
+    Fin (k + 1 + 1) ↪ Fin (base + 4 + capacity + 1) :=
+  (layerQueryLayout base capacity k h).trans (layerAppendEmbedding _)
+
+open MultiTapeTM in
+private noncomputable def closeNativeLayerScan {base capacity k : ℕ} {Q : Type}
+    (tm : MultiTapeTM (k + 1) Bool Q) (h : k ≤ capacity) :=
+  updatePackedReplayRegister tm (layerComparisonQuery base capacity k h)
+    (layerComparisonRegisters base capacity) (layerComparisonCopy base capacity)
+
+open MultiTapeTM in
+/-- Run the closing comparison on the actual sweep configuration. The extra tape
+contains the expected tally on entry and the Boolean comparison result on exit. -/
+private theorem NativeLayerScanData.close_runBranch
+    {core capacity k : ℕ} {S Q : Type} {layout : ReplayVisitLayout core}
+    {cfg : AuxPDA.Cfg (core + 2 + 4 + capacity) Bool Bool S input}
+    {r : LayerScanRegisters} {seed flag : List Bool}
+    (ready : NativeLayerScanData (N := N) layout cfg r seed flag)
+    (tm : MultiTapeTM (k + 1) Bool Q) (h : k ≤ capacity)
+    (expectedCount expectedTotal clock space width : ℕ)
+    (hcheck : ReplayBufferedQuery tm input
+      (encLayerTallyComparison ⟨r, expectedCount, expectedTotal⟩)
+      (encBool (LayerTallyComparison.passes ⟨r, expectedCount, expectedTotal⟩)) clock space)
+    (hactual : (encLayerScanRegisters r).length ≤ width)
+    (hexpected : (encPair encNat encNat (expectedCount, expectedTotal)).length ≤ width)
+    (hwidth : 1 ≤ width) :
+    let base := core + 2
+    let m := base + 4 + capacity
+    let expected := encPair encNat encNat (expectedCount, expectedTotal)
+    let answer := encBool (LayerTallyComparison.passes ⟨r, expectedCount, expectedTotal⟩)
+    let live := appendLayerTallyTape cfg expected
+    let machine := closeNativeLayerScan (base := base) tm h
+    let start := Sequential.start machine live
+    let done : AuxPDA.Cfg (m + 1) Bool Bool (layerMachineState machine) input :=
+      appendLayerTallyTape ⟨cfg.tapes.withState none, cfg.stack⟩ answer
+    machine.HaltsWithin (clock + layerQueryPadding width) start ∧
+      (∃ trace, machine.runBranch start trace = some done ∧
+        ∀ other out, machine.runBranch start other = some out → out.Halted →
+          other = trace ∧ out = done) ∧
+      ∀ radius : ℕ, (∀ i, |cfg.tapes.workTapePos i| ≤ (radius : ℤ)) →
+        ∀ trace out, machine.runBranch start trace = some out →
+          ∀ i, |out.tapes.workTapePos i| ≤
+            (radius + space + (m + 1 - (k + 1 + 1)) + layerQueryPadding width : ℕ) := by
+  intro base m expected answer live machine start done
+  let lift := layerAppendEmbedding m
+  let query := layerComparisonQuery base capacity k h
+  let regs := layerComparisonRegisters base capacity
+  let copy := layerComparisonCopy base capacity
+  let frame := layerFrameLayout base capacity
+  let actual := encLayerScanRegisters r
+  let pre : Cfg 4 Bool Unit input :=
+    FreezeInput.atPos 0 (tapesCfg [] ![[], actual, [], expected] ![1, 0, 0, 0] ![1, 0, 0, 0] [])
+  have hregister (i : Fin 3) : regs i.castSucc = lift (frame i) := by
+    change Fin.lastCases (motive := fun _ => Fin (m + 1))
+      (Fin.last m) (lift ∘ frame) i.castSucc = _
+    rw [Fin.lastCases_castSucc]
+    rfl
+  have hrawPart (i : Fin 4) : live.tapes.workTapes (regs i) = pre.workTapes i ∧
+      live.tapes.workTapePos (regs i) = pre.workTapePos i := by
+    change (embed lift cfg.tapes (fun _ => tapeOfList expected) (fun _ => 0)).workTapes
+        (regs i) = _ ∧
+      (embed lift cfg.tapes (fun _ => tapeOfList expected) (fun _ => 0)).workTapePos
+        (regs i) = _
+    cases i using Fin.lastCases with
+    | last =>
+      constructor
+      · change (embed lift cfg.tapes (fun _ => tapeOfList expected) (fun _ => 0)).workTapes
+          (Fin.last m) = _
+        rw [embed_workTapes_of_notMem_range _ _ _ _ (layerAppend_last_notMem m)]
+        funext z
+        simp [pre, FreezeInput.atPos, tapesCfg]
+      · exact embed_workTapePos_of_notMem_range _ _ _ _ (layerAppend_last_notMem m)
+    | cast i =>
+      rw [hregister i, embed_workTapes_embed, embed_workTapePos_embed]
+      fin_cases i
+      · simpa [pre, FreezeInput.atPos, tapesCfg] using ready.framing 0
+      · simpa [pre, actual, FreezeInput.atPos, tapesCfg] using ready.framing 1
+      · simpa [pre, FreezeInput.atPos, tapesCfg] using ready.framing 2
+  have hraw : packedReplayRegistersAt regs actual expected live.tapes.workTapes
+      live.tapes.workTapePos = live.tapes.withState (none : Option Unit) := by
+    change embed regs pre live.tapes.workTapes live.tapes.workTapePos = _
+    rw [embed_eq_of_forall_embed regs _ (fun i => (hrawPart i).1) (fun i => (hrawPart i).2)]
+    obtain ⟨_, hr⟩ := ready.replay
+    exact Cfg.ext rfl hr.input_pos.symm rfl rfl hr.output_nil.symm
+  have hdone : packedReplayRegistersAt regs actual answer live.tapes.workTapes
+      live.tapes.workTapePos = done.tapes.withState (none : Option Unit) := by
+    rw [packedReplayRegistersAt_replaceSecond _ _ expected, hraw]
+    refine Cfg.ext rfl rfl ?_ rfl rfl
+    funext i
+    change Function.update (embed lift cfg.tapes (fun _ => tapeOfList expected)
+      (fun _ => 0)).workTapes (Fin.last m) (tapeOfList answer) i =
+        (embed lift (cfg.tapes.withState none) (fun _ => tapeOfList answer)
+          (fun _ => 0)).workTapes i
+    by_cases hi : i = Fin.last m
+    · rw [hi, Function.update_self,
+        embed_workTapes_of_notMem_range _ _ _ _ (layerAppend_last_notMem m)]
+    · rw [Function.update_of_ne hi]
+      have hv : i.val < m := by
+        have := i.isLt
+        have hn : i.val ≠ m := fun he => hi (Fin.ext he)
+        omega
+      have he : i = lift ⟨i.val, hv⟩ := Fin.ext rfl
+      rw [he, embed_workTapes_embed, embed_workTapes_embed]
+      rfl
+  have hshared : regs 0 = query (Fin.last (k + 1)) :=
+    Fin.ext (layerQueryLayout_prefix_val base capacity k h).symm
+  have hsource : copy 1 = query (Fin.last k).castSucc :=
+    Fin.ext (layerQueryLayout_answer_val base capacity k h).symm
+  have hsep (i : Fin (k + 1)) : query i.castSucc ∉ Set.range regs := by
+    rintro ⟨j, he⟩
+    cases j using Fin.lastCases with
+    | last => exact layerAppend_last_notMem m ⟨_, he.symm⟩
+    | cast j =>
+      rw [hregister j] at he
+      exact layerQueryLayout_separate base capacity k h (Fin.last base) i
+        ⟨j, lift.injective he⟩
+  have hblank (i : Fin (k + 1)) : live.tapes.workTapes (query i.castSucc) = fun _ => none :=
+    (embed_workTapes_embed lift cfg.tapes _ _ _).trans (ready.query_bank h i).1
+  have hhead (i : Fin (k + 1)) : live.tapes.workTapePos (query i.castSucc) = 0 :=
+    (embed_workTapePos_embed lift cfg.tapes _ _ _).trans (ready.query_bank h i).2
+  obtain ⟨hc, ⟨trace, hrun, hall⟩, _, _, hprefix⟩ := compareNativeLayerTally_runBranch
+    tm query regs copy hshared hsep rfl hsource rfl ⟨r, expectedCount, expectedTotal⟩
+    clock space width hcheck hactual hexpected hwidth
+    live.tapes.workTapes live.tapes.workTapePos live.stack hblank hhead
+  let raw := packedReplayRegistersAt (input := input) regs actual expected
+    live.tapes.workTapes live.tapes.workTapePos
+  let source := Sequential.start machine (⟨raw, live.stack⟩ : AuxPDA.Cfg _ Bool Bool Unit input)
+  let stopped : AuxPDA.Cfg (m + 1) Bool Bool (layerMachineState machine) input :=
+    ⟨(packedReplayRegistersAt regs actual answer live.tapes.workTapes
+      live.tapes.workTapePos).withState none, live.stack⟩
+  have hstart : source = start := by dsimp only [source, raw]; rw [hraw]; rfl
+  have hfinished : stopped = done := by dsimp only [stopped]; rw [hdone]; rfl
+  change machine.HaltsWithin _ source at hc
+  change machine.runBranch source trace = some stopped at hrun
+  change ∀ other out, machine.runBranch source other = some out → out.Halted →
+    other = trace ∧ out = stopped at hall
+  rw [hstart, hfinished] at hrun hall
+  refine ⟨hstart ▸ hc, ⟨trace, hrun, hall⟩, ?_⟩
+  · intro radius hrad indices out hrun
+    have hlive := appendLayerTallyTape_abs_workTapePos_le cfg expected hrad
+    have hr (i : Fin (m + 1)) : |raw.workTapePos i| ≤ (radius : ℤ) := by
+      change |(packedReplayRegistersAt (input := input) regs actual expected
+        live.tapes.workTapes live.tapes.workTapePos).workTapePos i| ≤ _
+      rw [hraw]
+      exact hlive i
+    have he : machine.runBranch source indices = some out := hstart.symm ▸ hrun
+    exact hprefix radius hr hlive indices out he
+
+open MultiTapeTM in
+private theorem appendLayerTallyTape_symbol {m : ℕ} {S : Type}
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (word : List Bool) (i : Fin m) :
+    (appendLayerTallyTape cfg word).tapes.workTapeSymbols (layerAppendEmbedding m i) =
+      cfg.tapes.workTapeSymbols i := by
+  change (embed (layerAppendEmbedding m) cfg.tapes (fun _ => tapeOfList word)
+    (fun _ => 0)).workTapeSymbols (layerAppendEmbedding m i) = _
+  simp only [Cfg.workTapeSymbols, embed_workTapes_embed, embed_workTapePos_embed]
+
+open MultiTapeTM in
+private theorem appendLayerTallyTape_result {m : ℕ} {S : Type}
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (answer : Bool) :
+    (appendLayerTallyTape cfg (encBool answer)).tapes.workTapeSymbols (Fin.last m) =
+      some answer := by
+  change (embed (layerAppendEmbedding m) cfg.tapes (fun _ => tapeOfList (encBool answer))
+    (fun _ => 0)).workTapeSymbols (Fin.last m) = _
+  simp [Cfg.workTapeSymbols, encBool_apply, tapeOfList_zero]
+
+private noncomputable def checkedNativeLayerSweep {base capacity k : ℕ} {State Q : Type}
+    (sweep : CountingAuxPDA (base + 4 + capacity) Bool Bool State)
+    (status : Fin (base + 4 + capacity)) (tm : MultiTapeTM (k + 1) Bool Q)
+    (h : k ≤ capacity) :=
+  finishLayerStepIfSuccessful (sweep.extendTapes (layerAppendEmbedding _))
+    (layerAppendEmbedding _ status) (closeNativeLayerScan tm h)
+
+open MultiTapeTM in
+/-- Append the tally check to a native sweep. The comparison runs only after a completed
+sweep and contributes exactly one possible completed suffix to each such trace. -/
+private theorem checkedNativeLayerSweep_correct
+    {core capacity k : ℕ} {State Q : Type} {layout : ReplayVisitLayout core}
+    (sweep : CountingAuxPDA (core + 2 + 4 + capacity) Bool Bool State)
+    (status : Fin (core + 2 + 4 + capacity)) (tm : MultiTapeTM (k + 1) Bool Q)
+    (h : k ≤ capacity)
+    (cfg : AuxPDA.Cfg (core + 2 + 4 + capacity) Bool Bool State input)
+    (seed flag : List Bool) (expectedCount expectedTotal sweepClock sweepRadius : ℕ)
+    (clock space width : ℕ)
+    (hsweep : sweep.HaltsWithin sweepClock cfg)
+    (hspace : ∀ trace out, sweep.runBranch cfg trace = some out →
+      ∀ i, |out.tapes.workTapePos i| ≤ (sweepRadius : ℤ))
+    (hready : ∀ trace mid, sweep.runBranch cfg trace = some mid → mid.Halted →
+      mid.tapes.workTapeSymbols status = some true →
+      ∃ r, NativeLayerScanData (N := N) layout mid r seed flag ∧
+        (encLayerScanRegisters r).length ≤ width ∧
+        ReplayBufferedQuery tm input (encLayerTallyComparison ⟨r, expectedCount, expectedTotal⟩)
+          (encBool (LayerTallyComparison.passes ⟨r, expectedCount, expectedTotal⟩)) clock space)
+    (hexpected : (encPair encNat encNat (expectedCount, expectedTotal)).length ≤ width)
+    (hwidth : 1 ≤ width) :
+    let m := core + 2 + 4 + capacity
+    let lift := layerAppendEmbedding m
+    let expected := encPair encNat encNat (expectedCount, expectedTotal)
+    let checked := checkedNativeLayerSweep sweep status tm h
+    let start := Sequential.left (runIfLayerStepSucceeded (lift status) (closeNativeLayerScan tm h))
+      (appendLayerTallyTape cfg expected)
+    let report (c : AuxPDA.Cfg (m + 1) Bool Bool (layerMachineState checked) input) :=
+      c.tapes.workTapeSymbols (lift status) = some true ∧
+      c.tapes.workTapeSymbols (Fin.last m) = some true
+    let qualifies (r : LayerScanRegisters) (trace : List ℕ) :=
+      ∃ mid, sweep.runBranch cfg trace = some mid ∧ mid.Halted ∧
+        mid.tapes.workTapeSymbols status = some true ∧
+        NativeLayerScanData (N := N) layout mid r seed flag ∧
+        LayerTallyComparison.passes ⟨r, expectedCount, expectedTotal⟩ = true
+    checked.HaltsWithin (sweepClock + (max (clock + layerQueryPadding width) 1 + 1)) start ∧
+      (∀ trace out, checked.runBranch start trace = some out →
+        ∀ i, |out.tapes.workTapePos i| ≤ (max (sweepRadius + 1)
+          (sweepRadius + space + (m + 1 - (k + 1 + 1)) + layerQueryPadding width) : ℕ)) ∧
+      (∀ trace out, checked.runBranch start trace = some out → out.Halted → report out →
+        ∃ before after r, trace = before ++ (0 :: after) ∧ qualifies r before ∧
+          out.tapes.workTapes (lift (layerFrameLayout (core + 2) capacity 1)) =
+            tapeOfList (encLayerScanRegisters r)) ∧
+      ∀ r before, qualifies r before →
+        ∃ after, (∃ out, checked.runBranch start (before ++ (0 :: after)) = some out ∧
+          out.Halted ∧ report out) ∧
+          ∀ other out, checked.runBranch start (before ++ (0 :: other)) = some out →
+            out.Halted → other = after := by
+  intro m lift expected checked start report qualifies
+  let replay := sweep.extendTapes lift
+  let close := closeNativeLayerScan (base := core + 2) tm h
+  let status' := lift status
+  let CaseState := LayerContinuationState (layerMachineState close)
+  let finish := runIfLayerStepSucceeded status' close
+  let entry := appendLayerTallyTape cfg expected
+  let wrap (out : AuxPDA.Cfg (m + 1) Bool Bool (layerMachineState close) input) :
+      AuxPDA.Cfg (m + 1) Bool Bool (layerMachineState checked) input :=
+    Sequential.right (Dispatch.embed (State := CaseState) true out)
+  have hrunEmbed (trace) : replay.runBranch entry trace =
+      (sweep.runBranch cfg trace).map (fun out => appendLayerTallyTape out expected) :=
+    sweep.runBranch_embedTapes lift (fun _ => tapeOfList expected) (fun _ => 0) cfg trace
+  have hextClock : replay.HaltsWithin sweepClock entry :=
+    hsweep.embedTapes lift (fun _ => tapeOfList expected) (fun _ => 0)
+  have hextSpace (trace out) (hr : replay.runBranch entry trace = some out) :
+      ∀ i, |out.tapes.workTapePos i| ≤ (sweepRadius : ℤ) := by
+    rw [hrunEmbed] at hr
+    obtain ⟨mid, hm, rfl⟩ := Option.map_eq_some_iff.mp hr
+    exact appendLayerTallyTape_abs_workTapePos_le mid expected (hspace trace mid hm)
+  have hcallback {trace mid} (hr : replay.runBranch entry trace = some mid)
+      (hh : mid.Halted) (hs : mid.tapes.workTapeSymbols status' = some true) :
+      ∃ initial r, mid = appendLayerTallyTape initial expected ∧
+        sweep.runBranch cfg trace = some initial ∧ initial.Halted ∧
+        initial.tapes.workTapeSymbols status = some true ∧
+        NativeLayerScanData (N := N) layout initial r seed flag ∧
+        (encLayerScanRegisters r).length ≤ width ∧
+        ReplayBufferedQuery tm input (encLayerTallyComparison ⟨r, expectedCount, expectedTotal⟩)
+          (encBool (LayerTallyComparison.passes ⟨r, expectedCount, expectedTotal⟩))
+          clock space := by
+    rw [hrunEmbed] at hr
+    obtain ⟨initial, hi, rfl⟩ := Option.map_eq_some_iff.mp hr
+    rw [appendLayerTallyTape_symbol] at hs
+    obtain ⟨r, hd, hw, hq⟩ := hready trace initial hi hh hs
+    exact ⟨initial, r, rfl, hi, hh, hs, hd, hw, hq⟩
+  have hcases (trace : List ℕ) (out) (ho : out.Halted)
+      (hrun : checked.runBranch start trace = some out) :
+      out.tapes.workTapeSymbols status' ≠ some true ∨
+      ∃ before mid after last, trace = before ++ (0 :: after) ∧
+        replay.runBranch entry before = some mid ∧ mid.Halted ∧
+        mid.tapes.workTapeSymbols status' = some true ∧
+        close.runBranch (Sequential.start close mid) after = some last ∧
+        last.Halted ∧ out = wrap last := by
+    let final : AuxPDA.Cfg (m + 1) Bool Bool (Option (Σ b : Bool, CaseState b)) input :=
+      ⟨out.tapes.withState none, out.stack⟩
+    have hout : Sequential.right (First := State) final = out :=
+      AuxPDA.Cfg.ext (Cfg.ext ho.symm rfl rfl rfl rfl) rfl
+    change (finishLayerStepIfSuccessful replay status' close).runBranch
+      (Sequential.left finish entry) trace = some out at hrun
+    rw [← hout] at hrun
+    obtain ⟨before, mid, after, ended, htrace, hm, hh, ht, he⟩ :=
+      (finishLayerStepIfSuccessful_runBranch_iff replay status' close entry final rfl trace).mp hrun
+    let phase := layerContinuationCase close
+    let tag := Dispatch.selected (layerSucceededChoice status') mid
+    change AuxPDA.Cfg (m + 1) Bool Bool (CaseState tag) input at ended
+    change (phase tag).runBranch (Dispatch.start phase tag mid) after = some ended at ht
+    change Dispatch.embed (State := CaseState) tag ended = final at he
+    have htagValue : tag = (mid.tapes.workTapeSymbols status' == some true) := rfl
+    revert he ht ended
+    generalize htag : tag = selected
+    intro ended ht he
+    cases selected with
+    | false =>
+      have heh := (Dispatch.embed_halted_iff (State := CaseState) false ended).mp
+        (he ▸ (show final.Halted from rfl))
+      obtain ⟨_, _, _, hall⟩ := layerContinuationCase_rejected close mid
+      obtain ⟨_, rfl⟩ := hall after ended ht heh
+      apply Or.inl
+      intro hs
+      rw [← hout, ← he] at hs
+      exact Bool.false_ne_true (htag.symm.trans (htagValue.trans (beq_iff_eq.mpr hs)))
+    | true =>
+      have heh := (Dispatch.embed_halted_iff (State := CaseState) true ended).mp
+        (he ▸ (show final.Halted from rfl))
+      exact Or.inr ⟨before, mid, after, ended, htrace, hm, hh,
+        beq_iff_eq.mp (htagValue.symm.trans htag), ht, heh,
+        hout.symm.trans (congrArg (Sequential.right (First := State)) he.symm)⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · apply finishLayerStepIfSuccessful_haltsWithin replay status' close entry
+      sweepClock (clock + layerQueryPadding width) hextClock
+    intro trace mid hr hh hs
+    obtain ⟨initial, r, rfl, _, _, _, hd, hw, hq⟩ := hcallback hr hh hs
+    exact (hd.close_runBranch tm h expectedCount expectedTotal clock space width hq hw
+      hexpected hwidth).1
+  · refine finishLayerStepIfSuccessful_abs_workTapePos_le replay status' close entry _ _
+      hextSpace ?_
+    intro trace mid hr hh hs
+    obtain ⟨initial, r, rfl, hi, _, _, hd, hw, hq⟩ := hcallback hr hh hs
+    exact (hd.close_runBranch tm h expectedCount expectedTotal clock space width hq hw
+      hexpected hwidth).2.2 sweepRadius (hspace trace initial hi)
+  · intro trace out hr hh hreport
+    rcases hcases trace out hh hr with bad | ⟨before, mid, after, last, ht, hm, hi, hs, hu, hl, rfl⟩
+    · exact (bad hreport.1).elim
+    obtain ⟨initial, r, rfl, hinit, hhalt, hstatus, hd, hw, hq⟩ := hcallback hm hi hs
+    obtain ⟨_, ⟨_, _, hall⟩, _⟩ := hd.close_runBranch tm h expectedCount expectedTotal
+      clock space width hq hw hexpected hwidth
+    obtain ⟨_, he⟩ := hall after last hu hl
+    refine ⟨before, after, r, ht, ⟨initial, hinit, hhalt, hstatus, hd, ?_⟩, ?_⟩
+    · have hb := hreport.2
+      change last.tapes.workTapeSymbols (Fin.last m) = some true at hb
+      rw [he, appendLayerTallyTape_result] at hb
+      exact Option.some.inj hb
+    · change last.tapes.workTapes (lift (layerFrameLayout (core + 2) capacity 1)) = _
+      rw [he]
+      exact (embed_workTapes_embed lift (initial.tapes.withState (none : Option
+        (layerMachineState close))) _ _ _).trans hd.cursor_word
+  · intro r before hr
+    obtain ⟨mid, hm, hh, hs, hd, hpass⟩ := hr
+    obtain ⟨r', hd', hw', hq'⟩ := hready before mid hm hh hs
+    have hre : r' = r := encLayerScanRegisters.injective
+      (tapeOfList_injective (hd'.cursor_word.symm.trans hd.cursor_word))
+    subst r'
+    obtain ⟨_, ⟨after, ha, hall⟩, _⟩ := hd.close_runBranch tm h expectedCount expectedTotal
+      clock space width hq' hw' hexpected hwidth
+    let initial := appendLayerTallyTape mid expected
+    let last : AuxPDA.Cfg (m + 1) Bool Bool (layerMachineState close) input :=
+      appendLayerTallyTape ⟨mid.tapes.withState none, mid.stack⟩
+        (encBool (LayerTallyComparison.passes ⟨r, expectedCount, expectedTotal⟩))
+    have hbefore : replay.runBranch entry before = some initial := by rw [hrunEmbed, hm]; rfl
+    have hstatus : initial.tapes.workTapeSymbols status' = some true :=
+      (appendLayerTallyTape_symbol mid expected status).trans hs
+    have hselect : Dispatch.selected (layerSucceededChoice status') initial = true :=
+      beq_iff_eq.mpr hstatus
+    let final := Dispatch.embed (State := CaseState) true last
+    have hfinal : final.Halted := (Dispatch.embed_halted_iff true (State := CaseState) last).mpr rfl
+    have hwrapHalted : (wrap last).Halted := by
+      change final.tapes.state.map (Sum.inr : _ → State ⊕ _) = none
+      exact congrArg (Option.map (Sum.inr : _ → State ⊕ _)) hfinal
+    refine ⟨after, ⟨wrap last, ?_, hwrapHalted, ?_⟩, ?_⟩
+    · apply (finishLayerStepIfSuccessful_runBranch_iff replay status' close entry final
+        hfinal _).mpr
+      refine ⟨before, initial, after, ?_⟩
+      rw [hselect]
+      exact ⟨last, rfl, hbefore, hh, ha, rfl⟩
+    · constructor
+      · exact (appendLayerTallyTape_symbol _ _ status).trans hs
+      · exact (appendLayerTallyTape_result _ _).trans (congrArg some hpass)
+    · intro other out hout hhalt
+      change (replay.seq finish).runBranch (Sequential.left finish entry)
+        (before ++ (0 :: other)) = some out at hout
+      rw [Sequential.runBranch_suffix replay finish hbefore hh] at hout
+      obtain ⟨stopped, hstop, rfl⟩ := Option.map_eq_some_iff.mp hout
+      have hsh : stopped.Halted := Option.map_eq_none_iff.mp hhalt
+      change (dispatch (layerContinuationCase close) (layerSucceededChoice status')).runBranch
+        (Dispatch.entry _ initial) (0 :: other) = some stopped at hstop
+      rw [Dispatch.runBranch_entry] at hstop
+      rw [hselect] at hstop
+      obtain ⟨closed, hc, rfl⟩ := Option.map_eq_some_iff.mp hstop
+      exact (hall other closed hc ((Dispatch.embed_halted_iff true closed).mp hsh)).1
+
 end LayerExecution
 
 end Cslib.Circuits.Boolean.LayeredSemiUnboundedCircuit
