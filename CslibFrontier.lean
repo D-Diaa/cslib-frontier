@@ -9430,6 +9430,7 @@ public import CslibFrontier.Computability.Complexity.Problems.NCL.QBF.Network.Ev
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 public import CslibFrontier.Foundations.Data.MvPolynomial.ParameterDegree
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.ParameterSelecting.Time
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Trusted
 public import CslibFrontier.Foundations.Geometry.Polygonal.NoncrossingOrder
 public import CslibFrontier.Algorithms.Lean.MaxCut.GoemansWilliamsonCutWeight
 public import CslibFrontier.Computability.Complexity.FineGrained.PPSZ.Search
