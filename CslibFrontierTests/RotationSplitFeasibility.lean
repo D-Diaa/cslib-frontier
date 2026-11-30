@@ -8,6 +8,7 @@ module
 -- upstream: local-only (tests of the directed split feasibility theorem)
 
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.SplitFeasibility
+import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.Correctness
 import Mathlib.Data.List.GetD
 import Mathlib.Tactic.IntervalCases
 
@@ -80,6 +81,19 @@ theorem loopEnd_split_feasible : Feasible (split input 0 [0]) :=
 example : Feasible (split input 0 [1, 2]) :=
   (feasible_split_iff hvalid (by decide) (by rfl) (by decide) (by decide)
     (by simp [fiber_zero])).mpr ⟨rotation, hgenus, hrealizes, hproper⟩
+
+-- A feasible one-dart prefix extends through the actual native query scan.
+example : ∃ d, nextCandidate input 0 [0] = some d ∧ d ∈ remaining input 0 [0] := by
+  obtain ⟨d, hd, hm, _⟩ := nextCandidate_exists_of_consecutive hvalid (v := 0) (by decide) (by rfl)
+    (by decide) (by decide) (by simp [fiber_zero]) ⟨1, by decide +kernel⟩
+    ⟨rotation, hgenus, hrealizes, hsingleton⟩
+  exact ⟨d, hd, hm⟩
+
+-- Recover the complete rotations, including the isolated vertex's empty word.
+example : ∃ c, recover input = some c ∧
+    RotationCertificate.verifyGenusZero input.graph c = true := by
+  obtain ⟨c, hc⟩ := (recover_exists_iff input).mpr ⟨hvalid, rotation, hgenus, hrealizes⟩
+  exact ⟨c, hc, (recover_sound hc).1⟩
 
 -- Moving the entire fiber retains old vertex 0 as the connector's singleton cycle.
 example : fiber (split input 0 [0, 1, 2, 4]).graph 0 = [7] := rfl

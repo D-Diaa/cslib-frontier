@@ -6,8 +6,10 @@ Authors: Erik Demaine
 
 -- upstream: candidate
 
-import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.Primal.Euler
+import CslibFrontier.Computability.Complexity.Problems.CSP.PlanarSAT
 import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.Certificate
+import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Equality
+import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Realization.Equivalence
 import CslibFrontier.Logics.Propositional.CSP.Boolean
 
 /-! # Actual occurrence-indexed polygon regressions
@@ -48,7 +50,7 @@ example : (Quotient.mk _ (polygonDart unaryOccurrence false) :
     (polygonRotation unaryRotation).Face) ≠ Quotient.mk _ (polygonDart unaryOccurrence true) :=
   polygon_edge_faces_distinct unaryRotation unaryOccurrence
 example : (polygonRotation unaryRotation).NumericalGenusZero :=
-  (numericalGenusZero_polygon_iff unaryRotation unary_order (by decide)).mpr
+  (numericalGenusZero_polygon_iff unaryRotation unary_order).mpr
     ((verifyEuler_eq_true_iff (by decide)).mp (by decide))
 
 -- The construction depends on actual scopes, regardless of a malformed declared arity.
@@ -66,7 +68,7 @@ example : polygonGraph repeated = ⟨[0], [(0, 0), (0, 0), (0, 0)]⟩ := by deci
 example : polygonDart (F := repeated) ⟨⟨0, by decide⟩, ⟨0, by decide⟩⟩ false ≠
     polygonDart (F := repeated) ⟨⟨0, by decide⟩, ⟨1, by decide⟩⟩ false := by decide
 example : (polygonRotation repeatedRotation).NumericalGenusZero :=
-  (numericalGenusZero_polygon_iff repeatedRotation repeated_order (by decide)).mpr
+  (numericalGenusZero_polygon_iff repeatedRotation repeated_order).mpr
     ((verifyEuler_eq_true_iff (by decide)).mp (by decide))
 
 private abbrev identical : CSP Unit ℕ := [⟨(), [7]⟩, ⟨(), [7]⟩]
@@ -84,6 +86,12 @@ example : (Quotient.mk _ (polygonDart (F := identical) ⟨⟨0, by decide⟩, �
   rw [polygonFaceEquiv_black, polygonFaceEquiv_black] at he
   exact (by decide : (0 : Fin 2) ≠ 1) (Sum.inl.inj he)
 
+-- Retaining the second row of a duplicate pair keeps its designated facial walk.
+example : AdmitsScopeFaceDrawing ([⟨(), [7]⟩] : CSP Unit ℕ) := by
+  have h := (admitsScopeFaceDrawing_iff_ordered_incidence identical).mpr
+    ⟨identicalRotation, (verifyEuler_eq_true_iff (by decide)).mp (by decide), identical_order⟩
+  exact h.of_sublist (.cons _ (.refl _))
+
 private abbrev disconnected : CSP Unit ℕ := [⟨(), [7]⟩, ⟨(), [2 ^ 100]⟩]
 private noncomputable def disconnectedRotation :
     Graph.RotationSystem (incidenceGraph disconnected) :=
@@ -93,11 +101,31 @@ private theorem disconnected_order : RespectsArgumentOrder disconnectedRotation 
 
 example : polygonGraph disconnected = ⟨[0, 1], [(0, 0), (1, 1)]⟩ := by decide
 example : (polygonRotation disconnectedRotation).NumericalGenusZero :=
-  (numericalGenusZero_polygon_iff disconnectedRotation disconnected_order (by decide)).mpr
+  (numericalGenusZero_polygon_iff disconnectedRotation disconnected_order).mpr
     ((verifyEuler_eq_true_iff (by decide)).mp (by decide))
 example : ¬ SameComponent (polygonGraph disconnected) 0 1 := by
   rw [← componentBool_eq_true_iff (by decide)]
   decide
+
+-- The two unary face walks admit a connected witness on exactly the two variables.
+example : ∃ (G : Graph) (D : Graph.PolygonalDrawing G) (hD : D.IsEmbedding),
+    G.vertices = [0, 1] ∧ G.induced.Connected ∧
+      Nonempty (PositiveConstraint disconnected ↪ hD.rotation.Face) := by
+  have h := (admitsScopeFaceDrawing_iff_ordered_incidence disconnected).mpr
+    ⟨disconnectedRotation, (verifyEuler_eq_true_iff (by decide)).mp (by decide), disconnected_order⟩
+  obtain ⟨G, D, hD, hV, hconn, _, ⟨walks⟩⟩ := h.exists_connected_on_distinctVars (by decide)
+  exact ⟨G, D, hD, hV, hconn, ⟨walks.faceEmbedding⟩⟩
+
+-- A third declared variable can remain unused while the two scopes retain distinct faces.
+example : ∃ (G : Graph) (D : Graph.PolygonalDrawing G) (hD : D.IsEmbedding),
+    G.induced.Connected ∧ Nonempty (PositiveConstraint disconnected ↪ hD.rotation.Face) ∧
+      Nonempty (↥({0, 7, 2 ^ 100} : Finset ℕ) ≃ G.vertices.toFinset) := by
+  have h := (admitsScopeFaceDrawing_iff_ordered_incidence disconnected).mpr
+    ⟨disconnectedRotation, (verifyEuler_eq_true_iff (by decide)).mp (by decide), disconnected_order⟩
+  have cover : ∀ v ∈ disconnected.vars, v ∈ ({0, 7, 2 ^ 100} : Finset ℕ) := by decide
+  obtain ⟨G, D, hD, hconn, _, names, walks, _⟩ :=
+    h.exists_connected_on_declaredVars (by decide) cover
+  exact ⟨G, D, hD, hconn, ⟨walks.faceEmbedding⟩, ⟨names⟩⟩
 
 private abbrev emptyBody : CSP Unit ℕ := []
 private noncomputable def emptyRotation : Graph.RotationSystem (incidenceGraph emptyBody) :=
@@ -106,12 +134,55 @@ private theorem empty_order : RespectsArgumentOrder emptyRotation :=
   (verifyArgumentOrder_eq_true_iff (by decide)).mp (by decide)
 
 example : polygonGraph emptyBody = ⟨[], []⟩ := by decide
+example : AdmitsScopeFaceDrawing ([⟨(), []⟩] : CSP Unit ℕ) :=
+  (admitsScopeFaceDrawing_iff_connected_or_noVars _).mpr (.inl (by decide))
+
+-- A singleton declaration also works when even its only variable has no occurrences.
+example : ∃ (G : Graph) (D : Graph.PolygonalDrawing G), D.IsEmbedding ∧ G.induced.Connected ∧
+    Nonempty (↥({7} : Finset ℕ) ≃ G.vertices.toFinset) := by
+  have h : AdmitsScopeFaceDrawing emptyBody :=
+    (admitsScopeFaceDrawing_iff_connected_or_noVars _).mpr (.inl (by decide))
+  have cover : ∀ v ∈ emptyBody.vars, v ∈ ({7} : Finset ℕ) := by simp [CSP.vars]
+  obtain ⟨G, D, hD, hc, _, names, _, _⟩ :=
+    h.exists_connected_on_declaredVars (by decide) cover
+  exact ⟨G, D, hD, hc, ⟨names⟩⟩
+
 example : (polygonRotation emptyRotation).NumericalGenusZero :=
-  (numericalGenusZero_polygon_iff emptyRotation empty_order (by decide)).mpr
+  (numericalGenusZero_polygon_iff emptyRotation empty_order).mpr
     ((verifyEuler_eq_true_iff (by decide)).mp (by decide))
--- A nullary constraint is explicitly outside the positive-scope face correspondence.
-example : ¬ (∀ i : Fin ([⟨(), []⟩] : CSP Unit ℕ).length,
-    0 < ([⟨(), []⟩] : CSP Unit ℕ)[i.val].scope.length) := by decide
+
+-- A nullary constraint has no face. The repeated arguments still have their own face darts.
+private abbrev mixed : CSP Unit ℕ := [⟨(), [7, 7, 7]⟩, ⟨(), []⟩]
+private noncomputable def mixedRotation : Graph.RotationSystem (incidenceGraph mixed) :=
+  decode _ ⟨[4, 3, 0, 5, 2, 1]⟩ (by decide)
+private theorem mixed_order : RespectsArgumentOrder mixedRotation :=
+  (verifyArgumentOrder_eq_true_iff (by decide)).mp (by decide)
+
+example : ∃ (D : Graph.PolygonalDrawing (polygonGraph mixed)) (hD : D.IsEmbedding),
+    ∀ o : mixed.Occurrence, hD.rotation.faceNext (polygonDart o false) =
+      polygonDart (argumentPermutation mixed o) false :=
+  (exists_polygonal_scope_faces_iff mixed).mpr
+    ⟨mixedRotation, (verifyEuler_eq_true_iff (by decide)).mp (by decide), mixed_order⟩
+
+private theorem mixed_continuous : AdmitsContinuousScopeFaceDrawing mixed :=
+  (admitsContinuousScopeFaceDrawing_iff mixed).mpr
+    ((admitsScopeFaceDrawing_iff_ordered_incidence mixed).mpr
+      ⟨mixedRotation, (verifyEuler_eq_true_iff (by decide)).mp (by decide), mixed_order⟩)
+
+-- Three repeated positions share a vertex. The declaration also includes unused variable 8.
+example : ∃ (G : Graph) (D : G.ContinuousDrawing) (_ : D.IsEmbedding),
+    G.induced.Connected ∧ G.vertices.toFinset.card = 2 ∧
+    ∃ (cuts : D.DiskCuts) (walks : ContinuousScopeFaceWalks mixed cuts),
+      ∀ o p, (walks.darts o).vertex = (walks.darts p).vertex := by
+  have cover : ∀ v ∈ mixed.vars, v ∈ ({7, 8} : Finset ℕ) := by simp [CSP.vars]
+  obtain ⟨G, D, hD, hc, _, cuts, names, walks, _⟩ :=
+    mixed_continuous.exists_connected_on_declaredVars (by decide) cover
+  refine ⟨G, D, hD, hc, ?_, cuts, walks, fun o p => (walks.vertex_eq_iff o p).mpr ?_⟩
+  · simpa using (Fintype.card_congr names).symm
+  · have ho := o.var_mem
+    have hp := p.var_mem
+    simp [CSP.vars] at ho hp
+    exact ho.trans hp.symm
 
 private abbrev toroidal : CSP Unit ℕ := [⟨(), [0, 1, 2]⟩, ⟨(), [0, 1, 2]⟩]
 private abbrev toroidalCertificate : Graph.RotationCertificate :=
@@ -127,8 +198,35 @@ example : ¬ toroidalRotation.NumericalGenusZero := by
   rw [← verifyEuler_eq_true_iff (by decide)]
   decide
 example : ¬ (polygonRotation toroidalRotation).NumericalGenusZero := by
-  rw [numericalGenusZero_polygon_iff toroidalRotation toroidal_order (by decide),
+  rw [numericalGenusZero_polygon_iff toroidalRotation toroidal_order,
     toroidalRotation, ← verifyEuler_eq_true_iff (by decide)]
   decide
+
+private abbrev facialBody : CSP Bool ℕ := [⟨true, [0, 1]⟩, ⟨false, []⟩]
+private abbrev auxiliaryGraph : Graph := ⟨[4, 9, 17, 23], [(4, 9), (17, 23)]⟩
+
+private def auxiliaryRotation : Graph.RotationSystem auxiliaryGraph where
+  rotate := Equiv.refl _
+  sameCycle_iff := by decide +kernel
+
+private def auxiliaryWalks : ScopeFaceWalks facialBody auxiliaryRotation where
+  darts := ⟨fun o => (0, decide (o.2.val = 1)), by decide +kernel⟩
+  vertex_eq_iff := by decide +kernel
+  successor := by decide +kernel
+
+-- The binary scope walks both sides of one bridge. The auxiliary edge and the
+-- nullary scope have no designated darts. Variable labels differ from the graph labels.
+example : facialBody ∈ OrderedPolygonalCSPSAT (fun b => if b then 2 else 0) (fun _ _ => true) := by
+  have hG : ∀ v ∈ auxiliaryGraph.incidenceVertices, v ∈ auxiliaryGraph.vertices := by decide
+  have hverify := verifyRotation_ofRotation auxiliaryRotation hG
+  have hz : auxiliaryRotation.NumericalGenusZero :=
+    decode_ofRotation auxiliaryRotation hG ▸
+      (verifyEuler_eq_true_iff hverify).mp (by decide)
+  obtain ⟨D, hD, hR⟩ := auxiliaryRotation.exists_polygonalDrawing hG hz
+  have he : hD.rotation = auxiliaryRotation :=
+    Graph.RotationSystem.ext_rotate (Equiv.ext (hD.realizes_rotation.rotate_eq hR))
+  exact (OrderedPolygonalCSPSAT.mem_iff_scopeFaceDrawing _ _ _).mpr
+    ⟨⟨auxiliaryGraph, D, hD, hG, ⟨he.symm ▸ auxiliaryWalks⟩⟩,
+      by decide, fun _ => false, by decide⟩
 
 end CSPPrimalRotationTests
