@@ -237,30 +237,22 @@ theorem IsEmbedding.exists_diskCuts_with_local_supportHomotopy {D : ContinuousDr
   refine ⟨cuts, F, E.trans (Homeomorph.setCongr cuts.toContinuousDrawing_support),
     hdisks, h0, h1, fun s z => ?_⟩
   obtain ⟨z, hz⟩ := z
-  rcases hz with hpoint | hroute
+  rcases D.support_eq_union_ranges ▸ hz with hpoint | hroute
   · obtain ⟨v, hmem, rfl⟩ := hpoint
     exact Or.inl (hvertex s v hmem)
-  · obtain ⟨e, t, ht, rfl⟩ := mem_iUnion.mp hroute
-    let u : unitInterval := ⟨t, ht⟩
-    have hu : (D.route e).extend t = D.route e u := (D.route e).extend_apply ht
-    have hmem : D.route e u ∈ D.support := Or.inr (mem_iUnion.mpr ⟨e, ⟨t, ht, hu⟩⟩)
-    have heq : (⟨(D.route e).extend t,
-        Or.inr (mem_iUnion.mpr ⟨e, ⟨t, ht, rfl⟩⟩)⟩ : ↥D.support) =
-        ⟨D.route e u, hmem⟩ := Subtype.ext hu
-    rw [heq, hedge s e u hmem]
-    by_cases hl : t < cuts.start e
-    · refine Or.inr ⟨G.edgeEndpoint e false, RotationSystem.vertex_mem hG (e, false), ?_,
-        hleft e s u hl.le⟩
-      change D.route e u ∈ U (G.edgeEndpoint e false)
-      rw [← hu]
-      exact hstart e t ⟨ht.1, hl.le⟩
-    by_cases hr : cuts.finish e < t
-    · refine Or.inr ⟨G.edgeEndpoint e true, RotationSystem.vertex_mem hG (e, true), ?_,
-        hright e s u hr.le⟩
-      change D.route e u ∈ U (G.edgeEndpoint e true)
-      rw [← hu]
-      exact hfinish e t ⟨hr.le, ht.2⟩
-    exact Or.inl (hmid e s u ⟨le_of_not_gt hl, le_of_not_gt hr⟩)
+  · obtain ⟨e, t, rfl⟩ := mem_iUnion.mp hroute
+    rw [hedge s e t hz]
+    by_cases hl : (t : ℝ) < cuts.start e
+    · exact Or.inr ⟨G.edgeEndpoint e false, RotationSystem.vertex_mem hG (e, false),
+        by simpa only [(D.route e).extend_apply t.property] using
+          hstart e t ⟨t.property.1, hl.le⟩,
+        hleft e s t hl.le⟩
+    by_cases hr : cuts.finish e < (t : ℝ)
+    · exact Or.inr ⟨G.edgeEndpoint e true, RotationSystem.vertex_mem hG (e, true),
+        by simpa only [(D.route e).extend_apply t.property] using
+          hfinish e t ⟨hr.le, t.property.2⟩,
+        hright e s t hr.le⟩
+    exact Or.inl (hmid e s t ⟨le_of_not_gt hl, le_of_not_gt hr⟩)
 
 /-- When edge homotopies and the declared vertices avoid a set, all joins and
 separations between points of that set are preserved by the target embedding. -/
