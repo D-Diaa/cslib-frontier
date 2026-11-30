@@ -324,9 +324,8 @@ theorem DiskCuts.exists_polygonal_embedding_preserving_joins_on_closed
     have hroute : range (cuts.routeWithRadialEnds e) ⊆ Kᶜ := by
       intro z hz hk
       apply Set.disjoint_left.mp havoid _ hk
-      rw [← cuts.toContinuousDrawing_support]
-      exact Or.inr (mem_iUnion.mpr ⟨e,
-        ((cuts.routeWithRadialEnds e).image_extend_of_subset Subset.rfl).symm ▸ hz⟩)
+      rw [← cuts.toContinuousDrawing_support, support_eq_union_ranges]
+      exact Or.inr (mem_iUnion.mpr ⟨e, hz⟩)
     obtain ⟨J, hJ⟩ := cuts.exists_routeHomotopy_of_middle e M hroute hM
     let x := D.vertex (G.edgeEndpoint e false)
     let y := D.vertex (G.edgeEndpoint e true)
