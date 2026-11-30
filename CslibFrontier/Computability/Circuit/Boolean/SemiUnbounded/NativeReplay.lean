@@ -7567,37 +7567,106 @@ variable {q level : ℕ} {State : Type} {D : LayeredSemiUnboundedCircuit (Fin N)
 private abbrev LayerGate (D : LayeredSemiUnboundedCircuit (Fin N)) (level : ℕ) :=
   {g : Fin N // D.layer g = level}
 
-private def recordLayerTree (w : Fin N → ℕ) (target g : LayerGate D level)
-    (tally : LayerScanTally) (choice : Option (ProofTree D g.val)) : LayerScanTally :=
-  choice.elim tally fun p => tally.record (p.weight w) (decide (some g = some target))
+-- The physical scan advances through every gate ID. An out-of-layer slot has only skip.
+private abbrev LayerSlot (D : LayeredSemiUnboundedCircuit (Fin N)) (level : ℕ) :=
+  Option (LayerGate D level)
+
+private def layerSlotOfGate (D : LayeredSemiUnboundedCircuit (Fin N)) (level : ℕ) (g : Fin N) :
+    LayerSlot D level :=
+  if h : D.layer g = level then some ⟨g, h⟩ else none
+
+private def indexedLayerSlots (D : LayeredSemiUnboundedCircuit (Fin N)) (level : ℕ) :
+    List (LayerSlot D level) :=
+  (List.finRange N).map (layerSlotOfGate D level)
+
+private theorem indexedLayerSlots_spec (D : LayeredSemiUnboundedCircuit (Fin N)) (level : ℕ) :
+    ((indexedLayerSlots D level).filterMap id).Nodup ∧
+      ∀ g : LayerGate D level, g ∈ (indexedLayerSlots D level).filterMap id := by
+  classical
+  unfold indexedLayerSlots
+  rw [List.filterMap_map]
+  have hindex (a : Fin N) (g : LayerGate D level) (h : g ∈ layerSlotOfGate D level a) :
+      a = g.val := by
+    by_cases ha : D.layer a = level
+    · rw [layerSlotOfGate, dite_eq_left ha] at h
+      exact congrArg Subtype.val (Option.some.inj (show some ⟨a, ha⟩ = some g from h))
+    · rw [layerSlotOfGate, dite_eq_right ha] at h
+      contradiction
+  refine ⟨(List.nodup_finRange _).filterMap ?_, ?_⟩
+  · intro a b g ha hb
+    exact (hindex a g ha).trans (hindex b g hb).symm
+  · intro g
+    apply List.mem_filterMap.mpr
+    exact ⟨g.val, by simp, by simp [layerSlotOfGate, g.property]⟩
+
+/-- The cursor query prepares the next indexed slot and advances by one position whether the
+slot belongs to the scanned layer or not. -/
+private theorem indexedLayerSlots_at_cursor (D : LayeredSemiUnboundedCircuit (Fin N))
+    (r : LayerScanRegisters) (h : r.cursor < N) :
+    let slot := layerSlotOfGate D r.layer ⟨r.cursor, h⟩
+    let slots := indexedLayerSlots D r.layer
+    slots.drop r.cursor = slot :: slots.drop r.skip.cursor ∧
+      r.prepare D = slot.map (fun g => (finWord g.val).reverse) := by
+  intro slot slots
+  have hi : r.cursor < slots.length := by simpa [slots, indexedLayerSlots] using h
+  constructor
+  · rw [List.drop_eq_getElem_cons hi]
+    have hs : (slots[r.cursor]'hi) = slot := by
+      simp [slots, slot, indexedLayerSlots, List.getElem_finRange]
+    rw [hs]
+    rfl
+  · dsimp only [slot]
+    by_cases hl : D.layer ⟨r.cursor, h⟩ = r.layer <;>
+      simp [LayerScanRegisters.prepare, layerSlotOfGate, h, hl]
+
+private def LayerSlot.Tree (slot : LayerSlot D level) : Type :=
+  match slot with
+  | none => Empty
+  | some g => ProofTree D g.val
+
+private def LayerSlot.selection (t : LayerTranscript D level) :
+    (slot : LayerSlot D level) → Option slot.Tree
+  | none => none
+  | some g => t g
+
+private def LayerSlot.HasUniqueMinimum (w : Fin N → ℕ) :
+    (slot : LayerSlot D level) → Option slot.Tree → Prop
+  | none, _ => True
+  | some _, choice => ∀ p, choice = some p → IsMinOn (ProofTree.weight w) Set.univ p ∧
+      ∀ p', IsMinOn (ProofTree.weight w) Set.univ p' → p' = p
+
+private def recordLayerTree (w : Fin N → ℕ) (target : LayerGate D level)
+    (tally : LayerScanTally) : (slot : LayerSlot D level) → Option slot.Tree → LayerScanTally
+  | none, _ => tally
+  | some g, choice =>
+    choice.elim tally fun p => tally.record (p.weight w) (decide (some g = some target))
 
 /-- Per-iteration facts used to compose the native layer scan. A successful iteration
 advances the gate cursor and records a proved weight or skips. A rejection closes the guard. -/
 private structure LayerIteration (body : CountingAuxPDA q Bool Bool State)
     (guard : Option Bool → (Fin q → Option Bool) → Option Bool → Bool)
     (status : Fin q) (w : Fin N → ℕ) (target : LayerGate D level) where
-  ready : AuxPDA.Cfg q Bool Bool State input → List (LayerGate D level) → LayerScanTally → Prop
+  ready : AuxPDA.Cfg q Bool Bool State input → List (LayerSlot D level) → LayerScanTally → Prop
   flag : ∀ cfg gates tally, ready cfg gates tally →
     cfg.tapes.workTapeSymbols status = some true
   test : ∀ cfg gates tally, ready cfg gates tally → Loop.test guard cfg = !gates.isEmpty
   sound : ∀ cfg g rest tally, ready cfg (g :: rest) tally → ∀ indices out,
     body.runBranch (Loop.enter body cfg) indices = some out → out.Halted →
     (out.tapes.workTapeSymbols status ≠ some true ∧ Loop.test guard out = false) ∨
-      ∃ choice : Option (ProofTree D g.val),
-        ready out rest (recordLayerTree w target g tally choice)
+      ∃ choice : Option (LayerSlot.Tree g),
+        ready out rest (recordLayerTree w target tally g choice)
   complete : ∀ cfg g rest tally, ready cfg (g :: rest) tally →
-    ∀ choice : Option (ProofTree D g.val), ∃ indices out,
+    ∀ choice : Option (LayerSlot.Tree g), ∃ indices out,
       body.runBranch (Loop.enter body cfg) indices = some out ∧ out.Halted ∧
-      ready out rest (recordLayerTree w target g tally choice)
+      ready out rest (recordLayerTree w target tally g choice)
   unique : ∀ cfg g rest tally, ready cfg (g :: rest) tally →
-    ∀ choice : Option (ProofTree D g.val),
-    (∀ p, choice = some p → IsMinOn (ProofTree.weight w) Set.univ p ∧
-      ∀ p', IsMinOn (ProofTree.weight w) Set.univ p' → p' = p) →
+    ∀ choice : Option (LayerSlot.Tree g),
+    LayerSlot.HasUniqueMinimum w g choice →
     ∀ (indices other : List ℕ) out out',
       body.runBranch (Loop.enter body cfg) indices = some out → out.Halted →
-      ready out rest (recordLayerTree w target g tally choice) →
+      ready out rest (recordLayerTree w target tally g choice) →
       body.runBranch (Loop.enter body cfg) other = some out' → out'.Halted →
-      ready out' rest (recordLayerTree w target g tally choice) → other = indices
+      ready out' rest (recordLayerTree w target tally g choice) → other = indices
 
 variable {body : CountingAuxPDA q Bool Bool State}
   {guard : Option Bool → (Fin q → Option Bool) → Option Bool → Bool}
@@ -7606,21 +7675,21 @@ variable {body : CountingAuxPDA q Bool Bool State}
 private inductive NativeLayerTrace
     (step : LayerIteration (input := input) (D := D) (level := level) body guard status w target)
     (t : LayerTranscript D level) : AuxPDA.Cfg q Bool Bool State input →
-      List (LayerGate D level) → LayerScanTally → List ℕ →
+      List (LayerSlot D level) → LayerScanTally → List ℕ →
         AuxPDA.Cfg q Bool Bool State input → LayerScanTally → Prop
   | done {cfg tally} (hr : step.ready cfg [] tally) :
       NativeLayerTrace step t cfg [] tally [0] cfg tally
   | visit {cfg middle final g rest tally result before after}
       (ready : step.ready cfg (g :: rest) tally)
       (hr : body.runBranch (Loop.enter body cfg) before = some middle) (hh : middle.Halted)
-      (tail : NativeLayerTrace step t middle rest (recordLayerTree w target g tally (t g)) after
-        final result) :
+      (tail : NativeLayerTrace step t middle rest
+        (recordLayerTree w target tally g (LayerSlot.selection t g)) after final result) :
       NativeLayerTrace step t cfg (g :: rest) tally (0 :: (before ++ after)) final result
 
 private theorem NativeLayerTrace.entry_ready
     {step : LayerIteration (input := input) (D := D) (level := level) body guard status w target}
     {t : LayerTranscript D level}
-    {cfg final : AuxPDA.Cfg q Bool Bool State input} {gates : List (LayerGate D level)}
+    {cfg final : AuxPDA.Cfg q Bool Bool State input} {gates : List (LayerSlot D level)}
     {tally result : LayerScanTally} {indices : List ℕ}
     (h : NativeLayerTrace step t cfg gates tally indices final result) :
     step.ready cfg gates tally := by
@@ -7631,7 +7700,7 @@ private theorem NativeLayerTrace.entry_ready
 private theorem NativeLayerTrace.exit_ready
     {step : LayerIteration (input := input) (D := D) (level := level) body guard status w target}
     {t : LayerTranscript D level}
-    {cfg final : AuxPDA.Cfg q Bool Bool State input} {gates : List (LayerGate D level)}
+    {cfg final : AuxPDA.Cfg q Bool Bool State input} {gates : List (LayerSlot D level)}
     {tally result : LayerScanTally} {indices : List ℕ}
     (h : NativeLayerTrace step t cfg gates tally indices final result) :
     step.ready final [] result := by
@@ -7642,22 +7711,31 @@ private theorem NativeLayerTrace.exit_ready
 private theorem NativeLayerTrace.congr
     {step : LayerIteration (input := input) (D := D) (level := level) body guard status w target}
     {t u : LayerTranscript D level}
-    {cfg final : AuxPDA.Cfg q Bool Bool State input} {gates : List (LayerGate D level)}
+    {cfg final : AuxPDA.Cfg q Bool Bool State input} {gates : List (LayerSlot D level)}
     {tally result : LayerScanTally} {indices : List ℕ}
     (h : NativeLayerTrace step t cfg gates tally indices final result)
-    (he : ∀ g ∈ gates, t g = u g) :
+    (he : ∀ g ∈ gates.filterMap id, t g = u g) :
     NativeLayerTrace step u cfg gates tally indices final result := by
   induction h with
   | done hr => exact .done hr
   | @visit cfg mid out g rest tally result before after hs hr hh tail ih =>
+    have hsel : LayerSlot.selection t g = LayerSlot.selection u g := by
+      cases g with
+      | none => rfl
+      | some g => exact he g (List.mem_cons_self (l := rest.filterMap id))
     refine .visit hs hr hh ?_
-    rw [← he g List.mem_cons_self]
-    exact ih (fun a ha => he a (List.mem_cons_of_mem _ ha))
+    rw [← hsel]
+    apply ih
+    intro a ha
+    apply he a
+    cases g with
+    | none => exact ha
+    | some g => exact List.mem_cons_of_mem _ ha
 
 private theorem NativeLayerTrace.runBranch
     {step : LayerIteration (input := input) (D := D) (level := level) body guard status w target}
     {t : LayerTranscript D level}
-    {cfg final : AuxPDA.Cfg q Bool Bool State input} {gates : List (LayerGate D level)}
+    {cfg final : AuxPDA.Cfg q Bool Bool State input} {gates : List (LayerSlot D level)}
     {tally result : LayerScanTally} {indices : List ℕ}
     (h : NativeLayerTrace step t cfg gates tally indices final result) :
     (body.repeatWhile guard).runBranch (Loop.check cfg) indices = some (Loop.finish final) := by
@@ -7670,34 +7748,40 @@ private theorem NativeLayerTrace.runBranch
 private theorem NativeLayerTrace.scan
     {step : LayerIteration (input := input) (D := D) (level := level) body guard status w target}
     {t : LayerTranscript D level}
-    {cfg final : AuxPDA.Cfg q Bool Bool State input} {gates : List (LayerGate D level)}
+    {cfg final : AuxPDA.Cfg q Bool Bool State input} {gates : List (LayerSlot D level)}
     {tally result : LayerScanTally} {indices : List ℕ}
     (h : NativeLayerTrace step t cfg gates tally indices final result) :
-    t.scan w target gates tally = some result := by
+    t.scan w target (gates.filterMap id) tally = some result := by
   induction h with
   | done => rfl
-  | @visit cfg mid out g rest tally result before after hs hr hh tail ih =>
-    cases hchoice : t g <;>
-      simpa only [LayerTranscript.scan, scanWeights, hchoice, Option.map_none, Option.map_some,
-        recordLayerTree, Option.elim] using ih
+  | @visit cfg mid out slot rest tally result before after hs hr hh tail ih =>
+    cases slot with
+    | none => exact ih
+    | some g =>
+      change t.scan w target (g :: rest.filterMap id) tally = _
+      cases hchoice : t g <;>
+        simpa only [LayerTranscript.scan, scanWeights, hchoice, Option.map_none,
+          Option.map_some, LayerSlot.selection, recordLayerTree, Option.elim] using ih
 
 private theorem NativeLayerTrace.realizes
     {step : LayerIteration (input := input) (D := D) (level := level) body guard status w target}
     (t : LayerTranscript D level)
-    (cfg : AuxPDA.Cfg q Bool Bool State input) (gates : List (LayerGate D level))
+    (cfg : AuxPDA.Cfg q Bool Bool State input) (gates : List (LayerSlot D level))
     (tally : LayerScanTally) (h : step.ready cfg gates tally) :
     ∃ indices final result, NativeLayerTrace step t cfg gates tally indices final result := by
   induction gates generalizing cfg tally with
   | nil => exact ⟨[0], cfg, tally, .done h⟩
   | cons g rest ih =>
-    obtain ⟨before, mid, hr, hh, hm⟩ := step.complete cfg g rest tally h (t g)
+    obtain ⟨before, mid, hr, hh, hm⟩ :=
+      step.complete cfg g rest tally h (LayerSlot.selection t g)
     obtain ⟨after, final, result, ht⟩ := ih mid _ hm
     exact ⟨0 :: (before ++ after), final, result, .visit h hr hh ht⟩
 
 private theorem NativeLayerTrace.of_success
     {step : LayerIteration (input := input) (D := D) (level := level) body guard status w target}
-    (cfg : AuxPDA.Cfg q Bool Bool State input) (gates : List (LayerGate D level))
-    (tally : LayerScanTally) (hready : step.ready cfg gates tally) (hn : gates.Nodup)
+    (cfg : AuxPDA.Cfg q Bool Bool State input) (gates : List (LayerSlot D level))
+    (tally : LayerScanTally) (hready : step.ready cfg gates tally)
+    (hn : (gates.filterMap id).Nodup)
     {indices : List ℕ} {out : AuxPDA.Cfg q Bool Bool (Option State) input}
     (hr : (body.repeatWhile guard).runBranch (Loop.check cfg) indices = some out)
     (hh : out.Halted) (hf : out.tapes.workTapeSymbols status = some true) :
@@ -7718,20 +7802,30 @@ private theorem NativeLayerTrace.of_success
         he.2).mp ha
       rw [he'.2] at hf
       exact (he.1 hf).elim
-    · obtain ⟨t, final, result, ht, he⟩ := ih middle _ hs (List.nodup_cons.mp hn).2 ha
-      let t' := Function.update t g choice
-      have hg : t' g = choice := Function.update_self g choice t
-      have ht' : NativeLayerTrace step t' middle rest (recordLayerTree w target g tally choice)
-          after final result := ht.congr fun a ha => by
-        have hne : a ≠ g := fun he => (List.nodup_cons.mp hn).1 (he ▸ ha)
-        exact (Function.update_of_ne hne choice t).symm
-      rw [← hg] at ht'
-      exact ⟨t', final, result, .visit hready hb hm ht', he⟩
+    · cases g with
+      | none =>
+        obtain ⟨t, final, result, ht, he⟩ := ih middle tally hs hn ha
+        exact ⟨t, final, result, .visit hready hb hm ht, he⟩
+      | some g =>
+        change (g :: rest.filterMap id).Nodup at hn
+        obtain ⟨t, final, result, ht, he⟩ := ih middle _ hs (List.nodup_cons.mp hn).2 ha
+        let sel : Option (ProofTree D g.val) := choice
+        let t' := Function.update t g sel
+        have hg : LayerSlot.selection t' (some g) = choice := by
+          change t' g = sel
+          exact Function.update_self g sel t
+        have ht' :
+            NativeLayerTrace step t' middle rest (recordLayerTree w target tally (some g) choice)
+              after final result := ht.congr fun a ha => by
+          have hne : a ≠ g := fun he => (List.nodup_cons.mp hn).1 (he ▸ ha)
+          exact (Function.update_of_ne hne sel t).symm
+        rw [← hg] at ht'
+        exact ⟨t', final, result, .visit hready hb hm ht', he⟩
 
 private theorem NativeLayerTrace.indices_eq
     {step : LayerIteration (input := input) (D := D) (level := level) body guard status w target}
     {t : LayerTranscript D level}
-    {cfg final : AuxPDA.Cfg q Bool Bool State input} {gates : List (LayerGate D level)}
+    {cfg final : AuxPDA.Cfg q Bool Bool State input} {gates : List (LayerSlot D level)}
     {tally result : LayerScanTally} {indices : List ℕ}
     (h : NativeLayerTrace step t cfg gates tally indices final result)
     {other : List ℕ} {final' : AuxPDA.Cfg q Bool Bool State input} {result' : LayerScanTally}
@@ -7746,8 +7840,12 @@ private theorem NativeLayerTrace.indices_eq
   | @visit cfg mid final g rest tally result before after hready hr hh tail ih =>
     cases h' with
     | @visit _ mid' _ _ _ _ _ before' after' hready' hr' hh' tail' =>
-      have he := step.unique cfg g rest tally hready (t g) (hmin g) before before' mid mid'
-        hr hh tail.entry_ready hr' hh' tail'.entry_ready
+      have hs : LayerSlot.HasUniqueMinimum w g (LayerSlot.selection t g) := by
+        cases g with
+        | none => trivial
+        | some g => exact hmin g
+      have he := step.unique cfg g rest tally hready (LayerSlot.selection t g) hs
+        before before' mid mid' hr hh tail.entry_ready hr' hh' tail'.entry_ready
       subst before'
       have hmid := Option.some.inj (hr.symm.trans hr')
       subst mid'
@@ -7760,9 +7858,9 @@ private theorem LayerIteration.existsUnique_passing_trace
     (step : LayerIteration (input := input) (D := D) (level := level) body guard status w target)
     (readTally : (Fin q → ℤ → Option Bool) → LayerScanTally)
     (hread : ∀ cfg gates tally, step.ready cfg gates tally → readTally cfg.tapes.workTapes = tally)
-    (cfg : AuxPDA.Cfg q Bool Bool State input) (gates : List (LayerGate D level))
+    (cfg : AuxPDA.Cfg q Bool Bool State input) (gates : List (LayerSlot D level))
     (hcfg : step.ready cfg gates ⟨0, 0, none⟩)
-    (hn : gates.Nodup) (hall : ∀ g, g ∈ gates)
+    (hn : (gates.filterMap id).Nodup) (hall : ∀ g, g ∈ gates.filterMap id)
     (hisolated : ∀ g : LayerGate D level, D.Eval g.val →
       ∃! p : ProofTree D g.val, IsMinOn (ProofTree.weight w) Set.univ p) :
     let reference := LayerTranscript.minimum D level w
@@ -7798,7 +7896,7 @@ private theorem LayerIteration.existsUnique_passing_trace
     obtain ⟨t, final, tally, trace, rfl⟩ :=
       NativeLayerTrace.of_success cfg gates _ hcfg hn hr hh hf
     obtain ⟨hcount, hsum, htarget⟩ :=
-      (LayerTranscript.scan_eq_some_iff t w target gates hn hall tally).mp trace.scan
+      (LayerTranscript.scan_eq_some_iff t w target (gates.filterMap id) hn hall tally).mp trace.scan
     have hread' : readTally (Loop.finish final).tapes.workTapes = tally :=
       hread final [] tally trace.exit_ready
     rw [hread'] at hc hs
@@ -7810,7 +7908,8 @@ private theorem LayerIteration.existsUnique_passing_trace
   have hread' : readTally (Loop.finish final).tapes.workTapes = tally :=
     hread final [] tally trace.exit_ready
   obtain ⟨hcount, hsum, _⟩ :=
-    (LayerTranscript.scan_eq_some_iff reference w target gates hn hall tally).mp trace.scan
+    (LayerTranscript.scan_eq_some_iff reference w target (gates.filterMap id) hn hall tally).mp
+      trace.scan
   refine ⟨⟨indices, ⟨Loop.finish final, trace.runBranch, rfl, hf, ?_⟩, ?_⟩, ?_⟩
   · change (readTally (Loop.finish final).tapes.workTapes).count = _ ∧
       (readTally (Loop.finish final).tapes.workTapes).total = _
@@ -7836,7 +7935,7 @@ private theorem LayerIteration.bounds
     (hprefix : ∀ cfg g rest tally, step.ready cfg (g :: rest) tally → ∀ indices out,
       body.runBranch (Loop.enter body cfg) indices = some out →
       ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ))
-    (cfg : AuxPDA.Cfg q Bool Bool State input) (gates : List (LayerGate D level))
+    (cfg : AuxPDA.Cfg q Bool Bool State input) (gates : List (LayerSlot D level))
     (tally : LayerScanTally) (hcfg : step.ready cfg gates tally) :
     (body.repeatWhile guard).HaltsWithin (gates.length * (clock + 1) + 1) (Loop.check cfg) ∧
       ∀ path : (body.repeatWhile guard).toAuxPDA.RunPath input, path.head = Loop.check cfg →
