@@ -783,7 +783,7 @@ lemma hasMaximalPrefix_eraseEmptyMinors
   let b := standardMinorProductBasis D n m
   Submodule.span D
     (b '' {s : StandardMinorProductIndex n m |
-      HasMaximalPrefix r s.1})
+      HasMaximalPrefix r s.val})
 
 theorem standardMaximalPrefixSubmodule_eq_standardBasisPrefixSubmodule
     (D : Type*) [CommRing D] [Nontrivial D]
@@ -796,10 +796,10 @@ theorem standardMaximalPrefixSubmodule_eq_standardBasisPrefixSubmodule
     let s : StandardMinorProductIndex n m :=
       ⟨eraseEmptyMinors l, eraseEmptyMinors_standard hlStd,
         eraseEmptyMinors_hasNoEmptyMinors l⟩
-    have hsPrefix : HasMaximalPrefix r s.1 :=
+    have hsPrefix : HasMaximalPrefix r s.val :=
       hasMaximalPrefix_eraseEmptyMinors hn hlPrefix
     rw [← minorListPoly_eraseEmptyMinors (D := D) l]
-    change minorListPoly (D := D) s.1 ∈
+    change minorListPoly (D := D) s.val ∈
       standardBasisPrefixSubmodule D n m r
     rw [← standardMinorProductBasis_apply (D := D) s]
     apply Submodule.subset_span
@@ -808,7 +808,7 @@ theorem standardMaximalPrefixSubmodule_eq_standardBasisPrefixSubmodule
     rintro x ⟨s, hsPrefix, rfl⟩
     rw [standardMinorProductBasis_apply]
     exact standard_minorListPoly_mem_maximalPrefixSubmodule
-      s.1 s.2.1 hsPrefix
+      s.val s.property.1 hsPrefix
 
 /-- Append the corner factor to a standard-basis index. -/
 def cornerAppendIndex {n m : ℕ}
@@ -843,8 +843,8 @@ lemma corner_mul_standardMinorProductBasis
         (cornerAppendIndex s) := by
   rw [standardMinorProductBasis_apply,
     standardMinorProductBasis_apply]
-  change _ * minorListPoly (D := D) s.1 =
-    minorListPoly (D := D) (s.1 ++ [cornerMinorIndex n m])
+  change _ * minorListPoly (D := D) s.val =
+    minorListPoly (D := D) (s.val ++ [cornerMinorIndex n m])
   rw [minorListPoly_append]
   simp only [minorListPoly_cons, minorListPoly_nil, mul_one,
     cornerMinorIndex_poly]
@@ -902,7 +902,7 @@ theorem mem_maximalMinorIdealOver_pow_of_corner_mul_mem
     f ∈ maximalMinorIdealOver D (n + 1) (m + 1) hnm ^ r := by
   let b := standardMinorProductBasis D (n + 1) (m + 1)
   let Q : Set (StandardMinorProductIndex (n + 1) (m + 1)) :=
-    {s | HasMaximalPrefix r s.1}
+    {s | HasMaximalPrefix r s.val}
   have hzf := hf
   rw [← standardMaximalPrefixIdeal_eq_maximalMinorIdealOver_pow
     D hnm r] at hzf
@@ -927,8 +927,8 @@ theorem mem_maximalMinorIdealOver_pow_of_corner_mul_mem
       Finset.mem_map.mpr ⟨s, hs, rfl⟩
     have happ := hzsupport hsmap
     change HasMaximalPrefix r
-      (s.1 ++ [cornerMinorIndex n m]) at happ
-    exact (hasMaximalPrefix_append_corner_iff hn s.1).mp happ
+      (s.val ++ [cornerMinorIndex n m]) at happ
+    exact (hasMaximalPrefix_append_corner_iff hn s.val).mp happ
   have hfbasis : f ∈ standardBasisPrefixSubmodule
       D (n + 1) (m + 1) r := by
     change f ∈ Submodule.span D (b '' Q)

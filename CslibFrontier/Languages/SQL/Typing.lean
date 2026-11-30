@@ -47,7 +47,8 @@ context.
 
 * `Cslib.SQL.evalUnOp_ok_of_typeOf`, `Cslib.SQL.evalBinOp_ok_or_divisionByZero`: operator
   soundness.
-* `Cslib.SQL.Expr.eval_ok_or_divisionByZero`: type soundness of expressions.
+* `Cslib.SQL.Expr.eval_ok_or_divisionByZero`, `Cslib.SQL.Expr.eval_spec`: type soundness of
+  expressions, also as a postcondition that composes along evaluation.
 * `Cslib.SQL.Expr.eval_ne_typeMismatch`: a well-typed expression never raises a type error.
 * `Cslib.SQL.Expr.IsSafe.exists_eval_eq_ok`: a safe expression succeeds on conforming rows.
 * `Cslib.SQL.Expr.IsSafePredicate.exists_evalTruth_eq_ok`: a safe predicate never fails.
@@ -87,17 +88,14 @@ def BinOp.isDivision : BinOp → Bool
 theorem evalUnOp_ok_of_typeOf {op : UnOp} {τ τ' : SqlType} (h : op.typeOf τ = some τ')
     {d : Datum} (hd : d.HasType τ) : ∃ d', evalUnOp op d = .ok d' ∧ d'.HasType τ' := by
   match op, τ, h with
-  | .not, .bool, h =>
-    cases h
+  | .not, .bool, rfl =>
     obtain ⟨t, ht⟩ := Datum.exists_toTruth_eq_ok_iff.mpr hd
     exact ⟨t.not.toDatum, by simp [evalUnOp, ht], Truth.toDatum_hasType _⟩
-  | .neg, .int, h =>
-    cases h
+  | .neg, .int, rfl =>
     obtain ⟨x, hx⟩ := Datum.exists_asInt_eq_ok_iff.mpr hd
     refine ⟨x.map fun z => .int (negInt z), by simp [evalUnOp, hx], ?_⟩
     cases x <;> simp
-  | .isNull, _, h => cases h; exact ⟨_, rfl, rfl⟩
-  | .isNotNull, _, h => cases h; exact ⟨_, rfl, rfl⟩
+  | .isNull, _, rfl | .isNotNull, _, rfl => exact ⟨_, rfl, rfl⟩
 
 /-- A well-typed binary operator succeeds with a result of its type, unless it divides by zero,
 in which case the divisor is the integer `0`. -/
@@ -106,41 +104,32 @@ theorem evalBinOp_ok_or_divisionByZero {op : BinOp} {τ₁ τ₂ τ : SqlType}
     (∃ d, evalBinOp op a b = .ok d ∧ d.HasType τ) ∨
       (evalBinOp op a b = .error .divisionByZero ∧ op.isDivision ∧ b = some (.int 0)) := by
   match op, τ₁, τ₂, h with
-  | .arith op, .int, .int, h =>
-    cases h
-    obtain ⟨x, hx⟩ := Datum.exists_asInt_eq_ok_iff.mpr ha
-    obtain ⟨y, hy⟩ := Datum.exists_asInt_eq_ok_iff.mpr hb
-    rcases x with _ | x <;> rcases y with _ | y
+  | .arith op, .int, .int, rfl =>
+    obtain ⟨_ | x, hx⟩ := Datum.exists_asInt_eq_ok_iff.mpr ha <;>
+      obtain ⟨_ | y, hy⟩ := Datum.exists_asInt_eq_ok_iff.mpr hb
     case some.some =>
       rcases hz : op.eval x y with e | z
       · obtain ⟨rfl, hd, rfl⟩ := ArithOp.eval_eq_error hz
         exact .inr ⟨by simp [evalBinOp, hx, hy, hz], hd, Datum.asInt_eq_ok_some_iff.mp hy⟩
       · exact .inl ⟨some (.int z), by simp [evalBinOp, hx, hy, hz], rfl⟩
-    all_goals exact .inl ⟨none, by simp [evalBinOp, hx, hy, pure, Except.pure], trivial⟩
+    all_goals exact .inl ⟨none, by simp [evalBinOp, hx, hy], trivial⟩
   | .cmp op, τ₁, τ₂, h =>
-    simp only [BinOp.typeOf, Option.ite_none_right_eq_some, Option.some.injEq] at h
-    obtain ⟨rfl, rfl⟩ := h
+    obtain ⟨rfl, rfl⟩ : τ₁ = τ₂ ∧ SqlType.bool = τ := by simpa [BinOp.typeOf] using h
     obtain ⟨t, ht⟩ := CmpOp.exists_eval_eq_ok (op := op) ha hb
     exact .inl ⟨t.toDatum, by simp [evalBinOp, ht], Truth.toDatum_hasType _⟩
-  | .and, .bool, .bool, h =>
-    cases h
+  | .and, .bool, .bool, rfl =>
     obtain ⟨s, hs⟩ := Datum.exists_toTruth_eq_ok_iff.mpr ha
     obtain ⟨t, ht⟩ := Datum.exists_toTruth_eq_ok_iff.mpr hb
     exact .inl ⟨(s ⊓ t).toDatum, by simp [evalBinOp, hs, ht], Truth.toDatum_hasType _⟩
-  | .or, .bool, .bool, h =>
-    cases h
+  | .or, .bool, .bool, rfl =>
     obtain ⟨s, hs⟩ := Datum.exists_toTruth_eq_ok_iff.mpr ha
     obtain ⟨t, ht⟩ := Datum.exists_toTruth_eq_ok_iff.mpr hb
     exact .inl ⟨(s ⊔ t).toDatum, by simp [evalBinOp, hs, ht], Truth.toDatum_hasType _⟩
-  | .concat, .text, .text, h =>
-    cases h
-    obtain ⟨x, hx⟩ := Datum.exists_asText_eq_ok_iff.mpr ha
-    obtain ⟨y, hy⟩ := Datum.exists_asText_eq_ok_iff.mpr hb
-    rcases x with _ | x <;> rcases y with _ | y
-    case some.some =>
-      refine .inl ⟨some (.text (concatText x y)), ?_, rfl⟩
-      simp [evalBinOp, hx, hy, pure, Except.pure]
-    all_goals exact .inl ⟨none, by simp [evalBinOp, hx, hy, pure, Except.pure], trivial⟩
+  | .concat, .text, .text, rfl =>
+    obtain ⟨_ | x, hx⟩ := Datum.exists_asText_eq_ok_iff.mpr ha <;>
+      obtain ⟨_ | y, hy⟩ := Datum.exists_asText_eq_ok_iff.mpr hb
+    case some.some => exact .inl ⟨some (.text (concatText x y)), by simp [evalBinOp, hx, hy], rfl⟩
+    all_goals exact .inl ⟨none, by simp [evalBinOp, hx, hy], trivial⟩
 
 namespace Expr
 
@@ -195,97 +184,85 @@ instance (Γ : Fin n → SqlType) (e : Expr n) : Decidable (e.IsSafePredicate Γ
 
 private theorem eval_ne_ok_zero_of_isNonzeroIntLit {e : Expr n} (he : e.isNonzeroIntLit)
     (r : Row n) : e.eval r ≠ .ok (some (.int 0)) := by
-  match e, he with
-  | lit (.int z), he =>
-    simp only [isNonzeroIntLit, bne_iff_ne, ne_eq] at he
-    simpa using he
+  match e, he with | lit (.int _), he => simpa [isNonzeroIntLit] using he
+
+/-- Type soundness as a postcondition: on a row conforming to `Γ`, an expression of type `τ`
+returns `NULL` or a value of type `τ`, or divides by zero, which requires a division that is not
+`divSafe`. -/
+theorem eval_spec {Γ : Fin n → SqlType} {r : Row n} (hr : r.Conforms Γ) {e : Expr n}
+    {τ : SqlType} (he : e.typeOf Γ = some τ) :
+    (e.eval r).Spec (·.HasType τ) fun err => err = .divisionByZero ∧ e.divSafe = false := by
+  induction e generalizing τ with
+  | lit v => cases he; rfl
+  | null σ => cases he; trivial
+  | col i => cases he; exact hr i
+  | unary op e ih =>
+    obtain ⟨τ₀, h₀, hop⟩ := Option.bind_eq_some_iff.mp he
+    refine ((ih h₀).imp_error fun hs => by simp [divSafe, hs]).bind
+      fun d _ hd => ?_
+    obtain ⟨d', hd', hd'τ⟩ := evalUnOp_ok_of_typeOf hop hd
+    simpa [hd'] using hd'τ
+  | binary op e₁ e₂ ih₁ ih₂ =>
+    obtain ⟨τ₁, h₁, τ₂, h₂, hop⟩ : ∃ τ₁, e₁.typeOf Γ = some τ₁ ∧
+        ∃ τ₂, e₂.typeOf Γ = some τ₂ ∧ op.typeOf τ₁ τ₂ = some τ := by
+      simpa only [typeOf, Option.bind_eq_bind, Option.bind_eq_some_iff] using he
+    refine ((ih₁ h₁).imp_error fun hs => by simp [divSafe, hs]).bind fun a _ ha =>
+      ((ih₂ h₂).imp_error fun hs => by simp [divSafe, hs]).bind fun b hb hbτ => ?_
+    rcases evalBinOp_ok_or_divisionByZero hop ha hbτ with ⟨d, hd, hdτ⟩ | ⟨hd, hdiv, rfl⟩
+    · simpa [hd] using hdτ
+    · have hlit : e₂.isNonzeroIntLit = false := Bool.eq_false_iff.mpr fun h =>
+        eval_ne_ok_zero_of_isNonzeroIntLit h r hb
+      simp [hd, divSafe, hdiv, hlit]
+  | inList e vs ih =>
+    obtain ⟨τ₀, h₀, hvs⟩ := Option.bind_eq_some_iff.mp he
+    split_ifs at hvs with hall
+    cases hvs
+    refine ((ih h₀).imp_error fun hs => by simp [divSafe, hs]).bind
+      fun d _ hd => ?_
+    obtain ⟨t, ht⟩ := Datum.exists_inList_eq_ok hd (by simpa using hall)
+    simp [ht]
+  | caseWhen c a b ihc iha ihb =>
+    obtain ⟨τ₀, ha, hcb⟩ := Option.bind_eq_some_iff.mp he
+    split_ifs at hcb with hcond
+    cases hcb
+    refine ((ihc hcond.1).imp_error fun hs => by simp [divSafe, hs]).bind
+      fun d _ hd => ?_
+    obtain ⟨t, ht⟩ := Datum.exists_toTruth_eq_ok_iff.mpr hd
+    rw [ht, Except.ok_bind]
+    split
+    · exact (iha ha).imp_error fun hs => by simp [divSafe, hs]
+    · exact (ihb hcond.2).imp_error fun hs => by simp [divSafe, hs]
 
 /-- Type soundness: on a row conforming to `Γ`, an expression of type `τ` returns `NULL` or a
 value of type `τ`, or divides by zero, which requires a division that is not `divSafe`. -/
 theorem eval_ok_or_divisionByZero {Γ : Fin n → SqlType} {r : Row n} (hr : r.Conforms Γ)
     {e : Expr n} {τ : SqlType} (he : e.typeOf Γ = some τ) :
     (∃ d, e.eval r = .ok d ∧ d.HasType τ) ∨
-      (e.eval r = .error .divisionByZero ∧ e.divSafe = false) := by
-  induction e generalizing τ with
-  | lit v => cases he; exact .inl ⟨_, rfl, rfl⟩
-  | null σ => cases he; exact .inl ⟨_, rfl, trivial⟩
-  | col i => cases he; exact .inl ⟨_, rfl, hr i⟩
-  | unary op e ih =>
-    obtain ⟨τ₀, h₀, hop⟩ := Option.bind_eq_some_iff.mp he
-    rcases ih h₀ with ⟨d, hd, hdτ⟩ | ⟨hd, hs⟩
-    · obtain ⟨d', hd', hd'τ⟩ := evalUnOp_ok_of_typeOf hop hdτ
-      exact .inl ⟨d', by simp [eval_unary, hd, hd'], hd'τ⟩
-    · exact .inr ⟨by simp [eval_unary, hd], by simp [divSafe, hs]⟩
-  | binary op e₁ e₂ ih₁ ih₂ =>
-    obtain ⟨τ₁, h₁, he⟩ := Option.bind_eq_some_iff.mp he
-    obtain ⟨τ₂, h₂, hop⟩ := Option.bind_eq_some_iff.mp he
-    rcases ih₁ h₁ with ⟨a, ha, haτ⟩ | ⟨ha, hs⟩
-    · rcases ih₂ h₂ with ⟨b, hb, hbτ⟩ | ⟨hb, hs⟩
-      · rcases evalBinOp_ok_or_divisionByZero hop haτ hbτ with ⟨d, hd, hdτ⟩ | ⟨hd, hdiv, rfl⟩
-        · exact .inl ⟨d, by simp [eval_binary, ha, hb, hd], hdτ⟩
-        · refine .inr ⟨by simp [eval_binary, ha, hb, hd], ?_⟩
-          have hlit : e₂.isNonzeroIntLit = false := by
-            by_contra hlit
-            exact eval_ne_ok_zero_of_isNonzeroIntLit (Bool.eq_true_of_not_eq_false hlit) r hb
-          simp [divSafe, hdiv, hlit]
-      · exact .inr ⟨by simp [eval_binary, ha, hb], by simp [divSafe, hs]⟩
-    · exact .inr ⟨by simp [eval_binary, ha], by simp [divSafe, hs]⟩
-  | inList e vs ih =>
-    obtain ⟨τ₀, h₀, hvs⟩ := Option.bind_eq_some_iff.mp he
-    split_ifs at hvs with hall
-    cases hvs
-    rcases ih h₀ with ⟨d, hd, hdτ⟩ | ⟨hd, hs⟩
-    · have hall : ∀ v ∈ vs, v.HasType τ₀ := by simpa using hall
-      obtain ⟨t, ht⟩ := Datum.exists_inList_eq_ok hdτ hall
-      exact .inl ⟨_, by simp [eval_inList, hd, ht], Truth.toDatum_hasType t⟩
-    · exact .inr ⟨by simp [eval_inList, hd], by simp [divSafe, hs]⟩
-  | caseWhen c a b ihc iha ihb =>
-    obtain ⟨τ₀, ha, hcb⟩ := Option.bind_eq_some_iff.mp he
-    split_ifs at hcb with hcond
-    cases hcb
-    obtain ⟨hc, hb⟩ := hcond
-    rcases ihc hc with ⟨d, hd, hdτ⟩ | ⟨hd, hs⟩
-    · obtain ⟨t, ht⟩ := Datum.exists_toTruth_eq_ok_iff.mpr hdτ
-      have hct : c.evalTruth r = .ok t := by simp [evalTruth, hd, ht]
-      by_cases htt : t = .true
-      · rw [eval_caseWhen_of_true r (htt ▸ hct)]
-        rcases iha ha with h | ⟨hd', hs⟩
-        · exact .inl h
-        · exact .inr ⟨hd', by simp [divSafe, hs]⟩
-      · rw [eval_caseWhen_of_ne_true r hct htt]
-        rcases ihb hb with h | ⟨hd', hs⟩
-        · exact .inl h
-        · exact .inr ⟨hd', by simp [divSafe, hs]⟩
-    · exact .inr ⟨by simp [eval_caseWhen, hd], by simp [divSafe, hs]⟩
+      (e.eval r = .error .divisionByZero ∧ e.divSafe = false) :=
+  (eval_spec hr he).eq_ok_or_eq_error
 
 /-- A well-typed expression never raises a type error on a conforming row. -/
 theorem eval_ne_typeMismatch {Γ : Fin n → SqlType} {r : Row n} (hr : r.Conforms Γ)
-    {e : Expr n} {τ : SqlType} (he : e.typeOf Γ = some τ) : e.eval r ≠ .error .typeMismatch := by
-  rcases eval_ok_or_divisionByZero hr he with ⟨d, hd, -⟩ | ⟨hd, -⟩ <;> simp [hd]
+    {e : Expr n} {τ : SqlType} (he : e.typeOf Γ = some τ) : e.eval r ≠ .error .typeMismatch :=
+  (eval_spec hr he).ne_error (by simp)
 
 /-- The result of a well-typed expression on a conforming row has the expression's type. -/
 theorem hasType_of_eval_eq_ok {Γ : Fin n → SqlType} {r : Row n} (hr : r.Conforms Γ)
     {e : Expr n} {τ : SqlType} (he : e.typeOf Γ = some τ) {d : Datum} (h : e.eval r = .ok d) :
-    d.HasType τ := by
-  rcases eval_ok_or_divisionByZero hr he with ⟨d', hd', hd'τ⟩ | ⟨hd', -⟩
-  · rw [h, Except.ok.injEq] at hd'
-    exact hd' ▸ hd'τ
-  · simp [h] at hd'
+    d.HasType τ :=
+  (eval_spec hr he).of_eq_ok h
 
 /-- A well-typed `divSafe` expression succeeds on a conforming row, with a result of its type. -/
 theorem exists_eval_eq_ok_of_divSafe {Γ : Fin n → SqlType} {r : Row n} (hr : r.Conforms Γ)
     {e : Expr n} {τ : SqlType} (he : e.typeOf Γ = some τ) (hs : e.divSafe) :
-    ∃ d, e.eval r = .ok d ∧ d.HasType τ := by
-  rcases eval_ok_or_divisionByZero hr he with h | ⟨-, h⟩
-  · exact h
-  · simp [hs] at h
+    ∃ d, e.eval r = .ok d ∧ d.HasType τ :=
+  (eval_spec hr he).exists_eq_ok (by simp [hs])
 
 /-- A safe expression succeeds on every conforming row. -/
 theorem IsSafe.exists_eval_eq_ok {Γ : Fin n → SqlType} {e : Expr n} (hs : e.IsSafe Γ)
     {r : Row n} (hr : r.Conforms Γ) : ∃ d, e.eval r = .ok d := by
   obtain ⟨τ, hτ⟩ := Option.isSome_iff_exists.mp hs.1
-  obtain ⟨d, hd, -⟩ := exists_eval_eq_ok_of_divSafe hr hτ hs.2
-  exact ⟨d, hd⟩
+  exact (exists_eval_eq_ok_of_divSafe hr hτ hs.2).imp fun _ => And.left
 
 theorem IsSafePredicate.isSafe {Γ : Fin n → SqlType} {e : Expr n} (h : e.IsSafePredicate Γ) :
     e.IsSafe Γ :=
@@ -312,32 +289,20 @@ theorem typeOf_subst {σ : Fin n → Expr m} {Γ : Fin n → SqlType} {Δ : Fin 
 
 @[simp] theorem divSafe_rename (ρ : Fin n → Fin m) (e : Expr n) :
     (e.rename ρ).divSafe = e.divSafe := by
-  have hlit : ∀ e : Expr n, (e.rename ρ).isNonzeroIntLit = e.isNonzeroIntLit := by
-    intro e
-    cases e with
-    | lit v => cases v <;> rfl
-    | _ => rfl
+  have hlit (e : Expr n) : (e.rename ρ).isNonzeroIntLit = e.isNonzeroIntLit := by
+    cases e with | lit v => cases v <;> rfl | _ => rfl
   induction e <;> simp_all [rename, divSafe]
 
 /-- Substituting `divSafe` expressions into a `divSafe` expression keeps it `divSafe`. -/
 theorem divSafe_subst {σ : Fin n → Expr m} (hσ : ∀ i, (σ i).divSafe) {e : Expr n}
     (he : e.divSafe) : (e.subst σ).divSafe := by
-  have hlit : ∀ e : Expr n, e.isNonzeroIntLit → (e.subst σ).isNonzeroIntLit := by
-    intro e h
-    match e, h with
-    | lit (.int _), h => exact h
+  have hlit {e : Expr n} (h : e.isNonzeroIntLit) : (e.subst σ).isNonzeroIntLit :=
+    match e, h with | lit (.int _), h => h
   induction e with
-  | lit | null | col => simp_all [subst, divSafe]
-  | unary op e ih => simp_all [subst, divSafe]
   | binary op e₁ e₂ ih₁ ih₂ =>
-    simp only [divSafe, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_eq_eq_not,
-      Bool.not_true] at he
-    obtain ⟨⟨hdiv, h₁⟩, h₂⟩ := he
-    simp only [subst, divSafe, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_eq_eq_not,
-      Bool.not_true, ih₁ h₁, ih₂ h₂, and_true]
-    exact hdiv.imp_right (hlit e₂)
-  | inList e vs ih => simp_all [subst, divSafe]
-  | caseWhen c a b ihc iha ihb => simp_all [subst, divSafe]
+    simp only [divSafe, subst, Bool.and_eq_true, Bool.or_eq_true] at he ⊢
+    exact ⟨⟨he.1.1.imp_right hlit, ih₁ he.1.2⟩, ih₂ he.2⟩
+  | _ => simp_all [subst, divSafe]
 
 theorem IsSafe.rename {Γ : Fin m → SqlType} {e : Expr n} (ρ : Fin n → Fin m)
     (h : e.IsSafe (Γ ∘ ρ)) : (e.rename ρ).IsSafe Γ := by

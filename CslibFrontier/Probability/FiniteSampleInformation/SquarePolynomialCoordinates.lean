@@ -93,12 +93,12 @@ abbrev Free (star : σ) := {i : σ // i ≠ star}
 @[expose] def optionFreeEquiv (star : σ) : Option (Free star) ≃ σ where
   toFun
     | none => star
-    | some i => i.1
+    | some i => i.val
   invFun i := if h : i = star then none else some ⟨i, h⟩
   left_inv o := by
     cases o with
     | none => simp
-    | some i => simp [i.2]
+    | some i => simp [i.property]
   right_inv i := by
     by_cases h : i = star
     · subst i
@@ -145,7 +145,7 @@ lemma toNested_sum_X (star : σ) :
       · rw [freeSum, map_sum]
         apply Finset.sum_congr rfl
         intro i hi
-        exact toNested_X_ne (R := R) star i.1 i.2
+        exact toNested_X_ne (R := R) star i.val i.property
 
 /-- The distinguished coordinate determined by the total-mass-one equation. -/
 def simplexRoot (star : σ) : MvPolynomial (Free star) R :=

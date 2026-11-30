@@ -7,8 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
-public import CslibFrontier.Foundations.Data.BitString.List.Binary
-public import CslibFrontier.Init
+public import CslibFrontier.Crypto.Primitives.ByteString
 import Mathlib.Data.List.Basic
 import Mathlib.Data.Nat.Size
 
@@ -20,12 +19,13 @@ Figures 2--9 and Table 1. An address consists of a 32-bit layer address, a 96-bi
 a 32-bit type, and three 32-bit type-dependent words. `Address.setTypeAndClear` implements the
 standard's requirement that changing the type clears the final 12 bytes.
 
-`Address.toBits` is the canonical 32-byte, big-endian encoding used by the SHAKE parameter sets.
-The SHA2 parameter sets instead use the 22-byte compressed address `Address.toCompressedBits`
-from FIPS 205, Section 11.2, Figure 18 and Table 3. Compression retains only one byte of the layer,
-eight bytes of the tree, and one byte of the type. `Address.FitsCompressed` records the bounds
-under which that projection is injective; the unrestricted compressed encoding is deliberately
-not claimed to be injective.
+`Address.toBits` is the canonical 32-byte, big-endian encoding used by the SHAKE parameter sets,
+and `Address.toBytes` gives its typed byte view. The SHA2 parameter sets instead use the 22-byte
+compressed address `Address.toCompressedBits` from FIPS 205, Section 11.2, Figure 18 and Table 3;
+`Address.toCompressedBytes` gives its typed byte view. Compression retains only one byte of the
+layer, eight bytes of the tree, and one byte of the type. `Address.FitsCompressed` records the
+bounds under which that projection is injective; the unrestricted compressed encoding is
+deliberately not claimed to be injective.
 
 This is only the address-domain layer. It does not define the FIPS 205 hash instantiations,
 WOTS+, XMSS, FORS, the hypertree, signing or verification, or any security reduction.
@@ -36,14 +36,19 @@ WOTS+, XMSS, FORS, the hypertree, signing or verification, or any security reduc
 * `Cslib.Crypto.SLHDSA.Address`: the eight-word canonical address.
 * `Cslib.Crypto.SLHDSA.Address.setTypeAndClear`: change the type and clear the final three words.
 * `Cslib.Crypto.SLHDSA.Address.toBits`: the canonical 256-bit big-endian encoding.
+* `Cslib.Crypto.SLHDSA.Address.toBytes`: the canonical typed 32-byte encoding.
 * `Cslib.Crypto.SLHDSA.Address.toCompressedBits`: the 176-bit SHA2 address encoding.
+* `Cslib.Crypto.SLHDSA.Address.toCompressedBytes`: the typed 22-byte SHA2 address encoding.
 * `Cslib.Crypto.SLHDSA.Address.WellFormed`: the type-specific padding and fixed-field conditions.
 
 ## Main results
 
 * `Cslib.Crypto.SLHDSA.Address.toBits_injective`: canonical serialization is injective.
+* `Cslib.Crypto.SLHDSA.Address.toBytes_injective`: canonical byte serialization is injective.
 * `Cslib.Crypto.SLHDSA.Address.toCompressedBits_injective_of_fits`: compressed serialization is
   injective when its retained layer and tree fields do not overflow.
+* `Cslib.Crypto.SLHDSA.Address.toCompressedBytes_injective_of_fits`: the same contract for typed
+  bytes.
 * `Cslib.Crypto.SLHDSA.Address.setTypeAndClear_payload`: changing type clears all 96 payload bits.
 * `Cslib.Crypto.SLHDSA.Address.wellFormed_*`: each typed constructor satisfies its FIPS layout.
 
@@ -57,15 +62,13 @@ WOTS+, XMSS, FORS, the hypertree, signing or verification, or any security reduc
 
 namespace Cslib.Crypto.SLHDSA
 
-open Cslib.BitString
+open Cslib.BitString Cslib.Crypto
 
 private theorem binaryWord_pad {small large value : ℕ} (hwidth : small ≤ large)
     (hvalue : value < 2 ^ small) :
     binaryWord large value =
       List.replicate (large - small) false ++ binaryWord small value := by
-  have hbits : value.bits.length ≤ small := by
-    rw [Nat.size_eq_bits_len]
-    exact Nat.size_le.2 hvalue
+  have hbits : value.bits.length ≤ small := Nat.size_eq_bits_len value ▸ Nat.size_le.2 hvalue
   simp only [binaryWord, ← List.append_assoc, ← List.replicate_add]
   congr 2
   omega
@@ -195,21 +198,17 @@ def toBits (a : Address) : List Bool :=
 @[simp] theorem length_toBits (a : Address) : a.toBits.length = 256 := by
   simp [toBits, typeBits]
 
-private theorem addressWordBits_injective : Function.Injective addressWordBits := by
-  intro x y h
-  apply Fin.ext
-  simpa using congrArg binaryValue h
+/-- The canonical address as exactly 32 big-endian bytes. -/
+def toBytes (a : Address) : FixedBytes 32 := bitsToFixedBytesBE 32 a.toBits
 
-private theorem treeAddressBits_injective : Function.Injective treeAddressBits := by
-  intro x y h
-  apply Fin.ext
-  simpa using congrArg binaryValue h
+private theorem addressWordBits_injective : Function.Injective addressWordBits :=
+  fun _ _ h => Fin.ext (by simpa using congrArg binaryValue h)
 
-private theorem typeBits_injective : Function.Injective typeBits := by
-  intro x y h
-  apply AddressType.toNat_injective
-  have hword := addressWordBits_injective h
-  exact congrArg Fin.val hword
+private theorem treeAddressBits_injective : Function.Injective treeAddressBits :=
+  fun _ _ h => Fin.ext (by simpa using congrArg binaryValue h)
+
+private theorem typeBits_injective : Function.Injective typeBits :=
+  fun _ _ h => AddressType.toNat_injective (congrArg Fin.val (addressWordBits_injective h))
 
 /-- The canonical 32-byte address encoding is injective. -/
 theorem toBits_injective : Function.Injective toBits := by
@@ -224,6 +223,12 @@ theorem toBits_injective : Function.Injective toBits := by
     (typeBits_injective htype) (addressWordBits_injective h5)
     (addressWordBits_injective h6) (addressWordBits_injective h7)
 
+/-- The canonical 32-byte encoding is injective for arbitrary addresses. -/
+theorem toBytes_injective : Function.Injective toBytes := fun a b h => toBits_injective <| by
+  rw [← bytesToBitsBE_bitsToFixedBytesBE 32 a.toBits (by simp),
+    ← bytesToBitsBE_bitsToFixedBytesBE 32 b.toBits (by simp)]
+  exact congrArg (fun bytes : FixedBytes 32 => bytesToBitsBE bytes.toList) h
+
 /-- The 22-byte compressed address used by the FIPS 205 SHA2 parameter sets.
 
 This is `ADRS[3] || ADRS[8:16] || ADRS[19] || ADRS[20:32]`: the low byte of the layer,
@@ -237,6 +242,10 @@ def toCompressedBits (a : Address) : List Bool :=
 /-- A SHA2 compressed address encoding is exactly 22 bytes. -/
 @[simp] theorem length_toCompressedBits (a : Address) : a.toCompressedBits.length = 176 := by
   simp [toCompressedBits]
+
+/-- The compressed SHA2 address as exactly 22 big-endian bytes. -/
+def toCompressedBytes (a : Address) : FixedBytes 22 :=
+  bitsToFixedBytesBE 22 a.toCompressedBits
 
 /-- If a layer address fits in the retained byte, reading that byte recovers it. -/
 theorem binaryValue_drop24_addressWordBits_of_lt {x : AddressWord} (h : x.val < 2 ^ 8) :
@@ -276,23 +285,22 @@ theorem toCompressedBits_injective_of_fits {a b : Address}
   obtain ⟨h, h5⟩ := List.append_inj' h (by simp)
   obtain ⟨h, htype⟩ := List.append_inj' h (by simp)
   obtain ⟨hlayer, htree⟩ := List.append_inj' h (by simp)
-  have hlayer' : a.layerAddress.val = b.layerAddress.val := by
-    have hvalue := congrArg binaryValue hlayer
-    rw [binaryValue_drop24_addressWordBits_of_lt ha.1,
-      binaryValue_drop24_addressWordBits_of_lt hb.1] at hvalue
-    exact hvalue
-  have htree' : a.treeAddress.val = b.treeAddress.val := by
-    have hvalue := congrArg binaryValue htree
-    rw [binaryValue_drop32_treeAddressBits_of_lt ha.2,
-      binaryValue_drop32_treeAddressBits_of_lt hb.2] at hvalue
-    exact hvalue
-  have htype' : a.addressType = b.addressType := by
-    apply AddressType.toNat_injective
-    have hvalue := congrArg binaryValue htype
-    rw [binaryValue_drop24_typeBits, binaryValue_drop24_typeBits] at hvalue
-    exact hvalue
-  exact ext (Fin.ext hlayer') (Fin.ext htree') htype' (addressWordBits_injective h5)
-    (addressWordBits_injective h6) (addressWordBits_injective h7)
+  refine ext (Fin.ext ?_) (Fin.ext ?_) (AddressType.toNat_injective ?_)
+    (addressWordBits_injective h5) (addressWordBits_injective h6) (addressWordBits_injective h7)
+  · simpa [binaryValue_drop24_addressWordBits_of_lt ha.1,
+      binaryValue_drop24_addressWordBits_of_lt hb.1] using congrArg binaryValue hlayer
+  · simpa [binaryValue_drop32_treeAddressBits_of_lt ha.2,
+      binaryValue_drop32_treeAddressBits_of_lt hb.2] using congrArg binaryValue htree
+  · simpa [binaryValue_drop24_typeBits] using congrArg binaryValue htype
+
+/-- The compressed 22-byte encoding is injective when neither shortened field overflows. -/
+theorem toCompressedBytes_injective_of_fits {a b : Address}
+    (ha : a.FitsCompressed) (hb : b.FitsCompressed)
+    (h : a.toCompressedBytes = b.toCompressedBytes) : a = b :=
+  toCompressedBits_injective_of_fits ha hb <| by
+    rw [← bytesToBitsBE_bitsToFixedBytesBE 22 a.toCompressedBits (by simp),
+      ← bytesToBitsBE_bitsToFixedBytesBE 22 b.toCompressedBits (by simp)]
+    exact congrArg (fun bytes : FixedBytes 22 => bytesToBitsBE bytes.toList) h
 
 /-- Set the layer address, preserving every other word. -/
 def setLayerAddress (a : Address) (layer : AddressWord) : Address :=

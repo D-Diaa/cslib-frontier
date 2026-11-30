@@ -140,8 +140,7 @@ theorem collision_moments {U : Matrix α β ℝ} (hU : IsJoint U) :
         expect U (fun c => if a.1 = b.1 ∧ a.2 = c.2 then 1 else 0) =
           (if a.1 = b.1 then colMarginal U a.2 else 0) := by
       by_cases hab : a.1 = b.1 <;>
-        simp only [hab, true_and, ite_true, false_and, ite_false, expect_snd]
-      all_goals simp [expect]
+        simp only [hab, true_and, ite_true, false_and, ite_false, expect_snd, expect_const hU]
     simp only [h]
     have h' (a : α × β) :
         expect U (fun b => if a.1 = b.1 then colMarginal U a.2 else 0) =
@@ -158,8 +157,7 @@ theorem collision_moments {U : Matrix α β ℝ} (hU : IsJoint U) :
         expect U (fun d => if a.1 = b.1 ∧ c.2 = d.2 then 1 else 0) =
           (if a.1 = b.1 then colMarginal U c.2 else 0) := by
       by_cases hab : a.1 = b.1 <;>
-        simp only [hab, true_and, ite_true, false_and, ite_false, expect_snd]
-      all_goals simp [expect]
+        simp only [hab, true_and, ite_true, false_and, ite_false, expect_snd, expect_const hU]
     simp only [expectFour, h]
     have h' (a b : α × β) :
         expect U (fun c => if a.1 = b.1 then colMarginal U c.2 else 0) =

@@ -94,7 +94,7 @@ lemma sum_reconstruct
       simp
     _ = SquarePolynomial.reconstruct star x star +
         ∑ i : SquarePolynomial.Free star,
-          SquarePolynomial.reconstruct star x i.1 := by
+          SquarePolynomial.reconstruct star x i.val := by
       rw [Fintype.sum_option]
       rfl
     _ = (1 - ∑ i, x i) + ∑ i, x i := by
@@ -102,7 +102,7 @@ lemma sum_reconstruct
       · simp [SquarePolynomial.reconstruct]
       · apply Finset.sum_congr rfl
         intro i hi
-        simp [SquarePolynomial.reconstruct, i.2]
+        simp [SquarePolynomial.reconstruct, i.property]
     _ = 1 := by ring
 
 /-- If `n > m ≥ 2`, an admissible rectangular polynomial is a multiple of

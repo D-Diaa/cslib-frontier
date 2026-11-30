@@ -453,7 +453,7 @@ lemma Equiv.Perm.exists_first_moved_up {p : ℕ}
     ∃ i : Fin p, (∀ j, j < i → u j = j) ∧ i < u i := by
   let moved : Finset (Fin p) := Finset.univ.filter fun i ↦ u i ≠ i
   have hmoved : moved.Nonempty := by
-    rw [Finset.nonempty_iff_ne_empty]
+    rw [← Finset.ne_empty_iff_nonempty]
     intro hempty
     apply hu
     apply Equiv.ext
@@ -487,7 +487,7 @@ lemma OrderEmbedding.Fin.exists_first_ne_castLE_up {p n : ℕ} (hpn : p ≤ n)
   let moved : Finset (Fin p) := Finset.univ.filter fun i ↦
     q i ≠ Fin.castLEOrderEmb hpn i
   have hmoved : moved.Nonempty := by
-    rw [Finset.nonempty_iff_ne_empty]
+    rw [← Finset.ne_empty_iff_nonempty]
     intro hempty
     apply hq
     apply RelEmbedding.ext
@@ -1445,7 +1445,7 @@ theorem standardDiagonalCode_injective_on_standard {n m : ℕ}
 the product of the auxiliary matrices `Y Z`. -/
 @[expose] def standardYZHom (D : Type*) [CommSemiring D] (n m : ℕ) :
     GenericPoly D n m →ₐ[D] StandardAuxPoly D n m :=
-  MvPolynomial.bind₁ fun ij ↦ auxYZEntry (D := D) ij.1 ij.2
+  MvPolynomial.aeval fun ij ↦ auxYZEntry (D := D) ij.1 ij.2
 
 @[simp] lemma standardYZHom_X {D : Type*} [CommSemiring D] {n m : ℕ}
     (i : Fin n) (j : Fin m) :
@@ -1978,8 +1978,7 @@ lemma monic_family_linearIndependent_of_degree_injective
           exact (hknot hks).elim
       _ = g k := by rw [(hp k).coeff_degree, mul_one]
   rw [MvPolynomial.coeff_sum] at hcoeff
-  simp only [MvPolynomial.coeff_smul, smul_eq_mul,
-    AddMonoidAlgebra.coeff_zero] at hcoeff
+  change (∑ j ∈ s, g j * (p j).coeff (m.degree (p k))) = 0 at hcoeff
   rw [hsum] at hcoeff
   exact hgk hcoeff
 
@@ -2062,20 +2061,20 @@ theorem standardYZHom_standardMinorProducts_linearIndependent
     {D : Type*} [CommRing D] [Nontrivial D] {n m : ℕ} :
     LinearIndependent D
       (fun s : StandardMinorProductIndex n m ↦
-        standardYZHom D n m (minorListPoly (D := D) s.1)) := by
+        standardYZHom D n m (minorListPoly (D := D) s.val)) := by
   apply monic_family_linearIndependent_of_degree_injective
     (m := (MonomialOrder.lex : MonomialOrder (StandardAuxVar n m)))
   · intro s
     exact (standardYZHom_minorListPoly_degree_code_monic
-      (D := D) s.1 s.2.2).2
+      (D := D) s.val s.property.2).2
   · intro s t hdegree
     have hs := standardYZHom_minorListPoly_degree_code_monic
-      (D := D) s.1 s.2.2
+      (D := D) s.val s.property.2
     have ht := standardYZHom_minorListPoly_degree_code_monic
-      (D := D) t.1 t.2.2
+      (D := D) t.val t.property.2
     apply Subtype.ext
     apply standardDiagonalCode_injective_on_standard
-      s.2.1 t.2.1 s.2.2 t.2.2
+      s.property.1 t.property.1 s.property.2 t.property.2
     rw [← hs.1, ← ht.1]
     exact hdegree
 
@@ -2085,7 +2084,7 @@ theorem standardMinorProducts_linearIndependent
     {D : Type*} [CommRing D] [Nontrivial D] {n m : ℕ} :
     LinearIndependent D
       (fun s : StandardMinorProductIndex n m ↦
-        minorListPoly (D := D) s.1) := by
+        minorListPoly (D := D) s.val) := by
   rw [linearIndependent_iff']
   intro s g hrel i hi
   have hmapped :=
@@ -2100,7 +2099,7 @@ theorem standardMinorProducts_span_eq_top
     (D : Type*) [CommRing D] (n m : ℕ) :
     Submodule.span D
       (Set.range fun s : StandardMinorProductIndex n m ↦
-        minorListPoly (D := D) s.1) = ⊤ := by
+        minorListPoly (D := D) s.val) = ⊤ := by
   apply top_unique
   rw [← standardMinorProductSubmodule_eq_top D n m]
   rw [standardMinorProductSubmodule, Submodule.span_le]
@@ -2123,7 +2122,7 @@ theorem standardMinorProducts_span_eq_top
 @[simp] lemma standardMinorProductBasis_apply
     {D : Type*} [CommRing D] [Nontrivial D] {n m : ℕ}
     (s : StandardMinorProductIndex n m) :
-    standardMinorProductBasis D n m s = minorListPoly (D := D) s.1 := by
+    standardMinorProductBasis D n m s = minorListPoly (D := D) s.val := by
   exact Module.Basis.mk_apply _ _ s
 
 end GenericMaximalMinor

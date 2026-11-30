@@ -109,9 +109,9 @@ abbrev DetCoeffVar (n : ℕ) := Free (pivotZero n)
     intro x y h
     apply Prod.ext
     · apply Fin.ext
-      simpa using congrArg (fun z : DetCoeffVar n => z.1.1.val) h
+      simpa using congrArg (fun z : DetCoeffVar n => z.val.1.val) h
     · apply Fin.ext
-      simpa using congrArg (fun z : DetCoeffVar n => z.1.2.val) h
+      simpa using congrArg (fun z : DetCoeffVar n => z.val.2.val) h
 
 /-- The determinant of the generic lower-right block in the pivot coefficient ring. -/
 @[expose] def lowerDet (K : Type*) [Field K] (n : ℕ) :

@@ -205,19 +205,19 @@ columns still sum to one. -/
 lemma partialFunctionWeight_eq_one {n : ℕ} (T : Mat n n)
     (hT : ColumnStochastic T) (j : Fin n) :
     (∑ f : {k : Fin n // k ≠ j} → Fin n,
-      ∏ k : {k : Fin n // k ≠ j}, T (f k) k.1) = 1 := by
+      ∏ k : {k : Fin n // k ≠ j}, T (f k) k.val) = 1 := by
   rw [← Fintype.piFinset_univ]
   simpa only [Finset.mem_univ, ↓reduceIte, Finset.sum_filter,
     Finset.sum_product, Finset.prod_attach_univ, hT.2,
     Finset.prod_const_one] using
     (Finset.sum_prod_piFinset (R := ℝ) (Finset.univ : Finset (Fin n))
-      (fun (k : {k : Fin n // k ≠ j}) (i : Fin n) => T i k.1))
+      (fun (k : {k : Fin n // k ≠ j}) (i : Fin n) => T i k.val))
 
 /-- A permutation is determined by its values away from any one point. -/
 def restrictPermutationEmbedding {n : ℕ} (j : Fin n) :
     Equiv.Perm (Fin n) ↪ ({k : Fin n // k ≠ j} → Fin n) := by
   let toFun : Equiv.Perm (Fin n) → ({k : Fin n // k ≠ j} → Fin n) :=
-    fun σ k => σ k.1
+    fun σ k => σ k.val
   refine ⟨toFun, ?_⟩
   intro σ τ h
   apply Equiv.ext
@@ -243,35 +243,35 @@ lemma permutationWeight_le_columnMax {n : ℕ} (T : Mat n n)
   let restrictPerm : Equiv.Perm (Fin n) ↪ (J → Fin n) :=
     restrictPermutationEmbedding j
   have hres_nonneg (f : J → Fin n) :
-      0 ≤ ∏ k : J, T (f k) k.1 := by
-    exact Finset.prod_nonneg fun k _ => hT.1 (f k) k.1
-  have hres_sum : (∑ f : J → Fin n, ∏ k : J, T (f k) k.1) = 1 :=
+      0 ≤ ∏ k : J, T (f k) k.val := by
+    exact Finset.prod_nonneg fun k _ => hT.1 (f k) k.val
+  have hres_sum : (∑ f : J → Fin n, ∏ k : J, T (f k) k.val) = 1 :=
     partialFunctionWeight_eq_one T hT j
   unfold permutationWeight
   calc
     (∑ σ : Equiv.Perm (Fin n), ∏ k, T (σ k) k) =
         ∑ σ : Equiv.Perm (Fin n),
-          T (σ j) j * ∏ k : J, T (σ k.1) k.1 := by
+          T (σ j) j * ∏ k : J, T (σ k.val) k.val := by
       apply Finset.sum_congr rfl
       intro σ hσ
       exact Fintype.prod_eq_mul_prod_subtype_ne (fun k => T (σ k) k) j
     _ ≤ ∑ σ : Equiv.Perm (Fin n),
-          a * ∏ k : J, T (σ k.1) k.1 := by
+          a * ∏ k : J, T (σ k.val) k.val := by
       apply Finset.sum_le_sum
       intro σ hσ
       exact mul_le_mul_of_nonneg_right (hmax (σ j))
-        (hres_nonneg (fun k => σ k.1))
+        (hres_nonneg (fun k => σ k.val))
     _ = a * ∑ σ : Equiv.Perm (Fin n),
-          ∏ k : J, T (σ k.1) k.1 := by rw [Finset.mul_sum]
-    _ ≤ a * ∑ f : J → Fin n, ∏ k : J, T (f k) k.1 := by
+          ∏ k : J, T (σ k.val) k.val := by rw [Finset.mul_sum]
+    _ ≤ a * ∑ f : J → Fin n, ∏ k : J, T (f k) k.val := by
       apply mul_le_mul_of_nonneg_left
       · calc
-          (∑ σ : Equiv.Perm (Fin n), ∏ k : J, T (σ k.1) k.1) =
+          (∑ σ : Equiv.Perm (Fin n), ∏ k : J, T (σ k.val) k.val) =
               ∑ f ∈ (Finset.univ : Finset (Equiv.Perm (Fin n))).map restrictPerm,
-                ∏ k : J, T (f k) k.1 := by
+                ∏ k : J, T (f k) k.val := by
             rw [Finset.sum_map]
             rfl
-          _ ≤ ∑ f : J → Fin n, ∏ k : J, T (f k) k.1 := by
+          _ ≤ ∑ f : J → Fin n, ∏ k : J, T (f k) k.val := by
             apply Finset.sum_le_sum_of_subset_of_nonneg
             · intro f hf
               exact Finset.mem_univ f

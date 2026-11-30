@@ -29,8 +29,9 @@ and weight with `weight <= n`; `DQCSDTruncatedParameters` additionally enforces
 The source asks whether its samples came from the structured or comparison distribution with
 non-negligible advantage. It does not define this repository's exact generated gate family,
 initial state or measurement convention. `NativeQuantumTwoDQCSDP` and
-`NativeQuantumThreeDQCSDPT` are therefore original, explicitly narrower quantum hardness
-packaging over the exact source distributions. They are assumptions, not hardness theorems.
+`NativeQuantumThreeDQCSDPT` therefore state the source problems over the exact source
+distributions against a narrower class of adversaries, the native quantum tests, which makes them
+no stronger than the source's. They are assumptions, not hardness theorems.
 Primitive-prime admissibility, efficient sampling, public-seed expansion, QROM simulation,
 decoding failures and HQC-PKE/KEM reductions remain separate obligations.
 
@@ -105,19 +106,14 @@ namespace SyndromeSample
 
 /-- The two-block encoding contains exactly two ambient blocks. -/
 @[simp] theorem length_toWord {n : ℕ} (sample : SyndromeSample n) :
-    sample.toWord.length = 2 * n := by
-  simp [toWord]
-  omega
+    sample.toWord.length = 2 * n := by simp [toWord]; omega
 
 /-- The fixed-width two-block encoding preserves the complete source tuple. -/
 theorem toWord_injective {n : ℕ} : Function.Injective (@toWord n) := by
   intro a b h
-  have hab : Fin.append a.publicBlock a.value = Fin.append b.publicBlock b.value :=
-    List.ofFn_injective h
-  have hpublic : a.publicBlock = b.publicBlock := by
-    simpa using congrArg BitString.fstBits hab
-  have hvalue : a.value = b.value := by
-    simpa using congrArg BitString.sndBits hab
+  have hab := List.ofFn_injective h
+  have hpublic : a.publicBlock = b.publicBlock := by simpa using congrArg BitString.fstBits hab
+  have hvalue : a.value = b.value := by simpa using congrArg BitString.sndBits hab
   cases a
   cases b
   simp_all
@@ -134,20 +130,13 @@ second syndrome, in that order. -/
 
 /-- The truncated three-block encoding contains three ambient blocks and the retained prefix. -/
 @[simp] theorem length_toWord {n m : ℕ} (sample : TruncatedSyndromeSample n m) :
-    sample.toWord.length = 3 * n + m := by
-  simp [toWord]
-  omega
+    sample.toWord.length = 3 * n + m := by simp [toWord]; omega
 
 /-- The fixed-width truncated encoding preserves all four components of the source tuple. -/
 theorem toWord_injective {n m : ℕ} : Function.Injective (@toWord n m) := by
   intro a b h
-  have h₀ : Fin.append a.firstBlock
-      (Fin.append a.secondBlock (Fin.append a.firstValue a.secondValue)) =
-      Fin.append b.firstBlock
-        (Fin.append b.secondBlock (Fin.append b.firstValue b.secondValue)) :=
-    List.ofFn_injective h
-  have hfirst : a.firstBlock = b.firstBlock := by
-    simpa using congrArg BitString.fstBits h₀
+  have h₀ := List.ofFn_injective h
+  have hfirst : a.firstBlock = b.firstBlock := by simpa using congrArg BitString.fstBits h₀
   have hrest : Fin.append a.secondBlock (Fin.append a.firstValue a.secondValue) =
       Fin.append b.secondBlock (Fin.append b.firstValue b.secondValue) := by
     simpa using congrArg BitString.sndBits h₀
@@ -208,40 +197,39 @@ derived parity, while the retained second component is independent and uniform. 
 theorem supportsLength_twoRealEnsemble (params : DQCSDParameters)
     (publicParity : ℕ → Bool) :
     NativeQuantum.SupportsLength (twoRealEnsemble params publicParity)
-      (twoWordLength params) := by
-  intro κ word hword
-  obtain ⟨sample, _, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hword
-  exact (SyndromeSample.length_toWord sample).le
+      (twoWordLength params) := fun _ _ h =>
+  let ⟨s, _, hs⟩ := (PMF.mem_support_map_iff _ _ _).mp h
+  hs ▸ (SyndromeSample.length_toWord s).le
 
 /-- Every encoded comparison 2-DQCSD-P sample has the exact declared word length. -/
 theorem supportsLength_twoUniformEnsemble (params : DQCSDParameters)
     (publicParity : ℕ → Bool) :
     NativeQuantum.SupportsLength (twoUniformEnsemble params publicParity)
-      (twoWordLength params) := by
-  intro κ word hword
-  obtain ⟨sample, _, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hword
-  exact (SyndromeSample.length_toWord sample).le
+      (twoWordLength params) := fun _ _ h =>
+  let ⟨s, _, hs⟩ := (PMF.mem_support_map_iff _ _ _).mp h
+  hs ▸ (SyndromeSample.length_toWord s).le
 
 /-- Every encoded real 3-QCSD-PT sample has the exact declared word length. -/
 theorem supportsLength_threeRealEnsemble (params : DQCSDTruncatedParameters)
     (firstParity secondParity : ℕ → Bool) :
     NativeQuantum.SupportsLength (threeRealEnsemble params firstParity secondParity)
-      (threeWordLength params) := by
-  intro κ word hword
-  obtain ⟨sample, _, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hword
-  exact (TruncatedSyndromeSample.length_toWord sample).le
+      (threeWordLength params) := fun _ _ h =>
+  let ⟨s, _, hs⟩ := (PMF.mem_support_map_iff _ _ _).mp h
+  hs ▸ (TruncatedSyndromeSample.length_toWord s).le
 
 /-- Every encoded comparison 3-DQCSD-PT sample has the exact declared word length. -/
 theorem supportsLength_threeUniformEnsemble (params : DQCSDTruncatedParameters)
     (firstParity secondParity : ℕ → Bool) :
     NativeQuantum.SupportsLength (threeUniformEnsemble params firstParity secondParity)
-      (threeWordLength params) := by
-  intro κ word hword
-  obtain ⟨sample, _, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hword
-  exact (TruncatedSyndromeSample.length_toWord sample).le
+      (threeWordLength params) := fun _ _ h =>
+  let ⟨s, _, hs⟩ := (PMF.mem_support_map_iff _ _ _).mp h
+  hs ▸ (TruncatedSyndromeSample.length_toWord s).le
 
 /-- Concrete native quantum 2-DQCSD-P security with exact sample lengths and separate circuit
-resource budgets. -/
+resource budgets: at each `κ`, every native quantum test within a budget has advantage at most `ε`
+of `κ` and that budget. This is the concrete form of `NativeQuantumTwoDQCSDP`; the problem is
+2-DQCSD-P of [HQC2026], Definition 2.3.7, pp. 12–13, which asks only for non-negligible advantage
+and has no concrete form, so `ε` and the budgets are the caller's. -/
 def NativeQuantumTwoDQCSDPWithin (params : DQCSDParameters) (publicParity : ℕ → Bool)
     (ε : ℕ → OracleCircuit.Resources → ℝ≥0) : Prop :=
   NativeQuantum.IndistinguishableWithin (twoRealEnsemble params publicParity)
@@ -258,7 +246,19 @@ theorem nativeQuantumTwoDQCSDPWithin_iff_indistinguishableWithin
   Iff.rfl
 
 /-- Native quantum 2-DQCSD-P hardness for the exact source distributions. This is an assumption
-under the repository's no-advice, no-useful-oracle native test convention. -/
+under the repository's no-advice, no-useful-oracle native test convention.
+
+*Source.* This is the 2-DQCSD-P problem of [HQC2026] (version 5.1, November 9, 2026),
+Definition 2.3.7, pp. 12–13: decide with non-negligible advantage whether `(H, y)` came from the
+2-QCSD-P distribution of Definition 2.3.6, p. 12, or from the uniform distribution on
+`F^{n×2n}_{2,b₁} × F^n_{2,b₂}`. There `H = (I_n rot(h))` with `h` of parity `b₁`, the real `y` is
+`H x⊤` for `x = (x₁, x₂)` with both halves of weight `ω`, and `b₂ = ω + b₁ ω mod 2`. Here `n`, `ω`
+and `b₁` are `params.blockLength κ`, `params.weight κ` and `publicParity κ`, and a sample is the
+word of `h` followed by `y`. This definition differs from the source as follows.
+* The adversaries are the native uniform quantum tests of `NativeQuantum`, without advice or a
+  useful oracle; the source fixes no model of computation, so this class is narrower.
+* The parameters are any schedule in `κ` with positive block length and weight; the specification
+  takes `n` to be a primitive prime (p. 13) and fixes its parameter sets. -/
 def NativeQuantumTwoDQCSDP (params : DQCSDParameters) (publicParity : ℕ → Bool) : Prop :=
   NativeQuantum.ComputationallyIndistinguishable (twoRealEnsemble params publicParity)
     (twoUniformEnsemble params publicParity)
@@ -278,18 +278,21 @@ theorem NativeQuantumTwoDQCSDP.of_within {params : DQCSDParameters}
     {publicParity : ℕ → Bool} {ε : ℕ → OracleCircuit.Resources → ℝ≥0}
     (h : NativeQuantumTwoDQCSDPWithin params publicParity ε)
     (hn : PolynomiallyBounded params.blockLength)
-    (hneg : ∀ qubits gates queries : ℕ → ℕ,
+    (hneg : ∀ qubits gates queries descriptionBits : ℕ → ℕ,
       PolynomiallyBounded qubits → PolynomiallyBounded gates → PolynomiallyBounded queries →
-      Negligible (fun κ => ε κ ⟨qubits κ, gates κ, queries κ⟩)) :
-    NativeQuantumTwoDQCSDP params publicParity := by
-  apply NativeQuantum.ComputationallyIndistinguishable.of_within h
+      PolynomiallyBounded descriptionBits →
+      Negligible (fun κ => ε κ ⟨qubits κ, gates κ, queries κ, descriptionBits κ⟩)) :
+    NativeQuantumTwoDQCSDP params publicParity :=
+  NativeQuantum.ComputationallyIndistinguishable.of_within h
     (supportsLength_twoRealEnsemble params publicParity)
-    (supportsLength_twoUniformEnsemble params publicParity) _ hneg
-  change PolynomiallyBounded (fun κ => 2 * params.blockLength κ)
-  exact (PolynomiallyBounded.const 2).mul hn
+    (supportsLength_twoUniformEnsemble params publicParity)
+    ((PolynomiallyBounded.const 2).mul hn) hneg
 
 /-- Concrete native quantum 3-DQCSD-PT security with exact sample lengths and separate circuit
-resource budgets. -/
+resource budgets: at each `κ`, every native quantum test within a budget has advantage at most `ε`
+of `κ` and that budget. This is the concrete form of `NativeQuantumThreeDQCSDPT`; the problem is
+3-DQCSD-PT of [HQC2026], Definition 2.3.9, p. 13, which asks only for non-negligible advantage and
+has no concrete form, so `ε` and the budgets are the caller's. -/
 def NativeQuantumThreeDQCSDPTWithin (params : DQCSDTruncatedParameters)
     (firstParity secondParity : ℕ → Bool) (ε : ℕ → OracleCircuit.Resources → ℝ≥0) : Prop :=
   NativeQuantum.IndistinguishableWithin (threeRealEnsemble params firstParity secondParity)
@@ -307,7 +310,19 @@ theorem nativeQuantumThreeDQCSDPTWithin_iff_indistinguishableWithin
   Iff.rfl
 
 /-- Native quantum 3-DQCSD-PT hardness for the exact source distributions. This is an assumption
-under the repository's no-advice, no-useful-oracle native test convention. -/
+under the repository's no-advice, no-useful-oracle native test convention.
+
+*Source.* This is the 3-DQCSD-PT problem of [HQC2026] (version 5.1, November 9, 2026),
+Definition 2.3.9, p. 13: decide with non-negligible advantage whether `(H, (y₁, y₂))` came from
+the 3-QCSD-PT distribution of Definition 2.3.8, p. 13, or from the uniform distribution on
+`F^{2n×3n}_{2,b₁,b₂} × (F^n_{2,b₃} × F^{n-ℓ}_2)`. There `H` has the blocks `rot(h₁)` and `rot(h₂)`
+with `hᵢ` of parity `bᵢ`, the real `(y₁, y₂)` is `H x⊤` for `x = (x₁, x₂, x₃)` with all three
+blocks of weight `ω`, its second half truncated to its first `n - ℓ` coordinates, and
+`b₃ = ω + b₁ ω mod 2`. Here `b₁`, `b₂` and `ℓ` are `firstParity κ`, `secondParity κ` and
+`params.truncation κ`, and a sample is the word of `h₁`, `h₂`, `y₁` and the truncated `y₂`. This
+definition differs from the source as `NativeQuantumTwoDQCSDP` does: native quantum tests, and any
+parameter schedule (here with `0 < ℓ < n`) in place of the specification's primitive prime `n` and
+fixed parameter sets. -/
 def NativeQuantumThreeDQCSDPT (params : DQCSDTruncatedParameters)
     (firstParity secondParity : ℕ → Bool) : Prop :=
   NativeQuantum.ComputationallyIndistinguishable
@@ -331,22 +346,19 @@ theorem NativeQuantumThreeDQCSDPT.of_within {params : DQCSDTruncatedParameters}
     {ε : ℕ → OracleCircuit.Resources → ℝ≥0}
     (h : NativeQuantumThreeDQCSDPTWithin params firstParity secondParity ε)
     (hn : PolynomiallyBounded params.blockLength)
-    (hneg : ∀ qubits gates queries : ℕ → ℕ,
+    (hneg : ∀ qubits gates queries descriptionBits : ℕ → ℕ,
       PolynomiallyBounded qubits → PolynomiallyBounded gates → PolynomiallyBounded queries →
-      Negligible (fun κ => ε κ ⟨qubits κ, gates κ, queries κ⟩)) :
-    NativeQuantumThreeDQCSDPT params firstParity secondParity := by
-  apply NativeQuantum.ComputationallyIndistinguishable.of_within h
+      PolynomiallyBounded descriptionBits →
+      Negligible (fun κ => ε κ ⟨qubits κ, gates κ, queries κ, descriptionBits κ⟩)) :
+    NativeQuantumThreeDQCSDPT params firstParity secondParity :=
+  NativeQuantum.ComputationallyIndistinguishable.of_within h
     (supportsLength_threeRealEnsemble params firstParity secondParity)
-    (supportsLength_threeUniformEnsemble params firstParity secondParity) _ hneg
-  change PolynomiallyBounded
-    (fun κ => 3 * params.blockLength κ +
-      (params.blockLength κ - params.truncation κ))
-  apply ((PolynomiallyBounded.const 4).mul hn).mono_of_le
-  intro κ
-  calc
-    3 * params.blockLength κ + (params.blockLength κ - params.truncation κ) ≤
-        3 * params.blockLength κ + params.blockLength κ :=
-      Nat.add_le_add_left (Nat.sub_le _ _) _
-    _ = 4 * params.blockLength κ := by omega
+    (supportsLength_threeUniformEnsemble params firstParity secondParity)
+    (((PolynomiallyBounded.const 4).mul hn).mono_of_le fun κ => by
+      dsimp only [threeWordLength]
+      calc 3 * params.blockLength κ + (params.blockLength κ - params.truncation κ)
+          ≤ 3 * params.blockLength κ + params.blockLength κ :=
+            Nat.add_le_add_left (Nat.sub_le _ _) _
+        _ = 4 * params.blockLength κ := by omega) hneg
 
 end Cslib.Crypto.HQC

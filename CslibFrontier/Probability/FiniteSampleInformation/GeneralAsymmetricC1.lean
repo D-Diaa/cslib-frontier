@@ -101,7 +101,7 @@ lemma exists_outer_of_rank_le_one {n m : ℕ} (U : Mat n m)
   let W : Submodule ℝ (Fin m → ℝ) :=
     Submodule.span ℝ (Set.range A.row)
   have hfinrank : Module.finrank ℝ W ≤ 1 := by
-    rw [← Matrix.rank_eq_finrank_span_row A]
+    rw [Matrix.finrank_span_range_row A]
     exact hrank
   obtain ⟨v, hv⟩ := (finrank_le_one_iff (K := ℝ) (V := W)).mp hfinrank
   have hrow : ∀ i : Fin n, ∃ c : ℝ, c • v =
@@ -109,9 +109,9 @@ lemma exists_outer_of_rank_le_one {n m : ℕ} (U : Mat n m)
     intro i
     exact hv _
   choose x hx using hrow
-  refine ⟨x, v.1, ?_⟩
+  refine ⟨x, v.val, ?_⟩
   ext i a
-  have hxa := congrArg (fun w : W => w.1 a) (hx i)
+  have hxa := congrArg (fun w : W => w.val a) (hx i)
   simpa [A, outer] using hxa.symm
 
 /-- The constructive outer-product formulation `RKO` is exactly the paper's

@@ -316,7 +316,7 @@ lemma det_ne_zero_iff_rank_eq_height {n : ℕ}
     simpa using (Matrix.linearIndependent_rows_of_det_ne_zero hdet).rank_matrix
   · intro hrank
     have hli : LinearIndependent ℝ A.row := by
-      rw [Matrix.rank_eq_finrank_span_row] at hrank
+      rw [← Matrix.finrank_span_range_row] at hrank
       exact linearIndependent_iff_card_eq_finrank_span.mpr (by
         simpa [Set.finrank] using hrank.symm)
     have hunitA : IsUnit A := Matrix.linearIndependent_row_iff_isUnit.mp hli

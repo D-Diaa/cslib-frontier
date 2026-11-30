@@ -550,7 +550,7 @@ def schurLocalizationEval (y : SchurBaseVar k r → ℝ)
   IsLocalization.lift (S := SchurLocalizedBase k r)
     (g := MvPolynomial.eval y) (fun s => by
       obtain ⟨N, hN⟩ :=
-        (Submonoid.mem_powers_iff s.1 (pivotMinorBase k r)).mp s.2
+        (Submonoid.mem_powers_iff s.val (pivotMinorBase k r)).mp s.property
       rw [← hN, map_pow]
       exact (isUnit_iff_ne_zero.mpr (pow_ne_zero N hδ)))
 

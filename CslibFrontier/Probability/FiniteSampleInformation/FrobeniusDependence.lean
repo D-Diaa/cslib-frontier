@@ -147,7 +147,7 @@ lemma centered_eq_zero_iff_product_marginals {n m : ℕ} (U : Mat n m) :
 lemma matrix_eq_zero_of_rank_eq_zero {n m : ℕ} (U : Mat n m)
     (h : (Matrix.of U).rank = 0) : U = 0 := by
   have hrange : LinearMap.range (Matrix.of U).mulVecLin = ⊥ := by
-    exact Submodule.finrank_eq_zero.mp h
+    exact Submodule.finrank_eq_zero.mp ((Matrix.finrank_range_mulVecLin _).trans h)
   have hlin : (Matrix.of U).mulVecLin = 0 := LinearMap.range_eq_bot.mp hrange
   ext i a
   have happ := LinearMap.congr_fun hlin (Pi.single a (1 : ℝ))
@@ -253,7 +253,8 @@ lemma doublyStochasticChannels_nonempty (n : ℕ) :
   refine ⟨Matrix.of.symm (1 : Matrix (Fin n) (Fin n) ℝ), ?_⟩
   change Matrix.of (Matrix.of.symm (1 : Matrix (Fin n) (Fin n) ℝ)) ∈
     doublyStochastic ℝ (Fin n)
-  simp
+  rw [Equiv.apply_symm_apply]
+  exact one_mem _
 
 lemma erasureChannels_nonempty {n : ℕ} (hn : 1 ≤ n) :
     (ErasureChannels n).Nonempty := by

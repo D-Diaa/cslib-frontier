@@ -7,6 +7,9 @@ Authors: Samuel Schlesinger
 module
 
 import CslibFrontier.Crypto.Protocols.MAC.CarterWegman
+import CslibFrontier.Crypto.Protocols.MAC.CarterWegman.Instantiations
+import CslibFrontier.Crypto.Protocols.MAC.CarterWegman.Nonce
+import CslibFrontier.Crypto.Protocols.MAC.CarterWegman.RandomNonce
 import CslibFrontier.Tactic.PPT
 import CslibFrontier.Tactic.PolyTime
 import Mathlib.Algebra.Field.ZMod
@@ -18,7 +21,8 @@ Checks concrete tag generation and verification for `xpolyHash` over `ZMod 7` an
 linear hashing over `BitString 2`, instantiates `OneTimeForger`, `CounterForger`, `NonceForger`,
 `RandomNonceForger`, `NonceMACForger`, and `Forger` on multi-query adaptive programs, and exercises
 the one-time, multi-query counter, nonce-based, randomized, and computational (`NonceMACScheme` and
-`MACScheme`) security bounds of `CslibFrontier.Crypto.Protocols.MAC.CarterWegman`.
+`MACScheme`) security bounds across `CslibFrontier.Crypto.Protocols.MAC.CarterWegman` and its
+`Nonce`, `RandomNonce`, and `Instantiations` submodules.
 -/
 
 -- This regression module checks ordinary imports and exports no test fixtures.
@@ -128,12 +132,12 @@ example (family : List Bool → List Bool → List Bool) :
       (OneTimeForger.ofProbComp sampleBitStringQuery sampleBitStringForge) true).toReal ≤
       (((Fintype.card (BitString 2) : ℝ≥0∞))⁻¹).toReal +
         (Game.advantage
-          (ProbComp.eval (prfRealGame family
+          (ProbComp.eval (prfRealGame id family
             (prfPadDistinguisher fun _ r =>
               probPadTest (ProbComp.uniform (Fin 2 → BitString 2))
                 BitString.LinearHash.hash sampleBitStringQuery sampleBitStringForge
                 (BitString.ofList 2 (List.ofFn r))) 2))
-          (ProbComp.eval (prfIdealGame
+          (ProbComp.eval (prfIdealGame id id
             (prfPadDistinguisher fun _ r =>
               probPadTest (ProbComp.uniform (Fin 2 → BitString 2))
                 BitString.LinearHash.hash sampleBitStringQuery sampleBitStringForge
@@ -148,12 +152,12 @@ example (family : List Bool → List Bool → List Bool) :
       (OneTimeForger.ofProbComp sampleBitStringQuery sampleBitStringForge) true).toReal ≤
       (((Fintype.card (BitString 2) : ℝ≥0∞))⁻¹).toReal +
         (Game.advantage
-          (ProbComp.eval (prfRealGame family
+          (ProbComp.eval (prfRealGame id family
             (prfPadDistinguisher fun _ r =>
               probPadTest (ProbComp.uniform (Fin 2 → BitString 2))
                 BitString.LinearHash.hash sampleBitStringQuery sampleBitStringForge
                 (BitString.ofList 2 (List.ofFn r))) 2))
-          (ProbComp.eval (prfIdealGame
+          (ProbComp.eval (prfIdealGame id id
             (prfPadDistinguisher fun _ r =>
               probPadTest (ProbComp.uniform (Fin 2 → BitString 2))
                 BitString.LinearHash.hash sampleBitStringQuery sampleBitStringForge
@@ -176,7 +180,7 @@ theorem prfPadDist_insecureZeroFamily (n : ℕ) :
 -- succeeds with probability `1` in `prfRealGame` against `insecureZeroFamily`.
 example :
     ProbComp.eval
-      (prfRealGame insecureZeroFamily
+      (prfRealGame id insecureZeroFamily
         (prfPadDistinguisher fun k (r : BitString k) =>
           pure (decide (r = BitString.ofList k (List.replicate k false)))) 2)
       true = 1 := by
@@ -207,18 +211,6 @@ example :
           (fun _ _ t => pure ([true], t)))) :=
   isOraclePPT_prfPadDistinguisher_wordProbPadTest (by ppt) (by polytime) (by ppt) (by ppt)
 
-/-- Two-slot `n`-bit nonce schedule: slot `0` has leading bit `false` and slot `1` has leading bit
-`true`, padded with `n - 1` `false` bits. For every `n ≥ 1`, both nonces have length `n` and are
-distinct on `{0, 1}`. -/
-def twoSlotNonce (n i : ℕ) : List Bool :=
-  decide (i = 1) :: List.replicate (n - 1) false
-
--- Concrete `IsOraclePPT` admissibility check for `prfMultiPadDistinguisher` with `twoSlotNonce`.
-example :
-    IsOraclePPT Turing.MultiTapeTM.encBool
-      (prfMultiPadDistinguisher (fun _ => 2) twoSlotNonce (fun _ _ => pure false)) :=
-  isOraclePPT_prfMultiPadDistinguisher (by polytime) (by unfold twoSlotNonce; polytime) (by ppt)
-
 -- Concrete `checkNonceSUF` and `checkRandomNonceSUF` checks over `ZMod 7`:
 -- issued nonce `0` with `m₀ = [2, 4]`, `t₀ = 5`, pad function `fun x => if x = 0 then 4 else 1`.
 -- Unissued nonce `1` with `m' = [2, 4]` and `t' = xpolyHash 3 [2, 4] + 1 = 1 + 1 = 2` is accepted
@@ -235,6 +227,18 @@ example :
 example :
     checkRandomNonceSUF (xpolyHash (F := ZMod 7)) 3 (fun x : ZMod 7 => if x = 0 then 4 else 1)
       [((([2, 4], 0), 5))] (([2, 4], 1), 2) = true := by decide
+
+-- An accepted candidate under an issued nonce fixes the order of the digest difference.
+example : (3 : ZMod 7) ≠ 1 ∧ (3 : ZMod 7) - 1 = 6 - 4 := by
+  let hash (_ : Unit) (m : ZMod 7) := m
+  let tr : List ((ZMod 7 × Bool) × ZMod 7) := [((1, false), 4)]
+  let table : Bool → ZMod 7 := fun _ => 0
+  have he : ((1, false), 4) ∈ tr := by decide
+  have hcheck : checkNonceSUF hash () (reconstructPadFn hash () tr table) tr ((3, false), 6) =
+      true := by
+    rw [show tr = [((1, false), 4)] from rfl, reconstructPadFn_cons, reconstructPadFn_nil]
+    decide
+  exact difference_of_checkNonceSUF_reusedNonce hash () tr table he hcheck
 
 /-- Concrete two-query adaptive nonce-based forger over `ZMod 7` messages of length at most `2`:
 queries `(m₀ = [1, 2], x₀ = 0)` (receiving `t₀`), queries `(m₁ = [2, 1], x₁ = 1)` (receiving `t₁`),
@@ -323,15 +327,15 @@ theorem isOraclePPT_twoQueryNonceMACForger :
         List.take p.1 <$>
           ProbOracleComp.query
             ((), encPair encBits encBits (List.replicate p.1 false, List.replicate p.1 false))) :=
-    IsOraclePPTOn.query_take' () (by polytime) (by polytime)
+    IsOraclePPTOn.query_take () (by polytime) (by polytime)
   have hq1 : IsOraclePPTOn (encPair (encPair encUnary encBits) encBits) encBits
       (fun q : (ℕ × List Bool) × List Bool =>
         List.take q.1.1 <$>
           ProbOracleComp.query
             ((), encPair encBits encBits
               (List.replicate q.1.1 true, true :: List.replicate (q.1.1 - 1) false))) :=
-    IsOraclePPTOn.query_take' () (by polytime) (by polytime)
-  have hstep1 := hq1.map_with'
+    IsOraclePPTOn.query_take () (by polytime) (by polytime)
+  have hstep1 := hq1.map_with
     (output := encPair (encPair encBits encBits) encBits)
     (f := fun (q : (ℕ × List Bool) × List Bool) t₁ =>
       ((List.replicate q.1.1 false, true :: List.replicate (q.1.1 - 1) false),
@@ -371,11 +375,11 @@ example {family : List Bool → List Bool → List Bool}
       ((2 : ℝ) ^ n)⁻¹ + ((2 : ℝ) ^ n)⁻¹ +
         (Game.advantage
           (ProbComp.eval
-            (prfRealGame family
+            (prfRealGame id family
               (prfNonceToPrfDistinguisher id (fun k => BitString.sampleList (k * id k))
                 BitString.LinearHash.wordHash twoQueryNonceMACForger) n))
           (ProbComp.eval
-            (prfIdealGame
+            (prfIdealGame id id
               (prfNonceToPrfDistinguisher id (fun k => BitString.sampleList (k * id k))
                 BitString.LinearHash.wordHash twoQueryNonceMACForger) n)) : ℝ) :=
   sufCmaGame_linearHashNonceMAC_toReal_le
@@ -393,6 +397,13 @@ example (M : NonceMACScheme) (n : ℕ) (sk : List Bool) (request : Unit × List 
     M.counterSigningOracle n sk request (2 ^ M.nonceLen n, issued) =
       pure ([], 2 ^ M.nonceLen n, issued) := by
   simp [NonceMACScheme.counterSigningOracle]
+
+-- A request of the wrong length is refused without using a counter value: the reply is the empty
+-- word and the state, counter included, is unchanged.
+example (M : NonceMACScheme) (n j : ℕ) (sk msg : List Bool) (hmsg : msg.length ≠ M.msgLen n)
+    (issued : List ((List Bool × List Bool) × List Bool)) :
+    M.counterSigningOracle n sk ((), msg) (j, issued) = pure ([], j, issued) := by
+  simp [NonceMACScheme.counterSigningOracle, hmsg]
 
 -- The counter game unfolds in a client: a forger that outputs a message of the wrong length
 -- without querying never wins.
@@ -447,13 +458,13 @@ theorem isOraclePPT_twoQueryRandomMACForger :
       (fun p : ℕ × List Bool =>
         List.take (2 * p.1 + 2) <$>
           ProbOracleComp.query ((), List.replicate p.1 false)) :=
-    IsOraclePPTOn.query_take' () (by polytime) (by polytime)
+    IsOraclePPTOn.query_take () (by polytime) (by polytime)
   have hq1 : IsOraclePPTOn (encPair (encPair encUnary encBits) encBits) encBits
       (fun q : (ℕ × List Bool) × List Bool =>
         List.take (2 * q.1.1 + 2) <$>
           ProbOracleComp.query ((), List.replicate q.1.1 true)) :=
-    IsOraclePPTOn.query_take' () (by polytime) (by polytime)
-  have hstep1 := hq1.map_with'
+    IsOraclePPTOn.query_take () (by polytime) (by polytime)
+  have hstep1 := hq1.map_with
     (output := encPair encBits encBits)
     (f := fun (q : (ℕ × List Bool) × List Bool) raw₁ =>
       (List.replicate q.1.1 false, raw₁))
@@ -507,12 +518,12 @@ example {family : List Bool → List Bool → List Bool}
       (2 : ℝ) ^ 2 / (2 * (2 : ℝ) ^ n) + ((2 : ℝ) ^ n)⁻¹ + ((2 : ℝ) ^ n)⁻¹ +
         (Game.advantage
           (ProbComp.eval
-            (prfRealGame family
+            (prfRealGame id family
               (prfRandomNonceToPrfDistinguisher id
                 (fun k => BitString.sampleList (k * id k))
                 BitString.LinearHash.wordHash twoQueryRandomMACForger) n))
           (ProbComp.eval
-            (prfIdealGame
+            (prfIdealGame id id
               (prfRandomNonceToPrfDistinguisher id
                 (fun k => BitString.sampleList (k * id k))
                 BitString.LinearHash.wordHash twoQueryRandomMACForger) n)) : ℝ) :=

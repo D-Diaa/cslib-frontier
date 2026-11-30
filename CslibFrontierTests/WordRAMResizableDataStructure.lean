@@ -222,9 +222,7 @@ theorem readPackedMemProg_realizesBounded :
       (fun w d _ => ∃ N, w = d.2.1 ∧ 0 < w ∧ d.1.2 ≤ w ∧ d.2.2 < N ∧
         Fits w (d.1.1 + packedWords N d.1.2 w))
       (fun _ _ => 0) := by
-  have _ := minProg_realizesBounded
-  have _ := maskProg_realizesBounded
-  realize
+  realize [minProg_realizesBounded, maskProg_realizesBounded]
   all_goals
     rcases h with ⟨N, rfl, hw, hbw, hidx, hfit⟩
     unfold Fits at *
@@ -321,12 +319,12 @@ theorem validHistory_writePackedMemProg {w : ℕ} {d : ((ℕ × ℕ) × (ℕ × 
   have hw0 : Fits d.1.2.1 (s.mem (d.1.1.1 + wOff) ^^^
       ((((s.mem (d.1.1.1 + wOff) >>> bOff) &&& (2 ^ k₀ - 1)) ^^^
         (d.2 &&& (2 ^ k₀ - 1))) <<< bOff)) :=
-    Nat.xor_lt_two_pow (hwf.2 _) hsh0
+    Nat.xor_lt_two_pow (hwf.mem_fits _) hsh0
   let mem₁ := Function.update s.mem (d.1.1.1 + wOff)
     (s.mem (d.1.1.1 + wOff) ^^^ ((((s.mem (d.1.1.1 + wOff) >>> bOff) &&& (2 ^ k₀ - 1)) ^^^
       (d.2 &&& (2 ^ k₀ - 1))) <<< bOff))
   have hm1 : mem₁ (d.1.1.1 + wOff + 1) < 2 ^ d.1.2.1 := by
-    dsimp only [mem₁]; rw [Function.update_of_ne (by omega)]; exact hwf.2 _
+    dsimp only [mem₁]; rw [Function.update_of_ne (by omega)]; exact hwf.mem_fits _
   have hsh1 : (((mem₁ (d.1.1.1 + wOff + 1) >>> 0) &&& (2 ^ k₁ - 1)) ^^^
       ((d.2 >>> k₀) &&& (2 ^ k₁ - 1))) <<< 0 < 2 ^ d.1.2.1 := by
     refine shiftLeft_lt_two_pow_of_lt (a := k₁) (Nat.xor_lt_two_pow ?_ ?_) hk1_le <;>
@@ -348,9 +346,7 @@ theorem writePackedMemProg_realizesBounded :
       (fun w d _ => ∃ N, w = d.1.2.1 ∧ 0 < w ∧ d.1.1.2 ≤ w ∧ d.1.2.2 < N ∧
         Fits w (d.1.1.1 + packedWords N d.1.1.2 w))
       (fun _ _ => 0) := by
-  have _ := minProg_realizesBounded
-  have _ := maskProg_realizesBounded
-  realize
+  realize [minProg_realizesBounded, maskProg_realizesBounded]
   all_goals
     rcases h with ⟨N, rfl, hw, hbw, hidx, hfit⟩
     unfold Fits at *
@@ -367,7 +363,7 @@ theorem writePackedMemProg_realizesBounded :
     set k₀ := min d.1.1.2 (d.1.2.1 - bOff)
     have hk0_bOff : k₀ + bOff ≤ d.1.2.1 := by
       have : k₀ ≤ d.1.2.1 - bOff := Nat.min_le_right _ _; omega
-    refine Nat.xor_lt_two_pow (hmem.2 _)
+    refine Nat.xor_lt_two_pow (hmem.mem_fits _)
       (shiftLeft_lt_two_pow_of_lt (a := k₀) (Nat.xor_lt_two_pow ?_ ?_) hk0_bOff) <;>
     · rw [Nat.and_two_pow_sub_one_eq_mod]; exact Nat.mod_lt _ (Nat.two_pow_pos k₀)
   · set bOff := ((d.1.2.2 % d.1.2.1) * d.1.1.2) % d.1.2.1
@@ -383,7 +379,7 @@ theorem writePackedMemProg_realizesBounded :
     have hk1_le : k₁ + 0 ≤ d.1.2.1 := (Nat.add_zero k₁).le.trans ((Nat.sub_le _ _).trans hbw)
     refine Nat.xor_lt_two_pow ?_
       (shiftLeft_lt_two_pow_of_lt (a := k₁) (Nat.xor_lt_two_pow ?_ ?_) hk1_le)
-    · rw [Function.update_of_ne (by omega)]; exact hmem.2 _
+    · rw [Function.update_of_ne (by omega)]; exact hmem.mem_fits _
     · rw [Nat.and_two_pow_sub_one_eq_mod]; exact Nat.mod_lt _ (Nat.two_pow_pos k₁)
     · rw [Nat.and_two_pow_sub_one_eq_mod]; exact Nat.mod_lt _ (Nat.two_pow_pos k₁)
   · set bOff := ((d.1.2.2 % d.1.2.1) * d.1.1.2) % d.1.2.1
@@ -456,16 +452,15 @@ theorem pushDeltaProg_realizesBounded :
         w = s.mem (base + 2) ∧ 0 < w ∧ s.mem (base + 1) ≤ w ∧ Fits w (s.mem base + 1) ∧
           Fits w (base + 3 + packedWords (s.mem base + 1) (s.mem (base + 1)) w))
       (fun _ _ => 0) := by
-  have _ := packedWordsProg_realizesBounded
-  realize
+  realize [packedWordsProg_realizesBounded]
   all_goals
     rcases h with ⟨rfl, hw, hbw, hfit_n, hfit⟩
     unfold Fits at *
     try simp only [StateTransitionSpec.clientResult, StateTransitionSpec.clientState,
       runClient_packedWordsProg _ hw]
-    try
-      have hstep := packedWords_succ_sub_le_one (n := s.mem d) hw hbw
-      omega
+    first
+      | done
+      | (have hstep := packedWords_succ_sub_le_one (n := s.mem d) hw hbw; omega)
 
 /-- Append `val` at packed index `n = s.mem base` and increment `s.mem base`, taking
 `(base, val)`. -/
@@ -484,13 +479,13 @@ theorem pushCommitProg_realizesBounded :
         w = s.mem (d.1 + 2) ∧ 0 < w ∧ s.mem (d.1 + 1) ≤ w ∧ Fits w (s.mem d.1 + 1) ∧
           Fits w (d.1 + 3 + packedWords (s.mem d.1 + 1) (s.mem (d.1 + 1)) w))
       (fun _ _ => 0) := by
-  have _ := writePackedMemProg_realizesBounded
-  realize
+  realize [writePackedMemProg_realizesBounded]
   all_goals
     rcases h with ⟨hw_eq, hw, hbw, hfit_n, hfit⟩
     unfold Fits at *
-    try exact ⟨s.mem d.1 + 1, hw_eq, hw, hbw, Nat.lt_succ_self _, hfit⟩
-    try omega
+    first
+      | exact ⟨s.mem d.1 + 1, hw_eq, hw, hbw, Nat.lt_succ_self _, hfit⟩
+      | omega
 
 /-- Prepare `pop`: if `n = 0` return `((0, 0), 0)`; else read `last = readPacked ... (n - 1)`,
 decrement `mem[base]` to `n - 1`, and return
@@ -517,9 +512,7 @@ theorem popPrepProg_realizesBounded :
         w = s.mem (base + 2) ∧ 0 < w ∧ s.mem (base + 1) ≤ w ∧
           Fits w (base + 3 + packedWords (s.mem base) (s.mem (base + 1)) w))
       (fun _ _ => 0) := by
-  have _ := readPackedMemProg_realizesBounded
-  have _ := packedWordsProg_realizesBounded
-  realize
+  realize [readPackedMemProg_realizesBounded, packedWordsProg_realizesBounded]
   all_goals
     rcases h with ⟨rfl, hw, hbw, hfit⟩
     unfold Fits at *
@@ -533,8 +526,10 @@ theorem popPrepProg_realizesBounded :
       exact Nat.add_le_add_right (Nat.div_le_div_right (by omega)) 2
     try simp only [StateTransitionSpec.clientResult, StateTransitionSpec.clientState,
       runClient_readPackedMemProg, runClient_packedWordsProg _ hw]
-    try refine ⟨s.mem d, trivial, hw, hbw, by omega, hfit⟩
-    try omega
+    first
+      | done
+      | exact ⟨s.mem d, trivial, hw, hbw, by omega, hfit⟩
+      | omega
 
 /-- Execute non-resizing `get` (`tag = 2`), `set` (`tag = 3`), or `length` (`tag = 4`), taking
 `((base, tag), (arg1, arg2))`. -/
@@ -559,15 +554,14 @@ theorem getSetLenProg_realizesBounded :
           Fits w (d.1.1 + 3 + packedWords (s.mem d.1.1) (s.mem (d.1.1 + 1)) w) ∧
           ((d.1.2 = 2 ∨ d.1.2 = 3) → d.2.1 < s.mem d.1.1))
       (fun _ _ => 0) := by
-  have _ := readPackedMemProg_realizesBounded
-  have _ := writePackedMemProg_realizesBounded
-  realize
+  realize [readPackedMemProg_realizesBounded, writePackedMemProg_realizesBounded]
   all_goals
     rcases h with ⟨hw_eq, hw, hbw, hfit, hidx_cond⟩
     unfold Fits at *
-    try exact ⟨s.mem d.1.1, hw_eq, hw, hbw, hidx_cond (Or.inl hc), hfit⟩
-    try exact ⟨s.mem d.1.1, hw_eq, hw, hbw, hidx_cond (Or.inr hc), hfit⟩
-    try omega
+    first
+      | exact ⟨s.mem d.1.1, hw_eq, hw, hbw, hidx_cond (Or.inl hc), hfit⟩
+      | exact ⟨s.mem d.1.1, hw_eq, hw, hbw, hidx_cond (Or.inr hc), hfit⟩
+      | omega
 
 /-! ## 3. Generic `RealizesBounded` → `RCode` leaf lifter (`emitLeafCode`) -/
 

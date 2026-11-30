@@ -57,7 +57,7 @@ example : 4 * (2 * (10 : ℝ) + 1) * 10 * Real.exp (-10) < 1 := by
   rw [Real.exp_neg, mul_inv_lt_iff₀ (Real.exp_pos 10)]
   have h : (2 : ℝ) ^ 10 ≤ Real.exp 1 ^ 10 :=
     pow_le_pow_left₀ (by norm_num) (by linarith [Real.add_one_le_exp (1 : ℝ)]) _
-  rw [← Real.exp_nat_mul] at h
+  rw [← Real.exp_natCast_mul] at h
   norm_num at h ⊢
   linarith
 
@@ -152,11 +152,10 @@ private theorem witness_support :
   refine ⟨![![1]], hspos, ?_⟩
   refine ⟨![8], he, ?_⟩
   refine ⟨![![8]], ?_, rfl⟩
-  all_goals
-    rw [PMF.mem_support_pi_iff]
-    intro j
-    fin_cases j
-    exact he
+  rw [PMF.mem_support_pi_iff]
+  intro j
+  fin_cases j
+  exact he
 
 /-- The smallest family member has positive actual failure; negligibility is asymptotic. -/
 example : 0 < ((sampledView 8).toOuterMeasure failure).toReal := by

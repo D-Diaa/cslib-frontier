@@ -130,7 +130,7 @@ lemma coeff_coeff_weightTagHom_eq_ite (w : σ → ℕ)
           Polynomial.monomial (monomialWeight w e)
             (MvPolynomial.monomial e (p.coeff e)))) = _
   simp only [map_sum, Polynomial.lcoeff_apply,
-    MvPolynomial.lcoeff_apply, Polynomial.coeff_monomial]
+    MvPolynomial.lcoeff_apply, Polynomial.coeff_monomial, Finsupp.single_apply]
   by_cases hd : d ∈ p.support
   · rw [Finset.sum_eq_single d]
     · by_cases hw : monomialWeight w d = k
@@ -570,22 +570,22 @@ lemma trailingCoeffSlice_standardBasis_linearIndependent
     LinearIndependent D
       (fun s : StandardMinorProductIndex (n + 1) m ↦
         (maximalMinorWeightHom D n m
-          (minorListPoly (D := D) s.1)).coeff
-            (maximalMinorCount s.1)) := by
+          (minorListPoly (D := D) s.val)).coeff
+            (maximalMinorCount s.val)) := by
   apply monic_family_linearIndependent_of_degree_injective
     (m := (MonomialOrder.lex :
       MonomialOrder (StandardAuxVar (n + 1) m)))
   · intro s
     exact (trailingCoeffSlice_degree_code_monic
-      (D := D) s.1 s.2.2).2
+      (D := D) s.val s.property.2).2
   · intro s t hdegree
     have hs := (trailingCoeffSlice_degree_code_monic
-      (D := D) s.1 s.2.2).1
+      (D := D) s.val s.property.2).1
     have ht := (trailingCoeffSlice_degree_code_monic
-      (D := D) t.1 t.2.2).1
+      (D := D) t.val t.property.2).1
     apply Subtype.ext
     apply standardDiagonalCode_injective_on_standard
-      s.2.1 t.2.1 s.2.2 t.2.2
+      s.property.1 t.property.1 s.property.2 t.property.2
     rw [← hs, ← ht]
     exact hdegree
 
@@ -605,12 +605,12 @@ lemma maximalMinorWeightHom_coeff_smul
 lemma maximalMinorWeightHom_basis_coeff_eq_zero_of_lt_count
     {D : Type*} [CommRing D] {n m k : ℕ}
     (s : StandardMinorProductIndex (n + 1) m)
-    (hk : k < maximalMinorCount s.1) :
+    (hk : k < maximalMinorCount s.val) :
     (maximalMinorWeightHom D n m
-      (minorListPoly (D := D) s.1)).coeff k = 0 := by
+      (minorListPoly (D := D) s.val)).coeff k = 0 := by
   exact (Polynomial.X_pow_dvd_iff.mp
     (X_pow_maximalMinorCount_dvd_maximalMinorWeightHom_minorListPoly
-      (D := D) s.1)) k hk
+      (D := D) s.val)) k hk
 
 /-- For an arbitrary nonzero polynomial, any certified least
 maximal-minor count in its standard-basis support is its tagged trailing
@@ -620,18 +620,18 @@ theorem natTrailingDegree_maximalMinorWeightHom_eq_of_isMinCount
     (f : GenericPoly D (n + 1) m) (_hf : f ≠ 0) (c : ℕ)
     (hc_exists : ∃ s ∈
       ((standardMinorProductBasis D (n + 1) m).repr f).support,
-        maximalMinorCount s.1 = c)
+        maximalMinorCount s.val = c)
     (hc_min : ∀ s ∈
       ((standardMinorProductBasis D (n + 1) m).repr f).support,
-        c ≤ maximalMinorCount s.1) :
+        c ≤ maximalMinorCount s.val) :
     (maximalMinorWeightHom D n m f).natTrailingDegree = c := by
   let b := standardMinorProductBasis D (n + 1) m
   let S := (b.repr f).support
   obtain ⟨s₀, hs₀S, hs₀c⟩ :
-      ∃ s₀ ∈ S, maximalMinorCount s₀.1 = c := by
+      ∃ s₀ ∈ S, maximalMinorCount s₀.val = c := by
     simpa [b, S] using hc_exists
   have hc_le (s : StandardMinorProductIndex (n + 1) m) (hs : s ∈ S) :
-      c ≤ maximalMinorCount s.1 := by
+      c ≤ maximalMinorCount s.val := by
     exact hc_min s (by simpa [b, S] using hs)
   have hexpand :
       (b.repr f).sum (fun s a ↦ a • b s) = f := by
@@ -641,7 +641,7 @@ theorem natTrailingDegree_maximalMinorWeightHom_eq_of_isMinCount
       (maximalMinorWeightHom D n m f).coeff k =
         ∑ s ∈ S, (b.repr f) s •
           (maximalMinorWeightHom D n m
-            (minorListPoly (D := D) s.1)).coeff k := by
+            (minorListPoly (D := D) s.val)).coeff k := by
     conv_lhs => rw [← hexpand]
     change (Polynomial.lcoeff (StandardAuxPoly D (n + 1) m) k)
         (maximalMinorWeightHom D n m
@@ -659,16 +659,16 @@ theorem natTrailingDegree_maximalMinorWeightHom_eq_of_isMinCount
     intro hzero
     have hrel :
         ∑ s ∈ S,
-          (if maximalMinorCount s.1 = c then (b.repr f) s else 0) •
+          (if maximalMinorCount s.val = c then (b.repr f) s else 0) •
             (maximalMinorWeightHom D n m
-              (minorListPoly (D := D) s.1)).coeff
-                (maximalMinorCount s.1) = 0 := by
+              (minorListPoly (D := D) s.val)).coeff
+                (maximalMinorCount s.val) = 0 := by
       rw [← hzero, hcoeffExpand c]
       apply Finset.sum_congr rfl
       intro s hs
-      by_cases hsc : maximalMinorCount s.1 = c
+      by_cases hsc : maximalMinorCount s.val = c
       · simp [hsc]
-      · have hlt : c < maximalMinorCount s.1 :=
+      · have hlt : c < maximalMinorCount s.val :=
           lt_of_le_of_ne (hc_le s hs) (Ne.symm hsc)
         rw [maximalMinorWeightHom_basis_coeff_eq_zero_of_lt_count s hlt]
         simp [hsc]
@@ -676,7 +676,7 @@ theorem natTrailingDegree_maximalMinorWeightHom_eq_of_isMinCount
       (linearIndependent_iff'.mp
         (trailingCoeffSlice_standardBasis_linearIndependent
           (D := D) (n := n) (m := m)))
-        S (fun s ↦ if maximalMinorCount s.1 = c then (b.repr f) s else 0)
+        S (fun s ↦ if maximalMinorCount s.val = c then (b.repr f) s else 0)
         hrel s₀ hs₀S
     rw [ite_eq_left hs₀c] at hzeroCoeff
     have hs₀ne : (b.repr f) s₀ ≠ 0 := by
@@ -693,7 +693,7 @@ theorem natTrailingDegree_maximalMinorWeightHom_eq_of_isMinCount
     rw [hcoeffExpand]
     apply Finset.sum_eq_zero
     intro s hs
-    have hks : k < maximalMinorCount s.1 :=
+    have hks : k < maximalMinorCount s.val :=
       lt_of_lt_of_le hk (hc_le s hs)
     rw [maximalMinorWeightHom_basis_coeff_eq_zero_of_lt_count s hks]
     simp
@@ -706,7 +706,7 @@ noncomputable def standardBasisMaximalOrder
   let b := standardMinorProductBasis D (n + 1) m
   let S := (b.repr f).support
   if hS : S.Nonempty then
-    (S.image (fun s ↦ maximalMinorCount s.1)).min' (hS.image _)
+    (S.image (fun s ↦ maximalMinorCount s.val)).min' (hS.image _)
   else 0
 
 lemma natTrailingDegree_maximalMinorWeightHom_eq_standardBasisMaximalOrder
@@ -722,18 +722,18 @@ lemma natTrailingDegree_maximalMinorWeightHom_eq_standardBasisMaximalOrder
     have h := congrArg b.repr.symm hzero
     simpa using h
   have hS : S.Nonempty := Finsupp.support_nonempty_iff.mpr hrepr
-  let C := S.image (fun s ↦ maximalMinorCount s.1)
+  let C := S.image (fun s ↦ maximalMinorCount s.val)
   have hC : C.Nonempty := hS.image _
   let c := C.min' hC
   have hc_exists : ∃ s ∈
       ((standardMinorProductBasis D (n + 1) m).repr f).support,
-        maximalMinorCount s.1 = c := by
+        maximalMinorCount s.val = c := by
     have hcC : c ∈ C := C.min'_mem hC
     rcases Finset.mem_image.mp hcC with ⟨s, hs, hsc⟩
     exact ⟨s, by simpa [b, S] using hs, hsc⟩
   have hc_min : ∀ s ∈
       ((standardMinorProductBasis D (n + 1) m).repr f).support,
-        c ≤ maximalMinorCount s.1 := by
+        c ≤ maximalMinorCount s.val := by
     intro s hs
     exact C.min'_le _ (Finset.mem_image.mpr
       ⟨s, by simpa [b, S] using hs, rfl⟩)
@@ -748,7 +748,7 @@ lemma le_standardBasisMaximalOrder_iff
     (f : GenericPoly D (n + 1) m) (hf : f ≠ 0) :
     r ≤ standardBasisMaximalOrder D n m f ↔
       ∀ s ∈ ((standardMinorProductBasis D (n + 1) m).repr f).support,
-        r ≤ maximalMinorCount s.1 := by
+        r ≤ maximalMinorCount s.val := by
   let b := standardMinorProductBasis D (n + 1) m
   let S := (b.repr f).support
   have hrepr : b.repr f ≠ 0 := by
@@ -757,7 +757,7 @@ lemma le_standardBasisMaximalOrder_iff
     have h := congrArg b.repr.symm hzero
     simpa using h
   have hS : S.Nonempty := Finsupp.support_nonempty_iff.mpr hrepr
-  let C := S.image (fun s ↦ maximalMinorCount s.1)
+  let C := S.image (fun s ↦ maximalMinorCount s.val)
   have hC : C.Nonempty := hS.image _
   let c := C.min' hC
   have horder : standardBasisMaximalOrder D n m f = c := by
@@ -778,7 +778,7 @@ lemma mem_maximalMinorIdealOver_pow_iff_repr_hasMaximalPrefix
     (hnm : n + 1 ≤ m) (f : GenericPoly D (n + 1) m) :
     f ∈ maximalMinorIdealOver D (n + 1) m hnm ^ r ↔
       ∀ s ∈ ((standardMinorProductBasis D (n + 1) m).repr f).support,
-        HasMaximalPrefix r s.1 := by
+        HasMaximalPrefix r s.val := by
   rw [← standardMaximalPrefixIdeal_eq_maximalMinorIdealOver_pow
     D hnm r]
   change f ∈ standardMaximalPrefixSubmodule D (n + 1) m r ↔ _
@@ -786,7 +786,7 @@ lemma mem_maximalMinorIdealOver_pow_iff_repr_hasMaximalPrefix
     D (Nat.succ_pos n) r]
   let b := standardMinorProductBasis D (n + 1) m
   let Q : Set (StandardMinorProductIndex (n + 1) m) :=
-    {s | HasMaximalPrefix r s.1}
+    {s | HasMaximalPrefix r s.val}
   change f ∈ Submodule.span D (b '' Q) ↔ _
   rw [Module.Basis.mem_span_image (b := b)]
   rfl
@@ -811,7 +811,7 @@ theorem mem_maximalMinorIdealOver_pow_iff_trailingDegree
     intro s
     apply imp_congr_right
     intro hs
-    exact hasMaximalPrefix_iff_le_maximalMinorCount s.1 s.2.1
+    exact hasMaximalPrefix_iff_le_maximalMinorCount s.val s.property.1
 
 end LastYWeight
 
@@ -821,7 +821,7 @@ section YZLeftInverse
 matrix at the original generic matrix. -/
 def standardYZEvalBack (D : Type*) [CommSemiring D] (n m : ℕ) :
     StandardAuxPoly D n m →ₐ[D] GenericPoly D n m :=
-  MvPolynomial.bind₁ fun v ↦
+  MvPolynomial.aeval fun v ↦
     match ofLex (ofLex v).2 with
     | Sum.inl i =>
         if (ofLex v).1 = i then 1 else 0
