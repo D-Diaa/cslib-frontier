@@ -17950,6 +17950,249 @@ private theorem nativeLayerSweepNextCall_correct {core capacity big : ℕ}
       (hSweepHeads tr out hr i).trans (Int.ofNat_le.mpr (Nat.le_add_right _ _))
 
 open MultiTapeTM in
+private def layerChildCallCells {big : ℕ} (bank : Fin 4 ↪ Fin big) (c : LayerChildCommand)
+    (cells : Fin big → ℤ → Option Bool) : Fin big → ℤ → Option Bool :=
+  Function.update (Function.update cells (bank 0) (tapeOfList (encLayerReplyContext c.resume)))
+    (bank 1) (tapeOfList (encLayerSweepRequest c.request))
+
+open MultiTapeTM in
+private noncomputable def nativeLayerChildCall {small big : ℕ} {S : Type}
+    (pad : Fin (small + 1) ↪ Fin big) (bank : Fin 4 ↪ Fin big) (copy : Fin 3 ↪ Fin big)
+    (sweep : CountingAuxPDA (small + 1) Bool Bool S) :=
+  let loader := loadLayerChildCommand (Function.Embedding.refl (Fin 4))
+  (ofMultiTapeCTM (MultiTapeCTM.ofDeterministic (loader.extendTapes bank))).seq
+    (nativeLayerSweepNextCall pad copy sweep)
+
+open MultiTapeTM in
+private def NativeLayerChildCallSpec {core capacity big : ℕ} {S : Type}
+    (layout : ReplayVisitLayout core)
+    (pad : Fin (core + 2 + 4 + capacity + 1 + 1) ↪ Fin big) (bank : Fin 4 ↪ Fin big)
+    (copy : Fin 3 ↪ Fin big) (sweep : CountingAuxPDA (core + 2 + 4 + capacity + 1 + 1) Bool Bool S)
+    (input : List Bool) (command : LayerChildCommand) (incoming : Fin 6 → List Bool)
+    (marker : List Bool) (extras : Fin big → ℤ → Option Bool)
+    (sweepClock width radius : ℕ) : Prop :=
+  let raw := encLayerSweepRequest command.request
+  let old := appendLayerTallyTape (layerSweepLoadEntry (input := input) layout incoming) marker
+  let next := appendLayerTallyTape (layerSweepLoadEntry (input := input) layout
+    (Function.update incoming 5 raw)) marker
+  let entry := Sequential.start sweep next
+  let program := nativeLayerChildCall pad bank copy sweep
+  let start := Sequential.start program (old.embedTapes pad extras (fun _ => 0))
+  let loaded := layerChildCallCells bank command extras
+  let loadClock := 9 * width + 28
+  let copyClock := 6 * width + 16
+  Finite (layerMachineState program) ∧
+  program.HaltsWithin (loadClock + (copyClock + sweepClock)) start ∧
+  (∀ trace out, program.runBranch start trace = some out →
+    ∀ i, |out.tapes.workTapePos i| ≤ (radius + max loadClock copyClock : ℕ)) ∧
+  ∃ setupTrace, ∀ trace out, out.Halted →
+    (program.runBranch start trace = some out ↔
+      ∃ tail reached, trace = setupTrace ++ tail ∧
+        sweep.runBranch entry tail = some reached ∧ reached.Halted ∧
+        out = Sequential.right (Sequential.right (reached.embedTapes pad loaded (fun _ => 0))))
+
+open MultiTapeTM in
+/-- A stored child command runs the native sweep after installing its request.
+The continuation and the original command remain on the caller's tapes. -/
+private theorem nativeLayerChildCall_correct {core capacity big : ℕ} {S : Type} [Finite S]
+    (layout : ReplayVisitLayout core)
+    (pad : Fin (core + 2 + 4 + capacity + 1 + 1) ↪ Fin big) (bank : Fin 4 ↪ Fin big)
+    (copy : Fin 3 ↪ Fin big) (hBank : ∀ i, bank i ∉ Set.range pad)
+    (hDest : copy 0 = pad (layerAppendEmbedding _ (layerSweepEntryDestination layout capacity 5)))
+    (hSource : copy 1 = bank 1) (hScratch : copy 2 = bank 3)
+    (sweep : CountingAuxPDA (core + 2 + 4 + capacity + 1 + 1) Bool Bool S)
+    (command : LayerChildCommand) (incoming : Fin 6 → List Bool) (marker : List Bool)
+    (extras : Fin big → ℤ → Option Bool) (sweepClock width radius : ℕ)
+    (hResume : extras (bank 0) = tapeOfList [])
+    (hRequest : extras (bank 1) = tapeOfList [])
+    (hPacket : extras (bank 2) = tapeOfList (encOption encLayerControllerCommand
+      (some (.child command))))
+    (hBlank : extras (bank 3) = tapeOfList [])
+    (hOld : (incoming 5).length ≤ width)
+    (hWidth : (encOption encLayerControllerCommand (some (.child command))).length ≤ width) :
+    let raw := encLayerSweepRequest command.request
+    let next := appendLayerTallyTape (layerSweepLoadEntry (input := input) layout
+      (Function.update incoming 5 raw)) marker
+    let entry := Sequential.start sweep next
+    sweep.HaltsWithin sweepClock entry →
+    (∀ trace out, sweep.runBranch entry trace = some out →
+      ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ)) →
+    NativeLayerChildCallSpec layout pad bank copy sweep input command incoming marker extras
+      sweepClock width radius := by
+  intro _ _ _ hSweep hHeads
+  unfold NativeLayerChildCallSpec
+  intro raw old next entry program start loaded loadClock copyClock
+  let e := Function.Embedding.refl (Fin 4)
+  let localTM := loadLayerChildCommand e
+  let tm := localTM.extendTapes bank
+  let loader := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic tm)
+  let call := nativeLayerSweepNextCall pad copy sweep
+  let blank : Fin big → ℤ := fun _ => 0
+  let cold := old.embedTapes pad extras blank
+  let ready := old.embedTapes pad loaded blank
+  let packet := encOption encLayerControllerCommand (some (.child command))
+  let continuation := encLayerReplyContext command.resume
+  let ws : Fin 4 → List Bool := ![[], [], packet, []]
+  let ws' := Function.update (Function.update ws (e 0) continuation) (e 1) raw
+  let source := wordsCfgAt input 0 (some localTM.q₀) ws []
+  let result := wordsCfgAt input 0 (none : Option (layerMachineState loader)) ws' []
+  let cost := 8 * packet.length + continuation.length + raw.length + 28
+  have hSplit : continuation.length + raw.length ≤ packet.length := by
+    change continuation.length + raw.length ≤
+      (true :: true :: false :: (frame continuation ++ raw)).length
+    simp only [List.length_cons, List.length_append, length_frame]
+    omega
+  have hCost : cost ≤ loadClock := by
+    change packet.length ≤ width at hWidth
+    change 8 * packet.length + continuation.length + raw.length + 28 ≤ 9 * width + 28
+    omega
+  have hRaw : raw.length ≤ width := by
+    change packet.length ≤ width at hWidth
+    omega
+  have hBefore (i : Fin 4) : extras (bank i) = tapeOfList (ws i) := by
+    fin_cases i
+    · exact hResume
+    · exact hRequest
+    · exact hPacket
+    · exact hBlank
+  have hAfter (i : Fin 4) : loaded (bank i) = tapeOfList (ws' i) := by
+    change layerChildCallCells bank command extras (bank i) = _
+    dsimp only [layerChildCallCells, ws', e]
+    fin_cases i <;> simp [bank.injective.eq_iff, hBefore, continuation, raw]
+  have hView {Q : Type} (state : Option Q) (words : Fin 4 → List Bool)
+      (cells : Fin big → ℤ → Option Bool) (hCells : ∀ i, cells (bank i) = tapeOfList (words i)) :
+      let base := (old.embedTapes pad cells blank).tapes
+      embed bank (wordsCfgAt input 0 state words []) base.workTapes base.workTapePos =
+        base.withState state := by
+    intro base
+    have hw (i : Fin 4) : base.workTapes (bank i) =
+        (wordsCfgAt input 0 state words []).workTapes i := by
+      change (embed pad old.tapes cells blank).workTapes (bank i) = _
+      rw [embed_workTapes_of_notMem_range _ _ _ _ (hBank i)]
+      exact hCells i
+    have hp (i : Fin 4) : base.workTapePos (bank i) =
+        (wordsCfgAt input 0 state words []).workTapePos i :=
+      embed_workTapePos_of_notMem_range pad old.tapes cells blank (hBank i)
+    rw [embed_eq_of_forall_embed bank _ hw hp]
+    exact Cfg.ext rfl rfl rfl rfl rfl
+  obtain ⟨pos, _, _, hLocal, ⟨_, hp, rfl, rfl⟩, _⟩ :=
+    transformsWordsAt_loadLayerChildCommand e command input 0 ws rfl rfl rfl rfl
+      input 0 ws [] ⟨rfl, rfl, rfl⟩
+  rw [show pos = 0 from Fin.ext hp, List.append_nil] at hLocal
+  have hLocal' : localTM.runFrom source cost = result := hLocal
+  let setup := Sequential.start loader cold
+  let installed : AuxPDA.Cfg big Bool Bool (layerMachineState loader) input :=
+    ⟨ready.tapes.withState none, ready.stack⟩
+  have hInitial : embed bank source cold.tapes.workTapes cold.tapes.workTapePos = setup.tapes :=
+    hView (some localTM.q₀) ws extras hBefore
+  have hFinal :
+      embed bank result cold.tapes.workTapes cold.tapes.workTapePos = installed.tapes := by
+    have hh := hView (none : Option (layerMachineState loader)) ws' loaded hAfter
+    have hOutside (j : Fin big) (hj : j ∉ Set.range bank) :
+        cold.tapes.workTapes j = ready.tapes.workTapes j := by
+      by_cases hpad : j ∈ Set.range pad
+      · obtain ⟨i, rfl⟩ := hpad
+        exact (embed_workTapes_embed pad old.tapes extras blank i).trans
+          (embed_workTapes_embed pad old.tapes loaded blank i).symm
+      · change (embed pad old.tapes extras blank).workTapes j =
+          (embed pad old.tapes loaded blank).workTapes j
+        rw [embed_workTapes_of_notMem_range _ _ _ _ hpad,
+          embed_workTapes_of_notMem_range _ _ _ _ hpad]
+        have h0 : j ≠ bank 0 := fun he => hj ⟨0, he.symm⟩
+        have h1 : j ≠ bank 1 := fun he => hj ⟨1, he.symm⟩
+        simp [loaded, layerChildCallCells, Function.update_of_ne h0, Function.update_of_ne h1]
+    change _ = (old.embedTapes pad loaded blank).tapes.withState none
+    rw [← hh]
+    refine Cfg.ext rfl rfl (funext fun i => ?_) rfl rfl
+    by_cases hi : i ∈ Set.range bank
+    · obtain ⟨j, rfl⟩ := hi
+      rw [embed_workTapes_embed, embed_workTapes_embed]
+    · rw [embed_workTapes_of_notMem_range _ _ _ _ hi, embed_workTapes_of_notMem_range _ _ _ _ hi]
+      exact hOutside i hi
+  have hRun : tm.runFrom setup.tapes cost = installed.tapes := by
+    rw [← hInitial, ← embedHom_apply localTM, runFrom_map, embedHom_apply, hLocal', hFinal]
+  have hHalted : (tm.runFrom setup.tapes cost).Halted :=
+    hRun.symm ▸ (show installed.Halted from rfl)
+  obtain ⟨loadTrace, ⟨hlen, hLoad⟩, _⟩ :=
+    existsUnique_runBranch_ofDeterministic tm setup cost hHalted
+  rw [hRun] at hLoad
+  have hLoad' : loader.runBranch setup loadTrace = some installed := hLoad
+  have hDet := ofDeterministic_actions_length_le_one (Stack := Bool) tm (input := input)
+  have hLoadTime : loader.HaltsWithin loadClock setup :=
+    (loader.haltsWithin_of_runBranch_of_actions_length_le_one hDet hLoad' rfl).mono
+      (hlen.trans hCost)
+  have hLoadedReq : loaded (copy 1) = tapeOfList raw := hSource ▸ hAfter 1
+  have hLoadedScratch : loaded (copy 2) = tapeOfList [] := hScratch ▸ hAfter 3
+  have hCall := nativeLayerSweepNextCall_correct (input := input) layout pad copy hDest
+    (hSource ▸ hBank 1) (hScratch ▸ hBank 3) sweep command.request incoming marker loaded
+    hLoadedReq hLoadedScratch sweepClock width radius hOld hRaw hSweep hHeads
+  obtain ⟨hFinite, hCallTime, hCallHeads, copyTrace, hCallTrace⟩ := hCall
+  let afterLoad := Sequential.start call ready
+  have hAfterLoad : Sequential.start call installed = afterLoad := rfl
+  have hStart : start = Sequential.left call setup := by
+    refine AuxPDA.Cfg.ext (Cfg.ext ?_ rfl rfl rfl rfl) rfl
+    exact congrArg some (seq_q₀ loader call)
+  have hUnique (trace out) (ht : loader.runBranch setup trace = some out) (hh : out.Halted) :
+      out = installed := by
+    have he := runBranch_unique_of_actions_length_le_one loader hDet ht hLoad' hh rfl
+    rw [he, hLoad'] at ht
+    exact Option.some.inj ht.symm
+  refine ⟨?_, ?_, ?_, loadTrace ++ copyTrace, ?_⟩
+  · have : Finite (layerMachineState call) := hFinite
+    dsimp only [program, nativeLayerChildCall, loadLayerChildCommand, layerMachineState]
+    exact inferInstanceAs (Finite (layerMachineState loader ⊕ layerMachineState call))
+  · rw [hStart]
+    apply Sequential.haltsWithin_left loader call hLoadTime
+    intro trace out ht hh
+    rw [hUnique trace out ht hh, hAfterLoad]
+    exact hCallTime
+  · intro trace out hr
+    have hInitialHeads (i : Fin big) : |setup.tapes.workTapePos i| ≤ (radius : ℤ) := by
+      change |(embed pad old.tapes extras blank).workTapePos i| ≤ _
+      by_cases hi : i ∈ Set.range pad
+      · obtain ⟨j, rfl⟩ := hi
+        rw [embed_workTapePos_embed]
+        exact hHeads [] entry rfl j
+      · rw [embed_workTapePos_of_notMem_range _ _ _ _ hi, abs_zero]
+        exact Int.natCast_nonneg _
+    rw [hStart] at hr
+    apply Sequential.runBranch_workTapePos loader call setup
+      (fun pos => ∀ i, |pos i| ≤ (radius + max loadClock copyClock : ℕ)) _ _ hr
+    · intro indices out hs i
+      exact (abs_workTapePos_le_of_length_le hs hInitialHeads (hLoadTime.length_le hs) i).trans
+        (Int.ofNat_le.mpr (Nat.add_le_add_left (le_max_left _ _) _))
+    · intro before mid hb hh tail out ht i
+      rw [hUnique before mid hb hh, hAfterLoad] at ht
+      exact (hCallHeads tail out ht i).trans
+        (Int.ofNat_le.mpr (Nat.add_le_add_left (le_max_right _ _) _))
+  · intro trace out hh
+    let final : AuxPDA.Cfg big Bool Bool (layerMachineState call) input :=
+      ⟨out.tapes.withState none, out.stack⟩
+    have hout : Sequential.right (First := layerMachineState loader) final = out :=
+      AuxPDA.Cfg.ext (Cfg.ext hh.symm rfl rfl rfl rfl) rfl
+    constructor
+    · intro hr
+      rw [hStart, ← hout] at hr
+      obtain ⟨tail, he, ht⟩ := (Sequential.runBranch_eq_some_iff_after_deterministic_first
+        loader call hDet hLoad' rfl final rfl trace).mp hr
+      rw [hAfterLoad] at ht
+      obtain ⟨rest, reached, hTrace, hBranch, hHalt, hReached⟩ := (hCallTrace tail final rfl).mp ht
+      refine ⟨rest, reached, ?_, hBranch, hHalt, ?_⟩
+      · rw [he, hTrace, List.append_assoc]
+      · rw [← hout, hReached]
+    · rintro ⟨tail, reached, rfl, hBranch, hHalt, rfl⟩
+      rw [hStart, List.append_assoc]
+      apply Sequential.runBranch_append loader call hLoad' rfl
+      rw [hAfterLoad]
+      have hPadded : (Sequential.right (First := layerMachineState
+        (ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic
+          (replaceWorkWord copy true)))) (reached.embedTapes pad loaded blank)).Halted :=
+        Option.map_eq_none_iff.mpr hHalt
+      exact (hCallTrace (copyTrace ++ tail)
+        (Sequential.right (reached.embedTapes pad loaded blank)) hPadded).mpr
+        ⟨tail, reached, rfl, hBranch, hHalt, rfl⟩
+
+open MultiTapeTM in
 private structure LayerSweepRequestWriterTapes {small big : ℕ} (k : ℕ)
     (pad : Fin small ↪ Fin big) (dest : Fin small) where
   /-- The work tapes, answer tape and virtual prefix of the buffered query. -/
@@ -18217,6 +18460,71 @@ private def nativeLayerSweepObserve {m : ℕ} {S : Type}
     (Decoder.nat.option.option).decode (readSweepWord (cfg.tapes.workTapes reply) 0 width)
   else none
 
+open MultiTapeTM in
+private theorem nativeLayerSweepObserve_padded {small big : ℕ} {F G S : Type}
+    (pad : Fin small ↪ Fin big) (status reply : Fin small) (width : ℕ)
+    (out : AuxPDA.Cfg small Bool Bool S input)
+    (cells : Fin big → ℤ → Option Bool) (heads : Fin big → ℤ) :
+    nativeLayerSweepObserve (pad status) (pad reply) width
+      (Sequential.right (First := F)
+        (Sequential.right (First := G) (out.embedTapes pad cells heads))) =
+      nativeLayerSweepObserve status reply width out := by
+  let tapes := embed pad out.tapes cells heads
+  have hStatus : tapes.workTapeSymbols (pad status) = out.tapes.workTapeSymbols status :=
+    embed_workTapeSymbols_embed _ _ _ _ _
+  have hReply : tapes.workTapeSymbols (pad reply) = out.tapes.workTapeSymbols reply :=
+    embed_workTapeSymbols_embed _ _ _ _ _
+  have hWord : tapes.workTapes (pad reply) = out.tapes.workTapes reply :=
+    embed_workTapes_embed _ _ _ _ _
+  change (if tapes.workTapeSymbols (pad status) = some true ∧
+      tapes.workTapeSymbols (pad reply) = some true then
+      (Decoder.nat.option.option).decode (readSweepWord (tapes.workTapes (pad reply)) 0 width)
+    else none) = nativeLayerSweepObserve status reply width out
+  rw [hStatus, hReply, hWord]
+  rfl
+
+open MultiTapeTM in
+/-- The fixed setup prefix leaves the same tagged reply on every complete sweep trace.
+In particular, a rejected trace and a successful false-child reply remain distinct. -/
+private theorem NativeLayerChildCallSpec.replies {core capacity big : ℕ} {S : Type}
+    (layout : ReplayVisitLayout core)
+    (pad : Fin (core + 2 + 4 + capacity + 1 + 1) ↪ Fin big) (bank : Fin 4 ↪ Fin big)
+    (copy : Fin 3 ↪ Fin big) (sweep : CountingAuxPDA (core + 2 + 4 + capacity + 1 + 1) Bool Bool S)
+    (input : List Bool) (command : LayerChildCommand) (incoming : Fin 6 → List Bool)
+    (marker : List Bool) (extras : Fin big → ℤ → Option Bool) (sweepClock width radius : ℕ)
+    (status reply : Fin (core + 2 + 4 + capacity + 1 + 1)) (replyWidth : ℕ)
+    (hCall : NativeLayerChildCallSpec layout pad bank copy sweep input command incoming marker
+      extras sweepClock width radius) :
+    let old := appendLayerTallyTape (layerSweepLoadEntry (input := input) layout incoming) marker
+    let next := appendLayerTallyTape (layerSweepLoadEntry (input := input) layout
+      (Function.update incoming 5 (encLayerSweepRequest command.request))) marker
+    let entry := Sequential.start sweep next
+    let program := nativeLayerChildCall pad bank copy sweep
+    let start := Sequential.start program (old.embedTapes pad extras (fun _ => 0))
+    ∃ setupTrace, ∀ trace answer,
+      (∃ out, program.runBranch start trace = some out ∧ out.Halted ∧
+        nativeLayerSweepObserve (pad status) (pad reply) replyWidth out = answer) ↔
+      ∃ tail reached, trace = setupTrace ++ tail ∧ sweep.runBranch entry tail = some reached ∧
+        reached.Halted ∧ nativeLayerSweepObserve status reply replyWidth reached = answer := by
+  intro old next entry program start
+  obtain ⟨_, _, _, setupTrace, hTrace⟩ := hCall
+  refine ⟨setupTrace, fun trace answer => ?_⟩
+  constructor
+  · rintro ⟨out, hRun, hHalted, hAnswer⟩
+    obtain ⟨tail, reached, hPrefix, hBranch, hDone, rfl⟩ := (hTrace trace out hHalted).mp hRun
+    exact ⟨tail, reached, hPrefix, hBranch, hDone,
+      ((nativeLayerSweepObserve_padded pad status reply replyWidth reached _ _).symm.trans
+        hAnswer)⟩
+  · rintro ⟨tail, reached, rfl, hBranch, hHalted, hAnswer⟩
+    let large := reached.embedTapes pad (layerChildCallCells bank command extras) (fun _ => 0)
+    let final : AuxPDA.Cfg big Bool Bool (layerMachineState program) input :=
+      Sequential.right (Sequential.right large)
+    have hFinal : final.Halted :=
+      Option.map_eq_none_iff.mpr (Option.map_eq_none_iff.mpr hHalted)
+    refine ⟨final, (hTrace _ final hFinal).mpr ⟨tail, reached, rfl, hBranch, hHalted, rfl⟩,
+      hFinal, ?_⟩
+    exact (nativeLayerSweepObserve_padded pad status reply replyWidth reached _ _).trans hAnswer
+
 /-- Interpret all bounded first-halting traces as separate tagged outcomes.
 Equal answers from distinct traces remain separate, and the outer absence marks rejection. -/
 private noncomputable def nativeLayerSweepTaggedReplies {m : ℕ} {S : Type}
@@ -18277,8 +18585,8 @@ private theorem nativeLayerSweepReplies_eq_singleton {m : ℕ} {S : Type}
 
 open AuxPDA AuxPDACompiler MultiTapeTM in
 /-- A passing layer-weight sweep returns an encoded reply and normalizes the workspace.
-The first call writes its marker from the physical input. Later calls copy the request
-from a controller tape and preserve the other controller words.
+The first call writes its marker from the physical input. Later calls can install
+a prepared child command while preserving the controller's continuation.
 With the previous layer isolated, the bounded traces give singleton replies to the
 next-layer scan. This last statement uses the list interpretation of the calls. -/
 private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List Bool}
@@ -18338,16 +18646,23 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
                     ∃ tail reached, trace = setupTrace ++ tail ∧
                       machine.runBranch start tail = some reached ∧ reached.Halted ∧
                       out = Sequential.right (padLayerSweepWorkspace scratch reached))) ∧
-              (∀ (big : ℕ) (pad : Fin (m + 1) ↪ Fin big) (copy : Fin 3 ↪ Fin big),
+              (∀ (big : ℕ) (pad : Fin (m + 1) ↪ Fin big) (bank : Fin 4 ↪ Fin big)
+                (copy : Fin 3 ↪ Fin big),
+                (∀ i, bank i ∉ Set.range pad) →
                 copy 0 = pad (lift (layerSweepEntryDestination layout capacity 5)) →
-                copy 1 ∉ Set.range pad → copy 2 ∉ Set.range pad →
-                ∀ (extras : Fin big → ℤ → Option Bool) (prior : List Bool),
-                  extras (copy 1) = tapeOfList (encLayerSweepRequest request) →
-                  extras (copy 2) = tapeOfList [] →
-                  prior.length ≤ 3 * width a →
-                  NativeLayerSweepNextCallSpec layout pad copy machine (encA a) request
+                copy 1 = bank 1 → copy 2 = bank 3 →
+                ∀ (extras : Fin big → ℤ → Option Bool) (prior : List Bool)
+                  (resume : LayerReplyContext) (childWidth : ℕ),
+                  let command : LayerChildCommand := ⟨resume, request⟩
+                  extras (bank 0) = tapeOfList [] → extras (bank 1) = tapeOfList [] →
+                  extras (bank 2) = tapeOfList
+                    (encOption encLayerControllerCommand (some (.child command))) →
+                  extras (bank 3) = tapeOfList [] → prior.length ≤ childWidth →
+                  (encOption encLayerControllerCommand (some (.child command))).length ≤
+                    childWidth →
+                  NativeLayerChildCallSpec layout pad bank copy machine (encA a) command
                     (Function.update incoming 5 prior) (marker a) extras (clock (n a))
-                    (3 * width a) (spaceFactor * ((n a).log2 + 1))) ∧
+                    childWidth (spaceFactor * ((n a).log2 + 1))) ∧
               (∀ (big : ℕ) (pad : Fin (m + 1) ↪ Fin big)
                 (bank : LayerSweepRequestWriterTapes reqWork pad
                   (lift (layerSweepEntryDestination layout capacity 5)))
@@ -18548,19 +18863,20 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
       apply Nat.mul_le_mul_left
       simp only [Nat.add_mul, Nat.mul_assoc, Nat.one_mul]
       omega
-  · intro big pad copy hdest hsource hscratch extras prior hsourceWord hblank hprior
+  · intro big pad bank copy hOutside hDest hSource hScratch extras prior resume childWidth
+      command hResume hRequestWord hPacket hBlank hPrior hWidth
     let _ : Finite (layerMachineState call) := hCallFinite
-    have hOld : (Function.update incoming 5 prior 5).length ≤ 3 * (wordFactor * L) := by
+    have hOld : (Function.update incoming 5 prior 5).length ≤ childWidth := by
       rwa [Function.update_self]
     have hReplace : Function.update (Function.update incoming 5 prior) 5
         (encLayerSweepRequest request) = incoming := by
       rw [Function.update_idem, ← hRequest, Function.update_eq_self]
-    have hNext := nativeLayerSweepNextCall_correct (input := encA a) layout pad copy hdest
-      hsource hscratch call request (Function.update incoming 5 prior) marker extras hsourceWord
-      hblank (clock (n a)) (3 * (wordFactor * L)) (spaceFactor * L) hOld hFresh
-    dsimp only at hNext
-    rw [hReplace] at hNext
-    exact hNext hTime' hStartHeads
+    have hTime := nativeLayerChildCall_correct (input := encA a) layout pad bank copy hOutside
+      hDest hSource hScratch call command (Function.update incoming 5 prior) marker extras
+      (clock (n a)) childWidth (spaceFactor * L) hResume hRequestWord hPacket hBlank hOld hWidth
+    dsimp only [command] at hTime
+    rw [hReplace] at hTime
+    exact hTime hTime' hStartHeads
   · intro big pad bank extras heads prior hPrior hHeads' hBank
     let _ : Finite ReqControl := hReqFinite
     let _ : Finite (layerMachineState call) := hCallFinite
