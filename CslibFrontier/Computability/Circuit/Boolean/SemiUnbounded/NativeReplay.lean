@@ -13831,6 +13831,30 @@ private def layerCommandHandlerEntry {m : ℕ} {S : Type}
   ⟨embed route (wordsCfgAt input cfg.tapes.inputPos none ws cfg.tapes.output)
     cfg.tapes.workTapes cfg.tapes.workTapePos, cfg.stack⟩
 
+private theorem layerCommandHandlerEntry_tapes {m : ℕ} {S : Type}
+    (route : Fin 4 ↪ Fin m) (command : Option LayerControllerCommand)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) :
+    let entry := layerCommandHandlerEntry route command cfg
+    let tag := layerCommandRoute command
+    let words : Fin 4 → List Bool :=
+      ![[tag.flag true], [tag.flag false], encOption encLayerControllerCommand command, []]
+    (∀ j, entry.tapes.workTapes (route j) = tapeOfList (words j) ∧
+      entry.tapes.workTapePos (route j) = 0) ∧
+    ∀ i ∉ Set.range route, entry.tapes.workTapes i = cfg.tapes.workTapes i ∧
+      entry.tapes.workTapePos i = cfg.tapes.workTapePos i := by
+  intro entry tag words
+  let ws := layerCommandRouteWords (Function.Embedding.refl (Fin 4)) command
+    (layerCommandRouteEntry command)
+  let localCfg := wordsCfgAt input cfg.tapes.inputPos (none : Option Unit) ws cfg.tapes.output
+  refine ⟨?_, ?_⟩
+  · intro j
+    refine ⟨(embed_workTapes_embed route localCfg _ _ j).trans ?_,
+      embed_workTapePos_embed route localCfg _ _ j⟩
+    fin_cases j <;> rfl
+  · intro i hi
+    exact ⟨embed_workTapes_of_notMem_range route localCfg _ _ hi,
+      embed_workTapePos_of_notMem_range route localCfg _ _ hi⟩
+
 private theorem layerCommandHandlerEntry_update {m : ℕ} {S : Type}
     (route : Fin 4 ↪ Fin m) (command : Option LayerControllerCommand)
     (cfg : AuxPDA.Cfg m Bool Bool S input) (slot : Fin 4) (cells : ℤ → Option Bool) :
@@ -20906,35 +20930,24 @@ private theorem layerValueCommandEntry {m : ℕ} {S : Type}
       ∀ i, entry.tapes.workTapePos (e i) = 0 := by
   intro entry
   let route := layerValueRoute e
-  let cmd := some (layerCommandOfValue v)
-  let localWords := layerCommandRouteWords (Function.Embedding.refl (Fin 4)) cmd
-    (layerCommandRouteEntry cmd)
-  let localCfg := wordsCfgAt input cfg.tapes.inputPos (none : Option Unit) localWords
-    cfg.tapes.output
-  change (∀ i, (embed route localCfg cfg.tapes.workTapes cfg.tapes.workTapePos).workTapes (e i) =
-    _) ∧ ∀ i, (embed route localCfg cfg.tapes.workTapes cfg.tapes.workTapePos).workTapePos (e i) = 0
-  have ht (i : Fin 4) : localCfg.workTapes i =
-      tapeOfList (layerValueEntryWords v (i.castLE (by decide : 4 ≤ 6))) := by
-    fin_cases i <;> rfl
-  have hOutside (i : Fin 6) (hi : 4 ≤ i.val) : e i ∉ Set.range route := by
+  obtain ⟨hInside, hOutside⟩ := layerCommandHandlerEntry_tapes route
+    (some (layerCommandOfValue v)) cfg
+  have hSep (i : Fin 6) (hi : 4 ≤ i.val) : e i ∉ Set.range route := by
     rintro ⟨j, hj⟩
     have he := congrArg Fin.val (e.injective hj)
     exact (Nat.not_le_of_gt j.isLt) (he ▸ hi)
-  refine ⟨?_, ?_⟩ <;> intro i
-  · fin_cases i
-    · exact (embed_workTapes_embed route _ _ _ 0).trans (ht 0)
-    · exact (embed_workTapes_embed route _ _ _ 1).trans (ht 1)
-    · exact (embed_workTapes_embed route _ _ _ 2).trans (ht 2)
-    · exact (embed_workTapes_embed route _ _ _ 3).trans (ht 3)
-    · exact (embed_workTapes_of_notMem_range _ _ _ _ (hOutside 4 (by decide))).trans hValue.1
-    · exact (embed_workTapes_of_notMem_range _ _ _ _ (hOutside 5 (by decide))).trans hScratch.1
-  · fin_cases i
-    · exact embed_workTapePos_embed route _ _ _ 0
-    · exact embed_workTapePos_embed route _ _ _ 1
-    · exact embed_workTapePos_embed route _ _ _ 2
-    · exact embed_workTapePos_embed route _ _ _ 3
-    · exact (embed_workTapePos_of_notMem_range _ _ _ _ (hOutside 4 (by decide))).trans hValue.2
-    · exact (embed_workTapePos_of_notMem_range _ _ _ _ (hOutside 5 (by decide))).trans hScratch.2
+  have hTapes (i : Fin 6) : entry.tapes.workTapes (e i) =
+      tapeOfList (layerValueEntryWords v i) ∧ entry.tapes.workTapePos (e i) = 0 := by
+    fin_cases i
+    · exact hInside 0
+    · exact hInside 1
+    · exact hInside 2
+    · exact hInside 3
+    · obtain ⟨hw, hp⟩ := hOutside (e 4) (hSep 4 (by decide))
+      exact ⟨hw.trans hValue.1, hp.trans hValue.2⟩
+    · obtain ⟨hw, hp⟩ := hOutside (e 5) (hSep 5 (by decide))
+      exact ⟨hw.trans hScratch.1, hp.trans hScratch.2⟩
+  exact ⟨fun i => (hTapes i).1, fun i => (hTapes i).2⟩
 
 private def layerValueExitData {m : ℕ} (e : Fin 6 ↪ Fin m) (v : LayerCommandValue)
     (cfg : Cfg m Bool Unit input) : Cfg m Bool Unit input :=
@@ -21210,6 +21223,10 @@ private def layerChildControllerExitWords (command : LayerChildCommand)
     encOption encNextLayerState next, [], encLayerReplyContext command.resume,
     encLayerSweepRequest command.request]
 
+private noncomputable abbrev layerChildControllerResetWords {m : ℕ} (e : Fin 8 ↪ Fin m)
+    (command : LayerChildCommand) (next : Option (NextLayerState ℕ)) : Fin m → List Bool :=
+  Function.extend e (layerChildControllerExitWords command next) (fun _ => [])
+
 /-- A published child exit has contiguous words at the reset's source and cleared tapes.
 On success the source is the resumed state, and on rejection its blank word closes the loop. -/
 private theorem layerChildController_resetReady {small m : ℕ} {S : Type}
@@ -21227,7 +21244,7 @@ private theorem layerChildController_resetReady {small m : ℕ} {S : Type}
         (e 4) (tapeOfList (encOption encNextLayerState next)) i ∧
       cfg.tapes.workTapePos i = heads i) :
     let layout := layerChildControllerReset e
-    let words := Function.extend e (layerChildControllerExitWords command next) (fun _ => [])
+    let words := layerChildControllerResetWords e command next
     LayerControllerResetReady layout (cfg.tapes.withState none)
       (layerChildControllerPacketWord command) (encOption encNextLayerState next)
       words (fun _ => 0) := by
@@ -21261,6 +21278,272 @@ private theorem layerChildController_resetReady {small m : ℕ} {S : Type}
 
 private def layerControllerValueTapes {m : ℕ} (tapes : Fin 8 ↪ Fin m) : Fin 6 ↪ Fin m :=
   (Fin.castLEEmb (by decide : 6 ≤ 8)).trans tapes
+
+/-- Routing a child command prepares exactly the packet and two flags. The buffers
+used by the child call and its reply keep their blank words and origin. -/
+private theorem layerChildController_entryTapes {m : ℕ} {S : Type}
+    (e : Fin 8 ↪ Fin m) (command : LayerChildCommand) (cfg : AuxPDA.Cfg m Bool Bool S input)
+    (hExtra : ∀ j : Fin 8, 4 ≤ j.val → cfg.tapes.workTapes (e j) = tapeOfList [] ∧
+      cfg.tapes.workTapePos (e j) = 0) :
+    let route := layerValueRoute (layerControllerValueTapes e)
+    let entry := layerCommandHandlerEntry route (some (.child command)) cfg
+    let words : Fin 8 → List Bool :=
+      ![[true], [false], layerChildControllerPacketWord command, [], [], [], [], []]
+    ∀ j, entry.tapes.workTapes (e j) = tapeOfList (words j) ∧
+      entry.tapes.workTapePos (e j) = 0 := by
+  intro route entry words j
+  obtain ⟨hInside, hOutside⟩ := layerCommandHandlerEntry_tapes route (some (.child command)) cfg
+  have hSep (j : Fin 8) (hj : 4 ≤ j.val) : e j ∉ Set.range route := by
+    rintro ⟨i, hi⟩
+    have he := congrArg Fin.val (e.injective hi)
+    exact (Nat.not_le_of_gt i.isLt) (he ▸ hj)
+  have hKeep (j : Fin 8) (hj : 4 ≤ j.val) :
+      entry.tapes.workTapes (e j) = tapeOfList [] ∧ entry.tapes.workTapePos (e j) = 0 := by
+    have h := hOutside (e j) (hSep j hj)
+    exact ⟨h.1.trans (hExtra j hj).1, h.2.trans (hExtra j hj).2⟩
+  fin_cases j
+  · exact hInside 0
+  · exact hInside 1
+  · exact hInside 2
+  · exact hInside 3
+  · exact hKeep 4 (by decide)
+  · exact hKeep 5 (by decide)
+  · exact hKeep 6 (by decide)
+  · exact hKeep 7 (by decide)
+
+/-- A command dispatched on external tapes preserves the nested sweep configuration.
+The child phase may use the routed entry's arrays as the external tape contents. -/
+private theorem layerChildController_embeddedEntry {small big : ℕ} {T : Type}
+    (e : Fin 8 ↪ Fin big) (pad : Fin small ↪ Fin big)
+    (base : AuxPDA.Cfg small Bool Bool Unit input) (command : LayerChildCommand)
+    (extras : Fin big → ℤ → Option Bool) (heads : Fin big → ℤ)
+    (hOutside : ∀ j, e j ∉ Set.range pad)
+    (phase : CountingAuxPDA big Bool Bool T) :
+    let cfg := base.embedTapes pad extras heads
+    let route := layerValueRoute (layerControllerValueTapes e)
+    let entry := layerCommandHandlerEntry route (some (.child command)) cfg
+    Sequential.start phase (base.embedTapes pad entry.tapes.workTapes entry.tapes.workTapePos) =
+      Sequential.start phase entry := by
+  intro cfg route entry
+  obtain ⟨_, hKeep⟩ := layerCommandHandlerEntry_tapes route (some (.child command)) cfg
+  have hSep (i : Fin small) : pad i ∉ Set.range route := by
+    rintro ⟨j, hj⟩
+    exact hOutside (⟨j.val, by omega⟩ : Fin 8) ⟨i, hj.symm⟩
+  have hData (i : Fin small) :
+      entry.tapes.workTapes (pad i) = base.tapes.workTapes i ∧
+        entry.tapes.workTapePos (pad i) = base.tapes.workTapePos i := by
+    obtain ⟨hw, hp⟩ := hKeep (pad i) (hSep i)
+    exact ⟨hw.trans (embed_workTapes_embed pad base.tapes extras heads i),
+      hp.trans (embed_workTapePos_embed pad base.tapes extras heads i)⟩
+  refine AuxPDA.Cfg.ext ?_ rfl
+  change (embed pad base.tapes entry.tapes.workTapes entry.tapes.workTapePos).withState
+    (some phase.q₀) = entry.tapes.withState (some phase.q₀)
+  rw [embed_eq_of_forall_embed pad _ (fun i => (hData i).1) (fun i => (hData i).2)]
+  exact Cfg.ext rfl rfl rfl rfl rfl
+
+/-- The width of a child packet also bounds each payload and each routing flag. -/
+private theorem layerChildControllerWidths (command : LayerChildCommand) (width : ℕ)
+    (hPacket : (layerChildControllerPacketWord command).length ≤ width) :
+    1 ≤ width ∧ (encLayerReplyContext command.resume).length ≤ width ∧
+      (encLayerSweepRequest command.request).length ≤ width := by
+  change (true :: true :: false :: (frame (encLayerReplyContext command.resume) ++
+    encLayerSweepRequest command.request)).length ≤ width at hPacket
+  simp only [List.length_cons, List.length_append, length_frame] at hPacket
+  omega
+
+private def layerChildControllerResetClock (width replyWidth : ℕ) : ℕ :=
+  26 * max width replyWidth + 42
+
+private theorem layerChildController_resetCost_le {m : ℕ}
+    (e : Fin 8 ↪ Fin m) (command : LayerChildCommand) (next : Option (NextLayerState ℕ))
+    (width replyWidth : ℕ) (hPacket : (layerChildControllerPacketWord command).length ≤ width)
+    (hNext : (encOption encNextLayerState next).length ≤ replyWidth) :
+    layerControllerResetCost (layerChildControllerReset e) (layerChildControllerPacketWord command)
+      (encOption encNextLayerState next) (layerChildControllerResetWords e command next)
+      (fun _ => 0) ≤ layerChildControllerResetClock width replyWidth := by
+  let w := max width replyWidth
+  obtain ⟨hf, hr, hq⟩ := layerChildControllerWidths command width hPacket
+  have hw₁ : width ≤ w := le_max_left _ _
+  have hw₂ : replyWidth ≤ w := le_max_right _ _
+  have hWords (i : Fin m) (hi : i ∈ (layerChildControllerReset e).clear) :
+      ((layerChildControllerResetWords e command next) i).length ≤ w := by
+    change i ∈ [0, 1, 4, 6, 7].map e at hi
+    obtain ⟨j, _, rfl⟩ := List.mem_map.mp hi
+    rw [show layerChildControllerResetWords e command next (e j) =
+      layerChildControllerExitWords command next j from e.injective.extend_apply _ _ j]
+    fin_cases j
+    · exact hf.trans hw₁
+    · exact hf.trans hw₁
+    · exact hPacket.trans hw₁
+    · exact Nat.zero_le _
+    · exact hNext.trans hw₂
+    · exact Nat.zero_le _
+    · exact hr.trans hw₁
+    · exact hq.trans hw₁
+  refine (layerControllerResetCost_le _ _ _ _ _ w (hPacket.trans hw₁) (hNext.trans hw₂)
+    hWords (fun _ _ => Nat.zero_le _)).trans ?_
+  change (6 * w + 17) + 5 * (4 * w + 5) ≤ 26 * w + 42
+  omega
+
+private theorem layerChildController_reset_state {m : ℕ} {S : Type}
+    (e : Fin 8 ↪ Fin m) (mid : AuxPDA.Cfg m Bool Bool S input)
+    (next : Option (NextLayerState ℕ)) (hHead : mid.tapes.workTapePos (e 2) = 0) :
+    let data := resetLayerControllerData (layerChildControllerReset e) (mid.tapes.withState none)
+      (encOption encNextLayerState next)
+    data.workTapes (e 2) = tapeOfList (encOption encNextLayerState next) ∧
+      data.workTapePos (e 2) = 0 := by
+  intro data
+  have hn : e 2 ∉ (layerChildControllerReset e).clear :=
+    (layerChildControllerReset e).keepState
+  exact ⟨by
+    change (if e 2 ∈ (layerChildControllerReset e).clear then fun _ => none else
+      Function.update mid.tapes.workTapes (e 2) (tapeOfList (encOption encNextLayerState next))
+        (e 2)) = _
+    rw [ite_eq_right hn, Function.update_self],
+    by
+      change (if e 2 ∈ (layerChildControllerReset e).clear then 0 else
+        mid.tapes.workTapePos (e 2)) = 0
+      rw [ite_eq_right hn, hHead]⟩
+
+
+/-- Every child sweep trace extends uniquely to a complete controller child phase.
+The reset installs the reply-derived state at the tape origin, preserving the stack. -/
+private theorem layerChildPhase_fromPublication {core capacity big k : ℕ} {S Q : Type}
+    (layout : ReplayVisitLayout core)
+    (e : Fin 8 ↪ Fin big) (pad : Fin (core + 2 + 4 + capacity + 1 + 1) ↪ Fin big)
+    (copy pub : Fin 3 ↪ Fin big)
+    (sweep : CountingAuxPDA (core + 2 + 4 + capacity + 1 + 1) Bool Bool S)
+    (tm : MultiTapeTM (k + 1) Bool Q) (replyBank : LayerReplyTapes k big) (status : Fin big)
+    (command : LayerChildCommand) (incoming : Fin 6 → List Bool) (marker : List Bool)
+    (outerTapes : Fin big → ℤ → Option Bool) (outerHeads : Fin big → ℤ)
+    (sweepClock width radius queryClock querySpace replyWidth : ℕ)
+    (hOutside : ∀ j, e j ∉ Set.range pad) (hPub : pub 0 = e 4)
+    (hExtra : ∀ j : Fin 8, 4 ≤ j.val →
+      outerTapes (e j) = tapeOfList [] ∧ outerHeads (e j) = 0)
+    (hPacket : (layerChildControllerPacketWord command).length ≤ width) :
+    let nested := appendLayerTallyTape (layerSweepLoadEntry (input := input) layout incoming) marker
+    let outer := nested.embedTapes pad outerTapes outerHeads
+    let route := layerValueRoute (layerControllerValueTapes e)
+    let entry := layerCommandHandlerEntry route (some (.child command)) outer
+    let extras := entry.tapes.workTapes
+    let heads := entry.tapes.workTapePos
+    let bank := layerControllerChildPacketTapes e
+    NativeLayerChildWithPublicationSpec layout pad bank copy pub sweep tm replyBank status
+      input command incoming marker extras heads sweepClock width radius
+      queryClock querySpace replyWidth →
+    let base := nested.embedTapes pad extras heads
+    let raw := nativeLayerChildCall pad bank copy sweep
+    let first := Sequential.start raw base
+    let child := nativeLayerChildWithPublication pad bank copy pub sweep tm replyBank status
+    let value := layerControllerValueTapes e
+    let reset := layerChildControllerReset e
+    let phase := layerCommandWithReset (layerValueProjection value) child
+      (layerValueResets value reset) .child
+    let start := Sequential.start phase entry
+    let fuel := (9 * width + 28) + ((6 * width + 16) + sweepClock)
+    let replyCost := max (queryClock + layerQueryPadding replyWidth) 1 + 1
+    let pubCost := 3 * replyWidth + 17
+    let childClock := fuel + replyCost + pubCost
+    let resetClock := layerChildControllerResetClock width replyWidth
+    let span := radius + max (9 * width + 28) (6 * width + 16) + querySpace +
+      (big - (k + 1 + 1)) + layerQueryPadding replyWidth + pubCost
+    phase.HaltsWithin (childClock + resetClock) start ∧
+    (∀ trace out, phase.runBranch start trace = some out →
+      ∀ i, |out.tapes.workTapePos i| ≤ (span + resetClock : ℕ)) ∧
+    ∃ correspondence : ↥(raw.branches fuel first) ≃
+      ↥(phase.branches (childClock + resetClock) start),
+      ∀ trace, ∃ mid last,
+        raw.runBranch first trace.val = some mid ∧ mid.Halted ∧
+        phase.runBranch start (correspondence trace).val = some last ∧ last.Halted ∧
+        let observed := nativeLayerSweepObserve status (replyBank.registers 3) replyWidth mid
+        let next := applyLayerReply (command.resume, observed)
+        let replyData : AuxPDA.Cfg big Bool Bool Unit input :=
+          ⟨nativeLayerReplyData status (replyBank.registers 3) mid command.resume replyWidth,
+            mid.stack⟩
+        let data := publishLayerChildStateData pub replyData next
+        last.tapes.withState (none : Option Unit) =
+          resetLayerControllerData reset data (encOption encNextLayerState next) ∧
+        last.stack = mid.stack ∧
+        last.tapes.workTapes (e 2) = tapeOfList (encOption encNextLayerState next) ∧
+        last.tapes.workTapePos (e 2) = 0 := by
+  intro nested outer route entry extras heads bank hPublished base raw first child value
+    reset phase start fuel replyCost pubCost childClock resetClock span
+  have hRouted := layerChildController_entryTapes e command outer (fun j hj => by
+    obtain ⟨hw, hp⟩ := hExtra j hj
+    exact ⟨(embed_workTapes_of_notMem_range pad nested.tapes outerTapes outerHeads
+      (hOutside j)).trans hw, (embed_workTapePos_of_notMem_range pad nested.tapes
+        outerTapes outerHeads (hOutside j)).trans hp⟩)
+  have hStart : Sequential.start phase base = start :=
+    layerChildController_embeddedEntry e pad nested command outerTapes outerHeads hOutside phase
+  rw [← hStart]
+  let childStart := Sequential.start child base
+  let reported (mid : AuxPDA.Cfg big Bool Bool (layerMachineState raw) input) :=
+    applyLayerReply (command.resume,
+      nativeLayerSweepObserve status (replyBank.registers 3) replyWidth mid)
+  let readNext (out : AuxPDA.Cfg big Bool Bool (layerMachineState child) input) :=
+    (encodedValueOnTape (encOption encNextLayerState) (out.tapes.workTapes (e 4))).join
+  obtain ⟨_, hTime, hRadius, childEquiv, hEquiv⟩ := hPublished
+  have hRealize (mid : AuxPDA.Cfg big Bool Bool (layerMachineState raw) input)
+      (out : AuxPDA.Cfg big Bool Bool (layerMachineState child) input)
+      (hExit : ∀ i ∉ Set.range pad,
+        out.tapes.workTapes i = Function.update (layerChildCallCells bank command extras)
+          (pub 0) (tapeOfList (encOption encNextLayerState (reported mid))) i ∧
+        out.tapes.workTapePos i = heads i) :
+      readNext out = reported mid ∧ out.tapes.workTapePos (e 2) = 0 ∧
+      LayerControllerResetReady reset (out.tapes.withState none)
+        (layerChildControllerPacketWord command) (encOption encNextLayerState (reported mid))
+        (layerChildControllerResetWords e command (reported mid)) (fun _ => 0) := by
+    have hw := (hExit (e 4) (hOutside 4)).1
+    rw [hPub, Function.update_self] at hw
+    refine ⟨?_, (hExit (e 2) (hOutside 2)).2.trans (hRouted 2).2, ?_⟩
+    · dsimp only [readNext]
+      rw [hw, encodedValueOnTape_eq]
+      rfl
+    · exact layerChildController_resetReady e pad out command (reported mid) extras heads
+        hOutside (fun j => (hRouted j).1) (fun j => (hRouted j).2)
+        (fun i hi => by simpa only [hPub] using hExit i hi)
+  have hReady (trace out) (hr : child.runBranch childStart trace = some out) (hh : out.Halted) :
+      ∃ old words offsets,
+        LayerControllerResetReady reset (out.tapes.withState none) old
+          (encOption encNextLayerState (readNext out)) words offsets ∧
+        layerControllerResetCost reset old (encOption encNextLayerState (readNext out)) words
+          offsets ≤ resetClock := by
+    let seen : ↥(child.branches childClock childStart) :=
+      ⟨trace, (mem_branches_iff _ _ _ _).mpr ⟨hTime.length_le hr, out, hr, hh⟩⟩
+    let r := childEquiv.symm seen
+    obtain ⟨mid, pubExit, _, _, hRun, _, hReport⟩ := hEquiv r
+    have hTrace : (childEquiv r).val = trace :=
+      congrArg Subtype.val (childEquiv.apply_symm_apply seen)
+    change child.runBranch childStart (childEquiv r).val = some pubExit at hRun
+    rw [hTrace, hr, Option.some.injEq] at hRun
+    subst pubExit
+    obtain ⟨_, _, hWidth, hExit⟩ := hReport
+    obtain ⟨hRead, _, hReset⟩ := hRealize mid out hExit
+    rw [hRead]
+    exact ⟨_, _, _, hReset, layerChildController_resetCost_le e command (reported mid)
+      width replyWidth hPacket hWidth⟩
+  obtain ⟨ht, hp, resetEquiv, hResetEquiv⟩ := layerCommandWithReset_fromCfg
+    (layerValueProjection value) child (layerValueResets value reset) .child base
+    childClock resetClock span readNext hTime hRadius hReady
+  refine ⟨ht, hp, childEquiv.trans resetEquiv, ?_⟩
+  intro trace
+  obtain ⟨mid, pubExit, hm, hh, hPubRun, _, hPubReport⟩ := hEquiv trace
+  obtain ⟨out, last, ho, _, hl, hLast, hData, hStack⟩ := hResetEquiv (childEquiv trace)
+  have hSame : out = pubExit := Option.some.inj (ho.symm.trans hPubRun)
+  subst out
+  obtain ⟨hPubData, hPubStack, _, hExit⟩ := hPubReport
+  obtain ⟨hRead, hOrigin, _⟩ := hRealize mid pubExit hExit
+  change last.tapes.withState (none : Option Unit) = resetLayerControllerData reset
+    (pubExit.tapes.withState none) (encOption encNextLayerState (readNext pubExit)) at hData
+  rw [hRead] at hData
+  have hState := layerChildController_reset_state e pubExit (reported mid) hOrigin
+  refine ⟨mid, last, hm, hh, hl, hLast, ?_, hStack.trans hPubStack, ?_, ?_⟩
+  · exact hData.trans (congrArg (fun c => resetLayerControllerData reset c
+      (encOption encNextLayerState (reported mid))) hPubData)
+  · have hw := congrArg (fun c : Cfg big Bool Unit input => c.workTapes (e 2)) hData
+    exact hw.trans hState.1
+  · have hp := congrArg (fun c : Cfg big Bool Unit input => c.workTapePos (e 2)) hData
+    exact hp.trans hState.2
 
 /-- Write and dispatch a live command, then restore the controller tapes for another guard
 check. The child handler includes the native update from the sweep reply. -/
