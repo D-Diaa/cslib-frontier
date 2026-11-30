@@ -41,6 +41,11 @@ example :
 
 example : ProbComp.evalRat (runCore ambiguous ⟨1, 1, 1⟩) 0 = 1 := by decide +kernel
 
+#guard ProbComp.evalRat (runClippedCore ambiguous ⟨1, 1, 8⟩) 1 == 1
+
+-- Each replica exceeds its budget before reaching the final layer.
+#guard ProbComp.evalRat (runClippedCore ambiguous ⟨1, 1, 2⟩) 1 == 1
+
 private def twoWords : Instance where
   states := 3
   length := 2
