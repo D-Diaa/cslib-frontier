@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Topology.MetricSpace.Defs
+public import Mathlib.Analysis.Complex.Basic
 import Mathlib.Data.Set.Finite.Lattice
 import Mathlib.Topology.MetricSpace.Basic
 import Mathlib.Topology.Separation.Hausdorff
@@ -49,5 +50,13 @@ theorem exists_pairwiseDisjoint_closedBall {ι X : Type*} [MetricSpace X] {s : S
   exact (hsep (mem_image_of_mem center hi) (mem_image_of_mem center hj)
     (fun h => hij (hc hi hj h))).mono (fun _ hz => ((hr i hi).2 hz).1)
       (fun _ hz => ((hr j hj).2 hz).1)
+
+/-- Inclusion in an open complex ball bounds the radius of a concentric closed ball. -/
+theorem radius_lt_of_closedBall_subset_ball {z : ℂ} {r ε : ℝ} (hε : 0 ≤ ε)
+    (h : closedBall z r ⊆ ball z ε) : r < ε := by
+  by_contra! hn
+  have hz : dist (z + (ε : ℂ)) z = ε := by
+    rw [dist_eq_norm, add_sub_cancel_left, Complex.norm_real, Real.norm_of_nonneg hε]
+  exact (mem_ball.mp (h (mem_closedBall.mpr (hz.trans_le hn)))).ne hz
 
 end Metric

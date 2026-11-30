@@ -14,6 +14,7 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Cert
 import CslibFrontier.Foundations.Geometry.ArcStar
 import CslibFrontier.Foundations.Geometry.ComplementLogarithm
 import CslibFrontier.Foundations.Geometry.Polygonal.AnnularPaths
+import CslibFrontier.Foundations.Topology.ClosedBallSeparation
 import CslibFrontier.Foundations.Topology.FirstContact
 import Mathlib.Topology.Subpath
 import CslibFrontier.Foundations.Topology.RelativeComponents
@@ -150,13 +151,6 @@ private theorem IsEmbedding.endArcs_disjoint_with_access (h : D.IsEmbedding)
   · exact endArc_avoids_center h hv b ht (endArc_meet h b a hab.symm t u he)
   · exact hp u hu (he ▸ endArc_mem_support b t)
   · exact hij rfl
-
-private theorem radius_lt_of_closedBall_subset_ball {z : ℂ} {r ε : ℝ} (hε : 0 ≤ ε)
-    (h : closedBall z r ⊆ ball z ε) : r < ε := by
-  by_contra! hn
-  have hz : dist (z + (ε : ℂ)) z = ε := by
-    rw [dist_eq_norm, add_sub_cancel_left, Complex.norm_real, Real.norm_of_nonneg hε]
-  exact (mem_ball.mp (h (mem_closedBall.mpr (hz.trans_le hn)))).ne hz
 
 private theorem injective_triple {α : Type*} {a b c : α}
     (hab : a ≠ b) (hac : a ≠ c) (hbc : b ≠ c) : Function.Injective ![a, b, c] := by

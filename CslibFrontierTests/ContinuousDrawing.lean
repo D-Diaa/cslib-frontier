@@ -18,7 +18,7 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.S
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorEscapes
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorSamples
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorTransport
-import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.Subdivision
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SubdivisionCuts
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.VertexSectors
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.VertexStars
 import CslibFrontier.Foundations.Geometry.Polygonal.CircleGaps
@@ -857,7 +857,11 @@ example : ∃ (G : Graph) (D : G.ContinuousDrawing) (a b : Fin G.edges.length),
     D.IsEmbedding ∧ D.support = loopDrawing.support ∧ a ≠ b ∧
     G.edgeEndpoint a true = G.edgeEndpoint b false ∧
     G.edgeEndpoint a false = G.edgeEndpoint b true ∧
-    G.edgeEndpoint a true ≠ G.edgeEndpoint a false := by
+    G.edgeEndpoint a true ≠ G.edgeEndpoint a false ∧
+    ∃ (Q : loopDrawing.DiskCuts) (R : D.DiskCuts), (∀ v ∈ G.vertices, R.radius v < 1) ∧
+      ∃ e : Fin oneLoop.edges.length,
+        Q.contact (e, false) = R.contact (a, false) ∧
+        Q.contact (e, true) = R.contact (b, true) := by
   let half : unitInterval := ⟨1 / 2, by norm_num, by norm_num⟩
   let e : Fin oneLoop.edges.length := ⟨0, by decide⟩
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
@@ -865,10 +869,10 @@ example : ∃ (G : Graph) (D : G.ContinuousDrawing) (a b : Fin G.edges.length),
     constructor
     · exact (by norm_num : (0 : ℝ) < 1 / 2)
     · exact (by norm_num : (1 / 2 : ℝ) < 1)
-  obtain ⟨G, D, vertex, edge, hD, _, _, hends, _, _, _, hsupport⟩ :=
+  obtain ⟨G, D, vertex, edge, hD, hG, hverts, hends, hpoint, _, hroute, hsupport⟩ :=
     loopDrawing_embedding.exists_subdivide_edges hdecl (fun _ => half) (fun _ => hhalf)
   refine ⟨G, D, edge (e, false), edge (e, true), hD, hsupport,
-    fun he => Bool.false_ne_true (congrArg Prod.snd (edge.injective he)), ?_, ?_, ?_⟩
+    fun he => Bool.false_ne_true (congrArg Prod.snd (edge.injective he)), ?_, ?_, ?_, ?_⟩
   · rw [hends, hends]
     rfl
   · rw [hends, hends]
@@ -877,3 +881,7 @@ example : ∃ (G : Graph) (D : G.ContinuousDrawing) (a b : Fin G.edges.length),
     intro he
     have hv := vertex.injective he
     exact Sum.inr_ne_inl hv
+  · obtain ⟨Q, R, _, hsmall, hcontact⟩ :=
+      hD.exists_compatible_subdivision_cuts hdecl hG (fun _ => half) (fun _ => hhalf)
+        vertex edge hverts hends hpoint hroute zero_lt_one
+    exact ⟨Q, R, hsmall, e, hcontact (e, false), hcontact (e, true)⟩
