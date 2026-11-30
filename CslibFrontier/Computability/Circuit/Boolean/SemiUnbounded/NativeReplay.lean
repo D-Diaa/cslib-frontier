@@ -9446,10 +9446,6 @@ private theorem startReplayStack_seq_correct {State : Type}
     push_cast
     omega
   let radius := max (1 + prepClock) (1 + space)
-  let cells : Fin k → Finset ℤ := fun _ => Finset.Icc (-(radius : ℤ)) (radius : ℤ)
-  have hcells : (Finset.Icc (-(radius : ℤ)) (radius : ℤ)).card = 2 * radius + 1 := by
-    rw [Int.card_Icc]
-    omega
   have hsplit indices out (hr : whole.runBranch start indices = some out) (hh : out.Halted) :
       ∃ after final, indices = before ++ after ∧ loop.runBranch loopEntry after = some final ∧
         final.Halted ∧ Sequential.right final = out := by
@@ -9468,18 +9464,12 @@ private theorem startReplayStack_seq_correct {State : Type}
     rw [(hprefix indices out hr hh).2]
     exact hclock
   · intro path hhead
-    have hbound := whole.space_le_of_runBranch path cells (fun indices out hr i => by
-      rw [hhead] at hr
-      apply Finset.mem_Icc.mpr
-      apply abs_le.mp
-      exact Sequential.abs_workTapePos_le_of_deterministic_first prep loop hdet hrun hhalt
-        (hc.length_le hrun) hentry hloopPos hr i)
-    have hsum : (∑ i, (cells i).card) = k * (2 * radius + 1) := by
-      change (∑ _i : Fin k, (Finset.Icc (-(radius : ℤ)) (radius : ℤ)).card) = _
-      rw [hcells]
-      simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, Nat.cast_id]
-    rw [hsum] at hbound
-    exact hbound
+    apply whole.space_le_of_runBranch_headRadius path (fun _ => 0) radius
+    intro indices out hr i
+    rw [hhead] at hr
+    simpa only [sub_zero] using
+      Sequential.abs_workTapePos_le_of_deterministic_first prep loop hdet hrun hhalt
+        (hc.length_le hrun) hentry hloopPos hr i
   · intro indices out hr hh hf
     obtain ⟨after, final, _, hrun, hhalt, rfl⟩ := hsplit indices out hr hh
     have h := hready after final hrun hhalt hf
@@ -12580,8 +12570,8 @@ private theorem LayerIteration.bounds
     (cfg : AuxPDA.Cfg q Bool Bool State input) (gates : List (LayerSlot D level))
     (tally : LayerScanTally) (hcfg : step.ready cfg gates tally) :
     (body.repeatWhile guard).HaltsWithin (gates.length * (clock + 1) + 1) (Loop.check cfg) ∧
-      ∀ path : (body.repeatWhile guard).toAuxPDA.RunPath input, path.head = Loop.check cfg →
-        path.space ≤ q * (2 * radius + 1) := by
+      ∀ trace out, (body.repeatWhile guard).runBranch (Loop.check cfg) trace = some out →
+        ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ) := by
   let valid (c : AuxPDA.Cfg q Bool Bool State input) :=
     (∃ pending sum, step.ready c pending sum) ∨
       (c.tapes.workTapeSymbols status ≠ some true ∧ Loop.test guard c = false ∧
@@ -12619,22 +12609,17 @@ private theorem LayerIteration.bounds
       exact ⟨hRank c (g :: rest) sum hs ▸ Nat.zero_lt_succ _, hbody c g rest sum hs⟩)
       hnext cfg hin
     simpa only [hRank cfg gates tally hcfg] using hclock
-  · intro path hp
-    let cells : Fin q → Finset ℤ := fun _ => Finset.Icc (-(radius : ℤ)) (radius : ℤ)
-    have hpos c (hc : valid c) : ∀ i, c.tapes.workTapePos i ∈ cells i := by
-      intro i
+  · have hpos c (hc : valid c) : ∀ i, |c.tapes.workTapePos i| ≤ (radius : ℤ) := by
       rcases hc with ⟨pending, sum, h⟩ | ⟨_, _, h⟩
-      · exact Finset.mem_Icc.mpr (abs_le.mp (hentry c pending sum h i))
-      · exact Finset.mem_Icc.mpr (abs_le.mp (h i))
-    have hS := Loop.space_le_of_invariant body guard valid cells hpos
-      (fun c h ht indices out hr i => by
+      · exact hentry c pending sum h
+      · exact h
+    intro trace out hrun
+    exact Loop.runBranch_workTapePos_of_invariant body guard valid
+      (P := fun _ z => |z| ≤ (radius : ℤ)) hpos
+      (fun c h ht indices out hr => by
         obtain ⟨g, rest, sum, hs⟩ := hactive c h ht
-        exact Finset.mem_Icc.mpr (abs_le.mp (hprefix c g rest sum hs indices out hr i)))
-      (fun c h ht indices out hr hh => (hnext c h ht indices out hr hh).1) cfg hin path hp
-    have hcard : (Finset.Icc (-(radius : ℤ)) (radius : ℤ)).card = 2 * radius + 1 := by
-      rw [Int.card_Icc]
-      omega
-    simpa [cells, hcard, Nat.mul_comm] using hS
+        exact hprefix c g rest sum hs indices out hr)
+      (fun c h ht indices out hr hh => (hnext c h ht indices out hr hh).1) cfg hin hrun
 
 open MultiTapeTM in
 /-- Interpret the cursor tape for the trace specification. The machine's buffered guard
@@ -12700,8 +12685,8 @@ private theorem nativeLayerScan_correct
         (readTally out.tapes.workTapes).count = reference.selected.card ∧
         (readTally out.tapes.workTapes).total = ∑ g ∈ reference.selected, reference.weightAt w g
       scan.HaltsWithin (N * (clock + 1) + 1) (Loop.check cfg) ∧
-        (∀ path : scan.toAuxPDA.RunPath input, path.head = Loop.check cfg →
-          path.space ≤ m * (2 * radius + 1)) ∧
+        (∀ trace out, scan.runBranch (Loop.check cfg) trace = some out →
+          ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ)) ∧
         (∀ trace out, scan.runBranch (Loop.check cfg) trace = some out → out.Halted →
           out.tapes.workTapeSymbols status = some true →
           ∃ final r, out = Loop.finish final ∧
@@ -12844,8 +12829,9 @@ private theorem compiledLayerScan_of_width
         (readTally out.tapes.workTapes).count = reference.selected.card ∧
         (readTally out.tapes.workTapes).total = ∑ g ∈ reference.selected, reference.weightAt w g
       scan.2.HaltsWithin (compiledLayerClock N width queryClock replayClock) (Loop.check cfg) ∧
-        (∀ path : scan.2.toAuxPDA.RunPath input, path.head = Loop.check cfg →
-          path.space ≤ m * (2 * compiledLayerRadius width querySpace replaySpace m + 1)) ∧
+        (∀ trace out, scan.2.runBranch (Loop.check cfg) trace = some out →
+          ∀ i, |out.tapes.workTapePos i| ≤
+            (compiledLayerRadius width querySpace replaySpace m : ℤ)) ∧
         (∀ trace out, scan.2.runBranch (Loop.check cfg) trace = some out → out.Halted →
           out.tapes.workTapeSymbols status = some true →
           ∃ final r, out = Loop.finish final ∧
@@ -13112,186 +13098,6 @@ private theorem generatedProofTree_weight_le
     simpa [pendingVisitBound] using D.pendingVisitBound_singleton_le_of_andLevel_le g N depth
       (hdepth g)
   exact (Nat.zero_add _ ▸ hr).trans (Nat.mul_le_mul_right cap hvisits)
-
-open AuxPDA AuxPDACompiler MultiTapeTM in
-/-- Uniform compiled layer sweep. Fixed replay and buffered-query machines suffice for every
-input and seed. From prepared layer registers the sweep has polynomial time and logarithmic
-space, and an isolating seed gives exactly one passing trace carrying the target weight. -/
-private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Bool}
-    {k mStack mState : ℕ} {StackSym State : Type}
-    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
-    (eState : State ≃ Fin mState) (spaceWindow timeFactor timeDegree : ℕ) :
-    let n (a : A) := (encA a).length
-    let s (n : ℕ) := spaceWindow * (n.log2 + 1)
-    let t (n : ℕ) := timeFactor * (n + 1) ^ timeDegree
-    let count (n : ℕ) := compiledGateCount mStack mState k n (s n) (t n)
-    let C (a : A) := compileAuxPDA M eStack eState (encA a) (s (n a)) (t (n a))
-    let depth := depthConstant timeFactor timeDegree
-    let bound (n : ℕ) := compiledLayerWeightBound (count n) depth
-    ∃ (kw ki ko capacity kc ks kz kr km : ℕ) (Qw Qi Qo Qc Qs Qz Qr Qm : Type)
-      (weightTM : MultiTapeTM (kw + 1) Bool Qw)
-      (kindTM : MultiTapeTM (ki + 1) Bool Qi) (orTM : MultiTapeTM (ko + 1) Bool Qo)
-      (cursorTM : MultiTapeTM (kc + 1) Bool Qc) (skipTM : MultiTapeTM (ks + 1) Bool Qs)
-      (resetTM : MultiTapeTM (kz + 1) Bool Qz) (recordTM : MultiTapeTM (kr + 1) Bool Qr)
-      (moreTM : MultiTapeTM (km + 1) Bool Qm)
-      (hc : kc ≤ capacity) (hs : ks ≤ capacity) (hz : kz ≤ capacity)
-      (hr : kr ≤ capacity) (hm : km ≤ capacity)
-      (clock : ℕ → ℕ) (spaceFactor : ℕ),
-      let core := replayWorkTapes kw ki ko
-      let m := core + 2 + 4 + capacity
-      let layout := compiledReplayLayout kw ki ko
-      let replay := (startReplayStack layout.gate.frame).seq
-        ((compiledReplayVisit weightTM kindTM orTM).repeatWhile (replayLoopGuard layout.gate))
-      let gate := (nativeLayerScanGate replay layout cursorTM skipTM resetTM recordTM hc hs hz hr).2
-      let body := nativeLayerScanBody gate layout.gate.status moreTM hm
-      let scan := nativeLayerScan replay layout cursorTM skipTM resetTM recordTM moreTM
-        hc hs hz hr hm
-      let status := layerReplayTapes core capacity layout.gate.status
-      let cursor := layerFrameLayout (core + 2) capacity 1
-      let readTally (tapes : Fin m → ℤ → Option Bool) :=
-        (layerRegistersOnTape (tapes cursor)).elim ⟨0, 0, none⟩ LayerScanRegisters.tally
-      Finite scan.1 ∧ Cslib.PolynomiallyBounded clock ∧
-        ∀ a level (target : LayerGate (C a) level)
-          (seed : Fin (Cslib.Code.JustesenFamily.codeLength (count (n a)) 0) → Bool)
-          (cfg : AuxPDA.Cfg m Bool Bool (layerMachineState body) (encA a)),
-          NativeLayerIndexedReady layout cfg target (List.ofFn seed) (bound (n a))
-            ⟨count (n a), 0, level, target.val.val, ⟨0, 0, none⟩⟩ →
-          let w := (C a).generatedGateWeight seed
-          let reference := LayerTranscript.minimum (C a) level w
-          let result (indices : List ℕ) (out : AuxPDA.Cfg m Bool Bool scan.1 (encA a)) :=
-            scan.2.runBranch (Loop.check cfg) indices = some out ∧ out.Halted ∧
-            out.tapes.workTapeSymbols status = some true ∧
-            (readTally out.tapes.workTapes).count = reference.selected.card ∧
-            (readTally out.tapes.workTapes).total =
-              ∑ g ∈ reference.selected, reference.weightAt w g
-          scan.2.HaltsWithin (clock (n a)) (Loop.check cfg) ∧
-            (∀ path : scan.2.toAuxPDA.RunPath (encA a), path.head = Loop.check cfg →
-              path.space ≤ spaceFactor * ((n a).log2 + 1)) ∧
-            (∀ trace out, scan.2.runBranch (Loop.check cfg) trace = some out → out.Halted →
-              out.tapes.workTapeSymbols status = some true →
-              ∃ final r, out = Loop.finish final ∧
-                NativeLayerIndexedReady layout final target (List.ofFn seed) (bound (n a)) r ∧
-                r.cursor = count (n a)) ∧
-            ((∀ g : LayerGate (C a) level, (C a).Eval g.val →
-              ∃! p : ProofTree (C a) g.val, IsMinOn (ProofTree.weight w) Set.univ p) →
-              (∃! trace, ∃ out, result trace out) ∧
-              ∀ trace out, result trace out →
-                (readTally out.tapes.workTapes).targetWeight =
-                  (reference target).map (ProofTree.weight w)) := by
-  intro n s t count C depth bound
-  let const := Cslib.PolynomiallyBounded.const
-  let layers (n : ℕ) := 2 * compiledRounds (t n) + 4
-  have hcount : Cslib.PolynomiallyBounded count :=
-    compileAuxPDA_gateCount_polynomiallyBounded mStack mState k spaceWindow timeFactor timeDegree
-  have hbound : Cslib.PolynomiallyBounded bound := compiledLayerWeightBound_poly hcount depth
-  have htime : Cslib.PolynomiallyBounded t :=
-    (const timeFactor).mul ((Cslib.PolynomiallyBounded.id.add (const 1)).pow timeDegree)
-  have hlayers : Cslib.PolynomiallyBounded layers := by
-    apply ((const 12).mul (((const 4).mul htime).add (const 4))).add (const 4) |>.mono_of_le
-    intro n
-    have h := Nat.log2_le_self (4 * t n + 3)
-    change 2 * (6 * ((4 * t n + 3).log2 + 1)) + 4 ≤ 12 * (4 * t n + 4) + 4
-    omega
-  obtain ⟨factor, hwidth⟩ := exists_compiledLayerWordFactor count bound layers hcount hbound hlayers
-  obtain ⟨kw, ki, ko, Qw, Qi, Qo, fw, fi, fo, weightTM, kindTM, orTM,
-    replayClock, replaySpace, replayClockPoly, runRoot⟩ :=
-      exists_compiledReplayRoot (encA := encA) M eStack eState spaceWindow timeFactor timeDegree
-  obtain ⟨kc, ks, kz, kr, km, Qc, Qs, Qz, Qr, Qm, fc, fs, fz, fr, fm, cursorTM, skipTM,
-    resetTM, recordTM, moreTM, queryClock, querySpace, queryClockPoly, runQueries⟩ :=
-      exists_compiledLayerQueries encA M eStack eState spaceWindow timeFactor timeDegree factor
-  let capacity := kc + ks + kz + kr + km
-  have hc : kc ≤ capacity := by dsimp [capacity]; omega
-  have hs : ks ≤ capacity := by dsimp [capacity]; omega
-  have hz : kz ≤ capacity := by dsimp [capacity]; omega
-  have hr : kr ≤ capacity := by dsimp [capacity]; omega
-  have hm : km ≤ capacity := by dsimp [capacity]; omega
-  let m := replayWorkTapes kw ki ko + 2 + 4 + capacity
-  let width (n : ℕ) := factor * (n.log2 + 1)
-  let pad (n : ℕ) := layerQueryPadding (width n)
-  let clock (n : ℕ) := compiledLayerClock (count n) (width n) (queryClock n) (replayClock n)
-  let radiusFactor := replaySpace + 2 * querySpace + 2 * m + 288 * (factor + 1) + 3
-  let spaceFactor := m * (2 * radiusFactor + 1)
-  have hpad : Cslib.PolynomiallyBounded pad :=
-    (const 96).mul ((Cslib.polynomiallyBounded_mul_log2_add_one factor).add (const 1))
-  have hclock : Cslib.PolynomiallyBounded clock := by
-    apply (hcount.mul ((((const 4).mul queryClockPoly).add replayClockPoly).add
-      (((const 5).mul hpad).add (const 5)))).add (const 1) |>.mono_of_le
-    intro n
-    change count n * ((3 * queryClock n + replayClock n + 4 * pad n + 3) +
-      (max (queryClock n + pad n) 1 + 1) + 1) + 1 ≤
-      count n * (4 * queryClock n + replayClock n + (5 * pad n + 5)) + 1
-    apply Nat.add_le_add_right
-    apply Nat.mul_le_mul_left
-    have hp : 1 ≤ pad n := by dsimp [pad, layerQueryPadding]; omega
-    omega
-  have hspace (n : ℕ) :
-      m * (2 * compiledLayerRadius (width n) (querySpace * (n.log2 + 1))
-        (replaySpace * (n.log2 + 1)) m + 1) ≤ spaceFactor * (n.log2 + 1) := by
-    let L := n.log2 + 1
-    have hL : 1 ≤ L := Nat.succ_pos _
-    have hp : pad n ≤ 96 * (factor + 1) * L := by
-      change 96 * (factor * L + 1) ≤ 96 * (factor + 1) * L
-      rw [Nat.mul_assoc, Nat.add_mul, Nat.one_mul]
-      exact Nat.mul_le_mul_left _ (Nat.add_le_add_left hL _)
-    have hmL : m ≤ m * L := by simpa only [Nat.mul_one] using Nat.mul_le_mul_left m hL
-    have hrad : compiledLayerRadius (width n) (querySpace * L) (replaySpace * L) m ≤
-        radiusFactor * L := by
-      change max ((1 + replaySpace * L) + querySpace * L + m + 2 * pad n + 1 + 1)
-        (((1 + replaySpace * L) + querySpace * L + m + 2 * pad n + 1) +
-          querySpace * L + m + pad n) ≤ radiusFactor * L
-      simp only [radiusFactor, Nat.add_mul, Nat.mul_assoc]
-      rw [Nat.mul_assoc, Nat.add_mul, Nat.one_mul] at hp
-      omega
-    change m * (2 * compiledLayerRadius (width n) (querySpace * L) (replaySpace * L) m + 1) ≤ _
-    rw [show spaceFactor * L = m * ((2 * radiusFactor + 1) * L) from Nat.mul_assoc _ _ _]
-    apply Nat.mul_le_mul_left
-    rw [Nat.add_mul, Nat.one_mul, Nat.mul_assoc]
-    omega
-  let _ : Finite Qw := fw
-  let _ : Finite Qi := fi
-  let _ : Finite Qo := fo
-  let _ : Finite Qc := fc
-  let _ : Finite Qs := fs
-  let _ : Finite Qz := fz
-  let _ : Finite Qr := fr
-  let _ : Finite Qm := fm
-  refine ⟨kw, ki, ko, capacity, kc, ks, kz, kr, km, Qw, Qi, Qo, Qc, Qs, Qz, Qr, Qm,
-    weightTM, kindTM, orTM, cursorTM, skipTM, resetTM, recordTM, moreTM, hc, hs, hz, hr, hm,
-    clock, spaceFactor, ?_⟩
-  intro core m' layout replay gate body scan status cursor readTally
-  let _ : Finite (layerMachineState (compiledReplayVisit weightTM kindTM orTM)) :=
-    compiledReplayVisit_finite weightTM kindTM orTM
-  let _ : Finite (layerMachineState replay) := by
-    change Finite ((Unit ⊕ RewindWorkState) ⊕
-      Option (layerMachineState (compiledReplayVisit weightTM kindTM orTM)))
-    infer_instance
-  refine ⟨nativeLayerScan_finite replay layout cursorTM skipTM resetTM recordTM moreTM
-    hc hs hz hr hm, hclock, ?_⟩
-  intro a level target seed cfg hcfg w reference result
-  let length := n a
-  let readWidth := replayWeightWordWidth (count length) (bound length)
-  have hdepth (g : Fin (count length)) :
-      (C a).andLevel g ≤ depth * ((count length).log2 + 1) :=
-    compileAuxPDA_andLevel_le_log_gateCount M eStack eState (encA a) _ _ timeFactor timeDegree
-      le_rfl g
-  have hlevel : level ≤ layers length := target.property ▸
-    compiledLayer_index_le M eStack eState (encA a) (s length) (t length) target.val
-  obtain ⟨hcountSize, hweightWidth, _, hregWidth⟩ := hwidth length
-  obtain ⟨checkCursor, checkSkip, checkReset, checkRecord, checkMore⟩ := runQueries a
-  obtain ⟨ht, hp, hfinal, hresult⟩ := compiledLayerScan_of_width weightTM kindTM orTM
-    cursorTM skipTM resetTM recordTM moreTM hc hs hz hr hm (C a) w target (List.ofFn seed)
-    (bound length) readWidth (width length) (queryClock length)
-    (querySpace * (length.log2 + 1)) (replayClock length) (replaySpace * (length.log2 + 1))
-    hcountSize (fun g p => generatedProofTree_weight_le (C a) depth hdepth seed p)
-    (fun r hlimit hlayer htarget hb =>
-      hregWidth r hlimit (hlayer.symm ▸ hlevel) (htarget.symm ▸ target.val.isLt) hb)
-    (fun total hb => (length_encReplayWeightState_le seed hb).trans hweightWidth)
-    checkCursor checkSkip checkReset checkRecord checkMore
-    (fun g root hready hstate hword => compiledLayerRoot_at_entry weightTM kindTM orTM
-      (C a) g w (List.ofFn seed) (bound length) readWidth (replayClock length)
-      (replaySpace * (length.log2 + 1)) (runRoot a g seed) root hready hstate hword)
-    cfg hcfg
-  exact ⟨ht, fun path hhead => (hp path hhead).trans (hspace length), hfinal, hresult⟩
 
 private abbrev layerAppendEmbedding (m : ℕ) : Fin m ↪ Fin (m + 1) :=
   Fin.castLEEmb (Nat.le_succ m)
@@ -13724,6 +13530,374 @@ private theorem checkedNativeLayerSweep_correct
       rw [hselect] at hstop
       obtain ⟨closed, hc, rfl⟩ := Option.map_eq_some_iff.mp hstop
       exact (hall other closed hc ((Dispatch.embed_halted_iff true closed).mp hsh)).1
+
+open MultiTapeTM in
+private theorem checkedNativeLayerSweep_finite {base capacity k : ℕ} {State Q : Type}
+    [Finite State] [Finite Q]
+    (sweep : CountingAuxPDA (base + 4 + capacity) Bool Bool State)
+    (status : Fin (base + 4 + capacity)) (tm : MultiTapeTM (k + 1) Bool Q)
+    (h : k ≤ capacity) :
+    Finite (layerMachineState (checkedNativeLayerSweep sweep status tm h)) := by
+  change Finite (State ⊕ Option (Σ b : Bool, LayerContinuationState _ b))
+  have finiteCase (b : Bool) :
+      Finite (LayerContinuationState (layerMachineState (closeNativeLayerScan (base := base)
+        tm h)) b) := by
+    cases b
+    · exact inferInstanceAs (Finite Unit)
+    · change Finite (layerMachineState (closeNativeLayerScan (base := base) tm h))
+      dsimp only [closeNativeLayerScan, updatePackedReplayRegister, layerMachineState]
+      simp only [ite_true]
+      infer_instance
+  let _ : ∀ b, Finite (LayerContinuationState
+    (layerMachineState (closeNativeLayerScan (base := base) tm h)) b) := finiteCase
+  infer_instance
+
+open MultiTapeTM in
+private theorem checkedNativeLayerSweep_unique
+    {core capacity k : ℕ} {State Q : Type} {layout : ReplayVisitLayout core}
+    (sweep : CountingAuxPDA (core + 2 + 4 + capacity) Bool Bool State)
+    (status : Fin (core + 2 + 4 + capacity)) (tm : MultiTapeTM (k + 1) Bool Q)
+    (h : k ≤ capacity)
+    (cfg : AuxPDA.Cfg (core + 2 + 4 + capacity) Bool Bool State input)
+    (seed flag : List Bool) (expectedCount expectedTotal : ℕ) (weight : Option ℕ) :
+    let m := core + 2 + 4 + capacity
+    let lift := layerAppendEmbedding m
+    let cursor := layerFrameLayout (core + 2) capacity 1
+    let expected := encPair encNat encNat (expectedCount, expectedTotal)
+    let checked := checkedNativeLayerSweep sweep status tm h
+    let start := Sequential.left (runIfLayerStepSucceeded (lift status) (closeNativeLayerScan tm h))
+      (appendLayerTallyTape cfg expected)
+    let report (c : AuxPDA.Cfg (m + 1) Bool Bool (layerMachineState checked) input) :=
+      c.tapes.workTapeSymbols (lift status) = some true ∧
+      c.tapes.workTapeSymbols (Fin.last m) = some true
+    let qualifies (r : LayerScanRegisters) (trace : List ℕ) :=
+      ∃ mid, sweep.runBranch cfg trace = some mid ∧ mid.Halted ∧
+        mid.tapes.workTapeSymbols status = some true ∧
+        NativeLayerScanData (N := N) layout mid r seed flag ∧
+        LayerTallyComparison.passes ⟨r, expectedCount, expectedTotal⟩ = true
+    let accepts (trace : List ℕ) (out : AuxPDA.Cfg (m + 1) Bool Bool
+        (layerMachineState checked) input) :=
+      checked.runBranch start trace = some out ∧ out.Halted ∧ report out
+    (∀ trace out, accepts trace out → ∃ before after r, trace = before ++ (0 :: after) ∧
+      qualifies r before ∧ out.tapes.workTapes (lift cursor) =
+        tapeOfList (encLayerScanRegisters r)) →
+    (∀ r before, qualifies r before →
+      ∃ after, (∃ out, accepts (before ++ (0 :: after)) out) ∧
+        ∀ other out, checked.runBranch start (before ++ (0 :: other)) = some out →
+          out.Halted → other = after) →
+    (∀ trace mid, sweep.runBranch cfg trace = some mid → mid.Halted →
+      mid.tapes.workTapeSymbols status = some true →
+      ∃ r, NativeLayerScanData (N := N) layout mid r seed flag) →
+    let readTally (tape : ℤ → Option Bool) :=
+      (layerRegistersOnTape tape).elim ⟨0, 0, none⟩ LayerScanRegisters.tally
+    let passes (trace : List ℕ) (mid : AuxPDA.Cfg m Bool Bool State input) :=
+      sweep.runBranch cfg trace = some mid ∧ mid.Halted ∧
+      mid.tapes.workTapeSymbols status = some true ∧
+      (readTally (mid.tapes.workTapes cursor)).count = expectedCount ∧
+      (readTally (mid.tapes.workTapes cursor)).total = expectedTotal
+    (∃! trace, ∃ mid, passes trace mid) →
+    (∀ trace mid, passes trace mid → (readTally (mid.tapes.workTapes cursor)).targetWeight =
+      weight) →
+    (∃! trace, ∃ out, accepts trace out) ∧
+      ∀ trace out, accepts trace out →
+        (readTally (out.tapes.workTapes (lift cursor))).targetWeight = weight := by
+  intro m lift cursor expected checked start report qualifies accepts sound complete ready
+    readTally passes unique readWeight
+  have hdecode {mid : AuxPDA.Cfg m Bool Bool State input} {r}
+      (hd : NativeLayerScanData (N := N) layout mid r seed flag) :
+      readTally (mid.tapes.workTapes cursor) = r.tally := by
+    change (layerRegistersOnTape (mid.tapes.workTapes cursor)).elim _ _ = _
+    rw [hd.cursor_word, layerRegistersOnTape_eq]
+    rfl
+  have hpasses (r) (trace) (hr : qualifies r trace) :
+      ∃ mid, passes trace mid ∧ readTally (mid.tapes.workTapes cursor) = r.tally := by
+    obtain ⟨mid, hrun, hh, hs, hd, hc⟩ := hr
+    obtain ⟨hn, ht⟩ : r.tally.count = expectedCount ∧ r.tally.total = expectedTotal := by
+      simpa only [LayerTallyComparison.passes, Bool.and_eq_true, decide_eq_true_eq] using hc
+    have he := hdecode hd
+    exact ⟨mid, ⟨hrun, hh, hs, he ▸ hn, he ▸ ht⟩, he⟩
+  obtain ⟨before, ⟨mid, hr, hh, hs, hn, ht⟩, hunique⟩ := unique
+  obtain ⟨r, hd⟩ := ready before mid hr hh hs
+  have hp : LayerTallyComparison.passes ⟨r, expectedCount, expectedTotal⟩ = true := by
+    have he := hdecode hd
+    simp [LayerTallyComparison.passes, ← he, hn, ht]
+  obtain ⟨after, hafter, hdet⟩ := complete r before ⟨mid, hr, hh, hs, hd, hp⟩
+  refine ⟨⟨before ++ (0 :: after), hafter, ?_⟩, ?_⟩
+  · rintro trace ⟨out, hout⟩
+    obtain ⟨b, a, r', rfl, hq, _⟩ := sound trace out hout
+    obtain ⟨last, hl, _⟩ := hpasses r' b hq
+    obtain rfl := hunique b ⟨last, hl⟩
+    obtain rfl := hdet a out hout.1 hout.2.1
+    rfl
+  · intro trace out hout
+    obtain ⟨b, a, r', _, hq, hword⟩ := sound trace out hout
+    obtain ⟨last, hl, he⟩ := hpasses r' b hq
+    have hw := readWeight b last hl
+    rw [he] at hw
+    change ((layerRegistersOnTape _).elim _ _ : LayerScanTally).targetWeight = _
+    rw [hword, layerRegistersOnTape_eq]
+    exact hw
+
+open AuxPDA AuxPDACompiler MultiTapeTM in
+/-- A fixed counting AuxPDA implements the checked layer sweep for every compiled input and
+seed. The resource bounds apply to all branches. With an isolating seed and the correct tally,
+exactly one complete trace sets both acceptance flags and supplies the target's minimum weight. -/
+private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Bool}
+    {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
+    (eState : State ≃ Fin mState) (spaceWindow timeFactor timeDegree : ℕ) :
+    let n (a : A) := (encA a).length
+    let s (n : ℕ) := spaceWindow * (n.log2 + 1)
+    let t (n : ℕ) := timeFactor * (n + 1) ^ timeDegree
+    let count (n : ℕ) := compiledGateCount mStack mState k n (s n) (t n)
+    let C (a : A) := compileAuxPDA M eStack eState (encA a) (s (n a)) (t (n a))
+    let depth := depthConstant timeFactor timeDegree
+    let bound (n : ℕ) := compiledLayerWeightBound (count n) depth
+    ∃ (core capacity : ℕ) (layout : ReplayVisitLayout core) (Entry Control : Type)
+      (machine : CountingAuxPDA (core + 2 + 4 + capacity + 1) Bool Bool Control)
+      (clock : ℕ → ℕ) (spaceFactor : ℕ),
+      let m := core + 2 + 4 + capacity
+      let lift := layerAppendEmbedding m
+      let status := lift (layerReplayTapes core capacity layout.gate.status)
+      let cursor := lift (layerFrameLayout (core + 2) capacity 1)
+      let readTally (tapes : Fin (m + 1) → ℤ → Option Bool) :=
+        (layerRegistersOnTape (tapes cursor)).elim ⟨0, 0, none⟩ LayerScanRegisters.tally
+      Finite Control ∧ Cslib.PolynomiallyBounded clock ∧
+        ∀ a level (target : LayerGate (C a) level)
+          (seed : Fin (Cslib.Code.JustesenFamily.codeLength (count (n a)) 0) → Bool)
+          (cfg : AuxPDA.Cfg m Bool Bool Entry (encA a)) (expectedCount expectedTotal : ℕ),
+          NativeLayerIndexedReady layout cfg target (List.ofFn seed) (bound (n a))
+            ⟨count (n a), 0, level, target.val.val, ⟨0, 0, none⟩⟩ →
+          expectedCount ≤ count (n a) → expectedTotal ≤ count (n a) * bound (n a) →
+          let expected := encPair encNat encNat (expectedCount, expectedTotal)
+          let start := Sequential.start machine (appendLayerTallyTape cfg expected)
+          let w := (C a).generatedGateWeight seed
+          let reference := LayerTranscript.minimum (C a) level w
+          let result (trace : List ℕ) (out : AuxPDA.Cfg (m + 1) Bool Bool Control (encA a)) :=
+            machine.runBranch start trace = some out ∧ out.Halted ∧
+              out.tapes.workTapeSymbols status = some true ∧
+              out.tapes.workTapeSymbols (Fin.last m) = some true
+          machine.HaltsWithin (clock (n a)) start ∧
+            (∀ path : machine.toAuxPDA.RunPath (encA a), path.head = start →
+              path.space ≤ spaceFactor * ((n a).log2 + 1)) ∧
+            ((∀ g : LayerGate (C a) level, (C a).Eval g.val →
+              ∃! p : ProofTree (C a) g.val, IsMinOn (ProofTree.weight w) Set.univ p) →
+              expectedCount = reference.selected.card →
+              expectedTotal = ∑ g ∈ reference.selected, reference.weightAt w g →
+              (∃! trace, ∃ out, result trace out) ∧
+              ∀ trace out, result trace out →
+                (readTally out.tapes.workTapes).targetWeight =
+                  (reference target).map (ProofTree.weight w)) := by
+  intro n s t count C depth bound
+  let const := Cslib.PolynomiallyBounded.const
+  let layers (n : ℕ) := 2 * compiledRounds (t n) + 4
+  have hcount : Cslib.PolynomiallyBounded count :=
+    compileAuxPDA_gateCount_polynomiallyBounded mStack mState k spaceWindow timeFactor timeDegree
+  have hbound : Cslib.PolynomiallyBounded bound := compiledLayerWeightBound_poly hcount depth
+  have htime : Cslib.PolynomiallyBounded t :=
+    (const timeFactor).mul ((Cslib.PolynomiallyBounded.id.add (const 1)).pow timeDegree)
+  have hlayers : Cslib.PolynomiallyBounded layers := by
+    apply ((const 12).mul (((const 4).mul htime).add (const 4))).add (const 4) |>.mono_of_le
+    intro n
+    have h := Nat.log2_le_self (4 * t n + 3)
+    change 2 * (6 * ((4 * t n + 3).log2 + 1)) + 4 ≤ 12 * (4 * t n + 4) + 4
+    omega
+  obtain ⟨factor, hwidth⟩ := exists_compiledLayerWordFactor count bound layers hcount hbound hlayers
+  obtain ⟨kw, ki, ko, Qw, Qi, Qo, fw, fi, fo, weightTM, kindTM, orTM,
+    replayClock, replaySpace, replayClockPoly, runRoot⟩ :=
+      exists_compiledReplayRoot (encA := encA) M eStack eState spaceWindow timeFactor timeDegree
+  obtain ⟨kc, ks, kz, kr, km, Qc, Qs, Qz, Qr, Qm, fc, fs, fz, fr, fm, cursorTM, skipTM,
+    resetTM, recordTM, moreTM, queryClock, querySpace, queryClockPoly, runQueries⟩ :=
+      exists_compiledLayerQueries encA M eStack eState spaceWindow timeFactor timeDegree factor
+  obtain ⟨kt, Qt, ft, closeTM, closeSteps, closeDegree, closeSpace, runClose⟩ :=
+    exists_layerTallyComparisonQuery encA (3 * factor + 1)
+  let capacity := kc + ks + kz + kr + km + kt
+  have hc : kc ≤ capacity := by dsimp [capacity]; omega
+  have hs : ks ≤ capacity := by dsimp [capacity]; omega
+  have hz : kz ≤ capacity := by dsimp [capacity]; omega
+  have hr : kr ≤ capacity := by dsimp [capacity]; omega
+  have hm : km ≤ capacity := by dsimp [capacity]; omega
+  have ht : kt ≤ capacity := Nat.le_add_left _ _
+  let m := replayWorkTapes kw ki ko + 2 + 4 + capacity
+  let width (n : ℕ) := factor * (n.log2 + 1)
+  let pad (n : ℕ) := layerQueryPadding (width n)
+  let sweepClock (n : ℕ) :=
+    compiledLayerClock (count n) (width n) (queryClock n) (replayClock n)
+  let closeClock (n : ℕ) := closeSteps * (n + 1) ^ closeDegree
+  let clock (n : ℕ) := sweepClock n + (max (closeClock n + pad n) 1 + 1)
+  let sweepFactor := replaySpace + 2 * querySpace + 2 * m + 288 * (factor + 1) + 3
+  let radiusFactor := sweepFactor + closeSpace + (m + 1) + 96 * (factor + 1) + 1
+  let spaceFactor := (m + 1) * (2 * radiusFactor + 1)
+  have hpad : Cslib.PolynomiallyBounded pad :=
+    (const 96).mul ((Cslib.polynomiallyBounded_mul_log2_add_one factor).add (const 1))
+  have hsweepClock : Cslib.PolynomiallyBounded sweepClock := by
+    apply (hcount.mul ((((const 4).mul queryClockPoly).add replayClockPoly).add
+      (((const 5).mul hpad).add (const 5)))).add (const 1) |>.mono_of_le
+    intro n
+    change count n * ((3 * queryClock n + replayClock n + 4 * pad n + 3) +
+      (max (queryClock n + pad n) 1 + 1) + 1) + 1 ≤
+      count n * (4 * queryClock n + replayClock n + (5 * pad n + 5)) + 1
+    apply Nat.add_le_add_right
+    apply Nat.mul_le_mul_left
+    have hp : 1 ≤ pad n := by dsimp [pad, layerQueryPadding]; omega
+    omega
+  have hcloseClock : Cslib.PolynomiallyBounded closeClock :=
+    (const closeSteps).mul ((Cslib.PolynomiallyBounded.id.add (const 1)).pow closeDegree)
+  have hclock : Cslib.PolynomiallyBounded clock := by
+    apply (hsweepClock.add ((hcloseClock.add hpad).add (const 2))).mono_of_le
+    intro n
+    change sweepClock n + (max (closeClock n + pad n) 1 + 1) ≤
+      sweepClock n + (closeClock n + pad n + 2)
+    omega
+  let sweepRadius (n : ℕ) :=
+    compiledLayerRadius (width n) (querySpace * (n.log2 + 1)) (replaySpace * (n.log2 + 1)) m
+  let radius (n : ℕ) := max (sweepRadius n + 1)
+    (sweepRadius n + closeSpace * (n.log2 + 1) + (m + 1 - (kt + 1 + 1)) + pad n)
+  have hspace (n : ℕ) :
+      (m + 1) * (2 * radius n + 1) ≤ spaceFactor * (n.log2 + 1) := by
+    let L := n.log2 + 1
+    have hL : 1 ≤ L := Nat.succ_pos _
+    have hp : pad n ≤ 96 * (factor + 1) * L := by
+      change 96 * (factor * L + 1) ≤ 96 * (factor + 1) * L
+      rw [Nat.mul_assoc, Nat.add_mul, Nat.one_mul]
+      exact Nat.mul_le_mul_left _ (Nat.add_le_add_left hL _)
+    have hmL : m ≤ m * L := by simpa only [Nat.mul_one] using Nat.mul_le_mul_left m hL
+    have hSweep : sweepRadius n ≤ sweepFactor * L := by
+      change max ((1 + replaySpace * L) + querySpace * L + m + 2 * pad n + 1 + 1)
+        (((1 + replaySpace * L) + querySpace * L + m + 2 * pad n + 1) +
+          querySpace * L + m + pad n) ≤ sweepFactor * L
+      simp only [sweepFactor, Nat.add_mul, Nat.mul_assoc]
+      rw [Nat.mul_assoc, Nat.add_mul, Nat.one_mul] at hp
+      omega
+    have hExtra : m + 1 - (kt + 1 + 1) ≤ (m + 1) * L :=
+      (Nat.sub_le _ _).trans (by
+        simpa only [Nat.mul_one] using Nat.mul_le_mul_left (m + 1) hL)
+    have hRadius : radius n ≤ radiusFactor * L := by
+      change max (sweepRadius n + 1)
+        (sweepRadius n + closeSpace * L + (m + 1 - (kt + 1 + 1)) + pad n) ≤ _
+      simp only [radiusFactor, Nat.add_mul, Nat.one_mul]
+      omega
+    change (m + 1) * (2 * radius n + 1) ≤ _
+    rw [show spaceFactor * L = (m + 1) * ((2 * radiusFactor + 1) * L) from Nat.mul_assoc _ _ _]
+    apply Nat.mul_le_mul_left
+    rw [Nat.add_mul, Nat.one_mul, Nat.mul_assoc]
+    omega
+  let _ : Finite Qw := fw
+  let _ : Finite Qi := fi
+  let _ : Finite Qo := fo
+  let _ : Finite Qc := fc
+  let _ : Finite Qs := fs
+  let _ : Finite Qz := fz
+  let _ : Finite Qr := fr
+  let _ : Finite Qm := fm
+  let _ : Finite Qt := ft
+  let core := replayWorkTapes kw ki ko
+  let layout := compiledReplayLayout kw ki ko
+  let replay := (startReplayStack layout.gate.frame).seq
+    ((compiledReplayVisit weightTM kindTM orTM).repeatWhile (replayLoopGuard layout.gate))
+  let gate := (nativeLayerScanGate replay layout cursorTM skipTM resetTM recordTM hc hs hz hr).2
+  let body := nativeLayerScanBody gate layout.gate.status moreTM hm
+  let scan := nativeLayerScan replay layout cursorTM skipTM resetTM recordTM moreTM hc hs hz hr hm
+  let status := layerReplayTapes core capacity layout.gate.status
+  let machine := checkedNativeLayerSweep scan.2 status closeTM ht
+  let _ : Finite (layerMachineState (compiledReplayVisit weightTM kindTM orTM)) :=
+    compiledReplayVisit_finite weightTM kindTM orTM
+  let _ : Finite (layerMachineState replay) := by
+    change Finite ((Unit ⊕ RewindWorkState) ⊕
+      Option (layerMachineState (compiledReplayVisit weightTM kindTM orTM)))
+    infer_instance
+  let _ : Finite scan.1 :=
+    nativeLayerScan_finite replay layout cursorTM skipTM resetTM recordTM moreTM hc hs hz hr hm
+  refine ⟨core, capacity, layout, layerMachineState body, layerMachineState machine,
+    machine, clock, spaceFactor, checkedNativeLayerSweep_finite scan.2 status closeTM ht,
+    hclock, ?_⟩
+  intro a level target seed cfg expectedCount expectedTotal hcfg hCount hTotal
+    expected start w reference result
+  let length := n a
+  let readWidth := replayWeightWordWidth (count length) (bound length)
+  have hdepth (g : Fin (count length)) :
+      (C a).andLevel g ≤ depth * ((count length).log2 + 1) :=
+    compileAuxPDA_andLevel_le_log_gateCount M eStack eState (encA a) _ _ timeFactor timeDegree
+      le_rfl g
+  have hlevel : level ≤ layers length := target.property ▸
+    compiledLayer_index_le M eStack eState (encA a) (s length) (t length) target.val
+  obtain ⟨hcountSize, hweightWidth, hTallyWidth, hregWidth⟩ := hwidth length
+  obtain ⟨checkCursor, checkSkip, checkReset, checkRecord, checkMore⟩ := runQueries a
+  obtain ⟨hsweep, hprefix, hfinal, hresult⟩ := compiledLayerScan_of_width weightTM kindTM orTM
+    cursorTM skipTM resetTM recordTM moreTM hc hs hz hr hm (C a) w target (List.ofFn seed)
+    (bound length) readWidth (width length) (queryClock length)
+    (querySpace * (length.log2 + 1)) (replayClock length) (replaySpace * (length.log2 + 1))
+    hcountSize (fun g p => generatedProofTree_weight_le (C a) depth hdepth seed p)
+    (fun r hlimit hlayer htarget hb =>
+      hregWidth r hlimit (hlayer.symm ▸ hlevel) (htarget.symm ▸ target.val.isLt) hb)
+    (fun total hb => (length_encReplayWeightState_le seed hb).trans hweightWidth)
+    checkCursor checkSkip checkReset checkRecord checkMore
+    (fun g root hready hstate hword => compiledLayerRoot_at_entry weightTM kindTM orTM
+      (C a) g w (List.ofFn seed) (bound length) readWidth (replayClock length)
+      (replaySpace * (length.log2 + 1)) (runRoot a g seed) root hready hstate hword)
+    cfg hcfg
+  let L := length.log2 + 1
+  have hL : 1 ≤ L := Nat.succ_pos _
+  have hExpected : expected.length ≤ width length :=
+    (layerExpectedTally_length_le hCount hTotal).trans hTallyWidth
+  have hPositive : 1 ≤ width length := by
+    change _ ≤ width length at hTallyWidth
+    omega
+  have hReady trace (mid : AuxPDA.Cfg m Bool Bool scan.1 (encA a))
+      (hrun : scan.2.runBranch (Loop.check cfg) trace = some mid)
+      (hh : mid.Halted) (hs : mid.tapes.workTapeSymbols status = some true) :
+      ∃ r, NativeLayerScanData (N := count length) layout mid r (List.ofFn seed) (encBool false) ∧
+        (encLayerScanRegisters r).length ≤ width length ∧
+        ReplayBufferedQuery closeTM (encA a) (encLayerTallyComparison ⟨r, expectedCount,
+          expectedTotal⟩) (encBool (LayerTallyComparison.passes ⟨r, expectedCount, expectedTotal⟩))
+          (closeClock length) (closeSpace * L) := by
+    obtain ⟨final, r, rfl, hInv, hcursor⟩ := hfinal trace mid hrun hh hs
+    have hflag : decide (r.cursor < r.limit) = false := by rw [hcursor, hInv.limit]; simp
+    have hd := hInv.tapes.withState (none : Option scan.1)
+    rw [hflag] at hd
+    have hw := hregWidth r hInv.limit (hInv.layer.symm ▸ hlevel)
+      (hInv.target_eq.symm ▸ target.val.isLt) hInv.bounded
+    refine ⟨r, hd, hw, runClose _ a ?_⟩
+    change (encPair encLayerScanRegisters (encPair encNat encNat)
+      (r, expectedCount, expectedTotal)).length ≤ (3 * factor + 1) * L
+    change expected.length ≤ factor * L at hExpected
+    change (encLayerScanRegisters r).length ≤ factor * L at hw
+    simp only [length_encPair, ← show expected.length =
+      (encPair encNat encNat (expectedCount, expectedTotal)).length from rfl,
+      Nat.add_mul, Nat.one_mul, Nat.mul_assoc]
+    omega
+  obtain ⟨hTime, hHeads, hSound, hComplete⟩ :=
+    checkedNativeLayerSweep_correct scan.2 status closeTM ht (Loop.check cfg)
+      (List.ofFn seed) (encBool false) expectedCount expectedTotal
+      (sweepClock length) (sweepRadius length) (closeClock length) (closeSpace * L)
+      (width length) hsweep hprefix hReady hExpected hPositive
+  have hStart : start = Sequential.left
+      (runIfLayerStepSucceeded (layerAppendEmbedding m status) (closeNativeLayerScan closeTM ht))
+      (appendLayerTallyTape (Loop.check cfg) expected) := by
+    refine AuxPDA.Cfg.ext (Cfg.ext ?_ rfl rfl rfl rfl) rfl
+    change some machine.q₀ = some (Sum.inl none)
+    simp only [machine, checkedNativeLayerSweep, finishLayerStepIfSuccessful, seq_q₀]
+    rfl
+  refine ⟨hStart.symm ▸ hTime, ?_, ?_⟩
+  · intro path hp
+    apply le_trans (b := (m + 1) * (2 * radius length + 1)) _ (hspace length)
+    apply machine.space_le_of_runBranch_headRadius path (fun _ => 0) (radius length)
+    intro trace out hr i
+    rw [hp, hStart] at hr
+    simpa only [sub_zero] using hHeads trace out hr i
+  · intro hIso heCount heTotal
+    obtain ⟨hUnique, hWeight⟩ := hresult hIso
+    dsimp only [result]
+    rw [hStart]
+    apply checkedNativeLayerSweep_unique scan.2 status closeTM ht (Loop.check cfg)
+      (List.ofFn seed) (encBool false) expectedCount expectedTotal
+      ((reference target).map (ProofTree.weight w))
+      (fun trace out hOut => hSound trace out hOut.1 hOut.2.1 hOut.2.2) hComplete
+      (fun trace mid hr hh hs => by
+        obtain ⟨r, hd, _, _⟩ := hReady trace mid hr hh hs
+        exact ⟨r, hd⟩)
+    · simpa only [heCount, heTotal] using hUnique
+    · simpa only [heCount, heTotal] using hWeight
 
 end LayerExecution
 

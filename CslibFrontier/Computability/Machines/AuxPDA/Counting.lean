@@ -358,6 +358,25 @@ theorem space_le_of_runBranch (M : CountingAuxPDA k Symbol StackSym State)
   rw [RelSeries.head_take, RelSeries.last_take, hj] at hr
   exact h indices c hr i
 
+/-- Bounding every reachable work head within a radius of its tape's fixed centre
+bounds the number of visited cells on each tape. -/
+theorem space_le_of_runBranch_headRadius (M : CountingAuxPDA k Symbol StackSym State)
+    (p : M.toAuxPDA.RunPath input) (centre : Fin k → ℤ) (radius : ℕ)
+    (h : ∀ indices out, M.runBranch p.head indices = some out →
+      ∀ i, |out.tapes.workTapePos i - centre i| ≤ (radius : ℤ)) :
+    p.space ≤ k * (2 * radius + 1) := by
+  let cells (i : Fin k) := Finset.Icc (centre i - (radius : ℤ)) (centre i + (radius : ℤ))
+  have hbound := M.space_le_of_runBranch p cells (fun indices out hr i => by
+    have hi := abs_le.mp (h indices out hr i)
+    apply Finset.mem_Icc.mpr
+    constructor <;> omega)
+  have hcard (i : Fin k) : (cells i).card = 2 * radius + 1 := by
+    change (Finset.Icc (centre i - (radius : ℤ)) (centre i + (radius : ℤ))).card = _
+    rw [Int.card_Icc]
+    omega
+  simpa only [hcard, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
+    Nat.cast_id] using hbound
+
 /-- A successful occurrence replay yields a path of running `toAuxPDA` steps. -/
 theorem exists_runningPath_of_runBranch (M : CountingAuxPDA k Symbol StackSym State)
     {c d : AuxPDA.Cfg k Symbol StackSym State input} {indices : List ℕ}
@@ -610,31 +629,16 @@ theorem space_le_embedTapes (M : CountingAuxPDA k Alphabet StackSym Control)
     (hhead : path.head = cfg.embedTapes e extraTapes extraPos) :
     path.space ≤ m * (2 * space + 1) := by
   let start := cfg.embedTapes e extraTapes extraPos
-  let cells (i : Fin m) :=
-    Finset.Icc (start.tapes.workTapePos i - (space : ℤ))
-      (start.tapes.workTapePos i + (space : ℤ))
-  have hbound := (M.extendTapes e).space_le_of_runBranch path cells (fun indices out hr i => by
-    rw [hhead, runBranch_embedTapes] at hr
-    obtain ⟨source, hs, rfl⟩ := Option.map_eq_some_iff.mp hr
-    have hmove :
-        |(source.embedTapes e extraTapes extraPos).tapes.workTapePos i -
-          start.tapes.workTapePos i| ≤ (space : ℤ) := by
-      by_cases hi : i ∈ Set.range e
-      · obtain ⟨j, rfl⟩ := hi
-        simpa only [start, AuxPDA.Cfg.embedTapes, embed_workTapePos_embed] using
-          M.abs_workTapePos_sub_le_of_space_le hspace hs j
-      · simp only [start, AuxPDA.Cfg.embedTapes, embed_workTapePos_of_notMem_range _ _ _ _ hi,
-          sub_self, abs_zero, Int.natCast_nonneg]
-    have h := abs_le.mp hmove
-    apply Finset.mem_Icc.mpr
-    constructor <;> omega)
-  have hcard (i : Fin m) : (cells i).card = 2 * space + 1 := by
-    change (Finset.Icc (start.tapes.workTapePos i - (space : ℤ))
-      (start.tapes.workTapePos i + (space : ℤ))).card = _
-    rw [Int.card_Icc]
-    omega
-  simpa only [hcard, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
-    Nat.cast_id] using hbound
+  apply (M.extendTapes e).space_le_of_runBranch_headRadius path start.tapes.workTapePos space
+  intro indices out hr i
+  rw [hhead, runBranch_embedTapes] at hr
+  obtain ⟨source, hs, rfl⟩ := Option.map_eq_some_iff.mp hr
+  by_cases hi : i ∈ Set.range e
+  · obtain ⟨j, rfl⟩ := hi
+    simpa only [start, AuxPDA.Cfg.embedTapes, embed_workTapePos_embed] using
+      M.abs_workTapePos_sub_le_of_space_le hspace hs j
+  · simp only [start, AuxPDA.Cfg.embedTapes, embed_workTapePos_of_notMem_range _ _ _ _ hi,
+      sub_self, abs_zero, Int.natCast_nonneg]
 
 end ExtendTapes
 

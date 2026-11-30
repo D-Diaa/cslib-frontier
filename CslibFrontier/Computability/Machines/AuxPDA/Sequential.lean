@@ -1011,19 +1011,19 @@ private theorem haltsWithin_embed {cfg : AuxPDA.Cfg k Symbol StackSym State inpu
   rw [embed_halted out hh]
   exact hcontinuation indices out hr hh
 
-/-- Fixed work-tape cell sets bound the entire loop, including partial visits. The guard
-does not move work heads, so one bound for the body prefixes applies to every iteration. -/
-theorem space_le_of_invariant
-    (valid : AuxPDA.Cfg k Symbol StackSym State input → Prop) (cells : Fin k → Finset ℤ)
-    (hvalid : ∀ c, valid c → ∀ i, c.tapes.workTapePos i ∈ cells i)
+/-- A work-head invariant at each guard visit and throughout each body iteration
+holds for every finite occurrence prefix of the loop. -/
+theorem runBranch_workTapePos_of_invariant
+    (valid : AuxPDA.Cfg k Symbol StackSym State input → Prop) {P : Fin k → ℤ → Prop}
+    (hvalid : ∀ c, valid c → ∀ i, P i (c.tapes.workTapePos i))
     (hprefix : ∀ c, valid c → test guard c = true → ∀ indices out,
-      body.runBranch (enter body c) indices = some out →
-      ∀ i, out.tapes.workTapePos i ∈ cells i)
+      body.runBranch (enter body c) indices = some out → ∀ i, P i (out.tapes.workTapePos i))
     (hnext : ∀ c, valid c → test guard c = true → ∀ indices out,
       body.runBranch (enter body c) indices = some out → out.Halted → valid out)
     (cfg : AuxPDA.Cfg k Symbol StackSym State input) (hcfg : valid cfg)
-    (p : (body.repeatWhile guard).toAuxPDA.RunPath input) (hhead : p.head = check cfg) :
-    p.space ≤ ∑ i, (cells i).card := by
+    {indices : List ℕ} {out : AuxPDA.Cfg k Symbol StackSym (Option State) input}
+    (hr : (body.repeatWhile guard).runBranch (check cfg) indices = some out) :
+    ∀ i, P i (out.tapes.workTapePos i) := by
   let invariant (c : AuxPDA.Cfg k Symbol StackSym (Option State) input) : Prop :=
     (∃ entry, valid entry ∧ c = check entry) ∨
     (∃ entry, valid entry ∧ c = finish entry) ∨
@@ -1061,14 +1061,30 @@ theorem space_le_of_invariant
     | cons i rest ih =>
       obtain ⟨mid, hs, hr'⟩ := Option.bind_eq_some_iff.mp hr
       exact ih (hinvariant hc hs) hr'
-  apply (body.repeatWhile guard).space_le_of_runBranch p cells
-  intro indices out hr i
-  rw [hhead] at hr
+  intro i
   rcases hreach (Or.inl ⟨cfg, hcfg, rfl⟩) hr with ⟨entry, hv, rfl⟩ | ⟨entry, hv, rfl⟩ |
     ⟨entry, indices', mid, hv, ht, hb, _, rfl⟩
   · exact hvalid entry hv i
   · exact hvalid entry hv i
   · exact hprefix entry hv ht indices' mid hb i
+
+/-- Fixed work-tape cell sets bound the entire loop, including partial visits. The guard
+does not move work heads, so one bound for the body prefixes applies to every iteration. -/
+theorem space_le_of_invariant
+    (valid : AuxPDA.Cfg k Symbol StackSym State input → Prop) (cells : Fin k → Finset ℤ)
+    (hvalid : ∀ c, valid c → ∀ i, c.tapes.workTapePos i ∈ cells i)
+    (hprefix : ∀ c, valid c → test guard c = true → ∀ indices out,
+      body.runBranch (enter body c) indices = some out →
+      ∀ i, out.tapes.workTapePos i ∈ cells i)
+    (hnext : ∀ c, valid c → test guard c = true → ∀ indices out,
+      body.runBranch (enter body c) indices = some out → out.Halted → valid out)
+    (cfg : AuxPDA.Cfg k Symbol StackSym State input) (hcfg : valid cfg)
+    (p : (body.repeatWhile guard).toAuxPDA.RunPath input) (hhead : p.head = check cfg) :
+    p.space ≤ ∑ i, (cells i).card := by
+  apply (body.repeatWhile guard).space_le_of_runBranch p cells
+  intro indices out hr
+  rw [hhead] at hr
+  exact runBranch_workTapePos_of_invariant body guard valid hvalid hprefix hnext cfg hcfg hr
 
 /-- If every complete iteration decreases a natural rank, the loop halts within its initial
 rank times the body clock plus one per guard visit. The invariant holds at each new guard
