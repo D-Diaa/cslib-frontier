@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDr
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.AccessSectors
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.Rotation
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.VertexStars
+import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.ConnectedEuler
 import CslibFrontier.Foundations.Geometry.Polygonal.Germs
 import CslibFrontier.Foundations.Topology.RelativeComponents
 import Mathlib.Algebra.Order.Field.Pi
@@ -22,7 +23,8 @@ import Mathlib.Topology.MetricSpace.HausdorffDistance
 
 Small radial cuts assign each face orbit a component of the original complement.
 The last contacts of finitely many prescribed access paths give stable orbit
-labels for their target components.
+labels for their target components. For a connected graph with an edge, the
+bijection between face orbits and complement components gives Euler's formula.
 -/
 
 public section
@@ -222,5 +224,25 @@ theorem IsEmbedding.exists_face_map_complement (hD : D.IsEmbedding)
         ((connectedComponentIn_eq (hy.symm ▸ hxmatch)).symm.trans hy)))
   change (E.symm (cutFace (Quotient.mk _ d))).val = C.val
   rw [hcutEq, E.symm_apply_apply]
+
+/-- Euler's formula for the components of the complement of a connected
+continuous graph embedding with at least one edge. -/
+theorem IsEmbedding.compl_components_euler (hD : D.IsEmbedding)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
+    (hconn : G.induced.Preconnected) (hE : G.edges ≠ []) :
+    let Faces := {C : Set ℂ | ∃ z ∉ D.support, connectedComponentIn D.supportᶜ z = C}
+    G.vertices.toFinset.card + Nat.card Faces = G.edges.length + 2 := by
+  obtain ⟨_, r, f, _, _, _, _, _, hgenus, hsurj, hsame, _, _, _⟩ :=
+    hD.exists_face_map_complement hG hE zero_lt_one (ι := Fin 0)
+      (fun i => i.elim0) (fun i => i.elim0) (fun i => i.elim0) (fun i => i.elim0)
+  have hc (u : ℕ) (hu : u ∈ G.vertices) (v : ℕ) (hv : v ∈ G.vertices) :
+      RotationCertificate.SameComponent G u v := ⟨hu, hv, hconn ⟨u, hu⟩ ⟨v, hv⟩⟩
+  have hinj : Function.Injective f := by
+    intro F F'
+    refine Quotient.inductionOn₂ F F' (fun d e h => ?_)
+    exact Quotient.sound ((hsame d e (hc _ (vertex_mem hG d) _ (vertex_mem hG e))).mp h)
+  let d : G.Dart := (⟨0, List.length_pos_iff.mpr hE⟩, false)
+  have heuler := (r.numericalGenusZero_iff_connected_euler hG hc d).mp hgenus
+  rwa [Nat.card_congr (Equiv.ofBijective f ⟨hinj, hsurj⟩)] at heuler
 
 end Cslib.Complexity.Graph.ContinuousDrawing

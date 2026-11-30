@@ -664,3 +664,17 @@ example : ∃ (r : oneLoop.RotationSystem) (d e : oneLoop.Dart), ¬ r.faceNext.S
     simpa only [Path.target] using hp side 1 one_ne_zero
   exact (loopDrawing.isCompact_support.isClosed.isOpen_compl.joinedIn_iff_connectedComponentIn_eq
     (hx false) (hx true)).mpr heq
+
+-- The continuous loop has exactly two complementary components.
+example : Nat.card {C : Set ℂ | ∃ z ∉ loopDrawing.support,
+    connectedComponentIn loopDrawing.supportᶜ z = C} = 2 := by
+  have hconn : oneLoop.induced.Preconnected := by
+    intro a b
+    have ha : a.val = 0 := by simpa using a.property
+    have hb : b.val = 0 := by simpa using b.property
+    have he : a = b := Subtype.ext (ha.trans hb.symm)
+    subst b
+    exact .refl a
+  have heuler := loopDrawing_embedding.compl_components_euler (by decide) hconn (by decide)
+  change 1 + _ = 1 + 2 at heuler
+  omega
