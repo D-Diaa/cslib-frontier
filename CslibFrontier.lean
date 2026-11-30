@@ -4412,9 +4412,6 @@ public import CslibFrontier.Crypto.Game.Hybrid
 public import CslibFrontier.Crypto.Game.Order
 public import CslibFrontier.Crypto.Game.Statistical
 public import CslibFrontier.Crypto.Game.UntilBad
-public import CslibFrontier.Crypto.Multiparty.Tetrahedral
-public import CslibFrontier.Crypto.Multiparty.TetrahedralChosen
-public import CslibFrontier.Crypto.Multiparty.TetrahedralYield
 public import CslibFrontier.Crypto.Negligible
 public import CslibFrontier.Crypto.Negligible.Basic
 public import CslibFrontier.Crypto.Negligible.Dyadic

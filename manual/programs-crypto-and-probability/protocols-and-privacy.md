@@ -856,53 +856,6 @@ Only selected protocol endpoints and key definitions were traced. The source fil
 [gm94]: ../sources.md#gm94
 [goldreich04]: ../sources.md#goldreich04
 
-## One-shot tetrahedral random oblivious transfer
-
-Import [Tetrahedral.lean](../../CslibFrontier/Crypto/Multiparty/Tetrahedral.lean) for
-Beaver's STOC submission 1234, Theorem 4.1 (PDF p. 3). `shuffle` enumerates
-all 24 permutations exactly once; `aliceTable` and `bobTable` are Figures 2–3.
-Alice's ordered two-card hand and Bob's third card come from one uniform shuffle.
-`correctness` proves that the selected bit is received, and `uniform_output`
-gives each sender-bits/selection triple exactly three preimages, hence probability
-$1/8$. `alice_privacy` and `bob_privacy` condition on complete views, including the
-local hand, public announcement and outputs. Their count identities make the
-selection or unselected bit exactly fair within every view fiber; zero-probability
-views have zero counts on both sides.
-
-The [checked client](../../CslibFrontierTests/PaperEndpointsBatchB.lean) reproduces
-Figure 4 and a pair of Bob-indistinguishable shuffles with opposite hidden bits.
-It also checks an obstruction to Section 5's reverse privacy assertion: given
-Bob's card 0, the event that Alice has ordered hand (1,3) has probability $1/6$;
-message X has probability $1/3$; their joint probability is $1/6$, not $1/18$.
-Thus the reverse public announcement leaks hand information beyond the dealt
-card. `reverse_message_leakage` in
-[TetrahedralYield.lean](../../CslibFrontier/Crypto/Multiparty/TetrahedralYield.lean)
-exports that obstruction as a named theorem.
-
-For chosen-input OT, import
-[TetrahedralChosen.lean](../../CslibFrontier/Crypto/Multiparty/TetrahedralChosen.lean).
-Bob sends `choiceOffset`, the XOR of his random and desired selections. Alice
-sends `chosenMasks`, two bits masking her chosen input pair with the appropriately
-permuted random pair. `chosen_correctness` proves that Bob recovers his selected
-input bit for every shuffle. `chosen_alice_privacy` equates full-view counts for
-either receiver choice; `chosen_bob_privacy` equates them for any two input pairs
-agreeing at the selected position. Views retain the original local hand, trit,
-outputs and all conversion messages. The exact resource count is one shuffle,
-one trit and three additional public bits. This is standalone passive privacy;
-typed protocol substitution and the advertised circuit/MPC consequence remain
-unproved for this implementation.
-
-For larger decks, `rankHand`, `goodRanks`, `yield` and `expectedYield` in
-`TetrahedralYield.lean` implement Section 10's successful-rank count for actual
-permutations of $4m$ distinct cards and arbitrary hand-position sets.
-`yield_le` and `expectedYield_le` prove $g\le m$ pointwise and in expectation.
-`advertised_rates_exceed_bound` proves that both advertised constants,
-$(9/32)n$ and $(81/256)n$ for $n=4m$, exceed this bound for every positive $m$.
-Thus those quantitative claims in Theorems 10.1–10.2 (PDF p. 13) cannot describe
-the protocol in Figure 31. This does not refute the weaker $\Theta(n)$ yield
-claim. Its lower bound, parallel privacy, optimality and MPC consequences remain
-unproved; the forward single-shuffle result is preserved.
-
 ## Exact signed correlation of Add/XNOR chains
 
 Import [AddXNOR.lean](../../CslibFrontier/Cryptanalysis/AddXNOR.lean) for Wang,
