@@ -49,7 +49,7 @@ private theorem IsEmbedding.exists_supportHomotopy {D : ContinuousDrawing G} (h 
   let T := (unitInterval × V) ⊕ (Fin G.edges.length × (unitInterval × unitInterval))
   let vertexPoint (v : V) : ↥D.support := ⟨D.vertex v, Or.inl ⟨v, v.property, rfl⟩⟩
   let edgePoint (e : Fin G.edges.length) (t : unitInterval) : ↥D.support :=
-    ⟨D.route e t, Or.inr (mem_iUnion.mpr ⟨e, ⟨t, t.property, (D.route e).extend_apply t.property⟩⟩)⟩
+    ⟨D.route e t, D.support_eq_union_ranges.symm ▸ Or.inr (mem_iUnion.mpr ⟨e, mem_range_self t⟩)⟩
   let p : T → unitInterval × ↥D.support :=
     Sum.elim (fun sv => (sv.1, vertexPoint sv.2)) (fun est => (est.2.1, edgePoint est.1 est.2.2))
   let f : T → ℂ := Sum.elim (fun sv => D.vertex sv.2) (fun est => H est.1 est.2)
@@ -66,12 +66,13 @@ private theorem IsEmbedding.exists_supportHomotopy {D : ContinuousDrawing G} (h 
       continuous_prod_of_discrete_left.mpr fun e => (H e).continuous⟩
   have hsurj : Function.Surjective p := by
     rintro ⟨s, z, hz⟩
-    rcases hz with hz | hz
-    · obtain ⟨v, hv, rfl⟩ := hz
+    have hz' := hz
+    rw [D.support_eq_union_ranges] at hz'
+    rcases hz' with hz' | hz'
+    · obtain ⟨v, hv, rfl⟩ := hz'
       exact ⟨Sum.inl (s, ⟨v, hv⟩), rfl⟩
-    · obtain ⟨e, u, hu, rfl⟩ := mem_iUnion.mp hz
-      refine ⟨Sum.inr (e, s, ⟨u, hu⟩), Prod.ext rfl (Subtype.ext ?_)⟩
-      exact ((D.route e).extend_apply hu).symm
+    · obtain ⟨e, u, rfl⟩ := mem_iUnion.mp hz'
+      exact ⟨Sum.inr (e, s, u), rfl⟩
   have happly_at_vertex (e : Fin G.edges.length) (s t : unitInterval)
       {v : ℕ} (hv : v ∈ G.vertices) (he : D.route e t = D.vertex v) :
       H e (s, t) = D.vertex v := by
@@ -181,12 +182,9 @@ theorem IsEmbedding.exists_supportHomotopy_homeomorph {D : ContinuousDrawing G}
   obtain ⟨F, h0, hF, hv, he⟩ := h.exists_supportHomotopy hG H
   let Q : ContinuousDrawing G := ⟨D.vertex, q⟩
   have hQ : range (F.curry 1) = Q.support := by
-    rw [hF 1]
+    rw [hF 1, Q.support_eq_union_ranges]
     simp only [Path.Homotopy.eval_one]
-    change (D.vertex '' {v | v ∈ G.vertices} ∪ ⋃ e, range (q e)) =
-      D.vertex '' {v | v ∈ G.vertices} ∪ ⋃ e, (q e).extend '' unitInterval
-    congr 1
-    exact iUnion_congr fun e => ((q e).image_extend_of_subset Subset.rfl).symm
+    rfl
   let f (z : ↥D.support) : ↥Q.support := ⟨F (1, z), hQ ▸ mem_range_self z⟩
   have hf : Continuous f := (F.curry 1).continuous.subtype_mk _
   have hsurj : Function.Surjective f := by
@@ -198,30 +196,21 @@ theorem IsEmbedding.exists_supportHomotopy_homeomorph {D : ContinuousDrawing G}
     hq.exists_supportHomotopy hG (fun e => (H e).symm)
   have hleft (z : ↥D.support) : R (1, f z) = z.val := by
     obtain ⟨z, hz⟩ := z
-    rcases hz with hvertex | hroute
+    have hz' := hz
+    rw [D.support_eq_union_ranges] at hz'
+    rcases hz' with hvertex | hroute
     · obtain ⟨v, hmem, rfl⟩ := hvertex
       have hf' : f ⟨D.vertex v, Or.inl ⟨v, hmem, rfl⟩⟩ =
           ⟨Q.vertex v, Or.inl ⟨v, hmem, rfl⟩⟩ := Subtype.ext (hv 1 v hmem)
       rw [hf']
       exact hv' 1 v hmem
-    · obtain ⟨e, t, ht, rfl⟩ := mem_iUnion.mp hroute
-      let u : unitInterval := ⟨t, ht⟩
-      have hDu : (D.route e).extend t = D.route e u := (D.route e).extend_apply ht
-      have hQmem : Q.route e u ∈ Q.support :=
-        Or.inr (mem_iUnion.mpr ⟨e, ⟨t, ht, (Q.route e).extend_apply ht⟩⟩)
-      have hf' : f ⟨(D.route e).extend t,
-          Or.inr (mem_iUnion.mpr ⟨e, ⟨t, ht, rfl⟩⟩)⟩ = ⟨Q.route e u, hQmem⟩ := by
-        apply Subtype.ext
-        have hDmem : D.route e u ∈ D.support :=
-          Or.inr (mem_iUnion.mpr ⟨e, ⟨t, ht, hDu⟩⟩)
-        have hh : (⟨(D.route e).extend t,
-            Or.inr (mem_iUnion.mpr ⟨e, ⟨t, ht, rfl⟩⟩)⟩ : ↥D.support) =
-            ⟨D.route e u, hDmem⟩ := Subtype.ext hDu
-        exact (congrArg (fun w => F (1, w)) hh).trans
-          ((he 1 e u hDmem).trans ((H e).toHomotopy.apply_one u))
+    · obtain ⟨e, t, rfl⟩ := mem_iUnion.mp hroute
+      have hQmem : Q.route e t ∈ Q.support :=
+        Q.support_eq_union_ranges.symm ▸ Or.inr (mem_iUnion.mpr ⟨e, mem_range_self t⟩)
+      have hf' : f ⟨D.route e t, hz⟩ = ⟨Q.route e t, hQmem⟩ :=
+        Subtype.ext ((he 1 e t hz).trans ((H e).toHomotopy.apply_one t))
       rw [hf']
-      exact (he' 1 e u hQmem).trans
-        (((H e).symm.toHomotopy.apply_one u).trans hDu.symm)
+      exact (he' 1 e t hQmem).trans ((H e).symm.toHomotopy.apply_one t)
   have hinj : Function.Injective f := fun a b hab =>
     Subtype.ext ((hleft a).symm.trans ((congrArg (fun z => R (1, z)) hab).trans (hleft b)))
   have : CompactSpace ↥D.support := isCompact_iff_compactSpace.mp D.isCompact_support
