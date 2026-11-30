@@ -28,6 +28,7 @@ open scoped BigOperators
 
 namespace Cslib.FiniteSampleInformation
 open GeneralAsymmetricC1
+open Cslib.Probability.FiniteSampleInformation
 
 /-- A signed payment depending on a fixed finite number of reports. -/
 abbrev Payment (n m d : ℕ) := (Fin d → Fin n × Fin m) → ℝ
@@ -35,12 +36,6 @@ abbrev Payment (n m d : ℕ) := (Fin d → Fin n × Fin m) → ℝ
 /-- Actual expected payment under `d` independent report pairs. -/
 @[expose] def expectedPayment {n m d : ℕ} (M : Payment n m d) (U : Mat n m) : ℝ :=
   Estimation.expectation (fun ia => U ia.1 ia.2) d M
-
-/-- Flattening a joint table identifies its simplex with the finite probability simplex. -/
-theorem simplex_iff_isProbability {n m : ℕ} (U : Mat n m) :
-    Simplex U ↔ Estimation.IsProbability (fun ia : Fin n × Fin m => U ia.1 ia.2) := by
-  simp only [Simplex, Nonnegative, mass, Estimation.IsProbability,
-    Fintype.sum_prod_type, Prod.forall]
 
 /-- The expected-payment polynomial is obtained from the actual payment statistic. -/
 @[expose] def paymentPolynomial {n m d : ℕ} (M : Payment n m d) :
@@ -203,7 +198,15 @@ theorem exists_payment_of_polynomial {n m d : ℕ}
     ∃ M : Payment n m d, ∀ U, Simplex U →
       expectedPayment M U = WidePolynomial.peval P U := by
   obtain ⟨M, hM⟩ := Estimation.polynomial_unbiased P d hd
-  exact ⟨M, fun U hU => hM _ ((simplex_iff_isProbability U).mp hU)⟩
+  refine ⟨M, fun U hU => ?_⟩
+  have hweights : (fun ia : Fin n × Fin m => U ia.1 ia.2) ∈
+      Set.range (fun p : Convexity.StdSimplex ℝ (Fin n × Fin m) =>
+        (p.weights : Fin n × Fin m → ℝ)) := by
+    rw [Convexity.StdSimplex.range_toFun_comp_weights]
+    simpa only [Simplex, Nonnegative, mass, Set.mem_inter_iff, Set.mem_iInter, Set.mem_ofPred_eq,
+      Fintype.sum_prod_type, Prod.forall] using hU
+  obtain ⟨p, hp⟩ := hweights
+  simpa only [expectedPayment, WidePolynomial.peval, ← hp] using hM p
 
 /-- Theorem 6.2(ii), sufficiency: a genuine `2n`-task common payment gives
 nontrivial expected rewards to both agents and is dominantly truthful against

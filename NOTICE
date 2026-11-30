@@ -127,7 +127,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-The modules credited to Yuqing Kong in
+The fixed-sample estimation results in
+CslibFrontier/Probability/FiniteSampleInformation/Estimation.lean and the modules
+credited to Yuqing Kong in
 CslibFrontier/Foundations/Algebra/Polynomial/MaximalMinor/ and
 CslibFrontier/Probability/FiniteSampleInformation/ are ported from
 https://github.com/yuqkong-1844/finite-sample-information-monotones,

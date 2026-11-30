@@ -23,6 +23,7 @@ four-task payment, rather than an alternative dependence functional.
 public section
 namespace Cslib.FiniteSampleInformation
 open GeneralAsymmetricC1
+open Cslib.Probability.FiniteSampleInformation
 open Cslib.Probability.PeerPrediction
 
 /-- The two APIs impose exactly the same probability-table conditions. -/

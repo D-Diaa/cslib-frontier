@@ -27,7 +27,6 @@ ORDER = [
     ('programs-crypto-and-probability', ['index', 'programs-and-realization',
       'security-games-and-primitives', 'assumptions', 'interactive-reductions',
       'protocols-and-privacy',
-       'finite-sample-dependence',
       'average-case-hardness', 'distributional-complexity', 'homomorphic-encryption']),
     ('algorithms-and-memory', ['index', 'ram-variants', 'wordram-and-bridges',
       'memory-specifications', 'online-and-streaming', 'strategic-games',

@@ -3777,7 +3777,7 @@ Yuqing Kong.
 STOC 2027 submission 152. https://github.com/sigact-stoc/stoc2027/releases/download/papers-1/152.pdf (PDF SHA-256 `f5e620d74cb49d294e046590e96036aa28bf617d4b212a292b7bb68435363118`).
 The abstract, Section 1.1 and the numbered statements of Sections 2–7 and Appendices A–D were read on 2026-11-14; locators in the module docstrings are PDF pages, with the abstract on page 1.
 The analytic and determinantal proofs port the author's Apache-2.0 formalization https://github.com/yuqkong-1844/finite-sample-information-monotones at revision `4e27ef9d167be69902385307d40123ec665dc532` (the repository head when checked on 2026-11-14).
-[Finite-sample dependence measures](programs-crypto-and-probability/finite-sample-dependence.md) maps the statements to declarations.
+The [analytic](../CslibFrontier/Probability/FiniteSampleInformation/GeneralAsymmetricC1.lean) and [payment](../CslibFrontier/Probability/FiniteSampleInformation/Payments.lean) module docstrings map the source statements to Lean.
 This is a submission, not a confirmed acceptance.
 
 <a id="kortevygen18"></a>

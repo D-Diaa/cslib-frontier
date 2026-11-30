@@ -9,30 +9,46 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Basic.Real.Basic
+public import Mathlib.Geometry.Convex.ConvexSpace.Defs
 public import Mathlib.Algebra.MvPolynomial.NoZeroDivisors
 public import Mathlib.Data.Fin.Tuple.Basic
-import Mathlib.Tactic
+import Mathlib.Tactic.Ring
 
 /-!
 # Fixed-sample unbiased estimation
 
-[Kong2027], Proposition 2.4 (PDF p. 7). Statistics are arbitrary real-valued
-functions on a fixed finite vector of independent samples. No positivity is
-required of a statistic. Equality of its expectation to a polynomial is required
-on the whole probability simplex, including its boundary.
+[Kong2027], Proposition 2.4 (PDF p. 7), credits the characterization to [Hoeffding1984].
+Statistics are arbitrary real-valued functions on a fixed finite vector of independent samples.
+Equality of their expectations to a polynomial is required on the whole probability simplex,
+including its boundary.
+
+The planned finite-sample DPI continuation uses `expectation_comp_equiv` in `Payments` to
+rename outcomes and `expectation_channel` in `QuadraticBridge` to compute the product law
+after independent channel randomization.
+
+## Main definitions
+
+* `expectation`: the expectation under a finite vector of independent samples.
+* `Unbiased`: existence of an unbiased statistic with a fixed sample count.
+
+## Main results
+
+* `unbiased_iff_polynomialOnSimplex`: unbiased estimation with `d` samples is
+  equivalent to agreement on the simplex with a polynomial of total degree at most `d`.
+
+## References
+
+* [Kong2027], Definition 2.3 and Proposition 2.4.
+* [Hoeffding1984], as cited by [Kong2027] for the multinomial characterization.
 -/
 
 public section
 noncomputable section
 open scoped BigOperators
 
-namespace Cslib.FiniteSampleInformation.Estimation
+namespace Cslib.Probability.FiniteSampleInformation.Estimation
 
 variable {α : Type*} [Fintype α]
-
-/-- A probability mass vector, with null outcomes permitted. -/
-@[expose] def IsProbability (p : α → ℝ) : Prop :=
-  (∀ a, 0 ≤ p a) ∧ ∑ a, p a = 1
 
 /-- Expectation under independent samples with the same mass vector. -/
 @[expose] def expectation (p : α → ℝ) :
@@ -130,11 +146,11 @@ theorem expectationPolynomial_totalDegree (d : ℕ) (g : (Fin d → α) → ℝ)
       (by simpa [MvPolynomial.totalDegree_X, Nat.add_comm] using
         Nat.add_le_add_left (ih (fun v => g (Fin.cons a v))) 1)
 
-private theorem expectation_const {p : α → ℝ} (hp : IsProbability p)
-    (d : ℕ) (c : ℝ) : expectation p d (fun _ => c) = c := by
+private theorem expectation_const (p : Convexity.StdSimplex ℝ α)
+    (d : ℕ) (c : ℝ) : expectation p.weights d (fun _ => c) = c := by
   induction d with
   | zero => rfl
-  | succ d ih => simp [expectation, ih, ← Finset.sum_mul, hp.2]
+  | succ d ih => simp [expectation, ih, ← Finset.sum_mul, p.total_of_fintype]
 
 private theorem expectation_add (p : α → ℝ) (d : ℕ)
     (g h : (Fin d → α) → ℝ) :
@@ -143,34 +159,27 @@ private theorem expectation_add (p : α → ℝ) (d : ℕ)
   | zero => rfl
   | succ d ih => simp [expectation, ih, mul_add, Finset.sum_add_distrib]
 
-private theorem expectation_mul_const (p : α → ℝ) (d : ℕ)
-    (g : (Fin d → α) → ℝ) (c : ℝ) :
-    expectation p d (fun v => g v * c) = expectation p d g * c := by
-  induction d with
-  | zero => rfl
-  | succ d ih => simp [expectation, ih, mul_assoc, Finset.sum_mul]
-
 /-- The same statistic may ignore an initial sample. -/
-private theorem expectation_tail {p : α → ℝ} (hp : IsProbability p)
+private theorem expectation_tail (p : Convexity.StdSimplex ℝ α)
     (d : ℕ) (g : (Fin d → α) → ℝ) :
-    expectation p (d + 1) (fun v => g (Fin.tail v)) = expectation p d g := by
-  simp [expectation, ← Finset.sum_mul, hp.2]
+    expectation p.weights (d + 1) (fun v => g (Fin.tail v)) = expectation p.weights d g := by
+  simp [expectation, ← Finset.sum_mul, p.total_of_fintype]
 
 /-- Unbiased estimability from a prescribed number of samples. -/
 @[expose] def Unbiased (d : ℕ) (F : (α → ℝ) → ℝ) : Prop :=
-  ∃ g : (Fin d → α) → ℝ, ∀ p, IsProbability p → expectation p d g = F p
+  ∃ g : (Fin d → α) → ℝ, ∀ p : Convexity.StdSimplex ℝ α, expectation p.weights d g = F p.weights
 
 /-- Polynomial representation on the simplex, with a prescribed degree bound. -/
 @[expose] def PolynomialOnSimplex (d : ℕ) (F : (α → ℝ) → ℝ) : Prop :=
   ∃ P : MvPolynomial α ℝ, P.totalDegree ≤ d ∧
-    ∀ p, IsProbability p → MvPolynomial.eval p P = F p
+    ∀ p : Convexity.StdSimplex ℝ α, MvPolynomial.eval p.weights P = F p.weights
 
 /-- The necessary direction of the finite-sample characterization. -/
 theorem Unbiased.polynomialOnSimplex {d : ℕ} {F : (α → ℝ) → ℝ}
     (h : Unbiased d F) : PolynomialOnSimplex d F := by
   obtain ⟨g, hg⟩ := h
   exact ⟨expectationPolynomial d g, expectationPolynomial_totalDegree d g,
-    fun p hp => (eval_expectationPolynomial p d g).trans (hg p hp)⟩
+    fun p => (eval_expectationPolynomial p.weights d g).trans (hg p)⟩
 
 /-- Additional samples can be ignored without changing unbiasedness. -/
 theorem Unbiased.mono {d e : ℕ} {F : (α → ℝ) → ℝ}
@@ -179,8 +188,8 @@ theorem Unbiased.mono {d e : ℕ} {F : (α → ℝ) → ℝ}
   | base => exact h
   | succ e _ ih =>
     obtain ⟨g, hg⟩ := ih
-    exact ⟨fun v => g (Fin.tail v), fun p hp =>
-      (expectation_tail hp e g).trans (hg p hp)⟩
+    exact ⟨fun v => g (Fin.tail v), fun p =>
+      (expectation_tail p e g).trans (hg p)⟩
 
 /-- Every polynomial has an unbiased estimator using at most its degree samples. -/
 theorem polynomial_unbiased (P : MvPolynomial α ℝ) :
@@ -189,34 +198,30 @@ theorem polynomial_unbiased (P : MvPolynomial α ℝ) :
   induction P using MvPolynomial.induction_on'' with
   | C c =>
     intro d _
-    exact ⟨fun _ => c, fun p hp => by
-      simpa using expectation_const hp d c⟩
+    exact ⟨fun _ => c, fun p => by
+      simpa using expectation_const p d c⟩
   | monomial_add a b f ha hb ihf ihm =>
     intro d hd
     change a ∉ f.support at ha
-    have hfs : f.support ⊆ (MvPolynomial.monomial a b + f).support := by
-      intro v hv
-      have hva : v ≠ a := fun h => ha (h ▸ hv)
-      simpa [MvPolynomial.mem_support_iff, AddMonoidAlgebra.coeff_add, Finsupp.add_apply,
-        MvPolynomial.coeff_monomial, hva.symm] using hv
-    have hms : (MvPolynomial.monomial a b : MvPolynomial α ℝ).support ⊆
-        (MvPolynomial.monomial a b + f).support := by
-      intro v hv
-      have hva : v = a := by simpa [MvPolynomial.support_monomial, hb] using hv
-      subst v
-      have hfzero : f.coeff a = 0 := by simpa [MvPolynomial.mem_support_iff] using ha
-      simpa [MvPolynomial.mem_support_iff, AddMonoidAlgebra.coeff_add, Finsupp.add_apply,
-        MvPolynomial.coeff_monomial, hfzero] using hb
+    let m : MvPolynomial α ℝ := MvPolynomial.monomial a b
+    have hdisj : Disjoint m.support f.support := by
+      simpa [m, MvPolynomial.support_monomial, hb] using ha
+    have hfs : f.support ⊆ (m + f).support := by
+      simpa only [sdiff_eq_left.mpr hdisj.symm, add_comm f m] using
+        MvPolynomial.support_sdiff_support_subset_support_add f m
+    have hms : m.support ⊆ (m + f).support := by
+      simpa only [sdiff_eq_left.mpr hdisj] using
+        MvPolynomial.support_sdiff_support_subset_support_add m f
     obtain ⟨g, hg⟩ := ihf d ((MvPolynomial.totalDegree_le_of_support_subset hfs).trans hd)
     obtain ⟨h, hh⟩ := ihm d ((MvPolynomial.totalDegree_le_of_support_subset hms).trans hd)
-    refine ⟨fun v => h v + g v, fun p hp => ?_⟩
-    rw [expectation_add, hh p hp, hg p hp]
+    refine ⟨fun v => h v + g v, fun p => ?_⟩
+    rw [expectation_add, hh p, hg p]
     exact MvPolynomial.eval_add.symm
   | mul_X P a ih =>
     intro d hd
     by_cases hP : P = 0
     · subst P
-      exact ⟨fun _ => 0, fun p hp => by simp [expectation_const hp]⟩
+      exact ⟨fun _ => 0, fun p => by simp [expectation_const p]⟩
     · have hdeg : (P * MvPolynomial.X a).totalDegree = P.totalDegree + 1 := by
         rw [MvPolynomial.totalDegree_mul_of_isDomain hP (MvPolynomial.X_ne_zero a),
           MvPolynomial.totalDegree_X]
@@ -224,13 +229,13 @@ theorem polynomial_unbiased (P : MvPolynomial α ℝ) :
       | zero => omega
       | succ d =>
         obtain ⟨g, hg⟩ := ih d (by omega)
-        refine ⟨fun v => if v 0 = a then g (Fin.tail v) else 0, fun p hp => ?_⟩
+        refine ⟨fun v => if v 0 = a then g (Fin.tail v) else 0, fun p => ?_⟩
         simp only [expectation, Fin.cons_zero, Fin.tail_cons]
-        have heq (x : α) : expectation p d (fun v => if x = a then g v else 0) =
-            (if x = a then expectation p d g else 0) := by
-          split_ifs <;> simp [expectation_const hp]
+        have heq (x : α) : expectation p.weights d (fun v => if x = a then g v else 0) =
+            (if x = a then expectation p.weights d g else 0) := by
+          split_ifs <;> simp [expectation_const p]
         simp_rw [heq]
-        simp [hg p hp, MvPolynomial.eval_mul, mul_comm]
+        simp [hg p, MvPolynomial.eval_mul, mul_comm]
 
 /-- Proposition 2.4: exact fixed-sample unbiasedness is equivalent to polynomial
 representation of no greater degree on the entire closed simplex. -/
@@ -240,6 +245,6 @@ theorem unbiased_iff_polynomialOnSimplex (d : ℕ) (F : (α → ℝ) → ℝ) :
   · exact Unbiased.polynomialOnSimplex
   · rintro ⟨P, hd, hP⟩
     obtain ⟨g, hg⟩ := polynomial_unbiased P d hd
-    exact ⟨g, fun p hp => (hg p hp).trans (hP p hp)⟩
+    exact ⟨g, fun p => (hg p).trans (hP p)⟩
 
-end Cslib.FiniteSampleInformation.Estimation
+end Cslib.Probability.FiniteSampleInformation.Estimation
