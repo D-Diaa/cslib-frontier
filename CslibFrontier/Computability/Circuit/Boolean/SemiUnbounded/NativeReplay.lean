@@ -25171,6 +25171,131 @@ private theorem CompiledLayerControllerCompletion.restartAfterAdvance
     simp only [Function.update_comp_eq_of_injective _ pad.injective, hbase]
     rw [Function.update_comm (hContext 4)]
 
+private noncomputable def nativeLayerAdvanceThenRestart {a n k q : ℕ} {Q : Type}
+    (tm : MultiTapeTM (a + 1) Bool Q) :=
+  let m := controllerTapeCount n k q
+  let pad := layerAdvancePad m a
+  let bank := layerAdvanceBank n k q a
+  let restart := restartLayerAfterRequestTM (pad (controllerRouteBlock n k q 4))
+    (pad (controllerRouteBlock n k q 2))
+  (updatePackedReplayRegister tm bank.query bank.registers bank.copy).seq
+    (ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic restart))
+
+private theorem nativeLayerAdvanceThenRestart_finite {a n k q : ℕ} {Q : Type} [Finite Q]
+    (tm : MultiTapeTM (a + 1) Bool Q) :
+    Finite (layerMachineState (nativeLayerAdvanceThenRestart (n := n) (k := k) (q := q) tm)) := by
+  let m := controllerTapeCount n k q
+  let pad := layerAdvancePad m a
+  let bank := layerAdvanceBank n k q a
+  let _ := updatePackedReplayRegister_finite tm bank.query bank.registers bank.copy
+  let word := encOption encNextLayerState (some initialLayerControllerState)
+  let _ := (Internal.NativeCompiler.const encUnit encBits word).stateFintype
+  change Finite (layerMachineState (updatePackedReplayRegister tm bank.query bank.registers
+    bank.copy) ⊕ (ClearWorkTapesState [pad (controllerRouteBlock n k q 4)] ⊕
+      ((Internal.NativeCompiler.const encUnit encBits word).State ⊕ RewindWorkState)))
+  infer_instance
+
+/-- Update a successful layer's tally and restart the scan on the next layer.
+The continuation preserves the unique completed trace and restores the nested workspace. -/
+private theorem exists_nativeLayerAdvanceThenRestart {A : Type}
+    (encA : A ↪ List Bool) (factor : ℕ) :
+    ∃ (k : ℕ) (Q : Type) (_ : Finite Q) (tm : MultiTapeTM (k + 1) Bool Q) (B D W F : ℕ),
+      ∀ a (context : LayerSweepRequest) (tally : LayerScanTally),
+        let oldWord := encLayerControllerTally (some (some tally))
+        let word := encOption encNextLayerState (some initialLayerControllerState)
+        let updateWidth := max factor F * ((encA a).length.log2 + 1)
+        let updateClock := B * ((encA a).length + 1) ^ D + layerQueryPadding updateWidth
+        let restartClock := (3 * factor + (6 + (word.length + 1 + word.length + 2))) *
+          ((encA a).length.log2 + 1)
+        (encLayerAdvanceRequest (some (some tally), context)).length ≤
+          factor * ((encA a).length.log2 + 1) →
+        ∀ {core capacity kCmd kReply : ℕ} {S : Type} (layout : ReplayVisitLayout core)
+          (marker : List Bool) (width : ℕ),
+          let nested := core + 2 + 4 + capacity + 1 + 1
+          let m := controllerTapeCount nested kCmd kReply
+          let pad := layerAdvancePad m k
+          ∀ (cfg : AuxPDA.Cfg m Bool Bool S (encA a)),
+          CompiledLayerControllerCompletion (capacity := capacity) (k := kCmd) (q := kReply)
+            layout marker width cfg context →
+          cfg.tapes.workTapes (controllerRouteBlock nested kCmd kReply 4) = tapeOfList oldWord →
+          let padded := padLayerAdvance k cfg
+          let machine := nativeLayerAdvanceThenRestart (n := nested) (k := kCmd) (q := kReply) tm
+          let start := Sequential.start machine padded
+          Finite (layerMachineState machine) ∧
+          machine.HaltsWithin (updateClock + restartClock) start ∧
+          (∃! trace, ∃ out, machine.runBranch start trace = some out ∧ out.Halted) ∧
+          (∀ radius : ℕ, (∀ i, |padded.tapes.workTapePos i| ≤ (radius : ℤ)) →
+            ∀ trace out, machine.runBranch start trace = some out →
+              ∀ i, |out.tapes.workTapePos i| ≤
+                (radius + W * ((encA a).length.log2 + 1) + m + layerQueryPadding updateWidth +
+                  restartClock : ℕ)) ∧
+          ∀ trace out, machine.runBranch start trace = some out → out.Halted →
+            CompiledLayerControllerWorkspace kCmd kReply layout marker width
+              ⟨viewCfg pad out.tapes, out.stack⟩
+              (context.advanceLayer tally, some initialLayerControllerState) := by
+  obtain ⟨k, Q, hQ, tm, B, D, W, F, hUpdate⟩ := exists_nativeLayerAdvanceRequest encA factor
+  refine ⟨k, Q, hQ, tm, B, D, W, F, ?_⟩
+  intro a context tally oldWord word updateWidth updateClock restartClock hSize core capacity
+    kCmd kReply S layout marker width nested m pad cfg hComplete hTally padded machine start
+  let bank := layerAdvanceBank nested kCmd kReply k
+  let update := updatePackedReplayRegister tm bank.query bank.registers bank.copy
+  let restart := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic
+    (restartLayerAfterRequestTM (pad (controllerRouteBlock nested kCmd kReply 4))
+      (pad (controllerRouteBlock nested kCmd kReply 2))))
+  obtain ⟨hTime, ⟨before, hPrefix, hUniquePrefix⟩, hBound⟩ :=
+    hUpdate a context (some tally) hSize layout marker width cfg hComplete hTally
+  obtain ⟨hRestartExact, ⟨after, ⟨final, hSuffix, hHalt⟩, _⟩, _, hReady⟩ :=
+    hComplete.restartAfterAdvance k tally (none : Option (layerMachineState update)) hTally
+  let L := (encA a).length.log2 + 1
+  have hOldSize : oldWord.length ≤ factor * L := by
+    change (encPair encLayerControllerTally encLayerSweepRequest
+      (some (some tally), context)).length ≤ factor * L at hSize
+    rw [length_encPair] at hSize
+    change 2 * oldWord.length + 1 + (encLayerSweepRequest context).length ≤ factor * L at hSize
+    omega
+  have hRestart := hRestartExact.mono (larger := restartClock) (by
+    change 3 * (oldWord.length + 1) + 3 + (word.length + 1 + word.length + 2) ≤
+      (3 * factor + (6 + (word.length + 1 + word.length + 2))) * L
+    have hConstant := Nat.mul_le_mul_left (6 + (word.length + 1 + word.length + 2))
+      (show 1 ≤ L from Nat.succ_pos _)
+    simp only [Nat.mul_one] at hConstant
+    rw [Nat.add_mul, Nat.mul_assoc]
+    omega)
+  have hStart : start = Sequential.left restart (Sequential.start update padded) := by
+    change Sequential.start (update.seq restart) padded = _
+    exact AuxPDA.Cfg.ext (Cfg.ext (congrArg some (seq_q₀ update restart)) rfl rfl rfl rfl) rfl
+  have hDet := updatePackedReplayRegister_deterministic (input := encA a)
+    tm bank.query bank.registers bank.copy
+  have hDetRestart : ∀ c : AuxPDA.Cfg _ Bool Bool (layerMachineState restart) (encA a),
+      (restart.actions c).length ≤ 1 := ofDeterministic_actions_length_le_one _
+  have hDetFull := seq_actions_length_le_one update restart hDet hDetRestart
+  have hExact : machine.runBranch start (before ++ after) = some (Sequential.right final) :=
+    hStart.symm ▸ Sequential.runBranch_append update restart hPrefix rfl hSuffix
+  have hEnd : (Sequential.right (First := layerMachineState update) final).Halted :=
+    Option.map_eq_none_iff.mpr hHalt
+  let _ : Finite Q := hQ
+  refine ⟨nativeLayerAdvanceThenRestart_finite tm, ?_,
+    ⟨before ++ after, ⟨_, hExact, hEnd⟩, ?_⟩, ?_, ?_⟩
+  · rw [hStart]
+    apply Sequential.haltsWithin_left update restart hTime
+    intro trace out hr hh
+    rw [(hUniquePrefix trace out hr hh).2]
+    exact hRestart
+  · rintro trace ⟨out, hr, hh⟩
+    exact runBranch_unique_of_actions_length_le_one machine hDetFull hr hExact hh hEnd
+  · intro radius hOrigin trace out hr
+    rw [hStart] at hr
+    apply Sequential.abs_workTapePos_le_of_short_second update restart
+      hDet hPrefix rfl _ hRestart hr
+    intro trace out run i
+    simpa only [Nat.add_sub_cancel] using hBound radius hOrigin trace out run i
+  · intro trace out hr hh
+    have he := runBranch_unique_of_actions_length_le_one machine hDetFull hr hExact hh hEnd
+    rw [he, hExact, Option.some.injEq] at hr
+    subst out
+    obtain ⟨hw, ho⟩ := hReady after final hSuffix hHalt
+    exact ⟨hw.congr rfl rfl, ho⟩
+
 end LayerRestart
 
 end CompiledControllerTapeLayout
