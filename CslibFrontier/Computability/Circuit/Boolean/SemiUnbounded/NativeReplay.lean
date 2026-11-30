@@ -24727,6 +24727,32 @@ private def padLayerAdvance {m : ℕ} {S : Type} (a : ℕ)
   cfg.embedTapes (layerAdvancePad m a) (fun _ _ => none)
     (fun i => if i = layerAdvanceQuery m a (Fin.last (a + 1)) then 1 else 0)
 
+/-- Projecting a configuration and reinstating the standard query block recovers it
+when the extra tapes are blank at their designated positions. -/
+private theorem padLayerAdvance_viewCfg_eq {m a : ℕ} {S : Type}
+    (cfg : AuxPDA.Cfg (m + (a + 1 + 1)) Bool Bool S input)
+    (hExtra : ∀ i ∉ Set.range (layerAdvancePad m a),
+      cfg.tapes.workTapes i = (fun _ => none) ∧
+      cfg.tapes.workTapePos i = if i = layerAdvanceQuery m a (Fin.last (a + 1)) then 1 else 0) :
+    padLayerAdvance a ⟨viewCfg (layerAdvancePad m a) cfg.tapes, cfg.stack⟩ = cfg := by
+  let pad := layerAdvancePad m a
+  let cells : Fin (m + (a + 1 + 1)) → ℤ → Option Bool := fun _ _ => none
+  let heads : Fin (m + (a + 1 + 1)) → ℤ :=
+    fun i => if i = layerAdvanceQuery m a (Fin.last (a + 1)) then 1 else 0
+  refine AuxPDA.Cfg.ext (Cfg.ext rfl rfl (funext fun i => ?_) (funext fun i => ?_) rfl) rfl
+  · change (embed pad (viewCfg pad cfg.tapes) cells heads).workTapes i = _
+    by_cases hi : i ∈ Set.range pad
+    · obtain ⟨j, rfl⟩ := hi
+      exact embed_workTapes_embed pad (viewCfg pad cfg.tapes) cells heads j
+    · exact (embed_workTapes_of_notMem_range pad (viewCfg pad cfg.tapes) cells heads hi).trans
+        (hExtra i hi).1.symm
+  · change (embed pad (viewCfg pad cfg.tapes) cells heads).workTapePos i = _
+    by_cases hi : i ∈ Set.range pad
+    · obtain ⟨j, rfl⟩ := hi
+      exact embed_workTapePos_embed pad (viewCfg pad cfg.tapes) cells heads j
+    · exact (embed_workTapePos_of_notMem_range pad (viewCfg pad cfg.tapes) cells heads hi).trans
+        (hExtra i hi).2.symm
+
 /-- The result and retained context of a completed layer are exactly the operands of the
 packed context update. The current layer controller's scratch remains available. -/
 private theorem layerAdvanceBank_ready {core capacity k q : ℕ} {S : Type}
@@ -24797,7 +24823,7 @@ private theorem layerAdvanceBank_ready {core capacity k q : ℕ} {S : Type}
 
 open MultiTapeTM in
 /-- The framed completion word followed by the retained request. -/
-private abbrev encLayerAdvanceRequest := encPair encLayerControllerTally encLayerSweepRequest
+private abbrev encLayerCompletionQuery := encPair encLayerControllerTally encLayerSweepRequest
 
 private def layerAdvanceRequest (p : Option (Option LayerScanTally) × LayerSweepRequest) :
     LayerSweepRequest :=
@@ -24805,8 +24831,8 @@ private def layerAdvanceRequest (p : Option (Option LayerScanTally) × LayerSwee
 
 open MultiTapeTM MultiTapeTM.ComputableInSpace in
 private theorem layerAdvanceRequest_inSpace :
-    ComputableInSpace layerAdvanceRequest encLayerAdvanceRequest encLayerSweepRequest
-      (fun p => (encLayerAdvanceRequest p).length) := by
+    ComputableInSpace layerAdvanceRequest encLayerCompletionQuery encLayerSweepRequest
+      (fun p => (encLayerCompletionQuery p).length) := by
   let payload := encPair encLayerSweepRequest encNativeLayerTally
   have h := budget_id (enc := payload) (.refl _)
   have hStep := encLayerSweepRequest_mk_budget (encLayerSweepRequest_limit_budget h.fst')
@@ -24815,7 +24841,7 @@ private theorem layerAdvanceRequest_inSpace :
     (encNativeLayerTally_count_budget h.snd') (encNativeLayerTally_total_budget h.snd')
   have hKeep := budget_id (enc := encLayerSweepRequest) (.refl _)
   have hCases := optionElimSnd hKeep (optionElimSnd hKeep hStep)
-  have hInput := budget_id (enc := encLayerAdvanceRequest) (.refl _)
+  have hInput := budget_id (enc := encLayerCompletionQuery) (.refl _)
   apply (budget_comp_linear hCases (budget_prod hInput.snd' hInput.fst')).of_enc_eq
   rintro ⟨reply, request⟩
   cases reply with
@@ -24823,14 +24849,18 @@ private theorem layerAdvanceRequest_inSpace :
   | some tally => cases tally <;> rfl
 
 open MultiTapeTM MultiTapeTM.ComputableInSpace in
-/-- Compile a request update that uses the existing result tape while replacing the context
-in place. Every completed trace retains the tally and the stack. -/
-private theorem exists_nativeLayerAdvanceRequest {A : Type} (encA : A ↪ List Bool) (factor : ℕ) :
+/-- Query the tagged tally and retained request on a completed layer, overwriting the old
+request with the encoded result of the query. -/
+private theorem exists_nativeLayerCompletionQuery {A O : Type}
+    (encA : A ↪ List Bool) (factor : ℕ) (encO : O ↪ List Bool)
+    {f : Option (Option LayerScanTally) × LayerSweepRequest → O}
+    (hf : ComputableInSpace f encLayerCompletionQuery encO
+      (fun p => (encLayerCompletionQuery p).length)) :
     ∃ (k : ℕ) (Q : Type) (_ : Finite Q) (tm : MultiTapeTM (k + 1) Bool Q) (B D W F : ℕ),
       ∀ a (context : LayerSweepRequest) (tally : Option LayerScanTally),
         let p := (some tally, context)
-        (encLayerAdvanceRequest p).length ≤ factor * ((encA a).length.log2 + 1) →
-        let answer := encLayerSweepRequest (layerAdvanceRequest p)
+        (encLayerCompletionQuery p).length ≤ factor * ((encA a).length.log2 + 1) →
+        let answer := encO (f p)
         let width := max factor F * ((encA a).length.log2 + 1)
         ∀ {core capacity kCmd kReply : ℕ} {S : Type} (layout : ReplayVisitLayout core)
           (marker : List Bool) (workspaceWidth : ℕ),
@@ -24862,16 +24892,16 @@ private theorem exists_nativeLayerAdvanceRequest {A : Type} (encA : A ↪ List B
               ∀ i, |done.tapes.workTapePos i| ≤
                 (radius + W * ((encA a).length.log2 + 1) + (m - (k + 1 + 1)) +
                   layerQueryPadding width : ℕ) := by
-  obtain ⟨C, hC⟩ := layerAdvanceRequest_inSpace.length_le
+  obtain ⟨C, hC⟩ := hf.length_le
   obtain ⟨k, Q, hQ, tm, B, D, W, hRun⟩ :=
-    exists_replayRegisterQuery encA factor layerAdvanceRequest_inSpace
+    exists_replayRegisterQuery encA factor hf
   let F := C * (factor + 1)
   refine ⟨k, Q, hQ, tm, B, D, W, F, ?_⟩
   intro a context tally p hp answer width core capacity kCmd kReply S layout marker
     workspaceWidth nested base m cfg hComplete hWord bank padded machine start data out clock
   obtain ⟨ready, blank, heads⟩ := layerAdvanceBank_ready k hComplete tally hWord
   let L := (encA a).length.log2 + 1
-  have hInput : (encLayerAdvanceRequest p).length ≤ width :=
+  have hInput : (encLayerCompletionQuery p).length ≤ width :=
     hp.trans (Nat.mul_le_mul_right L (le_max_left _ _))
   have hOutput : answer.length ≤ width := by
     have hLen : answer.length ≤ F * L := by
@@ -24882,10 +24912,10 @@ private theorem exists_nativeLayerAdvanceRequest {A : Type} (encA : A ↪ List B
     exact hLen.trans (Nat.mul_le_mul_right L (le_max_right _ _))
   exact updateEncodedReplayRegister_fromCfg tm bank.query bank.registers bank.copy
     bank.shared bank.separate bank.dest bank.source bank.scratch
-    encLayerControllerTally encLayerSweepRequest encLayerSweepRequest p (layerAdvanceRequest p)
+    encLayerControllerTally encLayerSweepRequest encO p (f p)
     _ _ width (hRun p a hp) hInput hOutput padded ready blank heads
 
-section LayerRestart
+section LayerContinuation
 
 open MultiTapeTM
 
@@ -25069,7 +25099,7 @@ private theorem CompiledLayerControllerWorkspace.installRegisters
 
 
 /-- After the packed context update, erase the old tally and lay out the next scan's state.
-Projecting the resulting tapes onto the existing controller recovers its workspace invariant. -/
+The controller regains its workspace invariant and the added query tapes stay prepared. -/
 private theorem CompiledLayerControllerCompletion.restartAfterAdvance
     {core capacity k q : ℕ} {S T : Type}
     {layout : ReplayVisitLayout core} {marker : List Bool} {width : ℕ}
@@ -25104,8 +25134,9 @@ private theorem CompiledLayerControllerCompletion.restartAfterAdvance
         ∀ trace out, machine.runBranch start trace = some out →
           ∀ i, |out.tapes.workTapePos i| ≤ (radius + clock : ℕ)) ∧
       ∀ trace out, machine.runBranch start trace = some out → out.Halted →
-        CompiledLayerControllerWorkspace k q layout marker width
-          ⟨viewCfg pad out.tapes, out.stack⟩ (context', some initialLayerControllerState) := by
+        padLayerAdvance a ⟨viewCfg pad out.tapes, out.stack⟩ = out ∧
+          CompiledLayerControllerWorkspace k q layout marker width
+            ⟨viewCfg pad out.tapes, out.stack⟩ (context', some initialLayerControllerState) := by
   intro n pad oldTally state contextTape context' padded updated entry machine
     start oldWord word clock
   have hDistinct : state ≠ oldTally :=
@@ -25152,6 +25183,20 @@ private theorem CompiledLayerControllerCompletion.restartAfterAdvance
     have hReady := complete.2.installRegisters regs (none : Option (layerMachineState machine))
     have hOut := (hUnique trace out hr hh).2
     rw [hOut]
+    refine ⟨?_, ?_⟩
+    · apply padLayerAdvance_viewCfg_eq
+      intro i hi
+      have hOff (j) : i ≠ pad j := fun e => hi ⟨j, e.symm⟩
+      refine ⟨?_, ?_⟩
+      · change Function.update
+          (Function.update (Function.update padded.tapes.workTapes (pad contextTape)
+            (tapeOfList (encLayerSweepRequest context'))) (pad oldTally) (tapeOfList []))
+            (pad state) (tapeOfList word) i = _
+        rw [Function.update_of_ne (hOff state), Function.update_of_ne (hOff oldTally),
+          Function.update_of_ne (hOff contextTape)]
+        exact embed_workTapes_of_notMem_range pad cfg.tapes _ _ hi
+      · change padded.tapes.workTapePos i = _
+        exact embed_workTapePos_of_notMem_range pad cfg.tapes _ _ hi
     suffices he : (⟨viewCfg pad _ , entry.stack⟩ :
         AuxPDA.Cfg _ Bool Bool (layerMachineState machine) input) = installed by
       rw [he]
@@ -25170,6 +25215,7 @@ private theorem CompiledLayerControllerCompletion.restartAfterAdvance
       funext fun i => embed_workTapes_embed pad cfg.tapes _ _ i
     simp only [Function.update_comp_eq_of_injective _ pad.injective, hbase]
     rw [Function.update_comm (hContext 4)]
+
 
 private noncomputable def nativeLayerAdvanceThenRestart {a n k q : ℕ} {Q : Type}
     (tm : MultiTapeTM (a + 1) Bool Q) :=
@@ -25207,7 +25253,7 @@ private theorem exists_nativeLayerAdvanceThenRestart {A : Type}
         let updateClock := B * ((encA a).length + 1) ^ D + layerQueryPadding updateWidth
         let restartClock := (3 * factor + (6 + (word.length + 1 + word.length + 2))) *
           ((encA a).length.log2 + 1)
-        (encLayerAdvanceRequest (some (some tally), context)).length ≤
+        (encLayerCompletionQuery (some (some tally), context)).length ≤
           factor * ((encA a).length.log2 + 1) →
         ∀ {core capacity kCmd kReply : ℕ} {S : Type} (layout : ReplayVisitLayout core)
           (marker : List Bool) (width : ℕ),
@@ -25230,10 +25276,12 @@ private theorem exists_nativeLayerAdvanceThenRestart {A : Type}
                 (radius + W * ((encA a).length.log2 + 1) + m + layerQueryPadding updateWidth +
                   restartClock : ℕ)) ∧
           ∀ trace out, machine.runBranch start trace = some out → out.Halted →
-            CompiledLayerControllerWorkspace kCmd kReply layout marker width
-              ⟨viewCfg pad out.tapes, out.stack⟩
-              (context.advanceLayer tally, some initialLayerControllerState) := by
-  obtain ⟨k, Q, hQ, tm, B, D, W, F, hUpdate⟩ := exists_nativeLayerAdvanceRequest encA factor
+            padLayerAdvance k ⟨viewCfg pad out.tapes, out.stack⟩ = out ∧
+              CompiledLayerControllerWorkspace kCmd kReply layout marker width
+                ⟨viewCfg pad out.tapes, out.stack⟩
+                (context.advanceLayer tally, some initialLayerControllerState) := by
+  obtain ⟨k, Q, hQ, tm, B, D, W, F, hUpdate⟩ :=
+    exists_nativeLayerCompletionQuery encA factor encLayerSweepRequest layerAdvanceRequest_inSpace
   refine ⟨k, Q, hQ, tm, B, D, W, F, ?_⟩
   intro a context tally oldWord word updateWidth updateClock restartClock hSize core capacity
     kCmd kReply S layout marker width nested m pad cfg hComplete hTally padded machine start
@@ -25293,10 +25341,268 @@ private theorem exists_nativeLayerAdvanceThenRestart {A : Type}
     have he := runBranch_unique_of_actions_length_le_one machine hDetFull hr hExact hh hEnd
     rw [he, hExact, Option.some.injEq] at hr
     subst out
-    obtain ⟨hw, ho⟩ := hReady after final hSuffix hHalt
-    exact ⟨hw.congr rfl rfl, ho⟩
+    obtain ⟨hPad, hw, ho⟩ := hReady after final hSuffix hHalt
+    exact ⟨congrArg (Sequential.right (First := layerMachineState update)) hPad,
+      hw.congr rfl rfl, ho⟩
 
-end LayerRestart
+open MultiTapeTM.ComputableInSpace AuxPDACompiler
+
+/-- A successful final tally decides whether the output gate is true.
+An unfinished scan or an isolation tie does not publish a verdict. -/
+private def layerTallyVerdict (tag : Option (Option LayerScanTally)) : Option Bool :=
+  tag.join.map fun tally => !decide (tally.count = 0)
+
+private theorem layerTallyVerdict_inSpace :
+    ComputableInSpace layerTallyVerdict encLayerControllerTally (encOption encBool)
+      (fun tag => (encLayerControllerTally tag).length) := by
+  have h := budget_id (enc := encNativeLayerTally) (.refl _)
+  have hCount := encNativeLayerTally_count_budget h
+  have hVerdict := budget_optionSome (budget_boolNot (budget_natIsZero hCount))
+  exact (optionElim none (optionElim none hVerdict)).of_enc_eq fun tag => by
+    rcases tag with _ | (_ | tally) <;> rfl
+
+private theorem layerCompletionVerdict_inSpace :
+    ComputableInSpace (fun p : Option (Option LayerScanTally) × LayerSweepRequest =>
+      layerTallyVerdict p.1) encLayerCompletionQuery (encOption encBool)
+      (fun p => (encLayerCompletionQuery p).length) :=
+  budget_comp_linear layerTallyVerdict_inSpace (fst encLayerControllerTally encLayerSweepRequest)
+
+/-- Read the tagged verdict at its origin and emit the chosen decision bit. -/
+private noncomputable def publishLayerVerdict {m : ℕ}
+    (tape : Fin m) (acceptOn : Bool) : MultiTapeTM m Bool Bool :=
+  MultiTapeTM.ofTr false fun read _ work =>
+    if read then
+      ⟨0, (fun i => (none, if i = tape then -1 else 0)),
+        (work tape).map (· == acceptOn), none⟩
+    else if work tape = some true then
+      ⟨0, (fun i => (none, if i = tape then 1 else 0)), none, some true⟩
+    else
+      ⟨0, (fun _ => (none, 0)), none, none⟩
+
+private theorem runsBetween_publishLayerVerdict {m : ℕ} (tape : Fin m) (acceptOn : Bool)
+    (cfg : Cfg m Bool Unit input) (verdict : Option Bool)
+    (hWord : cfg.workTapes tape = tapeOfList (encOption encBool verdict))
+    (hOrigin : cfg.workTapePos tape = 0) :
+    let out := { cfg with output := cfg.output ++ (verdict.map (· == acceptOn)).toList }
+    RunsBetween (publishLayerVerdict tape acceptOn) cfg out 2 (m * 3) := by
+  intro out
+  let tm := publishLayerVerdict tape acceptOn
+  apply RunsBetween.of_runFrom
+  change tm.runFrom (cfg.withState (some false)) 2 = out.withState none
+  cases verdict with
+  | none =>
+    have hNo : (cfg.withState (some false)).workTapeSymbols tape = none := by
+      change cfg.workTapes tape (cfg.workTapePos tape) = none
+      rw [hWord, hOrigin]
+      rfl
+    have hFirst : tm.step (cfg.withState (some false)) = cfg.withState none := by
+      rw [step_of_state rfl]
+      have hNot : (none : Option Bool) ≠ some true := by decide
+      simp only [tm, publishLayerVerdict, tr_ofTr, Bool.false_eq_true, ite_false, hNo, hNot]
+      refine Cfg.ext rfl ?_ (funext fun _ => rfl) ?_ ?_
+      · simp [Action.apply_inputPos, Cfg.withState]
+      · funext i
+        simp [Action.apply_workTapePos, Cfg.withState]
+      · simp [Action.apply_output, Cfg.withState]
+    rw [runFrom_succ, runFrom_one, hFirst, step_of_halt rfl]
+    exact Cfg.ext rfl rfl rfl rfl (List.append_nil _).symm
+  | some val =>
+    let next : Cfg m Bool Bool input :=
+      ⟨some true, cfg.inputPos, cfg.workTapes,
+        (fun i => cfg.workTapePos i + (if i = tape then 1 else 0)), cfg.output⟩
+    have hTag : (cfg.withState (some false)).workTapeSymbols tape = some true := by
+      change cfg.workTapes tape (cfg.workTapePos tape) = some true
+      rw [hWord, hOrigin]
+      rfl
+    have hFirst : tm.step (cfg.withState (some false)) = next := by
+      rw [step_of_state rfl]
+      simp only [tm, publishLayerVerdict, tr_ofTr, Bool.false_eq_true, ite_false, hTag, ite_true]
+      refine Cfg.ext rfl ?_ ?_ ?_ ?_
+      · simp [Action.apply_inputPos, Cfg.withState, next]
+      · funext i
+        rfl
+      · funext i
+        by_cases hi : i = tape <;> simp [next, hi, Action.apply_workTapePos, Cfg.withState]
+      · simp [Action.apply_output, next, Cfg.withState]
+    have hVal : next.workTapeSymbols tape = some val := by
+      change cfg.workTapes tape (cfg.workTapePos tape + (if tape = tape then 1 else 0)) = some val
+      rw [hWord, hOrigin, ite_eq_left rfl, zero_add]
+      rfl
+    have hSecond : tm.step next = out.withState none := by
+      rw [step_of_state rfl]
+      simp only [tm, publishLayerVerdict, tr_ofTr, ite_true, hVal, Option.map_some]
+      refine Cfg.ext rfl ?_ ?_ ?_ ?_
+      · simp [Action.apply_inputPos, next, out, Cfg.withState]
+      · funext i
+        rfl
+      · funext i
+        by_cases hi : i = tape <;> simp [Action.apply_workTapePos, hi, next, out, Cfg.withState]
+      · rfl
+    rw [runFrom_succ, runFrom_one, hFirst, hSecond]
+
+
+/-- On a completed final-layer tally, emit the Boolean answer selected by polarity.
+A tagged tie preserves an empty output. The query and publication add a deterministic trace. -/
+private theorem exists_nativeLayerPublishVerdict {A : Type} (encA : A ↪ List Bool)
+    (factor : ℕ) (acceptOn : Bool) :
+    ∃ (k : ℕ) (Q : Type) (_ : Finite Q) (tm : MultiTapeTM (k + 1) Bool Q) (B D W F : ℕ),
+      ∀ a (context : LayerSweepRequest) (tally : Option LayerScanTally),
+        let p := (some tally, context)
+        (encLayerCompletionQuery p).length ≤ factor * ((encA a).length.log2 + 1) →
+        let width := max factor F * ((encA a).length.log2 + 1)
+        ∀ {core capacity kCmd kReply : ℕ} {S : Type} (layout : ReplayVisitLayout core)
+          (marker : List Bool) (workspaceWidth : ℕ),
+          let nested := core + 2 + 4 + capacity + 1 + 1
+          let base := controllerTapeCount nested kCmd kReply
+          ∀ (cfg : AuxPDA.Cfg base Bool Bool S (encA a)),
+          CompiledLayerControllerCompletion (capacity := capacity) (k := kCmd) (q := kReply)
+            layout marker workspaceWidth cfg context →
+          cfg.tapes.workTapes (controllerRouteBlock nested kCmd kReply 4) =
+            tapeOfList (encLayerControllerTally p.1) →
+          let bank := layerAdvanceBank nested kCmd kReply k
+          let padded := padLayerAdvance k cfg
+          let update := updatePackedReplayRegister tm bank.query bank.registers bank.copy
+          let emit := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic
+            (publishLayerVerdict (bank.registers 3) acceptOn))
+          let machine := update.seq emit
+          let start := Sequential.start machine padded
+          let clock := B * ((encA a).length + 1) ^ D + layerQueryPadding width + 2
+          machine.HaltsWithin clock start ∧
+          (∃! trace, ∃ out, machine.runBranch start trace = some out ∧ out.Halted) ∧
+          (∀ trace out, machine.runBranch start trace = some out → out.Halted →
+            out.tapes.output = ((layerTallyVerdict p.1).map (· == acceptOn)).toList) ∧
+          ∀ radius : ℕ, (∀ i, |padded.tapes.workTapePos i| ≤ (radius : ℤ)) →
+            ∀ trace out, machine.runBranch start trace = some out →
+              ∀ i, |out.tapes.workTapePos i| ≤
+                (radius + W * ((encA a).length.log2 + 1) + base + layerQueryPadding width + 2 :
+                  ℕ) := by
+  obtain ⟨k, Q, hQ, tm, B, D, W, F, hRun⟩ :=
+    exists_nativeLayerCompletionQuery encA factor (encOption encBool) layerCompletionVerdict_inSpace
+  refine ⟨k, Q, hQ, tm, B, D, W, F, ?_⟩
+  intro a context tally p hSize width core capacity kCmd kReply S layout marker workspaceWidth
+    nested base cfg hComplete hTally bank padded update emit machine start clock
+  obtain ⟨hTime, ⟨before, hBefore, hUniqueBefore⟩, hRadius⟩ :=
+    hRun a context tally hSize layout marker workspaceWidth cfg hComplete hTally
+  obtain ⟨hReady, _, _⟩ := layerAdvanceBank_ready k hComplete tally hTally
+  let verdict := layerTallyVerdict p.1
+  let data : Cfg (base + (k + 1 + 1)) Bool Unit (encA a) :=
+    { padded.tapes.withState none with
+      workTapes := Function.update padded.tapes.workTapes (bank.registers 3)
+        (tapeOfList (encOption encBool verdict)) }
+  let middle : AuxPDA.Cfg _ Bool Bool (layerMachineState update) (encA a) :=
+    ⟨data.withState none, padded.stack⟩
+  let published := { data with output := data.output ++ (verdict.map (· == acceptOn)).toList }
+  have hMiddleWord : data.workTapes (bank.registers 3) =
+      tapeOfList (encOption encBool verdict) := Function.update_self ..
+  have hEmit := runsBetween_publishLayerVerdict (bank.registers 3) acceptOn data verdict
+    hMiddleWord (hReady.origins 3)
+  obtain ⟨hEmitTime, ⟨after, hAfter, _⟩⟩ := deterministicAux_runBetween
+    (publishLayerVerdict (bank.registers 3) acceptOn) middle published hEmit
+  let last : AuxPDA.Cfg _ Bool Bool Bool (encA a) := ⟨published.withState none, padded.stack⟩
+  have hStart : start = Sequential.left emit (Sequential.start update padded) :=
+    AuxPDA.Cfg.ext (Cfg.ext (congrArg some (seq_q₀ update emit)) rfl rfl rfl rfl) rfl
+  have hExact : machine.runBranch start (before ++ after) = some (Sequential.right last) :=
+    hStart.symm ▸ Sequential.runBranch_append update emit hBefore rfl hAfter
+  have hBeforeDet := updatePackedReplayRegister_deterministic (input := encA a)
+    tm bank.query bank.registers bank.copy
+  have hDet := seq_actions_length_le_one update emit hBeforeDet
+    (ofDeterministic_actions_length_le_one _)
+  have hLast : (Sequential.right (First := layerMachineState update) last).Halted := rfl
+  have hUnique trace out (h : machine.runBranch start trace = some out) (hDone : out.Halted) :
+      trace = before ++ after := runBranch_unique_of_actions_length_le_one machine hDet
+    h hExact hDone hLast
+  refine ⟨?_, ⟨before ++ after, ⟨_, hExact, hLast⟩, ?_⟩, ?_, ?_⟩
+  · rw [hStart]
+    apply Sequential.haltsWithin_left update emit hTime
+    intro trace out hOut hDone
+    rw [(hUniqueBefore trace out hOut hDone).2]
+    exact hEmitTime
+  · rintro trace ⟨out, hOut, hDone⟩
+    exact hUnique trace out hOut hDone
+  · intro trace out hOut hDone
+    rw [hUnique trace out hOut hDone, hExact, Option.some.injEq] at hOut
+    rw [← hOut]
+    change padded.tapes.output ++ (verdict.map (· == acceptOn)).toList = _
+    rw [hReady.outputBlank, List.nil_append]
+  · intro radius hHeads trace out hOut
+    rw [hStart] at hOut
+    apply Sequential.abs_workTapePos_le_of_short_second update emit
+      hBeforeDet hBefore rfl _ hEmitTime hOut
+    intro trace out hr i
+    simpa only [Nat.add_sub_cancel] using hRadius radius hHeads trace out hr i
+
+private theorem balancedGate_layer_eq_outputLayer_iff {V : Type} {R : ℕ}
+    (g : BalancedGate V R) : g.layer = 2 * R + 4 ↔ g = .output := by
+  cases g <;> simp [BalancedGate.layer] <;> omega
+
+/-- The final layer of the compiled circuit contains its output gate alone. -/
+private theorem compiledLayer_eq_outputLayer_iff
+    {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
+    (eState : State ≃ Fin mState) (input : List Bool) (s t : ℕ)
+    (g : Fin (compiledGateCount mStack mState k input.length s t)) :
+    (compileAuxPDA M eStack eState input s t).layer g = 2 * compiledRounds t + 4 ↔
+      g = compiledOutputGate mStack mState k input.length s t := by
+  let e := balancedGateEquivFin (compiledSurfaceCount mStack mState k input.length s)
+    (compiledRounds t)
+  change (e.symm g).layer = 2 * compiledRounds t + 4 ↔ g = e .output
+  rw [balancedGate_layer_eq_outputLayer_iff]
+  exact e.symm_apply_eq
+
+open Classical in
+/-- At the final layer, the number of true gates is the Boolean output of the compiled circuit. -/
+private theorem compiledOutputLayer_selectedCard
+    {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
+    (eState : State ≃ Fin mState) (input : List Bool) (s t : ℕ) :
+    let C := compileAuxPDA M eStack eState input s t
+    let output := compiledOutputGate mStack mState k input.length s t
+    let top := 2 * compiledRounds t + 4
+    ∀ w, (LayerTranscript.minimum C top w).selected.card = if C.Eval output then 1 else 0 := by
+  classical
+  intro C output top w
+  have hLayer (g) : C.layer g = top ↔ g = output :=
+    compiledLayer_eq_outputLayer_iff M eStack eState input s t g
+  let gate : LayerGate C top := ⟨output, (hLayer output).2 rfl⟩
+  have hGate (g : LayerGate C top) : g = gate := Subtype.ext ((hLayer g.val).1 g.property)
+  rw [LayerTranscript.selected_minimum]
+  by_cases hEval : C.Eval output
+  · rw [ite_eq_left hEval]
+    have h : Finset.univ.filter (fun g : LayerGate C top => C.Eval g.val) = {gate} := by
+      ext g
+      rw [hGate g]
+      simp [gate, hEval]
+    rw [h, Finset.card_singleton]
+  · rw [ite_eq_right hEval]
+    have h : Finset.univ.filter (fun g : LayerGate C top => C.Eval g.val) = ∅ := by
+      ext g
+      rw [hGate g]
+      simp [gate, hEval]
+    rw [h, Finset.card_empty]
+
+open Classical in
+/-- A successful tally at the compiled circuit's last layer publishes its evaluation bit. -/
+private theorem compiledOutputLayer_tallyVerdict
+    {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
+    (eState : State ≃ Fin mState) (input : List Bool) (s t : ℕ) :
+    let C := compileAuxPDA M eStack eState input s t
+    let output := compiledOutputGate mStack mState k input.length s t
+    let top := 2 * compiledRounds t + 4
+    ∀ w total,
+      layerTallyVerdict (some (some ⟨(LayerTranscript.minimum C top w).selected.card,
+        total, none⟩)) = some (decide (C.Eval output)) := by
+  intro C output top w total
+  have hCard := compiledOutputLayer_selectedCard M eStack eState input s t w
+  change (LayerTranscript.minimum C top w).selected.card =
+    (if C.Eval output then 1 else 0) at hCard
+  have hValue : layerTallyVerdict (some (some
+      ⟨(LayerTranscript.minimum C top w).selected.card, total, none⟩)) =
+      some (!decide ((LayerTranscript.minimum C top w).selected.card = 0)) := rfl
+  rw [hValue, hCard]
+  by_cases h : C.Eval output <;> simp [h]
+
+end LayerContinuation
 
 end CompiledControllerTapeLayout
 
