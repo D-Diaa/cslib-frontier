@@ -24828,13 +24828,48 @@ open MultiTapeTM in
 /-- The framed completion word followed by the retained request. -/
 private abbrev encLayerCompletionQuery := encPair encLayerControllerTally encLayerSweepRequest
 
-private def layerAdvanceRequest (p : Option (Option LayerScanTally) × LayerSweepRequest) :
-    LayerSweepRequest :=
-  (p.1.join.map (p.2.advanceLayer ·)).getD p.2
+/-- Between seeds, replace the prior request by a base-layer request.
+The boot request has a nonzero target and already contains the first seed. -/
+private def nextSeedRequest (r : LayerSweepRequest) : LayerSweepRequest :=
+  ⟨r.limit, 0, 0, if r.target = 0 then Cslib.BitString.increment r.seed else r.seed, 1, 0⟩
 
 open MultiTapeTM MultiTapeTM.ComputableInSpace in
-private theorem layerAdvanceRequest_inSpace :
-    ComputableInSpace layerAdvanceRequest encLayerCompletionQuery encLayerSweepRequest
+private theorem nextSeedRequest_inSpace :
+    ComputableInSpace nextSeedRequest encLayerSweepRequest encLayerSweepRequest
+      (fun r => (encLayerSweepRequest r).length) := by
+  have h := budget_id (enc := encLayerSweepRequest) (.refl _)
+  have hSeed := encLayerSweepRequest_seed_budget h
+  have hTarget := budget_natIsZero (encLayerSweepRequest_target_budget h)
+  have hNext := budget_ite hTarget (budget_bitsIncrement hSeed) hSeed
+  have he : ComputableInSpace (fun r => if r.target = 0 then Cslib.BitString.increment r.seed
+      else r.seed) encLayerSweepRequest encBits (fun r => (encLayerSweepRequest r).length) := by
+    refine hNext.of_enc_eq fun r => congrArg encBits ?_
+    by_cases hz : r.target = 0 <;> simp [hz]
+  exact encLayerSweepRequest_mk_budget (encLayerSweepRequest_limit_budget h)
+    (budget_const 0) (budget_const 0) he (budget_const 1) (budget_const 0)
+
+private theorem nextSeedRequest_increment_of_lt {w i : ℕ} (r : LayerSweepRequest)
+    (hTarget : r.target = 0) (hSeed : r.seed = Cslib.BitString.lowBits w i)
+    (hi : i + 1 < 2 ^ w) :
+    nextSeedRequest r = ⟨r.limit, 0, 0, Cslib.BitString.lowBits w (i + 1), 1, 0⟩ := by
+  unfold nextSeedRequest
+  rw [ite_eq_left hTarget, hSeed]
+  congr 1
+  apply Cslib.BitString.lsbValue_injective
+  · simp only [Cslib.BitString.length_increment, Cslib.BitString.length_lowBits]
+  · rw [Cslib.BitString.lsbValue_increment, Cslib.BitString.lsbValue_lowBits hi,
+      Cslib.BitString.lsbValue_lowBits (by omega : i < 2 ^ w)]
+    rw [Cslib.BitString.lsbValue_lowBits (by omega : i < 2 ^ w),
+      Cslib.BitString.length_lowBits]
+    exact hi
+
+private def layerRestartRequest (p : Option (Option LayerScanTally) × LayerSweepRequest) :
+    LayerSweepRequest :=
+  (p.1.join.map (p.2.advanceLayer ·)).getD (nextSeedRequest p.2)
+
+open MultiTapeTM MultiTapeTM.ComputableInSpace in
+private theorem layerRestartRequest_inSpace :
+    ComputableInSpace layerRestartRequest encLayerCompletionQuery encLayerSweepRequest
       (fun p => (encLayerCompletionQuery p).length) := by
   let payload := encPair encLayerSweepRequest encNativeLayerTally
   have h := budget_id (enc := payload) (.refl _)
@@ -24842,7 +24877,7 @@ private theorem layerAdvanceRequest_inSpace :
     (budget_natSucc (encLayerSweepRequest_level_budget h.fst'))
     (budget_const (encB := encNat) 0) (encLayerSweepRequest_seed_budget h.fst')
     (encNativeLayerTally_count_budget h.snd') (encNativeLayerTally_total_budget h.snd')
-  have hKeep := budget_id (enc := encLayerSweepRequest) (.refl _)
+  have hKeep := nextSeedRequest_inSpace
   have hCases := optionElimSnd hKeep (optionElimSnd hKeep hStep)
   have hInput := budget_id (enc := encLayerCompletionQuery) (.refl _)
   apply (budget_comp_linear hCases (budget_prod hInput.snd' hInput.fst')).of_enc_eq
@@ -25103,32 +25138,30 @@ private theorem CompiledLayerControllerWorkspace.installRegisters
 
 /-- After the packed context update, erase the old tally and lay out the next scan's state.
 The controller regains its workspace invariant and the added query tapes stay prepared. -/
-private theorem CompiledLayerControllerCompletion.restartAfterAdvance
+private theorem CompiledLayerControllerCompletion.restartWithRequest
     {core capacity k q : ℕ} {S T : Type}
     {layout : ReplayVisitLayout core} {marker : List Bool} {width : ℕ}
     {cfg : AuxPDA.Cfg (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q) Bool Bool S input}
     {context : LayerSweepRequest}
     (complete : CompiledLayerControllerCompletion (capacity := capacity) (k := k) (q := q)
       layout marker width cfg context)
-    (a : ℕ) (tally : LayerScanTally) (control : Option T)
+    (a : ℕ) (nextContext : LayerSweepRequest) (oldWord : List Bool) (control : Option T)
     (hTally : cfg.tapes.workTapes (controllerRouteBlock (core + 2 + 4 + capacity + 1 + 1) k q 4) =
-      tapeOfList (encLayerControllerTally (some (some tally)))) :
+      tapeOfList oldWord) :
     let n := core + 2 + 4 + capacity + 1 + 1
     let pad := layerAdvancePad (controllerTapeCount n k q) a
     let oldTally := controllerRouteBlock n k q 4
     let state := controllerRouteBlock n k q 2
     let contextTape := controllerExtraBlock n k q 0
-    let context' := context.advanceLayer tally
     let padded := padLayerAdvance a cfg
     let updated := {
       padded.tapes.withState control with
       workTapes := Function.update padded.tapes.workTapes (pad contextTape)
-        (tapeOfList (encLayerSweepRequest context')) }
+        (tapeOfList (encLayerSweepRequest nextContext)) }
     let entry : AuxPDA.Cfg _ Bool Bool T input := ⟨updated, padded.stack⟩
     let machine := ofMultiTapeCTM (StackSym := Bool) <|
       MultiTapeCTM.ofDeterministic (restartLayerAfterRequestTM (pad oldTally) (pad state))
     let start := Sequential.start machine entry
-    let oldWord := encLayerControllerTally (some (some tally))
     let word := encOption encNextLayerState (some initialLayerControllerState)
     let clock := 3 * (oldWord.length + 1) + 3 + (word.length + 1 + word.length + 2)
     machine.HaltsWithin clock start ∧
@@ -25139,9 +25172,8 @@ private theorem CompiledLayerControllerCompletion.restartAfterAdvance
       ∀ trace out, machine.runBranch start trace = some out → out.Halted →
         padLayerAdvance a ⟨viewCfg pad out.tapes, out.stack⟩ = out ∧
           CompiledLayerControllerWorkspace k q layout marker width
-            ⟨viewCfg pad out.tapes, out.stack⟩ (context', some initialLayerControllerState) := by
-  intro n pad oldTally state contextTape context' padded updated entry machine
-    start oldWord word clock
+            ⟨viewCfg pad out.tapes, out.stack⟩ (nextContext, some initialLayerControllerState) := by
+  intro n pad oldTally state contextTape padded updated entry machine start word clock
   have hDistinct : state ≠ oldTally :=
     (controllerRouteBlock n k q).injective.ne (by decide : (2 : Fin 8) ≠ 4)
   have hContext (i : Fin 8) : controllerRouteBlock n k q i ≠ contextTape := by
@@ -25152,7 +25184,7 @@ private theorem CompiledLayerControllerCompletion.restartAfterAdvance
   have hOn (i : Fin (controllerTapeCount n k q)) (hi : i ≠ contextTape) :
       entry.tapes.workTapes (pad i) = cfg.tapes.workTapes i := by
     change Function.update padded.tapes.workTapes (pad contextTape)
-      (tapeOfList (encLayerSweepRequest context')) (pad i) = _
+      (tapeOfList (encLayerSweepRequest nextContext)) (pad i) = _
     rw [Function.update_of_ne (pad.injective.ne hi)]
     exact embed_workTapes_embed pad cfg.tapes _ _ i
   have hHeads (i : Fin (controllerTapeCount n k q)) :
@@ -25180,7 +25212,7 @@ private theorem CompiledLayerControllerCompletion.restartAfterAdvance
   · rintro trace ⟨out, hr, hh⟩
     exact (hUnique trace out hr hh).1
   · intro trace out hr hh
-    let regs : LayerControllerRegisters := (context', some initialLayerControllerState)
+    let regs : LayerControllerRegisters := (nextContext, some initialLayerControllerState)
     let installed := installLayerControllerRegisters (clearLayerControllerTally oldTally cfg) regs
       (none : Option (layerMachineState machine))
     have hReady := complete.2.installRegisters regs (none : Option (layerMachineState machine))
@@ -25193,7 +25225,7 @@ private theorem CompiledLayerControllerCompletion.restartAfterAdvance
       refine ⟨?_, ?_⟩
       · change Function.update
           (Function.update (Function.update padded.tapes.workTapes (pad contextTape)
-            (tapeOfList (encLayerSweepRequest context'))) (pad oldTally) (tapeOfList []))
+            (tapeOfList (encLayerSweepRequest nextContext))) (pad oldTally) (tapeOfList []))
             (pad state) (tapeOfList word) i = _
         rw [Function.update_of_ne (hOff state), Function.update_of_ne (hOff oldTally),
           Function.update_of_ne (hOff contextTape)]
@@ -25208,11 +25240,11 @@ private theorem CompiledLayerControllerCompletion.restartAfterAdvance
     refine Cfg.ext rfl rfl ?_ (funext hHeads) rfl
     change Function.update
       (Function.update (Function.update padded.tapes.workTapes (pad contextTape)
-        (tapeOfList (encLayerSweepRequest context'))) (pad oldTally) (tapeOfList []))
+        (tapeOfList (encLayerSweepRequest nextContext))) (pad oldTally) (tapeOfList []))
         (pad state) (tapeOfList word) ∘ pad =
       Function.update
         (Function.update (Function.update cfg.tapes.workTapes oldTally (tapeOfList []))
-          contextTape (tapeOfList (encLayerSweepRequest context')))
+          contextTape (tapeOfList (encLayerSweepRequest nextContext)))
         state (tapeOfList word)
     have hbase : padded.tapes.workTapes ∘ pad = cfg.tapes.workTapes :=
       funext fun i => embed_workTapes_embed pad cfg.tapes _ _ i
@@ -25220,7 +25252,7 @@ private theorem CompiledLayerControllerCompletion.restartAfterAdvance
     rw [Function.update_comm (hContext 4)]
 
 
-private noncomputable def nativeLayerAdvanceThenRestart {a n k q : ℕ} {Q : Type}
+private noncomputable def nativeLayerRequestThenRestart {a n k q : ℕ} {Q : Type}
     (tm : MultiTapeTM (a + 1) Bool Q) :=
   let m := controllerTapeCount n k q
   let pad := layerAdvancePad m a
@@ -25230,9 +25262,9 @@ private noncomputable def nativeLayerAdvanceThenRestart {a n k q : ℕ} {Q : Typ
   (updatePackedReplayRegister tm bank.query bank.registers bank.copy).seq
     (ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic restart))
 
-private theorem nativeLayerAdvanceThenRestart_finite {a n k q : ℕ} {Q : Type} [Finite Q]
+private theorem nativeLayerRequestThenRestart_finite {a n k q : ℕ} {Q : Type} [Finite Q]
     (tm : MultiTapeTM (a + 1) Bool Q) :
-    Finite (layerMachineState (nativeLayerAdvanceThenRestart (n := n) (k := k) (q := q) tm)) := by
+    Finite (layerMachineState (nativeLayerRequestThenRestart (n := n) (k := k) (q := q) tm)) := by
   let m := controllerTapeCount n k q
   let pad := layerAdvancePad m a
   let bank := layerAdvanceBank n k q a
@@ -25244,9 +25276,9 @@ private theorem nativeLayerAdvanceThenRestart_finite {a n k q : ℕ} {Q : Type} 
       ((Internal.NativeCompiler.const encUnit encBits word).State ⊕ RewindWorkState)))
   infer_instance
 
-private theorem nativeLayerAdvanceThenRestart_deterministic {a n k q : ℕ} {Q : Type}
+private theorem nativeLayerRequestThenRestart_deterministic {a n k q : ℕ} {Q : Type}
     (tm : MultiTapeTM (a + 1) Bool Q) :
-    let machine := nativeLayerAdvanceThenRestart (n := n) (k := k) (q := q) tm
+    let machine := nativeLayerRequestThenRestart (n := n) (k := k) (q := q) tm
     ∀ cfg : AuxPDA.Cfg _ Bool Bool (layerMachineState machine) input,
       (machine.actions cfg).length ≤ 1 := by
   intro machine
@@ -25259,19 +25291,23 @@ private theorem nativeLayerAdvanceThenRestart_deterministic {a n k q : ℕ} {Q :
     (updatePackedReplayRegister_deterministic tm bank.query bank.registers bank.copy)
     (ofDeterministic_actions_length_le_one restart)
 
-/-- Update a successful layer's tally and restart the scan on the next layer.
-The continuation preserves the unique completed trace and restores the nested workspace. -/
-private theorem exists_nativeLayerAdvanceThenRestart {A : Type}
-    (encA : A ↪ List Bool) (factor : ℕ) :
+/-- Replace the retained request and restart the scan after a tagged tally.
+The continuation has a unique completed trace and restores the nested workspace. -/
+private theorem exists_nativeLayerRequestThenRestart {A : Type}
+    (encA : A ↪ List Bool) (factor : ℕ)
+    (transform : Option (Option LayerScanTally) × LayerSweepRequest → LayerSweepRequest)
+    (hTransform : ComputableInSpace transform encLayerCompletionQuery encLayerSweepRequest
+      (fun p => (encLayerCompletionQuery p).length)) :
     ∃ (k : ℕ) (Q : Type) (_ : Finite Q) (tm : MultiTapeTM (k + 1) Bool Q) (B D W F : ℕ),
-      ∀ a (context : LayerSweepRequest) (tally : LayerScanTally),
-        let oldWord := encLayerControllerTally (some (some tally))
+      ∀ a (context : LayerSweepRequest) (tally : Option LayerScanTally),
+        let oldWord := encLayerControllerTally (some tally)
+        let nextContext := transform (some tally, context)
         let word := encOption encNextLayerState (some initialLayerControllerState)
         let updateWidth := max factor F * ((encA a).length.log2 + 1)
         let updateClock := B * ((encA a).length + 1) ^ D + layerQueryPadding updateWidth
         let restartClock := (3 * factor + (6 + (word.length + 1 + word.length + 2))) *
           ((encA a).length.log2 + 1)
-        (encLayerCompletionQuery (some (some tally), context)).length ≤
+        (encLayerCompletionQuery (some tally, context)).length ≤
           factor * ((encA a).length.log2 + 1) →
         ∀ {core capacity kCmd kReply : ℕ} {S : Type} (layout : ReplayVisitLayout core)
           (marker : List Bool) (width : ℕ),
@@ -25283,7 +25319,7 @@ private theorem exists_nativeLayerAdvanceThenRestart {A : Type}
             layout marker width cfg context →
           cfg.tapes.workTapes (controllerRouteBlock nested kCmd kReply 4) = tapeOfList oldWord →
           let padded := padLayerAdvance k cfg
-          let machine := nativeLayerAdvanceThenRestart (n := nested) (k := kCmd) (q := kReply) tm
+          let machine := nativeLayerRequestThenRestart (n := nested) (k := kCmd) (q := kReply) tm
           let start := Sequential.start machine padded
           Finite (layerMachineState machine) ∧
           machine.HaltsWithin (updateClock + restartClock) start ∧
@@ -25297,11 +25333,12 @@ private theorem exists_nativeLayerAdvanceThenRestart {A : Type}
             padLayerAdvance k ⟨viewCfg pad out.tapes, out.stack⟩ = out ∧
               CompiledLayerControllerWorkspace kCmd kReply layout marker width
                 ⟨viewCfg pad out.tapes, out.stack⟩
-                (context.advanceLayer tally, some initialLayerControllerState) := by
+                (nextContext, some initialLayerControllerState) := by
   obtain ⟨k, Q, hQ, tm, B, D, W, F, hUpdate⟩ :=
-    exists_nativeLayerCompletionQuery encA factor encLayerSweepRequest layerAdvanceRequest_inSpace
+    exists_nativeLayerCompletionQuery encA factor encLayerSweepRequest hTransform
   refine ⟨k, Q, hQ, tm, B, D, W, F, ?_⟩
-  intro a context tally oldWord word updateWidth updateClock restartClock hSize core capacity
+  intro a context tally oldWord nextContext word updateWidth updateClock restartClock hSize
+    core capacity
     kCmd kReply S layout marker width nested m pad cfg hComplete hTally padded machine start
   let bank := layerAdvanceBank nested kCmd kReply k
   let update := updatePackedReplayRegister tm bank.query bank.registers bank.copy
@@ -25309,13 +25346,14 @@ private theorem exists_nativeLayerAdvanceThenRestart {A : Type}
     (restartLayerAfterRequestTM (pad (controllerRouteBlock nested kCmd kReply 4))
       (pad (controllerRouteBlock nested kCmd kReply 2))))
   obtain ⟨hTime, ⟨before, hPrefix, hUniquePrefix⟩, hBound⟩ :=
-    hUpdate a context (some tally) hSize layout marker width cfg hComplete hTally
+    hUpdate a context tally hSize layout marker width cfg hComplete hTally
   obtain ⟨hRestartExact, ⟨after, ⟨final, hSuffix, hHalt⟩, _⟩, _, hReady⟩ :=
-    hComplete.restartAfterAdvance k tally (none : Option (layerMachineState update)) hTally
+    hComplete.restartWithRequest k nextContext oldWord
+      (none : Option (layerMachineState update)) hTally
   let L := (encA a).length.log2 + 1
   have hOldSize : oldWord.length ≤ factor * L := by
     change (encPair encLayerControllerTally encLayerSweepRequest
-      (some (some tally), context)).length ≤ factor * L at hSize
+      (some tally, context)).length ≤ factor * L at hSize
     rw [length_encPair] at hSize
     change 2 * oldWord.length + 1 + (encLayerSweepRequest context).length ≤ factor * L at hSize
     omega
@@ -25332,14 +25370,14 @@ private theorem exists_nativeLayerAdvanceThenRestart {A : Type}
     exact AuxPDA.Cfg.ext (Cfg.ext (congrArg some (seq_q₀ update restart)) rfl rfl rfl rfl) rfl
   have hDet := updatePackedReplayRegister_deterministic (input := encA a)
     tm bank.query bank.registers bank.copy
-  have hDetFull := nativeLayerAdvanceThenRestart_deterministic (input := encA a)
+  have hDetFull := nativeLayerRequestThenRestart_deterministic (input := encA a)
     (n := nested) (k := kCmd) (q := kReply) tm
   have hExact : machine.runBranch start (before ++ after) = some (Sequential.right final) :=
     hStart.symm ▸ Sequential.runBranch_append update restart hPrefix rfl hSuffix
   have hEnd : (Sequential.right (First := layerMachineState update) final).Halted :=
     Option.map_eq_none_iff.mpr hHalt
   let _ : Finite Q := hQ
-  refine ⟨nativeLayerAdvanceThenRestart_finite tm, ?_,
+  refine ⟨nativeLayerRequestThenRestart_finite tm, ?_,
     ⟨before ++ after, ⟨_, hExact, hEnd⟩, ?_⟩, ?_, ?_⟩
   · rw [hStart]
     apply Sequential.haltsWithin_left update restart hTime
@@ -27585,10 +27623,10 @@ private theorem exists_compiledLayerRound {A : Type} {encA : A ↪ List Bool}
   let tally := controllerRouteBlock nested kCmd kReply 4
   let scan := body.repeatWhile (layerSucceededChoice (bank.registers 3))
   obtain ⟨aBank, QA, hQA, tmA, BA, DA, WA, FA, hAdvance⟩ :=
-    exists_nativeLayerAdvanceThenRestart encA factor
+    exists_nativeLayerRequestThenRestart encA factor layerRestartRequest layerRestartRequest_inSpace
   obtain ⟨vBank, QV, hQV, tmV, BV, DV, WV, FV, hVerdict⟩ :=
     exists_nativeLayerPublishVerdict encA factor acceptOn
-  let advance := nativeLayerAdvanceThenRestart (n := nested) (k := kCmd) (q := kReply) tmA
+  let advance := nativeLayerRequestThenRestart (n := nested) (k := kCmd) (q := kReply) tmA
   let verdict := nativeLayerPublishVerdict (n := nested) (k := kCmd) (q := kReply) tmV acceptOn
   let machine := nativeLayerRound scan advance verdict tally
   obtain ⟨markFactor, hMark⟩ := (compiledLayerMarks_inSpace encA timeFactor timeDegree).2
@@ -27626,7 +27664,7 @@ private theorem exists_compiledLayerRound {A : Type} {encA : A ↪ List Bool}
   let _ : Finite Control := hScanFinite
   let _ : Finite QA := hQA
   let _ : Finite QV := hQV
-  let _ : Finite (layerMachineState advance) := nativeLayerAdvanceThenRestart_finite tmA
+  let _ : Finite (layerMachineState advance) := nativeLayerRequestThenRestart_finite tmA
   let _ : Finite (layerMachineState verdict) := nativeLayerPublishVerdict_finite tmV acceptOn
   refine ⟨core, capacity, kCmd, kReply, aBank, vBank, layout, markerFactor, workspaceFactor,
     layerMachineState machine, machine, clock, spaceFactor,
@@ -27722,7 +27760,7 @@ private theorem exists_compiledLayerRound {A : Type} {encA : A ↪ List Bool}
       compiledLayerRound_of_runs layout marker width context expected marks level acceptOn
         scanRadius tailRadius hVisited hScanOne
         scan advance verdict cfg (scanClock (n a)) (advClock (n a)) (verClock (n a))
-        hScanTime hUnique hObserve hTagged (nativeLayerAdvanceThenRestart_deterministic tmA)
+        hScanTime hUnique hObserve hTagged (nativeLayerRequestThenRestart_deterministic tmA)
         (nativeLayerPublishVerdict_deterministic tmV acceptOn) hScanHeads ?_ ?_
     ⟨hTime', hUnique', hEnd', fun tr out hr i =>
       (hHead' tr out hr i).trans (Int.ofNat_le.mpr hRoundBound)⟩
@@ -27730,7 +27768,7 @@ private theorem exists_compiledLayerRound {A : Type} {encA : A ↪ List Bool}
     have hl : (encLayerCompletionQuery (some (some value), context)).length ≤ factor * L := by
       simpa only [he] using hInput
     obtain ⟨_, hBound, ⟨trace, ⟨out, hr, hh⟩, _⟩, hHead, hEnd⟩ :=
-      hAdvance a context value hl layout marker width raw complete hw
+      hAdvance a context (some value) hl layout marker width raw complete hw
     have hReady := hEnd trace out hr hh
     refine ⟨hBound, ⟨trace, ⟨viewCfg (layerAdvancePad m aBank) out.tapes, out.stack⟩,
       hh, hr.trans (congrArg some hReady.1.symm), hReady.2⟩, ?_⟩
