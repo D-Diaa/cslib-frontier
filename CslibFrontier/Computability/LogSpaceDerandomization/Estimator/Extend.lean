@@ -212,8 +212,10 @@ theorem pilot_extendZero (hc : c 0 = 0) (hU : ∀ G, U (extendZero e G) = extend
     refine eq_extendZero (fun a b => ?_) (fun x y hx => ?_) fun x y hy => ?_
     · rw [pilotCorrection_succ_apply, pilotCorrection_succ_apply, hmax, pilotInput, hin,
         extendZero_apply, pilotInput]
-    · rw [pilotCorrection_succ_apply, pilotInput, hin, extendZero_of_not_left _ _ hx, hc, zero_mul]
-    · rw [pilotCorrection_succ_apply, pilotInput, hin, extendZero_of_not_right _ _ hy, hc, zero_mul]
+    · rw [pilotCorrection_succ_apply, pilotInput, hin, extendZero_of_not_left _ _ hx, hc,
+        zero_mul]
+    · rw [pilotCorrection_succ_apply, pilotInput, hin, extendZero_of_not_right _ _ hy, hc,
+        zero_mul]
 
 /-- The correction of an extension by zero, for multipliers that agree on the image. -/
 theorem cutoffCorrectionIter_extendZero {φ : V → ℝ → ℝ} {φ' : W → ℝ → ℝ} (h0 : ∀ y, φ y 0 = 0)
