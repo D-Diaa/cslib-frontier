@@ -49,7 +49,8 @@ For a binary AND gate with prepared child words, the unique complete trace pushe
 children in left-to-right replay order. The OR visit follows the chosen word with a
 unique checking continuation and derives an all-branches clock from uniform continuation bounds.
 Buffered queries prepare the next command from compiled gate metadata and write the
-resumed controller state from a completed layer sweep's reply.
+resumed controller state from a completed layer sweep's reply. A live controller step writes
+and dispatches a command with a fixed trace prefix and bounds on the work heads.
 -/
 
 @[expose] public section
@@ -4091,6 +4092,28 @@ private theorem updateEncodedReplayRegister_runBranch {k m : ℕ} {Q R V O : Typ
 
 private abbrev layerMachineState {q : ℕ} {S : Type} (_ : CountingAuxPDA q Bool Bool S) :=
   S
+
+open MultiTapeTM in
+private theorem updatePackedReplayRegister_finite {k m : ℕ} {Q : Type} [Finite Q]
+    (tm : MultiTapeTM (k + 1) Bool Q) (query : Fin (k + 1 + 1) ↪ Fin m)
+    (regs : Fin 4 ↪ Fin m) (copy : Fin 3 ↪ Fin m) :
+    Finite (layerMachineState (updatePackedReplayRegister tm query regs copy)) := by
+  dsimp only [updatePackedReplayRegister, advanceNativeReplayWeight, packedPrefixQuery,
+    layerMachineState]
+  simp only [ite_true]
+  infer_instance
+
+open MultiTapeTM in
+private theorem updatePackedReplayRegister_deterministic {k m : ℕ} {Q : Type}
+    (tm : MultiTapeTM (k + 1) Bool Q) (query : Fin (k + 1 + 1) ↪ Fin m)
+    (regs : Fin 4 ↪ Fin m) (copy : Fin 3 ↪ Fin m)
+    (c : AuxPDA.Cfg m Bool Bool
+      (layerMachineState (updatePackedReplayRegister tm query regs copy)) input) :
+    ((updatePackedReplayRegister tm query regs copy).actions c).length ≤ 1 :=
+  seq_actions_length_le_one _ _
+    (seq_actions_length_le_one _ _ (packedPrefixQuery_actions_length_le_one tm query regs)
+      (ofDeterministic_actions_length_le_one (commitReplayWeight copy)))
+    (ofDeterministic_actions_length_le_one _) c
 
 open MultiTapeTM in
 private structure PackedReplayRegistersReady {m : ℕ} {S : Type} (regs : Fin 4 ↪ Fin m)
@@ -13745,113 +13768,170 @@ private theorem dispatchLayerCommand_finite {m : ℕ} {Phase : LayerCommandRoute
   dsimp only [dispatchLayerCommand, layerMachineState]
   infer_instance
 
-/-- Prepared flags choose precisely the corresponding phase of the command. The preparation
-contributes a fixed prefix and every occurrence of the chosen phase is retained. -/
-private theorem dispatchLayerCommand_runBranch {m : ℕ} {Phase : LayerCommandRoute → Type}
-    (e : Fin 4 ↪ Fin m) (phase : (tag : LayerCommandRoute) → CountingAuxPDA m Bool Bool (Phase tag))
-    (command : Option LayerControllerCommand) (pos : Fin (input.length + 2))
-    (cells : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ) (stack output : List Bool)
-    (phaseClock : ℕ) :
-    let idTapes := Function.Embedding.refl (Fin 4)
-    let localTM := loadLayerCommandRoute idTapes
-    let tm := localTM.extendTapes e
-    let prepare := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic tm)
-    let select := selectLayerCommand e
-    let branch := dispatch phase select
-    let ws : Fin 4 → List Bool := ![[], [], encOption encLayerControllerCommand command, []]
-    let next := layerCommandRouteWords idTapes command ws
-    let entry := (⟨embed e (wordsCfgAt input pos (some prepare.q₀) ws output) cells heads, stack⟩ :
-      AuxPDA.Cfg m Bool Bool _ input)
-    let middleCfg := wordsCfgAt input pos (none : Option (layerMachineState prepare)) next output
-    let middle := (⟨embed e middleCfg cells heads, stack⟩ : AuxPDA.Cfg m Bool Bool _ input)
+section LiveLayerCommandDispatch
+
+open MultiTapeTM
+
+private abbrev layerCommandRouteEntry (command : Option LayerControllerCommand) :
+    Fin 4 → List Bool :=
+  ![[], [], encOption encLayerControllerCommand command, []]
+
+/-- The selected handler receives the flags together with the command word. External
+work tapes, the input head, the output and the stack come from the live configuration. -/
+private def layerCommandHandlerEntry {m : ℕ} {S : Type}
+    (route : Fin 4 ↪ Fin m) (command : Option LayerControllerCommand)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) : AuxPDA.Cfg m Bool Bool Unit input :=
+  let ws := layerCommandRouteWords (Function.Embedding.refl (Fin 4)) command
+    (layerCommandRouteEntry command)
+  ⟨embed route (wordsCfgAt input cfg.tapes.inputPos none ws cfg.tapes.output)
+    cfg.tapes.workTapes cfg.tapes.workTapePos, cfg.stack⟩
+
+/-- Routing from a live configuration preserves the selected handler's complete traces
+with just one common prefix. The handler bound applies to every branch. -/
+private theorem dispatchLayerCommand_fromCfg {m : ℕ} {Phase : LayerCommandRoute → Type}
+    {S : Type} (route : Fin 4 ↪ Fin m)
+    (phase : (tag : LayerCommandRoute) → CountingAuxPDA m Bool Bool (Phase tag))
+    (command : Option LayerControllerCommand) (cfg : AuxPDA.Cfg m Bool Bool S input)
+    (hWords : ∀ i, cfg.tapes.workTapes (route i) = tapeOfList (layerCommandRouteEntry command i))
+    (hHeads : ∀ i, cfg.tapes.workTapePos (route i) = 0) (fuel : ℕ) :
     let tag := layerCommandRoute command
-    let start := Sequential.left branch entry
-    let clock := 8 * (encOption encLayerControllerCommand command).length + 30
-    (MultiTapeNTM.RunPath.ofDeterministic tm entry.tapes clock).space ≤
-      4 * (encOption encLayerControllerCommand command).length + 42 + (m - 4) ∧
-    ((phase tag).HaltsWithin phaseClock (Dispatch.start phase tag middle) →
-      (dispatchLayerCommand e phase).HaltsWithin (clock + (phaseClock + 1)) start) ∧
-    ∃ before, before.length ≤ clock ∧
-      ∀ trace (final : AuxPDA.Cfg m Bool Bool (Option (Σ tag, Phase tag)) input), final.Halted →
-        ((dispatchLayerCommand e phase).runBranch start trace = some (Sequential.right final) ↔
-          ∃ after reached, trace = before ++ (0 :: after) ∧
-            (phase tag).runBranch (Dispatch.start phase tag middle) after = some reached ∧
-            Dispatch.embed tag reached = final) := by
-  intro idTapes localTM tm prepare select branch ws next entry middleCfg middle tag start clock
-  let beforeLocal := wordsCfgAt input pos (some localTM.q₀) ws output
-  let afterLocal := middleCfg
-  have h := transformsWordsAt_loadLayerCommandRoute idTapes command input pos.val ws rfl rfl rfl rfl
-  obtain ⟨pos', _, _, hrun, ⟨_, hpos, rfl, rfl⟩, hspace⟩ :=
-    h input pos ws output ⟨rfl, rfl, rfl⟩
-  have hp : pos' = pos := Fin.ext hpos
+    let entry := Dispatch.start phase tag (layerCommandHandlerEntry route command cfg)
+    let machine := dispatchLayerCommand route phase
+    let start := Sequential.start machine cfg
+    let overhead := 8 * (encOption encLayerControllerCommand command).length + 30
+    ((phase tag).HaltsWithin fuel entry → machine.HaltsWithin (overhead + (fuel + 1)) start) ∧
+    (∀ radius span : ℕ, (∀ i, |cfg.tapes.workTapePos i| ≤ (radius : ℤ)) →
+      radius + overhead ≤ span →
+      (∀ trace out, (phase tag).runBranch entry trace = some out →
+        ∀ i, |out.tapes.workTapePos i| ≤ (span : ℤ)) →
+      ∀ trace out, machine.runBranch start trace = some out →
+        ∀ i, |out.tapes.workTapePos i| ≤ (span : ℤ)) ∧
+    ∃ before, ∀ trace (out : AuxPDA.Cfg m Bool Bool (Option (Σ tag, Phase tag)) input),
+      out.Halted → (machine.runBranch start trace = some (Sequential.right out) ↔
+        ∃ after reached, trace = before ++ after ∧
+          (phase tag).runBranch entry after = some reached ∧
+          Dispatch.embed tag reached = out) := by
+  intro tag entry machine start overhead
+  let idTapes := Function.Embedding.refl (Fin 4)
+  let loader := loadLayerCommandRoute idTapes
+  let tm := loader.extendTapes route
+  let prepare := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic tm)
+  let select := selectLayerCommand route
+  let dispatch := CountingAuxPDA.dispatch phase select
+  let ws := layerCommandRouteEntry command
+  let beforeLocal := wordsCfgAt input cfg.tapes.inputPos (some loader.q₀) ws cfg.tapes.output
+  let afterLocal := wordsCfgAt input cfg.tapes.inputPos (none : Option (layerMachineState prepare))
+    (layerCommandRouteWords idTapes command ws) cfg.tapes.output
+  let raw := Sequential.start prepare cfg
+  let middle : AuxPDA.Cfg m Bool Bool (layerMachineState prepare) input :=
+    ⟨embed route afterLocal cfg.tapes.workTapes cfg.tapes.workTapePos, cfg.stack⟩
+  have hStart : Sequential.left dispatch raw = start := by
+    simp only [start, machine, dispatchLayerCommand, Sequential.start, Sequential.left, raw,
+      Cfg.withState, Cfg.mapState, seq_q₀, prepare, dispatch, select, tm, loader, idTapes,
+      Option.elim_some]
+  have hWork (i : Fin 4) : cfg.tapes.workTapes (route i) = beforeLocal.workTapes i := hWords i
+  have hPos (i : Fin 4) : cfg.tapes.workTapePos (route i) = beforeLocal.workTapePos i := hHeads i
+  have hEntry : embed route beforeLocal cfg.tapes.workTapes cfg.tapes.workTapePos = raw.tapes := by
+    rw [embed_eq_of_forall_embed route _ hWork hPos]
+    rfl
+  have h := transformsWordsAt_loadLayerCommandRoute idTapes command input cfg.tapes.inputPos.val
+    ws rfl rfl rfl rfl
+  obtain ⟨pos', _, _, hrun, ⟨_, hpos, rfl, rfl⟩, _⟩ :=
+    h input cfg.tapes.inputPos ws cfg.tapes.output ⟨rfl, rfl, rfl⟩
+  have hp : pos' = cfg.tapes.inputPos := Fin.ext hpos
   rw [hp, List.append_nil] at hrun
-  have hentry : entry.tapes = embed e beforeLocal cells heads := rfl
-  have hfinish : tm.runFrom entry.tapes clock = middle.tapes := by
-    rw [hentry, ← embedHom_apply localTM, runFrom_map, embedHom_apply,
-      show localTM.runFrom beforeLocal clock = afterLocal from hrun]
-  have hh : (tm.runFrom entry.tapes clock).Halted := by rw [hfinish]; rfl
-  have hprepTime := (ofMultiTapeCTM_haltsWithin_iff (MultiTapeCTM.ofDeterministic tm) clock
-    entry.tapes entry.stack).mpr ((MultiTapeCTM.haltsWithin_ofDeterministic_iff tm clock _).mpr hh)
-  obtain ⟨before, ⟨hlen, hbefore⟩, _⟩ := existsUnique_runBranch_ofDeterministic tm entry clock hh
+  have hfinish : tm.runFrom raw.tapes overhead = middle.tapes := by
+    rw [← hEntry, ← embedHom_apply loader, runFrom_map, embedHom_apply,
+      show loader.runFrom beforeLocal overhead = afterLocal from hrun]
+  have hh : (tm.runFrom raw.tapes overhead).Halted := by rw [hfinish]; rfl
+  have ht := (ofMultiTapeCTM_haltsWithin_iff (MultiTapeCTM.ofDeterministic tm) overhead
+    raw.tapes raw.stack).mpr ((MultiTapeCTM.haltsWithin_ofDeterministic_iff tm overhead _).mpr hh)
+  obtain ⟨before, ⟨_, hbefore⟩, _⟩ := existsUnique_runBranch_ofDeterministic tm raw overhead hh
   rw [hfinish] at hbefore
-  have hrunBefore : prepare.runBranch entry before = some middle := hbefore
+  have hrunBefore : prepare.runBranch raw before = some middle := hbefore
   have hsel : Dispatch.selected select middle = tag := by
-    refine selectLayerCommand_of_flags e command middle.tapes.workTapeSymbols ?_ ?_
+    refine selectLayerCommand_of_flags route command middle.tapes.workTapeSymbols ?_ ?_
       middle.tapes.inputSymbol middle.topSym
-    · change (embed e afterLocal cells heads).workTapeSymbols (e 0) = _
+    · change (embed route afterLocal _ _).workTapeSymbols (route 0) = _
       rw [embed_workTapeSymbols_embed]
-      change tapeOfList (next 0) 0 = _
-      simp [next, layerCommandRouteWords, idTapes, tapeOfList_zero]
-    · change (embed e afterLocal cells heads).workTapeSymbols (e 1) = _
+      change tapeOfList (layerCommandRouteWords idTapes command ws 0) 0 = _
+      simp [layerCommandRouteWords, idTapes, tapeOfList_zero]
+    · change (embed route afterLocal _ _).workTapeSymbols (route 1) = _
       rw [embed_workTapeSymbols_embed]
-      change tapeOfList (next 1) 0 = _
-      simp [next, layerCommandRouteWords, idTapes, tapeOfList_zero]
-  have hprepUnique (indices : List ℕ) (out) (hr : prepare.runBranch entry indices = some out)
-      (ho : out.Halted) : indices = before ∧ out = middle := by
-    have he := runBranch_unique_of_actions_length_le_one prepare
-      (ofDeterministic_actions_length_le_one tm) hr hrunBefore ho rfl
-    exact ⟨he, Option.some.inj ((he ▸ hr).symm.trans hrunBefore)⟩
-  refine ⟨?_, ?_, before, hlen, ?_⟩
-  · rw [hentry]
-    exact (space_embed_le localTM e beforeLocal cells heads clock).trans
-      (Nat.add_le_add_right hspace _)
+      change tapeOfList (layerCommandRouteWords idTapes command ws 1) 0 = _
+      simp [layerCommandRouteWords, idTapes, tapeOfList_zero]
+  have hdet : ∀ c : AuxPDA.Cfg m Bool Bool (layerMachineState prepare) input,
+      (prepare.actions c).length ≤ 1 := ofDeterministic_actions_length_le_one tm
+  have hUnique (trace out) (hr : prepare.runBranch raw trace = some out) (ho : out.Halted) :
+      out = middle := by
+    rw [runBranch_unique_of_actions_length_le_one prepare hdet hr hrunBefore ho rfl,
+      hrunBefore] at hr
+    exact Option.some.inj hr.symm
+  have hCase (index : ℕ) (rest : List ℕ) :
+      dispatch.runBranch (Dispatch.entry Phase middle) (index :: rest) =
+        if index = 0 then ((phase tag).runBranch entry rest).map (Dispatch.embed tag)
+        else none := by
+    rw [Dispatch.runBranch_entry, hsel]
+    rfl
+  refine ⟨?_, ?_, before ++ [0], ?_⟩
   · intro hphase
-    apply Sequential.haltsWithin_left prepare branch hprepTime
-    intro indices done hd hh
-    obtain ⟨_, rfl⟩ := hprepUnique indices done hd hh
+    rw [← hStart]
+    change (prepare.seq dispatch).HaltsWithin _ _
+    apply Sequential.haltsWithin_left prepare dispatch ht
+    intro trace out hr ho
+    rw [hUnique trace out hr ho]
     apply Dispatch.haltsWithin_entry
     rwa [hsel]
-  · intro trace final hf
+  · intro radius span hRadius hSpan hPhase trace out hr
+    rw [← hStart] at hr
+    have hPrefix (tr c) (hRun : prepare.runBranch raw tr = some c) :
+        ∀ i, |c.tapes.workTapePos i| ≤ (span : ℤ) := fun i =>
+      (abs_workTapePos_le_of_length_le hRun hRadius (ht.length_le hRun) i).trans
+        (Int.ofNat_le.mpr hSpan)
+    apply Sequential.runBranch_workTapePos prepare dispatch raw
+      (fun pos => ∀ i, |pos i| ≤ (span : ℤ)) hPrefix _ hr
+    intro tr c hRun hc rest final hFinal
+    rw [hUnique tr c hRun hc] at hFinal
+    cases rest with
+    | nil =>
+      obtain rfl : Dispatch.entry Phase middle = final := Option.some.inj hFinal
+      exact hPrefix before middle hrunBefore
+    | cons index rest =>
+      change dispatch.runBranch (Dispatch.entry Phase middle) (index :: rest) = _ at hFinal
+      rw [hCase] at hFinal
+      cases index with
+      | zero =>
+        rw [ite_eq_left rfl] at hFinal
+        obtain ⟨reached, hReached, rfl⟩ := Option.map_eq_some_iff.mp hFinal
+        exact hPhase rest reached hReached
+      | succ index => simp at hFinal
+  · intro trace out ho
+    change ((prepare.seq dispatch).runBranch start trace = _ ↔ _)
+    rw [← hStart, Sequential.runBranch_eq_some_iff_after_deterministic_first prepare dispatch
+      hdet hrunBefore rfl out ho]
+    simp only [List.append_assoc before [0], List.singleton_append]
     constructor
-    · intro hr
-      obtain ⟨prefixTrace, ⟨done, rest, ht, hd, hh, hs⟩, _⟩ :=
-        (Sequential.runBranch_eq_some_iff_unique_prefix prepare branch entry final hf trace).mp hr
-      obtain ⟨rfl, rfl⟩ := hprepUnique prefixTrace done hd hh
+    · rintro ⟨rest, htrace, hr⟩
       cases rest with
       | nil =>
-        have he : Dispatch.entry Phase middle = final := Option.some.inj hs
-        have hLive : ¬ (Dispatch.entry Phase middle).Halted := by
-          intro h
-          change some none = none at h
-          contradiction
-        exact (hLive (he.symm ▸ hf)).elim
-      | cons index rest =>
-        change branch.runBranch (Dispatch.entry Phase middle) (index :: rest) = some final at hs
-        rw [Dispatch.runBranch_entry, hsel] at hs
+        obtain rfl : Dispatch.entry Phase middle = out := Option.some.inj hr
+        change some none = none at ho
+        contradiction
+      | cons index after =>
+        change dispatch.runBranch (Dispatch.entry Phase middle) (index :: after) = _ at hr
+        rw [hCase] at hr
         cases index with
         | zero =>
-          rw [ite_eq_left rfl] at hs
-          have hm : ((phase tag).runBranch (Dispatch.start phase tag middle) rest).map
-              (Dispatch.embed tag) = some final := hs
-          obtain ⟨reached, ha, he⟩ := Option.map_eq_some_iff.mp hm
-          exact ⟨rest, reached, ht, ha, he⟩
-        | succ index => simp at hs
-    · rintro ⟨after, reached, rfl, hafter, rfl⟩
-      have hlast : branch.runBranch (Sequential.start branch middle) (0 :: after) =
-          some (Dispatch.embed tag reached) := by
-        change branch.runBranch (Dispatch.entry Phase middle) (0 :: after) = _
-        rw [Dispatch.runBranch_entry, hsel, ite_eq_left rfl, hafter, Option.map_some]
-      exact Sequential.runBranch_append prepare branch hrunBefore rfl hlast
+          rw [ite_eq_left rfl] at hr
+          obtain ⟨reached, hReached, rfl⟩ := Option.map_eq_some_iff.mp hr
+          exact ⟨after, reached, htrace, hReached, rfl⟩
+        | succ index => simp at hr
+    · rintro ⟨after, reached, htrace, hReached, rfl⟩
+      refine ⟨0 :: after, htrace, ?_⟩
+      change dispatch.runBranch (Dispatch.entry Phase middle) (0 :: after) = _
+      rw [hCase, ite_eq_left rfl, hReached, Option.map_some]
+
+end LiveLayerCommandDispatch
 
 private abbrev LayerCommandValue := NextLayerState ℕ ⊕ Option LayerScanTally
 
@@ -18576,23 +18656,15 @@ private theorem nativeLayerReply_deterministic {k m : ℕ} {Q : Type}
   intro tag c
   cases tag with
   | false => exact ofDeterministic_actions_length_le_one (nop m Bool) c
-  | true =>
-    exact seq_actions_length_le_one _ _
-      (seq_actions_length_le_one _ _
-        (packedPrefixQuery_actions_length_le_one tm bank.query bank.registers)
-        (ofDeterministic_actions_length_le_one (commitReplayWeight bank.copy)))
-      (ofDeterministic_actions_length_le_one _) c
+  | true => exact updatePackedReplayRegister_deterministic tm bank.query bank.registers bank.copy c
 
 open MultiTapeTM in
 private theorem nativeLayerReply_finite {k m : ℕ} {Q : Type} [Finite Q]
     (tm : MultiTapeTM (k + 1) Bool Q) (bank : LayerReplyTapes k m) (status : Fin m) :
     Finite (layerMachineState (nativeLayerReply tm bank status)) := by
   let update := updatePackedReplayRegister tm bank.query bank.registers bank.copy
-  have : Finite (layerMachineState update) := by
-    dsimp only [update, updatePackedReplayRegister, advanceNativeReplayWeight, packedPrefixQuery,
-      layerMachineState]
-    simp only [ite_true]
-    infer_instance
+  have : Finite (layerMachineState update) :=
+    updatePackedReplayRegister_finite tm bank.query bank.registers bank.copy
   have hPhase (b : Bool) : Finite (LayerContinuationState (layerMachineState update) b) := by
     cases b
     · exact inferInstanceAs (Finite Unit)
@@ -19722,6 +19794,180 @@ private theorem compiledBaseLayerTally_inSpace {A : Type} (encA : A ↪ List Boo
   obtain ⟨hc, hs, hi⟩ := baseLayerTally_spec (D a)
     (compileAuxPDA_inNormalForm M eStack eState (encA a) (s a) (t a)) seed
   exact ⟨hc, hs.symm, hi⟩
+
+section LayerControllerIteration
+
+open MultiTapeTM
+
+private abbrev LayerCommandHandlerState (Child : Type) : LayerCommandRoute → Type
+  | .reject => Unit
+  | .advance | .done => WorkWordProjectionState Bool (Fin 3 ⊕ Bool)
+  | .child => Child
+
+private noncomputable def layerCommandHandlers {m : ℕ} {Child : Type}
+    (value : Fin 3 ↪ Fin m) (child : CountingAuxPDA m Bool Bool Child) :
+    (tag : LayerCommandRoute) → CountingAuxPDA m Bool Bool (LayerCommandHandlerState Child tag)
+  | .reject => ofMultiTapeCTM (MultiTapeCTM.ofDeterministic (nop m Bool))
+  | .advance => ofMultiTapeCTM (MultiTapeCTM.ofDeterministic (projectLayerCommandValue true value))
+  | .child => child
+  | .done => ofMultiTapeCTM (MultiTapeCTM.ofDeterministic (projectLayerCommandValue false value))
+
+private theorem layerCommandHandlerState_finite {Child : Type} [Finite Child]
+    (tag : LayerCommandRoute) : Finite (LayerCommandHandlerState Child tag) := by
+  cases tag <;> infer_instance
+
+/-- Write a command on the live state tape, then dispatch its rejection, projection or
+child-call handler. The child handler includes the native update from the sweep reply. -/
+private noncomputable def nativeLayerControllerStep {k m : ℕ} {Q Child : Type}
+    (tm : MultiTapeTM (k + 1) Bool Q) (bank : LayerReplyTapes k m)
+    (route : Fin 4 ↪ Fin m) (value : Fin 3 ↪ Fin m)
+    (child : CountingAuxPDA m Bool Bool Child) :=
+  (updatePackedReplayRegister tm bank.query bank.registers bank.copy).seq
+    (dispatchLayerCommand route (layerCommandHandlers value child))
+
+private theorem nativeLayerControllerStep_finite {k m : ℕ} {Q Child : Type} [Finite Q]
+    [Finite Child] (tm : MultiTapeTM (k + 1) Bool Q) (bank : LayerReplyTapes k m)
+    (route : Fin 4 ↪ Fin m) (value : Fin 3 ↪ Fin m)
+    (child : CountingAuxPDA m Bool Bool Child) :
+    Finite (layerMachineState (nativeLayerControllerStep tm bank route value child)) := by
+  let write := updatePackedReplayRegister tm bank.query bank.registers bank.copy
+  let send := dispatchLayerCommand route (layerCommandHandlers value child)
+  let _ : Finite (layerMachineState write) :=
+    updatePackedReplayRegister_finite tm bank.query bank.registers bank.copy
+  let _ : ∀ tag, Finite (LayerCommandHandlerState Child tag) := layerCommandHandlerState_finite
+  let _ : Finite (layerMachineState send) := dispatchLayerCommand_finite route _
+  exact inferInstanceAs (Finite (layerMachineState write ⊕ layerMachineState send))
+
+/-- A live controller iteration computes the encoded command and enters the matching
+handler with its actual tape and stack data. A fixed prefix accounts for the query and
+dispatch, so they add no multiplicity to the handler's branches. -/
+private theorem nativeLayerControllerStep_fromCfg {k m : ℕ} {Q Child S : Type}
+    (tm : MultiTapeTM (k + 1) Bool Q) (bank : LayerReplyTapes k m)
+    (route : Fin 4 ↪ Fin m) (value : Fin 3 ↪ Fin m)
+    (child : CountingAuxPDA m Bool Bool Child)
+    (hRoute : route 2 = bank.registers 3)
+    (r : LayerControllerRegisters) (command : Option LayerControllerCommand)
+    (clock space width fuel : ℕ)
+    (hQuery : ReplayBufferedQuery tm input (encLayerControllerRegisters r)
+      (encOption encLayerControllerCommand command) clock space)
+    (hWord : (encLayerControllerRegisters r).length ≤ width)
+    (hCommand : (encOption encLayerControllerCommand command).length ≤ width)
+    (cfg : AuxPDA.Cfg m Bool Bool S input)
+    (hReady : PackedReplayRegistersReady bank.registers cfg (encLayerSweepRequest r.1)
+      (encOption encNextLayerState r.2))
+    (hBlank : ∀ i : Fin (k + 1), cfg.tapes.workTapes (bank.query i.castSucc) = fun _ => none)
+    (hHeads : ∀ i : Fin (k + 1), cfg.tapes.workTapePos (bank.query i.castSucc) = 0)
+    (hRouteBlank : ∀ i : Fin 4, i ≠ 2 → cfg.tapes.workTapes (route i) = fun _ => none)
+    (hRouteHeads : ∀ i : Fin 4, cfg.tapes.workTapePos (route i) = 0) :
+    let word := encOption encLayerControllerCommand command
+    let data : Cfg m Bool Unit input := { cfg.tapes.withState (none : Option Unit) with
+      workTapes := Function.update cfg.tapes.workTapes (bank.registers 3) (tapeOfList word) }
+    let ready : AuxPDA.Cfg m Bool Bool Unit input := ⟨data, cfg.stack⟩
+    let tag := layerCommandRoute command
+    let phase := layerCommandHandlers value child
+    let entry := Dispatch.start phase tag (layerCommandHandlerEntry route command ready)
+    let machine := nativeLayerControllerStep tm bank route value child
+    let start := Sequential.start machine cfg
+    let overhead := clock + layerQueryPadding width + (8 * word.length + 30 + 1)
+    ((phase tag).HaltsWithin fuel entry → machine.HaltsWithin (overhead + fuel) start) ∧
+    (∀ radius span : ℕ, (∀ i, |cfg.tapes.workTapePos i| ≤ (radius : ℤ)) →
+      radius + max (space + (m - (k + 1 + 1)) + layerQueryPadding width)
+        (8 * word.length + 30) ≤ span →
+      (∀ trace out, (phase tag).runBranch entry trace = some out →
+        ∀ i, |out.tapes.workTapePos i| ≤ (span : ℤ)) →
+      ∀ trace out, machine.runBranch start trace = some out →
+        ∀ i, |out.tapes.workTapePos i| ≤ (span : ℤ)) ∧
+    ∃ before, ∀ trace
+      (out : AuxPDA.Cfg m Bool Bool
+        (Option (Σ tag, LayerCommandHandlerState Child tag)) input), out.Halted →
+      (machine.runBranch start trace = some (Sequential.right (Sequential.right out)) ↔
+        ∃ after reached, trace = before ++ after ∧
+          (phase tag).runBranch entry after = some reached ∧
+          Dispatch.embed tag reached = out) := by
+  intro word data ready tag phase entry machine start overhead
+  let dispatch := dispatchLayerCommand route phase
+  let write := updatePackedReplayRegister tm bank.query bank.registers bank.copy
+  let written : AuxPDA.Cfg m Bool Bool (layerMachineState write) input :=
+    ⟨data.withState none, cfg.stack⟩
+  have hInit : Sequential.left dispatch (Sequential.start write cfg) = start := by
+    simp only [Sequential.left, Sequential.start, start, machine, nativeLayerControllerStep,
+      write, Cfg.withState, Cfg.mapState, seq_q₀, Option.elim_some]
+  have hdet (c : AuxPDA.Cfg m Bool Bool (layerMachineState write) input) :
+      (write.actions c).length ≤ 1 :=
+    updatePackedReplayRegister_deterministic tm bank.query bank.registers bank.copy c
+  obtain ⟨hw, ⟨writeTrace, hwrite, hUnique⟩, hWriteSpace⟩ :=
+    updateEncodedReplayRegister_fromCfg tm bank.query bank.registers bank.copy bank.shared
+      bank.separate bank.dest bank.source bank.scratch encLayerSweepRequest
+      (encOption encNextLayerState) (encOption encLayerControllerCommand) r command
+      clock space width
+      hQuery hWord hCommand cfg hReady hBlank hHeads
+  change write.runBranch (Sequential.start write cfg) writeTrace = some written at hwrite
+  have hwords (i : Fin 4) :
+      ready.tapes.workTapes (route i) = tapeOfList (layerCommandRouteEntry command i) := by
+    change Function.update cfg.tapes.workTapes (bank.registers 3) (tapeOfList word) (route i) = _
+    rw [← hRoute]
+    fin_cases i
+    · change Function.update cfg.tapes.workTapes (route 2) (tapeOfList word) (route 0) = _
+      rw [Function.update_of_ne (route.injective.ne (by decide : (0 : Fin 4) ≠ 2))]
+      rw [show layerCommandRouteEntry command _ = [] from rfl, tapeOfList_nil]
+      exact hRouteBlank 0 (by decide)
+    · change Function.update cfg.tapes.workTapes (route 2) (tapeOfList word) (route 1) = _
+      rw [Function.update_of_ne (route.injective.ne (by decide : (1 : Fin 4) ≠ 2))]
+      rw [show layerCommandRouteEntry command _ = [] from rfl, tapeOfList_nil]
+      exact hRouteBlank 1 (by decide)
+    · exact Function.update_self ..
+    · change Function.update cfg.tapes.workTapes (route 2) (tapeOfList word) (route 3) = _
+      rw [Function.update_of_ne (route.injective.ne (by decide : (3 : Fin 4) ≠ 2))]
+      rw [show layerCommandRouteEntry command _ = [] from rfl, tapeOfList_nil]
+      exact hRouteBlank 3 (by decide)
+  obtain ⟨hd, hDispatchSpace, dispatchTrace, hDispatch⟩ :=
+    dispatchLayerCommand_fromCfg route phase command ready hwords hRouteHeads fuel
+  have hStart : Sequential.start dispatch written = Sequential.start dispatch ready := by
+    rfl
+  refine ⟨?_, ?_, writeTrace ++ dispatchTrace, ?_⟩
+  · intro hPhase
+    rw [← hInit]
+    have h := Sequential.haltsWithin_left write dispatch hw (fun other out hr ho => by
+      obtain ⟨_, he⟩ := hUnique other out hr ho
+      change out = written at he
+      rw [he, hStart]
+      exact hd hPhase)
+    change (write.seq dispatch).HaltsWithin (overhead + fuel) _
+    have he : overhead + fuel = (clock + layerQueryPadding width) +
+        (8 * word.length + 30 + (fuel + 1)) := by dsimp only [overhead]; omega
+    rw [he]
+    exact h
+  · intro radius span hRadius hSpan hPhase trace out hr
+    rw [← hInit] at hr
+    have hWrite (tr c) (hRun : write.runBranch (Sequential.start write cfg) tr = some c) :
+        ∀ i, |c.tapes.workTapePos i| ≤ (span : ℤ) := fun i =>
+      (hWriteSpace radius hRadius tr c hRun i).trans (Int.ofNat_le.mpr (by omega))
+    apply Sequential.runBranch_workTapePos write dispatch (Sequential.start write cfg)
+      (fun pos => ∀ i, |pos i| ≤ (span : ℤ)) hWrite _ hr
+    intro tr c hRun hc rest final hFinal
+    obtain ⟨_, he⟩ := hUnique tr c hRun hc
+    change c = written at he
+    rw [he, hStart] at hFinal
+    have hRoom : radius + (8 * word.length + 30) ≤ span :=
+      (Nat.add_le_add_left (le_max_right _ _) _).trans hSpan
+    exact hDispatchSpace radius span hRadius hRoom hPhase rest final hFinal
+  · intro trace out ho
+    have hOut : (Sequential.right out :
+        AuxPDA.Cfg m Bool Bool (layerMachineState dispatch) input).Halted :=
+      Option.map_eq_none_iff.mpr ho
+    change ((write.seq dispatch).runBranch start trace = _ ↔ _)
+    rw [← hInit,
+      Sequential.runBranch_eq_some_iff_after_deterministic_first write dispatch hdet hwrite
+        rfl (Sequential.right out) hOut, hStart]
+    constructor
+    · rintro ⟨tail, ht, hr⟩
+      obtain ⟨after, reached, htail, hc, hs⟩ := (hDispatch tail out ho).mp hr
+      exact ⟨after, reached, by rw [ht, htail, List.append_assoc], hc, hs⟩
+    · rintro ⟨after, reached, ht, hc, hs⟩
+      exact ⟨dispatchTrace ++ after, by rw [ht, List.append_assoc],
+        (hDispatch _ out ho).mpr ⟨after, reached, rfl, hc, hs⟩⟩
+
+end LayerControllerIteration
 
 end LayerExecution
 
