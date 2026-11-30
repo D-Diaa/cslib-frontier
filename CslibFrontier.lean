@@ -2251,6 +2251,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.Deg
 public import CslibFrontier.Algorithms.WordRAM.RadixSort.Model
 public import CslibFrontier.Computability.Complexity.Classes.EasyWitness.QuasiPoly.Verifier
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Header
+public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SubdivisionFaces
 public import CslibFrontier.Computability.WordRAM.Multiword.Compile
 public import CslibFrontier.Computability.Circuit.Boolean.Modular.InnerProduct.PolyTime
 public import CslibFrontier.Computability.Distributed.RingElection.Peterson

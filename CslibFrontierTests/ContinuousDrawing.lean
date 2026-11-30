@@ -19,6 +19,7 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.S
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorSamples
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorTransport
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SubdivisionCuts
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SubdivisionFaces
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.VertexSectors
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.VertexStars
 import CslibFrontier.Foundations.Geometry.Polygonal.CircleGaps
@@ -861,7 +862,11 @@ example : ∃ (G : Graph) (D : G.ContinuousDrawing) (a b : Fin G.edges.length),
     ∃ (Q : loopDrawing.DiskCuts) (R : D.DiskCuts), (∀ v ∈ G.vertices, R.radius v < 1) ∧
       ∃ e : Fin oneLoop.edges.length,
         Q.contact (e, false) = R.contact (a, false) ∧
-        Q.contact (e, true) = R.contact (b, true) := by
+        Q.contact (e, true) = R.contact (b, true) ∧
+        ∃ (r : oneLoop.RotationSystem) (s : G.RotationSystem),
+          s.faceNext (a, false) = (b, false) ∧ s.faceNext (b, true) = (a, true) ∧
+          (s.faceNext.SameCycle (a, false) (b, true) ↔
+            r.faceNext.SameCycle (e, false) (e, true)) := by
   let half : unitInterval := ⟨1 / 2, by norm_num, by norm_num⟩
   let e : Fin oneLoop.edges.length := ⟨0, by decide⟩
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
@@ -884,4 +889,13 @@ example : ∃ (G : Graph) (D : G.ContinuousDrawing) (a b : Fin G.edges.length),
   · obtain ⟨Q, R, _, hsmall, hcontact⟩ :=
       hD.exists_compatible_subdivision_cuts hdecl hG (fun _ => half) (fun _ => hhalf)
         vertex edge hverts hends hpoint hroute zero_lt_one
-    exact ⟨Q, R, hsmall, e, hcontact (e, false), hcontact (e, true)⟩
+    obtain ⟨r, _, hQ⟩ := Q.exists_rotation loopDrawing_embedding hdecl
+    obtain ⟨s, _, hR⟩ := R.exists_rotation hD hG
+    have hwalk := Graph.ContinuousDrawing.DiskCuts.faceNext_subdivision
+      hQ hR hdecl vertex edge hends hpoint hcontact
+    refine ⟨Q, R, hsmall, e, hcontact (e, false), hcontact (e, true), r, s, ?_, ?_, ?_⟩
+    · exact (hwalk ((e, false), false)).symm
+    · exact (hwalk ((e, true), false)).symm
+    · exact (Equiv.Perm.sameCycle_equiv_iff (Graph.subdivisionFaceDartEquiv edge)
+        _ _ hwalk ((e, false), false) ((e, true), false)).trans
+        (Equiv.Perm.sameCycle_doubled r.faceNext _ _)
