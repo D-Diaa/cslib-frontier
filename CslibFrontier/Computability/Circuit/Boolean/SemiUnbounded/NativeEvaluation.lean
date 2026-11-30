@@ -608,7 +608,7 @@ private def controllerChildCopy (n k q : ℕ) (request : Fin n) :
   have hThree : pad request ≠ route 3 :=
     fun he => controllerRouteOutside n k q 3 ⟨request, he⟩
   have hRoute : route 7 ≠ route 3 := route.injective.ne (by decide)
-  show ([pad request, route 7, route 3] : List (Fin (controllerTapeCount n k q))).Nodup
+  change ([pad request, route 7, route 3] : List (Fin (controllerTapeCount n k q))).Nodup
   simp [hSeven, hThree, hRoute, List.nodup_cons]
 
 private def controllerPublication (n k q : ℕ) (reply : Fin n) :
@@ -630,7 +630,7 @@ private def controllerPublication (n k q : ℕ) (reply : Fin n) :
     change reply.val = n + 8 + (k + 1 + 1) + (q + 1 + 1) + 3 at h
     have := reply.isLt
     omega
-  show ([route 4, pad reply, extra 3] : List (Fin (controllerTapeCount n k q))).Nodup
+  change ([route 4, pad reply, extra 3] : List (Fin (controllerTapeCount n k q))).Nodup
   simp [hRoute, hExtra, hPad, List.nodup_cons]
 
 private theorem controllerTallySeparate (n k q : ℕ) :

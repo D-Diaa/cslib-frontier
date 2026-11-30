@@ -59,6 +59,9 @@ The implementation runs these operations on a counting auxiliary pushdown automa
 correctness proofs account for rejected traces and for the work heads of every prefix.
 -/
 
+-- The evaluator uses these internal modules through `import all`.
+set_option linter.privateModule false
+
 namespace Cslib.Circuits.Boolean.LayeredSemiUnboundedCircuit
 
 open _root_.Turing _root_.Turing.CountingAuxPDA
@@ -1101,7 +1104,6 @@ private theorem NativeLayerScanData.visit_runBranch
     · rw [ht, hsuffix]
     · rw [← hout, hfinal]
       exact ⟨hdata.withState none, hweight⟩
-
   · intro startRadius replayRadius recordRadius hstartPos hrad hreplayPos hrecordPos
       trace out hrun
     rw [hstart] at hrun
