@@ -3887,6 +3887,13 @@ private theorem exists_replayRegisterQuery {R O A : Type}
 private def ReplayWeightState.resetTotal (w : ReplayWeightState) : ReplayWeightState :=
   { w with total := 0 }
 
+open MultiTapeTM in
+private theorem ReplayWeightState.resetTotal_length_le (w : ReplayWeightState) :
+    (encReplayWeightState w.resetTotal).length ≤ (encReplayWeightState w).length := by
+  change (frame w.seed ++ encNat 0).length ≤ (frame w.seed ++ encNat w.total).length
+  simpa only [List.length_append, encNat_apply, ← Nat.size_eq_bits_len] using
+    Nat.add_le_add_left (Nat.size_le_size (Nat.zero_le w.total)) (frame w.seed).length
+
 open MultiTapeTM MultiTapeTM.ComputableInSpace in
 private theorem replayWeightReset_inSpace :
     ComputableInSpace ReplayWeightState.resetTotal encReplayWeightState encReplayWeightState
@@ -5987,6 +5994,32 @@ private noncomputable def nativeLayerScan {core capacity kc ks kz kr km : ℕ}
   let gate := nativeLayerScanGate replay layout cursorTM skipTM resetTM recordTM hc hs hz hr
   let scan := runNativeLayerScan gate.2 layout.gate.status moreTM hm
   ⟨_, scan⟩
+
+open MultiTapeTM in
+private theorem nativeLayerScan_finite {core capacity kc ks kz kr km : ℕ}
+    {Replay Qc Qs Qz Qr Qm : Type}
+    [Finite Replay] [Finite Qc] [Finite Qs] [Finite Qz] [Finite Qr] [Finite Qm]
+    (replay : CountingAuxPDA core Bool Bool Replay) (layout : ReplayVisitLayout core)
+    (cursorTM : MultiTapeTM (kc + 1) Bool Qc) (skipTM : MultiTapeTM (ks + 1) Bool Qs)
+    (resetTM : MultiTapeTM (kz + 1) Bool Qz) (recordTM : MultiTapeTM (kr + 1) Bool Qr)
+    (moreTM : MultiTapeTM (km + 1) Bool Qm)
+    (hc : kc ≤ capacity) (hs : ks ≤ capacity) (hz : kz ≤ capacity) (hr : kr ≤ capacity)
+    (hm : km ≤ capacity) :
+    Finite
+      (nativeLayerScan replay layout cursorTM skipTM resetTM recordTM moreTM hc hs hz hr hm).1 := by
+  let finiteOption {A : Type} (h : Finite A) : Finite (Option A) := by
+    let := h
+    infer_instance
+  change Finite (Option (_ ⊕ Option (Σ b : Bool, LayerContinuationState _ b)))
+  dsimp only [nativeLayerScanGate, layerMachineState]
+  simp only [ite_true]
+  repeat' first
+    | exact inferInstance
+    | apply finiteOption
+    | refine @Finite.instSum _ _ ?_ ?_
+    | refine @Finite.instSigma Bool _ inferInstance ?_
+      intro b
+      cases b <;> simp only [Bool.false_eq_true, ite_false, ite_true, LayerContinuationState]
 
 open MultiTapeTM in
 /-- The reply installer shares only its root destination with the replay machine.
