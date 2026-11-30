@@ -179,8 +179,8 @@ theorem exists_bin_rowFunction {ζ : ℝ} (hζ : 0 < ζ) (pad : ℕ) : ∃ L : �
     ⟨h.flat_pos, h.flat_lt, h.margin, h.entry_le, h.nonneg, h.entry_zero, h.gate_zero, h.gate_flat,
       h.saturates, fun x v q x' v' q' => (h.root_dist x v q x' v' q').trans
         (mul_le_mul_of_nonneg_right hLL (by positivity)), h.root_le⟩
-  refine ⟨max L₁ L₂, fun l k j hl => hweak (hL₁ rate (rate l) k j (rate_pos l) rate_pos rate_succ ?_)
-    (le_max_left _ _), fun k => hweak (hplain k) (le_max_right _ _)⟩
+  refine ⟨max L₁ L₂, fun l k j hl => hweak
+    (hL₁ rate (rate l) k j (rate_pos l) rate_pos rate_succ ?_) (le_max_left _ _), fun k => hweak (hplain k) (le_max_right _ _)⟩
   rw [rate_eq_source_grid, rate_eq_source_grid]
   calc (16 : ℝ)⁻¹ ^ k = 16 ^ pad * 16⁻¹ ^ (k + pad) := by
         rw [pow_add, mul_left_comm, ← mul_pow]
