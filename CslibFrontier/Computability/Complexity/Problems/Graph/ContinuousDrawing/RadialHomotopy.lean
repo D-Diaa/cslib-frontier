@@ -224,6 +224,11 @@ private theorem DiskCuts.radialExtend_eq_of_open {D : ContinuousDrawing G}
     (cuts : D.DiskCuts) (h : D.IsEmbedding) (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
     {e f : Fin G.edges.length} {t u : ℝ} (ht : t ∈ Ioo 0 1) (hu : u ∈ Ioo 0 1)
     (heq : cuts.radialExtend e t = cuts.radialExtend f u) : e = f ∧ t = u := by
+  have radial_not_mem_trimmed (d : G.Dart) {r : ℝ} (hr : r ∈ Ioo 0 1)
+      (k : Fin G.edges.length) :
+      AffineMap.lineMap (cuts.contact d) (D.vertex d.vertex) r ∉ cuts.trimmed k := by
+    obtain ⟨hseg, hcontact, _⟩ := cuts.radialInterior (vertex_mem hG d) hr
+    exact fun hmid => hcontact (cuts.eq_contact_of_mem_trimmed_radialSegment h hG hmid hseg).2
   rcases cuts.radialExtend_open_piece e ht with ⟨htm, he⟩ | ⟨b, r, hr, ht', he⟩
   · rcases cuts.radialExtend_open_piece f hu with ⟨_, hf⟩ | ⟨c, s, hs, _, hf⟩
     · have heq' := he.symm.trans (heq.trans hf)
@@ -232,18 +237,11 @@ private theorem DiskCuts.radialExtend_eq_of_open {D : ContinuousDrawing G}
         exact h.edge_contacts e f hn t u ht hu heq'
       subst f
       exact ⟨rfl, h.simple e ht hu heq'⟩
-    · obtain ⟨hseg, hcontact, _⟩ := cuts.radialInterior (vertex_mem hG (f, c)) hs
-      have hmid : cuts.radialExtend f u ∈ cuts.trimmed e :=
-        heq ▸ ⟨t, htm, he.symm⟩
-      exact (hcontact (hf.symm.trans
-        (cuts.eq_contact_of_mem_trimmed_radialSegment h hG hmid (hf.symm ▸ hseg)).2)).elim
-  · obtain ⟨hseg, hcontact, hcenter⟩ := cuts.radialInterior (vertex_mem hG (e, b)) hr
-    rcases cuts.radialExtend_open_piece f hu with ⟨hum, hf⟩ | ⟨c, s, hs, hu', hf⟩
-    · have hmid : cuts.radialExtend e t ∈ cuts.trimmed f :=
-        heq.symm ▸ ⟨u, hum, hf.symm⟩
-      exact (hcontact (he.symm.trans
-        (cuts.eq_contact_of_mem_trimmed_radialSegment h hG hmid (he.symm ▸ hseg)).2)).elim
-    · obtain ⟨hseg', _, _⟩ := cuts.radialInterior (vertex_mem hG (f, c)) hs
+    · exact (radial_not_mem_trimmed (f, c) hs e ⟨t, htm, he.symm.trans (heq.trans hf)⟩).elim
+  · rcases cuts.radialExtend_open_piece f hu with ⟨hum, hf⟩ | ⟨c, s, hs, hu', hf⟩
+    · exact (radial_not_mem_trimmed (e, b) hr f ⟨u, hum, hf.symm.trans (heq.symm.trans he)⟩).elim
+    · obtain ⟨hseg, _, hcenter⟩ := cuts.radialInterior (vertex_mem hG (e, b)) hr
+      obtain ⟨hseg', _, _⟩ := cuts.radialInterior (vertex_mem hG (f, c)) hs
       have heq' := he.symm.trans (heq.trans hf)
       have hends : ((e, b) : G.Dart) = (f, c) := by
         by_contra hn
