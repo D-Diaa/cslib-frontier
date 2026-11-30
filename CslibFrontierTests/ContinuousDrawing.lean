@@ -710,7 +710,10 @@ example : ∃ (R : ℝ) (cuts : loopDrawing.DiskCuts) (z : ℂ),
 example : ∃ (R : ℝ) (x y : ℂ), 0 < R ∧
     x ∈ sphere (loopDrawing.vertex 0) (R / 4) \ loopDrawing.support ∧
     y ∈ sphere (loopDrawing.vertex 0) (R / 2) \ loopDrawing.support ∧
-    JoinedIn (ball (loopDrawing.vertex 0) R \ loopDrawing.support) x y := by
+    JoinedIn (ball (loopDrawing.vertex 0) R \ loopDrawing.support) x y ∧
+    ∃ z ∈ sphere (loopDrawing.vertex 0) R, ∃ p : Path x z,
+      (∀ t, p t ∉ loopDrawing.support) ∧
+      ∀ t : unitInterval, t ≠ 1 → p t ∈ ball (loopDrawing.vertex 0) R := by
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
   have hv : 0 ∈ oneLoop.vertices := by decide
   obtain ⟨_, _, R, hR, _, _, hexits⟩ :=
@@ -719,10 +722,11 @@ example : ∃ (R : ℝ) (x y : ℂ), 0 < R ∧
     ![⟨R / 4, by constructor <;> linarith⟩,
       ⟨R / 2, by constructor <;> linarith⟩,
       ⟨R, hR, le_rfl⟩]
-  obtain ⟨exit, hexit, hj, _⟩ := hexits radius
+  obtain ⟨exit, hexit, hj, hp, _⟩ := hexits radius
   let d : {d : oneLoop.Dart // d.vertex = 0} := ⟨(⟨0, by decide⟩, false), rfl⟩
   exact ⟨R, exit d 0, exit d 1, hR, hexit d 0, hexit d 1,
-    hj d 0 1 2 (by change R / 4 < R; linarith) (by change R / 2 < R; linarith)⟩
+    hj d 0 1 2 (by change R / 4 < R; linarith) (by change R / 2 < R; linarith),
+    exit d 2, (hexit d 2).1, hp d 0 2 (by change R / 4 < R; linarith)⟩
 
 -- Cropping the loop to its two first-contact arms preserves the two local sides.
 example : ∃ (r : ℝ) (x : {d : oneLoop.Dart // d.vertex = 0} → ℂ)
@@ -800,8 +804,8 @@ example : ∃ (a b : ℂ) (p : Path (loopDrawing.vertex 0) a),
   obtain ⟨_, r, _, _, hr, hstep, _, haccess⟩ :=
     loopDrawing_embedding.exists_nested_vertex_sector_exits hdecl (v := 0) (by decide)
   let d : {d : oneLoop.Dart // d.vertex = 0} := ⟨(⟨0, by decide⟩, false), rfl⟩
-  obtain ⟨y, p, hp, hvisit, hy, _, _⟩ := haccess d
+  obtain ⟨y, p, hp, _, hvisit, hy, _, _⟩ := haccess d
   refine ⟨y 0, y 1, p, fun he => ?_, hvisit 1, hp⟩
-  have hrad : r 1 = r 2 := (mem_sphere.mp (hy 0).1).symm.trans
+  have hrad : r 0 = r 1 := (mem_sphere.mp (hy 0).1).symm.trans
     (he.symm ▸ mem_sphere.mp (hy 1).1)
-  exact ((hstep 1).trans_lt (half_lt_self (hr 1))).ne hrad.symm
+  exact ((hstep 0).trans_lt (half_lt_self (hr 0))).ne hrad.symm

@@ -58,9 +58,9 @@ private theorem exists_sequence_of_finite_chains {A : ℕ → Type*} [∀ n, Fin
 
 private theorem exists_path_through_shrinking_joins {X : Type*} [PseudoMetricSpace X]
     {U : Set X} {c : X} (y : ℕ → X) (r : ℕ → ℝ)
-    (hr : Tendsto r atTop (𝓝 0))
+    (hr : Tendsto r atTop (𝓝 0)) (hrAnti : Antitone r)
     (hj : ∀ n, JoinedIn (ball c (r n) ∩ U) (y (n + 1)) (y n)) :
-    ∃ p : Path c (y 0), (∀ t : unitInterval, t ≠ 0 → p t ∈ U) ∧
+    ∃ p : Path c (y 0), (∀ t : unitInterval, t ≠ 0 → p t ∈ ball c (r 0) ∩ U) ∧
       ∀ n, y n ∈ range p := by
   classical
   let a (n : ℕ) := (1 / 2 : ℝ) ^ n
@@ -160,7 +160,7 @@ private theorem exists_path_through_shrinking_joins {X : Type*} [PseudoMetricSpa
   refine ⟨p, fun t ht => ?_, fun n => ⟨⟨a n, (ha₀ n).le, ha₁ n⟩, htime n⟩⟩
   have ht₀ : 0 < (t : ℝ) := t.property.1.lt_of_ne fun he => ht (Subtype.ext he.symm)
   obtain ⟨n, hn⟩ := hcover t.property ht₀
-  exact (hmem n hn).2
+  exact ⟨ball_subset_ball (hrAnti (Nat.zero_le n)) (hmem n hn).1, (hmem n hn).2⟩
 
 variable {G : Graph} {D : ContinuousDrawing G}
 
@@ -168,7 +168,8 @@ variable {G : Graph} {D : ContinuousDrawing G}
 Consecutive exits are joined in the original complement within the preceding
 ball. Each exit lies on its specified circle between the first incident contacts
 of its two bounding arms, with the full-turn convention at a leaf. A single
-access path starts at the vertex and passes through all the chosen exits. -/
+access path starts at the vertex, visits all the smaller exits, and first
+reaches the outer circle at its marked endpoint. -/
 theorem IsEmbedding.exists_nested_vertex_sector_exits (h : D.IsEmbedding)
     (hG : ∀ w ∈ G.incidenceVertices, w ∈ G.vertices) {v : ℕ} (hv : v ∈ G.vertices) :
     ∃ (η : RotationSystem G) (r : ℕ → ℝ)
@@ -177,16 +178,17 @@ theorem IsEmbedding.exists_nested_vertex_sector_exits (h : D.IsEmbedding)
       (∀ n d, x n d ∈ sphere (D.vertex v) (r n) ∩ D.support) ∧
       ∀ d : {d : G.Dart // d.vertex = v}, ∃ (y : ℕ → ℂ) (p : Path (D.vertex v) (y 0)),
         (∀ t : unitInterval, t ≠ 0 → p t ∉ D.support) ∧
+        (∀ t : unitInterval, t ≠ 1 → p t ∈ ball (D.vertex v) (r 0)) ∧
         (∀ n, y n ∈ range p) ∧
-        (∀ n, y n ∈ sphere (D.vertex v) (r (n + 1)) \ D.support) ∧
-        (∀ n, JoinedIn (ball (D.vertex v) (r n) \ D.support) (y (n + 1)) (y n)) ∧
+        (∀ n, y n ∈ sphere (D.vertex v) (r n) \ D.support) ∧
+        (∀ n, JoinedIn (ball (D.vertex v) (r n) \ D.support) (y (n + 2)) (y (n + 1))) ∧
         ∀ n,
           let a : {d : G.Dart // d.vertex = v} :=
             ⟨η.rotate d.val, (η.vertex_rotate d.val).trans d.property⟩
           if η.rotate d.val = d.val then
-            ((y n - D.vertex v).arg : Real.Angle) ≠ (x (n + 1) d - D.vertex v).arg
-          else sbtw ((x (n + 1) a - D.vertex v).arg : Real.Angle)
-            ((y n - D.vertex v).arg : Real.Angle) ((x (n + 1) d - D.vertex v).arg) := by
+            ((y n - D.vertex v).arg : Real.Angle) ≠ (x n d - D.vertex v).arg
+          else sbtw ((x n a - D.vertex v).arg : Real.Angle)
+            ((y n - D.vertex v).arg : Real.Angle) ((x n d - D.vertex v).arg) := by
   obtain ⟨η, hη, R, hR, x, hx, hexit⟩ := h.exists_joined_vertex_sector_exits hG hv
   obtain ⟨L, hL, hlocal⟩ := h.exists_finite_local_components hG hv
   let B := min R L
@@ -217,16 +219,18 @@ theorem IsEmbedding.exists_nested_vertex_sector_exits (h : D.IsEmbedding)
     ⟨η.rotate d.val, (η.vertex_rotate d.val).trans d.property⟩
   let mark (n : ℕ) (y : ℂ) : Prop :=
     if η.rotate d.val = d.val then
-      ((y - c).arg : Real.Angle) ≠ (x (s (n + 1)) d - c).arg
-    else sbtw ((x (s (n + 1)) a - c).arg : Real.Angle)
-      ((y - c).arg : Real.Angle) ((x (s (n + 1)) d - c).arg)
+      ((y - c).arg : Real.Angle) ≠ (x (s n) d - c).arg
+    else sbtw ((x (s n) a - c).arg : Real.Angle)
+      ((y - c).arg : Real.Angle) ((x (s n) d - c).arg)
   let Marked (n : ℕ) := {C : Local n | ∃ y ∈ sphere c (r (n + 1)) \ D.support,
-    y ∈ C.val ∧ mark n y}
+    y ∈ C.val ∧ mark (n + 1) y ∧
+    ∃ w ∈ sphere c (r n) \ D.support, mark n w ∧ ∃ p : Path y w,
+      (∀ t, p t ∉ D.support) ∧ ∀ t : unitInterval, t ≠ 1 → p t ∈ ball c (r n)}
   have : ∀ n, Finite (Marked n) := fun _ => inferInstance
   have hprefix (N : ℕ) : ∃ f : ∀ n, n ≤ N → Marked n,
       ∀ n (hn : n + 1 ≤ N), (f (n + 1) hn).val.val ⊆ (f n (Nat.le_of_succ_le hn)).val.val := by
     let radius (i : Fin (N + 2)) := s i.val
-    obtain ⟨exit, hexits, hj, hs⟩ := hexit radius
+    obtain ⟨exit, hexits, hj, hp, hs⟩ := hexit radius
     let index (n : ℕ) (hn : n ≤ N) : Fin (N + 2) := ⟨n, by omega⟩
     let inner (n : ℕ) (hn : n ≤ N) : Fin (N + 2) := ⟨n + 1, by omega⟩
     let y (n : ℕ) (hn : n ≤ N) := exit d (inner n hn)
@@ -238,7 +242,9 @@ theorem IsEmbedding.exists_nested_vertex_sector_exits (h : D.IsEmbedding)
       ⟨ball_subset_ball (hδ (ρ n)).2 (hyδ n hn).1, (hyδ n hn).2⟩
     let f (n : ℕ) (hn : n ≤ N) : Marked n :=
       ⟨⟨connectedComponentIn (U n) (y n hn), y n hn, hyδ n hn, rfl⟩,
-        y n hn, hy n hn, mem_connectedComponentIn (hyU n hn), hs d (inner n hn)⟩
+        y n hn, hy n hn, mem_connectedComponentIn (hyU n hn), hs d (inner n hn),
+        exit d (index n hn), hexits d (index n hn), hs d (index n hn),
+        hp d (inner n hn) (index n hn) (hrlt n)⟩
     refine ⟨f, fun n hn => ?_⟩
     let hn₀ := Nat.le_of_succ_le hn
     have hjoin : JoinedIn (U n) (y (n + 1) hn) (y n hn₀) :=
@@ -251,7 +257,7 @@ theorem IsEmbedding.exists_nested_vertex_sector_exits (h : D.IsEmbedding)
       (fun _ hz => ⟨ball_subset_ball (hrlt n).le hz.1, hz.2⟩)
   obtain ⟨F, hF⟩ := exists_sequence_of_finite_chains
     (fun n (X : Marked (n + 1)) (Y : Marked n) => X.val.val ⊆ Y.val.val) hprefix
-  choose y hy hmem hmark using fun n => (F n).property
+  choose y hy hmem hmark houter using fun n => (F n).property
   have hj (n : ℕ) : JoinedIn (U n) (y (n + 1)) (y n) := by
     obtain ⟨z, hz, he⟩ := (F n).val.property
     have hopen : IsOpen (U n) := isOpen_ball.sdiff D.isCompact_support.isClosed
@@ -274,7 +280,52 @@ theorem IsEmbedding.exists_nested_vertex_sector_exits (h : D.IsEmbedding)
     exact tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds h'
       (fun n => (ρ n).property.1.le) hbound
   obtain ⟨p, hp, hvisit⟩ := exists_path_through_shrinking_joins
-    (c := c) (U := D.supportᶜ) y r hlim hj
-  exact ⟨y, p, hp, hvisit, hy, hj, hmark⟩
+    (c := c) (U := D.supportᶜ) y r hlim
+    (antitone_nat_of_succ_le fun n => (hrlt n).le) hj
+  obtain ⟨z, hz, hzmark, q, hqFree, hqBall⟩ := houter 0
+  let Y (n : ℕ) : ℂ := Nat.casesOn n z y
+  have hpBall (t : unitInterval) : p t ∈ ball c (r 0) := by
+    by_cases ht : t = 0
+    · rw [ht, p.source]
+      exact mem_ball_self (ρ 0).property.1
+    · exact (hp t ht).1
+  refine ⟨Y, p.trans q, ?_, ?_, ?_, ?_, hj, ?_⟩
+  · intro t ht
+    rw [Path.trans_apply]
+    split
+    · apply (hp _ ?_).2
+      intro he
+      apply ht
+      apply Subtype.ext
+      have he' := congrArg Subtype.val he
+      change 2 * (t : ℝ) = 0 at he'
+      change (t : ℝ) = 0
+      linarith only [he']
+    · exact hqFree _
+  · intro t ht
+    rw [Path.trans_apply]
+    split
+    · exact hpBall _
+    · apply hqBall
+      intro he
+      apply ht
+      apply Subtype.ext
+      have he' := congrArg Subtype.val he
+      change 2 * (t : ℝ) - 1 = 1 at he'
+      change (t : ℝ) = 1
+      linarith only [he']
+  · intro n
+    rw [Path.trans_range]
+    cases n with
+    | zero => exact Or.inr ⟨1, q.target⟩
+    | succ n => exact Or.inl (hvisit n)
+  · intro n
+    cases n with
+    | zero => exact hz
+    | succ n => exact hy n
+  · intro n
+    cases n with
+    | zero => exact hzmark
+    | succ n => exact hmark n
 
 end Cslib.Complexity.Graph.ContinuousDrawing

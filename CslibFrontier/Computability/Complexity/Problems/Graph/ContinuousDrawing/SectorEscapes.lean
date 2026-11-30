@@ -25,7 +25,8 @@ same position relative to the two incident arms bounding the sector. The
 arms run along the radial cuts near the vertex and meet the larger circle at
 their endpoints. A finite family of sufficiently small circles then has an exit
 in each sector of the original drawing. Exits in the same sector join inside
-each requested ball containing both.
+each requested ball containing both. A path from a smaller exit to a larger
+one stays in the larger open ball up to its endpoint.
 -/
 
 public section
@@ -33,6 +34,8 @@ public section
 namespace Cslib.Complexity.Graph.ContinuousDrawing
 
 open Cslib.Polygonal Metric RotationSystem Set
+
+open scoped Topology
 
 variable {G : Graph} {D : ContinuousDrawing G}
 
@@ -73,7 +76,8 @@ private theorem DiskCuts.radial_access_avoids_support (cuts : D.DiskCuts)
 private theorem exists_proper_radial_access {S : Set ℂ} {c z y : ℂ} {r : ℝ}
     (hc : c ∈ S) (hz : z ∈ ball c r) (hy : y ∈ sphere c r)
     (hseg : ∀ w ∈ segment ℝ c z, w ≠ c → w ∉ S) (hj : JoinedIn Sᶜ z y) :
-    ∃ w ∈ sphere c r, JoinedIn (Sᶜ ∩ closedBall c r) z w ∧ ∃ p : Path c w,
+    ∃ w ∈ sphere c r, (∃ q : Path z w, (∀ t, q t ∉ S) ∧
+      ∀ t : unitInterval, t ≠ 1 → q t ∈ ball c r) ∧ ∃ p : Path c w,
       (∀ t : unitInterval, t ≠ 0 → p t ∉ S) ∧
       (∀ t : unitInterval, t ≠ 1 → p t ∈ ball c r) ∧
       ∃ ρ > (0 : ℝ), ∀ t : unitInterval, dist (p t) c ≤ ρ → p t ∈ segment ℝ c z := by
@@ -100,12 +104,8 @@ private theorem exists_proper_radial_access {S : Set ℂ} {c z y : ℂ} {r : ℝ
   have hs (u : unitInterval) : s u ∈ segment ℝ c z := by
     rw [← Path.range_segment]
     exact mem_range_self u
-  refine ⟨q t, mem_sphere.mpr hdist, ?_, p, ?_, ?_, dist (tail u) c / 2, half_pos hpos, ?_⟩
-  · refine ⟨tail, fun a => ⟨htail a, ?_⟩⟩
-    by_cases ha : a = 1
-    · rw [ha, tail.target]
-      exact mem_closedBall.mpr hdist.le
-    · exact ball_subset_closedBall (htailBall a ha)
+  refine ⟨q t, mem_sphere.mpr hdist, ⟨tail, htail, htailBall⟩, p, ?_, ?_,
+    dist (tail u) c / 2, half_pos hpos, ?_⟩
   · intro a ha
     change (s.trans tail) a ∉ S
     rw [Path.trans_apply]
@@ -175,7 +175,8 @@ private theorem sbtw_arg_radial_germs_iff_ends {c : ℂ} {a b : Fin 3 → ℂ} {
 
 /-- A complement point inside a cut disk can follow its bounded escape to the
 outer circle without changing its sector relative to any pair of incident arms.
-The arms reach the outer circle for the first time at their given endpoints. -/
+The escape stays in the open ball until its endpoint. The arms reach
+the outer circle for the first time at their given endpoints. -/
 theorem DiskCuts.exists_escape_preserving_contact_order (cuts : D.DiskCuts)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) {v : ℕ} (hv : v ∈ G.vertices)
     {r : ℝ} (hr : cuts.radius v < r) {x : {d : G.Dart // d.vertex = v} → ℂ}
@@ -189,7 +190,9 @@ theorem DiskCuts.exists_escape_preserving_contact_order (cuts : D.DiskCuts)
       cuts.radialSegment d.val)
     {z y : ℂ} (hz : z ∈ closedBall (D.vertex v) (cuts.radius v))
     (hy : y ∈ sphere (D.vertex v) r) (hjoin : JoinedIn cuts.supportᶜ z y) :
-    ∃ w ∈ sphere (D.vertex v) r, JoinedIn (cuts.supportᶜ ∩ closedBall (D.vertex v) r) z w ∧
+    ∃ w ∈ sphere (D.vertex v) r,
+      (∃ q : Path z w, (∀ t, q t ∉ cuts.support) ∧
+        ∀ t : unitInterval, t ≠ 1 → q t ∈ ball (D.vertex v) r) ∧
       ∀ a b, a ≠ b →
         (sbtw (cuts.direction a.val) ((z - D.vertex v).arg : Real.Angle)
           (cuts.direction b.val) ↔
@@ -252,6 +255,9 @@ private theorem IsEmbedding.exists_joined_vertex_circle_exits (h : D.IsEmbedding
                 (∀ i, y i ∈ sphere (D.vertex v) (r i).val \ D.support) ∧
                 (∀ i j k, (r i).val < (r k).val → (r j).val < (r k).val →
                   JoinedIn (ball (D.vertex v) (r k).val \ D.support) (y i) (y j)) ∧
+                (∀ i k, (r i).val < (r k).val → ∃ p : Path (y i) (y k),
+                  (∀ t, p t ∉ D.support) ∧
+                  ∀ t : unitInterval, t ≠ 1 → p t ∈ ball (D.vertex v) (r k).val) ∧
                 ∀ i a b, a ≠ b →
                   (sbtw (cuts.direction a.val) ((z - D.vertex v).arg : Real.Angle)
                     (cuts.direction b.val) ↔
@@ -290,7 +296,7 @@ private theorem IsEmbedding.exists_joined_vertex_circle_exits (h : D.IsEmbedding
     intro hm
     obtain ⟨i, hi⟩ := mem_iUnion.mp hm
     exact hclear (r i) w hw hi
-  obtain ⟨cuts, _, W, _, hsmall, _, hKW, hsupport, _, _, _, htransport, _⟩ :=
+  obtain ⟨cuts, _, W, _, hsmall, hW, hKW, hsupport, _, _, _, htransport, _⟩ :=
     h.exists_diskCuts_preserving_frontiers hG (lt_min hε (lt_min hbound hescape)) hK hKv
   have hcut (w : ℕ) (hw : w ∈ G.vertices) : cuts.radius w < ε' :=
     (hsmall w hw).1.trans_le (hsmall w hw).2
@@ -299,7 +305,8 @@ private theorem IsEmbedding.exists_joined_vertex_circle_exits (h : D.IsEmbedding
   refine ⟨cuts, fun w hw => (hcut w hw).trans_le (min_le_left _ _), ?_⟩
   intro z hz hfree
   have exits (i : ι) : ∃ y ∈ sphere (D.vertex v) (r i).val,
-      JoinedIn (cuts.supportᶜ ∩ closedBall (D.vertex v) (r i).val) z y ∧
+      (∃ p : Path z y, (∀ t, p t ∉ cuts.support) ∧
+        ∀ t : unitInterval, t ≠ 1 → p t ∈ ball (D.vertex v) (r i).val) ∧
       ∀ a b, a ≠ b →
         (sbtw (cuts.direction a.val) ((z - D.vertex v).arg : Real.Angle) (cuts.direction b.val) ↔
           sbtw ((x (r i) a - D.vertex v).arg : Real.Angle) ((y - D.vertex v).arg : Real.Angle)
@@ -312,27 +319,77 @@ private theorem IsEmbedding.exists_joined_vertex_circle_exits (h : D.IsEmbedding
     obtain ⟨q, hq, hmeet, hqs, hfirst, hradial⟩ := hcompare (r i) cuts hlt
     exact cuts.exists_escape_preserving_contact_order hG hv hlt' q (fun d => (hsphere (r i) d).1)
       hq hmeet hqs hfirst hradial hz hy (hj.mono inter_subset_left)
-  choose y hy hjoin horder using exits
-  have hyW (i : ι) : y i ∈ W := hKW (mem_iUnion.mpr ⟨i, hy i⟩)
-  have hyD (i : ι) : y i ∉ D.support := by
+  choose y hy hp horder using exits
+  choose p hpFree hpBall using hp
+  have hfreeW {u : ℂ} (hu : u ∈ W) (hf : u ∉ cuts.support) : u ∉ D.support := by
     intro hm
-    have hmem : y i ∈ D.support ∩ W := ⟨hm, hyW i⟩
+    have hmem : u ∈ D.support ∩ W := ⟨hm, hu⟩
     rw [hsupport] at hmem
-    exact (hjoin i).target_mem.1 hmem.1
-  refine ⟨y, fun i => ⟨hy i, hyD i⟩, fun i j k hi hj => ?_, horder⟩
-  have hjoin' (s : ι) (hs : (r s).val < (r k).val) :
-      JoinedIn (ball (D.vertex v) (r k).val \ cuts.support) z (y s) :=
-    (hjoin s).mono fun _ hm => ⟨mem_ball.mpr ((mem_closedBall.mp hm.2).trans_lt hs), hm.1⟩
-  have hKk : sphere (D.vertex v) (r k).val ⊆ K :=
-    subset_iUnion (fun s => sphere (D.vertex v) (r s).val) k
-  have hball (s : ι) (hs : (r s).val < (r k).val) : y s ∈ W ∩ ball (D.vertex v) (r k).val :=
-    ⟨hyW s, mem_ball.mpr ((mem_sphere.mp (hy s)).trans_lt hs)⟩
-  exact (htransport _ _ hKk _ (hball i hi) (hyD i) _ (hball j hj) (hyD j)).mpr
-    ((hjoin' i hi).symm.trans (hjoin' j hj))
+    exact hf hmem.1
+  have hyW (i : ι) : y i ∈ W := hKW (mem_iUnion.mpr ⟨i, hy i⟩)
+  have hyD (i : ι) : y i ∉ D.support :=
+    hfreeW (hyW i) (by simpa only [Path.target] using hpFree i 1)
+  have hjoin {i k : ι} (hs : (r i).val < (r k).val) :
+      JoinedIn (ball (D.vertex v) (r k).val \ cuts.support) z (y i) := by
+    refine ⟨p i, fun t => ⟨?_, hpFree i t⟩⟩
+    by_cases ht : t = 1
+    · simpa only [ht, Path.target] using mem_ball.mpr ((mem_sphere.mp (hy i)).trans_lt hs)
+    · exact ball_subset_ball hs.le (hpBall i t ht)
+  have htransfer (k : ι) {u w : ℂ} (hu : u ∈ W ∩ ball (D.vertex v) (r k).val)
+      (hw : w ∈ W ∩ ball (D.vertex v) (r k).val)
+      (hju : JoinedIn (ball (D.vertex v) (r k).val \ cuts.support) u w) :
+      JoinedIn (ball (D.vertex v) (r k).val \ D.support) u w :=
+    (htransport _ _ (subset_iUnion (fun s => sphere (D.vertex v) (r s).val) k)
+      _ hu (hfreeW hu.1 hju.source_mem.2) _ hw (hfreeW hw.1 hju.target_mem.2)).mpr hju
+  have hball (i k : ι) (hi : (r i).val < (r k).val) :
+      y i ∈ W ∩ ball (D.vertex v) (r k).val :=
+    ⟨hyW i, mem_ball.mpr ((mem_sphere.mp (hy i)).trans_lt hi)⟩
+  refine ⟨y, fun i => ⟨hy i, hyD i⟩, ?_, ?_, horder⟩
+  · exact fun i j k hi hj => htransfer k (hball i k hi) (hball j k hj)
+      ((hjoin hi).symm.trans (hjoin hj))
+  · intro i k hi
+    have hnear : (p k) ⁻¹' W ∈ 𝓝 (1 : unitInterval) :=
+      ((p k).continuous.isOpen_preimage _ hW).mem_nhds (by simpa using hyW k)
+    obtain ⟨u, hu, huW⟩ := exists_Ioc_subset_of_mem_nhds hnear
+      ⟨0, zero_lt_one⟩
+    obtain ⟨s, hus, hs⟩ := exists_between hu
+    have hsW : p k s ∈ W := huW ⟨hus, hs.le⟩
+    let prefixPath := ((p k).subpath 0 s).cast (p k).source.symm rfl
+    have hprefix : JoinedIn (ball (D.vertex v) (r k).val \ cuts.support) z (p k s) := by
+      refine ⟨prefixPath, fun t => ⟨hpBall k _ ?_, hpFree k _⟩⟩
+      exact ((Icc.convexComb_le s.property.1 t).trans_lt hs).ne
+    have hJ := htransfer k (hball i k hi) ⟨hsW, hpBall k s hs.ne⟩
+      ((hjoin hi).symm.trans hprefix)
+    let suffixPath := ((p k).subpath s 1).cast rfl (p k).target.symm
+    have hsuffix (t : unitInterval) : suffixPath t ∉ D.support := by
+      apply hfreeW _ (hpFree k (Icc.convexComb s 1 t))
+      exact huW ⟨hus.trans_le (Icc.le_convexComb hs.le t), le_top⟩
+    refine ⟨hJ.somePath.trans suffixPath, ?_, ?_⟩
+    · intro t
+      rw [Path.trans_apply]
+      split
+      · exact (hJ.somePath_mem _).2
+      · exact hsuffix _
+    · intro t ht
+      rw [Path.trans_apply]
+      split
+      · exact (hJ.somePath_mem _).1
+      · apply hpBall
+        intro he
+        have htime : StrictMono (Icc.convexComb s (1 : unitInterval)) :=
+          Icc.strictMono_convexComb hs
+        apply ht
+        apply Subtype.ext
+        have harg := htime.injective (he.trans (Icc.convexComb_one s 1).symm)
+        have he' := congrArg Subtype.val harg
+        change 2 * (t : ℝ) - 1 = 1 at he'
+        change (t : ℝ) = 1
+        linarith only [he']
 
 /-- A single genus-zero rotation labels exits for every sector on any finite
 family of sufficiently small circles about a vertex. For each labelled sector,
-its exits join inside every ball in the family strictly containing both exits. -/
+its exits join inside every ball in the family strictly containing both exits.
+A path to a larger exit reaches the larger circle only at its endpoint. -/
 theorem IsEmbedding.exists_joined_vertex_sector_exits (h : D.IsEmbedding)
     (hG : ∀ w ∈ G.incidenceVertices, w ∈ G.vertices) {v : ℕ} (hv : v ∈ G.vertices) :
     ∃ η : RotationSystem G, η.NumericalGenusZero ∧ ∃ R > (0 : ℝ),
@@ -343,6 +400,9 @@ theorem IsEmbedding.exists_joined_vertex_sector_exits (h : D.IsEmbedding)
             (∀ d i, y d i ∈ Metric.sphere (D.vertex v) (r i).val \ D.support) ∧
             (∀ d i j k, (r i).val < (r k).val → (r j).val < (r k).val →
               JoinedIn (Metric.ball (D.vertex v) (r k).val \ D.support) (y d i) (y d j)) ∧
+            (∀ d i k, (r i).val < (r k).val → ∃ p : Path (y d i) (y d k),
+              (∀ t, p t ∉ D.support) ∧
+              ∀ t : unitInterval, t ≠ 1 → p t ∈ ball (D.vertex v) (r k).val) ∧
             ∀ d i,
               let a : {d : G.Dart // d.vertex = v} :=
                 ⟨η.rotate d.val, (η.vertex_rotate d.val).trans d.property⟩
@@ -366,6 +426,9 @@ theorem IsEmbedding.exists_joined_vertex_sector_exits (h : D.IsEmbedding)
       (∀ i, y i ∈ Metric.sphere (D.vertex v) (r i).val \ D.support) ∧
       (∀ i j k, (r i).val < (r k).val → (r j).val < (r k).val →
         JoinedIn (Metric.ball (D.vertex v) (r k).val \ D.support) (y i) (y j)) ∧
+      (∀ i k, (r i).val < (r k).val → ∃ p : Path (y i) (y k),
+        (∀ t, p t ∉ D.support) ∧
+        ∀ t : unitInterval, t ≠ 1 → p t ∈ ball (D.vertex v) (r k).val) ∧
       ∀ i, if η.rotate d.val = d.val then
         ((y i - D.vertex v).arg : Real.Angle) ≠ (x (r i) d - D.vertex v).arg
       else sbtw ((x (r i) (prev d) - D.vertex v).arg : Real.Angle)
@@ -375,8 +438,8 @@ theorem IsEmbedding.exists_joined_vertex_sector_exits (h : D.IsEmbedding)
     have hclosed : sample d.val ∈ Metric.closedBall (D.vertex v) (cuts.radius v) :=
       Metric.closedBall_subset_closedBall (by linarith [cuts.radius_pos v hv])
         (Metric.ball_subset_closedBall hz.1)
-    obtain ⟨y, hy, hj, ho⟩ := hcuts _ hclosed hz.2
-    refine ⟨y, hy, hj, fun i => ?_⟩
+    obtain ⟨y, hy, hj, hp, ho⟩ := hcuts _ hclosed hz.2
+    refine ⟨y, hy, hj, hp, fun i => ?_⟩
     by_cases hfix : η.rotate d.val = d.val
     · rw [ite_eq_left hfix]
       intro he
@@ -391,7 +454,7 @@ theorem IsEmbedding.exists_joined_vertex_sector_exits (h : D.IsEmbedding)
       have hs := hangle d.val
       rw [DiskCuts.InVertexSector, ite_eq_right hfix, d.property] at hs
       exact (ho i (prev d) d (fun he => hfix (congrArg Subtype.val he))).mp hs
-  choose y hy hj hsector using hexit
-  exact ⟨y, hy, hj, hsector⟩
+  choose y hy hj hp hsector using hexit
+  exact ⟨y, hy, hj, hp, hsector⟩
 
 end Cslib.Complexity.Graph.ContinuousDrawing
