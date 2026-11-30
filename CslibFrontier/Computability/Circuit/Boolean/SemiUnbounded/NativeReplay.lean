@@ -38,13 +38,16 @@ import CslibFrontier.Foundations.Data.Nat.BinarySize
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Log
 import Mathlib.Tactic.FinCases
 import Mathlib.Data.Nat.Log
-import Mathlib.Data.Nat.Size
-
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Justesen
 import CslibFrontier.Foundations.Data.Nat.Log
+import Mathlib.Data.Nat.Size
 
 /-!
-# Native gate frames for proof-tree replay
+# Unambiguous evaluation of compiled semi-unbounded circuits
+
+The evaluator compiles a logarithmic-workspace, polynomial-time auxiliary pushdown automaton to a
+normal-form semi-unbounded circuit. It searches fixed-width Justesen seeds and accepts on at most
+one native trace, with a selectable polarity for the circuit verdict.
 
 The Boolean stack operations and the child-guess phase act on the fixed-width gate frames of
 the online proof-tree checker. A valid gate ID has exactly one native guessing trace.
@@ -56,6 +59,15 @@ Buffered queries prepare the next command from compiled gate metadata and write 
 resumed controller state from a completed layer sweep's reply. A live controller step writes
 and dispatches a command with a fixed trace prefix and bounds on the work heads.
 A deterministic reset reinstalls the next state and clears the transient tapes before reentry.
+
+## Main results
+
+* `Cslib.Complexity.LogCFL_eq_UAuxPDA` is the unambiguous auxiliary pushdown characterization.
+* `Cslib.Complexity.LogCFL_eq_coUAuxPDA` is its complemented form.
+
+## References
+
+* [A. Pavan and N. V. Vinodchandran, ECCC TR26-340, Section 2][PavanVinodchandran2026LogCFL].
 -/
 
 @[expose] public section
@@ -30133,6 +30145,306 @@ private theorem exists_compiledSeedBoot {A : Type} (encA : A ↪ List Bool)
   rw [hTarget]
   exact ((hStatic.seq hContext hDetF).seq hResetStage hFirst).seq hProgressStage hSecond
 
+/-- A unique marked completed trace and a sound output convention determine the accepting
+count. All other occurrences may finish, but none of them can accept. -/
+private theorem acceptCount_of_selectedVerdict {m : ℕ} {S : Type}
+    (machine : CountingAuxPDA m Bool Bool S) (start : AuxPDA.Cfg m Bool Bool S input)
+    (clock : ℕ) (accepts : Bool) (selected : AuxPDA.Cfg m Bool Bool S input → Bool)
+    (hTime : machine.HaltsWithin clock start)
+    (hSelected : ∃! trace, ∃ out, machine.runBranch start trace = some out ∧ out.Halted ∧
+      selected out = true)
+    (hEnd : ∀ trace out, machine.runBranch start trace = some out → out.Halted →
+      (selected out = true → out.tapes.output = [accepts]) ∧
+      (selected out = false → out.tapes.output ≠ [true])) :
+    machine.acceptCount clock start = if accepts then 1 else 0 := by
+  obtain ⟨chosen, ⟨out, hRun, hStop, hChosen⟩, hUnique⟩ := hSelected
+  let accepted := (machine.branches clock start).filter fun t =>
+    (machine.runBranch start t).any fun cfg => cfg.tapes.output == [true]
+  change accepted.card = _
+  have hMem (tr : List ℕ) : tr ∈ accepted ↔ tr = chosen ∧ accepts = true := by
+    change _ ∈ Finset.filter _ _ ↔ _
+    rw [Finset.mem_filter]
+    constructor
+    · rintro ⟨hm, hp⟩
+      obtain ⟨_, result, hr, hh⟩ := (machine.mem_branches_iff start clock tr).mp hm
+      have hb : result.tapes.output = [true] := by simpa [hr] using hp
+      have hPick : selected result = true := by
+        cases hs : selected result with
+        | true => rfl
+        | false => exact ((hEnd tr result hr hh).2 hs hb).elim
+      have he := (hEnd tr result hr hh).1 hPick
+      exact ⟨hUnique tr ⟨result, hr, hh, hPick⟩, List.cons.inj (he.symm.trans hb) |>.1⟩
+    · rintro ⟨he, hb⟩
+      subst tr
+      have hMem := (machine.mem_branches_iff start clock chosen).mpr
+        ⟨hTime.length_le hRun, out, hRun, hStop⟩
+      have hBit := (hEnd chosen out hRun hStop).1 hChosen
+      exact ⟨hMem, by simp [hRun, hBit, hb]⟩
+  cases hb : accepts with
+  | false =>
+    have hEmpty : accepted = ∅ := by
+      ext tr
+      simp [hMem, hb]
+    rw [hEmpty, Finset.card_empty]
+    rfl
+  | true =>
+    have hSingle : accepted = {chosen} := by
+      ext tr
+      simp [hMem, hb]
+    rw [hSingle, Finset.card_singleton]
+    rfl
+
+/-- An absolute prefix bound yields the required visited-cell bound on ordinary computation
+paths. The input head and the auxiliary stack do not enter this space measure. -/
+private theorem runsInSpace_of_headRadius {m : ℕ} {S : Type}
+    (machine : CountingAuxPDA m Bool Bool S) (radius : ℕ)
+    (hHeads : ∀ trace out, machine.runBranch (machine.toAuxPDA.initCfg input) trace =
+      some out → ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ)) :
+    machine.toAuxPDA.RunsInSpace input (m * (2 * radius + 1)) := by
+  intro p
+  apply machine.space_le_of_runBranch_headRadius p.toRunPath (fun _ => 0) radius
+  intro trace out hr i
+  rw [p.head_eq] at hr
+  simpa only [sub_zero] using hHeads trace out hr i
+
+private theorem layerExitSelected_embedTapes {m n : ℕ} {S : Type}
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (e : Fin m ↪ Fin n)
+    (words : Fin n → ℤ → Option Bool) (heads : Fin n → ℤ) (flag : Fin m) :
+    layerExitSelected (e flag) (cfg.embedTapes e words heads) = layerExitSelected flag cfg := by
+  have hw := embed_workTapes_embed e cfg.tapes words heads flag
+  have hp := embed_workTapePos_embed e cfg.tapes words heads flag
+  unfold layerExitSelected Cfg.workTapeSymbols
+  change (((embed e cfg.tapes words heads).workTapes (e flag)
+      ((embed e cfg.tapes words heads).workTapePos (e flag))).isSome ||
+    ((embed e cfg.tapes words heads).workTapes (e flag) 0 == some true)) = _
+  rw [hw, hp]
+
+private theorem extendSeedSearch {m : ℕ} {S T : Type}
+    (search : CountingAuxPDA m Bool Bool S) (scratch : ℕ) (flag : Fin m)
+    (cfg : AuxPDA.Cfg m Bool Bool T input)
+    (clock radius : ℕ) (verdict : Bool) :
+    let start := Sequential.start search cfg
+    search.HaltsWithin clock start →
+    (∃! trace, ∃ out, search.runBranch start trace = some out ∧ out.Halted ∧
+      layerExitSelected flag out = true) →
+    (∀ trace out, search.runBranch start trace = some out → out.Halted →
+      (layerExitSelected flag out = true → out.tapes.output = [verdict]) ∧
+      (layerExitSelected flag out = false → out.tapes.output ≠ [true])) →
+    (∀ trace out, search.runBranch start trace = some out →
+      ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ)) →
+    let pad := bootScratchPad m scratch
+    let phase := search.extendTapes pad
+    let entry := Sequential.start phase (bootScratchCfg scratch cfg)
+    phase.HaltsWithin clock entry ∧
+    (∃! trace, ∃ out, phase.runBranch entry trace = some out ∧ out.Halted ∧
+      layerExitSelected (pad flag) out = true) ∧
+    (∀ trace out, phase.runBranch entry trace = some out → out.Halted →
+      (layerExitSelected (pad flag) out = true → out.tapes.output = [verdict]) ∧
+      (layerExitSelected (pad flag) out = false → out.tapes.output ≠ [true])) ∧
+    ∀ trace out, phase.runBranch entry trace = some out →
+      ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ) := by
+  intro start hTime hOnly hVerdict hHeads pad phase entry
+  have hView : entry.viewTapes pad = start := by
+    have h := viewCfg_embed pad cfg.tapes (fun _ _ => none) (fun _ => 0)
+    exact AuxPDA.Cfg.ext (congrArg (fun c => c.withState (some search.q₀)) h) rfl
+  let lift (c : AuxPDA.Cfg m Bool Bool S input) :=
+    c.embedTapes pad entry.tapes.workTapes entry.tapes.workTapePos
+  have hReplay trace : phase.runBranch entry trace = (search.runBranch start trace).map lift := by
+    change (search.extendTapes pad).runBranch entry trace = _
+    rw [runBranch_extendTapes_view, hView]
+  have hIff (trace : List ℕ) :
+      (∃ out, phase.runBranch entry trace = some out ∧ out.Halted ∧
+        layerExitSelected (pad flag) out = true) ↔
+      (∃ out, search.runBranch start trace = some out ∧ out.Halted ∧
+        layerExitSelected flag out = true) := by
+    rw [hReplay]
+    constructor
+    · rintro ⟨out, hr, hh, hs⟩
+      obtain ⟨raw, hRun, rfl⟩ := Option.map_eq_some_iff.mp hr
+      exact ⟨raw, hRun, hh, (layerExitSelected_embedTapes ..).symm.trans hs⟩
+    · rintro ⟨raw, hRun, hh, hs⟩
+      exact ⟨lift raw, Option.map_eq_some_iff.mpr ⟨raw, hRun, rfl⟩, hh,
+        (layerExitSelected_embedTapes ..).trans hs⟩
+  refine ⟨HaltsWithin.extendTapes_view (hView.symm ▸ hTime), ?_, ?_, ?_⟩
+  · simpa only [hIff] using hOnly
+  · intro trace out hr hh
+    rw [hReplay] at hr
+    obtain ⟨raw, hRun, rfl⟩ := Option.map_eq_some_iff.mp hr
+    rw [layerExitSelected_embedTapes]
+    exact hVerdict trace raw hRun hh
+  · intro trace out hr
+    have hEntryHeads : ∀ i, |entry.tapes.workTapePos i| ≤ (radius : ℤ) :=
+      embedTapes_headRadius cfg pad (fun _ _ => none) (fun _ => 0) radius
+        (hHeads [] start rfl) (fun _ _ => by simp)
+    exact abs_workTapePos_le_extendTapes search pad entry radius hEntryHeads
+      (fun tr out hi => hHeads tr out (hView ▸ hi)) hr
+
+private def seedInputStart (m : ℕ) : AuxPDA.Cfg m Bool Bool Unit input :=
+  let cfg := blankBootCfg (input := input) m
+  { cfg with tapes := { cfg.tapes with inputPos := 1 } }
+
+private def moveSeedInputToOrigin (m : ℕ) : MultiTapeTM m Bool Unit :=
+  MultiTapeTM.ofTr () fun _ _ _ => ⟨-1, fun _ => (none, 0), none, none⟩
+
+private theorem seedInputOriginStage (m : ℕ) :
+    let tm := moveSeedInputToOrigin m
+    let phase := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic tm)
+    BootStage phase (seedInputStart (input := input) m) (blankBootCfg m) 1 1 := by
+  intro tm phase
+  let source := seedInputStart (input := input) m
+  let target := blankBootCfg (input := input) m
+  have hRun : RunsBetween tm source.tapes target.tapes 1 (m * 2) := by
+    apply RunsBetween.of_runFrom
+    rw [runFrom_one, step_of_state rfl]
+    simp only [tm, moveSeedInputToOrigin, tr_ofTr]
+    refine Cfg.ext rfl ?_ ?_ ?_ ?_
+    · simp [Action.apply_inputPos, moveInputPos, source, seedInputStart, target, blankBootCfg,
+        Cfg.withState]
+    · funext i j
+      rfl
+    · funext i
+      rfl
+    · rfl
+  obtain ⟨hTime, ⟨trace, hr, _⟩⟩ := deterministicAux_runBetween tm source target.tapes hRun
+  refine ⟨hTime, ⟨trace, hr⟩, ?_⟩
+  intro tr out hOut i
+  exact abs_workTapePos_le_of_length_le hOut (r := 0) (fun _ => by rfl)
+    (hTime.length_le hOut) i
+
+open AuxPDA AuxPDACompiler Classical in
+/-- Compile a binary auxiliary pushdown machine into an unambiguous evaluator of its
+normal-form circuit. The chosen polarity governs the bit emitted by the selected trace. -/
+private theorem exists_nativeCompiledCount {A : Type} {encA : A ↪ List Bool}
+    {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
+    (eState : State ≃ Fin mState) (spaceWindow timeFactor timeDegree : ℕ) (acceptOn : Bool) :
+    let n (a : A) := (encA a).length
+    let s (n : ℕ) := spaceWindow * (n.log2 + 1)
+    let t (n : ℕ) := timeFactor * (n + 1) ^ timeDegree
+    let verdict (a : A) :=
+      decide ((compileAuxPDA M eStack eState (encA a) (s (n a)) (t (n a))).Eval
+        (compiledOutputGate mStack mState k (n a) (s (n a)) (t (n a)))) == acceptOn
+    ∃ (m : ℕ) (Control : Type) (machine : CountingAuxPDA m Bool Bool Control)
+      (clock : ℕ → ℕ) (spaceFactor : ℕ), Finite Control ∧ Cslib.PolynomiallyBounded clock ∧
+      machine.CountsInTimeAndSpace encA (fun a => if verdict a then 1 else 0)
+        (fun a => spaceFactor * ((n a).log2 + 1)) (fun a => clock (n a)) := by
+  classical
+  intro n s t verdict
+  obtain ⟨core, capacity, kCmd, kReply, aBank, vBank, layout, markerFactor,
+    Control, search, searchClock, searchRadius, hFin, hPoly, hSearch⟩ :=
+    exists_compiledSeedSearch (encA := encA) M eStack eState spaceWindow timeFactor timeDegree
+      acceptOn
+  let nested := core + 2 + 4 + capacity + 1 + 1
+  let tapes := controllerTapeCount nested kCmd kReply
+  let m := layerExitTapeCount tapes aBank vBank
+  let flag := layerExitFlag tapes aBank vBank
+  obtain ⟨scratch, Boot, boot, bootClock, bootRadius, hBootFin, hBootPoly, hBootDet, hBoot⟩ :=
+    exists_compiledSeedBoot (capacity := capacity) encA kCmd kReply aBank vBank layout
+      markerFactor k mStack mState spaceWindow timeFactor timeDegree
+  let pad := bootScratchPad m scratch
+  let run := search.extendTapes pad
+  let move := moveSeedInputToOrigin (m + scratch)
+  let moveAux := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic move)
+  let prepare := moveAux.seq boot
+  let machine := prepare.seq run
+  let clock (n : ℕ) := (1 + bootClock n) + searchClock n
+  let radiusFactor := bootRadius + searchRadius + 1
+  let spaceFactor := (m + scratch) * (2 * radiusFactor + 1)
+  let _ : Finite Control := hFin
+  let _ : Finite Boot := hBootFin
+  refine ⟨m + scratch, (Unit ⊕ Boot) ⊕ Control, machine, clock, spaceFactor,
+    inferInstance, ((Cslib.PolynomiallyBounded.const 1).add hBootPoly).add hPoly, ?_⟩
+  intro a
+  let L := (n a).log2 + 1
+  let span := radiusFactor * L
+  let N := compiledGateCount mStack mState k (n a) (s (n a)) (t (n a))
+  let marker := layerSweepResetMarker markerFactor (n a)
+  let marks := 2 * compiledRounds (t (n a)) + 3
+  let cold := coldSeedControllerEntry (input := encA a) (capacity := capacity)
+    kCmd kReply layout marker (coldSeedRequest N)
+  let start := padLayerExit aBank vBank cold [false] marks 0
+  let ready := bootScratchCfg scratch start
+  let booted : AuxPDA.Cfg (m + scratch) Bool Bool (Unit ⊕ Boot) (encA a) :=
+    ⟨ready.tapes.withState none, ready.stack⟩
+  have hBootLe : bootRadius * L ≤ span :=
+    Nat.mul_le_mul_right L (by dsimp only [radiusFactor]; omega)
+  have hSearchLe : searchRadius * L ≤ span :=
+    Nat.mul_le_mul_right L (by dsimp only [radiusFactor]; omega)
+  have hMoveLe : 1 ≤ span := by
+    have h : 1 ≤ radiusFactor := by dsimp only [radiusFactor]; omega
+    exact (Nat.mul_le_mul h (show 1 ≤ L from Nat.succ_pos _))
+  have hPhase := (seedInputOriginStage (input := encA a) (m + scratch)).monoRadius hMoveLe
+  have hMoveDet : ∀ c : AuxPDA.Cfg (m + scratch) Bool Bool Unit (encA a),
+      (moveAux.actions c).length ≤ 1 := ofDeterministic_actions_length_le_one move
+  have hPrepared := hPhase.seq ((hBoot a).monoRadius hBootLe) hMoveDet
+  have hDet := seq_actions_length_le_one moveAux boot hMoveDet (hBootDet (w := encA a))
+  obtain ⟨before, hExact⟩ := hPrepared.exactRun
+  obtain ⟨hTime, hUnique, hEnd, hSpan⟩ := hSearch a
+  obtain ⟨hRun, hOnly, hVerdict, hPrefix⟩ :=
+    extendSeedSearch search scratch flag start (searchClock (n a)) span (verdict a)
+      hTime hUnique hEnd (fun tr out hr i => (hSpan tr out hr i).trans (Int.ofNat_le.mpr hSearchLe))
+  obtain ⟨hClock, hChosen, hSplit, hHead⟩ :=
+    prepareThenRun prepare run (seedInputStart (m + scratch)) booted
+      (1 + bootClock (n a)) (searchClock (n a)) span before hDet hPrepared.time hExact rfl
+      hRun (layerExitSelected (pad flag)) hOnly hPrepared.heads hPrefix
+  have hFinal trace out
+      (hr : machine.runBranch (machine.toAuxPDA.initCfg (encA a)) trace = some out)
+      (hh : out.Halted) :
+      (layerExitSelected (pad flag) out = true → out.tapes.output = [verdict a]) ∧
+      (layerExitSelected (pad flag) out = false → out.tapes.output ≠ [true]) := by
+    obtain ⟨rest, last, hRest, hStop, rfl⟩ := hSplit trace out hr hh
+    exact hVerdict rest last hRest hStop
+  refine ⟨?_, hClock, (acceptCount_of_selectedVerdict machine
+    (machine.toAuxPDA.initCfg (encA a)) (clock (n a)) (verdict a)
+      (layerExitSelected (pad flag)) hClock hChosen hFinal).symm⟩
+  have hBound := runsInSpace_of_headRadius machine span hHead
+  change machine.toAuxPDA.RunsInSpace (encA a) (spaceFactor * L)
+  dsimp only [spaceFactor]
+  rw [Nat.mul_assoc]
+  refine hBound.mono (Nat.mul_le_mul_left _ ?_)
+  change 2 * (radiusFactor * L) + 1 ≤ (2 * radiusFactor + 1) * L
+  calc
+    2 * (radiusFactor * L) + 1 ≤ 2 * (radiusFactor * L) + L :=
+      Nat.add_le_add_left (Nat.succ_pos _) _
+    _ = (2 * radiusFactor + 1) * L := by
+      rw [Nat.add_mul (2 * radiusFactor) 1 L, Nat.mul_assoc 2 radiusFactor L, Nat.one_mul]
+
+open Cslib.Complexity AuxPDA AuxPDACompiler Classical in
+private theorem logCFL_unique_polarity {A : Type} {encA : A ↪ List Bool}
+    {language : Set A} (hL : language ∈ LogCFL encA) (polarity : Bool) :
+    {a | decide (a ∈ language) = polarity} ∈ UAuxPDA encA := by
+  classical
+  obtain ⟨k, StackSym, State, hFinStack, hFinState, M, work, time, hPoly, hDecide⟩ := hL
+  let _ : Finite StackSym := hFinStack
+  let _ : Finite State := hFinState
+  cases nonempty_fintype StackSym
+  cases nonempty_fintype State
+  let eStack := Fintype.equivFin StackSym
+  let eState := Fintype.equivFin State
+  obtain ⟨factor, degree, hBound⟩ := hPoly.exists_le
+  obtain ⟨m, Control, machine, clock, spaceFactor, hFin, hClock, hCount⟩ :=
+    exists_nativeCompiledCount (encA := encA) M eStack eState work factor degree polarity
+  let f (a : A) : ℕ := if decide (a ∈ language) = polarity then 1 else 0
+  refine ⟨m, Bool, Control, inferInstance, hFin, machine, spaceFactor,
+    fun a => clock (encA a).length, f, PolyBounded.of_polynomiallyBounded _ hClock, ?_, ?_, ?_⟩
+  · intro a
+    obtain ⟨hSpace, hTime, hAccept⟩ := hDecide a
+    have he := compileAuxPDA_eval_iff M eStack eState (encA a) hSpace (hTime.mono (hBound a))
+    obtain ⟨hs, ht, hf⟩ := hCount a
+    refine ⟨hs, ht, ?_⟩
+    rw [← hf]
+    have hEval := propext (hAccept.trans he.symm)
+    unfold f
+    rw [hEval]
+    simp only [beq_iff_eq]
+  · intro a
+    dsimp only [f]
+    split <;> decide
+  · intro a
+    change decide (a ∈ language) = polarity ↔ 0 < f a
+    unfold f
+    by_cases hp : decide (a ∈ language) = polarity <;> simp [hp]
+
 end SeedSearch
 
 end LayerContinuation
@@ -30140,3 +30452,37 @@ end LayerContinuation
 end CompiledControllerTapeLayout
 
 end Cslib.Circuits.Boolean.LayeredSemiUnboundedCircuit
+
+namespace Cslib.Complexity
+
+open Cslib.Circuits.Boolean.LayeredSemiUnboundedCircuit
+
+/-- Logarithmic-workspace, polynomial-time auxiliary pushdown automata can be made
+unambiguous [Pavan and Vinodchandran, ECCC TR26-340, Section 2][PavanVinodchandran2026LogCFL].
+The construction compiles to uniform, normal-form semi-unbounded circuits, uses
+AND-level weights to min-isolate their proof trees, and implements seed search with
+one counting auxiliary pushdown automaton per language. -/
+public theorem LogCFL_eq_UAuxPDA {A : Type} (enc : A ↪ List Bool) :
+    LogCFL enc = UAuxPDA enc := by
+  classical
+  refine Set.Subset.antisymm (fun language h => ?_) UAuxPDA_subset_LogCFL
+  have he : {a | decide (a ∈ language) = true} = language := by
+    ext a
+    simp
+  exact he ▸ logCFL_unique_polarity h true
+
+/-- The unambiguous auxiliary pushdown characterization of LogCFL also holds for
+complemented languages. The evaluator publishes the opposite polarity on its selected trace. -/
+public theorem LogCFL_eq_coUAuxPDA {A : Type} (enc : A ↪ List Bool) :
+    LogCFL enc = coUAuxPDA enc := by
+  classical
+  have hCompl (language : Set A) (h : language ∈ LogCFL enc) : languageᶜ ∈ UAuxPDA enc := by
+    have he : {a | decide (a ∈ language) = false} = languageᶜ := by
+      ext a
+      simp
+    exact he ▸ logCFL_unique_polarity h false
+  refine Set.Subset.antisymm (fun language h => hCompl language h) (fun language h => ?_)
+  have hp : languageᶜ ∈ LogCFL enc := UAuxPDA_subset_LogCFL h
+  exact UAuxPDA_subset_LogCFL (compl_compl language ▸ hCompl languageᶜ hp)
+
+end Cslib.Complexity
