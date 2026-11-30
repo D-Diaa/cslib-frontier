@@ -102,14 +102,15 @@ open Classical in
 theorem rootDistPow_tailLine_le (F : RowFrame P J) (D : ZMod P) {Hz : Horizon P} {n : ℕ}
     (hn : n ≤ Hz.maxExponent) (hu : F.u ≤ Hz.maxExponent) {T : Matrix (ZMod P) (ZMod P) ℝ}
     (hT : ∀ x y, 0 ≤ T x y) {Mass : ℝ} (hMass : ∀ x, ∑ y, T x y ≤ Mass) (m : ℕ) :
-    rootDistPow 4 P (rate F.u) (F.X D) (F.Y D n) (tailLine F D n T).truth ((tailLine F D n T).est m)
-      ≤ 256 * Mass := by
+    rootDistPow 4 P (rate F.u) (F.X D) (F.Y D n) (tailLine F D n T).truth
+      ((tailLine F D n T).est m) ≤ 256 * Mass := by
   have hP : (0 : ℝ) < P := by exact_mod_cast (Fact.out : P.Prime).pos
   have hu0 := rate_pos F.u
   have hn0 := rate_pos n
   have hMass0 : 0 ≤ Mass := (sum_nonneg fun y _ => hT 0 y).trans (hMass 0)
   have hpoint (σ : Environment P J) (x y : ZMod P) (hy : F.Y D n σ y) :
-      |(tailLine F D n T).truth σ x y ^ (4⁻¹ : ℝ) - (tailLine F D n T).est m σ x y ^ (4⁻¹ : ℝ)| ^ 4 =
+      |(tailLine F D n T).truth σ x y ^ (4⁻¹ : ℝ) -
+        (tailLine F D n T).est m σ x y ^ (4⁻¹ : ℝ)| ^ 4 =
         T x y / rate n := by
     have h0 : 0 ≤ T x y / rate n := div_nonneg (hT x y) hn0.le
     simp only [tailLine, ite_eq_left hy]

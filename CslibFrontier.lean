@@ -33,6 +33,7 @@ public import CslibFrontier.Computability.Complexity.Problems.SPACETM
 public import CslibFrontier.Computability.Catalytic.VertexEqualitySpace
 public import CslibFrontier.Algorithms.Reachability.MinIsolation.Generator.Streaming
 public import CslibFrontier.Computability.TreeEval.Ary.Packed
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowFns
 public import CslibFrontier.Algorithms.WordRAM.PPSZ.Odometer
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.Universal.NativeHandler
 public import CslibFrontier.DataStructure.VanEmdeBoas.WordRAM.Call
