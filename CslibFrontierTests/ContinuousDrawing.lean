@@ -389,3 +389,27 @@ example : ∃ P : oneLoop.PolygonalDrawing, P.IsEmbedding ∧ P.toContinuousDraw
     fin_cases e
     decide
   exact (P.endpoint_eq e false).trans ((congrArg P.vertex h).trans (P.endpoint_eq e true).symm)
+
+-- A sector of the lifted loop meets both polygonal boundary sides of its corner.
+example : ∃ (P : oneLoop.PolygonalDrawing) (r : oneLoop.RotationSystem) (d : oneLoop.Dart) (w : ℂ),
+    let face := connectedComponentIn P.supportᶜ w
+    P.IsSegmentSideComponent (P.segmentEnd (r.rotate d)).1 (if (r.rotate d).2 then -1 else 1) face ∧
+      P.IsSegmentSideComponent (P.segmentEnd d).1 (if d.2 then 1 else -1) face := by
+  have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
+  obtain ⟨originalCuts⟩ := loopDrawing_embedding.exists_diskCuts hdecl
+  obtain ⟨P, hP, _, _⟩ := originalCuts.exists_polygonal_embedding loopDrawing_embedding hdecl
+  obtain ⟨cuts, hcontact, hsupport⟩ := hP.exists_diskCuts_along_germs hdecl
+  obtain ⟨r, _, hclock⟩ := cuts.exists_rotation hP.toContinuousDrawing hdecl
+  let d : oneLoop.Dart := (⟨0, by decide⟩, false)
+  have hv := Graph.RotationSystem.vertex_mem hdecl d
+  have hr := cuts.radius_pos _ hv
+  obtain ⟨w, hw, hsector, _⟩ :=
+    cuts.exists_vertex_sector_sample hP.toContinuousDrawing hdecl hclock d hr le_rfl
+  have hcenter : P.toContinuousDrawing.vertex d.vertex ∈ cuts.support :=
+    Or.inl (Or.inl ⟨d.vertex, hv, rfl⟩)
+  have hdist : dist w (P.toContinuousDrawing.vertex d.vertex) ∈ Ioo 0 (cuts.radius d.vertex) :=
+    ⟨dist_pos.mpr (fun he => hw.2 (he.symm ▸ hcenter)), hw.1⟩
+  exact ⟨P, r, d, w, cuts.polygonal_side_components_of_inVertexSector hP.toContinuousDrawing hdecl
+    hclock d hP P.toContinuousDrawing_vertex.symm (cuts.direction_eq_of_contact_eq hcontact d)
+    (cuts.direction_eq_of_contact_eq hcontact (r.rotate d)) le_rfl
+    (fun p _ => by rw [hsupport]) hdist hsector⟩
