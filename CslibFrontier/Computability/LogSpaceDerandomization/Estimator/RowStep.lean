@@ -201,7 +201,8 @@ theorem rowTable_rootDistPow_le {e g η₀ T R₀ L ζ scale τ Mass : ℝ} {K :
       (∀ x y, ∑ i ∈ S, (ℓ i).account F D x y = G x y / rate F.a) →
       (∀ i ∈ S, ∀ x y, |(ℓ i).account F D x y| ≤ K₀ * (G x y / rate F.a)) →
       (∀ i ∈ S, ∀ m, Admits M (lineOffset F.a (ℓ i).k) m → 0 ≤ E i m ∧
-        rootDistPow 4 N (rate F.u) (F.X D) (F.Y D (max F.a (ℓ i).k)) (ℓ i).truth ((ℓ i).est m) ≤ E i m ^ 4) →
+        rootDistPow 4 N (rate F.u) (F.X D) (F.Y D (max F.a (ℓ i).k)) (ℓ i).truth ((ℓ i).est m) ≤
+          E i m ^ 4) →
       (∀ i ∈ S, Pays M (lineOffset F.a (ℓ i).k) δ (E i)) →
       (∀ σ x y, A₀ σ x y ∈ Set.Icc 0 C₁) → (∀ m σ x y, A m σ x y ∈ Set.Icc 0 C₁) →
       (∀ σ x y, A 0 σ x y = 0) →
