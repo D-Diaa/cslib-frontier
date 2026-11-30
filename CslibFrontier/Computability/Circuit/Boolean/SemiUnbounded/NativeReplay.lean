@@ -24,6 +24,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.CodecWordMachines
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordsCfg
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.Reverse
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Foundations.Data.Nat.BinarySize
@@ -4206,6 +4207,16 @@ private def LayerScanRegisters.skip (r : LayerScanRegisters) : LayerScanRegister
 
 private def LayerScanRegisters.record (r : LayerScanRegisters) (weight : ℕ) : LayerScanRegisters :=
   { r.skip with tally := r.tally.record weight (decide (r.cursor = r.target)) }
+
+private theorem LayerScanRegisters.record_injective (r : LayerScanRegisters) :
+    Function.Injective r.record := by
+  intro first second h
+  exact Nat.add_left_cancel (congrArg (fun registers => registers.tally.total) h)
+
+private theorem LayerScanRegisters.record_ne_skip (r : LayerScanRegisters) (weight : ℕ) :
+    r.record weight ≠ r.skip := by
+  intro h
+  exact Nat.succ_ne_self _ (congrArg (fun registers => registers.tally.count) h)
 
 /-- The counters charge only processed gates and each selected tree weighs at most `bound`. -/
 private def LayerScanRegisters.Bounded (r : LayerScanRegisters) (bound : ℕ) : Prop :=
@@ -9875,6 +9886,17 @@ private theorem NativeLayerScanData.framing_blank {core capacity : ℕ} {S : Typ
     omega
 
 open MultiTapeTM in
+/-- The encoded cursor tape determines the numeric registers. -/
+private theorem NativeLayerScanData.register_eq {core capacity : ℕ} {S : Type}
+    {layout : ReplayVisitLayout core}
+    {cfg : AuxPDA.Cfg (core + 2 + 4 + capacity) Bool Bool S input}
+    {r s : LayerScanRegisters} {seed otherSeed flag otherFlag : List Bool}
+    (first : NativeLayerScanData (N := N) layout cfg r seed flag)
+    (second : NativeLayerScanData (N := N) layout cfg s otherSeed otherFlag) : r = s :=
+  encLayerScanRegisters.injective (tapeOfList_injective
+    (first.cursor_word.symm.trans second.cursor_word))
+
+open MultiTapeTM in
 /-- The idle scan invariant certifies the physical replay status register. -/
 private theorem NativeLayerScanData.success {core capacity : ℕ} {S : Type}
     {layout : ReplayVisitLayout core}
@@ -11092,9 +11114,11 @@ private theorem NativeLayerScanReady.nativeGate_runBranch
     let replayed (trace : List ℕ) (weight : ℕ) :=
       ∃ out, replay.runBranch root trace = some out ∧ out.Halted ∧
         out.tapes.workTapeSymbols layout.gate.status = some true ∧ totalAt out = weight
-    (∀ total,
-      ReplayVisitReady layout ⟨viewCfg lift prepared.tapes, prepared.stack⟩
-        ([] : List (Fin N)) ⟨seed, total⟩ →
+    let reports (registers : LayerScanRegisters) (trace : List ℕ) :=
+      ∃ out, gate.runBranch start trace = some out ∧ out.Halted ∧
+        NativeLayerScanData (N := N) layout out registers seed flag
+    (∀ total, cfg.tapes.workTapes (lift layout.weight) =
+      tapeOfList (encReplayWeightState ⟨seed, total⟩) →
       ReplayBufferedQuery resetTM input (encReplayWeightState ⟨seed, total⟩)
           (encReplayWeightState ⟨seed, 0⟩) resetClock resetSpace ∧
         layerResetClock ⟨seed, total⟩ resetClock ≤ resetLimit ∧
@@ -11125,12 +11149,14 @@ private theorem NativeLayerScanReady.nativeGate_runBranch
           (trace = skipTrace ∧ out = skipped) ∨
           (answer.isSome = true ∧ ∃ before weight, replayed before weight ∧
             NativeLayerScanData (N := N) layout out (r.record weight) seed flag)) ∧
-      ∀ before weight, answer.isSome = true → replayed before weight →
-        ∃ trace out, gate.runBranch start trace = some out ∧ out.Halted ∧
-          NativeLayerScanData (N := N) layout out (r.record weight) seed flag := by
+      (∀ before weight, answer.isSome = true → replayed before weight →
+        ∃ trace, reports (r.record weight) trace) ∧
+      (∃! trace, reports r.skip trace) ∧
+      ∀ weight, answer.isSome = true → (∃! before, replayed before weight) →
+        ∃! trace, reports (r.record weight) trace := by
   intro m lift status word answer query e prepared root gate start flag cost pack skipWord
     clear store visitClock visitRadius gateClock queryRadius skipRadius gateRadius replayed
-    hreset hcore hrecord
+    reports hreset hcore hrecord
   let kept : Fin core ↪ Fin (core + 2) := Fin.castLEEmb (by omega)
   let reset := resetNativeLayerReplayWeight resetTM hz (kept layout.weight)
   let visit := reset.seq (replayAndRecordNativeLayerSlot replay kept layout.gate.status
@@ -11151,6 +11177,14 @@ private theorem NativeLayerScanReady.nativeGate_runBranch
       embedVisit out = ⟨out.tapes.withState none, out.stack⟩ :=
     AuxPDA.Cfg.ext (Cfg.ext (show (embedVisit out).tapes.state = none from hhalted out hh)
       rfl rfl rfl rfl) rfl
+  have hproject (out) (hh : out.Halted) (registers : LayerScanRegisters)
+      (ready : NativeLayerScanData (N := N) layout (embedVisit out) registers seed flag) :
+      NativeLayerScanData (N := N) layout out registers seed flag := by
+    rw [hembed out hh] at ready
+    exact ready.withState out.tapes.state
+  let visitReports (weight : ℕ) (trace : List ℕ) :=
+    ∃ out, visit.runBranch entry trace = some out ∧ out.Halted ∧
+      NativeLayerScanData (N := N) layout out (r.record weight) seed flag
   have hvisit (heligible : answer.isSome = true) :
       visit.HaltsWithin visitClock entry ∧
         (∀ trace out, visit.runBranch entry trace = some out →
@@ -11159,12 +11193,17 @@ private theorem NativeLayerScanReady.nativeGate_runBranch
           out.tapes.workTapeSymbols status = some true →
           ∃ before weight, replayed before weight ∧
             NativeLayerScanData (N := N) layout out (r.record weight) seed flag) ∧
-        ∀ before weight, replayed before weight →
-          ∃ trace out, visit.runBranch entry trace = some out ∧ out.Halted ∧
-            NativeLayerScanData (N := N) layout out (r.record weight) seed flag := by
+        (∀ before weight, replayed before weight →
+          ∃ trace, visitReports weight trace) ∧
+        ∀ weight, (∃! before, replayed before weight) →
+          ∃! trace, visitReports weight trace := by
     obtain ⟨rootWord, hword⟩ := Option.isSome_iff_exists.mp heligible
     obtain ⟨total, hprepared, hframe⟩ := hroot rootWord hword
-    obtain ⟨hq, ht, hw⟩ := hreset total hprepared
+    have hweight : prepared.tapes.workTapes (lift layout.weight) =
+        cfg.tapes.workTapes (lift layout.weight) :=
+      embed_workTapes_of_notMem_range _ _ _ _
+        (layerGateInstallLayout_replay_separate _ _ (layout.retained_ne_frame (by simp)))
+    obtain ⟨hq, ht, hw⟩ := hreset total (hweight.symm.trans hprepared.weight_word)
     have hstartReady : ReplayVisitReady layout root ([] : List (Fin N)) ⟨seed, 0⟩ :=
       (hprepared.writeWeight ⟨seed, 0⟩).withState (some replay.q₀)
     have hstartWord : root.tapes.workTapes layout.gate.frame = tapeOfList rootWord := by
@@ -11178,7 +11217,7 @@ private theorem NativeLayerScanReady.nativeGate_runBranch
         replayClock recordClock recordSpace updateClock totalAt hclock hreadyOut
         (fun trace out hrun hh hs => ⟨(hrecord trace out hrun hh hs).1,
           (hrecord trace out hrun hh hs).2.1⟩)
-    refine ⟨hvClock.mono (Nat.add_le_add_right ht _), ?_, ?_, ?_⟩
+    refine ⟨hvClock.mono (Nat.add_le_add_right ht _), ?_, ?_, ?_, ?_⟩
     · intro trace out hrun i
       have hp j : |prepared.tapes.workTapePos j| ≤ (radius : ℤ) := by
         rw [hheads]
@@ -11192,7 +11231,19 @@ private theorem NativeLayerScanReady.nativeGate_runBranch
     · rintro before weight ⟨mid, hb, hm, hj, rfl⟩
       obtain ⟨out, ho, hv, after, ha, _⟩ := hvComplete before mid hb hm hj
       exact ⟨resetTrace ++ (before ++ (0 :: after)), out, ha, ho, hv⟩
-  refine ⟨hgateClock (fun he => (hvisit he).1), ?_, ?_, ?_⟩
+    · rintro weight ⟨kernel, ⟨mid, hr, hh, hs, rfl⟩, hkernel⟩
+      obtain ⟨canonical, hcanonical, hdata, suffix, hrun, hunique⟩ := hvComplete kernel mid hr hh hs
+      refine ⟨resetTrace ++ (kernel ++ (0 :: suffix)), ⟨canonical, hrun, hcanonical, hdata⟩, ?_⟩
+      rintro other ⟨out, ho, hhalt, hrecorded⟩
+      obtain ⟨branch, result, after, hsplit, hb, hhalted, hstatus, hresult⟩ :=
+        hvSound other out hhalt hrecorded.success ho
+      have hweight := r.record_injective (hresult.register_eq hrecorded)
+      have htrace := hkernel branch ⟨result, hb, hhalted, hstatus, hweight⟩
+      subst branch
+      rw [hsplit] at ho
+      exact hsplit.trans (congrArg
+        (fun rest => resetTrace ++ (kernel ++ (0 :: rest))) (hunique after out ho hhalt).1)
+  refine ⟨hgateClock (fun he => (hvisit he).1), ?_, ?_, ?_, ?_, ?_⟩
   · exact hgateSpace radius visitRadius hpos (fun he => (hvisit he).2.1)
   · refine ⟨before ++ (0 :: tail), _, ?_, rfl, hskipData, ?_⟩
     · exact (hgateRun _ _ rfl).mpr (Or.inl ⟨rfl, rfl⟩)
@@ -11207,12 +11258,34 @@ private theorem NativeLayerScanReady.nativeGate_runBranch
         rw [hembed visited hhalt]
         exact hvalid.withState none
   · intro first weight he hrep
-    obtain ⟨rest, visited, hv, hh, hvalid⟩ := (hvisit he).2.2.2 first weight hrep
+    obtain ⟨rest, visited, hv, hh, hvalid⟩ := (hvisit he).2.2.2.1 first weight hrep
     refine ⟨before ++ (1 :: rest), embedVisit visited, ?_, hhalted visited hh, ?_⟩
     · exact (hgateRun _ _ (hhalted visited hh)).mpr
         (Or.inr ⟨rest, visited, he, rfl, hv, hh, rfl⟩)
     · rw [hembed visited hh]
       exact hvalid.withState none
+  · refine ⟨before ++ (0 :: tail), ⟨_, (hgateRun _ _ rfl).mpr (Or.inl ⟨rfl, rfl⟩),
+      rfl, hskipData⟩, ?_⟩
+    rintro other ⟨out, hrun, hh, hregisters⟩
+    rcases (hgateRun other out hh).mp hrun with hskip | ⟨rest, visited, he, _, hv, hhalt, rfl⟩
+    · exact hskip.1
+    · obtain ⟨first, weight, hrep, hvalid⟩ :=
+        (hvisit he).2.2.1 rest visited hv hhalt hregisters.success
+      exact (r.record_ne_skip weight
+        (hvalid.register_eq (hproject visited hhalt r.skip hregisters))).elim
+  · intro weight he hrootUnique
+    obtain ⟨rest, ⟨visited, hv, hh, hvalid⟩, hchosen⟩ := (hvisit he).2.2.2.2 weight hrootUnique
+    refine ⟨before ++ (1 :: rest), ⟨embedVisit visited, ?_, hhalted visited hh, ?_⟩, ?_⟩
+    · exact (hgateRun _ _ (hhalted visited hh)).mpr
+        (Or.inr ⟨rest, visited, he, rfl, hv, hh, rfl⟩)
+    · rw [hembed visited hh]
+      exact hvalid.withState none
+    · rintro other ⟨out, ho, halt, hon⟩
+      rcases (hgateRun other out halt).mp ho with ⟨_, rfl⟩ |
+        ⟨suffix, traveled, _, ht, hs, hhalt, rfl⟩
+      · exact (r.record_ne_skip weight (hon.register_eq hskipData)).elim
+      · rw [ht, hchosen suffix ⟨traveled, hs, hhalt,
+          hproject traveled hhalt (r.record weight) hon⟩]
 
 private def LayerSlot.Tree (slot : LayerSlot D level) : Type :=
   match slot with
