@@ -10,6 +10,14 @@ Copies and memory moves rely on a bounded-state invariant rather than rechecking
 
 Structured [CslibFrontier/Computability/WordRAM/Structured.lean](https://github.com/cslib-community/cslib-frontier/blob/13e6a31951bf1c89a1a6258c44f9444aecbbefd8/Complexity/Computability/WordRAM/Structured.lean) has operations, sequencing, branches and loops. Its `Exec` relation counts actual branch/jump overhead, and assembly preserves exact counts. Hoare and potential rules prove executions of this code; they do not treat a source-language loop as one machine instruction.
 
+To run a routine written in the shared structured language on a caller's register bank, import
+[`Structured.Rename`](../../CslibFrontier/Computability/WordRAM/Structured/Rename.lean). Given a
+register map `f`, use `routine.map (GenericOp.rename f) (Cond.rename f)`. A proof that `f` is
+injective lets `WordRAM.exec_rename` lift the routine's deterministic execution with the same
+instruction count. The caller's final state extends the callee's output on that bank.
+The [checked register-bank example](../../CslibFrontierTests/WordRAMStructuredRename.lean)
+executes a two-register loop on registers 1 and 2 of a three-register caller.
+
 ## Running concrete programs in tests
 
 `Code.eval` runs a structured program on concrete data, and `Exec.of_eval` turns a successful

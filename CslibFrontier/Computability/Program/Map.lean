@@ -1,0 +1,52 @@
+/-
+Copyright (c) 2026 Stefan Langerman. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Stefan Langerman
+-/
+
+module
+-- upstream: candidate
+
+public import CslibFrontier.Computability.Program.Structured
+
+/-!
+# Mapping structured programs
+
+`Code.map` translates the primitive instructions and tests and retains the control flow.
+`Exec.map` lifts an execution with its exact instruction count when the translations preserve
+successful primitive executions and agree on the truth of tests.
+-/
+
+public section
+
+namespace Cslib.Program
+
+/-- Translate each primitive instruction and each test in a structured program. -/
+@[expose] def Code.map {Op Test Op' Test' : Type*} (op : Op → Op') (test : Test → Test') :
+    Code Op Test → Code Op' Test'
+  | .skip => .skip
+  | .op o => .op (op o)
+  | .seq c d => .seq (c.map op test) (d.map op test)
+  | .branch t c d => .branch (test t) (c.map op test) (d.map op test)
+  | .loop t c => .loop (test t) (c.map op test)
+  | .loopUntil t c => .loopUntil (test t) (c.map op test)
+
+/-- Mapping operations and tests preserves an execution under a map of states. -/
+theorem Exec.map {I J : InstructionSet} {op : I.Op → J.Op} {test : I.Test → J.Test}
+    {state : I.Data → J.Data}
+    (hop : ∀ o x y, I.eval o x = some y → J.eval (op o) (state x) = some (state y))
+    (htest : ∀ t x, J.Holds (test t) (state x) ↔ I.Holds t x)
+    {c : Code I.Op I.Test} {x y : I.Data} {n : ℕ} (h : Exec I c x y n) :
+    Exec J (c.map op test) (state x) (state y) n := by
+  induction h with
+  | skip => exact .skip
+  | op h => exact .op (hop _ _ _ h)
+  | seq _ _ ih₁ ih₂ => exact .seq ih₁ ih₂
+  | branch_pos h _ ih => exact .branch_pos ((htest _ _).2 h) ih
+  | branch_neg h _ ih => exact .branch_neg (fun ht => h ((htest _ _).1 ht)) ih
+  | loop_exit h => exact .loop_exit (fun ht => h ((htest _ _).1 ht))
+  | loop_iter h _ _ ih₁ ih₂ => exact .loop_iter ((htest _ _).2 h) ih₁ ih₂
+  | loopUntil_exit h => exact .loopUntil_exit ((htest _ _).2 h)
+  | loopUntil_iter h _ _ ih₁ ih₂ => exact .loopUntil_iter (fun ht => h ((htest _ _).1 ht)) ih₁ ih₂
+
+end Cslib.Program

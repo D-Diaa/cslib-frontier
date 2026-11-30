@@ -46,6 +46,7 @@ public import CslibFrontier.Probability.EntropyExtraction
 public import CslibFrontier.Computability.PointerMachine.SimpAttr
 public import CslibFrontier.Probability.ApproxEq
 public import CslibFrontier.Computability.PCP.ParallelRepetition.CoordinateModel
+public import CslibFrontier.Computability.Program.Map
 public import CslibFrontier.Crypto.Computational.Encryption.Unpredictable
 public import CslibFrontier.DataStructure.Rope.Basic
 public import CslibFrontier.Foundations.Data.BitString.BlockPower
@@ -3430,6 +3431,7 @@ public import CslibFrontier.DataStructure.Dictionary.CellProbe.OuterGame
 public import CslibFrontier.Crypto.Computational.DiffieHellman.Order
 public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.FourthMoment
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxProduct.Thin
+public import CslibFrontier.Computability.WordRAM.Structured.Rename
 public import CslibFrontier.DataStructure.Dictionary.PerfectHashing.Construction
 public import CslibFrontier.Computability.BlumComplexity.RecursiveRelatedness
 public import CslibFrontier.Computability.Machines.Turing.SingleTape.Palindrome
