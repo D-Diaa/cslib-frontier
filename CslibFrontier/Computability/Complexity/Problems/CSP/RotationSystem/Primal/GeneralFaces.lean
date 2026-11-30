@@ -17,6 +17,7 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Real
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Star
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Transport
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.VertexJoinGenus
+import CslibFrontier.Foundations.GroupTheory.Perm.Doubled
 import Mathlib.Data.Fintype.Sum
 import Mathlib.Data.List.NodupEquivFin
 
@@ -71,6 +72,16 @@ def ScopeFaceWalks.faceEmbedding {F : CSP Rel V} {G : Graph} {r : Graph.Rotation
     rw [Equiv.Perm.iterate_eq_pow, Equiv.Perm.iterate_eq_pow, hn] at hp
     exact Subtype.ext ((sameCycle_argumentPermutation o p).mp
       ⟨(n : ℤ), by rw [zpow_natCast]; exact walks.darts.injective hp⟩)
+
+omit [DecidableEq V] in
+/-- Every argument occurrence represents the face assigned to its own constraint row. -/
+theorem ScopeFaceWalks.faceEmbedding_eq_of_occurrence {F : CSP Rel V} {G : Graph}
+    {r : G.RotationSystem} (walks : ScopeFaceWalks F r) (o : F.Occurrence) :
+    walks.faceEmbedding ⟨o.1, Nat.zero_lt_of_lt o.2.isLt⟩ = Quotient.mk _ (walks.darts o) := by
+  let first : F.Occurrence := ⟨o.1, ⟨0, Nat.zero_lt_of_lt o.2.isLt⟩⟩
+  have same := (sameCycle_argumentPermutation first o).mpr rfl
+  change (Quotient.mk _ (walks.darts first) : r.Face) = Quotient.mk _ (walks.darts o)
+  exact Quotient.sound (same.map_of_semiconj fun a => (walks.successor a).symm)
 
 /-- A genus-zero facial representation induces an ordered genus-zero incidence rotation.
 This allows shared and auxiliary edges in the facial representation. -/
