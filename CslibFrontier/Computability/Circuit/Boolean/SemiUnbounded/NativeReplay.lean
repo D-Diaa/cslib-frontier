@@ -3350,15 +3350,9 @@ private theorem updateFramedReplayRegister_runBranch {k m : ℕ} {Q : Type}
     (cells : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ) (stack : List Bool)
     (hblank : ∀ i : Fin (k + 1), cells (query i.castSucc) = fun _ => none)
     (hhead : ∀ i : Fin (k + 1), heads (query i.castSucc) = 0) :
-    let prefixTape := query (Fin.last (k + 1))
     let pre := frame word
     let raw := embed framing
       ((wordsCfgAt input 0 (some ()) ![[], word, []] []).shift ![1, 0, 0]) cells heads
-    let packed := embed framing
-      ((wordsCfgAt input 0 (some ()) ![pre, word, []] []).shift ![1, 0, 0]) cells heads
-    let reply := InputPrefix.config pre (wordsCfg (pre ++ input) (none : Option Q)
-      (Function.update (fun _ => []) (Fin.last k) answer) [])
-    let buffered := embed query reply packed.workTapes packed.workTapePos
     let machine := updateFramedReplayRegister tm query framing copy
     let start := Sequential.start machine (⟨raw, stack⟩ : AuxPDA.Cfg m Bool Bool Unit input)
     let packCost := 6 * word.length + 15
@@ -3367,15 +3361,20 @@ private theorem updateFramedReplayRegister_runBranch {k m : ℕ} {Q : Type}
     machine.HaltsWithin (packCost + clock + (commitCost + clearCost)) start ∧
       (∃! trace, ∃ out, machine.runBranch start trace = some out ∧ out.Halted ∧
         out.stack = stack ∧ out.tapes.inputPos = 0 ∧ out.tapes.output = [] ∧
-        out.tapes.workTapePos = buffered.workTapePos ∧
-        out.tapes.workTapes = fun i => if i ∈ [copy 1, prefixTape] then fun _ => none
-          else Function.update buffered.workTapes (copy 0) (tapeOfList answer) i) ∧
+        out.tapes.workTapePos = raw.workTapePos ∧
+        out.tapes.workTapes = Function.update raw.workTapes (copy 0) (tapeOfList answer)) ∧
       ∀ {r : ℕ}, (∀ i, |raw.workTapePos i| ≤ (r : ℤ)) →
         ∀ indices out, machine.runBranch start indices = some out → ∀ i,
           |out.tapes.workTapePos i| ≤
             (max (r + packCost) (max 1 r + (space + (m - (k + 1 + 1)))) +
               (commitCost + clearCost) : ℕ) := by
-  intro prefixTape pre raw packed reply buffered machine start packCost commitCost clearCost
+  intro pre raw machine start packCost commitCost clearCost
+  let prefixTape := query (Fin.last (k + 1))
+  let packed := embed framing
+    ((wordsCfgAt input 0 (some ()) ![pre, word, []] []).shift ![1, 0, 0]) cells heads
+  let reply := InputPrefix.config pre (wordsCfg (pre ++ input) (none : Option Q)
+    (Function.update (fun _ => []) (Fin.last k) answer) [])
+  let buffered := embed query reply packed.workTapes packed.workTapePos
   let read := frameReplayQuery tm query framing
   let c := buffered.withState (none : Option Unit)
   let commit := replaceWorkWord copy true
@@ -3454,6 +3453,67 @@ private theorem updateFramedReplayRegister_runBranch {k m : ℕ} {Q : Type}
     (fun _ _ => Nat.zero_le _)
   let finish : Cfg m Bool Unit input := { after with
     workTapes := fun i => if i ∈ [copy 1, prefixTape] then fun _ => none else after.workTapes i }
+  have hregisterOutside : copy 0 ∉ Set.range query := hregister ▸ hkeep 1 (by decide)
+  have hnormalHeads : buffered.workTapePos = raw.workTapePos := by
+    funext i
+    by_cases hi : i ∈ Set.range query
+    · obtain ⟨j, rfl⟩ := hi
+      rw [embed_workTapePos_embed]
+      dsimp only [reply]
+      rw [hreply]
+      cases j using Fin.lastCases with
+      | last =>
+        change _ = raw.workTapePos prefixTape
+        rw [show prefixTape = framing 0 from hshared.symm, embed_workTapePos_embed]
+        simp [Cfg.shift, wordsCfgAt]
+      | cast j =>
+        rw [embed_workTapePos_of_notMem_range _ _ _ _ (hsep j), hhead j]
+        simp
+    · rw [embed_workTapePos_of_notMem_range _ _ _ _ hi]
+      rfl
+  have hnormalTapes : finish.workTapes =
+      Function.update raw.workTapes (copy 0) (tapeOfList answer) := by
+    funext i
+    change (if i ∈ [copy 1, prefixTape] then fun _ => none
+      else Function.update buffered.workTapes (copy 0) (tapeOfList answer) i) = _
+    by_cases hi : i ∈ Set.range query
+    · obtain ⟨j, rfl⟩ := hi
+      have hreg : query j ≠ copy 0 := fun he => hregisterOutside ⟨j, he⟩
+      rw [Function.update_of_ne hreg, Function.update_of_ne hreg]
+      cases j using Fin.lastCases with
+      | last =>
+        change (if prefixTape ∈ [copy 1, prefixTape] then fun _ => none else _) =
+          raw.workTapes prefixTape
+        rw [ite_eq_left (by simp), show prefixTape = framing 0 from hshared.symm,
+          embed_workTapes_embed]
+        simp [Cfg.shift, wordsCfgAt, tapeOfList_nil]
+      | cast j =>
+        rw [embed_workTapes_of_notMem_range _ _ _ _ (hsep j), hblank j]
+        by_cases hj : j = Fin.last k
+        · subst j
+          rw [← hsource, ite_eq_left List.mem_cons_self]
+        · have hleft : query j.castSucc ≠ copy 1 := fun he =>
+            hj (Fin.castSucc_inj.mp (query.injective (he.trans hsource)))
+          have hright : query j.castSucc ≠ prefixTape := fun he =>
+            Fin.castSucc_ne_last _ (query.injective he)
+          rw [ite_eq_right (by simp [hleft, hright]), embed_workTapes_embed,
+            InputPrefix.config_workTapes]
+          simp [wordsCfg, Function.update_of_ne hj, tapeOfList_nil]
+    · have hleft : i ≠ copy 1 := fun he => hi ⟨(Fin.last k).castSucc, hsource.symm.trans he.symm⟩
+      have hright : i ≠ prefixTape := fun he => hi ⟨Fin.last (k + 1), he.symm⟩
+      rw [ite_eq_right (by simp [hleft, hright])]
+      by_cases hreg : i = copy 0
+      · rw [hreg, Function.update_self, Function.update_self]
+      · rw [Function.update_of_ne hreg, Function.update_of_ne hreg,
+          embed_workTapes_of_notMem_range _ _ _ _ hi]
+        by_cases hframe : i ∈ Set.range framing
+        · obtain ⟨j, rfl⟩ := hframe
+          have hj : j ≠ 0 := fun he =>
+            hi ⟨Fin.last (k + 1), hshared.symm.trans (congrArg framing he).symm⟩
+          rw [embed_workTapes_embed, embed_workTapes_embed]
+          fin_cases j <;> first | rfl | exact (hj rfl).elim
+        · rw [embed_workTapes_of_notMem_range _ _ _ _ hframe,
+            embed_workTapes_of_notMem_range _ _ _ _ hframe]
   have hheadKeep (i : Fin m) :
       (if i ∈ [copy 1, prefixTape] then origins i else after.workTapePos i) =
         after.workTapePos i := by
@@ -3499,7 +3559,7 @@ private theorem updateFramedReplayRegister_runBranch {k m : ℕ} {Q : Type}
     rw [he, hbefore, Option.some.injEq] at hmid
     rwa [← hmid]
   · have htrace := Sequential.runBranch_append read store hbefore hdone hlive
-    refine ⟨before ++ tail, ⟨_, htrace, rfl, rfl, ?_, ?_, rfl, rfl⟩, ?_⟩
+    refine ⟨before ++ tail, ⟨_, htrace, rfl, rfl, ?_, ?_, hnormalHeads, hnormalTapes⟩, ?_⟩
     · exact congrArg Cfg.inputPos hreply
     · exact congrArg Cfg.output hreply
     · intro indices ⟨out, hout, hh, _⟩
@@ -3845,6 +3905,130 @@ private theorem exists_layerSkipQuery {A : Type} (encA : A ↪ List Bool) (facto
         ReplayBufferedQuery tm (encA a) (encLayerScanRegisters r) (encLayerScanRegisters r.skip)
           (B * ((encA a).length + 1) ^ D) (W * ((encA a).length.log2 + 1)) :=
   exists_replayRegisterQuery encA factor layerSkip_inSpace
+
+/-- The register, framing mark, input prefix, and answer have fixed locations.
+A query's temporary tapes use the bank after those four registers. -/
+private def layerQueryLayout (base capacity k : ℕ) (h : k ≤ capacity) :
+    Fin (k + 1 + 1) ↪ Fin (base + 4 + capacity) where
+  toFun := Fin.lastCases ⟨base + 2, by omega⟩
+    (Fin.lastCases ⟨base + 3, by omega⟩ fun i => ⟨base + 4 + i.val, by have := i.isLt; omega⟩)
+  inj' := by
+    intro i j h
+    have he := congrArg Fin.val h
+    cases i using Fin.lastCases with
+    | last =>
+      cases j using Fin.lastCases with
+      | last => rfl
+      | cast j =>
+        cases j using Fin.lastCases <;>
+          simp only [Fin.lastCases_last, Fin.lastCases_castSucc] at he <;> omega
+    | cast i =>
+      cases j using Fin.lastCases with
+      | last =>
+        cases i using Fin.lastCases <;>
+          simp only [Fin.lastCases_last, Fin.lastCases_castSucc] at he <;> omega
+      | cast j =>
+        congr 1
+        cases i using Fin.lastCases <;> cases j using Fin.lastCases <;>
+          simp only [Fin.lastCases_last, Fin.lastCases_castSucc] at he
+        · rfl
+        · omega
+        · omega
+        · exact congrArg Fin.castSucc (Fin.ext (Nat.add_left_cancel he))
+
+private def layerFrameLayout (base capacity : ℕ) : Fin 3 ↪ Fin (base + 4 + capacity) :=
+  ⟨![⟨base + 2, by omega⟩, ⟨base, by omega⟩, ⟨base + 1, by omega⟩], by
+    intro i j he
+    have hv := congrArg Fin.val he
+    fin_cases i <;> fin_cases j <;> first | rfl | exact (by simp at hv)⟩
+
+private def layerStoreLayout (base capacity : ℕ) : Fin 3 ↪ Fin (base + 4 + capacity) :=
+  ⟨![⟨base, by omega⟩, ⟨base + 3, by omega⟩, ⟨base + 1, by omega⟩], by
+    intro i j he
+    have hv := congrArg Fin.val he
+    fin_cases i <;> fin_cases j <;> first | rfl | exact (by simp at hv)⟩
+
+private theorem layerQueryLayout_separate (base capacity k : ℕ) (h : k ≤ capacity)
+    (i : Fin (k + 1)) :
+    layerQueryLayout base capacity k h i.castSucc ∉ Set.range (layerFrameLayout base capacity) := by
+  rintro ⟨j, he⟩
+  have hv := congrArg Fin.val he.symm
+  change ((layerQueryLayout base capacity k h).toFun i.castSucc).val =
+    ((layerFrameLayout base capacity).toFun j).val at hv
+  dsimp only [layerQueryLayout, layerFrameLayout] at hv
+  cases i using Fin.lastCases <;> fin_cases j <;> simp at hv <;> omega
+
+open MultiTapeTM in
+private noncomputable def skipNativeLayerSlot {base capacity k : ℕ} {Q : Type}
+    (tm : MultiTapeTM (k + 1) Bool Q) (h : k ≤ capacity) :=
+  updateFramedReplayRegister tm (layerQueryLayout base capacity k h)
+    (layerFrameLayout base capacity) (layerStoreLayout base capacity)
+
+open MultiTapeTM in
+/-- Skipping advances the encoded numeric cursor at its fixed location and preserves every
+other tape and head, so the same workspace can run the next stage of the layer scan. -/
+private theorem skipNativeLayerSlot_runBranch {base capacity k : ℕ} {Q : Type}
+    (tm : MultiTapeTM (k + 1) Bool Q) (h : k ≤ capacity)
+    (r : LayerScanRegisters) (clock space : ℕ)
+    (hquery : ReplayBufferedQuery tm input (encLayerScanRegisters r)
+      (encLayerScanRegisters r.skip) clock space)
+    (cells : Fin (base + 4 + capacity) → ℤ → Option Bool)
+    (heads : Fin (base + 4 + capacity) → ℤ) (stack : List Bool)
+    (hblank : ∀ i : Fin (k + 1), cells (layerQueryLayout base capacity k h i.castSucc) =
+      fun _ => none)
+    (hhead : ∀ i : Fin (k + 1), heads (layerQueryLayout base capacity k h i.castSucc) = 0) :
+    let word := encLayerScanRegisters r
+    let answer := encLayerScanRegisters r.skip
+    let framing := layerFrameLayout base capacity
+    let initial := embed framing
+      ((wordsCfgAt input 0 (some ()) ![[], word, []] []).shift ![1, 0, 0]) cells heads
+    let done := embed framing
+      ((wordsCfgAt input 0 (some ()) ![[], answer, []] []).shift ![1, 0, 0]) cells heads
+    let machine := skipNativeLayerSlot (base := base) tm h
+    let start := Sequential.start machine (⟨initial, stack⟩ : AuxPDA.Cfg _ Bool Bool Unit input)
+    let packCost := 6 * word.length + 15
+    let commitCost := (2 + 3 * (word.length + 1) + 1) + (3 * answer.length + 10)
+    let clearCost := (2 + 3 * (answer.length + 1)) + (2 + 3 * ((frame word).length + 1)) + 1
+    machine.HaltsWithin (packCost + clock + (commitCost + clearCost)) start ∧
+      (∃! trace, ∃ out, machine.runBranch start trace = some out ∧ out.Halted ∧
+        out.stack = stack ∧ out.tapes.inputPos = 0 ∧ out.tapes.output = [] ∧
+        out.tapes.workTapePos = done.workTapePos ∧ out.tapes.workTapes = done.workTapes) ∧
+      ∀ {radius : ℕ}, (∀ i, |initial.workTapePos i| ≤ (radius : ℤ)) →
+        ∀ indices out, machine.runBranch start indices = some out → ∀ i,
+          |out.tapes.workTapePos i| ≤
+            (max (radius + packCost)
+              (max 1 radius + (space + (base + 4 + capacity - (k + 1 + 1)))) +
+              (commitCost + clearCost) : ℕ) := by
+  intro word answer framing initial done machine start packCost commitCost clearCost
+  let query := layerQueryLayout base capacity k h
+  let copy := layerStoreLayout base capacity
+  have hshared : framing 0 = query (Fin.last (k + 1)) := by
+    apply Fin.ext
+    change base + 2 = (query.toFun (Fin.last (k + 1))).val
+    dsimp only [query, layerQueryLayout]
+    rw [Fin.lastCases_last]
+  have hsource : copy 1 = query (Fin.last k).castSucc := by
+    apply Fin.ext
+    change base + 3 = (query.toFun (Fin.last k).castSucc).val
+    dsimp only [query, layerQueryLayout]
+    rw [Fin.lastCases_castSucc, Fin.lastCases_last]
+  have hregister : copy 0 = framing 1 := rfl
+  have ht : Function.update initial.workTapes (copy 0) (tapeOfList answer) = done.workTapes := by
+    funext i
+    rw [hregister]
+    by_cases hi : i ∈ Set.range framing
+    · obtain ⟨j, rfl⟩ := hi
+      fin_cases j <;> simp [framing.injective.eq_iff,
+        initial, done, embed_workTapes_embed, Cfg.shift, wordsCfgAt]
+    · rw [Function.update_of_ne (fun he => hi ⟨1, he.symm⟩),
+        embed_workTapes_of_notMem_range _ _ _ _ hi, embed_workTapes_of_notMem_range _ _ _ _ hi]
+  have hc := updateFramedReplayRegister_runBranch tm query framing copy hshared
+    (layerQueryLayout_separate base capacity k h) hregister hsource rfl word answer
+    clock space hquery cells heads stack hblank hhead
+  obtain ⟨hclock, ⟨trace, ⟨out, hrun, hh, hs, hp, ho, hpos, hword⟩, hu⟩, hwork⟩ := hc
+  refine ⟨hclock, ⟨trace, ⟨out, hrun, hh, hs, hp, ho, hpos, hword.trans ht⟩, ?_⟩, hwork⟩
+  rintro indices ⟨target, hr, hf, hstack, hin, hout, hh', hw⟩
+  exact hu indices ⟨target, hr, hf, hstack, hin, hout, hh', hw.trans ht.symm⟩
 
 open MultiTapeTM in
 /-- The selected branch advances the cursor and records the weight straight from the final
