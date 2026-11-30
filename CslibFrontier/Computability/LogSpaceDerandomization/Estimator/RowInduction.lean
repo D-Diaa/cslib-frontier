@@ -198,4 +198,133 @@ theorem exists_taskTable_error {e g η₀ T R₀ L ζ scale η : ℝ} (hs : 0 < 
   · rfl
   · ring
 
+/-- A padding for the bins of a stage. -/
+theorem exists_pad : ∃ pad : ℕ, 2 * entryCap HP ≤ 16 ^ pad := by
+  obtain ⟨n, hn⟩ := pow_unbounded_of_one_lt (2 * entryCap HP) (by norm_num : (1 : ℝ) < 16)
+  exact ⟨n, hn.le⟩
+
+/-- A Lipschitz constant of the fourth roots of the multipliers. -/
+theorem exists_gamma_root : ∃ Lγ : ℝ, 0 ≤ Lγ ∧ ∀ a b : ℝ,
+    |HP.γ a ^ (4⁻¹ : ℝ) - HP.γ b ^ (4⁻¹ : ℝ)| ≤ Lγ * |a - b| := by
+  obtain ⟨⟨K, hK⟩, _⟩ := HP.cutoff_roots HP.γ (by simp)
+  exact ⟨K, K.coe_nonneg, fun a b => by simpa [Real.dist_eq] using hK.dist_le_mul a b⟩
+
+/-- A Lipschitz constant of the fourth root of the incoming cutoff. -/
+theorem exists_incoming_root : ∃ Li : ℝ, 0 ≤ Li ∧ ∀ a b : ℝ,
+    |HP.incomingCutoff a ^ (4⁻¹ : ℝ) - HP.incomingCutoff b ^ (4⁻¹ : ℝ)| ≤ Li * |a - b| := by
+  obtain ⟨K, hK⟩ := HP.incomingCutoff_root
+  exact ⟨K, K.coe_nonneg, fun a b => by simpa [Real.dist_eq] using hK.dist_le_mul a b⟩
+
+open Classical in
+/-- **The errors before the gate and of the auxiliary scores**, for all kinds, with one constant. -/
+theorem exists_all_errors : ∃ (pad : ℕ) (ζ η C : ℝ), 0 < ζ ∧ 2 * entryCap HP ≤ 16 ^ pad ∧ 0 ≤ C ∧
+    ∀ (P : ℕ) [Fact P.Prime] (B : HierarchyBase HP) (e₀ : ZMod P → ℝ) (Hz : Horizon P)
+      (p : EstimatorParams) (Cb : ℝ) (M : ℕ) (E : ℕ → Estimates P HP) (τ : RowTask P HP),
+      p.pad = pad → p.ζ = ζ → p.η = η → walkGap 3 ^ (2 * p.walk) ≤ ((2 * 256 : ℝ)⁻¹) ^ 4 →
+      1 ≤ Cb → 0 < M → τ.Ready p B Hz M →
+      (∀ m < M, Trusted p B e₀ Hz Cb m (E m)) → (∀ m, (E m).Shaped) → (E 0).row = 0 →
+      rootDistPow 4 P (rate τ.frame.u) (τ.frame.X (copyBase P HP))
+        (τ.frame.Y (copyBase P HP) τ.frame.a)
+        (trueRowTable τ.frame (copyBase P HP) HP.K p.ζ (taskFn p τ) (τ.matrix B) (secondTrue B τ))
+        (taskTable p B E M τ (taskFn p τ)) ≤ C * payUnit p Cb M τ ^ 4 ∧
+      rootDistPow 4 P (rate τ.frame.u) (τ.frame.X (copyBase P HP))
+        (τ.frame.Y (copyBase P HP) τ.frame.a)
+        (trueRowTable τ.frame (copyBase P HP) HP.K p.ζ (fun x _ q => polynomialAuxCutoff4 HP.θ x q)
+          (τ.matrix B) (secondTrue B τ))
+        (taskTable p B E M τ fun x _ q => polynomialAuxCutoff4 HP.θ x q) ≤
+          C * payUnit p Cb M τ ^ 4 := by
+  obtain ⟨pad, hd⟩ := exists_pad HP
+  have hθ := HP.θ_pos
+  have hη := HP.η_pos
+  have hcap0 : 0 < HP.toHierarchyParams.atomCap := cap_pos HP
+  set scale : ℝ := min (min HP.η (HP.θ / 100))
+    (min (HP.θ / 10000) (min (1 / 10000) (HP.toHierarchyParams.atomCap / 10000)))
+  have hs : 0 < scale := by positivity
+  have hs₁ : scale ≤ HP.η := (min_le_left _ _).trans (min_le_left _ _)
+  have hs₂ : scale ≤ HP.θ / 100 := (min_le_left _ _).trans (min_le_right _ _)
+  have hs₃ : scale ≤ HP.θ / 10000 := (min_le_right _ _).trans (min_le_left _ _)
+  have hs₄ : scale ≤ 1 / 10000 :=
+    (min_le_right _ _).trans ((min_le_right _ _).trans (min_le_left _ _))
+  have hs₅ : scale ≤ HP.toHierarchyParams.atomCap / 10000 :=
+    (min_le_right _ _).trans ((min_le_right _ _).trans (min_le_right _ _))
+  have hs₆ : scale ≤ max (entryCap HP) 16 / 10000 := hs₄.trans (by
+    have : (16 : ℝ) ≤ max (entryCap HP) 16 := le_max_right _ _
+    linarith)
+  set ζ : ℝ := scale / 2
+  have hζ : 0 < ζ := by positivity
+  have hζs : |ζ| ≤ scale / 2 := by rw [abs_of_pos hζ]
+  set η : ℝ := min scale (min 1 (2048 * HP.θ))
+  have hη0 : 0 < η := by positivity
+  have hηs : η ≤ scale := min_le_left _ _
+  have hη1 : η ≤ 1 := (min_le_right _ _).trans (min_le_left _ _)
+  have hηθ : η ≤ 4096 * (HP.θ / 2) := ((min_le_right _ _).trans (min_le_right _ _)).trans (by linarith)
+  obtain ⟨L₁, hL₁⟩ := exists_prep_rowFunction HP
+  obtain ⟨L₂, hL₂⟩ := exists_score_rowFunction HP
+  obtain ⟨L₃, hL₃⟩ := exists_rowFunction HP hζ
+  obtain ⟨L₄, hL₄, hL₅⟩ := exists_bin_rowFunction HP hζ pad
+  obtain ⟨L₆, hL₆⟩ := exists_aux_rowFunction HP
+  obtain ⟨C₁, hC₁, h₁⟩ := exists_taskTable_error HP (e := HP.θ / 2) (g := HP.η₂) (R₀ := 2)
+    (L := L₁) hs hs₁ hζs hs₃ hη0 hηs hη1 hηθ pad hd
+  obtain ⟨C₂, hC₂, h₂⟩ := exists_taskTable_error HP (e := HP.δ₀) (g := HP.η₂) (R₀ := 2)
+    (L := L₂) hs hs₁ hζs hs₃ hη0 hηs hη1 hηθ pad hd
+  obtain ⟨C₃, hC₃, h₃⟩ := exists_taskTable_error HP (e := HP.θ) (g := HP.η₂)
+    (R₀ := 2 * HP.Q HP.toHierarchyParams.atomCap ^ (4⁻¹ : ℝ)) (L := L₃) hs hs₁ hζs hs₅ hη0 hηs hη1
+    hηθ pad hd
+  obtain ⟨C₄, hC₄, h₄⟩ := exists_taskTable_error HP (e := 1 / 2) (g := HP.η₂)
+    (R₀ := 2 * (1 + max (entryCap HP) 16)) (L := L₄) hs hs₁ hζs hs₆ hη0 hηs hη1 hηθ pad hd
+  obtain ⟨C₅, hC₅, h₅⟩ := exists_taskTable_error HP (e := HP.θ / 8) (g := HP.θ / 50) (R₀ := 1)
+    (L := L₆) hs hs₂ hζs hs₃ hη0 hηs hη1 hηθ pad hd
+  refine ⟨pad, ζ, η, C₁ + C₂ + C₃ + C₄ + C₅, hζ, hd, by positivity, ?_⟩
+  intro P _ B e₀ Hz p Cb M E τ hpad hpζ hpη hwalk hCb hM hready hE hshape hE0
+  have hu4 : 0 ≤ payUnit p Cb M τ ^ 4 := by positivity
+  have hle {C : ℝ} {x : ℝ} (hx : x ≤ C * payUnit p Cb M τ ^ 4)
+      (hC : C ≤ C₁ + C₂ + C₃ + C₄ + C₅) :
+      x ≤ (C₁ + C₂ + C₃ + C₄ + C₅) * payUnit p Cb M τ ^ 4 :=
+    hx.trans (mul_le_mul_of_nonneg_right hC hu4)
+  refine ⟨?_, hle (h₅ hL₆ P B e₀ Hz p Cb M E τ hpad hpζ hpη hwalk hCb hM hready hE hshape hE0)
+    (by linarith)⟩
+  have hprep : taskFn p τ = (fun x _ q => polynomialPrepCutoff4 HP.θ x * HP.ρ q) →
+      rootDistPow 4 P (rate τ.frame.u) (τ.frame.X (copyBase P HP))
+        (τ.frame.Y (copyBase P HP) τ.frame.a)
+        (trueRowTable τ.frame (copyBase P HP) HP.K p.ζ (taskFn p τ) (τ.matrix B) (secondTrue B τ))
+        (taskTable p B E M τ (taskFn p τ)) ≤
+          (C₁ + C₂ + C₃ + C₄ + C₅) * payUnit p Cb M τ ^ 4 := fun heq => by
+    rw [heq]
+    exact hle (h₁ hL₁ P B e₀ Hz p Cb M E τ hpad hpζ hpη hwalk hCb hM hready hE hshape hE0)
+      (by linarith)
+  rcases hk : τ.kind with _ | j | i | i | i <;> rcases hb : τ.prep with _ | _
+  · have heq : taskFn p τ = entryOutput HP (binFn HP τ.frame.a fun _ => 1) ζ := by
+      simp only [taskFn, hk, hb, RowTask.entryFn, hpζ]
+    rw [heq]
+    exact hle (h₄ (hL₅ τ.frame.a) P B e₀ Hz p Cb M E τ hpad hpζ hpη hwalk hCb hM hready hE hshape
+      hE0) (by linarith)
+  · exact hprep (by simp only [taskFn, hk, hb])
+  · have heq : taskFn p τ = entryOutput HP (binFn HP τ.frame.a (copyRoute HP τ.stage j)) ζ := by
+      simp only [taskFn, hk, hb, RowTask.entryFn, hpζ]
+    rw [heq]
+    have hl : τ.stage ≤ τ.frame.a + pad := by
+      have := hready.pad (by rw [hk]; rfl)
+      rwa [hpad] at this
+    exact hle (h₄ (hL₄ τ.stage τ.frame.a j hl) P B e₀ Hz p Cb M E τ hpad hpζ hpη hwalk hCb hM
+      hready hE hshape hE0) (by linarith)
+  · exact hprep (by simp only [taskFn, hk, hb])
+  · have heq : taskFn p τ = entryOutput HP HP.toHierarchyParams.atomCutoff ζ := by
+      simp only [taskFn, hk, hb, RowTask.entryFn, hpζ]
+    rw [heq]
+    exact hle (h₃ hL₃ P B e₀ Hz p Cb M E τ hpad hpζ hpη hwalk hCb hM hready hE hshape hE0)
+      (by linarith)
+  · exact hprep (by simp only [taskFn, hk, hb])
+  · have heq : taskFn p τ = entryOutput HP HP.toHierarchyParams.atomCutoff ζ := by
+      simp only [taskFn, hk, hb, RowTask.entryFn, hpζ]
+    rw [heq]
+    exact hle (h₃ hL₃ P B e₀ Hz p Cb M E τ hpad hpζ hpη hwalk hCb hM hready hE hshape hE0)
+      (by linarith)
+  · exact hprep (by simp only [taskFn, hk, hb])
+  all_goals
+    have heq : taskFn p τ = fun x _ q => HP.ϕ x * HP.ρ q := by
+      simp only [taskFn, hk, hb]
+    rw [heq]
+    exact hle (h₂ hL₂ P B e₀ Hz p Cb M E τ hpad hpζ hpη hwalk hCb hM hready hE hshape hE0)
+      (by linarith)
+
 end Matrix.HierarchyParams.H4RankEnvironment
