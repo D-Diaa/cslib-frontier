@@ -8,6 +8,7 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Ge
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Neighborhood
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Points
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Star
+import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalSectors
 import CslibFrontier.Computability.Complexity.Problems.Graph.ClosedPassages.Loop
 import Mathlib.Tactic.FinCases
 
@@ -147,6 +148,16 @@ private theorem loop_embedding : loopDrawing.IsEmbedding where
 
 example : loopDrawing.IsEmbedding := loop_embedding
 
+-- The triangle's first backward ray points west. Its right-hand sector crosses
+-- the principal argument cut before reaching the next segment.
+example : ∃ face : Set ℂ, loopDrawing.IsSegmentSideComponent ⟨0, 0⟩ (-1) face ∧
+    loopDrawing.IsSegmentSideComponent ⟨0, 1⟩ (-1) face :=
+  loop_embedding.exists_component_at_bend 0 0 1 (by decide) false
+
+example : ∃ face : Set ℂ, ∀ i : Fin (loopDrawing.route 0).segments,
+    loopDrawing.IsSegmentSideComponent ⟨0, i⟩ 1 face :=
+  loop_embedding.exists_component_along_route_side 0 true
+
 private def loopRotation : RotationSystem loopGraph where
   rotate := Dart.reversal loopGraph
   sameCycle_iff := by decide
@@ -164,13 +175,28 @@ example : loopDrawing.Realizes loopRotation where
     · exact False.elim (hac h)
 
 -- A bridge's one incident germ at each endpoint realizes its singleton rotations.
-example : (PolygonalDrawing.star 1).Realizes (starRotation 1) where
+private theorem bridge_realizes : (PolygonalDrawing.star 1).Realizes (starRotation 1) where
   nonzero := (PolygonalDrawing.star_isEmbedding 1).germ_ne_zero
   directions_injective := (PolygonalDrawing.star_isEmbedding 1).directions_injective
   clockwise := by
     intro a b _ hv _ hab _ _
     have h : ∀ a b : Dart (starGraph 1), a.vertex = b.vertex → a = b := by decide
     exact False.elim (hab (h a b hv))
+
+-- Walking around a bridge follows both directions along the same component.
+example : ∃ face : Set ℂ, ∀ d : (starGraph 1).Dart,
+    (PolygonalDrawing.star 1).IsSegmentSideComponent ⟨d.1, 0⟩
+      (if d.2 then 1 else -1) face := by
+  obtain ⟨comp, hside, hnext⟩ := (PolygonalDrawing.star_isEmbedding 1).exists_dart_components
+    bridge_realizes (starGraph_endpoints_declared 1)
+  let start : (starGraph 1).Dart := (⟨0, by decide⟩, false)
+  refine ⟨comp start, fun d => ?_⟩
+  have h : d = start ∨ d = (starRotation 1).faceNext start :=
+    (by decide : ∀ a : (starGraph 1).Dart, a = start ∨ a = (starRotation 1).faceNext start) d
+  rcases h with rfl | rfl
+  · exact hside _ _
+  · rw [← hnext start]
+    exact hside _ _
 
 private def bowed (upper : Bool) : Route where
   bends := 1

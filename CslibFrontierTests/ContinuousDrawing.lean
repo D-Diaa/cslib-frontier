@@ -7,11 +7,16 @@ Authors: Erik Demaine, OpenAI
 -- upstream: candidate
 
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.AccessSectors
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.ComplementTransport
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.FromPolygonal
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.Polygonal
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.RadialHomotopy
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorSamples
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorTransport
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.VertexSectors
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.VertexStars
+import CslibFrontier.Foundations.Geometry.Polygonal.CircleGaps
 import CslibFrontier.Foundations.Topology.RelativeComponents
 import CslibFrontier.Foundations.Geometry.Polygonal.Segment
 import CslibFrontier.Foundations.Geometry.Polygonal.SimpleReplacement
@@ -73,6 +78,123 @@ private theorem drawing_embedding : drawing.IsEmbedding where
     all_goals
       norm_num at hre
       linarith [ha.1, ha.2, hb.1, hb.2]
+
+-- A vertical access path from the left leaf determines a unique sector and a joined radial ray.
+example :
+    let a : twoEdges.Dart := (⟨0, by decide⟩, false)
+    ∃ (cuts : drawing.DiskCuts) (r : Graph.RotationSystem twoEdges) (z : ℂ),
+      z ∈ Metric.sphere (drawing.vertex a.vertex) (cuts.radius a.vertex) ∧
+      JoinedIn cuts.supportᶜ ((↑(cuts.radius 0 + 1) : ℂ) * Complex.I) z ∧
+      ∃! d : twoEdges.Dart, d.vertex = a.vertex ∧
+        cuts.InVertexSector r d ((z - drawing.vertex a.vertex).arg : Real.Angle) := by
+  let a : twoEdges.Dart := (⟨0, by decide⟩, false)
+  have ha : a.vertex = 0 := by decide
+  have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
+  let K (v : ℕ) : Set ℂ := if v = 0 then ∅ else {z | z.re = 0}
+  have hK (v : ℕ) : IsClosed (K v) := by
+    by_cases hv : v = 0
+    · simp [K, hv]
+    · simpa only [K, ite_eq_right hv] using isClosed_eq Complex.continuous_re continuous_const
+  have hKavoid (v : ℕ) : drawing.vertex v ∉ K v := by
+    by_cases hv : v = 0 <;> simp [K, hv, drawing]
+  obtain ⟨cuts, _, hdisj⟩ := drawing_embedding.exists_diskCuts_within hdecl (fun _ => 1 / 3)
+    (fun _ => ⟨by norm_num, le_rfl⟩) K hK (fun v _ => hKavoid v)
+  obtain ⟨r, _, hclock⟩ := cuts.exists_rotation drawing_embedding hdecl
+  let R := cuts.radius 0 + 1
+  let x : ℂ := (↑R : ℂ) * Complex.I
+  have hbase : drawing.vertex a.vertex = 0 := by simp [ha, drawing]
+  let p : Path (drawing.vertex a.vertex) x :=
+    Path.ofLine (f := fun t : ℝ => (↑t : ℂ) * x) (by fun_prop)
+      (by simp [hbase]) (by simp)
+  have hpos : 0 < R := by dsimp only [R]; linarith [cuts.radius_pos 0 (by decide)]
+  have hRe (t : unitInterval) : (p t).re = 0 := by
+    change ((↑(t : ℝ) : ℂ) * x).re = 0
+    simp [x, Complex.mul_re]
+  have hIm (t : unitInterval) : (p t).im = (t : ℝ) * R := by
+    change ((↑(t : ℝ) : ℂ) * x).im = _
+    simp [x, Complex.mul_im]
+  have hp (t : unitInterval) (ht : t ≠ 0) : p t ∉ drawing.support := by
+    have htime : 0 < (t : ℝ) := t.property.1.lt_of_ne (fun he => ht (Subtype.ext he.symm))
+    have hne : (p t).im ≠ 0 := by rw [hIm]; exact (mul_pos htime hpos).ne'
+    rintro (⟨v, _, he⟩ | hm)
+    · exact hne (by rw [← he]; simp [drawing])
+    · obtain ⟨e, s, hs, he⟩ := mem_iUnion.mp hm
+      exact hne (by rw [← he, extend_drawing e hs, Complex.ofReal_im])
+  have hfar : cuts.radius a.vertex < dist x (drawing.vertex a.vertex) := by
+    have hx : ‖x‖ = R := by
+      dsimp only [x]
+      rw [norm_mul, Complex.norm_real, Real.norm_of_nonneg hpos.le, Complex.norm_I, mul_one]
+    rw [hbase, dist_zero_right, ha, hx]
+    exact lt_add_of_pos_right _ zero_lt_one
+  have hclear (v : ℕ) (hv : v ∈ twoEdges.vertices) (hne : v ≠ a.vertex) :
+      Disjoint (range p) (Metric.closedBall (drawing.vertex v) (cuts.radius v)) := by
+    apply Set.disjoint_left.mpr
+    rintro _ ⟨t, rfl⟩ hball
+    have hv0 : v ≠ 0 := ha ▸ hne
+    have hm : p t ∈ K v := by simpa only [K, ite_eq_right hv0, mem_ofPred_eq] using hRe t
+    exact Set.disjoint_left.mp (hdisj v hv) hball hm
+  obtain ⟨t, ht, _, hray, hsector⟩ :=
+    cuts.exists_access_vertexSector drawing_embedding hdecl hclock a p hp hfar hclear
+  have hjoin := hray 1 ⟨zero_lt_one, le_rfl⟩
+  rw [AffineMap.lineMap_apply_one] at hjoin
+  exact ⟨cuts, r, p t, ht, hjoin, hsector⟩
+
+-- The two sides of a leaf's tail join the same representative after the walk reverses.
+example :
+    let b : twoEdges.Dart := (⟨0, by decide⟩, false)
+    ∃ (cuts : drawing.DiskCuts) (r : Graph.RotationSystem twoEdges) (θ : Real.Angle),
+      r.faceNext b.reverse = b ∧ cuts.InVertexSector r b θ ∧
+      (∃! d : twoEdges.Dart, d.vertex = b.vertex ∧ cuts.InVertexSector r d θ) ∧
+      ∃ w ∈ Metric.ball (drawing.vertex b.vertex) (cuts.radius b.vertex) \ cuts.support,
+        JoinedIn cuts.supportᶜ
+          (circlePoint (drawing.vertex b.vertex) (cuts.radius b.vertex / 2) θ.toReal) w ∧
+        let v := drawing.vertex b.vertex
+        let u := cuts.innerContact b - v
+        ∃ ε > 0, ∀ y ∈ Metric.ball (AffineMap.lineMap v (cuts.innerContact b) (1 / 2 : ℝ)) ε,
+          ((y - v) / u).im ≠ 0 → JoinedIn cuts.supportᶜ y w := by
+  let b : twoEdges.Dart := (⟨0, by decide⟩, false)
+  have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
+  obtain ⟨cuts⟩ := drawing_embedding.exists_diskCuts hdecl
+  obtain ⟨r, _, hclock⟩ := cuts.exists_rotation drawing_embedding hdecl
+  let θ := cuts.direction b + (Real.pi : Real.Angle)
+  have hθ : θ ≠ cuts.direction b := fun he =>
+    Real.Angle.pi_ne_zero (add_left_cancel (he.trans (add_zero _).symm))
+  have hleaf : ∀ c : twoEdges.Dart, c.vertex = b.vertex → c = b := by decide
+  have hvertex : b.reverse.reverse.vertex = b.vertex := by rw [Graph.Dart.reverse_reverse]
+  have hturn := (cuts.faceNext_eq_and_inVertexSector_iff hclock (θ := θ) hvertex).mpr (by
+    rw [Graph.Dart.reverse_reverse, ite_eq_left rfl]
+    exact ⟨hleaf, hθ⟩)
+  have hv : b.vertex ∈ twoEdges.vertices := by decide
+  have hr := cuts.radius_pos _ hv
+  obtain ⟨w, hw, _, hjoin⟩ :=
+    cuts.exists_vertex_sector_sample drawing_embedding hdecl hclock b hr le_rfl
+  let x := circlePoint (drawing.vertex b.vertex) (cuts.radius b.vertex / 2) θ.toReal
+  have hhalf : 0 < cuts.radius b.vertex / 2 := half_pos hr
+  have hx : dist x (drawing.vertex b.vertex) ∈ Ioo 0 (cuts.radius b.vertex) := by
+    rw [Metric.mem_sphere.mp (circlePoint_mem_sphere _ hhalf.le _)]
+    exact ⟨hhalf, half_lt_self hr⟩
+  have hxSector : cuts.InVertexSector r b ((x - drawing.vertex b.vertex).arg : Real.Angle) := by
+    rw [arg_circlePoint_sub _ hhalf, Real.Angle.coe_toReal]
+    exact hturn.2
+  exact ⟨cuts, r, θ, hturn.1, hturn.2,
+    cuts.existsUnique_vertexSector drawing_embedding hclock b (fun c hc => by
+      simpa only [hleaf c hc] using hθ), w, hw, hjoin x hx hxSector, by
+      intro v u
+      have hf : r.rotate b = b := hleaf _ (r.vertex_rotate b)
+      have hmid : (1 / 2 : ℝ) ∈ Ioo 0 1 := by norm_num
+      obtain ⟨εL, hεL, hleft⟩ :=
+        cuts.exists_near_protected_tail_inVertexSector drawing_embedding hdecl r b false hmid
+      obtain ⟨εR, hεR, hright⟩ :=
+        cuts.exists_near_protected_tail_inVertexSector drawing_embedding hdecl r b true hmid
+      simp only [Bool.false_eq_true, ↓reduceIte, hf, mul_one] at hleft
+      simp only [↓reduceIte, mul_neg_one] at hright
+      refine ⟨min εL εR, lt_min hεL hεR, fun y hy hne => ?_⟩
+      rcases lt_or_gt_of_ne hne with hneg | hpos
+      · obtain ⟨hρ, hs⟩ := hright y (Metric.ball_subset_ball (min_le_right _ _) hy)
+          (neg_pos.mpr hneg)
+        exact hjoin y ⟨hρ.1, hρ.2.trans (by linarith)⟩ hs
+      · obtain ⟨hρ, hs⟩ := hleft y (Metric.ball_subset_ball (min_le_left _ _) hy) hpos
+        exact hjoin y ⟨hρ.1, hρ.2.trans (by linarith)⟩ hs⟩
 
 -- Adjacent edges take different time windows and every disk avoids its prescribed point.
 example :
@@ -481,3 +603,21 @@ example : ∃ P : oneLoop.PolygonalDrawing, P.IsEmbedding ∧ P.toContinuousDraw
     fin_cases e
     decide
   exact (P.endpoint_eq e false).trans ((congrArg P.vertex h).trans (P.endpoint_eq e true).symm)
+
+-- The same replacement transports the two loop samples to their boundary sides.
+example : ∃ (cuts : loopDrawing.DiskCuts) (P : oneLoop.PolygonalDrawing)
+    (r : oneLoop.RotationSystem) (sample : oneLoop.Dart → ℂ),
+    P.IsEmbedding ∧ P.Realizes r ∧
+    (∀ d e, JoinedIn cuts.supportᶜ (sample d) (sample e) ↔
+      JoinedIn P.supportᶜ (sample d) (sample e)) ∧
+    ∀ d,
+      let face := connectedComponentIn P.supportᶜ (sample d)
+      P.IsSegmentSideComponent (P.segmentEnd (r.rotate d)).1
+        (if (r.rotate d).2 then -1 else 1) face ∧
+      P.IsSegmentSideComponent (P.segmentEnd d).1 (if d.2 then 1 else -1) face := by
+  have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
+  obtain ⟨cuts⟩ := loopDrawing_embedding.exists_diskCuts hdecl
+  obtain ⟨r, _, hclock⟩ := cuts.exists_rotation loopDrawing_embedding hdecl
+  obtain ⟨P, sample, hP, _, hrealizes, _, _, hj, hsides⟩ :=
+    cuts.exists_polygonal_embedding_with_sector_samples loopDrawing_embedding hdecl hclock
+  exact ⟨cuts, P, r, sample, hP, hrealizes, hj, hsides⟩
