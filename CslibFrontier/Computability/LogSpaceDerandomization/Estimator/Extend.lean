@@ -266,12 +266,6 @@ theorem correctionIter_extendZero (i : ℕ) : P.correctionIter X Y f (extendZero
     (fun a t => by rw [pilot_extendZero P X Y f C hK]) C i
 
 open Classical in
-theorem correctionInput_extendZero (i : ℕ) : P.correctionInput X Y f (extendZero e C) i =
-    extendZero e (P.correctionInput (fun s a => X s (e a)) (fun t a => Y t (e a)) f C i) := by
-  rw [correctionInput, correctionIter_extendZero P X Y f C hK, ← extendZero_mul, ← extendZero_add]
-  rfl
-
-open Classical in
 theorem correction_extendZero : P.correction X Y f (extendZero e C) =
     extendZero e (P.correction (fun s a => X s (e a)) (fun t a => Y t (e a)) f C) := by
   rw [← correctionIter_last, ← correctionIter_last, correctionIter_extendZero P X Y f C hK]

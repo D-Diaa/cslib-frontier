@@ -22,6 +22,11 @@ estimate of the reward of a late stage, at the primary copy of a vertex, is clos
 ## Main results
 
 * `exists_start_estimate`: the estimates at a vertex.
+
+## References
+
+* [OpenAI, *Exact Derandomization of Logarithmic Space: L = RL = BPL*][OpenAI2026LogSpace],
+  Sections 7–8 (preprint, not peer reviewed).
 -/
 
 public section

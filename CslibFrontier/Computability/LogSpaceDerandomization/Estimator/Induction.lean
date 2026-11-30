@@ -21,6 +21,12 @@ fixed before the matrix, the field and the budget.
 ## Main results
 
 * `exists_trusted`: the invariant holds at every budget.
+
+## References
+
+* [OpenAI, *Exact Derandomization of Logarithmic Space: L = RL = BPL*][OpenAI2026LogSpace],
+  Sections 7–8 (preprint, not peer reviewed). The ranks and the treatment of closed tasks follow the
+  formalization that accompanies the preprint; the tables, the induction and the proofs do not.
 -/
 
 public section

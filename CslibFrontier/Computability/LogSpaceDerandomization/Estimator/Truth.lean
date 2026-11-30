@@ -25,8 +25,13 @@ function of the entries.
 ## Main results
 
 * `conditionalTableMean_terminal`: the mean of a function of the terminal frame.
-* `mainTruth_eq`: the true table by a row function.
+* `prepTruth_eq`: the true preparation by a row function.
 * `lineScale_mul_mean_mainTruth`: the true account of a dense line.
+
+## References
+
+* [OpenAI, *Exact Derandomization of Logarithmic Space: L = RL = BPL*][OpenAI2026LogSpace],
+  Section 7 (preprint, not peer reviewed). The true tables here are those of dense tasks.
 -/
 
 public section
@@ -121,9 +126,6 @@ open Classical in
 /-- The denominators are clipped to `[1 / 2, 1]`. -/
 @[expose] noncomputable def clipHalf (v : ℝ) : ℝ := max (1 / 2) (min 1 v)
 
-/-- The row function of a main task. -/
-@[expose] noncomputable def mainFn (φ ρ : ℝ → ℝ) (ζ x v r : ℝ) : ℝ := φ x * ρ r / clipHalf (v / ζ)
-
 /-- The row function of a preparation. -/
 @[expose] noncomputable def prepFn (h ρ : ℝ → ℝ) (x _v r : ℝ) : ℝ := h x * ρ r
 
@@ -142,16 +144,6 @@ theorem firstRank_target (F : RowFrame P J) (D : ZMod P) (K : ℕ)
   unfold firstRank rankOf
   rw [max_eq_right kthLargest_nonneg]
   rfl
-
-open Classical in
-/-- The true table of a main task is that of its row function, on the usage mask. -/
-theorem mainTruth_eq (F : RowFrame P J) (D : ZMod P) (K : ℕ) (φ h ρ : ℝ → ℝ) {ζ : ℝ} (hζ : ζ ≠ 0)
-    (G : Matrix (ZMod P) (ZMod P) ℝ) {σ : Environment P J} (x : ZMod P) {y : ZMod P}
-    (hy : F.Y D F.t σ y) : mainTruth F D K φ h ρ G σ x y = trueRowTable F D K ζ (mainFn φ ρ ζ) G
-      (conditionalTableMean (F.X D) (F.Y D F.t) (prepTruth F D K h ρ G)) σ x y := by
-  have hr := firstRank_target F D K G
-    (conditionalTableMean (F.X D) (F.Y D F.t) (prepTruth F D K h ρ G)) ζ σ x
-  simp only [mainTruth, trueRowTable, hr, mainFn, ite_eq_left hy, mul_div_cancel_left₀ _ hζ]
 
 /-- The true preparation is that of its row function. -/
 theorem prepTruth_eq (F : RowFrame P J) (D : ZMod P) (K : ℕ) (h ρ : ℝ → ℝ) (ζ : ℝ)
