@@ -1836,7 +1836,6 @@ public import CslibFrontier.DataStructure.OrderedSet.Spec
 public import CslibFrontier.Foundations.Data.MvPolynomial.DisjointVars
 public import CslibFrontier.Foundations.Combinatorics.CoveringTower.Load
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.OutputToTape
-public import CslibFrontier.Computability.LogSpaceDerandomization.NormalizedAtomRows.BoundedLoss
 public import CslibFrontier.Computability.Communication.Lifting.SafeParities
 public import CslibFrontier.Crypto.Primitives.SLHDSA.Parameters
 public import CslibFrontier.Crypto.Computational.Factoring.LinearRelation
@@ -8363,6 +8362,7 @@ public import CslibFrontier.Foundations.Data.Nat.PowClog
 public import CslibFrontier.Algorithms.Lean.SuffixArray.Kasai
 public import CslibFrontier.Computability.QueryComplexity.SensitivitySeparation.Internal.SeparationArithmetic
 public import CslibFrontier.Computability.WangTile.SeededUndecidable
+public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.RowFunction
 public import CslibFrontier.Logics.Propositional.PseudoBoolean.Graph.Dimacs
 public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.BoundaryRotation
 public import CslibFrontier.Computability.Circuit.Boolean.Iteration.Active
