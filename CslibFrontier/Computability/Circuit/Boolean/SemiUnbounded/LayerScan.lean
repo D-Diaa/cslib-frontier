@@ -1138,39 +1138,49 @@ private theorem nextLayerRemaining_step [LawfulMonad m] [DecidableRel D.orChild]
         runLayerAction, Fin.foldlMFrom_of_le _ _ (Nat.le_of_not_gt hp)]
 
 
-private def NextLayerPhase.rank : NextLayerPhase (Fin N) → ℕ
+/-- Bound the remaining controller steps using the parent cursor and the scan phase. -/
+@[expose] def NextLayerState.rank {Index : Type} (state : NextLayerState Index) (N : ℕ) : ℕ :=
+  (N - state.parent) * (N + 3) + match state.phase with
   | .inspect => N + 2
   | .andRight .. => 1
   | .orChildren cursor _ _ => N - cursor + 1
 
-private theorem NextLayerPhase.rank_le (phase : NextLayerPhase (Fin N)) : phase.rank ≤ N + 2 := by
-  cases phase with
-  | inspect => exact le_rfl
-  | andRight => exact Nat.le_succ_of_le (Nat.succ_pos _)
-  | orChildren cursor => exact (Nat.succ_le_succ (Nat.sub_le N cursor)).trans (Nat.le_succ _)
+theorem NextLayerState.rank_pos {Index : Type} (state : NextLayerState Index) (N : ℕ) :
+    0 < state.rank N := by
+  obtain ⟨_, _, phase⟩ := state
+  cases phase <;> simp only [NextLayerState.rank] <;> omega
 
-private def NextLayerState.rank (state : NextLayerState (Fin N)) : ℕ :=
-  (N - state.parent) * (N + 3) + state.phase.rank
+theorem NextLayerState.rank_le {Index : Type} (state : NextLayerState Index) (N : ℕ) :
+    state.rank N ≤ N * (N + 3) + (N + 2) := by
+  obtain ⟨parent, _, phase⟩ := state
+  have h := Nat.mul_le_mul_right (N + 3) (Nat.sub_le N parent)
+  cases phase <;> simp only [rank] <;> omega
+
+@[simp] theorem NextLayerState.rank_mapIndex {I J : Type} (f : I → J)
+    (state : NextLayerState I) (N : ℕ) : (state.mapIndex f).rank N = state.rank N := by
+  obtain ⟨_, _, phase⟩ := state
+  cases phase <;> rfl
 
 private theorem NextLayerState.finishGate_rank_lt (state : NextLayerState (Fin N))
     (hp : state.parent < N) (contribution : Option (Option ℕ)) :
-    (state.finishGate contribution).rank < state.rank := by
+    (state.finishGate contribution).rank N < state.rank N := by
   have hm : (N - (state.parent + 1)) + 1 = N - state.parent := by omega
   have he : (N - state.parent) * (N + 3) =
       (N - (state.parent + 1)) * (N + 3) + (N + 3) := by
     rw [← Nat.succ_mul, Nat.succ_eq_add_one, hm]
-  change (N - (state.parent + 1)) * (N + 3) + (N + 2) <
-    (N - state.parent) * (N + 3) + state.phase.rank
+  simp only [rank, finishGate]
   rw [he]
   omega
 
-private def NextLayerAction.Decreases (state : NextLayerState (Fin N)) :
+/-- A command either terminates or strictly decreases the controller rank under every reply. -/
+@[expose] def NextLayerAction.Decreases (state : NextLayerState (Fin N)) :
     NextLayerAction (Fin N) → Prop
-  | .advance next => next.rank < state.rank
-  | .query _ resume => ∀ answer, (state.continueQuery resume answer).rank < state.rank
+  | .advance next => next.rank N < state.rank N
+  | .query _ resume => ∀ answer, (state.continueQuery resume answer).rank N < state.rank N
   | .done _ => True
 
-private theorem nextLayerAction_decreases [DecidableRel D.orChild]
+/-- Every indexed controller action decreases its remaining-step rank or terminates. -/
+theorem nextLayerAction_decreases [DecidableRel D.orChild]
     (level : ℕ) (w : Fin N → ℕ) (state : NextLayerState (Fin N)) :
     (nextLayerAction D level w state).Decreases state := by
   obtain ⟨parent, tally, phase⟩ := state
@@ -1210,8 +1220,7 @@ private theorem nextLayerAction_decreases [DecidableRel D.orChild]
                 exact Nat.add_lt_add_left (by omega : 1 < N + 2) _
           | or =>
             simp [nextLayerAction, NextLayerState.selectAction, NextLayerState.selectActive,
-              hp, hl, hk, g, NextLayerAction.Decreases, NextLayerState.rank,
-              NextLayerPhase.rank]
+              hp, hl, hk, g, NextLayerAction.Decreases, NextLayerState.rank]
         · simpa [nextLayerAction, NextLayerState.selectAction, NextLayerState.selectActive, hp,
           hl, g, NextLayerAction.Decreases] using
             (NextLayerState.finishGate_rank_lt (N := N)
@@ -1231,8 +1240,7 @@ private theorem nextLayerAction_decreases [DecidableRel D.orChild]
             intro answer
             exact Nat.add_lt_add_left hlt _
           · simpa [nextLayerAction, NextLayerState.selectAction, NextLayerState.selectActive,
-              hp, hc, he, g, NextLayerAction.Decreases, NextLayerState.rank,
-              NextLayerPhase.rank] using
+              hp, hc, he, g, NextLayerAction.Decreases, NextLayerState.rank] using
               Nat.add_lt_add_left hlt ((N - parent) * (N + 3))
         · simpa [nextLayerAction, NextLayerState.selectAction, NextLayerState.selectActive, hp,
           hc, NextLayerAction.Decreases] using
@@ -1252,7 +1260,7 @@ private theorem nextLayerAction_decreases [DecidableRel D.orChild]
 
 private theorem runNextLayerFrom_eq_remaining [LawfulMonad m] [DecidableRel D.orChild]
     (level : ℕ) (w : Fin N → ℕ) (call : Fin N → m (Option ℕ))
-    (fuel : ℕ) (state : NextLayerState (Fin N)) (hFuel : state.rank < fuel) :
+    (fuel : ℕ) (state : NextLayerState (Fin N)) (hFuel : state.rank N < fuel) :
     runNextLayerFrom D level w call fuel state = nextLayerRemaining D level w call state := by
   induction fuel generalizing state with
   | zero => exact (Nat.not_lt_zero _ hFuel).elim

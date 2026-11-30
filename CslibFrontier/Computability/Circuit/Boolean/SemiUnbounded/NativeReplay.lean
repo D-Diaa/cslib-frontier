@@ -13415,6 +13415,49 @@ private theorem exists_compiledLayerCommandQuery {A : Type} (encA : A ↪ List B
   rw [Nat.mul_assoc]
   exact Nat.mul_le_mul_left c hwidth
 
+/-- The next state after the selected handler returns. Completion and failed sweeps
+leave the state register blank. -/
+private def LayerControllerCommand.nextState (command : LayerControllerCommand)
+    (reply : Option (Option ℕ)) : Option (NextLayerState ℕ) :=
+  match command with
+  | .advance next => some next
+  | .child c => applyLayerReply (c.resume, reply)
+  | .done _ => none
+
+/-- Every resumed command has a bounded-index state with smaller rank. The bound uses the
+same rank as the indexed controller, so changing an identifier's encoding has no cost. -/
+private theorem LayerSweepRequest.command_nextState_rank_lt (r : LayerSweepRequest)
+    (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild] (hN : 0 < N)
+    (seed : Fin (Cslib.Code.JustesenFamily.codeLength N 0) → Bool) (hs : r.seed = List.ofFn seed)
+    (state : NextLayerState (Fin N)) (command : LayerControllerCommand)
+    (hc : r.command C hN (some (state.mapIndex Fin.val)) = some command)
+    (reply : Option (Option ℕ)) :
+    match command.nextState reply with
+    | none => True
+    | some next =>
+      ∃ indexed : NextLayerState (Fin N),
+        next = indexed.mapIndex Fin.val ∧ indexed.rank N < state.rank N := by
+  rw [r.command_of_indexed C hN seed hs state, Option.some.injEq] at hc
+  subst command
+  have hd := C.nextLayerAction_decreases r.level (C.generatedGateWeight seed) state
+  cases ha : C.nextLayerAction r.level (C.generatedGateWeight seed) state with
+  | advance next =>
+    rw [ha] at hd
+    exact ⟨next, rfl, hd⟩
+  | query child resume =>
+    rw [ha] at hd
+    cases reply with
+    | none => trivial
+    | some reply =>
+      change match applyLayerReply (⟨state.parent, state.tally, resume.mapIndex Fin.val⟩,
+          some reply) with
+        | none => True
+        | some next => ∃ indexed : NextLayerState (Fin N),
+            next = indexed.mapIndex Fin.val ∧ indexed.rank N < state.rank N
+      rw [applyLayerReply_of_indexed state resume reply]
+      exact ⟨state.continueQuery resume reply, rfl, hd reply⟩
+  | done _ => trivial
+
 /-- Interpret the bounded command loop, keeping a separate outcome for every completed run.
 A child reply without an outer success tag ends that branch before the next command. -/
 private def LayerSweepRequest.runPreparedFrom (r : LayerSweepRequest)
@@ -13426,9 +13469,10 @@ private def LayerSweepRequest.runPreparedFrom (r : LayerSweepRequest)
   | fuel + 1, state =>
     match r.command C hN state with
     | none => []
-    | some (.advance next) => r.runPreparedFrom C hN call fuel (some next)
+    | some (.advance next) =>
+      r.runPreparedFrom C hN call fuel ((LayerControllerCommand.advance next).nextState none)
     | some (.child c) => (call c.request).flatMap fun reply =>
-      r.runPreparedFrom C hN call fuel (applyLayerReply (c.resume, reply))
+      r.runPreparedFrom C hN call fuel ((LayerControllerCommand.child c).nextState reply)
     | some (.done tally) => [tally]
 
 private theorem LayerSweepRequest.runPreparedFrom_none (r : LayerSweepRequest)
@@ -14569,23 +14613,19 @@ private theorem LayerIteration.bounds
       (fun c h ht indices out hr hh => (hnext c h ht indices out hr hh).1) cfg hin hrun
 
 open MultiTapeTM in
-/-- Interpret the cursor tape for the trace specification. The machine's buffered guard
-and tally queries operate on the encoded word. -/
-private noncomputable def layerRegistersOnTape (tape : ℤ → Option Bool) :
-    Option LayerScanRegisters := by
+/-- Read an encoded value for trace specifications. Native decisions use tape operations. -/
+private noncomputable def encodedValueOnTape {A : Type} (enc : A ↪ List Bool)
+    (tape : ℤ → Option Bool) : Option A := by
   classical
-  exact if h : ∃ r, tape = tapeOfList (encLayerScanRegisters r) then
-    some (Classical.choose h)
-  else none
+  exact if h : ∃ a, tape = tapeOfList (enc a) then some (Classical.choose h) else none
 
 open MultiTapeTM in
-private theorem layerRegistersOnTape_eq (r : LayerScanRegisters) :
-    layerRegistersOnTape (tapeOfList (encLayerScanRegisters r)) = some r := by
-  let tape := tapeOfList (encLayerScanRegisters r)
-  have he : ∃ registers, tape = tapeOfList (encLayerScanRegisters registers) := ⟨r, rfl⟩
-  unfold layerRegistersOnTape
+private theorem encodedValueOnTape_eq {A : Type} (enc : A ↪ List Bool) (a : A) :
+    encodedValueOnTape enc (tapeOfList (enc a)) = some a := by
+  have he : ∃ b, tapeOfList (enc a) = tapeOfList (enc b) := ⟨a, rfl⟩
+  unfold encodedValueOnTape
   rw [dite_eq_left he, Option.some.injEq]
-  exact encLayerScanRegisters.injective (tapeOfList_injective (Classical.choose_spec he).symm)
+  exact enc.injective (tapeOfList_injective (Classical.choose_spec he).symm)
 
 open MultiTapeTM in
 /-- The actual compiled layer sweep runs within the sum of its iteration clocks. For
@@ -14609,7 +14649,8 @@ private theorem nativeLayerScan_correct
     let scan := runNativeLayerScan gate layout.gate.status moreTM hm
     let cursor := layerFrameLayout (core + 2) capacity 1
     let readTally (tapes : Fin m → ℤ → Option Bool) :=
-      (layerRegistersOnTape (tapes cursor)).elim ⟨0, 0, none⟩ LayerScanRegisters.tally
+      (encodedValueOnTape encLayerScanRegisters (tapes cursor)).elim
+        ⟨0, 0, none⟩ LayerScanRegisters.tally
     let reference := LayerTranscript.minimum D level w
     ∀ (cfg : AuxPDA.Cfg m Bool Bool (layerMachineState body) input),
       NativeLayerIndexedReady layout cfg target seed bound
@@ -14663,16 +14704,18 @@ private theorem nativeLayerScan_correct
   have hread (state) (remaining : List (LayerSlot D level)) (tally : LayerScanTally)
       (hr : step.ready state remaining tally) : readTally state.tapes.workTapes = tally := by
     obtain ⟨r, h, _, ht⟩ := (hready _ _ _).mp hr
-    change (layerRegistersOnTape (state.tapes.workTapes cursor)).elim _ _ = tally
-    rw [h.tapes.cursor_word, layerRegistersOnTape_eq]
+    change (encodedValueOnTape encLayerScanRegisters (state.tapes.workTapes cursor)).elim _ _ =
+      tally
+    rw [h.tapes.cursor_word, encodedValueOnTape_eq]
     exact ht
   let remaining (tapes : Fin m → ℤ → Option Bool) :=
-    (layerRegistersOnTape (tapes cursor)).elim 0 fun r => r.limit - r.cursor
+    (encodedValueOnTape encLayerScanRegisters (tapes cursor)).elim 0 fun r => r.limit - r.cursor
   have hremain (state) (slots : List (LayerSlot D level)) (tally : LayerScanTally)
       (hr : step.ready state slots tally) : remaining state.tapes.workTapes = slots.length := by
     obtain ⟨r, h, hs, _⟩ := (hready _ _ _).mp hr
-    change (layerRegistersOnTape (state.tapes.workTapes cursor)).elim _ _ = slots.length
-    rw [h.tapes.cursor_word, layerRegistersOnTape_eq, ← hs, List.length_drop]
+    change (encodedValueOnTape encLayerScanRegisters (state.tapes.workTapes cursor)).elim _ _ =
+      slots.length
+    rw [h.tapes.cursor_word, encodedValueOnTape_eq, ← hs, List.length_drop]
     simp [indexedLayerSlots, h.limit]
   have hposition (state) (slots : List (LayerSlot D level)) (tally : LayerScanTally)
       (hr : step.ready state slots tally) (i : Fin m) :
@@ -14759,7 +14802,8 @@ private theorem compiledLayerScan_of_width
     let status := layerReplayTapes core capacity layout.gate.status
     let cursor := layerFrameLayout (core + 2) capacity 1
     let readTally (tapes : Fin m → ℤ → Option Bool) :=
-      (layerRegistersOnTape (tapes cursor)).elim ⟨0, 0, none⟩ LayerScanRegisters.tally
+      (encodedValueOnTape encLayerScanRegisters (tapes cursor)).elim
+        ⟨0, 0, none⟩ LayerScanRegisters.tally
     let reference := LayerTranscript.minimum D level w
     (∀ g (root : AuxPDA.Cfg core Bool Bool (layerMachineState replay) input),
       ReplayVisitReady layout root ([] : List (Fin N)) ⟨seed, 0⟩ →
@@ -17051,7 +17095,7 @@ private theorem checkedNativeLayerSweep_unique
       mid.tapes.workTapeSymbols status = some true →
       ∃ r, NativeLayerScanData (N := N) layout mid r seed flag) →
     let readTally (tape : ℤ → Option Bool) :=
-      (layerRegistersOnTape tape).elim ⟨0, 0, none⟩ LayerScanRegisters.tally
+      (encodedValueOnTape encLayerScanRegisters tape).elim ⟨0, 0, none⟩ LayerScanRegisters.tally
     let passes (trace : List ℕ) (mid : AuxPDA.Cfg m Bool Bool State input) :=
       sweep.runBranch cfg trace = some mid ∧ mid.Halted ∧
       mid.tapes.workTapeSymbols status = some true ∧
@@ -17068,8 +17112,8 @@ private theorem checkedNativeLayerSweep_unique
   have hdecode {mid : AuxPDA.Cfg m Bool Bool State input} {r}
       (hd : NativeLayerScanData (N := N) layout mid r seed flag) :
       readTally (mid.tapes.workTapes cursor) = r.tally := by
-    change (layerRegistersOnTape (mid.tapes.workTapes cursor)).elim _ _ = _
-    rw [hd.cursor_word, layerRegistersOnTape_eq]
+    change (encodedValueOnTape encLayerScanRegisters (mid.tapes.workTapes cursor)).elim _ _ = _
+    rw [hd.cursor_word, encodedValueOnTape_eq]
     rfl
   have hpasses (r) (trace) (hr : qualifies r trace) :
       ∃ mid, passes trace mid ∧ readTally (mid.tapes.workTapes cursor) = r.tally := by
@@ -20276,6 +20320,105 @@ private theorem nativeLayerControllerStep_fromCfg {k m : ℕ} {Q Child S : Type}
     · rintro ⟨after, reached, ht, hc, hs⟩
       exact ⟨dispatchTrace ++ after, by rw [ht, List.append_assoc],
         (hDispatch _ out ho).mpr ⟨after, reached, rfl, hc, hs⟩⟩
+
+/-- A native controller loop has a quadratic iteration bound and a common workspace bound
+once each handler realizes its indexed successor. A cleared state closes the guard. -/
+private theorem nativeLayerControllerLoop_bounds {k m : ℕ} {Q Child : Type}
+    (tm : MultiTapeTM (k + 1) Bool Q) (bank : LayerReplyTapes k m)
+    (route : Fin 4 ↪ Fin m) (value : Fin 3 ↪ Fin m)
+    (child : CountingAuxPDA m Bool Bool Child)
+    (layouts : LayerCommandRoute → LayerControllerResetTapes m)
+    (context : LayerSweepRequest) (C : LayeredSemiUnboundedCircuit (Fin N))
+    [DecidableRel C.orChild] (hN : 0 < N)
+    (seed : Fin (Cslib.Code.JustesenFamily.codeLength N 0) → Bool)
+    (hs : context.seed = List.ofFn seed) (clock radius : ℕ) :
+    let body := nativeLayerControllerStep tm bank route value child layouts
+    let guard := layerSucceededChoice (bank.registers 3)
+    let machine := body.repeatWhile guard
+    ∀ (cfg : AuxPDA.Cfg m Bool Bool (layerMachineState body) input)
+      (valid : AuxPDA.Cfg m Bool Bool (layerMachineState body) input →
+        Option (NextLayerState (Fin N)) → Prop),
+    (∀ c state, valid c state → LayerControllerEntryReady bank route c
+      (context, state.map (NextLayerState.mapIndex Fin.val))) →
+    (∀ c state, valid c state → ∀ i, |c.tapes.workTapePos i| ≤ (radius : ℤ)) →
+    (∀ c state, valid c (some state) →
+      body.HaltsWithin clock (Loop.enter body c) ∧
+        ∀ trace out, body.runBranch (Loop.enter body c) trace = some out →
+          ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ)) →
+    (∀ c state, valid c (some state) → ∀ trace out,
+      body.runBranch (Loop.enter body c) trace = some out → out.Halted →
+      ∃ command reply next,
+        context.command C hN (some (state.mapIndex Fin.val)) = some command ∧
+        command.nextState reply = next.map (NextLayerState.mapIndex Fin.val) ∧ valid out next) →
+    (∃ state, valid cfg state) →
+    machine.HaltsWithin ((N * (N + 3) + (N + 2)) * (clock + 1) + 1) (Loop.check cfg) ∧
+      ∀ p : machine.toAuxPDA.RunPath input, p.head = Loop.check cfg →
+        p.space ≤ m * (2 * radius + 1) := by
+  intro body guard machine cfg valid hReady hHeads hBody hNext hCfg
+  let inv (c : AuxPDA.Cfg m Bool Bool (layerMachineState body) input) := ∃ state, valid c state
+  let rank (c : AuxPDA.Cfg m Bool Bool (layerMachineState body) input) :=
+    let word := encodedValueOnTape (encOption encNextLayerState)
+      (c.tapes.workTapes (bank.registers 3))
+    word.join.elim 0 (fun state => state.rank N)
+  have hRank (c state) (hv : valid c state) : rank c = state.elim 0 (fun s => s.rank N) := by
+    have hw := (hReady c state hv).packed.words 3
+    change c.tapes.workTapes (bank.registers 3) =
+      tapeOfList (encOption encNextLayerState (state.map (NextLayerState.mapIndex Fin.val))) at hw
+    dsimp only [rank]
+    rw [hw, encodedValueOnTape_eq]
+    cases state with
+    | none => rfl
+    | some s => exact NextLayerState.rank_mapIndex Fin.val s N
+  have hActive (c) (hi : inv c) (hg : Loop.test guard c = true) :
+      ∃ st, valid c (some st) := by
+    obtain ⟨state, hv⟩ := hi
+    have he := layerControllerGuard_of_ready bank route c _ (hReady c state hv)
+    cases state with
+    | some st => exact ⟨st, hv⟩
+    | none =>
+      change Loop.test guard c = false at he
+      simp [he] at hg
+  have hStep (c) (hi : inv c) (hg : Loop.test guard c = true) trace out
+      (hr : body.runBranch (Loop.enter body c) trace = some out) (hh : out.Halted) :
+      inv out ∧ rank out < rank c := by
+    obtain ⟨st, hv⟩ := hActive c hi hg
+    obtain ⟨cmd, reply, next, hc, hn, hout⟩ := hNext c st hv trace out hr hh
+    refine ⟨⟨next, hout⟩, ?_⟩
+    rw [hRank out next hout, hRank c (some st) hv]
+    cases next with
+    | none => exact st.rank_pos N
+    | some successor =>
+      have hd := context.command_nextState_rank_lt C hN seed hs st cmd hc reply
+      rw [hn] at hd
+      obtain ⟨mapped, hm, hd⟩ := hd
+      have he := congrArg (fun state : NextLayerState ℕ => state.rank N) hm
+      simp only [NextLayerState.rank_mapIndex] at he
+      change successor.rank N < st.rank N
+      rwa [he]
+  refine ⟨?_, ?_⟩
+  · have hTime := Loop.haltsWithin_of_rank body guard inv rank clock (fun c hi hg => by
+      obtain ⟨st, hv⟩ := hActive c hi hg
+      exact ⟨by rw [hRank c (some st) hv]; exact st.rank_pos N, (hBody c st hv).1⟩)
+      hStep cfg hCfg
+    apply hTime.mono
+    obtain ⟨state, hv⟩ := hCfg
+    rw [hRank cfg state hv]
+    apply Nat.add_le_add_right (Nat.mul_le_mul_right (clock + 1) _)
+    cases state with
+    | none => exact Nat.zero_le _
+    | some st => exact st.rank_le N
+  · intro path hPath
+    apply machine.space_le_of_runBranch_headRadius path (fun _ => 0) radius
+    intro trace out hr i
+    rw [hPath] at hr
+    have h := Loop.runBranch_workTapePos_of_invariant body guard inv
+      (P := fun _ z => |z| ≤ (radius : ℤ))
+      (fun c ⟨st, hv⟩ j => hHeads c st hv j)
+      (fun c hi hg tr endCfg hEnd j => by
+        obtain ⟨st, hv⟩ := hActive c hi hg
+        exact (hBody c st hv).2 tr endCfg hEnd j)
+      (fun c hi hg tr endCfg hEnd hf => (hStep c hi hg tr endCfg hEnd hf).1) cfg hCfg hr i
+    simpa only [sub_zero] using h
 
 end LayerControllerIteration
 
