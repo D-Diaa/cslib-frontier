@@ -8,9 +8,12 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.VertexSectors
+public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Certificate
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.CappedStars
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.OriginalFaces
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorEscapes
 import CslibFrontier.Foundations.Topology.RelativeComponents
+import Mathlib.Algebra.Order.Field.Pi
 import Mathlib.Analysis.SpecificLimits.Basic
 
 /-!
@@ -18,7 +21,8 @@ import Mathlib.Analysis.SpecificLimits.Basic
 
 Local finiteness lets one choose compatible original sector exits across a
 whole sequence of scales, using the existence of arbitrarily long finite
-families of exits.
+families of exits. Taking these accesses at every dart identifies each sector
+with the original complement component of its face orbit.
 -/
 
 public section
@@ -173,9 +177,11 @@ reaches the outer circle at its marked endpoint. Its last contact with every
 sufficiently small cut circle lies in the prescribed sector. -/
 theorem IsEmbedding.exists_nested_vertex_sector_exits (h : D.IsEmbedding)
     (hG : ∀ w ∈ G.incidenceVertices, w ∈ G.vertices) {v : ℕ} (hv : v ∈ G.vertices) :
-    ∃ (η : RotationSystem G) (r : ℕ → ℝ)
+    ∃ (η : RotationSystem G) (ε : ℝ) (r : ℕ → ℝ)
       (x : ℕ → {d : G.Dart // d.vertex = v} → ℂ),
-      η.NumericalGenusZero ∧ (∀ n, 0 < r n) ∧ (∀ n, r (n + 1) ≤ r n / 2) ∧
+      η.NumericalGenusZero ∧ 0 < ε ∧
+      (∀ cuts : D.DiskCuts, (∀ w ∈ G.vertices, cuts.radius w < ε) → cuts.ClockwiseOrder η) ∧
+      (∀ n, 0 < r n) ∧ (∀ n, r (n + 1) ≤ r n / 2) ∧
       (∀ n d, x n d ∈ sphere (D.vertex v) (r n) ∩ D.support) ∧
       ∀ d : {d : G.Dart // d.vertex = v}, ∃ (y : ℕ → ℂ) (p : Path (D.vertex v) (y 0)),
         (∀ t : unitInterval, t ≠ 0 → p t ∉ D.support) ∧
@@ -194,7 +200,8 @@ theorem IsEmbedding.exists_nested_vertex_sector_exits (h : D.IsEmbedding)
           ∃ s : unitInterval, p s ∈ sphere (D.vertex v) (cuts.radius v) ∧
             (∀ u : unitInterval, s < u → cuts.radius v < dist (p u) (D.vertex v)) ∧
             cuts.InVertexSector η d.val ((p s - D.vertex v).arg : Real.Angle) := by
-  obtain ⟨η, hη, R, hR, x, hx, hsector, hexit⟩ := h.exists_joined_vertex_sector_exits hG hv
+  obtain ⟨η, ε, hη, hε, hrotation, R, hR, x, hx, hsector, hexit⟩ :=
+    h.exists_joined_vertex_sector_exits hG hv
   obtain ⟨L, hL, hlocal⟩ := h.exists_finite_local_components hG hv
   let B := min R L
   have hB : 0 < B := lt_min hR hL
@@ -213,7 +220,7 @@ theorem IsEmbedding.exists_nested_vertex_sector_exits (h : D.IsEmbedding)
     linarith [(hδ (ρ n)).2]
   have hrδ (n : ℕ) : r (n + 1) < δ (ρ n) := half_lt_self (hδ (ρ n)).1
   have hrlt (n : ℕ) : r (n + 1) < r n := (hrδ n).trans_le (hδ (ρ n)).2
-  refine ⟨η, r, fun n => x (s n), hη, fun n => (ρ n).property.1, hstep,
+  refine ⟨η, ε, r, fun n => x (s n), hη, hε, hrotation, fun n => (ρ n).property.1, hstep,
     fun n => hx (s n), fun d => ?_⟩
   let c := D.vertex v
   let U (n : ℕ) := ball c (r n) \ D.support
@@ -334,5 +341,70 @@ theorem IsEmbedding.exists_nested_vertex_sector_exits (h : D.IsEmbedding)
     | succ n => exact hmark n
   · exact hsector (s 0) d hz.1 (p.trans q) havoid hinside (fun hfix => by
       simpa only [mark, ite_eq_right hfix] using hzmark)
+
+/-- Every dart's clockwise sector has an access into the original complement component
+assigned to its face orbit. The accesses realize their prescribed sectors on a common
+choice of cuts and on every smaller choice, with one radius bound for all darts. -/
+theorem IsEmbedding.exists_face_map_with_sector_accesses (h : D.IsEmbedding)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) (hE : G.edges ≠ []) :
+    ∃ (cuts : D.DiskCuts) (r : RotationSystem G) (ε : ℝ)
+      (f : r.Face → {C : Set ℂ | ∃ z ∉ D.support, connectedComponentIn D.supportᶜ z = C})
+      (x : G.Dart → ℂ) (p : ∀ d, Path (D.vertex d.vertex) (x d)),
+      0 < ε ∧ (∀ v ∈ G.vertices, cuts.radius v < ε) ∧
+      (∀ Q : D.DiskCuts, (∀ v ∈ G.vertices, Q.radius v < ε) → Q.ClockwiseOrder r) ∧
+      r.NumericalGenusZero ∧ Function.Surjective f ∧
+      (∀ d e, RotationCertificate.SameComponent G d.vertex e.vertex →
+        (f (Quotient.mk _ d) = f (Quotient.mk _ e) ↔ r.faceNext.SameCycle d e)) ∧
+      (∀ d (t : unitInterval), t ≠ 0 → p d t ∉ D.support) ∧
+      (∀ Q : D.DiskCuts, (∀ v ∈ G.vertices, Q.radius v < ε) →
+        ∀ d, ∃ t : unitInterval, p d t ∈ sphere (D.vertex d.vertex) (Q.radius d.vertex) ∧
+          (∀ u : unitInterval, t < u → Q.radius d.vertex < dist (p d u) (D.vertex d.vertex)) ∧
+          Q.InVertexSector r d ((p d t - D.vertex d.vertex).arg : Real.Angle)) ∧
+      ∀ d, (f (Quotient.mk _ d)).val = connectedComponentIn D.supportᶜ (x d) := by
+  have haccess (d : G.Dart) :
+      ∃ (r : RotationSystem G) (ε : ℝ) (x : ℂ) (p : Path (D.vertex d.vertex) x),
+        0 < ε ∧
+        (∀ Q : D.DiskCuts, (∀ v ∈ G.vertices, Q.radius v < ε) → Q.ClockwiseOrder r) ∧
+        (∀ t : unitInterval, t ≠ 0 → p t ∉ D.support) ∧
+        ∀ Q : D.DiskCuts, Q.radius d.vertex < ε →
+          ∃ t : unitInterval, p t ∈ sphere (D.vertex d.vertex) (Q.radius d.vertex) ∧
+            (∀ u : unitInterval, t < u → Q.radius d.vertex < dist (p u) (D.vertex d.vertex)) ∧
+            Q.InVertexSector r d ((p t - D.vertex d.vertex).arg : Real.Angle) := by
+    obtain ⟨r, ε, _, _, _, hε, hclock, _, _, _, hlocal⟩ :=
+      h.exists_nested_vertex_sector_exits hG (RotationSystem.vertex_mem hG d)
+    obtain ⟨y, p, hp, _, _, _, _, _, δ, hδ, hsector⟩ := hlocal ⟨d, rfl⟩
+    exact ⟨r, min ε δ, y 0, p, lt_min hε hδ,
+      fun Q hQ => hclock Q (fun v hv => (hQ v hv).trans_le (min_le_left ε δ)), hp,
+      fun Q hQ => hsector Q (hQ.trans_le (min_le_right ε δ))⟩
+  choose rotation radius x p hpos hclock hfree hsector using haccess
+  obtain ⟨δ, hδ, hδlt⟩ := Pi.exists_forall_pos_add_lt (x := fun _ => (0 : ℝ)) hpos
+  simp only [zero_add] at hδlt
+  obtain ⟨cuts, r, f, label, ε, hε, hsmall, hstable, hgenus, hsurj, hsame, hvertex, hlast, hface⟩ :=
+    h.exists_face_map_complement hG hE hδ id x p hfree
+  have hlabel (d : G.Dart) : label d = d := by
+    have hv := RotationSystem.vertex_mem hG d
+    have hcut (v : ℕ) (hv : v ∈ G.vertices) : cuts.radius v < radius d :=
+      (hsmall v hv).trans_le (hε.2.trans (hδlt d).le)
+    have hrot := (hclock d cuts hcut).rotate_eq (hstable cuts hsmall) d
+    obtain ⟨s, hs, hsAfter, hsSector⟩ := hsector d cuts (hcut _ hv)
+    obtain ⟨t, ht, htAfter, htSector⟩ := hlast cuts hsmall d
+    have he : s = t := le_antisymm
+      (le_of_not_gt fun h => (htAfter s h).ne (mem_sphere.mp hs).symm)
+      (le_of_not_gt fun h => (hsAfter t h).ne (mem_sphere.mp ht).symm)
+    have hs₀ : s ≠ 0 := by
+      intro he
+      have hdist := mem_sphere.mp hs
+      rw [he, (p d).source, dist_self] at hdist
+      exact (cuts.radius_pos _ hv).ne' hdist.symm
+    obtain ⟨b, _, hb⟩ := cuts.existsUnique_vertexSector h (hstable cuts hsmall) d
+      (cuts.direction_ne_of_mem_sphere_of_notMem_support hs (hfree d s hs₀))
+    have hds : cuts.InVertexSector r d ((p d s - D.vertex d.vertex).arg : Real.Angle) := by
+      simpa only [DiskCuts.InVertexSector, hrot] using hsSector
+    exact (hb (label d) ⟨hvertex d, he.symm ▸ htSector⟩).trans (hb d ⟨rfl, hds⟩).symm
+  refine ⟨cuts, r, ε, f, x, p, hε.1, hsmall, hstable, hgenus, hsurj, hsame, hfree, ?_, ?_⟩
+  · intro Q hQ d
+    simpa only [id_eq, hlabel d] using hlast Q hQ d
+  · intro d
+    simpa only [hlabel d] using hface d
 
 end Cslib.Complexity.Graph.ContinuousDrawing

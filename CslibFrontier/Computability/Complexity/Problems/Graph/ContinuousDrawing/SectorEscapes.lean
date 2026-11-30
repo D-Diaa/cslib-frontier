@@ -396,7 +396,9 @@ For a vertex access ending at its first outer contact, the sector of that
 contact gives the sector of the last contact with every sufficiently small cut. -/
 theorem IsEmbedding.exists_joined_vertex_sector_exits (h : D.IsEmbedding)
     (hG : ∀ w ∈ G.incidenceVertices, w ∈ G.vertices) {v : ℕ} (hv : v ∈ G.vertices) :
-    ∃ η : RotationSystem G, η.NumericalGenusZero ∧ ∃ R > (0 : ℝ),
+    ∃ (η : RotationSystem G) (ε : ℝ), η.NumericalGenusZero ∧ 0 < ε ∧
+      (∀ cuts : D.DiskCuts, (∀ w ∈ G.vertices, cuts.radius w < ε) → cuts.ClockwiseOrder η) ∧
+      ∃ R > (0 : ℝ),
       ∃ x : Ioc (0 : ℝ) R → {d : G.Dart // d.vertex = v} → ℂ,
         (∀ r d, x r d ∈ Metric.sphere (D.vertex v) r.val ∩ D.support) ∧
         (∀ (r : Ioc (0 : ℝ) R) (d : {d : G.Dart // d.vertex = v}) {y : ℂ},
@@ -429,7 +431,7 @@ theorem IsEmbedding.exists_joined_vertex_sector_exits (h : D.IsEmbedding)
                 ((x (r i) d - D.vertex v).arg : Real.Angle) := by
   obtain ⟨ε, η, hε, hgenus, _, hrotation⟩ := h.exists_stable_diskCuts_rotation hG
   obtain ⟨R, hR, x, hx, hsector, hexits⟩ := h.exists_joined_vertex_circle_exits hG hv
-  refine ⟨η, hgenus, R, hR, x, hx, ?_, ?_⟩
+  refine ⟨η, ε, hgenus, hε, hrotation, R, hR, x, hx, ?_, ?_⟩
   · intro r d y hy p hp hinside hmark
     obtain ⟨δ, hδ, horder⟩ := hsector r
     refine ⟨δ, hδ, fun cuts hcut => ?_⟩

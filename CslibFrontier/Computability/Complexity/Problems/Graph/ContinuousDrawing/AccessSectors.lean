@@ -55,25 +55,8 @@ private theorem exists_last_contact_with_access_ray {D : ContinuousDrawing G} (c
     intro h
     rw [h, p.source, dist_self] at hu
     exact hr.ne' hu.symm
-  have hcontact (d : G.Dart) : cuts.contact d ∈ D.support := by
-    obtain ⟨e, side⟩ := d
-    apply Or.inr
-    apply mem_iUnion.mpr
-    refine ⟨e, ?_⟩
-    cases side
-    · exact ⟨cuts.start e, Ioo_subset_Icc_self
-        ⟨(cuts.start_mem e).1, (cuts.start_mem e).2.trans (by norm_num)⟩, rfl⟩
-    · exact ⟨cuts.finish e, Ioo_subset_Icc_self
-        ⟨(by norm_num : (0 : ℝ) < 2 / 3).trans (cuts.finish_mem e).1, (cuts.finish_mem e).2⟩, rfl⟩
-  have hθ (d : G.Dart) (hd : d.vertex = v) :
-      ((p u - D.vertex v).arg : Real.Angle) ≠ cuts.direction d := by
-    intro he
-    have hs : p u ∈ Metric.sphere (D.vertex d.vertex) (cuts.radius d.vertex) := by
-      simpa only [hd] using Metric.mem_sphere.mpr hu
-    have heq := cuts.eq_contact_of_mem_sphere_of_direction_eq d hs (by simpa only [hd] using he)
-    apply hp u hu₀
-    rw [heq]
-    exact hcontact d
+  have hθ := cuts.direction_ne_of_mem_sphere_of_notMem_support
+    (Metric.mem_sphere.mpr hu) (hp u hu₀)
   have hray (s : ℝ) (hs : s ∈ Ioc (0 : ℝ) 1) :
       AffineMap.lineMap (D.vertex v) (p u) s ∉ cuts.support := by
     let z := AffineMap.lineMap (D.vertex v) (p u) s
