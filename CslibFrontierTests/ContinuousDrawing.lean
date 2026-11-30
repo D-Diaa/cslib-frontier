@@ -655,7 +655,7 @@ example : ∃ (r : oneLoop.RotationSystem) (d e : oneLoop.Dart), ¬ r.faceNext.S
       rw [he, Complex.norm_real, Real.norm_of_nonneg (by linarith)]
       linarith
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
-  obtain ⟨_, r, f, _, _, _, _, _, hface⟩ :=
+  obtain ⟨_, r, f, _, _, _, _, _, _, _, hface⟩ :=
     loopDrawing_embedding.exists_face_map_complement hdecl (by decide) zero_lt_one a x p hp
   obtain ⟨_, d, _, _, _, _, hd⟩ := hface false
   obtain ⟨_, e, _, _, _, _, he⟩ := hface true

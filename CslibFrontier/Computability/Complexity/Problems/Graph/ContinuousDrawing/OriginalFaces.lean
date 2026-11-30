@@ -67,7 +67,8 @@ private theorem IsEmbedding.exists_access_cutoff (h : D.IsEmbedding)
 rotation whose face orbits map onto the original complement components. Within
 each graph component, distinct orbits have distinct images. For each of finitely
 many specified access paths, the sector of its last contact maps to the
-component of its target. -/
+component of its target. Every choice of cuts below the returned radius bound
+has the same clockwise rotation. -/
 theorem IsEmbedding.exists_face_map_complement (hD : D.IsEmbedding)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) (hE : G.edges ≠ [])
     {ε : ℝ} (hε : 0 < ε) {ι : Type*} [Finite ι]
@@ -75,7 +76,10 @@ theorem IsEmbedding.exists_face_map_complement (hD : D.IsEmbedding)
     (hp : ∀ i (t : unitInterval), t ≠ 0 → p i t ∉ D.support) :
     ∃ (cuts : D.DiskCuts) (r : RotationSystem G)
       (f : r.Face → {C : Set ℂ | ∃ z ∉ D.support, connectedComponentIn D.supportᶜ z = C}),
-      (∀ v ∈ G.vertices, cuts.radius v < ε) ∧ cuts.ClockwiseOrder r ∧ r.NumericalGenusZero ∧
+      ∃ η ∈ Ioc 0 ε,
+      (∀ v ∈ G.vertices, cuts.radius v < η) ∧
+      (∀ Q : D.DiskCuts, (∀ v ∈ G.vertices, Q.radius v < η) → Q.ClockwiseOrder r) ∧
+      r.NumericalGenusZero ∧
       Function.Surjective f ∧
       (∀ d e, RotationCertificate.SameComponent G d.vertex e.vertex →
         (f (Quotient.mk _ d) = f (Quotient.mk _ e) ↔ r.faceNext.SameCycle d e)) ∧
@@ -92,20 +96,26 @@ theorem IsEmbedding.exists_face_map_complement (hD : D.IsEmbedding)
     exact hxD i (he.symm ▸ Or.inl ⟨v, hv, rfl⟩)
   choose δ hδ hcutoff using fun i =>
     hD.exists_access_cutoff (vertex_mem hG (a i)) (p i) (hp i)
-  have hfinite : (insert ε (range δ)).Finite := (finite_range δ).insert ε
-  obtain ⟨η, hηmem, hηle⟩ := hfinite.isCompact.exists_isLeast ⟨ε, mem_insert _ _⟩
+  obtain ⟨ρ, r, hρ, hgenus, _, hstable⟩ := hD.exists_stable_diskCuts_rotation hG
+  let bound := min ε ρ
+  have hfinite : (insert bound (range δ)).Finite := (finite_range δ).insert bound
+  obtain ⟨η, hηmem, hηle⟩ := hfinite.isCompact.exists_isLeast ⟨bound, mem_insert _ _⟩
   have hη : 0 < η := by
     rcases hηmem with he | ⟨i, rfl⟩
-    · exact he.symm ▸ hε
+    · exact he.symm ▸ lt_min hε hρ
     · exact hδ i
+  have hηbound : η ≤ bound := hηle (mem_insert _ _)
   obtain ⟨cuts, E, W, _, hsmall, _, hxW, _, hWmatch, _, _, _, _⟩ :=
     hD.exists_diskCuts_preserving_frontiers hG hη (finite_range x).isClosed hKvertex
   have hrad (v : ℕ) (hv : v ∈ G.vertices) : cuts.radius v < η :=
     (hsmall v hv).1.trans_le (hsmall v hv).2
-  obtain ⟨r, hgenus, hclock⟩ := cuts.exists_rotation hD hG
+  have hsmallRotation (Q : D.DiskCuts) (hQ : ∀ v ∈ G.vertices, Q.radius v < η) :
+      Q.ClockwiseOrder r := hstable Q (fun v hv => (hQ v hv).trans_le
+        (hηbound.trans (min_le_right _ _)))
+  have hclock := hsmallRotation cuts hrad
   obtain ⟨cutFace, hsurj, hsame, hsector⟩ := cuts.exists_face_map_complement hD hG hclock hE
-  refine ⟨cuts, r, E.symm ∘ cutFace, fun v hv => (hrad v hv).trans_le (hηle (mem_insert _ _)),
-    hclock, hgenus, E.symm.surjective.comp hsurj,
+  refine ⟨cuts, r, E.symm ∘ cutFace, η, ⟨hη, hηbound.trans (min_le_left _ _)⟩,
+    hrad, hsmallRotation, hgenus, E.symm.surjective.comp hsurj,
     fun d e hde => E.symm.injective.eq_iff.trans (hsame d e hde), fun i => ?_⟩
   obtain ⟨hfar, hclear⟩ := hcutoff i cuts
     (fun v hv => (hrad v hv).trans_le (hηle (mem_insert_of_mem _ (mem_range_self i))))
