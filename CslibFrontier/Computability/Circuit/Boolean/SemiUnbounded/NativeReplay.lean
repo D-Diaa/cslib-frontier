@@ -5243,26 +5243,52 @@ private enc_structure encLayerTallyComparison : LayerTallyComparison where
 private def LayerTallyComparison.passes (r : LayerTallyComparison) : Bool :=
   decide (r.actual.tally.count = r.expectedCount) && decide (r.actual.tally.total = r.expectedTotal)
 
+-- The outer option marks acceptance. A successful reply can carry an absent weight.
+open MultiTapeTM in
+private abbrev encLayerWeightReply := encOption (encOption encNat)
+
+private def LayerTallyComparison.reply (r : LayerTallyComparison) : Option (Option ℕ) :=
+  if r.passes then some r.actual.tally.targetWeight else none
+
+open MultiTapeTM in
+private abbrev LayerTallyComparison.replyWord (r : LayerTallyComparison) :=
+  encLayerWeightReply r.reply
+
+open MultiTapeTM in
+private theorem LayerTallyComparison.reply_length_le (r : LayerTallyComparison) :
+    (encLayerWeightReply r.reply).length ≤ (encLayerScanRegisters r.actual).length := by
+  unfold LayerTallyComparison.reply
+  split
+  · change (true :: (encOption encNat) r.actual.tally.targetWeight).length ≤
+      (encPair encNat (encPair encNat (encPair encNat (encPair encNat
+        (encPair encNat (encPair encNat (encOption encNat))))))
+        (r.actual.limit, r.actual.cursor, r.actual.layer, r.actual.target,
+          r.actual.tally.count, r.actual.tally.total, r.actual.tally.targetWeight)).length
+    simp only [List.length_cons, length_encPair]
+    omega
+  · simp [encLayerWeightReply]
+
 open MultiTapeTM MultiTapeTM.ComputableInSpace in
 private theorem layerTallyComparison_inSpace :
-    ComputableInSpace LayerTallyComparison.passes encLayerTallyComparison encBool
+    ComputableInSpace LayerTallyComparison.reply encLayerTallyComparison encLayerWeightReply
       (fun r => (encLayerTallyComparison r).length) := by
   have hr := budget_id (enc := encLayerTallyComparison) (.refl _)
   have ha := encLayerScanRegisters_tally_budget (encLayerTallyComparison_actual_budget hr)
-  exact budget_boolAnd
+  have hpass := budget_boolAnd
     (budget_natEq (encNativeLayerTally_count_budget ha)
       (encLayerTallyComparison_expectedCount_budget hr))
     (budget_natEq (encNativeLayerTally_total_budget ha)
       (encLayerTallyComparison_expectedTotal_budget hr))
+  exact budget_ite hpass (budget_optionSome (encNativeLayerTally_targetWeight_budget ha))
+    (budget_const none)
 
 open MultiTapeTM in
-/-- The native closing check tests only the count and sum. Its reply leaves the actual tally,
-including the distinguished weight, available to the caller. -/
+/-- One buffered query checks the tally and writes the requested weight with a success tag. -/
 private theorem exists_layerTallyComparisonQuery {A : Type} (encA : A ↪ List Bool) (factor : ℕ) :
     ∃ (d : ℕ) (Q : Type) (_ : Finite Q) (tm : MultiTapeTM (d + 1) Bool Q) (B D W : ℕ),
       ∀ (r : LayerTallyComparison) a,
         (encLayerTallyComparison r).length ≤ factor * ((encA a).length.log2 + 1) →
-        ReplayBufferedQuery tm (encA a) (encLayerTallyComparison r) (encBool r.passes)
+        ReplayBufferedQuery tm (encA a) (encLayerTallyComparison r) (encLayerWeightReply r.reply)
           (B * ((encA a).length + 1) ^ D) (W * ((encA a).length.log2 + 1)) :=
   exists_replayRegisterQuery encA factor layerTallyComparison_inSpace
 
@@ -5310,8 +5336,8 @@ private theorem layerTallyComparison_word_bounds (request : LayerTallyComparison
 
 open MultiTapeTM in
 /-- Closing a layer compares its actual count and sum with the supplied tally. The
-packed update writes a Boolean reply in place of the supplied tally word and keeps
-the actual register, including its distinguished weight, on the first tape. -/
+packed update writes the tagged weight in place of the supplied tally word and keeps
+the actual register on the first tape. -/
 private theorem compareNativeLayerTally_runBranch {k m : ℕ} {Q : Type}
     (tm : MultiTapeTM (k + 1) Bool Q) (query : Fin (k + 1 + 1) ↪ Fin m)
     (regs : Fin 4 ↪ Fin m) (copy : Fin 3 ↪ Fin m)
@@ -5321,15 +5347,15 @@ private theorem compareNativeLayerTally_runBranch {k m : ℕ} {Q : Type}
     (hscratch : copy 2 = regs 2)
     (tally : LayerTallyComparison) (clock space width : ℕ)
     (hcheck : ReplayBufferedQuery tm input (encLayerTallyComparison tally)
-      (encBool tally.passes) clock space)
+      (encLayerWeightReply tally.reply) clock space)
     (hactual : (encLayerScanRegisters tally.actual).length ≤ width)
     (hexpected : (encPair encNat encNat (tally.expectedCount, tally.expectedTotal)).length ≤ width)
-    (hwidth : 1 ≤ width) (cells : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ) (stack : List Bool)
+    (cells : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ) (stack : List Bool)
     (hblank : ∀ i : Fin (k + 1), cells (query i.castSucc) = fun _ => none)
     (hhead : ∀ i : Fin (k + 1), heads (query i.castSucc) = 0) :
     let actual := encLayerScanRegisters tally.actual
     let expected := encPair encNat encNat (tally.expectedCount, tally.expectedTotal)
-    let answer := encBool tally.passes
+    let answer := encLayerWeightReply tally.reply
     let raw := packedReplayRegistersAt (input := input) regs actual expected cells heads
     let done := packedReplayRegistersAt (input := input) regs actual answer cells heads
     let machine := updatePackedReplayRegister tm query regs copy
@@ -5351,8 +5377,7 @@ private theorem compareNativeLayerTally_runBranch {k m : ℕ} {Q : Type}
   obtain ⟨ht, hrun, hs⟩ := updatePackedReplayRegister_runBranch tm query regs copy
     hshared hsep hstate hsource hscratch actual expected answer clock space (hp.symm ▸ hcheck)
     cells heads stack hblank hhead
-  have ha : answer.length ≤ width := by simpa only [answer, encBool_apply, List.length_singleton]
-    using hwidth
+  have ha : answer.length ≤ width := tally.reply_length_le.trans hactual
   have htime := (packedLayerUpdate_bounds actual expected answer width clock space
     (m - (k + 1 + 1)) 0 hactual hexpected ha).1
   refine ⟨ht.mono htime, hrun, ?_, ?_, ?_⟩
@@ -13166,7 +13191,7 @@ private noncomputable def closeNativeLayerScan {base capacity k : ℕ} {Q : Type
 
 open MultiTapeTM in
 /-- Run the closing comparison on the actual sweep configuration. The extra tape
-contains the expected tally on entry and the Boolean comparison result on exit. -/
+contains the expected tally on entry and the tagged weight reply on exit. -/
 private theorem NativeLayerScanData.close_runBranch
     {core capacity k : ℕ} {S Q : Type} {layout : ReplayVisitLayout core}
     {cfg : AuxPDA.Cfg (core + 2 + 4 + capacity) Bool Bool S input}
@@ -13176,14 +13201,13 @@ private theorem NativeLayerScanData.close_runBranch
     (expectedCount expectedTotal clock space width : ℕ)
     (hcheck : ReplayBufferedQuery tm input
       (encLayerTallyComparison ⟨r, expectedCount, expectedTotal⟩)
-      (encBool (LayerTallyComparison.passes ⟨r, expectedCount, expectedTotal⟩)) clock space)
+      (LayerTallyComparison.replyWord ⟨r, expectedCount, expectedTotal⟩) clock space)
     (hactual : (encLayerScanRegisters r).length ≤ width)
-    (hexpected : (encPair encNat encNat (expectedCount, expectedTotal)).length ≤ width)
-    (hwidth : 1 ≤ width) :
+    (hexpected : (encPair encNat encNat (expectedCount, expectedTotal)).length ≤ width) :
     let base := core + 2
     let m := base + 4 + capacity
     let expected := encPair encNat encNat (expectedCount, expectedTotal)
-    let answer := encBool (LayerTallyComparison.passes ⟨r, expectedCount, expectedTotal⟩)
+    let answer := LayerTallyComparison.replyWord ⟨r, expectedCount, expectedTotal⟩
     let live := appendLayerTallyTape cfg expected
     let machine := closeNativeLayerScan (base := base) tm h
     let start := Sequential.start machine live
@@ -13276,7 +13300,7 @@ private theorem NativeLayerScanData.close_runBranch
     (embed_workTapePos_embed lift cfg.tapes _ _ _).trans (ready.query_bank h i).2
   obtain ⟨hc, ⟨trace, hrun, hall⟩, _, _, hprefix⟩ := compareNativeLayerTally_runBranch
     tm query regs copy hshared hsep rfl hsource rfl ⟨r, expectedCount, expectedTotal⟩
-    clock space width hcheck hactual hexpected hwidth
+    clock space width hcheck hactual hexpected
     live.tapes.workTapes live.tapes.workTapePos live.stack hblank hhead
   let raw := packedReplayRegistersAt (input := input) regs actual expected
     live.tapes.workTapes live.tapes.workTapePos
@@ -13312,13 +13336,30 @@ private theorem appendLayerTallyTape_symbol {m : ℕ} {S : Type}
   simp only [Cfg.workTapeSymbols, embed_workTapes_embed, embed_workTapePos_embed]
 
 open MultiTapeTM in
-private theorem appendLayerTallyTape_result {m : ℕ} {S : Type}
-    (cfg : AuxPDA.Cfg m Bool Bool S input) (answer : Bool) :
-    (appendLayerTallyTape cfg (encBool answer)).tapes.workTapeSymbols (Fin.last m) =
-      some answer := by
-  change (embed (layerAppendEmbedding m) cfg.tapes (fun _ => tapeOfList (encBool answer))
-    (fun _ => 0)).workTapeSymbols (Fin.last m) = _
-  simp [Cfg.workTapeSymbols, encBool_apply, tapeOfList_zero]
+private theorem appendLayerTallyTape_reply {m : ℕ} {S : Type}
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (reply : Option (Option ℕ)) :
+    let out := appendLayerTallyTape cfg (encLayerWeightReply reply)
+    out.tapes.workTapes (Fin.last m) = tapeOfList (encLayerWeightReply reply) ∧
+      out.tapes.workTapePos (Fin.last m) = 0 := by
+  intro out
+  let lift := layerAppendEmbedding m
+  let word := encLayerWeightReply reply
+  change (embed lift cfg.tapes (fun _ => tapeOfList word) (fun _ => 0)).workTapes
+      (Fin.last m) = _ ∧
+    (embed lift cfg.tapes (fun _ => tapeOfList word) (fun _ => 0)).workTapePos
+      (Fin.last m) = 0
+  exact ⟨embed_workTapes_of_notMem_range _ _ _ _ (layerAppend_last_notMem m),
+    embed_workTapePos_of_notMem_range _ _ _ _ (layerAppend_last_notMem m)⟩
+
+open MultiTapeTM in
+private theorem appendLayerTallyTape_reply_accepts {m : ℕ} {S : Type}
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (tally : LayerTallyComparison) :
+    (appendLayerTallyTape cfg (encLayerWeightReply tally.reply)).tapes.workTapeSymbols
+      (Fin.last m) = some true ↔ tally.passes = true := by
+  have hb := appendLayerTallyTape_reply cfg tally.reply
+  change _ = _ ∧ _ = _ at hb
+  rw [Cfg.workTapeSymbols, hb.2, hb.1, tapeOfList_zero]
+  cases h : tally.passes <;> simp [LayerTallyComparison.reply, encLayerWeightReply, h]
 
 private noncomputable def checkedNativeLayerSweep {base capacity k : ℕ} {State Q : Type}
     (sweep : CountingAuxPDA (base + 4 + capacity) Bool Bool State)
@@ -13328,21 +13369,17 @@ private noncomputable def checkedNativeLayerSweep {base capacity k : ℕ} {State
     (layerAppendEmbedding _ status) (closeNativeLayerScan tm h)
 
 open MultiTapeTM in
-/-- The accepted scan leaves a rewound encoded reply for a subsequent buffered query. -/
+/-- The accepted scan stores a tagged optional weight for the predecessor-layer caller.
+A true leading bit marks acceptance even when the gate has no proof tree. -/
 private structure NativeLayerSweepReply {m : ℕ} {S : Type}
-    (cfg : AuxPDA.Cfg m Bool Bool S input) (cursor : Fin m)
-    (width : ℕ) (r : LayerScanRegisters) : Prop where
-  word : cfg.tapes.workTapes cursor = tapeOfList (encLayerScanRegisters r)
-  width_le : (encLayerScanRegisters r).length ≤ width
-  cursor_pos : cfg.tapes.workTapePos cursor = 0
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (replyTape : Fin m)
+    (width : ℕ) (weight : Option ℕ) : Prop where
+  word : cfg.tapes.workTapes replyTape = tapeOfList (encLayerWeightReply (some weight))
+  width_le : (encLayerWeightReply (some weight)).length ≤ width
+  reply_pos : cfg.tapes.workTapePos replyTape = 0
   input_pos : cfg.tapes.inputPos = 0
   output_nil : cfg.tapes.output = []
   stack_nil : cfg.stack = []
-
-private def NativeLayerSweepReply.returns {m : ℕ} {S : Type}
-    (cfg : AuxPDA.Cfg m Bool Bool S input) (cursor : Fin m)
-    (width : ℕ) (weight : Option ℕ) : Prop :=
-  ∃ r, NativeLayerSweepReply cfg cursor width r ∧ r.tally.targetWeight = weight
 
 open MultiTapeTM in
 /-- Append the tally check to a native sweep. The comparison runs only after a completed
@@ -13363,9 +13400,8 @@ private theorem checkedNativeLayerSweep_correct
       ∃ r, NativeLayerScanData (N := N) layout mid r seed flag ∧
         (encLayerScanRegisters r).length ≤ width ∧
         ReplayBufferedQuery tm input (encLayerTallyComparison ⟨r, expectedCount, expectedTotal⟩)
-          (encBool (LayerTallyComparison.passes ⟨r, expectedCount, expectedTotal⟩)) clock space)
-    (hexpected : (encPair encNat encNat (expectedCount, expectedTotal)).length ≤ width)
-    (hwidth : 1 ≤ width) :
+          (LayerTallyComparison.replyWord ⟨r, expectedCount, expectedTotal⟩) clock space)
+    (hexpected : (encPair encNat encNat (expectedCount, expectedTotal)).length ≤ width) :
     let m := core + 2 + 4 + capacity
     let lift := layerAppendEmbedding m
     let expected := encPair encNat encNat (expectedCount, expectedTotal)
@@ -13386,7 +13422,7 @@ private theorem checkedNativeLayerSweep_correct
           (sweepRadius + space + (m + 1 - (k + 1 + 1)) + layerQueryPadding width) : ℕ)) ∧
       (∀ trace out, checked.runBranch start trace = some out → out.Halted → report out →
         ∃ before after r, trace = before ++ (0 :: after) ∧ qualifies r before ∧
-          NativeLayerSweepReply out (lift (layerFrameLayout (core + 2) capacity 1)) width r) ∧
+          NativeLayerSweepReply out (Fin.last m) width r.tally.targetWeight) ∧
       ∀ r before, qualifies r before →
         ∃ after, (∃ out, checked.runBranch start (before ++ (0 :: after)) = some out ∧
           out.Halted ∧ report out) ∧
@@ -13420,7 +13456,7 @@ private theorem checkedNativeLayerSweep_correct
         NativeLayerScanData (N := N) layout initial r seed flag ∧
         (encLayerScanRegisters r).length ≤ width ∧
         ReplayBufferedQuery tm input (encLayerTallyComparison ⟨r, expectedCount, expectedTotal⟩)
-          (encBool (LayerTallyComparison.passes ⟨r, expectedCount, expectedTotal⟩))
+          (LayerTallyComparison.replyWord ⟨r, expectedCount, expectedTotal⟩)
           clock space := by
     rw [hrunEmbed] at hr
     obtain ⟨initial, hi, rfl⟩ := Option.map_eq_some_iff.mp hr
@@ -13475,37 +13511,42 @@ private theorem checkedNativeLayerSweep_correct
     intro trace mid hr hh hs
     obtain ⟨initial, r, rfl, _, _, _, hd, hw, hq⟩ := hcallback hr hh hs
     exact (hd.close_runBranch tm h expectedCount expectedTotal clock space width hq hw
-      hexpected hwidth).1
+      hexpected).1
   · refine finishLayerStepIfSuccessful_abs_workTapePos_le replay status' close entry _ _
       hextSpace ?_
     intro trace mid hr hh hs
     obtain ⟨initial, r, rfl, hi, _, _, hd, hw, hq⟩ := hcallback hr hh hs
     exact (hd.close_runBranch tm h expectedCount expectedTotal clock space width hq hw
-      hexpected hwidth).2.2 sweepRadius (hspace trace initial hi)
+      hexpected).2.2 sweepRadius (hspace trace initial hi)
   · intro trace out hr hh hreport
     rcases hcases trace out hh hr with bad | ⟨before, mid, after, last, ht, hm, hi, hs, hu, hl, rfl⟩
     · exact (bad hreport.1).elim
     obtain ⟨initial, r, rfl, hinit, hhalt, hstatus, hd, hw, hq⟩ := hcallback hm hi hs
     obtain ⟨_, ⟨_, _, hall⟩, _⟩ := hd.close_runBranch tm h expectedCount expectedTotal
-      clock space width hq hw hexpected hwidth
+      clock space width hq hw hexpected
     obtain ⟨_, he⟩ := hall after last hu hl
-    refine ⟨before, after, r, ht, ⟨initial, hinit, hhalt, hstatus, hd, ?_⟩, ?_⟩
-    · have hb := hreport.2
+    let tally : LayerTallyComparison := ⟨r, expectedCount, expectedTotal⟩
+    have hpass : tally.passes = true := by
+      have hb := hreport.2
       change last.tapes.workTapeSymbols (Fin.last m) = some true at hb
-      rw [he, appendLayerTallyTape_result] at hb
-      exact Option.some.inj hb
-    · let cursor := layerFrameLayout (core + 2) capacity 1
-      have hwrd : (wrap last).tapes.workTapes (lift cursor) =
-          tapeOfList (encLayerScanRegisters r) := by
-        change last.tapes.workTapes (lift cursor) = _
+      rw [he] at hb
+      exact (appendLayerTallyTape_reply_accepts _ tally).mp hb
+    refine ⟨before, after, r, ht, ⟨initial, hinit, hhalt, hstatus, hd, hpass⟩, ?_⟩
+    · have hAnswer : tally.reply = some r.tally.targetWeight := by
+        simp [LayerTallyComparison.reply, hpass, tally]
+      have hWord : (wrap last).tapes.workTapes (Fin.last m) =
+          tapeOfList (encLayerWeightReply (some r.tally.targetWeight)) := by
+        change last.tapes.workTapes (Fin.last m) = _
         rw [he]
-        exact (embed_workTapes_embed lift (initial.tapes.withState (none : Option
-          (layerMachineState close))) _ _ cursor).trans hd.cursor_word
-      have hpos : (wrap last).tapes.workTapePos (lift cursor) = 0 := by
-        change last.tapes.workTapePos (lift cursor) = _
+        exact (appendLayerTallyTape_reply _ tally.reply).1.trans
+          (congrArg (fun w => tapeOfList (encLayerWeightReply w)) hAnswer)
+      have hLength : (encLayerWeightReply (some r.tally.targetWeight)).length ≤ width := by
+        rw [← hAnswer]
+        exact tally.reply_length_le.trans hw
+      have hPos : (wrap last).tapes.workTapePos (Fin.last m) = 0 := by
+        change last.tapes.workTapePos (Fin.last m) = _
         rw [he]
-        exact (embed_workTapePos_embed lift (initial.tapes.withState (none : Option
-          (layerMachineState close))) _ _ cursor).trans hd.cursor_pos
+        exact (appendLayerTallyTape_reply _ tally.reply).2
       obtain ⟨_, hcore⟩ := hd.replay
       have hin : (wrap last).tapes.inputPos = 0 := by
         change last.tapes.inputPos = _
@@ -13519,7 +13560,7 @@ private theorem checkedNativeLayerSweep_correct
         change last.stack = _
         rw [he]
         exact hcore.stack_eq
-      exact ⟨hwrd, hw, hpos, hin, hout, hs⟩
+      exact ⟨hWord, hLength, hPos, hin, hout, hs⟩
   · intro r before hr
     obtain ⟨mid, hm, hh, hs, hd, hpass⟩ := hr
     obtain ⟨r', hd', hw', hq'⟩ := hready before mid hm hh hs
@@ -13527,11 +13568,11 @@ private theorem checkedNativeLayerSweep_correct
       (tapeOfList_injective (hd'.cursor_word.symm.trans hd.cursor_word))
     subst r'
     obtain ⟨_, ⟨after, ha, hall⟩, _⟩ := hd.close_runBranch tm h expectedCount expectedTotal
-      clock space width hq' hw' hexpected hwidth
+      clock space width hq' hw' hexpected
     let initial := appendLayerTallyTape mid expected
     let last : AuxPDA.Cfg (m + 1) Bool Bool (layerMachineState close) input :=
       appendLayerTallyTape ⟨mid.tapes.withState none, mid.stack⟩
-        (encBool (LayerTallyComparison.passes ⟨r, expectedCount, expectedTotal⟩))
+        (LayerTallyComparison.replyWord ⟨r, expectedCount, expectedTotal⟩)
     have hbefore : replay.runBranch entry before = some initial := by rw [hrunEmbed, hm]; rfl
     have hstatus : initial.tapes.workTapeSymbols status' = some true :=
       (appendLayerTallyTape_symbol mid expected status).trans hs
@@ -13550,7 +13591,7 @@ private theorem checkedNativeLayerSweep_correct
       exact ⟨last, rfl, hbefore, hh, ha, rfl⟩
     · constructor
       · exact (appendLayerTallyTape_symbol _ _ status).trans hs
-      · exact (appendLayerTallyTape_result _ _).trans (congrArg some hpass)
+      · exact (appendLayerTallyTape_reply_accepts _ ⟨r, expectedCount, expectedTotal⟩).mpr hpass
     · intro other out hout hhalt
       change (replay.seq finish).runBranch (Sequential.left finish entry)
         (before ++ (0 :: other)) = some out at hout
@@ -13613,7 +13654,7 @@ private theorem checkedNativeLayerSweep_unique
         (layerMachineState checked) input) :=
       checked.runBranch start trace = some out ∧ out.Halted ∧ report out
     (∀ trace out, accepts trace out → ∃ before after r, trace = before ++ (0 :: after) ∧
-      qualifies r before ∧ NativeLayerSweepReply out (lift cursor) width r) →
+      qualifies r before ∧ NativeLayerSweepReply out (Fin.last m) width r.tally.targetWeight) →
     (∀ r before, qualifies r before →
       ∃ after, (∃ out, accepts (before ++ (0 :: after)) out) ∧
         ∀ other out, checked.runBranch start (before ++ (0 :: other)) = some out →
@@ -13633,7 +13674,7 @@ private theorem checkedNativeLayerSweep_unique
       weight) →
     (∃! trace, ∃ out, accepts trace out) ∧
       ∀ trace out, accepts trace out →
-        NativeLayerSweepReply.returns out (lift cursor) width weight := by
+        NativeLayerSweepReply out (Fin.last m) width weight := by
   intro m lift cursor expected checked start report qualifies accepts sound complete ready
     readTally passes unique readWeight
   have hdecode {mid : AuxPDA.Cfg m Bool Bool State input} {r}
@@ -13667,7 +13708,7 @@ private theorem checkedNativeLayerSweep_unique
     obtain ⟨last, hl, he⟩ := hpasses r' b hq
     have hw := readWeight b last hl
     rw [he] at hw
-    exact ⟨r', hreply, hw⟩
+    exact hw ▸ hreply
 
 open AuxPDA AuxPDACompiler MultiTapeTM in
 /-- A fixed counting AuxPDA implements the checked layer sweep for every compiled input and
@@ -13715,7 +13756,7 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
               expectedTotal = ∑ g ∈ reference.selected, reference.weightAt w g →
               (∃! trace, ∃ out, result trace out) ∧
               ∀ trace out, result trace out →
-                NativeLayerSweepReply.returns out (lift (layerFrameLayout (core + 2) capacity 1))
+                NativeLayerSweepReply out (Fin.last m)
                   (replyWidth a) ((reference target).map (ProofTree.weight w))) := by
   intro n s t count C depth bound
   let const := Cslib.PolynomiallyBounded.const
@@ -13869,16 +13910,13 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
   have hL : 1 ≤ L := Nat.succ_pos _
   have hExpected : expected.length ≤ width length :=
     (layerExpectedTally_length_le hCount hTotal).trans hTallyWidth
-  have hPositive : 1 ≤ width length := by
-    change _ ≤ width length at hTallyWidth
-    omega
   have hReady trace (mid : AuxPDA.Cfg m Bool Bool scan.1 (encA a))
       (hrun : scan.2.runBranch (Loop.check cfg) trace = some mid)
       (hh : mid.Halted) (hs : mid.tapes.workTapeSymbols status = some true) :
       ∃ r, NativeLayerScanData (N := count length) layout mid r (List.ofFn seed) (encBool false) ∧
         (encLayerScanRegisters r).length ≤ width length ∧
         ReplayBufferedQuery closeTM (encA a) (encLayerTallyComparison ⟨r, expectedCount,
-          expectedTotal⟩) (encBool (LayerTallyComparison.passes ⟨r, expectedCount, expectedTotal⟩))
+          expectedTotal⟩) (LayerTallyComparison.replyWord ⟨r, expectedCount, expectedTotal⟩)
           (closeClock length) (closeSpace * L) := by
     obtain ⟨final, r, rfl, hInv, hcursor⟩ := hfinal trace mid hrun hh hs
     have hflag : decide (r.cursor < r.limit) = false := by rw [hcursor, hInv.limit]; simp
@@ -13897,7 +13935,7 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
     checkedNativeLayerSweep_correct scan.2 status closeTM ht (Loop.check cfg)
       (List.ofFn seed) (encBool false) expectedCount expectedTotal
       (sweepClock length) (sweepRadius length) (closeClock length) (closeSpace * L)
-      (width length) hsweep hprefix hReady hExpected hPositive
+      (width length) hsweep hprefix hReady hExpected
   have hStart : start = Sequential.left
       (runIfLayerStepSucceeded (layerAppendEmbedding m status) (closeNativeLayerScan closeTM ht))
       (appendLayerTallyTape (Loop.check cfg) expected) := by
