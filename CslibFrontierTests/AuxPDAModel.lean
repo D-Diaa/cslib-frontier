@@ -638,7 +638,6 @@ example : (underflowMachine.repeatWhile drainGuard).HaltsWithin 7 (Loop.check dr
     cases hs : cfg.stack with
     | nil => simp [Loop.test, drainGuard, Cfg.topSym, hs] at htest
     | cons bit rest =>
-      refine ⟨by simp [rank, hs], ?_⟩
       have hr : underflowMachine.runBranch (Loop.enter underflowMachine cfg) [0] =
           some ⟨{cfg.tapes with state := none, output := cfg.tapes.output ++ [true]}, rest⟩ := by
         simp [CountingAuxPDA.runBranch, drain_step cfg bit rest hs]

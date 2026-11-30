@@ -9743,8 +9743,7 @@ theorem replayLoop_haltsWithin {State : Type} (body : CountingAuxPDA k Bool Bool
   apply Loop.haltsWithin_of_rank body (replayLoopGuard tapes) valid rank visitClock _ _ cfg hin
   · intro c hc ht
     obtain ⟨g, rest, hr⟩ := hnonempty c hc ht
-    rw [hrank c (g :: rest) hr]
-    exact ⟨C.pendingVisitBound_pos_cons g rest, hbody c g rest hr⟩
+    exact hbody c g rest hr
   · intro c hc ht indices out hrun hout
     obtain ⟨g, rest, hr⟩ := hnonempty c hc ht
     rw [hrank c (g :: rest) hr]
@@ -14724,7 +14723,7 @@ private theorem LayerIteration.bounds
   refine ⟨?_, ?_⟩
   · have hclock := Loop.haltsWithin_of_rank body guard valid rank clock (fun c h ht => by
       obtain ⟨g, rest, sum, hs⟩ := hactive c h ht
-      exact ⟨hRank c (g :: rest) sum hs ▸ Nat.zero_lt_succ _, hbody c g rest sum hs⟩)
+      exact hbody c g rest sum hs)
       hnext cfg hin
     simpa only [hRank cfg gates tally hcfg] using hclock
   · have hpos c (hc : valid c) : ∀ i, |c.tapes.workTapePos i| ≤ (radius : ℤ) := by
@@ -22586,7 +22585,7 @@ private theorem nativeLayerControllerLoop_bounds {k m : ℕ} {Q Child : Type}
   refine ⟨?_, ?_⟩
   · have hTime := Loop.haltsWithin_of_rank body guard inv rank clock (fun c hi hg => by
       obtain ⟨st, hv⟩ := hActive c hi hg
-      exact ⟨by rw [hRank c (some st) hv]; exact st.rank_pos N, (hBody c st hv).1⟩)
+      exact (hBody c st hv).1)
       hStep cfg hCfg
     apply hTime.mono
     obtain ⟨state, hv⟩ := hCfg
