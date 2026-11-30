@@ -20,9 +20,11 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitList
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Sum
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.StoredCount
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.InputLength
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.CodecWordMachines
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordsCfg
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.Reverse
@@ -13925,6 +13927,155 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
     dsimp only [result]
     rw [hStart]
     exact hRealized
+
+private def trueLeafKind {G : Type} : GateKind G → Bool
+  | .leaf value => value
+  | _ => false
+
+open MultiTapeTM MultiTapeTM.ComputableInSpace in
+private theorem trueLeafKind_inSpace :
+    ComputableInSpace (trueLeafKind (G := ℕ)) (encGateKind encNat) encBool
+      (fun kind => (encGateKind encNat kind).length) := by
+  let encTail := encSum (encSum encNat (encPair encNat encNat)) encUnit
+  have hleaf := budget_id (enc := encBool) (BigOLe.refl _)
+  have htail : ComputableInSpace (fun _ : (ℕ ⊕ (ℕ × ℕ)) ⊕ Unit => false)
+      encTail encBool (fun arg => (encTail arg).length) :=
+    budget_const false
+  apply ((sumElim hleaf htail).of_encIn_eq (GateKind.equivSum ℕ) fun _ => rfl).of_enc_eq
+  intro kind
+  cases kind with
+  | leaf b => rfl
+  | or => rfl
+  | and inputs => cases inputs <;> rfl
+
+private def trueLeafAt (D : LayeredSemiUnboundedCircuit (Fin N)) (i : ℕ) : Bool :=
+  if h : i < N then trueLeafKind (D.kind ⟨i, h⟩) else false
+
+private theorem trueLeafAt_eq_true {D : LayeredSemiUnboundedCircuit (Fin N)}
+    {i : ℕ} (hi : i < N) :
+    trueLeafAt D i = true ↔ D.kind ⟨i, hi⟩ = .leaf true := by
+  rw [trueLeafAt, dite_eq_left hi]
+  cases D.kind ⟨i, hi⟩ <;> simp [trueLeafKind]
+
+open Classical in
+/-- The initial tally is the number of true leaves and has zero total under every seed.
+The initial layer is min-isolated because a true leaf has only its leaf proof tree. -/
+private theorem baseLayerTally_spec (D : LayeredSemiUnboundedCircuit (Fin N))
+    (hnorm : D.InNormalForm) (seed : Fin (Cslib.Code.JustesenFamily.codeLength N 0) → Bool) :
+    let w := D.generatedGateWeight seed
+    let reference := LayerTranscript.minimum D 0 w
+    ((List.range N).countP (trueLeafAt D) = reference.selected.card) ∧
+      (∑ g ∈ reference.selected, reference.weightAt w g) = 0 ∧
+      ∀ g : LayerGate D 0, D.Eval g.val →
+        ∃! p : ProofTree D g.val, IsMinOn (ProofTree.weight w) Set.univ p := by
+  intro w reference
+  have htrue (g : LayerGate D 0) (he : D.Eval g.val) : D.kind g.val = .leaf true := by
+    obtain ⟨b, hb⟩ := hnorm.leaf_of_layer_zero g.property
+    exact ((D.eval_leaf hb).mp he) ▸ hb
+  have hselected (g : LayerGate D 0) : g ∈ reference.selected ↔ D.Eval g.val := by
+    change g ∈ (LayerTranscript.minimum D 0 w).selected ↔ _
+    rw [LayerTranscript.selected_minimum]
+    simp
+  have hexact (g : LayerGate D 0) (he : D.Eval g.val) :
+      ∃! p : ProofTree D g.val, IsMinOn (ProofTree.weight w) Set.univ p := by
+    let p : ProofTree D g.val := .leaf (htrue g he)
+    let _ := ProofTree.subsingleton_of_leaf (htrue g he)
+    exact ⟨p, isMinOn_univ_iff.mpr (fun q => (congrArg (ProofTree.weight w)
+      (Subsingleton.elim p q)).le), fun q _ => Subsingleton.elim q p⟩
+  refine ⟨?_, ?_, hexact⟩
+  · let trueLeaves := (List.range N).filter (trueLeafAt D)
+    have hn : trueLeaves.Nodup := List.nodup_range.filter _
+    rw [List.countP_eq_length_filter, ← List.toFinset_card_of_nodup hn]
+    have hindex {i} (hi : i ∈ trueLeaves.toFinset) : i < N :=
+      List.mem_range.mp (List.mem_filter.mp (List.mem_toFinset.mp hi)).1
+    have hkind {i} (hi : i ∈ trueLeaves.toFinset) : D.kind ⟨i, hindex hi⟩ = .leaf true :=
+      (trueLeafAt_eq_true (hindex hi)).mp (List.mem_filter.mp (List.mem_toFinset.mp hi)).2
+    let toLayer (i : ℕ) (hi : i ∈ trueLeaves.toFinset) : LayerGate D 0 :=
+      ⟨⟨i, hindex hi⟩, hnorm.layer_zero_of_leaf (hkind hi)⟩
+    refine Finset.card_bij toLayer ?_ ?_ ?_
+    · intro i hi
+      exact (hselected _).mpr ((D.eval_leaf (hkind hi)).mpr rfl)
+    · intro i _ j _ he
+      exact congrArg (fun g : LayerGate D 0 => g.val.val) he
+    · intro g hg
+      refine ⟨g.val.val, ?_, Subtype.ext (Fin.ext rfl)⟩
+      exact List.mem_toFinset.mpr (List.mem_filter.mpr
+        ⟨List.mem_range.mpr g.val.isLt,
+          (trueLeafAt_eq_true g.val.isLt).mpr (htrue g ((hselected g).mp hg))⟩)
+  · apply Finset.sum_eq_zero
+    intro g hg
+    obtain ⟨p, _, hw⟩ := LayerTranscript.weightAt_minimum (w := w) g ((hselected g).mp hg)
+    let _ := ProofTree.subsingleton_of_leaf (htrue g ((hselected g).mp hg))
+    rw [hw, Subsingleton.elim p (.leaf (htrue g ((hselected g).mp hg)))]
+    simp [ProofTree.weight, w, generatedGateWeight, seededGateWeight,
+      htrue g ((hselected g).mp hg)]
+
+open AuxPDA AuxPDACompiler MultiTapeTM MultiTapeTM.ComputableInSpace in
+/-- Compute the initial count and sum from the compiled circuit's binary gate IDs in
+logarithmic workspace. This same initial tally is correct for every generated seed. -/
+private theorem compiledBaseLayerTally_inSpace {A : Type} (encA : A ↪ List Bool)
+    {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
+    (eState : State ≃ Fin mState) (spaceWindow timeFactor timeDegree : ℕ) :
+    let S (a : A) := (encA a).length.log2 + 1
+    let s (a : A) := spaceWindow * S a
+    let t (a : A) := timeFactor * ((encA a).length + 1) ^ timeDegree
+    let N (a : A) := compiledGateCount mStack mState k (encA a).length (s a) (t a)
+    let D (a : A) := compileAuxPDA M eStack eState (encA a) (s a) (t a)
+    let tally (a : A) := ((List.range (N a)).countP (trueLeafAt (D a)), 0)
+    ComputableInSpace tally encA (encPair encNat encNat) S ∧
+      ∀ (a : A) (seed : Fin (Cslib.Code.JustesenFamily.codeLength (N a) 0) → Bool),
+        let w := (D a).generatedGateWeight seed
+        let reference := LayerTranscript.minimum (D a) 0 w
+        (tally a).1 = reference.selected.card ∧
+          (tally a).2 = ∑ g ∈ reference.selected, reference.weightAt w g ∧
+          ∀ g : LayerGate (D a) 0, (D a).Eval g.val →
+            ∃! p : ProofTree (D a) g.val, IsMinOn (ProofTree.weight w) Set.univ p := by
+  classical
+  intro S s t N D tally
+  obtain ⟨hs, ht⟩ := compileAuxPDA_window_clock_inSpace encA spaceWindow timeFactor timeDegree
+  have hRadius : s ≼ S := .of_le_linear spaceWindow 0 fun _ => by simp [s]
+  have hN : ComputableInSpace N encA encNat S :=
+    compiledGateCount_inSpace mStack mState k (inputLength_inSpace encA) hs hRadius ht
+  obtain ⟨hctx, hs', hRadius', ht'⟩ := replayQuery_parameters encNat encA s t hs ht hRadius
+  let B := replayQueryBudget encNat encA
+  let gate (q : ℕ × A) : Fin (N q.2) :=
+    if h : q.1 < N q.2 then ⟨q.1, h⟩ else ⟨0, Nat.zero_lt_succ _⟩
+  have hn := budget_inputLength hctx
+  have hcount := compiledGateCount_inSpace mStack mState k hn hs' hRadius' ht'
+  have hi := budget_registers hctx
+  have hvalid : ComputableInSpace (fun q : ℕ × A => decide (q.1 < N q.2))
+      (encPair encNat encA) encBool B := budget_natLt hi hcount
+  have hgate : ComputableInSpace (fun q => (gate q).val) _ encNat B :=
+    (budget_ite hvalid hi (budget_const 0)).of_enc_eq fun q =>
+      congrArg encNat (by by_cases h : q.1 < N q.2 <;> simp [gate, h])
+  have hkind : ComputableInSpace (fun q : ℕ × A => ((D q.2).kind (gate q)).map Fin.val)
+      (encPair encNat encA) (encGateKind encNat) B :=
+    compileAuxPDA_kind_inSpace M eStack eState hn hs' hRadius' ht' hgate
+  have hquery : ComputableInSpace (fun q : ℕ × A => trueLeafAt (D q.2) q.1)
+      (encPair encNat encA) encBool (fun q => (encNat q.1).length + S q.2) := by
+    refine (budget_ite hvalid (budget_comp_linear trueLeafKind_inSpace hkind)
+      (budget_const false)).of_enc_eq fun q => congrArg encBool ?_
+    change (if h : q.1 < N q.2 then trueLeafKind ((D q.2).kind ⟨q.1, h⟩) else false) =
+      (if decide (q.1 < N q.2) = true then
+        trueLeafKind (((D q.2).kind (gate q)).map Fin.val) else false)
+    by_cases h : q.1 < N q.2
+    · simp only [dite_eq_left h, decide_eq_true h, ite_true, gate]
+      cases (D q.2).kind ⟨q.1, h⟩ with
+      | leaf b => rfl
+      | or => rfl
+      | and inputs => cases inputs <;> rfl
+    · simp [h]
+  have hbase : ComputableInSpace (fun a => (List.range (N a)).countP (trueLeafAt (D a)))
+      encA encNat S :=
+    (hN.countWith hquery).weaken (.of_le_linear 2 0 fun a => by
+      change ((encA a).length.log2 + 1) + (encA a).length.log2 ≤
+        2 * ((encA a).length.log2 + 1) + 0
+      omega)
+  refine ⟨budget_prod hbase (budget_const 0), fun a seed => ?_⟩
+  obtain ⟨hc, hs, hi⟩ := baseLayerTally_spec (D a)
+    (compileAuxPDA_inNormalForm M eStack eState (encA a) (s a) (t a)) seed
+  exact ⟨hc, hs.symm, hi⟩
 
 end LayerExecution
 
