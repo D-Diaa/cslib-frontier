@@ -5017,6 +5017,7 @@ public import CslibFrontier.Crypto.Computational.SIS.ModulusSwitch
 public import CslibFrontier.Computability.WordRAM.Realization.Branch
 public import CslibFrontier.Foundations.BooleanAnalysis.NoiseSampling
 public import CslibFrontier.Algorithms.Lean.ZFunction.Search
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowInduction
 public import CslibFrontier.Foundations.Data.List.Counting
 public import CslibFrontier.Crypto.Protocols.VOLE.ROExtractor
 public import CslibFrontier.Crypto.Computational.SchnorrSignature

@@ -257,7 +257,8 @@ theorem exists_all_errors : ∃ (pad : ℕ) (ζ η C : ℝ), 0 < ζ ∧ 2 * entr
   have hη0 : 0 < η := by positivity
   have hηs : η ≤ scale := min_le_left _ _
   have hη1 : η ≤ 1 := (min_le_right _ _).trans (min_le_left _ _)
-  have hηθ : η ≤ 4096 * (HP.θ / 2) := ((min_le_right _ _).trans (min_le_right _ _)).trans (by linarith)
+  have hηθ : η ≤ 4096 * (HP.θ / 2) :=
+    ((min_le_right _ _).trans (min_le_right _ _)).trans (by linarith)
   obtain ⟨L₁, hL₁⟩ := exists_prep_rowFunction HP
   obtain ⟨L₂, hL₂⟩ := exists_score_rowFunction HP
   obtain ⟨L₃, hL₃⟩ := exists_rowFunction HP hζ
@@ -326,5 +327,251 @@ theorem exists_all_errors : ∃ (pad : ℕ) (ζ η C : ℝ), 0 < ζ ∧ 2 * entr
     rw [heq]
     exact hle (h₂ hL₂ P B e₀ Hz p Cb M E τ hpad hpζ hpη hwalk hCb hM hready hE hshape hE0)
       (by linarith)
+
+open Classical in
+/-- The multiplier of a narrow task, from the detectors at a budget just below. -/
+theorem mult_error {Lγ : ℝ} (hLγ : 0 ≤ Lγ)
+    (hγ : ∀ a b : ℝ, |HP.γ a ^ (4⁻¹ : ℝ) - HP.γ b ^ (4⁻¹ : ℝ)| ≤ Lγ * |a - b|)
+    {P : ℕ} [Fact P.Prime] {B : HierarchyBase HP} {e₀ : ZMod P → ℝ} {Hz : Horizon P}
+    {p : EstimatorParams} {Cb : ℝ} {M : ℕ} {E : ℕ → Estimates P HP} {τ : RowTask P HP}
+    (hCb : 1 ≤ Cb) (hM : 0 < M) (hready : τ.Ready p B Hz M)
+    (hE : ∀ m < M, Trusted p B e₀ Hz Cb m (E m)) (hn : τ.detectors.isSome = true) :
+    rate τ.frame.a / rate τ.frame.u * vertexNormPow 4 P (rate τ.frame.a)
+      (τ.frame.Y (copyBase P HP) τ.frame.a) (fun σ y =>
+        trueMult B τ y ^ (4⁻¹ : ℝ) - taskMult E M τ σ y ^ (4⁻¹ : ℝ)) ≤
+      (Lγ * (2 * HP.k) * payUnit p Cb M τ) ^ 4 := by
+  have hCb0 : 0 ≤ Cb := by linarith
+  have hpay0 := payUnit_nonneg (p := p) (M := M) (τ := τ) hCb0
+  have hP : (0 : ℝ) < P := by exact_mod_cast (Fact.out : P.Prime).pos
+  have hg := hready.geo
+  have ha := hg.narrow hn
+  obtain ⟨n, hn'⟩ := Option.isSome_iff_exists.1 hn
+  rcases hb : τ.prep with _ | _
+  · have htrue : trueMult B τ = fun y => HP.γ (B.detMax P τ.stage n y) := by
+      funext y
+      simp only [trueMult, hn', hb]
+    have hest : taskMult E M τ = fun σ y => HP.γ (maxVec (fun i => (E (M - 1)).vec
+        (terminalDetector τ.frame τ.stage i)) n σ y) := by
+      funext σ y
+      simp only [taskMult, hn', hb]
+    let ev (i : ℕ) : ℝ := Cb * allowance p.A (M - 1)
+      ((terminalDetector τ.frame τ.stage i).rank HP.k) τ.stage τ.stage
+    have hev (i : ℕ) : 0 ≤ ev i := mul_nonneg hCb0 (allowance_pos _ _ _ _ _).le
+    have hvec (i : ℕ) (hi : i < n) : vertexNormPow 4 P (rate τ.stage)
+        (retainedMask τ.frame.terminal (side P τ.stage) (copyBase P HP) τ.frame.st)
+        (fun σ y => B.detVec P τ.stage i y - (E (M - 1)).vec
+          (terminalDetector τ.frame τ.stage i) σ y) ≤ ev i ^ 4 := by
+      have hrk := rank_multiplier τ hn' hi hg.valid hb
+      exact (hE (M - 1) (by omega)).vec (terminalDetector τ.frame τ.stage i)
+        (ready_detector (p := p) (B := B) (Hz := Hz) (l := τ.stage) (u := τ.frame.u) (M := M)
+          (m := M - 1) hg.base_ne hg.roof_le hg.fits hg.stage_le_u hready.u_le (Nat.sub_le _ _)
+          hrk.1)
+    have hmax := vertexNormPow_max_le (B := B) (P := P) (N := P) (u := rate τ.stage)
+      (X := retainedMask τ.frame.terminal (side P τ.stage) (copyBase P HP) τ.frame.st)
+      (mul_nonneg hP.le (rate_pos τ.stage).le) hLγ hγ (l := τ.stage) (n := n)
+      (v := fun i => (E (M - 1)).vec (terminalDetector τ.frame τ.stage i))
+      (fun i _ => hev i) hvec
+    have hrate : rate τ.stage / rate τ.frame.u =
+        ((2 : ℝ) ^ ((τ.frame.u : ℝ) - τ.stage)) ^ 4 := by
+      rw [← rate_div_rpow, ← Real.rpow_natCast,
+        ← Real.rpow_mul (div_nonneg (rate_pos _).le (rate_pos _).le)]
+      norm_num
+    have hnk : n ≤ HP.k := by
+      rcases Nat.eq_zero_or_pos n with h0 | h0
+      · omega
+      · have := (rank_multiplier τ hn' (Nat.sub_lt h0 one_pos) hg.valid hb).1
+        omega
+    rw [htrue, hest, ha, hrate]
+    refine (mul_le_mul_of_nonneg_left hmax (by positivity)).trans ?_
+    rw [← mul_pow]
+    have hsum0 : 0 ≤ ∑ i ∈ range n, ev i := sum_nonneg fun i _ => hev i
+    refine pow_le_pow_left₀ (by positivity) ?_ 4
+    have hone (i : ℕ) (hi : i ∈ range n) :
+        (2 : ℝ) ^ ((τ.frame.u : ℝ) - τ.stage) * ev i ≤ 2 * payUnit p Cb M τ := by
+      have hrk := (rank_multiplier τ hn' (mem_range.1 hi) hg.valid hb).2
+      have hal := allowance_le (A := p.A) (M := M) (a := τ.frame.a) (pad := 0) hrk hg.stage_le_u
+        (by rw [ha]; omega : τ.stage ≤ τ.frame.a + 0) (M - 1) (by omega)
+      rw [pow_zero, one_mul] at hal
+      calc _ = Cb * ((2 : ℝ) ^ ((τ.frame.u : ℝ) - τ.stage) * allowance p.A (M - 1)
+            ((terminalDetector τ.frame τ.stage i).rank HP.k) τ.stage τ.stage) := by
+            dsimp only [ev]; ring
+        _ ≤ Cb * (2 * (((2 : ℝ) ^ p.A)⁻¹ * allowance p.A M τ.rank τ.frame.a τ.frame.u)) :=
+            mul_le_mul_of_nonneg_left hal hCb0
+        _ = _ := by unfold payUnit; ring
+    calc _ = Lγ * ∑ i ∈ range n, (2 : ℝ) ^ ((τ.frame.u : ℝ) - τ.stage) * ev i := by
+          rw [mul_sum, mul_sum, mul_sum]
+          exact sum_congr rfl fun i _ => by ring
+      _ ≤ Lγ * ∑ _i ∈ range n, 2 * payUnit p Cb M τ :=
+          mul_le_mul_of_nonneg_left (sum_le_sum hone) hLγ
+      _ = Lγ * (2 * n) * payUnit p Cb M τ := by
+          rw [sum_const, card_range, nsmul_eq_mul]; ring
+      _ ≤ _ := by
+          have : (n : ℝ) ≤ HP.k := by exact_mod_cast hnk
+          gcongr
+  · have htrue (y : ZMod P) : trueMult B τ y = 1 := by simp only [trueMult, hn', hb]
+    have hest (σ) (y : ZMod P) : taskMult E M τ σ y = 1 := by simp only [taskMult, hn', hb]
+    simp only [htrue, hest, sub_self, vertexNormPow, abs_zero]
+    simp only [ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, sum_const_zero,
+      expect_const_zero, mul_zero]
+    positivity
+
+open Classical in
+/-- **The induction step for tables.** -/
+theorem exists_row_step : ∃ (pad : ℕ) (ζ η C : ℝ), 0 < ζ ∧ 2 * entryCap HP ≤ 16 ^ pad ∧ 0 ≤ C ∧
+    ∀ (P : ℕ) [Fact P.Prime] (B : HierarchyBase HP) (e₀ : ZMod P → ℝ) (Hz : Horizon P)
+      (p : EstimatorParams) (Cb : ℝ) (M : ℕ) (E : ℕ → Estimates P HP) (τ : RowTask P HP),
+      p.pad = pad → p.ζ = ζ → p.η = η → walkGap 3 ^ (2 * p.walk) ≤ ((2 * 256 : ℝ)⁻¹) ^ 4 →
+      1 ≤ Cb → HP.K * tableCap HP * 16 ≤ Cb ^ 4 → C ≤ ((2 : ℝ) ^ p.A) ^ 4 → 0 < M →
+      τ.Ready p B Hz M → (∀ m < M, Trusted p B e₀ Hz Cb m (E m)) → (∀ m, (E m).Shaped) →
+      (E 0).row = 0 →
+      rootDistPow 4 P (rate τ.frame.u) (τ.frame.X (copyBase P HP))
+        (τ.frame.Y (copyBase P HP) τ.frame.a) (τ.truth B) (rowEst p B E M τ) ≤
+          (Cb * allowance p.A M τ.rank τ.frame.a τ.frame.u) ^ 4 := by
+  obtain ⟨pad, ζ, η, C, hζ, hd, hC, herr⟩ := exists_all_errors HP
+  obtain ⟨Lγ, hLγ, hγ⟩ := exists_gamma_root HP
+  obtain ⟨Li, hLi, hi⟩ := exists_incoming_root HP
+  have hcap : (0 : ℝ) ≤ tableCap HP := zero_le_one.trans one_le_tableCap
+  have hKc : (0 : ℝ) ≤ colCap HP := Nat.cast_nonneg _
+  set D : ℝ := 8 * (C + 16 * tableCap HP * colCap HP * (256 * Li ^ 4 * C +
+    (Lγ * (2 * HP.k)) ^ 4))
+  have hD : C ≤ D := by
+    have : 0 ≤ 16 * tableCap HP * colCap HP * (256 * Li ^ 4 * C + (Lγ * (2 * HP.k)) ^ 4) := by
+      positivity
+    dsimp only [D]
+    linarith
+  refine ⟨pad, ζ, η, D, hζ, hd, hC.trans hD, ?_⟩
+  intro P _ B e₀ Hz p Cb M E τ hpad hpζ hpη hwalk hCb hCb4 hA hM hready hE hshape hE0
+  have hg := hready.geo
+  have hCb0 : 0 ≤ Cb := by linarith
+  have hP : (0 : ℝ) < P := by exact_mod_cast (Fact.out : P.Prime).pos
+  have hNu : (0 : ℝ) ≤ P * rate τ.frame.u := mul_nonneg hP.le (rate_pos _).le
+  have hal := allowance_pos p.A M τ.rank τ.frame.a τ.frame.u
+  have hpζ0 : 0 < p.ζ := hpζ ▸ hζ
+  by_cases hopen : Open p.A M τ.rank τ.frame.a τ.frame.u
+  swap
+  · -- a closed task
+    have hest : rowEst p B E M τ = 0 := by
+      funext σ x y
+      rw [rowEst, ite_eq_right hopen]
+      rfl
+    rw [hest]
+    refine (rootDistPow_zero_le (Hz := Hz) (hg.u_le.trans hg.roof_le)
+      (shape_truth p hpζ0 B τ)).trans (hCb4.trans (pow_le_pow_left₀ hCb0 ?_ 4))
+    exact le_mul_of_one_le_right hCb0 (one_le_allowance hopen)
+  -- the final payment
+  have hfinal {x : ℝ} (hx : x ≤ D * payUnit p Cb M τ ^ 4) :
+      x ≤ (Cb * allowance p.A M τ.rank τ.frame.a τ.frame.u) ^ 4 := by
+    refine hx.trans ?_
+    have h2 : (0 : ℝ) < ((2 : ℝ) ^ p.A) ^ 4 := by positivity
+    calc D * payUnit p Cb M τ ^ 4 = D / ((2 : ℝ) ^ p.A) ^ 4 *
+          (Cb * allowance p.A M τ.rank τ.frame.a τ.frame.u) ^ 4 := by
+          unfold payUnit
+          field_simp
+      _ ≤ 1 * (Cb * allowance p.A M τ.rank τ.frame.a τ.frame.u) ^ 4 :=
+          mul_le_mul_of_nonneg_right (div_le_one_of_le₀ hA h2.le) (by positivity)
+      _ = _ := one_mul _
+  obtain ⟨hpre, haux⟩ := herr P B e₀ Hz p Cb M E τ hpad hpζ hpη hwalk hCb hM hready hE hshape hE0
+  -- the usage mask
+  have hmask : rootDistPow 4 P (rate τ.frame.u) (τ.frame.X (copyBase P HP))
+      (τ.frame.Y (copyBase P HP) τ.frame.a) (preTruth p B τ) (preTable p B E M τ) ≤
+        C * payUnit p Cb M τ ^ 4 := by
+    refine le_trans ?_ hpre
+    refine (rowNormPow_le_mul (c := 1) hNu fun σ x y _ _ => ?_).trans_eq (one_mul _)
+    rw [one_mul]
+    unfold preTruth preTable
+    split_ifs
+    · rw [sub_self, abs_zero, zero_pow four_ne_zero]
+      exact pow_nonneg (abs_nonneg _) 4
+    · exact le_rfl
+  have hest (σ x y) : rowEst p B E M τ σ x y = preTable p B E M τ σ x y *
+      if τ.detectors.isSome then taskGate p B E M τ σ y * taskMult E M τ σ y else 1 := by
+    rw [rowEst, ite_eq_left hopen]
+  by_cases hn : τ.detectors.isSome = true
+  swap
+  · refine hfinal (le_trans (le_of_eq ?_) (hmask.trans (mul_le_mul_of_nonneg_right hD
+      (by positivity))))
+    unfold rootDistPow
+    congr 1
+    funext σ x y
+    rw [truth_eq p B τ hpζ0.ne', hest]
+    simp only [hn, Bool.false_eq_true, ↓reduceIte, mul_one]
+  -- a narrow task
+  obtain ⟨e, T, R₀, L, hH, hR⟩ := exists_taskFn_rowFunction p hpζ0 τ
+  have hpre0 (σ x y) : 0 ≤ preTruth p B τ σ x y := by
+    unfold preTruth
+    split_ifs
+    · exact le_rfl
+    · exact hH.nonneg _ _ _
+  have hpre' (σ x y) : preTable p B E M τ σ x y ∈ Set.Icc 0 (tableCap HP) := by
+    unfold preTable
+    split_ifs
+    · exact ⟨le_rfl, hcap⟩
+    · obtain ⟨h₁, h₂⟩ := rowFunction_mem hH
+        ((rowState τ.frame (copyBase P HP) p.walk HP.K p.η p.ζ (lineSet p.roof p.pad τ)
+          (lineOf B p.roof E τ) (prepEst E τ) M σ x).row y 0)
+        ((rowState τ.frame (copyBase P HP) p.walk HP.K p.η p.ζ (lineSet p.roof p.pad τ)
+          (lineOf B p.roof E τ) (prepEst E τ) M σ x).row y 1)
+        (firstRank {z | τ.frame.Y (copyBase P HP) τ.frame.a σ z} HP.K
+          (rowState τ.frame (copyBase P HP) p.walk HP.K p.η p.ζ (lineSet p.roof p.pad τ)
+            (lineOf B p.roof E τ) (prepEst E τ) M σ x).defaultValue
+          (rowState τ.frame (copyBase P HP) p.walk HP.K p.η p.ζ (lineSet p.roof p.pad τ)
+            (lineOf B p.roof E τ) (prepEst E τ) M σ x).row)
+      exact ⟨h₁, h₂.trans hR⟩
+  have hauxmem (x q : ℝ) : polynomialAuxCutoff4 HP.θ x q ∈ Set.Icc 0 1 :=
+    ⟨polynomialAuxCutoff4_nonneg _ _ _, polynomialAuxCutoff4_le_one _ _ _⟩
+  have haux' : rootDistPow 4 P (rate τ.frame.u) (τ.frame.X (copyBase P HP))
+      (τ.frame.Y (copyBase P HP) τ.frame.a)
+      (auxTruth τ.frame (copyBase P HP) HP.K (polynomialAuxCutoff4 HP.θ) (τ.matrix B))
+      (taskTable p B E M τ fun x _ q => polynomialAuxCutoff4 HP.θ x q) ≤
+        C * payUnit p Cb M τ ^ 4 := by
+    refine (le_of_eq ?_).trans haux
+    unfold rootDistPow
+    congr 1
+    funext σ x y
+    have hr := firstRank_target τ.frame (copyBase P HP) HP.K (τ.matrix B) (secondTrue B τ) p.ζ σ x
+    simp only [auxTruth, trueRowTable, hr]
+  have hf := rate_pos τ.frame.a
+  have hu := rate_pos τ.frame.u
+  have hnar := rootDistPow_narrow_le (N := P) (u := rate τ.frame.u) (f := rate τ.frame.a)
+    (X := τ.frame.X (copyBase P HP)) (Y := τ.frame.Y (copyBase P HP) τ.frame.a) hP hu hf
+    (k := colCap HP) colCap_pos hLi (τ := HP.incomingCutoff) incoming_mem hi
+    (A := preTruth p B τ) (A' := preTable p B E M τ) (C := tableCap HP)
+    (I := auxTruth τ.frame (copyBase P HP) HP.K (polynomialAuxCutoff4 HP.θ) (τ.matrix B))
+    (I' := taskTable p B E M τ fun x _ q => polynomialAuxCutoff4 HP.θ x q)
+    (g := fun _ => trueMult B τ) (g' := taskMult E M τ) hpre0 hpre' (fun σ x y => hauxmem _ _)
+    (fun σ x y => hauxmem _ _) (fun _ => trueMult_mem B τ) (taskMult_mem E M τ)
+    (fun σ y _ => ?_) (fun σ y _ => ?_)
+  rotate_left
+  · have h := (shape_truth p hpζ0 B τ).col σ y hn
+    refine le_trans (le_of_eq ?_) h
+    congr 1
+    refine filter_congr fun x _ => ?_
+    rw [truth_eq p B τ hpζ0.ne']
+    simp only [hn, ↓reduceIte]
+    rfl
+  · have h := (shape_rowEst p hpζ0 B E M τ).col σ y hn
+    refine le_trans (le_of_eq ?_) h
+    congr 1
+    refine filter_congr fun x _ => ?_
+    rw [hest]
+    simp only [hn, ↓reduceIte]
+    rfl
+  refine hfinal (le_trans (le_of_eq ?_) (hnar.trans ?_))
+  · unfold rootDistPow
+    congr 1
+    funext σ x y
+    rw [truth_eq p B τ hpζ0.ne', hest]
+    simp only [hn, ↓reduceIte]
+    rfl
+  · have hmult := mult_error HP hLγ hγ hCb hM hready hE hn
+    have hpay0 := payUnit_nonneg (p := p) (M := M) (τ := τ) hCb0
+    rw [mul_pow] at hmult
+    calc _ ≤ 8 * (C * payUnit p Cb M τ ^ 4 + 16 * tableCap HP * colCap HP *
+          (256 * Li ^ 4 * (C * payUnit p Cb M τ ^ 4) +
+            (Lγ * (2 * HP.k)) ^ 4 * payUnit p Cb M τ ^ 4)) :=
+          mul_le_mul_of_nonneg_left (add_le_add hmask (mul_le_mul_of_nonneg_left (add_le_add
+            (mul_le_mul_of_nonneg_left haux' (by positivity)) hmult) (by positivity)))
+            (by norm_num)
+      _ = _ := by dsimp only [D]; ring
 
 end Matrix.HierarchyParams.H4RankEnvironment
