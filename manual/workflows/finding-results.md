@@ -106,13 +106,13 @@ rank domain or adding a cap. These deterministic lemmas do not supply integrated
 moments, recursive estimator budgets or a native class endpoint.
 
 For the actual hierarchy decoder, import
-[NormalizedAtomRows/BoundedLoss](../../CslibFrontier/Computability/LogSpaceDerandomization/NormalizedAtomRows/BoundedLoss.lean)
+[NormalizedAtomRows/Sharp](../../CslibFrontier/Computability/LogSpaceDerandomization/NormalizedAtomRows/Sharp.lean)
 and open `Matrix.FourthRootHierarchyParams.NormalizedRow`. `output HP ζ d v r` uses the
 actual bounded atom cutoff, core rank gate and `clip (v / ζ)`.
-`boundedLoss_root_bound` derives normalized fourth-root error from raw clipped error,
-nonnegative truth on the full rank set and common first loss bounded by `atomCap`.
-There is no upper bound on true first entries. Its exact saturation identities concern
-only output arguments. For a single full H4 environment,
+`rowFunction` shows that it is a `Cslib.RowCompression.RowFunction`, and
+`RowFunction.sharp_compression` bounds the fourth-root error of the compressed row by the raw
+clipped errors, for nonnegative truth on the full rank set and outside false first overflow.
+There is no upper bound on true first entries. For a single full H4 environment,
 [NormalizedAtomRows/Request](../../CslibFrontier/Computability/LogSpaceDerandomization/NormalizedAtomRows/Request.lean)'s
 `normalizedRequest_eq_output` identifies the existing request, preserving the narrower
 usage mask and full terminal rank. The [actual-output regressions](../../CslibFrontierTests/NormalizedAtomRows.lean)

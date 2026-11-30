@@ -208,7 +208,8 @@ theorem exists_compression_rowNormPow_le {scale : ℝ} (hs : 0 < scale) (hmargin
               (uncompressedRow (Δ σ x) (raw σ x) (j + 1) y)) := by
   classical
   obtain ⟨C, hC, hscales⟩ :=
-    (NormalizedRow.rowFunction HP hζ).sharp_compression (NormalizedRow.rank_pos HP) hs hmargin hcapscale
+    (NormalizedRow.rowFunction HP hζ).sharp_compression
+      (NormalizedRow.rank_pos HP) hs hmargin hcapscale
   refine ⟨C, hC, fun η hη hmargin hη1 => ?_⟩
   obtain ⟨A, hA, hbound⟩ := hscales η hη hmargin
   refine ⟨A, hA, fun {Ω V} _ _ N u hNu X Y _ _ n m hcapacity Δ raw truth hfirst hsecond
