@@ -19574,6 +19574,30 @@ private theorem LayerSweepWorkspaceOn.publish {core capacity big : ℕ} {S : Typ
   · have hs := congrArg AuxPDA.Cfg.stack hShape
     exact hs
 
+/-- The bounded nested view reconstructs a live controller configuration at a sweep entry. -/
+private theorem LayerSweepWorkspaceOn.reembed {core capacity big : ℕ} {S : Type}
+    {layout : ReplayVisitLayout core} {pad : Fin (core + 2 + 4 + capacity + 1 + 1) ↪ Fin big}
+    {marker : List Bool} {width : ℕ} {cfg : AuxPDA.Cfg big Bool Bool S input}
+    (h : LayerSweepWorkspaceOn layout pad marker width cfg) :
+    ∃ words : Fin 6 → List Bool, (∀ j, (words j).length ≤ width) ∧
+      (⟨cfg.tapes.withState (none : Option Unit), cfg.stack⟩ :
+        AuxPDA.Cfg _ Bool Bool Unit input) =
+        (appendLayerTallyTape (layerSweepLoadEntry layout words) marker).embedTapes pad
+          cfg.tapes.workTapes cfg.tapes.workTapePos := by
+  obtain ⟨words, bounded, hs⟩ := h
+  refine ⟨words, bounded, ?_⟩
+  rw [← hs]
+  exact AuxPDA.Cfg.ext (embed_viewCfg pad (cfg.tapes.withState none)).symm rfl
+
+/-- The restored sweep entry has the initial input position and empty output. -/
+private theorem LayerSweepWorkspaceOn.inputOutput {core capacity big : ℕ} {S : Type}
+    {layout : ReplayVisitLayout core} {pad : Fin (core + 2 + 4 + capacity + 1 + 1) ↪ Fin big}
+    {marker : List Bool} {width : ℕ} {cfg : AuxPDA.Cfg big Bool Bool S input}
+    (h : LayerSweepWorkspaceOn layout pad marker width cfg) :
+    cfg.tapes.inputPos = 0 ∧ cfg.tapes.output = [] := by
+  obtain ⟨_, _, hs⟩ := h
+  exact ⟨congrArg (fun c => c.tapes.inputPos) hs, congrArg (fun c => c.tapes.output) hs⟩
+
 private theorem LayerSweepWorkspaceOn.congr {core capacity big : ℕ} {S T : Type}
     {layout : ReplayVisitLayout core} {pad : Fin (core + 2 + 4 + capacity + 1 + 1) ↪ Fin big}
     {marker : List Bool} {width : ℕ}
@@ -20842,6 +20866,62 @@ private def LayerControllerBlankTape {k m : ℕ} (bank : LayerReplyTapes k m)
   tape = bank.registers 2 ∨ (∃ i : Fin (k + 1), tape = bank.query i.castSucc) ∨
     ∃ i : Fin 4, i ≠ 2 ∧ tape = route i
 
+private theorem LayerControllerBlankTape.ne_state {k m : ℕ}
+    {bank : LayerReplyTapes k m} {route : Fin 4 ↪ Fin m} {i : Fin m}
+    (hi : LayerControllerBlankTape bank route i) (hState : route 2 = bank.registers 3) :
+    i ≠ bank.registers 3 := by
+  rcases hi with rfl | ⟨j, rfl⟩ | ⟨j, hj, rfl⟩
+  · exact bank.registers.injective.ne (by decide)
+  · intro he
+    exact bank.separate j ⟨3, he.symm⟩
+  · rw [← hState]
+    exact route.injective.ne hj
+
+/-- Reuse the packed query and routing interface after replacing the live controller state.
+The input head and output are reset, and the other interface tapes keep their contents and heads. -/
+private theorem LayerControllerEntryReady.resume {k m : ℕ} {S T : Type}
+    {bank : LayerReplyTapes k m} {route : Fin 4 ↪ Fin m}
+    {cfg : AuxPDA.Cfg m Bool Bool S input} {r : LayerControllerRegisters}
+    (ready : LayerControllerEntryReady bank route cfg r)
+    (final : AuxPDA.Cfg m Bool Bool T input) (next : Option (NextLayerState ℕ))
+    (hRoute : route 2 = bank.registers 3)
+    (hInput : final.tapes.inputPos = 0) (hOutput : final.tapes.output = [])
+    (hState : final.tapes.workTapes (bank.registers 3) =
+      tapeOfList (encOption encNextLayerState next) ∧
+        final.tapes.workTapePos (bank.registers 3) = 0)
+    (hKeep : ∀ i, i = bank.registers 0 ∨ i = bank.registers 1 ∨
+      LayerControllerBlankTape bank route i →
+      final.tapes.workTapes i = cfg.tapes.workTapes i ∧
+        final.tapes.workTapePos i = cfg.tapes.workTapePos i) :
+    LayerControllerEntryReady bank route final (r.1, next) := by
+  have hFirst := hKeep (bank.registers 0) (.inl rfl)
+  have hContext := hKeep (bank.registers 1) (.inr (.inl rfl))
+  have hBlank (i) (hi : LayerControllerBlankTape bank route i) := hKeep i (.inr (.inr hi))
+  have hScratch := hBlank (bank.registers 2) (.inl rfl)
+  have hQuery (i : Fin (k + 1)) := hBlank (bank.query i.castSucc) (.inr (.inl ⟨i, rfl⟩))
+  have hBuffer (i : Fin 4) (hi : i ≠ 2) := hBlank (route i) (.inr (.inr ⟨i, hi, rfl⟩))
+  refine ⟨⟨hInput, hOutput, ?_, ?_⟩, ?_, ?_, ?_, ?_⟩
+  · intro i
+    fin_cases i
+    · exact hFirst.1.trans (ready.packed.words 0)
+    · exact hContext.1.trans (ready.packed.words 1)
+    · exact hScratch.1.trans (ready.packed.words 2)
+    · exact hState.1
+  · intro i
+    fin_cases i
+    · exact hFirst.2.trans (ready.packed.origins 0)
+    · exact hContext.2.trans (ready.packed.origins 1)
+    · exact hScratch.2.trans (ready.packed.origins 2)
+    · exact hState.2
+  · exact fun i => (hQuery i).1.trans (ready.queryBlank i)
+  · exact fun i => (hQuery i).2.trans (ready.queryOrigin i)
+  · exact fun i hi => (hBuffer i hi).1.trans (ready.routeBlank i hi)
+  · intro i
+    by_cases hi : i = 2
+    · rw [hi, hRoute]
+      exact hState.2
+    · exact (hBuffer i hi).2.trans (ready.routeOrigin i)
+
 /-- The reset restores the command query and routing entry conditions. The retained context
 is protected, and each required blank tape is cleared or was already blank at the origin. -/
 private theorem resetLayerController_entryReady {k m : ℕ} {S : Type}
@@ -21349,45 +21429,24 @@ private theorem layerValueExit_reentry {k m : ℕ} {S : Type}
     · obtain ⟨j, rfl⟩ := hi
       exact (hRouteHeads j).trans (hReady.routeOrigin j).symm
     · exact embed_workTapePos_of_notMem_range _ _ _ _ hi
-  have hBlank (i) (hi : LayerControllerBlankTape bank route i) :
-      data.workTapes i = cfg.tapes.workTapes i := by
-    refine hKeep i ?_ (fun he => hTally.2.2 (he ▸ hi))
-    rw [hState]
-    rcases hi with he | ⟨j, he⟩ | ⟨j, hj, he⟩
-    · rw [he]
-      exact bank.registers.injective.ne (by decide)
-    · intro hf
-      exact bank.separate j ⟨3, hf.symm.trans he⟩
-    · rw [he, ← hState]
-      exact route.injective.ne hj
-  have hFirst : data.workTapes (bank.registers 0) = cfg.tapes.workTapes (bank.registers 0) :=
-    hKeep _ (by rw [hState]; exact bank.registers.injective.ne (by decide)) hTally.1.symm
-  have hContext : data.workTapes (bank.registers 1) = cfg.tapes.workTapes (bank.registers 1) :=
-    hKeep _ (by rw [hState]; exact bank.registers.injective.ne (by decide)) hTally.2.1.symm
-  refine ⟨⟨⟨hReady.packed.inputOrigin, hReady.packed.outputBlank, ?_, ?_⟩,
-    ?_, ?_, ?_, ?_⟩, hTapes 4, hHead, hKeep⟩
-  · intro i
-    fin_cases i
-    · exact hFirst.trans (hReady.packed.words 0)
-    · exact hContext.trans (hReady.packed.words 1)
-    · exact (hBlank _ (.inl rfl)).trans (hReady.packed.words 2)
-    · change data.workTapes (bank.registers 3) = tapeOfList (encOption encNextLayerState next)
-      rw [← hState]
-      exact hStateWord
-  · intro i
-    change data.workTapePos (bank.registers i) = _
-    rw [hHead]
-    exact hReady.packed.origins i
-  · exact fun i => (hBlank _ (.inr (.inl ⟨i, rfl⟩))).trans (hReady.queryBlank i)
-  · intro i
-    change data.workTapePos (bank.query i.castSucc) = 0
-    rw [hHead]
-    exact hReady.queryOrigin i
-  · exact fun i hi => (hBlank _ (.inr (.inr ⟨i, hi, rfl⟩))).trans (hReady.routeBlank i hi)
-  · intro i
-    change data.workTapePos (route i) = 0
-    rw [hHead]
-    exact hReady.routeOrigin i
+  have hRoute : route 2 = bank.registers 3 := hState
+  refine ⟨hReady.resume ⟨data, cfg.stack⟩ next hRoute hReady.packed.inputOrigin
+    hReady.packed.outputBlank ?_ ?_, hTapes 4, hHead, hKeep⟩
+  · rw [← hState]
+    exact ⟨hStateWord, (congrFun hHead (e 2)).trans (hReady.routeOrigin 2)⟩
+  · intro i hi
+    have hn : i ≠ e 2 := by
+      rw [hState]
+      rcases hi with rfl | rfl | hi
+      · exact bank.registers.injective.ne (by decide)
+      · exact bank.registers.injective.ne (by decide)
+      · exact hi.ne_state hRoute
+    have htally : i ≠ e 4 := by
+      rcases hi with rfl | rfl | hi
+      · exact hTally.1.symm
+      · exact hTally.2.1.symm
+      · exact fun he => hTally.2.2 (he ▸ hi)
+    exact ⟨hKeep i hn htally, congrFun hHead i⟩
 
 /-- Both value routes implement the concrete controller phase. At a ready entry the
 advance or completion has one trace, restores the controller, and stores the tagged result. -/
@@ -21714,27 +21773,58 @@ private theorem layerChildController_resetOutside {small big : ℕ} {S T : Type}
       · exact hOutside i hr
     exact ⟨hw.trans hEntry.1, hp.trans hEntry.2⟩
 
+/-- Running the nested sweep leaves the controller query and routing tapes available. -/
+private structure LayerControllerSweepPlacement {big small k : ℕ} (bank : LayerReplyTapes k big)
+    (tapes : Fin 8 ↪ Fin big) (pad : Fin small ↪ Fin big) : Prop where
+  routeOutside : ∀ i, tapes i ∉ Set.range pad
+  registerOutside : ∀ i, bank.registers i ∉ Set.range pad
+  queryOutside : ∀ i : Fin (k + 1), bank.query i.castSucc ∉ Set.range pad
+  state : tapes 2 = bank.registers 3
+
+/-- Recover the six bounded scratch words from a live controller. Re-embedding them
+leaves the routed handler entry and the outer command-query registers unchanged. -/
+private theorem layerChildController_entryFromWorkspace {core capacity big k : ℕ} {S : Type}
+    (layout : ReplayVisitLayout core)
+    (pad : Fin (core + 2 + 4 + capacity + 1 + 1) ↪ Fin big)
+    (e : Fin 8 ↪ Fin big) (bank : LayerReplyTapes k big) (regs : LayerControllerRegisters)
+    (marker : List Bool) (width : ℕ) (cfg : AuxPDA.Cfg big Bool Bool S input)
+    (command : LayerChildCommand)
+    (hWorkspace : LayerSweepWorkspaceOn layout pad marker width cfg)
+    (hReady : LayerControllerEntryReady bank (layerValueRoute (layerControllerValueTapes e))
+      cfg regs) :
+    let route := layerValueRoute (layerControllerValueTapes e)
+    ∃ words : Fin 6 → List Bool, (∀ j, (words j).length ≤ width) ∧
+      let outer := (appendLayerTallyTape (layerSweepLoadEntry layout words) marker).embedTapes pad
+        cfg.tapes.workTapes cfg.tapes.workTapePos
+      LayerControllerEntryReady bank route outer regs ∧
+        layerCommandHandlerEntry route (some (.child command)) outer =
+          layerCommandHandlerEntry route (some (.child command)) cfg := by
+  intro route
+  obtain ⟨words, hWidth, he⟩ := hWorkspace.reembed
+  refine ⟨words, hWidth, ?_⟩
+  rw [← he]
+  exact ⟨hReady.withState none, rfl⟩
+
 /-- Every child sweep trace extends uniquely to a complete controller child phase.
 The reset installs the reply-derived state at the tape origin, preserving the stack. -/
-private theorem layerChildPhase_fromPublication {core capacity big k : ℕ} {S Q : Type}
+private theorem layerChildPhase_fromPublication {core capacity big k commandWork : ℕ} {S Q : Type}
     (layout : ReplayVisitLayout core)
     (e : Fin 8 ↪ Fin big) (pad : Fin (core + 2 + 4 + capacity + 1 + 1) ↪ Fin big)
     (copy pub : Fin 3 ↪ Fin big)
     (sweep : CountingAuxPDA (core + 2 + 4 + capacity + 1 + 1) Bool Bool S)
     (tm : MultiTapeTM (k + 1) Bool Q) (replyBank : LayerReplyTapes k big) (status : Fin big)
+    (commandBank : LayerReplyTapes commandWork big) (regs : LayerControllerRegisters)
     (command : LayerChildCommand) (incoming : Fin 6 → List Bool) (marker : List Bool)
     (outerTapes : Fin big → ℤ → Option Bool) (outerHeads : Fin big → ℤ)
     (sweepClock width radius queryClock querySpace replyWidth workspaceWidth : ℕ)
-    (hOutside : ∀ j, e j ∉ Set.range pad) (hPub : pub 0 = e 4)
-    (hRouteReady : ∀ j : Fin 4, j ≠ 2 →
-      outerTapes (layerValueRoute (layerControllerValueTapes e) j) = tapeOfList [] ∧
-        outerHeads (layerValueRoute (layerControllerValueTapes e) j) = 0)
+    (placement : LayerControllerSweepPlacement commandBank e pad) (hPub : pub 0 = e 4)
     (hExtra : ∀ j : Fin 8, 4 ≤ j.val →
       outerTapes (e j) = tapeOfList [] ∧ outerHeads (e j) = 0)
     (hPacket : (layerChildControllerPacketWord command).length ≤ width) :
     let nested := appendLayerTallyTape (layerSweepLoadEntry (input := input) layout incoming) marker
     let outer := nested.embedTapes pad outerTapes outerHeads
     let route := layerValueRoute (layerControllerValueTapes e)
+    LayerControllerEntryReady commandBank route outer regs →
     let entry := layerCommandHandlerEntry route (some (.child command)) outer
     let extras := entry.tapes.workTapes
     let heads := entry.tapes.workTapePos
@@ -21768,20 +21858,18 @@ private theorem layerChildPhase_fromPublication {core capacity big k : ℕ} {S Q
         phase.runBranch start (correspondence trace).val = some last ∧ last.Halted ∧
         let observed := nativeLayerSweepObserve status (replyBank.registers 3) replyWidth mid
         let next := applyLayerReply (command.resume, observed)
-        let replyData : AuxPDA.Cfg big Bool Bool Unit input :=
-          ⟨nativeLayerReplyData status (replyBank.registers 3) mid command.resume replyWidth,
-            mid.stack⟩
-        let data := publishLayerChildStateData pub replyData next
-        last.tapes.withState (none : Option Unit) =
-          resetLayerControllerData reset data (encOption encNextLayerState next) ∧
         last.stack = mid.stack ∧
         last.tapes.workTapes (e 2) = tapeOfList (encOption encNextLayerState next) ∧
         last.tapes.workTapePos (e 2) = 0 ∧
-        (next.isSome = true → LayerSweepWorkspaceOn layout pad marker workspaceWidth last) ∧
+        (next.isSome = true →
+          LayerSweepWorkspaceOn layout pad marker workspaceWidth last ∧
+            LayerControllerEntryReady commandBank route last (regs.1, next)) ∧
         ∀ i ∉ Set.range pad, i ≠ e 2 →
           last.tapes.workTapes i = outerTapes i ∧ last.tapes.workTapePos i = outerHeads i := by
-  intro nested outer route entry extras heads bank hPublished base raw first child value
-    reset phase start fuel replyCost pubCost childClock resetClock span
+  intro nested outer route hController entry extras heads bank hPublished base raw first child
+    value reset phase start fuel replyCost pubCost childClock resetClock span
+  have hOutside := placement.routeOutside
+  have hRoute : route 2 = commandBank.registers 3 := placement.state
   have hRouted := layerChildController_entryTapes e command outer (fun j hj => by
     obtain ⟨hw, hp⟩ := hExtra j hj
     exact ⟨(embed_workTapes_of_notMem_range pad nested.tapes outerTapes outerHeads
@@ -21845,20 +21933,19 @@ private theorem layerChildPhase_fromPublication {core capacity big k : ℕ} {S Q
   obtain ⟨out, last, ho, _, hl, hLast, hData, hStack⟩ := hResetEquiv (childEquiv trace)
   have hSame : out = pubExit := Option.some.inj (ho.symm.trans hPubRun)
   subst out
-  obtain ⟨hPubData, hPubStack, _, hWorkspace, hExit⟩ := hPubReport
+  obtain ⟨_, hPubStack, _, hWorkspace, hExit⟩ := hPubReport
   obtain ⟨hRead, hOrigin, _⟩ := hRealize mid pubExit hExit
   change last.tapes.withState (none : Option Unit) = resetLayerControllerData reset
     (pubExit.tapes.withState none) (encOption encNextLayerState (readNext pubExit)) at hData
   rw [hRead] at hData
   have hState := layerChildController_reset_state e pubExit (reported mid) hOrigin
-  refine ⟨mid, last, hm, hh, hl, hLast, ?_, hStack.trans hPubStack, ?_, ?_, ?_, ?_⟩
-  · exact hData.trans (congrArg (fun c => resetLayerControllerData reset c
-      (encOption encNextLayerState (reported mid))) hPubData)
-  · have hw := congrArg (fun c : Cfg big Bool Unit input => c.workTapes (e 2)) hData
-    exact hw.trans hState.1
-  · have hp := congrArg (fun c : Cfg big Bool Unit input => c.workTapePos (e 2)) hData
-    exact hp.trans hState.2
-  · intro hLive
+  have hStateWord : last.tapes.workTapes (e 2) =
+      tapeOfList (encOption encNextLayerState (reported mid)) :=
+    (congrArg (fun c : Cfg big Bool Unit input => c.workTapes (e 2)) hData).trans hState.1
+  have hStateOrigin : last.tapes.workTapePos (e 2) = 0 :=
+    (congrArg (fun c : Cfg big Bool Unit input => c.workTapePos (e 2)) hData).trans hState.2
+  have hNested (hLive : (reported mid).isSome = true) :
+      LayerSweepWorkspaceOn layout pad marker workspaceWidth last := by
     refine (hWorkspace hLive).congr ((congrArg (viewCfg pad) hData).trans ?_) hStack
     have hKeep (i : Fin _) : pad i ∉ reset.clear := by
       intro hi
@@ -21875,14 +21962,13 @@ private theorem layerChildPhase_fromPublication {core capacity big k : ℕ} {S Q
     · change (if pad i ∈ reset.clear then 0 else pubExit.tapes.workTapePos (pad i)) =
         pubExit.tapes.workTapePos (pad i)
       rw [ite_eq_right (hKeep i)]
-  · intro i hi hStateTape
+  have hKeep (i) (hi : i ∉ Set.range pad) (hStateTape : i ≠ e 2) :
+      last.tapes.workTapes i = outer.tapes.workTapes i ∧
+        last.tapes.workTapePos i = outer.tapes.workTapePos i := by
     have hRouteBlank (j : Fin 4) (hj : j ≠ 2) :
         outer.tapes.workTapes (route j) = tapeOfList [] ∧
-          outer.tapes.workTapePos (route j) = 0 := by
-      have hSep : route j ∉ Set.range pad := hOutside ⟨j.val, by omega⟩
-      obtain ⟨hw, hp⟩ := hRouteReady j hj
-      exact ⟨(embed_workTapes_of_notMem_range pad nested.tapes outerTapes outerHeads hSep).trans hw,
-        (embed_workTapePos_of_notMem_range pad nested.tapes outerTapes outerHeads hSep).trans hp⟩
+          outer.tapes.workTapePos (route j) = 0 :=
+      ⟨(hController.routeBlank j hj).trans tapeOfList_nil.symm, hController.routeOrigin j⟩
     have hExtraBlank (j : Fin 8) (hj : 4 ≤ j.val) :
         outer.tapes.workTapes (e j) = tapeOfList [] ∧ outer.tapes.workTapePos (e j) = 0 := by
       obtain ⟨hw, hp⟩ := hExtra j hj
@@ -21893,10 +21979,33 @@ private theorem layerChildPhase_fromPublication {core capacity big k : ℕ} {S Q
       hRouteBlank hExtraBlank (by rw [← hPub]; exact hExit) i hi hStateTape
     have hw := congrArg (fun c : Cfg big Bool Unit input => c.workTapes i) hData
     have hp := congrArg (fun c : Cfg big Bool Unit input => c.workTapePos i) hData
-    exact ⟨hw.trans (hClean.1.trans
-        (embed_workTapes_of_notMem_range pad nested.tapes outerTapes outerHeads hi)),
-      hp.trans (hClean.2.trans
-        (embed_workTapePos_of_notMem_range pad nested.tapes outerTapes outerHeads hi))⟩
+    exact ⟨hw.trans hClean.1, hp.trans hClean.2⟩
+  refine ⟨mid, last, hm, hh, hl, hLast, hStack.trans hPubStack, hStateWord, hStateOrigin, ?_, ?_⟩
+  · intro hLive
+    have hReentry := hNested hLive
+    obtain ⟨hInput, hOutput⟩ := hReentry.inputOutput
+    refine ⟨hReentry, hController.resume last (reported mid) hRoute hInput hOutput ?_ ?_⟩
+    · rw [← placement.state]
+      exact ⟨hStateWord, hStateOrigin⟩
+    · intro i hi
+      have hSep : i ∉ Set.range pad := by
+        rcases hi with rfl | rfl | (rfl | ⟨j, rfl⟩ | ⟨j, _, rfl⟩)
+        · exact placement.registerOutside 0
+        · exact placement.registerOutside 1
+        · exact placement.registerOutside 2
+        · exact placement.queryOutside j
+        · exact hOutside ⟨j.val, by omega⟩
+      have hNe : i ≠ e 2 := by
+        rw [placement.state]
+        rcases hi with rfl | rfl | hi
+        · exact commandBank.registers.injective.ne (by decide)
+        · exact commandBank.registers.injective.ne (by decide)
+        · exact hi.ne_state hRoute
+      exact hKeep i hSep hNe
+  · intro i hi hn
+    obtain ⟨hw, hp⟩ := hKeep i hi hn
+    exact ⟨hw.trans (embed_workTapes_of_notMem_range pad nested.tapes outerTapes outerHeads hi),
+      hp.trans (embed_workTapePos_of_notMem_range pad nested.tapes outerTapes outerHeads hi)⟩
 
 /-- Write and dispatch a live command, then restore the controller tapes for another guard
 check. The child handler includes the native update from the sweep reply. -/
@@ -21958,13 +22067,11 @@ private theorem nativeLayerControllerStep_fromCfg {k m : ℕ} {Q Child S : Type}
         ∀ i, |out.tapes.workTapePos i| ≤ (span : ℤ)) →
       ∀ trace out, machine.runBranch start trace = some out →
         ∀ i, |out.tapes.workTapePos i| ≤ (span : ℤ)) ∧
-    ∃ before, ∀ trace
-      (out : AuxPDA.Cfg m Bool Bool
-        (Option (Σ tag, layerMachineState (phase tag))) input), out.Halted →
-      (machine.runBranch start trace = some (Sequential.right (Sequential.right out)) ↔
+    ∃ before, ∀ trace out, out.Halted →
+      (machine.runBranch start trace = some out ↔
         ∃ after reached, trace = before ++ after ∧
           (phase tag).runBranch entry after = some reached ∧
-          Dispatch.embed tag reached = out) := by
+          out = Sequential.right (Sequential.right (Dispatch.embed tag reached))) := by
   intro route word tag phase entry machine start overhead
   let data : Cfg m Bool Unit input := { cfg.tapes.withState (none : Option Unit) with
     workTapes := Function.update cfg.tapes.workTapes (bank.registers 3) (tapeOfList word) }
@@ -22041,21 +22148,285 @@ private theorem nativeLayerControllerStep_fromCfg {k m : ℕ} {Q Child S : Type}
     have hRoom : radius + (8 * word.length + 30) ≤ span :=
       (Nat.add_le_add_left (le_max_right _ _) _).trans hSpan
     exact hDispatchSpace radius span hRadius hRoom hPhase rest final hFinal
-  · intro trace out ho
-    have hOut : (Sequential.right out :
-        AuxPDA.Cfg m Bool Bool (layerMachineState dispatch) input).Halted :=
-      Option.map_eq_none_iff.mpr ho
-    change ((write.seq dispatch).runBranch start trace = _ ↔ _)
-    rw [← hInit,
-      Sequential.runBranch_eq_some_iff_after_deterministic_first write dispatch hdet hwrite
-        rfl (Sequential.right out) hOut, hStart]
+  · let embedResult (c : AuxPDA.Cfg m Bool Bool
+        (Option (Σ case, layerMachineState (phase case))) input) :
+        AuxPDA.Cfg m Bool Bool (layerMachineState machine) input :=
+      Sequential.right (Sequential.right c)
+    have hSplit (trace c) (hc : c.Halted) :
+        machine.runBranch start trace = some (embedResult c) ↔
+          ∃ after reached, trace = (writeTrace ++ dispatchTrace) ++ after ∧
+            (phase tag).runBranch entry after = some reached ∧ Dispatch.embed tag reached = c := by
+      have hOut : (Sequential.right c :
+          AuxPDA.Cfg m Bool Bool (layerMachineState dispatch) input).Halted :=
+        Option.map_eq_none_iff.mpr hc
+      change ((write.seq dispatch).runBranch start trace = _ ↔ _)
+      unfold embedResult
+      rw [← hInit,
+        Sequential.runBranch_eq_some_iff_after_deterministic_first write dispatch hdet hwrite
+          rfl (Sequential.right c) hOut, hStart]
+      constructor
+      · rintro ⟨tail, ht, hr⟩
+        obtain ⟨after, reached, htail, hrun, he⟩ := (hDispatch tail c hc).mp hr
+        exact ⟨after, reached, by rw [ht, htail, List.append_assoc], hrun, he⟩
+      · rintro ⟨after, reached, ht, hrun, he⟩
+        exact ⟨dispatchTrace ++ after, by rw [ht, List.append_assoc],
+          (hDispatch _ c hc).mpr ⟨after, reached, rfl, hrun, he⟩⟩
+    intro trace out ho
     constructor
-    · rintro ⟨tail, ht, hr⟩
-      obtain ⟨after, reached, htail, hc, hs⟩ := (hDispatch tail out ho).mp hr
-      exact ⟨after, reached, by rw [ht, htail, List.append_assoc], hc, hs⟩
-    · rintro ⟨after, reached, ht, hc, hs⟩
-      exact ⟨dispatchTrace ++ after, by rw [ht, List.append_assoc],
-        (hDispatch _ out ho).mpr ⟨after, reached, rfl, hc, hs⟩⟩
+    · intro hr
+      let stopped : AuxPDA.Cfg m Bool Bool
+          (Option (Σ case, layerMachineState (phase case))) input :=
+        ⟨out.tapes.withState none, out.stack⟩
+      have eqOut : embedResult stopped = out :=
+        AuxPDA.Cfg.ext (Cfg.ext ho.symm rfl rfl rfl rfl) rfl
+      obtain ⟨after, reached, ht, hrun, hEq⟩ :=
+        (hSplit trace stopped rfl).mp (eqOut.symm ▸ hr)
+      exact ⟨after, reached, ht, hrun, eqOut.symm.trans (congrArg embedResult hEq.symm)⟩
+    · rintro ⟨after, reached, ht, hrun, rfl⟩
+      let dispatched : AuxPDA.Cfg m Bool Bool
+          (Option (Σ case, layerMachineState (phase case))) input :=
+        Dispatch.embed tag reached
+      have hs : (embedResult dispatched).Halted := ho
+      have hInner : (Sequential.right dispatched :
+          AuxPDA.Cfg m Bool Bool (layerMachineState dispatch) input).Halted :=
+        Option.map_eq_none_iff.mp hs
+      have he : dispatched.Halted := Option.map_eq_none_iff.mp hInner
+      exact (hSplit trace dispatched he).mpr ⟨after, reached, ht, hrun, rfl⟩
+
+/-- The controller query, dispatch and value handler have one complete trace. Advancing
+keeps the nested sweep ready, and completion writes the tagged tally at the tape origin. -/
+private theorem nativeLayerControllerValue_fromCfg {core capacity m k : ℕ} {Q Child S : Type}
+    (layout : ReplayVisitLayout core)
+    (pad : Fin (core + 2 + 4 + capacity + 1 + 1) ↪ Fin m)
+    (tapes : Fin 8 ↪ Fin m) (bank : LayerReplyTapes k m)
+    (tm : MultiTapeTM (k + 1) Bool Q) (child : CountingAuxPDA m Bool Bool Child)
+    (placement : LayerControllerSweepPlacement bank tapes pad)
+    (marker : List Bool) (workspaceWidth : ℕ) (cfg : AuxPDA.Cfg m Bool Bool S input)
+    (regs : LayerControllerRegisters) (v : LayerCommandValue) (clock space width : ℕ)
+    (hQuery : ReplayBufferedQuery tm input (encLayerControllerRegisters regs)
+      (encOption encLayerControllerCommand (some (layerCommandOfValue v))) clock space)
+    (hWords : (encLayerControllerRegisters regs).length ≤ width)
+    (hCommand : (encOption encLayerControllerCommand (some (layerCommandOfValue v))).length ≤ width)
+    (hReady : LayerControllerEntryReady bank
+      (layerValueRoute (layerControllerValueTapes tapes)) cfg regs)
+    (hNested : LayerSweepWorkspaceOn layout pad marker workspaceWidth cfg)
+    (hValue : cfg.tapes.workTapes (tapes 4) = tapeOfList [] ∧ cfg.tapes.workTapePos (tapes 4) = 0)
+    (hScratch : cfg.tapes.workTapes (tapes 5) = tapeOfList [] ∧ cfg.tapes.workTapePos (tapes 5) = 0)
+    (hTally : tapes 4 ≠ bank.registers 0 ∧ tapes 4 ≠ bank.registers 1 ∧
+      ¬ LayerControllerBlankTape bank
+        (layerValueRoute (layerControllerValueTapes tapes)) (tapes 4)) :
+    let e := layerControllerValueTapes tapes
+    let route := layerValueRoute e
+    let command := some (layerCommandOfValue v)
+    let word := encOption encLayerControllerCommand command
+    let cost := layerValueExitClock e v
+    let machine := nativeLayerControllerStep tm bank tapes child
+    let start := Sequential.start machine cfg
+    let next := (layerCommandOfValue v).nextState none
+    machine.HaltsWithin (clock + layerQueryPadding width + (8 * word.length + 30 + 1) + cost)
+      start ∧
+    (∀ radius span : ℕ, (∀ i, |cfg.tapes.workTapePos i| ≤ (radius : ℤ)) →
+      radius + max (space + (m - (k + 1 + 1)) + layerQueryPadding width)
+        (8 * word.length + 30) ≤ span → radius + cost ≤ span →
+      ∀ trace out, machine.runBranch start trace = some out →
+        ∀ i, |out.tapes.workTapePos i| ≤ (span : ℤ)) ∧
+    ∃ trace final, machine.runBranch start trace = some final ∧ final.Halted ∧
+      LayerControllerEntryReady bank route final (regs.1, next) ∧
+      LayerSweepWorkspaceOn layout pad marker workspaceWidth final ∧
+      final.tapes.workTapes (tapes 4) = tapeOfList (layerValueTallyWord v) ∧
+      final.tapes.workTapePos = cfg.tapes.workTapePos ∧
+      (∀ i, i ≠ tapes 2 → i ≠ tapes 4 → final.tapes.workTapes i = cfg.tapes.workTapes i) ∧
+      ∀ other out, machine.runBranch start other = some out → out.Halted →
+        other = trace ∧ out = final := by
+  intro e route command word cost machine start next
+  let reset := layerChildControllerReset tapes
+  let phase := layerCommandWithReset (layerValueProjection e) child (layerValueResets e reset)
+  let tag := layerCommandRoute command
+  let entry := layerCommandHandlerEntry route command cfg
+  let reached : AuxPDA.Cfg m Bool Bool (layerMachineState (phase tag)) input :=
+    ⟨(layerValueExitData e v entry.tapes).withState none, cfg.stack⟩
+  let final : AuxPDA.Cfg m Bool Bool (layerMachineState machine) input :=
+    Sequential.right (Sequential.right (Dispatch.embed tag reached))
+  have hRoute : route 2 = bank.registers 3 := placement.state
+  obtain ⟨hResume, hOut, hHeads, hKeep, hPhaseTime, hPhaseSpace, after, hPhase, hUnique⟩ :=
+    layerValuePhase_fromCfg e bank child reset cfg regs v placement.state hReady hValue
+      hScratch hTally
+  obtain ⟨hTime, hSpace, before, hSplit⟩ :=
+    nativeLayerControllerStep_fromCfg tm bank tapes child hRoute regs command clock space width
+      cost hQuery hWords hCommand cfg hReady
+  refine ⟨hTime hPhaseTime, ?_, before ++ after, final, ?_, rfl, hResume.withState none,
+    ?_, hOut, hHeads, hKeep, ?_⟩
+  · intro radius span hRadius hSpan hPhaseSpan
+    apply hSpace radius span hRadius hSpan
+    intro trace out hr i
+    exact (hPhaseSpace radius hRadius trace out hr i).trans (Int.ofNat_le.mpr hPhaseSpan)
+  · exact (hSplit (before ++ after) final rfl).mpr ⟨after, reached, rfl, hPhase, rfl⟩
+  · refine hNested.congr (Cfg.ext rfl rfl (funext fun i => ?_) (funext fun i => ?_) rfl) rfl
+    · have hState : pad i ≠ tapes 2 := fun he => placement.routeOutside 2 ⟨i, he⟩
+      have hTally : pad i ≠ tapes 4 := fun he => placement.routeOutside 4 ⟨i, he⟩
+      exact hKeep (pad i) hState hTally
+    · exact congrFun hHeads (pad i)
+  · intro other out hr hh
+    obtain ⟨tail, endpoint, ht, run, rfl⟩ := (hSplit other out hh).mp hr
+    let dispatch := dispatchLayerCommand route phase
+    let dispatched : AuxPDA.Cfg m Bool Bool
+        (Option (Σ case, layerMachineState (phase case))) input :=
+      Dispatch.embed tag endpoint
+    have hh' : (Sequential.right (Sequential.right dispatched) :
+        AuxPDA.Cfg m Bool Bool (layerMachineState machine) input).Halted := hh
+    have hInner : (Sequential.right dispatched :
+        AuxPDA.Cfg m Bool Bool (layerMachineState dispatch) input).Halted :=
+      Option.map_eq_none_iff.mp hh'
+    have hEmbed : dispatched.Halted := Option.map_eq_none_iff.mp hInner
+    have hEnd : endpoint.Halted :=
+      (Dispatch.embed_halted_iff (State := fun case => layerMachineState (phase case))
+        tag endpoint).mp hEmbed
+    obtain ⟨rfl, rfl⟩ := hUnique tail endpoint run hEnd
+    exact ⟨ht, rfl⟩
+
+/-- The complete traces of a child iteration correspond to the underlying sweep traces.
+Each successful reply restores the live controller invariant and each failed reply clears
+the guard word. The deterministic command query and both resets preserve multiplicity. -/
+private theorem nativeLayerControllerChild_fromCfg {core capacity m k q : ℕ} {S Q R C : Type}
+    (layout : ReplayVisitLayout core)
+    (pad : Fin (core + 2 + 4 + capacity + 1 + 1) ↪ Fin m)
+    (tapes : Fin 8 ↪ Fin m) (bank : LayerReplyTapes k m) (tm : MultiTapeTM (k + 1) Bool Q)
+    (copy pub : Fin 3 ↪ Fin m)
+    (sweep : CountingAuxPDA (core + 2 + 4 + capacity + 1 + 1) Bool Bool S)
+    (replyTM : MultiTapeTM (q + 1) Bool R) (replyBank : LayerReplyTapes q m) (status : Fin m)
+    (placement : LayerControllerSweepPlacement bank tapes pad)
+    (marker : List Bool) (cfg : AuxPDA.Cfg m Bool Bool C input)
+    (regs : LayerControllerRegisters) (command : LayerChildCommand)
+    (clock space width sweepClock radius replyClock replySpace replyWidth workspaceWidth : ℕ)
+    (hPub : pub 0 = tapes 4)
+    (hQuery : ReplayBufferedQuery tm input (encLayerControllerRegisters regs)
+      (layerChildControllerPacketWord command) clock space)
+    (hWords : (encLayerControllerRegisters regs).length ≤ width)
+    (hPacket : (layerChildControllerPacketWord command).length ≤ width)
+    (hReady : LayerControllerEntryReady bank
+      (layerValueRoute (layerControllerValueTapes tapes)) cfg regs)
+    (hNested : LayerSweepWorkspaceOn layout pad marker workspaceWidth cfg)
+    (hExtra : ∀ j : Fin 8, 4 ≤ j.val →
+      cfg.tapes.workTapes (tapes j) = tapeOfList [] ∧ cfg.tapes.workTapePos (tapes j) = 0)
+    (hPrepare :
+      let entry := layerCommandHandlerEntry (layerValueRoute (layerControllerValueTapes tapes))
+        (some (.child command)) cfg
+      ∀ words : Fin 6 → List Bool, (∀ i, (words i).length ≤ workspaceWidth) →
+        NativeLayerChildWithPublicationSpec layout pad (layerControllerChildPacketTapes tapes)
+          copy pub sweep replyTM replyBank status input command words marker
+          entry.tapes.workTapes entry.tapes.workTapePos sweepClock width radius
+          replyClock replySpace replyWidth workspaceWidth) :
+    let value := layerControllerValueTapes tapes
+    let route := layerValueRoute value
+    let packet := layerChildControllerPacketWord command
+    let e := layerControllerChildPacketTapes tapes
+    let child := nativeLayerChildWithPublication pad e copy pub sweep replyTM replyBank status
+    let machine := nativeLayerControllerStep tm bank tapes child
+    let start := Sequential.start machine cfg
+    let sweepFuel := (9 * width + 28) + ((6 * width + 16) + sweepClock)
+    let replyCost := max (replyClock + layerQueryPadding replyWidth) 1 + 1
+    let pubCost := 6 * replyWidth + 23
+    let resetCost := layerChildControllerResetClock width replyWidth
+    let phaseCost := sweepFuel + replyCost + pubCost + resetCost
+    let stepCost := clock + layerQueryPadding width + (8 * packet.length + 30 + 1) + phaseCost
+    let phaseSpan := radius + max (9 * width + 28) (6 * width + 16) + replySpace +
+      (m - (q + 1 + 1)) + layerQueryPadding replyWidth + pubCost + resetCost
+    machine.HaltsWithin stepCost start ∧
+    (∀ headBound span : ℕ, (∀ i, |cfg.tapes.workTapePos i| ≤ (headBound : ℤ)) →
+      headBound + max (space + (m - (k + 1 + 1)) + layerQueryPadding width)
+        (8 * packet.length + 30) ≤ span → phaseSpan ≤ span →
+      ∀ trace out, machine.runBranch start trace = some out →
+        ∀ i, |out.tapes.workTapePos i| ≤ (span : ℤ)) ∧
+    ∃ incoming : Fin 6 → List Bool, (∀ i, (incoming i).length ≤ workspaceWidth) ∧
+      let entry := layerCommandHandlerEntry route (some (.child command)) cfg
+      let nested := appendLayerTallyTape
+        (layerSweepLoadEntry (input := input) (capacity := capacity) layout incoming) marker
+      let raw := nativeLayerChildCall pad e copy sweep
+      let first := Sequential.start raw
+        (nested.embedTapes pad entry.tapes.workTapes entry.tapes.workTapePos)
+      ∃ correspondence : ↥(raw.branches sweepFuel first) ≃ ↥(machine.branches stepCost start),
+        ∀ trace, ∃ mid out,
+          raw.runBranch first trace.val = some mid ∧ mid.Halted ∧
+          machine.runBranch start (correspondence trace).val = some out ∧ out.Halted ∧
+          let observed := nativeLayerSweepObserve status (replyBank.registers 3) replyWidth mid
+          let next := (.child command : LayerControllerCommand).nextState observed
+          out.stack = mid.stack ∧
+          out.tapes.workTapes (tapes 2) = tapeOfList (encOption encNextLayerState next) ∧
+          out.tapes.workTapePos (tapes 2) = 0 ∧
+          (next.isSome = true →
+            LayerSweepWorkspaceOn layout pad marker workspaceWidth out ∧
+            LayerControllerEntryReady bank route out (regs.1, next)) ∧
+          ∀ i ∉ Set.range pad, i ≠ tapes 2 →
+            out.tapes.workTapes i = cfg.tapes.workTapes i ∧
+              out.tapes.workTapePos i = cfg.tapes.workTapePos i := by
+  intro value route packet e child machine start sweepFuel replyCost pubCost resetCost
+    phaseCost stepCost phaseSpan
+  let selected := some (LayerControllerCommand.child command)
+  let entry := layerCommandHandlerEntry route selected cfg
+  let phase := layerCommandWithReset (layerValueProjection value) child
+    (layerValueResets value (layerChildControllerReset tapes))
+  let phaseStart := Dispatch.start phase .child entry
+  have hRoute : route 2 = bank.registers 3 := placement.state
+  obtain ⟨incoming, hBound, hOuter, hEntry⟩ :=
+    layerChildController_entryFromWorkspace layout pad tapes bank regs marker workspaceWidth
+      cfg command hNested hReady
+  let nested := appendLayerTallyTape
+    (layerSweepLoadEntry (input := input) (capacity := capacity) layout incoming) marker
+  let outer := nested.embedTapes pad cfg.tapes.workTapes cfg.tapes.workTapePos
+  let routed := layerCommandHandlerEntry route selected outer
+  have hRouted : routed = entry := hEntry
+  have hPrepared : NativeLayerChildWithPublicationSpec layout pad e copy pub sweep replyTM
+      replyBank status input command incoming marker routed.tapes.workTapes
+      routed.tapes.workTapePos sweepClock width radius replyClock replySpace replyWidth
+      workspaceWidth := by
+    rw [hRouted]
+    exact hPrepare incoming hBound
+  have hChild := layerChildPhase_fromPublication layout tapes pad copy pub sweep replyTM
+    replyBank status bank regs command incoming marker cfg.tapes.workTapes cfg.tapes.workTapePos
+    sweepClock width radius replyClock replySpace replyWidth workspaceWidth placement hPub
+    hExtra hPacket hOuter hPrepared
+  dsimp only at hChild
+  change _ ∧ _ ∧ _ at hChild
+  have hStart : Sequential.start (phase .child) routed = phaseStart :=
+    congrArg (Dispatch.start phase .child) hRouted
+  let raw := nativeLayerChildCall pad e copy sweep
+  let first := Sequential.start raw
+    (nested.embedTapes pad entry.tapes.workTapes entry.tapes.workTapePos)
+  have hOn : Sequential.start raw
+      (nested.embedTapes pad routed.tapes.workTapes routed.tapes.workTapePos) = first := by
+    rw [hRouted]
+  rw [hStart, hOn] at hChild
+  obtain ⟨hPhaseTime, hPhaseSpace, correspondence, hEffect⟩ := hChild
+  obtain ⟨hTime, hSpace, before, hSplit⟩ :=
+    nativeLayerControllerStep_fromCfg tm bank tapes child hRoute regs selected clock space width
+      phaseCost hQuery hWords hPacket cfg hReady
+  let liftExit (c : AuxPDA.Cfg m Bool Bool (layerMachineState (phase .child)) input) :
+      AuxPDA.Cfg m Bool Bool (layerMachineState machine) input :=
+    Sequential.right (Sequential.right (Dispatch.embed .child c))
+  have hHalt (c) : (liftExit c).Halted ↔ c.Halted := by
+    simp only [liftExit, AuxPDA.Cfg.Halted, Sequential.right, Dispatch.embed, Cfg.mapState,
+      Cfg.Halted, Option.map_eq_none_iff]
+  have hStepTime := hTime hPhaseTime
+  obtain ⟨extendTrace, hExtend⟩ := branches_equiv_of_prefix (phase .child) machine
+    phaseStart start phaseCost stepCost before liftExit hPhaseTime hStepTime hHalt hSplit
+  refine ⟨hStepTime, ?_, incoming, hBound, correspondence.trans extendTrace, ?_⟩
+  · intro headBound span hHead hSpan hPhaseSpan
+    apply hSpace headBound span hHead hSpan
+    intro trace out hr i
+    exact (hPhaseSpace trace out hr i).trans (Int.ofNat_le.mpr hPhaseSpan)
+  · intro trace
+    obtain ⟨mid, out, hMid, hMidHalt, hRun, hOutHalt, hStack, hState, hOrigin, hLive, hKeep⟩ :=
+      hEffect trace
+    let final := liftExit out
+    have hh : final.Halted := (hHalt out).mpr hOutHalt
+    have hr : machine.runBranch start (extendTrace (correspondence trace)).val = some final :=
+      (hSplit _ final hh).mpr ⟨_, out, hExtend _, hRun, rfl⟩
+    refine ⟨mid, final, hMid, hMidHalt, hr, hh, hStack, hState, hOrigin, ?_, hKeep⟩
+    intro hl
+    obtain ⟨hWorkspace, hRegisters⟩ := hLive hl
+    have he : final = ⟨out.tapes.withState none, out.stack⟩ :=
+      AuxPDA.Cfg.ext (Cfg.ext hh rfl rfl rfl rfl) rfl
+    exact ⟨hWorkspace.congr rfl rfl, he.symm ▸ hRegisters.withState none⟩
 
 /-- A native controller loop has a quadratic iteration bound and a common workspace bound
 once each handler realizes its indexed successor. A cleared state closes the guard. -/

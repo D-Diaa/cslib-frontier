@@ -1127,4 +1127,37 @@ end Loop
 
 end Loop
 
+/-- A fixed execution prefix and an exact characterization of halted runs preserve
+the number of complete occurrence traces. -/
+theorem branches_equiv_of_prefix {m : ℕ} {Symbol Stack S T : Type*}
+    {input : List Symbol} (source : CountingAuxPDA m Symbol Stack S)
+    (target : CountingAuxPDA m Symbol Stack T)
+    (first : AuxPDA.Cfg m Symbol Stack S input) (start : AuxPDA.Cfg m Symbol Stack T input)
+    (fuel clock : ℕ) (fixed : List ℕ)
+    (lift : AuxPDA.Cfg m Symbol Stack S input → AuxPDA.Cfg m Symbol Stack T input)
+    (hFirst : source.HaltsWithin fuel first) (hStart : target.HaltsWithin clock start)
+    (hHalted : ∀ c, (lift c).Halted ↔ c.Halted)
+    (hExact : ∀ trace out, out.Halted → (target.runBranch start trace = some out ↔
+      ∃ after reached, trace = fixed ++ after ∧ source.runBranch first after = some reached ∧
+        out = lift reached)) :
+    ∃ traces : ↥(source.branches fuel first) ≃ ↥(target.branches clock start),
+      ∀ trace, (traces trace).val = fixed ++ trace.val := by
+  classical
+  let extend (trace : ↥(source.branches fuel first)) : ↥(target.branches clock start) := by
+    refine ⟨fixed ++ trace.val, ?_⟩
+    obtain ⟨_, reached, hr, hh⟩ := (mem_branches_iff _ _ _ _).mp trace.property
+    have hd := (hHalted reached).mpr hh
+    have hRun := (hExact (fixed ++ trace.val) (lift reached) hd).mpr
+      ⟨trace.val, reached, rfl, hr, rfl⟩
+    exact (mem_branches_iff _ _ _ _).mpr ⟨hStart.length_le hRun, lift reached, hRun, hd⟩
+  refine ⟨Equiv.ofBijective extend ⟨?_, ?_⟩, fun _ => rfl⟩
+  · intro left right he
+    exact Subtype.ext (List.append_cancel_left (congrArg Subtype.val he))
+  · intro trace
+    obtain ⟨_, out, hr, hh⟩ := (mem_branches_iff _ _ _ _).mp trace.property
+    obtain ⟨after, reached, ht, ha, rfl⟩ := (hExact trace.val out hh).mp hr
+    have hm := (mem_branches_iff _ _ _ _).mpr
+      ⟨hFirst.length_le ha, reached, ha, (hHalted reached).mp hh⟩
+    exact ⟨⟨after, hm⟩, Subtype.ext ht.symm⟩
+
 end Turing.CountingAuxPDA
