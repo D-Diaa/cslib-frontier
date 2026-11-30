@@ -4316,6 +4316,7 @@ public import CslibFrontier.Crypto.Computational.DiffieHellman.GapCDH.WordKEM
 public import CslibFrontier.Foundations.Algebra.Star.Unitary
 public import CslibFrontier.Computability.Distributed.SetAgreement.AtomicSnapshot.Model
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.CFI
+public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalSupport
 public import CslibFrontier.Computability.Complexity.Problems.CSP.IncidenceEnumeration
 public import CslibFrontier.Computability.CellProbe.Chronogram
 public import CslibFrontier.Languages.Probabilistic.RandomOracle
@@ -10082,6 +10083,7 @@ public import CslibFrontier.Computability.WordRAM.Realization.ProgFrame
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Flag.Block
 public import CslibFrontier.DataStructure.HashFamily.WordRAM.KWise
 public import CslibFrontier.Crypto.Primitives.Hash.ExtendableOutput
+public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalSectors
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.PrimeSelection.Bounds
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.ChanHe.Search
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Interpreter.Picks

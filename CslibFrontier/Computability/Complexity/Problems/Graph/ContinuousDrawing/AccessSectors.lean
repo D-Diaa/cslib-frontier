@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.VertexSectors
-import CslibFrontier.Foundations.Geometry.Polygonal.CircleGaps
+import CslibFrontier.Foundations.Geometry.Polygonal.Germs
 import CslibFrontier.Foundations.Topology.FirstContact
 import Mathlib.Analysis.Normed.Affine.AddTorsor
 import Mathlib.Topology.Subpath
