@@ -395,6 +395,7 @@ public import CslibFrontier.Crypto.Primitives.PRG.NisanWigderson.Design
 public import CslibFrontier.Foundations.Combinatorics.Expander.RegularQuotient
 public import CslibFrontier.Foundations.Analysis.Berge
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.TowerPlan.Constants
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Narrow
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.ScheduleCount
 public import CslibFrontier.GameTheory.Market.UniformFisher
 public import CslibFrontier.Foundations.Probability.InvarianceSums
@@ -8519,6 +8520,7 @@ public import CslibFrontier.Algorithms.Lean.MaxFlow.Dinitz
 public import CslibFrontier.Foundations.Analysis.SpecialFunctions.DescFactorialExp
 public import CslibFrontier.Computability.Circuit.Arithmetic.ROABP.SplitRank
 public import CslibFrontier.MachineLearning.OnlineLearning.EntropicFTRL
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorStep
 public import CslibFrontier.Algorithms.ThreeSum.ChanHe.Collisions
 public import CslibFrontier.Foundations.BooleanAnalysis.ResilientComposition
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Callable.Program
@@ -9681,6 +9683,7 @@ public import CslibFrontier.Computability.Circuit.Quantum.Controlled
 public import CslibFrontier.Logics.Propositional.ClauseSet.Sparsification.Path
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxQuery.Input
 public import CslibFrontier.Computability.WordRAM.Multiword.Sub
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductLine
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Curvature.Crossing
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.TruncatedRing
 public import CslibFrontier.Algorithms.Lean.Submodular.ContinuousGreedy
@@ -10789,6 +10792,7 @@ public import CslibFrontier.Foundations.Quantum.PauliStoneVonNeumann
 public import CslibFrontier.Crypto.Protocols.SSP.ParFinLazy
 public import CslibFrontier.Computability.Circuit.Quantum.RandomTag
 public import CslibFrontier.Computability.Catalytic.Comparison
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Payment
 public import CslibFrontier.Foundations.BooleanAnalysis.TribesJunta
 public import CslibFrontier.Crypto.Protocols.BCS.ROM.PolyTime
 public import CslibFrontier.Computability.Circuit.Quantum.Oracle.Code

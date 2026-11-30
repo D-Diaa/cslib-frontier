@@ -360,10 +360,26 @@ theorem rowNormPow_line_sub_le (Hz : Horizon P) {s t : Fin J} {Ls a k : ℕ}
 
 /-! ### Payment by the budget -/
 
+/-- The budgets at which a line of scale `h` is read. -/
+@[expose] def Admits (M : ℕ) (h : ℤ) (m : ℕ) : Prop := m = 0 ∨ m + scaleCutoff 1 h ≤ M
+
+theorem admits_lastBudget (M d : ℕ) (h : ℤ) : Admits M h (lastBudget M d 1 h) := by
+  rcases Nat.eq_zero_or_pos (lastBudget M d 1 h) with h0 | h0
+  · exact .inl h0
+  · exact .inr ((le_lastBudget_iff h0).1 le_rfl).2
+
+theorem Admits.le {M : ℕ} {h : ℤ} {m : ℕ} (hm : Admits M h m) : m ≤ M := by
+  rcases hm with rfl | hm <;> omega
+
+theorem Admits.lt {M : ℕ} {h : ℤ} {m : ℕ} (hm : Admits M h m) (hM : 0 < M) : m < M := by
+  rcases hm with rfl | hm
+  · exact hM
+  · simp only [scaleCutoff] at hm; omega
+
 /-- The error `E m` at budget `m`, with the cost of the scale `h`, is paid by the scale and by the
 budget that is left. -/
 @[expose] def Pays (M : ℕ) (h : ℤ) (δ : ℝ) (E : ℕ → ℝ) : Prop :=
-  ∀ m ≤ M, binNormCost 4 (h : ℝ) * E m ≤
+  ∀ m, Admits M h m → binNormCost 4 (h : ℝ) * E m ≤
     δ * (2 : ℝ) ^ (((M : ℝ) - m) / 16 - |(h : ℝ)| / 4)
 
 theorem Pays.mono {M : ℕ} {h : ℤ} {δ δ' : ℝ} {E : ℕ → ℝ} (hE : Pays M h δ E) (hδ : δ ≤ δ') :
@@ -384,8 +400,7 @@ theorem Pays.mul {M : ℕ} {h : ℤ} {δ c : ℝ} {E : ℕ → ℝ} (hE : Pays M
 theorem Pays.mean_le {M : ℕ} {h : ℤ} {δ : ℝ} {E : ℕ → ℝ} (hE : Pays M h δ E) (hδ : 0 ≤ δ) (d : ℕ) :
     binNormCost 4 (h : ℝ) * E (lastBudget M d 1 h) ≤
       2 * δ * (3 / 2) ^ d * scaleMajorant h := by
-  have hle : lastBudget M d 1 h ≤ M := Nat.sub_le _ _
-  refine (hE _ hle).trans ?_
+  refine (hE _ (admits_lastBudget M d h)).trans ?_
   have hloss : (M : ℝ) - lastBudget M d 1 h ≤ d + (1 + (h.natAbs : ℝ)) := by
     have h₁ := budget_loss_le M d 1 h
     have h₂ : M ≤ lastBudget M d 1 h + (d + (1 + h.natAbs)) := by
@@ -429,7 +444,7 @@ theorem Pays.sub_le {M : ℕ} {h : ℤ} {δ : ℝ} {E : ℕ → ℝ} (hE : Pays 
     exact_mod_cast this
   have habs : |(h : ℝ)| = h.natAbs := by rw [← Int.cast_abs, Int.abs_eq_natAbs]; rfl
   have hn : (0 : ℝ) ≤ h.natAbs := Nat.cast_nonneg _
-  have hone (j : ℕ) (hj : j ≤ M) (hjz : (M : ℝ) - j ≤ z + 1) :
+  have hone (j : ℕ) (hj : Admits M h j) (hjz : (M : ℝ) - j ≤ z + 1) :
       (2 : ℝ) ^ (max (h : ℝ) 0) * E j ≤ 2 * δ * 2 ^ z := by
     have hp := hE j hj
     have hb := binNormCost_pos 4 (h : ℝ)
@@ -455,8 +470,8 @@ theorem Pays.sub_le {M : ℕ} {h : ℤ} {δ : ℝ} {E : ℕ → ℝ} (hE : Pays 
           linarith
       _ = _ := by
           rw [Real.rpow_add (by norm_num), Real.rpow_one, Real.rpow_natCast]; ring
-  have h₁ := hone m (by omega) (by rw [hM]; linarith)
-  have h₂ := hone (m + 1) (by omega) (by rw [hM]; push_cast; linarith)
+  have h₁ := hone m (.inr (by omega)) (by rw [hM]; linarith)
+  have h₂ := hone (m + 1) (.inr hm) (by rw [hM]; push_cast; linarith)
   linarith
 
 end Matrix.HierarchyParams.H4RankEnvironment

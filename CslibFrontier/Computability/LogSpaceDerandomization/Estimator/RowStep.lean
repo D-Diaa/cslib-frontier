@@ -200,12 +200,13 @@ theorem rowTable_rootDistPow_le {e g η₀ T R₀ L ζ scale τ Mass : ℝ} {K :
       (∀ i ∈ S, ∀ σ x y, (ℓ i).est 0 σ x y = 0) →
       (∀ x y, ∑ i ∈ S, (ℓ i).account F D x y = G x y / rate F.a) →
       (∀ i ∈ S, ∀ x y, |(ℓ i).account F D x y| ≤ K₀ * (G x y / rate F.a)) →
-      (∀ i ∈ S, ∀ m ≤ M, 0 ≤ E i m ∧ rootDistPow 4 N (rate F.u) (F.X D)
-        (F.Y D (max F.a (ℓ i).k)) (ℓ i).truth ((ℓ i).est m) ≤ E i m ^ 4) →
+      (∀ i ∈ S, ∀ m, Admits M (lineOffset F.a (ℓ i).k) m → 0 ≤ E i m ∧
+        rootDistPow 4 N (rate F.u) (F.X D) (F.Y D (max F.a (ℓ i).k)) (ℓ i).truth ((ℓ i).est m) ≤ E i m ^ 4) →
       (∀ i ∈ S, Pays M (lineOffset F.a (ℓ i).k) δ (E i)) →
       (∀ σ x y, A₀ σ x y ∈ Set.Icc 0 C₁) → (∀ m σ x y, A m σ x y ∈ Set.Icc 0 C₁) →
       (∀ σ x y, A 0 σ x y = 0) →
-      (∀ m ≤ M, 0 ≤ E' m ∧ rootDistPow 4 N (rate F.u) (F.X D) (F.Y D F.a) A₀ (A m) ≤ E' m ^ 4) →
+      (∀ m, Admits M 0 m → 0 ≤ E' m ∧
+        rootDistPow 4 N (rate F.u) (F.X D) (F.Y D F.a) A₀ (A m) ≤ E' m ^ 4) →
       Pays M 0 δ E' →
       (∀ x y, conditionalTableMean (F.X D) (F.Y D F.t) A₀ x y ∈ Set.Icc 0 1) →
       (∀ x y, G x y / rate F.a ≤ τ → conditionalTableMean (F.X D) (F.Y D F.t) A₀ x y = 0) →
@@ -260,7 +261,7 @@ theorem rowTable_rootDistPow_le {e g η₀ T R₀ L ζ scale τ Mass : ℝ} {K :
   · -- the means of the lines
     intro i hi j _
     set d := dyadicSlack (groups M) j
-    have hpi := hE i hi (lastBudget M d 1 (lineOffset F.a (ℓ i).k)) (Nat.sub_le _ _)
+    have hpi := hE i hi (lastBudget M d 1 (lineOffset F.a (ℓ i).k)) (admits_lastBudget _ _ _)
     have hmean := rowNormPow_line_mean_le Hz F.ne (Ls := side P F.u) (k := (ℓ i).k) ha (D := D)
       F.ss F.st hN hu hK₀ hG' (fun σ x y => (htruth i hi σ x y).1)
       (fun σ x y => (hest i hi (lastBudget M d 1 (lineOffset F.a (ℓ i).k)) σ x y).1)
@@ -313,7 +314,7 @@ theorem rowTable_rootDistPow_le {e g η₀ T R₀ L ζ scale τ Mass : ℝ} {K :
   · -- the mean of the preparation
     intro j _
     set d := dyadicSlack (groups M) j
-    have hpi := hE' (lastBudget M d 1 0) (Nat.sub_le _ _)
+    have hpi := hE' (lastBudget M d 1 0) (admits_lastBudget _ _ _)
     have hprep := rowNormPow_preparation_le (s := 4) (N := N) (u := rate F.u) (X := F.X D)
       (Y := F.Y D F.a) (Yt := F.Y D F.t) (by decide) hNu
       (fun σ y hy => retainedMask_mono F.usage_le hy) ζ (C := C₁) hA₀
@@ -346,9 +347,8 @@ theorem rowTable_rootDistPow_le {e g η₀ T R₀ L ζ scale τ Mass : ℝ} {K :
             _ = _ := by ring
   · -- the differences of the lines
     intro i hi m hm
-    have hmM : m + 1 ≤ M := by omega
-    have h₁ := hE i hi m (by omega)
-    have h₂ := hE i hi (m + 1) hmM
+    have h₁ := hE i hi m (.inr (by omega))
+    have h₂ := hE i hi (m + 1) (.inr hm)
     have hsub := rowNormPow_line_sub_le Hz (s := F.source) (t := F.terminal) (Ls := side P F.u)
       (k := (ℓ i).k) ha (D := D) F.ss F.st hN hu h₁.1 h₂.1 (fun σ x y => (htruth i hi σ x y).1)
       (fun σ x y => (hest i hi m σ x y).1) (fun σ x y => (hest i hi (m + 1) σ x y).1)
@@ -378,9 +378,8 @@ theorem rowTable_rootDistPow_le {e g η₀ T R₀ L ζ scale τ Mass : ℝ} {K :
             _ = _ := by ring
   · -- the differences of the preparation
     intro m hm
-    have hmM : m + 1 ≤ M := by omega
-    have h₁ := hE' m (by omega)
-    have h₂ := hE' (m + 1) hmM
+    have h₁ := hE' m (.inr (by omega))
+    have h₂ := hE' (m + 1) (.inr hm)
     have hsub := rowNormPow_sub_le_of_rootDistPow hNu hC₁ h₁.1 h₂.1 hA₀ (hA m) (hA (m + 1)) h₁.2
       h₂.2
     have hps := hpay'.sub_le hδ hm
