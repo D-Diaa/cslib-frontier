@@ -279,8 +279,8 @@ theorem correction_extendZero : P.correction X Y f (extendZero e C) =
 open Classical in
 theorem residual_extendZero : P.residual X Y f (extendZero e C) =
     extendZero e (P.residual (fun s a => X s (e a)) (fun t a => Y t (e a)) f C) := by
-  rw [residual_eq, residual_eq, correction_extendZero P X Y f C hK, ← extendZero_mul, ← extendZero_sub,
-    ← extendZero_add]
+  rw [residual_eq, residual_eq, correction_extendZero P X Y f C hK, ← extendZero_mul,
+    ← extendZero_sub, ← extendZero_add]
 
 end HierarchyParams
 

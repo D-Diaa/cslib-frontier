@@ -78,7 +78,8 @@ theorem expect_terminal (F : RowFrame P J) (D : ZMod P) (k : ℕ) (f : FrameChan
     obtain ⟨A, hA⟩ := frame_nonempty F.u (CopyPadding.identifier D F.ss x)
     exact ⟨fun _ => A, mem_filter.2 ⟨mem_univ _, (mem_filter.1 hA).2⟩⟩
   have hstep : 𝔼 σ ∈ ({σ | F.X D σ x ∧ F.Y D k σ y} : Finset (Environment P J)),
-      f (σ F.terminal) = 𝔼 p ∈ SX ×ˢ ({A | F.mask D k A y} : Finset (FrameChannel P 4 1)), f p.2 := by
+      f (σ F.terminal) =
+        𝔼 p ∈ SX ×ˢ ({A | F.mask D k A y} : Finset (FrameChannel P 4 1)), f p.2 := by
     refine expect_nbij' e e.symm ?_ ?_ ?_ ?_ ?_
     · intro σ hσ
       obtain ⟨-, hx, hy⟩ := mem_filter.1 hσ
@@ -185,7 +186,8 @@ theorem pair_count (F : RowFrame P J) {D : ZMod P} (hD : D ≠ 0) {Hz : Horizon 
   have h := mixed_pair_density (P := P) (J := 1) 0 Hz hk (side P k) (side_le P k)
     (w := CopyPadding.identifier D F.st w) (y := CopyPadding.identifier D F.st y)
     (fun he => hwy (CopyPadding.identifier_injective hD F.st he))
-  have hd (p : FrameChannel P 4 1 → Prop) [DecidablePred p] : (dens {σ : Environment P 1 | p (σ 0)} : ℝ) =
+  have hd (p : FrameChannel P 4 1 → Prop) [DecidablePred p] :
+      (dens {σ : Environment P 1 | p (σ 0)} : ℝ) =
       dens {A | p A} := by
     rw [dens_filter_pi_eval 0 p]
   have h : (dens ({A | F.mask D F.a A w ∧ F.mask D k A y} : Finset (FrameChannel P 4 1)) : ℝ) ≤
