@@ -260,7 +260,7 @@ example :
           (P.route e).AtEnd i s true ∧ (P.route f).AtEnd j t false := by
   have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
   obtain ⟨cuts⟩ := drawing_embedding.exists_diskCuts hdecl
-  obtain ⟨P, hP, _, _⟩ := cuts.exists_polygonal_embedding drawing_embedding hdecl
+  obtain ⟨P, hP, _, _, _⟩ := cuts.exists_polygonal_embedding drawing_embedding hdecl
   let e : Fin twoEdges.edges.length := ⟨0, by decide⟩
   let f : Fin twoEdges.edges.length := ⟨1, by decide⟩
   have hshared : Graph.Dart.vertex (G := twoEdges) (e, true) =
@@ -381,7 +381,7 @@ example : ∃ P : oneLoop.PolygonalDrawing, P.IsEmbedding ∧ P.toContinuousDraw
         cuts.contact d = P.vertex d.vertex + u • P.germ d) ∧ cuts.support = P.support := by
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
   obtain ⟨cuts⟩ := loopDrawing_embedding.exists_diskCuts hdecl
-  obtain ⟨P, hP, _, _⟩ := cuts.exists_polygonal_embedding loopDrawing_embedding hdecl
+  obtain ⟨P, hP, _, _, _⟩ := cuts.exists_polygonal_embedding loopDrawing_embedding hdecl
   refine ⟨P, hP, hP.toContinuousDrawing, fun e => ⟨?_, P.image_toContinuousDrawing_route_extend e⟩,
     hP.exists_diskCuts_along_germs hdecl⟩
   have h : Graph.Dart.vertex (G := oneLoop) (e, false) =
@@ -396,20 +396,21 @@ example : ∃ (P : oneLoop.PolygonalDrawing) (r : oneLoop.RotationSystem) (d : o
     P.IsSegmentSideComponent (P.segmentEnd (r.rotate d)).1 (if (r.rotate d).2 then -1 else 1) face ∧
       P.IsSegmentSideComponent (P.segmentEnd d).1 (if d.2 then 1 else -1) face := by
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
-  obtain ⟨originalCuts⟩ := loopDrawing_embedding.exists_diskCuts hdecl
-  obtain ⟨P, hP, _, _⟩ := originalCuts.exists_polygonal_embedding loopDrawing_embedding hdecl
-  obtain ⟨cuts, hcontact, hsupport⟩ := hP.exists_diskCuts_along_germs hdecl
-  obtain ⟨r, _, hclock⟩ := cuts.exists_rotation hP.toContinuousDrawing hdecl
+  obtain ⟨cuts⟩ := loopDrawing_embedding.exists_diskCuts hdecl
+  obtain ⟨P, hP, hvertex, hgerm, hsupport⟩ :=
+    cuts.exists_polygonal_embedding loopDrawing_embedding hdecl
+  obtain ⟨r, _, hclock⟩ := cuts.exists_rotation loopDrawing_embedding hdecl
   let d : oneLoop.Dart := (⟨0, by decide⟩, false)
   have hv := Graph.RotationSystem.vertex_mem hdecl d
   have hr := cuts.radius_pos _ hv
+  have hquarter : 0 < cuts.radius d.vertex / 4 := by positivity
+  have hle : cuts.radius d.vertex / 4 ≤ cuts.radius d.vertex := by linarith
   obtain ⟨w, hw, hsector, _⟩ :=
-    cuts.exists_vertex_sector_sample hP.toContinuousDrawing hdecl hclock d hr le_rfl
-  have hcenter : P.toContinuousDrawing.vertex d.vertex ∈ cuts.support :=
+    cuts.exists_vertex_sector_sample loopDrawing_embedding hdecl hclock d hquarter hle
+  have hcenter : loopDrawing.vertex d.vertex ∈ cuts.support :=
     Or.inl (Or.inl ⟨d.vertex, hv, rfl⟩)
-  have hdist : dist w (P.toContinuousDrawing.vertex d.vertex) ∈ Ioo 0 (cuts.radius d.vertex) :=
+  have hdist : dist w (loopDrawing.vertex d.vertex) ∈ Ioo 0 (cuts.radius d.vertex / 4) :=
     ⟨dist_pos.mpr (fun he => hw.2 (he.symm ▸ hcenter)), hw.1⟩
-  exact ⟨P, r, d, w, cuts.polygonal_side_components_of_inVertexSector hP.toContinuousDrawing hdecl
-    hclock d hP P.toContinuousDrawing_vertex.symm (cuts.direction_eq_of_contact_eq hcontact d)
-    (cuts.direction_eq_of_contact_eq hcontact (r.rotate d)) le_rfl
-    (fun p _ => by rw [hsupport]) hdist hsector⟩
+  exact ⟨P, r, d, w, cuts.polygonal_side_components_of_inVertexSector loopDrawing_embedding hdecl
+    hclock d hP hvertex (cuts.direction_eq_of_germ_eq hgerm d)
+    (cuts.direction_eq_of_germ_eq hgerm (r.rotate d)) hle (hsupport _ hv) hdist hsector⟩

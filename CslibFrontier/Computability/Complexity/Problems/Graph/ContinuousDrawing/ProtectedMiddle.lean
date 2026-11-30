@@ -12,6 +12,7 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Cert
 import CslibFrontier.Foundations.Geometry.Polygonal.AttachmentParameters
 import CslibFrontier.Foundations.Geometry.Polygonal.SimpleReplacement
 import Mathlib.Analysis.Convex.Basic
+import Mathlib.Analysis.Normed.Affine.AddTorsor
 
 /-!
 # Simple middle routes with protected radial segments
@@ -19,7 +20,8 @@ import Mathlib.Analysis.Convex.Basic
 Retain the inner quarter of each radial segment for the final attachment. Append the
 outer three quarters to the sampled middle route, then replace its support by a simple
 subroute. The two inner contacts are distinct even for loops. The simple middle routes
-miss all declared vertices and meet the protected segments only at the prescribed joins.
+miss the open quarter-radius vertex balls and meet the protected segments only at the prescribed
+joins.
 -/
 
 public section
@@ -91,6 +93,27 @@ private theorem inner_mem_iff (cuts : D.DiskCuts) (d : G.Dart) {z : ℂ} :
     AffineMap.lineMap_apply_zero]
   rfl
 
+private theorem radial_distance (cuts : D.DiskCuts) (d : G.Dart) {t : ℝ} (ht : 0 ≤ t) :
+    dist (AffineMap.lineMap (D.vertex d.vertex) (cuts.contact d) t) (D.vertex d.vertex) =
+      t * cuts.radius d.vertex := by
+  rw [dist_lineMap_left, Real.norm_of_nonneg ht, dist_comm (D.vertex d.vertex),
+    Metric.mem_sphere.mp (cuts.contact_mem_sphere d)]
+
+/-- Within the quarter-radius ball, every point on a radial segment is on its inner part. -/
+theorem DiskCuts.mem_innerSegment_of_mem_radialSegment (cuts : D.DiskCuts) (d : G.Dart)
+    (hd : d.vertex ∈ G.vertices) {z : ℂ} (hz : z ∈ cuts.radialSegment d)
+    (hball : z ∈ Metric.ball (D.vertex d.vertex) (cuts.radius d.vertex / 4)) :
+    z ∈ cuts.innerSegment d := by
+  change z ∈ segment ℝ (D.vertex d.vertex) (cuts.contact d) at hz
+  rw [segment_eq_image_lineMap] at hz
+  obtain ⟨t, ht, rfl⟩ := hz
+  have hdlt := Metric.mem_ball.mp hball
+  rw [radial_distance cuts d ht.1] at hdlt
+  have hquarter := lt_of_mul_lt_mul_right
+    (by linarith : t * cuts.radius d.vertex < (1 / 4) * cuts.radius d.vertex)
+    (cuts.radius_pos _ hd).le
+  exact (inner_mem_iff cuts d).mpr ⟨t, ⟨ht.1, hquarter.le⟩, rfl⟩
+
 private theorem outer_ne_vertex (cuts : D.DiskCuts) (d : G.Dart) (hd : d.vertex ∈ G.vertices)
     {z : ℂ} (hz : z ∈ segment ℝ (cuts.innerContact d) (cuts.contact d)) :
     z ≠ D.vertex d.vertex := by
@@ -118,16 +141,23 @@ private theorem inner_outer_contact (cuts : D.DiskCuts) (h : D.IsEmbedding)
   have ht' : t = 1 / 4 := by linarith [ht.2, hs.1]
   exact ⟨rfl, by simpa only [ht', DiskCuts.innerContact] using htZ.symm⟩
 
-private theorem outer_avoids_declared_vertex (cuts : D.DiskCuts)
+private theorem outer_avoids_quarter_ball (cuts : D.DiskCuts)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) (d : G.Dart)
     (v : ℕ) (hv : v ∈ G.vertices) :
-    D.vertex v ∉ segment ℝ (cuts.innerContact d) (cuts.contact d) := by
-  intro hz
+    Disjoint (segment ℝ (cuts.innerContact d) (cuts.contact d))
+      (Metric.ball (D.vertex v) (cuts.radius v / 4)) := by
+  apply Set.disjoint_left.mpr
+  intro z hz hball
   by_cases he : d.vertex = v
-  · exact outer_ne_vertex cuts d (vertex_mem hG d) hz (congrArg D.vertex he).symm
+  · obtain ⟨t, ht, rfl⟩ := (outer_mem_iff cuts d).mp hz
+    have hb := Metric.mem_ball.mp hball
+    rw [← he, radial_distance cuts d (by linarith [ht.1])] at hb
+    have hmul := mul_le_mul_of_nonneg_right ht.1 (cuts.radius_pos _ (vertex_mem hG d)).le
+    linarith
   exact Set.disjoint_left.mp (cuts.disks_disjoint _ (vertex_mem hG d) v hv he)
     (cuts.radialSegment_subset_disk d (vertex_mem hG d) (outer_subset_radial cuts d hz))
-    (Metric.mem_closedBall_self (cuts.radius_pos v hv).le)
+    (Metric.ball_subset_closedBall (Metric.ball_subset_ball (by linarith [cuts.radius_pos v hv])
+      hball))
 
 /-- The inner contacts of distinct darts are distinct, including the two ends of a loop. -/
 theorem DiskCuts.innerContact_injective (cuts : D.DiskCuts) (h : D.IsEmbedding)
@@ -162,7 +192,7 @@ private theorem extendMiddle_mem (cuts : D.DiskCuts) (p : Fin G.edges.length →
   · exact .inr ⟨true, by rwa [segment_symm ℝ]⟩
 
 /-- Each edge admits a simple middle route between its inner contacts. The supports
-are disjoint, omit all declared vertices, and meet the protected radial segments
+are disjoint, omit all open quarter-radius vertex balls, and meet the protected radial segments
 only at the corresponding endpoints. -/
 theorem DiskCuts.exists_simple_middle_routes (cuts : D.DiskCuts) (h : D.IsEmbedding)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) :
@@ -170,7 +200,8 @@ theorem DiskCuts.exists_simple_middle_routes (cuts : D.DiskCuts) (h : D.IsEmbedd
       (∀ e, (q e).IsSimple ∧
         (q e).start = cuts.innerContact (e, false) ∧ (q e).finish = cuts.innerContact (e, true)) ∧
       Pairwise (fun e f => Disjoint (q e).support (q f).support) ∧
-      (∀ e v, v ∈ G.vertices → D.vertex v ∉ (q e).support) ∧
+      (∀ e v, v ∈ G.vertices →
+        Disjoint (q e).support (Metric.ball (D.vertex v) (cuts.radius v / 4))) ∧
       ∀ e (d : G.Dart) z, z ∈ cuts.innerSegment d → z ∈ (q e).support →
         d.1 = e ∧ z = cuts.innerContact d := by
   obtain ⟨p, ends, sep, avoid, radial, _⟩ :=
@@ -209,11 +240,14 @@ theorem DiskCuts.exists_simple_middle_routes (cuts : D.DiskCuts) (h : D.IsEmbedd
     obtain ⟨_, hv⟩ := cuts.eq_vertex_of_mem_radialSegments h hG hne
       (outer_subset_radial cuts (e, b) hb) (outer_subset_radial cuts (f, c) hc)
     exact outer_ne_vertex cuts (e, b) (vertex_mem hG _) hb hv
-  · intro e v hv hz
+  · intro e v hv
+    apply Set.disjoint_left.mpr
+    intro z hz hball
     rcases support e hz with hme | ⟨b, hb⟩
     · exact Set.disjoint_left.mp (avoid e v hv) hme
-        (Metric.mem_closedBall_self (by linarith [cuts.radius_pos v hv]))
-    · exact outer_avoids_declared_vertex cuts hG (e, b) v hv hb
+        (Metric.ball_subset_closedBall (Metric.ball_subset_ball
+          (by linarith [cuts.radius_pos v hv]) hball))
+    · exact Set.disjoint_left.mp (outer_avoids_quarter_ball cuts hG (e, b) v hv) hb hball
   · intro e d z hz hw
     rcases support e hw with hme | ⟨b, hb⟩
     · exact (Set.disjoint_left.mp (avoid e d.vertex (vertex_mem hG d)) hme

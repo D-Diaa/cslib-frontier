@@ -79,7 +79,7 @@ with the same clockwise order. -/
 theorem exists_rotation (cuts : D.DiskCuts) (hD : D.IsEmbedding)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) :
     ∃ r : RotationSystem G, r.NumericalGenusZero ∧ cuts.ClockwiseOrder r := by
-  obtain ⟨P, hP, _, hg⟩ := cuts.exists_polygonal_embedding hD hG
+  obtain ⟨P, hP, _, hg, _⟩ := cuts.exists_polygonal_embedding hD hG
   exact ⟨hP.rotation, hP.numericalGenusZero hG hP.realizes_rotation,
     (cuts.clockwiseOrder_iff_realizes_of_germ_eq hP hg).mpr hP.realizes_rotation⟩
 
@@ -101,7 +101,7 @@ theorem numericalGenusZero_iff_exists_continuous_diskCuts {G : Graph} (r : Rotat
       simpa only [ContinuousDrawing.DiskCuts.ClockwiseOrder,
         cuts.direction_eq_of_contact_eq hcontact] using hR.clockwise⟩
   · rintro ⟨D, hD, cuts, hclock⟩
-    obtain ⟨P, hP, _, hg⟩ := cuts.exists_polygonal_embedding hD hG
+    obtain ⟨P, hP, _, hg, _⟩ := cuts.exists_polygonal_embedding hD hG
     exact hP.numericalGenusZero hG ((cuts.clockwiseOrder_iff_realizes_of_germ_eq hP hg).mp hclock)
 
 end Cslib.Complexity.Graph.RotationSystem
