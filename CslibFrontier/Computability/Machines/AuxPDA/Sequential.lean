@@ -538,20 +538,35 @@ def action (tag : Tag) (act : AuxPDA.Action k Symbol StackSym (State tag)) :
 
 end Dispatch
 
-/-- A singleton transition chooses a phase from the local view. The chosen machine then runs
-with the same tape/stack configuration and occurrence order. -/
+/-- Select a phase without moving heads, editing tapes or changing the stack. -/
+def Dispatch.entryAction (tag : Tag) :
+    AuxPDA.Action k Symbol StackSym (Option (Σ tag, State tag)) :=
+  ⟨⟨0, fun _ => (none, 0), none, some (some ⟨tag, (phase tag).q₀⟩)⟩, .stay⟩
+
+/-- Offer one initial occurrence for each phase selected by the current local view.
+The chosen phase runs on the original tapes and stack with its original occurrence order. -/
+def dispatchMany
+    (choices : Option Symbol → (Fin k → Option Symbol) → Option StackSym → List Tag) :
+    CountingAuxPDA k Symbol StackSym (Option (Σ tag, State tag)) where
+  q₀ := none
+  tr q inp work top := match q with
+    | none => (choices inp work top).map (Dispatch.entryAction phase)
+    | some ⟨tag, state⟩ => ((phase tag).tr state inp work top).map (Dispatch.action tag)
+
+/-- A singleton transition chooses a phase from the local view. -/
 def dispatch : CountingAuxPDA k Symbol StackSym (Option (Σ tag, State tag)) where
   q₀ := none
   tr q inp work top := match q with
-    | none =>
-      let tag := select inp work top
-      [⟨⟨0, fun _ => (none, 0), none, some (some ⟨tag, (phase tag).q₀⟩)⟩, .stay⟩]
+    | none => [Dispatch.entryAction phase (select inp work top)]
     | some ⟨tag, state⟩ => ((phase tag).tr state inp work top).map (Dispatch.action tag)
 
 namespace Dispatch
 
-private theorem actions_embed (tag : Tag) (cfg : AuxPDA.Cfg k Symbol StackSym (State tag) input) :
-    (dispatch phase select).actions (embed tag cfg) =
+variable (choices : Option Symbol → (Fin k → Option Symbol) → Option StackSym → List Tag)
+
+private theorem actions_many_embed (tag : Tag)
+    (cfg : AuxPDA.Cfg k Symbol StackSym (State tag) input) :
+    (dispatchMany phase choices).actions (embed tag cfg) =
       ((phase tag).actions cfg).map (action tag) := by
   cases hs : cfg.tapes.state with
   | none => simp [actions, embed, Cfg.mapState, hs]
@@ -568,14 +583,19 @@ private theorem apply_action (tag : Tag) (act : AuxPDA.Action k Symbol StackSym 
   change ((act.stackOp.apply? cfg.stack).map _) = _
   cases act.stackOp.apply? cfg.stack <;> rfl
 
-private theorem step_embed (tag : Tag) (cfg : AuxPDA.Cfg k Symbol StackSym (State tag) input)
+private theorem step_many_embed (tag : Tag) (cfg : AuxPDA.Cfg k Symbol StackSym (State tag) input)
     (index : ℕ) :
-    (dispatch phase select).step? (embed tag cfg) index =
+    (dispatchMany phase choices).step? (embed tag cfg) index =
       ((phase tag).step? cfg index).map (embed tag) := by
-  simp only [step?, actions_embed phase select, List.getElem?_map, Option.bind_map]
+  simp only [step?, actions_many_embed phase choices, List.getElem?_map, Option.bind_map]
   cases ((phase tag).actions cfg)[index]? with
   | none => rfl
   | some act => exact apply_action tag act cfg
+
+private theorem actions_embed (tag : Tag) (cfg : AuxPDA.Cfg k Symbol StackSym (State tag) input) :
+    (dispatch phase select).actions (embed tag cfg) =
+      ((phase tag).actions cfg).map (action tag) :=
+  actions_many_embed phase (fun inp work top => [select inp work top]) tag cfg
 
 private theorem actions_entry (cfg : AuxPDA.Cfg k Symbol StackSym First input) :
     (dispatch phase select).actions (entry State cfg) =
@@ -604,16 +624,48 @@ theorem actions_length_le_one
     rw [← hsmall, actions_embed phase select, List.length_map]
     exact hdet tag small
 
-/-- Replaying in a selected phase changes only the control encoding of its endpoint. -/
-theorem runBranch_embed (tag : Tag) (cfg : AuxPDA.Cfg k Symbol StackSym (State tag) input)
+/-- Replaying inside a phase changes only the control encoding of its endpoint. -/
+theorem runBranch_many_embed (tag : Tag) (cfg : AuxPDA.Cfg k Symbol StackSym (State tag) input)
     (indices : List ℕ) :
-    (dispatch phase select).runBranch (embed tag cfg) indices =
+    (dispatchMany phase choices).runBranch (embed tag cfg) indices =
       ((phase tag).runBranch cfg indices).map (embed tag) := by
   induction indices generalizing cfg with
   | nil => rfl
   | cons index rest ih =>
-    simp only [runBranch_cons, step_embed phase select]
+    simp only [runBranch_cons, step_many_embed phase choices]
     cases (phase tag).step? cfg index <;> simp [ih]
+
+/-- Replaying in a selected phase changes only the control encoding of its endpoint. -/
+theorem runBranch_embed (tag : Tag) (cfg : AuxPDA.Cfg k Symbol StackSym (State tag) input)
+    (indices : List ℕ) :
+    (dispatch phase select).runBranch (embed tag cfg) indices =
+      ((phase tag).runBranch cfg indices).map (embed tag) :=
+  runBranch_many_embed phase (fun inp work top => [select inp work top]) tag cfg indices
+
+private theorem step_many_entry (cfg : AuxPDA.Cfg k Symbol StackSym First input) (index : ℕ) :
+    (dispatchMany phase choices).step? (entry State cfg) index =
+      (choices cfg.tapes.inputSymbol cfg.tapes.workTapeSymbols cfg.topSym)[index]?.map
+        (fun tag => embed tag (start phase tag cfg)) := by
+  change ((choices cfg.tapes.inputSymbol cfg.tapes.workTapeSymbols cfg.topSym).map
+    (Dispatch.entryAction phase))[index]?.bind (fun act => act.apply? (entry State cfg)) = _
+  rw [List.getElem?_map]
+  cases (choices cfg.tapes.inputSymbol cfg.tapes.workTapeSymbols cfg.topSym)[index]? with
+  | none => rfl
+  | some tag =>
+    simp [Dispatch.entryAction, AuxPDA.Action.apply?, Turing.Action.apply, entry, start, embed,
+      Cfg.mapState, Cfg.withState]
+
+/-- The first occurrence selects a phase by its position in the offered list. The remaining
+indices replay the phase itself. Out-of-range initial indices fail. -/
+theorem runBranch_many_entry (cfg : AuxPDA.Cfg k Symbol StackSym First input)
+    (index : ℕ) (indices : List ℕ) :
+    (dispatchMany phase choices).runBranch (entry State cfg) (index :: indices) =
+      ((choices cfg.tapes.inputSymbol cfg.tapes.workTapeSymbols cfg.topSym)[index]?).bind fun tag =>
+        ((phase tag).runBranch (start phase tag cfg) indices).map (embed tag) := by
+  rw [CountingAuxPDA.runBranch_cons, step_many_entry]
+  cases (choices cfg.tapes.inputSymbol cfg.tapes.workTapeSymbols cfg.topSym)[index]? with
+  | none => rfl
+  | some tag => exact runBranch_many_embed phase choices tag _ indices
 
 /-- After the singleton selector transition, the remaining trace is a trace of exactly the
 chosen phase. A nonzero occurrence at the selector fails. -/
@@ -664,6 +716,43 @@ theorem branches_entry (cfg : AuxPDA.Cfg k Symbol StackSym First input) (fuel : 
     | zero =>
       simp only [cons_mem_branches, step_entry phase select, Option.some.injEq]
       simp [branches_embed phase select]
+
+/-- A nonempty choice list with a common bound on the available phases gives an
+all-branches clock with one additional step for phase selection. -/
+theorem haltsWithin_many_entry (cfg : AuxPDA.Cfg k Symbol StackSym First input) (fuel : ℕ)
+    (hne : choices cfg.tapes.inputSymbol cfg.tapes.workTapeSymbols cfg.topSym ≠ [])
+    (h : ∀ tag ∈ choices cfg.tapes.inputSymbol cfg.tapes.workTapeSymbols cfg.topSym,
+      (phase tag).HaltsWithin fuel (start phase tag cfg)) :
+    (dispatchMany phase choices).HaltsWithin (fuel + 1) (entry State cfg) := by
+  let offered := choices cfg.tapes.inputSymbol cfg.tapes.workTapeSymbols cfg.topSym
+  let machine := dispatchMany phase choices
+  have hlen : (machine.actions (entry State cfg)).length = offered.length :=
+    List.length_map (Dispatch.entryAction phase)
+  have hstep (index : Fin (machine.actions (entry State cfg)).length) :
+      let tag := offered[index.cast hlen]
+      ((machine.actions (entry State cfg))[index.val]).apply? (entry State cfg) =
+        some (embed tag (start phase tag cfg)) := by
+    intro tag
+    have he : machine.step? (entry State cfg) index.val =
+        some (embed tag (start phase tag cfg)) := by
+      rw [step_many_entry]
+      change offered[index.val]?.map (fun tag => embed tag (start phase tag cfg)) = _
+      rw [List.getElem?_eq_getElem (show index.val < offered.length from (index.cast hlen).isLt)]
+      rfl
+    exact ((machine.step?_eq_some_iff _ _ _).mp he).2
+  change machine.HaltsWithin (fuel + 1) (entry State cfg)
+  refine .step ?_ (fun i => by rw [hstep i]; rfl) ?_
+  · intro he
+    exact hne (List.length_eq_zero_iff.mp (by rw [← hlen, he, List.length_nil]))
+  · intro i out he
+    rw [hstep i, Option.some.injEq] at he
+    subst out
+    let tag := offered[i.cast hlen]
+    have ht := h tag (List.getElem_mem (i.cast hlen).isLt)
+    have hl := haltsWithin_map_actions (phase tag) machine (embed tag) (action tag) (bound := 0)
+      (fun c _ => actions_many_embed phase choices tag c) (fun c act => apply_action tag act c)
+      ht (fun _ out _ hh => .halt ((embed_halted_iff tag out).mpr hh))
+    simpa only [Nat.add_zero] using hl
 
 /-- If the selected phase obeys a clock, dispatch adds one transition to that clock. -/
 theorem haltsWithin_entry (cfg : AuxPDA.Cfg k Symbol StackSym First input) (fuel : ℕ)
