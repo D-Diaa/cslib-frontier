@@ -639,6 +639,7 @@ public import CslibFrontier.Crypto.Computational.Kilian.Extraction
 public import CslibFrontier.Computability.Circuit.Boolean.WeightedThreshold.SupportBound
 public import CslibFrontier.GameTheory.Mechanism.SponsoredSearch.VCG
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.CSPBinaryWeights
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.LineError
 public import CslibFrontier.Computability.Machines.Turing.TM2.Reverse.Correct
 public import CslibFrontier.DataStructure.BTree.Comparisons.LowerBound
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Planar.Embedding.Colors
@@ -9482,6 +9483,7 @@ public import CslibFrontier.Foundations.LinearAlgebra.ImageSparsification
 public import CslibFrontier.Foundations.BooleanAnalysis.HammingFourier
 public import CslibFrontier.Foundations.Data.Nat.ChooseLog
 public import CslibFrontier.Computability.Complexity.Problems.GeneralIntegerProgramming
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowStep
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BandExec
 public import CslibFrontier.Computability.Communication.Lifting.LogarithmicLifting
 public import CslibFrontier.Crypto.Computational.Pseudoentropy.ThreeSource.Amplification

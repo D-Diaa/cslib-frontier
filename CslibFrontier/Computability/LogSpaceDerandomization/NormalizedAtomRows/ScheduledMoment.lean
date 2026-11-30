@@ -110,9 +110,11 @@ theorem rowFunction_scheduled_moment {e g η₀ T R₀ L ζ scale τ Mass : ℝ}
         (fun _ x y => min 1 |rowSliceMean (retainedMask s Ls D ss) (retainedMask t Lt D st)
           (fun σ x y => ζ * A (lastBudget M (dyadicSlack n j) c 0) σ x y) x y - ζ * q x y|) ≤
         (δ * (3 / 2) ^ dyadicSlack n j) ^ 4) →
-      (∀ i ∈ S, ∀ m < M, rowNormPow 4 N u (retainedMask s Ls D ss) (retainedMask t (side P k) D st)
+      (∀ i ∈ S, ∀ m, m + 1 + scaleCutoff c (h i) ≤ M →
+        rowNormPow 4 N u (retainedMask s Ls D ss) (retainedMask t (side P k) D st)
         (fun σ x y => Z i (m + 1) σ x y - Z i m σ x y) ≤ (δ * B ^ (M - (m + 1))) ^ 4) →
-      (∀ m < M, rowNormPow 4 N u (retainedMask s Ls D ss) (retainedMask t Lt D st)
+      (∀ m, m + 1 + scaleCutoff c 0 ≤ M →
+        rowNormPow 4 N u (retainedMask s Ls D ss) (retainedMask t Lt D st)
         (fun σ x y => ζ * A (m + 1) σ x y - ζ * A m σ x y) ≤ (δ * B ^ (M - (m + 1))) ^ 4) →
       rowNormPow 4 N u (retainedMask s Ls D ss) (retainedMask t (side P k) D st)
         (fun σ x y => stateRootError H {z | retainedMask t (side P k) D st σ z} K
@@ -138,9 +140,8 @@ theorem rowFunction_scheduled_moment {e g η₀ T R₀ L ζ scale τ Mass : ℝ}
   let F (j : ℕ) := scheduledPrefix W W' l M c S h Z ζ A (dyadicSlack n j)
   have hprefix := actualPrefix_prefixIncrement F
   have hκ : 0 ≤ κ := by linarith
-  have hlast (i : ℤ) (d m : ℕ) (hm : m < lastBudget M d c i) : m < M := by
-    have : lastBudget M d c i ≤ M := Nat.sub_le _ _
-    omega
+  have hlast (i : ℤ) (d m : ℕ) (hm : m < lastBudget M d c i) : m + 1 + scaleCutoff c i ≤ M :=
+    ((le_lastBudget_iff m.succ_pos).1 hm).2
   have hden (x y : ZMod P) : 0 ≤ G x y / rate k := div_nonneg (hG x y) (rate_pos k).le
   have hA0' : ∀ i ∈ ({()} : Finset Unit), ∀ (σ : Environment P J) (x y : ZMod P),
       ζ * A 0 σ x y = 0 := fun _ _ σ x y => by rw [hA0, mul_zero]
