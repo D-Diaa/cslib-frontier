@@ -3295,6 +3295,16 @@ private def ReplayBufferedQuery {k : ℕ} {Q : Type} (tm : MultiTapeTM (k + 1) B
       ∃ trace, query.runBranch ⟨cfg, stack⟩ trace = some ⟨embed layout result tapes heads, stack⟩
 
 open MultiTapeTM in
+private theorem ReplayBufferedQuery.mono {k : ℕ} {Q : Type}
+    {tm : MultiTapeTM (k + 1) Bool Q} {request answer : List Bool} {clock space clock' space' : ℕ}
+    (h : ReplayBufferedQuery tm input request answer clock space)
+    (hc : clock ≤ clock') (hs : space ≤ space') :
+    ReplayBufferedQuery tm input request answer clock' space' := by
+  intro m layout tapes heads stack
+  obtain ⟨fuel, hf, hhalt, hspace, trace, htrace⟩ := h layout tapes heads stack
+  exact ⟨fuel, hf.trans hc, hhalt, hspace.trans (Nat.add_le_add_right hs _), trace, htrace⟩
+
+open MultiTapeTM in
 private noncomputable def frameReplayQuery {k m : ℕ} {Q : Type}
     (tm : MultiTapeTM (k + 1) Bool Q) (query : Fin (k + 1 + 1) ↪ Fin m)
     (framing : Fin 3 ↪ Fin m) :=
@@ -11591,6 +11601,102 @@ private theorem compiledLayerRoot_at_entry {kw ki ko : ℕ} {Qw Qi Qo : Type}
     exact (hready indices out hrun hh hstatus).2
 
 open MultiTapeTM in
+private def layerCursorCost (word : List Bool) (answer : Option (List Bool)) (count : ℕ) : ℕ :=
+  12 * count.size + 53 + replayReplyClearClock (encOption encBits answer) (frame word)
+
+open MultiTapeTM in
+private def layerSkipCost (word skipWord : List Bool) : ℕ :=
+  ((2 + 3 * (word.length + 1) + 1) + (3 * skipWord.length + 10)) +
+    replayReplyClearClock skipWord (frame word)
+
+open MultiTapeTM in
+private def layerGateClock (r : LayerScanRegisters) (answer : Option (List Bool))
+    (count cursorClock skipClock visitClock : ℕ) : ℕ :=
+  let word := encLayerScanRegisters r
+  let skipWord := encLayerScanRegisters r.skip
+  let pack := 6 * word.length + 15
+  (pack + cursorClock) +
+    (layerCursorCost word answer count + (max (pack + skipClock + layerSkipCost word skipWord)
+      visitClock + 1))
+
+open MultiTapeTM in
+private def layerGateRadius (r : LayerScanRegisters) (answer : Option (List Bool))
+    (count radius cursorSpace skipSpace cursorExtra skipExtra visitRadius : ℕ) : ℕ :=
+  let word := encLayerScanRegisters r
+  let skipWord := encLayerScanRegisters r.skip
+  let pack := 6 * word.length + 15
+  let queryRadius := max (radius + pack) (max 1 radius + (cursorSpace + cursorExtra))
+  let skipRadius := max (radius + pack) (max 1 radius + (skipSpace + skipExtra)) +
+    layerSkipCost word skipWord
+  max (queryRadius + layerCursorCost word answer count) (max skipRadius visitRadius)
+
+private def layerQueryPadding (wordWidth : ℕ) : ℕ := 96 * (wordWidth + 1)
+
+open MultiTapeTM in
+private theorem layerReset_bounds (weight : ReplayWeightState) (width clock space extra : ℕ)
+    (hw : (encReplayWeightState weight).length ≤ width) :
+    layerResetClock weight clock ≤ clock + layerQueryPadding width ∧
+      layerResetRadius weight extra space 1 ≤ 1 + space + extra + layerQueryPadding width := by
+  have ha := weight.resetTotal_length_le.trans hw
+  simp only [layerResetClock, layerResetRadius, layerQueryPadding, replayReplyClearClock,
+    length_frame, max_self]
+  omega
+
+open MultiTapeTM in
+private theorem layerRecord_bounds (weight : ReplayWeightState) (r : LayerScanRegisters)
+    (width clock space extra radius : ℕ)
+    (hw : (encReplayWeightState weight).length ≤ width)
+    (hr : (encLayerScanRegisters r).length ≤ width)
+    (ha : (encLayerScanRegisters (r.record weight.total)).length ≤ width) :
+    layerRecordClock weight r clock ≤ clock + layerQueryPadding width ∧
+      layerRecordRadius weight r extra space radius ≤
+        radius + space + extra + layerQueryPadding width := by
+  simp only [layerRecordClock, layerRecordRadius, encLayerScanRecord, layerQueryPadding,
+    replayReplyClearClock, length_frame, length_encPair]
+  omega
+
+open MultiTapeTM in
+private theorem layerGuard_bounds (r : LayerScanRegisters) (flag : List Bool)
+    (width clock space extra radius : ℕ) (hr : (encLayerScanRegisters r).length ≤ width)
+    (hf : flag.length ≤ 1) :
+    layerGuardClock r flag clock ≤ clock + layerQueryPadding width ∧
+      layerGuardRadius r flag extra space radius ≤
+        radius + space + extra + layerQueryPadding width := by
+  simp only [layerGuardClock, layerGuardRadius, layerQueryPadding, replayReplyClearClock,
+    length_frame, encBool_apply, List.length_singleton]
+  omega
+
+open MultiTapeTM in
+private theorem LayerScanRegisters.prepare_length_le (r : LayerScanRegisters)
+    (D : LayeredSemiUnboundedCircuit (Fin N)) :
+    (encOption encBits (r.prepare D)).length ≤ N.size + 1 := by
+  by_cases h : r.cursor < N
+  · by_cases hl : D.layer ⟨r.cursor, h⟩ = r.layer <;>
+      simp [LayerScanRegisters.prepare, h, hl, length_finWord, encBits_apply]
+  · simp [LayerScanRegisters.prepare, h]
+
+open MultiTapeTM in
+private theorem layerGate_bounds (r : LayerScanRegisters) (D : LayeredSemiUnboundedCircuit (Fin N))
+    (width queryClock querySpace replayClock replaySpace m cursorExtra skipExtra : ℕ)
+    (hc : cursorExtra ≤ m) (hs : skipExtra ≤ m) (hn : N.size ≤ width)
+    (hr : (encLayerScanRegisters r).length ≤ width)
+    (hskip : (encLayerScanRegisters r.skip).length ≤ width) :
+    let pad := layerQueryPadding width
+    let queryLimit := queryClock + pad
+    let replayRadius := 1 + replaySpace
+    let visitClock := queryLimit + (replayClock + (max queryLimit 1 + 1))
+    let visitRadius := replayRadius + querySpace + m + pad
+    let gateClock := 3 * queryClock + replayClock + 4 * pad + 3
+    let gateRadius := replayRadius + querySpace + m + 2 * pad + 1
+    layerGateClock r (r.prepare D) N queryClock queryClock visitClock ≤ gateClock ∧
+      layerGateRadius r (r.prepare D) N 1 querySpace querySpace cursorExtra skipExtra
+        (max visitRadius (max (replayRadius + 1) visitRadius)) ≤ gateRadius := by
+  have hanswer := r.prepare_length_le D
+  simp only [layerGateClock, layerGateRadius, layerCursorCost, layerSkipCost, layerQueryPadding,
+    replayReplyClearClock, length_frame, max_self]
+  omega
+
+open MultiTapeTM in
 /-- Certify the actual gate machine from its buffered queries and the root replay
 contract. Both the replay clock and its prefix-space bound apply to the root
 installed by this cursor, and each accepted visit records the decoded replay weight. -/
@@ -11617,7 +11723,6 @@ private theorem NativeLayerScanReady.nativeGate_runBranch
     (w : Fin N → ℕ) (bound : ℕ)
     (hsaved : ∃ weight ≤ bound, nativeLayerHasWeight layout cfg seed weight) :
     let m := core + 2 + 4 + capacity
-    let word := encLayerScanRegisters r
     let answer := r.prepare D
     let slot := layerSlotOfGate D r.layer ⟨r.cursor, hcursor⟩
     let query := layerQueryLayout (core + 2) capacity kc hc
@@ -11627,19 +11732,11 @@ private theorem NativeLayerScanReady.nativeGate_runBranch
     let gate := (nativeLayerScanGate replay layout cursorTM skipTM resetTM recordTM hc hs hz hr).2
     let start := Sequential.start gate cfg
     let flag := if answer.isSome then [true] else []
-    let cost := 12 * N.size + 53 + replayReplyClearClock (encOption encBits answer) (frame word)
-    let pack := 6 * word.length + 15
-    let skipWord := encLayerScanRegisters r.skip
-    let clear := replayReplyClearClock skipWord (frame word)
-    let store := (2 + 3 * (word.length + 1) + 1) + (3 * skipWord.length + 10)
     let visitClock := resetLimit + (replayClock + (max updateClock 1 + 1))
     let visitRadius := max resetRadius (max (replayRadius + 1) recordRadius)
-    let gateClock := (pack + cursorClock) +
-      (cost + (max (pack + skipClock + (store + clear)) visitClock + 1))
-    let queryRadius := max (radius + pack) (max 1 radius + (cursorSpace + (m - (kc + 1 + 1))))
-    let skipRadius := max (radius + pack) (max 1 radius + (skipSpace + (m - (ks + 1 + 1)))) +
-      (store + clear)
-    let gateRadius := max (queryRadius + cost) (max skipRadius visitRadius)
+    let gateClock := layerGateClock r answer N cursorClock skipClock visitClock
+    let gateRadius := layerGateRadius r answer N radius cursorSpace skipSpace
+      (m - (kc + 1 + 1)) (m - (ks + 1 + 1)) visitRadius
     (∀ total, nativeLayerHasWeight layout cfg seed total →
       ReplayBufferedQuery resetTM input (encReplayWeightState ⟨seed, total⟩)
           (encReplayWeightState ⟨seed, 0⟩) resetClock resetSpace ∧
@@ -11651,15 +11748,15 @@ private theorem NativeLayerScanReady.nativeGate_runBranch
       NativeLayerRootAt (D := D) layout replay root g.val w seed bound replayClock
         replayRadius totalAt) →
     (∀ trace out, replay.runBranch root trace = some out → out.Halted →
-      out.tapes.workTapeSymbols layout.gate.status = some true →
+      out.tapes.workTapeSymbols layout.gate.status = some true → totalAt out ≤ bound →
       let weight : ReplayWeightState := ⟨seed, totalAt out⟩
       ReplayBufferedQuery recordTM input (encLayerScanRecord (weight, r))
           (encLayerScanRegisters (r.record weight.total)) recordClock recordSpace ∧
         layerRecordClock weight r recordClock ≤ updateClock ∧
         layerRecordRadius weight r (m - (kr + 1 + 1)) recordSpace replayRadius ≤ recordRadius) →
     NativeLayerGateAt layout gate start r w slot seed flag bound gateClock gateRadius := by
-  intro m word answer slot query e prepared root gate start flag cost pack skipWord
-    clear store visitClock visitRadius gateClock queryRadius skipRadius gateRadius
+  intro m answer slot query e prepared root gate start flag
+    visitClock visitRadius gateClock gateRadius
     hreset hcore hrecord
   let replayed (trace : List ℕ) (weight : ℕ) :=
     ∃ out, replay.runBranch root trace = some out ∧ out.Halted ∧
@@ -11735,18 +11832,21 @@ private theorem NativeLayerScanReady.nativeGate_runBranch
         cfg.tapes.workTapes (lift layout.weight) :=
       nativeLayerPreparedCfg_weight layout cfg (query (Fin.last (kc + 1))) answer
     obtain ⟨hq, ht, hw⟩ := hreset total (hweight.symm.trans hprepared.weight_word)
+    have hrecordBounded trace out hrun hh hs :=
+      hrecord trace out hrun hh hs (checked.bounded trace out hrun hh hs)
     obtain ⟨_, hvClock, ⟨resetTrace, hvComplete, hvSound⟩, hvSpace⟩ :=
       hdata.visit_runBranch hprepared replay resetTM hz recordTM hr resetClock resetSpace hq
         replayClock recordClock recordSpace updateClock totalAt checked.halts checked.ready
-        (fun trace out hrun hh hs => ⟨(hrecord trace out hrun hh hs).1,
-          (hrecord trace out hrun hh hs).2.1⟩)
+        (fun trace out hrun hh hs => ⟨(hrecordBounded trace out hrun hh hs).1,
+          (hrecordBounded trace out hrun hh hs).2.1⟩)
     refine ⟨hvClock.mono (Nat.add_le_add_right ht _), ?_, ?_, ?_, ?_⟩
     · intro trace out hrun i
       have hp j : |prepared.tapes.workTapePos j| ≤ (radius : ℤ) := by
         rw [hheads]
         exact hpos j
       exact (hvSpace radius replayRadius recordRadius hp hrad checked.space
-        (fun trace out hrun hh hs => (hrecord trace out hrun hh hs).2.2) trace out hrun i).trans
+        (fun trace out hrun hh hs => (hrecordBounded trace out hrun hh hs).2.2)
+          trace out hrun i).trans
         (Int.ofNat_le.mpr (max_le_max_right _ hw))
     · intro trace out hrun hh hs
       obtain ⟨before, mid, _, _, hb, hm, hj, hv, hw⟩ := hvSound trace out hh hs hrun
@@ -12444,9 +12544,7 @@ private theorem nativeLayerScan_correct
     (moreTM : MultiTapeTM (km + 1) Bool Qm) (hm : km ≤ capacity)
     (w : Fin N → ℕ) (target : LayerGate D level) (seed : List Bool) (bound : ℕ)
     (hweight : ∀ (g : LayerGate D level) (p : ProofTree D g.val), p.weight w ≤ bound)
-    (gateClock gateRadius moreClock moreSpace moreLimit moreRadius : ℕ)
-    (hisolated : ∀ g : LayerGate D level, D.Eval g.val →
-      ∃! p : ProofTree D g.val, IsMinOn (ProofTree.weight w) Set.univ p) :
+    (gateClock gateRadius moreClock moreSpace moreLimit moreRadius : ℕ) :
     let core := replayWorkTapes kw ki ko
     let m := core + 2 + 4 + capacity
     let layout := compiledReplayLayout kw ki ko
@@ -12482,10 +12580,12 @@ private theorem nativeLayerScan_correct
       scan.HaltsWithin (N * (clock + 1) + 1) (Loop.check cfg) ∧
         (∀ path : scan.toAuxPDA.RunPath input, path.head = Loop.check cfg →
           path.space ≤ m * (2 * radius + 1)) ∧
-        (∃! trace, ∃ out, result trace out) ∧
-        ∀ trace out, result trace out →
-          (readTally out.tapes.workTapes).targetWeight =
-            (reference target).map (ProofTree.weight w) := by
+        ((∀ g : LayerGate D level, D.Eval g.val →
+          ∃! p : ProofTree D g.val, IsMinOn (ProofTree.weight w) Set.univ p) →
+          (∃! trace, ∃ out, result trace out) ∧
+          ∀ trace out, result trace out →
+            (readTally out.tapes.workTapes).targetWeight =
+              (reference target).map (ProofTree.weight w)) := by
   classical
   intro core m layout status clock radius body scan cursor readTally reference
     cfg hcfg hgate hmore result
@@ -12526,10 +12626,526 @@ private theorem nativeLayerScan_correct
     (fun c g rest tally h => (hbody c g rest tally h).2) cfg gates _ hstart
   have hlen : gates.length = N := by simp [gates, indexedLayerSlots]
   rw [hlen] at ht
+  refine ⟨ht, hs, ?_⟩
+  intro hisolated
   obtain ⟨hn, hall⟩ := indexedLayerSlots_spec D level
   obtain ⟨hu, htarget⟩ :=
     step.existsUnique_passing_trace readTally hread cfg gates hstart hn hall hisolated
-  exact ⟨ht, hs, hu, htarget⟩
+  exact ⟨hu, htarget⟩
+
+private def compiledLayerClock (count width queryClock replayClock : ℕ) : ℕ :=
+  let pad := layerQueryPadding width
+  let gateClock := 3 * queryClock + replayClock + 4 * pad + 3
+  let moreLimit := queryClock + pad
+  count * (gateClock + (max moreLimit 1 + 1) + 1) + 1
+
+private def compiledLayerRadius (width querySpace replaySpace tapes : ℕ) : ℕ :=
+  let pad := layerQueryPadding width
+  let gateRadius := (1 + replaySpace) + querySpace + tapes + 2 * pad + 1
+  let moreRadius := gateRadius + querySpace + tapes + pad
+  max (gateRadius + 1) moreRadius
+
+open MultiTapeTM in
+/-- A width bound for the live registers suffices for all five buffered callbacks of the
+compiled layer sweep. Its clock and space bounds hold for every seed; isolation gives the
+unique passing trace at the end. -/
+private theorem compiledLayerScan_of_width
+    {kw ki ko capacity kc ks kz kr km : ℕ} {Qw Qi Qo Qc Qs Qz Qr Qm : Type}
+    (weightTM : MultiTapeTM (kw + 1) Bool Qw)
+    (kindTM : MultiTapeTM (ki + 1) Bool Qi) (orTM : MultiTapeTM (ko + 1) Bool Qo)
+    (cursorTM : MultiTapeTM (kc + 1) Bool Qc) (skipTM : MultiTapeTM (ks + 1) Bool Qs)
+    (resetTM : MultiTapeTM (kz + 1) Bool Qz) (recordTM : MultiTapeTM (kr + 1) Bool Qr)
+    (moreTM : MultiTapeTM (km + 1) Bool Qm)
+    (hc : kc ≤ capacity) (hs : ks ≤ capacity) (hz : kz ≤ capacity)
+    (hr : kr ≤ capacity) (hm : km ≤ capacity)
+    (D : LayeredSemiUnboundedCircuit (Fin N)) {level : ℕ}
+    (w : Fin N → ℕ) (target : LayerGate D level) (seed : List Bool)
+    (bound readWidth width queryClock querySpace replayClock replaySpace : ℕ)
+    (hsize : N.size ≤ width)
+    (hweight : ∀ (g : LayerGate D level) (p : ProofTree D g.val), p.weight w ≤ bound)
+    (hreg : ∀ r : LayerScanRegisters, r.limit = N → r.layer = level →
+      r.target = target.val.val → r.Bounded bound → (encLayerScanRegisters r).length ≤ width)
+    (hweightWord : ∀ total ≤ bound, (encReplayWeightState ⟨seed, total⟩).length ≤ width)
+    (hcursor : ∀ r : LayerScanRegisters, (encLayerScanRegisters r).length ≤ width →
+      ReplayBufferedQuery cursorTM input (encLayerScanRegisters r)
+        (encOption encBits (r.prepare D)) queryClock querySpace)
+    (hskip : ∀ r : LayerScanRegisters, (encLayerScanRegisters r).length ≤ width →
+      ReplayBufferedQuery skipTM input (encLayerScanRegisters r)
+        (encLayerScanRegisters r.skip) queryClock querySpace)
+    (hreset : ∀ weight : ReplayWeightState, (encReplayWeightState weight).length ≤ width →
+      ReplayBufferedQuery resetTM input (encReplayWeightState weight)
+        (encReplayWeightState weight.resetTotal) queryClock querySpace)
+    (hrecord : ∀ p : ReplayWeightState × LayerScanRegisters,
+      (encLayerScanRecord p).length ≤ 3 * width + 1 →
+      ReplayBufferedQuery recordTM input (encLayerScanRecord p)
+        (encLayerScanRegisters (p.2.record p.1.total)) queryClock querySpace)
+    (hmore : ∀ r : LayerScanRegisters, (encLayerScanRegisters r).length ≤ width →
+      ReplayBufferedQuery moreTM input (encLayerScanRegisters r)
+        (encBool (decide (r.cursor < r.limit))) queryClock querySpace) :
+    let core := replayWorkTapes kw ki ko
+    let m := core + 2 + 4 + capacity
+    let layout := compiledReplayLayout kw ki ko
+    let replay := (startReplayStack layout.gate.frame).seq
+      ((compiledReplayVisit weightTM kindTM orTM).repeatWhile (replayLoopGuard layout.gate))
+    let gate := (nativeLayerScanGate replay layout cursorTM skipTM resetTM recordTM hc hs hz hr).2
+    let body := nativeLayerScanBody gate layout.gate.status moreTM hm
+    let scan := nativeLayerScan replay layout cursorTM skipTM resetTM recordTM moreTM
+      hc hs hz hr hm
+    let status := layerReplayTapes core capacity layout.gate.status
+    let cursor := layerFrameLayout (core + 2) capacity 1
+    let readTally (tapes : Fin m → ℤ → Option Bool) :=
+      (layerRegistersOnTape (tapes cursor)).elim ⟨0, 0, none⟩ LayerScanRegisters.tally
+    let reference := LayerTranscript.minimum D level w
+    (∀ g (root : AuxPDA.Cfg core Bool Bool (layerMachineState replay) input),
+      ReplayVisitReady layout root ([] : List (Fin N)) ⟨seed, 0⟩ →
+      root.tapes.state = some replay.q₀ →
+      root.tapes.workTapes layout.gate.frame = tapeOfList (finWord g).reverse →
+      NativeLayerRootAt (D := D) layout replay root g w seed bound replayClock
+        (1 + replaySpace) (replayReadTotal layout readWidth)) →
+    ∀ (cfg : AuxPDA.Cfg m Bool Bool (layerMachineState body) input),
+      NativeLayerIndexedReady layout cfg target seed bound ⟨N, 0, level, target.val.val,
+        ⟨0, 0, none⟩⟩ →
+      let result (indices : List ℕ) (out : AuxPDA.Cfg m Bool Bool scan.1 input) :=
+        scan.2.runBranch (Loop.check cfg) indices = some out ∧ out.Halted ∧
+        out.tapes.workTapeSymbols status = some true ∧
+        (readTally out.tapes.workTapes).count = reference.selected.card ∧
+        (readTally out.tapes.workTapes).total = ∑ g ∈ reference.selected, reference.weightAt w g
+      scan.2.HaltsWithin (compiledLayerClock N width queryClock replayClock) (Loop.check cfg) ∧
+        (∀ path : scan.2.toAuxPDA.RunPath input, path.head = Loop.check cfg →
+          path.space ≤ m * (2 * compiledLayerRadius width querySpace replaySpace m + 1)) ∧
+        ((∀ g : LayerGate D level, D.Eval g.val →
+          ∃! p : ProofTree D g.val, IsMinOn (ProofTree.weight w) Set.univ p) →
+          (∃! trace, ∃ out, result trace out) ∧
+          ∀ trace out, result trace out →
+            (readTally out.tapes.workTapes).targetWeight =
+              (reference target).map (ProofTree.weight w)) := by
+  intro core m layout replay gate body scan status cursor readTally reference hroot cfg hcfg result
+  let pad := layerQueryPadding width
+  let queryLimit := queryClock + pad
+  let replayRadius := 1 + replaySpace
+  let visitRadius := replayRadius + querySpace + m + pad
+  let gateClock := 3 * queryClock + replayClock + 4 * pad + 3
+  let gateRadius := replayRadius + querySpace + m + 2 * pad + 1
+  let moreRadius := gateRadius + querySpace + m + pad
+  have hcheckedGate (c : AuxPDA.Cfg m Bool Bool (layerMachineState body) input)
+      (r : LayerScanRegisters) (h : NativeLayerIndexedReady layout c target seed bound r)
+      (hlive : r.cursor < N) :
+      NativeLayerGateAt layout gate (Sequential.start gate c) r w
+        (layerSlotOfGate D level ⟨r.cursor, hlive⟩) seed
+        (if (r.prepare D).isSome then [true] else []) bound gateClock gateRadius := by
+    have hlt : r.cursor < r.limit := h.limit ▸ hlive
+    have hw := hreg r h.limit h.layer h.target_eq h.bounded
+    have hskipWord := hreg r.skip h.limit h.layer h.target_eq (h.bounded.skip hlt)
+    have hchecked := h.tapes.nativeGate_runBranch D hlive replay cursorTM skipTM resetTM recordTM
+      hc hs hz hr queryClock querySpace queryClock querySpace (hcursor r hw) (hskip r hw)
+      queryClock querySpace queryLimit visitRadius replayClock replayRadius queryClock querySpace
+      queryLimit visitRadius 1 h.tapes.compiled_head_bound (Nat.le_add_right 1 replaySpace)
+      (replayReadTotal layout readWidth) w bound h.saved
+      (by
+        intro total htotal
+        obtain ⟨saved, hb, hsave⟩ := h.saved
+        have he : total = saved := congrArg ReplayWeightState.total
+          (encReplayWeightState.injective (tapeOfList_injective (htotal.symm.trans hsave)))
+        have hw := hweightWord total (he ▸ hb)
+        obtain ⟨ht, hp⟩ := layerReset_bounds ⟨seed, total⟩ width queryClock querySpace
+          (m - (kz + 1 + 1)) hw
+        refine ⟨hreset _ hw, ht, hp.trans ?_⟩
+        exact Nat.add_le_add_right
+          (Nat.add_le_add (Nat.add_le_add_right (Nat.le_add_right 1 replaySpace) querySpace)
+            (Nat.sub_le _ _)) pad)
+      (fun g _ hready hword => hroot g.val _ hready rfl hword)
+      (by
+        intro trace out hrun hh hstatus htotal
+        let weight : ReplayWeightState := ⟨seed, replayReadTotal layout readWidth out⟩
+        have hl := hweightWord weight.total htotal
+        have ha := hreg (r.record weight.total) h.limit h.layer h.target_eq
+          (h.bounded.record hlt htotal)
+        have hpair : (encLayerScanRecord (weight, r)).length ≤ 3 * width + 1 := by
+          change (encReplayWeightState weight).length ≤ width at hl
+          simp only [encLayerScanRecord, length_encPair]
+          omega
+        obtain ⟨ht, hp⟩ := layerRecord_bounds weight r width queryClock querySpace
+          (m - (kr + 1 + 1)) replayRadius hl hw ha
+        exact ⟨hrecord _ hpair, ht, hp.trans (Nat.add_le_add_right
+          (Nat.add_le_add_left (Nat.sub_le _ _) (replayRadius + querySpace)) pad)⟩)
+    have hbounds := layerGate_bounds r D width queryClock querySpace replayClock replaySpace m
+      (m - (kc + 1 + 1)) (m - (ks + 1 + 1)) (Nat.sub_le _ _) (Nat.sub_le _ _) hsize hw hskipWord
+    rw [h.layer] at hchecked
+    exact ⟨hchecked.halts.mono hbounds.1,
+      fun trace out hrun i => (hchecked.space trace out hrun i).trans (Int.ofNat_le.mpr hbounds.2),
+      hchecked.sound, hchecked.complete, hchecked.unique⟩
+  apply nativeLayerScan_correct gate moreTM hm w target seed bound hweight gateClock gateRadius
+    queryClock querySpace queryLimit moreRadius cfg hcfg hcheckedGate
+  intro r flag hlimit hlayer htarget hb hflag
+  have hw := hreg r hlimit hlayer htarget hb
+  obtain ⟨hc, hs⟩ := layerGuard_bounds r flag width queryClock querySpace
+    (m - (km + 1 + 1)) gateRadius hw hflag
+  exact ⟨hmore r hw, hc, hs.trans (Nat.add_le_add_right
+    (Nat.add_le_add_left (Nat.sub_le _ _) (gateRadius + querySpace)) pad)⟩
+
+open AuxPDA AuxPDACompiler MultiTapeTM in
+/-- Synthesize the five buffered layer callbacks once for the compiled circuit family.
+A common polynomial clock and logarithmic space bound cover all five machines. -/
+private theorem exists_compiledLayerQueries {A : Type} (encA : A ↪ List Bool)
+    {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
+    (eState : State ≃ Fin mState) (spaceWindow timeFactor timeDegree factor : ℕ) :
+    let n (a : A) := (encA a).length
+    let width (a : A) := factor * ((n a).log2 + 1)
+    let C (a : A) := compileAuxPDA M eStack eState (encA a)
+      (spaceWindow * ((n a).log2 + 1)) (timeFactor * (n a + 1) ^ timeDegree)
+    ∃ (kc ks kz kr km : ℕ) (Qc Qs Qz Qr Qm : Type)
+      (_ : Finite Qc) (_ : Finite Qs) (_ : Finite Qz) (_ : Finite Qr) (_ : Finite Qm)
+      (cursorTM : MultiTapeTM (kc + 1) Bool Qc) (skipTM : MultiTapeTM (ks + 1) Bool Qs)
+      (resetTM : MultiTapeTM (kz + 1) Bool Qz) (recordTM : MultiTapeTM (kr + 1) Bool Qr)
+      (moreTM : MultiTapeTM (km + 1) Bool Qm) (clock : ℕ → ℕ) (spaceFactor : ℕ),
+      Cslib.PolynomiallyBounded clock ∧
+      ∀ a,
+        let q := clock (n a)
+        let s := spaceFactor * ((n a).log2 + 1)
+        (∀ r : LayerScanRegisters, (encLayerScanRegisters r).length ≤ width a →
+          ReplayBufferedQuery cursorTM (encA a) (encLayerScanRegisters r)
+            (encOption encBits (r.prepare (C a))) q s) ∧
+        (∀ r : LayerScanRegisters, (encLayerScanRegisters r).length ≤ width a →
+          ReplayBufferedQuery skipTM (encA a) (encLayerScanRegisters r)
+            (encLayerScanRegisters r.skip) q s) ∧
+        (∀ weight : ReplayWeightState, (encReplayWeightState weight).length ≤ width a →
+          ReplayBufferedQuery resetTM (encA a) (encReplayWeightState weight)
+            (encReplayWeightState weight.resetTotal) q s) ∧
+        (∀ p : ReplayWeightState × LayerScanRegisters,
+          (encLayerScanRecord p).length ≤ 3 * width a + 1 →
+          ReplayBufferedQuery recordTM (encA a) (encLayerScanRecord p)
+            (encLayerScanRegisters (p.2.record p.1.total)) q s) ∧
+        ∀ r : LayerScanRegisters, (encLayerScanRegisters r).length ≤ width a →
+          ReplayBufferedQuery moreTM (encA a) (encLayerScanRegisters r)
+            (encBool (decide (r.cursor < r.limit))) q s := by
+  intro n width C
+  obtain ⟨kc, Qc, fc, cursorTM, Bc, dc, Wc, runC⟩ :=
+    exists_layerGateQuery encA M eStack eState spaceWindow timeFactor timeDegree factor
+  obtain ⟨ks, Qs, fs, skipTM, Bs, ds, Ws, runS⟩ := exists_layerSkipQuery encA factor
+  obtain ⟨kz, Qz, fz, resetTM, Bz, dz, Wz, runZ⟩ := exists_replayWeightResetQuery encA factor
+  obtain ⟨kr, Qr, fr, recordTM, Br, dr, Wr, runR⟩ :=
+    exists_layerRecordQuery encA (3 * factor + 1)
+  obtain ⟨km, Qm, fm, moreTM, Bm, dm, Wm, runM⟩ := exists_layerMoreQuery encA factor
+  let time (b d n : ℕ) := b * (n + 1) ^ d
+  let clock (n : ℕ) := time Bc dc n + time Bs ds n + time Bz dz n + time Br dr n + time Bm dm n
+  let spaceFactor := Wc + Ws + Wz + Wr + Wm
+  have htime (b d : ℕ) : Cslib.PolynomiallyBounded (time b d) :=
+    (Cslib.PolynomiallyBounded.const b).mul
+      ((Cslib.PolynomiallyBounded.id.add (Cslib.PolynomiallyBounded.const 1)).pow d)
+  have hclock := ((((htime Bc dc).add (htime Bs ds)).add (htime Bz dz)).add
+    (htime Br dr)).add (htime Bm dm)
+  refine ⟨kc, ks, kz, kr, km, Qc, Qs, Qz, Qr, Qm, fc, fs, fz, fr, fm,
+    cursorTM, skipTM, resetTM, recordTM, moreTM, clock, spaceFactor, hclock, ?_⟩
+  intro a q s
+  have hrecordWidth (p : ReplayWeightState × LayerScanRegisters)
+      (hp : (encLayerScanRecord p).length ≤ 3 * width a + 1) :
+      (encLayerScanRecord p).length ≤ (3 * factor + 1) * ((n a).log2 + 1) := by
+    apply hp.trans
+    rw [Nat.add_mul, Nat.one_mul, Nat.mul_assoc]
+    exact Nat.add_le_add_left (Nat.succ_le_succ (Nat.zero_le (n a).log2)) _
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro r hr
+    exact ReplayBufferedQuery.mono (runC r a hr)
+      (by change time Bc dc (n a) ≤ q; dsimp only [q, clock]; omega)
+      (Nat.mul_le_mul_right _ (by dsimp only [spaceFactor]; omega))
+  · intro r hr
+    exact ReplayBufferedQuery.mono (runS r a hr)
+      (by change time Bs ds (n a) ≤ q; dsimp only [q, clock]; omega)
+      (Nat.mul_le_mul_right _ (by dsimp only [spaceFactor]; omega))
+  · intro weight hw
+    exact ReplayBufferedQuery.mono (runZ weight a hw)
+      (by change time Bz dz (n a) ≤ q; dsimp only [q, clock]; omega)
+      (Nat.mul_le_mul_right _ (by dsimp only [spaceFactor]; omega))
+  · intro p hp
+    exact ReplayBufferedQuery.mono (runR p a (hrecordWidth p hp))
+      (by change time Br dr (n a) ≤ q; dsimp only [q, clock]; omega)
+      (Nat.mul_le_mul_right _ (by dsimp only [spaceFactor]; omega))
+  · intro r hr
+    exact ReplayBufferedQuery.mono (runM r a hr)
+      (by change time Bm dm (n a) ≤ q; dsimp only [q, clock]; omega)
+      (Nat.mul_le_mul_right _ (by dsimp only [spaceFactor]; omega))
+
+private theorem exists_log2_size_factor {f : ℕ → ℕ} (hf : Cslib.PolynomiallyBounded f) :
+    ∃ factor, ∀ n, (f n).log2 + 1 ≤ factor * (n.log2 + 1) := by
+  obtain ⟨d, hd⟩ := hf.exists_clog_le_mul_log
+  refine ⟨d + 1, fun n => ?_⟩
+  rw [Nat.log2_eq_log_two, Nat.log2_eq_log_two, Nat.add_mul, Nat.one_mul]
+  exact Nat.add_le_add ((Nat.log_le_clog 2 (f n)).trans (hd n)) (Nat.succ_pos _)
+
+private theorem size_le_log2_add_one (n : ℕ) : n.size ≤ n.log2 + 1 := by
+  rw [Nat.log2_eq_log_two]
+  exact Nat.size_le_log_two_add_one n
+
+open MultiTapeTM in
+/-- A single logarithmic width covers the gate index, retained seed and total, and live
+cursor registers throughout the layer sweep. -/
+private theorem exists_compiledLayerWordFactor (count bound layers : ℕ → ℕ)
+    (hc : Cslib.PolynomiallyBounded count) (hb : Cslib.PolynomiallyBounded bound)
+    (hl : Cslib.PolynomiallyBounded layers) :
+    ∃ factor, ∀ n,
+      (count n).size ≤ factor * (n.log2 + 1) ∧
+      replayWeightWordWidth (count n) (bound n) ≤ factor * (n.log2 + 1) ∧
+      ∀ r : LayerScanRegisters, r.limit = count n → r.layer ≤ layers n → r.target < count n →
+        r.Bounded (bound n) → (encLayerScanRegisters r).length ≤ factor * (n.log2 + 1) := by
+  obtain ⟨cf, hcf⟩ := exists_log2_size_factor hc
+  obtain ⟨bf, hbf⟩ := exists_log2_size_factor hb
+  obtain ⟨lf, hlf⟩ := exists_log2_size_factor hl
+  obtain ⟨sf, hsf⟩ := exists_log2_size_factor (hc.mul hb)
+  let seedFactor := 268435456 * cf
+  let factor := 8 * cf + 2 * lf + 2 * sf + bf + 7 + 2 * seedFactor + bf + 1
+  refine ⟨factor, fun n => ?_⟩
+  let L := n.log2 + 1
+  have hL : 1 ≤ L := Nat.succ_pos _
+  have hsize : (count n).size ≤ cf * L := (size_le_log2_add_one _).trans (hcf n)
+  have hbound : (bound n).size ≤ bf * L := (size_le_log2_add_one _).trans (hbf n)
+  have hlayer : (layers n).size ≤ lf * L := (size_le_log2_add_one _).trans (hlf n)
+  have hsum : (count n * bound n).size ≤ sf * L :=
+    (size_le_log2_add_one _).trans (hsf n)
+  have hseed : Cslib.Code.JustesenFamily.codeLength (count n) 0 ≤ seedFactor * L := by
+    have h := (Cslib.Code.JustesenFamily.codeLength_bounds (count n) 0).2
+    rw [Nat.zero_add, Nat.mul_one, ← Nat.log2_eq_log_two] at h
+    exact h.trans (by
+      rw [show seedFactor * L = 268435456 * (cf * L) from Nat.mul_assoc _ _ _]
+      exact Nat.mul_le_mul_left _ (hcf n))
+  have hf : factor * L =
+      8 * (cf * L) + 2 * (lf * L) + 2 * (sf * L) + bf * L + 7 * L +
+        2 * (seedFactor * L) + bf * L + L := by
+    simp only [factor, Nat.add_mul, Nat.one_mul, Nat.mul_assoc]
+  refine ⟨?_, ?_, ?_⟩
+  · change (count n).size ≤ factor * L
+    rw [hf]
+    omega
+  · change replayWeightWordWidth (count n) (bound n) ≤ factor * L
+    rw [hf]
+    unfold replayWeightWordWidth
+    omega
+  · intro r hlimit hlevel htarget hr
+    have hlen := hr.length_le
+    rw [hlimit] at hlen
+    have hl := (Nat.size_le_size hlevel).trans hlayer
+    have ht := (Nat.size_le_size htarget.le).trans hsize
+    change (encLayerScanRegisters r).length ≤ factor * L
+    rw [hf]
+    omega
+
+open AuxPDA AuxPDACompiler in
+private theorem compiledLayer_index_le
+    {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
+    (eState : State ≃ Fin mState) (word : List Bool) (s t : ℕ)
+    (g : Fin (compiledGateCount mStack mState k word.length s t)) :
+    (compileAuxPDA M eStack eState word s t).layer g ≤ 2 * compiledRounds t + 4 := by
+  change ((balancedGateEquivFin (compiledSurfaceCount mStack mState k word.length s)
+    (compiledRounds t)).symm g).layer ≤ _
+  cases (balancedGateEquivFin (compiledSurfaceCount mStack mState k word.length s)
+    (compiledRounds t)).symm g <;> simp only [BalancedGate.layer] <;> omega
+
+private def compiledLayerWeightBound (count depth : ℕ) : ℕ :=
+  (2 * (count + 1)) ^ (2 * depth + 2) *
+    generatedGateWeightBound count (depth * (count.log2 + 1))
+
+private theorem compiledLayerWeightBound_poly {count : ℕ → ℕ}
+    (hc : Cslib.PolynomiallyBounded count) (depth : ℕ) :
+    Cslib.PolynomiallyBounded (fun n => compiledLayerWeightBound (count n) depth) := by
+  let const := Cslib.PolynomiallyBounded.const
+  have hbase := (const 2).mul (hc.add (const 1))
+  obtain ⟨D, hD⟩ := generatedGateWeightBound_le_poly depth
+  apply (hbase.pow _).mul
+  exact (hbase.pow D).mono_of_le fun n => hD (count n) _
+    (by rw [← Nat.log2_eq_log_two])
+
+private theorem generatedProofTree_weight_le
+    (D : LayeredSemiUnboundedCircuit (Fin N)) (depth : ℕ)
+    (hdepth : ∀ g, D.andLevel g ≤ depth * (N.log2 + 1))
+    (seed : Fin (Cslib.Code.JustesenFamily.codeLength N 0) → Bool)
+    {g : Fin N} (p : ProofTree D g) :
+    p.weight (D.generatedGateWeight seed) ≤ compiledLayerWeightBound N depth := by
+  classical
+  let cap := generatedGateWeightBound N (depth * (N.log2 + 1))
+  have hweights (i) : D.generatedGateWeight seed i ≤ cap :=
+    (D.generatedGateWeight_lt_bound seed i (hdepth i)).le
+  have hr := replayProofTreeFrom_weight_le hweights
+    (p.replay_choices_of_layer (D.generatedGateWeight seed))
+  have hvisits : 2 ^ (D.layer g + 1) - 1 ≤ (2 * (N + 1)) ^ (2 * depth + 2) := by
+    simpa [pendingVisitBound] using D.pendingVisitBound_singleton_le_of_andLevel_le g N depth
+      (hdepth g)
+  exact (Nat.zero_add _ ▸ hr).trans (Nat.mul_le_mul_right cap hvisits)
+
+open AuxPDA AuxPDACompiler MultiTapeTM in
+/-- Uniform compiled layer sweep. Fixed replay and buffered-query machines suffice for every
+input and seed. From prepared layer registers the sweep has polynomial time and logarithmic
+space, and an isolating seed gives exactly one passing trace carrying the target weight. -/
+private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Bool}
+    {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
+    (eState : State ≃ Fin mState) (spaceWindow timeFactor timeDegree : ℕ) :
+    let n (a : A) := (encA a).length
+    let s (n : ℕ) := spaceWindow * (n.log2 + 1)
+    let t (n : ℕ) := timeFactor * (n + 1) ^ timeDegree
+    let count (n : ℕ) := compiledGateCount mStack mState k n (s n) (t n)
+    let C (a : A) := compileAuxPDA M eStack eState (encA a) (s (n a)) (t (n a))
+    let depth := depthConstant timeFactor timeDegree
+    let bound (n : ℕ) := compiledLayerWeightBound (count n) depth
+    ∃ (kw ki ko capacity kc ks kz kr km : ℕ) (Qw Qi Qo Qc Qs Qz Qr Qm : Type)
+      (weightTM : MultiTapeTM (kw + 1) Bool Qw)
+      (kindTM : MultiTapeTM (ki + 1) Bool Qi) (orTM : MultiTapeTM (ko + 1) Bool Qo)
+      (cursorTM : MultiTapeTM (kc + 1) Bool Qc) (skipTM : MultiTapeTM (ks + 1) Bool Qs)
+      (resetTM : MultiTapeTM (kz + 1) Bool Qz) (recordTM : MultiTapeTM (kr + 1) Bool Qr)
+      (moreTM : MultiTapeTM (km + 1) Bool Qm)
+      (hc : kc ≤ capacity) (hs : ks ≤ capacity) (hz : kz ≤ capacity)
+      (hr : kr ≤ capacity) (hm : km ≤ capacity)
+      (clock : ℕ → ℕ) (spaceFactor : ℕ),
+      let core := replayWorkTapes kw ki ko
+      let m := core + 2 + 4 + capacity
+      let layout := compiledReplayLayout kw ki ko
+      let replay := (startReplayStack layout.gate.frame).seq
+        ((compiledReplayVisit weightTM kindTM orTM).repeatWhile (replayLoopGuard layout.gate))
+      let gate := (nativeLayerScanGate replay layout cursorTM skipTM resetTM recordTM hc hs hz hr).2
+      let body := nativeLayerScanBody gate layout.gate.status moreTM hm
+      let scan := nativeLayerScan replay layout cursorTM skipTM resetTM recordTM moreTM
+        hc hs hz hr hm
+      let status := layerReplayTapes core capacity layout.gate.status
+      let cursor := layerFrameLayout (core + 2) capacity 1
+      let readTally (tapes : Fin m → ℤ → Option Bool) :=
+        (layerRegistersOnTape (tapes cursor)).elim ⟨0, 0, none⟩ LayerScanRegisters.tally
+      Finite scan.1 ∧ Cslib.PolynomiallyBounded clock ∧
+        ∀ a level (target : LayerGate (C a) level)
+          (seed : Fin (Cslib.Code.JustesenFamily.codeLength (count (n a)) 0) → Bool)
+          (cfg : AuxPDA.Cfg m Bool Bool (layerMachineState body) (encA a)),
+          NativeLayerIndexedReady layout cfg target (List.ofFn seed) (bound (n a))
+            ⟨count (n a), 0, level, target.val.val, ⟨0, 0, none⟩⟩ →
+          let w := (C a).generatedGateWeight seed
+          let reference := LayerTranscript.minimum (C a) level w
+          let result (indices : List ℕ) (out : AuxPDA.Cfg m Bool Bool scan.1 (encA a)) :=
+            scan.2.runBranch (Loop.check cfg) indices = some out ∧ out.Halted ∧
+            out.tapes.workTapeSymbols status = some true ∧
+            (readTally out.tapes.workTapes).count = reference.selected.card ∧
+            (readTally out.tapes.workTapes).total =
+              ∑ g ∈ reference.selected, reference.weightAt w g
+          scan.2.HaltsWithin (clock (n a)) (Loop.check cfg) ∧
+            (∀ path : scan.2.toAuxPDA.RunPath (encA a), path.head = Loop.check cfg →
+              path.space ≤ spaceFactor * ((n a).log2 + 1)) ∧
+            ((∀ g : LayerGate (C a) level, (C a).Eval g.val →
+              ∃! p : ProofTree (C a) g.val, IsMinOn (ProofTree.weight w) Set.univ p) →
+              (∃! trace, ∃ out, result trace out) ∧
+              ∀ trace out, result trace out →
+                (readTally out.tapes.workTapes).targetWeight =
+                  (reference target).map (ProofTree.weight w)) := by
+  intro n s t count C depth bound
+  let const := Cslib.PolynomiallyBounded.const
+  let layers (n : ℕ) := 2 * compiledRounds (t n) + 4
+  have hcount : Cslib.PolynomiallyBounded count :=
+    compileAuxPDA_gateCount_polynomiallyBounded mStack mState k spaceWindow timeFactor timeDegree
+  have hbound : Cslib.PolynomiallyBounded bound := compiledLayerWeightBound_poly hcount depth
+  have htime : Cslib.PolynomiallyBounded t :=
+    (const timeFactor).mul ((Cslib.PolynomiallyBounded.id.add (const 1)).pow timeDegree)
+  have hlayers : Cslib.PolynomiallyBounded layers := by
+    apply ((const 12).mul (((const 4).mul htime).add (const 4))).add (const 4) |>.mono_of_le
+    intro n
+    have h := Nat.log2_le_self (4 * t n + 3)
+    change 2 * (6 * ((4 * t n + 3).log2 + 1)) + 4 ≤ 12 * (4 * t n + 4) + 4
+    omega
+  obtain ⟨factor, hwidth⟩ := exists_compiledLayerWordFactor count bound layers hcount hbound hlayers
+  obtain ⟨kw, ki, ko, Qw, Qi, Qo, fw, fi, fo, weightTM, kindTM, orTM,
+    replayClock, replaySpace, replayClockPoly, runRoot⟩ :=
+      exists_compiledReplayRoot (encA := encA) M eStack eState spaceWindow timeFactor timeDegree
+  obtain ⟨kc, ks, kz, kr, km, Qc, Qs, Qz, Qr, Qm, fc, fs, fz, fr, fm, cursorTM, skipTM,
+    resetTM, recordTM, moreTM, queryClock, querySpace, queryClockPoly, runQueries⟩ :=
+      exists_compiledLayerQueries encA M eStack eState spaceWindow timeFactor timeDegree factor
+  let capacity := kc + ks + kz + kr + km
+  have hc : kc ≤ capacity := by dsimp [capacity]; omega
+  have hs : ks ≤ capacity := by dsimp [capacity]; omega
+  have hz : kz ≤ capacity := by dsimp [capacity]; omega
+  have hr : kr ≤ capacity := by dsimp [capacity]; omega
+  have hm : km ≤ capacity := by dsimp [capacity]; omega
+  let m := replayWorkTapes kw ki ko + 2 + 4 + capacity
+  let width (n : ℕ) := factor * (n.log2 + 1)
+  let pad (n : ℕ) := layerQueryPadding (width n)
+  let clock (n : ℕ) := compiledLayerClock (count n) (width n) (queryClock n) (replayClock n)
+  let radiusFactor := replaySpace + 2 * querySpace + 2 * m + 288 * (factor + 1) + 3
+  let spaceFactor := m * (2 * radiusFactor + 1)
+  have hpad : Cslib.PolynomiallyBounded pad :=
+    (const 96).mul ((Cslib.polynomiallyBounded_mul_log2_add_one factor).add (const 1))
+  have hclock : Cslib.PolynomiallyBounded clock := by
+    apply (hcount.mul ((((const 4).mul queryClockPoly).add replayClockPoly).add
+      (((const 5).mul hpad).add (const 5)))).add (const 1) |>.mono_of_le
+    intro n
+    change count n * ((3 * queryClock n + replayClock n + 4 * pad n + 3) +
+      (max (queryClock n + pad n) 1 + 1) + 1) + 1 ≤
+      count n * (4 * queryClock n + replayClock n + (5 * pad n + 5)) + 1
+    apply Nat.add_le_add_right
+    apply Nat.mul_le_mul_left
+    have hp : 1 ≤ pad n := by dsimp [pad, layerQueryPadding]; omega
+    omega
+  have hspace (n : ℕ) :
+      m * (2 * compiledLayerRadius (width n) (querySpace * (n.log2 + 1))
+        (replaySpace * (n.log2 + 1)) m + 1) ≤ spaceFactor * (n.log2 + 1) := by
+    let L := n.log2 + 1
+    have hL : 1 ≤ L := Nat.succ_pos _
+    have hp : pad n ≤ 96 * (factor + 1) * L := by
+      change 96 * (factor * L + 1) ≤ 96 * (factor + 1) * L
+      rw [Nat.mul_assoc, Nat.add_mul, Nat.one_mul]
+      exact Nat.mul_le_mul_left _ (Nat.add_le_add_left hL _)
+    have hmL : m ≤ m * L := by simpa only [Nat.mul_one] using Nat.mul_le_mul_left m hL
+    have hrad : compiledLayerRadius (width n) (querySpace * L) (replaySpace * L) m ≤
+        radiusFactor * L := by
+      change max ((1 + replaySpace * L) + querySpace * L + m + 2 * pad n + 1 + 1)
+        (((1 + replaySpace * L) + querySpace * L + m + 2 * pad n + 1) +
+          querySpace * L + m + pad n) ≤ radiusFactor * L
+      simp only [radiusFactor, Nat.add_mul, Nat.mul_assoc]
+      rw [Nat.mul_assoc, Nat.add_mul, Nat.one_mul] at hp
+      omega
+    change m * (2 * compiledLayerRadius (width n) (querySpace * L) (replaySpace * L) m + 1) ≤ _
+    rw [show spaceFactor * L = m * ((2 * radiusFactor + 1) * L) from Nat.mul_assoc _ _ _]
+    apply Nat.mul_le_mul_left
+    rw [Nat.add_mul, Nat.one_mul, Nat.mul_assoc]
+    omega
+  let _ : Finite Qw := fw
+  let _ : Finite Qi := fi
+  let _ : Finite Qo := fo
+  let _ : Finite Qc := fc
+  let _ : Finite Qs := fs
+  let _ : Finite Qz := fz
+  let _ : Finite Qr := fr
+  let _ : Finite Qm := fm
+  refine ⟨kw, ki, ko, capacity, kc, ks, kz, kr, km, Qw, Qi, Qo, Qc, Qs, Qz, Qr, Qm,
+    weightTM, kindTM, orTM, cursorTM, skipTM, resetTM, recordTM, moreTM, hc, hs, hz, hr, hm,
+    clock, spaceFactor, ?_⟩
+  intro core m' layout replay gate body scan status cursor readTally
+  let _ : Finite (layerMachineState (compiledReplayVisit weightTM kindTM orTM)) :=
+    compiledReplayVisit_finite weightTM kindTM orTM
+  let _ : Finite (layerMachineState replay) := by
+    change Finite ((Unit ⊕ RewindWorkState) ⊕
+      Option (layerMachineState (compiledReplayVisit weightTM kindTM orTM)))
+    infer_instance
+  refine ⟨nativeLayerScan_finite replay layout cursorTM skipTM resetTM recordTM moreTM
+    hc hs hz hr hm, hclock, ?_⟩
+  intro a level target seed cfg hcfg w reference result
+  let length := n a
+  let readWidth := replayWeightWordWidth (count length) (bound length)
+  have hdepth (g : Fin (count length)) :
+      (C a).andLevel g ≤ depth * ((count length).log2 + 1) :=
+    compileAuxPDA_andLevel_le_log_gateCount M eStack eState (encA a) _ _ timeFactor timeDegree
+      le_rfl g
+  have hlevel : level ≤ layers length := target.property ▸
+    compiledLayer_index_le M eStack eState (encA a) (s length) (t length) target.val
+  obtain ⟨hcountSize, hweightWidth, hregWidth⟩ := hwidth length
+  obtain ⟨checkCursor, checkSkip, checkReset, checkRecord, checkMore⟩ := runQueries a
+  obtain ⟨ht, hp, hresult⟩ := compiledLayerScan_of_width weightTM kindTM orTM
+    cursorTM skipTM resetTM recordTM moreTM hc hs hz hr hm (C a) w target (List.ofFn seed)
+    (bound length) readWidth (width length) (queryClock length)
+    (querySpace * (length.log2 + 1)) (replayClock length) (replaySpace * (length.log2 + 1))
+    hcountSize (fun g p => generatedProofTree_weight_le (C a) depth hdepth seed p)
+    (fun r hlimit hlayer htarget hb =>
+      hregWidth r hlimit (hlayer.symm ▸ hlevel) (htarget.symm ▸ target.val.isLt) hb)
+    (fun total hb => (length_encReplayWeightState_le seed hb).trans hweightWidth)
+    checkCursor checkSkip checkReset checkRecord checkMore
+    (fun g root hready hstate hword => compiledLayerRoot_at_entry weightTM kindTM orTM
+      (C a) g w (List.ofFn seed) (bound length) readWidth (replayClock length)
+      (replaySpace * (length.log2 + 1)) (runRoot a g seed) root hready hstate hword)
+    cfg hcfg
+  exact ⟨ht, fun path hhead => (hp path hhead).trans (hspace length), hresult⟩
 
 end LayerExecution
 
