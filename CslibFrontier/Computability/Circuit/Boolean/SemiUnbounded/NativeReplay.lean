@@ -9110,7 +9110,8 @@ private theorem compiledReplayLoop_correct {kw ki ko count : ℕ} {Qw Qi Qo : Ty
       (∀ indices out, loop.runBranch (Loop.check start) indices = some out → out.Halted →
         out.tapes.workTapeSymbols layout.gate.status = some true →
         ReplayVisitReady layout out ([] : List (Fin count))
-          ⟨seed, replayReadTotal layout width out⟩) ∧
+          ⟨seed, replayReadTotal layout width out⟩ ∧
+          replayReadTotal layout width out ≤ potential) ∧
       (∀ root, pending = [root] → initialWeight = 0 → ∀ target,
         (∃ p : ProofTree C root, p.weight w = target) ↔ ∃ indices, success target indices) ∧
       (∀ root, pending = [root] → initialWeight = 0 → ∀ p : ProofTree C root,
@@ -9223,7 +9224,7 @@ private theorem compiledReplayLoop_correct {kw ki ko count : ℕ} {Qw Qi Qo : Ty
     have hfinal := (htrace.runBranch hready).2
     have htotal := hread final total hfinal
     rw [← he, htotal]
-    exact hfinal.1.withState _
+    exact ⟨hfinal.1.withState _, (Nat.le_add_right _ _).trans hfinal.2⟩
   · intro root hroot hzero target
     have hproof : (∃ visits, online target visits) ↔
         ∃ p : ProofTree C root, p.weight w = target := by
@@ -9258,7 +9259,7 @@ private theorem startReplayStack_seq_correct {State : Type}
     (hstate : cfg.tapes.state = some ())
     (hframe : cfg.tapes.workTapes layout.gate.frame = tapeOfList (finWord root).reverse)
     (hentry : ∀ i, |cfg.tapes.workTapePos i| ≤ 1)
-    (clock space : ℕ) :
+    (clock space potential : ℕ) :
     let prep := startReplayStack layout.gate.frame
     let first := Sequential.left (rewindAuxWorkWord layout.gate.frame) cfg
     let middle : AuxPDA.Cfg k Bool Bool (Unit ⊕ RewindWorkState) input :=
@@ -9272,14 +9273,16 @@ private theorem startReplayStack_seq_correct {State : Type}
     (∀ indices out, loop.runBranch loopEntry indices = some out → out.Halted →
         out.tapes.workTapeSymbols layout.gate.status = some true →
         ReplayVisitReady layout out ([] : List (Fin N))
-          ⟨weight.seed, replayReadTotal layout width out⟩) →
+          ⟨weight.seed, replayReadTotal layout width out⟩ ∧
+          replayReadTotal layout width out ≤ potential) →
     ∃ before, whole.HaltsWithin (prepClock + clock) start ∧
       (∀ p : whole.toAuxPDA.RunPath input, p.head = start →
         p.space ≤ k * (2 * max (1 + prepClock) (1 + space) + 1)) ∧
       (∀ indices out, whole.runBranch start indices = some out → out.Halted →
         out.tapes.workTapeSymbols layout.gate.status = some true →
         ReplayVisitReady layout out ([] : List (Fin N))
-          ⟨weight.seed, replayReadTotal layout width out⟩) ∧
+          ⟨weight.seed, replayReadTotal layout width out⟩ ∧
+          replayReadTotal layout width out ≤ potential) ∧
       ∀ target indices, replayReports layout width whole start target indices ↔
         ∃ after, indices = before ++ after ∧ replayReports layout width loop loopEntry target after
     := by
@@ -9341,7 +9344,7 @@ private theorem startReplayStack_seq_correct {State : Type}
   · intro indices out hr hh hf
     obtain ⟨after, final, _, hrun, hhalt, rfl⟩ := hsplit indices out hr hh
     have h := hready after final hrun hhalt hf
-    exact h.withState _
+    exact ⟨h.1.withState _, h.2⟩
   · intro target indices
     constructor
     · rintro ⟨out, hr, hh, hflag, htotal⟩
@@ -9396,7 +9399,8 @@ private theorem exists_compiledReplayRoot {A : Type} {encA : A ↪ List Bool}
           (∀ indices out, machine.runBranch start indices = some out → out.Halted →
             out.tapes.workTapeSymbols layout.gate.status = some true →
             ReplayVisitReady layout out ([] : List (Fin (count (n a))))
-              ⟨List.ofFn seed, replayReadTotal layout (width (n a)) out⟩) ∧
+              ⟨List.ofFn seed, replayReadTotal layout (width (n a)) out⟩ ∧
+              replayReadTotal layout (width (n a)) out ≤ potential (n a)) ∧
           (∀ target, (∃ p : ProofTree (C a) root, p.weight w = target) ↔
             ∃ indices, success target indices) ∧
           (∀ p : ProofTree (C a) root, IsMinOn (ProofTree.weight w) Set.univ p →
@@ -9544,7 +9548,7 @@ private theorem exists_compiledReplayRoot {A : Type} {encA : A ↪ List Bool}
   obtain ⟨before, hwholeClock, hwholeSpace, hwholeReady, htrace⟩ := startReplayStack_seq_correct
     layout (width (n a)) loop cfg root weight hcfg hstate hframe
     (compiledReplayLayout_ready_head_bound hcfg) (loopClock (n a)) (loopSpace * L)
-    hloopClock hloopSpace readyOut
+    (potential (n a)) hloopClock hloopSpace readyOut
   have hstartClock : 2 * (count (n a)).size + 3 ≤ rootFactor * L := by
     have hL : 1 ≤ L := Nat.succ_pos _
     have hg := hgate a
@@ -10360,7 +10364,7 @@ private theorem NativeLayerScanReady.offLayer_runBranch
       (∃ trace, machine.runBranch start trace = some result ∧
         ∀ indices out, machine.runBranch start indices = some out → out.Halted →
           indices = trace ∧ out = result) ∧
-      NativeLayerScanData (N := N) layout done r.skip seed [] := by
+      NativeLayerScanData (N := N) layout result r.skip seed [] := by
   intro m word answer after framing query e prefixTape prepared skip phase machine start data done
     final cost advanceClock result
   obtain ⟨⟨hdata, _⟩, before, hclock, htrace, _⟩ :=
@@ -10403,7 +10407,9 @@ private theorem NativeLayerScanReady.offLayer_runBranch
   · change NativeLayerScanData (N := N) layout done r.skip seed
       (if answer.isSome then [true] else []) at hafter
     have hf : (if answer.isSome then [true] else []) = [] := by simp [answer, hnone]
-    simpa only [hf] using hafter
+    have hd : NativeLayerScanData (N := N) layout done r.skip seed [] := by
+      simpa only [hf] using hafter
+    exact hd.withState none
 
 private def LayerSlot.Tree (slot : LayerSlot D level) : Type :=
   match slot with
