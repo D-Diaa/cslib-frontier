@@ -23,6 +23,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.Reverse
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
+import CslibFrontier.Foundations.Data.Nat.BinarySize
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Log
 import Mathlib.Tactic.FinCases
 import Mathlib.Data.Nat.Log
@@ -6513,28 +6514,23 @@ private theorem compiledReplayLoop_correct {kw ki ko count : ℕ} {Qw Qi Qo : Ty
       (replayReadTotal layout width) hready hread hfull hsound huniq hstart hOnline
 
 open AuxPDA AuxPDACompiler MultiTapeTM MultiTapeTM.ComputableInSpace in
-/-- The compiled family uses the same finite replay machine on every input. From a ready
-single-root stack, its successful traces give precisely the proof-tree weights, with one
-trace at a unique minimum. The visit, gate weight and register bounds refer to the
-compiled family, so the clock and work-cell bound depend only on the original input length. -/
+/-- The compiler's logarithmic window and polynomial clock give one finite replay machine
+for the family. From a ready single-root stack, successful traces give exactly the proof-tree
+weights. A unique minimum tree gives one trace at its weight. -/
 private theorem exists_compiledReplayRoot {A : Type} {encA : A ↪ List Bool}
     {k mStack mState : ℕ} {StackSym State : Type}
     (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
-    (eState : State ≃ Fin mState) (s t : A → ℕ)
-    (hs : ComputableInSpace s encA encNat (fun a => (encA a).length.log2 + 1))
-    (ht : ComputableInSpace t encA encNat (fun a => (encA a).length.log2 + 1))
-    (hradius : s ≼ fun a => (encA a).length.log2 + 1)
-    (V : ℕ → ℕ) (hV : Cslib.PolynomiallyBounded V) (weightBound : A → ℕ)
-    (gateFactor wordFactor : ℕ) :
+    (eState : State ≃ Fin mState) (spaceWindow timeFactor timeDegree : ℕ) :
     let n (a : A) := (encA a).length
-    let count (a : A) := compiledGateCount mStack mState k (n a) (s a) (t a)
-    let C (a : A) := compileAuxPDA M eStack eState (encA a) (s a) (t a)
-    let potential (a : A) := V (n a) * weightBound a
-    let width (a : A) := replayWeightWordWidth (count a) (potential a)
-    (∀ a (g : Fin (count a)), (C a).pendingVisitBound [g] ≤ V (n a)) →
-    (∀ a seed (g : Fin (count a)), (C a).generatedGateWeight seed g ≤ weightBound a) →
-    (∀ a, (count a).size ≤ gateFactor * ((n a).log2 + 1)) →
-    (∀ a, width a ≤ wordFactor * ((n a).log2 + 1)) →
+    let s (n : ℕ) := spaceWindow * (n.log2 + 1)
+    let t (n : ℕ) := timeFactor * (n + 1) ^ timeDegree
+    let count (n : ℕ) := compiledGateCount mStack mState k n (s n) (t n)
+    let C (a : A) := compileAuxPDA M eStack eState (encA a) (s (n a)) (t (n a))
+    let depth := depthConstant timeFactor timeDegree
+    let visits (n : ℕ) := (2 * (count n + 1)) ^ (2 * depth + 2)
+    let weightBound (n : ℕ) := generatedGateWeightBound (count n) (depth * ((count n).log2 + 1))
+    let potential (n : ℕ) := visits n * weightBound n
+    let width (n : ℕ) := replayWeightWordWidth (count n) (potential n)
     ∃ (kw ki ko : ℕ) (Qw Qi Qo : Type) (_ : Finite Qw) (_ : Finite Qi) (_ : Finite Qo)
       (weightTM : MultiTapeTM (kw + 1) Bool Qw) (kindTM : MultiTapeTM (ki + 1) Bool Qi)
       (orTM : MultiTapeTM (ko + 1) Bool Qo) (clock : ℕ → ℕ) (spaceFactor : ℕ),
@@ -6542,8 +6538,9 @@ private theorem exists_compiledReplayRoot {A : Type} {encA : A ↪ List Bool}
       let layout := compiledReplayLayout kw ki ko
       let body := compiledReplayVisit weightTM kindTM orTM
       let loop := body.repeatWhile (replayLoopGuard layout.gate)
-      ∀ a (root : Fin (count a)) (seed : Fin (Cslib.Code.JustesenFamily.codeLength (count a) 0) →
-          Bool) (cfg : AuxPDA.Cfg (replayWorkTapes kw ki ko) Bool Bool Unit (encA a)),
+      ∀ a (root : Fin (count (n a)))
+        (seed : Fin (Cslib.Code.JustesenFamily.codeLength (count (n a)) 0) → Bool)
+        (cfg : AuxPDA.Cfg (replayWorkTapes kw ki ko) Bool Bool Unit (encA a)),
         ReplayVisitReady layout cfg [root] ⟨List.ofFn seed, 0⟩ →
         let start := Loop.check (⟨cfg.tapes.withState (some body.q₀), cfg.stack⟩ :
           AuxPDA.Cfg (replayWorkTapes kw ki ko) Bool Bool _ (encA a))
@@ -6551,7 +6548,7 @@ private theorem exists_compiledReplayRoot {A : Type} {encA : A ↪ List Bool}
         let success (target : ℕ) (indices : List ℕ) :=
           ∃ out, loop.runBranch start indices = some out ∧ out.Halted ∧
             out.tapes.workTapeSymbols layout.gate.status = some true ∧
-            replayReadTotal layout (width a) out = target
+            replayReadTotal layout (width (n a)) out = target
         loop.HaltsWithin (clock (n a)) start ∧
           (∀ path : loop.toAuxPDA.RunPath (encA a), path.head = start →
             path.space ≤ spaceFactor * ((n a).log2 + 1)) ∧
@@ -6561,24 +6558,75 @@ private theorem exists_compiledReplayRoot {A : Type} {encA : A ↪ List Bool}
             (∀ q : ProofTree (C a) root, IsMinOn (ProofTree.weight w) Set.univ q → q = p) →
             ∃! indices, success (p.weight w) indices) := by
   classical
-  intro n count C potential width hvisits hweight hgate hwidth
+  intro n s t count C depth visits weightBound potential width
+  obtain ⟨hs, ht⟩ := compileAuxPDA_window_clock_inSpace encA spaceWindow timeFactor timeDegree
+  have hradius : (fun a => s (n a)) ≼ (fun a => (n a).log2 + 1) :=
+    .of_le_linear spaceWindow 0 fun _ => by simp [s]
+  let const := Cslib.PolynomiallyBounded.const
+  have hcount : Cslib.PolynomiallyBounded count :=
+    compileAuxPDA_gateCount_polynomiallyBounded mStack mState k spaceWindow timeFactor timeDegree
+  have hbase : Cslib.PolynomiallyBounded (fun n => 2 * (count n + 1)) :=
+    (const 2).mul (hcount.add (const 1))
+  have hV : Cslib.PolynomiallyBounded visits := hbase.pow _
+  have hdepth (a : A) (g : Fin (count (n a))) :
+      (C a).andLevel g ≤ depth * ((count (n a)).log2 + 1) :=
+    compileAuxPDA_andLevel_le_log_gateCount M eStack eState (encA a) _ _ timeFactor timeDegree
+      le_rfl g
+  have hvisits (a : A) (g : Fin (count (n a))) : (C a).pendingVisitBound [g] ≤ visits (n a) :=
+    (C a).pendingVisitBound_singleton_le_of_andLevel_le g (count (n a)) depth (hdepth a g)
+  have hweight (a : A) (seed) (g : Fin (count (n a))) :
+      (C a).generatedGateWeight seed g ≤ weightBound (n a) :=
+    ((C a).generatedGateWeight_lt_bound seed g (hdepth a g)).le
+  obtain ⟨D, hD⟩ := generatedGateWeightBound_le_poly depth
+  have hWeightPoly : Cslib.PolynomiallyBounded weightBound :=
+    (hbase.pow D).mono_of_le fun n => hD (count n) _
+      (by rw [← Nat.log2_eq_log_two])
+  have hPotentialPoly : Cslib.PolynomiallyBounded potential := hV.mul hWeightPoly
+  obtain ⟨gateLog, hgateLog⟩ := hcount.exists_clog_le_mul_log
+  obtain ⟨potentialLog, hpotentialLog⟩ := hPotentialPoly.exists_clog_le_mul_log
+  have sizeBound (f : ℕ → ℕ) (d : ℕ) (hf : ∀ n, Nat.clog 2 (f n) ≤ d * (Nat.log 2 n + 1))
+      (n : ℕ) : (f n).log2 + 1 ≤ (d + 1) * (n.log2 + 1) := by
+    rw [Nat.log2_eq_log_two, Nat.log2_eq_log_two, Nat.add_mul, Nat.one_mul]
+    exact Nat.add_le_add ((Nat.log_le_clog 2 (f n)).trans (hf n)) (Nat.succ_pos _)
+  let gateFactor := gateLog + 1
+  let seedFactor := 268435456 * gateFactor
+  let wordFactor := 2 * seedFactor + 1 + (potentialLog + 1)
+  have hgate (a : A) : (count (n a)).size ≤ gateFactor * ((n a).log2 + 1) := by
+    have h := Nat.size_le_log_two_add_one (count (n a))
+    rw [← Nat.log2_eq_log_two] at h
+    exact h.trans (sizeBound count gateLog hgateLog (n a))
+  have hwidth (a : A) : width (n a) ≤ wordFactor * ((n a).log2 + 1) := by
+    let L := (n a).log2 + 1
+    let seedLength := Cslib.Code.JustesenFamily.codeLength (count (n a)) 0
+    have hseedLength : seedLength ≤ 268435456 * ((count (n a)).log2 + 1) := by
+      simpa only [seedLength, Nat.zero_add, Nat.mul_one, ← Nat.log2_eq_log_two] using
+        (Cslib.Code.JustesenFamily.codeLength_bounds (count (n a)) 0).2
+    have hseed : seedLength ≤ seedFactor * L := by
+      simpa only [seedFactor, Nat.mul_assoc] using
+        hseedLength.trans (Nat.mul_le_mul_left _ (sizeBound count gateLog hgateLog (n a)))
+    have htotalWidth := Nat.size_le_log_two_add_one (potential (n a))
+    rw [← Nat.log2_eq_log_two] at htotalWidth
+    have htotal : (potential (n a)).size ≤ (potentialLog + 1) * L :=
+      htotalWidth.trans (sizeBound potential potentialLog hpotentialLog (n a))
+    change 2 * seedLength + 1 + (potential (n a)).size ≤ wordFactor * L
+    simpa only [wordFactor, Nat.add_mul, Nat.one_mul, Nat.mul_assoc] using
+      Nat.add_le_add (Nat.add_le_add (Nat.mul_le_mul_left 2 hseed) (Nat.succ_pos _)) htotal
   obtain ⟨kw, Qw, fQw, weightTM, Bw, dw, Ww, runW⟩ :=
-    exists_compiledReplayWeightQuery M eStack eState s t hs ht hradius potential
+    exists_compiledReplayWeightQuery M eStack eState (s ∘ n) (t ∘ n) hs ht hradius (potential ∘ n)
       gateFactor wordFactor hgate hwidth
   obtain ⟨ki, Qi, fQi, kindTM, Bi, di, Wi, runI⟩ :=
-    exists_compiledReplayKindQuery M eStack eState s t hs ht hradius gateFactor hgate
+    exists_compiledReplayKindQuery M eStack eState (s ∘ n) (t ∘ n) hs ht hradius gateFactor hgate
   obtain ⟨ko, Qo, fQo, orTM, Bo, dO, Wo, runO⟩ :=
-    exists_compiledReplayOrQuery M eStack eState s t hs ht hradius gateFactor hgate
+    exists_compiledReplayOrQuery M eStack eState (s ∘ n) (t ∘ n) hs ht hradius gateFactor hgate
   let cap := (350 + (compiledReplayLayout kw ki ko).scratch.length * 75 +
     replayWorkTapes kw ki ko * 3) * (gateFactor + wordFactor + 1)
   let clockW (n : ℕ) := Bw * (n + 1) ^ dw
   let clockI (n : ℕ) := Bi * (n + 1) ^ di
   let clockO (n : ℕ) := Bo * (n + 1) ^ dO
   let visitClock (n : ℕ) := clockW n + clockI n + clockO n + cap * (n.log2 + 1)
-  let clock (n : ℕ) := V n * (visitClock n + 1) + 1
+  let clock (n : ℕ) := visits n * (visitClock n + 1) + 1
   let visitSpace := Ww + Wi + Wo + cap + 1
   let spaceFactor := replayWorkTapes kw ki ko * (2 * visitSpace + 1)
-  let const := Cslib.PolynomiallyBounded.const
   have hVisitClock : Cslib.PolynomiallyBounded visitClock :=
     (((const Bw).mul ((Cslib.PolynomiallyBounded.id.add (const 1)).pow dw)).add
       ((const Bi).mul ((Cslib.PolynomiallyBounded.id.add (const 1)).pow di))).add
@@ -6590,7 +6638,7 @@ private theorem exists_compiledReplayRoot {A : Type} {encA : A ↪ List Bool}
     hclock, ?_⟩
   intro layout body loop a root seed cfg hcfg start w success
   let L := (n a).log2 + 1
-  let overhead := replayVisitOverhead kw ki ko (count a) (width a)
+  let overhead := replayVisitOverhead kw ki ko (count (n a)) (width (n a))
   have hOverhead : overhead ≤ cap * L := by
     rw [show cap * L = (350 + (compiledReplayLayout kw ki ko).scratch.length * 75 +
         replayWorkTapes kw ki ko * 3) * ((gateFactor + wordFactor + 1) * L) by
@@ -6600,13 +6648,13 @@ private theorem exists_compiledReplayRoot {A : Type} {encA : A ↪ List Bool}
     have hg := hgate a
     have hw := hwidth a
     have hL : 1 ≤ L := Nat.succ_pos _
-    change (count a).size ≤ gateFactor * L at hg
-    change width a ≤ wordFactor * L at hw
+    change (count (n a)).size ≤ gateFactor * L at hg
+    change width (n a) ≤ wordFactor * L at hw
     omega
-  have hPotential : 0 + (C a).pendingVisitBound [root] * weightBound a ≤ potential a :=
-    (Nat.zero_add _).symm ▸ Nat.mul_le_mul_right (weightBound a) (hvisits a root)
+  have hPotential : 0 + (C a).pendingVisitBound [root] * weightBound (n a) ≤ potential (n a) :=
+    (Nat.zero_add _).symm ▸ Nat.mul_le_mul_right (weightBound (n a)) (hvisits a root)
   obtain ⟨halt, space, reports, unique⟩ := compiledReplayLoop_correct weightTM kindTM orTM
-    (C a) (List.ofFn seed) w (weightBound a) (potential a) (width a) (hweight a seed)
+    (C a) (List.ofFn seed) w (weightBound (n a)) (potential (n a)) (width (n a)) (hweight a seed)
     (fun _ h => length_encReplayWeightState_le seed h)
     (clockW (n a)) (Ww * L) (clockI (n a)) (Wi * L) (clockO (n a)) (Wo * L)
     (fun g total ht₀ _ => @runW a g seed total ht₀)
