@@ -325,6 +325,44 @@ example :
   simp only [checkNextLayerM, nextTallyStepM, gateTallyWeightM, Fin.foldlM_eq_foldlM_finRange]
   rfl
 
+-- Replacing a longer request with a shorter one clears the old suffix and preserves the
+-- source word and the separate marker tape.
+open Turing Turing.MultiTapeTM in
+example :
+    let copy : Fin 3 ↪ Fin 4 := Fin.castAddEmb 1
+    let before := wordsCfgAt [false] 0 (none : Option Unit)
+      ![[true, true, true], [false], [], [true, false]] [true]
+    let tm := replaceWorkWord copy true
+    let after := tm.runFrom (before.withState (some tm.q₀)) 28
+    after.Halted ∧ after.inputPos = 0 ∧ after.output = [true] ∧
+      after.workTapes (copy 0) = tapeOfList [false] ∧
+      after.workTapes (copy 0) 1 = none ∧
+      after.workTapes (copy 1) = tapeOfList [false] ∧
+      after.workTapes (copy 2) = tapeOfList [] ∧
+      after.workTapes 3 = tapeOfList [true, false] := by
+  intro copy before tm after
+  have hw (i : Fin 3) :
+      before.workTapes (copy i) = tapeOfList (![[true, true, true], [false], []] i) := by
+    fin_cases i <;> rfl
+  have hp (i : Fin 3) : before.workTapePos (copy i) = 0 := rfl
+  have hr := (runsBetween_replaceWorkWord copy true before [true, true, true] [false] hw hp).1
+  change after = _ at hr
+  rw [hr]
+  refine ⟨rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_⟩
+  · simp only [Cfg.withState, Function.update_self]
+  · change Function.update before.workTapes (copy 0) (tapeOfList [false]) (copy 0) 1 = none
+    rw [Function.update_self]
+    rfl
+  · have h : copy 1 ≠ copy 0 := copy.injective.ne (by decide)
+    simp only [Cfg.withState, Function.update_of_ne h]
+    exact hw 1
+  · have h : copy 2 ≠ copy 0 := copy.injective.ne (by decide)
+    simp only [Cfg.withState, Function.update_of_ne h]
+    exact hw 2
+  · have h : (3 : Fin 4) ≠ copy 0 := by decide
+    simp only [Cfg.withState, Function.update_of_ne h]
+    rfl
+
 -- The online replay chooses one OR child and visits the remaining gates deterministically.
 example :
     exCircuit.replayOnlineFrom (fun _ => 1) 7 [6] [some 3, none, none, none] 0 =
