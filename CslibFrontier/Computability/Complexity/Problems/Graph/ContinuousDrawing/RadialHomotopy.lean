@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDr
 public import Mathlib.Topology.Homotopy.Path
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Certificate
 import Mathlib.Analysis.Normed.Module.Convex
+import Mathlib.Topology.Homotopy.Affine
 
 /-!
 # Homotopies for continuous disk cuts
@@ -168,11 +169,8 @@ theorem DiskCuts.exists_routeHomotopy {D : ContinuousDrawing G} (cuts : D.DiskCu
       (∀ s (t : unitInterval), (t : ℝ) ≤ cuts.start e → H (s, t) ∈ U (G.edgeEndpoint e false)) ∧
       ∀ s (t : unitInterval), cuts.finish e ≤ (t : ℝ) → H (s, t) ∈ U (G.edgeEndpoint e true) := by
   let H : (D.route e).Homotopy (cuts.routeWithRadialEnds e) :=
-    { toFun := fun st =>
-        AffineMap.lineMap (D.route e st.2) (cuts.routeWithRadialEnds e st.2) (st.1 : ℝ)
-      continuous_toFun := by simp only [AffineMap.lineMap_apply_module']; fun_prop
-      map_zero_left := fun _ => AffineMap.lineMap_apply_zero _ _
-      map_one_left := fun _ => AffineMap.lineMap_apply_one _ _
+    { toHomotopy := ContinuousMap.Homotopy.affine (D.route e).toContinuousMap
+        (cuts.routeWithRadialEnds e).toContinuousMap
       prop' := by
         intro s t ht
         rcases ht with rfl | ht
