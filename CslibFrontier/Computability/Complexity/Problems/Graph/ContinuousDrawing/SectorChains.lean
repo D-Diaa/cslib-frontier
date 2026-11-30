@@ -1,0 +1,280 @@
+/-
+Copyright (c) 2026 Erik Demaine. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Erik Demaine
+-/
+
+module
+-- upstream: candidate
+
+public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.Rotation
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.CappedStars
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorEscapes
+import CslibFrontier.Foundations.Topology.RelativeComponents
+import Mathlib.Analysis.SpecificLimits.Basic
+
+/-!
+# Compatible exits on a sequence of shrinking circles
+
+Local finiteness lets one choose compatible original sector exits across a
+whole sequence of scales, using the existence of arbitrarily long finite
+families of exits.
+-/
+
+public section
+
+namespace Cslib.Complexity.Graph.ContinuousDrawing
+
+open Filter Metric Set
+
+open scoped Topology
+
+private theorem exists_sequence_of_finite_chains {A : ℕ → Type*} [∀ n, Finite (A n)]
+    (step : ∀ n, A (n + 1) → A n → Prop)
+    (hchain : ∀ N : ℕ, ∃ f : ∀ n, n ≤ N → A n,
+      ∀ n (hn : n + 1 ≤ N), step n (f (n + 1) hn) (f n (Nat.le_of_succ_le hn))) :
+    ∃ f : ∀ n, A n, ∀ n, step n (f (n + 1)) (f n) := by
+  classical
+  have available (n : ℕ) : Nonempty (A n) := by
+    obtain ⟨f, _⟩ := hchain n
+    exact ⟨f n le_rfl⟩
+  let : ∀ n, TopologicalSpace (A n) := fun _ => ⊥
+  let : ∀ n, DiscreteTopology (A n) := fun n => discreteTopology_bot (A n)
+  let good (n : ℕ) : Set (∀ m, A m) := {f | step n (f (n + 1)) (f n)}
+  have hclosed (n : ℕ) : IsClosed (good n) :=
+    (isClosed_discrete _ : IsClosed {p : A (n + 1) × A n | step n p.1 p.2}).preimage
+      ((continuous_apply (n + 1)).prodMk (continuous_apply n))
+  have hfinite (s : Finset ℕ) : (⋂ n ∈ s, good n).Nonempty := by
+    let N := s.sup Nat.succ
+    obtain ⟨f, hf⟩ := hchain N
+    refine ⟨fun n => if h : n ≤ N then f n h else Classical.choice (available n), ?_⟩
+    simp only [mem_iInter]
+    intro n hn
+    have hn' : n + 1 ≤ N := Finset.le_sup (f := Nat.succ) hn
+    change step n (dite (n + 1 ≤ N) (f (n + 1)) _) (dite (n ≤ N) (f n) _)
+    simpa only [dite_eq_left hn', dite_eq_left (Nat.le_of_succ_le hn')] using hf n hn'
+  obtain ⟨f, hf⟩ := CompactSpace.iInter_nonempty hclosed hfinite
+  exact ⟨f, fun n => mem_iInter.mp hf n⟩
+
+private theorem exists_path_through_shrinking_joins {X : Type*} [PseudoMetricSpace X]
+    {U : Set X} {c : X} (y : ℕ → X) (r : ℕ → ℝ)
+    (hr : Tendsto r atTop (𝓝 0))
+    (hj : ∀ n, JoinedIn (ball c (r n) ∩ U) (y (n + 1)) (y n)) :
+    ∃ p : Path c (y 0), (∀ t : unitInterval, t ≠ 0 → p t ∈ U) ∧
+      ∀ n, y n ∈ range p := by
+  classical
+  let a (n : ℕ) := (1 / 2 : ℝ) ^ n
+  have ha : StrictAnti a := pow_right_strictAnti₀ (by norm_num) (by norm_num)
+  have ha₀ (n : ℕ) : 0 < a n := by dsimp [a]; positivity
+  have ha₁ (n : ℕ) : a n ≤ 1 := ha.antitone (Nat.zero_le n)
+  have hasmall (t : ℝ) (ht : 0 < t) : ∃ n, a n < t := by
+    have haLim : Tendsto a atTop (𝓝 0) :=
+      tendsto_pow_atTop_nhds_zero_of_lt_one (by norm_num) (by norm_num)
+    obtain ⟨n, hn⟩ := Metric.tendsto_atTop.mp haLim t ht
+    exact ⟨n, by simpa only [dist_zero_right, Real.norm_of_nonneg (ha₀ n).le] using hn n le_rfl⟩
+  let u (n : ℕ) (t : ℝ) := (t - a (n + 1)) / (a n - a (n + 1))
+  let piece (n : ℕ) (t : ℝ) := (hj n).somePath.extend (u n t)
+  have hgap (n : ℕ) : 0 < a n - a (n + 1) := sub_pos.mpr (ha (Nat.lt_succ_self n))
+  have hparam (n : ℕ) {t : ℝ} (ht : t ∈ Icc (a (n + 1)) (a n)) : u n t ∈ Icc 0 1 :=
+    ⟨div_nonneg (sub_nonneg.mpr ht.1) (hgap n).le,
+      (div_le_one (hgap n)).mpr (sub_le_sub_right ht.2 _)⟩
+  have hleft (n : ℕ) : piece n (a (n + 1)) = y (n + 1) := by
+    simp [piece, u]
+  have hright (n : ℕ) : piece n (a n) = y n := by
+    simp [piece, u, (hgap n).ne']
+  let f (t : ℝ) :=
+    if h : ∃ n, a (n + 1) ≤ t then piece (Nat.find h) t else c
+  have hf₀ : f 0 = c := dite_eq_right (not_exists.mpr fun n => (ha₀ (n + 1)).not_ge)
+  have hpiece (n : ℕ) {t : ℝ} (ht : t ∈ Icc (a (n + 1)) (a n)) : f t = piece n t := by
+    have ex : ∃ n, a (n + 1) ≤ t := ⟨n, ht.1⟩
+    dsimp only [f]
+    rw [dite_eq_left ex]
+    let k := Nat.find ex
+    have hk : k ≤ n := Nat.find_min' ex ht.1
+    rcases hk.eq_or_lt with he | hlt
+    · rw [show Nat.find ex = n from he]
+    · have hp : a (k + 1) ≤ t := Nat.find_spec ex
+      have hkn : k + 1 ≤ n := hlt
+      have htk := ht.2.trans (ha.antitone hkn)
+      have ht₀ : t = a (k + 1) := le_antisymm htk hp
+      have ht₁ : t = a n := le_antisymm ht.2 (ht₀ ▸ ha.antitone hkn)
+      have he : k + 1 = n := ha.injective (ht₀.symm.trans ht₁)
+      calc
+        piece k t = y (k + 1) := ht₀ ▸ hleft k
+        _ = y n := congrArg y he
+        _ = piece n t := ht₁ ▸ (hright n).symm
+  have hcover {t : ℝ} (ht : t ∈ Icc 0 1) (ht₀ : 0 < t) :
+      ∃ n, t ∈ Icc (a (n + 1)) (a n) := by
+    obtain ⟨N, hN⟩ := hasmall t ht₀
+    have ex : ∃ n, a (n + 1) ≤ t :=
+      ⟨N, (ha (Nat.lt_succ_self N)).le.trans hN.le⟩
+    refine ⟨Nat.find ex, Nat.find_spec ex, ?_⟩
+    cases he : Nat.find ex with
+    | zero => exact ht.2
+    | succ n => exact le_of_not_ge (Nat.find_min ex (by omega : n < Nat.find ex))
+  have hp_cont (n : ℕ) : ContinuousOn f (Icc (a (n + 1)) (a n)) := by
+    have hcont : Continuous (piece n) :=
+      (hj n).somePath.continuous_extend.comp
+        ((continuous_id.sub continuous_const).div_const _)
+    exact hcont.continuousOn.congr fun _ ht => hpiece n ht
+  have htrunc (n : ℕ) : ContinuousOn f (Icc (a n) 1) := by
+    induction n with
+    | zero => exact (hp_cont 0).mono (Icc_subset_Icc_left (ha₁ 1))
+    | succ n ih =>
+      rw [← Icc_union_Icc_eq_Icc (ha (Nat.lt_succ_self n)).le (ha₁ n)]
+      exact (continuousOn_union_iff_of_isClosed isClosed_Icc isClosed_Icc).mpr ⟨hp_cont n, ih⟩
+  have hmem (n : ℕ) {t : ℝ} (ht : t ∈ Icc (a (n + 1)) (a n)) :
+      f t ∈ ball c (r n) ∩ U := by
+    rw [hpiece n ht]
+    change (hj n).somePath.extend (u n t) ∈ ball c (r n) ∩ U
+    rw [(hj n).somePath.extend_apply (hparam n ht)]
+    exact (hj n).somePath_mem ⟨u n t, hparam n ht⟩
+  have hf : ContinuousOn f (Icc 0 1) := by
+    intro t ht
+    rcases ht.1.eq_or_lt with hzero | hpos
+    · subst t
+      apply Metric.continuousWithinAt_iff.mpr
+      intro ε hε
+      obtain ⟨N, hN⟩ := Metric.tendsto_atTop.mp hr ε hε
+      refine ⟨a N, ha₀ N, fun z hz hdist => ?_⟩
+      rcases hz.1.eq_or_lt with he | hz₀
+      · simpa only [← he, dist_self] using hε
+      obtain ⟨n, hn⟩ := hcover hz hz₀
+      have hzN : z < a N := by
+        simpa only [dist_zero_right, Real.norm_of_nonneg hz.1] using hdist
+      have hNn : N ≤ n := by
+        by_contra! hlt
+        exact hzN.not_ge ((ha.antitone (Nat.succ_le_of_lt hlt)).trans hn.1)
+      rw [hf₀]
+      have hrlt : r n < ε := (le_abs_self (r n)).trans_lt (by
+        simpa only [Real.dist_eq, sub_zero] using hN n hNn)
+      exact (mem_ball.mp (hmem n hn).1).trans_le hrlt.le
+    · obtain ⟨n, hn⟩ := hasmall t hpos
+      have hnear : Icc (a n) 1 ∈ 𝓝[Icc 0 1] t :=
+        mem_nhdsWithin_iff_exists_mem_nhds_inter.mpr
+          ⟨Ioi (a n), isOpen_Ioi.mem_nhds hn, fun _ hz => ⟨hz.1.le, hz.2.2⟩⟩
+      exact (htrunc n t ⟨hn.le, ht.2⟩).mono_of_mem_nhdsWithin hnear
+  have htime (n : ℕ) : f (a n) = y n :=
+    (hpiece n ⟨(ha (Nat.lt_succ_self n)).le, le_rfl⟩).trans (hright n)
+  let p := Path.ofLine hf hf₀ (htime 0)
+  refine ⟨p, fun t ht => ?_, fun n => ⟨⟨a n, (ha₀ n).le, ha₁ n⟩, htime n⟩⟩
+  have ht₀ : 0 < (t : ℝ) := t.property.1.lt_of_ne fun he => ht (Subtype.ext he.symm)
+  obtain ⟨n, hn⟩ := hcover t.property ht₀
+  exact (hmem n hn).2
+
+variable {G : Graph} {D : ContinuousDrawing G}
+
+/-- One decreasing sequence of radii gives compatible exits in every sector.
+Consecutive exits are joined in the original complement within the preceding
+ball. Each exit lies on its specified circle between the first incident contacts
+of its two bounding arms, with the full-turn convention at a leaf. A single
+access path starts at the vertex and passes through all the chosen exits. -/
+theorem IsEmbedding.exists_nested_vertex_sector_exits (h : D.IsEmbedding)
+    (hG : ∀ w ∈ G.incidenceVertices, w ∈ G.vertices) {v : ℕ} (hv : v ∈ G.vertices) :
+    ∃ (η : RotationSystem G) (r : ℕ → ℝ)
+      (x : ℕ → {d : G.Dart // d.vertex = v} → ℂ),
+      η.NumericalGenusZero ∧ (∀ n, 0 < r n) ∧ (∀ n, r (n + 1) ≤ r n / 2) ∧
+      (∀ n d, x n d ∈ sphere (D.vertex v) (r n) ∩ D.support) ∧
+      ∀ d : {d : G.Dart // d.vertex = v}, ∃ (y : ℕ → ℂ) (p : Path (D.vertex v) (y 0)),
+        (∀ t : unitInterval, t ≠ 0 → p t ∉ D.support) ∧
+        (∀ n, y n ∈ range p) ∧
+        (∀ n, y n ∈ sphere (D.vertex v) (r (n + 1)) \ D.support) ∧
+        (∀ n, JoinedIn (ball (D.vertex v) (r n) \ D.support) (y (n + 1)) (y n)) ∧
+        ∀ n,
+          let a : {d : G.Dart // d.vertex = v} :=
+            ⟨η.rotate d.val, (η.vertex_rotate d.val).trans d.property⟩
+          if η.rotate d.val = d.val then
+            ((y n - D.vertex v).arg : Real.Angle) ≠ (x (n + 1) d - D.vertex v).arg
+          else sbtw ((x (n + 1) a - D.vertex v).arg : Real.Angle)
+            ((y n - D.vertex v).arg : Real.Angle) ((x (n + 1) d - D.vertex v).arg) := by
+  obtain ⟨η, hη, R, hR, x, hx, hexit⟩ := h.exists_joined_vertex_sector_exits hG hv
+  obtain ⟨L, hL, hlocal⟩ := h.exists_finite_local_components hG hv
+  let B := min R L
+  have hB : 0 < B := lt_min hR hL
+  let Radius := Ioc (0 : ℝ) B
+  choose δ hδ hfinite using fun s : Radius =>
+    hlocal s.val ⟨s.property.1, s.property.2.trans (min_le_right _ _)⟩
+  let next (s : Radius) : Radius :=
+    ⟨δ s / 2, half_pos (hδ s).1,
+      (half_lt_self (hδ s).1).le.trans ((hδ s).2.trans s.property.2)⟩
+  let ρ : ℕ → Radius := Nat.rec ⟨B, hB, le_rfl⟩ fun _ s => next s
+  let r (n : ℕ) : ℝ := (ρ n).val
+  let s (n : ℕ) : Ioc (0 : ℝ) R :=
+    ⟨r n, (ρ n).property.1, (ρ n).property.2.trans (min_le_left _ _)⟩
+  have hstep (n : ℕ) : r (n + 1) ≤ r n / 2 := by
+    change δ (ρ n) / 2 ≤ r n / 2
+    linarith [(hδ (ρ n)).2]
+  have hrδ (n : ℕ) : r (n + 1) < δ (ρ n) := half_lt_self (hδ (ρ n)).1
+  have hrlt (n : ℕ) : r (n + 1) < r n := (hrδ n).trans_le (hδ (ρ n)).2
+  refine ⟨η, r, fun n => x (s n), hη, fun n => (ρ n).property.1, hstep,
+    fun n => hx (s n), fun d => ?_⟩
+  let c := D.vertex v
+  let U (n : ℕ) := ball c (r n) \ D.support
+  let Local (n : ℕ) := {C : Set ℂ | ∃ z ∈ ball c (δ (ρ n)) \ D.support,
+    connectedComponentIn (U n) z = C}
+  have : ∀ n, Finite (Local n) := fun n => hfinite (ρ n)
+  let a : {d : G.Dart // d.vertex = v} :=
+    ⟨η.rotate d.val, (η.vertex_rotate d.val).trans d.property⟩
+  let mark (n : ℕ) (y : ℂ) : Prop :=
+    if η.rotate d.val = d.val then
+      ((y - c).arg : Real.Angle) ≠ (x (s (n + 1)) d - c).arg
+    else sbtw ((x (s (n + 1)) a - c).arg : Real.Angle)
+      ((y - c).arg : Real.Angle) ((x (s (n + 1)) d - c).arg)
+  let Marked (n : ℕ) := {C : Local n | ∃ y ∈ sphere c (r (n + 1)) \ D.support,
+    y ∈ C.val ∧ mark n y}
+  have : ∀ n, Finite (Marked n) := fun _ => inferInstance
+  have hprefix (N : ℕ) : ∃ f : ∀ n, n ≤ N → Marked n,
+      ∀ n (hn : n + 1 ≤ N), (f (n + 1) hn).val.val ⊆ (f n (Nat.le_of_succ_le hn)).val.val := by
+    let radius (i : Fin (N + 2)) := s i.val
+    obtain ⟨exit, hexits, hj, hs⟩ := hexit radius
+    let index (n : ℕ) (hn : n ≤ N) : Fin (N + 2) := ⟨n, by omega⟩
+    let inner (n : ℕ) (hn : n ≤ N) : Fin (N + 2) := ⟨n + 1, by omega⟩
+    let y (n : ℕ) (hn : n ≤ N) := exit d (inner n hn)
+    have hy (n : ℕ) (hn : n ≤ N) : y n hn ∈ sphere c (r (n + 1)) \ D.support :=
+      hexits d (inner n hn)
+    have hyδ (n : ℕ) (hn : n ≤ N) : y n hn ∈ ball c (δ (ρ n)) \ D.support :=
+      ⟨mem_ball.mpr ((mem_sphere.mp (hy n hn).1).trans_lt (hrδ n)), (hy n hn).2⟩
+    have hyU (n : ℕ) (hn : n ≤ N) : y n hn ∈ U n :=
+      ⟨ball_subset_ball (hδ (ρ n)).2 (hyδ n hn).1, (hyδ n hn).2⟩
+    let f (n : ℕ) (hn : n ≤ N) : Marked n :=
+      ⟨⟨connectedComponentIn (U n) (y n hn), y n hn, hyδ n hn, rfl⟩,
+        y n hn, hy n hn, mem_connectedComponentIn (hyU n hn), hs d (inner n hn)⟩
+    refine ⟨f, fun n hn => ?_⟩
+    let hn₀ := Nat.le_of_succ_le hn
+    have hjoin : JoinedIn (U n) (y (n + 1) hn) (y n hn₀) :=
+      hj d (inner (n + 1) hn) (inner n hn₀) (index n hn₀)
+        ((hrlt (n + 1)).trans (hrlt n)) (hrlt n)
+    change connectedComponentIn (U (n + 1)) (y (n + 1) hn) ⊆
+      connectedComponentIn (U n) (y n hn₀)
+    rw [← hjoin.connectedComponentIn_eq]
+    exact connectedComponentIn_mono _
+      (fun _ hz => ⟨ball_subset_ball (hrlt n).le hz.1, hz.2⟩)
+  obtain ⟨F, hF⟩ := exists_sequence_of_finite_chains
+    (fun n (X : Marked (n + 1)) (Y : Marked n) => X.val.val ⊆ Y.val.val) hprefix
+  choose y hy hmem hmark using fun n => (F n).property
+  have hj (n : ℕ) : JoinedIn (U n) (y (n + 1)) (y n) := by
+    obtain ⟨z, hz, he⟩ := (F n).val.property
+    have hopen : IsOpen (U n) := isOpen_ball.sdiff D.isCompact_support.isClosed
+    have ha : y (n + 1) ∈ connectedComponentIn (U n) z := he.symm ▸ hF n (hmem (n + 1))
+    have hb : y n ∈ connectedComponentIn (U n) z := he.symm ▸ hmem n
+    exact (hopen.joinedIn_iff_connectedComponentIn_eq
+      (connectedComponentIn_subset _ _ ha) (connectedComponentIn_subset _ _ hb)).mpr
+        ((connectedComponentIn_eq ha).symm.trans (connectedComponentIn_eq hb))
+  have hbound (n : ℕ) : r n ≤ r 0 * (1 / 2 : ℝ) ^ n := by
+    induction n with
+    | zero => simp
+    | succ n ih =>
+      rw [pow_succ, ← mul_assoc]
+      exact (hstep n).trans (by linarith)
+  have hlim : Tendsto r atTop (𝓝 0) := by
+    have hpow : Tendsto (fun n : ℕ => (1 / 2 : ℝ) ^ n) atTop (𝓝 0) :=
+      tendsto_pow_atTop_nhds_zero_of_lt_one (by norm_num) (by norm_num)
+    have h := hpow.const_mul (r 0)
+    have h' : Tendsto (fun n => r 0 * (1 / 2 : ℝ) ^ n) atTop (𝓝 0) := by simpa using h
+    exact tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds h'
+      (fun n => (ρ n).property.1.le) hbound
+  obtain ⟨p, hp, hvisit⟩ := exists_path_through_shrinking_joins
+    (c := c) (U := D.supportᶜ) y r hlim hj
+  exact ⟨y, p, hp, hvisit, hy, hj, hmark⟩
+
+end Cslib.Complexity.Graph.ContinuousDrawing

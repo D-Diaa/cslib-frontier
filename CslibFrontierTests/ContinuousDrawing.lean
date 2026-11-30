@@ -14,6 +14,7 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.F
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.OriginalFaces
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.Polygonal
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.RadialHomotopy
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorChains
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorEscapes
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorSamples
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorTransport
@@ -791,3 +792,16 @@ example : ∃ (r δ : ℝ), 0 < δ ∧ δ ≤ r ∧
     loopDrawing_embedding.exists_finite_local_components hdecl (v := 0) (by decide)
   obtain ⟨δ, hδ, hf⟩ := hfinite r ⟨hr, le_rfl⟩
   exact ⟨r, δ, hδ.1, hδ.2, hf⟩
+
+-- An access at the loop vertex visits distinct exits on successive circles.
+example : ∃ (a b : ℂ) (p : Path (loopDrawing.vertex 0) a),
+    a ≠ b ∧ b ∈ range p ∧ ∀ t : unitInterval, t ≠ 0 → p t ∉ loopDrawing.support := by
+  have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
+  obtain ⟨_, r, _, _, hr, hstep, _, haccess⟩ :=
+    loopDrawing_embedding.exists_nested_vertex_sector_exits hdecl (v := 0) (by decide)
+  let d : {d : oneLoop.Dart // d.vertex = 0} := ⟨(⟨0, by decide⟩, false), rfl⟩
+  obtain ⟨y, p, hp, hvisit, hy, _, _⟩ := haccess d
+  refine ⟨y 0, y 1, p, fun he => ?_, hvisit 1, hp⟩
+  have hrad : r 1 = r 2 := (mem_sphere.mp (hy 0).1).symm.trans
+    (he.symm ▸ mem_sphere.mp (hy 1).1)
+  exact ((hstep 1).trans_lt (half_lt_self (hr 1))).ne hrad.symm
