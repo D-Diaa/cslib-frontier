@@ -52,6 +52,8 @@ structure EstimatorParams where
   ζ : ℝ
   /-- The largest exponent. -/
   roof : ℕ
+  /-- The bins of a stage are not wider than the stage by more than this exponent. -/
+  pad : ℕ
 
 /-! ### Children -/
 
@@ -161,9 +163,12 @@ inductive LineIx (S : Type)
   | tail
   deriving DecidableEq
 
+/-- The exponents of the bins of a stage. -/
+@[expose] def binRange (n d l : ℕ) : Finset ℕ := {k ∈ range (n + 1) | l ≤ k + d}
+
 /-- The lines of a task. -/
-@[expose] def lineSet (n : ℕ) (τ : RowTask P HP) : Finset (LineIx (Fin (HP.m + 1))) :=
-  let K := range (n + 1)
+@[expose] def lineSet (n d : ℕ) (τ : RowTask P HP) : Finset (LineIx (Fin (HP.m + 1))) :=
+  let K := binRange n d τ.stage
   match τ.kind, τ.stage with
   | .bin, 0 => insert .tail (K.image .exact)
   | .bin, _ + 1 => insert .tail
@@ -246,8 +251,8 @@ variable (p : EstimatorParams) (B : HierarchyBase HP) (e₀ : ZMod P → ℝ) (E
 /-- The table of a row function on the compressed rows of a task. -/
 @[expose] noncomputable def taskTable (τ : RowTask P HP) (H : ℝ → ℝ → ℝ → ℝ) :
     Environment P 3 → ZMod P → ZMod P → ℝ :=
-  rowTable τ.frame (copyBase P HP) p.walk HP.K p.η p.ζ (lineSet p.roof τ) (lineOf B p.roof E τ)
-    (prepEst E τ) H M
+  rowTable τ.frame (copyBase P HP) p.walk HP.K p.η p.ζ (lineSet p.roof p.pad τ)
+    (lineOf B p.roof E τ) (prepEst E τ) H M
 
 /-- The row function of a task. -/
 @[expose] noncomputable def taskFn (τ : RowTask P HP) : ℝ → ℝ → ℝ → ℝ :=

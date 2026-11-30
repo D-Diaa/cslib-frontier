@@ -1237,6 +1237,7 @@ public import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTPSecureChannel.Invariant
 public import CslibFrontier.Computability.BlumComplexity.Basic
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.Sort
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Lines
 public import CslibFrontier.Crypto.Primitives.PRG.Deterministic
 public import CslibFrontier.DataStructure.AVLTree.PointerMachine
 public import CslibFrontier.Foundations.Data.Nat.Choose

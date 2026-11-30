@@ -371,7 +371,7 @@ theorem shape_rowEst (p : EstimatorParams) (hζ : 0 < p.ζ) (B : HierarchyBase H
     (E : ℕ → Estimates P HP) (M : ℕ) (τ : RowTask P HP) : Shape τ (rowEst p B E M τ) := by
   by_cases hopen : Open p.A M τ.rank τ.frame.a τ.frame.u
   · have h := shape_of_state p hζ τ (rowState τ.frame (copyBase P HP) p.walk HP.K p.η p.ζ
-      (lineSet p.roof τ) (lineOf B p.roof E τ) (prepEst E τ) M) (taskMult_mem E M τ)
+      (lineSet p.roof p.pad τ) (lineOf B p.roof E τ) (prepEst E τ) M) (taskMult_mem E M τ)
     convert h using 1
     funext σ x y
     rw [rowEst, ite_eq_left hopen]

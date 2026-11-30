@@ -39,7 +39,7 @@ open Finset Cslib Cslib.Probability Cslib.LogSpaceEstimation
 open scoped BigOperators
 
 variable {P : ℕ} [Fact P.Prime] {HP : FourthRootHierarchyParams 16 1 16 32 8}
-  {B : HierarchyBase HP} {Hz : Horizon P} {n : ℕ}
+  {B : HierarchyBase HP} {Hz : Horizon P} {n d : ℕ}
 
 /-- The shape of all tables and vectors. -/
 structure Estimates.Shaped (E : Estimates P HP) : Prop where
@@ -159,7 +159,7 @@ theorem line_truth_mem (E : ℕ → Estimates P HP) (ix : LineIx (Fin (HP.m + 1)
       (¬τ.frame.Y (copyBase P HP) (max τ.frame.a (lineOf B n E τ ix).k) σ y →
         (lineOf B n E τ ix).truth σ x y = 0) := by
   have hp : 0 < (1 : ℝ) := one_pos
-  let p : EstimatorParams := ⟨0, 0, 0, 1, 0⟩
+  let p : EstimatorParams := ⟨0, 0, 0, 1, 0, 0⟩
   have hshape (τ : RowTask P HP) : Shape τ (τ.truth B) := shape_truth p one_pos B τ
   have hmem (τ : RowTask P HP) (σ x y) : τ.truth B σ x y ∈ Set.Icc 0 (lineCap HP) :=
     ⟨((hshape τ).mem σ x y).1, ((hshape τ).mem σ x y).2.trans tableCap_le_lineCap⟩
@@ -294,14 +294,15 @@ omit hg in
 @[expose] noncomputable def domConst : ℝ := max 1 (2 * HP.k / HP.θ)
 
 /-- **Domination.** The account of a line is at most a multiple of the entry. -/
-theorem abs_account_le (E : ℕ → Estimates P HP) {ix : LineIx (Fin (HP.m + 1))}
-    (hix : ix ∈ lineSet n τ) (x y : ZMod P) :
+theorem abs_account_le (hd : 2 * entryCap HP ≤ 16 ^ d) (E : ℕ → Estimates P HP)
+    {ix : LineIx (Fin (HP.m + 1))}
+    (hix : ix ∈ lineSet n d τ) (x y : ZMod P) :
     |(lineOf B n E τ ix).account τ.frame (copyBase P HP) x y| ≤
       domConst HP * (τ.matrix B x y / rate τ.frame.a) := by
   have ha := rate_pos τ.frame.a
   have hm := div_nonneg ((matrix_bounds (B := B) hg.fits hg.valid).1 x y) ha.le
-  have hsum := sum_account hg E x y
-  by_cases hneg : LineIx.neg ∈ lineSet n τ
+  have hsum := sum_account hg E hd x y
+  by_cases hneg : LineIx.neg ∈ lineSet n d τ
   · -- a residual
     obtain ⟨j, hj⟩ : ∃ j, τ.kind = .copyBin j := by
       rcases hk : τ.kind with _ | j | i | i | i
@@ -340,12 +341,12 @@ theorem abs_account_le (E : ℕ → Estimates P HP) {ix : LineIx (Fin (HP.m + 1)
       linarith [h0 x y]
     · rw [abs_of_nonneg (account_nonneg hg E hix' x y)]
       have hle : (lineOf B n E τ ix).account τ.frame (copyBase P HP) x y ≤
-          ∑ ix ∈ (lineSet n τ).erase .neg,
+          ∑ ix ∈ (lineSet n d τ).erase .neg,
             (lineOf B n E τ ix).account τ.frame (copyBase P HP) x y :=
         single_le_sum (f := fun ix => (lineOf B n E τ ix).account τ.frame (copyBase P HP) x y)
           (fun i hi => account_nonneg hg E (mem_erase.1 hi).1 x y) (mem_erase.2 ⟨hix', hix⟩)
       rw [← add_sum_erase _ _ hneg, account_neg hg E hj] at hsum
-      have heq : ∑ ix ∈ (lineSet n τ).erase .neg,
+      have heq : ∑ ix ∈ (lineSet n d τ).erase .neg,
           (lineOf B n E τ ix).account τ.frame (copyBase P HP) x y =
           (τ.matrix B x y + B.corrE P τ.stage HP.k x y) / rate τ.frame.a := by
         rw [add_div]
@@ -354,7 +355,7 @@ theorem abs_account_le (E : ℕ → Estimates P HP) {ix : LineIx (Fin (HP.m + 1)
       refine hle.trans (div_le_div_of_nonneg_right (hbound ?_) ha.le)
       rw [hmat, hres, Matrix.add_apply, Matrix.sub_apply]
       linarith [hE0 x y]
-  · have hne {ix} (h : ix ∈ lineSet n τ) : ix ≠ .neg := fun he => hneg (he ▸ h)
+  · have hne {ix} (h : ix ∈ lineSet n d τ) : ix ≠ .neg := fun he => hneg (he ▸ h)
     rw [abs_of_nonneg (account_nonneg hg E (hne hix) x y)]
     have hle := single_le_sum (f := fun ix =>
       (lineOf B n E τ ix).account τ.frame (copyBase P HP) x y)
