@@ -152,7 +152,7 @@ open Classical in
     State (ZMod P) :=
   iterate {z | F.Y D F.a σ z} (compatibleCapacity K (groups M)) (fun _ => K)
     (dyadicFloor η (groups M))
-    (prefixIncrement (fun j => scheduledPrefix (F.walk D F.a) (F.walk D F.t) l M 1 S
+    (prefixIncrement (fun j => scheduledPrefix (F.walk D F.a) (F.walk D F.t) l M 2 S
       (fun i => lineOffset F.a (ℓ i).k) (fun i m => (ℓ i).table F.a m) ζ A
       (dyadicSlack (groups M) j)) σ x) ⟨0, fun _ _ => 0⟩ (groups M)
 
@@ -215,7 +215,7 @@ theorem rowTable_rootDistPow_le {e g η₀ T R₀ L ζ scale τ Mass : ℝ} {K :
         (trueRowTable F D K ζ H G (conditionalTableMean (F.X D) (F.Y D F.t) A₀))
         (rowTable F D l K η ζ S ℓ A H M) ≤ C * δ ^ 4 := by
   obtain ⟨C, hC, hmom⟩ := rowFunction_scheduled_moment (e := e) (g := g) (R₀ := R₀) (L := L)
-    hK hs hmargin hsmall hcapscale hMass hη hηs hη1 hητ one_pos (2 * R)
+    hK hs hmargin hsmall hcapscale hMass hη hηs hη1 hητ two_pos (2 * R)
   set Λ : ℝ := lineConst K₀ C₁ ^ (4⁻¹ : ℝ)
   set κ : ℝ := 2 * Λ + 256 * C₁ ^ ((3 : ℝ) / 4) + |ζ| * (256 * C₁ ^ ((3 : ℝ) / 4))
   have hΛ : 0 ≤ Λ := Real.rpow_nonneg (lineConst_nonneg hK₀) _
@@ -243,13 +243,13 @@ theorem rowTable_rootDistPow_le {e g η₀ T R₀ L ζ scale τ Mass : ℝ} {K :
     congr 1
   · exact fun z => (hR z).trans (by omega)
   · intro z
-    have hsub : {i ∈ S | scaleCutoff 1 (lineOffset F.a (ℓ i).k) ≤ z} ⊆
+    have hsub : {i ∈ S | scaleCutoff 2 (lineOffset F.a (ℓ i).k) ≤ z} ⊆
         (Icc (-((z : ℤ) - 1)) ((z : ℤ) - 1)).biUnion
           fun w => {i ∈ S | lineOffset F.a (ℓ i).k = w} := by
       intro i hi
       obtain ⟨hiS, hiz⟩ := mem_filter.1 hi
       refine mem_biUnion.2 ⟨lineOffset F.a (ℓ i).k, mem_Icc.2 ?_, mem_filter.2 ⟨hiS, rfl⟩⟩
-      simp only [scaleCutoff, one_mul] at hiz
+      simp only [scaleCutoff] at hiz
       omega
     refine (card_le_card hsub).trans (card_biUnion_le.trans ((sum_le_sum fun w _ => hR w).trans ?_))
     rw [sum_const, smul_eq_mul, Int.card_Icc]
@@ -262,12 +262,12 @@ theorem rowTable_rootDistPow_le {e g η₀ T R₀ L ζ scale τ Mass : ℝ} {K :
   · -- the means of the lines
     intro i hi j _
     set d := dyadicSlack (groups M) j
-    have hpi := hE i hi (lastBudget M d 1 (lineOffset F.a (ℓ i).k)) (admits_lastBudget _ _ _)
+    have hpi := hE i hi (lastBudget M d 2 (lineOffset F.a (ℓ i).k)) (admits_lastBudget _ _ _)
     have hmean := rowNormPow_line_mean_le Hz F.ne (Ls := side P F.u) (k := (ℓ i).k) ha (D := D)
       F.ss F.st hN hu hK₀ hG' (fun σ x y => (htruth i hi σ x y).1)
-      (fun σ x y => (hest i hi (lastBudget M d 1 (lineOffset F.a (ℓ i).k)) σ x y).1)
+      (fun σ x y => (hest i hi (lastBudget M d 2 (lineOffset F.a (ℓ i).k)) σ x y).1)
       (fun σ x y => (htruth i hi σ x y).2)
-      (fun σ x y => (hest i hi (lastBudget M d 1 (lineOffset F.a (ℓ i).k)) σ x y).2)
+      (fun σ x y => (hest i hi (lastBudget M d 2 (lineOffset F.a (ℓ i).k)) σ x y).2)
       (fun x y => by
         have h := hdom i hi x y
         rw [RowLine.account, abs_mul, hsign i hi, one_mul] at h
@@ -276,28 +276,28 @@ theorem rowTable_rootDistPow_le {e g η₀ T R₀ L ζ scale τ Mass : ℝ} {K :
     have hb := (binNormCost_pos 4 ((lineOffset F.a (ℓ i).k : ℤ) : ℝ)).le
     calc _ = rowNormPow 4 N (rate F.u) (F.X D) (F.Y D F.a) (fun _ x y => min 1
             (|lineScale P F.a (ℓ i).k * conditionalTableMean (F.X D) (F.Y D F.a)
-                ((ℓ i).est (lastBudget M d 1 (lineOffset F.a (ℓ i).k))) x y -
+                ((ℓ i).est (lastBudget M d 2 (lineOffset F.a (ℓ i).k))) x y -
               lineScale P F.a (ℓ i).k * conditionalTableMean (F.X D) (F.Y D F.a) (ℓ i).truth x y| /
               (1 + G x y / rate F.a))) := by
           refine congrArg _ ?_
           funext _ x y
           have hm : rowSliceMean (F.X D) (F.Y D F.a) ((ℓ i).table F.a
-              (lastBudget M d 1 (lineOffset F.a (ℓ i).k))) x y = (ℓ i).sign * (lineScale P F.a
+              (lastBudget M d 2 (lineOffset F.a (ℓ i).k))) x y = (ℓ i).sign * (lineScale P F.a
                 (ℓ i).k * conditionalTableMean (F.X D) (F.Y D F.a)
-                  ((ℓ i).est (lastBudget M d 1 (lineOffset F.a (ℓ i).k))) x y) := by
+                  ((ℓ i).est (lastBudget M d 2 (lineOffset F.a (ℓ i).k))) x y) := by
             simp only [rowSliceMean, RowLine.table, conditionalTableMean, ← mul_expect]
           change min 1 (|rowSliceMean (F.X D) (F.Y D F.a) ((ℓ i).table F.a
-            (lastBudget M d 1 (lineOffset F.a (ℓ i).k))) x y - _| / _) = _
+            (lastBudget M d 2 (lineOffset F.a (ℓ i).k))) x y - _| / _) = _
           rw [hm, RowLine.account]
           rw [← mul_sub, abs_mul, hsign i hi, one_mul]
       _ ≤ _ := hmean
       _ ≤ Λ ^ 4 * binNormCost 4 ((lineOffset F.a (ℓ i).k : ℤ) : ℝ) ^ 4 *
-          E i (lastBudget M d 1 (lineOffset F.a (ℓ i).k)) ^ 4 := by
+          E i (lastBudget M d 2 (lineOffset F.a (ℓ i).k)) ^ 4 := by
           rw [hΛ4]
           exact mul_le_mul_of_nonneg_left hpi.2
             (mul_nonneg (lineConst_nonneg hK₀) (by positivity))
       _ = (Λ * (binNormCost 4 ((lineOffset F.a (ℓ i).k : ℤ) : ℝ) *
-          E i (lastBudget M d 1 (lineOffset F.a (ℓ i).k)))) ^ 4 := by ring
+          E i (lastBudget M d 2 (lineOffset F.a (ℓ i).k)))) ^ 4 := by ring
       _ ≤ (κ * δ * (3 / 2) ^ d * scaleMajorant (lineOffset F.a (ℓ i).k)) ^ 4 := by
           have hsm := scaleMajorant_nonneg (lineOffset F.a (ℓ i).k)
           have hp1 := hpi.1
@@ -315,11 +315,11 @@ theorem rowTable_rootDistPow_le {e g η₀ T R₀ L ζ scale τ Mass : ℝ} {K :
   · -- the mean of the preparation
     intro j _
     set d := dyadicSlack (groups M) j
-    have hpi := hE' (lastBudget M d 1 0) (admits_lastBudget _ _ _)
+    have hpi := hE' (lastBudget M d 2 0) (admits_lastBudget _ _ _)
     have hprep := rowNormPow_preparation_le (s := 4) (N := N) (u := rate F.u) (X := F.X D)
       (Y := F.Y D F.a) (Yt := F.Y D F.t) (by decide) hNu
       (fun σ y hy => retainedMask_mono F.usage_le hy) ζ (C := C₁) hA₀
-      (hA (lastBudget M d 1 0))
+      (hA (lastBudget M d 2 0))
     have hpm := hpay'.mean_le hδ d
     have hb0 : binNormCost 4 (((0 : ℤ)) : ℝ) = 1 := by simp [binNormCost]
     have hs0 : scaleMajorant 0 = 1 := by simp [scaleMajorant]
@@ -329,9 +329,9 @@ theorem rowTable_rootDistPow_le {e g η₀ T R₀ L ζ scale τ Mass : ℝ} {K :
         4 * C₁ ^ ((3 : ℝ) / 4) := by norm_num
     rw [hc4]
     have hp1 := hpi.1
-    calc _ ≤ (|ζ| * (4 * C₁ ^ ((3 : ℝ) / 4))) ^ 4 * E' (lastBudget M d 1 0) ^ 4 :=
+    calc _ ≤ (|ζ| * (4 * C₁ ^ ((3 : ℝ) / 4))) ^ 4 * E' (lastBudget M d 2 0) ^ 4 :=
           mul_le_mul_of_nonneg_left hpi.2 (by positivity)
-      _ = (|ζ| * (4 * C₁ ^ ((3 : ℝ) / 4)) * E' (lastBudget M d 1 0)) ^ 4 := by ring
+      _ = (|ζ| * (4 * C₁ ^ ((3 : ℝ) / 4)) * E' (lastBudget M d 2 0)) ^ 4 := by ring
       _ ≤ _ := by
           refine pow_le_pow_left₀ (by positivity) ?_ 4
           calc _ ≤ |ζ| * (4 * C₁ ^ ((3 : ℝ) / 4)) * (2 * δ * (3 / 2) ^ d) :=

@@ -361,10 +361,10 @@ theorem rowNormPow_line_sub_le (Hz : Horizon P) {s t : Fin J} {Ls a k : ℕ}
 /-! ### Payment by the budget -/
 
 /-- The budgets at which a line of scale `h` is read. -/
-@[expose] def Admits (M : ℕ) (h : ℤ) (m : ℕ) : Prop := m = 0 ∨ m + scaleCutoff 1 h ≤ M
+@[expose] def Admits (M : ℕ) (h : ℤ) (m : ℕ) : Prop := m = 0 ∨ m + scaleCutoff 2 h ≤ M
 
-theorem admits_lastBudget (M d : ℕ) (h : ℤ) : Admits M h (lastBudget M d 1 h) := by
-  rcases Nat.eq_zero_or_pos (lastBudget M d 1 h) with h0 | h0
+theorem admits_lastBudget (M d : ℕ) (h : ℤ) : Admits M h (lastBudget M d 2 h) := by
+  rcases Nat.eq_zero_or_pos (lastBudget M d 2 h) with h0 | h0
   · exact .inl h0
   · exact .inr ((le_lastBudget_iff h0).1 le_rfl).2
 
@@ -398,24 +398,24 @@ theorem Pays.mul {M : ℕ} {h : ℤ} {δ c : ℝ} {E : ℕ → ℝ} (hE : Pays M
 
 /-- The last budget of a line pays the error of its mean. -/
 theorem Pays.mean_le {M : ℕ} {h : ℤ} {δ : ℝ} {E : ℕ → ℝ} (hE : Pays M h δ E) (hδ : 0 ≤ δ) (d : ℕ) :
-    binNormCost 4 (h : ℝ) * E (lastBudget M d 1 h) ≤
+    binNormCost 4 (h : ℝ) * E (lastBudget M d 2 h) ≤
       2 * δ * (3 / 2) ^ d * scaleMajorant h := by
   refine (hE _ (admits_lastBudget M d h)).trans ?_
-  have hloss : (M : ℝ) - lastBudget M d 1 h ≤ d + (1 + (h.natAbs : ℝ)) := by
-    have h₁ := budget_loss_le M d 1 h
-    have h₂ : M ≤ lastBudget M d 1 h + (d + (1 + h.natAbs)) := by
-      simp only [scaleCutoff, one_mul] at h₁
+  have hloss : (M : ℝ) - lastBudget M d 2 h ≤ d + 2 * (1 + (h.natAbs : ℝ)) := by
+    have h₁ := budget_loss_le M d 2 h
+    have h₂ : M ≤ lastBudget M d 2 h + (d + 2 * (1 + h.natAbs)) := by
+      simp only [scaleCutoff] at h₁
       omega
-    have h₃ : (M : ℝ) ≤ lastBudget M d 1 h + (d + (1 + h.natAbs)) := by exact_mod_cast h₂
+    have h₃ : (M : ℝ) ≤ lastBudget M d 2 h + (d + 2 * (1 + h.natAbs)) := by exact_mod_cast h₂
     linarith
   have habs : |(h : ℝ)| = h.natAbs := by rw [← Int.cast_abs, Int.abs_eq_natAbs]; rfl
   have hn : (0 : ℝ) ≤ h.natAbs := Nat.cast_nonneg _
-  have hexp : ((M : ℝ) - lastBudget M d 1 h) / 16 - |(h : ℝ)| / 4 ≤
+  have hexp : ((M : ℝ) - lastBudget M d 2 h) / 16 - |(h : ℝ)| / 4 ≤
       1 + (d : ℝ) / 2 + -(h.natAbs : ℝ) / 8 := by
     rw [habs]
     have : (0 : ℝ) ≤ d := Nat.cast_nonneg _
     linarith
-  calc δ * (2 : ℝ) ^ (((M : ℝ) - lastBudget M d 1 h) / 16 - |(h : ℝ)| / 4)
+  calc δ * (2 : ℝ) ^ (((M : ℝ) - lastBudget M d 2 h) / 16 - |(h : ℝ)| / 4)
       ≤ δ * (2 : ℝ) ^ (1 + (d : ℝ) / 2 + -(h.natAbs : ℝ) / 8) := by
         refine mul_le_mul_of_nonneg_left
           (Real.rpow_le_rpow_of_exponent_le (by norm_num) hexp) hδ
@@ -433,10 +433,10 @@ theorem Pays.mean_le {M : ℕ} {h : ℤ} {δ : ℝ} {E : ℕ → ℝ} (hE : Pays
 /-- The differences of a line, at the budgets that its scale admits, grow by at most `2` per unit of
 slack. -/
 theorem Pays.sub_le {M : ℕ} {h : ℤ} {δ : ℝ} {E : ℕ → ℝ} (hE : Pays M h δ E) (hδ : 0 ≤ δ) {m : ℕ}
-    (hm : m + 1 + scaleCutoff 1 h ≤ M) :
+    (hm : m + 1 + scaleCutoff 2 h ≤ M) :
     (2 : ℝ) ^ (max (h : ℝ) 0) * (E m + E (m + 1)) ≤ 4 * δ * 2 ^ (M - (m + 1)) := by
-  have hz : (1 + h.natAbs : ℝ) ≤ (M - (m + 1) : ℕ) := by
-    have : 1 + h.natAbs ≤ M - (m + 1) := by simp only [scaleCutoff, one_mul] at hm; omega
+  have hz : (2 * (1 + h.natAbs) : ℝ) ≤ (M - (m + 1) : ℕ) := by
+    have : 2 * (1 + h.natAbs) ≤ M - (m + 1) := by simp only [scaleCutoff] at hm; omega
     exact_mod_cast this
   set z : ℕ := M - (m + 1) with hzdef
   have hM : (M : ℝ) = z + m + 1 := by

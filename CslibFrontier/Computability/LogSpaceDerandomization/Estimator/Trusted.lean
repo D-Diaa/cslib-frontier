@@ -60,8 +60,8 @@ variable {P : ℕ} [Fact P.Prime] {HP : FourthRootHierarchyParams 16 1 16 32 8}
 structure RowTask.Ready (p : EstimatorParams) (B : HierarchyBase HP) (Hz : Horizon P)
     (τ : RowTask P HP) (M : ℕ) : Prop where
   geo : τ.Geo B Hz p.roof
-  u_le : τ.frame.u + M ≤ p.roof
-  t_le : τ.frame.t + M ≤ p.roof
+  u_le : 8 * τ.frame.u + M ≤ 8 * p.roof
+  t_le : 8 * τ.frame.t + M ≤ 8 * p.roof
   pad : τ.kind.isBin = true → τ.stage ≤ τ.frame.a + p.pad
   score : τ.kind.isScore = true → τ.frame.a = τ.stage
 
@@ -72,7 +72,7 @@ structure VecTask.Ready (p : EstimatorParams) (B : HierarchyBase HP) (Hz : Horiz
   roof_le : p.roof ≤ Hz.maxExponent
   fits : B.Fits Hz v.stage
   stage_le_u : v.stage ≤ v.u
-  u_le : v.u + M ≤ p.roof
+  u_le : 8 * v.u + M ≤ 8 * p.roof
   detector : ∀ i, v.kind = .detector i → i < HP.k ∧ v.u = v.stage
 
 open Classical in
@@ -92,13 +92,13 @@ variable {τ : RowTask P HP} {M : ℕ} (h : τ.Ready p B Hz M)
 include h
 
 theorem admits_add_le {k m : ℕ} (hk : k ≤ p.roof) (hm : Admits M (lineOffset τ.frame.a k) m) :
-    max τ.frame.a k + m ≤ p.roof := by
+    8 * max τ.frame.a k + m ≤ 8 * p.roof := by
   have ht := h.t_le
   have hat := τ.frame.usage_le
   rcases hm with rfl | hm
   · have := h.geo.a_le
     omega
-  · simp only [scaleCutoff, lineOffset, one_mul] at hm
+  · simp only [scaleCutoff, lineOffset] at hm
     omega
 
 theorem ready_direct {k m : ℕ} (hk : k ∈ binRange p.roof p.pad τ.stage)
@@ -109,7 +109,7 @@ theorem ready_direct {k m : ℕ} (hk : k ∈ binRange p.roof p.pad τ.stage)
   have := hm.le
   exact ⟨⟨hg.base_ne, hg.roof_le, hk₁, hg.u_le, hg.fits, hg.stage_le, trivial, hg.stage_le_u,
     fun h => by simp [RowTask.detectors, RowTask.direct] at h⟩, by
-      change τ.frame.u + m ≤ _; omega, admits_add_le h hk₁ hm, fun _ => hk₂, fun h => by
+      change 8 * τ.frame.u + m ≤ _; omega, admits_add_le h hk₁ hm, fun _ => hk₂, fun h => by
       simp [RowKind.isScore, RowTask.direct] at h⟩
 
 theorem ready_left {κ : RowKind (Fin (HP.m + 1))} (hκ : τ.leftKind = some κ) {m : ℕ}
@@ -120,8 +120,8 @@ theorem ready_left {κ : RowKind (Fin (HP.m + 1))} (hκ : τ.leftKind = some κ)
   obtain ⟨d, hd⟩ := left_detectors hκ
   refine ⟨⟨hg.base_ne, hg.roof_le, hg.stage_le, hg.u_le, hg.fits, hg.stage_le,
     left_valid hg hκ, hs, fun _ => rfl⟩, ?_, ?_, fun hb => ?_, fun _ => rfl⟩
-  · change τ.frame.u + m ≤ _; omega
-  · change τ.stage + m ≤ _; omega
+  · change 8 * τ.frame.u + m ≤ _; omega
+  · change 8 * τ.stage + m ≤ _; omega
   · change τ.stage ≤ τ.stage + p.pad; omega
 
 theorem ready_right {k m : ℕ} (hk : k ∈ binRange p.roof p.pad τ.stage)
@@ -133,7 +133,7 @@ theorem ready_right {k m : ℕ} (hk : k ∈ binRange p.roof p.pad τ.stage)
   have := hm.le
   exact ⟨⟨hg.base_ne, hg.roof_le, hk₁, hg.stage_le, hg.fits, hg.stage_le, trivial, le_rfl,
     fun h => by simp [RowTask.detectors, RowTask.right] at h⟩, by
-      change τ.stage + m ≤ _; omega, admits_add_le h hk₁ hm, fun _ => hk₂, fun h => by
+      change 8 * τ.stage + m ≤ _; omega, admits_add_le h hk₁ hm, fun _ => hk₂, fun h => by
       simp [RowKind.isScore, RowTask.right] at h⟩
 
 theorem ready_copy {k m : ℕ} (hk : k ∈ binRange p.roof p.pad τ.stage)
@@ -150,7 +150,7 @@ theorem ready_copy {k m : ℕ} (hk : k ∈ binRange p.roof p.pad τ.stage)
     fun _ => ?_, fun h => by simp [RowKind.isScore, RowTask.copy] at h⟩
   · change τ.stage - 1 ≤ _; omega
   · change τ.stage - 1 ≤ τ.frame.u; omega
-  · change τ.frame.u + m ≤ _; omega
+  · change 8 * τ.frame.u + m ≤ _; omega
   · change τ.stage - 1 ≤ k + p.pad; omega
 
 theorem ready_negative {m : ℕ} (hm : Admits M (lineOffset τ.frame.a τ.stage) m) :
@@ -160,7 +160,7 @@ theorem ready_negative {m : ℕ} (hm : Admits M (lineOffset τ.frame.a τ.stage)
   have := hm.le
   refine ⟨⟨hg.base_ne, hg.roof_le, hg.stage_le, hg.u_le, hg.fits, hg.stage_le, k_sub_valid,
     hg.stage_le_u, fun _ => rfl⟩, ?_, admits_add_le h hg.stage_le hm, fun hb => ?_, fun _ => rfl⟩
-  · change τ.frame.u + m ≤ _; omega
+  · change 8 * τ.frame.u + m ≤ _; omega
   · change τ.stage ≤ τ.stage + p.pad; omega
 
 theorem ready_preparation {m : ℕ} (hm : m ≤ M) : τ.preparation.Ready p B Hz m := by
@@ -169,21 +169,21 @@ theorem ready_preparation {m : ℕ} (hm : m ≤ M) : τ.preparation.Ready p B Hz
   have ht := h.t_le
   refine ⟨⟨hg.base_ne, hg.roof_le, hg.a_le, hg.u_le, hg.fits, hg.stage_le, hg.valid,
     hg.stage_le_u, hg.narrow⟩, ?_, ?_, h.pad, h.score⟩
-  · change τ.frame.u + m ≤ _; omega
-  · change τ.frame.t + m ≤ _; omega
+  · change 8 * τ.frame.u + m ≤ _; omega
+  · change 8 * τ.frame.t + m ≤ _; omega
 
 end Children
 
 /-- The detectors at an endpoint of a stage are ready. -/
 theorem ready_detector {l u M m : ℕ} {role : Fin 3} {ss : List (ZMod P)}
     (hb : copyBase P HP ≠ 0) (hr : p.roof ≤ Hz.maxExponent) (hf : B.Fits Hz l) (hl : l ≤ u)
-    (hu : u + M ≤ p.roof) (hm : m ≤ M) {i : ℕ} (hi : i < HP.k) :
+    (hu : 8 * u + M ≤ 8 * p.roof) (hm : m ≤ M) {i : ℕ} (hi : i < HP.k) :
     (⟨role, l, ss, l, .detector i⟩ : VecTask P).Ready p B Hz m where
   base_ne := hb
   roof_le := hr
   fits := hf
   stage_le_u := le_rfl
-  u_le := by change l + m ≤ _; omega
+  u_le := by change 8 * l + m ≤ _; omega
   detector j hj := by
     obtain rfl : i = j := by simpa using hj
     exact ⟨hi, rfl⟩

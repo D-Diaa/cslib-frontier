@@ -164,13 +164,13 @@ theorem rootDistPow_tailLine_le (F : RowFrame P J) (D : ZMod P) {Hz : Horizon P}
         field_simp
 
 /-- A tail is paid by any task whose budget fits below the smallest scale. -/
-theorem pays_tailLine {A M r a u n : ℕ} (hr : 1 ≤ r) (hn : a + M ≤ n) {c : ℝ} (hc : 0 ≤ c) :
+theorem pays_tailLine {A M r a u n : ℕ} (hr : 1 ≤ r) (hn : 8 * a + M ≤ 8 * n) {c : ℝ} (hc : 0 ≤ c) :
     Pays M (lineOffset a n) (c * ((2 ^ A)⁻¹ * allowance A M r a u)) fun _ => c := by
   intro m hm
   dsimp only
   have hoff : ((lineOffset a n : ℤ) : ℝ) = 4 * ((a : ℝ) - n) := by
     simp only [lineOffset]; push_cast; ring
-  have hn' : (a : ℝ) + M ≤ n := by exact_mod_cast hn
+  have hn' : 8 * (a : ℝ) + M ≤ 8 * n := by exact_mod_cast hn
   have hM : (0 : ℝ) ≤ M := Nat.cast_nonneg M
   have hm' : (m : ℝ) ≤ M := by exact_mod_cast hm.le
   have hr' : (1 : ℝ) ≤ r := by exact_mod_cast hr

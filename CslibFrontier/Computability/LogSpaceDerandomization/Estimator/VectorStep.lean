@@ -87,7 +87,7 @@ theorem rowSliceMean_vecTable (F : RowFrame P J) (D : ZMod P)
 @[expose] noncomputable def vecEstimate {I : Type} (F : RowFrame P J) (D : ZMod P) (l M : ℕ)
     (S : Finset I) (Z : I → ℕ → Environment P J → ZMod P → ℝ) (σ : Environment P J)
     (x : ZMod P) : ℝ :=
-  max 0 (min 1 (slackPrefix (F.walk D 0) l M 1 S (fun _ => 0) (fun i m => vecTable (Z i m)) 1 σ
+  max 0 (min 1 (slackPrefix (F.walk D 0) l M 2 S (fun _ => 0) (fun i m => vecTable (Z i m)) 1 σ
     x 0))
 
 theorem vecEstimate_mem {I : Type} (F : RowFrame P J) (D : ZMod P) (l M : ℕ) (S : Finset I)
@@ -110,8 +110,8 @@ theorem vecEstimate_vertexNormPow_le {I : Type} (F : RowFrame P J) (D : ZMod P) 
     vertexNormPow 4 N (rate F.u) (F.X D) (fun σ x => w x - vecEstimate F D l M S Z σ x) ≤
       (30 * (#S * δ)) ^ 4 := by
   have hNu : 0 ≤ N * rate F.u := mul_nonneg hN.le (rate_pos _).le
-  set T := slackPrefix (F.walk D 0) l M 1 S (fun _ => 0) (fun i m => vecTable (Z i m)) 1
-  set m₀ := lastBudget M 1 1 0
+  set T := slackPrefix (F.walk D 0) l M 2 S (fun _ => 0) (fun i m => vecTable (Z i m)) 1
+  set m₀ := lastBudget M 1 2 0
   have hm₀ : Admits M 0 m₀ := admits_lastBudget _ _ _
   -- the column of a table
   have hcolumn (Q : Environment P J → ZMod P → ZMod P → ℝ) :
@@ -136,7 +136,7 @@ theorem vecEstimate_vertexNormPow_le {I : Type} (F : RowFrame P J) (D : ZMod P) 
     exact ((rowSliceMean_vecTable F D v x 0).trans (by simp)).symm
   have hTmean (x : ZMod P) : rowSliceMean (F.X D) (F.Y D 0) T x 0 =
       ∑ i ∈ S, vecMean F D (Z i m₀) x := by
-    refine (rowSliceMean_slackPrefix (F.walk D 0) l M 1 S (fun _ => 0)
+    refine (rowSliceMean_slackPrefix (F.walk D 0) l M 2 S (fun _ => 0)
       (fun i m => vecTable (Z i m)) 1 (fun i hi σ x y => by simp [vecTable, hZ0 i hi]) x 0).trans ?_
     exact sum_congr rfl fun i _ => (rowSliceMean_vecTable F D _ x 0).trans (by simp [m₀])
   -- the mean error
@@ -164,11 +164,11 @@ theorem vecEstimate_vertexNormPow_le {I : Type} (F : RowFrame P J) (D : ZMod P) 
   -- the noise
   have hnoise : vertexNormPow 4 N (rate F.u) (F.X D) (fun σ x =>
       T σ x 0 - rowSliceMean (F.X D) (F.Y D 0) T x 0) ≤ (#S * δ) ^ 4 := by
-    have hdiff : ∀ i ∈ S, ∀ m < lastBudget M 1 1 0, rowNormPow 4 N (rate F.u) (F.X D) (F.Y D 0)
+    have hdiff : ∀ i ∈ S, ∀ m < lastBudget M 1 2 0, rowNormPow 4 N (rate F.u) (F.X D) (F.Y D 0)
         (fun σ x y => vecTable (Z i (m + 1)) σ x y - vecTable (Z i m) σ x y) ≤
           (4 * δ * 2 ^ (M - (m + 1))) ^ 4 := by
       intro i hi m hm
-      have hmM : m + 1 + scaleCutoff 1 0 ≤ M := ((le_lastBudget_iff m.succ_pos).1 hm).2
+      have hmM : m + 1 + scaleCutoff 2 0 ≤ M := ((le_lastBudget_iff m.succ_pos).1 hm).2
       obtain ⟨h0, h1⟩ := hE i hi m (.inr (by omega))
       obtain ⟨h0', h1'⟩ := hE i hi (m + 1) (.inr hmM)
       have hps := (hpay i hi).sub_le hδ hmM
@@ -193,14 +193,14 @@ theorem vecEstimate_vertexNormPow_le {I : Type} (F : RowFrame P J) (D : ZMod P) 
       congr 1
       funext σ x
       ring
-    have hcard : ∀ z, #{i ∈ S | scaleCutoff 1 ((fun _ => 0 : I → ℤ) i) ≤ z} ≤ #S * z := by
+    have hcard : ∀ z, #{i ∈ S | scaleCutoff 2 ((fun _ => 0 : I → ℤ) i) ≤ z} ≤ #S * z := by
       intro z
       rcases z with _ | z
       · simp [scaleCutoff]
       · exact (card_filter_le _ _).trans (Nat.le_mul_of_pos_right _ z.succ_pos)
     have h : rowNormPow 4 N (rate F.u) (F.X D) (F.Y D 0) (fun σ x y => T σ x y -
         rowSliceMean (F.X D) (F.Y D 0) T x y) ≤ (#S * (3 * (4 * δ)) * (1 / 64) ^ 1) ^ 4 :=
-      rowNormPow_slackPrefix_sub_mean_le (F.walk D 0) l M 1 S (fun _ => 0)
+      rowNormPow_slackPrefix_sub_mean_le (F.walk D 0) l M 2 S (fun _ => 0)
         (fun i m => vecTable (Z i m)) 1 hNu (F.walk_gap D 0) (walkGap_nonneg J) two_pos hl
         (mul_nonneg (by norm_num) hδ) hcard hdiff
     refine (hcolumn fun σ x y => T σ x y - rowSliceMean (F.X D) (F.Y D 0) T x y).trans
