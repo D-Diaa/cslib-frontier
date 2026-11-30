@@ -3800,6 +3800,7 @@ public import CslibFrontier.Algorithms.WordRAM.Refuter4n.Evaluator
 public import CslibFrontier.Languages.Probabilistic.Oracle.Interaction
 public import CslibFrontier.Computability.PolyTime.ZMod.ModulusSwitch
 public import CslibFrontier.Computability.Probabilistic.IntBox
+public import CslibFrontier.Computability.WordRAM.Structured.Generic
 public import CslibFrontier.Foundations.Data.Code.SudanInterpolant
 public import CslibFrontier.Computability.Communication.Lifting.DenseDiscrepancy
 public import CslibFrontier.DataStructure.FusionTree.Correction

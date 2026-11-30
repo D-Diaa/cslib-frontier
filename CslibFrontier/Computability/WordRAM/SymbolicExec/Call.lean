@@ -126,7 +126,7 @@ theorem WP.Exact.mono' {B : Basis} {r w : ℕ} {c : Code B r} {x : Data r}
     (hQ : ∀ y T, Exec w c x y T → Q y T → Q' y T) :
     WP.Exact w c x Q' := by
   obtain ⟨y, T, he, hq⟩ := h
-  exact WP.Exact.of_exec he (hQ y T he hq)
+  exact ⟨y, T, he, hQ y T (Exec.of_toGeneric he) hq⟩
 
 /-- Continue from a direct `Exec` contract while retaining `y' = y` and the witness. -/
 theorem WP.Exact.of_exec_eq {B : Basis} {r w T : ℕ} {c : Code B r} {x y : Data r}

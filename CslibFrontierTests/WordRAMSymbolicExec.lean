@@ -53,6 +53,13 @@ example (x : Data 4) : ∃ y, ExecWithin 8 straight x y 6 ∧ y.mem 5 = 7 ∧ y.
   wram_exec [straight]
   wram_simp
 
+/-- The same symbolic executor proves an exact-clock generic postcondition for translated code. -/
+example (x : Data 4) :
+    Cslib.Program.WP (instructionSet 8 .standard 4) straight.toGeneric x
+      (fun y n => n = 6 ∧ y.mem 5 = 7 ∧ y.regs c = 7) := by
+  wram_exec [straight]
+  wram_simp
+
 /-- The data reached, stated in closed form. -/
 example (x : Data 4) :
     ExecWithin 8 straight x (((((x.set b 5).set c 7).set c 12).set c 7).write 5 7) 6 := by

@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Algorithms.WordRAM.Refuter4n.PackedAffineRepCode
 public import CslibFrontier.Algorithms.WordRAM.Refuter4n.PackedApply
-public import CslibFrontier.Computability.WordRAM.Compile
+public import CslibFrontier.Computability.WordRAM.Structured.Generic
 import CslibFrontier.Computability.WordRAM.CountingLoop
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.Data.Nat.Bitwise.Projection

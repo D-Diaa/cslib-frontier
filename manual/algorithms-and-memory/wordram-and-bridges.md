@@ -11,11 +11,14 @@ Copies and memory moves rely on a bounded-state invariant rather than rechecking
 Structured [CslibFrontier/Computability/WordRAM/Structured.lean](https://github.com/cslib-community/cslib-frontier/blob/13e6a31951bf1c89a1a6258c44f9444aecbbefd8/Complexity/Computability/WordRAM/Structured.lean) has operations, sequencing, branches and loops. Its `Exec` relation counts actual branch/jump overhead, and assembly preserves exact counts. Hoare and potential rules prove executions of this code; they do not treat a source-language loop as one machine instruction.
 
 To call a verified Word-RAM routine from generic structured code, import
-[`WordRAM.Compile`](../../CslibFrontier/Computability/WordRAM/Compile.lean) and use
+[`WordRAM.Structured.Generic`](../../CslibFrontier/Computability/WordRAM/Structured/Generic.lean) and use
 `routine.toGeneric`. If `h` proves a Word-RAM instruction bound, `h.toGeneric` gives the generic
 bound with the same width, states and instruction count. Combine these bounds with the generic
 sequencing and loop rules. For a translated program, `execWithin_toGeneric_iff.mp` returns the
-combined bound to Word-RAM callers.
+combined bound to Word-RAM callers. For an exact-count postcondition, `WordRAM.WP.Exact` is the
+generic `Program.WP` of the translated routine. The
+[symbolic execution tests](../../CslibFrontierTests/WordRAMSymbolicExec.lean) check this with
+a conditional, memory store and six-instruction clock.
 
 ## Running concrete programs in tests
 
