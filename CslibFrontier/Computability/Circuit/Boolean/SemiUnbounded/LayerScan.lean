@@ -876,8 +876,11 @@ inductive NextLayerPhase (Index : Type) where
 
 /-- The outer cursor, the accumulated tally, and the current parent phase. -/
 structure NextLayerState (Index : Type) where
+  /-- Index of the parent gate being processed, or the gate count once the scan finishes. -/
   parent : ℕ
+  /-- Running tally, with `none` recording a tied minimum. -/
   tally : Option LayerScanTally
+  /-- Work still needed to determine the current parent's contribution. -/
   phase : NextLayerPhase Index
 
 /-- The data needed to resume after the requested child returns. -/
@@ -1057,7 +1060,7 @@ private def nextLayerRemaining (D : LayeredSemiUnboundedCircuit (Fin N))
     run (state.continueQuery resume answer)
   | .done result => pure result
 
-private theorem nextLayerRemaining_inspect [LawfulMonad m] [DecidableRel D.orChild]
+private theorem nextLayerRemaining_inspect [DecidableRel D.orChild]
     (level : ℕ) (w : Fin N → ℕ) (call : Fin N → m (Option ℕ))
     (parent : ℕ) (tally : Option LayerScanTally) :
     nextLayerRemaining D level w call ⟨parent, tally, .inspect⟩ =
