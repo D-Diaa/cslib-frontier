@@ -48,7 +48,7 @@ Decoding a gate answer and dispatching to its case add a fixed prefix to the cas
 For a binary AND gate with prepared child words, the unique complete trace pushes both
 children in left-to-right replay order. The OR visit follows the chosen word with a
 unique checking continuation and derives an all-branches clock from uniform continuation bounds.
-Buffered queries select the next scan action from compiled gate metadata and write the
+Buffered queries prepare the next command from compiled gate metadata and write the
 resumed controller state from a completed layer sweep's reply.
 -/
 
@@ -4040,6 +4040,55 @@ private theorem updatePackedReplayRegister_bounded {k m : ℕ} {Q : Type}
   intro radius hraw hheads trace out htrace i
   exact (hs hraw hheads trace out htrace i).trans (Int.ofNat_le.mpr (bounds radius).2)
 
+open MultiTapeTM in
+/-- A typed packed query reads two separately retained words and replaces only the second
+word, preserving the other tapes and stack at its unique halting trace. -/
+private theorem updateEncodedReplayRegister_runBranch {k m : ℕ} {Q R V O : Type}
+    (tm : MultiTapeTM (k + 1) Bool Q) (query : Fin (k + 1 + 1) ↪ Fin m)
+    (regs : Fin 4 ↪ Fin m) (copy : Fin 3 ↪ Fin m)
+    (hshared : regs 0 = query (Fin.last (k + 1)))
+    (hsep : ∀ i : Fin (k + 1), query i.castSucc ∉ Set.range regs)
+    (hstate : copy 0 = regs 3) (hsource : copy 1 = query (Fin.last k).castSucc)
+    (hscratch : copy 2 = regs 2)
+    (encR : R ↪ List Bool) (encV : V ↪ List Bool) (encO : O ↪ List Bool)
+    (p : R × V) (value : O) (clock space width : ℕ)
+    (hquery : ReplayBufferedQuery tm input (encPair encR encV p) (encO value) clock space)
+    (hword : (encPair encR encV p).length ≤ width)
+    (hanswer : (encO value).length ≤ width)
+    (cells : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ) (stack : List Bool)
+    (hblank : ∀ i : Fin (k + 1), cells (query i.castSucc) = fun _ => none)
+    (hhead : ∀ i : Fin (k + 1), heads (query i.castSucc) = 0) :
+    let first := encR p.1
+    let old := encV p.2
+    let answer := encO value
+    let raw := packedReplayRegistersAt (input := input) regs first old cells heads
+    let done : Cfg m Bool Unit input := { raw with
+      workTapes := Function.update raw.workTapes (regs 3) (tapeOfList answer) }
+    let machine := updatePackedReplayRegister tm query regs copy
+    let start := Sequential.start machine (⟨raw, stack⟩ : AuxPDA.Cfg m Bool Bool Unit input)
+    let final := ⟨done.withState none, stack⟩
+    machine.HaltsWithin (clock + layerQueryPadding width) start ∧
+      (∃ trace, machine.runBranch start trace = some final ∧
+        ∀ other out, machine.runBranch start other = some out → out.Halted →
+          other = trace ∧ out = final) ∧
+      ∀ radius : ℕ, (∀ i, |raw.workTapePos i| ≤ (radius : ℤ)) →
+        (∀ i, |heads i| ≤ (radius : ℤ)) →
+        ∀ trace out, machine.runBranch start trace = some out →
+          ∀ i, |out.tapes.workTapePos i| ≤
+            (radius + space + (m - (k + 1 + 1)) + layerQueryPadding width : ℕ) := by
+  intro first old answer raw done machine start final
+  have hlength : 2 * first.length + 1 + old.length ≤ width := by
+    simpa only [length_encPair] using hword
+  have hfirst : first.length ≤ width := by omega
+  have hold : old.length ≤ width := by omega
+  have hquery' : ReplayBufferedQuery tm input (encPair encBits encBits (first, old))
+      answer clock space := hquery
+  have h := updatePackedReplayRegister_bounded tm query regs copy
+    hshared hsep hstate hsource hscratch first old answer clock space width hquery'
+    hfirst hold hanswer cells heads stack hblank hhead
+  dsimp only at h
+  rwa [packedReplayRegistersAt_replaceSecond regs first old answer cells heads] at h
+
 private def replayQueryBudget {R A : Type} (encR : R ↪ List Bool) (encA : A ↪ List Bool)
     (p : R × A) : ℕ :=
   (encR p.1).length + ((encA p.2).length.log2 + 1)
@@ -5563,55 +5612,6 @@ private theorem layerReplyWord_length_le :
       (fun p => (encLayerReplyInput p).length) :=
   applyLayerReply_inSpace.length_le
 
-/-- Read the retained continuation and the tagged sweep reply from separate tapes,
-and replace the reply by the next controller word. The other tapes and stack are preserved
-at the unique halting trace. -/
-private theorem applyNativeLayerReply_runBranch {k m : ℕ} {Q : Type}
-    (tm : MultiTapeTM (k + 1) Bool Q) (query : Fin (k + 1 + 1) ↪ Fin m)
-    (regs : Fin 4 ↪ Fin m) (copy : Fin 3 ↪ Fin m)
-    (hshared : regs 0 = query (Fin.last (k + 1)))
-    (hsep : ∀ i : Fin (k + 1), query i.castSucc ∉ Set.range regs)
-    (hstate : copy 0 = regs 3) (hsource : copy 1 = query (Fin.last k).castSucc)
-    (hscratch : copy 2 = regs 2)
-    (p : LayerReplyContext × Option (Option ℕ)) (clock space width : ℕ)
-    (hquery : ReplayBufferedQuery tm input (encLayerReplyInput p)
-      (encOption encNextLayerState (applyLayerReply p)) clock space)
-    (hword : (encLayerReplyInput p).length ≤ width)
-    (hanswer : (encOption encNextLayerState (applyLayerReply p)).length ≤ width)
-    (cells : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ) (stack : List Bool)
-    (hblank : ∀ i : Fin (k + 1), cells (query i.castSucc) = fun _ => none)
-    (hhead : ∀ i : Fin (k + 1), heads (query i.castSucc) = 0) :
-    let first := encLayerReplyContext p.1
-    let old := encLayerWeightReply p.2
-    let answer := encOption encNextLayerState (applyLayerReply p)
-    let raw := packedReplayRegistersAt (input := input) regs first old cells heads
-    let done : Cfg m Bool Unit input := { raw with
-      workTapes := Function.update raw.workTapes (regs 3) (tapeOfList answer) }
-    let machine := updatePackedReplayRegister tm query regs copy
-    let start := Sequential.start machine (⟨raw, stack⟩ : AuxPDA.Cfg m Bool Bool Unit input)
-    let final := ⟨done.withState none, stack⟩
-    machine.HaltsWithin (clock + layerQueryPadding width) start ∧
-      (∃ trace, machine.runBranch start trace = some final ∧
-        ∀ other out, machine.runBranch start other = some out → out.Halted →
-          other = trace ∧ out = final) ∧
-      ∀ radius : ℕ, (∀ i, |raw.workTapePos i| ≤ (radius : ℤ)) →
-        (∀ i, |heads i| ≤ (radius : ℤ)) →
-        ∀ trace out, machine.runBranch start trace = some out →
-          ∀ i, |out.tapes.workTapePos i| ≤
-            (radius + space + (m - (k + 1 + 1)) + layerQueryPadding width : ℕ) := by
-  intro first old answer raw done machine start final
-  have hlength : 2 * first.length + 1 + old.length ≤ width := by
-    simpa only [encLayerReplyInput, length_encPair] using hword
-  have hfirst : first.length ≤ width := by omega
-  have hold : old.length ≤ width := by omega
-  have hquery' : ReplayBufferedQuery tm input (encPair encBits encBits (first, old))
-      answer clock space := hquery
-  have h := updatePackedReplayRegister_bounded tm query regs copy
-    hshared hsep hstate hsource hscratch first old answer clock space width hquery'
-    hfirst hold hanswer cells heads stack hblank hhead
-  dsimp only at h
-  rwa [packedReplayRegistersAt_replaceSecond regs first old answer cells heads] at h
-
 end NextLayerReply
 
 section NextLayerSelection
@@ -5622,16 +5622,19 @@ private abbrev encNextLayerActionPayload :=
   encSum encNextLayerState
     (encSum (encPair encNat encNextLayerResume) (encOption encNativeLayerTally))
 
-/-- Tags select an updated state, a framed child ID with its continuation, or a final tally. -/
-private def encNextLayerAction : NextLayerAction ℕ ↪ List Bool :=
-  (⟨(fun
+private abbrev NextLayerActionPayload :=
+  NextLayerState ℕ ⊕ ((ℕ × NextLayerResume ℕ) ⊕ Option LayerScanTally)
+
+private def nextLayerActionPayload : NextLayerAction ℕ ↪ NextLayerActionPayload :=
+  ⟨(fun
     | .advance next => .inl next
     | .query child resume => .inr (.inl (child, resume))
     | .done tally => .inr (.inr tally)),
-    fun a b h => by cases a <;> cases b <;> cases h <;> rfl⟩ :
-      NextLayerAction ℕ ↪
-        NextLayerState ℕ ⊕ ((ℕ × NextLayerResume ℕ) ⊕ Option LayerScanTally)).trans
-    encNextLayerActionPayload
+    fun a b h => by cases a <;> cases b <;> cases h <;> rfl⟩
+
+/-- Tags select an updated state, a framed child ID with its continuation, or a final tally. -/
+private def encNextLayerAction : NextLayerAction ℕ ↪ List Bool :=
+  nextLayerActionPayload.trans encNextLayerActionPayload
 
 private structure LayerActionContext where
   parent : ℕ
@@ -5928,49 +5931,39 @@ private theorem LayerActionRequest.forCircuit_of_indexed
       NextLayerState.selectAction, NextLayerState.mapIndex, hp]
 
 open AuxPDA AuxPDACompiler in
-/-- One deterministic buffered query selects the next action for the entire compiled
-family. It obtains the layer, gate kind, weight and OR edge from the original input. -/
-private theorem exists_compiledLayerActionQuery {A : Type} (encA : A ↪ List Bool)
+/-- Select a compiled family's next action from a stored controller request and
+the original input. The request can itself be computed from enclosing registers. -/
+private theorem compiledLayerAction_inSpace {R A : Type} {encR : R ↪ List Bool}
+    {encA : A ↪ List Bool} {budget s t : R × A → ℕ} {request : R × A → LayerActionRequest}
     {k mStack mState : ℕ} {StackSym State : Type}
     (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
-    (eState : State ≃ Fin mState) (spaceFactor timeFactor timeDegree factor : ℕ) :
-    let s (a : A) := spaceFactor * ((encA a).length.log2 + 1)
-    let t (a : A) := timeFactor * ((encA a).length + 1) ^ timeDegree
-    ∃ (d : ℕ) (Q : Type) (_ : Finite Q) (tm : MultiTapeTM (d + 1) Bool Q) (B D W : ℕ),
-      ∀ (r : LayerActionRequest) a,
-        (encLayerActionRequest r).length ≤ factor * ((encA a).length.log2 + 1) →
-        ReplayBufferedQuery tm (encA a) (encLayerActionRequest r)
-          (encNextLayerAction (@LayerActionRequest.forCircuit _ r
-            (compileAuxPDA M eStack eState (encA a) (s a) (t a))
-            (fun _ _ => Classical.propDecidable _) (Nat.zero_lt_succ _)))
-          (B * ((encA a).length + 1) ^ D) (W * ((encA a).length.log2 + 1)) := by
+    (eState : State ≃ Fin mState) (hctx : CoversContext encR encA budget)
+    (hs : ComputableInSpace s (encPair encR encA) encNat budget) (hRadius : s ≼ budget)
+    (ht : ComputableInSpace t (encPair encR encA) encNat budget)
+    (hreq : ComputableInSpace request (encPair encR encA) encLayerActionRequest budget) :
+    ComputableInSpace (fun p => @LayerActionRequest.forCircuit _ (request p)
+      (compileAuxPDA M eStack eState (encA p.2) (s p) (t p))
+      (fun _ _ => Classical.propDecidable _) (Nat.zero_lt_succ _))
+      (encPair encR encA) encNextLayerAction budget := by
   classical
-  intro s t
-  obtain ⟨hs, ht⟩ := compileAuxPDA_window_clock_inSpace encA spaceFactor timeFactor timeDegree
-  have hRadius : s ≼ fun a => (encA a).length.log2 + 1 :=
-    .of_le_linear spaceFactor 0 fun _ => by simp [s]
-  obtain ⟨hctx, hs', hRadius', ht'⟩ :=
-    replayQuery_parameters encLayerActionRequest encA s t hs ht hRadius
-  let count (p : LayerActionRequest × A) :=
-    compiledGateCount mStack mState k (encA p.2).length (s p.2) (t p.2)
-  let circuit (p : LayerActionRequest × A) :=
-    compileAuxPDA M eStack eState (encA p.2) (s p.2) (t p.2)
-  let parent (p : LayerActionRequest × A) : Fin (count p) :=
-    layerActionGate (Nat.zero_lt_succ _) p.1.scan.parent
-  let candidate (p : LayerActionRequest × A) : Fin (count p) :=
-    layerActionGate (Nat.zero_lt_succ _) (layerActionCursor p.1.scan.phase)
-  let budget := replayQueryBudget encLayerActionRequest encA
+  let count (p : R × A) :=
+    compiledGateCount mStack mState k (encA p.2).length (s p) (t p)
+  let circuit (p : R × A) :=
+    compileAuxPDA M eStack eState (encA p.2) (s p) (t p)
+  let parent (p : R × A) : Fin (count p) :=
+    layerActionGate (Nat.zero_lt_succ _) (request p).scan.parent
+  let candidate (p : R × A) : Fin (count p) :=
+    layerActionGate (Nat.zero_lt_succ _) (layerActionCursor (request p).scan.phase)
   have hn := budget_inputLength hctx
-  have hcount := compiledGateCount_inSpace mStack mState k hn hs' hRadius' ht'
-  have hreq := budget_registers hctx
+  have hcount := compiledGateCount_inSpace mStack mState k hn hs hRadius ht
   have hstate := encLayerActionRequest_scan_budget hreq
   have hp := encNextLayerState_parent_budget hstate
   have hphase := encNextLayerState_phase_budget hstate
   have hcursor := budget_comp_linear layerActionCursor_inSpace hphase
-  have hbounded {id : LayerActionRequest × A → ℕ}
-      (hi : ComputableInSpace id (encPair encLayerActionRequest encA) encNat budget) :
+  have hbounded {id : R × A → ℕ}
+      (hi : ComputableInSpace id (encPair encR encA) encNat budget) :
       ComputableInSpace (fun p => (layerActionGate (Nat.zero_lt_succ _) (id p) :
-        Fin (count p)).val) (encPair encLayerActionRequest encA) encNat budget :=
+        Fin (count p)).val) (encPair encR encA) encNat budget :=
     (budget_ite (budget_natLt hi hcount) hi (budget_const 0)).of_enc_eq fun p =>
       congrArg encNat (by
         change (layerActionGate (count := count p) _ (id p)).val =
@@ -5978,36 +5971,28 @@ private theorem exists_compiledLayerActionQuery {A : Type} (encA : A ↪ List Bo
         by_cases h : id p < count p <;> simp [layerActionGate, h])
   have hg : ComputableInSpace (fun p => (parent p).val) _ encNat budget := hbounded hp
   have hc : ComputableInSpace (fun p => (candidate p).val) _ encNat budget := hbounded hcursor
-  have hl := compileAuxPDA_layer_inSpace M eStack eState hn hs' hRadius' ht' hg
-  have hk := compileAuxPDA_kind_inSpace M eStack eState hn hs' hRadius' ht' hg
-  have hw := compileAuxPDA_weightAt_inSpace M eStack eState hn hs' hRadius' ht' hg
+  have hl := compileAuxPDA_layer_inSpace M eStack eState hn hs hRadius ht hg
+  have hk := compileAuxPDA_kind_inSpace M eStack eState hn hs hRadius ht hg
+  have hw := compileAuxPDA_weightAt_inSpace M eStack eState hn hs hRadius ht hg
     (encLayerActionRequest_seed_budget hreq)
-  have he := compileAuxPDA_orChild_inSpace M eStack eState hctx hs' hRadius' ht' hg hc
+  have he := compileAuxPDA_orChild_inSpace M eStack eState hctx hs hRadius ht hg hc
   have hkind : ComputableInSpace (fun p =>
-      if (circuit p).layer (parent p) = p.1.level + 1
+      if (circuit p).layer (parent p) = (request p).level + 1
         then some (((circuit p).kind (parent p)).map Fin.val) else none)
-      (encPair encLayerActionRequest encA) (encOption (encGateKind encNat)) budget :=
+      (encPair encR encA) (encOption (encGateKind encNat)) budget :=
     (budget_ite (budget_natEq hl (budget_natSucc (encLayerActionRequest_level_budget hreq)))
       (budget_optionSome hk) (budget_const none)).of_enc_eq fun p => by
-      by_cases h : (circuit p).layer (parent p) = p.1.level + 1 <;>
+      by_cases h : (circuit p).layer (parent p) = (request p).level + 1 <;>
         simp [circuit, h]
   have hchild : ComputableInSpace (fun p =>
       if (circuit p).orChild (parent p) (candidate p) then some (candidate p).val else none)
-      (encPair encLayerActionRequest encA) (encOption encNat) budget :=
+      (encPair encR encA) (encOption encNat) budget :=
     (budget_ite he (budget_optionSome hc) (budget_const none)).of_enc_eq fun p => by
       by_cases h : (circuit p).orChild (parent p) (candidate p) <;> simp [circuit, h]
   have hmetadata := encLayerActionContext_mk_budget hp (encNextLayerState_tally_budget hstate)
     hcount hkind hw hchild
-  have haction : ComputableInSpace (fun p : LayerActionRequest × A =>
-      p.1.forCircuit (circuit p) (Nat.zero_lt_succ _))
-      (encPair encLayerActionRequest encA) encNextLayerAction budget :=
-    (budget_comp_linear nextLayerSelect_inSpace (budget_prod hmetadata hphase)).of_enc_eq
-      fun _ => rfl
-  let live (p : LayerActionRequest × A) :=
-    (encLayerActionRequest p.1).length ≤ factor * ((encA p.2).length.log2 + 1)
-  obtain ⟨d, Q, hQ, tm, B, D, W, h⟩ :=
-    exists_replayBufferedQuery_of_inSpace live factor haction hctx (fun _ hp => hp)
-  exact ⟨d, Q, hQ, tm, B, D, W, fun r a hr => @h (r, a) hr⟩
+  exact (budget_comp_linear nextLayerSelect_inSpace (budget_prod hmetadata hphase)).of_enc_eq
+    fun _ => rfl
 
 end NextLayerSelection
 
@@ -13142,6 +13127,187 @@ private theorem exists_layerSweepRetargetQuery {A : Type} (encA : A ↪ List Boo
   obtain ⟨k, Q, hQ, tm, B, D, W, hrun⟩ :=
     exists_replayRegisterQuery encA factor layerSweepRetarget_inSpace
   exact ⟨k, Q, hQ, tm, B, D, W, fun r child a h => hrun (child, r) a h⟩
+
+section LayerControllerCommand
+
+open MultiTapeTM MultiTapeTM.ComputableInSpace
+
+private structure LayerChildCommand where
+  /-- Saved state for the deterministic reply handler. -/
+  resume : LayerReplyContext
+  /-- Complete request for the previous-layer sweep. -/
+  request : LayerSweepRequest
+
+/-- The framed continuation followed by the sweep request with its selected target. -/
+private enc_structure encLayerChildCommand : LayerChildCommand where
+  resume : encLayerReplyContext, request : encLayerSweepRequest
+
+private inductive LayerControllerCommand where
+  | advance (next : NextLayerState ℕ)
+  | child (call : LayerChildCommand)
+  | done (tally : Option LayerScanTally)
+
+private abbrev encLayerControllerPayload :=
+  encSum encNextLayerState (encSum encLayerChildCommand (encOption encNativeLayerTally))
+
+/-- Tag bits precede a new state, a prepared sweep call, or a final tally. -/
+private def encLayerControllerCommand : LayerControllerCommand ↪ List Bool :=
+  (⟨(fun
+    | .advance next => .inl next
+    | .child call => .inr (.inl call)
+    | .done tally => .inr (.inr tally)),
+    fun a b h => by cases a <;> cases b <;> cases h <;> rfl⟩ :
+      LayerControllerCommand ↪ NextLayerState ℕ ⊕ (LayerChildCommand ⊕ Option LayerScanTally)).trans
+    encLayerControllerPayload
+
+private structure LayerCommandContext where
+  /-- The current previous-layer tally and retained seed. -/
+  sweep : LayerSweepRequest
+  /-- The parent cursor saved before requesting a child. -/
+  parent : ℕ
+  /-- The next-layer tally saved before requesting a child. -/
+  tally : Option LayerScanTally
+
+/-- The framed sweep word and parent cursor followed by the saved next-layer tally. -/
+private enc_structure encLayerCommandContext : LayerCommandContext where
+  sweep : encLayerSweepRequest, parent : encNat, tally : (encOption encNativeLayerTally)
+
+private def LayerCommandContext.prepare (r : LayerCommandContext) :
+    NextLayerAction ℕ → LayerControllerCommand
+  | .advance next => .advance next
+  | .query child resume => .child ⟨⟨r.parent, r.tally, resume⟩, r.sweep.retarget child⟩
+  | .done tally => .done tally
+
+/-- The retained sweep context is framed before the current action's tagged word. -/
+private abbrev encLayerCommandPreparation := encPair encLayerCommandContext encNextLayerAction
+
+private theorem layerCommandPrepare_inSpace :
+    ComputableInSpace (fun p : LayerCommandContext × NextLayerAction ℕ => p.1.prepare p.2)
+      encLayerCommandPreparation encLayerControllerCommand
+      (fun p => (encLayerCommandPreparation p).length) := by
+  let encQ := encPair encNat encNextLayerResume
+  let encT := encOption encNativeLayerTally
+  let encC := encLayerCommandContext
+  have hadvance : ComputableInSpace
+      (fun p : LayerCommandContext × NextLayerState ℕ => LayerControllerCommand.advance p.2)
+      (encPair encC encNextLayerState) encLayerControllerCommand
+      (fun p => (encPair encC encNextLayerState p).length) :=
+    (budget_sumInl (encC := encSum encLayerChildCommand encT)
+      (snd encC encNextLayerState)).of_enc_eq fun _ => rfl
+  have hchild : ComputableInSpace
+      (fun p : LayerCommandContext × (ℕ × NextLayerResume ℕ) =>
+        p.1.prepare (.query p.2.1 p.2.2))
+      (encPair encC encQ) encLayerControllerCommand (fun p => (encPair encC encQ p).length) := by
+    have h := budget_id (enc := encPair encC encQ) (.refl _)
+    have hresume := encLayerReplyContext_mk_budget (encLayerCommandContext_parent_budget h.fst')
+      (encLayerCommandContext_tally_budget h.fst') h.snd'.snd'
+    have hreq := budget_comp_linear layerSweepRetarget_inSpace
+      (budget_prod h.snd'.fst' (encLayerCommandContext_sweep_budget h.fst'))
+    exact (budget_sumInr (encB := encNextLayerState) (budget_sumInl (encC := encT)
+      (encLayerChildCommand_mk_budget hresume hreq))).of_enc_eq fun _ => rfl
+  have hdone : ComputableInSpace
+      (fun p : LayerCommandContext × Option LayerScanTally => LayerControllerCommand.done p.2)
+      (encPair encC encT) encLayerControllerCommand (fun p => (encPair encC encT p).length) :=
+    (budget_sumInr (encB := encNextLayerState) (budget_sumInr (encB := encLayerChildCommand)
+      (snd encC encT))).of_enc_eq fun _ => rfl
+  refine ((sumElimSnd hadvance (sumElimSnd hchild hdone)).of_encIn_eq
+    (fun p : LayerCommandContext × NextLayerAction ℕ => (p.1, nextLayerActionPayload p.2))
+    (fun _ => rfl)).of_enc_eq ?_
+  rintro ⟨_, action⟩
+  cases action <;> rfl
+
+/-- The previous-layer sweep context is framed before the optional next-layer state.
+An absent state means the preceding sweep failed. -/
+private abbrev encLayerControllerRegisters :=
+  encPair encLayerSweepRequest (encOption encNextLayerState)
+
+private abbrev LayerControllerRegisters := LayerSweepRequest × Option (NextLayerState ℕ)
+
+private def LayerSweepRequest.command (r : LayerSweepRequest)
+    (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild] (hN : 0 < N)
+    (state : Option (NextLayerState ℕ)) : Option LayerControllerCommand :=
+  state.map fun scan =>
+    (⟨r, scan.parent, scan.tally⟩ : LayerCommandContext).prepare
+      ((⟨scan, r.level, r.seed⟩ : LayerActionRequest).forCircuit C hN)
+
+/-- Preparing a command preserves the indexed action and frames its child request, if any,
+with the retained seed, tally, and continuation. -/
+private theorem LayerSweepRequest.command_of_indexed (r : LayerSweepRequest)
+    (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild] (hN : 0 < N)
+    (seed : Fin (Cslib.Code.JustesenFamily.codeLength N 0) → Bool) (hs : r.seed = List.ofFn seed)
+    (state : NextLayerState (Fin N)) :
+    r.command C hN (some (state.mapIndex Fin.val)) =
+      some ((⟨r, state.parent, state.tally⟩ : LayerCommandContext).prepare
+        ((C.nextLayerAction r.level (C.generatedGateWeight seed) state).mapIndex Fin.val)) := by
+  unfold LayerSweepRequest.command
+  simp only [Option.map_some, hs, LayerActionRequest.forCircuit_of_indexed]
+  rfl
+
+open AuxPDA AuxPDACompiler in
+/-- A deterministic buffered query selects and prepares a command from the retained
+sweep context and the optional scan state. A failed child response yields no command. -/
+private theorem exists_compiledLayerCommandQuery {A : Type} (encA : A ↪ List Bool)
+    {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
+    (eState : State ≃ Fin mState) (spaceFactor timeFactor timeDegree factor : ℕ) :
+    let s (a : A) := spaceFactor * ((encA a).length.log2 + 1)
+    let t (a : A) := timeFactor * ((encA a).length + 1) ^ timeDegree
+    ∃ (d : ℕ) (Q : Type) (_ : Finite Q) (tm : MultiTapeTM (d + 1) Bool Q) (B D W outputFactor : ℕ),
+      ∀ (r : LayerControllerRegisters) a,
+        (encLayerControllerRegisters r).length ≤ factor * ((encA a).length.log2 + 1) →
+        let command := @LayerSweepRequest.command _ r.1
+          (compileAuxPDA M eStack eState (encA a) (s a) (t a))
+          (fun _ _ => Classical.propDecidable _) (Nat.zero_lt_succ _) r.2
+        let answer := encOption encLayerControllerCommand command
+        ReplayBufferedQuery tm (encA a) (encLayerControllerRegisters r) answer
+          (B * ((encA a).length + 1) ^ D) (W * ((encA a).length.log2 + 1)) ∧
+        answer.length ≤ outputFactor * ((encA a).length.log2 + 1) := by
+  classical
+  intro s t
+  obtain ⟨hs, ht⟩ := compileAuxPDA_window_clock_inSpace encA spaceFactor timeFactor timeDegree
+  have hRadius : s ≼ fun a => (encA a).length.log2 + 1 :=
+    .of_le_linear spaceFactor 0 fun _ => by simp [s]
+  let encR := encLayerControllerRegisters
+  obtain ⟨hctx, hs', hRadius', ht'⟩ := replayQuery_parameters encR encA s t hs ht hRadius
+  let circuit (p : LayerControllerRegisters × A) :=
+    compileAuxPDA M eStack eState (encA p.2) (s p.2) (t p.2)
+  let budget := replayQueryBudget encR encA
+  have hreg := budget_registers hctx
+  have hc := hreg.fst'
+  have hsuspended := hreg.snd'
+  have hscan := budget_optionGetD (⟨0, none, .inspect⟩ : NextLayerState ℕ) hsuspended
+  have hreq := encLayerActionRequest_mk_budget hscan (encLayerSweepRequest_level_budget hc)
+    (encLayerSweepRequest_seed_budget hc)
+  have haction := compiledLayerAction_inSpace M eStack eState hctx hs' hRadius' ht' hreq
+  have hprepare := encLayerCommandContext_mk_budget hc (encNextLayerState_parent_budget hscan)
+    (encNextLayerState_tally_budget hscan)
+  have hcommand := budget_comp_linear layerCommandPrepare_inSpace
+    (budget_prod hprepare haction)
+  have hprogram : ComputableInSpace
+      (fun p : LayerControllerRegisters × A =>
+        p.1.1.command (circuit p) (Nat.zero_lt_succ _) p.1.2)
+      (encPair encR encA) (encOption encLayerControllerCommand) budget :=
+    (budget_ite (budget_optionIsSome hsuspended) (budget_optionSome hcommand)
+      (budget_const none)).of_enc_eq fun p => by
+      obtain ⟨⟨_, _ | _⟩, _⟩ := p <;> rfl
+  let live (p : LayerControllerRegisters × A) :=
+    (encR p.1).length ≤ factor * ((encA p.2).length.log2 + 1)
+  obtain ⟨d, Q, hQ, tm, B, D, W, h⟩ :=
+    exists_replayBufferedQuery_of_inSpace live factor hprogram hctx (fun _ hp => hp)
+  obtain ⟨c, hlength⟩ := hprogram.length_le
+  refine ⟨d, Q, hQ, tm, B, D, W, c * (factor + 2), fun r a hr => ⟨@h (r, a) hr, ?_⟩⟩
+  let L := (encA a).length.log2 + 1
+  have hL : 1 ≤ L := Nat.succ_pos _
+  change (encR r).length ≤ factor * L at hr
+  have hwidth : (encR r).length + L + 1 ≤ (factor + 2) * L := by
+    rw [Nat.add_mul, Nat.two_mul]
+    omega
+  refine (hlength (r, a)).trans ?_
+  change c * ((encR r).length + L + 1) ≤ c * (factor + 2) * L
+  rw [Nat.mul_assoc]
+  exact Nat.mul_le_mul_left c hwidth
+
+end LayerControllerCommand
 
 /-- Writable words of the layer call. One mark word initializes both replay frames. -/
 private inductive LayerSweepEntryWord where

@@ -360,6 +360,22 @@ example :
   rw [← applyLayerReply_of_indexed state resume (some 3)]
   exact @h (ctx, some (some 3)) [true] hwidth
 
+-- One stored state prepares the child request and the continuation for its reply.
+open Cslib.Code.JustesenFamily in
+example (seed : Fin (codeLength 9 0) → Bool) :
+    let sweep : LayerSweepRequest := ⟨9, 2, 0, List.ofFn seed, 17, 253⟩
+    let tally : Option LayerScanTally := some ⟨2, 10, none⟩
+    let state : NextLayerState (Fin 9) := ⟨7, tally, .andRight 6 4⟩
+    let call : LayerChildCommand := ⟨⟨7, tally, .record 4⟩, ⟨9, 2, 6, List.ofFn seed, 17, 253⟩⟩
+    sweep.command exCircuit (by decide) (some (state.mapIndex Fin.val)) = some (.child call) ∧
+      applyLayerReply (call.resume, some (some 3)) = some ⟨8, some ⟨3, 17, none⟩, .inspect⟩ ∧
+      sweep.command exCircuit (by decide) none = none ∧
+      sweep.command exCircuit (by decide) (some ⟨9, none, .inspect⟩) = some (.done none) := by
+  intro sweep tally state call
+  refine ⟨?_, rfl, rfl, rfl⟩
+  rw [sweep.command_of_indexed exCircuit (by decide) seed rfl state]
+  rfl
+
 -- Selecting a longer child ID retains the seed and the nonzero count and weight sum.
 open Turing Turing.MultiTapeTM in
 example :
