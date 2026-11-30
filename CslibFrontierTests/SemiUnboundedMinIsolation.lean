@@ -1271,4 +1271,45 @@ example :
     hsingle (tree.existsUnique_online_min (fun _ => 0) hmin huniqueTree)
   simpa only [tree, ProofTree.weight, forall_const, and_true] using h
 
+-- A completed command leaves its tally in place and clears the state to stop the loop.
+open Turing Turing.MultiTapeTM in
+example :
+    let layout : LayerControllerResetTapes 5 :=
+      ⟨Fin.castLEEmb (by decide), [3], by decide, by decide⟩
+    let ws : Fin 5 → List Bool := ![[true, false], [], [], [false], [true, true]]
+    let start : Turing.AuxPDA.Cfg 5 Bool Bool Unit [] :=
+      ⟨{ wordsCfgAt [] 0 none ws [] with workTapePos := ![0, 0, 0, 1, 0] }, [true]⟩
+    let machine := Turing.CountingAuxPDA.ofMultiTapeCTM (StackSym := Bool)
+      (Turing.MultiTapeCTM.ofDeterministic (resetLayerController layout))
+    ∃ trace out, machine.runBranch (Turing.CountingAuxPDA.Sequential.start machine start)
+        trace = some out ∧ out.Halted ∧
+      out.tapes.workTapes 0 = tapeOfList [] ∧ out.tapes.workTapes 3 = tapeOfList [] ∧
+      out.tapes.workTapePos 3 = 0 ∧ out.tapes.workTapes 4 = tapeOfList [true, true] ∧
+      out.stack = [true] := by
+  intro layout ws start machine
+  let offsets : Fin 5 → ℕ := ![0, 0, 0, 1, 0]
+  have hReady : LayerControllerResetReady layout (start.tapes.withState none)
+      [true, false] [] ws offsets := by
+    refine ⟨?_, ?_, ?_, ?_, ?_⟩
+    · intro i
+      fin_cases i <;> rfl
+    · intro i
+      fin_cases i <;> rfl
+    · intro i hi
+      have he : i = 3 := List.mem_singleton.mp hi
+      subst i
+      rfl
+    · intro i hi
+      have he : i = 3 := List.mem_singleton.mp hi
+      subst i
+      rfl
+    · intro i hi
+      have he : i = 3 := List.mem_singleton.mp hi
+      subst i
+      exact Nat.le_refl 1
+  obtain ⟨_, ⟨trace, hTrace, _⟩, _⟩ :=
+    resetLayerController_fromCfg layout start [true, false] [] ws offsets hReady
+  refine ⟨trace, _, hTrace, rfl, rfl, ?_, rfl, rfl, rfl⟩
+  exact tapeOfList_nil.symm
+
 end CslibFrontierTests.SemiUnboundedMinIsolation
