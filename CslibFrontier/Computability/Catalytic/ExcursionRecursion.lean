@@ -38,8 +38,8 @@ cursor and memory, once, and a constant number of bits per level. It is an insta
 
 ## Main results
 
-* `Cslib.Catalytic.ExcursionRecursion.Program.Computes.inSpace`: the value of a node, with the
-  restored cursor and memory, within the space of one cursor, one memory and a constant per level.
+* `Cslib.Catalytic.ExcursionRecursion.Program.Computes.inSpace`: the value of a node, within the
+  space of one cursor, one memory and a constant per level.
 
 ## References
 
@@ -377,8 +377,9 @@ end Correct
 /-- **Nested excursion procedures in the space of one constant frame per level.** Let the parts
 of a program be computable within the space of their registers plus `S`, and let `G a` bound the
 lengths of the cursors, memories and values on the input `a`. Then the value of a node of height
-`h` is computable, from any valid initial memory and with the cursor and the memory restored,
-within space `O(S + G + h + log n)` on inputs of length `n`. -/
+`h` is computable within space `O(S + G + h + log n)` on inputs of length `n`. In the proof all
+levels work on one cursor and one memory, which every level restores by `Program.Computes.leave`
+and `Program.Computes.run`. -/
 theorem Program.Computes.inSpace {value : α → κ → β} {height : α → κ → ℕ}
     {ValidK : α → κ → Prop} {ValidC : α → χ → Prop}
     (h : R.Computes value height ValidK ValidC) (hR : R.InSpace encA encK encC encB S)
@@ -388,12 +389,10 @@ theorem Program.Computes.inSpace {value : α → κ → β} {height : α → κ 
     (hlenK : ∀ a k, ValidK a k → (encK k).length ≤ G a)
     (hlenC : ∀ a c, ValidC a c → (encC c).length ≤ G a)
     (hlenB : ∀ a k, ValidK a k → (encB (value a k)).length ≤ G a) :
-    ComputableInSpace (fun a => (value a (k₀ a), k₀ a, c₀ a)) encA
-      (encPair encB (encPair encK encC)) fun a =>
-        S a + G a + height a (k₀ a) + Nat.log2 (encA a).length := by
+    ComputableInSpace (fun a => value a (k₀ a)) encA encB fun a =>
+      S a + G a + height a (k₀ a) + Nat.log2 (encA a).length := by
   rcases isEmpty_or_nonempty α with hα | ⟨⟨a₀⟩⟩
-  · exact (hk₀.of_enc_eq (encC := encPair encB (encPair encK encC))
-      fun a => isEmptyElim a).mono_le fun a => isEmptyElim a
+  · exact (hk₀.of_enc_eq fun a => isEmptyElim a).mono_le fun a => isEmptyElim a
   let v₀ : β := value a₀ (k₀ a₀)
   let K := Nat.card (Frame L m)
   let W (a : α) : ℕ := 4 * K + 7 * G a + 12 + S a + Nat.log2 (encA a).length
@@ -447,7 +446,7 @@ theorem Program.Computes.inSpace {value : α → κ → β} {height : α → κ 
       dsimp only [W, K] at this ⊢
       omega)
     (fun a => by simp [Program.level])
-  refine (hrec.of_enc_eq fun a => by simp [Program.val]).weaken ⟨5 * K + 30, fun a => ?_⟩
+  refine (hrec.fst'.of_enc_eq fun a => by simp [Program.val]).weaken ⟨5 * K + 30, fun a => ?_⟩
   dsimp only [W]
   nlinarith [Nat.zero_le (K * S a), Nat.zero_le (K * G a), Nat.zero_le (K * height a (k₀ a)),
     Nat.zero_le (K * Nat.log2 (encA a).length)]

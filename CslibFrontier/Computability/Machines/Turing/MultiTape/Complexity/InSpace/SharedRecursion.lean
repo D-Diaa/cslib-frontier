@@ -26,7 +26,8 @@ returned value, and with the new state:
 `Turing.MultiTapeTM.ComputableInSpace.recWithState` runs such a body on a stack of frames. A
 waiting frame does not hold the state, so the space is that of the frames saved along one chain
 of calls plus that of the state, once: a potential `need` charges a saved frame and a constant at
-each call, and the state through the budget of the body. It is derived from
+each call, and covers the budget of the body and the length of the frame in control with the
+state. It is derived from
 `Turing.MultiTapeTM.ComputableInSpace.recWith` by passing the state with the callee and with the
 returned value.
 
@@ -109,58 +110,32 @@ def lift (d : σ) (body : ((φ × Option β) × σ) × α → ((φ × φ) ⊕ β
     ((Option σ × φ) × (Option σ × φ)) ⊕ (β × σ) :=
   encode (body (decode d p.1, p.2))
 
-private theorem log2_frame_le (u v : ℕ) :
-    Nat.log2 (2 * u + 1 + v) ≤ 2 + Nat.log2 u + Nat.log2 v := by
-  refine Nat.le_of_lt_succ ((Nat.log2_lt (by omega)).2 ?_)
-  have hu := Nat.lt_log2_self (n := u)
-  have hv := Nat.lt_log2_self (n := v)
-  have h₁ : 2 ^ (Nat.log2 u + 1) ≤ 2 ^ (Nat.log2 u + Nat.log2 v + 1) :=
-    Nat.pow_le_pow_right (by norm_num) (by omega)
-  have h₂ : 2 ^ (Nat.log2 v + 1) ≤ 2 ^ (Nat.log2 u + Nat.log2 v + 1) :=
-    Nat.pow_le_pow_right (by norm_num) (by omega)
-  rw [show (2 + Nat.log2 u + Nat.log2 v).succ = Nat.log2 u + Nat.log2 v + 1 + 2 by omega, pow_add]
-  omega
-
 theorem lift_inSpace {encA : α ↪ List Bool} (d : σ) (b : β)
     {body : ((φ × Option β) × σ) × α → ((φ × φ) ⊕ β) × σ} {T : ((φ × Option β) × σ) × α → ℕ}
     (hbody : ComputableInSpace body (encPair (encControl encF encB encS) encA)
       (encPair (encSum (encPair encF encF) encB) encS) T) :
     ComputableInSpace (lift d body) (encPair (encConfig encF encB encS) encA)
       (encSum (encPair (encFrame encF encS) (encFrame encF encS)) (encPair encB encS))
-      fun p => T (decode d p.1, p.2) + (Nat.log2 (encConfig encF encB encS p.1).length +
-        Nat.log2 (encA p.2).length) :=
+      fun p => T (decode d p.1, p.2) + (2 * (encConfig encF encB encS p.1).length +
+        Nat.log2 (encA p.2).length + 2) :=
   (budget_comp_linear (encode_inSpace encF encB encS)
     (hbody.comp_logSpace (f := fun p : ((Option σ × φ) × Option (β × σ)) × α =>
         (decode d p.1, p.2))
       (.pair ((decode_inLogSpace encF encB encS d b).comp' (.fst _ encA)) (.snd _ encA)))).weaken
     ⟨4, fun p => by
-      have h : Nat.log2 (encPair (encConfig encF encB encS) encA p).length ≤
-          2 + Nat.log2 (encConfig encF encB encS p.1).length + Nat.log2 (encA p.2).length := by
-        rw [length_encPair]
-        exact log2_frame_le _ _
+      have h := log2_length_encPair_le (encConfig encF encB encS) encA p
       dsimp only
       omega⟩
 
 /-- The configurations that occur: a resumed frame holds no state. -/
 def Waits (x : (Option σ × φ) × Option (β × σ)) : Prop := x.2 = none ∨ x.1.1 = none
 
-theorem log2_length_encConfig_le {d : σ} {x : (Option σ × φ) × Option (β × σ)} (hx : Waits x) :
-    Nat.log2 (encConfig encF encB encS x).length ≤
-      (encControl encF encB encS (decode d x)).length + 16 := by
+theorem length_encConfig_le {d : σ} {x : (Option σ × φ) × Option (β × σ)} (hx : Waits x) :
+    (encConfig encF encB encS x).length ≤
+      8 * ((encControl encF encB encS (decode d x)).length + 1) := by
   rcases x with ⟨⟨o, f⟩, r⟩
-  have h₁ : (encConfig encF encB encS ((o, f), r)).length ≤
-      8 * ((encControl encF encB encS (decode d ((o, f), r))).length + 1) := by
-    rcases o with _ | s <;> rcases r with _ | ⟨v, t⟩ <;> simp [Waits] at hx <;>
-      simp [decode] <;> omega
-  have h₂ : ∀ m : ℕ, Nat.log2 (8 * (m + 1)) ≤ m + 3 := fun m => by
-    rw [show 8 * (m + 1) = 2 * (2 * (2 * (m + 1))) by ring, Nat.log2_two_mul (by omega),
-      Nat.log2_two_mul (by omega), Nat.log2_two_mul (by omega)]
-    have : Nat.log2 (m + 1) < m + 1 := (Nat.log2_lt (by omega)).2 (Nat.lt_two_pow_self)
-    omega
-  have h₃ := Nat.log_mono_right (b := 2) h₁
-  rw [← Nat.log2_eq_log_two, ← Nat.log2_eq_log_two] at h₃
-  have h₄ := h₂ (encControl encF encB encS (decode d ((o, f), r))).length
-  omega
+  rcases o with _ | s <;> rcases r with _ | ⟨v, t⟩ <;> simp [Waits] at hx <;>
+    simp [decode] <;> omega
 
 end Turing.MultiTapeTM.SharedRecursion
 
@@ -231,12 +206,12 @@ theorem recWithState {body : ((φ × Option β) × σ) × α → ((φ × φ) ⊕
     · simp only [lift, hb, encode, Sum.elim_inl, Sum.inl.injEq, Prod.mk.injEq] at h
       exact ⟨saved, child, s, rfl, h.1.symm, h.2.symm⟩
     · simp [lift, hb, encode] at h
-  refine (recWith (B := fun a => 3 * B a + 16 + Nat.log2 (encA a).length)
+  refine (recWith (B := fun a => 17 * B a + 18 + Nat.log2 (encA a).length)
     (fun a x => val a (decode d x)) (fun a x => rank a (decode d x))
-    (fun a x => 3 * need a (decode d x) + 16 + Nat.log2 (encA a).length)
+    (fun a x => 17 * need a (decode d x) + 18 + Nat.log2 (encA a).length)
     (fun a x => Reach a (decode d x) ∧ Waits x) hinit'
     (lift_inSpace encF encB encS d b hbody)
-    (fun a => ⟨hstart a, .inl rfl⟩) ?_ ?_ ?_ ?_ ?_).weaken ⟨20, fun a => ?_⟩
+    (fun a => ⟨hstart a, .inl rfl⟩) ?_ ?_ ?_ ?_ ?_).weaken ⟨40, fun a => ?_⟩
   · rintro a x y z ⟨hR, hw⟩ h
     obtain ⟨saved, child, s, hb, rfl, rfl⟩ := hcall' a x y z h
     obtain ⟨h₁, h₂, h₃, h₄, h₅⟩ := hcall a _ _ _ _ hR hb
@@ -246,10 +221,10 @@ theorem recWithState {body : ((φ × Option β) × σ) × α → ((φ × φ) ⊕
     obtain ⟨h₁, h₂⟩ := hspace a _ _ _ _ hR hb
     refine ⟨?_, ?_⟩
     · simp only [length_encPair, encOption_none, List.length_nil]
-      change _ + _ + (3 * need a ((child, none), s) + 16 + _) ≤ _
+      change _ + _ + (17 * need a ((child, none), s) + 18 + _) ≤ _
       omega
-    · change 3 * need a ((saved, some (val a ((child, none), s)).1),
-        (val a ((child, none), s)).2) + 16 + _ ≤ _
+    · change 17 * need a ((saved, some (val a ((child, none), s)).1),
+        (val a ((child, none), s)).2) + 18 + _ ≤ _
       omega
   · rintro a x ⟨v, s⟩ ⟨hR, hw⟩ h
     rcases hb : body (decode d x, a) with ⟨⟨saved, child⟩ | w, t⟩
@@ -260,13 +235,13 @@ theorem recWithState {body : ((φ × Option β) × σ) × α → ((φ × φ) ⊕
   · rintro a x ⟨hR, hw⟩
     have h₁ := hneed a _ hR
     have h₂ := hlength a _ hR
-    have h₃ := log2_length_encConfig_le encF encB encS (d := d) hw
+    have h₃ := length_encConfig_le encF encB encS (d := d) hw
     dsimp only [encControl] at h₃
     dsimp only
     omega
   · intro a
     have := hB a
-    change 3 * need a (((init a).1, none), (init a).2) + 16 + _ ≤ _
+    change 17 * need a (((init a).1, none), (init a).2) + 18 + _ ≤ _
     omega
   · dsimp only
     omega

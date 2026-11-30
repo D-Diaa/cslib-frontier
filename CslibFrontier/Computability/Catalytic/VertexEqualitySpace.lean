@@ -22,11 +22,10 @@ import CslibFrontier.Tactic.Space
 A value is computed by a tree of equality tests: the value of an inner node depends on its cursor
 and on whether the values of its two endpoints are equal. With the test
 `Cslib.Catalytic.nativeVertexProc` at every inner node, a suspended test stores a phase and a bit.
-On identifiers of `n` bits and height `h`, the space is that of one catalytic memory and one
-cursor, plus `O(h)` (`Cslib.Catalytic.nestedVertexEq_inSpace`). For `n = O(B)` the memory has
-`O(B)` bits (`Cslib.Catalytic.vertexCatBits_le`), so that for `B`, `n`, `h` and the cursor of
-length `O(log N)` on inputs of length `N` the space is `O(log N)`. Storing the values would cost
-`O(n)` per level instead.
+On values
+of `n` bits and height `h`, the space is that of one cursor plus `O(n + h)`
+(`Cslib.Catalytic.nestedVertexEq_inSpace`), where a recursion that stores the values takes
+`O(n h)`.
 
 ## Main results
 
@@ -313,10 +312,19 @@ private theorem length_encVertexMemory_le {B n : ℕ} (T : VertexCatState B n) :
   simp only [VertexMemory.ofState, length_encNat_eq_size] at h₅ ⊢
   nlinarith
 
-private theorem vertexCatBits_eq (B n : ℕ) : ∃ t, vertexCatBits B n =
-    outerDigits B n * outerAccBits B n + outerAccBits B n +
-      (innerDigits B n * innerAccBits B n + innerAccBits B n) + t ∧ t = 2 ^ innerAccBits B n :=
-  ⟨_, by simp only [vertexCatBits, Nat.succ_mul], rfl⟩
+private theorem le_vertexCatBits (B n : ℕ) :
+    outerAccBits B n ≤ vertexCatBits B n ∧ innerAccBits B n ≤ vertexCatBits B n ∧
+      outerDigits B n ≤ vertexCatBits B n ∧ innerDigits B n ≤ vertexCatBits B n ∧
+      2 ^ innerAccBits B n ≤ vertexCatBits B n ∧
+      outerDigits B n * outerAccBits B n + innerDigits B n * innerAccBits B n ≤
+        vertexCatBits B n := by
+  have h₁ := Nat.le_mul_of_pos_right (outerDigits B n)
+    (show 0 < outerAccBits B n by simp [outerAccBits])
+  have h₂ := Nat.le_mul_of_pos_right (innerDigits B n)
+    (show 0 < innerAccBits B n by simp [innerAccBits])
+  simp only [vertexCatBits, Nat.succ_mul]
+  generalize 2 ^ innerAccBits B n = t
+  omega
 
 private theorem size_vertexWidths_le (B n : ℕ) :
     (vertexWidths B n).len₁ * ((encNat (vertexWidths B n).top₁).length + 1) +
@@ -328,8 +336,8 @@ private theorem size_vertexWidths_le (B n : ℕ) :
     Nat.size_le.2 (Nat.sub_lt Nat.one_le_two_pow one_pos)
   have h₂ : (2 ^ innerAccBits B n - 1).size ≤ innerAccBits B n :=
     Nat.size_le.2 (Nat.sub_lt Nat.one_le_two_pow one_pos)
-  obtain ⟨t, ht, -⟩ := vertexCatBits_eq B n
-  simp only [vertexWidths, length_encNat_eq_size, ht]
+  have h₀ := (le_vertexCatBits B n).2.2.2.2.2
+  simp only [vertexWidths, length_encNat_eq_size]
   have h₃ := Nat.mul_le_mul_left (outerDigits B n)
     (show (2 ^ outerAccBits B n - 1).size + 1 ≤ 2 * outerAccBits B n by omega)
   have h₄ := Nat.mul_le_mul_left (innerDigits B n)
@@ -381,12 +389,8 @@ private theorem vertexWidths_inSpace (hB : ComputableInSpace B encA encNat S)
       (hle : ∀ a, f a ≤ vertexCatBits (B a) (n a)) :
       ComputableInSpace (fun a => 2 ^ f a - 1) encA encNat S :=
     budget_natPred (budget_twoPow hf (BigOLe.trans (.of_le hle) hS))
-  have hle₁ (a : α) : outerAccBits (B a) (n a) ≤ vertexCatBits (B a) (n a) := by
-    obtain ⟨t, ht, -⟩ := vertexCatBits_eq (B a) (n a)
-    omega
-  have hle₂ (a : α) : innerAccBits (B a) (n a) ≤ vertexCatBits (B a) (n a) := by
-    obtain ⟨t, ht, -⟩ := vertexCatBits_eq (B a) (n a)
-    omega
+  have hle₁ (a : α) := (le_vertexCatBits (B a) (n a)).1
+  have hle₂ (a : α) := (le_vertexCatBits (B a) (n a)).2.1
   exact encVertexWidths_mk_budget (htop hk₁ hle₁)
     (htop hq₁ fun a => le_trans (by simp only [outerAccBits]; omega) (hle₁ a)) hd₁
     (htop hk₂ hle₂) (htop hq₂ fun a => le_trans (by simp only [innerAccBits]; omega) (hle₂ a)) hd₂
@@ -401,6 +405,7 @@ private theorem zeroMemory_inSpace (hB : ComputableInSpace B encA encNat S)
   have hrep {f : α → ℕ} (hf : ComputableInSpace f encA encNat S)
       (hle : ∀ a, f a ≤ vertexCatBits (B a) (n a)) :
       ComputableInSpace (fun a => List.replicate (f a) 0) encA (encList encNat) S := by
+    -- `ComputableInSpace.replicate` would charge the product of the count and its binary length
     have hiter (k : ℕ) : (fun l : List ℕ => 0 :: l)^[k] [] = List.replicate k 0 := by
       induction k with
       | zero => rfl
@@ -415,22 +420,12 @@ private theorem zeroMemory_inSpace (hB : ComputableInSpace B encA encNat S)
   have htable := hrep (f := fun a => 2 ^ innerAccBits (B a) (n a))
     ((budget_natSucc (encVertexWidths_top₂_budget hw)).of_enc_eq fun a => by
       simp [vertexWidths, Nat.sub_add_cancel Nat.one_le_two_pow])
-    fun a => by
-      obtain ⟨t, ht, h⟩ := vertexCatBits_eq (B a) (n a)
-      omega
-  refine (encVertexMemory_mk_budget (hrep (encVertexWidths_len₁_budget hw) fun a => ?_) hz
-    (hrep (encVertexWidths_len₂_budget hw) fun a => ?_) hz htable).of_enc_eq fun a => ?_
-  · have := Nat.le_mul_of_pos_right (outerDigits (B a) (n a))
-      (show 0 < outerAccBits (B a) (n a) by simp [outerAccBits])
-    obtain ⟨t, ht, -⟩ := vertexCatBits_eq (B a) (n a)
-    simp only [vertexWidths, ht]
-    omega
-  · have := Nat.le_mul_of_pos_right (innerDigits (B a) (n a))
-      (show 0 < innerAccBits (B a) (n a) by simp [innerAccBits])
-    obtain ⟨t, ht, -⟩ := vertexCatBits_eq (B a) (n a)
-    simp only [vertexWidths, ht]
-    omega
-  · simp [VertexMemory.ofState, vertexWidths, residues, ← List.ofFn_const]
+    fun a => (le_vertexCatBits (B a) (n a)).2.2.2.2.1
+  exact (encVertexMemory_mk_budget
+    (hrep (encVertexWidths_len₁_budget hw) fun a => (le_vertexCatBits (B a) (n a)).2.2.1) hz
+    (hrep (encVertexWidths_len₂_budget hw) fun a => (le_vertexCatBits (B a) (n a)).2.2.2.1) hz
+    htable).of_enc_eq fun a => by
+      simp [VertexMemory.ofState, vertexWidths, residues, ← List.ofFn_const]
 
 end Input
 
@@ -438,14 +433,14 @@ end Input
 
 section Program
 
-variable {α κ : Type} {encA : α ↪ List Bool} {encK : κ ↪ List Bool} {S B n : α → ℕ}
+variable {α κ : Type} {encA : α ↪ List Bool} {encK : κ ↪ List Bool} {S n : α → ℕ}
   {leaf : κ × α → Option ℕ} {enter leave : (Bool × κ) × α → κ} {branch : (Bool × κ) × α → ℕ}
 
 /-- The nested vertex tests as a program. -/
-private def vertexProgram (B n : α → ℕ) (leaf : κ × α → Option ℕ) (enter leave : (Bool × κ) × α → κ)
-    (branch : (Bool × κ) × α → ℕ) :
+private def vertexProgram (n : α → ℕ) (leaf : κ × α → Option ℕ)
+    (enter leave : (Bool × κ) × α → κ) (branch : (Bool × κ) × α → ℕ) :
     ExcursionRecursion.Program α κ VertexMemory (ZMod 2) ℕ 63 where
-  proc a := nativeVertexProc (vertexWidths (B a) (n a))
+  proc a := nativeVertexProc (vertexWidths (n a) (n a))
   side p := decide (p.val % 2 = 1)
   leaf := leaf
   enter := enter
@@ -457,14 +452,13 @@ private def vertexProgram (B n : α → ℕ) (leaf : κ × α → Option ℕ) (e
 `value` be given at the leaves and, at an inner node, by a function `branch` of the cursor and of
 whether the values of the two endpoints are equal. Let the cursor move to an endpoint and back by
 `enter` and `leave`, let the values be below `2 ^ n`, and let these functions be computable within
-the space of their registers plus `S`, where `S` bounds the cursors, the number `n` of bits and the
-catalytic memory `vertexCatBits B n`. Then the value of a node of height `h` is computable within
-space `O(S + h + log N)` on inputs of length `N`. The values of the endpoints are not stored over
-a call. -/
+the space of their registers plus `S`, where `S` bounds the lengths of the cursors and the number
+`n` of bits. Then the value of a node of height `h` is computable within space `O(S + h + log N)`
+on inputs of length `N`. In the proof a suspended level keeps a phase and a bit, and the values of
+the endpoints are recomputed at every visit. -/
 theorem nestedVertexEq_inSpace {value : α → κ → ℕ} {height : α → κ → ℕ}
     {Valid : α → κ → Prop} {k₀ : α → κ}
-    (hB : ComputableInSpace B encA encNat S) (hn : ComputableInSpace n encA encNat S)
-    (hS : (fun a => vertexCatBits (B a) (n a)) ≼ S) (hnS : n ≼ S)
+    (hn : ComputableInSpace n encA encNat S) (hnS : ∀ a, n a ≤ S a)
     (hk₀ : ComputableInSpace k₀ encA encK S)
     (hleaf : ComputableInSpace leaf (encPair encK encA) (encOption encNat)
       fun q => (encK q.1).length + S q.2)
@@ -484,12 +478,13 @@ theorem nestedVertexEq_inSpace {value : α → κ → ℕ} {height : α → κ �
       fun a => S a + height a (k₀ a) + Nat.log2 (encA a).length := by
   let S' (a : α) : ℕ := S a + Nat.log2 (encA a).length
   have hSS (a : α) : S a ≤ S' a := Nat.le_add_right _ _
-  have hw := (vertexWidths_inSpace hB hn hS).mono_le hSS
+  have hS : (fun a => vertexCatBits (n a) (n a)) ≼ S :=
+    BigOLe.trans ⟨vertexCatLinearConst 1, fun a => vertexCatBits_le (by omega)⟩ (.of_le hnS)
+  have hw := (vertexWidths_inSpace hn hn hS).mono_le hSS
   obtain ⟨c, hc⟩ := hS
-  obtain ⟨c', hc'⟩ := hnS
-  let R := vertexProgram B n leaf enter leave branch
+  let R := vertexProgram n leaf enter leave branch
   have hcomp : R.Computes value height Valid
-      (fun a s => ∃ T : VertexCatState (B a) (n a), s = .ofState T) := {
+      (fun a s => ∃ T : VertexCatState (n a) (n a), s = .ofState T) := {
     side := fun a => rfl
     leaf := fun {a k v} hk hl => by
       have := (hvalue a k hk).2
@@ -500,11 +495,11 @@ theorem nestedVertexEq_inSpace {value : α → κ → ℕ} {height : α → κ �
     leave := fun b hk hl => (hvalid _ _ b hk hl).2.2
     step := fun {a k s} p l hk hs => by
       obtain ⟨T, rfl⟩ := hs
-      exact ⟨_, congrArg Prod.fst (nativeVertexProc_step (B a) (n a) p (value a k) (T, l))⟩
+      exact ⟨_, congrArg Prod.fst (nativeVertexProc_step (n a) (n a) p (value a k) (T, l))⟩
     run := fun {a k s} hk hl hs => by
       obtain ⟨T, rfl⟩ := hs
       change leaf (k, a) = none at hl
-      refine ⟨_, run_nativeVertexProc (B a) (n a) (hvalue a _ (hvalid a k false hk hl).1).1
+      refine ⟨_, run_nativeVertexProc (n a) (n a) (hvalue a _ (hvalid a k false hk hl).1).1
         (hvalue a _ (hvalid a k true hk hl).1).1 T 0, ?_⟩
       rw [(hvalue a k hk).2, hl, Option.getD_none, zero_add]
       change branch ((decide ((if _ then (1 : ZMod 2) else 0) = 1), k), a) = _
@@ -528,13 +523,13 @@ theorem nestedVertexEq_inSpace {value : α → κ → ℕ} {height : α → κ �
       have hreg := budget_registers hctx
       have hw' := budget_ofInput hw hctx hS'
       suffices hsize : (fun q : ((Fin 64 × ℕ) × VertexMemory × ZMod 2) × α =>
-          (vertexWidths (B q.2) (n q.2)).size) ≼ Bs from
+          (vertexWidths (n q.2) (n q.2)).size) ≼ Bs from
         budget_step hreg.fst'.fst' hreg.fst'.snd' hw' hreg.snd'.fst' hreg.snd'.snd' hsize
       obtain ⟨c₁, h₁⟩ := hw'.length_le
       refine ⟨c₁ + 2 * c, fun q => ?_⟩
       have h₂ := h₁ q
       have h₃ := hc q.2
-      have h₄ := size_vertexWidths_le (B q.2) (n q.2)
+      have h₄ := size_vertexWidths_le (n q.2) (n q.2)
       have h₅ : c * (S q.2 + 1) ≤ c * (Bs q + 1) :=
         Nat.mul_le_mul_left c (by dsimp only [Bs, S']; omega)
       dsimp only [VertexWidths.size] at h₂ h₃ ⊢
@@ -552,9 +547,9 @@ theorem nestedVertexEq_inSpace {value : α → κ → ℕ} {height : α → κ �
       have hout := budget_let harg hbranch hctx hS₁
       exact hout }
   have hfinal := hcomp.inSpace R hspace (hk₀.mono_le hSS)
-    (zeroMemory_inSpace (hB.mono_le hSS) (hn.mono_le hSS)
+    (zeroMemory_inSpace (hn.mono_le hSS) (hn.mono_le hSS)
       ⟨c, fun a => (hc a).trans (Nat.mul_le_mul_left c (Nat.succ_le_succ (hSS a)))⟩)
-    (G := fun a => (12 * c + c' + 21) * (S a + 1)) hstart (fun a => ⟨0, rfl⟩)
+    (G := fun a => (12 * c + 21) * (S a + 1)) hstart (fun a => ⟨0, rfl⟩)
     (fun a k hk => (hlen a k hk).trans (by nlinarith))
     (fun a s hs => by
       obtain ⟨T, rfl⟩ := hs
@@ -564,13 +559,12 @@ theorem nestedVertexEq_inSpace {value : α → κ → ℕ} {height : α → κ �
       nlinarith)
     (fun a k hk => by
       have h₁ := Nat.size_le.2 (hvalue a k hk).1
-      have h₂ := hc' a
+      have h₂ := hnS a
       rw [← length_encNat_eq_size] at h₁
       nlinarith)
-  refine hfinal.fst'.weaken ⟨12 * c + c' + 24, fun a => ?_⟩
+  refine hfinal.weaken ⟨12 * c + 24, fun a => ?_⟩
   dsimp only [S']
-  nlinarith [Nat.zero_le (c * height a (k₀ a)), Nat.zero_le (c' * height a (k₀ a)),
-    Nat.zero_le (c * Nat.log2 (encA a).length), Nat.zero_le (c' * Nat.log2 (encA a).length)]
+  nlinarith [Nat.zero_le (c * height a (k₀ a)), Nat.zero_le (c * Nat.log2 (encA a).length)]
 
 end Program
 
