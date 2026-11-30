@@ -521,10 +521,7 @@ theorem frameWorkWord_prefixQuery_runBranch {Q : Type}
     dsimp only [init]
     rw [initCfg_eq_wordsCfg, InputPrefix.config_wordsCfg _ (frame_ne_nil word)]
     simp only [tapeOfList_nil, Option.map_some]
-  have hview : viewCfg e laden = before := by
-    refine Cfg.ext rfl rfl (funext fun i => ?_) (funext fun i => ?_) rfl
-    · exact embed_workTapes_embed e before tapes heads i
-    · exact embed_workTapePos_embed e before tapes heads i
+  have hview : viewCfg e laden = before := viewCfg_embed e before tapes heads
   have hf : RunsBetween frameTM laden ready (6 * word.length + 15)
       (6 * word.length + 20 + (m - 3)) := by
     have h : RunsBetween frameWorkWord before after (6 * word.length + 15)
@@ -779,10 +776,7 @@ theorem packedPrefixQuery_runBranch {Q : Type} (tm : MultiTapeTM k Bool Q)
     dsimp only at h
     rw [hp] at h
     exact h
-  have hview : viewCfg e entry = startData := by
-    refine Cfg.ext rfl rfl (funext fun i => ?_) (funext fun i => ?_) rfl
-    · exact embed_workTapes_embed e startData tapes heads i
-    · exact embed_workTapePos_embed e startData tapes heads i
+  have hview : viewCfg e entry = startData := viewCfg_embed e startData tapes heads
   rw [← hview] at hpack
   have hembed : embed e packedData entry.workTapes entry.workTapePos = packed := by
     refine Cfg.ext rfl rfl ?_ ?_ rfl <;> funext i <;>
