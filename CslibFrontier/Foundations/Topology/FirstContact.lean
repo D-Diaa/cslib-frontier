@@ -64,35 +64,35 @@ theorem JoinedIn.exists_joinedIn_closedBall_sphere {X : Type*} [PseudoMetricSpac
   rcases hx.eq_or_lt with he | hx
   · exact ⟨x, Metric.mem_sphere.mpr he,
       JoinedIn.refl ⟨h.source_mem, Metric.mem_closedBall.mpr he.le⟩⟩
-  let p := h.symm.somePath
-  have hf : Continuous (fun t : ℝ => -dist (p.extend t) c) :=
-    (p.continuous_extend.dist continuous_const).neg
-  have hstart : -dist (p.extend 0) c ≤ -r := by
-    rw [Path.extend_zero]
-    exact neg_le_neg hy.le
-  have hend : -r < -dist (p.extend 1) c := by
-    rw [Path.extend_one]
-    exact neg_lt_neg hx
-  obtain ⟨t, ht, he, hafter⟩ := hf.exists_last_level_before zero_le_one hstart hend
-  let s : unitInterval := ⟨t, ht.1, ht.2.le⟩
+  let p := h.somePath
+  let distance (t : ℝ) := dist (p.extend t) c
+  have hf : Continuous distance := p.continuous_extend.dist continuous_const
+  have hstart : distance 0 ∉ Ici r := by
+    simpa only [distance, mem_Ici, Path.extend_zero] using hx.not_ge
+  have hend : distance 1 ∈ Ici r := by
+    simpa only [distance, mem_Ici, Path.extend_one] using hy.le
+  obtain ⟨t, ht, hhit, hbefore⟩ :=
+    hf.exists_first_mem_closed zero_le_one isClosed_Ici hstart hend
+  have hprefix : Ico 0 t ⊆ distance ⁻¹' Iic r :=
+    fun u hu => (lt_of_not_ge (hbefore u hu)).le
+  have hclosed : Icc 0 t ⊆ distance ⁻¹' Iic r := by
+    rw [← closure_Ico ht.1.ne]
+    exact closure_minimal hprefix (isClosed_Iic.preimage hf)
+  let s : unitInterval := ⟨t, ht.1.le, ht.2⟩
   have hdist : dist (p s) c = r := by
-    change -dist (p.extend (s : ℝ)) c = -r at he
-    rw [p.extend_apply s.property] at he
-    exact neg_injective he
-  let q := (p.subpath s 1).cast rfl p.target.symm
-  refine ⟨p s, Metric.mem_sphere.mpr hdist, JoinedIn.symm ⟨q, fun u => ?_⟩⟩
+    have he : dist (p.extend (s : ℝ)) c = r := le_antisymm (hclosed ⟨ht.1.le, le_rfl⟩) hhit
+    rwa [p.extend_apply s.property] at he
+  let q := (p.subpath 0 s).cast p.source.symm rfl
+  refine ⟨p s, Metric.mem_sphere.mpr hdist, q, fun u => ?_⟩
   have hm : q u ∈ range q := mem_range_self u
-  change q u ∈ range ((p.subpath s 1).cast rfl p.target.symm) at hm
-  rw [Path.cast_coe, Path.range_subpath_of_le p s 1 s.property.2] at hm
+  change q u ∈ range ((p.subpath 0 s).cast p.source.symm rfl) at hm
+  rw [Path.cast_coe, Path.range_subpath_of_le p 0 s s.property.1] at hm
   obtain ⟨w, hw, heq⟩ := hm
   have heq' : p w = q u := heq
   rw [← heq']
-  refine ⟨h.symm.somePath_mem w, Metric.mem_closedBall.mpr ?_⟩
-  rcases hw.1.eq_or_lt with hws | hsw
-  · exact (hws ▸ hdist).le
-  · have hlt := hafter w.val ⟨hsw, w.property.2⟩
-    rw [p.extend_apply w.property] at hlt
-    exact (neg_lt_neg_iff.mp hlt).le
+  refine ⟨h.somePath_mem w, Metric.mem_closedBall.mpr ?_⟩
+  have hle : dist (p.extend (w : ℝ)) c ≤ r := hclosed ⟨w.property.1, hw.2⟩
+  rwa [p.extend_apply w.property] at hle
 
 /-- A continuous prefix avoiding a set can reach a point in any open neighborhood
 of its terminal value while still avoiding the set. -/
