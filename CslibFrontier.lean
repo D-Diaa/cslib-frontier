@@ -8578,6 +8578,7 @@ public import CslibFrontier.Logics.Propositional.CSP.Affine
 public import CslibFrontier.Crypto.Protocols.MPC.OTCommitment.Program.PolyTime
 public import CslibFrontier.Crypto.Primitives.HQC.SupportCircuit.Resolve
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputation.OuterSearchSpace
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Endpoint
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Dealing.ScriptSize
 public import CslibFrontier.Computability.Circuit.Arithmetic.Waring
 public import CslibFrontier.Computability.Circuit.Boolean.Smolensky.RankProperty.Useful
