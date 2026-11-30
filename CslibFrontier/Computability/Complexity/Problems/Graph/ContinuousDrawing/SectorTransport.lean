@@ -37,7 +37,7 @@ variable {G : Graph} {D : ContinuousDrawing G}
 /-- A polygonal replacement realizing the disk-contact rotation preserves joins
 between the chosen corner samples and places each sample beside both boundary
 sides of its corner. With an edge, these samples reach every component of the
-cut complement. -/
+cut complement. Each sample joins every point in its sector in the quarter-radius ball. -/
 theorem exists_polygonal_embedding_with_sector_samples (cuts : D.DiskCuts)
     (hD : D.IsEmbedding) (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
     {r : RotationSystem G} (horder : cuts.ClockwiseOrder r) :
@@ -52,9 +52,12 @@ theorem exists_polygonal_embedding_with_sector_samples (cuts : D.DiskCuts)
         P.IsSegmentSideComponent (P.segmentEnd (r.rotate d)).1
           (if (r.rotate d).2 then -1 else 1) face ∧
         P.IsSegmentSideComponent (P.segmentEnd d).1 (if d.2 then 1 else -1) face) ∧
+      (∀ d z, dist z (D.vertex d.vertex) ∈ Ioo 0 (cuts.radius d.vertex / 4) →
+        cuts.InVertexSector r d ((z - D.vertex d.vertex).arg : Real.Angle) →
+        JoinedIn cuts.supportᶜ z (sample d)) ∧
       (G.edges ≠ [] → ∀ z ∉ cuts.support, ∃ d, JoinedIn cuts.supportᶜ z (sample d)) := by
   have hrad (d : G.Dart) := cuts.radius_pos _ (vertex_mem hG d)
-  choose sample hs hsSector _ using fun d =>
+  choose sample hs hsSector hlocalSample using fun d =>
     cuts.exists_vertex_sector_sample hD hG horder d
       (R := cuts.radius d.vertex / 4) (by linarith [hrad d]) (by linarith [hrad d])
   have hdisj : Disjoint cuts.support (range sample) := by
@@ -86,7 +89,7 @@ theorem exists_polygonal_embedding_with_sector_samples (cuts : D.DiskCuts)
     replacement (range sample) (finite_range sample).isClosed hdisj
   refine ⟨P, sample, hP, hvertex, hrealizes,
     hs, fun d hmem => Set.disjoint_left.mp hprotect hmem (mem_range_self d),
-    fun d e => hj _ (mem_range_self d) _ (mem_range_self e), hsides, ?_⟩
+    fun d e => hj _ (mem_range_self d) _ (mem_range_self e), hsides, hlocalSample, ?_⟩
   intro hE z hz
   -- Fix the samples first, then protect the query point in the chosen replacement.
   let K := insert z (range sample)
@@ -111,7 +114,8 @@ theorem exists_polygonal_embedding_with_sector_samples (cuts : D.DiskCuts)
 
 /-- The chosen samples of darts in the same graph component lie in the same
 component of the cut complement exactly when the darts are in the same face orbit.
-For a drawing with an edge, the samples cover every complement component. -/
+A sample joins all points in the same quarter-radius sector. For a drawing with an
+edge, the samples cover every complement component. -/
 theorem exists_complement_samples_same_face_iff (cuts : D.DiskCuts)
     (hD : D.IsEmbedding) (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
     {r : RotationSystem G} (horder : cuts.ClockwiseOrder r) :
@@ -120,13 +124,16 @@ theorem exists_complement_samples_same_face_iff (cuts : D.DiskCuts)
       (∀ d e, RotationCertificate.SameComponent G d.vertex e.vertex →
         (connectedComponentIn cuts.supportᶜ (sample d) =
           connectedComponentIn cuts.supportᶜ (sample e) ↔ r.faceNext.SameCycle d e)) ∧
+      (∀ d z, dist z (D.vertex d.vertex) ∈ Ioo 0 (cuts.radius d.vertex / 4) →
+        cuts.InVertexSector r d ((z - D.vertex d.vertex).arg : Real.Angle) →
+        JoinedIn cuts.supportᶜ z (sample d)) ∧
       (G.edges ≠ [] → ∀ z ∉ cuts.support, ∃ d, JoinedIn cuts.supportᶜ z (sample d)) := by
-  obtain ⟨P, sample, hP, _, hrealizes, hs, hmem, hj, hsides, hcover⟩ :=
+  obtain ⟨P, sample, hP, _, hrealizes, hs, hmem, hj, hsides, hlocalSample, hcover⟩ :=
     cuts.exists_polygonal_embedding_with_sector_samples hD hG horder
   obtain ⟨comp, hcomp, horbit⟩ := hP.exists_dart_components_sameFace_iff hrealizes hG
   have hlabel (d : G.Dart) : connectedComponentIn P.supportᶜ (sample d) = comp d := by
     exact hP.segment_side_component_unique _ (hsides d).2 (hcomp d _)
-  refine ⟨sample, hs, (fun d e hde => ?_), hcover⟩
+  refine ⟨sample, hs, (fun d e hde => ?_), hlocalSample, hcover⟩
   have horb := horbit d e hde
   rw [← hlabel d, ← hlabel e] at horb
   have hcut := cuts.isCompact_support.isClosed.isOpen_compl.joinedIn_iff_connectedComponentIn_eq
@@ -137,23 +144,30 @@ theorem exists_complement_samples_same_face_iff (cuts : D.DiskCuts)
 
 /-- For a drawing with an edge, its face orbits map onto the components of the
 cut complement. Two orbits from the same graph component have distinct images
-unless they are equal. -/
+unless they are equal. Each image is the component containing the corresponding
+sector near the vertex. -/
 theorem exists_face_map_complement (cuts : D.DiskCuts)
     (hD : D.IsEmbedding) (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
     {r : RotationSystem G} (horder : cuts.ClockwiseOrder r) (hE : G.edges ≠ []) :
     ∃ f : r.Face → {C : Set ℂ | ∃ z ∉ cuts.support, connectedComponentIn cuts.supportᶜ z = C},
-      Function.Surjective f ∧ ∀ d e, RotationCertificate.SameComponent G d.vertex e.vertex →
-        (f (Quotient.mk _ d) = f (Quotient.mk _ e) ↔ r.faceNext.SameCycle d e) := by
-  obtain ⟨sample, hs, horbit, hcover⟩ := cuts.exists_complement_samples_same_face_iff hD hG horder
+      Function.Surjective f ∧
+      (∀ d e, RotationCertificate.SameComponent G d.vertex e.vertex →
+        (f (Quotient.mk _ d) = f (Quotient.mk _ e) ↔ r.faceNext.SameCycle d e)) ∧
+      ∀ d z, dist z (D.vertex d.vertex) ∈ Ioo 0 (cuts.radius d.vertex / 4) →
+        cuts.InVertexSector r d ((z - D.vertex d.vertex).arg : Real.Angle) →
+        (f (Quotient.mk _ d)).val = connectedComponentIn cuts.supportᶜ z := by
+  obtain ⟨sample, hs, horbit, hlocalSample, hcover⟩ :=
+    cuts.exists_complement_samples_same_face_iff hD hG horder
   let comp (d : G.Dart) := connectedComponentIn cuts.supportᶜ (sample d)
   let f : r.Face → {C : Set ℂ | ∃ z ∉ cuts.support, connectedComponentIn cuts.supportᶜ z = C} :=
     Quotient.lift (fun d => ⟨comp d, sample d, (hs d).2, rfl⟩)
       (fun d e he => Subtype.ext ((horbit d e (r.sameComponent_of_sameFace hG he)).mpr he))
-  refine ⟨f, ?_, fun d e hde => ?_⟩
+  refine ⟨f, ?_, (fun d e hde => ?_), fun d z hz hsector => ?_⟩
   · rintro ⟨C, z, hz, rfl⟩
     obtain ⟨d, hd⟩ := hcover hE z hz
     exact ⟨Quotient.mk _ d, Subtype.ext hd.connectedComponentIn_eq.symm⟩
   · exact ⟨fun he => (horbit d e hde).mp (congrArg Subtype.val he),
       fun he => congrArg f (Quotient.sound he)⟩
+  · exact (hlocalSample d z hz hsector).connectedComponentIn_eq.symm
 
 end Cslib.Complexity.Graph.ContinuousDrawing.DiskCuts
