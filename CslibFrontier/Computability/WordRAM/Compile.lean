@@ -78,15 +78,6 @@ def Code.assemble : Code B r → ℕ → Program B r
     .branch c (pc + 2) :: .jump (pc + body.size + 3) :: body.assemble (pc + 2) ++ [.jump pc]
   | .rand dst src, _ => [.rand dst src]
 
-/-- Assembling a structured program `c` at any base index produces `c.size` instructions. -/
-@[simp]
-theorem Code.length_assemble (c : Code B r) (pc : ℕ) : (c.assemble pc).length = c.size := by
-  induction c generalizing pc with
-  | branch _ _ _ ihp ihn =>
-    simp only [Code.assemble, List.length_append, List.length_cons, ihp, ihn, Code.size]
-    omega
-  | _ => simp_all [Code.assemble]
-
 /-- The complete program: the assembled structured program followed by `halt out`. -/
 def Code.program (c : Code B r) (out : Fin r) : Program B r := c.assemble 0 ++ [.halt out]
 
@@ -146,6 +137,12 @@ def Code.toGeneric : Code B r → Cslib.Program.Code (GenericOp B r) (Cond r)
     c.toGeneric.assemble (flatMachine w B r) pc = c.assemble pc := by
   induction c generalizing pc <;>
     simp_all [Code.toGeneric, Code.assemble, Cslib.Program.Code.assemble, flatMachine]
+
+/-- Assembling a structured program `c` at any base index produces `c.size` instructions. -/
+@[simp]
+theorem Code.length_assemble (c : Code B r) (pc : ℕ) : (c.assemble pc).length = c.size := by
+  simpa only [Code.assemble_toGeneric, Code.size_toGeneric] using
+    c.toGeneric.length_assemble (flatMachine 0 B r) pc
 
 /-- `p` contains the program `q` starting at instruction index `base`. -/
 def Program.Contains (p : Program B r) (base : ℕ) (q : Program B r) : Prop :=
@@ -269,90 +266,47 @@ theorem DecidableInTime.of_code {α : Type*} {encode : ℕ → α → List ℕ} 
       List.length_cons, List.length_nil] using Nat.add_le_add_right (hL w) 1⟩,
     (fun a w hw hi => (h a w hw hi).program), hadmit⟩
 
-/-! ## Reading the word size -/
+/-! ## Static instruction properties -/
 
-/-- An assembled program reads the word size only if the structured program does. -/
-private theorem Code.readsWidth_of_assemble {c : Code B r} {pc : ℕ}
-    (h : (c.assemble pc).ReadsWidth) : c.ReadsWidth := by
-  obtain ⟨i, hi, hr⟩ := h
-  induction c generalizing pc with
-  | op o =>
-    simp only [Code.assemble, List.mem_singleton] at hi
-    subst hi
-    exact hr
-  | seq c₁ c₂ ih₁ ih₂ =>
-    simp only [Code.assemble, List.mem_append] at hi
-    exact hi.elim (fun hi => .inl (ih₁ hi)) (fun hi => .inr (ih₂ hi))
-  | branch c pos neg ihp ihn =>
-    simp only [Code.assemble, List.mem_append, List.mem_cons] at hi
-    rcases hi with (rfl | hi) | rfl | hi
-    · exact (hr : False).elim
-    · exact .inr (ihn hi)
-    · exact (hr : False).elim
-    · exact .inl (ihp hi)
-  | loop c body ih =>
-    simp only [Code.assemble, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hi
-    rcases hi with (rfl | rfl | hi) | rfl
-    · exact (hr : False).elim
-    · exact (hr : False).elim
-    · exact ih hi
-    · exact (hr : False).elim
-  | rand _ _ =>
-    simp only [Code.assemble, List.mem_singleton] at hi
-    subst hi
-    exact hr
+/-- Control transfers add no operations to check when every jump and branch satisfies `P`.
+The opcodes of `flatMachine` are independent of its execution width. -/
+private theorem Code.forall_mem_assemble_iff (c : Code B r) (pc : ℕ) (P : Instr B r → Prop)
+    (hj : ∀ l, P (.jump l)) (hb : ∀ t l, P (.branch t l)) :
+    (∀ i ∈ c.assemble pc, P i) ↔ ∀ o ∈ c.toGeneric.ops, P ((flatMachine 0 B r).op o) := by
+  simpa only [Code.assemble_toGeneric] using
+    c.toGeneric.forall_mem_assemble_iff (flatMachine 0 B r) pc P hj hb
 
 /-- A compiled program reads the word size only if the structured program does. -/
 theorem Code.not_readsWidth_program {c : Code B r} (hc : ¬c.ReadsWidth) (out : Fin r) :
     ¬(c.program out).ReadsWidth := by
+  have ops : ∀ o ∈ c.toGeneric.ops, ¬((flatMachine 0 B r).op o).ReadsWidth := by
+    induction c <;> simp_all [Code.toGeneric, Code.ReadsWidth, List.mem_append, forall_and, or_imp,
+      Instr.ReadsWidth]
+  have noWidth := (c.forall_mem_assemble_iff 0 (fun i => ¬i.ReadsWidth)
+    (fun _ => id) (fun _ _ => id)).2 ops
   rintro ⟨i, hi, hr⟩
   rcases List.mem_append.1 hi with hi | hi
-  · exact hc (Code.readsWidth_of_assemble ⟨i, hi, hr⟩)
-  · rw [List.mem_singleton] at hi
-    subst hi
-    exact (hr : False).elim
-
-/-! ## `rand`-freeness -/
-
-@[simp]
-private theorem isRandFree_nil : Program.IsRandFree ([] : Program B r) := by
-  intro _ h
-  cases h
-
-@[simp]
-private theorem isRandFree_cons {i : Instr B r} {p : Program B r} :
-    Program.IsRandFree (i :: p) ↔ i.IsRandFree ∧ p.IsRandFree := by
-  simp only [Program.IsRandFree, List.mem_cons, forall_eq_or_imp]
-
-@[simp]
-private theorem isRandFree_append {p₁ p₂ : Program B r} :
-    Program.IsRandFree (p₁ ++ p₂) ↔ p₁.IsRandFree ∧ p₂.IsRandFree := by
-  simp only [Program.IsRandFree, List.mem_append, or_imp, forall_and]
+  · exact noWidth _ hi hr
+  · obtain rfl := List.mem_singleton.1 hi
+    exact hr
 
 /-- Assembling a structured program produces a `rand`-free flat program if and only if the
 structured program is `rand`-free. -/
 @[simp]
 theorem Code.isRandFree_assemble {c : Code B r} {pc : ℕ} :
     (c.assemble pc).IsRandFree ↔ c.IsRandFree := by
-  induction c generalizing pc with
-  | op o => simp [Code.assemble, Instr.IsRandFree, Code.IsRandFree]
-  | seq c₁ c₂ ih₁ ih₂ =>
-    simp [Code.assemble, ih₁, ih₂, Code.IsRandFree]
-  | branch c pos neg ihp ihn =>
-    simp only [Code.assemble, isRandFree_cons, isRandFree_append, Instr.IsRandFree, true_and,
-      ihn, ihp, Code.IsRandFree]
-    exact and_comm
-  | loop c body ih =>
-    simp [Code.assemble, Instr.IsRandFree, Code.IsRandFree, ih]
-  | rand dst src =>
-    simp [Code.assemble, Instr.IsRandFree, Code.IsRandFree]
+  change (∀ i ∈ c.assemble pc, i.IsRandFree) ↔ _
+  rw [c.forall_mem_assemble_iff pc _ (fun _ => trivial) (fun _ _ => trivial)]
+  induction c <;> simp_all [Code.toGeneric, Code.IsRandFree, List.mem_append, forall_and, or_imp,
+    Instr.IsRandFree]
 
 /-- A compiled complete program is `rand`-free if and only if the structured program is
 `rand`-free. -/
 @[simp]
 theorem Code.isRandFree_program {c : Code B r} {out : Fin r} :
     (c.program out).IsRandFree ↔ c.IsRandFree := by
-  simp [Code.program, Instr.IsRandFree]
+  simpa [Code.program, Program.IsRandFree, List.mem_append, or_imp, forall_and, Instr.IsRandFree]
+    using (c.isRandFree_assemble (pc := 0))
 
 end Cslib.WordRAM
 

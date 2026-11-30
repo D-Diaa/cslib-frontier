@@ -362,6 +362,14 @@ remains a retained parameter, not a proved numeral. This example gives a numeric
 without a fixed register-count claim. Argument installation and caller halt are separate charges.
 It does not identify the supplied code with a witness chosen from an arbitrary existential proof.
 
+## Check the operations in assembled code
+
+For generic structured code, use `Cslib.Program.Code.forall_mem_assemble_iff` when every jump
+and conditional branch satisfies the instruction property. It reduces checking the assembled list
+at any label to checking each primitive operation in `c.ops`. This includes operations in branches
+the machine never executes. Word-RAM assembly uses this rule for width independence and the
+absence of random draws. See the [unreachable random draw example](../../CslibFrontierTests/WordRAM.lean).
+
 ## Randomized instructions and exact laws
 
 [CslibFrontier/Computability/WordRAM/Randomized/Defs.lean](https://github.com/cslib-community/cslib-frontier/blob/13e6a31951bf1c89a1a6258c44f9444aecbbefd8/Complexity/Computability/WordRAM/Randomized/Defs.lean) keeps the same flat instruction syntax and gives `rand dst src` the exact uniform law on `0,…,R[src]`, provided the bound fits. The deterministic interpreter faults on `rand`; the probabilistic interpreter produces a `ProbComp` tree. Halted and faulted outcomes are absorbing, and a halt retains final registers and memory.
