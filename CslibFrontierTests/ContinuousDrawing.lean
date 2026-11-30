@@ -15,6 +15,7 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.F
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.OriginalFaces
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.Polygonal
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.RadialHomotopy
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.Reflection
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorChains
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorEscapes
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorSamples
@@ -404,6 +405,14 @@ private theorem loopDrawing_support : loopDrawing.support = Metric.sphere (0 : �
 
 private theorem loopDrawing_norm (z : ℂ) (hz : z ∈ loopDrawing.support) : ‖z‖ = 1 :=
   mem_sphere_zero_iff_norm.mp (loopDrawing_support ▸ hz)
+
+open scoped ComplexConjugate in
+-- The reflected loop carries the component of its interior point to the reflected region.
+example : connectedComponentIn loopDrawing.reflect.supportᶜ (0 : ℂ) =
+    conj '' connectedComponentIn loopDrawing.supportᶜ (0 : ℂ) := by
+  have hz : (0 : ℂ) ∉ loopDrawing.support := fun h => by
+    simpa only [norm_zero, zero_ne_one] using loopDrawing_norm 0 h
+  simpa only [map_zero] using loopDrawing.reflect_connectedComponentIn hz
 
 -- The loop and its radial replacement are homotopic while avoiding a point on each side.
 example : ∃ cuts : loopDrawing.DiskCuts, ∀ e,

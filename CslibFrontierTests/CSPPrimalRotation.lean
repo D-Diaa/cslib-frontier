@@ -183,6 +183,15 @@ private theorem mixed_continuous : AdmitsContinuousScopeFaceDrawing mixed :=
     ((admitsScopeFaceDrawing_iff_ordered_incidence mixed).mpr
       ⟨mixedRotation, (verifyEuler_eq_true_iff (by decide)).mp (by decide), mixed_order⟩)
 
+-- The opposite turn convention retains the three indexed positions of the ternary scope.
+example : ∃ (G : Graph) (D : G.ContinuousDrawing) (_ : D.IsEmbedding)
+    (cuts : D.DiskCuts) (darts : mixed.Occurrence ↪ G.Dart),
+    ∀ o, cuts.IsCounterclockwiseTurn (darts (argumentPermutation mixed o)).reverse
+      (darts o).reverse := by
+  obtain ⟨G, D, hD, _, cuts, darts, _, turns⟩ :=
+    (admitsContinuousScopeFaceDrawing_iff_reverse_turns mixed).mp mixed_continuous
+  exact ⟨G, D, hD, cuts, darts, turns⟩
+
 -- Three repeated positions share a vertex. The declaration also includes unused variable 8.
 example : ∃ (G : Graph) (D : G.ContinuousDrawing) (_ : D.IsEmbedding),
     G.induced.Connected ∧ G.vertices.toFinset.card = 2 ∧

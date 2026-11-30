@@ -140,7 +140,9 @@ vertices and edges. `mem_iff_scopeFaceDrawing` identifies this formal convention
 ordered incidence predicate used by the decider and reductions. The equivalent
 continuous model admits a connected witness on any nonempty finite variable declaration
 covering the instance. Its scope corners and marked boundary sides reach distinct
-complement components for distinct nonempty rows.
+complement components for distinct nonempty rows. The equivalence
+`CSP.admitsContinuousScopeFaceDrawing_iff_reverse_turns` changes the facial
+orientation by reflecting the drawing and keeps the cyclic argument order fixed.
 
 The six Schaefer polymorphisms state the ordinary tractable cases. The planar case requires
 that each nonempty relation is self-complementary and has an even-delta-matroid cyclic difference.

@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.Primal.GeneralFaces
 public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SubdivisionFaces
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.EdgeSideAccess
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.Reflection
 import CslibFrontier.Computability.Complexity.Problems.Graph.DartConnectivity
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Equality
 
@@ -191,6 +192,24 @@ theorem admitsContinuousScopeFaceDrawing_iff (F : CSP Rel V) :
   · rintro ⟨G, P, hP, hG, ⟨walks⟩⟩
     obtain ⟨cuts, w, _⟩ := walks.exists_continuous hG zero_lt_one
     exact ⟨G, P.toContinuousDrawing, hP.toContinuousDrawing, hG, cuts, ⟨w⟩⟩
+
+/-- Reflecting the drawing permits the other facial orientation with the same indexed
+cyclic scope order. The opposite turn is the counterclockwise turn read in reverse. -/
+theorem admitsContinuousScopeFaceDrawing_iff_reverse_turns (F : CSP Rel V) :
+    AdmitsContinuousScopeFaceDrawing F ↔
+      ∃ (G : Graph) (D : G.ContinuousDrawing) (_ : D.IsEmbedding),
+        (∀ v ∈ G.incidenceVertices, v ∈ G.vertices) ∧
+        ∃ (cuts : D.DiskCuts) (darts : F.Occurrence ↪ G.Dart),
+          (∀ o p, (darts o).vertex = (darts p).vertex ↔ o.var = p.var) ∧
+          ∀ o, cuts.IsCounterclockwiseTurn (darts (argumentPermutation F o)).reverse
+            (darts o).reverse := by
+  constructor
+  · rintro ⟨G, D, hD, hG, cuts, ⟨w⟩⟩
+    exact ⟨G, D.reflect, hD.reflect, hG, cuts.reflect, w.darts, w.vertex_eq_iff, fun o =>
+      (cuts.reflect_turn_reverse_iff _ _).mpr (w.turn o)⟩
+  · rintro ⟨G, D, hD, hG, cuts, darts, hvars, hturn⟩
+    refine ⟨G, D.reflect, hD.reflect, hG, cuts.reflect, ⟨⟨darts, hvars, fun o => ?_⟩⟩⟩
+    simpa only [Graph.Dart.reverse_reverse] using (cuts.reflect_turn_reverse_iff _ _).mpr (hturn o)
 
 /-- The connected drawing uses exactly the prescribed nonempty finite set of vertices.
 Each nonempty scope follows its own complement component, with access through its corners
