@@ -1047,6 +1047,18 @@ Charles Bouillaguet, Thibauld Feneuil, Jules Maire, Matthieu Rivain, Julia Sauva
 Cryptology ePrint Archive, Paper 2025/2035 (`BouillaguetEtAl2025`), https://eprint.iacr.org/2025/2035 . Checked directly on 2026-11-25 UTC against the 51-page ePrint PDF (ModDate 2025-11-03, SHA-256 `6fe3531109ca6c9363da53f65f53253f5a619ecbfabb0a7284c829f2beae2eea`; printed page numbers match PDF page numbers): Section 6.1 ("Parameters selection", printed pp. 21–22, Table 3 "Parameter sets for the MQ-commitment with q = 256" on printed p. 22, containing `k = 32, n = 83, m = 131`); Section 7 (starting on printed p. 23) and Section 7.2 (printed pp. 27–28, informal blind-signature security reduction and Theorem 5); Appendix A, Definition 12 ("One-More Claw-Freeness", printed p. 38, sampling uniform `J ← MQ(q, n, m)` and granting an arbitrary-target inversion oracle `O_Invert(H^{-1}, ·)` while requiring `q(κ) + 1` claws with distinct `H(x_i) = J(z_i)`); and Appendix D.1, proof of Theorem 5 (printed p. 50, informally applying `ℓ+1`-claw-freeness to `(x, y) ↦ (x + F(y), H(y))`).
 Cited by [ACTMQ.lean](../CslibFrontier/Crypto/Protocols/AnonymousToken/ACTMQ.lean) and [ACTMQPolyTime.lean](../CslibFrontier/Crypto/Protocols/AnonymousToken/ACTMQPolyTime.lean) (`#7068`), which formalize the structured-target one-more claw-freeness game for `(F r + μ, G r)` with a distinct-target dedup budget and an explicit `gCollisionExperiment` binding term (in concrete typed and uniform strict oracle-PPT word-game forms, respectively).
 
+<a id="boydelghaouiferonbalakrishnan1994"></a>
+## boydelghaouiferonbalakrishnan1994
+
+Stephen Boyd, Laurent El Ghaoui, Eric Feron and Venkataramanan Balakrishnan.
+*Linear Matrix Inequalities in System and Control Theory*.
+SIAM Studies in Applied Mathematics 15, Society for Industrial and Applied Mathematics, Philadelphia, 1994 (bibliography key `BoydElGhaouiFeronBalakrishnan1994`), ISBN 0-89871-334-X; the authors' PDF is at https://web.stanford.edu/~boyd/lmibook/lmibook.pdf (printed page `p` is PDF page `p + 12`).
+Checked against the text of the authors' PDF on 2026-11-29: §5.1, the quadratic stability condition (5.8) for a polytopic linear differential inclusion, `P > 0` and `Aᵢᵀ P + P Aᵢ < 0` for every vertex, p. 62; §5.1.3, the decay-rate condition (5.20), `Aᵢᵀ P + P Aᵢ + 2αP ≤ 0` for every vertex, p. 67; and the bound `‖x(t)‖ ≤ e^{−αt} κ(P)^{1/2} ‖x(0)‖` that follows from `dV(x)/dt ≤ −2αV(x)`, with the condition number `κ(P)`, p. 66.
+The ISBN and series were checked against the book's front matter, and the DOI `10.1137/1.9781611970777` against its Crossref record on 2026-11-29 (title, authors, 1994, ISBN 9780898714852).
+[PolytopicLyapunov.lean](../CslibFrontier/Foundations/Analysis/ODE/PolytopicLyapunov.lean) proves only the sufficient direction of (5.20), for trajectories that are continuous on `[0, ∞)` with right derivatives, with a constant that depends on `P` but is not shown to be `κ(P)^{1/2}`; the book also states the converse, which is not formalized.
+[PolytopeLyapunovCertificate.lean](../CslibFrontier/Algorithms/LinearAlgebra/PolytopeLyapunovCertificate.lean) checks the vertex conditions exactly; for a parameter box it checks the corners of a multi-affine matrix, whose enclosure in their convex hull is proved there and is not taken from the book, and outside the multi-affine case a corner check needs a separate enclosure proof.
+[ImpulseBounds.lean](../CslibFrontier/Foundations/Analysis/ODE/ImpulseBounds.lean), [Hurwitz.lean](../CslibFrontier/Foundations/Analysis/ODE/Hurwitz.lean) and [ImpulseCertificate.lean](../CslibFrontier/Algorithms/LinearAlgebra/ImpulseCertificate.lean) cite the book by section only (§1.2, §2.7, §5.1.3 and §6.2); those locators were not rechecked in this pass.
+
 <a id="bracha1987"></a>
 ## bracha1987
 
@@ -3942,6 +3954,19 @@ Abraham Lempel and Jacob Ziv.
 The paper's text was not inspected (it is paywalled).
 The definitions of reproduction, production, history and exhaustive history, and the statements that the exhaustive history is unique and has the fewest components (so that the complexity `c(S)` is its number of components), were taken from secondary summaries.
 No theorem numbers are cited.
+
+<a id="lerch1903"></a>
+## lerch1903
+
+Matyáš Lerch.
+"Sur un point de la théorie des fonctions génératrices d'Abel."
+*Acta Mathematica* 27, 339–351, 1903 (bibliography key `Lerch1903`).
+Open DML-CZ scan https://dml.cz/handle/10338.dmlcz/501554 (PDF `Lerch_01-0000-179_1.pdf`, 14 PDF pages: a DML-CZ cover page and printed pp. 339–351, SHA-256 `b5345ec197da5450baed3b8a1b8b977ab04cca6ad7e9dbf218bd53e72af87487`); MR 1554991, JFM 34.0424.03 as listed on the DML-CZ record.
+Journal, volume, year and pages were checked against the scan's cover page and running heads; no DOI was checked.
+Read on 2026-11-29: §II, pp. 345–347, equations (5), (5°) and (6) and the theorem stated on p. 347.
+For a real function `φ` on `(0, ∞)` whose integral `J(a) = ∫₀^∞ e^{-ax} φ(x) dx` exists, as an improper integral, at a real `a = c`, the integral exists for all `a > c`, and if `J` vanishes at the positive terms `b + μα` (`μ = 1, 2, 3, …`) of an arithmetic progression, the substitution `e^{-αx} = z` gives vanishing moments `∫₀¹ z^{μ-1} χ(z) dz = 0` of a continuous `χ` built from the primitive of `e^{-cz} φ(z)`; Weierstrass approximation then gives `χ = 0` and `φ = 0` except at most on "un certain ensemble intégrable".
+[Uniqueness.lean](../CslibFrontier/Foundations/Analysis/LaplaceTransform/Uniqueness.lean) cites it as the primary source for `ae_eq_zero_of_laplace_add_nat_mul_eq_zero`, which assumes absolute Bochner convergence at a possibly complex first term `s₀` of the progression `s₀ + n l`, `n = 0, 1, …`, for a function with values in a complex Banach space, and concludes `f = 0` Lebesgue-almost everywhere on `(0, ∞)`.
+The same module cites Widder, *The Laplace Transform* (1941), Chapter II, §6, as background; its detailed locators were not checked against a publicly accessible copy.
 
 <a id="leskovecrajaramanullman20"></a>
 ## leskovecrajaramanullman20
