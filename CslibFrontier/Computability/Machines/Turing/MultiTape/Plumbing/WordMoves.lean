@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.RunsBetween
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Frame.Basic
-public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.ForwardWork
+public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.ClearWork
 public import Mathlib.Data.Fin.VecNotation
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Run.FirstStep
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Cursor
@@ -25,6 +25,10 @@ sit anywhere on their tapes. They implement a stack kept on a tape that grows to
 ## Main definitions
 
 * `Turing.MultiTapeTM.forwardWork`: the upstream scan to the first blank after a word.
+* `Turing.MultiTapeTM.clearWorkFromCursor`: erase a work word from an interior head position.
+* `Turing.MultiTapeTM.clearWorkTapes`: clear a list of work tapes with independently placed words.
+* `Turing.MultiTapeTM.resetMarkedWorkWindow`: clear a work-tape interval around the origin and
+  restore its centre, using a contiguous marker word on a separate tape.
 * `Turing.MultiTapeTM.copyBack`: move a word, read from its end, to the front of the word on a
   second tape.
 * `Turing.MultiTapeTM.prependWorkWord`: scan to the end of the first word and move it before
@@ -36,10 +40,15 @@ sit anywhere on their tapes. They implement a stack kept on a tape that grows to
 
 ## Main results
 
-* `Turing.MultiTapeTM.runsBetween_forwardWork`, `Turing.MultiTapeTM.runsBetween_copyBack`,
+* `Turing.MultiTapeTM.runsBetween_forwardWork`,
+  `Turing.MultiTapeTM.runsBetween_clearWorkFromCursor`,
+  `Turing.MultiTapeTM.runsBetween_clearWorkTapes`,
+  `Turing.MultiTapeTM.runsBetween_copyBack`,
   `Turing.MultiTapeTM.runsBetween_prependWorkWord`, `Turing.MultiTapeTM.runsBetween_eraseFrame`,
   `Turing.MultiTapeTM.runsBetween_popFrame_nil`,
   `Turing.MultiTapeTM.runsBetween_popFrame_frame`: their runs, in time linear in the words moved.
+* `Turing.MultiTapeTM.runFrom_resetMarkedWorkWindow`: exact reset in four traversals of the marker
+  word, including both endpoints even when the target tape contains intervening blanks.
 -/
 
 public section
@@ -146,6 +155,122 @@ theorem runsBetween_forwardWork (w : List Symbol) (o : ℤ) (out : List Symbol) 
     (runFrom_forwardWork (input := input) 1 w out (Nat.zero_add w.length))
   rw [← runFrom_shift] at h
   simpa [tapesCfg, Cfg.shift, Cfg.withState, add_comm] using h
+
+/-- Rewind a work word from its current cursor, then clear it using the upstream word clearer. -/
+noncomputable def clearWorkFromCursor (Symbol : Type*) :=
+  (rewindWork Symbol).seq (clearWork Symbol).freezeInput
+
+/-- From inside a contiguous work word or at its right frontier, the clearing phase erases
+the word and returns to its first cell. The physical input head stays put. -/
+theorem runsBetween_clearWorkFromCursor (pos : Fin (input.length + 2)) (w : List Symbol) (o : ℤ)
+    (out : List Symbol) (p : ℕ) (hp : p ≤ w.length) :
+    RunsBetween (clearWorkFromCursor Symbol)
+      ⟨none, pos, fun _ z => tapeOfList w (z - o), fun _ => (p : ℤ) + o, out⟩
+      ⟨none, pos, fun _ _ => none, fun _ => o, out⟩
+      (p + 2 + 3 * (w.length + 1)) (p + 2 + 3 * (w.length + 1) + 1) := by
+  let start : Cfg 1 Symbol Unit input :=
+    ⟨none, pos, fun _ => tapeOfList w, fun _ => (p : ℤ), out⟩
+  let finish : Cfg 1 Symbol Unit input := ⟨none, pos, fun _ _ => none, fun _ => 0, out⟩
+  obtain ⟨pos', ws', e, hclear, ⟨hpos, rfl, rfl⟩, _⟩ :=
+    (transformsTapes_clearWork w).freezeInput input pos (fun _ => w) out rfl
+  subst pos'
+  rw [List.append_nil] at hclear
+  have hrewind := runFrom_rewindWork_none (Symbol := Symbol) pos (tapeOfList w) out rfl hp
+  have hrun : (clearWorkFromCursor Symbol).runFrom
+      (start.withState (some (clearWorkFromCursor Symbol).q₀))
+      (p + 2 + 3 * (w.length + 1)) = finish.withState none := by
+    refine (runFrom_seq hrewind rfl hclear rfl).trans (Cfg.ext rfl rfl ?_ rfl rfl)
+    funext i z
+    simp [wordsCfgAt, finish]
+  have hshift := (RunsBetween.of_runFrom hrun).shift (fun _ => o)
+  simpa only [start, finish, Cfg.shift, zero_add, one_mul] using hshift
+
+/-- The states of a fixed list of work-tape clear operations. -/
+@[expose] def ClearWorkTapesState {k : ℕ} : List (Fin k) → Type
+  | [] => Unit
+  | _ :: rest => (RewindWorkState ⊕ (Unit ⊕ RewindWorkState)) ⊕ ClearWorkTapesState rest
+
+instance {k : ℕ} (tapes : List (Fin k)) : Fintype (ClearWorkTapesState tapes) := by
+  induction tapes with
+  | nil => exact inferInstanceAs (Fintype Unit)
+  | cons i rest ih =>
+    letI := ih
+    exact inferInstanceAs (Fintype
+      ((RewindWorkState ⊕ (Unit ⊕ RewindWorkState)) ⊕ ClearWorkTapesState rest))
+
+/-- Clear a fixed list of selected work tapes and leave every other tape alone. -/
+noncomputable def clearWorkTapes {k : ℕ} (Symbol : Type*) (tapes : List (Fin k)) :
+    MultiTapeTM k Symbol (ClearWorkTapesState tapes) :=
+  match tapes with
+  | [] => nop k Symbol
+  | i :: rest => ((clearWorkFromCursor Symbol).extendTapes (tapeEmb i)).seq
+      (clearWorkTapes Symbol rest)
+
+/-- Clear the selected contiguous words, from individual head positions inside the words or at
+their right frontiers. Each cleared head returns to the original first cell of its word. -/
+theorem runsBetween_clearWorkTapes {k : ℕ} (tapes : List (Fin k)) (hn : tapes.Nodup)
+    (c : Cfg k Symbol Unit input) (words : Fin k → List Symbol) (origins : Fin k → ℤ)
+    (offsets : Fin k → ℕ)
+    (ht : ∀ i ∈ tapes, c.workTapes i = fun z => tapeOfList (words i) (z - origins i))
+    (hh : ∀ i ∈ tapes, c.workTapePos i = (offsets i : ℤ) + origins i)
+    (hb : ∀ i ∈ tapes, offsets i ≤ (words i).length) :
+    let cost := (tapes.map fun i => offsets i + 2 + 3 * ((words i).length + 1)).sum + 1
+    RunsBetween (clearWorkTapes Symbol tapes) c
+      { c with
+        workTapes := fun i => if i ∈ tapes then fun _ => none else c.workTapes i
+        workTapePos := fun i => if i ∈ tapes then origins i else c.workTapePos i }
+      cost (k * (cost + 1)) := by
+  induction tapes generalizing c with
+  | nil =>
+    apply RunsBetween.of_runFrom
+    simp only [clearWorkTapes, List.map_nil, List.sum_nil, Nat.zero_add, List.not_mem_nil,
+      ite_false]
+    exact runFrom_nop_withState c
+  | cons i rest ih =>
+    obtain ⟨hi, hrest⟩ := List.nodup_cons.mp hn
+    let mid : Cfg k Symbol Unit input := { c with
+      workTapes := Function.update c.workTapes i (fun _ => none)
+      workTapePos := Function.update c.workTapePos i (origins i) }
+    have hview : viewCfg (tapeEmb i) c =
+        ⟨c.state, c.inputPos, fun _ z => tapeOfList (words i) (z - origins i),
+          fun _ => (offsets i : ℤ) + origins i, c.output⟩ :=
+      Cfg.ext rfl rfl (funext fun _ => ht i List.mem_cons_self)
+        (funext fun _ => hh i List.mem_cons_self) rfl
+    let cleared : Cfg 1 Symbol Unit input :=
+      ⟨none, c.inputPos, fun _ _ => none, fun _ => origins i, c.output⟩
+    have hfirst : RunsBetween ((clearWorkFromCursor Symbol).extendTapes (tapeEmb i)) c mid
+        (offsets i + 2 + 3 * ((words i).length + 1))
+        (offsets i + 2 + 3 * ((words i).length + 1) + 1 + (k - 1)) := by
+      have hsmall := runsBetween_clearWorkFromCursor c.inputPos (words i)
+        (origins i) c.output (offsets i) (hb i List.mem_cons_self)
+      have hsmall' : RunsBetween (clearWorkFromCursor Symbol) (viewCfg (tapeEmb i) c) cleared
+          (offsets i + 2 + 3 * ((words i).length + 1))
+          (offsets i + 2 + 3 * ((words i).length + 1) + 1) := by
+        rw [hview]
+        exact hsmall
+      have h := hsmall'.extendTapes (tapeEmb i) (c := c)
+      refine ⟨?_, h.2⟩
+      rw [h.1, embed_tapeEmb]
+      rfl
+    have hn' (j) (hj : j ∈ rest) : j ≠ i := fun he => hi (he ▸ hj)
+    have htail := ih hrest mid
+      (fun j hj => (Function.update_of_ne (hn' j hj) _ _).trans (ht j (List.mem_cons_of_mem _ hj)))
+      (fun j hj => (Function.update_of_ne (hn' j hj) _ _).trans (hh j (List.mem_cons_of_mem _ hj)))
+      (fun j hj => hb j (List.mem_cons_of_mem _ hj))
+    have heq : ({ mid with
+        workTapes := fun j => if j ∈ rest then fun _ => none else mid.workTapes j
+        workTapePos := fun j => if j ∈ rest then origins j else mid.workTapePos j } :
+        Cfg k Symbol Unit input) = { c with
+        workTapes := fun j => if j ∈ i :: rest then fun _ => none else c.workTapes j
+        workTapePos := fun j => if j ∈ i :: rest then origins j else c.workTapePos j } := by
+      refine Cfg.ext rfl rfl (funext fun j => ?_) (funext fun j => ?_) rfl <;>
+        by_cases hj : j ∈ rest <;> by_cases he : j = i <;>
+          simp [mid, List.mem_cons, hj, he]
+    have hfull := hfirst.seq htail
+    rw [heq] at hfull
+    apply RunsBetween.of_runFrom
+    simpa only [clearWorkTapes, ClearWorkTapesState, List.map_cons, List.sum_cons, Nat.add_assoc]
+      using hfull.1
 
 /-! ### Moving a word to the front of another -/
 
@@ -461,6 +586,231 @@ theorem runsBetween_popFrame_frame (w rest : List Bool) (oS oR : ℤ) {input : L
       (fun i => by fin_cases i <;> simp; omega)]
   exact runFrom_popFrame_loop w rest _ [true, true] _ oS _ oR _ rfl (by simp [frame_cons])
     (by simp [length_frame]) (by simp [length_frame]) out
+
+/-- Work-window traversal. The marker tape is read twice from left to right. -/
+inductive WorkWindowResetState where
+  | sweep (right : Bool)
+  | rewind (right : Bool)
+  | restore
+  deriving Fintype
+
+private def workWindowDirection (right : Bool) : SignType :=
+  if right then 1 else -1
+
+/-- Clear both halves of a work-tape window and write `initial` at the centre.
+The second tape supplies the radius as the length of a contiguous word. -/
+def resetMarkedWorkWindow {Symbol : Type*} (initial : Symbol) :
+    MultiTapeTM 2 Symbol WorkWindowResetState :=
+  ofTr (.sweep true) fun control _ work =>
+    match control with
+    | .sweep right =>
+      let dir := workWindowDirection right
+      if (work 1).isSome then
+        ⟨0, ![(some none, dir), (none, 1)], none, some (.sweep right)⟩
+      else
+        ⟨0, ![(some none, -dir), (none, -1)], none, some (.rewind right)⟩
+    | .rewind right =>
+      let dir := workWindowDirection right
+      if (work 1).isSome then
+        ⟨0, ![(none, -dir), (none, -1)], none, some (.rewind right)⟩
+      else
+        ⟨0, ![(none, dir), (none, 1)], none,
+          some (if right then .sweep false else .restore)⟩
+    | .restore => ⟨0, ![(some (some initial), 0), (none, 0)], none, none⟩
+
+private def workWindowResetCfg {Symbol : Type*} {word : List Symbol}
+    (state : Option WorkWindowResetState) (ip : Fin (word.length + 2))
+    (data : ℤ → Option Symbol) (marker out : List Symbol) (right : Bool) (pos : ℤ) :
+    Cfg 2 Symbol WorkWindowResetState word :=
+  ⟨state, ip, ![data, tapeOfList marker], ![(workWindowDirection right : ℤ) * pos, pos], out⟩
+
+private def clearWorkHalf {Symbol : Type*} (data : ℤ → Option Symbol) (right : Bool)
+    (steps : ℕ) (cell : ℤ) : Option Symbol :=
+  if ∃ j : ℕ, j < steps ∧ cell = (workWindowDirection right : ℤ) * (j : ℤ) then none
+  else data cell
+
+private theorem update_clearWorkHalf {Symbol : Type*} (data : ℤ → Option Symbol)
+    (right : Bool) (steps : ℕ) :
+    Function.update (clearWorkHalf data right steps)
+      ((workWindowDirection right : ℤ) * (steps : ℤ)) none =
+        clearWorkHalf data right (steps + 1) := by
+  funext cell
+  rw [Function.update_apply]
+  unfold clearWorkHalf
+  by_cases he : cell = (workWindowDirection right : ℤ) * (steps : ℤ)
+  · rw [ite_eq_left he, ite_eq_left ⟨steps, Nat.lt_succ_self _, he⟩]
+  · rw [ite_eq_right he]
+    congr 1
+    apply propext
+    constructor
+    · rintro ⟨j, hj, hcell⟩
+      exact ⟨j, Nat.lt_succ_of_lt hj, hcell⟩
+    · rintro ⟨j, hj, hcell⟩
+      have hne : j ≠ steps := fun h => he (h ▸ hcell)
+      exact ⟨j, by omega, hcell⟩
+
+private theorem resetMarkedWorkWindow_sweep {Symbol : Type*} {word : List Symbol}
+    (initial : Symbol) (ip : Fin (word.length + 2)) (data : ℤ → Option Symbol)
+    (marker out : List Symbol) (right : Bool) (steps : ℕ) (hs : steps ≤ marker.length) :
+    (resetMarkedWorkWindow initial).runFrom
+      (workWindowResetCfg (some (.sweep right)) ip data marker out right 0) steps =
+        workWindowResetCfg (some (.sweep right)) ip (clearWorkHalf data right steps)
+          marker out right steps := by
+  induction steps with
+  | zero =>
+    have hzero : clearWorkHalf data right 0 = data := by
+      funext z
+      simp [clearWorkHalf]
+    rw [hzero]
+    rfl
+  | succ steps ih =>
+    have hread : tapeOfList marker (steps : ℤ) = some (marker[steps]'(by omega)) := by
+      rw [tapeOfList_ofNat]
+      exact List.getElem?_eq_getElem (by omega)
+    rw [runFrom_succ, ih (by omega), step_of_state rfl]
+    simp only [resetMarkedWorkWindow, tr_ofTr, workWindowResetCfg, Cfg.workTapeSymbols,
+      Matrix.cons_val_one, Matrix.cons_val_zero, hread, Option.isSome_some, ite_true]
+    refine Cfg.ext rfl (by simp [Action.apply]) ?_ ?_ (by simp [Action.apply])
+    · funext tape
+      fin_cases tape
+      · exact update_clearWorkHalf data right steps
+      · rfl
+    · funext tape
+      fin_cases tape
+      · change (workWindowDirection right : ℤ) * (steps : ℤ) + (workWindowDirection right : ℤ) =
+          (workWindowDirection right : ℤ) * (↑(steps + 1) : ℤ)
+        rw [Nat.cast_add, Nat.cast_one, mul_add, mul_one]
+      · simp [Action.apply]
+
+private theorem resetMarkedWorkWindow_rewind {Symbol : Type*} {word : List Symbol}
+    (initial : Symbol) (ip : Fin (word.length + 2)) (data : ℤ → Option Symbol)
+    (marker out : List Symbol) (right : Bool) (steps : ℕ) (hs : steps ≤ marker.length) :
+    (resetMarkedWorkWindow initial).runFrom
+      (workWindowResetCfg (some (.rewind right)) ip data marker out right (marker.length - 1))
+      steps =
+        workWindowResetCfg (some (.rewind right)) ip data marker out right
+          ((marker.length : ℤ) - 1 - (steps : ℤ)) := by
+  induction steps with
+  | zero => simp [runFrom]
+  | succ steps ih =>
+    let j : ℕ := marker.length - 1 - steps
+    have hj : (j : ℤ) = (marker.length : ℤ) - 1 - steps := by omega
+    have hread : tapeOfList marker ((marker.length : ℤ) - 1 - steps) =
+        some (marker[j]'(by omega)) := by
+      rw [← hj, tapeOfList_ofNat]
+      exact List.getElem?_eq_getElem (by omega)
+    rw [runFrom_succ, ih (by omega), step_of_state rfl]
+    simp only [resetMarkedWorkWindow, tr_ofTr, workWindowResetCfg, Cfg.workTapeSymbols,
+      Matrix.cons_val_one, Matrix.cons_val_zero, hread, Option.isSome_some, ite_true]
+    refine Cfg.ext rfl (by simp [Action.apply]) ?_ ?_ (by simp [Action.apply])
+    · funext tape
+      fin_cases tape <;> rfl
+    · funext tape
+      fin_cases tape
+      · cases right <;> simp [Action.apply, workWindowDirection] <;> omega
+      · simp [Action.apply]; omega
+
+private theorem resetMarkedWorkWindow_half {Symbol : Type*} {word : List Symbol}
+    (initial : Symbol) (ip : Fin (word.length + 2)) (data : ℤ → Option Symbol)
+    (marker out : List Symbol) (right : Bool) :
+    (resetMarkedWorkWindow initial).runFrom
+      (workWindowResetCfg (some (.sweep right)) ip data marker out right 0)
+      (2 * marker.length + 2) =
+        workWindowResetCfg (some (if right then .sweep false else .restore)) ip
+          (clearWorkHalf data right (marker.length + 1)) marker out right 0 := by
+  let n := marker.length
+  have hEnd : tapeOfList marker (n : ℤ) = none :=
+    (tapeOfList_eq_none_iff _ _).mpr (Or.inr (by omega))
+  have hNeg : tapeOfList marker (-1 : ℤ) = none :=
+    (tapeOfList_eq_none_iff _ _).mpr (Or.inl (by omega))
+  rw [show 2 * marker.length + 2 = n + 1 + n + 1 by omega, runFrom_succ,
+    runFrom_add, runFrom_succ,
+    resetMarkedWorkWindow_sweep initial ip data marker out right n le_rfl]
+  have hturn :
+      (resetMarkedWorkWindow initial).step
+        (workWindowResetCfg (some (.sweep right)) ip (clearWorkHalf data right n)
+          marker out right (n : ℤ)) =
+        workWindowResetCfg (some (.rewind right)) ip (clearWorkHalf data right (n + 1))
+          marker out right ((n : ℤ) - 1) := by
+    rw [step_of_state rfl]
+    simp only [resetMarkedWorkWindow, tr_ofTr, workWindowResetCfg, Cfg.workTapeSymbols,
+      Matrix.cons_val_one, Matrix.cons_val_zero, hEnd, Option.isSome_none]
+    refine Cfg.ext rfl (by simp [Action.apply]) ?_ ?_ (by simp [Action.apply])
+    · funext tape
+      fin_cases tape
+      · exact update_clearWorkHalf data right n
+      · rfl
+    · funext tape
+      fin_cases tape
+      · cases right <;> simp [Action.apply, workWindowDirection] <;> omega
+      · simp [Action.apply]; omega
+  rw [hturn, resetMarkedWorkWindow_rewind initial ip _ marker out right n le_rfl,
+    show (marker.length : ℤ) - 1 - (n : ℤ) = -1 by omega, step_of_state rfl]
+  simp only [resetMarkedWorkWindow, tr_ofTr, workWindowResetCfg, Cfg.workTapeSymbols,
+    Matrix.cons_val_one, Matrix.cons_val_zero, hNeg, Option.isSome_none]
+  refine Cfg.ext rfl (by simp [Action.apply]) ?_ ?_ (by simp [Action.apply])
+  · funext tape
+    fin_cases tape <;> rfl
+  · funext tape
+    fin_cases tape
+    · cases right <;> simp [Action.apply, workWindowDirection]
+    · simp [Action.apply]
+
+/-- A marker word of length `r` suffices to reset an arbitrary tape supported on
+`[-r,r]`. The restored cell is at the origin and the marker is ready for another call. -/
+theorem runFrom_resetMarkedWorkWindow {Symbol : Type*} {word : List Symbol}
+    (initial : Symbol) (ip : Fin (word.length + 2)) (data : ℤ → Option Symbol)
+    (marker out : List Symbol)
+    (hData : ∀ z, (marker.length : ℤ) < |z| → data z = none) :
+    (resetMarkedWorkWindow initial).runFrom
+      ⟨some (resetMarkedWorkWindow initial).q₀, ip, ![data, tapeOfList marker], ![0, 0], out⟩
+      (4 * marker.length + 5) =
+        ⟨none, ip, ![tapeOfList [initial], tapeOfList marker], ![0, 0], out⟩ := by
+  change (resetMarkedWorkWindow initial).runFrom
+    (workWindowResetCfg (some (.sweep true)) ip data marker out true 0) (4 * marker.length + 5) =
+      workWindowResetCfg none ip (tapeOfList [initial]) marker out true 0
+  let n := marker.length
+  have hclear :
+      clearWorkHalf (clearWorkHalf data true (n + 1)) false (n + 1) = fun _ => none := by
+    funext z
+    by_cases hlo : |z| ≤ (n : ℤ)
+    · have hRange := abs_le.mp hlo
+      by_cases hneg : z ≤ 0
+      · have hindex : ∃ j : ℕ, j < n + 1 ∧
+            z = (workWindowDirection false : ℤ) * (j : ℤ) := by
+          refine ⟨(-z).toNat, by omega, ?_⟩
+          simp [workWindowDirection]
+          omega
+        exact ite_eq_left hindex
+      · have hindex : ∃ j : ℕ, j < n + 1 ∧
+            z = (workWindowDirection true : ℤ) * (j : ℤ) := by
+          refine ⟨z.toNat, by omega, ?_⟩
+          simp [workWindowDirection]
+          omega
+        change (if _ then none else clearWorkHalf data true (n + 1) z) = none
+        rw [show clearWorkHalf data true (n + 1) z = none from ite_eq_left hindex]
+        split <;> rfl
+    · have hblank := hData z (lt_of_not_ge hlo)
+      simp [clearWorkHalf, hblank]
+  rw [show 4 * marker.length + 5 = (2 * n + 2) + (2 * n + 2) + 1 by omega,
+    runFrom_succ, runFrom_add, resetMarkedWorkWindow_half]
+  have hp (s : Option WorkWindowResetState) (tape : ℤ → Option Symbol) :
+      workWindowResetCfg s ip tape marker out true 0 =
+        workWindowResetCfg s ip tape marker out false 0 := by
+    simp [workWindowResetCfg]
+  rw [hp, ite_eq_left rfl, resetMarkedWorkWindow_half, ite_eq_right Bool.false_ne_true,
+    hclear, step_of_state rfl]
+  simp only [resetMarkedWorkWindow, tr_ofTr, workWindowResetCfg]
+  refine Cfg.ext rfl (by simp [Action.apply]) ?_ ?_ (by simp [Action.apply])
+  · funext tape z
+    fin_cases tape
+    · by_cases hz : z = 0
+      · subst z
+        simp [Action.apply, tapeOfList_zero]
+      · simp [Action.apply, Function.update_of_ne hz, tapeOfList_cons_of_ne _ _ hz]
+    · rfl
+  · funext tape
+    fin_cases tape <;> simp [Action.apply]
 
 end MultiTapeTM
 
