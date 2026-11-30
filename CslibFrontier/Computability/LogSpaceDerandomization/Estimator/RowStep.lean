@@ -176,9 +176,9 @@ end Table
 
 open Classical in
 /-- **The error of a row table.** The tables of the lines are bounded by `C₁`, the accounts add up
-to the entries and every line is dominated by the entry, up to `K₀`. The errors of the lines and of the
-preparation are paid by their scales and budgets, up to `δ`. The constant depends on neither the
-rates, nor the budget, nor the sample space. -/
+to the entries and every line is dominated by the entry, up to `K₀`. The errors of the lines and of
+the preparation are paid by their scales and budgets, up to `δ`. The constant depends on neither
+the rates, nor the budget, nor the sample space. -/
 theorem rowTable_rootDistPow_le {e g η₀ T R₀ L ζ scale τ Mass : ℝ} {K : ℕ} (hK : 0 < K)
     (hs : 0 < scale) (hmargin : scale ≤ η₀) (hsmall : |ζ| ≤ scale / 2)
     (hcapscale : scale ≤ T / 10000) (hMass : 0 ≤ Mass) {η : ℝ} (hη : 0 < η) (hηs : η ≤ scale)
