@@ -3053,7 +3053,11 @@ public import CslibFrontier.Computability.Circuit.Monotone.BipartiteMatching
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinct.Migration.ParamsCompute.Arena
 public import CslibFrontier.Computability.Distributed.MutualExclusion.FilterLock
 public import CslibFrontier.Computability.Complexity.Problems.Bipartite
+public import CslibFrontier.Computability.LogSpaceDerandomization.RootMetric.DyadicEnvelope
+public import CslibFrontier.Computability.LogSpaceDerandomization.RootMetric.GateError
 public import CslibFrontier.Computability.LogSpaceDerandomization.RootMetric.Minkowski
+public import CslibFrontier.Computability.LogSpaceDerandomization.RootMetric.RelativeMean
+public import CslibFrontier.Computability.LogSpaceDerandomization.RootMetric.SlackNoise
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Strassen.Initialize
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Alternating.WordGame
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.FoldCompiler
@@ -10429,6 +10433,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.I
 public import CslibFrontier.Computability.Circuit.Arithmetic.ROABP
 public import CslibFrontier.Computability.Circuit.Boolean.Iteration.Record
 public import CslibFrontier.Computability.LogSpaceDerandomization.NormalizedAtomRows.ActualMoment
+public import CslibFrontier.Computability.LogSpaceDerandomization.NormalizedAtomRows.PrefixMoment
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Pruned.Finish
 public import CslibFrontier.Algorithms.Lean.Query.Select.SecondMin.Trace
 public import CslibFrontier.Foundations.LinearAlgebra.Tensor.Amplify
