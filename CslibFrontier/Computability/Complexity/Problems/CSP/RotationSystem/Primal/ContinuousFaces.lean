@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.Primal.GeneralFaces
 public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.VertexSectors
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorChains
+import CslibFrontier.Computability.Complexity.Problems.Graph.DartConnectivity
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Equality
 
 /-!
@@ -98,12 +99,8 @@ private theorem ScopeFaceWalks.exists_continuous_with_complement_faces {F : CSP 
     have hr : r = hP.rotation :=
       Graph.RotationSystem.ext_rotate (Equiv.ext ((hstable cuts hsmall).rotate_eq hclock))
     subst r
-    have hinj : Function.Injective f := by
-      intro A B
-      refine Quotient.inductionOn₂ A B fun a b hab => ?_
-      have ha := Graph.RotationSystem.vertex_mem hG a
-      have hb := Graph.RotationSystem.vertex_mem hG b
-      exact Quotient.sound ((hsame a b ⟨ha, hb, hconn ⟨_, ha⟩ ⟨_, hb⟩⟩).mp hab)
+    have hinj := hP.rotation.injective_faceMap_of_preconnected hG hconn
+      (fun d e h => (hsame d e h).mp)
     refine ⟨cuts, w, hw, hP.rotation, hclock, walks.faceEmbedding.trans ⟨f, hinj⟩, ?_⟩
     intro o
     simp only [hw]

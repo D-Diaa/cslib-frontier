@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorTransport
+import CslibFrontier.Computability.Complexity.Problems.Graph.DartConnectivity
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.AccessSectors
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.Rotation
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.VertexStars
@@ -237,10 +238,7 @@ theorem IsEmbedding.compl_components_euler (hD : D.IsEmbedding)
       (fun i => i.elim0) (fun i => i.elim0) (fun i => i.elim0) (fun i => i.elim0)
   have hc (u : ℕ) (hu : u ∈ G.vertices) (v : ℕ) (hv : v ∈ G.vertices) :
       RotationCertificate.SameComponent G u v := ⟨hu, hv, hconn ⟨u, hu⟩ ⟨v, hv⟩⟩
-  have hinj : Function.Injective f := by
-    intro F F'
-    refine Quotient.inductionOn₂ F F' (fun d e h => ?_)
-    exact Quotient.sound ((hsame d e (hc _ (vertex_mem hG d) _ (vertex_mem hG e))).mp h)
+  have hinj := r.injective_faceMap_of_preconnected hG hconn (fun d e h => (hsame d e h).mp)
   let d : G.Dart := (⟨0, List.length_pos_iff.mpr hE⟩, false)
   have heuler := (r.numericalGenusZero_iff_connected_euler hG hc d).mp hgenus
   rwa [Nat.card_congr (Equiv.ofBijective f ⟨hinj, hsurj⟩)] at heuler
