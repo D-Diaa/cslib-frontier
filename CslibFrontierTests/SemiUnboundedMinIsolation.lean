@@ -1334,4 +1334,23 @@ example :
   have hExit := layerValueExit_selected tapes value (cfg.tapes.withState none) hWords
   exact ⟨trace, _, hr, rfl, hExit 2, hExit 4, rfl⟩
 
+-- Rejection ignores a marked, displaced reply and leaves the candidate tape blank.
+open Turing Turing.MultiTapeTM Turing.CountingAuxPDA in
+example :
+    let copy : Fin 3 ↪ Fin 4 := Fin.castLEEmb (by decide)
+    let cfg : AuxPDA.Cfg 4 Bool Bool Unit [] :=
+      ⟨{ wordsCfgAt [] 0 none ![[], [true, true], [], [false]] [] with
+        workTapePos := ![0, 1, 0, 0] }, [true]⟩
+    let publish := publishLayerChildState copy 3
+    ∃ trace out, publish.runBranch (Sequential.start publish cfg) trace = some out ∧
+      out.Halted ∧ out.tapes.workTapes 0 = tapeOfList [] ∧
+        out.tapes.workTapes 1 = tapeOfList [true, true] ∧
+        out.tapes.workTapePos 1 = 1 ∧ out.stack = [true] := by
+  intro copy cfg publish
+  have hReady : LayerChildPublicationReady copy 3 cfg none := by
+    refine ⟨rfl, rfl, ?_, ?_⟩ <;> intro hf <;> cases hf
+  obtain ⟨_, ⟨trace, hr, _⟩, _⟩ :=
+    publishLayerChildState_fromCfg copy 3 cfg none 0 (Nat.zero_le _) hReady
+  exact ⟨trace, _, hr, rfl, rfl, rfl, rfl, rfl⟩
+
 end CslibFrontierTests.SemiUnboundedMinIsolation

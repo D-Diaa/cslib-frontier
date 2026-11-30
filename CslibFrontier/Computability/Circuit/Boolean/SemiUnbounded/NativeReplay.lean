@@ -18822,6 +18822,41 @@ private structure NativeLayerReplyReady {k m : ℕ} {Q S : Type}
   inputWidth : (encLayerReplyInput (resume, some answer)).length ≤ width
   outputWidth : (encOption encNextLayerState (applyLayerReply (resume, some answer))).length ≤ width
 
+section LayerReplySuccess
+
+open MultiTapeTM
+
+/-- The decoded reply and the geometry needed by the next phase on an accepting exit. -/
+private structure NativeLayerReplySuccess {m : ℕ} {S : Type}
+    (status reply : Fin m) (cfg : AuxPDA.Cfg m Bool Bool S input)
+    (resume : LayerReplyContext) (width : ℕ) (answer : Option ℕ) : Prop where
+  observed : nativeLayerSweepObserve status reply width cfg = some answer
+  atOrigin : cfg.tapes.workTapePos reply = 0
+  width_le : (encOption encNextLayerState (applyLayerReply (resume, some answer))).length ≤ width
+
+/-- Reading the reply under its guard gives its exact outer success tag and inner weight. -/
+private theorem NativeLayerReplyReady.success {k m : ℕ} {Q S : Type}
+    {tm : MultiTapeTM (k + 1) Bool Q} {bank : LayerReplyTapes k m}
+    {cfg : AuxPDA.Cfg m Bool Bool S input} {resume : LayerReplyContext} {answer : Option ℕ}
+    {clock space width : ℕ} (ready : NativeLayerReplyReady tm bank cfg resume answer
+      clock space width) (status : Fin m)
+    (hGuard : Loop.test (nativeLayerScanGuard status (bank.registers 3)) cfg = true) :
+    NativeLayerReplySuccess status (bank.registers 3) cfg resume width answer := by
+  refine ⟨?_, ready.packed.origins 3, ready.outputWidth⟩
+  have hWord : cfg.tapes.workTapes (bank.registers 3) =
+      tapeOfList (encLayerWeightReply (some answer)) := ready.packed.words 3
+  have hLen : (encLayerWeightReply (some answer)).length ≤ width := by
+    have hh := ready.inputWidth
+    simp only [encLayerReplyInput, length_encPair] at hh
+    omega
+  unfold nativeLayerSweepObserve
+  rw [ite_eq_left ((nativeLayerScanGuard_test status _ cfg).mp hGuard), hWord]
+  have hzero : (0 : ℤ) = ((0 : ℕ) : ℤ) := rfl
+  rw [hzero, readSweepWord_tapeOfList, List.drop_zero, List.take_of_length_le hLen]
+  exact (Decoder.nat.option.option).decode_enc (some answer)
+
+end LayerReplySuccess
+
 open MultiTapeTM in
 private def nativeLayerReplyData {m : ℕ} {S : Type} (status reply : Fin m)
     (cfg : AuxPDA.Cfg m Bool Bool S input) (resume : LayerReplyContext) (width : ℕ) :
@@ -18897,18 +18932,8 @@ private theorem nativeLayerReply_correct {k m : ℕ} {Q S : Type}
   by_cases h : tag = true
   · have hs : Loop.test (nativeLayerScanGuard status reply) cfg = true := hTag.symm.trans h
     obtain ⟨answer, ready⟩ := hReady hs
-    have hWord : cfg.tapes.workTapes reply = tapeOfList (encLayerWeightReply (some answer)) :=
-      ready.packed.words 3
-    have hLen : (encLayerWeightReply (some answer)).length ≤ width := by
-      have hh := ready.inputWidth
-      simp only [encLayerReplyInput, length_encPair] at hh
-      omega
-    have hObserve : nativeLayerSweepObserve status reply width cfg = some answer := by
-      unfold nativeLayerSweepObserve
-      rw [ite_eq_left ((nativeLayerScanGuard_test status reply cfg).mp hs), hWord]
-      have hzero : (0 : ℤ) = ((0 : ℕ) : ℤ) := rfl
-      rw [hzero, readSweepWord_tapeOfList, List.drop_zero, List.take_of_length_le hLen]
-      exact (Decoder.nat.option.option).decode_enc (some answer)
+    have hObserve : nativeLayerSweepObserve status reply width cfg = some answer :=
+      (ready.success status hs).observed
     let word := encOption encNextLayerState (applyLayerReply (resume, some answer))
     have hData : data = { cfg.tapes.withState (none : Option Unit) with
         workTapes := Function.update cfg.tapes.workTapes reply (tapeOfList word) } := by
@@ -18972,7 +18997,11 @@ private def NativeLayerChildWithReplySpec {core capacity big k : ℕ} {S Q : Typ
         reply.runBranch (Sequential.start reply mid) after = some final ∧ final.Halted ∧
         final.tapes.withState (none : Option Unit) =
           nativeLayerReplyData status (replyBank.registers 3) mid command.resume replyWidth ∧
-        final.stack = mid.stack ∧ (correspondence trace).val = trace.val ++ after
+        final.stack = mid.stack ∧
+        (Loop.test (nativeLayerScanGuard status (replyBank.registers 3)) mid = true →
+          ∃ answer, NativeLayerReplySuccess status (replyBank.registers 3) mid
+            command.resume replyWidth answer) ∧
+        (correspondence trace).val = trace.val ++ after
 
 open MultiTapeTM in
 /-- Run a child sweep and consume its reply in place. Each complete child trace has
@@ -19036,7 +19065,482 @@ private theorem nativeLayerChildWithReply_correct {core capacity big k : ℕ} {S
       step trace.val mid hMid hHalt
     have hEq := runBranch_unique_of_actions_length_le_one reply hDet hAfter he hFinal hh
     have hf : final = expected := Option.some.inj ((hEq ▸ hAfter).symm.trans he)
-    exact ⟨mid, after, final, hMid, hHalt, hAfter, hFinal, hf.symm ▸ hd, hf.symm ▸ hs, hJoined⟩
+    refine ⟨mid, after, final, hMid, hHalt, hAfter, hFinal, hf.symm ▸ hd, hf.symm ▸ hs,
+      ?_, hJoined⟩
+    intro hGuard
+    obtain ⟨answer, hReply⟩ := hReady trace.val mid hMid hHalt hGuard
+    exact ⟨answer, hReply.success status hGuard⟩
+
+section LayerChildStatePublication
+
+open MultiTapeTM
+
+/-- Publish a resumed state only after a successful child sweep. The rejected
+branch leaves the blank candidate in place and never reads the reply word. -/
+private noncomputable def publishLayerChildState {m : ℕ} (copy : Fin 3 ↪ Fin m)
+    (status : Fin m) :=
+  let save := ofMultiTapeCTM (StackSym := Bool)
+    (MultiTapeCTM.ofDeterministic (replaceWorkWord copy true))
+  dispatch (layerContinuationCase save) (nativeLayerScanGuard status (copy 1))
+
+private theorem publishLayerChildState_deterministic {m : ℕ} (copy : Fin 3 ↪ Fin m)
+    (status : Fin m) (cfg : AuxPDA.Cfg m Bool Bool
+      (layerMachineState (publishLayerChildState copy status)) input) :
+    ((publishLayerChildState copy status).actions cfg).length ≤ 1 := by
+  apply Dispatch.actions_length_le_one
+  intro b c
+  cases b
+  · exact ofDeterministic_actions_length_le_one (nop m Bool) c
+  · exact ofDeterministic_actions_length_le_one (replaceWorkWord copy true) c
+
+private theorem publishLayerChildState_finite {m : ℕ} (copy : Fin 3 ↪ Fin m)
+    (status : Fin m) : Finite (layerMachineState (publishLayerChildState copy status)) := by
+  let save := ofMultiTapeCTM (StackSym := Bool)
+    (MultiTapeCTM.ofDeterministic (replaceWorkWord copy true))
+  have : Finite (layerMachineState save) := by
+    dsimp only [save, replaceWorkWord, layerMachineState]
+    infer_instance
+  have hCase (b : Bool) : Finite (LayerContinuationState (layerMachineState save) b) := by
+    cases b
+    · exact inferInstanceAs (Finite Unit)
+    · exact inferInstanceAs (Finite (layerMachineState save))
+  let _ : ∀ b, Finite (LayerContinuationState (layerMachineState save) b) := hCase
+  exact inferInstanceAs (Finite (Option (Σ b, LayerContinuationState (layerMachineState save) b)))
+
+private structure LayerChildPublicationReady {m : ℕ} {S : Type}
+    (copy : Fin 3 ↪ Fin m) (status : Fin m)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (next : Option (NextLayerState ℕ)) : Prop where
+  blank : cfg.tapes.workTapes (copy 0) = tapeOfList []
+  selected : Loop.test (nativeLayerScanGuard status (copy 1)) cfg = next.isSome
+  words : next.isSome = true → ∀ i, cfg.tapes.workTapes (copy i) =
+    tapeOfList (![[], encOption encNextLayerState next, []] i)
+  origins : next.isSome = true → ∀ i, cfg.tapes.workTapePos (copy i) = 0
+
+private def publishLayerChildStateData {m : ℕ} {S : Type} (copy : Fin 3 ↪ Fin m)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (next : Option (NextLayerState ℕ)) :
+    Cfg m Bool Unit input :=
+  { cfg.tapes.withState (none : Option Unit) with
+    workTapes := Function.update cfg.tapes.workTapes (copy 0)
+      (tapeOfList (encOption encNextLayerState next)) }
+
+/-- A fixed publication trace writes the exact optional successor. Failed sweeps can
+leave arbitrary data and head positions on their own tapes. -/
+private theorem publishLayerChildState_fromCfg {m : ℕ} {S : Type}
+    (copy : Fin 3 ↪ Fin m) (status : Fin m)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (next : Option (NextLayerState ℕ))
+    (width : ℕ) (hWidth : (encOption encNextLayerState next).length ≤ width)
+    (hReady : LayerChildPublicationReady copy status cfg next) :
+    let machine := publishLayerChildState copy status
+    let entry := Sequential.start machine cfg
+    let data := publishLayerChildStateData copy cfg next
+    let final : AuxPDA.Cfg m Bool Bool (layerMachineState machine) input :=
+      ⟨data.withState none, cfg.stack⟩
+    let cost := 3 * width + 17
+    machine.HaltsWithin cost entry ∧
+      (∃ trace, machine.runBranch entry trace = some final ∧
+        ∀ other out, machine.runBranch entry other = some out → out.Halted →
+          other = trace ∧ out = final) ∧
+      ∀ radius : ℕ, (∀ i, |cfg.tapes.workTapePos i| ≤ (radius : ℤ)) →
+        ∀ trace out, machine.runBranch entry trace = some out →
+          ∀ i, |out.tapes.workTapePos i| ≤ (radius + cost : ℕ) := by
+  intro machine entry data final cost
+  let tm := replaceWorkWord copy true
+  let save := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic tm)
+  let phase := layerContinuationCase save
+  let select := nativeLayerScanGuard status (copy 1)
+  let tag := Dispatch.selected select cfg
+  have hTag : tag = next.isSome := hReady.selected
+  have det := publishLayerChildState_deterministic (input := input) copy status
+  have hBranch :
+      ∃ (trace : List ℕ) (out : AuxPDA.Cfg m Bool Bool (LayerContinuationState
+          (layerMachineState save) tag) input),
+        trace.length ≤ 3 * width + 16 ∧
+        (phase tag).runBranch (Dispatch.start phase tag cfg) trace = some out ∧
+        out.Halted ∧ out.tapes.withState (none : Option Unit) = data ∧ out.stack = cfg.stack := by
+    cases next with
+    | none =>
+      have hTagFalse : tag = false := hTag
+      have hData : data = cfg.tapes.withState none := by
+        refine Cfg.ext rfl rfl ?_ rfl rfl
+        change Function.update cfg.tapes.workTapes (copy 0) (tapeOfList []) = _
+        rw [← hReady.blank, Function.update_eq_self]
+        rfl
+      obtain ⟨ht, trace, hr, _⟩ := layerContinuationCase_rejected save cfg
+      rw [hTagFalse]
+      exact ⟨trace, _, (ht.length_le hr).trans (by omega), hr, rfl, hData.symm, rfl⟩
+    | some state =>
+      have hTagTrue : tag = true := hTag
+      let start := Sequential.start save cfg
+      let word := encOption encNextLayerState (some state)
+      let answer : AuxPDA.Cfg m Bool Bool (layerMachineState save) input :=
+        ⟨data.withState none, cfg.stack⟩
+      have hh : tm.runFrom start.tapes (3 * word.length + 16) = answer.tapes := by
+        have hRun := (runsBetween_replaceWorkWord copy true
+          (cfg.tapes.withState (none : Option Unit))
+          [] word (hReady.words rfl) (hReady.origins rfl)).1
+        have hClock : (2 + 3 * (([] : List Bool).length + 1) + 1) +
+            (3 * word.length + 10) = 3 * word.length + 16 := by
+          simp only [List.length_nil]
+          omega
+        rw [← hClock]
+        exact hRun
+      obtain ⟨trace, ⟨hLen, hr⟩, _⟩ := existsUnique_runBranch_ofDeterministic tm start _
+        (by rw [hh]; rfl)
+      rw [hh] at hr
+      rw [hTagTrue]
+      exact ⟨trace, answer, hLen.trans (by dsimp only [word]; omega), hr, rfl, rfl, rfl⟩
+  obtain ⟨trace, out, hLen, hr, hh, hd, hs⟩ := hBranch
+  have hOut : Dispatch.embed tag out = final :=
+    AuxPDA.Cfg.ext (Cfg.ext ((Dispatch.embed_halted_iff tag out).mpr hh)
+      (congrArg (fun c : Cfg m Bool Unit input => c.inputPos) hd)
+      (congrArg (fun c : Cfg m Bool Unit input => c.workTapes) hd)
+      (congrArg (fun c : Cfg m Bool Unit input => c.workTapePos) hd)
+      (congrArg (fun c : Cfg m Bool Unit input => c.output) hd)) hs
+  have hRun : machine.runBranch entry (0 :: trace) = some final := by
+    change (dispatch phase select).runBranch (Dispatch.entry _ cfg) (0 :: trace) = _
+    rw [Dispatch.runBranch_entry]
+    change ((phase tag).runBranch (Dispatch.start phase tag cfg) trace).map
+      (Dispatch.embed tag) = _
+    rw [hr, Option.map_some, hOut]
+  have ht : machine.HaltsWithin cost entry :=
+    (haltsWithin_of_runBranch_of_actions_length_le_one machine det hRun rfl).mono
+      (by change trace.length + 1 ≤ 3 * width + 17; omega)
+  refine ⟨ht, ⟨0 :: trace, hRun, ?_⟩, ?_⟩
+  · intro other endCfg hRun' hHalt
+    have he := runBranch_unique_of_actions_length_le_one machine det hRun' hRun hHalt rfl
+    exact ⟨he, Option.some.inj ((he ▸ hRun').symm.trans hRun)⟩
+  · intro radius hRadius indices endCfg hr'
+    exact abs_workTapePos_le_of_length_le hr' hRadius (ht.length_le hr')
+
+
+/-- The in-place update preserves selection and leaves a safe source for publishing the
+next state. An unsuccessful sweep may leave an arbitrary reply word and head position. -/
+private theorem nativeLayerReplyData_publicationReady {m : ℕ} {S T : Type}
+    (copy : Fin 3 ↪ Fin m) (status : Fin m)
+    (raw : AuxPDA.Cfg m Bool Bool S input) (out : AuxPDA.Cfg m Bool Bool T input)
+    (resume : LayerReplyContext) (width : ℕ) (hStatus : status ≠ copy 1)
+    (hCandidate : raw.tapes.workTapes (copy 0) = tapeOfList [] ∧ raw.tapes.workTapePos (copy 0) = 0)
+    (hScratch : raw.tapes.workTapes (copy 2) = tapeOfList [] ∧ raw.tapes.workTapePos (copy 2) = 0)
+    (hAccepted : Loop.test (nativeLayerScanGuard status (copy 1)) raw = true →
+      ∃ answer, NativeLayerReplySuccess status (copy 1) raw resume width answer)
+    (hPost : out.tapes.withState (none : Option Unit) =
+      nativeLayerReplyData status (copy 1) raw resume width) :
+    let next := applyLayerReply (resume, nativeLayerSweepObserve status (copy 1) width raw)
+    LayerChildPublicationReady copy status out next ∧
+      (encOption encNextLayerState next).length ≤ width := by
+  intro next
+  have hHeads : out.tapes.workTapePos = raw.tapes.workTapePos := by
+    change (out.tapes.withState (none : Option Unit)).workTapePos = _
+    rw [hPost]
+    unfold nativeLayerReplyData
+    split <;> rfl
+  have hKeep (i : Fin m) (hi : i ≠ copy 1) :
+      out.tapes.workTapes i = raw.tapes.workTapes i := by
+    change (out.tapes.withState (none : Option Unit)).workTapes i = _
+    rw [hPost]
+    unfold nativeLayerReplyData
+    split
+    · exact Function.update_of_ne hi _ _
+    · rfl
+  have hBlank : out.tapes.workTapes (copy 0) = tapeOfList [] :=
+    (hKeep _ (copy.injective.ne (by decide))).trans hCandidate.1
+  by_cases h : Loop.test (nativeLayerScanGuard status (copy 1)) raw = true
+  · obtain ⟨answer, hGood⟩ := hAccepted h
+    have hNext : next = some (resume.advance answer) := by
+      dsimp only [next]
+      rw [hGood.observed]
+      rfl
+    have hReply : out.tapes.workTapes (copy 1) = tapeOfList (encOption encNextLayerState next) := by
+      change (out.tapes.withState (none : Option Unit)).workTapes (copy 1) = _
+      rw [hPost]
+      simp only [nativeLayerReplyData, h, ite_true, Function.update_self]
+      rfl
+    have hTag : Loop.test (nativeLayerScanGuard status (copy 1)) out = true := by
+      apply (nativeLayerScanGuard_test status (copy 1) out).mpr
+      refine ⟨?_, ?_⟩
+      · change out.tapes.workTapes status (out.tapes.workTapePos status) = _
+        rw [hKeep status hStatus, hHeads]
+        exact ((nativeLayerScanGuard_test status (copy 1) raw).mp h).1
+      · change out.tapes.workTapes (copy 1) (out.tapes.workTapePos (copy 1)) = _
+        rw [hReply, hHeads, hGood.atOrigin, hNext, tapeOfList_zero]
+        rfl
+    refine ⟨⟨hBlank, hTag.trans ?_, ?_, ?_⟩, ?_⟩
+    · rw [hNext]
+      rfl
+    · intro _ i
+      fin_cases i
+      · exact hBlank
+      · exact hReply
+      · exact (hKeep _ (copy.injective.ne (by decide))).trans hScratch.1
+    · intro _ i
+      rw [hHeads]
+      fin_cases i
+      · exact hCandidate.2
+      · exact hGood.atOrigin
+      · exact hScratch.2
+    · dsimp only [next]
+      rw [hGood.observed]
+      exact hGood.width_le
+  · have hc : ¬(raw.tapes.workTapeSymbols status = some true ∧
+        raw.tapes.workTapeSymbols (copy 1) = some true) :=
+      fun he => h ((nativeLayerScanGuard_test status (copy 1) raw).mpr he)
+    have hObs : nativeLayerSweepObserve status (copy 1) width raw = none := by
+      simp [nativeLayerSweepObserve, hc]
+    have hNext : next = none := by
+      dsimp only [next]
+      rw [hObs]
+      rfl
+    have hCells : out.tapes.workTapes = raw.tapes.workTapes := by
+      change (out.tapes.withState (none : Option Unit)).workTapes = _
+      rw [hPost]
+      simp [nativeLayerReplyData, h, Cfg.withState]
+    have hTag : Loop.test (nativeLayerScanGuard status (copy 1)) out =
+        Loop.test (nativeLayerScanGuard status (copy 1)) raw := by
+      simp only [Loop.test, nativeLayerScanGuard, Cfg.workTapeSymbols, hCells, hHeads]
+    refine ⟨⟨hBlank, ?_, ?_, ?_⟩, ?_⟩
+    · rw [hTag, hNext]
+      exact Bool.eq_false_iff.mpr h
+    · rw [hNext]
+      intro hn
+      cases hn
+    · rw [hNext]
+      intro hn
+      cases hn
+    · rw [hNext]
+      exact Nat.zero_le _
+
+/-- The candidate and publication scratch sit outside the nested sweep.
+The source is the sweep's actual resumed reply tape. -/
+private structure LayerChildPublicationPlacement {small m : ℕ}
+    (pad : Fin small ↪ Fin m) (pub : Fin 3 ↪ Fin m) (reply status : Fin m)
+    (loaded : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ) : Prop where
+  source : pub 1 = reply
+  sourceInside : pub 1 ∈ Set.range pad
+  statusSeparate : status ≠ pub 1
+  candidateOutside : pub 0 ∉ Set.range pad
+  candidateBlank : loaded (pub 0) = tapeOfList []
+  candidateOrigin : heads (pub 0) = 0
+  scratchOutside : pub 2 ∉ Set.range pad
+  scratchBlank : loaded (pub 2) = tapeOfList []
+  scratchOrigin : heads (pub 2) = 0
+
+private noncomputable def nativeLayerChildWithPublication {small big k : ℕ} {S Q : Type}
+    (pad : Fin (small + 1) ↪ Fin big) (bank : Fin 4 ↪ Fin big) (copy pub : Fin 3 ↪ Fin big)
+    (sweep : CountingAuxPDA (small + 1) Bool Bool S) (tm : MultiTapeTM (k + 1) Bool Q)
+    (replyBank : LayerReplyTapes k big) (status : Fin big) :=
+  (nativeLayerChildWithReply pad bank copy sweep tm replyBank status).seq
+    (publishLayerChildState pub status)
+
+private def NativeLayerChildWithPublicationSpec {core capacity big k : ℕ} {S Q : Type}
+    (layout : ReplayVisitLayout core)
+    (pad : Fin (core + 2 + 4 + capacity + 1 + 1) ↪ Fin big) (bank : Fin 4 ↪ Fin big)
+    (copy pub : Fin 3 ↪ Fin big)
+    (sweep : CountingAuxPDA (core + 2 + 4 + capacity + 1 + 1) Bool Bool S)
+    (tm : MultiTapeTM (k + 1) Bool Q) (replyBank : LayerReplyTapes k big) (status : Fin big)
+    (input : List Bool) (command : LayerChildCommand) (incoming : Fin 6 → List Bool)
+    (marker : List Bool)
+    (extras : Fin big → ℤ → Option Bool) (heads : Fin big → ℤ)
+    (sweepClock width radius queryClock querySpace replyWidth : ℕ) : Prop :=
+    let old := appendLayerTallyTape (layerSweepLoadEntry (input := input) layout incoming) marker
+    let base := old.embedTapes pad extras heads
+    let raw := nativeLayerChildCall pad bank copy sweep
+    let first := Sequential.start raw base
+    let program := nativeLayerChildWithPublication pad bank copy pub sweep tm replyBank status
+    let start := Sequential.start program base
+    let fuel := (9 * width + 28) + ((6 * width + 16) + sweepClock)
+    let replyCost := max (queryClock + layerQueryPadding replyWidth) 1 + 1
+    let pubCost := 3 * replyWidth + 17
+    let preSpan := radius + max (9 * width + 28) (6 * width + 16) +
+      querySpace + (big - (k + 1 + 1)) + layerQueryPadding replyWidth
+    Finite (layerMachineState program) ∧
+    program.HaltsWithin (fuel + replyCost + pubCost) start ∧
+    (∀ trace out, program.runBranch start trace = some out →
+      ∀ i, |out.tapes.workTapePos i| ≤ (preSpan + pubCost : ℕ)) ∧
+    ∃ correspondence : ↥(raw.branches fuel first) ≃
+      ↥(program.branches (fuel + replyCost + pubCost) start),
+      ∀ trace, ∃ mid final,
+        raw.runBranch first trace.val = some mid ∧ mid.Halted ∧
+        program.runBranch start (correspondence trace).val = some final ∧ final.Halted ∧
+        let observed := nativeLayerSweepObserve status (replyBank.registers 3) replyWidth mid
+        let next := applyLayerReply (command.resume, observed)
+        let after : AuxPDA.Cfg big Bool Bool Unit input :=
+          ⟨nativeLayerReplyData status (replyBank.registers 3) mid command.resume replyWidth,
+            mid.stack⟩
+        final.tapes.withState (none : Option Unit) = publishLayerChildStateData pub after next ∧
+          final.stack = mid.stack ∧
+          (encOption encNextLayerState next).length ≤ replyWidth ∧
+          ∀ i ∉ Set.range pad,
+            final.tapes.workTapes i = Function.update (layerChildCallCells bank command extras)
+              (pub 0) (tapeOfList (encOption encNextLayerState next)) i ∧
+            final.tapes.workTapePos i = heads i
+
+/-- A child call and its native reply leave a candidate state for the controller.
+Every complete child trace has one extension through reply handling and publication. -/
+private theorem nativeLayerChildWithPublication_correct {core capacity big k : ℕ} {S Q : Type}
+    (layout : ReplayVisitLayout core)
+    (pad : Fin (core + 2 + 4 + capacity + 1 + 1) ↪ Fin big) (bank : Fin 4 ↪ Fin big)
+    (copy pub : Fin 3 ↪ Fin big)
+    (sweep : CountingAuxPDA (core + 2 + 4 + capacity + 1 + 1) Bool Bool S)
+    (tm : MultiTapeTM (k + 1) Bool Q) (replyBank : LayerReplyTapes k big) (status : Fin big)
+    (command : LayerChildCommand) (incoming : Fin 6 → List Bool) (marker : List Bool)
+    (extras : Fin big → ℤ → Option Bool) (heads : Fin big → ℤ)
+    (sweepClock width radius queryClock querySpace replyWidth : ℕ)
+    (hChild : NativeLayerChildCallSpec layout pad bank copy sweep input command incoming marker
+      extras heads sweepClock width radius)
+    (hReplied : NativeLayerChildWithReplySpec layout pad bank copy sweep tm replyBank status
+      input command incoming marker extras heads sweepClock width radius
+      queryClock querySpace replyWidth)
+    (hPlacement : LayerChildPublicationPlacement pad pub (replyBank.registers 3) status
+      (layerChildCallCells bank command extras) heads) :
+    NativeLayerChildWithPublicationSpec layout pad bank copy pub sweep tm replyBank status
+      input command incoming marker extras heads sweepClock width radius
+      queryClock querySpace replyWidth := by
+  unfold NativeLayerChildWithPublicationSpec
+  intro old base raw first program start fuel replyCost pubCost preSpan
+  let reply := nativeLayerReply tm replyBank status
+  let prior := nativeLayerChildWithReply pad bank copy sweep tm replyBank status
+  let ready := Sequential.start prior base
+  let save := publishLayerChildState pub status
+  let replyTape := replyBank.registers 3
+  let next (c : AuxPDA.Cfg big Bool Bool (layerMachineState raw) input) :=
+    applyLayerReply (command.resume, nativeLayerSweepObserve status replyTape replyWidth c)
+  let snapshot (c : AuxPDA.Cfg big Bool Bool (layerMachineState raw) input) :
+      AuxPDA.Cfg big Bool Bool Unit input :=
+    ⟨nativeLayerReplyData status replyTape c command.resume replyWidth, c.stack⟩
+  obtain ⟨hFinite, hTime, hHeads, replyEquiv, hReplay⟩ := hReplied
+  let _ : Finite (layerMachineState prior) := hFinite
+  let _ : Finite (layerMachineState save) := publishLayerChildState_finite pub status
+  have hFinite' : Finite (layerMachineState program) :=
+    inferInstanceAs (Finite (layerMachineState prior ⊕ layerMachineState save))
+  obtain ⟨_, _, _, _, rawSpec⟩ := hChild
+  have hOutside (trace mid) (hr : raw.runBranch first trace = some mid) (hh : mid.Halted)
+      (i : Fin big) (hi : i ∉ Set.range pad) :
+      mid.tapes.workTapes i = layerChildCallCells bank command extras i ∧
+        mid.tapes.workTapePos i = heads i := by
+    obtain ⟨_, reached, _, _, _, hm⟩ := (rawSpec trace mid hh).mp hr
+    subst mid
+    let loaded := layerChildCallCells bank command extras
+    exact ⟨embed_workTapes_of_notMem_range pad reached.tapes loaded heads hi,
+      embed_workTapePos_of_notMem_range pad reached.tapes loaded heads hi⟩
+  have hPlacements (trace mid) (hr : raw.runBranch first trace = some mid) (hh : mid.Halted) :
+      (mid.tapes.workTapes (pub 0) = tapeOfList [] ∧ mid.tapes.workTapePos (pub 0) = 0) ∧
+      (mid.tapes.workTapes (pub 2) = tapeOfList [] ∧ mid.tapes.workTapePos (pub 2) = 0) := by
+    obtain ⟨hCandidate, hCandidatePos⟩ := hOutside trace mid hr hh _ hPlacement.candidateOutside
+    obtain ⟨hScratch, hScratchPos⟩ := hOutside trace mid hr hh _ hPlacement.scratchOutside
+    exact ⟨⟨hCandidate.trans hPlacement.candidateBlank,
+        hCandidatePos.trans hPlacement.candidateOrigin⟩,
+      ⟨hScratch.trans hPlacement.scratchBlank, hScratchPos.trans hPlacement.scratchOrigin⟩⟩
+  have houtcomes (r : ↥(raw.branches fuel first)) :
+      ∃ mid out, raw.runBranch first r.val = some mid ∧ mid.Halted ∧
+        prior.runBranch ready (replyEquiv r).val = some out ∧ out.Halted ∧
+        out.tapes.withState (none : Option Unit) = (snapshot mid).tapes ∧
+        out.stack = mid.stack ∧ LayerChildPublicationReady pub status out (next mid) ∧
+        (encOption encNextLayerState (next mid)).length ≤ replyWidth := by
+    obtain ⟨mid, after, final, hMid, hHalt, hAfter, hFinal, hPost, hStack, hSuccess, hTrace⟩ :=
+      hReplay r
+    let out := Sequential.right (First := layerMachineState raw) final
+    have hStart : ready = Sequential.left reply first := by
+      refine AuxPDA.Cfg.ext (Cfg.ext ?_ rfl rfl rfl rfl) rfl
+      exact congrArg some (seq_q₀ raw reply)
+    have hRun : prior.runBranch ready (replyEquiv r).val = some out := by
+      rw [hStart, hTrace]
+      exact Sequential.runBranch_append raw reply hMid hHalt hAfter
+    have hOut : out.Halted := Option.map_eq_none_iff.mpr hFinal
+    obtain ⟨hCandidate, hScratch⟩ := hPlacements r.val mid hMid hHalt
+    have hn := nativeLayerReplyData_publicationReady pub status mid out command.resume replyWidth
+      hPlacement.statusSeparate hCandidate hScratch (by rw [hPlacement.source]; exact hSuccess)
+      (by rw [hPlacement.source]; exact hPost)
+    have hn' : LayerChildPublicationReady pub status out (next mid) ∧
+        (encOption encNextLayerState (next mid)).length ≤ replyWidth := by
+      simpa only [next, hPlacement.source] using hn
+    exact ⟨mid, out, hMid, hHalt, hRun, hOut, hPost, hStack, hn'.1, hn'.2⟩
+  have hBefore (trace out) (hr : prior.runBranch ready trace = some out) (hh : out.Halted) :
+      ∃ mid, out.tapes.withState (none : Option Unit) = (snapshot mid).tapes ∧
+        out.stack = mid.stack ∧ LayerChildPublicationReady pub status out (next mid) ∧
+        (encOption encNextLayerState (next mid)).length ≤ replyWidth := by
+    let t : ↥(prior.branches (fuel + replyCost) ready) :=
+      ⟨trace, (mem_branches_iff _ _ _ _).mpr ⟨hTime.length_le hr, out, hr, hh⟩⟩
+    let r := replyEquiv.symm t
+    obtain ⟨mid, expected, _, _, he, _, hData, hs, hReady, hWidth⟩ := houtcomes r
+    have hSame : (replyEquiv r).val = trace := congrArg Subtype.val (replyEquiv.apply_symm_apply t)
+    rw [hSame, hr, Option.some.injEq] at he
+    exact ⟨mid, he ▸ hData, he ▸ hs, he ▸ hReady, hWidth⟩
+  have hClock (trace out) (hr : prior.runBranch ready trace = some out) (hh : out.Halted) :
+      save.HaltsWithin pubCost (Sequential.start save out) := by
+    obtain ⟨mid, _, _, hReady, hWidth⟩ := hBefore trace out hr hh
+    exact (publishLayerChildState_fromCfg pub status out (next mid) replyWidth hWidth hReady).1
+  have hStart : start = Sequential.left save ready := by
+    refine AuxPDA.Cfg.ext (Cfg.ext ?_ rfl rfl rfl rfl) rfl
+    exact congrArg some (seq_q₀ prior save)
+  rw [hStart]
+  refine ⟨hFinite', Sequential.haltsWithin_left prior save hTime hClock, ?_, ?_⟩
+  · intro trace out hr
+    apply Sequential.runBranch_workTapePos prior save ready
+      (fun pos => ∀ i, |pos i| ≤ (preSpan + pubCost : ℕ)) ?_ ?_ hr
+    · intro tr c hc i
+      exact (hHeads tr c hc i).trans (Int.ofNat_le.mpr (Nat.le_add_right _ _))
+    · intro tr mid hm hh after out ho
+      exact abs_workTapePos_le_of_length_le ho (hHeads tr mid hm)
+        ((hClock tr mid hm hh).length_le ho)
+  · obtain ⟨publishEquiv, hPublished⟩ := Sequential.branches_equiv_of_deterministic_second
+      prior save ready hTime (publishLayerChildState_deterministic pub status) hClock
+    refine ⟨replyEquiv.trans publishEquiv, ?_⟩
+    intro r
+    obtain ⟨mid, expected, hMid, hHalt, hExpected, _, hData, hs, hReady, hWidth⟩ := houtcomes r
+    obtain ⟨out, after, final, hOut, hh, hSave, hFinal, hTrace⟩ := hPublished (replyEquiv r)
+    have he : out = expected := Option.some.inj (hOut.symm.trans hExpected)
+    subst out
+    obtain ⟨_, ⟨_, _, hUnique⟩, _⟩ :=
+      publishLayerChildState_fromCfg pub status expected (next mid) replyWidth hWidth hReady
+    obtain ⟨_, hf⟩ := hUnique after final hSave hFinal
+    have hPublishedData : final.tapes.withState (none : Option Unit) =
+        publishLayerChildStateData pub (snapshot mid) (next mid) := by
+      rw [hf]
+      let saveWord (c : Cfg big Bool Unit input) : Cfg big Bool Unit input :=
+        { c with
+          state := none
+          workTapes := Function.update c.workTapes (pub 0)
+            (tapeOfList (encOption encNextLayerState (next mid))) }
+      change saveWord (expected.tapes.withState none) = saveWord (snapshot mid).tapes
+      exact congrArg saveWord hData
+    refine ⟨mid, Sequential.right final, hMid, hHalt, ?_,
+      Option.map_eq_none_iff.mpr hFinal, hPublishedData, ?_, hWidth, ?_⟩
+    · change (prior.seq save).runBranch (Sequential.left save ready)
+        (publishEquiv (replyEquiv r)).val = _
+      rw [hTrace]
+      exact Sequential.runBranch_append prior save hExpected hh hSave
+    · change final.stack = mid.stack
+      rw [hf]
+      exact hs
+    · intro i hi
+      obtain ⟨hRawWord, hRawPos⟩ := hOutside r.val mid hMid hHalt i hi
+      have hReplyInside : replyTape ∈ Set.range pad := by
+        change replyBank.registers 3 ∈ Set.range pad
+        rw [← hPlacement.source]
+        exact hPlacement.sourceInside
+      have hReply : i ≠ replyTape := fun he => hi (he.symm ▸ hReplyInside)
+      have hWord : (snapshot mid).tapes.workTapes i = mid.tapes.workTapes i := by
+        change (nativeLayerReplyData status replyTape mid command.resume replyWidth).workTapes i = _
+        unfold nativeLayerReplyData
+        split
+        · exact Function.update_of_ne hReply _ _
+        · rfl
+      have hPos : (snapshot mid).tapes.workTapePos i = mid.tapes.workTapePos i := by
+        change (nativeLayerReplyData status replyTape mid command.resume replyWidth).workTapePos i =
+          _
+        unfold nativeLayerReplyData
+        split <;> rfl
+      have hp := congrArg (fun c : Cfg big Bool Unit input => c.workTapePos i) hPublishedData
+      refine ⟨?_, hp.trans (hPos.trans hRawPos)⟩
+      change (final.tapes.withState (none : Option Unit)).workTapes i = _
+      rw [hPublishedData]
+      change Function.update (snapshot mid).tapes.workTapes (pub 0) _ i = _
+      by_cases hTarget : i = pub 0
+      · subst i
+        rw [Function.update_self, Function.update_self]
+      · rw [Function.update_of_ne hTarget, Function.update_of_ne hTarget, hWord, hRawWord]
+
+end LayerChildStatePublication
 
 open MultiTapeTM in
 private structure LayerSweepReplyExit {small : ℕ} {S : Type}
@@ -19324,8 +19828,8 @@ open AuxPDA AuxPDACompiler MultiTapeTM in
 The first call writes its marker from the physical input. Later calls can install
 a prepared child command while preserving the controller's continuation.
 With the previous layer isolated, the bounded traces give singleton replies to the
-next-layer scan. The same accepted exits supply the saved words and origins needed by
-the resumed child machine's deterministic query. -/
+next-layer scan. The accepted exits supply the saved words and origins for the native
+reply query and the transfer of its successor to the controller. -/
 private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List Bool}
     {k mStack mState : ℕ} {StackSym State : Type}
     (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
@@ -19436,7 +19940,7 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
                 nativeLayerSweepReplies machine start (lift status) (lift reply)
                   (clock (n a)) (width a) = [weight] ∧
                 ∀ (big : ℕ) (pad : Fin (m + 1) ↪ Fin big) (bank : Fin 4 ↪ Fin big)
-                  (copy : Fin 3 ↪ Fin big) (r : LayerReplyTapes replyWork big)
+                  (copy pub : Fin 3 ↪ Fin big) (r : LayerReplyTapes replyWork big)
                   (extras : Fin big → ℤ → Option Bool) (heads : Fin big → ℤ)
                   (prior : List Bool) (resume : LayerReplyContext) (childWidth : ℕ),
                   let command : LayerChildCommand := ⟨resume, request⟩
@@ -19447,7 +19951,9 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
                     (clock (n a)) childWidth (spaceFactor * ((n a).log2 + 1)) →
                   LayerChildReplyPlacement pad bank (lift reply) r
                     (layerChildCallCells bank command extras) heads →
-                  NativeLayerChildWithReplySpec layout pad bank copy machine replyTM r
+                  LayerChildPublicationPlacement pad pub (r.registers 3) (pad (lift status))
+                    (layerChildCallCells bank command extras) heads →
+                  NativeLayerChildWithPublicationSpec layout pad bank copy pub machine replyTM r
                     (pad (lift status)) (encA a) command (Function.update incoming 5 prior)
                     (marker a) extras heads (clock (n a)) childWidth
                     (spaceFactor * ((n a).log2 + 1)) (replyClock (n a))
@@ -19731,7 +20237,8 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
     let _ : Finite ReplyControl := hReplyFinite
     refine ⟨hUnique, hWord, nativeLayerSweepReplies_eq_singleton call start (lift status)
       (lift reply) _ _ weight hTime' hUnique hWord (reads before mid hm).width_le, ?_⟩
-    intro big pad bank copy r extras heads prior resume childWidth command hPacket hChild hPlace
+    intro big pad bank copy pub r extras heads prior resume childWidth command hPacket hChild
+      hPlace hPublication
     let p := (resume, some weight)
     have hResume : (encLayerReplyContext resume).length ≤ controllerFactor * L := by
       apply le_trans _ hPacket
@@ -19771,6 +20278,10 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
       rw [he]
       change appendLayerTallyTape (layerSweepWorkspaceWithStatus layout reached) marker = _
       rw [shape]
+    refine nativeLayerChildWithPublication_correct layout pad bank copy pub call replyTM r
+      (pad (lift status)) command (Function.update incoming 5 prior) marker extras heads
+      (clock (n a)) childWidth (spaceFactor * L) (replyClock (n a))
+      (replySpace * L) (replyFactor * L) hChild ?_ hPublication
     refine nativeLayerChildWithReply_of_sweep_exit layout pad bank copy call replyTM r
       (lift status) (lift reply) command (Function.update incoming 5 prior) marker
       extras heads (clock (n a)) childWidth (spaceFactor * L) (replyClock (n a))
@@ -20145,22 +20656,15 @@ private theorem resetLayerController_entryReady {k m : ℕ} {S : Type}
       exact hState.2
     · exact (hBlank' _ (.inr (.inr ⟨i, hi, rfl⟩))).2
 
-/-- A ready controller enters another iteration precisely when it has a next state. -/
-private theorem layerControllerGuard_of_ready {k m : ℕ} {S : Type}
-    (bank : LayerReplyTapes k m) (route : Fin 4 ↪ Fin m)
-    (cfg : AuxPDA.Cfg m Bool Bool S input) (r : LayerControllerRegisters)
-    (hReady : LayerControllerEntryReady bank route cfg r) :
-    Loop.test (layerSucceededChoice (bank.registers 3)) cfg = r.2.isSome := by
-  change (cfg.tapes.workTapes (bank.registers 3) (cfg.tapes.workTapePos (bank.registers 3)) ==
-    some true) = _
-  have hw := hReady.packed.words 3
-  have hp := hReady.packed.origins 3
-  change cfg.tapes.workTapes (bank.registers 3) = tapeOfList (encOption encNextLayerState r.2) at hw
-  change cfg.tapes.workTapePos (bank.registers 3) = 0 at hp
-  rw [hw, hp, tapeOfList_zero]
-  cases r with
-  | mk ctx state => cases state <;> rfl
-
+/-- The guard reads the outer option tag at the state word's origin. -/
+private theorem layerControllerGuard_of_word {m : ℕ} {S : Type} (tape : Fin m)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (state : Option (NextLayerState ℕ))
+    (hWord : cfg.tapes.workTapes tape = tapeOfList (encOption encNextLayerState state))
+    (hPos : cfg.tapes.workTapePos tape = 0) :
+    Loop.test (layerSucceededChoice tape) cfg = state.isSome := by
+  change (cfg.tapes.workTapes tape (cfg.tapes.workTapePos tape) == some true) = _
+  rw [hWord, hPos, tapeOfList_zero]
+  cases state <;> rfl
 
 private theorem layerControllerResetCost_le {m : ℕ} (layout : LayerControllerResetTapes m)
     (old next : List Bool) (words : Fin m → List Bool) (offsets : Fin m → ℕ)
@@ -20683,25 +21187,99 @@ private theorem layerValuePhase_fromCfg {k m : ℕ} {Child S : Type}
   rw [hEntryHeads] at h
   cases v <;> exact h
 
+/-- The controller retains six common tapes and adds two packet buffers for a child call. -/
+private def layerControllerChildPacketTapes {m : ℕ} (e : Fin 8 ↪ Fin m) : Fin 4 ↪ Fin m :=
+  (⟨![6, 7, 2, 3], by decide⟩ : Fin 4 ↪ Fin 8).trans e
+
+private def layerChildControllerReset {m : ℕ} (e : Fin 8 ↪ Fin m) :
+    LayerControllerResetTapes m where
+  copy := (⟨![2, 4, 3], by decide⟩ : Fin 3 ↪ Fin 8).trans e
+  clear := [e 0, e 1, e 4, e 6, e 7]
+  clearDistinct := by simp [e.injective.eq_iff]
+  keepState := by
+    change e 2 ∉ [e 0, e 1, e 4, e 6, e 7]
+    simp only [List.mem_cons, List.not_mem_nil, or_false, e.injective.eq_iff]
+    decide
+
+private def layerChildControllerPacketWord (command : LayerChildCommand) : List Bool :=
+  encOption encLayerControllerCommand (some (.child command))
+
+private def layerChildControllerExitWords (command : LayerChildCommand)
+    (next : Option (NextLayerState ℕ)) : Fin 8 → List Bool :=
+  ![[true], [false], layerChildControllerPacketWord command, [],
+    encOption encNextLayerState next, [], encLayerReplyContext command.resume,
+    encLayerSweepRequest command.request]
+
+/-- A published child exit has contiguous words at the reset's source and cleared tapes.
+On success the source is the resumed state, and on rejection its blank word closes the loop. -/
+private theorem layerChildController_resetReady {small m : ℕ} {S : Type}
+    (e : Fin 8 ↪ Fin m) (pad : Fin small ↪ Fin m)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (command : LayerChildCommand)
+    (next : Option (NextLayerState ℕ))
+    (extras : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ)
+    (hOutside : ∀ j, e j ∉ Set.range pad)
+    (hEntry : ∀ j, extras (e j) = tapeOfList
+      (![[true], [false], layerChildControllerPacketWord command, [], [], [], [], []] j))
+    (hHeads : ∀ j, heads (e j) = 0)
+    (hExit : ∀ i ∉ Set.range pad,
+      cfg.tapes.workTapes i = Function.update
+        (layerChildCallCells (layerControllerChildPacketTapes e) command extras)
+        (e 4) (tapeOfList (encOption encNextLayerState next)) i ∧
+      cfg.tapes.workTapePos i = heads i) :
+    let layout := layerChildControllerReset e
+    let words := Function.extend e (layerChildControllerExitWords command next) (fun _ => [])
+    LayerControllerResetReady layout (cfg.tapes.withState none)
+      (layerChildControllerPacketWord command) (encOption encNextLayerState next)
+      words (fun _ => 0) := by
+  intro layout words
+  have hw (j : Fin 8) :
+      cfg.tapes.workTapes (e j) = tapeOfList (layerChildControllerExitWords command next j) := by
+    rw [(hExit (e j) (hOutside j)).1]
+    fin_cases j <;>
+      simp [layerChildCallCells, layerControllerChildPacketTapes, layerChildControllerExitWords,
+        hEntry, e.injective.eq_iff]
+  have hp (j : Fin 8) : cfg.tapes.workTapePos (e j) = 0 :=
+    (hExit (e j) (hOutside j)).2.trans (hHeads j)
+  have hClear {i : Fin m} (hi : i ∈ layout.clear) : i ∈ Set.range e := by
+    change i ∈ [0, 1, 4, 6, 7].map e at hi
+    obtain ⟨j, _, hj⟩ := List.mem_map.mp hi
+    exact ⟨j, hj⟩
+  refine ⟨?_, fun _ => hp _, ?_, ?_, fun _ _ => Nat.zero_le _⟩
+  · intro i
+    fin_cases i
+    · exact hw 2
+    · exact hw 4
+    · exact hw 3
+  · intro i hi
+    obtain ⟨j, rfl⟩ := hClear hi
+    rw [show words (e j) = layerChildControllerExitWords command next j from
+      e.injective.extend_apply _ _ j]
+    exact hw j
+  · intro i hi
+    obtain ⟨j, rfl⟩ := hClear hi
+    exact hp j
+
+private def layerControllerValueTapes {m : ℕ} (tapes : Fin 8 ↪ Fin m) : Fin 6 ↪ Fin m :=
+  (Fin.castLEEmb (by decide : 6 ≤ 8)).trans tapes
+
 /-- Write and dispatch a live command, then restore the controller tapes for another guard
 check. The child handler includes the native update from the sweep reply. -/
 private noncomputable def nativeLayerControllerStep {k m : ℕ} {Q Child : Type}
     (tm : MultiTapeTM (k + 1) Bool Q) (bank : LayerReplyTapes k m)
-    (tapes : Fin 6 ↪ Fin m) (child : CountingAuxPDA m Bool Bool Child)
-    (childReset : LayerControllerResetTapes m) :=
+    (tapes : Fin 8 ↪ Fin m) (child : CountingAuxPDA m Bool Bool Child) :=
   (updatePackedReplayRegister tm bank.query bank.registers bank.copy).seq
-    (dispatchLayerCommand (layerValueRoute tapes)
-      (layerCommandWithReset (layerValueProjection tapes) child
-        (layerValueResets tapes childReset)))
+    (dispatchLayerCommand (layerValueRoute (layerControllerValueTapes tapes))
+      (layerCommandWithReset (layerValueProjection (layerControllerValueTapes tapes)) child
+        (layerValueResets (layerControllerValueTapes tapes) (layerChildControllerReset tapes))))
 
 private theorem nativeLayerControllerStep_finite {k m : ℕ} {Q Child : Type} [Finite Q]
     [Finite Child] (tm : MultiTapeTM (k + 1) Bool Q) (bank : LayerReplyTapes k m)
-    (tapes : Fin 6 ↪ Fin m) (child : CountingAuxPDA m Bool Bool Child)
-    (childReset : LayerControllerResetTapes m) :
-    Finite (layerMachineState (nativeLayerControllerStep tm bank tapes child childReset)) := by
-  let value := layerValueProjection tapes
-  let layouts := layerValueResets tapes childReset
-  let route := layerValueRoute tapes
+    (tapes : Fin 8 ↪ Fin m) (child : CountingAuxPDA m Bool Bool Child) :
+    Finite (layerMachineState (nativeLayerControllerStep tm bank tapes child)) := by
+  let value := layerValueProjection (layerControllerValueTapes tapes)
+  let layouts := layerValueResets (layerControllerValueTapes tapes)
+    (layerChildControllerReset tapes)
+  let route := layerValueRoute (layerControllerValueTapes tapes)
   let write := updatePackedReplayRegister tm bank.query bank.registers bank.copy
   let send := dispatchLayerCommand route (layerCommandWithReset value child layouts)
   let _ : Finite (layerMachineState write) :=
@@ -20716,9 +21294,8 @@ handler with its actual tape and stack data. A fixed prefix accounts for the que
 dispatch, so they add no multiplicity to the handler's branches. -/
 private theorem nativeLayerControllerStep_fromCfg {k m : ℕ} {Q Child S : Type}
     (tm : MultiTapeTM (k + 1) Bool Q) (bank : LayerReplyTapes k m)
-    (tapes : Fin 6 ↪ Fin m) (child : CountingAuxPDA m Bool Bool Child)
-    (childReset : LayerControllerResetTapes m)
-    (hRoute : (layerValueRoute tapes) 2 = bank.registers 3)
+    (tapes : Fin 8 ↪ Fin m) (child : CountingAuxPDA m Bool Bool Child)
+    (hRoute : (layerValueRoute (layerControllerValueTapes tapes)) 2 = bank.registers 3)
     (r : LayerControllerRegisters) (command : Option LayerControllerCommand)
     (clock space width fuel : ℕ)
     (hQuery : ReplayBufferedQuery tm input (encLayerControllerRegisters r)
@@ -20726,14 +21303,15 @@ private theorem nativeLayerControllerStep_fromCfg {k m : ℕ} {Q Child S : Type}
     (hWord : (encLayerControllerRegisters r).length ≤ width)
     (hCommand : (encOption encLayerControllerCommand command).length ≤ width)
     (cfg : AuxPDA.Cfg m Bool Bool S input)
-    (hReady : LayerControllerEntryReady bank (layerValueRoute tapes) cfg r) :
-    let route := layerValueRoute tapes
+    (hReady : LayerControllerEntryReady bank
+      (layerValueRoute (layerControllerValueTapes tapes)) cfg r) :
+    let route := layerValueRoute (layerControllerValueTapes tapes)
     let word := encOption encLayerControllerCommand command
     let tag := layerCommandRoute command
-    let phase := layerCommandWithReset (layerValueProjection tapes) child
-      (layerValueResets tapes childReset)
+    let phase := layerCommandWithReset (layerValueProjection (layerControllerValueTapes tapes))
+      child (layerValueResets (layerControllerValueTapes tapes) (layerChildControllerReset tapes))
     let entry := Dispatch.start phase tag (layerCommandHandlerEntry route command cfg)
-    let machine := nativeLayerControllerStep tm bank tapes child childReset
+    let machine := nativeLayerControllerStep tm bank tapes child
     let start := Sequential.start machine cfg
     let overhead := clock + layerQueryPadding width + (8 * word.length + 30 + 1)
     ((phase tag).HaltsWithin fuel entry → machine.HaltsWithin (overhead + fuel) start) ∧
@@ -20847,21 +21425,22 @@ private theorem nativeLayerControllerStep_fromCfg {k m : ℕ} {Q Child S : Type}
 once each handler realizes its indexed successor. A cleared state closes the guard. -/
 private theorem nativeLayerControllerLoop_bounds {k m : ℕ} {Q Child : Type}
     (tm : MultiTapeTM (k + 1) Bool Q) (bank : LayerReplyTapes k m)
-    (tapes : Fin 6 ↪ Fin m) (child : CountingAuxPDA m Bool Bool Child)
-    (childReset : LayerControllerResetTapes m)
+    (tapes : Fin 8 ↪ Fin m) (child : CountingAuxPDA m Bool Bool Child)
     (context : LayerSweepRequest) (C : LayeredSemiUnboundedCircuit (Fin N))
     [DecidableRel C.orChild] (hN : 0 < N)
     (seed : Fin (Cslib.Code.JustesenFamily.codeLength N 0) → Bool)
     (hs : context.seed = List.ofFn seed) (clock radius : ℕ) :
-    let route := layerValueRoute tapes
-    let body := nativeLayerControllerStep tm bank tapes child childReset
+    let route := layerValueRoute (layerControllerValueTapes tapes)
+    let body := nativeLayerControllerStep tm bank tapes child
     let guard := layerSucceededChoice (bank.registers 3)
     let machine := body.repeatWhile guard
     ∀ (cfg : AuxPDA.Cfg m Bool Bool (layerMachineState body) input)
       (valid : AuxPDA.Cfg m Bool Bool (layerMachineState body) input →
         Option (NextLayerState (Fin N)) → Prop),
-    (∀ c state, valid c state → LayerControllerEntryReady bank route c
-      (context, state.map (NextLayerState.mapIndex Fin.val))) →
+    (∀ c state, valid c (some state) → LayerControllerEntryReady bank route c
+      (context, some (state.mapIndex Fin.val))) →
+    (∀ c, valid c none → c.tapes.workTapes (bank.registers 3) = tapeOfList [] ∧
+      c.tapes.workTapePos (bank.registers 3) = 0) →
     (∀ c state, valid c state → ∀ i, |c.tapes.workTapePos i| ≤ (radius : ℤ)) →
     (∀ c state, valid c (some state) →
       body.HaltsWithin clock (Loop.enter body c) ∧
@@ -20876,28 +21455,32 @@ private theorem nativeLayerControllerLoop_bounds {k m : ℕ} {Q Child : Type}
     machine.HaltsWithin ((N * (N + 3) + (N + 2)) * (clock + 1) + 1) (Loop.check cfg) ∧
       ∀ p : machine.toAuxPDA.RunPath input, p.head = Loop.check cfg →
         p.space ≤ m * (2 * radius + 1) := by
-  intro route body guard machine cfg valid hReady hHeads hBody hNext hCfg
+  intro route body guard machine cfg valid hReady hStopped hHeads hBody hNext hCfg
   let inv (c : AuxPDA.Cfg m Bool Bool (layerMachineState body) input) := ∃ state, valid c state
   let rank (c : AuxPDA.Cfg m Bool Bool (layerMachineState body) input) :=
     let word := encodedValueOnTape (encOption encNextLayerState)
       (c.tapes.workTapes (bank.registers 3))
     word.join.elim 0 (fun state => state.rank N)
+  have hWord (c state) (hv : valid c state) :
+      c.tapes.workTapes (bank.registers 3) =
+        tapeOfList (encOption encNextLayerState (state.map (NextLayerState.mapIndex Fin.val))) := by
+    cases state with
+    | none => exact (hStopped c hv).1
+    | some state => exact (hReady c state hv).packed.words 3
   have hRank (c state) (hv : valid c state) : rank c = state.elim 0 (fun s => s.rank N) := by
-    have hw := (hReady c state hv).packed.words 3
-    change c.tapes.workTapes (bank.registers 3) =
-      tapeOfList (encOption encNextLayerState (state.map (NextLayerState.mapIndex Fin.val))) at hw
     dsimp only [rank]
-    rw [hw, encodedValueOnTape_eq]
+    rw [hWord c state hv, encodedValueOnTape_eq]
     cases state with
     | none => rfl
     | some s => exact NextLayerState.rank_mapIndex Fin.val s N
   have hActive (c) (hi : inv c) (hg : Loop.test guard c = true) :
       ∃ st, valid c (some st) := by
     obtain ⟨state, hv⟩ := hi
-    have he := layerControllerGuard_of_ready bank route c _ (hReady c state hv)
     cases state with
     | some st => exact ⟨st, hv⟩
     | none =>
+      have he := layerControllerGuard_of_word (bank.registers 3) c none (hWord c none hv)
+        (hStopped c hv).2
       change Loop.test guard c = false at he
       simp [he] at hg
   have hStep (c) (hi : inv c) (hg : Loop.test guard c = true) trace out
