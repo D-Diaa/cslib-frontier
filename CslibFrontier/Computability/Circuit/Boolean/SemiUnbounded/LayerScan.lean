@@ -1047,7 +1047,8 @@ private def nextLayerRemaining (D : LayeredSemiUnboundedCircuit (Fin N))
       finish (OrMinimum.finish ownWeight minimum)
     else pure state.tally
 
-private def runLayerAction (call : Fin N → m (Option ℕ))
+/-- Execute one scan action with a child query and a continuation for the remaining work. -/
+@[expose] def runLayerAction (call : Fin N → m (Option ℕ))
     (run : NextLayerState (Fin N) → m (Option LayerScanTally)) (state : NextLayerState (Fin N)) :
     NextLayerAction (Fin N) → m (Option LayerScanTally)
   | .advance next => run next
@@ -1240,7 +1241,8 @@ private theorem nextLayerAction_decreases [DecidableRel D.orChild]
               (OrMinimum.finish weight best))
   · simp [nextLayerAction, NextLayerState.selectAction, hp, NextLayerAction.Decreases]
 
-private def runNextLayerFrom (D : LayeredSemiUnboundedCircuit (Fin N))
+/-- Run the scan from a suspended state with a supplied bound on the remaining control steps. -/
+@[expose] def runNextLayerFrom (D : LayeredSemiUnboundedCircuit (Fin N))
     [DecidableRel D.orChild] (level : ℕ) (w : Fin N → ℕ) (call : Fin N → m (Option ℕ)) :
     ℕ → NextLayerState (Fin N) → m (Option LayerScanTally)
   | 0, _ => pure none
@@ -1270,7 +1272,7 @@ private theorem runNextLayerFrom_eq_remaining [LawfulMonad m] [DecidableRel D.or
 
 /-- Run the next-layer controller with a quadratic bound on its control steps. Child
 weights arrive through the callback. A successful absent result is a tied minimum. -/
-def runNextLayerController (D : LayeredSemiUnboundedCircuit (Fin N))
+@[expose] def runNextLayerController (D : LayeredSemiUnboundedCircuit (Fin N))
     [DecidableRel D.orChild] (level : ℕ) (w : Fin N → ℕ) (call : Fin N → m (Option ℕ)) :
     m (Option LayerScanTally) :=
   runNextLayerFrom D level w call (N * (N + 3) + (N + 2) + 1)

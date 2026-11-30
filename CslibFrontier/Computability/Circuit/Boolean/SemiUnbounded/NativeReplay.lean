@@ -13307,6 +13307,198 @@ private theorem exists_compiledLayerCommandQuery {A : Type} (encA : A ↪ List B
   rw [Nat.mul_assoc]
   exact Nat.mul_le_mul_left c hwidth
 
+/-- Interpret the bounded command loop, keeping a separate outcome for every completed run.
+A child reply without an outer success tag ends that branch before the next command. -/
+private def LayerSweepRequest.runPreparedFrom (r : LayerSweepRequest)
+    (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild] (hN : 0 < N)
+    (call : LayerSweepRequest → List (Option (Option ℕ))) :
+    ℕ → Option (NextLayerState ℕ) → List (Option LayerScanTally)
+  | 0, none => []
+  | 0, some _ => [none]
+  | fuel + 1, state =>
+    match r.command C hN state with
+    | none => []
+    | some (.advance next) => r.runPreparedFrom C hN call fuel (some next)
+    | some (.child c) => (call c.request).flatMap fun reply =>
+      r.runPreparedFrom C hN call fuel (applyLayerReply (c.resume, reply))
+    | some (.done tally) => [tally]
+
+private theorem LayerSweepRequest.runPreparedFrom_none (r : LayerSweepRequest)
+    (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild] (hN : 0 < N)
+    (call : LayerSweepRequest → List (Option (Option ℕ))) (fuel : ℕ) :
+    r.runPreparedFrom C hN call fuel none = [] := by
+  cases fuel <;> rfl
+
+/-- Preparing requests and applying their replies preserve the indexed run, including
+branch multiplicity. Rejected sweeps do not contribute a result. -/
+private theorem LayerSweepRequest.runPreparedFrom_eq (r : LayerSweepRequest)
+    (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild] (hN : 0 < N)
+    (seed : Fin (Cslib.Code.JustesenFamily.codeLength N 0) → Bool) (hs : r.seed = List.ofFn seed)
+    (call : LayerSweepRequest → List (Option (Option ℕ))) (query : Fin N → List (Option ℕ))
+    (hcall : ∀ child, (call (r.retarget child.val)).filterMap id = query child)
+    (fuel : ℕ) (state : NextLayerState (Fin N)) :
+    r.runPreparedFrom C hN call fuel (some (state.mapIndex Fin.val)) =
+      C.runNextLayerFrom r.level (C.generatedGateWeight seed) query fuel state := by
+  induction fuel generalizing state with
+  | zero => rfl
+  | succ fuel ih =>
+    rw [LayerSweepRequest.runPreparedFrom, r.command_of_indexed C hN seed hs state,
+      runNextLayerFrom]
+    cases ha : C.nextLayerAction r.level (C.generatedGateWeight seed) state with
+    | advance next => exact ih next
+    | done tally => rfl
+    | query child resume =>
+      change (call (r.retarget child.val)).flatMap (fun reply =>
+        r.runPreparedFrom C hN call fuel
+          (applyLayerReply (⟨state.parent, state.tally, resume.mapIndex Fin.val⟩, reply))) =
+        (query child).flatMap fun reply =>
+          C.runNextLayerFrom r.level (C.generatedGateWeight seed) query fuel
+            (state.continueQuery resume reply)
+      rw [← hcall child, List.filterMap_eq_flatMap_toList, List.flatMap_assoc]
+      apply List.flatMap_congr
+      intro reply _
+      cases reply with
+      | none => exact r.runPreparedFrom_none C hN call fuel
+      | some reply =>
+        rw [applyLayerReply_of_indexed]
+        simpa only [id_eq, Option.toList_some, List.flatMap_singleton] using
+          ih (state.continueQuery resume reply)
+
+/-- Start the prepared command loop at the first parent with a zero initial tally. -/
+private def LayerSweepRequest.runPrepared (r : LayerSweepRequest)
+    (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild] (hN : 0 < N)
+    (call : LayerSweepRequest → List (Option (Option ℕ))) : List (Option LayerScanTally) :=
+  r.runPreparedFrom C hN call (N * (N + 3) + (N + 2) + 1)
+    (some ⟨0, some ⟨0, 0, none⟩, .inspect⟩)
+
+private theorem LayerSweepRequest.runPrepared_eq (r : LayerSweepRequest)
+    (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild] (hN : 0 < N)
+    (seed : Fin (Cslib.Code.JustesenFamily.codeLength N 0) → Bool) (hs : r.seed = List.ofFn seed)
+    (call : LayerSweepRequest → List (Option (Option ℕ))) (query : Fin N → List (Option ℕ))
+    (hcall : ∀ child, (call (r.retarget child.val)).filterMap id = query child) :
+    r.runPrepared C hN call = C.runNextLayerController r.level (C.generatedGateWeight seed) query :=
+  r.runPreparedFrom_eq C hN seed hs call query hcall
+    (N * (N + 3) + (N + 2) + 1) ⟨0, some ⟨0, 0, none⟩, .inspect⟩
+
+open Internal.FrameMachines in
+/-- Skip the child-command tag, then project one component of the framed payload. -/
+private def layerChildPayloadT (resume : Bool) :
+    Transducer Bool (Fin 3 ⊕ Option FrameState) where
+  q₀ := .inl 0
+  step
+    | .inl i, bit =>
+      if i = 0 then (if bit then .inl 1 else .inr none, [])
+      else if i = 1 then (if bit then .inl 2 else .inr none, [])
+      else (if bit then .inr none else .inr (some .marker), [])
+    | .inr none, _ => (.inr none, [])
+    | .inr (some state), bit =>
+      let out := (readFrameT resume).step state bit
+      (.inr (some out.1), out.2)
+  final _ := []
+  length_step_le q bit := by
+    cases q with
+    | inl i => fin_cases i <;> cases bit <;> exact Nat.zero_le _
+    | inr state =>
+      cases state with
+      | none => exact Nat.zero_le _
+      | some state => exact (readFrameT resume).length_step_le state bit
+  length_final_le _ := by decide
+
+open Internal.FrameMachines in
+private theorem layerChildPayloadT_run_frame (resume : Bool) (state : FrameState)
+    (w : List Bool) :
+    (layerChildPayloadT resume).run (.inr (some state)) w = (readFrameT resume).run state w := by
+  induction w generalizing state with
+  | nil => rfl
+  | cons bit w ih =>
+    change ((readFrameT resume).step state bit).2 ++
+      (layerChildPayloadT resume).run (.inr (some ((readFrameT resume).step state bit).1)) w =
+        ((readFrameT resume).step state bit).2 ++
+          (readFrameT resume).run ((readFrameT resume).step state bit).1 w
+    rw [ih]
+
+private def LayerChildCommand.payloadWord (c : LayerChildCommand) (resume : Bool) : List Bool :=
+  if resume then encLayerReplyContext c.resume else encLayerSweepRequest c.request
+
+open Internal.FrameMachines in
+private theorem layerChildPayloadT_run (resume : Bool) (c : LayerChildCommand) :
+    (layerChildPayloadT resume).run (layerChildPayloadT resume).q₀
+      (encOption encLayerControllerCommand (some (.child c))) = c.payloadWord resume := by
+  let left := encLayerReplyContext c.resume
+  let right := encLayerSweepRequest c.request
+  have hword : encOption encLayerControllerCommand (some (.child c)) =
+      true :: true :: false :: (frame left ++ right) := rfl
+  rw [hword]
+  have htag : (layerChildPayloadT resume).run (layerChildPayloadT resume).q₀
+      (true :: true :: false :: (frame left ++ right)) =
+      (layerChildPayloadT resume).run (.inr (some .marker)) (frame left ++ right) := rfl
+  rw [htag, layerChildPayloadT_run_frame]
+  cases resume with
+  | false => exact (readFrameT_run_false _).trans (dropFrame_frame_append left right)
+  | true => exact (readFrameT_run_true _).trans (unframe_frame_append left right)
+
+open Internal.FrameMachines in
+/-- Project either the saved continuation or the complete request from a stored child command. -/
+private noncomputable def projectLayerChildPayload {m : ℕ}
+    (resume : Bool) (e : Fin 3 ↪ Fin m) :=
+  (layerChildPayloadT resume).projectWorkWord true e
+
+open Internal.FrameMachines in
+/-- The projected word starts at cell zero. The source command, scratch tape, other
+work tapes and input position are preserved. -/
+private theorem transformsWordsAt_projectLayerChildPayload {m : ℕ}
+    (resume : Bool) (e : Fin 3 ↪ Fin m) (c : LayerChildCommand) (input : List Bool)
+    (pos : ℕ) (ws : Fin m → List Bool)
+    (hsource : ws (e 1) = encOption encLayerControllerCommand (some (.child c)))
+    (hdest : ws (e 0) = []) (hscratch : ws (e 2) = []) :
+    let word := encOption encLayerControllerCommand (some (.child c))
+    let answer := c.payloadWord resume
+    TransformsWordsAt (projectLayerChildPayload resume e) input pos pos ws
+      (Function.update ws (e 0) answer) []
+      (4 * word.length + answer.length + 14)
+      (2 * word.length + 2 * answer.length + 18 + (m - 3)) := by
+  simpa only [projectLayerChildPayload, hsource, layerChildPayloadT_run] using
+    (layerChildPayloadT resume).transformsWordsAt_projectWorkWord true e input pos ws hdest hscratch
+
+private def layerChildResumeTapes {m : ℕ} (e : Fin 4 ↪ Fin m) : Fin 3 ↪ Fin m :=
+  ((1 : Fin 4).succAboveEmb).trans e
+
+private def layerChildRequestTapes {m : ℕ} (e : Fin 4 ↪ Fin m) : Fin 3 ↪ Fin m :=
+  ((0 : Fin 4).succAboveEmb).trans e
+
+/-- Install the continuation and child request on separate work tapes. -/
+private noncomputable def loadLayerChildCommand {m : ℕ} (e : Fin 4 ↪ Fin m) :=
+  (projectLayerChildPayload true (layerChildResumeTapes e)).seq
+    (projectLayerChildPayload false (layerChildRequestTapes e))
+
+/-- The packet is read from tape 2. Tapes 0 and 1 receive the continuation and request,
+respectively, with the source and scratch tape preserved. -/
+private theorem transformsWordsAt_loadLayerChildCommand {m : ℕ} (e : Fin 4 ↪ Fin m)
+    (c : LayerChildCommand) (input : List Bool) (pos : ℕ) (ws : Fin m → List Bool)
+    (hresume : ws (e 0) = []) (hrequest : ws (e 1) = [])
+    (hsource : ws (e 2) = encOption encLayerControllerCommand (some (.child c)))
+    (hscratch : ws (e 3) = []) :
+    let word := encOption encLayerControllerCommand (some (.child c))
+    let resume := encLayerReplyContext c.resume
+    let request := encLayerSweepRequest c.request
+    TransformsWordsAt (loadLayerChildCommand e) input pos pos ws
+      (Function.update (Function.update ws (e 0) resume) (e 1) request) []
+      (8 * word.length + resume.length + request.length + 28)
+      (4 * word.length + 2 * resume.length + 2 * request.length + 36 + 2 * (m - 3)) := by
+  intro word resume request
+  let done := Function.update ws (e 0) resume
+  have hkeep (i : Fin 4) (hi : i ≠ 0) : done (e i) = ws (e i) :=
+    Function.update_of_ne (e.injective.ne hi) ..
+  have h₁ := transformsWordsAt_projectLayerChildPayload true (layerChildResumeTapes e)
+    c input pos ws hsource hresume hscratch
+  have h₂ := transformsWordsAt_projectLayerChildPayload false (layerChildRequestTapes e)
+    c input pos done ((hkeep 2 (by decide)).trans hsource) ((hkeep 1 (by decide)).trans hrequest)
+    ((hkeep 3 (by decide)).trans hscratch)
+  have hLeft : c.payloadWord true = resume := rfl
+  have hRight : c.payloadWord false = request := rfl
+  apply (h₁.seq h₂).mono <;>
+    simp only [hLeft, hRight, word, resume, request] <;> omega
+
 end LayerControllerCommand
 
 /-- Writable words of the layer call. One mark word initializes both replay frames. -/
@@ -17678,15 +17870,18 @@ private def nativeLayerSweepObserve {m : ℕ} {S : Type}
     (Decoder.nat.option.option).decode (readSweepWord (cfg.tapes.workTapes reply) 0 width)
   else none
 
-/-- Interpret the bounded first-halting traces as separate list outcomes.
-Equal encoded answers from different traces give separate entries. -/
+/-- Interpret all bounded first-halting traces as separate tagged outcomes.
+Equal answers from distinct traces remain separate, and the outer absence marks rejection. -/
+private noncomputable def nativeLayerSweepTaggedReplies {m : ℕ} {S : Type}
+    (sweep : CountingAuxPDA m Bool Bool S) (cfg : AuxPDA.Cfg m Bool Bool S input)
+    (status reply : Fin m) (clock width : ℕ) : List (Option (Option ℕ)) :=
+  (sweep.branches clock cfg).toList.map fun trace =>
+    (sweep.runBranch cfg trace).bind (nativeLayerSweepObserve status reply width)
+
 private noncomputable def nativeLayerSweepReplies {m : ℕ} {S : Type}
     (sweep : CountingAuxPDA m Bool Bool S) (cfg : AuxPDA.Cfg m Bool Bool S input)
     (status reply : Fin m) (clock width : ℕ) : List (Option ℕ) :=
-  let read (trace : List ℕ) :=
-    (sweep.runBranch cfg trace).bind (nativeLayerSweepObserve status reply width)
-  ((sweep.branches clock cfg).filter fun trace => (read trace).isSome).toList.map
-    fun trace => (read trace).getD none
+  (nativeLayerSweepTaggedReplies sweep cfg status reply clock width).filterMap id
 
 open MultiTapeTM in
 private theorem nativeLayerSweepReplies_eq_singleton {m : ℕ} {S : Type}
@@ -17712,24 +17907,26 @@ private theorem nativeLayerSweepReplies_eq_singleton {m : ℕ} {S : Type}
     have hzero : (0 : ℤ) = ((0 : ℕ) : ℤ) := rfl
     rw [hzero, readSweepWord_tapeOfList, List.drop_zero, List.take_of_length_le hw]
     exact (Decoder.nat.option.option).decode_enc (some expected)
-  have hs : ((sweep.branches clock cfg).filter (fun trace => (read trace).isSome)) = {chosen} := by
-    ext trace
-    simp only [Finset.mem_filter, Finset.mem_singleton]
-    constructor
-    · rintro ⟨hmem, hsome⟩
-      obtain ⟨_, out, hr, hh⟩ := (sweep.mem_branches_iff cfg clock trace).mp hmem
-      have hf : out.tapes.workTapeSymbols status = some true ∧
-          out.tapes.workTapeSymbols reply = some true := by
-        by_contra hf
-        simp [read, hr, nativeLayerSweepObserve, hf] at hsome
-      exact huniq trace ⟨out, hr, hh, hf⟩
-    · intro he
-      subst trace
-      exact ⟨(sweep.mem_branches_iff cfg clock chosen).mpr
-        ⟨hclock.length_le hdone.1, done, hdone.1, hdone.2.1⟩, by simp [hread]⟩
-  change ((sweep.branches clock cfg).filter (fun trace => (read trace).isSome)).toList.map
-    (fun trace => (read trace).getD none) = _
-  rw [hs, Finset.toList_singleton, List.map_singleton, hread, Option.getD_some]
+  let traces := (sweep.branches clock cfg).toList
+  have hchosen : chosen ∈ traces := Finset.mem_toList.mpr
+    ((sweep.mem_branches_iff cfg clock chosen).mpr
+      ⟨hclock.length_le hdone.1, done, hdone.1, hdone.2.1⟩)
+  have hnone : (traces.erase chosen).filterMap read = [] := by
+    apply List.filterMap_eq_nil_iff.mpr
+    intro trace htrace
+    obtain ⟨hne, hmem⟩ := (Finset.nodup_toList _).mem_erase_iff.mp htrace
+    obtain ⟨_, out, hr, hh⟩ := (sweep.mem_branches_iff cfg clock trace).mp
+      (Finset.mem_toList.mp hmem)
+    have hf : ¬ (out.tapes.workTapeSymbols status = some true ∧
+        out.tapes.workTapeSymbols reply = some true) := fun hf =>
+      hne (huniq trace ⟨out, hr, hh, hf⟩)
+    simp [read, hr, nativeLayerSweepObserve, hf]
+  change (traces.map read).filterMap id = _
+  rw [List.filterMap_map]
+  change traces.filterMap read = _
+  apply List.Perm.eq_singleton
+  simpa only [List.filterMap_cons, hread, hnone] using
+    (List.perm_cons_erase hchosen).filterMap read
 
 open AuxPDA AuxPDACompiler MultiTapeTM in
 /-- A passing layer-weight sweep returns an encoded reply and normalizes the workspace.
@@ -17839,22 +18036,26 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
           let w := (C a).generatedGateWeight seed
           let prev := LayerTranscript.minimum (C a) level w
           let next := LayerTranscript.minimum (C a) (level + 1) w
-          let call (g : Fin (count (n a))) :=
-            let request : LayerSweepRequest :=
-              ⟨count (n a), level, g.val, List.ofFn seed, prev.selected.card,
-                ∑ child ∈ prev.selected, prev.weightAt w child⟩
-            let incoming := Function.update (words g) 5 (encLayerSweepRequest request)
-            let start := Sequential.start machine
-              (appendLayerTallyTape (layerSweepLoadEntry (input := encA a) layout incoming)
-                (marker a))
-            nativeLayerSweepReplies machine start (lift status) (lift reply) (clock (n a)) (width a)
+          let context : LayerSweepRequest :=
+            ⟨count (n a), level, 0, List.ofFn seed, prev.selected.card,
+              ∑ child ∈ prev.selected, prev.weightAt w child⟩
+          let prepared (request : LayerSweepRequest) :=
+            if hg : request.target < count (n a) then
+              let incoming := Function.update (words ⟨request.target, hg⟩) 5
+                (encLayerSweepRequest request)
+              let start := Sequential.start machine
+                (appendLayerTallyTape (layerSweepLoadEntry (input := encA a) layout incoming)
+                  (marker a))
+              nativeLayerSweepTaggedReplies machine start (lift status) (lift reply)
+                (clock (n a)) (width a)
+            else []
           (∀ g : LayerGate (C a) level, (C a).Eval g.val →
             ∃! p : ProofTree (C a) g.val, IsMinOn (ProofTree.weight w) Set.univ p) →
           let Isolated := ∀ g : LayerGate (C a) (level + 1), (C a).Eval g.val →
             ∃! p : ProofTree (C a) g.val, IsMinOn (ProofTree.weight w) Set.univ p
-          (Isolated → (C a).runNextLayerController level w call =
+          (Isolated → context.runPrepared (C a) (Nat.zero_lt_succ _) prepared =
             [some ⟨next.selected.card, ∑ g ∈ next.selected, next.weightAt w g, none⟩]) ∧
-          (¬ Isolated → (C a).runNextLayerController level w call = [none]) := by
+          (¬ Isolated → context.runPrepared (C a) (Nat.zero_lt_succ _) prepared = [none]) := by
   intro n s t count C depth bound
   obtain ⟨core, capacity, layout, S, sweep, sweepClock, markerFactor, wordFactor,
     hFinite, hClock, hMarker, hsweep⟩ :=
@@ -17902,8 +18103,9 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
   intro a level seed
   refine (fun calls => ⟨calls, ?_⟩) ?_
   swap
-  · intro words hwords w prev next query hIso Isolated
+  · intro words hwords w prev next context prepared hIso Isolated
     let _ : DecidableRel (C a).orChild := fun _ _ => Classical.propDecidable _
+    let query (g : Fin (count (n a))) := (prepared (context.retarget g.val)).filterMap id
     have hdepth (g : Fin (count (n a))) : (C a).andLevel g ≤ depth * ((count (n a)).log2 + 1) :=
       compileAuxPDA_andLevel_le_log_gateCount M eStack eState (encA a) _ _
         timeFactor timeDegree le_rfl g
@@ -17922,8 +18124,12 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
         exact hwords g.val slot hne
       obtain ⟨_, _, _, _, _, _, hUnique⟩ := calls g prev.selected.card
         (∑ child ∈ prev.selected, prev.weightAt w child) incoming hCount hTotal hin hl
+      change (prepared (context.retarget g.val.val)).filterMap id = _
+      simp only [prepared, context, LayerSweepRequest.retarget]
+      rw [dite_eq_left g.val.isLt]
       exact (hUnique hIso rfl rfl).2.2
-    rw [runNextLayerController_eq_checkNextLayerM]
+    rw [context.runPrepared_eq (C a) (Nat.zero_lt_succ _) seed rfl prepared query (fun _ => rfl),
+      runNextLayerController_eq_checkNextLayerM]
     exact checkNextLayerM_correct w query hCall hIso
   intro target expectedCount expectedTotal incoming hCount hTotal
     request base start first cold w reference accepts hRequest hIncoming
