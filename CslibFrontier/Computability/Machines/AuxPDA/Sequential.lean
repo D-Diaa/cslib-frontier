@@ -390,6 +390,26 @@ theorem runBranch_eq_some_iff_unique_prefix
   · rintro ⟨before, ⟨middle, after, rfl, hfirst, hm, hsecond⟩, -⟩
     exact runBranch_append first second hfirst hm hsecond
 
+/-- Recover both completed phases and the occurrence split of a halted sequential run. -/
+theorem exists_runBranch_split
+    (first : CountingAuxPDA k Symbol StackSym First)
+    (second : CountingAuxPDA k Symbol StackSym Second)
+    {cfg : AuxPDA.Cfg k Symbol StackSym First input}
+    {trace : List ℕ} {out : AuxPDA.Cfg k Symbol StackSym (First ⊕ Second) input}
+    (hRun : (first.seq second).runBranch (left second cfg) trace = some out)
+    (hHalt : out.Halted) :
+    ∃ before middle after final,
+      trace = before ++ after ∧ first.runBranch cfg before = some middle ∧ middle.Halted ∧
+      second.runBranch (start second middle) after = some final ∧ final.Halted ∧
+      out = right final := by
+  let final : AuxPDA.Cfg k Symbol StackSym Second input := ⟨out.tapes.withState none, out.stack⟩
+  have hEnd : right (First := First) final = out :=
+    AuxPDA.Cfg.ext (Cfg.ext (show out.tapes.state = none from hHalt).symm rfl rfl rfl rfl) rfl
+  rw [← hEnd] at hRun
+  obtain ⟨before, ⟨middle, after, hSplit, hBefore, hDone, hAfter⟩, _⟩ :=
+    (runBranch_eq_some_iff_unique_prefix first second cfg final rfl trace).mp hRun
+  exact ⟨before, middle, after, final, hSplit, hBefore, hDone, hAfter, rfl, hEnd.symm⟩
+
 /-- A deterministic prefix with a complete trace reduces the composite run to a
 suffix run of the continuation from that prefix's endpoint. -/
 theorem runBranch_eq_some_iff_after_deterministic_first
