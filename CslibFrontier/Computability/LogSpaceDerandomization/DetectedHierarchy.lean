@@ -228,4 +228,37 @@ theorem sub_hierarchyReward_le (he : ∀ l a b, e l a < e l b → a < b) {π : �
     · exact ((hrates l).2.2.1 (e l a) (e l b) hb).1
     · exact ((hrates l).2.2.1 (e l b) (e l a) hb).2
 
+/-- **The rewards of all stages are in the unit interval**, at every vertex, under the assumptions
+of `Matrix.sub_hierarchyReward_le` and for a nonnegative `e₀`. -/
+theorem hierarchyReward_mem_Icc (he : ∀ l a b, e l a < e l b → a < b) {π : ℕ → ℝ} (hq : 0 < q)
+    (hch : ∀ l, RetentionChannels (X l) (Y l) (q⁻¹ ^ l) (π l) cπ Cπ Cpair Cvar) (hCπ : 0 < Cπ)
+    (hS : S.IsStrictUpperTriangular) (hS0 : ∀ x y, 0 ≤ S x y) (hS1 : S *ᵥ 1 ≤ 1)
+    {p e₀ : V 0 → ℝ} (hp : (1 - S) *ᵥ p = e₀) (hp0 : 0 ≤ p) (hp1 : p ≤ 1) (he₀ : 0 ≤ e₀)
+    (l : ℕ) (a : V l) :
+    (rewardTransport (hierarchyProj P e X Y S) (hierarchyCorrection P e X Y S) l *ᵥ e₀) a ∈
+      Set.Icc 0 1 := by
+  have hinv := fun l => hierarchy_invariant he hq hCπ hS hS0 hS1 l fun l' _ => hch l'
+  have hrates := fun l => P.stage_rates (hch l) hCπ (by positivity) (hinv l).1 (hinv l).2.1
+    (hinv l).2.2.2 (hinv l).2.2.1 (A := univ) fun _ _ _ => ⟨mem_univ _, mem_univ _⟩
+  have hstep (l : ℕ) : hierarchy P e X Y S (l + 1) * hierarchyProj P e X Y S l =
+      hierarchyProj P e X Y S l * (hierarchy P e X Y S l - hierarchyCorrection P e X Y S l +
+        hierarchyCorrection P e X Y S l * hierarchy P e X Y S l) := by
+    calc hierarchy P e X Y S (l + 1) * hierarchyProj P e X Y S l
+        = (P.next (X l) (Y l) (q⁻¹ ^ l) (hierarchy P e X Y S l) *
+            P.proj (X l) (Y l) (q⁻¹ ^ l) (hierarchy P e X Y S l)).submatrix (e l) id :=
+          (submatrix_mul _ _ _ _ _ (e l).bijective).symm
+      _ = _ := by
+        rw [(hrates l).2.1, HierarchyParams.residual_eq]
+        ext a z
+        rfl
+  have hP (l : ℕ) (a : V (l + 1)) (w : V l) : 0 ≤ hierarchyProj P e X Y S l a w :=
+    P.proj_nonneg _ _
+  have hE (l : ℕ) (x y : V l) : 0 ≤ hierarchyCorrection P e X Y S l x y := by
+    rw [hierarchyCorrection_eq, P.correction_eq]
+    exact cutoffCorrectionIter_nonneg (fun y t => mul_nonneg (P.cutoff_nonneg (by positivity) t)
+      (P.γ_nonneg _)) P.k x y
+  have hle := rewardTransport_mulVec_le hP (fun l a => P.proj_mulVec_one_le (e l a))
+    (fun l => (hinv l).2.1) hstep hp hp0 hp1 l
+  exact ⟨rewardTransport_mulVec_nonneg hP hE he₀ l a, (hle.1 a).trans (hle.2 a)⟩
+
 end Matrix
