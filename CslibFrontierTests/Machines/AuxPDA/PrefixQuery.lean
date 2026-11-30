@@ -134,4 +134,23 @@ example :
       ((1 - (frame parent).length + (j : ℤ)) - (1 - (frame parent).length)) = _
   rw [add_sub_cancel_left, tapeOfList_ofNat]
 
+-- Empty physical input still has two sentinels. The writer returns to the left one and
+-- preserves both an existing output and a live stack.
+example :
+    ∃ (scratch : ℕ) (Q : Type) (writer : CountingAuxPDA (scratch + 1) Bool ℕ Q),
+      let start : AuxPDA.Cfg (scratch + 1) Bool ℕ Q [] :=
+        ⟨wordsCfgAt [] 0 (some writer.q₀) (fun _ => []) [false], [3, 7]⟩
+      ∃ trace done, writer.runBranch start trace = some done ∧ done.Halted ∧
+        done.stack = [3, 7] ∧ done.tapes.output = [false] ∧ done.tapes.inputPos = 0 ∧
+        (∀ i, done.tapes.workTapePos i = 0) ∧
+        done.tapes.workTapes (Fin.last scratch) = tapeOfList [true] := by
+  have h : ComputableInSpace (fun _ : List Bool => [true]) encBits encBits
+      (fun w => (encBits w).length.log2) := budget_const _
+  obtain ⟨scratch, Q, writer, _, _, _, _, _, hw⟩ := exists_logspaceWordWriter (Stack := ℕ) h
+  obtain ⟨_, ⟨trace, hTrace⟩, _⟩ := hw [] [3, 7] [false]
+  refine ⟨scratch, Q, writer, trace, _, hTrace, rfl, rfl, rfl, rfl, fun _ => rfl, ?_⟩
+  change tapeOfList (Function.update (fun _ => []) (Fin.last scratch) [true] (Fin.last scratch)) =
+    tapeOfList [true]
+  rw [Function.update_self]
+
 end CslibFrontierTests.PrefixQuery

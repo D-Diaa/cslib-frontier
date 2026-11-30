@@ -19,7 +19,9 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.FrameMachi
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelNormalForm
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelOnWords
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelTransducer
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.NormalForm
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.OutputToTape
+import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Log
 import Mathlib.Data.Nat.Log
 
 /-!
@@ -27,7 +29,9 @@ import Mathlib.Data.Nat.Log
 
 A query runs a deterministic machine on an input split between a stored prefix and the
 physical input. The counting auxiliary pushdown automaton preserves its stack throughout
-the query. `exists_prefixQuery_of_inSpace` gives a polynomial clock and a logarithmic
+the query. `exists_logspaceWordWriter` writes a logarithmically bounded result from physical input,
+preserving the stack and output and returning the input head to the left sentinel.
+`exists_prefixQuery_of_inSpace` gives a polynomial clock and a logarithmic
 visited-cell bound starting with the prefix prepared. The answer is buffered on a rewound
 work tape. Framing the register has its own linear clock and visited-cell bound. The
 composed framing and query theorem certifies the clock and unique occurrence trace.
@@ -287,6 +291,139 @@ theorem exists_prefixQuery_of_inSpace {ρ α β : Type}
       have hhalt : (tm.runFrom start t).Halted := by rw [hend]; rfl
       simpa only [hend, start] using
         prefixQuery_runBranch tm pre start layout tapes heads stack hhalt
+
+private def moveWriterInput (k : ℕ) (d : SignType) : MultiTapeTM k Bool Unit :=
+  MultiTapeTM.ofTr () fun _ _ _ => ⟨d, fun _ => (none, 0), none, none⟩
+
+open MultiTapeTM in
+private theorem runsBetween_moveWriterInput {input : List Bool} {k : ℕ}
+    (c c' : Cfg k Bool Unit input) (d : SignType)
+    (hp : moveInputPos c.inputPos d = c'.inputPos)
+    (ht : c.workTapes = c'.workTapes) (hh : c.workTapePos = c'.workTapePos)
+    (ho : c.output = c'.output) :
+    RunsBetween (moveWriterInput k d) c c' 1 (k * (1 + 1)) := by
+  apply RunsBetween.of_runFrom
+  rw [runFrom_one, step_of_state rfl]
+  simp only [moveWriterInput, MultiTapeTM.tr_ofTr]
+  refine Cfg.ext rfl hp ht ?_ ?_
+  · simpa only [Turing.Action.apply, Cfg.withState, Int.add_zero, SignType.coe_zero] using hh
+  · simpa only [Turing.Action.apply, Cfg.withState, Option.toList_none, List.append_nil] using ho
+
+open MultiTapeTM in
+/-- Compile a logarithmic-space function into a deterministic auxiliary tape routine.
+It reads the physical input directly, preserves the existing stack and output, and leaves
+the encoded result on its last tape with every work head rewound and the other tapes blank. -/
+theorem exists_logspaceWordWriter {A B Stack : Type}
+    {encA : A ↪ List Bool} {encB : B ↪ List Bool} {f : A → B}
+    (hf : ComputableInSpace f encA encB (fun a => (encA a).length.log2)) :
+    ∃ (scratch : ℕ) (Q : Type) (writer : CountingAuxPDA (scratch + 1) Bool Stack Q)
+      (clock : ℕ → ℕ) (spaceFactor : ℕ),
+      Finite Q ∧ Cslib.PolynomiallyBounded clock ∧
+      (∀ {input : List Bool} (cfg : AuxPDA.Cfg (scratch + 1) Bool Stack Q input),
+        (writer.actions cfg).length ≤ 1) ∧
+      ∀ a (stack : List Stack) (out : List Bool),
+        let input := encA a
+        let start : AuxPDA.Cfg (scratch + 1) Bool Stack Q input :=
+          ⟨wordsCfgAt input 0 (some writer.q₀) (fun _ => []) out, stack⟩
+        let done : AuxPDA.Cfg (scratch + 1) Bool Stack Q input :=
+          ⟨wordsCfgAt input 0 none
+            (Function.update (fun _ => []) (Fin.last scratch) (encB (f a))) out, stack⟩
+        writer.HaltsWithin (clock input.length) start ∧
+          (∃ trace, writer.runBranch start trace = some done) ∧
+          ∀ trace reached, writer.runBranch start trace = some reached →
+            ∀ i, |reached.tapes.workTapePos i| ≤ (spaceFactor * (input.length.log2 + 1) : ℕ) := by
+  obtain ⟨originalTime, wordFactor, hOriginal, hLength⟩ := hf
+  have hLog : ComputableInLogSpace f encA encB := ⟨originalTime, wordFactor, hOriginal⟩
+  obtain ⟨time, workFactor, ⟨budget, hBudgetPoly, hBudget⟩, hmachine⟩ :=
+    hLog.exists_polyBounded_time
+  obtain ⟨constant, _, scratch, Q, hFinite, tm, hTidy⟩ :=
+    Internal.NormalForm.exactBounds hmachine
+  let _ : Finite Q := hFinite
+  let copy := tm.outputToWord
+  let program := ((moveWriterInput (scratch + 1) 1).seq copy).seq
+    (moveWriterInput (scratch + 1) (-1))
+  let writer := ofMultiTapeCTM (StackSym := Stack) (MultiTapeCTM.ofDeterministic program)
+  let clock (n : ℕ) := constant * (budget n + 1) + wordFactor * (n.log2 + 1) + 4
+  let overhead := scratch + 4 + 4 * (scratch + 1)
+  let spaceFactor := constant * (workFactor + 1) + 2 * wordFactor + overhead
+  have hClockPoly : Cslib.PolynomiallyBounded clock :=
+    (((Cslib.PolynomiallyBounded.const constant).mul
+      (hBudgetPoly.add (Cslib.PolynomiallyBounded.const 1))).add
+      (Cslib.polynomiallyBounded_mul_log2_add_one wordFactor)).add
+      (Cslib.PolynomiallyBounded.const 4)
+  have hDet {input : List Bool} (c) := ofDeterministic_actions_length_le_one
+    (Stack := Stack) (input := input) program c
+  refine ⟨scratch, _, writer, clock, spaceFactor, inferInstance, hClockPoly, hDet, ?_⟩
+  intro a stack out input start done
+  let L := input.length.log2 + 1
+  let copyFuel := constant * (time a + 1) + (encB (f a)).length + 2
+  let copySpace := constant * (workFactor * L + 1) + 2 * (encB (f a)).length + scratch + 4
+  obtain ⟨_, _, he, ⟨rfl, rfl⟩, hs⟩ :=
+    transformsTapes_iff_runFrom.mp (hTidy a).outputToWord input (fun _ => []) out ⟨rfl, rfl⟩
+  let entry : Cfg (scratch + 1) Bool Unit input :=
+    wordsCfgAt input 0 none (fun _ => []) out
+  let before : Cfg (scratch + 1) Bool Unit input :=
+    wordsCfg input none (fun _ => []) out
+  let after : Cfg (scratch + 1) Bool Unit input :=
+    wordsCfg input none (Function.update (fun _ => []) (Fin.last scratch) (encB (f a))) out
+  let exit : Cfg (scratch + 1) Bool Unit input :=
+    wordsCfgAt input 0 none (Function.update (fun _ => []) (Fin.last scratch) (encB (f a))) out
+  have hCopy : RunsBetween copy before after copyFuel copySpace := by
+    rw [List.append_nil] at he
+    exact ⟨he, hs⟩
+  have hIn : RunsBetween (moveWriterInput (scratch + 1) 1) entry before 1
+      ((scratch + 1) * (1 + 1)) :=
+    runsBetween_moveWriterInput entry before 1 (by
+      apply Fin.ext
+      simp [entry, before, wordsCfgAt, wordsCfg, val_moveInputPos_pos]) rfl rfl rfl
+  have hOut : RunsBetween (moveWriterInput (scratch + 1) (-1)) after exit 1
+      ((scratch + 1) * (1 + 1)) :=
+    runsBetween_moveWriterInput after exit (-1) (by
+      apply Fin.ext
+      simp [after, exit, wordsCfgAt, wordsCfg]) rfl rfl rfl
+  let fuel := 1 + copyFuel + 1
+  let space := (scratch + 1) * (1 + 1) + copySpace + (scratch + 1) * (1 + 1)
+  have hRun := (hIn.seq hCopy).seq hOut
+  have hRun' : program.runFrom start.tapes fuel = done.tapes := hRun.1
+  have hStop : (program.runFrom start.tapes fuel).Halted := hRun'.symm ▸ (show done.Halted from rfl)
+  obtain ⟨trace, ⟨hLen, hTrace⟩, _⟩ :=
+    existsUnique_runBranch_ofDeterministic program start fuel hStop
+  rw [hRun'] at hTrace
+  have hTrace' : writer.runBranch start trace = some done := hTrace
+  have hFuel : writer.HaltsWithin fuel start :=
+    (haltsWithin_of_runBranch_of_actions_length_le_one writer hDet hTrace' rfl).mono hLen
+  have hWord : (encB (f a)).length ≤ wordFactor * L := hLength a
+  have hTime : fuel ≤ clock input.length := by
+    have h := Nat.mul_le_mul_left constant (Nat.add_le_add_right (hBudget a) 1)
+    have h' : constant * (time a + 1) + (encB (f a)).length ≤
+        constant * (budget input.length + 1) + wordFactor * L :=
+      Nat.add_le_add h hWord
+    change 1 + (constant * (time a + 1) + (encB (f a)).length + 2) + 1 ≤
+      constant * (budget input.length + 1) + wordFactor * L + 4
+    omega
+  have hSpace : space ≤ spaceFactor * L := by
+    have hL : 1 ≤ L := Nat.succ_pos _
+    have h₁ : constant * (workFactor * L + 1) ≤ constant * (workFactor + 1) * L := by
+      rw [Nat.mul_assoc, Nat.add_mul, Nat.one_mul]
+      exact Nat.mul_le_mul_left constant (Nat.add_le_add_left hL _)
+    have h₂ := Nat.mul_le_mul_left 2 hWord
+    have h₃ := Nat.mul_le_mul_left overhead hL
+    calc
+      space = constant * (workFactor * L + 1) + 2 * (encB (f a)).length + overhead := by
+        dsimp only [space, copySpace, overhead]
+        simp only [Nat.mul_succ]
+        omega
+      _ ≤ constant * (workFactor + 1) * L + 2 * (wordFactor * L) + overhead * L :=
+        Nat.add_le_add (Nat.add_le_add h₁ h₂) (by rwa [Nat.mul_one] at h₃)
+      _ = spaceFactor * L := by simp only [spaceFactor, Nat.add_mul, Nat.mul_assoc]
+  refine ⟨hFuel.mono hTime, ⟨trace, hTrace'⟩, ?_⟩
+  intro trace reached hr i
+  have hVisits : (MultiTapeNTM.RunPath.ofDeterministic program start.tapes fuel).space ≤ space :=
+    hRun.2
+  have hb :=
+    ofDeterministic_abs_workTapePos_sub_le_space program start reached hFuel hVisits hr i
+  change |reached.tapes.workTapePos i - 0| ≤ (space : ℤ) at hb
+  simpa only [sub_zero] using hb.trans (Int.ofNat_le.mpr hSpace)
 
 end Turing.CountingAuxPDA
 
