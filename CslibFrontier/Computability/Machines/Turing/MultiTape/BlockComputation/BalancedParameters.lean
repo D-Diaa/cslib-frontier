@@ -54,35 +54,19 @@ theorem horizon_mul_lt (T : ℕ) : horizon T * blockWidth T < T + blockWidth T :
 
 /-- A positive time guess gives a nonzero schedule horizon. -/
 theorem horizon_pos {T : ℕ} (hT : 0 < T) : 0 < horizon T := by
-  have h := coverage T
-  by_contra hn
-  have hz : horizon T = 0 := by omega
-  rw [hz, Nat.zero_mul] at h
-  omega
-
-private theorem pow_size_le_twice {n : ℕ} (hn : 0 < n) : 2 ^ n.size ≤ 2 * n := by
-  have hs : 0 < n.size := Nat.size_pos.mpr hn
-  have hlo : 2 ^ (n.size - 1) ≤ n := Nat.lt_size.mp (by omega)
-  calc
-    2 ^ n.size = 2 ^ (n.size - 1) * 2 := by
-      rw [← pow_succ]
-      congr 1
-      omega
-    _ ≤ n * 2 := Nat.mul_le_mul_right 2 hlo
-    _ = 2 * n := Nat.mul_comm _ _
+  by_contra! hz
+  simpa [Nat.le_zero.mp hz, hT.ne'] using coverage T
 
 /-- The chosen block square is at most four times the intended time-length product. -/
 theorem blockWidth_sq_le {T : ℕ} (hT : 0 < T) :
     blockWidth T ^ 2 ≤ 4 * (T * T.size) := by
   have hs : 0 < T.size := Nat.size_pos.mpr hT
-  have h₁ := pow_size_le_twice hT
-  have h₂ := pow_size_le_twice hs
+  have h₁ := two_pow_size_le_two_mul hT
+  have h₂ := two_pow_size_le_two_mul hs
   have hexp : 2 * ((T.size + T.size.size) / 2) ≤ T.size + T.size.size := by omega
   have hp := Nat.pow_le_pow_right (by decide : 1 ≤ (2 : ℕ)) hexp
   have hsq : 2 ^ (2 * ((T.size + T.size.size) / 2)) = blockWidth T ^ 2 := by
-    rw [blockWidth, ← pow_mul]
-    congr 1
-    omega
+    rw [blockWidth, ← pow_mul, Nat.mul_comm]
   rw [hsq, pow_add] at hp
   have hmul := Nat.mul_le_mul h₁ h₂
   nlinarith
@@ -100,9 +84,7 @@ theorem time_mul_size_lt_twice_blockWidth_sq (T : ℕ) :
   have hexp : T.size + T.size.size ≤ 2 * ((T.size + T.size.size) / 2) + 1 := by omega
   have hp := Nat.pow_le_pow_right (by decide : 1 ≤ (2 : ℕ)) hexp
   have hsq : 2 ^ (2 * ((T.size + T.size.size) / 2)) = blockWidth T ^ 2 := by
-    rw [blockWidth, ← pow_mul]
-    congr 1
-    omega
+    rw [blockWidth, ← pow_mul, Nat.mul_comm]
   simp only [pow_add, pow_one, hsq] at hp
   nlinarith
 
@@ -133,13 +115,9 @@ theorem horizon_mul_size_lt {T : ℕ} (hT : 0 < T) :
 /-- Block storage and horizon times binary time length balance within a fixed constant. -/
 theorem combined_le (T : ℕ) :
     blockWidth T + horizon T * T.size ≤ 5 * blockWidth T := by
-  by_cases hz : T = 0
-  · subst T
-    simp only [Nat.size_zero, Nat.mul_zero, Nat.add_zero]
-    omega
-  · have hq := horizon_mul_size_lt (Nat.pos_of_ne_zero hz)
-    have hs := size_lt_twice_blockWidth T
-    omega
+  rcases Nat.eq_zero_or_pos T with rfl | hT
+  · simp; omega
+  · linarith [horizon_mul_size_lt hT, size_lt_twice_blockWidth T]
 
 /-- An integer square bound for the complete balanced storage term. -/
 theorem combined_sq_le {T : ℕ} (hT : 0 < T) :
@@ -176,8 +154,8 @@ theorem blockWidth_inSpace : ComputableInSpace blockWidth encNat encNat
   have hsize := budget_comp_linear natSize hid
   have hsizeSize := budget_comp_linear natSize hsize
   have hexp := budget_natDiv (budget_natAdd hsize hsizeSize)
-    (budget_const (encB := encNat) 2 (.refl _))
-  refine (budget_natPow_variable (budget_const (encB := encNat) 2 (.refl _)) hexp
+    (budget_const (encB := encNat) 2)
+  refine (budget_natPow_variable (budget_const (encB := encNat) 2) hexp
     (.of_le_linear 4 4 fun T => ?_)).of_enc_eq fun _ => rfl
   have hsize_le := length_encNat_le_self T.size
   have hexp_le : (T.size + T.size.size) / 2 ≤ T.size := by grind [length_encNat_eq_size]

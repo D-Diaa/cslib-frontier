@@ -25,6 +25,8 @@ remain deletable.
 * `Cslib.Circuits.Boolean.AffineDisperserCore.State.Deletable`: constraints deletable by `(D1)`
   or `(D3)`.
 * `Cslib.Circuits.Boolean.AffineDisperserCore.State.Reduction`: composable reductions.
+* `Cslib.Circuits.Boolean.AffineDisperserCore.State.deleteConstraint`: the deletion of a deletable
+  gate or equation.
 
 ## Main results
 
@@ -32,8 +34,9 @@ remain deletable.
   parameterized by `cfg.cs`, `cfg.cq`, and `cfg.weight`.
 * `Cslib.Circuits.Boolean.AffineDisperserCore.State.Reduction.step`: reductions as steps of gate
   elimination parameterized by `cfg.ca`.
-* `Cslib.Circuits.Boolean.AffineDisperserCore.State.Valid.exists_reduction_deleteAll`: deleting
-  lists of deletable constraints.
+* `Cslib.Circuits.Boolean.AffineDisperserCore.State.Valid.reduction_deleteConstraint`,
+  `Cslib.Circuits.Boolean.AffineDisperserCore.State.Valid.exists_reduction_deleteAll`: deleting
+  deletable constraints.
 -/
 
 public section
@@ -131,26 +134,22 @@ theorem trans {S₁ S₂ : State cfg n} {F₁ F₂ : Finset ℕ} {D₁ D₂ T₁
   subset := Finset.union_subset h₁.subset ((h₂.subset.trans h₁.params.le).trans sdiff_subset)
   params := by
     rw [h₂.params, h₁.params]
-    ext u
-    simp only [Finset.mem_sdiff, Finset.mem_union]
-    tauto
+    exact sdiff_sdiff_left
   pairs := by
     rw [h₂.pairs, h₁.pairs, Finset.filter_filter]
     exact Finset.filter_congr fun pr _ => by simp only [Finset.mem_union]; tauto
   size := by rw [List.length_append, ← h₁.size, ← h₂.size]; omega
   children u hu := by
     have hu₁ : u ∈ S₁.params := (h₂.params.le hu |> Finset.mem_sdiff.1).1
-    rcases h₂.children u hu with h₂' | ⟨N, hN, hNu⟩ <;> rcases h₁.children u hu₁ with h₁' | h₁'
-    · refine Or.inl fun N hN => ?_
-      have h₂N := Finset.mem_sdiff.1 (h₂' hN)
-      have h₁N := Finset.mem_sdiff.1 (h₁' h₂N.1)
-      simp only [Finset.mem_sdiff, List.toFinset_append, Finset.mem_union, not_or]
-      exact ⟨h₁N.1, h₁N.2, h₂N.2⟩
-    · obtain ⟨N, hN, hNu⟩ := h₁'
-      exact Or.inr ⟨N, List.mem_append_left _ hN, hNu⟩
-    · exact Or.inr ⟨N, List.mem_append_right _ hN, (Finset.mem_sdiff.1 (h₁' hNu)).1⟩
-    · obtain ⟨N, hN, hNu⟩ := h₁'
-      exact Or.inr ⟨N, List.mem_append_left _ hN, hNu⟩
+    rcases h₁.children u hu₁ with h₁' | ⟨N, hN, hNu⟩
+    · rcases h₂.children u hu with h₂' | ⟨N, hN, hNu⟩
+      · refine Or.inl fun N hN => ?_
+        have h₂N := Finset.mem_sdiff.1 (h₂' hN)
+        have h₁N := Finset.mem_sdiff.1 (h₁' h₂N.1)
+        simp only [Finset.mem_sdiff, List.toFinset_append, Finset.mem_union, not_or]
+        exact ⟨h₁N.1, h₁N.2, h₂N.2⟩
+      · exact Or.inr ⟨N, List.mem_append_right _ hN, (Finset.mem_sdiff.1 (h₁' hNu)).1⟩
+    · exact Or.inr ⟨N, List.mem_append_left _ hN, hNu⟩
   deletable N hN h := by
     rw [List.mem_append, not_or] at hN
     exact h₂.deletable N hN.2 (h₁.deletable N hN.1 h)
@@ -215,28 +214,22 @@ theorem mem_unpaired_iff (h : Reduction f S S' F D T) (hS : S.Valid f) {u : ℕ}
     unfold Paired at hp
     rw [h.pairs] at hp
     obtain ⟨hpu, hpart⟩ := (hS.paired_filter_iff huF).1 hp
-    rcases hc with hc | ⟨x, hx, hux⟩
-    · exact hc hpu
-    · exact hpart x hx hux.symm
+    exact hc.elim (· hpu) fun ⟨x, hx, hux⟩ => hpart x hx hux.symm
 
 /-- A paired parameter that is not the partner of a member of `F` stays paired. -/
 theorem wt_eq_zero (h : Reduction f S S' F D T) (hS : S.Valid f) {u : ℕ} (hu : u ∉ S.unpaired)
     (hpart : ∀ x ∈ F, ¬ S.IsPartner x u) : S'.wt u = 0 := by
   refine wt_of_notMem fun hu' => ?_
   obtain ⟨hup, -, hc⟩ := (h.mem_unpaired_iff hS).1 hu'
-  rcases hc with hc | ⟨x, hx, hxu⟩
-  · exact hu (mem_unpaired.2 ⟨hup, hc⟩)
-  · exact hpart x hx hxu
+  exact hc.elim (fun hc => hu (mem_unpaired.2 ⟨hup, hc⟩)) fun ⟨x, hx, hxu⟩ => hpart x hx hxu
 
 /-- A parameter that no deletion of `T` reroutes to keeps at most its children outside `D`. -/
 theorem wt_le_weight (h : Reduction f S S' F D T) {u : ℕ} (hT : ∀ N ∈ T, N ∉ S.children u) :
     S'.wt u ≤ cfg.weight (S.children u \ D.toFinset).card := by
   by_cases hu : u ∈ S'.unpaired
   · rw [wt_of_mem hu]
-    refine cfg.weight_mono (Finset.card_le_card ?_)
-    rcases h.children u (mem_unpaired.1 hu).1 with h' | ⟨N, hN, hNu⟩
-    · exact h'
-    · exact absurd hNu (hT N hN)
+    exact cfg.weight_mono (Finset.card_le_card ((h.children u (mem_unpaired.1 hu).1).resolve_right
+      fun ⟨N, hN, hNu⟩ => hT N hN hNu))
   · rw [wt_of_notMem hu]; exact Nat.zero_le _
 
 /-- A parameter that no deletion of `T` reroutes to keeps at most its children outside `D`. -/
@@ -333,6 +326,10 @@ theorem Valid.reduction_restrict_of {S : State cfg n} (hS : S.Valid f) {x : ℕ}
 
 /-! ### Deletions -/
 
+private theorem sdiff_singleton_toFinset {α : Type*} [DecidableEq α] (s : Finset α) (a : α) :
+    s \ [a].toFinset = s.erase a := by
+  rw [List.toFinset_cons, List.toFinset_nil, insert_empty_eq, Finset.sdiff_singleton_eq_erase]
+
 /-- Deleting a gate is a reduction; it may reroute only to the parameter read by the literal. -/
 theorem Valid.reduction_deleteGate {S : State cfg n} (hS : S.Valid f) {J : ℕ} {ℓ : Lit}
     (h : S.DeleteGateLocusOK J ℓ) {T : List (ℕ ⊕ ℕ)} (hT : ∀ t, ℓ.Reads t → .inl J ∈ T) :
@@ -346,8 +343,7 @@ theorem Valid.reduction_deleteGate {S : State cfg n} (hS : S.Valid f) {J : ℕ} 
     by_cases hℓu : ℓ.Reads u
     · exact Or.inr ⟨_, hT u hℓu, (SemiCircuit.inl_mem_children _).2 ⟨h.mem, h.reads u hℓu⟩⟩
     · refine Or.inl ?_
-      rw [List.toFinset_cons, List.toFinset_nil, insert_empty_eq,
-        Finset.sdiff_singleton_eq_erase]
+      rw [sdiff_singleton_toFinset]
       exact deleteGate_children_of_ne hS h.mem hu hℓu
   deletable N hN hdel := by
     rcases N with K | e
@@ -378,8 +374,7 @@ theorem Valid.reduction_deleteEqn {S : State cfg n} (hS : S.Valid f) {e v : ℕ}
     by_cases hℓu : ℓ.Reads u
     · exact Or.inr ⟨_, hT u hℓu, (SemiCircuit.inr_mem_children _).2 ⟨h.mem, (h.reads u hℓu).1⟩⟩
     · refine Or.inl ?_
-      rw [List.toFinset_cons, List.toFinset_nil, insert_empty_eq,
-        Finset.sdiff_singleton_eq_erase]
+      rw [sdiff_singleton_toFinset]
       exact deleteEqn_children_of_ne hS h hu hℓu
   deletable N hN hdel := by
     rcases N with K | e'
@@ -396,8 +391,7 @@ private theorem Valid.reduction_dropTrivialEqn {S : State cfg n} (hS : S.Valid f
   pairs := (Finset.filter_true_of_mem fun _ _ => by simp).symm
   size := dropTrivialEqn_size he
   children _ _ := Or.inl (by
-    rw [dropTrivialEqn_children, List.toFinset_cons, List.toFinset_nil, insert_empty_eq,
-      Finset.sdiff_singleton_eq_erase])
+    rw [dropTrivialEqn_children, sdiff_singleton_toFinset])
   deletable N hN hdel := by
     rcases N with K | e'
     · exact hdel
@@ -408,7 +402,7 @@ private theorem Valid.reduction_dropTrivialEqn {S : State cfg n} (hS : S.Valid f
 theorem Valid.terms_eq_empty_of_subset {S : State cfg n} (hS : S.Valid f) {e : ℕ} (he : e ∈ S.eqns)
     (hsub : (S.eqn e).terms ⊆ S.params) : (S.eqn e).terms = ∅ := by
   by_contra hne
-  obtain ⟨x, hx⟩ := Finset.nonempty_iff_ne_empty.2 hne
+  obtain ⟨x, hx⟩ := Finset.ne_empty_iff_nonempty.1 hne
   obtain ⟨val, hval, heq⟩ := hS.wf.solvable 0
   obtain ⟨val', hval', heq'⟩ := hS.wf.solvable (Function.update val x (!val x))
   have h1 := heq e he
@@ -421,63 +415,93 @@ theorem Valid.terms_eq_empty_of_subset {S : State cfg n} (hS : S.Valid f) {e : �
     Function.update_self, ← h1] at h2
   cases val x <;> simp at h2
 
-/-- A deletable constraint of a valid state is deleted by a reduction. -/
-theorem Valid.exists_reduction_delete {S : State cfg n} (hS : S.Valid f) {N : ℕ ⊕ ℕ}
-    (hN : S.Deletable N) : ∃ S', Reduction f S S' ∅ [N] [N] := by
+/-- The deletion of a constraint used by `Valid.reduction_deleteConstraint`. A gate is rerouted to
+its literal `Gate.lit`. An equation containing an auxiliary variable is deleted as `v = U + rhs`,
+where `v` is its least auxiliary variable and `U` its least other term, or as `v = rhs` if it has
+no other term. An equation without auxiliary variables is dropped. -/
+@[expose] def deleteConstraint (S : State cfg n) : ℕ ⊕ ℕ → State cfg n
+  | .inl J => S.deleteGate J (S.gate J).lit
+  | .inr e =>
+    if hA : ((S.eqn e).terms.filter (· ∈ S.aux)).Nonempty then
+      let v := ((S.eqn e).terms.filter (· ∈ S.aux)).min' hA
+      if hR : ((S.eqn e).terms.erase v).Nonempty then
+        S.deleteEqn e v ⟨.node (((S.eqn e).terms.erase v).min' hR), (S.eqn e).rhs⟩
+      else S.deleteEqn e v (Lit.const (S.eqn e).rhs)
+    else S.dropTrivialEqn e
+
+/-- Deleting a constraint removes no parameter. -/
+@[simp] theorem deleteConstraint_params (S : State cfg n) (N : ℕ ⊕ ℕ) :
+    (S.deleteConstraint N).params = S.params := by
+  rcases N with J | e
+  · rfl
+  · dsimp only [deleteConstraint]
+    split_ifs <;> rfl
+
+/-- Deleting a constraint keeps the pairs. -/
+@[simp] theorem deleteConstraint_pairs (S : State cfg n) (N : ℕ ⊕ ℕ) :
+    (S.deleteConstraint N).pairs = S.pairs := by
+  rcases N with J | e
+  · rfl
+  · dsimp only [deleteConstraint]
+    split_ifs <;> rfl
+
+/-- Deleting a constraint adds no gate. -/
+theorem deleteConstraint_gates_subset (S : State cfg n) (N : ℕ ⊕ ℕ) :
+    (S.deleteConstraint N).gates ⊆ S.gates := by
+  rcases N with J | e
+  · exact Finset.erase_subset _ _
+  · dsimp only [deleteConstraint]
+    split_ifs <;> exact subset_rfl
+
+/-- A deletable constraint of a valid state is deleted by the reduction `S.deleteConstraint N`. -/
+theorem Valid.reduction_deleteConstraint {S : State cfg n} (hS : S.Valid f) {N : ℕ ⊕ ℕ}
+    (hN : S.Deletable N) : Reduction f S (S.deleteConstraint N) ∅ [N] [N] := by
   rcases N with J | e
   · obtain ⟨hJ, hdeg⟩ := hN
-    exact ⟨_, hS.reduction_deleteGate (ℓ := (S.gate J).lit)
+    exact hS.reduction_deleteGate (ℓ := (S.gate J).lit)
       ⟨hJ, fun t ht => Gate.reads_of_lit_reads ht, Or.inl fun val _ _ => Gate.eval_lit hdeg val⟩
-      fun _ _ => List.mem_singleton_self _⟩
+      fun _ _ => List.mem_singleton_self _
   · obtain ⟨he, hcard⟩ := hN
-    by_cases haux : ∃ v ∈ (S.eqn e).terms, v ∈ S.aux
-    · obtain ⟨v, hv, hva⟩ := haux
+    dsimp only [deleteConstraint]
+    split_ifs with hA hR
+    · have hvA := Finset.mem_filter.1 (Finset.min'_mem _ hA)
+      set v := ((S.eqn e).terms.filter (· ∈ S.aux)).min' hA
+      have hUmem := Finset.min'_mem _ hR
+      set U := ((S.eqn e).terms.erase v).min' hR
+      have hUv : U ≠ v := Finset.ne_of_mem_erase hUmem
       have hrest : ((S.eqn e).terms.erase v).card ≤ 1 := by
-        rw [Finset.card_erase_of_mem hv]; omega
-      rcases Finset.card_le_one_iff_subset_singleton.1 hrest with ⟨U, hU⟩
-      by_cases hUmem : U ∈ (S.eqn e).terms.erase v
-      · have hterms : (S.eqn e).terms = {v, U} := by
-          ext i
-          simp only [Finset.mem_insert, Finset.mem_singleton]
-          constructor
-          · intro hi
-            by_cases hiv : i = v
-            · exact Or.inl hiv
-            · exact Or.inr (Finset.mem_singleton.1 (hU (Finset.mem_erase.2 ⟨hiv, hi⟩)))
-          · rintro (rfl | rfl)
-            · exact hv
-            · exact Finset.mem_of_mem_erase hUmem
-        have hUv : U ≠ v := Finset.ne_of_mem_erase hUmem
-        refine ⟨_, hS.reduction_deleteEqn (v := v) (ℓ := ⟨.node U, (S.eqn e).rhs⟩)
-          ⟨he, hva, fun val => ?_, fun t ht => ?_⟩ fun _ _ => List.mem_singleton_self _⟩
-        · unfold Equation.Holds
-          rw [hterms, Finset.sum_pair hUv.symm]
-          simp only [Lit.eval, Arg.eval_node]
-          generalize val v = a; generalize val U = b; generalize (S.eqn e).rhs = r
-          revert a b r; decide
-        · cases ht
-          exact ⟨Finset.mem_of_mem_erase hUmem, hUv⟩
-      · have hterms : (S.eqn e).terms = {v} := by
-          ext i
-          simp only [Finset.mem_singleton]
-          constructor
-          · intro hi
-            by_contra hiv
-            have := hU (Finset.mem_erase.2 ⟨hiv, hi⟩)
-            rw [Finset.mem_singleton] at this
-            exact hUmem (this ▸ Finset.mem_erase.2 ⟨hiv, hi⟩)
-          · rintro rfl; exact hv
-        refine ⟨_, hS.reduction_deleteEqn (v := v) (ℓ := Lit.const (S.eqn e).rhs)
-          ⟨he, hva, fun val => ?_, fun t ht => by cases ht⟩ fun _ ht => by cases ht⟩
-        unfold Equation.Holds
-        rw [hterms, Finset.sum_singleton, Lit.eval_const]
-    · push Not at haux
-      have hsub : (S.eqn e).terms ⊆ S.params := fun i hi => by
-        rcases Finset.mem_union.1 (hS.wf.terms_subset e he hi) with hp | ha
-        · exact hp
-        · exact absurd ha (haux i hi)
-      exact ⟨_, (hS.reduction_dropTrivialEqn he (hS.terms_eq_empty_of_subset he hsub)).mono
-        fun _ hN => absurd hN List.not_mem_nil⟩
+        rw [Finset.card_erase_of_mem hvA.1]; omega
+      have hterms : (S.eqn e).terms = {v, U} := by
+        rw [← Finset.insert_erase hvA.1, Finset.eq_singleton_iff_unique_mem.2
+          ⟨hUmem, fun i hi => Finset.card_le_one.1 hrest i hi U hUmem⟩]
+      refine hS.reduction_deleteEqn ⟨he, hvA.2, fun val => ?_, fun t ht => ?_⟩
+        fun _ _ => List.mem_singleton_self _
+      · unfold Equation.Holds
+        rw [hterms, Finset.sum_pair hUv.symm]
+        simp only [Lit.eval, Arg.eval_node]
+        generalize val v = a; generalize val U = b; generalize (S.eqn e).rhs = r
+        revert a b r; decide
+      · cases ht
+        exact ⟨Finset.mem_of_mem_erase hUmem, hUv⟩
+    · have hvA := Finset.mem_filter.1 (Finset.min'_mem _ hA)
+      set v := ((S.eqn e).terms.filter (· ∈ S.aux)).min' hA
+      have hterms : (S.eqn e).terms = {v} := by
+        rw [Finset.not_nonempty_iff_eq_empty, Finset.erase_eq_empty_iff] at hR
+        exact hR.resolve_left fun h => by simp [h] at hvA
+      refine hS.reduction_deleteEqn ⟨he, hvA.2, fun val => ?_, fun t ht => by cases ht⟩
+        fun _ ht => by cases ht
+      unfold Equation.Holds
+      rw [hterms, Finset.sum_singleton, Lit.eval_const]
+    · have hsub : (S.eqn e).terms ⊆ S.params := fun i hi =>
+        (Finset.mem_union.1 (hS.wf.terms_subset e he hi)).resolve_right
+          fun ha => hA ⟨i, Finset.mem_filter.2 ⟨hi, ha⟩⟩
+      exact (hS.reduction_dropTrivialEqn he (hS.terms_eq_empty_of_subset he hsub)).mono
+        fun _ hN => absurd hN List.not_mem_nil
+
+/-- A deletable constraint of a valid state is deleted by a reduction. -/
+theorem Valid.exists_reduction_delete {S : State cfg n} (hS : S.Valid f) {N : ℕ ⊕ ℕ}
+    (hN : S.Deletable N) : ∃ S', Reduction f S S' ∅ [N] [N] :=
+  ⟨_, hS.reduction_deleteConstraint hN⟩
 
 /-- Distinct deletable constraints of a valid state are deleted by a reduction. -/
 theorem Valid.exists_reduction_deleteAll {S : State cfg n} (hS : S.Valid f) (l : List (ℕ ⊕ ℕ))
@@ -490,9 +514,7 @@ theorem Valid.exists_reduction_deleteAll {S : State cfg n} (hS : S.Valid f) (l :
     obtain ⟨S', h₂⟩ := ih h₁.valid hl'.2 fun N' hN' => h₁.deletable N'
       (by rw [List.mem_singleton]; rintro rfl; exact hl'.1 hN')
       (hdel N' (List.mem_cons_of_mem _ hN'))
-    have h := h₁.trans h₂
-    rw [Finset.empty_union] at h
-    exact ⟨S', h⟩
+    exact ⟨S', h₁.trans_delete h₂⟩
 
 end State
 

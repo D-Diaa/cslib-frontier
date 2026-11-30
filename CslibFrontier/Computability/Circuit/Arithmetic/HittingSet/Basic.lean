@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Circuit.Arithmetic.HittingSet.AlgebraicIndependent
 public import CslibFrontier.Computability.Circuit.Arithmetic.HittingSet.Defs
 public import CslibFrontier.Computability.Circuit.Arithmetic.HittingSet.DerivativeClosed
+public import CslibFrontier.Foundations.Data.MvPolynomial.Substitution
 public import Mathlib.RingTheory.PowerSeries.Trunc
 import Mathlib.Algebra.Polynomial.Roots
 import Mathlib.LinearAlgebra.Dimension.Constructions
@@ -43,6 +44,8 @@ have a hitting set of size polynomial in `n`, `d` and `s` (`isHittingSet_sum_pow
 ## Main results
 
 * `aeval_logCurve_ne_zero`: Theorem 1.1 of the source.
+* `not_X_pow_dvd_aeval_logCurve`: the order of vanishing on the truncated curve is less than
+  `n r ^ 2 + r`.
 * `isHittingSet_logHittingSet`, `card_logHittingSet_le`: the hitting set and its size.
 * `isHittingSet_sum_pow`: sums of powers of linear forms.
 
@@ -92,61 +95,45 @@ private theorem X_pow_dvd_aeval_logCurve_sub (B : ℕ) (f : MvPolynomial (Fin n)
   | mul_X p i hp =>
     rw [map_mul, map_mul, MvPolynomial.aeval_X, MvPolynomial.aeval_X, Polynomial.coe_mul]
     have hi : (PowerSeries.X : F⟦X⟧) ^ B ∣
-        ((logCurve F n B i : F[X]) : F⟦X⟧) - logSeries F n i := by
-      rw [PowerSeries.X_pow_dvd_iff]
-      intro m hm
-      rw [map_sub, Polynomial.coeff_coe, logCurve, PowerSeries.coeff_trunc, ite_eq_left hm,
-        sub_self]
-    have h := dvd_add
-      (Dvd.dvd.mul_left hi ((MvPolynomial.aeval (logCurve F n B) p : F[X]) : F⟦X⟧))
-      (Dvd.dvd.mul_right hp (logSeries F n i))
-    convert h using 1
+        ((logCurve F n B i : F[X]) : F⟦X⟧) - logSeries F n i :=
+      PowerSeries.X_pow_dvd_iff.mpr fun m hm => by
+        rw [map_sub, Polynomial.coeff_coe, logCurve, PowerSeries.coeff_trunc, ite_eq_left hm,
+          sub_self]
+    convert dvd_add (hi.mul_left ((MvPolynomial.aeval (logCurve F n B) p : F[X]) : F⟦X⟧))
+      (hp.mul_right (logSeries F n i)) using 1
     ring
 
 variable {V : Submodule F (MvPolynomial (Fin n) F)}
+
+/-- A nonzero polynomial in a derivative-closed space of dimension at most `r` does not vanish to
+order `n * r ^ 2 + r` on the logarithmic curve truncated below that degree. -/
+theorem not_X_pow_dvd_aeval_logCurve (hV : ∀ i, ∀ p ∈ V, MvPolynomial.pderiv i p ∈ V)
+    [Module.Finite F V] {r : ℕ} (hr : Module.finrank F V ≤ r) {f : MvPolynomial (Fin n) F}
+    (hf : f ∈ V) (hf0 : f ≠ 0) :
+    ¬ (Polynomial.X : F[X]) ^ (n * r ^ 2 + r) ∣
+      MvPolynomial.aeval (logCurve F n (n * r ^ 2 + r)) f := by
+  rintro ⟨q, hq⟩
+  have h := X_pow_dvd_aeval_logCurve_sub (n * r ^ 2 + r) f
+  rw [hq, Polynomial.coe_mul, Polynomial.coe_pow, Polynomial.coe_X,
+    dvd_sub_right (dvd_mul_right _ _)] at h
+  refine not_X_pow_dvd_aeval_logSeries (algebraicIndependent_logSeries F n) hV hf hf0
+    ((pow_dvd_pow _ ?_).trans h)
+  gcongr
 
 /-- **Theorem 1.1 of the source.** A nonzero polynomial in a derivative-closed space of dimension
 at most `r` does not vanish on the logarithmic curve truncated below degree `n * r ^ 2 + r`. -/
 theorem aeval_logCurve_ne_zero (hV : ∀ i, ∀ p ∈ V, MvPolynomial.pderiv i p ∈ V)
     [Module.Finite F V] {r : ℕ} (hr : Module.finrank F V ≤ r) {f : MvPolynomial (Fin n) F}
     (hf : f ∈ V) (hf0 : f ≠ 0) :
-    MvPolynomial.aeval (logCurve F n (n * r ^ 2 + r)) f ≠ 0 := by
-  intro h0
-  have h := X_pow_dvd_aeval_logCurve_sub (n * r ^ 2 + r) f
-  rw [h0, Polynomial.coe_zero, zero_sub, dvd_neg] at h
-  refine not_X_pow_dvd_aeval_logSeries (algebraicIndependent_logSeries F n) hV hf hf0
-    ((pow_dvd_pow _ ?_).trans h)
-  gcongr
+    MvPolynomial.aeval (logCurve F n (n * r ^ 2 + r)) f ≠ 0 :=
+  fun h0 => not_X_pow_dvd_aeval_logCurve hV hr hf hf0 (h0 ▸ dvd_zero _)
 
-private theorem natDegree_aeval_logCurve_le (B : ℕ) (f : MvPolynomial (Fin n) F) :
-    (MvPolynomial.aeval (logCurve F n B) f).natDegree ≤ f.totalDegree * B := by
-  rw [MvPolynomial.aeval_def, MvPolynomial.eval₂_eq']
-  refine Polynomial.natDegree_sum_le_of_forall_le _ _ fun m hm => ?_
-  refine Polynomial.natDegree_mul_le.trans ?_
-  rw [Polynomial.algebraMap_apply, Algebra.algebraMap_self, RingHom.id_apply,
-    Polynomial.natDegree_C, zero_add]
-  refine (Polynomial.natDegree_prod_le _ _).trans ?_
-  have hB (i : Fin n) : (logCurve F n B i).natDegree ≤ B := by
-    rw [logCurve]
-    cases B with
-    | zero => simp
-    | succ B => exact (PowerSeries.natDegree_trunc_lt _ B).le
-  calc ∑ i, (logCurve F n B i ^ m i).natDegree
-      ≤ ∑ i, m i * B := sum_le_sum fun i _ =>
-        Polynomial.natDegree_pow_le.trans (Nat.mul_le_mul_left _ (hB i))
-    _ = (∑ i, m i) * B := (sum_mul _ _ _).symm
-    _ ≤ f.totalDegree * B := by
-        refine Nat.mul_le_mul_right _ ?_
-        have h := MvPolynomial.le_totalDegree hm
-        rwa [Finsupp.sum_fintype _ _ fun _ => rfl] at h
-
-private theorem eval_aeval_logCurve (B : ℕ) (f : MvPolynomial (Fin n) F) (x : F) :
-    (MvPolynomial.aeval (logCurve F n B) f).eval x =
-      MvPolynomial.eval (fun i => (logCurve F n B i).eval x) f := by
-  induction f using MvPolynomial.induction_on with
-  | C a => simp
-  | add p q hp hq => simp [hp, hq]
-  | mul_X p i hp => simp [hp]
+/-- The logarithmic curve truncated below degree `B` has coordinates of degree at most `B`. -/
+theorem natDegree_logCurve_le (B : ℕ) (i : Fin n) : (logCurve F n B i).natDegree ≤ B := by
+  rw [logCurve]
+  cases B with
+  | zero => simp
+  | succ B => exact (PowerSeries.natDegree_trunc_lt _ B).le
 
 /-- The points of the logarithmic curve form a hitting set for the polynomials of degree at most
 `d` that lie in a derivative-closed space of dimension at most `r`. -/
@@ -157,18 +144,18 @@ theorem isHittingSet_logHittingSet (r d : ℕ) :
           Module.finrank F V ≤ r ∧ f ∈ V} := by
   rintro f ⟨hd, V, hV, hfin, hr, hf⟩ hf0
   classical
-  set B := n * r ^ 2 + r with hB
-  have hne := aeval_logCurve_ne_zero hV hr hf hf0
-  have hdeg : (MvPolynomial.aeval (logCurve F n B) f).natDegree < d * B + 1 :=
-    Nat.lt_succ_of_le ((natDegree_aeval_logCurve_le B f).trans (Nat.mul_le_mul_right _ hd))
+  set B := n * r ^ 2 + r
   by_contra hall
-  refine hne (Polynomial.eq_zero_of_natDegree_lt_card_of_eval_eq_zero' _
-    ((range (d * B + 1)).image fun k : ℕ => (k : F)) ?_ ?_)
-  · intro x hx
-    obtain ⟨k, hk, rfl⟩ := mem_image.1 hx
-    rw [eval_aeval_logCurve]
+  refine aeval_logCurve_ne_zero hV hr hf hf0
+    (Polynomial.eq_zero_of_natDegree_lt_card_of_eval_eq_zero' _
+      ((range (d * B + 1)).image fun k : ℕ => (k : F)) (fun x hx => ?_) ?_)
+  · obtain ⟨k, hk, rfl⟩ := mem_image.1 hx
+    rw [MvPolynomial.eval_polynomial_aeval]
     exact not_not.1 fun h => hall ⟨_, mem_image.2 ⟨k, hk, rfl⟩, h⟩
-  · rwa [card_image_of_injective _ Nat.cast_injective, card_range]
+  · rw [card_image_of_injective _ Nat.cast_injective, card_range]
+    exact Nat.lt_succ_of_le
+      ((MvPolynomial.natDegree_aeval_le_mul (natDegree_logCurve_le B) f).trans
+        (Nat.mul_le_mul_right _ hd))
 
 /-- Sums of `s` `d`-th powers of linear forms in `n` variables have a hitting set of
 `d * (n * (s * (d + 1)) ^ 2 + s * (d + 1)) + 1` points. -/
@@ -201,7 +188,7 @@ theorem isHittingSet_sum_pow (s d : ℕ) :
       simp only [hb, Derivation.leibniz_pow, hpd]
       refine V.smul_of_tower_mem _ ?_
       rw [smul_eq_mul, mul_comm, ← MvPolynomial.smul_eq_C_mul]
-      exact V.smul_mem _ (hmem k _ (by have := e.2; omega))
+      exact V.smul_mem _ (hmem k _ (by have := e.isLt; omega))
     · simp
     · intro x y _ _ hx hy; rw [map_add]; exact V.add_mem hx hy
     · intro r x _ hx; rw [Derivation.map_smul]; exact V.smul_mem _ hx

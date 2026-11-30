@@ -39,7 +39,7 @@ example {α κ : Type*} [LinearOrder κ] (key : α → κ) (x : Fin 1 → α) (a
 example {k r : ℕ} (key : Fin k → Fin r) (ascending : Bool) (x : BitString (1 * r)) :
     (bitonicSortCircuit key 0 ascending).eval interpretation x = x := by
   change BitString (BitonicSort.arity 0 * r) at x
-  simpa only [BitonicSort.sort, bitonicSortTraceCircuit.flatten_block] using
+  simpa only [BitonicSort.sort, BitString.blocksEquiv_symm_block] using
     congrArg bitonicSortTraceCircuit.flatten (eval_bitonicSortCircuit key 0 ascending x)
 
 example : (bitonicSortCircuit (fun _ : Fin 1 => (0 : Fin 2)) 2 true).size = 120 := by
@@ -113,5 +113,27 @@ example {k r : ℕ} (key : Fin k → Fin r) (depth : ℕ) (x : BitString (Bitoni
         let sortedKeys := (keys input).mergeSort
         keys output == (if ascending then sortedKeys else sortedKeys.reverse) &&
           (values output).mergeSort == (values input).mergeSort
+
+-- Executed `sort` compiles to `sortImpl`: depth zero, depth one in both directions (the
+-- descending layer swaps a tie), the descending tie swap checked by the kernel above, and
+-- depth 6 with repeated keys in both directions (one entry of the closure recursion took about
+-- 3 ^ 21 input reads at this depth). Then the stored merge of a bitonic tuple at depth 6, and a
+-- caller that keeps the sorted vector at depth 8.
+/-- info: [true, true, true, true, true, true] -/
+#guard_msgs in
+#eval
+  let repeated : Fin (BitonicSort.arity 6) → ℕ := fun i => (7 * i.val) % 10
+  let bitonic : Fin (BitonicSort.arity 6) → ℕ := fun i => if i.val < 32 then i.val else 64 - i.val
+  let distinct : Fin (BitonicSort.arity 8) → ℕ := fun i => (37 * i.val + 11) % 256
+  let sorted := (List.ofFn repeated).mergeSort
+  [List.ofFn (BitonicSort.sort id 0 false (![5] : Fin 1 → ℕ)) == [5],
+    List.ofFn (BitonicSort.sort Prod.fst 1 true ![(2, 0), (1, 1)]) == [(1, 1), (2, 0)] &&
+      List.ofFn (BitonicSort.sort Prod.fst 1 true ![(1, 0), (1, 1)]) == [(1, 0), (1, 1)] &&
+      List.ofFn (BitonicSort.sort Prod.fst 1 false ![(1, 0), (1, 1)]) == [(1, 1), (1, 0)],
+    List.ofFn (BitonicSort.sort (fun _ : ℕ => 0) 2 true ![10, 11, 12, 13]) == [10, 11, 13, 12],
+    List.ofFn (BitonicSort.sort id 6 true repeated) == sorted &&
+      List.ofFn (BitonicSort.sort id 6 false repeated) == sorted.reverse,
+    (BitonicSort.mergeVector id 6 true (.ofFn bitonic)).toList == (List.ofFn bitonic).mergeSort,
+    (BitonicSort.sortVector id 8 true (.ofFn distinct)).toList == (List.ofFn distinct).mergeSort]
 
 end CslibFrontierTests.BitonicSort

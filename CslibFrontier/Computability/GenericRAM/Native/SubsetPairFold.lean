@@ -24,6 +24,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Poly
 import Mathlib.Algebra.Ring.Parity
 import Mathlib.Data.Fintype.BigOperators
 import Mathlib.Data.Fintype.Card
+import Mathlib.Data.List.GetD
 import Mathlib.Data.Nat.Choose.Sum
 import Mathlib.Data.Nat.Size
 
@@ -169,8 +170,7 @@ private theorem pascalStep_iterate_spec (n k : ℕ) :
         prevRows ++ [nextRow] := by
       rw [Function.iterate_succ_apply', Internal.pascalStep]; simp only [hlast, prevRows, nextRow]
     have hk_lt : k < prevRows.length := by omega
-    have hprev_k : prevRows.getD k [] = prevRows[k] := by
-      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hk_lt, Option.getD_some]
+    have hprev_k : prevRows.getD k [] = prevRows[k] := List.getD_eq_getElem _ _ hk_lt
     have hk_row := hrows k hk_lt; have hnext_len : nextRow.length = n + 1 := by simp [nextRow]
     have hnext_entry : ∀ s (hs : s < nextRow.length), nextRow[s] = (k + 1).choose s := by
       intro s hs; simp only [nextRow, List.getElem_map, List.getElem_range]
@@ -180,24 +180,21 @@ private theorem pascalStep_iterate_spec (n k : ℕ) :
         have hs1 : s < prevRows[k].length := by omega
         have hs2 : s + 1 < prevRows[k].length := by omega
         simp only [beq_iff_eq, Nat.add_eq_zero_iff, one_ne_zero, and_false, ↓reduceIte,
-          Nat.add_sub_cancel, hprev_k, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hs1,
-          List.getElem?_eq_getElem hs2, Option.getD_some, hk_row.2 s hs1, hk_row.2 (s + 1) hs2,
+          Nat.add_sub_cancel, hprev_k, List.getD_eq_getElem _ _ hs1,
+          List.getD_eq_getElem _ _ hs2, hk_row.2 s hs1, hk_row.2 (s + 1) hs2,
           Nat.choose_succ_succ]
     refine ⟨by simp only [hstep, List.length_append, hlen, List.length_singleton], ?_, ?_⟩
-    · simp only [hstep, List.reverse_append, List.reverse_singleton, List.singleton_append,
-        List.headD_cons, List.getD_eq_getElem?_getD]
-      rw [List.getElem?_append_right (by omega)]; simp [hlen]
-    · simp only [hstep]; intro i hi
-      simp only [List.length_append, hlen, List.length_singleton] at hi
+    · rw [hstep, List.getD_append_right _ _ _ _ (by omega)]
+      simp [hlen]
+    · intro i hi
+      simp only [hstep, List.length_append, hlen, List.length_singleton] at hi ⊢
       by_cases hik : i < k + 1
       · have hi_prev : i < prevRows.length := by omega
         simpa only [List.getElem_append_left hi_prev] using hrows i hi_prev
-      · have hik_eq : i = k + 1 := by omega
-        subst hik_eq
-        have hget : (prevRows ++ [nextRow])[k + 1]'(by simp [hlen]) = nextRow := by
-          rw [List.getElem_append_right (by omega)]; simp [hlen]
-        exact ⟨by rw [hget, hnext_len],
-          fun s hs => by simpa only [hget] using hnext_entry s (by simpa only [hget] using hs)⟩
+      · obtain rfl : i = k + 1 := by omega
+        have hle : prevRows.length ≤ k + 1 := by omega
+        simp only [List.getElem_append_right hle, hlen, Nat.sub_self, List.getElem_singleton]
+        exact ⟨hnext_len, hnext_entry⟩
 
 /-- `pascalTable n` has `n + 1` rows. -/
 @[simp] theorem length_pascalTable (n : ℕ) : (pascalTable n).length = n + 1 :=
@@ -212,16 +209,13 @@ theorem getElem_pascalTable_eq_choose {n i s : ℕ} (hi : i < (pascalTable n).le
 theorem getD_pascalTable_eq_choose {n i : ℕ} (hi : i ≤ n) (s : ℕ) :
     ((pascalTable n).getD i []).getD s 0 = i.choose s := by
   have hi_lt : i < (pascalTable n).length := by simp only [length_pascalTable]; omega
-  have hrow : (pascalTable n).getD i [] = (pascalTable n)[i] := by
-    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi_lt, Option.getD_some]
   have hrow_len : (pascalTable n)[i].length = n + 1 := ((pascalStep_iterate_spec n n).2.2 i hi_lt).1
-  rw [hrow]
+  rw [List.getD_eq_getElem _ _ hi_lt]
   by_cases hs : s ≤ n
   · have hs_lt : s < (pascalTable n)[i].length := by omega
-    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hs_lt, Option.getD_some]
+    rw [List.getD_eq_getElem _ _ hs_lt]
     exact getElem_pascalTable_eq_choose hi_lt hs_lt
-  · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega), Option.getD_none,
-      Nat.choose_eq_zero_of_lt (by omega)]
+  · rw [List.getD_eq_default _ _ (by omega), Nat.choose_eq_zero_of_lt (by omega)]
 
 /-- Every binomial coefficient `i.choose s` for `i ≤ n` has binary length at most `n + 1`. -/
 theorem length_encNat_choose_le {n i : ℕ} (hi : i ≤ n) (s : ℕ) :
@@ -420,12 +414,11 @@ private theorem pureScatter_injective {indE : List Bool} {m₁ m₂ : ℕ}
     cases b
     · simp only [pureScatter, Bool.false_eq_true, ↓reduceIte, List.cons.injEq, true_and] at heq
       simp only [List.count_cons_of_ne Bool.false_ne_true] at hm₁ hm₂; exact ih hm₁ hm₂ heq
-    · simp only [pureScatter, ↓reduceIte, List.cons.injEq] at heq
+    · simp only [pureScatter, ↓reduceIte, List.cons.injEq, Nat.testBit_zero,
+        decide_eq_decide] at heq
       simp only [List.count_cons_self, Nat.pow_succ] at hm₁ hm₂
-      have hdiv : m₁ / 2 = m₂ / 2 := ih (by omega) (by omega) heq.2
-      have hbit := heq.1; simp only [Nat.testBit_zero, decide_eq_decide] at hbit
-      have := Nat.mod_lt m₁ (by omega : 0 < 2); have := Nat.mod_lt m₂ (by omega : 0 < 2)
-      have := Nat.div_add_mod m₁ 2; have := Nat.div_add_mod m₂ 2; omega
+      have := ih (by omega) (by omega) heq.2
+      omega
 
 /-- Out-of-range indices `j ≥ subsetPairCount n q` return the empty-pair fallback. -/
 theorem unrankSubsetPair_of_le {n q j : ℕ} (hj : subsetPairCount n q ≤ j) :
@@ -552,7 +545,7 @@ theorem sum_two_pow_card_eq_subsetPairCount (n q : ℕ) :
 
 private theorem sum_validSubsetPair {M : Type*} [AddCommMonoid M] (n q : ℕ)
     (f : Finset (Fin n) → Finset (Fin n) → M) :
-    (∑ p : ValidSubsetPair n q, f p.1.1 p.1.2) =
+    (∑ p : ValidSubsetPair n q, f p.val.1 p.val.2) =
       ∑ E ∈ (Finset.univ : Finset (Fin n)).powerset.filter (fun E => E.card ≤ q),
         ∑ U ∈ E.powerset, f E U := by
   classical
@@ -569,7 +562,7 @@ private theorem sum_validSubsetPair {M : Type*} [AddCommMonoid M] (n q : ℕ)
       obtain ⟨_, _, rfl⟩ := Finset.mem_image.mp hp₁
       obtain ⟨_, _, hp₂_eq⟩ := Finset.mem_image.mp hp₂; exact hne (Prod.mk.inj hp₂_eq).1.symm
   rw [hbiUnion]
-  exact Finset.sum_bij (fun (p : ValidSubsetPair n q) _ => p.1)
+  exact Finset.sum_bij (fun (p : ValidSubsetPair n q) _ => p.val)
     (fun ⟨⟨E, U⟩, hE, hU⟩ _ => by simp [validSet, hE, hU]) (fun _ _ _ _ h => Subtype.ext h)
     (fun ⟨E, U⟩ hp => ⟨⟨(E, U), by simpa [validSet] using hp⟩, Finset.mem_univ _, rfl⟩)
     (fun _ _ => rfl)
@@ -608,19 +601,16 @@ theorem existsUnique_unrankSubsetPair (n q : ℕ) {E U : Finset (Fin n)}
           decide (Odd (E.card - U.card))) := by
   obtain ⟨j₀, hj₀, hunique⟩ :=
     (bijective_unrankValidSubsetPair n q).existsUnique ⟨(E, U), ⟨hE, hU⟩⟩
-  refine ⟨j₀.val, ⟨j₀.isLt, ?_⟩, fun j ⟨hj_lt, hj_eq⟩ => ?_⟩
-  · simp only [unrankValidSubsetPair, DecodedPair.indE, Subtype.mk.injEq, Prod.mk.injEq] at hj₀
-    refine Prod.ext ?_ (Prod.ext ?_ ?_)
-    · rw [← hj₀.1, ofFn_decide_mem_supportOfList (length_fst_unrankSubsetPair n q j₀.val)]
-    · change (unrankSubsetPair n q j₀.val).indU = _
-      rw [← hj₀.2, ofFn_decide_mem_supportOfList (length_snd_unrankSubsetPair n q j₀.val)]
-    · change (unrankSubsetPair n q j₀.val).negSign = _
-      rw [snd_snd_unrankSubsetPair_eq_decide_odd]
-      dsimp only [DecodedPair.indE]
-      rw [← card_supportOfList_of_length (length_fst_unrankSubsetPair n q j₀.val),
-        ← card_supportOfList_of_length (length_snd_unrankSubsetPair n q j₀.val), hj₀.1, hj₀.2]
-  · refine congrArg Fin.val (hunique ⟨j, hj_lt⟩ (Subtype.ext ?_))
-    simp only [unrankValidSubsetPair, DecodedPair.indE, DecodedPair.indU, DecodedPair.innerSign,
+  simp only [unrankValidSubsetPair, Subtype.mk.injEq, Prod.mk.injEq] at hj₀
+  have hE₀ := (hj₀.1 ▸ ofFn_decide_mem_supportOfList (length_fst_unrankSubsetPair n q j₀.val)).symm
+  have hU₀ := (hj₀.2 ▸ ofFn_decide_mem_supportOfList (length_snd_unrankSubsetPair n q j₀.val)).symm
+  refine ⟨j₀.val, ⟨j₀.isLt, Prod.ext hE₀ (Prod.ext hU₀ ?_)⟩, fun j ⟨hj_lt, hj_eq⟩ =>
+    congrArg Fin.val (hunique ⟨j, hj_lt⟩ (Subtype.ext ?_))⟩
+  · change (unrankSubsetPair n q j₀.val).negSign = _
+    rw [snd_snd_unrankSubsetPair_eq_decide_odd, DecodedPair.indE,
+      ← card_supportOfList_of_length (length_fst_unrankSubsetPair n q j₀.val),
+      ← card_supportOfList_of_length (length_snd_unrankSubsetPair n q j₀.val), hj₀.1, hj₀.2]
+  · simp only [unrankValidSubsetPair, DecodedPair.indE, DecodedPair.indU, DecodedPair.innerSign,
       hj_eq, supportOfList_ofFn_decide]
 
 /-! ## Section 3: Plain `ComputableInPolyTime` and `NativeCertificate` witnesses -/
@@ -1009,7 +999,7 @@ theorem run_add_eq_sum_validSubsetPairs {M : Type} [AddCommMonoid M]
   rw [← List.foldl_map, ← List.sum_eq_foldl, ← List.sum_toFinset _ List.nodup_range,
     List.toFinset_range, ← Fin.sum_univ_eq_sum_range]
   let φ : ValidSubsetPair n q → M :=
-    fun v => f v.1.1 v.1.2 (decide (Odd (v.1.1.card - v.1.2.card)))
+    fun v => f v.val.1 v.val.2 (decide (Odd (v.val.1.card - v.val.2.card)))
   have hcongr : (∑ j : Fin (subsetPairCount n q),
       f (supportOfList n (unrankSubsetPair n q j.val).indE)
         (supportOfList n (unrankSubsetPair n q j.val).indU)

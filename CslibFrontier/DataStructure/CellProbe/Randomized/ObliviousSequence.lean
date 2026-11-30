@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.DataStructure.CellProbe.Randomized.StateTransition
 import CslibFrontier.Probability.PMF.Expect
+import CslibFrontier.Probability.PMF.SupportTsum
 
 /-!
 # Oblivious-Sequence Cell-Probe Implementations and Zero-Error Yao Averaging
@@ -59,27 +60,28 @@ zero-error (Las Vegas) schemes against oblivious operation sequences:
 
 ## Main results
 
-* `DataStructure.CellProbe.Randomized.exists_det_indexedScheme_le_expectedSeqProbes`,
-  `DataStructure.CellProbe.Randomized.exists_det_indexedScheme_le_expectedSeqProbes_of_fintype`:
-  averaging (easy) direction of Yao's principle [Yao1977] for zero-error schemes on
+* `Cslib.DataStructure.CellProbe.Randomized.exists_det_indexedScheme_le_expectedSeqProbes` and
+`Cslib.DataStructure.CellProbe.Randomized.exists_det_indexedScheme_le_expectedSeqProbes_of_fintype`
+  — averaging (easy) direction of Yao's principle [Yao1977] for zero-error schemes on
   `D.toObliviousSequenceSpec s₀`, producing a step-indexed `IndexedScheme` over an explicit finite
   `opsAlphabet` (or `[Fintype D.Op]`).
-* `DataStructure.CellProbe.Randomized.exists_det_scheme_le_expectedSeqProbes`: random initial
+* `Cslib.DataStructure.CellProbe.Randomized.exists_det_scheme_le_expectedSeqProbes`: random initial
   memory / coin-free steps specialization producing a time-invariant `Cslib.CellProbe.Scheme`.
-* `ObliviousSequenceImpl.exists_det_indexedScheme`,
-  `ObliviousSequenceImpl.le_expected_charge_of_det_indexedScheme`,
+* `Randomized.ObliviousSequenceImpl.exists_det_indexedScheme`,
+  `Randomized.ObliviousSequenceImpl.le_expected_charge_of_det_indexedScheme`,
   `Randomized.StateTransitionImpl.exists_det_indexedScheme`,
-  `Randomized.StateTransitionImpl.exists_det_scheme`,
+  `Randomized.StateTransitionImpl.exists_det_scheme`, and
   `Randomized.StateTransitionImpl.le_expected_totalCost_of_det_indexedScheme`:
-  end-to-end coin-fixing and lower-bound transfer corollaries for `ObliviousSequenceImpl` and
-  `Randomized.StateTransitionImpl`.
+  end-to-end coin-fixing and lower-bound transfer corollaries in
+  `Cslib.DataStructure.CellProbe.Randomized` (bounding the certified budget
+  `initPotential + E[totalCost]`, not raw `E[P.expectedSeqProbes]`).
 
 ## References
 
 * [A. C.-C. Yao, *Probabilistic Computations: Toward a Unified Measure of Complexity*][Yao1977]
 * [P. B. Miltersen, *Cell Probe Complexity — a Survey*][Miltersen1999]
 * [T. H. Cormen, C. E. Leiserson, R. L. Rivest and C. Stein, *Introduction to Algorithms*,
-  Chapter 17][CLRS2009]
+  Section 17.3][CLRS2009]
 -/
 
 public section
@@ -357,15 +359,8 @@ private theorem tsum_mul_le_init_add {Op : Type v} {Result : Op → Type} {cells
       P.expectedSeqProbes ops ≤ (initPotential : ℝ≥0∞) + cost ops) :
     (∑' ops, hardDist ops * P.expectedSeqProbes ops) ≤
       (initPotential : ℝ≥0∞) + ∑' ops, hardDist ops * cost ops := by
-  calc
-    (∑' ops, hardDist ops * P.expectedSeqProbes ops)
-      ≤ ∑' ops, hardDist ops * ((initPotential : ℝ≥0∞) + cost ops) := by
-          refine tsum_le_tsum fun ops => ?_
-          by_cases hops : ops ∈ hardDist.support
-          · exact mul_le_mul_right (hcost ops hops) _
-          · rw [(PMF.apply_eq_zero_iff _ _).mpr hops, zero_mul, zero_mul]
-    _ = (initPotential : ℝ≥0∞) + ∑' ops, hardDist ops * cost ops := by
-          simp_rw [mul_add, tsum_add, ENNReal.tsum_mul_right, hardDist.tsum_coe, one_mul]
+  exact (Probability.PMF.tsum_mul_mono_support hardDist hcost).trans_eq
+    (Probability.PMF.tsum_mul_add_of_support hardDist fun _ _ => rfl)
 
 /-- Zero-error Yao averaging (easy direction [Yao1977]) packaged directly for an
 `ObliviousSequenceImpl (D.toObliviousSequenceSpec s₀) P` on a deterministic specification
