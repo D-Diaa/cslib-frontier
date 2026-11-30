@@ -54,6 +54,11 @@ variable {G : Graph} (D : ContinuousDrawing G)
   D.vertex '' {v | v ∈ G.vertices} ∪
     ⋃ e, (D.route e).extend '' Icc (0 : ℝ) 1
 
+/-- The support of a continuous drawing is compact. -/
+theorem isCompact_support : IsCompact D.support :=
+  ((G.vertices.finite_toSet.image D.vertex).isCompact).union
+    (isCompact_iUnion fun e => isCompact_Icc.image (D.route e).continuous_extend)
+
 /-- Embedded continuous paths meet only at common endpoints. A loop can identify its two
 endpoints, and its open parameter interval is still injectively embedded. -/
 structure IsEmbedding : Prop where
