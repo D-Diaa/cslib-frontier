@@ -1298,7 +1298,8 @@ theorem runNextLayerController_eq_checkNextLayerM [LawfulMonad m] [DecidableRel 
     exact Nat.lt_succ_self _
 
 
-private def NextLayerState.RespectsLayer (D : LayeredSemiUnboundedCircuit (Fin N))
+/-- A suspended child or OR scan of an in-range parent belongs to the relevant layer. -/
+@[expose] def NextLayerState.RespectsLayer (D : LayeredSemiUnboundedCircuit (Fin N))
     (level : ℕ) (state : NextLayerState (Fin N)) : Prop :=
   ∀ hp : state.parent < N,
     match state.phase with
@@ -1307,14 +1308,16 @@ private def NextLayerState.RespectsLayer (D : LayeredSemiUnboundedCircuit (Fin N
     | .orChildren .. =>
       D.layer ⟨state.parent, hp⟩ = level + 1 ∧ D.kind ⟨state.parent, hp⟩ = .or
 
-private def NextLayerAction.RespectsLayer (D : LayeredSemiUnboundedCircuit (Fin N))
+/-- An action preserves the layer invariant and queries only the preceding layer. -/
+@[expose] def NextLayerAction.RespectsLayer (D : LayeredSemiUnboundedCircuit (Fin N))
     (level : ℕ) (state : NextLayerState (Fin N)) : NextLayerAction (Fin N) → Prop
   | .advance next => next.RespectsLayer D level
   | .query child resume =>
     D.layer child = level ∧ ∀ answer, (state.continueQuery resume answer).RespectsLayer D level
   | .done _ => True
 
-private theorem nextLayerAction_respectsLayer [DecidableRel D.orChild]
+/-- Selecting an action preserves the layer invariant of the indexed controller. -/
+theorem nextLayerAction_respectsLayer [DecidableRel D.orChild]
     (level : ℕ) (w : Fin N → ℕ) (state : NextLayerState (Fin N))
     (hs : state.RespectsLayer D level) :
     (nextLayerAction D level w state).RespectsLayer D level state := by

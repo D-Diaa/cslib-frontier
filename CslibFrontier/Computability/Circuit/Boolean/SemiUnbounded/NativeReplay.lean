@@ -13457,6 +13457,43 @@ private theorem LayerSweepRequest.command_nextState_rank_lt (r : LayerSweepReque
       exact ⟨state.continueQuery resume reply, rfl, hd reply⟩
   | done _ => trivial
 
+/-- A routed child command targets the preceding layer and resumption preserves
+the indexed controller's layer invariant. -/
+private theorem LayerSweepRequest.command_respectsLayer (r : LayerSweepRequest)
+    {N : ℕ} (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild] (hN : 0 < N)
+    (seed : Fin (Cslib.Code.JustesenFamily.codeLength N 0) → Bool) (hs : r.seed = List.ofFn seed)
+    (state : NextLayerState (Fin N)) (hState : state.RespectsLayer C r.level)
+    (command : LayerControllerCommand)
+    (hCommand : r.command C hN (some (state.mapIndex Fin.val)) = some command) :
+    let consistent (cmd : LayerControllerCommand) : Prop :=
+      match cmd with
+      | .advance next =>
+        ∃ indexed : NextLayerState (Fin N), next = indexed.mapIndex Fin.val ∧
+          indexed.RespectsLayer C r.level
+      | .child c =>
+        ∃ child : LayerGate C r.level, c.request = r.retarget child.val.val ∧
+          ∀ answer : Option ℕ, ∃ indexed : NextLayerState (Fin N),
+            applyLayerReply (c.resume, some answer) = some (indexed.mapIndex Fin.val) ∧
+              indexed.RespectsLayer C r.level
+      | .done _ => True
+    consistent command := by
+  intro consistent
+  rw [r.command_of_indexed C hN seed hs state, Option.some.injEq] at hCommand
+  rw [← hCommand]
+  clear hCommand
+  have h := C.nextLayerAction_respectsLayer r.level (C.generatedGateWeight seed) state hState
+  cases ha : C.nextLayerAction r.level (C.generatedGateWeight seed) state with
+  | advance next =>
+    rw [ha] at h
+    exact ⟨next, rfl, h⟩
+  | query child resume =>
+    rw [ha] at h
+    obtain ⟨hLayer, hResume⟩ := h
+    refine ⟨⟨child, hLayer⟩, rfl, fun answer => ⟨state.continueQuery resume answer, ?_, ?_⟩⟩
+    · exact applyLayerReply_of_indexed state resume answer
+    · exact hResume answer
+  | done _ => trivial
+
 /-- Interpret the bounded command loop, keeping a separate outcome for every completed run.
 A child reply without an outer success tag ends that branch before the next command. -/
 private def LayerSweepRequest.runPreparedFrom (r : LayerSweepRequest)
