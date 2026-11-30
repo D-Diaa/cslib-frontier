@@ -32,6 +32,12 @@ scales and budgets.
 ## Main results
 
 * `rowTable_rootDistPow_le`: the error of the table.
+
+## References
+
+* [OpenAI, *Exact Derandomization of Logarithmic Space: L = RL = BPL*][OpenAI2026LogSpace],
+  Sections 7.4–7.7 (preprint, not peer reviewed), for the slack schedule and the mean and noise of
+  its prefixes. Here one fourth-moment bound covers all row functions.
 -/
 
 public section
