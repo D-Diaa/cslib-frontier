@@ -189,7 +189,8 @@ section Runs
 
 variable {w : ℕ} {p : Program B r} {x : Data r} {pc : ℕ}
 
-private theorem Exec.toGeneric {c : Code B r} {y : Data r} {n : ℕ}
+/-- A structured Word-RAM execution has the same endpoints and clock in the generic language. -/
+theorem Exec.toGeneric {c : Code B r} {y : Data r} {n : ℕ}
     (h : Exec w c x y n) :
     Cslib.Program.Exec (instructionSet w B r) c.toGeneric x y n := by
   induction h with
@@ -199,6 +200,57 @@ private theorem Exec.toGeneric {c : Code B r} {y : Data r} {n : ℕ}
   | branch_neg h _ ih => exact .branch_neg h ih
   | loop_exit h => exact .loop_exit h
   | loop_iter h _ _ ihb ihl => exact .loop_iter h ihb ihl
+
+/-- A deterministic execution of translated code reflects to a Word-RAM execution with the same
+initial data, final data and instruction count. -/
+theorem Exec.of_toGeneric {c : Code B r} {y : Data r} {n : ℕ}
+    (h : Cslib.Program.Exec (instructionSet w B r) c.toGeneric x y n) : Exec w c x y n := by
+  suffices reflect : ∀ {g x y n}, Cslib.Program.Exec (instructionSet w B r) g x y n →
+      ∀ c : Code B r, c.toGeneric = g → Exec w c x y n by
+    exact reflect h c rfl
+  intro g x y n run
+  induction run with
+  | skip | loopUntil_exit | loopUntil_iter =>
+    intro c he
+    cases c <;> cases he
+  | op ho =>
+    intro c he
+    cases c <;> cases he
+    · exact .op ho
+    · cases ho
+  | seq _ _ ih₁ ih₂ =>
+    intro c he
+    cases c <;> cases he
+    exact .seq (ih₁ _ rfl) (ih₂ _ rfl)
+  | branch_pos ht _ ih =>
+    intro c he
+    cases c <;> cases he
+    exact .branch_pos ht (ih _ rfl)
+  | branch_neg ht _ ih =>
+    intro c he
+    cases c <;> cases he
+    exact .branch_neg ht (ih _ rfl)
+  | loop_exit ht =>
+    intro c he
+    cases c <;> cases he
+    exact .loop_exit ht
+  | loop_iter ht _ _ ihb ihl =>
+    intro c he
+    cases c <;> cases he
+    exact .loop_iter ht (ihb _ rfl) (ihl _ rfl)
+
+/-- A Word-RAM time bound can be composed with bounds for generic structured code. -/
+theorem ExecWithin.toGeneric {c : Code B r} {y : Data r} {T : ℕ} (h : ExecWithin w c x y T) :
+    Cslib.Program.ExecWithin (instructionSet w B r) c.toGeneric x y T := by
+  obtain ⟨n, hn, run⟩ := h
+  exact ⟨n, hn, run.toGeneric⟩
+
+/-- Translated code admits exactly the same deterministic time bounds at every word width. -/
+theorem execWithin_toGeneric_iff {c : Code B r} {y : Data r} {T : ℕ} :
+    Cslib.Program.ExecWithin (instructionSet w B r) c.toGeneric x y T ↔ ExecWithin w c x y T := by
+  refine ⟨?_, ExecWithin.toGeneric⟩
+  rintro ⟨n, hn, run⟩
+  exact ⟨n, hn, Exec.of_toGeneric run⟩
 
 /-- **Assembly is correct.** A structured execution is a run of any program containing the
 assembled structured program, from its first instruction to the instruction after it, with

@@ -1013,7 +1013,7 @@ example {n w b N E J : ℕ} {f : _} {S : Cslib.Circuits.Boolean.AffineDisperser4
       Stored ⟨b, N, E, n⟩ (pApplyStep N E P (.moveAffine J)) y.mem := by
   obtain ⟨y, hy, hI', -, -⟩ := exec_moveAffineStepCode (L := ⟨b, N, E, n⟩) x hb hN hE hv hJ
     hfresh h4 hw haddr hI (hR.codeOK hS)
-  exact ⟨y, hy, hI'⟩
+  exact ⟨y, execWithin_toGeneric_iff.mp hy, hI'⟩
 
 /-- Module client: two steps chained through `CodeOK`, `.deleteDeadGate J` and then
 `.deleteConstantGate K`, the second on the image left by the first, with the bounds of the
