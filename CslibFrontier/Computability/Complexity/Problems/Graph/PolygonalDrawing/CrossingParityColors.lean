@@ -257,13 +257,7 @@ theorem HasRegularContacts.exists_numericalGenusZero_of_isVertexConnected
     rcases h with hind | ⟨_, _, _, hfalse⟩
     · exact heven e f hne (.inl hind)
     · exact hfalse.elim
-  have haway := hreg.reverse_vertex_ne
-  have hindex (v : ℕ) : Function.Injective fun d : {d : Dart G // d.vertex = v} => d.val.1 := by
-    intro a b hab
-    rcases Dart.eq_or_eq_reverse_of_edge_eq hab with h | h
-    · exact Subtype.ext h
-    · have hv : b.val.reverse.vertex = v := h ▸ a.property
-      exact (haway b.val (hv.trans b.property.symm)).elim
+  have hindex (v : ℕ) := Dart.edge_injective_on_vertex (v := v) fun d _ => hreg.reverse_vertex_ne d
   have hsame (a b : Dart G) (hv : a.vertex = b.vertex)
       (hr : a.reverse.vertex = b.reverse.vertex) : a = b := by
     have eq : (⟨a, hv⟩ : {d : Dart G // d.vertex = b.vertex}) = ⟨b, rfl⟩ :=
@@ -278,8 +272,7 @@ theorem HasRegularContacts.exists_numericalGenusZero_of_isVertexConnected
     by_cases hv : Nonempty {d : Dart G // d.vertex = v}
     · let o := Classical.choice hv
       obtain ⟨rank, hcompare⟩ := D.exists_crossingParity_rank_of_isVertexConnected hR hreg
-        hsimple hvertices (RotationSystem.vertex_mem hG) hindependent hconn
-        (fun d h => haway d.val (h.trans d.property.symm)) (hopposite v) o
+        hsimple hvertices (RotationSystem.vertex_mem hG) hindependent hconn (hopposite v) o
       exact ⟨rank, fun _ => ⟨o, hcompare⟩⟩
     · exact ⟨Fintype.equivFin _, fun hempty => (hv hempty).elim⟩
   choose rank horder using chooseRank
@@ -336,7 +329,8 @@ theorem HasRegularContacts.exists_numericalGenusZero_of_isVertexConnected
         dsimp only [corrected]
         abel
       _ = x e := by
-        rw [hroute, hsum, D.incidentCrossingSum_add_reverse hindependent haway hsame,
+        rw [hroute, hsum,
+          D.incidentCrossingSum_add_reverse hindependent hreg.reverse_vertex_ne hsame,
           add_assoc, BooleanRing.add_self, add_zero]
   · intro d
     have h := D.color_add_rotate_of_crossingParity_rank rank horder hindex color x hx
