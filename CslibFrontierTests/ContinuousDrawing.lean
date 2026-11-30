@@ -13,7 +13,9 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.P
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.RadialHomotopy
 import CslibFrontier.Foundations.Geometry.Polygonal.Segment
 import CslibFrontier.Foundations.Geometry.Polygonal.SimpleReplacement
+import Mathlib.Analysis.Normed.Module.Connected
 import Mathlib.Analysis.SpecialFunctions.Complex.CircleMap
+import Mathlib.LinearAlgebra.Complex.FiniteDimensional
 
 /-! # Continuous disk cuts for a nonempty drawing -/
 
@@ -293,8 +295,9 @@ example : ∃ cuts : loopDrawing.DiskCuts, ∀ e,
   obtain ⟨H, hH⟩ := hs e
   exact ⟨H, fun st => ⟨fun he => hH st (Or.inl he), fun he => hH st (Or.inr he)⟩⟩
 
--- One choice of cuts separates the whole exterior circle from the interior point.
+-- One choice of cuts preserves joins on the exterior circle and its separation from the origin.
 example : ∃ cuts : loopDrawing.DiskCuts, Disjoint cuts.support (insert 0 (sphere 0 2)) ∧
+    (∀ z ∈ sphere (0 : ℂ) 2, ∀ w ∈ sphere (0 : ℂ) 2, JoinedIn cuts.supportᶜ z w) ∧
     ∀ z ∈ sphere (0 : ℂ) 2, ¬ JoinedIn cuts.supportᶜ 0 z := by
   let K : Set ℂ := insert 0 (sphere 0 2)
   have hK : IsClosed K := by
@@ -312,17 +315,26 @@ example : ∃ cuts : loopDrawing.DiskCuts, Disjoint cuts.support (insert 0 (sphe
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
   obtain ⟨cuts, hc, hj⟩ :=
     loopDrawing_embedding.exists_diskCuts_preserving_joins_on_closed hdecl hK hdisj
-  refine ⟨cuts, hc, fun z hz hjoin => ?_⟩
-  have horig := (hj 0 (mem_insert _ _) z (mem_insert_of_mem _ hz)).mp hjoin
-  have hp := isPreconnected_range horig.somePath.continuous
-  obtain ⟨w, ⟨t, rfl⟩, hw⟩ := hp.intermediate_value
-    (⟨0, horig.somePath.source⟩ : (0 : ℂ) ∈ range horig.somePath)
-    (⟨1, horig.somePath.target⟩ : z ∈ range horig.somePath)
-    continuous_norm.continuousOn
-    (show (1 : ℝ) ∈ Icc ‖(0 : ℂ)‖ ‖z‖ by rw [mem_sphere_zero_iff_norm.mp hz]; norm_num)
-  have hmem : horig.somePath t ∈ sphere (0 : ℂ) 1 := mem_sphere_zero_iff_norm.mpr hw
-  have hunit : sphere (0 : ℂ) 1 ⊆ loopDrawing.support := loopDrawing_support.ge
-  exact horig.somePath_mem t (hunit hmem)
+  refine ⟨cuts, hc, ?_, ?_⟩
+  · intro z hz w hw
+    have hcircle : IsPathConnected (sphere (0 : ℂ) 2) :=
+      isPathConnected_sphere (by rw [Complex.rank_real_complex]; exact Cardinal.one_lt_two)
+        0 (by norm_num)
+    have houter : sphere (0 : ℂ) 2 ⊆ loopDrawing.supportᶜ :=
+      fun _ hp hs => Set.disjoint_left.mp hdisj hs (mem_insert_of_mem _ hp)
+    exact (hj z (mem_insert_of_mem _ hz) w (mem_insert_of_mem _ hw)).mpr
+      ((hcircle.joinedIn z hz w hw).mono houter)
+  · intro z hz hjoin
+    have horig := (hj 0 (mem_insert _ _) z (mem_insert_of_mem _ hz)).mp hjoin
+    have hp := isPreconnected_range horig.somePath.continuous
+    obtain ⟨w, ⟨t, rfl⟩, hw⟩ := hp.intermediate_value
+      (⟨0, horig.somePath.source⟩ : (0 : ℂ) ∈ range horig.somePath)
+      (⟨1, horig.somePath.target⟩ : z ∈ range horig.somePath)
+      continuous_norm.continuousOn
+      (show (1 : ℝ) ∈ Icc ‖(0 : ℂ)‖ ‖z‖ by rw [mem_sphere_zero_iff_norm.mp hz]; norm_num)
+    have hmem : horig.somePath t ∈ sphere (0 : ℂ) 1 := mem_sphere_zero_iff_norm.mpr hw
+    have hunit : sphere (0 : ℂ) 1 ⊆ loopDrawing.support := loopDrawing_support.ge
+    exact horig.somePath_mem t (hunit hmem)
 
 -- Both ends of the loop contact the same sphere at distinct points.
 example :
