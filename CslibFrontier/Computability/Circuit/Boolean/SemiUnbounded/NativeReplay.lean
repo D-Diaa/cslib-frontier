@@ -25291,6 +25291,45 @@ private theorem nativeLayerRequestThenRestart_deterministic {a n k q : ℕ} {Q :
     (updatePackedReplayRegister_deterministic tm bank.query bank.registers bank.copy)
     (ofDeterministic_actions_length_le_one restart)
 
+private abbrev NativeLayerRestartSpec {A : Type} (encA : A ↪ List Bool) (factor : ℕ)
+    {k : ℕ} {Q : Type} (tm : MultiTapeTM (k + 1) Bool Q) (B D W F : ℕ)
+    (transform : Option (Option LayerScanTally) × LayerSweepRequest → LayerSweepRequest) : Prop :=
+  ∀ a (context : LayerSweepRequest) (tally : Option LayerScanTally),
+    let oldWord := encLayerControllerTally (some tally)
+    let nextContext := transform (some tally, context)
+    let word := encOption encNextLayerState (some initialLayerControllerState)
+    let updateWidth := max factor F * ((encA a).length.log2 + 1)
+    let updateClock := B * ((encA a).length + 1) ^ D + layerQueryPadding updateWidth
+    let restartClock := (3 * factor + (6 + (word.length + 1 + word.length + 2))) *
+      ((encA a).length.log2 + 1)
+    (encLayerCompletionQuery (some tally, context)).length ≤
+      factor * ((encA a).length.log2 + 1) →
+    ∀ {core capacity kCmd kReply : ℕ} {S : Type} (layout : ReplayVisitLayout core)
+      (marker : List Bool) (width : ℕ),
+      let nested := core + 2 + 4 + capacity + 1 + 1
+      let m := controllerTapeCount nested kCmd kReply
+      let pad := layerAdvancePad m k
+      ∀ (cfg : AuxPDA.Cfg m Bool Bool S (encA a)),
+      CompiledLayerControllerCompletion (capacity := capacity) (k := kCmd) (q := kReply)
+        layout marker width cfg context →
+      cfg.tapes.workTapes (controllerRouteBlock nested kCmd kReply 4) = tapeOfList oldWord →
+      let padded := padLayerAdvance k cfg
+      let machine := nativeLayerRequestThenRestart (n := nested) (k := kCmd) (q := kReply) tm
+      let start := Sequential.start machine padded
+      Finite (layerMachineState machine) ∧
+      machine.HaltsWithin (updateClock + restartClock) start ∧
+      (∃! trace, ∃ out, machine.runBranch start trace = some out ∧ out.Halted) ∧
+      (∀ radius : ℕ, (∀ i, |padded.tapes.workTapePos i| ≤ (radius : ℤ)) →
+        ∀ trace out, machine.runBranch start trace = some out →
+          ∀ i, |out.tapes.workTapePos i| ≤
+            (radius + W * ((encA a).length.log2 + 1) + m + layerQueryPadding updateWidth +
+              restartClock : ℕ)) ∧
+      ∀ trace out, machine.runBranch start trace = some out → out.Halted →
+        padLayerAdvance k ⟨viewCfg pad out.tapes, out.stack⟩ = out ∧
+          CompiledLayerControllerWorkspace kCmd kReply layout marker width
+            ⟨viewCfg pad out.tapes, out.stack⟩
+            (nextContext, some initialLayerControllerState)
+
 /-- Replace the retained request and restart the scan after a tagged tally.
 The continuation has a unique completed trace and restores the nested workspace. -/
 private theorem exists_nativeLayerRequestThenRestart {A : Type}
@@ -25299,41 +25338,7 @@ private theorem exists_nativeLayerRequestThenRestart {A : Type}
     (hTransform : ComputableInSpace transform encLayerCompletionQuery encLayerSweepRequest
       (fun p => (encLayerCompletionQuery p).length)) :
     ∃ (k : ℕ) (Q : Type) (_ : Finite Q) (tm : MultiTapeTM (k + 1) Bool Q) (B D W F : ℕ),
-      ∀ a (context : LayerSweepRequest) (tally : Option LayerScanTally),
-        let oldWord := encLayerControllerTally (some tally)
-        let nextContext := transform (some tally, context)
-        let word := encOption encNextLayerState (some initialLayerControllerState)
-        let updateWidth := max factor F * ((encA a).length.log2 + 1)
-        let updateClock := B * ((encA a).length + 1) ^ D + layerQueryPadding updateWidth
-        let restartClock := (3 * factor + (6 + (word.length + 1 + word.length + 2))) *
-          ((encA a).length.log2 + 1)
-        (encLayerCompletionQuery (some tally, context)).length ≤
-          factor * ((encA a).length.log2 + 1) →
-        ∀ {core capacity kCmd kReply : ℕ} {S : Type} (layout : ReplayVisitLayout core)
-          (marker : List Bool) (width : ℕ),
-          let nested := core + 2 + 4 + capacity + 1 + 1
-          let m := controllerTapeCount nested kCmd kReply
-          let pad := layerAdvancePad m k
-          ∀ (cfg : AuxPDA.Cfg m Bool Bool S (encA a)),
-          CompiledLayerControllerCompletion (capacity := capacity) (k := kCmd) (q := kReply)
-            layout marker width cfg context →
-          cfg.tapes.workTapes (controllerRouteBlock nested kCmd kReply 4) = tapeOfList oldWord →
-          let padded := padLayerAdvance k cfg
-          let machine := nativeLayerRequestThenRestart (n := nested) (k := kCmd) (q := kReply) tm
-          let start := Sequential.start machine padded
-          Finite (layerMachineState machine) ∧
-          machine.HaltsWithin (updateClock + restartClock) start ∧
-          (∃! trace, ∃ out, machine.runBranch start trace = some out ∧ out.Halted) ∧
-          (∀ radius : ℕ, (∀ i, |padded.tapes.workTapePos i| ≤ (radius : ℤ)) →
-            ∀ trace out, machine.runBranch start trace = some out →
-              ∀ i, |out.tapes.workTapePos i| ≤
-                (radius + W * ((encA a).length.log2 + 1) + m + layerQueryPadding updateWidth +
-                  restartClock : ℕ)) ∧
-          ∀ trace out, machine.runBranch start trace = some out → out.Halted →
-            padLayerAdvance k ⟨viewCfg pad out.tapes, out.stack⟩ = out ∧
-              CompiledLayerControllerWorkspace kCmd kReply layout marker width
-                ⟨viewCfg pad out.tapes, out.stack⟩
-                (nextContext, some initialLayerControllerState) := by
+      NativeLayerRestartSpec encA factor tm B D W F transform := by
   obtain ⟨k, Q, hQ, tm, B, D, W, F, hUpdate⟩ :=
     exists_nativeLayerCompletionQuery encA factor encLayerSweepRequest hTransform
   refine ⟨k, Q, hQ, tm, B, D, W, F, ?_⟩
@@ -27548,6 +27553,361 @@ private theorem add_layerPhaseRadius {start a b c d bound : ℕ}
     (h : a + b + c + d ≤ bound) : start + a + b + c + d ≤ start + bound := by
   omega
 
+private theorem runsBetween_rewindLayerMarker {m : ℕ} (tape : Fin m)
+    (cfg : Cfg m Bool Unit input) (marks visited : ℕ) (hb : visited ≤ marks)
+    (hWord : cfg.workTapes tape = tapeOfList (List.replicate marks true))
+    (hPos : cfg.workTapePos tape = (visited : ℤ)) :
+    RunsBetween ((rewindWork Bool).extendTapes (tapeEmb tape)) cfg
+      { cfg with workTapePos := Function.update cfg.workTapePos tape 0 }
+      (visited + 2) (visited + 3 + (m - 1)) := by
+  let small : Cfg 1 Bool Unit input := ⟨cfg.state, cfg.inputPos,
+    fun _ => cfg.workTapes tape, fun _ => (visited : ℤ), cfg.output⟩
+  have hView : viewCfg (tapeEmb tape) cfg = small :=
+    Cfg.ext rfl rfl (funext fun _ => rfl) (funext fun _ => hPos) rfl
+  let dst : Cfg 1 Bool Unit input := { small with state := none, workTapePos := fun _ => 0 }
+  have hExact : RunsBetween (rewindWork Bool) (viewCfg (tapeEmb tape) cfg) dst
+      (visited + 2) (visited + 3) := by
+    rw [hView]
+    have h : RunsBetween (rewindWork Bool) small dst (visited + 2) (1 * (visited + 2 + 1)) := by
+      apply RunsBetween.of_runFrom
+      exact runFrom_rewindWork_none cfg.inputPos (cfg.workTapes tape) cfg.output hWord
+        (by simpa using hb)
+    simpa only [Nat.one_mul] using h
+  have h := hExact.extendTapes (tapeEmb tape) (c := cfg)
+  refine ⟨?_, h.2⟩
+  rw [h.1, embed_tapeEmb]
+  refine Cfg.ext rfl rfl ?_ rfl rfl
+  exact Function.update_eq_self _ _
+
+private def activateLayerFlag {m : ℕ} (flag : Fin m) : MultiTapeTM m Bool Unit :=
+  MultiTapeTM.ofTr () fun _ _ _ =>
+    ⟨0, (fun i => (if i = flag then some (some true) else none, 0)), none, none⟩
+
+private theorem runsBetween_activateLayerFlag {m : ℕ} (flag : Fin m)
+    (cfg : Cfg m Bool Unit input)
+    (hWord : cfg.workTapes flag = tapeOfList [false]) (hPos : cfg.workTapePos flag = 0) :
+    RunsBetween (activateLayerFlag flag) cfg
+      { cfg with workTapes := Function.update cfg.workTapes flag (tapeOfList [true]) }
+      1 (m * 2) := by
+  apply RunsBetween.of_runFrom
+  rw [runFrom_one, step_of_state rfl]
+  simp only [activateLayerFlag, tr_ofTr]
+  refine Cfg.ext rfl ?_ (funext fun i => ?_) ?_ ?_
+  · simp [Action.apply_inputPos, Cfg.withState]
+  · by_cases hi : i = flag
+    · subst i
+      simp only [Action.apply_workTapes, ite_true]
+      change Function.update (cfg.workTapes flag) (cfg.workTapePos flag) (some true) =
+        Function.update cfg.workTapes flag (tapeOfList [true]) flag
+      rw [hWord, hPos, Function.update_self]
+      have h (b : Bool) : tapeOfList [b] =
+          Function.update (tapeOfList ([] : List Bool)) 0 (some b) := by
+        simpa only [List.nil_append, List.length_nil, Nat.cast_zero] using
+          (tapeOfList_append_single ([] : List Bool) b)
+      rw [h false, h true, Function.update_idem]
+    · simp [Action.apply_workTapes, hi, Cfg.withState]
+  · funext i
+    simp [Action.apply_workTapePos, Cfg.withState]
+  · simp [Action.apply_output, Cfg.withState]
+
+private theorem padLayerExit_updateMarker {m : ℕ} {S : Type} (a b : ℕ)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (flag : List Bool) (marks old next : ℕ) :
+    let padded := padLayerExit a b cfg flag marks old
+    { padded with
+      tapes := { padded.tapes with
+        workTapePos := Function.update padded.tapes.workTapePos (layerExitMarker m a b)
+          (next : ℤ) } } =
+      padLayerExit a b cfg flag marks next := by
+  intro padded
+  let marker := layerExitMarker m a b
+  let adv := layerExitAdvancePad m a b
+  let head := layerExitVerdictPad m a b (layerAdvanceQuery m b (Fin.last (b + 1)))
+  let base := padLayerAdvance a cfg
+  let last := padLayerExit a b cfg flag marks next
+  refine AuxPDA.Cfg.ext (Cfg.ext rfl rfl rfl (funext fun i => ?_) rfl) rfl
+  change Function.update padded.tapes.workTapePos marker (next : ℤ) i = last.tapes.workTapePos i
+  by_cases hi : i = marker
+  · rw [hi, Function.update_self]
+    exact (padLayerExit_marker a b cfg flag marks next).2.symm
+  · rw [Function.update_of_ne hi]
+    by_cases hj : i ∈ Set.range adv
+    · obtain ⟨j, rfl⟩ := hj
+      exact (embed_workTapePos_embed adv base.tapes _ _ j).trans
+        (embed_workTapePos_embed adv base.tapes _ _ j).symm
+    · have hOld : padded.tapes.workTapePos i =
+          if i = marker then (old : ℤ) else if i = head then 1 else 0 :=
+        embed_workTapePos_of_notMem_range adv base.tapes _ _ hj
+      have hNew : last.tapes.workTapePos i =
+          if i = marker then (next : ℤ) else if i = head then 1 else 0 :=
+        embed_workTapePos_of_notMem_range adv base.tapes _ _ hj
+      rw [hOld, hNew, ite_eq_right hi, ite_eq_right hi]
+
+private noncomputable def seedRetryFinish (m a b : ℕ) :=
+  ((rewindWork Bool).extendTapes (tapeEmb (layerExitMarker m a b))).seq
+    (activateLayerFlag (layerExitFlag m a b))
+
+/-- Rewind the unary layer marker and restore the live flag after installing a seed request. -/
+private theorem runsBetween_seedRetryFinish {m : ℕ} {S : Type} (a b : ℕ)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (marks visited : ℕ) (hb : visited ≤ marks) :
+    RunsBetween (seedRetryFinish m a b)
+      ((padLayerExit a b cfg [false] marks visited).tapes.withState (none : Option Unit))
+      ((padLayerExit a b cfg [true] marks 0).tapes.withState (none : Option Unit))
+      (visited + 3) (visited + 3 + (layerExitTapeCount m a b - 1) +
+        layerExitTapeCount m a b * 2) := by
+  let before := padLayerExit a b cfg [false] marks visited
+  let rewound := padLayerExit a b cfg [false] marks 0
+  let flag := layerExitFlag m a b
+  let mark := layerExitMarker m a b
+  let c := before.tapes.withState (none : Option Unit)
+  obtain ⟨hm, hp⟩ := padLayerExit_marker a b cfg [false] marks visited
+  have hRead := runsBetween_rewindLayerMarker mark c marks visited hb hm hp
+  have hTape := congrArg (fun c => c.tapes.withState (none : Option Unit))
+    (padLayerExit_updateMarker a b cfg [false] marks visited 0)
+  change { c with workTapePos := Function.update c.workTapePos mark 0 } =
+    rewound.tapes.withState (none : Option Unit) at hTape
+  rw [hTape] at hRead
+  obtain ⟨word, pos⟩ := padLayerExit_flag a b cfg [false] marks 0
+  have hWrite := runsBetween_activateLayerFlag flag
+    (rewound.tapes.withState (none : Option Unit)) word pos
+  have hWord := congrArg (fun c => c.tapes.withState (none : Option Unit))
+    (padLayerExit_replaceFlag a b cfg [false] [true] marks 0)
+  let c₀ := rewound.tapes.withState (none : Option Unit)
+  change { c₀ with workTapes := Function.update c₀.workTapes flag (tapeOfList [true]) } =
+    (padLayerExit a b cfg [true] marks 0).tapes.withState (none : Option Unit) at hWord
+  rw [hWord] at hWrite
+  exact hRead.seq hWrite
+
+private noncomputable def nativeSeedRetry {m a b : ℕ} {S : Type}
+    (restart : CountingAuxPDA (m + (a + 1 + 1)) Bool Bool S) :=
+  (restart.extendTapes (layerExitAdvancePad m a b)).seq
+    (ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic (seedRetryFinish m a b)))
+
+private theorem nativeSeedRetry_finite {m a b : ℕ} {S : Type} [Finite S]
+    (restart : CountingAuxPDA (m + (a + 1 + 1)) Bool Bool S) :
+    Finite (layerMachineState (nativeSeedRetry (b := b) restart)) := by
+  change Finite (S ⊕ (RewindWorkState ⊕ Unit))
+  infer_instance
+
+/-- Restart on a tagged tie, in the same query bank used by the layer controller. -/
+private theorem nativeSeedRetry_of_run {m a b : ℕ} {S T : Type}
+    (restart : CountingAuxPDA (m + (a + 1 + 1)) Bool Bool T)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (next : AuxPDA.Cfg m Bool Bool T input)
+    (marks visited clock radius : ℕ) (hb : visited ≤ marks) (hDone : next.Halted)
+    (hTime : restart.HaltsWithin clock (Sequential.start restart (padLayerAdvance a cfg)))
+    (hDet : ∀ c : AuxPDA.Cfg _ Bool Bool T input, (restart.actions c).length ≤ 1)
+    (before : List ℕ)
+    (hRun : restart.runBranch (Sequential.start restart (padLayerAdvance a cfg)) before =
+      some (padLayerAdvance a next))
+    (hStartHeads : ∀ i, |(padLayerExit a b cfg [false] marks visited).tapes.workTapePos i| ≤
+      (radius : ℤ))
+    (hHead : ∀ trace out, restart.runBranch (Sequential.start restart (padLayerAdvance a cfg))
+      trace = some out → ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ)) :
+    let machine := nativeSeedRetry (b := b) restart
+    let start := Sequential.start machine (padLayerExit a b cfg [false] marks visited)
+    let target := padLayerExit a b next [true] marks 0
+    machine.HaltsWithin (clock + (visited + 3)) start ∧
+    (∀ c : AuxPDA.Cfg _ Bool Bool (layerMachineState machine) input,
+      (machine.actions c).length ≤ 1) ∧
+    (∃ trace, machine.runBranch start trace = some ⟨target.tapes.withState none, target.stack⟩) ∧
+    ∀ trace out, machine.runBranch start trace = some out →
+      ∀ i, |out.tapes.workTapePos i| ≤ (radius + (visited + 3) : ℕ) := by
+  intro machine start target
+  let pad := layerExitAdvancePad m a b
+  let padded := padLayerExit a b cfg [false] marks visited
+  let lifted := restart.extendTapes pad
+  let liftedStart := Sequential.start lifted padded
+  let middle := padLayerExit a b next [false] marks visited
+  let rearm := seedRetryFinish m a b
+  let finish := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic rearm)
+  have hEntry : start = Sequential.left finish liftedStart :=
+    AuxPDA.Cfg.ext (Cfg.ext (congrArg some (seq_q₀ lifted finish)) rfl rfl rfl rfl) rfl
+  have hView : liftedStart.viewTapes pad = Sequential.start restart (padLayerAdvance a cfg) :=
+    AuxPDA.Cfg.ext (congrArg (fun c => c.withState (some restart.q₀))
+      (viewCfg_padLayerExit_advance a b cfg [false] marks visited)) rfl
+  have hLifted : lifted.runBranch liftedStart before = some middle := by
+    rw [runBranch_extendTapes_view, hView, hRun, Option.map_some]
+    exact congrArg some (padLayerExit_embedAdvance a b cfg next [false] marks visited)
+  have hLiftTime : lifted.HaltsWithin clock liftedStart :=
+    HaltsWithin.extendTapes_view (hView.symm ▸ hTime)
+  have hLiftDet (c : AuxPDA.Cfg _ Bool Bool T input) : (lifted.actions c).length ≤ 1 := by
+    change ((restart.extendTapes pad).actions c).length ≤ 1
+    simpa only [actions_extendTapes_view, List.length_map] using hDet (c.viewTapes pad)
+  have hLiftHead tr out (hr : lifted.runBranch liftedStart tr = some out) :=
+    abs_workTapePos_le_extendTapes restart pad liftedStart radius hStartHeads
+      (fun tr out hb => hHead tr out (hView ▸ hb)) hr
+  have hEnd := runsBetween_seedRetryFinish a b next marks visited hb
+  obtain ⟨hFinishTime, ⟨after, hAfter, _⟩⟩ := deterministicAux_runBetween rearm middle
+    (target.tapes.withState none) hEnd
+  have hMiddle : middle.Halted := hDone
+  refine ⟨?_, seq_actions_length_le_one lifted finish hLiftDet
+    (ofDeterministic_actions_length_le_one rearm), ?_, ?_⟩
+  · rw [hEntry]
+    apply Sequential.haltsWithin_left lifted finish hLiftTime
+    intro tr out hr hh
+    have he := runBranch_unique_of_actions_length_le_one lifted hLiftDet hr hLifted hh hMiddle
+    rw [he, hLifted, Option.some.injEq] at hr
+    exact hr.symm ▸ hFinishTime
+  · exact ⟨before ++ after, hEntry.symm ▸
+      Sequential.runBranch_append lifted finish hLifted hMiddle hAfter⟩
+  · intro trace out hr
+    rw [hEntry] at hr
+    exact Sequential.abs_workTapePos_le_of_short_second lifted finish hLiftDet hLifted hMiddle
+      hLiftHead hFinishTime hr
+
+private structure SeedPacketFits (count cap layers : ℕ) (context : LayerSweepRequest) : Prop where
+  limit_le : context.limit ≤ count
+  level_le : context.level ≤ layers
+  target_le : context.target ≤ count
+  seed_le : context.seed.length ≤ Cslib.Code.JustesenFamily.codeLength count 0
+  count_le : context.expectedCount ≤ count
+  total_le : context.expectedTotal ≤ count * (3 * cap)
+
+private structure CompiledSeedRetry {A : Type} (encA : A ↪ List Bool)
+    {core capacity k q : ℕ} (layout : ReplayVisitLayout core) (aBank vBank : ℕ)
+    (marker : A → List Bool) (width : A → ℕ) (count cap marks : ℕ → ℕ) where
+  State : Type
+  machine : CountingAuxPDA (layerExitTapeCount
+    (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q) aBank vBank) Bool Bool State
+  finite : Finite State
+  clock : ℕ → ℕ
+  clock_poly : Cslib.PolynomiallyBounded clock
+  radiusFactor : ℕ
+  deterministic : ∀ {word : List Bool} (cfg : AuxPDA.Cfg _ Bool Bool State word),
+    (machine.actions cfg).length ≤ 1
+  run : ∀ (a : A) (visited : ℕ) (context : LayerSweepRequest),
+    let n := (encA a).length
+    let m := controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q
+    visited ≤ marks n → SeedPacketFits (count n) (cap n) (marks n + 1) context →
+    ∀ {S : Type} (base : AuxPDA.Cfg m Bool Bool S (encA a)),
+    CompiledLayerControllerCompletion (capacity := capacity) (k := k) (q := q)
+      layout (marker a) (width a) base context →
+    base.tapes.workTapes (controllerRouteBlock (core + 2 + 4 + capacity + 1 + 1) k q 4) =
+      tapeOfList (encLayerControllerTally (some none)) →
+    let start := Sequential.start machine (padLayerExit aBank vBank base [false] (marks n) visited)
+    machine.HaltsWithin (clock n) start ∧
+    (∃ (trace : List ℕ) (next : AuxPDA.Cfg m Bool Bool Unit (encA a)),
+      CompiledLayerControllerWorkspace k q layout (marker a) (width a) next
+        (nextSeedRequest context, some initialLayerControllerState) ∧
+      let target := padLayerExit aBank vBank next [true] (marks n) 0
+      machine.runBranch start trace = some ⟨target.tapes.withState none, target.stack⟩) ∧
+    ∀ trace out, machine.runBranch start trace = some out →
+      ∀ i, |out.tapes.workTapePos i| ≤ (radiusFactor * (n.log2 + 1) : ℕ)
+
+private noncomputable def CompiledSeedRetry.of_restart {A : Type} (encA : A ↪ List Bool)
+    {core capacity k q : ℕ} (layout : ReplayVisitLayout core)
+    (marker : A → List Bool) (width : A → ℕ) (aBank vBank : ℕ)
+    (count cap marks : ℕ → ℕ) (factor B D W F markFactor : ℕ)
+    (hMark : ∀ a, marks (encA a).length ≤ markFactor * ((encA a).length.log2 + 1))
+    (hFit : ∀ n (r : LayerSweepRequest),
+      r.limit ≤ count n → r.level ≤ marks n + 1 → r.target ≤ count n →
+      r.seed.length ≤ Cslib.Code.JustesenFamily.codeLength (count n) 0 →
+      r.expectedCount ≤ count n → r.expectedTotal ≤ count n * (3 * cap n) →
+      NextLayerTallyBounded (count n) (cap n) none →
+      (encLayerCompletionQuery (some none, r)).length ≤ factor * (n.log2 + 1))
+    {Q : Type} [Finite Q] (tm : MultiTapeTM (aBank + 1) Bool Q)
+    (hRestart : NativeLayerRestartSpec encA factor tm B D W F layerRestartRequest) :
+    CompiledSeedRetry encA (capacity := capacity) (k := k) (q := q) layout aBank vBank
+      marker width count cap marks := by
+  let m := controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q
+  let restart := nativeLayerRequestThenRestart (n := core + 2 + 4 + capacity + 1 + 1)
+    (k := k) (q := q) tm
+  let retry := nativeSeedRetry (b := vBank) restart
+  let word := encOption encNextLayerState (some initialLayerControllerState)
+  let restartCost := 3 * factor + (6 + (word.length + 1 + word.length + 2))
+  let kernelClock (n : ℕ) := B * (n + 1) ^ D +
+    layerQueryPadding (max factor F * (n.log2 + 1)) + restartCost * (n.log2 + 1)
+  let clock (n : ℕ) := kernelClock n + (markFactor * (n.log2 + 1) + 3)
+  let origin := 1 + ∑ i, (layout.origin i).natAbs
+  let entryFactor := origin + markFactor
+  let queryFactor := 96 * max factor F + 96
+  let kernelSpace := W + m + queryFactor + restartCost
+  let radiusFactor := entryFactor + kernelSpace + markFactor + 3
+  let const := Cslib.PolynomiallyBounded.const
+  have hClock : Cslib.PolynomiallyBounded clock := by
+    have hBase := (const B).mul ((Cslib.PolynomiallyBounded.id.add (const 1)).pow D)
+    have hWidth := Cslib.polynomiallyBounded_mul_log2_add_one (max factor F)
+    have hPad := (const 96).mul (hWidth.add (const 1))
+    exact ((hBase.add hPad).add (Cslib.polynomiallyBounded_mul_log2_add_one restartCost)).add
+      ((Cslib.polynomiallyBounded_mul_log2_add_one markFactor).add (const 3))
+  let _ : Finite (layerMachineState restart) := nativeLayerRequestThenRestart_finite tm
+  have hDet {word : List Bool} (cfg : AuxPDA.Cfg _ Bool Bool (layerMachineState retry) word) :
+      (retry.actions cfg).length ≤ 1 := by
+    exact seq_actions_length_le_one _ _
+      (fun c => by
+        simpa only [actions_extendTapes_view, List.length_map] using
+          nativeLayerRequestThenRestart_deterministic (n := core + 2 + 4 + capacity + 1 + 1)
+            (k := k) (q := q) tm (c.viewTapes (layerExitAdvancePad m aBank vBank)))
+      (ofDeterministic_actions_length_le_one (seedRetryFinish m aBank vBank)) cfg
+  refine
+    { State := layerMachineState retry
+      machine := retry
+      finite := nativeSeedRetry_finite restart
+      clock := clock
+      clock_poly := hClock
+      radiusFactor := radiusFactor
+      deterministic := hDet
+      run := ?_ }
+  intro a visited context n m' hVisited fits S cfg complete hTally start
+  let L := n.log2 + 1
+  let entry := entryFactor * L
+  let span := entry + kernelSpace * L
+  have hL : 1 ≤ L := Nat.succ_pos _
+  have hPositive : 1 ≤ origin := Nat.le_add_right _ _
+  have hOrigin (i : Fin core) : |layout.origin i| ≤ (origin : ℤ) := by
+    rw [← Int.natCast_natAbs, Int.ofNat_le]
+    exact (Finset.single_le_sum (fun j _ => Nat.zero_le (layout.origin j).natAbs)
+      (Finset.mem_univ i)).trans (Nat.le_add_left _ _)
+  have hScale : origin ≤ entry := (Nat.le_add_right origin markFactor).trans
+    (by simpa only [Nat.mul_one] using (Nat.mul_le_mul_left entryFactor hL))
+  have hCfg i : |cfg.tapes.workTapePos i| ≤ (entry : ℤ) :=
+    (complete.2.headRadius origin hPositive hOrigin i).trans (Int.ofNat_le.mpr hScale)
+  have hPos : visited ≤ entry := hVisited.trans ((hMark a).trans
+    (Nat.mul_le_mul_right _ (Nat.le_add_left _ _)))
+  have hWide := paddedLayerExit_headRadius aBank vBank cfg [false] (marks n) visited
+    entry hCfg hPos (hPositive.trans hScale)
+  have hPadded i : |(padLayerAdvance aBank cfg).tapes.workTapePos i| ≤ (entry : ℤ) := by
+    have h := hWide (layerExitAdvancePad m aBank vBank i)
+    change |(viewCfg (layerExitAdvancePad m aBank vBank)
+      (padLayerExit aBank vBank cfg [false] (marks n) visited).tapes).workTapePos i| ≤
+        (entry : ℤ) at h
+    rwa [viewCfg_padLayerExit_advance] at h
+  have hInput := hFit n context fits.limit_le fits.level_le fits.target_le fits.seed_le
+    fits.count_le fits.total_le trivial
+  obtain ⟨_, hTime, ⟨before, ⟨out, hr, hh⟩, _⟩, hHeads, hFinish⟩ :=
+    hRestart a context none hInput layout (marker a) (width a) cfg complete hTally
+  obtain ⟨he, hReady⟩ := hFinish before out hr hh
+  let next := out.viewTapes (layerAdvancePad m aBank)
+  have hRun : restart.runBranch (Sequential.start restart (padLayerAdvance aBank cfg)) before =
+      some (padLayerAdvance aBank next) := hr.trans (congrArg some he.symm)
+  have hKernelCost :
+      W * L + m + layerQueryPadding (max factor F * L) + restartCost * L ≤ kernelSpace * L := by
+    have hm : m ≤ m * L := by simpa only [Nat.mul_one] using Nat.mul_le_mul_left m hL
+    have hp : layerQueryPadding (max factor F * L) ≤ queryFactor * L := by
+      simp only [layerQueryPadding, queryFactor, Nat.mul_add, Nat.mul_one, Nat.add_mul,
+        Nat.mul_assoc]
+      exact Nat.add_le_add_left
+        (by simpa only [Nat.mul_one] using Nat.mul_le_mul_left 96 hL) _
+    simp only [kernelSpace, Nat.add_mul]
+    exact Nat.add_le_add_right (Nat.add_le_add (Nat.add_le_add_left hm _) hp) _
+  have hKernel trace out (hr : restart.runBranch
+      (Sequential.start restart (padLayerAdvance aBank cfg)) trace = some out) i :
+      |out.tapes.workTapePos i| ≤ (span : ℤ) :=
+    (hHeads entry hPadded trace out hr i).trans (Int.ofNat_le.mpr
+      (add_layerPhaseRadius hKernelCost))
+  obtain ⟨hTime', _, ⟨trace, hExact⟩, hSpace⟩ :=
+    nativeSeedRetry_of_run (b := vBank) restart cfg next (marks n) visited (kernelClock n)
+      span hVisited hh hTime (nativeLayerRequestThenRestart_deterministic tm) before hRun
+      (fun i => (hWide i).trans (Int.ofNat_le.mpr (Nat.le_add_right _ _))) hKernel
+  refine ⟨hTime'.mono ?_, ⟨trace, layerExitDataOnly next, hReady.withState none, hExact⟩, ?_⟩
+  · exact Nat.add_le_add_left (Nat.add_le_add_right (hVisited.trans (hMark a)) _) _
+  · intro trace out hr i
+    apply (hSpace trace out hr i).trans
+    apply Int.ofNat_le.mpr
+    change span + (visited + 3) ≤ radiusFactor * L
+    have hc : visited ≤ markFactor * L := hVisited.trans (hMark a)
+    simp only [radiusFactor, span, entry, Nat.add_mul]
+    omega
+
 open AuxPDA AuxPDACompiler Classical in
 /-- The compiled layer round runs one uniform machine. From an isolated predecessor, its
 unique selected trace keeps the successor workspace, reports a tie, or publishes the final bit. -/
@@ -27559,13 +27919,18 @@ private theorem exists_compiledLayerRound {A : Type} {encA : A ↪ List Bool}
     let s (n : ℕ) := spaceWindow * (n.log2 + 1)
     let t (n : ℕ) := timeFactor * (n + 1) ^ timeDegree
     let count (n : ℕ) := compiledGateCount mStack mState k n (s n) (t n)
+    let cap (n : ℕ) := compiledLayerWeightBound (count n) (depthConstant timeFactor timeDegree)
+    let markCount (n : ℕ) := 2 * compiledRounds (t n) + 3
     let C (a : A) := compileAuxPDA M eStack eState (encA a) (s (n a)) (t (n a))
     ∃ (core capacity kCmd kReply aBank vBank : ℕ) (layout : ReplayVisitLayout core)
       (markerFactor workspaceFactor : ℕ),
       let nested := core + 2 + 4 + capacity + 1 + 1
       let m := controllerTapeCount nested kCmd kReply
       ∃ (Control : Type) (machine : CountingAuxPDA (layerExitTapeCount m aBank vBank) Bool Bool
-          Control) (clock : ℕ → ℕ) (spaceFactor : ℕ),
+          Control) (clock : ℕ → ℕ) (spaceFactor : ℕ)
+        (_ : CompiledSeedRetry encA (capacity := capacity) (k := kCmd) (q := kReply)
+          layout aBank vBank (fun a => layerSweepResetMarker markerFactor (n a))
+          (fun a => workspaceFactor * ((n a).log2 + 1)) count cap markCount),
       Finite Control ∧ Cslib.PolynomiallyBounded clock ∧
         ∀ (a : A) (level : ℕ)
           (seed : Fin (Cslib.Code.JustesenFamily.codeLength (count (n a)) 0) → Bool),
@@ -27602,9 +27967,8 @@ private theorem exists_compiledLayerRound {A : Type} {encA : A ↪ List Bool}
             ∀ trace out, machine.runBranch start trace = some out →
               ∀ i, |out.tapes.workTapePos i| ≤ (spaceFactor * ((n a).log2 + 1) : ℕ) := by
   classical
-  intro n s t count C
+  intro n s t count cap markCount C
   let depth := depthConstant timeFactor timeDegree
-  let cap (n : ℕ) := compiledLayerWeightBound (count n) depth
   let layers (n : ℕ) := 2 * compiledRounds (t n) + 4
   let const := Cslib.PolynomiallyBounded.const
   have hCount := compileAuxPDA_gateCount_polynomiallyBounded mStack mState k spaceWindow
@@ -27666,8 +28030,13 @@ private theorem exists_compiledLayerRound {A : Type} {encA : A ↪ List Bool}
   let _ : Finite QV := hQV
   let _ : Finite (layerMachineState advance) := nativeLayerRequestThenRestart_finite tmA
   let _ : Finite (layerMachineState verdict) := nativeLayerPublishVerdict_finite tmV acceptOn
+  let retry := CompiledSeedRetry.of_restart encA (capacity := capacity) (k := kCmd) (q := kReply)
+    layout (fun a => layerSweepResetMarker markerFactor (n a))
+    (fun a => workspaceFactor * ((n a).log2 + 1)) aBank vBank count cap markCount
+    factor BA DA WA FA markFactor hMark (fun n r hN hL hT hS hC hW h =>
+      hFactor n r none hN hL hT hS hC hW h) tmA hAdvance
   refine ⟨core, capacity, kCmd, kReply, aBank, vBank, layout, markerFactor, workspaceFactor,
-    layerMachineState machine, machine, clock, spaceFactor,
+    layerMachineState machine, machine, clock, spaceFactor, retry,
     nativeLayerRound_finite scan advance verdict tally, hClock, ?_⟩
   intro a level seed hLevel w prev hIso context next expected marker width marks
     flag S cfg hReady start
@@ -28135,13 +28504,18 @@ private theorem exists_compiledLayerSeedLoop {A : Type} {encA : A ↪ List Bool}
     let s (n : ℕ) := spaceWindow * (n.log2 + 1)
     let t (n : ℕ) := timeFactor * (n + 1) ^ timeDegree
     let count (n : ℕ) := compiledGateCount mStack mState k n (s n) (t n)
+    let cap (n : ℕ) := compiledLayerWeightBound (count n) (depthConstant timeFactor timeDegree)
+    let markCount (n : ℕ) := 2 * compiledRounds (t n) + 3
     let C (a : A) := compileAuxPDA M eStack eState (encA a) (s (n a)) (t (n a))
     ∃ (core capacity kCmd kReply aBank vBank : ℕ) (layout : ReplayVisitLayout core)
       (markerFactor workspaceFactor : ℕ),
       let nested := core + 2 + 4 + capacity + 1 + 1
       let m := controllerTapeCount nested kCmd kReply
       ∃ (Control : Type) (machine : CountingAuxPDA (layerExitTapeCount m aBank vBank) Bool Bool
-          Control) (clock : ℕ → ℕ) (spaceFactor : ℕ),
+          Control) (clock : ℕ → ℕ) (spaceFactor : ℕ)
+        (_ : CompiledSeedRetry encA (capacity := capacity) (k := kCmd) (q := kReply)
+          layout aBank vBank (fun a => layerSweepResetMarker markerFactor (n a))
+          (fun a => workspaceFactor * ((n a).log2 + 1)) count cap markCount),
       Finite Control ∧ Cslib.PolynomiallyBounded clock ∧
         ∀ (a : A) (seed : Fin (Cslib.Code.JustesenFamily.codeLength (count (n a)) 0) → Bool),
         let w := (C a).generatedGateWeight seed
@@ -28169,9 +28543,9 @@ private theorem exists_compiledLayerSeedLoop {A : Type} {encA : A ↪ List Bool}
         ∀ trace out, machine.runBranch start trace = some out →
           ∀ i, |out.tapes.workTapePos i| ≤ (spaceFactor * ((n a).log2 + 1) : ℕ) := by
   classical
-  intro n s t count C
+  intro n s t count cap markCount C
   obtain ⟨core, capacity, kCmd, kReply, aBank, vBank, layout, markerFactor, workspaceFactor,
-    Control, body, roundClock, spaceFactor, hFinite, hClock, hRound⟩ :=
+    Control, body, roundClock, spaceFactor, retry, hFinite, hClock, hRound⟩ :=
     exists_compiledLayerRound (encA := encA) M eStack eState spaceWindow timeFactor
       timeDegree acceptOn
   let m := controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) kCmd kReply
@@ -28185,7 +28559,7 @@ private theorem exists_compiledLayerSeedLoop {A : Type} {encA : A ↪ List Bool}
     ((compiledLayerCount_polynomiallyBounded hTime).mul (hClock.add (const 1))).add (const 1)
   let _ : Finite Control := hFinite
   refine ⟨core, capacity, kCmd, kReply, aBank, vBank, layout, markerFactor, workspaceFactor,
-    Option Control, machine, clock, spaceFactor, inferInstance, hPoly, ?_⟩
+    Option Control, machine, clock, spaceFactor, retry, inferInstance, hPoly, ?_⟩
   intro a seed w marks marker width request status result S base hBase hZero start
   have hTop (g : Fin (count (n a))) : (C a).layer g ≤ marks + 1 := by
     let e := balancedGateEquivFin (compiledSurfaceCount mStack mState k (n a) (s (n a)))
