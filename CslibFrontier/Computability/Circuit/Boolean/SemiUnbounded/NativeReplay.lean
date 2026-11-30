@@ -48,7 +48,8 @@ Decoding a gate answer and dispatching to its case add a fixed prefix to the cas
 For a binary AND gate with prepared child words, the unique complete trace pushes both
 children in left-to-right replay order. The OR visit follows the chosen word with a
 unique checking continuation and derives an all-branches clock from uniform continuation bounds.
-A buffered update reads a completed layer sweep's reply and writes the resumed controller state.
+Buffered queries select the next scan action from compiled gate metadata and write the
+resumed controller state from a completed layer sweep's reply.
 -/
 
 @[expose] public section
@@ -5612,6 +5613,403 @@ private theorem applyNativeLayerReply_runBranch {k m : ℕ} {Q : Type}
   rwa [packedReplayRegistersAt_replaceSecond regs first old answer cells heads] at h
 
 end NextLayerReply
+
+section NextLayerSelection
+
+open MultiTapeTM MultiTapeTM.ComputableInSpace
+
+private abbrev encNextLayerActionPayload :=
+  encSum encNextLayerState
+    (encSum (encPair encNat encNextLayerResume) (encOption encNativeLayerTally))
+
+/-- Tags select an updated state, a framed child ID with its continuation, or a final tally. -/
+private def encNextLayerAction : NextLayerAction ℕ ↪ List Bool :=
+  (⟨(fun
+    | .advance next => .inl next
+    | .query child resume => .inr (.inl (child, resume))
+    | .done tally => .inr (.inr tally)),
+    fun a b h => by cases a <;> cases b <;> cases h <;> rfl⟩ :
+      NextLayerAction ℕ ↪
+        NextLayerState ℕ ⊕ ((ℕ × NextLayerResume ℕ) ⊕ Option LayerScanTally)).trans
+    encNextLayerActionPayload
+
+private structure LayerActionContext where
+  parent : ℕ
+  tally : Option LayerScanTally
+  count : ℕ
+  kind : Option (GateKind ℕ)
+  weight : ℕ
+  child : Option ℕ
+
+/-- Framed parent, tally, gate count, optional kind and weight before the optional child ID. -/
+private enc_structure encLayerActionContext : LayerActionContext where
+  parent : encNat, tally : (encOption encNativeLayerTally), count : encNat,
+  kind : (encOption (encGateKind encNat)), weight : encNat, child : (encOption encNat)
+
+private def LayerActionContext.state (r : LayerActionContext) (phase : NextLayerPhase ℕ) :
+    NextLayerState ℕ :=
+  ⟨r.parent, r.tally, phase⟩
+
+private def LayerActionContext.active (r : LayerActionContext) (phase : NextLayerPhase ℕ) :
+    NextLayerAction ℕ :=
+  (r.state phase).selectActive r.count r.kind r.weight (fun _ => r.child)
+
+private def LayerActionContext.action (r : LayerActionContext) (phase : NextLayerPhase ℕ) :
+    NextLayerAction ℕ :=
+  (r.state phase).selectAction r.count (fun _ => r.kind) (fun _ => r.weight) (fun _ _ => r.child)
+
+private theorem nextLayerAdvance_budget {A : Type} {enc : A ↪ List Bool} {B : A → ℕ}
+    {next : A → NextLayerState ℕ} (hn : ComputableInSpace next enc encNextLayerState B) :
+    ComputableInSpace (fun a => NextLayerAction.advance (next a)) enc encNextLayerAction B :=
+  (budget_sumInl
+    (encC := encSum (encPair encNat encNextLayerResume) (encOption encNativeLayerTally))
+    hn).of_enc_eq fun _ => rfl
+
+private theorem nextLayerQuery_budget {A : Type} {enc : A ↪ List Bool} {B : A → ℕ}
+    {child : A → ℕ} {resume : A → NextLayerResume ℕ}
+    (hc : ComputableInSpace child enc encNat B)
+    (hr : ComputableInSpace resume enc encNextLayerResume B) :
+    ComputableInSpace (fun a => NextLayerAction.query (child a) (resume a))
+      enc encNextLayerAction B :=
+  (budget_sumInr (encB := encNextLayerState)
+    (budget_sumInl (encC := encOption encNativeLayerTally) (budget_prod hc hr))).of_enc_eq
+      fun _ => rfl
+
+private theorem nextLayerRecordResume_budget {A : Type} {enc : A ↪ List Bool} {B : A → ℕ}
+    {weight : A → ℕ} (hw : ComputableInSpace weight enc encNat B) :
+    ComputableInSpace (fun a => NextLayerResume.record (Index := ℕ) (weight a))
+      enc encNextLayerResume B :=
+  (budget_sumInl (encC := encSum (encPair encNat encNat) encNextLayerOrPayload) hw).of_enc_eq
+    fun _ => rfl
+
+private theorem nextLayerFinishGate_budget {A : Type} {enc : A ↪ List Bool} {B : A → ℕ}
+    {parent : A → ℕ} {tally : A → Option LayerScanTally} {weight : A → Option (Option ℕ)}
+    (hp : ComputableInSpace parent enc encNat B)
+    (ht : ComputableInSpace tally enc (encOption encNativeLayerTally) B)
+    (hw : ComputableInSpace weight enc (encOption (encOption encNat)) B) :
+    ComputableInSpace (fun a => NextLayerAction.advance
+      ((⟨parent a, tally a, .inspect⟩ : NextLayerState ℕ).finishGate (weight a)))
+      enc encNextLayerAction B := by
+  have extend := optionElimSnd (budget_const (encIn := encOption encNativeLayerTally)
+    (encB := encOption encNativeLayerTally) none) nextLayerTallyAdd_inSpace
+  have hnew := budget_comp_linear extend (budget_prod ht hw)
+  refine (nextLayerAdvance_budget (encNextLayerState_mk_budget (budget_natSucc hp) hnew
+    (budget_const (.inspect : NextLayerPhase ℕ)))).of_enc_eq fun a => ?_
+  cases weight a <;> simp [NextLayerState.finishGate, LayerScanTally.extendNext]
+
+private theorem nextLayerInspect_inSpace :
+    ComputableInSpace (fun p : LayerActionContext × Option (GateKind ℕ) =>
+      (p.1.state .inspect).selectActive p.1.count p.2 p.1.weight (fun _ => p.1.child))
+      (encPair encLayerActionContext (encOption (encGateKind encNat))) encNextLayerAction
+      (fun p => (encPair encLayerActionContext (encOption (encGateKind encNat)) p).length) := by
+  let encK := encGateKind encNat
+  let encR := encLayerActionContext
+  have hid := budget_id (enc := encR) (.refl _)
+  have hnone : ComputableInSpace
+      (fun r : LayerActionContext => NextLayerAction.advance ((r.state .inspect).finishGate
+        (some none))) encR encNextLayerAction (fun r => (encR r).length) :=
+    nextLayerFinishGate_budget (encLayerActionContext_parent_budget hid)
+      (encLayerActionContext_tally_budget hid) (budget_const (some none))
+  have hleaf : ComputableInSpace (fun p : LayerActionContext × Bool => NextLayerAction.advance
+      ((p.1.state .inspect).finishGate (some (if p.2 then some p.1.weight else none))))
+      (encPair encR encBool) encNextLayerAction (fun p => (encPair encR encBool p).length) :=
+    nextLayerFinishGate_budget (encLayerActionContext_parent_budget (fst encR encBool))
+      (encLayerActionContext_tally_budget (fst encR encBool))
+      (budget_optionSome (budget_ite (snd encR encBool) (budget_optionSome
+        (encLayerActionContext_weight_budget (fst encR encBool))) (budget_const none)))
+  have hunary : ComputableInSpace (fun p : LayerActionContext × ℕ =>
+      NextLayerAction.query p.2 (.record p.1.weight)) (encPair encR encNat) encNextLayerAction
+      (fun p => (encPair encR encNat p).length) :=
+    nextLayerQuery_budget (snd encR encNat) (nextLayerRecordResume_budget
+      (encLayerActionContext_weight_budget (fst encR encNat)))
+  let encChildren := encPair encNat encNat
+  have hbinary : ComputableInSpace (fun p : LayerActionContext × (ℕ × ℕ) =>
+      NextLayerAction.query p.2.1 (.andFirst p.2.2 p.1.weight))
+      (encPair encR encChildren) encNextLayerAction
+      (fun p => (encPair encR encChildren p).length) := by
+    have h := budget_id (enc := encPair encR encChildren) (.refl _)
+    have res := budget_sumInr (encB := encNat) (budget_sumInl (encC := encNextLayerOrPayload)
+      (budget_prod h.snd'.snd' (encLayerActionContext_weight_budget h.fst')))
+    exact nextLayerQuery_budget h.snd'.fst' (res.of_enc_eq fun _ => rfl)
+  have hor : ComputableInSpace (fun p : LayerActionContext × Unit =>
+      NextLayerAction.advance (p.1.state (.orChildren 0 p.1.weight none)))
+      (encPair encR encUnit) encNextLayerAction (fun p => (encPair encR encUnit p).length) := by
+    have h := fst encR encUnit
+    exact nextLayerAdvance_budget (encNextLayerState_mk_budget
+      (encLayerActionContext_parent_budget h) (encLayerActionContext_tally_budget h)
+      (nextLayerOrChildren_budget (budget_const 0)
+        (encLayerActionContext_weight_budget h) (budget_const none)))
+  have hsome : ComputableInSpace (fun p : LayerActionContext × GateKind ℕ =>
+      (p.1.state .inspect).selectActive p.1.count (some p.2) p.1.weight (fun _ => p.1.child))
+      (encPair encR encK) encNextLayerAction (fun p => (encPair encR encK p).length) := by
+    refine ((sumElimSnd hleaf (sumElimSnd (sumElimSnd hunary hbinary) hor)).of_encIn_eq
+      (fun p : LayerActionContext × GateKind ℕ => (p.1, GateKind.equivSum ℕ p.2))
+      (fun _ => rfl)).of_enc_eq ?_
+    rintro ⟨_, kind⟩
+    cases kind with
+    | leaf b => rfl
+    | or => rfl
+    | and inputs => cases inputs <;> rfl
+  exact (optionElimSnd hnone hsome).of_enc_eq fun
+    | ⟨_, none⟩ | ⟨_, some _⟩ => rfl
+
+private theorem orMinimumFinish_inSpace :
+    ComputableInSpace (fun p : ℕ × Option OrMinimum => OrMinimum.finish p.1 p.2)
+      (encPair encNat (encOption encOrMinimum)) (encOption (encOption encNat))
+      (fun p => (encPair encNat (encOption encOrMinimum) p).length) := by
+  have h := budget_id (enc := encPair encNat (encOption encOrMinimum)) (.refl _)
+  have best := budget_optionGetD (⟨0, false⟩ : OrMinimum) h.snd'
+  have weight := budget_natAdd h.fst' (encOrMinimum_weight_budget best)
+  exact (budget_ite (budget_optionIsSome h.snd')
+    (budget_ite (encOrMinimum_tied_budget best) (budget_const none)
+      (budget_optionSome (budget_optionSome weight))) (budget_const (some none))).of_enc_eq fun
+    | ⟨_, none⟩ => rfl
+    | ⟨_, some ⟨_, false⟩⟩ | ⟨_, some ⟨_, true⟩⟩ => rfl
+
+private theorem nextLayerOrCursor_inSpace :
+    ComputableInSpace (fun p : LayerActionContext × NextLayerOrPayload =>
+      p.1.active (.orChildren p.2.1 p.2.2.1 p.2.2.2))
+      (encPair encLayerActionContext encNextLayerOrPayload) encNextLayerAction
+      (fun p => (encPair encLayerActionContext encNextLayerOrPayload p).length) := by
+  have h := budget_id (enc := encPair encLayerActionContext encNextLayerOrPayload) (.refl _)
+  have parent := encLayerActionContext_parent_budget h.fst'
+  have tally := encLayerActionContext_tally_budget h.fst'
+  have count := encLayerActionContext_count_budget h.fst'
+  have child := encLayerActionContext_child_budget h.fst'
+  have inc := nextLayerAdvance_budget (encNextLayerState_mk_budget parent tally
+    (nextLayerOrChildren_budget (budget_natSucc h.snd'.fst') h.snd'.snd'.fst' h.snd'.snd'.snd'))
+  have resume := (budget_sumInr (encB := encNat)
+    (budget_sumInr (encB := encPair encNat encNat) h.snd')).of_enc_eq
+    (encC := encNextLayerResume)
+    (g := fun p => NextLayerResume.orChild (Index := ℕ) p.2.1 p.2.2.1 p.2.2.2) fun _ => rfl
+  have query := nextLayerQuery_budget (budget_optionGetD 0 child) resume
+  have finish := nextLayerFinishGate_budget parent tally
+    (budget_comp_linear orMinimumFinish_inSpace h.snd'.snd')
+  refine (budget_ite (budget_natLt h.snd'.fst' count)
+    (budget_ite (budget_optionIsSome child) query inc) finish).of_enc_eq fun p => ?_
+  by_cases hp : p.2.1 < p.1.count
+  · cases hc : p.1.child <;>
+      simp [LayerActionContext.active, LayerActionContext.state, NextLayerState.selectActive,
+        hp, hc]
+  · simp [LayerActionContext.active, LayerActionContext.state, NextLayerState.selectActive,
+      NextLayerState.finishGate, hp]
+
+/-- The framed metadata registers precede the tagged controller phase. -/
+private abbrev encLayerActionInput := encPair encLayerActionContext encNextLayerPhase
+
+private theorem nextLayerActive_inSpace :
+    ComputableInSpace (fun p : LayerActionContext × NextLayerPhase ℕ => p.1.active p.2)
+      encLayerActionInput encNextLayerAction (fun p => (encLayerActionInput p).length) := by
+  let encR := encLayerActionContext
+  have hinspect : ComputableInSpace (fun p : LayerActionContext × Unit => p.1.active .inspect)
+      (encPair encR encUnit) encNextLayerAction (fun p => (encPair encR encUnit p).length) :=
+    budget_comp_linear nextLayerInspect_inSpace
+      (budget_prod (fst encR encUnit) (encLayerActionContext_kind_budget (fst encR encUnit)))
+  let encAnd := encPair encNat encNat
+  have hand : ComputableInSpace (fun p : LayerActionContext × (ℕ × ℕ) =>
+      p.1.active (.andRight p.2.1 p.2.2))
+      (encPair encR encAnd) encNextLayerAction (fun p => (encPair encR encAnd p).length) := by
+    have h := budget_id (enc := encPair encR encAnd) (.refl _)
+    exact nextLayerQuery_budget h.snd'.fst' (nextLayerRecordResume_budget h.snd'.snd')
+  refine ((sumElimSnd hinspect (sumElimSnd hand nextLayerOrCursor_inSpace)).of_encIn_eq
+    (fun p : LayerActionContext × NextLayerPhase ℕ => (p.1, nextLayerPhasePayload p.2))
+    (fun _ => rfl)).of_enc_eq ?_
+  rintro ⟨_, phase⟩
+  cases phase <;> rfl
+
+private theorem nextLayerSelect_inSpace :
+    ComputableInSpace (fun p : LayerActionContext × NextLayerPhase ℕ => p.1.action p.2)
+      encLayerActionInput encNextLayerAction (fun p => (encLayerActionInput p).length) := by
+  have h := budget_id (enc := encLayerActionInput) (.refl _)
+  have hp := encLayerActionContext_parent_budget h.fst'
+  have ht := encLayerActionContext_tally_budget h.fst'
+  have hc := encLayerActionContext_count_budget h.fst'
+  have hskip := nextLayerFinishGate_budget hp ht (budget_const none)
+  have hdone := (budget_sumInr (encB := encNextLayerState)
+    (budget_sumInr (encB := encPair encNat encNextLayerResume) ht)).of_enc_eq
+      (encC := encNextLayerAction)
+      (g := fun p => NextLayerAction.done (Index := ℕ) p.1.tally) fun _ => rfl
+  refine (budget_ite (budget_natLt hp hc) (budget_ite (budget_optionIsSome ht)
+    nextLayerActive_inSpace hskip) hdone).of_enc_eq fun p => ?_
+  by_cases hp : p.1.parent < p.1.count
+  · cases ht : p.1.tally <;>
+      simp [LayerActionContext.action, LayerActionContext.active, LayerActionContext.state,
+        NextLayerState.selectAction, NextLayerState.finishGate, hp, ht]
+  · simp [LayerActionContext.action, LayerActionContext.state, NextLayerState.selectAction, hp]
+
+private def layerActionCursor : NextLayerPhase ℕ → ℕ
+  | .orChildren cursor _ _ => cursor
+  | _ => 0
+
+private theorem layerActionCursor_inSpace :
+    ComputableInSpace layerActionCursor encNextLayerPhase encNat
+      (fun p => (encNextLayerPhase p).length) := by
+  have hand : ComputableInSpace (fun _ : ℕ × ℕ => 0) (encPair encNat encNat) encNat
+      (fun p => (encPair encNat encNat p).length) := budget_const 0
+  have hor := fst encNat (encPair encNat (encOption encOrMinimum))
+  refine ((sumElim (budget_const (encIn := encUnit) (encB := encNat) 0)
+    (sumElim hand hor)).of_encIn_eq nextLayerPhasePayload fun _ => rfl).of_enc_eq ?_
+  intro phase
+  cases phase <;> rfl
+
+private structure LayerActionRequest where
+  /-- The suspended parent scan. -/
+  scan : NextLayerState ℕ
+  /-- The preceding layer where child weights are queried. -/
+  level : ℕ
+  /-- The raw Justesen seed in index order. -/
+  seed : List Bool
+
+/-- The framed scan state and previous layer followed by the raw seed bits. -/
+private enc_structure encLayerActionRequest : LayerActionRequest where
+  scan : encNextLayerState, level : encNat, seed : encBits
+
+private def layerActionGate {count : ℕ} (positive : 0 < count) (id : ℕ) : Fin count :=
+  if h : id < count then ⟨id, h⟩ else ⟨0, positive⟩
+
+private def LayerActionRequest.forCircuit (r : LayerActionRequest)
+    (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild] (hN : 0 < N) :
+    NextLayerAction ℕ :=
+  let parent := layerActionGate hN r.scan.parent
+  let child := layerActionGate hN (layerActionCursor r.scan.phase)
+  let context : LayerActionContext :=
+    ⟨r.scan.parent, r.scan.tally, N,
+      if C.layer parent = r.level + 1 then some ((C.kind parent).map Fin.val) else none,
+      WeightGenerator.evalInput ⟨⟨N, C.andLevel parent, C.isAndGate parent, parent.val⟩, r.seed⟩,
+      if C.orChild parent child then some child.val else none⟩
+  context.action r.scan.phase
+
+/-- The binary controller issues exactly the indexed controller's action for the canonical seed. -/
+private theorem LayerActionRequest.forCircuit_of_indexed
+    (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild] (hN : 0 < N)
+    (level : ℕ) (seed : Fin (Cslib.Code.JustesenFamily.codeLength N 0) → Bool)
+    (state : NextLayerState (Fin N)) :
+    (⟨state.mapIndex Fin.val, level, List.ofFn seed⟩ : LayerActionRequest).forCircuit C hN =
+      (C.nextLayerAction level (C.generatedGateWeight seed) state).mapIndex Fin.val := by
+  rw [nextLayerAction, NextLayerState.mapIndex_selectAction]
+  obtain ⟨parent, tally, phase⟩ := state
+  by_cases hp : parent < N
+  · cases tally with
+    | none =>
+      simp [LayerActionRequest.forCircuit, LayerActionContext.action, LayerActionContext.state,
+        NextLayerState.selectAction, NextLayerState.mapIndex, hp]
+    | some tally =>
+      cases phase with
+      | inspect =>
+        let g : Fin N := ⟨parent, hp⟩
+        have hw := WeightGenerator.evalInput_canonicalInput C seed g
+        by_cases hl : C.layer g = level + 1
+        · simpa [LayerActionRequest.forCircuit, LayerActionContext.action,
+            LayerActionContext.state,
+            NextLayerState.mapIndex, NextLayerState.selectAction, NextLayerState.selectActive,
+            layerActionGate, hp, hl, g, WeightGenerator.canonicalInput] using
+              (congrArg (fun wt =>
+                (⟨parent, some tally, .inspect⟩ : NextLayerState ℕ).selectActive N
+                  (some ((C.kind g).map Fin.val)) wt (fun _ => none)) hw)
+        · simp [LayerActionRequest.forCircuit, LayerActionContext.action,
+            LayerActionContext.state,
+            NextLayerState.mapIndex, NextLayerState.selectAction, NextLayerState.selectActive,
+            layerActionGate, hp, hl, g]
+      | andRight child weight =>
+        simp [LayerActionRequest.forCircuit, LayerActionContext.action, LayerActionContext.state,
+          NextLayerState.mapIndex, NextLayerState.selectAction, NextLayerState.selectActive, hp]
+      | orChildren cursor weight best =>
+        by_cases hc : cursor < N
+        · by_cases he : C.orChild ⟨parent, hp⟩ ⟨cursor, hc⟩ <;>
+            simp [LayerActionRequest.forCircuit, LayerActionContext.action,
+              LayerActionContext.state,
+              NextLayerState.mapIndex, NextLayerState.selectAction, NextLayerState.selectActive,
+              layerActionGate, layerActionCursor, hp, hc, he]
+        · simp [LayerActionRequest.forCircuit, LayerActionContext.action,
+            LayerActionContext.state,
+            NextLayerState.mapIndex, NextLayerState.selectAction, NextLayerState.selectActive,
+            hp, hc]
+  · simp [LayerActionRequest.forCircuit, LayerActionContext.action, LayerActionContext.state,
+      NextLayerState.selectAction, NextLayerState.mapIndex, hp]
+
+open AuxPDA AuxPDACompiler in
+/-- One deterministic buffered query selects the next action for the entire compiled
+family. It obtains the layer, gate kind, weight and OR edge from the original input. -/
+private theorem exists_compiledLayerActionQuery {A : Type} (encA : A ↪ List Bool)
+    {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
+    (eState : State ≃ Fin mState) (spaceFactor timeFactor timeDegree factor : ℕ) :
+    let s (a : A) := spaceFactor * ((encA a).length.log2 + 1)
+    let t (a : A) := timeFactor * ((encA a).length + 1) ^ timeDegree
+    ∃ (d : ℕ) (Q : Type) (_ : Finite Q) (tm : MultiTapeTM (d + 1) Bool Q) (B D W : ℕ),
+      ∀ (r : LayerActionRequest) a,
+        (encLayerActionRequest r).length ≤ factor * ((encA a).length.log2 + 1) →
+        ReplayBufferedQuery tm (encA a) (encLayerActionRequest r)
+          (encNextLayerAction (@LayerActionRequest.forCircuit _ r
+            (compileAuxPDA M eStack eState (encA a) (s a) (t a))
+            (fun _ _ => Classical.propDecidable _) (Nat.zero_lt_succ _)))
+          (B * ((encA a).length + 1) ^ D) (W * ((encA a).length.log2 + 1)) := by
+  classical
+  intro s t
+  obtain ⟨hs, ht⟩ := compileAuxPDA_window_clock_inSpace encA spaceFactor timeFactor timeDegree
+  have hRadius : s ≼ fun a => (encA a).length.log2 + 1 :=
+    .of_le_linear spaceFactor 0 fun _ => by simp [s]
+  obtain ⟨hctx, hs', hRadius', ht'⟩ :=
+    replayQuery_parameters encLayerActionRequest encA s t hs ht hRadius
+  let count (p : LayerActionRequest × A) :=
+    compiledGateCount mStack mState k (encA p.2).length (s p.2) (t p.2)
+  let circuit (p : LayerActionRequest × A) :=
+    compileAuxPDA M eStack eState (encA p.2) (s p.2) (t p.2)
+  let parent (p : LayerActionRequest × A) : Fin (count p) :=
+    layerActionGate (Nat.zero_lt_succ _) p.1.scan.parent
+  let candidate (p : LayerActionRequest × A) : Fin (count p) :=
+    layerActionGate (Nat.zero_lt_succ _) (layerActionCursor p.1.scan.phase)
+  let budget := replayQueryBudget encLayerActionRequest encA
+  have hn := budget_inputLength hctx
+  have hcount := compiledGateCount_inSpace mStack mState k hn hs' hRadius' ht'
+  have hreq := budget_registers hctx
+  have hstate := encLayerActionRequest_scan_budget hreq
+  have hp := encNextLayerState_parent_budget hstate
+  have hphase := encNextLayerState_phase_budget hstate
+  have hcursor := budget_comp_linear layerActionCursor_inSpace hphase
+  have hbounded {id : LayerActionRequest × A → ℕ}
+      (hi : ComputableInSpace id (encPair encLayerActionRequest encA) encNat budget) :
+      ComputableInSpace (fun p => (layerActionGate (Nat.zero_lt_succ _) (id p) :
+        Fin (count p)).val) (encPair encLayerActionRequest encA) encNat budget :=
+    (budget_ite (budget_natLt hi hcount) hi (budget_const 0)).of_enc_eq fun p =>
+      congrArg encNat (by
+        change (layerActionGate (count := count p) _ (id p)).val =
+          (if decide (id p < count p) = true then id p else 0)
+        by_cases h : id p < count p <;> simp [layerActionGate, h])
+  have hg : ComputableInSpace (fun p => (parent p).val) _ encNat budget := hbounded hp
+  have hc : ComputableInSpace (fun p => (candidate p).val) _ encNat budget := hbounded hcursor
+  have hl := compileAuxPDA_layer_inSpace M eStack eState hn hs' hRadius' ht' hg
+  have hk := compileAuxPDA_kind_inSpace M eStack eState hn hs' hRadius' ht' hg
+  have hw := compileAuxPDA_weightAt_inSpace M eStack eState hn hs' hRadius' ht' hg
+    (encLayerActionRequest_seed_budget hreq)
+  have he := compileAuxPDA_orChild_inSpace M eStack eState hctx hs' hRadius' ht' hg hc
+  have hkind : ComputableInSpace (fun p =>
+      if (circuit p).layer (parent p) = p.1.level + 1
+        then some (((circuit p).kind (parent p)).map Fin.val) else none)
+      (encPair encLayerActionRequest encA) (encOption (encGateKind encNat)) budget :=
+    (budget_ite (budget_natEq hl (budget_natSucc (encLayerActionRequest_level_budget hreq)))
+      (budget_optionSome hk) (budget_const none)).of_enc_eq fun p => by
+      by_cases h : (circuit p).layer (parent p) = p.1.level + 1 <;>
+        simp [circuit, h]
+  have hchild : ComputableInSpace (fun p =>
+      if (circuit p).orChild (parent p) (candidate p) then some (candidate p).val else none)
+      (encPair encLayerActionRequest encA) (encOption encNat) budget :=
+    (budget_ite he (budget_optionSome hc) (budget_const none)).of_enc_eq fun p => by
+      by_cases h : (circuit p).orChild (parent p) (candidate p) <;> simp [circuit, h]
+  have hmetadata := encLayerActionContext_mk_budget hp (encNextLayerState_tally_budget hstate)
+    hcount hkind hw hchild
+  have haction : ComputableInSpace (fun p : LayerActionRequest × A =>
+      p.1.forCircuit (circuit p) (Nat.zero_lt_succ _))
+      (encPair encLayerActionRequest encA) encNextLayerAction budget :=
+    (budget_comp_linear nextLayerSelect_inSpace (budget_prod hmetadata hphase)).of_enc_eq
+      fun _ => rfl
+  let live (p : LayerActionRequest × A) :=
+    (encLayerActionRequest p.1).length ≤ factor * ((encA p.2).length.log2 + 1)
+  obtain ⟨d, Q, hQ, tm, B, D, W, h⟩ :=
+    exists_replayBufferedQuery_of_inSpace live factor haction hctx (fun _ hp => hp)
+  exact ⟨d, Q, hQ, tm, B, D, W, fun r a hr => @h (r, a) hr⟩
+
+end NextLayerSelection
 
 private def LayerTallyComparison.reply (r : LayerTallyComparison) : Option (Option ℕ) :=
   if r.passes then some r.actual.tally.targetWeight else none

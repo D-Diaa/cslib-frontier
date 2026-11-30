@@ -325,6 +325,17 @@ example :
       exCircuit.nextLayerAction 2 (fun _ => 1) after = .query 6 (.record 4) := by
   exact ⟨rfl, rfl⟩
 
+-- The numeric OR cursor skips a nonchild, requests a child, and finishes at the bound.
+example :
+    let tally : Option LayerScanTally := some ⟨1, 7, none⟩
+    let request (cursor : ℕ) : LayerActionRequest :=
+      ⟨⟨6, tally, .orChildren cursor 0 none⟩, 1, []⟩
+    (request 0).forCircuit exCircuit (by decide) =
+        .advance ⟨6, tally, .orChildren 1 0 none⟩ ∧
+      (request 3).forCircuit exCircuit (by decide) = .query 3 (.orChild 3 0 none) ∧
+      (request 9).forCircuit exCircuit (by decide) = .advance ⟨7, tally, .inspect⟩ := by
+  exact ⟨rfl, rfl, rfl⟩
+
 -- A rejected sweep and an accepted false child have distinct controller results.
 open Turing Turing.MultiTapeTM in
 example :
