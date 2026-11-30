@@ -365,7 +365,7 @@ open Classical in
 /-- The vector of a task. -/
 @[expose] noncomputable def vecEst (v : VecTask P) (σ : Environment P 3) (x : ZMod P) : ℝ :=
   match v.kind, v.stage with
-  | .reward, 0 => e₀ x
+  | .reward, 0 => if M = 0 then 0 else e₀ x
   | _, _ =>
     if Open p.A M (v.rank HP.k) v.stage v.u then
       vecEstimate v.frame (copyBase P HP) p.walk M (v.lineCount (HP := HP))

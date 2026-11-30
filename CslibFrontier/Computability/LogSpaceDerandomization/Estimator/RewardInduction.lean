@@ -672,6 +672,159 @@ theorem rewardLine_error {Lκ : ℝ} (hLκ : 0 ≤ Lκ) (hκ : ∀ (i : Fin (HP.
         exact mul_le_of_le_one_left (abs_nonneg _) hw1
     · simp
 
+variable (HP) in
+/-- The constant of the errors of the lines of a reward. -/
+@[expose] noncomputable def rewardConst (Lκ : ℝ) : ℝ :=
+  (HP.K * tableCap HP + 1) * (4 * (Lκ * HP.k)) + 2 * HP.K * subConst HP +
+    tableCap HP * HP.K * colCap HP + 1
+
+theorem rewardConst_nonneg {Lκ : ℝ} (hLκ : 0 ≤ Lκ) : 0 ≤ rewardConst HP Lκ := by
+  have hcap : (0 : ℝ) ≤ tableCap HP := zero_le_one.trans one_le_tableCap
+  have hs0 := subConst_nonneg (HP := HP)
+  unfold rewardConst
+  positivity
+
+/-- The payment of the lines of a reward. -/
+theorem pays_rewardLine {Lκ : ℝ} (hLκ : 0 ≤ Lκ) (hCb : 0 ≤ Cb) (hk : v.kind = .reward)
+    (hl : v.stage = l + 1) (hlu : v.stage ≤ v.u) (q : Bool × Fin (HP.m + 1)) :
+    Pays M 0 (rewardConst HP Lκ * vecUnit p Cb M HP.k v) (rewardErr p Cb Lκ v q) := by
+  have hcap : (0 : ℝ) ≤ tableCap HP := zero_le_one.trans one_le_tableCap
+  have hs0 := subConst_nonneg (HP := HP)
+  have hunit := vecUnit_nonneg (p := p) (M := M) hCb HP.k v
+  obtain ⟨b, i⟩ := q
+  obtain ⟨hr₁, hr₂, hr₃, hr₄⟩ := rank_reward hk hl i
+  have hsub : v.stage - 1 ≤ v.stage := Nat.sub_le _ _
+  have hpw : Pays M 0 (4 * (Lκ * (HP.k * vecUnit p Cb M HP.k v)))
+      (weightErr p Cb Lκ v i) := by
+    have hsum : Pays M 0 (HP.k * vecUnit p Cb M HP.k v) fun m =>
+        ∑ i' ∈ range HP.k, (2 : ℝ) ^ ((v.u : ℝ) - (v.stage - 1 : ℕ)) *
+          (Cb * allowance p.A m ((sourceDetector (v.corrFrame i) (v.stage - 1) i').rank HP.k)
+            (v.stage - 1) (v.stage - 1)) := by
+      intro m hm
+      dsimp only
+      rw [mul_sum]
+      calc _ ≤ ∑ _i' ∈ range HP.k, vecUnit p Cb M HP.k v *
+            (2 : ℝ) ^ (((M : ℝ) - m) / 16 - |((0 : ℤ) : ℝ)| / 4) :=
+            sum_le_sum fun i' hi' => pays_vecChild hCb (hr₄ i' (mem_range.1 hi'))
+              (hsub.trans hlu) hsub m hm
+        _ = _ := by rw [sum_const, card_range, nsmul_eq_mul]; ring
+    exact (hsum.mul hLκ).mul (by norm_num)
+  have hone {r : ℕ} (hr : r + 1 ≤ v.rank HP.k) : Pays M 0 (vecUnit p Cb M HP.k v) fun m =>
+      Cb * allowance p.A m r (v.stage - 1) v.u := by
+    have h := pays_vecChild (p := p) (M := M) hCb hr (le_refl v.u) hsub
+    simpa only [sub_self, Real.rpow_zero, one_mul] using h
+  cases b with
+  | false =>
+    have h := hpw.add (hone hr₂)
+    refine Pays.mono (E := rewardErr p Cb Lκ v (false, i)) (δ := 4 * (Lκ * (HP.k *
+      vecUnit p Cb M HP.k v)) + vecUnit p Cb M HP.k v) ?_ ?_
+    · intro m hm
+      have h' := h m hm
+      simpa only [rewardErr, Bool.false_eq_true, ↓reduceIte] using h'
+    · have h₁ : 0 ≤ HP.K * tableCap HP * (4 * (Lκ * HP.k)) + 2 * HP.K * subConst HP +
+          tableCap HP * HP.K * colCap HP := by positivity
+      unfold rewardConst
+      nlinarith [mul_nonneg h₁ hunit]
+  | true =>
+    have hp₂ := pays_vecChild (p := p) (M := M) hCb hr₃ (hsub.trans hlu) hsub
+    have h := (hpw.mul (mul_nonneg (Nat.cast_nonneg HP.K) hcap)).add
+      ((((hone hr₁).mul hs0).mul (by positivity : (0 : ℝ) ≤ 2 * HP.K)).add
+        (hp₂.mul (by positivity : (0 : ℝ) ≤ tableCap HP * HP.K * colCap HP)))
+    refine Pays.mono (E := rewardErr p Cb Lκ v (true, i)) (δ := HP.K * tableCap HP *
+      (4 * (Lκ * (HP.k * vecUnit p Cb M HP.k v))) + (2 * HP.K * (subConst HP *
+        vecUnit p Cb M HP.k v) + tableCap HP * HP.K * colCap HP * vecUnit p Cb M HP.k v)) ?_ ?_
+    · intro m hm
+      have h' := h m hm
+      simpa only [rewardErr, ↓reduceIte] using h'
+    · have h₁ : 0 ≤ 4 * (Lκ * HP.k) + 1 := by positivity
+      unfold rewardConst
+      nlinarith [mul_nonneg h₁ hunit]
+
+/-- The estimate of a reward of a later stage. -/
+theorem vecEst_reward (hk : v.kind = .reward) (hl : v.stage = l + 1) :
+    vecEst p e₀ E M v = fun σ x => if Open p.A M (v.rank HP.k) v.stage v.u then
+      vecEstimate v.frame (copyBase P HP) p.walk M (v.lineCount (HP := HP))
+        (fun q m => v.line (E m).row (E m).vec (v.weights (E m).vec) q) σ x else 0 := by
+  funext σ x
+  obtain ⟨r, u, ss, s, κ⟩ := v
+  subst hk hl
+  rfl
+
+open Classical in
+/-- **The induction step for rewards.** -/
+theorem reward_step {Lκ : ℝ} (hLκ : 0 ≤ Lκ) (hκ : ∀ (i : Fin (HP.m + 1)) (a b : ℝ),
+      |copyWeightFn i a ^ (4⁻¹ : ℝ) - copyWeightFn i b ^ (4⁻¹ : ℝ)| ≤ Lκ * |a - b|)
+    (hwalk : walkGap 3 ^ (2 * p.walk) ≤ ((2 * 256 : ℝ)⁻¹) ^ 4) (hCb : 1 ≤ Cb)
+    (hCb4 : (16 : ℝ) ≤ Cb ^ 4)
+    (hA : 30 * (2 * (HP.m + 1) * rewardConst HP Lκ) ≤ (2 : ℝ) ^ p.A) (hM : 0 < M)
+    (hready : v.Ready p B Hz M) (hk : v.kind = .reward)
+    (hW : ∀ l ≤ v.stage, ∀ z, rewardVec B e₀ l z ∈ Set.Icc 0 1)
+    (hE : ∀ m < M, Trusted p B e₀ Hz Cb m (E m)) (hshape : ∀ m, (E m).Shaped)
+    (hV0 : (E 0).vec = 0) :
+    vertexNormPow 4 P (rate v.u) (v.frame.X (copyBase P HP))
+      (fun σ x => v.truth B e₀ x - vecEst p e₀ E M v σ x) ≤
+        (Cb * allowance p.A M (v.rank HP.k) v.stage v.u) ^ 4 := by
+  have hCb0 : 0 ≤ Cb := by linarith
+  have hP : (0 : ℝ) < P := by exact_mod_cast (Fact.out : P.Prime).pos
+  have hal := allowance_pos p.A M (v.rank HP.k) v.stage v.u
+  have htruth : v.truth B e₀ = rewardVec B e₀ v.stage := by rw [VecTask.truth, hk]
+  rw [htruth]
+  rcases hs : v.stage with _ | l
+  · have hest : vecEst p e₀ E M v = fun _ x => e₀ x := by
+      funext σ x
+      simp only [vecEst, hk, hs, hM.ne', ↓reduceIte]
+    rw [hest]
+    simp only [rewardVec, sub_self, vertexNormPow, abs_zero, ne_eq, OfNat.ofNat_ne_zero,
+      not_false_eq_true, zero_pow, sum_const_zero, expect_const_zero, mul_zero]
+    rw [hs] at hal
+    positivity
+  · have hest := vecEst_reward (p := p) (e₀ := e₀) (E := E) (M := M) hk hs
+    rw [hest, ← hs]
+    have hW1 := hW v.stage le_rfl
+    by_cases hopen : Open p.A M (v.rank HP.k) v.stage v.u
+    swap
+    · simp only [hopen, ↓reduceIte, sub_zero]
+      refine (vertexNormPow_unit_le (Hz := Hz) v.frame (copyBase P HP) ?_ fun σ x => ?_).trans
+        (hCb4.trans (pow_le_pow_left₀ hCb0 (le_mul_of_one_le_right hCb0
+          (one_le_allowance hopen)) 4))
+      · have := hready.u_le
+        exact le_trans (by change v.u ≤ _; omega) hready.roof_le
+      · rw [abs_of_nonneg (hW1 x).1]
+        exact (hW1 x).2
+    simp only [hopen, ↓reduceIte]
+    have hfits : B.Fits Hz (l + 1) := hs ▸ hready.fits
+    have hrc := rewardConst_nonneg (HP := HP) hLκ
+    have h := vecEstimate_vertexNormPow_le (I := Bool × Fin (HP.m + 1)) v.frame (copyBase P HP)
+      (M := M) hwalk (N := P) (δ := rewardConst HP Lκ * vecUnit p Cb M HP.k v) hP
+      (mul_nonneg hrc (vecUnit_nonneg hCb0 _ _)) univ (rewardLine B e₀ v)
+      (fun q m => v.line (E m).row (E m).vec (v.weights (E m).vec) q) (rewardErr p Cb Lκ v)
+      (rewardVec B e₀ v.stage) hW1 (fun q _ σ x => by
+        simp only [VecTask.line, hk, hV0, Pi.zero_apply]
+        split_ifs <;> simp)
+      (fun x => by
+        rw [hs]
+        exact rewardVec_eq_sum (Hz := Hz) hk hs hready.base_ne hfits
+          (by have := hready.stage_le_u; omega) x)
+      (fun q _ m hm => rewardLine_error hLκ hκ hCb0 hready hk hs (hW l (by omega)) hm.le
+        (hE m (hm.lt hM)) (hshape m) q)
+      (fun q _ => pays_rewardLine hLκ hCb0 hk hs hready.stage_le_u q)
+    have hcount : v.lineCount (HP := HP) = univ := by rw [VecTask.lineCount, hk]
+    rw [hcount]
+    refine h.trans (pow_le_pow_left₀ (mul_nonneg (by norm_num) (mul_nonneg (Nat.cast_nonneg _)
+      (mul_nonneg hrc (vecUnit_nonneg hCb0 _ _)))) ?_ 4)
+    have hcard : (#(univ : Finset (Bool × Fin (HP.m + 1))) : ℝ) = 2 * (HP.m + 1) := by
+      simp
+    have h2 : (0 : ℝ) < (2 : ℝ) ^ p.A := by positivity
+    rw [hcard]
+    calc 30 * (2 * (HP.m + 1) * (rewardConst HP Lκ * vecUnit p Cb M HP.k v)) =
+          30 * (2 * (HP.m + 1) * rewardConst HP Lκ) / (2 : ℝ) ^ p.A *
+            (Cb * allowance p.A M (v.rank HP.k) v.stage v.u) := by
+          unfold vecUnit
+          field_simp
+      _ ≤ 1 * (Cb * allowance p.A M (v.rank HP.k) v.stage v.u) :=
+          mul_le_mul_of_nonneg_right (div_le_one_of_le₀ hA h2.le) (by positivity)
+      _ = _ := one_mul _
+
 end Step
 
 end Matrix.HierarchyParams.H4RankEnvironment
