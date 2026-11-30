@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import Mathlib.Topology.Connected.PathConnected
 import Mathlib.Analysis.Convex.PathConnected
 import Mathlib.Topology.Order.IntermediateValue
+import Mathlib.Topology.Subpath
 
 /-!
 # First contacts of paths with closed sets
@@ -52,6 +53,46 @@ theorem Continuous.exists_last_level_before {f : ℝ → ℝ} (hf : Continuous f
   obtain ⟨u, hu, he⟩ := intermediate_value_Icc htb hf.continuousOn ⟨hlt.le, hb.le⟩
   have hut : t < u := hu.1.lt_of_ne (fun h => hlt.ne (h.symm ▸ he))
   exact (hafter u ⟨hut, hu.2⟩).ne he.symm
+
+open Set in
+/-- A path from inside a closed ball to a point outside can be stopped on the
+sphere, with its entire initial portion staying in the closed ball. -/
+theorem JoinedIn.exists_joinedIn_closedBall_sphere {X : Type*} [PseudoMetricSpace X]
+    {U : Set X} {x y c : X} {r : ℝ} (h : JoinedIn U x y)
+    (hx : dist x c ≤ r) (hy : r < dist y c) :
+    ∃ w ∈ Metric.sphere c r, JoinedIn (U ∩ Metric.closedBall c r) x w := by
+  rcases hx.eq_or_lt with he | hx
+  · exact ⟨x, Metric.mem_sphere.mpr he,
+      JoinedIn.refl ⟨h.source_mem, Metric.mem_closedBall.mpr he.le⟩⟩
+  let p := h.symm.somePath
+  have hf : Continuous (fun t : ℝ => -dist (p.extend t) c) :=
+    (p.continuous_extend.dist continuous_const).neg
+  have hstart : -dist (p.extend 0) c ≤ -r := by
+    rw [Path.extend_zero]
+    exact neg_le_neg hy.le
+  have hend : -r < -dist (p.extend 1) c := by
+    rw [Path.extend_one]
+    exact neg_lt_neg hx
+  obtain ⟨t, ht, he, hafter⟩ := hf.exists_last_level_before zero_le_one hstart hend
+  let s : unitInterval := ⟨t, ht.1, ht.2.le⟩
+  have hdist : dist (p s) c = r := by
+    change -dist (p.extend (s : ℝ)) c = -r at he
+    rw [p.extend_apply s.property] at he
+    exact neg_injective he
+  let q := (p.subpath s 1).cast rfl p.target.symm
+  refine ⟨p s, Metric.mem_sphere.mpr hdist, JoinedIn.symm ⟨q, fun u => ?_⟩⟩
+  have hm : q u ∈ range q := mem_range_self u
+  change q u ∈ range ((p.subpath s 1).cast rfl p.target.symm) at hm
+  rw [Path.cast_coe, Path.range_subpath_of_le p s 1 s.property.2] at hm
+  obtain ⟨w, hw, heq⟩ := hm
+  have heq' : p w = q u := heq
+  rw [← heq']
+  refine ⟨h.symm.somePath_mem w, Metric.mem_closedBall.mpr ?_⟩
+  rcases hw.1.eq_or_lt with hws | hsw
+  · exact (hws ▸ hdist).le
+  · have hlt := hafter w.val ⟨hsw, w.property.2⟩
+    rw [p.extend_apply w.property] at hlt
+    exact (neg_lt_neg_iff.mp hlt).le
 
 /-- A continuous prefix avoiding a set can reach a point in any open neighborhood
 of its terminal value while still avoiding the set. -/
