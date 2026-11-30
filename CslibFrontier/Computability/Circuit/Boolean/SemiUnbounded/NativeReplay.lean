@@ -19451,6 +19451,164 @@ private theorem nativeLayerReplyData_publicationReady {m : ℕ} {S T : Type}
     · rw [hNext]
       exact Nat.zero_le _
 
+/-- The nested view is a sweep entry on six bounded words with its reset marker in place. -/
+private def LayerSweepWorkspaceOn {core capacity big : ℕ} {S : Type}
+    (layout : ReplayVisitLayout core) (pad : Fin (core + 2 + 4 + capacity + 1 + 1) ↪ Fin big)
+    (marker : List Bool) (width : ℕ) (cfg : AuxPDA.Cfg big Bool Bool S input) : Prop :=
+  ∃ words : Fin 6 → List Bool, (∀ j, (words j).length ≤ width) ∧
+    (⟨viewCfg pad (cfg.tapes.withState (none : Option Unit)), cfg.stack⟩ :
+      AuxPDA.Cfg _ Bool Bool Unit input) =
+      appendLayerTallyTape (layerSweepLoadEntry (capacity := capacity) layout words) marker
+
+/-- The sweep uses register four for the reply. In the enclosing machine the
+corresponding physical tape is reached through both workspace embeddings. -/
+private abbrev layerSweepReplySlot {core capacity : ℕ} (layout : ReplayVisitLayout core) :
+    Fin (core + 2 + 4 + capacity + 1 + 1) :=
+  layerAppendEmbedding _ (layerSweepEntryDestination layout capacity 4)
+
+/-- Publishing a successful reply restores the nested workspace with the reply
+slot blank. The other five words and the marker retain their original bounds. -/
+private theorem LayerSweepWorkspaceOn.publish {core capacity big : ℕ} {S : Type}
+    {layout : ReplayVisitLayout core} {pad : Fin (core + 2 + 4 + capacity + 1 + 1) ↪ Fin big}
+    {marker : List Bool} {width : ℕ} {cfg : AuxPDA.Cfg big Bool Bool S input}
+    (ready : LayerSweepWorkspaceOn layout pad marker width cfg)
+    (pub : Fin 3 ↪ Fin big) (status : Fin big) (resume : LayerReplyContext) (replyWidth : ℕ)
+    (hSource : pub 1 = pad (layerSweepReplySlot (capacity := capacity) layout))
+    (hDest : pub 0 ∉ Set.range pad)
+    (hLive : (applyLayerReply (resume, nativeLayerSweepObserve status (pub 1)
+      replyWidth cfg)).isSome = true) :
+    let next := applyLayerReply (resume, nativeLayerSweepObserve status (pub 1) replyWidth cfg)
+    let raw : AuxPDA.Cfg big Bool Bool Unit input :=
+      ⟨nativeLayerReplyData status (pub 1) cfg resume replyWidth, cfg.stack⟩
+    let out : AuxPDA.Cfg big Bool Bool Unit input :=
+      ⟨publishLayerChildStateData pub raw next, cfg.stack⟩
+    LayerSweepWorkspaceOn layout pad marker width out := by
+  intro next raw out
+  obtain ⟨words, hWidth, hShape⟩ := ready
+  let prev := appendLayerTallyTape (layerSweepLoadEntry (input := input) (capacity := capacity)
+    layout words) marker
+  let words' := Function.update words (4 : Fin 6) []
+  let base := appendLayerTallyTape (layerSweepLoadEntry (input := input) (capacity := capacity)
+    layout words') marker
+  let slot := layerSweepReplySlot (capacity := capacity) layout
+  have hWord (j : Fin 6) : (words' j).length ≤ width := by
+    by_cases hj : j = 4
+    · subst j
+      rw [show words' 4 = [] from Function.update_self ..]
+      exact Nat.zero_le _
+    · rw [show words' j = words j from Function.update_of_ne hj ..]
+      exact hWidth j
+  have hBase : base.tapes.workTapes =
+      Function.update prev.tapes.workTapes slot (tapeOfList []) :=
+    embed_workTapes_replace (layerAppendEmbedding _) _ _ _ _ _ _
+      (layerSweepLoadEntry_replace layout words 4 [])
+  have hRawWord (i : Fin (core + 2 + 4 + capacity + 1 + 1)) :
+      cfg.tapes.workTapes (pad i) = prev.tapes.workTapes i :=
+    congrArg (fun c => c.tapes.workTapes i) hShape
+  have hRawHead (i : Fin (core + 2 + 4 + capacity + 1 + 1)) :
+      cfg.tapes.workTapePos (pad i) = prev.tapes.workTapePos i :=
+    congrArg (fun c => c.tapes.workTapePos i) hShape
+  have hOrigin : base.tapes.workTapePos slot = 0 := by
+    let initial := layerSweepLoadEntry (input := input) (capacity := capacity) layout words'
+    change (embed (layerAppendEmbedding _) initial.tapes _ _).workTapePos slot = _
+    rw [embed_workTapePos_embed]
+    exact (⟨0, 0, 0, [], 0, 0⟩ : LayerSweepRequest).initialCfg_targetHead layout 4
+  have hKeep (i : Fin _) (hi : i ≠ slot) :
+      out.tapes.workTapes (pad i) = cfg.tapes.workTapes (pad i) ∧
+        out.tapes.workTapePos (pad i) = cfg.tapes.workTapePos (pad i) := by
+    have hSrc : pad i ≠ pub 1 := by rw [hSource]; exact pad.injective.ne hi
+    have hTgt : pad i ≠ pub 0 := fun he => hDest ⟨i, he⟩
+    have hLive' : next.isSome = true := hLive
+    change (publishLayerChildStateData pub raw next).workTapes (pad i) = _ ∧
+      (publishLayerChildStateData pub raw next).workTapePos (pad i) = _
+    unfold publishLayerChildStateData
+    rw [ite_eq_left hLive']
+    have hp : pad i ∉ (layerChildPublicationReset pub).clear :=
+      fun he => hSrc (List.mem_singleton.mp he)
+    simp only [resetLayerControllerData, hp, ite_false]
+    rw [show (layerChildPublicationReset pub).copy 0 = pub 0 from rfl,
+      Function.update_of_ne hTgt]
+    change (nativeLayerReplyData status (pub 1) cfg resume replyWidth).workTapes (pad i) = _ ∧
+      (nativeLayerReplyData status (pub 1) cfg resume replyWidth).workTapePos (pad i) = _
+    unfold nativeLayerReplyData
+    split
+    · exact ⟨Function.update_of_ne hSrc _ _, rfl⟩
+    · exact ⟨rfl, rfl⟩
+  have hClear : out.tapes.workTapes (pub 1) = tapeOfList [] ∧
+      out.tapes.workTapePos (pub 1) = 0 := by
+    have hLive' : next.isSome = true := hLive
+    change (publishLayerChildStateData pub raw next).workTapes (pub 1) = _ ∧
+      (publishLayerChildStateData pub raw next).workTapePos (pub 1) = _
+    simp [publishLayerChildStateData, hLive', resetLayerControllerData,
+      layerChildPublicationReset, tapeOfList_nil]
+  have hInput : out.tapes.inputPos = cfg.tapes.inputPos := by
+    change (publishLayerChildStateData pub raw next).inputPos = _
+    unfold publishLayerChildStateData
+    split <;> (change (nativeLayerReplyData status (pub 1) cfg resume replyWidth).inputPos = _)
+    all_goals unfold nativeLayerReplyData; split <;> rfl
+  have hOutput : out.tapes.output = cfg.tapes.output := by
+    change (publishLayerChildStateData pub raw next).output = _
+    unfold publishLayerChildStateData
+    split <;> (change (nativeLayerReplyData status (pub 1) cfg resume replyWidth).output = _)
+    all_goals unfold nativeLayerReplyData; split <;> rfl
+  refine ⟨words', hWord, AuxPDA.Cfg.ext (Cfg.ext ?_ ?_ ?_ ?_ ?_) ?_⟩
+  · exact congrArg (fun c => c.tapes.state) hShape
+  · exact hInput.trans (congrArg (fun c => c.tapes.inputPos) hShape)
+  · funext i
+    change out.tapes.workTapes (pad i) = base.tapes.workTapes i
+    rw [hBase]
+    by_cases hi : i = slot
+    · subst i
+      rw [← hSource, Function.update_self]
+      exact hClear.1
+    · rw [Function.update_of_ne hi]
+      exact (hKeep i hi).1.trans (hRawWord i)
+  · funext i
+    change out.tapes.workTapePos (pad i) = base.tapes.workTapePos i
+    by_cases hi : i = slot
+    · subst i
+      rw [← hSource]
+      exact hClear.2.trans hOrigin.symm
+    · exact (hKeep i hi).2.trans (hRawHead i)
+  · exact hOutput.trans (congrArg (fun c => c.tapes.output) hShape)
+  · have hs := congrArg AuxPDA.Cfg.stack hShape
+    exact hs
+
+private theorem LayerSweepWorkspaceOn.congr {core capacity big : ℕ} {S T : Type}
+    {layout : ReplayVisitLayout core} {pad : Fin (core + 2 + 4 + capacity + 1 + 1) ↪ Fin big}
+    {marker : List Bool} {width : ℕ}
+    {old : AuxPDA.Cfg big Bool Bool S input} {new : AuxPDA.Cfg big Bool Bool T input}
+    (h : LayerSweepWorkspaceOn layout pad marker width old)
+    (ht : viewCfg pad (new.tapes.withState (none : Option Unit)) =
+      viewCfg pad (old.tapes.withState (none : Option Unit)))
+    (hs : new.stack = old.stack) :
+    LayerSweepWorkspaceOn layout pad marker width new := by
+  obtain ⟨words, bounded, hOld⟩ := h
+  exact ⟨words, bounded, (AuxPDA.Cfg.ext ht hs).trans hOld⟩
+
+private theorem LayerSweepWorkspaceOn.of_embedding {core capacity big : ℕ} {S T : Type}
+    (layout : ReplayVisitLayout core) (pad : Fin (core + 2 + 4 + capacity + 1 + 1) ↪ Fin big)
+    (marker : List Bool) (width : ℕ)
+    (small : AuxPDA.Cfg (core + 2 + 4 + capacity + 1 + 1) Bool Bool S input)
+    (large : AuxPDA.Cfg big Bool Bool T input)
+    (cells : Fin big → ℤ → Option Bool) (heads : Fin big → ℤ)
+    (hTapes : large.tapes.withState (none : Option Unit) =
+      (small.embedTapes pad cells heads).tapes.withState none)
+    (hStack : large.stack = small.stack) :
+    (∃ words : Fin 6 → List Bool, (∀ j, (words j).length ≤ width) ∧
+      (⟨small.tapes.withState (none : Option Unit), small.stack⟩ :
+        AuxPDA.Cfg _ Bool Bool Unit input) =
+      appendLayerTallyTape (layerSweepLoadEntry (capacity := capacity) layout words) marker) →
+    LayerSweepWorkspaceOn layout pad marker width large := by
+  rintro ⟨words, bounded, hShape⟩
+  refine ⟨words, bounded, ?_⟩
+  rw [← hShape]
+  refine AuxPDA.Cfg.ext ?_ hStack
+  rw [hTapes]
+  refine Cfg.ext rfl rfl (funext fun j => ?_) (funext fun j => ?_) rfl
+  · exact embed_workTapes_embed pad small.tapes cells heads j
+  · exact embed_workTapePos_embed pad small.tapes cells heads j
+
 /-- The candidate and publication scratch sit outside the nested sweep.
 The source is the sweep's actual resumed reply tape. -/
 private structure LayerChildPublicationPlacement {small m : ℕ}
@@ -19482,7 +19640,7 @@ private def NativeLayerChildWithPublicationSpec {core capacity big k : ℕ} {S Q
     (input : List Bool) (command : LayerChildCommand) (incoming : Fin 6 → List Bool)
     (marker : List Bool)
     (extras : Fin big → ℤ → Option Bool) (heads : Fin big → ℤ)
-    (sweepClock width radius queryClock querySpace replyWidth : ℕ) : Prop :=
+    (sweepClock width radius queryClock querySpace replyWidth workspaceWidth : ℕ) : Prop :=
     let old := appendLayerTallyTape (layerSweepLoadEntry (input := input) layout incoming) marker
     let base := old.embedTapes pad extras heads
     let raw := nativeLayerChildCall pad bank copy sweep
@@ -19511,8 +19669,7 @@ private def NativeLayerChildWithPublicationSpec {core capacity big k : ℕ} {S Q
         final.tapes.withState (none : Option Unit) = publishLayerChildStateData pub after next ∧
           final.stack = mid.stack ∧
           (encOption encNextLayerState next).length ≤ replyWidth ∧
-          (next.isSome = true → final.tapes.workTapes (pub 1) = tapeOfList [] ∧
-            final.tapes.workTapePos (pub 1) = 0) ∧
+          (next.isSome = true → LayerSweepWorkspaceOn layout pad marker workspaceWidth final) ∧
           ∀ i ∉ Set.range pad,
             final.tapes.workTapes i = Function.update (layerChildCallCells bank command extras)
               (pub 0) (tapeOfList (encOption encNextLayerState next)) i ∧
@@ -19528,17 +19685,25 @@ private theorem nativeLayerChildWithPublication_correct {core capacity big k : �
     (tm : MultiTapeTM (k + 1) Bool Q) (replyBank : LayerReplyTapes k big) (status : Fin big)
     (command : LayerChildCommand) (incoming : Fin 6 → List Bool) (marker : List Bool)
     (extras : Fin big → ℤ → Option Bool) (heads : Fin big → ℤ)
-    (sweepClock width radius queryClock querySpace replyWidth : ℕ)
+    (sweepClock width radius queryClock querySpace replyWidth workspaceWidth : ℕ)
     (hChild : NativeLayerChildCallSpec layout pad bank copy sweep input command incoming marker
       extras heads sweepClock width radius)
     (hReplied : NativeLayerChildWithReplySpec layout pad bank copy sweep tm replyBank status
       input command incoming marker extras heads sweepClock width radius
       queryClock querySpace replyWidth)
     (hPlacement : LayerChildPublicationPlacement pad pub (replyBank.registers 3) status
-      (layerChildCallCells bank command extras) heads) :
+      (layerChildCallCells bank command extras) heads)
+    (hSource : pub 1 = pad (layerSweepReplySlot (capacity := capacity) layout))
+    (hWorkspace :
+      let old := appendLayerTallyTape (layerSweepLoadEntry (input := input) layout incoming) marker
+      let raw := nativeLayerChildCall pad bank copy sweep
+      let first := Sequential.start raw (old.embedTapes pad extras heads)
+      ∀ trace out, raw.runBranch first trace = some out → out.Halted →
+        Loop.test (nativeLayerScanGuard status (replyBank.registers 3)) out = true →
+        LayerSweepWorkspaceOn layout pad marker workspaceWidth out) :
     NativeLayerChildWithPublicationSpec layout pad bank copy pub sweep tm replyBank status
       input command incoming marker extras heads sweepClock width radius
-      queryClock querySpace replyWidth := by
+      queryClock querySpace replyWidth workspaceWidth := by
   unfold NativeLayerChildWithPublicationSpec
   intro old base raw first program start fuel replyCost pubCost preSpan
   let reply := nativeLayerReply tm replyBank status
@@ -19637,6 +19802,7 @@ private theorem nativeLayerChildWithPublication_correct {core capacity big k : �
     obtain ⟨_, ⟨_, _, hUnique⟩, _⟩ :=
       publishLayerChildState_fromCfg pub status expected (next mid) replyWidth hWidth hReady
     obtain ⟨_, hf⟩ := hUnique after final hSave hFinal
+    have hStack : final.stack = mid.stack := by rw [hf]; exact hs
     have hPublishedData : final.tapes.withState (none : Option Unit) =
         publishLayerChildStateData pub (snapshot mid) (next mid) := by
       rw [hf]
@@ -19649,21 +19815,27 @@ private theorem nativeLayerChildWithPublication_correct {core capacity big k : �
       exact congrArg (fun c : Cfg big Bool Unit input =>
         publishLayerChildStateData pub ⟨c, []⟩ (next mid)) hData
     refine ⟨mid, Sequential.right final, hMid, hHalt, ?_,
-      Option.map_eq_none_iff.mpr hFinal, hPublishedData, ?_, hWidth, ?_, ?_⟩
+      Option.map_eq_none_iff.mpr hFinal, hPublishedData, hStack, hWidth, ?_, ?_⟩
     · change (prior.seq save).runBranch (Sequential.left save ready)
         (publishEquiv (replyEquiv r)).val = _
       rw [hTrace]
       exact Sequential.runBranch_append prior save hExpected hh hSave
-    · change final.stack = mid.stack
-      rw [hf]
-      exact hs
     · intro hLive
       change (next mid).isSome = true at hLive
-      change (final.tapes.withState (none : Option Unit)).workTapes (pub 1) = tapeOfList [] ∧
-        (final.tapes.withState (none : Option Unit)).workTapePos (pub 1) = 0
+      have hGuard : Loop.test (nativeLayerScanGuard status replyTape) mid = true := by
+        apply (nativeLayerScanGuard_test status replyTape mid).mpr
+        by_contra hFlags
+        simp [next, nativeLayerSweepObserve, applyLayerReply, hFlags] at hLive
+      have hReady := hWorkspace r.val mid hMid hHalt hGuard
+      have hReady' := hReady.publish pub status command.resume replyWidth hSource
+        hPlacement.candidateOutside (by simpa only [hPlacement.source, next] using hLive)
+      rw [hPlacement.source] at hReady'
+      refine hReady'.congr (congrArg (viewCfg pad) ?_) hStack
+      change final.tapes.withState none =
+        (publishLayerChildStateData pub (snapshot mid) (next mid)).withState none
       rw [hPublishedData]
-      simp [publishLayerChildStateData, hLive, resetLayerControllerData,
-        layerChildPublicationReset, tapeOfList_nil]
+      unfold publishLayerChildStateData
+      split <;> rfl
     · intro i hi
       obtain ⟨hRawWord, hRawPos⟩ := hOutside r.val mid hMid hHalt i hi
       have hReplyInside : replyTape ∈ Set.range pad := by
@@ -20120,7 +20292,8 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
                     (pad (lift status)) (encA a) command (Function.update incoming 5 prior)
                     (marker a) extras heads (clock (n a)) childWidth
                     (spaceFactor * ((n a).log2 + 1)) (replyClock (n a))
-                    (replySpace * ((n a).log2 + 1)) (replyFactor * ((n a).log2 + 1)))) ∧
+                    (replySpace * ((n a).log2 + 1)) (replyFactor * ((n a).log2 + 1))
+                    (width a))) ∧
           ∀ (words : Fin (count (n a)) → Fin 6 → List Bool),
           (∀ g slot, slot ≠ 5 → (words g slot).length ≤ 3 * width a) →
           letI : DecidableRel (C a).orChild := fun _ _ => Classical.propDecidable _
@@ -20254,6 +20427,17 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
     nativeLayerScanGuard_test (lift status) (lift reply) out
   have hReadyTrace (trace out) (hp : accepts trace out) :=
     sound trace out ⟨hEntry ▸ hp.1, hp.2.1, (hSelected out).mpr hp.2.2⟩
+  have hWorkspaceExit (trace out) (ho : accepts trace out) :
+      ∃ words : Fin 6 → List Bool, (∀ i, (words i).length ≤ wordFactor * L) ∧
+        (⟨out.tapes.withState (none : Option Unit), out.stack⟩ :
+          AuxPDA.Cfg _ Bool Bool Unit (encA a)) =
+          appendLayerTallyTape (layerSweepLoadEntry layout words) marker := by
+    obtain ⟨before, mid, _, hm, _, _, rfl⟩ := hReadyTrace trace out ho
+    obtain ⟨⟨_, ready⟩, _⟩ := hReady before mid hm
+    obtain ⟨words, hw, shape⟩ := ready.workspace
+    refine ⟨words, hw, ?_⟩
+    change appendLayerTallyTape (layerSweepWorkspaceWithStatus layout mid) marker = _
+    rw [shape]
   have hRadius : markerFactor * L + (4 * marker.length + 6) ≤ radiusFactor * L := by
     have hL : 1 ≤ L := Nat.succ_pos _
     have hM : marker.length ≤ 2 * markerFactor * L := hbound (n a)
@@ -20360,13 +20544,7 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
       apply Nat.mul_le_mul_left
       simp only [Nat.add_mul, Nat.mul_assoc, Nat.one_mul]
       omega
-  · intro trace out ho
-    obtain ⟨before, mid, _, hm, _, _, rfl⟩ := hReadyTrace trace out ho
-    obtain ⟨⟨_, ready⟩, _⟩ := hReady before mid hm
-    obtain ⟨words, hw, shape⟩ := ready.workspace
-    refine ⟨words, hw, ?_⟩
-    change appendLayerTallyTape (layerSweepWorkspaceWithStatus layout mid) marker = _
-    rw [shape]
+  · exact hWorkspaceExit
   · intro hIso hCount' hTotal' weight
     obtain ⟨⟨before, ⟨mid, hm⟩, unique⟩, reads⟩ := hPass hIso hCount' hTotal'
     obtain ⟨after, ⟨_, hr, hh, hf⟩, uniqueAfter⟩ := complete before mid hm
@@ -20433,28 +20611,40 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
       rw [Function.update_idem, ← hRequest, Function.update_eq_self]
     have hNormalized (trace out) (ho : accepts trace out) :
         LayerSweepReplyExit (lift reply) out weight := by
-      have hKeep := hWord trace out ho
-      obtain ⟨before, reached, _, hr, _, _, he⟩ := hReadyTrace trace out ho
-      obtain ⟨⟨_, ready⟩, _⟩ := hReady before reached hr
-      obtain ⟨words, _, shape⟩ := ready.workspace
-      apply LayerSweepReplyExit.of_normalized layout out words marker weight _ hKeep
-      rw [he]
-      change appendLayerTallyTape (layerSweepWorkspaceWithStatus layout reached) marker = _
-      rw [shape]
+      obtain ⟨words, _, hShape⟩ := hWorkspaceExit trace out ho
+      exact LayerSweepReplyExit.of_normalized layout out words marker weight hShape
+        (hWord trace out ho)
+    have hSource : pub 1 = pad (layerSweepReplySlot (capacity := capacity) layout) :=
+      hPublication.source.trans hPlace.reply
     refine nativeLayerChildWithPublication_correct layout pad bank copy pub call replyTM r
       (pad (lift status)) command (Function.update incoming 5 prior) marker extras heads
       (clock (n a)) childWidth (spaceFactor * L) (replyClock (n a))
-      (replySpace * L) (replyFactor * L) hChild ?_ hPublication
-    refine nativeLayerChildWithReply_of_sweep_exit layout pad bank copy call replyTM r
-      (lift status) (lift reply) command (Function.update incoming 5 prior) marker
-      extras heads (clock (n a)) childWidth (spaceFactor * L) (replyClock (n a))
-      (replySpace * L) (replyFactor * L) weight hChild hPlace (readReply p a hInput)
-      hMaxInput hMaxOutput ?_
-    dsimp only [command]
-    intro trace out hr hh hs
-    rw [hReplaced] at hr
-    exact hNormalized trace out ⟨hr, hh, (nativeLayerScanGuard_test (lift status) (lift reply)
-      out).mp hs⟩
+      (replySpace * L) (replyFactor * L) (wordFactor * L) hChild ?_ hPublication hSource ?_
+    · refine nativeLayerChildWithReply_of_sweep_exit layout pad bank copy call replyTM r
+        (lift status) (lift reply) command (Function.update incoming 5 prior) marker
+        extras heads (clock (n a)) childWidth (spaceFactor * L) (replyClock (n a))
+        (replySpace * L) (replyFactor * L) weight hChild hPlace (readReply p a hInput)
+        hMaxInput hMaxOutput ?_
+      dsimp only [command]
+      intro trace out hr hh hs
+      rw [hReplaced] at hr
+      exact hNormalized trace out ⟨hr, hh, (nativeLayerScanGuard_test (lift status) (lift reply)
+        out).mp hs⟩
+    · dsimp only
+      intro trace out hr hh hg
+      obtain ⟨_, hTrace⟩ := hChild.2.2.2
+      obtain ⟨tail, reached, _, hRun, hHalt, rfl⟩ := (hTrace trace out hh).mp hr
+      have hFlags := (nativeLayerScanGuard_test (pad (lift status)) (r.registers 3) _).mp hg
+      rw [hPlace.reply] at hFlags
+      let tapes := embed pad reached.tapes (layerChildCallCells bank command extras) heads
+      change tapes.workTapeSymbols (pad (lift status)) = some true ∧
+        tapes.workTapeSymbols (pad (lift reply)) = some true at hFlags
+      rw [embed_workTapeSymbols_embed, embed_workTapeSymbols_embed] at hFlags
+      dsimp only [command] at hRun
+      rw [hReplaced] at hRun
+      exact LayerSweepWorkspaceOn.of_embedding layout pad marker (wordFactor * L) reached _
+        (layerChildCallCells bank command extras) heads rfl rfl
+        (hWorkspaceExit tail reached ⟨hRun, hHalt, hFlags⟩)
 
 private def trueLeafKind {G : Type} : GateKind G → Bool
   | .leaf value => value
@@ -21458,9 +21648,8 @@ private theorem layerChildPhase_fromPublication {core capacity big k : ℕ} {S Q
     (tm : MultiTapeTM (k + 1) Bool Q) (replyBank : LayerReplyTapes k big) (status : Fin big)
     (command : LayerChildCommand) (incoming : Fin 6 → List Bool) (marker : List Bool)
     (outerTapes : Fin big → ℤ → Option Bool) (outerHeads : Fin big → ℤ)
-    (sweepClock width radius queryClock querySpace replyWidth : ℕ)
+    (sweepClock width radius queryClock querySpace replyWidth workspaceWidth : ℕ)
     (hOutside : ∀ j, e j ∉ Set.range pad) (hPub : pub 0 = e 4)
-    (hSourceInside : pub 1 ∈ Set.range pad)
     (hExtra : ∀ j : Fin 8, 4 ≤ j.val →
       outerTapes (e j) = tapeOfList [] ∧ outerHeads (e j) = 0)
     (hPacket : (layerChildControllerPacketWord command).length ≤ width) :
@@ -21473,7 +21662,7 @@ private theorem layerChildPhase_fromPublication {core capacity big k : ℕ} {S Q
     let bank := layerControllerChildPacketTapes e
     NativeLayerChildWithPublicationSpec layout pad bank copy pub sweep tm replyBank status
       input command incoming marker extras heads sweepClock width radius
-      queryClock querySpace replyWidth →
+      queryClock querySpace replyWidth workspaceWidth →
     let base := nested.embedTapes pad extras heads
     let raw := nativeLayerChildCall pad bank copy sweep
     let first := Sequential.start raw base
@@ -21509,8 +21698,7 @@ private theorem layerChildPhase_fromPublication {core capacity big k : ℕ} {S Q
         last.stack = mid.stack ∧
         last.tapes.workTapes (e 2) = tapeOfList (encOption encNextLayerState next) ∧
         last.tapes.workTapePos (e 2) = 0 ∧
-        (next.isSome = true → last.tapes.workTapes (pub 1) = tapeOfList [] ∧
-          last.tapes.workTapePos (pub 1) = 0) := by
+        (next.isSome = true → LayerSweepWorkspaceOn layout pad marker workspaceWidth last) := by
   intro nested outer route entry extras heads bank hPublished base raw first child value
     reset phase start fuel replyCost pubCost childClock resetClock span
   have hRouted := layerChildController_entryTapes e command outer (fun j hj => by
@@ -21576,7 +21764,7 @@ private theorem layerChildPhase_fromPublication {core capacity big k : ℕ} {S Q
   obtain ⟨out, last, ho, _, hl, hLast, hData, hStack⟩ := hResetEquiv (childEquiv trace)
   have hSame : out = pubExit := Option.some.inj (ho.symm.trans hPubRun)
   subst out
-  obtain ⟨hPubData, hPubStack, _, hCleared, hExit⟩ := hPubReport
+  obtain ⟨hPubData, hPubStack, _, hWorkspace, hExit⟩ := hPubReport
   obtain ⟨hRead, hOrigin, _⟩ := hRealize mid pubExit hExit
   change last.tapes.withState (none : Option Unit) = resetLayerControllerData reset
     (pubExit.tapes.withState none) (encOption encNextLayerState (readNext pubExit)) at hData
@@ -21590,22 +21778,22 @@ private theorem layerChildPhase_fromPublication {core capacity big k : ℕ} {S Q
   · have hp := congrArg (fun c : Cfg big Bool Unit input => c.workTapePos (e 2)) hData
     exact hp.trans hState.2
   · intro hLive
-    obtain ⟨hw, hp⟩ := hCleared hLive
-    have hNe (j : Fin 8) : pub 1 ≠ e j := fun he => hOutside j (he ▸ hSourceInside)
-    have hn : pub 1 ∉ reset.clear := by
+    refine (hWorkspace hLive).congr ((congrArg (viewCfg pad) hData).trans ?_) hStack
+    have hKeep (i : Fin _) : pad i ∉ reset.clear := by
       intro hi
-      change pub 1 ∈ [0, 1, 4, 6, 7].map e at hi
+      change pad i ∈ [0, 1, 4, 6, 7].map e at hi
       obtain ⟨j, _, hj⟩ := List.mem_map.mp hi
-      exact hNe j hj.symm
-    have hw' := congrArg (fun c : Cfg big Bool Unit input => c.workTapes (pub 1)) hData
-    have hp' := congrArg (fun c : Cfg big Bool Unit input => c.workTapePos (pub 1)) hData
-    refine ⟨hw'.trans ?_, hp'.trans ?_⟩
-    · change (if pub 1 ∈ reset.clear then fun _ => none else
+      exact hOutside j ⟨i, hj.symm⟩
+    refine Cfg.ext rfl rfl (funext fun i => ?_) (funext fun i => ?_) rfl
+    · have hDest : pad i ≠ e 2 := fun he => hOutside 2 ⟨i, he⟩
+      change (if pad i ∈ reset.clear then fun _ => none else
         Function.update pubExit.tapes.workTapes (e 2)
-          (tapeOfList (encOption encNextLayerState (reported mid))) (pub 1)) = _
-      rw [ite_eq_right hn, Function.update_of_ne (hNe 2), hw]
-    · change (if pub 1 ∈ reset.clear then 0 else pubExit.tapes.workTapePos (pub 1)) = _
-      rw [ite_eq_right hn, hp]
+          (tapeOfList (encOption encNextLayerState (reported mid))) (pad i)) =
+          pubExit.tapes.workTapes (pad i)
+      rw [ite_eq_right (hKeep i), Function.update_of_ne hDest]
+    · change (if pad i ∈ reset.clear then 0 else pubExit.tapes.workTapePos (pad i)) =
+        pubExit.tapes.workTapePos (pad i)
+      rw [ite_eq_right (hKeep i)]
 
 /-- Write and dispatch a live command, then restore the controller tapes for another guard
 check. The child handler includes the native update from the sweep reply. -/
