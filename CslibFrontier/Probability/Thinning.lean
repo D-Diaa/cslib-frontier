@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Foundations.BooleanAnalysis.BernoulliPMF
 public import CslibFrontier.Probability.PMF
 public import CslibFrontier.Probability.PMF.MonotoneCoupling
+public import CslibFrontier.Probability.Spread.Basic
 import CslibFrontier.Probability.PMF.Expect
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Positivity
@@ -44,7 +45,6 @@ may be negative when `p < t`; no positivity or probabilistic interpretation of i
 
 ## Main definitions
 
-* `IsSpread`: upper bounds on the mass of containing each fixed set.
 * `retain`: restriction of a deterministic parent to a Boolean retention mask.
 * `thin`, `bernoulliSet`: the actual independent thinning and product Bernoulli laws.
 * `coordinateKernel`, `kernel`, `lift`: the signed kernel and its action on real scores.
@@ -357,11 +357,6 @@ theorem bernoulliAverage_indicator_retain_le_sum {t p : ℝ} (ht : 0 ≤ t) (ht'
   exact bernoulliAverage_indicator_retain_le ht ht' hp hU j
 
 
-/-- A nonnegative finite mass function is `q`-spread when containment of each fixed set `s`
-has mass at most `q ^ s.card`. For a probability mass function this is Definition 1.1. -/
-@[expose] def IsSpread (q : ℝ) (μ : Finset ι → ℝ) : Prop :=
-  ∀ s, (∑ j : Finset ι, if s ⊆ j then μ j else 0) ≤ q ^ s.card
-
 /-- **Domination after thinning**, the upper-event formulation of Theorem 1.2 of
 [FangWang2026]. The parent weights may even form a subprobability law: the spread hypothesis
 on the empty set already bounds their total mass by one. The retention mask is independent
@@ -369,7 +364,7 @@ of the parent, as expressed by the iterated finite expectation. -/
 theorem thinning_le_bernoulli {t p q : ℝ} (ht : 0 ≤ t) (ht' : t < 1)
     (hp : 0 < p) (hp' : p < 1) (hq : 0 ≤ q)
     (hcond : t * q * (1 - p) ≤ p * (1 - t))
-    (μ : Finset ι → ℝ) (hμ : ∀ j, 0 ≤ μ j) (hspread : IsSpread q μ)
+    (μ : Finset ι → ℝ) (hμ : ∀ j, 0 ≤ μ j) (hspread : Spread.IsSpread q μ)
     {U : Set (Finset ι)} (hU : IsUpperSet U) :
     (∑ j : Finset ι, μ j * BitString.bernoulliAverage t
       (fun x => U.indicator (1 : Finset ι → ℝ) (retain j x))) ≤
@@ -429,7 +424,7 @@ is made. Only the retention mask is sampled independently. -/
 theorem pmf_thinning_le_bernoulli {t p q : ℝ} (ht : 0 ≤ t) (ht' : t < 1)
     (hp : 0 < p) (hp' : p < 1) (hq : 0 ≤ q)
     (hcond : t * q * (1 - p) ≤ p * (1 - t))
-    (μ : PMF (Finset ι)) (hspread : IsSpread q (fun j => (μ j).toReal))
+    (μ : PMF (Finset ι)) (hspread : Spread.IsSpreadLaw q μ)
     {U : Set (Finset ι)} (hU : IsUpperSet U) :
     (∑ j : Finset ι, (μ j).toReal * BitString.bernoulliAverage t
       (fun x => U.indicator (1 : Finset ι → ℝ) (retain j x))) ≤
@@ -440,7 +435,7 @@ theorem pmf_thinning_le_bernoulli {t p q : ℝ} (ht : 0 ≤ t) (ht' : t < 1)
 
 /-- The explicit domination density `t q / (1 - t + t q)` of Theorem 1.2. -/
 theorem thinning_le_bernoulli_explicit_density {t q : ℝ} (ht : 0 < t) (ht' : t < 1)
-    (hq : 0 < q) (μ : Finset ι → ℝ) (hμ : ∀ j, 0 ≤ μ j) (hspread : IsSpread q μ)
+    (hq : 0 < q) (μ : Finset ι → ℝ) (hμ : ∀ j, 0 ≤ μ j) (hspread : Spread.IsSpread q μ)
     {U : Set (Finset ι)} (hU : IsUpperSet U) :
     (∑ j : Finset ι, μ j * BitString.bernoulliAverage t
       (fun x => U.indicator (1 : Finset ι → ℝ) (retain j x))) ≤
@@ -456,7 +451,7 @@ theorem thinning_le_bernoulli_explicit_density {t q : ℝ} (ht : 0 < t) (ht' : t
 The condition `α² ≤ 1 - α` is the algebraic form of the paper's golden-ratio threshold. -/
 theorem thinning_le_bernoulli_of_alpha {α p : ℝ} (hα : 0 ≤ α) (hα' : α < 1)
     (hαsq : α ^ 2 ≤ 1 - α) (hp : 0 < p) (hp' : p < 1)
-    (μ : Finset ι → ℝ) (hμ : ∀ j, 0 ≤ μ j) (hspread : IsSpread (α * p) μ)
+    (μ : Finset ι → ℝ) (hμ : ∀ j, 0 ≤ μ j) (hspread : Spread.IsSpread (α * p) μ)
     {U : Set (Finset ι)} (hU : IsUpperSet U) :
     (∑ j : Finset ι, μ j * BitString.bernoulliAverage α
       (fun x => U.indicator (1 : Finset ι → ℝ) (retain j x))) ≤
@@ -508,7 +503,7 @@ or independence of the two coupled output sets is claimed. -/
 theorem exists_thinning_coupling {t p q : ℝ} (ht : 0 ≤ t) (ht' : t < 1)
     (hp : 0 < p) (hp' : p < 1) (hq : 0 ≤ q)
     (hcond : t * q * (1 - p) ≤ p * (1 - t))
-    (μ : PMF (Finset ι)) (hspread : IsSpread q (fun j => (μ j).toReal)) :
+    (μ : PMF (Finset ι)) (hspread : Spread.IsSpreadLaw q μ) :
     ∃ γ : PMF (Finset ι × Finset ι),
       γ.map Prod.fst = thin μ t ht ht'.le ∧
       γ.map Prod.snd = bernoulliSet p hp.le hp'.le ∧
@@ -521,7 +516,7 @@ theorem exists_thinning_coupling {t p q : ℝ} (ht : 0 ≤ t) (ht' : t < 1)
 /-- **Theorem 1.2, equation (1.4)** of [FangWang2026], PDF page 2: an actual containing
 coupling at the exact density `t q / (1 - t + t q)`, uniformly in finite dimension. -/
 theorem exists_thinning_coupling_explicit_density {t q : ℝ} (ht : 0 < t) (ht' : t < 1)
-    (hq : 0 < q) (μ : PMF (Finset ι)) (hspread : IsSpread q (fun j => (μ j).toReal)) :
+    (hq : 0 < q) (μ : PMF (Finset ι)) (hspread : Spread.IsSpreadLaw q μ) :
     ∃ (hp : 0 ≤ t * q / (1 - t + t * q)) (hp' : t * q / (1 - t + t * q) ≤ 1)
       (γ : PMF (Finset ι × Finset ι)),
       γ.map Prod.fst = thin μ t ht.le ht'.le ∧
@@ -540,7 +535,7 @@ theorem exists_thinning_coupling_explicit_density {t q : ℝ} (ht : 0 < t) (ht' 
 allow `α = 0` and the empty ground type. -/
 theorem exists_thinning_coupling_of_alpha {α p : ℝ} (hα : 0 ≤ α) (hα' : α < 1)
     (hαsq : α ^ 2 ≤ 1 - α) (hp : 0 < p) (hp' : p < 1)
-    (μ : PMF (Finset ι)) (hspread : IsSpread (α * p) (fun j => (μ j).toReal)) :
+    (μ : PMF (Finset ι)) (hspread : Spread.IsSpreadLaw (α * p) μ) :
     ∃ γ : PMF (Finset ι × Finset ι),
       γ.map Prod.fst = thin μ α hα hα'.le ∧
       γ.map Prod.snd = bernoulliSet p hp.le hp'.le ∧

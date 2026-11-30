@@ -44,7 +44,7 @@ private theorem singletonLaw_nonneg (j : Finset Bool) : 0 ≤ singletonLaw j := 
 private theorem singletonLaw_sum : (∑ j : Finset Bool, singletonLaw j) = 1 := by
   norm_num [singletonLaw, sum_add_distrib]
 
-private theorem singletonLaw_spread : IsSpread (1 / 2) singletonLaw := by
+private theorem singletonLaw_spread : Spread.IsSpread (1 / 2) singletonLaw := by
   intro s
   have he (k : Finset Bool) :
       (if s ⊆ k then singletonLaw k else 0) =
@@ -92,7 +92,7 @@ example (x : Bool) :
 /-- The conjecture corollary applies at the universal constant `α = 1/2`, for every ground set
 and every increasing event. -/
 example {ι : Type*} [Fintype ι] [DecidableEq ι] {p : ℝ} (hp : 0 < p) (hp' : p < 1)
-    (μ : Finset ι → ℝ) (hμ : ∀ j, 0 ≤ μ j) (hs : IsSpread (p / 2) μ)
+    (μ : Finset ι → ℝ) (hμ : ∀ j, 0 ≤ μ j) (hs : Spread.IsSpread (p / 2) μ)
     {U : Set (Finset ι)} (hU : IsUpperSet U) :
     (∑ j : Finset ι, μ j * BitString.bernoulliAverage (1 / 2)
       (fun x => U.indicator (1 : Finset ι → ℝ) (retain j x))) ≤
@@ -116,6 +116,9 @@ private noncomputable def singletonPMF : PMF (Finset Bool) :=
 private theorem singletonPMF_mass (j : Finset Bool) : (singletonPMF j).toReal = singletonLaw j :=
   ENNReal.toReal_ofReal (singletonLaw_nonneg j)
 
+private theorem singletonPMF_spread : Spread.IsSpreadLaw (1 / 2) singletonPMF := by
+  simpa only [Spread.IsSpreadLaw, singletonPMF_mass] using singletonLaw_spread
+
 /-- At the exact boundary, the joint law has the actual thinning/product marginals and puts
 zero mass on a retained singleton paired with the empty target. -/
 example : ∃ γ : PMF (Finset Bool × Finset Bool),
@@ -125,8 +128,7 @@ example : ∃ γ : PMF (Finset Bool × Finset Bool),
   obtain ⟨γ, hl, hr, hs⟩ := exists_thinning_coupling
     (t := 1 / 2) (p := 1 / 3) (q := 1 / 2)
     (by norm_num) (by norm_num) (by norm_num) (by norm_num)
-    (by norm_num) (by norm_num) singletonPMF (by
-      simpa only [singletonPMF_mass] using singletonLaw_spread)
+    (by norm_num) (by norm_num) singletonPMF singletonPMF_spread
   refine ⟨γ, hl, hr, ?_⟩
   by_contra hn
   have hh := hs ({false}, ∅) hn
@@ -139,7 +141,7 @@ example : ∃ γ : PMF (Finset Bool × Finset Bool),
     ∀ z ∈ γ.support, z.1 ⊆ z.2 := by
   obtain ⟨hp, hp', γ, hl, hr, hs⟩ := exists_thinning_coupling_explicit_density
     (t := 1 / 2) (q := 1 / 2) (by norm_num) (by norm_num) (by norm_num)
-    singletonPMF (by simpa only [singletonPMF_mass] using singletonLaw_spread)
+    singletonPMF singletonPMF_spread
   refine ⟨γ, hl, ?_, hs⟩
   convert hr using 1
   norm_num
@@ -152,10 +154,8 @@ example : ∃ γ : PMF (Finset Bool × Finset Bool),
     ∀ z ∈ γ.support, z.1 ⊆ z.2 := by
   apply exists_thinning_coupling_of_alpha (by norm_num) (by norm_num)
     (by norm_num) (by norm_num) (by norm_num)
-  convert singletonLaw_spread using 1
-  · norm_num
-  · funext j
-    exact singletonPMF_mass j
+  convert singletonPMF_spread using 1
+  norm_num
 
 /-- Empty ground sets and zero retention are included in the actual coupling theorem. -/
 example : ∃ γ : PMF (Finset (Fin 0) × Finset (Fin 0)),
@@ -164,9 +164,6 @@ example : ∃ γ : PMF (Finset (Fin 0) × Finset (Fin 0)),
     ∀ z ∈ γ.support, z.1 ⊆ z.2 := by
   apply exists_thinning_coupling (q := 0) (by norm_num) (by norm_num)
     (by norm_num) (by norm_num) (by norm_num) (by norm_num)
-  intro s
-  have hs : s = ∅ := Subsingleton.elim _ _
-  subst s
-  simp only [empty_subset, ite_true, card_empty, pow_zero, PMF.sum_toReal, le_refl]
+  exact Spread.isSpreadLaw_pure_empty (by norm_num)
 
 end Cslib.Probability.Thinning
