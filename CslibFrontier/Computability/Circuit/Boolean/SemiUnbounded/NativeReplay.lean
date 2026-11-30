@@ -22,6 +22,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Sum
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.Reverse
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Foundations.Data.Nat.BinarySize
@@ -426,6 +427,18 @@ private theorem mapGateKind_inSpace {ρ G H : Type} {encR : ρ ↪ List Bool}
   | or => rfl
   | and inputs => cases inputs <;> rfl
 
+open MultiTapeTM MultiTapeTM.ComputableInSpace in
+private theorem reversedGateWord_budget {α : Type} {enc : α ↪ List Bool}
+    {count value budget : α → ℕ}
+    (hcount : ComputableInSpace count enc encNat budget)
+    (hvalue : ComputableInSpace value enc encNat budget) :
+    ComputableInSpace (fun x => Cslib.BitString.lowBits (count x).size (value x))
+      enc encBits budget := by
+  have hwidth : (fun x => (count x).size) ≼ budget := by
+    simpa only [length_encNat_eq_size] using hcount.length_le
+  exact budget_comp_linear listToBits (budget_lowBits (budget_comp_linear natSize hcount)
+    hvalue hwidth)
+
 open AuxPDA AuxPDACompiler MultiTapeTM MultiTapeTM.ComputableInSpace in
 /-- Inspect a compiled gate and prepare the ordered reversed frames for its AND children.
 The tag of the gate kind is retained for native dispatch. -/
@@ -446,12 +459,7 @@ theorem compileAuxPDA_replayKind_inSpace {α : Type} {enc : α ↪ List Bool}
   have hcount : ComputableInSpace count enc encNat budget :=
     compiledGateCount_inSpace mStack mState k hn hs hRadius ht
   have hkind := compileAuxPDA_kind_inSpace M eStack eState hn hs hRadius ht hg
-  have hwidth (p : ℕ × ℕ) : p.1.size ≤ (encPair encNat encNat p).length := by
-    rw [← length_encNat_eq_size, length_encPair]
-    omega
-  have hbits := budget_comp_linear listToBits
-    (budget_lowBits (budget_comp_linear natSize (fst encNat encNat))
-      (snd encNat encNat) (.of_le hwidth))
+  have hbits := reversedGateWord_budget (fst encNat encNat) (snd encNat encNat)
   refine (budget_comp_linear (mapGateKind_inSpace hbits) (budget_prod hcount hkind)).of_enc_eq
     fun x => congrArg (encGateKind encBits) ?_
   have hframe (g : Fin (count x)) : (finWord g).reverse =
@@ -3281,6 +3289,12 @@ private def replayQueryBudget {R A : Type} (encR : R ↪ List Bool) (encA : A �
     (p : R × A) : ℕ :=
   (encR p.1).length + ((encA p.2).length.log2 + 1)
 
+open MultiTapeTM.ComputableInSpace in
+private theorem replayQueryBudget_covers {R A : Type}
+    (encR : R ↪ List Bool) (encA : A ↪ List Bool) :
+    CoversContext encR encA (replayQueryBudget encR encA) :=
+  .of_le fun p => Nat.add_le_add_left (Nat.le_succ _) (encR p.1).length
+
 open MultiTapeTM MultiTapeTM.ComputableInSpace in
 private theorem exists_replayBufferedQuery_of_inSpace {Register Input Answer : Type}
     {encR : Register ↪ List Bool} {encI : Input ↪ List Bool} {encA : Answer ↪ List Bool}
@@ -3304,6 +3318,22 @@ private theorem exists_replayBufferedQuery_of_inSpace {Register Input Answer : T
   exact ⟨2 * t, ht, hc, hs, trace, hr⟩
 
 open MultiTapeTM MultiTapeTM.ComputableInSpace in
+private theorem exists_replayRegisterQuery {R O A : Type}
+    {encR : R ↪ List Bool} {encO : O ↪ List Bool} {f : R → O}
+    (encA : A ↪ List Bool) (factor : ℕ)
+    (h : ComputableInSpace f encR encO (fun r => (encR r).length)) :
+    ∃ (d : ℕ) (Q : Type) (_ : Finite Q) (tm : MultiTapeTM (d + 1) Bool Q) (B D W : ℕ),
+      ∀ (r : R) a, (encR r).length ≤ factor * ((encA a).length.log2 + 1) →
+        ReplayBufferedQuery tm (encA a) (encR r) (encO (f r))
+          (B * ((encA a).length + 1) ^ D) (W * ((encA a).length.log2 + 1)) := by
+  let live (p : R × A) := (encR p.1).length ≤ factor * ((encA p.2).length.log2 + 1)
+  have hctx := replayQueryBudget_covers encR encA
+  have hf := budget_comp_linear h (budget_registers hctx)
+  obtain ⟨k, Q, hQ, tm, B, D, W, hrun⟩ :=
+    exists_replayBufferedQuery_of_inSpace live factor hf hctx (fun _ hp => hp)
+  exact ⟨k, Q, hQ, tm, B, D, W, fun r a hl => @hrun (r, a) hl⟩
+
+open MultiTapeTM MultiTapeTM.ComputableInSpace in
 /-- A query can use the compiler parameters computed on the original input. Its budget
 adds the stored request length to the logarithmic budget of the input computations. -/
 private theorem replayQuery_parameters {R A : Type}
@@ -3319,8 +3349,7 @@ private theorem replayQuery_parameters {R A : Type}
   intro budget
   have hlog : (fun p : R × A => ((encA p.2).length.log2 + 1)) ≼ budget :=
     .of_le fun _ => Nat.le_add_left _ _
-  have hcontext : CoversContext encR encA budget := .of_le fun p =>
-    Nat.add_le_add_left (Nat.le_succ _) (encR p.1).length
+  have hcontext : CoversContext encR encA budget := replayQueryBudget_covers encR encA
   obtain ⟨r, hr⟩ := hradius
   exact ⟨hcontext, budget_ofInput hs hcontext hlog, .trans ⟨r, fun p => hr p.2⟩ hlog,
     budget_ofInput ht hcontext hlog⟩
@@ -3480,6 +3509,19 @@ private enc_structure encLayerTallyRequest : LayerTallyRequest where
   isTarget : encBool
 
 open MultiTapeTM MultiTapeTM.ComputableInSpace in
+private theorem layerTallyRecord_inSpace :
+    ComputableInSpace (fun r : LayerTallyRequest => r.tally.record r.weight r.isTarget)
+      encLayerTallyRequest encNativeLayerTally (fun r => (encLayerTallyRequest r).length) := by
+  have hr := budget_id (enc := encLayerTallyRequest) (.refl _)
+  have ht := encLayerTallyRequest_tally_budget hr
+  have hw := encLayerTallyRequest_weight_budget hr
+  have hg := encLayerTallyRequest_isTarget_budget hr
+  exact encNativeLayerTally_mk_budget
+    (budget_natSucc (encNativeLayerTally_count_budget ht))
+    (budget_natAdd (encNativeLayerTally_total_budget ht) hw)
+    (budget_ite hg (budget_optionSome hw) (encNativeLayerTally_targetWeight_budget ht))
+
+open MultiTapeTM in
 /-- A single deterministic buffered query records the validated weight within the register
 budget. The query leaves its caller's stack and the other work tapes untouched. -/
 private theorem exists_layerTallyQuery {A : Type} (encA : A ↪ List Bool) (factor : ℕ) :
@@ -3488,48 +3530,70 @@ private theorem exists_layerTallyQuery {A : Type} (encA : A ↪ List Bool) (fact
         (encLayerTallyRequest request).length ≤ factor * ((encA a).length.log2 + 1) →
         ReplayBufferedQuery tm (encA a) (encLayerTallyRequest request)
           (encNativeLayerTally (request.tally.record request.weight request.isTarget))
-          (B * ((encA a).length + 1) ^ D) (W * ((encA a).length.log2 + 1)) := by
-  let budget := replayQueryBudget encLayerTallyRequest encA
-  have hctx : CoversContext encLayerTallyRequest encA budget := .of_le fun p =>
-    Nat.add_le_add_left (Nat.le_succ _) (encLayerTallyRequest p.1).length
-  have hr := budget_registers hctx
-  have ht := encLayerTallyRequest_tally_budget hr
-  have hw := encLayerTallyRequest_weight_budget hr
-  have hg := encLayerTallyRequest_isTarget_budget hr
-  have hupdate := encNativeLayerTally_mk_budget
-    (budget_natSucc (encNativeLayerTally_count_budget ht))
-    (budget_natAdd (encNativeLayerTally_total_budget ht) hw)
-    (budget_ite hg (budget_optionSome hw) (encNativeLayerTally_targetWeight_budget ht))
-  have hrecord : ComputableInSpace
-      (fun p : LayerTallyRequest × A => p.1.tally.record p.1.weight p.1.isTarget)
-      (encPair encLayerTallyRequest encA) encNativeLayerTally budget := hupdate
-  let live (p : LayerTallyRequest × A) :=
-    (encLayerTallyRequest p.1).length ≤ factor * ((encA p.2).length.log2 + 1)
-  obtain ⟨k, Q, hQ, tm, B, D, W, h⟩ :=
-    exists_replayBufferedQuery_of_inSpace live factor hrecord hctx (fun _ hp => hp)
-  exact ⟨k, Q, hQ, tm, B, D, W, fun request a hl => @h (request, a) hl⟩
+          (B * ((encA a).length + 1) ^ D) (W * ((encA a).length.log2 + 1)) :=
+  exists_replayRegisterQuery encA factor layerTallyRecord_inSpace
 
+
+private structure LayerTallyComparison where
+  /-- The accumulated tally including the distinguished result. -/
+  actual : LayerScanTally
+  /-- The required number of selected gates. -/
+  expectedCount : ℕ
+  /-- The required sum of certificate weights. -/
+  expectedTotal : ℕ
+
+open MultiTapeTM in
+/-- The framed actual tally and expected count followed by the binary expected total. -/
+private enc_structure encLayerTallyComparison : LayerTallyComparison where
+  actual : encNativeLayerTally, expectedCount : encNat, expectedTotal : encNat
+
+private def LayerTallyComparison.passes (r : LayerTallyComparison) : Bool :=
+  decide (r.actual.count = r.expectedCount) && decide (r.actual.total = r.expectedTotal)
+
+open MultiTapeTM MultiTapeTM.ComputableInSpace in
+private theorem layerTallyComparison_inSpace :
+    ComputableInSpace LayerTallyComparison.passes encLayerTallyComparison encBool
+      (fun r => (encLayerTallyComparison r).length) := by
+  have hr := budget_id (enc := encLayerTallyComparison) (.refl _)
+  have ha := encLayerTallyComparison_actual_budget hr
+  exact budget_boolAnd
+    (budget_natEq (encNativeLayerTally_count_budget ha)
+      (encLayerTallyComparison_expectedCount_budget hr))
+    (budget_natEq (encNativeLayerTally_total_budget ha)
+      (encLayerTallyComparison_expectedTotal_budget hr))
+
+open MultiTapeTM in
+/-- The native closing check tests only the count and sum. Its reply leaves the actual tally,
+including the distinguished weight, available to the caller. -/
+private theorem exists_layerTallyComparisonQuery {A : Type} (encA : A ↪ List Bool) (factor : ℕ) :
+    ∃ (d : ℕ) (Q : Type) (_ : Finite Q) (tm : MultiTapeTM (d + 1) Bool Q) (B D W : ℕ),
+      ∀ (r : LayerTallyComparison) a,
+        (encLayerTallyComparison r).length ≤ factor * ((encA a).length.log2 + 1) →
+        ReplayBufferedQuery tm (encA a) (encLayerTallyComparison r) (encBool r.passes)
+          (B * ((encA a).length + 1) ^ D) (W * ((encA a).length.log2 + 1)) :=
+  exists_replayRegisterQuery encA factor layerTallyComparison_inSpace
 
 private structure LayerGateRequest where
-  /-- The fixed-width gate identifier. -/
-  gateWord : List Bool
+  /-- The current position in the indexed circuit. -/
+  cursor : ℕ
   /-- The layer selected by the caller. -/
   layer : ℕ
 
 open MultiTapeTM in
-/-- The framed gate word followed by the binary layer number. -/
+/-- The framed binary cursor followed by the binary layer number. -/
 private enc_structure encLayerGateRequest : LayerGateRequest where
-  gateWord : encBits, layer : encNat
+  cursor : encNat, layer : encNat
 
-private def LayerGateRequest.matches (C : LayeredSemiUnboundedCircuit (Fin N))
-    (req : LayerGateRequest) : Bool :=
-  match decodeFinWord (N := N) req.gateWord with
-  | none => false
-  | some g => decide (C.layer g = req.layer)
+private def LayerGateRequest.prepare (C : LayeredSemiUnboundedCircuit (Fin N))
+    (req : LayerGateRequest) : Option (List Bool) :=
+  if h : req.cursor < N then
+    let g : Fin N := ⟨req.cursor, h⟩
+    if C.layer g = req.layer then some (finWord g).reverse else none
+  else none
 
 open AuxPDA AuxPDACompiler MultiTapeTM MultiTapeTM.ComputableInSpace in
-/-- The eligibility bit for the native selector is computed from the gate word and layer
-number using the indexed compiler's layer query. A malformed gate word disables replay. -/
+/-- Decode a numeric cursor against the compiled gate count. The reply is blank outside the
+requested layer, or contains the replay selector's true flag followed by the reversed root. -/
 private theorem exists_layerGateQuery {A : Type} (encA : A ↪ List Bool)
     {k mStack mState : ℕ} {StackSym State : Type}
     (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
@@ -3540,7 +3604,7 @@ private theorem exists_layerGateQuery {A : Type} (encA : A ↪ List Bool)
       ∀ (req : LayerGateRequest) a,
         (encLayerGateRequest req).length ≤ factor * ((encA a).length.log2 + 1) →
         ReplayBufferedQuery tm (encA a) (encLayerGateRequest req)
-          (encBool (req.matches (compileAuxPDA M eStack eState (encA a) (s a) (t a))))
+          (encOption encBits (req.prepare (compileAuxPDA M eStack eState (encA a) (s a) (t a))))
           (B * ((encA a).length + 1) ^ D) (W * ((encA a).length.log2 + 1)) := by
   intro s t
   obtain ⟨hs, ht⟩ := compileAuxPDA_window_clock_inSpace encA spaceFactor timeFactor timeDegree
@@ -3550,27 +3614,32 @@ private theorem exists_layerGateQuery {A : Type} (encA : A ↪ List Bool)
     replayQuery_parameters encLayerGateRequest encA s t hs ht hRadius
   let count (p : LayerGateRequest × A) :=
     compiledGateCount mStack mState k (encA p.2).length (s p.2) (t p.2)
-  let decoded (p : LayerGateRequest × A) := decodeFinWord (N := count p) p.1.gateWord
   let gate (p : LayerGateRequest × A) : Fin (count p) :=
-    (decoded p).getD ⟨0, Nat.zero_lt_succ _⟩
+    if h : p.1.cursor < count p then ⟨p.1.cursor, h⟩ else ⟨0, Nat.zero_lt_succ _⟩
   let circuit (p : LayerGateRequest × A) := compileAuxPDA M eStack eState (encA p.2) (s p.2) (t p.2)
   let budget := replayQueryBudget encLayerGateRequest encA
   have hn := budget_inputLength hctx
   have hcount := compiledGateCount_inSpace mStack mState k hn hs' hRadius' ht'
   have hr := budget_registers hctx
-  have hdec := decodeFinWord_inSpace hcount (encLayerGateRequest_gateWord_budget hr)
+  have hi := encLayerGateRequest_cursor_budget hr
+  have hvalid := budget_natLt hi hcount
   have hgate : ComputableInSpace (fun p => (gate p).val) _ encNat budget :=
-    (budget_optionGetD 0 hdec).of_enc_eq fun p => congrArg encNat (by
-      cases h : decoded p <;> simp [gate, decoded, count] at h ⊢ <;> simp [h])
+    (budget_ite hvalid hi (budget_const 0)).of_enc_eq fun p => congrArg encNat (by
+      by_cases h : p.1.cursor < count p <;> simp [gate, count, h])
   have hl := compileAuxPDA_layer_inSpace M eStack eState hn hs' hRadius' ht' hgate
-  have hm : ComputableInSpace (fun p => p.1.matches (circuit p))
-      (encPair encLayerGateRequest encA) encBool budget := by
-    apply (budget_ite (budget_optionIsSome hdec)
-      (budget_natEq hl (encLayerGateRequest_layer_budget hr)) (budget_const false)).of_enc_eq
+  have hword := reversedGateWord_budget hcount hi
+  have hm : ComputableInSpace (fun p => p.1.prepare (circuit p))
+      (encPair encLayerGateRequest encA) (encOption encBits) budget := by
+    apply (budget_ite hvalid (budget_ite (budget_natEq hl (encLayerGateRequest_layer_budget hr))
+      (budget_optionSome hword) (budget_const none)) (budget_const none)).of_enc_eq
     intro p
-    apply congrArg encBool
-    cases h : decoded p <;> simp [decoded, count] at h <;>
-      simp [LayerGateRequest.matches, gate, decoded, circuit, count, h]
+    apply congrArg (encOption encBits)
+    by_cases h : p.1.cursor < count p
+    · have hframe : (finWord (⟨p.1.cursor, h⟩ : Fin (count p))).reverse =
+          Cslib.BitString.lowBits (count p).size p.1.cursor :=
+        Cslib.BitString.binaryWord_reverse_eq_lowBits (h.trans (Nat.lt_size_self (count p)))
+      simp [LayerGateRequest.prepare, circuit, gate, count, h, hframe]
+    · simp [LayerGateRequest.prepare, count, h]
   let live (p : LayerGateRequest × A) :=
     (encLayerGateRequest p.1).length ≤ factor * ((encA p.2).length.log2 + 1)
   obtain ⟨d, Q, hQ, tm, B, D, W, h⟩ :=

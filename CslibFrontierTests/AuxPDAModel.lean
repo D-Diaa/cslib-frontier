@@ -718,4 +718,9 @@ example :
     (dispatch transferPhase transferSelect).runBranch
       (Dispatch.entry (fun _ => Unit) (transferCfg [true])) [1, 0, 0, 0] = none := rfl
 
+-- Offering the same deterministic phase twice retains both selector occurrences.
+example :
+    ((dispatchMany transferPhase (fun _ _ _ => [false, false])).branches 4
+      (Dispatch.entry (fun _ => Unit) (transferCfg [false]))).card = 2 := by decide
+
 end CslibFrontierTests.AuxPDAModel
