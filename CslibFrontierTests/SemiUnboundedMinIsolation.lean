@@ -1353,4 +1353,27 @@ example :
     publishLayerChildState_fromCfg copy 3 cfg none 0 (Nat.zero_le _) hReady
   exact ⟨trace, _, hr, rfl, rfl, rfl, rfl, rfl⟩
 
+-- A successful false-child reply moves its successor and clears the nested reply tape.
+open Turing Turing.MultiTapeTM Turing.CountingAuxPDA in
+example :
+    let copy : Fin 3 ↪ Fin 4 := Fin.castLEEmb (by decide)
+    let context : LayerReplyContext := ⟨3, some ⟨2, 5, none⟩, .record 4⟩
+    let next := applyLayerReply (context, some none)
+    let word := encOption encNextLayerState next
+    let cfg : AuxPDA.Cfg 4 Bool Bool Unit [] :=
+      ⟨wordsCfgAt [] 0 none ![[], word, [], [true]] [], [false]⟩
+    let publish := publishLayerChildState copy 3
+    ∃ trace out, publish.runBranch (Sequential.start publish cfg) trace = some out ∧
+      out.Halted ∧ out.tapes.workTapes 0 = tapeOfList word ∧
+        out.tapes.workTapes 1 = tapeOfList [] ∧ out.tapes.workTapePos 1 = 0 ∧
+        out.tapes.workTapes 3 = tapeOfList [true] ∧ out.stack = [false] := by
+  intro copy context next word cfg publish
+  have hReady : LayerChildPublicationReady copy 3 cfg next := by
+    refine ⟨rfl, rfl, ?_, fun _ _ => rfl⟩
+    intro _ i
+    fin_cases i <;> rfl
+  obtain ⟨_, ⟨trace, hr, _⟩, _⟩ :=
+    publishLayerChildState_fromCfg copy 3 cfg next word.length le_rfl hReady
+  exact ⟨trace, _, hr, rfl, rfl, tapeOfList_nil.symm, rfl, rfl, rfl⟩
+
 end CslibFrontierTests.SemiUnboundedMinIsolation
