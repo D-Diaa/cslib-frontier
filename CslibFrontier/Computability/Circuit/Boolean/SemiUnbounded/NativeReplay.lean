@@ -3268,23 +3268,184 @@ private def ReplayBufferedQuery {k : ℕ} {Q : Type} (tm : MultiTapeTM (k + 1) B
         cfg fuel).space ≤ space + (m - (k + 1 + 1)) ∧
       ∃ trace, query.runBranch ⟨cfg, stack⟩ trace = some ⟨embed layout result tapes heads, stack⟩
 
+private def replayQueryBudget {R A : Type} (encR : R ↪ List Bool) (encA : A ↪ List Bool)
+    (p : R × A) : ℕ :=
+  (encR p.1).length + ((encA p.2).length.log2 + 1)
+
 open MultiTapeTM MultiTapeTM.ComputableInSpace in
 private theorem exists_replayBufferedQuery_of_inSpace {Register Input Answer : Type}
     {encR : Register ↪ List Bool} {encI : Input ↪ List Bool} {encA : Answer ↪ List Bool}
-    {f : Register × Input → Answer} {S : Register × Input → ℕ}
-    (live : Register × Input → Prop) (s : ℕ)
-    (h : ComputableInSpace f (encPair encR encI) encA S)
-    (hctx : CoversContext encR encI S)
-    (hbudget : ∀ p, live p → S p ≤ s * (Nat.log2 (encI p.2).length + 1)) :
+    {f : Register × Input → Answer} (live : Register × Input → Prop) (s : ℕ)
+    (h : ComputableInSpace f (encPair encR encI) encA (replayQueryBudget encR encI))
+    (hctx : CoversContext encR encI (replayQueryBudget encR encI))
+    (hlive : ∀ p, live p → (encR p.1).length ≤ s * ((encI p.2).length.log2 + 1)) :
     ∃ (k : ℕ) (Q : Type) (_ : Finite Q) (tm : MultiTapeTM (k + 1) Bool Q) (C d W : ℕ),
       ∀ p, live p → ReplayBufferedQuery tm (encI p.2) (encR p.1) (encA (f p))
         (C * ((encI p.2).length + 1) ^ d) (W * (Nat.log2 (encI p.2).length + 1)) := by
-  obtain ⟨k, Q, hQ, tm, C, d, W, hrun⟩ := exists_prefixQuery_of_inSpace live s h hctx hbudget
+  have hbudget (p : Register × Input) (hp : live p) :
+      replayQueryBudget encR encI p ≤ (s + 1) * ((encI p.2).length.log2 + 1) := by
+    rw [Nat.add_mul, Nat.one_mul]
+    exact Nat.add_le_add_right (hlive p hp) _
+  obtain ⟨k, Q, hQ, tm, C, d, W, hrun⟩ :=
+    exists_prefixQuery_of_inSpace live (s + 1) h hctx hbudget
   refine ⟨k, Q, hQ, tm, C, d, W, fun p hp _ layout tapes heads stack => ?_⟩
   obtain ⟨t, ht, h⟩ := hrun p hp
   obtain ⟨hs, hresult⟩ := h layout tapes heads
   obtain ⟨hc, ⟨trace, ⟨_, hr⟩, _⟩⟩ := hresult stack
   exact ⟨2 * t, ht, hc, hs, trace, hr⟩
+
+open MultiTapeTM MultiTapeTM.ComputableInSpace in
+/-- A query can use the compiler parameters computed on the original input. Its budget
+adds the stored request length to the logarithmic budget of the input computations. -/
+private theorem replayQuery_parameters {R A : Type}
+    (encR : R ↪ List Bool) (encA : A ↪ List Bool) (s t : A → ℕ)
+    (hs : ComputableInSpace s encA encNat (fun a => ((encA a).length.log2 + 1)))
+    (ht : ComputableInSpace t encA encNat (fun a => ((encA a).length.log2 + 1)))
+    (hradius : s ≼ fun a => ((encA a).length.log2 + 1)) :
+    let budget := replayQueryBudget encR encA
+    CoversContext encR encA budget ∧
+      ComputableInSpace (fun p => s p.2) (encPair encR encA) encNat budget ∧
+      (fun p : R × A => s p.2) ≼ budget ∧
+      ComputableInSpace (fun p => t p.2) (encPair encR encA) encNat budget := by
+  intro budget
+  have hlog : (fun p : R × A => ((encA p.2).length.log2 + 1)) ≼ budget :=
+    .of_le fun _ => Nat.le_add_left _ _
+  have hcontext : CoversContext encR encA budget := .of_le fun p =>
+    Nat.add_le_add_left (Nat.le_succ _) (encR p.1).length
+  obtain ⟨r, hr⟩ := hradius
+  exact ⟨hcontext, budget_ofInput hs hcontext hlog, .trans ⟨r, fun p => hr p.2⟩ hlog,
+    budget_ofInput ht hcontext hlog⟩
+
+open AuxPDA AuxPDACompiler MultiTapeTM MultiTapeTM.ComputableInSpace in
+/-- Realize native gate inspection with one deterministic query machine for the entire
+compiled family, using only the popped gate ID and the original input. -/
+private theorem exists_compiledReplayKindQuery {A : Type} {encA : A ↪ List Bool}
+    {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
+    (eState : State ≃ Fin mState) (s t : A → ℕ)
+    (hs : ComputableInSpace s encA encNat (fun a => ((encA a).length.log2 + 1)))
+    (ht : ComputableInSpace t encA encNat (fun a => ((encA a).length.log2 + 1)))
+    (hradius : s ≼ fun a => ((encA a).length.log2 + 1))
+    (widthFactor : ℕ)
+    (hwidth : ∀ a, (compiledGateCount mStack mState k (encA a).length (s a) (t a)).size ≤
+      widthFactor * ((encA a).length.log2 + 1)) :
+    ∃ (ki : ℕ) (Qi : Type) (_ : Finite Qi) (kindTM : MultiTapeTM (ki + 1) Bool Qi) (B d W : ℕ),
+      ∀ a (g : Fin (compiledGateCount mStack mState k (encA a).length (s a) (t a))),
+        let C := compileAuxPDA M eStack eState (encA a) (s a) (t a)
+        ReplayBufferedQuery kindTM (encA a) (finWord g)
+          (encGateKind encBits ((C.kind g).map fun child => (finWord child).reverse))
+          (B * ((encA a).length + 1) ^ d) (W * ((encA a).length.log2 + 1)) := by
+  let live (p : List Bool × A) := p.1.length ≤ widthFactor * ((encA p.2).length.log2 + 1)
+  obtain ⟨hcontext, hs', hradius', ht'⟩ := replayQuery_parameters encBits encA s t hs ht hradius
+  have hkind := compileAuxPDA_replayGateKind_inSpace M eStack eState hcontext hs' hradius' ht'
+  obtain ⟨ki, Qi, hQi, tm, B, d, W, hRun⟩ :=
+    exists_replayBufferedQuery_of_inSpace live widthFactor hkind hcontext (fun _ hp => hp)
+  refine ⟨ki, Qi, hQi, tm, B, d, W, fun a g => ?_⟩
+  have hreq : live (finWord g, a) := by simpa only [live, length_finWord] using hwidth a
+  intro circuit m layout tapes heads stack
+  simpa only [circuit, encBits_apply, replayGateKind_binaryWord] using
+    hRun (finWord g, a) hreq (m := m) layout tapes heads stack
+
+open AuxPDA AuxPDACompiler MultiTapeTM MultiTapeTM.ComputableInSpace in
+/-- One query machine checks each guessed OR child in the compiled family. Both fixed-width
+IDs enter as stored registers and the compiled input remains read-only. -/
+private theorem exists_compiledReplayOrQuery {A : Type} {encA : A ↪ List Bool}
+    {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
+    (eState : State ≃ Fin mState) (s t : A → ℕ)
+    (hs : ComputableInSpace s encA encNat (fun a => (encA a).length.log2 + 1))
+    (ht : ComputableInSpace t encA encNat (fun a => (encA a).length.log2 + 1))
+    (hradius : s ≼ fun a => (encA a).length.log2 + 1)
+    (widthFactor : ℕ)
+    (hwidth : ∀ a, (compiledGateCount mStack mState k (encA a).length (s a) (t a)).size ≤
+      widthFactor * ((encA a).length.log2 + 1)) :
+    ∃ (ko : ℕ) (Qo : Type) (_ : Finite Qo) (orTM : MultiTapeTM (ko + 1) Bool Qo) (B d W : ℕ),
+      ∀ a (g : Fin (compiledGateCount mStack mState k (encA a).length (s a) (t a)))
+        (guess : List Bool), guess.length =
+          (compiledGateCount mStack mState k (encA a).length (s a) (t a)).size →
+        let C := compileAuxPDA M eStack eState (encA a) (s a) (t a)
+        ReplayBufferedQuery orTM (encA a) (encPair encBits encBits (finWord g, guess))
+          (encOption encBits (@replayOrFrame _ C (fun g c =>
+            Classical.propDecidable (C.orChild g c)) g guess))
+          (B * ((encA a).length + 1) ^ d) (W * ((encA a).length.log2 + 1)) := by
+  let encR := encPair encBits encBits
+  let live (p : (List Bool × List Bool) × A) :=
+    (encR p.1).length ≤ (3 * widthFactor + 1) * ((encA p.2).length.log2 + 1)
+  obtain ⟨hcontext, hs', hradius', ht'⟩ := replayQuery_parameters encR encA s t hs ht hradius
+  have hor := compileAuxPDA_replayOrWords_inSpace M eStack eState hcontext hs' hradius' ht'
+  obtain ⟨ko, Qo, hQo, tm, B, d, W, hRun⟩ :=
+    exists_replayBufferedQuery_of_inSpace live (3 * widthFactor + 1) hor hcontext (fun _ hp => hp)
+  refine ⟨ko, Qo, hQo, tm, B, d, W, fun a g guess hguess => ?_⟩
+  have hreq : live ((finWord g, guess), a) := by
+    dsimp only [live, encR, Prod.fst, Prod.snd]
+    simp only [length_encPair, encBits_apply, length_finWord, hguess, Nat.add_mul, Nat.one_mul,
+      Nat.mul_assoc]
+    have := hwidth a
+    omega
+  intro circuit m layout tapes heads stack
+  simpa only [circuit, replayOrWords_binaryWord] using
+    hRun ((finWord g, guess), a) hreq (m := m) layout tapes heads stack
+
+private def replayWeightWordWidth (count potential : ℕ) : ℕ :=
+  2 * Cslib.Code.JustesenFamily.codeLength count 0 + 1 + potential.size
+
+open MultiTapeTM in
+private theorem length_encReplayWeightState_le {count total potential : ℕ}
+    (seed : Fin (Cslib.Code.JustesenFamily.codeLength count 0) → Bool) (h : total ≤ potential) :
+    (encReplayWeightState ⟨List.ofFn seed, total⟩).length ≤
+      replayWeightWordWidth count potential := by
+  change (frame (List.ofFn seed) ++ encNat total).length ≤ _
+  simpa only [List.length_append, length_frame, List.length_ofFn, encNat_apply,
+    ← Nat.size_eq_bits_len, replayWeightWordWidth] using
+    Nat.add_le_add_left (Nat.size_le_size h)
+      (2 * Cslib.Code.JustesenFamily.codeLength count 0 + 1)
+
+open AuxPDA AuxPDACompiler MultiTapeTM MultiTapeTM.ComputableInSpace in
+/-- One query machine adds the generated gate weight on all live seed and total registers.
+The request bound is on the pair encoding that the native visit packs on its query tape. -/
+private theorem exists_compiledReplayWeightQuery {A : Type} {encA : A ↪ List Bool}
+    {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
+    (eState : State ≃ Fin mState) (s t : A → ℕ)
+    (hs : ComputableInSpace s encA encNat (fun a => (encA a).length.log2 + 1))
+    (ht : ComputableInSpace t encA encNat (fun a => (encA a).length.log2 + 1))
+    (hradius : s ≼ fun a => (encA a).length.log2 + 1)
+    (potential : A → ℕ) (gateFactor wordFactor : ℕ)
+    (hgateWidth : ∀ a, (compiledGateCount mStack mState k (encA a).length (s a) (t a)).size ≤
+      gateFactor * ((encA a).length.log2 + 1))
+    (hwordWidth : ∀ a, replayWeightWordWidth
+        (compiledGateCount mStack mState k (encA a).length (s a) (t a)) (potential a) ≤
+      wordFactor * ((encA a).length.log2 + 1)) :
+    ∃ (kw : ℕ) (Qw : Type) (_ : Finite Qw) (weightTM : MultiTapeTM (kw + 1) Bool Qw) (B d W : ℕ),
+      ∀ a (g : Fin (compiledGateCount mStack mState k (encA a).length (s a) (t a)))
+        (seed : Fin (Cslib.Code.JustesenFamily.codeLength
+          (compiledGateCount mStack mState k (encA a).length (s a) (t a)) 0) → Bool)
+        (total : ℕ), total ≤ potential a →
+        let C := compileAuxPDA M eStack eState (encA a) (s a) (t a)
+        ReplayBufferedQuery weightTM (encA a)
+          (encReplayWeightQuery (finWord g, ⟨List.ofFn seed, total⟩))
+          (encReplayWeightState ⟨List.ofFn seed, total + C.generatedGateWeight seed g⟩)
+          (B * ((encA a).length + 1) ^ d) (W * ((encA a).length.log2 + 1)) := by
+  let widthFactor := 2 * gateFactor + wordFactor + 1
+  let live (p : (List Bool × ReplayWeightState) × A) :=
+    (encReplayWeightQuery p.1).length ≤ widthFactor * ((encA p.2).length.log2 + 1)
+  obtain ⟨hcontext, hs', hradius', ht'⟩ :=
+    replayQuery_parameters encReplayWeightQuery encA s t hs ht hradius
+  have hweight := compileAuxPDA_replayWeightAdvance_inSpace M eStack eState
+    hcontext hs' hradius' ht'
+  obtain ⟨kw, Qw, hQw, tm, B, d, W, hRun⟩ :=
+    exists_replayBufferedQuery_of_inSpace live widthFactor hweight hcontext (fun _ hp => hp)
+  refine ⟨kw, Qw, hQw, tm, B, d, W, fun a g seed total htotal => ?_⟩
+  have hreq : live ((finWord g, ⟨List.ofFn seed, total⟩), a) := by
+    dsimp only [live, widthFactor, encReplayWeightQuery, Prod.fst, Prod.snd]
+    simp only [length_encPair, encBits_apply, length_finWord, Nat.add_mul, Nat.one_mul,
+      Nat.mul_assoc]
+    have hgate := hgateWidth a
+    have hweightWord := (length_encReplayWeightState_le seed htotal).trans (hwordWidth a)
+    omega
+  intro circuit m layout tapes heads stack
+  simpa only [circuit, replayWeightAdvance_binaryWord] using
+    hRun ((finWord g, ⟨List.ofFn seed, total⟩), a) hreq (m := m) layout tapes heads stack
 
 open MultiTapeTM in
 private def replayWeightPreparationSteps (gate old : List Bool) : ℕ :=
@@ -6183,7 +6344,8 @@ theorem replayLoop_existsUnique_at_weight {State : Type}
 
 open MultiTapeTM in
 /-- The native loop preserves the replay potential, runs within the common visit bounds,
-and returns exactly the totals of the terminating online transcripts. -/
+and realizes the proof-tree weights from a single root. A unique minimum-weight tree
+gives a unique successful native trace at its weight. -/
 private theorem compiledReplayLoop_correct {kw ki ko count : ℕ} {Qw Qi Qo : Type}
     (weightTM : MultiTapeTM (kw + 1) Bool Qw) (kindTM : MultiTapeTM (ki + 1) Bool Qi)
     (orTM : MultiTapeTM (ko + 1) Bool Qo)
@@ -6217,14 +6379,18 @@ private theorem compiledReplayLoop_correct {kw ki ko count : ℕ} {Qw Qi Qo : Ty
       ∃ out, loop.runBranch (Loop.check start) indices = some out ∧ out.Halted ∧
         out.tapes.workTapeSymbols layout.gate.status = some true ∧
         replayReadTotal layout width out = target
-    let online (target : ℕ) (visits : List (Option (Fin count))) :=
-      C.replayOnlineFrom w (C.pendingVisitBound pending) pending visits initialWeight = some target
     loop.HaltsWithin clock (Loop.check start) ∧
       (∀ p : loop.toAuxPDA.RunPath input, p.head = Loop.check start →
         p.space ≤ replayWorkTapes kw ki ko * (2 * radius + 1)) ∧
-      (∀ target, (∃ visits, online target visits) ↔ ∃ indices, success target indices) ∧
-      (∀ target, (∃! visits, online target visits) → ∃! indices, success target indices) := by
-  intro layout body start loop overhead visitClock radius clock success online
+      (∀ root, pending = [root] → initialWeight = 0 → ∀ target,
+        (∃ p : ProofTree C root, p.weight w = target) ↔ ∃ indices, success target indices) ∧
+      (∀ root, pending = [root] → initialWeight = 0 → ∀ p : ProofTree C root,
+        IsMinOn (ProofTree.weight w) Set.univ p →
+        (∀ q : ProofTree C root, IsMinOn (ProofTree.weight w) Set.univ q → q = p) →
+        ∃! indices, success (p.weight w) indices) := by
+  intro layout body start loop overhead visitClock radius clock success
+  let online (target : ℕ) (visits : List (Option (Fin count))) :=
+    C.replayOnlineFrom w (C.pendingVisitBound pending) pending visits initialWeight = some target
   let ready := (fun {S : Type} (_ : CountingAuxPDA (replayWorkTapes kw ki ko) Bool Bool S) =>
     fun (c : AuxPDA.Cfg (replayWorkTapes kw ki ko) Bool Bool S input) p n =>
       ReplayVisitReady layout c p ⟨seed, n⟩ ∧
@@ -6322,7 +6488,11 @@ private theorem compiledReplayLoop_correct {kw ki ko count : ℕ} {Qw Qi Qo : Ty
       rcases hstateStep c g p h indices out hr hh with he | ⟨_, next, _, hv⟩
       · exact Or.inl he
       · exact Or.inr ⟨next, hv⟩
-  · intro target
+  · intro root hroot hzero target
+    have hproof : (∃ visits, online target visits) ↔
+        ∃ p : ProofTree C root, p.weight w = target := by
+      simpa only [online, hroot, hzero] using C.exists_replayOnlineFrom_singleton_iff w root target
+    refine hproof.symm.trans ?_
     constructor
     · rintro ⟨visits, hv⟩
       obtain ⟨indices, final, hr, hf⟩ := replayLoop_runBranch_of_online
@@ -6335,7 +6505,9 @@ private theorem compiledReplayLoop_correct {kw ki ko count : ℕ} {Qw Qi Qo : Ty
       have htotal := hread final total (htrace.runBranch hready).2
       rw [he, ht] at htotal
       exact ⟨visits, htotal ▸ htrace.online le_rfl⟩
-  · intro target hOnline
+  · intro root hroot hzero p hp hu
+    have hOnline : ∃! visits, online (p.weight w) visits := by
+      simpa only [online, hroot, hzero] using p.existsUnique_online_min w hp hu
     exact replayLoop_existsUnique_at_weight body layout.gate C w ready
       (replayReadTotal layout width) hready hread hfull hsound huniq hstart hOnline
 

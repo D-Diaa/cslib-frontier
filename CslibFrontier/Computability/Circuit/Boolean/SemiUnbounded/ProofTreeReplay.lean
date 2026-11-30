@@ -634,6 +634,27 @@ theorem proofTree_of_replay [DecidableRel C.orChild] (w : G → ℕ)
           exact ⟨p, by simpa only [ProofForest.choices, List.append_nil] using hc,
             by simpa only [ProofForest.weight, Nat.add_zero] using hw⟩
 
+/-- Starting with one gate and zero weight, a complete online replay returns a total
+exactly when a proof tree at that gate has that weight. -/
+theorem exists_replayOnlineFrom_singleton_iff [DecidableRel C.orChild] (w : G → ℕ)
+    (g : G) (total : ℕ) :
+    (∃ visits, C.replayOnlineFrom w (C.pendingVisitBound [g]) [g] visits 0 = some total) ↔
+      ∃ p : ProofTree C g, p.weight w = total := by
+  let fuel := C.pendingVisitBound [g]
+  constructor
+  · rintro ⟨visits, hv⟩
+    obtain ⟨p, _, hp⟩ :=
+      proofTree_of_replay w (replayProofTreeFrom_eq_some_of_online w fuel [g] visits 0 _ hv)
+    exact ⟨p, hp⟩
+  · rintro ⟨p, rfl⟩
+    have hbound : fuel = 2 ^ (C.layer g + 1) - 1 := by simp [fuel, pendingVisitBound]
+    have hp := p.replay_choices_of_layer w
+    rw [← hbound] at hp
+    change C.replayProofTreeFrom w fuel [g] p.choices 0 = some (p.weight w) at hp
+    obtain ⟨visits, ⟨_, hv⟩, _⟩ :=
+      (C.replayProofTreeFrom_eq_some_iff_unique_online w fuel [g] p.choices 0 _).mp hp
+    exact ⟨visits, hv⟩
+
 /-- If the gate has a unique minimum proof tree, exactly one choice list replays to
 its weight with the root-layer fuel bound. -/
 theorem ProofTree.existsUnique_replay_min [DecidableRel C.orChild] (w : G → ℕ) {g : G}
