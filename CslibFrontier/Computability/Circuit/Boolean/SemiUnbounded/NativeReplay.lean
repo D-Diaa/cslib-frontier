@@ -25776,7 +25776,9 @@ private theorem inspectAndDispatchLayerExit_spec
         if i = 0 then ((phase route).runBranch (Dispatch.start phase route middle) tail).map
           (fun reached => Sequential.right (Dispatch.embed route reached)) else none) ∧
       ∀ trace out, machine.runBranch start trace = some out → out.Halted →
-        ∃ after, trace = before ++ after := by
+        ∃ tail reached, trace = before ++ (0 :: tail) ∧
+          (phase route).runBranch (Dispatch.start phase route middle) tail = some reached ∧
+          reached.Halted ∧ out = Sequential.right (Dispatch.embed route reached) := by
   intro data middle route machine start
   let readTag := inspectLayerTallyTag tally flag
   let readAux := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic readTag)
@@ -25823,9 +25825,30 @@ private theorem inspectAndDispatchLayerExit_spec
     · rfl
   · intro indices out hRun hHalt
     rw [hStart] at hRun
-    obtain ⟨first, reached, after, _, hSplit, hFirst, hReached, _, _, _⟩ :=
+    obtain ⟨first, reached, after, dispatchOut, hSplit, hFirst, hReached, hDispatch, hDone, hOut⟩ :=
       Sequential.exists_runBranch_split readAux choice hRun hHalt
-    exact ⟨after, hSplit.trans (congrArg (· ++ after) (hUnique first reached hFirst hReached).1)⟩
+    obtain ⟨hFirstEq, hReachedEq⟩ := hUnique first reached hFirst hReached
+    subst first
+    subst reached
+    change choice.runBranch (Dispatch.entry State middle) after = some dispatchOut at hDispatch
+    cases after with
+    | nil =>
+      have hLive : ¬ (Dispatch.entry State middle).Halted := by
+        intro h
+        change some _ = none at h
+        contradiction
+      exact (hLive (Option.some.inj hDispatch ▸ hDone)).elim
+    | cons i tail =>
+      change (dispatch phase select).runBranch (Dispatch.entry State middle) (i :: tail) =
+        some dispatchOut at hDispatch
+      rw [Dispatch.runBranch_entry, hRead] at hDispatch
+      by_cases hi : i = 0
+      · rw [hi, ite_eq_left rfl] at hDispatch
+        obtain ⟨final, hFinal, rfl⟩ := Option.map_eq_some_iff.mp hDispatch
+        exact ⟨tail, final, hi ▸ hSplit, hFinal, (Dispatch.embed_halted_iff route final).mp hDone,
+          hOut⟩
+      · rw [ite_eq_right hi] at hDispatch
+        cases hDispatch
 
 /-- The controller, two independent packed-query banks, the live flag and the layer marker. -/
 private abbrev layerExitTapeCount (m a b : ℕ) := m + (a + 1 + 1) + (b + 1 + 1) + 2
@@ -26557,7 +26580,9 @@ private theorem inspectPaddedLayerExit_spec {m : ℕ} {S : Type} {Control : Laye
         if i = 0 then ((phase route).runBranch (Dispatch.start phase route marked) tail).map
           (fun reached => Sequential.right (Dispatch.embed route reached)) else none) ∧
       ∀ trace out, machine.runBranch start trace = some out → out.Halted →
-        ∃ after, trace = before ++ after := by
+        ∃ tail reached, trace = before ++ (0 :: tail) ∧
+          (phase route).runBranch (Dispatch.start phase route marked) tail = some reached ∧
+          reached.Halted ∧ out = Sequential.right (Dispatch.embed route reached) := by
   intro pad flag marker padded afterTag marked route machine start
   have hView := viewTapes_padLayerExit_base a b cfg [] marks visited
   have hSymbols : padded.tapes.workTapeSymbols (pad tally) = cfg.tapes.workTapeSymbols tally :=
@@ -26591,7 +26616,7 @@ private theorem inspectPaddedLayerExit_spec {m : ℕ} {S : Type} {Control : Laye
     have he := congrArg (fun c => c.tapes.withState (none : Option Bool)) hReplace
     exact AuxPDA.Cfg.ext he rfl
   obtain ⟨before, hTime, hRun, hAfter⟩ := hBoth
-  refine ⟨before, ?_, ?_, hAfter⟩
+  refine ⟨before, ?_, ?_, ?_⟩
   · intro clock hClock
     have hh : (phase route).HaltsWithin clock (Dispatch.start phase route middle) :=
       hEq.symm ▸ hClock
@@ -26602,6 +26627,12 @@ private theorem inspectPaddedLayerExit_spec {m : ℕ} {S : Type} {Control : Laye
       (if i = 0 then ((phase route).runBranch (Dispatch.start phase route middle) tail).map
         (fun reached => Sequential.right (Dispatch.embed route reached)) else none) at ht
     exact hEq ▸ ht
+  · intro trace out hr hh
+    have hSplit := hAfter trace out hr hh
+    change ∃ tail reached, trace = before ++ (0 :: tail) ∧
+      (phase route).runBranch (Dispatch.start phase route middle) tail = some reached ∧
+      reached.Halted ∧ out = Sequential.right (Dispatch.embed route reached) at hSplit
+    exact hEq ▸ hSplit
 
 /-- The fixed entry erasure is followed by exactly the scan's occurrence trace and the
 continuation on its padded endpoint. -/
@@ -26695,6 +26726,258 @@ private theorem nativeLayerRound_split {m a b : ℕ} {S Scan Advance Verdict : T
     obtain ⟨raw, hRaw, rfl⟩ := Option.map_eq_some_iff.mp hBefore
     exact ⟨before, raw, after, final, hSplit.trans (congrArg (setup ++ ·) hSplit'),
       hRaw, hBeforeDone, hAfter, hAfterDone, hOut⟩
+
+private def layerExitSelected {m : ℕ} {S : Type} (flag : Fin m)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) : Bool :=
+  (cfg.tapes.workTapeSymbols flag == some false) || (cfg.tapes.workTapes flag 0 == some true)
+
+private def layerExitDataOnly {m : ℕ} {S : Type} (cfg : AuxPDA.Cfg m Bool Bool S input) :
+    AuxPDA.Cfg m Bool Bool Unit input := ⟨cfg.tapes.withState none, cfg.stack⟩
+
+private structure LayerExitContinuationSpec {m : ℕ} {S : Type}
+    (phase : CountingAuxPDA m Bool Bool S) (start : AuxPDA.Cfg m Bool Bool S input)
+    (flag : Fin m) (clock : ℕ) (selected : Bool)
+    (result : AuxPDA.Cfg m Bool Bool Unit input → Prop) : Prop where
+  halts : phase.HaltsWithin clock start
+  unique : selected = true →
+    ∃! trace, ∃ out, phase.runBranch start trace = some out ∧ out.Halted
+  outcome : ∀ trace out, phase.runBranch start trace = some out → out.Halted →
+    layerExitSelected flag out = selected ∧
+      (selected = true → result (layerExitDataOnly out)) ∧
+      (selected = false → out.tapes.output ≠ [true])
+
+/-- The unique tagged scan followed by its deterministic selected continuation determines
+the round's unique progressing trace. All other completed traces reject. -/
+private theorem nativeLayerRound_of_continuations {m a b : ℕ} {S Scan Advance Verdict : Type}
+    (scan : CountingAuxPDA m Bool Bool Scan)
+    (advance : CountingAuxPDA (m + (a + 1 + 1)) Bool Bool Advance)
+    (verdict : CountingAuxPDA (m + (b + 1 + 1)) Bool Bool Verdict)
+    (tally : Fin m) (cfg : AuxPDA.Cfg m Bool Bool S input)
+    (marks visited scanClock tailClock : ℕ)
+    (tags : AuxPDA.Cfg m Bool Bool Scan input → Option (Option LayerScanTally))
+    (result : AuxPDA.Cfg (layerExitTapeCount m a b) Bool Bool Unit input → Prop)
+    (hClock : scan.HaltsWithin scanClock (Sequential.start scan cfg))
+    (hScan : ∃! trace, ∃ raw, scan.runBranch (Sequential.start scan cfg) trace = some raw ∧
+      raw.Halted ∧ (tags raw).isSome = true)
+    (hTag : ∀ trace raw, scan.runBranch (Sequential.start scan cfg) trace = some raw → raw.Halted →
+      match tags raw with
+      | none => raw.tapes.workTapeSymbols tally ≠ some true
+      | some value =>
+          raw.tapes.workTapes tally = tapeOfList (encLayerControllerTally (some value)) ∧
+            raw.tapes.workTapePos tally = 0)
+    (hPhase : ∀ trace raw, scan.runBranch (Sequential.start scan cfg) trace = some raw →
+      raw.Halted →
+      let phase := nativeLayerExitPhase advance verdict
+      let route := layerExitRoute (tags raw) visited marks
+      let data : AuxPDA.Cfg m Bool Bool Bool input := ⟨raw.tapes.withState none, raw.stack⟩
+      let marked := padLayerExit a b data ((tags raw).map Option.isSome).toList marks visited
+      LayerExitContinuationSpec (phase route) (Dispatch.start phase route marked)
+        (layerExitFlag m a b) tailClock (tags raw).isSome result) :
+    let flag := layerExitFlag m a b
+    let machine := nativeLayerRound scan advance verdict tally
+    let start := Sequential.start machine (padLayerExit a b cfg [true] marks visited)
+    machine.HaltsWithin (9 + (scanClock + (2 + (tailClock + 1)))) start ∧
+      (∃! trace, ∃ out, machine.runBranch start trace = some out ∧ out.Halted ∧
+        layerExitSelected flag out = true) ∧
+      ∀ trace out, machine.runBranch start trace = some out → out.Halted →
+        (layerExitSelected flag out = true → result (layerExitDataOnly out)) ∧
+        (layerExitSelected flag out = false → out.tapes.output ≠ [true]) := by
+  intro flag machine start
+  let phase := nativeLayerExitPhase advance verdict
+  let route raw := layerExitRoute (tags raw) visited marks
+  let phaseStart (raw : AuxPDA.Cfg m Bool Bool Scan input) :=
+    let data : AuxPDA.Cfg m Bool Bool Bool input := ⟨raw.tapes.withState none, raw.stack⟩
+    Dispatch.start phase (route raw)
+      (padLayerExit a b data ((tags raw).map Option.isSome).toList marks visited)
+  obtain ⟨setup, hTime, hForward, hSplit⟩ :=
+    nativeLayerRound_split scan advance verdict tally cfg marks visited scanClock hClock
+  have hInspect trace raw (hr : scan.runBranch (Sequential.start scan cfg) trace = some raw)
+      (hh : raw.Halted) :=
+    inspectPaddedLayerExit_spec a b phase tally raw (tags raw) marks visited
+      (hTag trace raw hr hh)
+  have hBound : machine.HaltsWithin (9 + (scanClock + (2 + (tailClock + 1)))) start := by
+    apply hTime
+    intro trace raw hr hh
+    obtain ⟨_, hThen, _, _⟩ := hInspect trace raw hr hh
+    exact hThen tailClock (hPhase trace raw hr hh).halts
+  let retag (raw : AuxPDA.Cfg m Bool Bool Scan input)
+      (out : AuxPDA.Cfg (layerExitTapeCount m a b) Bool Bool
+        (LayerExitPhaseState Advance Verdict (route raw)) input) :
+      AuxPDA.Cfg (layerExitTapeCount m a b) Bool Bool (layerMachineState machine) input :=
+    Sequential.right (Sequential.right (Sequential.right (Dispatch.embed (route raw) out)))
+  have hFinish trace out (hr : machine.runBranch start trace = some out) (hh : out.Halted) :
+      (layerExitSelected flag out = true → result (layerExitDataOnly out)) ∧
+      (layerExitSelected flag out = false → out.tapes.output ≠ [true]) := by
+    obtain ⟨before, raw, after, final, _, hRaw, hRawDone, hAfter, hAfterDone, rfl⟩ :=
+      hSplit trace out hr hh
+    obtain ⟨_, _, _, hRoute⟩ := hInspect before raw hRaw hRawDone
+    obtain ⟨tail, reached, _, hReached, hHalted, rfl⟩ := hRoute after final hAfter hAfterDone
+    have hObs := (hPhase before raw hRaw hRawDone).outcome tail reached hReached hHalted
+    exact ⟨fun h => hObs.2.1 (hObs.1.symm.trans h),
+      fun h => hObs.2.2 (hObs.1.symm.trans h)⟩
+  obtain ⟨before, ⟨raw, hRaw, hRawDone, hGood⟩, hUniqueScan⟩ := hScan
+  obtain ⟨inspection, _, hFollow, hFollowSplit⟩ := hInspect before raw hRaw hRawDone
+  obtain ⟨tail, ⟨reached, hReached, hReachedDone⟩, hUniquePhase⟩ :=
+    (hPhase before raw hRaw hRawDone).unique hGood
+  let selected := setup ++ (before ++ (inspection ++ 0 :: tail))
+  let canonical := retag raw reached
+  have hCanonical : machine.runBranch start selected = some canonical := by
+    change machine.runBranch start (setup ++ (before ++ (inspection ++ 0 :: tail))) = _
+    rw [hForward before raw hRaw hRawDone, hFollow 0 tail, ite_eq_left rfl, hReached]
+    rfl
+  have hCanonicalDone : canonical.Halted := by
+    exact Option.map_eq_none_iff.mpr (Option.map_eq_none_iff.mpr (Option.map_eq_none_iff.mpr
+      ((Dispatch.embed_halted_iff (route raw) reached).mpr hReachedDone)))
+  have hCanonicalGood : layerExitSelected flag canonical = true :=
+    ((hPhase before raw hRaw hRawDone).outcome tail reached hReached hReachedDone).1.trans hGood
+  refine ⟨hBound, ⟨selected, ⟨canonical, hCanonical, hCanonicalDone, hCanonicalGood⟩, ?_⟩, ?_⟩
+  · rintro trace ⟨out, hr, hh, hs⟩
+    obtain ⟨first, mid, after, final, hTrace, hMid, hMidDone, hAfter, hAfterDone, hOut⟩ :=
+      hSplit trace out hr hh
+    obtain ⟨_, _, _, hFollowHead⟩ := hInspect first mid hMid hMidDone
+    obtain ⟨_, phaseOut, _, hPhaseRun, hPhaseHalt, rfl⟩ :=
+      hFollowHead after final hAfter hAfterDone
+    have hm : (tags mid).isSome = true := by
+      have h := (hPhase first mid hMid hMidDone).outcome _ phaseOut hPhaseRun hPhaseHalt
+      have he := congrArg (layerExitSelected flag) hOut
+      exact h.1.symm.trans (he.symm.trans hs)
+    have hFirst := hUniqueScan first ⟨mid, hMid, hMidDone, hm⟩
+    subst first
+    have hMidEq : mid = raw := Option.some.inj (hMid.symm.trans hRaw)
+    subst mid
+    obtain ⟨other, endpoint, hSuffix, hEndpoint, hEndpointDone, _⟩ :=
+      hFollowSplit after _ hAfter hAfterDone
+    have hTailEq := hUniquePhase other ⟨endpoint, hEndpoint, hEndpointDone⟩
+    rw [hTrace, hSuffix, hTailEq]
+  · exact hFinish
+
+/-- The one-step terminal actions leave the observed flag unchanged. -/
+private theorem layerExitBoundary_spec {m : ℕ} {S : Type}
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (flag : Fin m) (bit : Option Bool)
+    (clock : ℕ) (hClock : 1 ≤ clock) (selected : Bool)
+    (result : AuxPDA.Cfg m Bool Bool Unit input → Prop)
+    (hSelected : layerExitSelected flag cfg = selected)
+    (hReady : selected = true →
+      result ⟨{ cfg.tapes.withState none with output := cfg.tapes.output ++ bit.toList },
+        cfg.stack⟩)
+    (hReject : selected = false → cfg.tapes.output ++ bit.toList ≠ [true]) :
+    let machine := layerExitBoundary (fun _ => 0) bit
+    LayerExitContinuationSpec machine (Sequential.start machine cfg) flag clock
+      selected result := by
+  intro machine
+  let tm := layerBoundaryAction (fun _ : Fin m => 0) bit
+  let data : Cfg m Bool Unit input :=
+    { cfg.tapes.withState none with output := cfg.tapes.output ++ bit.toList }
+  have hStep : RunsBetween tm (cfg.tapes.withState (none : Option Unit)) data 1 (m * 2) := by
+    have h := runsBetween_layerBoundaryAction (fun _ : Fin m => 0) bit
+      (cfg.tapes.withState (none : Option Unit))
+    apply RunsBetween.of_runFrom
+    refine h.1.trans (Cfg.ext rfl rfl rfl (funext fun i => ?_) rfl)
+    change cfg.tapes.workTapePos i + ↑(0 : SignType) = cfg.tapes.workTapePos i
+    simp
+  obtain ⟨hTime, ⟨before, hRun, hUnique⟩⟩ := deterministicAux_runBetween tm cfg data hStep
+  refine ⟨hTime.mono hClock, fun _ => ⟨before, ⟨_, hRun, rfl⟩, ?_⟩, ?_⟩
+  · rintro trace ⟨out, hr, hh⟩
+    exact (hUnique trace out hr hh).1
+  · intro trace out hr hh
+    have he := (hUnique trace out hr hh).2
+    subst out
+    exact ⟨hSelected, hReady, hReject⟩
+
+/-- An untagged completion has a blank flag and the rejection continuation emits false. -/
+private theorem layerExitReject_spec {m : ℕ} {S : Type}
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (flag : Fin m)
+    (hBlank : cfg.tapes.workTapes flag = tapeOfList []) (clock : ℕ) (hClock : 1 ≤ clock)
+    (result : AuxPDA.Cfg m Bool Bool Unit input → Prop) :
+    let machine := layerExitBoundary (fun _ => 0) (some false)
+    LayerExitContinuationSpec machine (Sequential.start machine cfg) flag clock false result := by
+  exact layerExitBoundary_spec cfg flag (some false) clock hClock false result
+    (by simp [layerExitSelected, Cfg.workTapeSymbols, hBlank, tapeOfList_nil])
+    (fun h => Bool.noConfusion h) (fun _ => rejectBit_prevents_acceptance _)
+
+/-- The tie continuation preserves the state data and its explicit false flag. -/
+private theorem layerExitTie_spec {m : ℕ} {S : Type}
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (flag : Fin m)
+    (hWord : cfg.tapes.workTapes flag = tapeOfList [false])
+    (hOrigin : cfg.tapes.workTapePos flag = 0) (clock : ℕ) (hClock : 1 ≤ clock)
+    (result : AuxPDA.Cfg m Bool Bool Unit input → Prop) (hResult : result (layerExitDataOnly cfg)) :
+    let machine := layerExitBoundary (fun _ => 0) none
+    LayerExitContinuationSpec machine (Sequential.start machine cfg) flag clock true result := by
+  apply layerExitBoundary_spec cfg flag none clock hClock true result
+  · have hFlag : cfg.tapes.workTapeSymbols flag = some false := by
+      change cfg.tapes.workTapes flag (cfg.tapes.workTapePos flag) = _
+      rw [hOrigin, hWord]
+      rfl
+    simp [layerExitSelected, hFlag]
+  · intro _
+    let data : Cfg m Bool Unit input :=
+      { cfg.tapes.withState none with output := cfg.tapes.output ++ [] }
+    have hEq : (⟨data, cfg.stack⟩ : AuxPDA.Cfg m Bool Bool Unit input) = layerExitDataOnly cfg :=
+      AuxPDA.Cfg.ext (Cfg.ext rfl rfl rfl rfl (List.append_nil _)) rfl
+    change result ⟨data, cfg.stack⟩
+    exact hEq.symm ▸ hResult
+  · intro h
+    exact Bool.noConfusion h
+
+/-- A nonfinal tally restarts with the supplied successor data and keeps the live flag true. -/
+private theorem layerExitAdvance_spec_of_run {m a b : ℕ} {S Advance Verdict : Type}
+    (advance : CountingAuxPDA (m + (a + 1 + 1)) Bool Bool Advance)
+    (verdict : CountingAuxPDA (m + (b + 1 + 1)) Bool Bool Verdict)
+    (previous : AuxPDA.Cfg m Bool Bool S input) (next : AuxPDA.Cfg m Bool Bool Advance input)
+    (marks visited clock bound : ℕ) (hBound : clock + 1 ≤ bound) (hHalt : next.Halted)
+    (hTime : advance.HaltsWithin clock (Sequential.start advance (padLayerAdvance a previous)))
+    (hDet : ∀ c : AuxPDA.Cfg _ Bool Bool Advance input, (advance.actions c).length ≤ 1)
+    (before : List ℕ) (hRun : advance.runBranch
+      (Sequential.start advance (padLayerAdvance a previous)) before =
+        some (padLayerAdvance a next))
+    (result : AuxPDA.Cfg (layerExitTapeCount m a b) Bool Bool Unit input → Prop)
+    (hResult : result (padLayerExit a b (layerExitDataOnly next) [true] marks (visited + 1))) :
+    let machine := nativeLayerExitPhase advance verdict .next
+    let padded := padLayerExit a b previous [true] marks visited
+    LayerExitContinuationSpec machine (Sequential.start machine padded)
+      (layerExitFlag m a b) bound true result := by
+  intro machine padded
+  obtain ⟨hClock, trace, hCanonical, hEnd⟩ := nativeLayerNextPhase_of_run advance verdict previous
+    next marks visited clock hHalt hTime hDet before hRun
+  let next' : AuxPDA.Cfg m Bool Bool (Advance ⊕ Unit) input :=
+    ⟨next.tapes.withState none, next.stack⟩
+  let out := padLayerExit a b next' [true] marks (visited + 1)
+  have hFlag : out.tapes.workTapes (layerExitFlag m a b) 0 = some true :=
+    congrFun (padLayerExit_flag a b next' [true] marks (visited + 1)).1 0
+  refine ⟨hClock.mono hBound, fun _ => ⟨trace, ⟨out, hCanonical, rfl⟩, ?_⟩, ?_⟩
+  · rintro other ⟨last, hr, hh⟩
+    exact (hEnd other last hr hh).1
+  · intro other last hr hh
+    have hLast : last = out := (hEnd other last hr hh).2
+    rw [hLast]
+    refine ⟨?_, fun _ => hResult, fun h => Bool.noConfusion h⟩
+    simp [layerExitSelected, hFlag]
+
+/-- A final tally retains its output and leaves the successful tag behind the head. -/
+private theorem layerExitVerdict_spec_of_run {m a b : ℕ} {S Advance Verdict : Type}
+    (advance : CountingAuxPDA (m + (a + 1 + 1)) Bool Bool Advance)
+    (verdict : CountingAuxPDA (m + (b + 1 + 1)) Bool Bool Verdict)
+    (cfg : AuxPDA.Cfg m Bool Bool S input)
+    (final : AuxPDA.Cfg (m + (b + 1 + 1)) Bool Bool Verdict input)
+    (marks visited clock bound : ℕ) (hBound : clock + 1 ≤ bound) (hHalt : final.Halted)
+    (hTime : verdict.HaltsWithin clock (Sequential.start verdict (padLayerAdvance b cfg)))
+    (hDet : ∀ c : AuxPDA.Cfg _ Bool Bool Verdict input, (verdict.actions c).length ≤ 1)
+    (before : List ℕ) (hRun : verdict.runBranch
+      (Sequential.start verdict (padLayerAdvance b cfg)) before = some final) :
+    let machine := nativeLayerExitPhase advance verdict .verdict
+    let padded := padLayerExit a b cfg [true] marks visited
+    let flag := layerExitFlag m a b
+    LayerExitContinuationSpec machine (Sequential.start machine padded) flag bound true
+      (fun out => out.tapes.output = final.tapes.output ∧ out.tapes.workTapeSymbols flag = none ∧
+        out.tapes.workTapes flag 0 = some true) := by
+  intro machine padded flag
+  obtain ⟨hClock, hUnique, hEnd⟩ := nativeLayerVerdictPhase_of_run advance verdict cfg final
+    marks visited clock hHalt hTime hDet before hRun
+  refine ⟨hClock.mono hBound, fun _ => hUnique, ?_⟩
+  intro trace out hr hh
+  obtain ⟨hOutput, hHead, hFlag⟩ := hEnd trace out hr hh
+  refine ⟨?_, fun _ => ⟨hOutput, hHead, hFlag⟩, fun h => Bool.noConfusion h⟩
+  exact Bool.or_eq_true_iff.mpr (Or.inr (beq_iff_eq.mpr hFlag))
 
 end LayerContinuation
 
