@@ -29050,6 +29050,1089 @@ private theorem exists_compiledSeedSearch {A : Type} {encA : A ↪ List Bool}
   exact Nat.add_le_add_right
     (Nat.mul_le_mul_right _ (Nat.succ_le_of_lt best.isLt)) _
 
+private def replaceWorkWord {m : ℕ} {S : Type}
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (slot : Fin m) (word : List Bool) :=
+  { cfg with tapes := { cfg.tapes with
+    workTapes := Function.update cfg.tapes.workTapes slot (tapeOfList word) } }
+
+private theorem replaceWorkWord_embed {m n : ℕ} {S : Type}
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (e : Fin m ↪ Fin n)
+    (cells : Fin n → ℤ → Option Bool) (heads : Fin n → ℤ)
+    (slot : Fin m) (word : List Bool) :
+    (replaceWorkWord cfg slot word).embedTapes e cells heads =
+      replaceWorkWord (cfg.embedTapes e cells heads) (e slot) word := by
+  refine AuxPDA.Cfg.ext (Cfg.ext rfl rfl (funext fun i => ?_) rfl rfl) rfl
+  by_cases hi : i ∈ Set.range e
+  · obtain ⟨j, rfl⟩ := hi
+    change (embed e (replaceWorkWord cfg slot word).tapes cells heads).workTapes (e j) =
+      Function.update (embed e cfg.tapes cells heads).workTapes (e slot) (tapeOfList word) (e j)
+    rw [embed_workTapes_embed]
+    change Function.update cfg.tapes.workTapes slot (tapeOfList word) j = _
+    by_cases hj : j = slot
+    · rw [hj, Function.update_self, Function.update_self]
+    · rw [Function.update_of_ne hj, Function.update_of_ne (e.injective.ne hj),
+        embed_workTapes_embed]
+  · have ho : i ≠ e slot := fun h => hi ⟨slot, h.symm⟩
+    change (embed e (replaceWorkWord cfg slot word).tapes cells heads).workTapes i =
+      Function.update (embed e cfg.tapes cells heads).workTapes (e slot) (tapeOfList word) i
+    rw [embed_workTapes_of_notMem_range _ _ _ _ hi, Function.update_of_ne ho,
+      embed_workTapes_of_notMem_range _ _ _ _ hi]
+
+private theorem replaceWorkWord_embed_outside {m n : ℕ} {S : Type}
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (e : Fin m ↪ Fin n)
+    (cells : Fin n → ℤ → Option Bool) (heads : Fin n → ℤ)
+    (slot : Fin n) (word : List Bool) (hSlot : slot ∉ Set.range e) :
+    cfg.embedTapes e (Function.update cells slot (tapeOfList word)) heads =
+      replaceWorkWord (cfg.embedTapes e cells heads) slot word := by
+  refine AuxPDA.Cfg.ext (Cfg.ext rfl rfl (funext fun i => ?_) rfl rfl) rfl
+  change (embed e cfg.tapes (Function.update cells slot (tapeOfList word)) heads).workTapes i =
+    Function.update (embed e cfg.tapes cells heads).workTapes slot (tapeOfList word) i
+  by_cases hi : i ∈ Set.range e
+  · obtain ⟨j, rfl⟩ := hi
+    have ho : e j ≠ slot := fun h => hSlot ⟨j, h⟩
+    rw [embed_workTapes_embed, Function.update_of_ne ho, embed_workTapes_embed]
+  · rw [embed_workTapes_of_notMem_range _ _ _ _ hi]
+    by_cases hj : i = slot
+    · rw [hj, Function.update_self, Function.update_self]
+    · rw [Function.update_of_ne hj, Function.update_of_ne hj,
+        embed_workTapes_of_notMem_range _ _ _ _ hi]
+
+private theorem compiledLayerControllerEntry_replaceContext {core capacity : ℕ}
+    (k q : ℕ) (layout : ReplayVisitLayout core) (marker : List Bool)
+    (old next : LayerSweepRequest) :
+    let n := core + 2 + 4 + capacity + 1 + 1
+    compiledLayerControllerEntry (input := input) (capacity := capacity) k q layout marker
+      (next, none) =
+      replaceWorkWord (compiledLayerControllerEntry (capacity := capacity) k q layout marker
+        (old, none)) (controllerExtraBlock n k q 0) (encLayerSweepRequest next) := by
+  intro n
+  let pad := controllerSweepPad n k q
+  let tape := controllerExtraBlock n k q 0
+  let word (r : LayerSweepRequest) :=
+    tapeOfList ∘ controllerOuterWord (n := n) (k := k) (q := q) (r, none)
+  let base := appendLayerTallyTape (layerSweepLoadEntry (input := input)
+    (capacity := capacity) layout (fun _ => [])) marker
+  have hOutside : tape ∉ Set.range pad := controllerSweepPad_notMem (by
+    change n ≤ n + 8 + (k + 1 + 1) + (q + 1 + 1) + 0
+    omega)
+  have hw : word next =
+      Function.update (word old) tape (tapeOfList (encLayerSweepRequest next)) := by
+    funext i
+    change tapeOfList (if i.val = n + 2 then _ else if
+      i.val = n + 8 + (k + 1 + 1) + (q + 1 + 1) then _ else []) = _
+    by_cases hi : i = tape
+    · subst i
+      have hn : tape.val ≠ n + 2 := by
+        change n + 8 + (k + 1 + 1) + (q + 1 + 1) + 0 ≠ n + 2
+        omega
+      have hv : tape.val = n + 8 + (k + 1 + 1) + (q + 1 + 1) := rfl
+      rw [Function.update_self, ite_eq_right hn, ite_eq_left hv]
+    · rw [Function.update_of_ne hi]
+      have hn : i.val ≠ n + 8 + (k + 1 + 1) + (q + 1 + 1) := fun h => hi (Fin.ext h)
+      change tapeOfList (if i.val = n + 2 then _ else if
+        i.val = n + 8 + (k + 1 + 1) + (q + 1 + 1) then encLayerSweepRequest next else []) =
+        tapeOfList (if i.val = n + 2 then _ else if
+          i.val = n + 8 + (k + 1 + 1) + (q + 1 + 1) then encLayerSweepRequest old else [])
+      rw [ite_eq_right hn, ite_eq_right hn]
+  change base.embedTapes pad (word next) _ = _
+  rw [hw]
+  exact replaceWorkWord_embed_outside base pad _ _ tape _ hOutside
+
+private theorem replaceWorkWord_comm {m : ℕ} {S : Type}
+    (cfg : AuxPDA.Cfg m Bool Bool S input) {i j : Fin m} (hi : i ≠ j)
+    (first second : List Bool) :
+    replaceWorkWord (replaceWorkWord cfg i first) j second =
+      replaceWorkWord (replaceWorkWord cfg j second) i first := by
+  exact AuxPDA.Cfg.ext (Cfg.ext rfl rfl (Function.update_comm hi _ _ _) rfl rfl) rfl
+
+private theorem appendLayerTallyTape_replaceWord {m : ℕ} {S : Type}
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (old next : List Bool) :
+    appendLayerTallyTape cfg next =
+      replaceWorkWord (appendLayerTallyTape cfg old) (Fin.last m) next := by
+  refine AuxPDA.Cfg.ext (Cfg.ext rfl rfl (funext fun i => ?_) rfl rfl) rfl
+  change (appendLayerTallyTape cfg next).tapes.workTapes i =
+    Function.update (appendLayerTallyTape cfg old).tapes.workTapes (Fin.last m) (tapeOfList next) i
+  cases i using Fin.lastCases with
+  | last =>
+    rw [Function.update_self]
+    exact (appendLayerTallyTape_last cfg next).1
+  | cast i =>
+    change (appendLayerTallyTape cfg next).tapes.workTapes (layerAppendEmbedding m i) =
+      Function.update (appendLayerTallyTape cfg old).tapes.workTapes (Fin.last m) (tapeOfList next)
+        (layerAppendEmbedding m i)
+    have hOff : layerAppendEmbedding m i ≠ Fin.last m := Fin.castSucc_ne_last i
+    rw [Function.update_of_ne hOff]
+    exact (embed_workTapes_embed (layerAppendEmbedding m) cfg.tapes _ _ i).trans
+      (embed_workTapes_embed (layerAppendEmbedding m) cfg.tapes _ _ i).symm
+
+private theorem compiledLayerControllerEntry_replaceMarker {core capacity : ℕ}
+    (k q : ℕ) (layout : ReplayVisitLayout core) (old next : List Bool)
+    (regs : LayerControllerRegisters) :
+    let n := core + 2 + 4 + capacity + 1 + 1
+    compiledLayerControllerEntry (input := input) (capacity := capacity) k q layout next regs =
+      replaceWorkWord (compiledLayerControllerEntry (capacity := capacity) k q layout old regs)
+        (controllerSweepPad n k q (Fin.last (core + 2 + 4 + capacity + 1))) next := by
+  intro n
+  let base := layerSweepLoadEntry (input := input) (capacity := capacity) layout (fun _ => [])
+  let e := controllerSweepPad n k q
+  let words := tapeOfList ∘ controllerOuterWord (n := n) (k := k) (q := q) regs
+  let heads := controllerOuterHead (n := n) (k := k) (q := q)
+  change (appendLayerTallyTape base next).embedTapes e words heads =
+    replaceWorkWord ((appendLayerTallyTape base old).embedTapes e words heads) _ next
+  rw [appendLayerTallyTape_replaceWord base old next]
+  exact replaceWorkWord_embed _ e words heads _ _
+
+private theorem padLayerExit_replaceBaseWord {m : ℕ} {S : Type} (a b : ℕ)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (tape : Fin m) (word flag : List Bool)
+    (marks level : ℕ) :
+    padLayerExit a b (replaceWorkWord cfg tape word) flag marks level =
+      replaceWorkWord (padLayerExit a b cfg flag marks level)
+        (layerExitBasePad m a b tape) word := by
+  let adv := layerExitAdvancePad m a b
+  let pad := layerAdvancePad m a
+  let cells (i : Fin (layerExitTapeCount m a b)) :=
+    if i = layerExitFlag m a b then tapeOfList flag
+    else if i = layerExitMarker m a b then tapeOfList (List.replicate marks true)
+    else fun _ => none
+  let heads (i : Fin (layerExitTapeCount m a b)) : ℤ :=
+    if i = layerExitMarker m a b then (level : ℤ)
+    else if i = layerExitVerdictPad m a b (layerAdvanceQuery m b (Fin.last (b + 1))) then 1 else 0
+  have hi : padLayerAdvance a (replaceWorkWord cfg tape word) =
+      replaceWorkWord (padLayerAdvance a cfg) (pad tape) word :=
+    replaceWorkWord_embed _ _ _ _ _ _
+  change (padLayerAdvance a (replaceWorkWord cfg tape word)).embedTapes adv cells heads = _
+  rw [hi]
+  exact replaceWorkWord_embed _ adv cells heads _ _
+
+private theorem padLayerExit_replaceMarkerWord {m : ℕ} {S : Type} (a b : ℕ)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (word : List Bool) (marks₁ marks₂ level : ℕ) :
+    padLayerExit a b cfg word marks₂ level =
+      replaceWorkWord (padLayerExit a b cfg word marks₁ level)
+        (layerExitMarker m a b) (List.replicate marks₂ true) := by
+  let e := layerExitAdvancePad m a b
+  let marker := layerExitMarker m a b
+  let flag := layerExitFlag m a b
+  let base := padLayerAdvance a cfg
+  let words (marks : ℕ) (i : Fin (layerExitTapeCount m a b)) :=
+    if i = flag then tapeOfList word
+    else if i = marker then tapeOfList (List.replicate marks true)
+    else fun _ => none
+  have he : words marks₂ = Function.update (words marks₁) marker
+      (tapeOfList (List.replicate marks₂ true)) := by
+    funext i
+    by_cases hi : i = marker
+    · subst i
+      simp [words, marker, flag, (layerExitFlag_ne_marker m a b).symm]
+    · rw [Function.update_of_ne hi]
+      unfold words
+      rw [ite_eq_right hi, ite_eq_right hi]
+  change base.embedTapes e (words marks₂) _ = _
+  rw [he]
+  exact replaceWorkWord_embed_outside _ _ _ _ _ _ (layerExitMarker_outside m a b)
+
+private def seedBootContextTape (n k q a b : ℕ) :
+    Fin (layerExitTapeCount (controllerTapeCount n k q) a b) :=
+  layerExitBasePad (controllerTapeCount n k q) a b (controllerExtraBlock n k q 0)
+
+private def seedBootSweepTape (core capacity k q a b : ℕ) :
+    Fin (layerExitTapeCount (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q) a b) :=
+  let n := core + 2 + 4 + capacity + 1 + 1
+  layerExitBasePad (controllerTapeCount n k q) a b
+    (controllerSweepPad n k q (Fin.last (core + 2 + 4 + capacity + 1)))
+
+private theorem seedBootContextTape_ne_sweepTape (core capacity k q a b : ℕ) :
+    seedBootContextTape (core + 2 + 4 + capacity + 1 + 1) k q a b ≠
+      seedBootSweepTape core capacity k q a b := by
+  intro he
+  let n := core + 2 + 4 + capacity + 1 + 1
+  have h := (layerExitBasePad (controllerTapeCount n k q) a b).injective he
+  have hv := congrArg Fin.val h
+  change n + 8 + (k + 1 + 1) + (q + 1 + 1) + 0 = core + 2 + 4 + capacity + 1 at hv
+  omega
+
+private theorem seedBootLayerMarker_ne_base (n k q a b : ℕ)
+    (slot : Fin (controllerTapeCount n k q)) :
+    layerExitMarker (controllerTapeCount n k q) a b ≠
+      layerExitBasePad (controllerTapeCount n k q) a b slot := fun h =>
+  layerExitMarker_outside (controllerTapeCount n k q) a b
+    ⟨layerAdvancePad (controllerTapeCount n k q) a slot, h.symm⟩
+
+private theorem replaceWorkWord_same {m : ℕ} {S : Type}
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (slot : Fin m) (old next : List Bool) :
+    replaceWorkWord (replaceWorkWord cfg slot old) slot next = replaceWorkWord cfg slot next := by
+  unfold replaceWorkWord
+  rw [Function.update_idem]
+
+private theorem coldSeedControllerEntry_replace_fields {core capacity : ℕ} (k q : ℕ)
+    (layout : ReplayVisitLayout core) (marker : List Bool) (old next : LayerSweepRequest) :
+    let n := core + 2 + 4 + capacity + 1 + 1
+    let reset := controllerSweepPad n k q (Fin.last (core + 2 + 4 + capacity + 1))
+    let ctx := controllerExtraBlock n k q 0
+    coldSeedControllerEntry (input := input) (capacity := capacity) k q layout marker next =
+      replaceWorkWord
+        (replaceWorkWord (coldSeedControllerEntry (capacity := capacity) k q layout [] old)
+          ctx (encLayerSweepRequest next)) reset marker := by
+  intro n reset ctx
+  let tally := controllerRouteBlock n k q 4
+  let tag := encLayerControllerTally (some none)
+  have hReset : reset ≠ tally := by
+    intro he
+    have hv := congrArg Fin.val he
+    change core + 2 + 4 + capacity + 1 = n + 4 at hv
+    omega
+  have hCtx : ctx ≠ tally := by
+    intro he
+    have hv := congrArg Fin.val he
+    change n + 8 + (k + 1 + 1) + (q + 1 + 1) + 0 = n + 4 at hv
+    omega
+  let entry (marker : List Bool) (r : LayerSweepRequest) :=
+    compiledLayerControllerEntry (input := input) (capacity := capacity) k q layout marker (r, none)
+  have hMarker : entry marker next = replaceWorkWord (entry [] next) reset marker :=
+    compiledLayerControllerEntry_replaceMarker k q layout [] marker (next, none)
+  have hContext : entry [] next = replaceWorkWord (entry [] old) ctx (encLayerSweepRequest next) :=
+    compiledLayerControllerEntry_replaceContext k q layout [] old next
+  change replaceWorkWord (entry marker next) tally tag = _
+  rw [hMarker, hContext, replaceWorkWord_comm _ hReset, replaceWorkWord_comm _ hCtx]
+  rfl
+
+private noncomputable def emptyColdSeedEntry {core capacity : ℕ} (k q a b : ℕ)
+    (layout : ReplayVisitLayout core) :
+    AuxPDA.Cfg (layerExitTapeCount (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q) a b)
+      Bool Bool Unit input :=
+  replaceWorkWord (padLayerExit a b
+    (coldSeedControllerEntry (input := input) (capacity := capacity)
+      k q layout [] ⟨0, 0, 0, [], 0, 0⟩) [false] 0 0)
+    (seedBootContextTape (core + 2 + 4 + capacity + 1 + 1) k q a b) []
+
+private theorem emptyColdSeedEntry_fill {core capacity : ℕ} (k q a b : ℕ)
+    (layout : ReplayVisitLayout core) (marker : List Bool) (request : LayerSweepRequest)
+    (marks : ℕ) :
+    let n := core + 2 + 4 + capacity + 1 + 1
+    let ctx := seedBootContextTape n k q a b
+    let reset := seedBootSweepTape core capacity k q a b
+    let progress := layerExitMarker (controllerTapeCount n k q) a b
+    let empty := emptyColdSeedEntry (input := input) (capacity := capacity) k q a b layout
+    padLayerExit a b (coldSeedControllerEntry (capacity := capacity) k q layout marker request)
+      [false] marks 0 =
+      replaceWorkWord (replaceWorkWord (replaceWorkWord empty ctx (encLayerSweepRequest request))
+        reset marker) progress (List.replicate marks true) := by
+  intro n ctx reset progress empty
+  let first := padLayerExit a b
+    (coldSeedControllerEntry (input := input) (capacity := capacity) k q layout []
+      ⟨0, 0, 0, [], 0, 0⟩) [false] 0 0
+  rw [padLayerExit_replaceMarkerWord a b _ [false] 0 marks 0]
+  have hh := coldSeedControllerEntry_replace_fields (input := input) (capacity := capacity)
+    k q layout marker ⟨0, 0, 0, [], 0, 0⟩ request
+  rw [hh, padLayerExit_replaceBaseWord, padLayerExit_replaceBaseWord]
+  change replaceWorkWord (replaceWorkWord (replaceWorkWord first ctx (encLayerSweepRequest request))
+      reset marker) progress (List.replicate marks true) =
+    replaceWorkWord
+      (replaceWorkWord
+        (replaceWorkWord (replaceWorkWord first ctx []) ctx (encLayerSweepRequest request))
+        reset marker) progress (List.replicate marks true)
+  rw [replaceWorkWord_same]
+
+private theorem emptyColdSeedEntry_ready {core capacity : ℕ} (k q a b : ℕ)
+    (layout : ReplayVisitLayout core) :
+    let n := core + 2 + 4 + capacity + 1 + 1
+    let m := controllerTapeCount n k q
+    let ctx := seedBootContextTape n k q a b
+    let reset := seedBootSweepTape core capacity k q a b
+    let progress := layerExitMarker m a b
+    let empty := emptyColdSeedEntry (input := input) (capacity := capacity) k q a b layout
+    empty.tapes.inputPos = 0 ∧ empty.tapes.output = [] ∧ empty.stack = [] ∧
+    ∀ i ∈ [ctx, reset, progress],
+      empty.tapes.workTapes i = tapeOfList [] ∧ empty.tapes.workTapePos i = 0 := by
+  intro n m ctx reset progress empty
+  refine ⟨rfl, rfl, rfl, ?_⟩
+  let r : LayerSweepRequest := ⟨0, 0, 0, [], 0, 0⟩
+  let before := coldSeedControllerEntry (input := input) (capacity := capacity) k q layout [] r
+  let base := padLayerExit a b before [false] 0 0
+  let e := layerExitBasePad m a b
+  let req := controllerExtraBlock n k q 0
+  let sweep := controllerSweepPad n k q (Fin.last (core + 2 + 4 + capacity + 1))
+  let tally := controllerRouteBlock n k q 4
+  have hView := viewTapes_padLayerExit_base a b before [false] 0 0
+  have hWord (j : Fin m) : base.tapes.workTapes (e j) = before.tapes.workTapes j :=
+    congrArg (fun c => c.tapes.workTapes j) hView
+  have hPos (j : Fin m) : base.tapes.workTapePos (e j) = before.tapes.workTapePos j :=
+    congrArg (fun c => c.tapes.workTapePos j) hView
+  have hReq : before.tapes.workTapePos req = 0 := by
+    let rc := compiledLayerControllerEntry (input := input) (capacity := capacity)
+      k q layout [] (r, none)
+    change rc.tapes.workTapePos req = 0
+    have ready := compiledLayerControllerEntry_ready (input := input) (capacity := capacity)
+      k q layout [] (r, none) 0
+    apply ready.origin_at req
+    · change n ≤ n + 8 + (k + 1 + 1) + (q + 1 + 1) + 0
+      omega
+    · change n + 8 + (k + 1 + 1) + (q + 1 + 1) + 0 ≠ n + 8 + (k + 1)
+      omega
+    · change n + 8 + (k + 1 + 1) + (q + 1 + 1) + 0 ≠ n + 8 + (k + 1 + 1) + (q + 1)
+      omega
+  have hSweep :
+      before.tapes.workTapes sweep = tapeOfList [] ∧ before.tapes.workTapePos sweep = 0 := by
+    let rc := compiledLayerControllerEntry (input := input) (capacity := capacity)
+      k q layout [] (r, none)
+    let inner := layerSweepLoadEntry (input := input) (capacity := capacity) layout (fun _ => [])
+    let nested := appendLayerTallyTape inner []
+    have hOff : sweep ≠ tally := by
+      intro he
+      have hv := congrArg Fin.val he
+      change core + 2 + 4 + capacity + 1 = n + 4 at hv
+      omega
+    have hEq := appendLayerTallyTape_last inner []
+    have hW : rc.tapes.workTapes sweep = tapeOfList [] :=
+      (embed_workTapes_embed (controllerSweepPad n k q) nested.tapes _ _
+        (Fin.last (core + 2 + 4 + capacity + 1))).trans hEq.1
+    have hP : before.tapes.workTapePos sweep = 0 :=
+      (embed_workTapePos_embed (controllerSweepPad n k q) nested.tapes
+        (tapeOfList ∘ controllerOuterWord (r, none)) controllerOuterHead
+        (Fin.last (core + 2 + 4 + capacity + 1))).trans hEq.2
+    refine ⟨?_, hP⟩
+    change Function.update rc.tapes.workTapes tally _ sweep = _
+    rw [Function.update_of_ne hOff]
+    exact hW
+  intro i hi
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hi
+  rcases hi with rfl | rfl | rfl
+  · exact ⟨Function.update_self .., (hPos req).trans hReq⟩
+  · have hn := (seedBootContextTape_ne_sweepTape core capacity k q a b).symm
+    change Function.update base.tapes.workTapes ctx (tapeOfList []) reset = _ ∧
+      base.tapes.workTapePos reset = 0
+    rw [Function.update_of_ne hn]
+    exact ⟨(hWord sweep).trans hSweep.1, (hPos sweep).trans hSweep.2⟩
+  · have hn : progress ≠ ctx := seedBootLayerMarker_ne_base n k q a b req
+    change Function.update base.tapes.workTapes ctx (tapeOfList []) progress = _ ∧
+      base.tapes.workTapePos progress = 0
+    rw [Function.update_of_ne hn]
+    exact padLayerExit_marker a b before [false] 0 0
+
+private abbrev TapeWords {m : ℕ} {T : Type} (cfg : AuxPDA.Cfg m Bool Bool T input) :=
+  ∀ i, ∃ word, cfg.tapes.workTapes i = tapeOfList word
+
+private theorem TapeWords.embedTapes {m n : ℕ} {T : Type}
+    {cfg : AuxPDA.Cfg m Bool Bool T input} (h : TapeWords cfg)
+    (e : Fin m ↪ Fin n) (words : Fin n → List Bool) (heads : Fin n → ℤ) :
+    TapeWords (cfg.embedTapes e (tapeOfList ∘ words) heads) := by
+  intro i
+  by_cases hi : i ∈ Set.range e
+  · obtain ⟨j, rfl⟩ := hi
+    obtain ⟨word, hw⟩ := h j
+    exact ⟨word, (embed_workTapes_embed e cfg.tapes _ _ j).trans hw⟩
+  · exact ⟨words i, embed_workTapes_of_notMem_range e cfg.tapes _ _ hi⟩
+
+private theorem initialCfg_tapeWords {core capacity : ℕ}
+    (layout : ReplayVisitLayout core) (r : LayerSweepRequest) :
+    TapeWords (r.initialCfg (input := input) (capacity := capacity) (S := Unit) layout) := by
+  have hCore : TapeWords (initialReplayCfg (input := input) (S := Unit) layout r.limit r.seed) := by
+    intro i
+    exact ⟨_, rfl⟩
+  have hScan : TapeWords
+      (initialNativeLayerScan (input := input) (capacity := capacity) (S := Unit) layout
+        r.limit r.level r.target r.seed) :=
+    hCore.embedTapes _ _ _
+  exact hScan.embedTapes _ _ _
+
+private theorem coldSeedControllerEntry_tapeWords {core capacity : ℕ} (k q : ℕ)
+    (layout : ReplayVisitLayout core) (marker : List Bool) (r : LayerSweepRequest) :
+    TapeWords (coldSeedControllerEntry (input := input) (capacity := capacity) k q
+      layout marker r) := by
+  let n := core + 2 + 4 + capacity + 1 + 1
+  let data : LayerSweepRequest := ⟨0, 0, 0, [], 0, 0⟩
+  have hLoad : TapeWords (layerSweepLoadEntry (input := input) (capacity := capacity)
+      layout (fun _ => [])) := by
+    intro i
+    unfold layerSweepLoadEntry LayerSweepRequest.loadingCfg
+    change ∃ word, (if h : ∃ j, layerSweepEntryDestination layout capacity j = i ∧ 0 ≤ j.val
+      then tapeOfList [] else (data.initialCfg layout).tapes.workTapes i) = tapeOfList word
+    split
+    · exact ⟨[], rfl⟩
+    · exact initialCfg_tapeWords layout data i
+  have hNested : TapeWords (appendLayerTallyTape
+      (layerSweepLoadEntry (input := input) (capacity := capacity) layout (fun _ => [])) marker) :=
+    hLoad.embedTapes _ _ _
+  have hBase : TapeWords (compiledLayerControllerEntry (input := input)
+      (capacity := capacity) k q layout marker (r, none)) :=
+    hNested.embedTapes _ _ _
+  intro i
+  unfold coldSeedControllerEntry
+  let base := compiledLayerControllerEntry (input := input) (capacity := capacity)
+    k q layout marker (r, none)
+  change ∃ word, Function.update base.tapes.workTapes (controllerRouteBlock n k q 4)
+    (tapeOfList (encLayerControllerTally (some none))) i = tapeOfList word
+  by_cases hi : i = controllerRouteBlock n k q 4
+  · subst i
+    exact ⟨_, Function.update_self ..⟩
+  · rw [Function.update_of_ne hi]
+    exact hBase i
+
+private theorem paddedColdSeedEntry_tapeWords {core capacity : ℕ} (k q a b : ℕ)
+    (layout : ReplayVisitLayout core) (marker : List Bool) (r : LayerSweepRequest) (marks : ℕ) :
+    TapeWords (padLayerExit a b
+      (coldSeedControllerEntry (input := input) (capacity := capacity) k q layout marker r)
+        [false] marks 0) := by
+  have h := coldSeedControllerEntry_tapeWords (input := input) (capacity := capacity) k q
+    layout marker r
+  let m := controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q
+  have hAdvance : TapeWords (padLayerAdvance a
+      (coldSeedControllerEntry (input := input) (capacity := capacity) k q layout marker r)) := by
+    simpa only [padLayerAdvance, Function.comp_def, tapeOfList_nil] using
+      h.embedTapes (layerAdvancePad m a) (fun _ => [])
+        (fun i => if i = layerAdvanceQuery m a (Fin.last (a + 1)) then 1 else 0)
+  let words i :=
+    if i = layerExitFlag m a b then [false]
+    else if i = layerExitMarker m a b then List.replicate marks true
+    else []
+  intro i
+  let cfg := padLayerAdvance a
+    (coldSeedControllerEntry (input := input) (capacity := capacity) k q layout marker r)
+  let e := layerExitAdvancePad m a b
+  by_cases hi : i ∈ Set.range e
+  · obtain ⟨j, rfl⟩ := hi
+    obtain ⟨word, hw⟩ := hAdvance j
+    exact ⟨word, (embed_workTapes_embed e cfg.tapes _ _ j).trans hw⟩
+  · refine ⟨words i, (embed_workTapes_of_notMem_range e cfg.tapes _ _ hi).trans ?_⟩
+    change (if i = layerExitFlag m a b then tapeOfList [false]
+      else if i = layerExitMarker m a b then tapeOfList (List.replicate marks true)
+      else fun _ => none) = tapeOfList (words i)
+    by_cases hFlag : i = layerExitFlag m a b
+    · simp only [words, ite_eq_left hFlag]
+    · simp only [words, ite_eq_right hFlag]
+      split <;> simp [tapeOfList_nil]
+
+private abbrev StaticWorkAction (m : ℕ) := Fin m → Option (Option Bool) × SignType
+
+private def staticWorkScript {m : ℕ} (script : List (StaticWorkAction m)) :
+    MultiTapeTM m Bool (Fin (script.length + 1)) :=
+  MultiTapeTM.ofTr 0 fun q _ _ =>
+    if h : q.val < script.length then
+      ⟨0, script[q.val], none, some ⟨q.val + 1, Nat.succ_lt_succ h⟩⟩
+    else ⟨0, fun _ => (none, 0), none, none⟩
+
+private def applyStaticWorkAction {m : ℕ}
+    (cfg : Cfg m Bool Unit input) (action : StaticWorkAction m) : Cfg m Bool Unit input :=
+  (⟨0, action, none, none⟩ : Turing.Action m Bool Unit).apply cfg
+
+private theorem runFrom_staticWorkScript {m : ℕ} (script : List (StaticWorkAction m))
+    (suffix : List (StaticWorkAction m)) (index : Fin (script.length + 1))
+    (hSuffix : script.drop index.val = suffix) (cfg : Cfg m Bool Unit input) :
+    (staticWorkScript script).runFrom (cfg.withState (some index)) (suffix.length + 1) =
+      (suffix.foldl applyStaticWorkAction cfg).withState none := by
+  induction suffix generalizing index cfg with
+  | nil =>
+    have hIndex : ¬ index.val < script.length := by
+      have he := congrArg List.length hSuffix
+      simp only [List.length_drop, List.length_nil] at he
+      omega
+    rw [List.length_nil, Nat.zero_add, runFrom_one, step_of_state rfl]
+    simp only [staticWorkScript, tr_ofTr, dite_eq_right hIndex, List.foldl_nil]
+    refine Cfg.ext rfl ?_ ?_ ?_ ?_
+    · simp [Action.apply_inputPos, Cfg.withState]
+    · funext i j
+      simp [Action.apply_workTapes, Cfg.withState]
+    · funext i
+      simp [Action.apply_workTapePos, Cfg.withState]
+    · simp [Action.apply_output, Cfg.withState]
+  | cons action rest ih =>
+    have hIndex : index.val < script.length := by
+      have he := congrArg List.length hSuffix
+      simp only [List.length_drop, List.length_cons] at he
+      omega
+    have hGet : script[index.val] = action := by
+      have he := congrArg (fun xs => xs[0]?) hSuffix
+      simp only [List.getElem?_drop, Nat.add_zero, List.getElem?_cons_zero,
+        List.getElem?_eq_getElem hIndex, Option.some.injEq] at he
+      exact he
+    have hRest : script.drop (index.val + 1) = rest := by
+      have he := congrArg (List.drop 1) hSuffix
+      rw [List.drop_drop] at he
+      simpa only [List.drop_succ_cons, List.drop_zero] using he
+    let next : Fin (script.length + 1) := ⟨index.val + 1, Nat.succ_lt_succ hIndex⟩
+    rw [List.length_cons, show rest.length + 1 + 1 = 1 + (rest.length + 1) by omega,
+      runFrom_add, runFrom_one, step_of_state rfl]
+    simp only [staticWorkScript, tr_ofTr, dite_eq_left hIndex, hGet, List.foldl_cons]
+    change (staticWorkScript script).runFrom
+      ((applyStaticWorkAction cfg action).withState (some next)) (rest.length + 1) = _
+    exact ih next hRest (applyStaticWorkAction cfg action)
+
+private def fixedWriteActions {m : ℕ} (words : Fin m → List Bool) (width : ℕ) :
+    List (StaticWorkAction m) :=
+  (List.range width).map fun j i => (((words i)[j]?).map some, 1)
+
+private theorem foldl_fixedWriteActions {m : ℕ} (words : Fin m → List Bool) (width : ℕ)
+    (c : Cfg m Bool Unit input) (hState : c.state = none)
+    (hBlank : ∀ i j, c.workTapes i j = none)
+    (hHeads : ∀ i, c.workTapePos i = 0) :
+    (fixedWriteActions words width).foldl applyStaticWorkAction c =
+      { c with state := none, workTapes := fun i => tapeOfList ((words i).take width)
+               workTapePos := fun _ => (width : ℤ) } := by
+  induction width with
+  | zero =>
+    change c = _
+    refine Cfg.ext hState rfl (funext fun i => ?_) (funext hHeads) rfl
+    simpa only [List.take_zero, tapeOfList_nil] using funext (hBlank i)
+  | succ width ih =>
+    rw [fixedWriteActions, List.range_succ, List.map_append, List.foldl_append]
+    change applyStaticWorkAction ((fixedWriteActions words width).foldl applyStaticWorkAction c)
+      (fun i => (((words i)[width]?).map some, 1)) = _
+    rw [ih]
+    refine Cfg.ext rfl ?_ ?_ ?_ ?_
+    · simp [applyStaticWorkAction, Action.apply_inputPos]
+    · funext i
+      have hTake : (words i).take (width + 1) =
+          (words i).take width ++ ((words i)[width]?).toList := List.take_add_one
+      change _ = tapeOfList ((words i).take (width + 1))
+      rw [hTake]
+      cases hGet : (words i)[width]? with
+      | none => simp [applyStaticWorkAction, Action.apply_workTapes, hGet]
+      | some bit =>
+        obtain ⟨hIndex, _⟩ := List.getElem?_eq_some_iff.mp hGet
+        have hLen : ((words i).take width).length = width := by
+          simp [List.length_take, hIndex.le]
+        simp only [applyStaticWorkAction, Action.apply_workTapes, hGet, Option.map_some,
+          Option.toList_some]
+        rw [tapeOfList_append_single, hLen]
+    · funext i
+      simp [applyStaticWorkAction, Action.apply_workTapePos]
+    · simp [applyStaticWorkAction, Action.apply_output]
+
+private def fixedMoveActions {m : ℕ} (offset : Fin m → ℤ) (steps : ℕ) :
+    List (StaticWorkAction m) :=
+  (List.range steps).map fun j i =>
+    (none, if j < (offset i).natAbs then if 0 ≤ offset i then 1 else -1 else 0)
+
+private theorem foldl_fixedMoveActions {m : ℕ} (offset : Fin m → ℤ) (steps : ℕ)
+    (c : Cfg m Bool Unit input) (hState : c.state = none) :
+    (fixedMoveActions offset steps).foldl applyStaticWorkAction c =
+      { c with
+        state := none
+        workTapePos := fun i =>
+          c.workTapePos i +
+            if 0 ≤ offset i then (↑(min steps (offset i).natAbs) : ℤ)
+            else -(↑(min steps (offset i).natAbs) : ℤ) } := by
+  induction steps with
+  | zero =>
+    change c = _
+    refine Cfg.ext hState rfl rfl (funext fun i => ?_) rfl
+    simp
+  | succ steps ih =>
+    rw [fixedMoveActions, List.range_succ, List.map_append, List.foldl_append]
+    change applyStaticWorkAction
+      ((fixedMoveActions offset steps).foldl applyStaticWorkAction c)
+      (fun i => (none, if steps < (offset i).natAbs then if 0 ≤ offset i then 1 else -1 else 0)) = _
+    rw [ih]
+    refine Cfg.ext rfl ?_ ?_ (funext fun i => ?_) ?_
+    · simp [applyStaticWorkAction, Action.apply_inputPos]
+    · funext i j
+      simp [applyStaticWorkAction, Action.apply_workTapes]
+    · have inc : min (steps + 1) (offset i).natAbs =
+          min steps (offset i).natAbs + if steps < (offset i).natAbs then 1 else 0 := by
+        split <;> omega
+      simp only [applyStaticWorkAction, Action.apply_workTapePos, inc]
+      by_cases hLess : steps < (offset i).natAbs <;> by_cases hSign : 0 ≤ offset i <;>
+        simp [hLess, hSign] <;> omega
+    · simp [applyStaticWorkAction, Action.apply_output]
+
+private noncomputable def initializeFixedWorkTapes {m : ℕ}
+    (words : Fin m → List Bool) (heads : Fin m → ℤ) :=
+  let width := ∑ i, (words i).length
+  let offset i := heads i - (width : ℤ)
+  let steps := ∑ i, (offset i).natAbs
+  staticWorkScript (fixedWriteActions words width ++ fixedMoveActions offset steps)
+
+/-- A finite schedule installs a fixed layout on otherwise blank work tapes. -/
+private theorem runsBetween_initializeFixedWorkTapes {m : ℕ}
+    (words : Fin m → List Bool) (heads : Fin m → ℤ) (cfg : Cfg m Bool Unit input)
+    (hState : cfg.state = none)
+    (hBlank : ∀ i j, cfg.workTapes i j = none) (hOrigin : ∀ i, cfg.workTapePos i = 0) :
+    let width := ∑ i, (words i).length
+    let steps := ∑ i, (heads i - (width : ℤ)).natAbs
+    RunsBetween (initializeFixedWorkTapes words heads) cfg
+      { cfg with state := none, workTapes := fun i => tapeOfList (words i), workTapePos := heads }
+      (width + steps + 1) (m * (width + steps + 2)) := by
+  intro width steps
+  let offset (i : Fin m) := heads i - (width : ℤ)
+  let write := fixedWriteActions words width
+  let move := fixedMoveActions offset steps
+  have hLen : (write ++ move).length = width + steps := by
+    simp [write, move, fixedWriteActions, fixedMoveActions]
+  have hRun := runFrom_staticWorkScript (write ++ move) (write ++ move) 0 rfl cfg
+  change (initializeFixedWorkTapes words heads).runFrom _ _ = _ at hRun
+  conv at hRun =>
+    lhs
+    arg 2
+    rw [hLen]
+  rw [List.foldl_append] at hRun
+  have hWrite := foldl_fixedWriteActions words width cfg hState hBlank hOrigin
+  have hAllWord (i : Fin m) : (words i).length ≤ width :=
+    Finset.single_le_sum (fun j _ => Nat.zero_le (words j).length) (Finset.mem_univ i)
+  have hTapes : (fun i => tapeOfList ((words i).take width)) = fun i => tapeOfList (words i) :=
+    funext fun i => congrArg tapeOfList (List.take_of_length_le (hAllWord i))
+  rw [hTapes] at hWrite
+  apply RunsBetween.of_runFrom
+  refine hRun.trans ?_
+  rw [hWrite]
+  have hEnd := foldl_fixedMoveActions offset steps
+    { cfg with state := none, workTapes := fun i => tapeOfList (words i)
+               workTapePos := fun _ => (width : ℤ) } rfl
+  rw [hEnd]
+  refine Cfg.ext rfl rfl rfl (funext fun i => ?_) rfl
+  have hOffset : (offset i).natAbs ≤ steps :=
+    Finset.single_le_sum (fun j _ => Nat.zero_le (offset j).natAbs) (Finset.mem_univ i)
+  change (width : ℤ) +
+    (if 0 ≤ offset i then (↑(min steps (offset i).natAbs) : ℤ)
+      else -(↑(min steps (offset i).natAbs) : ℤ)) = heads i
+  rw [min_eq_right hOffset]
+  by_cases hi : 0 ≤ offset i
+  · rw [ite_eq_left hi, Int.natAbs_of_nonneg hi]
+    dsimp only [offset]
+    omega
+  · rw [ite_eq_right hi, Int.natCast_natAbs, abs_of_neg (lt_of_not_ge hi), neg_neg]
+    dsimp only [offset]
+    omega
+
+private abbrev bootScratchPad (m scratch : ℕ) : Fin m ↪ Fin (m + scratch) :=
+  Fin.castLEEmb (Nat.le_add_right _ _)
+
+private def bootScratchCfg {m : ℕ} {S : Type} (scratch : ℕ)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) :=
+  cfg.embedTapes (bootScratchPad m scratch) (fun _ _ => none) (fun _ => 0)
+
+private structure BootStage {m : ℕ} {State : Type}
+    (phase : CountingAuxPDA m Bool Bool State) (source target : AuxPDA.Cfg m Bool Bool Unit input)
+    (clock radius : ℕ) : Prop where
+  time : phase.HaltsWithin clock (Sequential.start phase source)
+  exactRun : ∃ trace, phase.runBranch (Sequential.start phase source) trace =
+    some ⟨target.tapes.withState none, target.stack⟩
+  heads : ∀ trace out, phase.runBranch (Sequential.start phase source) trace = some out →
+    ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ)
+
+private def blankBootCfg (m : ℕ) : AuxPDA.Cfg m Bool Bool Unit input :=
+  ⟨⟨none, 0, fun _ _ => none, fun _ => 0, []⟩, []⟩
+
+private theorem emptyColdSeedEntry_tapeWords {core capacity : ℕ} (k q a b : ℕ)
+    (layout : ReplayVisitLayout core) :
+    TapeWords (emptyColdSeedEntry (input := input) (capacity := capacity) k q a b layout) := by
+  let n := core + 2 + 4 + capacity + 1 + 1
+  let ctx := seedBootContextTape n k q a b
+  let dummy : LayerSweepRequest := ⟨0, 0, 0, [], 0, 0⟩
+  let base := padLayerExit a b
+    (coldSeedControllerEntry (input := input) (capacity := capacity) k q layout [] dummy)
+    [false] 0 0
+  have hWords := paddedColdSeedEntry_tapeWords (input := input) (capacity := capacity)
+    k q a b layout [] dummy 0
+  intro i
+  change ∃ w, Function.update base.tapes.workTapes ctx (tapeOfList []) i = tapeOfList w
+  by_cases hi : i = ctx
+  · exact ⟨[], hi.symm ▸ Function.update_self ..⟩
+  · rw [Function.update_of_ne hi]
+    exact hWords i
+
+/-- Install the input-independent part of the cold workspace using a finite deterministic
+schedule. The three input-dependent words can then be written into their blank destinations. -/
+private theorem exists_coldFixedStage {core capacity : ℕ} (k q a b scratch : ℕ)
+    (layout : ReplayVisitLayout core) :
+    let n := core + 2 + 4 + capacity + 1 + 1
+    let m := layerExitTapeCount (controllerTapeCount n k q) a b
+    ∃ (S : Type) (machine : CountingAuxPDA (m + scratch) Bool Bool S) (clock : ℕ),
+      Finite S ∧
+      (∀ {w : List Bool} (cfg : AuxPDA.Cfg _ Bool Bool S w), (machine.actions cfg).length ≤ 1) ∧
+      ∀ w : List Bool, BootStage machine (blankBootCfg (input := w) (m + scratch))
+        (bootScratchCfg scratch (emptyColdSeedEntry (capacity := capacity) k q a b layout))
+          clock clock := by
+  classical
+  intro n m
+  let ref := emptyColdSeedEntry (input := []) (capacity := capacity) k q a b layout
+  have hWords : TapeWords ref := emptyColdSeedEntry_tapeWords k q a b layout
+  let words (j : Fin m) := (hWords j).choose
+  let heads := ref.tapes.workTapePos
+  let tm := initializeFixedWorkTapes words heads
+  let pad := bootScratchPad m scratch
+  let whole := tm.extendTapes pad
+  let machine := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic whole)
+  let width := ∑ i, (words i).length
+  let steps := ∑ i, (heads i - (width : ℤ)).natAbs
+  let clock := width + steps + 1
+  refine ⟨layerMachineState machine, machine, clock, inferInstance,
+    fun _ => ofDeterministic_actions_length_le_one whole _, ?_⟩
+  intro w
+  let cfg := blankBootCfg (input := w) (m + scratch)
+  let empty := emptyColdSeedEntry (input := w) (capacity := capacity) k q a b layout
+  let dst := bootScratchCfg scratch empty
+  let base := blankBootCfg (input := w) m
+  have hRun := runsBetween_initializeFixedWorkTapes words heads base.tapes rfl
+    (fun _ _ => rfl) (fun _ => rfl)
+  let model : Cfg m Bool Unit w :=
+    { base.tapes with
+      state := none
+      workTapes := fun j => tapeOfList (words j)
+      workTapePos := heads }
+  have target : model = empty.tapes := by
+    refine Cfg.ext rfl rfl (funext fun i => ?_) rfl rfl
+    exact (hWords i).choose_spec.symm
+  change RunsBetween tm base.tapes model clock (m * (width + steps + 2)) at hRun
+  rw [target] at hRun
+  have hView : viewCfg pad cfg.tapes = base.tapes := rfl
+  rw [← hView] at hRun
+  have hWide := hRun.extendTapes pad (c := cfg.tapes)
+  have hExact : RunsBetween whole cfg.tapes dst.tapes clock
+      (m * (width + steps + 2) + (m + scratch - m)) := hWide
+  obtain ⟨hTime, ⟨before, hr, _⟩⟩ := deterministicAux_runBetween whole cfg dst.tapes hExact
+  refine ⟨hTime, ⟨before, hr⟩, ?_⟩
+  intro trace out hOut i
+  have hb := abs_workTapePos_le_of_length_le hOut (r := 0) (fun j => by rfl)
+    (hTime.length_le hOut) i
+  simpa only [Nat.zero_add] using hb
+
+/-- Run a work-word writer on a selected destination and blank scratch tapes. The enclosing
+configuration keeps its stack, output, input position, and all other work tapes. -/
+private theorem placeWordWriter {m k : ℕ} {S Q : Type}
+    (writer : CountingAuxPDA (k + 1) Bool Bool Q) (e : Fin (k + 1) ↪ Fin m)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (word : List Bool) (clock radius : ℕ)
+    (hInput : cfg.tapes.inputPos = 0)
+    (hBlank : ∀ j, cfg.tapes.workTapes (e j) = tapeOfList [])
+    (hZero : ∀ j, cfg.tapes.workTapePos (e j) = 0)
+    (hHeads : ∀ i, |cfg.tapes.workTapePos i| ≤ (radius : ℤ)) :
+    let start : AuxPDA.Cfg (k + 1) Bool Bool Q input :=
+      ⟨wordsCfgAt input 0 (some writer.q₀) (fun _ => []) cfg.tapes.output, cfg.stack⟩
+    let stop : AuxPDA.Cfg (k + 1) Bool Bool Q input :=
+      ⟨wordsCfgAt input 0 none (Function.update (fun _ => []) (Fin.last k) word)
+        cfg.tapes.output, cfg.stack⟩
+    writer.HaltsWithin clock start →
+    (∃ trace, writer.runBranch start trace = some stop) →
+    (∀ trace out, writer.runBranch start trace = some out →
+      ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ)) →
+    let phase := writer.extendTapes e
+    let entry := Sequential.start phase cfg
+    let target := { cfg.tapes.withState (none : Option Q) with
+      workTapes := Function.update cfg.tapes.workTapes (e (Fin.last k)) (tapeOfList word) }
+    phase.HaltsWithin clock entry ∧
+    (∃ trace, phase.runBranch entry trace = some ⟨target, cfg.stack⟩) ∧
+    ∀ trace out, phase.runBranch entry trace = some out →
+      ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ) := by
+  intro start stop hTime hExact hHead phase entry target
+  have hView : entry.viewTapes e = start := by
+    refine AuxPDA.Cfg.ext (Cfg.ext rfl hInput (funext hBlank) (funext hZero) rfl) rfl
+  have hLift : phase.HaltsWithin clock entry := HaltsWithin.extendTapes_view (hView.symm ▸ hTime)
+  refine ⟨hLift, ?_, ?_⟩
+  · obtain ⟨trace, hRun⟩ := hExact
+    refine ⟨trace, ?_⟩
+    change (writer.extendTapes e).runBranch entry trace = _
+    rw [runBranch_extendTapes_view, hView, hRun, Option.map_some]
+    apply congrArg some
+    have hW (i : Fin m) :
+        (embed e stop.tapes cfg.tapes.workTapes cfg.tapes.workTapePos).workTapes i =
+          target.workTapes i := by
+      by_cases hi : i ∈ Set.range e
+      · obtain ⟨j, rfl⟩ := hi
+        rw [embed_workTapes_embed]
+        change tapeOfList (Function.update (fun _ => []) (Fin.last k) word j) =
+          Function.update cfg.tapes.workTapes (e (Fin.last k)) (tapeOfList word) (e j)
+        by_cases hj : j = Fin.last k
+        · rw [hj, Function.update_self, Function.update_self]
+        · rw [Function.update_of_ne hj, Function.update_of_ne (e.injective.ne hj), hBlank]
+      · rw [embed_workTapes_of_notMem_range _ _ _ _ hi]
+        exact (Function.update_of_ne (fun h => hi ⟨Fin.last k, h.symm⟩) _ _).symm
+    have hP (i : Fin m) :
+        (embed e stop.tapes cfg.tapes.workTapes cfg.tapes.workTapePos).workTapePos i =
+          target.workTapePos i := by
+      by_cases hi : i ∈ Set.range e
+      · obtain ⟨j, rfl⟩ := hi
+        rw [embed_workTapePos_embed]
+        exact (hZero j).symm
+      · exact embed_workTapePos_of_notMem_range _ _ _ _ hi
+    exact AuxPDA.Cfg.ext
+      (Cfg.ext rfl hInput.symm (funext hW) (funext hP) rfl) rfl
+  · intro trace out hr
+    exact abs_workTapePos_le_extendTapes writer e entry radius hHeads
+      (fun tr done h => hHead tr done (hView ▸ h)) hr
+
+private def bootWriterTape {m scratch k : ℕ} (dest : Fin m) (hk : k ≤ scratch) :
+    Fin (k + 1) → Fin (m + scratch) :=
+  Fin.lastCases (bootScratchPad m scratch dest)
+    (fun j => ⟨m + j.val, Nat.add_lt_add_left (j.isLt.trans_le hk) m⟩)
+
+private def bootWriterPad {m scratch k : ℕ} (dest : Fin m) (hk : k ≤ scratch) :
+    Fin (k + 1) ↪ Fin (m + scratch) :=
+  ⟨bootWriterTape dest hk, by
+    intro i j he
+    have hv := congrArg Fin.val he
+    cases i using Fin.lastCases with
+    | last =>
+      cases j using Fin.lastCases with
+      | last => rfl
+      | cast j =>
+        simp only [bootWriterTape, Fin.lastCases_last, Fin.lastCases_castSucc] at hv
+        change dest.val = m + j.val at hv
+        exact (Nat.ne_of_lt (dest.isLt.trans_le (Nat.le_add_right _ _)) hv).elim
+    | cast i =>
+      cases j using Fin.lastCases with
+      | last =>
+        simp only [bootWriterTape, Fin.lastCases_last, Fin.lastCases_castSucc] at hv
+        change m + i.val = dest.val at hv
+        exact (Nat.ne_of_lt (dest.isLt.trans_le (Nat.le_add_right _ _)) hv.symm).elim
+      | cast j =>
+        simp only [bootWriterTape, Fin.lastCases_castSucc] at hv
+        change m + i.val = m + j.val at hv
+        exact congrArg Fin.castSucc (Fin.ext (Nat.add_left_cancel hv))⟩
+
+private theorem bootWriterStage {m k scratch : ℕ} {Q : Type}
+    (writer : CountingAuxPDA (k + 1) Bool Bool Q) (dest : Fin m) (hk : k ≤ scratch)
+    (cfg : AuxPDA.Cfg m Bool Bool Unit input) (word : List Bool) (clock radius : ℕ)
+    (hInput : cfg.tapes.inputPos = 0)
+    (hBlank : cfg.tapes.workTapes dest = tapeOfList [])
+    (hZero : cfg.tapes.workTapePos dest = 0)
+    (hHeads : ∀ i, |cfg.tapes.workTapePos i| ≤ (radius : ℤ)) :
+    let start : AuxPDA.Cfg (k + 1) Bool Bool Q input :=
+      ⟨wordsCfgAt input 0 (some writer.q₀) (fun _ => []) cfg.tapes.output, cfg.stack⟩
+    let stop : AuxPDA.Cfg (k + 1) Bool Bool Q input :=
+      ⟨wordsCfgAt input 0 none (Function.update (fun _ => []) (Fin.last k) word)
+        cfg.tapes.output, cfg.stack⟩
+    writer.HaltsWithin clock start →
+    (∃ trace, writer.runBranch start trace = some stop) →
+    (∀ trace out, writer.runBranch start trace = some out →
+      ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ)) →
+    BootStage (writer.extendTapes (bootWriterPad dest hk)) (bootScratchCfg scratch cfg)
+      (bootScratchCfg scratch (replaceWorkWord cfg dest word)) clock radius := by
+  intro start stop hTime hRun hPrefix
+  let pad := bootScratchPad m scratch
+  let wide := bootScratchCfg scratch cfg
+  let e := bootWriterPad dest hk
+  have hLast : e (Fin.last k) = pad dest := by
+    change bootWriterTape dest hk (Fin.last k) = _
+    rw [bootWriterTape, Fin.lastCases_last]
+  have hOutside (j : Fin k) : e j.castSucc ∉ Set.range pad := by
+    rintro ⟨i, he⟩
+    have hv := congrArg Fin.val he
+    change _ = (bootWriterTape dest hk j.castSucc).val at hv
+    simp only [bootWriterTape, Fin.lastCases_castSucc] at hv
+    change i.val = m + j.val at hv
+    have hi := i.isLt
+    omega
+  have hB (j : Fin (k + 1)) : wide.tapes.workTapes (e j) = tapeOfList [] := by
+    cases j using Fin.lastCases with
+    | last =>
+      rw [hLast]
+      exact (embed_workTapes_embed pad cfg.tapes _ _ dest).trans hBlank
+    | cast j =>
+      rw [show wide.tapes.workTapes (e j.castSucc) = (fun _ => none) from
+        embed_workTapes_of_notMem_range pad cfg.tapes _ _ (hOutside j)]
+      exact tapeOfList_nil.symm
+  have hZ (j : Fin (k + 1)) : wide.tapes.workTapePos (e j) = 0 := by
+    cases j using Fin.lastCases with
+    | last =>
+      rw [hLast]
+      exact (embed_workTapePos_embed pad cfg.tapes _ _ dest).trans hZero
+    | cast j =>
+      exact embed_workTapePos_of_notMem_range pad cfg.tapes _ _ (hOutside j)
+  have hW := embedTapes_headRadius cfg pad (fun _ _ => none) (fun _ => 0)
+    radius hHeads (fun _ _ => by simp)
+  obtain ⟨hClock, ⟨trace, hExact⟩, hSpace⟩ := placeWordWriter writer e wide word clock radius
+    hInput hB hZ hW hTime hRun hPrefix
+  refine ⟨hClock, ⟨trace, ?_⟩, hSpace⟩
+  let target := bootScratchCfg scratch (replaceWorkWord cfg dest word)
+  have h := congrArg (fun c => c.tapes.withState (none : Option Q))
+    (replaceWorkWord_embed cfg pad (fun _ _ => none) (fun _ => 0) dest word)
+  have hAnswer := congrArg (fun tapes => some (⟨tapes, cfg.stack⟩ :
+    AuxPDA.Cfg (m + scratch) Bool Bool Q input)) h
+  rw [hLast] at hExact
+  exact hExact.trans hAnswer.symm
+
+private theorem BootStage.seq {m : ℕ} {P Q : Type}
+    {prepare : CountingAuxPDA m Bool Bool P} {run : CountingAuxPDA m Bool Bool Q}
+    {source mid target : AuxPDA.Cfg m Bool Bool Unit input}
+    {firstClock secondClock radius : ℕ}
+    (hPrep : BootStage prepare source mid firstClock radius)
+    (hRun : BootStage run mid target secondClock radius)
+    (hDet : ∀ cfg : AuxPDA.Cfg m Bool Bool P input, (prepare.actions cfg).length ≤ 1) :
+    BootStage (prepare.seq run) source target (firstClock + secondClock) radius := by
+  let start := Sequential.start prepare source
+  let ready : AuxPDA.Cfg m Bool Bool P input := ⟨mid.tapes.withState none, mid.stack⟩
+  obtain ⟨before, hb⟩ := hPrep.exactRun
+  obtain ⟨after, ha⟩ := hRun.exactRun
+  have hStart : Sequential.start (prepare.seq run) source = Sequential.left run start :=
+    AuxPDA.Cfg.ext (Cfg.ext (congrArg some (seq_q₀ prepare run)) rfl rfl rfl rfl) rfl
+  have hUniq tr out (hr : prepare.runBranch start tr = some out) (hh : out.Halted) :
+      out = ready := by
+    have ht := runBranch_unique_of_actions_length_le_one prepare hDet hr hb hh
+      (show ready.Halted from rfl)
+    rw [ht, hb, Option.some.injEq] at hr
+    exact hr.symm
+  refine ⟨?_, ⟨before ++ after, ?_⟩, ?_⟩
+  · rw [hStart]
+    apply Sequential.haltsWithin_left prepare run hPrep.time
+    intro tr out hr hh
+    rw [hUniq tr out hr hh]
+    exact hRun.time
+  · rw [hStart]
+    exact Sequential.runBranch_append prepare run hb rfl ha
+  · intro trace out hr
+    rw [hStart] at hr
+    apply Sequential.runBranch_workTapePos prepare run start
+      (P := fun pos => ∀ i, |pos i| ≤ (radius : ℤ)) hPrep.heads ?_ hr
+    intro tr middle hr hh ts reached hs
+    rw [hUniq tr middle hr hh] at hs
+    exact hRun.heads ts reached hs
+
+private theorem BootStage.monoRadius {m : ℕ} {S : Type}
+    {phase : CountingAuxPDA m Bool Bool S}
+    {source target : AuxPDA.Cfg m Bool Bool Unit input} {clock radius bound : ℕ}
+    (h : BootStage phase source target clock radius) (hl : radius ≤ bound) :
+    BootStage phase source target clock bound :=
+  ⟨h.time, h.exactRun, fun tr out hr i => (h.heads tr out hr i).trans (Int.ofNat_le.mpr hl)⟩
+
+private theorem BootStage.targetHeads {m scratch : ℕ} {Q : Type}
+    {phase : CountingAuxPDA (m + scratch) Bool Bool Q}
+    {source : AuxPDA.Cfg (m + scratch) Bool Bool Unit input}
+    {target : AuxPDA.Cfg m Bool Bool Unit input} {clock radius : ℕ}
+    (h : BootStage phase source (bootScratchCfg scratch target) clock radius) :
+    ∀ i, |target.tapes.workTapePos i| ≤ (radius : ℤ) := by
+  obtain ⟨trace, hr⟩ := h.exactRun
+  intro i
+  let e := bootScratchPad m scratch
+  have hOut := h.heads trace _ hr (e i)
+  change |(embed e target.tapes (fun _ _ => none) (fun _ => 0)).workTapePos (e i)| ≤ _ at hOut
+  rwa [embed_workTapePos_embed] at hOut
+
+open AuxPDACompiler in
+private theorem exists_compiledSeedBoot {A : Type} (encA : A ↪ List Bool)
+    {core capacity : ℕ} (kCmd kReply aBank vBank : ℕ) (layout : ReplayVisitLayout core)
+    (markerFactor k mStack mState spaceWindow timeFactor timeDegree : ℕ) :
+    let n (a : A) := (encA a).length
+    let s (n : ℕ) := spaceWindow * (n.log2 + 1)
+    let t (n : ℕ) := timeFactor * (n + 1) ^ timeDegree
+    let N (a : A) := compiledGateCount mStack mState k (n a) (s (n a)) (t (n a))
+    let m := layerExitTapeCount
+      (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) kCmd kReply) aBank vBank
+    ∃ (scratch : ℕ) (State : Type) (boot : CountingAuxPDA (m + scratch) Bool Bool State)
+      (clock : ℕ → ℕ) (spaceFactor : ℕ), Finite State ∧ Cslib.PolynomiallyBounded clock ∧
+      (∀ {w : List Bool} (cfg : AuxPDA.Cfg _ Bool Bool State w), (boot.actions cfg).length ≤ 1) ∧
+      ∀ a : A,
+        let marker := layerSweepResetMarker markerFactor (n a)
+        let marks := 2 * compiledRounds (t (n a)) + 3
+        let cold := coldSeedControllerEntry (input := encA a) (capacity := capacity)
+          kCmd kReply layout marker (coldSeedRequest (N a))
+        let ready := padLayerExit aBank vBank cold [false] marks 0
+        BootStage boot (blankBootCfg (m + scratch)) (bootScratchCfg scratch ready)
+          (clock (n a)) (spaceFactor * ((n a).log2 + 1)) := by
+  intro n s t N m
+  let nested := core + 2 + 4 + capacity + 1 + 1
+  let ctx := seedBootContextTape nested kCmd kReply aBank vBank
+  let reset := seedBootSweepTape core capacity kCmd kReply aBank vBank
+  let progress := layerExitMarker (controllerTapeCount nested kCmd kReply) aBank vBank
+  have hMarks : ComputableInSpace
+      (fun a => List.replicate (2 * compiledRounds (t (n a)) + 3) true)
+      encA encBits (fun a => (n a).log2) :=
+    (compiledLayerMarks_inSpace encA timeFactor timeDegree).1.weaken
+      (.of_le_linear 1 1 fun _ => by simp [n])
+  obtain ⟨c, C, initC, clockC, spaceC, hFinC, hPolyC, hDetC, hC⟩ :=
+    exists_logspaceWordWriter (Stack := Bool)
+      (coldSeedRequest_inSpace encA k mStack mState spaceWindow timeFactor timeDegree)
+  obtain ⟨r, R, initR, clockR, spaceR, hFinR, hPolyR, hDetR, hR⟩ :=
+    exists_logspaceWordWriter (Stack := Bool) (layerSweepResetMarker_inSpace encA markerFactor)
+  obtain ⟨p, P, initP, clockP, spaceP, hFinP, hPolyP, hDetP, hP⟩ :=
+    exists_logspaceWordWriter (Stack := Bool) hMarks
+  let scratch := c + r + p
+  have hc : c ≤ scratch := by dsimp only [scratch]; omega
+  have hr : r ≤ scratch := by dsimp only [scratch]; omega
+  have hp : p ≤ scratch := by dsimp only [scratch]; omega
+  obtain ⟨F, fixed, fixedClock, hFinF, hDetF, hF⟩ :=
+    exists_coldFixedStage (capacity := capacity) kCmd kReply aBank vBank scratch layout
+  let setContext := initC.extendTapes (bootWriterPad (scratch := scratch) ctx hc)
+  let setReset := initR.extendTapes (bootWriterPad (scratch := scratch) reset hr)
+  let setProgress := initP.extendTapes (bootWriterPad (scratch := scratch) progress hp)
+  let boot := ((fixed.seq setContext).seq setReset).seq setProgress
+  let clock (n : ℕ) := fixedClock + clockC n + clockR n + clockP n
+  let spaceFactor := fixedClock + spaceC + spaceR + spaceP
+  have hClock : Cslib.PolynomiallyBounded clock :=
+    (((Cslib.PolynomiallyBounded.const fixedClock).add hPolyC).add hPolyR).add hPolyP
+  have hLiftDet {j : ℕ} {Q : Type} (writer : CountingAuxPDA j Bool Bool Q)
+      (e : Fin j ↪ Fin (m + scratch))
+      (h : ∀ {w : List Bool} (cfg : AuxPDA.Cfg _ Bool Bool Q w), (writer.actions cfg).length ≤ 1) :
+      ∀ {w : List Bool} (cfg : AuxPDA.Cfg _ Bool Bool Q w),
+        ((writer.extendTapes e).actions cfg).length ≤ 1 := by
+    intro w cfg
+    simpa only [actions_extendTapes_view, List.length_map] using h (cfg.viewTapes e)
+  have hDC {w : List Bool} := hLiftDet initC (bootWriterPad (scratch := scratch) ctx hc) hDetC
+    (w := w)
+  have hDR {w : List Bool} := hLiftDet initR (bootWriterPad (scratch := scratch) reset hr) hDetR
+    (w := w)
+  have hDP {w : List Bool} := hLiftDet initP (bootWriterPad (scratch := scratch) progress hp) hDetP
+    (w := w)
+  have hFirst {w : List Bool} := seq_actions_length_le_one fixed setContext (hDetF (w := w)) hDC
+  have hSecond {w : List Bool} :=
+    seq_actions_length_le_one (fixed.seq setContext) setReset (hFirst (w := w)) hDR
+  have hDet {w : List Bool} :=
+    seq_actions_length_le_one ((fixed.seq setContext).seq setReset) setProgress
+      (hSecond (w := w)) hDP
+  let _ : Finite F := hFinF
+  let _ : Finite C := hFinC
+  let _ : Finite R := hFinR
+  let _ : Finite P := hFinP
+  refine ⟨scratch, layerMachineState boot, boot, clock, spaceFactor, inferInstance, hClock,
+    hDet, ?_⟩
+  intro a marker marks cold ready
+  let L := (n a).log2 + 1
+  let radius := spaceFactor * L
+  let entry := emptyColdSeedEntry (input := encA a) (capacity := capacity)
+    kCmd kReply aBank vBank layout
+  let packet := encLayerSweepRequest (coldSeedRequest (N a))
+  let filledC := replaceWorkWord entry ctx packet
+  let filledR := replaceWorkWord filledC reset marker
+  let filledP := replaceWorkWord filledR progress (List.replicate marks true)
+  have hL : 1 ≤ L := Nat.succ_pos _
+  have hFixed : fixedClock ≤ radius := by
+    have h1 : fixedClock ≤ fixedClock * L := by
+      simpa only [Nat.mul_one] using Nat.mul_le_mul_left fixedClock hL
+    refine h1.trans (Nat.mul_le_mul_right L ?_)
+    dsimp only [spaceFactor]
+    omega
+  have hSpaceC : spaceC * L ≤ radius := Nat.mul_le_mul_right L (by dsimp only [spaceFactor]; omega)
+  have hSpaceR : spaceR * L ≤ radius := Nat.mul_le_mul_right L (by dsimp only [spaceFactor]; omega)
+  have hSpaceP : spaceP * L ≤ radius := Nat.mul_le_mul_right L (by dsimp only [spaceFactor]; omega)
+  have hGeometry := (emptyColdSeedEntry_ready (input := encA a) (capacity := capacity)
+    kCmd kReply aBank vBank layout)
+  obtain ⟨hInput, _, _, hBlank⟩ := hGeometry
+  change ∀ i ∈ [ctx, reset, progress],
+    entry.tapes.workTapes i = tapeOfList [] ∧ entry.tapes.workTapePos i = 0 at hBlank
+  have hCtx := hBlank ctx List.mem_cons_self
+  have hReset := hBlank reset (List.mem_cons_of_mem _ List.mem_cons_self)
+  have hProgress := hBlank progress (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+    List.mem_cons_self))
+  have hRC : reset ≠ ctx :=
+    (seedBootContextTape_ne_sweepTape core capacity kCmd kReply aBank vBank).symm
+  have hPC : progress ≠ ctx := seedBootLayerMarker_ne_base nested kCmd kReply aBank vBank _
+  have hPR : progress ≠ reset := seedBootLayerMarker_ne_base nested kCmd kReply aBank vBank _
+  have hStatic := (hF (encA a)).monoRadius hFixed
+  have hHeads : ∀ i, |entry.tapes.workTapePos i| ≤ (radius : ℤ) := hStatic.targetHeads
+  obtain ⟨tC, eC, sC⟩ := hC a entry.stack entry.tapes.output
+  obtain ⟨tR, eR, sR⟩ := hR a filledC.stack filledC.tapes.output
+  obtain ⟨tP, eP, sP⟩ := hP a filledR.stack filledR.tapes.output
+  have hContext : BootStage setContext (bootScratchCfg scratch entry)
+      (bootScratchCfg scratch filledC) (clockC (n a)) radius :=
+    bootWriterStage initC ctx hc entry packet (clockC (n a)) radius hInput hCtx.1 hCtx.2 hHeads
+      tC eC (fun tr out hRun i => (sC tr out hRun i).trans (Int.ofNat_le.mpr hSpaceC))
+  have hResetBlank : filledC.tapes.workTapes reset = tapeOfList [] :=
+    (Function.update_of_ne hRC _ _).trans hReset.1
+  have hResetStage : BootStage setReset (bootScratchCfg scratch filledC)
+      (bootScratchCfg scratch filledR) (clockR (n a)) radius :=
+    bootWriterStage initR reset hr filledC marker (clockR (n a)) radius hInput hResetBlank
+      hReset.2 hHeads tR eR
+      (fun tr out hRun i => (sR tr out hRun i).trans (Int.ofNat_le.mpr hSpaceR))
+  have hProgressBlank : filledR.tapes.workTapes progress = tapeOfList [] :=
+    (Function.update_of_ne hPR _ _).trans ((Function.update_of_ne hPC _ _).trans hProgress.1)
+  have hProgressStage : BootStage setProgress (bootScratchCfg scratch filledR)
+      (bootScratchCfg scratch filledP) (clockP (n a)) radius :=
+    bootWriterStage initP progress hp filledR (List.replicate marks true) (clockP (n a)) radius
+      hInput hProgressBlank hProgress.2 hHeads tP eP
+      (fun tr out hRun i => (sP tr out hRun i).trans (Int.ofNat_le.mpr hSpaceP))
+  have hTarget : ready = filledP :=
+    emptyColdSeedEntry_fill (capacity := capacity) kCmd kReply aBank vBank layout marker
+      (coldSeedRequest (N a)) marks
+  rw [hTarget]
+  exact ((hStatic.seq hContext hDetF).seq hResetStage hFirst).seq hProgressStage hSecond
+
 end SeedSearch
 
 end LayerContinuation
