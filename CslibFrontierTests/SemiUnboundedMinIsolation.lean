@@ -386,7 +386,7 @@ example (seed : List Bool) :
     r.runPreparedFrom exCircuit (by decide) call 3 (some state) =
       [some ⟨3, 17, none⟩, some ⟨2, 10, none⟩, some ⟨3, 17, none⟩] := rfl
 
--- A completed tie has no tally payload, but both routing flags still select completion.
+-- A tied minimum has both completion routing flags and a one-bit result tag.
 open Turing Turing.MultiTapeTM in
 example :
     let rejected := encOption encLayerControllerCommand none
@@ -395,7 +395,7 @@ example :
       (layerRouteFlagT high).run (layerRouteFlagT high).q₀ word
     read true rejected = [false] ∧ read false rejected = [false] ∧
       read true tied = [true] ∧ read false tied = [true] ∧
-      (layerCommandValueT false).run (layerCommandValueT false).q₀ tied = [] :=
+      (layerCommandValueT false).run (layerCommandValueT false).q₀ tied = [true] :=
   ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 -- Selecting a longer child ID retains the seed and the nonzero count and weight sum.
@@ -1311,5 +1311,27 @@ example :
     resetLayerController_fromCfg layout start [true, false] [] ws offsets hReady
   refine ⟨trace, _, hTrace, rfl, rfl, ?_, rfl, rfl, rfl⟩
   exact tapeOfList_nil.symm
+
+-- A tied minimum stops the controller and still writes a completion tag.
+open Turing Turing.MultiTapeTM Turing.CountingAuxPDA in
+example :
+    let tapes := Function.Embedding.refl (Fin 6)
+    let value : LayerCommandValue := .inr none
+    let cfg : AuxPDA.Cfg 6 Bool Bool Unit [] :=
+      ⟨wordsCfgAt [] 0 none (layerValueEntryWords value) [], [false]⟩
+    let project := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic
+      (projectLiveLayerCommandValue false (layerValueProjection tapes)))
+    let reset := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic
+      (resetLayerController (layerValueResetTapes tapes false)))
+    let machine := project.seq reset
+    ∃ trace out, machine.runBranch (Sequential.start machine cfg) trace = some out ∧
+      out.Halted ∧ out.tapes.workTapes 2 = tapeOfList [] ∧
+      out.tapes.workTapes 4 = tapeOfList [true] ∧ out.stack = [false] := by
+  intro tapes value cfg project reset machine
+  have hWords (i : Fin 6) : cfg.tapes.workTapes (tapes i) =
+      tapeOfList (layerValueEntryWords value i) := rfl
+  obtain ⟨_, _, trace, hr, _⟩ := layerValueCommand_fromCfg tapes value cfg hWords (fun _ => rfl)
+  have hExit := layerValueExit_selected tapes value (cfg.tapes.withState none) hWords
+  exact ⟨trace, _, hr, rfl, hExit 2, hExit 4, rfl⟩
 
 end CslibFrontierTests.SemiUnboundedMinIsolation
