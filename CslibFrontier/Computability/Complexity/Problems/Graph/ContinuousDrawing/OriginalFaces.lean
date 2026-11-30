@@ -13,15 +13,16 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.R
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.VertexStars
 import CslibFrontier.Foundations.Geometry.Polygonal.Germs
 import CslibFrontier.Foundations.Topology.RelativeComponents
+import Mathlib.Algebra.Order.Field.Pi
 import Mathlib.Analysis.Normed.Affine.AddTorsor
 import Mathlib.Topology.MetricSpace.HausdorffDistance
 
 /-!
 # Face orbits and access paths in a continuous embedding
 
-One family of small radial cuts assigns each face orbit a component of the
-original complement. The last contacts of finitely many prescribed access
-paths identify the orbits mapped to their target components.
+Small radial cuts assign each face orbit a component of the original complement.
+The last contacts of finitely many prescribed access paths give stable orbit
+labels for their target components.
 -/
 
 public section
@@ -63,65 +64,130 @@ private theorem IsEmbedding.exists_access_cutoff (h : D.IsEmbedding)
   have hdist : (ρ : ℝ) < dist (p s) (D.vertex w) := by exact_mod_cast hh
   exact ((hcuts w hw).trans ((min_le_left _ _).trans_lt hdist)).not_ge (mem_closedBall.mp hm)
 
+private theorem IsEmbedding.exists_stable_access_vertexSector (h : D.IsEmbedding)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
+    {ε₀ : ℝ} (hε₀ : 0 < ε₀) {r : RotationSystem G}
+    (hrot : ∀ cuts : D.DiskCuts, (∀ v ∈ G.vertices, cuts.radius v < ε₀) →
+      cuts.ClockwiseOrder r)
+    (a : G.Dart) {x : ℂ} (p : Path (D.vertex a.vertex) x)
+    (hp : ∀ t : unitInterval, t ≠ 0 → p t ∉ D.support) :
+    ∃ (ε : ℝ) (d : G.Dart), 0 < ε ∧ d.vertex = a.vertex ∧
+      ∀ Q : D.DiskCuts, (∀ v ∈ G.vertices, Q.radius v < ε) →
+        ∃ t : unitInterval, p t ∈ sphere (D.vertex a.vertex) (Q.radius a.vertex) ∧
+          (∀ u : unitInterval, t < u → Q.radius a.vertex < dist (p u) (D.vertex a.vertex)) ∧
+          (∀ s ∈ Ioc (0 : ℝ) 1,
+            JoinedIn Q.supportᶜ x (AffineMap.lineMap (D.vertex a.vertex) (p t) s)) ∧
+          Q.InVertexSector r d ((p t - D.vertex a.vertex).arg : Real.Angle) := by
+  let T := {b : G.Dart // b.vertex = a.vertex ∧ r.rotate b ≠ b}
+  have hvert (b : T) : (r.rotate b.val).vertex = a.vertex :=
+    (r.vertex_rotate b.val).trans b.property.1
+  let q (b : T) : Path (D.vertex (r.rotate b.val).vertex) x :=
+    p.cast (congrArg D.vertex (hvert b)) rfl
+  have hdata (b : T) := h.exists_stable_access_contact_order
+    (vertex_mem hG (r.rotate b.val)) (r.vertex_rotate b.val) b.property.2 (q b)
+    (by simpa only [q, Path.cast_coe] using hp)
+  choose radius hpos hstable using hdata
+  obtain ⟨η, hη, hcompat⟩ := h.exists_access_cutoff (vertex_mem hG a) p hp
+  obtain ⟨δ, hδ, hδlt⟩ := Pi.exists_forall_pos_add_lt (x := fun _ => (0 : ℝ)) hpos
+  simp only [zero_add] at hδlt
+  let ε := min ε₀ (min η δ)
+  have hε : 0 < ε := lt_min hε₀ (lt_min hη hδ)
+  have hε₀' : ε ≤ ε₀ := min_le_left _ _
+  have hεη : ε ≤ η := (min_le_right _ _).trans (min_le_left _ _)
+  have hεδ : ε ≤ δ := (min_le_right _ _).trans (min_le_right _ _)
+  obtain ⟨P, _, _, _, hPrad, _, _, _, _, _, _, _, _⟩ :=
+    h.exists_diskCuts_preserving_frontiers hG hε isClosed_empty (fun _ _ => notMem_empty _)
+  have hP (v : ℕ) (hv : v ∈ G.vertices) : P.radius v < ε :=
+    (hPrad v hv).1.trans_le (hPrad v hv).2
+  have haccess (Q : D.DiskCuts) (hQ : ∀ v ∈ G.vertices, Q.radius v < ε) :=
+    Q.exists_access_vertexSector h hG (hrot Q (fun v hv => (hQ v hv).trans_le hε₀'))
+      a p hp
+      (hcompat Q (fun v hv => (hQ v hv).trans_le hεη)).1
+      (hcompat Q (fun v hv => (hQ v hv).trans_le hεη)).2
+  obtain ⟨s, hs, hsAfter, _, d, ⟨hd, hsSector⟩, _⟩ := haccess P hP
+  refine ⟨ε, d, hε, hd, fun Q hQ => ?_⟩
+  obtain ⟨t, ht, htAfter, htRay, e, ⟨he, htSector⟩, _⟩ := haccess Q hQ
+  refine ⟨t, ht, htAfter, htRay, ?_⟩
+  by_cases hleaf : r.rotate d = d
+  · have heq := ((r.sameCycle_iff d e).2 (hd.trans he.symm)).eq_of_left hleaf
+    simpa only [← heq] using htSector
+  · let b : T := ⟨d, hd, hleaf⟩
+    have hbound (R : D.DiskCuts) (hR : ∀ v ∈ G.vertices, R.radius v < ε) :
+        R.radius (r.rotate b.val).vertex < radius b :=
+      (hR _ (vertex_mem hG _)).trans_le (hεδ.trans (hδlt b).le)
+    have ho := hstable b P Q (hbound P hP) (hbound Q hQ) s t
+      (by simpa only [q, Path.cast_coe, hvert] using hs)
+      (by simpa only [q, Path.cast_coe, hvert] using hsAfter)
+      (by simpa only [q, Path.cast_coe, hvert] using ht)
+      (by simpa only [q, Path.cast_coe, hvert] using htAfter)
+    rw [DiskCuts.InVertexSector, ite_eq_right hleaf] at hsSector ⊢
+    have hvd := (r.vertex_rotate d).trans hd
+    exact (by simpa only [q, Path.cast_coe, b, hvd] using ho :
+      sbtw (P.direction (r.rotate d)) ((p s - D.vertex a.vertex).arg : Real.Angle)
+          (P.direction d) ↔
+        sbtw (Q.direction (r.rotate d)) ((p t - D.vertex a.vertex).arg : Real.Angle)
+          (Q.direction d)).mp hsSector
+
 /-- For an embedded graph with an edge, arbitrarily small cuts give a genus-zero
 rotation whose face orbits map onto the original complement components. Within
 each graph component, distinct orbits have distinct images. For each of finitely
 many specified access paths, the sector of its last contact maps to the
 component of its target. Every choice of cuts below the returned radius bound
-has the same clockwise rotation. -/
+gives the same clockwise rotation and the same sector for each prescribed path. -/
 theorem IsEmbedding.exists_face_map_complement (hD : D.IsEmbedding)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) (hE : G.edges ≠ [])
     {ε : ℝ} (hε : 0 < ε) {ι : Type*} [Finite ι]
     (a : ι → G.Dart) (x : ι → ℂ) (p : ∀ i, Path (D.vertex (a i).vertex) (x i))
     (hp : ∀ i (t : unitInterval), t ≠ 0 → p i t ∉ D.support) :
     ∃ (cuts : D.DiskCuts) (r : RotationSystem G)
-      (f : r.Face → {C : Set ℂ | ∃ z ∉ D.support, connectedComponentIn D.supportᶜ z = C}),
-      ∃ η ∈ Ioc 0 ε,
+      (f : r.Face → {C : Set ℂ | ∃ z ∉ D.support, connectedComponentIn D.supportᶜ z = C})
+      (label : ι → G.Dart) (η : ℝ), η ∈ Ioc 0 ε ∧
       (∀ v ∈ G.vertices, cuts.radius v < η) ∧
       (∀ Q : D.DiskCuts, (∀ v ∈ G.vertices, Q.radius v < η) → Q.ClockwiseOrder r) ∧
       r.NumericalGenusZero ∧
       Function.Surjective f ∧
       (∀ d e, RotationCertificate.SameComponent G d.vertex e.vertex →
         (f (Quotient.mk _ d) = f (Quotient.mk _ e) ↔ r.faceNext.SameCycle d e)) ∧
-      ∀ i, ∃ (t : unitInterval) (d : G.Dart),
-        p i t ∈ sphere (D.vertex (a i).vertex) (cuts.radius (a i).vertex) ∧
-        (∀ u : unitInterval, t < u →
-          cuts.radius (a i).vertex < dist (p i u) (D.vertex (a i).vertex)) ∧
-        d.vertex = (a i).vertex ∧
-        cuts.InVertexSector r d ((p i t - D.vertex (a i).vertex).arg : Real.Angle) ∧
-        (f (Quotient.mk _ d)).val = connectedComponentIn D.supportᶜ (x i) := by
+      (∀ i, (label i).vertex = (a i).vertex) ∧
+      (∀ Q : D.DiskCuts, (∀ v ∈ G.vertices, Q.radius v < η) →
+        ∀ i, ∃ t : unitInterval, p i t ∈ sphere (D.vertex (a i).vertex) (Q.radius (a i).vertex) ∧
+          (∀ u : unitInterval, t < u →
+            Q.radius (a i).vertex < dist (p i u) (D.vertex (a i).vertex)) ∧
+          Q.InVertexSector r (label i) ((p i t - D.vertex (a i).vertex).arg : Real.Angle)) ∧
+      ∀ i, (f (Quotient.mk _ (label i))).val = connectedComponentIn D.supportᶜ (x i) := by
   have hxD (i : ι) : x i ∉ D.support := by simpa only [Path.target] using hp i 1 one_ne_zero
   have hKvertex (v : ℕ) (hv : v ∈ G.vertices) : D.vertex v ∉ range x := by
     rintro ⟨i, he⟩
     exact hxD i (he.symm ▸ Or.inl ⟨v, hv, rfl⟩)
-  choose δ hδ hcutoff using fun i =>
-    hD.exists_access_cutoff (vertex_mem hG (a i)) (p i) (hp i)
   obtain ⟨ρ, r, hρ, hgenus, _, hstable⟩ := hD.exists_stable_diskCuts_rotation hG
-  let bound := min ε ρ
-  have hfinite : (insert bound (range δ)).Finite := (finite_range δ).insert bound
-  obtain ⟨η, hηmem, hηle⟩ := hfinite.isCompact.exists_isLeast ⟨bound, mem_insert _ _⟩
-  have hη : 0 < η := by
-    rcases hηmem with he | ⟨i, rfl⟩
-    · exact he.symm ▸ lt_min hε hρ
-    · exact hδ i
-  have hηbound : η ≤ bound := hηle (mem_insert _ _)
+  choose radius label hpos hvertex hlabel using fun i =>
+    hD.exists_stable_access_vertexSector hG hρ hstable (a i) (p i) (hp i)
+  obtain ⟨δ, hδ, hδlt⟩ := Pi.exists_forall_pos_add_lt (x := fun _ => (0 : ℝ)) hpos
+  simp only [zero_add] at hδlt
+  let η := min (min ε ρ) δ
+  have hη : 0 < η := lt_min (lt_min hε hρ) hδ
+  have hηε : η ≤ ε := (min_le_left _ _).trans (min_le_left _ _)
+  have hηρ : η ≤ ρ := (min_le_left _ _).trans (min_le_right _ _)
+  have hηδ : η ≤ δ := min_le_right _ _
   obtain ⟨cuts, E, W, _, hsmall, _, hxW, _, hWmatch, _, _, _, _⟩ :=
     hD.exists_diskCuts_preserving_frontiers hG hη (finite_range x).isClosed hKvertex
   have hrad (v : ℕ) (hv : v ∈ G.vertices) : cuts.radius v < η :=
     (hsmall v hv).1.trans_le (hsmall v hv).2
   have hsmallRotation (Q : D.DiskCuts) (hQ : ∀ v ∈ G.vertices, Q.radius v < η) :
-      Q.ClockwiseOrder r := hstable Q (fun v hv => (hQ v hv).trans_le
-        (hηbound.trans (min_le_right _ _)))
+      Q.ClockwiseOrder r := hstable Q (fun v hv => (hQ v hv).trans_le hηρ)
   have hclock := hsmallRotation cuts hrad
   obtain ⟨cutFace, hsurj, hsame, hsector⟩ := cuts.exists_face_map_complement hD hG hclock hE
-  refine ⟨cuts, r, E.symm ∘ cutFace, η, ⟨hη, hηbound.trans (min_le_left _ _)⟩,
+  have haccess (Q : D.DiskCuts) (hQ : ∀ v ∈ G.vertices, Q.radius v < η) (i : ι) :=
+    hlabel i Q (fun v hv => (hQ v hv).trans_le (hηδ.trans (hδlt i).le))
+  refine ⟨cuts, r, E.symm ∘ cutFace, label, η, ⟨hη, hηε⟩,
     hrad, hsmallRotation, hgenus, E.symm.surjective.comp hsurj,
-    fun d e hde => E.symm.injective.eq_iff.trans (hsame d e hde), fun i => ?_⟩
-  obtain ⟨hfar, hclear⟩ := hcutoff i cuts
-    (fun v hv => (hrad v hv).trans_le (hηle (mem_insert_of_mem _ (mem_range_self i))))
-  obtain ⟨t, ht, hpost, hray, d, ⟨hd, hangle⟩, _⟩ :=
-    cuts.exists_access_vertexSector hD hG hclock (a i) (p i) (hp i) hfar hclear
-  refine ⟨t, d, ht, hpost, hd, hangle, ?_⟩
+    fun d e hde => E.symm.injective.eq_iff.trans (hsame d e hde), hvertex,
+    (fun Q hQ i => ?_), fun i => ?_⟩
+  · obtain ⟨t, ht, hpost, _, hangle⟩ := haccess Q hQ i
+    exact ⟨t, ht, hpost, hangle⟩
+  obtain ⟨t, ht, _, hray, hangle⟩ := haccess cuts hrad i
+  let d := label i
+  have hd : d.vertex = (a i).vertex := hvertex i
   let z := D.vertex (a i).vertex
   let w := AffineMap.lineMap z (p i t) (1 / 8 : ℝ)
   have hw : dist w z = (1 / 8) * cuts.radius (a i).vertex := by

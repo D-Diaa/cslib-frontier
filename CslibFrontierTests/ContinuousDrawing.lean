@@ -655,13 +655,11 @@ example : ∃ (r : oneLoop.RotationSystem) (d e : oneLoop.Dart), ¬ r.faceNext.S
       rw [he, Complex.norm_real, Real.norm_of_nonneg (by linarith)]
       linarith
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
-  obtain ⟨_, r, f, _, _, _, _, _, _, _, hface⟩ :=
+  obtain ⟨_, r, f, label, _, _, _, _, _, _, _, _, _, hface⟩ :=
     loopDrawing_embedding.exists_face_map_complement hdecl (by decide) zero_lt_one a x p hp
-  obtain ⟨_, d, _, _, _, _, hd⟩ := hface false
-  obtain ⟨_, e, _, _, _, _, he⟩ := hface true
-  refine ⟨r, d, e, fun h => not_joinedIn_loopDrawing_compl ?_⟩
+  refine ⟨r, label false, label true, fun h => not_joinedIn_loopDrawing_compl ?_⟩
   have heq := congrArg (fun F => (f F).val) (Quotient.sound h)
-  rw [hd, he] at heq
+  rw [hface false, hface true] at heq
   have hx (side : Bool) : x side ∉ loopDrawing.support := by
     simpa only [Path.target] using hp side 1 one_ne_zero
   exact (loopDrawing.isCompact_support.isClosed.isOpen_compl.joinedIn_iff_connectedComponentIn_eq
