@@ -23,39 +23,6 @@ namespace Turing.CountingAuxPDA
 
 variable {k : ℕ} {Symbol StackSym First Second : Type*} {input : List Symbol}
 
-private theorem haltsWithin_map_actions
-    (source : CountingAuxPDA k Symbol StackSym First)
-    (target : CountingAuxPDA k Symbol StackSym Second)
-    (embed : AuxPDA.Cfg k Symbol StackSym First input → AuxPDA.Cfg k Symbol StackSym Second input)
-    (lift : AuxPDA.Action k Symbol StackSym First → AuxPDA.Action k Symbol StackSym Second)
-    (actions_eq : ∀ cfg, ¬ cfg.Halted → target.actions (embed cfg) = (source.actions cfg).map lift)
-    (apply_eq : ∀ cfg act, (lift act).apply? (embed cfg) = (act.apply? cfg).map embed)
-    {cfg : AuxPDA.Cfg k Symbol StackSym First input} {fuel bound : ℕ}
-    (h : source.HaltsWithin fuel cfg)
-    (hcontinuation : ∀ indices out, source.runBranch cfg indices = some out →
-      out.Halted → target.HaltsWithin bound (embed out)) :
-    target.HaltsWithin (fuel + bound) (embed cfg) := by
-  induction h with
-  | @halt fuel cfg hh =>
-    exact (hcontinuation [] cfg rfl hh).mono (Nat.le_add_left _ _)
-  | @step fuel cfg hnonempty hvalid hnext ih =>
-    have hlive : ¬ cfg.Halted := fun hh => hnonempty (source.actions_of_halted hh)
-    have ha := actions_eq cfg hlive
-    have hlen : (target.actions (embed cfg)).length = (source.actions cfg).length := by simp [ha]
-    rw [Nat.succ_add]
-    refine .step (by simpa only [ha, ne_eq, List.map_eq_nil_iff] using hnonempty) ?_ ?_
-    · intro i
-      have hv := hvalid (i.cast hlen)
-      simpa only [ha, List.getElem_map, Fin.val_cast, apply_eq, Option.isSome_map] using hv
-    · intro i next hstep
-      have hmap : (((source.actions cfg)[(i.cast hlen).val]).apply? cfg).map embed =
-          some next := by
-        simpa only [ha, List.getElem_map, Fin.val_cast, apply_eq] using hstep
-      obtain ⟨next', hn, rfl⟩ := Option.map_eq_some_iff.mp hmap
-      refine ih (i.cast hlen) next' hn fun indices out hr hh => ?_
-      have hstep' := (source.step?_eq_some_iff cfg next' i.val).mpr ⟨(i.cast hlen).isLt, hn⟩
-      exact hcontinuation (i.val :: indices) out (by simp [runBranch_cons, hstep', hr]) hh
-
 private theorem haltsWithin_single_action
     (machine : CountingAuxPDA k Symbol StackSym First)
     {cfg next : AuxPDA.Cfg k Symbol StackSym First input} {fuel : ℕ}

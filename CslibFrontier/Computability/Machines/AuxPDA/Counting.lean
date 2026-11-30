@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Machines.AuxPDA.Basic
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Counting.Deterministic
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Counting.Space
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.ExtendTapes
 public import Cslib.Foundations.Semantics.LTS.Basic
 
 /-!
@@ -33,6 +34,7 @@ exact accepting-path count behind `Cslib.Complexity.UAuxPDA` and `Cslib.Complexi
 
 * `Turing.CountingAuxPDA`: counting auxiliary pushdown automaton with ordered transition lists.
 * `Turing.CountingAuxPDA.toAuxPDA`: forget transition multiplicity to obtain an `AuxPDA`.
+* `Turing.CountingAuxPDA.extendTapes`: run on selected work tapes with the caller's stack.
 * `Turing.CountingAuxPDA.step?`, `Turing.CountingAuxPDA.lts`, `Turing.CountingAuxPDA.runBranch`,
   `Turing.CountingAuxPDA.branches`: occurrence-labelled transitions and bounded terminal branches.
 * `Turing.CountingAuxPDA.HaltsWithin`: all-branches clock bound excluding stuck states and stack
@@ -47,6 +49,8 @@ exact accepting-path count behind `Cslib.Complexity.UAuxPDA` and `Cslib.Complexi
 
 * `Turing.CountingAuxPDA.mem_branches_iff`: `branches` enumerates exactly the bounded first-halting
   traces.
+* `Turing.CountingAuxPDA.runBranch_embedTapes`: embedding preserves every occurrence trace and the
+  caller's other work tapes.
 * `Turing.CountingAuxPDA.HaltsWithin.branches_eq`,
   `Turing.CountingAuxPDA.HaltsWithin.branchCount_eq`: sufficient clocks are stable under increase.
 * `Turing.CountingAuxPDA.HaltsWithin.branchCount_pos_iff`: positive count equals existence of a
@@ -477,6 +481,162 @@ theorem HaltsWithin.mono {M : CountingAuxPDA k Symbol StackSym State}
     obtain ⟨rest, rfl⟩ := Nat.exists_eq_add_of_le hle
     exact Nat.add_right_comm fuel 1 rest ▸ .step nonempty valid fun index nextCfg hact =>
       ih index nextCfg hact (Nat.le_add_right fuel rest)
+
+/-- A clock transfers along a configuration map that maps each action occurrence and
+its effect. An additional clock bounds the target continuation at each embedded source halt. -/
+theorem haltsWithin_map_actions {m : ℕ} {First Second : Type*}
+    (source : CountingAuxPDA k Symbol StackSym First)
+    (target : CountingAuxPDA m Symbol StackSym Second)
+    (embed : AuxPDA.Cfg k Symbol StackSym First input → AuxPDA.Cfg m Symbol StackSym Second input)
+    (lift : AuxPDA.Action k Symbol StackSym First → AuxPDA.Action m Symbol StackSym Second)
+    (actions_eq : ∀ cfg, ¬ cfg.Halted → target.actions (embed cfg) = (source.actions cfg).map lift)
+    (apply_eq : ∀ cfg act, (lift act).apply? (embed cfg) = (act.apply? cfg).map embed)
+    {cfg : AuxPDA.Cfg k Symbol StackSym First input} {fuel bound : ℕ}
+    (h : source.HaltsWithin fuel cfg)
+    (hcontinuation : ∀ indices out, source.runBranch cfg indices = some out →
+      out.Halted → target.HaltsWithin bound (embed out)) :
+    target.HaltsWithin (fuel + bound) (embed cfg) := by
+  induction h with
+  | @halt fuel cfg hh =>
+    exact (hcontinuation [] cfg rfl hh).mono (Nat.le_add_left _ _)
+  | @step fuel cfg hnonempty hvalid hnext ih =>
+    have hlive : ¬ cfg.Halted := fun hh => hnonempty (source.actions_of_halted hh)
+    have ha := actions_eq cfg hlive
+    have hlen : (target.actions (embed cfg)).length = (source.actions cfg).length := by simp [ha]
+    rw [Nat.succ_add]
+    refine .step (by simpa only [ha, ne_eq, List.map_eq_nil_iff] using hnonempty) ?_ ?_
+    · intro i
+      have hv := hvalid (i.cast hlen)
+      simpa only [ha, List.getElem_map, Fin.val_cast, apply_eq, Option.isSome_map] using hv
+    · intro i next hstep
+      have hmap : (((source.actions cfg)[(i.cast hlen).val]).apply? cfg).map embed =
+          some next := by
+        simpa only [ha, List.getElem_map, Fin.val_cast, apply_eq] using hstep
+      obtain ⟨next', hn, rfl⟩ := Option.map_eq_some_iff.mp hmap
+      refine ih (i.cast hlen) next' hn fun indices out hr hh => ?_
+      have hstep' := (source.step?_eq_some_iff cfg next' i.val).mpr ⟨(i.cast hlen).isLt, hn⟩
+      exact hcontinuation (i.val :: indices) out (by simp [runBranch_cons, hstep', hr]) hh
+
+
+section ExtendTapes
+
+variable {m : ℕ} {Alphabet Control : Type} {word : List Alphabet}
+
+open MultiTapeTM MultiTapeMachine
+
+/-- Put an auxiliary pushdown configuration on selected work tapes, with arbitrary
+preserved storage on the remaining tapes. The stack and input cursor are shared. -/
+def _root_.Turing.AuxPDA.Cfg.embedTapes (cfg : AuxPDA.Cfg k Alphabet StackSym Control word)
+    (e : Fin k ↪ Fin m) (extraTapes : Fin m → ℤ → Option Alphabet) (extraPos : Fin m → ℤ) :
+    AuxPDA.Cfg m Alphabet StackSym Control word :=
+  ⟨embed e cfg.tapes extraTapes extraPos, cfg.stack⟩
+
+/-- Reindex the work-tape action and retain the stack operation. -/
+def _root_.Turing.AuxPDA.Action.extendTapes (act : AuxPDA.Action k Alphabet StackSym Control)
+    (e : Fin k ↪ Fin m) : AuxPDA.Action m Alphabet StackSym Control :=
+  ⟨MultiTapeMachine.extendAction act.tape e, act.stackOp⟩
+
+/-- Run a counting AuxPDA on selected work tapes. Stack actions and occurrence indices
+are carried over verbatim. All extra work tapes retain their contents and head positions. -/
+def extendTapes (M : CountingAuxPDA k Alphabet StackSym Control) (e : Fin k ↪ Fin m) :
+    CountingAuxPDA m Alphabet StackSym Control where
+  q₀ := M.q₀
+  tr q inp work top := (M.tr q inp (fun j => work (e j)) top).map (AuxPDA.Action.extendTapes · e)
+
+private theorem extendTapeAction_apply? (e : Fin k ↪ Fin m)
+    (extraTapes : Fin m → ℤ → Option Alphabet) (extraPos : Fin m → ℤ)
+    (cfg : AuxPDA.Cfg k Alphabet StackSym Control word)
+    (act : AuxPDA.Action k Alphabet StackSym Control) :
+    (act.extendTapes e).apply? (cfg.embedTapes e extraTapes extraPos) =
+      (act.apply? cfg).map (fun next => next.embedTapes e extraTapes extraPos) := by
+  have h := congrArg Config.tapes
+    (Config.step_embed (Config.emptyOracleEquiv.symm cfg.tapes) e extraTapes extraPos act.tape
+      Empty.elim Empty.elim)
+  change (MultiTapeMachine.extendAction act.tape e).apply
+      (embed e cfg.tapes extraTapes extraPos) =
+    embed e (act.tape.apply cfg.tapes) extraTapes extraPos at h
+  simp only [AuxPDA.Action.apply?, AuxPDA.Action.extendTapes, AuxPDA.Cfg.embedTapes,
+    Option.map_map, Function.comp_def, h]
+
+private theorem actions_embedTapes (M : CountingAuxPDA k Alphabet StackSym Control)
+    (e : Fin k ↪ Fin m) (extraTapes : Fin m → ℤ → Option Alphabet) (extraPos : Fin m → ℤ)
+    (cfg : AuxPDA.Cfg k Alphabet StackSym Control word) :
+    (M.extendTapes e).actions (cfg.embedTapes e extraTapes extraPos) =
+      (M.actions cfg).map (AuxPDA.Action.extendTapes · e) := by
+  cases hs : cfg.tapes.state <;>
+    simp [extendTapes, actions, AuxPDA.Cfg.embedTapes, hs, Cfg.inputSymbol, AuxPDA.Cfg.topSym]
+
+/-- Tape extension preserves each occurrence trace, including stack errors and partial traces. -/
+theorem runBranch_embedTapes (M : CountingAuxPDA k Alphabet StackSym Control)
+    (e : Fin k ↪ Fin m) (extraTapes : Fin m → ℤ → Option Alphabet) (extraPos : Fin m → ℤ)
+    (cfg : AuxPDA.Cfg k Alphabet StackSym Control word) (indices : List ℕ) :
+    (M.extendTapes e).runBranch (cfg.embedTapes e extraTapes extraPos) indices =
+      (M.runBranch cfg indices).map (fun out => out.embedTapes e extraTapes extraPos) := by
+  have hstep (c : AuxPDA.Cfg k Alphabet StackSym Control word) (i : ℕ) :
+      (M.extendTapes e).step? (c.embedTapes e extraTapes extraPos) i =
+        (M.step? c i).map (fun out => out.embedTapes e extraTapes extraPos) := by
+    rw [step?, step?, actions_embedTapes, List.getElem?_map]
+    cases h : (M.actions c)[i]? with
+    | none => rfl
+    | some act => exact extendTapeAction_apply? e extraTapes extraPos c act
+  induction indices generalizing cfg with
+  | nil => rfl
+  | cons i rest ih =>
+    simp only [runBranch_cons, hstep]
+    cases hs : M.step? cfg i with
+    | none => rfl
+    | some next => exact ih next
+
+/-- Tape extension uses the same all-branches clock from the embedded configuration. -/
+theorem HaltsWithin.embedTapes {M : CountingAuxPDA k Alphabet StackSym Control}
+    (e : Fin k ↪ Fin m) (extraTapes : Fin m → ℤ → Option Alphabet) (extraPos : Fin m → ℤ)
+    {cfg : AuxPDA.Cfg k Alphabet StackSym Control word} {fuel : ℕ}
+    (h : M.HaltsWithin fuel cfg) :
+    (M.extendTapes e).HaltsWithin fuel (cfg.embedTapes e extraTapes extraPos) := by
+  rw [← Nat.add_zero fuel]
+  exact haltsWithin_map_actions M (M.extendTapes e)
+    (fun c => c.embedTapes e extraTapes extraPos) (AuxPDA.Action.extendTapes · e)
+    (fun c _ => actions_embedTapes M e extraTapes extraPos c)
+    (extendTapeAction_apply? e extraTapes extraPos) h
+    (fun _ _ _ hh => .halt hh)
+
+/-- An all-path space bound in the source gives a fixed interval for each embedded head.
+The centres and the unused tapes may contain arbitrary caller data. -/
+theorem space_le_embedTapes (M : CountingAuxPDA k Alphabet StackSym Control)
+    (e : Fin k ↪ Fin m) (extraTapes : Fin m → ℤ → Option Alphabet) (extraPos : Fin m → ℤ)
+    (cfg : AuxPDA.Cfg k Alphabet StackSym Control word) (space : ℕ)
+    (hspace : ∀ p : M.toAuxPDA.RunPath word, p.head = cfg → p.space ≤ space)
+    (path : (M.extendTapes e).toAuxPDA.RunPath word)
+    (hhead : path.head = cfg.embedTapes e extraTapes extraPos) :
+    path.space ≤ m * (2 * space + 1) := by
+  let start := cfg.embedTapes e extraTapes extraPos
+  let cells (i : Fin m) :=
+    Finset.Icc (start.tapes.workTapePos i - (space : ℤ))
+      (start.tapes.workTapePos i + (space : ℤ))
+  have hbound := (M.extendTapes e).space_le_of_runBranch path cells (fun indices out hr i => by
+    rw [hhead, runBranch_embedTapes] at hr
+    obtain ⟨source, hs, rfl⟩ := Option.map_eq_some_iff.mp hr
+    have hmove :
+        |(source.embedTapes e extraTapes extraPos).tapes.workTapePos i -
+          start.tapes.workTapePos i| ≤ (space : ℤ) := by
+      by_cases hi : i ∈ Set.range e
+      · obtain ⟨j, rfl⟩ := hi
+        simpa only [start, AuxPDA.Cfg.embedTapes, embed_workTapePos_embed] using
+          M.abs_workTapePos_sub_le_of_space_le hspace hs j
+      · simp only [start, AuxPDA.Cfg.embedTapes, embed_workTapePos_of_notMem_range _ _ _ _ hi,
+          sub_self, abs_zero, Int.natCast_nonneg]
+    have h := abs_le.mp hmove
+    apply Finset.mem_Icc.mpr
+    constructor <;> omega)
+  have hcard (i : Fin m) : (cells i).card = 2 * space + 1 := by
+    change (Finset.Icc (start.tapes.workTapePos i - (space : ℤ))
+      (start.tapes.workTapePos i + (space : ℤ))).card = _
+    rw [Int.card_Icc]
+    omega
+  simpa only [hcard, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
+    Nat.cast_id] using hbound
+
+end ExtendTapes
 
 /-- No valid replay can exceed an all-branches halting clock. -/
 theorem HaltsWithin.length_le {M : CountingAuxPDA k Symbol StackSym State}
