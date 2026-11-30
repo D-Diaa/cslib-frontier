@@ -15154,6 +15154,11 @@ private theorem size_le_log2_add_one (n : ℕ) : n.size ≤ n.log2 + 1 := by
   rw [Nat.log2_eq_log_two]
   exact Nat.size_le_log_two_add_one n
 
+private theorem justesenLength_le_natLog (count : ℕ) :
+    Cslib.Code.JustesenFamily.codeLength count 0 ≤ 268435456 * (count.log2 + 1) := by
+  have h := (Cslib.Code.JustesenFamily.codeLength_bounds count 0).2
+  rwa [Nat.zero_add, Nat.mul_one, ← Nat.log2_eq_log_two] at h
+
 open MultiTapeTM in
 /-- A single logarithmic width covers the gate index, retained seed and total, and live
 cursor registers throughout the layer sweep. -/
@@ -15181,11 +15186,9 @@ private theorem exists_compiledLayerWordFactor (count bound layers : ℕ → ℕ
   have hsum : (count n * bound n).size ≤ sf * L :=
     (size_le_log2_add_one _).trans (hsf n)
   have hseed : Cslib.Code.JustesenFamily.codeLength (count n) 0 ≤ seedFactor * L := by
-    have h := (Cslib.Code.JustesenFamily.codeLength_bounds (count n) 0).2
-    rw [Nat.zero_add, Nat.mul_one, ← Nat.log2_eq_log_two] at h
-    exact h.trans (by
-      rw [show seedFactor * L = 268435456 * (cf * L) from Nat.mul_assoc _ _ _]
-      exact Nat.mul_le_mul_left _ (hcf n))
+    apply (justesenLength_le_natLog (count n)).trans
+    rw [show seedFactor * L = 268435456 * (cf * L) from Nat.mul_assoc _ _ _]
+    exact Nat.mul_le_mul_left _ (hcf n)
   have hf : factor * L =
       8 * (cf * L) + 2 * (lf * L) + 2 * (sf * L) + bf * L + 7 * L +
         2 * (seedFactor * L) + bf * L + L := by
@@ -22647,6 +22650,406 @@ private theorem nativeLayerControllerLoop_bounds {k m : ℕ} {Q Child : Type}
 end LayerControllerIteration
 
 end LayerExecution
+
+/-! ## Scalar bounds for the compiled controller -/
+
+section CompiledControllerBounds
+
+open MultiTapeTM
+
+private def NextLayerTallyBounded (parent cap : ℕ) : Option LayerScanTally → Prop
+  | none => True
+  | some t => t.count ≤ parent ∧ t.total ≤ parent * (3 * cap) ∧ t.targetWeight = none
+
+private def NextLayerMinimumBounded (cap : ℕ) : Option OrMinimum → Prop
+  | none => True
+  | some best => best.weight ≤ cap
+
+private def NextLayerAnswerBounded (cap : ℕ) : Option ℕ → Prop
+  | none => True
+  | some answer => answer ≤ cap
+
+private def NextLayerContributionBounded (cap : ℕ) : Option (Option ℕ) → Prop
+  | some answer => NextLayerAnswerBounded (3 * cap) answer
+  | none => True
+
+private def NextLayerState.NativeBounded {I : Type} (state : NextLayerState I)
+    (count cap : ℕ) : Prop :=
+  state.parent ≤ count ∧ NextLayerTallyBounded state.parent cap state.tally ∧
+    match state.phase with
+    | .inspect => True
+    | .andRight _ partialWeight => partialWeight ≤ 2 * cap
+    | .orChildren cursor own best =>
+      cursor ≤ count ∧ own ≤ cap ∧ NextLayerMinimumBounded cap best
+
+private def NextLayerResume.NativeBounded {I : Type}
+    (resume : NextLayerResume I) (count cap : ℕ) : Prop :=
+  match resume with
+  | .record partialWeight => partialWeight ≤ 2 * cap
+  | .andFirst _ ownWeight => ownWeight ≤ cap
+  | .orChild cursor own best =>
+    cursor < count ∧ own ≤ cap ∧ NextLayerMinimumBounded cap best
+
+private theorem nextLayerTallyBounded_succ {tally : Option LayerScanTally}
+    {contribution : Option (Option ℕ)} {parent cap : ℕ}
+    (hTally : NextLayerTallyBounded parent cap tally)
+    (hWeight : NextLayerContributionBounded cap contribution) :
+    NextLayerTallyBounded (parent + 1) cap (LayerScanTally.extendNext tally contribution) := by
+  cases tally with
+  | none => trivial
+  | some tally =>
+    obtain ⟨hc, ht, hz⟩ := hTally
+    cases contribution with
+    | none => trivial
+    | some value =>
+      cases value with
+      | none =>
+        exact ⟨hc.trans (Nat.le_succ _), Nat.le_trans ht
+          (Nat.mul_le_mul_right _ (Nat.le_succ _)), hz⟩
+      | some weight =>
+        refine ⟨Nat.succ_le_succ hc, ?_, hz⟩
+        change tally.total + weight ≤ (parent + 1) * (3 * cap)
+        rw [Nat.add_mul, Nat.one_mul]
+        exact Nat.add_le_add ht hWeight
+
+private theorem NextLayerState.finishGate_nativeBounded {I : Type}
+    (state : NextLayerState I) {count cap : ℕ}
+    (hParent : state.parent < count) (hTally : NextLayerTallyBounded state.parent cap state.tally)
+    (contribution : Option (Option ℕ)) (hWeight : NextLayerContributionBounded cap contribution) :
+    (state.finishGate contribution).NativeBounded count cap :=
+  ⟨hParent, nextLayerTallyBounded_succ hTally hWeight, trivial⟩
+
+private theorem nextLayerMinimumBounded_step {cap : ℕ} {best : Option OrMinimum}
+    {answer : Option ℕ} (hb : NextLayerMinimumBounded cap best)
+    (ha : NextLayerAnswerBounded cap answer) :
+    NextLayerMinimumBounded cap (OrMinimum.step best answer) := by
+  cases answer with
+  | none => exact hb
+  | some weight =>
+    cases best with
+    | none => exact ha
+    | some best =>
+      change NextLayerMinimumBounded cap (if weight < best.weight then some ⟨weight, false⟩
+        else if weight = best.weight then some ⟨weight, true⟩ else some best)
+      split
+      · exact ha
+      · split
+        · exact ha
+        · exact hb
+
+private theorem NextLayerState.continueQuery_nativeBounded {I : Type}
+    (state : NextLayerState I) (resume : NextLayerResume I) {count cap : ℕ}
+    (hParent : state.parent < count) (hTally : NextLayerTallyBounded state.parent cap state.tally)
+    (hResume : resume.NativeBounded count cap) (answer : Option ℕ)
+    (hAnswer : NextLayerAnswerBounded cap answer) :
+    (state.continueQuery resume answer).NativeBounded count cap := by
+  cases resume with
+  | record prior =>
+    apply state.finishGate_nativeBounded hParent hTally
+    cases answer with
+    | none => trivial
+    | some value =>
+      change prior ≤ 2 * cap at hResume
+      change value ≤ cap at hAnswer
+      change prior + value ≤ 3 * cap
+      omega
+  | andFirst right own =>
+    cases answer with
+    | none => exact state.finishGate_nativeBounded hParent hTally _ trivial
+    | some value =>
+      change own ≤ cap at hResume
+      change value ≤ cap at hAnswer
+      refine ⟨hParent.le, hTally, ?_⟩
+      change own + value ≤ 2 * cap
+      omega
+  | orChild cursor own best =>
+    obtain ⟨hc, hw, hb⟩ := hResume
+    exact ⟨hParent.le, hTally, hc, hw, nextLayerMinimumBounded_step hb hAnswer⟩
+
+
+private def NextLayerAction.NativeBounded {I : Type} (state : NextLayerState I) (count cap : ℕ) :
+    NextLayerAction I → Prop
+  | .advance next => next.NativeBounded count cap
+  | .query _ resume => ∀ answer, NextLayerAnswerBounded cap answer →
+      (state.continueQuery resume answer).NativeBounded count cap
+  | .done tally => NextLayerTallyBounded count cap tally
+
+private theorem nextLayerTallyBounded_mono {tally : Option LayerScanTally} {parent count cap : ℕ}
+    (hParent : parent ≤ count) (hTally : NextLayerTallyBounded parent cap tally) :
+    NextLayerTallyBounded count cap tally := by
+  cases tally with
+  | none => trivial
+  | some tally =>
+    obtain ⟨hc, ht, hz⟩ := hTally
+    exact ⟨hc.trans hParent, ht.trans (Nat.mul_le_mul_right _ hParent), hz⟩
+
+private theorem nextLayerMinimumBounded_finish {cap own : ℕ} {best : Option OrMinimum}
+    (ho : own ≤ cap) (hb : NextLayerMinimumBounded cap best) :
+    NextLayerContributionBounded cap (OrMinimum.finish own best) := by
+  cases best with
+  | none => trivial
+  | some best =>
+    change best.weight ≤ cap at hb
+    change NextLayerContributionBounded cap
+      (if best.tied then none else some (some (own + best.weight)))
+    split
+    · trivial
+    · change own + best.weight ≤ 3 * cap
+      omega
+
+private theorem NextLayerState.selectAction_nativeBounded {I : Type} (state : NextLayerState I)
+    (count cap : ℕ) (kinds : Fin count → Option (GateKind I))
+    (weights : Fin count → ℕ) (edge : Fin count → Fin count → Option I)
+    (hBound : state.NativeBounded count cap) (hWeight : ∀ i, weights i ≤ cap) :
+    (state.selectAction count kinds weights edge).NativeBounded state count cap := by
+  obtain ⟨parent, tally, phase⟩ := state
+  obtain ⟨hp, hTally, hPhase⟩ := hBound
+  by_cases hParent : parent < count
+  · let g : Fin count := ⟨parent, hParent⟩
+    let s : NextLayerState I := ⟨parent, tally, phase⟩
+    have hFinish (value) (h : NextLayerContributionBounded cap value) :
+        (s.finishGate value).NativeBounded count cap :=
+      s.finishGate_nativeBounded hParent hTally value h
+    have hResume (resume : NextLayerResume I) (h : resume.NativeBounded count cap) :
+        ∀ answer, NextLayerAnswerBounded cap answer →
+          (s.continueQuery resume answer).NativeBounded count cap :=
+      s.continueQuery_nativeBounded resume hParent hTally h
+    unfold NextLayerState.selectAction
+    rw [dite_eq_left hParent]
+    cases tally with
+    | none => exact hFinish none trivial
+    | some t =>
+      change (s.selectActive count (kinds g) (weights g) (edge g)).NativeBounded s count cap
+      cases phase with
+      | inspect =>
+        cases hk : kinds g with
+        | none =>
+          simpa only [NextLayerState.selectActive, hk, NextLayerAction.NativeBounded] using
+            hFinish (some none) trivial
+        | some kind =>
+          cases kind with
+          | leaf bit =>
+            have hv : NextLayerContributionBounded cap (some (if bit then some (weights g)
+                else none)) := by
+              cases bit
+              · trivial
+              · change weights g ≤ 3 * cap
+                have := hWeight g
+                omega
+            simpa only [NextLayerState.selectActive, hk, NextLayerAction.NativeBounded] using
+              hFinish _ hv
+          | and inputs =>
+            cases inputs with
+            | unary child =>
+              have hw : (NextLayerResume.record (weights g) : NextLayerResume I).NativeBounded
+                  count cap := by
+                change weights g ≤ 2 * cap
+                have := hWeight g
+                omega
+              simpa only [NextLayerState.selectActive, hk, NextLayerAction.NativeBounded] using
+                hResume _ hw
+            | binary left right =>
+              have hw : (NextLayerResume.andFirst right (weights g)).NativeBounded count cap :=
+                hWeight g
+              simpa only [NextLayerState.selectActive, hk, NextLayerAction.NativeBounded] using
+                hResume _ hw
+          | or =>
+            simp only [NextLayerState.selectActive, NextLayerAction.NativeBounded]
+            exact ⟨hp, hTally, Nat.zero_le _, hWeight g, trivial⟩
+      | andRight child weight =>
+        exact hResume (.record weight) hPhase
+      | orChildren cursor own best =>
+        obtain ⟨hc, ho, hb⟩ := hPhase
+        dsimp only [NextLayerState.selectActive, s]
+        by_cases hCursor : cursor < count
+        · rw [dite_eq_left hCursor]
+          cases he : edge g ⟨cursor, hCursor⟩ with
+          | none => exact ⟨hp, hTally, hCursor, ho, hb⟩
+          | some child => exact hResume (.orChild cursor own best) ⟨hCursor, ho, hb⟩
+        · rw [dite_eq_right hCursor]
+          exact hFinish _ (nextLayerMinimumBounded_finish ho hb)
+  · unfold NextLayerState.selectAction
+    rw [dite_eq_right hParent]
+    exact nextLayerTallyBounded_mono hp hTally
+
+
+/-- Commands derived from a bounded state preserve the scalar bounds after
+every child reply within the proof-tree weight cap. -/
+private theorem LayerSweepRequest.command_preservesBounds (r : LayerSweepRequest)
+    {N : ℕ} (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild] (hN : 0 < N)
+    (seed : Fin (Cslib.Code.JustesenFamily.codeLength N 0) → Bool) (hs : r.seed = List.ofFn seed)
+    (state : NextLayerState (Fin N)) (cap : ℕ) (hBound : state.NativeBounded N cap)
+    (hWeight : ∀ g, C.generatedGateWeight seed g ≤ cap) (command : LayerControllerCommand)
+    (hCommand : r.command C hN (some (state.mapIndex Fin.val)) = some command) :
+    let bounded (cmd : LayerControllerCommand) : Prop :=
+      match cmd with
+      | .advance next =>
+        ∃ indexed : NextLayerState (Fin N), next = indexed.mapIndex Fin.val ∧
+          indexed.NativeBounded N cap
+      | .child c =>
+        ∀ answer : Option ℕ, NextLayerAnswerBounded cap answer →
+          ∃ indexed : NextLayerState (Fin N),
+            applyLayerReply (c.resume, some answer) = some (indexed.mapIndex Fin.val) ∧
+              indexed.NativeBounded N cap
+      | .done tally => NextLayerTallyBounded N cap tally
+    bounded command := by
+  intro bounded
+  rw [r.command_of_indexed C hN seed hs state, Option.some.injEq] at hCommand
+  rw [← hCommand]
+  clear hCommand
+  have h : (C.nextLayerAction r.level (C.generatedGateWeight seed) state).NativeBounded
+      state N cap := state.selectAction_nativeBounded N cap _ _ _ hBound hWeight
+  cases ha : C.nextLayerAction r.level (C.generatedGateWeight seed) state with
+  | advance next =>
+    rw [ha] at h
+    exact ⟨next, rfl, h⟩
+  | query child resume =>
+    rw [ha] at h
+    intro answer hAnswer
+    exact ⟨state.continueQuery resume answer, applyLayerReply_of_indexed state resume answer,
+      h answer hAnswer⟩
+  | done tally =>
+    rw [ha] at h
+    exact h
+
+private theorem initialNextLayerState_nativeBounded (N cap : ℕ) :
+    (⟨0, some ⟨0, 0, none⟩, .inspect⟩ : NextLayerState (Fin N)).NativeBounded N cap :=
+  ⟨Nat.zero_le _, ⟨le_rfl, Nat.zero_le _, rfl⟩, trivial⟩
+
+private theorem nextLayerTallyBounded_wordLength {tally : Option LayerScanTally} {N cap : ℕ}
+    (h : NextLayerTallyBounded N cap tally) :
+    (encOption encNativeLayerTally tally).length ≤ 2 * N.size + 2 * (N * (3 * cap)).size + 3 := by
+  cases tally with
+  | none => exact Nat.zero_le _
+  | some tally =>
+    obtain ⟨hc, ht, hz⟩ := h
+    have hcSize := Nat.size_le_size hc
+    have htSize := Nat.size_le_size ht
+    rw [encOption_some, List.length_cons]
+    change (encPair encNat (encPair encNat (encOption encNat))
+      (tally.count, tally.total, tally.targetWeight)).length + 1 ≤ _
+    simp only [length_encPair, length_encNat_eq_size, hz, encOption_none, List.length_nil]
+    omega
+
+private theorem nextLayerMinimumBounded_wordLength {best : Option OrMinimum} {cap : ℕ}
+    (h : NextLayerMinimumBounded cap best) :
+    (encOption encOrMinimum best).length ≤ 2 * (3 * cap).size + 3 := by
+  cases best with
+  | none => exact Nat.zero_le _
+  | some best =>
+    change best.weight ≤ cap at h
+    have hw : best.weight.size ≤ (3 * cap).size := Nat.size_le_size (h.trans (by omega))
+    have hBit : (encBool best.tied).length = 1 := by cases best.tied <;> rfl
+    rw [encOption_some, List.length_cons]
+    change (encPair encNat encBool (best.weight, best.tied)).length + 1 ≤ _
+    simp only [length_encPair, length_encNat_eq_size, hBit]
+    omega
+
+private theorem NextLayerState.nativeBounded_wordLength {N cap : ℕ}
+    (state : NextLayerState (Fin N)) (h : state.NativeBounded N cap) :
+    (encOption encNextLayerState (some (state.mapIndex Fin.val))).length ≤
+      8 * N.size + 4 * (N * (3 * cap)).size + 4 * (3 * cap).size + 16 := by
+  obtain ⟨hp, ht, hPhase⟩ := h
+  have hpSize := Nat.size_le_size hp
+  have htSize := nextLayerTallyBounded_wordLength (nextLayerTallyBounded_mono hp ht)
+  have hPhaseSize :
+      (encNextLayerPhase (state.mapIndex Fin.val).phase).length ≤
+        2 * N.size + 4 * (3 * cap).size + 7 := by
+    cases hP : state.phase with
+    | inspect =>
+      have hWord : (state.mapIndex Fin.val).phase = .inspect := by
+        simp [NextLayerState.mapIndex, hP]
+      rw [hWord]
+      change (encNextLayerPhasePayload (.inl ())).length ≤ _
+      have he : encNextLayerPhasePayload (.inl ()) = [false] := rfl
+      rw [he]
+      simp
+    | andRight child weight =>
+      have hw : weight ≤ 2 * cap := by rw [hP] at hPhase; exact hPhase
+      have hwSize : weight.size ≤ (3 * cap).size := Nat.size_le_size (hw.trans (by omega))
+      have hcSize := Nat.size_le_size child.isLt.le
+      have hWord : (state.mapIndex Fin.val).phase = .andRight child.val weight := by
+        simp [NextLayerState.mapIndex, hP]
+      rw [hWord]
+      change (encNextLayerPhasePayload (.inr (.inl (child.val, weight)))).length ≤ _
+      simp only [encNextLayerPhasePayload, encSum_inr, encSum_inl, List.length_cons,
+        length_encPair, length_encNat_eq_size]
+      omega
+    | orChildren cursor own best =>
+      rw [hP] at hPhase
+      obtain ⟨hc, hw, hm⟩ := hPhase
+      have hcSize := Nat.size_le_size hc
+      have hwSize : own.size ≤ (3 * cap).size := Nat.size_le_size (hw.trans (by omega))
+      have hmSize := nextLayerMinimumBounded_wordLength hm
+      have hWord : (state.mapIndex Fin.val).phase = .orChildren cursor own best := by
+        simp [NextLayerState.mapIndex, hP]
+      rw [hWord]
+      change (encNextLayerPhasePayload (.inr (.inr (cursor, own, best)))).length ≤ _
+      simp only [encNextLayerPhasePayload, encNextLayerOrPayload, encSum_inr, List.length_cons,
+        length_encPair, length_encNat_eq_size]
+      omega
+  rw [encOption_some, List.length_cons]
+  change (encPair encNat (encPair (encOption encNativeLayerTally) encNextLayerPhase)
+    (state.parent, state.tally, (state.mapIndex Fin.val).phase)).length + 1 ≤ _
+  simp only [length_encPair, length_encNat_eq_size]
+  omega
+
+
+private theorem LayerSweepRequest.controllerWordLength {N cap layers : ℕ} (r : LayerSweepRequest)
+    (hLimit : r.limit ≤ N) (hLevel : r.level ≤ layers) (hTarget : r.target ≤ N)
+    (hCount : r.expectedCount ≤ N) (hTotal : r.expectedTotal ≤ N * (3 * cap)) :
+    (encLayerSweepRequest r).length ≤
+      6 * N.size + 2 * layers.size + 2 * r.seed.length + (N * (3 * cap)).size + 5 := by
+  have hL := Nat.size_le_size hLimit
+  have hLevelSize := Nat.size_le_size hLevel
+  have hG := Nat.size_le_size hTarget
+  have hCountSize := Nat.size_le_size hCount
+  have hTotalSize := Nat.size_le_size hTotal
+  change (encPair encNat (encPair encNat (encPair encNat (encPair encBits
+      (encPair encNat encNat))))
+    (r.limit, r.level, r.target, r.seed, r.expectedCount, r.expectedTotal)).length ≤ _
+  simp only [length_encPair, length_encNat_eq_size, encBits_apply]
+  omega
+
+/-- A uniform logarithmic width covers the framed context and every reachable controller state. -/
+private theorem exists_compiledControllerWordFactor (count cap layers : ℕ → ℕ)
+    (hc : Cslib.PolynomiallyBounded count) (hw : Cslib.PolynomiallyBounded cap)
+    (hl : Cslib.PolynomiallyBounded layers) :
+    ∃ factor, ∀ n (r : LayerSweepRequest) (state : NextLayerState (Fin (count n))),
+      r.limit ≤ count n → r.level ≤ layers n → r.target ≤ count n →
+      r.seed.length ≤ Cslib.Code.JustesenFamily.codeLength (count n) 0 →
+      r.expectedCount ≤ count n → r.expectedTotal ≤ count n * (3 * cap n) →
+      state.NativeBounded (count n) (cap n) →
+      (encLayerControllerRegisters (r, some (state.mapIndex Fin.val))).length ≤
+        factor * (n.log2 + 1) := by
+  have h3 : Cslib.PolynomiallyBounded (fun n => 3 * cap n) :=
+    (Cslib.PolynomiallyBounded.const 3).mul hw
+  obtain ⟨cf, hcf⟩ := exists_log2_size_factor hc
+  obtain ⟨lf, hlf⟩ := exists_log2_size_factor hl
+  obtain ⟨wf, hwf⟩ := exists_log2_size_factor h3
+  obtain ⟨tf, htf⟩ := exists_log2_size_factor (hc.mul h3)
+  let seedFactor := 268435456 * cf
+  refine ⟨20 * cf + 4 * lf + 4 * seedFactor + 6 * tf + 4 * wf + 27, ?_⟩
+  intro n r state hLimit hLevel hTarget hSeed hCount hTotal hState
+  let L := n.log2 + 1
+  have hL : 1 ≤ L := Nat.succ_pos _
+  have hSize := (size_le_log2_add_one (count n)).trans (hcf n)
+  have hLayerSize := (size_le_log2_add_one (layers n)).trans (hlf n)
+  have hWeightSize := (size_le_log2_add_one (3 * cap n)).trans (hwf n)
+  have hTotalSize := (size_le_log2_add_one (count n * (3 * cap n))).trans (htf n)
+  have hSeedSize : r.seed.length ≤ seedFactor * L := by
+    apply hSeed.trans ((justesenLength_le_natLog (count n)).trans _)
+    rw [show seedFactor * L = 268435456 * (cf * L) from Nat.mul_assoc _ _ _]
+    exact Nat.mul_le_mul_left _ (hcf n)
+  change r.seed.length ≤ seedFactor * (n.log2 + 1) at hSeedSize
+  have hReq := r.controllerWordLength hLimit hLevel hTarget hCount hTotal
+  have hNext := state.nativeBounded_wordLength hState
+  change (encPair encLayerSweepRequest (encOption encNextLayerState)
+    (r, some (state.mapIndex Fin.val))).length ≤ _
+  simp only [length_encPair, Nat.add_mul, Nat.mul_assoc]
+  omega
+
+end CompiledControllerBounds
 
 /-! ## Compiled controller tape layout -/
 
