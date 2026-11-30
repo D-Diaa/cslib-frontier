@@ -66,7 +66,7 @@ theorem rowFunction_mem {H : ℝ → ℝ → ℝ → ℝ} {e g η₀ T R₀ L : 
 
 open Classical in
 /-- A column with an open gate has few nonzero entries, if these have full scores. -/
-theorem card_columnGate_lt {Ω V : Type*} [Fintype Ω] [Fintype V] {X : Ω → V → Prop} {τ : ℝ → ℝ}
+theorem card_columnGate_lt {Ω V : Type*} [Fintype V] {X : Ω → V → Prop} {τ : ℝ → ℝ}
     {k : ℕ} (hk : 0 < k) {g : ℝ} (hg : g ≤ 1) (hτ : ∀ r, g ≤ r → τ r = 0) {I A : Ω → V → V → ℝ}
     (w : Ω → V → ℝ) (σ : Ω) (y : V) (hI : ∀ x, A σ x y ≠ 0 → 1 ≤ I σ x y) :
     #{x ∈ ({x | X σ x} : Finset V) | A σ x y * (columnGate X τ k I σ y * w σ y) ≠ 0} < k := by
