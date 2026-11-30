@@ -18,6 +18,7 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.S
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorEscapes
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorSamples
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorTransport
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.Subdivision
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.VertexSectors
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.VertexStars
 import CslibFrontier.Foundations.Geometry.Polygonal.CircleGaps
@@ -849,3 +850,30 @@ example : ∃ (cuts : loopDrawing.DiskCuts) (r : oneLoop.RotationSystem)
   obtain ⟨s, hs, _, hsd⟩ := hsector cuts hsmall d
   obtain ⟨t, ht, _, hte⟩ := hsector cuts hsmall e
   exact ⟨cuts, r, d, e, x d, x e, p d, p e, s, t, hd, he, hs, ht, hsd, hte⟩
+
+
+-- Splitting a loop keeps both oriented pieces and exactly the same support.
+example : ∃ (G : Graph) (D : G.ContinuousDrawing) (a b : Fin G.edges.length),
+    D.IsEmbedding ∧ D.support = loopDrawing.support ∧ a ≠ b ∧
+    G.edgeEndpoint a true = G.edgeEndpoint b false ∧
+    G.edgeEndpoint a false = G.edgeEndpoint b true ∧
+    G.edgeEndpoint a true ≠ G.edgeEndpoint a false := by
+  let half : unitInterval := ⟨1 / 2, by norm_num, by norm_num⟩
+  let e : Fin oneLoop.edges.length := ⟨0, by decide⟩
+  have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
+  have hhalf : half ∈ Ioo (0 : unitInterval) 1 := by
+    constructor
+    · exact (by norm_num : (0 : ℝ) < 1 / 2)
+    · exact (by norm_num : (1 / 2 : ℝ) < 1)
+  obtain ⟨G, D, vertex, edge, hD, _, _, hends, _, _, _, hsupport⟩ :=
+    loopDrawing_embedding.exists_subdivide_edges hdecl (fun _ => half) (fun _ => hhalf)
+  refine ⟨G, D, edge (e, false), edge (e, true), hD, hsupport,
+    fun he => Bool.false_ne_true (congrArg Prod.snd (edge.injective he)), ?_, ?_, ?_⟩
+  · rw [hends, hends]
+    rfl
+  · rw [hends, hends]
+    rfl
+  · rw [hends, hends]
+    intro he
+    have hv := vertex.injective he
+    exact Sum.inr_ne_inl hv
