@@ -2908,6 +2908,14 @@ noncomputable def startReplayStack (tape : Fin k) :
   (pushWorkWord tape).seq (rewindAuxWorkWord tape)
 
 open MultiTapeTM in
+private theorem startReplayStack_actions_length_le_one (tape : Fin k)
+    (cfg : AuxPDA.Cfg k Bool Bool (Unit ⊕ RewindWorkState) input) :
+    ((startReplayStack tape).actions cfg).length ≤ 1 :=
+  seq_actions_length_le_one (input := input) (pushWorkWord tape)
+    (rewindAuxWorkWord tape) (pushWorkWord_actions_length_le_one tape)
+    (rewindAuxWorkWord_actions_length_le_one tape) cfg
+
+open MultiTapeTM in
 /-- A ready setup with an empty stack and a reversed root word becomes ready for the first
 visit. The start-up has one complete trace and keeps the seed, total, and scratch registers. -/
 theorem startReplayStack_runBranch (layout : ReplayVisitLayout k)
@@ -2947,9 +2955,7 @@ theorem startReplayStack_runBranch (layout : ReplayVisitLayout k)
       (List.replicate (N.size + 1) 0 ++ after) = some finish := by
     refine hr.trans (congrArg some (AuxPDA.Cfg.ext ?_ hstack))
     exact Cfg.ext rfl hinput hwork hcleanHeads houtput
-  have hdet := seq_actions_length_le_one (input := input) (pushWorkWord tape)
-    (rewindAuxWorkWord tape) (pushWorkWord_actions_length_le_one tape)
-    (rewindAuxWorkWord_actions_length_le_one tape)
+  have hdet := startReplayStack_actions_length_le_one (input := input) tape
   have hc := haltsWithin_of_runBranch_of_actions_length_le_one _ hdet hs rfl
   have hlen : (List.replicate (N.size + 1) (0 : ℕ) ++ after).length ≤ 2 * N.size + 3 := by
     simp only [List.length_append, List.length_replicate]
@@ -6109,6 +6115,13 @@ private theorem replayReadTotal_of_weightWord {State : Type}
   change ofBits (dropFrame (frame weight.seed ++ encNat weight.total)) = weight.total
   rw [dropFrame_frame_append, ofBits_encNat]
 
+private def replayReports {State : Type} (layout : ReplayVisitLayout k) (width : ℕ)
+    (machine : CountingAuxPDA k Bool Bool State) (start : AuxPDA.Cfg k Bool Bool State input)
+    (target : ℕ) (indices : List ℕ) : Prop :=
+  ∃ out, machine.runBranch start indices = some out ∧ out.Halted ∧
+    out.tapes.workTapeSymbols layout.gate.status = some true ∧
+    replayReadTotal layout width out = target
+
 section ReplayTrace
 
 variable {State : Type} {body : CountingAuxPDA k Bool Bool State} {tapes : GateVisitTapes k}
@@ -6377,13 +6390,14 @@ private theorem compiledReplayLoop_correct {kw ki ko count : ℕ} {Qw Qi Qo : Ty
     let visitClock := clockW + clockI + clockO + overhead
     let radius := spaceW + spaceI + spaceO + overhead + 1
     let clock := C.pendingVisitBound pending * (visitClock + 1) + 1
-    let success (target : ℕ) (indices : List ℕ) :=
-      ∃ out, loop.runBranch (Loop.check start) indices = some out ∧ out.Halted ∧
-        out.tapes.workTapeSymbols layout.gate.status = some true ∧
-        replayReadTotal layout width out = target
+    let success := replayReports layout width loop (Loop.check start)
     loop.HaltsWithin clock (Loop.check start) ∧
       (∀ p : loop.toAuxPDA.RunPath input, p.head = Loop.check start →
         p.space ≤ replayWorkTapes kw ki ko * (2 * radius + 1)) ∧
+      (∀ indices out, loop.runBranch (Loop.check start) indices = some out → out.Halted →
+        out.tapes.workTapeSymbols layout.gate.status = some true →
+        ReplayVisitReady layout out ([] : List (Fin count))
+          ⟨seed, replayReadTotal layout width out⟩) ∧
       (∀ root, pending = [root] → initialWeight = 0 → ∀ target,
         (∃ p : ProofTree C root, p.weight w = target) ↔ ∃ indices, success target indices) ∧
       (∀ root, pending = [root] → initialWeight = 0 → ∀ p : ProofTree C root,
@@ -6475,7 +6489,7 @@ private theorem compiledReplayLoop_correct {kw ki ko count : ℕ} {Qw Qi Qo : Ty
       obtain ⟨choice, next, hs, hv⟩ := hsound c g p n hn indices out hr hh hf
       exact Or.inr ⟨choice, next, hs, n + w g, hv⟩
     · exact Or.inl hf
-  refine ⟨?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · exact replayLoop_haltsWithin body layout.gate C stateReady hstate visitClock
       (fun c g p ⟨n, hn⟩ => (hvisit c g p n hn).1) hstateStep start pending
       ⟨initialWeight, hstart⟩
@@ -6490,6 +6504,13 @@ private theorem compiledReplayLoop_correct {kw ki ko count : ℕ} {Qw Qi Qo : Ty
       rcases hstateStep c g p h indices out hr hh with he | ⟨_, next, _, hv⟩
       · exact Or.inl he
       · exact Or.inr ⟨next, hv⟩
+  · intro indices out hr hh hf
+    obtain ⟨visits, final, total, htrace, he⟩ :=
+      NativeReplayTrace.of_success hready hsound hstart hr hh hf
+    have hfinal := (htrace.runBranch hready).2
+    have htotal := hread final total hfinal
+    rw [← he, htotal]
+    exact hfinal.1.withState _
   · intro root hroot hzero target
     have hproof : (∃ visits, online target visits) ↔
         ∃ p : ProofTree C root, p.weight w = target := by
@@ -6513,10 +6534,117 @@ private theorem compiledReplayLoop_correct {kw ki ko count : ℕ} {Qw Qi Qo : Ty
     exact replayLoop_existsUnique_at_weight body layout.gate C w ready
       (replayReadTotal layout width) hready hread hfull hsound huniq hstart hOnline
 
+open MultiTapeTM in
+/-- Push the root from its prepared word before replay. This deterministic prefix preserves
+each successful trace of the loop and adds only the cost of pushing and rewinding the word. -/
+private theorem startReplayStack_seq_correct {State : Type}
+    (layout : ReplayVisitLayout k) (width : ℕ)
+    (loop : CountingAuxPDA k Bool Bool State)
+    (cfg : AuxPDA.Cfg k Bool Bool Unit input) (root : Fin N) (weight : ReplayWeightState)
+    (ready : ReplayVisitReady layout cfg ([] : List (Fin N)) weight)
+    (hstate : cfg.tapes.state = some ())
+    (hframe : cfg.tapes.workTapes layout.gate.frame = tapeOfList (finWord root).reverse)
+    (hentry : ∀ i, |cfg.tapes.workTapePos i| ≤ 1)
+    (clock space : ℕ) :
+    let prep := startReplayStack layout.gate.frame
+    let first := Sequential.left (rewindAuxWorkWord layout.gate.frame) cfg
+    let middle : AuxPDA.Cfg k Bool Bool (Unit ⊕ RewindWorkState) input :=
+      ⟨cfg.tapes.withState none, pendingGateBits [root]⟩
+    let loopEntry := Sequential.start loop middle
+    let prepClock := 2 * N.size + 3
+    let whole := prep.seq loop
+    let start := Sequential.left loop first
+    loop.HaltsWithin clock loopEntry →
+    (∀ p : loop.toAuxPDA.RunPath input, p.head = loopEntry → p.space ≤ space) →
+    (∀ indices out, loop.runBranch loopEntry indices = some out → out.Halted →
+        out.tapes.workTapeSymbols layout.gate.status = some true →
+        ReplayVisitReady layout out ([] : List (Fin N))
+          ⟨weight.seed, replayReadTotal layout width out⟩) →
+    ∃ before, whole.HaltsWithin (prepClock + clock) start ∧
+      (∀ p : whole.toAuxPDA.RunPath input, p.head = start →
+        p.space ≤ k * (2 * max (1 + prepClock) (1 + space) + 1)) ∧
+      (∀ indices out, whole.runBranch start indices = some out → out.Halted →
+        out.tapes.workTapeSymbols layout.gate.status = some true →
+        ReplayVisitReady layout out ([] : List (Fin N))
+          ⟨weight.seed, replayReadTotal layout width out⟩) ∧
+      ∀ target indices, replayReports layout width whole start target indices ↔
+        ∃ after, indices = before ++ after ∧ replayReports layout width loop loopEntry target after
+    := by
+  intro prep first middle loopEntry prepClock whole start hclock hspace hready
+  obtain ⟨hc, ⟨before, hrun, hu⟩, _⟩ :=
+    startReplayStack_runBranch layout cfg root weight ready hstate hframe
+  change prep.runBranch first before = some middle at hrun
+  change prep.HaltsWithin prepClock first at hc
+  have hhalt : middle.Halted := rfl
+  have hdet := startReplayStack_actions_length_le_one (input := input) layout.gate.frame
+  have hprefix indices out (hr : prep.runBranch first indices = some out) (hh : out.Halted) :
+      indices = before ∧ out = middle := by
+    have he := runBranch_unique_of_actions_length_le_one prep hdet hr hrun hh hhalt
+    exact ⟨he, Option.some.inj ((he ▸ hr).symm.trans hrun)⟩
+  have hloopPos indices out (hr : loop.runBranch loopEntry indices = some out) (i : Fin k) :
+      |out.tapes.workTapePos i| ≤ ((1 + space : ℕ) : ℤ) := by
+    have hmove := loop.abs_workTapePos_sub_le_of_space_le hspace hr i
+    have htriangle := abs_add_le (out.tapes.workTapePos i - loopEntry.tapes.workTapePos i)
+      (loopEntry.tapes.workTapePos i)
+    rw [sub_add_cancel] at htriangle
+    have hstart : |loopEntry.tapes.workTapePos i| ≤ 1 := hentry i
+    push_cast
+    omega
+  let radius := max (1 + prepClock) (1 + space)
+  let cells : Fin k → Finset ℤ := fun _ => Finset.Icc (-(radius : ℤ)) (radius : ℤ)
+  have hcells : (Finset.Icc (-(radius : ℤ)) (radius : ℤ)).card = 2 * radius + 1 := by
+    rw [Int.card_Icc]
+    omega
+  have hsplit indices out (hr : whole.runBranch start indices = some out) (hh : out.Halted) :
+      ∃ after final, indices = before ++ after ∧ loop.runBranch loopEntry after = some final ∧
+        final.Halted ∧ Sequential.right final = out := by
+    let final : AuxPDA.Cfg k Bool Bool State input := ⟨out.tapes.withState none, out.stack⟩
+    have he : Sequential.right (First := Unit ⊕ RewindWorkState) final = out := by
+      have hs : out.tapes.state = none := hh
+      exact AuxPDA.Cfg.ext (Cfg.ext hs.symm rfl rfl rfl rfl) rfl
+    rw [← he] at hr
+    obtain ⟨prefixTrace, ⟨out', after, heq, hr', hh', hs⟩, _⟩ :=
+      (Sequential.runBranch_eq_some_iff_unique_prefix prep loop first final rfl indices).mp hr
+    obtain ⟨rfl, rfl⟩ := hprefix prefixTrace out' hr' hh'
+    exact ⟨after, final, heq, hs, rfl, he⟩
+  refine ⟨before, ?_, ?_, ?_, ?_⟩
+  · apply Sequential.haltsWithin_left prep loop hc
+    intro indices out hr hh
+    rw [(hprefix indices out hr hh).2]
+    exact hclock
+  · intro path hhead
+    have hbound := whole.space_le_of_runBranch path cells (fun indices out hr i => by
+      rw [hhead] at hr
+      apply Finset.mem_Icc.mpr
+      apply abs_le.mp
+      exact Sequential.abs_workTapePos_le_of_deterministic_first prep loop hdet hrun hhalt
+        (hc.length_le hrun) hentry hloopPos hr i)
+    have hsum : (∑ i, (cells i).card) = k * (2 * radius + 1) := by
+      change (∑ _i : Fin k, (Finset.Icc (-(radius : ℤ)) (radius : ℤ)).card) = _
+      rw [hcells]
+      simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, Nat.cast_id]
+    rw [hsum] at hbound
+    exact hbound
+  · intro indices out hr hh hf
+    obtain ⟨after, final, _, hrun, hhalt, rfl⟩ := hsplit indices out hr hh
+    have h := hready after final hrun hhalt hf
+    exact h.withState _
+  · intro target indices
+    constructor
+    · rintro ⟨out, hr, hh, hflag, htotal⟩
+      obtain ⟨after, final, heq, hrun, hhalt, rfl⟩ := hsplit indices out hr hh
+      exact ⟨after, heq, final, hrun, hhalt, hflag, htotal⟩
+    · rintro ⟨after, rfl, final, hr, hh, hf, ht⟩
+      refine ⟨Sequential.right final, Sequential.runBranch_append prep loop hrun hhalt hr,
+        ?_, hf, ht⟩
+      change (Sequential.right (First := Unit ⊕ RewindWorkState) final).tapes.state = none
+      simp only [Sequential.right, Cfg.mapState, show final.tapes.state = none from hh,
+        Option.map_none]
+
 open AuxPDA AuxPDACompiler MultiTapeTM MultiTapeTM.ComputableInSpace in
 /-- The compiler's logarithmic window and polynomial clock give one finite replay machine
-for the family. From a ready single-root stack, successful traces give exactly the proof-tree
-weights. A unique minimum tree gives one trace at its weight. -/
+for the family. The machine pushes the prepared root onto an empty stack. Its successful
+traces give exactly the proof-tree weights, with one trace at a unique minimum. -/
 private theorem exists_compiledReplayRoot {A : Type} {encA : A ↪ List Bool}
     {k mStack mState : ℕ} {StackSym State : Type}
     (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
@@ -6538,20 +6666,24 @@ private theorem exists_compiledReplayRoot {A : Type} {encA : A ↪ List Bool}
       let layout := compiledReplayLayout kw ki ko
       let body := compiledReplayVisit weightTM kindTM orTM
       let loop := body.repeatWhile (replayLoopGuard layout.gate)
+      let machine := (startReplayStack layout.gate.frame).seq loop
       ∀ a (root : Fin (count (n a)))
         (seed : Fin (Cslib.Code.JustesenFamily.codeLength (count (n a)) 0) → Bool)
         (cfg : AuxPDA.Cfg (replayWorkTapes kw ki ko) Bool Bool Unit (encA a)),
-        ReplayVisitReady layout cfg [root] ⟨List.ofFn seed, 0⟩ →
-        let start := Loop.check (⟨cfg.tapes.withState (some body.q₀), cfg.stack⟩ :
-          AuxPDA.Cfg (replayWorkTapes kw ki ko) Bool Bool _ (encA a))
+        ReplayVisitReady layout cfg ([] : List (Fin (count (n a)))) ⟨List.ofFn seed, 0⟩ →
+        cfg.tapes.state = some () →
+        cfg.tapes.workTapes layout.gate.frame = tapeOfList (finWord root).reverse →
+        let first := Sequential.left (rewindAuxWorkWord layout.gate.frame) cfg
+        let start := Sequential.left loop first
         let w := (C a).generatedGateWeight seed
-        let success (target : ℕ) (indices : List ℕ) :=
-          ∃ out, loop.runBranch start indices = some out ∧ out.Halted ∧
-            out.tapes.workTapeSymbols layout.gate.status = some true ∧
-            replayReadTotal layout (width (n a)) out = target
-        loop.HaltsWithin (clock (n a)) start ∧
-          (∀ path : loop.toAuxPDA.RunPath (encA a), path.head = start →
+        let success := replayReports layout (width (n a)) machine start
+        machine.HaltsWithin (clock (n a)) start ∧
+          (∀ path : machine.toAuxPDA.RunPath (encA a), path.head = start →
             path.space ≤ spaceFactor * ((n a).log2 + 1)) ∧
+          (∀ indices out, machine.runBranch start indices = some out → out.Halted →
+            out.tapes.workTapeSymbols layout.gate.status = some true →
+            ReplayVisitReady layout out ([] : List (Fin (count (n a))))
+              ⟨List.ofFn seed, replayReadTotal layout (width (n a)) out⟩) ∧
           (∀ target, (∃ p : ProofTree (C a) root, p.weight w = target) ↔
             ∃ indices, success target indices) ∧
           (∀ p : ProofTree (C a) root, IsMinOn (ProofTree.weight w) Set.univ p →
@@ -6624,19 +6756,24 @@ private theorem exists_compiledReplayRoot {A : Type} {encA : A ↪ List Bool}
   let clockI (n : ℕ) := Bi * (n + 1) ^ di
   let clockO (n : ℕ) := Bo * (n + 1) ^ dO
   let visitClock (n : ℕ) := clockW n + clockI n + clockO n + cap * (n.log2 + 1)
-  let clock (n : ℕ) := visits n * (visitClock n + 1) + 1
+  let rootFactor := 2 * gateFactor + 3
+  let loopClock (n : ℕ) := visits n * (visitClock n + 1) + 1
+  let clock (n : ℕ) := rootFactor * (n.log2 + 1) + loopClock n
   let visitSpace := Ww + Wi + Wo + cap + 1
-  let spaceFactor := replayWorkTapes kw ki ko * (2 * visitSpace + 1)
+  let loopSpace := replayWorkTapes kw ki ko * (2 * visitSpace + 1)
+  let rootRadius := 1 + max rootFactor loopSpace
+  let spaceFactor := replayWorkTapes kw ki ko * (2 * rootRadius + 1)
   have hVisitClock : Cslib.PolynomiallyBounded visitClock :=
     (((const Bw).mul ((Cslib.PolynomiallyBounded.id.add (const 1)).pow dw)).add
       ((const Bi).mul ((Cslib.PolynomiallyBounded.id.add (const 1)).pow di))).add
       ((const Bo).mul ((Cslib.PolynomiallyBounded.id.add (const 1)).pow dO)) |>.add
         (Cslib.polynomiallyBounded_mul_log2_add_one cap)
   have hclock : Cslib.PolynomiallyBounded clock :=
-    (hV.mul (hVisitClock.add (const 1))).add (const 1)
+    (Cslib.polynomiallyBounded_mul_log2_add_one rootFactor).add
+      ((hV.mul (hVisitClock.add (const 1))).add (const 1))
   refine ⟨kw, ki, ko, Qw, Qi, Qo, fQw, fQi, fQo, weightTM, kindTM, orTM, clock, spaceFactor,
     hclock, ?_⟩
-  intro layout body loop a root seed cfg hcfg start w success
+  intro layout body loop machine a root seed cfg hcfg hstate hframe first start w success
   let L := (n a).log2 + 1
   let overhead := replayVisitOverhead kw ki ko (count (n a)) (width (n a))
   have hOverhead : overhead ≤ cap * L := by
@@ -6653,31 +6790,83 @@ private theorem exists_compiledReplayRoot {A : Type} {encA : A ↪ List Bool}
     omega
   have hPotential : 0 + (C a).pendingVisitBound [root] * weightBound (n a) ≤ potential (n a) :=
     (Nat.zero_add _).symm ▸ Nat.mul_le_mul_right (weightBound (n a)) (hvisits a root)
-  obtain ⟨halt, space, reports, unique⟩ := compiledReplayLoop_correct weightTM kindTM orTM
+  let weight : ReplayWeightState := ⟨List.ofFn seed, 0⟩
+  let middle : AuxPDA.Cfg (replayWorkTapes kw ki ko) Bool Bool (Unit ⊕ RewindWorkState) (encA a) :=
+    ⟨cfg.tapes.withState none, pendingGateBits [root]⟩
+  let loopCfg : AuxPDA.Cfg (replayWorkTapes kw ki ko) Bool Bool Unit (encA a) :=
+    ⟨middle.tapes.withState (some ()), middle.stack⟩
+  have hmiddle : ReplayVisitReady layout middle [root] weight :=
+    (startReplayStack_runBranch layout cfg root weight hcfg hstate hframe).2.2
+  have hloopCfg : ReplayVisitReady layout loopCfg [root] weight := hmiddle.withState _
+  let loopEntry := Sequential.start loop middle
+  obtain ⟨halt, space, readyOut, reports, unique⟩ := compiledReplayLoop_correct weightTM kindTM orTM
     (C a) (List.ofFn seed) w (weightBound (n a)) (potential (n a)) (width (n a)) (hweight a seed)
     (fun _ h => length_encReplayWeightState_le seed h)
     (clockW (n a)) (Ww * L) (clockI (n a)) (Wi * L) (clockO (n a)) (Wo * L)
     (fun g total ht₀ _ => @runW a g seed total ht₀)
     (fun g => @runI a g) (fun g guess hlen => @runO a g guess hlen)
-    cfg [root] 0 hcfg hPotential
-  refine ⟨halt.mono ?_, ?_, reports root rfl rfl, unique root rfl rfl⟩
-  · have hle : clockW (n a) + clockI (n a) + clockO (n a) + overhead ≤ visitClock (n a) :=
+    loopCfg [root] 0 hloopCfg hPotential
+  have hloopClock : loop.HaltsWithin (loopClock (n a)) loopEntry := by
+    apply halt.mono
+    have hle : clockW (n a) + clockI (n a) + clockO (n a) + overhead ≤ visitClock (n a) :=
       Nat.add_le_add_left hOverhead _
     exact Nat.add_le_add_right
       (Nat.mul_le_mul (hvisits a root) (Nat.add_le_add_right hle 1)) 1
-  · intro path hhead
+  have hloopSpace (path : loop.toAuxPDA.RunPath (encA a)) (hhead : path.head = loopEntry) :
+      path.space ≤ loopSpace * L := by
     apply (space path hhead).trans
     have hr : Ww * L + Wi * L + Wo * L + overhead + 1 ≤ visitSpace * L := by
       simp only [visitSpace, Nat.add_mul, Nat.one_mul]
       have hL : 1 ≤ L := Nat.succ_pos _
       omega
     change replayWorkTapes kw ki ko * (2 * (Ww * L + Wi * L + Wo * L + overhead + 1) + 1)
-      ≤ spaceFactor * L
-    rw [show spaceFactor * L = replayWorkTapes kw ki ko * ((2 * visitSpace + 1) * L) by
-      simp only [spaceFactor, Nat.mul_assoc]]
+      ≤ loopSpace * L
+    rw [show loopSpace * L = replayWorkTapes kw ki ko * ((2 * visitSpace + 1) * L) by
+      simp only [loopSpace, Nat.mul_assoc]]
     apply Nat.mul_le_mul_left
     rw [Nat.add_mul, Nat.mul_assoc, Nat.one_mul]
     have hL : 1 ≤ L := Nat.succ_pos _
     omega
+
+  obtain ⟨before, hwholeClock, hwholeSpace, hwholeReady, htrace⟩ := startReplayStack_seq_correct
+    layout (width (n a)) loop cfg root weight hcfg hstate hframe
+    (compiledReplayLayout_ready_head_bound hcfg) (loopClock (n a)) (loopSpace * L)
+    hloopClock hloopSpace readyOut
+  have hstartClock : 2 * (count (n a)).size + 3 ≤ rootFactor * L := by
+    have hL : 1 ≤ L := Nat.succ_pos _
+    have hg := hgate a
+    change (count (n a)).size ≤ gateFactor * L at hg
+    simp only [rootFactor, Nat.add_mul, Nat.mul_assoc]
+    omega
+  refine ⟨hwholeClock.mono (Nat.add_le_add_right hstartClock _), ?_, hwholeReady, ?_, ?_⟩
+  · intro path hhead
+    apply (hwholeSpace path hhead).trans
+    have hr : max (1 + (2 * (count (n a)).size + 3)) (1 + loopSpace * L) ≤ rootRadius * L := by
+      rw [Nat.add_mul, Nat.one_mul]
+      have hL : 1 ≤ L := Nat.succ_pos _
+      have hm := Nat.mul_le_mul_right L (le_max_left rootFactor loopSpace)
+      have hm' := Nat.mul_le_mul_right L (le_max_right rootFactor loopSpace)
+      omega
+    change replayWorkTapes kw ki ko *
+          (2 * max (1 + (2 * (count (n a)).size + 3)) (1 + loopSpace * L) + 1) ≤ spaceFactor * L
+    rw [show spaceFactor * L = replayWorkTapes kw ki ko * ((2 * rootRadius + 1) * L) by
+      simp only [spaceFactor, Nat.mul_assoc]]
+    apply Nat.mul_le_mul_left
+    rw [Nat.add_mul, Nat.mul_assoc 2 rootRadius, Nat.one_mul]
+    exact Nat.add_le_add (Nat.mul_le_mul_left 2 hr) (Nat.succ_pos _)
+  · intro target
+    refine (reports root rfl rfl target).trans ⟨?_, ?_⟩
+    · rintro ⟨indices, hi⟩
+      exact ⟨before ++ indices, (htrace target _).mpr ⟨indices, rfl, hi⟩⟩
+    · rintro ⟨indices, hi⟩
+      obtain ⟨rest, _, hr⟩ := (htrace target indices).mp hi
+      exact ⟨rest, hr⟩
+  · intro p hp hu
+    obtain ⟨indices, hi, huniq⟩ := unique root rfl rfl p hp hu
+    let target := p.weight w
+    refine ⟨before ++ indices, (htrace target _).mpr ⟨indices, rfl, hi⟩, ?_⟩
+    intro other ho
+    obtain ⟨rest, rfl, hr⟩ := (htrace target other).mp ho
+    exact congrArg (before ++ ·) (huniq rest hr)
 
 end Cslib.Circuits.Boolean.LayeredSemiUnboundedCircuit

@@ -369,6 +369,27 @@ theorem exists_runningPath_of_runBranch (M : CountingAuxPDA k Symbol StackSym St
     have hstep : M.toAuxPDA.Step c p.head := hp ▸ (M.step_toAuxPDA_iff hnot).mpr ⟨i, hs⟩
     exact ⟨p.cons c ⟨hnot, hstep⟩, rfl, by simpa using hlast, by simp [hlen]⟩
 
+/-- A bound on the visited work cells of paths from an entry also bounds the head
+displacement of each occurrence replay from that entry. -/
+theorem abs_workTapePos_sub_le_of_space_le
+    (M : CountingAuxPDA k Symbol StackSym State)
+    {cfg out : AuxPDA.Cfg k Symbol StackSym State input} {indices : List ℕ} {space : ℕ}
+    (hspace : ∀ p : M.toAuxPDA.RunPath input, p.head = cfg → p.space ≤ space)
+    (h : M.runBranch cfg indices = some out) (i : Fin k) :
+    |out.tapes.workTapePos i - cfg.tapes.workTapePos i| ≤ (space : ℤ) := by
+  obtain ⟨run, hhead, hlast, _⟩ := M.exists_runningPath_of_runBranch h
+  let p : M.toAuxPDA.RunPath input := ⟨run.length, run.toFun, fun j => (run.step j).2⟩
+  have hpHead : p.head = cfg := hhead
+  have hpLast : p.last = out := hlast
+  have hmem : p.last.tapes.workTapePos i ∈ p.visitedByTapeHead i :=
+    Finset.mem_image_of_mem _ (Finset.mem_univ (Fin.last _))
+  have hused : p.spaceUsedByTape i ≤ p.space :=
+    Finset.single_le_sum (fun j _ => Nat.zero_le (p.spaceUsedByTape j)) (Finset.mem_univ i)
+  have hdist := ((p.natAbs_le_spaceUsedByTape_of_mem_visited hmem).trans hused).trans
+    (hspace p hpHead)
+  rw [hpHead, hpLast] at hdist
+  rwa [← Int.natCast_natAbs, Int.ofNat_le]
+
 /-- A complete trace of a deterministic phase is its only branch under any clock
 that includes that trace. -/
 theorem branches_eq_singleton_of_actions_length_le_one
