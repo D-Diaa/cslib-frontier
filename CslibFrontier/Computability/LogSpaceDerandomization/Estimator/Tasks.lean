@@ -210,11 +210,11 @@ open Classical in
     Environment P 3 → ZMod P → ZMod P → ℝ :=
   let D := copyBase P HP
   match τ.detectors, τ.prep with
-  | none, true => prepTruth τ.frame D HP.K (polynomialPrepCutoff4 HP.θ) HP.ρ (τ.matrix B)
-  | none, false =>
-    match τ.kind with
-    | .score _ => prepTruth τ.frame D HP.K HP.ϕ HP.ρ (τ.matrix B)
-    | _ => mainTruth τ.frame D HP.K τ.entryFn (polynomialPrepCutoff4 HP.θ) HP.ρ (τ.matrix B)
+  | none, b =>
+    match τ.kind, b with
+    | .score _, _ => prepTruth τ.frame D HP.K HP.ϕ HP.ρ (τ.matrix B)
+    | _, true => prepTruth τ.frame D HP.K (polynomialPrepCutoff4 HP.θ) HP.ρ (τ.matrix B)
+    | _, false => mainTruth τ.frame D HP.K τ.entryFn (polynomialPrepCutoff4 HP.θ) HP.ρ (τ.matrix B)
   | some _, true => narrowPrep τ.frame D HP.K (colCap HP) (polynomialAuxCutoff4 HP.θ)
       HP.incomingCutoff (polynomialPrepCutoff4 HP.θ) HP.ρ (τ.matrix B)
   | some n, false => narrowTruth τ.frame D HP.K (colCap HP) (polynomialAuxCutoff4 HP.θ)

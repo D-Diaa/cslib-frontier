@@ -1011,6 +1011,7 @@ public import CslibFrontier.DataStructure.CellProbe.StateTransition
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair
 public import CslibFrontier.Computability.Distributed.Paxos.Basic
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.TreeDecomposition.Bounds
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Facts
 public import CslibFrontier.Computability.Communication.Lifting.Partition
 public import CslibFrontier.Computability.Complexity.RealAlgebraic.ShiftedCriticalObjectiveEvaluation
 public import CslibFrontier.Probability.StatisticalDistance.OptimalCoupling
