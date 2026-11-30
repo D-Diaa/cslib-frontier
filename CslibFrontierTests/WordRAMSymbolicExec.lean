@@ -60,6 +60,18 @@ example (x : Data 4) :
   wram_exec [straight]
   wram_simp
 
+/-- An unbundled execution contract may quantify over its exact clock. -/
+example (x : Data 4) : ∃ y n, Exec 8 straight x y n ∧ n ≤ 6 ∧ y.mem 5 = 7 := by
+  wram_exec [straight]
+  wram_simp
+
+/-- Call a routine whose contract returns the count as a witness. -/
+example (x : Data 1) (c : Code .standard 1)
+    (h : ∃ y n, Exec 8 c x y n ∧ n = 1) :
+    WP.Exact 8 c x (fun _ n => n ≤ 1) := by
+  wram_call h with y n hn
+  omega
+
 /-- The data reached, stated in closed form. -/
 example (x : Data 4) :
     ExecWithin 8 straight x (((((x.set b 5).set c 7).set c 12).set c 7).write 5 7) 6 := by

@@ -125,8 +125,15 @@ theorem WP.Exact.mono' {B : Basis} {r w : ℕ} {c : Code B r} {x : Data r}
     {Q Q' : Data r → ℕ → Prop} (h : WP.Exact w c x Q)
     (hQ : ∀ y T, Exec w c x y T → Q y T → Q' y T) :
     WP.Exact w c x Q' := by
-  obtain ⟨y, T, he, hq⟩ := h
-  exact ⟨y, T, he, hQ y T (Exec.of_toGeneric he) hq⟩
+  obtain ⟨y, T, he, hq⟩ := h.exists_run
+  exact WP.Exact.of_exec he (hQ y T he hq)
+
+/-- Use a routine contract that returns its exact clock and execution witness. -/
+theorem WP.Exact.of_exists_run {B : Basis} {r w : ℕ} {c : Code B r} {x : Data r}
+    {Q Q' : Data r → ℕ → Prop} (h : ∃ y n, Exec w c x y n ∧ Q y n)
+    (hQ : ∀ y n, Exec w c x y n → Q y n → Q' y n) : WP.Exact w c x Q' :=
+  let ⟨y, n, run, hy⟩ := h
+  WP.Exact.of_exec run (hQ y n run hy)
 
 /-- Continue from a direct `Exec` contract while retaining `y' = y` and the witness. -/
 theorem WP.Exact.of_exec_eq {B : Basis} {r w T : ℕ} {c : Code B r} {x y : Data r}
@@ -718,7 +725,9 @@ private meta def applyAuto (mode : Name) (hTerm : Term) (hf? : Option Term)
         if hasPats then tryRule ``WP.of_execWithin_and 0 pure
         else
           tryRule ``WP.of_execWithin_wit 0 fun e => mkAppM ``And.left #[e]
-      | true, some ``Exists => tryRule ``WP.Exact.of_spec' 1 pure
+      | true, some ``Exists =>
+        if let some applied ← tryRule ``WP.Exact.of_spec' 1 pure then pure (some applied)
+        else tryRule ``WP.Exact.of_exists_run 2 pure
       | true, some ``WP.Exact => tryRule ``WP.Exact.mono' 2 pure
       | true, some ``Exec =>
         if hasPats then tryRule ``WP.Exact.of_exec_eq 1 pure
@@ -810,7 +819,9 @@ elab_rules : tactic
       let mono ← `(tactic| refine Cslib.WordRAM.WP.mono' $h ?_)
       let exactOfSpec ← `(tactic| refine Cslib.WordRAM.WP.Exact.of_spec' $h ?_)
       let exactMono ← `(tactic| refine Cslib.WordRAM.WP.Exact.mono' $h ?_)
-      for (tac, witAfter) in [(ofSpec, 1), (mono, 2), (exactOfSpec, 1), (exactMono, 2)] do
+      let existsRun ← `(tactic| refine Cslib.WordRAM.WP.Exact.of_exists_run $h ?_)
+      for (tac, witAfter) in [(ofSpec, 1), (mono, 2), (exactOfSpec, 1), (exactMono, 2),
+          (existsRun, 2)] do
         let s ← saveState
         try
           withoutRecover (evalTactic tac)

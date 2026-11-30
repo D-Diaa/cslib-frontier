@@ -421,7 +421,7 @@ private theorem narrowRange_spec {w vbase n k vlo vlt vgt vhi vpiv : ℕ}
     (hlt_z : ∀ a, vlo ≤ a → a < vlt → x.mem a < vpiv)
     (heq_z : ∀ a, vlt ≤ a → a < vgt → x.mem a = vpiv)
     (hgt_z : ∀ a, vgt ≤ a → a < vhi → vpiv < x.mem a) :
-    ∃ y t_nr, Exec w narrowRange x y t_nr ∧ t_nr ≤ 6 ∧
+    WP.Exact w narrowRange x fun y t_nr => t_nr ≤ 6 ∧
       SelectInv w vbase n k s₀ mem₀ y ∧
       (y.regs hi - y.regs lo = vlt - vlo ∨
        y.regs hi - y.regs lo = 1 ∨

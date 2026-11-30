@@ -216,8 +216,8 @@ theorem of_exec (h : Exec w c x y n) (hQ : Q (pure (y, n))) : WP.Rand w c x Q :=
 
 /-- Lift a deterministic `WP.Exact` specification into `WP.Rand`. -/
 theorem of_wp_exact (h : WP.Exact w c x fun y n => Q (pure (y, n))) : WP.Rand w c x Q :=
-  let ⟨_, _, he, hQ⟩ := h
-  of_exec (Exec.of_toGeneric he) hQ
+  let ⟨_, _, he, hQ⟩ := h.exists_run
+  of_exec he hQ
 
 /-- Continue from a renamed `ExecRand` execution at a leaf `c.rename f`. -/
 theorem of_execRand_rename {f : Fin r → Fin r'} (hf : f.Injective)
@@ -238,8 +238,8 @@ theorem seq_assoc (h : WP.Rand w (.seq c₁ (.seq c₂ c₃)) x Q) :
 theorem seq_exact (h : WP.Exact w c₁ x fun y n₁ =>
     WP.Rand w c₂ y fun m₂ => Q ((fun z => (z.1, n₁ + z.2)) <$> m₂)) :
     WP.Rand w (.seq c₁ c₂) x Q :=
-  let ⟨_, _, he₁, _, he₂, hQ⟩ := h
-  ⟨_, (Exec.of_toGeneric he₁).seqRand he₂, hQ⟩
+  let ⟨_, _, he₁, _, he₂, hQ⟩ := h.exists_run
+  ⟨_, he₁.seqRand he₂, hQ⟩
 
 /-- Consume a proved deterministic `Exec` contract at the head of `.seq c₁ c₂`. -/
 theorem seq_of_exec (h₁ : Exec w c₁ x y n)

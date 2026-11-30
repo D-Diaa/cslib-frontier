@@ -325,6 +325,11 @@ variable {w : ℕ} {c c₁ c₂ pos neg : Code B r} {cond : Cond r} {x y : Data 
 /-- Continue from an execution of `c` in exactly `T` instructions. -/
 theorem of_exec (h : Exec w c x y T) (hQ : Q y T) : WP.Exact w c x Q := ⟨y, T, h.toGeneric, hQ⟩
 
+/-- Unpack both the final state and the exact instruction count as a Word-RAM execution. -/
+theorem exists_run (h : WP.Exact w c x Q) : ∃ y n, Exec w c x y n ∧ Q y n :=
+  let ⟨y, n, run, hQ⟩ := h
+  ⟨y, n, Exec.of_toGeneric run, hQ⟩
+
 /-- Weaken the postcondition. -/
 theorem mono (h : WP.Exact w c x Q) (hQ : ∀ y T, Q y T → Q' y T) : WP.Exact w c x Q' :=
   Cslib.Program.WP.mono h hQ
@@ -999,7 +1004,8 @@ meta def toWP (g : MVarId) : MetaM (MVarId × Bool × Bool) := g.withContext do
   if tgt.isAppOfArity ``WP.Exact 6 then return (g, false, true)
   let s ← saveState
   for (rule, eq, exact) in [(``WP.exists_execWithin, false, false), (``WP.execWithin, true, false),
-      (``WP.Exact.exists_exec, false, true), (``WP.Exact.exec, true, true)] do
+      (``WP.Exact.exists_exec, false, true), (``WP.Exact.exec, true, true),
+      (``WP.Exact.exists_run, false, true)] do
     try
       let [g'] ← g.apply (← mkConstWithFreshMVarLevels rule) | failure
       return (g', eq, exact)
