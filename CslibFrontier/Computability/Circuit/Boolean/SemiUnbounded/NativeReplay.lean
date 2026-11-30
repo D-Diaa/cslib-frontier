@@ -12357,6 +12357,65 @@ private enc_structure encLayerSweepRequest : LayerSweepRequest where
   limit : encNat, level : encNat, target : encNat, seed : encBits,
   expectedCount : encNat, expectedTotal : encNat
 
+/-- Select the next child while retaining the layer, seed and expected tally. -/
+private def LayerSweepRequest.retarget (r : LayerSweepRequest) (child : ℕ) : LayerSweepRequest :=
+  { r with target := child }
+
+open MultiTapeTM in
+/-- The controller word contains the framed binary child ID followed by the
+previous-layer context. -/
+private abbrev encLayerSweepRetarget :=
+  encPair encNat encLayerSweepRequest
+
+open MultiTapeTM in
+private theorem LayerSweepRequest.retarget_length_le (r : LayerSweepRequest) (child : ℕ) :
+    (encLayerSweepRequest (r.retarget child)).length ≤
+      (encLayerSweepRetarget (child, r)).length := by
+  let encFields := encPair encNat (encPair encNat (encPair encNat (encPair encBits
+    (encPair encNat encNat))))
+  change (encFields (r.limit, r.level, child, r.seed, r.expectedCount, r.expectedTotal)).length ≤
+    (encPair encNat encFields
+      (child, r.limit, r.level, r.target, r.seed, r.expectedCount, r.expectedTotal)).length
+  simp only [encFields, length_encPair]
+  omega
+
+open MultiTapeTM in
+private theorem LayerSweepRequest.retarget_input_length_le (r : LayerSweepRequest) :
+    (encLayerSweepRetarget (r.target, r.retarget 0)).length ≤
+      3 * (encLayerSweepRequest r).length + 1 := by
+  let encFields := encPair encNat (encPair encNat (encPair encNat (encPair encBits
+    (encPair encNat encNat))))
+  have hZero := length_encNat_mono (Nat.zero_le r.target)
+  change (encPair encNat encFields
+    (r.target, r.limit, r.level, 0, r.seed, r.expectedCount, r.expectedTotal)).length ≤
+    3 * (encFields (r.limit, r.level, r.target, r.seed, r.expectedCount, r.expectedTotal)).length
+      + 1
+  simp only [encFields, length_encPair]
+  omega
+
+open MultiTapeTM MultiTapeTM.ComputableInSpace in
+private theorem layerSweepRetarget_inSpace :
+    ComputableInSpace (fun p : ℕ × LayerSweepRequest => p.2.retarget p.1)
+      encLayerSweepRetarget encLayerSweepRequest (fun p => (encLayerSweepRetarget p).length) := by
+  have hp := budget_id (enc := encLayerSweepRetarget) (.refl _)
+  have hr := hp.snd'
+  exact encLayerSweepRequest_mk_budget (encLayerSweepRequest_limit_budget hr)
+    (encLayerSweepRequest_level_budget hr) hp.fst' (encLayerSweepRequest_seed_budget hr)
+    (encLayerSweepRequest_expectedCount_budget hr) (encLayerSweepRequest_expectedTotal_budget hr)
+
+open MultiTapeTM in
+/-- Compile one deterministic request query, uniformly in the child and retained context. -/
+private theorem exists_layerSweepRetargetQuery {A : Type} (encA : A ↪ List Bool) (factor : ℕ) :
+    ∃ (k : ℕ) (Q : Type) (_ : Finite Q) (tm : MultiTapeTM (k + 1) Bool Q) (B D W : ℕ),
+      ∀ (r : LayerSweepRequest) (child : ℕ) (a : A),
+        (encLayerSweepRetarget (child, r)).length ≤ factor * ((encA a).length.log2 + 1) →
+        ReplayBufferedQuery tm (encA a) (encLayerSweepRetarget (child, r))
+          (encLayerSweepRequest (r.retarget child))
+          (B * ((encA a).length + 1) ^ D) (W * ((encA a).length.log2 + 1)) := by
+  obtain ⟨k, Q, hQ, tm, B, D, W, hrun⟩ :=
+    exists_replayRegisterQuery encA factor layerSweepRetarget_inSpace
+  exact ⟨k, Q, hQ, tm, B, D, W, fun r child a h => hrun (child, r) a h⟩
+
 /-- Writable words of the layer call. One mark word initializes both replay frames. -/
 private inductive LayerSweepEntryWord where
   | mark | replayWeight | cursor | guard | expectedTally
@@ -16288,6 +16347,26 @@ private theorem embed_workTapes_replace {a b : ℕ} {Symbol State : Type}
   · rw [embed_workTapes_of_notMem_range _ _ _ _ ht, Function.update_of_ne
       (fun he => ht ⟨slot, he.symm⟩), embed_workTapes_of_notMem_range _ _ _ _ ht]
 
+private theorem replaceLayerSweepEntry_embedded {core capacity big : ℕ}
+    (layout : ReplayVisitLayout core) (pad : Fin (core + 2 + 4 + capacity + 1 + 1) ↪ Fin big)
+    (extras : Fin big → ℤ → Option Bool) (heads : Fin big → ℤ)
+    (incoming : Fin 6 → List Bool) (marker : List Bool) (slot : Fin 6) (word : List Bool) :
+    let lift := layerAppendEmbedding (core + 2 + 4 + capacity + 1)
+    let old := layerSweepLoadEntry (input := input) (capacity := capacity) layout incoming
+    let next := layerSweepLoadEntry (input := input) (capacity := capacity) layout
+      (Function.update incoming slot word)
+    let before := (appendLayerTallyTape old marker).embedTapes pad extras heads
+    let after := (appendLayerTallyTape next marker).embedTapes pad extras heads
+    after.tapes.workTapes = Function.update before.tapes.workTapes
+      (pad (lift (layerSweepEntryDestination layout capacity slot))) (tapeOfList word) := by
+  intro lift old next before after
+  let dest := layerSweepEntryDestination layout capacity slot
+  let blank : Fin (core + 2 + 4 + capacity + 1 + 1) → ℤ := fun _ => 0
+  have hwork := embed_workTapes_replace lift old.tapes next.tapes (fun _ => tapeOfList marker)
+    blank dest (tapeOfList word) (layerSweepLoadEntry_replace layout incoming slot word)
+  exact embed_workTapes_replace pad (appendLayerTallyTape old marker).tapes
+    (appendLayerTallyTape next marker).tapes extras heads (lift dest) (tapeOfList word) hwork
+
 open MultiTapeTM in
 /-- Copy the request from a caller tape, then invoke the sweep with its marker retained. -/
 private noncomputable def nativeLayerSweepNextCall {m big : ℕ} {S : Type}
@@ -16364,8 +16443,6 @@ private theorem nativeLayerSweepNextCall_correct {core capacity big : ℕ}
   let lift := layerAppendEmbedding m
   let slot := layerSweepEntryDestination layout capacity 5
   let base := layerSweepLoadEntry (input := input) (capacity := capacity) layout incoming
-  let update := layerSweepLoadEntry (input := input) (capacity := capacity) layout
-    (Function.update incoming 5 raw)
   let cold := old.embedTapes pad extras (fun _ => 0)
   let loaded := next.embedTapes pad extras (fun _ => 0)
   let tm := replaceWorkWord copy true
@@ -16398,15 +16475,10 @@ private theorem nativeLayerSweepNextCall_correct {core capacity big : ℕ}
           slot).trans hSlot)
     · exact embed_workTapePos_of_notMem_range pad old.tapes extras (fun _ => 0) hSource
     · exact embed_workTapePos_of_notMem_range pad old.tapes extras (fun _ => 0) hScratch
-  have hSmall : next.tapes.workTapes = Function.update old.tapes.workTapes
-      (lift slot) (tapeOfList raw) :=
-    embed_workTapes_replace lift base.tapes update.tapes (fun _ => tapeOfList marker)
-      (fun _ => 0) slot (tapeOfList raw) (layerSweepLoadEntry_replace layout incoming 5 raw)
   have hLarge : loaded.tapes.workTapes =
       Function.update cold.tapes.workTapes (copy 0) (tapeOfList raw) := by
     rw [hDest]
-    exact embed_workTapes_replace pad old.tapes next.tapes extras (fun _ => 0)
-      (lift slot) (tapeOfList raw) hSmall
+    exact replaceLayerSweepEntry_embedded layout pad extras (fun _ => 0) incoming marker 5 raw
   let installed : Cfg big Bool Unit input := { cold.tapes with
     workTapes := Function.update cold.tapes.workTapes (copy 0) (tapeOfList raw) }
   have hFinish : installed = loaded.tapes := Cfg.ext rfl rfl hLarge.symm rfl rfl
@@ -16444,6 +16516,244 @@ private theorem nativeLayerSweepNextCall_correct {core capacity big : ℕ}
     (fun _ _ hr => abs_workTapePos_le_of_length_le hr hSetupHeads (hClock.length_le hr))
     hSweep fun tr out hr i =>
       (hSweepHeads tr out hr i).trans (Int.ofNat_le.mpr (Nat.le_add_right _ _))
+
+open MultiTapeTM in
+private structure LayerSweepRequestWriterTapes {small big : ℕ} (k : ℕ)
+    (pad : Fin small ↪ Fin big) (dest : Fin small) where
+  /-- The work tapes, answer tape and virtual prefix of the buffered query. -/
+  query : Fin (k + 1 + 1) ↪ Fin big
+  /-- The prefix, the controller word and blank framing scratch. -/
+  framing : Fin 3 ↪ Fin big
+  /-- The request slot, answer source and blank replacement scratch. -/
+  copy : Fin 3 ↪ Fin big
+  shared_prefix : framing 0 = query (Fin.last (k + 1))
+  work_separate : ∀ i : Fin (k + 1), query i.castSucc ∉ Set.range framing
+  query_outside : ∀ i, query i ∉ Set.range pad
+  framing_outside : ∀ i, framing i ∉ Set.range pad
+  destination : copy 0 = pad dest
+  answer : copy 1 = query (Fin.last k).castSucc
+  scratch : copy 2 = framing 2
+
+/-- A concrete writer layout using four tapes in addition to the query's work tapes.
+The sweep's tapes are kept at their original indices. -/
+private def LayerSweepRequestWriterTapes.appended (small k : ℕ) (dest : Fin small) :
+    LayerSweepRequestWriterTapes k (Fin.castAddEmb (k + 1 + 1 + 2)) dest := by
+  clear target
+  let pad : Fin small ↪ Fin (small + (k + 1 + 1 + 2)) := Fin.castAddEmb (k + 1 + 1 + 2)
+  let extra : Fin (k + 1 + 1 + 2) ↪ Fin (small + (k + 1 + 1 + 2)) := Fin.natAddEmb small
+  let query : Fin (k + 1 + 1) ↪ Fin (small + (k + 1 + 1 + 2)) :=
+    (Fin.castAddEmb 2).trans extra
+  let high : Fin 3 ↪ Fin (k + 1 + 1 + 2) :=
+    ⟨fun i => ⟨k + 1 + i.val, by have := i.isLt; omega⟩, fun _ _ h =>
+      Fin.ext (Nat.add_left_cancel (congrArg Fin.val h))⟩
+  let framing := high.trans extra
+  let slots := ![pad dest, query (Fin.last k).castSucc, framing 2]
+  let indices := [dest.val, small + k, small + (k + 1 + 2)]
+  have hSlots (i : Fin 3) : (slots i).val = indices[i.val]'i.isLt := by
+    fin_cases i <;> rfl
+  have hn : indices.Nodup := by
+    have hd := dest.isLt
+    simp [indices, List.nodup_cons]
+    omega
+  refine ⟨query, framing, ⟨slots, ?_⟩, rfl, ?_, ?_, ?_, rfl, rfl, rfl⟩
+  · intro i j e
+    exact Fin.ext (hn.getElem_inj_iff.mp
+      ((hSlots i).symm.trans ((congrArg Fin.val e).trans (hSlots j))))
+  · intro i
+    rintro ⟨j, hj⟩
+    have he := congrArg Fin.val hj
+    change small + (k + 1 + j.val) = small + i.val at he
+    have := i.isLt
+    omega
+  · intro i
+    rintro ⟨j, hj⟩
+    have he := congrArg Fin.val hj
+    change j.val = small + i.val at he
+    have := j.isLt
+    omega
+  · intro i
+    rintro ⟨j, hj⟩
+    have he := congrArg Fin.val hj
+    change j.val = small + (k + 1 + i.val) at he
+    have := j.isLt
+    omega
+
+open MultiTapeTM in
+/-- Compute the request on the sweep's request tape, clear the temporary buffers,
+and invoke the sweep while preserving the controller word and all other tapes. -/
+private noncomputable def nativeLayerSweepRetargetCall {small big k : ℕ} {Q S : Type}
+    (pad : Fin small ↪ Fin big) {dest : Fin small} (bank : LayerSweepRequestWriterTapes k pad dest)
+    (tm : MultiTapeTM (k + 1) Bool Q) (sweep : CountingAuxPDA small Bool Bool S) :=
+  (updateFramedReplayRegister tm bank.query bank.framing bank.copy).seq (sweep.extendTapes pad)
+
+open MultiTapeTM in
+private theorem nativeLayerSweepRetargetCall_finite {small big k : ℕ} {Q S : Type}
+    [Finite Q] [Finite S] (pad : Fin small ↪ Fin big) {dest : Fin small}
+    (bank : LayerSweepRequestWriterTapes k pad dest) (tm : MultiTapeTM (k + 1) Bool Q)
+    (sweep : CountingAuxPDA small Bool Bool S) :
+    Finite (layerMachineState (nativeLayerSweepRetargetCall pad bank tm sweep)) := by
+  dsimp only [nativeLayerSweepRetargetCall, updateFramedReplayRegister, frameReplayQuery,
+    layerMachineState]
+  infer_instance
+
+open MultiTapeTM in
+private def LayerSweepRequestWriterReady {small big k : ℕ} {dest : Fin small}
+    {pad : Fin small ↪ Fin big} (bank : LayerSweepRequestWriterTapes k pad dest)
+    (extras : Fin big → ℤ → Option Bool) (heads : Fin big → ℤ) (word : List Bool) : Prop :=
+  (∀ i : Fin 3,
+    extras (bank.framing i) = (fun z => tapeOfList (![[], word, []] i) (z - (![1, 0, 0] i : ℤ))) ∧
+      heads (bank.framing i) = ![1, 0, 0] i) ∧
+  ∀ i : Fin (k + 1), extras (bank.query i.castSucc) = (fun _ => none) ∧
+    heads (bank.query i.castSucc) = 0
+
+open MultiTapeTM in
+private def NativeLayerSweepRetargetCallSpec {core capacity big k : ℕ} {Q S : Type}
+    (layout : ReplayVisitLayout core)
+    (pad : Fin (core + 2 + 4 + capacity + 1 + 1) ↪ Fin big)
+    (bank : LayerSweepRequestWriterTapes k pad
+      (layerAppendEmbedding _ (layerSweepEntryDestination layout capacity 5)))
+    (tm : MultiTapeTM (k + 1) Bool Q)
+    (sweep : CountingAuxPDA (core + 2 + 4 + capacity + 1 + 1) Bool Bool S)
+    (input : List Bool)
+    (context : LayerSweepRequest) (child : ℕ) (incoming : Fin 6 → List Bool) (marker : List Bool)
+    (extras : Fin big → ℤ → Option Bool) (heads : Fin big → ℤ)
+    (queryClock querySpace sweepClock width radius : ℕ) : Prop :=
+  let request := encLayerSweepRequest (context.retarget child)
+  let old := appendLayerTallyTape (layerSweepLoadEntry (input := input) layout incoming) marker
+  let next := appendLayerTallyTape (layerSweepLoadEntry (input := input) layout
+    (Function.update incoming 5 request)) marker
+  let cold := old.embedTapes pad extras heads
+  let entry := Sequential.start sweep next
+  let program := nativeLayerSweepRetargetCall pad bank tm sweep
+  let start := Sequential.start program cold
+  let clock := queryClock + layerQueryPadding width
+  let span := max 1 radius + querySpace + big + layerQueryPadding width
+  Finite (layerMachineState program) ∧
+  program.HaltsWithin (clock + sweepClock) start ∧
+    (∀ trace out, program.runBranch start trace = some out →
+      ∀ i, |out.tapes.workTapePos i| ≤ (span : ℤ)) ∧
+    ∃ setupTrace, ∀ trace out, out.Halted →
+      (program.runBranch start trace = some out ↔
+        ∃ tail reached, trace = setupTrace ++ tail ∧
+          sweep.runBranch entry tail = some reached ∧ reached.Halted ∧
+          out = Sequential.right (reached.embedTapes pad extras heads))
+
+open MultiTapeTM in
+/-- Certified on-tape request generation and the resulting sweep share one exact
+first-halting trace decomposition. The controller supplies the context and new child
+as a word. The request-generating prefix preserves that word and the marker. -/
+private theorem nativeLayerSweepRetargetCall_correct {core capacity big k : ℕ} {Q S : Type}
+    [Finite Q] [Finite S] (layout : ReplayVisitLayout core)
+    (pad : Fin (core + 2 + 4 + capacity + 1 + 1) ↪ Fin big)
+    (bank : LayerSweepRequestWriterTapes k pad
+      (layerAppendEmbedding _ (layerSweepEntryDestination layout capacity 5)))
+    (tm : MultiTapeTM (k + 1) Bool Q)
+    (sweep : CountingAuxPDA (core + 2 + 4 + capacity + 1 + 1) Bool Bool S)
+    (context : LayerSweepRequest) (child : ℕ) (incoming : Fin 6 → List Bool) (marker : List Bool)
+    (extras : Fin big → ℤ → Option Bool) (heads : Fin big → ℤ)
+    (queryClock querySpace sweepClock width radius : ℕ) :
+    let word := encLayerSweepRetarget (child, context)
+    let request := encLayerSweepRequest (context.retarget child)
+    let next := appendLayerTallyTape (layerSweepLoadEntry (input := input) layout
+      (Function.update incoming 5 request)) marker
+    let entry := Sequential.start sweep next
+    word.length ≤ width → (incoming 5).length ≤ width →
+    ReplayBufferedQuery tm input word request queryClock querySpace →
+    (∀ i, |heads i| ≤ (radius : ℤ)) →
+    LayerSweepRequestWriterReady bank extras heads word →
+    sweep.HaltsWithin sweepClock entry →
+    (∀ trace out, sweep.runBranch entry trace = some out →
+      ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ)) →
+    NativeLayerSweepRetargetCallSpec layout pad bank tm sweep input context child incoming
+      marker extras heads queryClock querySpace sweepClock width radius := by
+  intro word request next entry hWord hOld hQuery hHeads hk hSweep hSweepHeads
+  obtain ⟨hFraming, hScratch⟩ := hk
+  unfold NativeLayerSweepRetargetCallSpec
+  intro _ old _ cold _ program start clock span
+  refine ⟨nativeLayerSweepRetargetCall_finite pad bank tm sweep, ?_⟩
+  let m := core + 2 + 4 + capacity + 1
+  let lift := layerAppendEmbedding m
+  let dest := layerSweepEntryDestination layout capacity 5
+  let base := layerSweepLoadEntry (input := input) (capacity := capacity) layout incoming
+  let writer := updateFramedReplayRegister tm bank.query bank.framing bank.copy
+  let work := Function.update cold.tapes.workTapes (bank.copy 0) (tapeOfList request)
+  let ready := next.embedTapes pad extras heads
+  have hRegister : bank.copy 0 ∉ Set.range bank.query := by
+    rintro ⟨j, hj⟩
+    exact bank.query_outside j ⟨lift dest, bank.destination.symm.trans hj.symm⟩
+  have hDestWord : cold.tapes.workTapes (bank.copy 0) = tapeOfList (incoming 5) := by
+    rw [bank.destination]
+    exact (embed_workTapes_embed pad old.tapes extras heads _).trans
+      ((embed_workTapes_embed lift base.tapes (fun _ => tapeOfList marker) (fun _ => 0)
+        dest).trans
+        ((⟨0, 0, 0, [], 0, 0⟩ : LayerSweepRequest).loadingCfg_pending layout incoming 5
+          (Nat.zero_le _)))
+  have hDestPos : cold.tapes.workTapePos (bank.copy 0) = 0 := by
+    rw [bank.destination]
+    exact (embed_workTapePos_embed pad old.tapes extras heads _).trans
+      ((embed_workTapePos_embed lift base.tapes (fun _ => tapeOfList marker) (fun _ => 0)
+        dest).trans ((⟨0, 0, 0, [], 0, 0⟩ : LayerSweepRequest).initialCfg_targetHead layout 5))
+  have hFrameWord (i : Fin 3) : cold.tapes.workTapes (bank.framing i) =
+      fun z => tapeOfList (![[], word, []] i) (z - (![1, 0, 0] i : ℤ)) := by
+    change (embed pad old.tapes extras heads).workTapes (bank.framing i) = _
+    rw [embed_workTapes_of_notMem_range _ _ _ _ (bank.framing_outside i)]
+    exact (hFraming i).1
+  have hFramePos (i : Fin 3) : cold.tapes.workTapePos (bank.framing i) = ![1, 0, 0] i := by
+    exact (embed_workTapePos_of_notMem_range _ _ _ _ (bank.framing_outside i)).trans (hFraming i).2
+  have hWorkWord (i : Fin (k + 1)) : cold.tapes.workTapes (bank.query i.castSucc) = fun _ => none :=
+    (embed_workTapes_of_notMem_range _ _ _ _ (bank.query_outside i.castSucc)).trans (hScratch i).1
+  have hWorkPos (i : Fin (k + 1)) : cold.tapes.workTapePos (bank.query i.castSucc) = 0 :=
+    (embed_workTapePos_of_notMem_range _ _ _ _ (bank.query_outside i.castSucc)).trans (hScratch i).2
+  have hColdHeads (i : Fin big) : |cold.tapes.workTapePos i| ≤ (radius : ℤ) := by
+    change |(embed pad old.tapes extras heads).workTapePos i| ≤ _
+    by_cases hi : i ∈ Set.range pad
+    · obtain ⟨j, rfl⟩ := hi
+      rw [embed_workTapePos_embed]
+      exact hSweepHeads [] entry rfl j
+    · rw [embed_workTapePos_of_notMem_range _ _ _ _ hi]
+      exact hHeads i
+  obtain ⟨hSetup, ⟨trace, hTrace, _⟩, hPrefix⟩ :=
+    updateFramedReplayRegister_fromCfg tm bank.query bank.framing bank.copy bank.shared_prefix
+      bank.work_separate hRegister bank.answer bank.scratch word (incoming 5) request
+      queryClock querySpace hQuery cold rfl rfl hFrameWord hFramePos hDestWord hDestPos
+      hWorkWord hWorkPos
+  have hTapes : ready.tapes.workTapes = work := by
+    dsimp only [work]
+    rw [bank.destination]
+    exact replaceLayerSweepEntry_embedded layout pad extras heads incoming marker 5 request
+  have hDone : ({ cold.tapes with workTapes := work } : Cfg big Bool Unit input) = ready.tapes :=
+    Cfg.ext rfl rfl hTapes.symm rfl rfl
+  have hRun : writer.runBranch (Sequential.start writer cold) trace =
+      some ⟨ready.tapes.withState none, ready.stack⟩ := by
+    rw [← hDone]
+    exact hTrace
+  have hReq : request.length ≤ width :=
+    (context.retarget_length_le child).trans hWord
+  have hClock : writer.HaltsWithin clock (Sequential.start writer cold) := by
+    apply hSetup.mono
+    change (6 * word.length + 15) + queryClock +
+      ((2 + 3 * ((incoming 5).length + 1) + 1) + (3 * request.length + 10) +
+        replayReplyClearClock request (frame word)) ≤ queryClock + layerQueryPadding width
+    simp only [layerQueryPadding, replayReplyClearClock, length_frame]
+    omega
+  have hPrefixSpan (indices out) (hr : writer.runBranch (Sequential.start writer cold)
+      indices = some out) (i) : |out.tapes.workTapePos i| ≤ (span : ℤ) := by
+    have hp := hPrefix hColdHeads indices out hr i
+    refine hp.trans (Int.ofNat_le.mpr ?_)
+    change max (radius + (6 * word.length + 15))
+        (max 1 radius + (querySpace + (big - (k + 1 + 1)))) +
+      ((2 + 3 * ((incoming 5).length + 1) + 1) + (3 * request.length + 10) +
+        replayReplyClearClock request (frame word)) ≤
+      max 1 radius + querySpace + big + layerQueryPadding width
+    simp only [layerQueryPadding, replayReplyClearClock, length_frame]
+    omega
+  have hSpan : radius ≤ span :=
+    (le_max_right 1 radius).trans (by dsimp only [span]; omega)
+  exact nativeLayerSweepAfterSetup_correct pad extras heads writer sweep cold next clock
+    sweepClock span (fun i => (hHeads i).trans (Int.ofNat_le.mpr hSpan))
+    (updateFramedReplayRegister_actions_length_le_one tm bank.query bank.framing bank.copy)
+    hClock ⟨trace, hRun⟩ hPrefixSpan hSweep fun tr out hr i =>
+      (hSweepHeads tr out hr i).trans (Int.ofNat_le.mpr hSpan)
 
 /-- Read the initial consecutive word, up to the caller's workspace bound. -/
 private def readSweepWord (cell : ℤ → Option Bool) (pos : ℤ) : ℕ → List Bool
@@ -16549,15 +16859,18 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
       (machine : CountingAuxPDA (core + 2 + 4 + capacity + 1 + 1) Bool Bool Control)
       (clock : ℕ → ℕ) (spaceFactor wordFactor markerFactor scratch : ℕ) (Boot : Type)
       (writer : CountingAuxPDA (core + 2 + 4 + capacity + 1 + 1 + scratch) Bool Bool Boot)
-      (writerClock : ℕ → ℕ) (writerFactor : ℕ),
+      (writerClock : ℕ → ℕ) (writerFactor : ℕ)
+      (reqWork : ℕ) (ReqControl : Type) (reqTM : MultiTapeTM (reqWork + 1) Bool ReqControl)
+      (reqClock : ℕ → ℕ) (reqSpace : ℕ),
       let m := core + 2 + 4 + capacity + 1
       let lift := layerAppendEmbedding m
       let status := layerSweepStatusTape layout capacity
       let reply := Fin.last (core + 2 + 4 + capacity)
       let marker (a : A) := layerSweepResetMarker markerFactor (n a)
       let width (a : A) := wordFactor * ((n a).log2 + 1)
-      Finite Control ∧ Finite Boot ∧ Cslib.PolynomiallyBounded clock ∧
-        Cslib.PolynomiallyBounded writerClock ∧
+      let requestWidth (a : A) := (9 * wordFactor + 1) * ((n a).log2 + 1)
+      Finite Control ∧ Finite Boot ∧ Finite ReqControl ∧ Cslib.PolynomiallyBounded clock ∧
+        Cslib.PolynomiallyBounded writerClock ∧ Cslib.PolynomiallyBounded reqClock ∧
         ∀ (a : A) (level : ℕ)
           (seed : Fin (Cslib.Code.JustesenFamily.codeLength (count (n a)) 0) → Bool),
           (∀ (target : LayerGate (C a) level)
@@ -16598,6 +16911,18 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
                   NativeLayerSweepNextCallSpec layout pad copy machine (encA a) request
                     (Function.update incoming 5 prior) (marker a) extras (clock (n a))
                     (3 * width a) (spaceFactor * ((n a).log2 + 1))) ∧
+              (∀ (big : ℕ) (pad : Fin (m + 1) ↪ Fin big)
+                (bank : LayerSweepRequestWriterTapes reqWork pad
+                  (lift (layerSweepEntryDestination layout capacity 5)))
+                (extras : Fin big → ℤ → Option Bool) (heads : Fin big → ℤ) (prior : List Bool),
+                prior.length ≤ 3 * width a →
+                (∀ i, |heads i| ≤ (spaceFactor * ((n a).log2 + 1) : ℕ)) →
+                LayerSweepRequestWriterReady bank extras heads
+                  (encLayerSweepRetarget (target.val.val, request.retarget 0)) →
+                NativeLayerSweepRetargetCallSpec layout pad bank reqTM machine (encA a)
+                  (request.retarget 0) target.val.val (Function.update incoming 5 prior)
+                  (marker a) extras heads (reqClock (n a)) (reqSpace * ((n a).log2 + 1))
+                  (clock (n a)) (requestWidth a) (spaceFactor * ((n a).log2 + 1))) ∧
               (∀ path : machine.toAuxPDA.RunPath (encA a), path.head = start →
                 path.space ≤ spaceFactor * ((n a).log2 + 1)) ∧
               (∀ trace out, accepts trace out →
@@ -16644,6 +16969,12 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
   let m := core + 2 + 4 + capacity + 1
   obtain ⟨scratch, Boot, writer, writerClock, writerFactor, hBootFinite, hBootPoly, hBootDet,
     hBoot⟩ := exists_layerSweepMarkerWriter m hMarker
+  obtain ⟨reqWork, ReqControl, hReqFinite, reqTM, reqB, reqD, reqSpace, readRequest⟩ :=
+    exists_layerSweepRetargetQuery encA (9 * wordFactor + 1)
+  let reqClock (n : ℕ) := reqB * (n + 1) ^ reqD
+  have hReqClock : Cslib.PolynomiallyBounded reqClock :=
+    (Cslib.PolynomiallyBounded.const reqB).mul
+      ((Cslib.PolynomiallyBounded.id.add (Cslib.PolynomiallyBounded.const 1)).pow reqD)
   let lift := layerAppendEmbedding m
   let status := layerSweepStatusTape layout capacity
   let reply := Fin.last (core + 2 + 4 + capacity)
@@ -16672,8 +17003,9 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
   have hCallFinite : Finite (layerMachineState call) :=
     inferInstanceAs (Finite (S ⊕ Option (Σ b, LayerContinuationState WorkWindowResetState b)))
   refine ⟨core, capacity, layout, layerMachineState call, call, clock, spaceFactor, wordFactor,
-    markerFactor, scratch, Boot, writer, writerClock, writerFactor, hCallFinite, hBootFinite,
-    hpoly, hBootPoly, ?_⟩
+    markerFactor, scratch, Boot, writer, writerClock, writerFactor,
+    reqWork, ReqControl, reqTM, reqClock, reqSpace, hCallFinite, hBootFinite, hReqFinite,
+    hpoly, hBootPoly, hReqClock, ?_⟩
   intro a level seed
   refine (fun calls => ⟨calls, ?_⟩) ?_
   swap
@@ -16695,7 +17027,7 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
         change (Function.update (words g.val) 5 (encLayerSweepRequest request) slot).length ≤ _
         rw [Function.update_of_ne hne]
         exact hwords g.val slot hne
-      obtain ⟨_, _, _, _, _, hUnique⟩ := calls g prev.selected.card
+      obtain ⟨_, _, _, _, _, _, hUnique⟩ := calls g prev.selected.card
         (∑ child ∈ prev.selected, prev.weightAt w child) incoming hCount hTotal hin hl
       exact (hUnique hIso rfl rfl).2.2
     exact checkNextLayerM_correct w query hCall hIso
@@ -16756,7 +17088,7 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
       (fun trace out hr i => (hWriterHeads trace out hr i).trans (Int.ofNat_le.mpr hRadiusMax))
       hTime' (fun trace out hr i => (hStartHeads trace out hr i).trans
         (Int.ofNat_le.mpr (Nat.mul_le_mul_right L (le_max_left _ _))))
-  refine ⟨hTime', ⟨hFirstTime, ?_, hFirstTraces⟩, ?_, ?_, ?_, ?_⟩
+  refine ⟨hTime', ⟨hFirstTime, ?_, hFirstTraces⟩, ?_, ?_, ?_, ?_, ?_⟩
   · intro path hp
     apply le_trans (b := (m + 1 + scratch) * (2 * radius + 1))
     · apply first.space_le_of_runBranch_headRadius path (fun _ => 0) radius
@@ -16782,6 +17114,37 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
     dsimp only at hNext
     rw [hReplace] at hNext
     exact hNext hTime' hStartHeads
+  · intro big pad bank extras heads prior hPrior hHeads' hBank
+    let _ : Finite ReqControl := hReqFinite
+    let _ : Finite (layerMachineState call) := hCallFinite
+    let context := request.retarget 0
+    let width := (9 * wordFactor + 1) * L
+    have hFormula : (context.retarget target.val.val) = request := rfl
+    have hWord : (encLayerSweepRetarget (target.val.val, context)).length ≤ width := by
+      have h := request.retarget_input_length_le.trans
+        (Nat.add_le_add_right (Nat.mul_le_mul_left 3 hFresh) 1)
+      have hL : 1 ≤ L := Nat.succ_pos _
+      change (encLayerSweepRetarget (request.target, request.retarget 0)).length ≤
+        (9 * wordFactor + 1) * L
+      apply h.trans
+      change 3 * (3 * (wordFactor * L)) + 1 ≤ (9 * wordFactor + 1) * L
+      simp only [Nat.add_mul, Nat.mul_assoc, Nat.one_mul]
+      omega
+    have hOld : (Function.update incoming 5 prior 5).length ≤ width := by
+      rw [Function.update_self]
+      exact hPrior.trans (by
+        change 3 * (wordFactor * L) ≤ (9 * wordFactor + 1) * L
+        rw [← Nat.mul_assoc]
+        exact Nat.mul_le_mul_right L (by omega))
+    have hReplace : Function.update (Function.update incoming 5 prior) 5
+        (encLayerSweepRequest request) = incoming := by
+      rw [Function.update_idem, ← hRequest, Function.update_eq_self]
+    have h := nativeLayerSweepRetargetCall_correct layout pad bank reqTM call context
+      target.val.val (Function.update incoming 5 prior) marker extras heads (reqClock (n a))
+      (reqSpace * L) (clock (n a)) width (spaceFactor * L) hWord hOld
+      (readRequest context target.val.val a hWord) hHeads' hBank
+    rw [hFormula, hReplace] at h
+    exact h hTime' hStartHeads
   · intro path hp
     apply le_trans (b := (m + 1) * (2 * (radiusFactor * L) + 1))
     · apply call.space_le_of_runBranch_headRadius path (fun _ => 0) (radiusFactor * L)

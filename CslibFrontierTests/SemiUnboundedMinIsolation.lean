@@ -8,7 +8,7 @@ module
 
 import all CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.LayerScan
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.MinIsolation
-import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.NativeReplay
+import all CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.NativeReplay
 import all CslibFrontier.Computability.Machines.AuxPDA.Sequential
 import all CslibFrontier.Computability.Machines.AuxPDA.StackTransfer
 
@@ -324,6 +324,34 @@ example :
       List.replicate 4 (some ⟨1, 7, none⟩) := by
   simp only [checkNextLayerM, nextTallyStepM, gateTallyWeightM, Fin.foldlM_eq_foldlM_finRange]
   rfl
+
+-- Selecting a longer child ID retains the seed and the nonzero count and weight sum.
+open Turing Turing.MultiTapeTM in
+example :
+    let context : LayerSweepRequest := ⟨130, 4, 0, [true, false, true], 17, 253⟩
+    let expected : LayerSweepRequest := ⟨130, 4, 129, [true, false, true], 17, 253⟩
+    let word := encLayerSweepRetarget (129, context)
+    (encLayerSweepRequest expected).length ≤ word.length ∧
+      ∃ (k : ℕ) (Q : Type) (tm : MultiTapeTM (k + 1) Bool Q) (clock space : ℕ),
+        ReplayBufferedQuery tm (encBits [true]) word (encLayerSweepRequest expected)
+          clock space := by
+  intro context expected word
+  refine ⟨context.retarget_length_le 129, ?_⟩
+  obtain ⟨k, Q, _, tm, B, D, W, h⟩ := exists_layerSweepRetargetQuery encBits word.length
+  have hwidth : word.length ≤ word.length * (((encBits [true]).length).log2 + 1) :=
+    Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
+  let n := (encBits [true]).length
+  have hSelected : context.retarget 129 = expected := rfl
+  refine ⟨k, Q, tm, B * (n + 1) ^ D, W * (n.log2 + 1), ?_⟩
+  rw [← hSelected]
+  exact @h context 129 [true] hwidth
+
+-- The appended layout has concrete disjoint space for the retained controller word.
+example :
+    let bank := LayerSweepRequestWriterTapes.appended 3 1 (1 : Fin 3)
+    bank.copy 0 = 1 ∧ bank.copy 1 = 4 ∧ bank.framing 0 = 5 ∧
+      bank.framing 1 = 6 ∧ bank.copy 2 = 7 := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 -- Replacing a longer request with a shorter one clears the old suffix and preserves the
 -- source word and the separate marker tape.
