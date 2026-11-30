@@ -461,12 +461,12 @@ theorem nestedVertexEq_inSpace {value : α → κ → ℕ} {height : α → κ �
     (hk₀ : ComputableInSpace k₀ encA encK S)
     (hleaf : ComputableInSpace leaf (encPair encK encA) (encOption encNat)
       fun q => (encK q.1).length + S q.2)
-    (henter : ComputableInSpace enter (encPair (encPair encBool encK) encA) encK
-      fun q => (encPair encBool encK q.1).length + S q.2)
-    (hleave : ComputableInSpace leave (encPair (encPair encBool encK) encA) encK
-      fun q => (encPair encBool encK q.1).length + S q.2)
-    (hbranch : ComputableInSpace branch (encPair (encPair encBool encK) encA) encNat
-      fun q => (encPair encBool encK q.1).length + S q.2)
+    (henter : ComputableInSpace enter (encPair (ExcursionRecursion.encEndpoint encK) encA) encK
+      fun q => (ExcursionRecursion.encEndpoint encK q.1).length + S q.2)
+    (hleave : ComputableInSpace leave (encPair (ExcursionRecursion.encEndpoint encK) encA) encK
+      fun q => (ExcursionRecursion.encEndpoint encK q.1).length + S q.2)
+    (hbranch : ComputableInSpace branch (encPair (ExcursionRecursion.encEndpoint encK) encA) encNat
+      fun q => (ExcursionRecursion.encEndpoint encK q.1).length + S q.2)
     (hstart : ∀ a, Valid a (k₀ a))
     (hvalid : ∀ a k b, Valid a k → leaf (k, a) = none → Valid a (enter ((b, k), a)) ∧
       height a (enter ((b, k), a)) < height a k ∧ leave ((b, enter ((b, k), a)), a) = k)

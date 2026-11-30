@@ -102,13 +102,14 @@ def Program.step : ((Fin (m + 1) × β) × χ × L) × α → χ × L
   | (((p, v), s), a) => (R.proc a).step p v s
 
 /-- The node to which a resumed phase belongs. -/
-private def Program.node (x : ((Frame L m × Option β) × κ × χ) × α) : κ :=
-  R.leave ((R.side (x.1.1.1.getD (0, R.loc)).1, x.1.2.1), x.2)
+private def Program.node : ((Frame L m × Option β) × κ × χ) × α → κ
+  | (((pending, _), k, _), a) => R.leave ((R.side (pending.getD (0, R.loc)).1, k), a)
 
 /-- The shared and the local state after a resumed phase. -/
-private def Program.after (x : ((Frame L m × Option β) × κ × χ) × α) : χ × L :=
-  R.step ((((x.1.1.1.getD (0, R.loc)).1, x.1.1.2.getD v₀),
-    x.1.2.2, (x.1.1.1.getD (0, R.loc)).2), x.2)
+private def Program.after : ((Frame L m × Option β) × κ × χ) × α → χ × L
+  | (((pending, returned), _, memory), a) =>
+    let (p, l) := pending.getD (0, R.loc)
+    R.step (((p, returned.getD v₀), memory, l), a)
 
 /-- The body of the recursion. -/
 private def Program.body (x : ((Frame L m × Option β) × κ × χ) × α) :
@@ -130,6 +131,10 @@ section Space
 variable [Finite L] {encA : α ↪ List Bool} {encK : κ ↪ List Bool} {encC : χ ↪ List Bool}
   {encB : β ↪ List Bool} {S : α → ℕ}
 
+/-- The encoding of an endpoint and a cursor: the side bit of the endpoint, then the cursor. The
+input follows in the registers of a move, as `encPair (encEndpoint encK) encA`. -/
+abbrev encEndpoint (encK : κ ↪ List Bool) : Bool × κ ↪ List Bool := encPair encBool encK
+
 /-- The parts of a program are computable within the space of their registers, plus `S`. The
 registers of a visit are the phase, the visited value, the memory and the local value. -/
 structure Program.InSpace (encA : α ↪ List Bool) (encK : κ ↪ List Bool) (encC : χ ↪ List Bool)
@@ -138,11 +143,11 @@ structure Program.InSpace (encA : α ↪ List Bool) (encK : κ ↪ List Bool) (e
   leaf : ComputableInSpace R.leaf (encPair encK encA) (encOption encB)
     fun q => (encK q.1).length + S q.2
   /-- The moves to an endpoint. -/
-  enter : ComputableInSpace R.enter (encPair (encPair encBool encK) encA) encK
-    fun q => (encPair encBool encK q.1).length + S q.2
+  enter : ComputableInSpace R.enter (encPair (encEndpoint encK) encA) encK
+    fun q => (encEndpoint encK q.1).length + S q.2
   /-- The moves back from an endpoint. -/
-  leave : ComputableInSpace R.leave (encPair (encPair encBool encK) encA) encK
-    fun q => (encPair encBool encK q.1).length + S q.2
+  leave : ComputableInSpace R.leave (encPair (encEndpoint encK) encA) encK
+    fun q => (encEndpoint encK q.1).length + S q.2
   /-- The visits. -/
   step : ComputableInSpace R.step
     (encPair (encPair (encPair (encFinite (Fin (m + 1))) encB) (encPair encC (encFinite L))) encA)
