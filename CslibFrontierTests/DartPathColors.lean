@@ -17,8 +17,9 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Face
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.FiberOrder
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Realization.Forward
 import Mathlib.Data.Fin.VecNotation
+import Mathlib.Data.Fintype.Powerset
 
-/-! Color transport along a subdivided arm and marked rotation preservation on a tetrahedron. -/
+/-! Color transport along a subdivided arm and marked rotation preservation on a four-rim wheel. -/
 
 set_option linter.privateModule false
 
@@ -522,66 +523,76 @@ example :
     · rfl
     · rfl
 
-private abbrev tetrahedron : Graph :=
-  ⟨[0, 1, 2, 3], [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)]⟩
+private abbrev wheel : Graph :=
+  ⟨[0, 1, 2, 3, 4], [(0, 1), (0, 2), (0, 3), (0, 4), (1, 2), (2, 3), (3, 4), (4, 1)]⟩
 
-private abbrev tetrahedronCertificate : RotationCertificate :=
-  ⟨[2, 8, 4, 7, 0, 11, 1, 10, 6, 5, 3, 9]⟩
+private abbrev wheelCertificate : RotationCertificate :=
+  ⟨[2, 15, 4, 9, 6, 11, 0, 13, 1, 10, 3, 12, 5, 14, 7, 8]⟩
 
-private theorem tetrahedron_rotation_check :
-    RotationCertificate.verifyRotation tetrahedron tetrahedronCertificate = true := by decide
+private theorem wheel_rotation_check :
+    RotationCertificate.verifyRotation wheel wheelCertificate = true := by decide
 
-private noncomputable def tetrahedronRotation : RotationSystem tetrahedron :=
-  RotationCertificate.decode _ _ tetrahedron_rotation_check
+private noncomputable def wheelRotation : RotationSystem wheel :=
+  RotationCertificate.decode _ _ wheel_rotation_check
 
-private theorem tetrahedron_connected :
-    SimpleGraph.IsVertexConnected
-      (tetrahedron.toSimpleGraph.induce (↑tetrahedron.vertices.toFinset : Set ℕ)) 3 := by
-  classical
-  let names := tetrahedron.vertices.toFinset
-  have complete : tetrahedron.toSimpleGraph.induce (↑names : Set ℕ) =
-      SimpleGraph.completeGraph (↑names : Set ℕ) := by
-    ext u v
-    change tetrahedron.toSimpleGraph.Adj u.val v.val ↔ u ≠ v
-    rw [Graph.toSimpleGraph_adj, Subtype.coe_ne_coe]
-    refine ⟨And.left, fun h => ⟨h, ?_⟩⟩
-    have bounded (a : (↑names : Set ℕ)) : a.val < 4 := by
-      have h : a.val ∈ [0, 1, 2, 3] := List.mem_toFinset.mp a.property
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-      omega
-    have edges : ∀ i j : Fin 4, i ≠ j →
-        (i.val, j.val) ∈ tetrahedron.edges ∨ (j.val, i.val) ∈ tetrahedron.edges := by decide
-    exact edges ⟨u.val, bounded u⟩ ⟨v.val, bounded v⟩
-      (fun eq => h (Subtype.ext (congrArg Fin.val eq)))
-  change (tetrahedron.toSimpleGraph.induce (↑names : Set ℕ)).IsVertexConnected 3
-  rw [complete]
-  have hn : (3 : ℕ∞) < ENat.card (↑names : Set ℕ) := by
-    change (3 : ℕ∞) < (↑names : Set ℕ).encard
-    rw [Set.encard_coe_eq_coe_finsetCard, show names.card = 4 by decide]
+private abbrev wheelSites := wheel.vertices.toFinset
+
+private abbrev wheelAdj (u v : wheelSites) : Prop :=
+  u.val ≠ v.val ∧ ((u.val, v.val) ∈ wheel.edges ∨ (v.val, u.val) ∈ wheel.edges)
+
+private def wheelShortPath (T : Finset wheelSites) (u v : wheelSites) : Prop :=
+  u = v ∨ wheelAdj u v ∨ ∃ w, w ∉ T ∧ wheelAdj u w ∧ wheelAdj w v
+
+private instance (T : Finset wheelSites) (u v : wheelSites) :
+    Decidable (wheelShortPath T u v) := by
+  unfold wheelShortPath
+  infer_instance
+
+-- Removing at most two sites leaves a route of length at most two between survivors.
+private theorem wheel_short_paths :
+    ∀ (T : Finset wheelSites) (u v : wheelSites), T.card < 3 → u ∉ T → v ∉ T →
+      wheelShortPath T u v := by
+  decide +kernel
+
+private theorem wheel_connected :
+    (wheel.toSimpleGraph.induce (↑wheel.vertices.toFinset : Set ℕ)).IsVertexConnected 3 := by
+  let H := wheel.toSimpleGraph.induce (↑wheelSites : Set ℕ)
+  apply SimpleGraph.isVertexConnected_iff_forall_isVertexSeparator.mpr
+  refine ⟨?_, fun u v _ T hT => ?_⟩
+  · change (3 : ℕ∞) < (↑wheelSites : Set ℕ).encard
+    rw [Set.encard_coe_eq_coe_finsetCard, show wheelSites.card = 5 by decide]
     decide
-  refine ⟨hn, fun X hX => ?_⟩
-  have : Nonempty (Xᶜ : Set (↑names : Set ℕ)) :=
-    (Set.ne_empty_iff_nonempty.mp fun h =>
-      lt_irrefl _ ((Set.encard_univ _ ▸ Set.compl_empty_iff.mp h ▸ hX).trans hn)).to_subtype
-  rw [SimpleGraph.induce_top]
-  exact ⟨SimpleGraph.preconnected_top⟩
+  · by_contra! hcard
+    obtain ⟨hu, hv, hnr⟩ := SimpleGraph.isVertexSeparator_iff_not_reachable_induce.mp hT
+    have step {a b : wheelSites} (ha : a ∉ T) (hb : b ∉ T) (hab : wheelAdj a b) :
+        (H.induce (↑T : Set wheelSites)ᶜ).Reachable ⟨a, ha⟩ ⟨b, hb⟩ :=
+      SimpleGraph.Adj.reachable (Graph.toSimpleGraph_adj.mpr hab)
+    apply hnr
+    have paths := wheel_short_paths T u v hcard hu hv
+    unfold wheelShortPath at paths
+    rcases paths with rfl | hadj | ⟨w, hw, huw, hwv⟩
+    · exact .rfl
+    · exact step hu hv hadj
+    · exact (step hu hw huw).trans (step hw hv hwv)
 
--- A concrete independently even drawing of the tetrahedron preserves all its marked successors.
-example : ∃ D : PolygonalDrawing tetrahedron, D.HasRegularContacts ∧
-    D.Realizes tetrahedronRotation ∧ D.EvenCrossings (fun _ => True) ∧
-      ∃ r : RotationSystem tetrahedron, r.NumericalGenusZero ∧
-        ∀ d : Dart tetrahedron, r.rotate d = tetrahedronRotation.rotate d := by
-  have hG : ∀ v ∈ tetrahedron.incidenceVertices, v ∈ tetrahedron.vertices := by decide
-  have hplanar : tetrahedronRotation.NumericalGenusZero :=
-    (RotationCertificate.verifyEuler_eq_true_iff tetrahedron_rotation_check).mp (by decide)
-  obtain ⟨D, hD, hR⟩ := tetrahedronRotation.exists_polygonalDrawing hG hplanar
+-- The hub has four incident darts, and all marked successors can be preserved.
+example : Fintype.card {d : Dart wheel // d.vertex = 0} = 4 ∧
+    ∃ D : PolygonalDrawing wheel, D.HasRegularContacts ∧
+      D.Realizes wheelRotation ∧ D.EvenCrossings (fun _ => True) ∧
+        ∃ r : RotationSystem wheel, r.NumericalGenusZero ∧
+          ∀ d : Dart wheel, r.rotate d = wheelRotation.rotate d := by
+  refine ⟨by decide, ?_⟩
+  have hG : ∀ v ∈ wheel.incidenceVertices, v ∈ wheel.vertices := by decide
+  have hplanar : wheelRotation.NumericalGenusZero :=
+    (RotationCertificate.verifyEuler_eq_true_iff wheel_rotation_check).mp (by decide)
+  obtain ⟨D, hD, hR⟩ := wheelRotation.exists_polygonalDrawing hG hplanar
   have hreg := hD.hasRegularContacts (RotationSystem.vertex_mem hG) (by decide)
   have heven : D.EvenCrossings (fun _ => True) :=
     fun _ _ hne _ => crossingParity_of_embedding hD hne
-  have neighbors : ∀ a b : Dart tetrahedron,
+  have neighbors : ∀ a b : Dart wheel,
       a.vertex = b.vertex → a.reverse.vertex = b.reverse.vertex → a = b := by decide
   obtain ⟨r, hz, hs⟩ := hreg.exists_numericalGenusZero_of_isVertexConnected hR
-    hD.simple hD.vertices_injective hG heven tetrahedron_connected
+    hD.simple hD.vertices_injective hG heven wheel_connected
     (fun _ a b h => Subtype.ext (neighbors a.val b.val (a.property.trans b.property.symm) h))
   exact ⟨D, hreg, hR, heven, r, hz, fun d => hs d trivial⟩
 
