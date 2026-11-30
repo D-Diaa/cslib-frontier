@@ -40,6 +40,8 @@ import Mathlib.Tactic.FinCases
 import Mathlib.Data.Nat.Log
 import Mathlib.Data.Nat.Size
 
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Justesen
+import CslibFrontier.Foundations.Data.Nat.Log
 
 /-!
 # Native gate frames for proof-tree replay
@@ -28574,6 +28576,481 @@ private theorem exists_compiledLayerSeedLoop {A : Type} {encA : A ↪ List Bool}
     (C a) w (List.ofFn seed) result acceptOn hTop hValue ?_ base hBase hZero
   intro level hLevel hIso raw hw
   exact hRound a level seed hLevel hIso raw hw
+
+section SeedSearch
+
+open AuxPDA AuxPDACompiler Cslib.Code.JustesenFamily
+
+open Classical in
+/-- The compiled circuit's base layer consists of its single true leaf. -/
+private theorem compiledBaseLayer_minimumTally {k mStack mState : ℕ}
+    {StackSym State : Type} (M : AuxPDA k Bool StackSym State)
+    (eStack : StackSym ≃ Fin mStack) (eState : State ≃ Fin mState)
+    (input : List Bool) (space time : ℕ) :
+    let count := compiledGateCount mStack mState k input.length space time
+    let C := compileAuxPDA M eStack eState input space time
+    ∀ (seed : Fin (codeLength count 0) → Bool),
+      let w := C.generatedGateWeight seed
+      minimumLayerTally C w 0 = ⟨1, 0, none⟩ ∧ IsolatesLayer C w 0 := by
+  classical
+  intro count C seed w
+  obtain ⟨_, hTotal, hIso⟩ := baseLayerTally_spec C
+    (compileAuxPDA_inNormalForm M eStack eState input space time) seed
+  let e := balancedGateEquivFin (compiledSurfaceCount mStack mState k input.length space)
+    (compiledRounds time)
+  let gate : LayerGate C 0 := ⟨e (.leafTrue), by
+    change (e.symm (e (.leafTrue))).layer = 0
+    rw [e.symm_apply_apply]
+    rfl⟩
+  have hOnly (g : LayerGate C 0) : g = gate := by
+    have hLayer : (e.symm g.val).layer = 0 := g.property
+    have hLeaf : e.symm g.val = .leafTrue := by
+      generalize e.symm g.val = source at hLayer ⊢
+      cases source <;> simp [BalancedGate.layer] at hLayer ⊢
+    exact Subtype.ext (e.symm_apply_eq.mp hLeaf)
+  have hKind : C.kind gate.val = .leaf true := by
+    change ((balancedCircuit _ _ _ _ _).kind (e.symm (e (.leafTrue)))).map e = _
+    rw [e.symm_apply_apply]
+    rfl
+  have hSelect : (LayerTranscript.minimum C 0 w).selected = {gate} := by
+    rw [LayerTranscript.selected_minimum]
+    ext g
+    rw [hOnly g]
+    exact by simp [(C.eval_leaf hKind).mpr rfl]
+  refine ⟨?_, hIso⟩
+  change (⟨(LayerTranscript.minimum C 0 w).selected.card,
+    ∑ g ∈ (LayerTranscript.minimum C 0 w).selected, (LayerTranscript.minimum C 0 w).weightAt w g,
+    none⟩ : LayerScanTally) = _
+  rw [hTotal, hSelect, Finset.card_singleton]
+
+/-- The cold entry already stores the first fixed-width seed. Its nonzero target
+distinguishes initialization from a retry of a completed attempt. -/
+private def coldSeedRequest (count : ℕ) : LayerSweepRequest :=
+  ⟨count, 0, 1, Cslib.BitString.lowBits (codeLength count 0) 0, 0, 0⟩
+
+private theorem coldSeedRequest_inSpace {A : Type} (encA : A ↪ List Bool)
+    (k mStack mState spaceWindow timeFactor timeDegree : ℕ) :
+    let S (a : A) := (encA a).length.log2 + 1
+    let s (a : A) := spaceWindow * S a
+    let t (a : A) := timeFactor * ((encA a).length + 1) ^ timeDegree
+    let N (a : A) := compiledGateCount mStack mState k (encA a).length (s a) (t a)
+    ComputableInSpace (fun a => coldSeedRequest (N a)) encA encLayerSweepRequest
+      (fun a => (encA a).length.log2) := by
+  intro S s t N
+  obtain ⟨hs, ht⟩ := compileAuxPDA_window_clock_inSpace encA spaceWindow timeFactor timeDegree
+  have hRadius : s ≼ S := .of_le_linear spaceWindow 0 fun _ => by simp [s]
+  have hN : ComputableInSpace N encA encNat S :=
+    compiledGateCount_inSpace mStack mState k (inputLength_inSpace encA) hs hRadius ht
+  have hSize : ComputableInSpace (fun a => codeLength (N a) 0) encA encNat S :=
+    budget_comp_linear codeLength_inSpace (budget_prod hN (budget_const 0))
+  obtain ⟨factor, hFactor⟩ := exists_log2_size_factor
+    (compileAuxPDA_gateCount_polynomiallyBounded mStack mState k spaceWindow timeFactor timeDegree)
+  have hWidth : (fun a => codeLength (N a) 0) ≼ S := by
+    refine .of_le_linear (268435456 * factor) 0 fun a => ?_
+    rw [Nat.add_zero, Nat.mul_assoc]
+    exact (justesenLength_le_natLog (N a)).trans
+      (Nat.mul_le_mul_left _ (hFactor (encA a).length))
+  have hSeed := budget_comp_linear listToBits
+    (budget_lowBits hSize (budget_const 0) hWidth)
+  have h := encLayerSweepRequest_mk_budget hN (budget_const 0) (budget_const 1)
+    hSeed (budget_const 0) (budget_const 0)
+  exact h.weaken (.of_le_linear 1 1 fun _ => by simp [S])
+
+private noncomputable def coldSeedControllerEntry {core capacity : ℕ} (k q : ℕ)
+    (layout : ReplayVisitLayout core) (marker : List Bool) (context : LayerSweepRequest) :
+    AuxPDA.Cfg (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q)
+      Bool Bool Unit input :=
+  let base := compiledLayerControllerEntry (input := input) (capacity := capacity)
+    k q layout marker (context, none)
+  let tally := controllerRouteBlock (core + 2 + 4 + capacity + 1 + 1) k q 4
+  { base with tapes := { base.tapes with
+    workTapes := Function.update base.tapes.workTapes tally
+      (tapeOfList (encLayerControllerTally (some none))) } }
+
+/-- The cold entry uses the same tagged completion layout as a seed retry. -/
+private theorem coldSeedControllerEntry_complete {core capacity : ℕ} (k q : ℕ)
+    (layout : ReplayVisitLayout core) (marker : List Bool) (context : LayerSweepRequest)
+    (width : ℕ) :
+    let n := core + 2 + 4 + capacity + 1 + 1
+    let entry := coldSeedControllerEntry (input := input) (capacity := capacity) k q
+      layout marker context
+    CompiledLayerControllerCompletion (capacity := capacity) (k := k) (q := q)
+      layout marker width entry context ∧
+    entry.tapes.workTapes (controllerRouteBlock n k q 4) =
+      tapeOfList (encLayerControllerTally (some none)) := by
+  intro n entry
+  let tally := controllerRouteBlock n k q 4
+  let c := compiledLayerControllerEntry (input := input) (capacity := capacity)
+    k q layout marker (context, none)
+  have ready := compiledLayerControllerEntry_ready (input := input) (capacity := capacity)
+    k q layout marker (context, none) width
+  have hOutside : n ≤ tally.val := Nat.le_add_right _ _
+  have hNotState : tally.val ≠ n + 2 := by
+    change n + 4 ≠ n + 2
+    omega
+  have hNotRequest : tally.val ≠ n + 8 + (k + 1 + 1) + (q + 1 + 1) := by
+    change n + 4 ≠ n + 8 + (k + 1 + 1) + (q + 1 + 1)
+    omega
+  have hBlank := ready.blank_at tally hOutside hNotState hNotRequest
+  have hOrigin : c.tapes.workTapePos tally = 0 := by
+    apply ready.origin_at tally hOutside
+    · change n + 4 ≠ n + 8 + (k + 1)
+      omega
+    · change n + 4 ≠ n + 8 + (k + 1 + 1) + (q + 1)
+      omega
+  refine ⟨⟨hOrigin, ?_⟩, Function.update_self ..⟩
+  have hClear : clearLayerControllerTally tally entry = c := by
+    refine AuxPDA.Cfg.ext (Cfg.ext rfl rfl ?_ rfl rfl) rfl
+    change Function.update
+      (Function.update c.tapes.workTapes tally (tapeOfList (encLayerControllerTally (some none))))
+      tally (tapeOfList []) = c.tapes.workTapes
+    rw [Function.update_idem, ← hBlank, Function.update_eq_self]
+  rw [hClear]
+  exact ready
+
+/-- The binary order used by the seed counter has a first min-isolating seed. -/
+private theorem exists_first_compiledLayerSeed {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
+    (eState : State ≃ Fin mState) (input : List Bool) (space time : ℕ) :
+    let N := compiledGateCount mStack mState k input.length space time
+    let C := compileAuxPDA M eStack eState input space time
+    let width := codeLength N 0
+    let seed := (Cslib.BitString.equivFin width).symm
+    let good (i : Fin (2 ^ width)) := C.IsMinIsolating (C.generatedGateWeight (seed i))
+    ∃ i, good i ∧ ∀ j, good j → i ≤ j := by
+  classical
+  intro N C width seed good
+  obtain ⟨value, hValue⟩ :=
+    compileAuxPDA_exists_minIsolating_seed M eStack eState input space time
+  have hex : ∃ j : ℕ, ∃ hj : j < 2 ^ width, good ⟨j, hj⟩ := by
+    let i := Cslib.BitString.equivFin width value
+    have hi : seed i = value := (Cslib.BitString.equivFin width).symm_apply_apply value
+    refine ⟨i.val, i.isLt, ?_⟩
+    change C.IsMinIsolating (C.generatedGateWeight (seed i))
+    rw [hi]
+    exact hValue
+  obtain ⟨hi, hg⟩ := Nat.find_spec hex
+  refine ⟨⟨Nat.find hex, hi⟩, hg, ?_⟩
+  intro j hj
+  exact Nat.find_min' hex ⟨j.isLt, hj⟩
+
+/-- Exhaustive enumeration of the fixed-width Justesen seeds has polynomial length
+when the gate-count family is polynomially bounded. -/
+private theorem compiledLayerSeedCount_polynomiallyBounded (count : ℕ → ℕ)
+    (hCount : Cslib.PolynomiallyBounded count) :
+    Cslib.PolynomiallyBounded
+      (fun n => 2 ^ (Cslib.Code.JustesenFamily.codeLength (count n) 0)) := by
+  let factor := 268435456
+  have hBound := ((Cslib.PolynomiallyBounded.const 2).mul
+    (hCount.add (Cslib.PolynomiallyBounded.const 1))).pow factor
+  apply hBound.mono_of_le
+  intro n
+  calc
+    2 ^ (Cslib.Code.JustesenFamily.codeLength (count n) 0)
+       ≤ 2 ^ (factor * ((count n).log2 + 1)) :=
+      Nat.pow_le_pow_right (by decide) (justesenLength_le_natLog (count n))
+    _ = (2 ^ ((count n).log2 + 1)) ^ factor := by rw [Nat.mul_comm factor, Nat.pow_mul]
+    _ ≤ (2 * (count n + 1)) ^ factor :=
+      Nat.pow_le_pow_left (Nat.two_pow_log2_succ_le (count n)) factor
+
+/-- Prefixing a fixed deterministic preparation preserves the selected trace and all
+completed outcomes, with the sum of the phase clocks and a common head bound. -/
+private theorem prepareThenRun {m : ℕ} {S P Q : Type}
+    (prepare : CountingAuxPDA m Bool Bool P) (run : CountingAuxPDA m Bool Bool Q)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (ready : AuxPDA.Cfg m Bool Bool P input)
+    (firstClock secondClock radius : ℕ) (before : List ℕ)
+    (hDet : ∀ c : AuxPDA.Cfg m Bool Bool P input, (prepare.actions c).length ≤ 1)
+    (hPrep : prepare.HaltsWithin firstClock (Sequential.start prepare cfg))
+    (hReady : prepare.runBranch (Sequential.start prepare cfg) before = some ready)
+    (hStop : ready.Halted)
+    (hRun : run.HaltsWithin secondClock (Sequential.start run ready))
+    (selected : AuxPDA.Cfg m Bool Bool Unit input → Bool)
+    (hUnique : ∃! tr, ∃ out, run.runBranch (Sequential.start run ready) tr = some out ∧
+      out.Halted ∧ selected (layerExitDataOnly out) = true)
+    (hFirst : ∀ tr out, prepare.runBranch (Sequential.start prepare cfg) tr = some out →
+      ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ))
+    (hSecond : ∀ tr out, run.runBranch (Sequential.start run ready) tr = some out →
+      ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ)) :
+    let machine := prepare.seq run
+    let start := Sequential.start machine cfg
+    machine.HaltsWithin (firstClock + secondClock) start ∧
+    (∃! tr, ∃ out, machine.runBranch start tr = some out ∧ out.Halted ∧
+      selected (layerExitDataOnly out) = true) ∧
+    (∀ trace out, machine.runBranch start trace = some out → out.Halted →
+      ∃ tail result, run.runBranch (Sequential.start run ready) tail = some result ∧
+        result.Halted ∧ out = Sequential.right result) ∧
+    ∀ trace out, machine.runBranch start trace = some out →
+      ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ) := by
+  intro machine start
+  let first := Sequential.start prepare cfg
+  have hEntry : start = Sequential.left run first :=
+    AuxPDA.Cfg.ext (Cfg.ext (congrArg some (seq_q₀ prepare run)) rfl rfl rfl rfl) rfl
+  have hFixed tr mid (hr : prepare.runBranch first tr = some mid) (hh : mid.Halted) :
+      tr = before ∧ mid = ready := by
+    have ht := runBranch_unique_of_actions_length_le_one prepare hDet hr hReady hh hStop
+    rw [ht, hReady, Option.some.injEq] at hr
+    exact ⟨ht, hr.symm⟩
+  have hSplit trace out (hr : machine.runBranch start trace = some out) (hh : out.Halted) :
+      ∃ tail result, trace = before ++ tail ∧
+        run.runBranch (Sequential.start run ready) tail = some result ∧
+        result.Halted ∧ out = Sequential.right result := by
+    rw [hEntry] at hr
+    obtain ⟨setupTrace, mid, suffix, reached, hTrace, hBefore, hMid, hTail, hHalt, hOut⟩ :=
+      Sequential.exists_runBranch_split prepare run hr hh
+    obtain ⟨rfl, rfl⟩ := hFixed setupTrace mid hBefore hMid
+    exact ⟨suffix, reached, hTrace, hTail, hHalt, hOut⟩
+  obtain ⟨tail, ⟨last, hl, hend, hSelected⟩, hOnly⟩ := hUnique
+  refine ⟨?_, ⟨before ++ tail, ⟨Sequential.right last, ?_, ?_, hSelected⟩, ?_⟩, ?_, ?_⟩
+  · rw [hEntry]
+    apply Sequential.haltsWithin_left prepare run hPrep
+    intro setupTrace mid hr hh
+    rw [(hFixed setupTrace mid hr hh).2]
+    exact hRun
+  · rw [hEntry]
+    exact Sequential.runBranch_append prepare run hReady hStop hl
+  · exact Option.map_eq_none_iff.mpr hend
+  · rintro trace ⟨out, hr, hh, hs⟩
+    obtain ⟨suffix, reached, hTrace, hTail, hHalt, rfl⟩ := hSplit trace out hr hh
+    exact hTrace.trans (congrArg (before ++ ·) (hOnly suffix ⟨reached, hTail, hHalt, hs⟩))
+  · intro trace out hr hh
+    obtain ⟨suffix, reached, _, hTail, hHalt, hOut⟩ := hSplit trace out hr hh
+    exact ⟨suffix, reached, hTail, hHalt, hOut⟩
+  · intro trace out hr
+    rw [hEntry] at hr
+    apply Sequential.runBranch_workTapePos prepare run first
+      (P := fun pos => ∀ i, |pos i| ≤ (radius : ℤ)) hFirst ?_ hr
+    intro setupTrace mid hp hh suffix reached hs
+    rw [(hFixed setupTrace mid hp hh).2] at hs
+    exact hSecond suffix reached hs
+
+open AuxPDA AuxPDACompiler Cslib.Code.JustesenFamily Classical in
+/-- Search the seeds in binary order. Stop at a min-isolating seed and publish the verdict.
+A failed replay rejects and a selected tie is the only result that advances the search. -/
+private theorem exists_compiledSeedSearch {A : Type} {encA : A ↪ List Bool}
+    {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
+    (eState : State ≃ Fin mState) (spaceWindow timeFactor timeDegree : ℕ) (acceptOn : Bool) :
+    let n (a : A) := (encA a).length
+    let s (n : ℕ) := spaceWindow * (n.log2 + 1)
+    let t (n : ℕ) := timeFactor * (n + 1) ^ timeDegree
+    let N (n : ℕ) := compiledGateCount mStack mState k n (s n) (t n)
+    let C (a : A) := compileAuxPDA M eStack eState (encA a) (s (n a)) (t (n a))
+    ∃ (core capacity kCmd kReply aBank vBank : ℕ) (layout : ReplayVisitLayout core)
+      (markerFactor : ℕ),
+      let m := controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) kCmd kReply
+      ∃ (Control : Type) (machine : CountingAuxPDA (layerExitTapeCount m aBank vBank)
+        Bool Bool Control) (clock : ℕ → ℕ) (spaceFactor : ℕ),
+        Finite Control ∧ Cslib.PolynomiallyBounded clock ∧
+        ∀ a : A,
+          let marker := layerSweepResetMarker markerFactor (n a)
+          let marks := 2 * compiledRounds (t (n a)) + 3
+          let flag := layerExitFlag m aBank vBank
+          let cold := coldSeedControllerEntry (input := encA a) (capacity := capacity)
+            kCmd kReply layout marker (coldSeedRequest (N (n a)))
+          let start := Sequential.start machine (padLayerExit aBank vBank cold [false] marks 0)
+          let result := decide ((C a).Eval
+            (compiledOutputGate mStack mState k (n a) (s (n a)) (t (n a))))
+          machine.HaltsWithin (clock (n a)) start ∧
+          (∃! trace, ∃ out, machine.runBranch start trace = some out ∧ out.Halted ∧
+            layerExitSelected flag out = true) ∧
+          (∀ trace out, machine.runBranch start trace = some out → out.Halted →
+            (layerExitSelected flag out = true → out.tapes.output = [result == acceptOn]) ∧
+            (layerExitSelected flag out = false → out.tapes.output ≠ [true])) ∧
+          ∀ trace out, machine.runBranch start trace = some out →
+            ∀ i, |out.tapes.workTapePos i| ≤ (spaceFactor * ((n a).log2 + 1) : ℕ) := by
+  classical
+  intro n s t N C
+  let depth := depthConstant timeFactor timeDegree
+  let cap (n : ℕ) := compiledLayerWeightBound (N n) depth
+  obtain ⟨core, capacity, kCmd, kReply, aBank, vBank, layout, markerFactor, workspaceFactor,
+    Sweep, sweep, sweepClock, sweepSpace, retry, hFinite, hClock, hSweep⟩ :=
+    exists_compiledLayerSeedLoop (encA := encA) M eStack eState spaceWindow timeFactor timeDegree
+      acceptOn
+  let nested := core + 2 + 4 + capacity + 1 + 1
+  let m := controllerTapeCount nested kCmd kReply
+  let kWork := layerExitTapeCount m aBank vBank
+  let flag := layerExitFlag m aBank vBank
+  let body := retry.machine.seq sweep
+  let guard : Option Bool → (Fin kWork → Option Bool) → Option Bool → Bool :=
+    fun _ words _ => words flag == some false
+  let machine := body.repeatWhile guard
+  let attempts (n : ℕ) := 2 ^ codeLength (N n) 0
+  let clock (n : ℕ) := attempts n * (retry.clock n + sweepClock n + 1) + 1
+  let spaceFactor := retry.radiusFactor + sweepSpace
+  let const := Cslib.PolynomiallyBounded.const
+  have hN : Cslib.PolynomiallyBounded N :=
+    compileAuxPDA_gateCount_polynomiallyBounded mStack mState k spaceWindow timeFactor timeDegree
+  have hAttempts : Cslib.PolynomiallyBounded attempts :=
+    compiledLayerSeedCount_polynomiallyBounded N hN
+  have hBounded : Cslib.PolynomiallyBounded clock :=
+    (hAttempts.mul ((retry.clock_poly.add hClock).add (const 1))).add (const 1)
+  let _ : Finite Sweep := hFinite
+  let _ : Finite retry.State := retry.finite
+  refine ⟨core, capacity, kCmd, kReply, aBank, vBank, layout, markerFactor,
+    Option (retry.State ⊕ Sweep), machine, clock, spaceFactor, inferInstance, hBounded, ?_⟩
+  intro a marker marks status cold start result
+  let width := workspaceFactor * ((n a).log2 + 1)
+  let L := (n a).log2 + 1
+  let radius := spaceFactor * L
+  let Seed := Fin (attempts (n a))
+  let seed (i : Seed) := (Cslib.BitString.equivFin (codeLength (N (n a)) 0)).symm i
+  let weight (i : Seed) := (C a).generatedGateWeight (seed i)
+  let request (i : Seed) (lvl : ℕ) :=
+    minimumLayerRequest (N (n a)) (List.ofFn (seed i)) lvl (minimumLayerTally (C a) (weight i) lvl)
+  let good (i : Seed) := (C a).IsMinIsolating (weight i)
+  let Base := AuxPDA.Cfg m Bool Bool Unit (encA a)
+  let Raw := AuxPDA.Cfg kWork Bool Bool Unit (encA a)
+  let Controlled := AuxPDA.Cfg kWork Bool Bool (retry.State ⊕ Sweep) (encA a)
+  let tally := controllerRouteBlock nested kCmd kReply 4
+  let completion (c : Base) (context : LayerSweepRequest) : Prop :=
+    CompiledLayerControllerCompletion (capacity := capacity) (k := kCmd) (q := kReply)
+      layout marker width c context
+  let ready (cfg : Controlled) (i : Seed) :=
+    ∃ (visited : ℕ) (context : LayerSweepRequest) (base : Base),
+      visited ≤ marks ∧ SeedPacketFits (N (n a)) (cap (n a)) (marks + 1) context ∧
+      layerExitDataOnly cfg = padLayerExit aBank vBank base [false] marks visited ∧
+      completion base context ∧
+      base.tapes.workTapes tally = tapeOfList (encLayerControllerTally (some none)) ∧
+      nextSeedRequest context = request i 0
+  obtain ⟨best, hBest, _⟩ : ∃ i, good i ∧ ∀ j, good j → i ≤ j :=
+    exists_first_compiledLayerSeed M eStack eState (encA a) (s (n a)) (t (n a))
+  let active (cfg : Controlled) (r : ℕ) :=
+    ∃ (i : Seed), i ≤ best ∧ ready cfg i ∧ r = best.val + 1 - i.val
+  let selected : Raw → Bool := layerExitSelected flag
+  let done (out : Raw) : Prop := out.tapes.output = [result == acceptOn]
+  have hBase (i : Seed) := compiledBaseLayer_minimumTally M eStack eState (encA a)
+    (s (n a)) (t (n a)) (seed i)
+  have hWord (i : Seed) : List.ofFn (seed i) =
+      Cslib.BitString.lowBits (codeLength (N (n a)) 0) i.val :=
+    (Cslib.BitString.lowBits_eq_ofFn_equivFin_symm _ i).symm
+  have hReq (i : Seed) : request i 0 =
+      ⟨N (n a), 0, 0, Cslib.BitString.lowBits (codeLength (N (n a)) 0) i.val, 1, 0⟩ := by
+    unfold request minimumLayerRequest
+    rw [(hBase i).1, hWord]
+  have hTree (i : Seed) (level : ℕ) (g : LayerGate (C a) level) (p : ProofTree (C a) g.val) :
+      p.weight (weight i) ≤ cap (n a) := by
+    apply generatedProofTree_weight_le _ depth _ (seed i) p
+    intro gate
+    exact compileAuxPDA_andLevel_le_log_gateCount M eStack eState (encA a) _ _
+      timeFactor timeDegree le_rfl gate
+  have hFits (i : Seed) (level : ℕ) (hl : level ≤ marks) :
+      SeedPacketFits (N (n a)) (cap (n a)) (marks + 1) (request i level) := by
+    let ref := LayerTranscript.minimum (C a) level (weight i)
+    obtain ⟨hc, hw⟩ := ref.tally_bounds (weight i) (cap (n a)) (hTree i level)
+    refine ⟨le_rfl, hl.trans (Nat.le_succ _), Nat.zero_le _, ?_, hc,
+      hw.trans (Nat.mul_le_mul_left _ (by omega))⟩
+    unfold request minimumLayerRequest
+    simpa only [List.length_ofFn] using (le_rfl : codeLength (N (n a)) 0 ≤ _)
+  have hGuard (cfg : Controlled) (r : ℕ) (h : active cfg r) :
+      Loop.test guard cfg = true ∧ 0 < r := by
+    obtain ⟨i, hi, ⟨visited, context, base, _, _, he, _, _, _⟩, rfl⟩ := h
+    have eq := congrArg (fun c => c.tapes.workTapeSymbols flag) he
+    change cfg.tapes.workTapeSymbols flag = _ at eq
+    obtain ⟨hw, hp⟩ := padLayerExit_flag aBank vBank base [false] marks visited
+    change cfg.tapes.workTapeSymbols flag =
+      (padLayerExit aBank vBank base [false] marks visited).tapes.workTapes flag
+        ((padLayerExit aBank vBank base [false] marks visited).tapes.workTapePos flag) at eq
+    rw [hw, hp] at eq
+    have hFlag : cfg.tapes.workTapeSymbols flag = some false := eq
+    refine ⟨?_, by have : i.val ≤ best.val := hi; omega⟩
+    change (cfg.tapes.workTapeSymbols flag == some false) = true
+    rw [hFlag]
+    rfl
+  have hSelected (cfg : Controlled) (h : Loop.test guard cfg = true) :
+      selected (layerExitDataOnly cfg) = true := by
+    have hv : cfg.tapes.workTapeSymbols flag = some false := beq_iff_eq.mp h
+    change ((cfg.tapes.workTapeSymbols flag).isSome ||
+      (cfg.tapes.workTapes flag 0 == some true)) = true
+    simp only [hv, Option.isSome_some, Bool.true_or]
+  let entry : Controlled :=
+    ⟨(padLayerExit aBank vBank cold [false] marks 0).tapes.withState none, cold.stack⟩
+  have hStart : start = Loop.check entry := rfl
+  have hCold : ready entry (⟨0, Nat.two_pow_pos _⟩ : Seed) := by
+    obtain ⟨hComplete, hTally⟩ := coldSeedControllerEntry_complete (input := encA a)
+      (capacity := capacity) kCmd kReply layout marker (coldSeedRequest (N (n a))) width
+    refine ⟨0, coldSeedRequest (N (n a)), cold, Nat.zero_le _, ?_, rfl, hComplete, hTally, ?_⟩
+    · refine ⟨le_rfl, Nat.zero_le _, ?_, ?_, Nat.zero_le _, Nat.zero_le _⟩
+      · exact Nat.succ_le_succ (Nat.zero_le _)
+      · simp [coldSeedRequest]
+    · rw [hReq]
+      simp [nextSeedRequest, coldSeedRequest]
+  have hEntry : active entry (best.val + 1) :=
+    ⟨⟨0, Nat.two_pow_pos _⟩, Nat.zero_le _, hCold, rfl⟩
+  have hLoop := selectedCountdownLoop body guard selected done active
+    (retry.clock (n a) + sweepClock (n a)) radius hGuard hSelected
+  have hRun := hLoop (by
+    intro cfg r h
+    obtain ⟨i, hi, ⟨visited, context, base, hV, hPacket, he, hComplete, hTally, hContext⟩, rfl⟩ := h
+    have hStartRound : Loop.enter body cfg =
+        Sequential.start body (padLayerExit aBank vBank base [false] marks visited) :=
+      congrArg (Sequential.start body) he
+    rw [hStartRound]
+    obtain ⟨hPrep, ⟨before, next, hReady, hRun⟩, hPrepHeads⟩ :=
+      retry.run a visited context hV hPacket base hComplete hTally
+    rw [hContext] at hReady
+    let prepared := padLayerExit aBank vBank next [true] marks 0
+    let mid : AuxPDA.Cfg kWork Bool Bool retry.State (encA a) :=
+      ⟨prepared.tapes.withState none, prepared.stack⟩
+    obtain ⟨hSweepTime, hUnique, hOutcome, hSweepHeads⟩ :=
+      hSweep a (seed i) next hReady (hBase i).2
+    obtain ⟨hTime, hUniq, hSplit, hSpace⟩ :=
+      prepareThenRun retry.machine sweep (padLayerExit aBank vBank base [false] marks visited) mid
+        (retry.clock (n a)) (sweepClock (n a)) radius before retry.deterministic hPrep hRun
+        rfl hSweepTime selected hUnique
+        (fun tr out hr j => (hPrepHeads tr out hr j).trans
+          (Int.ofNat_le.mpr (Nat.mul_le_mul_right L (Nat.le_add_right _ _))))
+        (fun tr out hr j => (hSweepHeads tr out hr j).trans
+          (Int.ofNat_le.mpr (Nat.mul_le_mul_right L (Nat.le_add_left _ _))))
+    refine ⟨hTime, hUniq, ?_, hSpace⟩
+    intro tr out hr hh
+    obtain ⟨after, last, hAfter, hHalt, rfl⟩ := hSplit tr out hr hh
+    obtain ⟨hDone, hReject⟩ := hOutcome after last hAfter hHalt
+    refine ⟨?_, hReject⟩
+    intro hTag
+    rcases hDone hTag with ⟨lvl, hLvl, hTie, old, hout, hOld, hTagTape⟩ | ⟨_, hBit, hFlag, _⟩
+    · have hNot : ¬ good i := by
+        intro hg
+        exact hTie fun g => hg g.val
+      have hLt : i.val < best.val := by
+        have hle : i.val ≤ best.val := hi
+        by_contra h
+        have he : i = best := Fin.ext (by omega)
+        exact hNot (he.symm ▸ hBest)
+      have hNext : i.val + 1 < attempts (n a) := (Nat.succ_le_of_lt hLt).trans_lt best.isLt
+      let j : Seed := ⟨i.val + 1, hNext⟩
+      have hw := congrArg (fun c => c.tapes.workTapeSymbols flag) hout
+      change last.tapes.workTapeSymbols flag = _ at hw
+      obtain ⟨hf, hp⟩ := padLayerExit_flag aBank vBank old [false] marks lvl
+      change last.tapes.workTapeSymbols flag =
+        (padLayerExit aBank vBank old [false] marks lvl).tapes.workTapes flag
+          ((padLayerExit aBank vBank old [false] marks lvl).tapes.workTapePos flag) at hw
+      rw [hf, hp] at hw
+      have hGo : Loop.test guard (Sequential.right (First := retry.State) last) = true := by
+        change (last.tapes.workTapeSymbols flag == some false) = true
+        rw [show last.tapes.workTapeSymbols flag = some false from hw]
+        rfl
+      rw [ite_eq_left hGo]
+      have hUpdate : nextSeedRequest (request i lvl) = request j 0 := by
+        rw [hReq]
+        exact nextSeedRequest_increment_of_lt (request i lvl) rfl (hWord i) hNext
+      refine ⟨best.val + 1 - j.val, ?_, j, ?_,
+        ⟨lvl, request i lvl, old, hLvl, hFits i lvl hLvl, hout, hOld, hTagTape, hUpdate⟩, rfl⟩
+      · change best.val + 1 - (i.val + 1) < best.val + 1 - i.val
+        omega
+      · exact Nat.succ_le_of_lt hLt
+    · have hStop : Loop.test guard (Sequential.right (First := retry.State) last) = false := by
+        change (last.tapes.workTapeSymbols flag == some false) = false
+        rw [hFlag]
+        rfl
+      rw [ite_eq_right (by simp [hStop])]
+      exact hBit) entry (best.val + 1) hEntry
+  rw [hStart]
+  obtain ⟨hTime, hUnique, hResult, hHeads⟩ := hRun
+  refine ⟨hTime.mono ?_, hUnique, hResult, hHeads⟩
+  exact Nat.add_le_add_right
+    (Nat.mul_le_mul_right _ (Nat.succ_le_of_lt best.isLt)) _
+
+end SeedSearch
 
 end LayerContinuation
 
