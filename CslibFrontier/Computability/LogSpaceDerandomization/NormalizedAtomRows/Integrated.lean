@@ -207,9 +207,9 @@ theorem exists_compression_rowNormPow_le {scale : ℝ} (hs : 0 < scale) (hmargin
             rowNormPow 4 N u X Y (fun σ x y => clippedError (truth σ x y 0) (truth σ x y 1)
               (uncompressedRow (Δ σ x) (raw σ x) (j + 1) y)) := by
   classical
-  obtain ⟨C, hC, hscales⟩ :=
-    (NormalizedRow.rowFunction HP hζ).sharp_compression
-      (NormalizedRow.rank_pos HP) hs hmargin hcapscale
+  obtain ⟨_, hfun⟩ := NormalizedRow.exists_rowFunction HP hζ
+  obtain ⟨C, hC, hscales⟩ := RowFunction.sharp_compression
+    (NormalizedRow.rank_pos HP) hs hmargin hcapscale
   refine ⟨C, hC, fun η hη hmargin hη1 => ?_⟩
   obtain ⟨A, hA, hbound⟩ := hscales η hη hmargin
   refine ⟨A, hA, fun {Ω V} _ _ N u hNu X Y _ _ n m hcapacity Δ raw truth hfirst hsecond
@@ -222,7 +222,7 @@ theorem exists_compression_rowNormPow_le {scale : ℝ} (hs : 0 < scale) (hmargin
   refine (rowNormPow_le_three_budgets_add_ite hNu X Y _ _ HP.K A C _ _ _
     fun σ x hx hf => ?_).trans (add_le_add_right hfalse _)
   exact sum_rootError_four HP _ ζ _ _
-    (hbound _ n (Δ σ x) (raw σ x) (truth σ x) m
+    (hbound hfun _ n (Δ σ x) (raw σ x) (truth σ x) m
       (fun j => heavyCountEvent Y univ (fun y => truth σ x y 0) (dyadicFloor η m j) (n j) σ)
       (fun y hy => hfirst σ x y hx (mem_filter.mp hy).2)
       (fun y hy => hsecond σ x y hx (mem_filter.mp hy).2) hcapacity

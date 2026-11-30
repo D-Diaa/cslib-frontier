@@ -109,7 +109,7 @@ For the actual hierarchy decoder, import
 [NormalizedAtomRows/Sharp](../../CslibFrontier/Computability/LogSpaceDerandomization/NormalizedAtomRows/Sharp.lean)
 and open `Matrix.FourthRootHierarchyParams.NormalizedRow`. `output HP ζ d v r` uses the
 actual bounded atom cutoff, core rank gate and `clip (v / ζ)`.
-`rowFunction` shows that it is a `Cslib.RowCompression.RowFunction`, and
+`exists_rowFunction` shows that it is a `Cslib.RowCompression.RowFunction`, and
 `RowFunction.sharp_compression` bounds the fourth-root error of the compressed row by the raw
 clipped errors, for nonnegative truth on the full rank set and outside false first overflow.
 There is no upper bound on true first entries. For a single full H4 environment,
