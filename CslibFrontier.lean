@@ -1099,6 +1099,7 @@ public import CslibFrontier.Computability.Circuit.Rational.Runtime.Determinant
 public import CslibFrontier.Foundations.Analysis.SpecialFunctions.GoemansWilliamson
 public import CslibFrontier.Computability.Complexity.RealAlgebraic.CriticalCoordinateCoefficientSign
 public import CslibFrontier.Foundations.Geometry.Polygonal.Segment
+public import CslibFrontier.Computability.LogSpaceDerandomization.RowEntry
 public import CslibFrontier.Computability.Complexity.Problems.Graph.OrthogonalDrawing.Encoding
 public import CslibFrontier.Crypto.Game.FourHop
 public import CslibFrontier.Crypto.Primitives.Garbling.HalfGates.PrvSim
