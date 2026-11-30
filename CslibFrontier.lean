@@ -3934,6 +3934,7 @@ public import CslibFrontier.Logics.Propositional.CSP.Planar.Embedding.ProbeEdgeL
 public import CslibFrontier.Computability.Languages.StarFree
 public import CslibFrontier.Crypto.Primitives.SLHDSA.WOTS.Digits
 public import CslibFrontier.DataStructure.StateTransition.Composition
+public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.EdgeSideAccess
 public import CslibFrontier.Foundations.Data.BitString.Balanced
 public import CslibFrontier.Computability.WordRAM.Signed.Arithmetic
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.RecordWitness.Kernel
