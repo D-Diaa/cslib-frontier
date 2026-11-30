@@ -69,13 +69,17 @@ theorem mem_iff_scopeFaceDrawing (arity : Rel → ℕ) (sem : Rel → List Bool 
   ((exists_embedding_iff_exists_rotation F).trans
     (CSP.admitsScopeFaceDrawing_iff_ordered_incidence F).symm).and Iff.rfl
 
-/-- The same bare language can be specified by geometric face turns of continuous drawings. -/
+/-- The bare language is also ordinary satisfiability with a continuous scope-face drawing
+on exactly the occurring variables. The graph and its marked faces are existential witnesses. -/
 theorem mem_iff_continuousScopeFaceDrawing (arity : Rel → ℕ) (sem : Rel → List Bool → Bool)
     (F : CSP Rel ℕ) :
     F ∈ OrderedPolygonalCSPSAT arity sem ↔
-      CSP.AdmitsContinuousScopeFaceDrawing F ∧ F ∈ CSPSAT arity sem :=
+      Nonempty (CSP.DeclaredContinuousScopeFaceDrawing F F.vars.toFinset) ∧
+        F ∈ CSPSAT arity sem :=
   (mem_iff_scopeFaceDrawing arity sem F).trans
-    ((CSP.admitsContinuousScopeFaceDrawing_iff F).symm.and Iff.rfl)
+    (((CSP.admitsContinuousScopeFaceDrawing_iff F).symm.trans
+      (CSP.admitsContinuousScopeFaceDrawing_iff_declared F
+        (fun _ hv => List.mem_toFinset.mpr hv))).and Iff.rfl)
 
 /-- Membership on the ordinary CSP encoding is equivalent to successful recovery together
 with ordinary CSP satisfiability. Recovery depends only on the scopes. -/

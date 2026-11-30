@@ -502,40 +502,51 @@ private theorem AdmitsScopeFaceDrawing.exists_connected_with_vertexCount {F : CS
 
 open Graph.RotationCertificate in
 omit [DecidableEq V] in
-/-- A connected polygonal scope-face drawing can use any nonempty finite declaration
-containing all occurring variables. The vertex naming bijection sends every declared
-variable to exactly one vertex and identifies each boundary vertex with its argument. -/
-theorem AdmitsScopeFaceDrawing.exists_connected_on_declaredVars {F : CSP Rel V}
-    (h : AdmitsScopeFaceDrawing F) {declared : Finset V} (hne : declared.Nonempty)
+/-- A polygonal scope-face drawing can use exactly any finite declaration containing
+the occurring variables. Its graph is preconnected, and an empty declaration uses the
+empty graph. The naming bijection agrees with every argument's boundary vertex. -/
+theorem AdmitsScopeFaceDrawing.exists_on_declaredVars {F : CSP Rel V}
+    (h : AdmitsScopeFaceDrawing F) {declared : Finset V}
     (cover : ∀ v ∈ F.vars, v ∈ declared) :
     ∃ (G : Graph) (D : Graph.PolygonalDrawing G) (hD : D.IsEmbedding),
-      G.induced.Connected ∧ (∀ v ∈ G.incidenceVertices, v ∈ G.vertices) ∧
+      G.induced.Preconnected ∧ (∀ v ∈ G.incidenceVertices, v ∈ G.vertices) ∧
       ∃ (names : declared ≃ G.vertices.toFinset) (walks : ScopeFaceWalks F hD.rotation),
         ∀ o, (names ⟨o.var, cover _ o.var_mem⟩).val = (walks.darts o).vertex := by
   classical
-  have hcount : F.numVars ≤ declared.card :=
-    Finset.card_le_card fun _ hv => cover _ (List.mem_toFinset.mp hv)
-  obtain ⟨G, D, hD, hcard, hc, hG, ⟨walks⟩⟩ :=
-    h.exists_connected_with_vertexCount (Finset.card_pos.mpr hne) hcount
-  let vertices (o : F.Occurrence) := (walks.darts o).vertex
-  have he (o : F.Occurrence) : CSP.reconstruct vertices 0 o.var = vertices o :=
-    CSP.reconstruct_variable (fun p q hp => (walks.vertex_eq_iff p q).mpr hp) 0 o
-  let occurs : Set declared := {v | v.val ∈ F.vars}
-  let f (v : declared) := CSP.reconstruct vertices 0 v.val
-  have hmap : occurs.MapsTo f G.vertices.toFinset := by
-    intro v hv
-    obtain ⟨o, ho⟩ := (CSP.exists_occurrence_iff v.val).mpr hv
-    exact List.mem_toFinset.mpr (by simpa only [f, ← ho, he] using vertex_mem hG (walks.darts o))
-  have hinj : occurs.InjOn f := by
-    intro v hv w hw heq
-    obtain ⟨o, ho⟩ := (CSP.exists_occurrence_iff v.val).mpr hv
-    obtain ⟨p, hp⟩ := (CSP.exists_occurrence_iff w.val).mpr hw
-    have hab : vertices o = vertices p := by simpa only [f, ← ho, ← hp, he] using heq
-    exact Subtype.ext (ho.symm.trans (((walks.vertex_eq_iff _ _).mp hab).trans hp))
-  have hcard' : Fintype.card declared = G.vertices.toFinset.card := by
-    rw [Fintype.card_coe, hcard]
-  obtain ⟨names, hn⟩ := hmap.exists_equiv_extend_of_card_eq hcard' hinj
-  exact ⟨G, D, hD, hc, hG, names, walks, fun o => (hn _ o.var_mem).trans (he o)⟩
+  by_cases hne : declared.Nonempty
+  · have hcount : F.numVars ≤ declared.card :=
+      Finset.card_le_card fun _ hv => cover _ (List.mem_toFinset.mp hv)
+    obtain ⟨G, D, hD, hcard, hc, hG, ⟨walks⟩⟩ :=
+      h.exists_connected_with_vertexCount (Finset.card_pos.mpr hne) hcount
+    let vertices (o : F.Occurrence) := (walks.darts o).vertex
+    have he (o : F.Occurrence) : CSP.reconstruct vertices 0 o.var = vertices o :=
+      CSP.reconstruct_variable (fun p q hp => (walks.vertex_eq_iff p q).mpr hp) 0 o
+    let occurs : Set declared := {v | v.val ∈ F.vars}
+    let f (v : declared) := CSP.reconstruct vertices 0 v.val
+    have hmap : occurs.MapsTo f G.vertices.toFinset := by
+      intro v hv
+      obtain ⟨o, ho⟩ := (CSP.exists_occurrence_iff v.val).mpr hv
+      exact List.mem_toFinset.mpr (by simpa only [f, ← ho, he] using vertex_mem hG (walks.darts o))
+    have hinj : occurs.InjOn f := by
+      intro v hv w hw heq
+      obtain ⟨o, ho⟩ := (CSP.exists_occurrence_iff v.val).mpr hv
+      obtain ⟨p, hp⟩ := (CSP.exists_occurrence_iff w.val).mpr hw
+      have hab : vertices o = vertices p := by simpa only [f, ← ho, ← hp, he] using heq
+      exact Subtype.ext (ho.symm.trans (((walks.vertex_eq_iff _ _).mp hab).trans hp))
+    have hcard' : Fintype.card declared = G.vertices.toFinset.card := by
+      rw [Fintype.card_coe, hcard]
+    obtain ⟨names, hn⟩ := hmap.exists_equiv_extend_of_card_eq hcard' hinj
+    exact ⟨G, D, hD, hc.preconnected, hG, names, walks, fun o => (hn _ o.var_mem).trans (he o)⟩
+  · let G : Graph := ⟨[], []⟩
+    have hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices := by simp [G, Graph.incidenceVertices]
+    have noVertex (v : ℕ) (hv : v ∈ G.vertices) : False := by simp [G] at hv
+    have noOccurrence (o : F.Occurrence) : False := hne ⟨o.var, cover _ o.var_mem⟩
+    let _ : IsEmpty (↑declared) := ⟨fun v => hne ⟨v.val, v.property⟩⟩
+    let _ : IsEmpty (↑G.vertices.toFinset) :=
+      ⟨fun v => noVertex v.val (List.mem_toFinset.mp v.property)⟩
+    exact ⟨G, Graph.PolygonalDrawing.points [], Graph.PolygonalDrawing.points_isEmbedding [],
+      fun v _ => (noVertex _ v.property).elim, hG, Equiv.equivOfIsEmpty _ _,
+      ScopeFaceWalks.of_no_occurrences _ noOccurrence, fun o => (noOccurrence o).elim⟩
 
 /-- Scope-face planarity can use a connected drawing on exactly the occurring variables.
 If every scope is nullary, the empty drawing suffices under the convention that nullary

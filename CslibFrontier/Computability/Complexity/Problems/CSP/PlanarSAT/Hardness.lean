@@ -137,10 +137,11 @@ convention in [DvorakKupec2015], printed pp. 432–434, uses a set of constraint
 connected plane graph on the declared variables. Here each nonempty indexed scope is
 assigned a face walk of a polygonal drawing, allowing shared boundary edges and auxiliary
 vertices and edges. `mem_iff_scopeFaceDrawing` identifies this formal convention with the
-ordered incidence predicate used by the decider and reductions. The equivalent
-continuous model admits a connected witness on any nonempty finite variable declaration
-covering the instance. Its scope corners and marked boundary sides reach distinct
-complement components for distinct nonempty rows. The equivalence
+ordered incidence predicate used by the decider and reductions.
+`mem_iff_continuousScopeFaceDrawing` gives a continuous witness on exactly the occurring
+variables. Its graph is connected when variables occur, and empty when there are none.
+Its scope corners and marked boundary sides reach distinct complement components for
+distinct nonempty rows. The equivalence
 `CSP.admitsContinuousScopeFaceDrawing_iff_reverse_turns` changes the facial
 orientation by reflecting the drawing and keeps the cyclic argument order fixed.
 

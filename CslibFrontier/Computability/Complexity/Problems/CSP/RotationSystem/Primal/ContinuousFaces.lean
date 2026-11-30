@@ -211,26 +211,62 @@ theorem admitsContinuousScopeFaceDrawing_iff_reverse_turns (F : CSP Rel V) :
     refine ⟨G, D.reflect, hD.reflect, hG, cuts.reflect, ⟨⟨darts, hvars, fun o => ?_⟩⟩⟩
     simpa only [Graph.Dart.reverse_reverse] using (cuts.reflect_turn_reverse_iff _ _).mpr (hturn o)
 
-/-- The connected drawing uses exactly the prescribed nonempty finite set of vertices.
-Each nonempty scope follows its own complement component, with access through its corners
-and from a chosen interior point on each boundary edge. -/
-theorem AdmitsContinuousScopeFaceDrawing.exists_connected_on_declaredVars {F : CSP Rel V}
-    (h : AdmitsContinuousScopeFaceDrawing F) {declared : Finset V} (hne : declared.Nonempty)
+/-- A continuous scope-face witness using exactly the declared variables.
+The preconnected graph is allowed to be empty when there are no declarations.
+Nonempty scopes have distinct complement regions and their own marked boundary sides. -/
+structure DeclaredContinuousScopeFaceDrawing (F : CSP Rel V) (declared : Finset V) where
+  /-- The graph of the scope boundaries. -/
+  graph : Graph
+  /-- Its continuous plane drawing. -/
+  drawing : graph.ContinuousDrawing
+  /-- The drawing embeds its indexed edges. -/
+  embedding : drawing.IsEmbedding
+  /-- Every edge endpoint is a declared vertex. -/
+  endpoints_declared : ∀ v ∈ graph.incidenceVertices, v ∈ graph.vertices
+  /-- All declared vertices are in one component when the graph is nonempty. -/
+  preconnected : graph.induced.Preconnected
+  /-- The declaration contains all occurring variables. -/
+  cover : ∀ v ∈ F.vars, v ∈ declared
+  /-- The variable names biject with the declared graph vertices, including unused variables. -/
+  names : declared ≃ graph.vertices.toFinset
+  /-- The vertex disks determining the original turns. -/
+  cuts : drawing.DiskCuts
+  /-- The ordered facial boundary walks. -/
+  walks : ContinuousScopeFaceWalks F cuts
+  /-- Each argument starts at the vertex named by its variable. -/
+  name_eq_vertex : ∀ o, (names ⟨o.var, cover _ o.var_mem⟩).val = (walks.darts o).vertex
+  /-- The complement components assigned to the nonempty scopes. -/
+  regions : walks.ComplementFaces
+  /-- If there are edges, one choice of interior marks identifies the sides along the walks. -/
+  markedSides : graph.edges ≠ [] →
+    ∃ mark : Fin graph.edges.length → unitInterval, (∀ e, mark e ∈ Ioo 0 1) ∧
+      Nonempty (walks.MarkedBoundarySides regions mark)
+
+/-- Any witness on a nonempty declaration has a connected graph. -/
+theorem DeclaredContinuousScopeFaceDrawing.connected {F : CSP Rel V} {declared : Finset V}
+    (w : DeclaredContinuousScopeFaceDrawing F declared) (hne : declared.Nonempty) :
+    w.graph.induced.Connected := by
+  obtain ⟨v, hv⟩ := hne
+  let a := w.names ⟨v, hv⟩
+  exact
+    { preconnected := w.preconnected
+      nonempty := ⟨⟨a.val, List.mem_toFinset.mp a.property⟩⟩ }
+
+/-- The geometric planarity restriction can use any exact variable declaration covering the
+instance. If the declaration is empty, all scopes are nullary and there are no face marks. -/
+theorem admitsContinuousScopeFaceDrawing_iff_declared (F : CSP Rel V) {declared : Finset V}
     (cover : ∀ v ∈ F.vars, v ∈ declared) :
-    ∃ (G : Graph) (D : G.ContinuousDrawing) (_ : D.IsEmbedding),
-      G.induced.Connected ∧ (∀ v ∈ G.incidenceVertices, v ∈ G.vertices) ∧
-      ∃ (cuts : D.DiskCuts) (names : declared ≃ G.vertices.toFinset)
-        (walks : ContinuousScopeFaceWalks F cuts),
-        (∀ o, (names ⟨o.var, cover _ o.var_mem⟩).val = (walks.darts o).vertex) ∧
-        ∃ regions : walks.ComplementFaces,
-          G.edges ≠ [] → ∃ mark : Fin G.edges.length → unitInterval, (∀ e, mark e ∈ Ioo 0 1) ∧
-            Nonempty (walks.MarkedBoundarySides regions mark) := by
-  classical
-  obtain ⟨G, P, hP, hconn, hG, names, walks, hnames⟩ :=
-    ((admitsContinuousScopeFaceDrawing_iff F).mp h).exists_connected_on_declaredVars hne cover
-  obtain ⟨cuts, w, hw, hfaces⟩ :=
-    walks.exists_continuous_with_complement_faces hG hconn.preconnected
-  exact ⟨G, P.toContinuousDrawing, hP.toContinuousDrawing, hconn, hG, cuts, names, w,
-    fun o => hw.symm ▸ hnames o, hfaces⟩
+    AdmitsContinuousScopeFaceDrawing F ↔
+      Nonempty (DeclaredContinuousScopeFaceDrawing F declared) := by
+  constructor
+  · intro h
+    obtain ⟨G, P, hP, hconn, hG, names, walks, hnames⟩ :=
+      ((admitsContinuousScopeFaceDrawing_iff F).mp h).exists_on_declaredVars cover
+    obtain ⟨cuts, w, hw, regions, marked⟩ :=
+      walks.exists_continuous_with_complement_faces hG hconn
+    exact ⟨⟨G, P.toContinuousDrawing, hP.toContinuousDrawing, hG, hconn, cover, names, cuts, w,
+      fun o => hw.symm ▸ hnames o, regions, marked⟩⟩
+  · rintro ⟨w⟩
+    exact ⟨w.graph, w.drawing, w.embedding, w.endpoints_declared, w.cuts, ⟨w.walks⟩⟩
 
 end Cslib.Complexity.CSP

@@ -129,16 +129,16 @@ example : ∃ (G : Graph) (D : G.ContinuousDrawing) (_ : D.IsEmbedding),
     ⟨disconnectedRotation, (verifyEuler_eq_true_iff (by decide)).mp (by decide), disconnected_order⟩
   have h := (admitsContinuousScopeFaceDrawing_iff disconnected).mpr hpoly
   have cover : ∀ v ∈ disconnected.vars, v ∈ ({0, 7, 2 ^ 100} : Finset ℕ) := by decide
-  obtain ⟨G, D, hD, hconn, _, cuts, names, walks, _, regions, hmarked⟩ :=
-    h.exists_connected_on_declaredVars (by decide) cover
-  have hE : G.edges ≠ [] := by
+  obtain ⟨w⟩ := (admitsContinuousScopeFaceDrawing_iff_declared disconnected cover).mp h
+  have hE : w.graph.edges ≠ [] := by
     intro hnil
     let o : disconnected.Occurrence := ⟨⟨0, by decide⟩, ⟨0, by decide⟩⟩
-    simpa only [hnil, List.length_nil, Nat.not_lt_zero] using (walks.darts o).1.isLt
-  obtain ⟨mark, _, sides⟩ := hmarked hE
-  refine ⟨G, D, hD, hconn, ⟨names⟩, cuts, walks, regions, mark, ?_, sides⟩
+    simpa only [hnil, List.length_nil, Nat.not_lt_zero] using (w.walks.darts o).1.isLt
+  obtain ⟨mark, _, sides⟩ := w.markedSides hE
+  refine ⟨w.graph, w.drawing, w.embedding, w.connected (by decide), ⟨w.names⟩,
+    w.cuts, w.walks, w.regions, mark, ?_, sides⟩
   intro he
-  exact (by decide : (0 : Fin 2) ≠ 1) (congrArg Subtype.val (regions.faces.injective
+  exact (by decide : (0 : Fin 2) ≠ 1) (congrArg Subtype.val (w.regions.faces.injective
     (Subtype.ext he)))
 
 private abbrev emptyBody : CSP Unit ℕ := []
@@ -148,18 +148,42 @@ private theorem empty_order : RespectsArgumentOrder emptyRotation :=
   (verifyArgumentOrder_eq_true_iff (by decide)).mp (by decide)
 
 example : polygonGraph emptyBody = ⟨[], []⟩ := by decide
-example : AdmitsScopeFaceDrawing ([⟨(), []⟩] : CSP Unit ℕ) :=
-  (admitsScopeFaceDrawing_iff_connected_or_noVars _).mpr (.inl (by decide))
+
+private abbrev nullaryBody : CSP Unit ℕ := [⟨(), []⟩]
+
+-- The native characterization permits the empty drawing and still evaluates the nullary row.
+example : ∃ w : DeclaredContinuousScopeFaceDrawing nullaryBody ∅,
+    w.graph.vertices = [] ∧ w.graph.edges = [] ∧
+    nullaryBody ∈ OrderedPolygonalCSPSAT (fun _ => 0) (fun _ _ => true) ∧
+    nullaryBody ∉ OrderedPolygonalCSPSAT (fun _ => 0) (fun _ _ => false) := by
+  have hp : AdmitsScopeFaceDrawing nullaryBody :=
+    (admitsScopeFaceDrawing_iff_connected_or_noVars _).mpr (.inl (by decide))
+  have hv : nullaryBody.vars.toFinset = ∅ := by simp [CSP.vars]
+  have hcover : ∀ v ∈ nullaryBody.vars, v ∈ (∅ : Finset ℕ) := by simp [CSP.vars]
+  obtain ⟨w⟩ := (admitsContinuousScopeFaceDrawing_iff_declared nullaryBody hcover).mp
+    ((admitsContinuousScopeFaceDrawing_iff nullaryBody).mpr hp)
+  have hvertices : w.graph.vertices = [] :=
+    (List.toFinset_eq_empty_iff _).mp (Finset.card_eq_zero.mp
+      (by simpa using (Fintype.card_congr w.names).symm))
+  refine ⟨w, hvertices, ?_, ?_, ?_⟩
+  · by_contra he
+    let d : w.graph.Dart := (⟨0, List.length_pos_iff.mpr he⟩, false)
+    have hd := Graph.RotationSystem.vertex_mem w.endpoints_declared d
+    simp only [hvertices, List.not_mem_nil] at hd
+  · apply (OrderedPolygonalCSPSAT.mem_iff_continuousScopeFaceDrawing _ _ _).mpr
+    exact ⟨hv.symm ▸ ⟨w⟩, by decide, fun _ => false, by decide⟩
+  · intro h
+    obtain ⟨_, _, σ, hσ⟩ := (OrderedPolygonalCSPSAT.mem_iff_continuousScopeFaceDrawing _ _ _).mp h
+    simp [CSP.eval, Constraint.eval] at hσ
 
 -- A singleton declaration also works when even its only variable has no occurrences.
-example : ∃ (G : Graph) (D : Graph.PolygonalDrawing G), D.IsEmbedding ∧ G.induced.Connected ∧
-    Nonempty (↥({7} : Finset ℕ) ≃ G.vertices.toFinset) := by
+example : ∃ w : DeclaredContinuousScopeFaceDrawing emptyBody {7}, w.graph.induced.Connected := by
   have h : AdmitsScopeFaceDrawing emptyBody :=
     (admitsScopeFaceDrawing_iff_connected_or_noVars _).mpr (.inl (by decide))
   have cover : ∀ v ∈ emptyBody.vars, v ∈ ({7} : Finset ℕ) := by simp [CSP.vars]
-  obtain ⟨G, D, hD, hc, _, names, _, _⟩ :=
-    h.exists_connected_on_declaredVars (by decide) cover
-  exact ⟨G, D, hD, hc, ⟨names⟩⟩
+  obtain ⟨w⟩ := (admitsContinuousScopeFaceDrawing_iff_declared emptyBody cover).mp
+    ((admitsContinuousScopeFaceDrawing_iff emptyBody).mpr h)
+  exact ⟨w, w.connected (by decide)⟩
 
 example : (polygonRotation emptyRotation).NumericalGenusZero :=
   (numericalGenusZero_polygon_iff emptyRotation empty_order).mpr
@@ -198,10 +222,10 @@ example : ∃ (G : Graph) (D : G.ContinuousDrawing) (_ : D.IsEmbedding),
     ∃ (cuts : D.DiskCuts) (walks : ContinuousScopeFaceWalks mixed cuts),
       Nonempty walks.ComplementFaces ∧ ∀ o p, (walks.darts o).vertex = (walks.darts p).vertex := by
   have cover : ∀ v ∈ mixed.vars, v ∈ ({7, 8} : Finset ℕ) := by simp [CSP.vars]
-  obtain ⟨G, D, hD, hc, _, cuts, names, walks, _, regions, _⟩ :=
-    mixed_continuous.exists_connected_on_declaredVars (by decide) cover
-  refine ⟨G, D, hD, hc, ?_, cuts, walks, ⟨regions⟩, fun o p => (walks.vertex_eq_iff o p).mpr ?_⟩
-  · simpa using (Fintype.card_congr names).symm
+  obtain ⟨w⟩ := (admitsContinuousScopeFaceDrawing_iff_declared mixed cover).mp mixed_continuous
+  refine ⟨w.graph, w.drawing, w.embedding, w.connected (by decide), ?_, w.cuts, w.walks,
+    ⟨w.regions⟩, fun o p => (w.walks.vertex_eq_iff o p).mpr ?_⟩
+  · simpa using (Fintype.card_congr w.names).symm
   · have ho := o.var_mem
     have hp := p.var_mem
     simp [CSP.vars] at ho hp
