@@ -137,7 +137,10 @@ convention in [DvorakKupec2015], printed pp. 432–434, uses a set of constraint
 connected plane graph on the declared variables. Here each nonempty indexed scope is
 assigned a face walk of a polygonal drawing, allowing shared boundary edges and auxiliary
 vertices and edges. `mem_iff_scopeFaceDrawing` identifies this formal convention with the
-ordered incidence predicate used by the decider and reductions.
+ordered incidence predicate used by the decider and reductions. The equivalent
+continuous model admits a connected witness on any nonempty finite variable declaration
+covering the instance. Its scope corners and marked boundary sides reach distinct
+complement components for distinct nonempty rows.
 
 The six Schaefer polymorphisms state the ordinary tractable cases. The planar case requires
 that each nonempty relation is self-complementary and has an even-delta-matroid cyclic difference.

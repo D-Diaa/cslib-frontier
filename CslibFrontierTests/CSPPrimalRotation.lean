@@ -116,20 +116,30 @@ example : ∃ (G : Graph) (D : Graph.PolygonalDrawing G) (hD : D.IsEmbedding),
   obtain ⟨G, D, hD, hV, hconn, _, ⟨walks⟩⟩ := h.exists_connected_on_distinctVars (by decide)
   exact ⟨G, D, hD, hV, hconn, ⟨walks.faceEmbedding⟩⟩
 
--- The two scopes use distinct complement components even with an unused declared variable.
+-- The two scopes have distinct regions and marked sides even with an unused declared variable.
 example : ∃ (G : Graph) (D : G.ContinuousDrawing) (_ : D.IsEmbedding),
     G.induced.Connected ∧
-      Nonempty (PositiveConstraint disconnected ↪
-        {C : Set ℂ | ∃ z ∉ D.support, connectedComponentIn D.supportᶜ z = C}) ∧
-      Nonempty (↥({0, 7, 2 ^ 100} : Finset ℕ) ≃ G.vertices.toFinset) := by
+      Nonempty (↥({0, 7, 2 ^ 100} : Finset ℕ) ≃ G.vertices.toFinset) ∧
+      ∃ (cuts : D.DiskCuts) (walks : ContinuousScopeFaceWalks disconnected cuts)
+        (regions : walks.ComplementFaces) (mark : Fin G.edges.length → unitInterval),
+        (regions.faces ⟨⟨0, by decide⟩, by decide⟩).val ≠
+          (regions.faces ⟨⟨1, by decide⟩, by decide⟩).val ∧
+        Nonempty (walks.MarkedBoundarySides regions mark) := by
   have hpoly := (admitsScopeFaceDrawing_iff_ordered_incidence disconnected).mpr
     ⟨disconnectedRotation, (verifyEuler_eq_true_iff (by decide)).mp (by decide), disconnected_order⟩
   have h := (admitsContinuousScopeFaceDrawing_iff disconnected).mpr hpoly
   have cover : ∀ v ∈ disconnected.vars, v ∈ ({0, 7, 2 ^ 100} : Finset ℕ) := by decide
-  obtain ⟨G, D, hD, hconn, _, _, names, walks, _, hfaces⟩ :=
+  obtain ⟨G, D, hD, hconn, _, cuts, names, walks, _, regions, hmarked⟩ :=
     h.exists_connected_on_declaredVars (by decide) cover
-  obtain ⟨_, _, faces, _⟩ := hfaces
-  exact ⟨G, D, hD, hconn, ⟨faces⟩, ⟨names⟩⟩
+  have hE : G.edges ≠ [] := by
+    intro hnil
+    let o : disconnected.Occurrence := ⟨⟨0, by decide⟩, ⟨0, by decide⟩⟩
+    simpa only [hnil, List.length_nil, Nat.not_lt_zero] using (walks.darts o).1.isLt
+  obtain ⟨mark, _, sides⟩ := hmarked hE
+  refine ⟨G, D, hD, hconn, ⟨names⟩, cuts, walks, regions, mark, ?_, sides⟩
+  intro he
+  exact (by decide : (0 : Fin 2) ≠ 1) (congrArg Subtype.val (regions.faces.injective
+    (Subtype.ext he)))
 
 private abbrev emptyBody : CSP Unit ℕ := []
 private noncomputable def emptyRotation : Graph.RotationSystem (incidenceGraph emptyBody) :=
@@ -177,11 +187,11 @@ private theorem mixed_continuous : AdmitsContinuousScopeFaceDrawing mixed :=
 example : ∃ (G : Graph) (D : G.ContinuousDrawing) (_ : D.IsEmbedding),
     G.induced.Connected ∧ G.vertices.toFinset.card = 2 ∧
     ∃ (cuts : D.DiskCuts) (walks : ContinuousScopeFaceWalks mixed cuts),
-      walks.HasComplementFaces ∧ ∀ o p, (walks.darts o).vertex = (walks.darts p).vertex := by
+      Nonempty walks.ComplementFaces ∧ ∀ o p, (walks.darts o).vertex = (walks.darts p).vertex := by
   have cover : ∀ v ∈ mixed.vars, v ∈ ({7, 8} : Finset ℕ) := by simp [CSP.vars]
-  obtain ⟨G, D, hD, hc, _, cuts, names, walks, _, hfaces⟩ :=
+  obtain ⟨G, D, hD, hc, _, cuts, names, walks, _, regions, _⟩ :=
     mixed_continuous.exists_connected_on_declaredVars (by decide) cover
-  refine ⟨G, D, hD, hc, ?_, cuts, walks, hfaces, fun o p => (walks.vertex_eq_iff o p).mpr ?_⟩
+  refine ⟨G, D, hD, hc, ?_, cuts, walks, ⟨regions⟩, fun o p => (walks.vertex_eq_iff o p).mpr ?_⟩
   · simpa using (Fintype.card_congr names).symm
   · have ho := o.var_mem
     have hp := p.var_mem

@@ -8,8 +8,8 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.Primal.GeneralFaces
-public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.VertexSectors
-import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorChains
+public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SubdivisionFaces
+import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.EdgeSideAccess
 import CslibFrontier.Computability.Complexity.Problems.Graph.DartConnectivity
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Equality
 
@@ -19,8 +19,9 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Equa
 Geometric turns use only the contact rays of a continuous embedding and the
 incident darts. The direction of every designated boundary is read from these
 turns. Continuous and polygonal witnesses describe the same ordered instances.
-In a connected witness, the designated corners of each scope give access to
-one component of the complement, distinct from the components of other scopes.
+In a connected witness, the designated corners and the marked sides along each
+scope give access to one component of the complement, distinct from those of
+other scopes. This is an original geometric construction.
 -/
 
 public section
@@ -28,7 +29,7 @@ public section
 namespace Cslib.Complexity.CSP
 
 open Cslib.Logic.PL
-open Metric Set
+open Set
 
 variable {Rel V : Type}
 
@@ -44,21 +45,54 @@ structure ContinuousScopeFaceWalks (F : CSP Rel V) {G : Graph}
   /-- The reversed incoming and outgoing rays bound the empty corner of the face. -/
   turn : ∀ o, cuts.IsCounterclockwiseTurn (darts o) (darts (argumentPermutation F o))
 
-/-- The corners of each positive-arity scope access a common component of the drawing's
-complement through their prescribed sectors. Distinct scopes access distinct components. -/
-@[expose] def ContinuousScopeFaceWalks.HasComplementFaces {F : CSP Rel V} {G : Graph}
+/-- The original complement regions reached through the designated scope corners. -/
+structure ContinuousScopeFaceWalks.ComplementFaces {F : CSP Rel V} {G : Graph}
     {D : G.ContinuousDrawing} {cuts : D.DiskCuts}
-    (walks : ContinuousScopeFaceWalks F cuts) : Prop :=
-  ∃ r : G.RotationSystem, cuts.ClockwiseOrder r ∧
-    ∃ faces : PositiveConstraint F ↪ {C : Set ℂ | ∃ z ∉ D.support,
-        connectedComponentIn D.supportᶜ z = C},
-      ∀ o : F.Occurrence, let d := walks.darts o
-        ∃ (x : ℂ) (p : Path (D.vertex d.vertex) x),
-          (∀ t : unitInterval, t ≠ 0 → p t ∉ D.support) ∧
-          (∃ t : unitInterval, p t ∈ sphere (D.vertex d.vertex) (cuts.radius d.vertex) ∧
-            (∀ u : unitInterval, t < u → cuts.radius d.vertex < dist (p u) (D.vertex d.vertex)) ∧
-            cuts.InVertexSector r d ((p t - D.vertex d.vertex).arg : Real.Angle)) ∧
-          (faces ⟨o.1, Nat.zero_lt_of_lt o.2.isLt⟩).val = connectedComponentIn D.supportᶜ x
+    (walks : ContinuousScopeFaceWalks F cuts) where
+  /-- The rotation read from the original disk contacts. -/
+  rotation : G.RotationSystem
+  /-- The rotation agrees with the order of the original contact rays. -/
+  clockwise : cuts.ClockwiseOrder rotation
+  /-- Different positive-arity rows have different complement components. -/
+  faces : PositiveConstraint F ↪ {C : Set ℂ | ∃ z ∉ D.support,
+    connectedComponentIn D.supportᶜ z = C}
+  /-- The sector at each indexed argument reaches its own row's region. -/
+  corner : ∀ o : F.Occurrence,
+    cuts.AccessesFace rotation (walks.darts o) (faces ⟨o.1, Nat.zero_lt_of_lt o.2.isLt⟩).val
+
+/-- Access at prescribed marks on the boundary edges of existing complement regions.
+The subdivision uses the two literal pieces of each original route. -/
+structure ContinuousScopeFaceWalks.MarkedBoundarySides {F : CSP Rel V} {G : Graph}
+    {D : G.ContinuousDrawing} {cuts : D.DiskCuts} (walks : ContinuousScopeFaceWalks F cuts)
+    (regions : walks.ComplementFaces) (mark : Fin G.edges.length → unitInterval) where
+  /-- The graph obtained by subdividing each edge at its mark. -/
+  graph : Graph
+  /-- The subdivided continuous drawing. -/
+  drawing : graph.ContinuousDrawing
+  /-- The subdivided drawing is an embedding. -/
+  embedding : drawing.IsEmbedding
+  /-- The original and subdivided drawings have identical support. -/
+  support_eq : drawing.support = D.support
+  /-- The two indexed pieces of each original edge. -/
+  edge : (Fin G.edges.length × Bool) ≃ Fin graph.edges.length
+  /-- Each piece follows the corresponding interval of the original route. -/
+  route_eq : ∀ e b (t : unitInterval), drawing.route (edge (e, b)) t =
+    D.route e (Icc.convexComb (if b then mark e else 0) (if b then 1 else mark e) t)
+  /-- Disjoint disk cuts through the subdivision vertices and the old vertices. -/
+  diskCuts : drawing.DiskCuts
+  /-- The rotation of the subdivided drawing. -/
+  rotation : graph.RotationSystem
+  /-- The subdivided rotation is given by the order of the contact rays. -/
+  clockwise : diskCuts.ClockwiseOrder rotation
+  /-- Each oriented face step splits into two steps with the same direction of traversal. -/
+  faceNext : Function.Semiconj (Graph.subdivisionFaceDartEquiv edge)
+    (Equiv.Perm.doubled regions.rotation.faceNext) rotation.faceNext
+  /-- The sector of the second piece at an argument's marked edge reaches the same region
+  as the argument's original corner. -/
+  side : ∀ o : F.Occurrence, let d := walks.darts o
+    let a := Graph.subdivisionFaceDartEquiv edge (d, true)
+    drawing.vertex a.vertex = D.route d.1 (mark d.1) ∧
+    diskCuts.AccessesFace rotation a (regions.faces ⟨o.1, Nat.zero_lt_of_lt o.2.isLt⟩).val
 
 /-- A continuous embedding realizes every nonempty scope as an oriented face walk.
 The cuts and the walks are witnesses for the bare instance. -/
@@ -66,6 +100,12 @@ The cuts and the walks are witnesses for the bare instance. -/
   ∃ (G : Graph) (D : G.ContinuousDrawing) (_ : D.IsEmbedding),
     (∀ v ∈ G.incidenceVertices, v ∈ G.vertices) ∧
     ∃ cuts : D.DiskCuts, Nonempty (ContinuousScopeFaceWalks F cuts)
+
+private def ScopeFaceWalks.continuous {F : CSP Rel V} {G : Graph} {D : G.ContinuousDrawing}
+    {r : G.RotationSystem} (walks : ScopeFaceWalks F r) {cuts : D.DiskCuts}
+    (hclock : cuts.ClockwiseOrder r) : ContinuousScopeFaceWalks F cuts :=
+  ⟨walks.darts, walks.vertex_eq_iff, fun o =>
+    (cuts.faceNext_eq_iff_counterclockwiseTurn hclock _ _).mp (walks.successor o)⟩
 
 private theorem ScopeFaceWalks.exists_continuous {F : CSP Rel V} {G : Graph}
     {P : G.PolygonalDrawing} {hP : P.IsEmbedding} (walks : ScopeFaceWalks F hP.rotation)
@@ -77,36 +117,63 @@ private theorem ScopeFaceWalks.exists_continuous {F : CSP Rel V} {G : Graph}
   have hclock : cuts.ClockwiseOrder hP.rotation := by
     simpa only [Graph.ContinuousDrawing.DiskCuts.ClockwiseOrder,
       cuts.direction_eq_of_contact_eq hcontact] using hP.realizes_rotation.clockwise
-  exact ⟨cuts, ⟨walks.darts, walks.vertex_eq_iff, fun o =>
-    (cuts.faceNext_eq_iff_counterclockwiseTurn hclock _ _).mp (walks.successor o)⟩, hsmall,
-    hclock, rfl⟩
+  exact ⟨cuts, walks.continuous hclock, hsmall, hclock, rfl⟩
+
+/-- Mark any interior point of each edge. The associated continuous drawing has access
+paths from the corners and from the marked sides to the same scope regions. -/
+theorem ScopeFaceWalks.exists_continuous_with_marked_complement_faces {F : CSP Rel V} {G : Graph}
+    {P : G.PolygonalDrawing} {hP : P.IsEmbedding} (walks : ScopeFaceWalks F hP.rotation)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) (hconn : G.induced.Preconnected)
+    (hE : G.edges ≠ []) (mark : Fin G.edges.length → unitInterval)
+    (hmark : ∀ e, mark e ∈ Ioo 0 1) :
+    ∃ (cuts : P.toContinuousDrawing.DiskCuts) (w : ContinuousScopeFaceWalks F cuts),
+      w.darts = walks.darts ∧
+        ∃ regions : w.ComplementFaces, Nonempty (w.MarkedBoundarySides regions mark) := by
+  obtain ⟨H, B, Q, R, r, s, edge, f, ε, hB, hsupport, _, hroute, hclock, hε, hsmall, hstable,
+    hwalk, _, hsep, haccess⟩ :=
+    hP.toContinuousDrawing.exists_face_map_with_edge_side_accesses hG hE mark hmark
+  obtain ⟨A, _, hA, hAclock, _⟩ := walks.exists_continuous hG hε
+  have hr : r = hP.rotation :=
+    Graph.RotationSystem.ext_rotate (Equiv.ext ((hstable A hA).rotate_eq hAclock))
+  subst r
+  have hQ := hstable Q hsmall
+  let w := walks.continuous hQ
+  have hinj := hP.rotation.injective_faceMap_of_preconnected hG hconn
+    (fun d e h => (hsep d e h).mp)
+  let regions : w.ComplementFaces :=
+    ⟨hP.rotation, hQ, walks.faceEmbedding.trans ⟨f, hinj⟩, fun o => by
+      change Q.AccessesFace hP.rotation (walks.darts o) (f (walks.faceEmbedding _)).val
+      rw [walks.faceEmbedding_eq_of_occurrence]
+      exact (haccess (walks.darts o)).1⟩
+  refine ⟨Q, w, rfl, regions, ⟨⟨H, B, hB, hsupport, edge, hroute, R, s, hclock, hwalk, ?_⟩⟩⟩
+  intro o
+  let d := walks.darts o
+  let a := Graph.subdivisionFaceDartEquiv edge (d, true)
+  change B.vertex a.vertex = _ ∧ R.AccessesFace s a (f (walks.faceEmbedding _)).val
+  rw [walks.faceEmbedding_eq_of_occurrence]
+  exact (haccess d).2
 
 private theorem ScopeFaceWalks.exists_continuous_with_complement_faces {F : CSP Rel V} {G : Graph}
     {P : G.PolygonalDrawing} {hP : P.IsEmbedding} (walks : ScopeFaceWalks F hP.rotation)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) (hconn : G.induced.Preconnected) :
     ∃ (cuts : P.toContinuousDrawing.DiskCuts) (w : ContinuousScopeFaceWalks F cuts),
-      w.darts = walks.darts ∧ w.HasComplementFaces := by
+      w.darts = walks.darts ∧ ∃ regions : w.ComplementFaces,
+        G.edges ≠ [] → ∃ mark : Fin G.edges.length → unitInterval, (∀ e, mark e ∈ Ioo 0 1) ∧
+          Nonempty (w.MarkedBoundarySides regions mark) := by
   by_cases hE : G.edges = []
   · obtain ⟨cuts, w, _, hclock, hw⟩ := walks.exists_continuous hG zero_lt_one
     have noOccurrence (o : F.Occurrence) : False := by
       simpa only [hE, List.length_nil, Nat.not_lt_zero] using (walks.darts o).1.isLt
     let _ : IsEmpty (PositiveConstraint F) := ⟨fun i => noOccurrence ⟨i.val, ⟨0, i.property⟩⟩⟩
-    exact ⟨cuts, w, hw, hP.rotation, hclock, Function.Embedding.ofIsEmpty,
-      fun o => (noOccurrence o).elim⟩
-  · obtain ⟨_, r, δ, f, x, p, hδ, _, hstable, _, _, hsame, hfree, hsector, hface⟩ :=
-      hP.toContinuousDrawing.exists_face_map_with_sector_accesses hG hE
-    obtain ⟨cuts, w, hsmall, hclock, hw⟩ := walks.exists_continuous hG hδ
-    have hr : r = hP.rotation :=
-      Graph.RotationSystem.ext_rotate (Equiv.ext ((hstable cuts hsmall).rotate_eq hclock))
-    subst r
-    have hinj := hP.rotation.injective_faceMap_of_preconnected hG hconn
-      (fun d e h => (hsame d e h).mp)
-    refine ⟨cuts, w, hw, hP.rotation, hclock, walks.faceEmbedding.trans ⟨f, hinj⟩, ?_⟩
-    intro o
-    simp only [hw]
-    refine ⟨x _, p _, hfree _, hsector cuts hsmall _, ?_⟩
-    change (f (walks.faceEmbedding _)).val = _
-    rw [walks.faceEmbedding_eq_of_occurrence, hface]
+    exact ⟨cuts, w, hw, ⟨hP.rotation, hclock, Function.Embedding.ofIsEmpty,
+      fun o => (noOccurrence o).elim⟩, fun he => (he hE).elim⟩
+  · let half : unitInterval := ⟨1 / 2, by norm_num, by norm_num⟩
+    have hhalf : half ∈ Ioo (0 : unitInterval) 1 :=
+      ⟨(by norm_num : (0 : ℝ) < 1 / 2), (by norm_num : (1 / 2 : ℝ) < 1)⟩
+    obtain ⟨cuts, w, hw, regions, sides⟩ :=
+      walks.exists_continuous_with_marked_complement_faces hG hconn hE
+        (fun _ => half) (fun _ => hhalf)
+    exact ⟨cuts, w, hw, regions, fun _ => ⟨fun _ => half, fun _ => hhalf, sides⟩⟩
 
 /-- Reading the geometric turns of a continuous drawing or using a polygonal drawing
 gives the same planar restriction, with the same indexed occurrences. -/
@@ -125,9 +192,9 @@ theorem admitsContinuousScopeFaceDrawing_iff (F : CSP Rel V) :
     obtain ⟨cuts, w, _⟩ := walks.exists_continuous hG zero_lt_one
     exact ⟨G, P.toContinuousDrawing, hP.toContinuousDrawing, hG, cuts, ⟨w⟩⟩
 
-/-- The continuous drawing can be connected with exactly the prescribed nonempty finite
-set of vertices. The vertex bijection respects every argument position, and each nonempty
-scope follows the corners of a distinct component of the complement. -/
+/-- The connected drawing uses exactly the prescribed nonempty finite set of vertices.
+Each nonempty scope follows its own complement component, with access through its corners
+and from a chosen interior point on each boundary edge. -/
 theorem AdmitsContinuousScopeFaceDrawing.exists_connected_on_declaredVars {F : CSP Rel V}
     (h : AdmitsContinuousScopeFaceDrawing F) {declared : Finset V} (hne : declared.Nonempty)
     (cover : ∀ v ∈ F.vars, v ∈ declared) :
@@ -136,7 +203,9 @@ theorem AdmitsContinuousScopeFaceDrawing.exists_connected_on_declaredVars {F : C
       ∃ (cuts : D.DiskCuts) (names : declared ≃ G.vertices.toFinset)
         (walks : ContinuousScopeFaceWalks F cuts),
         (∀ o, (names ⟨o.var, cover _ o.var_mem⟩).val = (walks.darts o).vertex) ∧
-        walks.HasComplementFaces := by
+        ∃ regions : walks.ComplementFaces,
+          G.edges ≠ [] → ∃ mark : Fin G.edges.length → unitInterval, (∀ e, mark e ∈ Ioo 0 1) ∧
+            Nonempty (walks.MarkedBoundarySides regions mark) := by
   classical
   obtain ⟨G, P, hP, hconn, hG, names, walks, hnames⟩ :=
     ((admitsContinuousScopeFaceDrawing_iff F).mp h).exists_connected_on_declaredVars hne cover
