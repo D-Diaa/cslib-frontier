@@ -370,6 +370,12 @@ The extension records worst-case successful halting, fault-freedom, random-call 
 
 [CslibFrontier/Computability/WordRAM/Randomized/Structured.lean](https://github.com/cslib-community/cslib-frontier/blob/13e6a31951bf1c89a1a6258c44f9444aecbbefd8/Complexity/Computability/WordRAM/Randomized/Structured.lean) uses `ExecRand` to certify a finite fault-free structured execution tree with the distribution of final data and exact instruction count. Compilation and random/cost bounds preserve its law.
 
+To reuse a verified randomized Word-RAM routine in generic structured control flow, apply
+`h.toGeneric` to its `WordRAM.ExecRand` proof. The result uses `c.toGeneric` and the Word-RAM
+operation interpretation `WordRAM.evalGenericOp w`. It retains the same computation tree,
+including every random query and each supported path's instruction count.
+[Structured randomized execution](../../CslibFrontier/Computability/WordRAM/Randomized/Structured.lean)
+
 ### Realize memory clients with private coins
 
 Import `CslibFrontier.Computability.WordRAM.Realization.Random` for

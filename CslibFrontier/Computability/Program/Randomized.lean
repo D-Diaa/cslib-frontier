@@ -28,6 +28,7 @@ when the flat machine implements the sampling operation as a primitive instructi
 
 ## Main results
 
+* `ExecRand.unique`: two successful executions have the same computation.
 * `ExecRand.runRand_assemble`: equality of the clocked flat and structured computations.
 
 The structured semantics and assembly proof generalize those in
@@ -96,6 +97,29 @@ inductive ExecRand : Code I.Op I.Test → I.Data → ProbComp (I.Data × ℕ) �
         let z₁ ← mb
         let z₂ ← ml z₁.1
         pure (z₂.1, z₁.2 + z₂.2 + 2))
+
+/-- A successful randomized execution uniquely determines its computation, including all
+instruction counts and random queries. -/
+theorem ExecRand.unique {evalRand} {c : Code I.Op I.Test} {x : I.Data}
+    {m m' : ProbComp (I.Data × ℕ)} (h : ExecRand (I := I) evalRand c x m)
+    (h' : ExecRand (I := I) evalRand c x m') : m = m' := by
+  induction h generalizing m' with
+  | skip => cases h'; rfl
+  | op ho =>
+    cases h' with
+    | op ho' => rw [ho] at ho'; cases ho'; rfl
+  | seq _ _ ih₁ ih₂ =>
+    cases h' with
+    | seq h₁' h₂' =>
+      obtain rfl := ih₁ h₁'
+      exact OracleComp.bind_congr_on_support fun z hz => by rw [ih₂ z hz (h₂' z hz)]
+  | branch_pos _ _ ih | branch_neg _ _ ih => cases h' <;> first | contradiction | rw [ih ‹_›]
+  | loop_exit _ | loopUntil_exit _ => cases h' <;> first | rfl | contradiction
+  | loop_iter _ _ _ ihb ihl | loopUntil_iter _ _ _ ihb ihl =>
+    cases h' <;> try contradiction
+    rename_i hl' _ hb'
+    obtain rfl := ihb hb'
+    exact OracleComp.bind_congr_on_support fun z hz => by rw [ihl z hz (hl' z hz)]
 
 /-- A randomized interpretation of a flat machine. The running configurations use the
 flat program counter and data. A machine may also have halted or faulted configurations. -/

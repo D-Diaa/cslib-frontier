@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-import CslibFrontier.Computability.Program.Randomized
+public import CslibFrontier.Computability.Program.Randomized
 public import CslibFrontier.Computability.WordRAM.Compile
 public import CslibFrontier.Computability.WordRAM.Randomized.Defs
 import CslibFrontier.Tactic.SuppCases
@@ -41,6 +41,7 @@ its bounded uniform draw. Every structured randomized execution refines `Code.as
 
 ## Main results
 
+* `Cslib.WordRAM.ExecRand.toGeneric`: reuse an exact randomized execution in generic code.
 * `Cslib.WordRAM.ExecRand.unique`: `m` is uniquely determined by `(w, c, x)`.
 * `Cslib.WordRAM.Exec.execRand`, `Cslib.WordRAM.ExecWithin.execRandWithin`: deterministic
   structured executions lift with zero `rand` calls.
@@ -110,29 +111,44 @@ inductive ExecRand (w : ℕ) : Code B r → Data r → ProbComp (Data r × ℕ) 
         let z₂ ← ml z₁.1
         pure (z₂.1, z₁.2 + z₂.2 + 2))
 
+/-- Randomized Word-RAM operation semantics: a data operation returns its deterministic result,
+while a random draw samples a word uniformly from zero through the source register. -/
+def evalGenericOp (w : ℕ) : GenericOp B r → Data r → Option (ProbComp (Data r))
+  | .inl op, x => (op.eval w x).map pure
+  | .inr (dst, src), x =>
+    if Fits w (x.regs src) then
+      some ((fun k => x.set dst k.val) <$> ProbComp.unifFin (x.regs src))
+    else none
+
 namespace ExecRand
 
 variable {w : ℕ}
 
+/-- Translating the code preserves the full random computation of states and instruction counts. -/
+theorem toGeneric {c : Code B r} {x : Data r}
+    {m : ProbComp (Data r × ℕ)} (h : ExecRand w c x m) :
+    Cslib.Program.ExecRand (I := instructionSet w B r) (evalGenericOp w) c.toGeneric x m := by
+  induction h with
+  | @op o x y h =>
+    simpa [Code.toGeneric] using
+      Cslib.Program.ExecRand.op (I := instructionSet w B r) (evalRand := evalGenericOp w)
+        (o := .inl o) (x := x) (m := pure y) (by simp [evalGenericOp, h])
+  | @rand dst src x h =>
+    simpa only [Code.toGeneric, ← bind_pure_comp, bind_assoc, pure_bind] using
+      Cslib.Program.ExecRand.op (I := instructionSet w B r) (evalRand := evalGenericOp w)
+        (o := .inr (dst, src)) (x := x)
+        (m := (fun k => x.set dst k.val) <$> ProbComp.unifFin (x.regs src))
+        (by simp [evalGenericOp, h])
+  | seq _ _ ih₁ ih₂ => exact .seq ih₁ ih₂
+  | branch_pos h _ ih => exact .branch_pos h ih
+  | branch_neg h _ ih => exact .branch_neg h ih
+  | loop_exit h => exact .loop_exit h
+  | loop_iter h _ _ ihb ihl => exact .loop_iter h ihb ihl
+
 /-- The `ProbComp` tree of a structured execution is uniquely determined by `(w, c, x)`. -/
 theorem unique {c : Code B r} {x : Data r} {m m' : ProbComp (Data r × ℕ)}
-    (h : ExecRand w c x m) (h' : ExecRand w c x m') : m = m' := by
-  induction h generalizing m' with
-  | op ho => cases h' with | op ho' => rw [ho] at ho'; cases ho'; rfl
-  | rand _ => cases h'; rfl
-  | seq _ _ ih₁ ih₂ =>
-    cases h' with
-    | seq h₁' h₂' =>
-      obtain rfl := ih₁ h₁'
-      exact OracleComp.bind_congr_on_support fun z₁ hz₁ => by rw [ih₂ z₁ hz₁ (h₂' z₁ hz₁)]
-  | branch_pos _ _ ih | branch_neg _ _ ih => cases h' <;> first | contradiction | rw [ih ‹_›]
-  | loop_exit _ => cases h' <;> first | rfl | contradiction
-  | loop_iter _ _ _ ihb ihl =>
-    cases h' with
-    | loop_exit => contradiction
-    | loop_iter _ hb' hl' =>
-      obtain rfl := ihb hb'
-      exact OracleComp.bind_congr_on_support fun z₁ hz₁ => by rw [ihl z₁ hz₁ (hl' z₁ hz₁)]
+    (h : ExecRand w c x m) (h' : ExecRand w c x m') : m = m' :=
+  h.toGeneric.unique h'.toGeneric
 
 /-- Every structured execution takes at least `1` instruction on every path. -/
 theorem pos {c : Code B r} {x : Data r} {m : ProbComp (Data r × ℕ)}
@@ -468,13 +484,6 @@ section Compile
 
 variable {w : ℕ} {p : Program B r}
 
-private def evalGenericOp (w : ℕ) : GenericOp B r → Data r → Option (ProbComp (Data r))
-  | .inl op, x => (op.eval w x).map pure
-  | .inr (dst, src), x =>
-    if Fits w (x.regs src) then
-      some ((fun k => x.set dst k.val) <$> ProbComp.unifFin (x.regs src))
-    else none
-
 private abbrev randomizedFlatMachine (w : ℕ) (B : Basis) (r : ℕ) :
     Cslib.Program.RandomizedFlatMachine (evalGenericOp w) (flatMachine w B r) where
   Config := RandCfg r
@@ -515,26 +524,6 @@ private theorem run_generic (p : Program B r) (T : ℕ) (cfg : RandCfg r) :
   | succ T ih =>
     rw [Cslib.Program.RandomizedFlatMachine.run_succ, runRand_succ]
     exact congrArg (stepRand w p cfg >>= ·) (funext ih)
-
-private theorem ExecRand.toGeneric {c : Code B r} {x : Data r}
-    {m : ProbComp (Data r × ℕ)} (h : ExecRand w c x m) :
-    Cslib.Program.ExecRand (I := instructionSet w B r) (evalGenericOp w) c.toGeneric x m := by
-  induction h with
-  | @op o x y h =>
-    simpa [Code.toGeneric] using
-      Cslib.Program.ExecRand.op (I := instructionSet w B r) (evalRand := evalGenericOp w)
-        (o := .inl o) (x := x) (m := pure y) (by simp [evalGenericOp, h])
-  | @rand dst src x h =>
-    simpa only [Code.toGeneric, ← bind_pure_comp, bind_assoc, pure_bind] using
-      Cslib.Program.ExecRand.op (I := instructionSet w B r) (evalRand := evalGenericOp w)
-        (o := .inr (dst, src)) (x := x)
-        (m := (fun k => x.set dst k.val) <$> ProbComp.unifFin (x.regs src))
-        (by simp [evalGenericOp, h])
-  | seq _ _ ih₁ ih₂ => exact .seq ih₁ ih₂
-  | branch_pos h _ ih => exact .branch_pos h ih
-  | branch_neg h _ ih => exact .branch_neg h ih
-  | loop_exit h => exact .loop_exit h
-  | loop_iter h _ _ ihb ihl => exact .loop_iter h ihb ihl
 
 /-- **Randomized assembly is exact.** Running a flat program `p` containing `c.assemble pc` at `pc`
 for `T` steps (where every path of `m` uses at most `T` steps) is equal in `ProbComp` to sampling

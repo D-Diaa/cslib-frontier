@@ -44,6 +44,17 @@ abbrev r3 : Fin 4 := 3
 /-- Structured program executing `r0 ← rand r1` where `r1 = 0` on `Data.init []`. -/
 abbrev randZeroCode : Code .standard 4 := ram[ r0 ← rand r1 ]
 
+-- A generic branch can call the verified Word-RAM routine and count its test and draw.
+example {w : ℕ} {cond : Cond 4} (hc : cond.Holds (Data.init [])) :
+    Cslib.Program.ExecRand (I := instructionSet w .standard 4) (evalGenericOp w)
+      (.branch cond randZeroCode.toGeneric .skip) (.init [])
+      ((fun z : Data 4 × ℕ => (z.1, z.2 + 1)) <$> (do
+        let k ← ProbComp.unifFin 0
+        pure ((Data.init [] : Data 4).set r0 k.val, 1))) :=
+  Cslib.Program.ExecRand.branch_pos hc
+    (ExecRand.rand (B := .standard) (dst := r0) (src := r1) (x := Data.init [])
+      (fits_zero w)).toGeneric
+
 /-- Complete flat program for `rand(0)`. -/
 abbrev randZeroProg : Program .standard 4 := randZeroCode.program r0
 
