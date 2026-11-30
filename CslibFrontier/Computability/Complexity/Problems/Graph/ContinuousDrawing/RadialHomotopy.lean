@@ -316,11 +316,8 @@ private theorem DiskCuts.support_eq_union_routes {D : ContinuousDrawing G} (cuts
 the support of the cut drawing. -/
 theorem DiskCuts.toContinuousDrawing_support {D : ContinuousDrawing G} (cuts : D.DiskCuts) :
     cuts.toContinuousDrawing.support = cuts.support := by
-  rw [cuts.support_eq_union_routes]
-  change (D.vertex '' {v | v ∈ G.vertices} ∪
-    ⋃ e, (cuts.routeWithRadialEnds e).extend '' unitInterval) = _
-  congr 1
-  exact iUnion_congr fun e => (cuts.routeWithRadialEnds e).image_extend_of_subset Subset.rfl
+  rw [support_eq_union_ranges, cuts.support_eq_union_routes]
+  rfl
 
 open RotationSystem in
 /-- Replacing the ends of an edge by radial segments gives a path homotopy
