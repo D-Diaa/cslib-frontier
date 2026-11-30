@@ -1243,6 +1243,56 @@ private def layerGuardRadius (r : LayerScanRegisters) (flag : List Bool)
   max (radius + (6 * word.length + 15)) (max 1 radius + (space + extra)) +
     (store + replayReplyClearClock answer (frame word))
 
+/-- A completed conditional continuation either retains the rejected status, or has
+a successful replay prefix followed by occurrence zero and a trace of the continuation. -/
+private theorem finishLayerStepIfSuccessful_trace_cases {m : ℕ} {Replay Record : Type}
+    (replay : CountingAuxPDA m Bool Bool Replay) (status : Fin m)
+    (record : CountingAuxPDA m Bool Bool Record) (entry : AuxPDA.Cfg m Bool Bool Replay input)
+    (trace : List ℕ)
+    (out : AuxPDA.Cfg m Bool Bool (layerMachineState
+      (finishLayerStepIfSuccessful replay status record)) input)
+    (ho : out.Halted)
+    (hrun : (finishLayerStepIfSuccessful replay status record).runBranch
+      (Sequential.left (runIfLayerStepSucceeded status record) entry) trace = some out) :
+    out.tapes.workTapeSymbols status ≠ some true ∨
+      ∃ before mid after last, trace = before ++ (0 :: after) ∧
+        replay.runBranch entry before = some mid ∧ mid.Halted ∧
+        mid.tapes.workTapeSymbols status = some true ∧
+        record.runBranch (Sequential.start record mid) after = some last ∧ last.Halted ∧
+        out = Sequential.right
+          (Dispatch.embed (State := LayerContinuationState Record) true last) := by
+  let CaseState := LayerContinuationState Record
+  let final : AuxPDA.Cfg m Bool Bool (Option (Σ b : Bool, CaseState b)) input :=
+    ⟨out.tapes.withState none, out.stack⟩
+  have hout : Sequential.right (First := Replay) final = out :=
+    AuxPDA.Cfg.ext (Cfg.ext ho.symm rfl rfl rfl rfl) rfl
+  rw [← hout] at hrun
+  obtain ⟨before, mid, after, ended, htrace, hm, hh, ht, he⟩ :=
+    (finishLayerStepIfSuccessful_runBranch_iff replay status record entry final rfl trace).mp hrun
+  let phase := layerContinuationCase record
+  let tag := Dispatch.selected (layerSucceededChoice status) mid
+  change AuxPDA.Cfg m Bool Bool (CaseState tag) input at ended
+  change (phase tag).runBranch (Dispatch.start phase tag mid) after = some ended at ht
+  change Dispatch.embed (State := CaseState) tag ended = final at he
+  have htagValue : tag = (mid.tapes.workTapeSymbols status == some true) := rfl
+  revert he ht ended
+  generalize htag : tag = selected
+  intro ended ht he
+  have heh := (Dispatch.embed_halted_iff (State := CaseState) selected ended).mp
+    (he ▸ (show final.Halted from rfl))
+  cases selected with
+  | false =>
+    obtain ⟨_, _, _, hall⟩ := layerContinuationCase_rejected record mid
+    obtain ⟨_, rfl⟩ := hall after ended ht heh
+    apply Or.inl
+    intro hs
+    rw [← hout, ← he] at hs
+    exact Bool.false_ne_true (htag.symm.trans (htagValue.trans (beq_iff_eq.mpr hs)))
+  | true =>
+    exact Or.inr ⟨before, mid, after, ended, htrace, hm, hh,
+      beq_iff_eq.mp (htagValue.symm.trans htag), ht, heh,
+      hout.symm.trans (congrArg (Sequential.right (First := Replay)) he.symm)⟩
+
 open MultiTapeTM in
 /-- Compose a native gate visit with the guard refresh. A successful gate trace has
 exactly one completed refresh and retains its replay weight. A rejected gate closes
@@ -1322,46 +1372,6 @@ private theorem nativeLayerScanBody_runBranch
     have htag : Dispatch.selected (layerSucceededChoice status) mid = true := beq_iff_eq.mpr hs
     rw [htag]
     exact ⟨out, rfl, hr, hh, ht, rfl⟩
-  have hcases (trace : List ℕ) (out) (ho : out.Halted)
-      (hrun : body.runBranch start trace = some out) :
-      out.tapes.workTapeSymbols status ≠ some true ∨
-      ∃ before mid after last, trace = before ++ (0 :: after) ∧
-        gate.runBranch entry before = some mid ∧ mid.Halted ∧
-        mid.tapes.workTapeSymbols status = some true ∧
-        record.runBranch (Sequential.start record mid) after = some last ∧
-        last.Halted ∧ out = wrap last := by
-    let final : AuxPDA.Cfg m Bool Bool (Option (Σ b : Bool, CaseState b)) input :=
-      ⟨out.tapes.withState none, out.stack⟩
-    have hout : Sequential.right (First := GateStep) final = out :=
-      AuxPDA.Cfg.ext (Cfg.ext ho.symm rfl rfl rfl rfl) rfl
-    rw [hbody, ← hout] at hrun
-    obtain ⟨before, mid, after, ended, htrace, hm', hh, ht, he⟩ :=
-      (finishLayerStepIfSuccessful_runBranch_iff gate status record entry final rfl trace).mp hrun
-    let phase := layerContinuationCase record
-    let tag := Dispatch.selected (layerSucceededChoice status) mid
-    change AuxPDA.Cfg m Bool Bool (CaseState tag) input at ended
-    change (phase tag).runBranch (Dispatch.start phase tag mid) after = some ended at ht
-    change Dispatch.embed (State := CaseState) tag ended = final at he
-    have htagValue : tag = (mid.tapes.workTapeSymbols status == some true) := rfl
-    revert he ht ended
-    generalize htag : tag = selected
-    intro ended ht he
-    cases selected with
-    | false =>
-      have heh := (Dispatch.embed_halted_iff (State := CaseState) false ended).mp
-        (he ▸ (show final.Halted from rfl))
-      obtain ⟨_, _, _, hall⟩ := layerContinuationCase_rejected record mid
-      obtain ⟨_, rfl⟩ := hall after ended ht heh
-      apply Or.inl
-      intro hs
-      rw [← hout, ← he] at hs
-      exact Bool.false_ne_true (htag.symm.trans (htagValue.trans (beq_iff_eq.mpr hs)))
-    | true =>
-      have heh := (Dispatch.embed_halted_iff (State := CaseState) true ended).mp
-        (he ▸ (show final.Halted from rfl))
-      have hs := beq_iff_eq.mp (htagValue.symm.trans htag)
-      exact Or.inr ⟨before, mid, after, ended, htrace, hm', hh, hs, ht, heh,
-        hout.symm.trans (congrArg (Sequential.right (First := GateStep)) he.symm)⟩
   have hsound (trace : List ℕ) (out) (hrun : body.runBranch start trace = some out)
       (hh : out.Halted) :
       out.tapes.workTapeSymbols status ≠ some true ∨
@@ -1373,7 +1383,9 @@ private theorem nativeLayerScanBody_runBranch
         record.runBranch (Sequential.start record mid) after = some last ∧ last.Halted ∧
         ∀ other stopped, record.runBranch (Sequential.start record mid) other = some stopped →
           stopped.Halted → other = after := by
-    rcases hcases trace out hh hrun with bad |
+    rw [hbody] at hrun
+    rcases finishLayerStepIfSuccessful_trace_cases gate status record entry trace out hh hrun with
+      bad |
       ⟨before, mid, after, last, ht, hr, hm', hs, hu, hl, rfl⟩
     · exact Or.inl bad
     obtain ⟨r, hd⟩ := hready before mid hr hm' hs
@@ -1382,7 +1394,8 @@ private theorem nativeLayerScanBody_runBranch
       hd.refresh_guard_runBranch moreTM hm moreClock moreSpace hq
     obtain ⟨ha, rfl⟩ := hall after last hu hl
     refine Or.inr ⟨before, mid, after, _, r, ht, hr, hm', hd, ?_, hweight, hu, hl, ?_⟩
-    · rw [hwrap _ rfl]
+    · change NativeLayerScanReady (N := N) layout (wrap _) r seed
+      rw [hwrap _ rfl]
       exact hguard.withState none
     · intro other stopped hrun hhalt
       exact (hall other stopped hrun hhalt).1.trans ha.symm
@@ -6513,48 +6526,6 @@ private theorem checkedNativeLayerSweep_correct
     rw [appendLayerTallyTape_symbol] at hs
     obtain ⟨r, hd, hw, hsaved, hq⟩ := hready trace initial hi hh hs
     exact ⟨initial, r, rfl, hi, hh, hs, hd, hw, hsaved, hq⟩
-  have hcases (trace : List ℕ) (out) (ho : out.Halted)
-      (hrun : checked.runBranch start trace = some out) :
-      out.tapes.workTapeSymbols status' ≠ some true ∨
-      ∃ before mid after last, trace = before ++ (0 :: after) ∧
-        replay.runBranch entry before = some mid ∧ mid.Halted ∧
-        mid.tapes.workTapeSymbols status' = some true ∧
-        close.runBranch (Sequential.start close mid) after = some last ∧
-        last.Halted ∧ out = wrap last := by
-    let final : AuxPDA.Cfg (m + 1) Bool Bool (Option (Σ b : Bool, CaseState b)) input :=
-      ⟨out.tapes.withState none, out.stack⟩
-    have hout : Sequential.right (First := State) final = out :=
-      AuxPDA.Cfg.ext (Cfg.ext ho.symm rfl rfl rfl rfl) rfl
-    change (finishLayerStepIfSuccessful replay status' close).runBranch
-      (Sequential.left finish entry) trace = some out at hrun
-    rw [← hout] at hrun
-    obtain ⟨before, mid, after, ended, htrace, hm, hh, ht, he⟩ :=
-      (finishLayerStepIfSuccessful_runBranch_iff replay status' close entry final rfl trace).mp hrun
-    let phase := layerContinuationCase close
-    let tag := Dispatch.selected (layerSucceededChoice status') mid
-    change AuxPDA.Cfg (m + 1) Bool Bool (CaseState tag) input at ended
-    change (phase tag).runBranch (Dispatch.start phase tag mid) after = some ended at ht
-    change Dispatch.embed (State := CaseState) tag ended = final at he
-    have htagValue : tag = (mid.tapes.workTapeSymbols status' == some true) := rfl
-    revert he ht ended
-    generalize htag : tag = selected
-    intro ended ht he
-    cases selected with
-    | false =>
-      have heh := (Dispatch.embed_halted_iff (State := CaseState) false ended).mp
-        (he ▸ (show final.Halted from rfl))
-      obtain ⟨_, _, _, hall⟩ := layerContinuationCase_rejected close mid
-      obtain ⟨_, rfl⟩ := hall after ended ht heh
-      apply Or.inl
-      intro hs
-      rw [← hout, ← he] at hs
-      exact Bool.false_ne_true (htag.symm.trans (htagValue.trans (beq_iff_eq.mpr hs)))
-    | true =>
-      have heh := (Dispatch.embed_halted_iff (State := CaseState) true ended).mp
-        (he ▸ (show final.Halted from rfl))
-      exact Or.inr ⟨before, mid, after, ended, htrace, hm, hh,
-        beq_iff_eq.mp (htagValue.symm.trans htag), ht, heh,
-        hout.symm.trans (congrArg (Sequential.right (First := State)) he.symm)⟩
   refine ⟨?_, ?_, ?_, ?_⟩
   · apply finishLayerStepIfSuccessful_haltsWithin replay status' close entry
       sweepClock (clock + layerQueryPadding width) hextClock
@@ -6569,7 +6540,8 @@ private theorem checkedNativeLayerSweep_correct
     exact (hd.close_runBranch tm h expectedCount expectedTotal clock space width hq hw
       hexpected).2.2 sweepRadius (hspace trace initial hi)
   · intro trace out hr hh hreport
-    rcases hcases trace out hh hr with bad | ⟨before, mid, after, last, ht, hm, hi, hs, hu, hl, rfl⟩
+    rcases finishLayerStepIfSuccessful_trace_cases replay status' close entry trace out hh hr with
+      bad | ⟨before, mid, after, last, ht, hm, hi, hs, hu, hl, rfl⟩
     · exact (bad hreport.1).elim
     obtain ⟨initial, r, rfl, hinit, hhalt, hstatus, hd, hw, hsaved, hq⟩ := hcallback hm hi hs
     obtain ⟨_, ⟨_, _, hall⟩, _⟩ := hd.close_runBranch tm h expectedCount expectedTotal
