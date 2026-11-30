@@ -14,7 +14,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.WeightGe
 public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.CompilerParametersSpace
 public import CslibFrontier.Computability.Machines.AuxPDA.StackTransfer
 public import CslibFrontier.Computability.Machines.AuxPDA.PrefixQuery
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.CopyWord
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.WorkWord
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.LayerScan
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
@@ -516,11 +516,12 @@ private theorem transferOrAnswer_actions_length_le_one (tapes : GateVisitTapes k
   · intro c
     cases hc : c.tapes.state <;> simp [actions, hc, prepareOrAnswer]
   · intro c
-    rcases hc : c.tapes.state with _ | (_ | ⟨valid, q⟩)
-    · simp [actions, hc]
-    · simp [actions, hc, orTransfer, dispatch]
-    · cases valid <;> cases hw : c.tapes.workTapeSymbols tapes.left <;>
-        simp [actions, hc, orTransfer, dispatch, pushWorkWord, finishGateLeaf, hw]
+    unfold orTransfer
+    apply Dispatch.actions_length_le_one
+    intro valid d
+    cases valid
+    · cases hd : d.tapes.state <;> simp [actions, hd, finishGateLeaf]
+    · exact pushWorkWord_actions_length_le_one tapes.left d
 
 /-- The tagged result of a query selects a stack transfer. A present child is pushed above the
 old stack and its head moves to the closing blank. An absent result leaves the stack and heads

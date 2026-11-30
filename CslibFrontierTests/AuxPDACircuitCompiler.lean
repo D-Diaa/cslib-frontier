@@ -12,6 +12,7 @@ import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.CompilerParamet
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.BalancedCircuitSpace
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.NativeReplay
 import CslibFrontier.Computability.Machines.AuxPDA.BoundedSurfaceSpace
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.MarkedWorkReset
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordMoves
 import Mathlib.Data.Fin.Tuple.Embedding
