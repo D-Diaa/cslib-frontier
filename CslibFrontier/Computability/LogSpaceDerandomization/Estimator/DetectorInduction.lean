@@ -102,8 +102,8 @@ theorem ready_score {v : VecTask P} (h : v.Ready p B Hz M) {i : ℕ}
   · change v.stage ≤ _; omega
   · change v.stage ≤ _; omega
   · change v.stage ≤ _; omega
-  · change v.stage + m ≤ _; omega
-  · change v.stage + m ≤ _; omega
+  · change 8 * v.stage + m ≤ _; omega
+  · change 8 * v.stage + m ≤ _; omega
 
 omit [Fact P.Prime] in
 theorem rank_score (v : VecTask P) {i : ℕ} (hi : v.kind = .detector i) :

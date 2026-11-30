@@ -462,11 +462,11 @@ theorem ready_reward (h : v.Ready p B Hz M) (hl : v.stage = l + 1) {m : ℕ} (hm
   · change v.u ≤ _; omega
   · change v.stage - 1 ≤ _; omega
   · change v.stage - 1 ≤ v.u; omega
-  · change v.u + m ≤ _; omega
-  · change v.stage - 1 + m ≤ _; omega
+  · change 8 * v.u + m ≤ _; omega
+  · change 8 * (v.stage - 1) + m ≤ _; omega
   · change v.stage - 1 ≤ v.u; omega
-  · change v.u + m ≤ _; omega
-  · change v.stage - 1 + m ≤ _; omega
+  · change 8 * v.u + m ≤ _; omega
+  · change 8 * (v.stage - 1) + m ≤ _; omega
 
 /-- The ranks of the children of a reward. -/
 theorem rank_reward (hk : v.kind = .reward) (hl : v.stage = l + 1) (i : Fin (HP.m + 1)) :
