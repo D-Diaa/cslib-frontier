@@ -13380,6 +13380,31 @@ private theorem LayerSweepRequest.runPrepared_eq (r : LayerSweepRequest)
   r.runPreparedFrom_eq C hN seed hs call query hcall
     (N * (N + 3) + (N + 2) + 1) ⟨0, some ⟨0, 0, none⟩, .inspect⟩
 
+private inductive LayerCommandRoute where
+  | reject
+  | advance
+  | child
+  | done
+
+private def layerCommandRoute : Option LayerControllerCommand → LayerCommandRoute
+  | none => .reject
+  | some (.advance _) => .advance
+  | some (.child _) => .child
+  | some (.done _) => .done
+
+private def LayerCommandRoute.flag (route : LayerCommandRoute) (high : Bool) : Bool :=
+  match route with
+  | .reject => false
+  | .advance => !high
+  | .child => high
+  | .done => true
+
+/-- Advance the prefix reader, or identify the branch as soon as its tag is complete. -/
+private def readLayerCommandTag (i : Fin 3) (bit : Bool) : Fin 3 ⊕ LayerCommandRoute :=
+  if i = 0 then (if bit then .inl 1 else .inr .reject)
+  else if i = 1 then (if bit then .inl 2 else .inr .advance)
+  else .inr (if bit then .done else .child)
+
 open Internal.FrameMachines in
 /-- Skip the child-command tag, then project one component of the framed payload. -/
 private def layerChildPayloadT (resume : Bool) :
@@ -13387,9 +13412,10 @@ private def layerChildPayloadT (resume : Bool) :
   q₀ := .inl 0
   step
     | .inl i, bit =>
-      if i = 0 then (if bit then .inl 1 else .inr none, [])
-      else if i = 1 then (if bit then .inl 2 else .inr none, [])
-      else (if bit then .inr none else .inr (some .marker), [])
+      match readLayerCommandTag i bit with
+      | .inl next => (.inl next, [])
+      | .inr .child => (.inr (some .marker), [])
+      | .inr _ => (.inr none, [])
     | .inr none, _ => (.inr none, [])
     | .inr (some state), bit =>
       let out := (readFrameT resume).step state bit
@@ -13498,6 +13524,327 @@ private theorem transformsWordsAt_loadLayerChildCommand {m : ℕ} (e : Fin 4 ↪
   have hRight : c.payloadWord false = request := rfl
   apply (h₁.seq h₂).mono <;>
     simp only [hLeft, hRight, word, resume, request] <;> omega
+
+/-- Recognize exactly the outer option and command tags. The payload is passed over
+without emitting more bits. -/
+private def layerRouteFlagT (high : Bool) : Transducer Bool (Option (Fin 3)) where
+  q₀ := some 0
+  step
+    | none, _ => (none, [])
+    | some i, bit =>
+      match readLayerCommandTag i bit with
+      | .inl next => (some next, [])
+      | .inr route => (none, [route.flag high])
+  final state := if state.isSome then [false] else []
+  length_step_le q b := by
+    cases q with
+    | none => exact Nat.zero_le _
+    | some i => fin_cases i <;> cases b <;> decide +revert
+  length_final_le state := by cases state <;> decide +revert
+
+private theorem layerRouteFlagT_done (high : Bool) (word : List Bool) :
+    (layerRouteFlagT high).run none word = [] := by
+  induction word with
+  | nil => rfl
+  | cons b rest ih =>
+    change (layerRouteFlagT high).run none rest = []
+    exact ih
+
+private theorem layerRouteFlagT_run (high : Bool) (command : Option LayerControllerCommand) :
+    (layerRouteFlagT high).run (layerRouteFlagT high).q₀
+      (encOption encLayerControllerCommand command) = [(layerCommandRoute command).flag high] := by
+  cases command with
+  | none => rfl
+  | some command =>
+    cases command with
+    | advance next =>
+      have hword : encOption encLayerControllerCommand (some (.advance next)) =
+          true :: false :: encNextLayerState next := rfl
+      rw [hword]
+      change (LayerCommandRoute.advance.flag high) ::
+        (layerRouteFlagT high).run none (encNextLayerState next) = _
+      rw [layerRouteFlagT_done]
+      rfl
+    | child c =>
+      have hword : encOption encLayerControllerCommand (some (.child c)) =
+          true :: true :: false :: encLayerChildCommand c := rfl
+      rw [hword]
+      change (LayerCommandRoute.child.flag high) ::
+        (layerRouteFlagT high).run none (encLayerChildCommand c) = _
+      rw [layerRouteFlagT_done]
+      rfl
+    | done tally =>
+      have hword : encOption encLayerControllerCommand (some (.done tally)) =
+          true :: true :: true :: encOption encNativeLayerTally tally := rfl
+      rw [hword]
+      change (LayerCommandRoute.done.flag high) ::
+        (layerRouteFlagT high).run none (encOption encNativeLayerTally tally) = _
+      rw [layerRouteFlagT_done]
+      rfl
+
+private noncomputable def loadLayerCommandRoute {m : ℕ} (e : Fin 4 ↪ Fin m) :=
+  ((layerRouteFlagT true).projectWorkWord true (layerChildResumeTapes e)).seq
+    ((layerRouteFlagT false).projectWorkWord true (layerChildRequestTapes e))
+
+private def layerCommandRouteWords {m : ℕ} (e : Fin 4 ↪ Fin m)
+    (command : Option LayerControllerCommand) (ws : Fin m → List Bool) : Fin m → List Bool :=
+  Function.update (Function.update ws (e 0) [(layerCommandRoute command).flag true])
+    (e 1) [(layerCommandRoute command).flag false]
+
+/-- The source and scratch words are preserved while the two routing flags are written. -/
+private theorem transformsWordsAt_loadLayerCommandRoute {m : ℕ} (e : Fin 4 ↪ Fin m)
+    (command : Option LayerControllerCommand) (input : List Bool) (pos : ℕ)
+    (ws : Fin m → List Bool)
+    (hHigh : ws (e 0) = []) (hLow : ws (e 1) = [])
+    (hSource : ws (e 2) = encOption encLayerControllerCommand command) (hScratch : ws (e 3) = []) :
+    let n := (encOption encLayerControllerCommand command).length
+    TransformsWordsAt (loadLayerCommandRoute e) input pos pos ws
+      (layerCommandRouteWords e command ws) [] (8 * n + 30) (4 * n + 40 + 2 * (m - 3)) := by
+  intro n
+  let high := layerChildResumeTapes e
+  let low := layerChildRequestTapes e
+  let mid := Function.update ws (e 0) [(layerCommandRoute command).flag true]
+  have hHighSource : ws (high 1) = encOption encLayerControllerCommand command := hSource
+  have hLowSource : mid (low 1) = encOption encLayerControllerCommand command :=
+    (Function.update_of_ne (e.injective.ne (by decide : (2 : Fin 4) ≠ 0)) ..).trans hSource
+  have hLowBlank : mid (low 0) = [] :=
+    (Function.update_of_ne (e.injective.ne (by decide : (1 : Fin 4) ≠ 0)) ..).trans hLow
+  have hLowScratch : mid (low 2) = [] :=
+    (Function.update_of_ne (e.injective.ne (by decide : (3 : Fin 4) ≠ 0)) ..).trans hScratch
+  have h₁ := (layerRouteFlagT true).transformsWordsAt_projectWorkWord true high input pos ws
+    hHigh hScratch
+  have h₂ := (layerRouteFlagT false).transformsWordsAt_projectWorkWord true low input pos mid
+    hLowBlank hLowScratch
+  rw [hHighSource] at h₁
+  rw [hLowSource] at h₂
+  dsimp only at h₁ h₂
+  rw [layerRouteFlagT_run] at h₁ h₂
+  apply (h₁.seq h₂).mono <;> dsimp only [n, List.length_singleton] <;> omega
+
+private def selectLayerCommand {m : ℕ} (e : Fin 4 ↪ Fin m) (_ : Option Bool)
+    (work : Fin m → Option Bool) (_ : Option Bool) : LayerCommandRoute :=
+  match work (e 0), work (e 1) with
+  | some false, some true => .advance
+  | some true, some false => .child
+  | some true, some true => .done
+  | _, _ => .reject
+
+private theorem selectLayerCommand_of_flags {m : ℕ} (e : Fin 4 ↪ Fin m)
+    (command : Option LayerControllerCommand) (work : Fin m → Option Bool)
+    (hHigh : work (e 0) = some ((layerCommandRoute command).flag true))
+    (hLow : work (e 1) = some ((layerCommandRoute command).flag false))
+    (input stack : Option Bool) :
+    selectLayerCommand e input work stack = layerCommandRoute command := by
+  rw [selectLayerCommand, hHigh, hLow]
+  cases command with
+  | none => rfl
+  | some command => cases command <;> rfl
+
+/-- Route a stored command through a deterministic preparation and one native selector.
+The phase receives the original command and the prepared flags. -/
+private noncomputable def dispatchLayerCommand {m : ℕ} {Phase : LayerCommandRoute → Type}
+    (e : Fin 4 ↪ Fin m)
+    (phase : (tag : LayerCommandRoute) → CountingAuxPDA m Bool Bool (Phase tag)) :=
+  let localTM := loadLayerCommandRoute (Function.Embedding.refl (Fin 4))
+  let prepare := ofMultiTapeCTM (StackSym := Bool)
+    (MultiTapeCTM.ofDeterministic (localTM.extendTapes e))
+  prepare.seq (dispatch phase (selectLayerCommand e))
+
+private theorem dispatchLayerCommand_finite {m : ℕ} {Phase : LayerCommandRoute → Type}
+    [∀ tag, Finite (Phase tag)] (e : Fin 4 ↪ Fin m)
+    (phase : (tag : LayerCommandRoute) → CountingAuxPDA m Bool Bool (Phase tag)) :
+    Finite (layerMachineState (dispatchLayerCommand e phase)) := by
+  have : Finite LayerCommandRoute :=
+    Finite.of_injective (fun tag => (tag.flag true, tag.flag false)) (by
+      intro a b h
+      cases a <;> cases b <;> cases h <;> rfl)
+  dsimp only [dispatchLayerCommand, layerMachineState]
+  infer_instance
+
+/-- Prepared flags choose precisely the corresponding phase of the command. The preparation
+contributes a fixed prefix and every occurrence of the chosen phase is retained. -/
+private theorem dispatchLayerCommand_runBranch {m : ℕ} {Phase : LayerCommandRoute → Type}
+    (e : Fin 4 ↪ Fin m) (phase : (tag : LayerCommandRoute) → CountingAuxPDA m Bool Bool (Phase tag))
+    (command : Option LayerControllerCommand) (pos : Fin (input.length + 2))
+    (cells : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ) (stack output : List Bool)
+    (phaseClock : ℕ) :
+    let idTapes := Function.Embedding.refl (Fin 4)
+    let localTM := loadLayerCommandRoute idTapes
+    let tm := localTM.extendTapes e
+    let prepare := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic tm)
+    let select := selectLayerCommand e
+    let branch := dispatch phase select
+    let ws : Fin 4 → List Bool := ![[], [], encOption encLayerControllerCommand command, []]
+    let next := layerCommandRouteWords idTapes command ws
+    let entry := (⟨embed e (wordsCfgAt input pos (some prepare.q₀) ws output) cells heads, stack⟩ :
+      AuxPDA.Cfg m Bool Bool _ input)
+    let middleCfg := wordsCfgAt input pos (none : Option (layerMachineState prepare)) next output
+    let middle := (⟨embed e middleCfg cells heads, stack⟩ : AuxPDA.Cfg m Bool Bool _ input)
+    let tag := layerCommandRoute command
+    let start := Sequential.left branch entry
+    let clock := 8 * (encOption encLayerControllerCommand command).length + 30
+    (MultiTapeNTM.RunPath.ofDeterministic tm entry.tapes clock).space ≤
+      4 * (encOption encLayerControllerCommand command).length + 42 + (m - 4) ∧
+    ((phase tag).HaltsWithin phaseClock (Dispatch.start phase tag middle) →
+      (dispatchLayerCommand e phase).HaltsWithin (clock + (phaseClock + 1)) start) ∧
+    ∃ before, before.length ≤ clock ∧
+      ∀ trace (final : AuxPDA.Cfg m Bool Bool (Option (Σ tag, Phase tag)) input), final.Halted →
+        ((dispatchLayerCommand e phase).runBranch start trace = some (Sequential.right final) ↔
+          ∃ after reached, trace = before ++ (0 :: after) ∧
+            (phase tag).runBranch (Dispatch.start phase tag middle) after = some reached ∧
+            Dispatch.embed tag reached = final) := by
+  intro idTapes localTM tm prepare select branch ws next entry middleCfg middle tag start clock
+  let beforeLocal := wordsCfgAt input pos (some localTM.q₀) ws output
+  let afterLocal := middleCfg
+  have h := transformsWordsAt_loadLayerCommandRoute idTapes command input pos.val ws rfl rfl rfl rfl
+  obtain ⟨pos', _, _, hrun, ⟨_, hpos, rfl, rfl⟩, hspace⟩ :=
+    h input pos ws output ⟨rfl, rfl, rfl⟩
+  have hp : pos' = pos := Fin.ext hpos
+  rw [hp, List.append_nil] at hrun
+  have hentry : entry.tapes = embed e beforeLocal cells heads := rfl
+  have hfinish : tm.runFrom entry.tapes clock = middle.tapes := by
+    rw [hentry, ← embedHom_apply localTM, runFrom_map, embedHom_apply,
+      show localTM.runFrom beforeLocal clock = afterLocal from hrun]
+  have hh : (tm.runFrom entry.tapes clock).Halted := by rw [hfinish]; rfl
+  have hprepTime := (ofMultiTapeCTM_haltsWithin_iff (MultiTapeCTM.ofDeterministic tm) clock
+    entry.tapes entry.stack).mpr ((MultiTapeCTM.haltsWithin_ofDeterministic_iff tm clock _).mpr hh)
+  obtain ⟨before, ⟨hlen, hbefore⟩, _⟩ := existsUnique_runBranch_ofDeterministic tm entry clock hh
+  rw [hfinish] at hbefore
+  have hrunBefore : prepare.runBranch entry before = some middle := hbefore
+  have hsel : Dispatch.selected select middle = tag := by
+    refine selectLayerCommand_of_flags e command middle.tapes.workTapeSymbols ?_ ?_
+      middle.tapes.inputSymbol middle.topSym
+    · change (embed e afterLocal cells heads).workTapeSymbols (e 0) = _
+      rw [embed_workTapeSymbols_embed]
+      change tapeOfList (next 0) 0 = _
+      simp [next, layerCommandRouteWords, idTapes, tapeOfList_zero]
+    · change (embed e afterLocal cells heads).workTapeSymbols (e 1) = _
+      rw [embed_workTapeSymbols_embed]
+      change tapeOfList (next 1) 0 = _
+      simp [next, layerCommandRouteWords, idTapes, tapeOfList_zero]
+  have hprepUnique (indices : List ℕ) (out) (hr : prepare.runBranch entry indices = some out)
+      (ho : out.Halted) : indices = before ∧ out = middle := by
+    have he := runBranch_unique_of_actions_length_le_one prepare
+      (ofDeterministic_actions_length_le_one tm) hr hrunBefore ho rfl
+    exact ⟨he, Option.some.inj ((he ▸ hr).symm.trans hrunBefore)⟩
+  refine ⟨?_, ?_, before, hlen, ?_⟩
+  · rw [hentry]
+    exact (space_embed_le localTM e beforeLocal cells heads clock).trans
+      (Nat.add_le_add_right hspace _)
+  · intro hphase
+    apply Sequential.haltsWithin_left prepare branch hprepTime
+    intro indices done hd hh
+    obtain ⟨_, rfl⟩ := hprepUnique indices done hd hh
+    apply Dispatch.haltsWithin_entry
+    rwa [hsel]
+  · intro trace final hf
+    constructor
+    · intro hr
+      obtain ⟨prefixTrace, ⟨done, rest, ht, hd, hh, hs⟩, _⟩ :=
+        (Sequential.runBranch_eq_some_iff_unique_prefix prepare branch entry final hf trace).mp hr
+      obtain ⟨rfl, rfl⟩ := hprepUnique prefixTrace done hd hh
+      cases rest with
+      | nil =>
+        have he : Dispatch.entry Phase middle = final := Option.some.inj hs
+        have hLive : ¬ (Dispatch.entry Phase middle).Halted := by
+          intro h
+          change some none = none at h
+          contradiction
+        exact (hLive (he.symm ▸ hf)).elim
+      | cons index rest =>
+        change branch.runBranch (Dispatch.entry Phase middle) (index :: rest) = some final at hs
+        rw [Dispatch.runBranch_entry, hsel] at hs
+        cases index with
+        | zero =>
+          rw [ite_eq_left rfl] at hs
+          have hm : ((phase tag).runBranch (Dispatch.start phase tag middle) rest).map
+              (Dispatch.embed tag) = some final := hs
+          obtain ⟨reached, ha, he⟩ := Option.map_eq_some_iff.mp hm
+          exact ⟨rest, reached, ht, ha, he⟩
+        | succ index => simp at hs
+    · rintro ⟨after, reached, rfl, hafter, rfl⟩
+      have hlast : branch.runBranch (Sequential.start branch middle) (0 :: after) =
+          some (Dispatch.embed tag reached) := by
+        change branch.runBranch (Dispatch.entry Phase middle) (0 :: after) = _
+        rw [Dispatch.runBranch_entry, hsel, ite_eq_left rfl, hafter, Option.map_some]
+      exact Sequential.runBranch_append prepare branch hrunBefore rfl hlast
+
+private abbrev LayerCommandValue := NextLayerState ℕ ⊕ Option LayerScanTally
+
+private def layerCommandOfValue : LayerCommandValue → LayerControllerCommand :=
+  Sum.elim LayerControllerCommand.advance LayerControllerCommand.done
+
+private def layerCommandValueWord : LayerCommandValue → List Bool :=
+  Sum.elim (fun state => encOption encNextLayerState (some state)) (encOption encNativeLayerTally)
+
+/-- The advance branch keeps the success tag on the next state. The completion branch
+copies the optional tally as is, so a tied minimum remains a completed outcome. -/
+private def layerCommandValueT (advance : Bool) : Transducer Bool (Fin 3 ⊕ Bool) where
+  q₀ := .inl 0
+  step
+    | .inl i, bit =>
+      match readLayerCommandTag i bit with
+      | .inl next => (.inl next, [])
+      | .inr route =>
+        match route, advance with
+        | .advance, true => (.inr true, [true])
+        | .done, false => (.inr true, [])
+        | _, _ => (.inr false, [])
+    | .inr copy, bit => (.inr copy, if copy then [bit] else [])
+  final _ := []
+  length_step_le q b := by
+    cases q with
+    | inl i => fin_cases i <;> cases b <;> cases advance <;> decide
+    | inr copy => cases copy <;> cases b <;> decide +revert
+  length_final_le _ := by decide
+
+private theorem layerCommandValueT_copy (advance : Bool) (word : List Bool) :
+    (layerCommandValueT advance).run (.inr true) word = word := by
+  induction word with
+  | nil => rfl
+  | cons bit rest ih =>
+    change bit :: (layerCommandValueT advance).run (.inr true) rest = bit :: rest
+    rw [ih]
+
+private theorem layerCommandValueT_run (value : LayerCommandValue) :
+    (layerCommandValueT value.isLeft).run (layerCommandValueT value.isLeft).q₀
+      (encOption encLayerControllerCommand (some (layerCommandOfValue value))) =
+        layerCommandValueWord value := by
+  cases value with
+  | inl state =>
+    have hword : encOption encLayerControllerCommand (some (layerCommandOfValue (.inl state))) =
+        true :: false :: encNextLayerState state := rfl
+    rw [hword]
+    change true :: (layerCommandValueT true).run (.inr true) (encNextLayerState state) =
+      true :: encNextLayerState state
+    rw [layerCommandValueT_copy]
+  | inr tally =>
+    have hword : encOption encLayerControllerCommand (some (layerCommandOfValue (.inr tally))) =
+        true :: true :: true :: encOption encNativeLayerTally tally := rfl
+    rw [hword]
+    change (layerCommandValueT false).run (.inr true) (encOption encNativeLayerTally tally) =
+      encOption encNativeLayerTally tally
+    exact layerCommandValueT_copy false _
+
+private noncomputable def projectLayerCommandValue {m : ℕ}
+    (advance : Bool) (e : Fin 3 ↪ Fin m) :=
+  (layerCommandValueT advance).projectWorkWord true e
+
+/-- Copy the next state or the completed tally to the destination tape. The input,
+source, scratch and other tapes are preserved. -/
+private theorem transformsWordsAt_projectLayerCommandValue {m : ℕ} (e : Fin 3 ↪ Fin m)
+    (value : LayerCommandValue) (input : List Bool) (pos : ℕ) (ws : Fin m → List Bool)
+    (hsource : ws (e 1) = encOption encLayerControllerCommand (some (layerCommandOfValue value)))
+    (hdest : ws (e 0) = []) (hscratch : ws (e 2) = []) :
+    let word := encOption encLayerControllerCommand (some (layerCommandOfValue value))
+    let answer := layerCommandValueWord value
+    TransformsWordsAt (projectLayerCommandValue value.isLeft e) input pos pos ws
+      (Function.update ws (e 0) answer) []
+      (4 * word.length + answer.length + 14)
+      (2 * word.length + 2 * answer.length + 18 + (m - 3)) := by
+  simpa only [projectLayerCommandValue, hsource, layerCommandValueT_run] using
+    (layerCommandValueT value.isLeft).transformsWordsAt_projectWorkWord true e input pos ws
+      hdest hscratch
 
 end LayerControllerCommand
 

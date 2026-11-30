@@ -386,6 +386,18 @@ example (seed : List Bool) :
     r.runPreparedFrom exCircuit (by decide) call 3 (some state) =
       [some ⟨3, 17, none⟩, some ⟨2, 10, none⟩, some ⟨3, 17, none⟩] := rfl
 
+-- A completed tie has no tally payload, but both routing flags still select completion.
+open Turing Turing.MultiTapeTM in
+example :
+    let rejected := encOption encLayerControllerCommand none
+    let tied := encOption encLayerControllerCommand (some (.done none))
+    let read (high : Bool) (word : List Bool) :=
+      (layerRouteFlagT high).run (layerRouteFlagT high).q₀ word
+    read true rejected = [false] ∧ read false rejected = [false] ∧
+      read true tied = [true] ∧ read false tied = [true] ∧
+      (layerCommandValueT false).run (layerCommandValueT false).q₀ tied = [] :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
+
 -- Selecting a longer child ID retains the seed and the nonzero count and weight sum.
 open Turing Turing.MultiTapeTM in
 example :
