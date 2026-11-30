@@ -392,6 +392,25 @@ theorem exists_runningPath_of_runBranch (M : CountingAuxPDA k Symbol StackSym St
     have hstep : M.toAuxPDA.Step c p.head := hp ▸ (M.step_toAuxPDA_iff hnot).mpr ⟨i, hs⟩
     exact ⟨p.cons c ⟨hnot, hstep⟩, rfl, by simpa using hlast, by simp [hlen]⟩
 
+/-- Occurrence replay leaves a work-tape cell unchanged if no reachable head visits it. -/
+theorem runBranch_workTapes_eq_of_unvisited (M : CountingAuxPDA k Symbol StackSym State)
+    {cfg out : AuxPDA.Cfg k Symbol StackSym State input} {trace : List ℕ}
+    (hrun : M.runBranch cfg trace = some out) (tape : Fin k) (cell : ℤ)
+    (hpos : ∀ initialTrace reached, M.runBranch cfg initialTrace = some reached →
+      cell ≠ reached.tapes.workTapePos tape) :
+    out.tapes.workTapes tape cell = cfg.tapes.workTapes tape cell := by
+  obtain ⟨run, hh, hl, _⟩ := M.exists_runningPath_of_runBranch hrun
+  let p : M.toAuxPDA.RunPath input := ⟨run.length, run.toFun, fun j => (run.step j).2⟩
+  have hhead : p.head = cfg := hh
+  have hlast : p.last = out := hl
+  by_contra hne
+  have hmem : cell ∈ p.visitedByTapeHead tape :=
+    p.mem_visitedByTapeHead_of_workTapes_ne (by rwa [hhead, hlast])
+  obtain ⟨reached, ⟨j, hj⟩, he⟩ := p.mem_visitedByTapeHead.mp hmem
+  obtain ⟨initialTrace, hr⟩ := M.exists_runBranch_of_runPath (p.take j)
+  rw [RelSeries.head_take, RelSeries.last_take, hhead, hj] at hr
+  exact hpos initialTrace reached hr he.symm
+
 /-- A bound on the visited work cells of paths from an entry also bounds the head
 displacement of each occurrence replay from that entry. -/
 theorem abs_workTapePos_sub_le_of_space_le
