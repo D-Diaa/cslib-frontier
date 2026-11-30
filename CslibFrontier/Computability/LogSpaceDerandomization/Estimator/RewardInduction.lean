@@ -422,4 +422,256 @@ theorem vertexNormPow_tableVec_le {F : RowFrame P 3} {D : ZMod P} {l : ℕ}
     (inv_nonneg.2 hNu)
   exact pow_le_pow_left₀ (abs_nonneg _) (hpoint σ x) 4
 
+/-! ### The step -/
+
+section Step
+
+variable (p Cb) in
+/-- The error of the weights of a reward. -/
+@[expose] noncomputable def weightErr (Lκ : ℝ) (v : VecTask P) (i : Fin (HP.m + 1)) (m : ℕ) : ℝ :=
+  4 * (Lκ * ∑ i' ∈ range HP.k, (2 : ℝ) ^ ((v.u : ℝ) - (v.stage - 1 : ℕ)) *
+    (Cb * allowance p.A m ((sourceDetector (v.corrFrame i) (v.stage - 1) i').rank HP.k)
+      (v.stage - 1) (v.stage - 1)))
+
+variable (p Cb) in
+/-- The error of a line of a reward. -/
+@[expose] noncomputable def rewardErr (Lκ : ℝ) (v : VecTask P) (q : Bool × Fin (HP.m + 1))
+    (m : ℕ) : ℝ :=
+  if q.1 then HP.K * tableCap HP * weightErr p Cb Lκ v q.2 m +
+    (2 * HP.K * (subConst HP * (Cb * allowance p.A m (v.corr q.2 : RowTask P HP).rank
+        (v.stage - 1) v.u)) +
+      tableCap HP * HP.K * colCap HP * ((2 : ℝ) ^ ((v.u : ℝ) - (v.stage - 1 : ℕ)) *
+        (Cb * allowance p.A m (v.next.rank HP.k) (v.stage - 1) (v.stage - 1))))
+  else weightErr p Cb Lκ v q.2 m +
+    Cb * allowance p.A m ((v.same q.2).rank HP.k) (v.stage - 1) v.u
+
+variable {v : VecTask P} {l : ℕ}
+
+/-- The children of a reward are ready. -/
+theorem ready_reward (h : v.Ready p B Hz M) (hl : v.stage = l + 1) {m : ℕ} (hm : m ≤ M)
+    (i : Fin (HP.m + 1)) : (v.corr i : RowTask P HP).Ready p B Hz m ∧
+      (v.same i).Ready p B Hz m ∧ v.next.Ready p B Hz m := by
+  have hu := h.u_le
+  have hs := h.stage_le_u
+  have hf : B.Fits Hz (v.stage - 1) := h.fits.mono (Nat.sub_le _ _)
+  refine ⟨⟨⟨h.base_ne, h.roof_le, ?_, ?_, hf, ?_, k_sub_valid, ?_, fun _ => rfl⟩, ?_, ?_,
+    fun hb => by simp [RowKind.isBin, VecTask.corr] at hb, fun _ => rfl⟩,
+    ⟨h.base_ne, h.roof_le, hf, ?_, ?_, fun j hj => by simp [VecTask.same] at hj⟩,
+    ⟨h.base_ne, h.roof_le, hf, le_rfl, ?_, fun j hj => by simp [VecTask.next] at hj⟩⟩
+  · change v.stage - 1 ≤ _; omega
+  · change v.u ≤ _; omega
+  · change v.stage - 1 ≤ _; omega
+  · change v.stage - 1 ≤ v.u; omega
+  · change v.u + m ≤ _; omega
+  · change v.stage - 1 + m ≤ _; omega
+  · change v.stage - 1 ≤ v.u; omega
+  · change v.u + m ≤ _; omega
+  · change v.stage - 1 + m ≤ _; omega
+
+/-- The ranks of the children of a reward. -/
+theorem rank_reward (hk : v.kind = .reward) (hl : v.stage = l + 1) (i : Fin (HP.m + 1)) :
+    (v.corr i : RowTask P HP).rank + 1 ≤ v.rank HP.k ∧ (v.same i).rank HP.k + 1 ≤ v.rank HP.k ∧
+      v.next.rank HP.k + 1 ≤ v.rank HP.k ∧ ∀ i' < HP.k,
+        (sourceDetector (v.corrFrame i) (v.stage - 1) i').rank HP.k + 1 ≤ v.rank HP.k := by
+  have hkp := HP.k_pos
+  have hl' : v.stage - 1 = l := by omega
+  have h : stageLag HP.k * (l + 1) = stageLag HP.k * l + stageLag HP.k := Nat.mul_succ _ _
+  refine ⟨?_, ?_, ?_, fun i' hi' => ?_⟩ <;>
+    simp only [RowTask.rank, VecTask.rank, VecTask.corr, VecTask.same, VecTask.next,
+      sourceDetector, RowKind.depth, hk, hl, Nat.add_sub_cancel, h, Bool.false_eq_true,
+      ↓reduceIte] <;> unfold stageLag <;> omega
+
+open Classical in
+/-- **The error of a line of a reward.** -/
+theorem rewardLine_error {Lκ : ℝ} (hLκ : 0 ≤ Lκ) (hκ : ∀ (i : Fin (HP.m + 1)) (a b : ℝ),
+      |copyWeightFn i a ^ (4⁻¹ : ℝ) - copyWeightFn i b ^ (4⁻¹ : ℝ)| ≤ Lκ * |a - b|)
+    (hCb : 0 ≤ Cb) (hready : v.Ready p B Hz M) (hk : v.kind = .reward) (hl : v.stage = l + 1)
+    (hW : ∀ z, rewardVec B e₀ l z ∈ Set.Icc 0 1) {m : ℕ} (hm : m ≤ M)
+    (hE : Trusted p B e₀ Hz Cb m (E m)) (hshape : (E m).Shaped) (q : Bool × Fin (HP.m + 1)) :
+    0 ≤ rewardErr p Cb Lκ v q m ∧
+    vertexNormPow 4 P (rate v.u) (v.frame.X (copyBase P HP)) (fun σ x =>
+      rewardLine B e₀ v q σ x - v.line (E m).row (E m).vec (v.weights (E m).vec) q σ x) ≤
+        rewardErr p Cb Lκ v q m ^ 4 := by
+  have hP : (0 : ℝ) < P := by exact_mod_cast (Fact.out : P.Prime).pos
+  have hu := rate_pos v.u
+  have hNu : (0 : ℝ) ≤ P * rate v.u := by positivity
+  have hcap : (0 : ℝ) ≤ tableCap HP := zero_le_one.trans one_le_tableCap
+  have hs0 := subConst_nonneg (HP := HP)
+  obtain ⟨b, i⟩ := q
+  have hl' : v.stage - 1 = l := by omega
+  obtain ⟨hcorr, hsame, hnext⟩ := ready_reward hready hl hm i
+  have hal (r a u : ℕ) := allowance_pos p.A m r a u
+  have hlu : v.stage - 1 ≤ v.u := (Nat.sub_le _ _).trans hready.stage_le_u
+  let X' : Environment P 3 → ZMod P → Prop :=
+    retainedMask v.role (side P v.u) (copyBase P HP) ((i.val : ZMod P) :: v.ss)
+  let Û := v.weights (HP := HP) (E m).vec i
+  -- the weights
+  have hdet (i' : ℕ) (hi' : i' < HP.k) : vertexNormPow 4 P (rate v.u) X'
+      (fun σ x => B.detVec P (v.stage - 1) i' x -
+        (E m).vec (sourceDetector (v.corrFrame i) (v.stage - 1) i') σ x) ≤
+      ((2 : ℝ) ^ ((v.u : ℝ) - (v.stage - 1 : ℕ)) * (Cb * allowance p.A m
+        ((sourceDetector (v.corrFrame i) (v.stage - 1) i').rank HP.k)
+          (v.stage - 1) (v.stage - 1))) ^ 4 := by
+    have hrd := ready_detector (p := p) (B := B) (Hz := Hz) (l := v.stage - 1) (u := v.u) (M := M)
+      (m := m) (role := v.role) (ss := (i.val : ZMod P) :: v.ss) hready.base_ne hready.roof_le
+      (hready.fits.mono (Nat.sub_le _ _)) hlu hready.u_le hm hi'
+    have htv : vertexNormPow 4 P (rate (v.stage - 1))
+        (retainedMask v.role (side P (v.stage - 1)) (copyBase P HP) ((i.val : ZMod P) :: v.ss))
+        (fun σ x => B.detVec P (v.stage - 1) i' x -
+          (E m).vec (sourceDetector (v.corrFrame i) (v.stage - 1) i') σ x) ≤
+        (Cb * allowance p.A m ((sourceDetector (v.corrFrame i) (v.stage - 1) i').rank HP.k)
+          (v.stage - 1) (v.stage - 1)) ^ 4 :=
+      hE.vec (sourceDetector (v.corrFrame i) (v.stage - 1) i') hrd
+    exact vertexNormPow_change hP (X := X') (X' := retainedMask v.role (side P (v.stage - 1))
+      (copyBase P HP) ((i.val : ZMod P) :: v.ss)) (fun σ x hx => retainedMask_mono hlu hx) _ htv
+  have hmax := vertexNormPow_max_le (B := B) (P := P) (X := X') hNu hLκ (hκ i) (l := v.stage - 1)
+    (n := HP.k) (v := fun i' => (E m).vec (sourceDetector (v.corrFrame i) (v.stage - 1) i'))
+    (fun i' _ => mul_nonneg (by positivity) (mul_nonneg hCb (hal _ _ _).le)) hdet
+  have hwe0 : 0 ≤ weightErr p Cb Lκ v i m := by
+    unfold weightErr
+    have : 0 ≤ ∑ i' ∈ range HP.k, (2 : ℝ) ^ ((v.u : ℝ) - (v.stage - 1 : ℕ)) *
+        (Cb * allowance p.A m ((sourceDetector (v.corrFrame i) (v.stage - 1) i').rank HP.k)
+          (v.stage - 1) (v.stage - 1)) :=
+      sum_nonneg fun i' _ => mul_nonneg (by positivity) (mul_nonneg hCb (hal _ _ _).le)
+    positivity
+  let dw (σ : Environment P 3) (x : ZMod P) : ℝ :=
+    copyWeightFn i (B.detMax P (v.stage - 1) HP.k x) - copyWeightFn i (Û σ x)
+  have hdw : vertexNormPow 4 P (rate v.u) X' dw ≤ weightErr p Cb Lκ v i m ^ 4 := by
+    have h4 : vertexNormPow 4 P (rate v.u) X' dw ≤ (4 : ℝ) ^ 4 * vertexNormPow 4 P (rate v.u) X'
+        (fun σ x => copyWeightFn i (B.detMax P (v.stage - 1) HP.k x) ^ (4⁻¹ : ℝ) -
+          copyWeightFn i (Û σ x) ^ (4⁻¹ : ℝ)) := by
+      unfold vertexNormPow
+      rw [mul_left_comm]
+      refine mul_le_mul_of_nonneg_left ?_ (inv_nonneg.2 hNu)
+      rw [mul_expect]
+      refine expect_le_expect fun σ _ => ?_
+      rw [mul_sum]
+      refine sum_le_sum fun x _ => ?_
+      rw [← mul_pow]
+      exact pow_le_pow_left₀ (abs_nonneg _) (abs_weight_sub_le i _ _) 4
+    refine h4.trans ((mul_le_mul_of_nonneg_left hmax (by norm_num)).trans_eq ?_)
+    unfold weightErr
+    rw [← mul_pow]
+  have hsumBool {f g : Environment P 3 → ZMod P → ℝ} {ef eg : ℝ} (hef : 0 ≤ ef) (heg : 0 ≤ eg)
+      (hf : vertexNormPow 4 P (rate v.u) X' f ≤ ef ^ 4)
+      (hg : vertexNormPow 4 P (rate v.u) X' g ≤ eg ^ 4) :
+      vertexNormPow 4 P (rate v.u) X' (fun σ x => |f σ x| + |g σ x|) ≤ (ef + eg) ^ 4 := by
+    have h := vertexNormPow_sum_le_pow_sum (p := 4) (X := X') (N := P) (u := rate v.u) (by decide)
+      hNu (univ : Finset Bool) (fun b σ x => if b then |f σ x| else |g σ x|) (fun _ => 1)
+      (fun b => if b then ef else eg) (fun _ _ => zero_le_one)
+      (fun b _ => by split_ifs <;> assumption) (fun b _ => by
+        cases b
+        · simpa only [vertexNormPow, abs_abs, Bool.false_eq_true, ↓reduceIte] using hg
+        · simpa only [vertexNormPow, abs_abs, ↓reduceIte] using hf)
+    simpa only [Fintype.sum_bool, ↓reduceIte, Bool.false_eq_true, one_mul] using h
+  cases b with
+  | false =>
+    have herr : rewardErr p Cb Lκ v (false, i) m = weightErr p Cb Lκ v i m +
+        Cb * allowance p.A m ((v.same i).rank HP.k) (v.stage - 1) v.u := by
+      simp only [rewardErr, Bool.false_eq_true, ↓reduceIte]
+    have he0 : 0 ≤ Cb * allowance p.A m ((v.same i).rank HP.k) (v.stage - 1) v.u :=
+      mul_nonneg hCb (hal _ _ _).le
+    rw [herr]
+    refine ⟨add_nonneg hwe0 he0, ?_⟩
+    have hWs := hE.vec (v.same i) hsame
+    have htr : (v.same i).truth B e₀ = rewardVec B e₀ l := by
+      simp only [VecTask.truth, VecTask.same, hl']
+    have hsum := hsumBool (f := dw) (g := fun σ x => rewardVec B e₀ l x -
+      (E m).vec (v.same i) σ x) hwe0 he0 hdw (by rw [← htr]; exact hWs)
+    refine le_trans (vertexNormPow_symbol_le (HP := HP) hu.le i v.role v.u v.ss
+      (fun σ x => |dw σ x| + |rewardVec B e₀ l x - (E m).vec (v.same i) σ x|)
+      fun σ x => ?_) hsum
+    simp only [rewardLine, VecTask.line, hk, trueWeights, trueVec, htr, Bool.false_eq_true,
+      ↓reduceIte]
+    split_ifs with hsym
+    · set x' := HierarchyBase.parent HP x
+      obtain ⟨hw0, hw1⟩ := copyWeightFn_mem i (Û σ x')
+      obtain ⟨hW0, hW1⟩ := hW x'
+      rw [abs_of_nonneg (add_nonneg (abs_nonneg (dw σ x')) (abs_nonneg _))]
+      rw [show copyWeightFn i (B.detMax P (v.stage - 1) HP.k x') * rewardVec B e₀ l x' -
+        copyWeightFn i (Û σ x') * (E m).vec (v.same i) σ x' = dw σ x' * rewardVec B e₀ l x' +
+          copyWeightFn i (Û σ x') * (rewardVec B e₀ l x' - (E m).vec (v.same i) σ x') by
+        dsimp only [dw]; ring]
+      refine (abs_add_le _ _).trans (add_le_add ?_ ?_)
+      · rw [abs_mul, abs_of_nonneg hW0]
+        exact mul_le_of_le_one_right (abs_nonneg _) hW1
+      · rw [abs_mul, abs_of_nonneg hw0]
+        exact mul_le_of_le_one_left (abs_nonneg _) hw1
+    · simp
+  | true =>
+    set e₁ := Cb * allowance p.A m (v.corr i : RowTask P HP).rank (v.stage - 1) v.u
+    set e₂ := Cb * allowance p.A m (v.next.rank HP.k) (v.stage - 1) (v.stage - 1)
+    have he₁ : 0 ≤ e₁ := mul_nonneg hCb (hal _ _ _).le
+    have he₂ : 0 ≤ e₂ := mul_nonneg hCb (hal _ _ _).le
+    set eS := 2 * HP.K * (subConst HP * e₁) +
+      tableCap HP * HP.K * colCap HP * ((2 : ℝ) ^ ((v.u : ℝ) - (v.stage - 1 : ℕ)) * e₂)
+    have heS : 0 ≤ eS := by positivity
+    have herr : rewardErr p Cb Lκ v (true, i) m =
+        HP.K * tableCap HP * weightErr p Cb Lκ v i m + eS := by
+      simp only [rewardErr, ↓reduceIte]
+      rfl
+    have hK0 : (0 : ℝ) ≤ HP.K * tableCap HP := mul_nonneg (Nat.cast_nonneg _) hcap
+    rw [herr]
+    refine ⟨add_nonneg (mul_nonneg hK0 hwe0) heS, ?_⟩
+    let τ : RowTask P HP := v.corr i
+    let par : EstimatorParams := ⟨0, 0, 0, 1, 0, 0⟩
+    have hT : Shape τ (τ.truth B) := shape_truth par one_pos B τ
+    have hT' := hshape.row τ
+    have htr : v.next.truth B e₀ = rewardVec B e₀ l := by
+      simp only [VecTask.truth, VecTask.next, hl']
+    let S (σ : Environment P 3) (x : ZMod P) : ℝ := midScale P (v.stage - 1) *
+      ∑ z ∈ ({z | (v.corrFrame i).Y (copyBase P HP) (v.stage - 1) σ z} : Finset (ZMod P)),
+        τ.truth B σ x z * rewardVec B e₀ l z
+    let S' (σ : Environment P 3) (x : ZMod P) : ℝ := midScale P (v.stage - 1) *
+      ∑ z ∈ ({z | (v.corrFrame i).Y (copyBase P HP) (v.stage - 1) σ z} : Finset (ZMod P)),
+        (E m).row τ σ x z * (E m).vec v.next σ z
+    have hSmem (σ x) : S σ x ∈ Set.Icc 0 (HP.K * tableCap HP) := by
+      have h := productTable_mem (l := v.stage - 1) (K := HP.K)
+        (Z := (v.corrFrame i).Y (copyBase P HP) (v.stage - 1)) (F := τ.truth B)
+        (B := fun _ z _ => rewardVec B e₀ l z) (C := tableCap HP) (C' := 1) hT.mem
+        (fun _ z _ => hW z) hT.row σ x x
+      rwa [mul_one] at h
+    have hSerr : vertexNormPow 4 P (rate v.u) X' (fun σ x => S σ x - S' σ x) ≤ eS ^ 4 :=
+      vertexNormPow_tableVec_le (F := v.corrFrame i) (D := copyBase P HP) (l := v.stage - 1)
+        (τ := τ) rfl rfl rfl rfl hT hT' hW he₁ he₂ (hE.row τ hcorr) (by
+          have h := hE.vec v.next hnext
+          rw [htr] at h
+          exact h)
+    have hdw' : vertexNormPow 4 P (rate v.u) X' (fun σ x => HP.K * tableCap HP * dw σ x) ≤
+        (HP.K * tableCap HP * weightErr p Cb Lκ v i m) ^ 4 := by
+      rw [mul_pow]
+      refine le_trans ?_ (mul_le_mul_of_nonneg_left hdw (pow_nonneg hK0 4))
+      unfold vertexNormPow
+      rw [mul_left_comm]
+      refine mul_le_mul_of_nonneg_left ?_ (inv_nonneg.2 hNu)
+      rw [mul_expect]
+      refine expect_le_expect fun σ _ => ?_
+      rw [mul_sum]
+      refine sum_le_sum fun x _ => le_of_eq ?_
+      rw [abs_mul, mul_pow, abs_of_nonneg hK0]
+    have hsum := hsumBool (mul_nonneg hK0 hwe0) heS hdw' hSerr
+    refine le_trans (vertexNormPow_symbol_le (HP := HP) hu.le i v.role v.u v.ss
+      (fun σ x => |HP.K * tableCap HP * dw σ x| + |S σ x - S' σ x|) fun σ x => ?_) hsum
+    simp only [rewardLine, VecTask.line, hk, trueWeights, trueVec, htr, ↓reduceIte]
+    split_ifs with hsym
+    · set x' := HierarchyBase.parent HP x
+      obtain ⟨hw0, hw1⟩ := copyWeightFn_mem i (Û σ x')
+      obtain ⟨hS0, hS1⟩ := hSmem σ x'
+      rw [abs_of_nonneg (add_nonneg (abs_nonneg (HP.K * tableCap HP * dw σ x'))
+        (abs_nonneg (S σ x' - S' σ x')))]
+      change |copyWeightFn i (B.detMax P (v.stage - 1) HP.k x') * S σ x' -
+        copyWeightFn i (Û σ x') * S' σ x'| ≤ _
+      rw [show copyWeightFn i (B.detMax P (v.stage - 1) HP.k x') * S σ x' -
+        copyWeightFn i (Û σ x') * S' σ x' = dw σ x' * S σ x' +
+          copyWeightFn i (Û σ x') * (S σ x' - S' σ x') by dsimp only [dw]; ring]
+      refine (abs_add_le _ _).trans (add_le_add ?_ ?_)
+      · rw [abs_mul (dw σ x') (S σ x'), abs_of_nonneg hS0, abs_mul _ (dw σ x'),
+          abs_of_nonneg hK0, mul_comm]
+        exact mul_le_mul_of_nonneg_right hS1 (abs_nonneg _)
+      · rw [abs_mul, abs_of_nonneg hw0]
+        exact mul_le_of_le_one_left (abs_nonneg _) hw1
+    · simp
+
+end Step
+
 end Matrix.HierarchyParams.H4RankEnvironment
