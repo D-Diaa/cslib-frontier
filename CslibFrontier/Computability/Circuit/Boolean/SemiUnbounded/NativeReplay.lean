@@ -10090,7 +10090,6 @@ private theorem exists_compiledReplayRoot {A : Type} {encA : A ↪ List Bool}
     rw [Nat.add_mul, Nat.mul_assoc, Nat.one_mul]
     have hL : 1 ≤ L := Nat.succ_pos _
     omega
-
   obtain ⟨before, hwholeClock, hwholeSpace, hwholeReady, htrace⟩ := startReplayStack_seq_correct
     layout (width (n a)) loop cfg root weight hcfg hstate hframe
     (compiledReplayLayout_ready_head_bound hcfg) (loopClock (n a)) (loopSpace * L)
