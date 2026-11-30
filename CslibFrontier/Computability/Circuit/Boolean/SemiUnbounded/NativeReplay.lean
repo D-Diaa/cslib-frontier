@@ -10683,6 +10683,13 @@ private theorem indexedLayerSlots_at_cursor (D : LayeredSemiUnboundedCircuit (Fi
       simp [LayerScanRegisters.prepare, layerSlotOfGate, h, hl]
 
 open MultiTapeTM in
+private abbrev nativeLayerPreparedCfg {m : ℕ} {S : Type} (e : Fin 4 ↪ Fin m)
+    (prefixTape : Fin m) (answer : Option (List Bool)) (cfg : AuxPDA.Cfg m Bool Bool S input) :
+    AuxPDA.Cfg m Bool Bool (InstallLayerReplyState ⊕ ClearWorkTapesState [e 2, prefixTape]) input :=
+  ⟨embed e (wordsCfgAt input 0 none (preparedLayerReplyWords answer) [])
+    cfg.tapes.workTapes cfg.tapes.workTapePos, cfg.stack⟩
+
+open MultiTapeTM in
 /-- From the physical scan invariant, the cursor query prepares exactly the indexed
 gate for this iteration. The common query prefix preserves the normalized workspace. -/
 private theorem NativeLayerScanReady.cursor_runBranch
@@ -10704,14 +10711,13 @@ private theorem NativeLayerScanReady.cursor_runBranch
     let query := layerQueryLayout (core + 2) capacity k hk
     let e := layerGateInstallLayout (capacity := capacity) layout.gate.frame
     let prefixTape := query (Fin.last (k + 1))
-    let prepared := ⟨embed e (wordsCfgAt input 0
-      (none : Option (InstallLayerReplyState ⊕ ClearWorkTapesState [e 2, prefixTape]))
-      (preparedLayerReplyWords answer) []) cfg.tapes.workTapes cfg.tapes.workTapePos, cfg.stack⟩
+    let prepared := nativeLayerPreparedCfg e prefixTape answer cfg
     let machine := queryAndChooseLayerGate tm query framing e phase
     let start := Sequential.start machine cfg
     let cost := 12 * N.size + 53 + replayReplyClearClock (encOption encBits answer) (frame word)
     let queryRadius (r : ℕ) := max (r + (6 * word.length + 15))
       (max 1 r + (space + (m - (k + 1 + 1))))
+    prepared.tapes.workTapePos = cfg.tapes.workTapePos ∧
     (NativeLayerScanData (N := N) layout prepared r seed (if answer.isSome then [true] else []) ∧
       ∀ root, answer = some root →
         ∃ total, ReplayVisitReady layout
@@ -10749,7 +10755,6 @@ private theorem NativeLayerScanReady.cursor_runBranch
       rw [hs] at hr
       have he : (finWord g.val).reverse = root := Option.some.inj hr
       rw [← he, List.length_reverse, length_finWord]
-  refine ⟨ready.prepare answer hwidth none, ?_⟩
   obtain ⟨oldRoot, hrootLen, hroot⟩ := ready.frame_word
   obtain ⟨_, hreplay⟩ := ready.replay
   let flag := encBool (decide (r.cursor < r.limit))
@@ -10817,64 +10822,80 @@ private theorem NativeLayerScanReady.cursor_runBranch
     · exact ready.flag_pos
     · exact (hi rfl).elim
     · exact hscratch.2
-  let raw := embed framing
-    ((wordsCfgAt input 0 (some ()) ![[], word, []] []).shift ![1, 0, 0])
-    cfg.tapes.workTapes cfg.tapes.workTapePos
-  have hraw : raw = cfg.tapes.withState (some ()) := by
-    dsimp only [raw]
-    rw [embed_eq_of_forall_embed framing _ (fun i => (ready.framing i).1)
-      (fun i => by simpa [Cfg.shift, wordsCfgAt] using (ready.framing i).2)]
-    exact Cfg.ext rfl hreplay.input_pos.symm rfl rfl hreplay.output_nil.symm
-  have hwords := preparedLayerReplyWords_eq ws answer rfl rfl
-  obtain ⟨before, hc, hr, hs⟩ := queryAndChooseLayerGate_correct tm query framing e hshared
-    (layerQueryLayout_separate _ _ _ hk (Fin.last (core + 2))) hsrc hdisjoint phase
-    r answer clock space phaseClock hquery ws rfl rfl cfg.tapes.workTapes cfg.tapes.workTapePos
-    cfg.stack (fun i => (ready.query_bank hk i).1) (fun i => (ready.query_bank hk i).2) ht hp
-  have heq : (⟨embed e (wordsCfgAt input 0 none
-      (Function.update (installedLayerReplyWords ws) 2 []) []) raw.workTapes raw.workTapePos,
-      cfg.stack⟩ : AuxPDA.Cfg m Bool Bool
-        (InstallLayerReplyState ⊕ ClearWorkTapesState [e 2, prefixTape]) input) = prepared := by
-    rw [hwords, hraw]
-    rfl
-  have hstart : Sequential.start machine
-      (⟨raw, cfg.stack⟩ : AuxPDA.Cfg m Bool Bool Unit input) = start := by rw [hraw]; rfl
-  have hanswerLen : (encOption encBits answer).length ≤ N.size + 1 := by
-    cases ha : answer with
-    | none => simp
-    | some root => simp [encOption_some, encBits_apply, hwidth root ha]
-  have hi := installLayerReplyClock_le ws N.size hrootLen
-    (by simp [ws, flag, encBool_apply]) hanswerLen
-  have hcost : installLayerReplyClock ws + replayReplyClearClock (ws 2) (frame word) ≤ cost :=
-    Nat.add_le_add_right hi _
-  refine ⟨before, ?_, ?_, ?_⟩
-  · intro hskip htake
-    have hh := hc (heq ▸ hskip) (heq ▸ htake)
-    change machine.HaltsWithin _ (Sequential.start machine
-      (⟨raw, cfg.stack⟩ : AuxPDA.Cfg m Bool Bool Unit input)) at hh
-    rw [hstart] at hh
-    exact hh.mono (Nat.add_le_add_left (Nat.add_le_add_right hcost _) _)
-  · intro trace final hh
-    have he := hr trace final hh
-    rw [heq, hstart] at he
-    exact he
-  · intro radius q hrad hphase trace out hrun i
-    have hrad' : ∀ j, |raw.workTapePos j| ≤ (radius : ℤ) := by rw [hraw]; exact hrad
-    have hh := hs hrad' (heq ▸ hphase) trace out (hstart.symm ▸ hrun) i
-    exact hh.trans (Int.ofNat_le.mpr (max_le_max_right _ (Nat.add_le_add_left hcost _)))
+  refine ⟨?_, ready.prepare answer hwidth none, ?_⟩
+  · funext i
+    change (embed e (wordsCfgAt input 0
+      (none : Option (InstallLayerReplyState ⊕ ClearWorkTapesState [e 2, prefixTape]))
+      (preparedLayerReplyWords answer) []) cfg.tapes.workTapes cfg.tapes.workTapePos).workTapePos
+      i = _
+    by_cases hi : i ∈ Set.range e
+    · obtain ⟨j, rfl⟩ := hi
+      rw [embed_workTapePos_embed]
+      change 0 = cfg.tapes.workTapePos (e j)
+      by_cases hj : j = 2
+      · rw [hj, hsrc]
+        exact (ready.query_bank hk (Fin.last k)).2.symm
+      · exact (hp j hj).symm
+    · exact embed_workTapePos_of_notMem_range _ _ _ _ hi
+  · let raw := embed framing
+      ((wordsCfgAt input 0 (some ()) ![[], word, []] []).shift ![1, 0, 0])
+      cfg.tapes.workTapes cfg.tapes.workTapePos
+    have hraw : raw = cfg.tapes.withState (some ()) := by
+      dsimp only [raw]
+      rw [embed_eq_of_forall_embed framing _ (fun i => (ready.framing i).1)
+        (fun i => by simpa [Cfg.shift, wordsCfgAt] using (ready.framing i).2)]
+      exact Cfg.ext rfl hreplay.input_pos.symm rfl rfl hreplay.output_nil.symm
+    have hwords := preparedLayerReplyWords_eq ws answer rfl rfl
+    obtain ⟨before, hc, hr, hs⟩ := queryAndChooseLayerGate_correct tm query framing e hshared
+      (layerQueryLayout_separate _ _ _ hk (Fin.last (core + 2))) hsrc hdisjoint phase
+      r answer clock space phaseClock hquery ws rfl rfl cfg.tapes.workTapes cfg.tapes.workTapePos
+      cfg.stack (fun i => (ready.query_bank hk i).1) (fun i => (ready.query_bank hk i).2) ht hp
+    have heq : (⟨embed e (wordsCfgAt input 0 none
+        (Function.update (installedLayerReplyWords ws) 2 []) []) raw.workTapes raw.workTapePos,
+        cfg.stack⟩ : AuxPDA.Cfg m Bool Bool
+          (InstallLayerReplyState ⊕ ClearWorkTapesState [e 2, prefixTape]) input) = prepared := by
+      rw [hwords, hraw]
+      rfl
+    have hstart : Sequential.start machine
+        (⟨raw, cfg.stack⟩ : AuxPDA.Cfg m Bool Bool Unit input) = start := by rw [hraw]; rfl
+    have hanswerLen : (encOption encBits answer).length ≤ N.size + 1 := by
+      cases ha : answer with
+      | none => simp
+      | some root => simp [encOption_some, encBits_apply, hwidth root ha]
+    have hi := installLayerReplyClock_le ws N.size hrootLen
+      (by simp [ws, flag, encBool_apply]) hanswerLen
+    have hcost : installLayerReplyClock ws + replayReplyClearClock (ws 2) (frame word) ≤ cost :=
+      Nat.add_le_add_right hi _
+    refine ⟨before, ?_, ?_, ?_⟩
+    · intro hskip htake
+      have hh := hc (heq ▸ hskip) (heq ▸ htake)
+      change machine.HaltsWithin _ (Sequential.start machine
+        (⟨raw, cfg.stack⟩ : AuxPDA.Cfg m Bool Bool Unit input)) at hh
+      rw [hstart] at hh
+      exact hh.mono (Nat.add_le_add_left (Nat.add_le_add_right hcost _) _)
+    · intro trace final hh
+      have he := hr trace final hh
+      rw [heq, hstart] at he
+      exact he
+    · intro radius q hrad hphase trace out hrun i
+      have hrad' : ∀ j, |raw.workTapePos j| ≤ (radius : ℤ) := by rw [hraw]; exact hrad
+      have hh := hs hrad' (heq ▸ hphase) trace out (hstart.symm ▸ hrun) i
+      exact hh.trans (Int.ofNat_le.mpr (max_le_max_right _ (Nat.add_le_add_left hcost _)))
 
 open MultiTapeTM in
-/-- An absent cursor reply permits exactly the skip trace and advances the register once. -/
-private theorem NativeLayerScanReady.offLayer_runBranch
+/-- The cursor dispatch has one skip trace and enables a visit only for a present root.
+The same prepared configuration serves the trace, clock and work-head proofs. -/
+private theorem NativeLayerScanReady.gate_runBranch
     {core capacity kc ks : ℕ} {S Qc Qs Visit : Type}
     {layout : ReplayVisitLayout core}
     {cfg : AuxPDA.Cfg (core + 2 + 4 + capacity) Bool Bool S input}
     {r : LayerScanRegisters} {seed : List Bool}
     (ready : NativeLayerScanReady (N := N) layout cfg r seed)
-    (D : LayeredSemiUnboundedCircuit (Fin N)) (hcursor : r.cursor < N) (hnone : r.prepare D = none)
+    (D : LayeredSemiUnboundedCircuit (Fin N)) (hcursor : r.cursor < N)
     (cursorTM : MultiTapeTM (kc + 1) Bool Qc) (skipTM : MultiTapeTM (ks + 1) Bool Qs)
     (hc : kc ≤ capacity) (hs : ks ≤ capacity)
     (visit : CountingAuxPDA (core + 2 + 4 + capacity) Bool Bool Visit)
-    (cursorClock cursorSpace skipClock skipSpace : ℕ)
+    (cursorClock cursorSpace skipClock skipSpace visitClock : ℕ)
     (hquery : ReplayBufferedQuery cursorTM input (encLayerScanRegisters r)
       (encOption encBits (r.prepare D)) cursorClock cursorSpace)
     (hskip : ReplayBufferedQuery skipTM input (encLayerScanRegisters r)
@@ -10887,11 +10908,7 @@ private theorem NativeLayerScanReady.offLayer_runBranch
     let query := layerQueryLayout (core + 2) capacity kc hc
     let e := layerGateInstallLayout (capacity := capacity) layout.gate.frame
     let prefixTape := query (Fin.last (kc + 1))
-    let prepared : AuxPDA.Cfg m Bool Bool
-        (InstallLayerReplyState ⊕ ClearWorkTapesState [e 2, prefixTape]) input :=
-      ⟨embed e (wordsCfgAt input 0
-      (none : Option (InstallLayerReplyState ⊕ ClearWorkTapesState [e 2, prefixTape]))
-      (preparedLayerReplyWords answer) []) cfg.tapes.workTapes cfg.tapes.workTapePos, cfg.stack⟩
+    let prepared := nativeLayerPreparedCfg e prefixTape answer cfg
     let skip := skipNativeLayerSlot (base := core + 2) skipTM hs
     let phase := @layerScanPhase m (layerMachineState skip) Visit skip visit
     let machine := queryAndChooseLayerGate
@@ -10902,63 +10919,101 @@ private theorem NativeLayerScanReady.offLayer_runBranch
       workTapes := Function.update prepared.tapes.workTapes (framing 1) (tapeOfList after) }
     let done : AuxPDA.Cfg m Bool Bool (layerMachineState skip) input :=
       ⟨data.withState none, prepared.stack⟩
-    let final := Dispatch.embed
-      (State := fun take => if take then Visit else layerMachineState skip) false done
+    let outcome (take : Bool) (out : AuxPDA.Cfg m Bool Bool
+        (if take then Visit else layerMachineState skip) input) :=
+      (Sequential.right (Sequential.right (Dispatch.embed
+        (State := fun take => if take then Visit else layerMachineState skip) take out)) :
+        AuxPDA.Cfg m Bool Bool (layerMachineState machine) input)
     let cost := 12 * N.size + 53 + replayReplyClearClock (encOption encBits answer) (frame word)
-    let advanceClock := 6 * word.length + 15 + skipClock +
-      (((2 + 3 * (word.length + 1) + 1) + (3 * after.length + 10)) +
-        replayReplyClearClock after (frame word))
-    let result := Sequential.right (Sequential.right final)
-    machine.HaltsWithin ((6 * word.length + 15 + cursorClock) + (cost + (advanceClock + 1))) start ∧
-      (∃ trace, machine.runBranch start trace = some result ∧
-        ∀ indices out, machine.runBranch start indices = some out → out.Halted →
-          indices = trace ∧ out = result) ∧
-      NativeLayerScanData (N := N) layout result r.skip seed [] := by
+    let pack := 6 * word.length + 15
+    let store := (2 + 3 * (word.length + 1) + 1) + (3 * after.length + 10)
+    let clear := replayReplyClearClock after (frame word)
+    let advanceClock := pack + skipClock + (store + clear)
+    let queryRadius (radius : ℕ) := max (radius + pack)
+      (max 1 radius + (cursorSpace + (m - (kc + 1 + 1))))
+    let skipRadius (radius : ℕ) := max (radius + pack)
+      (max 1 radius + (skipSpace + (m - (ks + 1 + 1)))) + (store + clear)
+    let result := outcome false done
+    prepared.tapes.workTapePos = cfg.tapes.workTapePos ∧
+      NativeLayerScanData (N := N) layout prepared r seed (if answer.isSome then [true] else []) ∧
+      (∀ root, answer = some root →
+        ∃ total, ReplayVisitReady layout
+          (⟨viewCfg (layerReplayTapes core capacity) prepared.tapes, prepared.stack⟩ :
+            AuxPDA.Cfg core Bool Bool _ input) ([] : List (Fin N)) ⟨seed, total⟩ ∧
+          prepared.tapes.workTapes (layerReplayTapes core capacity layout.gate.frame) =
+            tapeOfList root) ∧
+      (NativeLayerScanData (N := N) layout result r.skip seed
+        (if answer.isSome then [true] else [])) ∧
+      ((answer.isSome = true → visit.HaltsWithin visitClock (Dispatch.start phase true prepared)) →
+        machine.HaltsWithin ((pack + cursorClock) + (cost + (max advanceClock visitClock + 1)))
+          start) ∧
+      (∃ before tail, ∀ trace out, out.Halted →
+        (machine.runBranch start trace = some out ↔
+          (trace = before ++ (0 :: tail) ∧ out = result) ∨
+          ∃ rest visited, answer.isSome = true ∧ trace = before ++ (1 :: rest) ∧
+            visit.runBranch (Dispatch.start phase true prepared) rest = some visited ∧
+            visited.Halted ∧ out = outcome true visited)) ∧
+      ∀ radius visitRadius : ℕ, (∀ i, |cfg.tapes.workTapePos i| ≤ (radius : ℤ)) →
+        (answer.isSome = true → ∀ trace out, visit.runBranch (Dispatch.start phase true prepared)
+          trace = some out → ∀ i, |out.tapes.workTapePos i| ≤ (visitRadius : ℤ)) →
+        ∀ trace out, machine.runBranch start trace = some out →
+          ∀ i, |out.tapes.workTapePos i| ≤
+            (max (queryRadius radius + cost) (max (skipRadius radius) visitRadius) : ℕ) := by
   intro m word answer after framing query e prefixTape prepared skip phase machine start data done
-    final cost advanceClock result
-  obtain ⟨⟨hdata, _⟩, before, hclock, htrace, _⟩ :=
+    outcome cost pack store clear advanceClock queryRadius skipRadius result
+  obtain ⟨hheads, ⟨hdata, hroot⟩, before, hclock, htrace, hspace⟩ :=
     ready.cursor_runBranch (Phase := fun take => if take then Visit else layerMachineState skip)
-      D hcursor cursorTM hc phase cursorClock cursorSpace advanceClock hquery
-  obtain ⟨hc', ⟨tail, htail, _⟩, hafter, _⟩ :=
+      D hcursor cursorTM hc phase cursorClock cursorSpace (max advanceClock visitClock) hquery
+  obtain ⟨hc', ⟨tail, htail, _⟩, hafter, hskipSpace⟩ :=
     hdata.skip_runBranch skipTM hs skipClock skipSpace hskip
-  have hanswer : answer.isSome ≠ true := by simp [answer, hnone]
-  have hh : final.Halted := rfl
-  have hrun : machine.runBranch start (before ++ (0 :: tail)) =
-      some (Sequential.right (Sequential.right final)) :=
-    (htrace _ final hh).mpr ⟨false, tail, done, by intro h; contradiction, rfl, htail, rfl⟩
-  refine ⟨hclock hc' (fun h => (hanswer h).elim), ⟨_, hrun, ?_⟩, ?_⟩
-  · intro trace out hrun' halt
+  have hdet : ∀ c : AuxPDA.Cfg m Bool Bool (layerMachineState skip) input,
+      (skip.actions c).length ≤ 1 :=
+    updateFramedReplayRegister_actions_length_le_one skipTM
+      (layerQueryLayout (core + 2) capacity ks hs) framing (layerStoreLayout (core + 2) capacity)
+  refine ⟨hheads, hdata, hroot, hafter.withState none, ?_, ⟨before, tail, ?_⟩, ?_⟩
+  · intro hvisit
+    exact hclock (hc'.mono (le_max_left _ _)) (fun h => (hvisit h).mono (le_max_right _ _))
+  · intro trace out hhalt
+    let TagState (take : Bool) := if take then Visit else layerMachineState skip
     let last : AuxPDA.Cfg m Bool Bool (Option (Σ take : Bool,
       if take then Visit else layerMachineState skip)) input :=
         ⟨out.tapes.withState none, out.stack⟩
     have hlast : Sequential.right (Sequential.right last) = out :=
-      AuxPDA.Cfg.ext (Cfg.ext halt.symm rfl rfl rfl rfl) rfl
-    have hrunLast := hlast.symm ▸ hrun'
-    obtain ⟨take, rest, after, hsel, rfl, hafterRun, he⟩ := (htrace trace last rfl).mp hrunLast
+      AuxPDA.Cfg.ext (Cfg.ext hhalt.symm rfl rfl rfl rfl) rfl
+    constructor
+    · intro hrun
+      obtain ⟨take, rest, stopped, heligible, ht, hstop, he⟩ :=
+        (htrace trace last rfl).mp (hlast.symm ▸ hrun)
+      have hh : stopped.Halted := (Dispatch.embed_halted_iff (State := TagState) take stopped).mp
+        (he.symm ▸ (show last.Halted from rfl))
+      cases take with
+      | false =>
+        have hr := runBranch_unique_of_actions_length_le_one skip hdet hstop htail hh rfl
+        subst rest
+        have hs : stopped = done := Option.some.inj (hstop.symm.trans htail)
+        exact Or.inl ⟨ht, hlast.symm.trans (congrArg
+          (fun d => Sequential.right (Sequential.right d)) he.symm |>.trans
+            (congrArg (outcome false) hs))⟩
+      | true =>
+        exact Or.inr ⟨rest, stopped, heligible rfl, ht, hstop, hh,
+          hlast.symm.trans (congrArg (fun d => Sequential.right (Sequential.right d)) he.symm)⟩
+    · rintro (⟨rfl, rfl⟩ | ⟨rest, visited, heligible, rfl, hvisit, hh, rfl⟩)
+      · exact (htrace _ (Dispatch.embed false done) rfl).mpr
+          ⟨false, tail, done, by intro h; contradiction, rfl, htail, rfl⟩
+      · exact (htrace _ (Dispatch.embed true visited)
+          ((Dispatch.embed_halted_iff (State := TagState) true visited).mpr hh)).mpr
+          ⟨true, rest, visited, fun _ => heligible, rfl, hvisit, rfl⟩
+  · intro radius visitRadius hrad hvisit
+    apply hspace hrad
+    intro take heligible trace out hrun i
     cases take with
-    | true => exact (hanswer (hsel rfl)).elim
     | false =>
-      have hhalt : (Dispatch.embed
-          (State := fun take => if take then Visit else layerMachineState skip)
-          false after).Halted :=
-        he.symm ▸ (show last.Halted from rfl)
-      have hstop : after.Halted := (Dispatch.embed_halted_iff
-        (State := fun take => if take then Visit else layerMachineState skip) false after).mp hhalt
-      have hdet : ∀ c : AuxPDA.Cfg m Bool Bool (layerMachineState skip) input,
-          (skip.actions c).length ≤ 1 :=
-        updateFramedReplayRegister_actions_length_le_one skipTM
-          (layerQueryLayout (core + 2) capacity ks hs) framing
-          (layerStoreLayout (core + 2) capacity)
-      have ht := runBranch_unique_of_actions_length_le_one skip hdet hafterRun htail hstop rfl
-      have htrace' : before ++ (0 :: rest) = before ++ (0 :: tail) :=
-        congrArg (fun indices => before ++ (0 :: indices)) ht
-      exact ⟨htrace', Option.some.inj ((htrace' ▸ hrun').symm.trans hrun)⟩
-  · change NativeLayerScanData (N := N) layout done r.skip seed
-      (if answer.isSome then [true] else []) at hafter
-    have hf : (if answer.isSome then [true] else []) = [] := by simp [answer, hnone]
-    have hd : NativeLayerScanData (N := N) layout done r.skip seed [] := by
-      simpa only [hf] using hafter
-    exact hd.withState none
+      have hp i : |prepared.tapes.workTapePos i| ≤ (radius : ℤ) := by
+        rw [hheads]
+        exact hrad i
+      exact (hskipSpace hp trace out hrun i).trans (Int.ofNat_le.mpr (le_max_left _ _))
+    | true =>
+      exact (hvisit (heligible rfl) trace out hrun i).trans (Int.ofNat_le.mpr (le_max_right _ _))
 
 private def LayerSlot.Tree (slot : LayerSlot D level) : Type :=
   match slot with
