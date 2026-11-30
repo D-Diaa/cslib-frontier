@@ -22,10 +22,9 @@ import CslibFrontier.Tactic.Space
 A value is computed by a tree of equality tests: the value of an inner node depends on its cursor
 and on whether the values of its two endpoints are equal. With the test
 `Cslib.Catalytic.nativeVertexProc` at every inner node, a suspended test stores a phase and a bit.
-On values
-of `n` bits and height `h`, the space is that of one cursor plus `O(n + h)`
-(`Cslib.Catalytic.nestedVertexEq_inSpace`), where a recursion that stores the values takes
-`O(n h)`.
+On values of `n` bits and height `h`, the space is that of one cursor and of its moves plus
+`O(n + h + log N)` on inputs of length `N` (`Cslib.Catalytic.nestedVertexEq_inSpace`), where a
+recursion that stores the values takes `O(n h)`.
 
 ## Main results
 
@@ -462,12 +461,12 @@ theorem nestedVertexEq_inSpace {value : α → κ → ℕ} {height : α → κ �
     (hk₀ : ComputableInSpace k₀ encA encK S)
     (hleaf : ComputableInSpace leaf (encPair encK encA) (encOption encNat)
       fun q => (encK q.1).length + S q.2)
-    (henter : ComputableInSpace enter (encPair (encPair encBool encK) encA) encK
-      fun q => (encPair encBool encK q.1).length + S q.2)
-    (hleave : ComputableInSpace leave (encPair (encPair encBool encK) encA) encK
-      fun q => (encPair encBool encK q.1).length + S q.2)
-    (hbranch : ComputableInSpace branch (encPair (encPair encBool encK) encA) encNat
-      fun q => (encPair encBool encK q.1).length + S q.2)
+    (henter : ComputableInSpace enter (encPair (ExcursionRecursion.encEndpoint encK) encA) encK
+      fun q => (ExcursionRecursion.encEndpoint encK q.1).length + S q.2)
+    (hleave : ComputableInSpace leave (encPair (ExcursionRecursion.encEndpoint encK) encA) encK
+      fun q => (ExcursionRecursion.encEndpoint encK q.1).length + S q.2)
+    (hbranch : ComputableInSpace branch (encPair (ExcursionRecursion.encEndpoint encK) encA) encNat
+      fun q => (ExcursionRecursion.encEndpoint encK q.1).length + S q.2)
     (hstart : ∀ a, Valid a (k₀ a))
     (hvalid : ∀ a k b, Valid a k → leaf (k, a) = none → Valid a (enter ((b, k), a)) ∧
       height a (enter ((b, k), a)) < height a k ∧ leave ((b, enter ((b, k), a)), a) = k)
