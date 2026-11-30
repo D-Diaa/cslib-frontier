@@ -13878,6 +13878,63 @@ private theorem LayerSweepRequest.loadingCfg_preserves
   exact dite_eq_right (fun ⟨j, he, _⟩ => ht ⟨j, he⟩)
 
 open MultiTapeTM in
+/-- Before the first write, the caller's six words and the fixed tape layout determine
+the entire configuration. The request parameters enter the machine only as tape data. -/
+private theorem LayerSweepRequest.loadingCfg_entry_eq {core capacity : ℕ}
+    (r s : LayerSweepRequest) (layout : ReplayVisitLayout core) (incoming : Fin 6 → List Bool) :
+    r.loadingCfg (input := input) (capacity := capacity) layout incoming 0 =
+      s.loadingCfg layout incoming 0 := by
+  let m := core + 2 + 4 + capacity
+  let lift := layerAppendEmbedding m
+  let keep := layerReplayTapes core capacity
+  let frame := layerFrameLayout (core + 2) capacity
+  let guard := layerRegisterStoreLayout (core + 2) capacity
+    (layerScanFlag (core := core)).castSucc 0
+  let dest := layerSweepEntryDestination layout capacity
+  refine AuxPDA.Cfg.ext (Cfg.ext rfl rfl (funext fun tape => ?_) rfl rfl) rfl
+  by_cases ht : tape ∈ Set.range dest
+  · obtain ⟨slot, rfl⟩ := ht
+    exact (r.loadingCfg_pending layout incoming slot (Nat.zero_le _)).trans
+      (s.loadingCfg_pending layout incoming slot (Nat.zero_le _)).symm
+  rw [r.loadingCfg_preserves layout incoming 0 tape ht,
+    s.loadingCfg_preserves layout incoming 0 tape ht]
+  cases tape using Fin.lastCases with
+  | last => exact (ht ⟨4, rfl⟩).elim
+  | cast j =>
+    change (r.initialCfg layout).tapes.workTapes (lift j) =
+      (s.initialCfg layout).tapes.workTapes (lift j)
+    have hLift (q : LayerSweepRequest) :
+        (q.initialCfg (input := input) (capacity := capacity) (S := Unit) layout).tapes.workTapes
+          (lift j) =
+        (initialNativeLayerScan (input := input) (capacity := capacity) (S := Unit) layout
+          q.limit q.level q.target q.seed).tapes.workTapes j :=
+      embed_workTapes_embed lift _ _ _ _
+    rw [hLift r, hLift s]
+    by_cases hj : j ∈ Set.range keep
+    · obtain ⟨i, rfl⟩ := hj
+      have hf : i ≠ layout.gate.frame := fun h => ht ⟨0, congrArg (lift ∘ keep) h.symm⟩
+      have hg : i ≠ layout.gate.guess := fun h => ht ⟨1, congrArg (lift ∘ keep) h.symm⟩
+      have hw : i ≠ layout.weight := fun h => ht ⟨2, congrArg (lift ∘ keep) h.symm⟩
+      change (embed keep _ _ _).workTapes (keep i) = (embed keep _ _ _).workTapes (keep i)
+      rw [embed_workTapes_embed, embed_workTapes_embed]
+      simp only [initialReplayCfg, hf, hg, hw, or_self, ite_false]
+    · have hc : j ≠ frame 1 := fun h => ht ⟨5, congrArg lift h.symm⟩
+      have hg : j ≠ guard := fun h => ht ⟨3, congrArg lift h.symm⟩
+      change (embed keep _ _ _).workTapes j = (embed keep _ _ _).workTapes j
+      rw [embed_workTapes_of_notMem_range _ _ _ _ hj, embed_workTapes_of_notMem_range _ _ _ _ hj]
+      change j ≠ layerFrameLayout (core + 2) capacity 1 at hc
+      change j ≠ (layerRegisterStoreLayout (core + 2) capacity
+        (layerScanFlag (core := core)).castSucc) 0 at hg
+      simp only [ite_eq_right hc, ite_eq_right hg]
+
+/-- The caller supplies the words on the reusable registers. The other tapes and
+head positions are fixed by the entry layout. -/
+private noncomputable def layerSweepLoadEntry {core capacity : ℕ}
+    (layout : ReplayVisitLayout core) (incoming : Fin 6 → List Bool) :
+    AuxPDA.Cfg (core + 2 + 4 + capacity + 1) Bool Bool Unit input :=
+  (⟨0, 0, 0, [], 0, 0⟩ : LayerSweepRequest).loadingCfg layout incoming 0
+
+open MultiTapeTM in
 private theorem LayerSweepRequest.loadingCfg_step
     {core capacity : ℕ} (r : LayerSweepRequest) (layout : ReplayVisitLayout core)
     (incoming : Fin 6 → List Bool) (slot : Fin 6) :
@@ -14308,7 +14365,7 @@ private theorem loadNativeLayerSweep_then {core capacity : ℕ} {Control : Type}
       ∀ i, |out.tapes.workTapePos i| ≤ (sweepRadius : ℤ)) →
     let loader := loadNativeLayerSweep layout query
     let call := loader.2.seq sweep
-    let entry := Sequential.start call (request.loadingCfg layout incoming 0)
+    let entry := Sequential.start call (layerSweepLoadEntry layout incoming)
     let callRadius := max (radius + space + (m + 1) + layerQueryPadding width + 1) sweepRadius
     call.HaltsWithin (6 * (clock + layerQueryPadding width) + 1 + sweepClock) entry ∧
       (∀ trace out, call.runBranch entry trace = some out →
@@ -14328,7 +14385,12 @@ private theorem loadNativeLayerSweep_then {core capacity : ℕ} {Control : Type}
     hreq hw hold hanswer hpos hquery
   change loader.2.runBranch loadStart prefixTrace = some loaded at hr
   have hloaded : loaded.Halted := rfl
+  have hboundary : layerSweepLoadEntry (input := input) (capacity := capacity) layout incoming =
+      initial :=
+    LayerSweepRequest.loadingCfg_entry_eq _ request layout incoming
   have hentry : entry = Sequential.left sweep loadStart := by
+    change Sequential.start call (layerSweepLoadEntry layout incoming) = _
+    rw [hboundary]
     refine AuxPDA.Cfg.ext (Cfg.ext ?_ rfl rfl rfl rfl) rfl
     exact congrArg some (seq_q₀ loader.2 sweep)
   have hs : Sequential.start sweep loaded = sweepStart := rfl
@@ -14747,7 +14809,7 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
           expectedCount ≤ count (n a) → expectedTotal ≤ count (n a) * bound (n a) →
           let request : LayerSweepRequest :=
             ⟨count (n a), level, target.val.val, List.ofFn seed, expectedCount, expectedTotal⟩
-          let start := Sequential.start machine (request.loadingCfg layout incoming 0)
+          let start := Sequential.start machine (layerSweepLoadEntry layout incoming)
           let w := (C a).generatedGateWeight seed
           let reference := LayerTranscript.minimum (C a) level w
           let result (trace : List ℕ) (out : AuxPDA.Cfg (m + 1) Bool Bool Control (encA a)) :=
