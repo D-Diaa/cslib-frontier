@@ -601,5 +601,32 @@ theorem IsEmbedding.exists_diskCuts_within_vertex_neighborhoods {D : ContinuousD
   · exact fun e t ht => hbegin e t ⟨ht.1, ht.2.trans (htimes e).1.le⟩
   · exact fun e t ht => hend e t ⟨(htimes e).2.le.trans ht.1, ht.2⟩
 
+open RotationSystem in
+/-- In a closed vertex disk, the cut support consists of the vertex and its
+incident radial segments. The retained middle arcs meet it at their contacts. -/
+theorem DiskCuts.mem_support_iff_in_disk {D : ContinuousDrawing G} (cuts : D.DiskCuts)
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
+    {v : ℕ} (hv : v ∈ G.vertices) {z : ℂ}
+    (hz : z ∈ Metric.closedBall (D.vertex v) (cuts.radius v)) :
+    z ∈ cuts.support ↔ z = D.vertex v ∨ ∃ d : G.Dart, d.vertex = v ∧ z ∈ cuts.radialSegment d := by
+  have in_same_disk {w : ℕ} (hw : w ∈ G.vertices)
+      (hzw : z ∈ Metric.closedBall (D.vertex w) (cuts.radius w)) : w = v := by
+    by_contra hne
+    exact Set.disjoint_left.mp (cuts.disks_disjoint w hw v hv hne) hzw hz
+  refine ⟨?_, ?_⟩
+  · rintro ((hvertex | htrimmed) | hradial)
+    · obtain ⟨w, hw, rfl⟩ := hvertex
+      have he := in_same_disk hw (Metric.mem_closedBall_self (cuts.radius_pos w hw).le)
+      exact Or.inl (congrArg D.vertex he)
+    · obtain ⟨e, he⟩ := mem_iUnion.mp htrimmed
+      obtain ⟨d, _, hd, rfl⟩ := cuts.contact_of_trimmed_mem_disk hG hv he hz
+      exact Or.inr ⟨d, hd, right_mem_segment ℝ _ _⟩
+    · obtain ⟨d, hd⟩ := mem_iUnion.mp hradial
+      exact Or.inr ⟨d, in_same_disk (vertex_mem hG d)
+        (cuts.radialSegment_subset_disk d (vertex_mem hG d) hd), hd⟩
+  · rintro (rfl | ⟨d, _, hd⟩)
+    · exact Or.inl (Or.inl ⟨v, hv, rfl⟩)
+    · exact Or.inr (mem_iUnion.mpr ⟨d, hd⟩)
+
 end ContinuousDrawing
 end Cslib.Complexity.Graph

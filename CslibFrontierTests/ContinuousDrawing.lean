@@ -346,8 +346,9 @@ example : ∃ cuts : loopDrawing.DiskCuts, Disjoint cuts.support (insert 0 (sphe
     (by rw [mem_sphere_zero_iff_norm.mp hz]; norm_num) horig
 
 -- A single polygonal replacement preserves both a join and a separation of the original loop.
-example : ∃ P : oneLoop.PolygonalDrawing, P.IsEmbedding ∧
-    JoinedIn P.supportᶜ (2 : ℂ) 3 ∧ ¬ JoinedIn P.supportᶜ (0 : ℂ) 2 := by
+example : ∃ (cuts : loopDrawing.DiskCuts) (P : oneLoop.PolygonalDrawing), P.IsEmbedding ∧
+    JoinedIn P.supportᶜ (2 : ℂ) 3 ∧ ¬ JoinedIn P.supportᶜ (0 : ℂ) 2 ∧
+    ∀ z ∈ ball (1 : ℂ) (cuts.radius 0 / 4), z ∈ P.support ↔ z ∈ cuts.support := by
   let x : Fin 3 → ℂ := ![0, 2, 3]
   let K := range x
   have hK : IsClosed K := (finite_range x).isClosed
@@ -359,12 +360,13 @@ example : ∃ P : oneLoop.PolygonalDrawing, P.IsEmbedding ∧
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
   obtain ⟨cuts, hdisj, hcut⟩ :=
     loopDrawing_embedding.exists_diskCuts_preserving_joins_on_closed hdecl hK hd
-  obtain ⟨P, hP, _, _, _, hpoly⟩ :=
+  obtain ⟨P, hP, _, _, _, hpoly, hlocal⟩ :=
     cuts.exists_polygonal_embedding_preserving_joins_on_closed loopDrawing_embedding hdecl hK hdisj
   have hj (i j : Fin 3) := (hpoly _ (mem_range_self i) _ (mem_range_self j)).trans
     (hcut _ (mem_range_self i) _ (mem_range_self j))
-  exact ⟨P, hP, (hj 1 2).mpr joinedIn_loopDrawing_compl,
-    fun h => not_joinedIn_loopDrawing_compl ((hj 0 1).mp h)⟩
+  exact ⟨cuts, P, hP, (hj 1 2).mpr joinedIn_loopDrawing_compl,
+    fun h => not_joinedIn_loopDrawing_compl ((hj 0 1).mp h),
+    hlocal 0 (by decide)⟩
 
 -- The middle replacement of the loop can be homotoped away from its center.
 example :
