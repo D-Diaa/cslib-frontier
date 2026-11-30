@@ -120,33 +120,38 @@ private theorem ScopeFaceWalks.exists_continuous {F : CSP Rel V} {G : Graph}
       cuts.direction_eq_of_contact_eq hcontact] using hP.realizes_rotation.clockwise
   exact ⟨cuts, walks.continuous hclock, hsmall, hclock, rfl⟩
 
-/-- Mark any interior point of each edge. The associated continuous drawing has access
-paths from the corners and from the marked sides to the same scope regions. -/
-theorem ScopeFaceWalks.exists_continuous_with_marked_complement_faces {F : CSP Rel V} {G : Graph}
-    {P : G.PolygonalDrawing} {hP : P.IsEmbedding} (walks : ScopeFaceWalks F hP.rotation)
+/-- On a fixed continuous embedding, scope walks for its stable contact rotation have access
+paths from their corners and from any marked interior edge points to the same regions.
+The supplied rotation can be compared with the stable rotation using arbitrarily small cuts. -/
+theorem ScopeFaceWalks.exists_marked_complement_faces {F : CSP Rel V} {G : Graph}
+    {D : G.ContinuousDrawing} {r : G.RotationSystem} (walks : ScopeFaceWalks F r)
+    (hD : D.IsEmbedding)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) (hconn : G.induced.Preconnected)
+    (hreal : ∀ ε > (0 : ℝ), ∃ cuts : D.DiskCuts,
+      (∀ v ∈ G.vertices, cuts.radius v < ε) ∧ cuts.ClockwiseOrder r)
     (hE : G.edges ≠ []) (mark : Fin G.edges.length → unitInterval)
     (hmark : ∀ e, mark e ∈ Ioo 0 1) :
-    ∃ (cuts : P.toContinuousDrawing.DiskCuts) (w : ContinuousScopeFaceWalks F cuts),
+    ∃ (cuts : D.DiskCuts) (w : ContinuousScopeFaceWalks F cuts),
       w.darts = walks.darts ∧
-        ∃ regions : w.ComplementFaces, Nonempty (w.MarkedBoundarySides regions mark) := by
-  obtain ⟨H, B, Q, R, r, s, edge, f, ε, hB, hsupport, _, hroute, hclock, hε, hsmall, hstable,
+        ∃ regions : w.ComplementFaces,
+          regions.rotation = r ∧ Nonempty (w.MarkedBoundarySides regions mark) := by
+  obtain ⟨H, B, Q, R, r', s, edge, f, ε, hB, hsupport, _, hroute, hclock, hε, hsmall, hstable,
     hwalk, _, hsep, haccess⟩ :=
-    hP.toContinuousDrawing.exists_face_map_with_edge_side_accesses hG hE mark hmark
-  obtain ⟨A, _, hA, hAclock, _⟩ := walks.exists_continuous hG hε
-  have hr : r = hP.rotation :=
+    hD.exists_face_map_with_edge_side_accesses hG hE mark hmark
+  obtain ⟨A, hA, hAclock⟩ := hreal ε hε
+  have hr : r' = r :=
     Graph.RotationSystem.ext_rotate (Equiv.ext ((hstable A hA).rotate_eq hAclock))
-  subst r
+  subst r'
   have hQ := hstable Q hsmall
   let w := walks.continuous hQ
-  have hinj := hP.rotation.injective_faceMap_of_preconnected hG hconn
+  have hinj := r.injective_faceMap_of_preconnected hG hconn
     (fun d e h => (hsep d e h).mp)
   let regions : w.ComplementFaces :=
-    ⟨hP.rotation, hQ, walks.faceEmbedding.trans ⟨f, hinj⟩, fun o => by
-      change Q.AccessesFace hP.rotation (walks.darts o) (f (walks.faceEmbedding _)).val
+    ⟨r, hQ, walks.faceEmbedding.trans ⟨f, hinj⟩, fun o => by
+      change Q.AccessesFace r (walks.darts o) (f (walks.faceEmbedding _)).val
       rw [walks.faceEmbedding_eq_of_occurrence]
       exact (haccess (walks.darts o)).1⟩
-  refine ⟨Q, w, rfl, regions, ⟨⟨H, B, hB, hsupport, edge, hroute, R, s, hclock, hwalk, ?_⟩⟩⟩
+  refine ⟨Q, w, rfl, regions, rfl, ⟨⟨H, B, hB, hsupport, edge, hroute, R, s, hclock, hwalk, ?_⟩⟩⟩
   intro o
   let d := walks.darts o
   let a := Graph.subdivisionFaceDartEquiv edge (d, true)
@@ -171,8 +176,13 @@ private theorem ScopeFaceWalks.exists_continuous_with_complement_faces {F : CSP 
   · let half : unitInterval := ⟨1 / 2, by norm_num, by norm_num⟩
     have hhalf : half ∈ Ioo (0 : unitInterval) 1 :=
       ⟨(by norm_num : (0 : ℝ) < 1 / 2), (by norm_num : (1 / 2 : ℝ) < 1)⟩
-    obtain ⟨cuts, w, hw, regions, sides⟩ :=
-      walks.exists_continuous_with_marked_complement_faces hG hconn hE
+    have hreal (ε : ℝ) (hε : 0 < ε) :
+        ∃ cuts : P.toContinuousDrawing.DiskCuts,
+          (∀ v ∈ G.vertices, cuts.radius v < ε) ∧ cuts.ClockwiseOrder hP.rotation := by
+      obtain ⟨cuts, _, hsmall, hclock, _⟩ := walks.exists_continuous hG hε
+      exact ⟨cuts, hsmall, hclock⟩
+    obtain ⟨cuts, w, hw, regions, _, sides⟩ :=
+      walks.exists_marked_complement_faces hP.toContinuousDrawing hG hconn hreal hE
         (fun _ => half) (fun _ => hhalf)
     exact ⟨cuts, w, hw, regions, fun _ => ⟨fun _ => half, fun _ => hhalf, sides⟩⟩
 
