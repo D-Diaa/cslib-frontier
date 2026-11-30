@@ -385,7 +385,7 @@ lemma find_inO {k : γ → Key} {t : γ → List (Key × Act)} (hk : ComputableI
         (encPair eKey rowEncoding (k x, e)).length ≤ 2 * keySize + 1 + tableSize ∧
         (eKey e.1).length ≤ tableSize := by
       have hrow := length_le_encList_of_mem rowEncoding he
-      exact ⟨by rw [length_encPair]; exact Nat.add_le_add_left hrow _,
+      exact ⟨by enc_len [rowEncoding, tableSize] at hrow ⊢,
         (length_le_encPair_left eKey eAct e).trans hrow⟩
   · let comparisonBound := (tableSize + 1) * (tableSize + keySize + 1)
     refine le_trans (Nat.add_le_add_left (Nat.mul_le_mul_left _
@@ -407,8 +407,7 @@ lemma find_inO {k : γ → Key} {t : γ → List (Key × Act)} (hk : ComputableI
   · refine le_trans (Nat.add_le_add_left (listMax_le (b := 8 * (tableSize + keySize + 1)) ?_) _) ?_
     · intro e he
       obtain ⟨hinput, hkey⟩ := rowLengths e he
-      simp only [length_encPair (enc₁ := eKey) (enc₂ := eKey)]
-      omega
+      enc_len at hinput ⊢
     · omega
 
 /-- Close an inequality between context lengths with `enc_len`, expanding the context projections
