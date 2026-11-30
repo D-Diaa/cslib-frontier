@@ -397,6 +397,7 @@ public import CslibFrontier.Foundations.Analysis.Berge
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.TowerPlan.Constants
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Narrow
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.ScheduleCount
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.TailLine
 public import CslibFrontier.GameTheory.Market.UniformFisher
 public import CslibFrontier.Foundations.Probability.InvarianceSums
 public import CslibFrontier.Computability.PCP.TwoProverGame.CHSH
@@ -1401,6 +1402,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Tape.Run
 public import CslibFrontier.Computability.Complexity.Classes.BQP.PhaseGates
 public import CslibFrontier.Computability.Complexity.Problems.NCL.HWord.RewriteSoundness
 public import CslibFrontier.Probability.PMF.AnchorPair
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CopyLine
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Flag.Exchange
 public import CslibFrontier.Foundations.Data.Code.ProximityGap.Curve.Dichotomy
 public import CslibFrontier.GameTheory.Mechanism.FacilityLocation.Median

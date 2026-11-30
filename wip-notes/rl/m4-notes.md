@@ -29,5 +29,6 @@ Not needed for P2, open: tour body computability (`feat/rl-predecessor-tour`), E
 Progress (after the list above): `Extend` (extension of matrices by zero, commutes with detectors, pilot, corrections, residual),
 `Exact` (`HierarchyBase`, `stage`, `resid`, `pilotVec`, `stage_bounds`, `stage_succ` by `parent`/`symbol`), `Truth` (`prepTruth`,
 `mainTruth`, `trueRowTable` form, `lineScale_mul_mean_mainTruth`), `NarrowTruth` (`narrowPrep`, `narrowTruth`, `NarrowLaw`,
-`mean_narrowTruth`, `lineScale_mul_mean_product`). Next: copy line; reassembly of the raw row (`sum` of bins + tail = matrix);
+`mean_narrowTruth`, `lineScale_mul_mean_product`), `CopyLine` (`copyTable`, error, mean), `TailLine` (account, error, payment).
+Next: reassembly of the raw row (`sum` of bins + tail = matrix);
 row function instances (bin, copy bin, score, prep, aux); tasks and ranks; `est`; induction; endpoint.
