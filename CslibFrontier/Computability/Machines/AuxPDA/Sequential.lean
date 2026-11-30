@@ -369,6 +369,27 @@ theorem runBranch_eq_some_iff_unique_prefix
   · rintro ⟨before, ⟨middle, after, rfl, hfirst, hm, hsecond⟩, -⟩
     exact runBranch_append first second hfirst hm hsecond
 
+/-- A deterministic prefix with a complete trace reduces the composite run to a
+suffix run of the continuation from that prefix's endpoint. -/
+theorem runBranch_eq_some_iff_after_deterministic_first
+    {cfg middle : AuxPDA.Cfg k Symbol StackSym First input} {before : List ℕ}
+    (hdet : ∀ c : AuxPDA.Cfg k Symbol StackSym First input, (first.actions c).length ≤ 1)
+    (hbefore : first.runBranch cfg before = some middle) (hmiddle : middle.Halted)
+    (final : AuxPDA.Cfg k Symbol StackSym Second input) (hfinal : final.Halted) (indices : List ℕ) :
+    (first.seq second).runBranch (left second cfg) indices = some (right final) ↔
+      ∃ after, indices = before ++ after ∧
+        second.runBranch (start second middle) after = some final := by
+  constructor
+  · intro hr
+    obtain ⟨before', ⟨mid, after, he, hb, hm, hf⟩, _⟩ :=
+      (runBranch_eq_some_iff_unique_prefix first second cfg final hfinal indices).mp hr
+    have hp := runBranch_unique_of_actions_length_le_one first hdet hb hbefore hm hmiddle
+    subst before'
+    have hd := Option.some.inj (hb.symm.trans hbefore)
+    exact ⟨after, he, hd ▸ hf⟩
+  · rintro ⟨after, rfl, hf⟩
+    exact runBranch_append first second hbefore hmiddle hf
+
 /-- When the first phase has a unique complete trace, sequencing prepends it to the
 complete traces of the continuation, with the continuation's own clock. -/
 theorem branches_of_unique_first {cfg middle : AuxPDA.Cfg k Symbol StackSym First input}
