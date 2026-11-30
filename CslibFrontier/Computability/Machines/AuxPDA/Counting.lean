@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.Machines.AuxPDA.Basic
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Counting.Deterministic
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Counting.Space
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.ExtendTapes
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ExtendTapesView
 public import Cslib.Foundations.Semantics.LTS.Basic
 
 /-!
