@@ -618,6 +618,16 @@ example : ∃ (cuts : loopDrawing.DiskCuts) (P : oneLoop.PolygonalDrawing)
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
   obtain ⟨cuts⟩ := loopDrawing_embedding.exists_diskCuts hdecl
   obtain ⟨r, _, hclock⟩ := cuts.exists_rotation loopDrawing_embedding hdecl
-  obtain ⟨P, sample, hP, _, hrealizes, _, _, hj, hsides⟩ :=
+  obtain ⟨P, sample, hP, _, hrealizes, _, _, hj, hsides, _⟩ :=
     cuts.exists_polygonal_embedding_with_sector_samples loopDrawing_embedding hdecl hclock
   exact ⟨cuts, P, r, sample, hP, hrealizes, hj, hsides⟩
+
+-- The samples cover the entire cut complement of the embedded loop.
+example : ∃ (cuts : loopDrawing.DiskCuts) (sample : oneLoop.Dart → ℂ),
+    ∀ z ∉ cuts.support, ∃ d, JoinedIn cuts.supportᶜ z (sample d) := by
+  have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
+  obtain ⟨cuts⟩ := loopDrawing_embedding.exists_diskCuts hdecl
+  obtain ⟨r, _, hclock⟩ := cuts.exists_rotation loopDrawing_embedding hdecl
+  obtain ⟨sample, _, _, hcover⟩ :=
+    cuts.exists_complement_samples_same_face_iff loopDrawing_embedding hdecl hclock
+  exact ⟨cuts, sample, hcover (by decide)⟩

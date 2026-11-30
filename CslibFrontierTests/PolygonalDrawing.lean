@@ -4,11 +4,12 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Erik Demaine, OpenAI
 -/
 
+import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.FaceColors
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Germs
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Neighborhood
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Points
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Star
-import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalSectors
+import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalFaces
 import CslibFrontier.Computability.Complexity.Problems.Graph.ClosedPassages.Loop
 import Mathlib.Tactic.FinCases
 
@@ -163,7 +164,7 @@ private def loopRotation : RotationSystem loopGraph where
   sameCycle_iff := by decide
 
 -- The loop has two indexed germs and realizes the actual two-dart rotation.
-example : loopDrawing.Realizes loopRotation where
+private theorem loop_realizes : loopDrawing.Realizes loopRotation where
   nonzero := loop_embedding.germ_ne_zero
   directions_injective := loop_embedding.directions_injective
   clockwise := by
@@ -173,6 +174,48 @@ example : loopDrawing.Realizes loopRotation where
     · exact False.elim (hab h)
     · exact False.elim (hbc h)
     · exact False.elim (hac h)
+
+-- Both darts are at the same vertex, but their singleton face orbits stay distinct.
+example : ∃ comp : loopGraph.Dart → Set ℂ,
+    (∀ d (i : Fin (loopDrawing.route d.1).segments),
+      loopDrawing.IsSegmentSideComponent ⟨d.1, i⟩ (if d.2 then 1 else -1) (comp d)) ∧
+    comp (0, false) ≠ comp (0, true) := by
+  obtain ⟨comp, hside, horbit⟩ := loop_embedding.exists_dart_components_sameFace_iff
+    loop_realizes (by decide)
+  refine ⟨comp, hside, fun he => ?_⟩
+  have hc : RotationCertificate.SameComponent loopGraph
+      (Dart.vertex (G := loopGraph) (0, false)) (Dart.vertex (G := loopGraph) (0, true)) :=
+    .refl (by decide)
+  have hn := (horbit _ _ hc).mp he
+  exact Bool.false_ne_true (congrArg Prod.snd (hn.eq_of_left rfl))
+
+-- The two face orbits exhaust the actual complement components of the triangle.
+example : Nat.card {C : Set ℂ | ∃ z ∉ loopDrawing.support,
+    connectedComponentIn loopDrawing.supportᶜ z = C} = 2 := by
+  have hconn : loopGraph.induced.Preconnected := by
+    intro a b
+    have ha : a.val = 7 := by simpa using a.property
+    have hb : b.val = 7 := by simpa using b.property
+    have h : a = b := Subtype.ext (ha.trans hb.symm)
+    subst b
+    exact .refl a
+  obtain ⟨f, _⟩ := loop_embedding.exists_face_equiv_complement loop_realizes (by decide) hconn
+    (by decide)
+  let orbit : loopGraph.Dart → loopRotation.Face := Quotient.mk _
+  have hfix : ∀ d, loopRotation.faceNext d = d := by decide
+  have hinj : Function.Injective orbit := by
+    intro a b h
+    have hs : loopRotation.faceNext.SameCycle a b := Quotient.exact h
+    exact hs.eq_of_left (hfix a)
+  have hsurj : Function.Surjective orbit := fun q =>
+    Quotient.inductionOn q (fun d => ⟨d, rfl⟩)
+  rw [Nat.card_congr ((Equiv.ofBijective orbit ⟨hinj, hsurj⟩).trans f).symm,
+    Nat.card_eq_fintype_card]
+  decide
+
+-- Isolated declared points, including repeats, leave one region.
+example : IsPathConnected (PolygonalDrawing.points [7, 7, 100]).supportᶜ :=
+  PolygonalDrawing.isPathConnected_compl_support_of_edges_eq_nil rfl
 
 -- A bridge's one incident germ at each endpoint realizes its singleton rotations.
 private theorem bridge_realizes : (PolygonalDrawing.star 1).Realizes (starRotation 1) where
