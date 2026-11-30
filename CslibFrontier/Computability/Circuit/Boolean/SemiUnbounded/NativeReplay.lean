@@ -31,6 +31,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordMoves
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordsCfg
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.Reverse
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Nat
 import CslibFrontier.Foundations.Data.Nat.BinarySize
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Log
 import Mathlib.Tactic.FinCases
@@ -16202,11 +16203,95 @@ private theorem nativeLayerSweepFirstCall_correct {m scratch : ℕ} {S Init Stat
       apply Sequential.runBranch_append writer extended hSetup hStop
       rw [hLoaded, hRun, hr, Option.map_some]
 
+/-- Read the initial consecutive word, up to the caller's workspace bound. -/
+private def readSweepWord (cell : ℤ → Option Bool) (pos : ℤ) : ℕ → List Bool
+  | 0 => []
+  | fuel + 1 => match cell pos with
+    | none => []
+    | some bit => bit :: readSweepWord cell (pos + 1) fuel
+
+open MultiTapeTM in
+private theorem readSweepWord_tapeOfList (word : List Bool) (pos fuel : ℕ) :
+    readSweepWord (tapeOfList word) (pos : ℤ) fuel = (word.drop pos).take fuel := by
+  induction fuel generalizing pos with
+  | zero => simp [readSweepWord]
+  | succ fuel ih =>
+    have hhead : word[pos]? = (word.drop pos)[0]? := by simp [List.getElem?_drop]
+    have htail : word.drop (pos + 1) = (word.drop pos).drop 1 := by
+      rw [List.drop_drop, Nat.add_comm]
+    rw [readSweepWord, tapeOfList_ofNat, ← Int.natCast_succ, ih, hhead, htail]
+    cases word.drop pos <;> rfl
+
+open MultiTapeTM in
+/-- Observe the sweep's reply only if both success flags were set. A successful reply
+with no finite weight remains distinct from an unsuccessful branch. -/
+private def nativeLayerSweepObserve {m : ℕ} {S : Type}
+    (status reply : Fin m) (width : ℕ) (cfg : AuxPDA.Cfg m Bool Bool S input) :
+    Option (Option ℕ) :=
+  if cfg.tapes.workTapeSymbols status = some true ∧
+      cfg.tapes.workTapeSymbols reply = some true then
+    (Decoder.nat.option.option).decode (readSweepWord (cfg.tapes.workTapes reply) 0 width)
+  else none
+
+/-- Interpret the bounded first-halting traces as separate list outcomes.
+Equal encoded answers from different traces give separate entries. -/
+private noncomputable def nativeLayerSweepReplies {m : ℕ} {S : Type}
+    (sweep : CountingAuxPDA m Bool Bool S) (cfg : AuxPDA.Cfg m Bool Bool S input)
+    (status reply : Fin m) (clock width : ℕ) : List (Option ℕ) :=
+  let read (trace : List ℕ) :=
+    (sweep.runBranch cfg trace).bind (nativeLayerSweepObserve status reply width)
+  ((sweep.branches clock cfg).filter fun trace => (read trace).isSome).toList.map
+    fun trace => (read trace).getD none
+
+open MultiTapeTM in
+private theorem nativeLayerSweepReplies_eq_singleton {m : ℕ} {S : Type}
+    (sweep : CountingAuxPDA m Bool Bool S) (cfg : AuxPDA.Cfg m Bool Bool S input)
+    (status reply : Fin m) (clock width : ℕ) (expected : Option ℕ)
+    (hclock : sweep.HaltsWithin clock cfg) :
+    let accepts (trace : List ℕ) (out : AuxPDA.Cfg m Bool Bool S input) :=
+      sweep.runBranch cfg trace = some out ∧ out.Halted ∧
+        out.tapes.workTapeSymbols status = some true ∧ out.tapes.workTapeSymbols reply = some true
+    (∃! trace, ∃ out, accepts trace out) →
+    (∀ trace out, accepts trace out →
+      out.tapes.workTapes reply = tapeOfList (encLayerWeightReply (some expected))) →
+    (encLayerWeightReply (some expected)).length ≤ width →
+    nativeLayerSweepReplies sweep cfg status reply clock width = [expected] := by
+  intro accepts ⟨chosen, ⟨done, hdone⟩, huniq⟩ hword hw
+  let read (trace : List ℕ) :=
+    (sweep.runBranch cfg trace).bind (nativeLayerSweepObserve status reply width)
+  have hread : read chosen = some expected := by
+    unfold read
+    rw [hdone.1, Option.bind_some]
+    unfold nativeLayerSweepObserve
+    rw [ite_eq_left hdone.2.2, hword chosen done hdone]
+    have hzero : (0 : ℤ) = ((0 : ℕ) : ℤ) := rfl
+    rw [hzero, readSweepWord_tapeOfList, List.drop_zero, List.take_of_length_le hw]
+    exact (Decoder.nat.option.option).decode_enc (some expected)
+  have hs : ((sweep.branches clock cfg).filter (fun trace => (read trace).isSome)) = {chosen} := by
+    ext trace
+    simp only [Finset.mem_filter, Finset.mem_singleton]
+    constructor
+    · rintro ⟨hmem, hsome⟩
+      obtain ⟨_, out, hr, hh⟩ := (sweep.mem_branches_iff cfg clock trace).mp hmem
+      have hf : out.tapes.workTapeSymbols status = some true ∧
+          out.tapes.workTapeSymbols reply = some true := by
+        by_contra hf
+        simp [read, hr, nativeLayerSweepObserve, hf] at hsome
+      exact huniq trace ⟨out, hr, hh, hf⟩
+    · intro he
+      subst trace
+      exact ⟨(sweep.mem_branches_iff cfg clock chosen).mpr
+        ⟨hclock.length_le hdone.1, done, hdone.1, hdone.2.1⟩, by simp [hread]⟩
+  change ((sweep.branches clock cfg).filter (fun trace => (read trace).isSome)).toList.map
+    (fun trace => (read trace).getD none) = _
+  rw [hs, Finset.toList_singleton, List.map_singleton, hread, Option.getD_some]
+
 open AuxPDA AuxPDACompiler MultiTapeTM in
 /-- A layer-weight query with a persistent marker tape. A passing run returns the
 encoded reply and leaves the scratch workspace ready to load another request. The
-first call writes the marker from the physical input. The single-branch guarantee
-requires isolation and the correct tally for the queried layer. -/
+first call writes the marker from the physical input. With the previous layer isolated,
+the bounded occurrence traces supply singleton replies to the indexed next-layer scan.
+The next-layer result is stated in the list interpretation of those calls. -/
 private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List Bool}
     {k mStack mState : ℕ} {StackSym State : Type}
     (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
@@ -16231,50 +16316,75 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
       let width (a : A) := wordFactor * ((n a).log2 + 1)
       Finite Control ∧ Finite Boot ∧ Cslib.PolynomiallyBounded clock ∧
         Cslib.PolynomiallyBounded writerClock ∧
-        ∀ (a : A) (level : ℕ) (target : LayerGate (C a) level)
-          (seed : Fin (Cslib.Code.JustesenFamily.codeLength (count (n a)) 0) → Bool)
-          (expectedCount expectedTotal : ℕ) (incoming : Fin 6 → List Bool),
-          expectedCount ≤ count (n a) → expectedTotal ≤ count (n a) * bound (n a) →
-          let request : LayerSweepRequest :=
-            ⟨count (n a), level, target.val.val, List.ofFn seed, expectedCount, expectedTotal⟩
-          let base := layerSweepLoadEntry (input := encA a) (capacity := capacity) layout incoming
-          let start := Sequential.start machine (appendLayerTallyTape base (marker a))
-          let first := nativeLayerSweepFirstCall writer machine
-          let cold := Sequential.start first (padLayerSweepWorkspace scratch
-            (appendLayerTallyTape base []))
+        ∀ (a : A) (level : ℕ)
+          (seed : Fin (Cslib.Code.JustesenFamily.codeLength (count (n a)) 0) → Bool),
+          (∀ (target : LayerGate (C a) level)
+            (expectedCount expectedTotal : ℕ) (incoming : Fin 6 → List Bool),
+            expectedCount ≤ count (n a) → expectedTotal ≤ count (n a) * bound (n a) →
+            let request : LayerSweepRequest :=
+              ⟨count (n a), level, target.val.val, List.ofFn seed, expectedCount, expectedTotal⟩
+            let base := layerSweepLoadEntry (input := encA a) (capacity := capacity) layout incoming
+            let start := Sequential.start machine (appendLayerTallyTape base (marker a))
+            let first := nativeLayerSweepFirstCall writer machine
+            let cold := Sequential.start first (padLayerSweepWorkspace scratch
+              (appendLayerTallyTape base []))
+            let w := (C a).generatedGateWeight seed
+            let reference := LayerTranscript.minimum (C a) level w
+            let accepts (trace : List ℕ) (out : AuxPDA.Cfg (m + 1) Bool Bool Control (encA a)) :=
+              machine.runBranch start trace = some out ∧ out.Halted ∧
+                out.tapes.workTapeSymbols (lift status) = some true ∧
+                out.tapes.workTapeSymbols (lift reply) = some true
+            incoming 5 = encLayerSweepRequest request →
+            (∀ slot, slot ≠ 5 → (incoming slot).length ≤ 3 * width a) →
+            machine.HaltsWithin (clock (n a)) start ∧
+              (first.HaltsWithin (writerClock (n a) + clock (n a)) cold ∧
+                (∀ path : first.toAuxPDA.RunPath (encA a), path.head = cold →
+                  path.space ≤ (m + 1 + scratch) * (2 * max spaceFactor writerFactor + 1) *
+                    ((n a).log2 + 1)) ∧
+                ∃ setupTrace, ∀ trace out, out.Halted →
+                  (first.runBranch cold trace = some out ↔
+                    ∃ tail reached, trace = setupTrace ++ tail ∧
+                      machine.runBranch start tail = some reached ∧ reached.Halted ∧
+                      out = Sequential.right (padLayerSweepWorkspace scratch reached))) ∧
+              (∀ path : machine.toAuxPDA.RunPath (encA a), path.head = start →
+                path.space ≤ spaceFactor * ((n a).log2 + 1)) ∧
+              (∀ trace out, accepts trace out →
+                ∃ words : Fin 6 → List Bool, (∀ i, (words i).length ≤ width a) ∧
+                  ⟨out.tapes.withState (none : Option Unit), out.stack⟩ =
+                    appendLayerTallyTape (layerSweepLoadEntry layout words) (marker a)) ∧
+              ((∀ g : LayerGate (C a) level, (C a).Eval g.val →
+                ∃! p : ProofTree (C a) g.val, IsMinOn (ProofTree.weight w) Set.univ p) →
+                expectedCount = reference.selected.card →
+                expectedTotal = ∑ g ∈ reference.selected, reference.weightAt w g →
+                let weight := (reference target).map (ProofTree.weight w)
+                (∃! trace, ∃ out, accepts trace out) ∧
+                (∀ trace out, accepts trace out →
+                  out.tapes.workTapes (lift reply) =
+                    tapeOfList (encLayerWeightReply (some weight))) ∧
+                nativeLayerSweepReplies machine start (lift status) (lift reply)
+                  (clock (n a)) (width a) = [weight])) ∧
+          ∀ (words : Fin (count (n a)) → Fin 6 → List Bool),
+          (∀ g slot, slot ≠ 5 → (words g slot).length ≤ 3 * width a) →
+          letI : DecidableRel (C a).orChild := fun _ _ => Classical.propDecidable _
           let w := (C a).generatedGateWeight seed
-          let reference := LayerTranscript.minimum (C a) level w
-          let accepts (trace : List ℕ) (out : AuxPDA.Cfg (m + 1) Bool Bool Control (encA a)) :=
-            machine.runBranch start trace = some out ∧ out.Halted ∧
-              out.tapes.workTapeSymbols (lift status) = some true ∧
-              out.tapes.workTapeSymbols (lift reply) = some true
-          incoming 5 = encLayerSweepRequest request →
-          (∀ slot, slot ≠ 5 → (incoming slot).length ≤ 3 * width a) →
-          machine.HaltsWithin (clock (n a)) start ∧
-            (first.HaltsWithin (writerClock (n a) + clock (n a)) cold ∧
-              (∀ path : first.toAuxPDA.RunPath (encA a), path.head = cold →
-                path.space ≤ (m + 1 + scratch) * (2 * max spaceFactor writerFactor + 1) *
-                  ((n a).log2 + 1)) ∧
-              ∃ setupTrace, ∀ trace out, out.Halted →
-                (first.runBranch cold trace = some out ↔
-                  ∃ tail reached, trace = setupTrace ++ tail ∧
-                    machine.runBranch start tail = some reached ∧ reached.Halted ∧
-                    out = Sequential.right (padLayerSweepWorkspace scratch reached))) ∧
-            (∀ path : machine.toAuxPDA.RunPath (encA a), path.head = start →
-              path.space ≤ spaceFactor * ((n a).log2 + 1)) ∧
-            (∀ trace out, accepts trace out →
-              ∃ words : Fin 6 → List Bool, (∀ i, (words i).length ≤ width a) ∧
-                ⟨out.tapes.withState (none : Option Unit), out.stack⟩ =
-                  appendLayerTallyTape (layerSweepLoadEntry layout words) (marker a)) ∧
-            ((∀ g : LayerGate (C a) level, (C a).Eval g.val →
-              ∃! p : ProofTree (C a) g.val, IsMinOn (ProofTree.weight w) Set.univ p) →
-              expectedCount = reference.selected.card →
-              expectedTotal = ∑ g ∈ reference.selected, reference.weightAt w g →
-              (∃! trace, ∃ out, accepts trace out) ∧
-              ∀ trace out, accepts trace out →
-                out.tapes.workTapes (lift reply) =
-                  tapeOfList (encLayerWeightReply (some
-                    ((reference target).map (ProofTree.weight w))))) := by
+          let prev := LayerTranscript.minimum (C a) level w
+          let next := LayerTranscript.minimum (C a) (level + 1) w
+          let call (g : Fin (count (n a))) :=
+            let request : LayerSweepRequest :=
+              ⟨count (n a), level, g.val, List.ofFn seed, prev.selected.card,
+                ∑ child ∈ prev.selected, prev.weightAt w child⟩
+            let incoming := Function.update (words g) 5 (encLayerSweepRequest request)
+            let start := Sequential.start machine
+              (appendLayerTallyTape (layerSweepLoadEntry (input := encA a) layout incoming)
+                (marker a))
+            nativeLayerSweepReplies machine start (lift status) (lift reply) (clock (n a)) (width a)
+          (∀ g : LayerGate (C a) level, (C a).Eval g.val →
+            ∃! p : ProofTree (C a) g.val, IsMinOn (ProofTree.weight w) Set.univ p) →
+          let Isolated := ∀ g : LayerGate (C a) (level + 1), (C a).Eval g.val →
+            ∃! p : ProofTree (C a) g.val, IsMinOn (ProofTree.weight w) Set.univ p
+          (Isolated → (C a).checkNextLayerM level w call =
+            [some ⟨next.selected.card, ∑ g ∈ next.selected, next.weightAt w g, none⟩]) ∧
+          (¬ Isolated → (C a).checkNextLayerM level w call = [none]) := by
   intro n s t count C depth bound
   obtain ⟨core, capacity, layout, S, sweep, sweepClock, markerFactor, wordFactor,
     hFinite, hClock, hMarker, hsweep⟩ :=
@@ -16312,7 +16422,32 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
   refine ⟨core, capacity, layout, layerMachineState call, call, clock, spaceFactor, wordFactor,
     markerFactor, scratch, Boot, writer, writerClock, writerFactor, hCallFinite, hBootFinite,
     hpoly, hBootPoly, ?_⟩
-  intro a level target seed expectedCount expectedTotal incoming hCount hTotal
+  intro a level seed
+  refine (fun calls => ⟨calls, ?_⟩) ?_
+  swap
+  · intro words hwords w prev next query hIso Isolated
+    let _ : DecidableRel (C a).orChild := fun _ _ => Classical.propDecidable _
+    have hdepth (g : Fin (count (n a))) : (C a).andLevel g ≤ depth * ((count (n a)).log2 + 1) :=
+      compileAuxPDA_andLevel_le_log_gateCount M eStack eState (encA a) _ _
+        timeFactor timeDegree le_rfl g
+    obtain ⟨hCount, hTotal⟩ := prev.tally_bounds w (bound (n a))
+      (fun _ p => generatedProofTree_weight_le (C a) depth hdepth seed p)
+    have hCall (g : LayerGate (C a) level) :
+        query g.val = [((prev g).map (ProofTree.weight w))] := by
+      let request : LayerSweepRequest := ⟨count (n a), level, g.val.val, List.ofFn seed,
+        prev.selected.card, ∑ child ∈ prev.selected, prev.weightAt w child⟩
+      let incoming := Function.update (words g.val) 5 (encLayerSweepRequest request)
+      have hin : incoming 5 = encLayerSweepRequest request := Function.update_self ..
+      have hl (slot : Fin 6) (hne : slot ≠ 5) : (incoming slot).length ≤
+          3 * (wordFactor * ((n a).log2 + 1)) := by
+        change (Function.update (words g.val) 5 (encLayerSweepRequest request) slot).length ≤ _
+        rw [Function.update_of_ne hne]
+        exact hwords g.val slot hne
+      obtain ⟨_, _, _, _, hUnique⟩ := calls g prev.selected.card
+        (∑ child ∈ prev.selected, prev.weightAt w child) incoming hCount hTotal hin hl
+      exact (hUnique hIso rfl rfl).2.2
+    exact checkNextLayerM_correct w query hCall hIso
+  intro target expectedCount expectedTotal incoming hCount hTotal
     request base start first cold w reference accepts hRequest hIncoming
   let L := (n a).log2 + 1
   let marker := layerSweepResetMarker markerFactor (n a)
@@ -16400,7 +16535,7 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
     refine ⟨words, hw, ?_⟩
     change appendLayerTallyTape (layerSweepWorkspaceWithStatus layout mid) marker = _
     rw [shape]
-  · intro hIso hCount' hTotal'
+  · intro hIso hCount' hTotal' weight
     obtain ⟨⟨before, ⟨mid, hm⟩, unique⟩, reads⟩ := hPass hIso hCount' hTotal'
     obtain ⟨after, ⟨_, hr, hh, hf⟩, uniqueAfter⟩ := complete before mid hm
     let done : AuxPDA.Cfg (m + 1) Bool Bool (layerMachineState call) (encA a) :=
@@ -16408,8 +16543,10 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
     have hRun : call.runBranch start (before ++ (0 :: after)) = some done := by
       rw [hEntry]
       exact hr
-    refine ⟨⟨before ++ (0 :: after), ⟨done, hRun, hh, (hSelected done).mp hf⟩, ?_⟩, ?_⟩
-    · intro trace htrace
+    have hDone : accepts (before ++ (0 :: after)) done := ⟨hRun, hh, (hSelected done).mp hf⟩
+    have hUnique : ∃! trace, ∃ out, accepts trace out := by
+      refine ⟨before ++ (0 :: after), ⟨done, hDone⟩, ?_⟩
+      intro trace htrace
       obtain ⟨out, ho⟩ := htrace
       obtain ⟨prefixTrace, raw, suffix, hraw, he, hSuffix, hout⟩ := hReadyTrace trace out ho
       have eqPrefix := unique prefixTrace ⟨raw, hraw⟩
@@ -16423,10 +16560,14 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
       rw [hout] at hhalt hflags
       have hsuf := uniqueAfter suffix ⟨hSuffix, hrun, hhalt, hflags⟩
       exact he.trans (congrArg (fun s => before ++ (0 :: s)) hsuf)
-    · intro trace out ho
+    have hWord (trace out) (ho : accepts trace out) :
+        out.tapes.workTapes (lift reply) = tapeOfList (encLayerWeightReply (some weight)) := by
       obtain ⟨prefixTrace, raw, _, hraw, _, _, rfl⟩ := hReadyTrace trace out ho
       rw [nativeLayerSweepResetResult_reply_word]
       exact (reads prefixTrace raw hraw).word
+    refine ⟨hUnique, hWord, nativeLayerSweepReplies_eq_singleton call start (lift status)
+      (lift reply) _ _ weight hTime' hUnique hWord ?_⟩
+    exact (reads before mid hm).width_le
 
 private def trueLeafKind {G : Type} : GateKind G → Bool
   | .leaf value => value
