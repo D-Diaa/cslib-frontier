@@ -230,6 +230,21 @@ example : (incidenceGraph naeSameOrder).edges.toFinset =
   · rw [OrderedPolygonalCSPSAT.mem_iff_recover]
     exact ⟨naeOppositeOrder_accept, by decide, fun n => decide (n ≠ 2), by decide⟩
 
+private abbrev naeShortScope : CSP Unit ℕ := [⟨(), [0, 1]⟩]
+private abbrev naeShortCert : Graph.RotationCertificate := ⟨[0, 3, 2, 1]⟩
+
+-- The underlying ordered incidence tree is planar, and the raw two-bit evaluation succeeds.
+-- The declared ternary arity still rules out this instance.
+example : verifyRotationCertificate naeShortScope naeShortCert = true ∧
+    compile naeArity naeSem (naeShortScope, naeShortCert) = rejectEdge := by decide
+
+example : (Graph.RotationRecognition.recoverCSP naeShortScope).isSome = true ∧
+    naeShortScope.eval naeSem (fun n => decide (n ≠ 0)) = true ∧
+    naeShortScope ∉ OrderedPolygonalCSPSAT naeArity naeSem := by
+  refine ⟨by decide +kernel, by decide, ?_⟩
+  rw [OrderedPolygonalCSPSAT.mem_iff_recover]
+  exact fun h => (by decide : ¬ naeShortScope.WellFormed naeArity) h.2.1
+
 -- NAE fails the ordinary Schaefer criterion. CROSS supplies a bad cyclic difference
 -- while preserving the common complement shared with NAE.
 private def naeCrossArity (crossSymbol : Bool) : ℕ := if crossSymbol then 4 else 3
