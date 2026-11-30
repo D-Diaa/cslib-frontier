@@ -3323,6 +3323,75 @@ private def ReplayBufferedQuery {k : ℕ} {Q : Type} (tm : MultiTapeTM (k + 1) B
         cfg fuel).space ≤ space + (m - (k + 1 + 1)) ∧
       ∃ trace, query.runBranch ⟨cfg, stack⟩ trace = some ⟨embed layout result tapes heads, stack⟩
 
+open MultiTapeTM in
+private noncomputable def frameReplayQuery {k m : ℕ} {Q : Type}
+    (tm : MultiTapeTM (k + 1) Bool Q) (query : Fin (k + 1 + 1) ↪ Fin m)
+    (framing : Fin 3 ↪ Fin m) :=
+  (ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic
+    (frameWorkWord.extendTapes framing))).seq (prefixQuery tm query)
+
+open MultiTapeTM in
+private theorem frameReplayQuery_actions_length_le_one {k m : ℕ} {Q : Type}
+    (tm : MultiTapeTM (k + 1) Bool Q) (query : Fin (k + 1 + 1) ↪ Fin m)
+    (framing : Fin 3 ↪ Fin m) :
+    ∀ cfg : AuxPDA.Cfg m Bool Bool _ input,
+      ((frameReplayQuery tm query framing).actions cfg).length ≤ 1 :=
+  seq_actions_length_le_one _ _ (ofDeterministic_actions_length_le_one _)
+    (prefixQuery_actions_length_le_one _ _)
+
+open MultiTapeTM in
+/-- Run a buffered query from its raw register word, preserving the surrounding tapes and
+stack. The frame construction and the query both contribute to the work-head bound. -/
+private theorem frameReplayQuery_runBranch {k m : ℕ} {Q : Type}
+    (tm : MultiTapeTM (k + 1) Bool Q) (query : Fin (k + 1 + 1) ↪ Fin m)
+    (framing : Fin 3 ↪ Fin m) (hshared : framing 0 = query (Fin.last (k + 1)))
+    (hsep : ∀ i : Fin (k + 1), query i.castSucc ∉ Set.range framing)
+    (word answer : List Bool) (clock space : ℕ)
+    (hbuffered : ReplayBufferedQuery tm input word answer clock space)
+    (cells : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ) (stack : List Bool)
+    (hblank : ∀ i : Fin (k + 1), cells (query i.castSucc) = fun _ => none)
+    (hhead : ∀ i : Fin (k + 1), heads (query i.castSucc) = 0) :
+    let pre := frame word
+    let raw := embed framing
+      ((wordsCfgAt input 0 (some ()) ![[], word, []] []).shift ![1, 0, 0]) cells heads
+    let packed := embed framing
+      ((wordsCfgAt input 0 (some ()) ![pre, word, []] []).shift ![1, 0, 0]) cells heads
+    let result := InputPrefix.config pre (wordsCfg (pre ++ input) (none : Option Q)
+      (Function.update (fun _ => []) (Fin.last k) answer) [])
+    let buffered := embed query result packed.workTapes packed.workTapePos
+    let machine := frameReplayQuery tm query framing
+    let start := Sequential.start machine (⟨raw, stack⟩ : AuxPDA.Cfg m Bool Bool Unit input)
+    let done := Sequential.right (First := _) (⟨buffered, stack⟩ : AuxPDA.Cfg m Bool Bool _ input)
+    let packing := 6 * word.length + 15
+    machine.HaltsWithin (packing + clock) start ∧ done.Halted ∧
+      (∃! trace, machine.runBranch start trace = some done) ∧
+      ∀ {radius : ℕ}, (∀ i, |raw.workTapePos i| ≤ (radius : ℤ)) →
+        ∀ trace out, machine.runBranch start trace = some out → ∀ i,
+          |out.tapes.workTapePos i| ≤
+            (max (radius + packing) (max 1 radius + (space + (m - (k + 1 + 1)))) : ℕ) := by
+  intro pre raw packed result buffered machine start done packing
+  obtain ⟨fuel, hfuel, hclock, hspace, queryTrace, hquery⟩ :=
+    hbuffered query packed.workTapes packed.workTapePos stack
+  have hhalt : buffered.Halted := (InputPrefix.config_halted_iff pre _).mpr
+    (show (wordsCfg (pre ++ input) (none : Option Q)
+      (Function.update (fun _ => []) (Fin.last k) answer) []).Halted from rfl)
+  obtain ⟨hframe, htrace, hspace'⟩ := frameWorkWord_prefixQuery_runBranch tm query framing
+    hshared hsep word 0 cells heads hblank hhead stack hquery hhalt
+  let prep := ofMultiTapeCTM (StackSym := Bool)
+    (MultiTapeCTM.ofDeterministic (frameWorkWord.extendTapes framing))
+  have hstart : start = Sequential.left (prefixQuery tm query)
+      (⟨raw.withState (some prep.q₀), stack⟩ : AuxPDA.Cfg m Bool Bool _ input) := by
+    simp only [start, machine, frameReplayQuery, prep, Sequential.start, Sequential.left,
+      seq_q₀, Cfg.withState, Cfg.mapState, Option.elim_some]
+  rw [hstart]
+  exact ⟨hframe.mono (Nat.add_le_add_left ((hclock.length_le hquery).trans hfuel) packing),
+    Option.map_eq_none_iff.mpr hhalt, htrace, fun {_} hr trace out hrun i => by
+      apply hspace' hr _ trace out hrun i
+      intro choices final hfinal j
+      apply prefixQuery_abs_workTapePos_le_of_space tm query hclock hspace hfinal j
+      exact prefixQuery_initial_abs_workTapePos_le tm pre (frame_ne_nil word)
+        query packed.workTapes packed.workTapePos hr j⟩
+
 private def replayQueryBudget {R A : Type} (encR : R ↪ List Bool) (encA : A ↪ List Bool)
     (p : R × A) : ℕ :=
   (encR p.1).length + ((encA p.2).length.log2 + 1)
@@ -3809,6 +3878,49 @@ private theorem layerGateVisit_runBranch {q : ℕ} {State : Bool → Type} {Firs
     | succ index => by_cases h : cfg.tapes.workTapeSymbols eligible = some true <;>
         simp [layerGateChoices, h]
 
+private theorem layerGateVisit_runBranch_cons_iff {q : ℕ} {State : Bool → Type} {First : Type}
+    (eligible : Fin q) (phase : (choose : Bool) → CountingAuxPDA q Bool Bool (State choose))
+    (cfg : AuxPDA.Cfg q Bool Bool First input) (after : List ℕ) (hne : after ≠ [])
+    (final : AuxPDA.Cfg q Bool Bool (Option (Σ choose, State choose)) input) :
+    (layerGateVisit eligible phase).runBranch (Dispatch.entry State cfg) after = some final ↔
+      ∃ (take : Bool) (rest : List ℕ) (out : AuxPDA.Cfg q Bool Bool (State take) input),
+        (take = true → cfg.tapes.workTapeSymbols eligible = some true) ∧
+        after = (if take then 1 else 0) :: rest ∧
+        (phase take).runBranch (Dispatch.start phase take cfg) rest = some out ∧
+        Dispatch.embed take out = final := by
+  constructor
+  · intro hr
+    cases after with
+    | nil => exact (hne rfl).elim
+    | cons index rest =>
+      rw [layerGateVisit_runBranch] at hr
+      cases index with
+      | zero =>
+        obtain ⟨out, hp, he⟩ := Option.map_eq_some_iff.mp hr
+        exact ⟨false, rest, out, by intro h; contradiction, rfl, hp, he⟩
+      | succ index =>
+        cases index with
+        | zero =>
+          by_cases h : cfg.tapes.workTapeSymbols eligible = some true
+          · rw [ite_eq_left h] at hr
+            obtain ⟨out, hp, he⟩ := Option.map_eq_some_iff.mp hr
+            exact ⟨true, rest, out, fun _ => h, rfl, hp, he⟩
+          · rw [ite_eq_right h] at hr
+            contradiction
+        | succ index => contradiction
+  · rintro ⟨take, rest, out, ht, rfl, hr, rfl⟩
+    cases take with
+    | false =>
+      change (layerGateVisit eligible phase).runBranch (Dispatch.entry State cfg)
+        (0 :: rest) = some (Dispatch.embed false out)
+      rw [layerGateVisit_runBranch, hr]
+      rfl
+    | true =>
+      change (layerGateVisit eligible phase).runBranch (Dispatch.entry State cfg)
+        (1 :: rest) = some (Dispatch.embed true out)
+      rw [layerGateVisit_runBranch]
+      simp only [ht rfl, ite_true, hr, Option.map_some]
+
 private theorem layerGateVisit_haltsWithin {q : ℕ} {State : Bool → Type} {First : Type}
     (eligible : Fin q) (phase : (choose : Bool) → CountingAuxPDA q Bool Bool (State choose))
     (cfg : AuxPDA.Cfg q Bool Bool First input) (clock : ℕ)
@@ -4022,14 +4134,20 @@ private theorem installAndChooseLayerGate_correct {m : ℕ} {Phase : Bool → Ty
       (Dispatch.start phase true middle)) →
     ∃ beforeTrace,
       machine.HaltsWithin (installLayerReplyClock ws + (phaseClock + 1)) start ∧
-      ∀ trace (final : AuxPDA.Cfg m Bool Bool (Option (Σ choose, Phase choose)) input),
+      (∀ trace (final : AuxPDA.Cfg m Bool Bool (Option (Σ choose, Phase choose)) input),
         final.Halted →
         (machine.runBranch start trace = some (Sequential.right final) ↔
           ∃ (take : Bool) (rest : List ℕ) (out : AuxPDA.Cfg m Bool Bool (Phase take) input),
             (take = true → answer.isSome = true) ∧
             trace = beforeTrace ++ ((if take then 1 else 0) :: rest) ∧
             (phase take).runBranch (Dispatch.start phase take middle) rest = some out ∧
-            Dispatch.embed take out = final) := by
+            Dispatch.embed take out = final)) ∧
+      ∀ {r q : ℕ}, (∀ i, |entry.tapes.workTapePos i| ≤ (r : ℤ)) →
+        (∀ take, (take = true → answer.isSome = true) →
+          ∀ trace out, (phase take).runBranch (Dispatch.start phase take middle) trace =
+            some out → ∀ i, |out.tapes.workTapePos i| ≤ (q : ℤ)) →
+        ∀ trace out, machine.runBranch start trace = some out →
+          ∀ i, |out.tapes.workTapePos i| ≤ (max (r + installLayerReplyClock ws) q : ℕ) := by
   intro install select entry middle machine start hskip hreplay
   obtain ⟨hc, ⟨beforeTrace, ⟨hlen, hrun⟩, hu⟩, hflag, hword⟩ :=
     installLayerReplyAux_runBranch e pos ws output stack cells heads answer hreply hscratch
@@ -4045,7 +4163,7 @@ private theorem installAndChooseLayerGate_correct {m : ℕ} {Phase : Bool → Ty
   have hselect : select.HaltsWithin (phaseClock + 1) (Sequential.start select middle) :=
     layerGateVisit_haltsWithin (e 1) phase middle phaseClock hskip
       (fun hf => hreplay (hflag'.mp hf))
-  refine ⟨beforeTrace, ?_, ?_⟩
+  refine ⟨beforeTrace, ?_, ?_, ?_⟩
   · apply Sequential.haltsWithin_left install select hc
     intro indices other hr hh
     have he := runBranch_unique_of_actions_length_le_one install hdet hr hrun hh hmid
@@ -4066,38 +4184,201 @@ private theorem installAndChooseLayerGate_correct {m : ℕ} {Phase : Bool → Ty
         subst final
         contradiction
       | cons index rest =>
-        change (layerGateVisit (e 1) phase).runBranch (Dispatch.entry Phase middle)
-          (index :: rest) = some final at hs
-        rw [layerGateVisit_runBranch] at hs
-        cases index with
-        | zero =>
-          obtain ⟨out, hr, he⟩ := Option.map_eq_some_iff.mp hs
-          exact ⟨false, rest, out, by intro h; contradiction, rfl, hr, he⟩
-        | succ index =>
-          cases index with
-          | zero =>
-            by_cases h : middle.tapes.workTapeSymbols (e 1) = some true
-            · rw [ite_eq_left h] at hs
-              obtain ⟨out, hr, he⟩ := Option.map_eq_some_iff.mp hs
-              exact ⟨true, rest, out, fun _ => hflag'.mp h, rfl, hr, he⟩
-            · rw [ite_eq_right h] at hs
-              contradiction
-          | succ index => contradiction
+        obtain ⟨take, tail, out, ht, he, hr, rfl⟩ :=
+          (layerGateVisit_runBranch_cons_iff (e 1) phase middle (index :: rest)
+            (List.cons_ne_nil _ _) final).mp hs
+        exact ⟨take, tail, out, fun h => hflag'.mp (ht h),
+          congrArg (beforeTrace ++ ·) he, hr, rfl⟩
     · rintro ⟨take, rest, out, ht, rfl, hr, rfl⟩
-      refine ⟨_, rfl, ?_⟩
-      change (layerGateVisit (e 1) phase).runBranch (Dispatch.entry Phase middle)
-        ((if take then 1 else 0) :: rest) = some (Dispatch.embed take out)
-      cases take with
-      | false =>
-        change (layerGateVisit (e 1) phase).runBranch (Dispatch.entry Phase middle)
-          (0 :: rest) = some (Dispatch.embed false out)
-        rw [layerGateVisit_runBranch, hr]
-        rfl
-      | true =>
-        change (layerGateVisit (e 1) phase).runBranch (Dispatch.entry Phase middle)
-          (1 :: rest) = some (Dispatch.embed true out)
-        rw [layerGateVisit_runBranch]
-        simp only [hflag'.mpr (ht rfl), ite_true, hr, Option.map_some]
+      refine ⟨_, rfl, (layerGateVisit_runBranch_cons_iff (e 1) phase middle _
+        (List.cons_ne_nil _ _) _).mpr ?_⟩
+      exact ⟨take, rest, out, fun h => hflag'.mpr (ht h), rfl, hr, rfl⟩
+  · intro r q hr hphase trace final htrace
+    apply Sequential.runBranch_workTapePos install select entry
+      (P := fun pos => ∀ i, |pos i| ≤ (max (r + installLayerReplyClock ws) q : ℕ)) _ _ htrace
+    · intro indices out h i
+      exact (abs_workTapePos_le_of_length_le h hr (hc.length_le h) i).trans
+        (Int.ofNat_le.mpr (le_max_left _ _))
+    · intro indices other hother hhalt after out hafter i
+      have he := runBranch_unique_of_actions_length_le_one install hdet hother hrun hhalt hmid
+      rw [he, hrun, Option.some.injEq] at hother
+      subst other
+      cases after with
+      | nil =>
+        obtain rfl := Option.some.inj hafter
+        exact (abs_workTapePos_le_of_length_le hrun hr hlen i).trans
+          (Int.ofNat_le.mpr (le_max_left _ _))
+      | cons index rest =>
+        obtain ⟨take, tail, done, ht, _, hrunPhase, rfl⟩ :=
+          (layerGateVisit_runBranch_cons_iff (e 1) phase middle (index :: rest)
+            (List.cons_ne_nil _ _) out).mp hafter
+        exact (hphase take (fun h => hflag'.mp (ht h)) tail done hrunPhase i).trans
+          (Int.ofNat_le.mpr (le_max_right _ _))
+
+open MultiTapeTM in
+private noncomputable def queryAndChooseLayerGate {k m : ℕ} {Q : Type} {Phase : Bool → Type}
+    (tm : MultiTapeTM (k + 1) Bool Q) (query : Fin (k + 1 + 1) ↪ Fin m)
+    (framing : Fin 3 ↪ Fin m) (install : Fin 4 ↪ Fin m)
+    (phase : (choose : Bool) → CountingAuxPDA m Bool Bool (Phase choose)) :=
+  (frameReplayQuery tm query framing).seq (installAndChooseLayerGate install phase)
+
+open MultiTapeTM in
+/-- Running the cursor query from the retained registers prefixes the same deterministic
+trace to every visit. The only available steps after it are the certified skip and replay
+steps for the queried gate. -/
+private theorem queryAndChooseLayerGate_correct {k m : ℕ} {Q : Type} {Phase : Bool → Type}
+    (tm : MultiTapeTM (k + 1) Bool Q) (query : Fin (k + 1 + 1) ↪ Fin m)
+    (framing : Fin 3 ↪ Fin m) (e : Fin 4 ↪ Fin m)
+    (hshared : framing 0 = query (Fin.last (k + 1)))
+    (hsep : ∀ i : Fin (k + 1), query i.castSucc ∉ Set.range framing)
+    (hsource : e 2 = query (Fin.last k).castSucc)
+    (hdisjoint : ∀ i : Fin 4, i ≠ 2 → e i ∉ Set.range query ∧ e i ∉ Set.range framing)
+    (phase : (choose : Bool) → CountingAuxPDA m Bool Bool (Phase choose))
+    (registers : LayerScanRegisters) (answer : Option (List Bool)) (clock space phaseClock : ℕ)
+    (hquery : ReplayBufferedQuery tm input (encLayerScanRegisters registers)
+      (encOption encBits answer) clock space)
+    (ws : Fin 4 → List Bool) (hanswer : ws 2 = encOption encBits answer) (hscratch : ws 3 = [])
+    (cells : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ) (stack : List Bool)
+    (hblank : ∀ i : Fin (k + 1), cells (query i.castSucc) = fun _ => none)
+    (hhead : ∀ i : Fin (k + 1), heads (query i.castSucc) = 0)
+    (hcells : ∀ i : Fin 4, i ≠ 2 → cells (e i) = tapeOfList (ws i))
+    (hheads : ∀ i : Fin 4, i ≠ 2 → heads (e i) = 0) :
+    let word := encLayerScanRegisters registers
+    let pre := frame word
+    let raw := embed framing
+      ((wordsCfgAt input 0 (some ()) ![[], word, []] []).shift ![1, 0, 0]) cells heads
+    let packed := embed framing
+      ((wordsCfgAt input 0 (some ()) ![pre, word, []] []).shift ![1, 0, 0]) cells heads
+    let result := InputPrefix.config pre (wordsCfg (pre ++ input) (none : Option Q)
+      (Function.update (fun _ => []) (Fin.last k) (encOption encBits answer)) [])
+    let buffered := embed query result packed.workTapes packed.workTapePos
+    let middle := ⟨embed e (wordsCfgAt input 0 (none : Option InstallLayerReplyState)
+      (installedLayerReplyWords ws) []) buffered.workTapes buffered.workTapePos, stack⟩
+    let machine := queryAndChooseLayerGate tm query framing e phase
+    let start := Sequential.start machine (⟨raw, stack⟩ : AuxPDA.Cfg m Bool Bool Unit input)
+    let queryRadius (r : ℕ) := max (r + (6 * word.length + 15))
+      (max 1 r + (space + (m - (k + 1 + 1))))
+    (phase false).HaltsWithin phaseClock (Dispatch.start phase false middle) →
+    (answer.isSome = true → (phase true).HaltsWithin phaseClock
+      (Dispatch.start phase true middle)) →
+    ∃ beforeTrace,
+      machine.HaltsWithin
+        ((6 * word.length + 15 + clock) + (installLayerReplyClock ws + (phaseClock + 1))) start ∧
+      (∀ trace (final : AuxPDA.Cfg m Bool Bool (Option (Σ choose, Phase choose)) input),
+        final.Halted →
+        (machine.runBranch start trace = some (Sequential.right (Sequential.right final)) ↔
+          ∃ (take : Bool) (rest : List ℕ) (out : AuxPDA.Cfg m Bool Bool (Phase take) input),
+            (take = true → answer.isSome = true) ∧
+            trace = beforeTrace ++ ((if take then 1 else 0) :: rest) ∧
+            (phase take).runBranch (Dispatch.start phase take middle) rest = some out ∧
+            Dispatch.embed take out = final)) ∧
+      ∀ {r q : ℕ}, (∀ i, |raw.workTapePos i| ≤ (r : ℤ)) →
+        (∀ take, (take = true → answer.isSome = true) →
+          ∀ trace out, (phase take).runBranch (Dispatch.start phase take middle) trace =
+            some out → ∀ i, |out.tapes.workTapePos i| ≤ (q : ℤ)) →
+        ∀ trace out, machine.runBranch start trace = some out → ∀ i,
+          |out.tapes.workTapePos i| ≤ (max (queryRadius r + installLayerReplyClock ws) q : ℕ) := by
+  intro word pre raw packed result buffered middle machine start queryRadius hskip hreplay
+  let choose := installAndChooseLayerGate e phase
+  let read := frameReplayQuery tm query framing
+  obtain ⟨hclock, hdone, ⟨queryTrace, hrun, _⟩, hspan⟩ :=
+    frameReplayQuery_runBranch tm query framing hshared hsep word (encOption encBits answer)
+      clock space hquery cells heads stack hblank hhead
+  let readDone := Sequential.right
+    (First := MarkWorkState ⊕ ((Unit × Option Bool × Bool ⊕ RewindState) ⊕ RewindWorkState) ⊕
+      MarkWorkState) (⟨buffered, stack⟩ : AuxPDA.Cfg m Bool Bool _ input)
+  let install := installLayerReplyAux e
+  let selector := layerGateVisit (e 1) phase
+  let ready := wordsCfgAt input 0 (some install.q₀) ws []
+  have hcells' (i : Fin 4) : buffered.workTapes (e i) = ready.workTapes i := by
+    change _ = tapeOfList (ws i)
+    by_cases hi : i = 2
+    · subst i
+      rw [hsource, embed_workTapes_embed, InputPrefix.config_workTapes]
+      simp [hanswer, wordsCfg]
+    · rw [embed_workTapes_of_notMem_range _ _ _ _ (hdisjoint i hi).1,
+        embed_workTapes_of_notMem_range _ _ _ _ (hdisjoint i hi).2]
+      exact hcells i hi
+  have hheads' (i : Fin 4) : buffered.workTapePos (e i) = ready.workTapePos i := by
+    change _ = 0
+    by_cases hi : i = 2
+    · subst i
+      rw [hsource, embed_workTapePos_embed, InputPrefix.config_workTapePos]
+      rfl
+    · rw [embed_workTapePos_of_notMem_range _ _ _ _ (hdisjoint i hi).1,
+        embed_workTapePos_of_notMem_range _ _ _ _ (hdisjoint i hi).2]
+      exact hheads i hi
+  have hdata : embed e ready buffered.workTapes buffered.workTapePos =
+      buffered.withState (some install.q₀) := by
+    rw [embed_eq_of_forall_embed e _ hcells' hheads']
+    have he := InputPrefix.config_wordsCfg (input := input) pre (frame_ne_nil word)
+      (none : Option Q) (Function.update (fun _ => []) (Fin.last k) (encOption encBits answer)) []
+    refine Cfg.ext rfl ?_ rfl rfl ?_
+    · exact (congrArg Cfg.inputPos he).symm
+    · exact (congrArg Cfg.output he).symm
+  have hentry : Sequential.left selector
+      (⟨embed e ready buffered.workTapes buffered.workTapePos, stack⟩ :
+        AuxPDA.Cfg m Bool Bool _ input) = Sequential.start choose readDone := by
+    rw [hdata]
+    simp only [choose, selector, install, readDone, installAndChooseLayerGate, Sequential.left,
+      Sequential.start, Sequential.right, seq_q₀, Cfg.withState, Cfg.mapState, Option.elim_some]
+  obtain ⟨installTrace, hchoose, hselect, hchooseSpace⟩ :=
+    installAndChooseLayerGate_correct e phase 0 ws [] stack
+      buffered.workTapes buffered.workTapePos answer hanswer hscratch phaseClock hskip hreplay
+  change choose.HaltsWithin _ (Sequential.left selector
+    (⟨embed e ready buffered.workTapes buffered.workTapePos, stack⟩ :
+      AuxPDA.Cfg m Bool Bool _ input)) at hchoose
+  rw [hentry] at hchoose
+  have hstart : start = Sequential.left choose (Sequential.start read
+      (⟨raw, stack⟩ : AuxPDA.Cfg m Bool Bool Unit input)) := by
+    simp only [start, machine, read, choose, queryAndChooseLayerGate, Sequential.start,
+      Sequential.left, seq_q₀, Cfg.withState, Cfg.mapState, Option.elim_some]
+  rw [hstart]
+  have hdet := frameReplayQuery_actions_length_le_one (input := input) tm query framing
+  refine ⟨queryTrace ++ installTrace, ?_, ?_, ?_⟩
+  · apply Sequential.haltsWithin_left read choose hclock
+    intro indices other hother hhalt
+    have he := runBranch_unique_of_actions_length_le_one read hdet hother hrun hhalt hdone
+    rw [he, hrun, Option.some.injEq] at hother
+    rwa [← hother]
+  · intro trace final hf
+    change (read.seq choose).runBranch (Sequential.left choose (Sequential.start read
+      (⟨raw, stack⟩ : AuxPDA.Cfg m Bool Bool Unit input))) trace =
+      some (Sequential.right (Sequential.right final)) ↔ _
+    have hfinal : (Sequential.right (First := InstallLayerReplyState) final).Halted :=
+      Option.map_eq_none_iff.mpr hf
+    rw [Sequential.runBranch_eq_some_iff_after_deterministic_first read choose hdet
+      hrun hdone _ hfinal]
+    constructor
+    · rintro ⟨after, rfl, hafter⟩
+      have hr := (hselect after final hf).mp (hentry.symm ▸ hafter)
+      obtain ⟨take, rest, out, ht, rfl, hp, he⟩ := hr
+      exact ⟨take, rest, out, ht, List.append_assoc _ _ _ |>.symm, hp, he⟩
+    · rintro ⟨take, rest, out, ht, rfl, hp, he⟩
+      refine ⟨installTrace ++ ((if take then 1 else 0) :: rest), List.append_assoc _ _ _, ?_⟩
+      have hr := (hselect _ final hf).mpr ⟨take, rest, out, ht, rfl, hp, he⟩
+      exact hentry ▸ hr
+  · intro r q hraw hphase trace out htrace
+    have hread := hspan hraw
+    apply Sequential.runBranch_workTapePos read choose
+      (Sequential.start read (⟨raw, stack⟩ : AuxPDA.Cfg m Bool Bool Unit input))
+      (P := fun pos => ∀ i, |pos i| ≤ (max (queryRadius r + installLayerReplyClock ws) q : ℕ))
+      _ _ htrace
+    · intro indices other hother i
+      exact (hread indices other hother i).trans (Int.ofNat_le.mpr
+        ((Nat.le_add_right _ _).trans (le_max_left _ _)))
+    · intro indices other hother hhalt after final hafter
+      have he := runBranch_unique_of_actions_length_le_one read hdet hother hrun hhalt hdone
+      rw [he, hrun, Option.some.injEq] at hother
+      subst other
+      change choose.runBranch (Sequential.start choose readDone) after = some final at hafter
+      rw [← hentry] at hafter
+      have hready (i : Fin m) :
+          |(embed e ready buffered.workTapes buffered.workTapePos).workTapePos i| ≤
+            (queryRadius r : ℤ) := by
+        rw [hdata]
+        exact hread queryTrace readDone hrun i
+      exact hchooseSpace hready hphase after final hafter
 
 open MultiTapeTM in
 /-- The reply installer shares only its root destination with the replay machine.
