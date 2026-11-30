@@ -893,8 +893,8 @@ example : ∃ (G : Graph) (D : G.ContinuousDrawing) (a b : Fin G.edges.length),
         vertex edge hverts hends hpoint hroute zero_lt_one
     obtain ⟨r, _, hQ⟩ := Q.exists_rotation loopDrawing_embedding hdecl
     obtain ⟨s, _, hR⟩ := R.exists_rotation hD hG
-    have hwalk := Graph.ContinuousDrawing.DiskCuts.faceNext_subdivision
-      hQ hR hdecl vertex edge hends hpoint hcontact
+    have hwalk := (Graph.ContinuousDrawing.DiskCuts.faceNext_and_vertexSector_subdivision
+      hQ hR hdecl vertex edge hends hpoint hcontact).1
     refine ⟨Q, R, hsmall, e, hcontact (e, false), hcontact (e, true), r, s, ?_, ?_, ?_⟩
     · exact (hwalk ((e, false), false)).symm
     · exact (hwalk ((e, true), false)).symm
@@ -914,7 +914,7 @@ example : let z : ℂ := (1 / 2 : ℝ)
   have hhalf : half ∈ Ioo (0 : unitInterval) 1 :=
     ⟨(by norm_num : (0 : ℝ) < 1 / 2), (by norm_num : (1 / 2 : ℝ) < 1)⟩
   have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
-  obtain ⟨_, P, _, _, r, _, ei, f, _, _, _, _, _, _, _, hside⟩ :=
+  obtain ⟨_, P, _, _, r, _, ei, f, _, _, hsupport, _, _, _, _, _, _, _, _, _, hside⟩ :=
     drawing_embedding.exists_face_map_with_edge_side_accesses hdecl (by decide)
       (fun _ => half) (fun _ => hhalf)
   let d : twoEdges.Dart := (⟨0, by decide⟩, false)
@@ -926,8 +926,8 @@ example : let z : ℂ := (1 / 2 : ℝ)
     exact r.rotate.symm_apply_eq.mpr hrot.symm
   have hF : (Quotient.mk _ d : r.Face) = Quotient.mk _ d.reverse := by
     simpa only [hnext] using r.face_eq_next d.reverse
-  obtain ⟨hp₀, x, p, hp, _, hx⟩ := hside d true
-  obtain ⟨hq₀, y, q, hq, _, hy⟩ := hside d.reverse true
+  obtain ⟨_, hp₀, x, p, hp, _, hx⟩ := hside d
+  obtain ⟨_, hq₀, y, q, hq, _, hy⟩ := hside d.reverse
   have hmark : drawing.route d.1 half = ((1 / 2 : ℝ) : ℂ) := by
     exact congrArg Complex.ofReal (zero_add (1 / 2 : ℝ))
   have hp' : ((1 / 2 : ℝ) : ℂ) = P.vertex (Graph.subdivisionFaceDartEquiv ei (d, true)).vertex :=
@@ -935,6 +935,7 @@ example : let z : ℂ := (1 / 2 : ℝ)
   have hq' :
       ((1 / 2 : ℝ) : ℂ) = P.vertex (Graph.subdivisionFaceDartEquiv ei (d.reverse, true)).vertex :=
     (hq₀.trans hmark).symm
-  refine ⟨x, y, p.cast hp' rfl, q.cast hq' rfl, hp, hq, hx.symm.trans ?_⟩
-  rw [hF]
-  exact hy
+  refine ⟨x, y, p.cast hp' rfl, q.cast hq' rfl, ?_, ?_, ?_⟩
+  · simpa only [hsupport, Path.cast_coe] using hp
+  · simpa only [hsupport, Path.cast_coe] using hq
+  · rw [← hsupport, ← hx, hF, hy]

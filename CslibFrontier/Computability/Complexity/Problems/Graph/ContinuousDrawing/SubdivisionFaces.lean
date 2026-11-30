@@ -7,7 +7,7 @@ Authors: Erik Demaine
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.Rotation
+public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.VertexSectors
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Certificate
 public import CslibFrontier.Foundations.GroupTheory.Perm.Doubled
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.IntervalOrder
@@ -39,14 +39,37 @@ The piece stored under the same Boolean tag as the original dart starts at its o
     obtain ⟨⟨d, a⟩, rfl⟩ := edge.surjective e
     cases a <;> cases b <;> simp [Dart.reverse]
 
+/-- The first piece starts at the old endpoint. The second starts at the subdivision point. -/
+theorem subdivisionFaceDartEquiv_vertex {G H : Graph}
+    (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
+    (vertex : ({v // v ∈ G.vertices} ⊕ Fin G.edges.length) ↪ ℕ)
+    (edge : (Fin G.edges.length × Bool) ≃ Fin H.edges.length)
+    (hends : ∀ (e : Fin G.edges.length) (b c : Bool),
+      H.edgeEndpoint (edge (e, b)) c =
+        vertex (if b = c then .inl ⟨G.edgeEndpoint e c,
+          RotationSystem.vertex_mem hG (e, c)⟩ else .inr e))
+    (d : G.Dart) (second : Bool) :
+    (subdivisionFaceDartEquiv edge (d, second)).vertex =
+      vertex (if second then .inr d.1 else .inl ⟨d.vertex, RotationSystem.vertex_mem hG d⟩) := by
+  rcases d with ⟨e, b⟩
+  cases second <;> cases b <;> simp [subdivisionFaceDartEquiv, Dart.vertex, Dart.reverse, hends]
+
+/-- Reversing the first piece traverses the second piece of the reversed original dart. -/
+theorem subdivisionFaceDartEquiv_reverse_first {G H : Graph}
+    (edge : (Fin G.edges.length × Bool) ≃ Fin H.edges.length) (d : G.Dart) :
+    (subdivisionFaceDartEquiv edge (d, false)).reverse =
+      subdivisionFaceDartEquiv edge (d.reverse, true) := by
+  change _ = (Dart.reverse (G := H) (edge d.reverse.reverse, d.reverse.reverse.2))
+  rw [Dart.reverse_reverse]
+  rfl
+
 namespace ContinuousDrawing.DiskCuts
 
 variable {G H : Graph} {D : ContinuousDrawing G} {P : ContinuousDrawing H}
 
-/-- Matching contact points in a continuous subdivision conjugate the subdivided face
-successor to the original face successor with each dart doubled. This retains both
-directed occurrences of a bridge and both ends of a loop. -/
-theorem faceNext_subdivision {Q : D.DiskCuts} {R : P.DiskCuts}
+/-- Matching contact points in a continuous subdivision preserve the sectors at the old
+vertices and conjugate the face successor to the original with each dart doubled. -/
+theorem faceNext_and_vertexSector_subdivision {Q : D.DiskCuts} {R : P.DiskCuts}
     {r : RotationSystem G} {s : RotationSystem H}
     (hQ : Q.ClockwiseOrder r) (hR : R.ClockwiseOrder s)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices)
@@ -58,19 +81,20 @@ theorem faceNext_subdivision {Q : D.DiskCuts} {R : P.DiskCuts}
           RotationSystem.vertex_mem hG (e, c)⟩ else .inr e))
     (hpoint : ∀ v : {v // v ∈ G.vertices}, P.vertex (vertex (.inl v)) = D.vertex v.val)
     (hcontact : ∀ d : G.Dart, Q.contact d = R.contact (edge (d.1, d.2), d.2)) :
-    Function.Semiconj (subdivisionFaceDartEquiv edge)
-      (Equiv.Perm.doubled r.faceNext) s.faceNext := by
+    (Function.Semiconj (subdivisionFaceDartEquiv edge)
+      (Equiv.Perm.doubled r.faceNext) s.faceNext) ∧
+    ∀ d θ, R.InVertexSector s (subdivisionFaceDartEquiv edge (d, false)) θ ↔
+      Q.InVertexSector r d θ := by
   let outer (d : G.Dart) : H.Dart := (edge d, d.2)
   let old (d : G.Dart) := vertex (.inl ⟨d.vertex, RotationSystem.vertex_mem hG d⟩)
   let mid (e : Fin G.edges.length) := vertex (.inr e)
   have hinj : Function.Injective outer := fun _ _ he => edge.injective (congrArg Prod.fst he)
   have hout (d : G.Dart) : (outer d).vertex = old d := by
-    change H.edgeEndpoint (edge d) d.2 = _
-    rw [hends, ite_eq_left rfl]
-    rfl
+    exact subdivisionFaceDartEquiv_vertex hG vertex edge hends d false
   have hmid (d : G.Dart) : (outer d).reverse.vertex = mid d.1 := by
-    change H.edgeEndpoint (edge d) (!d.2) = _
-    rw [hends, ite_eq_right (fun he => Bool.not_ne_self _ he.symm)]
+    change (subdivisionFaceDartEquiv edge (d, false)).reverse.vertex = _
+    rw [subdivisionFaceDartEquiv_reverse_first]
+    exact subdivisionFaceDartEquiv_vertex hG vertex edge hends d.reverse true
   have hfiber (d e : G.Dart) : (outer d).vertex = (outer e).vertex ↔ d.vertex = e.vertex := by
     rw [hout, hout]
     exact ⟨fun he => congrArg Subtype.val (Sum.inl.inj (vertex.injective he)),
@@ -134,15 +158,18 @@ theorem faceNext_subdivision {Q : D.DiskCuts} {R : P.DiskCuts}
     have hmov : s.rotate (outer d).reverse ≠ (outer d).reverse := fun he =>
       hother (((s.sameCycle_iff _ _).mpr hsame).eq_of_left he).symm
     exact ((hmiddleCover d _ ((s.vertex_rotate _).trans (hmid d))).resolve_left hmov)
-  rintro ⟨d, b⟩
-  cases b
-  · change (outer d.reverse).reverse = s.rotate.symm (outer d).reverse
-    apply s.rotate.injective
-    rw [hswap, Dart.reverse_reverse, s.rotate.apply_symm_apply]
-  · change outer (r.rotate.symm d.reverse) = s.rotate.symm ((outer d.reverse).reverse.reverse)
-    rw [Dart.reverse_reverse]
-    apply s.rotate.injective
-    rw [horot, r.rotate.apply_symm_apply, s.rotate.apply_symm_apply]
+  refine ⟨?_, fun d θ => ?_⟩
+  · rintro ⟨d, b⟩
+    cases b
+    · change (outer d.reverse).reverse = s.rotate.symm (outer d).reverse
+      apply s.rotate.injective
+      rw [hswap, Dart.reverse_reverse, s.rotate.apply_symm_apply]
+    · change outer (r.rotate.symm d.reverse) = s.rotate.symm ((outer d.reverse).reverse.reverse)
+      rw [Dart.reverse_reverse]
+      apply s.rotate.injective
+      rw [horot, r.rotate.apply_symm_apply, s.rotate.apply_symm_apply]
+  · change R.InVertexSector s (outer d) θ ↔ Q.InVertexSector r d θ
+    simp only [InVertexSector, horot, hdir, hinj.eq_iff]
 
 end ContinuousDrawing.DiskCuts
 end Cslib.Complexity.Graph
