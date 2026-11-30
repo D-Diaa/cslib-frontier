@@ -13855,6 +13855,18 @@ private theorem layerCommandHandlerEntry_tapes {m : ℕ} {S : Type}
     exact ⟨embed_workTapes_of_notMem_range route localCfg _ _ hi,
       embed_workTapePos_of_notMem_range route localCfg _ _ hi⟩
 
+/-- Routing rewrites the prepared registers at their current origins. -/
+private theorem layerCommandHandlerEntry_heads_eq {m : ℕ} {S : Type}
+    (route : Fin 4 ↪ Fin m) (command : Option LayerControllerCommand)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (hOrigin : ∀ j, cfg.tapes.workTapePos (route j) = 0) :
+    (layerCommandHandlerEntry route command cfg).tapes.workTapePos = cfg.tapes.workTapePos := by
+  obtain ⟨selected, other⟩ := layerCommandHandlerEntry_tapes route command cfg
+  funext i
+  by_cases hi : i ∈ Set.range route
+  · obtain ⟨j, rfl⟩ := hi
+    exact (selected j).2.trans (hOrigin j).symm
+  · exact (other i hi).2
+
 private theorem layerCommandHandlerEntry_update {m : ℕ} {S : Type}
     (route : Fin 4 ↪ Fin m) (command : Option LayerControllerCommand)
     (cfg : AuxPDA.Cfg m Bool Bool S input) (slot : Fin 4) (cells : ℤ → Option Bool) :
@@ -17315,6 +17327,7 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
       let status := lift (layerReplayTapes core capacity layout.gate.status)
       let replyWidth (a : A) := Nat.mul wordFactor (Nat.succ (Nat.log2 (encA a).length))
       Finite Control ∧ Cslib.PolynomiallyBounded clock ∧
+        (∀ i, |layout.origin i| ≤ 1) ∧
         ComputableInSpace (fun a => layerSweepResetMarker spaceFactor (n a)) encA encBits
           (fun a => (n a).log2) ∧
         ∀ (a : A) (level : ℕ) (target : LayerGate (C a) level)
@@ -17507,7 +17520,7 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
   let call := loader.2.seq machine
   refine ⟨core, capacity, layout, layerMachineState call, call, callClock, spaceFactor, factor,
     inferInstanceAs (Finite (loader.1 ⊕ layerMachineState machine)), hCallClock,
-    layerSweepResetMarker_inSpace encA spaceFactor, ?_⟩
+    compiledReplayLayout_origin_le kw ki ko, layerSweepResetMarker_inSpace encA spaceFactor, ?_⟩
   intro a level target seed expectedCount expectedTotal incoming hCount hTotal
     request start w reference result hRequest hIncoming
   let length := n a
@@ -20236,6 +20249,7 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
       let width (a : A) := wordFactor * ((n a).log2 + 1)
       let requestWidth (a : A) := (9 * wordFactor + 1) * ((n a).log2 + 1)
       Finite Control ∧ Finite Boot ∧ Finite ReqControl ∧ Finite ReplyControl ∧
+        (∀ i, |layout.origin i| ≤ 1) ∧ 1 ≤ spaceFactor ∧
         Cslib.PolynomiallyBounded replyClock ∧ Cslib.PolynomiallyBounded clock ∧
         Cslib.PolynomiallyBounded writerClock ∧ Cslib.PolynomiallyBounded reqClock ∧
         ∀ (a : A) (level : ℕ)
@@ -20258,7 +20272,9 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
                 out.tapes.workTapeSymbols (lift reply) = some true
             incoming 5 = encLayerSweepRequest request →
             (∀ slot, slot ≠ 5 → (incoming slot).length ≤ 3 * width a) →
-            machine.HaltsWithin (clock (n a)) start ∧
+            (machine.HaltsWithin (clock (n a)) start ∧
+              (∀ trace out, machine.runBranch start trace = some out →
+                ∀ i, |out.tapes.workTapePos i| ≤ (spaceFactor * ((n a).log2 + 1) : ℕ))) ∧
               (first.HaltsWithin (writerClock (n a) + clock (n a)) cold ∧
                 (∀ path : first.toAuxPDA.RunPath (encA a), path.head = cold →
                   path.space ≤ (m + 1 + scratch) * (2 * max spaceFactor writerFactor + 1) *
@@ -20364,7 +20380,7 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
           (¬ Isolated → context.runPrepared (C a) (Nat.zero_lt_succ _) prepared = [none]) := by
   intro n s t count C depth bound
   obtain ⟨core, capacity, layout, S, sweep, sweepClock, markerFactor, wordFactor,
-    hFinite, hClock, hMarker, hsweep⟩ :=
+    hFinite, hClock, hOrigin, hMarker, hsweep⟩ :=
     exists_compiledNativeLayerScan (encA := encA) M eStack eState spaceWindow timeFactor timeDegree
   let m := core + 2 + 4 + capacity + 1
   obtain ⟨scratch, Boot, writer, writerClock, writerFactor, hBootFinite, hBootPoly, hBootDet,
@@ -20415,7 +20431,8 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
     markerFactor, scratch, Boot, writer, writerClock, writerFactor,
     reqWork, ReqControl, reqTM, reqClock, reqSpace,
     replyWork, ReplyControl, replyTM, replyClock, replySpace, replyFactor,
-    hCallFinite, hBootFinite, hReqFinite, hReplyFinite,
+    hCallFinite, hBootFinite, hReqFinite, hReplyFinite, hOrigin,
+    Nat.succ_le_of_lt (Nat.mul_pos (Nat.succ_pos m) (Nat.succ_pos (2 * radiusFactor))),
     hReplyClock, hpoly, hBootPoly, hReqClock, ?_⟩
   intro a level seed
   refine (fun calls => ⟨calls, ?_⟩) ?_
@@ -20516,7 +20533,7 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
       (fun trace out hr i => (hWriterHeads trace out hr i).trans (Int.ofNat_le.mpr hRadiusMax))
       hTime' (fun trace out hr i => (hStartHeads trace out hr i).trans
         (Int.ofNat_le.mpr (Nat.mul_le_mul_right L (le_max_left _ _))))
-  refine ⟨hTime', ⟨hFirstTime, ?_, hFirstTraces⟩, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨⟨hTime', hStartHeads⟩, ⟨hFirstTime, ?_, hFirstTraces⟩, ?_, ?_, ?_, ?_, ?_⟩
   · intro path hp
     apply le_trans (b := (m + 1 + scratch) * (2 * radius + 1))
     · apply first.space_le_of_runBranch_headRadius path (fun _ => 0) radius
@@ -21421,8 +21438,6 @@ private theorem layerValueExit_reentry {k m : ℕ} {S : Type}
   have hTapes := layerValueExit_selected e v entry.tapes ht
   have hStateWord : data.workTapes (e 2) = tapeOfList (encOption encNextLayerState next) :=
     hTapes 2
-  have hRouteHeads (i : Fin 4) : entry.tapes.workTapePos (route i) = 0 :=
-    hp (i.castLE (by decide : 4 ≤ 6))
   have hNotRoute {i : Fin m} (hi : i ∉ Set.range e) : i ∉ Set.range route := by
     rintro ⟨j, rfl⟩
     exact hi ⟨j.castLE (by decide : 4 ≤ 6), rfl⟩
@@ -21442,11 +21457,8 @@ private theorem layerValueExit_reentry {k m : ℕ} {S : Type}
       exact (layerValueExit_outside e v entry.tapes hi).trans he
   have hHead : data.workTapePos = cfg.tapes.workTapePos := by
     rw [layerValueExit_heads e v entry.tapes hp]
-    funext i
-    by_cases hi : i ∈ Set.range route
-    · obtain ⟨j, rfl⟩ := hi
-      exact (hRouteHeads j).trans (hReady.routeOrigin j).symm
-    · exact embed_workTapePos_of_notMem_range _ _ _ _ hi
+    exact layerCommandHandlerEntry_heads_eq route (some (layerCommandOfValue v))
+      cfg hReady.routeOrigin
   have hRoute : route 2 = bank.registers 3 := hState
   refine ⟨hReady.resume ⟨data, cfg.stack⟩ next hRoute hReady.packed.inputOrigin
     hReady.packed.outputBlank ?_ ?_, hTapes 4, hHead, hKeep⟩
@@ -22599,5 +22611,754 @@ private theorem nativeLayerControllerLoop_bounds {k m : ℕ} {Q Child : Type}
 end LayerControllerIteration
 
 end LayerExecution
+
+/-! ## Compiled controller tape layout -/
+
+section CompiledControllerTapeLayout
+
+open MultiTapeTM
+
+variable {input : List Bool}
+
+/-- The nested sweep is followed by the eight controller tapes, the two query blocks,
+and four individually addressed retained or scratch tapes. -/
+private abbrev controllerTapeCount (nested command reply : ℕ) :=
+  nested + 8 + (command + 1 + 1) + (reply + 1 + 1) + 4
+
+private def controllerSweepPad (n k q : ℕ) : Fin n ↪ Fin (controllerTapeCount n k q) :=
+  Fin.castLEEmb (by unfold controllerTapeCount; omega)
+
+private def controllerRouteBlock (n k q : ℕ) : Fin 8 ↪ Fin (controllerTapeCount n k q) :=
+  (Fin.natAddEmb n).trans (Fin.castLEEmb (by unfold controllerTapeCount; omega))
+
+private def controllerCommandQuery (n k q : ℕ) :
+    Fin (k + 1 + 1) ↪ Fin (controllerTapeCount n k q) :=
+  (Fin.natAddEmb (n + 8)).trans (Fin.castLEEmb (by unfold controllerTapeCount; omega))
+
+private def controllerReplyQuery (n k q : ℕ) :
+    Fin (q + 1 + 1) ↪ Fin (controllerTapeCount n k q) :=
+  (Fin.natAddEmb (n + 8 + (k + 1 + 1))).trans
+    (Fin.castLEEmb (by unfold controllerTapeCount; omega))
+
+private def controllerExtraBlock (n k q : ℕ) : Fin 4 ↪ Fin (controllerTapeCount n k q) :=
+  Fin.natAddEmb (n + 8 + (k + 1 + 1) + (q + 1 + 1))
+
+/-- Reuse the final query position for its input prefix. The retained word, scratch
+and result sit off the query block. -/
+private def LayerReplyTapes.ofQuery {k m : ℕ} (query : Fin (k + 1 + 1) ↪ Fin m)
+    (word scratch result : Fin m)
+    (hWord : word ∉ Set.range query) (hScratch : scratch ∉ Set.range query)
+    (hResult : result ∉ Set.range query)
+    (hWS : word ≠ scratch) (hWR : word ≠ result) (hSR : scratch ≠ result) :
+    LayerReplyTapes k m := by
+  let header := query (Fin.last (k + 1))
+  have hHeader : header ∈ Set.range query := ⟨_, rfl⟩
+  have hRegs : Function.Injective ![header, word, scratch, result] := by
+    have hn : ([header, word, scratch, result] : List (Fin m)).Nodup := by
+      simp only [List.nodup_cons, List.mem_cons, List.not_mem_nil, or_false, not_or]
+      exact ⟨⟨fun h => hWord (h ▸ hHeader), fun h => hScratch (h ▸ hHeader),
+        fun h => hResult (h ▸ hHeader)⟩, ⟨hWS, hWR⟩, hSR, ⟨id, List.nodup_nil⟩⟩
+    apply List.nodup_ofFn.mp
+    convert hn using 1
+    rfl
+  let regs : Fin 4 ↪ Fin m := ⟨![header, word, scratch, result], hRegs⟩
+  have hCopy : Function.Injective ![result, query (Fin.last k).castSucc, scratch] := by
+    have hs : query (Fin.last k).castSucc ∈ Set.range query := ⟨_, rfl⟩
+    have hn : ([result, query (Fin.last k).castSucc, scratch] : List (Fin m)).Nodup := by
+      simp only [List.nodup_cons, List.mem_cons, List.not_mem_nil, or_false, not_or]
+      exact ⟨⟨fun h => hResult (h.symm ▸ hs), hSR.symm⟩, fun h => hScratch (h ▸ hs),
+        ⟨id, List.nodup_nil⟩⟩
+    apply List.nodup_ofFn.mp
+    convert hn using 1
+    rfl
+  refine ⟨query, regs, ⟨_, hCopy⟩, rfl, ?_, rfl, rfl, rfl⟩
+  intro i
+  rintro ⟨j, he⟩
+  fin_cases j
+  · have hc : Fin.last (k + 1) = i.castSucc := query.injective he
+    exact (Fin.castSucc_ne_last i) hc.symm
+  · exact hWord ⟨i.castSucc, he.symm⟩
+  · exact hScratch ⟨i.castSucc, he.symm⟩
+  · exact hResult ⟨i.castSucc, he.symm⟩
+
+private def controllerCommandBank (n k q : ℕ) :
+    LayerReplyTapes k (controllerTapeCount n k q) := by
+  let extra := controllerExtraBlock n k q
+  let route := controllerRouteBlock n k q
+  let query := controllerCommandQuery n k q
+  have offExtra (j : Fin 4) : extra j ∉ Set.range query := by
+    rintro ⟨i, hi⟩
+    have he := congrArg Fin.val hi
+    change n + 8 + i.val = n + 8 + (k + 1 + 1) + (q + 1 + 1) + j.val at he
+    have := i.isLt
+    omega
+  have offRoute : route 2 ∉ Set.range query := by
+    rintro ⟨i, hi⟩
+    have he := congrArg Fin.val hi
+    change n + 8 + i.val = n + 2 at he
+    omega
+  refine LayerReplyTapes.ofQuery query (extra 0) (extra 1) (route 2)
+    (offExtra 0) (offExtra 1) offRoute (extra.injective.ne (by decide)) ?_ ?_
+  · intro h
+    have he := congrArg Fin.val h
+    change n + 8 + (k + 1 + 1) + (q + 1 + 1) + 0 = n + 2 at he
+    omega
+  · intro h
+    have he := congrArg Fin.val h
+    change n + 8 + (k + 1 + 1) + (q + 1 + 1) + 1 = n + 2 at he
+    omega
+
+private def controllerReplyBank (n k q : ℕ) (reply : Fin n) :
+    LayerReplyTapes q (controllerTapeCount n k q) := by
+  let extra := controllerExtraBlock n k q
+  let route := controllerRouteBlock n k q
+  let query := controllerReplyQuery n k q
+  let pad := controllerSweepPad n k q
+  refine LayerReplyTapes.ofQuery query (route 6) (extra 2) (pad reply) ?_ ?_ ?_ ?_ ?_ ?_
+  · rintro ⟨i, hi⟩
+    have he := congrArg Fin.val hi
+    change n + 8 + (k + 1 + 1) + i.val = n + 6 at he
+    omega
+  · rintro ⟨i, hi⟩
+    have he := congrArg Fin.val hi
+    change n + 8 + (k + 1 + 1) + i.val = n + 8 + (k + 1 + 1) + (q + 1 + 1) + 2 at he
+    have := i.isLt
+    omega
+  · rintro ⟨i, hi⟩
+    have he := congrArg Fin.val hi
+    change n + 8 + (k + 1 + 1) + i.val = reply.val at he
+    have := reply.isLt
+    omega
+  · intro h
+    have he := congrArg Fin.val h
+    change n + 6 = n + 8 + (k + 1 + 1) + (q + 1 + 1) + 2 at he
+    omega
+  · intro h
+    have he := congrArg Fin.val h
+    change n + 6 = reply.val at he
+    have := reply.isLt
+    omega
+  · intro h
+    have he := congrArg Fin.val h
+    change n + 8 + (k + 1 + 1) + (q + 1 + 1) + 2 = reply.val at he
+    have := reply.isLt
+    omega
+
+private theorem controllerRouteOutside (n k q : ℕ) (j : Fin 8) :
+    controllerRouteBlock n k q j ∉ Set.range (controllerSweepPad n k q) := by
+  rintro ⟨i, hi⟩
+  have he := congrArg Fin.val hi
+  change i.val = n + j.val at he
+  have := i.isLt
+  omega
+
+private theorem controllerCommandPlacement (n k q : ℕ) :
+    LayerControllerSweepPlacement (controllerCommandBank n k q) (controllerRouteBlock n k q)
+      (controllerSweepPad n k q) := by
+  refine ⟨controllerRouteOutside n k q, ?_, ?_, rfl⟩
+  · intro j
+    rintro ⟨i, he⟩
+    have hi := i.isLt
+    have hv := congrArg Fin.val he
+    fin_cases j
+    · change i.val = n + 8 + (k + 1) at hv
+      omega
+    · change i.val = n + 8 + (k + 1 + 1) + (q + 1 + 1) + 0 at hv
+      omega
+    · change i.val = n + 8 + (k + 1 + 1) + (q + 1 + 1) + 1 at hv
+      omega
+    · change i.val = n + 2 at hv
+      omega
+  · intro j
+    rintro ⟨i, he⟩
+    have hi := i.isLt
+    have hv := congrArg Fin.val he
+    change i.val = n + 8 + j.val at hv
+    omega
+
+private def controllerChildCopy (n k q : ℕ) (request : Fin n) :
+    Fin 3 ↪ Fin (controllerTapeCount n k q) := by
+  let pad := controllerSweepPad n k q
+  let route := controllerRouteBlock n k q
+  refine ⟨![pad request, route 7, route 3], List.nodup_ofFn.mp ?_⟩
+  have hSeven : pad request ≠ route 7 :=
+    fun he => controllerRouteOutside n k q 7 ⟨request, he⟩
+  have hThree : pad request ≠ route 3 :=
+    fun he => controllerRouteOutside n k q 3 ⟨request, he⟩
+  have hRoute : route 7 ≠ route 3 := route.injective.ne (by decide)
+  show ([pad request, route 7, route 3] : List (Fin (controllerTapeCount n k q))).Nodup
+  simp [hSeven, hThree, hRoute, List.nodup_cons]
+
+private def controllerPublication (n k q : ℕ) (reply : Fin n) :
+    Fin 3 ↪ Fin (controllerTapeCount n k q) := by
+  let pad := controllerSweepPad n k q
+  let route := controllerRouteBlock n k q
+  let extra := controllerExtraBlock n k q
+  refine ⟨![route 4, pad reply, extra 3], List.nodup_ofFn.mp ?_⟩
+  have hRoute : route 4 ≠ pad reply :=
+    fun he => controllerRouteOutside n k q 4 ⟨reply, he.symm⟩
+  have hExtra : route 4 ≠ extra 3 := by
+    intro he
+    have h := congrArg Fin.val he
+    change n + 4 = n + 8 + (k + 1 + 1) + (q + 1 + 1) + 3 at h
+    omega
+  have hPad : pad reply ≠ extra 3 := by
+    intro he
+    have h := congrArg Fin.val he
+    change reply.val = n + 8 + (k + 1 + 1) + (q + 1 + 1) + 3 at h
+    have := reply.isLt
+    omega
+  show ([route 4, pad reply, extra 3] : List (Fin (controllerTapeCount n k q))).Nodup
+  simp [hRoute, hExtra, hPad, List.nodup_cons]
+
+private theorem controllerTallySeparate (n k q : ℕ) :
+    let tape := controllerRouteBlock n k q 4
+    let bank := controllerCommandBank n k q
+    let route := layerValueRoute (layerControllerValueTapes (controllerRouteBlock n k q))
+    tape ≠ bank.registers 0 ∧ tape ≠ bank.registers 1 ∧
+      ¬ LayerControllerBlankTape bank route tape := by
+  intro tape bank route
+  refine ⟨?_, ?_, ?_⟩
+  · intro h
+    have hv := congrArg Fin.val h
+    change n + 4 = n + 8 + (k + 1) at hv
+    omega
+  · intro h
+    have hv := congrArg Fin.val h
+    change n + 4 = n + 8 + (k + 1 + 1) + (q + 1 + 1) + 0 at hv
+    omega
+  · rintro (h | ⟨i, h⟩ | ⟨i, _, h⟩)
+    · have hv := congrArg Fin.val h
+      change n + 4 = n + 8 + (k + 1 + 1) + (q + 1 + 1) + 1 at hv
+      omega
+    · have hv := congrArg Fin.val h
+      change n + 4 = n + 8 + i.val at hv
+      omega
+    · have hv := congrArg Fin.val h
+      change n + 4 = n + i.val at hv
+      have := i.isLt
+      omega
+
+
+
+/-- Outside the sweep, only the controller state and the retained request carry words. -/
+private def controllerOuterWord {n k q : ℕ} (r : LayerControllerRegisters)
+    (i : Fin (controllerTapeCount n k q)) : List Bool :=
+  if i.val = n + 2 then encOption encNextLayerState r.2
+  else if i.val = n + 8 + (k + 1 + 1) + (q + 1 + 1) then encLayerSweepRequest r.1
+  else []
+
+/-- Both query prefixes wait one cell to the right of the origin. -/
+private def controllerOuterHead {n k q : ℕ} (i : Fin (controllerTapeCount n k q)) : ℤ :=
+  if i.val = n + 8 + (k + 1) ∨ i.val = n + 8 + (k + 1 + 1) + (q + 1) then 1 else 0
+
+private def CompiledLayerControllerWorkspace {core capacity : ℕ} {S : Type} (k q : ℕ)
+    (layout : ReplayVisitLayout core) (marker : List Bool) (width : ℕ)
+    (cfg : AuxPDA.Cfg (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q) Bool Bool S input)
+    (regs : LayerControllerRegisters) : Prop :=
+  let n := core + 2 + 4 + capacity + 1 + 1
+  let pad := controllerSweepPad n k q
+  LayerSweepWorkspaceOn layout pad marker width cfg ∧
+    ∀ i ∉ Set.range pad,
+      cfg.tapes.workTapes i = tapeOfList (controllerOuterWord (n := n) (k := k) (q := q) regs i) ∧
+      cfg.tapes.workTapePos i = controllerOuterHead (n := n) (k := k) (q := q) i
+
+private theorem controllerSweepPad_notMem {n k q : ℕ} {i : Fin (controllerTapeCount n k q)}
+    (hi : n ≤ i.val) : i ∉ Set.range (controllerSweepPad n k q) := by
+  rintro ⟨j, hj⟩
+  have he : j.val = i.val := congrArg Fin.val hj
+  exact (not_lt_of_ge (he ▸ hi)) j.isLt
+
+private theorem CompiledLayerControllerWorkspace.blank_at {core capacity k q : ℕ} {S : Type}
+    {layout : ReplayVisitLayout core} {marker : List Bool} {width : ℕ}
+    {cfg : AuxPDA.Cfg (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q) Bool Bool S input}
+    {regs : LayerControllerRegisters}
+    (ready : CompiledLayerControllerWorkspace k q layout marker width cfg regs) :
+    let n := core + 2 + 4 + capacity + 1 + 1
+    ∀ i : Fin (controllerTapeCount n k q), n ≤ i.val → i.val ≠ n + 2 →
+      i.val ≠ n + 8 + (k + 1 + 1) + (q + 1 + 1) →
+      cfg.tapes.workTapes i = tapeOfList [] := by
+  intro n i hi hstate hcontext
+  rw [(ready.2 i (controllerSweepPad_notMem hi)).1]
+  change tapeOfList (if i.val = n + 2 then _ else
+    if i.val = n + 8 + (k + 1 + 1) + (q + 1 + 1) then _ else []) = _
+  rw [ite_eq_right hstate, ite_eq_right hcontext]
+
+private theorem CompiledLayerControllerWorkspace.origin_at {core capacity k q : ℕ} {S : Type}
+    {layout : ReplayVisitLayout core} {marker : List Bool} {width : ℕ}
+    {cfg : AuxPDA.Cfg (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q) Bool Bool S input}
+    {regs : LayerControllerRegisters}
+    (ready : CompiledLayerControllerWorkspace k q layout marker width cfg regs) :
+    let n := core + 2 + 4 + capacity + 1 + 1
+    ∀ i : Fin (controllerTapeCount n k q), n ≤ i.val → i.val ≠ n + 8 + (k + 1) →
+      i.val ≠ n + 8 + (k + 1 + 1) + (q + 1) → cfg.tapes.workTapePos i = 0 := by
+  intro n i hi hcmd hreply
+  rw [(ready.2 i (controllerSweepPad_notMem hi)).2]
+  change (if i.val = n + 8 + (k + 1) ∨
+    i.val = n + 8 + (k + 1 + 1) + (q + 1) then (1 : ℤ) else 0) = 0
+  rw [ite_eq_right (not_or.mpr ⟨hcmd, hreply⟩)]
+
+private theorem CompiledLayerControllerWorkspace.ready {core capacity k q : ℕ} {S : Type}
+    {layout : ReplayVisitLayout core} {marker : List Bool} {width : ℕ}
+    {cfg : AuxPDA.Cfg (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q) Bool Bool S input}
+    {regs : LayerControllerRegisters}
+    (hReady : CompiledLayerControllerWorkspace k q layout marker width cfg regs) :
+    let n := core + 2 + 4 + capacity + 1 + 1
+    LayerControllerWorkspaceReady layout (controllerSweepPad n k q)
+      (controllerCommandBank n k q) (controllerRouteBlock n k q) marker width cfg regs := by
+  intro n
+  let bank := controllerCommandBank n k q
+  let tapes := controllerRouteBlock n k q
+  let route := layerValueRoute (layerControllerValueTapes tapes)
+  have hPlace := controllerCommandPlacement n k q
+  obtain ⟨hInput, hOutput⟩ := hReady.1.inputOutput
+  refine ⟨⟨⟨hInput, hOutput, ?_, ?_⟩, ?_, ?_, ?_, ?_⟩, hReady.1, ?_⟩
+  · intro j
+    rw [(hReady.2 (bank.registers j) (hPlace.registerOutside j)).1]
+    fin_cases j
+    · change tapeOfList (if n + 8 + (k + 1) = n + 2 then _ else
+        if n + 8 + (k + 1) = n + 8 + (k + 1 + 1) + (q + 1 + 1) then _ else []) = _
+      rw [ite_eq_right (by omega), ite_eq_right (by omega)]
+      rfl
+    · change tapeOfList (if n + 8 + (k + 1 + 1) + (q + 1 + 1) + 0 = n + 2 then _ else
+        if n + 8 + (k + 1 + 1) + (q + 1 + 1) + 0 = n + 8 + (k + 1 + 1) + (q + 1 + 1)
+          then _ else []) = _
+      rw [ite_eq_right (by omega), ite_eq_left (by omega)]
+      rfl
+    · change tapeOfList (if n + 8 + (k + 1 + 1) + (q + 1 + 1) + 1 = n + 2 then _ else
+        if n + 8 + (k + 1 + 1) + (q + 1 + 1) + 1 = n + 8 + (k + 1 + 1) + (q + 1 + 1)
+          then _ else []) = _
+      rw [ite_eq_right (by omega), ite_eq_right (by omega)]
+      rfl
+    · change tapeOfList (if n + 2 = n + 2 then _ else _) = _
+      rw [ite_eq_left rfl]
+      rfl
+  · intro j
+    rw [(hReady.2 (bank.registers j) (hPlace.registerOutside j)).2]
+    fin_cases j
+    · change (if n + 8 + (k + 1) = n + 8 + (k + 1) ∨ _ then (1 : ℤ) else 0) = 1
+      simp
+    · change (if n + 8 + (k + 1 + 1) + (q + 1 + 1) + 0 = n + 8 + (k + 1) ∨
+        n + 8 + (k + 1 + 1) + (q + 1 + 1) + 0 = n + 8 + (k + 1 + 1) + (q + 1)
+        then (1 : ℤ) else 0) = 0
+      rw [ite_eq_right (by omega)]
+    · change (if n + 8 + (k + 1 + 1) + (q + 1 + 1) + 1 = n + 8 + (k + 1) ∨
+        n + 8 + (k + 1 + 1) + (q + 1 + 1) + 1 = n + 8 + (k + 1 + 1) + (q + 1)
+        then (1 : ℤ) else 0) = 0
+      rw [ite_eq_right (by omega)]
+    · change (if n + 2 = n + 8 + (k + 1) ∨ n + 2 = n + 8 + (k + 1 + 1) + (q + 1)
+        then (1 : ℤ) else 0) = 0
+      rw [ite_eq_right (by omega)]
+  · intro i
+    have hi := i.isLt
+    have h := hReady.blank_at (bank.query i.castSucc)
+      (show n ≤ n + 8 + i.val by omega) (show n + 8 + i.val ≠ n + 2 by omega)
+      (show n + 8 + i.val ≠ n + 8 + (k + 1 + 1) + (q + 1 + 1) by omega)
+    exact h.trans tapeOfList_nil
+  · intro i
+    have hi := i.isLt
+    exact hReady.origin_at (bank.query i.castSucc)
+      (show n ≤ n + 8 + i.val by omega) (show n + 8 + i.val ≠ n + 8 + (k + 1) by omega)
+      (show n + 8 + i.val ≠ n + 8 + (k + 1 + 1) + (q + 1) by omega)
+  · intro i hi
+    have hv := i.isLt
+    have hn : i.val ≠ 2 := fun he => hi (Fin.ext he)
+    exact (hReady.blank_at (route i) (show n ≤ n + i.val by omega)
+      (show n + i.val ≠ n + 2 by omega)
+      (show n + i.val ≠ n + 8 + (k + 1 + 1) + (q + 1 + 1) by omega)).trans tapeOfList_nil
+  · intro i
+    have hi := i.isLt
+    exact hReady.origin_at (route i)
+      (show n ≤ n + i.val by omega) (show n + i.val ≠ n + 8 + (k + 1) by omega)
+      (show n + i.val ≠ n + 8 + (k + 1 + 1) + (q + 1) by omega)
+  · intro i h
+    have hi := i.isLt
+    refine ⟨hReady.blank_at (tapes i) (show n ≤ n + i.val by omega)
+      (show n + i.val ≠ n + 2 by omega)
+      (show n + i.val ≠ n + 8 + (k + 1 + 1) + (q + 1 + 1) by omega),
+      hReady.origin_at (tapes i) (show n ≤ n + i.val by omega)
+        (show n + i.val ≠ n + 8 + (k + 1) by omega)
+        (show n + i.val ≠ n + 8 + (k + 1 + 1) + (q + 1) by omega)⟩
+
+
+/-- Initialize the outer controller around the nested sweep's unloaded request tapes. -/
+private noncomputable def compiledLayerControllerEntry {core capacity : ℕ} (k q : ℕ)
+    (layout : ReplayVisitLayout core) (marker : List Bool) (regs : LayerControllerRegisters) :
+    AuxPDA.Cfg (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q)
+      Bool Bool Unit input :=
+  let n := core + 2 + 4 + capacity + 1 + 1
+  let nested := appendLayerTallyTape (layerSweepLoadEntry (capacity := capacity) layout
+    (fun _ => [])) marker
+  nested.embedTapes (controllerSweepPad n k q)
+    (fun i => tapeOfList (controllerOuterWord (n := n) (k := k) (q := q) regs i))
+    (controllerOuterHead (n := n) (k := k) (q := q))
+
+private theorem compiledLayerControllerEntry_ready {core capacity : ℕ} (k q : ℕ)
+    (layout : ReplayVisitLayout core) (marker : List Bool) (regs : LayerControllerRegisters)
+    (width : ℕ) :
+    CompiledLayerControllerWorkspace k q layout marker width
+      (compiledLayerControllerEntry (input := input) (capacity := capacity) k q layout marker regs)
+      regs := by
+  let n := core + 2 + 4 + capacity + 1 + 1
+  let pad := controllerSweepPad n k q
+  let nested := appendLayerTallyTape (layerSweepLoadEntry (capacity := capacity) (input := input)
+    layout (fun _ => [])) marker
+  let cells (i : Fin (controllerTapeCount n k q)) :=
+    tapeOfList (controllerOuterWord (n := n) (k := k) (q := q) regs i)
+  let heads := controllerOuterHead (n := n) (k := k) (q := q)
+  let cfg := nested.embedTapes pad cells heads
+  refine ⟨LayerSweepWorkspaceOn.of_embedding layout pad marker width nested cfg cells heads
+    rfl rfl ⟨fun _ => [], fun _ => Nat.zero_le _, rfl⟩, ?_⟩
+  intro i hi
+  exact ⟨embed_workTapes_of_notMem_range pad nested.tapes cells heads hi,
+    embed_workTapePos_of_notMem_range pad nested.tapes cells heads hi⟩
+
+/-- Routing and packet unpacking leave the query blocks and extra tapes unmodified. -/
+private theorem controllerChildLoad_outside {n k q : ℕ} {S : Type}
+    (cfg : AuxPDA.Cfg (controllerTapeCount n k q) Bool Bool S input)
+    (command : LayerChildCommand) (i : Fin (controllerTapeCount n k q)) (hi : n + 8 ≤ i.val) :
+    let tapes := controllerRouteBlock n k q
+    let route := layerValueRoute (layerControllerValueTapes tapes)
+    let entry := layerCommandHandlerEntry route (some (.child command)) cfg
+    let bank := layerControllerChildPacketTapes tapes
+    layerChildCallCells bank command entry.tapes.workTapes i = cfg.tapes.workTapes i ∧
+      entry.tapes.workTapePos i = cfg.tapes.workTapePos i := by
+  intro tapes route entry bank
+  have hSep : i ∉ Set.range route := by
+    rintro ⟨j, hj⟩
+    have he := congrArg Fin.val hj
+    change n + j.val = i.val at he
+    have := j.isLt
+    omega
+  have hWord : i ≠ bank 0 := by
+    intro h
+    have he := congrArg Fin.val h
+    change i.val = n + 6 at he
+    omega
+  have hRequest : i ≠ bank 1 := by
+    intro h
+    have he := congrArg Fin.val h
+    change i.val = n + 7 at he
+    omega
+  obtain ⟨_, hKeep⟩ := layerCommandHandlerEntry_tapes route (some (.child command)) cfg
+  refine ⟨?_, (hKeep i hSep).2⟩
+  rw [layerChildCallCells, Function.update_of_ne hRequest, Function.update_of_ne hWord]
+  exact (hKeep i hSep).1
+
+private theorem compiledLayerControllerChild_placements {core capacity k q : ℕ} {S : Type}
+    {layout : ReplayVisitLayout core} {marker : List Bool} {width : ℕ}
+    {cfg : AuxPDA.Cfg (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q) Bool Bool S input}
+    {regs : LayerControllerRegisters}
+    (ready : CompiledLayerControllerWorkspace k q layout marker width cfg regs)
+    (command : LayerChildCommand) :
+    let n := core + 2 + 4 + capacity + 1 + 1
+    ∀ (status reply : Fin n), status ≠ reply →
+      let pad := controllerSweepPad n k q
+      let tapes := controllerRouteBlock n k q
+      let route := layerValueRoute (layerControllerValueTapes tapes)
+      let entry := layerCommandHandlerEntry route (some (.child command)) cfg
+      let bank := layerControllerChildPacketTapes tapes
+      let r := controllerReplyBank n k q reply
+      let pub := controllerPublication n k q reply
+      let loaded := layerChildCallCells bank command entry.tapes.workTapes
+      LayerChildReplyPlacement pad bank reply r loaded entry.tapes.workTapePos ∧
+        LayerChildPublicationPlacement pad pub (r.registers 3) (pad status)
+          loaded entry.tapes.workTapePos := by
+  intro n status reply hSep pad tapes route entry bank r pub loaded
+  have hWork (i : Fin (controllerTapeCount n k q)) (hi : n + 8 ≤ i.val)
+      (hc : i.val ≠ n + 8 + (k + 1 + 1) + (q + 1 + 1)) :
+      loaded i = tapeOfList [] := by
+    have hState : i.val ≠ n + 2 := by omega
+    exact (controllerChildLoad_outside cfg command i hi).1.trans
+      (ready.blank_at i (by omega) hState hc)
+  have hOrigin (i : Fin (controllerTapeCount n k q)) (hi : n + 8 ≤ i.val)
+      (hCmd : i.val ≠ n + 8 + (k + 1)) (hReply : i.val ≠ n + 8 + (k + 1 + 1) + (q + 1)) :
+      entry.tapes.workTapePos i = 0 :=
+    (controllerChildLoad_outside cfg command i hi).2.trans
+      (ready.origin_at i (by omega) hCmd hReply)
+  have hHeader : entry.tapes.workTapePos (r.registers 0) = 1 := by
+    have hr : n + 8 ≤ (r.registers 0).val := by
+      change n + 8 ≤ n + 8 + (k + 1 + 1) + (q + 1)
+      omega
+    rw [(controllerChildLoad_outside cfg command (r.registers 0) hr).2,
+      (ready.2 _ (controllerSweepPad_notMem (by omega))).2]
+    change (if n + 8 + (k + 1 + 1) + (q + 1) = n + 8 + (k + 1) ∨
+      n + 8 + (k + 1 + 1) + (q + 1) = n + 8 + (k + 1 + 1) + (q + 1)
+      then (1 : ℤ) else 0) = 1
+    simp
+  have hEntry := layerChildController_entryTapes tapes command cfg ready.ready.scratch
+  refine ⟨⟨rfl, rfl, controllerRouteOutside n k q 6, (hEntry 6).2, ?_, ?_,
+    hHeader, ?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨rfl, ⟨reply, rfl⟩, ?_,
+    controllerRouteOutside n k q 4, ?_, (hEntry 4).2, ?_, ?_, ?_⟩⟩
+  · exact controllerSweepPad_notMem (show n ≤ n + 8 + (k + 1 + 1) + (q + 1) by omega)
+  · exact hWork _ (show n + 8 ≤ n + 8 + (k + 1 + 1) + (q + 1) by omega)
+      (show n + 8 + (k + 1 + 1) + (q + 1) ≠ n + 8 + (k + 1 + 1) + (q + 1 + 1) by omega)
+  · exact controllerSweepPad_notMem (show n ≤ n + 8 + (k + 1 + 1) + (q + 1 + 1) + 2 by omega)
+  · exact hWork _ (show n + 8 ≤ n + 8 + (k + 1 + 1) + (q + 1 + 1) + 2 by omega)
+      (show n + 8 + (k + 1 + 1) + (q + 1 + 1) + 2 ≠ n + 8 + (k + 1 + 1) + (q + 1 + 1) by omega)
+  · exact hOrigin _ (show n + 8 ≤ n + 8 + (k + 1 + 1) + (q + 1 + 1) + 2 by omega)
+      (show n + 8 + (k + 1 + 1) + (q + 1 + 1) + 2 ≠ n + 8 + (k + 1) by omega)
+      (show n + 8 + (k + 1 + 1) + (q + 1 + 1) + 2 ≠ n + 8 + (k + 1 + 1) + (q + 1) by omega)
+  · intro i
+    exact controllerSweepPad_notMem (show n ≤ n + 8 + (k + 1 + 1) + i.val by omega)
+  · intro i
+    have hi := i.isLt
+    exact (hWork _ (show n + 8 ≤ n + 8 + (k + 1 + 1) + i.val by omega)
+      (show n + 8 + (k + 1 + 1) + i.val ≠ n + 8 + (k + 1 + 1) + (q + 1 + 1) by omega)).trans
+        tapeOfList_nil
+  · intro i
+    have hi := i.isLt
+    exact hOrigin _ (show n + 8 ≤ n + 8 + (k + 1 + 1) + i.val by omega)
+      (show n + 8 + (k + 1 + 1) + i.val ≠ n + 8 + (k + 1) by omega)
+      (show n + 8 + (k + 1 + 1) + i.val ≠ n + 8 + (k + 1 + 1) + (q + 1) by omega)
+  · exact pad.injective.ne hSep
+  · change layerChildCallCells bank command entry.tapes.workTapes (tapes 4) = _
+    rw [layerChildCallCells,
+      Function.update_of_ne (show tapes 4 ≠ bank 1 from
+        tapes.injective.ne (by decide : (4 : Fin 8) ≠ 7)),
+      Function.update_of_ne (show tapes 4 ≠ bank 0 from
+        tapes.injective.ne (by decide : (4 : Fin 8) ≠ 6))]
+    exact (hEntry 4).1
+  · exact controllerSweepPad_notMem (show n ≤ n + 8 + (k + 1 + 1) + (q + 1 + 1) + 3 by omega)
+  · exact hWork _ (show n + 8 ≤ n + 8 + (k + 1 + 1) + (q + 1 + 1) + 3 by omega)
+      (show n + 8 + (k + 1 + 1) + (q + 1 + 1) + 3 ≠ n + 8 + (k + 1 + 1) + (q + 1 + 1) by omega)
+  · exact hOrigin _ (show n + 8 ≤ n + 8 + (k + 1 + 1) + (q + 1 + 1) + 3 by omega)
+      (show n + 8 + (k + 1 + 1) + (q + 1 + 1) + 3 ≠ n + 8 + (k + 1) by omega)
+      (show n + 8 + (k + 1 + 1) + (q + 1 + 1) + 3 ≠ n + 8 + (k + 1 + 1) + (q + 1) by omega)
+
+
+/-- The controller's concrete packet tapes execute a compiled sweep on the supplied
+request, with its tape bound and clock propagated through the routing prefix. -/
+private theorem compiledLayerControllerChild_raw {core capacity k q : ℕ} {S T : Type} [Finite S]
+    {layout : ReplayVisitLayout core} {marker : List Bool} {workspaceWidth : ℕ}
+    {cfg : AuxPDA.Cfg (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q) Bool Bool T input}
+    {regs : LayerControllerRegisters}
+    (ready : CompiledLayerControllerWorkspace k q layout marker workspaceWidth cfg regs)
+    (sweep : CountingAuxPDA (core + 2 + 4 + capacity + 1 + 1) Bool Bool S)
+    (command : LayerChildCommand) (incoming : Fin 6 → List Bool)
+    (sweepClock width radius : ℕ)
+    (hHeads : ∀ i, |cfg.tapes.workTapePos i| ≤ (radius : ℤ))
+    (hPrior : (incoming 5).length ≤ width)
+    (hPacket : (layerChildControllerPacketWord command).length ≤ width) :
+    let n := core + 2 + 4 + capacity + 1 + 1
+    let pad := controllerSweepPad n k q
+    let tapes := controllerRouteBlock n k q
+    let route := layerValueRoute (layerControllerValueTapes tapes)
+    let entry := layerCommandHandlerEntry route (some (.child command)) cfg
+    let bank := layerControllerChildPacketTapes tapes
+    let slot := layerAppendEmbedding _ (layerSweepEntryDestination layout capacity 5)
+    let copy := controllerChildCopy n k q slot
+    let prepared := Function.update incoming 5 (encLayerSweepRequest command.request)
+    let start := Sequential.start sweep
+      (appendLayerTallyTape (layerSweepLoadEntry (capacity := capacity) (input := input)
+        layout prepared) marker)
+    sweep.HaltsWithin sweepClock start →
+    (∀ trace out, sweep.runBranch start trace = some out →
+      ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ)) →
+    NativeLayerChildCallSpec layout pad bank copy sweep input command incoming marker
+      entry.tapes.workTapes entry.tapes.workTapePos sweepClock width radius := by
+  intro n pad tapes route entry bank slot copy prepared start hSweep hRadius
+  have hReady := ready.ready
+  have hw := layerChildController_entryTapes tapes command cfg hReady.scratch
+  have hOutside (j : Fin 4) : bank j ∉ Set.range pad :=
+    controllerRouteOutside n k q (![6, 7, 2, 3] j)
+  have hPos : entry.tapes.workTapePos = cfg.tapes.workTapePos :=
+    layerCommandHandlerEntry_heads_eq route (some (.child command)) cfg hReady.registers.routeOrigin
+  refine nativeLayerChildCall_correct layout pad bank copy hOutside rfl rfl rfl sweep command
+    incoming marker entry.tapes.workTapes entry.tapes.workTapePos sweepClock width radius
+    ?_ ?_ (hw 6).1 (hw 7).1 (hw 2).1 (hw 3).1 hPrior hPacket hSweep hRadius
+  · rw [hPos]
+    exact hHeads
+  · intro j
+    fin_cases j
+    · exact (hw 6).2
+    · exact (hw 7).2
+    · exact (hw 2).2
+    · exact (hw 3).2
+
+
+/-- The next live command has the same outer tape layout, with its new state in
+the command register. The nested sweep may hold different bounded scratch words. -/
+private theorem CompiledLayerControllerWorkspace.resume {core capacity k q : ℕ} {S T : Type}
+    {layout : ReplayVisitLayout core} {marker : List Bool} {width : ℕ}
+    {cfg : AuxPDA.Cfg (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q) Bool Bool S input}
+    {out : AuxPDA.Cfg (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q) Bool Bool T input}
+    {regs : LayerControllerRegisters}
+    (ready : CompiledLayerControllerWorkspace k q layout marker width cfg regs)
+    (next : Option (NextLayerState ℕ)) :
+    let n := core + 2 + 4 + capacity + 1 + 1
+    let pad := controllerSweepPad n k q
+    let state := controllerRouteBlock n k q 2
+    LayerSweepWorkspaceOn layout pad marker width out →
+    out.tapes.workTapes state = tapeOfList (encOption encNextLayerState next) →
+    out.tapes.workTapePos state = 0 →
+    (∀ i ∉ Set.range pad, i ≠ state →
+      out.tapes.workTapes i = cfg.tapes.workTapes i ∧
+        out.tapes.workTapePos i = cfg.tapes.workTapePos i) →
+    CompiledLayerControllerWorkspace k q layout marker width out (regs.1, next) := by
+  intro n pad state hSweep hWritten hOrigin hKeep
+  refine ⟨hSweep, ?_⟩
+  intro i hi
+  by_cases hState : i = state
+  · subst i
+    refine ⟨hWritten.trans ?_, hOrigin.trans ?_⟩
+    · change _ = tapeOfList (if n + 2 = n + 2 then _ else _)
+      rw [ite_eq_left rfl]
+    · change (0 : ℤ) = if n + 2 = n + 8 + (k + 1) ∨
+        n + 2 = n + 8 + (k + 1 + 1) + (q + 1) then 1 else 0
+      rw [ite_eq_right (by omega)]
+  · obtain ⟨hw, hp⟩ := hKeep i hi hState
+    obtain ⟨oldWord, oldHead⟩ := ready.2 i hi
+    have hn : i.val ≠ n + 2 := fun he => hState (Fin.ext he)
+    refine ⟨hw.trans (oldWord.trans ?_), hp.trans oldHead⟩
+    change tapeOfList (if i.val = n + 2 then _ else _) =
+      tapeOfList (if i.val = n + 2 then _ else _)
+    rw [ite_eq_right hn, ite_eq_right hn]
+
+/-- An advance preserves the concrete layout, including the blank tally tape.
+This uses the same resumption rule as a child reply. -/
+private theorem CompiledLayerControllerWorkspace.resumeValue {core capacity k q : ℕ} {S T : Type}
+    {layout : ReplayVisitLayout core} {marker : List Bool} {width : ℕ}
+    {cfg : AuxPDA.Cfg (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q) Bool Bool S input}
+    {out : AuxPDA.Cfg (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q) Bool Bool T input}
+    {regs : LayerControllerRegisters}
+    (ready : CompiledLayerControllerWorkspace k q layout marker width cfg regs)
+    (next : Option (NextLayerState ℕ)) :
+    let n := core + 2 + 4 + capacity + 1 + 1
+    let tapes := controllerRouteBlock n k q
+    LayerControllerWorkspaceReady layout (controllerSweepPad n k q)
+      (controllerCommandBank n k q) tapes marker width out (regs.1, next) →
+    out.tapes.workTapePos = cfg.tapes.workTapePos →
+    (∀ i, i ≠ tapes 2 → i ≠ tapes 4 → out.tapes.workTapes i = cfg.tapes.workTapes i) →
+    CompiledLayerControllerWorkspace k q layout marker width out (regs.1, next) := by
+  intro n tapes hReady hHead hOther
+  refine ready.resume next hReady.sweep (hReady.registers.packed.words 3)
+    (hReady.registers.routeOrigin 2) ?_
+  intro i _ hs
+  refine ⟨?_, congrFun hHead i⟩
+  by_cases h : i = tapes 4
+  · subst i
+    exact (hReady.scratch 4 (by decide)).1.trans (ready.ready.scratch 4 (by decide)).1.symm
+  · exact hOther i hs h
+
+
+/-- Loaded words and the reset marker do not change the one-cell framing origins. -/
+private theorem layerSweepEntry_headRadius {core capacity : ℕ} (layout : ReplayVisitLayout core)
+    (words : Fin 6 → List Bool) (marker : List Bool) (radius : ℕ) (hRadius : 1 ≤ radius)
+    (hLayout : ∀ i, |layout.origin i| ≤ (radius : ℤ)) :
+    ∀ i : Fin (core + 2 + 4 + capacity + 1 + 1),
+      |(appendLayerTallyTape (layerSweepLoadEntry (input := input) layout words)
+        marker).tapes.workTapePos i| ≤ (radius : ℤ) := by
+  intro i
+  apply appendLayerTallyTape_abs_workTapePos_le
+  change ∀ i, |((⟨0, 0, 0, [], 0, 0⟩ : LayerSweepRequest).initialCfg (input := input)
+    (capacity := capacity) (S := Unit) layout).tapes.workTapePos i| ≤ (radius : ℤ)
+  intro j
+  apply appendLayerTallyTape_abs_workTapePos_le
+  let lift := layerReplayTapes core capacity
+  let framingTape := layerFrameLayout (core + 2) capacity 0
+  intro p
+  dsimp only [initialNativeLayerScan, AuxPDA.Cfg.embedTapes]
+  change |(embed lift (initialReplayCfg (input := input) (S := Unit) layout 0 []).tapes _
+    (fun v => if v = framingTape then 1 else 0)).workTapePos p| ≤ _
+  by_cases hp : p ∈ Set.range lift
+  · obtain ⟨v, rfl⟩ := hp
+    rw [embed_workTapePos_embed]
+    change |if v ∈ layout.scratch then layout.origin v else 0| ≤ _
+    split
+    · exact hLayout v
+    · rw [abs_zero]
+      exact Int.natCast_nonneg _
+  · rw [embed_workTapePos_of_notMem_range _ _ _ _ hp]
+    split
+    · rw [abs_one]
+      exact Int.ofNat_le.mpr hRadius
+    · rw [abs_zero]
+      exact Int.natCast_nonneg _
+
+/-- A ready controller keeps every work head within the sweep entry's radius. -/
+private theorem CompiledLayerControllerWorkspace.headRadius {core capacity k q : ℕ} {S : Type}
+    {layout : ReplayVisitLayout core} {marker : List Bool} {width : ℕ}
+    {cfg : AuxPDA.Cfg (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q) Bool Bool S input}
+    {regs : LayerControllerRegisters}
+    (ready : CompiledLayerControllerWorkspace k q layout marker width cfg regs)
+    (radius : ℕ) (hRadius : 1 ≤ radius) (hLayout : ∀ i, |layout.origin i| ≤ (radius : ℤ))
+    (i : Fin (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q)) :
+    |cfg.tapes.workTapePos i| ≤ (radius : ℤ) := by
+  let n := core + 2 + 4 + capacity + 1 + 1
+  let pad := controllerSweepPad n k q
+  by_cases hi : i ∈ Set.range pad
+  · obtain ⟨j, rfl⟩ := hi
+    obtain ⟨words, _, he⟩ := ready.1
+    have hp := congrArg (fun c => c.tapes.workTapePos j) he
+    change cfg.tapes.workTapePos (pad j) = _ at hp
+    rw [hp]
+    exact layerSweepEntry_headRadius layout words marker radius hRadius hLayout j
+  · rw [(ready.2 i hi).2]
+    unfold controllerOuterHead
+    split
+    · rw [abs_one]
+      exact Int.ofNat_le.mpr hRadius
+    · rw [abs_zero]
+      exact Int.natCast_nonneg _
+
+/-- Discharge the packet, placement, and reuse obligations of the child handler
+on the fixed layout. The sweep and its certified reply update determine its behavior. -/
+private theorem compiledLayerControllerChild_prepare {core capacity k q : ℕ} {S T R : Type}
+    [Finite S] {layout : ReplayVisitLayout core} {marker : List Bool} {workspaceWidth : ℕ}
+    {cfg : AuxPDA.Cfg (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q) Bool Bool T input}
+    {regs : LayerControllerRegisters}
+    (ready : CompiledLayerControllerWorkspace k q layout marker workspaceWidth cfg regs)
+    (sweep : CountingAuxPDA (core + 2 + 4 + capacity + 1 + 1) Bool Bool S)
+    (replyTM : MultiTapeTM (q + 1) Bool R) (command : LayerChildCommand)
+    (sweepClock width radius replyClock replySpace replyWidth : ℕ)
+    (hRadiusPositive : 1 ≤ radius) (hLayout : ∀ i, |layout.origin i| ≤ (radius : ℤ))
+    (hWidth : workspaceWidth ≤ width)
+    (hPacket : (layerChildControllerPacketWord command).length ≤ width) :
+    let n := core + 2 + 4 + capacity + 1 + 1
+    let pad := controllerSweepPad n k q
+    let tapes := controllerRouteBlock n k q
+    let route := layerValueRoute (layerControllerValueTapes tapes)
+    let entry := layerCommandHandlerEntry route (some (.child command)) cfg
+    let bank := layerControllerChildPacketTapes tapes
+    let lift := layerAppendEmbedding (core + 2 + 4 + capacity + 1)
+    let status := lift (layerSweepStatusTape layout capacity)
+    let reply := layerSweepReplySlot (capacity := capacity) layout
+    let copy := controllerChildCopy n k q (lift (layerSweepEntryDestination layout capacity 5))
+    let pub := controllerPublication n k q reply
+    let r := controllerReplyBank n k q reply
+    let loaded := layerChildCallCells bank command entry.tapes.workTapes
+    ∀ incoming : Fin 6 → List Bool, (∀ i, (incoming i).length ≤ workspaceWidth) →
+      let prepared := Function.update incoming 5 (encLayerSweepRequest command.request)
+      let start := Sequential.start sweep
+        (appendLayerTallyTape (layerSweepLoadEntry (capacity := capacity) (input := input)
+          layout prepared) marker)
+      let raw := NativeLayerChildCallSpec layout pad bank copy sweep input command incoming marker
+        entry.tapes.workTapes entry.tapes.workTapePos sweepClock width radius
+      let published := NativeLayerChildWithPublicationSpec layout pad bank copy pub sweep replyTM r
+        (pad status) input command incoming marker entry.tapes.workTapes entry.tapes.workTapePos
+        sweepClock width radius replyClock replySpace replyWidth workspaceWidth
+      sweep.HaltsWithin sweepClock start →
+      (∀ trace out, sweep.runBranch start trace = some out →
+        ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ)) →
+      (raw → LayerChildReplyPlacement pad bank reply r loaded entry.tapes.workTapePos →
+        LayerChildPublicationPlacement pad pub (r.registers 3) (pad status)
+          loaded entry.tapes.workTapePos → published) →
+      published := by
+  intro n pad tapes route entry bank lift status reply copy pub r loaded incoming hIncoming
+    prepared start raw published hTime hRadius hPublish
+  have hApart : status ≠ reply := by
+    dsimp only [status, reply, layerSweepReplySlot]
+    intro he
+    have h := lift.injective he
+    exact (layerSweepEntryDestination_ne_status layout (capacity := capacity) 4) h.symm
+  obtain ⟨hReply, hPub⟩ :=
+    compiledLayerControllerChild_placements ready command status reply hApart
+  have hRaw : raw := compiledLayerControllerChild_raw ready sweep command incoming sweepClock
+    width radius (ready.headRadius radius hRadiusPositive hLayout)
+    ((hIncoming 5).trans hWidth) hPacket hTime hRadius
+  exact hPublish hRaw hReply hPub
+
+end CompiledControllerTapeLayout
 
 end Cslib.Circuits.Boolean.LayeredSemiUnboundedCircuit
