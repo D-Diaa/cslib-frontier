@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Algorithms.WordRAM.Refuter4n.PackedAffineRepCode
 public import CslibFrontier.Algorithms.WordRAM.Refuter4n.PackedApply
-public import CslibFrontier.Computability.WordRAM.Structured.Generic
+import CslibFrontier.Computability.WordRAM.Structured.Generic
 import CslibFrontier.Computability.WordRAM.CountingLoop
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.Data.Nat.Bitwise.Projection
@@ -618,8 +618,7 @@ theorem exec_moveAffineStepCode {w J : ℕ} {L : Layout} {P : PackedState} (x : 
     (hv : x.regs Reg.passVar = J) (hJN : J < L.N) (hfresh : pFreshEqn L.N L.E P < L.E)
     (h4 : 4 ≤ w) (hw : L.N + 2 ≤ w) (haddr : Fits w (L.phiAddr 1)) (hI : Stored L P x.mem)
     (hP : CodeOK L.N L.E L.n P) :
-    ∃ y, Cslib.Program.ExecWithin (instructionSet w .standard 32) moveAffineStepCode.toGeneric
-      x y (13 * L.E + 87) ∧
+    ∃ y, ExecWithin w moveAffineStepCode x y (13 * L.E + 87) ∧
       Stored L (pApplyStep L.N L.E P (.moveAffine J)) y.mem ∧
       (∀ i : Fin 32, 14 ≤ i.val → i ≠ Reg.passBase → i ≠ Reg.passLen → i ≠ Reg.passWord →
         i ≠ Reg.eqnIdx → i ≠ Reg.argA → i ≠ Reg.argB → i ≠ Reg.argD → i ≠ Reg.tmp₁ →
@@ -649,8 +648,9 @@ theorem exec_moveAffineStepCode {w J : ℕ} {L : Layout} {P : PackedState} (x : 
     (hP.rowLt_getD J) (Fits.mono hP.gates_lt (by omega))
     (Fits.mono hP.aux_lt (by omega))
   dsimp only [Layout.phiAddr, Nat.add_zero] at Iy my
-  refine ⟨y, (e₁.toGeneric.seq (e₂.toGeneric.seq ey.toGeneric)).mono (by omega), Iy,
+  refine ⟨y, execWithin_toGeneric_iff.mp ?_, Iy,
     fun i hi h₁ h₂ h₃ h₄ h₅ h₆ h₇ h₈ h₉ => ?_, fun c hc => ?_⟩
+  · exact (e₁.toGeneric.seq (e₂.toGeneric.seq ey.toGeneric)).mono (by omega)
   · rw [ry i hi h₅ h₇ h₃ h₈ h₉, k₂ i hi h₁ h₂ h₄ h₆]
   · rw [my c hc, m₂, m₁]
 
