@@ -617,11 +617,8 @@ def dispatchMany
     | some ⟨tag, state⟩ => ((phase tag).tr state inp work top).map (Dispatch.action tag)
 
 /-- A singleton transition chooses a phase from the local view. -/
-def dispatch : CountingAuxPDA k Symbol StackSym (Option (Σ tag, State tag)) where
-  q₀ := none
-  tr q inp work top := match q with
-    | none => [Dispatch.entryAction phase (select inp work top)]
-    | some ⟨tag, state⟩ => ((phase tag).tr state inp work top).map (Dispatch.action tag)
+def dispatch : CountingAuxPDA k Symbol StackSym (Option (Σ tag, State tag)) :=
+  dispatchMany phase (fun inp work top => [select inp work top])
 
 namespace Dispatch
 
@@ -679,7 +676,7 @@ theorem actions_length_le_one
     ((dispatch phase select).actions cfg).length ≤ 1 := by
   rcases hc : cfg.tapes.state with _ | (_ | ⟨tag, q⟩)
   · simp [actions, hc]
-  · simp [actions, hc, dispatch]
+  · simp [actions, hc, dispatch, dispatchMany]
   · let small : AuxPDA.Cfg k Symbol StackSym (State tag) input :=
       ⟨cfg.tapes.withState (some q), cfg.stack⟩
     have hsmall : embed tag small = cfg :=
@@ -738,11 +735,13 @@ theorem runBranch_entry (cfg : AuxPDA.Cfg k Symbol StackSym First input)
     (dispatch phase select).runBranch (entry State cfg) (index :: indices) =
       if index = 0 then ((phase tag).runBranch (start phase tag cfg) indices).map (embed tag)
       else none := by
+  have h := runBranch_many_entry phase (fun inp work top => [select inp work top]) cfg index indices
   cases index with
   | zero =>
-    simp only [runBranch_cons, step_entry phase select, Option.bind_some,
-      runBranch_embed phase select, ite_true]
-  | succ index => simp [runBranch_cons, step?, actions_entry phase select]
+    simpa only [dispatch, selected, List.getElem?_cons_zero, Option.bind_some, ite_true] using h
+  | succ index =>
+    simpa only [dispatch, List.getElem?_cons_succ, List.getElem?_nil, Option.bind_none,
+      Nat.succ_ne_zero, ite_false] using h
 
 /-- Tagging a case configuration preserves whether it has halted. -/
 theorem embed_halted_iff (tag : Tag)
@@ -821,13 +820,11 @@ theorem haltsWithin_many_entry (cfg : AuxPDA.Cfg k Symbol StackSym First input) 
 theorem haltsWithin_entry (cfg : AuxPDA.Cfg k Symbol StackSym First input) (fuel : ℕ)
     (h : (phase (selected select cfg)).HaltsWithin fuel (start phase (selected select cfg) cfg)) :
     (dispatch phase select).HaltsWithin (fuel + 1) (entry State cfg) := by
-  let tag := selected select cfg
-  have ht : (dispatch phase select).HaltsWithin (fuel + 0) (embed tag (start phase tag cfg)) :=
-    haltsWithin_map_actions (phase tag) (dispatch phase select) (embed tag) (action tag)
-      (fun c _ => actions_embed phase select tag c) (fun c act => apply_action tag act c)
-      h (fun _ out _ hh => .halt ((embed_halted_iff tag out).mpr hh))
-  exact haltsWithin_single_action (dispatch phase select) (by simp [actions_entry])
-    (step_entry phase select cfg) ht
+  refine haltsWithin_many_entry phase (fun inp work top => [select inp work top]) cfg fuel
+    (List.cons_ne_nil _ _) ?_
+  intro tag htag
+  rw [List.mem_singleton] at htag
+  exact htag.symm ▸ h
 
 end Dispatch
 

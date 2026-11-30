@@ -3995,6 +3995,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.In
 public import CslibFrontier.Computability.Complexity.FineGrained.CountingScale
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Embedding.ProbeEdgeLabels
 public import CslibFrontier.Computability.Languages.StarFree
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.WorkWord
 public import CslibFrontier.Crypto.Primitives.SLHDSA.WOTS.Digits
 public import CslibFrontier.DataStructure.StateTransition.Composition
 public import CslibFrontier.Foundations.Data.BitString.Balanced
