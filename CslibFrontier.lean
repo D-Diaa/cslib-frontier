@@ -890,6 +890,7 @@ public import CslibFrontier.Computability.Circuit.SimulationContext
 public import CslibFrontier.Computability.Distributed.Paxos.Liveness.SoleLeaderDefs
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Embedding.ProbeRestriction
 public import CslibFrontier.Computability.PolyTime.CSP.BoundaryHiding
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Bins
 public import CslibFrontier.Crypto.Computational.Encryption.IdentityBased
 public import CslibFrontier.Computability.Complexity.Classes.IP.TQBF.ValueInstance
 public import CslibFrontier.Foundations.BooleanAnalysis.DeterministicEstimation
