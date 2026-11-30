@@ -7,7 +7,7 @@ Authors: Erik Demaine
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.Rotation
+public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.VertexSectors
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.CappedStars
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorEscapes
 import CslibFrontier.Foundations.Topology.RelativeComponents
@@ -169,7 +169,8 @@ Consecutive exits are joined in the original complement within the preceding
 ball. Each exit lies on its specified circle between the first incident contacts
 of its two bounding arms, with the full-turn convention at a leaf. A single
 access path starts at the vertex, visits all the smaller exits, and first
-reaches the outer circle at its marked endpoint. -/
+reaches the outer circle at its marked endpoint. Its last contact with every
+sufficiently small cut circle lies in the prescribed sector. -/
 theorem IsEmbedding.exists_nested_vertex_sector_exits (h : D.IsEmbedding)
     (hG : ∀ w ∈ G.incidenceVertices, w ∈ G.vertices) {v : ℕ} (hv : v ∈ G.vertices) :
     ∃ (η : RotationSystem G) (r : ℕ → ℝ)
@@ -182,14 +183,18 @@ theorem IsEmbedding.exists_nested_vertex_sector_exits (h : D.IsEmbedding)
         (∀ n, y n ∈ range p) ∧
         (∀ n, y n ∈ sphere (D.vertex v) (r n) \ D.support) ∧
         (∀ n, JoinedIn (ball (D.vertex v) (r n) \ D.support) (y (n + 2)) (y (n + 1))) ∧
-        ∀ n,
+        (∀ n,
           let a : {d : G.Dart // d.vertex = v} :=
             ⟨η.rotate d.val, (η.vertex_rotate d.val).trans d.property⟩
           if η.rotate d.val = d.val then
             ((y n - D.vertex v).arg : Real.Angle) ≠ (x n d - D.vertex v).arg
           else sbtw ((x n a - D.vertex v).arg : Real.Angle)
-            ((y n - D.vertex v).arg : Real.Angle) ((x n d - D.vertex v).arg) := by
-  obtain ⟨η, hη, R, hR, x, hx, hexit⟩ := h.exists_joined_vertex_sector_exits hG hv
+            ((y n - D.vertex v).arg : Real.Angle) ((x n d - D.vertex v).arg)) ∧
+        ∃ δ > (0 : ℝ), ∀ cuts : D.DiskCuts, cuts.radius v < δ →
+          ∃ s : unitInterval, p s ∈ sphere (D.vertex v) (cuts.radius v) ∧
+            (∀ u : unitInterval, s < u → cuts.radius v < dist (p u) (D.vertex v)) ∧
+            cuts.InVertexSector η d.val ((p s - D.vertex v).arg : Real.Angle) := by
+  obtain ⟨η, hη, R, hR, x, hx, hsector, hexit⟩ := h.exists_joined_vertex_sector_exits hG hv
   obtain ⟨L, hL, hlocal⟩ := h.exists_finite_local_components hG hv
   let B := min R L
   have hB : 0 < B := lt_min hR hL
@@ -289,8 +294,7 @@ theorem IsEmbedding.exists_nested_vertex_sector_exits (h : D.IsEmbedding)
     · rw [ht, p.source]
       exact mem_ball_self (ρ 0).property.1
     · exact (hp t ht).1
-  refine ⟨Y, p.trans q, ?_, ?_, ?_, ?_, hj, ?_⟩
-  · intro t ht
+  have havoid (t : unitInterval) (ht : t ≠ 0) : (p.trans q) t ∉ D.support := by
     rw [Path.trans_apply]
     split
     · apply (hp _ ?_).2
@@ -302,7 +306,7 @@ theorem IsEmbedding.exists_nested_vertex_sector_exits (h : D.IsEmbedding)
       change (t : ℝ) = 0
       linarith only [he']
     · exact hqFree _
-  · intro t ht
+  have hinside (t : unitInterval) (ht : t ≠ 1) : (p.trans q) t ∈ ball c (r 0) := by
     rw [Path.trans_apply]
     split
     · exact hpBall _
@@ -314,6 +318,7 @@ theorem IsEmbedding.exists_nested_vertex_sector_exits (h : D.IsEmbedding)
       change 2 * (t : ℝ) - 1 = 1 at he'
       change (t : ℝ) = 1
       linarith only [he']
+  refine ⟨Y, p.trans q, havoid, hinside, ?_, ?_, hj, ?_, ?_⟩
   · intro n
     rw [Path.trans_range]
     cases n with
@@ -327,5 +332,7 @@ theorem IsEmbedding.exists_nested_vertex_sector_exits (h : D.IsEmbedding)
     cases n with
     | zero => exact hzmark
     | succ n => exact hmark n
+  · exact hsector (s 0) d hz.1 (p.trans q) havoid hinside (fun hfix => by
+      simpa only [mark, ite_eq_right hfix] using hzmark)
 
 end Cslib.Complexity.Graph.ContinuousDrawing

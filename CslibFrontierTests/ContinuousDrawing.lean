@@ -716,7 +716,7 @@ example : ∃ (R : ℝ) (x y : ℂ), 0 < R ∧
       ∀ t : unitInterval, t ≠ 1 → p t ∈ ball (loopDrawing.vertex 0) R := by
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
   have hv : 0 ∈ oneLoop.vertices := by decide
-  obtain ⟨_, _, R, hR, _, _, hexits⟩ :=
+  obtain ⟨_, _, R, hR, _, _, _, hexits⟩ :=
     loopDrawing_embedding.exists_joined_vertex_sector_exits hdecl hv
   let radius : Fin 3 → Ioc (0 : ℝ) R :=
     ![⟨R / 4, by constructor <;> linarith⟩,
@@ -797,15 +797,26 @@ example : ∃ (r δ : ℝ), 0 < δ ∧ δ ≤ r ∧
   obtain ⟨δ, hδ, hf⟩ := hfinite r ⟨hr, le_rfl⟩
   exact ⟨r, δ, hδ.1, hδ.2, hf⟩
 
--- An access at the loop vertex visits distinct exits on successive circles.
+-- A loop access visits distinct exits and realizes its sector at an actual cut.
 example : ∃ (a b : ℂ) (p : Path (loopDrawing.vertex 0) a),
-    a ≠ b ∧ b ∈ range p ∧ ∀ t : unitInterval, t ≠ 0 → p t ∉ loopDrawing.support := by
+    a ≠ b ∧ b ∈ range p ∧ (∀ t : unitInterval, t ≠ 0 → p t ∉ loopDrawing.support) ∧
+    ∃ (η : oneLoop.RotationSystem) (cuts : loopDrawing.DiskCuts)
+      (s : unitInterval) (d : oneLoop.Dart),
+      d.vertex = 0 ∧ p s ∈ sphere (loopDrawing.vertex 0) (cuts.radius 0) ∧
+      cuts.InVertexSector η d ((p s - loopDrawing.vertex 0).arg : Real.Angle) := by
   have hdecl : ∀ v ∈ oneLoop.incidenceVertices, v ∈ oneLoop.vertices := by decide
-  obtain ⟨_, r, _, _, hr, hstep, _, haccess⟩ :=
+  obtain ⟨η, r, _, _, hr, hstep, _, haccess⟩ :=
     loopDrawing_embedding.exists_nested_vertex_sector_exits hdecl (v := 0) (by decide)
   let d : {d : oneLoop.Dart // d.vertex = 0} := ⟨(⟨0, by decide⟩, false), rfl⟩
-  obtain ⟨y, p, hp, _, hvisit, hy, _, _⟩ := haccess d
-  refine ⟨y 0, y 1, p, fun he => ?_, hvisit 1, hp⟩
-  have hrad : r 0 = r 1 := (mem_sphere.mp (hy 0).1).symm.trans
-    (he.symm ▸ mem_sphere.mp (hy 1).1)
-  exact ((hstep 0).trans_lt (half_lt_self (hr 0))).ne hrad.symm
+  obtain ⟨y, p, hp, _, hvisit, hy, _, _, δ, hδ, hsector⟩ := haccess d
+  refine ⟨y 0, y 1, p, ?_, hvisit 1, hp, ?_⟩
+  · intro he
+    have hrad : r 0 = r 1 := (mem_sphere.mp (hy 0).1).symm.trans
+      (he.symm ▸ mem_sphere.mp (hy 1).1)
+    exact ((hstep 0).trans_lt (half_lt_self (hr 0))).ne hrad.symm
+  · obtain ⟨cuts, _, _, _, hrad, _, _, _, _, _, _, _, _⟩ :=
+      loopDrawing_embedding.exists_diskCuts_preserving_frontiers hdecl hδ isClosed_empty
+        (fun _ _ => notMem_empty _)
+    have hsmall := hrad 0 (by decide)
+    obtain ⟨s, hs, _, hsSector⟩ := hsector cuts (hsmall.1.trans_le hsmall.2)
+    exact ⟨η, cuts, s, d.val, d.property, hs, hsSector⟩
