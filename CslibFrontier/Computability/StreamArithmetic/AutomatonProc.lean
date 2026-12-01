@@ -62,8 +62,6 @@ variable {n : ℕ} {D X : Type} (A : DigitAutomaton n D X)
 
 /-! ### The procedure -/
 
-variable {encQ : Option (Fin n × ℕ) ↪ List Bool} {encB : D ↪ List Bool}
-
 /-- What the procedure of an automaton knows: the state, the preceding state, and the digits of the
 current place. -/
 abbrev Store (n : ℕ) (D X : Type) : Type := (X × X) × (Fin n → D)
@@ -156,12 +154,94 @@ theorem foldl_items [NeZero n] (x : Fin n → ℕ → D) (t : ℕ) (v : Fin n �
   have h' := h (t + 4) (by omega)
   rwa [List.take_of_length_le (by simp)] at h'
 
-theorem items_next [NeZero n] (t : ℕ) (L : List (ℕ × Fin n)) (q : ℕ × Fin n)
-    (L' : List (ℕ × Fin n)) (h : items n t = L ++ q :: L') : nextItem q = L'.head? := by
-  sorry
+/-- A function enumerates a list. -/
+private def Enum {ι : Type} (next : ι → Option ι) : List ι → Prop
+  | [] => True
+  | q :: L => next q = L.head? ∧ Enum next L
 
-theorem items_head [NeZero n] (t : ℕ) : some ((t + 4, 0) : ℕ × Fin n) = (items n t).head? := by
-  sorry
+private theorem Enum.next {ι : Type} {next : ι → Option ι} {L : List ι} (h : Enum next L)
+    {L₁ : List ι} {q : ι} {L₂ : List ι} (hL : L = L₁ ++ q :: L₂) : next q = L₂.head? := by
+  induction L₁ generalizing L with
+  | nil => subst hL; exact h.1
+  | cons p L₁ ih => subst hL; exact ih h.2 rfl
+
+private theorem enum_rows [NeZero n] (k : ℕ) :
+    Enum (nextItem (n := n)) ((List.range k).reverse.flatMap fun m =>
+      (List.finRange n).map fun i => (m, i)) ∧
+    ((List.range k).reverse.flatMap fun m => (List.finRange n).map fun i => (m, i)).head? =
+      if k = 0 then none else some ((k - 1, 0) : ℕ × Fin n) := by
+  induction k with
+  | zero => exact ⟨trivial, rfl⟩
+  | succ k ih =>
+    rw [List.range_succ, List.reverse_append, List.reverse_singleton, List.singleton_append,
+      List.flatMap_cons]
+    generalize (List.range k).reverse.flatMap (fun m => (List.finRange n).map fun i => (m, i)) = L
+      at ih ⊢
+    have hrow (d : ℕ) : ∀ j, j + d = n →
+        Enum (nextItem (n := n)) ((((List.finRange n).drop j).map fun i => (k, i)) ++ L) := by
+      induction d with
+      | zero =>
+        intro j hj
+        rw [List.drop_eq_nil_iff.2 (by simp; omega)]
+        exact ih.1
+      | succ d hd =>
+        intro j hj
+        have hjn : j < n := by omega
+        rw [List.drop_eq_getElem_cons (by simpa using hjn), List.map_cons, List.cons_append]
+        refine ⟨?_, hd (j + 1) (by omega)⟩
+        rw [List.getElem_finRange]
+        have hcast : (Fin.cast (List.length_finRange (n := n)) ⟨j, by simpa using hjn⟩) =
+          ⟨j, hjn⟩ := rfl
+        rw [hcast]
+        by_cases hlast : j + 1 < n
+        · rw [List.drop_eq_getElem_cons (by simpa using hlast), List.map_cons, List.cons_append,
+            List.head?_cons, List.getElem_finRange]
+          simp only [nextItem, nextStream, hlast, ↓reduceDIte, Option.elim_some]
+          rfl
+        · rw [List.drop_eq_nil_iff.2 (by simp; omega), List.map_nil, List.nil_append, ih.2]
+          simp only [nextItem, nextStream, hlast, ↓reduceDIte, Option.elim_none]
+    refine ⟨by simpa using hrow n 0 (by omega), ?_⟩
+    have hn := NeZero.pos n
+    rw [← List.drop_zero (l := List.finRange n),
+      List.drop_eq_getElem_cons (by simpa using hn), List.getElem_finRange]
+    simp only [List.map_cons, List.cons_append, List.head?_cons, Nat.add_eq_zero_iff, one_ne_zero,
+      and_false, ↓reduceIte, Nat.add_sub_cancel]
+    rfl
+
+theorem items_next [NeZero n] (t : ℕ) (L : List (ℕ × Fin n)) (q : ℕ × Fin n)
+    (L' : List (ℕ × Fin n)) (h : items n t = L ++ q :: L') : nextItem q = L'.head? :=
+  (enum_rows (t + 5)).1.next h
+
+theorem items_head [NeZero n] (t : ℕ) : some ((t + 4, 0) : ℕ × Fin n) = (items n t).head? :=
+  (enum_rows (t + 5)).2.symm
+
+section Proc
+
+variable [NeZero n] [Finite D] [Finite X] (encQ : Option (Fin n × ℕ) ↪ List Bool)
+  (encB : D ↪ List Bool) (emit : ℤ → D) (d₀ : D)
+
+/-- The parameters of a round. -/
+noncomputable abbrev encRound (n : ℕ) (D X : Type) [Finite D] [Finite X] :
+    ℕ × Store n D X × ℕ × Fin n ↪ List Bool :=
+  encPair encNat (encPair (encFinite (Store n D X)) (encPair encNat (encFinite (Fin n))))
+
+/-- A round: read a digit. -/
+noncomputable def round (hQ : ComputableInSpace (fun q : Fin n × ℕ => some q)
+      (encPair (encFinite (Fin n)) encNat) encQ
+        fun q => (encPair (encFinite (Fin n)) encNat q).length) :
+    Proc (encRound n D X) encQ encB (encFinite (Store n D X)) :=
+  Proc.ask (fun x => some (x.2.2.2, x.1 + 4 - x.2.2.1)) (fun x => A.update x.1.2.1 x.1.2.2.2 x.2)
+    (by
+      have ht := fst encNat (encPair (encFinite (Store n D X)) (encPair encNat (encFinite (Fin n))))
+      have hr := snd encNat (encPair (encFinite (Store n D X)) (encPair encNat (encFinite (Fin n))))
+      exact budget_comp_linear hQ (budget_prod hr.snd'.snd'
+        (budget_natSub (budget_natAdd ht (budget_const 4)) hr.snd'.fst')))
+    (by
+      have hx := fst (encRound n D X) encB
+      have hf := budget_prod (budget_prod hx.snd'.fst' hx.snd'.snd'.snd') (snd (encRound n D X) encB)
+      exact budget_finite (fun q : (Store n D X × Fin n) × D => A.update q.1.1 q.1.2 q.2) hf)
+
+end Proc
 
 end DigitAutomaton
 
