@@ -3,6 +3,7 @@ Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Christian Reitwiessner
 -/
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ClampedDefault
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetentionInputProc
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 
@@ -86,3 +87,14 @@ example :
   rw [run_shiftClipProc (x := unitBitDigit 1) 0 2 (fun _ _ => rfl) rfl]
   refine Prod.ext ?_ rfl
   decide
+
+
+-- A large first rank is capped at three times the threshold. A zero first rank leaves the
+-- threshold as the default. Both results are in four times the input unit.
+example :
+    let a (rank : ℝ) : DefaultDigitInput → ℝ
+      | .threshold => 1 / 8
+      | .oldDefault => 0
+      | .firstRank => rank
+    defaultQuarterExpr.eval (a 1) = 3 / 32 ∧ defaultQuarterExpr.eval (a 0) = 1 / 32 := by
+  norm_num [defaultQuarterExpr, NumExpr.eval, max_def, min_def]

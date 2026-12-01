@@ -211,9 +211,7 @@ theorem clampRetentionInputDigit_value (b d : ℕ) {input : ℕ → Dig} {x : �
     congr 1
     unfold retentionInputExp
     omega
-  rw [shiftClipDigit_value, shiftClipVal, zpow_natCast,
-    mul_max_of_nonneg _ _ hR, mul_min_of_nonneg _ _ hR, mul_neg, mul_one,
-    ← mul_assoc, hscale, hx]
+  exact shiftClipDigit_value_mul _ hR (hscale ▸ hx)
 
 /-- Construct the comparison operands from streams in their respective clamp units.
 The old default is a stream in the previous group's unit, half of the new input unit. -/

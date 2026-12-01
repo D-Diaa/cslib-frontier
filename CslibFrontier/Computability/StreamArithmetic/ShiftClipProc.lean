@@ -273,6 +273,13 @@ theorem shiftClipDigit_value (v : ℕ) (x : ℕ → Dig) :
   streamVal_toDig_diffDigit (abs_shiftClipVal_le_one (v : ℤ) _)
     (shiftClipApprox_isScaledApprox (v : ℤ) (isSignedStream_val x))
 
+/-- Scale the clipped stream back to an arbitrary nonnegative output unit. -/
+theorem shiftClipDigit_value_mul {R x : ℝ} (v : ℕ) {input : ℕ → Dig} (hR : 0 ≤ R)
+    (hx : R * (2 : ℝ) ^ v * streamVal (fun t => (input t).val) = x) :
+    R * streamVal (fun t => (shiftClipDigit v input t).val) = max (-R) (min R x) := by
+  rw [shiftClipDigit_value, shiftClipVal, zpow_natCast,
+    mul_max_of_nonneg _ _ hR, mul_min_of_nonneg _ _ hR, mul_neg, mul_one, ← mul_assoc, hx]
+
 private theorem clipResidue_frame {q : ℕ × ℕ} {z : clipResidue.Z} {j : ℕ}
     (h : clipResidue.Saves q z (some j)) :
     j ≤ clipLast q ∧ (clipResidue.enc z).length ≤

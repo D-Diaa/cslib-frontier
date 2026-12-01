@@ -166,11 +166,13 @@ inductive RetentionCutoffInput where
   | rank
   deriving DecidableEq
 
+/-- The buffered row threshold, in the common input unit. -/
+@[expose] def retentionThresholdExpr : NumExpr RetentionCutoffInput :=
+  .maximum (.leaf .oldDefault) (.maximum (.leaf .floor) (.leaf .rank))
+
 /-- The comparison cutoff in twice the input unit. It adds half of the floor to the threshold. -/
 def retentionCutoffExpr : NumExpr RetentionCutoffInput :=
-  let floor : NumExpr RetentionCutoffInput := .leaf .floor
-  let threshold := NumExpr.maximum (.leaf .oldDefault) (.maximum floor (.leaf .rank))
-  .add 0 1 threshold (.add 0 1 floor (.const 0 1))
+  .add 0 1 retentionThresholdExpr (.add 0 1 (.leaf .floor) (.const 0 1))
 
 /-- Digits for the input row in a common unit, before taking its order statistics. -/
 structure RetentionInputDigits (ι : Type) where
@@ -198,6 +200,14 @@ noncomputable def cutoffOperand (floor : ℕ → Dig) (pos : ℕ → Option ι) 
   | .oldDefault => x.oldDefault
   | .floor => floor
   | .rank => rankDigits k count (x.rankOperand pos)
+
+/-- The exact threshold in the input unit, shared by retention and the row update. -/
+noncomputable def thresholdDigits (floor : ℕ → Dig) (pos : ℕ → Option ι) (k count t : ℕ) : Dig :=
+  NumCtx.dig (x.cutoffOperand floor pos k count) ⟨.main retentionThresholdExpr, t, 0⟩
+
+/-- Digits of a representative's first signal, with zero padding for missing positions. -/
+noncomputable def firstRankOperand (pos : ℕ → Option ι) (c t : ℕ) : Dig :=
+  (pos c).elim zeroDig fun y => x.entry y 0 t
 
 /-- Digits of the cutoff in twice the unit of the input streams. -/
 noncomputable def cutoff (floor : ℕ → Dig) (pos : ℕ → Option ι) (k count t : ℕ) : Dig :=
@@ -239,6 +249,100 @@ private theorem rankOperand_value (pos : ℕ → Option ι) (c : ℕ) :
     change (streamVal fun t => (NumCtx.dig (x.entry y) ⟨.main sizeExpr, t, 0⟩).val) = _
     rw [NumExpr.streamVal_dig (x := x.entry y) (sizeExpr_valid (hentry y)), sizeExpr_eval]
 
+private theorem rank_stream_spec {U : ℝ} (hU : 0 < U) (k count : ℕ)
+    (operand : ℕ → ℕ → Dig) (value : ℕ → ℝ)
+    (hnorm : ∀ i < count, |streamVal (fun t => (operand i t).val)| ≤ 1)
+    (hval : ∀ i < count, U * streamVal (fun t => (operand i t).val) = value i) :
+    |streamVal (fun t => (rankDigits k count operand t).val)| ≤ 1 ∧
+      U * streamVal (fun t => (rankDigits k count operand t).val) =
+        Finset.kthLargest k (Finset.range count) value := by
+  rw [streamVal_rankDigits k count operand hnorm]
+  constructor
+  · rw [abs_of_nonneg Finset.kthLargest_nonneg]
+    exact Finset.kthLargest_le (by norm_num) fun i hi =>
+      (abs_le.mp (hnorm i (Finset.mem_range.mp hi))).2
+  · rw [← Finset.kthLargest_map_zero (f := (U * ·))
+      (fun a b hab => mul_lt_mul_of_pos_left hab hU) (mul_zero U)]
+    exact Finset.kthLargest_congr fun i hi => hval i (Finset.mem_range.mp hi)
+
+include hU hentry hw in
+private theorem threshold_expr_spec (floor : ℕ → Dig) {mask : Finset ι} {Δ : ℕ → ι → Fin 2 → ℝ}
+    (X : CandidateRow mask Δ)
+    {n K : ℕ → ℕ} {ρ R : ℕ → ℝ} {j : ℕ}
+    (hn : ∀ i, 0 < n i) (hR : ∀ i, 0 ≤ R i) (ht : ∀ i < j, X.Tests n K ρ R i)
+    (hw' : w = CandidateRow.input mask n K ρ R Δ j)
+    (hz : U * streamVal (fun t => (x.oldDefault t).val) =
+      (CandidateRow.state mask n K ρ R Δ j).defaultValue)
+    (hfloor : U * streamVal (fun t => (floor t).val) = ρ j)
+    (hzBound : |streamVal fun t => (x.oldDefault t).val| ≤ 1)
+    (hfloorBound : |streamVal fun t => (floor t).val| ≤ 1) :
+    let a o := streamVal fun t => (x.cutoffOperand floor (X.repPos n j) (n j) (X.count n j) o t).val
+    retentionThresholdExpr.Valid a ∧
+      U * retentionThresholdExpr.eval a = CandidateRow.thresholdAt mask n K ρ R Δ j := by
+  intro a
+  let pos := X.repPos n j
+  obtain ⟨hrankBound, hrank⟩ := rank_stream_spec hU (n j) (X.count n j) (x.rankOperand pos)
+    (PosList.guarded pos (entrySize ∘ w))
+    (fun i _ => by
+      rw [x.rankOperand_value hentry pos i]
+      cases hp : pos i with
+      | none => simp [PosList.guarded, hp]
+      | some y =>
+        simp only [PosList.guarded, hp, Option.elim_some, ← sizeExpr_eval]
+        exact NumExpr.abs_eval_le_one (sizeExpr_valid (hentry y)))
+    (fun i _ => by
+      rw [x.rankOperand_value hentry pos i]
+      cases hp : pos i with
+      | none => simp [PosList.guarded, hp]
+      | some y =>
+        simp only [PosList.guarded, hp, Option.elim_some, Function.comp_apply,
+          scale_entrySize _ hU.le, hw])
+  refine ⟨⟨hzBound, hfloorBound, hrankBound⟩, ?_⟩
+  simp only [retentionThresholdExpr, NumExpr.eval, mul_max_of_nonneg _ _ hU.le]
+  change max (U * streamVal (fun t => (x.oldDefault t).val))
+    (max (U * streamVal (fun t => (floor t).val))
+      (U * streamVal (fun t => (rankDigits (n j) (X.count n j) (x.rankOperand pos) t).val))) = _
+  rw [hz, hfloor, hrank, X.threshold_eq hn hR ht, hw']
+  rfl
+
+include hU hentry hw in
+/-- If the previous group tests are valid, the threshold digits represent the current threshold
+in the input unit and have absolute stream value at most one. -/
+theorem thresholdDigits_spec (floor : ℕ → Dig) {mask : Finset ι} {Δ : ℕ → ι → Fin 2 → ℝ}
+    (X : CandidateRow mask Δ)
+    {n K : ℕ → ℕ} {ρ R : ℕ → ℝ} {j : ℕ}
+    (hn : ∀ i, 0 < n i) (hR : ∀ i, 0 ≤ R i) (ht : ∀ i < j, X.Tests n K ρ R i)
+    (hw' : w = CandidateRow.input mask n K ρ R Δ j)
+    (hz : U * streamVal (fun t => (x.oldDefault t).val) =
+      (CandidateRow.state mask n K ρ R Δ j).defaultValue)
+    (hfloor : U * streamVal (fun t => (floor t).val) = ρ j)
+    (hzBound : |streamVal fun t => (x.oldDefault t).val| ≤ 1)
+    (hfloorBound : |streamVal fun t => (floor t).val| ≤ 1) :
+    let val := streamVal (fun t =>
+      (x.thresholdDigits floor (X.repPos n j) (n j) (X.count n j) t).val)
+    |val| ≤ 1 ∧ U * val = CandidateRow.thresholdAt mask n K ρ R Δ j := by
+  obtain ⟨hvalid, hval⟩ :=
+    x.threshold_expr_spec hU hentry hw floor X hn hR ht hw' hz hfloor hzBound hfloorBound
+  dsimp only [thresholdDigits]
+  rw [NumExpr.streamVal_dig _ hvalid]
+  exact ⟨NumExpr.abs_eval_le_one hvalid, hval⟩
+
+include hU hentry hw in
+/-- The guarded first-signal rank is normalized and represents the zero-padded order statistic. -/
+theorem firstRankDigits_spec (pos : ℕ → Option ι) (k count : ℕ) :
+    let val := streamVal (fun t => (rankDigits k count (x.firstRankOperand pos) t).val)
+    |val| ≤ 1 ∧ U * val = Finset.kthLargest k (Finset.range count)
+      (PosList.guarded pos (fun y => w y 0)) := by
+  apply rank_stream_spec hU
+  · intro i _
+    cases hp : pos i with
+    | none => simp [firstRankOperand, hp, streamVal, zeroDig]
+    | some y => simpa only [firstRankOperand, hp, Option.elim_some] using hentry y 0
+  · intro i _
+    cases hp : pos i with
+    | none => simp [firstRankOperand, PosList.guarded, hp, streamVal, zeroDig]
+    | some y => simpa only [firstRankOperand, PosList.guarded, hp, Option.elim_some] using hw y 0
+
 include hU hentry hw in
 /-- If earlier groups passed the retention specification, the cutoff stream represents the
 current group's threshold plus half its floor, in twice the input unit. -/
@@ -254,59 +358,24 @@ theorem cutoff_value (floor : ℕ → Dig) {mask : Finset ι} {Δ : ℕ → ι �
     (hfloorBound : |streamVal fun t => (floor t).val| ≤ 1) :
     2 * U * streamVal (fun t => (x.cutoff floor (X.repPos n j) (n j) (X.count n j) t).val) =
       CandidateRow.thresholdAt mask n K ρ R Δ j + ρ j / 2 := by
-  let pos := X.repPos n j
-  let count := X.count n j
-  let values i := streamVal fun t => (x.rankOperand pos i t).val
-  have hnorm i : |values i| ≤ 1 := by
-    change |streamVal fun t => (x.rankOperand pos i t).val| ≤ 1
-    rw [x.rankOperand_value hentry pos i]
-    cases hp : pos i with
-    | none => simp [PosList.guarded, hp]
-    | some y =>
-      simp only [PosList.guarded, hp, Option.elim_some, ← sizeExpr_eval]
-      exact NumExpr.abs_eval_le_one (sizeExpr_valid (hentry y))
-  have hrank := streamVal_rankDigits (n j) count (x.rankOperand pos) (fun i _ => hnorm i)
-  have hrankBound : |Finset.kthLargest (n j) (Finset.range count) values| ≤ 1 := by
-    rw [abs_of_nonneg Finset.kthLargest_nonneg]
-    exact Finset.kthLargest_le (by norm_num) fun i _ => (abs_le.mp (hnorm i)).2
-  have hrankValue :
-      U * Finset.kthLargest (n j) (Finset.range count) values =
-        Finset.kthLargest (n j) (Finset.range count) (PosList.guarded pos (entrySize ∘ w)) := by
-    rw [← Finset.kthLargest_map_zero (f := (U * ·))
-      (fun a b hab => mul_lt_mul_of_pos_left hab hU) (mul_zero U)]
-    refine Finset.kthLargest_congr fun i _ => ?_
-    change U * (streamVal fun t => (x.rankOperand pos i t).val) = _
-    rw [x.rankOperand_value hentry pos i]
-    cases hp : pos i with
-    | none => simp [PosList.guarded, hp]
-    | some y =>
-      simp only [PosList.guarded, hp, Option.elim_some, Function.comp_apply,
-        scale_entrySize _ hU.le, hw]
-  let a o := streamVal fun t => (x.cutoffOperand floor pos (n j) count o t).val
-  have hvalid : retentionCutoffExpr.Valid a := by
-    apply valid_halfAdd
-    · refine ⟨hzBound, hfloorBound, ?_⟩
-      change |streamVal fun t => (rankDigits (n j) count (x.rankOperand pos) t).val| ≤ 1
-      rw [hrank]
-      exact hrankBound
-    · exact valid_halfAdd hfloorBound (by simp [NumExpr.Valid])
-  change 2 * U * (streamVal fun t => (NumCtx.dig (x.cutoffOperand floor pos (n j) count)
-    ⟨.main retentionCutoffExpr, t, 0⟩).val) = _
-  rw [NumExpr.streamVal_dig (x := x.cutoffOperand floor pos (n j) count) hvalid]
+  obtain ⟨hvalid, hval⟩ :=
+    x.threshold_expr_spec hU hentry hw floor X hn hR ht hw' hz hfloor hzBound hfloorBound
+  let operand := x.cutoffOperand floor (X.repPos n j) (n j) (X.count n j)
+  let a o := streamVal fun t => (operand o t).val
+  have ha : retentionCutoffExpr.Valid a :=
+    valid_halfAdd hvalid (valid_halfAdd hfloorBound (by simp [NumExpr.Valid]))
+  change 2 * U * streamVal (fun t => (NumCtx.dig operand ⟨.main retentionCutoffExpr, t, 0⟩).val) = _
+  rw [NumExpr.streamVal_dig _ ha]
   change 2 * U * retentionCutoffExpr.eval a = _
-  have hmul :
-      2 * U * retentionCutoffExpr.eval a =
-      max (U * a .oldDefault) (max (U * a .floor) (U * a .rank)) + U * a .floor / 2 := by
-    norm_num [retentionCutoffExpr, NumExpr.eval]
-    rw [← mul_max_of_nonneg _ _ hU.le, ← mul_max_of_nonneg _ _ hU.le]
-    ring
-  rw [hmul]
-  change max (U * streamVal (fun t => (x.oldDefault t).val))
-    (max (U * streamVal (fun t => (floor t).val))
-      (U * streamVal (fun t => (rankDigits (n j) count (x.rankOperand pos) t).val))) +
-    U * streamVal (fun t => (floor t).val) / 2 = _
-  rw [hz, hfloor, hrank, hrankValue, X.threshold_eq hn hR ht, hw']
-  rfl
+  calc
+    _ = U * retentionThresholdExpr.eval a + (U * a .floor) / 2 := by
+      simp only [retentionCutoffExpr, NumExpr.eval, Nat.cast_zero, Nat.cast_one, pow_zero, pow_one,
+        zero_div]
+      ring
+    _ = _ := by
+      change U * retentionThresholdExpr.eval a +
+        (U * streamVal (fun t => (floor t).val)) / 2 = _
+      rw [hval, hfloor]
 
 /-- The retention procedure supplies the group's tests with the estimator's clamp range and
 exact dyadic floor. The input digit answers represent the previous clamped row plus the
