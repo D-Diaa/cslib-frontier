@@ -1740,6 +1740,7 @@ public import CslibFrontier.Probability.IID.FirstSome
 public import CslibFrontier.Computability.PolyTime.BooleanAnalysis.IncidenceBranching
 public import CslibFrontier.Algorithms.Lean.GomoryHu.Gusfield
 public import CslibFrontier.Computability.Communication.NOF.GeneralizedInnerProduct
+public import CslibFrontier.Computability.LogSpaceDerandomization.HierarchyRankEnvironmentChannels
 public import CslibFrontier.Computability.Circuit.Boolean.UniformDepth
 public import CslibFrontier.Probability.OptimalStopping.FullInfoSecretary
 public import CslibFrontier.Crypto.Primitives.Garbling.Games
@@ -2791,6 +2792,7 @@ public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTPSecureChannel.C
 public import CslibFrontier.Logics.Propositional.CNF.Tautology
 public import CslibFrontier.Computability.Automata.MPDA.ScopeHoles
 public import CslibFrontier.Foundations.Combinatorics.Expander.Connected
+public import CslibFrontier.Computability.LogSpaceDerandomization.HierarchyRankEnvironmentSpace
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.ReferenceSpokes
 public import CslibFrontier.Computability.PointerMachine.WordRAM.Memory
 public import CslibFrontier.Crypto.Computational.Homomorphic.KeyChain.Size
@@ -6200,6 +6202,7 @@ public import CslibFrontier.Algorithms.Lean.EdgeCSP.Solver.Rows
 public import CslibFrontier.Probability.StochasticDomination.Basic
 public import CslibFrontier.Computability.Circuit.Boolean.Iteration.Eventual
 public import CslibFrontier.Foundations.Data.Code.PuncturedBallFourier
+public import CslibFrontier.Computability.LogSpaceDerandomization.HierarchyRankEnvironmentData
 public import CslibFrontier.Probability.PairwiseIndependentHash.SetHitting
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Cutting.Pieces
 public import CslibFrontier.Crypto.Protocols.MPC.SPDZ
@@ -10533,10 +10536,6 @@ public import CslibFrontier.DataStructure.BPlusTree.Insert
 public import CslibFrontier.Computability.Communication.Lifting.Volume
 public import CslibFrontier.Crypto.Protocols.FRI.BatchJohnsonSoundness.Helpers
 public import CslibFrontier.Computability.LogSpaceDerandomization.HierarchyRankEnvironmentWords
-public import CslibFrontier.Computability.LogSpaceDerandomization.HierarchyRankEnvironmentChannels
-public import CslibFrontier.Computability.LogSpaceDerandomization.HierarchyRankEnvironmentNumbers
-public import CslibFrontier.Computability.LogSpaceDerandomization.HierarchyRankEnvironmentData
-public import CslibFrontier.Computability.LogSpaceDerandomization.HierarchyRankEnvironmentSpace
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputation.QueryReplaySupplierChunkTable
 public import CslibFrontier.Foundations.FieldTheory.Finite.Trinomial
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinct.Migration.Exec.Witness
@@ -11185,6 +11184,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputa
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputation.ScheduleReadSearchSpace
 public import CslibFrontier.Computability.Complexity.Classes.PCP.ZeroRandomness
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Decision.VisitorLoop
+public import CslibFrontier.Computability.LogSpaceDerandomization.HierarchyRankEnvironmentNumbers
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.RecordProduct.RecordData
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Product.Parameters
 public import CslibFrontier.Foundations.Combinatorics.Multidigraph.BEST
