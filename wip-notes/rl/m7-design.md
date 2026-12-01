@@ -49,3 +49,15 @@
   nodes: negation (digit map), suffix (0 below the cutoff), constants (rational with public data), shifts by 2^v (clip).
 - Pattern for lemmas: never `rfl` across `.map`/`.seq` with numerals; use `script_map`, `script_seq`, `script_comap`, `run_ask`,
   `run_seqScript (r := ..) (s' := s) _ _ (by rw [script_comap]; exact ..) hn`; keep numerals behind a def (`divBase`, `cmpFin`).
+
+### Next step: `ProcSystem` (one body from a finite family of procedures)
+- Data: finite `κ`; `Req` encoded with `kind : Req → κ`; `procs k : Proc encPar encReq encB encB`; `par : replayed parameters of the
+  frame in control from (waiting frames, its request, state, input)`, linear space.
+- Frame = (request that created it, `Option` of a tagged program state `Σ k, (procs k).Z`); fresh frames have `none`.
+  Body: compute par, dispatch on `kind req` (`finite_cases`), run `view` of that procedure (`Proc.again`), wrap requests as fresh frames.
+  State-changing requests (moves, catalytic leaf actions) are procedures whose last step acts on the state: give `Proc` a state
+  variant or handle "leaf kinds" separately: a leaf kind is a pure function (par, state) -> (answer, state) with no calls.
+- Theorem: if for every request the script of its procedure, run with the oracle `spec`, gives `spec`, all saved frames satisfy
+  `length + 1 + need(child) <= need(parent)`, and `need` is well founded through a rank, then `Calls` with the spec holds
+  (induction on the rank, `Script.Follows.calls`), hence `recWithCalls`.
+- Then instantiate: numeric nodes (done), structural nodes (existence, equality, walks), tours (`PredecessorTour`), leaf moves.
