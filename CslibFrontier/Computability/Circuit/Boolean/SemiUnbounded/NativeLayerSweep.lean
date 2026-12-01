@@ -3456,12 +3456,9 @@ private theorem dispatchLayerCommand_fromCfg {m : ℕ} {Phase : LayerCommandRout
   have hfinish : tm.runFrom raw.tapes overhead = middle.tapes := by
     rw [← hEntry, ← embedHom_apply loader, runFrom_map, embedHom_apply,
       show loader.runFrom beforeLocal overhead = afterLocal from hrun]
-  have hh : (tm.runFrom raw.tapes overhead).Halted := by rw [hfinish]; rfl
-  have ht := (ofMultiTapeCTM_haltsWithin_iff (MultiTapeCTM.ofDeterministic tm) overhead
-    raw.tapes raw.stack).mpr ((MultiTapeCTM.haltsWithin_ofDeterministic_iff tm overhead _).mpr hh)
-  obtain ⟨before, ⟨_, hbefore⟩, _⟩ := existsUnique_runBranch_ofDeterministic tm raw overhead hh
-  rw [hfinish] at hbefore
-  have hrunBefore : prepare.runBranch raw before = some middle := hbefore
+  obtain ⟨ht, before, hrunBefore, hBeforeUnique⟩ :=
+    deterministicAux_runFrom tm raw middle.tapes hfinish rfl
+  have hdet := ofDeterministic_actions_length_le_one (Stack := Bool) tm (input := input)
   have hsel : Dispatch.selected select middle = tag := by
     refine selectLayerCommand_of_flags route command middle.tapes.workTapeSymbols ?_ ?_
       middle.tapes.inputSymbol middle.topSym
@@ -3473,13 +3470,8 @@ private theorem dispatchLayerCommand_fromCfg {m : ℕ} {Phase : LayerCommandRout
       rw [embed_workTapeSymbols_embed]
       change tapeOfList (layerCommandRouteWords idTapes command ws 1) 0 = _
       simp [layerCommandRouteWords, idTapes, tapeOfList_zero]
-  have hdet : ∀ c : AuxPDA.Cfg m Bool Bool (layerMachineState prepare) input,
-      (prepare.actions c).length ≤ 1 := ofDeterministic_actions_length_le_one tm
   have hUnique (trace out) (hr : prepare.runBranch raw trace = some out) (ho : out.Halted) :
-      out = middle := by
-    rw [runBranch_unique_of_actions_length_le_one prepare hdet hr hrunBefore ho rfl,
-      hrunBefore] at hr
-    exact Option.some.inj hr.symm
+      out = middle := (hBeforeUnique trace out hr ho).2
   have hCase (index : ℕ) (rest : List ℕ) :
       dispatch.runBranch (Dispatch.entry Phase middle) (index :: rest) =
         if index = 0 then ((phase tag).runBranch entry rest).map (Dispatch.embed tag)
@@ -6133,13 +6125,9 @@ private theorem NativeLayerSweepReply.restore_workspace {core capacity : ℕ} {S
     _ = 0 := (layerSweepLoadEntry_status (input := input) layout words).2
   have hRun : tapes.runFrom entry.tapes clock = done.tapes :=
     runFrom_resetMarkedWorkWindow true _ _ marker _ hstatus
-  have hHalt : (tapes.runFrom entry.tapes clock).Halted := hRun.symm ▸ (show done.Halted from rfl)
-  obtain ⟨trace, ⟨hlen, htrace⟩, _⟩ :=
-    existsUnique_runBranch_ofDeterministic tapes entry clock hHalt
-  rw [hRun] at htrace
+  obtain ⟨hSmallClock, trace, htrace, _⟩ :=
+    deterministicAux_runFrom tapes entry done.tapes hRun rfl
   have hsmall := ofDeterministic_actions_length_le_one (Stack := Bool) (input := input) tapes
-  have hSmallClock : small.HaltsWithin clock entry :=
-    (haltsWithin_of_runBranch_of_actions_length_le_one small hsmall htrace rfl).mono hlen
   have hEntryWords : ∀ i, entry.tapes.workTapes i = fat.tapes.workTapes (e i) := by
     intro i
     fin_cases i
@@ -6194,10 +6182,7 @@ private theorem NativeLayerSweepReply.restore_workspace {core capacity : ℕ} {S
   have hClock : machine.HaltsWithin clock start := by
     rw [hentry]
     exact hSmallClock.embedTapes e fat.tapes.workTapes fat.tapes.workTapePos
-  refine ⟨hClock, ?_, ⟨trace, ?_⟩, ?_⟩
-  · intro c
-    change ((small.extendTapes e).actions c).length ≤ 1
-    simpa only [actions_extendTapes_view, List.length_map] using hsmall (c.viewTapes e)
+  refine ⟨hClock, extendTapes_actions_length_le_one small e hsmall, ⟨trace, ?_⟩, ?_⟩
   · rw [hentry, show machine = small.extendTapes e from rfl, runBranch_embedTapes, htrace]
     change some (done.embedTapes e fat.tapes.workTapes fat.tapes.workTapePos) = _
     rw [hdone]
@@ -6794,15 +6779,6 @@ private theorem layerQueryPadding_le_scale (factor L : ℕ) (hL : 1 ≤ L) :
   exact Nat.add_le_add_left
     (by simpa only [Nat.mul_one] using Nat.mul_le_mul_left 96 hL) _
 
-/-- Scale a head-radius bound to a bound on the number of visited cells. -/
-private theorem visitedCells_le_scaled {tapes radius factor L : ℕ}
-    (hL : 1 ≤ L) (hRadius : radius ≤ factor * L) :
-    tapes * (2 * radius + 1) ≤ tapes * (2 * factor + 1) * L := by
-  rw [Nat.mul_assoc]
-  apply Nat.mul_le_mul_left
-  rw [Nat.add_mul, Nat.one_mul, Nat.mul_assoc]
-  omega
-
 open AuxPDA AuxPDACompiler MultiTapeTM in
 /-- A fixed counting AuxPDA loads a stored request and runs the checked layer sweep.
 With an isolating seed and the correct tally, exactly one complete trace sets both
@@ -6906,29 +6882,20 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
   let loadPadding (n : ℕ) := layerQueryPadding (loadWidth n)
   let callClock (n : ℕ) := 6 * (loadClock n + loadPadding n) + 1 + clock n
   let callFactor := max radiusFactor (loadSpace + (m + 1) + 96 * (loadWidthFactor + 1) + 2)
-  have hpad : Cslib.PolynomiallyBounded pad :=
-    (const 96).mul ((Cslib.polynomiallyBounded_mul_log2_add_one factor).add (const 1))
+  have hpad : Cslib.PolynomiallyBounded pad := layerQueryPadding_polynomiallyBounded factor
   have hsweepClock : Cslib.PolynomiallyBounded sweepClock := by
-    apply (hcount.mul ((((const 4).mul queryClockPoly).add replayClockPoly).add
-      (((const 5).mul hpad).add (const 5)))).add (const 1) |>.mono_of_le
-    intro n
-    change count n * ((3 * queryClock n + replayClock n + 4 * pad n + 3) +
-      (max (queryClock n + pad n) 1 + 1) + 1) + 1 ≤
-      count n * (4 * queryClock n + replayClock n + (5 * pad n + 5)) + 1
-    apply Nat.add_le_add_right
-    apply Nat.mul_le_mul_left
-    have hp : 1 ≤ pad n := by dsimp [pad, layerQueryPadding]; omega
-    omega
-  have hcloseClock : Cslib.PolynomiallyBounded closeClock :=
-    (const closeSteps).mul ((Cslib.PolynomiallyBounded.id.add (const 1)).pow closeDegree)
-  have hclock : Cslib.PolynomiallyBounded clock := by
-    apply (hsweepClock.add ((hcloseClock.add hpad).add (const 2))).mono_of_le
-    intro n
-    change sweepClock n + (max (closeClock n + pad n) 1 + 1) ≤
-      sweepClock n + (closeClock n + pad n + 2)
-    omega
+    dsimp only [sweepClock, compiledLayerClock]
+    have hGate := (((((const 3).mul queryClockPoly).add replayClockPoly).add
+      ((const 4).mul hpad))).add (const 3)
+    have hMore := ((queryClockPoly.add hpad).max (const 1)).add (const 1)
+    exact (hcount.mul ((hGate.add hMore).add (const 1))).add (const 1)
+  have hcloseClock : Cslib.PolynomiallyBounded closeClock := by
+    dsimp only [closeClock]
+    fun_prop
+  have hclock : Cslib.PolynomiallyBounded clock :=
+    hsweepClock.add (((hcloseClock.add hpad).max (const 1)).add (const 1))
   have hLoadPad : Cslib.PolynomiallyBounded loadPadding :=
-    (const 96).mul ((Cslib.polynomiallyBounded_mul_log2_add_one loadWidthFactor).add (const 1))
+    layerQueryPadding_polynomiallyBounded loadWidthFactor
   have hCallClock : Cslib.PolynomiallyBounded callClock :=
     (((const 6).mul (loadClockPoly.add hLoadPad)).add (const 1)).add hclock
   let sweepRadius (n : ℕ) :=
@@ -7339,8 +7306,8 @@ private theorem exists_layerSweepMarkerWriter {A : Type} {encA : A ↪ List Bool
   let e := layerSweepMarkerEmbedding m scratch
   let writer := raw.extendTapes e
   have hExtendDet {input : List Bool} (cfg : AuxPDA.Cfg (m + 1 + scratch) Bool Bool Q input) :
-      (writer.actions cfg).length ≤ 1 := by
-    simpa only [writer, actions_extendTapes_view, List.length_map] using hDet (cfg.viewTapes e)
+      (writer.actions cfg).length ≤ 1 :=
+    extendTapes_actions_length_le_one raw e hDet cfg
   refine ⟨scratch, Q, writer, clock, spaceFactor, hFinite, hPoly, hExtendDet, ?_⟩
   intro a S cfg radius hin hheads start done
   let before := padLayerSweepWorkspace scratch (appendLayerTallyTape cfg [])
@@ -7742,18 +7709,15 @@ private theorem nativeLayerSweepNextCall_correct {core capacity big : ℕ}
   let setup := Sequential.start writer cold
   let done : AuxPDA.Cfg big Bool Bool (layerMachineState writer) input :=
     ⟨loaded.tapes.withState none, loaded.stack⟩
-  have hTraceRun : tm.runFrom setup.tapes cost = done.tapes := hRun
-  have halted : (tm.runFrom setup.tapes cost).Halted := hTraceRun.symm ▸ (show done.Halted from rfl)
-  obtain ⟨trace, ⟨hlen, hTrace⟩, _⟩ := existsUnique_runBranch_ofDeterministic tm setup cost halted
-  rw [hTraceRun] at hTrace
-  have hw : writer.runBranch setup trace = some done := hTrace
+  obtain ⟨hTime, trace, hw, _⟩ :=
+    deterministicAux_runFrom tm setup done.tapes hRun rfl
   have hCost : cost ≤ copyClock := by
     change raw.length ≤ copyWidth at hNew
     change (2 + 3 * ((incoming 5).length + 1) + 1) + (3 * raw.length + 10) ≤ 6 * copyWidth + 16
     omega
   have det := ofDeterministic_actions_length_le_one (Stack := Bool) tm (input := input)
   have hClock : writer.HaltsWithin copyClock setup :=
-    (writer.haltsWithin_of_runBranch_of_actions_length_le_one det hw rfl).mono (hlen.trans hCost)
+    hTime.mono hCost
   have hSetupHeads (i) : |setup.tapes.workTapePos i| ≤ (radius : ℤ) :=
     abs_workTapePos_embed_le pad old.tapes extras heads radius (hSweepHeads [] entry rfl)
       hOutside i
@@ -7929,16 +7893,11 @@ private theorem nativeLayerChildCall_correct {core capacity big : ℕ} {S : Type
       exact hOutside i hi
   have hRun : tm.runFrom setup.tapes cost = installed.tapes := by
     rw [← hInitial, ← embedHom_apply localTM, runFrom_map, embedHom_apply, hLocal', hFinal]
-  have hHalted : (tm.runFrom setup.tapes cost).Halted :=
-    hRun.symm ▸ (show installed.Halted from rfl)
-  obtain ⟨loadTrace, ⟨hlen, hLoad⟩, _⟩ :=
-    existsUnique_runBranch_ofDeterministic tm setup cost hHalted
-  rw [hRun] at hLoad
-  have hLoad' : loader.runBranch setup loadTrace = some installed := hLoad
+  obtain ⟨hLoadClock, loadTrace, hLoad', hLoadUnique⟩ :=
+    deterministicAux_runFrom tm setup installed.tapes hRun rfl
+  change loader.runBranch setup loadTrace = some installed at hLoad'
   have hDet := ofDeterministic_actions_length_le_one (Stack := Bool) tm (input := input)
-  have hLoadTime : loader.HaltsWithin loadClock setup :=
-    (loader.haltsWithin_of_runBranch_of_actions_length_le_one hDet hLoad' rfl).mono
-      (hlen.trans hCost)
+  have hLoadTime : loader.HaltsWithin loadClock setup := hLoadClock.mono hCost
   have hLoadedReq : loaded (copy 1) = tapeOfList raw := hSource ▸ hAfter 1
   have hLoadedScratch : loaded (copy 2) = tapeOfList [] := hScratch ▸ hAfter 3
   have hCall := nativeLayerSweepNextCall_correct (input := input) layout pad copy hDest
@@ -7951,10 +7910,7 @@ private theorem nativeLayerChildCall_correct {core capacity big : ℕ} {S : Type
   have hStart : start = Sequential.left call setup := by
     exact Sequential.start_seq loader call _
   have hUnique (trace out) (ht : loader.runBranch setup trace = some out) (hh : out.Halted) :
-      out = installed := by
-    have he := runBranch_unique_of_actions_length_le_one loader hDet ht hLoad' hh rfl
-    rw [he, hLoad'] at ht
-    exact Option.some.inj ht.symm
+      out = installed := (hLoadUnique trace out ht hh).2
   refine ⟨?_, ?_, ?_, loadTrace ++ copyTrace, ?_⟩
   · have : Finite (layerMachineState call) := hFinite
     dsimp only [program, nativeLayerChildCall, loadLayerChildCommand, layerMachineState]
@@ -8618,17 +8574,8 @@ private theorem resetLayerController_fromCfg {m : ℕ} {S : Type}
   intro tm machine cost start data final
   have hf : tm.runFrom start.tapes cost = final.tapes :=
     (runsBetween_resetLayerController layout _ old next words offsets hReady).1
-  have hh : (tm.runFrom start.tapes cost).Halted := by rw [hf]; rfl
-  obtain ⟨trace, ⟨hlen, htrace⟩, _⟩ := existsUnique_runBranch_ofDeterministic tm start cost hh
-  rw [hf] at htrace
-  have hRun : machine.runBranch start trace = some final := htrace
-  have hDet := ofDeterministic_actions_length_le_one (input := input) (Stack := Bool) tm
-  have hTime : machine.HaltsWithin cost start :=
-    (haltsWithin_of_runBranch_of_actions_length_le_one machine hDet hRun rfl).mono hlen
-  refine ⟨hTime, ⟨trace, hRun, ?_⟩, ?_⟩
-  · intro other out hr ho
-    have he := runBranch_unique_of_actions_length_le_one machine hDet hr hRun ho rfl
-    exact ⟨he, Option.some.inj ((he ▸ hr).symm.trans hRun)⟩
+  obtain ⟨hTime, hDone⟩ := deterministicAux_runFrom tm start (data.withState none) hf rfl
+  refine ⟨hTime, hDone, ?_⟩
   · intro radius hRadius indices out hr
     exact abs_workTapePos_le_of_length_le hr hRadius (hTime.length_le hr)
 
@@ -9081,9 +9028,7 @@ private theorem LayerSweepWorkspaceOn.of_embedding {core capacity big : ℕ} {S 
   rw [← hShape]
   refine AuxPDA.Cfg.ext ?_ hStack
   rw [hTapes]
-  refine Cfg.ext rfl rfl (funext fun j => ?_) (funext fun j => ?_) rfl
-  · exact embed_workTapes_embed pad small.tapes cells heads j
-  · exact embed_workTapePos_embed pad small.tapes cells heads j
+  exact viewCfg_embed pad (small.tapes.withState (none : Option Unit)) cells heads
 
 /-- The candidate and publication scratch sit outside the nested sweep.
 The source is the sweep's actual resumed reply tape. -/
@@ -9743,7 +9688,10 @@ private theorem space_le_of_scaled_headRadius {m : ℕ} {S : Type}
     intro trace out hr i
     rw [hp] at hr
     simpa only [sub_zero] using hHeads trace out hr i
-  · exact visitedCells_le_scaled hL le_rfl
+  · rw [Nat.mul_assoc]
+    apply Nat.mul_le_mul_left
+    rw [Nat.add_mul, Nat.one_mul, Nat.mul_assoc]
+    exact Nat.add_le_add_left hL _
 
 open AuxPDA AuxPDACompiler MultiTapeTM in
 /-- A passing layer-weight sweep returns an encoded reply and normalizes the workspace.
@@ -9927,18 +9875,18 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
   obtain ⟨reqWork, ReqControl, hReqFinite, reqTM, reqB, reqD, reqSpace, readRequest⟩ :=
     exists_layerSweepRetargetQuery encA (9 * wordFactor + 1)
   let reqClock (n : ℕ) := reqB * (n + 1) ^ reqD
-  have hReqClock : Cslib.PolynomiallyBounded reqClock :=
-    (Cslib.PolynomiallyBounded.const reqB).mul
-      ((Cslib.PolynomiallyBounded.id.add (Cslib.PolynomiallyBounded.const 1)).pow reqD)
+  have hReqClock : Cslib.PolynomiallyBounded reqClock := by
+    dsimp only [reqClock]
+    fun_prop
   let replyInputFactor := 2 * controllerFactor + wordFactor + 1
   obtain ⟨replyWork, ReplyControl, hReplyFinite, replyTM, replyB, replyD, replySpace, readReply⟩ :=
     exists_layerReplyQuery encA replyInputFactor
   obtain ⟨outputFactor, hReplyOutput⟩ := layerReplyWord_length_le
   let replyFactor := max replyInputFactor (outputFactor * (replyInputFactor + 1))
   let replyClock (n : ℕ) := replyB * (n + 1) ^ replyD
-  have hReplyClock : Cslib.PolynomiallyBounded replyClock :=
-    (Cslib.PolynomiallyBounded.const replyB).mul
-      ((Cslib.PolynomiallyBounded.id.add (Cslib.PolynomiallyBounded.const 1)).pow replyD)
+  have hReplyClock : Cslib.PolynomiallyBounded replyClock := by
+    dsimp only [replyClock]
+    fun_prop
   let lift := layerAppendEmbedding m
   let status := layerSweepStatusTape layout capacity
   let reply := Fin.last (core + 2 + 4 + capacity)

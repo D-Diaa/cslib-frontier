@@ -330,36 +330,53 @@ private noncomputable def clearReplayReplyAux {m : ℕ} (answerTape prefixTape :
   ofMultiTapeCTM (StackSym := Bool)
     (MultiTapeCTM.ofDeterministic (clearWorkTapes Bool [answerTape, prefixTape]))
 
+/-- Viewing the original tapes preserves the bound of one offered transition. -/
+private theorem extendTapes_actions_length_le_one {k m : ℕ} {S : Type}
+    (machine : CountingAuxPDA k Bool Bool S) (pad : Fin k ↪ Fin m)
+    (hDet : ∀ c : AuxPDA.Cfg k Bool Bool S input, (machine.actions c).length ≤ 1)
+    (c : AuxPDA.Cfg m Bool Bool S input) : ((machine.extendTapes pad).actions c).length ≤ 1 := by
+  simpa only [actions_extendTapes_view, List.length_map] using hDet (c.viewTapes pad)
+
 open MultiTapeTM in
-/-- A deterministic tape run gives the unique completed auxiliary trace and keeps the stack. -/
+/-- A halted tape run gives an all-branches clock and a unique completed auxiliary trace. -/
+private theorem deterministicAux_runFrom {m : ℕ} {Q : Type}
+    (tm : MultiTapeTM m Bool Q) (start : AuxPDA.Cfg m Bool Bool Q input)
+    (data : Cfg m Bool Q input) {clock : ℕ}
+    (hRun : tm.runFrom start.tapes clock = data) (hHalt : data.Halted) :
+    let machine := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic tm)
+    let out : AuxPDA.Cfg m Bool Bool Q input := ⟨data, start.stack⟩
+    machine.HaltsWithin clock start ∧
+      (∃ trace, machine.runBranch start trace = some out ∧
+        ∀ other final, machine.runBranch start other = some final → final.Halted →
+          other = trace ∧ final = out) := by
+  intro machine out
+  have hh : (tm.runFrom start.tapes clock).Halted := hRun.symm ▸ hHalt
+  have hTime := (ofMultiTapeCTM_haltsWithin_iff (MultiTapeCTM.ofDeterministic tm)
+    clock start.tapes start.stack).mpr
+      ((MultiTapeCTM.haltsWithin_ofDeterministic_iff tm _ _).mpr hh)
+  obtain ⟨trace, ⟨_, hTrace⟩, _⟩ := existsUnique_runBranch_ofDeterministic tm start clock hh
+  rw [hRun] at hTrace
+  change machine.runBranch start trace = some out at hTrace
+  have hDet := ofDeterministic_actions_length_le_one (input := input) (Stack := Bool) tm
+  refine ⟨hTime, trace, hTrace, ?_⟩
+  intro other final hr hf
+  have he := runBranch_unique_of_actions_length_le_one machine hDet hr hTrace hf hHalt
+  exact ⟨he, Option.some.inj ((he ▸ hr).symm.trans hTrace)⟩
+
+open MultiTapeTM in
+/-- Start a deterministic auxiliary routine on the given tapes and retain the original stack. -/
 private theorem deterministicAux_runBetween {m : ℕ} {Q S : Type}
     (tm : MultiTapeTM m Bool Q) (cfg : AuxPDA.Cfg m Bool Bool S input)
     (data : Cfg m Bool Unit input) {clock space : ℕ}
     (hRun : RunsBetween tm (cfg.tapes.withState (none : Option Unit)) data clock space) :
     let machine := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic tm)
     let start := Sequential.start machine cfg
-    let out : AuxPDA.Cfg m Bool Bool Q input :=
-      ⟨data.withState none, cfg.stack⟩
+    let out : AuxPDA.Cfg m Bool Bool Q input := ⟨data.withState none, cfg.stack⟩
     machine.HaltsWithin clock start ∧
       (∃ trace, machine.runBranch start trace = some out ∧
         ∀ other final, machine.runBranch start other = some final → final.Halted →
-          other = trace ∧ final = out) := by
-  intro machine start out
-  have hEnd : tm.runFrom start.tapes clock = out.tapes := hRun.1
-  have hh : (tm.runFrom start.tapes clock).Halted := by rw [hEnd]; rfl
-  have hTime := (ofMultiTapeCTM_haltsWithin_iff (MultiTapeCTM.ofDeterministic tm)
-    clock start.tapes start.stack).mpr
-      ((MultiTapeCTM.haltsWithin_ofDeterministic_iff tm _ _).mpr hh)
-  obtain ⟨trace, ⟨_, hTrace⟩, _⟩ := existsUnique_runBranch_ofDeterministic tm start clock hh
-  rw [hEnd] at hTrace
-  change machine.runBranch start trace = some out at hTrace
-  have hDet := ofDeterministic_actions_length_le_one (input := input) (Stack := Bool) tm
-  refine ⟨hTime, trace, hTrace, ?_⟩
-  intro other final hr hf
-  have hEq := runBranch_unique_of_actions_length_le_one machine hDet hr hTrace hf rfl
-  refine ⟨hEq, ?_⟩
-  rw [hEq, hTrace] at hr
-  exact (Option.some.inj hr).symm
+          other = trace ∧ final = out) :=
+  deterministicAux_runFrom tm _ _ hRun.1 rfl
 
 open MultiTapeTM in
 private theorem clearReplayReplyAux_runBranch {m : ℕ} {S : Type}
@@ -574,6 +591,11 @@ private noncomputable def updatePackedReplayRegister {k m : ℕ} {Q : Type}
       (clearWorkTapes Bool [copy 1, query (Fin.last (k + 1))])))
 
 private def layerQueryPadding (wordWidth : ℕ) : ℕ := 96 * (wordWidth + 1)
+
+private theorem layerQueryPadding_polynomiallyBounded (factor : ℕ) :
+    Cslib.PolynomiallyBounded (fun n => layerQueryPadding (factor * (n.log2 + 1))) :=
+  (Cslib.PolynomiallyBounded.const 96).mul
+    ((Cslib.polynomiallyBounded_mul_log2_add_one factor).add (Cslib.PolynomiallyBounded.const 1))
 
 open MultiTapeTM in
 private def packedLayerUpdateClock (first old answer : List Bool) (clock : ℕ) : ℕ :=
@@ -1885,16 +1907,7 @@ private theorem layerContinuationCase_rejected {m : ℕ} {State S : Type}
   intro machine start stop
   let tm := nop m Bool
   have hr : tm.runFrom start.tapes 1 = stop.tapes := runFrom_nop_withState cfg.tapes
-  have hh : (tm.runFrom start.tapes 1).Halted := by rw [hr]; rfl
-  have hclock := (ofMultiTapeCTM_haltsWithin_iff (MultiTapeCTM.ofDeterministic tm)
-    1 start.tapes start.stack).mpr ((MultiTapeCTM.haltsWithin_ofDeterministic_iff tm _ _).mpr hh)
-  obtain ⟨trace, ⟨_, htrace⟩, _⟩ := existsUnique_runBranch_ofDeterministic tm start 1 hh
-  rw [hr] at htrace
-  refine ⟨hclock, trace, htrace, ?_⟩
-  intro other out ho hh
-  have he := runBranch_unique_of_actions_length_le_one machine
-    (ofDeterministic_actions_length_le_one tm) ho htrace hh rfl
-  exact ⟨he, Option.some.inj ((he ▸ ho).symm.trans htrace)⟩
+  exact deterministicAux_runFrom tm start stop.tapes hr rfl
 
 private theorem layerContinuation_haltsWithin {m : ℕ} {State S : Type}
     (select : Option Bool → (Fin m → Option Bool) → Option Bool → Bool)
@@ -3200,13 +3213,11 @@ private theorem installLayerReplyAux_runBranch {m : ℕ} (e : Fin 4 ↪ Fin m)
     rw [← embedHom_apply installLayerReply, runFrom_map, embedHom_apply]
     exact congrArg (fun c => embed e c cells heads)
       (runsBetween_installLayerReply pos ws output hscratch).1
-  have hh : (tm.runFrom start clk).Halted := by rw [hrun]; rfl
-  have hc := (ofMultiTapeCTM_haltsWithin_iff (MultiTapeCTM.ofDeterministic tm) clk start stack).mpr
-    ((MultiTapeCTM.haltsWithin_ofDeterministic_iff tm clk start).mpr hh)
-  have hb := existsUnique_runBranch_ofDeterministic tm
-    (⟨start, stack⟩ : AuxPDA.Cfg m Bool Bool _ input) clk hh
-  rw [hrun] at hb
-  refine ⟨hc, hb, ?_, ?_⟩
+  obtain ⟨hc, trace, hr, hUnique⟩ :=
+    deterministicAux_runFrom tm ⟨start, stack⟩ finish hrun rfl
+  refine ⟨hc, ⟨trace, ⟨hc.length_le hr, hr⟩, ?_⟩, ?_, ?_⟩
+  · intro other h
+    exact (hUnique other _ h.2 rfl).1
   · change (embed e after cells heads).workTapeSymbols (e 1) = _
     rw [embed_workTapeSymbols_embed]
     change tapeOfList (installedLayerReplyWords ws 1) 0 = _
