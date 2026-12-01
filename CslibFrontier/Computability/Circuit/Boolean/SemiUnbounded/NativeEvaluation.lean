@@ -4555,7 +4555,6 @@ private theorem nativeLayerRound_split {m a b : ℕ} {S Scan Advance Verdict : T
         rw [hLiftedRun before] at hReached
         obtain ⟨raw, hRun, rfl⟩ := Option.map_eq_some_iff.mp hReached
         exact hFollow before raw hRun hDone after final hFinal
-    have hSetupRun : clear.runBranch clearEntry setup = some cleaned := hSetup
     have h := Sequential.abs_workTapePos_le_of_deterministic_first clear rest
       hDet hSetupRun rfl (hEraseClock.length_le hSetupRun) hEntryHead hRestHeads hr i
     change |out.tapes.workTapePos i| ≤ (max (radius + 9) bound : ℕ) at h

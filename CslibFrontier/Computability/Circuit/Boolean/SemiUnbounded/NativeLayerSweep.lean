@@ -805,6 +805,53 @@ private def layerRecordRadius (weight : ReplayWeightState) (r : LayerScanRegiste
 
 /-- A completed conditional continuation either retains the rejected status, or has
 a successful replay prefix followed by occurrence zero and a trace of the continuation. -/
+private theorem finishLayerContinuation_trace_cases {m : ℕ} {Replay Record : Type}
+    (replay : CountingAuxPDA m Bool Bool Replay)
+    (select : Option Bool → (Fin m → Option Bool) → Option Bool → Bool)
+    (record : CountingAuxPDA m Bool Bool Record) (entry : AuxPDA.Cfg m Bool Bool Replay input)
+    (trace : List ℕ)
+    (out : AuxPDA.Cfg m Bool Bool (layerMachineState
+      (replay.seq (dispatch (layerContinuationCase record) select))) input)
+    (ho : out.Halted)
+    (hrun : (replay.seq (dispatch (layerContinuationCase record) select)).runBranch
+      (Sequential.left (dispatch (layerContinuationCase record) select) entry) trace = some out) :
+    Dispatch.selected select out = false ∨
+      ∃ before mid after last, trace = before ++ (0 :: after) ∧
+        replay.runBranch entry before = some mid ∧ mid.Halted ∧
+        Dispatch.selected select mid = true ∧
+        record.runBranch (Sequential.start record mid) after = some last ∧ last.Halted ∧
+        out = Sequential.right
+          (Dispatch.embed (State := LayerContinuationState Record) true last) := by
+  let CaseState := LayerContinuationState Record
+  let final : AuxPDA.Cfg m Bool Bool (Option (Σ b : Bool, CaseState b)) input :=
+    ⟨out.tapes.withState none, out.stack⟩
+  have hout : Sequential.right (First := Replay) final = out :=
+    AuxPDA.Cfg.ext (Cfg.ext ho.symm rfl rfl rfl rfl) rfl
+  rw [← hout] at hrun
+  obtain ⟨before, mid, after, ended, htrace, hm, hh, ht, he⟩ :=
+    (finishLayerContinuation_runBranch_iff replay select record entry final rfl trace).mp hrun
+  let phase := layerContinuationCase record
+  let tag := Dispatch.selected select mid
+  change AuxPDA.Cfg m Bool Bool (CaseState tag) input at ended
+  change (phase tag).runBranch (Dispatch.start phase tag mid) after = some ended at ht
+  change Dispatch.embed (State := CaseState) tag ended = final at he
+  revert he ht ended
+  generalize htag : tag = selected
+  intro ended ht he
+  have heh := (Dispatch.embed_halted_iff (State := CaseState) selected ended).mp
+    (he ▸ (show final.Halted from rfl))
+  cases selected with
+  | false =>
+    obtain ⟨_, _, _, hall⟩ := layerContinuationCase_rejected record mid
+    obtain ⟨_, rfl⟩ := hall after ended ht heh
+    apply Or.inl
+    rw [← hout, ← he]
+    exact htag
+  | true =>
+    exact Or.inr ⟨before, mid, after, ended, htrace, hm, hh,
+      htag, ht, heh,
+      hout.symm.trans (congrArg (Sequential.right (First := Replay)) he.symm)⟩
+
 private theorem finishLayerStepIfSuccessful_trace_cases {m : ℕ} {Replay Record : Type}
     (replay : CountingAuxPDA m Bool Bool Replay) (status : Fin m)
     (record : CountingAuxPDA m Bool Bool Record) (entry : AuxPDA.Cfg m Bool Bool Replay input)
@@ -821,37 +868,12 @@ private theorem finishLayerStepIfSuccessful_trace_cases {m : ℕ} {Replay Record
         record.runBranch (Sequential.start record mid) after = some last ∧ last.Halted ∧
         out = Sequential.right
           (Dispatch.embed (State := LayerContinuationState Record) true last) := by
-  let CaseState := LayerContinuationState Record
-  let final : AuxPDA.Cfg m Bool Bool (Option (Σ b : Bool, CaseState b)) input :=
-    ⟨out.tapes.withState none, out.stack⟩
-  have hout : Sequential.right (First := Replay) final = out :=
-    AuxPDA.Cfg.ext (Cfg.ext ho.symm rfl rfl rfl rfl) rfl
-  rw [← hout] at hrun
-  obtain ⟨before, mid, after, ended, htrace, hm, hh, ht, he⟩ :=
-    (finishLayerStepIfSuccessful_runBranch_iff replay status record entry final rfl trace).mp hrun
-  let phase := layerContinuationCase record
-  let tag := Dispatch.selected (layerSucceededChoice status) mid
-  change AuxPDA.Cfg m Bool Bool (CaseState tag) input at ended
-  change (phase tag).runBranch (Dispatch.start phase tag mid) after = some ended at ht
-  change Dispatch.embed (State := CaseState) tag ended = final at he
-  have htagValue : tag = (mid.tapes.workTapeSymbols status == some true) := rfl
-  revert he ht ended
-  generalize htag : tag = selected
-  intro ended ht he
-  have heh := (Dispatch.embed_halted_iff (State := CaseState) selected ended).mp
-    (he ▸ (show final.Halted from rfl))
-  cases selected with
-  | false =>
-    obtain ⟨_, _, _, hall⟩ := layerContinuationCase_rejected record mid
-    obtain ⟨_, rfl⟩ := hall after ended ht heh
-    apply Or.inl
-    intro hs
-    rw [← hout, ← he] at hs
-    exact Bool.false_ne_true (htag.symm.trans (htagValue.trans (beq_iff_eq.mpr hs)))
-  | true =>
-    exact Or.inr ⟨before, mid, after, ended, htrace, hm, hh,
-      beq_iff_eq.mp (htagValue.symm.trans htag), ht, heh,
-      hout.symm.trans (congrArg (Sequential.right (First := Replay)) he.symm)⟩
+  rcases finishLayerContinuation_trace_cases replay (layerSucceededChoice status) record
+      entry trace out ho hrun with h | ⟨before, mid, after, last, hTrace, hRun, hHalt, h, hRest,
+        hDone, hOut⟩
+  · exact Or.inl fun hs => Bool.false_ne_true (h.symm.trans (beq_iff_eq.mpr hs))
+  · exact Or.inr ⟨before, mid, after, last, hTrace, hRun, hHalt, beq_iff_eq.mp h,
+      hRest, hDone, hOut⟩
 
 open MultiTapeTM in
 /-- On the physical scan layout, a successful root replay is followed by exactly one tally
@@ -4480,27 +4502,29 @@ private theorem exists_compiledLayerQueries {A : Type} (encA : A ↪ List Bool)
     apply hp.trans
     rw [Nat.add_mul, Nat.one_mul, Nat.mul_assoc]
     exact Nat.add_le_add_left (Nat.succ_le_succ (Nat.zero_le (n a).log2)) _
+  have hmono {d B degree W : ℕ} {Q : Type} {tm : MultiTapeTM (d + 1) Bool Q}
+      {word answer : List Bool}
+      (h : ReplayBufferedQuery tm (encA a) word answer
+        (time B degree (n a)) (W * ((n a).log2 + 1)))
+      (hTime : time B degree (n a) ≤ q) (hSpace : W ≤ spaceFactor) :
+      ReplayBufferedQuery tm (encA a) word answer q s :=
+    h.mono hTime (Nat.mul_le_mul_right _ hSpace)
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro r hr
-    exact ReplayBufferedQuery.mono (runC r a hr)
-      (by change time Bc dc (n a) ≤ q; dsimp only [q, clock]; omega)
-      (Nat.mul_le_mul_right _ (by dsimp only [spaceFactor]; omega))
+    exact hmono (runC r a hr) (by dsimp only [q, clock]; omega)
+      (by dsimp only [spaceFactor]; omega)
   · intro r hr
-    exact ReplayBufferedQuery.mono (runS r a hr)
-      (by change time Bs ds (n a) ≤ q; dsimp only [q, clock]; omega)
-      (Nat.mul_le_mul_right _ (by dsimp only [spaceFactor]; omega))
+    exact hmono (runS r a hr) (by dsimp only [q, clock]; omega)
+      (by dsimp only [spaceFactor]; omega)
   · intro weight hw
-    exact ReplayBufferedQuery.mono (runZ weight a hw)
-      (by change time Bz dz (n a) ≤ q; dsimp only [q, clock]; omega)
-      (Nat.mul_le_mul_right _ (by dsimp only [spaceFactor]; omega))
+    exact hmono (runZ weight a hw) (by dsimp only [q, clock]; omega)
+      (by dsimp only [spaceFactor]; omega)
   · intro p hp
-    exact ReplayBufferedQuery.mono (runR p a (hrecordWidth p hp))
-      (by change time Br dr (n a) ≤ q; dsimp only [q, clock]; omega)
-      (Nat.mul_le_mul_right _ (by dsimp only [spaceFactor]; omega))
+    exact hmono (runR p a (hrecordWidth p hp)) (by dsimp only [q, clock]; omega)
+      (by dsimp only [spaceFactor]; omega)
   · intro r hr
-    exact ReplayBufferedQuery.mono (runM r a hr)
-      (by change time Bm dm (n a) ≤ q; dsimp only [q, clock]; omega)
-      (Nat.mul_le_mul_right _ (by dsimp only [spaceFactor]; omega))
+    exact hmono (runM r a hr) (by dsimp only [q, clock]; omega)
+      (by dsimp only [spaceFactor]; omega)
 
 private theorem exists_log2_size_factor {f : ℕ → ℕ} (hf : Cslib.PolynomiallyBounded f) :
     ∃ factor, ∀ n, (f n).log2 + 1 ≤ factor * (n.log2 + 1) := by
@@ -6121,7 +6145,6 @@ private theorem nativeLayerSweepWithReset_correct {core capacity : ℕ} {S : Typ
   let extended := sweep.extendTapes lift
   let fresh := appendLayerTallyTape start marker
   let phase := layerContinuationCase reset
-  let Final := Option (Σ b : Bool, LayerContinuationState WorkWindowResetState b)
   let tick := 4 * marker.length + 5
   let tailClock := tick + 1
   have hRun (trace) : extended.runBranch fresh trace =
@@ -6163,52 +6186,20 @@ private theorem nativeLayerSweepWithReset_correct {core capacity : ℕ} {S : Typ
     exact Sequential.abs_workTapePos_le_of_second_haltsWithin extended finish
       hExtendedHeads hFinish hr
   · intro trace out hOut
-    let final : AuxPDA.Cfg (m + 1) Bool Bool Final input :=
-      ⟨out.tapes.withState none, out.stack⟩
-    have hout : Sequential.right final = out :=
-      AuxPDA.Cfg.ext (Cfg.ext hOut.2.1.symm rfl rfl rfl rfl) rfl
-    have hr := hOut.1
-    change (extended.seq finish).runBranch (Sequential.left finish fresh) trace = some out at hr
-    rw [← hout] at hr
-    obtain ⟨before, mid, after, stopped, he, hBefore, hHalt, hAfter, hEmbed⟩ :=
-      (finishLayerContinuation_runBranch_iff extended select reset fresh final rfl trace).mp hr
+    rcases finishLayerContinuation_trace_cases extended select reset fresh trace out
+        hOut.2.1 hOut.1 with hRejected | ⟨before, padded, after, stopped, he, hBefore, hHalt,
+          hSelected, hAfter, hStop, hEmbed⟩
+    · exact (Bool.false_ne_true (hRejected.symm.trans hOut.2.2)).elim
     rw [hRun] at hBefore
     obtain ⟨raw, hRaw, rfl⟩ := Option.map_eq_some_iff.mp hBefore
-    let padded := appendLayerTallyTape raw marker
-    change (phase (Dispatch.selected select padded)).runBranch
-      (Dispatch.start phase (Dispatch.selected select padded) padded) after = some stopped at hAfter
-    change Dispatch.embed (State := LayerContinuationState WorkWindowResetState)
-      (Dispatch.selected select padded) stopped = final at hEmbed
-    revert hEmbed hAfter stopped
-    generalize hTag : Dispatch.selected select padded = b
-    intro stopped hAfter hEmbed
-    have hStop : stopped.Halted :=
-      (Dispatch.embed_halted_iff (State := LayerContinuationState WorkWindowResetState) b
-        stopped).mp (hEmbed ▸ (show final.Halted from rfl))
-    cases b with
-    | false =>
-      obtain ⟨_, _, _, hall⟩ := layerContinuationCase_rejected reset padded
-      obtain ⟨_, rfl⟩ := hall after stopped hAfter hStop
-      have hp : Dispatch.selected select out = Dispatch.selected select padded := by
-        rw [← hout, ← hEmbed]
-        rfl
-      exact (Bool.false_ne_true (hTag.symm.trans (hp.symm.trans hOut.2.2))).elim
-    | true =>
-      obtain ⟨hs, hq⟩ := (hMarked raw).mp hTag
-      have hp : passing before raw := ⟨hRaw, hHalt, hs, hq⟩
-      obtain ⟨_, hdet, ⟨suffix, hSuffix⟩, _⟩ := hReset before raw hp
-      change reset.runBranch (Sequential.start reset padded) after = some stopped at hAfter
-      have hEq := reset.runBranch_unique_of_actions_length_le_one hdet hAfter hSuffix hStop rfl
-      rw [hEq, hSuffix] at hAfter
-      have hstop : nativeLayerSweepResetResult (T := WorkWindowResetState)
-          layout marker raw = stopped := Option.some.inj hAfter
-      refine ⟨before, raw, after, hp, he, ?_, ?_⟩
-      · rw [hEq]
-        exact hSuffix
-      · rw [← hout, ← hEmbed]
-        exact congrArg (fun c => Sequential.right
-          (Dispatch.embed (State := LayerContinuationState WorkWindowResetState) true c))
-          hstop.symm
+    obtain ⟨hs, hq⟩ := (hMarked raw).mp hSelected
+    have hp : passing before raw := ⟨hRaw, hHalt, hs, hq⟩
+    obtain ⟨_, hdet, ⟨suffix, hSuffix⟩, _⟩ := hReset before raw hp
+    have hEq := reset.runBranch_unique_of_actions_length_le_one hdet hAfter hSuffix hStop rfl
+    have hStopped := Option.some.inj ((hEq ▸ hAfter).symm.trans hSuffix)
+    refine ⟨before, raw, after, hp, he, hEq.symm ▸ hSuffix, ?_⟩
+    rw [hEmbed, hStopped]
+    rfl
   · intro before mid hp
     obtain ⟨_, hdet, ⟨after, hAfter⟩, _⟩ := hReset before mid hp
     let padded := appendLayerTallyTape mid marker
