@@ -4057,6 +4057,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.In
 public import CslibFrontier.Computability.Complexity.FineGrained.CountingScale
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Embedding.ProbeEdgeLabels
 public import CslibFrontier.Computability.Languages.StarFree
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.WorkWord
 public import CslibFrontier.Crypto.Primitives.SLHDSA.WOTS.Digits
 public import CslibFrontier.DataStructure.StateTransition.Composition
 public import CslibFrontier.Foundations.Data.BitString.Balanced
@@ -4469,6 +4470,7 @@ public import CslibFrontier.Computability.Probabilistic.Sampling.Verifier
 public import CslibFrontier.Crypto.Computational.DiffieHellman.GapCDH.WordKEM
 public import CslibFrontier.Foundations.Algebra.Star.Unitary
 public import CslibFrontier.Computability.Distributed.SetAgreement.AtomicSnapshot.Model
+public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.NativeReplay
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.CFI
 public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalSupport
 public import CslibFrontier.Computability.Complexity.Problems.CSP.IncidenceEnumeration
