@@ -156,6 +156,7 @@ public import CslibFrontier.Computability.WangTile.Robinson.Canonical.Certificat
 public import CslibFrontier.Algorithms.ThreeSum.ChanHe.FromNumbers
 public import CslibFrontier.Algorithms.WordRAM.MinimumSpanningForest.Partition.DjpOps
 public import CslibFrontier.Logics.Propositional.CNF.ExactThree.ThreeOccurrence
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcSystem
 public import CslibFrontier.Logics.SecondOrder.WordMSO.FirstOrder
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxTable.Lookup
 public import CslibFrontier.Algorithms.Lean.Simplex.Minimax
