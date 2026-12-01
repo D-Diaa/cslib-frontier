@@ -91,10 +91,14 @@ inductive ProductPortInput where
   | right
   deriving DecidableEq
 
+/-- The product of the midpoint factor and two normalized operands. -/
+def midpointProductExpr : NumExpr ProductPortInput :=
+  .mul (.leaf .midpoint) (.mul (.leaf .left) (.leaf .right))
+
 /-- Multiply the three streams and convert the result back to the common port unit.
 The scaling at the root is valid on the product terms of the estimator. -/
 def productPortExpr (c : ℕ) : NumExpr ProductPortInput :=
-  .add (c + 1) 1 (.mul (.leaf .midpoint) (.mul (.leaf .left) (.leaf .right))) (.const 0 1)
+  .add (c + 1) 1 midpointProductExpr (.const 0 1)
 
 private def operand (P l : ℕ) (left right : ℕ → Dig) : ProductPortInput → ℕ → Dig
   | .midpoint => midScaleDigit P l
@@ -104,6 +108,28 @@ private def operand (P l : ℕ) (left right : ℕ → Dig) : ProductPortInput �
 /-- The arithmetic output of the native expression nodes, in the common port unit. -/
 noncomputable def productPortDigits (c P l : ℕ) (left right : ℕ → Dig) (t : ℕ) : Dig :=
   NumCtx.dig (operand P l left right) ⟨.main (productPortExpr c), t, 0⟩
+
+/-- The product with the midpoint coefficient, retaining the units of its two operands. -/
+noncomputable def midpointProductDigits (P l : ℕ) (left right : ℕ → Dig) (t : ℕ) : Dig :=
+  NumCtx.dig (operand P l left right) ⟨.main midpointProductExpr, t, 0⟩
+
+/-- The midpoint coefficient and both operands have magnitude at most one. -/
+theorem midpointProductDigits_value (P l : ℕ) [Fact P.Prime] (left right : ℕ → Dig)
+    {a b : ℝ} (ha : (streamVal fun t => (left t).val) = a)
+    (hb : (streamVal fun t => (right t).val) = b) (haBound : |a| ≤ 1) (hbBound : |b| ≤ 1) :
+    (streamVal fun t => (midpointProductDigits P l left right t).val) =
+      midScale P l * (a * b) := by
+  let f o := streamVal fun t => (operand P l left right o t).val
+  have hm : f .midpoint = midScale P l := midScaleDigit_value P l
+  have hvalid : midpointProductExpr.Valid f := by
+    change |f .midpoint| ≤ 1 ∧ |f .left| ≤ 1 ∧ |f .right| ≤ 1
+    rw [hm, abs_of_nonneg (midScale_mem (P := P) l).1, show f .left = a from ha,
+      show f .right = b from hb]
+    exact ⟨(midScale_mem (P := P) l).2, haBound, hbBound⟩
+  unfold midpointProductDigits
+  rw [NumExpr.streamVal_dig _ hvalid]
+  change f .midpoint * (f .left * f .right) = _
+  rw [hm, show f .left = a from ha, show f .right = b from hb]
 
 open Classical in
 /-- The product's two earlier reads and midpoint factor give the value operand of the
@@ -172,8 +198,8 @@ theorem productPortDigits_value {HP : FourthRootHierarchyParams 16 1 16 32 8}
   have hleft := hn hl' (hport (Q.val_mem hE (τ.left κ) env x ports.1))
   have hright := hn hr' (hport (Q.val_mem hE (τ.right k) env z ports.2))
   have heval : (productPortExpr c).eval f = U * (f .midpoint * (f .left * f .right)) := by
-    simp only [productPortExpr, NumExpr.eval, U, pow_succ, pow_zero, Nat.cast_zero,
-      Nat.cast_one, zero_div, add_zero]
+    simp only [productPortExpr, midpointProductExpr, NumExpr.eval, U, pow_succ, pow_zero,
+      Nat.cast_zero, Nat.cast_one, zero_div, add_zero]
     ring
   have hval : U * (productPortExpr c).eval f = term := by
     rw [heval, hm, show term = _ from hterm, ← hl', ← hr']

@@ -8346,6 +8346,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Cuts.Uni
 public import CslibFrontier.Algorithms.Lean.SteinerTree.Hardness
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Frontend.Time
 public import CslibFrontier.Computability.Complexity.Classes.A0PP
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.MidpointRewardDigits
 public import CslibFrontier.Foundations.Probability.Combinatorics.BinomialRandomGraph.ConnectivityThreshold
 public import CslibFrontier.Foundations.Data.Finset.SymmDiff
 public import CslibFrontier.Computability.Circuit.Boolean.Formula.Subbotovskaya

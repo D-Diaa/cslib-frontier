@@ -63,7 +63,7 @@ enc_structure encVecTaskData : VecTaskData where
   role : (encRole 3), u : encNat, ss : (encList encNat), stage : encNat, kind : encVecKind
 
 /-- Store a semantic task using the natural representatives of its suffix symbols. -/
-def VecTaskData.ofTask {P : ℕ} (v : VecTask P) : VecTaskData :=
+@[expose] def VecTaskData.ofTask {P : ℕ} (v : VecTask P) : VecTaskData :=
   ⟨v.role, v.u, v.ss.map ZMod.val, v.stage, v.kind⟩
 
 /-- The reconstructed arguments of a vector digit request. The cursor and place are inherited. -/

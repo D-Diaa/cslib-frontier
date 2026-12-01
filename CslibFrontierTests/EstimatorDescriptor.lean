@@ -10,6 +10,7 @@ import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CopyPortDig
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorIncrementProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTermProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactPortDigit
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.MidpointRewardDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ParentRewardDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductPortDigit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVisit
@@ -338,3 +339,14 @@ example (σ : Environment 3 3) :
     (by rw [one_mul, streamVal_unitBitDigit]; norm_num)
     (by rw [streamVal_unitBitDigit]; norm_num) (by simp)
   simpa [copyWeightFn] using h
+
+open Cslib.SignedDigitStream Cslib.StreamArithmetic in
+-- A missing correction port makes no contribution, even between nonzero operand streams.
+example :
+    (streamVal fun t =>
+      (midpointRewardSumDigits 3 1 1 0 (fun _ => none)
+        (fun _ => unitBitDigit 0) (fun _ => unitBitDigit 0) t).val) = 0 := by
+  unfold midpointRewardSumDigits
+  rw [streamVal_sumDigits _ (by decide)]
+  · simp [streamVal, zeroDig]
+  · simp [streamVal, zeroDig]
