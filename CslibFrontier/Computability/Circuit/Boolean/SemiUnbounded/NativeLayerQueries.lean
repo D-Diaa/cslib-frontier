@@ -2081,10 +2081,15 @@ open MultiTapeTM MultiTapeTM.ComputableInSpace
 private enc_structure encOrMinimum : OrMinimum where
   weight : encNat, tied : encBool
 
-/-- The binary child cursor and parent weight are framed before the optional OR minimum. -/
-private abbrev encNextLayerOrPayload := encPair encNat (encPair encNat (encOption encOrMinimum))
+/-- The gate cursor, parent weight and running minimum used by an OR scan. -/
+private structure NextLayerOrPayload where
+  cursor : ℕ
+  weight : ℕ
+  best : Option OrMinimum
 
-private abbrev NextLayerOrPayload := ℕ × ℕ × Option OrMinimum
+/-- The binary child cursor and parent weight are framed before the optional OR minimum. -/
+private enc_structure encNextLayerOrPayload : NextLayerOrPayload where
+  cursor : encNat, weight : encNat, best : (encOption encOrMinimum)
 
 private abbrev encNextLayerPhasePayload :=
   encSum encUnit (encSum (encPair encNat encNat) encNextLayerOrPayload)
@@ -2093,7 +2098,7 @@ private def nextLayerPhasePayload : NextLayerPhase ℕ ↪ Unit ⊕ ((ℕ × ℕ
   ⟨(fun
     | .inspect => .inl ()
     | .andRight child weight => .inr (.inl (child, weight))
-    | .orChildren cursor weight best => .inr (.inr (cursor, weight, best))),
+    | .orChildren cursor weight best => .inr (.inr ⟨cursor, weight, best⟩)),
     fun a b h => by cases a <;> cases b <;> cases h <;> rfl⟩
 
 /-- Tag bits select inspection, the right AND child, or the OR cursor and minimum. -/
@@ -2115,7 +2120,7 @@ private def nextLayerResumePayload : NextLayerResume ℕ ↪ ℕ ⊕ ((ℕ × �
   ⟨(fun
     | .record weight => .inl weight
     | .andFirst child weight => .inr (.inl (child, weight))
-    | .orChild cursor weight best => .inr (.inr (cursor, weight, best))),
+    | .orChild cursor weight best => .inr (.inr ⟨cursor, weight, best⟩)),
     fun a b h => by cases a <;> cases b <;> cases h <;> rfl⟩
 
 /-- Tag bits select recording, the first AND reply, or an OR child reply. -/
@@ -2218,7 +2223,7 @@ private theorem nextLayerOrChildren_budget {A : Type} {enc : A ↪ List Bool} {B
       (fun p => NextLayerPhase.orChildren (Index := ℕ) (cursor p) (weight p) (best p))
       enc encNextLayerPhase B := by
   exact (budget_sumInr (encB := encUnit) (budget_sumInr (encB := encPair encNat encNat)
-    (budget_prod hc (budget_prod hw hb)))).of_enc_eq fun _ => rfl
+    (encNextLayerOrPayload_mk_budget hc hw hb))).of_enc_eq fun _ => rfl
 
 private theorem recordNextLayerReply_inSpace :
     ComputableInSpace (fun p : LayerReplyRegisters × ℕ => p.1.advance (.record p.2))
@@ -2264,16 +2269,19 @@ private theorem andNextLayerReply_inSpace :
 private theorem orNextLayerReply_inSpace :
     ComputableInSpace
       (fun p : LayerReplyRegisters × NextLayerOrPayload =>
-        p.1.advance (.orChild p.2.1 p.2.2.1 p.2.2.2))
+        p.1.advance (.orChild p.2.cursor p.2.weight p.2.best))
       (encPair encLayerReplyRegisters encNextLayerOrPayload) encNextLayerState
       (fun p => (encPair encLayerReplyRegisters encNextLayerOrPayload p).length) := by
   have h := budget_id (enc := encPair encLayerReplyRegisters encNextLayerOrPayload) (.refl _)
   have hp := encLayerReplyRegisters_parent_budget h.fst'
   have ht := encLayerReplyRegisters_tally_budget h.fst'
   have ha := encLayerReplyRegisters_answer_budget h.fst'
-  have best := budget_comp_linear nextOrMinimum_inSpace (budget_prod h.snd'.snd'.snd' ha)
+  have cursor := encNextLayerOrPayload_cursor_budget h.snd'
+  have weight := encNextLayerOrPayload_weight_budget h.snd'
+  have oldBest := encNextLayerOrPayload_best_budget h.snd'
+  have best := budget_comp_linear nextOrMinimum_inSpace (budget_prod oldBest ha)
   exact (encNextLayerState_mk_budget hp ht
-    (nextLayerOrChildren_budget (budget_natSucc h.snd'.fst') h.snd'.snd'.fst' best)).of_enc_eq
+    (nextLayerOrChildren_budget (budget_natSucc cursor) weight best)).of_enc_eq
     fun _ => rfl
 
 private theorem advanceLayerReply_inSpace :
@@ -2479,7 +2487,7 @@ private theorem orMinimumFinish_inSpace :
 
 private theorem nextLayerOrCursor_inSpace :
     ComputableInSpace (fun p : LayerActionContext × NextLayerOrPayload =>
-      p.1.active (.orChildren p.2.1 p.2.2.1 p.2.2.2))
+      p.1.active (.orChildren p.2.cursor p.2.weight p.2.best))
       (encPair encLayerActionContext encNextLayerOrPayload) encNextLayerAction
       (fun p => (encPair encLayerActionContext encNextLayerOrPayload p).length) := by
   have h := budget_id (enc := encPair encLayerActionContext encNextLayerOrPayload) (.refl _)
@@ -2487,18 +2495,21 @@ private theorem nextLayerOrCursor_inSpace :
   have tally := encLayerActionContext_tally_budget h.fst'
   have count := encLayerActionContext_count_budget h.fst'
   have child := encLayerActionContext_child_budget h.fst'
+  have cursor := encNextLayerOrPayload_cursor_budget h.snd'
+  have weight := encNextLayerOrPayload_weight_budget h.snd'
+  have best := encNextLayerOrPayload_best_budget h.snd'
   have inc := nextLayerAdvance_budget (encNextLayerState_mk_budget parent tally
-    (nextLayerOrChildren_budget (budget_natSucc h.snd'.fst') h.snd'.snd'.fst' h.snd'.snd'.snd'))
+    (nextLayerOrChildren_budget (budget_natSucc cursor) weight best))
   have resume := (budget_sumInr (encB := encNat)
     (budget_sumInr (encB := encPair encNat encNat) h.snd')).of_enc_eq
     (encC := encNextLayerResume)
-    (g := fun p => NextLayerResume.orChild (Index := ℕ) p.2.1 p.2.2.1 p.2.2.2) fun _ => rfl
+    (g := fun p => NextLayerResume.orChild (Index := ℕ) p.2.cursor p.2.weight p.2.best) fun _ => rfl
   have query := nextLayerQuery_budget (budget_optionGetD 0 child) resume
   have finish := nextLayerFinishGate_budget parent tally
-    (budget_comp_linear orMinimumFinish_inSpace h.snd'.snd')
-  refine (budget_ite (budget_natLt h.snd'.fst' count)
+    (budget_comp_linear orMinimumFinish_inSpace (budget_prod weight best))
+  refine (budget_ite (budget_natLt cursor count)
     (budget_ite (budget_optionIsSome child) query inc) finish).of_enc_eq fun p => ?_
-  by_cases hp : p.2.1 < p.1.count
+  by_cases hp : p.2.cursor < p.1.count
   · cases hc : p.1.child <;>
       simp [LayerActionContext.active, LayerActionContext.state, NextLayerState.selectActive,
         hp, hc]
@@ -2557,7 +2568,8 @@ private theorem layerActionCursor_inSpace :
       (fun p => (encNextLayerPhase p).length) := by
   have hand : ComputableInSpace (fun _ : ℕ × ℕ => 0) (encPair encNat encNat) encNat
       (fun p => (encPair encNat encNat p).length) := budget_const 0
-  have hor := fst encNat (encPair encNat (encOption encOrMinimum))
+  have hor := encNextLayerOrPayload_cursor_budget
+    (budget_id (enc := encNextLayerOrPayload) (.refl _))
   refine ((sumElim (budget_const (encIn := encUnit) (encB := encNat) 0)
     (sumElim hand hor)).of_encIn_eq nextLayerPhasePayload fun _ => rfl).of_enc_eq ?_
   intro phase

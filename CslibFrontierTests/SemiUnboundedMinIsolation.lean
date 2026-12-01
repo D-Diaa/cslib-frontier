@@ -366,6 +366,12 @@ example :
       (layerCommandValueT false).run (layerCommandValueT false).q₀ tied = [true] :=
   ⟨rfl, rfl, rfl, rfl, rfl⟩
 
+-- The named OR registers preserve the original framed encoding.
+open Turing.MultiTapeTM in
+example (cursor weight : ℕ) (best : Option OrMinimum) :
+    encNextLayerOrPayload ⟨cursor, weight, best⟩ =
+      encPair encNat (encPair encNat (encOption encOrMinimum)) (cursor, weight, best) := rfl
+
 -- The stored OR query validates both IDs and returns the child's reversed push word.
 example :
     exCircuit.replayOrWords (finWord (N := 9) 6, finWord (N := 9) 3) =

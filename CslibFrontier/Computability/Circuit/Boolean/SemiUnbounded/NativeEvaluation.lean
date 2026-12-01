@@ -375,8 +375,11 @@ private theorem NextLayerState.nativeBounded_wordLength {N cap : ℕ}
       have hWord : (state.mapIndex Fin.val).phase = .orChildren cursor own best := by
         simp [NextLayerState.mapIndex, hP]
       rw [hWord]
-      change (encNextLayerPhasePayload (.inr (.inr (cursor, own, best)))).length ≤ _
-      simp only [encNextLayerPhasePayload, encNextLayerOrPayload, encSum_inr, List.length_cons,
+      change (encNextLayerPhasePayload (.inr (.inr ⟨cursor, own, best⟩))).length ≤ _
+      change (encSum encUnit (encSum (encPair encNat encNat)
+        (encPair encNat (encPair encNat (encOption encOrMinimum))))
+        (.inr (.inr (cursor, own, best)))).length ≤ _
+      simp only [encSum_inr, List.length_cons,
         length_encPair, length_encNat_eq_size]
       omega
   rw [encOption_some, List.length_cons]
