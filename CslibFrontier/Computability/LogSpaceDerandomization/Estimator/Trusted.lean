@@ -196,10 +196,10 @@ theorem vertexNormPow_one_le (F : RowFrame P 3) (D : ZMod P) (hu : F.u ≤ Hz.ma
   have hP : (0 : ℝ) < P := by exact_mod_cast (Fact.out : P.Prime).pos
   have hu0 := rate_pos F.u
   have hdens (x : ZMod P) : (dens ({σ | F.X D σ x} : Finset (Environment P 3)) : ℝ) =
-      maskDensity P F.u := by
+      gridMass P F.u := by
     have h := density (P := P) F.source (side P F.u) (side_le P _)
       (CopyPadding.identifier D F.ss x)
-    unfold maskDensity
+    unfold gridMass
     rw [← h]
     congr 2
     ext σ
@@ -207,9 +207,9 @@ theorem vertexNormPow_one_le (F : RowFrame P 3) (D : ZMod P) (hu : F.u ≤ Hz.ma
     exact Iff.rfl
   rw [vertexNormPow_one_eq_sum_dens, sum_congr rfl fun x _ => hdens x, sum_const, card_univ,
     ZMod.card, nsmul_eq_mul]
-  have := maskDensity_le Hz hu
-  rw [mul_inv, show (P : ℝ)⁻¹ * (rate F.u)⁻¹ * (P * maskDensity P F.u) =
-    maskDensity P F.u / rate F.u by field_simp]
+  have := gridMass_le Hz hu
+  rw [mul_inv, show (P : ℝ)⁻¹ * (rate F.u)⁻¹ * (P * gridMass P F.u) =
+    gridMass P F.u / rate F.u by field_simp]
   rwa [div_le_iff₀ hu0]
 
 open Classical in

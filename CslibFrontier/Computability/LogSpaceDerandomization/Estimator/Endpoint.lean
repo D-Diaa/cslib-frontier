@@ -129,16 +129,16 @@ theorem exists_start_estimate (HP : FourthRootHierarchyParams 16 1 16 32 8) : �
   have htrust := (htr P B e₀ Hz (c.toParams L) rfl rfl rfl le_rfl hwalk he₀
     (fun l hl y => rewardVec_mem_Icc hl _ hq hq0 hq1 he0 y) M).vec _ hready
   have hP0 : (0 : ℝ) < P := by exact_mod_cast (Fact.out : P.Prime).pos
-  have hdens : (R.dens : ℝ) = maskDensity P L := by
+  have hdens : (R.dens : ℝ) = gridMass P L := by
     have h := density (P := P) (0 : Fin 3) (side P L) (side_le P _)
       (CopyPadding.identifier (copyBase P HP) [] z)
-    unfold maskDensity
+    unfold gridMass
     rw [← h]
     congr 2
     ext σ
     simp only [R, mem_filter, mem_univ, true_and]
     exact Iff.rfl
-  have hpos : (0 : ℝ) < R.dens := hdens ▸ maskDensity_pos L
+  have hpos : (0 : ℝ) < R.dens := hdens ▸ gridMass_pos L
   have hne : R.Nonempty := by
     rw [← Finset.dens_pos]; exact_mod_cast hpos
   refine ⟨hne, ?_⟩
@@ -204,7 +204,7 @@ theorem exists_start_estimate (HP : FourthRootHierarchyParams 16 1 16 32 8) : �
           norm_num
   have hratio : (P : ℝ) * rate L / R.dens ≤ P := by
     rw [div_le_iff₀ hpos, hdens]
-    exact mul_le_mul_of_nonneg_left (rate_le_maskDensity L) hP0.le
+    exact mul_le_mul_of_nonneg_left (rate_le_gridMass L) hP0.le
   have hfin : (#{σ ∈ R | 1 / 8 < |w z - E σ z|} : ℝ) / #R ≤ 1 / 4 := by
     refine htail.trans ?_
     rw [div_le_iff₀ (by norm_num)]

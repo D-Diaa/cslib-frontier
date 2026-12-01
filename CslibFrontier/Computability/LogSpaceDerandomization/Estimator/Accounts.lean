@@ -39,14 +39,14 @@ variable {P : ℕ} [Fact P.Prime]
 open Classical in
 theorem dens_pair {J : ℕ} (F : RowFrame P J) (D : ZMod P) (k : ℕ) (x y : ZMod P) :
     (dens ({σ | F.X D σ x ∧ F.Y D k σ y} : Finset (Environment P J)) : ℝ) =
-      maskDensity P F.u * maskDensity P k := by
+      gridMass P F.u * gridMass P k := by
   have h := independent (P := P) F.source F.terminal F.ne.symm (side P F.u) (side P k)
     (CopyPadding.identifier D F.ss x) (CopyPadding.identifier D F.st y)
   have h₁ := dens_frame (side_le P F.u) (CopyPadding.identifier D F.ss x)
   have h₂ := dens_frame (side_le P k) (CopyPadding.identifier D F.st y)
   have h' := congrArg (NNRat.cast : ℚ≥0 → ℝ) h
   rw [NNRat.cast_mul] at h'
-  unfold maskDensity
+  unfold gridMass
   rw [← h₁, ← h₂]
   convert h' using 2
   congr 1
@@ -65,17 +65,18 @@ theorem mean_mask_change {J : ℕ} (F : RowFrame P J) (D : ZMod P) {a k t : ℕ}
     rw [← dens_pos]
     have : (0 : ℝ) < dens ({σ | F.X D σ x ∧ F.Y D t σ y} : Finset (Environment P J)) := by
       rw [dens_pair]
-      exact mul_pos (maskDensity_pos _) (maskDensity_pos _)
+      exact mul_pos (gridMass_pos _) (gridMass_pos _)
     exact_mod_cast this
   have hsub : ({σ | F.X D σ x ∧ F.Y D t σ y} : Finset (Environment P J)) ⊆
       ({σ | F.X D σ x ∧ F.Y D a σ y} : Finset (Environment P J)) := fun σ hσ => by
     obtain ⟨-, hx, hy⟩ := mem_filter.1 hσ
-    exact mem_filter.2 ⟨mem_univ _, hx, retainedMask_mono (hat ▸ le_max_left _ _) hy⟩
+    exact mem_filter.2 ⟨mem_univ _, hx,
+      NormalizedMoments.retainedMask_mono (hat ▸ le_max_left _ _) hy⟩
   have h := expect_mul_dens_div_of_subset hsub hne (fun σ => T σ x y) fun σ hσ hσ' =>
     hT σ x y fun hy => hσ' (mem_filter.2 ⟨mem_univ _, (mem_filter.1 hσ).2.1, hy⟩)
   rw [dens_pair, dens_pair, ← mul_expect] at h
-  have hu := (maskDensity_pos (P := P) F.u).ne'
-  have ht := (maskDensity_pos (P := P) t).ne'
+  have hu := (gridMass_pos (P := P) F.u).ne'
+  have ht := (gridMass_pos (P := P) t).ne'
   rw [mul_div_mul_left _ _ hu] at h
   unfold conditionalTableMean
   rw [lineScale, ← hat, mul_assoc, h]
@@ -307,7 +308,7 @@ theorem account_exact (k : ℕ) (x y : ZMod P) :
     have : (0 : ℝ) < dens ({σ | τ.frame.X (copyBase P HP) σ x ∧
         τ.frame.Y (copyBase P HP) (max τ.frame.a k) σ y} : Finset (Environment P 3)) := by
       rw [dens_pair]
-      exact mul_pos (maskDensity_pos _) (maskDensity_pos _)
+      exact mul_pos (gridMass_pos _) (gridMass_pos _)
     exact_mod_cast this
   have hmean : conditionalTableMean (τ.frame.X (copyBase P HP))
       (τ.frame.Y (copyBase P HP) (max τ.frame.a k)) (exactTable B τ k) x y =
