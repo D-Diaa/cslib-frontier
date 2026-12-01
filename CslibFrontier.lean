@@ -4452,6 +4452,7 @@ public import CslibFrontier.Foundations.BooleanAnalysis.DerandomizedBLR
 public import CslibFrontier.Computability.Communication.NIH.Protocol
 public import CslibFrontier.Computability.Complexity.CookLevin.Quasilinear.Defining
 public import CslibFrontier.Computability.PCP.TwoProverGame.LowIndividualDegree.PolynomialMeasurement
+public import CslibFrontier.Algorithms.Lean.TreeDecomposition.FeedbackMorse.Basic
 public import CslibFrontier.Logics.FirstOrder.Trakhtenbrot.Arithmetic
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.CallableFixedPrime.Parameters
 public import CslibFrontier.DataStructure.VanEmdeBoas.WordRAM.Program
@@ -9403,6 +9404,7 @@ public import CslibFrontier.Computability.PointerMachine.Assemble
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Gadgets.Wire
 public import CslibFrontier.Probability.Minimax.LeCam
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Pruned.Scan
+public import CslibFrontier.Algorithms.Lean.TreeDecomposition.FeedbackMorse.EdgeNiceTree
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Cutting.OneCut
 public import CslibFrontier.Foundations.LinearAlgebra.VariableCopyPlacement
 public import CslibFrontier.Logics.Propositional.CNF.ExactThree
@@ -11810,6 +11812,7 @@ public import CslibFrontier.Probability.PairwiseIndependentHash.FrameSubstitutio
 public import CslibFrontier.Computability.LogSpaceDerandomization.HierarchySourceSampling
 public import CslibFrontier.Crypto.Computational.RSAUnitInversion
 public import CslibFrontier.Languages.Probabilistic.QueryCount.Sum
+public import CslibFrontier.Algorithms.Lean.TreeDecomposition.FeedbackMorse.Algorithm
 public import CslibFrontier.Algorithms.Lean.ZFunction.ToPrefix
 public import CslibFrontier.Computability.Circuit.Boolean.CodeComposition
 public import CslibFrontier.Computability.Circuit.Boolean.RepeatedSquaring
