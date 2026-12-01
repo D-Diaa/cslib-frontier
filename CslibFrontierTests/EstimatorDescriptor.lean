@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Christian Reitwiessner
 -/
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorIncrementProc
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTermProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVisit
 
 /-! # Boundaries of a numbered descriptor at the first matrix -/
@@ -138,3 +139,23 @@ example {z : (descriptorIncrementProc 3 1 2).Z}
   · cases hnone
   · cases heq
     exact (lt_irrefl _) hi
+
+-- At modulus three the sides at exponents zero and one are three and two. The first
+-- nonzero coefficient digit is at place nine. Preparation with dyadic exponent two
+-- also starts at place nine, regardless of the sides.
+example :
+    (descriptorScaleDigit 2 0 ⟨3, 0, 1, 1, 0, false, 8⟩).val = 0 ∧
+      (descriptorScaleDigit 2 0 ⟨3, 0, 1, 1, 0, false, 9⟩).val = 1 ∧
+      (descriptorScaleDigit 2 0 ⟨3, 0, 1, 1, 0, true, 8⟩).val = 0 ∧
+      (descriptorScaleDigit 2 0 ⟨3, 0, 1, 1, 0, true, 9⟩).val = 1 := by
+  decide
+
+-- A descriptor that misses the position or signal needs no digit answers, even from
+-- an oracle that would change the caller's state.
+example :
+    (descriptorTermProc.script ⟨false, true, 0⟩).run
+      (fun _ (s : Bool) => (Cslib.StreamArithmetic.toDig 1, !s)) false =
+        (Cslib.StreamArithmetic.zeroDig, false) := by
+  rw [run_descriptorTermProc _ (fun _ => Cslib.StreamArithmetic.zeroDig)
+    (fun _ => Cslib.StreamArithmetic.zeroDig) _ _ (by simp) (by simp) (by simp)]
+  rfl

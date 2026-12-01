@@ -283,6 +283,17 @@ variable {B : HierarchyBase HP} {E : ℕ → Estimates P HP} {N : ℕ} [NeZero N
   | none => Q.val τ.preparation m σ x c.1
   | some ix => Q.lineVal τ ix m σ x c
 
+omit [NeZero N] in
+/-- The selected line or preparation port fits in the line cap. -/
+theorem termVal_mem {m : ℕ} (hE : (E m).Shaped) (o : Option (LineIx (Fin (HP.m + 1))))
+    (σ : Environment P 3) (x : ZMod P) (c : Fin N × Fin N) :
+    Q.termVal τ o m σ x c ∈ Set.Icc 0 (lineCap HP) := by
+  cases o with
+  | none =>
+    obtain ⟨hl, hu⟩ := Q.val_mem hE τ.preparation σ x c.1
+    exact ⟨hl, hu.trans tableCap_le_lineCap⟩
+  | some ix => exact Q.lineVal_mem τ hE ix σ x c
+
 end PortSystem
 
 /-- The factor of a line of exponent `k` in a row, or of the preparation. -/
@@ -291,6 +302,21 @@ end PortSystem
   match o with
   | none => ζ
   | some ix => lineSign ix * lineScale P τ.frame.a k
+
+/-- The factor of a line is bounded by the local offset; the preparation factor is at most one. -/
+theorem abs_termCoef_le (τ : RowTask P HP) (o : Option (LineIx (Fin (HP.m + 1))))
+    {ζ : ℝ} {k d : ℕ} (h : (lineOffset τ.frame.a k).natAbs ≤ d)
+    (hζ0 : 0 ≤ ζ) (hζ : ζ ≤ 1) : |termCoef ζ τ k o| ≤ 16 * 2 ^ d := by
+  cases o with
+  | none =>
+    rw [termCoef, abs_of_nonneg hζ0]
+    have hp : (1 : ℝ) ≤ 2 ^ d := one_le_pow₀ (by norm_num)
+    linarith
+  | some ix =>
+    have hs : |lineSign ix| = 1 := by cases ix <;> norm_num [lineSign]
+    rw [termCoef, abs_mul, hs, one_mul, abs_of_nonneg (lineScale_nonneg _ _)]
+    exact (lineScale_le_pow _ _).trans
+      (mul_le_mul_of_nonneg_left (pow_le_pow_right₀ (by norm_num) h) (by norm_num))
 
 /-- The table of a line in a row, or of the preparation. -/
 @[expose] noncomputable def termTable (p : EstimatorParams) (B : HierarchyBase HP)
@@ -465,28 +491,12 @@ theorem abs_val_le_clampRange {b j : ℕ} (hd : d = dyadicSlack (groups M) j)
   have hcap : 0 ≤ lineCap HP := lineCap_nonneg
   have hde : (2 : ℝ) ^ d ≤ 2 ^ (3 * d) := pow_le_pow_right₀ (by norm_num) (by omega)
   have hb' : (0 : ℝ) ≤ (2 : ℝ) ^ b := by positivity
-  have hcoeff : |termCoef p.ζ τ (D.exponent τ.frame.a d) (D.line τ.frame.a d)| ≤ 16 * 2 ^ d := by
-    unfold termCoef
-    split
-    · rw [abs_of_nonneg hζ0]
-      have hp : (1 : ℝ) ≤ 2 ^ d := one_le_pow₀ (by norm_num)
-      linarith
-    · rename_i ix _
-      have hs : |lineSign ix| = 1 := by cases ix <;> norm_num [lineSign]
-      rw [abs_mul, hs, one_mul, abs_of_nonneg (lineScale_nonneg _ _)]
-      refine (lineScale_le_pow _ _).trans (mul_le_mul_of_nonneg_left ?_ (by norm_num))
-      exact pow_le_pow_right₀ (by norm_num) hD.lineOffset_lt.le
+  have hcoeff := abs_termCoef_le τ (D.line τ.frame.a d) hD.lineOffset_lt.le hζ0 hζ
   have hterm : |Q.termVal τ (D.line τ.frame.a d) (D.budget τ.frame.a M d)
       (D.move τ p.walk M d σ) x (D.ports N)| ≤ lineCap HP := by
-    unfold PortSystem.termVal
-    split
-    · have h := Q.val_mem hE τ.preparation (D.move τ p.walk M d σ) x (D.ports N).1
-      rw [abs_of_nonneg h.1]
-      exact h.2.trans tableCap_le_lineCap
-    · rename_i ix _
-      have h := Q.lineVal_mem τ hE ix (D.move τ p.walk M d σ) x (D.ports N)
-      rw [abs_of_nonneg h.1]
-      exact h.2
+    have hm := Q.termVal_mem τ hE (D.line τ.frame.a d) (D.move τ p.walk M d σ) x (D.ports N)
+    rw [abs_of_nonneg hm.1]
+    exact hm.2
   by_cases hν : ν = D.kind.signal
   · rw [val, ite_eq_left hν]
     have hs : |if D.sign then (1 : ℝ) else -1| = 1 := by cases D.sign <;> norm_num

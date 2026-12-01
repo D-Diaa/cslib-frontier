@@ -120,24 +120,27 @@ private theorem saves_slotProc_some {p : Proc encP (encOption encA) encDig encDi
 
 end Build
 
-private theorem natDig_space {α : Type} {enc : α ↪ List Bool} {t : α → ℕ} (p q : ℕ)
-    (ht : ComputableInSpace t enc encUnary fun a => (enc a).length) :
-    ComputableInSpace (fun x => constDig p q (t x)) enc encDig fun a => (enc a).length := by
-  have htn := budget_unaryToNat ht
-  have htb : t ≼ fun a => (enc a).length := by simpa [BigOLe] using ht.length_le
-  have happ {u : α → ℕ} (hu : ComputableInSpace u enc encNat fun a => (enc a).length)
-      (hub : u ≼ fun a => (enc a).length) :
-      ComputableInSpace (fun x => 2 ^ u x * p / q) enc encNat fun a => (enc a).length :=
-    budget_natDiv (budget_natMul (budget_twoPow hu hub) (budget_const p)) (budget_const q)
-  refine (budget_natDig (encB := encDig) (happ htn htb) (budget_ite (budget_natIsZero htn)
-    (budget_const 0) (budget_natMul (budget_const 2) (happ (budget_natSub htn (budget_const 1))
+/-- A rational digit can be computed from binary numerator, denominator and place.
+The workspace bound has to cover the value of the place since the calculation uses `2 ^ t`. -/
+theorem budget_constDig {α : Type} {enc : α ↪ List Bool} {S p q t : α → ℕ}
+    (hp : ComputableInSpace p enc encNat S) (hq : ComputableInSpace q enc encNat S)
+    (ht : ComputableInSpace t enc encNat S) (htb : t ≼ S) :
+    ComputableInSpace (fun x => constDig (p x) (q x) (t x)) enc encDig S := by
+  have happ {u : α → ℕ} (hu : ComputableInSpace u enc encNat S) (hub : u ≼ S) :
+      ComputableInSpace (fun x => 2 ^ u x * p x / q x) enc encNat S :=
+    budget_natDiv (budget_natMul (budget_twoPow hu hub) hp) hq
+  refine (budget_natDig (encB := encDig) (happ ht htb) (budget_ite (budget_natIsZero ht)
+    (budget_const 0) (budget_natMul (budget_const 2) (happ (budget_natSub ht (budget_const 1))
       (BigOLe.trans (.of_le fun x => Nat.sub_le _ _) htb))))).of_enc_eq fun x => ?_
   simp only [constDig, decide_eq_true_eq]
 
 /-- The procedure of a constant, which makes an empty request only. -/
 private noncomputable def constProc (p q : ℕ) : NodeProc :=
   Proc.ask (fun _ => none) (fun x => constDig p q x.1.1) (budget_const none)
-    (natDig_space p q (fst encNumPar encDig).fst')
+    (by
+      have ht := (fst encNumPar encDig).fst'
+      exact budget_constDig (budget_const p) (budget_const q) (budget_unaryToNat ht)
+        (by simpa only [encUnary_apply, List.length_replicate] using ht.length_le))
 
 /-- The procedure of a negation. -/
 private noncomputable def negProc : NodeProc :=
@@ -359,6 +362,11 @@ private theorem negDig_val (d : Dig) : (negDig d).val = -d.val := by
   simp only [negDig, toDig]
   omega
 
+/-- Negating each signed digit negates the value of the stream. -/
+theorem streamVal_negDig (x : ℕ → Dig) :
+    (streamVal fun t => (negDig (x t)).val) = -streamVal (fun t => (x t).val) := by
+  simp only [negDig_val, streamVal, Int.cast_neg, neg_div, tsum_neg]
+
 private theorem constDig_val {p q : ℕ} (hp : p ≤ q) (hq : 0 < q) (t : ℕ) :
     (constDig p q t).val = ratStream ((p : ℚ) / q) t := by
   have hq' : (0 : ℚ) < q := by exact_mod_cast hq
@@ -375,6 +383,17 @@ private theorem constDig_val {p q : ℕ} (hp : p ≤ q) (hq : 0 < q) (t : ℕ) :
   rcases t with _ | t
   · simp [ratStream, diffDigit, ← happ]
   · simp [ratStream, diffDigit, ← happ]
+
+/-- The digits of a nonnegative rational in the unit interval represent that rational. -/
+theorem streamVal_constDig {p q : ℕ} (hp : p ≤ q) (hq : 0 < q) :
+    (streamVal fun t => (constDig p q t).val) = (p : ℝ) / q := by
+  rw [show (fun t => (constDig p q t).val) = ratStream ((p : ℚ) / q) from
+    funext (constDig_val hp hq), streamVal_ratStream]
+  · push_cast
+    rfl
+  · have hq' : (0 : ℚ) < q := by exact_mod_cast hq
+    rw [abs_of_nonneg (by positivity), div_le_one hq']
+    exact_mod_cast hp
 
 private theorem argSigned (e : NumExpr ι) :
     IsSignedStream fun j => (strm x (.main e) 0 j).val := isSignedStream_val _
@@ -615,17 +634,13 @@ theorem NumExpr.streamVal_dig {e : NumExpr ι}
     rfl
   | const p q =>
     obtain ⟨hp, hq⟩ := he
-    have hd (t : ℕ) : (strm x (.main (.const p q)) k t).val = ratStream ((p : ℚ) / q) t := by
+    have hd (t : ℕ) : strm x (.main (.const p q)) k t = constDig p q t := by
       have h := run_answer x (c := ⟨.main (.const p q), t, k⟩) rfl
       have hr := (run_constProc (oracle := fun q' (u : Unit) =>
         (NumCtx.answer x ⟨.main (.const p q), t, k⟩ q', u)) p q (t, k) ()).symm.trans h
-      exact (congrArg (fun y => Subtype.val (Prod.fst y)) hr).symm.trans (constDig_val hp hq t)
-    have hq' : (0 : ℚ) < q := by exact_mod_cast hq
-    rw [funext hd, streamVal_ratStream]
-    · push_cast
-      rfl
-    · rw [abs_of_nonneg (by positivity), div_le_one hq']
-      exact_mod_cast hp
+      exact (congrArg Prod.fst hr).symm
+    rw [funext hd]
+    exact streamVal_constDig hp hq
   | neg a ih =>
     have hd (t : ℕ) : (strm x (.main (.neg a)) k t).val = -(strm x (.main a) 0 t).val := by
       have h := run_answer x (c := ⟨.main (.neg a), t, k⟩) rfl

@@ -422,6 +422,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilisti
 public import CslibFrontier.Foundations.Combinatorics.InclusionExclusion
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Hardness
 public import CslibFrontier.Computability.LogSpaceDerandomization.InitialPilotCompleted
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTermProc
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Cuts.Play
 public import CslibFrontier.Algorithms.Lean.TreeDecomposition.IndependentSet
 public import CslibFrontier.Crypto.Computational.Encryption.NonceCTR
@@ -2442,6 +2443,7 @@ public import CslibFrontier.Foundations.LinearAlgebra.Tensor.Party.Network
 public import CslibFrontier.Foundations.Combinatorics.WeightedCut.MinCutBetween
 public import CslibFrontier.Computability.WordRAM.Glue
 public import CslibFrontier.Foundations.Data.Finsupp.Interval
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorScale
 public import CslibFrontier.Logics.Propositional.Resolution.SpaceWidth
 public import CslibFrontier.DataStructure.PriorityQueue.FibonacciHeap.MinPQ
 public import CslibFrontier.Foundations.Data.Nat.Choose.Multichoose
