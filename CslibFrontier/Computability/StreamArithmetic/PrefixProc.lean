@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.StreamArithmetic.Automata
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 import Mathlib.Tactic.Ring
 import Mathlib.Tactic.Linarith
 
@@ -66,17 +66,17 @@ variable {encQ : Option ℕ ↪ List Bool} (encB : Dig ↪ List Bool)
 
 /-- A round: read a digit. -/
 noncomputable def prefixRound :
-    Proc (encPair encUnary (encPair encNat encNat)) encQ encB encNat :=
+    Proc (encPair encNat (encPair encNat encNat)) encQ encB encNat :=
   Proc.ask (fun x => some x.2.2) (fun x => 2 * x.1.2.1 + digNat x.2)
     (budget_comp_linear hQ (snd _ _).snd')
     (budget_natAdd (budget_natMul (budget_const 2) (fst _ _).snd'.fst')
       (budget_finite digNat (snd _ _)))
 
 /-- **The prefix through the place `K`.** -/
-noncomputable def prefixProc : Proc encUnary encQ encB encNat :=
+noncomputable def prefixProc : Proc encNat encQ encB encNat :=
   (prefixRound encB hQ).forRange none (fun _ => 0) (fun _ => 0) (fun K => K + 1) (budget_const 0)
     (budget_const 0)
-    (budget_natAdd (budget_unaryToNat (budget_id (.refl _))) (budget_const 1))
+    (budget_natAdd (budget_id (.refl _)) (budget_const 1))
     (fun _ i r => r + 12 ≤ 12 * 2 ^ i) (fun _ => by norm_num)
     (fun _ r i r' _ _ hr hr' => by
       obtain ⟨d, rfl⟩ := hr'
