@@ -7809,6 +7809,7 @@ public import CslibFrontier.Computability.Circuit.DagProtocol
 public import CslibFrontier.Crypto.Protocols.UC.DynamicMultiSession
 public import CslibFrontier.Foundations.BooleanAnalysis.MultilinearExtension
 public import CslibFrontier.Computability.PolyTime.CNF.SparsePolyCompile
+public import CslibFrontier.Algorithms.Lean.Query.MinimumSpanningForest.PathMaxima.Boruvka
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BandCost
 public import CslibFrontier.Computability.Circuit.Boolean.ShallowSymmetric.Weights
 public import CslibFrontier.Foundations.Combinatorics.GreedySchedules
@@ -10030,6 +10031,7 @@ public import CslibFrontier.Privacy.DifferentialPrivacy.ExponentialMechanism
 public import CslibFrontier.Algorithms.WordRAM.VariableElimination.Memory
 public import CslibFrontier.Computability.Circuit.Frontier.Sweep
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxQuery.Stack
+public import CslibFrontier.Algorithms.Lean.Query.MinimumSpanningForest.PathMaxima
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Halting
 public import CslibFrontier.Logics.Propositional.CNF.UnsatVal
 public import CslibFrontier.Foundations.NumberTheory.AKS.PerfectPower
