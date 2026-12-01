@@ -3995,6 +3995,32 @@ private theorem nativeLayerRound_finite {m a b : ℕ} {Scan Advance Verdict : Ty
   infer_instance
 
 
+/-- The selected advance view runs from the outer exit layout and keeps its auxiliary tapes. -/
+private theorem padLayerExit_advance_spec {m a b : ℕ} {S T : Type}
+    (phase : CountingAuxPDA (m + (a + 1 + 1)) Bool Bool T)
+    (previous : AuxPDA.Cfg m Bool Bool S input) (next : AuxPDA.Cfg m Bool Bool T input)
+    (flag : List Bool) (marks visited clock : ℕ) {trace : List ℕ}
+    (hTime : phase.HaltsWithin clock (Sequential.start phase (padLayerAdvance a previous)))
+    (hDet : ∀ c : AuxPDA.Cfg _ Bool Bool T input, (phase.actions c).length ≤ 1)
+    (hRun : phase.runBranch (Sequential.start phase (padLayerAdvance a previous)) trace =
+      some (padLayerAdvance a next)) :
+    let pad := layerExitAdvancePad m a b
+    let lifted := phase.extendTapes pad
+    let start := Sequential.start lifted (padLayerExit a b previous flag marks visited)
+    start.viewTapes pad = Sequential.start phase (padLayerAdvance a previous) ∧
+      lifted.runBranch start trace = some (padLayerExit a b next flag marks visited) ∧
+      lifted.HaltsWithin clock start ∧
+      ∀ c : AuxPDA.Cfg _ Bool Bool T input, (lifted.actions c).length ≤ 1 := by
+  intro pad lifted start
+  have hView : start.viewTapes pad = Sequential.start phase (padLayerAdvance a previous) :=
+    AuxPDA.Cfg.ext (congrArg (fun c => c.withState (some phase.q₀))
+      (viewCfg_padLayerExit_advance a b previous flag marks visited)) rfl
+  refine ⟨hView, ?_, HaltsWithin.extendTapes_view (hView.symm ▸ hTime), ?_⟩
+  · rw [runBranch_extendTapes_view, hView, hRun, Option.map_some]
+    exact congrArg some (padLayerExit_embedAdvance a b previous next flag marks visited)
+  · intro c
+    simpa only [lifted, actions_extendTapes_view, List.length_map] using hDet (c.viewTapes pad)
+
 /-- Lift a completed advance into the outer workspace and move only its marker. -/
 private theorem nativeLayerNextPhase_of_run {m a b : ℕ} {S Advance Verdict : Type}
     (advance : CountingAuxPDA (m + (a + 1 + 1)) Bool Bool Advance)
@@ -4026,18 +4052,9 @@ private theorem nativeLayerNextPhase_of_run {m a b : ℕ} {S Advance Verdict : T
   let liftedOut := padLayerExit a b next [true] marks visited
   have hStart : start = Sequential.left boundary liftedStart :=
     Sequential.start_seq lifted boundary _
-  have hView : liftedStart.viewTapes pad =
-      Sequential.start advance (padLayerAdvance a previous) := by
-    have h := viewCfg_padLayerExit_advance a b previous [true] marks visited
-    exact AuxPDA.Cfg.ext (congrArg (fun c => c.withState (some advance.q₀)) h) rfl
-  have hLifted : lifted.runBranch liftedStart before = some liftedOut := by
-    rw [runBranch_extendTapes_view, hView, hRun, Option.map_some]
-    exact congrArg some (padLayerExit_embedAdvance a b previous next [true] marks visited)
-  have hLiftedTime : lifted.HaltsWithin clock liftedStart :=
-    HaltsWithin.extendTapes_view (hView.symm ▸ hTime)
-  have hLDet (c : AuxPDA.Cfg _ Bool Bool Advance input) : (lifted.actions c).length ≤ 1 := by
-    change ((advance.extendTapes pad).actions c).length ≤ 1
-    simpa only [actions_extendTapes_view, List.length_map] using hDet (c.viewTapes pad)
+  obtain ⟨_, hLifted, hLiftedTime, hLDet⟩ :=
+    padLayerExit_advance_spec (b := b) advance previous next [true] marks visited clock
+      hTime hDet hRun
   have hLiftedHalt : liftedOut.Halted := hHalt
   let destination : AuxPDA.Cfg m Bool Bool Unit input := ⟨next.tapes.withState none, next.stack⟩
   let arrived := padLayerExit a b destination [true] marks (visited + 1)
@@ -5317,17 +5334,8 @@ private theorem nativeSeedRetry_of_run {m a b : ℕ} {S T : Type}
   let finish := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic rearm)
   have hEntry : start = Sequential.left finish liftedStart :=
     Sequential.start_seq lifted finish _
-  have hView : liftedStart.viewTapes pad = Sequential.start restart (padLayerAdvance a cfg) :=
-    AuxPDA.Cfg.ext (congrArg (fun c => c.withState (some restart.q₀))
-      (viewCfg_padLayerExit_advance a b cfg [false] marks visited)) rfl
-  have hLifted : lifted.runBranch liftedStart before = some middle := by
-    rw [runBranch_extendTapes_view, hView, hRun, Option.map_some]
-    exact congrArg some (padLayerExit_embedAdvance a b cfg next [false] marks visited)
-  have hLiftTime : lifted.HaltsWithin clock liftedStart :=
-    HaltsWithin.extendTapes_view (hView.symm ▸ hTime)
-  have hLiftDet (c : AuxPDA.Cfg _ Bool Bool T input) : (lifted.actions c).length ≤ 1 := by
-    change ((restart.extendTapes pad).actions c).length ≤ 1
-    simpa only [actions_extendTapes_view, List.length_map] using hDet (c.viewTapes pad)
+  obtain ⟨hView, hLifted, hLiftTime, hLiftDet⟩ :=
+    padLayerExit_advance_spec (b := b) restart cfg next [false] marks visited clock hTime hDet hRun
   have hLiftHead tr out (hr : lifted.runBranch liftedStart tr = some out) :=
     abs_workTapePos_le_extendTapes restart pad liftedStart radius hStartHeads
       (fun tr out hb => hHead tr out (hView ▸ hb)) hr
