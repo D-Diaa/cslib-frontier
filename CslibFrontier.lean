@@ -6112,6 +6112,7 @@ public import CslibFrontier.Computability.Complexity.RealAlgebraic.SingleEquatio
 public import CslibFrontier.GameTheory.Cooperative.SpanningTreeCore
 public import CslibFrontier.Foundations.Data.Code.LowDegreeExtension.Constant
 public import CslibFrontier.Computability.Probabilistic.Oracle.Time.Basic
+public import CslibFrontier.Probability.MarkovChain.Conductance
 public import CslibFrontier.Computability.PCP.TwoProverGame.LinearSystemPerfect
 public import CslibFrontier.Computability.QueryComplexity.Quantum.Simon
 public import CslibFrontier.GameTheory.Strategic.ThreePlayerZeroSum
