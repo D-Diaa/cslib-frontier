@@ -133,13 +133,6 @@ theorem retentionInput_bounds {ι : Type} {mask : Finset ι} {Δ : ℕ → ι �
     exact le_add_of_nonneg_right hprev
   · exact one_le_pow₀ (by norm_num : (1 : ℝ) ≤ 2)
 
-private theorem valid_halfAdd {ι : Type} {a : ι → ℝ} {x y : NumExpr ι}
-    (hx : x.Valid a) (hy : y.Valid a) : (.add 0 1 x y : NumExpr ι).Valid a := by
-  refine ⟨hx, hy, le_rfl, ?_⟩
-  rw [pow_zero, pow_one, abs_mul, abs_of_nonneg (by positivity)]
-  linarith [abs_add_le (x.eval a) (y.eval a), NumExpr.abs_eval_le_one hx,
-    NumExpr.abs_eval_le_one hy]
-
 private def sizeExpr : NumExpr (Fin 2) :=
   let first : NumExpr (Fin 2) := .leaf 0
   let second : NumExpr (Fin 2) := .leaf 1
@@ -226,7 +219,7 @@ include hU hentry hw in
 theorem compareSize_value (y : ι) :
     2 * U * streamVal (fun t => (x.compareSize y t).val) = entrySize (w y) := by
   have hv : (retentionSizeExpr true).Valid (fun i => streamVal fun t => (x.entry y i t).val) :=
-    valid_halfAdd (sizeExpr_valid (hentry y)) (by simp [NumExpr.Valid])
+    NumExpr.valid_halfAdd (sizeExpr_valid (hentry y)) (by simp [NumExpr.Valid])
   change 2 * U * (streamVal fun t => (NumCtx.dig (x.entry y)
     ⟨.main (retentionSizeExpr true), t, 0⟩).val) = entrySize (w y)
   rw [NumExpr.streamVal_dig (x := x.entry y) hv]
@@ -363,7 +356,7 @@ theorem cutoff_value (floor : ℕ → Dig) {mask : Finset ι} {Δ : ℕ → ι �
   let operand := x.cutoffOperand floor (X.repPos n j) (n j) (X.count n j)
   let a o := streamVal fun t => (operand o t).val
   have ha : retentionCutoffExpr.Valid a :=
-    valid_halfAdd hvalid (valid_halfAdd hfloorBound (by simp [NumExpr.Valid]))
+    NumExpr.valid_halfAdd hvalid (NumExpr.valid_halfAdd hfloorBound (by simp [NumExpr.Valid]))
   change 2 * U * streamVal (fun t => (NumCtx.dig operand ⟨.main retentionCutoffExpr, t, 0⟩).val) = _
   rw [NumExpr.streamVal_dig _ ha]
   change 2 * U * retentionCutoffExpr.eval a = _

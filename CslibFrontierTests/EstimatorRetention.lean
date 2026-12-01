@@ -3,7 +3,7 @@ Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Christian Reitwiessner
 -/
-import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ClampedDefault
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ClampedEntry
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetentionInputProc
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 
@@ -98,3 +98,16 @@ example :
       | .firstRank => rank
     defaultQuarterExpr.eval (a 1) = 3 / 32 ∧ defaultQuarterExpr.eval (a 0) = 1 / 32 := by
   norm_num [defaultQuarterExpr, NumExpr.eval, max_def, min_def]
+
+
+-- Zero radius forces the default. A unit signal with a large radius is preserved.
+-- The four operands are in their respective units when the input unit is one.
+example :
+    let a (threshold size default : ℝ) : EntryUpdateInput → ℝ
+      | .threshold => threshold
+      | .halfSize => size
+      | .coordinate => 1
+      | .quarterDefault => default
+    entryUpdateExpr.eval (a (1 / 2) (1 / 4) (1 / 8)) = 1 / 128 ∧
+      entryUpdateExpr.eval (a 0 (1 / 2) 0) = 1 / 64 := by
+  norm_num [entryUpdateExpr, NumExpr.eval, max_def, min_def]
