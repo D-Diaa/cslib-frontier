@@ -16,7 +16,7 @@ import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductPort
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVisit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowEstimateDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.SinglePortDigit
-import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorPrefixDigits
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorPrefixCombine
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorWalkSpace
 
 /-! # Boundaries of a numbered descriptor at the first matrix -/
@@ -389,4 +389,16 @@ example :
     let q : VecWalkTerm := ⟨0, 0, false⟩
     (q.digitRequest a 3 3 1 2 0 31).isNone ∧
       (q.digit a 3 3 0 2 0 (fun _ => unitBitDigit 0) 0).val = -1 := by
+  decide
+
+-- The ordinal after the last positive term of one line starts the next line.
+example :
+    (VecPrefixSlot.decode 2 3 11).line = 0 ∧
+    (VecPrefixSlot.decode 2 3 11).term.difference = 1 ∧
+    (VecPrefixSlot.decode 2 3 11).term.word = 2 ∧
+    (VecPrefixSlot.decode 2 3 11).term.positive = true ∧
+    (VecPrefixSlot.decode 2 3 12).line = 1 ∧
+    (VecPrefixSlot.decode 2 3 12).term.difference = 0 ∧
+    (VecPrefixSlot.decode 2 3 12).term.word = 0 ∧
+    (VecPrefixSlot.decode 2 3 12).term.positive = false := by
   decide

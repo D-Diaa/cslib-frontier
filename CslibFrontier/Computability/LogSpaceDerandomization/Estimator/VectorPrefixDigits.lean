@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorPrefix
 public import CslibFrontier.Computability.StreamArithmetic.NumProc
+import CslibFrontier.Computability.StreamArithmetic.ShiftClipProc
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 
 /-!
@@ -90,21 +91,6 @@ noncomputable def VecWalkTerm.digit (q : VecWalkTerm) (a : VecCallData) (P m wal
   (q.digitRequest a P m walk d x t).elim zeroDig fun b =>
     if q.positive then read b.context b.place else negDig (read b.context b.place)
 
-private theorem streamVal_delay (s : ℕ) (x : ℕ → Dig) :
-    (streamVal fun t => (if t < s then zeroDig else x (t - s)).val) =
-      ((2 : ℝ) ^ s)⁻¹ * streamVal (fun t => (x t).val) := by
-  let y (t : ℕ) := if t < s then zeroDig else x (t - s)
-  have hzero : (∑ j ∈ range s, ((y j).val : ℝ) / (2 : ℝ) ^ j) = 0 := by
-    refine sum_eq_zero fun j hj => ?_
-    simp [y, mem_range.mp hj, zeroDig]
-  unfold streamVal
-  change (∑' t, ((y t).val : ℝ) / (2 : ℝ) ^ t) = _
-  rw [← (isSignedStream_val y).summable.sum_add_tsum_nat_add s, hzero, zero_add, ← tsum_mul_left]
-  refine tsum_congr fun j => ?_
-  have h : ¬ j + s < s := by omega
-  simp only [y, h, ↓reduceIte, Nat.add_sub_cancel]
-  rw [pow_add, ← div_div, div_eq_mul_inv _ ((2 : ℝ) ^ s), mul_comm]
-
 /-- The output digits represent the signed, walk-weighted value of the earlier line. -/
 theorem VecWalkTerm.digit_value (q : VecWalkTerm) (a : VecCallData) (P m walk d x : ℕ)
     (read : VecCallData → ℕ → Dig) :
@@ -116,11 +102,11 @@ theorem VecWalkTerm.digit_value (q : VecWalkTerm) (a : VecCallData) (P m walk d 
     let s := 8 * q.steps walk a.clock d
     let y t := if q.positive then read b t else negDig (read b t)
     have hform : (fun t => (q.digit a P m walk d x read t).val) =
-        fun t => (if t < s then zeroDig else y (t - s)).val := by
+        fun t => (delayDigit s y t).val := by
       funext t
       by_cases ht : t < 8 * q.steps walk a.clock d <;>
-        simp [digit, digitRequest, h, ht, s, y]
-    rw [hform, streamVal_delay s y]
+        simp [digit, digitRequest, delayDigit, h, ht, s, y]
+    rw [hform, streamVal_delayDigit s y]
     cases hp : q.positive <;>
       simp [value, h, s, y, hp, streamVal_negDig]
 

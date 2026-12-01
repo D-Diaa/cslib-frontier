@@ -141,6 +141,30 @@ theorem sum_vecWalkTerm_value {P : ℕ} [Fact P.Prime]
       exact VecWalkTerm.visit_of_not_diff_lt _ a P HP.m walk d x.val hr
     simp [VecWalkTerm.value, hn, hr]
 
+/-- The dyadic group increments telescope from the empty prefix to slack one. -/
+theorem sum_dyadic_slack_differences {A : Type*} [AddCommGroup A] (M : ℕ) (valueAt : ℕ → A)
+    (hstart : valueAt (2 * dyadicSlack (groups M) 0) = 0) :
+    (∑ j ∈ range (groups M),
+      let d := dyadicSlack (groups M) j
+      valueAt d - valueAt (2 * d)) = valueAt 1 := by
+  let groupBoundary j :=
+    valueAt (if j = 0 then 2 * dyadicSlack (groups M) 0 else dyadicSlack (groups M) (j - 1))
+  have hend : groupBoundary (groups M) = valueAt 1 := by
+    simp [groupBoundary, groups, dyadicSlack]
+  have hprev (j : ℕ) (hj : j < groups M) :
+      groupBoundary j = valueAt (2 * dyadicSlack (groups M) j) := by
+    cases j with
+    | zero => rfl
+    | succ j =>
+      simp only [groupBoundary, Nat.succ_ne_zero, ↓reduceIte, Nat.add_sub_cancel]
+      rw [dyadicSlack_succ hj]
+  calc
+    _ = ∑ j ∈ range (groups M), (groupBoundary (j + 1) - groupBoundary j) := by
+      refine sum_congr rfl fun j hj => ?_
+      rw [hprev j (mem_range.mp hj)]
+      simp [groupBoundary]
+    _ = valueAt 1 := by rw [sum_range_sub, hend, show groupBoundary 0 = 0 from hstart, sub_zero]
+
 open Classical in
 /-- Clamping the sum over the actual dyadic groups gives the vector estimate.
 Each term can query an earlier line only at a clock separated by its group's slack. -/
@@ -159,33 +183,20 @@ theorem vecEstimate_eq_sum_walkTerms {P : ℕ} [Fact P.Prime]
   intro a
   let valueAt δ := slackPrefix (v.frame.walk (copyBase P HP) 0) walk M 2 S
     (fun _ => 0) (fun i b => vecTable (Z i b)) δ σ x 0
-  let groupBoundary j :=
-    valueAt (if j = 0 then 2 * dyadicSlack (groups M) 0 else dyadicSlack (groups M) (j - 1))
-  have hstart : groupBoundary 0 = 0 := by
-    change valueAt (2 * dyadicSlack (groups M) 0) = 0
-    exact slackPrefix_eq_zero (v.frame.walk (copyBase P HP) 0) walk M S _ _
+  have hstart : valueAt (2 * dyadicSlack (groups M) 0) = 0 :=
+    slackPrefix_eq_zero (v.frame.walk (copyBase P HP) 0) walk M S _ _
       (groups_slack M).le σ x 0
-  have hend : groupBoundary (groups M) = valueAt 1 := by
-    simp [groupBoundary, groups, dyadicSlack]
-  have hprev (j : ℕ) (hj : j < groups M) :
-      groupBoundary j = valueAt (2 * dyadicSlack (groups M) j) := by
-    cases j with
-    | zero => rfl
-    | succ j =>
-      simp only [groupBoundary, Nat.succ_ne_zero, ↓reduceIte, Nat.add_sub_cancel]
-      rw [dyadicSlack_succ hj]
   change max 0 (min 1 (valueAt 1)) = _
   congr 2
   symm
   calc
-    _ = ∑ j ∈ range (groups M), (groupBoundary (j + 1) - groupBoundary j) := by
-      refine sum_congr rfl fun j hj => ?_
+    _ = ∑ j ∈ range (groups M),
+        let d := dyadicSlack (groups M) j
+        valueAt d - valueAt (2 * d) := by
+      refine sum_congr rfl fun j _ => ?_
       let d := dyadicSlack (groups M) j
-      have h := sum_vecWalkTerm_value (HP := HP) v M walk d σ x S Z read fun i hi b env hb =>
+      exact sum_vecWalkTerm_value (HP := HP) v M walk d σ x S Z read fun i hi b env hb =>
         hread i hi b (by have := dyadicSlack_pos (groups M) j; omega) env
-      have hs : groupBoundary (j + 1) = valueAt d := by simp [groupBoundary, d]
-      rw [hs, hprev j (mem_range.mp hj)]
-      exact h
-    _ = valueAt 1 := by rw [sum_range_sub, hstart, hend, sub_zero]
+    _ = valueAt 1 := sum_dyadic_slack_differences M valueAt hstart
 
 end Matrix.HierarchyParams.H4RankEnvironment

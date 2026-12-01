@@ -241,6 +241,26 @@ noncomputable def shiftClipProc : Proc encShiftClipPar (encOption encNat) encDig
   diffProc Prod.fst (fun (t, v) => (t - 1, v)) (fst _ _)
     (budget_prod (budget_natSub (fst _ _) (budget_const 1)) (snd _ _)) clipResidue clipResidue none
 
+/-- Delay a digit stream by prefixing zeros. -/
+@[expose] def delayDigit (s : ℕ) (x : ℕ → Dig) (t : ℕ) : Dig :=
+  if t < s then zeroDig else x (t - s)
+
+/-- Prefixing zeros divides the stream's value by the corresponding power of two. -/
+theorem streamVal_delayDigit (s : ℕ) (x : ℕ → Dig) :
+    (streamVal fun t => (delayDigit s x t).val) =
+      ((2 : ℝ) ^ s)⁻¹ * streamVal (fun t => (x t).val) := by
+  let y (t : ℕ) := if t < s then zeroDig else x (t - s)
+  have hzero : (∑ j ∈ Finset.range s, ((y j).val : ℝ) / (2 : ℝ) ^ j) = 0 := by
+    refine Finset.sum_eq_zero fun j hj => ?_
+    simp [y, Finset.mem_range.mp hj, zeroDig]
+  unfold streamVal
+  change (∑' t, ((y t).val : ℝ) / (2 : ℝ) ^ t) = _
+  rw [← (isSignedStream_val y).summable.sum_add_tsum_nat_add s, hzero, zero_add, ← tsum_mul_left]
+  refine tsum_congr fun j => ?_
+  have h : ¬ j + s < s := by omega
+  simp only [y, h, ↓reduceIte, Nat.add_sub_cancel]
+  rw [pow_add, ← div_div, div_eq_mul_inv _ ((2 : ℝ) ^ s), mul_comm]
+
 /-- The digits of a shifted and clipped stream. -/
 def shiftClipDigit (v : ℕ) (x : ℕ → Dig) (t : ℕ) : Dig :=
   toDig (diffDigit (shiftClipApprox (v : ℤ) fun j => (x j).val) t)

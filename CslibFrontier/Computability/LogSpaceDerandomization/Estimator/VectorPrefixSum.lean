@@ -1,0 +1,287 @@
+/-
+Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Christian Reitwiessner
+-/
+
+module
+-- upstream: candidate
+
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorPrefixDigits
+public import CslibFrontier.Computability.StreamArithmetic.SumProc
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatPow
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
+import CslibFrontier.Foundations.Data.Fin.Prod
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Ring
+
+/-!
+# Flat operand numbers for a vector prefix group
+
+The sum procedure scans a binary operand index. Division and remainder
+select the vector line, difference, numbered word and sign. Padding unused
+line slots with zero lets the same scan cover detector and reward tasks.
+-/
+
+public section
+
+namespace Matrix.HierarchyParams.H4RankEnvironment
+
+open Cslib Cslib.Probability Cslib.LogSpaceEstimation NormalizedMoments
+open Cslib.SignedDigitStream Cslib.StreamArithmetic Turing.MultiTapeTM
+open Turing.MultiTapeTM.ComputableInSpace
+open Finset
+open scoped BigOperators
+
+/-- A line number and its signed walk term within a group. -/
+structure VecPrefixSlot where
+  /-- Index of the line in the scan. -/
+  line : ℕ
+  /-- The difference, word and sign of that line. -/
+  term : VecWalkTerm
+
+/-- Frame the binary line number before the signed walk term. -/
+enc_structure encVecPrefixSlot : VecPrefixSlot where
+  line : encNat, term : encVecWalkTerm
+
+namespace VecPrefixSlot
+
+/-- The scan order is line, difference, word, then sign. The negative sign is first. -/
+def decode (d W i : ℕ) : VecPrefixSlot :=
+  let width := d * (W * 2)
+  let slot := i % width
+  let wordAndSign := slot % (W * 2)
+  ⟨i / width, slot / (W * 2), wordAndSign / 2, decide (wordAndSign % 2 = 1)⟩
+
+/-- Decode the flat index within the space budget of the scan. -/
+theorem budget_decode {α : Type} {enc : α ↪ List Bool} {S : α → ℕ} {d W i : α → ℕ}
+    (hd : ComputableInSpace d enc encNat S) (hW : ComputableInSpace W enc encNat S)
+    (hi : ComputableInSpace i enc encNat S) :
+    ComputableInSpace (fun x => decode (d x) (W x) (i x)) enc encVecPrefixSlot S := by
+  let hWb := budget_natMul hW (budget_const 2)
+  let hwidth := budget_natMul hd hWb
+  let hslot := budget_natMod hi hwidth
+  let hpair := budget_natMod hslot hWb
+  exact encVecPrefixSlot_mk_budget (budget_natDiv hi hwidth)
+    (encVecWalkTerm_mk_budget (budget_natDiv hslot hWb) (budget_natDiv hpair (budget_const 2))
+      (budget_natEq (budget_natMod hpair (budget_const 2)) (budget_const 1)))
+
+private def pack {L d W : ℕ} :
+    (Fin L × (Fin d × (Fin W × Fin 2))) ≃ Fin (L * (d * (W * 2))) :=
+  (Equiv.prodCongr (Equiv.refl _) (
+    (Equiv.prodCongr (Equiv.refl _) finProdFinEquiv).trans finProdFinEquiv)).trans finProdFinEquiv
+
+private theorem decode_pack {L d W : ℕ} (line : Fin L) (r : Fin d) (w : Fin W)
+    (sign : Fin 2) :
+    decode d W (pack (line, r, w, sign)).val = ⟨line, r, w, decide (sign.val = 1)⟩ := by
+  simp only [decode, pack, Equiv.trans_apply, Equiv.prodCongr_apply, Prod.map_apply,
+    Equiv.refl_apply, finProdFinEquiv_val_div, finProdFinEquiv_val_mod]
+
+/-- Summing the decoded slots scans each line, difference, word and sign once. -/
+theorem sum_decode {A : Type*} [AddCommMonoid A] (L d W : ℕ) (f : VecPrefixSlot → A) :
+    ∑ i ∈ range (L * (d * (W * 2))), f (decode d W i) =
+      ∑ line : Fin L, ∑ r : Fin d, ∑ w : Fin W, ∑ sign : Bool, f ⟨line, r, w, sign⟩ := by
+  rw [← Fin.sum_univ_eq_sum_range, ← pack.sum_comp]
+  simp only [Fintype.sum_prod_type, decode_pack]
+  refine sum_congr rfl fun line _ => sum_congr rfl fun r _ => sum_congr rfl fun w _ => ?_
+  rw [Fin.sum_univ_two, Fintype.sum_bool]
+  simp [add_comm]
+
+end VecPrefixSlot
+
+/-- The number of words reserved per difference, including unused positions. -/
+def vecGroupWordCount (walk d : ℕ) : ℕ :=
+  letterCount 3 ^ (4 * walk * d)
+
+/-- The number of operands read by the group sum. -/
+def vecGroupCount (lines walk d : ℕ) : ℕ :=
+  lines * (d * (vecGroupWordCount walk d * 2))
+
+/-- The operand stream at a flat scan index. The line number is kept separate
+from the earlier vector context, which only changes the budget and environment. -/
+noncomputable def VecCallData.groupOperand (a : VecCallData) (P m walk d x i : ℕ)
+    (read : ℕ → VecCallData → ℕ → Dig) (t : ℕ) : Dig :=
+  let slot := VecPrefixSlot.decode d (vecGroupWordCount walk d) i
+  slot.term.digit a P m walk d x (read slot.line) t
+
+open Classical in
+/-- The values of the flat operands sum to the group increment in the supplied line unit.
+Each earlier line is supplied in that same unit. -/
+theorem sum_groupOperand_value {P L : ℕ} [Fact P.Prime]
+    {HP : Matrix.FourthRootHierarchyParams 16 1 16 32 8}
+    (v : VecTask P) (M walk d : ℕ) (σ : Environment P 3) (x : ZMod P)
+    (Z : Fin L → ℕ → Environment P 3 → ZMod P → ℝ)
+    (read : ℕ → VecCallData → ℕ → Dig)
+    (hread : ∀ (i : Fin L) b env, b + d ≤ M →
+      (streamVal fun t => (read i ⟨.ofTask v, b, ofEnv env⟩ t).val) = Z i b env x) :
+    let a : VecCallData := ⟨.ofTask v, M, ofEnv σ⟩
+    let atSlack δ := slackPrefix (v.frame.walk (copyBase P HP) 0) walk M 2 univ
+      (fun _ => 0) (fun i b => vecTable (Z i b)) δ σ x 0
+    ∑ i ∈ range (vecGroupCount L walk d),
+        streamVal (fun t => (a.groupOperand P HP.m walk d x.val i read t).val) =
+      atSlack d - atSlack (2 * d) := by
+  intro a atSlack
+  let f (slot : VecPrefixSlot) :=
+    streamVal fun t => (slot.term.digit a P HP.m walk d x.val (read slot.line) t).val
+  let W := letterCount 3 ^ (4 * walk * d)
+  change (∑ i ∈ range (L * (d * (W * 2))), f (VecPrefixSlot.decode d W i)) = _
+  rw [VecPrefixSlot.sum_decode L d W f]
+  simp only [f, VecWalkTerm.digit_value]
+  exact sum_vecWalkTerm_value (HP := HP) v M walk d σ x univ Z
+    (fun i b => streamVal fun t => (read i b t).val) (fun i _ => hread i)
+
+open Classical in
+/-- Each normalized difference contributes at most two under the conditional walk.
+Only the number of admitted differences enters the bound, independently of the word count. -/
+theorem abs_vectorPrefixIncrement_le {P L : ℕ} [Fact P.Prime]
+    {HP : Matrix.FourthRootHierarchyParams 16 1 16 32 8}
+    (v : VecTask P) (M walk d : ℕ) (σ : Environment P 3) (x : ZMod P)
+    (Z : Fin L → ℕ → Environment P 3 → ZMod P → ℝ)
+    (hZ : ∀ i m env, |Z i m env x| ≤ 1) :
+    let G := v.frame.walk (copyBase P HP) 0
+    let atSlack δ := slackPrefix G walk M 2 univ
+      (fun _ => 0) (fun i b => vecTable (Z i b)) δ σ x 0
+    |atSlack d - atSlack (2 * d)| ≤ (2 * L * d : ℕ) := by
+  intro G atSlack
+  let g (i : Fin L) m := conditionalWalk (v.frame.X (copyBase P HP))
+    (v.frame.Y (copyBase P HP) 0) G (fun _ _ => walk * (M - (m + 1)))
+    (fun env z y => vecTable (Z i (m + 1)) env z y - vecTable (Z i m) env z y) σ x 0
+  have hg (i m) : |g i m| ≤ 2 := by
+    refine abs_conditionalWalk_le G _ (by norm_num) (fun env => ?_) σ
+    simp only [vecTable, ↓reduceIte]
+    exact (abs_sub _ _).trans (by linarith [hZ i (m + 1) env, hZ i m env])
+  change |(∑ i : Fin L, ∑ m ∈ range (lastBudget M d 2 0), g i m) -
+    ∑ i : Fin L, ∑ m ∈ range (lastBudget M (2 * d) 2 0), g i m| ≤ _
+  rw [← sum_sub_distrib]
+  calc
+    _ ≤ ∑ i : Fin L, ∑ r : Fin d, (2 : ℝ) := by
+      refine (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun i _ => ?_)
+      rw [sum_slack_eq M (h := fun _ : Unit => 0) d ()]
+      refine (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun r _ => ?_)
+      split_ifs
+      · exact hg _ _
+      · norm_num
+    _ = _ := by simp; ring
+
+/-- The extra output scale needed for a group of normalized lines. -/
+@[expose] def vecGroupScale (lines d : ℕ) : ℕ := (2 * lines * d).size
+
+private theorem vecGroupScale_le_width (lines walk d : ℕ) :
+    vecGroupScale lines d ≤ (vecGroupCount lines walk d).size := by
+  apply Nat.size_le_size
+  have hw : 1 ≤ vecGroupWordCount walk d := one_le_pow₀ (by decide : 1 ≤ letterCount 3)
+  calc
+    2 * lines * d = lines * (d * (1 * 2)) := by ring
+    _ ≤ vecGroupCount lines walk d := by unfold vecGroupCount; gcongr
+
+/-- Use the full binary word count for the residues, but undo all the averaging beyond
+the group's output scale. This preserves precision without summing at the word-count scale. -/
+def vecGroupPar (lines walk d place : ℕ) : SumDigPar :=
+  let count := vecGroupCount lines walk d
+  (place, count.size - vecGroupScale lines d, count.size, count)
+
+private theorem vecGroupPar_factor (lines walk d place : ℕ) :
+    let c := vecGroupPar lines walk d place
+    (2 : ℝ) ^ c.shift / 2 ^ c.width = ((2 : ℝ) ^ vecGroupScale lines d)⁻¹ := by
+  intro c
+  have h := vecGroupScale_le_width lines walk d
+  have he : c.width = c.shift + vecGroupScale lines d := (Nat.sub_add_cancel h).symm
+  rw [show (2 : ℝ) ^ c.width = 2 ^ c.shift * (2 : ℝ) ^ vecGroupScale lines d by
+    rw [← pow_add, ← he]]
+  field_simp
+
+private theorem vecGroupPar_count_le (lines walk d t : ℕ) :
+    let c := vecGroupPar lines walk d t
+    c.count ≤ 2 ^ c.width :=
+  (Nat.size_le.mp (le_refl (vecGroupCount lines walk d).size)).le
+
+/-- Prepare the sum procedure's parameters using the group's slack and the caller's registers. -/
+theorem budget_vecGroupPar {α : Type} {enc : α ↪ List Bool} {S : α → ℕ} {d t : α → ℕ}
+    (lines walk : ℕ) (hd : ComputableInSpace d enc encNat S) (ht : ComputableInSpace t enc encNat S)
+    (hslack : d ≼ S) :
+    ComputableInSpace (fun x => vecGroupPar lines walk (d x) (t x)) enc encSumDigPar S := by
+  let hsteps := budget_natMul (budget_const (4 * walk)) hd
+  let hword := budget_natPow_constBase (letterCount 3) hsteps (.const_mul (4 * walk) hslack)
+  let hcount := budget_natMul (budget_const lines)
+    (budget_natMul hd (budget_natMul hword (budget_const 2)))
+  let hwidth := budget_comp_linear natSize hcount
+  let hscale := budget_comp_linear natSize (budget_natMul (budget_const (2 * lines)) hd)
+  exact budget_prod ht (budget_prod (budget_natSub hwidth hscale)
+    (budget_prod (budget_comp_linear natSizeUnary hcount) hcount))
+
+/-- The signed digits of the vector prefix increment in its group scale. -/
+noncomputable def VecCallData.groupDigits (a : VecCallData) (P m lines walk d x : ℕ)
+    (read : ℕ → VecCallData → ℕ → Dig) (t : ℕ) : Dig :=
+  let c := vecGroupPar lines walk d t
+  sumDigits (a.groupOperand P m walk d x · read) c.count c.shift c.width t
+
+private theorem vecGroupPar_sum_bound {lines walk d t : ℕ} {operand : ℕ → ℕ → Dig}
+    (h : |∑ i ∈ range (vecGroupCount lines walk d), streamVal fun j => (operand i j).val| ≤
+      (2 : ℝ) ^ vecGroupScale lines d) :
+    let c := vecGroupPar lines walk d t
+    |(2 : ℝ) ^ c.shift / 2 ^ c.width * ∑ i ∈ range c.count,
+      streamVal (fun j => (operand i j).val)| ≤ 1 := by
+  intro c
+  have he : (2 : ℝ) ^ c.shift / 2 ^ c.width = ((2 : ℝ) ^ vecGroupScale lines d)⁻¹ :=
+    vecGroupPar_factor lines walk d t
+  rw [he, abs_mul, abs_of_nonneg (by positivity), ← div_eq_inv_mul]
+  exact (div_le_one (by positivity)).mpr h
+
+/-- Run the group sum with the native bounded-residue procedure. Operand requests
+use a flat index and a digit place, and the empty request preserves the cursor. -/
+theorem VecCallData.run_groupDigits {encQ : Option (ℕ × ℕ) ↪ List Bool}
+    (hQ : ComputableInSpace (fun q : ℕ × ℕ => some q) (encPair encNat encNat) encQ
+      fun q => (encPair encNat encNat q).length)
+    {S : Type} (a : VecCallData) (P m lines walk d x t : ℕ)
+    (read : ℕ → VecCallData → ℕ → Dig) (oracle : Option (ℕ × ℕ) → S → Dig × S) (s : S)
+    (hread : ∀ i < vecGroupCount lines walk d, ∀ j,
+      oracle (some (i, j)) s = (a.groupOperand P m walk d x i read j, s))
+    (hnoop : (oracle none s).2 = s)
+    (hnorm : |∑ i ∈ range (vecGroupCount lines walk d),
+        streamVal (fun j => (a.groupOperand P m walk d x i read j).val)| ≤
+      (2 : ℝ) ^ vecGroupScale lines d) :
+    ((sumProc encDig hQ).script (vecGroupPar lines walk d t)).run oracle s =
+      (a.groupDigits P m lines walk d x read t, s) :=
+  run_sumProc encDig hQ _ hread hnoop (vecGroupPar_count_le lines walk d t)
+    (vecGroupPar_sum_bound (t := t) hnorm)
+
+open Classical in
+/-- The group's total operand value fits its dyadic scale, and its scaled sum digits
+recover exactly the prefix increment. -/
+theorem groupDigits_spec {P L : ℕ} [Fact P.Prime]
+    {HP : Matrix.FourthRootHierarchyParams 16 1 16 32 8}
+    (v : VecTask P) (M walk d : ℕ) (σ : Environment P 3) (x : ZMod P)
+    (Z : Fin L → ℕ → Environment P 3 → ZMod P → ℝ)
+    (read : ℕ → VecCallData → ℕ → Dig)
+    (hread : ∀ (i : Fin L) b env, b + d ≤ M →
+      (streamVal fun t => (read i ⟨.ofTask v, b, ofEnv env⟩ t).val) = Z i b env x)
+    (hZ : ∀ i m env, |Z i m env x| ≤ 1) :
+    let a : VecCallData := ⟨.ofTask v, M, ofEnv σ⟩
+    let atSlack δ := slackPrefix (v.frame.walk (copyBase P HP) 0) walk M 2 univ
+      (fun _ => 0) (fun i b => vecTable (Z i b)) δ σ x 0
+    |∑ i ∈ range (vecGroupCount L walk d),
+        streamVal (fun t => (a.groupOperand P HP.m walk d x.val i read t).val)| ≤
+        (2 : ℝ) ^ vecGroupScale L d ∧
+      (2 : ℝ) ^ vecGroupScale L d * streamVal
+        (fun t => (a.groupDigits P HP.m L walk d x.val read t).val) =
+          atSlack d - atSlack (2 * d) := by
+  intro a atSlack
+  let f i := a.groupOperand P HP.m walk d x.val i read
+  let c := vecGroupPar L walk d 0
+  have hs : (∑ i ∈ range c.count, streamVal (fun t => (f i t).val)) =
+      atSlack d - atSlack (2 * d) :=
+    sum_groupOperand_value (HP := HP) v M walk d σ x Z read hread
+  have hn : |∑ i ∈ range c.count, streamVal (fun t => (f i t).val)| ≤
+      (2 : ℝ) ^ vecGroupScale L d := by
+    rw [hs]
+    refine (abs_vectorPrefixIncrement_le (HP := HP) v M walk d σ x Z hZ).trans ?_
+    exact_mod_cast (Nat.size_le.mp (le_refl (2 * L * d).size)).le
+  refine ⟨hn, ?_⟩
+  change (2 : ℝ) ^ vecGroupScale L d * streamVal
+      (fun t => (sumDigits f c.count c.shift c.width t).val) = _
+  rw [streamVal_sumDigits f (vecGroupPar_count_le L walk d 0)
+    (vecGroupPar_sum_bound (t := 0) hn), vecGroupPar_factor L walk d 0, hs]
+  simp
+
+end Matrix.HierarchyParams.H4RankEnvironment

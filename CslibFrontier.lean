@@ -2093,6 +2093,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.DartConnecti
 public import CslibFrontier.DataStructure.BTree.Erase.Basic
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Lyubashevsky.Signature.Simulation
 public import CslibFrontier.Foundations.Data.Code.RegularSyndrome
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorPrefixCombine
 public import CslibFrontier.Computability.Complexity.FineGrained.SatisfiabilityHypothesis
 public import CslibFrontier.Foundations.Data.Code.Sudan
 public import CslibFrontier.Computability.PCP.TwoProverGame.PauliBraidingEPR
@@ -7668,6 +7669,7 @@ public import CslibFrontier.Foundations.Analysis.Fourier.CyclotomicNorm
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BandCollect
 public import CslibFrontier.Crypto.Computational.Encryption.MessageRecovery
 public import CslibFrontier.Logics.Propositional.Algebraic.PolynomialCalculus.Proof
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorPrefixSum
 public import CslibFrontier.Computability.Complexity.Problems.Permanent.ThreeSAT.Gadget
 public import CslibFrontier.Logics.FirstOrder.Encoding.PowerBound
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.CertificateLookup
