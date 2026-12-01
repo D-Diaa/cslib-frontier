@@ -45,10 +45,10 @@ structure StartParams where
   A : ℕ
   /-- The steps of a walk per unit of slack. -/
   walk : ℕ
-  /-- The floor of the compression. -/
-  η : ℝ
-  /-- The scale of the second signal. -/
-  ζ : ℝ
+  /-- The compression floor parameter is two to the negative of this exponent. -/
+  ηBits : ℕ
+  /-- The second signal is scaled by two to the negative of this exponent. -/
+  ζBits : ℕ
   /-- The bins of a stage are not wider than the stage by more than this exponent. -/
   pad : ℕ
   /-- The budget, up to the factor `8 L`. -/
@@ -56,8 +56,14 @@ structure StartParams where
   /-- The logarithm of the field, up to the factor `L`. -/
   field : ℕ
 
+/-- The dyadic floor parameter of the compression. -/
+@[expose] noncomputable def StartParams.η (c : StartParams) : ℝ := (2 ^ c.ηBits)⁻¹
+
+/-- The dyadic scale of the second signal. -/
+@[expose] noncomputable def StartParams.ζ (c : StartParams) : ℝ := (2 ^ c.ζBits)⁻¹
+
 /-- The parameters of the estimator. -/
-@[expose] def StartParams.toParams (c : StartParams) (L : ℕ) : EstimatorParams where
+@[expose] noncomputable def StartParams.toParams (c : StartParams) (L : ℕ) : EstimatorParams where
   A := c.A
   walk := c.walk
   η := c.η
@@ -80,15 +86,15 @@ theorem exists_start_estimate (HP : FourthRootHierarchyParams 16 1 16 32 8) : �
         R.Nonempty ∧ (#{σ ∈ R | 1 / 32 < |q x - (estimates (c.toParams L) B
           (extendVec (B.embed P 0 h0) e) (8 * c.budget * L)).vec (startTask P L) σ z|} : ℝ) ≤
             1 / 4 * #R := by
-  obtain ⟨pad, ζ, η, Cb, A, hζ, hCb, hd, htr⟩ := exists_trusted (HP := HP)
+  obtain ⟨pad, ζBits, ηBits, Cb, A, hζ, hCb, hd, htr⟩ := exists_trusted (HP := HP)
   obtain ⟨walk, hwalk⟩ := exists_contraction_pow_le 3
     (show (0 : ℝ) < ((2 * 256 : ℝ)⁻¹) ^ 4 by norm_num)
   obtain ⟨b, hb⟩ := pow_unbounded_of_one_lt Cb (by norm_num : (1 : ℝ) < 2)
   obtain ⟨r, hr⟩ : ∃ r : ℕ, HP.m + 1 ≤ 2 ^ r := ⟨HP.m + 1, Nat.lt_two_pow_self.le⟩
   set D : ℕ := 100 + r + 4 * b + 4 * A + 4 * A * stageLag HP.k
-  refine ⟨⟨A, walk, η, ζ, pad, D, 2 + D + r⟩, ?_⟩
+  refine ⟨⟨A, walk, ηBits, ζBits, pad, D, 2 + D + r⟩, ?_⟩
   intro L P _ B h3 hn hP hP'
-  set c : StartParams := ⟨A, walk, η, ζ, pad, D, 2 + D + r⟩
+  set c : StartParams := ⟨A, walk, ηBits, ζBits, pad, D, 2 + D + r⟩
   change 2 ^ ((2 + D + r) * L) < P at hP
   change P ≤ 2 ^ ((2 + D + r) * L + 1) at hP'
   have hsize (l : ℕ) (hl : l ≤ L) : B.size l ≤ P := by

@@ -78,14 +78,17 @@ theorem estimates_zero : (estimates p B e₀ 0).row = 0 ∧ (estimates p B e₀ 
 
 variable (HP) in
 /-- **The invariant holds at every budget.** -/
-theorem exists_trusted : ∃ (pad : ℕ) (ζ η Cb : ℝ) (A₀ : ℕ), 0 < ζ ∧ 1 ≤ Cb ∧
+theorem exists_trusted : ∃ (pad ζBits ηBits : ℕ) (Cb : ℝ) (A₀ : ℕ),
+    let ζ : ℝ := (2 ^ ζBits)⁻¹
+    let η : ℝ := (2 ^ ηBits)⁻¹
+    0 < ζ ∧ 1 ≤ Cb ∧
     2 * entryCap HP ≤ 16 ^ pad ∧
     ∀ (P : ℕ) [Fact P.Prime] (B : HierarchyBase HP) (e₀ : ZMod P → ℝ) (Hz : Horizon P)
       (p : EstimatorParams), p.pad = pad → p.ζ = ζ → p.η = η → A₀ ≤ p.A →
       walkContraction 3 ^ (2 * p.walk) ≤ ((2 * 256 : ℝ)⁻¹) ^ 4 → (∀ x, e₀ x ∈ Set.Icc 0 1) →
       (∀ l, B.Fits Hz l → ∀ z, rewardVec B e₀ l z ∈ Set.Icc 0 1) →
       ∀ M, Trusted p B e₀ Hz Cb M (estimates p B e₀ M) := by
-  obtain ⟨pad, ζ, η, C, hζ, hd, hC, hrow⟩ := exists_row_step HP
+  obtain ⟨pad, ζBits, ηBits, C, hζ, hd, hC, hrow⟩ := exists_row_step HP
   obtain ⟨Lκ, hLκ, hκ⟩ := exists_kappa_root HP
   have hcap := one_le_tableCap (HP := HP)
   have hK1 : (1 : ℝ) ≤ HP.K := by exact_mod_cast HierarchyBase.K_pos (HP := HP)
@@ -99,7 +102,7 @@ theorem exists_trusted : ∃ (pad : ℕ) (ζ η Cb : ℝ) (A₀ : ℕ), 0 < ζ �
   have hrc := rewardConst_nonneg (HP := HP) hLκ
   have hR : 0 ≤ 30 * (2 * ((HP.m : ℝ) + 1) * rewardConst HP Lκ) := by positivity
   obtain ⟨A₀, hA₀⟩ := pow_unbounded_of_one_lt D (by norm_num : (1 : ℝ) < 2)
-  refine ⟨pad, ζ, η, Cb, A₀, hζ, hCb, hd, ?_⟩
+  refine ⟨pad, ζBits, ηBits, Cb, A₀, hζ, hCb, hd, ?_⟩
   intro P _ B e₀ Hz p hpad hpζ hpη hA hwalk he hrew M
   have hDA : D ≤ (2 : ℝ) ^ p.A :=
     hA₀.le.trans (pow_le_pow_right₀ (by norm_num) hA)
