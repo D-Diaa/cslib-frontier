@@ -251,24 +251,30 @@ theorem value_eq_of_spec {spec : Par → σ → β × σ}
       have he := ih _ (hn ▸ hlt) hchild hstate rfl
       exact ⟨he.symm, he ▸ value_inv hchild hstate⟩
 
-/-- **The recursion returns the value**, if the procedures have runs. -/
+/-- The recursion returns the value when the procedures have runs and the values of reachable
+requests satisfy the answer predicate. -/
 theorem calls (hX : ∀ p, X.Occurs p → ∀ k, X.kind p = some k → ∀ s, X.Inv s → ∃ t,
       (P.proc k).RunsTo p (fun q => X.value (X.step p q)) ((P.proc k).start p, none) s t)
     (q : Req) (l : List P.Frame) (h : X.Legal (P.par ((q, l), a))) {s : σ}
-    (hs : X.Inv s) : Calls P.body P.encFrame encS a X.W l (((q, none), none), s)
-      (X.need (P.par ((q, l), a))) (X.value (P.par ((q, l), a)) s) := by
+    (hs : X.Inv s) (AnswerOk : β → Prop := fun _ => True)
+    (hanswer : ∀ p, X.Occurs p → ∀ s, X.Inv s → AnswerOk (X.value p s).1 := by
+      intros
+      trivial) :
+    Calls P.body P.encFrame encS a X.W l (((q, none), none), s)
+      (X.need (P.par ((q, l), a))) (X.value (P.par ((q, l), a)) s) AnswerOk := by
   induction hr : X.rank (P.par ((q, l), a)) using Nat.strong_induction_on generalizing q l s with
   | _ r ih =>
     have hp : X.Occurs (P.par ((q, l), a)) := ⟨h, q, l, rfl⟩
+    have hv := hanswer _ hp s hs
     rcases hk : P.kind q with _ | k
-    · rw [value_leaf ((X.kind_eq q l h).symm.trans hk), ← X.leaf_eq q l s h hk hs]
-      exact P.calls_leaf hk (X.entry_le q l h) (X.state_le s hs)
+    · rw [value_leaf ((X.kind_eq q l h).symm.trans hk), ← X.leaf_eq q l s h hk hs] at hv ⊢
+      exact P.calls_leaf hk (X.entry_le q l h) (X.state_le s hs) AnswerOk hv
     · have hk' := (X.kind_eq q l h).symm.trans hk
       obtain ⟨t, ht⟩ := hX _ hp k hk' s hs
-      rw [value_eq_of_runsTo hp hk' hs ht]
+      rw [value_eq_of_runsTo hp hk' hs ht] at hv ⊢
       refine P.calls_raw hk rfl (Inv := X.Inv) ht (X.entry_le q l h)
         (fun z q' hz => (X.call q l k z q' h hk hz).2.2.1) X.state_le
-        (fun z q' s hz hs => ?_) hs
+        (fun z q' s hz hs => ?_) hs hv
       obtain ⟨h₁, h₂, -, h₃⟩ := X.call q l k z q' h hk hz
       have hcons := X.par_cons q' (q, some ⟨k, z⟩) l
       have hp' := (hp.call hk' hz).1
