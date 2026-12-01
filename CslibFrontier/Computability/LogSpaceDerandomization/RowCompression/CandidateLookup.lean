@@ -186,9 +186,9 @@ theorem lt_of_res_keptProc {N o c : ℕ} (h : (keptProc noop hkeep).Res (N, o) (
 abbrev encKeptBit : (ℕ × ℕ) × ℕ ↪ List Bool := encPair Proc.encBoundPos encNat
 
 private theorem keptBit_space :
-    ComputableInSpace (fun p : ((ℕ × ℕ) × ℕ) × Option ℕ =>
-      p.2.map (fun c => c.testBit p.1.2)) (encPair encKeptBit (encOption encNat))
-      (encOption encBool) fun p => (encPair encKeptBit (encOption encNat) p).length := by
+    ComputableInSpace (fun ((_, bit), candidate) => candidate.map (fun c => c.testBit bit))
+      (encPair encKeptBit (encOption encNat)) (encOption encBool)
+      fun p => (encPair encKeptBit (encOption encNat) p).length := by
   have hbit := budget_comp_lin natTestBit (linear_mul 32)
     (budget_prod (snd encKeptBit encNat) (fst encKeptBit encNat).snd')
   refine (optionElimSnd (encE := encOption encBool) (budget_const none)
@@ -199,7 +199,7 @@ private theorem keptBit_space :
 number stays local to the procedure and the answer type is finite. -/
 noncomputable def keptBitProc : Proc encKeptBit encQ encBool (encOption encBool) :=
   ((keptProc noop hkeep).comap Prod.fst (fst Proc.encBoundPos encNat)).map
-    (fun p => p.2.map (fun c => c.testBit p.1.2)) keptBit_space
+    (fun ((_, bit), candidate) => candidate.map (fun c => c.testBit bit)) keptBit_space
 
 /-- The finite answer supplies both a bit and, by its presence, existence of the ordinal. -/
 theorem run_keptBitProc (o bit : ℕ) (hnoop : (oracle noop state).2 = state)

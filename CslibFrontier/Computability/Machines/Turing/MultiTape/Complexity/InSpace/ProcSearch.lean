@@ -182,7 +182,7 @@ noncomputable def nthLoop : Proc encBoundPos encQ encB encFound :=
 
 /-- **The search of a position** among the true answers. -/
 noncomputable def nthProc : Proc encBoundPos encQ encB (encOption encNat) :=
-  (nthLoop hQ tr htr).map (fun x => x.2.1) (snd encBoundPos encFound).fst'
+  (nthLoop hQ tr htr).map (fun (_, found, _) => found) (snd encBoundPos encFound).fst'
 
 /-- The number with a position among those that satisfy a test, below a bound. -/
 @[expose] def nthTrue (N : ℕ) (p : ℕ → Bool) (o : ℕ) : Option ℕ := ((List.range N).filter p)[o]?
