@@ -19,7 +19,8 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace
 The row frame, line exponent, environment, and modulus are stored alongside the cursor and port.
 The base edge query reads the original input separately. Both directions test the same terminal
 mask at the edge's target. The successful answer is the opposite port, with the new vertex in
-the shared cursor. The tour node checks the exact line's clock and its unused second port.
+the shared cursor. A complete descriptor visit applies the clock and port guards and checks its
+word. To undo it, read the incoming port and validate the recovered source with the forward visit.
 
 ## Main results
 
@@ -29,6 +30,8 @@ the shared cursor. The tour node checks the exact line's clock and its unused se
   stored registers plus logarithmic in the read-only input length.
 * `Desc.exactVisit_eq_some_iff` identifies the endpoint after the descriptor's source and terminal
   word tests around the exact-line move.
+* `Desc.exactUnvisit_eq_some_iff` proves that reversing the complete visit recovers its source.
+* `exactVisit_inSpace` and `exactUnvisit_inSpace` cover the full visits, including the group slack.
 -/
 
 public section
@@ -212,11 +215,11 @@ theorem exactVisit_of_none (D : Desc m) (p : EstimatorParams) (τ : RowTaskData 
         split_ifs at h ⊢ <;> simp_all
   · rfl
 
-/-- A successful exact visit returns a valid base vertex and a bounded incoming port. -/
-theorem exactVisit_bounds (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+/-- A successful exact visit traversed the descriptor's outgoing base port. -/
+theorem exactVisit_outPort (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
     (N M d P : ℕ) (σ : EnvData 3) (x : ℕ) {q y : ℕ}
     (h : D.exactVisit F a p τ N M d P σ x = (some q, y)) :
-    y < F.dim a ∧ q < F.dIn := by
+    F.outPortNat a x (D.left % N) = some (y, q) := by
   unfold exactVisit at h
   split_ifs at h
   · rcases hv : D.visitPrelude p τ M d P σ x with _ | visit
@@ -224,8 +227,58 @@ theorem exactVisit_bounds (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m
     · simp only [hv, Option.elim_some] at h
       split_ifs at h with hc
       · simp at h
-      · exact F.exactForward_bounds (finishVisit_eq_some.mp h).1
+      · exact (F.exactForward_eq_some.mp (finishVisit_eq_some.mp h).1).1
   · simp at h
+
+/-- A successful exact visit returns a valid base vertex and a bounded incoming port. -/
+theorem exactVisit_bounds (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (N M d P : ℕ) (σ : EnvData 3) (x : ℕ) {q y : ℕ}
+    (h : D.exactVisit F a p τ N M d P σ x = (some q, y)) :
+    y < F.dim a ∧ q < F.dIn :=
+  (F.bounds_of_outPortNat_eq_some a (D.exactVisit_outPort F a p τ N M d P σ x h)).2.2
+
+/-- Undo an exact visit using its incoming port. Recover the candidate source and check the whole
+forward descriptor there, so reversal also checks the source word and the clock. -/
+noncomputable def exactUnvisit (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (N M d P : ℕ) (σ : EnvData 3) (y q : ℕ) : Option ℕ × ℕ :=
+  (F.inPortNat a y q).elim (none, y) fun (x, port) =>
+    if D.exactVisit F a p τ N M d P σ x = (some q, y) then (some port, x) else (none, y)
+
+/-- The reverse leaf succeeds exactly on the same descriptor edge and returns its outgoing port. -/
+theorem exactUnvisit_eq_some_iff (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (N M d P : ℕ) (σ : EnvData 3) {x y q port : ℕ} :
+    D.exactUnvisit F a p τ N M d P σ y q = (some port, x) ↔
+      D.exactVisit F a p τ N M d P σ x = (some q, y) ∧ port = D.left % N := by
+  constructor
+  · intro h
+    rcases he : F.inPortNat a y q with _ | ⟨v, w⟩
+    · simp [exactUnvisit, he] at h
+    · simp only [exactUnvisit, he, Option.elim_some] at h
+      split_ifs at h with hvisit
+      · obtain ⟨hw, hx⟩ : w = port ∧ v = x := by
+          simpa only [Prod.mk.injEq, Option.some.injEq] using h
+        subst w
+        subst v
+        have hs := D.exactVisit_outPort F a p τ N M d P σ x hvisit
+        have hr := (F.outPortNat_eq_some_iff a x (D.left % N) y q).mp hs
+        rw [hr] at he
+        exact ⟨hvisit, (Prod.mk.inj (Option.some.inj he)).2.symm⟩
+      · simp at h
+  · rintro ⟨hvisit, rfl⟩
+    have hs := D.exactVisit_outPort F a p τ N M d P σ x hvisit
+    have hr := (F.outPortNat_eq_some_iff a x (D.left % N) y q).mp hs
+    simp [exactUnvisit, hr, hvisit]
+
+/-- A rejected reversal keeps the target cursor. -/
+theorem exactUnvisit_of_none (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (N M d P : ℕ) (σ : EnvData 3) (y q : ℕ)
+    (h : (D.exactUnvisit F a p τ N M d P σ y q).1 = none) :
+    D.exactUnvisit F a p τ N M d P σ y q = (none, y) := by
+  rcases he : F.inPortNat a y q with _ | ⟨x, port⟩
+  · simp [exactUnvisit, he]
+  · simp only [exactUnvisit, he, Option.elim_some] at h ⊢
+    split_ifs at h ⊢
+    simp_all
 
 variable {P : ℕ} [Fact P.Prime] {HP : FourthRootHierarchyParams 16 1 16 32 8}
   {B : HierarchyBase HP} {E : ℕ → Estimates P HP} {N : ℕ} [NeZero N]
@@ -369,11 +422,80 @@ theorem exactVisit_inSpace {α : Type} {enc : α ↪ List Bool} (F : PairedTimeL
       (.of_le fun _ => Nat.le_add_right _ _)).weaken hS
   have hD := encExactVisitRegisters_descriptor_budget hR
   have hp := budget_natMod (encDesc_left_budget hD) (budget_const N)
-  have ho := F.budget_outPortNat_context encExactVisitRegisters_cursor_logSpace
-    (.of_le encExactVisitRegisters_cursor_length_le) hp hS
+  have hcursor := (encExactVisitRegisters_cursor_logSpace (m := m)).comp
+    (ComputableInLogSpace.fst encExactVisitRegisters enc)
+  have ho := F.budget_outPortNat_context hcursor
+    (.of_le fun v => (encExactVisitRegisters_cursor_length_le v.1).trans
+      (Nat.le_add_right _ _)) hp hS
   exact Desc.budget_exactVisit_of_port F p N hD (encExactVisitRegisters_task_budget hR)
     (encExactVisitRegisters_clock_budget hR) (encExactVisitRegisters_slack_budget hR)
     (.of_le fun _ => Nat.le_add_left _ _) (encExactVisitRegisters_modulus_budget hR)
     (encExactVisitRegisters_environment_budget hR) (encExactVisitRegisters_cursor_budget hR) ho
+
+section Reverse
+
+variable {m : ℕ}
+
+/-- Frame the visit registers, holding the target cursor here, before the binary incoming port. -/
+noncomputable abbrev encExactUnvisitRegisters : ExactVisitRegisters m × ℕ ↪ List Bool :=
+  encPair encExactVisitRegisters encNat
+
+/-- Frame the reverse-visit registers before the read-only input. -/
+noncomputable abbrev encExactUnvisitQuery {α : Type} (enc : α ↪ List Bool) :
+    (ExactVisitRegisters m × ℕ) × α ↪ List Bool := encPair encExactUnvisitRegisters enc
+
+/-- The reverse leaf has the same slack and space charges as the forward leaf, with an additional
+register for the incoming port. -/
+theorem exactUnvisit_inSpace {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc)
+    (p : EstimatorParams) (N : ℕ) :
+    ComputableInSpace
+      (fun ((r, q), a) => r.descriptor.exactUnvisit F a p r.task N r.clock r.slack r.modulus
+        r.environment r.cursor q)
+      (encExactUnvisitQuery (m := m) enc) encExactMove
+      (fun ((r, q), a) => (encExactUnvisitRegisters (r, q)).length + Nat.log2 (enc a).length +
+        r.slack) := by
+  let T (v : (ExactVisitRegisters m × ℕ) × α) :=
+    (encExactUnvisitRegisters v.1).length + Nat.log2 (enc v.2).length
+  let S (v : (ExactVisitRegisters m × ℕ) × α) := T v + v.1.1.slack
+  have hS : T ≼ S := .of_le fun _ => Nat.le_add_right _ _
+  have hregs := ComputableInLogSpace.fst (encExactUnvisitRegisters (m := m)) enc
+  have ha := ComputableInLogSpace.snd (encExactUnvisitRegisters (m := m)) enc
+  have hr := hregs.fst'
+  have hq := hregs.snd'
+  have hy := (encExactVisitRegisters_cursor_logSpace (m := m)).comp hr
+  have hback₀ : ComputableInSpace (fun ((r, q), a) => F.inPortNat a r.cursor q)
+      (encExactUnvisitQuery (m := m) enc) encPortAnswer T := by
+    refine F.inPortNat_inSpace.comp_logSpace_context
+      (S := fun a => Nat.log2 (enc a).length) ((hy.pair hq).pair ha) (.of_le ?_) (fun _ => le_rfl)
+    rintro ⟨⟨r, q⟩, a⟩
+    have hc := encExactVisitRegisters_cursor_length_le r
+    simp only [Function.comp_apply, encExactUnvisitRegisters, length_encPair]
+    omega
+  have hback := hback₀.weaken hS
+  have hsourceLog := (ComputableInLogSpace.fst encNat encNat).comp
+    ((ComputableInLogSpace.optionGetD (0, 0)).comp
+      (F.computableInLogSpace_inPortNat.comp (ha.pair (hy.pair hq))))
+  have hsourceLen := (budget_optionGetD (0, 0) hback₀).fst'.length_le
+  have hstored := (hregs.inSpace_context (.of_le fun _ => Nat.le_add_right _ _)).weaken hS
+  have hR := hstored.fst'
+  have hD := encExactVisitRegisters_descriptor_budget hR
+  have hp := budget_natMod (encDesc_left_budget hD) (budget_const N)
+  have ho := F.budget_outPortNat_context hsourceLog hsourceLen hp hS
+  have hpair := budget_optionGetD (0, 0) hback
+  have hforward := Desc.budget_exactVisit_of_port F p N hD (encExactVisitRegisters_task_budget hR)
+    (encExactVisitRegisters_clock_budget hR) (encExactVisitRegisters_slack_budget hR)
+    (.of_le fun _ => Nat.le_add_left _ _) (encExactVisitRegisters_modulus_budget hR)
+    (encExactVisitRegisters_environment_budget hR) hpair.fst' ho
+  have htarget := encExactVisitRegisters_cursor_budget hR
+  have hexpected := budget_prod (budget_optionSome hstored.snd') htarget
+  have hagree := budget_decideEq hforward hexpected
+  have hsuccess := budget_prod (budget_optionSome hpair.snd') hpair.fst'
+  have hfailure := budget_prod (budget_const (encB := encOption encNat) none) htarget
+  refine (budget_ite (budget_boolAnd (budget_optionIsSome hback) hagree) hsuccess
+    hfailure).of_enc_eq ?_
+  rintro ⟨⟨r, q⟩, a⟩
+  rcases h : F.inPortNat a r.cursor q with _ | ⟨v, w⟩ <;> simp [Desc.exactUnvisit, h]
+
+end Reverse
 
 end Matrix.HierarchyParams.H4RankEnvironment

@@ -76,6 +76,19 @@ example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a 
   obtain ⟨q, hq⟩ := (ExactContext.linePt_eq_some_iff F a Q τ σ hP k clock hclock p x y hb).mp h
   exact ⟨q, (F.exactForward_bounds hq).2, hq, ExactContext.forward_eq_some_iff F HP.m _ a |>.mp hq⟩
 
+/-- The full descriptor endpoint yields a bounded reverse token after both word checks. -/
+example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α)
+    (hP : F.dim a ≤ P) (D : Desc HP.m) (hkind : D.kind = .exact)
+    (p : EstimatorParams) (M d : ℕ) (x y : ZMod P)
+    (hb : Q.base x (D.ports N).1 = F.basePort a P x (D.ports N).1.val)
+    (h : D.pos Q p τ M d σ x = some y) :
+    ∃ q < F.dIn,
+      D.exactUnvisit F a p (.ofTask τ) N M d P (ofEnv σ) y.val q =
+        (some (D.left % N), x.val) := by
+  obtain ⟨q, hq⟩ := (D.exactVisit_eq_some_iff F a hkind p Q τ M d σ x y hP hb).mp h
+  exact ⟨q, (D.exactVisit_bounds F a p (.ofTask τ) N M d P (ofEnv σ) x.val hq).2,
+    (D.exactUnvisit_eq_some_iff F a p (.ofTask τ) N M d P (ofEnv σ)).mpr ⟨hq, rfl⟩⟩
+
 /-- Entry and completion surround the inner lookup of a copy line at a legal single port. -/
 example (k m : ℕ) (i j : Fin (HP.m + 1)) (p : Fin N) (x y : ZMod P) :
     Q.linePt τ (.copy k i j) m σ x (p, 0) = some y ↔
