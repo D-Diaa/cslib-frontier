@@ -533,6 +533,135 @@ theorem sum_map_range' (f : ℕ → ℤ) (lo n : ℕ) :
     rw [List.range'_succ, List.map_cons, List.sum_cons, ih, show lo + (n + 1) = lo + 1 + n by omega,
       Finset.sum_eq_sum_Ico_succ_bot (by omega : lo < lo + 1 + n)]
 
+omit hx hy hn in
+theorem resRound_spec (c : Par4) (he : c.e < bandMargin c.k + 4)
+    (ha : c.acc < 2 ^ (4 + bandMargin c.k)) :
+    resRound x y c < 2 ^ (4 + bandMargin c.k) ∧ (resRound x y c : ℤ) ≡ c.acc +
+      pairTerm (fun j => (x j).val) (fun j => (y j).val) c.s c.k c.m c.e c.side
+        [ZMOD (2 ^ (4 + bandMargin c.k) : ℕ)] := by
+  have hw : (0 : ℤ) < 2 ^ (4 + bandMargin c.k) := by positivity
+  rw [resRound, Par4.add, min_eq_left (by omega), pairTerm]
+  by_cases hv : ValidPair c.s c.k c.m c.e c.side
+  · have hv' : c.valid = true := decide_eq_true hv
+    rw [ite_eq_left hv', ite_eq_left hv]
+    have hnn := Int.emod_nonneg ((c.acc : ℤ) + (x (placePair c.s c.k c.m c.e c.side).1).val *
+      (y (placePair c.s c.k c.m c.e c.side).2).val * 2 ^ c.e) hw.ne'
+    have hlt := Int.emod_lt_of_pos ((c.acc : ℤ) + (x (placePair c.s c.k c.m c.e c.side).1).val *
+      (y (placePair c.s c.k c.m c.e c.side).2).val * 2 ^ c.e) hw
+    refine ⟨?_, ?_⟩
+    · refine (Int.toNat_lt hnn).2 ?_
+      push_cast
+      exact hlt
+    · rw [Int.toNat_of_nonneg hnn]
+      push_cast
+      exact Int.mod_modEq _ _
+  · have hv' : ¬c.valid = true := by simpa [Par4.valid] using hv
+    rw [ite_eq_right hv', ite_eq_right hv, add_zero]
+    exact ⟨ha, rfl⟩
+
+omit hx hy hn in
+theorem resSide_spec (c : Par3) (he : c.2.2 < bandMargin (roundBand c.1.1.1 c.1.1.2.2) + 4)
+    (ha : c.2.1 < 2 ^ (4 + bandMargin (roundBand c.1.1.1 c.1.1.2.2))) :
+    resSide x y c < 2 ^ (4 + bandMargin (roundBand c.1.1.1 c.1.1.2.2)) ∧
+    (resSide x y c : ℤ) ≡ c.2.1 + ∑ side : Bool, pairTerm (fun j => (x j).val)
+      (fun j => (y j).val) c.1.1.1 (roundBand c.1.1.1 c.1.1.2.2) c.1.2.2 c.2.2 side
+        [ZMOD (2 ^ (4 + bandMargin (roundBand c.1.1.1 c.1.1.2.2)) : ℕ)] := by
+  have h := fold_add_mod (W := 2 ^ (4 + bandMargin (roundBand c.1.1.1 c.1.1.2.2)))
+    (g := fun r i => resRound x y (c, r, i))
+    (f := fun i => pairTerm (fun j => (x j).val) (fun j => (y j).val) c.1.1.1
+      (roundBand c.1.1.1 c.1.1.2.2) c.1.2.2 c.2.2 (decide (i = 1))) (List.range' 0 (2 - 0))
+    (fun r hr i _ => resRound_spec (x := x) (y := y) (c, r, i) he hr) c.2.1 ha
+  refine ⟨h.1, h.2.trans ?_⟩
+  simp [List.range', add_comm]
+
+omit hx hy hn in
+theorem resDiag_spec (c : Par2)
+    (ha : c.2.1 < 2 ^ (4 + bandMargin (roundBand c.1.1 c.1.2.2))) :
+    resDiag x y c < 2 ^ (4 + bandMargin (roundBand c.1.1 c.1.2.2)) ∧
+    (resDiag x y c : ℤ) ≡ c.2.1 + ∑ e ∈ range (bandMargin (roundBand c.1.1 c.1.2.2) + 4),
+      ∑ side : Bool, pairTerm (fun j => (x j).val) (fun j => (y j).val) c.1.1
+        (roundBand c.1.1 c.1.2.2) c.2.2 e side
+          [ZMOD (2 ^ (4 + bandMargin (roundBand c.1.1 c.1.2.2)) : ℕ)] := by
+  have h := fold_add_mod (W := 2 ^ (4 + bandMargin (roundBand c.1.1 c.1.2.2)))
+    (g := fun r i => resSide x y (c, r, i))
+    (f := fun e => ∑ side : Bool, pairTerm (fun j => (x j).val) (fun j => (y j).val) c.1.1
+      (roundBand c.1.1 c.1.2.2) c.2.2 e side)
+    (List.range' 0 (bandMargin (roundBand c.1.1 c.1.2.2) + 4 - 0))
+    (fun r hr i hi => resSide_spec (x := x) (y := y) (c, r, i)
+      (by rw [List.mem_range'_1] at hi; dsimp only; omega) hr) c.2.1 ha
+  rw [sum_map_range', Nat.sub_zero, Nat.zero_add, ← Finset.range_eq_Ico] at h
+  exact h
+
+omit hx hy hn in
+theorem bandInit_lt (c : Par1) : bandInit c < 2 ^ (4 + bandMargin (roundBand c.1 c.2.2)) :=
+  Nat.mod_lt _ (by positivity)
+
+omit hx hy hn in
+theorem resBand_spec (c : Par1) : (resBand x y c : ℤ) =
+    (bandWindowSum (fun j => (x j).val) (fun j => (y j).val) c.1 4 (roundBand c.1 c.2.2) +
+      (c.2.1 : ℤ) / 2 ^ (bandMargin (roundBand c.1 c.2.2 + 1) - bandMargin (roundBand c.1 c.2.2))) %
+      2 ^ (4 + bandMargin (roundBand c.1 c.2.2)) := by
+  have h := fold_add_mod (W := 2 ^ (4 + bandMargin (roundBand c.1 c.2.2)))
+    (g := fun r i => resDiag x y (c, r, i))
+    (f := fun m => ∑ e ∈ range (bandMargin (roundBand c.1 c.2.2) + 4), ∑ side : Bool,
+      pairTerm (fun j => (x j).val) (fun j => (y j).val) c.1 (roundBand c.1 c.2.2) m e side)
+    (List.range' (bandStart (roundBand c.1 c.2.2)) (bandEnd (roundBand c.1 c.2.2) -
+      bandStart (roundBand c.1 c.2.2)))
+    (fun r hr i _ => resDiag_spec (x := x) (y := y) (c, r, i) hr) (bandInit c) (bandInit_lt c)
+  rw [sum_map_range', Nat.add_sub_cancel' (bandStart_lt_bandEnd _).le, sum_pairTerm] at h
+  have hb : resBand x y c = (List.range' (bandStart (roundBand c.1 c.2.2))
+    (bandEnd (roundBand c.1 c.2.2) - bandStart (roundBand c.1 c.2.2))).foldl
+      (fun r i => resDiag x y (c, r, i)) (bandInit c) := rfl
+  rw [← hb] at h
+  have hlt : ((resBand x y c : ℕ) : ℤ) < (2 ^ (4 + bandMargin (roundBand c.1 c.2.2)) : ℕ) := by
+    exact_mod_cast h.1
+  rw [← Int.emod_eq_of_lt (Int.natCast_nonneg _) hlt, h.2]
+  push_cast
+  rw [bandInit]
+  push_cast
+  rw [add_comm, Int.add_emod, Int.emod_emod, ← Int.add_emod]
+
+omit hx hy hn in
+theorem resAll_eq (t : ℕ) : (resAll x y t : ℤ) =
+    bandFoldMod (fun j => (x j).val) (fun j => (y j).val) t 4 (maxBand t) := by
+  have h (n : ℕ) : (((List.range' 0 n).foldl (fun r i => resBand x y (t, r, i)) 0 : ℕ) : ℤ) =
+      bandFoldMod (fun j => (x j).val) (fun j => (y j).val) t 4 n := by
+    induction n with
+    | zero => rfl
+    | succ n ih =>
+      rw [List.range'_concat, List.foldl_append, List.foldl_cons, List.foldl_nil, resBand_spec,
+        bandFoldMod]
+      dsimp only
+      rw [ih, show 0 + 1 * n = n by omega, roundBand]
+  rw [resAll, Nat.sub_zero, h]
+
+omit hx hy hn in
+/-- The result is the residue of the approximation of the product. -/
+theorem resAll_div (t : ℕ) : ((resAll x y t / 2 ^ mulBaseMargin : ℕ) : ℤ) =
+    mulApprox (fun j => (x j).val) (fun j => (y j).val) t % 16 := by
+  have h := mulResidue_eq_mulApprox_emod (fun j => (x j).val) (fun j => (y j).val) t 4
+  rw [Int.natCast_ediv, resAll_eq]
+  push_cast
+  exact h
+
+/-- **The procedure of a product**: its digits are those of the approximation. -/
+theorem run_mulProc (t : ℕ) (hv : |(streamVal fun j => (x j).val) * streamVal fun j => (y j).val| ≤ 1)
+    : ((mulProc encB hQ).script t).run oracle s =
+      (toDig (diffDigit (mulApprox (fun j => (x j).val) (fun j => (y j).val)) t), s) := by
+  have hN := mulApprox_isScaledApprox (isSignedStream_val x) (isSignedStream_val y)
+  rw [mulProc, Proc.script_seq, Proc.run_seqScript _ _ (run_mulRes encB hQ hx hy hn t) hn,
+    Proc.script_map, Proc.run_mapScript, Proc.script_comap, run_mulRes encB hQ hx hy hn]
+  refine Prod.ext (congrArg toDig ?_) rfl
+  rw [← decodeDiffResidue_eq_diffDigit (q := 4) le_rfl hv hN t]
+  push_cast
+  rw [show ((resAll x y t : ℤ) / 2 ^ mulBaseMargin) =
+      mulApprox (fun j => (x j).val) (fun j => (y j).val) t % 16 by
+    rw [← resAll_div]; push_cast; rfl,
+    show ((resAll x y (t - 1) : ℤ) / 2 ^ mulBaseMargin) =
+      mulApprox (fun j => (x j).val) (fun j => (y j).val) (t - 1) % 16 by
+    rw [← resAll_div]; push_cast; rfl]
+  simp
+
 end Run
 
 end Proc
