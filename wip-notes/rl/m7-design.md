@@ -1,0 +1,13 @@
+# M7 design decisions (2026-12-01, not for main)
+
+1. `recWithCalls` (`InSpace/CallRecursion`): body linear in (frame, stack, state) + log|a|; only saved frames are charged.
+2. `Script`/`Follows.calls` (`InSpace/Script`): a procedure = decision tree of requests; `Follows` ties a `view : Z × Option β → (Z × Q) ⊕ R`
+   to it. M3 = `Proc` combinators (ret, ask, bind, loop) with a `noop` request at every boundary, so a view never loops.
+3. Frame = (request that created it, program state z). Parameters (task, clock, environment, owner) = fold over waiting frames.
+4. Numeric nodes: online arithmetic over signed digits (main's `StreamArithmetic`: avg, max/min, mul, recip, rank). One frame per
+   arithmetic node (no composition of schedules); nesting of nodes uses strata. Loop indices near the clock are stored as
+   `(side, min i (c-i))`. Recip: early word only at places <= c/2; digits of the word by a separate node.
+5. Spec by a well-founded induction on w: "if all requests with smaller w run to their spec, this one does".
+6. Constants eta, zeta, theta, lineScale: need dyadic eta, zeta, theta (choose powers of 2 in `exists_trusted`), lineScale rational.
+7. Cutoff of fine lines is now `2 (1+|h|)`: `Ready` is `8 u + M <= 8 roof`; P ~ 2^(L + M/8), endpoint `exists_start_estimate`.
+8. Do not: replay vertices (space), Newton iteration by nested nodes (log M overshoot), bits with carries.
