@@ -697,6 +697,27 @@ theorem run_mulProc (t : ℕ)
 
 end Run
 
+/-! ### The saved frames -/
+
+section Saves
+
+theorem length_encNat_le_of_lt {r n : ℕ} (h : r < 2 ^ n) : (encNat r).length ≤ n := by
+  rw [length_encNat_eq_size]
+  exact Nat.size_le.2 h
+
+/-- The length of the frames that a band saves at a request of a digit. -/
+theorem length_mulBands_le {t : ℕ} {z : (mulBands encB hQ).Z} {i : Fin 2} {j : ℕ}
+    (h : (mulBands encB hQ).Saves t z (some (i, j))) :
+    ((mulBands encB hQ).enc z).length ≤ 40 * (t + 20 - j) + 16 * Nat.card Dig + 1000 := by
+  obtain ⟨r₀, k, z₁, hk, hr₀, h, hz⟩ := Proc.saves_forDown h (by simp)
+  obtain ⟨r₁, m, z₂, hm, hm', hr₁, h, hz₁⟩ := Proc.saves_forRange h (by simp)
+  obtain ⟨r₂, e, z₃, -, he, hr₂, h, hz₂⟩ := Proc.saves_forRange h (by simp)
+  obtain ⟨r₃, b, z₄, -, hb, hr₃, h, hz₃⟩ := Proc.saves_forRange h (by simp)
+  have hkb : roundBand t k = k := min_eq_left hk.le
+  sorry
+
+end Saves
+
 end Proc
 
 end Cslib.StreamArithmetic

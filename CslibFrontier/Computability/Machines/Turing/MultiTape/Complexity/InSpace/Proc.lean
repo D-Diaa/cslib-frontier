@@ -620,6 +620,55 @@ private theorem eq_of_reverse_range {n : ℕ} {L : List ℕ} {i : ℕ} {L' : Lis
 
 end Loop
 
+/-! ### The saved frames of loops -/
+
+section Saves
+
+variable {p : Proc (encPair encP (encPair encR encNat)) encQ encB encR} {noop q : Q}
+  {init : Par → R} {lo hi : Par → ℕ}
+  {hinit : ComputableInSpace init encP encR fun x => (encP x).length}
+  {hlo : ComputableInSpace lo encP encNat fun x => (encP x).length}
+  {hhi : ComputableInSpace hi encP encNat fun x => (encP x).length} {Inv : Par → ℕ → R → Prop}
+
+/-- A frame that a loop over a range saves at a request of a round. -/
+theorem saves_forRange {hI : ∀ x, Inv x (lo x) (init x)}
+    {hs : ∀ x r i r', lo x ≤ i → i < hi x → Inv x i r → p.Res (x, r, i) r' → Inv x (i + 1) r'}
+    {x : Par} {z : (p.forRange noop init lo hi hinit hlo hhi Inv hI hs).Z}
+    (h : (p.forRange noop init lo hi hinit hlo hhi Inv hI hs).Saves x z q) (hq : q ≠ noop) :
+    ∃ r i z', lo x ≤ i ∧ i < hi x ∧ Inv x i r ∧ p.Saves (x, r, i) z' q ∧
+      ((p.forRange noop init lo hi hinit hlo hhi Inv hI hs).enc z).length =
+        4 * (encR r).length + 2 * (encNat i).length + (p.enc z').length + 5 := by
+  obtain ⟨y, rfl, hy, hr, ⟨-, h⟩ | ⟨z', hz, h⟩⟩ := h
+  · exact absurd h hq
+  · obtain ⟨⟨r, i⟩, _⟩ := y
+    obtain rfl := hz
+    have hmem : lo x ≤ i ∧ i < lo x + (hi x - lo x) := List.mem_range'_1.1 hy
+    refine ⟨r, i, z', hmem.1, by omega, hr, h, ?_⟩
+    change (encOption (encPair (encPair encR encNat) (encOption p.enc))
+      (some ((r, i), some z'))).length = _
+    simp only [encOption_some, List.length_cons, length_encPair]
+    omega
+
+/-- A frame that a descending loop saves at a request of a round. -/
+theorem saves_forDown {hI : ∀ x, Inv x (hi x) (init x)}
+    {hs : ∀ x r i r', i < hi x → Inv x (i + 1) r → p.Res (x, r, i) r' → Inv x i r'}
+    {x : Par} {z : (p.forDown noop init hi hinit hhi Inv hI hs).Z}
+    (h : (p.forDown noop init hi hinit hhi Inv hI hs).Saves x z q) (hq : q ≠ noop) :
+    ∃ r i z', i < hi x ∧ Inv x (i + 1) r ∧ p.Saves (x, r, i) z' q ∧
+      ((p.forDown noop init hi hinit hhi Inv hI hs).enc z).length =
+        4 * (encR r).length + 2 * (encNat i).length + (p.enc z').length + 5 := by
+  obtain ⟨y, rfl, hy, hr, ⟨-, h⟩ | ⟨z', hz, h⟩⟩ := h
+  · exact absurd h hq
+  · obtain ⟨⟨r, i⟩, _⟩ := y
+    obtain rfl := hz
+    refine ⟨r, i, z', by simpa using hy, hr, h, ?_⟩
+    change (encOption (encPair (encPair encR encNat) (encOption p.enc))
+      (some ((r, i), some z'))).length = _
+    simp only [encOption_some, List.length_cons, length_encPair]
+    omega
+
+end Saves
+
 /-! ### The scripts of composed procedures -/
 
 theorem script_map (p : Proc encP encQ encB encR) (f : Par × R → R')
