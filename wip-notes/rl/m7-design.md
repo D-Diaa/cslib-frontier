@@ -31,3 +31,12 @@
   `Proc` now has `Res` (possible results) and loop invariants with the position; `forRange`, `forDown`, `saves_forRange`, `saves_forDown`.
   Lesson: store indices that are small when the place is near the clock (bands descending); clocks in unary in the parameters.
 - Open: a `noop` request saves at most O(t) (bound for structural requests), not yet stated for products.
+
+### Reciprocal (branch feat/rl-space)
+- `PrefixProc` (early word, saved frame <= 6 j + 40), `RecipProc`: `alphaProc`, `betaProc` (digits of recipAlpha, recipBeta, with
+  `run_*`, `length_*`), `scanProc` (residue mod 2^11 of the shifted prefix, reads the last 11 places only; saved frame <= 80).
+- **Clocks inside a reciprocal at outer place k**: nodes alpha, beta have clock recipCutoff k = k/2 + 7 (they read x there, whatever
+  place is asked); nodes half and prod must only be asked near k. So the average there must be windowed (`scanProc`, not the automaton
+  that starts at place 0). A `beta` request from the product at place r saves 20 (u - r) <= 20 k, paid by the drop k - (k/2 + 7).
+- Left: `halfProc` (windowed average of alpha and prod, two scans per residue), `recipProc` (window 11 at s + 8, divide by 128), suffix node
+  (0 below the cutoff, else x). Use `recip64Approx_emod_sixteen` (private on main; make public) and `eval` lemmas as models.

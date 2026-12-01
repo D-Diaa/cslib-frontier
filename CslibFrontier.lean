@@ -2271,6 +2271,7 @@ public import CslibFrontier.Computability.Probabilistic.BoundedUniform
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.StrongProduct
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.ConfigurationGraph.RadixRounds
 public import CslibFrontier.Computability.Complexity.Classes.Hierarchy.NondeterministicSpace
+public import CslibFrontier.Computability.StreamArithmetic.RecipProc
 public import CslibFrontier.DataStructure.Dictionary.SuccinctWhpModelTick.InsertBase
 public import CslibFrontier.GameTheory.Mechanism.CombinatorialAuction.BundlePriceAuction
 public import CslibFrontier.Algorithms.Lean.Query.FreeM.Tabulate

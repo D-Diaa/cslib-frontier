@@ -300,10 +300,11 @@ noncomputable def scanRound :
     (budget_natMod (budget_natAdd (budget_natMul (budget_const 2) (fst _ _).snd'.fst')
       (budget_finite digNat (snd _ _))) (budget_const 2048))
 
-/-- **The residue of the shifted prefix through the place `K`.** -/
+/-- **The residue of the shifted prefix through the place `K`**, modulo `2 ^ 11`. It reads the last
+eleven places only. -/
 noncomputable def scanProc : Proc encNat encQ encB encNat :=
-  (scanRound encB hQ).forDown none (fun _ => 0) (fun K => K + 1) (budget_const 0)
-    (budget_natAdd (budget_id (.refl _)) (budget_const 1))
+  (scanRound encB hQ).forDown none (fun _ => 0) (fun K => min (K + 1) 11) (budget_const 0)
+    (budget_natMin (budget_natAdd (budget_id (.refl _)) (budget_const 1)) (budget_const 11))
     (fun _ _ r => r < 2048) (fun _ => by norm_num)
     (fun _ r i r' _ _ hr' => by
       obtain ⟨d, rfl⟩ := hr'
@@ -315,22 +316,43 @@ theorem run_scanProc {σ : Type} {oracle : Option ℕ → σ → Dig × σ} {s :
   rw [scanProc, Proc.run_forDown (g := fun r i => (2 * r + digNat (x (K - i))) % 2048) hn K
     fun r i => by simp only [scanRound, Proc.ask, Script.run, hx]]
   refine Prod.ext ?_ rfl
-  have h (n : ℕ) (hnK : n ≤ K + 1) : ((List.range (K + 1)).reverse.take n).foldl
-      (fun r i => (2 * r + digNat (x (K - i))) % 2048) 0 = shiftPrefix x n % 2048 := by
+  set m := min (K + 1) 11 with hm
+  have hmK : m ≤ K + 1 := min_le_left _ _
+  have h (n : ℕ) (hnm : n ≤ m) : (((List.range m).reverse.take n).foldl
+      (fun r i => (2 * r + digNat (x (K - i))) % 2048) 0 +
+        2 ^ n * shiftPrefix x (K + 1 - m)) % 2048 = shiftPrefix x (K + 1 - m + n) % 2048 := by
     induction n with
-    | zero => rfl
+    | zero => simp
     | succ n ih =>
-      rw [List.take_add_one, List.foldl_append, List.getElem?_reverse (by simpa using hnK),
+      rw [List.take_add_one, List.foldl_append, List.getElem?_reverse (by simpa using hnm),
         List.length_range, List.getElem?_range (by omega), Option.toList_some, List.foldl_cons,
-        List.foldl_nil, ih (by omega), shiftPrefix,
-        show K - (K + 1 - 1 - n) = n by omega]
+        List.foldl_nil, ← add_assoc, shiftPrefix,
+        show K - (m - 1 - n) = K + 1 - m + n by omega, pow_succ]
+      have ih' := ih (by omega)
+      have hmul : 2 ^ n * 2 * shiftPrefix x (K + 1 - m) =
+        2 * (2 ^ n * shiftPrefix x (K + 1 - m)) := by ring
       omega
-  have h' := h (K + 1) le_rfl
-  rwa [List.take_of_length_le (by simp)] at h'
+  have h' := h m le_rfl
+  rw [List.take_of_length_le (by simp), Nat.sub_add_cancel hmK] at h'
+  have hlt : (List.range m).reverse.foldl
+      (fun r i => (2 * r + digNat (x (K - i))) % 2048) 0 < 2048 := by
+    rcases Nat.eq_zero_or_pos m with h0 | h0
+    · omega
+    · obtain ⟨m', hm'⟩ : ∃ m', m = m' + 1 := ⟨m - 1, by omega⟩
+      rw [hm', List.range_succ_eq_map, List.reverse_cons, List.foldl_append, List.foldl_cons,
+        List.foldl_nil]
+      exact Nat.mod_lt _ (by norm_num)
+  rcases Nat.lt_or_ge (K + 1) 11 with hK | hK
+  · have : K + 1 - m = 0 := by omega
+    rw [this, shiftPrefix, mul_zero, add_zero, Nat.mod_eq_of_lt hlt] at h'
+    exact h'
+  · have h11 : m = 11 := by omega
+    rw [h11] at h' hlt ⊢
+    omega
 
 theorem length_scanProc_le {K : ℕ} {z : (scanProc encB hQ).Z} {j : ℕ}
     (h : (scanProc encB hQ).Saves K z (some j)) :
-    ((scanProc encB hQ).enc z).length ≤ 2 * (K - j) + 60 := by
+    ((scanProc encB hQ).enc z).length ≤ 80 ∧ j ≤ K ∧ K ≤ j + 10 := by
   obtain ⟨r, i, z', hi, hr, h, hz⟩ := Proc.saves_forDown h (by simp)
   obtain rfl : j = K - i := by
     have h' : some j = some (K - i) := h
@@ -340,9 +362,8 @@ theorem length_scanProc_le {K : ℕ} {z : (scanProc encB hQ).Z} {j : ℕ}
     exact Nat.size_le.2 (by simpa using hr)
   have h₂ := length_encNat_le_self i
   have h₃ : ((scanRound encB hQ).enc z').length = 0 := rfl
-  have hi' : i < K + 1 := hi
-  refine hz.le.trans ?_
-  omega
+  have hi' : i < min (K + 1) 11 := hi
+  refine ⟨hz.le.trans ?_, ?_, ?_⟩ <;> omega
 
 end Scan
 
