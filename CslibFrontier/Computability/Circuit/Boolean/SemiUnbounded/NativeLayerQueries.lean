@@ -840,46 +840,6 @@ private theorem updatePackedReplayRegister_runBranch {k m : ℕ} {Q : Type}
     intro choices mid' hrun' i
     exact prefixQuery_abs_workTapePos_le_of_space tm query hclock hspace hrun' i (hqueryPos i)
 
-open MultiTapeTM in
-/-- A packed update spends only linear overhead in a common register width. -/
-private theorem updatePackedReplayRegister_bounded {k m : ℕ} {Q : Type}
-    (tm : MultiTapeTM (k + 1) Bool Q) (query : Fin (k + 1 + 1) ↪ Fin m)
-    (regs : Fin 4 ↪ Fin m) (copy : Fin 3 ↪ Fin m)
-    (hshared : regs 0 = query (Fin.last (k + 1)))
-    (hsep : ∀ i : Fin (k + 1), query i.castSucc ∉ Set.range regs)
-    (hstate : copy 0 = regs 3) (hsource : copy 1 = query (Fin.last k).castSucc)
-    (hscratch : copy 2 = regs 2)
-    (first old answer : List Bool) (clock space width : ℕ)
-    (hbuffered : ReplayBufferedQuery tm input (encPair encBits encBits (first, old)) answer
-      clock space)
-    (hfirst : first.length ≤ width) (hold : old.length ≤ width) (hanswer : answer.length ≤ width)
-    (cells : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ) (stack : List Bool)
-    (hblank : ∀ i : Fin (k + 1), cells (query i.castSucc) = fun _ => none)
-    (hhead : ∀ i : Fin (k + 1), heads (query i.castSucc) = 0) :
-    let raw := packedReplayRegistersAt (input := input) regs first old cells heads
-    let done := packedReplayRegistersAt (input := input) regs first answer cells heads
-    let machine := updatePackedReplayRegister tm query regs copy
-    let start := Sequential.start machine (⟨raw, stack⟩ : AuxPDA.Cfg m Bool Bool Unit input)
-    let final := ⟨done.withState none, stack⟩
-    machine.HaltsWithin (clock + layerQueryPadding width) start ∧
-      (∃ trace, machine.runBranch start trace = some final ∧
-        ∀ other out, machine.runBranch start other = some out → out.Halted →
-          other = trace ∧ out = final) ∧
-      ∀ radius : ℕ, (∀ i, |raw.workTapePos i| ≤ (radius : ℤ)) →
-        (∀ i, |heads i| ≤ (radius : ℤ)) →
-        ∀ trace out, machine.runBranch start trace = some out →
-          ∀ i, |out.tapes.workTapePos i| ≤
-            (radius + space + (m - (k + 1 + 1)) + layerQueryPadding width : ℕ) := by
-  intro raw done machine start final
-  obtain ⟨ht, hrun, hs⟩ := updatePackedReplayRegister_runBranch tm query regs copy
-    hshared hsep hstate hsource hscratch first old answer clock space hbuffered
-    cells heads stack hblank hhead
-  have bounds (r : ℕ) := packedLayerUpdate_bounds first old answer width clock space
-    (m - (k + 1 + 1)) r hfirst hold hanswer
-  refine ⟨ht.mono (bounds 0).1, hrun, ?_⟩
-  intro radius hraw hheads trace out htrace i
-  exact (hs hraw hheads trace out htrace i).trans (Int.ofNat_le.mpr (bounds radius).2)
-
 private abbrev layerMachineState {q : ℕ} {S : Type} (_ : CountingAuxPDA q Bool Bool S) :=
   S
 
@@ -1727,41 +1687,29 @@ private theorem recordNativeLayerSlot_afterReplay {core base capacity k count : 
     change (embed extend cfg.tapes cells heads).workTapePos (query i.castSucc) = _
     rw [embed_workTapePos_of_notMem_range _ _ _ _ (hqueryTape i)]
     exact hhead i
-  let origins : Fin 4 → ℤ := ![1, 0, 0, 0]
-  let raw := FreezeInput.atPos (input := input) 0
-    (tapesCfg [] ![[], first, [], old] origins origins [])
-  have hraw (i : Fin 4) : live.tapes.workTapes (packed i) = raw.workTapes i ∧
-      live.tapes.workTapePos (packed i) = raw.workTapePos i := by
-    change (embed extend cfg.tapes cells heads).workTapes (packed i) = _ ∧
-      (embed extend cfg.tapes cells heads).workTapePos (packed i) = _
-    fin_cases i
-    · change (embed extend cfg.tapes cells heads).workTapes (frameTapes 0) = _ ∧
-        (embed extend cfg.tapes cells heads).workTapePos (frameTapes 0) = _
-      rw [embed_workTapes_of_notMem_range _ _ _ _ (houtside (by change base ≤ base + 2; omega)),
-        embed_workTapePos_of_notMem_range _ _ _ _ (houtside (by change base ≤ base + 2; omega))]
-      rw [hclear 0 (by decide), hpos 0]
-      simp [raw, origins, FreezeInput.atPos, tapesCfg]
-    · change (embed extend cfg.tapes cells heads).workTapes (extend layout.weight) = _ ∧
-        (embed extend cfg.tapes cells heads).workTapePos (extend layout.weight) = _
-      rw [embed_workTapes_embed, embed_workTapePos_embed, ready.weight_word, ready.weight_pos]
-      simp [raw, origins, FreezeInput.atPos, tapesCfg, first]
-    · change (embed extend cfg.tapes cells heads).workTapes (frameTapes 2) = _ ∧
-        (embed extend cfg.tapes cells heads).workTapePos (frameTapes 2) = _
-      rw [embed_workTapes_of_notMem_range _ _ _ _ (houtside (by change base ≤ base + 1; omega)),
-        embed_workTapePos_of_notMem_range _ _ _ _ (houtside (by change base ≤ base + 1; omega))]
-      rw [hclear 2 (by decide), hpos 2]
-      simp [raw, origins, FreezeInput.atPos, tapesCfg]
-    · change (embed extend cfg.tapes cells heads).workTapes (frameTapes 1) = _ ∧
-        (embed extend cfg.tapes cells heads).workTapePos (frameTapes 1) = _
-      rw [embed_workTapes_of_notMem_range _ _ _ _ (houtside (by change base ≤ base; omega)),
-        embed_workTapePos_of_notMem_range _ _ _ _ (houtside (by change base ≤ base; omega))]
-      rw [hstate, hpos 1]
-      simp [raw, origins, FreezeInput.atPos, tapesCfg, old]
+  have hFrame (i : Fin 3) (hi : base ≤ (frameTapes i).val) :
+      live.tapes.workTapes (frameTapes i) = cells (frameTapes i) ∧
+        live.tapes.workTapePos (frameTapes i) = heads (frameTapes i) :=
+    ⟨embed_workTapes_of_notMem_range _ _ _ _ (houtside hi),
+      embed_workTapePos_of_notMem_range _ _ _ _ (houtside hi)⟩
   have hReady : PackedReplayRegistersReady packed live first old := by
-    refine ⟨ready.input_pos, ready.output_nil, ?_, fun i => (hraw i).2⟩
-    intro i
-    refine (hraw i).1.trans ?_
-    fin_cases i <;> simp [raw, origins, FreezeInput.atPos, tapesCfg, tapeOfList_nil]
+    refine ⟨ready.input_pos, ready.output_nil, ?_, ?_⟩
+    · intro i
+      fin_cases i
+      · exact (hFrame 0 (Nat.le_add_right base 2)).1.trans
+          ((hclear 0 (by decide)).trans tapeOfList_nil.symm)
+      · exact (embed_workTapes_embed extend cfg.tapes cells heads layout.weight).trans
+          ready.weight_word
+      · exact (hFrame 2 (Nat.le_add_right base 1)).1.trans
+          ((hclear 2 (by decide)).trans tapeOfList_nil.symm)
+      · exact (hFrame 1 le_rfl).1.trans hstate
+    · intro i
+      fin_cases i
+      · exact (hFrame 0 (Nat.le_add_right base 2)).2.trans (hpos 0)
+      · exact (embed_workTapePos_embed extend cfg.tapes cells heads layout.weight).trans
+          ready.weight_pos
+      · exact (hFrame 2 (Nat.le_add_right base 1)).2.trans (hpos 2)
+      · exact (hFrame 1 le_rfl).2.trans (hpos 1)
   let copy := layerStoreLayout base capacity
   have hshared : packed 0 = query (Fin.last (k + 1)) :=
     Fin.ext (layerQueryLayout_prefix_val base capacity k h).symm
@@ -2740,58 +2688,6 @@ private theorem layerTallyComparison_word_bounds (request : LayerTallyComparison
   change 2 * (encLayerScanRegisters request.actual).length + 1 +
     (encPair encNat encNat (request.expectedCount, request.expectedTotal)).length ≤ _
   omega
-
-open MultiTapeTM in
-/-- Closing a layer compares its actual count and sum with the supplied tally. The
-packed update writes the tagged weight in place of the supplied tally word and keeps
-the actual register on the first tape. -/
-private theorem compareNativeLayerTally_runBranch {k m : ℕ} {Q : Type}
-    (tm : MultiTapeTM (k + 1) Bool Q) (query : Fin (k + 1 + 1) ↪ Fin m)
-    (regs : Fin 4 ↪ Fin m) (copy : Fin 3 ↪ Fin m)
-    (hshared : regs 0 = query (Fin.last (k + 1)))
-    (hsep : ∀ i : Fin (k + 1), query i.castSucc ∉ Set.range regs)
-    (hstate : copy 0 = regs 3) (hsource : copy 1 = query (Fin.last k).castSucc)
-    (hscratch : copy 2 = regs 2)
-    (tally : LayerTallyComparison) (clock space width : ℕ)
-    (hcheck : ReplayBufferedQuery tm input (encLayerTallyComparison tally)
-      (encLayerWeightReply tally.reply) clock space)
-    (hactual : (encLayerScanRegisters tally.actual).length ≤ width)
-    (hexpected : (encPair encNat encNat (tally.expectedCount, tally.expectedTotal)).length ≤ width)
-    (cells : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ) (stack : List Bool)
-    (hblank : ∀ i : Fin (k + 1), cells (query i.castSucc) = fun _ => none)
-    (hhead : ∀ i : Fin (k + 1), heads (query i.castSucc) = 0) :
-    let actual := encLayerScanRegisters tally.actual
-    let expected := encPair encNat encNat (tally.expectedCount, tally.expectedTotal)
-    let answer := encLayerWeightReply tally.reply
-    let raw := packedReplayRegistersAt (input := input) regs actual expected cells heads
-    let done := packedReplayRegistersAt (input := input) regs actual answer cells heads
-    let machine := updatePackedReplayRegister tm query regs copy
-    let start := Sequential.start machine (⟨raw, stack⟩ : AuxPDA.Cfg m Bool Bool Unit input)
-    let final := ⟨done.withState none, stack⟩
-    machine.HaltsWithin (clock + layerQueryPadding width) start ∧
-      (∃ trace, machine.runBranch start trace = some final ∧
-        ∀ other out, machine.runBranch start other = some out → out.Halted →
-          other = trace ∧ out = final) ∧
-      final.tapes.workTapes (regs 1) = tapeOfList actual ∧
-      final.tapes.workTapes (regs 3) = tapeOfList answer ∧
-      ∀ radius : ℕ, (∀ i, |raw.workTapePos i| ≤ (radius : ℤ)) →
-        (∀ i, |heads i| ≤ (radius : ℤ)) →
-        ∀ trace out, machine.runBranch start trace = some out →
-          ∀ i, |out.tapes.workTapePos i| ≤
-            (radius + space + (m - (k + 1 + 1)) + layerQueryPadding width : ℕ) := by
-  intro actual expected answer raw done machine start final
-  have hp : encPair encBits encBits (actual, expected) = encLayerTallyComparison tally := rfl
-  have ha : answer.length ≤ width := tally.reply_length_le.trans hactual
-  obtain ⟨ht, hrun, hs⟩ := updatePackedReplayRegister_bounded tm query regs copy
-    hshared hsep hstate hsource hscratch actual expected answer clock space width (hp.symm ▸ hcheck)
-    hactual hexpected ha cells heads stack hblank hhead
-  refine ⟨ht, hrun, ?_, ?_, hs⟩
-  · change (packedReplayRegistersAt (input := input) regs actual answer cells heads).workTapes
-      (regs 1) = _
-    simp [packedReplayRegistersAt, embed_workTapes_embed, FreezeInput.atPos, tapesCfg]
-  · change (packedReplayRegistersAt (input := input) regs actual answer cells heads).workTapes
-      (regs 3) = _
-    simp [packedReplayRegistersAt, embed_workTapes_embed, FreezeInput.atPos, tapesCfg]
 
 private def LayerScanRegisters.prepare (C : LayeredSemiUnboundedCircuit (Fin N))
     (req : LayerScanRegisters) : Option (List Bool) :=

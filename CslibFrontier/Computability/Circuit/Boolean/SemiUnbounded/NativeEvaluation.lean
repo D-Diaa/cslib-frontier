@@ -747,41 +747,43 @@ private theorem CompiledLayerControllerWorkspace.ready {core capacity k q : ℕ}
   obtain ⟨hInput, hOutput⟩ := hReady.1.inputOutput
   refine ⟨⟨⟨hInput, hOutput, ?_, ?_⟩, ?_, ?_, ?_, ?_⟩, hReady.1, ?_⟩
   · intro j
-    rw [(hReady.2 (bank.registers j) (hPlace.registerOutside j)).1]
     fin_cases j
-    · change tapeOfList (if n + 8 + (k + 1) = n + 2 then _ else
-        if n + 8 + (k + 1) = n + 8 + (k + 1 + 1) + (q + 1 + 1) then _ else []) = _
-      rw [ite_eq_right (by omega), ite_eq_right (by omega)]
-      rfl
-    · change tapeOfList (if n + 8 + (k + 1 + 1) + (q + 1 + 1) + 0 = n + 2 then _ else
-        if n + 8 + (k + 1 + 1) + (q + 1 + 1) + 0 = n + 8 + (k + 1 + 1) + (q + 1 + 1)
+    · exact hReady.blank_at (bank.registers 0)
+        (show n ≤ n + 8 + (k + 1) by omega)
+        (show n + 8 + (k + 1) ≠ n + 2 by omega) (by change n + 8 + (k + 1) ≠ _; omega)
+    · change cfg.tapes.workTapes (bank.registers 1) = _
+      rw [(hReady.2 (bank.registers 1) (hPlace.registerOutside 1)).1]
+      change tapeOfList (if n + 8 + (k + 1 + 1) + (q + 1 + 1) = n + 2 then _ else
+        if n + 8 + (k + 1 + 1) + (q + 1 + 1) = n + 8 + (k + 1 + 1) + (q + 1 + 1)
           then _ else []) = _
-      rw [ite_eq_right (by omega), ite_eq_left (by omega)]
+      rw [ite_eq_right (by omega), ite_eq_left rfl]
       rfl
-    · change tapeOfList (if n + 8 + (k + 1 + 1) + (q + 1 + 1) + 1 = n + 2 then _ else
-        if n + 8 + (k + 1 + 1) + (q + 1 + 1) + 1 = n + 8 + (k + 1 + 1) + (q + 1 + 1)
-          then _ else []) = _
-      rw [ite_eq_right (by omega), ite_eq_right (by omega)]
-      rfl
-    · change tapeOfList (if n + 2 = n + 2 then _ else _) = _
+    · exact hReady.blank_at (bank.registers 2)
+        (by change n ≤ n + 8 + (k + 1 + 1) + (q + 1 + 1) + 1; omega)
+        (by change n + 8 + (k + 1 + 1) + (q + 1 + 1) + 1 ≠ n + 2; omega)
+        (by change n + 8 + (k + 1 + 1) + (q + 1 + 1) + 1 ≠ _; omega)
+    · change cfg.tapes.workTapes (bank.registers 3) = _
+      rw [(hReady.2 (bank.registers 3) (hPlace.registerOutside 3)).1]
+      change tapeOfList (if n + 2 = n + 2 then _ else _) = _
       rw [ite_eq_left rfl]
       rfl
   · intro j
-    rw [(hReady.2 (bank.registers j) (hPlace.registerOutside j)).2]
     fin_cases j
-    · change (if n + 8 + (k + 1) = n + 8 + (k + 1) ∨ _ then (1 : ℤ) else 0) = 1
+    · change cfg.tapes.workTapePos (bank.registers 0) = _
+      rw [(hReady.2 (bank.registers 0) (hPlace.registerOutside 0)).2]
+      change (if n + 8 + (k + 1) = n + 8 + (k + 1) ∨ _ then (1 : ℤ) else 0) = 1
       simp
-    · change (if n + 8 + (k + 1 + 1) + (q + 1 + 1) + 0 = n + 8 + (k + 1) ∨
-        n + 8 + (k + 1 + 1) + (q + 1 + 1) + 0 = n + 8 + (k + 1 + 1) + (q + 1)
-        then (1 : ℤ) else 0) = 0
-      rw [ite_eq_right (by omega)]
-    · change (if n + 8 + (k + 1 + 1) + (q + 1 + 1) + 1 = n + 8 + (k + 1) ∨
-        n + 8 + (k + 1 + 1) + (q + 1 + 1) + 1 = n + 8 + (k + 1 + 1) + (q + 1)
-        then (1 : ℤ) else 0) = 0
-      rw [ite_eq_right (by omega)]
-    · change (if n + 2 = n + 8 + (k + 1) ∨ n + 2 = n + 8 + (k + 1 + 1) + (q + 1)
-        then (1 : ℤ) else 0) = 0
-      rw [ite_eq_right (by omega)]
+    · exact hReady.origin_at (bank.registers 1)
+        (by change n ≤ n + 8 + (k + 1 + 1) + (q + 1 + 1); omega)
+        (by change n + 8 + (k + 1 + 1) + (q + 1 + 1) ≠ _; omega)
+        (by change n + 8 + (k + 1 + 1) + (q + 1 + 1) ≠ _; omega)
+    · exact hReady.origin_at (bank.registers 2)
+        (by change n ≤ n + 8 + (k + 1 + 1) + (q + 1 + 1) + 1; omega)
+        (by change n + 8 + (k + 1 + 1) + (q + 1 + 1) + 1 ≠ _; omega)
+        (by change n + 8 + (k + 1 + 1) + (q + 1 + 1) + 1 ≠ _; omega)
+    · exact hReady.origin_at (bank.registers 3) (Nat.le_add_right _ _)
+        (show n + 2 ≠ n + 8 + (k + 1) by omega)
+        (show n + 2 ≠ n + 8 + (k + 1 + 1) + (q + 1) by omega)
   · intro i
     have hi := i.isLt
     have h := hReady.blank_at (bank.query i.castSucc)
@@ -2811,12 +2813,10 @@ private theorem CompiledLayerControllerCompletion.restartWithRequest
       tapeOfList (if n + 2 = n + 2 then encOption encNextLayerState none else _) at h
     rw [Function.update_of_ne hDistinct, ite_eq_left rfl, encOption_none] at h
     exact h
-  have hOrigin : cfg.tapes.workTapePos state = 0 := by
-    have h := hState.2
-    change cfg.tapes.workTapePos state =
-      if n + 2 = n + 8 + (k + 1) ∨ n + 2 = n + 8 + (k + 1 + 1) + (q + 1)
-      then 1 else 0 at h
-    rwa [ite_eq_right (by omega)] at h
+  have hOrigin : cfg.tapes.workTapePos state = 0 :=
+    complete.2.origin_at state (Nat.le_add_right _ _)
+      (show n + 2 ≠ n + 8 + (k + 1) by omega)
+      (show n + 2 ≠ n + 8 + (k + 1 + 1) + (q + 1) by omega)
   obtain ⟨hTime, ⟨canonical, hRun, hUnique⟩, hBound⟩ :=
     restartLayerAfterRequest_runBranch entry oldWord (pad.injective.ne hDistinct)
       ((hOn oldTally (hContext 4)).trans hTally) ((hHeads oldTally).trans complete.1)
