@@ -3876,6 +3876,7 @@ public import CslibFrontier.Computability.Distributed.RoundRobin
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Diagram.BitMap
 public import CslibFrontier.Computability.Distributed.ConcurrentObjects.Linearizability.Nonblocking
 public import CslibFrontier.Crypto.Game.UntilBad
+public import CslibFrontier.Foundations.GroupTheory.Perm.MatrixBits
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.ChoiceTable
 public import CslibFrontier.Computability.MCSP.MultiNPHard
 public import CslibFrontier.Crypto.Computational.Encryption.KEM
@@ -7390,6 +7391,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Alternating.
 public import CslibFrontier.Computability.Circuit.Frontier.Layouts.Median
 public import CslibFrontier.Foundations.Data.Code.ProximityGap.Johnson.Params
 public import CslibFrontier.Computability.Circuit.Frontier.Compiler.Hypergraph.Gaussian.WalkKernel
+public import CslibFrontier.Foundations.BooleanAnalysis.IndicatorComponent
 public import CslibFrontier.Algorithms.WordRAM.EdmondsKarp.Internal
 public import CslibFrontier.Foundations.LinearAlgebra.FreeAlgebra
 public import CslibFrontier.MachineLearning.Rademacher.UniformMargin
@@ -9166,6 +9168,7 @@ public import CslibFrontier.DataStructure.FusionTree.Capacity
 public import CslibFrontier.Computability.Communication.Nondeterministic.Functions
 public import CslibFrontier.Crypto.Computational.GenericGroup.LinearGame
 public import CslibFrontier.Computability.PCP.Approximation.UniqueGames.PropagationTime.ExtractCheck
+public import CslibFrontier.Computability.Circuit.Boolean.IncidenceCNF.SingleCycle
 public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.AuxPDACompiler
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinct.Dispatch
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputation.QueryReplayAccess
@@ -9887,6 +9890,7 @@ public import CslibFrontier.MachineLearning.PACLearning.VCUpperBound
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinct.Migration.Exec.MigrateSetupShift
 public import CslibFrontier.Foundations.Quantum.POVM.OutcomeVector
 public import CslibFrontier.Probability.MedianTrick
+public import CslibFrontier.Foundations.Data.Matrix.HamiltonianCycleSplit
 public import CslibFrontier.Languages.Probabilistic.IntBox
 public import CslibFrontier.Computability.PCP.Approximation.UniqueGames.PropagationTime.Settle
 public import CslibFrontier.Computability.Circuit.Quantum.Controlled
