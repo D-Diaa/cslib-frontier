@@ -18,6 +18,11 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.EqualityPr
 A branch decides yes or no when it produces the corresponding one-bit payload. A branch
 that produces no payload is inconclusive. On every input at least one branch is decisive,
 and all decisive branches agree. This characterizes `NP ∩ coNP`.
+
+## Main results
+
+* `Cslib.Complexity.mem_NP_inter_coNP_iff_computesDecisionRelation`: machine characterization of
+  `NP ∩ coNP` by decisive and inconclusive branches.
 -/
 
 public section
@@ -29,14 +34,14 @@ open Turing.MultiTapeNTM Turing.MultiTapeTM
 /-- A language in `NP ∩ coNP` is exactly a language that one polynomial-time
 nondeterministic machine decides with yes, no, and inconclusive branches. Each input
 has the correct decisive payload, and no other payload. -/
-theorem mem_NPInterCoNP_iff_computesDecisionRelation {α : Type} {enc : α ↪ List Bool}
+theorem mem_NP_inter_coNP_iff_computesDecisionRelation {α : Type} {enc : α ↪ List Bool}
     {A : Set α} :
-    A ∈ NPInterCoNP enc ↔ ComputesRelationInPolyTime
+    A ∈ NP enc ∩ coNP enc ↔ ComputesRelationInPolyTime
       (fun a w => (a ∈ A ∧ w = [true]) ∨ (a ∉ A ∧ w = [false])) enc := by
   rw [← mem_NPMV_iff_computesRelationInPolyTime]
   let R := fun (a : α) (w : List Bool) =>
     (a ∈ A ∧ w = [true]) ∨ (a ∉ A ∧ w = [false])
-  change A ∈ NPInterCoNP enc ↔ R ∈ NPMV enc
+  change A ∈ NP enc ∩ coNP enc ↔ R ∈ NPMV enc
   constructor
   · rintro ⟨hYes, hNo⟩
     let input := encPair enc encBits

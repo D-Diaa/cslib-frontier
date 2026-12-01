@@ -34,6 +34,8 @@ reduction, every problem in `NP`.
 
 * `Cslib.Complexity.mem_P_image`: images of problems in `P` under encodings with decoders.
 * `Cslib.Complexity.mem_NP_image`: images of problems in `NP` under encodings with decoders.
+* `Cslib.Complexity.mem_NP_inter_coNP_image`: images of problems in `NP ∩ coNP` under encodings
+  with decoders.
 * `Cslib.Complexity.image_SAT_mem_NP`: the encodings of the satisfiable formulas.
 -/
 
@@ -83,8 +85,8 @@ theorem mem_NP_image {β : Type} {encB : β ↪ List Bool} (D : Decoder encB) {B
 /-- A polynomial-time decoder preserves `NP ∩ coNP` when passing to the encoded language.
 For the complement verifier, a word outside the range of the encoding is an additional
 accepting case that can be decided in polynomial time. -/
-theorem mem_NPInterCoNP_image {β : Type} {encB : β ↪ List Bool} (D : Decoder encB)
-    {B : Set β} (hB : B ∈ NPInterCoNP encB) : encB '' B ∈ NPInterCoNP encBits := by
+theorem mem_NP_inter_coNP_image {β : Type} {encB : β ↪ List Bool} (D : Decoder encB)
+    {B : Set β} (hB : B ∈ NP encB ∩ coNP encB) : encB '' B ∈ NP encBits ∩ coNP encBits := by
   refine ⟨mem_NP_image D hB.1, ?_⟩
   rw [mem_coNP]
   have hRange : Set.range encB ∈ P encBits := by

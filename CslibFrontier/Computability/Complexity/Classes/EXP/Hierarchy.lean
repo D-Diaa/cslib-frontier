@@ -12,6 +12,8 @@ public import CslibFrontier.Computability.Complexity.Classes.PH
 /-!
 # The linear-exponent exponential hierarchy
 
+This module provides definitions only.
+
 `EH` is the bounded-alternation presentation of the weak exponential hierarchy
 [Hemaspaandra1989]. The verifier runs in polynomial time in the complete instance and
 certificate length. On the quantified domain the certificate has length `2 ^ O(n)`, so this

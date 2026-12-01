@@ -14,12 +14,12 @@ public import CslibFrontier.Computability.Complexity.Classes.QMA
 
 `QCMA` uses the same polynomial-time circuit verifiers as `QMA`, with a classical witness
 [Aaronson, Kuperberg][AaronsonKuperberg2007]. Both completeness and soundness refer to
-computational basis witnesses.
+computational basis witnesses. This module defines `QCMA` and records the empty-witness
+inclusion `BQP_subset_QCMA`; further properties such as `QCMA ⊆ QMA` remain open under #2876.
 
 ## Main definitions
 
 * `QCMA`: quantum classical Merlin–Arthur.
-* `BQNP`: Kitaev's name for `QMA` [Kitaev, Shen, Vyalyi][KitaevShenVyalyi2002].
 -/
 
 @[expose] public section
@@ -29,9 +29,6 @@ namespace Cslib.Complexity
 open Quantum
 
 variable {α : Type}
-
-/-- Kitaev's alternate name for quantum Merlin–Arthur. -/
-abbrev BQNP (enc : α ↪ List Bool) : Set (Set α) := QMA enc
 
 /-- Quantum verification with a classical witness, completeness `2 / 3` and soundness `1 / 3`. -/
 def QCMA (enc : α ↪ List Bool) : Set (Set α) :=

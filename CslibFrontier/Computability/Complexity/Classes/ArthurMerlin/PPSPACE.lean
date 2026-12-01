@@ -12,6 +12,8 @@ public import CslibFrontier.Computability.Complexity.Classes.ArthurMerlin.Games.
 /-!
 # Public-coin interactive proofs with polynomially many moves
 
+This module provides definitions only.
+
 `PPSPACE` uses public randomness during a polynomial number of interactions. It shares the
 unbounded-error threshold of `IPP`, with public-coin game values used for acceptance.
 

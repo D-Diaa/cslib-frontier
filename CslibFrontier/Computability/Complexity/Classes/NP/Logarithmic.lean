@@ -14,12 +14,16 @@ public import Mathlib.ModelTheory.Complexity
 /-!
 # Logarithmically restricted NP
 
+This module provides definitions only (together with the defining reduction-closure helper
+`LOGNP.of_reduces`).
+
 A `LOGNP0` query chooses an increasing tuple of logarithmically many universe elements.
 For every fixed-length tuple of challenges, there must be a fixed-length tuple of responses
-for which a quantifier-free first-order formula holds at every chosen element and its rank.
-The logarithmic bound uses the size of the universe, independent of the length of its
-encoded relation table. `LOGNP` is the polynomial-time many-one reduction closure of
-single-relation `LOGNP0` queries on finite structures.
+for which a quantifier-free first-order formula over the canonically ordered expansion
+`Ordered.language L` (supplying `≤`, `BIT`, `0`, `1`, and `max` alongside the input symbols `L`)
+holds at every chosen element and its rank. The logarithmic bound uses the size of the universe,
+independent of the length of its encoded relation table. `LOGNP` is the polynomial-time many-one
+reduction closure of single-relation `LOGNP0` queries on finite structures.
 
 The quantifier pattern and the closure follow [Cai–Chen, §5, pp. 745–746]
 (https://doi.org/10.1137/S0097539793258295), following [Papadimitriou–Yannakakis]
@@ -33,13 +37,14 @@ namespace Cslib.Complexity
 
 open FirstOrder Cslib.Logic Cslib.Logic.FO Turing.MultiTapeTM
 
-/-- The local LOGNP pattern. The first two formula variables are the selected element
-and its rank. The other variables hold the challenge and response tuples. -/
+/-- The local LOGNP pattern over the canonical ordered language `Ordered.language L`. The first
+two formula variables are the selected element and its rank; the remaining variables hold the
+challenge and response tuples. -/
 @[expose] def LOGNP0 {L : Language.{0, 0}} (K : Ordered.Query L) : Prop :=
-  ∃ (p q : ℕ) (φ : L.Formula (Fin 2 ⊕ (Fin p ⊕ Fin q))), φ.IsQF ∧
+  ∃ (p q : ℕ) (φ : (Ordered.language L).Formula (Fin 2 ⊕ (Fin p ⊕ Fin q))), φ.IsQF ∧
     ∀ M : Ordered.Structure L, M ∈ K ↔
-      ∃ chosen : Fin (Nat.log2 M.size) → Fin M.size, StrictMono chosen ∧
-        ∀ challenge : Fin p → Fin M.size, ∃ response : Fin q → Fin M.size,
+      ∃ chosen : Fin (Nat.log2 M.size) → M, StrictMono chosen ∧
+        ∀ challenge : Fin p → M, ∃ response : Fin q → M,
           ∀ rank : Fin (Nat.log2 M.size),
             φ.Realize (Sum.elim
               ![chosen rank, Fin.castLE (Nat.log2_le_self M.size) rank]

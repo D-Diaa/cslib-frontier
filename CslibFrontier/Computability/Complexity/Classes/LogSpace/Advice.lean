@@ -12,6 +12,8 @@ public import CslibFrontier.Computability.Complexity.Classes.LogSpace.Counting
 /-!
 # Polynomial advice for logspace counting
 
+This module provides definitions only.
+
 `SharpLPoly` supplies arbitrary length-dependent polynomial advice as part of the read-only
 input. The underlying machine counts accepting branches with workspace logarithmic in the
 combined encoded length.

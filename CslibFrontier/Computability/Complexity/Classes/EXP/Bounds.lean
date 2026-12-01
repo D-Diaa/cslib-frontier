@@ -14,6 +14,8 @@ public import CslibFrontier.Computability.Complexity.Classes.PP.Time
 /-!
 # Iterated exponential, quasipolynomial and majority time bounds
 
+This module provides definitions only.
+
 The bottom exponent distinguishes the linear-exponent classes from their polynomial-exponent
 counterparts. The resource classes measure the bounds in the encoded input length.
 

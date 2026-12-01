@@ -9,14 +9,17 @@ module
 
 public import CslibFrontier.Computability.Complexity.Classes.Operators
 public import CslibFrontier.Computability.Complexity.Classes.LogSpace
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Option
+public import CslibFrontier.Computability.Complexity.Classes.ZPP
 
 /-!
 # Logarithmic space with rereadable random bits
 
+This module provides definitions only.
+
 `BPDotL` and `ZPDotL` give a deterministic logspace machine the instance and a uniformly
 sampled polynomial-length random string as one read-only input. The random bits can be
-reread. `ZPDotL` allows abstention and guarantees that every definitive answer is correct.
+reread. `ZPDotL` reuses `Cslib.Complexity.DecidesWithZeroError`, allowing abstention with
+probability at most one half while guaranteeing that every definitive answer is correct.
 
 ## References
 
@@ -42,13 +45,11 @@ def BPDotL (enc : α ↪ List Bool) : Set (Set α) :=
   BPOp enc (L (encPair enc encBits))
 
 /-- Zero-error logarithmic space with a polynomial-length rereadable random input.
-On every supported random string the machine gives a correct answer or abstains.
-At least two thirds of the random strings give a definitive answer. -/
+On every supported random string the machine gives a correct answer or abstains, and at least
+half of the random strings give a definitive answer (`DecidesWithZeroError`). -/
 def ZPDotL (enc : α ↪ List Bool) : Set (Set α) :=
   {A | ∃ (p : Polynomial ℕ) (V : α × List Bool → Option Bool),
     ComputableInLogSpace V (encPair enc encBits) (encOption encBool) ∧
-      (∀ a r, r.length = p.eval (enc a).length → ∀ b, V (a, r) = some b → (a ∈ A ↔ b = true)) ∧
-      ∀ a, 2 * 2 ^ p.eval (enc a).length ≤
-        3 * acceptCount (fun x => (V x).isSome) a (p.eval (enc a).length)}
+      DecidesWithZeroError enc p V A}
 
 end Cslib.Complexity

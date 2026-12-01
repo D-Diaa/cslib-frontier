@@ -15,6 +15,8 @@ public import CslibFrontier.Computability.Complexity.Classes.PP
 /-!
 # Classical deterministic advice classes
 
+This module provides definitions only.
+
 One advice word is shared by all inputs of a given length, following the advice operator
 [KarpLipton1980] and the exact-length convention [Goldreich2007DraftR2]. Both the logarithmic
 and polynomial bounds include the empty input. The pair encoding frames the advice first.

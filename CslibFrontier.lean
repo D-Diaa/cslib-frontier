@@ -4811,6 +4811,7 @@ public import CslibFrontier.Foundations.Data.Code.GuruswamiSudan
 public import CslibFrontier.Computability.Distributed.Byzantine.NodeBound
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputation.NormalizePoint
 public import CslibFrontier.DataStructure.PriorityQueue.WordRAM.SoftHeap.Collect
+public import CslibFrontier.Computability.Complexity.Classes.BPP.Exists
 public import CslibFrontier.DataStructure.SearchTree.PointerMachine.Allocation
 public import CslibFrontier.Probability.UniformNat
 public import CslibFrontier.Algorithms.Matching.MVV

@@ -175,10 +175,11 @@ private theorem runClosedCoins_graphReplay (verdict : Bool) (coins : List Bool) 
 
 variable {α : Type} {enc : α ↪ List Bool}
 
-private noncomputable def verifyGraph (ntm : MultiTapeNTM k Bool State) (enc : α ↪ List Bool)
-    (x : (α × List Bool) × List Bool) : Bool :=
-  decide ((graphReplay ntm true).runClosedCoins x.2 (enc x.1.1) = [true] ∧
-    (graphReplay ntm false).runClosedCoins x.2 (enc x.1.1) = true :: x.1.2)
+private noncomputable def verifyGraph (ntm : MultiTapeNTM k Bool State) (enc : α ↪ List Bool) :
+    (α × List Bool) × List Bool → Bool :=
+  fun ((a, w), coins) =>
+    decide ((graphReplay ntm true).runClosedCoins coins (enc a) = [true] ∧
+      (graphReplay ntm false).runClosedCoins coins (enc a) = true :: w)
 
 open ComputableInPolyTime in
 private theorem computableInPolyTime_verifyGraph :
@@ -191,7 +192,7 @@ private theorem computableInPolyTime_verifyGraph :
   have hrun (verdict : Bool) := ((graphReplay ntm verdict).computableInPolyTime_runClosedCoins).comp
     (hcoins.prod ha)
   have hw := (snd enc encBits).comp (fst encGraph encBits)
-  have hword : ComputableInPolyTime (fun x : (α × List Bool) × List Bool => true :: x.1.2)
+  have hword : ComputableInPolyTime (fun ((_, w), _) => true :: w)
       encVerifier encBits := bitsCons (const true) hw
   exact decide_and ((hrun true).decide_eq' (const [true])) ((hrun false).decide_eq' hword)
 

@@ -13,6 +13,8 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Na
 /-!
 # Polynomially bounded accepting counts with a decision predicate
 
+This module provides definitions only.
+
 `Cslib.Complexity.Few` is the class of languages whose membership can be decided in polynomial time
 given the polynomially bounded accepting count of a nondeterministic polynomial-time computation
 [Cai and Hemachandra][CaiHemachandra1990].

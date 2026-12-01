@@ -53,11 +53,8 @@ private theorem firstWire_succeeds (n : ℕ) :
     · intro h _
       exact h
 
-example : firstWireLanguage ∈ LogSpaceUniformRNC1 := by
-  refine ⟨0, fun _ => 0, fun _ => 1, ⟨0, Filter.Eventually.of_forall (by simp)⟩,
-    ⟨0, Filter.Eventually.of_forall (by simp)⟩,
-    firstWire, firstWire_logspace, fun n => ⟨?_, ?_, firstWire_succeeds n⟩⟩
-  · simp [firstWire]
-  · simp [firstWire]
+example : firstWireLanguage ∈ LogspaceUniformRNCLevel 1 := by
+  refine ⟨0, fun _ => 1, firstWire, firstWire_logspace, fun n => ⟨?_, firstWire_succeeds n⟩⟩
+  simp [firstWire]
 
 end CslibFrontierTests.RandomizedDepth

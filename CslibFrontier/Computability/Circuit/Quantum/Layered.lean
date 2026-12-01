@@ -13,6 +13,8 @@ public import Mathlib.Algebra.Polynomial.Eval.Defs
 /-!
 # Layered quantum circuits
 
+This module provides definitions only.
+
 In one layer the gates act on pairwise disjoint wire sets. A family's circuits are indexed
 by input length, with a polynomial bound on the number of wires.
 

@@ -7,17 +7,18 @@ Authors: Christian Reitwiessner
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Complexity.Classes.FewP.Machine
+public import CslibFrontier.Computability.Complexity.Classes.ModP.Time
 
 /-!
 # Accepting branch counts in exponential time
 
-Both classes use the same all-branches exponential clock, with transition occurrences
-distinguished as in the machine characterization of `FewP`.
+This module provides definitions only.
+
+Both classes reuse the all-branches exponential-clock counting interfaces `SharpTIME` and
+`ParityTIME`, with transition occurrences distinguished as in the machine characterization of `#P`.
 
 ## Main definitions
 
-* `HasExponentialTimeAcceptCount`: functions realized as native exponential-time counts.
 * `FewEXP`: existential acceptance with an independent exponential bound on ambiguity.
 * `ParityEXP`: acceptance by the parity of the accepting branch count.
 -/
@@ -26,18 +27,7 @@ public section
 
 namespace Cslib.Complexity
 
-open _root_.Turing
-
 variable {α : Type}
-
-/-- A single nonblocking counting machine realizes the given accepting count within
-exponential time on every branch. -/
-@[expose] def HasExponentialTimeAcceptCount (enc : α ↪ List Bool) (f : α → ℕ) : Prop :=
-  ∃ (c d e k : ℕ) (State : Type) (_ : Finite State) (machine : MultiTapeCTM k Bool State),
-    machine.Nonblocking ∧ ∀ a,
-      let clock := d * 2 ^ (enc a).length ^ c + e
-      let cfg := Cfg.init machine.initial (enc a)
-      machine.HaltsWithin clock cfg ∧ machine.acceptCount clock cfg = f a
 
 /-- FewEXP is the total language class of nondeterministic exponential time with at most
 exponentially many accepting paths on every input. The ambiguity exponent is independent of the
@@ -45,12 +35,13 @@ clock exponent. This matches the total "FewEXP machine" convention of Allender�
 Roy (CCC 2003, Definition 16 and following remark), rather than the promise-instance variant in
 [Ronneburger2004], Definition 4.5. -/
 @[expose] def FewEXP (enc : α ↪ List Bool) : Set (Set α) :=
-  {A | ∃ (f : α → ℕ) (c d e : ℕ), HasExponentialTimeAcceptCount enc f ∧ ∀ a,
-    f a ≤ d * 2 ^ (enc a).length ^ c + e ∧ (a ∈ A ↔ 0 < f a)}
+  {A | ∃ (k : ℕ) (f : α → ℕ), f ∈ SharpTIME enc (fun n => 2 ^ n ^ k) ∧
+    ∃ (c d e : ℕ), ∀ a,
+      f a ≤ d * 2 ^ (enc a).length ^ c + e ∧ (a ∈ A ↔ 0 < f a)}
 
 /-- Parity EXP is the exponential-time analogue of `ParityP`: accept exactly when the count
 of accepting branches is odd. -/
 @[expose] def ParityEXP (enc : α ↪ List Bool) : Set (Set α) :=
-  {A | ∃ f : α → ℕ, HasExponentialTimeAcceptCount enc f ∧ ∀ a, a ∈ A ↔ Odd (f a)}
+  ⋃ c, ParityTIME enc fun n => 2 ^ n ^ c
 
 end Cslib.Complexity

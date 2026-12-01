@@ -12,6 +12,8 @@ public import CslibFrontier.Computability.Circuit.Quantum.Layered
 /-!
 # Shallow quantum circuit classes
 
+This module provides definitions only (together with the immediate inclusion `QNC0_subset_QNC`).
+
 The nonuniform decision version of `QNC` uses bounded-arity gates, polynomial width,
 and polylogarithmically many layers of gates on disjoint wires. This is the Zoo's
 bounded-error decision convention (`BQNC`), using the layering of
@@ -25,7 +27,7 @@ defined through a measured answer bit, with no condition on the unmeasured outpu
 
 ## Main definitions
 
-* `Cslib.Complexity.QNC`, `Cslib.Complexity.BQNC`: bounded-error polylogarithmic depth.
+* `Cslib.Complexity.QNC`: bounded-error polylogarithmic depth (also called `BQNC`).
 * `Cslib.Complexity.QNC0`, `Cslib.Complexity.QAC0`: exact constant depth.
 -/
 
@@ -38,15 +40,12 @@ open Quantum
 variable {α : Type}
 
 /-- Bounded-error decision by nonuniform polynomial-size quantum circuits of bounded gate
-arity and polylogarithmic depth. -/
+arity and polylogarithmic depth (also called `BQNC` in the Complexity Zoo). -/
 def QNC (enc : α ↪ List Bool) : Set (Set α) :=
   {A | ∃ F : LayeredCircuitFamily, F.HasBoundedArity ∧
     (∃ c k : ℕ, ∀ n, (F.layers n).length ≤ c * (Nat.log 2 n + 1) ^ k) ∧
     ∀ a, (a ∈ A → 2 / 3 ≤ F.acceptProb (enc a)) ∧
       (a ∉ A → F.acceptProb (enc a) ≤ 1 / 3)}
-
-/-- The Zoo's alternate name for bounded-error `QNC`. -/
-abbrev BQNC (enc : α ↪ List Bool) : Set (Set α) := QNC enc
 
 /-- Exact decision by nonuniform constant-depth quantum circuits of bounded gate arity. -/
 def QNC0 (enc : α ↪ List Bool) : Set (Set α) :=

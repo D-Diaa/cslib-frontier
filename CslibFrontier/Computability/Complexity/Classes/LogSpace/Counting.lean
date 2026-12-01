@@ -24,10 +24,10 @@ Identical transitions at one configuration can still contribute distinct occurre
 the same first-halting configuration.
 
 `GapL` takes differences of two `SharpL` counts. `UL`, `FewL`, `LFew`, `LogFewNL`, `LogFew`,
-`ParityL`, `VariableModL`, `PL`, and `SPL` restrict or test these counts and differences;
-fixed-modulus `Mod_k L` lives in `CslibFrontier.Computability.Complexity.Classes.LogSpace.Modular`
-as `Cslib.Complexity.ModL`. Forgetting transition multiplicities retains acceptance and the same
-space bound, giving `UL ⊆ NL`.
+`VariableModL`, `PL`, and `SPL` restrict or test these counts and differences; fixed-modulus
+`Mod_k L` (including parity logspace `ModL 2`) lives in
+`CslibFrontier.Computability.Complexity.Classes.LogSpace.Modular` as `Cslib.Complexity.ModL`.
+Forgetting transition multiplicities retains acceptance and the same space bound, giving `UL ⊆ NL`.
 
 ## Main definitions
 
@@ -38,14 +38,13 @@ space bound, giving `UL ⊆ NL`.
 * `Cslib.Complexity.WeaklyUnambiguousSharpL`: accepting counts of weakly unambiguous logspace
   machines.
 * `Cslib.Complexity.GapL`: integer differences of two `SharpL` functions.
-* `Cslib.Complexity.UL`, `FewL`, `LFew`, `LogFewNL`, `LogFew`, `ParityL`, `VariableModL`,
+* `Cslib.Complexity.UL`, `FewL`, `LFew`, `LogFewNL`, `LogFew`, `VariableModL`,
   `PL`, `SPL`: unambiguous, few-path, modular and probabilistic logspace counting classes.
 
 ## Main results
 
 * `Cslib.Complexity.UL_subset_NL`: forgetting accepting branch multiplicity gives an NL decider.
 * `Cslib.Complexity.UL_eq_USPACE`: `UL` is unambiguous space `USPACE(log₂ n)`.
-* `Cslib.Complexity.UL_subset_FewL`: unambiguous logspace lies in `FewL`.
 * `Cslib.Complexity.UL_subset_LogFewNL`: unambiguous logspace machines are weakly unambiguous.
 
 ## References
@@ -123,10 +122,6 @@ on the instance paired with the binary count. See
   {A | ∃ f ∈ WeaklyUnambiguousSharpL enc,
     ∃ R : α × ℕ → Bool, ComputableInLogSpace R (encPair enc encNat) encBool ∧
       ∀ a, a ∈ A ↔ R (a, f a) = true}
-
-/-- Parity logarithmic space, using an odd accepting branch count on members. -/
-@[expose] def ParityL (enc : α ↪ List Bool) : Set (Set α) :=
-  {A | ∃ f ∈ SharpL enc, ∀ a, a ∈ A ↔ Odd (f a)}
 
 /-- Variable-modulus logspace counting (called `ModL` in [Vijayaraghavan, Definition 2.6]
 (https://eccc.weizmann.ac.il/report/2009/082/download/#page=4); fixed-modulus `Mod_k L` uses the

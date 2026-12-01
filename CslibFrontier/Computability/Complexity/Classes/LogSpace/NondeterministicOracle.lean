@@ -13,6 +13,8 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Counting.Ora
 /-!
 # Nondeterministic logspace with a write-only oracle tape
 
+This module provides definitions only.
+
 `NLOG` is indexed by the oracle language. The query buffer is append-only and is reset
 at the call. A transition may choose both its ordinary tape action and the bit it appends
 nondeterministically. The reply is one bit and its head is kept at position zero.

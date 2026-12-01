@@ -13,6 +13,8 @@ public import CslibFrontier.Computability.Complexity.Classes.Oracle
 /-!
 # Polynomial time with logarithmically many QMA queries
 
+This module provides definitions only.
+
 `PQMAlog` uses one deterministic polynomial-time oracle program and one promise problem
 in `PromiseQMA`. A total language extending the promise answers each query. The program must
 decide the language within the query budget for every such extension, including when queries

@@ -19,6 +19,7 @@ import Cslib.Foundations.Data.Polynomial.Monotone
 
 Pack an output word and an NP certificate for the output graph into one fixed-length guess.
 The deterministic computation checks the certificate and tags the output on success.
+
 ## Main results
 
 * `Cslib.Complexity.exists_outputVerifier_of_mem_NPMV`

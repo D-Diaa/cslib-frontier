@@ -13,6 +13,8 @@ public import CslibFrontier.Computability.Complexity.Reduction.Turing
 /-!
 # Graph isomorphism under polynomial-time Turing reductions
 
+This module provides definitions only.
+
 `Cslib.Complexity.GI` is the class of languages decidable in polynomial time with an oracle for
 simple graph isomorphism.
 -/

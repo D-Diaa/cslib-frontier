@@ -13,15 +13,7 @@ import CslibFrontier.Computability.Complexity.Classes.LogSpace.NondeterministicO
 import CslibFrontier.Computability.Complexity.Classes.NP.Logarithmic
 import CslibFrontierTests.CountingAmbiguity
 
-open Cslib.Complexity Turing Turing.MultiTapeTM
-
--- For a zero-or-one branch count, the same witness is also a valid parity count.
-example {α : Type} {enc : α ↪ List Bool} {A : Set α} (hA : A ∈ UL enc) :
-    A ∈ ParityL enc := by
-  obtain ⟨f, hf, hle, hpos⟩ := hA
-  refine ⟨f, hf, fun a => (hpos a).trans ?_⟩
-  have h : f a = 0 ∨ f a = 1 := by have := hle a; omega
-  obtain h | h := h <;> rw [h] <;> decide
+open Cslib.Complexity Cslib.Logic.FO Turing Turing.MultiTapeTM
 
 -- Two occurrences of the same accepting action violate weak unambiguity.
 example : ¬ (CslibFrontierTests.CountingAmbiguity.machine 2).WeaklyUnambiguousFrom
@@ -30,31 +22,41 @@ example : ¬ (CslibFrontierTests.CountingAmbiguity.machine 2).WeaklyUnambiguousF
   have collision := h (first := [0]) (second := [1]) rfl rfl rfl rfl
   cases collision
 
--- The global one-branch bound implies the terminal configuration condition.
-example {α : Type} {enc : α ↪ List Bool} {A : Set α} (hA : A ∈ UL enc) :
-    A ∈ LogFewNL enc :=
-  UL_subset_LogFewNL hA
-
--- A constant gap of one has nonzero residue modulo two, so this witness accepts every input.
-example {α : Type} {enc : α ↪ List Bool}
-    (hf : (fun _ : α => (1 : ℤ)) ∈ GapL enc)
-    (hg : ComputableInLogSpace (fun _ : α => [false, false]) enc encBits) :
-    (Set.univ : Set α) ∈ VariableModL enc := by
-  refine ⟨_, hf, _, hg, fun a => ⟨⟨2, 1, Nat.prime_two, by decide, rfl⟩, ?_⟩⟩
-  exact iff_of_true (Set.mem_univ a) (by decide)
-
 -- The verifier can feed a tagged end marker to the NL bit-graph machine.
 example (x : List Bool) (i : ℕ) :
     encFNLQuery encBits ⟨x, i, none⟩ = encPair encBits (encPair encNat (encOption encBool))
       (x, i, none) := rfl
 
--- The always-true first-order matrix satisfies the local LOGNP pattern.
-example {L : FirstOrder.Language.{0, 0}} :
-    LOGNP0 (Set.univ : Set (Cslib.Logic.FO.Ordered.Structure L)) := by
-  refine ⟨0, 0, ⊤, FirstOrder.Language.BoundedFormula.IsQF.top, fun M => ?_⟩
-  refine iff_of_true trivial ⟨Fin.castLE (Nat.log2_le_self M.size), ?_, ?_⟩
-  · exact fun _ _ h => h
-  · exact fun _ => ⟨Fin.elim0, fun _ => by simp⟩
+-- A non-vacuous `LOGNP0` query using the canonical numeric vocabulary (`Ordered.bit`,
+-- `Ordered.one`): every chosen element has bit 1 set. It holds at universe size 4 and fails at 2.
+example :
+    let emptyStr (n : ℕ) : FirstOrder.Language.empty.Structure (Fin n) :=
+      ⟨fun f => Empty.elim f, fun r => Empty.elim r⟩
+    let K : Ordered.Query FirstOrder.Language.empty :=
+      {M | ∃ chosen : Fin (Nat.log2 M.size) → M, StrictMono chosen ∧
+        ∀ rank : Fin (Nat.log2 M.size), (chosen rank).val.testBit 1 = true}
+    LOGNP0 K ∧
+      (⟨4, by decide, emptyStr 4⟩ : Ordered.Structure FirstOrder.Language.empty) ∈ K ∧
+      (⟨2, by decide, emptyStr 2⟩ : Ordered.Structure FirstOrder.Language.empty) ∉ K := by
+  refine ⟨?_, ?_, ?_⟩
+  · refine ⟨0, 0,
+      Ordered.bit FirstOrder.Language.empty (.var (.inl 0)) (Ordered.one FirstOrder.Language.empty),
+      FirstOrder.Language.BoundedFormula.IsQF.of_isAtomic (.rel _ _), fun M => ?_⟩
+    constructor
+    · rintro ⟨chosen, hmono, hbit⟩
+      refine ⟨chosen, hmono, fun _ => ⟨Fin.elim0, fun rank => ?_⟩⟩
+      simpa [Ordered.realize_bit] using hbit rank
+    · rintro ⟨chosen, hmono, h⟩
+      obtain ⟨_, hbit⟩ := h Fin.elim0
+      exact ⟨chosen, hmono, fun rank => by simpa [Ordered.realize_bit] using hbit rank⟩
+  · refine ⟨fun i => ⟨i.val + 2, by change i.val + 2 < 4; have : i.val < 2 := i.isLt; omega⟩,
+      fun i j hij => ?_, fun rank => ?_⟩
+    · exact Nat.add_lt_add_right hij 2
+    · fin_cases rank <;> decide
+  · rintro ⟨chosen, -, hbit⟩
+    have h0 := hbit ⟨0, by decide⟩
+    have hlt : (chosen ⟨0, by decide⟩).val < 2 := (chosen ⟨0, by decide⟩).isLt
+    interval_cases (chosen ⟨0, by decide⟩).val <;> exact absurd h0 (by decide)
 
 -- Two nondeterministic choices on the same input write different oracle query bits.
 example (A : Set (List Bool)) (x : List Bool) :

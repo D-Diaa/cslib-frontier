@@ -14,6 +14,8 @@ public import CslibFrontier.Probability.BitString
 /-!
 # Randomized computation with logarithmic advice
 
+This module provides definitions only.
+
 The four advice conventions in the Complexity Zoo differ in what counts as a valid decider
 and in how advice is selected. In each case `n` denotes the original input length.
 

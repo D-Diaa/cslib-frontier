@@ -8,21 +8,17 @@ import CslibFrontier.Computability.Complexity.Classes.BQP.Search
 import CslibFrontier.Computability.Complexity.Classes.FBPP
 import CslibFrontier.Computability.Complexity.Classes.BQP.SBQP
 import CslibFrontier.Computability.Complexity.Classes.BQP.ZQP
-import CslibFrontier.Computability.Complexity.Classes.QMA.QCMA
 import CslibFrontier.Computability.Complexity.Classes.QNC
 import CslibFrontierTests.BQPTensorContraction
 
 /-! The first-bit language has exact acceptance without any gates. The same circuit witnesses
-small-gap decision and classical-witness verification, and its empty layering has constant depth.
+small-gap decision, and its empty layering has constant depth.
 -/
 
 namespace CslibFrontierTests.QuantumZoo
 
 open Cslib Cslib.Complexity Cslib.Quantum Turing.MultiTapeTM
   CslibFrontierTests.BQPTensorContraction
-
-example : FirstBit ∈ QCMA encBits :=
-  BQP_subset_QCMA (BQTIME_subset_BQP _ (firstBit_mem_BQTIME fun _ => 0))
 
 example : FirstBit ∈ SBQP encBits := by
   refine ⟨readFirst, 0, fun x => ⟨fun hx => ?_, fun hx => ?_⟩⟩
@@ -93,7 +89,7 @@ example : (fun (_ : List Bool) w => w = [] ∨ w = [true]) ∈ FBPP encBits encB
   linarith
 
 /-- A decoder returning the empty word finds one of the valid outputs on every measurement. -/
-example : (fun (_ : List Bool) w => w = [] ∨ w = [true]) ∈ FBQP encBits := by
+example : (fun (_ : List Bool) w => w = [] ∨ w = [true]) ∈ FBQP encBits encBits := by
   refine ⟨fun _ => ⟨[], Or.inl rfl⟩, readFirst, fun _ => some [],
     ComputableInPolyTime.const _, ?_⟩
   intro ε hε

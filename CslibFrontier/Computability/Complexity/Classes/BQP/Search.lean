@@ -13,10 +13,14 @@ public import CslibFrontier.Computability.Complexity.Classes.TFNP
 /-!
 # Bounded-error quantum search
 
+This module provides definitions only.
+
 `FBQP` uses total relations and vanishing error, as in
 [Aaronson, §2.2, Definition 3][Aaronson2010BQPPolynomialHierarchy]. A single uniform circuit
 family and polynomial-time decoder produce a valid output with probability tending to one
-uniformly over inputs as their encoded length grows.
+uniformly over inputs as their encoded length grows. As usual for asymptotic `1 - o(1)`
+definitions, the length-threshold quantifier is intended for types with unbounded encoding
+lengths (such as `List Bool`) and is vacuous on finite types with bounded-length encodings.
 
 `VerifiableFBQPSearch` requires a polynomial-time graph verifier and a uniform quantum solver
 with fixed bounded error. A uniform quantum circuit is measured in the
@@ -45,25 +49,25 @@ namespace Cslib.Complexity
 
 open Quantum Turing.MultiTapeTM
 
-variable {α : Type}
+variable {α β : Type}
 
 /-- Probability that measurement and decoding give a valid witness, or report an empty fiber
 when the fiber is empty. -/
 noncomputable def quantumSearchSuccess (F : UniformCircuitFamily)
-    (decode : List Bool × List Bool → Option (List Bool))
-    (enc : α ↪ List Bool) (R : α → List Bool → Prop) (a : α) : ℝ :=
+    (decode : List Bool × List Bool → Option β)
+    (enc : α ↪ List Bool) (R : α → β → Prop) (a : α) : ℝ :=
   let x := enc a
   let C := Circuit.ofCodes (F.width x.length) (F.gates x.length)
   ((C.measure (inputState (F.width x.length) x)).toOuterMeasure
     {y | match decode (x, List.ofFn y) with
          | some w => R a w
-         | none => a ∉ searchDomain R}).toReal
+         | none => ¬ ∃ w, R a w}).toReal
 
 /-- Total relations solved by one quantum polynomial-time algorithm with vanishing error. -/
-def FBQP (enc : α ↪ List Bool) : Set (α → List Bool → Prop) :=
+def FBQP (enc : α ↪ List Bool) (out : β ↪ List Bool) : Set (α → β → Prop) :=
   {R | (∀ a, ∃ w, R a w) ∧
-    ∃ F : UniformCircuitFamily, ∃ decode : List Bool × List Bool → Option (List Bool),
-      ComputableInPolyTime decode (encPair encBits encBits) (encOption encBits) ∧
+    ∃ F : UniformCircuitFamily, ∃ decode : List Bool × List Bool → Option β,
+      ComputableInPolyTime decode (encPair encBits encBits) (encOption out) ∧
       ∀ ε : ℝ, 0 < ε → ∃ n : ℕ, ∀ a, n ≤ (enc a).length →
         1 - ε ≤ quantumSearchSuccess F decode enc R a}
 

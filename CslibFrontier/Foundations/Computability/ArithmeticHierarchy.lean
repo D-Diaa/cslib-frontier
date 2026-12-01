@@ -12,6 +12,8 @@ public import CslibFrontier.Foundations.Computability.ComputablePred
 /-!
 # The arithmetic hierarchy
 
+This module provides definitions only.
+
 The finite levels use alternating quantifiers over natural numbers followed by a computable
 predicate. The zero level consists of computable predicates. Each block can use one natural
 number because finite tuples of natural numbers have computable encodings.

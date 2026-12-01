@@ -13,6 +13,9 @@ public import Mathlib.Order.Cover
 /-!
 # Cluster counting in polynomial time
 
+This module provides definitions only (together with the forgetful inclusion
+`CLSharpP_subset_SharpP`).
+
 In `CLSharpP`, the accepting certificates are contiguous in a global length-respecting
 linear order. Only the directed adjacency test for that order has a polynomial-time
 requirement. The order is shared across all instances.

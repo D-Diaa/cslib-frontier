@@ -17,6 +17,8 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 /-!
 # Uniform circuits over finite algebraic gate sets
 
+This module provides definitions only.
+
 A polynomial-time generator emits a width and a list of labelled gates with their wires.
 The unitary for each gate label is fixed across all input lengths and has algebraic entries.
 

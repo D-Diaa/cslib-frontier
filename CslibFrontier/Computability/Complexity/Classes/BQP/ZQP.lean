@@ -12,6 +12,8 @@ public import CslibFrontier.Computability.Circuit.Quantum.Algebraic
 /-!
 # Zero-error quantum polynomial time
 
+This module provides definitions only.
+
 `ZQP` uses the algebraic-amplitude convention of
 [Buhrman, de Wolf][BuhrmanDeWolf2003ZeroError], §2. One fixed finite gate set is chosen
 for the entire family. Approximate simulation by the gate set of `BQP` need not preserve

@@ -15,6 +15,8 @@ public import Mathlib.Algebra.BigOperators.Fin
 /-!
 # Constant-depth arithmetic counting classes
 
+This module provides definitions only.
+
 `GapAC0` uses nonuniform polynomial-size constant-depth circuits over the integers, with
 unbounded fan-in sums and products, input literals and constants zero, one and minus one.
 `CeqAC0` tests equality of two such circuit families using only zero and one as constants.

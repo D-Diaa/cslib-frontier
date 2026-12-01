@@ -15,6 +15,8 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.St
 /-!
 # Logspace function computation by bit queries
 
+This module provides definitions only.
+
 The bit graph for `FNL` records both the output bits and the end of the output. `FNLPoly`
 supplies length-dependent advice to this bit-graph computation.
 

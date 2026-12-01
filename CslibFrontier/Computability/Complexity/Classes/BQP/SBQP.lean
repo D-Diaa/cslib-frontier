@@ -12,6 +12,8 @@ public import CslibFrontier.Computability.Complexity.Classes.BQP
 /-!
 # Small bounded-error quantum polynomial time
 
+This module provides definitions only.
+
 In the uniform circuit model of `BQP`, `SBQP` allows an exponentially small acceptance
 threshold, with a factor of two separating the two cases [Kuperberg][Kuperberg2015].
 Kuperberg's circuit characterization uses Hadamard and Toffoli gates.
