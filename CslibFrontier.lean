@@ -2215,6 +2215,7 @@ public import CslibFrontier.Crypto.Computational.MLDSA.QuantumKeyOnly
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitGame
 public import CslibFrontier.Computability.Kolmogorov.Invariance
 public import CslibFrontier.DataStructure.StateTransition.Hoare
+public import CslibFrontier.Computability.Complexity.Classes.MaxNP
 public import CslibFrontier.Crypto.Computational.Kilian.Soundness
 public import CslibFrontier.Computability.QueryComplexity.SensitivitySeparation.Internal.RecursiveDefinitions
 public import CslibFrontier.Computability.Circuit.Quantum.Oracle.Generator
