@@ -316,13 +316,141 @@ private theorem slackPrefix_vecTable_mul {P L : ℕ} [Fact P.Prime]
     by_cases hw : w = 0 <;> simp [vecTable, hw, mul_sub]
   rw [he, conditionalWalk_smul]
 
+/-- Empty request, or the framed finite operand index followed by the binary digit place. -/
+noncomputable abbrev encVectorClampRequest : Option (Fin 2 × ℕ) ↪ List Bool :=
+  encOption (encPair (encFinite (Fin 2)) encNat)
+
+private theorem vectorClamp_some_space :
+    ComputableInSpace (some : Fin 2 × ℕ → Option (Fin 2 × ℕ))
+      (encPair (encFinite (Fin 2)) encNat) encVectorClampRequest fun q =>
+        (encPair (encFinite (Fin 2)) encNat q).length :=
+  budget_optionSome (budget_id (.refl _))
+
+/-- The native maximum scan for the zero stream and the shifted prefix. -/
+noncomputable def vectorClampProc : Proc encNat encVectorClampRequest encDig encDig :=
+  maxAut.proc encVectorClampRequest encDig toDig zeroDig vectorClamp_some_space
+
+private def vectorClampOperands (input : ℕ → Dig) (shift : ℕ) : Fin 2 → ℕ → Dig :=
+  ![fun _ => zeroDig, shiftClipDigit shift input]
+
+/-- Restore the input scale and clamp the stream to `[0, 1]`. -/
+def vectorClampDigit (input : ℕ → Dig) (shift t : ℕ) : Dig :=
+  toDig (maxAut.digit (vectorClampOperands input shift) t)
+
+/-- The two native scans clamp the scaled stream to the ordinary unit interval. -/
+theorem vectorClampDigit_value (input : ℕ → Dig) (shift : ℕ) :
+    (streamVal fun t => (vectorClampDigit input shift t).val) =
+      max 0 (min 1 ((2 : ℝ) ^ shift * streamVal (fun t => (input t).val))) := by
+  let operands := vectorClampOperands input shift
+  have hzero : (streamVal fun j => (operands 0 j).val) = 0 := by
+    simp [operands, vectorClampOperands, streamVal, zeroDig]
+  have hb : ∀ i, |streamVal (fun t => (operands i t).val)| ≤ 1 := by
+    intro i
+    fin_cases i
+    · change |streamVal (fun j => (operands 0 j).val)| ≤ 1
+      rw [hzero, abs_zero]
+      exact zero_le_one
+    · change |streamVal (fun t => (shiftClipDigit shift input t).val)| ≤ 1
+      rw [shiftClipDigit_value]
+      exact abs_shiftClipVal_le_one _ _
+  obtain ⟨hdigits, hvalue⟩ := maxAut_spec operands hb
+  change (streamVal fun t => (toDig (maxAut.digit operands t)).val) = _
+  simp only [hdigits]
+  rw [hvalue, hzero]
+  change max (0 : ℝ) (streamVal fun t => (shiftClipDigit shift input t).val) = _
+  rw [shiftClipDigit_value, shiftClipVal, zpow_natCast, ← max_assoc,
+    max_eq_left (by norm_num : (-1 : ℝ) ≤ 0)]
+
+/-- The zero operand is local. The other operand is computed by running the signed
+clamp on the prefix oracle, preserving the shared cursor through both scans. -/
+theorem run_vectorClampProc {S : Type} (input : ℕ → Dig) (shift t : ℕ)
+    (oracle : Option ℕ → S → Dig × S) (s : S)
+    (hinput : ∀ j ≤ t + shift + 8, oracle (some j) s = (input j, s))
+    (hnoop : (oracle none s).2 = s) :
+    (vectorClampProc.script t).run (fun q state =>
+      match q with
+      | none => (zeroDig, state)
+      | some (i, j) =>
+        if i = 0 then (zeroDig, state)
+        else (shiftClipProc.script (j, shift)).run oracle state) s =
+      (vectorClampDigit input shift t, s) := by
+  let V := vectorClampOperands input shift
+  let reply (q : Option (Fin 2 × ℕ)) (state : S) :=
+    match q with
+    | none => (zeroDig, state)
+    | some (i, j) =>
+      if i = 0 then (zeroDig, state)
+      else (shiftClipProc.script (j, shift)).run oracle state
+  let ideal (q : Option (Fin 2 × ℕ)) (state : S) :=
+    (q.elim zeroDig (fun (i, j) => V i j), state)
+  have hreply (z : vectorClampProc.Z) (q : Option (Fin 2 × ℕ))
+      (h : vectorClampProc.Saves t z q) : reply q s = ideal q s := by
+    obtain _ | ⟨i, j⟩ := q
+    · rfl
+    have hj := maxAut.place_le_of_saves encVectorClampRequest encDig toDig zeroDig
+      vectorClamp_some_space h
+    fin_cases i
+    · rfl
+    · exact run_shiftClipProc j shift (fun b hb => hinput b (by omega)) hnoop
+  have hagree (p : Script (Option (Fin 2 × ℕ)) Dig Dig)
+      (c : vectorClampProc.Z × Option Dig)
+      (h : Script.Follows (fun a => vectorClampProc.view (t, a))
+        (vectorClampProc.Saves t) p c) : p.run reply s = p.run ideal s := by
+    induction p generalizing c with
+    | pure _ => rfl
+    | liftBind q next ih =>
+      obtain ⟨z, -, hsave, hnext⟩ := h
+      change Script.run reply (next (reply q s).1) (reply q s).2 =
+        Script.run ideal (next (ideal q s).1) (ideal q s).2
+      rw [hreply z q hsave]
+      exact ih (ideal q s).1 _ (hnext _)
+  change (vectorClampProc.script t).run reply s = _
+  rw [hagree _ _ (vectorClampProc.follows t)]
+  exact maxAut.run_proc encVectorClampRequest encDig toDig zeroDig vectorClamp_some_space
+    V (fun _ _ => rfl) rfl t
+
+/-- The maximum scan charges its saved frame to the distance from its last input place. -/
+theorem vectorClampProc_frame :
+    ∃ C : ℕ, ∀ {t j : ℕ} {i : Fin 2} {z : vectorClampProc.Z},
+      vectorClampProc.Saves t z (some (i, j)) →
+      j ≤ t + 4 ∧ (vectorClampProc.enc z).length ≤ 4 * (t + 4 - j) + C := by
+  refine ⟨8 * Nat.card (DigitAutomaton.Store 2 Dig (Cmp × ZMod 256 × ZMod 256)) + 24, ?_⟩
+  intro t j i z h
+  have hj := maxAut.place_le_of_saves encVectorClampRequest encDig toDig zeroDig
+    vectorClamp_some_space h
+  have hlen := maxAut.length_saves_le encVectorClampRequest encDig toDig zeroDig
+    vectorClamp_some_space t z i j h
+  have hsize := length_encNat_le_self (t + 4 - j)
+  exact ⟨hj, hlen.trans (by omega)⟩
+
+/-- On a call through the maximum, signed clamp, and group alignment, the two
+clamp frames are paid by the distance to the group digit and its local slack. -/
+theorem vectorClamp_group_bounds :
+    ∃ C : ℕ, ∀ {lines M i lineScale t j b b' u : ℕ}
+      {z : vectorClampProc.Z} {w : shiftClipProc.Z},
+      let d := dyadicSlack (groups M) i
+      i < groups M →
+      vectorClampProc.Saves t z (some (1, j)) →
+      shiftClipProc.Saves (j, lineScale + vecPrefixScale lines M) w (some b) →
+      b' ≤ b + 5 * (groups M - i) →
+      vecPrefixGroupPlace lines M d b' = some u →
+      u ≤ t + lineScale + vecGroupScale lines d + 8 + 5 * d ∧
+        (vectorClampProc.enc z).length + (shiftClipProc.enc w).length ≤
+          4 * (t + lineScale + vecGroupScale lines d + 8 + 5 * d - u) + C := by
+  obtain ⟨C, hC⟩ := vectorClampProc_frame
+  obtain ⟨D, hD⟩ := vectorPrefix_clamp_group_bounds
+  refine ⟨C + D, ?_⟩
+  intro lines M i lineScale t j b b' u z w d hi hz hw hlook halign
+  obtain ⟨hj, hmax⟩ := hC hz
+  obtain ⟨hu, hshift⟩ := hD hi hw hlook halign
+  dsimp only [d]
+  exact ⟨by omega, by omega⟩
+
 /-- Restore the line and prefix scales and clamp the resulting vector entry to `[0, 1]`. -/
 noncomputable def VecCallData.estimateDigits (a : VecCallData)
     (P m lines walk lineScale x : ℕ) (read : ℕ → VecCallData → ℕ → Dig) (t : ℕ) : Dig :=
-  let inputDigit := shiftClipDigit (lineScale + vecPrefixScale lines a.clock)
-    (a.prefixDigits P m lines walk x read)
-  let expr : NumExpr Unit := .maximum (.const 0 1) (.leaf ())
-  NumCtx.dig (fun _ => inputDigit) ⟨.main expr, t, 0⟩
+  vectorClampDigit (a.prefixDigits P m lines walk x read)
+    (lineScale + vecPrefixScale lines a.clock) t
 
 open Classical in
 /-- The digit stream equals the vector estimate for the original line unit. The reads
@@ -347,20 +475,7 @@ theorem estimateDigits_value {P L : ℕ} [Fact P.Prime]
   have hy : (2 : ℝ) ^ s * streamVal (fun t => (y t).val) = U * V := by
     rw [pow_add, mul_assoc]
     exact congrArg (U * ·) (prefixDigits_spec (HP := HP) v M walk σ x Z read hread hZ).2
-  have hclip := shiftClipDigit_value_mul s (R := 1) (input := y) zero_le_one
-    (by simpa only [one_mul] using hy)
-  rw [one_mul] at hclip
-  let f (_ : Unit) := shiftClipDigit s y
-  let expr : NumExpr Unit := .maximum (.const 0 1) (.leaf ())
-  have hb : |streamVal (fun t => (shiftClipDigit s y t).val)| ≤ 1 := by
-    rw [shiftClipDigit_value]
-    exact abs_shiftClipVal_le_one _ _
-  have hv : expr.Valid (fun i => streamVal fun t => (f i t).val) := ⟨⟨by decide, by decide⟩, hb⟩
-  change (streamVal fun t => (NumCtx.dig f ⟨.main expr, t, 0⟩).val) = _
-  rw [NumExpr.streamVal_dig _ hv, vecEstimate, slackPrefix_vecTable_mul]
-  simp only [expr, NumExpr.eval, Nat.cast_zero, Nat.cast_one, zero_div]
-  change max (0 : ℝ) (streamVal fun t => (shiftClipDigit s y t).val) =
-    max 0 (min 1 (U * V))
-  rw [hclip, ← max_assoc, max_eq_left (by norm_num : (-1 : ℝ) ≤ 0)]
+  change (streamVal fun t => (vectorClampDigit y s t).val) = _
+  rw [vectorClampDigit_value, hy, vecEstimate, slackPrefix_vecTable_mul]
 
 end Matrix.HierarchyParams.H4RankEnvironment

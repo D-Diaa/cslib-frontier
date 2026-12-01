@@ -424,3 +424,10 @@ example :
     vecPrefixGroupPlace 1 2 1 1 = none ∧
     vecPrefixGroupPlace 1 2 1 2 = some 0 := by
   decide
+
+open Cslib.SignedDigitStream Cslib.StreamArithmetic in
+-- Both saturated branches are visible at the leading digit.
+example :
+    (vectorClampDigit (fun t => if t = 0 then toDig (-1) else zeroDig) 2 0).val = 0 ∧
+    (vectorClampDigit (fun t => if t = 0 then toDig 1 else zeroDig) 2 0).val = 1 := by
+  decide
