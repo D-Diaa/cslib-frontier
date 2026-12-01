@@ -51,8 +51,8 @@ open Classical in
 
 open Classical in
 theorem dens_mask (F : RowFrame P J) (D : ZMod P) (k : ℕ) (y : ZMod P) :
-    (dens ({A | F.mask D k A y} : Finset (FrameChannel P 4 1)) : ℝ) = maskDensity P k := by
-  unfold maskDensity
+    (dens ({A | F.mask D k A y} : Finset (FrameChannel P 4 1)) : ℝ) = gridMass P k := by
+  unfold gridMass
   rw [← dens_frame (side_le P k) (CopyPadding.identifier D F.st y)]
   congr 2
   ext A
@@ -119,14 +119,14 @@ theorem rootDistPow_tailLine_le (F : RowFrame P J) (D : ZMod P) {Hz : Horizon P}
     simpa using this
   have hdens (x y : ZMod P) :
       (dens ({σ | F.X D σ x ∧ F.Y D n σ y} : Finset (Environment P J)) : ℝ) =
-        maskDensity P F.u * maskDensity P n := by
+        gridMass P F.u * gridMass P n := by
     have h := independent (P := P) F.source F.terminal F.ne.symm (side P F.u) (side P n)
       (CopyPadding.identifier D F.ss x) (CopyPadding.identifier D F.st y)
     have h₁ := dens_frame (side_le P F.u) (CopyPadding.identifier D F.ss x)
     have h₂ := dens_frame (side_le P n) (CopyPadding.identifier D F.st y)
     have h' := congrArg (NNRat.cast : ℚ≥0 → ℝ) h
     rw [NNRat.cast_mul] at h'
-    unfold maskDensity
+    unfold gridMass
     rw [← h₁, ← h₂]
     convert h' using 2
     congr 1
@@ -141,7 +141,7 @@ theorem rootDistPow_tailLine_le (F : RowFrame P J) (D : ZMod P) {Hz : Horizon P}
         congr 1
         refine expect_congr rfl fun σ _ => sum_congr rfl fun x _ => sum_congr rfl fun y hy => ?_
         exact hpoint σ x y (mem_filter.1 hy).2
-    _ = (P * rate F.u)⁻¹ * ∑ x, ∑ y, maskDensity P F.u * maskDensity P n * (T x y / rate n) := by
+    _ = (P * rate F.u)⁻¹ * ∑ x, ∑ y, gridMass P F.u * gridMass P n * (T x y / rate n) := by
         rw [expect_filtered_sum_eq (X := F.X D) (Y := F.Y D n) fun _ x y => T x y / rate n]
         congr 1
         refine sum_congr rfl fun x _ => sum_congr rfl fun y _ => ?_
@@ -150,10 +150,10 @@ theorem rootDistPow_tailLine_le (F : RowFrame P J) (D : ZMod P) {Hz : Horizon P}
     _ ≤ (P * rate F.u)⁻¹ * ∑ _x : ZMod P, 256 * rate F.u * Mass := by
         refine mul_le_mul_of_nonneg_left (sum_le_sum fun x _ => ?_) (by positivity)
         rw [← mul_sum, ← sum_div]
-        have h₁ := maskDensity_le Hz hu
-        have h₂ := maskDensity_le Hz hn
-        have h₃ := (maskDensity_pos (P := P) n).le
-        have h₄ := (maskDensity_pos (P := P) F.u).le
+        have h₁ := gridMass_le Hz hu
+        have h₂ := gridMass_le Hz hn
+        have h₃ := (gridMass_pos (P := P) n).le
+        have h₄ := (gridMass_pos (P := P) F.u).le
         have h₅ : 0 ≤ ∑ y, T x y := sum_nonneg fun y _ => hT x y
         calc _ ≤ 16 * rate F.u * (16 * rate n) * (Mass / rate n) := by
               gcongr

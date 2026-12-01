@@ -55,7 +55,7 @@ open Classical in
 theorem frame_nonempty (k : ℕ) (a : ZMod P) :
     ({A : FrameChannel P 4 1 | frameRetains P 4 (side P k) A a} : Finset _).Nonempty := by
   have h := dens_frame (side_le P k) a
-  have hpos : (0 : ℝ) < ((side P k : ℕ) / P : ℝ) ^ 4 := maskDensity_pos k
+  have hpos : (0 : ℝ) < ((side P k : ℕ) / P : ℝ) ^ 4 := gridMass_pos k
   rw [← h] at hpos
   exact dens_pos.1 (by exact_mod_cast hpos)
 
@@ -215,8 +215,8 @@ theorem lineScale_mul_mean_mainTruth (F : RowFrame P J) {D : ZMod P} (hD : D ≠
     rw [← expect_terminal F D a]
     exact expect_congr rfl fun σ _ => mainTruth_eq_denseAtom F D K φ h ρ G σ x y
   have hdens (k : ℕ) : (dens ({A | F.mask D k A y} : Finset (FrameChannel P 4 1)) : ℝ) =
-      maskDensity P k := by
-    unfold maskDensity
+      gridMass P k := by
+    unfold gridMass
     rw [← dens_frame (side_le P k) (CopyPadding.identifier D F.st y)]
     congr 2
     ext A
@@ -230,7 +230,7 @@ theorem lineScale_mul_mean_mainTruth (F : RowFrame P J) {D : ZMod P} (hD : D ≠
   rw [hmean, lineScale, ← hat]
   rw [hdens, hdens, ← mul_expect] at hatom
   have ha := (rate_pos a).ne'
-  calc _ = (rate a)⁻¹ * (rate F.a * (maskDensity P a / maskDensity P F.t) *
+  calc _ = (rate a)⁻¹ * (rate F.a * (gridMass P a / gridMass P F.t) *
         𝔼 A ∈ ({A | F.mask D a A y} : Finset (FrameChannel P 4 1)),
           denseAtom (F.mask D F.a) (F.mask D F.t) φ h ρ K (rate F.a) G A x y) := by
         rw [div_eq_mul_inv]; ring

@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.HierarchyCorre
 public import CslibFrontier.Computability.LogSpaceDerandomization.RootMetric.RelativeMean
 public import CslibFrontier.Computability.LogSpaceDerandomization.NormalizedAtomRows.MeanTail
 import CslibFrontier.Computability.LogSpaceDerandomization.RootMetric.AbsoluteError
+import CslibFrontier.Computability.LogSpaceDerandomization.RootMetric.Minkowski
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -43,64 +44,19 @@ namespace Matrix.HierarchyParams.H4RankEnvironment
 open Finset Cslib Cslib.Probability Cslib.LogSpaceEstimation NormalizedMoments
 open scoped BigOperators
 
-/-! ### Change of the sample space -/
-
-section Reindex
-
-variable {Ω Ω' V : Type*} [Fintype Ω] [Fintype Ω'] [Fintype V] {s : ℕ} {N u : ℝ}
-  {X Y : Ω → V → Prop} [∀ σ x, Decidable (X σ x)] [∀ σ y, Decidable (Y σ y)]
-
-theorem rowNormPow_comp_equiv (e : Ω' ≃ Ω) (Z : Ω → V → V → ℝ) :
-    rowNormPow s N u (fun σ => X (e σ)) (fun σ => Y (e σ)) (fun σ => Z (e σ)) =
-      rowNormPow s N u X Y Z := by
-  unfold rowNormPow
-  congr 1
-  exact Fintype.expect_equiv e _ _ fun _ => rfl
-
-omit [Fintype V] in
-theorem conditionalTableMean_comp_equiv (e : Ω' ≃ Ω) (H : Ω → V → V → ℝ) (x y : V) :
-    conditionalTableMean (fun σ => X (e σ)) (fun σ => Y (e σ)) (fun σ => H (e σ)) x y =
-      conditionalTableMean X Y H x y := by
-  unfold conditionalTableMean
-  refine expect_nbij' e e.symm ?_ ?_ ?_ ?_ ?_ <;> simp
-
-end Reindex
-
 variable {P J : ℕ} [Fact P.Prime]
-
-/-- The density of the mask of exponent `k`. -/
-@[expose] noncomputable def maskDensity (P k : ℕ) : ℝ := ((side P k : ℝ) / P) ^ 4
-
-omit [Fact P.Prime] in
-/-- The sides are antitone in the exponent. -/
-theorem side_anti {a b : ℕ} (h : a ≤ b) : side P b ≤ side P a := by
-  rw [side_eq_ceil, side_eq_ceil]
-  exact Nat.ceil_mono (mul_le_mul_of_nonneg_left
-    (inv_anti₀ (by positivity) (pow_le_pow_right₀ (by norm_num) h)) (Nat.cast_nonneg P))
-
-/-- A mask of a larger exponent is narrower. -/
-theorem retainedMask_mono {t : Fin J} {a b : ℕ} (h : a ≤ b) {D : ZMod P} {st : List (ZMod P)}
-    {σ : Environment P J} {y : ZMod P} (hy : retainedMask t (side P b) D st σ y) :
-    retainedMask t (side P a) D st σ y :=
-  mem_retentionBox.2 fun i => (mem_retentionBox.1 hy i).trans_le (side_anti h)
-
-open Classical in
-theorem dens_frame {L : ℕ} (hL : L ≤ P) (a : ZMod P) :
-    (dens {A : FrameChannel P 4 1 | frameRetains P 4 L A a} : ℝ) = ((L : ℝ) / P) ^ 4 := by
-  rw [dens_eval_mem_retentionBox (P := P) (H := 4) (r := 1) (by decide) hL a]
-  push_cast; rfl
 
 /-- The factor of a line of exponent `k` in a row of exponent `a`. -/
 @[expose] noncomputable def lineScale (P a k : ℕ) : ℝ :=
-  rate k / rate a * (maskDensity P a / maskDensity P (max a k))
+  rate k / rate a * (gridMass P a / gridMass P (max a k))
 
 /-- The logarithm of the ratio of the rates. -/
 @[expose] def lineOffset (a k : ℕ) : ℤ := 4 * ((a : ℤ) - k)
 
-theorem maskDensity_pos (k : ℕ) : 0 < maskDensity P k := by
+theorem gridMass_pos (k : ℕ) : 0 < gridMass P k := by
   have hP : 0 < P := (Fact.out : P.Prime).pos
   have := side_pos P k hP
-  unfold maskDensity
+  unfold gridMass
   positivity
 
 theorem rate_div_eq (a k : ℕ) : rate k / rate a = (2 : ℝ) ^ ((lineOffset a k : ℤ) : ℝ) := by
@@ -118,19 +74,19 @@ theorem rate_div_eq (a k : ℕ) : rate k / rate a = (2 : ℝ) ^ ((lineOffset a k
   ring
 
 theorem lineScale_nonneg (a k : ℕ) : 0 ≤ lineScale P a k := by
-  have := maskDensity_pos (P := P) a
-  have := maskDensity_pos (P := P) (max a k)
+  have := gridMass_pos (P := P) a
+  have := gridMass_pos (P := P) (max a k)
   have := rate_pos a
   have := rate_pos k
   unfold lineScale
   positivity
 
-theorem maskDensity_le (H : Horizon P) {k : ℕ} (hk : k ≤ H.maxExponent) :
-    maskDensity P k ≤ 16 * rate k := side_div_pow_four_le H hk
+theorem gridMass_le (H : Horizon P) {k : ℕ} (hk : k ≤ H.maxExponent) :
+    gridMass P k ≤ 16 * rate k := side_div_pow_four_le H hk
 
-theorem rate_le_maskDensity (k : ℕ) : rate k ≤ maskDensity P k := by
+theorem rate_le_gridMass (k : ℕ) : rate k ≤ gridMass P k := by
   have hP : (0 : ℝ) < P := by exact_mod_cast (Fact.out : P.Prime).pos
-  unfold rate maskDensity
+  unfold rate gridMass
   refine pow_le_pow_left₀ (by positivity) ?_ 4
   rw [le_div_iff₀ hP, side_eq_ceil, mul_comm]
   exact Nat.le_ceil _
@@ -139,7 +95,7 @@ theorem rate_le_maskDensity (k : ℕ) : rate k ≤ maskDensity P k := by
 theorem lineScale_le (H : Horizon P) {a k : ℕ} (ha : a ≤ H.maxExponent) :
     lineScale P a k ≤ 16 * (2 : ℝ) ^ (max ((lineOffset a k : ℤ) : ℝ) 0) := by
   rcases le_total k a with h | h
-  · have hd := (maskDensity_pos (P := P) a).ne'
+  · have hd := (gridMass_pos (P := P) a).ne'
     rw [lineScale, max_eq_left h, div_self hd, mul_one, rate_div_eq, max_eq_left (by
       simp only [lineOffset]; push_cast; have : (k : ℝ) ≤ a := by exact_mod_cast h
       linarith)]
@@ -148,14 +104,14 @@ theorem lineScale_le (H : Horizon P) {a k : ℕ} (ha : a ≤ H.maxExponent) :
   · rw [lineScale, max_eq_right h, max_eq_right (by
       simp only [lineOffset]; push_cast; have : (a : ℝ) ≤ k := by exact_mod_cast h
       linarith), Real.rpow_zero, mul_one]
-    have h₁ := maskDensity_le H ha
-    have h₂ := rate_le_maskDensity (P := P) k
+    have h₁ := gridMass_le H ha
+    have h₂ := rate_le_gridMass (P := P) k
     have ha0 := rate_pos a
     have hk0 := rate_pos k
-    have hm := maskDensity_pos (P := P) k
-    have hm' := (maskDensity_pos (P := P) a).le
+    have hm := gridMass_pos (P := P) k
+    have hm' := (gridMass_pos (P := P) a).le
     rw [div_mul_div_comm, div_le_iff₀ (by positivity)]
-    calc rate k * maskDensity P a ≤ maskDensity P k * (16 * rate a) := by gcongr
+    calc rate k * gridMass P a ≤ gridMass P k * (16 * rate a) := by gcongr
       _ = _ := by ring
 
 open Classical in
@@ -203,7 +159,7 @@ theorem rowNormPow_line_mean_le (Hz : Horizon P) {s t : Fin J} (hst : s ≠ t) {
     rw [ite_eq_left hoff]
     rw [max_eq_left h] at hD0 hH0 hH0' ⊢
     have hscale : lineScale P a k = rate k / rate a := by
-      rw [lineScale, max_eq_left h, div_self (maskDensity_pos (P := P) a).ne', mul_one]
+      rw [lineScale, max_eq_left h, div_self (gridMass_pos (P := P) a).ne', mul_one]
     rw [hscale] at hdom ⊢
     have hc : 0 ≤ rate k / rate a := div_nonneg (rate_pos k).le (rate_pos a).le
     refine (rowNormPow_relative_coarse_le (s := 4) (by decide) hN hu hc hK₀ hG
@@ -230,10 +186,10 @@ theorem rowNormPow_line_mean_le (Hz : Horizon P) {s t : Fin J} (hst : s ≠ t) {
         frameRetains P 4 (side P a) A (CopyPadding.identifier D st y))
       (fun (A : FrameChannel P 4 1) y =>
         frameRetains P 4 (side P k) A (CopyPadding.identifier D st y))
-      (by decide) hNu (a := rate a) (b := rate k) (πa := maskDensity P a)
-      (πb := maskDensity P k) (Ca := 16) (cb := 1) (C := C) (rate_pos a) (rate_pos k)
-      (maskDensity_pos a) (maskDensity_pos k) (by norm_num) one_pos (maskDensity_le Hz ha)
-      (by rw [one_mul]; exact rate_le_maskDensity k) ?_ ?_ ?_ hG
+      (by decide) hNu (a := rate a) (b := rate k) (πa := gridMass P a)
+      (πb := gridMass P k) (Ca := 16) (cb := 1) (C := C) (rate_pos a) (rate_pos k)
+      (gridMass_pos a) (gridMass_pos k) (by norm_num) one_pos (gridMass_le Hz ha)
+      (by rw [one_mul]; exact rate_le_gridMass k) ?_ ?_ ?_ hG
       (H := fun σ => H (e σ)) (H' := fun σ => H' (e σ)) (fun σ => hH (e σ)) (fun σ => hH' (e σ))
       ?_ ?_
     · have h₁ := rowNormPow_comp_equiv (s := 4) (N := N) (u := u) (X := retainedMask s Ls D ss)
@@ -263,8 +219,8 @@ theorem rowNormPow_line_mean_le (Hz : Horizon P) {s t : Fin J} (hst : s ≠ t) {
         positivity
       · have := rate_pos k; have := rate_pos a; positivity
       · exact rowNormPow_nonneg hNu _
-    · exact fun y => by unfold maskDensity; convert dens_frame (side_le P a) _
-    · exact fun y => by unfold maskDensity; convert dens_frame (side_le P k) _
+    · exact fun y => by unfold gridMass; convert dens_frame (side_le P a) _
+    · exact fun y => by unfold gridMass; convert dens_frame (side_le P k) _
     · intro A y hy
       refine mem_retentionBox.2 fun i => (mem_retentionBox.1 hy i).trans_le
         (side_anti h.le)
@@ -292,16 +248,8 @@ theorem rowNormPow_sub_le_of_rootDistPow {Ω V : Type*} [Fintype Ω] [Fintype V]
     rw [hc4] at h
     rw [mul_pow]
     exact h.trans (mul_le_mul_of_nonneg_left hd (by positivity))
-  have hsum := rowNormPow_sum_le_pow_sum (s := 4) (N := N) (u := u) (X := X) (Y := Y) (by decide)
-    hNu (univ : Finset Bool)
-    (fun b σ x y => if b then H σ x y - H' σ x y else -(H σ x y - H'' σ x y)) (fun _ => 1)
-    (fun b => 4 * C ^ ((3 : ℝ) / 4) * (if b then E else E')) (fun _ _ => zero_le_one)
-    (fun b _ => mul_nonneg (by positivity) (by split_ifs <;> assumption)) (fun b _ => by
-      cases b
-      · refine (le_of_eq ?_).trans (hstep hH'' hd'')
-        simp [rowNormPow, abs_sub_comm]
-      · exact hstep hH' hd')
-  simp only [Fintype.sum_bool, ↓reduceIte, Bool.false_eq_true, one_mul] at hsum
+  have hsum := rowNormPow_sub_le_pow_add (X := X) (Y := Y) (by decide) hNu _ _ (by positivity)
+    (by positivity) (hstep hH' hd') (hstep hH'' hd'')
   refine (le_of_eq ?_).trans (hsum.trans_eq (by ring))
   congr 1
   funext σ x y
