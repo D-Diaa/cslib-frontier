@@ -12,6 +12,8 @@ public import CslibFrontier.Computability.StreamArithmetic.SumProc
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatPow
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
 import CslibFrontier.Foundations.Data.Fin.Prod
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
+import CslibFrontier.Computability.StreamArithmetic.FrameBounds
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
@@ -94,16 +96,85 @@ end VecPrefixSlot
 def vecGroupWordCount (walk d : ℕ) : ℕ :=
   letterCount 3 ^ (4 * walk * d)
 
+private theorem budget_vecGroupWordCount {α : Type} {enc : α ↪ List Bool} {S d : α → ℕ}
+    (walk : ℕ) (hd : ComputableInSpace d enc encNat S) (hslack : d ≼ S) :
+    ComputableInSpace (fun x => vecGroupWordCount walk (d x)) enc encNat S :=
+  budget_natPow_constBase (letterCount 3) (budget_natMul (budget_const (4 * walk)) hd)
+    (.const_mul (4 * walk) hslack)
+
 /-- The number of operands read by the group sum. -/
 def vecGroupCount (lines walk d : ℕ) : ℕ :=
   lines * (d * (vecGroupWordCount walk d * 2))
+
+/-- The selected line, sign and earlier entry of a group operand. -/
+structure VecGroupDigitCall where
+  /-- Index of the line in the scan. -/
+  line : ℕ
+  /-- Whether the sign of the walk term is positive. -/
+  positive : Bool
+  /-- Earlier vector context and digit place. -/
+  request : VecLineDigitCall
+
+noncomputable section
+
+/-- Frame the line number and sign before the earlier vector digit request. -/
+enc_structure encVecGroupDigitCall : VecGroupDigitCall where
+  line : encNat, positive : encBool, request : encVecLineDigitCall
+
+end
+
+/-- Translate a flat operand into its earlier line digit call, or reject it. -/
+noncomputable def VecCallData.groupDigitRequest (a : VecCallData)
+    (P m walk d x i t : ℕ) : Option VecGroupDigitCall :=
+  let slot := VecPrefixSlot.decode d (vecGroupWordCount walk d) i
+  (slot.term.digitRequest a P m walk d x t).map fun req => ⟨slot.line, slot.term.positive, req⟩
+
+/-- Decode and translate the flat operand using the shared registers and the slack of its group. -/
+theorem VecCallData.budget_groupDigitRequest {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
+    {a : α → VecCallData} {π d x i t : α → ℕ} (m walk : ℕ)
+    (ha : ComputableInSpace a enc encVecCallData S) (hP : ComputableInSpace π enc encNat S)
+    (hd : ComputableInSpace d enc encNat S) (hx : ComputableInSpace x enc encNat S)
+    (hi : ComputableInSpace i enc encNat S) (ht : ComputableInSpace t enc encNat S)
+    (hslack : d ≼ S) :
+    ComputableInSpace (fun y => (a y).groupDigitRequest (π y) m walk (d y) (x y) (i y) (t y))
+      enc (encOption encVecGroupDigitCall) S := by
+  let hslot := VecPrefixSlot.budget_decode hd (budget_vecGroupWordCount walk hd hslack) hi
+  let hterm := encVecPrefixSlot_term_budget hslot
+  let hreq := VecWalkTerm.budget_digitRequest m walk hterm ha hP hd hx ht hslack
+  let fallback : VecLineDigitCall := ⟨⟨⟨0, 0, [], 0, .reward⟩, 0, default⟩, 0⟩
+  refine (budget_ite (budget_optionIsSome hreq)
+    (budget_optionSome (encVecGroupDigitCall_mk_budget (encVecPrefixSlot_line_budget hslot)
+      (encVecWalkTerm_positive_budget hterm) (budget_optionGetD fallback hreq)))
+    (budget_const none)).of_enc_eq ?_
+  intro y
+  let slot := VecPrefixSlot.decode (d y) (vecGroupWordCount walk (d y)) (i y)
+  cases h : slot.term.digitRequest (a y) (π y) m walk (d y) (x y) (t y) <;>
+    dsimp only [slot] at h <;> simp [groupDigitRequest, h]
+
+/-- Every saved group operand descends to an earlier budget by at least the group's slack. -/
+theorem VecCallData.groupDigitRequest_clock_add_slack_le (a : VecCallData)
+    (P m walk d x i t : ℕ) {b : VecGroupDigitCall}
+    (h : a.groupDigitRequest P m walk d x i t = some b) :
+    b.request.context.clock + d ≤ a.clock := by
+  obtain ⟨req, hreq, rfl⟩ := Option.map_eq_some_iff.mp h
+  exact VecWalkTerm.digitRequest_clock_add_slack_le _ _ _ _ _ _ _ _ hreq
 
 /-- The operand stream at a flat scan index. The line number is kept separate
 from the earlier vector context, which only changes the budget and environment. -/
 noncomputable def VecCallData.groupOperand (a : VecCallData) (P m walk d x i : ℕ)
     (read : ℕ → VecCallData → ℕ → Dig) (t : ℕ) : Dig :=
-  let slot := VecPrefixSlot.decode d (vecGroupWordCount walk d) i
-  slot.term.digit a P m walk d x (read slot.line) t
+  (a.groupDigitRequest P m walk d x i t).elim zeroDig fun b =>
+    let digit := read b.line b.request.context b.request.place
+    if b.positive then digit else negDig digit
+
+private theorem VecCallData.groupOperand_eq (a : VecCallData) (P m walk d x i : ℕ)
+    (read : ℕ → VecCallData → ℕ → Dig) (t : ℕ) :
+    let slot := VecPrefixSlot.decode d (vecGroupWordCount walk d) i
+    a.groupOperand P m walk d x i read t =
+      slot.term.digit a P m walk d x (read slot.line) t := by
+  intro slot
+  cases h : slot.term.digitRequest a P m walk d x t <;>
+    dsimp only [slot] at h <;> simp [groupOperand, groupDigitRequest, VecWalkTerm.digit, slot, h]
 
 open Classical in
 /-- The values of the flat operands sum to the group increment in the supplied line unit.
@@ -125,6 +196,7 @@ theorem sum_groupOperand_value {P L : ℕ} [Fact P.Prime]
   let f (slot : VecPrefixSlot) :=
     streamVal fun t => (slot.term.digit a P HP.m walk d x.val (read slot.line) t).val
   let W := letterCount 3 ^ (4 * walk * d)
+  simp only [VecCallData.groupOperand_eq]
   change (∑ i ∈ range (L * (d * (W * 2))), f (VecPrefixSlot.decode d W i)) = _
   rw [VecPrefixSlot.sum_decode L d W f]
   simp only [f, VecWalkTerm.digit_value]
@@ -201,8 +273,7 @@ theorem budget_vecGroupPar {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
     (lines walk : ℕ) (hd : ComputableInSpace d enc encNat S) (ht : ComputableInSpace t enc encNat S)
     (hslack : d ≼ S) :
     ComputableInSpace (fun x => vecGroupPar lines walk (d x) (t x)) enc encSumDigPar S := by
-  let hsteps := budget_natMul (budget_const (4 * walk)) hd
-  let hword := budget_natPow_constBase (letterCount 3) hsteps (.const_mul (4 * walk) hslack)
+  let hword := budget_vecGroupWordCount walk hd hslack
   let hcount := budget_natMul (budget_const lines)
     (budget_natMul hd (budget_natMul hword (budget_const 2)))
   let hwidth := budget_comp_linear natSize hcount
@@ -215,6 +286,51 @@ noncomputable def VecCallData.groupDigits (a : VecCallData) (P m lines walk d x 
     (read : ℕ → VecCallData → ℕ → Dig) (t : ℕ) : Dig :=
   let c := vecGroupPar lines walk d t
   sumDigits (a.groupOperand P m walk d x · read) c.count c.shift c.width t
+
+private theorem vecGroupCount_size_le (lines walk d : ℕ) :
+    (vecGroupCount lines walk d).size ≤ (80 * walk + lines + 2) * (d + 1) + 1 := by
+  let c := 80 * walk + lines + 2
+  suffices h : vecGroupCount lines walk d ≤ 2 ^ (c * (d + 1)) by
+    exact (Nat.size_le_size h).trans_eq Nat.size_pow
+  calc
+    vecGroupCount lines walk d ≤ 2 ^ lines * (2 ^ d * ((2 ^ 20) ^ (4 * walk * d) * 2 ^ 1)) := by
+      unfold vecGroupCount vecGroupWordCount
+      gcongr
+      · exact (Nat.lt_two_pow_self).le
+      · exact (Nat.lt_two_pow_self).le
+      · decide
+      · decide
+    _ = 2 ^ (80 * walk * d + (lines + d + 1)) := by
+      rw [← pow_mul, ← pow_add, ← pow_add, ← pow_add]
+      congr 1
+      ring
+    _ ≤ 2 ^ (c * (d + 1)) := by
+      apply Nat.pow_le_pow_right (by decide)
+      have hd : d ≤ (lines + 2) * d := by
+        simpa only [one_mul] using Nat.mul_le_mul_right d (show 1 ≤ lines + 2 by omega)
+      have hc : c * (d + 1) = 80 * walk * d + (lines + 2) * d + c := by dsimp [c]; ring
+      rw [hc]
+      dsimp [c]
+      omega
+
+/-- The residue scan saves a frame linear in the slack, independently of the
+absolute digit place. -/
+theorem vecGroupSum_frame_le {encQ : Option (ℕ × ℕ) ↪ List Bool}
+    (hQ : ComputableInSpace (fun q : ℕ × ℕ => some q)
+      (encPair encNat encNat) encQ fun q => (encPair encNat encNat q).length)
+    {lines walk d t : ℕ} {z : (sumProc encDig hQ).Z} {req : Option (ℕ × ℕ)}
+    (h : (sumProc encDig hQ).Saves (vecGroupPar lines walk d t) z req) :
+    ((sumProc encDig hQ).enc z).length ≤ (12 * (80 * walk + lines + 2) + 132) * (d + 1) := by
+  let N := vecGroupCount lines walk d
+  let r := N.size
+  have h' : (sumProc encDig hQ).Saves (t, r - vecGroupScale lines d, r, N) z req := h
+  have hframe := length_sumProc_le_width encDig hQ h'
+  rw [length_encNat_eq_size] at hframe
+  have hw : r ≤ (80 * walk + lines + 2) * (d + 1) + 1 := vecGroupCount_size_le lines walk d
+  have hc : 132 ≤ 132 * (d + 1) := by
+    simpa only [mul_one] using Nat.mul_le_mul_left 132 (Nat.succ_pos d)
+  rw [Nat.add_mul, Nat.mul_assoc]
+  omega
 
 private theorem vecGroupPar_sum_bound {lines walk d t : ℕ} {operand : ℕ → ℕ → Dig}
     (h : |∑ i ∈ range (vecGroupCount lines walk d), streamVal fun j => (operand i j).val| ≤

@@ -86,7 +86,7 @@ theorem VecWalkTerm.digitRequest_clock_add_slack_le (q : VecWalkTerm) (a : VecCa
     exact q.visit_clock_add_slack_le a c P m walk d x hc
 
 /-- The vector walk digit is the earlier digit with its walk sign, or zero without a request. -/
-noncomputable def VecWalkTerm.digit (q : VecWalkTerm) (a : VecCallData) (P m walk d x : ℕ)
+@[expose] noncomputable def VecWalkTerm.digit (q : VecWalkTerm) (a : VecCallData) (P m walk d x : ℕ)
     (read : VecCallData → ℕ → Dig) (t : ℕ) : Dig :=
   (q.digitRequest a P m walk d x t).elim zeroDig fun b =>
     if q.positive then read b.context b.place else negDig (read b.context b.place)
