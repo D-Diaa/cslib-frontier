@@ -7,12 +7,12 @@ Authors: Karn Seth
 module
 -- upstream: candidate
 
-public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.CoreStep
 -- Reads private `corePartyStep`, `coreProtocolStep`, `coreHybridOracle`, `length_encCorePKEState`,
 -- `length_snd_le_encPKETable`, and unexposed `encPKEPending0`/`encPKEReady0` bodies from `Replay`.
 import all CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.Replay
 -- Reads private `pkeAckWord`, `pkeEmptyPartyWord`, `pkeEmptyNetPartyWord`, `isDeliverReq`,
--- `corePartyWordStep`, `coreDeliver0`, `coreDeliver1`, `pkeChan_eq`, and `coreExecStep` body.
+-- `coreInject`, `corePartyWordStep`, `coreDeliver0`, `coreDeliver1`, `coreExecStep`, and
+-- `pkeChan_eq` from `CoreStep`.
 import all CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.CoreStep
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Length
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
@@ -25,14 +25,11 @@ import CslibFrontier.Tactic.EncLen
 /-!
 # UC Public-Key Encryption: Core State-Growth Bounds and Semantic Agreement
 
-This module proves the reachable field-length invariant (`CoreBound`), internal additive
+Internal proof plumbing proving the reachable field-length invariant (`CoreBound`), additive
 encoded-length state growth bounds for `coreExecStep`, and exact semantic evaluation agreement
 between `coreExecStep` (defined in
 `CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.CoreStep`) and the core hybrid oracle.
-
-## Main definitions
-
-* `Cslib.Crypto.Protocols.UC.CoreBound`: field-length invariant on `CorePKEState`.
+Every declaration here is private and read via `import all` by `Adversary` and `Reduction`.
 
 ## References
 
@@ -41,7 +38,8 @@ between `coreExecStep` (defined in
   Version 0.6][BonehShoup2023], Section 12.1 (Attack Game 12.1 and Definition 12.2, pp. 467–468).
 -/
 
-public section
+-- This proof-only stage is intentionally private; later stages import all.
+set_option linter.privateModule false
 
 namespace Cslib.Crypto.Protocols.UC
 
@@ -49,19 +47,19 @@ open Cslib.Probability Turing.MultiTapeTM
 
 /-! ### Reachable field invariant and additive state growth -/
 
-/-- Length invariant on `CorePKEState` bounding pending requests and table values by `inCap` and
-delivered output slots by `outCap`. -/
-structure CoreBound (inCap outCap : ℕ) (s : CorePKEState) : Prop where
-  /-- Pending decryption ciphertexts have length `≤ inCap`. -/
+private structure CoreBound (inCap outCap : ℕ) (s : CorePKEState) : Prop where
   p0_dec : ∀ c, s.pending0 = some (.decrypt c) → c.length ≤ inCap
-  /-- Pending encryption public keys and messages have length `≤ inCap`. -/
   p1_len : ∀ pk' m, s.pending1 = some (pk', m) → pk'.length ≤ inCap ∧ m.length ≤ inCap
-  /-- Stored plaintext entries in `table` have length `≤ inCap`. -/
   tbl_val : ∀ entry ∈ s.table, entry.2.length ≤ inCap
-  /-- Encoded `ready0` has length `≤ outCap`. -/
   r0_len : (encOption encPKEReady0 s.ready0).length ≤ outCap
-  /-- Encoded `ready1` has length `≤ outCap`. -/
   r1_len : (encOption pkeInputPort.reply s.ready1).length ≤ outCap
+
+private theorem CoreBound.mono {in₁ out₁ in₂ out₂ : ℕ} {s : CorePKEState}
+    (h : CoreBound in₁ out₁ s) (hi : in₁ ≤ in₂) (ho : out₁ ≤ out₂) :
+    CoreBound in₂ out₂ s :=
+  ⟨fun c hc => (h.p0_dec c hc).trans hi,
+   fun pk m hp => ⟨(h.p1_len pk m hp).1.trans hi, (h.p1_len pk m hp).2.trans hi⟩,
+   fun e he => (h.tbl_val e he).trans hi, h.r0_len.trans ho, h.r1_len.trans ho⟩
 
 private theorem coreBound_of_encCore (s : CorePKEState) :
     CoreBound (encCorePKEState s).length (encCorePKEState s).length s := by
@@ -236,6 +234,28 @@ private theorem coreDeliver0_bound {decBound : ℕ → List Bool → ℕ} {κ in
       exact coreBound_setReady0 hs (.plaintext none) s.keyInstalled
         (by rw [length_encOption_ready0_pl]; change ([] : List Bool).length + 3 ≤ _; simp; omega)
 
+private theorem coreBound_coreInject {inC outC : ℕ} {s : CorePKEState} (hs : CoreBound inC outC s)
+    {m c : List Bool} (hm : m.length ≤ inC) (hcl : c.length + 3 ≤ outC)
+    (req : pkeExecWire.Channel × List Bool) :
+    let s' := (coreInject req s m c).2
+    CoreBound inC outC s' ∧
+      (encCorePKEState s').length ≤ (encCorePKEState s).length + (10 * inC + 8 * outC + 40) := by
+  let s' := (coreInject req s m c).2
+  have hs' : CoreBound inC outC s' :=
+    { hs with p1_len := fun _ _ h => by cases h
+              tbl_val := fun e he => by
+                dsimp only [s', coreInject] at he; unfold insertTableIfAbsent at he
+                split_ifs at he
+                · exact hs.tbl_val e he
+                · rcases List.mem_cons.mp he with rfl | ht
+                  · exact hm
+                  · exact hs.tbl_val e ht
+              r1_len := by dsimp only [s', coreInject]; rw [length_encOption_reply_ct]; exact hcl }
+  have htblLen : (encPKETable s'.table).length ≤
+      (encPKETable s.table).length + (4 * outC + 2 * inC + 5) :=
+    (length_encPKETable_insert s.table c m).trans (by omega)
+  exact ⟨hs', (length_encCore_growth hs' le_rfl htblLen).trans (by omega)⟩
+
 private theorem coreDeliver1_bound {E : WordPKEScheme} {κ inC outC : ℕ} {pk : List Bool}
     {useDummy : Bool} {s : CorePKEState} (hs : CoreBound inC outC s)
     (henc : ∀ pk' m msg c, pk'.length ≤ inC → m.length ≤ inC →
@@ -255,22 +275,8 @@ private theorem coreDeliver1_bound {E : WordPKEScheme} {κ inC outC : ℕ} {pk :
       rw [OracleComp.mem_supportWith_map_iff] at hres; rcases hres with ⟨c, hc, rfl⟩
       rw [← OracleComp.support, ProbOracleComp.support_sample] at hc
       have hcl := henc pk' m _ c hpk' hm (by cases useDummy <;> simp) hc
-      let s' : CorePKEState := { s with
-        pending1 := none, ready1 := some (.ciphertext c)
-        table := insertTableIfAbsent s.table c m, encCount := s.encCount + 1 }
-      have hs' : CoreBound inC outC s' :=
-        { hs with p1_len := fun _ _ h => by cases h
-                  tbl_val := fun e he => by
-                    dsimp only [s'] at he; unfold insertTableIfAbsent at he; split_ifs at he
-                    · exact hs.tbl_val e he
-                    · rcases List.mem_cons.mp he with rfl | ht
-                      · exact hm
-                      · exact hs.tbl_val e ht
-                  r1_len := by dsimp only [s']; rw [length_encOption_reply_ct]; exact hcl }
-      have htblLen : (encPKETable s'.table).length ≤
-          (encPKETable s.table).length + (4 * outC + 2 * inC + 5) :=
-        (length_encPKETable_insert s.table c m).trans (by omega)
-      exact ⟨hs', by dsimp only; omega, (length_encCore_growth hs' le_rfl htblLen).trans (by omega)⟩
+      obtain ⟨hs', hcg⟩ := coreBound_coreInject hs hm hcl (.inl (), [])
+      exact ⟨hs', by dsimp only; omega, hcg⟩
     · simp only [hhon, Bool.false_eq_true, ↓reduceIte] at hres
       rw [OracleComp.mem_supportWith_map_iff] at hres; rcases hres with ⟨c, hc, rfl⟩
       rw [← OracleComp.support, ProbOracleComp.support_sample] at hc
@@ -349,58 +355,42 @@ private theorem coreExecStep_bound_and_growth {E : WordPKEScheme} (hPPT : E.IsPP
   obtain ⟨cdb, ddb, hcdb⟩ := hdecB.polyBounded_length.exists_le
   obtain ⟨cdo, ddo, hcdo⟩ :=
     (Decoder.option Decoder.bits).computableInPolyTime.polyBounded_length.exists_le
-  let inPoly (cap : ℕ) : ℕ := cp * (cap + 1) ^ dp + cn * (cap + 1) ^ dn
-  let dumCap (κ inC : ℕ) : ℕ := inC + cdm * (2 * κ + inC + 3) ^ ddm
-  let encCap (κ inC : ℕ) : ℕ := ce * (2 * κ + 2 * inC + dumCap κ inC + 4) ^ de
-  let decCap (κ inC : ℕ) : ℕ := cdo * (cdb * (2 * κ + inC + 3) ^ ddb + 1) ^ ddo
-  let outPoly (κ pkL inC : ℕ) : ℕ := pkL + inC + encCap κ inC + decCap κ inC + 20
-  refine ⟨inPoly, outPoly, by dsimp only [inPoly]; fun_prop, ?_, ?_⟩
-  · have hpb : PolynomiallyBounded (fun n => outPoly n n n) := by
-      dsimp only [outPoly, encCap, dumCap, decCap]; fun_prop
-    refine (PolyBounded.of_polynomiallyBounded_comp hpb PolyBounded.self).mono fun ⟨⟨a, b⟩, c⟩ => ?_
-    dsimp only [outPoly, encCap, dumCap, decCap]; gcongr <;> omega
-  · intro κ pk useDummy cap inC outC req s hreq hin hout hs res hres
-    unfold coreExecStep at hres; split_ifs at hres with hd0 hd1
-    · refine coreDeliver0_bound hs (by dsimp only [outPoly] at hout; omega)
-        (by dsimp only [outPoly] at hout; omega) (by dsimp only [outPoly] at hout; omega)
-        (fun c hc w => ?_) hres
-      have hdb : decBound κ c ≤ cdb * (2 * κ + inC + 3) ^ ddb := by
-        have h0 := hcdb (κ, c)
-        simp only [encUnary_apply, List.length_replicate, length_encPair, encBits_apply] at h0
-        exact h0.trans (Nat.mul_le_mul_left cdb (Nat.pow_le_pow_left (by omega) ddb))
-      have hwt : (List.take (decBound κ c) w).length ≤ decBound κ c := List.length_take_le _ _
-      have hdo : (encOption encBits ((Decoder.option Decoder.bits).decode
-          (List.take (decBound κ c) w))).length ≤ decCap κ inC := by
-        have h0 := hcdo (List.take (decBound κ c) w); simp only [encBits_apply] at h0
-        exact h0.trans (Nat.mul_le_mul_left cdo (Nat.pow_le_pow_left (by omega) ddo))
-      dsimp only [outPoly] at hout; omega
-    · refine coreDeliver1_bound hs (fun pk' m msg c hpk' hm hmsg hc => ?_) hres
-      have hml : msg.length ≤ dumCap κ inC := by
-        rcases hmsg with rfl | rfl
-        · dsimp only [dumCap]; omega
-        · have h0 := hcdm (κ, m)
-          simp only [length_encPair, encUnary_apply, List.length_replicate, encBits_apply] at h0
-          have h1 : (E.dummy κ m).length ≤ cdm * (2 * κ + inC + 3) ^ ddm :=
-            h0.trans (Nat.mul_le_mul_left cdm (Nat.pow_le_pow_left (by omega) ddm))
-          dsimp only [dumCap]; omega
-      have h0 := hce (κ, pk', msg) c hc
-      simp only [length_encPair, encUnary_apply, List.length_replicate, encBits_apply] at h0
-      have hcl : c.length ≤ encCap κ inC :=
-        h0.trans (Nat.mul_le_mul_left ce (Nat.pow_le_pow_left (by omega) de))
-      dsimp only [outPoly] at hout; omega
-    · obtain rfl := OracleComp.eq_of_mem_supportWith_pure hres
-      have hpLen : (pkePartyPort.query (pkePartyPort.queryDecoder.decode req.2)).length ≤ inC := by
-        have h0 := hcp req.2; simp only [encBits_apply] at h0
-        have h2 : cp * (req.2.length + 1) ^ dp ≤ inPoly cap :=
-          (Nat.mul_le_mul_left cp (Nat.pow_le_pow_left (by omega) dp)).trans (Nat.le_add_right _ _)
-        exact h0.trans (h2.trans hin)
-      have hnLen :
-          (pkeRealNetPort.query (pkeRealNetPort.queryDecoder.decode req.2)).length ≤ inC := by
-        have h0 := hcn req.2; simp only [encBits_apply] at h0
-        have h2 : cn * (req.2.length + 1) ^ dn ≤ inPoly cap :=
-          (Nat.mul_le_mul_left cn (Nat.pow_le_pow_left (by omega) dn)).trans (Nat.le_add_left _ _)
-        exact h0.trans (h2.trans hin)
-      exact corePartyWordStep_bound hs hpLen hnLen
+  let inPoly (cap : ℕ) := cp * (cap + 1) ^ dp + cn * (cap + 1) ^ dn
+  let dumCap (κ inC : ℕ) := inC + cdm * (2 * κ + inC + 3) ^ ddm
+  let encCap (κ inC : ℕ) := ce * (2 * κ + 2 * inC + dumCap κ inC + 4) ^ de
+  let decCap (κ inC : ℕ) := cdo * (cdb * (2 * κ + inC + 3) ^ ddb + 1) ^ ddo
+  let outPoly (κ pkL inC : ℕ) := pkL + inC + encCap κ inC + decCap κ inC + 20
+  refine ⟨inPoly, outPoly, by growth_poly, (PolyBounded.of_polynomiallyBounded_comp
+      (show PolynomiallyBounded fun n => outPoly n n n by
+        dsimp only [outPoly, encCap, dumCap, decCap]; fun_prop) .self).mono fun ⟨⟨_, _⟩, _⟩ => by
+      dsimp only [outPoly, encCap, dumCap, decCap]; gcongr <;> omega, fun κ pk useDummy cap inC outC
+        req s hreq hin hout hs res hres => ?_⟩
+  have hpow : ∀ {x a b c d : ℕ}, x ≤ c * a ^ d → a ≤ b → x ≤ c * b ^ d :=
+    fun hx hab => hx.trans (by gcongr)
+  dsimp only [outPoly] at hout; unfold coreExecStep at hres; split_ifs at hres with hd0 hd1
+  · refine coreDeliver0_bound hs (by omega) (by omega) (by omega) (fun c hc w => ?_) hres
+    have hdb : decBound κ c ≤ cdb * (2 * κ + inC + 3) ^ ddb :=
+      hpow (by simpa [length_encPair] using hcdb (κ, c)) (by omega)
+    have hdo := hpow (by simpa using hcdo (List.take (decBound κ c) w))
+      (show (List.take (decBound κ c) w).length + 1 ≤ cdb * (2 * κ + inC + 3) ^ ddb + 1 by
+        have := List.length_take_le (decBound κ c) w; omega)
+    dsimp only [decCap] at hout; omega
+  · refine coreDeliver1_bound hs (fun pk' m msg c hpk' hm hmsg hc => ?_) hres
+    have hml : msg.length ≤ dumCap κ inC := by
+      rcases hmsg with rfl | rfl
+      · dsimp only [dumCap]; omega
+      · have : (E.dummy κ m).length ≤ cdm * (2 * κ + inC + 3) ^ ddm :=
+          hpow (by simpa [length_encPair] using hcdm (κ, m)) (by omega)
+        dsimp only [dumCap]; omega
+    have hcl : c.length ≤ encCap κ inC :=
+      hpow (by simpa [length_encPair] using hce (κ, pk', msg) c hc) (by omega)
+    omega
+  · obtain rfl := OracleComp.eq_of_mem_supportWith_pure hres
+    have hpLen : (pkePartyPort.query (pkePartyPort.queryDecoder.decode req.2)).length ≤ inC :=
+      (hpow (by simpa using hcp req.2) (by omega)).trans (le_trans (Nat.le_add_right _ _) hin)
+    have hnLen : (pkeRealNetPort.query (pkeRealNetPort.queryDecoder.decode req.2)).length ≤ inC :=
+      (hpow (by simpa using hcn req.2) (by omega)).trans (le_trans (Nat.le_add_left _ _) hin)
+    exact corePartyWordStep_bound hs hpLen hnLen
 
 /-! ### Semantic evaluation helpers -/
 
