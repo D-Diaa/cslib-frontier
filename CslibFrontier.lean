@@ -8429,6 +8429,7 @@ public import CslibFrontier.GameTheory.Evolutionary.RoutingDynamics
 public import CslibFrontier.Computability.Circuit.Frontier.Compiler.Network
 public import CslibFrontier.Computability.Complexity.Classes.BooleanHierarchy.Kadin
 public import CslibFrontier.Computability.LogSpaceDerandomization.HierarchySampling
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VertexSpace
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputation.OuterSearchCorrect
 public import CslibFrontier.Foundations.Computability.RecursiveInUniversal
 public import CslibFrontier.Computability.Circuit.Boolean.IncidenceCNF.Unconditional
