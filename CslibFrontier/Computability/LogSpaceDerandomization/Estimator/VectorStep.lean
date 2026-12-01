@@ -94,7 +94,7 @@ open Classical in
 /-- **The error of a vector.** The truth `w` is the sum of the true means of the lines `Z₀`, and the
 errors of the lines are paid by the budget. -/
 theorem vecEstimate_vertexNormPow_le {I : Type} (F : RowFrame P J) (D : ZMod P) {l M : ℕ}
-    (hl : walkGap J ^ (2 * l) ≤ ((2 * 256 : ℝ)⁻¹) ^ 4) {N δ : ℝ} (hN : 0 < N) (hδ : 0 ≤ δ)
+    (hl : walkContraction J ^ (2 * l) ≤ ((2 * 256 : ℝ)⁻¹) ^ 4) {N δ : ℝ} (hN : 0 < N) (hδ : 0 ≤ δ)
     (S : Finset I) (Z₀ : I → Environment P J → ZMod P → ℝ)
     (Z : I → ℕ → Environment P J → ZMod P → ℝ) (E : I → ℕ → ℝ) (w : ZMod P → ℝ)
     (hw : ∀ x, w x ∈ Set.Icc 0 1) (hZ0 : ∀ i ∈ S, ∀ σ x, Z i 0 σ x = 0)
@@ -187,7 +187,7 @@ theorem vecEstimate_vertexNormPow_le {I : Type} (F : RowFrame P J) (D : ZMod P) 
     have h : rowNormPow 4 N (rate F.u) (F.X D) (F.Y D 0) (fun σ x y => T σ x y -
         rowSliceMean (F.X D) (F.Y D 0) T x y) ≤ (#S * (3 * (4 * δ)) * (1 / 64) ^ 1) ^ 4 :=
       rowNormPow_slackPrefix_sub_mean_le (F.walk D 0) l M 2 S (fun _ => 0)
-        (fun i m => vecTable (Z i m)) 1 hNu (F.walk_gap D 0) (walkGap_nonneg J) two_pos hl
+        (fun i m => vecTable (Z i m)) 1 hNu (F.walk_le D 0) (walkContraction_nonneg J) two_pos hl
         (mul_nonneg (by norm_num) hδ) hcard hdiff
     refine (hcolumn fun σ x y => T σ x y - rowSliceMean (F.X D) (F.Y D 0) T x y).trans
       (h.trans (pow_le_pow_left₀ (by positivity) ?_ 4))

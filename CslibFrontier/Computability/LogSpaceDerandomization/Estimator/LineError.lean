@@ -61,12 +61,7 @@ theorem gridMass_pos (k : ℕ) : 0 < gridMass P k := by
 
 theorem rate_div_eq (a k : ℕ) : rate k / rate a = (2 : ℝ) ^ ((lineOffset a k : ℤ) : ℝ) := by
   have h (k : ℕ) : rate k = (2 : ℝ) ^ (-(4 * (k : ℝ))) := by
-    rw [rate, ← inv_pow, ← pow_mul, Real.rpow_neg (by norm_num), inv_pow]
-    congr 1
-    rw [← Real.rpow_natCast]
-    congr 1
-    push_cast
-    ring
+    rw [← logb_rate, Real.rpow_logb (by norm_num) (by norm_num) (rate_pos k)]
   rw [h, h, ← Real.rpow_sub (by norm_num)]
   congr 1
   simp only [lineOffset]
@@ -114,7 +109,6 @@ theorem lineScale_le (H : Horizon P) {a k : ℕ} (ha : a ≤ H.maxExponent) :
     calc rate k * gridMass P a ≤ gridMass P k * (16 * rate a) := by gcongr
       _ = _ := by ring
 
-open Classical in
 /-- The constant of a line, for tables bounded by `C` whose account is at most `K₀` times the
 entry. -/
 @[expose] noncomputable def lineConst (K₀ C : ℝ) : ℝ :=
@@ -276,21 +270,18 @@ theorem rowNormPow_line_sub_le (Hz : Horizon P) {s t : Fin J} {Ls a k : ℕ}
   have hNu : 0 ≤ N * u := by positivity
   have hc := lineScale_nonneg (P := P) a k
   -- both tables vanish off the narrower mask
-  have hmask : rowNormPow 4 N u (retainedMask s Ls D ss) (retainedMask t (side P a) D st)
-      (fun σ x y => lineScale P a k * H'' σ x y - lineScale P a k * H' σ x y) ≤
-      rowNormPow 4 N u (retainedMask s Ls D ss) (retainedMask t (side P (max a k)) D st)
-        (fun σ x y => lineScale P a k * H'' σ x y - lineScale P a k * H' σ x y) := by
-    unfold rowNormPow
-    refine mul_le_mul_of_nonneg_left (expect_le_expect fun σ _ => sum_le_sum fun x _ => ?_)
-      (inv_nonneg.2 hNu)
-    rw [← sum_filter_add_sum_filter_not ({y | retainedMask t (side P a) D st σ y} : Finset (ZMod P))
-      (fun y => retainedMask t (side P (max a k)) D st σ y)]
-    rw [sum_eq_zero (s := filter (fun y => ¬retainedMask t (side P (max a k)) D st σ y) _)
-      fun y hy => by
-        have := (mem_filter.1 hy).2
-        simp [hH0' σ x y this, hH0'' σ x y this], add_zero]
-    exact sum_le_sum_of_subset_of_nonneg (fun y hy => by simp_all) fun _ _ _ => by positivity
-  refine hmask.trans ?_
+  have hmask := rowNormPow_usage_mask (N := N) (u := u) (X := retainedMask s Ls D ss)
+    (Y := retainedMask t (side P a) D st) (U := retainedMask t (side P (max a k)) D st)
+    (fun σ y hy => retainedMask_mono (le_max_left a k) hy)
+    (fun σ x y => lineScale P a k * H'' σ x y - lineScale P a k * H' σ x y)
+  rw [show (fun σ x y => if retainedMask t (side P (max a k)) D st σ y then
+      lineScale P a k * H'' σ x y - lineScale P a k * H' σ x y else 0) =
+      fun σ x y => lineScale P a k * H'' σ x y - lineScale P a k * H' σ x y by
+    funext σ x y
+    split_ifs with hy
+    · rfl
+    · rw [hH0' σ x y hy, hH0'' σ x y hy, sub_self]] at hmask
+  rw [hmask]
   have hsub := rowNormPow_sub_le_of_rootDistPow hNu hC hE hE' hH hH' hH'' hd' hd''
   have hlin : rowNormPow 4 N u (retainedMask s Ls D ss) (retainedMask t (side P (max a k)) D st)
       (fun σ x y => lineScale P a k * H'' σ x y - lineScale P a k * H' σ x y) ≤

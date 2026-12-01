@@ -80,7 +80,7 @@ theorem exists_taskTable_error {e g η₀ T R₀ L ζ scale η : ℝ} (hs : 0 < 
     ∀ {H : ℝ → ℝ → ℝ → ℝ}, RowFunction H e g η₀ T R₀ L →
       ∀ (P : ℕ) [Fact P.Prime] (B : HierarchyBase HP) (e₀ : ZMod P → ℝ) (Hz : Horizon P)
         (p : EstimatorParams) (Cb : ℝ) (M : ℕ) (E : ℕ → Estimates P HP) (τ : RowTask P HP),
-        p.pad = pad → p.ζ = ζ → p.η = η → walkGap 3 ^ (2 * p.walk) ≤ ((2 * 256 : ℝ)⁻¹) ^ 4 →
+        p.pad = pad → p.ζ = ζ → p.η = η → walkContraction 3 ^ (2 * p.walk) ≤ ((2 * 256 : ℝ)⁻¹) ^ 4 →
         1 ≤ Cb → 0 < M → τ.Ready p B Hz M →
         (∀ m < M, Trusted p B e₀ Hz Cb m (E m)) → (∀ m, (E m).Shaped) → (E 0).row = 0 →
         rootDistPow 4 P (rate τ.frame.u) (τ.frame.X (copyBase P HP))
@@ -220,7 +220,7 @@ open Classical in
 theorem exists_all_errors : ∃ (pad : ℕ) (ζ η C : ℝ), 0 < ζ ∧ 2 * entryCap HP ≤ 16 ^ pad ∧ 0 ≤ C ∧
     ∀ (P : ℕ) [Fact P.Prime] (B : HierarchyBase HP) (e₀ : ZMod P → ℝ) (Hz : Horizon P)
       (p : EstimatorParams) (Cb : ℝ) (M : ℕ) (E : ℕ → Estimates P HP) (τ : RowTask P HP),
-      p.pad = pad → p.ζ = ζ → p.η = η → walkGap 3 ^ (2 * p.walk) ≤ ((2 * 256 : ℝ)⁻¹) ^ 4 →
+      p.pad = pad → p.ζ = ζ → p.η = η → walkContraction 3 ^ (2 * p.walk) ≤ ((2 * 256 : ℝ)⁻¹) ^ 4 →
       1 ≤ Cb → 0 < M → τ.Ready p B Hz M →
       (∀ m < M, Trusted p B e₀ Hz Cb m (E m)) → (∀ m, (E m).Shaped) → (E 0).row = 0 →
       rootDistPow 4 P (rate τ.frame.u) (τ.frame.X (copyBase P HP))
@@ -420,7 +420,7 @@ open Classical in
 theorem exists_row_step : ∃ (pad : ℕ) (ζ η C : ℝ), 0 < ζ ∧ 2 * entryCap HP ≤ 16 ^ pad ∧ 0 ≤ C ∧
     ∀ (P : ℕ) [Fact P.Prime] (B : HierarchyBase HP) (e₀ : ZMod P → ℝ) (Hz : Horizon P)
       (p : EstimatorParams) (Cb : ℝ) (M : ℕ) (E : ℕ → Estimates P HP) (τ : RowTask P HP),
-      p.pad = pad → p.ζ = ζ → p.η = η → walkGap 3 ^ (2 * p.walk) ≤ ((2 * 256 : ℝ)⁻¹) ^ 4 →
+      p.pad = pad → p.ζ = ζ → p.η = η → walkContraction 3 ^ (2 * p.walk) ≤ ((2 * 256 : ℝ)⁻¹) ^ 4 →
       1 ≤ Cb → HP.K * tableCap HP * 16 ≤ Cb ^ 4 → C ≤ ((2 : ℝ) ^ p.A) ^ 4 → 0 < M →
       τ.Ready p B Hz M → (∀ m < M, Trusted p B e₀ Hz Cb m (E m)) → (∀ m, (E m).Shaped) →
       (E 0).row = 0 →

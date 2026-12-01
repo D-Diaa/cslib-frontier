@@ -60,7 +60,7 @@ theorem abs_le_dyadicEnvelope_mul {m i : ℕ} (hi : i < m) (e : ℕ → V → V 
   exact (inv_mul_le_iff₀' (by positivity)).1 h
 
 /-- The slacks of a dyadic schedule are distinct powers of two. -/
-theorem sum_pow_dyadicSlack_le (m : ℕ) :
+private theorem sum_pow_dyadicSlack_le (m : ℕ) :
     ∑ i ∈ range m, (3 / 4 : ℝ) ^ dyadicSlack m i ≤ 3 := by
   have h : ∑ i ∈ range m, (3 / 4 : ℝ) ^ dyadicSlack m i = ∑ j ∈ range m, (3 / 4) ^ 2 ^ j := by
     rw [← sum_range_reflect]

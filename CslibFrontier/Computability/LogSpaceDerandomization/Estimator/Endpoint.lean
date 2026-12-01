@@ -81,7 +81,7 @@ theorem exists_start_estimate (HP : FourthRootHierarchyParams 16 1 16 32 8) : �
           (extendVec (B.embed P 0 h0) e) (8 * c.budget * L)).vec (startTask P L) σ z|} : ℝ) ≤
             1 / 4 * #R := by
   obtain ⟨pad, ζ, η, Cb, A, hζ, hCb, hd, htr⟩ := exists_trusted (HP := HP)
-  obtain ⟨walk, hwalk⟩ := exists_walkGap_pow_le 3
+  obtain ⟨walk, hwalk⟩ := exists_contraction_pow_le 3
     (show (0 : ℝ) < ((2 * 256 : ℝ)⁻¹) ^ 4 by norm_num)
   obtain ⟨b, hb⟩ := pow_unbounded_of_one_lt Cb (by norm_num : (1 : ℝ) < 2)
   obtain ⟨r, hr⟩ : ∃ r : ℕ, HP.m + 1 ≤ 2 ^ r := ⟨HP.m + 1, Nat.lt_two_pow_self.le⟩

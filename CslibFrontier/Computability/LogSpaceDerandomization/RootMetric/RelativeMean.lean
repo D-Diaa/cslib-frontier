@@ -27,7 +27,6 @@ powers. No power of the rate `a` alone occurs.
 
 ## Main results
 
-* `Cslib.min_relative_sum_le`: the relative error is subadditive over the scales.
 * `Cslib.rowNormPow_relative_coarse_le`, `Cslib.rowNormPow_relative_fine_le`: the two cases.
 * `Cslib.rowNormPow_preparation_le`: the second signal.
 * `Cslib.LogSpaceEstimation.rowNormPow_relative_sum_le`: the sum over the scales of a prefix.
@@ -230,14 +229,10 @@ theorem rowNormPow_relative_sum_le {I : Type*} (hs : s ≠ 0) (hNu : 0 ≤ N * u
   calc ∑ i ∈ S, scaleMajorant (h i)
       = ∑ z ∈ S.image h, ∑ i ∈ S with h i = z, scaleMajorant (h i) :=
         (sum_fiberwise_of_maps_to (fun i hi => mem_image_of_mem h hi) _).symm
-    _ ≤ ∑ z ∈ S.image h, R * scaleMajorant z := sum_le_sum fun z _ => by
-        rw [sum_congr rfl fun i hi => by rw [(mem_filter.1 hi).2], sum_const, nsmul_eq_mul]
-        exact mul_le_mul_of_nonneg_right (by exact_mod_cast hR z) (scaleMajorant_nonneg z)
-    _ ≤ R * ∑' z, scaleMajorant z := by
-        rw [← mul_sum]
-        exact mul_le_mul_of_nonneg_left
-          (summable_scaleMajorant.sum_le_tsum _ fun z _ => scaleMajorant_nonneg z)
-          (Nat.cast_nonneg R)
+    _ ≤ R * ∑' z, scaleMajorant z :=
+        sum_le_mul_tsum_scaleMajorant _ (Nat.cast_nonneg R) fun z _ => by
+          rw [sum_congr rfl fun i hi => by rw [(mem_filter.1 hi).2], sum_const, nsmul_eq_mul]
+          exact mul_le_mul_of_nonneg_right (by exact_mod_cast hR z) (scaleMajorant_nonneg z)
 
 end LogSpaceEstimation
 

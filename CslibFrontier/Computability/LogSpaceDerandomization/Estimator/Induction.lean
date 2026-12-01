@@ -82,7 +82,7 @@ theorem exists_trusted : ∃ (pad : ℕ) (ζ η Cb : ℝ) (A₀ : ℕ), 0 < ζ �
     2 * entryCap HP ≤ 16 ^ pad ∧
     ∀ (P : ℕ) [Fact P.Prime] (B : HierarchyBase HP) (e₀ : ZMod P → ℝ) (Hz : Horizon P)
       (p : EstimatorParams), p.pad = pad → p.ζ = ζ → p.η = η → A₀ ≤ p.A →
-      walkGap 3 ^ (2 * p.walk) ≤ ((2 * 256 : ℝ)⁻¹) ^ 4 → (∀ x, e₀ x ∈ Set.Icc 0 1) →
+      walkContraction 3 ^ (2 * p.walk) ≤ ((2 * 256 : ℝ)⁻¹) ^ 4 → (∀ x, e₀ x ∈ Set.Icc 0 1) →
       (∀ l, B.Fits Hz l → ∀ z, rewardVec B e₀ l z ∈ Set.Icc 0 1) →
       ∀ M, Trusted p B e₀ Hz Cb M (estimates p B e₀ M) := by
   obtain ⟨pad, ζ, η, C, hζ, hd, hC, hrow⟩ := exists_row_step HP

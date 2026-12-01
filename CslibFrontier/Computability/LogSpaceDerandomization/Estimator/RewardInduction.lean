@@ -742,7 +742,7 @@ open Classical in
 /-- **The induction step for rewards.** -/
 theorem reward_step {Lκ : ℝ} (hLκ : 0 ≤ Lκ) (hκ : ∀ (i : Fin (HP.m + 1)) (a b : ℝ),
       |copyWeightFn i a ^ (4⁻¹ : ℝ) - copyWeightFn i b ^ (4⁻¹ : ℝ)| ≤ Lκ * |a - b|)
-    (hwalk : walkGap 3 ^ (2 * p.walk) ≤ ((2 * 256 : ℝ)⁻¹) ^ 4) (hCb : 1 ≤ Cb)
+    (hwalk : walkContraction 3 ^ (2 * p.walk) ≤ ((2 * 256 : ℝ)⁻¹) ^ 4) (hCb : 1 ≤ Cb)
     (hCb4 : (16 : ℝ) ≤ Cb ^ 4)
     (hA : 30 * (2 * (HP.m + 1) * rewardConst HP Lκ) ≤ (2 : ℝ) ^ p.A) (hM : 0 < M)
     (hready : v.Ready p B Hz M) (hk : v.kind = .reward)
