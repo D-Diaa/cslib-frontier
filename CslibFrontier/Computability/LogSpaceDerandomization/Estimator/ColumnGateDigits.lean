@@ -25,7 +25,7 @@ namespace Matrix.HierarchyParams.H4RankEnvironment
 open Cslib Cslib.Probability Cslib.RowCompression Cslib.SignedDigitStream Cslib.StreamArithmetic
 open Matrix.FourthRootHierarchyParams Turing.MultiTapeTM
 
-/-- Auxiliary score digits indexed by predecessors, using zero at a missing position. -/
+/-- Column score digits indexed by predecessors, using zero at a missing position. -/
 noncomputable def columnScoreDigits {V : Type} (pos : ℕ → Option V) (read : V → ℕ → Dig)
     (i t : ℕ) : Dig := (pos i).elim zeroDig fun x => read x t
 
@@ -75,20 +75,20 @@ private theorem columnGateExpr_spec {a : Unit → ℝ} (ha : |a ()| ≤ 1) :
     concreteParams.τ₀_eq, concreteParams.τ₁_eq]
   norm_num [NumExpr.eval]
 
-/-- Incoming gate digits with one operand stream, the rank of the column's scores. -/
-noncomputable def columnGateDigits {V : Type} (pos : ℕ → Option V) (read : V → ℕ → Dig)
+/-- The zero-padded rank of the column's score streams. -/
+noncomputable def columnRankDigits {V : Type} (pos : ℕ → Option V) (read : V → ℕ → Dig)
     (k count t : ℕ) : Dig :=
-  NumCtx.dig (fun _ => rankDigits k count (columnScoreDigits pos read)) ⟨.main columnGateExpr, t, 0⟩
+  rankDigits k count (columnScoreDigits pos read) t
 
-/-- The column gate is determined by the listed sources if the list covers all nonzero
-scores and includes each source at most once. -/
-theorem columnGateDigits_value {V : Type} {sources : Finset V} {score : V → ℝ}
+/-- The list may omit zero scores and include gaps, as long as it covers every nonzero
+score and includes each listed source at most once. -/
+theorem columnRankDigits_value {V : Type} {sources : Finset V} {score : V → ℝ}
     {pos : ℕ → Option V} (read : V → ℕ → Dig) {k count : ℕ} (hk : 0 < k)
     (hpos : PosList sources 0 (fun x => defaultEntry (score x)) count pos)
     (hscore : ∀ x, score x ∈ Set.Icc 0 1)
     (hread : ∀ x, (streamVal fun t => (read x t).val) = score x) :
-    (streamVal fun t => (columnGateDigits pos read k count t).val) =
-      concreteParams.incomingCutoff (Finset.kthLargest k sources score) := by
+    (streamVal fun t => (columnRankDigits pos read k count t).val) =
+      Finset.kthLargest k sources score := by
   let values i := PosList.guarded pos score i
   have vals i : values i ∈ Set.Icc 0 1 := by
     cases h : pos i with
@@ -106,16 +106,30 @@ theorem columnGateDigits_value {V : Type} {sources : Finset V} {score : V → �
       (by simp [defaultEntry])
     simp only [defaultEntry, ↓reduceIte, max_eq_right Finset.kthLargest_nonneg, values] at he ⊢
     exact he
-  have hrank : (streamVal fun t => (rankDigits k count (columnScoreDigits pos read) t).val) =
-      Finset.kthLargest k sources score := by
-    rw [hstream, heq]
-    exact Finset.kthLargest_congr fun i _ => columnScoreDigits_value hread i
+  unfold columnRankDigits
+  rw [hstream, heq]
+  exact Finset.kthLargest_congr fun i _ => columnScoreDigits_value hread i
+
+/-- Incoming gate digits with one operand stream, the rank of the column's scores. -/
+noncomputable def columnGateDigits {V : Type} (pos : ℕ → Option V) (read : V → ℕ → Dig)
+    (k count t : ℕ) : Dig :=
+  NumCtx.dig (fun _ => columnRankDigits pos read k count) ⟨.main columnGateExpr, t, 0⟩
+
+/-- Applying the incoming cutoff to the column rank gives the gate for the listed sources. -/
+theorem columnGateDigits_value {V : Type} {sources : Finset V} {score : V → ℝ}
+    {pos : ℕ → Option V} (read : V → ℕ → Dig) {k count : ℕ} (hk : 0 < k)
+    (hpos : PosList sources 0 (fun x => defaultEntry (score x)) count pos)
+    (hscore : ∀ x, score x ∈ Set.Icc 0 1)
+    (hread : ∀ x, (streamVal fun t => (read x t).val) = score x) :
+    (streamVal fun t => (columnGateDigits pos read k count t).val) =
+      concreteParams.incomingCutoff (Finset.kthLargest k sources score) := by
+  have hrank := columnRankDigits_value read hk hpos hscore hread
   have hnormRank :
-      |streamVal (fun t => (rankDigits k count (columnScoreDigits pos read) t).val)| ≤ 1 := by
+      |streamVal (fun t => (columnRankDigits pos read k count t).val)| ≤ 1 := by
     rw [hrank, abs_of_nonneg Finset.kthLargest_nonneg]
     exact Finset.kthLargest_le (by norm_num) fun x _ => (hscore x).2
   obtain ⟨hvalid, hval⟩ := columnGateExpr_spec (a := fun _ =>
-    streamVal fun t => (rankDigits k count (columnScoreDigits pos read) t).val) hnormRank
+    streamVal fun t => (columnRankDigits pos read k count t).val) hnormRank
   unfold columnGateDigits
   rw [NumExpr.streamVal_dig _ hvalid, hval, hrank]
 

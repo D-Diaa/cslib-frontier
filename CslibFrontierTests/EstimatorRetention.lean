@@ -5,6 +5,7 @@ Authors: Christian Reitwiessner
 -/
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.BinOutputDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ClampedEntry
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DetectorLineDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetentionInputProc
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 
@@ -143,3 +144,24 @@ example :
     copyBinRouting 6 7 false = .uniform ∧ copyBinRouting 6 8 true = .transition true ∧
       copyBinRouting 6 9 false = .onlyPrimary false ∧ copyBinRouting 100 0 true = .uniform := by
   decide
+
+open Cslib.RowCompression in
+-- A single score in row unit two becomes one half in vector units before ranking.
+example :
+    (streamVal fun t =>
+      (detectorLineDigits (fun _ => some ()) (fun _ => unitBitDigit 2) 1 1 1 t).val) =
+        (1 / 2 : ℝ) := by
+  let score (_ : Unit) : ℝ := 1 / 2
+  have hp : PosList (Finset.univ : Finset Unit) 0 (fun x => defaultEntry (score x)) 1
+      (fun _ => some ()) :=
+    ⟨fun _ hi _ hj _ _ _ => by omega, fun _ _ _ _ => Finset.mem_univ _,
+      fun x h => False.elim (h 0 (by decide) (by cases x; rfl))⟩
+  have hs (x : Unit) :
+      (streamVal fun t => (shiftClipDigit 1 (unitBitDigit 2) t).val) = score x := by
+    rw [shiftClipDigit_value, streamVal_unitBitDigit, shiftClipVal, zpow_natCast]
+    norm_num [score]
+  unfold detectorLineDigits
+  rw [columnRankDigits_value _ (by decide) hp (fun _ => by norm_num [score]) hs]
+  apply le_antisymm (Finset.kthLargest_le (by norm_num) (fun _ _ => le_rfl))
+  rw [Finset.le_kthLargest_iff (by decide) (by norm_num : (0 : ℝ) < 1 / 2)]
+  norm_num [score, Finset.univ_unique]
