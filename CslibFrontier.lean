@@ -5457,6 +5457,7 @@ public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem
 public import CslibFrontier.Crypto.Protocols.UC.Computational
 public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.RouteSupports
 public import CslibFrontier.Foundations.Analysis.SpecialFunctions.Trigonometric.Bounds
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowTaskSpace
 public import CslibFrontier.Foundations.Probability.Gaussian.Measure
 public import CslibFrontier.Computability.WangTile.Robinson.Reduction
 public import CslibFrontier.Logics.Propositional.CSP.Boolean
