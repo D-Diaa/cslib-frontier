@@ -1475,6 +1475,7 @@ public import CslibFrontier.Logics.Propositional.CSP.Planar.Embedding.Append
 public import CslibFrontier.Foundations.GroupTheory.Perm.ListCycles
 public import CslibFrontier.Computability.Circuit.Boolean.Tableau.Decoder.Circuit
 public import CslibFrontier.Crypto.Computational.Stretch
+public import CslibFrontier.Computability.StreamArithmetic.NumSchedule
 public import CslibFrontier.Computability.MCSP.AntiChecker
 public import CslibFrontier.Computability.LogSpaceDerandomization.RootMetric.Stationarity
 public import CslibFrontier.Computability.Complexity.Problems.Permanent.Nonnegative

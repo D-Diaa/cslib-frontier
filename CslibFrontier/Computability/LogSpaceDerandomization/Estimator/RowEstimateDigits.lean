@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ColumnGateDigits
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ColumnMultiplierDigits
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcGuard
+public import CslibFrontier.Computability.StreamArithmetic.NumSchedule
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 
 /-!
@@ -175,6 +176,9 @@ inductive NarrowOutputInput
 def narrowOutputExpr : NumExpr NarrowOutputInput :=
   .mul (.leaf .row) (.mul (.leaf .gate) (.leaf .multiplier))
 
+private def narrowOutputRoot : narrowOutputExpr.ScheduledNode :=
+  ⟨.main narrowOutputExpr, narrowOutputExpr.main_mem_nodes⟩
+
 /-- The row estimate stream in the row output unit. -/
 noncomputable def rowEstimateDigit (request : Option (Bool × ℕ))
     (read : NarrowOutputInput → ℕ → Dig) : Dig :=
@@ -191,7 +195,8 @@ noncomputable def runRowEstimate {S : Type} (request : Option (Bool × ℕ))
     match q with
     | none => (zeroDig, state)
     | some (false, t) => read .row t state
-    | some (true, t) => NumCtx.run read ⟨.main narrowOutputExpr, t, 0⟩ state) s
+    | some (true, t) => ((NumExpr.ScheduledNode.proc narrowOutputRoot).script (t, 0)).run
+        (NumExpr.ScheduledNode.answer narrowOutputRoot t 0 read) state) s
 
 /-- The native dispatcher and multiplication nodes compute the specified digit when the readers
 for the selected branch supply the operand digits and restore the shared state. -/
@@ -205,7 +210,8 @@ theorem run_rowEstimate {S : Type} (request : Option (Bool × ℕ))
   · rfl
   cases narrow
   · exact hrow t rfl
-  · exact NumCtx.run_eq_dig read (hnarrow t rfl) _
+  · exact (NumExpr.ScheduledNode.run_proc narrowOutputRoot rfl t 0 readState s).trans
+      (NumCtx.run_eq_dig read (hnarrow t rfl) _)
 
 open Classical in
 /-- Given the selected branch's operand streams, the dispatched digits represent the row estimate.

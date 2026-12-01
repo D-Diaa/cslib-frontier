@@ -511,3 +511,15 @@ example :
     runRowEstimate none read 7 = (zeroDig, 7) ∧
       runRowEstimate (some (false, 3)) read 7 = (toDig 1, 10) := by
   simp [runRowEstimate, run_estimateBranchProc]
+
+open Cslib.StreamArithmetic in
+-- The second operand of a reciprocal uses the previous outer place, truncated at zero.
+example :
+    let expr : NumExpr Unit := .recip (.leaf ())
+    let child : expr.ScheduledNode := ⟨.half (.leaf ()), by simp [expr, NumExpr.nodes]⟩
+    let call (slot : Bool) : expr.OperandCall := ⟨child, slot, 2⟩
+    let caller (t : ℕ) : NumCtx Unit := ⟨.main expr, t, 0⟩
+    ((call false).context (caller 4)).outer = 4 ∧
+      ((call true).context (caller 4)).outer = 3 ∧
+      ((call true).context (caller 0)).outer = 0 := by
+  exact ⟨rfl, rfl, rfl⟩

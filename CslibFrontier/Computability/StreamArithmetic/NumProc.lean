@@ -325,6 +325,16 @@ decreasing_by
   obtain ⟨q, -, hq⟩ := Option.bind_eq_some_iff.1 _h
   exact depth_step_lt hq
 
+/-- At an internal node the run executes its procedure with the recursive child answers. -/
+theorem run_node {σ : Type} (read : ι → ℕ → σ → Dig × σ) {c : NumCtx ι}
+    (hc : c.node.leaf? = none) (s : σ) :
+    run read c s = (c.node.proc.script (c.place, c.outer)).run (fun q state =>
+      (q.bind c.step).elim (zeroDig, state) fun next => run read next state) s := by
+  rw [run, hc]
+  apply congrArg (fun oracle => (c.node.proc.script (c.place, c.outer)).run oracle s)
+  funext q state
+  cases q.bind c.step <;> rfl
+
 /-- The digit of a node from the digits of its leaves. -/
 noncomputable def dig (x : ι → ℕ → Dig) (c : NumCtx ι) : Dig :=
   (run (fun i j (u : Unit) => (x i j, u)) c ()).1
