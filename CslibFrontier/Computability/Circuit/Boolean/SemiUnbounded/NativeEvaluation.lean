@@ -3995,6 +3995,13 @@ private theorem nativeLayerRound_finite {m a b : ℕ} {Scan Advance Verdict : Ty
   infer_instance
 
 
+/-- Viewing the original tapes preserves the bound of one offered transition. -/
+private theorem extendTapes_actions_length_le_one {k m : ℕ} {S : Type}
+    (machine : CountingAuxPDA k Bool Bool S) (pad : Fin k ↪ Fin m)
+    (hDet : ∀ c : AuxPDA.Cfg k Bool Bool S input, (machine.actions c).length ≤ 1)
+    (c : AuxPDA.Cfg m Bool Bool S input) : ((machine.extendTapes pad).actions c).length ≤ 1 := by
+  simpa only [actions_extendTapes_view, List.length_map] using hDet (c.viewTapes pad)
+
 /-- The selected advance view runs from the outer exit layout and keeps its auxiliary tapes. -/
 private theorem padLayerExit_advance_spec {m a b : ℕ} {S T : Type}
     (phase : CountingAuxPDA (m + (a + 1 + 1)) Bool Bool T)
@@ -4018,8 +4025,7 @@ private theorem padLayerExit_advance_spec {m a b : ℕ} {S T : Type}
   refine ⟨hView, ?_, HaltsWithin.extendTapes_view (hView.symm ▸ hTime), ?_⟩
   · rw [runBranch_extendTapes_view, hView, hRun, Option.map_some]
     exact congrArg some (padLayerExit_embedAdvance a b previous next flag marks visited)
-  · intro c
-    simpa only [lifted, actions_extendTapes_view, List.length_map] using hDet (c.viewTapes pad)
+  · exact extendTapes_actions_length_le_one phase pad hDet
 
 /-- Lift a completed advance into the outer workspace and move only its marker. -/
 private theorem nativeLayerNextPhase_of_run {m a b : ℕ} {S Advance Verdict : Type}
@@ -4145,9 +4151,7 @@ private theorem nativeLayerVerdictPhase_of_run {m a b : ℕ} {S Advance Verdict 
     rfl
   have hLiftedTime : lifted.HaltsWithin clock liftedStart :=
     HaltsWithin.extendTapes_view (hView.symm ▸ hTime)
-  have hLDet (c : AuxPDA.Cfg _ Bool Bool Verdict input) : (lifted.actions c).length ≤ 1 := by
-    change ((verdict.extendTapes pad).actions c).length ≤ 1
-    simpa only [actions_extendTapes_view, List.length_map] using hDet (c.viewTapes pad)
+  have hLDet := extendTapes_actions_length_le_one verdict pad hDet
   have hLiftedHalt : liftedOut.Halted := hHalt
   have hOutside : flag ∉ Set.range pad := layerExitFlag_outside_verdict m a b
   have hFlag : liftedOut.tapes.workTapes flag = tapeOfList [true] :=
@@ -5456,10 +5460,8 @@ private noncomputable def CompiledSeedRetry.of_restart {A : Type} (encA : A ↪ 
   have hDet {word : List Bool} (cfg : AuxPDA.Cfg _ Bool Bool (layerMachineState retry) word) :
       (retry.actions cfg).length ≤ 1 := by
     exact seq_actions_length_le_one _ _
-      (fun c => by
-        simpa only [actions_extendTapes_view, List.length_map] using
-          nativeLayerRequestThenRestart_deterministic (n := core + 2 + 4 + capacity + 1 + 1)
-            (k := k) (q := q) tm (c.viewTapes (layerExitAdvancePad m aBank vBank)))
+      (extendTapes_actions_length_le_one restart (layerExitAdvancePad m aBank vBank)
+        (nativeLayerRequestThenRestart_deterministic tm))
       (ofDeterministic_actions_length_le_one (seedRetryFinish m aBank vBank)) cfg
   { State := layerMachineState retry
     machine := retry
@@ -5636,8 +5638,7 @@ private theorem exists_compiledLayerRound {A : Type} {encA : A ↪ List Bool}
   have hVerClock : Cslib.PolynomiallyBounded verClock :=
     (hQuery BV DV (max factor FV)).add (const 2)
   have hTailClock : Cslib.PolynomiallyBounded tailClock :=
-    ((hAdvClock.add (const 1)).add (hVerClock.add (const 1))).mono_of_le fun n =>
-      max_le (Nat.le_add_right _ _) (Nat.le_add_left _ _)
+    (hAdvClock.add (const 1)).max (hVerClock.add (const 1))
   have hClock : Cslib.PolynomiallyBounded clock :=
     (const 9).add (hScanClock.add ((const 2).add (hTailClock.add (const 1))))
   let _ : Finite Control := hScanFinite
@@ -7648,19 +7649,12 @@ private theorem exists_compiledSeedBoot {A : Type} (encA : A ↪ List Bool)
   let spaceFactor := fixedClock + spaceC + spaceR + spaceP
   have hClock : Cslib.PolynomiallyBounded clock :=
     (((Cslib.PolynomiallyBounded.const fixedClock).add hPolyC).add hPolyR).add hPolyP
-  have hLiftDet {j : ℕ} {Q : Type} (writer : CountingAuxPDA j Bool Bool Q)
-      (e : Fin j ↪ Fin (m + scratch))
-      (h : ∀ {w : List Bool} (cfg : AuxPDA.Cfg _ Bool Bool Q w), (writer.actions cfg).length ≤ 1) :
-      ∀ {w : List Bool} (cfg : AuxPDA.Cfg _ Bool Bool Q w),
-        ((writer.extendTapes e).actions cfg).length ≤ 1 := by
-    intro w cfg
-    simpa only [actions_extendTapes_view, List.length_map] using h (cfg.viewTapes e)
-  have hDC {w : List Bool} := hLiftDet initC (bootWriterPad (scratch := scratch) ctx hc) hDetC
-    (w := w)
-  have hDR {w : List Bool} := hLiftDet initR (bootWriterPad (scratch := scratch) reset hr) hDetR
-    (w := w)
-  have hDP {w : List Bool} := hLiftDet initP (bootWriterPad (scratch := scratch) progress hp) hDetP
-    (w := w)
+  have hDC {w : List Bool} := extendTapes_actions_length_le_one (input := w) initC
+    (bootWriterPad (scratch := scratch) ctx hc) hDetC
+  have hDR {w : List Bool} := extendTapes_actions_length_le_one (input := w) initR
+    (bootWriterPad (scratch := scratch) reset hr) hDetR
+  have hDP {w : List Bool} := extendTapes_actions_length_le_one (input := w) initP
+    (bootWriterPad (scratch := scratch) progress hp) hDetP
   have hFirst {w : List Bool} := seq_actions_length_le_one fixed setContext (hDetF (w := w)) hDC
   have hSecond {w : List Bool} :=
     seq_actions_length_le_one (fixed.seq setContext) setReset (hFirst (w := w)) hDR

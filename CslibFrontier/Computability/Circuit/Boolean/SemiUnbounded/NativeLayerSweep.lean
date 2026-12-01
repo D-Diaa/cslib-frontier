@@ -6906,7 +6906,6 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
   let loadPadding (n : ℕ) := layerQueryPadding (loadWidth n)
   let callClock (n : ℕ) := 6 * (loadClock n + loadPadding n) + 1 + clock n
   let callFactor := max radiusFactor (loadSpace + (m + 1) + 96 * (loadWidthFactor + 1) + 2)
-  let spaceFactor := (m + 1) * (2 * callFactor + 1)
   have hpad : Cslib.PolynomiallyBounded pad :=
     (const 96).mul ((Cslib.polynomiallyBounded_mul_log2_add_one factor).add (const 1))
   have hsweepClock : Cslib.PolynomiallyBounded sweepClock := by
@@ -6958,7 +6957,7 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
     omega
   let callRadius (n : ℕ) := max
     (1 + loadSpace * (n.log2 + 1) + (m + 1) + loadPadding n + 1) (radius n)
-  have hspace (n : ℕ) : (m + 1) * (2 * callRadius n + 1) ≤ spaceFactor * (n.log2 + 1) := by
+  have hCallRadius (n : ℕ) : callRadius n ≤ callFactor * (n.log2 + 1) := by
     let L := n.log2 + 1
     have hL : 1 ≤ L := Nat.succ_pos _
     have hTape : m + 1 ≤ (m + 1) * L := by
@@ -6972,10 +6971,8 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
         _ ≤ L + loadSpace * L + (m + 1) * L + 96 * (loadWidthFactor + 1) * L + L :=
           Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add hL le_rfl) hTape) hPad) hL
         _ = _ := by simp only [Nat.add_mul]; omega
-    have hRadius : callRadius n ≤ callFactor * L :=
-      max_le (hLeft.trans (Nat.mul_le_mul_right L (le_max_right _ _)))
-        ((hSweepRadius n).trans (Nat.mul_le_mul_right L (le_max_left _ _)))
-    exact visitedCells_le_scaled hL hRadius
+    exact max_le (hLeft.trans (Nat.mul_le_mul_right L (le_max_right _ _)))
+      ((hSweepRadius n).trans (Nat.mul_le_mul_right L (le_max_left _ _)))
   let _ : Finite Replay := fReplay
   let _ : Finite Qc := fc
   let _ : Finite Qs := fs
@@ -6995,9 +6992,9 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
   let loader := loadNativeLayerSweep layout query
   let _ : Finite loader.1 := loadNativeLayerSweep_finite layout query
   let call := loader.2.seq machine
-  refine ⟨core, capacity, layout, layerMachineState call, call, callClock, spaceFactor, factor,
+  refine ⟨core, capacity, layout, layerMachineState call, call, callClock, callFactor, factor,
     inferInstanceAs (Finite (loader.1 ⊕ layerMachineState machine)), hCallClock,
-    horigin, layerSweepResetMarker_inSpace encA spaceFactor, ?_⟩
+    horigin, layerSweepResetMarker_inSpace encA callFactor, ?_⟩
   intro a level target seed expectedCount expectedTotal incoming hCount hTotal
     request start w reference result hRequest hIncoming
   let length := n a
@@ -7071,10 +7068,13 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
   have hStart : sweepStart = Sequential.left
       (runIfLayerStepSucceeded (layerAppendEmbedding m status) (closeNativeLayerScan closeTM ht))
       (appendLayerTallyTape (Loop.check cfg) expected) := by
+    rw [show sweepStart = Sequential.start
+      ((scan.2.extendTapes (layerAppendEmbedding m)).seq
+        (runIfLayerStepSucceeded (layerAppendEmbedding m status) (closeNativeLayerScan closeTM ht)))
+      (request.initialCfg (input := encA a) (S := Unit) layout) from rfl, Sequential.start_seq]
+    congr 1
     refine AuxPDA.Cfg.ext (Cfg.ext ?_ rfl rfl rfl rfl) rfl
-    change some machine.q₀ = some (Sum.inl none)
-    simp only [machine, checkedNativeLayerSweep, finishLayerStepIfSuccessful, seq_q₀]
-    change some (Sum.inl scan.2.q₀) = some (Sum.inl none)
+    change some scan.2.q₀ = some none
     simp only [scan, nativeLayerScan, runNativeLayerScan, repeatWhile_q₀]
   have hRequestWidth : (encLayerSweepRequest request).length ≤ 3 * width length := by
     have hR := hregWidth (initialLayerScanRegisters (count length) level target.val.val) rfl
@@ -7116,12 +7116,7 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
         reply.tapes.workTapeSymbols (Fin.last m) = some true ∧ Sequential.right reply = out := by
     obtain ⟨suffix, reply, he, hr, hh, rfl⟩ := (hCallTrace trace out hOut.2.1).mp hOut.1
     exact ⟨suffix, reply, he, hr, hh, hOut.2.2.1, hOut.2.2.2, rfl⟩
-  have hRadius : callRadius length ≤ spaceFactor * L := calc
-    callRadius length ≤ 2 * callRadius length + 1 := by omega
-    _ = 1 * (2 * callRadius length + 1) := (Nat.one_mul _).symm
-    _ ≤ (m + 1) * (2 * callRadius length + 1) :=
-      Nat.mul_le_mul_right _ (Nat.succ_pos m)
-    _ ≤ spaceFactor * L := hspace length
+  have hRadius : callRadius length ≤ callFactor * L := hCallRadius length
   refine ⟨hRequestWidth, hCallTime, ?_, ?_, ?_⟩
   · intro trace out hr i
     exact (hCallHeads trace out hr i).trans (Int.ofNat_le.mpr hRadius)
@@ -7132,7 +7127,7 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
       exact ⟨r.tally.targetWeight, hw.word, hw.width_le, hw.workspace⟩
     · intro cell hCell
       let tape := layerSweepStatusTape layout capacity
-      have hMarker := hRadius.trans (layerSweepResetMarker_length_ge spaceFactor length)
+      have hMarker := hRadius.trans (layerSweepResetMarker_length_ge callFactor length)
       have hall : ∀ initialTrace reached, call.runBranch start initialTrace = some reached →
           cell ≠ reached.tapes.workTapePos tape := by
         intro initialTrace reached hr he
