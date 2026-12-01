@@ -750,7 +750,7 @@ private theorem NativeLayerScanData.reset_runBranch {core capacity k : ℕ} {S Q
     let answer := encReplayWeightState ⟨seed, 0⟩
     let pack := 6 * word.length + 15
     let store := (2 + 3 * (word.length + 1) + 1) + (3 * answer.length + 10)
-    let clear := replayReplyClearClock answer (frame word)
+    let clear := replayReplyClearClock answer (delimit word)
     ReplayVisitReady layout next ([] : List (Fin N)) ⟨seed, 0⟩ ∧
       machine.HaltsWithin (pack + clock + (store + clear)) start ∧
       (∃ trace, machine.runBranch start trace = some done ∧
@@ -1045,7 +1045,7 @@ private def layerResetClock (weight : ReplayWeightState) (clock : ℕ) : ℕ :=
   let answer := encReplayWeightState weight.resetTotal
   6 * word.length + 15 + clock +
     ((2 + 3 * (word.length + 1) + 1) + (3 * answer.length + 10) +
-      replayReplyClearClock answer (frame word))
+      replayReplyClearClock answer (delimit word))
 
 open MultiTapeTM in
 private def layerResetRadius (weight : ReplayWeightState) (extra space radius : ℕ) : ℕ :=
@@ -1053,7 +1053,7 @@ private def layerResetRadius (weight : ReplayWeightState) (extra space radius : 
   let answer := encReplayWeightState weight.resetTotal
   max (radius + (6 * word.length + 15)) (max 1 radius + (space + extra)) +
     ((2 + 3 * (word.length + 1) + 1) + (3 * answer.length + 10) +
-      replayReplyClearClock answer (frame word))
+      replayReplyClearClock answer (delimit word))
 
 open MultiTapeTM in
 private abbrev nativePreparedReplayRoot {core capacity : ℕ} {S Replay : Type}
@@ -1250,7 +1250,7 @@ private theorem NativeLayerScanData.skip_runBranch {core capacity k : ℕ} {S Q 
     let done := ⟨data.withState none, cfg.stack⟩
     let pack := 6 * word.length + 15
     let store := (2 + 3 * (word.length + 1) + 1) + (3 * answer.length + 10)
-    let clear := replayReplyClearClock answer (frame word)
+    let clear := replayReplyClearClock answer (delimit word)
     machine.HaltsWithin (pack + clock + (store + clear)) start ∧
       (∃! trace, machine.runBranch start trace = some done) ∧
       NativeLayerScanData (N := N) layout done r.skip seed flag ∧
@@ -1298,7 +1298,7 @@ private theorem NativeLayerScanData.refresh_guard_runBranch {core capacity k : �
     let done := ⟨data.withState none, cfg.stack⟩
     let pack := 6 * word.length + 15
     let store := (2 + 3 * (flag.length + 1) + 1) + (3 * answer.length + 10)
-    let clear := replayReplyClearClock answer (frame word)
+    let clear := replayReplyClearClock answer (delimit word)
     machine.HaltsWithin (pack + clock + (store + clear)) start ∧
       (∃ trace, machine.runBranch start trace = some done ∧
         ∀ other out, machine.runBranch start other = some out → out.Halted →
@@ -1344,7 +1344,7 @@ private def layerGuardClock (r : LayerScanRegisters) (flag : List Bool) (clock :
   let word := encLayerScanRegisters r
   let answer := encBool (decide (r.cursor < r.limit))
   let store := (2 + 3 * (flag.length + 1) + 1) + (3 * answer.length + 10)
-  6 * word.length + 15 + clock + (store + replayReplyClearClock answer (frame word))
+  6 * word.length + 15 + clock + (store + replayReplyClearClock answer (delimit word))
 
 open MultiTapeTM in
 private def layerGuardRadius (r : LayerScanRegisters) (flag : List Bool)
@@ -1353,7 +1353,7 @@ private def layerGuardRadius (r : LayerScanRegisters) (flag : List Bool)
   let answer := encBool (decide (r.cursor < r.limit))
   let store := (2 + 3 * (flag.length + 1) + 1) + (3 * answer.length + 10)
   max (radius + (6 * word.length + 15)) (max 1 radius + (space + extra)) +
-    (store + replayReplyClearClock answer (frame word))
+    (store + replayReplyClearClock answer (delimit word))
 
 
 open MultiTapeTM in
@@ -1616,7 +1616,7 @@ private theorem NativeLayerScanReady.cursor_runBranch
     let prepared := nativeLayerPreparedCfg e prefixTape answer cfg
     let machine := queryAndChooseLayerGate tm query framing e phase
     let start := Sequential.start machine cfg
-    let cost := 12 * N.size + 53 + replayReplyClearClock (encOption encBits answer) (frame word)
+    let cost := 12 * N.size + 53 + replayReplyClearClock (encOption encBits answer) (delimit word)
     let queryRadius (r : ℕ) := max (r + (6 * word.length + 15))
       (max 1 r + (space + (m - (k + 1 + 1))))
     prepared.tapes.workTapePos = cfg.tapes.workTapePos ∧
@@ -1766,7 +1766,7 @@ private theorem NativeLayerScanReady.cursor_runBranch
       | some root => simp [encOption_some, encBits_apply, hwidth root ha]
     have hi := installLayerReplyClock_le ws N.size hrootLen
       (by simp [ws, flag, encBool_apply]) hanswerLen
-    have hcost : installLayerReplyClock ws + replayReplyClearClock (ws 2) (frame word) ≤ cost :=
+    have hcost : installLayerReplyClock ws + replayReplyClearClock (ws 2) (delimit word) ≤ cost :=
       Nat.add_le_add_right hi _
     refine ⟨before, ?_, ?_, ?_⟩
     · intro hskip htake
@@ -1826,10 +1826,10 @@ private theorem NativeLayerScanReady.gate_runBranch
       (Sequential.right (Sequential.right (Dispatch.embed
         (State := fun take => if take then Visit else layerMachineState skip) take out)) :
         AuxPDA.Cfg m Bool Bool (layerMachineState machine) input)
-    let cost := 12 * N.size + 53 + replayReplyClearClock (encOption encBits answer) (frame word)
+    let cost := 12 * N.size + 53 + replayReplyClearClock (encOption encBits answer) (delimit word)
     let pack := 6 * word.length + 15
     let store := (2 + 3 * (word.length + 1) + 1) + (3 * after.length + 10)
-    let clear := replayReplyClearClock after (frame word)
+    let clear := replayReplyClearClock after (delimit word)
     let advanceClock := pack + skipClock + (store + clear)
     let queryRadius (radius : ℕ) := max (radius + pack)
       (max 1 radius + (cursorSpace + (m - (kc + 1 + 1))))
@@ -2131,12 +2131,12 @@ private theorem compiledLayerRoot_at_entry {core : ℕ} {Replay : Type}
 
 open MultiTapeTM in
 private def layerCursorCost (word : List Bool) (answer : Option (List Bool)) (count : ℕ) : ℕ :=
-  12 * count.size + 53 + replayReplyClearClock (encOption encBits answer) (frame word)
+  12 * count.size + 53 + replayReplyClearClock (encOption encBits answer) (delimit word)
 
 open MultiTapeTM in
 private def layerSkipCost (word skipWord : List Bool) : ℕ :=
   ((2 + 3 * (word.length + 1) + 1) + (3 * skipWord.length + 10)) +
-    replayReplyClearClock skipWord (frame word)
+    replayReplyClearClock skipWord (delimit word)
 
 open MultiTapeTM in
 private def layerGateClock (r : LayerScanRegisters) (answer : Option (List Bool))
@@ -2166,7 +2166,7 @@ private theorem layerReset_bounds (weight : ReplayWeightState) (width clock spac
       layerResetRadius weight extra space 1 ≤ 1 + space + extra + layerQueryPadding width := by
   have ha := weight.resetTotal_length_le.trans hw
   simp only [layerResetClock, layerResetRadius, layerQueryPadding, replayReplyClearClock,
-    length_frame, max_self]
+    length_delimit, max_self]
   omega
 
 open MultiTapeTM in
@@ -2188,7 +2188,7 @@ private theorem layerGuard_bounds (r : LayerScanRegisters) (flag : List Bool)
       layerGuardRadius r flag extra space radius ≤
         radius + space + extra + layerQueryPadding width := by
   simp only [layerGuardClock, layerGuardRadius, layerQueryPadding, replayReplyClearClock,
-    length_frame, encBool_apply, List.length_singleton]
+    length_delimit, encBool_apply, List.length_singleton]
   omega
 
 open MultiTapeTM in
@@ -2218,7 +2218,7 @@ private theorem layerGate_bounds (r : LayerScanRegisters) (D : LayeredSemiUnboun
         (max visitRadius (max (replayRadius + 1) visitRadius)) ≤ gateRadius := by
   have hanswer := r.prepare_length_le D
   simp only [layerGateClock, layerGateRadius, layerCursorCost, layerSkipCost, layerQueryPadding,
-    replayReplyClearClock, length_frame, max_self]
+    replayReplyClearClock, length_delimit, max_self]
   omega
 
 open MultiTapeTM in
@@ -3039,11 +3039,11 @@ private theorem layerChildPayloadT_run (resume : Bool) (c : LayerChildCommand) :
   let left := encLayerReplyContext c.resume
   let right := encLayerSweepRequest c.request
   have hword : encOption encLayerControllerCommand (some (.child c)) =
-      true :: true :: false :: (frame left ++ right) := rfl
+      true :: true :: false :: (delimit left ++ right) := rfl
   rw [hword]
   have htag : (layerChildPayloadT resume).run (layerChildPayloadT resume).q₀
-      (true :: true :: false :: (frame left ++ right)) =
-      (layerChildPayloadT resume).run (.inr (some .marker)) (frame left ++ right) := rfl
+      (true :: true :: false :: (delimit left ++ right)) =
+      (layerChildPayloadT resume).run (.inr (some .marker)) (delimit left ++ right) := rfl
   rw [htag, layerChildPayloadT_run_frame]
   cases resume with
   | false => exact (readFrameT_run_false _).trans (dropDelimited_delimit_append left right)
@@ -4789,8 +4789,8 @@ private theorem writeLayerSweepEntry_runBranch {core capacity k : ℕ} {S Q : Ty
   change answer.length ≤ width at hanswer
   have hTime : (6 * raw.length + 15) + clock +
       ((2 + 3 * (old.length + 1) + 1) + (3 * answer.length + 10) +
-        replayReplyClearClock answer (frame raw)) ≤ clock + layerQueryPadding width := by
-    simp only [layerQueryPadding, replayReplyClearClock, length_frame]
+        replayReplyClearClock answer (delimit raw)) ≤ clock + layerQueryPadding width := by
+    simp only [layerQueryPadding, replayReplyClearClock, length_delimit]
     omega
   refine ⟨ht.mono hTime, ⟨trace, htrace, ?_⟩, ?_⟩
   · intro other out ho hh
@@ -4802,9 +4802,9 @@ private theorem writeLayerSweepEntry_runBranch {core capacity k : ℕ} {S Q : Ty
     change |out.tapes.workTapePos i| ≤ ((max (radius + (6 * raw.length + 15))
       (max 1 radius + (space + (m + 1 - (k + 1 + 1)))) +
       ((2 + 3 * (old.length + 1) + 1) + (3 * answer.length + 10) +
-        replayReplyClearClock answer (frame raw)) : ℕ) : ℤ) at hi
+        replayReplyClearClock answer (delimit raw)) : ℕ) : ℤ) at hi
     refine hi.trans (Int.ofNat_le.mpr ?_)
-    simp only [layerQueryPadding, replayReplyClearClock, length_frame]
+    simp only [layerQueryPadding, replayReplyClearClock, length_delimit]
     omega
 
 open MultiTapeTM in
@@ -7349,9 +7349,9 @@ private theorem layerChildControllerWidths (command : LayerChildCommand) (width 
     (hPacket : (layerChildControllerPacketWord command).length ≤ width) :
     1 ≤ width ∧ (encLayerReplyContext command.resume).length ≤ width ∧
       (encLayerSweepRequest command.request).length ≤ width := by
-  change (true :: true :: false :: (frame (encLayerReplyContext command.resume) ++
+  change (true :: true :: false :: (delimit (encLayerReplyContext command.resume) ++
     encLayerSweepRequest command.request)).length ≤ width at hPacket
-  simp only [List.length_cons, List.length_append, length_frame] at hPacket
+  simp only [List.length_cons, List.length_append, length_delimit] at hPacket
   omega
 
 open MultiTapeTM in
@@ -7403,8 +7403,8 @@ private theorem nativeLayerChildCall_correct {core capacity big : ℕ} {S : Type
   let cost := 8 * packet.length + continuation.length + raw.length + 28
   have hSplit : continuation.length + raw.length ≤ packet.length := by
     change continuation.length + raw.length ≤
-      (true :: true :: false :: (frame continuation ++ raw)).length
-    simp only [List.length_cons, List.length_append, length_frame]
+      (true :: true :: false :: (delimit continuation ++ raw)).length
+    simp only [List.length_cons, List.length_append, length_delimit]
     omega
   have hCost : cost ≤ loadClock := by
     change packet.length ≤ width at hWidth

@@ -113,7 +113,7 @@ private theorem frameReplayQuery_runBranch {k m : ℕ} {Q : Type}
     (cells : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ) (stack : List Bool)
     (hblank : ∀ i : Fin (k + 1), cells (query i.castSucc) = fun _ => none)
     (hhead : ∀ i : Fin (k + 1), heads (query i.castSucc) = 0) :
-    let pre := frame word
+    let pre := delimit word
     let raw := embed framing
       ((wordsCfgAt input 0 (some ()) ![[], word, []] []).shift ![1, 0, 0]) cells heads
     let packed := embed framing
@@ -170,7 +170,7 @@ private theorem clearedFramedQuery_eq {k m : ℕ} {Q : Type}
     (cells : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ)
     (hblank : ∀ i : Fin (k + 1), cells (query i.castSucc) = fun _ => none)
     (hhead : ∀ i : Fin (k + 1), heads (query i.castSucc) = 0) :
-    let pre := frame word
+    let pre := delimit word
     let raw := embed framing
       ((wordsCfgAt input 0 (some ()) ![[], word, []] []).shift ![1, 0, 0]) cells heads
     let packed := embed framing
@@ -440,7 +440,7 @@ private theorem updateFramedReplayRegister_runBranch {k m : ℕ} {Q : Type}
     (cells : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ) (stack : List Bool)
     (hblank : ∀ i : Fin (k + 1), cells (query i.castSucc) = fun _ => none)
     (hhead : ∀ i : Fin (k + 1), heads (query i.castSucc) = 0) :
-    let pre := frame word
+    let pre := delimit word
     let raw := embed framing
       ((wordsCfgAt input 0 (some ()) ![[], word, []] []).shift ![1, 0, 0]) cells heads
     raw.workTapes (copy 0) = tapeOfList old → raw.workTapePos (copy 0) = 0 →
@@ -620,22 +620,24 @@ private theorem layerQueryPadding_polynomiallyBounded (factor : ℕ) :
 open MultiTapeTM in
 private def packedLayerUpdateClock (first old answer : List Bool) (clock : ℕ) : ℕ :=
   let word := encPair encBits encBits (first, old)
-  let packing := 6 * first.length + 15 + ((frame first).length + 1 + ((frame first).length + 2))
+  let packing := 6 * first.length + 15 +
+    ((delimit first).length + 1 + ((delimit first).length + 2))
   let framing := 6 * word.length + 15
   let install := (2 * first.length + 1) + ((0 + 2 + 3 * (old.length + 1) + 1) +
     (3 * answer.length + 10))
-  packing + (framing + clock) + install + replayReplyClearClock answer (frame word)
+  packing + (framing + clock) + install + replayReplyClearClock answer (delimit word)
 
 open MultiTapeTM in
 private def packedLayerUpdateRadius (first old answer : List Bool)
     (extra space radius : ℕ) : ℕ :=
   let word := encPair encBits encBits (first, old)
-  let packing := 6 * first.length + 15 + ((frame first).length + 1 + ((frame first).length + 2))
+  let packing := 6 * first.length + 15 +
+    ((delimit first).length + 1 + ((delimit first).length + 2))
   let framing := 6 * word.length + 15
   let install := (2 * first.length + 1) + ((0 + 2 + 3 * (old.length + 1) + 1) +
     (3 * answer.length + 10))
-  max (radius + packing + framing) (max 1 (max radius (frame first).length) + (space + extra)) +
-    install + replayReplyClearClock answer (frame word)
+  max (radius + packing + framing) (max 1 (max radius (delimit first).length) + (space + extra)) +
+    install + replayReplyClearClock answer (delimit word)
 
 open MultiTapeTM in
 private theorem packedLayerUpdate_bounds (first old answer : List Bool)
@@ -645,7 +647,7 @@ private theorem packedLayerUpdate_bounds (first old answer : List Bool)
       packedLayerUpdateRadius first old answer extra space radius ≤
         radius + space + extra + layerQueryPadding width := by
   simp only [packedLayerUpdateClock, packedLayerUpdateRadius, layerQueryPadding,
-    replayReplyClearClock, length_frame, length_encPair, encBits_apply]
+    replayReplyClearClock, length_delimit, length_encPair, encBits_apply]
   omega
 
 open MultiTapeTM in
@@ -679,8 +681,9 @@ private theorem updatePackedReplayRegister_runBranch {k m : ℕ} {Q : Type}
             (packedLayerUpdateRadius first old answer (m - (k + 1 + 1)) space r : ℕ) := by
   intro raw done machine start
   let word := encPair encBits encBits (first, old)
-  let pre := frame word
-  let packing := 6 * first.length + 15 + ((frame first).length + 1 + ((frame first).length + 2))
+  let pre := delimit word
+  let packing := 6 * first.length + 15 +
+    ((delimit first).length + 1 + ((delimit first).length + 2))
   let framing := 6 * word.length + 15
   let install := (2 * first.length + 1) + ((0 + 2 + 3 * (old.length + 1) + 1) +
     (3 * answer.length + 10))
@@ -1059,9 +1062,9 @@ private def ReplayWeightState.resetTotal (w : ReplayWeightState) : ReplayWeightS
 open MultiTapeTM in
 private theorem ReplayWeightState.resetTotal_length_le (w : ReplayWeightState) :
     (encReplayWeightState w.resetTotal).length ≤ (encReplayWeightState w).length := by
-  change (frame w.seed ++ encNat 0).length ≤ (frame w.seed ++ encNat w.total).length
+  change (delimit w.seed ++ encNat 0).length ≤ (delimit w.seed ++ encNat w.total).length
   simpa only [List.length_append, encNat_apply, ← Nat.size_eq_bits_len] using
-    Nat.add_le_add_left (Nat.size_le_size (Nat.zero_le w.total)) (frame w.seed).length
+    Nat.add_le_add_left (Nat.size_le_size (Nat.zero_le w.total)) (delimit w.seed).length
 
 open MultiTapeTM MultiTapeTM.ComputableInSpace in
 private theorem replayWeightReset_inSpace :
@@ -1372,7 +1375,7 @@ private theorem updateFramedReplayRegister_fromCfg {m k : ℕ} {Q S : Type}
     let done := ⟨data.withState none, cfg.stack⟩
     let pack := 6 * word.length + 15
     let store := (2 + 3 * (old.length + 1) + 1) + (3 * answer.length + 10)
-    let clear := replayReplyClearClock answer (frame word)
+    let clear := replayReplyClearClock answer (delimit word)
     machine.HaltsWithin (pack + clock + (store + clear)) start ∧
       (∃! trace, machine.runBranch start trace = some done) ∧
       ∀ {radius : ℕ}, (∀ i, |cfg.tapes.workTapePos i| ≤ (radius : ℤ)) →
@@ -1464,7 +1467,7 @@ private theorem resetNativeLayerReplayWeight_runBranch
     let answer := encReplayWeightState weight.resetTotal
     let pack := 6 * word.length + 15
     let store := (2 + 3 * (word.length + 1) + 1) + (3 * answer.length + 10)
-    let clear := replayReplyClearClock answer (frame word)
+    let clear := replayReplyClearClock answer (delimit word)
     ReplayVisitReady layout next ([] : List (Fin count)) weight.resetTotal ∧
       machine.HaltsWithin (pack + clock + (store + clear)) start ∧
       (∃! trace, machine.runBranch start trace = some ⟨after.tapes.withState none, after.stack⟩) ∧
@@ -1599,7 +1602,7 @@ private theorem writeNativeLayerMore_runBranch {base capacity k : ℕ} {Q S : Ty
     let done := ⟨data.withState none, cfg.stack⟩
     let pack := 6 * word.length + 15
     let store := (2 + 3 * (old.length + 1) + 1) + (3 * answer.length + 10)
-    let clear := replayReplyClearClock answer (frame word)
+    let clear := replayReplyClearClock answer (delimit word)
     machine.HaltsWithin (pack + clock + (store + clear)) start ∧
       (∃! trace, machine.runBranch start trace = some done) ∧
       done.tapes.workTapeSymbols guardTape = some (decide (r.cursor < r.limit)) ∧
@@ -3381,7 +3384,7 @@ private theorem queryAndChooseLayerGate_correct {k m : ℕ} {Q : Type} {Phase : 
     (hcells : ∀ i : Fin 4, i ≠ 2 → cells (e i) = tapeOfList (ws i))
     (hheads : ∀ i : Fin 4, i ≠ 2 → heads (e i) = 0) :
     let word := encLayerScanRegisters registers
-    let pre := frame word
+    let pre := delimit word
     let raw := embed framing
       ((wordsCfgAt input 0 (some ()) ![[], word, []] []).shift ![1, 0, 0]) cells heads
     let prefixTape := query (Fin.last (k + 1))
