@@ -2068,6 +2068,7 @@ public import CslibFrontier.Logics.FirstOrder.Operator.LeastFixedPoint
 public import CslibFrontier.Foundations.Quantum.Algebra.LinearityTest
 public import CslibFrontier.Foundations.Analysis.Normed.UnitSphere
 public import CslibFrontier.Probability.PairwiseIndependentHash.ComponentGap
+public import CslibFrontier.Computability.Languages.QuantumContextFree
 public import CslibFrontier.Computability.Complexity.Reduction.LocalSelfReducibility.RuntimeAccess
 public import CslibFrontier.Computability.PolyTime.CSP.Gadget.ConstructionCompiler
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Diagram.CompileEdge
