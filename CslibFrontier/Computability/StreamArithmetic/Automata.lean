@@ -50,7 +50,7 @@ theorem toDig_val {d : ℤ} (h : IsSignedDigit d) : (toDig d).val = d := by
   omega
 
 theorem isSignedStream_val (x : ℕ → Dig) : IsSignedStream fun j => (x j).val := fun j =>
-  abs_le.2 (x j).2
+  abs_le.2 (x j).property
 
 namespace DigitAutomaton
 
@@ -80,7 +80,8 @@ end DigitAutomaton
 
 /-- The residue of the prefix through a place. -/
 theorem cast_intPrefix_succ {M : ℕ} (x : ℕ → ℤ) (K : ℕ) :
-    ((intPrefix x (K + 1) : ℤ) : ZMod M) = 2 * ((intPrefix x K : ℤ) : ZMod M) + (x (K + 1) : ℤ) := by
+    ((intPrefix x (K + 1) : ℤ) : ZMod M) =
+      2 * ((intPrefix x K : ℤ) : ZMod M) + (x (K + 1) : ℤ) := by
   rw [intPrefix_succ]; push_cast; ring
 
 /-- The automaton of averages. -/
@@ -127,7 +128,8 @@ instance : Finite Cmp := (Set.finite_Icc (-13 : ℤ) 13).to_subtype
   out s := ((if sel s.1 then s.2.1 else s.2.2).val / 16 : ℕ)
 
 theorem selAut_state (sel : ℤ → Bool) (x : Fin 2 → ℕ → Dig) (K : ℕ) :
-    ((selAut sel).state x (K + 1)).1.val = cmpPrefix (fun j => (x 0 j).val) (fun j => (x 1 j).val) K ∧
+    ((selAut sel).state x (K + 1)).1.val =
+      cmpPrefix (fun j => (x 0 j).val) (fun j => (x 1 j).val) K ∧
     ((selAut sel).state x (K + 1)).2 = (((intPrefix (fun j => (x 0 j).val) K : ℤ) : ZMod 256),
       ((intPrefix (fun j => (x 1 j).val) K : ℤ) : ZMod 256)) := by
   induction K with

@@ -238,7 +238,8 @@ noncomputable def round (hQ : ComputableInSpace (fun q : Fin n × ℕ => some q)
         (budget_natSub (budget_natAdd ht (budget_const 4)) hr.snd'.fst')))
     (by
       have hx := fst (encRound n D X) encB
-      have hf := budget_prod (budget_prod hx.snd'.fst' hx.snd'.snd'.snd') (snd (encRound n D X) encB)
+      have hf := budget_prod (budget_prod hx.snd'.fst' hx.snd'.snd'.snd') (snd (encRound n D X)
+          encB)
       exact budget_finite (fun q : (Store n D X × Fin n) × D => A.update q.1.1 q.1.2 q.2) hf)
 
 variable (hQ : ComputableInSpace (fun q : Fin n × ℕ => some q)
@@ -260,7 +261,8 @@ noncomputable def proc : Proc encNat encQ encB encB :=
         (budget_const (encB := encFinite (Fin n)) 0)
       have hzero := budget_finite (encC := encBool) (fun i : Fin n => (nextStream i).isSome) hq.snd'
       have h := budget_ite hzero (budget_optionSome hstay)
-        (budget_ite (budget_natLe hm (budget_const 0)) (budget_const none) (budget_optionSome hmove))
+        (budget_ite (budget_natLe hm (budget_const 0)) (budget_const none) (budget_optionSome
+          hmove))
       refine h.of_enc_eq fun x => ?_
       obtain ⟨t, m, i⟩ := x
       simp only [nextItem]

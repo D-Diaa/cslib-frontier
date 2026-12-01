@@ -112,7 +112,8 @@ theorem recWithCalls {body : (((φ × Option β) × List φ) × σ) × α → ((
     (h : ∀ a, Calls body encF encS a (W a) [] (((init a).1, none), (init a).2) (B a) (f a)) :
     ComputableInSpace f encA (encPair encB encS)
       fun a => S a + W a + B a + Nat.log2 (encA a).length := by
-  refine (recWithRuns hinit hbody fun a => (h a).runs (A := Nat.log2 (encA a).length) (fun _ => rfl) hb
+  refine (recWithRuns hinit hbody fun a => (h a).runs (A := Nat.log2 (encA a).length) (fun _ =>
+      rfl) hb
     (N := B a) (by simp)).weaken ⟨20 * b + 100, fun a => ?_⟩
   have h₁ : b ≤ b * (S a + W a + B a + Nat.log2 (encA a).length + 1) :=
     Nat.le_mul_of_pos_right _ (by omega)

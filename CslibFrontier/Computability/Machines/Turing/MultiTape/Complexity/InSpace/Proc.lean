@@ -198,7 +198,8 @@ end Seq
 section Map
 
 /-- The script with another result. -/
-@[expose] def mapScript (f : R → R') (p : Script Q β R) : Script Q β R' := p.bind fun r => .ret (f r)
+@[expose] def mapScript (f : R → R') (p : Script Q β R) : Script Q β R' :=
+  p.bind fun r => .ret (f r)
 
 /-- A function of the result. -/
 @[expose] def map (p : Proc encP encQ encB encR) (f : Par × R → R')
@@ -215,7 +216,8 @@ section Map
     have h := sumElimSnd (encE := encSum (encPair p.enc encQ) encR')
       (f := fun q : Par × (p.Z × Q) => Sum.inl q.2) (g := fun q : Par × R => Sum.inr (f q))
       (budget_sumInl (snd encP (encPair p.enc encQ))) (budget_sumInr hf)
-    exact budget_comp_linear h (budget_prod (fst encP (encPair p.enc (encOption encB))) p.view_space)
+    exact budget_comp_linear h (budget_prod (fst encP (encPair p.enc (encOption encB)))
+        p.view_space)
   follows x := by
     have h (q : Script Q β R) : ∀ c, Script.Follows (fun c => p.view (x, c)) (p.Saves x) q c →
         Script.Follows (fun c => (p.view (x, c)).elim .inl fun r => .inr (f (x, r))) (p.Saves x)
@@ -271,7 +273,8 @@ section Map
       (g := fun q : Par × R => Sum.inr q.2)
       (budget_sumInl (budget_prod hq.fst' (budget_comp_linear hf (budget_prod hx hq.snd'))))
       (budget_sumInr (snd encP encR))
-    exact budget_comp_linear h (budget_prod (fst encP (encPair p.enc (encOption encB))) p.view_space)
+    exact budget_comp_linear h (budget_prod (fst encP (encPair p.enc (encOption encB)))
+        p.view_space)
   follows x := by
     have h (q : Script Q β R) : ∀ c, Script.Follows (fun c => p.view (x, c)) (p.Saves x) q c →
         Script.Follows (fun c => (p.view (x, c)).elim (fun q => .inl (q.1, f (x, q.2))) .inr)
