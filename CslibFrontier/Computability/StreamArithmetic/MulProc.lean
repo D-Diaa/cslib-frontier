@@ -267,7 +267,93 @@ theorem budget_valid (hc : ComputableInSpace c enc encPar4 S) :
     simp only [Par4.k]
     omega
 
+/-- Addition of a term modulo a power of two, in natural numbers. -/
+theorem add_emod_toNat (a e w : ℕ) (d d' : ℤ) : ((a + d * d' * 2 ^ e) % 2 ^ w : ℤ).toNat =
+    if d * d' < 0 then (a + (2 ^ w - (d * d').natAbs * 2 ^ e % 2 ^ w)) % 2 ^ w
+    else (a + (d * d').natAbs * 2 ^ e) % 2 ^ w := by
+  have hw : (0 : ℤ) < 2 ^ w := by positivity
+  apply Int.ofNat.inj
+  change (((a + d * d' * 2 ^ e) % 2 ^ w : ℤ).toNat : ℤ) = _
+  rw [Int.toNat_of_nonneg (Int.emod_nonneg _ hw.ne')]
+  split_ifs with h
+  · change _ = (((a + (2 ^ w - (d * d').natAbs * 2 ^ e % 2 ^ w)) % 2 ^ w : ℕ) : ℤ)
+    have hlt : (d * d').natAbs * 2 ^ e % 2 ^ w ≤ 2 ^ w := (Nat.mod_lt _ (by positivity)).le
+    have habs : |d * d'| = -(d * d') := abs_of_neg h
+    push_cast [Nat.cast_sub hlt]
+    rw [habs, show (a : ℤ) + (2 ^ w - -(d * d') * 2 ^ e % 2 ^ w) =
+      (a - (-(d * d') * 2 ^ e) % 2 ^ w) + 2 ^ w by ring, Int.add_emod_right, Int.sub_emod,
+      Int.emod_emod, ← Int.sub_emod]
+    congr 1
+    ring
+  · change _ = (((a + (d * d').natAbs * 2 ^ e) % 2 ^ w : ℕ) : ℤ)
+    have habs : |d * d'| = d * d' := abs_of_nonneg (not_lt.1 h)
+    push_cast
+    rw [habs]
+
+variable {encB : Dig ↪ List Bool}
+
+theorem budget_add {d d' : α → Dig} (hc : ComputableInSpace c enc encPar4 S)
+    (hd : ComputableInSpace d enc encB S) (hd' : ComputableInSpace d' enc encB S) :
+    ComputableInSpace (fun x => (c x).add (d x) (d' x)) enc encNat S := by
+  obtain ⟨-, -, -, -, he, ha, -⟩ := budget_par4 hc
+  obtain ⟨hv, -, hμ, hb⟩ := budget_valid hc
+  have hw := budget_natAdd (budget_const 4) hμ
+  have hdd := budget_prod hd hd'
+  have hneg := budget_finite (encC := encBool)
+    (fun q : Dig × Dig => decide (q.1.val * q.2.val < 0)) hdd
+  have habs := budget_finite (encC := encNat)
+    (fun q : Dig × Dig => (q.1.val * q.2.val).natAbs) hdd
+  have hb' : (fun x => bandMargin (c x).k + 4) ≼ S :=
+    BigOLe.trans (.of_le_linear 1 4 fun x => by omega) hb
+  have hpow := budget_twoPow (budget_natMin he (budget_natAdd hμ (budget_const 4)))
+    (BigOLe.trans (.of_le fun x => min_le_right _ _) hb')
+  have hwpow := budget_twoPow hw (BigOLe.trans (.of_le fun x => by omega) hb')
+  have hmul := budget_natMul habs hpow
+  refine (budget_ite hv (budget_ite hneg
+    (budget_natMod (budget_natAdd ha (budget_natSub hwpow (budget_natMod hmul hwpow))) hwpow)
+    (budget_natMod (budget_natAdd ha hmul) hwpow)) ha).of_enc_eq fun x => ?_
+  simp only [Par4.add, add_emod_toNat, decide_eq_true_eq]
+
+variable {encQ : Option (Fin 2 × ℕ) ↪ List Bool}
+
+theorem budget_ask (hQ : ComputableInSpace (fun q : Fin 2 × ℕ => some q)
+      (encPair (encFinite (Fin 2)) encNat) encQ
+        fun q => (encPair (encFinite (Fin 2)) encNat q).length)
+    (hc : ComputableInSpace c enc encPar4 S) :
+    ComputableInSpace (fun x => (c x).askX) enc encQ S ∧
+      ComputableInSpace (fun x => (c x).askY) enc encQ S := by
+  obtain ⟨-, -, -, hm, -, -, hside⟩ := budget_par4 hc
+  obtain ⟨hv, ho, -, -⟩ := budget_valid hc
+  constructor
+  · refine (budget_ite hv (budget_comp_linear hQ (budget_prod
+      (budget_const (encB := encFinite (Fin 2)) 0) (budget_ite hside ho hm)))
+      (budget_const none)).of_enc_eq fun x => ?_
+    simp only [Par4.askX, placePair]
+    cases (c x).side <;> rfl
+  · refine (budget_ite hv (budget_comp_linear hQ (budget_prod
+      (budget_const (encB := encFinite (Fin 2)) 1) (budget_ite hside hm ho)))
+      (budget_const none)).of_enc_eq fun x => ?_
+    simp only [Par4.askY, placePair]
+    cases (c x).side <;> rfl
+
 end Budget
+
+variable {encQ : Option (Fin 2 × ℕ) ↪ List Bool} (encB : Dig ↪ List Bool)
+  (hQ : ComputableInSpace (fun q : Fin 2 × ℕ => some q) (encPair (encFinite (Fin 2)) encNat) encQ
+    fun q => (encPair (encFinite (Fin 2)) encNat q).length)
+
+/-- A round: read two digits and add their term. -/
+noncomputable def mulRound : Proc encPar4 encQ encB encNat :=
+  (Proc.ask (encR := encB) (fun c => c.askX) (fun x => x.2)
+    (budget_ask hQ (budget_id (.refl _))).1 (snd _ _)).seq
+    (Proc.ask (fun x => x.1.askY) (fun x => x.1.1.add x.1.2 x.2)
+      (budget_ask hQ (fst _ _)).2
+      (budget_add (fst _ _).fst' (fst _ _).snd' (snd _ _))) none
+
+/-- The loop over the sides. -/
+noncomputable def mulSide : Proc encPar3 encQ encB encNat :=
+  (mulRound encB hQ).forRange none (fun c => c.2.1) (fun _ => 0) (fun _ => 2) (snd _ _).fst'
+    (budget_const 0) (budget_const 2)
 
 end Proc
 
