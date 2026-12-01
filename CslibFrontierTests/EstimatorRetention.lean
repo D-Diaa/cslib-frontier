@@ -1,0 +1,55 @@
+/-
+Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Christian Reitwiessner
+-/
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetentionProc
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
+
+/-! # Boundary checks for the estimator's signed-digit retention comparison -/
+
+open Matrix.HierarchyParams.H4RankEnvironment
+open Cslib.SignedDigitStream Cslib.StreamArithmetic Turing.MultiTapeTM
+open Turing.MultiTapeTM.ComputableInSpace
+
+private theorem query_space :
+    ComputableInSpace (some : ℕ × ℕ → Option (ℕ × ℕ)) (encPair encNat encNat)
+      (encOption (encPair encNat encNat)) fun q => (encPair encNat encNat q).length :=
+  budget_optionSome (budget_id (.refl _))
+
+private def last (j : ℕ) : Dig := if j = 16 then ⟨1, by decide⟩ else zeroDig
+
+private def accept (size : ℕ → Dig) :
+    (Unit ⊕ Option (ℕ × ℕ)) → Bool → (Bool ⊕ Dig) × Bool
+  | .inl (), b => (.inl true, b)
+  | .inr (some (0, j)), b => (.inr (size j), b)
+  | .inr _, b => (.inr zeroDig, b)
+
+-- A tie rejects a representative, including when both streams are zero.
+example :
+    ((retentionProc (encFinite Dig) query_space 0 0 0).script 1).run
+      (accept fun _ => zeroDig) false = (false, false) := by
+  rw [run_retentionProc _ query_space 0 0 0 1 true (fun _ => zeroDig) (fun _ => zeroDig)
+    rfl (fun _ _ _ => rfl) (fun _ _ _ => rfl) rfl]
+  simp
+
+-- A strict difference at the final allowed place changes the decision.
+example :
+    ((retentionProc (encFinite Dig) query_space 0 0 0).script 1).run (accept last) true =
+      (true, true) := by
+  rw [run_retentionProc _ query_space 0 0 0 1 true last (fun _ => zeroDig)
+    rfl (fun _ _ _ => rfl) (fun _ _ _ => rfl) rfl]
+  norm_num [retentionPlace, streamPrefix, Finset.sum_range_succ, last, zeroDig]
+
+private def reject : (Unit ⊕ Option (ℕ × ℕ)) → Bool → (Bool ⊕ Dig) × Bool
+  | .inl (), b => (.inl false, b)
+  | .inr none, b => (.inr zeroDig, b)
+  | .inr (some _), b => (.inr zeroDig, !b)
+
+-- A rejected representative test requires no correct digit answers or digit state restoration.
+example :
+    ((retentionProc (encFinite Dig) query_space 0 0 0).script 1).run reject false =
+      (false, false) := by
+  simpa only [Bool.false_and] using
+    (run_retentionProc _ query_space 0 0 0 1 false (fun _ => zeroDig) (fun _ => zeroDig)
+      (oracle := reject) (s := false) rfl (by simp) (by simp) rfl)

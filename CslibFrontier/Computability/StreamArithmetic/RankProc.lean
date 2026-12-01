@@ -91,20 +91,25 @@ noncomputable abbrev encCmpRound : CmpPar × Cmp × ℕ ↪ List Bool :=
   encPair encCmpPar (encPair (encFinite Cmp) encNat)
 
 /-- The request of the first operand. -/
-@[expose] def cmpAsk₁ (c : CmpPar × Cmp × ℕ) : Option (ℕ × ℕ) := askOpt c.1.2.1 (c.1.1 - c.2.2)
+@[expose] def cmpAsk₁ : CmpPar × Cmp × ℕ → Option (ℕ × ℕ)
+  | ((place, first, _), _, offset) => askOpt first (place - offset)
 
 /-- The request of the second operand. -/
-@[expose] def cmpAsk₂ (c : CmpPar × Cmp × ℕ) : Option (ℕ × ℕ) := askOpt c.1.2.2 (c.1.1 - c.2.2)
+@[expose] def cmpAsk₂ : CmpPar × Cmp × ℕ → Option (ℕ × ℕ)
+  | ((place, _, second), _, offset) => askOpt second (place - offset)
 
 /-- The state after two digits. -/
-def cmpFin (q : (Cmp × Dig) × Dig) : Cmp :=
-  ⟨cmpStep q.1.1 (q.1.2.val - q.2.val), cmpStep_mem_Icc _ _⟩
+def cmpFin : (Cmp × Dig) × Dig → Cmp
+  | ((current, first), second) =>
+    ⟨cmpStep current (first.val - second.val), cmpStep_mem_Icc _ _⟩
 
 theorem cmpFin_val (q : (Cmp × Dig) × Dig) :
-    (cmpFin q).val = cmpStep q.1.1 (q.1.2.val - q.2.val) := by rfl
+    let ((current, first), second) := q
+    (cmpFin q).val = cmpStep current (first.val - second.val) := by rfl
 
 /-- The state after both digits. -/
-@[expose] def cmpNext (c : CmpPar × Cmp × ℕ) (d d' : Dig) : Cmp := cmpFin ((c.2.1, d), d')
+@[expose] def cmpNext : (CmpPar × Cmp × ℕ) → Dig → Dig → Cmp
+  | (_, current, _), first, second => cmpFin ((current, first), second)
 
 include hQ in
 theorem cmpAsk_space : ComputableInSpace cmpAsk₁ encCmpRound encQ
@@ -118,14 +123,15 @@ theorem cmpAsk_space : ComputableInSpace cmpAsk₁ encCmpRound encQ
     budget_askOpt hQ hc.snd'.snd' (budget_natSub hc.fst' hm)⟩
 
 theorem cmpDig_space : ComputableInSpace
-    (fun q : (CmpPar × Cmp × ℕ) × Dig => optDig q.1.1.2.1 q.2) (encPair encCmpRound encB) encB
-      fun q => (encPair encCmpRound encB q).length := by
+    (fun (((_, first, _), _, _), answer) => optDig first answer)
+    (encPair encCmpRound encB) encB fun q => (encPair encCmpRound encB q).length := by
   have hc : ComputableInSpace (fun q : (CmpPar × Cmp × ℕ) × Dig => q.1) (encPair encCmpRound encB)
     encCmpRound fun q => (encPair encCmpRound encB q).length := fst _ _
   exact budget_optDig encB hc.fst'.snd'.fst' (snd encCmpRound encB)
 
 theorem cmpNext_space : ComputableInSpace
-    (fun q : ((CmpPar × Cmp × ℕ) × Dig) × Dig => cmpNext q.1.1 q.1.2 (optDig q.1.1.1.2.2 q.2))
+    (fun ((((_, _, second), current, _), first), answer) =>
+      cmpFin ((current, first), optDig second answer))
     (encPair (encPair encCmpRound encB) encB) (encFinite Cmp)
       fun q => (encPair (encPair encCmpRound encB) encB q).length := by
   have hq : ComputableInSpace (fun q : ((CmpPar × Cmp × ℕ) × Dig) × Dig => q.1)
@@ -135,14 +141,18 @@ theorem cmpNext_space : ComputableInSpace
   have hd := hq.snd'
   have hd' := budget_optDig encB hc.fst'.snd'.snd' (snd (encPair encCmpRound encB) encB)
   have hs := hc.snd'.fst'
-  exact budget_finite (encC := encFinite Cmp) cmpFin (budget_prod (budget_prod hs hd) hd')
+  refine (budget_finite (encC := encFinite Cmp) cmpFin
+    (budget_prod (budget_prod hs hd) hd')).of_enc_eq ?_
+  rintro ⟨⟨⟨⟨_, _, _⟩, _, _⟩, _⟩, _⟩
+  rfl
 
 /-- A round of a comparison: read a digit of both operands. -/
 noncomputable def cmpRound : Proc encCmpRound encQ encB (encFinite Cmp) :=
-  (Proc.ask (encR := encB) cmpAsk₁ (fun q => optDig q.1.1.2.1 q.2) (cmpAsk_space hQ).1
-    (cmpDig_space encB)).seq
+  (Proc.ask (encR := encB) cmpAsk₁ (fun (((_, first, _), _, _), answer) => optDig first answer)
+    (cmpAsk_space hQ).1 (cmpDig_space encB)).seq
     (Proc.ask (encP := encPair encCmpRound encB) (fun q => cmpAsk₂ q.1)
-      (fun q => cmpNext q.1.1 q.1.2 (optDig q.1.1.1.2.2 q.2))
+      (fun ((((_, _, second), current, _), first), answer) =>
+        cmpFin ((current, first), optDig second answer))
       (budget_comp_linear (cmpAsk_space hQ).2 (fst encCmpRound encB)) (cmpNext_space encB)) none
 
 /-- **The comparison of two operands** by their prefixes through the place `K`. -/
@@ -154,22 +164,30 @@ noncomputable def cmpProc : Proc encCmpPar encQ encB (encFinite Cmp) :=
 variable {σ : Type} {oracle : Option (ℕ × ℕ) → σ → Dig × σ} {s : σ} {x : ℕ → ℕ → Dig}
 
 theorem run_cmpRound {c : CmpPar × Cmp × ℕ}
-    (hx : ∀ i j, c.1.2.1 = some i ∨ c.1.2.2 = some i → oracle (some (i, j)) s = (x i j, s))
+    (hx : let ((place, first, second), _, offset) := c
+      ∀ i, first = some i ∨ second = some i →
+        oracle (some (i, place - offset)) s = (x i (place - offset), s))
     (hn : (oracle none s).2 = s) :
+    let ((place, first, second), current, offset) := c
     ((cmpRound encB hQ).script c).run oracle s =
-      (⟨cmpStep c.2.1 ((optStream x c.1.2.1 (c.1.1 - c.2.2)).val -
-        (optStream x c.1.2.2 (c.1.1 - c.2.2)).val), cmpStep_mem_Icc _ _⟩, s) := by
-  have hask (a : Option ℕ) (ha : ∀ i, a = some i → c.1.2.1 = some i ∨ c.1.2.2 = some i) (j : ℕ) :
+      (⟨cmpStep current ((optStream x first (place - offset)).val -
+        (optStream x second (place - offset)).val), cmpStep_mem_Icc _ _⟩, s) := by
+  change ((cmpRound encB hQ).script c).run oracle s =
+    (⟨cmpStep c.2.1 ((optStream x c.1.2.1 (c.1.1 - c.2.2)).val -
+      (optStream x c.1.2.2 (c.1.1 - c.2.2)).val), cmpStep_mem_Icc _ _⟩, s)
+  let j := c.1.1 - c.2.2
+  have hask (a : Option ℕ) (ha : ∀ i, a = some i → c.1.2.1 = some i ∨ c.1.2.2 = some i) :
       (oracle (askOpt a j) s).2 = s ∧ optDig a (oracle (askOpt a j) s).1 = optStream x a j := by
     rcases a with _ | i
     · exact ⟨hn, rfl⟩
-    · have h := hx i j (ha i rfl)
+    · have h : oracle (some (i, j)) s = (x i j, s) := hx i (ha i rfl)
       simp only [askOpt, Option.map_some, h, optDig, Option.isSome_some, ↓reduceIte, optStream,
         and_self]
-  obtain ⟨h₁, h₁'⟩ := hask c.1.2.1 (fun i h => .inl h) (c.1.1 - c.2.2)
-  obtain ⟨h₂, h₂'⟩ := hask c.1.2.2 (fun i h => .inr h) (c.1.1 - c.2.2)
-  have hfst : ((Proc.ask (encR := encB) cmpAsk₁ (fun q => optDig q.1.1.2.1 q.2) (cmpAsk_space hQ).1
-      (cmpDig_space encB)).script c).run oracle s =
+  obtain ⟨h₁, h₁'⟩ := hask c.1.2.1 (fun i h => .inl h)
+  obtain ⟨h₂, h₂'⟩ := hask c.1.2.2 (fun i h => .inr h)
+  have hfst : ((Proc.ask (encR := encB) cmpAsk₁
+      (fun (((_, first, _), _, _), answer) => optDig first answer)
+      (cmpAsk_space hQ).1 (cmpDig_space encB)).script c).run oracle s =
         (optStream x c.1.2.1 (c.1.1 - c.2.2), s) := by
     rw [Proc.run_ask]
     exact Prod.ext h₁' h₁
@@ -180,11 +198,19 @@ theorem run_cmpRound {c : CmpPar × Cmp × ℕ}
 
 /-- **The procedure compares the prefixes.** -/
 theorem run_cmpProc {c : CmpPar}
-    (hx : ∀ i j, c.2.1 = some i ∨ c.2.2 = some i → oracle (some (i, j)) s = (x i j, s))
-    (hn : (oracle none s).2 = s) : ((cmpProc encB hQ).script c).run oracle s =
-      (⟨cmpPrefix (fun j => (optStream x c.2.1 j).val) (fun j => (optStream x c.2.2 j).val) c.1,
+    (hx : let (place, first, second) := c
+      ∀ i j, j ≤ place → first = some i ∨ second = some i →
+        oracle (some (i, j)) s = (x i j, s))
+    (hn : (oracle none s).2 = s) :
+    let (place, first, second) := c
+    ((cmpProc encB hQ).script c).run oracle s =
+      (⟨cmpPrefix (fun j => (optStream x first j).val) (fun j => (optStream x second j).val) place,
         cmpPrefix_mem_Icc _ _ _⟩, s) := by
-  rw [cmpProc, Proc.run_forDown hn c fun r i _ => run_cmpRound encB hQ (c := (c, r, i)) hx hn]
+  change ((cmpProc encB hQ).script c).run oracle s =
+    (⟨cmpPrefix (fun j => (optStream x c.2.1 j).val) (fun j => (optStream x c.2.2 j).val) c.1,
+      cmpPrefix_mem_Icc _ _ _⟩, s)
+  rw [cmpProc, Proc.run_forDown hn c fun r i _ =>
+    run_cmpRound encB hQ (c := (c, r, i)) (fun k hk => hx k _ (Nat.sub_le _ _) hk) hn]
   refine Prod.ext (Subtype.ext ?_) rfl
   have h (n : ℕ) (hn : n ≤ c.1 + 1) : (((List.range (c.1 + 1)).reverse.take n).foldl
       (fun (r : Cmp) i => (⟨cmpStep r ((optStream x c.2.1 (c.1 - i)).val -
@@ -216,12 +242,12 @@ abbrev encCntPar : CntPar ↪ List Bool := encPair (encPair encNat encNat) encNa
 /-- A round of a count. -/
 noncomputable def cntRound : Proc (encPair encCntPar (encPair encNat encNat)) encQ encB encNat :=
   ((cmpProc encB hQ).comap (encP' := encPair encCntPar (encPair encNat encNat))
-    (fun x => (x.1.1.1, some x.2.2, some x.1.2)) (by
+    (fun (((place, _), operand), _, current) => (place, some current, some operand)) (by
       have hx := fst encCntPar (encPair encNat encNat)
       have hy := snd encCntPar (encPair encNat encNat)
       exact budget_prod hx.fst'.fst' (budget_prod (budget_optionSome hy.snd')
         (budget_optionSome hx.snd')))).map
-    (fun x => if 0 ≤ x.2.val then x.1.2.1 + 1 else x.1.2.1) (by
+    (fun ((_, count, _), comparison) => if 0 ≤ comparison.val then count + 1 else count) (by
       have hx := (fst (encPair encCntPar (encPair encNat encNat)) (encFinite Cmp)).snd'.fst'
       have hc := snd (encPair encCntPar (encPair encNat encNat)) (encFinite Cmp)
       refine (budget_ite (budget_finite (encC := encBool) (fun c : Cmp => decide (0 ≤ c.val)) hc)
@@ -230,7 +256,8 @@ noncomputable def cntRound : Proc (encPair encCntPar (encPair encNat encNat)) en
 
 /-- The number of operands with a prefix at least that of a given one. -/
 noncomputable def cntProc : Proc encCntPar encQ encB encNat :=
-  (cntRound encB hQ).forRange none (fun _ => 0) (fun _ => 0) (fun x => x.1.2) (budget_const 0)
+  (cntRound encB hQ).forRange none (fun _ => 0) (fun _ => 0)
+    (fun ((_, count), _) => count) (budget_const 0)
     (budget_const 0) (fst _ _).snd' (fun _ i r => r ≤ i) (fun _ => le_rfl)
     (fun _ r i r' _ _ hr hr' => by
       obtain ⟨c, -, rfl⟩ := hr'
@@ -247,15 +274,15 @@ abbrev encSelRound : (ℕ × ℕ) × Option ℕ × ℕ ↪ List Bool :=
 
 /-- A round of the selection: count, and compare with the selected operand. -/
 noncomputable def selRound (k : ℕ) : Proc encSelRound encQ encB (encOption encNat) :=
-  ((cntProc encB hQ).comap (encP' := encSelRound) (fun x => (x.1, x.2.2)) (by
+  ((cntProc encB hQ).comap (encP' := encSelRound) (fun (par, _, i) => (par, i)) (by
     have hy := snd (encPair encNat encNat) (encPair (encOption encNat) encNat)
     exact budget_prod (fst _ _) hy.snd')).seq
     (((cmpProc encB hQ).comap (encP' := encPair encSelRound encNat)
-      (fun x => (x.1.1.1, some x.1.2.2, x.1.2.1)) (by
+      (fun (((place, _), best, i), _) => (place, some i, best)) (by
         have hx := fst encSelRound encNat
         exact budget_prod hx.fst'.fst' (budget_prod (budget_optionSome hx.snd'.snd')
           hx.snd'.fst'))).map
-      (fun x => select k x.1.1.2.1 x.1.1.2.2 x.1.2 x.2) (by
+      (fun (((_, best, i), count), comparison) => select k best i count comparison) (by
         have hx := fst (encPair encSelRound encNat) (encFinite Cmp)
         have hc := snd (encPair encSelRound encNat) (encFinite Cmp)
         refine (budget_ite (budget_boolAnd (budget_natLe (budget_const k) hx.snd')
@@ -284,7 +311,7 @@ theorem run_cntProc (K n i : ℕ) : ((cntProc encB hQ).script ((K, n), i)).run o
   have hround (r j : ℕ) : ((cntRound encB hQ).script (((K, n), i), r, j)).run oracle s =
       (if pre x i K ≤ pre x j K then r + 1 else r, s) := by
     rw [cntRound, Proc.script_map, Script.run_bind, Script.run_ret, Proc.script_comap,
-      run_cmpProc encB hQ (c := (K, some j, some i)) (fun i j _ => hx i j) hn]
+      run_cmpProc encB hQ (c := (K, some j, some i)) (fun i j _ _ => hx i j) hn]
     refine Prod.ext ?_ rfl
     simp only [optStream, cmpPrefix_nonneg_iff (isSignedStream_val _) (isSignedStream_val _), pre]
     congr
@@ -319,7 +346,7 @@ theorem run_selProc (k K n : ℕ) : ∃ b : Option ℕ, (∀ i, b = some i → i
     rw [selRound, Proc.script_seq, Proc.run_seqScript (r := cnt i) (s' := s) _ _
       (by rw [Proc.script_comap]; exact hc) hn, Proc.script_map,
       Script.run_bind, Script.run_ret, Proc.script_comap,
-      run_cmpProc encB hQ (c := (K, some i, b)) (fun i j _ => hx i j) hn]
+      run_cmpProc encB hQ (c := (K, some i, b)) (fun i j _ _ => hx i j) hn]
     refine Prod.ext ?_ rfl
     simp only [select, g, cnt]
     congr 1
@@ -387,8 +414,8 @@ abbrev encPick : (ℕ × ℕ) × Option ℕ ↪ List Bool :=
   encPair (encPair encNat encNat) (encOption encNat)
 
 /-- The request of a digit of the selected operand. -/
-@[expose] def pickAsk (x : ((ℕ × ℕ) × Option ℕ) × Option ℕ) : Option (ℕ × ℕ) :=
-  x.2.elim none fun j => askOpt x.1.2 j
+@[expose] def pickAsk : ((ℕ × ℕ) × Option ℕ) × Option ℕ → Option (ℕ × ℕ)
+  | ((_, selected), place) => place.elim none fun j => askOpt selected j
 
 include hQ in
 theorem pickAsk_space : ComputableInSpace pickAsk (encPair encPick (encOption encNat)) encQ
@@ -400,10 +427,11 @@ theorem pickAsk_space : ComputableInSpace pickAsk (encPair encPick (encOption en
 
 /-- The residue of the prefix of the selected operand, through four places more. -/
 noncomputable def pickRes : Proc encPick encQ encB encNat :=
-  ((((scanProc encB some_space).comap (encP' := encPick) (fun x => x.1.1 + 4)
+  ((((scanProc encB some_space).comap (encP' := encPick) (fun ((place, _), _) => place + 4)
     (budget_natAdd (fst (encPair encNat encNat) (encOption encNat)).fst' (budget_const 4))).mapAsk
       pickAsk (pickAsk_space hQ))).map
-    (fun x => if x.1.2.isSome then unshift (x.1.1.1 + 4) x.2 % 256 / 16 else 0) (by
+    (fun (((place, _), selected), residue) =>
+      if selected.isSome then unshift (place + 4) residue % 256 / 16 else 0) (by
       have hx := fst encPick encNat
       exact (budget_ite (budget_optionIsSome hx.snd') (budget_natDiv (budget_natMod
         (budget_unshift (budget_natAdd hx.fst'.fst' (budget_const 4)) (snd encPick encNat))
@@ -484,12 +512,35 @@ end RunRank
 
 section Saves
 
+private theorem length_cmpRound_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b)
+    (z : (cmpRound encB hQ).Z) : ((cmpRound encB hQ).enc z).length ≤ 2 * b + 3 := by
+  rcases z with z | ⟨d, o⟩
+  · change Unit at z
+    change (encSum encUnit (encPair encB (encOption encUnit)) (Sum.inl z)).length ≤ _
+    rw [encSum_inl, List.length_cons]
+    have : (encUnit z).length = 0 := rfl
+    omega
+  · change (encSum encUnit (encPair encB (encOption encUnit)) (Sum.inr (d, o))).length ≤ _
+    rw [encSum_inr, List.length_cons, length_encPair]
+    change Option Unit at o
+    have hlen : (encOption encUnit o).length ≤ 1 := by
+      cases o with
+      | none => exact Nat.zero_le _
+      | some _ => exact Nat.le_refl _
+    have := hB d
+    dsimp only
+    omega
+
 /-- The length of the frames of a comparison is logarithmic in the distance to the last place. -/
 theorem length_cmpProc_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b) {c : CmpPar}
     {z : (cmpProc encB hQ).Z} {i j : ℕ} (h : (cmpProc encB hQ).Saves c z (some (i, j))) :
+    let (place, first, second) := c
     ((cmpProc encB hQ).enc z).length ≤
-        2 * (encNat (c.1 - j)).length + 4 * Nat.card Cmp + 2 * b + 20 ∧ j ≤ c.1 ∧
-      (c.2.1 = some i ∨ c.2.2 = some i) := by
+        2 * (encNat (place - j)).length + 4 * Nat.card Cmp + 2 * b + 20 ∧ j ≤ place ∧
+      (first = some i ∨ second = some i) := by
+  change ((cmpProc encB hQ).enc z).length ≤
+      2 * (encNat (c.1 - j)).length + 4 * Nat.card Cmp + 2 * b + 20 ∧ j ≤ c.1 ∧
+    (c.2.1 = some i ∨ c.2.2 = some i)
   obtain ⟨r, m, z', hm, -, h, hz⟩ := Proc.saves_forDown h (by simp)
   have hr := length_encFinite_lt r
   have hm' : m < c.1 + 1 := hm
@@ -500,32 +551,35 @@ theorem length_cmpProc_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b) {c
       exact ⟨by rw [h.1], h.2⟩
   have hz' : ((cmpRound encB hQ).enc z').length ≤ 2 * b + 3 ∧ j = c.1 - m ∧
       (c.2.1 = some i ∨ c.2.2 = some i) := by
-    have henc₁ : ∀ z : Unit, (encSum encUnit (encPair encB (encOption encUnit))
-        (Sum.inl z : Unit ⊕ Dig × Option Unit)).length ≤ 2 * b + 3 := by
-      intro z
-      rw [encSum_inl, List.length_cons]
-      have : (encUnit z).length = 0 := rfl
-      omega
-    have henc₂ : ∀ (d : Dig) (z : Unit), (encSum encUnit (encPair encB (encOption encUnit))
-        (Sum.inr (d, some z) : Unit ⊕ Dig × Option Unit)).length ≤ 2 * b + 3 := by
-      intro d z
-      rw [encSum_inr, List.length_cons, length_encPair]
-      have := hB d
-      have : (encOption encUnit (some z)).length = 1 := rfl
-      dsimp only
-      omega
+    refine ⟨length_cmpRound_le encB hQ hB z', ?_⟩
     rcases z' with z' | ⟨d, o⟩
     · obtain ⟨h₁, h₂⟩ := hask (show some (i, j) = askOpt c.2.1 (c.1 - m) from h)
-      exact ⟨henc₁ z', h₂, .inl h₁⟩
+      exact ⟨h₂, .inl h₁⟩
     · obtain ⟨-, ⟨-, h⟩ | ⟨z'', hz'', h⟩⟩ := h
       · exact absurd h (by simp)
       · obtain rfl : o = some z'' := hz''
         obtain ⟨h₁, h₂⟩ := hask (show some (i, j) = askOpt c.2.2 (c.1 - m) from h)
-        exact ⟨henc₂ d z'', h₂, .inr h₁⟩
+        exact ⟨h₂, .inr h₁⟩
   obtain ⟨h₁, rfl, h₃⟩ := hz'
   refine ⟨hz.le.trans ?_, Nat.sub_le _ _, h₃⟩
   rw [show c.1 - (c.1 - m) = m by omega]
   omega
+
+/-- Every saved comparison frame fits in a bound logarithmic in the comparison place, including
+the frames at no-op requests between rounds and operands. -/
+theorem length_cmpProc_frame_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b) {c : CmpPar}
+    {z : (cmpProc encB hQ).Z} {q : Option (ℕ × ℕ)} (h : (cmpProc encB hQ).Saves c z q) :
+    ((cmpProc encB hQ).enc z).length ≤
+      2 * (encNat c.1).length + 4 * Nat.card Cmp + 2 * b + 20 := by
+  obtain ⟨r, i, hi, -, hcase⟩ := Proc.saves_forDown_cases h
+  have hr := length_encFinite_lt r
+  have hi' : (encNat i).length ≤ (encNat c.1).length := length_encNat_mono (Nat.le_of_lt_succ hi)
+  rcases hcase with ⟨_, hlen⟩ | ⟨z', _, hlen⟩
+  · change ((cmpProc encB hQ).enc z).length = _ at hlen
+    omega
+  · change ((cmpProc encB hQ).enc z).length = _ at hlen
+    have hz' := length_cmpRound_le encB hQ hB z'
+    omega
 
 theorem length_encNat_mono {m n : ℕ} (h : m ≤ n) : (encNat m).length ≤ (encNat n).length := by
   rw [length_encNat_eq_size, length_encNat_eq_size]
@@ -534,9 +588,13 @@ theorem length_encNat_mono {m n : ℕ} (h : m ≤ n) : (encNat m).length ≤ (en
 /-- The length of the frames of a count. -/
 theorem length_cntProc_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b) {c : CntPar}
     {z : (cntProc encB hQ).Z} {i j : ℕ} (h : (cntProc encB hQ).Saves c z (some (i, j))) :
-    ((cntProc encB hQ).enc z).length ≤ 6 * (encNat c.1.2).length +
-        2 * (encNat (c.1.1 - j)).length + 4 * Nat.card Cmp + 2 * b + 30 ∧ j ≤ c.1.1 ∧
-      (i < c.1.2 ∨ i = c.2) := by
+    let ((place, count), candidate) := c
+    ((cntProc encB hQ).enc z).length ≤ 6 * (encNat count).length +
+        2 * (encNat (place - j)).length + 4 * Nat.card Cmp + 2 * b + 30 ∧ j ≤ place ∧
+      (i < count ∨ i = candidate) := by
+  change ((cntProc encB hQ).enc z).length ≤ 6 * (encNat c.1.2).length +
+      2 * (encNat (c.1.1 - j)).length + 4 * Nat.card Cmp + 2 * b + 30 ∧ j ≤ c.1.1 ∧
+    (i < c.1.2 ∨ i = c.2)
   obtain ⟨r, m, z', -, hm, hr, h, hz⟩ := Proc.saves_forRange h (by simp)
   have hm' : m < c.1.2 := hm
   have hr' : r ≤ m := hr
@@ -545,7 +603,6 @@ theorem length_cntProc_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b) {c
   have hl₂ := length_encNat_mono (show m ≤ c.1.2 by omega)
   refine ⟨hz.le.trans ?_, h₂, ?_⟩
   · have h₁' : ((cntRound encB hQ).enc z').length ≤ _ := h₁
-    dsimp only at h₁'
     omega
   · simp only [Option.some.injEq] at h₃
     omega
@@ -578,7 +635,6 @@ theorem length_selProc_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b) {k
       omega
     rcases z' with z' | ⟨cnt, o⟩
     · obtain ⟨h₁, h₂, h₃⟩ := length_cntProc_le encB hQ hB (c := (c, m)) (z := z') h
-      dsimp only at h₁ h₂ h₃
       refine ⟨(henc₁ z').le.trans ?_, h₂, by omega⟩
       omega
     · obtain ⟨hcnt, ⟨-, h⟩ | ⟨z'', hz'', h⟩⟩ := h
@@ -587,7 +643,6 @@ theorem length_selProc_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b) {k
         obtain ⟨h₁, h₂, h₃⟩ := length_cmpProc_le encB hQ hB (c := (c.1, some m, r)) (z := z'') h
         have hcnt' : cnt ≤ max 0 c.2 := hcnt
         have hlc := length_encNat_mono (show cnt ≤ c.2 by omega)
-        dsimp only at h₁ h₂ h₃
         refine ⟨(henc₂ cnt z'').le.trans ?_, h₂, ?_⟩
         · omega
         · rcases h₃ with h₃ | h₃
