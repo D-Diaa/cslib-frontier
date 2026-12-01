@@ -218,7 +218,7 @@ theorem VecCallData.run_midpointRewardDigit {P : ℕ} [Fact P.Prime]
     (hr : HierarchyBase.symbol HP x = i →
       let z := (HierarchyBase.parent HP x).val
       readDigit z = (a.midpointRewardAtDigit P rounds N r i position readRow readVec z t, z)) :
-    (CopyParentRead.proc.script ()).run
+    ((CopyParentRead.proc zeroDig).script ()).run
       (CopyParentRead.oracle (copyEnter HP.m i) readDigit (fun z => (copyComplete HP.m P i z).2))
       x.val = (a.midpointRewardDigit P rounds N r i position readRow readVec x.val t, x.val) :=
   CopyParentRead.run_digit i x _ readDigit hr

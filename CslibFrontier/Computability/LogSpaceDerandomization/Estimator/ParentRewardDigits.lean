@@ -93,7 +93,7 @@ theorem run_parentRewardDigit {P : ℕ} [Fact P.Prime]
     (hr : HierarchyBase.symbol HP x = i →
       let z := (HierarchyBase.parent HP x).val
       readDigit z = (r.parentRewardAtDigit P rounds i read z t, z)) :
-    (CopyParentRead.proc.script ()).run
+    ((CopyParentRead.proc zeroDig).script ()).run
       (CopyParentRead.oracle (copyEnter HP.m i) readDigit (fun z => (copyComplete HP.m P i z).2))
       x.val = (r.parentRewardDigit P rounds i read x.val t, x.val) :=
   CopyParentRead.run_digit i x _ readDigit hr

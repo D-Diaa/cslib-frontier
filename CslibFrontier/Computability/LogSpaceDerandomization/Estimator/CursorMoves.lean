@@ -220,6 +220,31 @@ theorem copyComplete_cursor_lt (hu : u < P) : (copyComplete m P j u).2 < P := by
   · assumption
   · exact hu
 
+/-- At an in-range cursor the copy entry and completion leaves are inverse for the same symbol. -/
+theorem copyEnter_eq_true_iff_copyComplete (hv : v < P) :
+    copyEnter m j v = (true, u) ↔ copyComplete m P j u = (true, v) := by
+  rw [copyComplete_eq_true]
+  dsimp only [childNat]
+  constructor
+  · intro h
+    unfold copyEnter at h
+    split at h
+    · rename_i hsymbol
+      obtain ⟨-, rfl⟩ := Prod.mk.inj h
+      have hv' : v / (m + 1) * (m + 1) + j.val = v := by
+        rw [← hsymbol]
+        exact Nat.div_add_mod' _ _
+      simp [hv', hv]
+    · simp at h
+  · intro h
+    split at h
+    · have hq := Option.some.inj h
+      subst v
+      unfold copyEnter
+      rw [Nat.mul_add_mod_of_lt j.isLt, ite_eq_left rfl, Nat.mul_comm u (m + 1),
+        Nat.mul_add_div (Nat.succ_pos m), Nat.div_eq_of_lt j.isLt, Nat.add_zero]
+    · simp at h
+
 variable {HP : FourthRootHierarchyParams 16 1 16 32 8} [Fact P.Prime]
 
 /-- Copy entry tests the source symbol and moves to the parent from the copy line. -/
@@ -241,13 +266,6 @@ theorem copyComplete_eq_true_iff (j : Fin (HP.m + 1)) (w z : ZMod P) :
     copyComplete HP.m P j w.val = (true, z.val) ↔ childVertex HP j w = some z := by
   rw [copyComplete_eq_true, ← childVertex_map_val]
   simp [(ZMod.val_injective P).eq_iff]
-
-/-- The two copy leaves are inverse at the same symbol. For a copy line this applies once to
-the source symbol at entry and independently to the target symbol at completion. -/
-theorem copyEnter_eq_true_iff_copyComplete (j : Fin (HP.m + 1)) (z w : ZMod P) :
-    copyEnter HP.m j z.val = (true, w.val) ↔ copyComplete HP.m P j w.val = (true, z.val) := by
-  rw [copyEnter_eq_true_iff, copyComplete_eq_true_iff, childVertex_eq_some]
-  by_cases h : HierarchyBase.symbol HP z = j <;> simp [h]
 
 variable {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
 

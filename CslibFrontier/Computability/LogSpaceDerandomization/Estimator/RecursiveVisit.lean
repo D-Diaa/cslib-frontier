@@ -7,6 +7,7 @@ Authors: Christian Reitwiessner
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CopyParentRead
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CursorMoves
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorSpace
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductVisit
@@ -22,6 +23,9 @@ visit to an exact line.
 `Desc.recursiveVisit_eq_pos_of_ne_exact` proves agreement with the sparse term endpoint when
 the child lookups give the port positions. Only lookups whose clock has decreased by the
 descriptor's slack are used.
+
+`Desc.restoringCopyVisit_cursor` proves that the copy procedure restores the source cursor.
+`Desc.restoringCopyVisit_succeeds` identifies its successful result with an accepted endpoint.
 -/
 
 public section
@@ -48,8 +52,7 @@ private noncomputable def recursiveEndpoint (D : Desc m) (p : EstimatorParams) (
       let entered := copyEnter m i x
       if entered.1 then
         let parent ← lookup first entered.2
-        let completed := copyComplete m P j parent
-        if completed.1 then some completed.2 else none
+        childNat m P parent j
       else none
   | _ => if D.right % N = 0 then lookup first x else none
 
@@ -65,6 +68,86 @@ noncomputable def recursiveVisit (D : Desc m) (p : EstimatorParams) (τ : RowTas
 /-! ### A restoring product visit -/
 
 variable {S : Type} {K : ℕ}
+
+private def enterSource (i : Fin (m + 1)) (cursor : S → ℕ) (move : ℕ → S → S)
+    (s : S) : Bool × S :=
+  let next := copyEnter m i (cursor s)
+  (next.1, if next.1 then move next.2 s else s)
+
+private def copyTerminal (τ : RowTaskData m) (P : ℕ) (σ : EnvData 3)
+    (v : DescVisitData) (j : Fin (m + 1)) (parent : ℕ) : Bool :=
+  (childNat m P parent j).any (τ.frame.terminalFits P m v.terminalExponent v.word σ)
+
+/-- Enter a copy's source parent, visit the lower row port there, and restore the cursor.
+The lower visit checks the target symbol and terminal word at the child's destination. -/
+noncomputable def restoringCopyVisit {R : Type} [Finite R] (fallback : R)
+    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ) (move : ℕ → S → S)
+    (read : RowCallData m → (ℕ → Bool) → S → R × S) (s : S) : R × S :=
+  if D.right % N ≠ 0 then (fallback, s)
+  else
+    match D.kind, D.visitPrelude p τ M d P σ (cursor s), D.firstRowCall p τ rounds N M d P σ with
+    | .copy i j, some v, some r =>
+      let restore s := move (copyComplete m P i (cursor s)).2 s
+      ((CopyParentRead.proc fallback).script ()).run
+        (CopyParentRead.oracle (enterSource i cursor move)
+          (read r (copyTerminal τ P σ v j)) restore) s
+    | _, _, _ => (fallback, s)
+
+/-- A copy visit restores the caller's cursor if the lower visit preserves its own cursor. -/
+theorem restoringCopyVisit_cursor {R : Type} [Finite R] (fallback : R)
+    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ) (move : ℕ → S → S)
+    (read : RowCallData m → (ℕ → Bool) → S → R × S)
+    (hmove : ∀ z s, cursor (move z s) = z)
+    (hread : ∀ r check s, cursor (read r check s).2 = cursor s)
+    (s : S) (hcur : cursor s < P) (i j : Fin (m + 1)) (hk : D.kind = .copy i j) :
+    cursor (D.restoringCopyVisit fallback p τ rounds N M d P σ cursor move read s).2 =
+      cursor s := by
+  by_cases hport : D.right % N = 0
+  · cases hv : D.visitPrelude p τ M d P σ (cursor s) with
+    | none => simp [restoringCopyVisit, hport, hk, hv]
+    | some v =>
+      cases hr : D.firstRowCall p τ rounds N M d P σ with
+      | none => simp [restoringCopyVisit, hport, hk, hv, hr]
+      | some r =>
+        cases he : copyEnter m i (cursor s) with
+        | mk b parent =>
+          cases b
+          · simp [restoringCopyVisit, hport, hk, hv, hr, CopyParentRead.run_proc, enterSource, he]
+          · have hundo := (copyEnter_eq_true_iff_copyComplete hcur).mp he
+            simp [restoringCopyVisit, hport, hk, hv, hr, CopyParentRead.run_proc, enterSource, he,
+              hread, hmove, hundo]
+  · simp [restoringCopyVisit, hport]
+
+/-- With a lower lookup that checks its endpoint, the copy visit reports whether the
+recursive descriptor reaches an accepted endpoint. -/
+theorem restoringCopyVisit_succeeds (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ) (move : ℕ → S → S)
+    (read : RowCallData m → (ℕ → Bool) → S → Bool × S)
+    (lookup : RowCallData m → ℕ → Option ℕ)
+    (hmove : ∀ z s, cursor (move z s) = z)
+    (hread : ∀ r check s, (read r check s).1 = ((lookup r (cursor s)).filter check).isSome)
+    (s : S) (i j : Fin (m + 1)) (hk : D.kind = .copy i j) :
+    (D.restoringCopyVisit false p τ rounds N M d P σ cursor move read s).1 =
+      (D.recursiveVisit p τ rounds N M d P σ lookup (cursor s)).isSome := by
+  cases hv : D.visitPrelude p τ M d P σ (cursor s) with
+  | none => simp [restoringCopyVisit, recursiveVisit, hv, hk]
+  | some v =>
+    cases hr : D.firstRowCall p τ rounds N M d P σ with
+    | none => simp [restoringCopyVisit, recursiveVisit, recursiveEndpoint, hr, hk, hv]
+    | some r =>
+      by_cases hport : D.right % N = 0
+      · cases he : copyEnter m i (cursor s) with
+        | mk b parent =>
+          cases b
+          · simp [restoringCopyVisit, recursiveVisit, recursiveEndpoint, CopyParentRead.run_proc,
+              enterSource, hv, hr, hk, hport, he]
+          · simp only [restoringCopyVisit, hv, hr, hk, hport, ↓reduceIte,
+              CopyParentRead.run_proc, enterSource, he, hread, hmove, recursiveVisit,
+              recursiveEndpoint, bind, Option.bind_some]
+            cases lookup r parent <;> simp [copyTerminal]
+      · simp [restoringCopyVisit, recursiveVisit, recursiveEndpoint, hk, hv, hr, hport]
 
 /-- Run the restoring product procedure on a stored descriptor. The right visit runs the
 terminal check at its endpoint, using the original environment. The callbacks supply the
@@ -266,8 +349,7 @@ private theorem recursiveEndpoint_eq_termPt (hadm : D.Admissible p τ M d)
         | none => rfl
         | some z =>
           simp only [Option.map_some, Option.bind_some]
-          rw [copyComplete, ← childVertex_map_val]
-          cases childVertex HP j z <;> rfl
+          rw [← childVertex_map_val]
       · have he : x.val % (HP.m + 1) ≠ i.val := by
           simpa only [HierarchyBase.symbol, Fin.ext_iff] using hs
         simp only [copyEnter, he, hs, ↓reduceIte, Bool.false_eq_true, Option.map_none]

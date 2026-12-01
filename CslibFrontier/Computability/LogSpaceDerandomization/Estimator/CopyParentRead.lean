@@ -12,11 +12,11 @@ public import CslibFrontier.Computability.StreamArithmetic.NumProc
 import Mathlib.Tactic.DeriveFintype
 
 /-!
-# Reading a digit at the parent of a copy
+# Reading at the parent of a copy
 
-A copy can ask its parent for a row or detector digit without storing the source cursor.
-It enters through its source symbol, reads the digit at the parent, and appends the same
-source symbol to restore the cursor. A rejected entry needs no digit answer.
+A copy can ask its parent for a digit or a port test without storing the source cursor.
+It enters through its source symbol, reads the answer at the parent, and appends the same
+source symbol to restore the cursor. A rejected entry needs no parent answer.
 
 ## Main results
 
@@ -42,43 +42,47 @@ inductive Request where
   | restore
   deriving Fintype
 
-/-- The entry result or a digit. -/
-abbrev Answer := Bool ⊕ Dig
+/-- The entry result or the answer to the operation at the parent. -/
+abbrev Answer (R : Type) := Bool ⊕ R
 
 noncomputable section
 
-local instance : Fintype Dig := Fintype.ofFinite Dig
-
-private inductive Phase where
+private inductive Phase (R : Type) where
   | start
   | entered
   | reading
-  | restoring (digit : Dig)
+  | restoring (result : R)
   deriving Fintype
 
-private def reply : Answer → Dig := Sum.elim (fun _ => zeroDig) id
+private instance {R : Type} [Finite R] : Finite (Phase R) :=
+  letI : Fintype R := Fintype.ofFinite R
+  Finite.of_fintype _
 
-private def view : Phase × Option Answer → (Phase × Request) ⊕ Dig
+private def reply {R : Type} (fallback : R) : Answer R → R := Sum.elim (fun _ => fallback) id
+
+private def view {R : Type} (fallback : R) :
+    Phase R × Option (Answer R) → (Phase R × Request) ⊕ R
   | (.start, _) => .inl (.entered, .enter)
   | (.entered, some (.inl true)) => .inl (.reading, .read)
-  | (.entered, _) => .inr zeroDig
-  | (.reading, some a) => .inl (.restoring (reply a), .restore)
-  | (.reading, none) => .inr zeroDig
-  | (.restoring digit, _) => .inr digit
+  | (.entered, _) => .inr fallback
+  | (.reading, some a) => .inl (.restoring (reply fallback a), .restore)
+  | (.reading, none) => .inr fallback
+  | (.restoring result, _) => .inr result
 
-private def script : Script Request Answer Dig :=
+private def script {R : Type} (fallback : R) : Script Request (Answer R) R :=
   .ask .enter fun
-    | .inl true => .ask .read fun a => .ask .restore fun _ => .ret (reply a)
-    | _ => .ret zeroDig
+    | .inl true => .ask .read fun a => .ask .restore fun _ => .ret (reply fallback a)
+    | _ => .ret fallback
 
-/-- Read a digit at the parent and then restore the cursor. -/
-noncomputable def proc : Proc encUnit (encFinite Request) (encFinite Answer) encDig where
-  Z := Phase
+/-- Read a finite answer at the parent and then restore the cursor. -/
+noncomputable def proc {R : Type} [Finite R] (fallback : R) :
+    Proc encUnit (encFinite Request) (encFinite (Answer R)) (encFinite R) where
+  Z := Phase R
   enc := encFinite _
   start _ := .start
-  view x := view x.2
-  script _ := script
-  Saves _ z q := ∃ state, view state = .inl (z, q)
+  view x := view fallback x.2
+  script _ := script fallback
+  Saves _ z q := ∃ state, view fallback state = .inl (z, q)
   Res _ _ := True
   start_space := budget_const _
   view_space := of_finite _
@@ -89,35 +93,37 @@ noncomputable def proc : Proc encUnit (encFinite Request) (encFinite Answer) enc
     · cases accepted
       · rfl
       · exact ⟨.reading, rfl, ⟨(.entered, some (.inl true)), rfl⟩, fun a =>
-          ⟨.restoring (reply a), rfl, ⟨(.reading, some a), rfl⟩, fun _ => rfl⟩⟩
+          ⟨.restoring (reply fallback a), rfl, ⟨(.reading, some a), rfl⟩, fun _ => rfl⟩⟩
     · rfl
   all := by
-    have h (q : Script Request Answer Dig) : q.All (fun _ => True) := by
+    have h (q : Script Request (Answer R) R) : q.All (fun _ => True) := by
       induction q with
       | pure => trivial
       | liftBind _ _ ih => exact ih
-    exact fun _ => h script
+    exact fun _ => h (script fallback)
 
 /-- The saved frame and child request have fixed finite size. -/
-theorem proc_lengths : ∃ C : ℕ, ∀ (z : proc.Z) (q : Request),
-    (proc.enc z).length + (encFinite Request q).length ≤ C :=
-  ⟨Nat.card Phase + Nat.card Request, fun z q =>
-    Nat.add_le_add (length_encFinite_lt (α := Phase) z).le (length_encFinite_lt q).le⟩
+theorem proc_lengths {R : Type} [Finite R] (fallback : R) :
+    ∃ C : ℕ, ∀ (z : (proc fallback).Z) (q : Request),
+      ((proc fallback).enc z).length + (encFinite Request q).length ≤ C :=
+  ⟨Nat.card (Phase R) + Nat.card Request, fun z q =>
+    Nat.add_le_add (length_encFinite_lt (α := Phase R) z).le (length_encFinite_lt q).le⟩
 
 /-- Interpret the entry, read, and restore requests. -/
-def oracle {S : Type} (enter : S → Bool × S) (read : S → Dig × S) (restore : S → S) :
-    Request → S → Answer × S
+def oracle {S R : Type} (enter : S → Bool × S) (read : S → R × S) (restore : S → S) :
+    Request → S → Answer R × S
   | .enter, s => (.inl (enter s).1, (enter s).2)
   | .read, s => (.inr (read s).1, (read s).2)
   | .restore, s => (.inl true, restore s)
 
-/-- On success the run returns the digit read at the parent after applying the restoration. -/
-theorem run_proc {S : Type} (enter : S → Bool × S) (read : S → Dig × S) (restore : S → S)
-    (s : S) : (proc.script ()).run (oracle enter read restore) s =
+/-- On success the run returns the parent operation's answer after applying the restoration. -/
+theorem run_proc {S R : Type} [Finite R] (fallback : R) (enter : S → Bool × S)
+    (read : S → R × S) (restore : S → S) (s : S) :
+    ((proc fallback).script ()).run (oracle enter read restore) s =
       if (enter s).1 then
         let r := read (enter s).2
         (r.1, restore r.2)
-      else (zeroDig, (enter s).2) := by
+      else (fallback, (enter s).2) := by
   cases h : enter s with
   | mk accepted z =>
     cases accepted <;> simp only [proc, script, Script.run_ask, Script.run_ret, oracle, h,
@@ -134,12 +140,12 @@ theorem run_proc_of_copy {HP : Matrix.FourthRootHierarchyParams 16 1 16 32 8}
     {P : ℕ} [Fact P.Prime] (i : Fin (HP.m + 1)) (x : ZMod P)
     (hi : HierarchyBase.symbol HP x = i) (read : ℕ → Dig × ℕ)
     (hr : (read (HierarchyBase.parent HP x).val).2 = (HierarchyBase.parent HP x).val) :
-    (proc.script ()).run (oracle (copyEnter HP.m i) read
+    ((proc zeroDig).script ()).run (oracle (copyEnter HP.m i) read
       (fun z => (copyComplete HP.m P i z).2)) x.val =
       ((read (HierarchyBase.parent HP x).val).1, x.val) := by
   let parent := HierarchyBase.parent HP x
   have he := (copyEnter_eq_true_iff i x parent).mpr ⟨hi, rfl⟩
-  have hc := (copyEnter_eq_true_iff_copyComplete i x parent).mp he
+  have hc := (copyEnter_eq_true_iff_copyComplete x.val_lt).mp he
   rw [run_proc, he]
   change ((read parent.val).1, (copyComplete HP.m P i (read parent.val).2).2) = _
   have hr' : (read parent.val).2 = parent.val := hr
@@ -153,7 +159,7 @@ theorem run_digit {HP : Matrix.FourthRootHierarchyParams 16 1 16 32 8}
     (hr : HierarchyBase.symbol HP x = i →
       let z := (HierarchyBase.parent HP x).val
       read z = (atParent z, z)) :
-    (proc.script ()).run (oracle (copyEnter HP.m i) read
+    ((proc zeroDig).script ()).run (oracle (copyEnter HP.m i) read
       (fun z => (copyComplete HP.m P i z).2)) x.val = (digit i atParent x.val, x.val) := by
   by_cases hi : HierarchyBase.symbol HP x = i
   · have he := (copyEnter_eq_true_iff i x (HierarchyBase.parent HP x)).mpr ⟨hi, rfl⟩

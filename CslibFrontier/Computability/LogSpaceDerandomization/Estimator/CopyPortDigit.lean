@@ -78,7 +78,7 @@ theorem Desc.copyCall_of_pos {HP : FourthRootHierarchyParams 16 1 16 32 8}
       rfl
     have henter := (copyEnter_eq_true_iff i x parent).mpr ⟨hi, rfl⟩
     exact ⟨hcall, hadm.budget_add_slack_le, henter,
-      (copyEnter_eq_true_iff_copyComplete i x parent).mp henter, Option.bind_eq_some_iff.mp hpt⟩
+      (copyEnter_eq_true_iff_copyComplete x.val_lt).mp henter, Option.bind_eq_some_iff.mp hpt⟩
   · cases hpos
 
 /-- The operands of a value multiplied by the copy weight. -/

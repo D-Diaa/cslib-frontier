@@ -129,6 +129,27 @@ example :
       D.recursiveVisit p τ 3 2 3 2 11 env (fun _ z => some z) 4 = none := by
   decide
 
+-- The native copy test restores the source both for an available target and in a partial block.
+example :
+    let p : EstimatorParams := { params with walk := 0, pad := 1 }
+    let τ : RowTaskData 3 := { storedBin with stage := 1 }
+    let D : Desc 3 := { descriptor 3 0 0 with kind := .copy 1 3 }
+    let read (offset : ℕ) (_ : RowCallData 3) (check : ℕ → Bool) (x : ℕ) :=
+      (check (x + offset), x)
+    let visit (offset : ℕ) := D.restoringCopyVisit false p τ 3 2 3 2 11 env id
+      (fun z _ => z) (read offset) 5
+    visit 0 = (true, 5) ∧ visit 1 = (false, 5) := by
+  intro p τ D read visit
+  have hr (k : ℕ) : (visit k).2 = 5 :=
+    D.restoringCopyVisit_cursor false p τ 3 2 3 2 11 env id (fun z _ => z) (read k)
+      (fun _ _ => rfl) (fun _ _ _ => rfl) 5 (by decide) 1 3 rfl
+  have hv (k : ℕ) : (visit k).1 =
+      (D.recursiveVisit p τ 3 2 3 2 11 env (fun _ z => some (z + k)) 5).isSome :=
+    D.restoringCopyVisit_succeeds p τ 3 2 3 2 11 env id (fun z _ => z) (read k)
+      (fun _ z => some (z + k)) (fun _ _ => rfl) (by intros; simp [read]) 5 1 3 rfl
+  exact ⟨Prod.ext ((hv 0).trans (by decide)) (hr 0),
+    Prod.ext ((hv 1).trans (by decide)) (hr 1)⟩
+
 -- A failed midpoint skips the right action, and either path reverses the left move.
 example :
     let left (s : ℕ × Bool) : Option (Fin 1 × (ℕ × Bool)) := some (0, (s.1 + 1, s.2))
@@ -212,9 +233,10 @@ example :
     let read (z : ℕ) := (Cslib.StreamArithmetic.toDig z, z)
     let enter := copyEnter 3 (1 : Fin 4)
     let restore z := (copyComplete 3 7 (1 : Fin 4) z).2
-    (CopyParentRead.proc.script ()).run (CopyParentRead.oracle enter read restore) 5 =
+    ((CopyParentRead.proc Cslib.StreamArithmetic.zeroDig).script ()).run
+        (CopyParentRead.oracle enter read restore) 5 =
         (Cslib.StreamArithmetic.toDig 1, 5) ∧
-      (CopyParentRead.proc.script ()).run
+      ((CopyParentRead.proc Cslib.StreamArithmetic.zeroDig).script ()).run
         (CopyParentRead.oracle enter (fun z => (Cslib.StreamArithmetic.toDig z, 0)) restore) 6 =
           (Cslib.StreamArithmetic.zeroDig, 6) := by
   dsimp only
@@ -321,7 +343,7 @@ open Cslib.SignedDigitStream Cslib.StreamArithmetic Turing.MultiTapeTM in
 example (h : 0 < HP.m) :
     let r : VecCallData := ⟨⟨0, 0, [], 1, .reward⟩, 7, env⟩
     let i : Fin (HP.m + 1) := 0
-    (CopyParentRead.proc.script ()).run
+    ((CopyParentRead.proc zeroDig).script ()).run
       (CopyParentRead.oracle (copyEnter HP.m i) (fun z => (toDig 1, z + 1))
         (fun z => (copyComplete HP.m 3 i z).2)) 1 =
       (r.parentRewardDigit 3 1 i (fun _ _ => unitBitDigit 0) 1 0, 1) := by
