@@ -276,7 +276,10 @@ private theorem run_eq_of_pure {Q R σ : Type} {f : Q → Dig} {oracle : Q → �
     p.run oracle s = ((p.run (fun q (u : Unit) => (f q, u)) ()).1, s) := by
   induction p with
   | pure r => rfl
-  | liftBind q next ih => simp only [Script.run, h, ih]
+  | liftBind q next ih =>
+    change Script.run oracle (next (oracle q s).1) (oracle q s).2 = _
+    rw [h]
+    exact ih (f q)
 
 namespace NumCtx
 

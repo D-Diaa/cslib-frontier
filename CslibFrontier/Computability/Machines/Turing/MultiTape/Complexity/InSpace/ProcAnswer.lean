@@ -96,7 +96,8 @@ theorem run_mapAns (p : Proc encP encQ encB encR) {g : β' → β}
   induction p.script x generalizing s with
   | pure r => rfl
   | liftBind q next ih =>
-    simp only [Script.mapAns, Script.run, ih]
+    refine (ih (g (oracle' q s).1) (oracle' q s).2).trans ?_
+    change _ = Script.run oracle (next (oracle q s).1) (oracle q s).2
     rw [← h]
 
 end Proc
