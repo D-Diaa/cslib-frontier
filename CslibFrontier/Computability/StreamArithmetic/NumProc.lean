@@ -335,6 +335,11 @@ theorem run_node {σ : Type} (read : ι → ℕ → σ → Dig × σ) {c : NumCt
   funext q state
   cases q.bind c.step <;> rfl
 
+/-- At a leaf the run returns the reader's digit and updated state. -/
+theorem run_leaf {σ : Type} (read : ι → ℕ → σ → Dig × σ) {c : NumCtx ι} {i : ι}
+    (hc : c.node.leaf? = some i) (s : σ) : run read c s = read i c.place s := by
+  rw [run, hc]
+
 /-- The digit of a node from the digits of its leaves. -/
 noncomputable def dig (x : ι → ℕ → Dig) (c : NumCtx ι) : Dig :=
   (run (fun i j (u : Unit) => (x i j, u)) c ()).1

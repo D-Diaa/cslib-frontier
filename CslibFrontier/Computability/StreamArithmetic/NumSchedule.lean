@@ -8,9 +8,11 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.StreamArithmetic.NumProc
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcSystemEval
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Finite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
@@ -33,6 +35,7 @@ caller reconstructs the outer digit place of a reciprocal.
   requests.
 * `Cslib.StreamArithmetic.NumExpr.ScheduleContext`: the node and places reconstructed above
   the waiting frames, with a cap for the unary places required by the procedures.
+* `Cslib.StreamArithmetic.NumExpr.system`: the procedures and leaf reads on one stack.
 
 ## Main results
 
@@ -42,6 +45,8 @@ caller reconstructs the outer digit place of a reciprocal.
   paid by the caller's clock and its request goes to a shallower node.
 * `Cslib.StreamArithmetic.NumExpr.ScheduleContext.length_step_le`: the reconstruction step
   adds length proportional to the request.
+* `Cslib.StreamArithmetic.NumExpr.computableInSpace_run`: the bounded stack computes the
+  stateful result of a fixed expression with certified operand readers.
 -/
 
 public section
@@ -327,6 +332,440 @@ theorem run_proc {S : Type} (n : e.ScheduledNode) (c : e.ScheduleContext)
   rw [proc, Proc.script_comap, parameters, min_eq_left ht, min_eq_left hk]
   exact ScheduledNode.run_proc n hleaf c.place c.outer read s
 
+private def rank (p : e.ScheduleContext) : ℕ :=
+  p.node.elim 0 fun n => n.val.depth + 1
+
+private def Legal (p : e.ScheduleContext) (B G : ℕ) : Prop :=
+  p.cap = B ∧ p.place ≤ B ∧ p.outer ≤ B ∧
+    ∀ n : e.ScheduledNode, p.node = some n →
+      n.val.clock p.place p.outer + n.val.depth * G ≤ B
+
+private theorem saved_context {p : e.ScheduleContext} {n : e.ScheduledNode} {B G : ℕ}
+    {q : Option e.OperandCall} {z : (proc n).Z}
+    (hp : p.Legal B G) (hn : p.node = some n) (hg : n.val.gap ≤ G)
+    (hs : (proc n).Saves p z q) :
+    (p.step q).Legal B G ∧ (p.step q).rank < p.rank ∧
+      ((proc n).enc z).length ≤ n.val.slack + 64 * B := by
+  have hclock := hp.2.2.2 n hn
+  have hclock' : n.val.clock p.place p.outer ≤ B := by omega
+  change (ScheduledNode.proc n).Saves (parameters p) z q at hs
+  rw [parameters, min_eq_left (hp.1 ▸ hp.2.1), min_eq_left (hp.1 ▸ hp.2.2.1)] at hs
+  cases q with
+  | none =>
+    have hlen := ScheduledNode.saves_none hs
+    refine ⟨?_, ?_, hlen.trans (by omega)⟩
+    · exact ⟨hp.1, Nat.zero_le _, Nat.zero_le _, fun _ h => nomatch h⟩
+    · simp [step, rank, hn]
+  | some r =>
+    obtain ⟨hd, hlen, hgap⟩ := ScheduledNode.saves_some hs
+    change r.node.val.depth < n.val.depth at hd
+    change max r.place (r.context ⟨n.val, p.place, p.outer⟩).clock ≤
+      n.val.clock p.place p.outer + n.val.gap at hgap
+    change ((proc n).enc z).length + 64 * (r.context ⟨n.val, p.place, p.outer⟩).clock ≤
+      n.val.slack + 64 * n.val.clock p.place p.outer at hlen
+    have hpay : r.node.val.depth * G + G ≤ n.val.depth * G := by
+      rw [← Nat.succ_mul]
+      exact Nat.mul_le_mul_right _ (Nat.succ_le_of_lt hd)
+    have hplace : r.place ≤ B := by omega
+    have houter := (p.outerFor_le r.slot).trans (max_le hp.2.1 hp.2.2.1)
+    refine ⟨⟨hp.1, hplace, houter, ?_⟩, ?_, by omega⟩
+    · intro m hm
+      change some r.node = some m at hm
+      obtain rfl := Option.some.inj hm
+      have hnext : (r.context ⟨n.val, p.place, p.outer⟩).clock + r.node.val.depth * G ≤ B := by
+        omega
+      simpa only [step, outerFor, hn, Option.elim_some, OperandCall.context, NumCtx.clock]
+        using hnext
+    · simpa only [step, rank, hn, Option.elim_some, Nat.add_lt_add_iff_right] using hd
+
 end ScheduleContext
+
+private def procedureKind (n : e.ScheduledNode) : Option e.ScheduledNode :=
+  if n.val.leaf?.isSome then none else some n
+
+/-- Waiting registers framed as the request followed by the list of waiting frames. Each
+frame keeps its request and optional tagged arithmetic state. -/
+noncomputable abbrev encScheduledRegisters (e : NumExpr ι) :=
+  encPair (encScheduledRequest e) (encList (encPair (encScheduledRequest e) (encOption
+    (encSigma (encFinite e.ScheduledNode) fun n => (ScheduleContext.proc n).enc))))
+
+/-- The optional leaf node, binary place and shared state, framed in that order. -/
+noncomputable abbrev encScheduledLeaf (e : NumExpr ι) {σ : Type} (encS : σ ↪ List Bool) :=
+  encPair (encPair (encOption (encFinite e.ScheduledNode)) encNat) encS
+
+private def leafData {σ : Type} (s : σ) (q : Option e.OperandCall) :
+    (Option e.ScheduledNode × ℕ) × σ :=
+  match q with
+  | none => ((none, 0), s)
+  | some r => ((some r.node, r.place), s)
+
+private theorem leafData_space {σ : Type} (encS : σ ↪ List Bool) :
+    ComputableInSpace (fun p : σ × Option e.OperandCall => leafData p.1 p.2)
+      (encPair encS (encScheduledRequest e)) (encScheduledLeaf e encS)
+      fun p => (encPair encS (encScheduledRequest e) p).length := by
+  let r := snd encS (encOperandCall e)
+  have hnone := budget_prod (budget_const (encB := encPair
+    (encOption (encFinite e.ScheduledNode)) encNat) (none, 0))
+    (budget_id (enc := encS) (.refl _))
+  have hsome := budget_prod
+    (budget_prod (budget_optionSome (encOperandCall_node_budget e r))
+      (encOperandCall_place_budget e r)) (fst encS (encOperandCall e))
+  refine (optionElimSnd hnone hsome).of_enc_eq ?_
+  rintro ⟨s, _ | q⟩ <;> rfl
+
+/-- A fixed expression's nodes on a single procedure stack. The waiting requests determine
+the current node and its places. The leaf reader sees only the node, place, state and input. -/
+noncomputable def system {α σ : Type} (encA : α ↪ List Bool) (encS : σ ↪ List Bool)
+    (e : NumExpr ι) (init : α → e.ScheduleContext)
+    (hinit : ComputableInSpace init encA (encScheduleContext e) fun a => Nat.log2 (encA a).length)
+    (read : (((Option e.ScheduledNode × ℕ) × σ) × α) → Dig × σ)
+    (hread : ComputableInSpace read (encPair (encScheduledLeaf e encS) encA) (encPair encDig encS)
+      fun x => (encScheduledLeaf e encS x.1).length + Nat.log2 (encA x.2).length) :
+    ProcSystem encA (encScheduleContext e) (encScheduledRequest e) encDig encS where
+  κ := e.ScheduledNode
+  finite := inferInstance
+  kind q := q.bind fun r => procedureKind r.node
+  proc n := (ScheduleContext.proc n).raw
+  par := ProcSystem.reconstruct init ScheduleContext.step
+  leaf := fun ((regs, s), a) => read (leafData s regs.1, a)
+  kind_space := by
+    have h := budget_finite (encC := encOption (encFinite e.ScheduledNode)) procedureKind
+      (encOperandCall_node_budget e (budget_id (.refl _)))
+    exact (optionElim none h).of_enc_eq fun q => by cases q <;> rfl
+  par_space := ProcSystem.reconstruct_space hinit (ScheduleContext.step_space e)
+    ScheduleContext.length_step_le
+  leaf_space := by
+    let encStack := encPair (encScheduledRegisters e) encS
+    have h := budget_registers (encR := encStack) (encA := encA) (.refl _)
+    have hl := budget_comp_linear (leafData_space (e := e) encS)
+      (budget_prod h.snd' h.fst'.fst')
+    exact budget_let (S := fun a => Nat.log2 (encA a).length)
+      hl hread (.refl _) (.of_le fun _ => Nat.le_add_left _ _)
+
+private noncomputable def gapBound (e : NumExpr ι) : ℕ :=
+  (e.finite_nodes.image NumNode.gap).bddAbove.choose
+
+private theorem gap_le (n : e.ScheduledNode) : n.val.gap ≤ gapBound e :=
+  (e.finite_nodes.image NumNode.gap).bddAbove.choose_spec (Set.mem_image_of_mem _ n.property)
+
+private noncomputable def slackBound (e : NumExpr ι) : ℕ :=
+  (e.finite_nodes.image NumNode.slack).bddAbove.choose
+
+private theorem slack_le (n : e.ScheduledNode) : n.val.slack ≤ slackBound e :=
+  (e.finite_nodes.image NumNode.slack).bddAbove.choose_spec (Set.mem_image_of_mem _ n.property)
+
+private noncomputable def frameBudget (e : NumExpr ι) (B : ℕ) : ℕ :=
+  66 * B + (slackBound e + 6 * Nat.card e.ScheduledNode + 20)
+
+private theorem length_request_le (q : Option e.OperandCall) {B : ℕ}
+    (h : (q.map OperandCall.place).getD 0 ≤ B) :
+    (encScheduledRequest e q).length ≤ B + 2 * Nat.card e.ScheduledNode + 5 := by
+  cases q with
+  | none => simp [encScheduledRequest]
+  | some r =>
+    have hn := length_encFinite_lt r.node
+    have hp : (encNat r.place).length ≤ B := (length_encNat_le_self _).trans h
+    simp only [encScheduledRequest, encOption_some, List.length_cons, encOperandCall_apply,
+      length_encPair, encBool_apply, List.length_nil]
+    omega
+
+private theorem kind_eq_node {q : Option e.OperandCall} {n : e.ScheduledNode}
+    (h : (q.bind fun r => procedureKind r.node) = some n) : q.map OperandCall.node = some n := by
+  cases q with
+  | none => simp at h
+  | some r =>
+    change procedureKind r.node = some n at h
+    unfold procedureKind at h
+    split at h
+    · simp at h
+    · exact h
+
+private noncomputable def meaning {α σ : Type} (encA : α ↪ List Bool) (encS : σ ↪ List Bool)
+    (e : NumExpr ι) (init : α → e.ScheduleContext)
+    (hinit : ComputableInSpace init encA (encScheduleContext e) fun a => Nat.log2 (encA a).length)
+    (read : (((Option e.ScheduledNode × ℕ) × σ) × α) → Dig × σ)
+    (hread : ComputableInSpace read (encPair (encScheduledLeaf e encS) encA) (encPair encDig encS)
+      fun x => (encScheduledLeaf e encS x.1).length + Nat.log2 (encA x.2).length)
+    (a : α) (Inv : σ → Prop) (V : ℕ) (hV : ∀ s, Inv s → (encS s).length ≤ V)
+    (hInv : ∀ n t s, Inv s → Inv (read (((n, t), s), a)).2) :
+    (system encA encS e init hinit read hread).Meaning a := by
+  let P := system encA encS e init hinit read hread
+  let B := (init a).cap
+  let D := frameBudget e B
+  have hnode (q : Option e.OperandCall) (l : List P.Frame) :
+      (P.par ((q, l), a)).node = q.map OperandCall.node := by
+    cases q <;> rfl
+  have hplace (q : Option e.OperandCall) (l : List P.Frame) :
+      (P.par ((q, l), a)).place = (q.map OperandCall.place).getD 0 := by
+    cases q <;> rfl
+  change P.Meaning a
+  refine {
+    step := ScheduleContext.step
+    kind := fun p => p.node.bind procedureKind
+    leaf := fun p s => read (((p.node, p.place), s), a)
+    Legal := fun p => p.Legal B (gapBound e)
+    rank := ScheduleContext.rank
+    need := fun p => p.rank * (D + 1)
+    Inv := Inv
+    W := V + D
+    par_cons := ProcSystem.reconstruct_cons init ScheduleContext.step a
+    kind_eq := ?_
+    leaf_eq := ?_
+    leaf_inv := fun p s _ _ hs => hInv p.node p.place s hs
+    state_le := fun s hs => (hV s hs).trans (Nat.le_add_right _ _)
+    entry_le := ?_
+    call := ?_ }
+  · intro q l _
+    change (q.bind fun r => procedureKind r.node) = (P.par ((q, l), a)).node.bind procedureKind
+    rw [hnode]
+    cases q <;> rfl
+  · intro q l s _ _ _
+    change read (leafData s q, a) =
+      read ((((P.par ((q, l), a)).node, (P.par ((q, l), a)).place), s), a)
+    rw [hnode, hplace]
+    cases q <;> rfl
+  · intro q l hp
+    have hlen := length_request_le q (B := B) ((hplace q l) ▸ hp.2.1)
+    change (encPair (encScheduledRequest e) (encOption P.encZ) (q, none)).length ≤ V + D
+    simp only [length_encPair, encOption_none, List.length_nil, Nat.add_zero]
+    unfold D frameBudget
+    omega
+  · intro q l n z r hp hk hs
+    let p := P.par ((q, l), a)
+    have hn : p.node = some n := (hnode q l).trans (kind_eq_node hk)
+    change (ScheduleContext.proc n).Saves p z r at hs
+    obtain ⟨hlegal, hrank, hsize⟩ := ScheduleContext.saved_context hp hn (gap_le n) hs
+    have hsize' := slack_le n
+    have hlen := length_request_le q (B := B) ((hplace q l) ▸ hp.2.1)
+    have htag := length_encFinite_lt (α := e.ScheduledNode) n
+    have hframe : (P.encFrame (q, some ⟨n, z⟩)).length ≤ D := by
+      change (encPair (encScheduledRequest e) (encOption P.encZ) (q, some ⟨n, z⟩)).length ≤ D
+      simp only [length_encPair, encOption_some, List.length_cons]
+      have henc : (P.encZ ⟨n, z⟩).length = 2 * (encFinite e.ScheduledNode n).length +
+          ((ScheduleContext.proc n).enc z).length + 1 := by
+        change (encSigma (encFinite e.ScheduledNode) (fun k => (ScheduleContext.proc k).enc)
+          ⟨n, z⟩).length = _
+        rw [length_encSigma]
+        dsimp only
+        omega
+      rw [henc]
+      unfold D frameBudget
+      omega
+    refine ⟨hlegal, hrank, hframe.trans (Nat.le_add_left _ _), ?_⟩
+    change (P.encFrame (q, some ⟨n, z⟩)).length + 1 + (p.step r).rank * (D + 1) ≤
+      p.rank * (D + 1)
+    calc
+      _ ≤ D + 1 + (p.step r).rank * (D + 1) := by omega
+      _ = ((p.step r).rank + 1) * (D + 1) := by rw [Nat.add_mul, one_mul, Nat.add_comm]
+      _ ≤ _ := Nat.mul_le_mul_right _ (Nat.succ_le_of_lt hrank)
+
+private noncomputable def model {σ : Type} (read : ι → ℕ → σ → Dig × σ)
+    (p : e.ScheduleContext) (s : σ) : Dig × σ :=
+  p.node.elim (zeroDig, s) fun n => NumCtx.run read ⟨n.val, p.place, p.outer⟩ s
+
+private theorem procedureKind_some {p : e.ScheduleContext} {n : e.ScheduledNode}
+    (h : p.node.bind procedureKind = some n) : p.node = some n ∧ n.val.leaf? = none := by
+  cases he : p.node with
+  | none => simp [he] at h
+  | some d =>
+    change (p.node.bind procedureKind) = some n at h
+    rw [he, Option.bind_some, procedureKind] at h
+    cases hd : d.val.leaf? with
+    | none =>
+      have h' : d = n := by simpa [hd] using h
+      subst n
+      exact ⟨rfl, hd⟩
+    | some i => simp [hd] at h
+
+local instance : Inhabited Dig := ⟨zeroDig⟩
+
+private theorem value_eq_model {α σ : Type} (encA : α ↪ List Bool) (encS : σ ↪ List Bool)
+    (e : NumExpr ι) (init : α → e.ScheduleContext)
+    (hinit : ComputableInSpace init encA (encScheduleContext e) fun a => Nat.log2 (encA a).length)
+    (read : (((Option e.ScheduledNode × ℕ) × σ) × α) → Dig × σ)
+    (hread : ComputableInSpace read (encPair (encScheduledLeaf e encS) encA) (encPair encDig encS)
+      fun x => (encScheduledLeaf e encS x.1).length + Nat.log2 (encA x.2).length)
+    (a : α) (Inv : σ → Prop) (V : ℕ) (hV : ∀ s, Inv s → (encS s).length ≤ V)
+    (hInv : ∀ n t s, Inv s → Inv (read (((n, t), s), a)).2)
+    (leaf : ι → ℕ → σ → Dig × σ)
+    (hreadEq : ∀ n t s, Inv s → read (((n, t), s), a) =
+      (n.bind fun d => d.val.leaf?).elim (zeroDig, s) fun i => leaf i t s)
+    (p : e.ScheduleContext) (s : σ) :
+    let X := meaning encA encS e init hinit read hread a Inv V hV hInv
+    X.Occurs p → Inv s → X.value p s = model leaf p s := by
+  let X := meaning encA encS e init hinit read hread a Inv V hV hInv
+  change X.Occurs p → Inv s → X.value p s = model leaf p s
+  intro hp hs
+  apply X.value_eq_of_spec ?_ ?_ hp hs
+  · intro c _ hk state hstate
+    change c.node.bind procedureKind = none at hk
+    change read (((c.node, c.place), state), a) = model leaf c state
+    rw [hreadEq _ _ _ hstate]
+    cases hn : c.node with
+    | none => simp [model, hn]
+    | some n =>
+      cases hleaf : n.val.leaf? with
+      | none => simp [hn, procedureKind, hleaf] at hk
+      | some i =>
+        simp [model, hn, hleaf, NumCtx.run_leaf leaf
+          (c := ⟨n.val, c.place, c.outer⟩) hleaf]
+  · intro c hc n hn state _
+    change c.node.bind procedureKind = some n at hn
+    obtain ⟨he, hleaf⟩ := procedureKind_some hn
+    have ht : c.place ≤ c.cap := hc.1.1 ▸ hc.1.2.1
+    have hk : c.outer ≤ c.cap := hc.1.1 ▸ hc.1.2.2.1
+    have horacle : (fun q => model leaf (c.step q)) =
+        ScheduledNode.answer n c.place c.outer leaf := by
+      funext q state
+      cases q with
+      | none => rfl
+      | some r =>
+        change model leaf (c.step (some r)) state =
+          NumCtx.run leaf (r.context ⟨n.val, c.place, c.outer⟩) state
+        rw [ScheduleContext.step, model, OperandCall.context, ScheduleContext.outerFor, he]
+        rfl
+    have heq : ((ScheduleContext.proc n).script c).run
+        (fun q => model leaf (c.step q)) state = model leaf c state := by
+      rw [horacle, ScheduleContext.run_proc n c hleaf ht hk, model, he]
+      rfl
+    exact heq ▸ (ScheduleContext.proc n).runsTo_raw c (fun q => model leaf (c.step q)) state
+
+/-- Evaluate a fixed numeric expression in linear workspace with a certified leaf reader.
+The output place is supplied in unary within the logarithmic input budget. The shared state
+fits its declared budget, and each leaf call preserves its invariant. -/
+private theorem computableInSpace_run_tagged {α σ : Type}
+    (encA : α ↪ List Bool) (encS : σ ↪ List Bool)
+    (e : NumExpr ι) (t : α → ℕ)
+    (ht : ComputableInSpace t encA encUnary fun a => Nat.log2 (encA a).length)
+    (read : (((Option e.ScheduledNode × ℕ) × σ) × α) → Dig × σ)
+    (hread : ComputableInSpace read (encPair (encScheduledLeaf e encS) encA) (encPair encDig encS)
+      fun x => (encScheduledLeaf e encS x.1).length + Nat.log2 (encA x.2).length)
+    (leaf : α → ι → ℕ → σ → Dig × σ)
+    (start : α → σ) {S W : α → ℕ} (hstart : ComputableInSpace start encA encS S)
+    (Inv : α → σ → Prop) (hstartInv : ∀ a, Inv a (start a))
+    (hW : ∀ a s, Inv a s → (encS s).length ≤ W a)
+    (hInv : ∀ a i j s, Inv a s → Inv a (leaf a i j s).2)
+    (hreadEq : ∀ a n j s, Inv a s → read (((n, j), s), a) =
+      (n.bind fun d => d.val.leaf?).elim (zeroDig, s) fun i => leaf a i j s) :
+    ComputableInSpace (fun a => NumCtx.run (leaf a) ⟨.main e, t a, 0⟩ (start a))
+      encA (encPair encDig encS) fun a => S a + W a + Nat.log2 (encA a).length := by
+  let extra := e.height * gapBound e
+  let I a : e.ScheduleContext := ⟨t a + extra, none, 0, 0⟩
+  have hcap : ComputableInSpace (fun a => t a + extra) encA encUnary
+      fun a => Nat.log2 (encA a).length :=
+    (budget_bitsAppend (budget_bitsReplicate true ht)
+      (budget_const (List.replicate extra true))).of_enc_eq (encC := encUnary) fun a => by
+        simp only [encUnary_apply, encBits_apply, List.replicate_add]
+  have hi := encScheduleContext_mk_budget e hcap (budget_const none)
+    (budget_const 0) (budget_const 0)
+  let root : e.ScheduledNode := ⟨.main e, e.main_mem_nodes⟩
+  let request a : Option e.OperandCall := some ⟨root, false, t a⟩
+  have hq := budget_optionSome
+    (encOperandCall_mk_budget e (budget_const root) (budget_const false) (budget_unaryToNat ht))
+  have invRead (a : α) (n : Option e.ScheduledNode) (j : ℕ) (s : σ) (hs : Inv a s) :
+      Inv a (read (((n, j), s), a)).2 := by
+    rw [hreadEq a n j s hs]
+    cases n.bind (fun d => d.val.leaf?) with
+    | none => exact hs
+    | some i => exact hInv a i j s hs
+  let P := system encA encS e I hi read hread
+  let X a := meaning encA encS e I hi read hread a (Inv a) (W a) (hW a) (invRead a)
+  let p a := P.par ((request a, []), a)
+  have shape (a : α) : p a = ⟨t a + extra, some root, t a, 0⟩ := rfl
+  have legal (a : α) : (X a).Legal (p a) := by
+    change (p a).Legal (t a + extra) (gapBound e)
+    rw [shape]
+    refine ⟨rfl, Nat.le_add_right _ _, Nat.zero_le _, fun n hn => ?_⟩
+    change some root = some n at hn
+    obtain rfl := Option.some.inj hn
+    exact le_rfl
+  have calls (a : α) := (X a).calls (fun c _ n _ s _ =>
+      ⟨_, (ScheduleContext.proc n).runsTo_raw c _ s⟩) (request a) [] (legal a) (hstartInv a)
+  let B a := S a + W a + Nat.log2 (encA a).length
+  have hs : S ≼ B := .of_le fun a => by dsimp [B]; omega
+  have hw : W ≼ B := .of_le fun a => by dsimp [B]; omega
+  have hlog : (fun a => Nat.log2 (encA a).length) ≼ B := .of_le fun a => by dsimp [B]; omega
+  have hspace := P.computableInSpace
+    (budget_prod (hq.weaken hlog) (hstart.weaken hs)) (fun d => (length_encFinite_lt d).le) calls
+  have hd : (fun a => frameBudget e ((I a).cap)) ≼ B := by
+    have hbound : (fun a => (I a).cap) ≼ (fun a => Nat.log2 (encA a).length) := by
+      simpa only [encUnary_apply, List.length_replicate] using hcap.length_le
+    exact ((hbound.trans hlog).const_mul 66).add
+      (.const (slackBound e + 6 * Nat.card e.ScheduledNode + 20) _)
+  have hframe : (fun a => (X a).W) ≼ B := hw.add hd
+  have hneed : (fun a => (X a).need (p a)) ≼ B := by
+    have rootRank (a : α) : (p a).rank = e.height + 1 := rfl
+    change (fun a => (p a).rank * (frameBudget e ((I a).cap) + 1)) ≼ B
+    simp only [rootRank]
+    exact (hd.add (.const _ _)).const_mul _
+  refine (hspace.weaken ((((BigOLe.refl B).add hframe).add hneed).add hlog)).of_enc_eq ?_
+  intro a
+  apply congrArg (encPair encDig encS)
+  symm
+  have h := value_eq_model encA encS e I hi read hread a (Inv a) (W a) (hW a) (invRead a)
+    (leaf a) (hreadEq a) (p a) (start a) ⟨legal a, request a, [], rfl⟩ (hstartInv a)
+  change (X a).value (p a) (start a) = _
+  rw [h, shape]
+  rfl
+
+/-- A leaf label and its binary digit place, framed before the shared state. -/
+abbrev encLeafInput (encI : ι ↪ List Bool) {σ : Type} (encS : σ ↪ List Bool) :=
+  encPair (encPair encI encNat) encS
+
+private def readLeaf {α σ : Type} (leaf : α → ι → ℕ → σ → Dig × σ) :
+    ((Option e.ScheduledNode × ℕ) × σ) × α → Dig × σ :=
+  fun (((n, j), s), a) => (n.bind fun d => d.val.leaf?).elim (zeroDig, s) fun i => leaf a i j s
+
+private theorem readLeaf_space {α σ : Type} (encA : α ↪ List Bool) (encI : ι ↪ List Bool)
+    (encS : σ ↪ List Bool) (e : NumExpr ι) (leaf : α → ι → ℕ → σ → Dig × σ)
+    (hleaf : ComputableInSpace (fun (((i, j), s), a) => leaf a i j s)
+      (encPair (encLeafInput encI encS) encA) (encPair encDig encS)
+      fun x => (encLeafInput encI encS x.1).length + Nat.log2 (encA x.2).length) :
+    ComputableInSpace (readLeaf (e := e) leaf) (encPair (encScheduledLeaf e encS) encA)
+      (encPair encDig encS) fun x =>
+        (encScheduledLeaf e encS x.1).length + Nat.log2 (encA x.2).length := by
+  let R := encScheduledLeaf e encS
+  let B (x : ((Option e.ScheduledNode × ℕ) × σ) × α) :=
+    (R x.1).length + Nat.log2 (encA x.2).length
+  have hr := budget_registers (encR := R) (encA := encA) (Bs := B) (.refl _)
+  have hlookup := optionElim (encE := encOption encI) none
+    (budget_finite (fun n : e.ScheduledNode => n.val.leaf?)
+      (budget_id (enc := encFinite e.ScheduledNode) (.refl _)))
+  have htag := budget_comp_linear hlookup hr.fst'.fst'
+  have hzero := budget_prod (budget_const (encB := encDig) zeroDig) hr.snd'
+  rcases isEmpty_or_nonempty ι with empty | ⟨⟨fallback⟩⟩
+  · refine hzero.of_enc_eq ?_
+    intro ⟨⟨⟨n, j⟩, s⟩, a⟩
+    cases h : n.bind (fun d => d.val.leaf?) with
+    | none => simp [readLeaf, h]
+    | some i => exact isEmptyElim i
+  · have hargs := budget_prod (budget_prod (budget_optionGetD fallback htag) hr.fst'.snd') hr.snd'
+    have hsome := budget_let (S := fun a => Nat.log2 (encA a).length) hargs hleaf (.refl _)
+      (BigOLe.of_le fun _ => Nat.le_add_left _ _)
+    refine (budget_ite (budget_optionIsSome htag) hsome hzero).of_enc_eq ?_
+    intro ⟨⟨⟨n, j⟩, s⟩, a⟩
+    have hn : n.elim none (fun d => d.val.leaf?) = n.bind (fun d => d.val.leaf?) := by
+      cases n <;> rfl
+    cases h : n.bind (fun d => d.val.leaf?) <;> simp [readLeaf, hn, h]
+
+/-- Evaluate a fixed numeric expression in linear workspace with a certified leaf reader.
+The output place is supplied in unary within the logarithmic input budget. The node stack
+uses only that budget, in addition to the declared shared-state and initialization budgets. -/
+theorem computableInSpace_run {α σ : Type} (encA : α ↪ List Bool) (encI : ι ↪ List Bool)
+    (encS : σ ↪ List Bool) (e : NumExpr ι) (t : α → ℕ)
+    (ht : ComputableInSpace t encA encUnary fun a => Nat.log2 (encA a).length)
+    (leaf : α → ι → ℕ → σ → Dig × σ)
+    (hleaf : ComputableInSpace (fun (((i, j), s), a) => leaf a i j s)
+      (encPair (encLeafInput encI encS) encA) (encPair encDig encS)
+      fun x => (encLeafInput encI encS x.1).length + Nat.log2 (encA x.2).length)
+    (start : α → σ) {S W : α → ℕ} (hstart : ComputableInSpace start encA encS S)
+    (Inv : α → σ → Prop) (hstartInv : ∀ a, Inv a (start a))
+    (hW : ∀ a s, Inv a s → (encS s).length ≤ W a)
+    (hInv : ∀ a i j s, Inv a s → Inv a (leaf a i j s).2) :
+    ComputableInSpace (fun a => NumCtx.run (leaf a) ⟨.main e, t a, 0⟩ (start a))
+      encA (encPair encDig encS) fun a => S a + W a + Nat.log2 (encA a).length :=
+  computableInSpace_run_tagged encA encS e t ht (readLeaf leaf)
+    (readLeaf_space encA encI encS e leaf hleaf) leaf start hstart Inv hstartInv hW hInv
+    (fun _ _ _ _ _ => rfl)
 
 end Cslib.StreamArithmetic.NumExpr

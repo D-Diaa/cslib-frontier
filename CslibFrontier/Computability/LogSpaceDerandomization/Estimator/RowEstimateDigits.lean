@@ -11,7 +11,9 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Colu
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ColumnMultiplierDigits
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcGuard
 public import CslibFrontier.Computability.StreamArithmetic.NumSchedule
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.StoredBind
 
 /-!
 # Guarded row estimates
@@ -21,6 +23,7 @@ terminal usage mask. A rejected request returns zero without reading any row
 or column digits. A narrow task multiplies its row output by the incoming
 gate and the terminal multiplier, with the original row output unit.
 The procedure run threads the shared state through the selected digit readers.
+The workspace theorem composes those readers with the certified numeric stack.
 -/
 
 public section
@@ -171,6 +174,7 @@ inductive NarrowOutputInput
   | row
   | gate
   | multiplier
+  deriving Fintype
 
 /-- Multiply the row stream by the two column factors at the terminal. -/
 def narrowOutputExpr : NumExpr NarrowOutputInput :=
@@ -215,6 +219,52 @@ theorem run_rowEstimate {S : Type} (request : Option (Bool × ℕ))
   · let context : narrowOutputExpr.ScheduleContext := ⟨t, some narrowOutputRoot, t, 0⟩
     exact (NumExpr.ScheduleContext.run_proc narrowOutputRoot context rfl le_rfl
       (Nat.zero_le t) readState s).trans (NumCtx.run_eq_dig read (hnarrow t rfl) _)
+
+/-- Run the selected row output within the budgets of the initial state, shared state and
+logarithmic input space. The caller supplies certified row and column readers, and the request's
+digit place in unary (zero if there is no request). -/
+theorem computableInSpace_runRowEstimate {α σ : Type} (encA : α ↪ List Bool)
+    (encS : σ ↪ List Bool) (request : α → Option (Bool × ℕ))
+    (hrequest : ComputableInSpace request encA encNumReq fun a => Nat.log2 (encA a).length)
+    (hplace : ComputableInSpace (fun a => ((request a).getD (false, 0)).2)
+      encA encUnary fun a => Nat.log2 (encA a).length)
+    (read : α → NarrowOutputInput → ℕ → σ → Dig × σ)
+    (hread : ComputableInSpace (fun (((i, t), s), a) => read a i t s)
+      (encPair (NumExpr.encLeafInput (encFinite NarrowOutputInput) encS) encA) (encPair encDig encS)
+      fun x => (NumExpr.encLeafInput (encFinite NarrowOutputInput) encS x.1).length +
+        Nat.log2 (encA x.2).length)
+    (start : α → σ) {S W : α → ℕ} (hstart : ComputableInSpace start encA encS S)
+    (Inv : α → σ → Prop) (hstartInv : ∀ a, Inv a (start a))
+    (hW : ∀ a s, Inv a s → (encS s).length ≤ W a)
+    (hInv : ∀ a i t s, Inv a s → Inv a (read a i t s).2) :
+    ComputableInSpace (fun a => runRowEstimate (request a) (read a) (start a))
+      encA (encPair encDig encS) fun a => S a + W a + Nat.log2 (encA a).length := by
+  let t (a : α) := ((request a).getD (false, 0)).2
+  let B (a : α) := S a + W a + Nat.log2 (encA a).length
+  have hS : S ≼ B := .of_le fun a => by dsimp [B]; omega
+  have hlog : (fun a => Nat.log2 (encA a).length) ≼ B := .of_le fun a => by dsimp [B]; omega
+  have hn := NumExpr.computableInSpace_run encA (encFinite NarrowOutputInput) encS narrowOutputExpr
+    t hplace read hread start hstart Inv hstartInv hW hInv
+  have hargs := budget_prod (budget_prod (budget_const (encB := encFinite NarrowOutputInput)
+    NarrowOutputInput.row) ((budget_unaryToNat hplace).weaken hlog)) (hstart.weaken hS)
+  have hw := (hargs.bindWith hread).weaken (((BigOLe.refl B).add hlog).add hlog)
+  have hz := budget_prod (budget_const (encB := encDig) zeroDig) (hstart.weaken hS)
+  have hr := hrequest.weaken hlog
+  have htag := (budget_optionGetD (false, 0) hr).fst'
+  refine (budget_ite (budget_optionIsSome hr) (budget_ite htag hn hw) hz).of_enc_eq ?_
+  intro a
+  cases he : request a with
+  | none => simp [runRowEstimate, run_estimateBranchProc]
+  | some req =>
+    rcases req with ⟨narrow, j⟩
+    cases narrow
+    · simp [runRowEstimate, run_estimateBranchProc]
+    · have h := NumExpr.ScheduleContext.run_proc narrowOutputRoot
+        ⟨j, some narrowOutputRoot, j, 0⟩ rfl le_rfl (Nat.zero_le j) (read a) (start a)
+      have ht : t a = j := by simp [t, he]
+      simp only [runRowEstimate, run_estimateBranchProc, Option.isSome_some, ↓reduceIte]
+      rw [h, ht]
+      rfl
 
 open Classical in
 /-- Given the selected branch's operand streams, the dispatched digits represent the row estimate.
