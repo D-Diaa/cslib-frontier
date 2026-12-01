@@ -249,7 +249,8 @@ theorem abs_vectorPrefixIncrement_le {P L : ℕ} [Fact P.Prime]
 /-- The extra output scale needed for a group of normalized lines. -/
 @[expose] def vecGroupScale (lines d : ℕ) : ℕ := (2 * lines * d).size
 
-private theorem vecGroupScale_le_width (lines walk d : ℕ) :
+/-- The group scale fits within the binary width of its flat operand count. -/
+theorem vecGroupScale_le_width (lines walk d : ℕ) :
     vecGroupScale lines d ≤ (vecGroupCount lines walk d).size := by
   apply Nat.size_le_size
   have hw : 1 ≤ vecGroupWordCount walk d := one_le_pow₀ (by decide : 1 ≤ letterCount 3)

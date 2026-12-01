@@ -442,3 +442,9 @@ example :
     (vecPrefixTarget 1 2 2 (some (1, 7))).map
       (Sum.elim (fun _ => (0, 0)) (fun q => (q.count, q.place))) = some (1, 7) := by
   decide
+
+-- Both directions reconstruct the place from the waiting procedure's digit.
+example :
+    vecSumAbsolute 100 (some ⟨37, true, 5⟩) = some (37, 105) ∧
+    vecSumAbsolute 100 (some ⟨37, false, 4⟩) = some (37, 96) := by
+  decide
