@@ -1539,6 +1539,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.GroupPro
 public import CslibFrontier.Crypto.Computational.Homomorphic.BitEncryption.Size
 public import CslibFrontier.Computability.Circuit.Continuity
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.AdjMatrix
+public import CslibFrontier.Algorithms.Lean.Query.MinimumSpanningForest.Certificate.Errors
 public import CslibFrontier.Computability.WordRAM.Signed.Compile
 public import CslibFrontier.Computability.Complexity.Parameterized.WHierarchy.IndependentSet
 public import CslibFrontier.Computability.Communication.MultiPartition
@@ -2960,6 +2961,7 @@ public import CslibFrontier.Algorithms.ThreeSum.ChanHe.Recursion
 public import CslibFrontier.Computability.Circuit.Boolean.IncidenceCNF.Hamiltonian
 public import CslibFrontier.Probability.Coding.SetSeparator
 public import CslibFrontier.Crypto.Protocols.AnonymousToken.RandomTarget
+public import CslibFrontier.Algorithms.Lean.Query.MinimumSpanningForest.Certificate.Schedule
 public import CslibFrontier.Foundations.BooleanAnalysis.Peres
 public import CslibFrontier.Probability.BoundedDifferences
 public import CslibFrontier.Foundations.Data.List.EraseDupsBy
@@ -4882,6 +4884,7 @@ public import CslibFrontier.Probability.HashFamily.Transport
 public import CslibFrontier.Crypto.Computational.PseudorandomGenerator.LFSR
 public import CslibFrontier.Foundations.FieldTheory.TensorBasis
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Dealing.Instances
+public import CslibFrontier.Algorithms.Lean.Query.MinimumSpanningForest.Certificate.Estimate
 public import CslibFrontier.Crypto.Computational.MLDSA.FullPairMLWE
 public import CslibFrontier.Logics.Propositional.CSP.Vars
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.CallableBox.Pointer.Finish
@@ -9507,6 +9510,7 @@ public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinct.D
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Transvection
 public import CslibFrontier.Computability.Complexity.FineGrained.SparseParitySchedule
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxTable.InputLayout
+public import CslibFrontier.Algorithms.Lean.Query.MinimumSpanningForest.Certificate.History
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhpBTreeProg.Lookup
 public import CslibFrontier.Computability.LocallyDecodable.Basic
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.BitListCodec
