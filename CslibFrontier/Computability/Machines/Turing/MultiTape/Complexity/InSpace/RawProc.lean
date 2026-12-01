@@ -28,6 +28,8 @@ on a frame, with the relation of its runs for given answers.
 
 * `Turing.MultiTapeTM.Proc.runsTo_raw`: the run of the script.
 * `Turing.MultiTapeTM.RawProc.RunsTo.congr`: runs depend on the answers that occur.
+* `Turing.MultiTapeTM.RawProc.RunsTo.comap`: runs using decoded parameters.
+* `Turing.MultiTapeTM.RawProc.RunsTo.mapAsk`: translating requests preserves the corresponding runs.
 * `Turing.MultiTapeTM.RawProc.RunsTo.calls`: the runs of a body that follows a raw procedure.
 -/
 
@@ -52,8 +54,8 @@ structure RawProc {Par Q β R : Type} (encP : Par ↪ List Bool) (encQ : Q ↪ L
   /-- The frames that may be saved at a request. -/
   Saves : Par → Z → Q → Prop
   start_space : ComputableInSpace start encP enc fun p => (encP p).length
-  view_space : ComputableInSpace view (encPair encP (encPair enc (encOption encB)))
-    (encSum (encPair enc encQ) encR) fun p => (encPair encP (encPair enc (encOption encB)) p).length
+  view_space : ComputableInSpace view (encProcViewInput encP enc encB)
+    (encProcViewOutput enc encQ encR) fun p => (encProcViewInput encP enc encB p).length
 
 variable {Par Q β R σ : Type} {encP : Par ↪ List Bool} {encQ : Q ↪ List Bool}
   {encB : β ↪ List Bool} {encR : R ↪ List Bool}
@@ -69,6 +71,31 @@ variable {Par Q β R σ : Type} {encP : Par ↪ List Bool} {encQ : Q ↪ List Bo
   view_space := p.view_space
 
 namespace RawProc
+
+/-- Supply a raw procedure with parameters decoded from another representation. -/
+@[expose] def comap {Par' : Type} {encP' : Par' ↪ List Bool} (k : RawProc encP encQ encB encR)
+    (f : Par' → Par) (hf : ComputableInSpace f encP' encP fun x => (encP' x).length) :
+    RawProc encP' encQ encB encR where
+  Z := k.Z
+  enc := k.enc
+  start x := k.start (f x)
+  view x := k.view (f x.1, x.2)
+  Saves x := k.Saves (f x)
+  start_space := budget_comp_linear k.start_space hf
+  view_space := Proc.comap_view_space k.view_space hf
+
+/-- Translate requests into the interpreter's request type using the current parameters. -/
+@[expose] def mapAsk {Q' : Type} {encQ' : Q' ↪ List Bool} (k : RawProc encP encQ encB encR)
+    (f : Par × Q → Q')
+    (hf : ComputableInSpace f (encPair encP encQ) encQ' fun x => (encPair encP encQ x).length) :
+    RawProc encP encQ' encB encR where
+  Z := k.Z
+  enc := k.enc
+  start := k.start
+  view x := (k.view x).map (Prod.map id fun q => f (x.1, q)) id
+  Saves p z q' := ∃ q, k.Saves p z q ∧ q' = f (p, q)
+  start_space := k.start_space
+  view_space := Proc.mapAsk_view_space k.view_space hf
 
 /-- The answer of a procedure that may not have started. -/
 @[expose] def again (k : RawProc encP encQ encB encR) (x : Par) (z : Option k.Z) (o : Option β) :
@@ -130,6 +157,33 @@ theorem RunsTo.congr {Inv : σ → Prop} (h : k.RunsTo x oracle c s t)
     obtain ⟨h₁, h₂⟩ := ho _ _ _ hS hs
     obtain ⟨h₃, h₄⟩ := ih h₂
     exact ⟨.ask hv hS (h₁ ▸ h₃), h₄⟩
+
+/-- Decoding the parameters of a call preserves the raw procedure's run. -/
+theorem RunsTo.comap {Par' : Type} {encP' : Par' ↪ List Bool} {x' : Par'} {f : Par' → Par}
+    (hf : ComputableInSpace f encP' encP fun x => (encP' x).length)
+    (h : k.RunsTo (f x') oracle c s t) :
+    (k.comap f hf).RunsTo x' oracle c s t := by
+  induction h with
+  | ret hv => exact .ret hv
+  | ask hv hs _ ih => exact .ask hv hs ih
+
+/-- A run with the translated oracle is a run of the translated procedure. -/
+theorem RunsTo.mapAsk {Q' : Type} {encQ' : Q' ↪ List Bool} {oracle' : Q' → σ → β × σ}
+    {f : Par × Q → Q'}
+    (hf : ComputableInSpace f (encPair encP encQ) encQ' fun x => (encPair encP encQ x).length)
+    (h : k.RunsTo x (fun q => oracle' (f (x, q))) c s t) :
+    (k.mapAsk f hf).RunsTo x oracle' c s t := by
+  induction h with
+  | @ret c s r hv =>
+    refine .ret ?_
+    change (k.view (x, c)).map (Prod.map id fun q => f (x, q)) id = .inr r
+    rw [hv]
+    rfl
+  | @ask c s z q t hv hs _ ih =>
+    refine RunsTo.ask (k := k.mapAsk f hf) (z := z) (q := f (x, q)) ?_ ⟨q, hs, rfl⟩ ih
+    change (k.view (x, c)).map (Prod.map id fun r => f (x, r)) id = .inl (z, f (x, q))
+    rw [hv]
+    rfl
 
 variable {α φ : Type} {body : (((φ × Option β) × List φ) × σ) × α → ((φ × φ) ⊕ β) × σ}
   {encF : φ ↪ List Bool} {encS : σ ↪ List Bool} {a : α} {W n : ℕ} {l : List φ}

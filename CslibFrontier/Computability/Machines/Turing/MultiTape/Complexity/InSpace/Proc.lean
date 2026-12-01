@@ -43,6 +43,16 @@ namespace Turing.MultiTapeTM
 
 open ComputableInSpace
 
+/-- The parameter and frame are delimited before the tagged optional answer. -/
+abbrev encProcViewInput {Par Z β : Type} (encP : Par ↪ List Bool) (encZ : Z ↪ List Bool)
+    (encB : β ↪ List Bool) : Par × Z × Option β ↪ List Bool :=
+  encPair encP (encPair encZ (encOption encB))
+
+/-- A tag followed by either a delimited frame and request or the result. -/
+abbrev encProcViewOutput {Z Q R : Type} (encZ : Z ↪ List Bool) (encQ : Q ↪ List Bool)
+    (encR : R ↪ List Bool) : ((Z × Q) ⊕ R) ↪ List Bool :=
+  encSum (encPair encZ encQ) encR
+
 /-- A procedure with parameters `Par`, requests `Q`, answers `β` and results `R`. -/
 structure Proc {Par Q β R : Type} (encP : Par ↪ List Bool) (encQ : Q ↪ List Bool)
     (encB : β ↪ List Bool) (encR : R ↪ List Bool) where
@@ -61,8 +71,8 @@ structure Proc {Par Q β R : Type} (encP : Par ↪ List Bool) (encQ : Q ↪ List
   /-- The results that are possible, for any answers. -/
   Res : Par → R → Prop
   start_space : ComputableInSpace start encP enc fun p => (encP p).length
-  view_space : ComputableInSpace view (encPair encP (encPair enc (encOption encB)))
-    (encSum (encPair enc encQ) encR) fun p => (encPair encP (encPair enc (encOption encB)) p).length
+  view_space : ComputableInSpace view (encProcViewInput encP enc encB)
+    (encProcViewOutput enc encQ encR) fun p => (encProcViewInput encP enc encB p).length
   follows : ∀ p, Script.Follows (fun c => view (p, c)) (Saves p) (script p) (start p, none)
   all : ∀ p, (script p).All (Res p)
 
@@ -240,6 +250,18 @@ section Map
       simp only [hv, Sum.elim_inr]
   all x := (p.all x).bind fun r hr => ⟨r, hr, rfl⟩
 
+/-- Supply the view with parameters decoded from another representation. -/
+theorem comap_view_space {Par' Z : Type} {encP' : Par' ↪ List Bool} {encZ : Z ↪ List Bool}
+    {view : Par × Z × Option β → (Z × Q) ⊕ R}
+    (hv : ComputableInSpace view (encProcViewInput encP encZ encB)
+      (encProcViewOutput encZ encQ encR) fun x => (encProcViewInput encP encZ encB x).length)
+    {f : Par' → Par} (hf : ComputableInSpace f encP' encP fun x => (encP' x).length) :
+    ComputableInSpace (fun x => view (f x.1, x.2)) (encProcViewInput encP' encZ encB)
+      (encProcViewOutput encZ encQ encR) fun x => (encProcViewInput encP' encZ encB x).length :=
+  budget_comp_linear hv (budget_prod
+    (budget_comp_linear hf (fst encP' (encPair encZ (encOption encB))))
+    (snd encP' (encPair encZ (encOption encB))))
+
 /-- A function of the parameters. -/
 @[expose] def comap {Par' : Type} {encP' : Par' ↪ List Bool} (p : Proc encP encQ encB encR)
     (f : Par' → Par) (hf : ComputableInSpace f encP' encP fun x => (encP' x).length) :
@@ -252,11 +274,28 @@ section Map
   Saves x := p.Saves (f x)
   Res x := p.Res (f x)
   start_space := budget_comp_linear p.start_space hf
-  view_space := budget_comp_linear p.view_space (budget_prod
-    (budget_comp_linear hf (fst encP' (encPair p.enc (encOption encB))))
-    (snd encP' (encPair p.enc (encOption encB))))
+  view_space := comap_view_space p.view_space hf
   follows x := p.follows (f x)
   all x := p.all (f x)
+
+/-- Recode the request of a procedure view without changing its saved frame or result. -/
+theorem mapAsk_view_space {Z Q' : Type} {encZ : Z ↪ List Bool} {encQ' : Q' ↪ List Bool}
+    {view : Par × Z × Option β → (Z × Q) ⊕ R}
+    (hv : ComputableInSpace view (encProcViewInput encP encZ encB)
+      (encProcViewOutput encZ encQ encR) fun x => (encProcViewInput encP encZ encB x).length)
+    {f : Par × Q → Q'}
+    (hf : ComputableInSpace f (encPair encP encQ) encQ' fun x => (encPair encP encQ x).length) :
+    ComputableInSpace (fun x => (view x).map (Prod.map id fun q => f (x.1, q)) id)
+      (encProcViewInput encP encZ encB) (encProcViewOutput encZ encQ' encR)
+      fun x => (encProcViewInput encP encZ encB x).length := by
+  have hx := fst encP (encPair encZ encQ)
+  have hq := snd encP (encPair encZ encQ)
+  have h := sumElimSnd (encE := encProcViewOutput encZ encQ' encR)
+    (f := fun q : Par × (Z × Q) => Sum.inl (q.2.1, f (q.1, q.2.2)))
+    (g := fun q : Par × R => Sum.inr q.2)
+    (budget_sumInl (budget_prod hq.fst' (budget_comp_linear hf (budget_prod hx hq.snd'))))
+    (budget_sumInr (snd encP encR))
+  exact budget_comp_linear h (budget_prod (fst encP (encPair encZ (encOption encB))) hv)
 
 /-- A function of the requests. -/
 @[expose] def mapAsk {Q' : Type} {encQ' : Q' ↪ List Bool} (p : Proc encP encQ encB encR)
@@ -271,16 +310,7 @@ section Map
   Saves x z q' := ∃ q, p.Saves x z q ∧ q' = f (x, q)
   Res := p.Res
   start_space := p.start_space
-  view_space := by
-    have hx := fst encP (encPair p.enc encQ)
-    have hq := snd encP (encPair p.enc encQ)
-    have h := sumElimSnd (encE := encSum (encPair p.enc encQ') encR)
-      (f := fun q : Par × (p.Z × Q) => Sum.inl (q.2.1, f (q.1, q.2.2)))
-      (g := fun q : Par × R => Sum.inr q.2)
-      (budget_sumInl (budget_prod hq.fst' (budget_comp_linear hf (budget_prod hx hq.snd'))))
-      (budget_sumInr (snd encP encR))
-    exact budget_comp_linear h (budget_prod (fst encP (encPair p.enc (encOption encB)))
-        p.view_space)
+  view_space := mapAsk_view_space p.view_space hf
   follows x := (p.follows x).mapAsk (f := fun q => f (x, q))
   all x := (p.all x).mapAsk
 

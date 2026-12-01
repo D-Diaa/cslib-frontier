@@ -383,4 +383,30 @@ example : ComputableInSpace (fun n => (n, ())) encNat (encPair encNat encUnit)
 
 end VariableAnswers
 
+section RawAdapters
+
+private def sendNumber : Proc encNat encNat encBool encBool :=
+  Proc.ask id Prod.snd (budget_id (.refl _)) (snd encNat encBool)
+
+private def taggedRequest (x : (ℕ × Bool) × ℕ) : ℕ × Bool := (x.2, x.1.2)
+
+private theorem taggedRequest_space :
+    ComputableInSpace taggedRequest (encPair (encPair encNat encBool) encNat)
+      (encPair encNat encBool) fun x => (encPair (encPair encNat encBool) encNat x).length :=
+  budget_prod (snd (encPair encNat encBool) encNat) (fst (encPair encNat encBool) encNat).snd'
+
+-- A request carries the Boolean from the outer parameters even though the raw procedure only
+-- receives the numeric parameter. The translated oracle returns the tag and moves the state.
+example (n : ℕ) (tag : Bool) :
+    let k := (sendNumber.raw.comap Prod.fst (fst encNat encBool)).mapAsk taggedRequest
+      taggedRequest_space
+    k.RunsTo (n, tag) (fun (q, b) (_ : ℕ) => (b, q)) (k.start (n, tag), none) 0 (tag, n) := by
+  have hr := sendNumber.runsTo_raw n (fun q (_ : ℕ) => (tag, q)) 0
+  change sendNumber.raw.RunsTo n (fun q (_ : ℕ) => (tag, q))
+    (sendNumber.raw.start n, none) 0 (tag, n) at hr
+  exact RawProc.RunsTo.mapAsk (oracle' := fun (q, b) (_ : ℕ) => (b, q)) taggedRequest_space
+    (hr.comap (x' := (n, tag)) (fst encNat encBool))
+
+end RawAdapters
+
 end CslibFrontierTests.Procedures
