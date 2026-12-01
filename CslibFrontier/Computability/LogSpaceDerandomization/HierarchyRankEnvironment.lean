@@ -478,7 +478,7 @@ theorem rawNormalized_noise [Fintype V] {k : ℕ} (D : ZMod P) (ident : V → ZM
       (fun σ x z => conditionalWalk (X R.source (side P ks) a)
         (Y R.terminal (side P kt) b) G (fun _ _ => steps) F σ x z -
         rowSliceMean (X R.source (side P ks) a) (Y R.terminal (side P kt) b) F x z) ≤
-      32 * (1 - 1 / (155648 * (J + 1) * (4: ℝ) ^ 4)) ^ (2 * steps) *
+      32 * walkContraction J ^ (2 * steps) *
         rowNormPow 4 N u (X R.source (side P ks) a) (Y R.terminal (side P kt) b) F :=
   noise R.source R.terminal R.source_terminal _ _ (side_le P ks) (side_le P kt) _ _ hNu steps _
 
@@ -923,7 +923,7 @@ theorem rawIncomingNormalized_noise [Fintype V] {k : ℕ}
       (fun σ x z => conditionalWalk (X R.source (side P ks) a)
         (Y R.terminal (side P kt) b) G (fun _ _ => steps) F σ x z -
         rowSliceMean (X R.source (side P ks) a) (Y R.terminal (side P kt) b) F x z) ≤
-      32 * (1 - 1 / (155648 * (J + 1) * (4: ℝ) ^ 4)) ^ (2 * steps) *
+      32 * walkContraction J ^ (2 * steps) *
         rowNormPow 4 N u (X R.source (side P ks) a) (Y R.terminal (side P kt) b) F :=
   noise R.source R.terminal R.source_terminal _ _ (side_le P ks) (side_le P kt) _ _ hNu steps _
 
