@@ -19,6 +19,7 @@ The output request checks the table budget and, for masked tasks, tests the
 terminal usage mask. A rejected request returns zero without reading any row
 or column digits. A narrow task multiplies its row output by the incoming
 gate and the terminal multiplier, with the original row output unit.
+The procedure run threads the shared state through the selected digit readers.
 -/
 
 public section
@@ -176,34 +177,54 @@ def narrowOutputExpr : NumExpr NarrowOutputInput :=
 
 /-- The row estimate stream in the row output unit. -/
 noncomputable def rowEstimateDigit (request : Option (Bool × ℕ))
-    (row gate multiplier : ℕ → Dig) : Dig :=
+    (read : NarrowOutputInput → ℕ → Dig) : Dig :=
   match request with
   | none => zeroDig
-  | some (false, t) => row t
-  | some (true, t) =>
-    NumCtx.dig (fun
-      | .row => row
-      | .gate => gate
-      | .multiplier => multiplier) ⟨.main narrowOutputExpr, t, 0⟩
+  | some (false, t) => read .row t
+  | some (true, t) => NumCtx.dig read ⟨.main narrowOutputExpr, t, 0⟩
+
+/-- Run the guarded row output. A narrow request runs the two numeric multiplication nodes
+with the supplied readers for the row, column gate, and column multiplier. -/
+noncomputable def runRowEstimate {S : Type} (request : Option (Bool × ℕ))
+    (read : NarrowOutputInput → ℕ → S → Dig × S) (s : S) : Dig × S :=
+  (estimateBranchProc.script request).run (fun q state =>
+    match q with
+    | none => (zeroDig, state)
+    | some (false, t) => read .row t state
+    | some (true, t) => NumCtx.run read ⟨.main narrowOutputExpr, t, 0⟩ state) s
+
+/-- The native dispatcher and multiplication nodes compute the specified digit when the readers
+for the selected branch supply the operand digits and restore the shared state. -/
+theorem run_rowEstimate {S : Type} (request : Option (Bool × ℕ))
+    (read : NarrowOutputInput → ℕ → Dig) (readState : NarrowOutputInput → ℕ → S → Dig × S)
+    (s : S) (hrow : ∀ t, request = some (false, t) → readState .row t s = (read .row t, s))
+    (hnarrow : ∀ t, request = some (true, t) → ∀ i j, readState i j s = (read i j, s)) :
+    runRowEstimate request readState s = (rowEstimateDigit request read, s) := by
+  rw [runRowEstimate, run_estimateBranchProc]
+  obtain _ | ⟨narrow, t⟩ := request
+  · rfl
+  cases narrow
+  · exact hrow t rfl
+  · exact NumCtx.run_eq_dig read (hnarrow t rfl) _
 
 open Classical in
 /-- Given the selected branch's operand streams, the dispatched digits represent the row estimate.
 Disabled rows require no correctness hypotheses on the operands. -/
 theorem rowEstimateDigit_value {P : ℕ} [Fact P.Prime] {B : HierarchyBase concreteParams}
     {E : ℕ → Estimates P concreteParams} (p : EstimatorParams) (τ : RowTask P concreteParams)
-    (M c : ℕ) (σ : Environment P 3) (x y : ZMod P) (row gate multiplier : ℕ → Dig) :
+    (M c : ℕ) (σ : Environment P 3) (x y : ZMod P) (read : NarrowOutputInput → ℕ → Dig) :
     let enabled := Open p.A M τ.rank τ.frame.a τ.frame.u ∧
       ¬(τ.masked = true ∧ ¬τ.frame.Y (copyBase P concreteParams) τ.frame.t σ y)
-    (enabled → (2 : ℝ) ^ c * streamVal (fun t => (row t).val) =
+    (enabled → (2 : ℝ) ^ c * streamVal (fun t => (read .row t).val) =
       taskTable p B E M τ (taskFn p τ) σ x y) →
-    (enabled → τ.detectors.isSome → |streamVal (fun t => (row t).val)| ≤ 1) →
+    (enabled → τ.detectors.isSome → |streamVal (fun t => (read .row t).val)| ≤ 1) →
     (enabled → τ.detectors.isSome →
-      (streamVal fun t => (gate t).val) = taskGate p B E M τ σ y) →
+      (streamVal fun t => (read .gate t).val) = taskGate p B E M τ σ y) →
     (enabled → τ.detectors.isSome →
-      (streamVal fun t => (multiplier t).val) = taskMult E M τ σ y) →
+      (streamVal fun t => (read .multiplier t).val) = taskMult E M τ σ y) →
     (2 : ℝ) ^ c * streamVal (fun t =>
       (rowEstimateDigit ((RowTaskData.ofTask τ).estimateRequest P concreteParams.k p.A M
-        (ofEnv σ) y.val t) row gate multiplier).val) = rowEst p B E M τ σ x y := by
+        (ofEnv σ) y.val t) read).val) = rowEst p B E M τ σ x y := by
   intro enabled hrow hnorm hgate hmult
   simp only [RowTaskData.estimateRequest_ofTask]
   unfold rowEst
@@ -215,23 +236,20 @@ theorem rowEstimateDigit_value {P : ℕ} [Fact P.Prime] {B : HierarchyBase concr
     simp only [hopen, hmask, not_false_eq_true, and_self, ↓reduceIte, preTable]
     by_cases hn : τ.detectors.isSome
     · simp only [hn, ↓reduceIte, rowEstimateDigit]
-      let read : NarrowOutputInput → ℕ → Dig
-        | .row => row
-        | .gate => gate
-        | .multiplier => multiplier
       have hg : taskGate p B E M τ σ y ∈ Set.Icc (0 : ℝ) 1 := incoming_mem _
       have hm := taskMult_mem E M τ σ y
       have hv : narrowOutputExpr.Valid (fun i => streamVal fun t => (read i t).val) := by
-        change |streamVal (fun t => (row t).val)| ≤ 1 ∧
-          |streamVal (fun t => (gate t).val)| ≤ 1 ∧
-          |streamVal (fun t => (multiplier t).val)| ≤ 1
+        change |streamVal (fun t => (read .row t).val)| ≤ 1 ∧
+          |streamVal (fun t => (read .gate t).val)| ≤ 1 ∧
+          |streamVal (fun t => (read .multiplier t).val)| ≤ 1
         rw [hgate he hn, hmult he hn, abs_of_nonneg hg.1, abs_of_nonneg hm.1]
         exact ⟨hnorm he hn, hg.2, hm.2⟩
       change (2 : ℝ) ^ c * (streamVal fun t =>
         (NumCtx.dig read ⟨.main narrowOutputExpr, t, 0⟩).val) = _
       rw [NumExpr.streamVal_dig _ hv]
-      change (2 : ℝ) ^ c * ((streamVal fun t => (row t).val) *
-        ((streamVal fun t => (gate t).val) * (streamVal fun t => (multiplier t).val))) = _
+      change (2 : ℝ) ^ c * ((streamVal fun t => (read .row t).val) *
+        ((streamVal fun t => (read .gate t).val) *
+          (streamVal fun t => (read .multiplier t).val))) = _
       rw [← mul_assoc, hrow he, hgate he hn, hmult he hn]
     · have hfalse := Bool.eq_false_iff.mpr hn
       simpa only [hfalse, Bool.false_eq_true, ↓reduceIte, rowEstimateDigit, mul_one] using hrow he

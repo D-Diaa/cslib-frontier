@@ -501,3 +501,13 @@ example :
     (child true 0).readLeaf v 3 3 1 0 readDigit 7 = (toDig 1, 8) ∧
       (child false 1).readLeaf v 3 3 1 0 readDigit 7 = (zeroDig, 7) := by
   decide
+
+open Cslib.SignedDigitStream Cslib.StreamArithmetic in
+-- A rejected row makes no read, and a wide output reads only the row at the requested place.
+example :
+    let read : NarrowOutputInput → ℕ → ℕ → Dig × ℕ
+      | .row, t, s => (toDig 1, s + t)
+      | _, _, s => (zeroDig, s + 1)
+    runRowEstimate none read 7 = (zeroDig, 7) ∧
+      runRowEstimate (some (false, 3)) read 7 = (toDig 1, 10) := by
+  simp [runRowEstimate, run_estimateBranchProc]

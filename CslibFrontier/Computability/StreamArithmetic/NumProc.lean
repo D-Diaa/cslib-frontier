@@ -28,12 +28,14 @@ streams with the values of the expressions, and saved frames are paid by the dec
 ## Main definitions
 
 * `Cslib.StreamArithmetic.NumNode.proc`: the procedure of a node.
+* `Cslib.StreamArithmetic.NumCtx.run`: run the node procedures with a stateful leaf reader.
 * `Cslib.StreamArithmetic.NumCtx.dig`: the digits of the nodes, from those of the leaves.
 * `Cslib.StreamArithmetic.NumCtx.answer`: the answers to the requests.
 
 ## Main results
 
 * `Cslib.StreamArithmetic.NumCtx.run_proc`: the runs of the procedures.
+* `Cslib.StreamArithmetic.NumCtx.run_eq_dig`: agreement with a state-preserving leaf reader.
 * `Cslib.StreamArithmetic.NumExpr.streamVal_dig`: the value of the digits of an expression.
 * `Cslib.StreamArithmetic.NumNode.length_saves_some_le`,
   `Cslib.StreamArithmetic.NumNode.length_saves_none_le`: the length of the saved frames.
@@ -309,19 +311,23 @@ namespace NumCtx
 
 variable {ι : Type}
 
-/-- **The digits of the nodes**, from those of the leaves: the results of the procedures, if each
-request is answered by the digit that it means. -/
-noncomputable def dig (x : ι → ℕ → Dig) (c : NumCtx ι) : Dig :=
+/-- Run the node procedures, answering each request recursively and threading the state through
+the leaf reader. An absent request returns zero and preserves the state. -/
+noncomputable def run {σ : Type} (read : ι → ℕ → σ → Dig × σ) (c : NumCtx ι) (s : σ) : Dig × σ :=
   match c.node.leaf? with
-  | some i => x i c.place
-  | none => ((c.node.proc.script (c.place, c.outer)).run (fun q (u : Unit) =>
-      (match _h : q.bind c.step with
-        | none => zeroDig
-        | some c' => dig x c', u)) ()).1
+  | some i => read i c.place s
+  | none => (c.node.proc.script (c.place, c.outer)).run (fun q state =>
+      match _h : q.bind c.step with
+      | none => (zeroDig, state)
+      | some c' => run read c' state) s
 termination_by c.node.depth
 decreasing_by
   obtain ⟨q, -, hq⟩ := Option.bind_eq_some_iff.1 _h
   exact depth_step_lt hq
+
+/-- The digit of a node from the digits of its leaves. -/
+noncomputable def dig (x : ι → ℕ → Dig) (c : NumCtx ι) : Dig :=
+  (run (fun i j (u : Unit) => (x i j, u)) c ()).1
 
 /-- The answers to the requests of a digit. -/
 noncomputable def answer (x : ι → ℕ → Dig) (c : NumCtx ι) (q : Option (Bool × ℕ)) : Dig :=
@@ -335,7 +341,7 @@ theorem answer_some (x : ι → ℕ → Dig) (c : NumCtx ι) {q : Bool × ℕ} {
 
 /-- The digit of a leaf. -/
 theorem dig_leaf (x : ι → ℕ → Dig) (i : ι) (t k : ℕ) : dig x ⟨.main (.leaf i), t, k⟩ = x i t := by
-  rw [dig]
+  rw [dig, run]
   rfl
 
 /-- **The runs of the procedures**: a procedure computes the digit, if the requests are answered by
@@ -344,14 +350,33 @@ theorem run_proc (x : ι → ℕ → Dig) {c : NumCtx ι} (hc : c.node.leaf? = n
     {oracle : Option (Bool × ℕ) → σ → Dig × σ} {s : σ}
     (h : ∀ q, oracle q s = (answer x c q, s)) :
     (c.node.proc.script (c.place, c.outer)).run oracle s = (dig x c, s) := by
-  rw [run_eq_of_pure h, dig, hc]
+  rw [run_eq_of_pure h, dig, run, hc]
   refine Prod.ext ?_ rfl
   dsimp only
   refine congrArg (fun o => ((c.node.proc.script (c.place, c.outer)).run o ()).1) ?_
   funext q u
   refine Prod.ext ?_ rfl
   dsimp only [answer]
-  split <;> rename_i h' <;> rw [h'] <;> rfl
+  split <;> rename_i h' <;> rw [h'] <;> cases u <;> rfl
+
+/-- A reader that supplies the specified leaf digits and restores the state yields the
+specified digit for the whole expression and also restores the state. -/
+theorem run_eq_dig {σ : Type} {s : σ} {read : ι → ℕ → σ → Dig × σ} (x : ι → ℕ → Dig)
+    (hread : ∀ i j, read i j s = (x i j, s)) (c : NumCtx ι) :
+    run read c s = (dig x c, s) := by
+  induction hn : c.node.depth using Nat.strong_induction_on generalizing c with
+  | _ n ih =>
+    rw [run]
+    split <;> rename_i hl
+    · rw [dig, run, hl]
+      exact hread _ _
+    · apply run_proc x hl
+      intro q
+      unfold answer
+      split <;> rename_i he <;> rw [he]
+      · rfl
+      · obtain ⟨r, -, hr⟩ := Option.bind_eq_some_iff.1 he
+        exact ih _ (hn ▸ depth_step_lt hr) _ rfl
 
 end NumCtx
 
