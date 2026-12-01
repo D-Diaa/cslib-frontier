@@ -6831,6 +6831,7 @@ public import CslibFrontier.DataStructure.OrderedSet.Basic
 public import CslibFrontier.Computability.Circuit.Boolean.HardnessAmplification.Stages
 public import CslibFrontier.Crypto.Computational.FuzzyExtractor.Reusable
 public import CslibFrontier.Foundations.Data.BitString.MajorityVote
+public import CslibFrontier.Algorithms.Lean.Query.MinimumSpanningForest.Certificate.State
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Frame.Lookup
 public import CslibFrontier.Crypto.Computational.PedersenCommitment.ProbComp
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.CountPrime.Exec
@@ -9468,6 +9469,7 @@ public import CslibFrontier.Logics.Propositional.CSP.Edge.Walk
 public import CslibFrontier.Computability.Complexity.Problems.STCON.JustesenSourceContext.Scheduler
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.FrameMachines
 public import CslibFrontier.Logics.FirstOrder.Operator.Definability.Polarity
+public import CslibFrontier.Foundations.Combinatorics.SetFamily.HittingSet
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.ChildSize
 public import CslibFrontier.Computability.Complexity.Problems.NCL.QBF.Network.Evaluation
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
@@ -10230,6 +10232,7 @@ public import CslibFrontier.MachineLearning.OnlineLearning.ZeroSum
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Branch
 public import CslibFrontier.Crypto.Primitives.Garbling.HalfGates.Scheme
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputation.DriverComputable
+public import CslibFrontier.Algorithms.Lean.Query.MinimumSpanningForest.Certificate.Batch
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.CycleSpaceConverse
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.LinearProbing.FiveWise
 public import CslibFrontier.Computability.Complexity.Problems.SAT.Planar.CrossoverLayoutData
