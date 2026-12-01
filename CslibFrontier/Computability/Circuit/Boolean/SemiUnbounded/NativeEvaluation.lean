@@ -2706,8 +2706,9 @@ private theorem CompiledLayerControllerWorkspace.installRegisters
     controllerSweepPad_notMem (show n ≤ n + 8 + (k + 1 + 1) + (q + 1 + 1) by omega)
   have hState : state ∉ Set.range pad :=
     controllerSweepPad_notMem (show n ≤ n + 2 by omega)
-  let revised := Function.update cfg.tapes.workTapes ctx (tapeOfList (encLayerSweepRequest next.1))
-  let words := Function.update revised state (tapeOfList (encOption encNextLayerState next.2))
+  let revised :=
+    Function.update cfg.tapes.workTapes ctx (tapeOfList (encLayerSweepRequest next.request))
+  let words := Function.update revised state (tapeOfList (encOption encNextLayerState next.state))
   refine ⟨?_, ?_⟩
   · refine ready.1.congr (Cfg.ext rfl rfl (funext fun i => ?_) rfl rfl) rfl
     change words (pad i) = cfg.tapes.workTapes (pad i)
@@ -2727,11 +2728,11 @@ private theorem CompiledLayerControllerWorkspace.installRegisters
     · subst i
       change words state = tapeOfList (if state.val = n + 2 then _ else _)
       rw [ite_eq_left (show state.val = n + 2 from rfl)]
-      exact Function.update_self state (tapeOfList (encOption encNextLayerState next.2)) revised
+      exact Function.update_self state (tapeOfList (encOption encNextLayerState next.state)) revised
     · by_cases hc : i = ctx
       · subst i
         rw [show words ctx = revised ctx from Function.update_of_ne hDifferent _ _]
-        have h := Function.update_self ctx (tapeOfList (encLayerSweepRequest next.1))
+        have h := Function.update_self ctx (tapeOfList (encLayerSweepRequest next.request))
           cfg.tapes.workTapes
         change revised ctx = tapeOfList (if ctx.val = n + 2 then _ else
           if ctx.val = n + 8 + (k + 1 + 1) + (q + 1 + 1) then _ else [])
