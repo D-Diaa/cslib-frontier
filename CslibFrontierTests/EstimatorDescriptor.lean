@@ -16,7 +16,7 @@ import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductPort
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVisit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowEstimateDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.SinglePortDigit
-import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorEstimateDigits
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorLineDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorWalkSpace
 
 /-! # Boundaries of a numbered descriptor at the first matrix -/
@@ -409,4 +409,11 @@ example :
     (⟨0, 0, [], 0, .reward⟩ : VecTaskData).estimateRequest 4 100 0 7 = none ∧
     (⟨0, 0, [], 0, .reward⟩ : VecTaskData).estimateRequest 4 100 1 7 = some (false, 7) ∧
     (⟨0, 0, [], 0, .detector 0⟩ : VecTaskData).estimateRequest 4 100 1 7 = none := by
+  decide
+
+
+-- The first midpoint line follows the last parent line with no gap.
+example :
+    VecKind.reward.lineAt 2 2 = (false, 2) ∧
+    VecKind.reward.lineAt 2 3 = (true, 0) := by
   decide

@@ -108,6 +108,39 @@ theorem VecKind.budget_numberOfLines {α : Type} {enc : α ↪ List Bool} {S : �
   intro x
   cases k x <;> rfl
 
+/-- Recover the branch and symbol of a numbered line using binary natural arithmetic. -/
+def VecKind.lineAt (k : VecKind) (m i : ℕ) : Bool × Fin (m + 1) :=
+  match k with
+  | .detector _ => (false, 0)
+  | .reward => (decide (i / (m + 1) = 1), ⟨i % (m + 1), Nat.mod_lt _ (Nat.succ_pos m)⟩)
+
+/-- On admitted indices, the binary decoder agrees with the enumeration of summands. -/
+theorem VecKind.lineAt_val (k : VecKind) (m : ℕ) (i : Fin (k.numberOfLines m)) :
+    k.lineAt m i.val = k.numberedLine m i := by
+  cases k
+  · rfl
+  · apply Prod.ext
+    · change decide (i.val / (m + 1) = 1) = finTwoEquiv i.divNat
+      rw [show i.val / (m + 1) = i.divNat.val from rfl]
+      apply Bool.eq_iff_iff.mpr
+      simp [finTwoEquiv, Fin.ext_iff]
+    · rfl
+
+/-- Decode the line branch and binary symbol within the caller's register budget. -/
+theorem VecKind.budget_lineAt {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
+    {k : α → VecKind} {i : α → ℕ} (m : ℕ) (hk : ComputableInSpace k enc encVecKind S)
+    (hi : ComputableInSpace i enc encNat S) :
+    ComputableInSpace (fun x => (k x).lineAt m (i x)) enc
+      (encPair encBool (Fin.valEmbedding.trans encNat)) S := by
+  let htag := budget_optionIsSome (budget_vecKindIndex hk)
+  let hq := budget_natEq (budget_natDiv hi (budget_const (m + 1))) (budget_const 1)
+  let hr := budget_finMod (Nat.succ_pos m) hi
+  let hdet := budget_const (encB := encPair encBool (Fin.valEmbedding.trans encNat))
+    (false, (0 : Fin (m + 1))) (encIn := enc) (Bs := S)
+  refine (budget_ite htag hdet (budget_prod hq hr)).of_enc_eq ?_
+  intro x
+  cases k x <;> rfl
+
 open Classical in
 private theorem vecEstimate_numbered {P : ℕ} [Fact P.Prime]
     {HP : FourthRootHierarchyParams 16 1 16 32 8}
