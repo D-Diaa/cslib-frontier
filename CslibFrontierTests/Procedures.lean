@@ -116,7 +116,7 @@ noncomputable def residue : Proc encB encB encNat encNat :=
   κ := Unit
   finite := inferInstance
   kind q := if q.1 then some () else none
-  proc _ := residue
+  proc _ := residue.raw
   leaf := fun (((q, _), s), _) => (q.2 % 2, s)
   par := fun ((q, _), _) => q
   kind_space := budget_ite (encB := encOption (encFinite Unit)) (fst encBool encNat)
@@ -167,7 +167,7 @@ theorem calls_residues (n : ℕ) : Calls residues.body residues.encFrame encUnit
     (4 * (encNat n).length + 40) [] ((((true, n), none), none), ()) (4 * (encNat n).length + 41)
       ((residue.script (true, n)).run (fun q s => (q.2 % 2, s)) ()) := by
   refine residues.calls_proc (q := (true, n)) (k := ()) (p := (true, n)) (Inv := fun _ => True)
-    rfl rfl ((length_residues none (m := 0) (by simp)).trans (by omega))
+    rfl rfl (p₀ := residue) rfl ((length_residues none (m := 0) (by simp)).trans (by omega))
     (fun z q' hz => ?_) (fun _ _ => Nat.zero_le _) (fun z q' s hz _ => ⟨trivial, 0, ?_, ?_⟩) trivial
   · exact (length_residues (some ⟨(), z⟩) (m := 2 * (encNat n).length + 20) (by
       rintro u z' ⟨⟩
@@ -224,7 +224,7 @@ abbrev encReq : Req ↪ List Bool := encPair encNat encNat
   κ := Unit
   finite := inferInstance
   kind q := if q.1 = 0 then none else some ()
-  proc _ := gate
+  proc _ := gate.raw
   leaf := fun (((q, _), s), _) => (decide (q.2 % 2 = 1), s)
   par := fun ((q, _), _) => q
   kind_space := by
@@ -296,7 +296,7 @@ theorem calls_tree (D : ℕ) : ∀ (n i : ℕ) (l : List gates.Frame), n ≤ D �
       rw [← pow_succ]; congr 1; omega
     rw [← run_gate]
     refine gates.calls_proc (q := (n + 1, i)) (k := ()) (p := (n + 1, i)) (Inv := fun _ => True)
-      (oracle := fun q s => (tree q.1 q.2, s)) rfl rfl
+      (oracle := fun q s => (tree q.1 q.2, s)) rfl rfl (p₀ := gate) rfl
       (length_frame hn hD none) (fun z _ _ => length_frame hn hD (some ⟨(), z⟩))
       (fun _ _ => Nat.zero_le _) ?_ trivial
     intro z q' s hz _

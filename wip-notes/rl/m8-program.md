@@ -69,3 +69,8 @@ bits of the kept candidate (query nthBit), pure pushes, copy moves, product = pa
 with copy completion. Start p: query class test, fails otherwise. Predecessors: un-pop any legal record, un-base (reverse port), drop last bit
 (query), undo pure push, undo product by bwd token (guess), undo copy. Marks = starts, final = empty chain. Candidate index = a number.
 Score tour: before moving, assemble the word q = clip floor(2^c score) digit by digit from the last place; final state carries q; loop q downwards.
+
+## RawProc (done) and tours (to do)
+`InSpace/RawProc`: procedures without scripts, `RunsTo` (runs for given answers), `Proc.raw`, `Proc.runsTo_raw`; `ProcSystem.proc : κ → RawProc`;
+`Meaning.calls` needs a run for every occurring meaning (automatic for scripts; from E2 for tours). E2's `Runs` for a two-level body (frames =
+tour frames or requests answered by the oracle) inverts to `RunsTo`.
