@@ -6213,10 +6213,8 @@ private theorem startReplayStack_seq_correct {State : Type}
         Option.map_none]
 
 open AuxPDA AuxPDACompiler MultiTapeTM MultiTapeTM.ComputableInSpace in
-/-- The compiler's logarithmic window and polynomial clock give one finite replay machine
-for the family. The machine pushes the prepared root onto an empty stack. Its successful
-traces give exactly the proof-tree weights, with one trace at a unique minimum. -/
-theorem exists_compiledReplayRoot {A : Type} {encA : A ↪ List Bool}
+/-- Concrete callbacks for the controller that embeds and reuses the replay machinery. -/
+private theorem exists_compiledReplayComponents {A : Type} {encA : A ↪ List Bool}
     {k mStack mState : ℕ} {StackSym State : Type}
     (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
     (eState : State ≃ Fin mState) (spaceWindow timeFactor timeDegree : ℕ) :
@@ -6230,21 +6228,22 @@ theorem exists_compiledReplayRoot {A : Type} {encA : A ↪ List Bool}
     let weightBound (n : ℕ) := generatedGateWeightBound (count n) (depth * ((count n).log2 + 1))
     let potential (n : ℕ) := visits n * weightBound n
     let width (n : ℕ) := replayWeightWordWidth (count n) (potential n)
-    ∃ (tapes : ℕ) (Q : Type) (_ : Finite Q) (layout : ReplayVisitLayout tapes)
-      (machine : CountingAuxPDA tapes Bool Bool Q)
-      (entry : ∀ a, AuxPDA.Cfg tapes Bool Bool Unit (encA a) →
-        AuxPDA.Cfg tapes Bool Bool Q (encA a))
-      (clock : ℕ → ℕ) (spaceFactor : ℕ),
+    ∃ (kw ki ko : ℕ) (Qw Qi Qo : Type) (_ : Finite Qw) (_ : Finite Qi) (_ : Finite Qo)
+      (weightTM : MultiTapeTM (kw + 1) Bool Qw) (kindTM : MultiTapeTM (ki + 1) Bool Qi)
+      (orTM : MultiTapeTM (ko + 1) Bool Qo) (clock : ℕ → ℕ) (spaceFactor : ℕ),
       Cslib.PolynomiallyBounded clock ∧
-      (∀ a cfg, cfg.tapes.state = some () →
-        entry a cfg = ⟨cfg.tapes.withState (some machine.q₀), cfg.stack⟩) ∧
+      let layout := compiledReplayLayout kw ki ko
+      let body := compiledReplayVisit weightTM kindTM orTM
+      let loop := body.repeatWhile (replayLoopGuard layout.gate)
+      let machine := (startReplayStack layout.gate.frame).seq loop
       ∀ a (root : Fin (count (n a)))
         (seed : Fin (Cslib.Code.JustesenFamily.codeLength (count (n a)) 0) → Bool)
-        (cfg : AuxPDA.Cfg tapes Bool Bool Unit (encA a)),
+        (cfg : AuxPDA.Cfg (replayWorkTapes kw ki ko) Bool Bool Unit (encA a)),
         ReplayVisitReady layout cfg ([] : List (Fin (count (n a)))) ⟨List.ofFn seed, 0⟩ →
         cfg.tapes.state = some () →
         cfg.tapes.workTapes layout.gate.frame = tapeOfList (finWord root).reverse →
-        let start := entry a cfg
+        let first := Sequential.left (rewindAuxWorkWord layout.gate.frame) cfg
+        let start := Sequential.left loop first
         let w := (C a).generatedGateWeight seed
         let success := replayReports layout (width (n a)) machine start
         machine.HaltsWithin (clock (n a)) start ∧
@@ -6342,22 +6341,9 @@ theorem exists_compiledReplayRoot {A : Type} {encA : A ↪ List Bool}
   have hclock : Cslib.PolynomiallyBounded clock :=
     (Cslib.polynomiallyBounded_mul_log2_add_one rootFactor).add
       ((hV.mul (hVisitClock.add (const 1))).add (const 1))
-  let layout := compiledReplayLayout kw ki ko
-  let body := compiledReplayVisit weightTM kindTM orTM
-  let loop := body.repeatWhile (replayLoopGuard layout.gate)
-  let machine := (startReplayStack layout.gate.frame).seq loop
-  have : (fun {S : Type} (_ : CountingAuxPDA _ Bool Bool S) => Finite S) body :=
-    compiledReplayVisit_finite weightTM kindTM orTM
-  have finiteMachine : (fun {S : Type} (_ : CountingAuxPDA _ Bool Bool S) => Finite S) machine := by
-    change Finite ((Unit ⊕ RewindWorkState) ⊕ Option _)
-    infer_instance
-  refine ⟨_, _, finiteMachine, layout, machine, (fun _ cfg =>
-    Sequential.left loop (Sequential.left (rewindAuxWorkWord layout.gate.frame) cfg)),
-    clock, spaceFactor, hclock, ?_, ?_⟩
-  · intro a cfg hstate
-    simp only [machine, startReplayStack, Sequential.left, seq_q₀, Cfg.mapState,
-      Cfg.withState, hstate, Option.elim_some]
-  intro a root seed cfg hcfg hstate hframe start w success
+  refine ⟨kw, ki, ko, Qw, Qi, Qo, fQw, fQi, fQo, weightTM, kindTM, orTM, clock, spaceFactor,
+    hclock, ?_⟩
+  intro layout body loop machine a root seed cfg hcfg hstate hframe first start w success
   let L := (n a).log2 + 1
   let overhead := replayVisitOverhead kw ki ko (count (n a)) (width (n a))
   have hOverhead : overhead ≤ cap * L := by
@@ -6458,5 +6444,74 @@ theorem exists_compiledReplayRoot {A : Type} {encA : A ↪ List Bool}
     intro other ho
     obtain ⟨rest, rfl, hr⟩ := (htrace target other).mp ho
     exact congrArg (before ++ ·) (huniq rest hr)
+
+open AuxPDA AuxPDACompiler MultiTapeTM MultiTapeTM.ComputableInSpace in
+/-- The compiler's logarithmic window and polynomial clock give one finite replay machine
+for the family. The machine pushes the prepared root onto an empty stack. Its successful
+traces give exactly the proof-tree weights, with one trace at a unique minimum. -/
+theorem exists_compiledReplayRoot {A : Type} {encA : A ↪ List Bool}
+    {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
+    (eState : State ≃ Fin mState) (spaceWindow timeFactor timeDegree : ℕ) :
+    let n (a : A) := (encA a).length
+    let s (n : ℕ) := spaceWindow * (n.log2 + 1)
+    let t (n : ℕ) := timeFactor * (n + 1) ^ timeDegree
+    let count (n : ℕ) := compiledGateCount mStack mState k n (s n) (t n)
+    let C (a : A) := compileAuxPDA M eStack eState (encA a) (s (n a)) (t (n a))
+    let depth := depthConstant timeFactor timeDegree
+    let visits (n : ℕ) := (2 * (count n + 1)) ^ (2 * depth + 2)
+    let weightBound (n : ℕ) := generatedGateWeightBound (count n) (depth * ((count n).log2 + 1))
+    let potential (n : ℕ) := visits n * weightBound n
+    let width (n : ℕ) := replayWeightWordWidth (count n) (potential n)
+    ∃ (tapes : ℕ) (Q : Type) (_ : Finite Q) (layout : ReplayVisitLayout tapes)
+      (machine : CountingAuxPDA tapes Bool Bool Q)
+      (entry : ∀ a, AuxPDA.Cfg tapes Bool Bool Unit (encA a) →
+        AuxPDA.Cfg tapes Bool Bool Q (encA a))
+      (clock : ℕ → ℕ) (spaceFactor : ℕ),
+      Cslib.PolynomiallyBounded clock ∧
+      (∀ a cfg, cfg.tapes.state = some () →
+        entry a cfg = ⟨cfg.tapes.withState (some machine.q₀), cfg.stack⟩) ∧
+      ∀ a (root : Fin (count (n a)))
+        (seed : Fin (Cslib.Code.JustesenFamily.codeLength (count (n a)) 0) → Bool)
+        (cfg : AuxPDA.Cfg tapes Bool Bool Unit (encA a)),
+        ReplayVisitReady layout cfg ([] : List (Fin (count (n a)))) ⟨List.ofFn seed, 0⟩ →
+        cfg.tapes.state = some () →
+        cfg.tapes.workTapes layout.gate.frame = tapeOfList (finWord root).reverse →
+        let start := entry a cfg
+        let w := (C a).generatedGateWeight seed
+        let success := replayReports layout (width (n a)) machine start
+        machine.HaltsWithin (clock (n a)) start ∧
+          (∀ path : machine.toAuxPDA.RunPath (encA a), path.head = start →
+            path.space ≤ spaceFactor * ((n a).log2 + 1)) ∧
+          (∀ indices out, machine.runBranch start indices = some out → out.Halted →
+            out.tapes.workTapeSymbols layout.gate.status = some true →
+            ReplayVisitReady layout out ([] : List (Fin (count (n a))))
+              ⟨List.ofFn seed, replayReadTotal layout (width (n a)) out⟩ ∧
+              replayReadTotal layout (width (n a)) out ≤ potential (n a)) ∧
+          (∀ target, (∃ p : ProofTree (C a) root, p.weight w = target) ↔
+            ∃ indices, success target indices) ∧
+          (∀ p : ProofTree (C a) root, IsMinOn (ProofTree.weight w) Set.univ p →
+            (∀ q : ProofTree (C a) root, IsMinOn (ProofTree.weight w) Set.univ q → q = p) →
+            ∃! indices, success (p.weight w) indices) := by
+  intro n s t count C depth visits weightBound potential width
+  obtain ⟨kw, ki, ko, Qw, Qi, Qo, fQw, fQi, fQo, weightTM, kindTM, orTM, clock, spaceFactor,
+    hclock, hroot⟩ :=
+    exists_compiledReplayComponents (encA := encA) M eStack eState
+      spaceWindow timeFactor timeDegree
+  let layout := compiledReplayLayout kw ki ko
+  let body := compiledReplayVisit weightTM kindTM orTM
+  let loop := body.repeatWhile (replayLoopGuard layout.gate)
+  let machine := (startReplayStack layout.gate.frame).seq loop
+  have : (fun {S : Type} (_ : CountingAuxPDA _ Bool Bool S) => Finite S) body :=
+    compiledReplayVisit_finite weightTM kindTM orTM
+  have finiteMachine : (fun {S : Type} (_ : CountingAuxPDA _ Bool Bool S) => Finite S) machine := by
+    change Finite ((Unit ⊕ RewindWorkState) ⊕ Option _)
+    infer_instance
+  refine ⟨_, _, finiteMachine, layout, machine, (fun _ cfg =>
+    Sequential.left loop (Sequential.left (rewindAuxWorkWord layout.gate.frame) cfg)),
+    clock, spaceFactor, hclock, ?_, hroot⟩
+  intro a cfg hstate
+  simp only [machine, startReplayStack, Sequential.left, seq_q₀, Cfg.mapState,
+    Cfg.withState, hstate, Option.elim_some]
 
 end Cslib.Circuits.Boolean.LayeredSemiUnboundedCircuit
