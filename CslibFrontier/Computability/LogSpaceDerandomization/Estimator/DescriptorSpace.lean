@@ -7,10 +7,7 @@ Authors: Christian Reitwiessner
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTerms
-public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.TaskKindSpace
-public import CslibFrontier.Computability.LogSpaceDerandomization.HierarchyRankEnvironmentSpace
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorVisitSpace
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatPow
@@ -37,6 +34,10 @@ the budget of the task are arguments.
 * `budget_descExponent`, `budget_descBudget`, `budget_descSteps`, `budget_descWord`: the exponent,
   the budget, the number of steps and the word of a descriptor.
 * `budget_descDiffLt`, `budget_descWordLt`: the tests of the difference and of the word.
+* `Desc.admissibleData_ofTask`, `budget_descAdmissible`: the stored test agrees with semantic
+  admissibility and uses space linear in the slack and stored arguments.
+* `Desc.visitPrelude_ofTask`, `budget_descVisitPrelude`: the pure preparation of a visit,
+  with the source and spectator tests and the moved environment.
 -/
 
 public section
@@ -196,49 +197,36 @@ theorem budget_descWord (hD : ComputableInSpace D encIn encDesc Bs)
       (fun x ↦ wordOfNat 3 ((D x).steps (l x) (a x) (M x) (d x)) (D x).word) encIn (encWord 3) Bs :=
   budget_wordOfNat (budget_descSteps hD hl ha hM hd) hb (encDesc_word_budget hD)
 
-private theorem budget_descKindFits {HP : FourthRootHierarchyParams 16 1 16 32 8} {P : ℕ}
-    [Fact P.Prime] (p : EstimatorParams) {τ : α → RowTask P HP} {D : α → Desc HP.m}
-    {d : α → ℕ} (hD : ComputableInSpace D encIn encDesc Bs)
-    (ha : ComputableInSpace (fun x => (τ x).frame.a) encIn encNat Bs)
-    (hl : ComputableInSpace (fun x => (τ x).stage) encIn encNat Bs)
-    (hκ : ComputableInSpace (fun x => (τ x).kind) encIn (RowKind.encoding HP.m) Bs)
-    (hd : ComputableInSpace d encIn encNat Bs) :
-    ComputableInSpace
-      (fun x => decide ((D x).kind.Fits p (τ x) ((D x).exponent (τ x).frame.a (d x))))
-      encIn encBool Bs := by
-  have hbin := budget_comp_linear (RowKind.cases_inSpace HP.m true
-    (budget_const (encB := encBool) false) (budget_const false)) hκ
-  have hcopy := budget_comp_linear (RowKind.cases_inSpace HP.m false
-    (budget_const (encB := encBool) true) (budget_const false)) hκ
-  have hindexed := budget_natLt (budget_const 0) (snd (encFinite (Fin 3)) encNat)
-  have hleft : ComputableInSpace (fun x => (τ x).leftKind.isSome) encIn encBool Bs := by
-    refine (budget_comp_linear (RowKind.cases_inSpace HP.m false
-      (budget_const true) hindexed) hκ).of_enc_eq fun x => ?_
-    cases h : (τ x).kind with
-    | bin | copyBin => simp [RowTask.leftKind, h]
-    | pilotCorr i | corr i | score i => cases i <;> simp [RowTask.leftKind, h]
-  have hk := budget_descExponent hD ha hd
-  have hwindow := budget_boolAnd (budget_natLe hk (budget_const p.roof))
-    (budget_natLe hl (budget_natAdd hk (budget_const p.pad)))
-  have hz := budget_natEq hl (budget_const 0)
-  have heqa := budget_natEq hk ha
-  have heql := budget_natEq hk hl
-  let select : DescKind (Fin (HP.m + 1)) × Bool × Bool × Bool × Bool × Bool × Bool × Bool → Bool
-    | (κ, bin, copyBin, left, zero, inRange, atTask, atStage) =>
-      match κ with
-      | .prep => atTask
-      | .direct => !bin && inRange
-      | .product => left && inRange
-      | .neg => copyBin && atStage
-      | .exact => bin && zero && inRange
-      | .copy _ _ => bin && !zero && inRange
-  refine (budget_finite (encC := encBool) select (budget_prod (encDesc_kind_budget hD)
-    (budget_prod hbin (budget_prod hcopy (budget_prod hleft (budget_prod hz
-      (budget_prod hwindow (budget_prod heqa heql)))))))).of_enc_eq fun x => ?_
-  rw [encBool.injective.eq_iff, Bool.eq_iff_iff, decide_eq_true_eq]
-  generalize (D x).kind = κ
-  generalize (D x).exponent (τ x).frame.a (d x) = k
-  rcases τ x with ⟨F, l, kind, prep⟩
+/-! ### Admissibility of stored descriptors -/
+
+-- Whether the task is a bin, is a copy bin, and admits product lines.
+private def kindFlags {S : Type} : RowKind S → Bool × Bool × Bool
+  | .bin => (true, false, false)
+  | .copyBin _ => (false, true, true)
+  | .pilotCorr i | .corr i | .score i => (false, false, decide (0 < i))
+
+private def selectKind {S : Type} :
+    DescKind S × (Bool × Bool × Bool) × Bool × Bool × Bool × Bool → Bool
+  | (κ, (bin, copyBin, left), zero, inRange, atTask, atStage) =>
+    match κ with
+    | .prep => atTask
+    | .direct => !bin && inRange
+    | .product => left && inRange
+    | .neg => copyBin && atStage
+    | .exact => bin && zero && inRange
+    | .copy _ _ => bin && !zero && inRange
+
+private def DescKind.fitsData (κ : DescKind (Fin (m + 1))) (p : EstimatorParams)
+    (τ : RowTaskData m) (k : ℕ) : Bool :=
+  selectKind (κ, kindFlags τ.kind, decide (τ.stage = 0),
+    decide (k ≤ p.roof) && decide (τ.stage ≤ k + p.pad), decide (k = τ.frame.a),
+    decide (k = τ.stage))
+
+private theorem DescKind.fitsData_ofTask {HP : FourthRootHierarchyParams 16 1 16 32 8}
+    {P : ℕ} (p : EstimatorParams) (τ : RowTask P HP) (k : ℕ)
+    (κ : DescKind (Fin (HP.m + 1))) :
+    κ.fitsData p (.ofTask τ) k = true ↔ κ.Fits p τ k := by
+  rcases τ with ⟨F, l, kind, prep⟩
   cases kind
   case' bin => cases l
   case' pilotCorr i => cases i
@@ -246,37 +234,175 @@ private theorem budget_descKindFits {HP : FourthRootHierarchyParams 16 1 16 32 8
   case' score i => cases i
   all_goals
     cases κ <;>
-      simp [select, DescKind.Fits, DescKind.line, lineSet, binRange, lineExponent, RowTask.leftKind,
-        and_comm]
-  omega
+      simp [DescKind.fitsData, RowTaskData.ofTask, RowFrameData.ofFrame, selectKind, kindFlags,
+        DescKind.Fits, DescKind.line, lineSet, binRange, lineExponent, RowTask.leftKind, and_comm,
+        decide_eq_true_eq] <;> grind
 
-/-- Descriptor admissibility uses a budget covering the slack and the stored arguments.
-Clamping the exponent in the word test keeps it in budget even for an invalid difference. -/
-theorem budget_descAdmissible {HP : FourthRootHierarchyParams 16 1 16 32 8} {P : ℕ}
-    [Fact P.Prime] (p : EstimatorParams) {τ : α → RowTask P HP} {D : α → Desc HP.m}
-    {M d : α → ℕ} (hD : ComputableInSpace D encIn encDesc Bs)
-    (ha : ComputableInSpace (fun x => (τ x).frame.a) encIn encNat Bs)
-    (hl : ComputableInSpace (fun x => (τ x).stage) encIn encNat Bs)
-    (hκ : ComputableInSpace (fun x => (τ x).kind) encIn (RowKind.encoding HP.m) Bs)
+private theorem budget_descKindFits (p : EstimatorParams) {τ : α → RowTaskData m}
+    (hD : ComputableInSpace D encIn encDesc Bs)
+    (hτ : ComputableInSpace τ encIn encRowTaskData Bs)
+    (hd : ComputableInSpace d encIn encNat Bs) :
+    ComputableInSpace (fun x => (D x).kind.fitsData p (τ x) ((D x).exponent (τ x).frame.a (d x)))
+      encIn encBool Bs := by
+  have ha := encRowFrameData_a_budget (encRowTaskData_frame_budget hτ)
+  have hl := encRowTaskData_stage_budget hτ
+  have hflags := budget_comp_linear (RowKind.cases_inSpace m (true, false, false)
+    (budget_const (encB := encPair encBool (encPair encBool encBool)) (false, true, true))
+    (budget_prod (budget_const false) (budget_prod (budget_const false)
+      (budget_natLt (budget_const 0) (snd (encFinite (Fin 3)) encNat)))))
+    (encRowTaskData_kind_budget hτ)
+  have hk := budget_descExponent hD ha hd
+  have hwindow := budget_boolAnd (budget_natLe hk (budget_const p.roof))
+    (budget_natLe hl (budget_natAdd hk (budget_const p.pad)))
+  have hz := budget_natEq hl (budget_const 0)
+  have heqa := budget_natEq hk ha
+  have heql := budget_natEq hk hl
+  refine (budget_finite (encC := encBool) selectKind (budget_prod (encDesc_kind_budget hD)
+    (budget_prod hflags (budget_prod hz (budget_prod hwindow (budget_prod heqa heql)))))).of_enc_eq
+    fun x => ?_
+  unfold DescKind.fitsData
+  generalize (τ x).kind = kind
+  cases kind <;> rfl
+
+private def Desc.cappedSteps (D : Desc m) (l a M d : ℕ) : ℕ :=
+  min (D.steps l a M d) (4 * l * d)
+
+private theorem budget_cappedSteps (l : ℕ) (hD : ComputableInSpace D encIn encDesc Bs)
+    (ha : ComputableInSpace a encIn encNat Bs) (hM : ComputableInSpace M encIn encNat Bs)
+    (hd : ComputableInSpace d encIn encNat Bs) :
+    ComputableInSpace (fun x => (D x).cappedSteps l (a x) (M x) (d x)) encIn encNat Bs :=
+  budget_natMin (budget_descSteps hD (budget_const l) ha hM hd)
+    (budget_natMul (budget_const (4 * l)) hd)
+
+private theorem cappedSteps_le (l : ℕ) (hslack : d ≼ Bs) :
+    (fun x => (D x).cappedSteps l (a x) (M x) (d x)) ≼ Bs :=
+  (BigOLe.of_le fun _ => min_le_right _ _).trans (.const_mul (4 * l) hslack)
+
+/-- Test admissibility using stored task data. The word test caps its exponent so malformed
+differences also use space linear in the slack. -/
+def Desc.admissibleData (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (M d : ℕ) : Bool :=
+  let a := τ.frame.a
+  let k := D.exponent a d
+  (decide (d ≤ a + D.offset) && D.kind.fitsData p τ k) &&
+    (decide (D.diff < slackCount M (lineOffset a) d k) &&
+      decide (D.word < 614656 ^ D.cappedSteps p.walk a M d))
+
+/-- The stored test agrees with descriptor admissibility for any modulus. -/
+theorem Desc.admissibleData_ofTask {HP : FourthRootHierarchyParams 16 1 16 32 8}
+    {P : ℕ} (D : Desc HP.m) (p : EstimatorParams) (τ : RowTask P HP) (M d : ℕ) :
+    D.admissibleData p (.ofTask τ) M d = true ↔ D.Admissible p τ M d := by
+  simp only [admissibleData, Bool.and_eq_true, decide_eq_true_eq, DescKind.fitsData_ofTask,
+    admissible_iff]
+  dsimp only [RowTaskData.ofTask, RowFrameData.ofFrame]
+  refine and_congr_right fun _ => and_congr_right fun hdiff => ?_
+  have hsteps : D.steps p.walk τ.frame.a M d ≤ 4 * p.walk * d := slackSteps_le hdiff
+  rw [cappedSteps, min_eq_left hsteps]
+
+/-- Descriptor admissibility uses a budget covering the slack and the stored arguments. -/
+theorem budget_descAdmissible (p : EstimatorParams) {τ : α → RowTaskData m}
+    (hD : ComputableInSpace D encIn encDesc Bs)
+    (hτ : ComputableInSpace τ encIn encRowTaskData Bs)
     (hM : ComputableInSpace M encIn encNat Bs) (hd : ComputableInSpace d encIn encNat Bs)
     (hslack : d ≼ Bs) :
-    ComputableInSpace (fun x => decide ((D x).Admissible p (τ x) (M x) (d x)))
-      encIn encBool Bs := by
+    ComputableInSpace (fun x => (D x).admissibleData p (τ x) (M x) (d x)) encIn encBool Bs := by
+  have ha := encRowFrameData_a_budget (encRowTaskData_frame_budget hτ)
   have hoffset := budget_natLe hd (budget_natAdd ha (encDesc_offset_budget hD))
   have hdiff := budget_descDiffLt hD ha hM hd
-  have hcap := budget_natMul (budget_const (encB := encNat) (4 * p.walk)) hd
-  have hsteps := budget_natMin (budget_descSteps hD (budget_const p.walk) ha hM hd) hcap
-  have hpow := budget_natPow_constBase 614656 hsteps
-    ((BigOLe.of_le fun _ => min_le_right _ _).trans (.const_mul (4 * p.walk) hslack))
-  have hkind := budget_descKindFits p hD ha hl hκ hd
-  refine (budget_boolAnd (budget_boolAnd hoffset hkind)
-    (budget_boolAnd hdiff (budget_natLt (encDesc_word_budget hD) hpow))).of_enc_eq fun x => ?_
-  simp only [Desc.admissible_iff, Bool.decide_and]
-  by_cases h : (D x).diff <
-      slackCount (M x) (lineOffset (τ x).frame.a) (d x) ((D x).exponent (τ x).frame.a (d x))
-  · have hb : (D x).steps p.walk (τ x).frame.a (M x) (d x) ≤ 4 * p.walk * d x :=
-      slackSteps_le h
-    rw [min_eq_left hb]
-  · simp only [h, decide_false, Bool.false_and, Bool.and_false]
+  have hpow := budget_natPow_constBase 614656 (budget_cappedSteps p.walk hD ha hM hd)
+    (cappedSteps_le p.walk hslack)
+  exact budget_boolAnd (budget_boolAnd hoffset (budget_descKindFits p hD hτ hd))
+    (budget_boolAnd hdiff (budget_natLt (encDesc_word_budget hD) hpow))
+
+/-! ### Pure visit prelude -/
+
+open Cslib.Probability NormalizedMoments
+
+/-- Data prepared for a descriptor visit before any cursor motion. -/
+structure DescVisitData where
+  /-- The terminal exponent at which to check the visited endpoint. -/
+  terminalExponent : ℕ
+  /-- The budget of the table to visit. -/
+  tableBudget : ℕ
+  /-- The letters used for the terminal check. -/
+  word : List (Letter 3)
+  /-- The environment for the table to visit. -/
+  environment : EnvData 3
+
+noncomputable section
+
+/-- Frame the binary terminal exponent, the binary table budget and the word before the moved
+environment. -/
+enc_structure encDescVisitData : DescVisitData where
+  terminalExponent : encNat, tableBudget : encNat, word : (encWord 3), environment : (encEnvData 3)
+
+end
+
+/-- Prepare a visit after testing admissibility, source and spectators. -/
+noncomputable def Desc.visitPrelude (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (M d P : ℕ) (σ : EnvData 3) (x : ℕ) : Option DescVisitData :=
+  let word := wordOfNat 3 (D.cappedSteps p.walk τ.frame.a M d) D.word
+  let b := DescKind.maskExponent τ.frame.a τ.frame.t D.kind
+  if D.admissibleData p τ M d && τ.frame.sourceFits P m word σ x then
+    some ⟨b, D.budget τ.frame.a M d, word, τ.frame.move P b word σ⟩
+  else none
+
+open Classical in
+/-- The pure prelude succeeds exactly when the descriptor and its source pass the semantic
+tests. On success it supplies the descriptor's terminal exponent, budget, word and environment. -/
+theorem Desc.visitPrelude_ofTask {HP : FourthRootHierarchyParams 16 1 16 32 8}
+    {P : ℕ} [Fact P.Prime] (D : Desc HP.m) (p : EstimatorParams) (τ : RowTask P HP) (M d : ℕ)
+    (σ : Environment P 3) (x : ZMod P) :
+    D.visitPrelude p (.ofTask τ) M d P (ofEnv σ) x.val =
+      if D.Admissible p τ M d ∧
+          τ.frame.SourceFits (copyBase P HP) (D.letters p.walk τ.frame.a M d) σ x then
+        some ⟨D.kind.mask τ.frame, D.budget τ.frame.a M d,
+          wordOfNat 3 (D.steps p.walk τ.frame.a M d) D.word, ofEnv (D.move τ p.walk M d σ)⟩
+      else none := by
+  by_cases hadm : D.Admissible p τ M d
+  · have ht := (D.admissibleData_ofTask p τ M d).2 hadm
+    rw [visitPrelude, ht]
+    let b := D.kind.mask τ.frame
+    let w (steps : ℕ) := wordOfNat 3 steps D.word
+    change (if (RowFrameData.ofFrame τ.frame).sourceFits P HP.m
+        (w (D.cappedSteps p.walk τ.frame.a M d)) (ofEnv σ) x.val then
+      some (⟨b, D.budget τ.frame.a M d, w (D.cappedSteps p.walk τ.frame.a M d),
+        (RowFrameData.ofFrame τ.frame).move P b (w (D.cappedSteps p.walk τ.frame.a M d))
+          (ofEnv σ)⟩ : DescVisitData) else none) = _
+    have hsteps : D.cappedSteps p.walk τ.frame.a M d = D.steps p.walk τ.frame.a M d :=
+      min_eq_left hadm.steps_le
+    rw [hsteps]
+    simp only [hadm, true_and, Desc.move, Desc.letters, numberedWord, w]
+    rw [← RowFrameData.sourceFits_ofFrame (HP := HP) τ.frame, RowFrameData.move_ofFrame]
+    split_ifs <;> rfl
+  · have ht : D.admissibleData p (.ofTask τ) M d = false :=
+      Bool.eq_false_iff.mpr fun h => hadm ((D.admissibleData_ofTask p τ M d).1 h)
+    simp [visitPrelude, ht, hadm]
+
+/-- The pure prelude stays within the common register budget when that budget covers the slack.
+The word decoder uses the same capped step count as the admissibility test. -/
+theorem budget_descVisitPrelude (p : EstimatorParams) {τ : α → RowTaskData m}
+    {π v : α → ℕ} {σ : α → EnvData 3} (hD : ComputableInSpace D encIn encDesc Bs)
+    (hτ : ComputableInSpace τ encIn encRowTaskData Bs) (hM : ComputableInSpace M encIn encNat Bs)
+    (hd : ComputableInSpace d encIn encNat Bs) (hslack : d ≼ Bs)
+    (hP : ComputableInSpace π encIn encNat Bs) (hσ : ComputableInSpace σ encIn (encEnvData 3) Bs)
+    (hv : ComputableInSpace v encIn encNat Bs) :
+    ComputableInSpace (fun x => (D x).visitPrelude p (τ x) (M x) (d x) (π x) (σ x) (v x))
+      encIn (encOption encDescVisitData) Bs := by
+  have hF := encRowTaskData_frame_budget hτ
+  have ha := encRowFrameData_a_budget hF
+  have hw := budget_wordOfNat (budget_cappedSteps p.walk hD ha hM hd) (cappedSteps_le p.walk hslack)
+    (encDesc_word_budget hD) (J := 3)
+  have hprep := budget_finite (encC := encBool)
+    (fun κ : DescKind (Fin (m + 1)) => (κ.line 0).isNone) (encDesc_kind_budget hD)
+  have hb : ComputableInSpace
+      (fun x => DescKind.maskExponent (τ x).frame.a (τ x).frame.t (D x).kind) encIn encNat Bs :=
+    (budget_ite hprep (encRowFrameData_t_budget hF) ha).of_enc_eq fun x => by
+      cases (D x).kind <;> rfl
+  have hread := budget_descBudget hD ha hM hd
+  exact budget_ite (budget_boolAnd (budget_descAdmissible p hD hτ hM hd hslack)
+    (RowFrameData.budget_sourceFits m hF hP hw hσ hv))
+    (budget_optionSome (encDescVisitData_mk_budget hb hread hw
+      (RowFrameData.budget_move hF hP hb hw hσ))) (budget_const none)
 
 end Matrix.HierarchyParams.H4RankEnvironment

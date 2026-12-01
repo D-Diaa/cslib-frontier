@@ -30,3 +30,23 @@ example :
   norm_num [Desc.admissible_iff, descriptor, params, binTask, Desc.exponent, DescKind.Fits,
     DescKind.line, lineSet, binRange, lineExponent, Desc.steps, slackCount, slackSteps, slackBudget,
     lastBudget, scaleCutoff, lineOffset]
+
+private def storedBin : RowTaskData 3 := ⟨⟨0, 1, 0, 0, 0, [], []⟩, 0, .bin, false⟩
+
+private def env : EnvData 3 := fun _ => (fun _ => 0, fun _ => 0)
+
+-- The word bound is exclusive and malformed offsets, differences, and kinds are rejected.
+example :
+    (descriptor 3 0 (614656 ^ 4 - 1)).admissibleData params storedBin 3 2 = true ∧
+    (descriptor 3 0 (614656 ^ 4)).admissibleData params storedBin 3 2 = false ∧
+    (descriptor 3 100 0).admissibleData params storedBin 20 2 = false ∧
+    ({ descriptor 3 0 0 with offset := 1 }).admissibleData params storedBin 3 2 = false ∧
+    ({ descriptor 3 0 0 with kind := .direct }).admissibleData params storedBin 3 2 = false := by
+  decide
+
+-- The same stored task and empty word give a visit at either modulus.
+example :
+    ((descriptor 3 0 0).visitPrelude { params with walk := 0 } storedBin 3 2 3 env 0).isSome ∧
+    ((descriptor 3 0 0).visitPrelude { params with walk := 0 } storedBin 3 2 5 env 0).isSome ∧
+    ((descriptor 3 100 0).visitPrelude params storedBin 20 2 5 env 0).isNone := by
+  decide

@@ -299,10 +299,15 @@ instance (p : EstimatorParams) (τ : RowTask P HP) (κ : DescKind (Fin (HP.m + 1
   unfold DescKind.Fits
   split <;> infer_instance
 
+/-- The terminal exponent uses the frame's terminal usage for preparation, and the row exponent
+for line terms. -/
+@[expose] def DescKind.maskExponent {S : Type} (a t : ℕ) : DescKind S → ℕ
+  | .prep => t
+  | _ => a
+
 /-- The exponent of the terminal mask of the walks for a kind. -/
-@[expose] def DescKind.mask {S : Type} (F : RowFrame P 3) : DescKind S → ℕ
-  | .prep => F.t
-  | _ => F.a
+@[expose] def DescKind.mask {S : Type} (F : RowFrame P 3) (κ : DescKind S) : ℕ :=
+  DescKind.maskExponent F.a F.t κ
 
 omit [Fact P.Prime] in
 theorem DescKind.le_mask {S : Type} (F : RowFrame P 3) (κ : DescKind S) : F.a ≤ κ.mask F := by
@@ -638,7 +643,8 @@ private theorem rowIncrement_eq_sum {j : ℕ} (hj : j < groups M)
       rfl
     have hk : τ.frame.a + d - d = τ.frame.a := by omega
     rw [hL, sum_eq_single (.prep, ⟨d, by omega⟩)]
-    · simp only [hk, DescKind.Fits, DescKind.line, DescKind.signal, DescKind.mask, and_self,
+    · simp only [hk, DescKind.Fits, DescKind.line, DescKind.signal, DescKind.mask,
+        DescKind.maskExponent, and_self,
         le_add_iff_nonneg_left, zero_le, ↓reduceIte]
     · rintro ⟨κ, o⟩ - hne
       refine ite_eq_right fun ⟨⟨ho, hκ⟩, hs⟩ => hne ?_
