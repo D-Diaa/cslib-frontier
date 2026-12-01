@@ -123,9 +123,8 @@ theorem length_foldProc_le {op : Bool → Bool → Bool} {r₀ : Bool} {N : ℕ}
   obtain ⟨r, i, -, hi, -, h⟩ := saves_forRange_cases h
   have hlen := length_encNat_mono (Nat.le_of_lt hi)
   have hr : (encBool r).length = 1 := by cases r <;> rfl
-  dsimp only at hlen
-  rcases h with ⟨rfl, h⟩ | ⟨z', h', h⟩
-  · exact ⟨.inl rfl, h.le.trans (by omega)⟩
+  rcases h with ⟨hq, h⟩ | ⟨z', h', h⟩
+  · exact ⟨.inl hq, h.le.trans (by omega)⟩
   · have hz : ((foldRound hQ tr htr op).enc z').length = 0 := rfl
     exact ⟨.inr ⟨i, hi, h'⟩, h.le.trans (by omega)⟩
 
@@ -167,9 +166,9 @@ noncomputable def nthRound : Proc (encRound encBoundPos encFound encNat) encQ en
       obtain ⟨⟨⟨N, o⟩, ⟨f, c⟩, i⟩, b⟩ := x
       simp only [foundNext, decide_eq_true_eq])
 
-/-- **The search of a position** among the true answers. -/
-noncomputable def nthProc : Proc encBoundPos encQ encB (encOption encNat) :=
-  ((nthRound hQ tr htr).forRange none (fun _ => (none, 0)) (fun _ => 0) (fun x => x.1)
+/-- The loop of a search. -/
+noncomputable def nthLoop : Proc encBoundPos encQ encB encFound :=
+  (nthRound hQ tr htr).forRange none (fun _ => (none, 0)) (fun _ => 0) (fun x => x.1)
     (budget_const _) (budget_const 0) (fst _ _)
     (fun _ i r => (∀ j, r.1 = some j → j < i) ∧ r.2 ≤ i) (fun _ => ⟨by simp, le_rfl⟩)
     (fun x r i r' _ _ hr hr' => by
@@ -179,8 +178,11 @@ noncomputable def nthProc : Proc encBoundPos encQ encB (encOption encNat) :=
       split_ifs
       · exact ⟨fun j hj => by simp at hj; omega, by omega⟩
       · exact ⟨fun j hj => (h₁ j hj).trans (Nat.lt_succ_self i), by omega⟩
-      · exact ⟨fun j hj => (h₁ j hj).trans (Nat.lt_succ_self i), by omega⟩)).map
-    (fun x => x.2.1) (snd encBoundPos encFound).fst'
+      · exact ⟨fun j hj => (h₁ j hj).trans (Nat.lt_succ_self i), by omega⟩)
+
+/-- **The search of a position** among the true answers. -/
+noncomputable def nthProc : Proc encBoundPos encQ encB (encOption encNat) :=
+  (nthLoop hQ tr htr).map (fun x => x.2.1) (snd encBoundPos encFound).fst'
 
 /-- The number with a position among those that satisfy a test, below a bound. -/
 @[expose] def nthTrue (N : ℕ) (p : ℕ → Bool) (o : ℕ) : Option ℕ := ((List.range N).filter p)[o]?
@@ -189,7 +191,7 @@ noncomputable def nthProc : Proc encBoundPos encQ encB (encOption encNat) :=
 theorem run_nthProc {N o : ℕ} (hv : ∀ i < N, oracle (some i) s = (v i, s))
     (hn : (oracle none s).2 = s) : ((nthProc hQ tr htr).script (N, o)).run oracle s =
       (nthTrue N (fun i => tr (v i)) o, s) := by
-  rw [nthProc, script_map, Script.run_bind, Script.run_ret,
+  rw [nthProc, script_map, Script.run_bind, Script.run_ret, nthLoop,
     run_forRange (g := fun r i => foundNext o r i (tr (v i))) hn (N, o) fun r i _ hi => by
       simp only [nthRound, Proc.ask, Script.run_ask, Script.run_ret, hv i hi], Nat.sub_zero,
     ← List.range_eq_range']
@@ -220,7 +222,10 @@ theorem run_nthProc {N o : ℕ} (hv : ∀ i < N, oracle (some i) s = (v i, s))
 theorem length_nthProc_le {N o : ℕ} {z : (nthProc hQ tr htr).Z} {q : Option ℕ}
     (h : (nthProc hQ tr htr).Saves (N, o) z q) : (q = none ∨ ∃ i < N, q = some i) ∧
       ((nthProc hQ tr htr).enc z).length ≤ 14 * (encNat N).length + 20 := by
-  obtain ⟨r, i, -, hi, ⟨h₁, h₂⟩, h⟩ := saves_forRange_cases h
+  have h' : (nthLoop hQ tr htr).Saves (N, o) z q := h
+  have he : (nthProc hQ tr htr).enc z = (nthLoop hQ tr htr).enc z := rfl
+  rw [he]
+  obtain ⟨r, i, -, hi, ⟨h₁, h₂⟩, h⟩ := saves_forRange_cases h'
   have hi' : i < N := hi
   have hlen := length_encNat_mono hi'.le
   have hr₂ := length_encNat_mono (h₂.trans hi'.le)
@@ -232,8 +237,8 @@ theorem length_nthProc_le {N o : ℕ} {z : (nthProc hQ tr htr).Z} {q : Option �
       omega
   have hr : (encFound r).length = 2 * (encOption encNat r.1).length + 1 + (encNat r.2).length :=
     length_encPair _
-  rcases h with ⟨rfl, h⟩ | ⟨z', h', h⟩
-  · exact ⟨.inl rfl, h.le.trans (by omega)⟩
+  rcases h with ⟨hq, h⟩ | ⟨z', h', h⟩
+  · exact ⟨.inl hq, h.le.trans (by omega)⟩
   · have hz : ((nthRound hQ tr htr).enc z').length = 0 := rfl
     exact ⟨.inr ⟨i, hi', h'⟩, h.le.trans (by omega)⟩
 
