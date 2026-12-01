@@ -158,7 +158,7 @@ theorem query_eq_true_iff_feasible (I : FixedRotationInput) :
 /-- At a free vertex, a nonempty extendible prefix with darts still available admits a
 successful native append query. The candidate selected by the scan again extends to a
 genus-zero rotation satisfying all previously prescribed vertex orders. -/
-theorem nextCandidate_exists_of_consecutive {I : FixedRotationInput} (hI : Valid I)
+private theorem nextCandidate_exists_of_consecutive {I : FixedRotationInput} (hI : Valid I)
     {v : ℕ} (hv : v < I.graph.vertices.length) (hfree : I.orders.getD v none = none)
     {block : List ℕ} (hne : block ≠ []) (hnd : block.Nodup)
     (hb : ∀ d ∈ block, d ∈ fiber I.graph v) (hremaining : ∃ d, d ∈ remaining I v block)
@@ -194,7 +194,7 @@ theorem nextCandidate_exists_of_consecutive {I : FixedRotationInput} (hI : Valid
 
 /-- Recovery at a free vertex of a valid feasible input completes a consecutive word
 in a genus-zero rotation satisfying the old prescribed orders. -/
-theorem recoverWord_exists_of_feasible {I : FixedRotationInput} (hI : Valid I)
+private theorem recoverWord_exists_of_feasible {I : FixedRotationInput} (hI : Valid I)
     {v : ℕ} (hv : v < I.graph.vertices.length) (hfree : I.orders.getD v none = none)
     (hf : Feasible I) :
     ∃ word, recoverWord I v = some word ∧
@@ -289,7 +289,7 @@ private theorem completeVertex_exists {I : FixedRotationInput} (hI : Valid I)
 
 /-- Recovery on a valid feasible graph fills every order without losing validity, feasibility
 or any previously prescribed word. -/
-theorem recoverOrders_exists_of_feasible {I : FixedRotationInput} (hI : Valid I)
+private theorem recoverOrders_exists_of_feasible {I : FixedRotationInput} (hI : Valid I)
     (hf : Feasible I) :
     ∃ J, recoverOrders I = some J ∧ J.graph = I.graph ∧ Valid J ∧ Feasible J ∧
       PreservesOrders I J ∧
