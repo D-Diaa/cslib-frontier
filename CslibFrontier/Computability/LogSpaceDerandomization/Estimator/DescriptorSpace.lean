@@ -39,7 +39,9 @@ the budget of the task are arguments.
 * `Desc.visitContext_ofTask`, `budget_descVisitContext`: reconstruction of the moved
   environment without the cursor.
 * `Desc.visitPrelude_ofTask`, `budget_descVisitPrelude`: the source and spectator tests.
-* `budget_firstRowCall`: reconstruction of the first recursive row lookup.
+* `budget_firstRowCall`, `budget_secondRowCall`: reconstruction of the recursive row lookups.
+* `RowCallData.acceptsMidpoint_of_left`: agreement of the product midpoint check with the
+  mathematical line.
 -/
 
 public section
@@ -541,8 +543,19 @@ The cursor operation performs the source and terminal checks separately. -/
 noncomputable def Desc.firstRowCall (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
     (rounds N M d P : ℕ) (σ : EnvData 3) : Option (RowCallData m) := do
   let visit ← D.visitContext p τ M d P σ
-  let child ← D.kind.firstRowTask τ rounds P (D.exponent τ.frame.a d)
-  return ⟨child, visit.tableBudget, visit.environment, D.left % N⟩
+  (D.kind.firstRowTask τ rounds P (D.exponent τ.frame.a d)).map fun child =>
+    ⟨child, visit.tableBudget, visit.environment, D.left % N⟩
+
+/-- On an admissible descriptor the first lookup uses the selected child task, the moved
+environment and the descriptor's reduced budget. -/
+theorem Desc.firstRowCall_of_admissible {HP : FourthRootHierarchyParams 16 1 16 32 8}
+    {P N M d : ℕ} [Fact P.Prime] (D : Desc HP.m) (p : EstimatorParams) (τ : RowTask P HP)
+    (σ : Environment P 3) (h : D.Admissible p τ M d) :
+    D.firstRowCall p (.ofTask τ) HP.k N M d P (ofEnv σ) =
+      (D.kind.firstRowTask (.ofTask τ) HP.k P (D.exponent τ.frame.a d)).map fun child =>
+        ⟨child, D.budget τ.frame.a M d, ofEnv (D.move τ p.walk M d σ), D.left % N⟩ := by
+  rw [firstRowCall, visitContext_ofTask, ite_eq_left h]
+  rfl
 
 open Classical in
 /-- The selected lookup uses the smaller table budget from the admissible descriptor. -/
@@ -551,16 +564,11 @@ theorem Desc.firstRowCall_budget_add_slack_le {HP : FourthRootHierarchyParams 16
     (σ : Environment P 3) {r : RowCallData HP.m}
     (h : D.firstRowCall p (.ofTask τ) HP.k N M d P (ofEnv σ) = some r) :
     r.clock + d ≤ M := by
-  rw [firstRowCall, Desc.visitContext_ofTask] at h
   by_cases ha : D.Admissible p τ M d
-  · simp only [ha, ↓reduceIte] at h
-    change ((D.kind.firstRowTask (.ofTask τ) HP.k P (D.exponent τ.frame.a d)).bind fun child =>
-      some (⟨child, D.budget τ.frame.a M d, ofEnv (D.move τ p.walk M d σ), D.left % N⟩ :
-        RowCallData HP.m)) = some r at h
-    obtain ⟨child, _, he⟩ := Option.bind_eq_some_iff.mp h
-    rw [← Option.some.inj he]
+  · rw [D.firstRowCall_of_admissible p τ σ ha] at h
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
     exact ha.budget_add_slack_le
-  · simp [ha] at h
+  · simp [firstRowCall, Desc.visitContext_ofTask, ha] at h
 
 /-- Reconstruct a call's arguments within the common register budget covering the slack. -/
 theorem budget_firstRowCall (p : EstimatorParams) (rounds N : ℕ) {τ : α → RowTaskData m}
@@ -596,16 +604,26 @@ noncomputable def Desc.secondRowCall (D : Desc m) (p : EstimatorParams) (τ : Ro
       ⟨τ.right (D.exponent τ.frame.a d), first.clock, first.environment, D.right % N⟩
   else none
 
+/-- In a product the second lookup uses the right task and port at the first lookup's reduced
+budget and moved environment. -/
+theorem Desc.secondRowCall_of_product (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (h : D.kind = .product) :
+    D.secondRowCall p τ rounds N M d P σ =
+      (D.firstRowCall p τ rounds N M d P σ).map fun first =>
+        ⟨τ.right (D.exponent τ.frame.a d), first.clock, first.environment, D.right % N⟩ :=
+  ite_eq_left h
+
 /-- The right lookup shares the reduced clock of the left lookup. -/
 theorem Desc.secondRowCall_budget_add_slack_le {HP : FourthRootHierarchyParams 16 1 16 32 8}
     {P : ℕ} [Fact P.Prime] (D : Desc HP.m) (p : EstimatorParams) (τ : RowTask P HP) (M d N : ℕ)
     (σ : Environment P 3) {r : RowCallData HP.m}
     (h : D.secondRowCall p (.ofTask τ) HP.k N M d P (ofEnv σ) = some r) :
     r.clock + d ≤ M := by
-  unfold secondRowCall at h
-  split_ifs at h
-  · obtain ⟨first, hfirst, rfl⟩ := Option.map_eq_some_iff.mp h
+  by_cases hk : D.kind = .product
+  · rw [D.secondRowCall_of_product p (.ofTask τ) HP.k N M d P (ofEnv σ) hk] at h
+    obtain ⟨first, hfirst, rfl⟩ := Option.map_eq_some_iff.mp h
     exact D.firstRowCall_budget_add_slack_le p τ M d N σ (r := first) hfirst
+  · simp [secondRowCall, hk] at h
 
 /-- Reconstruct the right lookup within the common register budget covering the slack. -/
 theorem budget_secondRowCall (p : EstimatorParams) (rounds N : ℕ) {τ : α → RowTaskData m}

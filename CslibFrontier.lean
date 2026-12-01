@@ -5168,6 +5168,7 @@ public import CslibFrontier.Computability.Complexity.FineGrained.GapETH
 public import CslibFrontier.Crypto.Protocols.PIR.Preprocessing.Basic
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Interpreter.Diag
 public import CslibFrontier.Computability.Circuit.Arithmetic.DepthFive.SecondMoment
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVisit
 public import CslibFrontier.Computability.WordRAM.Randomized.Law
 public import CslibFrontier.Crypto.Computational.CramerShoup.Scheme
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.ChildEntries

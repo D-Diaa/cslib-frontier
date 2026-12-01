@@ -3,7 +3,7 @@ Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Christian Reitwiessner
 -/
-import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorSpace
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVisit
 
 /-! # Boundaries of a numbered descriptor at the first matrix -/
 
@@ -89,4 +89,27 @@ example :
     let blocked : EnvData 3 := fun j => (fun _ => if j = 2 then 2 else 0, fun _ => 0)
     left.acceptsMidpoint 3 0 = true ∧
       ({ left with environment := blocked } : RowCallData 3).acceptsMidpoint 3 0 = false := by
+  decide
+
+-- A product runs the right port at the midpoint. A preparation only uses the left port.
+example :
+    let p : EstimatorParams := { params with walk := 0 }
+    let τ : RowTaskData 3 := { storedBin with kind := .score 2 }
+    let D : Desc 3 := { descriptor 3 0 0 with kind := .product, right := 1 }
+    let prep : Desc 3 := { D with kind := .prep }
+    let lookup (r : RowCallData 3) (z : ℕ) := if r.port = z then some (z + 1) else none
+    D.recursiveVisit p τ 3 2 3 2 11 env lookup 0 = some 2 ∧
+      ({ D with right := 0 }).recursiveVisit p τ 3 2 3 2 11 env lookup 0 = none ∧
+      ({ prep with right := 0 }).recursiveVisit p storedBin 3 2 3 2 11 env lookup 0 = some 1 ∧
+      prep.recursiveVisit p storedBin 3 2 3 2 11 env lookup 0 = none := by
+  decide
+
+-- A copy strips the source symbol, then checks the target against the partial block.
+example :
+    let p : EstimatorParams := { params with walk := 0, pad := 1 }
+    let τ : RowTaskData 3 := { storedBin with stage := 1 }
+    let D : Desc 3 := { descriptor 3 0 0 with kind := .copy 1 3 }
+    D.recursiveVisit p τ 3 2 3 2 11 env (fun _ z => some z) 5 = some 7 ∧
+      D.recursiveVisit p τ 3 2 3 2 11 env (fun _ z => some (z + 1)) 5 = none ∧
+      D.recursiveVisit p τ 3 2 3 2 11 env (fun _ z => some z) 4 = none := by
   decide

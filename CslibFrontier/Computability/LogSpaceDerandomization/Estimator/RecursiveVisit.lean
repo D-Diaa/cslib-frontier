@@ -1,0 +1,199 @@
+/-
+Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Christian Reitwiessner
+-/
+
+module
+-- upstream: candidate
+
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CursorMoves
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorSpace
+
+/-!
+# Recursive descriptor visits
+
+The endpoint of a recursive descriptor is computed from its child row lookups. A product checks
+the intermediate vertex between its two lookups. A copy enters through its source symbol and
+completes through its target symbol. Both reuse the same source and terminal word tests as a
+visit to an exact line.
+
+`Desc.recursiveVisit_eq_pos_of_ne_exact` proves agreement with the sparse term endpoint when
+the child lookups give the port positions. Only lookups whose clock has decreased by the
+descriptor's slack are used.
+-/
+
+public section
+
+namespace Matrix.HierarchyParams.H4RankEnvironment
+
+open Cslib.Probability NormalizedMoments
+
+namespace Desc
+
+variable {m : ℕ}
+
+private noncomputable def recursiveEndpoint (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (lookup : RowCallData m → ℕ → Option ℕ) (x : ℕ) :
+    Option ℕ := do
+  let first ← D.firstRowCall p τ rounds N M d P σ
+  match D.kind with
+  | .product => do
+    let mid ← (lookup first x).filter (first.acceptsMidpoint P)
+    let second ← D.secondRowCall p τ rounds N M d P σ
+    lookup second mid
+  | .copy i j => do
+    if D.right % N ≠ 0 then none else
+      let entered := copyEnter m i x
+      if entered.1 then
+        let parent ← lookup first entered.2
+        let completed := copyComplete m P j parent
+        if completed.1 then some completed.2 else none
+      else none
+  | _ => if D.right % N = 0 then lookup first x else none
+
+/-- Find a recursive descriptor's endpoint by asking for the positions of its child row ports.
+An exact descriptor has no recursive endpoint. -/
+noncomputable def recursiveVisit (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (lookup : RowCallData m → ℕ → Option ℕ) (x : ℕ) :
+    Option ℕ := do
+  let visit ← D.visitPrelude p τ M d P σ x
+  (D.recursiveEndpoint p τ rounds N M d P σ lookup x).filter
+    (τ.frame.terminalFits P m visit.terminalExponent visit.word σ)
+
+section Agreement
+
+variable {HP : FourthRootHierarchyParams 16 1 16 32 8} {P N : ℕ} [Fact P.Prime] [NeZero N]
+  {B : HierarchyBase HP} {E : ℕ → Estimates P HP} (Q : PortSystem B E N)
+  (D : Desc HP.m) (p : EstimatorParams) (τ : RowTask P HP) {M d : ℕ}
+  (σ : Environment P 3) (lookup : RowCallData HP.m → ℕ → Option ℕ)
+  (hlookup : ∀ (task : RowTask P HP) (clock : ℕ) (env : Environment P 3) (port : Fin N)
+    (z : ZMod P), clock + d ≤ M → lookup ⟨.ofTask task, clock, ofEnv env, port.val⟩ z.val =
+      (Q.pos task clock env z port).map ZMod.val)
+
+include hlookup in
+private theorem recursiveEndpoint_eq_termPt (hadm : D.Admissible p τ M d)
+    (hne : D.kind ≠ .exact) (x : ZMod P) :
+    D.recursiveEndpoint p (.ofTask τ) HP.k N M d P (ofEnv σ) lookup x.val =
+      (Q.termPt τ (D.line τ.frame.a d) (D.budget τ.frame.a M d) (D.move τ p.walk M d σ)
+        x (D.ports N)).map ZMod.val := by
+  classical
+  have hport : D.right % N = 0 ↔ (D.ports N).2 = 0 := by
+    rw [Fin.ext_iff]
+    rfl
+  have hleftVal : (D.ports N).1.val = D.left % N := rfl
+  have hrightVal : (D.ports N).2.val = D.right % N := rfl
+  have hscale : (RowTaskData.ofTask τ).frame.a = τ.frame.a := rfl
+  have hchild (task : RowTask P HP) (port : Fin N) (z : ZMod P) :
+      lookup ⟨.ofTask task, D.budget τ.frame.a M d, ofEnv (D.move τ p.walk M d σ), port.val⟩
+        z.val = (Q.pos task (D.budget τ.frame.a M d) (D.move τ p.walk M d σ) z port).map ZMod.val :=
+    hlookup task _ _ port z hadm.budget_add_slack_le
+  have hsingle (task : RowTask P HP) :
+      (if D.right % N = 0 then
+        lookup ⟨.ofTask task, D.budget τ.frame.a M d, ofEnv (D.move τ p.walk M d σ), D.left % N⟩
+          x.val else none) =
+        (PortSystem.single
+          (Q.pos task (D.budget τ.frame.a M d) (D.move τ p.walk M d σ) x) (D.ports N)).map
+          ZMod.val := by
+    by_cases hz : D.right % N = 0
+    · simpa only [PortSystem.single, hz, hport.mp hz, ↓reduceIte, hleftVal] using
+        hchild task (D.ports N).1 x
+    · simp only [PortSystem.single, hz, hport.not.mp hz, ↓reduceIte, Option.map_none]
+  unfold recursiveEndpoint
+  rw [D.firstRowCall_of_admissible p τ σ hadm, DescKind.firstRowTask_ofTask]
+  cases hk : D.kind with
+  | prep =>
+    by_cases hprep : τ.hasPrep
+    · simpa only [hk, hprep, Option.map_some, Desc.line, DescKind.line, PortSystem.termPt,
+        ↓reduceIte, bind, Option.bind_some] using hsingle τ.preparation
+    · simp [hk, hprep, Desc.line, DescKind.line, PortSystem.termPt]
+  | direct =>
+    simpa only [hk, Option.map_some, Desc.line, DescKind.line, PortSystem.termPt, PortSystem.linePt,
+      bind, Option.bind_some]
+      using hsingle (τ.direct (D.exponent τ.frame.a d))
+  | neg =>
+    simpa only [hk, Option.map_some, Desc.line, DescKind.line, PortSystem.termPt, PortSystem.linePt,
+      bind, Option.bind_some]
+      using hsingle τ.negative
+  | exact => exact (hne hk).elim
+  | product =>
+    cases hl : τ.leftKind with
+    | none => simp [hk, hl, Desc.line, DescKind.line, PortSystem.termPt, PortSystem.linePt]
+    | some κ =>
+      simp only [hk, hl, Option.map_some, Desc.line, DescKind.line,
+        PortSystem.termPt, PortSystem.linePt]
+      rw [D.secondRowCall_of_product p (.ofTask τ) HP.k N M d P (ofEnv σ) hk,
+        D.firstRowCall_of_admissible p τ σ hadm, DescKind.firstRowTask_ofTask]
+      simp only [hk, hl, Option.map_some, bind, Option.bind_some]
+      have hleft := hchild (τ.left κ) (D.ports N).1 x
+      rw [hleftVal] at hleft
+      rw [hleft]
+      cases hz : Q.pos (τ.left κ) (D.budget τ.frame.a M d) (D.move τ p.walk M d σ) x
+        (D.ports N).1 with
+      | none => rfl
+      | some z =>
+        have hm := RowCallData.acceptsMidpoint_of_left τ κ (D.move τ p.walk M d σ) z
+          (D.budget τ.frame.a M d) (D.left % N)
+        by_cases hy : τ.leftFrame.Y (copyBase P HP) τ.stage (D.move τ p.walk M d σ) z
+        · simpa only [Option.map_some, Option.filter_some, hm.mpr hy, decide_eq_true_eq, hy,
+            ↓reduceIte, Option.bind_some, ← RowTaskData.ofTask_right, hrightVal, hscale] using
+            hchild (τ.right (D.exponent τ.frame.a d)) (D.ports N).2 z
+        · simp only [Option.map_some, Option.filter_some, decide_eq_true_eq, hy, Bool.false_eq_true,
+            Bool.eq_false_iff.mpr (hy ∘ hm.mp), ↓reduceIte, Option.bind_none, Option.map_none]
+  | copy i j =>
+    simp only [hk, Option.map_some, Desc.line, DescKind.line, PortSystem.termPt, PortSystem.linePt,
+      PortSystem.single, bind, Option.bind_some]
+    by_cases hp : D.right % N = 0
+    · simp only [hp, hport.mp hp, ne_eq, not_true_eq_false, ↓reduceIte]
+      by_cases hs : HierarchyBase.symbol HP x = i
+      · let u := HierarchyBase.parent HP x
+        have he := (copyEnter_eq_true_iff i x u).mpr ⟨hs, rfl⟩
+        have hleft := hchild (τ.copy (D.exponent τ.frame.a d) i j) (D.ports N).1 u
+        rw [hleftVal] at hleft
+        simp only [he, hs, ↓reduceIte]
+        rw [hleft]
+        cases Q.pos (τ.copy (D.exponent τ.frame.a d) i j) (D.budget τ.frame.a M d)
+          (D.move τ p.walk M d σ) u (D.ports N).1 with
+        | none => rfl
+        | some z =>
+          simp only [Option.map_some, Option.bind_some]
+          rw [copyComplete, ← childVertex_map_val]
+          cases childVertex HP j z <;> rfl
+      · have he : x.val % (HP.m + 1) ≠ i.val := by
+          simpa only [HierarchyBase.symbol, Fin.ext_iff] using hs
+        simp only [copyEnter, he, hs, ↓reduceIte, Bool.false_eq_true, Option.map_none]
+    · simp only [hp, hport.not.mp hp, ne_eq, not_false_eq_true, ↓reduceIte, Option.bind_none]
+      split <;> rfl
+
+include hlookup in
+/-- Given the child row port positions, the recursive visit computes the sparse descriptor
+endpoint, with the original environment used for the terminal word test. -/
+theorem recursiveVisit_eq_pos_of_ne_exact (hne : D.kind ≠ .exact) (x : ZMod P) :
+    D.recursiveVisit p (.ofTask τ) HP.k N M d P (ofEnv σ) lookup x.val =
+      (D.pos Q p τ M d σ x).map ZMod.val := by
+  classical
+  rw [recursiveVisit, D.visitPrelude_ofTask, Desc.pos]
+  split_ifs with h
+  · simp only [bind, Option.bind_some]
+    rw [D.recursiveEndpoint_eq_termPt Q p τ σ lookup hlookup h.1 hne]
+    cases Q.termPt τ (D.line τ.frame.a d) (D.budget τ.frame.a M d) (D.move τ p.walk M d σ)
+      x (D.ports N) with
+    | none => rfl
+    | some y =>
+      simp only [Option.map_some, Option.filter_some, RowTaskData.ofTask]
+      have ht := RowFrameData.terminalFits_ofFrame (HP := HP) τ.frame (D.kind.mask τ.frame)
+        (wordOfNat 3 (D.steps p.walk τ.frame.a M d) D.word) σ y
+      change _ = true ↔ τ.frame.TerminalFits (copyBase P HP) (D.kind.mask τ.frame)
+        (D.letters p.walk τ.frame.a M d) σ y at ht
+      by_cases hy : τ.frame.TerminalFits (copyBase P HP) (D.kind.mask τ.frame)
+        (D.letters p.walk τ.frame.a M d) σ y
+      · simp only [ht.mpr hy, decide_eq_true_eq, hy, ↓reduceIte, Option.map_some]
+      · simp only [Bool.eq_false_iff.mpr (hy ∘ ht.mp), decide_eq_true_eq, hy, Bool.false_eq_true,
+          ↓reduceIte, Option.map_none]
+  · rfl
+
+end Agreement
+
+end Desc
+
+end Matrix.HierarchyParams.H4RankEnvironment
