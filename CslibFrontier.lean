@@ -3875,6 +3875,7 @@ public import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder
 public import CslibFrontier.Foundations.Data.Fin.Order
 public import CslibFrontier.Computability.WordRAM.Realization.Signed
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxQuery.Program
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductVisit
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Callable.Bounds
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.BlockDiagonal
 public import CslibFrontier.Foundations.Data.BitString.Weight.ZeroExtend

@@ -356,6 +356,12 @@ noncomputable def Desc.visitPrelude (D : Desc m) (p : EstimatorParams) (τ : Row
     (M d P : ℕ) (σ : EnvData 3) (x : ℕ) : Option DescVisitData :=
   (D.visitContext p τ M d P σ).filter fun visit => τ.frame.sourceFits P m visit.word σ x
 
+/-- A successful prelude retains the exact context reconstructed without the cursor. -/
+theorem Desc.visitContext_eq_some_of_visitPrelude {D : Desc m} {p : EstimatorParams}
+    {τ : RowTaskData m} {M d P x : ℕ} {σ : EnvData 3} {v : DescVisitData}
+    (h : D.visitPrelude p τ M d P σ x = some v) : D.visitContext p τ M d P σ = some v :=
+  (Option.filter_eq_some_iff.mp h).1
+
 open Classical in
 /-- The stored context agrees with the mathematical walk before checking the source. -/
 theorem Desc.visitContext_ofTask {HP : FourthRootHierarchyParams 16 1 16 32 8}

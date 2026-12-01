@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CursorMoves
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorSpace
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductVisit
 
 /-!
 # Recursive descriptor visits
@@ -60,6 +61,93 @@ noncomputable def recursiveVisit (D : Desc m) (p : EstimatorParams) (τ : RowTas
   let visit ← D.visitPrelude p τ M d P σ x
   (D.recursiveEndpoint p τ rounds N M d P σ lookup x).filter
     (τ.frame.terminalFits P m visit.terminalExponent visit.word σ)
+
+/-! ### A restoring product visit -/
+
+variable {S : Type} {K : ℕ}
+
+/-- Run the restoring product procedure on a stored descriptor. The right visit runs the
+terminal check at its endpoint, using the original environment. The callbacks supply the
+two child row operations and the inverse of the left move. -/
+noncomputable def restoringProductVisit (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ)
+    (left : RowCallData m → S → Option (Fin K × S))
+    (right : RowCallData m → (ℕ → Bool) → S → Bool × S)
+    (undo : RowCallData m → Fin K → S → S) (s : S) : Bool × S :=
+  let first := D.firstRowCall p τ rounds N M d P σ
+  let second := D.secondRowCall p τ rounds N M d P σ
+  let visit := D.visitContext p τ M d P σ
+  let source s := decide (D.kind = .product) && (D.visitPrelude p τ M d P σ (cursor s)).isSome
+  let midpoint s := first.any fun r => r.acceptsMidpoint P (cursor s)
+  let goRight s := (do
+    let r ← second
+    let v ← visit
+    return right r (τ.frame.terminalFits P m v.terminalExponent v.word σ) s).getD (false, s)
+  ((ProductVisit.proc K).script ()).run
+    (ProductVisit.oracle source (fun s => first.bind fun r => left r s) midpoint goRight
+      (fun token s => first.elim s fun r => undo r token s)) s
+
+/-- A product visit restores the caller's cursor if the right visit restores its own cursor
+and the left port token reverses the left move. -/
+theorem restoringProductVisit_cursor (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ)
+    (left : RowCallData m → S → Option (Fin K × S))
+    (right : RowCallData m → (ℕ → Bool) → S → Bool × S)
+    (undo : RowCallData m → Fin K → S → S) (s : S)
+    (hright : ∀ r check z, cursor (right r check z).2 = cursor z)
+    (hundo : ∀ {r token z}, left r s = some (token, z) → ∀ t, cursor t = cursor z →
+      cursor (undo r token t) = cursor s) :
+    cursor (D.restoringProductVisit p τ rounds N M d P σ cursor left right undo s).2 =
+      cursor s := by
+  unfold restoringProductVisit
+  apply ProductVisit.run_proc_cursor
+  · intro z
+    cases D.secondRowCall p τ rounds N M d P σ with
+    | none => simp
+    | some row =>
+      cases D.visitContext p τ M d P σ <;> simp [hright]
+  · intro token z h t ht
+    cases hf : D.firstRowCall p τ rounds N M d P σ with
+    | none => simp [hf] at h
+    | some r =>
+      simp only [hf, Option.bind_some] at h
+      simpa only [hf, Option.elim_some] using hundo h t ht
+
+/-- The product procedure reports whether the recursive visit reaches an accepted endpoint.
+Its left move presents that row's port position, and the right visit evaluates the supplied
+terminal predicate at its own row's port position. -/
+theorem restoringProductVisit_succeeds (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ)
+    (left : RowCallData m → S → Option (Fin K × S))
+    (right : RowCallData m → (ℕ → Bool) → S → Bool × S)
+    (undo : RowCallData m → Fin K → S → S) (lookup : RowCallData m → ℕ → Option ℕ)
+    (hkind : D.kind = .product)
+    (hleft : ∀ r s, (left r s).map (fun b => cursor b.2) = lookup r (cursor s))
+    (hright : ∀ r check s, (right r check s).1 = ((lookup r (cursor s)).filter check).isSome)
+    (s : S) :
+    (D.restoringProductVisit p τ rounds N M d P σ cursor left right undo s).1 =
+      (D.recursiveVisit p τ rounds N M d P σ lookup (cursor s)).isSome := by
+  rw [restoringProductVisit, ProductVisit.run_proc, recursiveVisit]
+  cases hvisit : D.visitPrelude p τ M d P σ (cursor s) with
+  | none => simp
+  | some v =>
+    have hc := D.visitContext_eq_some_of_visitPrelude hvisit
+    simp only [hkind, decide_true, Option.isSome_some, Bool.and_self, ↓reduceIte,
+      bind, Option.bind_some, recursiveEndpoint]
+    cases hf : D.firstRowCall p τ rounds N M d P σ with
+    | none => simp
+    | some first =>
+      simp only [Option.bind_some]
+      have hlook := (hleft first s).symm
+      rw [hlook]
+      cases hl : left first s with
+      | none => simp
+      | some move =>
+        obtain ⟨token, z⟩ := move
+        by_cases hm : first.acceptsMidpoint P (cursor z)
+        · cases hs : D.secondRowCall p τ rounds N M d P σ <;>
+            simp [hc, hm, hright, Option.filter_some]
+        · simp [hm, Option.filter_some]
 
 section Agreement
 

@@ -113,3 +113,17 @@ example :
       D.recursiveVisit p τ 3 2 3 2 11 env (fun _ z => some (z + 1)) 5 = none ∧
       D.recursiveVisit p τ 3 2 3 2 11 env (fun _ z => some z) 4 = none := by
   decide
+
+-- A failed midpoint skips the right action, and either path reverses the left move.
+example :
+    let left (s : ℕ × Bool) : Option (Fin 1 × (ℕ × Bool)) := some (0, (s.1 + 1, s.2))
+    let right (s : ℕ × Bool) := (true, (s.1, !s.2))
+    let undo (_ : Fin 1) (s : ℕ × Bool) := (s.1 - 1, s.2)
+    let script := (ProductVisit.proc 1).script ()
+    script.run (ProductVisit.oracle (fun _ => true) left (fun _ => false) right undo) (4, false) =
+        (false, (4, false)) ∧
+      script.run (ProductVisit.oracle (fun _ => true) left (fun _ => true) right undo) (4, false) =
+        (true, (4, true)) := by
+  dsimp only
+  rw [ProductVisit.run_proc, ProductVisit.run_proc]
+  exact ⟨rfl, rfl⟩
