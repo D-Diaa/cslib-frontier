@@ -193,6 +193,45 @@ theorem VecCallData.run_vectorEstimateDigit {S : Type} (a : VecCallData)
     · exact hbase u h
     · exact hprefix u h
 
+/-- Run the guarded vector digit, including the prefix scan and final clamp when selected. The
+base reward reads the current cursor and the line callback reads an earlier table. -/
+noncomputable def VecCallData.runVectorEstimate {S : Type} (a : VecCallData)
+    (P m rounds A walk lineScale x t : ℕ) (base : ℕ → S → Dig × S)
+    (line : VecGroupDigitCall → S → Dig × S) (s : S) : Dig × S :=
+  (estimateBranchProc.script (a.task.estimateRequest rounds A a.clock t)).run (fun q state =>
+    match q with
+    | none => (zeroDig, state)
+    | some (false, u) => base u state
+    | some (true, u) =>
+      a.runVectorEstimatePrefix P m (a.task.kind.numberOfLines m) walk lineScale x u line state) s
+
+open Classical in
+/-- The guarded run returns the specified vector digit and restores the shared state. Only the
+selected branch needs to supply correct base rewards or normalized earlier lines. -/
+theorem run_vectorEstimate {P : ℕ} [Fact P.Prime]
+    {HP : FourthRootHierarchyParams 16 1 16 32 8}
+    (v : VecTask P) (M A walk lineScale t : ℕ) (σ : Environment P 3) (x : ZMod P)
+    (Z : Fin (v.kind.numberOfLines HP.m) → ℕ → Environment P 3 → ZMod P → ℝ)
+    (base : ℕ → Dig) (read : ℕ → VecCallData → ℕ → Dig)
+    {S : Type} (baseRead : ℕ → S → Dig × S) (line : VecGroupDigitCall → S → Dig × S) (s : S) :
+    let a : VecCallData := ⟨.ofTask v, M, ofEnv σ⟩
+    let branch := a.task.estimateRequest HP.k A M t
+    (∀ u, branch = some (false, u) → baseRead u s = (base u, s)) →
+    (∀ u, branch = some (true, u) →
+      (∀ (i : Fin (v.kind.numberOfLines HP.m)) b, b < M → ∀ env,
+        (streamVal fun j => (read i ⟨.ofTask v, b, ofEnv env⟩ j).val) = Z i b env x) ∧
+      (∀ i m env, |Z i m env x| ≤ 1) ∧
+      ∀ b, b.request.context.clock < M →
+        line b s = (read b.line b.request.context b.request.place, s)) →
+    a.runVectorEstimate P HP.m HP.k A walk lineScale x.val t baseRead line s =
+      (a.vectorEstimateDigit P HP.m HP.k A walk lineScale x.val base read t, s) := by
+  intro a branch hbase hprefix
+  unfold VecCallData.runVectorEstimate
+  refine a.run_vectorEstimateDigit _ _ _ _ _ _ _ _ base read _ s hbase ?_
+  intro u hu
+  obtain ⟨hread, hnorm, hline⟩ := hprefix u hu
+  exact run_vectorEstimatePrefix (HP := HP) v M walk lineScale u σ x Z read hread hnorm line s hline
+
 open Classical in
 /-- Each open vector estimate follows from its earlier line streams in a common dyadic unit.
 The stage-zero reward uses the base digit stream. A rejected request reads neither stream. -/
