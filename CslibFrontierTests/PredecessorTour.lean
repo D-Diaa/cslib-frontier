@@ -424,8 +424,8 @@ def downResult (M : Move σ) (q : ℕ) (y : σ) : Val × σ :=
 
 section Space
 
-variable {d : ℕ} {word : ℕ → ℕ → List ℕ} (encF : Fr ↪ List Bool) (encB : Val ↪ List Bool)
-  (encS : σ ↪ List Bool) (T : (((Fr × Option Val) × List Fr) × σ) × Unit → ℕ) (N c : ℕ)
+variable {d : ℕ} {word : ℕ → ℕ → List ℕ} (encF : Fr ↪ List Bool)
+  (T : (((Fr × Option Val) × List Fr) × σ) × Unit → ℕ) (N c : ℕ)
 
 /-- **The moves of level `j` run within `N + j * c`**, where `N` is the space of a step and `c` is
 the length of a frame. -/
@@ -435,13 +435,11 @@ theorem runs_lev (hM : M.Valid K Q)
       (encF (some f)).length + 1 ≤ c)
     (hstep : ∀ (f : Fr) (o : Option Val) (s : σ) (l : List Fr),
       (∀ g, f = some g → (tour K m (word 0) M).Legal (Legal' K m) K g) → Ok K o → Q s →
-      T (((((f, o), l), s), ())) ≤ N + cost encF l ∧
-      (encPair (encPair encF (encOption encB)) encS (((f, o) : Fr × Option Val), s)).length ≤
-        N + cost encF l)
+      T (((((f, o), l), s), ())) ≤ N + cost encF l)
     (j : ℕ) : ∀ l : List Fr, l.length + j = d →
-      (∀ p < K, ∀ x, Q x → Runs (body K m d word M) T encF encB encS () l
+      (∀ p < K, ∀ x, Q x → Runs (body K m d word M) T encF () l
         ((callUp K p, none), x) (N + j * c) (upResult (lev K m d word M j) p x)) ∧
-      (∀ q < K, ∀ y, Q y → Runs (body K m d word M) T encF encB encS () l
+      (∀ q < K, ∀ y, Q y → Runs (body K m d word M) T encF () l
         ((callDown K q, none), y) (N + j * c) (downResult (lev K m d word M j) q y)) := by
   induction j with
   | zero =>
@@ -449,21 +447,21 @@ theorem runs_lev (hM : M.Valid K Q)
     have hl' : ¬ l.length < d := by omega
     constructor
     · intro p hp x hx
-      obtain ⟨h₁, h₂⟩ := hstep (callUp K p) none x l (by
+      have h₁ := hstep (callUp K p) none x l (by
         rintro g hg
         cases hg
         exact ⟨hp, le_rfl, Nat.zero_le K, by simp⟩) trivial hx
       rw [Nat.zero_mul, Nat.add_zero]
-      refine .ret ?_ h₁ h₂
+      refine .ret ?_ h₁
       simp only [body, callUp, hl', ↓reduceIte, lev]
       cases M.up p x <;> rfl
     · intro q hq y hy
-      obtain ⟨h₁, h₂⟩ := hstep (callDown K q) none y l (by
+      have h₁ := hstep (callDown K q) none y l (by
         rintro g hg
         cases hg
         exact ⟨rdy_legal, le_rfl, hq.le, by simp⟩) trivial hy
       rw [Nat.zero_mul, Nat.add_zero]
-      refine .ret ?_ h₁ h₂
+      refine .ret ?_ h₁
       simp only [body, callDown, hl', ↓reduceIte, lev]
       cases M.down q y <;> rfl
   | succ j ih =>
@@ -481,15 +479,15 @@ theorem runs_lev (hM : M.Valid K Q)
       have := hframe f (hlegal hf)
       rw [Nat.add_mul]
       omega
-    have hR : Realized (body K m d word M) T encF encB encS () l (N + (j + 1) * c) K some (Ok K) t
+    have hR : Realized (body K m d word M) T encF () l (N + (j + 1) * c) K some (Ok K) t
         (Legal' K m) Q := by
       have hnop {f : Frame Node Idx} {s : σ} (hf : t.Legal (Legal' K m) K f) (hs : Q s) :
-          CallRuns (body K m d word M) T encF encB encS () l (N + (j + 1) * c) some (Ok K) f none s
+          CallRuns (body K m d word M) T encF () l (N + (j + 1) * c) some (Ok K) f none s
             none s := by
-        obtain ⟨h₁, h₂⟩ := hstep none none s (some f :: l) (by simp) trivial hs
-        exact ⟨trivial, N + j * c, hcost hf, .ret rfl (by omega) (by omega)⟩
+        have h₁ := hstep none none s (some f :: l) (by simp) trivial hs
+        exact ⟨trivial, N + j * c, hcost hf, .ret rfl (by omega)⟩
       have hup {f : Frame Node Idx} {s : σ} {p : ℕ} (hf : t.Legal (Legal' K m) K f) (hp : p < K)
-          (hs : Q s) : CallRuns (body K m d word M) T encF encB encS () l (N + (j + 1) * c) some
+          (hs : Q s) : CallRuns (body K m d word M) T encF () l (N + (j + 1) * c) some
             (Ok K) f (callUp K p) s (upResult M' p s).1 (upResult M' p s).2 := by
         refine ⟨?_, N + j * c, hcost hf, (ih (some f :: l) (by simp; omega)).1 p hp s hs⟩
         simp only [upResult]
@@ -497,7 +495,7 @@ theorem runs_lev (hM : M.Valid K Q)
         · trivial
         · exact (hV.up_eq hp hs hu).1
       have hdown {f : Frame Node Idx} {s : σ} {q : ℕ} (hf : t.Legal (Legal' K m) K f) (hq : q < K)
-          (hs : Q s) : CallRuns (body K m d word M) T encF encB encS () l (N + (j + 1) * c) some
+          (hs : Q s) : CallRuns (body K m d word M) T encF () l (N + (j + 1) * c) some
             (Ok K) f (callDown K q) s (downResult M' q s).1 (downResult M' q s).2 := by
         refine ⟨?_, N + j * c, hcost hf, (ih (some f :: l) (by simp; omega)).2 q hq s hs⟩
         simp only [downResult]
@@ -509,9 +507,9 @@ theorem runs_lev (hM : M.Valid K Q)
         simp only [body, hl', ↓reduceIte]
         rfl
       · intro f o s hf hs ho
-        obtain ⟨h₁, h₂⟩ := hstep (some f) o s l
+        have h₁ := hstep (some f) o s l
           (by rintro g hg; cases hg; exact hlegal hf) ho hs
-        exact ⟨by omega, by omega⟩
+        omega
       · rintro ⟨ph, r, tok, p | w | ⟨q, w⟩, sub⟩ i s hf rfl hs
         · have := hf.sub i (.inr rfl)
           simp [ht', tour] at this

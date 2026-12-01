@@ -64,35 +64,28 @@ theorem mono {l : List φ} {c : (φ × Option β) × σ} {n n' : ℕ} {r : β ×
   | ret hb hf hs => exact .ret hb hf hs
   | call hb hf hs h₁ h₂ hn₁ hn₂ => exact .call hb hf hs h₁ h₂ (by omega) (by omega)
 
-/-- The slack that covers the scratch space of a body that is linear in what it reads. -/
-private def slack (W b N x : ℕ) : ℕ := 20 * W + 20 * b + 20 * N + x + 40
-
 private theorem runs {A : ℕ} {T : (((φ × Option β) × List φ) × σ) × α → ℕ} {b N : ℕ}
     (hT : ∀ q, T (q, a) = (encPair (encPair (encPair encF (encOption encB)) (encList encF))
       encS q).length + A) (hb : ∀ v : β, (encB v).length ≤ b) {l : List φ}
     {c : (φ × Option β) × σ} {n : ℕ} {r : β × σ} (h : Calls body encF encS a W l c n r)
     (hN : cost encF l + n ≤ N) :
-    Runs body T encF encB encS a l c (n + slack W b N A) r := by
+    Runs body T encF a l c (n + (20 * W + 20 * b + 20 * N + A + 40)) r := by
   have hfit {l : List φ} {f : φ} {o : Option β} {s : σ} {n : ℕ} (hf : (encF f).length ≤ W)
       (hs : (encS s).length ≤ W) (hl : cost encF l + n ≤ N) :
-      T ((((f, o), l), s), a) ≤ n + slack W b N A + cost encF l ∧
-        (encPair (encPair encF (encOption encB)) encS ((f, o), s)).length ≤
-          n + slack W b N A + cost encF l := by
+      T ((((f, o), l), s), a) ≤ n + (20 * W + 20 * b + 20 * N + A + 40) + cost encF l := by
     have hl' := CallStack.length_encList_le encF l
     have ho : (encOption encB o).length ≤ b + 1 := by
       rcases o with _ | v
       · simp
       · simpa using hb v
     rw [hT]
-    simp only [length_encPair, slack]
-    constructor <;> omega
+    simp only [length_encPair]
+    omega
   induction h with
-  | @ret l c s s' v n hbody hf hs =>
-    obtain ⟨h₁, h₂⟩ := hfit (o := c.2) hf hs hN
-    exact .ret hbody h₁ h₂
+  | @ret l c s s' v n hbody hf hs => exact .ret hbody (hfit (o := c.2) hf hs hN)
   | @call l c s s' saved child n n₁ n₂ r₁ r₂ hbody hf hs _ _ hn₁ hn₂ ih₁ ih₂ =>
-    obtain ⟨h₁, h₂⟩ := hfit (o := c.2) hf hs hN
-    exact .call hbody h₁ h₂ (ih₁ (by rw [cost_cons]; omega)) (ih₂ (by omega)) (by omega) (by omega)
+    exact .call hbody (hfit (o := c.2) hf hs hN) (ih₁ (by rw [cost_cons]; omega)) (ih₂ (by omega))
+      (by omega) (by omega)
 
 end Calls
 
@@ -123,7 +116,7 @@ theorem recWithCalls {body : (((φ × Option β) × List φ) × σ) × α → ((
     (N := B a) (by simp)).weaken ⟨20 * b + 100, fun a => ?_⟩
   have h₁ : b ≤ b * (S a + W a + B a + Nat.log2 (encA a).length + 1) :=
     Nat.le_mul_of_pos_right _ (by omega)
-  simp only [Calls.slack]
+  dsimp only
   rw [Nat.add_mul, Nat.mul_assoc]
   omega
 

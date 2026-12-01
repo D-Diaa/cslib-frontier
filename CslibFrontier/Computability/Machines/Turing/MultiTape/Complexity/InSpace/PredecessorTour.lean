@@ -476,8 +476,8 @@ section Runs
 
 variable [DecidableEq ι] {α : Type}
   (body : (((φ × Option β) × List φ) × σ) × α → ((φ × φ) ⊕ β) × σ)
-  (T : (((φ × Option β) × List φ) × σ) × α → ℕ) (encF : φ ↪ List Bool) (encB : β ↪ List Bool)
-  (encS : σ ↪ List Bool) (a : α) (l : List φ) (n K : ℕ) (wrap : Frame κ ι → φ)
+  (T : (((φ × Option β) × List φ) × σ) × α → ℕ) (encF : φ ↪ List Bool) (a : α)
+  (l : List φ) (n K : ℕ) (wrap : Frame κ ι → φ)
   (Ok : Option β → Prop)
 
 /-- The frames that occur. -/
@@ -494,7 +494,7 @@ structure Legal (t : Tour σ κ ι φ β) (P : κ → Prop) (K : ℕ) (f : Frame
 /-- A call of `q` from the frame `f` that returns the value `v` fits in the space. -/
 @[expose] def CallRuns (f : Frame κ ι) (q : φ) (s : σ) (v : β) (s' : σ) : Prop :=
   Ok (some v) ∧ ∃ m, (encF (wrap f)).length + 1 + m ≤ n ∧
-    Runs body T encF encB encS a (wrap f :: l) ((q, none), s) m (v, s')
+    Runs body T encF a (wrap f :: l) ((q, none), s) m (v, s')
 
 /-- The body searches, above the waiting frames `l` and within the space `n`. -/
 structure Realized (t : Tour σ κ ι φ β) (P : κ → Prop) (Q : σ → Prop) : Prop where
@@ -505,73 +505,70 @@ structure Realized (t : Tour σ κ ι φ β) (P : κ → Prop) (Q : σ → Prop)
     body (((((wrap f, o)), l), s), a) = ((t.act K f o).map (fun c => (wrap c.1, c.2)) id, s)
   /-- A step fits. -/
   fits {f : Frame κ ι} {o : Option β} {s : σ} : t.Legal P K f → Q s → Ok o →
-    T ((((wrap f, o), l), s), a) ≤ n + cost encF l ∧
-    (encPair (encPair encF (encOption encB)) encS (((wrap f, o) : φ × Option β), s)).length ≤
-      n + cost encF l
+    T ((((wrap f, o), l), s), a) ≤ n + cost encF l
   /-- A call that does nothing. -/
   nop {f : Frame κ ι} {s : σ} : t.Legal P K f → Q s →
-    ∃ v, CallRuns body T encF encB encS a l n wrap Ok f t.nop s v s
+    ∃ v, CallRuns body T encF a l n wrap Ok f t.nop s v s
   /-- A candidate. -/
   ask {f : Frame κ ι} {i : ι} {s : σ} : t.Legal P K f → f.sub = .got i → Q s →
-    ∃ v s', CallRuns body T encF encB encS a l n wrap Ok f (t.ask f.node i) s v s' ∧
+    ∃ v s', CallRuns body T encF a l n wrap Ok f (t.ask f.node i) s v s' ∧
       (t.got f.node i (some v)).map (s', ·) = t.pre (s, f.node) i ∧
       (t.pre (s, f.node) i = none → s' = s)
   /-- A step. -/
   askUp {f : Frame κ ι} {s : σ} : t.Legal P K f → Q s →
-    ∃ v s', CallRuns body T encF encB encS a l n wrap Ok f (t.askUp f.node) s v s' ∧
+    ∃ v s', CallRuns body T encF a l n wrap Ok f (t.askUp f.node) s v s' ∧
       (t.gotUp f.node (some v)).map (s', ·) = t.step (s, f.node) ∧
       (t.step (s, f.node) = none → s' = s)
 
-variable {body T encF encB encS a l n K wrap Ok}
+variable {body T encF a l n K wrap Ok}
 
-variable (body T encF encB encS a l n wrap Ok) in
+variable (body T encF a l n wrap Ok) in
 /-- A run from the first control follows from a run from the second one. -/
 private def Leads (c c' : Frame κ ι × σ) : Prop :=
-  ∀ o, Ok o → ∃ o', Ok o' ∧ ∀ r, Runs body T encF encB encS a l ((wrap c'.1, o'), c'.2) n r →
-    Runs body T encF encB encS a l ((wrap c.1, o), c.2) n r
+  ∀ o, Ok o → ∃ o', Ok o' ∧ ∀ r, Runs body T encF a l ((wrap c'.1, o'), c'.2) n r →
+    Runs body T encF a l ((wrap c.1, o), c.2) n r
 
 omit [DecidableEq ι] in
 private theorem Leads.refl (c : Frame κ ι × σ) :
-    Leads body T encF encB encS a l n wrap Ok c c :=
+    Leads body T encF a l n wrap Ok c c :=
   fun o ho => ⟨o, ho, fun _ h => h⟩
 
 omit [DecidableEq ι] in
 private theorem Leads.trans (c₁ c₂ c₃ : Frame κ ι × σ)
-    (h₁ : Leads body T encF encB encS a l n wrap Ok c₁ c₂)
-    (h₂ : Leads body T encF encB encS a l n wrap Ok c₂ c₃) :
-    Leads body T encF encB encS a l n wrap Ok c₁ c₃ := by
+    (h₁ : Leads body T encF a l n wrap Ok c₁ c₂)
+    (h₂ : Leads body T encF a l n wrap Ok c₂ c₃) :
+    Leads body T encF a l n wrap Ok c₁ c₃ := by
   intro o ho
   obtain ⟨o₁, ho₁, hr₁⟩ := h₁ o ho
   obtain ⟨o₂, ho₂, hr₂⟩ := h₂ o₁ ho₁
   exact ⟨o₂, ho₂, fun r h => hr₁ r (hr₂ r h)⟩
 
 /-- A call step. -/
-private theorem Realized.call (hr : Realized body T encF encB encS a l n K wrap Ok t P Q)
+private theorem Realized.call (hr : Realized body T encF a l n K wrap Ok t P Q)
     {f g : Frame κ ι} {o : Option β} {s s' : σ} {q : φ} {v : β} {r : β × σ} (hf : t.Legal P K f)
     (hs : Q s) (ho : Ok o) (hact : t.act K f o = .inl (g, q))
-    (hc : CallRuns body T encF encB encS a l n wrap Ok g q s v s')
-    (h : Runs body T encF encB encS a l ((wrap g, some v), s') n r) :
-    Runs body T encF encB encS a l ((wrap f, o), s) n r := by
+    (hc : CallRuns body T encF a l n wrap Ok g q s v s')
+    (h : Runs body T encF a l ((wrap g, some v), s') n r) :
+    Runs body T encF a l ((wrap f, o), s) n r := by
   obtain ⟨-, m, hm, hc⟩ := hc
-  obtain ⟨h₁, h₂⟩ := hr.fits hf hs ho
-  exact .call (s' := s) (by rw [hr.body_eq hf hs ho, hact]; rfl) h₁ h₂ hc h hm le_rfl
+  exact .call (s' := s) (by rw [hr.body_eq hf hs ho, hact]; rfl) (hr.fits hf hs ho) hc h hm le_rfl
 
 /-- A step with a call that does nothing. -/
-private theorem Realized.leads (hr : Realized body T encF encB encS a l n K wrap Ok t P Q)
+private theorem Realized.leads (hr : Realized body T encF a l n K wrap Ok t P Q)
     {f g : Frame κ ι} {s : σ} (hf : t.Legal P K f) (hg : t.Legal P K g) (hs : Q s)
     (hact : ∀ o, t.act K f o = .inl (g, t.nop)) :
-    Leads body T encF encB encS a l n wrap Ok (f, s) (g, s) := by
+    Leads body T encF a l n wrap Ok (f, s) (g, s) := by
   intro o ho
   obtain ⟨v, hv⟩ := hr.nop hg hs
   exact ⟨some v, hv.1, fun r h => hr.call hf hs ho (hact o) hv h⟩
 
 /-- A step with a call, and a step with its answer. -/
-private theorem Realized.leads_two (hr : Realized body T encF encB encS a l n K wrap Ok t P Q)
+private theorem Realized.leads_two (hr : Realized body T encF a l n K wrap Ok t P Q)
     {f g k : Frame κ ι} {s s' : σ} {q : φ} {v : β} (hf : t.Legal P K f) (hg : t.Legal P K g)
     (hk : t.Legal P K k) (hs : Q s) (hs' : Q s') (hact : ∀ o, t.act K f o = .inl (g, q))
-    (hc : CallRuns body T encF encB encS a l n wrap Ok g q s v s')
+    (hc : CallRuns body T encF a l n wrap Ok g q s v s')
     (hact' : t.act K g (some v) = .inl (k, t.nop)) :
-    Leads body T encF encB encS a l n wrap Ok (f, s) (k, s') := by
+    Leads body T encF a l n wrap Ok (f, s) (k, s') := by
   intro o ho
   obtain ⟨w, hw⟩ := hr.nop hk hs'
   exact ⟨some w, hw.1, fun r h => hr.call hf hs ho (hact o) hc
@@ -598,10 +595,10 @@ private theorem legal_sub {f : Frame κ ι} (hf : t.Legal P K f) {m : Sub ι}
   sub i hi := by have := h i; simp_all
 
 /-- The walk of a phase through the tree of a state. -/
-private theorem Realized.seg (hr' : Realized body T encF encB encS a l n K wrap Ok t P Q)
+private theorem Realized.seg (hr' : Realized body T encF a l n K wrap Ok t P Q)
     (ht : t.Sound P Q) (ph : Phase) {tok : ℕ} (htok : tok ≤ K) {h : ℕ} {y : σ × κ} (hP : P y.2)
     (hQ : Q y.1) (hb : t.Below h y) :
-    Seg (Leads body T encF encB encS a l n wrap Ok) (K + 1)
+    Seg (Leads body T encF a l n wrap Ok) (K + 1)
       (fun r x => (⟨ph, r, tok, x.2, .exit⟩, x.1))
       (fun r => (⟨ph, r, tok, y.2, .enter⟩, y.1)) (t.marks ph.fwd h y)
       (fun r => (⟨ph, r, tok, y.2, .exit⟩, y.1)) := by
@@ -657,16 +654,16 @@ private theorem Realized.seg (hr' : Realized body T encF encB encS a l n K wrap 
     simp only [act, hk, hidx]
     rw [hu, after_append fun h => by simpa using hnd.2.2 i h i (by simp)]
 
-variable (body T encF encB encS a l n wrap Ok) in
+variable (body T encF a l n wrap Ok) in
 /-- Control with the frame and the state, and any admissible value, runs with the result `r`. -/
 @[expose] def Ends (c : Frame κ ι × σ) (r : β × σ) : Prop :=
-  ∀ o, Ok o → Runs body T encF encB encS a l ((wrap c.1, o), c.2) n r
+  ∀ o, Ok o → Runs body T encF a l ((wrap c.1, o), c.2) n r
 
 omit [DecidableEq ι] in
 private theorem Leads.ends {c c' : Frame κ ι × σ} {r : β × σ}
-    (h : Leads body T encF encB encS a l n wrap Ok c c')
-    (h' : Ends body T encF encB encS a l n wrap Ok c' r) :
-    Ends body T encF encB encS a l n wrap Ok c r := by
+    (h : Leads body T encF a l n wrap Ok c c')
+    (h' : Ends body T encF a l n wrap Ok c' r) :
+    Ends body T encF a l n wrap Ok c r := by
   intro o ho
   obtain ⟨o', ho', hr⟩ := h o ho
   exact hr r (h' o' ho')
@@ -679,32 +676,31 @@ private theorem exists_split {X : Type} {L : List X} {k : ℕ} (h : k < L.length
 
 section Walks
 
-variable (hr : Realized body T encF encB encS a l n K wrap Ok t P Q) (ht : t.Sound P Q)
+variable (hr : Realized body T encF a l n K wrap Ok t P Q) (ht : t.Sound P Q)
 include hr
 
 private theorem Realized.ret {f : Frame κ ι} {s : σ} {o : Option β} {v : β} (hf : t.Legal P K f)
     (hs : Q s) (ho : Ok o) (hact : t.act K f o = .inr v) :
-    Runs body T encF encB encS a l ((wrap f, o), s) n (v, s) := by
-  obtain ⟨h₁, h₂⟩ := hr.fits hf hs ho
-  exact .ret (by rw [hr.body_eq hf hs ho, hact]; rfl) h₁ h₂
+    Runs body T encF a l ((wrap f, o), s) n (v, s) := by
+  exact .ret (by rw [hr.body_eq hf hs ho, hact]; rfl) (hr.fits hf hs ho)
 
 private theorem Realized.leads_stop {ph : Phase} {tok : ℕ} {x : σ × κ} {g : Frame κ ι}
     (htok : tok ≤ K) (hP : P x.2) (hQ : Q x.1) (hg : t.Legal P K g)
     (h : t.stop K ⟨ph, 0, tok, x.2, .exit⟩ = .inl g) :
-    Leads body T encF encB encS a l n wrap Ok (⟨ph, 0, tok, x.2, .exit⟩, x.1) (g, x.1) :=
+    Leads body T encF a l n wrap Ok (⟨ph, 0, tok, x.2, .exit⟩, x.1) (g, x.1) :=
   hr.leads ⟨hP, by simp, htok, by simp⟩ hg hQ fun o => by simp [act, h]
 
 private theorem Realized.ends_stop {ph : Phase} {tok : ℕ} {x : σ × κ} {v : β}
     (htok : tok ≤ K) (hP : P x.2) (hQ : Q x.1)
     (h : t.stop K ⟨ph, 0, tok, x.2, .exit⟩ = .inr v) :
-    Ends body T encF encB encS a l n wrap Ok (⟨ph, 0, tok, x.2, .exit⟩, x.1) (v, x.1) :=
+    Ends body T encF a l n wrap Ok (⟨ph, 0, tok, x.2, .exit⟩, x.1) (v, x.1) :=
   fun o ho => hr.ret ⟨hP, by simp, htok, by simp⟩ hQ ho (by simp [act, h])
 
 private theorem Realized.leads_finish {ph : Phase} {r tok : ℕ} {z : σ × κ} {g : Frame κ ι}
     (htok : tok ≤ K) (h0 : 0 < r) (hrK : r ≤ K + 1) (hP : P z.2) (hQ : Q z.1)
     (hz : t.step z = none) (hg : t.Legal P K g)
     (h : t.finish K ⟨ph, r, tok, z.2, .up⟩ = .inl g) :
-    Leads body T encF encB encS a l n wrap Ok (⟨ph, r, tok, z.2, .exit⟩, z.1) (g, z.1) := by
+    Leads body T encF a l n wrap Ok (⟨ph, r, tok, z.2, .exit⟩, z.1) (g, z.1) := by
   have hL (m : Sub ι) (hm : ∀ i, m ≠ .ask i ∧ m ≠ .got i) : t.Legal P K ⟨ph, r, tok, z.2, m⟩ :=
     ⟨hP, hrK, htok, fun i hi => by have := hm i; simp_all⟩
   obtain ⟨v, s', hc, hv, hs⟩ := hr.askUp (hL .up (by simp)) hQ
@@ -717,7 +713,7 @@ private theorem Realized.leads_finish {ph : Phase} {r tok : ℕ} {z : σ × κ} 
 private theorem Realized.ends_finish {ph : Phase} {r tok : ℕ} {z : σ × κ} {w : β}
     (htok : tok ≤ K) (h0 : 0 < r) (hrK : r ≤ K + 1) (hP : P z.2) (hQ : Q z.1)
     (hz : t.step z = none) (h : t.finish K ⟨ph, r, tok, z.2, .up⟩ = .inr w) :
-    Ends body T encF encB encS a l n wrap Ok (⟨ph, r, tok, z.2, .exit⟩, z.1) (w, z.1) := by
+    Ends body T encF a l n wrap Ok (⟨ph, r, tok, z.2, .exit⟩, z.1) (w, z.1) := by
   have hL (m : Sub ι) (hm : ∀ i, m ≠ .ask i ∧ m ≠ .got i) : t.Legal P K ⟨ph, r, tok, z.2, m⟩ :=
     ⟨hP, hrK, htok, fun i hi => by have := hm i; simp_all⟩
   obtain ⟨v, s', hc, hv, hs⟩ := hr.askUp (hL .up (by simp)) hQ
@@ -735,7 +731,7 @@ include hP hQ hb
 /-- Back to a start. -/
 private theorem Realized.ends_back {b : Bool} {x : σ × κ} {u v : List (σ × κ)}
     (hL : t.marks true h z = u ++ x :: v) (hv : v.length ≤ K) :
-    Ends body T encF encB encS a l n wrap Ok
+    Ends body T encF a l n wrap Ok
       (⟨.back b, v.length + 1, v.length, z.2, .enter⟩, z.1)
       (t.out (if b then some (.inr x.2) else none), x.1) := by
   have hseg := hr.seg ht (.back b) hv hP hQ hb
@@ -749,7 +745,7 @@ private theorem Realized.ends_back {b : Bool} {x : σ × κ} {u v : List (σ × 
 /-- Count a small number of starts. -/
 private theorem Realized.leads_chk {b : Bool} {tok : ℕ} (htok : tok ≤ K)
     (hK : (t.marks true h z).length ≤ K) :
-    Leads body T encF encB encS a l n wrap Ok (⟨.chk b, K + 1, tok, z.2, .enter⟩, z.1)
+    Leads body T encF a l n wrap Ok (⟨.chk b, K + 1, tok, z.2, .enter⟩, z.1)
       (⟨.chk b, K + 1 - (t.marks true h z).length, tok, z.2, .exit⟩, z.1) := by
   have hseg := hr.seg ht (.chk b) htok hP hQ hb
   rw [show (Phase.chk b).fwd = false from rfl, marks_false] at hseg
@@ -760,7 +756,7 @@ private theorem Realized.leads_chk {b : Bool} {tok : ℕ} (htok : tok ≤ K)
 /-- Too many starts are met. -/
 private theorem Realized.leads_chkBack {b : Bool} {tok : ℕ} (htok : tok ≤ K)
     (hK : K < (t.marks true h z).length) :
-    Leads body T encF encB encS a l n wrap Ok (⟨.chk b, K + 1, tok, z.2, .enter⟩, z.1)
+    Leads body T encF a l n wrap Ok (⟨.chk b, K + 1, tok, z.2, .enter⟩, z.1)
       (⟨.chkBack b, 1, tok, z.2, .exit⟩, z.1) := by
   have hK' : K < (t.marks true h z).reverse.length := by simpa using hK
   obtain ⟨u, x, v, hL, hu⟩ : ∃ u x v, (t.marks true h z).reverse = u ++ x :: v ∧ u.length = K :=
@@ -789,7 +785,7 @@ include hz
 start `x`, the result is `z` with the position `v.length`; it is a failure, and the state is that
 of `x`, if `z` is not final or has more than `K` starts. -/
 theorem Realized.runs_up {x : σ × κ} {u v : List (σ × κ)} (hL : t.marks true h z = u ++ x :: v) :
-    Ends body T encF encB encS a l n wrap Ok (⟨.out, K + 1, 0, x.2, .exit⟩, x.1)
+    Ends body T encF a l n wrap Ok (⟨.out, K + 1, 0, x.2, .exit⟩, x.1)
       (if (t.marks true h z).length ≤ K ∧ t.final z.2 = true then
         (t.out (some (.inl v.length)), z.1) else (t.out none, x.1)) := by
   obtain ⟨-, hPx, hQx, -⟩ := ht.mem_marks (b := true) (h := h) hP hQ (x := x) (by simp [hL])
@@ -842,7 +838,7 @@ theorem Realized.runs_up {x : σ × κ} {u v : List (σ × κ)} (hL : t.marks tr
 after `x`, the position `v.length` leads to `x`. -/
 theorem Realized.runs_down {x : σ × κ} {u v : List (σ × κ)} (hL : t.marks true h z = u ++ x :: v)
     (hK : (t.marks true h z).length ≤ K) :
-    Ends body T encF encB encS a l n wrap Ok (⟨.chk true, K + 1, v.length, z.2, .enter⟩, z.1)
+    Ends body T encF a l n wrap Ok (⟨.chk true, K + 1, v.length, z.2, .enter⟩, z.1)
       (t.out (some (.inr x.2)), x.1) := by
   have hlen : (t.marks true h z).length = u.length + 1 + v.length := by rw [hL]; simp; omega
   have hv : v.length ≤ K := by omega
@@ -854,7 +850,7 @@ theorem Realized.runs_down {x : σ × κ} {u v : List (σ × κ)} (hL : t.marks 
 /-- A position that leads to no start leaves the last state. -/
 theorem Realized.runs_down_none {tok : ℕ} (htok : tok ≤ K)
     (hL : K < (t.marks true h z).length ∨ (t.marks true h z).length ≤ tok) :
-    Ends body T encF encB encS a l n wrap Ok (⟨.chk true, K + 1, tok, z.2, .enter⟩, z.1)
+    Ends body T encF a l n wrap Ok (⟨.chk true, K + 1, tok, z.2, .enter⟩, z.1)
       (t.out none, z.1) := by
   rcases Nat.lt_or_ge K (t.marks true h z).length with hK | hK
   · exact (hr.leads_chkBack ht hP hQ hb htok hK).ends (hr.ends_finish htok (by omega) (by omega)
