@@ -126,6 +126,14 @@ example (i y : ℕ) :
 /-- At the common end, the candidate enumeration stops just before the descriptor count. -/
 example (q : ℕ) :
     Candidate.exact (descCount m p.walk N d) q ∉ (exactTour F a p τ N M d P σ).cands .done := by
-  simp [exactTour]
+  simp [exactTour, mem_exactCandidates]
+
+-- Reversing past the first incoming port continues at the previous descriptor.
+example : firstCandidate 3 2 false .done = .ask (.exact 2 1) ∧
+    nextCandidate 3 2 false .done (.exact 2 0) = .ask (.exact 1 1) := ⟨rfl, rfl⟩
+
+-- The next candidate is absent at the final index and at an invalid port.
+example : nextCandidate 3 2 true .done (.exact 2 1) = .exit ∧
+    nextCandidate 3 2 true .done (.exact 0 2) = .exit := ⟨rfl, rfl⟩
 
 end DescriptorTour

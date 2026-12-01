@@ -30,6 +30,7 @@ part of the state that is not shared, a candidate, two counters and a phase.
 
 * `Turing.MultiTapeTM.Tour.marks`: the starts in the tree of a state, in search order.
 * `Turing.MultiTapeTM.Tour.act`: one step of the search.
+* `Turing.MultiTapeTM.Tour.actWithCandidates`: the same control with supplied candidate operations.
 * `Turing.MultiTapeTM.Tour.rawProc`: the search as a raw procedure.
 * `Turing.MultiTapeTM.Tour.Oracle`: how the answers realize the tour's graph.
 
@@ -234,25 +235,32 @@ theorem after_append [DecidableEq ι] {i : ι} {u v : List ι} (h : i ∉ u) :
   | .chkBack false => .inl { f with ph := .back false, ctr := f.tok + 1, sub := .enter }
   | _ => .inr (t.out none)
 
-/-- The search as the body of a recursion: a call and the frame that resumes, or a value. -/
-@[expose] def act [DecidableEq ι] (K : ℕ) (f : Frame κ ι) (o : Option β) : (Frame κ ι × φ) ⊕ β :=
+/-- A search step with caller-supplied operations for the first and next candidate in
+each direction. These operations can compute an index without constructing the candidate list. -/
+@[expose] def actWithCandidates (first : Bool → κ → Sub ι) (next : Bool → κ → ι → Sub ι)
+    (K : ℕ) (f : Frame κ ι) (o : Option β) : (Frame κ ι × φ) ⊕ β :=
   match f.sub with
   | .enter =>
     if t.mark f.node then .inl ({ f with ctr := f.ctr - 1, sub := .exit }, t.nop)
-    else .inl ({ f with sub := go (t.order f.ph.fwd f.node) }, t.nop)
+    else .inl ({ f with sub := first f.ph.fwd f.node }, t.nop)
   | .ask i => .inl ({ f with sub := .got i }, t.ask f.node i)
   | .got i =>
     match t.got f.node i o with
     | some k => .inl ({ f with node := k, sub := .enter }, t.nop)
-    | none => .inl ({ f with sub := go (after i (t.order f.ph.fwd f.node)) }, t.nop)
+    | none => .inl ({ f with sub := next f.ph.fwd f.node i }, t.nop)
   | .exit =>
     if f.ctr = 0 then (t.stop K f).map (·, t.nop) id
     else .inl ({ f with sub := .up }, t.askUp f.node)
   | .up =>
     match t.gotUp f.node o with
     | some k =>
-      .inl ({ f with node := k, sub := go (after (t.idx f.node) (t.order f.ph.fwd k)) }, t.nop)
+      .inl ({ f with node := k, sub := next f.ph.fwd k (t.idx f.node) }, t.nop)
     | none => (t.finish K f).map (·, t.nop) id
+
+/-- The search as the body of a recursion: a call and the frame that resumes, or a value. -/
+@[expose] def act [DecidableEq ι] (K : ℕ) (f : Frame κ ι) (o : Option β) : (Frame κ ι × φ) ⊕ β :=
+  t.actWithCandidates (fun b k => go (t.order b k))
+    (fun b k i => go (after i (t.order b k))) K f o
 
 /-! ### The starts in the tree of a state -/
 
@@ -618,9 +626,10 @@ private theorem Realized.seg (hr' : Realized body T encF a l n K wrap request Ok
     (fun r m x => (⟨ph, r, tok, x.2, m⟩, x.1)) ?_ ?_ ?_ ?_ ?_ hP hQ hb
   · intro y r hr hP hQ hm
     exact hr'.leads (hL hP (by omega) (by simp)) (hL hP (by omega) (by simp)) hQ fun o => by
-      simp [act, hm]
+      simp [act, actWithCandidates, hm]
   · intro y r hP hQ h0 hr hm
-    exact hr'.leads (hL hP hr (by simp)) (hgo (u := []) hP hr rfl) hQ fun o => by simp [act, hm]
+    exact hr'.leads (hL hP hr (by simp)) (hgo (u := []) hP hr rfl) hQ fun o => by
+      simp [act, actWithCandidates, hm]
   · intro y r u i v hP hQ h0 hr hu hn
     have hi : i ∈ t.cands y.2 := (mem_order (b := ph.fwd)).1 (by simp [hu])
     have hg : t.Legal P K ⟨ph, r, tok, y.2, .got i⟩ := hL hP hr (by simp [hi])
@@ -631,8 +640,8 @@ private theorem Realized.seg (hr' : Realized body T encF a l n K wrap request Ok
     have hnd := ht.nodup_order ph.fwd y.2
     rw [hu, List.nodup_append] at hnd
     refine hr'.leads_two (hL hP hr (by simp [hi])) hg (hgo (u := u ++ [i]) hP hr (by simp [hu])) hQ
-      hQ (fun o => by simp [act]) hc ?_
-    simp only [act, hv]
+      hQ (fun o => by simp [act, actWithCandidates]) hc ?_
+    simp only [act, actWithCandidates, hv]
     rw [hu, after_append fun h => by simpa using hnd.2.2 i h i (by simp)]
   · intro y r i x hP hQ h0 hr hi hx
     have hg : t.Legal P K ⟨ph, r, tok, y.2, .got i⟩ := hL hP hr (by simp [hi])
@@ -642,7 +651,8 @@ private theorem Realized.seg (hr' : Realized body T encF a l n K wrap request Ok
       Option.map_eq_some_iff] at hv
     obtain ⟨k, hk, rfl⟩ := hv
     exact hr'.leads_two (hL hP hr (by simp [hi])) hg
-      (hL (y := (s', k)) hP' hr (by simp)) hQ hQ' (fun o => by simp [act]) hc (by simp [act, hk])
+      (hL (y := (s', k)) hP' hr (by simp)) hQ hQ'
+      (fun o => by simp [act, actWithCandidates]) hc (by simp [act, actWithCandidates, hk])
   · intro y r u i v x hP hQ h0 hr hu hx
     have hi : i ∈ t.cands y.2 := (mem_order (b := ph.fwd)).1 (by simp [hu])
     obtain ⟨hP', hQ'⟩ := ht.pre_legal hP hQ hi hx
@@ -656,8 +666,8 @@ private theorem Realized.seg (hr' : Realized body T encF a l n K wrap request Ok
     rw [hu, List.nodup_append] at hnd
     refine hr'.leads_two (hL hP' hr (by simp)) hg
       (hgo (y := (s', k)) (u := u ++ [i]) hP hr (by simp [hu])) hQ' hQ
-      (fun o => by simp [act, h0.ne']) hc ?_
-    simp only [act, hk, hidx]
+      (fun o => by simp [act, actWithCandidates, h0.ne']) hc ?_
+    simp only [act, actWithCandidates, hk, hidx]
     rw [hu, after_append fun h => by simpa using hnd.2.2 i h i (by simp)]
 
 variable (body T encF a l n wrap Ok) in
@@ -694,13 +704,13 @@ private theorem Realized.leads_stop {ph : Phase} {tok : ℕ} {x : σ × κ} {g :
     (htok : tok ≤ K) (hP : P x.2) (hQ : Q x.1) (hg : t.Legal P K g)
     (h : t.stop K ⟨ph, 0, tok, x.2, .exit⟩ = .inl g) :
     Leads body T encF a l n wrap Ok (⟨ph, 0, tok, x.2, .exit⟩, x.1) (g, x.1) :=
-  hr.leads ⟨hP, by simp, htok, by simp⟩ hg hQ fun o => by simp [act, h]
+  hr.leads ⟨hP, by simp, htok, by simp⟩ hg hQ fun o => by simp [act, actWithCandidates, h]
 
 private theorem Realized.ends_stop {ph : Phase} {tok : ℕ} {x : σ × κ} {v : β}
     (htok : tok ≤ K) (hP : P x.2) (hQ : Q x.1)
     (h : t.stop K ⟨ph, 0, tok, x.2, .exit⟩ = .inr v) :
     Ends body T encF a l n wrap Ok (⟨ph, 0, tok, x.2, .exit⟩, x.1) (v, x.1) :=
-  fun o ho => hr.ret ⟨hP, by simp, htok, by simp⟩ hQ ho (by simp [act, h])
+  fun o ho => hr.ret ⟨hP, by simp, htok, by simp⟩ hQ ho (by simp [act, actWithCandidates, h])
 
 private theorem Realized.leads_finish {ph : Phase} {r tok : ℕ} {z : σ × κ} {g : Frame κ ι}
     (htok : tok ≤ K) (h0 : 0 < r) (hrK : r ≤ K + 1) (hP : P z.2) (hQ : Q z.1)
@@ -714,7 +724,7 @@ private theorem Realized.leads_finish {ph : Phase} {r tok : ℕ} {z : σ × κ} 
   rw [show (z.1, (⟨ph, r, tok, z.2, Sub.up⟩ : Frame κ ι).node) = z from rfl, hz,
     Option.map_eq_none_iff] at hv
   exact hr.leads_two (hL .exit (by simp)) (hL .up (by simp)) hg hQ hQ
-    (fun o => by simp [act, h0.ne']) hc (by simp [act, hv, h])
+    (fun o => by simp [act, actWithCandidates, h0.ne']) hc (by simp [act, actWithCandidates, hv, h])
 
 private theorem Realized.ends_finish {ph : Phase} {r tok : ℕ} {z : σ × κ} {w : β}
     (htok : tok ≤ K) (h0 : 0 < r) (hrK : r ≤ K + 1) (hP : P z.2) (hQ : Q z.1)
@@ -726,8 +736,8 @@ private theorem Realized.ends_finish {ph : Phase} {r tok : ℕ} {z : σ × κ} {
   obtain rfl := hs hz
   rw [show (z.1, (⟨ph, r, tok, z.2, Sub.up⟩ : Frame κ ι).node) = z from rfl, hz,
     Option.map_eq_none_iff] at hv
-  exact fun o ho => hr.call (hL .exit (by simp)) hQ ho (by simp [act, h0.ne']) hc
-    (hr.ret (hL .up (by simp)) hQ hc.1 (by simp [act, hv, h]))
+  exact fun o ho => hr.call (hL .exit (by simp)) hQ ho (by simp [act, actWithCandidates, h0.ne']) hc
+    (hr.ret (hL .up (by simp)) hQ hc.1 (by simp [act, actWithCandidates, hv, h]))
 
 include ht
 
@@ -902,14 +912,14 @@ initialization and one step. The caller budgets each saved frame and child reque
 @[expose] def rawProc
     (hstart : ComputableInSpace start encP encF fun p => (encP p).length)
     (hview : ComputableInSpace
-      (fun p : Par × (Frame κ ι × Option β) => (tour p.1).act (K p.1) p.2.1 p.2.2)
+      (fun (p, frame, answer) => (tour p).act (K p) frame answer)
       (encViewInput encP encF encB) (encViewOutput encF encQ encB)
       fun p => (encViewInput encP encF encB p).length) :
     RawProc encP encQ encB encB where
   Z := Frame κ ι
   enc := encF
   start := start
-  view p := (tour p.1).act (K p.1) p.2.1 p.2.2
+  view := fun (p, frame, answer) => (tour p).act (K p) frame answer
   Saves p := (tour p).Saves (P p) (K p)
   start_space := hstart
   view_space := hview
@@ -997,7 +1007,7 @@ open ComputableInSpace
 variable {tour P K start} {p : Par} {Q : σ → Prop} {oracle : φ → σ → β × σ}
   {hstart : ComputableInSpace start encP encF fun p => (encP p).length}
   {hview : ComputableInSpace
-    (fun p : Par × (Frame κ ι × Option β) => (tour p.1).act (K p.1) p.2.1 p.2.2)
+    (fun (p, frame, answer) => (tour p).act (K p) frame answer)
     (encViewInput encP encF encB) (encViewOutput encF encQ encB)
     fun p => (encViewInput encP encF encB p).length}
 

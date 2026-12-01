@@ -21,6 +21,7 @@ The cursor changes only in the leaves and is shared by the search.
 
 ## Main results
 
+* `DescriptorTour.act_eq_exactTour`: indexed candidate control agrees with graph traversal.
 * `DescriptorTour.exactTour_sound` proves that the predecessors undo the steps and preserve the
   bounds on the descriptor, port and shared cursor.
 * `DescriptorTour.exactTour_oracle` relates the exact leaf requests and their answers to the graph,
@@ -53,6 +54,122 @@ inductive Candidate where
   /-- Recover the intermediate node with a particular inverse token. -/
   | exact (index incoming : ℕ)
   deriving DecidableEq
+
+private def candidateAt (ports cursor : ℕ) : Candidate :=
+  .exact (cursor / ports) (cursor % ports)
+
+private theorem candidateAt_injective (ports : ℕ) : Function.Injective (candidateAt ports) := by
+  intro i j h
+  have hd : i / ports = j / ports := (Candidate.exact.inj h).1
+  have hm : i % ports = j % ports := (Candidate.exact.inj h).2
+  calc
+    i = ports * (i / ports) + i % ports := (Nat.div_add_mod i ports).symm
+    _ = ports * (j / ports) + j % ports := by rw [hd, hm]
+    _ = j := Nat.div_add_mod j ports
+
+private theorem candidateAt_index {ports incoming : ℕ} (index : ℕ) (h : incoming < ports) :
+    candidateAt ports (ports * index + incoming) = .exact index incoming := by
+  simp [candidateAt, Nat.mul_add_div (by omega : 0 < ports), Nat.div_eq_of_lt h, Nat.mod_eq_of_lt h]
+
+private def exactCandidates (count ports : ℕ) : List Candidate :=
+  (List.range (count * ports)).map (candidateAt ports)
+
+private theorem exactCandidates_eq_product (count ports : ℕ) :
+    exactCandidates count ports =
+      ((List.range count).product (List.range ports)).map (fun (i, q) => Candidate.exact i q) := by
+  induction count with
+  | zero => simp [exactCandidates, List.product]
+  | succ count ih =>
+    calc
+      exactCandidates (count + 1) ports =
+          exactCandidates count ports ++ (List.range ports).map (Candidate.exact count) := by
+        change (List.range ((count + 1) * ports)).map (candidateAt ports) = _
+        rw [Nat.succ_mul, List.range_add, List.map_append, List.map_map]
+        refine congrArg (exactCandidates count ports ++ ·) (List.map_congr_left ?_)
+        intro j hj
+        change candidateAt ports (count * ports + j) = Candidate.exact count j
+        rw [Nat.mul_comm count ports]
+        exact candidateAt_index count (List.mem_range.mp hj)
+      _ = _ := by
+        rw [ih, List.range_succ]
+        simp [List.product]
+
+private theorem mem_exactCandidates {count ports i q : ℕ} :
+    Candidate.exact i q ∈ exactCandidates count ports ↔ i < count ∧ q < ports := by
+  unfold exactCandidates
+  simp only [List.mem_map, List.mem_range]
+  constructor
+  · rintro ⟨index, hb, h⟩
+    have hp : 0 < ports := Nat.pos_of_ne_zero (fun he => by simp [he] at hb)
+    obtain ⟨rfl, rfl⟩ := Candidate.exact.inj h
+    exact ⟨(Nat.div_lt_iff_lt_mul hp).2 hb, Nat.mod_lt _ hp⟩
+  · rintro ⟨hi, hq⟩
+    refine ⟨ports * i + q, ?_, candidateAt_index i hq⟩
+    have h := Nat.mul_le_mul_right ports hi
+    rw [Nat.succ_mul] at h
+    rw [Nat.mul_comm ports i]
+    omega
+
+private def atOrExit {ι : Type} (count : ℕ) (f : ℕ → ι) (i : ℕ) : Tour.Sub ι :=
+  if i < count then .ask (f i) else .exit
+
+private theorem go_map_range {ι : Type} (f : ℕ → ι) (n : ℕ) :
+    Tour.go ((List.range n).map f) = atOrExit n f 0 := by
+  cases n with
+  | zero => rfl
+  | succ n => simp [List.range_succ_eq_map, Tour.go, atOrExit]
+
+private theorem go_reverse_map_range {ι : Type} (f : ℕ → ι) (n : ℕ) :
+    Tour.go (((List.range n).map f).reverse) = atOrExit n f (n - 1) := by
+  cases n with
+  | zero => rfl
+  | succ n => simp [List.range_succ, Tour.go, atOrExit]
+
+private theorem go_after_map_range {ι : Type} [DecidableEq ι] (f : ℕ → ι)
+    (hf : Function.Injective f) {i n : ℕ} (hi : i < n) (forward : Bool) :
+    Tour.go (Tour.after (f i) (if forward then (List.range n).map f
+        else ((List.range n).map f).reverse)) =
+      if forward then atOrExit n f (i + 1)
+      else if 0 < i then .ask (f (i - 1)) else .exit := by
+  let rest := n - (i + 1)
+  let leading := (List.range i).map f
+  let suffix := (List.range rest).map (fun j => f (i + 1 + j))
+  have hn : n = i + 1 + rest := by omega
+  have hs : (List.range n).map f = leading ++ f i :: suffix := by
+    rw [hn, List.range_add, List.map_append, List.range_succ, List.map_append, List.map_map]
+    simp [leading, suffix]
+  cases forward
+  · have hnot : f i ∉ suffix.reverse := by
+      rw [List.mem_reverse]
+      rintro h
+      obtain ⟨j, _, he⟩ := List.mem_map.mp h
+      have := hf he
+      omega
+    have hr : ((List.range n).map f).reverse = suffix.reverse ++ f i :: leading.reverse := by
+      rw [hs, List.reverse_append, List.reverse_cons, List.append_assoc]
+      rfl
+    simp only [Bool.false_eq_true, ↓reduceIte, hr, Tour.after_append hnot, leading]
+    rw [go_reverse_map_range]
+    cases i <;> simp [atOrExit]
+  · have hnot : f i ∉ leading := by
+      rintro h
+      obtain ⟨j, hj, he⟩ := List.mem_map.mp h
+      exact (Nat.ne_of_lt (List.mem_range.mp hj)) (hf he)
+    simp only [↓reduceIte, hs, Tour.after_append hnot, suffix]
+    rw [go_map_range]
+    by_cases h : i + 1 < n
+    · have hrest : 0 < rest := by omega
+      simp [atOrExit, h, hrest]
+    · have hrest : rest = 0 := by omega
+      simp [atOrExit, h, hrest]
+
+private theorem after_of_not_mem {ι : Type} [DecidableEq ι] {i : ι} {l : List ι}
+    (h : i ∉ l) : Tour.after i l = [] := by
+  induction l with
+  | nil => rfl
+  | cons j l ih =>
+    rw [List.mem_cons, not_or] at h
+    simpa [Tour.after, Ne.symm h.1] using ih h.2
 
 /-- A request for an exact leaf, or for resumption with the same cursor. -/
 inductive Request where
@@ -127,8 +244,7 @@ noncomputable def exactTour : Tour ℕ Node Candidate Request Answer where
   cands
     | .start _ => []
     | .exact _ _ => [.source]
-    | .done => (((List.range (descCount m p.walk N d)).product (List.range F.dIn)).map
-        fun (i, q) => .exact i q)
+    | .done => exactCandidates (descCount m p.walk N d) F.dIn
   idx
     | .exact i q => .exact i q
     | _ => .source
@@ -155,12 +271,93 @@ noncomputable def exactTour : Tour ℕ Node Candidate Request Answer where
     | .exact _ _, _ => some .done
     | .done, _ => none
 
-private theorem mem_exactCandidates {i q : ℕ} :
-    Candidate.exact i q ∈
-      ((List.range (descCount m p.walk N d)).product (List.range F.dIn)).map
-        (fun (j, r) => Candidate.exact j r) ↔
-      i < descCount m p.walk N d ∧ q < F.dIn := by
-  simp [and_assoc]
+/-- The first candidate can be computed by decoding an endpoint of the index interval. -/
+def firstCandidate (count ports : ℕ) (forward : Bool) : Node → Tour.Sub Candidate
+  | .start _ => .exit
+  | .exact .. => .ask .source
+  | .done =>
+    let bound := count * ports
+    atOrExit bound (candidateAt ports) (if forward then 0 else bound - 1)
+
+/-- The next candidate is the successor or predecessor of the row-major index.
+An invalid candidate or an exhausted interval exits the enumeration. -/
+def nextCandidate (count ports : ℕ) (forward : Bool) (node : Node) (i : Candidate) :
+    Tour.Sub Candidate :=
+  match node, i with
+  | .done, .exact index incoming =>
+    if index < count ∧ incoming < ports then
+      let cursor := ports * index + incoming
+      if forward then atOrExit (count * ports) (candidateAt ports) (cursor + 1)
+      else if 0 < cursor then .ask (candidateAt ports (cursor - 1)) else .exit
+    else .exit
+  | _, _ => .exit
+
+private theorem firstCandidate_eq (b : Bool) (node : Node) :
+    firstCandidate (descCount m p.walk N d) F.dIn b node =
+      Tour.go ((exactTour F a p τ N M d P σ).order b node) := by
+  cases node with
+  | start i => cases b <;> rfl
+  | exact i r => cases b <;> rfl
+  | done =>
+    cases b
+    · exact (go_reverse_map_range (candidateAt F.dIn) (descCount m p.walk N d * F.dIn)).symm
+    · exact (go_map_range (candidateAt F.dIn) (descCount m p.walk N d * F.dIn)).symm
+
+private theorem nextCandidate_eq (b : Bool) (node : Node) (i : Candidate) :
+    nextCandidate (descCount m p.walk N d) F.dIn b node i =
+      Tour.go (Tour.after i ((exactTour F a p τ N M d P σ).order b node)) := by
+  cases node with
+  | start index => cases b <;> rfl
+  | exact index incoming =>
+    cases b <;> cases i <;> simp [nextCandidate, exactTour, Tour.order, Tour.after, Tour.go]
+  | done =>
+    let count := descCount m p.walk N d
+    cases i with
+    | source =>
+      have hn : Candidate.source ∉ exactCandidates count F.dIn := by
+        simp [exactCandidates, candidateAt]
+      have h : Candidate.source ∉ (exactTour F a p τ N M d P σ).order b .done := by
+        simpa [Tour.mem_order, exactTour, count] using hn
+      rw [after_of_not_mem h]
+      rfl
+    | exact index incoming =>
+      by_cases h : index < count ∧ incoming < F.dIn
+      · let cursor := F.dIn * index + incoming
+        have hwidth : cursor < count * F.dIn := by
+          have hmul := Nat.mul_le_mul_right F.dIn h.1
+          rw [Nat.succ_mul] at hmul
+          change F.dIn * index + incoming < count * F.dIn
+          rw [Nat.mul_comm F.dIn index]
+          have := h.2
+          omega
+        have he := candidateAt_index index h.2
+        have hstep := go_after_map_range (candidateAt F.dIn)
+          (candidateAt_injective F.dIn) hwidth b
+        change candidateAt F.dIn cursor = .exact index incoming at he
+        rw [he] at hstep
+        simpa [nextCandidate, Tour.order, exactTour, exactCandidates, count, h, cursor] using
+          hstep.symm
+      · have hn : Candidate.exact index incoming ∉ exactCandidates count F.dIn :=
+          fun hm => h (mem_exactCandidates.mp hm)
+        have hnot : Candidate.exact index incoming ∉
+            (exactTour F a p τ N M d P σ).order b .done := by
+          simpa [Tour.mem_order, exactTour, count] using hn
+        rw [after_of_not_mem hnot]
+        simp [nextCandidate, count, h, Tour.go]
+
+/-- A step of the exact tour uses bounded index arithmetic for its candidate control. -/
+noncomputable def act (K : ℕ) (f : Tour.Frame Node Candidate) (o : Option Answer) :
+    (Tour.Frame Node Candidate × Request) ⊕ Answer :=
+  (exactTour F a p τ N M d P σ).actWithCandidates
+    (firstCandidate (descCount m p.walk N d) F.dIn)
+    (nextCandidate (descCount m p.walk N d) F.dIn) K f o
+
+/-- The indexed step agrees with the graph traversal in both directions. -/
+theorem act_eq_exactTour (K : ℕ) (f : Tour.Frame Node Candidate) (o : Option Answer) :
+    act F a p τ N M d P σ K f o = (exactTour F a p τ N M d P σ).act K f o := by
+  have hfirst := funext fun b => funext (firstCandidate_eq F a p τ N M d P σ b)
+  have hnext := funext fun b => funext fun k => funext (nextCandidate_eq F a p τ N M d P σ b k)
+  rw [act, Tour.act, hfirst, hnext]
 
 private theorem unvisit_eq_some_iff {i q y port x : ℕ} :
     unvisit F a p τ N M d P σ i q y = (some port, x) ↔
@@ -204,7 +401,7 @@ theorem exactTour_sound (hP : F.dim a ≤ P) :
       exact ⟨by simp [exactTour], (pre_exact_eq_some F a p τ N M d P σ).mpr ⟨rfl, rfl, hv⟩⟩
     · simp only [exactTour, Option.some.injEq] at he
       cases he
-      exact ⟨(mem_exactCandidates F p N d).mpr hl, rfl⟩
+      exact ⟨mem_exactCandidates.mpr hl, rfl⟩
     · simp [exactTour] at he
   pre_legal := by
     rintro ⟨y, i | ⟨i, q⟩ | _⟩ ⟨x, k⟩ c hl hy hc he
@@ -216,7 +413,7 @@ theorem exactTour_sound (hP : F.dim a ≤ P) :
       | exact i q =>
         simp only [exactTour, Option.some.injEq] at he
         cases he
-        exact ⟨(mem_exactCandidates F p N d).mp hc, hy⟩
+        exact ⟨mem_exactCandidates.mp hc, hy⟩
   step_legal := by
     rintro ⟨y, k⟩ ⟨x, i | ⟨i, q⟩ | _⟩ hl hx he
     · obtain ⟨q, hv, rfl⟩ := moveResult_eq_some.mp he
@@ -230,7 +427,8 @@ theorem exactTour_sound (hP : F.dim a ≤ P) :
     rintro (i | ⟨i, q⟩ | _) <;> simp only [exactTour]
     · exact List.nodup_nil
     · exact List.nodup_singleton _
-    · apply (List.nodup_range.product List.nodup_range).map
+    · rw [exactCandidates_eq_product]
+      apply (List.nodup_range.product List.nodup_range).map
       rintro ⟨i, q⟩ ⟨j, r⟩ h
       cases h
       rfl
@@ -252,7 +450,7 @@ theorem exactTour_oracle :
       exact congrArg Prod.snd ((Desc.ofNat m N d i).exactUnvisit_of_none F a p τ N M d P σ y q
         (moveResult_eq_none.mp h))
     · cases c with
-      | source => simp [exactTour] at hc
+      | source => simp [exactTour, exactCandidates, candidateAt] at hc
       | exact i q => simp [exactTour, exactOracle]
   askUp := by
     intro k x _ _
