@@ -7434,6 +7434,7 @@ public import CslibFrontier.Languages.Probabilistic.Presample
 public import CslibFrontier.Crypto.Computational.MLDSA.PriorCommitmentRefresh
 public import CslibFrontier.Computability.Circuit.Boolean.Tableau.Decoder.Shape
 public import CslibFrontier.Crypto.Computational.SIS.Hermite
+public import CslibFrontier.Algorithms.WordRAM.ResidualBfs.Semantics
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Uni.EvalRun
 public import CslibFrontier.Foundations.Data.Code.OddCircuit
 public import CslibFrontier.Computability.Circuit.Arithmetic.Encoding.Check
@@ -8342,6 +8343,7 @@ public import CslibFrontier.Crypto.Computational.Nonuniform.Advice
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.RotationMap.Family
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Input
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Fin
+public import CslibFrontier.Computability.WordRAM.Realization.ArrayFill
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.RecordWitness.Original
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.ConfigurationGraph.Tape
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputation.ConcreteSupplierSpace
@@ -10785,6 +10787,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.Nat
 public import CslibFrontier.Computability.Complexity.Classes.PH.OracleCollapse
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Components
 public import CslibFrontier.Computability.Circuit.Prefix.OptimalDepth.TreeBound
+public import CslibFrontier.Algorithms.WordRAM.ResidualBfs
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.IndepCount
 public import CslibFrontier.Computability.Complexity.Problems.SAT.SingleTape
 public import CslibFrontier.Foundations.Quantum.Measurement.Restrict
