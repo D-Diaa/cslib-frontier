@@ -53,6 +53,11 @@ theorem rootDistPow_mul_gate_le (hs : s ≠ 0) (hN : 0 < N) (hu : 0 < u) (hf : 0
       2 ^ (s - 1) * (rootDistPow s N u X Y A A' + C * (2 * K * (f / u) *
         vertexNormPow s N f Y fun σ y => w σ y ^ (s⁻¹ : ℝ) - w' σ y ^ (s⁻¹ : ℝ))) := by
   classical
+  rcases isEmpty_or_nonempty Ω with hΩ | ⟨⟨σ₀⟩⟩
+  · simp [rootDistPow, rowNormPow, vertexNormPow]
+  rcases isEmpty_or_nonempty V with hV | ⟨⟨v₀⟩⟩
+  · simp [rootDistPow, rowNormPow, vertexNormPow]
+  have hC : 0 ≤ C := (hA' σ₀ v₀ v₀).1.trans (hA' σ₀ v₀ v₀).2
   let E (σ : Ω) (x y : V) : Prop := A σ x y * w σ y ≠ 0 ∨ A' σ x y * w' σ y ≠ 0
   let v (σ : Ω) (y : V) : ℝ := w σ y ^ (s⁻¹ : ℝ) - w' σ y ^ (s⁻¹ : ℝ)
   have hs' : (0 : ℝ) < (s⁻¹ : ℝ) := by positivity
@@ -60,7 +65,6 @@ theorem rootDistPow_mul_gate_le (hs : s ≠ 0) (hN : 0 < N) (hu : 0 < u) (hf : 0
       |(A σ x y * w σ y) ^ (s⁻¹ : ℝ) - (A' σ x y * w' σ y) ^ (s⁻¹ : ℝ)| ^ s ≤
         2 ^ (s - 1) * (|A σ x y ^ (s⁻¹ : ℝ) - A' σ x y ^ (s⁻¹ : ℝ)| ^ s +
           C * if E σ x y then |v σ y| ^ s else 0) := by
-    have hC : 0 ≤ C := (hA' σ x y).1.trans (hA' σ x y).2
     by_cases hE : E σ x y
     · rw [ite_eq_left hE]
       refine (root_mul_sub_pow_le hs (hA σ x y) (hA' σ x y).1 (hw σ y).1 (hw' σ y).1).trans ?_
@@ -75,32 +79,22 @@ theorem rootDistPow_mul_gate_le (hs : s ≠ 0) (hN : 0 < N) (hu : 0 < u) (hf : 0
     (fun σ y hy => by
       rw [filter_or]
       exact (card_union_le _ _).trans (by have := hcol σ y hy; have := hcol' σ y hy; omega)) v
-  have hC : 0 ≤ C ∨ IsEmpty (Ω × V) := by
-    rcases isEmpty_or_nonempty (Ω × V) with h | ⟨⟨σ, x⟩⟩
-    · exact .inr h
-    · exact .inl ((hA' σ x x).1.trans (hA' σ x x).2)
-  rcases hC with hC | hempty
-  · calc rootDistPow s N u X Y (fun σ x y => A σ x y * w σ y) (fun σ x y => A' σ x y * w' σ y)
-        ≤ (N * u)⁻¹ * 𝔼 σ, ∑ x ∈ ({x | X σ x} : Finset V), ∑ y ∈ ({y | Y σ y} : Finset V),
-          2 ^ (s - 1) * (|A σ x y ^ (s⁻¹ : ℝ) - A' σ x y ^ (s⁻¹ : ℝ)| ^ s +
-            C * if E σ x y then |v σ y| ^ s else 0) :=
-          mul_le_mul_of_nonneg_left (expect_le_expect fun σ _ => sum_le_sum fun x _ =>
-            sum_le_sum fun y _ => hpoint σ x y) (by positivity)
-      _ = 2 ^ (s - 1) * (rootDistPow s N u X Y A A' + C * ((N * u)⁻¹ * 𝔼 σ,
-          ∑ x ∈ ({x | X σ x} : Finset V), ∑ y ∈ ({y | Y σ y} : Finset V) with E σ x y,
-            |v σ y| ^ s)) := by
-          simp only [rootDistPow, rowNormPow, sum_add_distrib, expect_add_distrib, ← mul_sum,
-            ← mul_expect, sum_filter (E _ _)]
-          ring
-      _ ≤ _ := by
-          refine mul_le_mul_of_nonneg_left (add_le_add_right
-            (mul_le_mul_of_nonneg_left ?_ hC) _) (by positivity)
-          exact_mod_cast hrelease
-  · have hz (σ : Ω) (x : V) : False := hempty.false (σ, x)
-    rcases isEmpty_or_nonempty Ω with hΩ | ⟨⟨σ⟩⟩
-    · simp [rootDistPow, rowNormPow, vertexNormPow]
-    · have : IsEmpty V := ⟨hz σ⟩
-      simp [rootDistPow, rowNormPow, vertexNormPow]
+  calc rootDistPow s N u X Y (fun σ x y => A σ x y * w σ y) (fun σ x y => A' σ x y * w' σ y)
+      ≤ (N * u)⁻¹ * 𝔼 σ, ∑ x ∈ ({x | X σ x} : Finset V), ∑ y ∈ ({y | Y σ y} : Finset V),
+        2 ^ (s - 1) * (|A σ x y ^ (s⁻¹ : ℝ) - A' σ x y ^ (s⁻¹ : ℝ)| ^ s +
+          C * if E σ x y then |v σ y| ^ s else 0) :=
+        mul_le_mul_of_nonneg_left (expect_le_expect fun σ _ => sum_le_sum fun x _ =>
+          sum_le_sum fun y _ => hpoint σ x y) (by positivity)
+    _ = 2 ^ (s - 1) * (rootDistPow s N u X Y A A' + C * ((N * u)⁻¹ * 𝔼 σ,
+        ∑ x ∈ ({x | X σ x} : Finset V), ∑ y ∈ ({y | Y σ y} : Finset V) with E σ x y,
+          |v σ y| ^ s)) := by
+        simp only [rootDistPow, rowNormPow, sum_add_distrib, expect_add_distrib, ← mul_sum,
+          ← mul_expect, sum_filter (E _ _)]
+        ring
+    _ ≤ _ := by
+        refine mul_le_mul_of_nonneg_left (add_le_add_right
+          (mul_le_mul_of_nonneg_left ?_ hC) _) (by positivity)
+        exact_mod_cast hrelease
 
 /-- **The error of a rank gate.** If the root of the gate is a Lipschitz function of the `k`-th
 largest entry of the column, its error is bounded by the error of the entries. -/

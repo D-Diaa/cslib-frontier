@@ -78,7 +78,8 @@ and the preparation `A` scaled by `ζ` on the usage mask. -/
 
 open Classical in
 /-- **The fourth moment of a row from a schedule of child tables.** The lines have scales `h i` and
-accounts `a i` with sum the entry `G / rate k`, and `q` is the mean of the true preparation `A₀`.
+accounts `a i` with sum the entry `G / rate k`. The second signal approaches `ζ * q`, for a matrix
+`q` with entries in `[0, 1]` that is zero at light entries.
 The relative errors of the lines at their last budgets decrease in the scale and grow by at most
 `3 / 2` per unit of slack, and so does the error of the preparation. The differences of slack `z`
 grow by at most `B ^ z`, which the walks contract. Then the compressed row has error at most a

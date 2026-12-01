@@ -28,7 +28,7 @@ distance is bounded by those of the factors, the second one at the broader sourc
 ## Main results
 
 * `productTable_mem`: the range and the support of a product.
-* `rootDistPow_productTable_le`: the error of a product.
+* `rootDistPow_productTable_le_pow`: the error of a product.
 
 ## References
 

@@ -89,15 +89,13 @@ theorem pays_allowance {A M r r' a a' k u u' pad : ℕ} (hr : r' + 1 ≤ r) (hu 
   intro m _
   have ha0 := rate_pos a
   have hu0 := rate_pos u
-  have hrate {i j : ℕ} (h : i ≤ j) : rate j ≤ rate i :=
-    pow_le_pow_left₀ (by positivity) (inv_anti₀ (by positivity)
-      (pow_le_pow_right₀ (by norm_num) h)) 4
   have hpad : rate (k + pad) = rate pad * rate k := by
     rw [rate, rate, rate, pow_add, mul_inv, mul_pow, mul_comm]
   have hoff : Real.logb 2 (rate k / rate a) = ((lineOffset a k : ℤ) : ℝ) := by
     rw [rate_div_eq, Real.logb_rpow (by norm_num) (by norm_num)]
   have h := child_cost_mul_accuracy_le_of_rate_le (s := 4) (K := 16) (A := A) (by norm_num)
-    (Nat.cast_nonneg A) M m r r' hr ha0 (rate_pos k) (rate_pos pad) (hpad ▸ hrate ha) hu0 (hrate hu)
+    (Nat.cast_nonneg A) M m r r' hr ha0 (rate_pos k) (rate_pos pad) (hpad ▸ rate_antitone ha) hu0
+    (rate_antitone hu)
   rw [hoff, scaleMargin_four, logb_rate] at h
   have hcost : (2 : ℝ) ^ (Real.logb 2 (rate u' / rate u) / 4) = (2 : ℝ) ^ ((u : ℝ) - u') := by
     rw [Real.logb_div (rate_pos _).ne' hu0.ne', logb_rate, logb_rate]
