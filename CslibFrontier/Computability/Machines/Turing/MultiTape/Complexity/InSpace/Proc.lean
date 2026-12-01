@@ -445,6 +445,46 @@ theorem loopAns_space
 
 end Loop
 
+/-! ### The runs of composed scripts -/
+
+section Run
+
+variable {σ : Type} {oracle : Q → σ → β × σ} {noop : Q}
+
+theorem run_seqScript (p : Script Q β R) (k : R → Script Q β R') {s s' : σ} {r : R}
+    (hp : p.run oracle s = (r, s')) (hn : (oracle noop s').2 = s') :
+    (seqScript noop p k).run oracle s = (k r).run oracle s' := by
+  rw [seqScript, Script.run_bind, hp]
+  simp only [Script.run, hn]
+
+theorem run_mapScript (f : R → R') (p : Script Q β R) (s : σ) :
+    (mapScript f p).run oracle s = (f (p.run oracle s).1, (p.run oracle s).2) := by
+  rw [mapScript, Script.run_bind]
+  rfl
+
+theorem run_askScript {Q' : Type} (f : Q → Q') {oracle' : Q' → σ → β × σ} (p : Script Q β R)
+    (h : ∀ q s, oracle' (f q) s = oracle q s) (s : σ) :
+    (askScript f p).run oracle' s = p.run oracle s := by
+  induction p generalizing s with
+  | ret r => rfl
+  | ask q next ih => simp only [askScript, Script.run, h, ih]
+
+/-- The run of a loop whose rounds restore the state. -/
+theorem run_loopScript {p : R → ι → Script Q β R} {g : R → ι → R} {s : σ}
+    (hn : (oracle noop s).2 = s) (L : List ι)
+    (hp : ∀ r, ∀ i ∈ L, (p r i).run oracle s = (g r i, s)) (r : R) :
+    (loopScript noop p r L).run oracle s = (L.foldl g r, s) := by
+  induction L generalizing r with
+  | nil => rfl
+  | cons i L ih =>
+    have hi := hp r i List.mem_cons_self
+    rcases L with _ | ⟨j, L⟩
+    · exact hi
+    · rw [loopScript, run_seqScript _ _ hi hn, ih fun r i hi => hp r i (List.mem_cons_of_mem _ hi)]
+      rfl
+
+end Run
+
 end Proc
 
 end Turing.MultiTapeTM
