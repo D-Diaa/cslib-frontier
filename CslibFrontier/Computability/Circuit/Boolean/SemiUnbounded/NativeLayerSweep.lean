@@ -1122,15 +1122,14 @@ private theorem NativeLayerScanData.visit_runBranch
   let first := Sequential.start reset cfg
   change reset.runBranch first resetTrace = some middle at hprefix
   have hstart : start = Sequential.left act first := by
-    simp only [start, machine, first, Sequential.start, Sequential.left, seq_q₀, Cfg.withState,
-      Cfg.mapState, Option.elim_some]
+    exact Sequential.start_seq reset act cfg
   have hentry : Sequential.start act middle =
       Sequential.left
         (runIfLayerStepSucceeded (lift layout.gate.status) (recordNativeLayerSlot recordTM
           (kept layout.weight) hr))
         (root.embedTapes lift cfg.tapes.workTapes cfg.tapes.workTapePos) := by
-    simp only [act, replayAndRecordNativeLayerSlot, finishLayerStepIfSuccessful, seq_q₀,
-      Sequential.start, Sequential.left, Cfg.withState, Cfg.mapState]
+    simp only [act, replayAndRecordNativeLayerSlot, finishLayerStepIfSuccessful,
+      Sequential.start_seq]
     rfl
   have hphase : act.HaltsWithin (replayClock + (max updateClock 1 + 1))
       (Sequential.start act middle) := hentry.symm ▸ hact
@@ -1382,9 +1381,7 @@ private theorem nativeLayerScanBody_runBranch
       AuxPDA.Cfg m Bool Bool (layerMachineState body) input :=
     Sequential.right (Dispatch.embed (State := CaseState) true out)
   have hbody : start = Sequential.left finish entry := by
-    simp only [start, body, nativeLayerScanBody, finishLayerStepIfSuccessful, finish, record,
-      Sequential.start, Sequential.left, seq_q₀, Cfg.withState, Cfg.mapState]
-    rfl
+    exact Sequential.start_seq gate finish _
   have hwrapHalted (out) (hh : out.Halted) : (wrap out).Halted :=
     Option.map_eq_none_iff.mpr ((Dispatch.embed_halted_iff (State := CaseState) true out).mpr hh)
   have hwrap (out) (hh : out.Halted) :
@@ -3444,9 +3441,7 @@ private theorem dispatchLayerCommand_fromCfg {m : ℕ} {Phase : LayerCommandRout
   let middle : AuxPDA.Cfg m Bool Bool (layerMachineState prepare) input :=
     ⟨embed route afterLocal cfg.tapes.workTapes cfg.tapes.workTapePos, cfg.stack⟩
   have hStart : Sequential.left dispatch raw = start := by
-    simp only [start, machine, dispatchLayerCommand, Sequential.start, Sequential.left, raw,
-      Cfg.withState, Cfg.mapState, seq_q₀, prepare, dispatch, select, tm, loader, idTapes,
-      Option.elim_some]
+    exact (Sequential.start_seq prepare dispatch cfg).symm
   have hWork (i : Fin 4) : cfg.tapes.workTapes (route i) = beforeLocal.workTapes i := hWords i
   have hPos (i : Fin 4) : cfg.tapes.workTapePos (route i) = beforeLocal.workTapePos i := hHeads i
   have hEntry : embed route beforeLocal cfg.tapes.workTapes cfg.tapes.workTapePos = raw.tapes := by
@@ -3502,27 +3497,27 @@ private theorem dispatchLayerCommand_fromCfg {m : ℕ} {Phase : LayerCommandRout
     rwa [hsel]
   · intro radius span hRadius hSpan hPhase trace out hr
     rw [← hStart] at hr
-    have hPrefix (tr c) (hRun : prepare.runBranch raw tr = some c) :
-        ∀ i, |c.tapes.workTapePos i| ≤ (span : ℤ) := fun i =>
-      (abs_workTapePos_le_of_length_le hRun hRadius (ht.length_le hRun) i).trans
-        (Int.ofNat_le.mpr hSpan)
-    apply Sequential.runBranch_workTapePos prepare dispatch raw
-      (fun pos => ∀ i, |pos i| ≤ (span : ℤ)) hPrefix _ hr
-    intro tr c hRun hc rest final hFinal
-    rw [hUnique tr c hRun hc] at hFinal
-    cases rest with
-    | nil =>
-      obtain rfl : Dispatch.entry Phase middle = final := Option.some.inj hFinal
-      exact hPrefix before middle hrunBefore
-    | cons index rest =>
-      change dispatch.runBranch (Dispatch.entry Phase middle) (index :: rest) = _ at hFinal
-      rw [hCase] at hFinal
-      cases index with
-      | zero =>
-        rw [ite_eq_left rfl] at hFinal
-        obtain ⟨reached, hReached, rfl⟩ := Option.map_eq_some_iff.mp hFinal
-        exact hPhase rest reached hReached
-      | succ index => simp at hFinal
+    have hLen := ht.length_le hrunBefore
+    have hNext (rest out) (hFinal :
+        dispatch.runBranch (Sequential.start dispatch middle) rest = some out) :
+        ∀ i, |out.tapes.workTapePos i| ≤ (span : ℤ) := by
+      cases rest with
+      | nil =>
+        obtain rfl := Option.some.inj hFinal
+        exact fun i => (abs_workTapePos_le_of_length_le hrunBefore hRadius hLen i).trans
+          (Int.ofNat_le.mpr hSpan)
+      | cons index rest =>
+        change dispatch.runBranch (Dispatch.entry Phase middle) (index :: rest) = _ at hFinal
+        rw [hCase] at hFinal
+        cases index with
+        | zero =>
+          rw [ite_eq_left rfl] at hFinal
+          obtain ⟨reached, hReached, rfl⟩ := Option.map_eq_some_iff.mp hFinal
+          exact hPhase rest reached hReached
+        | succ index => simp at hFinal
+    have hBound := Sequential.abs_workTapePos_le_of_deterministic_first prepare dispatch
+      (n := overhead) (q := span) hdet hrunBefore rfl hLen hRadius hNext hr
+    simpa only [max_eq_right hSpan] using hBound
   · intro trace out ho
     change ((prepare.seq dispatch).runBranch start trace = _ ↔ _)
     rw [← hStart, Sequential.runBranch_eq_some_iff_after_deterministic_first prepare dispatch
@@ -6156,17 +6151,11 @@ private theorem NativeLayerSweepReply.restore_workspace {core capacity : ℕ} {S
     · exact hpos.symm.trans (embed_workTapePos_embed lift cfg.tapes _ _ status).symm
     · exact (appendLayerTallyTape_last cfg marker).2.symm
   have hentry : start = entry.embedTapes e fat.tapes.workTapes fat.tapes.workTapePos := by
-    refine AuxPDA.Cfg.ext (Cfg.ext rfl rfl ?_ ?_ rfl) rfl
-    · funext i
-      by_cases hi : i ∈ Set.range e
-      · obtain ⟨j, rfl⟩ := hi
-        exact (hEntryWords j).symm.trans (embed_workTapes_embed e _ _ _ j).symm
-      · exact (embed_workTapes_of_notMem_range e _ _ _ hi).symm
-    · funext i
-      by_cases hi : i ∈ Set.range e
-      · obtain ⟨j, rfl⟩ := hi
-        exact (hEntryPos j).symm.trans (embed_workTapePos_embed e _ _ _ j).symm
-      · exact (embed_workTapePos_of_notMem_range e _ _ _ hi).symm
+    refine AuxPDA.Cfg.ext ?_ rfl
+    change start.tapes = embed e entry.tapes fat.tapes.workTapes fat.tapes.workTapePos
+    rw [embed_eq_of_forall_embed e _ (fun i => (hEntryWords i).symm)
+      (fun i => (hEntryPos i).symm)]
+    rfl
   have hTargetWords : ∀ i, done.tapes.workTapes i = target.tapes.workTapes (e i) := by
     intro i
     fin_cases i
@@ -7650,6 +7639,22 @@ private def NativeLayerSweepNextCallSpec {core capacity big : ℕ} {S : Type}
           out = Sequential.right (reached.embedTapes pad extras heads))
 
 open MultiTapeTM in
+/-- Embedding a sweep preserves a common head bound on its own and ambient tapes. -/
+private theorem abs_workTapePos_embed_le {small big : ℕ} {S : Type}
+    (pad : Fin small ↪ Fin big) (cfg : Cfg small Bool S input)
+    (cells : Fin big → ℤ → Option Bool) (heads : Fin big → ℤ) (radius : ℕ)
+    (hLocal : ∀ i, |cfg.workTapePos i| ≤ (radius : ℤ))
+    (hOutside : ∀ i, |heads i| ≤ (radius : ℤ)) :
+    ∀ i, |(embed pad cfg cells heads).workTapePos i| ≤ (radius : ℤ) := by
+  intro i
+  by_cases hi : i ∈ Set.range pad
+  · obtain ⟨j, rfl⟩ := hi
+    rw [embed_workTapePos_embed]
+    exact hLocal j
+  · rw [embed_workTapePos_of_notMem_range _ _ _ _ hi]
+    exact hOutside i
+
+open MultiTapeTM in
 /-- Install a request on a previously normalized sweep workspace and execute the next call.
 The source and marker are preserved, and the deterministic copy only adds a fixed trace prefix.
 The workspace bound includes both phases and applies to every valid prefix. -/
@@ -7745,14 +7750,9 @@ private theorem nativeLayerSweepNextCall_correct {core capacity big : ℕ}
   have det := ofDeterministic_actions_length_le_one (Stack := Bool) tm (input := input)
   have hClock : writer.HaltsWithin copyClock setup :=
     (writer.haltsWithin_of_runBranch_of_actions_length_le_one det hw rfl).mono (hlen.trans hCost)
-  have hSetupHeads (i) : |setup.tapes.workTapePos i| ≤ (radius : ℤ) := by
-    change |(embed pad old.tapes extras heads).workTapePos i| ≤ _
-    by_cases hi : i ∈ Set.range pad
-    · obtain ⟨j, rfl⟩ := hi
-      rw [embed_workTapePos_embed]
-      exact hSweepHeads [] entry rfl j
-    · rw [embed_workTapePos_of_notMem_range _ _ _ _ hi]
-      exact hOutside i
+  have hSetupHeads (i) : |setup.tapes.workTapePos i| ≤ (radius : ℤ) :=
+    abs_workTapePos_embed_le pad old.tapes extras heads radius (hSweepHeads [] entry rfl)
+      hOutside i
   exact nativeLayerSweepAfterSetup_correct pad extras heads writer sweep cold next
     copyClock sweepClock (radius + copyClock)
     (fun i => (hOutside i).trans (Int.ofNat_le.mpr (Nat.le_add_right _ _)))
@@ -7961,14 +7961,9 @@ private theorem nativeLayerChildCall_correct {core capacity big : ℕ} {S : Type
     rw [hUnique trace out ht hh, hAfterLoad]
     exact hCallTime
   · intro trace out hr
-    have hInitialHeads (i : Fin big) : |setup.tapes.workTapePos i| ≤ (radius : ℤ) := by
-      change |(embed pad old.tapes extras heads).workTapePos i| ≤ _
-      by_cases hi : i ∈ Set.range pad
-      · obtain ⟨j, rfl⟩ := hi
-        rw [embed_workTapePos_embed]
-        exact hHeads [] entry rfl j
-      · rw [embed_workTapePos_of_notMem_range _ _ _ _ hi]
-        exact hOutside i
+    have hInitialHeads (i : Fin big) : |setup.tapes.workTapePos i| ≤ (radius : ℤ) :=
+      abs_workTapePos_embed_le pad old.tapes extras heads radius (hHeads [] entry rfl)
+        hOutside i
     rw [hStart] at hr
     have hBound := Sequential.abs_workTapePos_le_of_deterministic_first loader call
       (n := loadClock) (q := radius + copyClock) hDet hLoad' rfl
@@ -8146,14 +8141,9 @@ private theorem nativeLayerSweepRetargetCall_correct {core capacity big k : ℕ}
     (embed_workTapes_of_notMem_range _ _ _ _ (bank.query_outside i.castSucc)).trans (hScratch i).1
   have hWorkPos (i : Fin (k + 1)) : cold.tapes.workTapePos (bank.query i.castSucc) = 0 :=
     (embed_workTapePos_of_notMem_range _ _ _ _ (bank.query_outside i.castSucc)).trans (hScratch i).2
-  have hColdHeads (i : Fin big) : |cold.tapes.workTapePos i| ≤ (radius : ℤ) := by
-    change |(embed pad old.tapes extras heads).workTapePos i| ≤ _
-    by_cases hi : i ∈ Set.range pad
-    · obtain ⟨j, rfl⟩ := hi
-      rw [embed_workTapePos_embed]
-      exact hSweepHeads [] entry rfl j
-    · rw [embed_workTapePos_of_notMem_range _ _ _ _ hi]
-      exact hHeads i
+  have hColdHeads (i : Fin big) : |cold.tapes.workTapePos i| ≤ (radius : ℤ) :=
+    abs_workTapePos_embed_le pad old.tapes extras heads radius (hSweepHeads [] entry rfl)
+      hHeads i
   obtain ⟨hSetup, ⟨trace, hTrace, _⟩, hPrefix⟩ :=
     updateFramedReplayRegister_fromCfg tm bank.query bank.framing bank.copy bank.shared_prefix
       bank.work_separate hRegister bank.answer bank.scratch word (incoming 5) request
@@ -9736,6 +9726,24 @@ private theorem nativeLayerSweepReplies_eq_singleton {m : ℕ} {S : Type}
   simpa only [List.filterMap_cons, hread, hnone] using
     (List.perm_cons_erase hchosen).filterMap read
 
+/-- A scaled bound on all work heads gives a scaled bound on the number of visited cells. -/
+private theorem space_le_of_scaled_headRadius {m : ℕ} {S : Type}
+    (machine : CountingAuxPDA m Bool Bool S) (start : AuxPDA.Cfg m Bool Bool S input)
+    (factor L : ℕ) (hL : 1 ≤ L)
+    (hHeads : ∀ trace out, machine.runBranch start trace = some out →
+      ∀ i, |out.tapes.workTapePos i| ≤ (factor * L : ℕ))
+    (path : machine.toAuxPDA.RunPath input) (hp : path.head = start) :
+    path.space ≤ m * (2 * factor + 1) * L := by
+  apply le_trans (b := m * (2 * (factor * L) + 1))
+  · apply machine.space_le_of_runBranch_headRadius path (fun _ => 0) (factor * L)
+    intro trace out hr i
+    rw [hp] at hr
+    simpa only [sub_zero] using hHeads trace out hr i
+  · rw [Nat.mul_assoc]
+    apply Nat.mul_le_mul_left
+    simp only [Nat.add_mul, Nat.mul_assoc, Nat.one_mul]
+    omega
+
 open AuxPDA AuxPDACompiler MultiTapeTM in
 /-- A passing layer-weight sweep returns an encoded reply and normalizes the workspace.
 The first call writes its marker from the physical input. Later calls can install
@@ -10063,18 +10071,8 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
       hTime' (fun trace out hr i => (hStartHeads trace out hr i).trans
         (Int.ofNat_le.mpr (Nat.mul_le_mul_right L (le_max_left _ _))))
   refine ⟨⟨hTime', hStartHeads⟩, ⟨hFirstTime, ?_, hFirstTraces⟩, ?_, ?_, ?_, ?_, ?_⟩
-  · intro path hp
-    apply le_trans (b := (m + 1 + scratch) * (2 * radius + 1))
-    · apply first.space_le_of_runBranch_headRadius path (fun _ => 0) radius
-      intro trace out hr i
-      rw [hp] at hr
-      simpa only [sub_zero] using hFirstHeads trace out hr i
-    · change (m + 1 + scratch) * (2 * (max spaceFactor writerFactor * L) + 1) ≤
-        (m + 1 + scratch) * (2 * max spaceFactor writerFactor + 1) * L
-      rw [Nat.mul_assoc]
-      apply Nat.mul_le_mul_left
-      simp only [Nat.add_mul, Nat.mul_assoc, Nat.one_mul]
-      omega
+  · exact space_le_of_scaled_headRadius first cold (max spaceFactor writerFactor) L
+      (Nat.succ_pos _) hFirstHeads
   · intro big pad bank copy hOutside hDest hSource hScratch extras heads prior resume
       childWidth command hOuterHeads hBankHeads hResume hRequestWord hPacket hBlank hPrior hWidth
     let _ : Finite (layerMachineState call) := hCallFinite
@@ -10115,17 +10113,10 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
       (readRequest context target.val.val a hWord) hHeads' hBank
     rw [hFormula, replaceRequest prior] at h
     exact h hTime' hStartHeads
-  · intro path hp
-    apply le_trans (b := (m + 1) * (2 * (radiusFactor * L) + 1))
-    · apply call.space_le_of_runBranch_headRadius path (fun _ => 0) (radiusFactor * L)
-      intro trace out hr i
-      rw [hp, hEntry] at hr
-      simpa only [sub_zero] using (hCallHeads trace out hr i).trans (Int.ofNat_le.mpr hRadius)
-    · change (m + 1) * (2 * (radiusFactor * L) + 1) ≤ (m + 1) * (2 * radiusFactor + 1) * L
-      rw [Nat.mul_assoc]
-      apply Nat.mul_le_mul_left
-      simp only [Nat.add_mul, Nat.mul_assoc, Nat.one_mul]
-      omega
+  · apply space_le_of_scaled_headRadius call start radiusFactor L (Nat.succ_pos _)
+    intro trace out hr i
+    rw [hEntry] at hr
+    exact (hCallHeads trace out hr i).trans (Int.ofNat_le.mpr hRadius)
   · exact hWorkspaceExit
   · intro hIso hCount' hTotal' weight
     obtain ⟨⟨before, ⟨mid, hm⟩, unique⟩, reads⟩ := hPass hIso hCount' hTotal'

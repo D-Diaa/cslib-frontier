@@ -5420,6 +5420,19 @@ private theorem layerQueryPadding_le_scale (factor L : ℕ) (hL : 1 ≤ L) :
   exact Nat.add_le_add_left
     (by simpa only [Nat.mul_one] using Nat.mul_le_mul_left 96 hL) _
 
+/-- The buffered restart clock and the marker reset both have polynomial bounds. -/
+private theorem compiledSeedRetry_clock_polynomiallyBounded
+    (B D width restartCost markFactor : ℕ) :
+    Cslib.PolynomiallyBounded (fun n =>
+      (B * (n + 1) ^ D + layerQueryPadding (width * (n.log2 + 1)) +
+        restartCost * (n.log2 + 1)) + (markFactor * (n.log2 + 1) + 3)) := by
+  let const := Cslib.PolynomiallyBounded.const
+  have hBase := (const B).mul ((Cslib.PolynomiallyBounded.id.add (const 1)).pow D)
+  have hWidth := Cslib.polynomiallyBounded_mul_log2_add_one width
+  have hPad := (const 96).mul (hWidth.add (const 1))
+  exact ((hBase.add hPad).add (Cslib.polynomiallyBounded_mul_log2_add_one restartCost)).add
+    ((Cslib.polynomiallyBounded_mul_log2_add_one markFactor).add (const 3))
+
 private noncomputable def CompiledSeedRetry.of_restart {A : Type} (encA : A ↪ List Bool)
     {core capacity k q : ℕ} (layout : ReplayVisitLayout core)
     (marker : A → List Bool) (width : A → ℕ) (aBank vBank : ℕ)
@@ -5434,7 +5447,7 @@ private noncomputable def CompiledSeedRetry.of_restart {A : Type} (encA : A ↪ 
     {Q : Type} [Finite Q] (tm : MultiTapeTM (aBank + 1) Bool Q)
     (hRestart : NativeLayerRestartSpec encA factor tm B D W F layerRestartRequest) :
     CompiledSeedRetry encA (capacity := capacity) (k := k) (q := q) layout aBank vBank
-      marker width count cap marks := by
+      marker width count cap marks :=
   let m := controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q
   let restart := nativeLayerRequestThenRestart (n := core + 2 + 4 + capacity + 1 + 1)
     (k := k) (q := q) tm
@@ -5449,14 +5462,7 @@ private noncomputable def CompiledSeedRetry.of_restart {A : Type} (encA : A ↪ 
   let queryFactor := 96 * max factor F + 96
   let kernelSpace := W + m + queryFactor + restartCost
   let radiusFactor := entryFactor + kernelSpace + markFactor + 3
-  let const := Cslib.PolynomiallyBounded.const
-  have hClock : Cslib.PolynomiallyBounded clock := by
-    have hBase := (const B).mul ((Cslib.PolynomiallyBounded.id.add (const 1)).pow D)
-    have hWidth := Cslib.polynomiallyBounded_mul_log2_add_one (max factor F)
-    have hPad := (const 96).mul (hWidth.add (const 1))
-    exact ((hBase.add hPad).add (Cslib.polynomiallyBounded_mul_log2_add_one restartCost)).add
-      ((Cslib.polynomiallyBounded_mul_log2_add_one markFactor).add (const 3))
-  let _ : Finite (layerMachineState restart) := nativeLayerRequestThenRestart_finite tm
+  letI : Finite (layerMachineState restart) := nativeLayerRequestThenRestart_finite tm
   have hDet {word : List Bool} (cfg : AuxPDA.Cfg _ Bool Bool (layerMachineState retry) word) :
       (retry.actions cfg).length ≤ 1 := by
     exact seq_actions_length_le_one _ _
@@ -5465,67 +5471,67 @@ private noncomputable def CompiledSeedRetry.of_restart {A : Type} (encA : A ↪ 
           nativeLayerRequestThenRestart_deterministic (n := core + 2 + 4 + capacity + 1 + 1)
             (k := k) (q := q) tm (c.viewTapes (layerExitAdvancePad m aBank vBank)))
       (ofDeterministic_actions_length_le_one (seedRetryFinish m aBank vBank)) cfg
-  refine
-    { State := layerMachineState retry
-      machine := retry
-      finite := nativeSeedRetry_finite restart
-      clock := clock
-      clock_poly := hClock
-      radiusFactor := radiusFactor
-      deterministic := hDet
-      run := ?_ }
-  intro a visited context n m' hVisited fits S cfg complete hTally start
-  let L := n.log2 + 1
-  let entry := entryFactor * L
-  let span := entry + kernelSpace * L
-  have hL : 1 ≤ L := Nat.succ_pos _
-  have hPositive : 1 ≤ origin := Nat.le_add_right _ _
-  have hOrigin (i : Fin core) : |layout.origin i| ≤ (origin : ℤ) :=
-    abs_layerOrigin_le layout i
-  have hScale : origin ≤ entry := (Nat.le_add_right origin markFactor).trans
-    (by simpa only [Nat.mul_one] using (Nat.mul_le_mul_left entryFactor hL))
-  have hCfg i : |cfg.tapes.workTapePos i| ≤ (entry : ℤ) :=
-    (complete.2.headRadius origin hPositive hOrigin i).trans (Int.ofNat_le.mpr hScale)
-  have hPos : visited ≤ entry := hVisited.trans ((hMark a).trans
-    (Nat.mul_le_mul_right _ (Nat.le_add_left _ _)))
-  have hWide := paddedLayerExit_headRadius aBank vBank cfg [false] (marks n) visited
-    entry hCfg hPos (hPositive.trans hScale)
-  have hPadded : ∀ i, |(padLayerAdvance aBank cfg).tapes.workTapePos i| ≤ (entry : ℤ) :=
-    abs_workTapePos_le_of_viewCfg_eq
-      (viewCfg_padLayerExit_advance aBank vBank cfg [false] (marks n) visited) hWide
-  have hInput := hFit n context fits.limit_le fits.level_le fits.target_le fits.seed_le
-    fits.count_le fits.total_le trivial
-  obtain ⟨_, hTime, ⟨before, ⟨out, hr, hh⟩, _⟩, hHeads, hFinish⟩ :=
-    hRestart a context none hInput layout (marker a) (width a) cfg complete hTally
-  obtain ⟨he, hReady⟩ := hFinish before out hr hh
-  let next := out.viewTapes (layerAdvancePad m aBank)
-  have hRun : restart.runBranch (Sequential.start restart (padLayerAdvance aBank cfg)) before =
-      some (padLayerAdvance aBank next) := hr.trans (congrArg some he.symm)
-  have hKernelCost :
-      W * L + m + layerQueryPadding (max factor F * L) + restartCost * L ≤ kernelSpace * L := by
-    have hm : m ≤ m * L := by simpa only [Nat.mul_one] using Nat.mul_le_mul_left m hL
-    have hp : layerQueryPadding (max factor F * L) ≤ queryFactor * L :=
-      layerQueryPadding_le_scale _ L hL
-    simp only [kernelSpace, Nat.add_mul]
-    exact Nat.add_le_add_right (Nat.add_le_add (Nat.add_le_add_left hm _) hp) _
-  have hKernel trace out (hr : restart.runBranch
-      (Sequential.start restart (padLayerAdvance aBank cfg)) trace = some out) i :
-      |out.tapes.workTapePos i| ≤ (span : ℤ) :=
-    (hHeads entry hPadded trace out hr i).trans (Int.ofNat_le.mpr
-      (add_layerPhaseRadius hKernelCost))
-  obtain ⟨hTime', _, ⟨trace, hExact⟩, hSpace⟩ :=
-    nativeSeedRetry_of_run (b := vBank) restart cfg next (marks n) visited (kernelClock n)
-      span hVisited hh hTime (nativeLayerRequestThenRestart_deterministic tm) before hRun
-      (fun i => (hWide i).trans (Int.ofNat_le.mpr (Nat.le_add_right _ _))) hKernel
-  refine ⟨hTime'.mono ?_, ⟨trace, layerExitDataOnly next, hReady.withState none, hExact⟩, ?_⟩
-  · exact Nat.add_le_add_left (Nat.add_le_add_right (hVisited.trans (hMark a)) _) _
-  · intro trace out hr i
-    apply (hSpace trace out hr i).trans
-    apply Int.ofNat_le.mpr
-    change span + (visited + 3) ≤ radiusFactor * L
-    have hc : visited ≤ markFactor * L := hVisited.trans (hMark a)
-    simp only [radiusFactor, span, entry, Nat.add_mul]
-    omega
+  { State := layerMachineState retry
+    machine := retry
+    finite := nativeSeedRetry_finite restart
+    clock := clock
+    clock_poly := compiledSeedRetry_clock_polynomiallyBounded B D (max factor F)
+      restartCost markFactor
+    radiusFactor := radiusFactor
+    deterministic := hDet
+    run := by
+      intro a visited context n m' hVisited fits S cfg complete hTally start
+      let L := n.log2 + 1
+      let entry := entryFactor * L
+      let span := entry + kernelSpace * L
+      have hL : 1 ≤ L := Nat.succ_pos _
+      have hPositive : 1 ≤ origin := Nat.le_add_right _ _
+      have hOrigin (i : Fin core) : |layout.origin i| ≤ (origin : ℤ) :=
+        abs_layerOrigin_le layout i
+      have hScale : origin ≤ entry := (Nat.le_add_right origin markFactor).trans
+        (by simpa only [Nat.mul_one] using (Nat.mul_le_mul_left entryFactor hL))
+      have hCfg i : |cfg.tapes.workTapePos i| ≤ (entry : ℤ) :=
+        (complete.2.headRadius origin hPositive hOrigin i).trans (Int.ofNat_le.mpr hScale)
+      have hPos : visited ≤ entry := hVisited.trans ((hMark a).trans
+        (Nat.mul_le_mul_right _ (Nat.le_add_left _ _)))
+      have hWide := paddedLayerExit_headRadius aBank vBank cfg [false] (marks n) visited
+        entry hCfg hPos (hPositive.trans hScale)
+      have hPadded : ∀ i, |(padLayerAdvance aBank cfg).tapes.workTapePos i| ≤ (entry : ℤ) :=
+        abs_workTapePos_le_of_viewCfg_eq
+          (viewCfg_padLayerExit_advance aBank vBank cfg [false] (marks n) visited) hWide
+      have hInput := hFit n context fits.limit_le fits.level_le fits.target_le fits.seed_le
+        fits.count_le fits.total_le trivial
+      obtain ⟨_, hTime, ⟨before, ⟨out, hr, hh⟩, _⟩, hHeads, hFinish⟩ :=
+        hRestart a context none hInput layout (marker a) (width a) cfg complete hTally
+      obtain ⟨he, hReady⟩ := hFinish before out hr hh
+      let next := out.viewTapes (layerAdvancePad m aBank)
+      have hRun : restart.runBranch (Sequential.start restart (padLayerAdvance aBank cfg)) before =
+          some (padLayerAdvance aBank next) := hr.trans (congrArg some he.symm)
+      have hKernelCost :
+          W * L + m + layerQueryPadding (max factor F * L) + restartCost * L ≤ kernelSpace * L := by
+        have hm : m ≤ m * L := by simpa only [Nat.mul_one] using Nat.mul_le_mul_left m hL
+        have hp : layerQueryPadding (max factor F * L) ≤ queryFactor * L :=
+          layerQueryPadding_le_scale _ L hL
+        simp only [kernelSpace, Nat.add_mul]
+        exact Nat.add_le_add_right (Nat.add_le_add (Nat.add_le_add_left hm _) hp) _
+      have hKernel trace out (hr : restart.runBranch
+          (Sequential.start restart (padLayerAdvance aBank cfg)) trace = some out) i :
+          |out.tapes.workTapePos i| ≤ (span : ℤ) :=
+        (hHeads entry hPadded trace out hr i).trans (Int.ofNat_le.mpr
+          (add_layerPhaseRadius hKernelCost))
+      obtain ⟨hTime', _, ⟨trace, hExact⟩, hSpace⟩ :=
+        nativeSeedRetry_of_run (b := vBank) restart cfg next (marks n) visited (kernelClock n)
+          span hVisited hh hTime (nativeLayerRequestThenRestart_deterministic tm) before hRun
+          (fun i => (hWide i).trans (Int.ofNat_le.mpr (Nat.le_add_right _ _))) hKernel
+      refine ⟨hTime'.mono ?_, ⟨trace, layerExitDataOnly next, hReady.withState none, hExact⟩, ?_⟩
+      · exact Nat.add_le_add_left (Nat.add_le_add_right (hVisited.trans (hMark a)) _) _
+      · intro trace out hr i
+        apply (hSpace trace out hr i).trans
+        apply Int.ofNat_le.mpr
+        change span + (visited + 3) ≤ radiusFactor * L
+        have hc : visited ≤ markFactor * L := hVisited.trans (hMark a)
+        simp only [radiusFactor, span, entry, Nat.add_mul]
+        omega }
 
 open AuxPDA AuxPDACompiler Classical in
 /-- The compiled layer round runs one uniform machine. From an isolated predecessor, its
