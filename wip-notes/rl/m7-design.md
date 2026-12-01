@@ -61,3 +61,9 @@
   `length + 1 + need(child) <= need(parent)`, and `need` is well founded through a rank, then `Calls` with the spec holds
   (induction on the rank, `Script.Follows.calls`), hence `recWithCalls`.
 - Then instantiate: numeric nodes (done), structural nodes (existence, equality, walks), tours (`PredecessorTour`), leaf moves.
+
+### `InSpace/ProcSystem` done (M3 complete)
+- `ProcSystem` (kinds, procedures, leaves, parameters from waiting frames), `calls_proc`, `calls_leaf`, `body_space`, `computableInSpace`.
+- Use: give `spec`, a rank on requests, and for each request the hypotheses of `calls_proc`; induct.
+- Next: (1) a toy/first client that is also useful: formulas of streams (avg/max/mul tree) evaluated in space by depth, to test `ProcSystem`
+  with numeric nodes and the clock potential; (2) the estimator: Req type, Par (task, clock, environment), kinds.
