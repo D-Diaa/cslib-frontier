@@ -68,3 +68,21 @@ example :
   simpa only [Bool.false_and] using
     (run_retentionProc _ query_space 0 0 0 1 false (fun _ => zeroDig) (fun _ => zeroDig)
       (oracle := reject) (s := false) rfl (by simp) (by simp) rfl)
+
+
+-- A shift by two clips a half of either sign to the corresponding unit endpoint.
+-- A smaller input stays between the two bounds.
+example :
+    (shiftClipDigit 2 (unitBitDigit 1) 0).val = 1 ∧
+      (shiftClipDigit 2 (fun j => negDig (unitBitDigit 1 j)) 0).val = -1 ∧
+      (shiftClipDigit 2 (unitBitDigit 3) 1).val = 1 := by
+  decide
+
+-- The native procedure clips the positive half after scaling and preserves the caller state.
+example :
+    (shiftClipProc.script (0, 2)).run
+      (fun q (state : Bool) => (q.elim zeroDig (unitBitDigit 1), state)) true =
+        (toDig 1, true) := by
+  rw [run_shiftClipProc (x := unitBitDigit 1) 0 2 (fun _ _ => rfl) rfl]
+  refine Prod.ext ?_ rfl
+  decide

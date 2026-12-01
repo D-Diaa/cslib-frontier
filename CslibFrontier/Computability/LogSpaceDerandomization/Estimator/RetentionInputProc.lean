@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetentionDigits
+public import CslibFrontier.Computability.StreamArithmetic.ShiftClipProc
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
@@ -194,6 +195,25 @@ theorem retentionInputDigit_value (b d : ℕ) (first : Bool) (previous increment
   have hpow : b + 6 * d = b + 3 * d + 3 * d := by omega
   rw [hpow, pow_add (2 : ℝ) (b + 3 * d) (3 * d)]
   field_simp
+
+/-- The clamped digits of a selected entry in the current group's clamp unit.
+The input stream may come from the row input or from the buffered default calculation. -/
+theorem clampRetentionInputDigit_value (b d : ℕ) {input : ℕ → Dig} {x : ℝ}
+    (hx : (2 : ℝ) ^ retentionInputExp b d * streamVal (fun t => (input t).val) = x) :
+    let R : ℝ := 2 ^ (b + 3 * d)
+    R * streamVal (fun t => (shiftClipDigit (3 * d + 1) input t).val) =
+      max (-R) (min R x) := by
+  intro R
+  have hR : 0 ≤ R := by dsimp only [R]; positivity
+  have hscale : R * (2 : ℝ) ^ (3 * d + 1) = (2 : ℝ) ^ retentionInputExp b d := by
+    dsimp only [R]
+    rw [← pow_add]
+    congr 1
+    unfold retentionInputExp
+    omega
+  rw [shiftClipDigit_value, shiftClipVal, zpow_natCast,
+    mul_max_of_nonneg _ _ hR, mul_min_of_nonneg _ _ hR, mul_neg, mul_one,
+    ← mul_assoc, hscale, hx]
 
 /-- Construct the comparison operands from streams in their respective clamp units.
 The old default is a stream in the previous group's unit, half of the new input unit. -/

@@ -9412,6 +9412,7 @@ public import CslibFrontier.Foundations.Computability.RecursiveInClocked
 public import CslibFrontier.Computability.Complexity.Classes.SharpP.Lowness
 public import CslibFrontier.Computability.Circuit.Boolean.WeightedThreshold.CapacityCircuit
 public import CslibFrontier.Crypto.Computational.Encryption.CBCMode.Uniform
+public import CslibFrontier.Computability.StreamArithmetic.ShiftClipProc
 public import CslibFrontier.Crypto.Negligible.Dyadic
 public import CslibFrontier.Computability.Circuit.Frontier.Layouts.Components
 public import CslibFrontier.Logics.Propositional.CSP.Edge.Walk.Map

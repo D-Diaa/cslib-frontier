@@ -89,7 +89,8 @@ noncomputable def diffProc (place : Par → ℕ) (pred : Par → Par)
     (p p' : Proc encP encQ encB encNat) (noop : Q) : Proc encP encQ encB encB :=
   p.seq ((p'.comap (encP' := encPair encP encNat) (fun x => pred x.1)
     (budget_comp_linear hpred (fst _ _))).map
-    (fun x => toDig (decodeDiffResidue 4 (x.1.2 % 16 : ℕ) (x.2 % 16 : ℕ) (place x.1.1))) (by
+    (fun ((p, current), previous) =>
+      toDig (decodeDiffResidue 4 (current % 16 : ℕ) (previous % 16 : ℕ) (place p))) (by
       have ht := budget_comp_linear hplace (fst (encPair encP encNat) encNat).fst'
       have hr := budget_prod
         (budget_finMod (w := 16) (by norm_num) (fst (encPair encP encNat) encNat).snd')
@@ -121,6 +122,24 @@ theorem run_diffProc {place : Par → ℕ} {pred : Par → Par}
   rw [hr, hr']
   simp
 
+/-- The frame of a digit is a residue frame, the step between residues, or a residue frame
+with the first residue retained. -/
+theorem saves_diffProc_cases {place : Par → ℕ} {pred : Par → Par}
+    {hplace : ComputableInSpace place encP encNat fun x => (encP x).length}
+    {hpred : ComputableInSpace pred encP encP fun x => (encP x).length}
+    {p p' : Proc encP encQ encB encNat} {noop q : Q} {x : Par}
+    {z : (diffProc place pred hplace hpred p p' noop).Z}
+    (h : (diffProc place pred hplace hpred p p' noop).Saves x z q) :
+    (∃ z', p.Saves x z' q ∧ ((diffProc place pred hplace hpred p p' noop).enc z).length =
+      (p.enc z').length + 1) ∨
+    ∃ r, p.Res x r ∧
+      ((q = noop ∧ ((diffProc place pred hplace hpred p p' noop).enc z).length =
+        2 * (encNat r).length + 2) ∨
+      ∃ z', p'.Saves (pred x) z' q ∧ ((diffProc place pred hplace hpred p p' noop).enc z).length =
+        2 * (encNat r).length + (p'.enc z').length + 3) := by
+  unfold diffProc at h ⊢
+  exact Proc.saves_seq h
+
 /-- A frame that is saved for a digit is one for a residue, with the first residue if it is for the
 second one. -/
 theorem saves_diffProc {place : Par → ℕ} {pred : Par → Par}
@@ -134,20 +153,10 @@ theorem saves_diffProc {place : Par → ℕ} {pred : Par → Par}
     ∃ r z', p.Res x r ∧ p'.Saves (pred x) z' q ∧
       ((diffProc place pred hplace hpred p p' noop).enc z).length =
         2 * (encNat r).length + (p'.enc z').length + 3 := by
-  have henc₁ : ∀ z : p.Z, (encSum p.enc (encPair encNat (encOption p'.enc))
-      (Sum.inl z)).length = (p.enc z).length + 1 := fun z => by
-    rw [encSum_inl, List.length_cons]
-  have henc₂ : ∀ (r : ℕ) (z : p'.Z), (encSum p.enc (encPair encNat (encOption p'.enc))
-      (Sum.inr (r, some z))).length = 2 * (encNat r).length + (p'.enc z).length + 3 := fun r z => by
-    rw [encSum_inr, List.length_cons, length_encPair, encOption_some, List.length_cons]
-    dsimp only
-    omega
-  rcases z with z | ⟨r, o⟩
-  · exact .inl ⟨z, h, henc₁ z⟩
-  · obtain ⟨hr, ⟨-, h⟩ | ⟨z, hz, h⟩⟩ := h
-    · exact absurd h hq
-    · obtain rfl : o = some z := hz
-      exact .inr ⟨r, z, hr, h, henc₂ r z⟩
+  rcases saves_diffProc_cases h with h | ⟨r, hr, hmid | ⟨z', hz, hlen⟩⟩
+  · exact .inl h
+  · exact (hq hmid.1).elim
+  · exact .inr ⟨r, z', hr, hz, hlen⟩
 
 end Diff
 
@@ -182,7 +191,8 @@ noncomputable def operandRes (i : Fin 2) : Proc encNat encQ encB encNat :=
 noncomputable def halfRes : Proc encNat encQ encB encNat :=
   (operandRes encB hQ 0).seq (((operandRes encB hQ 1).comap (encP' := encPair encNat encNat)
     (fun x => x.1) (fst _ _)).map
-    (fun x => (unshift (x.1.1 + 4) x.1.2 + unshift (x.1.1 + 4) x.2) % 512 / 32)
+    (fun ((place, first), second) =>
+      (unshift (place + 4) first + unshift (place + 4) second) % 512 / 32)
     (by
       have hs := budget_natAdd (fst (encPair encNat encNat) encNat).fst' (budget_const 4)
       exact budget_natDiv (budget_natMod (budget_natAdd
