@@ -22,7 +22,7 @@ requirement. The order is shared across all instances.
 
 ## References
 
-* [L. Hemaspaandra, C. Homan, S. Kosub and K. Wagner,
+* [L. A. Hemaspaandra, C. M. Homan, S. Kosub,
   *Cluster Computing and the Power of Edge Recognition*](https://arxiv.org/abs/cs/0509060)
 -/
 

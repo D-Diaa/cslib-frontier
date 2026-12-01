@@ -18,23 +18,30 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import Mathlib.Data.Finset.Lattice.Fold
 
 /-!
-# Native satisfiability for fixed finite Boolean constraint languages
+# Native satisfiability for fixed finite constraint languages
 
-`Cslib.Complexity.CSPSAT arity sem` contains exactly the well-formed satisfiable instances in
-the existing CSP representation, with variables numbered by arbitrary natural numbers. Its
+`Cslib.Complexity.CSP.TemplateSAT arity sem` contains the well-formed satisfiable instances of a
+fixed constraint language over an arbitrary domain, and `Cslib.Complexity.CSPSAT arity sem`
+specializes it to Boolean domains, with variables numbered by arbitrary natural numbers. Its
 encoding is the existing `encCSP encRel encNat`: framed lists/pairs and binary variable indices.
 The relation alphabet, its encoding, arities and semantics are fixed independently of the
 instance [Chen2006CSP], Definitions 3.1–3.3. Repeated variables and empty scopes are allowed;
 incorrect scope lengths are rejected, and empty relations are interpreted as false.
+`Cslib.Complexity.CSP.FixedTemplateLanguages` collects the fixed-template CSP languages over
+finite nonempty domains (definition only).
 
-For every finite relation alphabet this problem belongs to native `NP`. The proof compiles
+For every finite relation alphabet, Boolean `CSPSAT` belongs to native `NP`. The proof compiles
 forbidden local assignments to CNF using the existing fixed-width polynomial-time compiler;
 malformed inputs produce an empty clause. No uniform bound in the size of the language is
 claimed.
 
 ## Main definitions
 
+* `Cslib.Complexity.CSP.TemplateSAT`: well-formed satisfiable instances of a fixed constraint
+  language.
 * `Cslib.Complexity.CSPSAT`: well-formed satisfiable instances of a fixed Boolean language.
+* `Cslib.Complexity.CSP.FixedTemplateLanguages`: fixed-template CSP languages over finite nonempty
+  domains (definition only).
 
 ## Main results
 

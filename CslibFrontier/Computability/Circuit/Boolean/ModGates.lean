@@ -22,12 +22,17 @@ languages decided by such circuits of polynomial size and constant depth
 
 * `Cslib.Circuits.Boolean.modGate`: the `MOD_q` gate.
 * `Cslib.Circuits.Boolean.AC0Mod`: the class AC⁰[q].
+* `Cslib.Circuits.Boolean.Modular.signature`, `Cslib.Circuits.Boolean.Modular.interpretation`:
+  the purely modular gate signature and its interpretation at a fixed modulus `q`
+  (definitions only).
 * `Cslib.Circuits.Boolean.CC0Mod`, `Cslib.Circuits.Boolean.CC0`: the classes with a purely modular
-  basis, with one modulus fixed for the family [Chapman and Williams][ChapmanWilliams2022].
+  basis, with one modulus fixed for the family [Chapman and Williams][ChapmanWilliams2022]
+  (definitions only).
 
 ## References
 
 * [S. Arora, B. Barak, *Computational Complexity: A Modern Approach*][AroraBarak09]
+* [B. Chapman, R. Williams, *Smaller ACC0 Circuits for Symmetric Functions*][ChapmanWilliams2022]
 -/
 
 @[expose] public section

@@ -25,7 +25,8 @@ encodings of length exactly `n` gives the same class, the form taken by
 `Cslib.Circuits.Boolean.PPoly.of_sparse`, which `Cslib.Circuits.Boolean.PPoly.of_mem_SPARSE`
 connects to this definition. The count is an extended natural number (`Set.encard`), so that an
 infinite set of members is not counted as `0`; since an encoding is injective, every such set is
-finite.
+finite. `Cslib.Complexity.coSPARSE enc` defines the complements of sparse problems (definition
+only).
 
 Sparse problems cannot be hard for `coNP` (Fortune) or for `NP` (Mahaney), even under one-query
 truth-table reductions, unless `P = NP`; see
@@ -36,6 +37,7 @@ truth-table reductions, unless `P = NP`; see
 ## Main definitions
 
 * `Cslib.Complexity.SPARSE`: the sparse problems.
+* `Cslib.Complexity.coSPARSE`: complements of sparse problems (definition only).
 
 ## Main results
 

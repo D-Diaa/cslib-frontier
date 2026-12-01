@@ -14,12 +14,13 @@ public import CslibFrontier.Computability.Circuit.Quantum.Layered
 
 This module provides definitions only (together with the immediate inclusion `QNC0_subset_QNC`).
 
-The nonuniform decision analogue `QNC` uses bounded-arity gates, polynomial width,
-and polylogarithmically many layers of gates on disjoint wires, using the bounded-error
-decision convention and the layering of [Moore, Nilsson][MooreNilsson2001] (the Complexity
-Zoo's `QNC`/`BQNC` additionally requires a uniform circuit generator). For the constant-depth
-`QNC0` decision class we use exact output, in keeping with the distinction between exact and
-bounded-error shallow circuits in [Høyer, Špalek][HoyerSpalek2005].
+`QNC` uses nonuniform families of bounded-arity gates, polynomial width, and
+polylogarithmically many layers of gates on disjoint wires, using the bounded-error
+decision convention and the layering of [Moore, Nilsson][MooreNilsson2001] (matching the
+Complexity Zoo's `QNC`, where a uniformity condition may also be imposed; uniform variants
+are tracked in #6641). For the constant-depth `QNC0` decision class we use exact output,
+in keeping with the distinction between exact and bounded-error shallow circuits in
+[Høyer, Špalek][HoyerSpalek2005].
 
 `QAC0` uses exact decision and allows unbounded-control Toffoli gates in addition
 to single-qubit gates [Moore][Moore1999QuantumCircuits]. These are decision classes
@@ -27,8 +28,8 @@ defined through a measured answer bit, with no condition on the unmeasured outpu
 
 ## Main definitions
 
-* `Cslib.Complexity.QNC`: nonuniform bounded-error polylogarithmic depth (nonuniform analogue
-  of the Complexity Zoo's uniform `QNC`/`BQNC`).
+* `Cslib.Complexity.QNC`: nonuniform bounded-error polylogarithmic depth (uniform variants
+  tracked in #6641).
 * `Cslib.Complexity.QNC0`, `Cslib.Complexity.QAC0`: exact constant depth.
 -/
 
@@ -41,8 +42,7 @@ open Quantum
 variable {α : Type}
 
 /-- Bounded-error decision by nonuniform polynomial-size quantum circuits of bounded gate
-arity and polylogarithmic depth (the nonuniform analogue of the Complexity Zoo's uniform
-`QNC`/`BQNC`). -/
+arity and polylogarithmic depth (uniform variants tracked in #6641). -/
 def QNC (enc : α ↪ List Bool) : Set (Set α) :=
   {A | ∃ F : LayeredCircuitFamily, F.HasBoundedArity ∧
     (∃ c k : ℕ, ∀ n, (F.layers n).length ≤ c * (Nat.log 2 n + 1) ^ k) ∧

@@ -5,7 +5,6 @@ Authors: Christian Reitwiessner
 -/
 
 import CslibFrontier.Computability.Complexity.Classes.BQP.Search
-import CslibFrontier.Computability.Complexity.Classes.FBPP
 import CslibFrontier.Computability.Complexity.Classes.BQP.SBQP
 import CslibFrontier.Computability.Complexity.Classes.BQP.ZQP
 import CslibFrontier.Computability.Complexity.Classes.QNC
@@ -141,23 +140,29 @@ example : ({true} : Set Bool) ∈ ZQP encBool := by
     cases b <;> cases ans <;> simp [patternAt, readBit]
   cases b <;> simp [encBool_apply, hprob] <;> norm_num
 
-/-- The relation admits multiple outputs, and always returning the empty word succeeds. -/
-example : (fun (_ : List Bool) w => w = [] ∨ w = [true]) ∈ FBPP encBits encBits := by
-  refine ⟨fun _ => ⟨[], Or.inl rfl⟩, fun _ => pure [],
-    (ComputableInPolyTime.const ([] : List Bool)).isPPTOn, ?_⟩
+/-- Reading the measured register solves the multi-valued relation `w.headD false = x.headD false`
+via `readFirst`: the decoder inspects only the measurement outcome, not the input `x`. -/
+example : (fun (x w : List Bool) => w.headD false = x.headD false) ∈ FBQP encBits encBits := by
+  refine ⟨fun x => ⟨x, rfl⟩, readFirst, fun p => some p.2, by fun_prop, ?_⟩
   intro ε hε
-  refine ⟨0, fun a _ => ?_⟩
-  simp [ProbComp.eval_pure, PMF.toOuterMeasure_pure_apply]
-  linarith
-
-/-- A decoder returning the empty word finds one of the valid outputs on every measurement. -/
-example : (fun (_ : List Bool) w => w = [] ∨ w = [true]) ∈ FBQP encBits encBits := by
-  refine ⟨fun _ => ⟨[], Or.inl rfl⟩, readFirst, fun _ => some [],
-    ComputableInPolyTime.const _, ?_⟩
-  intro ε hε
-  refine ⟨0, fun a _ => ?_⟩
-  simp only [quantumSearchSuccess, eq_self, true_or, Set.ofPred_true,
-    PMF.toOuterMeasure_apply, Set.indicator_univ, PMF.tsum_coe, ENNReal.toReal_one]
+  refine ⟨0, fun x _ => ?_⟩
+  have hmeas :
+      Circuit.measure (Circuit.ofCodes (x.length + 1) []) (inputState (x.length + 1) x) =
+        PMF.pure (inputState (x.length + 1) x) := by
+    ext y
+    simp only [Circuit.ofCodes_nil, Circuit.measure_apply, Circuit.run, Circuit.eval_nil,
+      ket_apply, PMF.pure_apply]
+    by_cases h : y = inputState (x.length + 1) x
+    · subst h; simp
+    · simp [h]
+  have hhead : (List.ofFn (inputState (x.length + 1) x)).headD false = x.headD false := by
+    rw [List.ofFn_succ, List.headD_cons]
+    cases x <;> rfl
+  change 1 - ε ≤ ((Circuit.measure (Circuit.ofCodes (x.length + 1) [])
+    (inputState (x.length + 1) x)).toOuterMeasure
+      {y | (List.ofFn y).headD false = x.headD false}).toReal
+  rw [hmeas, PMF.toOuterMeasure_pure_apply]
+  simp only [Set.mem_ofPred_eq, hhead, ite_true, ENNReal.toReal_one]
   linarith
 
 end CslibFrontierTests.QuantumZoo

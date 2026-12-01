@@ -9,10 +9,11 @@ module
 
 public import CslibFrontier.Computability.Complexity.Classes.TFNP
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.NondeterministicOutput
-import CslibFrontier.Computability.Complexity.Classes.NP.Nondeterministic
+import CslibFrontier.Computability.Complexity.Classes.NP.Witness
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Basic
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.EqualityPrimitives
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.PolyTimeListPrimitives
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.ChoiceTable
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.HaltedReplay
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.ReplayInput
 

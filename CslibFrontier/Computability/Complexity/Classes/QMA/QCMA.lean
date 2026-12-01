@@ -38,7 +38,6 @@ def QCMA (enc : α ↪ List Bool) : Set (Set α) :=
     (a ∉ A → ∀ w : Fin (V.witnessLength (enc a).length) → Bool,
       V.acceptProb (enc a) (ket w) ≤ 1 / 3)}
 
-
 /-- A BQP decider can be used as a QCMA verifier with an empty witness. -/
 theorem BQP_subset_QCMA {enc : α ↪ List Bool} : BQP enc ⊆ QCMA enc := by
   rintro A ⟨F, hF⟩

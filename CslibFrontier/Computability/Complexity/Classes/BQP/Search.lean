@@ -89,5 +89,4 @@ both answers. -/
 def ZBQP (enc : α ↪ List Bool) : Set (Set α) :=
   {A | A ∈ RBQP enc ∧ Aᶜ ∈ RBQP enc}
 
-
 end Cslib.Complexity

@@ -36,5 +36,4 @@ def SBQP {α : Type} (enc : α ↪ List Bool) : Set (Set α) :=
     (a ∈ A → 1 / (2 : ℝ) ^ p.eval (enc a).length ≤ F.acceptProb (enc a)) ∧
     (a ∉ A → F.acceptProb (enc a) ≤ 1 / (2 : ℝ) ^ (p.eval (enc a).length + 1))}
 
-
 end Cslib.Complexity

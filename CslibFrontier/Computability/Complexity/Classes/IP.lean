@@ -54,8 +54,8 @@ Conversely, `IP ⊆ PSPACE` (`CslibFrontier.Computability.Complexity.Classes.IP.
 * `Cslib.Complexity.acceptProb`: the probability that a verifier accepts against a prover.
 * `Cslib.Complexity.IsInteractiveProof`: completeness and soundness thresholds.
 * `Cslib.Complexity.IP`.
-
-* `Cslib.Complexity.IPP`: the strict verifier with the unbounded-error threshold of one half.
+* `Cslib.Complexity.IPP`: the strict verifier with the unbounded-error threshold of one half
+  (definition only).
 
 ## Main results
 
