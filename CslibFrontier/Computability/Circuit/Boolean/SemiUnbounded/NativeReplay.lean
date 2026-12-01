@@ -1447,6 +1447,14 @@ private noncomputable def gateVisit (tapes : GateVisitTapes k) {Inspect Check : 
     (inspect.seq (dispatch (gateVisitCase tapes orCheck) (gateVisitKind tapes)))
 
 open MultiTapeTM in
+private noncomputable abbrev gateVisitEntry {Inspect Check : Type} (tapes : GateVisitTapes k)
+    (inspect : CountingAuxPDA k Bool Bool Inspect) (check : CountingAuxPDA k Bool Bool Check)
+    (cfg : AuxPDA.Cfg k Bool Bool Unit input) :
+    AuxPDA.Cfg k Bool Bool (GateVisitState Inspect Check) input :=
+  Sequential.left (inspect.seq (dispatch (gateVisitCase tapes check) (gateVisitKind tapes)))
+    (Sequential.left (rewindAuxWorkWord tapes.frame) cfg)
+
+open MultiTapeTM in
 /-- Popping the gate frame and performing its inspection prepend fixed traces to every branch
 of the selected case. The case clock bounds the complete visit together with those two traces.
 Each prefix stays within the inspection and case bound enlarged by the short pop phase. -/
@@ -4878,9 +4886,7 @@ private theorem compiledReplayVisit_nonOr_runBranch {kw ki ko count : ℕ} {Qw Q
   let check := compiledReplayOrCheck kw ki orTM
   let reset := replayVisitReset layout
   let visit := gateVisit layout.gate (weight.seq inspect) check
-  let visitStart := Sequential.left ((weight.seq inspect).seq
-    (dispatch (gateVisitCase layout.gate check) (gateVisitKind layout.gate)))
-      (Sequential.left (rewindAuxWorkWord layout.gate.frame) cfg)
+  let visitStart := gateVisitEntry layout.gate (weight.seq inspect) check cfg
   obtain ⟨hcase, hcasePos, suffix, done, hsingle, hrun, hhalt, _, hflag, hreset,
     hresetFlag, hresetReady⟩ :=
     compiledReplayVisit_nonOr_case check kind hne pending inspected next hlive htag
@@ -5157,10 +5163,7 @@ private theorem compiledReplayVisit_or_runBranches {kw ki ko count : ℕ} {Qw Qi
   let inspect := compiledReplayInspection kw ko kindTM
   let check := compiledReplayOrCheck kw ki orTM
   let reset := replayVisitReset layout
-  let visit := gateVisit layout.gate (weight.seq inspect) check
-  let visitStart := Sequential.left ((weight.seq inspect).seq
-    (dispatch (gateVisitCase layout.gate check) (gateVisitKind layout.gate)))
-      (Sequential.left (rewindAuxWorkWord layout.gate.frame) cfg)
+  let visitStart := gateVisitEntry layout.gate (weight.seq inspect) check cfg
   let visitEntry := Sequential.left reset visitStart
   let caseMachine := gateVisitCase layout.gate check .or
   let caseStart := Dispatch.start (gateVisitCase layout.gate check) .or inspected
@@ -5194,7 +5197,8 @@ private theorem compiledReplayVisit_or_runBranches {kw ki ko count : ℕ} {Qw Qi
     layout weight inspect check visitStart caseMachine caseStart prefixTrace hpref tagCase
       (hvisit hcase) (hvisitPos hradius hcasePos) hbranches happend hvisitReset
   have hentry : visitEntry = entry := by
-    simp only [visitEntry, visitStart, entry, body, compiledReplayVisit, nativeReplayVisit,
+    simp only [visitEntry, visitStart, entry, body, compiledReplayVisit,
+      nativeReplayVisit,
       gateVisit, popGateRegister, Sequential.left, seq_q₀, Cfg.withState, Cfg.mapState,
       hstate, Option.elim_some]
   have hclockBound : fuel + resetClock ≤ time := by
@@ -6232,6 +6236,8 @@ theorem exists_compiledReplayRoot {A : Type} {encA : A ↪ List Bool}
         AuxPDA.Cfg tapes Bool Bool Q (encA a))
       (clock : ℕ → ℕ) (spaceFactor : ℕ),
       Cslib.PolynomiallyBounded clock ∧
+      (∀ a cfg, cfg.tapes.state = some () →
+        entry a cfg = ⟨cfg.tapes.withState (some machine.q₀), cfg.stack⟩) ∧
       ∀ a (root : Fin (count (n a)))
         (seed : Fin (Cslib.Code.JustesenFamily.codeLength (count (n a)) 0) → Bool)
         (cfg : AuxPDA.Cfg tapes Bool Bool Unit (encA a)),
@@ -6347,7 +6353,10 @@ theorem exists_compiledReplayRoot {A : Type} {encA : A ↪ List Bool}
     infer_instance
   refine ⟨_, _, finiteMachine, layout, machine, (fun _ cfg =>
     Sequential.left loop (Sequential.left (rewindAuxWorkWord layout.gate.frame) cfg)),
-    clock, spaceFactor, hclock, ?_⟩
+    clock, spaceFactor, hclock, ?_, ?_⟩
+  · intro a cfg hstate
+    simp only [machine, startReplayStack, Sequential.left, seq_q₀, Cfg.mapState,
+      Cfg.withState, hstate, Option.elim_some]
   intro a root seed cfg hcfg hstate hframe start w success
   let L := (n a).log2 + 1
   let overhead := replayVisitOverhead kw ki ko (count (n a)) (width (n a))
