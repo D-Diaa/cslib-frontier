@@ -1,0 +1,599 @@
+/-
+Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Christian Reitwiessner
+-/
+
+module
+
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.PredecessorTour
+
+/-!
+# Nested predecessor tours
+
+A move on states is a partial bijection between labelled states: from a state by a port to a state
+with a token, and back. Each level of a hierarchy replaces a port by a word of ports of the level
+below. The tokens between the letters are forgotten, so the composition is no longer injective, and
+the token of the composition is the position of the start among the at most `K` starts that end
+at the same state. Both directions of a level are a tour whose steps are moves of the level below,
+in both directions, and the state is never copied.
+
+The result `runs_lev` is that the moves of level `j` run in the recursion of
+`Turing.MultiTapeTM.Runs`, within the space of one step plus `j` frames of the tour. A frame holds
+two counters up to `K + 1`, a word and an index, and nothing of the size of a state.
+-/
+
+@[expose] public section
+
+namespace CslibFrontierTests.PredecessorTour
+
+open Turing MultiTapeTM Tour CallStack
+
+/-- A move and its inverse. -/
+structure Move (σ : Type) where
+  up : ℕ → σ → Option (ℕ × σ)
+  down : ℕ → σ → Option (ℕ × σ)
+
+structure Move.Valid {σ : Type} (M : Move σ) (K : ℕ) (Q : σ → Prop) : Prop where
+  up_eq {p q : ℕ} {x y : σ} : p < K → Q x → M.up p x = some (q, y) →
+    q < K ∧ Q y ∧ M.down q y = some (p, x)
+  down_eq {p q : ℕ} {x y : σ} : q < K → Q y → M.down q y = some (p, x) →
+    p < K ∧ Q x ∧ M.up p x = some (q, y)
+
+/-- A start with a port, a state with the letters that remain, and a state after a move of the
+level below, whose token is still known. -/
+inductive Node
+  | start (p : ℕ)
+  | rdy (w : List ℕ)
+  | got (q : ℕ) (w : List ℕ)
+
+abbrev Idx := ℕ ⊕ ℕ
+abbrev Val := Option (ℕ ⊕ Node)
+abbrev Fr := Option (Frame Node Idx)
+
+variable {σ : Type} (K m : ℕ)
+
+def callUp (p : ℕ) : Fr := some ⟨.out, K + 1, 0, .start p, .exit⟩
+def callDown (q : ℕ) : Fr := some ⟨.chk true, K + 1, q, .rdy [], .enter⟩
+
+/-- The tour of a level, with the words of the ports and the move of the level below. -/
+def tour (word : ℕ → List ℕ) (M : Move σ) : Tour σ Node Idx Fr Val where
+  step
+    | (x, .start p) => some (x, .rdy (word p))
+    | (_, .rdy []) => none
+    | (x, .rdy (c :: w)) => (M.up c x).map fun r => (r.2, .got r.1 w)
+    | (x, .got _ w) => some (x, .rdy w)
+  pre
+    | (_, .start _), _ => none
+    | (y, .rdy w), .inl p => if word p = w then some (y, .start p) else none
+    | (y, .rdy w), .inr q => some (y, .got q w)
+    | (y, .got q w), _ => (M.down q y).map fun r => (r.2, .rdy (r.1 :: w))
+  cands
+    | .start _ => []
+    | .rdy w => (List.range K).map .inl ++ if w.length < m then (List.range K).map .inr else []
+    | .got _ _ => [.inl 0]
+  idx
+    | .start p => .inl p
+    | .rdy _ => .inl 0
+    | .got q _ => .inr q
+  mark
+    | .start _ => true
+    | _ => false
+  final
+    | .rdy [] => true
+    | _ => false
+  out v := v
+  nop := none
+  ask
+    | .got q _, _ => callDown K q
+    | _, _ => none
+  got
+    | .rdy w, .inl p, _ => if word p = w then some (.start p) else none
+    | .rdy w, .inr q, _ => some (.got q w)
+    | .got _ w, _, some (some (.inr (.start c))) => some (.rdy (c :: w))
+    | _, _, _ => none
+  askUp
+    | .rdy (c :: _) => callUp K c
+    | _ => none
+  gotUp
+    | .start p, _ => some (.rdy (word p))
+    | .rdy (_ :: w), some (some (.inl q)) => some (.got q w)
+    | .got _ w, _ => some (.rdy w)
+    | _, _ => none
+
+/-- The nodes that occur, also those that no run of the program from a start reaches. -/
+def Legal' : Node → Prop
+  | .start p => p < K
+  | .rdy w => w.length ≤ m ∧ ∀ c ∈ w, c < K
+  | .got q w => q < K ∧ w.length < m ∧ ∀ c ∈ w, c < K
+
+variable {K m} {word : ℕ → List ℕ} {M : Move σ} {Q : σ → Prop}
+
+theorem sound (hM : M.Valid K Q)
+    (hword : ∀ p < K, (word p).length ≤ m ∧ ∀ c ∈ word p, c < K) :
+    (tour K m word M).Sound (Legal' K m) Q where
+  step_eq := by
+    rintro ⟨y, k⟩ ⟨x, k'⟩ i hP hQ hi hx
+    rcases k with p | w | ⟨q, w⟩
+    · simp [tour] at hi
+    · rcases i with p | q
+      · simp only [tour] at hx
+        split at hx
+        · next h => cases hx; simp [tour, h]
+        · simp at hx
+      · simp only [tour, Option.some.injEq] at hx
+        cases hx
+        simp [tour]
+    · obtain rfl : i = .inl 0 := by simpa [tour] using hi
+      simp only [tour, Option.map_eq_some_iff] at hx
+      obtain ⟨⟨p, x'⟩, hd, hx⟩ := hx
+      cases hx
+      simp [tour, (hM.down_eq hP.1 hQ hd).2.2]
+  pre_eq := by
+    rintro ⟨y, k⟩ ⟨x, p | (_ | ⟨c, w⟩) | ⟨q, w⟩⟩ hP hQ hs
+    · simp only [tour, Option.some.injEq] at hs
+      cases hs
+      have hp : p < K := hP
+      simp [tour, hp]
+    · simp [tour] at hs
+    · simp only [tour, Option.map_eq_some_iff] at hs
+      obtain ⟨⟨q, y'⟩, hu, hs⟩ := hs
+      cases hs
+      simp [tour, (hM.up_eq (hP.2 c (by simp)) hQ hu).2.2]
+    · simp only [tour, Option.some.injEq] at hs
+      cases hs
+      have hq : q < K := hP.1
+      have hw : w.length < m := hP.2.1
+      simp [tour, hq, hw]
+  pre_legal := by
+    rintro ⟨y, k⟩ ⟨x, k'⟩ i hP hQ hi hx
+    rcases k with p | w | ⟨q, w⟩
+    · simp [tour] at hi
+    · rcases i with p | q
+      · simp only [tour] at hx
+        split at hx
+        · cases hx
+          refine ⟨?_, hQ⟩
+          simp only [tour] at hi
+          split at hi <;> simpa [Legal'] using hi
+        · simp at hx
+      · simp only [tour, Option.some.injEq] at hx
+        cases hx
+        simp only [tour] at hi
+        split at hi
+        · next h => exact ⟨⟨by simpa using hi, h, hP.2⟩, hQ⟩
+        · simp at hi
+    · simp only [tour, Option.map_eq_some_iff] at hx
+      obtain ⟨⟨p, x'⟩, hd, hx⟩ := hx
+      cases hx
+      obtain ⟨hp, hQ', -⟩ := hM.down_eq hP.1 hQ hd
+      refine ⟨⟨hP.2.1, fun c hc => ?_⟩, hQ'⟩
+      rcases List.mem_cons.1 hc with rfl | hc
+      · exact hp
+      · exact hP.2.2 c hc
+  step_legal := by
+    rintro ⟨y, k⟩ ⟨x, p | (_ | ⟨c, w⟩) | ⟨q, w⟩⟩ hP hQ hs
+    · simp only [tour, Option.some.injEq] at hs
+      cases hs
+      exact ⟨hword p hP, hQ⟩
+    · simp [tour] at hs
+    · simp only [tour, Option.map_eq_some_iff] at hs
+      obtain ⟨⟨q, y'⟩, hu, hs⟩ := hs
+      cases hs
+      obtain ⟨hq, hQ', -⟩ := hM.up_eq (hP.2 c (by simp)) hQ hu
+      exact ⟨⟨hq, hP.1, fun e he => hP.2 e (by simp [he])⟩, hQ'⟩
+    · simp only [tour, Option.some.injEq] at hs
+      cases hs
+      exact ⟨⟨hP.2.1.le, hP.2.2⟩, hQ⟩
+  nodup k := by
+    rcases k with p | w | ⟨q, w⟩
+    · simp [tour]
+    · simp only [tour]
+      rw [List.nodup_append]
+      refine ⟨List.nodup_range.map Sum.inl_injective, ?_, ?_⟩
+      · split
+        · exact List.nodup_range.map Sum.inr_injective
+        · simp
+      · intro a ha b hb
+        obtain ⟨p, -, rfl⟩ := List.mem_map.1 ha
+        split at hb
+        · obtain ⟨q, -, rfl⟩ := List.mem_map.1 hb
+          exact Sum.inl_ne_inr
+        · exact (List.not_mem_nil hb).elim
+    · simp [tour]
+  mark_cands := by
+    rintro (p | w | ⟨q, w⟩) h <;> simp [tour] at h ⊢
+
+/-- The height of the tree of a node. -/
+def height (m : ℕ) : Node → ℕ
+  | .start _ => 1
+  | .rdy w => 2 * (m - w.length) + 2
+  | .got _ w => 2 * (m - w.length) + 1
+
+theorem below {h : ℕ} {y : σ × Node} (hP : Legal' K m y.2) (hh : height m y.2 ≤ h)
+    (hM : M.Valid K Q) (hQ : Q y.1) : (tour K m word M).Below h y := by
+  induction h generalizing y with
+  | zero => obtain ⟨y, p | w | ⟨q, w⟩⟩ := y <;> simp [height] at hh
+  | succ h ih =>
+    obtain ⟨y, p | w | ⟨q, w⟩⟩ := y
+    · exact .inl rfl
+    · refine .inr fun i hi x hx => ?_
+      rcases i with p | q
+      · simp only [tour] at hx
+        split at hx
+        · cases hx
+          refine ih ?_ (by simp only [height] at hh ⊢; omega) hQ
+          simp only [tour] at hi
+          split at hi <;> simpa [Legal'] using hi
+        · simp at hx
+      · simp only [tour, Option.some.injEq] at hx
+        cases hx
+        simp only [tour] at hi
+        split at hi
+        · next hw =>
+          exact ih ⟨by simpa using hi, hw, hP.2⟩ (by simp only [height] at hh ⊢; omega) hQ
+        · simp at hi
+    · refine .inr fun i hi x hx => ?_
+      simp only [tour, Option.map_eq_some_iff] at hx
+      obtain ⟨⟨p, x'⟩, hd, hx⟩ := hx
+      cases hx
+      obtain ⟨hp, hQ', -⟩ := hM.down_eq hP.1 hQ hd
+      refine ih ⟨hP.2.1, fun c hc => ?_⟩ ?_ hQ'
+      · rcases List.mem_cons.1 hc with rfl | hc
+        · exact hp
+        · exact hP.2.2 c hc
+      · have := hP.2.1
+        simp only [height, List.length_cons] at hh ⊢
+        omega
+
+/-- The last state of the run from a state. -/
+theorem exists_end (hM : M.Valid K Q)
+    (hword : ∀ p < K, (word p).length ≤ m ∧ ∀ c ∈ word p, c < K) {x : σ} {p : ℕ} (hp : p < K)
+    (hQ : Q x) :
+    ∃ z, (tour K m word M).Reach (x, .start p) z ∧ (tour K m word M).step z = none := by
+  have key : ∀ (w : List ℕ) (x : σ), Q x → (∀ c ∈ w, c < K) →
+      ∃ z, (tour K m word M).Reach (x, .rdy w) z ∧ (tour K m word M).step z = none := by
+    intro w
+    induction w with
+    | nil => exact fun x _ _ => ⟨_, .refl, rfl⟩
+    | cons c w ih =>
+      intro x hQ hw
+      rcases hu : M.up c x with _ | ⟨q, y⟩
+      · exact ⟨_, .refl, by simp [tour, hu]⟩
+      · obtain ⟨z, hz, hz'⟩ := ih y (hM.up_eq (hw c (by simp)) hQ hu).2.1
+          fun e he => hw e (by simp [he])
+        refine ⟨z, .head (b := (y, Node.got q w)) (by simp [tour, hu])
+          (.head (b := (y, Node.rdy w)) rfl hz), hz'⟩
+  obtain ⟨z, hz, hz'⟩ := key (word p) x hQ (hword p hp).2
+  exact ⟨z, .head (b := (x, Node.rdy (word p))) rfl hz, hz'⟩
+
+open Classical in
+/-- The move of a level: the position of the start among the at most `K` starts of the end. -/
+noncomputable def lift (K m : ℕ) (word : ℕ → List ℕ) (M : Move σ) : Move σ where
+  up p x :=
+    if h : ∃ r : ℕ × σ, (tour K m word M).Reach (x, .start p) (r.2, .rdy []) ∧
+        ∃ u v, (tour K m word M).marks true (2 * m + 2) (r.2, .rdy []) =
+          u ++ (x, .start p) :: v ∧ v.length = r.1 ∧ u.length + 1 + v.length ≤ K then
+      some h.choose else none
+  down q y :=
+    if h : ∃ r : ℕ × σ, ∃ u v, (tour K m word M).marks true (2 * m + 2) (y, .rdy []) =
+        u ++ (r.2, .start r.1) :: v ∧ v.length = q ∧ u.length + 1 + v.length ≤ K then
+      some h.choose else none
+
+theorem split_unique {X : Type} {u v u' v' : List X} {x x' : X}
+    (h : u ++ x :: v = u' ++ x' :: v') (hv : v.length = v'.length) : x = x' := by
+  have h' := (List.append_inj' h (by simp [hv])).2
+  simp only [List.cons.injEq] at h'
+  exact h'.1
+
+theorem split_unique' {X : Type} {u v u' v' : List X} {x : X}
+    (h : u ++ x :: v = u' ++ x :: v') (hn : (u ++ x :: v).Nodup) : v = v' := by
+  classical
+  have hx : x ∉ u := fun hx => by
+    have := (List.nodup_append.1 hn).2.2 x hx x (by simp)
+    exact this rfl
+  have hx' : x ∉ u' := fun hx => by
+    have := (List.nodup_append.1 (h ▸ hn)).2.2 x hx x (by simp)
+    exact this rfl
+  have h₁ := congrArg (List.dropWhile (· ≠ x)) h
+  rw [List.dropWhile_append_of_pos (by rintro a ha; simpa using fun e : a = x => hx (e ▸ ha)),
+    List.dropWhile_append_of_pos (by rintro a ha; simpa using fun e : a = x => hx' (e ▸ ha))] at h₁
+  simpa using h₁
+
+theorem lift_down_iff {q p : ℕ} {x y : σ} : (lift K m word M).down q y = some (p, x) ↔
+    ∃ u v, (tour K m word M).marks true (2 * m + 2) (y, .rdy []) = u ++ (x, .start p) :: v ∧
+      v.length = q ∧ u.length + 1 + v.length ≤ K := by
+  simp only [lift]
+  constructor
+  · intro h
+    split at h
+    · next hex =>
+      have := hex.choose_spec
+      rw [Option.some.inj h] at this
+      exact this
+    · simp at h
+  · rintro ⟨u, v, hL, hv, hK⟩
+    have hex : ∃ r : ℕ × σ, ∃ u v, (tour K m word M).marks true (2 * m + 2) (y, .rdy []) =
+        u ++ (r.2, .start r.1) :: v ∧ v.length = q ∧ u.length + 1 + v.length ≤ K :=
+      ⟨(p, x), u, v, hL, hv, hK⟩
+    rw [dite_eq_left hex]
+    obtain ⟨u', v', hL', hv', -⟩ := hex.choose_spec
+    have := split_unique (hL'.symm.trans hL) (hv'.trans hv.symm)
+    simp only [Prod.mk.injEq, Node.start.injEq] at this
+    rw [Option.some.injEq, ← this.1, ← this.2]
+
+theorem rdy_legal : Legal' K m (.rdy []) := ⟨by simp, by simp⟩
+
+theorem below_rdy (hM : M.Valid K Q) {y : σ} (hy : Q y) :
+    (tour K m word M).Below (2 * m + 2) (y, .rdy []) :=
+  below rdy_legal (by simp [height]) hM hy
+
+theorem lift_up_iff (hM : M.Valid K Q)
+    (hword : ∀ p < K, (word p).length ≤ m ∧ ∀ c ∈ word p, c < K) {q p : ℕ} {x y : σ} (hp : p < K)
+    (hx : Q x) : (lift K m word M).up p x = some (q, y) ↔
+    (tour K m word M).Reach (x, .start p) (y, .rdy []) ∧
+    ∃ u v, (tour K m word M).marks true (2 * m + 2) (y, .rdy []) = u ++ (x, .start p) :: v ∧
+      v.length = q ∧ u.length + 1 + v.length ≤ K := by
+  have ht := sound hM hword
+  simp only [lift]
+  constructor
+  · intro h
+    split at h
+    · next hex =>
+      have := hex.choose_spec
+      rw [Option.some.inj h] at this
+      exact this
+    · simp at h
+  · rintro ⟨hr, u, v, hL, hv, hK⟩
+    have hex : ∃ r : ℕ × σ, (tour K m word M).Reach (x, .start p) (r.2, .rdy []) ∧
+        ∃ u v, (tour K m word M).marks true (2 * m + 2) (r.2, .rdy []) =
+          u ++ (x, .start p) :: v ∧ v.length = r.1 ∧ u.length + 1 + v.length ≤ K :=
+      ⟨(q, y), hr, u, v, hL, hv, hK⟩
+    rw [dite_eq_left hex]
+    obtain ⟨hr', u', v', hL', hv', -⟩ := hex.choose_spec
+    generalize hex.choose = c at *
+    obtain ⟨q', y'⟩ := c
+    have hy := hr'.unique hr rfl rfl
+    simp only [Prod.mk.injEq, and_true] at hy
+    subst hy
+    have hy := (ht.reach_legal hr (show Legal' K m (.start p) from hp) hx).2
+    have hn := ht.nodup_marks (b := true) rdy_legal hy (below_rdy (word := word) hM hy)
+    rw [hL] at hn
+    have := split_unique' (hL.symm.trans hL') hn
+    subst this
+    rw [← hv, hv']
+
+theorem lift_valid (hM : M.Valid K Q)
+    (hword : ∀ p < K, (word p).length ≤ m ∧ ∀ c ∈ word p, c < K) :
+    (lift K m word M).Valid K Q where
+  up_eq hp hx h := by
+    obtain ⟨hr, u, v, hL, hv, hK⟩ := (lift_up_iff hM hword hp hx).1 h
+    exact ⟨by omega, ((sound hM hword).reach_legal hr (show Legal' K m (.start _) from hp) hx).2,
+      lift_down_iff.2 ⟨u, v, hL, hv, hK⟩⟩
+  down_eq {p q x y} hq hy h := by
+    obtain ⟨u, v, hL, hv, hK⟩ := lift_down_iff.1 h
+    obtain ⟨-, hp, hx, hr⟩ := (sound hM hword).mem_marks (b := true) (h := 2 * m + 2)
+      (x := (x, .start p)) rdy_legal hy (by rw [hL]; simp)
+    exact ⟨hp, hx, (lift_up_iff hM hword hp hx).2 ⟨hr, u, v, hL, hv, hK⟩⟩
+
+/-! ### The recursion -/
+
+/-- The move of a level. The words of the tour at depth `e` are `word e`. -/
+noncomputable def lev (K m d : ℕ) (word : ℕ → ℕ → List ℕ) (M : Move σ) : ℕ → Move σ
+  | 0 => M
+  | j + 1 => lift K m (word (d - (j + 1))) (lev K m d word M j)
+
+/-- The body. The number of waiting frames is the depth, and the moves at depth `d` are given. -/
+def body (K m d : ℕ) (word : ℕ → ℕ → List ℕ) (M : Move σ)
+    (p : (((Fr × Option Val) × List Fr) × σ) × Unit) : ((Fr × Fr) ⊕ Val) × σ :=
+  match p.1.1.1.1 with
+  | none => (.inr none, p.1.2)
+  | some f =>
+    if p.1.1.2.length < d then
+      (((tour K m (word p.1.1.2.length) M).act K f p.1.1.1.2).map
+        (fun c => (some c.1, c.2)) id, p.1.2)
+    else match f.ph, f.node with
+      | .out, .start c => ((M.up c p.1.2).elim (.inr none, p.1.2)
+          fun r => (.inr (some (.inl r.1)), r.2))
+      | _, _ => ((M.down f.tok p.1.2).elim (.inr none, p.1.2)
+          fun r => (.inr (some (.inr (.start r.1))), r.2))
+
+/-- The values that occur. -/
+def Ok (K : ℕ) : Option Val → Prop
+  | some (some (.inl q)) => q < K
+  | some (some (.inr k)) => ∃ p < K, k = .start p
+  | _ => True
+
+/-- The search does not depend on the move of the level below, only its calls' answers do. -/
+theorem act_congr (word : ℕ → List ℕ) (M M' : Move σ) (f : Frame Node Idx) (o : Option Val) :
+    (tour K m word M).act K f o = (tour K m word M').act K f o := rfl
+
+theorem lev_valid {d : ℕ} {word : ℕ → ℕ → List ℕ} (hM : M.Valid K Q)
+    (hword : ∀ e, ∀ p < K, (word e p).length ≤ m ∧ ∀ c ∈ word e p, c < K) (j : ℕ) :
+    (lev K m d word M j).Valid K Q := by
+  induction j with
+  | zero => exact hM
+  | succ j ih => exact lift_valid ih (hword _)
+
+/-- The result of a move of a level. -/
+def upResult (M : Move σ) (p : ℕ) (x : σ) : Val × σ :=
+  (M.up p x).elim (none, x) fun r => (some (.inl r.1), r.2)
+
+def downResult (M : Move σ) (q : ℕ) (y : σ) : Val × σ :=
+  (M.down q y).elim (none, y) fun r => (some (.inr (.start r.1)), r.2)
+
+section Space
+
+variable {d : ℕ} {word : ℕ → ℕ → List ℕ} (encF : Fr ↪ List Bool) (encB : Val ↪ List Bool)
+  (encS : σ ↪ List Bool) (T : (((Fr × Option Val) × List Fr) × σ) × Unit → ℕ) (N c : ℕ)
+
+/-- **The moves of level `j` run within `N + j * c`**, where `N` is the space of a step and `c` is
+the length of a frame. -/
+theorem runs_lev (hM : M.Valid K Q)
+    (hword : ∀ e, ∀ p < K, (word e p).length ≤ m ∧ ∀ c ∈ word e p, c < K)
+    (hframe : ∀ f : Frame Node Idx, (tour K m (word 0) M).Legal (Legal' K m) K f →
+      (encF (some f)).length + 1 ≤ c)
+    (hstep : ∀ (f : Fr) (o : Option Val) (s : σ) (l : List Fr),
+      (∀ g, f = some g → (tour K m (word 0) M).Legal (Legal' K m) K g) → Ok K o → Q s →
+      T (((((f, o), l), s), ())) ≤ N + cost encF l ∧
+      (encPair (encPair encF (encOption encB)) encS (((f, o) : Fr × Option Val), s)).length ≤
+        N + cost encF l)
+    (j : ℕ) : ∀ l : List Fr, l.length + j = d →
+      (∀ p < K, ∀ x, Q x → Runs (body K m d word M) T encF encB encS () l
+        ((callUp K p, none), x) (N + j * c) (upResult (lev K m d word M j) p x)) ∧
+      (∀ q < K, ∀ y, Q y → Runs (body K m d word M) T encF encB encS () l
+        ((callDown K q, none), y) (N + j * c) (downResult (lev K m d word M j) q y)) := by
+  induction j with
+  | zero =>
+    intro l hl
+    have hl' : ¬ l.length < d := by omega
+    constructor
+    · intro p hp x hx
+      obtain ⟨h₁, h₂⟩ := hstep (callUp K p) none x l (by
+        rintro g hg
+        cases hg
+        exact ⟨hp, le_rfl, Nat.zero_le K, by simp⟩) trivial hx
+      rw [Nat.zero_mul, Nat.add_zero]
+      refine .ret ?_ h₁ h₂
+      simp only [body, callUp, hl', ↓reduceIte, lev]
+      cases M.up p x <;> rfl
+    · intro q hq y hy
+      obtain ⟨h₁, h₂⟩ := hstep (callDown K q) none y l (by
+        rintro g hg
+        cases hg
+        exact ⟨rdy_legal, le_rfl, hq.le, by simp⟩) trivial hy
+      rw [Nat.zero_mul, Nat.add_zero]
+      refine .ret ?_ h₁ h₂
+      simp only [body, callDown, hl', ↓reduceIte, lev]
+      cases M.down q y <;> rfl
+  | succ j ih =>
+    intro l hl
+    have hl' : l.length < d := by omega
+    have hdep : l.length = d - (j + 1) := by omega
+    set M' := lev K m d word M j with hM'
+    have hV : M'.Valid K Q := lev_valid hM hword j
+    set t := tour K m (word l.length) M' with ht'
+    have ht : t.Sound (Legal' K m) Q := sound hV (hword _)
+    have hlegal {f : Frame Node Idx} (hf : t.Legal (Legal' K m) K f) :
+        (tour K m (word 0) M).Legal (Legal' K m) K f := ⟨hf.node, hf.ctr, hf.tok, hf.sub⟩
+    have hcost {f : Frame Node Idx} (hf : t.Legal (Legal' K m) K f) :
+        (encF (some f)).length + 1 + (N + j * c) ≤ N + (j + 1) * c := by
+      have := hframe f (hlegal hf)
+      rw [Nat.add_mul]
+      omega
+    have hR : Realized (body K m d word M) T encF encB encS () l (N + (j + 1) * c) K some (Ok K) t
+        (Legal' K m) Q := by
+      have hnop {f : Frame Node Idx} {s : σ} (hf : t.Legal (Legal' K m) K f) (hs : Q s) :
+          CallRuns (body K m d word M) T encF encB encS () l (N + (j + 1) * c) some (Ok K) f none s
+            none s := by
+        obtain ⟨h₁, h₂⟩ := hstep none none s (some f :: l) (by simp) trivial hs
+        exact ⟨trivial, N + j * c, hcost hf, .ret rfl (by omega) (by omega)⟩
+      have hup {f : Frame Node Idx} {s : σ} {p : ℕ} (hf : t.Legal (Legal' K m) K f) (hp : p < K)
+          (hs : Q s) : CallRuns (body K m d word M) T encF encB encS () l (N + (j + 1) * c) some
+            (Ok K) f (callUp K p) s (upResult M' p s).1 (upResult M' p s).2 := by
+        refine ⟨?_, N + j * c, hcost hf, (ih (some f :: l) (by simp; omega)).1 p hp s hs⟩
+        simp only [upResult]
+        rcases hu : M'.up p s with _ | ⟨q, y⟩
+        · trivial
+        · exact (hV.up_eq hp hs hu).1
+      have hdown {f : Frame Node Idx} {s : σ} {q : ℕ} (hf : t.Legal (Legal' K m) K f) (hq : q < K)
+          (hs : Q s) : CallRuns (body K m d word M) T encF encB encS () l (N + (j + 1) * c) some
+            (Ok K) f (callDown K q) s (downResult M' q s).1 (downResult M' q s).2 := by
+        refine ⟨?_, N + j * c, hcost hf, (ih (some f :: l) (by simp; omega)).2 q hq s hs⟩
+        simp only [downResult]
+        rcases hu : M'.down q s with _ | ⟨p, y⟩
+        · trivial
+        · exact ⟨p, (hV.down_eq hq hs hu).1, rfl⟩
+      refine ⟨trivial, ?_, ?_, fun hf hs => ⟨none, hnop hf hs⟩, ?_, ?_⟩
+      · intro f o s hf hs ho
+        simp only [body, hl', ↓reduceIte]
+        rfl
+      · intro f o s hf hs ho
+        obtain ⟨h₁, h₂⟩ := hstep (some f) o s l
+          (by rintro g hg; cases hg; exact hlegal hf) ho hs
+        exact ⟨by omega, by omega⟩
+      · rintro ⟨ph, r, tok, p | w | ⟨q, w⟩, sub⟩ i s hf rfl hs
+        · have := hf.sub i (.inr rfl)
+          simp [ht', tour] at this
+        · refine ⟨none, s, hnop hf hs, ?_, fun _ => rfl⟩
+          rcases i with p | q
+          · simp only [ht', tour]
+            split <;> rfl
+          · rfl
+        · have hq : q < K := hf.node.1
+          refine ⟨_, _, hdown hf hq hs, ?_, ?_⟩ <;> simp only [ht', tour, downResult] <;>
+            cases M'.down q s <;> simp
+      · rintro ⟨ph, r, tok, p | (_ | ⟨e, w⟩) | ⟨q, w⟩, sub⟩ s hf hs
+        · exact ⟨none, s, hnop hf hs, rfl, fun _ => rfl⟩
+        · exact ⟨none, s, hnop hf hs, rfl, fun _ => rfl⟩
+        · have he : e < K := hf.node.2 e (by simp)
+          refine ⟨_, _, hup hf he hs, ?_, ?_⟩ <;> simp only [ht', tour, upResult] <;>
+            cases M'.up e s <;> simp
+        · exact ⟨none, s, hnop hf hs, rfl, fun _ => rfl⟩
+    have hlev : lev K m d word M (j + 1) = lift K m (word l.length) M' := by rw [lev, ← hdep]
+    rw [hlev]
+    constructor
+    · intro p hp x hx
+      have hpl : Legal' K m (.start p) := hp
+      obtain ⟨z, hz, hz'⟩ := exists_end (word := word l.length) hV (hword _) hp hx
+      obtain ⟨hPz, hQz⟩ := ht.reach_legal hz hpl hx
+      have hb : t.Below (2 * m + 2) z := below hPz (by
+        obtain ⟨z, p' | w | ⟨q, w⟩⟩ := z <;> simp only [height] <;> omega) hV hQz
+      obtain ⟨u, v, hL⟩ := List.append_of_mem
+        (ht.mem_marks_of_reach (b := true) hpl hx rfl hz hb)
+      have hrun := hR.runs_up ht hPz hQz hb hz' hL none trivial
+      have hlen : (t.marks true (2 * m + 2) z).length = u.length + 1 + v.length := by
+        rw [hL]; simp; omega
+      have hres : upResult (lift K m (word l.length) M') p x =
+          if (t.marks true (2 * m + 2) z).length ≤ K ∧ t.final z.2 = true then
+            (t.out (some (.inl v.length)), z.1) else (t.out none, x) := by
+        split
+        · next hc =>
+          obtain ⟨y, k⟩ := z
+          obtain rfl : k = .rdy [] := by
+            rcases k with p' | (_ | ⟨e, w⟩) | ⟨q, w⟩ <;> simp [ht', tour] at hc ⊢
+          rw [upResult, (lift_up_iff hV (hword _) hp hx).2 ⟨hz, u, v, hL, rfl, by omega⟩]
+          rfl
+        · next hc =>
+          rcases hu : (lift K m (word l.length) M').up p x with _ | ⟨q, y⟩
+          · rw [upResult, hu]; rfl
+          · obtain ⟨hr, u', v', hL', hv', hK'⟩ := (lift_up_iff hV (hword _) hp hx).1 hu
+            obtain rfl := hz.unique hr hz' rfl
+            refine (hc ⟨?_, rfl⟩).elim
+            rw [hL']
+            simp
+            omega
+      rw [hres]
+      exact hrun
+    · intro q hq y hy
+      have hb : t.Below (2 * m + 2) (y, .rdy []) := below_rdy hV hy
+      have hdn : t.step (y, .rdy []) = none := rfl
+      rcases hd : (lift K m (word l.length) M').down q y with _ | ⟨p, x⟩
+      · rw [downResult, hd]
+        refine hR.runs_down_none ht rdy_legal hy hb hdn hq.le ?_ none trivial
+        by_contra hcon
+        rw [not_or, not_lt, not_le] at hcon
+        obtain ⟨hc₁, hc₂⟩ := hcon
+        obtain ⟨u, x, v, hL, hv⟩ : ∃ u x v,
+            t.marks true (2 * m + 2) (y, .rdy []) = u ++ x :: v ∧ v.length = q := by
+          generalize t.marks true (2 * m + 2) (y, .rdy []) = L at *
+          refine ⟨L.take (L.length - 1 - q), L[L.length - 1 - q], L.drop (L.length - 1 - q + 1),
+            ?_, ?_⟩
+          · rw [← List.drop_eq_getElem_cons, List.take_append_drop]
+          · rw [List.length_drop]; omega
+        obtain ⟨hmk, -⟩ := ht.mem_marks (b := true) (h := 2 * m + 2) rdy_legal hy (x := x)
+          (by rw [hL]; simp)
+        obtain ⟨x, p | w | ⟨q', w⟩⟩ := x
+        · have := lift_down_iff.2 ⟨u, v, hL, hv, by
+            rw [hL] at hc₁; simp at hc₁; omega⟩
+          rw [hd] at this
+          simp at this
+        · simp [ht', tour] at hmk
+        · simp [ht', tour] at hmk
+      · obtain ⟨u, v, hL, rfl, hK'⟩ := lift_down_iff.1 hd
+        rw [downResult, hd]
+        exact hR.runs_down ht rdy_legal hy hb hdn hL (by rw [hL]; simp; omega) none trivial
+
+end Space
+
+end CslibFrontierTests.PredecessorTour

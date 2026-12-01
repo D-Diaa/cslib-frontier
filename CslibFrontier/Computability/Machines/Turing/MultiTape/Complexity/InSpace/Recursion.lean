@@ -158,16 +158,22 @@ variable (encF) (val : φ × Option β → β) (rank need : φ × Option β → 
   (Reach : φ × Option β → Prop) (result : β) (K : ℕ)
 
 /-- The cost of the waiting frames: their encodings, and one unit each. -/
-def cost (l : List φ) : ℕ := (l.map fun g => (encF g).length + 1).sum
+@[expose] public def cost (l : List φ) : ℕ := (l.map fun g => (encF g).length + 1).sum
 
 /-- The encoded list of waiting frames is within twice their cost. -/
-theorem length_encList_le (l : List φ) : (encList encF l).length ≤ 2 * cost encF l := by
+public theorem length_encList_le (l : List φ) : (encList encF l).length ≤ 2 * cost encF l := by
   rw [length_encList]
   induction l with
   | nil => simp [cost]
   | cons g l ih =>
     simp only [cost, List.map_cons, List.sum_cons] at ih ⊢
     omega
+
+@[simp] public theorem cost_nil (encF : φ ↪ List Bool) : cost encF [] = 0 := rfl
+
+@[simp] public theorem cost_cons (g : φ) (l : List φ) :
+    cost encF (g :: l) = (encF g).length + 1 + cost encF l := by
+  simp [cost]
 
 /-- A waiting frame is within the cost of the list. -/
 theorem length_le_cost_cons (g : φ) (l : List φ) : (encF g).length ≤ cost encF (g :: l) := by
