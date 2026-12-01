@@ -1833,20 +1833,16 @@ private theorem finishLayerStepIfSuccessful_abs_workTapePos_le
       exact (hreplay trace mid hr i).trans (Int.ofNat_le.mpr
         ((Nat.le_succ _).trans (le_max_left _ _)))
     | cons n tail =>
-      rw [Dispatch.runBranch_entry] at ho
-      have hn : n = 0 := by
-        by_contra hne
-        simp [hne] at ho
-      rw [ite_eq_left hn] at ho
+      rw [Dispatch.runBranch_entry_eq_some_iff] at ho
       have hselect : Dispatch.selected select mid = true ↔
           mid.tapes.workTapeSymbols status = some true := beq_iff_eq
       by_cases htag : Dispatch.selected select mid = true
       · rw [htag] at ho
-        obtain ⟨stopped, hs, rfl⟩ := Option.map_eq_some_iff.mp ho
+        obtain ⟨_, stopped, hs, rfl⟩ := ho
         exact (hrecord trace mid hr hh (hselect.mp htag) tail stopped hs i).trans
           (Int.ofNat_le.mpr (le_max_right _ _))
       · rw [Bool.eq_false_iff.mpr htag] at ho
-        obtain ⟨stopped, hs, rfl⟩ := Option.map_eq_some_iff.mp ho
+        obtain ⟨_, stopped, hs, rfl⟩ := ho
         have hlen := (layerContinuationCase_rejected record mid).1.length_le hs
         exact (abs_workTapePos_le_of_length_le hs (hreplay trace mid hr) hlen i).trans
           (Int.ofNat_le.mpr (le_max_left _ _))
@@ -1889,21 +1885,15 @@ private theorem finishLayerContinuation_runBranch_iff {m : ℕ} {Replay Record :
     | cons i after =>
       change (dispatch phase select).runBranch (Dispatch.entry _ mid) (i :: after) =
         some final at hs
-      rw [Dispatch.runBranch_entry] at hs
-      cases i with
-      | zero =>
-        simp only [ite_true] at hs
-        obtain ⟨out, htail, rfl⟩ := Option.map_eq_some_iff.mp hs
-        exact ⟨before, mid, after, out, rfl, hr, hm, htail, rfl⟩
-      | succ i => simp at hs
+      obtain ⟨rfl, out, htail, rfl⟩ := (Dispatch.runBranch_entry_eq_some_iff
+        phase select mid i after final).mp hs
+      exact ⟨before, mid, after, out, rfl, hr, hm, htail, rfl⟩
   · rintro ⟨before, mid, after, out, rfl, hr, hm, hrun, rfl⟩
     apply (Sequential.runBranch_eq_some_iff_unique_prefix replay finish start _ hf _).mp
     apply Sequential.runBranch_append replay finish hr hm
     change (dispatch phase select).runBranch (Dispatch.entry _ mid) (0 :: after) = _
-    rw [Dispatch.runBranch_entry]
-    change (phase (Dispatch.selected select mid)).runBranch
-      (Dispatch.start phase (Dispatch.selected select mid) mid) after = some out at hrun
-    simp only [ite_true, hrun, Option.map_some]
+    exact (Dispatch.runBranch_entry_eq_some_iff phase select mid 0 after _).mpr
+      ⟨rfl, out, hrun, rfl⟩
 
 private theorem finishLayerStepIfSuccessful_runBranch_iff {m : ℕ} {Replay Record : Type}
     (replay : CountingAuxPDA m Bool Bool Replay) (status : Fin m)

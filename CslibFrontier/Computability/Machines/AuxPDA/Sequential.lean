@@ -309,6 +309,24 @@ theorem abs_workTapePos_le_of_deterministic_first
     subst middle
     exact (hnext after final hf i).trans (Int.ofNat_le.mpr (le_max_right _ _))
 
+/-- If every continuation from a halted first phase has the same clock bound, the
+sequence adds at most that clock to the first phase's head bound. -/
+theorem abs_workTapePos_le_of_second_haltsWithin
+    {cfg : AuxPDA.Cfg k Symbol StackSym First input} {r n : ℕ}
+    (hfirst : ∀ indices out, first.runBranch cfg indices = some out →
+      ∀ i, |out.tapes.workTapePos i| ≤ (r : ℤ))
+    (hsecond : ∀ before middle, first.runBranch cfg before = some middle → middle.Halted →
+      second.HaltsWithin n (start second middle))
+    {indices out} (h : (first.seq second).runBranch (left second cfg) indices = some out) :
+    ∀ i, |out.tapes.workTapePos i| ≤ (r + n : ℕ) := by
+  apply runBranch_workTapePos first second cfg
+    (P := fun pos => ∀ i, |pos i| ≤ (r + n : ℕ)) _ _ h
+  · intro before middle hr i
+    exact (hfirst before middle hr i).trans (Int.ofNat_le.mpr (Nat.le_add_right _ _))
+  · intro before middle hr hh after final hf
+    exact abs_workTapePos_le_of_length_le hf (hfirst before middle hr)
+      ((hsecond before middle hr hh).length_le hf)
+
 /-- A bounded second phase adds at most its clock to a head bound that holds throughout
 a deterministic first phase. -/
 theorem abs_workTapePos_le_of_short_second
@@ -320,15 +338,11 @@ theorem abs_workTapePos_le_of_short_second
     (hsecond : second.HaltsWithin n (Sequential.start second mid))
     {indices out} (h : (first.seq second).runBranch (left second start) indices = some out) :
     ∀ i, |out.tapes.workTapePos i| ≤ (r + n : ℕ) := by
-  apply runBranch_workTapePos first second start
-    (P := fun pos => ∀ i, |pos i| ≤ (r + n : ℕ)) _ _ h
-  · intro before middle hr i
-    exact (hfirst before middle hr i).trans (Int.ofNat_le.mpr (Nat.le_add_right _ _))
-  · intro before middle hr hh after final hf
-    have he := runBranch_unique_of_actions_length_le_one first hdet hr htrace hh hhalt
-    rw [he, htrace, Option.some.injEq] at hr
-    subst middle
-    exact abs_workTapePos_le_of_length_le hf (hfirst trace mid htrace) (hsecond.length_le hf)
+  apply abs_workTapePos_le_of_second_haltsWithin first second hfirst ?_ h
+  intro before middle hr hh
+  have he := runBranch_unique_of_actions_length_le_one first hdet hr htrace hh hhalt
+  rw [he, htrace, Option.some.injEq] at hr
+  exact hr.symm ▸ hsecond
 
 /-- Once the first phase has halted along a trace, the remaining occurrences replay
 exactly in the second phase. -/
@@ -799,6 +813,18 @@ theorem runBranch_entry (cfg : AuxPDA.Cfg k Symbol StackSym First input)
   | succ index =>
     simpa only [dispatch, List.getElem?_cons_succ, List.getElem?_nil, Option.bind_none,
       Nat.succ_ne_zero, ite_false] using h
+
+/-- A successful nonempty trace through a singleton dispatch starts at occurrence zero
+and ends at the tagged result of the selected phase. -/
+theorem runBranch_entry_eq_some_iff (cfg : AuxPDA.Cfg k Symbol StackSym First input)
+    (index : ℕ) (indices : List ℕ)
+    (out : AuxPDA.Cfg k Symbol StackSym (Option (Σ tag, State tag)) input) :
+    (dispatch phase select).runBranch (entry State cfg) (index :: indices) = some out ↔
+      index = 0 ∧ ∃ reached, (phase (selected select cfg)).runBranch
+        (start phase (selected select cfg) cfg) indices = some reached ∧
+        embed (selected select cfg) reached = out := by
+  rw [runBranch_entry]
+  by_cases hi : index = 0 <;> simp [hi, Option.map_eq_some_iff]
 
 /-- Tagging a case configuration preserves whether it has halted. -/
 theorem embed_halted_iff (tag : Tag)

@@ -4437,13 +4437,8 @@ private theorem layerExitPhase_headRadius {m n : ℕ} {S T : Type}
   rw [hStart] at hr
   have hHead before middle (h : large.runBranch start before = some middle) :=
     abs_workTapePos_le_extendTapes phase pad start radius hEntry hView h
-  apply Sequential.runBranch_workTapePos large stop start
-    (P := fun pos => ∀ i, |pos i| ≤ (radius + 1 : ℕ)) _ _ hr
-  · intro before middle hm i
-    exact (hHead before middle hm i).trans (Int.ofNat_le.mpr (Nat.le_succ _))
-  · intro before middle hm _ after final hf
-    exact abs_workTapePos_le_of_length_le hf (hHead before middle hm)
-      ((layerExitBoundary_haltsWithin_one moves none middle).length_le hf)
+  exact Sequential.abs_workTapePos_le_of_second_haltsWithin large stop hHead
+    (fun _ middle _ _ => layerExitBoundary_haltsWithin_one moves none middle) hr
 
 /-- The fixed entry erasure is followed by exactly the scan's occurrence trace and the
 continuation on its padded endpoint. -/
