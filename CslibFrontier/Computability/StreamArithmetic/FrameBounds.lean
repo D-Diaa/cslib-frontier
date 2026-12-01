@@ -436,16 +436,16 @@ private theorem length_sumResProc_le_width {c : SumPar} {z : (sumResProc encB hQ
     omega
 
 /-- The length of all frames that the procedure of a scaled sum saves. -/
-theorem length_sumProc_le_width {c : SumDigPar} {z : (sumProc encB hQ).Z} {q : Option (ℕ × ℕ)}
-    (h : (sumProc encB hQ).Saves c z q) :
-    ((sumProc encB hQ).enc z).length ≤ 10 * c.2.2.1 + 2 * (encNat c.2.2.2).length + 120 := by
+theorem length_sumProc_le_width {t v r N : ℕ} {z : (sumProc encB hQ).Z} {q : Option (ℕ × ℕ)}
+    (h : (sumProc encB hQ).Saves (t, v, r, N) z q) :
+    ((sumProc encB hQ).enc z).length ≤ 10 * r + 2 * (encNat N).length + 120 := by
   have hres {c : SumDigPar} (z : (sumDigRes encB hQ).Z) (q : Option (ℕ × ℕ))
       (h : (sumDigRes encB hQ).Saves c z q) := length_sumResProc_le_width encB hQ
         (c := (c.1 + c.2.1 + 4, c.2.2)) (z := z) h
-  refine (length_diffProc_le (B := 10 * c.2.2.1 + 2 * (encNat c.2.2.2).length + 100) hres
-    (hres (c := (c.1 - 1, c.2))) (fun r hr => ?_) h).trans (by omega)
+  refine (length_diffProc_le (B := 10 * r + 2 * (encNat N).length + 100) hres
+    (hres (c := (t - 1, v, r, N))) (fun r hr => ?_) h).trans (by omega)
   obtain ⟨r₀, hr₀, rfl⟩ := hr
-  have hr₀' : r₀ < 2 ^ (c.2.2.1 + 8) := hr₀
+  have hr₀' : r₀ < 2 ^ (_ + 8) := hr₀
   refine length_encNat_le (Nat.div_lt_of_lt_mul (hr₀'.trans_eq ?_))
   rw [← pow_add]
 
