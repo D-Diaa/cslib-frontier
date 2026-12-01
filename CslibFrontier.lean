@@ -6969,6 +6969,7 @@ public import CslibFrontier.GameTheory.Mechanism.CombinatorialAuction.Communicat
 public import CslibFrontier.DataStructure.SearchTree.PointerMachine.Context
 public import CslibFrontier.Crypto.Primitives.Garbling.Rerandomizable
 public import CslibFrontier.Algorithms.WordRAM.OddCycleTransversal.NetworkProg
+public import CslibFrontier.Foundations.Computability.GrowingGrammar
 public import CslibFrontier.DataStructure.AVLTree.PointerMachine.Balance
 public import CslibFrontier.Computability.Complexity.Classes.BQP
 public import CslibFrontier.Algorithms.PlantedClique.CommonNeighborProgram
@@ -10222,6 +10223,7 @@ public import CslibFrontier.Foundations.Data.MvPolynomial.SplitRank
 public import CslibFrontier.Computability.Circuit.Boolean.SparseSynthesisConstruction
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.TreeDecomposition.SafeSeparators
 public import CslibFrontier.Algorithms.WordRAM.AKS.Congruence
+public import CslibFrontier.Foundations.Computability.WordRewrite
 public import CslibFrontier.Computability.DecisionTree.Basic
 public import CslibFrontier.Foundations.Data.Code.ParityCheck
 public import CslibFrontier.Crypto.Computational.LubyRackoff
