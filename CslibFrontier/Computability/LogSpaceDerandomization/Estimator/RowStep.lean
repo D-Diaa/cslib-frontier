@@ -51,24 +51,22 @@ open scoped BigOperators
 
 variable {P J : ℕ} [Fact P.Prime]
 
-/-- The contraction of the walks on the environments. -/
-@[expose] noncomputable def walkGap (J : ℕ) : ℝ := 1 - 1 / (155648 * (J + 1) * 4 ^ 4)
-
-theorem walkGap_nonneg (J : ℕ) : 0 ≤ walkGap J := by
+theorem walkContraction_nonneg (J : ℕ) : 0 ≤ walkContraction J := by
   have h : (1 : ℝ) ≤ 155648 * ((J : ℝ) + 1) * 4 ^ 4 := by
     have : (0 : ℝ) ≤ J := Nat.cast_nonneg J
     nlinarith
   exact sub_nonneg.2 (div_le_one_of_le₀ h (by positivity))
 
-theorem walkGap_lt_one (J : ℕ) : walkGap J < 1 := by
+theorem walkContraction_lt_one (J : ℕ) : walkContraction J < 1 := by
   have : (0 : ℝ) < 1 / (155648 * (J + 1) * 4 ^ 4) := by positivity
-  unfold walkGap
+  unfold walkContraction
   linarith
 
 /-- Some number of steps contracts by any factor. -/
-theorem exists_walkGap_pow_le (J : ℕ) {ε : ℝ} (hε : 0 < ε) : ∃ l : ℕ, walkGap J ^ (2 * l) ≤ ε := by
+theorem exists_contraction_pow_le (J : ℕ) {ε : ℝ} (hε : 0 < ε) :
+    ∃ l : ℕ, walkContraction J ^ (2 * l) ≤ ε := by
   obtain ⟨l, hl⟩ := exists_pow_lt_of_lt_one hε
-    (pow_lt_one₀ (walkGap_nonneg J) (walkGap_lt_one J) two_ne_zero)
+    (pow_lt_one₀ (walkContraction_nonneg J) (walkContraction_lt_one J) two_ne_zero)
   exact ⟨l, by rw [pow_mul]; exact hl.le⟩
 
 /-- The endpoints of a row task: a source and a terminal role with their suffixes, the exponents of
@@ -108,14 +106,8 @@ open Classical in
   graph F.source F.terminal F.ne (side P F.u) (side P k) (side_le P _) (side_le P _)
     (CopyPadding.identifier D F.ss) (CopyPadding.identifier D F.st) x y
 
-theorem walk_gap (k : ℕ) (x y : ZMod P) : (F.walk D k x y).spectralExpansion ≤ walkGap J := by
-  have hs : ∀ j, NeZero (pairSide (P := P) F.source F.terminal (side P F.u) (side P k) j) :=
-    fun j => ⟨by
-      unfold pairSide
-      split_ifs
-      · exact (side_pos P _ (Fact.out : P.Prime).pos).ne'
-      · exact (side_pos P _ (Fact.out : P.Prime).pos).ne'
-      · exact (Fact.out : P.Prime).pos.ne'⟩
+theorem walk_le (k : ℕ) (x y : ZMod P) :
+    (F.walk D k x y).spectralExpansion ≤ walkContraction J := by
   unfold walk graph
   rw [spectralExpansion_reindex, spectralExpansion_reindex]
   exact spectralExpansion_lazy_ofPerms_componentMove_le (by decide)
@@ -194,7 +186,8 @@ theorem rowTable_rootDistPow_le {e g η₀ T R₀ L ζ scale τ Mass : ℝ} {K :
       ∀ (P J : ℕ) [Fact P.Prime] (F : RowFrame P J) (D : ZMod P), D ≠ 0 → ∀ (Hz : Horizon P),
       F.a ≤ Hz.maxExponent →
       ∀ G : Matrix (ZMod P) (ZMod P) ℝ, (∀ x y, 0 ≤ G x y) → (∀ x, ∑ y, G x y ≤ Mass) →
-      ∀ (N δ : ℝ), 0 < N → 0 ≤ δ → ∀ (l M : ℕ), walkGap J ^ (2 * l) ≤ ((2 * 256 : ℝ)⁻¹) ^ 4 →
+      ∀ (N δ : ℝ), 0 < N → 0 ≤ δ → ∀ (l M : ℕ),
+      walkContraction J ^ (2 * l) ≤ ((2 * 256 : ℝ)⁻¹) ^ 4 →
       ∀ {I : Type} (S : Finset I) (ℓ : I → RowLine P J)
         (A₀ : Environment P J → ZMod P → ZMod P → ℝ)
         (A : ℕ → Environment P J → ZMod P → ZMod P → ℝ) (E : I → ℕ → ℝ) (E' : ℕ → ℝ),
@@ -247,8 +240,9 @@ theorem rowTable_rootDistPow_le {e g η₀ T R₀ L ζ scale τ Mass : ℝ} {K :
     Hz F.a ha (side_anti F.usage_le) G (conditionalTableMean (F.X D) (F.Y D F.t) A₀) hG hmass hq
     hqzero N (rate F.u) (κ * δ) hNu (by positivity) (groups M) hn
     (compatibleCapacity K (groups M)) (fun j _ => (compatibleCapacity_bounds K _ j).1)
-    (fun j _ => (compatibleCapacity_bounds K _ j).2) (F.walk D F.a) (F.walk D F.t) (walkGap J) 2 l
-    M (walkGap_nonneg J) (by norm_num) hl (F.walk_gap D F.a) (F.walk_gap D F.t) S
+    (fun j _ => (compatibleCapacity_bounds K _ j).2) (F.walk D F.a) (F.walk D F.t)
+    (walkContraction J) 2 l
+    M (walkContraction_nonneg J) (by norm_num) hl (F.walk_le D F.a) (F.walk_le D F.t) S
     (fun i => lineOffset F.a (ℓ i).k) (fun i m => (ℓ i).table F.a m)
     (fun i => (ℓ i).account F D) A ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   · refine (le_of_eq ?_).trans (hmain.trans_eq (by ring))
