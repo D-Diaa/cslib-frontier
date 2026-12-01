@@ -1466,6 +1466,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.RootMetric.Sta
 public import CslibFrontier.Computability.Complexity.Problems.Permanent.Nonnegative
 public import CslibFrontier.Algorithms.WordRAM.TreeDecomposition.IndependentSet.Instance
 public import CslibFrontier.Computability.Complexity.Problems.QUADEQ.Gap
+public import CslibFrontier.Computability.StreamArithmetic.RankProc
 public import CslibFrontier.Logics.FirstOrder.ZeroOneLaw.Relational.ExtensionProbability
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Realization.SplitIntervals
 public import CslibFrontier.Crypto.Computational.Homomorphic.GSW.CircuitEvaluation

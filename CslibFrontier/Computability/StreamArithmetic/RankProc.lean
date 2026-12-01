@@ -42,6 +42,9 @@ open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace Cslib.SignedDigitSt
   | none, _ => zeroDig
   | some i, j => x i j
 
+/-- The prefix of an operand. -/
+@[expose] def pre (x : ℕ → ℕ → Dig) (i K : ℕ) : ℤ := intPrefix (fun j => (x i j).val) K
+
 section Cmp
 
 variable {encQ : Option (ℕ × ℕ) ↪ List Bool} (encB : Dig ↪ List Bool)
@@ -269,6 +272,111 @@ noncomputable def selProc (k : ℕ) : Proc (encPair encNat encNat) encQ encB (en
       split_ifs at hb
       · simp only [Option.some.injEq] at hb; omega
       · have := hr b hb; omega)
+
+section Run
+
+variable (hx : ∀ i j, oracle (some (i, j)) s = (x i j, s)) (hn : (oracle none s).2 = s)
+include hx hn
+
+theorem run_cntProc (K n i : ℕ) : ((cntProc encB hQ).script ((K, n), i)).run oracle s =
+    (((Finset.range n).filter fun j => pre x i K ≤ pre x j K).card, s) := by
+  have hround (r j : ℕ) : ((cntRound encB hQ).script (((K, n), i), r, j)).run oracle s =
+      (if pre x i K ≤ pre x j K then r + 1 else r, s) := by
+    rw [cntRound, Proc.script_map, Proc.run_mapScript, Proc.script_comap,
+      run_cmpProc encB hQ (c := (K, some j, some i)) (fun i j _ => hx i j) hn]
+    refine Prod.ext ?_ rfl
+    simp only [optStream, cmpPrefix_nonneg_iff (isSignedStream_val _) (isSignedStream_val _), pre]
+    congr
+  rw [cntProc, Proc.run_forRange hn _ hround]
+  refine Prod.ext ?_ rfl
+  have h (m : ℕ) : (List.range' 0 m).foldl (fun r j => if pre x i K ≤ pre x j K then r + 1 else r) 0 =
+      ((Finset.range m).filter fun j => pre x i K ≤ pre x j K).card := by
+    induction m with
+    | zero => rfl
+    | succ m ih =>
+      rw [List.range'_concat, List.foldl_append, List.foldl_cons, List.foldl_nil, ih,
+        Finset.range_add_one, Finset.filter_insert, show 0 + 1 * m = m by omega]
+      split_ifs with hm
+      · rw [Finset.card_insert_of_notMem (by simp)]
+      · rfl
+  exact h n
+
+/-- **The selected operand has the rank `k`**: its prefix is the `k`-th largest one, or zero. -/
+theorem run_selProc (k K n : ℕ) : ∃ b : Option ℕ, (∀ i, b = some i → i < n) ∧
+    ((selProc encB hQ k).script (K, n)).run oracle s = (b, s) ∧
+      intPrefix (fun j => (optStream x b j).val) K =
+        Finset.kthLargest k (Finset.range n) fun i => pre x i K := by
+  have hzero : intPrefix (fun j => (optStream x none j).val) K = 0 := by
+    simp [intPrefix, optStream, zeroDig]
+  let cnt (i : ℕ) : ℕ := ((Finset.range n).filter fun j => pre x i K ≤ pre x j K).card
+  let g (b : Option ℕ) (i : ℕ) : Option ℕ :=
+    if k ≤ cnt i ∧ intPrefix (fun j => (optStream x b j).val) K < pre x i K then some i else b
+  have hround (b : Option ℕ) (i : ℕ) : ((selRound encB hQ k).script ((K, n), b, i)).run oracle s =
+      (g b i, s) := by
+    have hc := run_cntProc encB hQ hx hn K n i
+    rw [selRound, Proc.script_seq, Proc.run_seqScript (r := cnt i) (s' := s) _ _
+      (by rw [Proc.script_comap]; exact hc) hn, Proc.script_map,
+      Proc.run_mapScript, Proc.script_comap,
+      run_cmpProc encB hQ (c := (K, some i, b)) (fun i j _ => hx i j) hn]
+    refine Prod.ext ?_ rfl
+    simp only [select, g, cnt]
+    congr 1
+    rw [cmpPrefix_pos_iff (isSignedStream_val _) (isSignedStream_val _),
+      streamPrefix_eq_intPrefix_div, streamPrefix_eq_intPrefix_div,
+      div_lt_div_iff_of_pos_right (by positivity : (0 : ℝ) < (2 : ℝ) ^ K), Int.cast_lt]
+    rfl
+  have hfold (m : ℕ) : ((List.range' 0 m).foldl g none = none ∨
+      ∃ i, (List.range' 0 m).foldl g none = some i ∧ i < m ∧ k ≤ cnt i) ∧
+      0 ≤ intPrefix (fun j => (optStream x ((List.range' 0 m).foldl g none) j).val) K ∧
+      ∀ i < m, k ≤ cnt i → pre x i K ≤
+        intPrefix (fun j => (optStream x ((List.range' 0 m).foldl g none) j).val) K := by
+    induction m with
+    | zero => exact ⟨.inl rfl, hzero.ge, by simp⟩
+    | succ m ih =>
+      rw [List.range'_concat, List.foldl_append, List.foldl_cons, List.foldl_nil,
+        show 0 + 1 * m = m by omega]
+      generalize (List.range' 0 m).foldl g none = b at ih ⊢
+      obtain ⟨h₁, h₂, h₃⟩ := ih
+      by_cases hg : k ≤ cnt m ∧ intPrefix (fun j => (optStream x b j).val) K < pre x m K
+      · rw [show g b m = some m from ite_eq_left hg]
+        refine ⟨.inr ⟨m, rfl, by omega, hg.1⟩, ?_, fun i hi hk => ?_⟩
+        · exact h₂.trans hg.2.le
+        · rcases Nat.lt_succ_iff_lt_or_eq.1 hi with hi | rfl
+          · exact (h₃ i hi hk).trans hg.2.le
+          · exact le_rfl
+      · rw [show g b m = b from ite_eq_right hg]
+        refine ⟨?_, h₂, fun i hi hk => ?_⟩
+        · rcases h₁ with h | ⟨i, h, hi, hk⟩
+          · exact .inl h
+          · exact .inr ⟨i, h, by omega, hk⟩
+        · rcases Nat.lt_succ_iff_lt_or_eq.1 hi with hi | rfl
+          · exact h₃ i hi hk
+          · exact not_lt.1 fun h => hg ⟨hk, h⟩
+  obtain ⟨h₁, h₂, h₃⟩ := hfold n
+  refine ⟨(List.range' 0 n).foldl g none, ?_, ?_, ?_⟩
+  · intro i hi
+    rcases h₁ with h | ⟨i', h, hi', -⟩
+    · rw [h] at hi; simp at hi
+    · rw [h] at hi
+      simp only [Option.some.injEq] at hi
+      omega
+  · rw [selProc, Proc.run_forRange hn _ hround]
+    rfl
+  · refine le_antisymm ?_ ?_
+    · rcases h₁ with h | ⟨i, h, hi, hk⟩
+      · rw [h, hzero]; exact Finset.kthLargest_nonneg
+      · rw [h]
+        refine Finset.le_max' _ (pre x i K) (Finset.mem_insert_of_mem (Finset.mem_image.2
+          ⟨i, ?_, rfl⟩))
+        exact Finset.mem_filter.2 ⟨Finset.mem_range.2 hi, hk⟩
+    · refine Finset.max'_le _ _ _ fun y hy => ?_
+      rcases Finset.mem_insert.1 hy with rfl | hy
+      · exact h₂
+      · obtain ⟨i, hi, rfl⟩ := Finset.mem_image.1 hy
+        obtain ⟨hi, hk⟩ := Finset.mem_filter.1 hi
+        exact h₃ i (Finset.mem_range.1 hi) hk
+
+end Run
 
 end Cmp
 
