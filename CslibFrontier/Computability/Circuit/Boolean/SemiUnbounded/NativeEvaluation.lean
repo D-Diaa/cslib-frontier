@@ -3052,17 +3052,46 @@ private theorem advanceLayerTag_apply {m : ℕ} (tape : Fin m) (cfg : Cfg m Bool
     by_cases hi : i = tape <;> simp [advanceLayerTag, Action.apply_workTapePos, hi]
   · simp [advanceLayerTag, Action.apply_output]
 
+/-- The first step checks the option tag. A present tag advances to the payload
+and lets the caller choose its action there. -/
+private noncomputable def readLayerTag {m : ℕ} (tape : Fin m)
+    (readPayload : (Fin m → Option Bool) → Turing.Action m Bool Bool) :
+    MultiTapeTM m Bool Bool :=
+  MultiTapeTM.ofTr false fun read _ work =>
+    if read then readPayload work
+    else if work tape = some true then advanceLayerTag tape
+    else ⟨0, (fun _ => (none, 0)), none, none⟩
+
+private theorem readLayerTag_step_tagged {m : ℕ} (tape : Fin m)
+    (readPayload : (Fin m → Option Bool) → Turing.Action m Bool Bool)
+    (cfg : Cfg m Bool Unit input) (hRead : cfg.workTapeSymbols tape = some true) :
+    (readLayerTag tape readPayload).step (cfg.withState (some false)) =
+      ⟨some true, cfg.inputPos, cfg.workTapes,
+        (fun i => cfg.workTapePos i + (if i = tape then 1 else 0)), cfg.output⟩ := by
+  rw [step_of_state rfl]
+  have hTag : (cfg.withState (some false)).workTapeSymbols tape = some true := hRead
+  simp only [readLayerTag, tr_ofTr, Bool.false_eq_true, ite_false, hTag, ite_true]
+  exact advanceLayerTag_apply tape (cfg.withState (some false))
+
+private theorem readLayerTag_step_untagged {m : ℕ} (tape : Fin m)
+    (readPayload : (Fin m → Option Bool) → Turing.Action m Bool Bool)
+    (cfg : Cfg m Bool Unit input) (hRead : cfg.workTapeSymbols tape ≠ some true) :
+    (readLayerTag tape readPayload).step (cfg.withState (some false)) = cfg.withState none := by
+  rw [step_of_state rfl]
+  have hTag : (cfg.withState (some false)).workTapeSymbols tape ≠ some true := hRead
+  simp only [readLayerTag, tr_ofTr, Bool.false_eq_true, ite_false, hTag]
+  refine Cfg.ext rfl ?_ (funext fun _ => rfl) ?_ ?_
+  · simp [Action.apply_inputPos, Cfg.withState]
+  · funext i
+    simp [Action.apply_workTapePos, Cfg.withState]
+  · simp [Action.apply_output, Cfg.withState]
+
 /-- Read the tagged verdict at its origin and emit the chosen decision bit. -/
 private noncomputable def publishLayerVerdict {m : ℕ}
     (tape : Fin m) (acceptOn : Bool) : MultiTapeTM m Bool Bool :=
-  MultiTapeTM.ofTr false fun read _ work =>
-    if read then
-      ⟨0, (fun i => (none, if i = tape then -1 else 0)),
-        (work tape).map (· == acceptOn), none⟩
-    else if work tape = some true then
-      advanceLayerTag tape
-    else
-      ⟨0, (fun _ => (none, 0)), none, none⟩
+  readLayerTag tape fun work =>
+    ⟨0, (fun i => (none, if i = tape then -1 else 0)),
+      (work tape).map (· == acceptOn), none⟩
 
 private theorem runsBetween_publishLayerVerdict {m : ℕ} (tape : Fin m) (acceptOn : Bool)
     (cfg : Cfg m Bool Unit input) (verdict : Option Bool)
@@ -3076,40 +3105,29 @@ private theorem runsBetween_publishLayerVerdict {m : ℕ} (tape : Fin m) (accept
   change tm.runFrom (cfg.withState (some false)) 2 = out.withState none
   cases verdict with
   | none =>
-    have hNo : (cfg.withState (some false)).workTapeSymbols tape = none := by
-      change cfg.workTapes tape (cfg.workTapePos tape) = none
-      rw [hWord, hOrigin]
-      rfl
     have hFirst : tm.step (cfg.withState (some false)) = cfg.withState none := by
-      rw [step_of_state rfl]
-      have hNot : (none : Option Bool) ≠ some true := by decide
-      simp only [tm, publishLayerVerdict, tr_ofTr, Bool.false_eq_true, ite_false, hNo, hNot]
-      refine Cfg.ext rfl ?_ (funext fun _ => rfl) ?_ ?_
-      · simp [Action.apply_inputPos, Cfg.withState]
-      · funext i
-        simp [Action.apply_workTapePos, Cfg.withState]
-      · simp [Action.apply_output, Cfg.withState]
+      apply readLayerTag_step_untagged
+      change cfg.workTapes tape (cfg.workTapePos tape) ≠ some true
+      rw [hWord, hOrigin]
+      decide
     rw [runFrom_succ, runFrom_one, hFirst, step_of_halt rfl]
     exact Cfg.ext rfl rfl rfl rfl (List.append_nil _).symm
   | some val =>
     let next : Cfg m Bool Bool input :=
       ⟨some true, cfg.inputPos, cfg.workTapes,
         (fun i => cfg.workTapePos i + (if i = tape then 1 else 0)), cfg.output⟩
-    have hTag : (cfg.withState (some false)).workTapeSymbols tape = some true := by
+    have hFirst : tm.step (cfg.withState (some false)) = next := by
+      apply readLayerTag_step_tagged
       change cfg.workTapes tape (cfg.workTapePos tape) = some true
       rw [hWord, hOrigin]
       rfl
-    have hFirst : tm.step (cfg.withState (some false)) = next := by
-      rw [step_of_state rfl]
-      simp only [tm, publishLayerVerdict, tr_ofTr, Bool.false_eq_true, ite_false, hTag, ite_true]
-      exact advanceLayerTag_apply tape (cfg.withState (some false))
     have hVal : next.workTapeSymbols tape = some val := by
       change cfg.workTapes tape (cfg.workTapePos tape + (if tape = tape then 1 else 0)) = some val
       rw [hWord, hOrigin, ite_eq_left rfl, zero_add]
       rfl
     have hSecond : tm.step next = out.withState none := by
       rw [step_of_state rfl]
-      simp only [tm, publishLayerVerdict, tr_ofTr, ite_true, hVal, Option.map_some]
+      simp only [tm, publishLayerVerdict, readLayerTag, tr_ofTr, ite_true, hVal, Option.map_some]
       refine Cfg.ext rfl ?_ ?_ ?_ ?_
       · simp [Action.apply_inputPos, next, out, Cfg.withState]
       · funext i
@@ -3315,14 +3333,9 @@ private theorem compiledOutputLayer_tallyVerdict
 An untagged branch leaves the flag blank. A tie writes false and a tally writes true. -/
 private noncomputable def inspectLayerTallyTag {m : ℕ} (tally flag : Fin m) :
     MultiTapeTM m Bool Bool :=
-  MultiTapeTM.ofTr false fun read _ work =>
-    if read then
-      ⟨0, (fun i => if i = tally then (none, -1) else if i = flag then
-        (some (some (work tally == some true)), 0) else (none, 0)), none, none⟩
-    else if work tally = some true then
-      advanceLayerTag tally
-    else
-      ⟨0, (fun _ => (none, 0)), none, none⟩
+  readLayerTag tally fun work =>
+    ⟨0, (fun i => if i = tally then (none, -1) else if i = flag then
+      (some (some (work tally == some true)), 0) else (none, 0)), none, none⟩
 
 private theorem runsBetween_inspectLayerTallyTag_untagged {m : ℕ} (tally flag : Fin m)
     (cfg : Cfg m Bool Unit input) (hRead : cfg.workTapeSymbols tally ≠ some true) :
@@ -3330,15 +3343,8 @@ private theorem runsBetween_inspectLayerTallyTag_untagged {m : ℕ} (tally flag 
   let tm := inspectLayerTallyTag tally flag
   apply RunsBetween.of_runFrom
   change tm.runFrom (cfg.withState (some false)) 2 = cfg.withState none
-  have hStep : tm.step (cfg.withState (some false)) = cfg.withState none := by
-    rw [step_of_state rfl]
-    have h : (cfg.withState (some false)).workTapeSymbols tally ≠ some true := hRead
-    simp only [tm, inspectLayerTallyTag, tr_ofTr, Bool.false_eq_true, ite_false, h]
-    refine Cfg.ext rfl ?_ (funext fun _ => rfl) ?_ ?_
-    · simp [Action.apply_inputPos, Cfg.withState]
-    · funext i
-      simp [Action.apply_workTapePos, Cfg.withState]
-    · simp [Action.apply_output, Cfg.withState]
+  have hStep : tm.step (cfg.withState (some false)) = cfg.withState none :=
+    readLayerTag_step_untagged _ _ cfg hRead
   rw [runFrom_succ, runFrom_one, hStep, step_of_halt rfl]
 
 private theorem runsBetween_inspectLayerTallyTag_tagged {m : ℕ} (tally flag : Fin m)
@@ -3355,14 +3361,11 @@ private theorem runsBetween_inspectLayerTallyTag_tagged {m : ℕ} (tally flag : 
   change tm.runFrom (cfg.withState (some false)) 2 = out.withState none
   let next : Cfg m Bool Bool input := ⟨some true, cfg.inputPos, cfg.workTapes,
     (fun i => cfg.workTapePos i + (if i = tally then 1 else 0)), cfg.output⟩
-  have hTag : (cfg.withState (some false)).workTapeSymbols tally = some true := by
+  have hFirst : tm.step (cfg.withState (some false)) = next := by
+    apply readLayerTag_step_tagged
     change cfg.workTapes tally (cfg.workTapePos tally) = some true
     rw [hWord, hOrigin]
     rfl
-  have hFirst : tm.step (cfg.withState (some false)) = next := by
-    rw [step_of_state rfl]
-    simp only [tm, inspectLayerTallyTag, tr_ofTr, Bool.false_eq_true, ite_false, hTag, ite_true]
-    exact advanceLayerTag_apply tally (cfg.withState (some false))
   have hVal : (next.workTapeSymbols tally == some true) = value.isSome := by
     change (cfg.workTapes tally (cfg.workTapePos tally + (if tally = tally then 1 else 0)) ==
       some true) = value.isSome
@@ -3375,7 +3378,7 @@ private theorem runsBetween_inspectLayerTallyTag_tagged {m : ℕ} (tally flag : 
       (tapeOfList_append_single ([] : List Bool) value.isSome).symm
   have hSecond : tm.step next = out.withState none := by
     rw [step_of_state rfl]
-    simp only [tm, inspectLayerTallyTag, tr_ofTr, ite_true, hVal]
+    simp only [tm, inspectLayerTallyTag, readLayerTag, tr_ofTr, ite_true, hVal]
     refine Cfg.ext rfl ?_ ?_ ?_ ?_
     · simp [Action.apply_inputPos, next, out, Cfg.withState]
     · funext i
@@ -3549,14 +3552,9 @@ private theorem inspectAndDispatchLayerExit_spec
     | cons i tail =>
       change (dispatch phase select).runBranch (Dispatch.entry State middle) (i :: tail) =
         some dispatchOut at hDispatch
-      rw [Dispatch.runBranch_entry, hRead] at hDispatch
-      by_cases hi : i = 0
-      · rw [hi, ite_eq_left rfl] at hDispatch
-        obtain ⟨final, hFinal, rfl⟩ := Option.map_eq_some_iff.mp hDispatch
-        exact ⟨tail, final, hi ▸ hSplit, hFinal, (Dispatch.embed_halted_iff route final).mp hDone,
-          hOut⟩
-      · rw [ite_eq_right hi] at hDispatch
-        cases hDispatch
+      rw [Dispatch.runBranch_entry_eq_some_iff, hRead] at hDispatch
+      obtain ⟨rfl, final, hFinal, rfl⟩ := hDispatch
+      exact ⟨tail, final, hSplit, hFinal, (Dispatch.embed_halted_iff route final).mp hDone, hOut⟩
   · intro radius bound hBound hEntry hPhase trace out hr i
     rw [hStart] at hr
     have hPrefix : readAux.runBranch (Sequential.start readAux cfg) before =
@@ -3573,11 +3571,9 @@ private theorem inspectAndDispatchLayerExit_spec
       | cons index tail =>
         change (dispatch phase select).runBranch (Dispatch.entry State middle)
           (index :: tail) = some branch at hAfter
-        rw [Dispatch.runBranch_entry, hRead] at hAfter
-        split at hAfter
-        · obtain ⟨last, hLast, rfl⟩ := Option.map_eq_some_iff.mp hAfter
-          exact hPhase tail last hLast j
-        · contradiction
+        rw [Dispatch.runBranch_entry_eq_some_iff, hRead] at hAfter
+        obtain ⟨_, last, hLast, rfl⟩ := hAfter
+        exact hPhase tail last hLast j
     have h := Sequential.abs_workTapePos_le_of_deterministic_first readAux choice
       hDet hPrefix rfl (hTime.length_le hPrefix) hEntry hChoice hr i
     rwa [max_eq_right hBound] at h
@@ -4495,11 +4491,14 @@ private theorem nativeLayerRound_split {m a b : ℕ} {S Scan Advance Verdict : T
   have hBlank : clearLayerControllerTally flag root = blank :=
     padLayerExit_replaceFlag a b cfg [true] [] marks visited
   rw [hBlank] at hErase
-  obtain ⟨hEraseClock, ⟨setup, hSetup, hSetupUnique⟩⟩ :=
+  obtain ⟨hEraseClock, ⟨setup, hSetup, _⟩⟩ :=
     deterministicAux_runBetween (clearWorkTapes Bool [flag]) root
       (blank.tapes.withState none) hErase
   let cleaned : AuxPDA.Cfg _ Bool Bool (layerMachineState clear) input :=
     ⟨blank.tapes.withState none, blank.stack⟩
+  have hSetupRun : clear.runBranch clearEntry setup = some cleaned := hSetup
+  have hDet := ofDeterministic_actions_length_le_one (input := input) (Stack := Bool)
+    (clearWorkTapes Bool [flag])
   have hRest : Sequential.start rest cleaned = Sequential.left follow liftedEntry :=
     Sequential.start_seq lifted follow _
   obtain ⟨hLiftedTime, hLiftedRun⟩ := nativeLayerScan_lift a b scan cfg [] marks visited
@@ -4507,10 +4506,9 @@ private theorem nativeLayerRound_split {m a b : ℕ} {S Scan Advance Verdict : T
   refine ⟨setup, ?_, ?_, ?_, ?_⟩
   · intro tailClock hTail
     rw [hEntry]
-    apply Sequential.haltsWithin_left clear rest hEraseClock
-    intro indices middle hr hh
-    have he : middle = cleaned := (hSetupUnique indices middle hr hh).2
-    rw [he, hRest]
+    apply Sequential.haltsWithin_left_of_deterministic_first clear rest hDet hEraseClock
+      hSetupRun rfl
+    rw [hRest]
     apply Sequential.haltsWithin_left lifted follow hLiftedTime
     intro trace reached run done
     rw [hLiftedRun trace] at run
@@ -4518,8 +4516,7 @@ private theorem nativeLayerRound_split {m a b : ℕ} {S Scan Advance Verdict : T
     exact hTail trace raw hb done
   · intro before raw hr hh after
     change (clear.seq rest).runBranch start (setup ++ (before ++ after)) = _
-    rw [hEntry, Sequential.runBranch_suffix clear rest
-      (show clear.runBranch clearEntry setup = some cleaned from hSetup) rfl, hRest]
+    rw [hEntry, Sequential.runBranch_suffix clear rest hSetupRun rfl, hRest]
     have hPrefix : lifted.runBranch liftedEntry before =
         some (padLayerExit a b raw [] marks visited) := by
       rw [hLiftedRun before, hr, Option.map_some]
@@ -4527,12 +4524,9 @@ private theorem nativeLayerRound_split {m a b : ℕ} {S Scan Advance Verdict : T
     rfl
   · intro trace out hr hh
     rw [hEntry] at hr
-    obtain ⟨first, mid, afterSetup, last, hSplit, hFirst, hFirstDone, hAfterSetup, hLast, hOut⟩ :=
-      Sequential.exists_runBranch_split clear rest hr hh
-    obtain ⟨hFirstEq, hMidEq⟩ := hSetupUnique first mid hFirst hFirstDone
-    subst first
-    subst mid
-    change rest.runBranch (Sequential.start rest cleaned) afterSetup = some last at hAfterSetup
+    obtain ⟨afterSetup, last, hSplit, hAfterSetup, hLast, hOut⟩ :=
+      (Sequential.runBranch_eq_some_iff_halted_after_deterministic_first clear rest hDet
+        hSetupRun rfl out hh trace).mp hr
     rw [hRest] at hAfterSetup
     obtain ⟨before, reached, after, final, hSplit', hBefore, hBeforeDone,
       hAfter, hAfterDone, rfl⟩ :=
@@ -4540,13 +4534,11 @@ private theorem nativeLayerRound_split {m a b : ℕ} {S Scan Advance Verdict : T
     rw [hLiftedRun before] at hBefore
     obtain ⟨raw, hRaw, rfl⟩ := Option.map_eq_some_iff.mp hBefore
     exact ⟨before, raw, after, final, hSplit.trans (congrArg (setup ++ ·) hSplit'),
-      hRaw, hBeforeDone, hAfter, hAfterDone, hOut⟩
+      hRaw, hBeforeDone, hAfter, hAfterDone, hOut.symm⟩
   · intro radius bound hRadius hVisited hOne hHead hFollow trace out hr i
     rw [hEntry] at hr
     have hEntryHead := paddedLayerExit_headRadius a b cfg [true] marks visited radius
       (hHead [] (Sequential.start scan cfg) rfl) hVisited hOne
-    have hDet := ofDeterministic_actions_length_le_one (input := input) (Stack := Bool)
-      (clearWorkTapes Bool [flag])
     have hRestHeads indices bodyOut (hRun : rest.runBranch (Sequential.start rest cleaned)
         indices = some bodyOut) :
         ∀ j, |bodyOut.tapes.workTapePos j| ≤ (bound : ℤ) := by
@@ -5316,11 +5308,8 @@ private theorem nativeSeedRetry_of_run {m a b : ℕ} {S T : Type}
   refine ⟨?_, seq_actions_length_le_one lifted finish hLiftDet
     (ofDeterministic_actions_length_le_one rearm), ?_, ?_⟩
   · rw [hEntry]
-    apply Sequential.haltsWithin_left lifted finish hLiftTime
-    intro tr out hr hh
-    have he := runBranch_unique_of_actions_length_le_one lifted hLiftDet hr hLifted hh hMiddle
-    rw [he, hLifted, Option.some.injEq] at hr
-    exact hr.symm ▸ hFinishTime
+    exact Sequential.haltsWithin_left_of_deterministic_first lifted finish hLiftDet hLiftTime
+      hLifted hMiddle hFinishTime
   · exact ⟨before ++ after, hEntry.symm ▸
       Sequential.runBranch_append lifted finish hLifted hMiddle hAfter⟩
   · intro trace out hr
@@ -5462,7 +5451,7 @@ private theorem compiledSeedRetry_run {A : Type} (encA : A ↪ List Bool)
   intro m restart restartCost kernelClock clock origin kernelSpace
   let entryFactor := origin + markFactor
   let radiusFactor := entryFactor + kernelSpace + markFactor + 3
-  intro a visited context n m' hVisited fits S cfg complete hTally start
+  intro a visited context n _ hVisited fits S cfg complete hTally start
   let L := n.log2 + 1
   let entry := entryFactor * L
   let span := entry + kernelSpace * L
@@ -6162,7 +6151,7 @@ private theorem exists_compiledLayerSeedLoop {A : Type} {encA : A ↪ List Bool}
   let _ : Finite Control := hFinite
   refine ⟨core, capacity, kCmd, kReply, aBank, vBank, layout, markerFactor, workspaceFactor,
     Option Control, machine, clock, spaceFactor, retry, inferInstance, hPoly, ?_⟩
-  intro a seed w marks marker width request status result S base hBase hZero start
+  intro a seed w marks marker width request _ result S base hBase hZero start
   have hTop (g : Fin (count (n a))) : (C a).layer g ≤ marks + 1 := by
     let e := balancedGateEquivFin (compiledSurfaceCount mStack mState k (n a) (s (n a)))
       (compiledRounds (t (n a)))
@@ -6369,17 +6358,15 @@ private theorem prepareThenRun {m : ℕ} {S P Q : Type}
         run.runBranch (Sequential.start run ready) tail = some result ∧
         result.Halted ∧ out = Sequential.right result := by
     rw [hEntry] at hr
-    obtain ⟨setupTrace, mid, suffix, reached, hTrace, hBefore, hMid, hTail, hHalt, hOut⟩ :=
-      Sequential.exists_runBranch_split prepare run hr hh
-    obtain ⟨rfl, rfl⟩ := hFixed setupTrace mid hBefore hMid
-    exact ⟨suffix, reached, hTrace, hTail, hHalt, hOut⟩
+    obtain ⟨suffix, reached, hTrace, hTail, hHalt, hOut⟩ :=
+      (Sequential.runBranch_eq_some_iff_halted_after_deterministic_first prepare run hDet
+        hReady hStop out hh trace).mp hr
+    exact ⟨suffix, reached, hTrace, hTail, hHalt, hOut.symm⟩
   obtain ⟨tail, ⟨last, hl, hend, hSelected⟩, hOnly⟩ := hUnique
   refine ⟨?_, ⟨before ++ tail, ⟨Sequential.right last, ?_, ?_, hSelected⟩, ?_⟩, ?_, ?_⟩
   · rw [hEntry]
-    apply Sequential.haltsWithin_left prepare run hPrep
-    intro setupTrace mid hr hh
-    rw [(hFixed setupTrace mid hr hh).2]
-    exact hRun
+    exact Sequential.haltsWithin_left_of_deterministic_first prepare run hDet hPrep
+      hReady hStop hRun
   · rw [hEntry]
     exact Sequential.runBranch_append prepare run hReady hStop hl
   · exact Option.map_eq_none_iff.mpr hend
@@ -6462,7 +6449,7 @@ private theorem exists_compiledSeedSearch {A : Type} {encA : A ↪ List Bool}
   let _ : Finite retry.State := retry.finite
   refine ⟨core, capacity, kCmd, kReply, aBank, vBank, layout, markerFactor,
     Option (retry.State ⊕ Sweep), machine, clock, spaceFactor, inferInstance, hBounded, ?_⟩
-  intro a marker marks status cold start result
+  intro a marker marks _ cold start result
   let width := workspaceFactor * ((n a).log2 + 1)
   let L := (n a).log2 + 1
   let radius := spaceFactor * L
@@ -7509,7 +7496,6 @@ private theorem bootWriterStage {m k scratch : ℕ} {Q : Type}
   obtain ⟨hClock, ⟨trace, hExact⟩, hSpace⟩ := placeWordWriter writer e wide word clock radius
     hInput hB hZ hW hTime hRun hPrefix
   refine ⟨hClock, ⟨trace, ?_⟩, hSpace⟩
-  let target := bootScratchCfg scratch (replaceWorkWord cfg dest word)
   have h := congrArg (fun c => c.tapes.withState (none : Option Q))
     (replaceWorkWord_embed cfg pad (fun _ _ => none) (fun _ => 0) dest word)
   have hAnswer := congrArg (fun tapes => some (⟨tapes, cfg.stack⟩ :
@@ -7539,10 +7525,8 @@ private theorem BootStage.seq {m : ℕ} {P Q : Type}
     exact hr.symm
   refine ⟨?_, ⟨before ++ after, ?_⟩, ?_⟩
   · rw [hStart]
-    apply Sequential.haltsWithin_left prepare run hPrep.time
-    intro tr out hr hh
-    rw [hUniq tr out hr hh]
-    exact hRun.time
+    exact Sequential.haltsWithin_left_of_deterministic_first prepare run hDet hPrep.time
+      hb rfl hRun.time
   · rw [hStart]
     exact Sequential.runBranch_append prepare run hb rfl ha
   · intro trace out hr

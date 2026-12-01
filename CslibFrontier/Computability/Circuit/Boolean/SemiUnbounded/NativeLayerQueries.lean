@@ -709,8 +709,6 @@ private theorem updatePackedReplayRegister_runBranch {k m : ℕ} {Q : Type}
     change query (Fin.last (k + 1)) ≠ copy 0
     rw [← hshared, hstate, regs.injective.ne_iff]
     decide
-  have hreply := InputPrefix.config_wordsCfg (input := input) pre (delimit_ne_nil word)
-    (none : Option Q) (Function.update (fun _ => []) (Fin.last k) answer) []
   have hPrefix := embed_inputPrefix_prefixTape (input := input) query pre (delimit_ne_nil word)
     (none : Option Q) (Function.update (fun _ => []) (Fin.last k) answer) []
     ready.workTapes ready.workTapePos
@@ -749,7 +747,7 @@ private theorem updatePackedReplayRegister_runBranch {k m : ℕ} {Q : Type}
         constructor
         · rw [← hshared, embed_workTapes_embed]
           simp [FreezeInput.atPos, tapesCfg]
-        · rw [embed_workTapePos_embed, hreply, ← hshared, embed_workTapePos_embed]
+        · rw [hPrefix.2, ← hshared, embed_workTapePos_embed]
           simp [FreezeInput.atPos, tapesCfg]
       | cast j =>
         rw [embed_workTapes_of_notMem_range _ _ _ _ (hsep j), hblank j,

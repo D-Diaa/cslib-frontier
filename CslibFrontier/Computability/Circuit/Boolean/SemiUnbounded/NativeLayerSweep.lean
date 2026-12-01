@@ -1106,8 +1106,7 @@ private theorem NativeLayerScanData.visit_runBranch
         ReplayBufferedQuery recordTM input (encLayerScanRecord (weight, r))
             (encLayerScanRegisters (r.record weight.total)) recordClock recordSpace ∧
           layerRecordClock weight r recordClock ≤ updateClock) →
-      ReplayVisitReady layout root ([] : List (Fin N)) ⟨seed, 0⟩ ∧
-        machine.HaltsWithin (resetCost + (replayClock + (max updateClock 1 + 1))) start ∧
+      machine.HaltsWithin (resetCost + (replayClock + (max updateClock 1 + 1))) start ∧
         (∃ resetTrace,
           (∀ before mid, replay.runBranch root before = some mid → mid.Halted →
             mid.tapes.workTapeSymbols layout.gate.status = some true →
@@ -1142,7 +1141,7 @@ private theorem NativeLayerScanData.visit_runBranch
               (max (resetRadius startRadius) (max (replayRadius + 1) recordRadius) : ℕ) := by
   intro kept lift reset act machine start root resetCost resetRadius
     replayClock recordClock recordSpace updateClock totalAt hclock hready hcallback
-  obtain ⟨hroot, hresetClock, ⟨resetTrace, hprefix, hall⟩, hresetPos⟩ :=
+  obtain ⟨_, hresetClock, ⟨resetTrace, hprefix, hall⟩, hresetPos⟩ :=
     ready.reset_runBranch prepared resetTM hz resetClock resetSpace hreset
   obtain ⟨hact, happend, hsplit, hactPos⟩ := ready.replayAndRecord_runBranch replay root recordTM hr
     replayClock recordClock recordSpace updateClock hclock totalAt hready hcallback
@@ -1166,7 +1165,7 @@ private theorem NativeLayerScanData.visit_runBranch
     rfl
   have hphase : act.HaltsWithin (replayClock + (max updateClock 1 + 1))
       (Sequential.start act middle) := hentry.symm ▸ hact
-  refine ⟨hroot.withState (some replay.q₀), ?_, ⟨resetTrace, ?_, ?_⟩, ?_⟩
+  refine ⟨?_, ⟨resetTrace, ?_, ?_⟩, ?_⟩
   · rw [hstart]
     exact Sequential.haltsWithin_left_of_unique_first reset act hresetClock
       (fun trace out hrun hh => (hall trace out hrun hh).2) hphase
@@ -2355,7 +2354,7 @@ private theorem NativeLayerScanReady.nativeGate_runBranch
     obtain ⟨hq, ht, hw⟩ := hreset total (hweight.symm.trans hprepared.weight_word)
     have hrecordBounded trace out hrun hh hs :=
       hrecord trace out hrun hh hs (checked.bounded trace out hrun hh hs)
-    obtain ⟨_, hvClock, ⟨resetTrace, hvComplete, hvSound⟩, hvSpace⟩ :=
+    obtain ⟨hvClock, ⟨resetTrace, hvComplete, hvSound⟩, hvSpace⟩ :=
       hdata.visit_runBranch hprepared replay resetTM hz recordTM hr resetClock resetSpace hq
         replayClock recordClock recordSpace updateClock totalAt checked.halts checked.ready
         (fun trace out hrun hh hs => ⟨(hrecordBounded trace out hrun hh hs).1,
@@ -10328,11 +10327,13 @@ private theorem layerChildPhase_fromPublication {core capacity big k commandWork
     value reset phase start fuel replyCost pubCost childClock resetClock span
   have hOutside := placement.routeOutside
   have hRoute : route 2 = commandBank.registers 3 := placement.state
-  have hRouted := layerChildController_entryTapes e command outer (fun j hj => by
+  have hExtraBlank (j : Fin 8) (hj : 4 ≤ j.val) :
+      outer.tapes.workTapes (e j) = tapeOfList [] ∧ outer.tapes.workTapePos (e j) = 0 := by
     obtain ⟨hw, hp⟩ := hExtra j hj
     exact ⟨(embed_workTapes_of_notMem_range pad nested.tapes outerTapes outerHeads
       (hOutside j)).trans hw, (embed_workTapePos_of_notMem_range pad nested.tapes
-        outerTapes outerHeads (hOutside j)).trans hp⟩)
+      outerTapes outerHeads (hOutside j)).trans hp⟩
+  have hRouted := layerChildController_entryTapes e command outer hExtraBlank
   have hStart : Sequential.start phase base = start :=
     layerChildController_embeddedEntry e pad nested command outerTapes outerHeads hOutside phase
   rw [← hStart]
@@ -10427,12 +10428,6 @@ private theorem layerChildPhase_fromPublication {core capacity big k commandWork
         outer.tapes.workTapes (route j) = tapeOfList [] ∧
           outer.tapes.workTapePos (route j) = 0 :=
       ⟨(hController.routeBlank j hj).trans tapeOfList_nil.symm, hController.routeOrigin j⟩
-    have hExtraBlank (j : Fin 8) (hj : 4 ≤ j.val) :
-        outer.tapes.workTapes (e j) = tapeOfList [] ∧ outer.tapes.workTapePos (e j) = 0 := by
-      obtain ⟨hw, hp⟩ := hExtra j hj
-      exact ⟨(embed_workTapes_of_notMem_range pad nested.tapes outerTapes outerHeads
-        (hOutside j)).trans hw, (embed_workTapePos_of_notMem_range pad nested.tapes
-        outerTapes outerHeads (hOutside j)).trans hp⟩
     have hClean := layerChildController_resetOutside e pad outer pubExit command (reported mid)
       hRouteBlank hExtraBlank (by rw [← hPub]; exact hExit) i hi hStateTape
     have hw := congrArg (fun c : Cfg big Bool Unit input => c.workTapes i) hData
