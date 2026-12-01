@@ -142,20 +142,21 @@ returned value, and the state. -/
 abbrev Data : Type := ((Par × Req) × Option (Σ k, (P.proc k).Z) × Option β) × σ
 
 /-- The data of a frame in control. -/
-def data (x : (((P.Frame × Option β) × List P.Frame) × σ) × α) : P.Data :=
-  (((P.par (((x.1.1.1.1.1, x.1.1.2), x.1.2), x.2), x.1.1.1.1.1), (x.1.1.1.1.2, x.1.1.1.2)), x.1.2)
+def data : (((P.Frame × Option β) × List P.Frame) × σ) × α → P.Data :=
+  fun (((((q, z), o), l), s), a) => (((P.par (((q, l), s), a), q), (z, o)), s)
 
 /-- The answer of a procedure from the data. -/
-noncomputable def ansProc (k : P.κ) (x : P.Data) : ((P.Frame × P.Frame) ⊕ β) × σ :=
-  (P.wrap x.1.1.2 k ((P.proc k).again x.1.1.1 (x.1.2.1.bind (untag k)) x.1.2.2), x.2)
+noncomputable def ansProc (k : P.κ) : P.Data → ((P.Frame × P.Frame) ⊕ β) × σ :=
+  fun (((p, q), z, o), s) => (P.wrap q k ((P.proc k).again p (z.bind (untag k)) o), s)
 
 /-- The answer of a leaf from the data. -/
-def ansLeaf (x : P.Data) : ((P.Frame × P.Frame) ⊕ β) × σ :=
-  ((.inr (P.leaf (x.1.1, x.2)).1), (P.leaf (x.1.1, x.2)).2)
+def ansLeaf : P.Data → ((P.Frame × P.Frame) ⊕ β) × σ :=
+  fun ((pq, _), s) => let (v, s') := P.leaf (pq, s); (.inr v, s')
 
 /-- The answer from the data. -/
 noncomputable def ans (x : P.Data) : ((P.Frame × P.Frame) ⊕ β) × σ :=
-  (P.kind x.1.1.2).elim (P.ansLeaf x) fun k => P.ansProc k x
+  let ((pq, _), _) := x
+  (P.kind pq.2).elim (P.ansLeaf x) fun k => P.ansProc k x
 
 /-- The body of the recursion. -/
 noncomputable def body (x : (((P.Frame × Option β) × List P.Frame) × σ) × α) :

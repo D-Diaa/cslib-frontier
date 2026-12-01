@@ -70,7 +70,7 @@ variable {Par Q β R R' ι : Type} {encP : Par ↪ List Bool} {encQ : Q ↪ List
   Z := Unit
   enc := encUnit
   start _ := ()
-  view p := p.2.2.elim (.inl ((), q p.1)) fun b => .inr (f (p.1, b))
+  view := fun (p, _, o) => o.elim (.inl ((), q p)) fun b => .inr (f (p, b))
   script p := .ask (q p) fun b => .ret (f (p, b))
   Saves p _ q' := q' = q p
   Res p r := ∃ b, r = f (p, b)
@@ -127,8 +127,8 @@ variable (p : Proc encP encQ encB encR) (k : Proc (encPair encP encR) encQ encB 
   Z := p.Z ⊕ R × Option k.Z
   enc := encSum p.enc (encPair encR (encOption k.enc))
   start x := .inl (p.start x)
-  view x := x.2.1.elim (fun z => seqFst p k noop (p.view (x.1, (z, x.2.2)))) fun y =>
-    seqSnd p k (y.1, again k (x.1, y.1) y.2 x.2.2)
+  view := fun (x, z, o) => z.elim (fun z => seqFst p k noop (p.view (x, (z, o)))) fun y =>
+    seqSnd p k (y.1, again k (x, y.1) y.2 o)
   script x := seqScript noop (p.script x) fun r => k.script (x, r)
   Saves x z q := z.elim (fun z => p.Saves x z q) fun y => p.Res x y.1 ∧
     ((y.2 = none ∧ q = noop) ∨ ∃ z, y.2 = some z ∧ k.Saves (x, y.1) z q)
@@ -325,10 +325,10 @@ variable (p : Proc (encPair encP (encPair encR encI)) encQ encB encR) (noop : Q)
 
 /-- The answer of a loop, from that of a round. -/
 @[expose] def loopAns (p : Proc (encPair encP (encPair encR encI)) encQ encB encR) (noop : Q)
-    (next : Par × ι → Option ι) (q : (Par × R × ι) × ((p.Z × Q) ⊕ R)) :
-    (Option ((R × ι) × Option p.Z) × Q) ⊕ R :=
-  q.2.elim (fun q' => .inl (some (q.1.2, some q'.1), q'.2)) fun r =>
-    (next (q.1.1, q.1.2.2)).elim (.inr r) fun j => .inl (some ((r, j), none), noop)
+    (next : Par × ι → Option ι) : (Par × R × ι) × ((p.Z × Q) ⊕ R) →
+      (Option ((R × ι) × Option p.Z) × Q) ⊕ R :=
+  fun ((x, ri), a) => a.elim (fun (z, q) => .inl (some (ri, some z), q)) fun r =>
+    (next (x, ri.2)).elim (.inr r) fun j => .inl (some ((r, j), none), noop)
 
 theorem loopAns_space
     (hnext : ComputableInSpace next (encPair encP encI) (encOption encI)
@@ -370,12 +370,12 @@ theorem loopAns_space
   Z := Option ((R × ι) × Option p.Z)
   enc := encOption (encPair (encPair encR encI) (encOption p.enc))
   start x := (first x).map fun i => ((init x, i), none)
-  view x := x.2.1.elim (.inr (init x.1)) fun y =>
-    loopAns p noop next ((x.1, y.1), again p (x.1, y.1) y.2 x.2.2)
+  view := fun (x, z, o) => z.elim (.inr (init x)) fun (ri, z) =>
+    loopAns p noop next ((x, ri), again p (x, ri) z o)
   script x := loopScript noop (fun r i => p.script (x, r, i)) (init x) (items x)
   Res x r := Inv x none r
-  Saves x z q := ∃ y, z = some y ∧ y.1.2 ∈ items x ∧ Inv x (some y.1.2) y.1.1 ∧
-    ((y.2 = none ∧ q = noop) ∨ ∃ z, y.2 = some z ∧ p.Saves (x, y.1) z q)
+  Saves x z q := ∃ r i o, z = some ((r, i), o) ∧ i ∈ items x ∧ Inv x (some i) r ∧
+    ((o = none ∧ q = noop) ∨ ∃ z', o = some z' ∧ p.Saves (x, r, i) z' q)
   start_space := by
     have h := optionElimSnd (encP := encP) (encA := encI)
       (encE := encOption (encPair (encPair encR encI) (encOption p.enc)))
@@ -409,8 +409,8 @@ theorem loopAns_space
           p.Z) × Option β =>
           c.1.elim (.inr (init x)) fun y =>
             loopAns p noop next ((x, y.1), again p (x, y.1) y.2 c.2))
-          (fun z q => ∃ y, z = some y ∧ y.1.2 ∈ items x ∧ Inv x (some y.1.2) y.1.1 ∧
-            ((y.2 = none ∧ q = noop) ∨ ∃ z, y.2 = some z ∧ p.Saves (x, y.1) z q))
+          (fun z q => ∃ r i o, z = some ((r, i), o) ∧ i ∈ items x ∧ Inv x (some i) r ∧
+            ((o = none ∧ q = noop) ∨ ∃ z', o = some z' ∧ p.Saves (x, r, i) z' q))
           (loopScript noop (fun r i => p.script (x, r, i)) r' L)
           (L.head?.map fun j => ((r', j), none), c)) :
         ∀ (q : Script Q β R) (c : Option p.Z × Option β), q.All (p.Res (x, r, i)) →
@@ -419,8 +419,8 @@ theorem loopAns_space
         Script.Follows (fun c : Option ((R × ι) × Option p.Z) × Option β =>
           c.1.elim (.inr (init x)) fun y =>
             loopAns p noop next ((x, y.1), again p (x, y.1) y.2 c.2))
-          (fun z q => ∃ y, z = some y ∧ y.1.2 ∈ items x ∧ Inv x (some y.1.2) y.1.1 ∧
-            ((y.2 = none ∧ q = noop) ∨ ∃ z, y.2 = some z ∧ p.Saves (x, y.1) z q))
+          (fun z q => ∃ r i o, z = some ((r, i), o) ∧ i ∈ items x ∧ Inv x (some i) r ∧
+            ((o = none ∧ q = noop) ∨ ∃ z', o = some z' ∧ p.Saves (x, r, i) z' q))
           (match L with
             | [] => q
             | j :: L => seqScript noop q fun r' =>
@@ -435,8 +435,8 @@ theorem loopAns_space
         rcases L with _ | ⟨j, L⟩
         · simp only [Script.Follows, Option.elim_some, loopAns, again_eq, hq', Sum.elim_inr, hi,
             List.head?_nil, Option.elim_none]
-        · refine ⟨some ((v, j), none), ?_, ⟨_, rfl, hLm j List.mem_cons_self, hv, .inl ⟨rfl, rfl⟩⟩,
-            fun b => ?_⟩
+        · refine ⟨some ((v, j), none), ?_,
+            ⟨_, _, _, rfl, hLm j List.mem_cons_self, hv, .inl ⟨rfl, rfl⟩⟩, fun b => ?_⟩
           · simp only [Option.elim_some, loopAns, again_eq, hq', Sum.elim_inr, hi, List.head?_cons]
           · exact hL v (some b) hv (by simp)
       | ask q next' ih =>
@@ -446,16 +446,16 @@ theorem loopAns_space
             .inl (some ((r, i), some z), q) := by
           simp only [loopAns, again_eq, hz, Sum.elim_inl]
         rcases L with _ | ⟨j, L⟩
-        · exact ⟨some ((r, i), some z), hz', ⟨_, rfl, him, hr, .inr ⟨z, rfl, hS⟩⟩,
+        · exact ⟨some ((r, i), some z), hz', ⟨_, _, _, rfl, him, hr, .inr ⟨z, rfl, hS⟩⟩,
             fun b => ih b (some z, some b) (hres b) (hnext b)⟩
-        · exact ⟨some ((r, i), some z), hz', ⟨_, rfl, him, hr, .inr ⟨z, rfl, hS⟩⟩,
+        · exact ⟨some ((r, i), some z), hz', ⟨_, _, _, rfl, him, hr, .inr ⟨z, rfl, hS⟩⟩,
             fun b => ih b (some z, some b) (hres b) (hnext b)⟩
     have hall (L : List ι) : ∀ L₀, items x = L₀ ++ L → L ≠ [] → ∀ r c, Inv x L.head? r →
         Script.Follows (fun c : Option ((R × ι) × Option p.Z) × Option β =>
           c.1.elim (.inr (init x)) fun y =>
             loopAns p noop next ((x, y.1), again p (x, y.1) y.2 c.2))
-          (fun z q => ∃ y, z = some y ∧ y.1.2 ∈ items x ∧ Inv x (some y.1.2) y.1.1 ∧
-            ((y.2 = none ∧ q = noop) ∨ ∃ z, y.2 = some z ∧ p.Saves (x, y.1) z q))
+          (fun z q => ∃ r i o, z = some ((r, i), o) ∧ i ∈ items x ∧ Inv x (some i) r ∧
+            ((o = none ∧ q = noop) ∨ ∃ z', o = some z' ∧ p.Saves (x, r, i) z' q))
           (loopScript noop (fun r i => p.script (x, r, i)) r L)
           (L.head?.map fun j => ((r, j), none), c) := by
       induction L with
@@ -640,11 +640,9 @@ theorem saves_forRange {hI : ∀ x, Inv x (lo x) (init x)}
     ∃ r i z', lo x ≤ i ∧ i < hi x ∧ Inv x i r ∧ p.Saves (x, r, i) z' q ∧
       ((p.forRange noop init lo hi hinit hlo hhi Inv hI hs).enc z).length =
         4 * (encR r).length + 2 * (encNat i).length + (p.enc z').length + 5 := by
-  obtain ⟨y, rfl, hy, hr, ⟨-, h⟩ | ⟨z', hz, h⟩⟩ := h
+  obtain ⟨r, i, _, rfl, hy, hr, ⟨-, h⟩ | ⟨z', rfl, h⟩⟩ := h
   · exact absurd h hq
-  · obtain ⟨⟨r, i⟩, _⟩ := y
-    obtain rfl := hz
-    have hmem : lo x ≤ i ∧ i < lo x + (hi x - lo x) := List.mem_range'_1.1 hy
+  · have hmem : lo x ≤ i ∧ i < lo x + (hi x - lo x) := List.mem_range'_1.1 hy
     refine ⟨r, i, z', hmem.1, by omega, hr, h, ?_⟩
     change (encOption (encPair (encPair encR encNat) (encOption p.enc))
       (some ((r, i), some z'))).length = _
@@ -659,11 +657,9 @@ theorem saves_forDown {hI : ∀ x, Inv x (hi x) (init x)}
     ∃ r i z', i < hi x ∧ Inv x (i + 1) r ∧ p.Saves (x, r, i) z' q ∧
       ((p.forDown noop init hi hinit hhi Inv hI hs).enc z).length =
         4 * (encR r).length + 2 * (encNat i).length + (p.enc z').length + 5 := by
-  obtain ⟨y, rfl, hy, hr, ⟨-, h⟩ | ⟨z', hz, h⟩⟩ := h
+  obtain ⟨r, i, _, rfl, hy, hr, ⟨-, h⟩ | ⟨z', rfl, h⟩⟩ := h
   · exact absurd h hq
-  · obtain ⟨⟨r, i⟩, _⟩ := y
-    obtain rfl := hz
-    refine ⟨r, i, z', by simpa using hy, hr, h, ?_⟩
+  · refine ⟨r, i, z', by simpa using hy, hr, h, ?_⟩
     change (encOption (encPair (encPair encR encNat) (encOption p.enc))
       (some ((r, i), some z'))).length = _
     simp only [encOption_some, List.length_cons, length_encPair]

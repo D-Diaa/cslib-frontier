@@ -303,11 +303,9 @@ theorem length_saves_le (t : ℕ) (z : (A.proc encQ encB emit d₀ hQ).Z) (i : F
     (h : (A.proc encQ encB emit d₀ hQ).Saves t z (some (i, j))) :
     ((A.proc encQ encB emit d₀ hQ).enc z).length ≤
       4 * (encNat (t + 4 - j)).length + 8 * Nat.card (Store n D X) + 2 * n + 20 := by
-  obtain ⟨y, rfl, hy, -, ⟨-, h⟩ | ⟨z, hz, h⟩⟩ := h
+  obtain ⟨r, ⟨m, i'⟩, _, rfl, hy, -, ⟨-, h⟩ | ⟨z, rfl, h⟩⟩ := h
   · exact absurd h (by simp)
-  · obtain ⟨⟨r, m, i'⟩, z'⟩ := y
-    obtain rfl : z' = some z := hz
-    have hm : m < t + 5 := by
+  · have hm : m < t + 5 := by
       obtain ⟨m', hm', hq⟩ := List.mem_flatMap.1 hy
       obtain ⟨_, _, hq⟩ := List.mem_map.1 hq
       simp only [Prod.mk.injEq] at hq
