@@ -2083,9 +2083,8 @@ private theorem exists_compiledLayerControllerLoop {A : Type} {encA : A ↪ List
     exists_compiledLayerCommandQuery encA M eStack eState spaceWindow timeFactor timeDegree
       inputFactor
   obtain ⟨core, capacity, layout, S, sweep, sweepClock, sweepFactor, workspaceFactor,
-    markerFactor, _, _, _, _, _, _, _, _, _, _, kReply, R, replyTM, replyClock,
-    replySpace, replyWidth, hS, _, _, hR, hOrigin, hSweepPos, hReplyClock, hSweepClock,
-    _, _, hLayer⟩ :=
+    markerFactor, kReply, R, replyTM, replyClock,
+    replySpace, replyWidth, hS, hR, hOrigin, hSweepPos, hReplyClock, hSweepClock, hLayer⟩ :=
     exists_compiledReusableLayerScan (encA := encA) M eStack eState spaceWindow timeFactor
       timeDegree outputFactor
   let commandClock (n : ℕ) := B * (n + 1) ^ D
@@ -2110,8 +2109,6 @@ private theorem exists_compiledLayerControllerLoop {A : Type} {encA : A ↪ List
     (m + commandSpace + wordFactor + sweepFactor + replySpace + replyWidth + 1)
   let body := compiledLayerControllerBody layout sweep commandTM replyTM
   let bank := controllerCommandBank nested kCmd kReply
-  let guard := layerSucceededChoice (bank.registers 3)
-  let machine := body.repeatWhile guard
   let _ : Finite S := hS
   let _ : Finite Q := hQ
   let _ : Finite R := hR
@@ -2184,7 +2181,7 @@ private theorem exists_compiledLayerControllerLoop {A : Type} {encA : A ↪ List
     ⟨context, some (initialState.mapIndex Fin.val)⟩ at hReady
   have hLevelInit : initialState.RespectsLayer (C a) level := fun _ => trivial
   have hBoundsInit := initialNextLayerState_nativeBounded N (cap (n a))
-  have hLayerTime := (hLayer a level seed).1
+  have hLayerTime := hLayer a level seed
   let query (g : Fin N) : Option ℕ :=
     if h : (C a).layer g = level then (reference ⟨g, h⟩).map (ProofTree.weight w) else none
   have hQueryValue (g : LayerGate (C a) level) :
@@ -2265,7 +2262,7 @@ private theorem exists_compiledLayerControllerLoop {A : Type} {encA : A ↪ List
       change ((Function.update words 5 (encLayerSweepRequest cmd.request)) i).length ≤ _
       rw [Function.update_of_ne hi]
       exact (hw i).trans (by omega)
-    obtain ⟨hRun, _, _, _, _, _, hPublish⟩ := hLayerTime target reference.selected.card
+    obtain ⟨hRun, _, hPublish⟩ := hLayerTime target reference.selected.card
       (∑ child ∈ reference.selected, reference.weightAt w child) prepared hCount hTotal
       hPrepared hRest
     refine ⟨hRun.1, hRun.2, ?_⟩
@@ -2280,8 +2277,7 @@ private theorem exists_compiledLayerControllerLoop {A : Type} {encA : A ↪ List
       cases cmd
       cases hReq
       rfl
-    have hCmd := hPublish hIso rfl rfl
-    obtain ⟨_, _, _, hPublish⟩ := hCmd
+    have hPublish := hPublish hIso rfl rfl
     let routed := layerCommandHandlerEntry
       (layerValueRoute (layerControllerValueTapes (controllerRouteBlock nested kCmd kReply)))
       (some (.child cmd)) current
@@ -6317,32 +6313,6 @@ private theorem coldSeedControllerEntry_complete {core capacity : ℕ} (k q : �
   rw [hClear]
   exact ready
 
-/-- The binary order used by the seed counter has a first min-isolating seed. -/
-private theorem exists_first_compiledLayerSeed {k mStack mState : ℕ} {StackSym State : Type}
-    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
-    (eState : State ≃ Fin mState) (input : List Bool) (space time : ℕ) :
-    let N := compiledGateCount mStack mState k input.length space time
-    let C := compileAuxPDA M eStack eState input space time
-    let width := codeLength N 0
-    let seed := (Cslib.BitString.equivFin width).symm
-    let good (i : Fin (2 ^ width)) := C.IsMinIsolating (C.generatedGateWeight (seed i))
-    ∃ i, good i ∧ ∀ j, good j → i ≤ j := by
-  classical
-  intro N C width seed good
-  obtain ⟨value, hValue⟩ :=
-    compileAuxPDA_exists_minIsolating_seed M eStack eState input space time
-  have hex : ∃ j : ℕ, ∃ hj : j < 2 ^ width, good ⟨j, hj⟩ := by
-    let i := Cslib.BitString.equivFin width value
-    have hi : seed i = value := (Cslib.BitString.equivFin width).symm_apply_apply value
-    refine ⟨i.val, i.isLt, ?_⟩
-    change C.IsMinIsolating (C.generatedGateWeight (seed i))
-    rw [hi]
-    exact hValue
-  obtain ⟨hi, hg⟩ := Nat.find_spec hex
-  refine ⟨⟨Nat.find hex, hi⟩, hg, ?_⟩
-  intro j hj
-  exact Nat.find_min' hex ⟨j.isLt, hj⟩
-
 /-- Exhaustive enumeration of the fixed-width Justesen seeds has polynomial length
 when the gate-count family is polynomially bounded. -/
 private theorem compiledLayerSeedCount_polynomiallyBounded (count : ℕ → ℕ)
@@ -6521,8 +6491,14 @@ private theorem exists_compiledSeedSearch {A : Type} {encA : A ↪ List Bool}
       completion base context ∧
       base.tapes.workTapes tally = tapeOfList (encLayerControllerTally (some none)) ∧
       nextSeedRequest context = request i 0
-  obtain ⟨best, hBest, _⟩ : ∃ i, good i ∧ ∀ j, good j → i ≤ j :=
-    exists_first_compiledLayerSeed M eStack eState (encA a) (s (n a)) (t (n a))
+  obtain ⟨value, hValue⟩ :=
+    compileAuxPDA_exists_minIsolating_seed M eStack eState (encA a) (s (n a)) (t (n a))
+  let equiv := Cslib.BitString.equivFin (codeLength (N (n a)) 0)
+  let best : Seed := equiv value
+  have hBest : good best := by
+    change (C a).IsMinIsolating ((C a).generatedGateWeight (equiv.symm (equiv value)))
+    rw [equiv.symm_apply_apply]
+    exact hValue
   let active (cfg : Controlled) (r : ℕ) :=
     ∃ (i : Seed), i ≤ best ∧ ready cfg i ∧ r = best.val + 1 - i.val
   let selected : Raw → Bool := layerExitSelected flag

@@ -1871,16 +1871,6 @@ private theorem layerContinuation_haltsWithin {m : ℕ} {State S : Type}
   · rw [Bool.eq_false_iff.mpr hb]
     exact (layerContinuationCase_rejected record cfg).1.mono (le_max_right _ _)
 
-private theorem runIfLayerStepSucceeded_haltsWithin {m : ℕ} {State S : Type}
-    (status : Fin m) (record : CountingAuxPDA m Bool Bool State)
-    (cfg : AuxPDA.Cfg m Bool Bool S input) (bound : ℕ)
-    (hbound : cfg.tapes.workTapeSymbols status = some true →
-      record.HaltsWithin bound (Sequential.start record cfg)) :
-    (runIfLayerStepSucceeded status record).HaltsWithin (max bound 1 + 1)
-      (Sequential.start (runIfLayerStepSucceeded status record) cfg) :=
-  layerContinuation_haltsWithin (layerSucceededChoice status) record cfg bound
-    (fun hs => hbound (beq_iff_eq.mp hs))
-
 /-- A completed replay takes a deterministic continuation. On rejection the continuation
 leaves the tally and all other machine data intact. -/
 private noncomputable def finishLayerStepIfSuccessful {m : ℕ} {Replay Record : Type}
@@ -1902,8 +1892,8 @@ private theorem finishLayerStepIfSuccessful_haltsWithin {m : ℕ} {Replay Record
   apply Sequential.haltsWithin_left replay (runIfLayerStepSucceeded status record)
     hreplay
   intro indices mid hr hh
-  exact runIfLayerStepSucceeded_haltsWithin status record mid recordClock
-    (hrecord indices mid hr hh)
+  exact layerContinuation_haltsWithin (layerSucceededChoice status) record mid recordClock
+    (fun hs => hrecord indices mid hr hh (beq_iff_eq.mp hs))
 
 open MultiTapeTM in
 /-- Prefixes of the conditional continuation stay within the replay or callback radius.

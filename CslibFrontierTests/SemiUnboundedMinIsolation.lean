@@ -350,16 +350,6 @@ example (seed : Fin (codeLength 9 0) → Bool) :
   rw [sweep.command_of_indexed exCircuit (by decide) seed rfl state]
   rfl
 
--- The prepared loop drops the rejected trace while retaining both equal successful traces
--- and the accepted trace that reports a false child.
-example (seed : List Bool) :
-    let r : LayerSweepRequest := ⟨9, 2, 0, seed, 17, 253⟩
-    let state : NextLayerState ℕ := ⟨7, some ⟨2, 10, none⟩, .andRight 6 4⟩
-    let call (q : LayerSweepRequest) : List (Option (Option ℕ)) :=
-      if q.target = 6 then [none, some (some 3), some none, some (some 3)] else []
-    r.runPreparedFrom exCircuit (by decide) call 3 (some state) =
-      [some ⟨3, 17, none⟩, some ⟨2, 10, none⟩, some ⟨3, 17, none⟩] := rfl
-
 -- A tied minimum has both completion routing flags and a one-bit result tag.
 open Turing Turing.MultiTapeTM in
 example :
