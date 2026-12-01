@@ -202,6 +202,74 @@ theorem run_cmpProc {c : CmpPar}
   rw [List.take_of_length_le (by simp)] at h'
   simpa using h'
 
+/-! ### Selection -/
+
+/-- The parameters of a count: the last place, the number of operands and an operand. -/
+abbrev CntPar : Type := (ℕ × ℕ) × ℕ
+
+abbrev encCntPar : CntPar ↪ List Bool := encPair (encPair encNat encNat) encNat
+
+/-- A round of a count. -/
+noncomputable def cntRound : Proc (encPair encCntPar (encPair encNat encNat)) encQ encB encNat :=
+  ((cmpProc encB hQ).comap (encP' := encPair encCntPar (encPair encNat encNat))
+    (fun x => (x.1.1.1, some x.2.2, some x.1.2)) (by
+      have hx := fst encCntPar (encPair encNat encNat)
+      have hy := snd encCntPar (encPair encNat encNat)
+      exact budget_prod hx.fst'.fst' (budget_prod (budget_optionSome hy.snd')
+        (budget_optionSome hx.snd')))).map
+    (fun x => if 0 ≤ x.2.val then x.1.2.1 + 1 else x.1.2.1) (by
+      have hx := (fst (encPair encCntPar (encPair encNat encNat)) (encFinite Cmp)).snd'.fst'
+      have hc := snd (encPair encCntPar (encPair encNat encNat)) (encFinite Cmp)
+      refine (budget_ite (budget_finite (encC := encBool) (fun c : Cmp => decide (0 ≤ c.val)) hc)
+        (budget_natAdd hx (budget_const 1)) hx).of_enc_eq fun x => ?_
+      simp only [decide_eq_true_eq])
+
+/-- The number of operands with a prefix at least that of a given one. -/
+noncomputable def cntProc : Proc encCntPar encQ encB encNat :=
+  (cntRound encB hQ).forRange none (fun _ => 0) (fun _ => 0) (fun x => x.1.2) (budget_const 0)
+    (budget_const 0) (fst _ _).snd' (fun _ i r => r ≤ i) (fun _ => le_rfl)
+    (fun _ r i r' _ _ hr hr' => by
+      obtain ⟨c, -, rfl⟩ := hr'
+      dsimp only
+      split_ifs <;> omega)
+
+/-- The parameters of a round of the selection. -/
+abbrev encSelRound : (ℕ × ℕ) × Option ℕ × ℕ ↪ List Bool :=
+  encPair (encPair encNat encNat) (encPair (encOption encNat) encNat)
+
+/-- The new selection: the operand, if it has the rank and a larger prefix. -/
+@[expose] def select (k : ℕ) (b : Option ℕ) (i cnt : ℕ) (c : Cmp) : Option ℕ :=
+  if k ≤ cnt ∧ 0 < c.val then some i else b
+
+/-- A round of the selection: count, and compare with the selected operand. -/
+noncomputable def selRound (k : ℕ) : Proc encSelRound encQ encB (encOption encNat) :=
+  ((cntProc encB hQ).comap (encP' := encSelRound) (fun x => (x.1, x.2.2)) (by
+    have hy := snd (encPair encNat encNat) (encPair (encOption encNat) encNat)
+    exact budget_prod (fst _ _) hy.snd')).seq
+    (((cmpProc encB hQ).comap (encP' := encPair encSelRound encNat)
+      (fun x => (x.1.1.1, some x.1.2.2, x.1.2.1)) (by
+        have hx := fst encSelRound encNat
+        exact budget_prod hx.fst'.fst' (budget_prod (budget_optionSome hx.snd'.snd')
+          hx.snd'.fst'))).map
+      (fun x => select k x.1.1.2.1 x.1.1.2.2 x.1.2 x.2) (by
+        have hx := fst (encPair encSelRound encNat) (encFinite Cmp)
+        have hc := snd (encPair encSelRound encNat) (encFinite Cmp)
+        refine (budget_ite (budget_boolAnd (budget_natLe (budget_const k) hx.snd')
+          (budget_finite (encC := encBool) (fun c : Cmp => decide (0 < c.val)) hc))
+          (budget_optionSome hx.fst'.snd'.snd') hx.fst'.snd'.fst').of_enc_eq fun x => ?_
+        simp only [select, Bool.and_eq_true, decide_eq_true_eq])) none
+
+/-- **The selection of an operand of rank `k`.** -/
+noncomputable def selProc (k : ℕ) : Proc (encPair encNat encNat) encQ encB (encOption encNat) :=
+  (selRound encB hQ k).forRange none (fun _ => none) (fun _ => 0) (fun x => x.2) (budget_const none)
+    (budget_const 0) (snd _ _) (fun _ i r => ∀ b, r = some b → b < i) (fun _ _ h => by simp at h)
+    (fun _ r i r' _ _ hr hr' b hb => by
+      obtain ⟨cnt, -, c, -, rfl⟩ := hr'
+      simp only [select] at hb
+      split_ifs at hb
+      · simp only [Option.some.injEq] at hb; omega
+      · have := hr b hb; omega)
+
 end Cmp
 
 end Cslib.StreamArithmetic
