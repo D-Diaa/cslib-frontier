@@ -125,14 +125,15 @@ theorem run_proc {S : Type} (n : e.ScheduledNode) (hleaf : n.val.leaf? = none)
   · cases h : n.val.child b <;> simp [route, child, answer, NumCtx.step, OperandCall.context, h]
 
 /-- Every present request saved by the scheduled node goes to a shallower operand. Its frame
-is paid by the decrease from the caller's clock, with the same allowance as the local node. -/
+is paid by the decrease from the caller's clock. Both the requested place and the child clock
+are bounded by the caller's clock plus the node's gap. -/
 theorem saves_some {n : e.ScheduledNode} {t k : ℕ} {z : (proc n).Z} {r : e.OperandCall}
     (h : (proc n).Saves (t, k) z (some r)) :
     let c : NumCtx ι := ⟨n.val, t, k⟩
     let next := r.context c
     next.node.depth < c.node.depth ∧
       ((proc n).enc z).length + 64 * next.clock ≤ n.val.slack + 64 * c.clock ∧
-      next.clock ≤ c.clock + n.val.gap := by
+      max next.place next.clock ≤ c.clock + n.val.gap := by
   obtain ⟨q, hq, hr⟩ := h
   obtain _ | ⟨b, j⟩ := q
   · simp [route] at hr

@@ -820,12 +820,13 @@ private theorem saves_coeffProc_some {p : Proc encNumPar (encOption encNat) encD
 
 private theorem length_unit (u : Unit) : (encUnit u).length = 0 := rfl
 
-/-- **The frame that is saved at a request of a digit** is paid by the decrease of the clock. -/
+/-- The saved frame is paid by the decrease of the clock. The requested digit place and the
+child's clock may exceed the caller's clock by at most the node's gap. -/
 theorem length_saves_some_le {n : NumNode ι} {t k : ℕ} {z : n.proc.Z} {q : Bool × ℕ}
     (h : n.proc.Saves (t, k) z (some q)) : ∃ c' : NumCtx ι,
       (⟨n, t, k⟩ : NumCtx ι).step q = some c' ∧
       (n.proc.enc z).length + 64 * c'.clock ≤ n.slack + 64 * n.clock t k ∧
-      c'.clock ≤ n.clock t k + n.gap := by
+      max q.2 c'.clock ≤ n.clock t k + n.gap := by
   obtain ⟨b, j⟩ := q
   have hC₁ := le_frameConst.1
   have hC₂ := le_frameConst.2
@@ -845,7 +846,8 @@ theorem length_saves_some_le {n : NumNode ι} {t k : ℕ} {z : n.proc.Z} {q : Bo
         refine (Nat.add_le_add_right (le_of_eq hl) _).trans ?_
         change 0 + 64 * j ≤ _ + 64 * j
         omega
-      · exact Nat.le_add_right j _
+      · change max j j ≤ j + _
+        exact (max_self j).le.trans (Nat.le_add_right j _)
     · obtain ⟨z₀, ⟨i, j'⟩, hz, hq, hl⟩ := saves_slotProc_some
         (p := sumProc encDig reqN_space) (hg := addPar_space v r) (hf := slotN_space) h
       simp only [slotN, Prod.mk.injEq] at hq
@@ -858,25 +860,25 @@ theorem length_saves_some_le {n : NumNode ι} {t k : ℕ} {z : n.proc.Z} {q : Bo
         change 10 * r + 2 * (encNat 2).length + 120 + 64 * j ≤
           frameConst + 10 * r + 64 * v + 64 * t
         omega
-      · change j ≤ t + (v + 20)
+      · change max j j ≤ t + (v + 20)
         omega
     · obtain ⟨h₁, h₂⟩ := saves_prodProc_some h
       refine ⟨_, rfl, (Nat.add_le_add_right h₂ _).trans ?_, ?_⟩
       · change _ + 64 * j ≤ frameConst + 64 * t
         omega
-      · change j ≤ t + 20
+      · change max j j ≤ t + 20
         omega
     · obtain ⟨h₁, h₂⟩ := saves_pickProc_some h
       refine ⟨_, rfl, (Nat.add_le_add_right h₂ _).trans ?_, ?_⟩
       · change _ + 64 * j ≤ frameConst + 64 * t
         omega
-      · change j ≤ t + 20
+      · change max j j ≤ t + 20
         omega
     · obtain ⟨h₁, h₂⟩ := saves_pickProc_some h
       refine ⟨_, rfl, (Nat.add_le_add_right h₂ _).trans ?_, ?_⟩
       · change _ + 64 * j ≤ frameConst + 64 * t
         omega
-      · change j ≤ t + 20
+      · change max j j ≤ t + 20
         omega
     · obtain ⟨z₀, q, hz, rfl, hl⟩ := saves_slotProc_some
         (p := recipProc encDig reqB_space) (hg := place_space) (hf := budget_id (.refl _)) h
@@ -884,7 +886,7 @@ theorem length_saves_some_le {n : NumNode ι} {t k : ℕ} {z : n.proc.Z} {q : Bo
       refine ⟨_, rfl, (Nat.add_le_add_right (hl.trans_le h₁) _).trans ?_, ?_⟩
       · change 120 + 64 * max j (bif b then t - 1 else t) ≤ frameConst + 64 * t
         cases b <;> simp only [Bool.cond_true, Bool.cond_false] <;> omega
-      · change max j (bif b then t - 1 else t) ≤ t + 20
+      · change max j (max j (bif b then t - 1 else t)) ≤ t + 20
         cases b <;> simp only [Bool.cond_true, Bool.cond_false] <;> omega
   · obtain ⟨z₀, ⟨i, j'⟩, hz, hq, hl⟩ := saves_slotProc_some
       (p := halfProc encDig req2_space) (hg := place_space) (hf := slot2_space) h
@@ -898,9 +900,9 @@ theorem length_saves_some_le {n : NumNode ι} {t k : ℕ} {z : n.proc.Z} {q : Bo
       · change 200 + 64 * max j k ≤ frameConst + 64 * max t k
         omega
     · cases b
-      · change k / 2 + 7 + k / 8 ≤ max t k + 20
+      · change max j (k / 2 + 7 + k / 8) ≤ max t k + 20
         omega
-      · change max j k ≤ max t k + 20
+      · change max j (max j k) ≤ max t k + 20
         omega
   · obtain ⟨h₁, h₂⟩ := saves_prodProc_some h
     refine ⟨_, rfl, (Nat.add_le_add_right h₂ _).trans ?_, ?_⟩
@@ -910,9 +912,9 @@ theorem length_saves_some_le {n : NumNode ι} {t k : ℕ} {z : n.proc.Z} {q : Bo
       · change _ + 64 * j ≤ frameConst + 64 * max t k
         omega
     · cases b
-      · change k / 2 + 7 + k / 8 ≤ max t k + 20
+      · change max j (k / 2 + 7 + k / 8) ≤ max t k + 20
         omega
-      · change j ≤ max t k + 20
+      · change max j j ≤ max t k + 20
         omega
   · obtain ⟨z₀, hz, hl⟩ := saves_coeffProc_some h
     have h₁ := length_alphaProc_le encDig some_space hz
@@ -920,7 +922,7 @@ theorem length_saves_some_le {n : NumNode ι} {t k : ℕ} {z : n.proc.Z} {q : Bo
     refine ⟨_, rfl, (Nat.add_le_add_right (hl.trans_le h₁) _).trans ?_, ?_⟩
     · change 6 * j + 40 + 64 * j ≤ frameConst + 64 * (k / 2 + 7 + k / 8)
       omega
-    · change j ≤ k / 2 + 7 + k / 8 + 20
+    · change max j j ≤ k / 2 + 7 + k / 8 + 20
       omega
   · obtain ⟨z₀, hz, hl⟩ := saves_coeffProc_some h
     have h₁ := length_betaProc_le encDig some_space hz
@@ -928,7 +930,7 @@ theorem length_saves_some_le {n : NumNode ι} {t k : ℕ} {z : n.proc.Z} {q : Bo
     refine ⟨_, rfl, (Nat.add_le_add_right (hl.trans_le h₁) _).trans ?_, ?_⟩
     · change 6 * j + 40 + 64 * j ≤ frameConst + 64 * (k / 2 + 7 + k / 8)
       omega
-    · change j ≤ k / 2 + 7 + k / 8 + 20
+    · change max j j ≤ k / 2 + 7 + k / 8 + 20
       omega
   · have h' : some (b, j) = if isLate (t, k) then some (false, t) else none := h
     split_ifs at h'
@@ -939,7 +941,8 @@ theorem length_saves_some_le {n : NumNode ι} {t k : ℕ} {z : n.proc.Z} {q : Bo
       refine (Nat.add_le_add_right (le_of_eq hl) _).trans ?_
       change 0 + 64 * j ≤ frameConst + 64 * j
       omega
-    · exact Nat.le_add_right j _
+    · change max j j ≤ j + _
+      exact (max_self j).le.trans (Nat.le_add_right j _)
 
 /-- **The frame that is saved at an empty request** is short compared to the clock. -/
 theorem length_saves_none_le {n : NumNode ι} {t k : ℕ} {z : n.proc.Z}
@@ -1003,15 +1006,15 @@ theorem length_saves_none_le {n : NumNode ι} {t k : ℕ} {z : n.proc.Z}
 
 end NumNode
 
-/-- **The constants of an expression**: all saved frames of its nodes are paid by the decrease of
-the clock, up to a constant, and the clock increases by a constant at most. -/
+/-- All saved frames of the expression's nodes are paid by the decrease of the clock, up to a
+constant. The requested place and the child clock are at most the caller's clock plus a constant. -/
 theorem NumExpr.exists_saves_bound {ι : Type} (e : NumExpr ι) : ∃ a g : ℕ, ∀ n ∈ e.nodes,
     ∀ (t k : ℕ) (z : n.proc.Z),
       (n.proc.Saves (t, k) z none → (n.proc.enc z).length ≤ a + 64 * n.clock t k) ∧
       ∀ q, n.proc.Saves (t, k) z (some q) → ∃ c' : NumCtx ι,
         (⟨n, t, k⟩ : NumCtx ι).step q = some c' ∧
         (n.proc.enc z).length + 64 * c'.clock ≤ a + 64 * n.clock t k ∧
-        c'.clock ≤ n.clock t k + g := by
+        max q.2 c'.clock ≤ n.clock t k + g := by
   obtain ⟨a, ha⟩ := (e.finite_nodes.image NumNode.slack).bddAbove
   obtain ⟨g, hg⟩ := (e.finite_nodes.image NumNode.gap).bddAbove
   refine ⟨a, g, fun n hn t k z => ⟨fun h => ?_, fun q h => ?_⟩⟩
