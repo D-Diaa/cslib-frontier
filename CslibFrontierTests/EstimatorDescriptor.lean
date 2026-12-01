@@ -5,6 +5,7 @@ Authors: Christian Reitwiessner
 -/
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ColumnGateDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ColumnMultiplierDigits
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CandidateScan
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CopyParentRead
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CopyPortDigit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorIncrementProc
@@ -545,3 +546,17 @@ example :
       ((call true).context (caller 4)).outer = 3 ∧
       ((call true).context (caller 0)).outer = 0 := by
   exact ⟨rfl, rfl, rfl⟩
+
+open Cslib.Catalytic in
+-- An absent candidate rejects even if a catalytic visit would move the cursor.
+example (cat : VertexCatState 1 1) :
+    let oracle : CandidateEqRequest → ℕ × VertexCatState 1 1 →
+        (Bool × ZMod 2) × ℕ × VertexCatState 1 1
+      | .valid right, s => ((right, 0), s)
+      | .visit _, (x, memory) => ((false, 0), (x + 1, memory))
+      | .noop, s => ((false, 0), s)
+    (candidateEqProc.script ()).run oracle (4, cat) = (false, (4, cat)) := by
+  intro oracle
+  exact run_candidateEqProc none (some 0) oracle 4 cat
+    (by intro b; cases b <;> exact ⟨rfl, rfl⟩) (fun _ => rfl)
+    (fun _ h => nomatch h) (by intro v h; cases h; decide) (fun _ _ h => nomatch h)

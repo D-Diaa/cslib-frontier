@@ -10,8 +10,11 @@ module
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorRow
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorDigits
 public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.CandidateLookup
+public import CslibFrontier.Computability.Catalytic.VertexEqualityProc
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcGuard
+import Mathlib.Tactic.DeriveFintype
 
 /-!
 # Scanning the retained ordinals of an estimator row
@@ -25,12 +28,14 @@ to the current group, keeping the candidate index local.
 * `RowOrdinalQuery`: the reconstructed parameters of an ordinal bit request.
 * `descriptorKeptBitProc`: the candidate scan with the descriptor count as its bound.
 * `descriptorCandidateTest`: the validity test for an old ordinal or a new descriptor.
+* `candidateEqProc`: the guarded catalytic equality test for two candidates.
 
 ## Main results
 
 * `run_descriptorKeptBitProc`: agreement with the kept candidates of the descriptor row.
 * `length_descriptorKeptBitProc_le`: the saved frame and child request fit in the group's slack.
 * `descriptorCandidateTest_spec`: the validity test agrees with the position of a candidate.
+* `run_candidateEqProc`: the comparison restores the catalytic memory and checks equality.
 -/
 
 public section
@@ -40,6 +45,7 @@ namespace Matrix.HierarchyParams.H4RankEnvironment
 open Cslib.Complexity Cslib.Probability Cslib.RowCompression NormalizedMoments
   Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
 open Matrix.FourthRootHierarchyParams
+open Cslib.Catalytic
 
 /-- Test the old ordinal below the preceding list capacity, or decode and visit the new
 descriptor above that capacity. The previous-list reader is used only in the first case. -/
@@ -98,6 +104,135 @@ theorem descriptorCandidateTest_spec {α S : Type} {enc : α ↪ List Bool} {K P
     simp only [descriptorCandidateTest, CandidateRow.cand, candPos, hi, ↓reduceIte,
       descriptorCandidateRow, descPos]
     exact ⟨hok, hr⟩
+
+/-- The two validity checks and the catalytic visits of a candidate comparison. -/
+inductive CandidateEqRequest
+  /-- Check that the selected candidate has an endpoint. -/
+  | valid (right : Bool)
+  /-- Run the catalytic phase at its selected candidate. -/
+  | visit (phase : EqReq)
+  /-- Resume the sequence without changing the state. -/
+  | noop
+  deriving Fintype
+
+/-- The validity bit and the catalytic bit. Each reply uses the field for its request. -/
+noncomputable abbrev encCandidateEqAnswer := encPair encBool (encFinite (ZMod 2))
+
+private noncomputable def candidateEqValid : Proc encUnit (encFinite CandidateEqRequest)
+    encCandidateEqAnswer encBool :=
+  let first : Proc encUnit (encFinite CandidateEqRequest) encCandidateEqAnswer encBool :=
+    Proc.ask (fun _ => .valid false) (fun (_, a) => a.1)
+      (budget_const _) (snd encUnit encCandidateEqAnswer).fst'
+  let enc := encPair encUnit encBool
+  let second : Proc enc (encFinite CandidateEqRequest) encCandidateEqAnswer encBool :=
+    Proc.ask (fun _ => .valid true) (fun (_, a) => a.1)
+      (budget_const _) (snd enc encCandidateEqAnswer).fst'
+  first.seq (second.guard false (snd encUnit encBool)) .noop
+
+private noncomputable abbrev encPhaseRequest := encOption (encFinite EqReq)
+
+private theorem phaseRequest_space : ComputableInSpace (some : EqReq → Option EqReq)
+    (encFinite EqReq) encPhaseRequest fun q => (encFinite EqReq q).length :=
+  budget_optionSome (budget_id (.refl _))
+
+private theorem eqAnswerBit_space :
+    ComputableInSpace (Prod.snd : Bool × ZMod 2 → ZMod 2) encCandidateEqAnswer
+      (encFinite (ZMod 2)) fun a => (encCandidateEqAnswer a).length :=
+  snd encBool (encFinite (ZMod 2))
+
+private def phaseRequest (q : Option EqReq) : CandidateEqRequest := q.elim .noop .visit
+
+private noncomputable def candidateEqPhases : Proc (encPair encUnit encBool)
+    (encFinite CandidateEqRequest) encCandidateEqAnswer encBool :=
+  let raw := eqProc (encP := encPair encUnit encBool) phaseRequest_space Prod.snd eqAnswerBit_space
+  (raw.mapAsk (fun p => phaseRequest p.2)
+    (budget_finite phaseRequest (snd (encPair encUnit encBool) encPhaseRequest))).guard
+    false (snd encUnit encBool)
+
+/-- Compare two candidates by running the catalytic phases only when both validity tests pass. -/
+noncomputable def candidateEqProc :
+    Proc encUnit (encFinite CandidateEqRequest) encCandidateEqAnswer encBool :=
+  candidateEqValid.seq candidateEqPhases .noop
+
+private theorem run_candidateEqValid {S : Type} (o : CandidateEqRequest → S →
+    (Bool × ZMod 2) × S) (s : S) (left right : Bool)
+    (hl : (o (.valid false) s).1.1 = left ∧ (o (.valid false) s).2 = s)
+    (hr : (o (.valid true) s).1.1 = right ∧ (o (.valid true) s).2 = s)
+    (hn : (o .noop s).2 = s) :
+    (candidateEqValid.script ()).run o s = (left && right, s) := by
+  unfold candidateEqValid
+  rw [Proc.script_seq, Proc.run_seqScript (r := left) (s' := s)]
+  · rw [Proc.run_guard, Proc.run_ask]
+    cases left <;> simp [hr.1, hr.2]
+  · simp [Proc.run_ask, hl.1, hl.2]
+  · exact hn
+
+/-- The comparison rejects missing endpoints, otherwise tests equality, and restores both
+the cursor and catalytic memory. The phase callback acts at its selected endpoint. -/
+theorem run_candidateEqProc {κ : Type} {B n : ℕ} (x y : Option ℕ)
+    (o : CandidateEqRequest → κ × VertexCatState B n → (Bool × ZMod 2) × κ × VertexCatState B n)
+    (k : κ) (cat : VertexCatState B n)
+    (hvalid : ∀ b,
+      let ((accepted, _), state) := o (.valid b) (k, cat)
+      accepted = (bif b then y else x).isSome ∧ state = (k, cat))
+    (hn : ∀ s, (o .noop s).2 = s)
+    (hx : ∀ u, x = some u → u < 2 ^ n) (hy : ∀ v, y = some v → v < 2 ^ n)
+    (hvisit : ∀ u v, x = some u → y = some v → ∀ (p : Fin 64) (l : ZMod 2) cat',
+      let r := (vertexEqProc B n).step p (bif (vertexEqProc B n).side p then v else u) (cat', l)
+      let ((_, bit), state) := o (.visit (p, l)) (k, cat')
+      bit = r.2 ∧ state = (k, r.1)) :
+    (candidateEqProc.script ()).run o (k, cat) =
+      (decide (x ≠ none ∧ x = y), (k, cat)) := by
+  have hv := run_candidateEqValid o (k, cat) x.isSome y.isSome (hvalid false)
+    (hvalid true) (hn _)
+  rw [candidateEqProc, Proc.script_seq, Proc.run_seqScript _ _ hv (hn _),
+    candidateEqPhases, Proc.run_guard]
+  cases he : x with
+  | none => simp
+  | some u =>
+    cases hf : y with
+    | none => simp
+    | some v =>
+      simp only [Option.isSome_some, Bool.and_self, ↓reduceIte]
+      let phaseOracle q s := o (phaseRequest q) s
+      let included := eqProc (encP := encPair encUnit encBool) phaseRequest_space
+        Prod.snd eqAnswerBit_space
+      change ((included.script ((), true)).mapAsk phaseRequest).run o (k, cat) = _
+      rw [Proc.run_mapAsk (oracle := phaseOracle) phaseRequest _ (fun _ _ => rfl)]
+      have h := run_eqProc (encP := encPair encUnit encBool) phaseRequest_space Prod.snd
+        eqAnswerBit_space (oracle := phaseOracle) (hx u he) (hy v hf) (hvisit u v he hf)
+        (fun s => hn s) ((), true) cat
+      simpa [included] using h
+
+private theorem length_candidateEqValid (z : candidateEqValid.Z) :
+    (candidateEqValid.enc z).length ≤ 5 := by
+  change (encSum encUnit (encPair encBool (encOption encUnit)) z).length ≤ 5
+  rcases z with u | ⟨b, o⟩
+  · cases u; decide
+  · cases o with
+    | none => cases b <;> decide
+    | some u => cases u; cases b <;> decide
+
+/-- A suspended comparison stores only finite control, regardless of the endpoints' bit width. -/
+theorem length_candidateEqProc_le {z : candidateEqProc.Z} {q : CandidateEqRequest}
+    (h : candidateEqProc.Saves () z q) : (candidateEqProc.enc z).length ≤ 305 := by
+  rcases Proc.saves_seq h with ⟨w, -, hz⟩ | ⟨b, -, ⟨-, hz⟩ | ⟨w, hsub, hz⟩⟩
+  · exact hz.le.trans (Nat.add_le_add_right (length_candidateEqValid w) 1) |>.trans (by decide)
+  · have hb : (encBool b).length = 1 := rfl
+    change (candidateEqProc.enc z).length = 2 * (encBool b).length + 2 at hz
+    rw [hz, hb]
+    decide
+  · cases b
+    · exact False.elim hsub
+    · let core := eqProc (encP := encPair encUnit encBool) phaseRequest_space
+        Prod.snd eqAnswerBit_space
+      obtain ⟨req, hreq, -⟩ : ∃ req, core.Saves ((), true) w req ∧ q = phaseRequest req := hsub
+      have hlen := length_eqProc_le phaseRequest_space Prod.snd eqAnswerBit_space hreq
+      change (candidateEqPhases.enc w).length ≤ 300 at hlen
+      have hb : (encBool true).length = 1 := rfl
+      change (candidateEqProc.enc z).length =
+        2 * (encBool true).length + (candidateEqPhases.enc w).length + 3 at hz
+      omega
 
 /-- Parameters for a bit lookup in the list produced by a group of an estimator row. -/
 structure RowOrdinalQuery where
