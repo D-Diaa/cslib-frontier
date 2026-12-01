@@ -26,6 +26,13 @@ minimum and tie check used in Algorithm 3, lines 10–20. The accumulator record
 the least finite weight is repeated. The gate checker uses this result and the AND branch from
 lines 3–8 to compute each contribution to the next layer's tally. The indexed fold
 `checkNextLayerM` runs that next-layer scan with effectful queries over binary gate IDs.
+
+`NextLayerPhase` and `NextLayerState` track a paused scan. `nextLayerAction` emits a
+`NextLayerAction`, with a `NextLayerResume` continuation for an effectful query.
+`nextLayerAction_decreases` bounds progress, and `nextLayerAction_respectsLayer` restricts
+queries to the previous layer. `runNextLayerController_eq_checkNextLayerM` identifies the
+resumable runner `runNextLayerController` with the indexed fold, while
+`runNextLayerController_congr` lets callers change queries outside the previous layer.
 -/
 
 public section
