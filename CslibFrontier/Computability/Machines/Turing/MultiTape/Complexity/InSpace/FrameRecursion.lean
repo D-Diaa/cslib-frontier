@@ -326,9 +326,8 @@ theorem recWithRuns_proj {χ : Type} {encX : χ ↪ List Bool}
       (budget_prod (budget_prod (budget_prod hinit.fst' (budget_const none)) (budget_const []))
         hinit.snd') (budget_const false)
   have hends (a : α) := ends_of_runs (encB := encB) (encS := encS) (d := d)
-    (z := deliver d [] (f a)) (K := B a) (M := M a) (fun p => hk (proj p.1, p.2)) (by dsimp only
-      [M]; omega)
-    (h a) (by simp)
+    (z := deliver d [] (f a)) (K := B a) (M := M a) (fun p => hk (proj p.1, p.2))
+    (by dsimp only [M]; omega) (h a) (by simp)
     (by
       have := hc₀ a
       simp only [length_encPair] at this
