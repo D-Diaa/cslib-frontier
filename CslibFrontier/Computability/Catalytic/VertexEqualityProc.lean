@@ -98,8 +98,8 @@ noncomputable def eqProc : Proc encP encQ encB encBool :=
 
 section Run
 
-variable {κ : Type} {B n : ℕ} {oracle : Option EqReq → κ × VertexCatState B n →
-  Ans × κ × VertexCatState B n} {x y : ℕ} {k : κ}
+variable {κ Memory : Type} {B n : ℕ} {represent : VertexCatState B n → Memory}
+  {oracle : Option EqReq → κ × Memory → Ans × κ × Memory} {x y : ℕ} {k : κ}
 
 private theorem run_loop_state {ι R σ : Type} {oracle : Option EqReq → σ → Ans × σ}
     (hn : ∀ s, (oracle none s).2 = s) {p : R → ι → Script (Option EqReq) Ans R}
@@ -114,33 +114,33 @@ private theorem run_loop_state {ι R σ : Type} {oracle : Option EqReq → σ �
       rfl
 
 /-- **The equality test** decides the equality of the vertices, if a request acts at the vertex of
-its phase, and it restores the memory. -/
+its phase, and restores the represented memory. -/
 theorem run_eqProc (hx : x < 2 ^ n) (hy : y < 2 ^ n)
     (hv : ∀ (p : Fin 64) (l : ZMod 2) (cat : VertexCatState B n),
       let r := (vertexEqProc B n).step p (bif (vertexEqProc B n).side p then y else x) (cat, l)
-      bit (oracle (some (p, l)) (k, cat)).1 = r.2 ∧
-        (oracle (some (p, l)) (k, cat)).2 = (k, r.1))
+      bit (oracle (some (p, l)) (k, represent cat)).1 = r.2 ∧
+        (oracle (some (p, l)) (k, represent cat)).2 = (k, represent r.1))
     (hn : ∀ s, (oracle none s).2 = s) (z : Par) (cat : VertexCatState B n) :
-    ((eqProc (encP := encP) hQ bit hbit).script z).run oracle (k, cat) =
-      (decide (x = y), (k, cat)) := by
+    ((eqProc (encP := encP) hQ bit hbit).script z).run oracle (k, represent cat) =
+      (decide (x = y), (k, represent cat)) := by
   set P := vertexEqProc B n with hP
-  let G : ZMod 2 × κ × VertexCatState B n → Fin 64 → ZMod 2 × κ × VertexCatState B n :=
+  let G : ZMod 2 × κ × Memory → Fin 64 → ZMod 2 × κ × Memory :=
     fun t p => (bit (oracle (some (p, t.1)) t.2).1, (oracle (some (p, t.1)) t.2).2)
-  have hloop : ((eqLoop (encP := encP) hQ bit hbit).script z).run oracle (k, cat) =
-      (List.finRange 64).foldl G (0, k, cat) := by
+  have hloop : ((eqLoop (encP := encP) hQ bit hbit).script z).run oracle (k, represent cat) =
+      (List.finRange 64).foldl G (0, k, represent cat) := by
     refine run_loop_state hn (G := G) (fun r p s => ?_) _ _ _
     simp only [eqRound, Proc.ask, Script.run_ask, Script.run_ret, G]
   have hfold (L : List (Fin 64)) (l : ZMod 2) (cat : VertexCatState B n) :
-      L.foldl G (l, k, cat) =
+      L.foldl G (l, k, represent cat) =
         let r := L.foldl (fun s p => P.step p (bif P.side p then y else x) s) (cat, l)
-        (r.2, k, r.1) := by
+        (r.2, k, represent r.1) := by
     induction L generalizing l cat with
     | nil => rfl
     | cons p L ih =>
       obtain ⟨h₁, h₂⟩ := hv p l cat
       rw [List.foldl_cons, List.foldl_cons]
-      have hG : G (l, k, cat) p = ((P.step p (bif P.side p then y else x) (cat, l)).2, k,
-          (P.step p (bif P.side p then y else x) (cat, l)).1) := Prod.ext h₁ h₂
+      have hG : G (l, k, represent cat) p = ((P.step p (bif P.side p then y else x) (cat, l)).2, k,
+          represent (P.step p (bif P.side p then y else x) (cat, l)).1) := Prod.ext h₁ h₂
       rw [hG, ih]
   rw [eqProc, Proc.script_map, Script.run_bind, Script.run_ret, hloop, hfold]
   have hrun := run_vertexEqProc hx hy cat 0

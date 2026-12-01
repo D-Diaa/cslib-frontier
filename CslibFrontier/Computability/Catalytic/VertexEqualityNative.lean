@@ -285,7 +285,8 @@ private theorem vertexEqProc_step (p : Fin 64) (v : ℕ) (s : VertexCatState B n
   obtain ⟨⟨T₁, T₂, W⟩, l⟩ := s
   fin_cases p <;> rfl
 
-private theorem vertexEqProc_side (p : Fin 64) :
+/-- Odd phases visit the second vertex. -/
+theorem vertexEqProc_side (p : Fin 64) :
     (vertexEqProc B n).side p = decide (p.val % 2 = 1) := by
   fin_cases p <;> rfl
 

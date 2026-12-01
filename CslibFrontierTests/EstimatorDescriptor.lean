@@ -130,26 +130,57 @@ example :
       D.recursiveVisit p τ 3 2 3 2 11 env (fun _ z => some z) 4 = none := by
   decide
 
--- The native copy test restores the source both for an available target and in a partial block.
+private def copyActionOracle (offset : ℕ) : DescriptorVisitOracle 3 1 (ℕ × ℕ) Bool where
+  cursor := Prod.fst
+  move y s := (y, s.2)
+  left _ s := some (0, (s.1 + offset, s.2))
+  read _ resolve s := (resolve (s.1 + offset)).elim (false, s)
+    (fun y => (true, (s.1, s.2 + y)))
+  undo _ _ s := (s.1 - offset, s.2)
+
+private theorem copyActionOracle_agrees (offset : ℕ) : (copyActionOracle offset).Agrees
+    (fun _ z => some (z + offset)) Prod.snd false (fun y memory => (true, memory + y)) := by
+  refine ⟨fun _ _ => rfl, fun _ _ => rfl, ?_, ?_, ?_, ?_⟩
+  · intro r s token z h
+    rw [(Prod.mk.inj (Option.some.inj h)).2.symm]
+  · intro r resolve s
+    simp only [copyActionOracle, Option.bind_some]
+    cases resolve (s.1 + offset) <;> rfl
+  · intro r resolve s
+    simp only [copyActionOracle]
+    cases resolve (s.1 + offset) <;> rfl
+  · intro r s token z h t ht
+    have hz := (Prod.mk.inj (Option.some.inj h)).2
+    subst z
+    change t.1 = s.1 + offset at ht
+    change (t.1 - offset, t.2) = (s.1, t.2)
+    rw [ht, Nat.add_sub_cancel]
+
+private def copyActionDescriptor : Desc 3 := { descriptor 3 0 0 with kind := .copy 1 3 }
+private def copyActionParams : EstimatorParams := { params with walk := 0, pad := 1 }
+private def copyActionTask : RowTaskData 3 := { storedBin with stage := 1 }
+
+private theorem copyActionVisit (offset : ℕ) (endpoint : Option ℕ)
+    (he : copyActionDescriptor.recursiveVisit copyActionParams copyActionTask 3 2 3 2 11 env
+      (fun _ z => some (z + offset)) 5 = endpoint) :
+    let result := copyActionDescriptor.restoringVisit false copyActionParams copyActionTask
+      3 2 3 2 11 env (copyActionOracle offset) (5, 10)
+    (result.1, result.2.2) = endpoint.elim (false, 10) (fun y => (true, 10 + y)) ∧
+      result.2.1 = 5 := by
+  have h := copyActionDescriptor.restoringVisit_spec false copyActionParams copyActionTask
+    3 2 3 2 11 env (copyActionOracle offset) (fun _ z => some (z + offset)) Prod.snd
+    (fun y memory => (true, memory + y)) (copyActionOracle_agrees offset) (5, 10)
+    (show (5 : ℕ) < 11 by decide) (by decide)
+  rw [show (copyActionOracle offset).cursor (5, 10) = 5 from rfl, he] at h
+  exact h
+
+-- The action uses the completed child vertex. In the partial block it leaves memory unchanged.
 example :
-    let p : EstimatorParams := { params with walk := 0, pad := 1 }
-    let τ : RowTaskData 3 := { storedBin with stage := 1 }
-    let D : Desc 3 := { descriptor 3 0 0 with kind := .copy 1 3 }
-    let read (offset : ℕ) (_ : RowCallData 3) (check : ℕ → Bool) (x : ℕ) :=
-      (check (x + offset), x)
-    let visit (offset : ℕ) := D.restoringCopyVisit false p τ 3 2 3 2 11 env id
-      (fun z _ => z) (read offset) 5
-    visit 0 = (true, 5) ∧ visit 1 = (false, 5) := by
-  intro p τ D read visit
-  have hr (k : ℕ) : (visit k).2 = 5 :=
-    D.restoringCopyVisit_cursor false p τ 3 2 3 2 11 env id (fun z _ => z) (read k)
-      (fun _ _ => rfl) (fun _ _ _ => rfl) 5 (by decide) 1 3 rfl
-  have hv (k : ℕ) : (visit k).1 =
-      (D.recursiveVisit p τ 3 2 3 2 11 env (fun _ z => some (z + k)) 5).isSome :=
-    D.restoringCopyVisit_succeeds p τ 3 2 3 2 11 env id (fun z _ => z) (read k)
-      (fun _ z => some (z + k)) (fun _ _ => rfl) (by intros; simp [read]) 5 1 3 rfl
-  exact ⟨Prod.ext ((hv 0).trans (by decide)) (hr 0),
-    Prod.ext ((hv 1).trans (by decide)) (hr 1)⟩
+    let visit (offset : ℕ) := copyActionDescriptor.restoringVisit false copyActionParams
+      copyActionTask 3 2 3 2 11 env (copyActionOracle offset) (5, 10)
+    (((visit 0).1, (visit 0).2.2) = (true, 17) ∧ (visit 0).2.1 = 5) ∧
+      (((visit 1).1, (visit 1).2.2) = (false, 10) ∧ (visit 1).2.1 = 5) :=
+  ⟨copyActionVisit 0 (some 7) (by decide), copyActionVisit 1 none (by decide)⟩
 
 -- A failed midpoint skips the right action, and either path reverses the left move.
 example :
@@ -557,6 +588,6 @@ example (cat : VertexCatState 1 1) :
       | .noop, s => ((false, 0), s)
     (candidateEqProc.script ()).run oracle (4, cat) = (false, (4, cat)) := by
   intro oracle
-  exact run_candidateEqProc none (some 0) oracle 4 cat
+  exact run_candidateEqProc none (some 0) (represent := id) oracle 4 cat
     (by intro b; cases b <;> exact ⟨rfl, rfl⟩) (fun _ => rfl)
     (fun _ h => nomatch h) (by intro v h; cases h; decide) (fun _ _ h => nomatch h)

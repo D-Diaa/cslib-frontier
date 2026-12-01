@@ -52,12 +52,12 @@ private enc_structure encSweepState : SweepState where
   reg : (encList encNat), acc : encNat, rest : encNat
 
 /-- The fields of the widths, in field order. -/
-private enc_structure encVertexWidths : VertexWidths where
+enc_structure encVertexWidths : VertexWidths where
   top₁ : encNat, digitTop₁ : encNat, len₁ : encNat, top₂ : encNat, digitTop₂ : encNat,
   len₂ : encNat
 
 /-- The fields of the memory, in field order. -/
-private enc_structure encVertexMemory : VertexMemory where
+enc_structure encVertexMemory : VertexMemory where
   reg₁ : (encList encNat), acc₁ : encNat, reg₂ : (encList encNat), acc₂ : encNat,
   table : (encList encNat)
 
@@ -164,7 +164,7 @@ private theorem budget_sweep {α : Type} {enc : α ↪ List Bool} {Bs : α → �
       hlist.length_le)
 
 /-- The space of the passes of the two stages. -/
-private def VertexWidths.size (w : VertexWidths) : ℕ :=
+def VertexWidths.size (w : VertexWidths) : ℕ :=
   (encVertexWidths w).length + w.len₁ * ((encNat w.top₁).length + 1) +
     w.len₂ * ((encNat w.top₂).length + 1)
 
@@ -258,7 +258,9 @@ private theorem budget_outerStep {v : α → ℕ} (hp : ComputableInSpace p enc 
     (encSweepState_acc_budget hsweep) (encVertexMemory_reg₂_budget hm)
     (encVertexMemory_acc₂_budget hm) (encVertexMemory_table_budget hm)
 
-private theorem budget_step {v : α → ℕ} {l : α → ZMod 2}
+/-- Run a catalytic phase within the common register budget, including the space of the
+configured widths. -/
+theorem budget_vertexMemory_step {v : α → ℕ} {l : α → ZMod 2}
     (hp : ComputableInSpace p enc (encFinite (Fin 64)) Bs)
     (hv : ComputableInSpace v enc encNat Bs)
     (hw : ComputableInSpace w enc encVertexWidths Bs)
@@ -523,7 +525,8 @@ theorem nestedVertexEq_inSpace {value : α → κ → ℕ} {height : α → κ �
       have hw' := budget_ofInput hw hctx hS'
       suffices hsize : (fun q : ((Fin 64 × ℕ) × VertexMemory × ZMod 2) × α =>
           (vertexWidths (n q.2) (n q.2)).size) ≼ Bs from
-        budget_step hreg.fst'.fst' hreg.fst'.snd' hw' hreg.snd'.fst' hreg.snd'.snd' hsize
+        budget_vertexMemory_step hreg.fst'.fst' hreg.fst'.snd' hw'
+          hreg.snd'.fst' hreg.snd'.snd' hsize
       obtain ⟨c₁, h₁⟩ := hw'.length_le
       refine ⟨c₁ + 2 * c, fun q => ?_⟩
       have h₂ := h₁ q

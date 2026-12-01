@@ -139,31 +139,43 @@ noncomputable def Desc.encodedEndpoint (D : Desc concreteParams.m)
     result.1.map fun _ => result.2
   else D.recursiveVisit p τ concreteParams.k N M d P σ position x
 
-/-- Test whether a descriptor reaches an accepted endpoint. The exact branch reads the base
-edge, and the recursive branches use visits that restore the shared cursor. -/
-noncomputable def Desc.runEndpointTest {K : ℕ} {S : Type} (D : Desc concreteParams.m)
-    (F : PairedTimeLayerFamily enc) (a : α) (p : EstimatorParams)
+/-- Act at a descriptor endpoint. The exact branch applies the action directly at
+the base edge's destination. Recursive branches use the restoring port visits. -/
+noncomputable def Desc.runEndpointVisit {K : ℕ} {S R : Type} [Fintype R] (fallback : R)
+    (D : Desc concreteParams.m) (F : PairedTimeLayerFamily enc) (a : α) (p : EstimatorParams)
     (τ : RowTaskData concreteParams.m) (N M d P : ℕ) (σ : EnvData 3)
-    (o : DescriptorVisitOracle concreteParams.m K S) (s : S) : Bool × S :=
+    (o : DescriptorVisitOracle concreteParams.m K S R) (action : ℕ → S → R × S)
+    (s : S) : R × S :=
   if D.kind = .exact then
-    ((D.exactVisit F a p τ N M d P σ (o.cursor s)).1.isSome, s)
-  else D.restoringVisit p τ concreteParams.k N M d P σ o s
+    let result := D.exactVisit F a p τ N M d P σ (o.cursor s)
+    result.1.elim (fallback, s) (fun _ => action result.2 s)
+  else D.restoringVisit fallback p τ concreteParams.k N M d P σ o s
 
-/-- Every descriptor branch agrees with its natural-number endpoint and restores the cursor. -/
-theorem Desc.runEndpointTest_spec {K : ℕ} {S : Type} (D : Desc concreteParams.m)
-    (F : PairedTimeLayerFamily enc) (a : α) (p : EstimatorParams)
+/-- Each kind applies the action at the natural-number endpoint, with the original cursor
+restored afterward. The exact action is given the endpoint as a temporary argument. -/
+theorem Desc.runEndpointVisit_spec {K : ℕ} {S R C : Type} [Fintype R] (fallback : R)
+    (D : Desc concreteParams.m) (F : PairedTimeLayerFamily enc) (a : α) (p : EstimatorParams)
     (τ : RowTaskData concreteParams.m) (N M d P : ℕ) (σ : EnvData 3)
-    (o : DescriptorVisitOracle concreteParams.m K S)
-    (lookup : RowCallData concreteParams.m → ℕ → Option ℕ) (ho : o.Agrees lookup)
+    (o : DescriptorVisitOracle concreteParams.m K S R) (action : ℕ → S → R × S)
+    (lookup : RowCallData concreteParams.m → ℕ → Option ℕ)
+    (observe : S → C) (act : ℕ → C → R × C)
+    (ho : o.Agrees lookup observe fallback act)
+    (hact : ∀ y s, let result := action y s
+      (result.1, observe result.2) = act y (observe s) ∧ o.cursor result.2 = o.cursor s)
     (s : S) (hcur : o.cursor s < P) :
-    let result := D.runEndpointTest F a p τ N M d P σ o s
-    result.1 = (D.encodedEndpoint F a p τ N M d P σ (o.cursor s) lookup).isSome ∧
-      o.cursor result.2 = o.cursor s := by
+    let result := D.runEndpointVisit fallback F a p τ N M d P σ o action s
+    (result.1, observe result.2) =
+      (D.encodedEndpoint F a p τ N M d P σ (o.cursor s) lookup).elim (fallback, observe s)
+        (fun y => act y (observe s)) ∧ o.cursor result.2 = o.cursor s := by
   dsimp only
   by_cases hk : D.kind = .exact
-  · simp [Desc.runEndpointTest, Desc.encodedEndpoint, hk]
-  · simpa only [Desc.runEndpointTest, Desc.encodedEndpoint, hk, ↓reduceIte] using
-      D.restoringVisit_spec p τ concreteParams.k N M d P σ o lookup ho s hcur hk
+  · rcases hv : D.exactVisit F a p τ N M d P σ (o.cursor s) with ⟨_ | token, y⟩
+    · simp [Desc.runEndpointVisit, Desc.encodedEndpoint, hk, hv]
+    · simpa only [Desc.runEndpointVisit, Desc.encodedEndpoint, hk, hv, ↓reduceIte,
+        Option.map_some, Option.elim_some] using hact y s
+  · simpa only [Desc.runEndpointVisit, Desc.encodedEndpoint, hk, ↓reduceIte] using
+      D.restoringVisit_spec fallback p τ concreteParams.k N M d P σ o lookup observe act ho s
+        hcur hk
 
 open Classical in
 /-- The natural-number endpoint agrees with the sparse term's endpoint, including rejection. -/

@@ -24,8 +24,8 @@ visit to an exact line.
 the child lookups give the port positions. Only lookups whose clock has decreased by the
 descriptor's slack are used.
 
-`Desc.restoringCopyVisit_cursor` proves that the copy procedure restores the source cursor.
-`Desc.restoringCopyVisit_succeeds` identifies its successful result with an accepted endpoint.
+`Desc.restoringVisit_spec` proves that the supplied action runs at the accepted endpoint
+and that the visit restores the source cursor.
 -/
 
 public section
@@ -44,32 +44,40 @@ abbrev PortSystem.PositionReadAgrees {HP : FourthRootHierarchyParams 16 1 16 32 
       (Q.pos task clock env z port).map ZMod.val
 
 /-- Operations used by a restoring descriptor endpoint test on a shared cursor. -/
-structure DescriptorVisitOracle (m K : ℕ) (S : Type) where
+structure DescriptorVisitOracle (m K : ℕ) (S R : Type) where
   /-- Read the current cursor. -/
   cursor : S → ℕ
   /-- Set the cursor for the reversible copy moves. -/
   move : ℕ → S → S
   /-- Move to a product's midpoint, returning its inverse token. -/
   left : RowCallData m → S → Option (Fin K × S)
-  /-- Test an earlier port at its endpoint, then return to its source. -/
-  read : RowCallData m → (ℕ → Bool) → S → Bool × S
+  /-- Visit an earlier port, apply the current action to the mapped endpoint if present,
+  and return to the port’s source. -/
+  read : RowCallData m → (ℕ → Option ℕ) → S → R × S
   /-- Undo a successful midpoint move after the right visit. -/
   undo : RowCallData m → Fin K → S → S
 
-/-- Agreement with the earlier port positions and the cursor restoration laws. -/
-structure DescriptorVisitOracle.Agrees {m K : ℕ} {S : Type}
-    (o : DescriptorVisitOracle m K S) (lookup : RowCallData m → ℕ → Option ℕ) : Prop where
-  /-- Setting the cursor stores the requested position. -/
-  move_cursor : ∀ z s, o.cursor (o.move z s) = z
+/-- The state and answer laws of a restoring visit. The observation records the registers
+the endpoint action may change. Cursor moves preserve that observation. -/
+structure DescriptorVisitOracle.Agrees {m K : ℕ} {S R C : Type}
+    (o : DescriptorVisitOracle m K S R) (lookup : RowCallData m → ℕ → Option ℕ)
+    (observe : S → C) (fallback : R) (act : ℕ → C → R × C) : Prop where
+  /-- Setting the cursor stores the requested position and preserves the observation. -/
+  move_state : ∀ z s, (o.cursor (o.move z s), observe (o.move z s)) = (z, observe s)
   /-- The midpoint move succeeds precisely at the port's position. -/
   left_pos : ∀ r s, (o.left r s).map (fun b => o.cursor b.2) = lookup r (o.cursor s)
-  /-- A port test reports acceptance at the port's position. -/
-  read_test : ∀ r check s, (o.read r check s).1 = ((lookup r (o.cursor s)).filter check).isSome
-  /-- A port test returns to its source. -/
-  read_cursor : ∀ r check s, o.cursor (o.read r check s).2 = o.cursor s
-  /-- The inverse token restores the source from the midpoint. -/
-  undo_cursor : ∀ r s token z, o.left r s = some (token, z) → ∀ t, o.cursor t = o.cursor z →
-    o.cursor (o.undo r token t) = o.cursor s
+  /-- A successful midpoint move preserves the observation. -/
+  left_state : ∀ r s token z, o.left r s = some (token, z) → observe z = observe s
+  /-- A port visit applies the action at the mapped endpoint, if present. -/
+  read_action : ∀ r resolve s,
+    let result := o.read r resolve s
+    (result.1, observe result.2) =
+      ((lookup r (o.cursor s)).bind resolve).elim (fallback, observe s) (fun y => act y (observe s))
+  /-- A port visit returns to its source. -/
+  read_cursor : ∀ r resolve s, o.cursor (o.read r resolve s).2 = o.cursor s
+  /-- The inverse token restores the source and preserves the observation of the right visit. -/
+  undo_state : ∀ r s token z, o.left r s = some (token, z) → ∀ t, o.cursor t = o.cursor z →
+    (o.cursor (o.undo r token t), observe (o.undo r token t)) = (o.cursor s, observe t)
 
 namespace Desc
 
@@ -102,7 +110,7 @@ noncomputable def recursiveVisit (D : Desc m) (p : EstimatorParams) (τ : RowTas
   (D.recursiveEndpoint p τ rounds N M d P σ lookup x).filter
     (τ.frame.terminalFits P m visit.terminalExponent visit.word σ)
 
-/-! ### A restoring product visit -/
+/-! ### Restoring visits -/
 
 variable {S : Type} {K : ℕ}
 
@@ -112,15 +120,15 @@ private def enterSource (i : Fin (m + 1)) (cursor : S → ℕ) (move : ℕ → S
   (next.1, if next.1 then move next.2 s else s)
 
 private def copyTerminal (τ : RowTaskData m) (P : ℕ) (σ : EnvData 3)
-    (v : DescVisitData) (j : Fin (m + 1)) (parent : ℕ) : Bool :=
-  (childNat m P parent j).any (τ.frame.terminalFits P m v.terminalExponent v.word σ)
+    (v : DescVisitData) (j : Fin (m + 1)) (parent : ℕ) : Option ℕ :=
+  (childNat m P parent j).filter (τ.frame.terminalFits P m v.terminalExponent v.word σ)
 
 /-- Enter a copy's source parent, visit the lower row port there, and restore the cursor.
 The lower visit checks the target symbol and terminal word at the child's destination. -/
-noncomputable def restoringCopyVisit {R : Type} [Finite R] (fallback : R)
+private noncomputable def restoringCopyVisit {R : Type} [Finite R] (fallback : R)
     (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
     (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ) (move : ℕ → S → S)
-    (read : RowCallData m → (ℕ → Bool) → S → R × S) (s : S) : R × S :=
+    (read : RowCallData m → (ℕ → Option ℕ) → S → R × S) (s : S) : R × S :=
   if D.right % N ≠ 0 then (fallback, s)
   else
     match D.kind, D.visitPrelude p τ M d P σ (cursor s), D.firstRowCall p τ rounds N M d P σ with
@@ -131,69 +139,14 @@ noncomputable def restoringCopyVisit {R : Type} [Finite R] (fallback : R)
           (read r (copyTerminal τ P σ v j)) restore) s
     | _, _, _ => (fallback, s)
 
-/-- A copy visit restores the caller's cursor if the lower visit preserves its own cursor. -/
-theorem restoringCopyVisit_cursor {R : Type} [Finite R] (fallback : R)
-    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
-    (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ) (move : ℕ → S → S)
-    (read : RowCallData m → (ℕ → Bool) → S → R × S)
-    (hmove : ∀ z s, cursor (move z s) = z)
-    (hread : ∀ r check s, cursor (read r check s).2 = cursor s)
-    (s : S) (hcur : cursor s < P) (i j : Fin (m + 1)) (hk : D.kind = .copy i j) :
-    cursor (D.restoringCopyVisit fallback p τ rounds N M d P σ cursor move read s).2 =
-      cursor s := by
-  by_cases hport : D.right % N = 0
-  · cases hv : D.visitPrelude p τ M d P σ (cursor s) with
-    | none => simp [restoringCopyVisit, hport, hk, hv]
-    | some v =>
-      cases hr : D.firstRowCall p τ rounds N M d P σ with
-      | none => simp [restoringCopyVisit, hport, hk, hv, hr]
-      | some r =>
-        cases he : copyEnter m i (cursor s) with
-        | mk b parent =>
-          cases b
-          · simp [restoringCopyVisit, hport, hk, hv, hr, CopyParentRead.run_proc, enterSource, he]
-          · have hundo := (copyEnter_eq_true_iff_copyComplete hcur).mp he
-            simp [restoringCopyVisit, hport, hk, hv, hr, CopyParentRead.run_proc, enterSource, he,
-              hread, hmove, hundo]
-  · simp [restoringCopyVisit, hport]
-
-/-- With a lower lookup that checks its endpoint, the copy visit reports whether the
-recursive descriptor reaches an accepted endpoint. -/
-theorem restoringCopyVisit_succeeds (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
-    (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ) (move : ℕ → S → S)
-    (read : RowCallData m → (ℕ → Bool) → S → Bool × S)
-    (lookup : RowCallData m → ℕ → Option ℕ)
-    (hmove : ∀ z s, cursor (move z s) = z)
-    (hread : ∀ r check s, (read r check s).1 = ((lookup r (cursor s)).filter check).isSome)
-    (s : S) (i j : Fin (m + 1)) (hk : D.kind = .copy i j) :
-    (D.restoringCopyVisit false p τ rounds N M d P σ cursor move read s).1 =
-      (D.recursiveVisit p τ rounds N M d P σ lookup (cursor s)).isSome := by
-  cases hv : D.visitPrelude p τ M d P σ (cursor s) with
-  | none => simp [restoringCopyVisit, recursiveVisit, hv, hk]
-  | some v =>
-    cases hr : D.firstRowCall p τ rounds N M d P σ with
-    | none => simp [restoringCopyVisit, recursiveVisit, recursiveEndpoint, hr, hk, hv]
-    | some r =>
-      by_cases hport : D.right % N = 0
-      · cases he : copyEnter m i (cursor s) with
-        | mk b parent =>
-          cases b
-          · simp [restoringCopyVisit, recursiveVisit, recursiveEndpoint, CopyParentRead.run_proc,
-              enterSource, hv, hr, hk, hport, he]
-          · simp only [restoringCopyVisit, hv, hr, hk, hport, ↓reduceIte,
-              CopyParentRead.run_proc, enterSource, he, hread, hmove, recursiveVisit,
-              recursiveEndpoint, bind, Option.bind_some]
-            cases lookup r parent <;> simp [copyTerminal]
-      · simp [restoringCopyVisit, recursiveVisit, recursiveEndpoint, hk, hv, hr, hport]
-
 /-- Run the restoring product procedure on a stored descriptor. The right visit runs the
 terminal check at its endpoint, using the original environment. The callbacks supply the
 two child row operations and the inverse of the left move. -/
-noncomputable def restoringProductVisit {R : Type} [Fintype R] (fallback : R)
+private noncomputable def restoringProductVisit {R : Type} [Fintype R] (fallback : R)
     (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
     (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ)
     (left : RowCallData m → S → Option (Fin K × S))
-    (right : RowCallData m → (ℕ → Bool) → S → R × S)
+    (right : RowCallData m → (ℕ → Option ℕ) → S → R × S)
     (undo : RowCallData m → Fin K → S → S) (s : S) : R × S :=
   let first := D.firstRowCall p τ rounds N M d P σ
   let second := D.secondRowCall p τ rounds N M d P σ
@@ -203,134 +156,110 @@ noncomputable def restoringProductVisit {R : Type} [Fintype R] (fallback : R)
   let goRight s := (do
     let r ← second
     let v ← visit
-    return right r (τ.frame.terminalFits P m v.terminalExponent v.word σ) s).getD (fallback, s)
+    return right r (Option.guard (τ.frame.terminalFits P m v.terminalExponent v.word σ)) s
+    ).getD (fallback, s)
   ((ProductVisit.proc K fallback).script ()).run
     (ProductVisit.oracle source (fun s => first.bind fun r => left r s) midpoint goRight
       (fun token s => first.elim s fun r => undo r token s)) s
 
-/-- The guarded visit obtains the right operation's result at the admitted midpoint and
-passes its returned state to the inverse left move. -/
-theorem restoringProductVisit_at_midpoint {R : Type} [Fintype R] (fallback : R)
+/-- Run the endpoint action for a recursive descriptor. The copy branch presents the
+completed child vertex to the action, and a product reverses its midpoint move. -/
+noncomputable def restoringVisit {R : Type} [Fintype R] (fallback : R)
     (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
-    (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ)
-    (left : RowCallData m → S → Option (Fin K × S))
-    (right : RowCallData m → (ℕ → Bool) → S → R × S)
-    (undo : RowCallData m → Fin K → S → S) (s z : S)
-    (first second : RowCallData m) (v : DescVisitData) (token : Fin K)
-    (hk : D.kind = .product) (hv : D.visitPrelude p τ M d P σ (cursor s) = some v)
-    (hf : D.firstRowCall p τ rounds N M d P σ = some first)
-    (hs : D.secondRowCall p τ rounds N M d P σ = some second)
-    (hl : left first s = some (token, z)) (hm : first.acceptsMidpoint P (cursor z)) :
-    let r := right second (τ.frame.terminalFits P m v.terminalExponent v.word σ) z
-    D.restoringProductVisit fallback p τ rounds N M d P σ cursor left right undo s =
-      (r.1, undo first token r.2) := by
-  rw [restoringProductVisit, ProductVisit.run_proc]
-  simp [hk, hv, hf, hs, hl, hm, D.visitContext_eq_some_of_visitPrelude hv]
-
-/-- A product visit restores the caller's cursor if the right visit restores its own cursor
-and the left port token reverses the left move. -/
-theorem restoringProductVisit_cursor {R : Type} [Fintype R] (fallback : R)
-    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
-    (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ)
-    (left : RowCallData m → S → Option (Fin K × S))
-    (right : RowCallData m → (ℕ → Bool) → S → R × S)
-    (undo : RowCallData m → Fin K → S → S) (s : S)
-    (hright : ∀ r check z, cursor (right r check z).2 = cursor z)
-    (hundo : ∀ {r token z}, left r s = some (token, z) → ∀ t, cursor t = cursor z →
-      cursor (undo r token t) = cursor s) :
-    cursor (D.restoringProductVisit fallback p τ rounds N M d P σ cursor left right undo s).2 =
-      cursor s := by
-  unfold restoringProductVisit
-  apply ProductVisit.run_proc_cursor
-  · intro z
-    cases D.secondRowCall p τ rounds N M d P σ with
-    | none => simp
-    | some row =>
-      cases D.visitContext p τ M d P σ <;> simp [hright]
-  · intro token z h t ht
-    cases hf : D.firstRowCall p τ rounds N M d P σ with
-    | none => simp [hf] at h
-    | some r =>
-      simp only [hf, Option.bind_some] at h
-      simpa only [hf, Option.elim_some] using hundo h t ht
-
-/-- The product procedure reports whether the recursive visit reaches an accepted endpoint.
-Its left move presents that row's port position, and the right visit evaluates the supplied
-terminal predicate at its own row's port position. -/
-theorem restoringProductVisit_succeeds (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
-    (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ)
-    (left : RowCallData m → S → Option (Fin K × S))
-    (right : RowCallData m → (ℕ → Bool) → S → Bool × S)
-    (undo : RowCallData m → Fin K → S → S) (lookup : RowCallData m → ℕ → Option ℕ)
-    (hkind : D.kind = .product)
-    (hleft : ∀ r s, (left r s).map (fun b => cursor b.2) = lookup r (cursor s))
-    (hright : ∀ r check s, (right r check s).1 = ((lookup r (cursor s)).filter check).isSome)
-    (s : S) :
-    (D.restoringProductVisit false p τ rounds N M d P σ cursor left right undo s).1 =
-      (D.recursiveVisit p τ rounds N M d P σ lookup (cursor s)).isSome := by
-  rw [restoringProductVisit, ProductVisit.run_proc, recursiveVisit]
-  cases hvisit : D.visitPrelude p τ M d P σ (cursor s) with
-  | none => simp
-  | some v =>
-    have hc := D.visitContext_eq_some_of_visitPrelude hvisit
-    simp only [hkind, decide_true, Option.isSome_some, Bool.and_self, ↓reduceIte,
-      bind, Option.bind_some, recursiveEndpoint]
-    cases hf : D.firstRowCall p τ rounds N M d P σ with
-    | none => simp
-    | some first =>
-      simp only [Option.bind_some]
-      have hlook := (hleft first s).symm
-      rw [hlook]
-      cases hl : left first s with
-      | none => simp
-      | some move =>
-        obtain ⟨token, z⟩ := move
-        by_cases hm : first.acceptsMidpoint P (cursor z)
-        · cases hs : D.secondRowCall p τ rounds N M d P σ <;>
-            simp [hc, hm, hright, Option.filter_some]
-        · simp [hm, Option.filter_some]
-
-/-- Run the test for an endpoint of a recursive descriptor. All branches use the visits
-for their corresponding row calls and return to the source cursor. -/
-noncomputable def restoringVisit (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
-    (rounds N M d P : ℕ) (σ : EnvData 3) (o : DescriptorVisitOracle m K S) (s : S) :
-    Bool × S :=
+    (rounds N M d P : ℕ) (σ : EnvData 3) (o : DescriptorVisitOracle m K S R) (s : S) :
+    R × S :=
   match D.kind with
-  | .exact => (false, s)
-  | .copy _ _ => D.restoringCopyVisit false p τ rounds N M d P σ o.cursor o.move o.read s
-  | .product => D.restoringProductVisit false p τ rounds N M d P σ o.cursor o.left o.read o.undo s
+  | .exact => (fallback, s)
+  | .copy _ _ => D.restoringCopyVisit fallback p τ rounds N M d P σ o.cursor o.move o.read s
+  | .product =>
+    D.restoringProductVisit fallback p τ rounds N M d P σ o.cursor o.left o.read o.undo s
   | _ =>
-    if D.right % N ≠ 0 then (false, s)
+    if D.right % N ≠ 0 then (fallback, s)
     else
       match D.visitPrelude p τ M d P σ (o.cursor s), D.firstRowCall p τ rounds N M d P σ with
       | some v, some r =>
-        o.read r (τ.frame.terminalFits P m v.terminalExponent v.word σ) s
-      | _, _ => (false, s)
+        o.read r (Option.guard (τ.frame.terminalFits P m v.terminalExponent v.word σ)) s
+      | _, _ => (fallback, s)
 
-/-- The native recursive visit accepts exactly when an endpoint passes the descriptor's tests,
-and restores the source cursor. -/
-theorem restoringVisit_spec (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
-    (rounds N M d P : ℕ) (σ : EnvData 3) (o : DescriptorVisitOracle m K S)
-    (lookup : RowCallData m → ℕ → Option ℕ) (ho : o.Agrees lookup)
-    (s : S) (hcur : o.cursor s < P) (hne : D.kind ≠ .exact) :
-    let result := D.restoringVisit p τ rounds N M d P σ o s
-    result.1 = (D.recursiveVisit p τ rounds N M d P σ lookup (o.cursor s)).isSome ∧
-      o.cursor result.2 = o.cursor s := by
+/-- The recursive visit acts once at the accepted endpoint and restores the source cursor.
+On rejection the observation and fallback are returned unchanged. -/
+theorem restoringVisit_spec {R C : Type} [Fintype R] (fallback : R)
+    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (o : DescriptorVisitOracle m K S R)
+    (lookup : RowCallData m → ℕ → Option ℕ) (observe : S → C) (act : ℕ → C → R × C)
+    (ho : o.Agrees lookup observe fallback act) (s : S)
+    (hcur : o.cursor s < P) (hne : D.kind ≠ .exact) :
+    let result := D.restoringVisit fallback p τ rounds N M d P σ o s
+    (result.1, observe result.2) =
+      (D.recursiveVisit p τ rounds N M d P σ lookup (o.cursor s)).elim
+        (fallback, observe s) (fun y => act y (observe s)) ∧ o.cursor result.2 = o.cursor s := by
   dsimp only
+  have hmove z s : o.cursor (o.move z s) = z := congrArg Prod.fst (ho.move_state z s)
+  have hkeep z s : observe (o.move z s) = observe s := congrArg Prod.snd (ho.move_state z s)
   cases hk : D.kind with
   | exact => exact (hne hk).elim
   | copy i j =>
-    simp only [restoringVisit, hk]
-    exact ⟨D.restoringCopyVisit_succeeds p τ rounds N M d P σ o.cursor o.move o.read lookup
-      ho.move_cursor ho.read_test s i j hk,
-      D.restoringCopyVisit_cursor false p τ rounds N M d P σ o.cursor o.move o.read
-        ho.move_cursor ho.read_cursor s hcur i j hk⟩
+    by_cases hp : D.right % N = 0
+    · cases hv : D.visitPrelude p τ M d P σ (o.cursor s) with
+      | none => simp [restoringVisit, restoringCopyVisit, recursiveVisit, hk, hp, hv]
+      | some v =>
+        cases hf : D.firstRowCall p τ rounds N M d P σ with
+        | none =>
+          simp [restoringVisit, restoringCopyVisit, recursiveVisit, recursiveEndpoint,
+            hk, hp, hv, hf]
+        | some first =>
+          cases he : copyEnter m i (o.cursor s) with
+          | mk accepted parent =>
+            cases accepted
+            · simp [restoringVisit, restoringCopyVisit, CopyParentRead.run_proc, enterSource,
+                recursiveVisit, recursiveEndpoint, hk, hp, hv, hf, he]
+            · have hback := (copyEnter_eq_true_iff_copyComplete hcur).mp he
+              have hread := ho.read_action first (copyTerminal τ P σ v j) (o.move parent s)
+              simp only [restoringVisit, restoringCopyVisit, CopyParentRead.run_proc, enterSource,
+                recursiveVisit, recursiveEndpoint, hk, hp, hv, hf, he, ↓reduceIte, ne_eq,
+                not_true_eq_false, bind, Option.bind_some, hkeep, hmove, ho.read_cursor, hback]
+              refine ⟨?_, trivial⟩
+              rw [hmove, hkeep] at hread
+              cases h : lookup first parent <;> simpa [copyTerminal, h] using hread
+    · cases D.visitPrelude p τ M d P σ (o.cursor s) <;>
+        cases D.firstRowCall p τ rounds N M d P σ <;>
+        simp [restoringVisit, restoringCopyVisit, recursiveVisit, recursiveEndpoint, hk, hp]
   | product =>
-    simp only [restoringVisit, hk]
-    exact ⟨D.restoringProductVisit_succeeds p τ rounds N M d P σ o.cursor o.left o.read o.undo
-      lookup hk ho.left_pos ho.read_test s,
-      D.restoringProductVisit_cursor false p τ rounds N M d P σ o.cursor o.left o.read o.undo s
-        ho.read_cursor (fun h => ho.undo_cursor _ s _ _ h)⟩
+    simp only [restoringVisit, hk, restoringProductVisit, ProductVisit.run_proc]
+    rw [recursiveVisit]
+    cases hv : D.visitPrelude p τ M d P σ (o.cursor s) with
+    | none => simp
+    | some v =>
+      have hctx := D.visitContext_eq_some_of_visitPrelude hv
+      simp only [hk, decide_true, Option.isSome_some, Bool.and_self, ↓reduceIte,
+        bind, Option.bind_some, recursiveEndpoint]
+      cases hf : D.firstRowCall p τ rounds N M d P σ with
+      | none => simp
+      | some first =>
+        simp only [Option.bind_some, Option.any_some, Option.elim_some]
+        rw [← ho.left_pos first s]
+        cases hl : o.left first s with
+        | none => simp
+        | some pair =>
+          obtain ⟨token, z⟩ := pair
+          have hz := ho.left_state first s token z hl
+          by_cases hm : first.acceptsMidpoint P (o.cursor z)
+          · cases hs : D.secondRowCall p τ rounds N M d P σ with
+            | none =>
+              obtain ⟨hc, hs⟩ := Prod.mk.inj (ho.undo_state first s token z hl z rfl)
+              simp [hs, hc, hz]
+            | some second =>
+              let resolve := Option.guard (τ.frame.terminalFits P m v.terminalExponent v.word σ)
+              let result := o.read second resolve z
+              have hu := ho.undo_state first s token z hl result.2 (ho.read_cursor second resolve z)
+              obtain ⟨hc, hs⟩ := Prod.mk.inj hu
+              dsimp only [result, resolve] at hc hs
+              have ha := ho.read_action second resolve z
+              dsimp only [resolve] at ha
+              rw [hz] at ha
+              simp [hm, hctx, ← Option.bind_guard, hc, hs, ha]
+          · obtain ⟨hc, hs⟩ := Prod.mk.inj (ho.undo_state first s token z hl z rfl)
+            simp [hm, Option.filter_some_neg (Bool.eq_false_iff.mpr hm), hc, hs, hz]
   | prep | direct | neg =>
     cases hv : D.visitPrelude p τ M d P σ (o.cursor s) with
     | none => simp [restoringVisit, recursiveVisit, hk, hv]
@@ -339,8 +268,8 @@ theorem restoringVisit_spec (D : Desc m) (p : EstimatorParams) (τ : RowTaskData
       | none => simp [restoringVisit, recursiveVisit, recursiveEndpoint, hk, hv, hr]
       | some r =>
         by_cases hp : D.right % N = 0 <;>
-          simp [restoringVisit, recursiveVisit, recursiveEndpoint, hk, hv, hr, hp, ho.read_test,
-            ho.read_cursor]
+          simp [restoringVisit, recursiveVisit, recursiveEndpoint, hk, hv, hr, hp,
+            ← Option.bind_guard, ho.read_action, ho.read_cursor]
 
 section Agreement
 
