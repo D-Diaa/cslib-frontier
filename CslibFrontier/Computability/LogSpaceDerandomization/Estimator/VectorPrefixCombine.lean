@@ -106,6 +106,74 @@ private theorem VecCallData.prefixOperand_eq_delay (a : VecCallData) (P m lines 
   by_cases ht : t < vecPrefixDelay lines a.clock (dyadicSlack (groups a.clock) j) <;>
     simp [prefixOperand, vecPrefixGroupPlace, delayDigit, ht, d]
 
+/-- The arithmetic input for a group selected by an aligned prefix request. -/
+structure VecGroupTarget where
+  /-- Slack of the group. -/
+  slack : ℕ
+  /-- Digit place after removing the alignment delay. -/
+  place : ℕ
+
+/-- Frame the group's binary slack before its binary digit place. -/
+enc_structure encVecGroupTarget : VecGroupTarget where
+  slack : encNat, place : encNat
+
+/-- The arithmetic input for a partial sum selected by a prefix request. -/
+structure VecFoldTarget where
+  /-- Number of groups in the requested partial sum. -/
+  count : ℕ
+  /-- Digit place in the common prefix scale. -/
+  place : ℕ
+
+/-- Frame the binary group count before the binary digit place. -/
+enc_structure encVecFoldTarget : VecFoldTarget where
+  count : encNat, place : encNat
+
+/-- An empty request or a tagged target, with group on the left and partial sum on the right. -/
+abbrev encVecPrefixTarget : Option (VecGroupTarget ⊕ VecFoldTarget) ↪ List Bool :=
+  encOption (encSum encVecGroupTarget encVecFoldTarget)
+
+/-- Interpret a two-operand addition request using the reconstructed group count.
+At count zero there is no addition, and a request before the alignment delay gives zero. -/
+def vecPrefixTarget (lines M count : ℕ) (q : Option (ℕ × ℕ)) :
+    Option (VecGroupTarget ⊕ VecFoldTarget) :=
+  if count = 0 then none
+  else q.bind fun (i, t) =>
+    if i = 0 then
+      let d := dyadicSlack (groups M) (count - 1)
+      (vecPrefixGroupPlace lines M d t).map fun j => .inl ⟨d, j⟩
+    else if i = 1 then some (.inr ⟨count - 1, t⟩)
+    else none
+
+/-- The saved relative request determines the child parameters in the register budget. -/
+theorem budget_vecPrefixTarget {α : Type} {enc : α ↪ List Bool} {S M count : α → ℕ}
+    {q : α → Option (ℕ × ℕ)} (lines : ℕ)
+    (hM : ComputableInSpace M enc encNat S) (hc : ComputableInSpace count enc encNat S)
+    (hq : ComputableInSpace q enc (encOption (encPair encNat encNat)) S) :
+    ComputableInSpace (fun x => vecPrefixTarget lines (M x) (count x) (q x))
+      enc encVecPrefixTarget S := by
+  let someQ := budget_optionGetD (0, 0) hq
+  let hn := budget_natPred hc
+  let hd := budget_vectorGroupSlack hM hn
+  let hp := budget_vecPrefixGroupPlace lines hM hd someQ.snd'
+  let hg := budget_optionSome
+    (budget_sumInl (encC := encVecFoldTarget)
+      (encVecGroupTarget_mk_budget hd (budget_optionGetD 0 hp)))
+  let hf := budget_optionSome
+    (budget_sumInr (encB := encVecGroupTarget) (encVecFoldTarget_mk_budget hn someQ.snd'))
+  refine (budget_ite (budget_natEq hc (budget_const 0)) (budget_const none)
+    (budget_ite (budget_optionIsSome hq)
+      (budget_ite (budget_natEq someQ.fst' (budget_const 0))
+        (budget_ite (budget_optionIsSome hp) hg (budget_const none))
+        (budget_ite (budget_natEq someQ.fst' (budget_const 1)) hf (budget_const none)))
+      (budget_const none))).of_enc_eq ?_
+  intro x
+  cases q x with
+  | none => simp [vecPrefixTarget]
+  | some ij =>
+    obtain ⟨i, t⟩ := ij
+    cases hp' : vecPrefixGroupPlace lines (M x) (dyadicSlack (groups (M x)) (count x - 1)) t <;>
+      simp [vecPrefixTarget, hp']
+
 private def prefixPair (group earlier : ℕ → Dig) (i : ℕ) : ℕ → Dig :=
   if i = 0 then group else earlier
 
@@ -366,12 +434,10 @@ theorem run_vectorPrefixFoldProc {P L : ℕ} [Fact P.Prime]
     (groupOracle none s).2 = s →
     (∀ j, earlier j s = (prefixFoldDigits operand n j, s)) →
     (vectorPrefixFoldProc.script t).run (fun q state =>
-      match q with
+      match vecPrefixTarget L M (n + 1) q with
       | none => (zeroDig, state)
-      | some (i, j) =>
-        if i = 0 then (vecPrefixGroupPlace L M d j).elim (zeroDig, state) fun u =>
-          ((vectorGroupProc L walk).script (d, u)).run groupOracle state
-        else earlier j state) s =
+      | some (.inl g) => ((vectorGroupProc L walk).script (g.slack, g.place)).run groupOracle state
+      | some (.inr f) => earlier f.place state) s =
       (prefixFoldDigits operand (n + 1) t, s) := by
   intro a d operand hgroup hnoop hearlier
   have htotal := (prefixDigits_spec (HP := HP) v M walk σ x Z read hread hZ).1
@@ -380,17 +446,16 @@ theorem run_vectorPrefixFoldProc {P L : ℕ} [Fact P.Prime]
   have hgroupNorm := (groupDigits_spec (HP := HP) v M walk d σ x Z read (fun i b env hb =>
     hread i b (by have := dyadicSlack_pos (groups M) n; omega) env) hZ).1
   rw [vectorPrefixFoldProc, Proc.script_comap]
-  refine run_prefixFoldDigits_succ vectorSum_some_space operand n t _ s ?_ hearlier rfl hnorm
+  refine run_prefixFoldDigits_succ vectorSum_some_space operand n t _ s ?_
+    (fun j => by simpa [vecPrefixTarget] using hearlier j) (by simp [vecPrefixTarget]) hnorm
   intro j
-  change (vecPrefixGroupPlace L M d j).elim (zeroDig, s) (fun u =>
-    ((vectorGroupProc L walk).script (d, u)).run groupOracle s) =
-      (operand n j, s)
+  simp only [vecPrefixTarget, Nat.succ_ne_zero, ↓reduceIte, Option.bind_some, Nat.add_sub_cancel]
   unfold operand VecCallData.prefixOperand
-  dsimp only
+  dsimp only [a]
   cases vecPrefixGroupPlace L M d j with
-  | none => simp [a, d]
+  | none => rfl
   | some u =>
-    simp only [d, Option.elim_some, vectorGroupProc, Proc.script_comap]
+    simp only [Option.map_some, Option.elim_some, vectorGroupProc, Proc.script_comap]
     exact a.run_groupDigits vectorSum_some_space P HP.m L walk d x.val u read
       groupOracle s hgroup hnoop hgroupNorm
 

@@ -431,3 +431,14 @@ example :
     (vectorClampDigit (fun t => if t = 0 then toDig (-1) else zeroDig) 2 0).val = 0 ∧
     (vectorClampDigit (fun t => if t = 0 then toDig 1 else zeroDig) 2 0).val = 1 := by
   decide
+
+
+-- Relative operand zero reaches the aligned group, and one reaches the preceding sum.
+example :
+    (vecPrefixTarget 1 2 0 (some (0, 2))).isNone = true ∧
+    (vecPrefixTarget 1 2 2 (some (0, 1))).isNone = true ∧
+    (vecPrefixTarget 1 2 2 (some (0, 2))).map
+      (Sum.elim (fun q => (q.slack, q.place)) (fun _ => (0, 0))) = some (1, 0) ∧
+    (vecPrefixTarget 1 2 2 (some (1, 7))).map
+      (Sum.elim (fun _ => (0, 0)) (fun q => (q.count, q.place))) = some (1, 7) := by
+  decide
