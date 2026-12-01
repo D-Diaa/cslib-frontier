@@ -6884,7 +6884,8 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
   obtain ⟨factor, hwidth⟩ := exists_compiledLayerWordFactor count bound layers hcount hbound hlayers
   obtain ⟨kw, ki, ko, Qw, Qi, Qo, fw, fi, fo, weightTM, kindTM, orTM,
     replayClock, replaySpace, replayClockPoly, runRoot⟩ :=
-      exists_compiledReplayComponents (encA := encA) M eStack eState spaceWindow timeFactor timeDegree
+      exists_compiledReplayComponents (encA := encA) M eStack eState
+        spaceWindow timeFactor timeDegree
   obtain ⟨kc, ks, kz, kr, km, Qc, Qs, Qz, Qr, Qm, fc, fs, fz, fr, fm, cursorTM, skipTM,
     resetTM, recordTM, moreTM, queryClock, querySpace, queryClockPoly, runQueries⟩ :=
       exists_compiledLayerQueries encA M eStack eState spaceWindow timeFactor timeDegree factor
