@@ -1,0 +1,236 @@
+/-
+Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Christian Reitwiessner
+-/
+
+module
+-- upstream: candidate
+
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ColumnGateDigits
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ColumnMultiplierDigits
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcGuard
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
+
+/-!
+# Guarded row estimates
+
+The output request checks the table budget and, for masked tasks, tests the
+terminal usage mask. A rejected request returns zero without reading any row
+or column digits. A narrow task multiplies its row output by the incoming
+gate and the terminal multiplier, with the original row output unit.
+-/
+
+public section
+
+namespace Matrix.HierarchyParams.H4RankEnvironment
+
+open Cslib.Probability Cslib.SignedDigitStream Cslib.StreamArithmetic
+open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
+open Matrix.FourthRootHierarchyParams
+
+namespace RowTaskData
+
+private def rank {m : ℕ} (τ : RowTaskData m) (rounds : ℕ) : ℕ :=
+  1 + stageLag rounds * τ.stage + τ.kind.depth rounds + if τ.prep then 0 else 1
+
+private def scoreKind {m : ℕ} : RowKind (Fin (m + 1)) → Bool
+  | .score _ => true
+  | _ => false
+
+private def narrowKind {m : ℕ} : RowKind (Fin (m + 1)) → Bool
+  | .pilotCorr _ | .corr _ => true
+  | _ => false
+
+/-- Select the output at the requested place. The branches of a present request are the row
+alone (false) and the narrow product (true). The empty request returns a zero digit. -/
+def estimateRequest {m : ℕ} (τ : RowTaskData m) (P rounds A M : ℕ) (σ : EnvData 3)
+    (y place : ℕ) : Option (Bool × ℕ) :=
+  if decide (Open A M (τ.rank rounds) τ.frame.a τ.frame.u) &&
+      (τ.prep || scoreKind τ.kind || τ.frame.terminalFits P m τ.frame.t [] σ y) then
+    some (narrowKind τ.kind, place)
+  else none
+
+private theorem budget_rank {m : ℕ} {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
+    {τ : α → RowTaskData m} (rounds : ℕ)
+    (ht : ComputableInSpace τ enc encRowTaskData S) :
+    ComputableInSpace (fun x => (τ x).rank rounds) enc encNat S := by
+  let indexed (p : Fin 3 × ℕ) := if p.1 = 0 then 13 + 6 * p.2
+    else if p.1 = 1 then 16 + 6 * rounds + 2 * p.2 else 10 + 6 * p.2
+  have indexedSpace : ComputableInSpace indexed
+      (encPair (encFinite (Fin 3)) encNat) encNat
+      fun p => (encPair (encFinite (Fin 3)) encNat p).length := by
+    have htag := fst (encFinite (Fin 3)) encNat
+    have hi := snd (encFinite (Fin 3)) encNat
+    exact budget_iteProp (budget_finite (fun i : Fin 3 => decide (i = 0)) htag)
+      (budget_natAdd (budget_const 13) (budget_natMul (budget_const 6) hi))
+      (budget_iteProp (budget_finite (fun i : Fin 3 => decide (i = 1)) htag)
+        (budget_natAdd (budget_const (16 + 6 * rounds)) (budget_natMul (budget_const 2) hi))
+        (budget_natAdd (budget_const 10) (budget_natMul (budget_const 6) hi)))
+  have hkind := budget_comp_linear
+    (RowKind.cases_inSpace m 3 (budget_const (20 + 8 * rounds)) indexedSpace)
+    (encRowTaskData_kind_budget ht)
+  refine (budget_natAdd (budget_natAdd (budget_natAdd (budget_const 1)
+    (budget_natMul (budget_const (stageLag rounds)) (encRowTaskData_stage_budget ht))) hkind)
+    (budget_ite (encRowTaskData_prep_budget ht) (budget_const 0) (budget_const 1))).of_enc_eq ?_
+  intro x
+  cases h : (τ x).kind <;> simp [rank, RowKind.depth, h, indexed]
+
+/-- The budget and mask checks, and the guarded request, fit within the register budget. -/
+theorem budget_estimateRequest {m : ℕ} {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
+    {τ : α → RowTaskData m} {π M y place : α → ℕ} {σ : α → EnvData 3} (rounds A : ℕ)
+    (ht : ComputableInSpace τ enc encRowTaskData S) (hP : ComputableInSpace π enc encNat S)
+    (hM : ComputableInSpace M enc encNat S) (hσ : ComputableInSpace σ enc (encEnvData 3) S)
+    (hy : ComputableInSpace y enc encNat S) (hp : ComputableInSpace place enc encNat S) :
+    ComputableInSpace (fun x => (τ x).estimateRequest (π x) rounds A (M x) (σ x) (y x) (place x))
+      enc encNumReq S := by
+  have hk := encRowTaskData_kind_budget ht
+  have tagSpace := fst (encFinite (Fin 3)) encNat
+  have hs := budget_comp_linear
+    (RowKind.cases_inSpace (encB := encBool) m false (budget_const false)
+      (budget_finite (fun i : Fin 3 => decide (i = 2)) tagSpace)) hk
+  have hn := budget_comp_linear
+    (RowKind.cases_inSpace (encB := encBool) m false (budget_const false)
+      (budget_finite (fun i : Fin 3 => decide (i ≠ 2)) tagSpace)) hk
+  have hF := encRowTaskData_frame_budget ht
+  have hopen : ComputableInSpace
+      (fun x => decide (Open A (M x) ((τ x).rank rounds) (τ x).frame.a (τ x).frame.u))
+      enc encBool S := budget_natLt (budget_natMul (budget_const 16)
+    (budget_natAdd (budget_natAdd
+      (budget_natMul (budget_const 2) (encRowFrameData_a_budget hF))
+      (budget_natMul (budget_const 2) (encRowFrameData_u_budget hF)))
+      (budget_natMul (budget_const A) (budget_rank rounds ht)))) hM
+  have hfit := RowFrameData.budget_terminalFits m hF hP
+    (encRowFrameData_t_budget hF) (budget_const []) hσ hy
+  refine (budget_ite (budget_boolAnd hopen
+    (budget_boolOr (budget_boolOr (encRowTaskData_prep_budget ht) hs) hfit))
+    (budget_optionSome (budget_prod hn hp)) (budget_const none)).of_enc_eq ?_
+  intro x
+  cases h : (τ x).kind <;> simp [estimateRequest, scoreKind, narrowKind, h]
+
+open Classical in
+/-- The stored budget and usage checks select the semantic row branch, including the gate of a
+narrow preparation. -/
+theorem estimateRequest_ofTask {HP : FourthRootHierarchyParams 16 1 16 32 8}
+    {P : ℕ} [Fact P.Prime] (τ : RowTask P HP) (A M : ℕ) (σ : Environment P 3) (y : ZMod P)
+    (t : ℕ) :
+    (ofTask τ).estimateRequest P HP.k A M (ofEnv σ) y.val t =
+      if Open A M τ.rank τ.frame.a τ.frame.u ∧
+          ¬(τ.masked = true ∧ ¬τ.frame.Y (copyBase P HP) τ.frame.t σ y) then
+        some (τ.detectors.isSome, t)
+      else none := by
+  have hfit : (RowFrameData.ofFrame τ.frame).terminalFits P HP.m τ.frame.t [] (ofEnv σ) y.val =
+      true ↔ τ.frame.Y (copyBase P HP) τ.frame.t σ y := by
+    rw [RowFrameData.terminalFits_ofFrame (HP := HP)]
+    simp [RowFrame.TerminalFits, ChannelFits]
+  have hguard : (τ.prep || scoreKind τ.kind ||
+      (RowFrameData.ofFrame τ.frame).terminalFits P HP.m τ.frame.t [] (ofEnv σ) y.val) = true ↔
+      ¬(τ.masked = true ∧ ¬τ.frame.Y (copyBase P HP) τ.frame.t σ y) := by
+    rw [Bool.or_eq_true, hfit]
+    cases hk : τ.kind <;> cases hp : τ.prep <;> simp [RowTask.masked, scoreKind, hk, hp]
+  unfold estimateRequest
+  change (if decide (Open A M τ.rank τ.frame.a τ.frame.u) &&
+    (τ.prep || scoreKind τ.kind ||
+      (RowFrameData.ofFrame τ.frame).terminalFits P HP.m τ.frame.t [] (ofEnv σ) y.val) then
+        some (narrowKind τ.kind, t) else none) = _
+  simp only [Bool.and_eq_true, decide_eq_true_eq, hguard]
+  cases hk : τ.kind <;> simp [narrowKind, RowTask.detectors, hk]
+
+end RowTaskData
+
+/-- The guarded row dispatcher. Only a selected branch issues a request. -/
+noncomputable def rowEstimateProc : Proc encNumReq encNumReq encDig encDig :=
+  (Proc.ask id Prod.snd (budget_id (BigOLe.refl _)) (snd encNumReq encDig)).guard zeroDig
+    (budget_optionIsSome (budget_id (BigOLe.refl _)))
+
+/-- The dispatcher requests the selected digit, or returns zero and preserves the cursor
+without any request when the budget or usage check rejects the row. -/
+theorem run_rowEstimateProc {S : Type} (q : Option (Bool × ℕ))
+    (oracle : Option (Bool × ℕ) → S → Dig × S) (s : S) :
+    (rowEstimateProc.script q).run oracle s =
+      if q.isSome then oracle q s else (zeroDig, s) := by
+  unfold rowEstimateProc
+  rw [Proc.run_guard, Proc.run_ask]
+  rfl
+
+/-- At a save point the dispatched request is present and equal to the input request. -/
+theorem rowEstimateProc_saves {q r : Option (Bool × ℕ)} {z : rowEstimateProc.Z}
+    (h : rowEstimateProc.Saves q z r) : q.isSome ∧ r = q := by
+  cases q with
+  | none => exact False.elim h
+  | some q => exact ⟨rfl, h⟩
+
+/-- The operands of a narrow row's output. -/
+inductive NarrowOutputInput
+  | row
+  | gate
+  | multiplier
+
+/-- Multiply the row stream by the two column factors at the terminal. -/
+def narrowOutputExpr : NumExpr NarrowOutputInput :=
+  .mul (.leaf .row) (.mul (.leaf .gate) (.leaf .multiplier))
+
+/-- The row estimate stream in the row output unit. -/
+noncomputable def rowEstimateDigit (request : Option (Bool × ℕ))
+    (row gate multiplier : ℕ → Dig) : Dig :=
+  match request with
+  | none => zeroDig
+  | some (false, t) => row t
+  | some (true, t) =>
+    NumCtx.dig (fun
+      | .row => row
+      | .gate => gate
+      | .multiplier => multiplier) ⟨.main narrowOutputExpr, t, 0⟩
+
+open Classical in
+/-- Given the selected branch's operand streams, the dispatched digits represent the row estimate.
+Disabled rows require no correctness hypotheses on the operands. -/
+theorem rowEstimateDigit_value {P : ℕ} [Fact P.Prime] {B : HierarchyBase concreteParams}
+    {E : ℕ → Estimates P concreteParams} (p : EstimatorParams) (τ : RowTask P concreteParams)
+    (M c : ℕ) (σ : Environment P 3) (x y : ZMod P) (row gate multiplier : ℕ → Dig) :
+    let enabled := Open p.A M τ.rank τ.frame.a τ.frame.u ∧
+      ¬(τ.masked = true ∧ ¬τ.frame.Y (copyBase P concreteParams) τ.frame.t σ y)
+    (enabled → (2 : ℝ) ^ c * streamVal (fun t => (row t).val) =
+      taskTable p B E M τ (taskFn p τ) σ x y) →
+    (enabled → τ.detectors.isSome → |streamVal (fun t => (row t).val)| ≤ 1) →
+    (enabled → τ.detectors.isSome →
+      (streamVal fun t => (gate t).val) = taskGate p B E M τ σ y) →
+    (enabled → τ.detectors.isSome →
+      (streamVal fun t => (multiplier t).val) = taskMult E M τ σ y) →
+    (2 : ℝ) ^ c * streamVal (fun t =>
+      (rowEstimateDigit ((RowTaskData.ofTask τ).estimateRequest P concreteParams.k p.A M
+        (ofEnv σ) y.val t) row gate multiplier).val) = rowEst p B E M τ σ x y := by
+  intro enabled hrow hnorm hgate hmult
+  simp only [RowTaskData.estimateRequest_ofTask]
+  unfold rowEst
+  by_cases hopen : Open p.A M τ.rank τ.frame.a τ.frame.u
+  · rw [ite_eq_left hopen]
+    by_cases hmask : τ.masked = true ∧ ¬τ.frame.Y (copyBase P concreteParams) τ.frame.t σ y
+    · simp [hopen, hmask, preTable, rowEstimateDigit, streamVal, zeroDig]
+    have he : enabled := ⟨hopen, hmask⟩
+    simp only [hopen, hmask, not_false_eq_true, and_self, ↓reduceIte, preTable]
+    by_cases hn : τ.detectors.isSome
+    · simp only [hn, ↓reduceIte, rowEstimateDigit]
+      let read : NarrowOutputInput → ℕ → Dig
+        | .row => row
+        | .gate => gate
+        | .multiplier => multiplier
+      have hg : taskGate p B E M τ σ y ∈ Set.Icc (0 : ℝ) 1 := incoming_mem _
+      have hm := taskMult_mem E M τ σ y
+      have hv : narrowOutputExpr.Valid (fun i => streamVal fun t => (read i t).val) := by
+        change |streamVal (fun t => (row t).val)| ≤ 1 ∧
+          |streamVal (fun t => (gate t).val)| ≤ 1 ∧
+          |streamVal (fun t => (multiplier t).val)| ≤ 1
+        rw [hgate he hn, hmult he hn, abs_of_nonneg hg.1, abs_of_nonneg hm.1]
+        exact ⟨hnorm he hn, hg.2, hm.2⟩
+      change (2 : ℝ) ^ c * (streamVal fun t =>
+        (NumCtx.dig read ⟨.main narrowOutputExpr, t, 0⟩).val) = _
+      rw [NumExpr.streamVal_dig _ hv]
+      change (2 : ℝ) ^ c * ((streamVal fun t => (row t).val) *
+        ((streamVal fun t => (gate t).val) * (streamVal fun t => (multiplier t).val))) = _
+      rw [← mul_assoc, hrow he, hgate he hn, hmult he hn]
+    · have hfalse := Bool.eq_false_iff.mpr hn
+      simpa only [hfalse, Bool.false_eq_true, ↓reduceIte, rowEstimateDigit, mul_one] using hrow he
+  · simp [hopen, rowEstimateDigit, streamVal, zeroDig]
+
+end Matrix.HierarchyParams.H4RankEnvironment

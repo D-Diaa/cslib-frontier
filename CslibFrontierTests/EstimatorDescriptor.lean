@@ -12,6 +12,7 @@ import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorT
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactPortDigit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductPortDigit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVisit
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowEstimateDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.SinglePortDigit
 
 /-! # Boundaries of a numbered descriptor at the first matrix -/
@@ -261,3 +262,28 @@ example :
       dsimp only [down, up] at h ⊢
       omega)
   simpa [columnScoreDigits, read] using h
+
+-- The budget bound is strict. An open bin takes the plain row branch.
+example :
+    storedBin.estimateRequest 3 3 1 80 env 0 4 = none ∧
+    storedBin.estimateRequest 3 3 1 81 env 0 4 = some (false, 4) := by
+  decide
+
+-- A closed usage mask rejects the correction. Its preparation still takes the narrow
+-- branch despite having no terminal multiplier requests.
+example :
+    let τ : RowTaskData 3 := { storedBin with
+      frame := { storedBin.frame with t := 2 }, kind := .pilotCorr 0 }
+    let blocked : EnvData 3 := fun _ => (fun _ => 2, fun _ => 0)
+    τ.estimateRequest 3 3 1 300 blocked 0 4 = none ∧
+      ({ τ with prep := true }).estimateRequest 3 3 1 300 blocked 0 4 = some (true, 4) ∧
+      ({ τ with prep := true }).multiplierCount 3 = none := by
+  decide
+
+open Cslib.StreamArithmetic Turing.MultiTapeTM in
+-- A disabled row leaves the cursor in place even with an oracle that would move it.
+example :
+    (rowEstimateProc.script none).run (fun _ (s : ℕ) => (toDig 1, s + 1)) 3 =
+      (zeroDig, 3) := by
+  rw [run_rowEstimateProc]
+  rfl

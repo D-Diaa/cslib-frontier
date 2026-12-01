@@ -2896,6 +2896,7 @@ public import CslibFrontier.Crypto.Computational.Homomorphic.GSW.Basic
 public import CslibFrontier.Probability.OptimalStopping.Prophet
 public import CslibFrontier.Languages.Probabilistic.SampleEach
 public import CslibFrontier.Computability.QueryComplexity.SensitivitySeparation.Internal.ScalarBounds
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowEstimateDigits
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.ParameterSelecting.InputProgram
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.Transducer.Copy
 public import CslibFrontier.Algorithms.Lean.MaxFlow.PushRelabel
