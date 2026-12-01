@@ -68,7 +68,7 @@ private theorem direction_inSpace :
 
 section Ends
 
-variable {σ κ ι φ β : Type} (t : Tour σ κ ι φ β)
+variable {κ ι φ β : Type} (t : Control κ ι φ β)
   {encK : κ ↪ List Bool} {encI : ι ↪ List Bool} {encB : β ↪ List Bool}
 
 /-- The binary count bound is framed before the saved tour frame. -/
@@ -150,13 +150,13 @@ private theorem finish_inSpace
   refine h.of_enc_eq ?_
   rintro ⟨K, f⟩
   rcases f with ⟨_|_|b|b|b, ctr, tok, node, sub⟩ <;> try rfl
-  all_goals cases b <;> simp [finish]
+  all_goals cases b <;> simp [Control.finish]
 
 end Ends
 
 section Step
 
-variable {σ κ ι φ β Par : Type} (t : Tour σ κ ι φ β)
+variable {κ ι φ β Par : Type} (t : Control κ ι φ β)
   {encP : Par ↪ List Bool} {encK : κ ↪ List Bool} {encI : ι ↪ List Bool}
   {encQ : φ ↪ List Bool} {encB : β ↪ List Bool}
 
@@ -330,11 +330,11 @@ theorem actWithCandidates_inSpace
   refine h.of_enc_eq ?_
   rintro ⟨p, ⟨ph, ctr, tok, node, sub⟩, o⟩
   cases sub with
-  | enter => cases hmark : t.mark node <;> simp [actWithCandidates, hmark]
+  | enter => cases hmark : t.mark node <;> simp [Control.actWithCandidates, hmark]
   | ask i => rfl
-  | got i => cases hgot : t.got node i o <;> simp [actWithCandidates, hgot]
-  | exit => simp [actWithCandidates]
-  | up => cases hgotUp : t.gotUp node o <;> simp [actWithCandidates, hgotUp]
+  | got i => cases hgot : t.got node i o <;> simp [Control.actWithCandidates, hgot]
+  | exit => simp [Control.actWithCandidates]
+  | up => cases hgotUp : t.gotUp node o <;> simp [Control.actWithCandidates, hgotUp]
 
 end Step
 

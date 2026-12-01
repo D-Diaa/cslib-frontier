@@ -33,17 +33,17 @@ part of the state that is not shared, a candidate, two counters and a phase.
 ## Main definitions
 
 * `Turing.MultiTapeTM.Tour.marks`: the starts in the tree of a state, in search order.
-* `Turing.MultiTapeTM.Tour.act`: one step of the search.
-* `Turing.MultiTapeTM.Tour.actWithCandidates`: the same control with supplied candidate operations.
+* `Turing.MultiTapeTM.Tour.Control.act`: one step of the search.
+* `Turing.MultiTapeTM.Tour.Control.actWithCandidates`: control with supplied candidate operations.
 * `Turing.MultiTapeTM.Tour.subCases_inSpace`: bounded dispatch on a frame’s control point.
-* `Turing.MultiTapeTM.Tour.rawProc`: the search as a raw procedure.
+* `Turing.MultiTapeTM.Tour.Control.rawProc`: the search as a raw procedure.
 * `Turing.MultiTapeTM.Tour.Oracle`: how the answers realize the tour's graph.
 
 ## Main results
 
 * `Turing.MultiTapeTM.Tour.Realized.runs_up` and `Turing.MultiTapeTM.Tour.Realized.runs_down`:
   the searches as recursive runs.
-* `Turing.MultiTapeTM.Tour.Legal.length_encFrame_le`: the encoded size of a legal frame.
+* `Turing.MultiTapeTM.Tour.Control.Legal.length_encFrame_le`: the size of an encoded frame.
 * `Turing.MultiTapeTM.Tour.Oracle.runsTo_up`, `Turing.MultiTapeTM.Tour.Oracle.runsTo_down`
   and `Turing.MultiTapeTM.Tour.Oracle.runsTo_down_none`: the searches with oracle answers.
 
@@ -119,13 +119,8 @@ theorem Seg.split (htrans : ∀ x y z, R x y → R y z → R x z) {a b : ℕ →
 
 end Seg
 
-/-- A deterministic program on pairs of a shared state and a node, whose steps and candidate
-predecessors are the answers to calls. -/
-structure Tour (σ κ ι φ β : Type) where
-  /-- The next state. -/
-  step : σ × κ → Option (σ × κ)
-  /-- The predecessor with a given index. -/
-  pre : σ × κ → ι → Option (σ × κ)
+/-- The control data read by a predecessor tour. Edges are queried through requests and answers. -/
+structure Tour.Control (κ ι φ β : Type) where
   /-- The candidate indices at a node. -/
   cands : κ → List ι
   /-- The index of a state among the predecessors of the next one. -/
@@ -146,6 +141,14 @@ structure Tour (σ κ ι φ β : Type) where
   askUp : κ → φ
   /-- The next node by the answer. -/
   gotUp : κ → Option β → Option κ
+
+/-- A deterministic program on a shared state and a node, paired with the control for traversing
+its predecessors. -/
+structure Tour (σ κ ι φ β : Type) extends Tour.Control κ ι φ β where
+  /-- The next state. -/
+  step : σ × κ → Option (σ × κ)
+  /-- The predecessor with a given index. -/
+  pre : σ × κ → ι → Option (σ × κ)
 
 namespace Tour
 
@@ -294,10 +297,13 @@ enc_structure encFrame (encK : κ ↪ List Bool) (encI : ι ↪ List Bool) : Fra
 
 end
 
-variable {σ κ ι φ β : Type} (t : Tour σ κ ι φ β)
+section Control
+
+variable {κ ι φ β : Type} (t : Control κ ι φ β)
 
 /-- The candidates in the order of the search. -/
-@[expose] def order (b : Bool) (k : κ) : List ι := if b then t.cands k else (t.cands k).reverse
+@[expose] def Control.order (b : Bool) (k : κ) : List ι :=
+  if b then t.cands k else (t.cands k).reverse
 
 /-- The point of the search with the candidates `l` left. -/
 @[expose] def go : List ι → Sub ι
@@ -318,7 +324,7 @@ theorem after_append [DecidableEq ι] {i : ι} {u v : List ι} (h : i ∉ u) :
     simp [after, Ne.symm h.1, ih h.2]
 
 /-- The end of a walk at a start: resume in a new frame, or return. -/
-@[expose] def stop (K : ℕ) (f : Frame κ ι) : Frame κ ι ⊕ β :=
+@[expose] def Control.stop (K : ℕ) (f : Frame κ ι) : Frame κ ι ⊕ β :=
   match f.ph with
   | .out => .inl { f with ph := .outBack, ctr := K + 1 }
   | .chk b => .inl { f with ph := .chkBack b, ctr := K + 1 }
@@ -326,7 +332,7 @@ theorem after_append [DecidableEq ι] {i : ι} {u v : List ι} (h : i ∉ u) :
   | _ => .inr (t.out none)
 
 /-- The end of a walk at a last state: resume in a new frame, or return. -/
-@[expose] def finish (K : ℕ) (f : Frame κ ι) : Frame κ ι ⊕ β :=
+@[expose] def Control.finish (K : ℕ) (f : Frame κ ι) : Frame κ ι ⊕ β :=
   match f.ph with
   | .out => .inl { f with ph := .chk false, ctr := K + 1, tok := K + 1 - f.ctr, sub := .enter }
   | .chk false =>
@@ -340,7 +346,7 @@ theorem after_append [DecidableEq ι] {i : ι} {u v : List ι} (h : i ∉ u) :
 
 /-- A search step with caller-supplied operations for the first and next candidate in
 each direction. These operations can compute an index without constructing the candidate list. -/
-@[expose] def actWithCandidates (first : Bool → κ → Sub ι) (next : Bool → κ → ι → Sub ι)
+@[expose] def Control.actWithCandidates (first : Bool → κ → Sub ι) (next : Bool → κ → ι → Sub ι)
     (K : ℕ) (f : Frame κ ι) (o : Option β) : (Frame κ ι × φ) ⊕ β :=
   match f.sub with
   | .enter =>
@@ -361,9 +367,14 @@ each direction. These operations can compute an index without constructing the c
     | none => (t.finish K f).map (·, t.nop) id
 
 /-- The search as the body of a recursion: a call and the frame that resumes, or a value. -/
-@[expose] def act [DecidableEq ι] (K : ℕ) (f : Frame κ ι) (o : Option β) : (Frame κ ι × φ) ⊕ β :=
+@[expose] def Control.act [DecidableEq ι] (K : ℕ) (f : Frame κ ι) (o : Option β) :
+    (Frame κ ι × φ) ⊕ β :=
   t.actWithCandidates (fun b k => go (t.order b k))
     (fun b k i => go (after i (t.order b k))) K f o
+
+end Control
+
+variable {σ κ ι φ β : Type} (t : Tour σ κ ι φ β)
 
 /-! ### The starts in the tree of a state -/
 
@@ -371,7 +382,7 @@ each direction. These operations can compute an index without constructing the c
 @[expose] def marks (b : Bool) : ℕ → σ × κ → List (σ × κ)
   | 0, _ => []
   | h + 1, y => if t.mark y.2 then [y] else
-      (t.order b y.2).flatMap fun i => (t.pre y i).elim [] (marks b h)
+      (t.toControl.order b y.2).flatMap fun i => (t.pre y i).elim [] (marks b h)
 
 /-- The tree of a state has height below `h`. -/
 @[expose] def Below : ℕ → σ × κ → Prop
@@ -384,7 +395,7 @@ theorem marks_false (h : ℕ) (y : σ × κ) : t.marks false h y = (t.marks true
   | succ h ih =>
     by_cases hm : t.mark y.2
     · simp [marks, hm]
-    · simp only [marks, hm, Bool.false_eq_true, ↓reduceIte, order, List.reverse_flatMap]
+    · simp only [marks, hm, Bool.false_eq_true, ↓reduceIte, Control.order, List.reverse_flatMap]
       congr 1
       funext i
       rcases hx : t.pre y i with _ | x <;> simp [hx, ih]
@@ -410,11 +421,13 @@ structure Sound (P : κ → Prop) (Q : σ → Prop) : Prop where
 
 variable {t} {P : κ → Prop} {Q : σ → Prop}
 
-theorem mem_order {b : Bool} {k : κ} {i : ι} : i ∈ t.order b k ↔ i ∈ t.cands k := by
-  cases b <;> simp [order]
+theorem Control.mem_order {c : Control κ ι φ β} {b : Bool} {k : κ} {i : ι} :
+    i ∈ c.order b k ↔ i ∈ c.cands k := by
+  cases b <;> simp [Control.order]
 
-theorem Sound.nodup_order (ht : t.Sound P Q) (b : Bool) (k : κ) : (t.order b k).Nodup := by
-  cases b <;> simp [order, ht.nodup k]
+theorem Sound.nodup_order (ht : t.Sound P Q) (b : Bool) (k : κ) :
+    (t.toControl.order b k).Nodup := by
+  cases b <;> simp [Control.order, ht.nodup k]
 
 /-- The search of the tree of a state, from its elementary moves. -/
 theorem Sound.seg {C : Type} {R : C → C → Prop} {N : ℕ} (hrefl : ∀ x, R x x)
@@ -423,12 +436,12 @@ theorem Sound.seg {C : Type} {R : C → C → Prop} {N : ℕ} (hrefl : ∀ x, R 
     (hmark : ∀ y, ∀ r < N, P y.2 → Q y.1 → t.mark y.2 = true →
       R (cf (r + 1) .enter y) (cf r .exit y))
     (henter : ∀ y r, P y.2 → Q y.1 → 0 < r → r ≤ N → t.mark y.2 = false →
-      R (cf r .enter y) (cf r (go (t.order b y.2)) y))
-    (hnone : ∀ y r u i v, P y.2 → Q y.1 → 0 < r → r ≤ N → t.order b y.2 = u ++ i :: v →
+      R (cf r .enter y) (cf r (go (t.toControl.order b y.2)) y))
+    (hnone : ∀ y r u i v, P y.2 → Q y.1 → 0 < r → r ≤ N → t.toControl.order b y.2 = u ++ i :: v →
       t.pre y i = none → R (cf r (.ask i) y) (cf r (go v) y))
     (hsome : ∀ y r i x, P y.2 → Q y.1 → 0 < r → r ≤ N → i ∈ t.cands y.2 → t.pre y i = some x →
       R (cf r (.ask i) y) (cf r .enter x))
-    (hexit : ∀ y r u i v x, P y.2 → Q y.1 → 0 < r → r ≤ N → t.order b y.2 = u ++ i :: v →
+    (hexit : ∀ y r u i v x, P y.2 → Q y.1 → 0 < r → r ≤ N → t.toControl.order b y.2 = u ++ i :: v →
       t.pre y i = some x → R (cf r .exit x) (cf r (go v) y))
     {h : ℕ} {y : σ × κ} (hP : P y.2) (hQ : Q y.1) (hb : t.Below h y) :
     Seg R N (fun r => cf r .exit) (fun r => cf r .enter y) (t.marks b h y)
@@ -442,7 +455,7 @@ theorem Sound.seg {C : Type} {R : C → C → Prop} {N : ℕ} (hrefl : ∀ x, R 
     · have hpre : ∀ i ∈ t.cands y.2, ∀ x, t.pre y i = some x → t.Below h x := hb.resolve_left hm
       rw [Bool.not_eq_true] at hm
       simp only [marks, hm, Bool.false_eq_true, ↓reduceIte]
-      have key : ∀ v u, t.order b y.2 = u ++ v → Seg R N (fun r => cf r .exit)
+      have key : ∀ v u, t.toControl.order b y.2 = u ++ v → Seg R N (fun r => cf r .exit)
           (fun r => cf r (go v) y) (v.flatMap fun i => (t.pre y i).elim [] (t.marks b h))
           (fun r => cf r .exit y) := by
         intro v
@@ -451,7 +464,7 @@ theorem Sound.seg {C : Type} {R : C → C → Prop} {N : ℕ} (hrefl : ∀ x, R 
         | cons i v ihv =>
           intro u hu
           have hrest := ihv (u ++ [i]) (by simp [hu])
-          have hi : i ∈ t.cands y.2 := (mem_order (b := b)).1 (by simp [hu])
+          have hi : i ∈ t.cands y.2 := (Control.mem_order (b := b)).1 (by simp [hu])
           rw [List.flatMap_cons]
           refine Seg.append htrans (b := fun r => cf r (go v) y) ?_ hrest
           rcases hx : t.pre y i with _ | x
@@ -466,7 +479,8 @@ theorem Sound.seg {C : Type} {R : C → C → Prop} {N : ℕ} (hrefl : ∀ x, R 
             have := (h₁.append htrans (ih hP' hQ' (hpre i hi x hx))).append htrans h₂
             simpa using this
       have h₀ : Seg R N (fun r => cf r .exit) (fun r => cf r .enter y) []
-        (fun r => cf r (go (t.order b y.2)) y) := .nil fun r hr hN => henter y r hP hQ hr hN hm
+        (fun r => cf r (go (t.toControl.order b y.2)) y) :=
+      .nil fun r hr hN => henter y r hP hQ hr hN hm
       simpa using h₀.append htrans (key _ [] rfl)
 
 /-- A run of the program. -/
@@ -510,7 +524,7 @@ theorem Sound.mem_marks (ht : t.Sound P Q) {b : Bool} {h : ℕ} {x y : σ × κ}
       rcases hw : t.pre y i with _ | w
       · simp [hw] at hx
       · rw [hw, Option.elim_some] at hx
-        have hi' := mem_order.1 hi
+        have hi' := Control.mem_order.1 hi
         obtain ⟨hP', hQ'⟩ := ht.pre_legal hP hQ hi' hw
         obtain ⟨h₁, h₂, h₃, h₄⟩ := ih hP' hQ' hx
         exact ⟨h₁, h₂, h₃, h₄.tail (ht.step_eq hP hQ hi' hw).1⟩
@@ -531,7 +545,7 @@ theorem Sound.mem_marks_of_reach (ht : t.Sound P Q) {b : Bool} {h : ℕ} {x y : 
     | succ h =>
       have hmy : ¬ t.mark y.2 = true := fun hmy => by simp [ht.mark_cands hmy] at hi
       simp only [marks, hmy, Bool.false_eq_true, ↓reduceIte, List.mem_flatMap]
-      exact ⟨_, mem_order.2 hi, by
+      exact ⟨_, Control.mem_order.2 hi, by
         rw [hp]
         exact ih (hb.resolve_left hmy _ hi _ hp)⟩
 
@@ -557,13 +571,13 @@ theorem Sound.nodup_marks (ht : t.Sound P Q) {b : Bool} {h : ℕ} {y : σ × κ}
     · simp only [marks, hm, Bool.false_eq_true, ↓reduceIte, List.nodup_flatMap]
       have hpre := hb.resolve_left hm
       refine ⟨fun i hi => ?_, (ht.nodup_order b y.2).imp_of_mem fun {i j} hi hj hij => ?_⟩
-      · have hi' := mem_order.1 hi
+      · have hi' := Control.mem_order.1 hi
         rcases hw : t.pre y i with _ | w
         · simp
         · obtain ⟨hP', hQ'⟩ := ht.pre_legal hP hQ hi' hw
           exact ih hP' hQ' (hpre i hi' w hw)
-      · have hi' := mem_order.1 hi
-        have hj' := mem_order.1 hj
+      · have hi' := Control.mem_order.1 hi
+        have hj' := Control.mem_order.1 hj
         rcases hw : t.pre y i with _ | w
         · simp [Function.onFun, hw]
         rcases hv : t.pre y j with _ | v
@@ -597,7 +611,7 @@ variable [DecidableEq ι] {α ψ : Type}
   (Ok : Option β → Prop)
 
 /-- The frames that occur. -/
-structure Legal (t : Tour σ κ ι φ β) (P : κ → Prop) (K : ℕ) (f : Frame κ ι) : Prop where
+structure Control.Legal (t : Control κ ι φ β) (P : κ → Prop) (K : ℕ) (f : Frame κ ι) : Prop where
   /-- The node is legal. -/
   node : P f.node
   /-- The counter is small. -/
@@ -610,10 +624,11 @@ structure Legal (t : Tour σ κ ι φ β) (P : κ → Prop) (K : ℕ) (f : Frame
 omit [DecidableEq ι] in
 variable {K} in
 /-- A legal frame uses two bounded binary counters and at most one node and one candidate. -/
-theorem Legal.length_encFrame_le {P : κ → Prop} {f : Frame κ ι} (h : t.Legal P K f)
+theorem Control.Legal.length_encFrame_le {c : Control κ ι φ β} {P : κ → Prop} {f : Frame κ ι}
+    (h : c.Legal P K f)
     (encK : κ ↪ List Bool) (encI : ι ↪ List Bool) (B I : ℕ)
     (hnode : (encK f.node).length ≤ B)
-    (hcand : ∀ i ∈ t.cands f.node, (encI i).length ≤ I) :
+    (hcand : ∀ i ∈ c.cands f.node, (encI i).length ≤ I) :
     (encFrame encK encI f).length ≤ 18 + 4 * (encNat (K + 1)).length + 2 * B + I := by
   have hp := length_encPhase_le f.ph
   have hc := length_encNat_mono h.ctr
@@ -634,21 +649,22 @@ structure Realized (t : Tour σ κ ι φ β) (P : κ → Prop) (Q : σ → Prop)
   /-- The first frame comes without a value. -/
   ok_none : Ok none
   /-- The body searches. -/
-  body_eq {f : Frame κ ι} {o : Option β} {s : σ} : t.Legal P K f → Q s → Ok o →
-    body ((((wrap f, o), l), s), a) = ((t.act K f o).map (fun c => (wrap c.1, request c.2)) id, s)
+  body_eq {f : Frame κ ι} {o : Option β} {s : σ} : t.toControl.Legal P K f → Q s → Ok o →
+    body ((((wrap f, o), l), s), a) =
+      ((t.toControl.act K f o).map (fun c => (wrap c.1, request c.2)) id, s)
   /-- A step fits. -/
-  fits {f : Frame κ ι} {o : Option β} {s : σ} : t.Legal P K f → Q s → Ok o →
+  fits {f : Frame κ ι} {o : Option β} {s : σ} : t.toControl.Legal P K f → Q s → Ok o →
     T ((((wrap f, o), l), s), a) ≤ n + cost encF l
   /-- A call that does nothing. -/
-  nop {f : Frame κ ι} {s : σ} : t.Legal P K f → Q s →
+  nop {f : Frame κ ι} {s : σ} : t.toControl.Legal P K f → Q s →
     ∃ v, CallRuns body T encF a l n wrap request Ok f t.nop s v s
   /-- A candidate. -/
-  ask {f : Frame κ ι} {i : ι} {s : σ} : t.Legal P K f → f.sub = .got i → Q s →
+  ask {f : Frame κ ι} {i : ι} {s : σ} : t.toControl.Legal P K f → f.sub = .got i → Q s →
     ∃ v s', CallRuns body T encF a l n wrap request Ok f (t.ask f.node i) s v s' ∧
       (t.got f.node i (some v)).map (s', ·) = t.pre (s, f.node) i ∧
       (t.pre (s, f.node) i = none → s' = s)
   /-- A step. -/
-  askUp {f : Frame κ ι} {s : σ} : t.Legal P K f → f.sub = .up → Q s →
+  askUp {f : Frame κ ι} {s : σ} : t.toControl.Legal P K f → f.sub = .up → Q s →
     ∃ v s', CallRuns body T encF a l n wrap request Ok f (t.askUp f.node) s v s' ∧
       (t.gotUp f.node (some v)).map (s', ·) = t.step (s, f.node) ∧
       (t.step (s, f.node) = none → s' = s)
@@ -678,8 +694,9 @@ private theorem Leads.trans (c₁ c₂ c₃ : Frame κ ι × σ)
 
 /-- A call step. -/
 private theorem Realized.call (hr : Realized body T encF a l n K wrap request Ok t P Q)
-    {f g : Frame κ ι} {o : Option β} {s s' : σ} {q : φ} {v : β} {r : β × σ} (hf : t.Legal P K f)
-    (hs : Q s) (ho : Ok o) (hact : t.act K f o = .inl (g, q))
+    {f g : Frame κ ι} {o : Option β} {s s' : σ} {q : φ} {v : β} {r : β × σ}
+    (hf : t.toControl.Legal P K f)
+    (hs : Q s) (ho : Ok o) (hact : t.toControl.act K f o = .inl (g, q))
     (hc : CallRuns body T encF a l n wrap request Ok g q s v s')
     (h : Runs body T encF a l ((wrap g, some v), s') n r) :
     Runs body T encF a l ((wrap f, o), s) n r := by
@@ -688,8 +705,9 @@ private theorem Realized.call (hr : Realized body T encF a l n K wrap request Ok
 
 /-- A step with a call that does nothing. -/
 private theorem Realized.leads (hr : Realized body T encF a l n K wrap request Ok t P Q)
-    {f g : Frame κ ι} {s : σ} (hf : t.Legal P K f) (hg : t.Legal P K g) (hs : Q s)
-    (hact : ∀ o, t.act K f o = .inl (g, t.nop)) :
+    {f g : Frame κ ι} {s : σ} (hf : t.toControl.Legal P K f) (hg : t.toControl.Legal P K g)
+    (hs : Q s)
+    (hact : ∀ o, t.toControl.act K f o = .inl (g, t.nop)) :
     Leads body T encF a l n wrap Ok (f, s) (g, s) := by
   intro o ho
   obtain ⟨v, hv⟩ := hr.nop hg hs
@@ -697,10 +715,12 @@ private theorem Realized.leads (hr : Realized body T encF a l n K wrap request O
 
 /-- A step with a call, and a step with its answer. -/
 private theorem Realized.leads_two (hr : Realized body T encF a l n K wrap request Ok t P Q)
-    {f g k : Frame κ ι} {s s' : σ} {q : φ} {v : β} (hf : t.Legal P K f) (hg : t.Legal P K g)
-    (hk : t.Legal P K k) (hs : Q s) (hs' : Q s') (hact : ∀ o, t.act K f o = .inl (g, q))
+    {f g k : Frame κ ι} {s s' : σ} {q : φ} {v : β}
+    (hf : t.toControl.Legal P K f) (hg : t.toControl.Legal P K g)
+    (hk : t.toControl.Legal P K k) (hs : Q s) (hs' : Q s')
+    (hact : ∀ o, t.toControl.act K f o = .inl (g, q))
     (hc : CallRuns body T encF a l n wrap request Ok g q s v s')
-    (hact' : t.act K g (some v) = .inl (k, t.nop)) :
+    (hact' : t.toControl.act K g (some v) = .inl (k, t.nop)) :
     Leads body T encF a l n wrap Ok (f, s) (k, s') := by
   intro o ho
   obtain ⟨w, hw⟩ := hr.nop hk hs'
@@ -708,8 +728,8 @@ private theorem Realized.leads_two (hr : Realized body T encF a l n K wrap reque
     (hr.call hg hs' hc.1 hact' hw h)⟩
 
 omit [DecidableEq ι] in
-private theorem legal_go {f : Frame κ ι} (hf : t.Legal P K f) {b : Bool} {u v : List ι}
-    (h : t.order b f.node = u ++ v) : t.Legal P K { f with sub := go v } where
+private theorem legal_go {f : Frame κ ι} (hf : t.toControl.Legal P K f) {b : Bool} {u v : List ι}
+    (h : t.toControl.order b f.node = u ++ v) : t.toControl.Legal P K { f with sub := go v } where
   node := hf.node
   ctr := hf.ctr
   tok := hf.tok
@@ -717,11 +737,11 @@ private theorem legal_go {f : Frame κ ι} (hf : t.Legal P K f) {b : Bool} {u v 
     rcases v with _ | ⟨j, v⟩
     · simp [go] at hi
     · obtain rfl : j = i := by simpa [go] using hi
-      exact (mem_order (b := b)).1 (by simp [h])
+      exact (Control.mem_order (b := b)).1 (by simp [h])
 
 omit [DecidableEq ι] in
-private theorem legal_sub {f : Frame κ ι} (hf : t.Legal P K f) {m : Sub ι}
-    (h : ∀ i, m ≠ .ask i ∧ m ≠ .got i) : t.Legal P K { f with sub := m } where
+private theorem legal_sub {f : Frame κ ι} (hf : t.toControl.Legal P K f) {m : Sub ι}
+    (h : ∀ i, m ≠ .ask i ∧ m ≠ .got i) : t.toControl.Legal P K { f with sub := m } where
   node := hf.node
   ctr := hf.ctr
   tok := hf.tok
@@ -737,21 +757,22 @@ private theorem Realized.seg (hr' : Realized body T encF a l n K wrap request Ok
       (fun r => (⟨ph, r, tok, y.2, .exit⟩, y.1)) := by
   have hL : ∀ {y : σ × κ} {r : ℕ} {m : Sub ι}, P y.2 → r ≤ K + 1 →
       (∀ i, m = .ask i ∨ m = .got i → i ∈ t.cands y.2) →
-      t.Legal P K ⟨ph, r, tok, y.2, m⟩ := fun hP hr hm => ⟨hP, hr, htok, hm⟩
+      t.toControl.Legal P K ⟨ph, r, tok, y.2, m⟩ := fun hP hr hm => ⟨hP, hr, htok, hm⟩
   have hgo : ∀ {y : σ × κ} {r : ℕ} {u v : List ι}, P y.2 → r ≤ K + 1 →
-      t.order ph.fwd y.2 = u ++ v → t.Legal P K ⟨ph, r, tok, y.2, go v⟩ := fun hP hr h =>
+      t.toControl.order ph.fwd y.2 = u ++ v → t.toControl.Legal P K ⟨ph, r, tok, y.2, go v⟩ :=
+    fun hP hr h =>
     legal_go (f := ⟨ph, _, tok, _, .exit⟩) (hL hP hr (by simp)) h
   refine ht.seg (N := K + 1) (fun c => Leads.refl c) (fun c₁ c₂ c₃ => Leads.trans c₁ c₂ c₃) ph.fwd
     (fun r m x => (⟨ph, r, tok, x.2, m⟩, x.1)) ?_ ?_ ?_ ?_ ?_ hP hQ hb
   · intro y r hr hP hQ hm
     exact hr'.leads (hL hP (by omega) (by simp)) (hL hP (by omega) (by simp)) hQ fun o => by
-      simp [act, actWithCandidates, hm]
+      simp [Control.act, Control.actWithCandidates, hm]
   · intro y r hP hQ h0 hr hm
     exact hr'.leads (hL hP hr (by simp)) (hgo (u := []) hP hr rfl) hQ fun o => by
-      simp [act, actWithCandidates, hm]
+      simp [Control.act, Control.actWithCandidates, hm]
   · intro y r u i v hP hQ h0 hr hu hn
-    have hi : i ∈ t.cands y.2 := (mem_order (b := ph.fwd)).1 (by simp [hu])
-    have hg : t.Legal P K ⟨ph, r, tok, y.2, .got i⟩ := hL hP hr (by simp [hi])
+    have hi : i ∈ t.cands y.2 := (Control.mem_order (b := ph.fwd)).1 (by simp [hu])
+    have hg : t.toControl.Legal P K ⟨ph, r, tok, y.2, .got i⟩ := hL hP hr (by simp [hi])
     obtain ⟨v', s', hc, hv, hs⟩ := hr'.ask hg rfl hQ
     obtain rfl := hs hn
     rw [show (y.1, (⟨ph, r, tok, y.2, Sub.got i⟩ : Frame κ ι).node) = y from rfl, hn,
@@ -759,11 +780,11 @@ private theorem Realized.seg (hr' : Realized body T encF a l n K wrap request Ok
     have hnd := ht.nodup_order ph.fwd y.2
     rw [hu, List.nodup_append] at hnd
     refine hr'.leads_two (hL hP hr (by simp [hi])) hg (hgo (u := u ++ [i]) hP hr (by simp [hu])) hQ
-      hQ (fun o => by simp [act, actWithCandidates]) hc ?_
-    simp only [act, actWithCandidates, hv]
+      hQ (fun o => by simp [Control.act, Control.actWithCandidates]) hc ?_
+    simp only [Control.act, Control.actWithCandidates, hv]
     rw [hu, after_append fun h => by simpa using hnd.2.2 i h i (by simp)]
   · intro y r i x hP hQ h0 hr hi hx
-    have hg : t.Legal P K ⟨ph, r, tok, y.2, .got i⟩ := hL hP hr (by simp [hi])
+    have hg : t.toControl.Legal P K ⟨ph, r, tok, y.2, .got i⟩ := hL hP hr (by simp [hi])
     obtain ⟨v', s', hc, hv, -⟩ := hr'.ask hg rfl hQ
     obtain ⟨hP', hQ'⟩ := ht.pre_legal hP hQ hi hx
     rw [show (y.1, (⟨ph, r, tok, y.2, Sub.got i⟩ : Frame κ ι).node) = y from rfl, hx,
@@ -771,12 +792,13 @@ private theorem Realized.seg (hr' : Realized body T encF a l n K wrap request Ok
     obtain ⟨k, hk, rfl⟩ := hv
     exact hr'.leads_two (hL hP hr (by simp [hi])) hg
       (hL (y := (s', k)) hP' hr (by simp)) hQ hQ'
-      (fun o => by simp [act, actWithCandidates]) hc (by simp [act, actWithCandidates, hk])
+      (fun o => by simp [Control.act, Control.actWithCandidates]) hc
+      (by simp [Control.act, Control.actWithCandidates, hk])
   · intro y r u i v x hP hQ h0 hr hu hx
-    have hi : i ∈ t.cands y.2 := (mem_order (b := ph.fwd)).1 (by simp [hu])
+    have hi : i ∈ t.cands y.2 := (Control.mem_order (b := ph.fwd)).1 (by simp [hu])
     obtain ⟨hP', hQ'⟩ := ht.pre_legal hP hQ hi hx
     obtain ⟨hst, hidx⟩ := ht.step_eq hP hQ hi hx
-    have hg : t.Legal P K ⟨ph, r, tok, x.2, .up⟩ := hL hP' hr (by simp)
+    have hg : t.toControl.Legal P K ⟨ph, r, tok, x.2, .up⟩ := hL hP' hr (by simp)
     obtain ⟨v', s', hc, hv, -⟩ := hr'.askUp hg rfl hQ'
     rw [show (x.1, (⟨ph, r, tok, x.2, Sub.up⟩ : Frame κ ι).node) = x from rfl, hst,
       Option.map_eq_some_iff] at hv
@@ -785,8 +807,8 @@ private theorem Realized.seg (hr' : Realized body T encF a l n K wrap request Ok
     rw [hu, List.nodup_append] at hnd
     refine hr'.leads_two (hL hP' hr (by simp)) hg
       (hgo (y := (s', k)) (u := u ++ [i]) hP hr (by simp [hu])) hQ' hQ
-      (fun o => by simp [act, actWithCandidates, h0.ne']) hc ?_
-    simp only [act, actWithCandidates, hk, hidx]
+      (fun o => by simp [Control.act, Control.actWithCandidates, h0.ne']) hc ?_
+    simp only [Control.act, Control.actWithCandidates, hk, hidx]
     rw [hu, after_append fun h => by simpa using hnd.2.2 i h i (by simp)]
 
 variable (body T encF a l n wrap Ok) in
@@ -814,49 +836,56 @@ section Walks
 variable (hr : Realized body T encF a l n K wrap request Ok t P Q) (ht : t.Sound P Q)
 include hr
 
-private theorem Realized.ret {f : Frame κ ι} {s : σ} {o : Option β} {v : β} (hf : t.Legal P K f)
-    (hs : Q s) (ho : Ok o) (hact : t.act K f o = .inr v) :
+private theorem Realized.ret {f : Frame κ ι} {s : σ} {o : Option β} {v : β}
+    (hf : t.toControl.Legal P K f)
+    (hs : Q s) (ho : Ok o) (hact : t.toControl.act K f o = .inr v) :
     Runs body T encF a l ((wrap f, o), s) n (v, s) := by
   exact .ret (by rw [hr.body_eq hf hs ho, hact]; rfl) (hr.fits hf hs ho)
 
 private theorem Realized.leads_stop {ph : Phase} {tok : ℕ} {x : σ × κ} {g : Frame κ ι}
-    (htok : tok ≤ K) (hP : P x.2) (hQ : Q x.1) (hg : t.Legal P K g)
-    (h : t.stop K ⟨ph, 0, tok, x.2, .exit⟩ = .inl g) :
+    (htok : tok ≤ K) (hP : P x.2) (hQ : Q x.1) (hg : t.toControl.Legal P K g)
+    (h : t.toControl.stop K ⟨ph, 0, tok, x.2, .exit⟩ = .inl g) :
     Leads body T encF a l n wrap Ok (⟨ph, 0, tok, x.2, .exit⟩, x.1) (g, x.1) :=
-  hr.leads ⟨hP, by simp, htok, by simp⟩ hg hQ fun o => by simp [act, actWithCandidates, h]
+  hr.leads ⟨hP, by simp, htok, by simp⟩ hg hQ fun o => by
+    simp [Control.act, Control.actWithCandidates, h]
 
 private theorem Realized.ends_stop {ph : Phase} {tok : ℕ} {x : σ × κ} {v : β}
     (htok : tok ≤ K) (hP : P x.2) (hQ : Q x.1)
-    (h : t.stop K ⟨ph, 0, tok, x.2, .exit⟩ = .inr v) :
+    (h : t.toControl.stop K ⟨ph, 0, tok, x.2, .exit⟩ = .inr v) :
     Ends body T encF a l n wrap Ok (⟨ph, 0, tok, x.2, .exit⟩, x.1) (v, x.1) :=
-  fun o ho => hr.ret ⟨hP, by simp, htok, by simp⟩ hQ ho (by simp [act, actWithCandidates, h])
+  fun o ho => hr.ret ⟨hP, by simp, htok, by simp⟩ hQ ho
+    (by simp [Control.act, Control.actWithCandidates, h])
 
 private theorem Realized.leads_finish {ph : Phase} {r tok : ℕ} {z : σ × κ} {g : Frame κ ι}
     (htok : tok ≤ K) (h0 : 0 < r) (hrK : r ≤ K + 1) (hP : P z.2) (hQ : Q z.1)
-    (hz : t.step z = none) (hg : t.Legal P K g)
-    (h : t.finish K ⟨ph, r, tok, z.2, .up⟩ = .inl g) :
+    (hz : t.step z = none) (hg : t.toControl.Legal P K g)
+    (h : t.toControl.finish K ⟨ph, r, tok, z.2, .up⟩ = .inl g) :
     Leads body T encF a l n wrap Ok (⟨ph, r, tok, z.2, .exit⟩, z.1) (g, z.1) := by
-  have hL (m : Sub ι) (hm : ∀ i, m ≠ .ask i ∧ m ≠ .got i) : t.Legal P K ⟨ph, r, tok, z.2, m⟩ :=
+  have hL (m : Sub ι) (hm : ∀ i, m ≠ .ask i ∧ m ≠ .got i) :
+      t.toControl.Legal P K ⟨ph, r, tok, z.2, m⟩ :=
     ⟨hP, hrK, htok, fun i hi => by have := hm i; simp_all⟩
   obtain ⟨v, s', hc, hv, hs⟩ := hr.askUp (hL .up (by simp)) rfl hQ
   obtain rfl := hs hz
   rw [show (z.1, (⟨ph, r, tok, z.2, Sub.up⟩ : Frame κ ι).node) = z from rfl, hz,
     Option.map_eq_none_iff] at hv
   exact hr.leads_two (hL .exit (by simp)) (hL .up (by simp)) hg hQ hQ
-    (fun o => by simp [act, actWithCandidates, h0.ne']) hc (by simp [act, actWithCandidates, hv, h])
+    (fun o => by simp [Control.act, Control.actWithCandidates, h0.ne']) hc
+    (by simp [Control.act, Control.actWithCandidates, hv, h])
 
 private theorem Realized.ends_finish {ph : Phase} {r tok : ℕ} {z : σ × κ} {w : β}
     (htok : tok ≤ K) (h0 : 0 < r) (hrK : r ≤ K + 1) (hP : P z.2) (hQ : Q z.1)
-    (hz : t.step z = none) (h : t.finish K ⟨ph, r, tok, z.2, .up⟩ = .inr w) :
+    (hz : t.step z = none) (h : t.toControl.finish K ⟨ph, r, tok, z.2, .up⟩ = .inr w) :
     Ends body T encF a l n wrap Ok (⟨ph, r, tok, z.2, .exit⟩, z.1) (w, z.1) := by
-  have hL (m : Sub ι) (hm : ∀ i, m ≠ .ask i ∧ m ≠ .got i) : t.Legal P K ⟨ph, r, tok, z.2, m⟩ :=
+  have hL (m : Sub ι) (hm : ∀ i, m ≠ .ask i ∧ m ≠ .got i) :
+      t.toControl.Legal P K ⟨ph, r, tok, z.2, m⟩ :=
     ⟨hP, hrK, htok, fun i hi => by have := hm i; simp_all⟩
   obtain ⟨v, s', hc, hv, hs⟩ := hr.askUp (hL .up (by simp)) rfl hQ
   obtain rfl := hs hz
   rw [show (z.1, (⟨ph, r, tok, z.2, Sub.up⟩ : Frame κ ι).node) = z from rfl, hz,
     Option.map_eq_none_iff] at hv
-  exact fun o ho => hr.call (hL .exit (by simp)) hQ ho (by simp [act, actWithCandidates, h0.ne']) hc
-    (hr.ret (hL .up (by simp)) hQ hc.1 (by simp [act, actWithCandidates, hv, h]))
+  exact fun o ho => hr.call (hL .exit (by simp)) hQ ho
+    (by simp [Control.act, Control.actWithCandidates, h0.ne']) hc
+    (hr.ret (hL .up (by simp)) hQ hc.1 (by simp [Control.act, Control.actWithCandidates, hv, h]))
 
 include ht
 
@@ -952,8 +981,8 @@ theorem Realized.runs_up {x : σ × κ} {u v : List (σ × κ)} (hL : t.marks tr
     have hs : K + 1 - (K + 1 - v.length) = v.length := by omega
     have h₂ := hr.leads_finish (ph := .out) (g := ⟨.chk false, K + 1, v.length, z.2, .enter⟩)
       (r := K + 1 - v.length) (Nat.zero_le K) (by omega) (by omega) hP hQ hz
-      ⟨hP, le_rfl, hv, by simp⟩ (by simp [finish, hs])
-    have hg : t.Legal P K ⟨.back false, v.length + 1, v.length, z.2, .enter⟩ :=
+      ⟨hP, le_rfl, hv, by simp⟩ (by simp [Control.finish, hs])
+    have hg : t.toControl.Legal P K ⟨.back false, v.length + 1, v.length, z.2, .enter⟩ :=
       ⟨hP, by simpa using hv, hv, by simp⟩
     have hback := hr.ends_back ht hP hQ hb (b := false) hL hv
     refine (h₁.trans _ _ _ h₂).ends ?_
@@ -964,10 +993,11 @@ theorem Realized.runs_up {x : σ × κ} {u v : List (σ × κ)} (hL : t.marks tr
     · have h₃ := hr.leads_chk ht hP hQ hb (b := false) hv hK
       by_cases hfin : t.final z.2 = true
       · rw [ite_eq_left ⟨hK, hfin⟩]
-        exact h₃.ends (hr.ends_finish hv (by omega) (by omega) hP hQ hz (by simp [finish, hfin]))
+        exact h₃.ends (hr.ends_finish hv (by omega) (by omega) hP hQ hz
+          (by simp [Control.finish, hfin]))
       · rw [ite_eq_right (by simp [hfin])]
         exact (h₃.trans _ _ _ (hr.leads_finish hv (by omega) (by omega) hP hQ hz hg
-          (by simp [finish, hfin]))).ends hback
+          (by simp [Control.finish, hfin]))).ends hback
 
 /-- **From the last state to a start.** If the search of `z` meets at most `K` starts, and `v`
 after `x`, the position `v.length` leads to `x`. -/
@@ -979,7 +1009,8 @@ theorem Realized.runs_down {x : σ × κ} {u v : List (σ × κ)} (hL : t.marks 
   have hv : v.length ≤ K := by omega
   exact ((hr.leads_chk ht hP hQ hb hv hK).trans _ _ _ (hr.leads_finish
     (g := ⟨.back true, v.length + 1, v.length, z.2, .enter⟩) hv (by omega) (by omega) hP hQ hz
-    ⟨hP, by simpa using hv, hv, by simp⟩ (by simp only [finish]; rw [ite_eq_left (by omega)]))).ends
+    ⟨hP, by simpa using hv, hv, by simp⟩
+    (by simp only [Control.finish]; rw [ite_eq_left (by omega)]))).ends
     (hr.ends_back ht hP hQ hb (b := true) hL hv)
 
 /-- A position that leads to no start leaves the last state. -/
@@ -991,7 +1022,7 @@ theorem Realized.runs_down_none {tok : ℕ} (htok : tok ≤ K)
   · exact (hr.leads_chkBack ht hP hQ hb htok hK).ends (hr.ends_finish htok (by omega) (by omega)
       hP hQ hz rfl)
   · exact (hr.leads_chk ht hP hQ hb htok hK).ends (hr.ends_finish htok (by omega) (by omega)
-      hP hQ hz (by simp only [finish]; rw [ite_eq_right (by omega)]))
+      hP hQ hz (by simp only [Control.finish]; rw [ite_eq_right (by omega)]))
 
 end Walks
 
@@ -1007,9 +1038,10 @@ variable [DecidableEq ι] {Par : Type}
 
 /-- The requests admitted at a saved frame. A candidate resumes at `got`, a step at `up`,
 and a no-op resumes at a legal frame. -/
-@[expose] def Saves (P : κ → Prop) (K : ℕ) (f : Frame κ ι) (q : φ) : Prop :=
-  t.Legal P K f ∧ (q = t.nop ∨ (∃ i, f.sub = .got i ∧ q = t.ask f.node i) ∨
-    (f.sub = .up ∧ q = t.askUp f.node))
+@[expose] def Control.Saves (c : Control κ ι φ β) (P : κ → Prop) (K : ℕ)
+    (f : Frame κ ι) (q : φ) : Prop :=
+  c.Legal P K f ∧ (q = c.nop ∨ (∃ i, f.sub = .got i ∧ q = c.ask f.node i) ∨
+    (f.sub = .up ∧ q = c.askUp f.node))
 
 /-- The delimited parameter and frame followed by the tagged optional answer. -/
 abbrev encViewInput (encP : Par ↪ List Bool) (encF : Frame κ ι ↪ List Bool) (encB : β ↪ List Bool) :
@@ -1021,27 +1053,28 @@ abbrev encViewOutput (encF : Frame κ ι ↪ List Bool) (encQ : φ ↪ List Bool
     ((Frame κ ι × φ) ⊕ β) ↪ List Bool :=
   encSum (encPair encF encQ) encB
 
-variable (tour : Par → Tour σ κ ι φ β) (P : Par → κ → Prop) (K : Par → ℕ)
-  (start : Par → Frame κ ι)
-
 open ComputableInSpace in
 /-- Use the tour step as the view of a raw procedure. The space certificates concern only
 initialization and one step. The caller budgets each saved frame and child request using
-`Tour.Saves`. -/
-@[expose] def rawProc
+`Tour.Control.Saves`. -/
+@[expose] def Control.rawProc (control : Par → Control κ ι φ β) (P : Par → κ → Prop)
+    (K : Par → ℕ) (start : Par → Frame κ ι)
     (hstart : ComputableInSpace start encP encF fun p => (encP p).length)
     (hview : ComputableInSpace
-      (fun (p, frame, answer) => (tour p).act (K p) frame answer)
+      (fun (p, frame, answer) => (control p).act (K p) frame answer)
       (encViewInput encP encF encB) (encViewOutput encF encQ encB)
       fun p => (encViewInput encP encF encB p).length) :
     RawProc encP encQ encB encB where
   Z := Frame κ ι
   enc := encF
   start := start
-  view := fun (p, frame, answer) => (tour p).act (K p) frame answer
-  Saves p := (tour p).Saves (P p) (K p)
+  view := fun (p, frame, answer) => (control p).act (K p) frame answer
+  Saves p := (control p).Saves (P p) (K p)
   start_space := hstart
   view_space := hview
+
+variable (tour : Par → Tour σ κ ι φ β) (P : Par → κ → Prop) (K : Par → ℕ)
+  (start : Par → Frame κ ι)
 
 /-- The oracle realizes the candidate and step operations of the tour. Failed moves preserve
 the shared state, as does the no-op. -/
@@ -1126,14 +1159,15 @@ open ComputableInSpace
 variable {tour P K start} {p : Par} {Q : σ → Prop} {oracle : φ → σ → β × σ}
   {hstart : ComputableInSpace start encP encF fun p => (encP p).length}
   {hview : ComputableInSpace
-    (fun (p, frame, answer) => (tour p).act (K p) frame answer)
+    (fun (p, frame, answer) => (tour p).toControl.act (K p) frame answer)
     (encViewInput encP encF encB) (encViewOutput encF encQ encB)
     fun p => (encViewInput encP encF encB p).length}
 
-local notation "tourProc" => rawProc tour P K start hstart hview
+local notation "tourProc" =>
+  Control.rawProc (fun par => Tour.toControl (tour par)) P K start hstart hview
 
 variable (ho : (tour p).Oracle (P p) Q oracle) {W : ℕ}
-  (hframe : ∀ f, (tour p).Legal (P p) (K p) f → (encF f).length ≤ W)
+  (hframe : ∀ f, (tour p).toControl.Legal (P p) (K p) f → (encF f).length ≤ W)
 
 include ho hframe in
 private theorem Oracle.realized :

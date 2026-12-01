@@ -390,7 +390,7 @@ def body (K m d : ℕ) (word : ℕ → ℕ → List ℕ) (M : Move σ)
   | none => (.inr none, p.1.2)
   | some f =>
     if p.1.1.2.length < d then
-      (((tour K m (word p.1.1.2.length) M).act K f p.1.1.1.2).map
+      (((tour K m (word p.1.1.2.length) M).toControl.act K f p.1.1.1.2).map
         (fun c => (some c.1, c.2)) id, p.1.2)
     else match f.ph, f.node with
       | .out, .start c => ((M.up c p.1.2).elim (.inr none, p.1.2)
@@ -406,7 +406,7 @@ def Ok (K : ℕ) : Option Val → Prop
 
 /-- The search does not depend on the move of the level below, only its calls' answers do. -/
 theorem act_congr (word : ℕ → List ℕ) (M M' : Move σ) (f : Frame Node Idx) (o : Option Val) :
-    (tour K m word M).act K f o = (tour K m word M').act K f o := rfl
+    (tour K m word M).toControl.act K f o = (tour K m word M').toControl.act K f o := rfl
 
 theorem lev_valid {d : ℕ} {word : ℕ → ℕ → List ℕ} (hM : M.Valid K Q)
     (hword : ∀ e, ∀ p < K, (word e p).length ≤ m ∧ ∀ c ∈ word e p, c < K) (j : ℕ) :
@@ -431,10 +431,10 @@ variable {d : ℕ} {word : ℕ → ℕ → List ℕ} (encF : Fr ↪ List Bool)
 the length of a frame. -/
 theorem runs_lev (hM : M.Valid K Q)
     (hword : ∀ e, ∀ p < K, (word e p).length ≤ m ∧ ∀ c ∈ word e p, c < K)
-    (hframe : ∀ f : Frame Node Idx, (tour K m (word 0) M).Legal (Legal' K m) K f →
+    (hframe : ∀ f : Frame Node Idx, (tour K m (word 0) M).toControl.Legal (Legal' K m) K f →
       (encF (some f)).length + 1 ≤ c)
     (hstep : ∀ (f : Fr) (o : Option Val) (s : σ) (l : List Fr),
-      (∀ g, f = some g → (tour K m (word 0) M).Legal (Legal' K m) K g) → Ok K o → Q s →
+      (∀ g, f = some g → (tour K m (word 0) M).toControl.Legal (Legal' K m) K g) → Ok K o → Q s →
       T (((((f, o), l), s), ())) ≤ N + cost encF l)
     (j : ℕ) : ∀ l : List Fr, l.length + j = d →
       (∀ p < K, ∀ x, Q x → Runs (body K m d word M) T encF () l
@@ -472,23 +472,24 @@ theorem runs_lev (hM : M.Valid K Q)
     have hV : M'.Valid K Q := lev_valid hM hword j
     set t := tour K m (word l.length) M' with ht'
     have ht : t.Sound (Legal' K m) Q := sound hV (hword _)
-    have hlegal {f : Frame Node Idx} (hf : t.Legal (Legal' K m) K f) :
-        (tour K m (word 0) M).Legal (Legal' K m) K f := ⟨hf.node, hf.ctr, hf.tok, hf.sub⟩
-    have hcost {f : Frame Node Idx} (hf : t.Legal (Legal' K m) K f) :
+    have hlegal {f : Frame Node Idx} (hf : t.toControl.Legal (Legal' K m) K f) :
+        (tour K m (word 0) M).toControl.Legal (Legal' K m) K f := ⟨hf.node, hf.ctr, hf.tok, hf.sub⟩
+    have hcost {f : Frame Node Idx} (hf : t.toControl.Legal (Legal' K m) K f) :
         (encF (some f)).length + 1 + (N + j * c) ≤ N + (j + 1) * c := by
       have := hframe f (hlegal hf)
       rw [Nat.add_mul]
       omega
     have hR : Realized (body K m d word M) T encF () l (N + (j + 1) * c) K some id (Ok K) t
         (Legal' K m) Q := by
-      have hnop {f : Frame Node Idx} {s : σ} (hf : t.Legal (Legal' K m) K f) (hs : Q s) :
+      have hnop {f : Frame Node Idx} {s : σ} (hf : t.toControl.Legal (Legal' K m) K f) (hs : Q s) :
           CallRuns (body K m d word M) T encF () l (N + (j + 1) * c) some id (Ok K) f none s
             none s := by
         have h₁ := hstep none none s (some f :: l) (by simp) trivial hs
         refine ⟨trivial, N + j * c, hcost hf, .ret rfl ?_⟩
         simp only [id_eq]
         omega
-      have hup {f : Frame Node Idx} {s : σ} {p : ℕ} (hf : t.Legal (Legal' K m) K f) (hp : p < K)
+      have hup {f : Frame Node Idx} {s : σ} {p : ℕ} (hf : t.toControl.Legal (Legal' K m) K f)
+          (hp : p < K)
           (hs : Q s) : CallRuns (body K m d word M) T encF () l (N + (j + 1) * c) some id
             (Ok K) f (callUp K p) s (upResult M' p s).1 (upResult M' p s).2 := by
         refine ⟨?_, N + j * c, hcost hf, (ih (some f :: l) (by simp; omega)).1 p hp s hs⟩
@@ -496,7 +497,8 @@ theorem runs_lev (hM : M.Valid K Q)
         rcases hu : M'.up p s with _ | ⟨q, y⟩
         · trivial
         · exact (hV.up_eq hp hs hu).1
-      have hdown {f : Frame Node Idx} {s : σ} {q : ℕ} (hf : t.Legal (Legal' K m) K f) (hq : q < K)
+      have hdown {f : Frame Node Idx} {s : σ} {q : ℕ} (hf : t.toControl.Legal (Legal' K m) K f)
+          (hq : q < K)
           (hs : Q s) : CallRuns (body K m d word M) T encF () l (N + (j + 1) * c) some id
             (Ok K) f (callDown K q) s (downResult M' q s).1 (downResult M' q s).2 := by
         refine ⟨?_, N + j * c, hcost hf, (ih (some f :: l) (by simp; omega)).2 q hq s hs⟩
@@ -643,11 +645,12 @@ example {encP : Option ℕ ↪ List Bool} {encF : Frame Node Idx ↪ List Bool}
     {encQ : Fr ↪ List Bool} {encB : Val ↪ List Bool} {W : ℕ}
     (hstart : ComputableInSpace flipStart encP encF fun p => (encP p).length)
     (hview : ComputableInSpace
-      (fun p : Option ℕ × (Frame Node Idx × Option Val) => flipTour.act 1 p.2.1 p.2.2)
+      (fun p : Option ℕ × (Frame Node Idx × Option Val) => flipTour.toControl.act 1 p.2.1 p.2.2)
       (encViewInput encP encF encB) (encViewOutput encF encQ encB)
       fun p => (encViewInput encP encF encB p).length)
-    (hframe : ∀ f, flipTour.Legal (Legal' 1 1) 1 f → (encF f).length ≤ W) :
-    let k := rawProc (fun _ => flipTour) (fun _ => Legal' 1 1) (fun _ => 1) flipStart hstart hview
+    (hframe : ∀ f, flipTour.toControl.Legal (Legal' 1 1) 1 f → (encF f).length ≤ W) :
+    let k := Control.rawProc (fun _ => flipTour.toControl) (fun _ => Legal' 1 1) (fun _ => 1)
+      flipStart hstart hview
     k.RunsTo none flipOracle (k.start none, none) false (some (.inl 0), true) ∧
     k.RunsTo (some 0) flipOracle (k.start (some 0), none) true (some (.inr (.start 0)), false) ∧
     k.RunsTo (some 1) flipOracle (k.start (some 1), none) true (none, true) := by
