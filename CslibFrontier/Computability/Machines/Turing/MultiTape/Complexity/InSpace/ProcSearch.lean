@@ -219,6 +219,14 @@ theorem run_nthProc {N o : ℕ} (hv : ∀ i < N, oracle (some i) s = (v i, s))
         · rw [ite_eq_right (by omega), List.getElem?_append_left hgt]
   rw [h]
 
+/-- Even with arbitrary answers, a returned candidate lies below the search bound. -/
+theorem lt_of_res_nthProc {N o i : ℕ} (h : (nthProc hQ tr htr).Res (N, o) (some i)) :
+    i < N := by
+  obtain ⟨r, hr, he⟩ := h
+  have hb : ∀ j, r.1 = some j → j < N := by
+    simpa [nthLoop, Proc.forRange, Proc.loop] using hr.1
+  exact hb i he.symm
+
 theorem length_nthProc_le {N o : ℕ} {z : (nthProc hQ tr htr).Z} {q : Option ℕ}
     (h : (nthProc hQ tr htr).Saves (N, o) z q) : (q = none ∨ ∃ i < N, q = some i) ∧
       ((nthProc hQ tr htr).enc z).length ≤ 14 * (encNat N).length + 20 := by

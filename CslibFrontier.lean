@@ -6115,6 +6115,7 @@ public import CslibFrontier.MachineLearning.OnlineLearning.MistakeBound.OnlineTo
 public import CslibFrontier.MachineLearning.Rademacher.Linear
 public import CslibFrontier.Crypto.Primitives.Garbling.HalfGates
 public import CslibFrontier.Computability.Complexity.Problems.NEXPBoundedAcceptance
+public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.CandidateLookup
 public import CslibFrontier.Crypto.Protocols.MPC.Yao.PlainChallenge
 public import CslibFrontier.Computability.Complexity.Classes.Alternation.SpaceGame
 public import CslibFrontier.Foundations.Data.BitString.List
