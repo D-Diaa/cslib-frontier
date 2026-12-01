@@ -267,7 +267,8 @@ noncomputable def proc : Proc encNat encQ encB encB :=
       obtain ⟨t, m, i⟩ := x
       simp only [nextItem]
       cases hi : nextStream i <;> simp)
-    items_head items_next (fun _ _ => True) (fun _ => trivial) (fun _ _ _ _ _ _ _ => trivial)).map
+    items_head items_next (fun _ _ _ => True) (fun _ => trivial)
+    (fun _ _ _ _ _ _ _ _ _ => trivial)).map
     (fun x => emit (decodeDiffResidue 4 (A.out x.2.1.1) (A.out x.2.1.2) x.1))
     (by
       have ht := fst encNat (encFinite (Store n D X))

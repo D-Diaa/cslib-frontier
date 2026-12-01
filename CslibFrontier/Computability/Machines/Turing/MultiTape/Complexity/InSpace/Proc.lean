@@ -361,9 +361,10 @@ theorem loopAns_space
     (hnext : ComputableInSpace next (encPair encP encI) (encOption encI)
       fun x => (encPair encP encI x).length)
     (hf : ∀ x, first x = (items x).head?)
-    (hn : ∀ x L i L', items x = L ++ i :: L' → next (x, i) = L'.head?) (Inv : Par → R → Prop)
-    (hI : ∀ x, Inv x (init x))
-    (hs : ∀ x r i r', i ∈ items x → Inv x r → p.Res (x, r, i) r' → Inv x r') :
+    (hn : ∀ x L i L', items x = L ++ i :: L' → next (x, i) = L'.head?) (Inv : Par → Option ι → R → Prop)
+    (hI : ∀ x, Inv x (items x).head? (init x))
+    (hs : ∀ x L i L' r r', items x = L ++ i :: L' → Inv x (some i) r → p.Res (x, r, i) r' →
+      Inv x L'.head? r') :
     Proc encP encQ encB encR where
   Z := Option ((R × ι) × Option p.Z)
   enc := encOption (encPair (encPair encR encI) (encOption p.enc))
@@ -371,8 +372,8 @@ theorem loopAns_space
   view x := x.2.1.elim (.inr (init x.1)) fun y =>
     loopAns p noop next ((x.1, y.1), again p (x.1, y.1) y.2 x.2.2)
   script x := loopScript noop (fun r i => p.script (x, r, i)) (init x) (items x)
-  Res := Inv
-  Saves x z q := ∃ y, z = some y ∧ y.1.2 ∈ items x ∧ Inv x y.1.1 ∧
+  Res x r := Inv x none r
+  Saves x z q := ∃ y, z = some y ∧ y.1.2 ∈ items x ∧ Inv x (some y.1.2) y.1.1 ∧
     ((y.2 = none ∧ q = noop) ∨ ∃ z, y.2 = some z ∧ p.Saves (x, y.1) z q)
   start_space := by
     have h := optionElimSnd (encP := encP) (encA := encI)
@@ -401,11 +402,12 @@ theorem loopAns_space
       (budget_prod (budget_prod hx' hz.snd') hz.fst')
   follows x := by
     have hround (r : R) (i : ι) (L : List ι) (hi : next (x, i) = L.head?) (him : i ∈ items x)
-        (hLm : ∀ j ∈ L, j ∈ items x) (hr : Inv x r)
-        (hL : ∀ r' c, Inv x r' → L ≠ [] → Script.Follows (fun c : Option ((R × ι) × Option p.Z) × Option β =>
+        (hLm : ∀ j ∈ L, j ∈ items x) (hr : Inv x (some i) r)
+        (hrr : ∀ r', p.Res (x, r, i) r' → Inv x L.head? r')
+        (hL : ∀ r' c, Inv x L.head? r' → L ≠ [] → Script.Follows (fun c : Option ((R × ι) × Option p.Z) × Option β =>
           c.1.elim (.inr (init x)) fun y =>
             loopAns p noop next ((x, y.1), again p (x, y.1) y.2 c.2))
-          (fun z q => ∃ y, z = some y ∧ y.1.2 ∈ items x ∧ Inv x y.1.1 ∧
+          (fun z q => ∃ y, z = some y ∧ y.1.2 ∈ items x ∧ Inv x (some y.1.2) y.1.1 ∧
             ((y.2 = none ∧ q = noop) ∨ ∃ z, y.2 = some z ∧ p.Saves (x, y.1) z q))
           (loopScript noop (fun r i => p.script (x, r, i)) r' L)
           (L.head?.map fun j => ((r', j), none), c)) :
@@ -415,7 +417,7 @@ theorem loopAns_space
         Script.Follows (fun c : Option ((R × ι) × Option p.Z) × Option β =>
           c.1.elim (.inr (init x)) fun y =>
             loopAns p noop next ((x, y.1), again p (x, y.1) y.2 c.2))
-          (fun z q => ∃ y, z = some y ∧ y.1.2 ∈ items x ∧ Inv x y.1.1 ∧
+          (fun z q => ∃ y, z = some y ∧ y.1.2 ∈ items x ∧ Inv x (some y.1.2) y.1.1 ∧
             ((y.2 = none ∧ q = noop) ∨ ∃ z, y.2 = some z ∧ p.Saves (x, y.1) z q))
           (match L with
             | [] => q
@@ -427,7 +429,7 @@ theorem loopAns_space
       | ret v =>
         intro c hres hq
         have hq' : p.view _ = _ := hq
-        have hv : Inv x v := hs x r i v him hr hres
+        have hv : Inv x L.head? v := hrr v hres
         rcases L with _ | ⟨j, L⟩
         · simp only [Script.Follows, Option.elim_some, loopAns, again_eq, hq', Sum.elim_inr, hi,
             List.head?_nil, Option.elim_none]
@@ -446,11 +448,11 @@ theorem loopAns_space
             fun b => ih b (some z, some b) (hres b) (hnext b)⟩
         · exact ⟨some ((r, i), some z), hz', ⟨_, rfl, him, hr, .inr ⟨z, rfl, hS⟩⟩,
             fun b => ih b (some z, some b) (hres b) (hnext b)⟩
-    have hall (L : List ι) : ∀ L₀, items x = L₀ ++ L → L ≠ [] → ∀ r c, Inv x r →
+    have hall (L : List ι) : ∀ L₀, items x = L₀ ++ L → L ≠ [] → ∀ r c, Inv x L.head? r →
         Script.Follows (fun c : Option ((R × ι) × Option p.Z) × Option β =>
           c.1.elim (.inr (init x)) fun y =>
             loopAns p noop next ((x, y.1), again p (x, y.1) y.2 c.2))
-          (fun z q => ∃ y, z = some y ∧ y.1.2 ∈ items x ∧ Inv x y.1.1 ∧
+          (fun z q => ∃ y, z = some y ∧ y.1.2 ∈ items x ∧ Inv x (some y.1.2) y.1.1 ∧
             ((y.2 = none ∧ q = noop) ∨ ∃ z, y.2 = some z ∧ p.Saves (x, y.1) z q))
           (loopScript noop (fun r i => p.script (x, r, i)) r L)
           (L.head?.map fun j => ((r, j), none), c) := by
@@ -459,6 +461,7 @@ theorem loopAns_space
       | cons i L ih =>
         intro L₀ hL₀ _ r c hr
         have h := hround r i L (hn x L₀ i L hL₀) (by simp [hL₀]) (fun j hj => by simp [hL₀, hj]) hr
+          (fun r' => hs x L₀ i L r r' hL₀ hr)
           (fun r' c hr' hne => ih (L₀ ++ [i]) (by simp [hL₀]) hne r' c hr') (p.script (x, r, i))
           (none, c) (p.all (x, r, i)) (p.follows (x, r, i))
         rcases L with _ | ⟨j, L⟩
@@ -467,31 +470,31 @@ theorem loopAns_space
     rcases hL : items x with _ | ⟨i, L⟩
     · have : first x = none := by rw [hf, hL, List.head?_nil]
       simp only [this, loopScript, Script.Follows, Option.map_none, Option.elim_none]
-    · have h := hall (i :: L) [] hL (by simp) (init x) none (hI x)
+    · have h := hall (i :: L) [] hL (by simp) (init x) none (hL ▸ hI x)
       rw [hf]
       rw [hL] at h ⊢
       exact h
   all x := by
-    have hall (L : List ι) : ∀ r, Inv x r → (∀ i ∈ L, i ∈ items x) →
-        (loopScript noop (fun r i => p.script (x, r, i)) r L).All (Inv x) := by
+    have hall (L : List ι) : ∀ L₀, items x = L₀ ++ L → ∀ r, Inv x L.head? r →
+        (loopScript noop (fun r i => p.script (x, r, i)) r L).All (Inv x none) := by
       induction L with
-      | nil => exact fun r hr _ => hr
+      | nil => exact fun _ _ r hr => hr
       | cons i L ih =>
-        intro r hr hL
-        have hp := (p.all (x, r, i)).mono fun r' => hs x r i r' (hL i List.mem_cons_self) hr
+        intro L₀ hL₀ r hr
+        have hp := (p.all (x, r, i)).mono fun r' => hs x L₀ i L r r' hL₀ hr
         rcases L with _ | ⟨j, L⟩
         · exact hp
-        · exact hp.bind fun r' hr' _ => ih r' hr' fun i hi => hL i (List.mem_cons_of_mem _ hi)
-    exact hall _ _ (hI x) fun _ h => h
+        · exact hp.bind fun r' hr' _ => ih (L₀ ++ [i]) (by simp [hL₀]) r' hr'
+    exact hall _ [] rfl _ (hI x)
 
 /-- **A loop over a range** of numbers. -/
 @[expose] def forRange (p : Proc (encPair encP (encPair encR encNat)) encQ encB encR) (noop : Q)
     (init : Par → R) (lo hi : Par → ℕ)
     (hinit : ComputableInSpace init encP encR fun x => (encP x).length)
     (hlo : ComputableInSpace lo encP encNat fun x => (encP x).length)
-    (hhi : ComputableInSpace hi encP encNat fun x => (encP x).length) (Inv : Par → R → Prop)
-    (hI : ∀ x, Inv x (init x))
-    (hs : ∀ x r i r', lo x ≤ i → i < hi x → Inv x r → p.Res (x, r, i) r' → Inv x r') :
+    (hhi : ComputableInSpace hi encP encNat fun x => (encP x).length) (Inv : Par → ℕ → R → Prop)
+    (hI : ∀ x, Inv x (lo x) (init x))
+    (hs : ∀ x r i r', lo x ≤ i → i < hi x → Inv x i r → p.Res (x, r, i) r' → Inv x (i + 1) r') :
     Proc encP encQ encB encR :=
   p.loop noop (fun q => if q.2 + 1 < hi q.1 then some (q.2 + 1) else none) init
     (fun x => if lo x < hi x then some (lo x) else none) (fun x => List.range' (lo x) (hi x - lo x))
@@ -528,8 +531,35 @@ theorem loopAns_space
         rw [List.length_cons] at h₂
         rw [ite_eq_left (by omega), h₁, h₃]
         rfl)
-    Inv hI (fun x r i r' hmem => hs x r i r' (List.mem_range'_1.1 hmem).1
-      (by have := List.mem_range'_1.1 hmem; omega))
+    (fun x o => Inv x (o.getD (max (lo x) (hi x))))
+    (fun x => by
+      rcases h : hi x - lo x with _ | n
+      · have : max (lo x) (hi x) = lo x := by omega
+        simpa [this] using hI x
+      · simpa [List.range'_succ] using hI x)
+    (fun x L i L' r r' h hr hr' => by
+      have hlen := congrArg List.length h
+      simp only [List.length_range', List.length_append, List.length_cons] at hlen
+      have hat {L : List ℕ} {i : ℕ} {L' : List ℕ}
+          (h : List.range' (lo x) (hi x - lo x) = L ++ i :: L') : i = lo x + L.length := by
+        have hlen := congrArg List.length h
+        simp only [List.length_range', List.length_append, List.length_cons] at hlen
+        have hi := congrArg (fun l => l[L.length]?) h
+        simp only [List.getElem?_append_right le_rfl, Nat.sub_self, List.getElem?_cons_zero] at hi
+        rw [List.getElem?_range' (by omega)] at hi
+        simpa using hi.symm
+      have h₁ := hat h
+      have hnext : L'.head?.getD (max (lo x) (hi x)) = i + 1 := by
+        rcases L' with _ | ⟨j, L'⟩
+        · simp only [List.length_nil] at hlen
+          simp only [List.head?_nil, Option.getD_none]
+          omega
+        · have h₂ := hat (L := L ++ [i]) (i := j) (L' := L') (by rw [h]; simp)
+          rw [List.length_append, List.length_singleton] at h₂
+          simp only [List.head?_cons, Option.getD_some]
+          omega
+      rw [hnext]
+      exact hs x r i r' (by omega) (by omega) hr hr')
 
 end Loop
 
@@ -590,9 +620,9 @@ theorem run_forRange {p : Proc (encPair encP (encPair encR encNat)) encQ encB en
     {init : Par → R} {lo hi : Par → ℕ}
     {hinit : ComputableInSpace init encP encR fun x => (encP x).length}
     {hlo : ComputableInSpace lo encP encNat fun x => (encP x).length}
-    {hhi : ComputableInSpace hi encP encNat fun x => (encP x).length} {Inv : Par → R → Prop}
-    {hI : ∀ x, Inv x (init x)}
-    {hs : ∀ x r i r', lo x ≤ i → i < hi x → Inv x r → p.Res (x, r, i) r' → Inv x r'}
+    {hhi : ComputableInSpace hi encP encNat fun x => (encP x).length} {Inv : Par → ℕ → R → Prop}
+    {hI : ∀ x, Inv x (lo x) (init x)}
+    {hs : ∀ x r i r', lo x ≤ i → i < hi x → Inv x i r → p.Res (x, r, i) r' → Inv x (i + 1) r'}
     {g : R → ℕ → R} {s : σ} (hn : (oracle noop s).2 = s) (x : Par)
     (hp : ∀ r i, (p.script (x, r, i)).run oracle s = (g r i, s)) :
     ((p.forRange noop init lo hi hinit hlo hhi Inv hI hs).script x).run oracle s =
