@@ -11050,6 +11050,7 @@ public import CslibFrontier.Foundations.Analysis.Asymptotics.PowerAbsorption
 public import CslibFrontier.Foundations.NumberTheory.CRTFiniteSet
 public import CslibFrontier.Computability.Complexity.Problems.QuadraticGaussSum.PolyTime
 public import CslibFrontier.Foundations.Analysis.Convex.ExtendedFormulation.CorrDigraph
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CallBudget
 public import CslibFrontier.Foundations.Data.Code.ListDecoding
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.PartialDerivatives
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelIte
