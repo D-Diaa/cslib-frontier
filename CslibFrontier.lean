@@ -7846,6 +7846,7 @@ public import CslibFrontier.Foundations.Combinatorics.GreedySchedules
 public import CslibFrontier.Algorithms.WordRAM.EdmondsKarp.UniformFlow
 public import CslibFrontier.DataStructure.PriorityQueue.WordRAM.FibonacciHeap.Model
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinct.Migration.Exec.InitFirstSetup
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTour
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxQuery.Magnitude
 public import CslibFrontier.Computability.Circuit.Boolean.AffineDisperser.Deletion
 public import CslibFrontier.Algorithms.Lean.TreeDecomposition.CSP

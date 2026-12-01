@@ -7,7 +7,8 @@ Authors: Christian Reitwiessner
 module
 
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CursorMoves
-import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactMoveSpace
+import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTour
+import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactMoveSpace
 
 /-!
 # Estimator cursor move checks
@@ -107,3 +108,24 @@ example (k m : ℕ) (i j : Fin (HP.m + 1)) (p : Fin N) (x y : ZMod P) :
   · simp [h]
 
 end LineTerms
+
+section DescriptorTour
+
+open DescriptorTour Cslib.Probability
+
+variable {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α)
+  {m : ℕ} (p : EstimatorParams) (τ : RowTaskData m) (N M d P : ℕ) (σ : EnvData 3)
+
+/-- The first out-of-range incoming port gives no exact predecessor and preserves the cursor. -/
+example (i y : ℕ) :
+    exactOracle F a p τ N M d P σ (.exactUnvisit i F.dIn) y = (none, y) ∧
+      (exactTour F a p τ N M d P σ).pre (y, .exact i F.dIn) .source = none := by
+  simp [exactOracle, exactTour, unvisit, Desc.exactUnvisit, moveResult,
+    F.inPortNat_eq_none_of_port_ge a y le_rfl]
+
+/-- At the common end, the candidate enumeration stops just before the descriptor count. -/
+example (q : ℕ) :
+    Candidate.exact (descCount m p.walk N d) q ∉ (exactTour F a p τ N M d P σ).cands .done := by
+  simp [exactTour]
+
+end DescriptorTour
