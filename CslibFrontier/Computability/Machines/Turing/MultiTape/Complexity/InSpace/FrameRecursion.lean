@@ -7,23 +7,24 @@ Authors: Christian Reitwiessner
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.SharedRecursion
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Recursion
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.Words
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Sum
 
 /-!
 # Recursion with readable waiting frames
 
-A recursion over a shared state, as in
-`Turing.MultiTapeTM.ComputableInSpace.recWithState`, in which the body also reads the frames that
-wait for a value. A callee can so recompute the parameters of its call, or of a call further up,
-from the frames of its ancestors. They need not be passed or stored.
+A recursion over a shared state, such as borrowed memory or a cursor, in which the body also reads
+the frames that wait for a value. A callee can so recompute the parameters of its call, or of a call
+further up, from the frames of its ancestors. They need not be passed or stored.
 
 The correctness of a run is a derivation and not a potential with a value and a rank for every
 intermediate frame: `Turing.MultiTapeTM.Runs` says that control returns a value and a state, and
-that it needs at most a given space. Derivations compose, for a sequence of calls or a loop, and
-hold for all waiting frames above which the body behaves in the same way.
+that it needs at most a given space. A body whose budget is a multiple of the cost of the waiting
+frames, such as one that reads all of them, is covered by a slack in that space that is the same
+for all calls, and so is charged once.
 
 ## Main definitions
 
@@ -31,7 +32,6 @@ hold for all waiting frames above which the body behaves in the same way.
 
 ## Main results
 
-* `Turing.MultiTapeTM.Runs.unique`: a run determines its result.
 * `Turing.MultiTapeTM.ComputableInSpace.recWithRuns`: the value and the final state of a recursion
   with readable waiting frames, within the space of its runs.
 -/
@@ -106,308 +106,151 @@ end Runs
 
 namespace FrameRecursion
 
-variable (body : (((φ × Option β) × List φ) × σ) × α → ((φ × φ) ⊕ β) × σ)
+/-- The registers of the loop: the frame in control with the returned value, the waiting frames
+and the shared state, as the body reads them, and whether the recursion has returned. -/
+private structure Registers (φ β σ : Type) where
+  /-- What the body reads. -/
+  control : ((φ × Option β) × List φ) × σ
+  /-- Whether the recursion has returned its value. -/
+  done : Bool
 
-/-- The result of control after at most `k` nested or successive steps. -/
-private def eval (a : α) : ℕ → List φ → (φ × Option β) × σ → Option (β × σ)
-  | 0, _, _ => none
-  | k + 1, l, (c, s) =>
-    match body (((c, l), s), a) with
-    | (.inr v, s') => some (v, s')
-    | (.inl (saved, child), s') =>
-      (eval a k (saved :: l) ((child, none), s')).bind fun r =>
-        eval a k l ((saved, some r.1), r.2)
+/-- Registers as their fields. -/
+private enc_structure encRegisters (φ : Type) (β : Type) (σ : Type) (encF : φ ↪ List Bool)
+    (encB : β ↪ List Bool) (encS : σ ↪ List Bool) : Registers φ β σ logspace where
+  control : (encPair (encPair (encPair encF (encOption encB)) (encList encF)) encS),
+  done : encBool
 
-private theorem eval_succ {a : α} {k : ℕ} {l : List φ} {c : (φ × Option β) × σ} {r : β × σ}
-    (h : eval body a k l c = some r) : eval body a (k + 1) l c = some r := by
-  induction k generalizing l c r with
-  | zero => simp [eval] at h
-  | succ k ih =>
-    obtain ⟨c, s⟩ := c
-    rw [eval] at h ⊢
-    rcases hb : body (((c, l), s), a) with ⟨⟨saved, child⟩ | v, s'⟩
-    · simp only [hb, Option.bind_eq_some_iff] at h ⊢
-      obtain ⟨r₁, h₁, h₂⟩ := h
-      exact ⟨r₁, ih h₁, ih h₂⟩
-    · simpa only [hb] using h
+/-- The registers after `r` is returned to the innermost waiting frame, if any. The frame `d` fills
+the registers once no frame is left. -/
+private def deliver (d : φ) (l : List φ) (r : β × σ) : Registers φ β σ :=
+  ⟨(((l.headD d, some r.1), l.tail), r.2), l.isEmpty⟩
 
-private theorem eval_mono {a : α} {k k' : ℕ} (hk : k ≤ k') {l : List φ}
-    {c : (φ × Option β) × σ} {r : β × σ} (h : eval body a k l c = some r) :
-    eval body a k' l c = some r := by
-  induction hk with
-  | refl => exact h
-  | step _ ih => exact eval_succ body ih
+/-- The registers after the body has answered, above the waiting frames `l`. -/
+private def advance (d : φ) (l : List φ) (q : ((φ × φ) ⊕ β) × σ) : Registers φ β σ :=
+  q.1.elim (fun c => ⟨(((c.2, none), c.1 :: l), q.2), false⟩) fun v => deliver d l (v, q.2)
 
-variable {body}
-
-private theorem exists_eval {T : (((φ × Option β) × List φ) × σ) × α → ℕ} {encF : φ ↪ List Bool}
-    {encB : β ↪ List Bool} {encS : σ ↪ List Bool} {a : α} {l : List φ} {c : (φ × Option β) × σ}
-    {n : ℕ} {r : β × σ} (h : Runs body T encF encB encS a l c n r) :
-    ∃ k, eval body a k l c = some r := by
-  induction h with
-  | ret hb => exact ⟨1, by simp [eval, hb]⟩
-  | call hb _ _ _ _ _ _ ih₁ ih₂ =>
-    obtain ⟨k₁, h₁⟩ := ih₁
-    obtain ⟨k₂, h₂⟩ := ih₂
-    refine ⟨max k₁ k₂ + 1, ?_⟩
-    simp only [eval, hb]
-    rw [eval_mono body (le_max_left k₁ k₂) h₁]
-    exact eval_mono body (le_max_right k₁ k₂) h₂
-
-/-! ### The body over a shared state -/
-
-/-- The control of the underlying recursion: a frame that has been called, or a mark, the returned
-value, and the state with the waiting frames. -/
-private abbrev Marked (φ β σ : Type) : Type := (Option φ × Option β) × σ × List φ
-
-/-- The frame in control, the returned value, the waiting frames and the state. A mark stands for
-the innermost waiting frame. -/
-private def unmark (d : φ) (x : Marked φ β σ) : ((φ × Option β) × List φ) × σ :=
-  (((x.1.1.getD (x.2.2.headD d), x.1.2), if x.1.1.isSome then x.2.2 else x.2.2.tail), x.2.1)
-
-/-- Answer a call by a mark, and keep the saved frame with the state. -/
-private def mark (q : (((φ × φ) ⊕ β) × σ) × List φ) :
-    ((Option φ × Option φ) ⊕ β) × σ × List φ :=
-  q.1.1.elim (fun c => (.inl (none, some c.2), q.1.2, c.1 :: q.2)) fun v => (.inr v, q.1.2, q.2)
-
-private def markedBody (d : φ) (body : (((φ × Option β) × List φ) × σ) × α → ((φ × φ) ⊕ β) × σ)
-    (p : Marked φ β σ × α) : ((Option φ × Option φ) ⊕ β) × σ × List φ :=
-  mark (body (unmark d p.1, p.2), (unmark d p.1).1.2)
+/-- A round of the loop. -/
+private def step (d : φ) (body : (((φ × Option β) × List φ) × σ) × α → ((φ × φ) ⊕ β) × σ)
+    (p : Registers φ β σ × α) : Option (Registers φ β σ) :=
+  if p.1.done then none else some (advance d p.1.control.1.2 (body (p.1.control, p.2)))
 
 section Space
 
-variable (encF : φ ↪ List Bool) (encB : β ↪ List Bool) (encS : σ ↪ List Bool)
+variable {encA : α ↪ List Bool} {encF : φ ↪ List Bool} {encB : β ↪ List Bool}
+  {encS : σ ↪ List Bool}
 
-private abbrev encMarked : Marked φ β σ ↪ List Bool :=
-  encPair (encPair (encOption encF) (encOption encB)) (encPair encS (encList encF))
-
-private abbrev encPlain : ((φ × Option β) × List φ) × σ ↪ List Bool :=
-  encPair (encPair (encPair encF (encOption encB)) (encList encF)) encS
-
-private theorem listTail_inLogSpace : ComputableInLogSpace (List.tail (α := φ)) (encList encF)
-    (encList encF) :=
-  .of_dropFrame fun l => by
-    rcases l with _ | ⟨f, l⟩
-    · simp [encList_nil]
-    · simp [encList_cons]
-
-private theorem unmark_inLogSpace (d : φ) :
-    ComputableInLogSpace (unmark (β := β) (σ := σ) d) (encMarked encF encB encS)
-      (encPlain encF encB encS) := by
-  have h₁ := ComputableInLogSpace.fst (encPair (encOption encF) (encOption encB))
-    (encPair encS (encList encF))
-  have h₂ := ComputableInLogSpace.snd (encPair (encOption encF) (encOption encB))
-    (encPair encS (encList encF))
-  have hf := h₁.fst'
-  have hl := h₂.snd'
-  have hsome : ComputableInLogSpace (fun x : Marked φ β σ => x.1.1.isNone)
-      (encMarked encF encB encS) encBool :=
-    (ComputableInLogSpace.of_isEmpty (encIn := encOption encF) (f := Option.isNone)
-      fun o => by cases o <;> simp).comp' hf
-  refine (ComputableInLogSpace.ite hsome
-    (.pair (.pair (.pair ((ComputableInLogSpace.listHeadD d).comp' hl) h₁.snd')
-      ((listTail_inLogSpace encF).comp' hl)) h₂.fst')
-    (.pair (.pair (.pair ((ComputableInLogSpace.optionGetD d).comp' hf) h₁.snd') hl)
-      h₂.fst')).congr ?_
-  rintro ⟨⟨_ | f, o⟩, s, l⟩ <;> rfl
-
-private theorem mark_inSpace :
-    ComputableInSpace (mark (φ := φ) (β := β) (σ := σ))
+private theorem advance_inSpace (d : φ) :
+    ComputableInSpace (fun p : (((φ × φ) ⊕ β) × σ) × List φ => advance d p.2 p.1)
       (encPair (encPair (encSum (encPair encF encF) encB) encS) (encList encF))
-      (encPair (encSum (encPair (encOption encF) (encOption encF)) encB)
-        (encPair encS (encList encF)))
-      fun q =>
-        (encPair (encPair (encSum (encPair encF encF) encB) encS) (encList encF) q).length := by
-  have h₁ := fst (encPair (encSum (encPair encF encF) encB) encS) (encList encF)
-  have h₂ := snd (encPair (encSum (encPair encF encF) encB) encS) (encList encF)
+      (encRegisters φ β σ encF encB encS)
+      fun p =>
+        (encPair (encPair (encSum (encPair encF encF) encB) encS) (encList encF) p).length := by
   have hcall : ComputableInSpace
-      (fun p : (φ × φ) × σ × List φ => ((.inl (none, some p.1.2) :
-        (Option φ × Option φ) ⊕ β), p.2.1, p.1.1 :: p.2.2))
+      (fun p : (φ × φ) × σ × List φ =>
+        (⟨(((p.1.2, none), p.1.1 :: p.2.2), p.2.1), false⟩ : Registers φ β σ))
       (encPair (encPair encF encF) (encPair encS (encList encF)))
-      (encPair (encSum (encPair (encOption encF) (encOption encF)) encB)
-        (encPair encS (encList encF)))
+      (encRegisters φ β σ encF encB encS)
       fun p => (encPair (encPair encF encF) (encPair encS (encList encF)) p).length := by
     have hc := fst (encPair encF encF) (encPair encS (encList encF))
     have hs := snd (encPair encF encF) (encPair encS (encList encF))
-    exact budget_prod (budget_sumInl (budget_prod (budget_const none)
-      (budget_optionSome hc.snd'))) (budget_prod hs.fst' (budget_cons hc.fst' hs.snd'))
-  have hret : ComputableInSpace
-      (fun p : β × σ × List φ => ((.inr p.1 : (Option φ × Option φ) ⊕ β), p.2.1, p.2.2))
-      (encPair encB (encPair encS (encList encF)))
-      (encPair (encSum (encPair (encOption encF) (encOption encF)) encB)
-        (encPair encS (encList encF)))
+    exact encRegisters_mk_budget φ β σ encF encB encS
+      (budget_prod (budget_prod (budget_prod hc.snd' (budget_const none))
+        (budget_cons hc.fst' hs.snd')) hs.fst') (budget_const false)
+  have hret : ComputableInSpace (fun p : β × σ × List φ => deliver d p.2.2 (p.1, p.2.1))
+      (encPair encB (encPair encS (encList encF))) (encRegisters φ β σ encF encB encS)
       fun p => (encPair encB (encPair encS (encList encF)) p).length := by
     have hv := fst encB (encPair encS (encList encF))
     have hs := snd encB (encPair encS (encList encF))
-    exact budget_prod (budget_sumInr hv) (budget_prod hs.fst' hs.snd')
-  exact (budget_comp_linear (sumElimFst hcall hret)
-    (budget_prod h₁.fst' (budget_prod h₁.snd' h₂))).of_enc_eq fun q => by
-      rcases q with ⟨⟨_ | _, _⟩, _⟩ <;> rfl
+    exact encRegisters_mk_budget φ β σ encF encB encS
+      (budget_prod (budget_prod (budget_prod (budget_headD d hs.snd') (budget_optionSome hv))
+        (budget_tail hs.snd')) hs.fst') (budget_isEmpty hs.snd')
+  have hp := fst (encPair (encSum (encPair encF encF) encB) encS) (encList encF)
+  have hl := snd (encPair (encSum (encPair encF encF) encB) encS) (encList encF)
+  refine (budget_comp_linear (sumElimFst hcall hret)
+    (budget_prod hp.fst' (budget_prod hp.snd' hl))).of_enc_eq fun p => ?_
+  rcases p with ⟨⟨c | v, s⟩, l⟩ <;> rfl
 
-variable {encF encB encS} {encA : α ↪ List Bool}
-
-private theorem markedBody_inSpace (d : φ)
+private theorem step_inSpace (d : φ)
+    {body : (((φ × Option β) × List φ) × σ) × α → ((φ × φ) ⊕ β) × σ}
     {T : (((φ × Option β) × List φ) × σ) × α → ℕ}
-    (hbody : ComputableInSpace body (encPair (encPlain encF encB encS) encA)
+    (hbody : ComputableInSpace body
+      (encPair (encPair (encPair (encPair encF (encOption encB)) (encList encF)) encS) encA)
       (encPair (encSum (encPair encF encF) encB) encS) T) :
-    ComputableInSpace (markedBody d body) (encPair (encMarked encF encB encS) encA)
-      (encPair (encSum (encPair (encOption encF) (encOption encF)) encB)
-        (encPair encS (encList encF)))
-      fun p => T (unmark d p.1, p.2) + (encMarked encF encB encS p.1).length +
-        Nat.log2 (encA p.2).length := by
-  set Bs : Marked φ β σ × α → ℕ := fun p => T (unmark d p.1, p.2) +
-    (encMarked encF encB encS p.1).length + Nat.log2 (encA p.2).length
-  have hctx : CoversContext (encMarked encF encB encS) encA Bs :=
-    .of_le fun p => by dsimp only [Bs]; omega
-  have hun := unmark_inLogSpace encF encB encS (β := β) (σ := σ) d
-  have hb : ComputableInSpace (fun p : Marked φ β σ × α => body (unmark d p.1, p.2))
-      (encPair (encMarked encF encB encS) encA) (encPair (encSum (encPair encF encF) encB) encS)
-      Bs :=
-    budget_subst (f := fun p => unmark d p.1) hbody (hun.comp' (.fst _ encA)) hctx
-      (.of_le fun p => by dsimp only [Bs]; omega)
-  have hl : ComputableInSpace (fun p : Marked φ β σ × α => (unmark d p.1).1.2)
-      (encPair (encMarked encF encB encS) encA) (encList encF) Bs := by
-    have hr := budget_registers hctx
-    refine (budget_ite (budget_optionIsSome hr.fst'.fst') hr.snd'.snd'
-      (budget_tail hr.snd'.snd')).of_enc_eq fun p => rfl
-  exact (budget_comp_linear (mark_inSpace encF encB encS) (budget_prod hb hl)).of_enc_eq
+    ComputableInSpace (step d body) (encPair (encRegisters φ β σ encF encB encS) encA)
+      (encOption (encRegisters φ β σ encF encB encS)) fun p =>
+        (encRegisters φ β σ encF encB encS p.1).length + Nat.log2 (encA p.2).length +
+          if p.1.done then 0 else T (p.1.control, p.2) +
+            (encRegisters φ β σ encF encB encS p.1).length + Nat.log2 (encA p.2).length := by
+  have hreg : ComputableInSpace (fun p : Registers φ β σ × α => p.1)
+      (encPair (encRegisters φ β σ encF encB encS) encA) (encRegisters φ β σ encF encB encS)
+      fun p => (encRegisters φ β σ encF encB encS p.1).length + Nat.log2 (encA p.2).length :=
+    (ComputableInLogSpace.fst _ encA).inSpace_context (.of_le fun _ => Nat.le_add_right _ _)
+  have hproj : ComputableInLogSpace (fun p : Registers φ β σ × α => (p.1.control, p.2))
+      (encPair (encRegisters φ β σ encF encB encS) encA)
+      (encPair (encPair (encPair (encPair encF (encOption encB)) (encList encF)) encS) encA) := by
+    fun_prop
+  have hbody' : ComputableInSpace (fun p : Registers φ β σ × α => body (p.1.control, p.2))
+      (encPair (encRegisters φ β σ encF encB encS) encA)
+      (encPair (encSum (encPair encF encF) encB) encS)
+      fun p => T (p.1.control, p.2) + (encRegisters φ β σ encF encB encS p.1).length +
+        Nat.log2 (encA p.2).length :=
+    (hbody.comp_logSpace hproj).weaken ⟨3, fun p => by
+      have := log2_length_encPair_le (encRegisters φ β σ encF encB encS) encA p
+      dsimp only
+      omega⟩
+  have hl := (encRegisters_control_budget φ β σ encF encB encS hreg).fst'.snd'
+  have hadv := budget_optionSome (budget_comp_linear (advance_inSpace d)
+    (budget_prod hbody' (hl.mono_le fun p => by omega)))
+  exact ((encRegisters_done_budget φ β σ encF encB encS hreg).ite (constZero none) hadv).of_enc_eq
     fun _ => rfl
 
 end Space
 
-section Correct
+section Invariant
 
-variable {T : (((φ × Option β) × List φ) × σ) × α → ℕ} {encF : φ ↪ List Bool}
-  {encB : β ↪ List Bool} {encS : σ ↪ List Bool}
+variable {body : (((φ × Option β) × List φ) × σ) × α → ((φ × φ) ⊕ β) × σ}
+  {T : (((φ × Option β) × List φ) × σ) × α → ℕ} {encF : φ ↪ List Bool} {encB : β ↪ List Bool}
+  {encS : σ ↪ List Bool} {a : α} {d : φ}
 
-variable (body) in
-/-- The steps after which control returns. -/
-private noncomputable def steps (a : α) (l : List φ) (c : (φ × Option β) × σ) : ℕ :=
-  sInf {k | (eval body a k l c).isSome}
+variable (body T encF encB encS a d) in
+/-- The loop ends in `m` rounds at `z`, with registers and budgets within `K`. -/
+private inductive Ends (K : ℕ) (z : Registers φ β σ) : ℕ → Registers φ β σ → Prop
+  | stop : z.done = true → Ends K z 0 z
+  | step {m : ℕ} {c : ((φ × Option β) × List φ) × σ} : T (c, a) ≤ K →
+    (encPair (encPair encF (encOption encB)) encS (c.1.1, c.2)).length ≤ K →
+    cost encF c.1.2 ≤ K → Ends K z m (advance d c.1.2 (body (c, a))) → Ends K z (m + 1) ⟨c, false⟩
 
-variable (body T encF encB encS) in
-/-- The space of a run. -/
-private noncomputable def space (a : α) (l : List φ) (c : (φ × Option β) × σ) : ℕ :=
-  sInf {n | ∃ r, Runs body T encF encB encS a l c n r}
+/-- The loop runs a frame and goes on with its result. -/
+private theorem ends_of_runs {K : ℕ} {z : Registers φ β σ} {l : List φ}
+    {c : (φ × Option β) × σ} {n : ℕ} {r : β × σ} (h : Runs body T encF encB encS a l c n r)
+    (hK : cost encF l + n ≤ K) {m : ℕ} (hr : Ends body T encF encB encS a d K z m (deliver d l r)) :
+    ∃ m', Ends body T encF encB encS a d K z m' ⟨((c.1, l), c.2), false⟩ := by
+  induction h generalizing m with
+  | ret hb hT hc => exact ⟨m + 1, .step (by dsimp only; omega) (by dsimp only; omega)
+      (by dsimp only; omega) (by dsimp only; rw [hb]; exact hr)⟩
+  | call hb hT hc _ _ hn₁ hn₂ ih₁ ih₂ =>
+    obtain ⟨m₂, h₂⟩ := ih₂ (by omega) hr
+    obtain ⟨m₁, h₁⟩ := ih₁ (by rw [cost_cons]; omega) (m := m₂) h₂
+    exact ⟨m₁ + 1, .step (by dsimp only; omega) (by dsimp only; omega) (by dsimp only; omega)
+      (by dsimp only; rw [hb]; exact h₁)⟩
 
-variable (body) in
-/-- The result of a run, or `r₀`. -/
-private noncomputable def result (r₀ : β × σ) (a : α) (l : List φ) (c : (φ × Option β) × σ) :
-    β × σ :=
-  (eval body a (steps body a l c) l c).getD r₀
+/-- The result of a run is an output of the body. -/
+private theorem length_result_le {k : ℕ}
+    (hk : ∀ p, (encPair (encSum (encPair encF encF) encB) encS (body p)).length ≤ k * (T p + 1))
+    {l : List φ} {c : (φ × Option β) × σ} {n : ℕ} {r : β × σ}
+    (h : Runs body T encF encB encS a l c n r) {K : ℕ} (hK : cost encF l + n ≤ K) :
+    (encPair encB encS r).length ≤ 2 * (k * (K + 1)) := by
+  induction h with
+  | @ret l c s s' v n hb hT hc =>
+    have h := hk (((c, l), s), a)
+    have : k * (T (((c, l), s), a) + 1) ≤ k * (K + 1) := Nat.mul_le_mul_left k (by omega)
+    rw [hb, length_encPair, encSum_inr, List.length_cons] at h
+    rw [length_encPair]
+    dsimp only at h ⊢
+    omega
+  | call _ _ _ _ _ _ hn₂ _ ih₂ => exact ih₂ (by omega)
 
-private theorem eval_steps {a : α} {l : List φ} {c : (φ × Option β) × σ} {n : ℕ} {r : β × σ}
-    (h : Runs body T encF encB encS a l c n r) :
-    eval body a (steps body a l c) l c = some r := by
-  obtain ⟨k, hk⟩ := exists_eval h
-  have hne : {k | (eval body a k l c).isSome}.Nonempty := ⟨k, by simp [hk]⟩
-  obtain ⟨r', hr'⟩ := Option.isSome_iff_exists.1 (Nat.sInf_mem hne)
-  have h₁ := eval_mono body (le_max_left _ k) hr'
-  have h₂ := eval_mono body (le_max_right (sInf {k | (eval body a k l c).isSome}) k) hk
-  rw [h₁] at h₂
-  exact hr'.trans h₂
-
-private theorem result_eq {r₀ : β × σ} {a : α} {l : List φ} {c : (φ × Option β) × σ} {n : ℕ}
-    {r : β × σ} (h : Runs body T encF encB encS a l c n r) : result body r₀ a l c = r := by
-  rw [result, eval_steps h, Option.getD_some]
-
-private theorem runs_space {a : α} {l : List φ} {c : (φ × Option β) × σ} {n : ℕ} {r : β × σ}
-    (h : Runs body T encF encB encS a l c n r) :
-    Runs body T encF encB encS a l c (space body T encF encB encS a l c) r := by
-  obtain ⟨r', h'⟩ := Nat.sInf_mem (s := {n | ∃ r, Runs body T encF encB encS a l c n r}) ⟨n, r, h⟩
-  exact h'.unique h ▸ h'
-
-private theorem space_le {a : α} {l : List φ} {c : (φ × Option β) × σ} {n : ℕ} {r : β × σ}
-    (h : Runs body T encF encB encS a l c n r) : space body T encF encB encS a l c ≤ n :=
-  Nat.sInf_le ⟨r, h⟩
-
-private theorem markedBody_call {d : φ} {a : α} {x : Marked φ β σ} {saved child : Option φ}
-    {w : σ × List φ} (h : markedBody d body (x, a) = (.inl (saved, child), w)) :
-    ∃ f g s', body (unmark d x, a) = (.inl (f, g), s') ∧ saved = none ∧ child = some g ∧
-      w = (s', f :: (unmark d x).1.2) := by
-  rcases hb : body (unmark d x, a) with ⟨⟨f, g⟩ | v, s'⟩
-  · simp only [markedBody, hb, mark, Sum.elim_inl, Prod.mk.injEq, Sum.inl.injEq] at h
-    obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h
-    exact ⟨f, g, s', rfl, rfl, rfl, rfl⟩
-  · simp [markedBody, hb, mark] at h
-
-variable (body T encF encB encS) in
-/-- The frames of the underlying recursion that occur, within the space `B`. -/
-private def Occurs (d : φ) (a : α) (B : ℕ) (x : Marked φ β σ) : Prop :=
-  cost encF x.2.2 ≤ B ∧
-    ∃ n r, Runs body T encF encB encS a (unmark d x).1.2 ((unmark d x).1.1, (unmark d x).2) n r ∧
-      cost encF (unmark d x).1.2 + n ≤ B
-
-private theorem Occurs.call {d : φ} {a : α} {B : ℕ} {x : Marked φ β σ} {f g : φ} {s' : σ}
-    (h : Occurs body T encF encB encS d a B x) (hb : body (unmark d x, a) = (.inl (f, g), s')) :
-    ∃ n₁ n₂ r₁ r, Runs body T encF encB encS a (f :: (unmark d x).1.2) ((g, none), s') n₁ r₁ ∧
-      Runs body T encF encB encS a (unmark d x).1.2 ((f, some r₁.1), r₁.2) n₂ r ∧
-      Runs body T encF encB encS a (unmark d x).1.2 ((unmark d x).1.1, (unmark d x).2)
-        (space body T encF encB encS a (unmark d x).1.2 ((unmark d x).1.1, (unmark d x).2)) r ∧
-      (encF f).length + 1 + n₁ ≤
-        space body T encF encB encS a (unmark d x).1.2 ((unmark d x).1.1, (unmark d x).2) ∧
-      n₂ ≤ space body T encF encB encS a (unmark d x).1.2 ((unmark d x).1.1, (unmark d x).2) ∧
-      cost encF (unmark d x).1.2 +
-        space body T encF encB encS a (unmark d x).1.2 ((unmark d x).1.1, (unmark d x).2) ≤ B := by
-  obtain ⟨-, n, r, hr, hB⟩ := h
-  have hle := space_le hr
-  have hs := runs_space hr
-  generalize unmark d x = u at *
-  obtain ⟨⟨c, l⟩, s⟩ := u
-  dsimp only at *
-  generalize space body T encF encB encS a l (c, s) = m at *
-  have hs' := hs
-  cases hs with
-  | ret hb' => simp [hb] at hb'
-  | call hb' _ _ h₁ h₂ hn₁ hn₂ =>
-    rw [hb] at hb'
-    simp only [Prod.mk.injEq, Sum.inl.injEq] at hb'
-    obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hb'
-    exact ⟨_, _, _, _, h₁, h₂, hs', hn₁, hn₂, by omega⟩
-
-private theorem Occurs.length_le {d : φ} {a : α} {B : ℕ} {x : Marked φ β σ}
-    (h : Occurs body T encF encB encS d a B x) :
-    T (unmark d x, a) ≤ B ∧ (encMarked encF encB encS x).length ≤ 30 * B + 30 := by
-  obtain ⟨hl, n, r, hr, hB⟩ := h
-  have hfit : T (unmark d x, a) ≤ B ∧ (encPair (encPair encF (encOption encB)) encS
-      ((unmark d x).1.1, (unmark d x).2)).length ≤ B := by
-    generalize unmark d x = u at *
-    obtain ⟨⟨c, l⟩, s⟩ := u
-    dsimp only at *
-    cases hr with
-    | ret _ h₁ h₂ => exact ⟨by omega, by omega⟩
-    | call _ h₁ h₂ => exact ⟨by omega, by omega⟩
-  refine ⟨hfit.1, ?_⟩
-  have h₁ := hfit.2
-  have h₂ := CallStack.length_encList_le encF x.2.2
-  obtain ⟨⟨_ | f, o⟩, s, l⟩ := x <;>
-    simp only [unmark, length_encPair, Option.getD_none, Option.getD_some, encOption_none,
-      encOption_some, List.length_nil, List.length_cons] at * <;> omega
-
-/-- A call takes fewer steps in the callee and in the resumed frame. -/
-private theorem steps_lt {a : α} {l : List φ} {c : φ × Option β} {s s' : σ} {saved child : φ}
-    {n n₁ n₂ : ℕ} {r r₁ r₂ : β × σ} (hb : body (((c, l), s), a) = (.inl (saved, child), s'))
-    (h : Runs body T encF encB encS a l (c, s) n r)
-    (h₁ : Runs body T encF encB encS a (saved :: l) ((child, none), s') n₁ r₁)
-    (h₂ : Runs body T encF encB encS a l ((saved, some r₁.1), r₁.2) n₂ r₂) :
-    steps body a (saved :: l) ((child, none), s') < steps body a l (c, s) ∧
-      steps body a l ((saved, some r₁.1), r₁.2) < steps body a l (c, s) := by
-  have he := eval_steps h
-  rcases hk : steps body a l (c, s) with _ | k
-  · rw [hk] at he
-    simp [eval] at he
-  · rw [hk] at he
-    simp only [eval, hb, Option.bind_eq_some_iff] at he
-    obtain ⟨r', he₁, he₂⟩ := he
-    obtain rfl : r' = r₁ := by
-      obtain ⟨k', hk'⟩ := exists_eval h₁
-      have h₃ := eval_mono body (le_max_left k k') he₁
-      rw [eval_mono body (le_max_right k k') hk', Option.some.injEq] at h₃
-      exact h₃.symm
-    exact ⟨Nat.lt_succ_of_le (Nat.sInf_le (by simp [he₁])),
-      Nat.lt_succ_of_le (Nat.sInf_le (by simp [he₂]))⟩
-
-end Correct
+end Invariant
 
 end FrameRecursion
 
@@ -438,95 +281,58 @@ theorem recWithRuns {body : (((φ × Option β) × List φ) × σ) × α → ((�
   rcases isEmpty_or_nonempty α with hα | ⟨⟨a₀⟩⟩
   · exact (hinit.of_enc_eq (encC := encPair encB encS) fun a => isEmptyElim a).mono_le
       fun a => isEmptyElim a
+  obtain ⟨k, hk⟩ := hbody.length_le
   let d : φ := (init a₀).1
-  let W (a : α) : ℕ := 31 * B a + 30 + Nat.log2 (encA a).length
-  have hinit' : ComputableInSpace (fun a => (some (init a).1, (init a).2, ([] : List φ))) encA
-      (encPair (encOption encF) (encPair encS (encList encF))) S :=
-    budget_prod (budget_optionSome hinit.fst') (budget_prod hinit.snd' (budget_const []))
-  have hrec := recWithState
-    (fun a x => ((result body (f a₀) a (unmark d x).1.2 ((unmark d x).1.1, (unmark d x).2)).1,
-      (result body (f a₀) a (unmark d x).1.2 ((unmark d x).1.1, (unmark d x).2)).2,
-      (unmark d x).1.2))
-    (fun a x => steps body a (unmark d x).1.2 ((unmark d x).1.1, (unmark d x).2))
-    (fun a x => W a +
-      2 * space body T encF encB encS a (unmark d x).1.2 ((unmark d x).1.1, (unmark d x).2))
-    (fun a => Occurs body T encF encB encS d a (B a))
-    (B := fun a => W a + 2 * B a) hinit' (markedBody_inSpace d hbody) ?_ ?_ ?_ ?_ ?_ ?_ ?_
-  · refine ((hrec.fst'.prod hrec.snd'.fst').weaken ⟨200, fun a => ?_⟩).of_enc_eq fun a => ?_
-    · dsimp only [W]; omega
-    · dsimp only [unmark]
-      simp [result_eq (h a)]
-  · exact fun a => ⟨by simp, B a, f a, h a, by simp [unmark]⟩
-  · intro a x saved child w hx hb
-    obtain ⟨g, k, s', hb', rfl, rfl, rfl⟩ := markedBody_call hb
-    obtain ⟨n₁, n₂, r₁, r, h₁, h₂, hr, hn₁, hn₂, hB⟩ := hx.call hb'
-    have hval : result body (f a₀) a (g :: (unmark d x).1.2) ((k, none), s') = r₁ := result_eq h₁
-    obtain ⟨hs₁, hs₂⟩ := steps_lt hb' hr h₁ h₂
-    dsimp only
-    rw [show unmark d ((some k, none), s', g :: (unmark d x).1.2) =
-      (((k, none), g :: (unmark d x).1.2), s') from rfl]
-    dsimp only
-    rw [hval]
-    refine ⟨⟨?_, n₁, r₁, h₁, ?_⟩, ⟨?_, n₂, r, h₂, ?_⟩, hs₁, hs₂, ?_⟩
-    · dsimp only; rw [cost_cons]; omega
-    · change cost encF (g :: (unmark d x).1.2) + n₁ ≤ B a
-      rw [cost_cons]; omega
-    · dsimp only; rw [cost_cons]; omega
-    · change cost encF (unmark d x).1.2 + n₂ ≤ B a
-      omega
-    · rw [result_eq hr]
-      rw [show unmark d ((none, some r₁.1), r₁.2, g :: (unmark d x).1.2) =
-        (((g, some r₁.1), (unmark d x).1.2), r₁.2) from rfl]
-      dsimp only
-      rw [result_eq h₂]
-  · intro a x saved child w hx hb
-    obtain ⟨g, k, s', hb', rfl, rfl, rfl⟩ := markedBody_call hb
-    obtain ⟨n₁, n₂, r₁, r, h₁, h₂, hr, hn₁, hn₂, hB⟩ := hx.call hb'
-    have hval : result body (f a₀) a (g :: (unmark d x).1.2) ((k, none), s') = r₁ := result_eq h₁
-    dsimp only
-    rw [show unmark d ((some k, none), s', g :: (unmark d x).1.2) =
-      (((k, none), g :: (unmark d x).1.2), s') from rfl]
-    dsimp only
-    rw [hval]
-    rw [show unmark d ((none, some r₁.1), r₁.2, g :: (unmark d x).1.2) =
-      (((g, some r₁.1), (unmark d x).1.2), r₁.2) from rfl]
-    dsimp only
-    have hs₁ := space_le h₁
-    have hs₂ := space_le h₂
-    simp only [encOption_none, List.length_nil]
-    constructor <;> omega
-  · intro a x v w hx hb
-    obtain ⟨-, n, r, hr, hB⟩ := hx
-    rw [result_eq hr]
-    rcases hb' : body (unmark d x, a) with ⟨⟨g, k⟩ | v', s'⟩
-    · simp [markedBody, hb', mark] at hb
-    · simp only [markedBody, hb', mark, Sum.elim_inr, Prod.mk.injEq, Sum.inr.injEq] at hb
-      obtain ⟨rfl, rfl⟩ := hb
-      have : r = (v', s') := by
-        generalize unmark d x = u at *
-        obtain ⟨⟨c, l⟩, s⟩ := u
-        cases hr with
-        | ret h₁ =>
-          rw [hb'] at h₁
-          simp only [Prod.mk.injEq, Sum.inr.injEq] at h₁
-          obtain ⟨rfl, rfl⟩ := h₁
-          rfl
-        | call h₁ => simp [hb'] at h₁
-      rw [this]
-  · intro a x hx
-    obtain ⟨h₁, h₂⟩ := hx.length_le
-    dsimp only [W]
-    omega
-  · intro a x hx
-    obtain ⟨h₁, h₂⟩ := hx.length_le
-    change (encMarked encF encB encS x).length ≤ _
-    dsimp only [W]
-    omega
-  · intro a
-    have := space_le (h a)
-    dsimp only [unmark]
-    simp only [Option.getD_some, Option.isSome_some, ↓reduceIte]
-    omega
+  let W (a : α) : ℕ := 100 * (k * (B a + 1)) + 100 * B a + 100 * (encF d).length + 100 +
+    2 * Nat.log2 (encA a).length
+  have hstart : ComputableInSpace
+      (fun a => (⟨(((((init a).1, none), []), (init a).2)), false⟩ : Registers φ β σ)) encA
+      (encRegisters φ β σ encF encB encS) S :=
+    encRegisters_mk_budget φ β σ encF encB encS
+      (budget_prod (budget_prod (budget_prod hinit.fst' (budget_const none)) (budget_const []))
+        hinit.snd') (budget_const false)
+  have hloop := loopWith_of_invariant (f := fun a => deliver d [] (f a)) (B := W)
+    (fun a m s => Ends body T encF encB encS a d (B a) (deliver d [] (f a)) m s)
+    hstart (step_inSpace d hbody)
+    (fun a => ends_of_runs (h a) (by simp) (.stop rfl))
+    (fun a m s s' h hs => by
+      cases h with
+      | stop => simp [FrameRecursion.step, deliver] at hs
+      | step _ _ _ h =>
+        simp only [FrameRecursion.step, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hs
+        exact ⟨_, Nat.lt_succ_self _, hs ▸ h⟩)
+    (fun a m s h hs => by
+      cases h with
+      | stop => rfl
+      | step => simp [FrameRecursion.step] at hs)
+    (fun a m s h => by
+      cases h with
+      | stop =>
+        have hr := length_result_le hk (h a) (K := B a) (by simp)
+        simp only [List.isEmpty_nil, ↓reduceIte, deliver, encRegisters_apply, encRegistersFields,
+          length_encPair, encOption_some, List.length_cons, List.headD_nil, List.tail_nil,
+          encList_nil,
+          List.length_nil, encBool_apply] at hr ⊢
+        dsimp only [W]
+        omega
+      | @step m c hT hc hl =>
+        have h₂ := CallStack.length_encList_le encF c.1.2
+        simp only [Bool.false_eq_true, ↓reduceIte, encRegisters_apply, encRegistersFields,
+          length_encPair, encBool_apply, List.length_singleton] at hc ⊢
+        dsimp only [W]
+        omega)
+  have hcontrol := encRegisters_control_budget φ β σ encF encB encS hloop
+  have hval := budget_prod (budget_optionGetD (f a₀).1 hcontrol.fst'.fst'.snd') hcontrol.snd'
+  refine (hval.of_enc_eq fun _ => rfl).weaken
+    ⟨200 * k + 100 * (encF d).length + 300, fun a => ?_⟩
+  dsimp only [W]
+  generalize hL : S a + B a + Nat.log2 (encA a).length + 1 = L
+  have h₁ : k * (B a + 1) ≤ k * L := Nat.mul_le_mul_left k (by omega)
+  have h₂ : (encF d).length ≤ (encF d).length * L := Nat.le_mul_of_pos_right _ (by omega)
+  have h₃ : (200 * k + 100 * (encF d).length + 300) * L =
+      200 * (k * L) + 100 * ((encF d).length * L) + 300 * L := by ring
+  rw [h₃]
+  omega
 
 end ComputableInSpace
 

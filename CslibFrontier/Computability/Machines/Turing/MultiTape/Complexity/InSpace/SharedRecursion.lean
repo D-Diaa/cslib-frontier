@@ -7,10 +7,7 @@ Authors: Christian Reitwiessner
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Recursion
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Sum
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.Composition.Recompute
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FrameRecursion
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.Words
 
 /-!
@@ -27,9 +24,8 @@ returned value, and with the new state:
 waiting frame does not hold the state, so the space is that of the frames saved along one chain
 of calls plus that of the state, once: a potential `need` charges a saved frame and a constant at
 each call, and covers the budget of the body and the length of the frame in control with the
-state. It is derived from
-`Turing.MultiTapeTM.ComputableInSpace.recWith` by passing the state with the callee and with the
-returned value.
+state. It is the case of `Turing.MultiTapeTM.ComputableInSpace.recWithRuns` in which the body does
+not read the waiting frames.
 
 ## Main results
 
@@ -37,113 +33,9 @@ returned value.
   recursion over a shared state, within the space of the deepest chain of saved frames.
 -/
 
-namespace Turing.MultiTapeTM.SharedRecursion
-
-open ComputableInSpace
-
-variable {α φ β σ : Type}
-
-/-- The frame, the returned value and the shared state of a frame in control. The state is the
-one returned with the value, or else the one passed with the call. -/
-def decode (d : σ) (x : (Option σ × φ) × Option (β × σ)) : (φ × Option β) × σ :=
-  x.2.elim ((x.1.2, none), x.1.1.getD d) fun r => ((x.1.2, some r.1), r.2)
-
-/-- Pass the shared state with the callee or with the returned value. -/
-def encode (q : ((φ × φ) ⊕ β) × σ) :
-    ((Option σ × φ) × (Option σ × φ)) ⊕ (β × σ) :=
-  q.1.elim (fun c => .inl ((none, c.1), (some q.2, c.2))) fun v => .inr (v, q.2)
-
-variable (encF : φ ↪ List Bool) (encB : β ↪ List Bool) (encS : σ ↪ List Bool)
-
-/-- A frame in control: the frame and the returned value, framed, followed by the state. -/
-abbrev encControl : (φ × Option β) × σ ↪ List Bool :=
-  encPair (encPair encF (encOption encB)) encS
-
-/-- A frame of the underlying recursion: the state passed with a call, framed, and the frame. -/
-abbrev encFrame : Option σ × φ ↪ List Bool := encPair (encOption encS) encF
-
-/-- A configuration of the underlying recursion: the frame, framed, and the returned value with
-the returned state, if any. -/
-abbrev encConfig : (Option σ × φ) × Option (β × σ) ↪ List Bool :=
-  encPair (encFrame encF encS) (encOption (encPair encB encS))
-
-theorem decode_inLogSpace (d : σ) (b : β) :
-    ComputableInLogSpace (decode (φ := φ) (β := β) d) (encConfig encF encB encS)
-      (encControl encF encB encS) := by
-  have hframe := ComputableInLogSpace.fst (encFrame encF encS) (encOption (encPair encB encS))
-  have hvalue := ComputableInLogSpace.snd (encFrame encF encS) (encOption (encPair encB encS))
-  have hF := (ComputableInLogSpace.snd (encOption encS) encF).comp' hframe
-  have hS := (ComputableInLogSpace.optionGetD d).comp'
-    ((ComputableInLogSpace.fst (encOption encS) encF).comp' hframe)
-  have hret := (ComputableInLogSpace.optionGetD (b, d)).comp' hvalue
-  have hB := ComputableInLogSpace.optionSome.comp'
-    ((ComputableInLogSpace.fst encB encS).comp' hret)
-  have hnone : ComputableInLogSpace
-      (fun x : (Option σ × φ) × Option (β × σ) => x.2.isNone) (encConfig encF encB encS)
-      encBool :=
-    (ComputableInLogSpace.of_isEmpty (encIn := encOption (encPair encB encS))
-      (f := Option.isNone) fun o => by cases o <;> simp).comp' hvalue
-  refine (ComputableInLogSpace.ite hnone
-    (.pair (.pair hF (.const (none : Option β))) hS)
-    (.pair (.pair hF hB) ((ComputableInLogSpace.snd encB encS).comp' hret))).congr ?_
-  rintro ⟨⟨o, f⟩, _ | ⟨v, s⟩⟩ <;> rfl
-
-theorem encode_inSpace :
-    ComputableInSpace (encode (φ := φ) (β := β) (σ := σ))
-      (encPair (encSum (encPair encF encF) encB) encS)
-      (encSum (encPair (encFrame encF encS) (encFrame encF encS)) (encPair encB encS))
-      fun q => (encPair (encSum (encPair encF encF) encB) encS q).length := by
-  have hc := fst (encPair encF encF) encS
-  have hs := snd (encPair encF encF) encS
-  have hcall := budget_comp_linear
-    (of_inO (ComputableInO.inl (encPair (encFrame encF encS) (encFrame encF encS))
-      (encPair encB encS)))
-    (budget_prod (budget_prod (budget_const (encB := encOption encS) none) hc.fst')
-      (budget_prod (budget_optionSome hs) hc.snd'))
-  have hret := of_inO (ComputableInO.inr
-    (encPair (encFrame encF encS) (encFrame encF encS)) (encPair encB encS))
-  exact sumElimFst hcall hret
-
-/-- The body of the underlying recursion. -/
-def lift (d : σ) (body : ((φ × Option β) × σ) × α → ((φ × φ) ⊕ β) × σ)
-    (p : ((Option σ × φ) × Option (β × σ)) × α) :
-    ((Option σ × φ) × (Option σ × φ)) ⊕ (β × σ) :=
-  encode (body (decode d p.1, p.2))
-
-theorem lift_inSpace {encA : α ↪ List Bool} (d : σ) (b : β)
-    {body : ((φ × Option β) × σ) × α → ((φ × φ) ⊕ β) × σ} {T : ((φ × Option β) × σ) × α → ℕ}
-    (hbody : ComputableInSpace body (encPair (encControl encF encB encS) encA)
-      (encPair (encSum (encPair encF encF) encB) encS) T) :
-    ComputableInSpace (lift d body) (encPair (encConfig encF encB encS) encA)
-      (encSum (encPair (encFrame encF encS) (encFrame encF encS)) (encPair encB encS))
-      fun p => T (decode d p.1, p.2) + (2 * (encConfig encF encB encS p.1).length +
-        Nat.log2 (encA p.2).length + 2) :=
-  (budget_comp_linear (encode_inSpace encF encB encS)
-    (hbody.comp_logSpace (f := fun p : ((Option σ × φ) × Option (β × σ)) × α =>
-        (decode d p.1, p.2))
-      (.pair ((decode_inLogSpace encF encB encS d b).comp' (.fst _ encA)) (.snd _ encA)))).weaken
-    ⟨4, fun p => by
-      have h := log2_length_encPair_le (encConfig encF encB encS) encA p
-      dsimp only
-      omega⟩
-
-/-- The configurations that occur: a resumed frame holds no state. -/
-def Waits (x : (Option σ × φ) × Option (β × σ)) : Prop := x.2 = none ∨ x.1.1 = none
-
-theorem length_encConfig_le {d : σ} {x : (Option σ × φ) × Option (β × σ)} (hx : Waits x) :
-    (encConfig encF encB encS x).length ≤
-      8 * ((encControl encF encB encS (decode d x)).length + 1) := by
-  rcases x with ⟨⟨o, f⟩, r⟩
-  rcases o with _ | s <;> rcases r with _ | ⟨v, t⟩ <;> simp [Waits] at hx <;>
-    simp [decode] <;> omega
-
-end Turing.MultiTapeTM.SharedRecursion
-
 public section
 
 namespace Turing.MultiTapeTM.ComputableInSpace
-
-open SharedRecursion
 
 variable {α φ β σ : Type} {encA : α ↪ List Bool} {encF : φ ↪ List Bool}
   {encB : β ↪ List Bool} {encS : σ ↪ List Bool}
@@ -190,60 +82,62 @@ theorem recWithState {body : ((φ × Option β) × σ) × α → ((φ × φ) ⊕
     (hB : ∀ a, need a (((init a).1, none), (init a).2) ≤ B a) :
     ComputableInSpace (fun a => val a (((init a).1, none), (init a).2)) encA
       (encPair encB encS) fun a => S a + B a + Nat.log2 (encA a).length := by
-  rcases isEmpty_or_nonempty α with hα | ⟨⟨a₀⟩⟩
-  · exact (hinit.of_enc_eq (encC := encPair encB encS) fun a => isEmptyElim a).mono_le
-      fun a => isEmptyElim a
-  let d : σ := (init a₀).2
-  let b : β := (val a₀ (((init a₀).1, none), (init a₀).2)).1
-  have hinit' : ComputableInSpace (fun a => (some (init a).2, (init a).1)) encA
-      (encFrame encF encS) S :=
-    budget_prod (budget_optionSome hinit.snd') hinit.fst'
-  have hcall' : ∀ (a : α) (x y z) , lift d body (x, a) = .inl (y, z) →
-      ∃ saved child s, body (decode d x, a) = (.inl (saved, child), s) ∧
-        y = (none, saved) ∧ z = (some s, child) := by
-    intro a x y z h
-    rcases hb : body (decode d x, a) with ⟨⟨saved, child⟩ | v, s⟩
-    · simp only [lift, hb, encode, Sum.elim_inl, Sum.inl.injEq, Prod.mk.injEq] at h
-      exact ⟨saved, child, s, rfl, h.1.symm, h.2.symm⟩
-    · simp [lift, hb, encode] at h
-  refine (recWith (B := fun a => 17 * B a + 18 + Nat.log2 (encA a).length)
-    (fun a x => val a (decode d x)) (fun a x => rank a (decode d x))
-    (fun a x => 17 * need a (decode d x) + 18 + Nat.log2 (encA a).length)
-    (fun a x => Reach a (decode d x) ∧ Waits x) hinit'
-    (lift_inSpace encF encB encS d b hbody)
-    (fun a => ⟨hstart a, .inl rfl⟩) ?_ ?_ ?_ ?_ ?_).weaken ⟨40, fun a => ?_⟩
-  · rintro a x y z ⟨hR, hw⟩ h
-    obtain ⟨saved, child, s, hb, rfl, rfl⟩ := hcall' a x y z h
-    obtain ⟨h₁, h₂, h₃, h₄, h₅⟩ := hcall a _ _ _ _ hR hb
-    exact ⟨⟨h₁, .inl rfl⟩, ⟨h₂, .inr rfl⟩, h₃, h₄, h₅⟩
-  · rintro a x y z ⟨hR, hw⟩ h
-    obtain ⟨saved, child, s, hb, rfl, rfl⟩ := hcall' a x y z h
-    obtain ⟨h₁, h₂⟩ := hspace a _ _ _ _ hR hb
-    refine ⟨?_, ?_⟩
-    · simp only [length_encPair, encOption_none, List.length_nil]
-      change _ + _ + (17 * need a ((child, none), s) + 18 + _) ≤ _
+  have hproj : ComputableInLogSpace
+      (fun p : (((φ × Option β) × List φ) × σ) × α => ((p.1.1.1, p.1.2), p.2))
+      (encPair (encPair (encPair (encPair encF (encOption encB)) (encList encF)) encS) encA)
+      (encPair (encPair (encPair encF (encOption encB)) encS) encA) := by
+    fun_prop
+  -- the body ignores the waiting frames, and pays the logarithm of their length
+  have hlog (a : α) (c : φ × Option β) (l : List φ) (s : σ) : Nat.log2
+      (encPair (encPair (encPair (encPair encF (encOption encB)) (encList encF)) encS) encA
+        (((c, l), s), a)).length ≤ (encPair (encPair encF (encOption encB)) encS (c, s)).length +
+          CallStack.cost encF l + Nat.log2 (encA a).length + 20 := by
+    have hl := CallStack.length_encList_le encF l
+    have hn : 2 * (2 * (2 * (encPair encF (encOption encB) c).length + 1 +
+        (encList encF l).length) + 1 + (encS s).length) + 1 + (encA a).length ≤
+        2 ^ 4 * ((encPair (encPair encF (encOption encB)) encS (c, s)).length +
+          CallStack.cost encF l + 1) + (encA a).length := by
+      simp only [length_encPair]
       omega
-    · change 17 * need a ((saved, some (val a ((child, none), s)).1),
-        (val a ((child, none), s)).2) + 18 + _ ≤ _
-      omega
-  · rintro a x ⟨v, s⟩ ⟨hR, hw⟩ h
-    rcases hb : body (decode d x, a) with ⟨⟨saved, child⟩ | w, t⟩
-    · simp [lift, hb, encode] at h
-    · simp only [lift, hb, encode, Sum.elim_inr, Sum.inr.injEq, Prod.mk.injEq] at h
-      obtain ⟨rfl, rfl⟩ := h
-      exact hret a _ _ _ hR hb
-  · rintro a x ⟨hR, hw⟩
-    have h₁ := hneed a _ hR
-    have h₂ := hlength a _ hR
-    have h₃ := length_encConfig_le encF encB encS (d := d) hw
-    dsimp only [encControl] at h₃
+    rw [length_encPair, length_encPair, length_encPair]
     dsimp only
+    generalize (encPair (encPair encF (encOption encB)) encS (c, s)).length +
+      CallStack.cost encF l = z at *
+    have hz : z + 1 ≤ 2 ^ z := Nat.lt_two_pow_self
+    have ha := Nat.lt_log2_self (n := (encA a).length)
+    have h₁ : 2 ^ z ≤ 2 ^ (z + Nat.log2 (encA a).length) :=
+      Nat.pow_le_pow_right (by norm_num) (by omega)
+    have h₂ : 2 ^ (Nat.log2 (encA a).length + 1) ≤ 2 ^ (z + Nat.log2 (encA a).length + 1) :=
+      Nat.pow_le_pow_right (by norm_num) (by omega)
+    have h₃ : 2 ^ (z + Nat.log2 (encA a).length + 20) =
+        2 ^ 20 * 2 ^ (z + Nat.log2 (encA a).length) := by ring
+    rw [pow_succ] at h₂
+    refine Nat.le_of_lt_succ (Nat.lt_succ_of_lt ?_)
+    rw [Nat.log2_lt (by omega)]
     omega
-  · intro a
-    have := hB a
-    change 17 * need a (((init a).1, none), (init a).2) + 18 + _ ≤ _
-    omega
-  · dsimp only
-    omega
+  have hruns (a : α) (N : ℕ) : ∀ c l, rank a c = N → Reach a c →
+      Runs (fun p => body ((p.1.1.1, p.1.2), p.2))
+        (fun p => T ((p.1.1.1, p.1.2), p.2) + Nat.log2 (encPair (encPair (encPair (encPair encF
+          (encOption encB)) (encList encF)) encS) encA p).length) encF encB encS a l c
+        (2 * need a c + Nat.log2 (encA a).length + 20) (val a c) := by
+    induction N using Nat.strong_induction_on with
+    | _ N ih =>
+      rintro ⟨c, s⟩ l rfl hR
+      have hT := hneed a _ hR
+      have hc := hlength a _ hR
+      have hx := hlog a c l s
+      rcases hb : body ((c, s), a) with ⟨⟨saved, child⟩ | v, s'⟩
+      · obtain ⟨h₁, h₂, hr₁, hr₂, hval⟩ := hcall a _ _ _ _ hR hb
+        obtain ⟨hn₁, hn₂⟩ := hspace a _ _ _ _ hR hb
+        rw [hval]
+        exact .call hb (by dsimp only; omega) (by omega) (ih _ hr₁ _ _ rfl h₁)
+          (ih _ hr₂ _ _ rfl h₂) (by omega) (by omega)
+      · rw [hret a _ _ _ hR hb]
+        exact .ret hb (by dsimp only; omega) (by omega)
+  refine (recWithRuns hinit (hbody.comp_logSpace hproj)
+    (fun a => hruns a _ _ [] rfl (hstart a))).weaken ⟨30, fun a => ?_⟩
+  have := hB a
+  dsimp only
+  omega
 
 end Turing.MultiTapeTM.ComputableInSpace
