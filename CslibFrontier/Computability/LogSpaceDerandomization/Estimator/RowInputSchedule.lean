@@ -10,6 +10,8 @@ module
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CallBudget
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorIncrementProc
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetentionInputProc
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcSystemEval
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
@@ -35,6 +37,7 @@ stay in the group that produced them.
 * `RowInputContext.proc_saves`: the saved frame and child request fit in the decrease
   of the estimator stack budget.
 * `RowInputContext.run_spec`: the two scans compute an input digit with the supplied leaves.
+* `RowInputContext.computableInSpace_run`: the shared evaluator realizes the two scans.
 -/
 
 public section
@@ -146,9 +149,9 @@ def slack (p : RowInputContext) : ℕ := dyadicSlack (groups p.clock) p.group
 /-- Reconstruct the coordinates of the next reader. The root request has no offset,
 and uses the input's initial place. -/
 def step (p : RowInputContext) (q : RowInputRequest) : RowInputContext :=
-  let (i, t) := (IndexedDigitOffset.decodeRequest p.place q.offset).getD (0, p.place)
+  let target := (IndexedDigitOffset.decodeRequest p.place q.offset).getD (0, p.place)
   { clock := p.clock, group := if q.call = .previousEntry then p.group - 1 else p.group
-    place := t, call := q.call, operand := i }
+    place := target.2, call := q.call, operand := target.1 }
 
 /-- Context reconstruction stays in the space of the encoded context and request. -/
 theorem step_space : ComputableInSpace (fun x : RowInputContext × RowInputRequest => step x.1 x.2)
@@ -399,21 +402,27 @@ private theorem step_encoded (p : RowInputContext) (tag : RowInputCall) (i t : �
   rw [IndexedDigitOffset.decodeRequest_ofRequest]
   rfl
 
+private def incrementReply {S : Type} (p : RowInputContext)
+    (read : RowInputContext → S → Dig × S) (q : RowInputRequest) (s : S) : Dig × S :=
+  if q.call = .descriptor then read (p.step q) s else (zeroDig, s)
+
 private noncomputable def runIncrement {S : Type} (m l N : ℕ) (p : RowInputContext)
     (read : RowInputContext → S → Dig × S) (s : S) : Dig × S :=
-  ((proc m l N true).script p).run (fun q state =>
-    if q.call = .descriptor then read (p.step q) state else (zeroDig, state)) s
+  ((proc m l N true).script p).run (incrementReply p read) s
+
+private noncomputable def inputReply {S : Type} (m l N : ℕ) (p : RowInputContext)
+    (read : RowInputContext → S → Dig × S) (q : RowInputRequest) (s : S) : Dig × S :=
+  let next := p.step q
+  match q.call with
+  | .previousEntry => read next s
+  | .increment => runIncrement m l N next read s
+  | _ => (zeroDig, s)
 
 /-- Run the row input and its descriptor sum. The external reader supplies previous entries
 and individual descriptor contributions at their reconstructed coordinates. -/
 noncomputable def run {S : Type} (m l N : ℕ) (p : RowInputContext)
     (read : RowInputContext → S → Dig × S) (s : S) : Dig × S :=
-  ((proc m l N false).script p).run (fun q state =>
-    let next := p.step q
-    match q.call with
-    | .previousEntry => read next state
-    | .increment => runIncrement m l N next read state
-    | _ => (zeroDig, state)) s
+  ((proc m l N false).script p).run (inputReply m l N p read) s
 
 /-- The routed scans recover the previous entry and sum the numbered descriptors in the
 specified units. The supplied leaves preserve the state. -/
@@ -469,7 +478,357 @@ theorem run_spec {S : Type} (m l N : ℕ) (p : RowInputContext)
     exact hprev (of_decide_eq_false h) t
   · intro t
     have hr := (inputAsk_encoded p.place t).2
-    simpa [inputParameters, hr, step_encoded] using hinc t
+    simpa [inputReply, inputParameters, hr, step_encoded] using hinc t
+
+/-- The delimited reconstructed coordinates followed by the request that selected them.
+The stack already stores the request in its frame. -/
+noncomputable abbrev encStackContext := encPair encRowInputContext encRowInputRequest
+
+/-- The delimited row coordinates followed by the shared state. -/
+noncomputable abbrev encLeafInput {S : Type} (encS : S ↪ List Bool) :=
+  encPair encRowInputContext encS
+
+private def procKind : RowInputCall → Option Bool
+  | .input => some false
+  | .increment => some true
+  | _ => none
+
+private def initialRequest : RowInputRequest := ⟨.input, none⟩
+
+private def stackStep (p : RowInputContext × RowInputRequest) (q : RowInputRequest) :=
+  (p.1.step q, q)
+
+private theorem stackStep_space :
+    ComputableInSpace (fun x : (RowInputContext × RowInputRequest) × RowInputRequest =>
+      stackStep x.1 x.2) (encPair encStackContext encRowInputRequest) encStackContext
+      fun x => (encPair encStackContext encRowInputRequest x).length :=
+  let hr := snd encStackContext encRowInputRequest
+  let hp := (fst encStackContext encRowInputRequest).fst'
+  budget_prod (budget_comp_linear step_space (budget_prod hp hr)) hr
+
+private theorem length_stackStep_le (p : RowInputContext × RowInputRequest) (q : RowInputRequest) :
+    (encStackContext (stackStep p q)).length ≤ (encStackContext p).length +
+      (2 * (4 * Nat.card RowInputCall + 4) + 1) * ((encRowInputRequest q).length + 1) := by
+  have h := length_step_le p.1 q
+  simp only [encStackContext, stackStep, length_encPair]
+  rw [Nat.add_mul, one_mul, Nat.mul_assoc]
+  omega
+
+private noncomputable def stackProc (m l N : ℕ) (kind : Bool) :
+    Proc encStackContext encRowInputRequest encDig encDig :=
+  (proc m l N kind).comap Prod.fst (fst encRowInputContext encRowInputRequest)
+
+private noncomputable abbrev encStackRegisters (m l N : ℕ) :=
+  encPair encRowInputRequest (encList (encPair encRowInputRequest
+    (encOption (encSigma (encFinite Bool) fun k => (stackProc m l N k).enc))))
+
+private def readLeaf {α S : Type} (read : α → RowInputContext → S → Dig × S)
+    (x : (RowInputContext × S) × α) : Dig × S :=
+  let ((p, s), a) := x
+  if p.call = .noop then (zeroDig, s) else read a p s
+
+private theorem readLeaf_space {α S : Type} {encA : α ↪ List Bool} {encS : S ↪ List Bool}
+    {read : α → RowInputContext → S → Dig × S}
+    (hread : ComputableInSpace (fun ((p, s), a) => read a p s)
+      (encPair (encLeafInput encS) encA) (encPair encDig encS)
+      fun x => (encLeafInput encS x.1).length + Nat.log2 (encA x.2).length) :
+    ComputableInSpace (readLeaf read) (encPair (encLeafInput encS) encA) (encPair encDig encS)
+      fun x => (encLeafInput encS x.1).length + Nat.log2 (encA x.2).length := by
+  let encR := encLeafInput encS
+  have regs := budget_registers (encR := encR) (encA := encA) (.refl _)
+  have hc := encRowInputContext_call_budget regs.fst'
+  exact budget_iteProp
+    (budget_finite (encC := encBool) (fun k : RowInputCall => decide (k = .noop)) hc)
+    (budget_prod (budget_const zeroDig) regs.snd') hread
+
+/-- Run the row-input arithmetic on the shared procedure stack. The only external operations
+are the previous clamped entry and individual descriptor contributions. -/
+noncomputable def system {α S : Type} (m l N : ℕ) (encA : α ↪ List Bool) (encS : S ↪ List Bool)
+    (init : α → RowInputContext)
+    (hinit : ComputableInSpace init encA encRowInputContext fun a => Nat.log2 (encA a).length)
+    (read : α → RowInputContext → S → Dig × S)
+    (hread : ComputableInSpace (fun ((p, s), a) => read a p s)
+      (encPair (encLeafInput encS) encA) (encPair encDig encS)
+      fun x => (encLeafInput encS x.1).length + Nat.log2 (encA x.2).length) :
+    ProcSystem encA encStackContext encRowInputRequest encDig encS := by
+  let initial a := (init a, initialRequest)
+  have hpar := ProcSystem.reconstruct_space (encZ := encOption (encSigma (encFinite Bool)
+    fun k => (stackProc m l N k).enc))
+    (budget_prod hinit (budget_const (encB := encRowInputRequest) initialRequest))
+    stackStep_space length_stackStep_le
+  refine {
+    κ := Bool
+    finite := inferInstance
+    kind := procKind ∘ RowInputRequest.call
+    proc := fun k => (stackProc m l N k).raw
+    par := ProcSystem.reconstruct initial stackStep
+    leaf := fun ((regs, s), a) =>
+      readLeaf read (((ProcSystem.reconstruct initial stackStep (regs, a)).1, s), a)
+    kind_space := budget_finite procKind (encRowInputRequest_call_budget (budget_id (.refl _)))
+    par_space := hpar
+    leaf_space := ?_ }
+  let encR := encStackRegisters m l N
+  let encRegs := encPair encR encS
+  have hregs := budget_registers (encR := encRegs) (encA := encA) (.refl _)
+  have hprojection : ComputableInLogSpace (fun x => x.1.1) (encPair encRegs encA) encR :=
+    (ComputableInLogSpace.fst encR encS).comp' (.fst encRegs encA)
+  have hp := budget_subst hpar hprojection (.refl _) (.of_le fun x => by
+    change (encR x.1.1).length + Nat.log2 (encA x.2).length ≤
+      (encPair encR encS x.1).length + Nat.log2 (encA x.2).length
+    have hl : (encPair encR encS x.1).length =
+        2 * (encR x.1.1).length + (encS x.1.2).length + 1 := by
+      rw [length_encPair]
+      omega
+    rw [hl]
+    omega)
+  exact budget_let (S := fun a => Nat.log2 (encA a).length)
+    (budget_prod hp.fst' hregs.snd') (readLeaf_space hread) (.refl _)
+    (.of_le fun _ => Nat.le_add_left _ _)
+
+private noncomputable def localCharge (m l N : ℕ) : ℕ :=
+  (proc_saves m l N).choose + (encRowInputRequest initialRequest).length
+
+private noncomputable def stackCharge (m l N : ℕ) : ℕ := 3 * localCharge m l N + 16
+
+private def legal (M C : ℕ) (p : RowInputContext × RowInputRequest) : Prop :=
+  p.1.clock = M ∧ p.1.group < groups p.1.clock ∧
+    (encRowInputRequest p.2).length ≤ C * p.1.slack
+
+private def callRank (p : RowInputContext) : ℕ :=
+  if h : p.group < groups p.clock then (p.level h).rank else 0
+
+private theorem callRank_le (p : RowInputContext) : callRank p ≤ 8 * (p.clock + 1) := by
+  unfold callRank
+  split
+  · exact Nat.sub_le _ _
+  · omega
+
+private theorem step_slack_ge (p : RowInputContext) (q : RowInputRequest) :
+    p.slack ≤ (p.step q).slack := by
+  have hg : (p.step q).group ≤ p.group := by
+    change (if q.call = .previousEntry then p.group - 1 else p.group) ≤ p.group
+    split_ifs
+    · exact Nat.sub_le ..
+    · exact le_rfl
+  change 2 ^ (groups p.clock - (p.group + 1)) ≤ 2 ^ (groups p.clock - ((p.step q).group + 1))
+  exact Nat.pow_le_pow_right (by decide) (by omega)
+
+private theorem call_eq_of_procKind {k : RowInputCall} {b : Bool} (h : procKind k = some b) :
+    k = (if b then .increment else .input) := by
+  cases k <;> cases b <;> simp [procKind] at h ⊢
+
+private noncomputable def meaning {α S : Type}
+    (m l N : ℕ) (encA : α ↪ List Bool) (encS : S ↪ List Bool)
+    (init : α → RowInputContext)
+    (hinit : ComputableInSpace init encA encRowInputContext fun a => Nat.log2 (encA a).length)
+    (read : α → RowInputContext → S → Dig × S)
+    (hread : ComputableInSpace (fun ((p, s), a) => read a p s)
+      (encPair (encLeafInput encS) encA) (encPair encDig encS)
+      fun x => (encLeafInput encS x.1).length + Nat.log2 (encA x.2).length)
+    (a : α) (Inv : S → Prop) (V : ℕ) (hV : ∀ s, Inv s → (encS s).length ≤ V)
+    (hInv : ∀ p s, p.call = .previousEntry ∨ p.call = .descriptor →
+      Inv s → Inv (read a p s).2) :
+    (system m l N encA encS init hinit read hread).Meaning a := by
+  let P := system m l N encA encS init hinit read hread
+  let M := (init a).clock
+  let C := localCharge m l N
+  let D := stackCharge m l N
+  have hD : D = 3 * C + 16 := rfl
+  have hC : (proc_saves m l N).choose ≤ C := Nat.le_add_right ..
+  have hstamp (q : RowInputRequest) (l : List P.Frame) : (P.par ((q, l), a)).2 = q := rfl
+  have hcall (q : RowInputRequest) (l : List P.Frame) : (P.par ((q, l), a)).1.call = q.call :=
+    rfl
+  refine {
+    step := stackStep
+    kind := fun p => procKind p.1.call
+    leaf := fun p s => readLeaf read ((p.1, s), a)
+    Legal := legal M C
+    rank := fun p => callRank p.1
+    need := fun p => D * callRank p.1
+    Inv := Inv
+    W := V + D * (M + 1)
+    par_cons := ProcSystem.reconstruct_cons (fun a => (init a, initialRequest)) stackStep a
+    kind_eq := fun q l _ => congrArg procKind (hcall q l).symm
+    leaf_eq := fun _ _ _ _ _ _ => rfl
+    leaf_inv := ?_
+    state_le := fun s hs => (hV s hs).trans (Nat.le_add_right _ _)
+    entry_le := ?_
+    call := ?_ }
+  · rintro ⟨p, q⟩ s _ hk hs
+    by_cases h : p.call = .noop
+    · simpa only [readLeaf, h, ↓reduceIte] using hs
+    · have hreadCall : p.call = .previousEntry ∨ p.call = .descriptor := by
+        cases hc : p.call <;> simp [procKind, hc] at hk h ⊢
+      simpa only [readLeaf, h, ↓reduceIte] using hInv p s hreadCall hs
+  · intro q l hp
+    let p := (P.par ((q, l), a)).1
+    have hq : (encRowInputRequest q).length ≤ C * p.slack :=
+      (hstamp q l) ▸ hp.2.2
+    have hd : p.slack ≤ M + 1 := by
+      have hpM : p.clock = M := hp.1
+      change dyadicSlack (groups p.clock) p.group ≤ M + 1
+      rw [← hpM]
+      exact dyadicSlack_groups_le ..
+    have hd' := Nat.mul_le_mul_left C hd
+    have hmargin := Nat.le_mul_of_pos_right 16 (Nat.succ_pos M)
+    change (encPair encRowInputRequest (encOption P.encZ) (q, none)).length ≤ _
+    simp only [length_encPair, encOption_none, List.length_nil]
+    rw [hD, Nat.add_mul, Nat.mul_assoc]
+    omega
+  · intro q frames k z r hp hk hz
+    let p := (P.par ((q, frames), a)).1
+    have hpM : p.clock = M := hp.1
+    have hpG : p.group < groups p.clock := hp.2.1
+    have hq : (encRowInputRequest q).length ≤ C * p.slack := (hstamp q frames) ▸ hp.2.2
+    have hk' : procKind p.call = some k := (hcall q frames).symm ▸ hk
+    have hz' : (proc m l N k).Saves p z r := hz
+    obtain ⟨hg, hrank, hs⟩ := (proc_saves m l N).choose_spec hpG (call_eq_of_procKind hk') hz'
+    let next := p.step r
+    have hc : ((proc m l N k).enc z).length + (encRowInputRequest r).length + 1 ≤
+        C * p.slack := hs.trans (Nat.mul_le_mul_right _ hC)
+    have hreq : (encRowInputRequest r).length ≤ C * next.slack := by
+      exact (show (encRowInputRequest r).length ≤ C * p.slack by omega).trans
+        (Nat.mul_le_mul_left _ (step_slack_ge p r))
+    have hlink : p.slack + callRank next ≤ callRank p := by
+      change p.slack + callRank (p.step r) ≤ callRank p
+      simpa only [callRank, dite_eq_left hg, dite_eq_left hpG] using hrank
+    have hpos : 0 < p.slack := dyadicSlack_pos _ _
+    have hlt : callRank next < callRank p := by omega
+    have htag : (encFinite Bool k).length ≤ 4 :=
+      (length_encFinite_lt (α := Bool) k).le.trans (by simp)
+    have hzlen : (P.encZ ⟨k, z⟩).length =
+        2 * (encFinite Bool k).length + ((proc m l N k).enc z).length + 1 := by
+      change (encSigma (encFinite Bool) (fun k => (stackProc m l N k).enc) ⟨k, z⟩).length = _
+      rw [length_encSigma]
+      change 2 * (encFinite Bool k).length + 1 + ((proc m l N k).enc z).length = _
+      omega
+    have hframe : (P.encFrame (q, some ⟨k, z⟩)).length + 1 ≤ D * p.slack := by
+      change (encPair encRowInputRequest (encOption P.encZ) (q, some ⟨k, z⟩)).length + 1 ≤ _
+      simp only [length_encPair, encOption_some, List.length_cons]
+      rw [hzlen, hD, Nat.add_mul, Nat.mul_assoc]
+      have hmargin := Nat.le_mul_of_pos_right 16 hpos
+      omega
+    have hd : p.slack ≤ M + 1 := hpM ▸ dyadicSlack_groups_le p.clock p.group
+    have hW : (P.encFrame (q, some ⟨k, z⟩)).length ≤ V + D * (M + 1) :=
+      (Nat.le_succ _).trans (hframe.trans ((Nat.mul_le_mul_left D hd).trans
+        (Nat.le_add_left _ _)))
+    have hpay : (P.encFrame (q, some ⟨k, z⟩)).length + 1 + D * callRank next ≤ D * callRank p :=
+      calc
+        _ ≤ D * p.slack + D * callRank next := Nat.add_le_add_right hframe _
+        _ = D * (p.slack + callRank next) := (Nat.mul_add ..).symm
+        _ ≤ _ := Nat.mul_le_mul_left _ hlink
+    exact ⟨⟨hpM, hg, hreq⟩, hlt, hW, hpay⟩
+
+private noncomputable def model {S : Type} (m l N : ℕ) (p : RowInputContext)
+    (read : RowInputContext → S → Dig × S) (s : S) : Dig × S :=
+  match p.call with
+  | .input => run m l N p read s
+  | .increment => runIncrement m l N p read s
+  | .noop => (zeroDig, s)
+  | _ => read p s
+
+private theorem model_runsTo {S : Type} (m l N : ℕ) (p : RowInputContext × RowInputRequest)
+    (read : RowInputContext → S → Dig × S) (s : S) {k : Bool}
+    (hk : procKind p.1.call = some k) :
+    (stackProc m l N k).raw.RunsTo p (fun q => model m l N (p.1.step q) read)
+      ((stackProc m l N k).start p, none) s (model m l N p.1 read s) := by
+  cases k
+  · have hcall : p.1.call = .input := call_eq_of_procKind hk
+    have hrun := (stackProc m l N false).runsTo_raw p (inputReply m l N p.1 read) s
+    have he : ((stackProc m l N false).script p).run (inputReply m l N p.1 read) s =
+        model m l N p.1 read s := by
+      rw [model, hcall]
+      rfl
+    rw [he] at hrun
+    refine (hrun.congr (Inv := fun _ => True) ?_ trivial).1
+    intro z q state hz _
+    change (proc m l N false).Saves p.1 z q at hz
+    obtain ⟨r, _, rfl⟩ := hz
+    refine ⟨?_, trivial⟩
+    cases r with
+    | none => rfl
+    | some offset =>
+      by_cases h : offset.operand = 0 <;>
+        simp [inputReply, model, RowInputRequest.inputAsk, step, h]
+  · have hcall : p.1.call = .increment := call_eq_of_procKind hk
+    have hrun := (stackProc m l N true).runsTo_raw p (incrementReply p.1 read) s
+    have he : ((stackProc m l N true).script p).run (incrementReply p.1 read) s =
+        model m l N p.1 read s := by
+      rw [model, hcall]
+      rfl
+    rw [he] at hrun
+    refine (hrun.congr (Inv := fun _ => True) ?_ trivial).1
+    intro z q state hz _
+    change (proc m l N true).Saves p.1 z q at hz
+    obtain ⟨r, _, rfl⟩ := hz
+    refine ⟨?_, trivial⟩
+    cases r <;> rfl
+
+/-- The shared evaluator realizes the row-input run with workspace linear in the state budget
+and logarithmic input space. The initializer provides the table clock in unary. The external
+readers supply only preceding-group entries and descriptor contributions. -/
+theorem computableInSpace_run {α S : Type} (m l N : ℕ)
+    (encA : α ↪ List Bool) (encS : S ↪ List Bool) (init : α → RowInputContext)
+    (hinit : ComputableInSpace init encA encRowInputContext fun a => Nat.log2 (encA a).length)
+    (hgroup : ∀ a, (init a).group < groups (init a).clock)
+    (read : α → RowInputContext → S → Dig × S)
+    (hread : ComputableInSpace (fun ((p, s), a) => read a p s)
+      (encPair (encLeafInput encS) encA) (encPair encDig encS)
+      fun x => (encLeafInput encS x.1).length + Nat.log2 (encA x.2).length)
+    (start : α → S) {B₀ V : α → ℕ} (hstart : ComputableInSpace start encA encS B₀)
+    (Inv : α → S → Prop) (hstartInv : ∀ a, Inv a (start a))
+    (hV : ∀ a s, Inv a s → (encS s).length ≤ V a)
+    (hInv : ∀ a p s, p.call = .previousEntry ∨ p.call = .descriptor →
+      Inv a s → Inv a (read a p s).2) :
+    ComputableInSpace (fun a => run m l N {init a with call := .input, operand := 0}
+      (read a) (start a)) encA (encPair encDig encS)
+      fun a => B₀ a + V a + Nat.log2 (encA a).length := by
+  let _ : Inhabited Dig := ⟨zeroDig⟩
+  let P := system m l N encA encS init hinit read hread
+  let X a := meaning m l N encA encS init hinit read hread a (Inv a) (V a) (hV a) (hInv a)
+  let p a := P.par ((initialRequest, []), a)
+  have hroot (a : α) : p a = ({init a with call := .input, operand := 0}, initialRequest) := rfl
+  have hlegal (a : α) : (X a).Legal (p a) := by
+    refine ⟨rfl, hgroup a, ?_⟩
+    exact (Nat.le_add_left _ _).trans (Nat.le_mul_of_pos_right _ (dyadicSlack_pos _ _))
+  have hcalls (a : α) := (X a).calls (fun c _ k _ s _ =>
+    ⟨_, (stackProc m l N k).runsTo_raw c _ s⟩) initialRequest [] (hlegal a) (hstartInv a)
+  have hmodel (a : α) :
+      (X a).value (p a) (start a) = model m l N (p a).1 (read a) (start a) := by
+    refine (X a).value_eq_of_spec (spec := fun c => model m l N c.1 (read a))
+      ?_ ?_ ⟨hlegal a, initialRequest, [], rfl⟩ (hstartInv a)
+    · intro c _ hk s _
+      change procKind c.1.call = none at hk
+      change readLeaf read ((c.1, s), a) = model m l N c.1 (read a) s
+      cases hc : c.1.call <;> simp [procKind, model, readLeaf, hc] at hk ⊢
+    · intro c _ k hk s _
+      exact model_runsTo m l N c (read a) s hk
+  let B a := B₀ a + V a + Nat.log2 (encA a).length
+  have hbase : B₀ ≼ B := .of_le fun a => by dsimp [B]; omega
+  have hstate : V ≼ B := .of_le fun a => by dsimp [B]; omega
+  have hlog : (fun a => Nat.log2 (encA a).length) ≼ B := .of_le fun a => by dsimp [B]; omega
+  have hstart' := budget_prod (budget_const (encB := encRowInputRequest) initialRequest)
+    (hstart.weaken hbase)
+  have hspace := P.computableInSpace hstart' (fun d => (length_encFinite_lt d).le) hcalls
+  have hclock : (fun a => (init a).clock) ≼ B := by
+    refine .trans ?_ hlog
+    simpa only [encUnary_apply, List.length_replicate] using
+      (encRowInputContext_clock_budget hinit).length_le
+  let D := stackCharge m l N
+  have hclock' : (fun a => (init a).clock + 1) ≼ B := hclock.add (.const 1 _)
+  have hframe : (fun a => (X a).W) ≼ B := hstate.add (hclock'.const_mul D)
+  have hneed : (fun a => (X a).need (p a)) ≼ B := by
+    refine .trans (.of_le fun a => ?_) (hclock'.const_mul (D * 8))
+    change D * callRank (p a).1 ≤ (D * 8) * ((init a).clock + 1)
+    rw [Nat.mul_assoc]
+    exact Nat.mul_le_mul_left _ (callRank_le _)
+  refine (hspace.weaken ((((BigOLe.refl B).add hframe).add hneed).add hlog)).of_enc_eq ?_
+  intro a
+  apply congrArg (encPair encDig encS)
+  symm
+  change (X a).value (p a) (start a) = _
+  rw [hmodel, hroot]
+  rfl
 
 end RowInputContext
 
