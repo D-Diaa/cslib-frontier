@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CursorMoves
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DetectorMaxExpr
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorCallSpace
 public import CslibFrontier.Computability.LogSpaceDerandomization.HierarchyNumExpr
 public import CslibFrontier.Computability.StreamArithmetic.NumProc
@@ -87,14 +88,11 @@ inductive CopyPortInput where
   | detector (index : ℕ)
   deriving DecidableEq
 
-private def detectorMaxExpr : ℕ → NumExpr CopyPortInput
-  | 0 => .const 0 1
-  | n + 1 => .maximum (detectorMaxExpr n) (.leaf (.detector n))
-
 /-- The copy port value from the earlier row and the source detectors. The primary copy has
 no detector operands. -/
 def copyPortExpr (primary : Bool) (rounds : ℕ) : NumExpr CopyPortInput :=
-  .mul (.leaf .row) (if primary then .const 1 1 else exprκ 0 (detectorMaxExpr rounds))
+  .mul (.leaf .row)
+    (if primary then .const 1 1 else exprκ 0 (detectorMaxExpr CopyPortInput.detector rounds))
 
 private def operand (row : ℕ → Dig) (detector : ℕ → ℕ → Dig) : CopyPortInput → ℕ → Dig
   | .row => row
@@ -104,17 +102,6 @@ private def operand (row : ℕ → Dig) (detector : ℕ → ℕ → Dig) : CopyP
 noncomputable def copyPortDigits (primary : Bool) (rounds : ℕ) (row : ℕ → Dig)
     (detector : ℕ → ℕ → Dig) (t : ℕ) : Dig :=
   NumCtx.dig (operand row detector) ⟨.main (copyPortExpr primary rounds), t, 0⟩
-
-private theorem detectorMaxExpr_spec {P : ℕ} {a : CopyPortInput → ℝ}
-    (v : ℕ → Environment P 3 → ZMod P → ℝ) (env : Environment P 3) (z : ZMod P)
-    (n : ℕ) (hv : ∀ i < n, a (.detector i) = v i env z ∧ |a (.detector i)| ≤ 1) :
-    (detectorMaxExpr n).Valid a ∧ (detectorMaxExpr n).eval a = maxVec v n env z := by
-  induction n with
-  | zero => norm_num [detectorMaxExpr, NumExpr.Valid, NumExpr.eval, maxVec]
-  | succ n ih =>
-    obtain ⟨hvalid, hval⟩ := ih (fun i hi => hv i (Nat.lt_succ_of_lt hi))
-    obtain ⟨h, hb⟩ := hv n (Nat.lt_succ_self n)
-    exact ⟨⟨hvalid, hb⟩, by simp only [detectorMaxExpr, NumExpr.eval, hval, h, maxVec]⟩
 
 open Classical in
 /-- At the concrete hierarchy parameters, the earlier row and detector digits at the source
@@ -150,7 +137,7 @@ private theorem copyPortDigits_of_streams {P N : ℕ} [Fact P.Prime] [NeZero N]
     rw [← hrow', abs_mul, abs_of_pos hU] at hb
     exact (mul_le_mul_iff_right₀ hU).mp (by simpa only [mul_one] using hb)
   let W : NumExpr CopyPortInput :=
-    if i = 0 then .const 1 1 else exprκ 0 (detectorMaxExpr concreteParams.k)
+    if i = 0 then .const 1 1 else exprκ 0 (detectorMaxExpr CopyPortInput.detector concreteParams.k)
   have hw : W.Valid a ∧ W.eval a = copyWeightFn i (maxVec V concreteParams.k env z) := by
     by_cases hi : i = 0
     · simp [W, hi, NumExpr.Valid, NumExpr.eval, copyWeightFn]
@@ -160,12 +147,14 @@ private theorem copyPortDigits_of_streams {P N : ℕ} [Fact P.Prime] [NeZero N]
         have hmem : V l env z ∈ Set.Icc 0 1 := hE.vec _ _ _
         rw [he, abs_of_nonneg hmem.1]
         exact ⟨rfl, hmem.2⟩
-      obtain ⟨hv, he⟩ := detectorMaxExpr_spec V env z concreteParams.k hdet'
+      obtain ⟨hv, he⟩ := detectorMaxExpr_spec CopyPortInput.detector V env z concreteParams.k hdet'
       obtain ⟨hvalid, hval⟩ := exprκ_spec 0 hv
-      rw [show W = exprκ 0 (detectorMaxExpr concreteParams.k) from ite_eq_right hi,
+      rw [show W = exprκ 0 (detectorMaxExpr CopyPortInput.detector concreteParams.k)
+        from ite_eq_right hi,
         copyWeightFn, ite_eq_right hi]
       exact ⟨hvalid, by simpa only [he, pow_zero, one_mul] using hval⟩
-  have hW : (if decide (i = 0) then .const 1 1 else exprκ 0 (detectorMaxExpr concreteParams.k) :
+  have hW : (if decide (i = 0) then .const 1 1
+      else exprκ 0 (detectorMaxExpr CopyPortInput.detector concreteParams.k) :
       NumExpr CopyPortInput) = W := by simp [W]
   have hvalid : (copyPortExpr (decide (i = 0)) concreteParams.k).Valid a := by
     rw [copyPortExpr, hW]

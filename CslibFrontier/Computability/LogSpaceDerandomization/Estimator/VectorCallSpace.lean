@@ -93,6 +93,34 @@ theorem RowCallData.sourceDetectorCall_ofTask
   simp only [sourceDetectorCall, VecTaskData.ofTask, sourceDetector, RowTaskData.ofTask,
     RowFrameData.ofFrame]
 
+/-- Use the terminal of the row and its preceding table budget. -/
+@[expose] def RowCallData.terminalDetectorCall {m : ℕ} (r : RowCallData m) (i : ℕ) :
+    VecCallData where
+  task := ⟨r.task.frame.terminal, r.task.stage, r.task.frame.st, r.task.stage, .detector i⟩
+  clock := r.clock - 1
+  environment := r.environment
+
+/-- The stored terminal request represents the detector at the row's terminal. -/
+theorem RowCallData.terminalDetectorCall_ofTask
+    {HP : FourthRootHierarchyParams 16 1 16 32 8} {P : ℕ} [Fact P.Prime]
+    (τ : RowTask P HP) (clock port i : ℕ) (σ : Environment P 3) :
+    (⟨.ofTask τ, clock, ofEnv σ, port⟩ : RowCallData HP.m).terminalDetectorCall i =
+      ⟨.ofTask (terminalDetector τ.frame τ.stage i), clock - 1, ofEnv σ⟩ := by
+  simp only [terminalDetectorCall, VecTaskData.ofTask, terminalDetector, RowTaskData.ofTask,
+    RowFrameData.ofFrame]
+
+private theorem budget_vecDetectorCall {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
+    {role : α → Fin 3} {suffix : α → List ℕ} {stage clock i : α → ℕ} {env : α → EnvData 3}
+    (hrole : ComputableInSpace role enc (encRole 3) S)
+    (hs : ComputableInSpace suffix enc (encList encNat) S)
+    (hl : ComputableInSpace stage enc encNat S) (hc : ComputableInSpace clock enc encNat S)
+    (hi : ComputableInSpace i enc encNat S) (he : ComputableInSpace env enc (encEnvData 3) S) :
+    ComputableInSpace (fun x => (⟨⟨role x, stage x, suffix x, stage x, .detector (i x)⟩,
+      clock x, env x⟩ : VecCallData)) enc encVecCallData S := by
+  have hk : ComputableInSpace (fun x => VecKind.detector (i x)) enc encVecKind S :=
+    (budget_optionSome hi).of_enc_eq fun _ => rfl
+  exact encVecCallData_mk_budget (encVecTaskData_mk_budget hrole hl hs hl hk) hc he
+
 /-- Reconstruct the detector within the current register budget. -/
 theorem RowCallData.budget_sourceDetectorCall {m : ℕ} {α : Type} {enc : α ↪ List Bool}
     {S i : α → ℕ} {r : α → RowCallData m}
@@ -100,12 +128,21 @@ theorem RowCallData.budget_sourceDetectorCall {m : ℕ} {α : Type} {enc : α �
     ComputableInSpace (fun x => (r x).sourceDetectorCall (i x)) enc encVecCallData S := by
   have ht := encRowCallData_task_budget hr
   have hf := encRowTaskData_frame_budget ht
-  have hl := encRowTaskData_stage_budget ht
-  have hk : ComputableInSpace (fun x => VecKind.detector (i x)) enc encVecKind S :=
-    (budget_optionSome hi).of_enc_eq fun _ => rfl
-  exact encVecCallData_mk_budget
-    (encVecTaskData_mk_budget (encRowFrameData_source_budget hf) hl (encRowFrameData_ss_budget hf)
-      hl hk) (encRowCallData_clock_budget hr) (encRowCallData_environment_budget hr)
+  exact budget_vecDetectorCall (encRowFrameData_source_budget hf) (encRowFrameData_ss_budget hf)
+    (encRowTaskData_stage_budget ht) (encRowCallData_clock_budget hr) hi
+    (encRowCallData_environment_budget hr)
+
+/-- Reconstruct the terminal detector within the caller's register budget. -/
+theorem RowCallData.budget_terminalDetectorCall {m : ℕ} {α : Type} {enc : α ↪ List Bool}
+    {S i : α → ℕ} {r : α → RowCallData m}
+    (hr : ComputableInSpace r enc encRowCallData S) (hi : ComputableInSpace i enc encNat S) :
+    ComputableInSpace (fun x => (r x).terminalDetectorCall (i x)) enc encVecCallData S := by
+  have ht := encRowCallData_task_budget hr
+  have hf := encRowTaskData_frame_budget ht
+  exact budget_vecDetectorCall (encRowFrameData_terminal_budget hf) (encRowFrameData_st_budget hf)
+    (encRowTaskData_stage_budget ht)
+    (budget_natSub (encRowCallData_clock_budget hr) (budget_const 1)) hi
+    (encRowCallData_environment_budget hr)
 
 end
 

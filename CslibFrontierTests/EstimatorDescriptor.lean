@@ -3,6 +3,8 @@ Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Christian Reitwiessner
 -/
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ColumnGateDigits
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ColumnMultiplierDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CopyParentRead
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CopyPortDigit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorIncrementProc
@@ -228,3 +230,34 @@ example :
     (exactBinDigit 4 0 2 4).val = 1 ∧ (exactBinDigit 4 1 1 1).val = 1 ∧
     (exactBinDigit 4 0 1 4).val = 0 ∧ (exactBinDigit 4 2 1 1).val = 0 := by
   decide
+
+
+-- The terminal call keeps the terminal suffix and stage and drops the table budget by one.
+example :
+    let row : RowCallData 3 := ⟨{ storedBin with
+      frame := { storedBin.frame with st := [2, 1] }, stage := 2, kind := .pilotCorr 1 },
+      9, env, 1⟩
+    let detector := row.terminalDetectorCall 1
+    detector.task.ss = [2, 1] ∧ detector.task.u = 2 ∧ detector.task.stage = 2 ∧
+      detector.clock = 8 ∧ row.task.multiplierCount 3 = some 2 ∧
+      ({ row.task with prep := true }).multiplierCount 3 = none := by
+  decide
+
+open Cslib.StreamArithmetic Turing.MultiTapeTM in
+-- A column operand reads using the predecessor cursor before restoring the target cursor.
+example :
+    letI : Fintype Dig := Fintype.ofFinite Dig
+    let down (s : ℕ) : Option (Fin 1 × ℕ) := some (0, s - 2)
+    let up (_ : Fin 1) (s : ℕ) := s + 2
+    let read (x _ : ℕ) := toDig x
+    ((ProductVisit.proc 1 zeroDig).script ()).run
+      (ProductVisit.oracle (fun _ => true) down (fun _ => true) (fun x => (read x 0, x)) up) 5 =
+        (toDig 3, 5) := by
+  intro down up read
+  have h := run_columnScoreDigits (fun _ => some 3) read id (fun _ => down)
+    (fun t x => (read x t, x)) up 0 0 5 rfl (fun _ => rfl) (by
+      intro token z hz
+      have h := (Prod.mk.inj (Option.some.inj hz)).2
+      dsimp only [down, up] at h ⊢
+      omega)
+  simpa [columnScoreDigits, read] using h

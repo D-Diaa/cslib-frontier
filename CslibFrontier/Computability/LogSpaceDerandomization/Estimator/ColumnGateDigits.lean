@@ -1,0 +1,158 @@
+/-
+Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Christian Reitwiessner
+-/
+
+module
+-- upstream: candidate
+
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowOutputDigits
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductVisit
+
+/-!
+# Digits of an incoming column gate
+
+The incoming gate is a cutoff of the zero-padded rank of auxiliary scores in a
+column. A predecessor position supplies its score at the shared cursor. The
+read restores the target cursor using the returned port token.
+-/
+
+public section
+
+namespace Matrix.HierarchyParams.H4RankEnvironment
+
+open Cslib Cslib.Probability Cslib.RowCompression Cslib.SignedDigitStream Cslib.StreamArithmetic
+open Matrix.FourthRootHierarchyParams Turing.MultiTapeTM
+
+/-- Auxiliary score digits indexed by predecessors, using zero at a missing position. -/
+noncomputable def columnScoreDigits {V : Type} (pos : ℕ → Option V) (read : V → ℕ → Dig)
+    (i t : ℕ) : Dig := (pos i).elim zeroDig fun x => read x t
+
+private theorem columnScoreDigits_value {V : Type} {pos : ℕ → Option V} {read : V → ℕ → Dig}
+    {score : V → ℝ} (hread : ∀ x, (streamVal fun t => (read x t).val) = score x) (i : ℕ) :
+    (streamVal fun t => (columnScoreDigits pos read i t).val) = PosList.guarded pos score i := by
+  cases h : pos i with
+  | none => simp [columnScoreDigits, PosList.guarded, h, streamVal, zeroDig]
+  | some x => simpa only [columnScoreDigits, PosList.guarded, h, Option.elim_some] using hread x
+
+noncomputable section
+
+local instance : Fintype Dig := Fintype.ofFinite Dig
+
+/-- Run one column operand using the reusable visit procedure. A successful visit goes
+to the source of the chosen predecessor and returns along its outgoing port. -/
+theorem run_columnScoreDigits {V S : Type} {K : ℕ} (pos : ℕ → Option V)
+    (read : V → ℕ → Dig) (cursor : S → V)
+    (down : ℕ → S → Option (Fin K × S)) (score : ℕ → S → Dig × S)
+    (up : Fin K → S → S) (i t : ℕ) (s : S)
+    (hdown : (down i s).map (fun (_, z) => cursor z) = pos i)
+    (hscore : ∀ z, score t z = (read (cursor z) t, z))
+    (hup : ∀ {token z}, down i s = some (token, z) → up token z = s) :
+    ((ProductVisit.proc K zeroDig).script ()).run
+      (ProductVisit.oracle (fun _ => true) (down i) (fun _ => true) (score t) up) s =
+        (columnScoreDigits pos read i t, s) := by
+  rw [ProductVisit.run_proc]
+  cases hd : down i s with
+  | none =>
+    have hp : pos i = none := by simpa only [hd, Option.map_none] using hdown.symm
+    simp [columnScoreDigits, hp]
+  | some move =>
+    obtain ⟨token, z⟩ := move
+    have hp : pos i = some (cursor z) := by simpa only [hd, Option.map_some] using hdown.symm
+    simp only [↓reduceIte, Option.elim_some, hscore, hup hd, columnScoreDigits, hp]
+
+end
+
+/-- The gate applied to a rank in the unit interval. -/
+def columnGateExpr : NumExpr Unit := .coSwitch (1 / 128) (1 / 64) 0 (.leaf ())
+
+private theorem columnGateExpr_spec {a : Unit → ℝ} (ha : |a ()| ≤ 1) :
+    columnGateExpr.Valid a ∧ columnGateExpr.eval a = concreteParams.incomingCutoff (a ()) := by
+  have hv : (NumExpr.leaf ()).Valid a := ha
+  refine ⟨NumExpr.valid_coSwitch hv (by norm_num) (by norm_num) (by norm_num), ?_⟩
+  rw [columnGateExpr, NumExpr.eval_coSwitch (by norm_num), incomingCutoff,
+    concreteParams.τ₀_eq, concreteParams.τ₁_eq]
+  norm_num [NumExpr.eval]
+
+/-- Incoming gate digits with one operand stream, the rank of the column's scores. -/
+noncomputable def columnGateDigits {V : Type} (pos : ℕ → Option V) (read : V → ℕ → Dig)
+    (k count t : ℕ) : Dig :=
+  NumCtx.dig (fun _ => rankDigits k count (columnScoreDigits pos read)) ⟨.main columnGateExpr, t, 0⟩
+
+/-- The column gate is determined by the listed sources if the list covers all nonzero
+scores and includes each source at most once. -/
+theorem columnGateDigits_value {V : Type} {sources : Finset V} {score : V → ℝ}
+    {pos : ℕ → Option V} (read : V → ℕ → Dig) {k count : ℕ} (hk : 0 < k)
+    (hpos : PosList sources 0 (fun x => defaultEntry (score x)) count pos)
+    (hscore : ∀ x, score x ∈ Set.Icc 0 1)
+    (hread : ∀ x, (streamVal fun t => (read x t).val) = score x) :
+    (streamVal fun t => (columnGateDigits pos read k count t).val) =
+      concreteParams.incomingCutoff (Finset.kthLargest k sources score) := by
+  let values i := PosList.guarded pos score i
+  have vals i : values i ∈ Set.Icc 0 1 := by
+    cases h : pos i with
+    | none => simp [values, PosList.guarded, h]
+    | some x => simpa only [values, PosList.guarded, h, Option.elim_some] using hscore x
+  have hnorm i : |streamVal (fun t => (columnScoreDigits pos read i t).val)| ≤ 1 := by
+    rw [columnScoreDigits_value hread]
+    change |values i| ≤ 1
+    rw [abs_of_nonneg (vals i).1]
+    exact (vals i).2
+  have hstream := streamVal_rankDigits k count (columnScoreDigits pos read) (fun i _ => hnorm i)
+  have heq : Finset.kthLargest k sources score =
+      Finset.kthLargest k (Finset.range count) values := by
+    have he := hpos.kthLargest_eq le_rfl hk (f := fun row => row 0)
+      (by simp [defaultEntry])
+    simp only [defaultEntry, ↓reduceIte, max_eq_right Finset.kthLargest_nonneg, values] at he ⊢
+    exact he
+  have hrank : (streamVal fun t => (rankDigits k count (columnScoreDigits pos read) t).val) =
+      Finset.kthLargest k sources score := by
+    rw [hstream, heq]
+    exact Finset.kthLargest_congr fun i _ => columnScoreDigits_value hread i
+  have hnormRank :
+      |streamVal (fun t => (rankDigits k count (columnScoreDigits pos read) t).val)| ≤ 1 := by
+    rw [hrank, abs_of_nonneg Finset.kthLargest_nonneg]
+    exact Finset.kthLargest_le (by norm_num) fun x _ => (hscore x).2
+  obtain ⟨hvalid, hval⟩ := columnGateExpr_spec (a := fun _ =>
+    streamVal fun t => (rankDigits k count (columnScoreDigits pos read) t).val) hnormRank
+  unfold columnGateDigits
+  rw [NumExpr.streamVal_dig _ hvalid, hval, hrank]
+
+/-- The auxiliary table can be read from clamped rows at the same scale used for the other
+row functions. Its output ignores the second signal, so clamping that signal is harmless. -/
+theorem taskAuxClamped_eq {P : ℕ} [Fact P.Prime] {B : HierarchyBase concreteParams}
+    {E : ℕ → Estimates P concreteParams} (p : EstimatorParams) (M b : ℕ)
+    (τ : RowTask P concreteParams)
+    (hb : concreteParams.θ + 64 * (scaleCount concreteParams + 1) * lineCap concreteParams ≤
+      (2 : ℝ) ^ b) (hζ0 : 0 ≤ p.ζ) (hζ1 : p.ζ ≤ 1) (hE : ∀ m, (E m).Shaped) :
+    taskTable p B E M τ (fun v _ r => polynomialAuxCutoff4 concreteParams.θ v r) =
+      taskClamped p B E M b τ (fun v _ r => polynomialAuxCutoff4 concreteParams.θ v r) := by
+  obtain ⟨_, hF⟩ := exists_aux_rowFunction concreteParams
+  funext σ x y
+  exact taskTable_eq_taskClamped hF (by linarith [concreteParams.θ_pos]) le_rfl
+    (by intros; rfl) hb hζ0 hζ1 hE τ σ x y
+
+open Classical in
+/-- The gate digit stream represents the task's incoming column gate when the predecessor
+positions cover the auxiliary scores and the score streams evaluate the clamped rows. -/
+theorem taskGateDigits_value {P : ℕ} [Fact P.Prime] {B : HierarchyBase concreteParams}
+    {E : ℕ → Estimates P concreteParams} (p : EstimatorParams) (M b : ℕ)
+    (τ : RowTask P concreteParams) (σ : Environment P 3) (y : ZMod P)
+    (hb : concreteParams.θ + 64 * (scaleCount concreteParams + 1) * lineCap concreteParams ≤
+      (2 : ℝ) ^ b) (hζ0 : 0 ≤ p.ζ) (hζ1 : p.ζ ≤ 1) (hE : ∀ m, (E m).Shaped)
+    {pos : ℕ → Option (ZMod P)} {count : ℕ} (read : ZMod P → ℕ → Dig) :
+    let score x := taskClamped p B E M b τ
+      (fun v _ r => polynomialAuxCutoff4 concreteParams.θ v r) σ x y
+    PosList {x | τ.frame.X (copyBase P concreteParams) σ x} 0
+      (fun x => defaultEntry (score x)) count pos →
+    (∀ x, (streamVal fun t => (read x t).val) = score x) →
+    (streamVal fun t => (columnGateDigits pos read (colCap concreteParams) count t).val) =
+      taskGate p B E M τ σ y := by
+  intro score hpos hread
+  rw [taskGate, taskAuxClamped_eq p M b τ hb hζ0 hζ1 hE, columnGate]
+  refine columnGateDigits_value read colCap_pos hpos (fun x => ?_) hread
+  change polynomialAuxCutoff4 _ _ _ ∈ Set.Icc 0 1
+  exact ⟨polynomialAuxCutoff4_nonneg _ _ _, polynomialAuxCutoff4_le_one _ _ _⟩
+
+end Matrix.HierarchyParams.H4RankEnvironment

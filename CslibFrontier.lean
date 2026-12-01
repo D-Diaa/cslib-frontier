@@ -5293,7 +5293,9 @@ public import CslibFrontier.Computability.MCSP.PartialHardness.Completeness
 public import CslibFrontier.Computability.WordRAM.RegisterFrame
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Diagram.Contract
 public import CslibFrontier.DataStructure.PriorityQueue.WordRAM.SoftHeap.Params
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ColumnGateDigits
 public import CslibFrontier.Computability.Circuit.Boolean.CarryLookahead.PolyTime
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ColumnMultiplierDigits
 public import CslibFrontier.Computability.Complexity.Problems.Graph.OrthogonalLayout
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.FastContractionDerivation
 public import CslibFrontier.Probability.KWiseIndependent.Reduced
@@ -10227,6 +10229,7 @@ public import CslibFrontier.Foundations.Data.Code.ParityCheck
 public import CslibFrontier.Crypto.Computational.LubyRackoff
 public import CslibFrontier.Computability.PropertyTesting.DenseGraph.Canonical
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Host.Loop
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DetectorMaxExpr
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.LinearPrimitives
 public import CslibFrontier.DataStructure.BTree.WordRAM.Loops
 public import CslibFrontier.Computability.Complexity.Classes.MIP.ConstraintCheck
