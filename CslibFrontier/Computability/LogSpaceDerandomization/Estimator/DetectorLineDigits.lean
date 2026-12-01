@@ -23,7 +23,7 @@ public section
 namespace Matrix.HierarchyParams.H4RankEnvironment
 
 open Cslib Cslib.Probability Cslib.RowCompression Cslib.SignedDigitStream Cslib.StreamArithmetic
-open Matrix.FourthRootHierarchyParams
+open Matrix.FourthRootHierarchyParams Turing.MultiTapeTM
 
 variable {HP : FourthRootHierarchyParams 16 1 16 32 8} {P : ℕ} [Fact P.Prime]
 
@@ -45,6 +45,49 @@ private theorem rowEst_score_mem (p : EstimatorParams) (B : HierarchyBase HP)
 noncomputable def detectorLineDigits {V : Type} (pos : ℕ → Option V) (read : V → ℕ → Dig)
     (c k count t : ℕ) : Dig :=
   columnRankDigits pos (fun x => shiftClipDigit c (read x)) k count t
+
+noncomputable section
+
+local instance : Fintype Dig := Fintype.ofFinite Dig
+
+/-- Read a predecessor score through the shift and clamp, then restore the target cursor.
+An absent rank operand is answered locally. -/
+def detectorLineReply {S : Type} {K : ℕ} (c : ℕ)
+    (down : ℕ → S → Option (Fin K × S)) (score : ℕ → S → Dig × S) (up : Fin K → S → S)
+    (q : Option (ℕ × ℕ)) (s : S) : Dig × S :=
+  match q with
+  | none => (zeroDig, s)
+  | some (i, j) =>
+    let scaled (z : S) := (shiftClipProc.script (j, c)).run
+      (fun p state => p.elim (zeroDig, state) fun b => score b state) z
+    ((ProductVisit.proc K zeroDig).script ()).run
+      (ProductVisit.oracle (fun _ => true) (down i) (fun _ => true) scaled up) s
+
+/-- The detector rank procedure returns the specified digit when the predecessor callbacks
+implement the list and the row reads restore their source cursor. -/
+theorem run_detectorLineDigits {V S : Type} {K : ℕ} {encQ : Option (ℕ × ℕ) ↪ List Bool}
+    (hQ : ComputableInSpace (fun q : ℕ × ℕ => some q) (encPair encNat encNat) encQ
+      fun q => (encPair encNat encNat q).length)
+    (pos : ℕ → Option V) (read : V → ℕ → Dig) (c k count t : ℕ) (cursor : S → V)
+    (down : ℕ → S → Option (Fin K × S)) (score : ℕ → S → Dig × S) (up : Fin K → S → S)
+    (s : S) (hdown : ∀ i, (down i s).map (fun (_, z) => cursor z) = pos i)
+    (hscore : ∀ j z, score j z = (read (cursor z) j, z))
+    (hup : ∀ {i token z}, down i s = some (token, z) → up token z = s) :
+    ((rankProc encDig hQ k).script (t, count)).run (detectorLineReply c down score up) s =
+      (detectorLineDigits pos read c k count t, s) := by
+  unfold detectorLineDigits
+  refine run_columnRankDigits hQ pos (fun x => shiftClipDigit c (read x)) k count t
+    (detectorLineReply c down score up) s ?_ rfl ?_
+  · intro i j
+    apply run_columnScoreDigits pos (fun x => shiftClipDigit c (read x)) cursor
+      down _ up i j s (hdown i) _ hup
+    intro z
+    exact run_shiftClipProc j c (fun b _ => hscore b z) rfl
+  · intro x
+    rw [shiftClipDigit_value]
+    exact abs_shiftClipVal_le_one _ _
+
+end
 
 open Classical in
 /-- The order statistic of the listed estimates equals the detector line. The list

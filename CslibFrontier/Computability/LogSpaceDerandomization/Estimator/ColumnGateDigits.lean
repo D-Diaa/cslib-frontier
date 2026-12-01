@@ -75,6 +75,24 @@ noncomputable def columnRankDigits {V : Type} (pos : ℕ → Option V) (read : V
     (k count t : ℕ) : Dig :=
   rankDigits k count (columnScoreDigits pos read) t
 
+/-- The rank scan uses normalized column score streams. Each operand answer restores
+its shared state, including the no-op between scans. -/
+theorem run_columnRankDigits {V S : Type} {encQ : Option (ℕ × ℕ) ↪ List Bool}
+    (hQ : ComputableInSpace (fun q : ℕ × ℕ => some q) (encPair encNat encNat) encQ
+      fun q => (encPair encNat encNat q).length)
+    (pos : ℕ → Option V) (read : V → ℕ → Dig) (k count t : ℕ)
+    (oracle : Option (ℕ × ℕ) → S → Dig × S) (s : S)
+    (hread : ∀ i j, oracle (some (i, j)) s = (columnScoreDigits pos read i j, s))
+    (hnoop : (oracle none s).2 = s) (hnorm : ∀ x, |streamVal fun j => (read x j).val| ≤ 1) :
+    ((rankProc encDig hQ k).script (t, count)).run oracle s =
+      (columnRankDigits pos read k count t, s) := by
+  refine run_rankProc encDig hQ hread hnoop k t count ?_
+  rw [abs_of_nonneg Finset.kthLargest_nonneg]
+  refine Finset.kthLargest_le (by norm_num) fun i _ => ?_
+  cases h : pos i with
+  | none => simp [columnScoreDigits, h, streamVal, zeroDig]
+  | some x => simpa [columnScoreDigits, h] using (abs_le.mp (hnorm x)).2
+
 /-- The list may omit zero scores and include gaps, as long as it covers every nonzero
 score and includes each listed source at most once. -/
 theorem columnRankDigits_value {V : Type} {sources : Finset V} {score : V → ℝ}
