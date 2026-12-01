@@ -22,6 +22,8 @@ one earlier row. A product reads its right port at the midpoint reached by the l
 a copy reads its row and detector digits at the source parent. All branches use the same
 port-value unit.
 
+The endpoint test handles these same branches and restores the shared cursor.
+
 The signed descriptor procedure multiplies this value by the descriptor's coefficient. Summing
 the resulting streams gives the group's row increment in its clamp unit. These statements
 specify the digits in terms of earlier row and vector answers for use in the evaluator proof.
@@ -50,10 +52,7 @@ structure DescriptorRead.Agrees {P N : ℕ} [Fact P.Prime]
     {HP : FourthRootHierarchyParams 16 1 16 32 8} {B : HierarchyBase HP}
     {E : ℕ → Estimates P HP}
     (read : DescriptorRead HP.m) (Q : PortSystem B E N) (c M d : ℕ) : Prop where
-  position (task : RowTask P HP) (clock : ℕ) (env : Environment P 3) (port : Fin N)
-      (x : ZMod P) (hclock : clock + d ≤ M) :
-    read.position ⟨.ofTask task, clock, ofEnv env, port.val⟩ x.val =
-      (Q.pos task clock env x port).map ZMod.val
+  position : Q.PositionReadAgrees M d read.position
   row (task : RowTask P HP) (clock : ℕ) (env : Environment P 3) (port : Fin N)
       (x : ZMod P) (hclock : clock + d ≤ M) :
     (2 : ℝ) ^ c * streamVal (fun t => (read.row ⟨.ofTask task, clock, ofEnv env, port.val⟩
@@ -140,6 +139,32 @@ noncomputable def Desc.encodedEndpoint (D : Desc concreteParams.m)
     result.1.map fun _ => result.2
   else D.recursiveVisit p τ concreteParams.k N M d P σ position x
 
+/-- Test whether a descriptor reaches an accepted endpoint. The exact branch reads the base
+edge, and the recursive branches use visits that restore the shared cursor. -/
+noncomputable def Desc.runEndpointTest {K : ℕ} {S : Type} (D : Desc concreteParams.m)
+    (F : PairedTimeLayerFamily enc) (a : α) (p : EstimatorParams)
+    (τ : RowTaskData concreteParams.m) (N M d P : ℕ) (σ : EnvData 3)
+    (o : DescriptorVisitOracle concreteParams.m K S) (s : S) : Bool × S :=
+  if D.kind = .exact then
+    ((D.exactVisit F a p τ N M d P σ (o.cursor s)).1.isSome, s)
+  else D.restoringVisit p τ concreteParams.k N M d P σ o s
+
+/-- Every descriptor branch agrees with its natural-number endpoint and restores the cursor. -/
+theorem Desc.runEndpointTest_spec {K : ℕ} {S : Type} (D : Desc concreteParams.m)
+    (F : PairedTimeLayerFamily enc) (a : α) (p : EstimatorParams)
+    (τ : RowTaskData concreteParams.m) (N M d P : ℕ) (σ : EnvData 3)
+    (o : DescriptorVisitOracle concreteParams.m K S)
+    (lookup : RowCallData concreteParams.m → ℕ → Option ℕ) (ho : o.Agrees lookup)
+    (s : S) (hcur : o.cursor s < P) :
+    let result := D.runEndpointTest F a p τ N M d P σ o s
+    result.1 = (D.encodedEndpoint F a p τ N M d P σ (o.cursor s) lookup).isSome ∧
+      o.cursor result.2 = o.cursor s := by
+  dsimp only
+  by_cases hk : D.kind = .exact
+  · simp [Desc.runEndpointTest, Desc.encodedEndpoint, hk]
+  · simpa only [Desc.runEndpointTest, Desc.encodedEndpoint, hk, ↓reduceIte] using
+      D.restoringVisit_spec p τ concreteParams.k N M d P σ o lookup ho s hcur hk
+
 open Classical in
 /-- The natural-number endpoint agrees with the sparse term's endpoint, including rejection. -/
 theorem Desc.encodedEndpoint_eq_pos
@@ -147,9 +172,10 @@ theorem Desc.encodedEndpoint_eq_pos
     (hP : (F.hierarchyBase concreteParams a).size 0 ≤ P)
     (hbase : ∀ x q, Q.base x q = F.basePort a P x q.val)
     (D : Desc concreteParams.m) (p : EstimatorParams) (τ : RowTask P concreteParams)
-    {M d c : ℕ} (σ : Environment P 3) (x : ZMod P) (read : DescriptorRead concreteParams.m)
-    (hread : read.Agrees Q c M d) :
-    D.encodedEndpoint F a p (.ofTask τ) N M d P (ofEnv σ) x.val read.position =
+    {M d : ℕ} (σ : Environment P 3) (x : ZMod P)
+    (lookup : RowCallData concreteParams.m → ℕ → Option ℕ)
+    (hlookup : Q.PositionReadAgrees M d lookup) :
+    D.encodedEndpoint F a p (.ofTask τ) N M d P (ofEnv σ) x.val lookup =
       (D.pos Q p τ M d σ x).map ZMod.val := by
   by_cases hk : D.kind = .exact
   · rw [encodedEndpoint, ite_eq_left hk]
@@ -168,7 +194,7 @@ theorem Desc.encodedEndpoint_eq_pos
         rw [hp] at hsome
         cases hsome
   · rw [encodedEndpoint, ite_eq_right hk]
-    exact D.recursiveVisit_eq_pos_of_ne_exact Q p τ σ read.position hread.position hk x
+    exact D.recursiveVisit_eq_pos_of_ne_exact Q p τ σ lookup hlookup hk x
 
 /-- The signed contribution computed from the stored descriptor and its earlier answers. -/
 noncomputable def Desc.contributionDigits (D : Desc concreteParams.m)
@@ -215,7 +241,7 @@ theorem descriptorDigits_increment
   apply descriptorIncrementDigit_value Q p τ σ x y ν term hcover hj hb hζ0 hζ1 hE
   intro i _
   let D := Desc.ofNat concreteParams.m N d i
-  have hend := D.encodedEndpoint_eq_pos Q hP hbase p τ σ x read hread
+  have hend := D.encodedEndpoint_eq_pos Q hP hbase p τ σ x read.position hread.position
   have heq : D.encodedEndpoint F a p (.ofTask τ) N M d P (ofEnv σ) x.val read.position =
       some y.val ↔ D.pos Q p τ M d σ x = some y := by
     rw [hend]

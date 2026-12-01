@@ -34,6 +34,43 @@ namespace Matrix.HierarchyParams.H4RankEnvironment
 
 open Cslib.Probability NormalizedMoments
 
+/-- A natural-register lookup reads the mathematical row ports at budgets below the caller's
+budget by at least the group slack. -/
+abbrev PortSystem.PositionReadAgrees {HP : FourthRootHierarchyParams 16 1 16 32 8}
+    {P N : ℕ} [Fact P.Prime] {B : HierarchyBase HP} {E : ℕ → Estimates P HP}
+    (Q : PortSystem B E N) (M d : ℕ) (lookup : RowCallData HP.m → ℕ → Option ℕ) : Prop :=
+  ∀ (task : RowTask P HP) (clock : ℕ) (env : Environment P 3) (port : Fin N) (z : ZMod P),
+    clock + d ≤ M → lookup ⟨.ofTask task, clock, ofEnv env, port.val⟩ z.val =
+      (Q.pos task clock env z port).map ZMod.val
+
+/-- Operations used by a restoring descriptor endpoint test on a shared cursor. -/
+structure DescriptorVisitOracle (m K : ℕ) (S : Type) where
+  /-- Read the current cursor. -/
+  cursor : S → ℕ
+  /-- Set the cursor for the reversible copy moves. -/
+  move : ℕ → S → S
+  /-- Move to a product's midpoint, returning its inverse token. -/
+  left : RowCallData m → S → Option (Fin K × S)
+  /-- Test an earlier port at its endpoint, then return to its source. -/
+  read : RowCallData m → (ℕ → Bool) → S → Bool × S
+  /-- Undo a successful midpoint move after the right visit. -/
+  undo : RowCallData m → Fin K → S → S
+
+/-- Agreement with the earlier port positions and the cursor restoration laws. -/
+structure DescriptorVisitOracle.Agrees {m K : ℕ} {S : Type}
+    (o : DescriptorVisitOracle m K S) (lookup : RowCallData m → ℕ → Option ℕ) : Prop where
+  /-- Setting the cursor stores the requested position. -/
+  move_cursor : ∀ z s, o.cursor (o.move z s) = z
+  /-- The midpoint move succeeds precisely at the port's position. -/
+  left_pos : ∀ r s, (o.left r s).map (fun b => o.cursor b.2) = lookup r (o.cursor s)
+  /-- A port test reports acceptance at the port's position. -/
+  read_test : ∀ r check s, (o.read r check s).1 = ((lookup r (o.cursor s)).filter check).isSome
+  /-- A port test returns to its source. -/
+  read_cursor : ∀ r check s, o.cursor (o.read r check s).2 = o.cursor s
+  /-- The inverse token restores the source from the midpoint. -/
+  undo_cursor : ∀ r s token z, o.left r s = some (token, z) → ∀ t, o.cursor t = o.cursor z →
+    o.cursor (o.undo r token t) = o.cursor s
+
 namespace Desc
 
 variable {m : ℕ}
@@ -253,15 +290,65 @@ theorem restoringProductVisit_succeeds (D : Desc m) (p : EstimatorParams) (τ : 
             simp [hc, hm, hright, Option.filter_some]
         · simp [hm, Option.filter_some]
 
+/-- Run the test for an endpoint of a recursive descriptor. All branches use the visits
+for their corresponding row calls and return to the source cursor. -/
+noncomputable def restoringVisit (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (o : DescriptorVisitOracle m K S) (s : S) :
+    Bool × S :=
+  match D.kind with
+  | .exact => (false, s)
+  | .copy _ _ => D.restoringCopyVisit false p τ rounds N M d P σ o.cursor o.move o.read s
+  | .product => D.restoringProductVisit false p τ rounds N M d P σ o.cursor o.left o.read o.undo s
+  | _ =>
+    if D.right % N ≠ 0 then (false, s)
+    else
+      match D.visitPrelude p τ M d P σ (o.cursor s), D.firstRowCall p τ rounds N M d P σ with
+      | some v, some r =>
+        o.read r (τ.frame.terminalFits P m v.terminalExponent v.word σ) s
+      | _, _ => (false, s)
+
+/-- The native recursive visit accepts exactly when an endpoint passes the descriptor's tests,
+and restores the source cursor. -/
+theorem restoringVisit_spec (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (o : DescriptorVisitOracle m K S)
+    (lookup : RowCallData m → ℕ → Option ℕ) (ho : o.Agrees lookup)
+    (s : S) (hcur : o.cursor s < P) (hne : D.kind ≠ .exact) :
+    let result := D.restoringVisit p τ rounds N M d P σ o s
+    result.1 = (D.recursiveVisit p τ rounds N M d P σ lookup (o.cursor s)).isSome ∧
+      o.cursor result.2 = o.cursor s := by
+  dsimp only
+  cases hk : D.kind with
+  | exact => exact (hne hk).elim
+  | copy i j =>
+    simp only [restoringVisit, hk]
+    exact ⟨D.restoringCopyVisit_succeeds p τ rounds N M d P σ o.cursor o.move o.read lookup
+      ho.move_cursor ho.read_test s i j hk,
+      D.restoringCopyVisit_cursor false p τ rounds N M d P σ o.cursor o.move o.read
+        ho.move_cursor ho.read_cursor s hcur i j hk⟩
+  | product =>
+    simp only [restoringVisit, hk]
+    exact ⟨D.restoringProductVisit_succeeds p τ rounds N M d P σ o.cursor o.left o.read o.undo
+      lookup hk ho.left_pos ho.read_test s,
+      D.restoringProductVisit_cursor false p τ rounds N M d P σ o.cursor o.left o.read o.undo s
+        ho.read_cursor (fun h => ho.undo_cursor _ s _ _ h)⟩
+  | prep | direct | neg =>
+    cases hv : D.visitPrelude p τ M d P σ (o.cursor s) with
+    | none => simp [restoringVisit, recursiveVisit, hk, hv]
+    | some v =>
+      cases hr : D.firstRowCall p τ rounds N M d P σ with
+      | none => simp [restoringVisit, recursiveVisit, recursiveEndpoint, hk, hv, hr]
+      | some r =>
+        by_cases hp : D.right % N = 0 <;>
+          simp [restoringVisit, recursiveVisit, recursiveEndpoint, hk, hv, hr, hp, ho.read_test,
+            ho.read_cursor]
+
 section Agreement
 
 variable {HP : FourthRootHierarchyParams 16 1 16 32 8} {P N : ℕ} [Fact P.Prime] [NeZero N]
   {B : HierarchyBase HP} {E : ℕ → Estimates P HP} (Q : PortSystem B E N)
   (D : Desc HP.m) (p : EstimatorParams) (τ : RowTask P HP) {M d : ℕ}
   (σ : Environment P 3) (lookup : RowCallData HP.m → ℕ → Option ℕ)
-  (hlookup : ∀ (task : RowTask P HP) (clock : ℕ) (env : Environment P 3) (port : Fin N)
-    (z : ZMod P), clock + d ≤ M → lookup ⟨.ofTask task, clock, ofEnv env, port.val⟩ z.val =
-      (Q.pos task clock env z port).map ZMod.val)
+  (hlookup : Q.PositionReadAgrees M d lookup)
 
 include hlookup in
 private theorem recursiveEndpoint_eq_termPt (hadm : D.Admissible p τ M d)

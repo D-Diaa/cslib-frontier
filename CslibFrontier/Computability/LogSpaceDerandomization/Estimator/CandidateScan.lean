@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorRow
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorDigits
 public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.CandidateLookup
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
@@ -23,19 +24,80 @@ to the current group, keeping the candidate index local.
 
 * `RowOrdinalQuery`: the reconstructed parameters of an ordinal bit request.
 * `descriptorKeptBitProc`: the candidate scan with the descriptor count as its bound.
+* `descriptorCandidateTest`: the validity test for an old ordinal or a new descriptor.
 
 ## Main results
 
 * `run_descriptorKeptBitProc`: agreement with the kept candidates of the descriptor row.
 * `length_descriptorKeptBitProc_le`: the saved frame and child request fit in the group's slack.
+* `descriptorCandidateTest_spec`: the validity test agrees with the position of a candidate.
 -/
 
 public section
 
 namespace Matrix.HierarchyParams.H4RankEnvironment
 
-open Cslib.Probability Cslib.RowCompression NormalizedMoments
+open Cslib.Complexity Cslib.Probability Cslib.RowCompression NormalizedMoments
   Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
+open Matrix.FourthRootHierarchyParams
+
+/-- Test the old ordinal below the preceding list capacity, or decode and visit the new
+descriptor above that capacity. The previous-list reader is used only in the first case. -/
+noncomputable def descriptorCandidateTest {α S : Type} {enc : α ↪ List Bool} {K : ℕ}
+    (F : PairedTimeLayerFamily enc) (a : α) (p : EstimatorParams)
+    (τ : RowTaskData concreteParams.m) (N M P capacity group index : ℕ) (σ : EnvData 3)
+    (o : DescriptorVisitOracle concreteParams.m K S) (previous : ℕ → S → Bool × S)
+    (s : S) : Bool × S :=
+  let bound := CandidateRow.oldLen (compatibleCapacity capacity (groups M)) group
+  if index < bound then previous index s
+  else
+    let d := dyadicSlack (groups M) group
+    let descriptor := Desc.ofNat concreteParams.m N d (index - bound)
+    descriptor.runEndpointTest F a p τ N M d P σ o s
+
+open Classical in
+/-- The native candidate test reports whether the candidate has a mathematical position and
+restores its caller's cursor. Old candidates use the previous group's ordinal test. -/
+theorem descriptorCandidateTest_spec {α S : Type} {enc : α ↪ List Bool} {K P N : ℕ}
+    [Fact P.Prime] [NeZero N] {F : PairedTimeLayerFamily enc} {a : α}
+    {E : ℕ → Estimates P concreteParams}
+    (Q : PortSystem (F.hierarchyBase concreteParams a) E N)
+    (hP : (F.hierarchyBase concreteParams a).size 0 ≤ P)
+    (hbase : ∀ x q, Q.base x q = F.basePort a P x q.val)
+    (p : EstimatorParams) (τ : RowTask P concreteParams) (M capacity group index : ℕ)
+    (hcover : ∀ {m}, m < M → Q.CoversRowsAt m)
+    (σ : Environment P 3) (x : ZMod P) (keep : ℕ → ℕ → Bool)
+    (o : DescriptorVisitOracle concreteParams.m K S) (previous : ℕ → S → Bool × S) (s : S)
+    (hcur : o.cursor s = x.val)
+    (lookup : RowCallData concreteParams.m → ℕ → Option ℕ) (ho : o.Agrees lookup)
+    (hlookup : Q.PositionReadAgrees M (dyadicSlack (groups M) group) lookup) :
+    let n := compatibleCapacity capacity (groups M)
+    let X := descriptorCandidateRow Q p τ M hcover σ x keep
+    (index < CandidateRow.oldLen n group →
+      (previous index s).1 = (X.pos n group index).isSome ∧
+        o.cursor (previous index s).2 = o.cursor s) →
+    let result := descriptorCandidateTest F a p (.ofTask τ) N M P capacity group index
+      (ofEnv σ) o previous s
+    result.1 = (X.cand n group index).isSome ∧ o.cursor result.2 = o.cursor s := by
+  let n := compatibleCapacity capacity (groups M)
+  let X := descriptorCandidateRow Q p τ M hcover σ x keep
+  let bound := CandidateRow.oldLen n group
+  let d := dyadicSlack (groups M) group
+  let D := Desc.ofNat concreteParams.m N d (index - bound)
+  change (index < bound → (previous index s).1 = (X.pos n group index).isSome ∧
+    o.cursor (previous index s).2 = o.cursor s) → _
+  intro hprev
+  by_cases hi : index < CandidateRow.oldLen (compatibleCapacity capacity (groups M)) group
+  · simpa only [descriptorCandidateTest, CandidateRow.cand, candPos, hi, ↓reduceIte]
+      using hprev hi
+  · have hb : o.cursor s < P := hcur ▸ x.val_lt
+    have hv := D.runEndpointTest_spec F a p (.ofTask τ) N M d P (ofEnv σ) o lookup ho s hb
+    obtain ⟨hok, hr⟩ := hv
+    have he := D.encodedEndpoint_eq_pos Q hP hbase p τ σ x lookup hlookup
+    rw [hcur, he, Option.isSome_map] at hok
+    simp only [descriptorCandidateTest, CandidateRow.cand, candPos, hi, ↓reduceIte,
+      descriptorCandidateRow, descPos]
+    exact ⟨hok, hr⟩
 
 /-- Parameters for a bit lookup in the list produced by a group of an estimator row. -/
 structure RowOrdinalQuery where
