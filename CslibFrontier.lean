@@ -2849,6 +2849,7 @@ public import CslibFrontier.GameTheory.Reputation.RankingSystems
 public import CslibFrontier.Computability.Circuit.Boolean.Formula.Andreev
 public import CslibFrontier.Logics.Propositional.PseudoBoolean.KnapsackTrick
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Strassen.Bounds
+public import CslibFrontier.Computability.Complexity.Classes.Alternation.Unambiguous
 public import CslibFrontier.Probability.PairwiseIndependentHash.SliceFourthMoment
 public import CslibFrontier.Computability.Complexity.Classes.Sparse.Conjunctive
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.NondeterministicBudget
