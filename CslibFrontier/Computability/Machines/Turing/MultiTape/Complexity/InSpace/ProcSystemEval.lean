@@ -150,7 +150,7 @@ noncomputable def valueBelow : ℕ → Par → σ → β × σ
 noncomputable def value (p : Par) : σ → β × σ := X.valueBelow (X.rank p + 1) p
 
 /-- The meanings of requests above waiting frames. -/
-def Occurs (p : Par) : Prop := X.Legal p ∧ ∃ q l, p = P.par ((q, l), a)
+@[expose] def Occurs (p : Par) : Prop := X.Legal p ∧ ∃ q l, p = P.par ((q, l), a)
 
 variable {X}
 
@@ -230,6 +230,26 @@ theorem value_proc {p : Par} (hp : X.Occurs p) {k : P.κ} (hk : X.kind p = some 
 
 theorem value_inv {p : Par} (hp : X.Occurs p) {s : σ} (hs : X.Inv s) :
     X.Inv (X.value p s).2 := (valueBelow_eq hp (Nat.lt_succ_self _) hs).2
+
+/-- The value agrees with a specification that matches the leaves and is realized by
+one run of each procedure when the procedure receives the specification's child answers. -/
+theorem value_eq_of_spec {spec : Par → σ → β × σ}
+    (hleaf : ∀ p, X.Occurs p → X.kind p = none → ∀ s, X.Inv s → X.leaf p s = spec p s)
+    (hrun : ∀ p, X.Occurs p → ∀ k, X.kind p = some k → ∀ s, X.Inv s →
+      (P.proc k).RunsTo p (fun q => spec (X.step p q))
+        ((P.proc k).start p, none) s (spec p s))
+    {p : Par} (hp : X.Occurs p) {s : σ} (hs : X.Inv s) : X.value p s = spec p s := by
+  induction hn : X.rank p using Nat.strong_induction_on generalizing p s with
+  | _ n ih =>
+    cases hk : X.kind p with
+    | none => exact (value_leaf hk s).trans (hleaf p hp hk s hs)
+    | some k =>
+      apply value_eq_of_runsTo hp hk hs
+      refine ((hrun p hp k hk s hs).congr (Inv := X.Inv) ?_ hs).1
+      intro z q state hz hstate
+      obtain ⟨hchild, hlt⟩ := hp.call hk hz
+      have he := ih _ (hn ▸ hlt) hchild hstate rfl
+      exact ⟨he.symm, he ▸ value_inv hchild hstate⟩
 
 /-- **The recursion returns the value**, if the procedures have runs. -/
 theorem calls (hX : ∀ p, X.Occurs p → ∀ k, X.kind p = some k → ∀ s, X.Inv s → ∃ t,

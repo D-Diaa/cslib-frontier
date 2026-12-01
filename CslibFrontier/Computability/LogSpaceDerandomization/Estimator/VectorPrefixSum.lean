@@ -324,17 +324,21 @@ theorem run_vectorOperandProc {S : Type} (positive accepted : Bool)
     cases oracle .digit s
     rfl
 
+/-- Answer the cursor test and line digit for an already reconstructed group operand. -/
+@[expose] def VecCallData.groupOperandAnswer {S : Type} (a : VecCallData) (P m x : ℕ)
+    (line : VecGroupDigitCall → S → Dig × S) (p : VecGroupDigitPlan) :
+    VectorOperandRequest → S → Dig × S
+  | .check, state => ((if a.walkFits P m p.digit.walk.word x then toDig 1 else zeroDig), state)
+  | .digit, state => line (p.target a P) state
+  | .resume, state => (zeroDig, state)
+
 /-- Run the operand's guarded read from its reconstructed plan. An absent plan or a
 failed cursor test gives zero. -/
-noncomputable def VecCallData.runGroupOperand {S : Type} (a : VecCallData) (P m x : ℕ)
+@[expose] noncomputable def VecCallData.runGroupOperand {S : Type} (a : VecCallData) (P m x : ℕ)
     (line : VecGroupDigitCall → S → Dig × S) (plan : Option VecGroupDigitPlan) (s : S) : Dig × S :=
   match plan with
   | none => (zeroDig, s)
-  | some p => (vectorOperandProc.script p.positive).run (fun rq state =>
-      match rq with
-      | .check => ((if a.walkFits P m p.digit.walk.word x then toDig 1 else zeroDig), state)
-      | .digit => line (p.target a P) state
-      | .resume => (zeroDig, state)) s
+  | some p => (vectorOperandProc.script p.positive).run (a.groupOperandAnswer P m x line p) s
 
 /-- Interpret the native sum's flat operand number and absolute digit place. -/
 @[expose] noncomputable def VecCallData.groupReply {S : Type} (a : VecCallData) (P m walk d x : ℕ)
@@ -360,7 +364,8 @@ private theorem VecCallData.groupReply_eq {S : Type} (a : VecCallData) (P m walk
     rw [Option.bind_some, VecGroupDigitPlan.resolve_eq, runGroupOperand]
     refine (run_vectorOperandProc p.positive (a.walkFits P m p.digit.walk.word x) _ s
       rfl rfl).trans ?_
-    by_cases h : a.walkFits P m p.digit.walk.word x <;> simp [h, VecGroupDigitPlan.target]
+    by_cases h : a.walkFits P m p.digit.walk.word x <;>
+      simp [h, VecGroupDigitPlan.target, groupOperandAnswer]
 
 /-- The operand stream at a flat scan index. The line number is kept separate
 from the earlier vector context, which only changes the budget and environment. -/

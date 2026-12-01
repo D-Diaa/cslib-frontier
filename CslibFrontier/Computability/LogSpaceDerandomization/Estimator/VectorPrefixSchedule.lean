@@ -35,8 +35,9 @@ recompute the working context from the stack.
 * `VectorPrefixContext.length_step_le`: bound context growth by the size of the new request.
 * `VectorPrefixProcKind.system`: run the prefix, group and operand procedures on a single stack.
 * `VectorPrefixProcKind.proc_callRank_lt`: every saved request descends in the schedule's rank.
-* `VectorPrefixProcKind.computableInSpace_value`: a linear workspace bound for the schedule
-  with supplied cursor-test and line-digit leaves.
+* `VectorPrefixProcKind.value_eq_runVectorPrefix`: the stack schedule computes the vector prefix.
+* `VectorPrefixProcKind.computableInSpace_runVectorPrefix`: a linear workspace bound with a
+  certified earlier-line reader.
 -/
 
 public section
@@ -326,6 +327,18 @@ private theorem budget_groupParameters :
 
 end VectorPrefixContext
 
+/-- The stateful leaves of the vector prefix. The test preserves the state, and the operand
+procedure must pass that test before requesting the earlier line digit. -/
+noncomputable def VectorPrefixContext.readLeaf {S : Type} (p : VectorPrefixContext)
+    (a : VecCallData)
+    (P m walk x : ℕ) (line : VecGroupDigitCall → S → Dig × S) (s : S) : Dig × S :=
+  match p.call with
+  | .check => (p.operandPlan walk).elim (zeroDig, s) fun o =>
+      a.groupOperandAnswer P m x line o .check s
+  | .digit => (p.operandPlan walk).elim (zeroDig, s) fun o =>
+      a.groupOperandAnswer P m x line o .digit s
+  | _ => (zeroDig, s)
+
 namespace VectorPrefixRequest
 
 private def prefixAsk (q : Option VectorSumOffset) : VectorPrefixRequest :=
@@ -433,6 +446,140 @@ noncomputable def proc (lines walk : ℕ) : VectorPrefixProcKind →
   | .group => groupProc lines walk
   | .operand => operandProc walk
 
+private theorem prefix_script (p : VectorPrefixContext) :
+    prefixSumProc.script p = if p.count = 0 then .ret zeroDig
+      else (vectorPrefixFoldProc.script p.place).mapAsk VectorPrefixRequest.prefixAsk := by
+  by_cases h : p.count = 0
+  · simp only [prefixSumProc, Proc.mapAsk, Proc.guard, h, decide_true, Bool.not_true,
+      Bool.false_eq_true, ite_false, ite_true]
+    rfl
+  · simp [prefixSumProc, Proc.mapAsk, Proc.guard, Proc.comap, h]
+
+private theorem group_script (lines walk : ℕ) (p : VectorPrefixContext) :
+    (groupProc lines walk).script p = if p.aligned then
+      ((vectorGroupProc lines walk).script (p.slack, p.place)).mapAsk VectorPrefixRequest.groupAsk
+      else .ret zeroDig := by
+  by_cases h : p.aligned
+  · simp [groupProc, Proc.mapAsk, Proc.guard, Proc.comap, h]
+  · simp only [groupProc, Proc.mapAsk, Proc.guard, ite_eq_right h]
+    rfl
+
+private theorem operand_script (walk : ℕ) (p : VectorPrefixContext) :
+    (operandProc walk).script p = match p.operandPlan walk with
+      | none => .ret zeroDig
+      | some o => (vectorOperandProc.script o.positive).mapAsk VectorPrefixRequest.operandAsk := by
+  cases h : p.operandPlan walk with
+  | none =>
+    simp only [operandProc, Proc.mapAsk, Proc.guard, h, Option.isSome_none,
+      Bool.false_eq_true, ite_false]
+    rfl
+  | some _ => simp [operandProc, Proc.mapAsk, Proc.guard, Proc.comap, h]
+
+private noncomputable def modelValue {S : Type} (a : VecCallData) (P m lines walk x : ℕ)
+    (line : VecGroupDigitCall → S → Dig × S) (p : VectorPrefixContext) (s : S) : Dig × S :=
+  match p.call with
+  | .prefixSum => a.runVectorPrefix P m lines walk x line p.count p.place s
+  | .group =>
+    if p.aligned then a.runVectorGroup P m lines walk x p.slack p.place line s else (zeroDig, s)
+  | .operand => a.runGroupOperand P m x line (p.operandPlan walk) s
+  | .check | .digit | .noop => p.readLeaf a P m walk x line s
+
+private theorem prefixAnswer_eq {S : Type} (a : VecCallData) (P m lines walk x n : ℕ)
+    (line : VecGroupDigitCall → S → Dig × S) (p : VectorPrefixContext) (hclock : p.clock = a.clock)
+    (hcount : p.count = n + 1) (r : Option VectorSumOffset) (s : S) :
+    modelValue a P m lines walk x line (p.step lines (VectorPrefixRequest.prefixAsk r)) s =
+      a.prefixReply P m lines walk x (n + 1) line
+        (fun child => a.runVectorPrefix P m lines walk x line n child.place)
+        (vecSumAbsolute p.place r) s := by
+  cases r with
+  | none =>
+    simp [modelValue, VectorPrefixContext.readLeaf, VectorPrefixContext.step,
+      VectorPrefixContext.stepCall, VectorPrefixRequest.prefixAsk, VecCallData.prefixReply,
+      vecPrefixTarget, vecSumAbsolute]
+  | some o =>
+    by_cases h0 : o.operand = 0
+    · let j := if o.forward then p.place + o.distance else p.place - o.distance
+      have he : vecSumAbsolute p.place (some o) = some (0, j) := by simp [vecSumAbsolute, h0, j]
+      cases ht : vecPrefixGroupPlace lines p.clock (dyadicSlack (groups p.clock) n) j <;>
+        simp [modelValue, VectorPrefixContext.step, VectorPrefixContext.stepCall,
+          VectorPrefixRequest.prefixAsk, VecCallData.prefixReply, vecPrefixTarget,
+          h0, he, ht, ← hclock, hcount, VectorPrefixContext.slack]
+    · by_cases h1 : o.operand = 1
+      · simp [modelValue, VectorPrefixContext.step, VectorPrefixContext.stepCall,
+          VectorPrefixRequest.prefixAsk, VecCallData.prefixReply, vecPrefixTarget,
+          vecSumAbsolute, h1, hcount]
+      · simp [modelValue, VectorPrefixContext.readLeaf, VectorPrefixContext.step,
+          VectorPrefixContext.stepCall, VectorPrefixRequest.prefixAsk, VecCallData.prefixReply,
+          vecPrefixTarget, vecSumAbsolute, h0, h1, hcount]
+
+private theorem groupAnswer_eq {S : Type} (a : VecCallData) (P m lines walk x : ℕ)
+    (line : VecGroupDigitCall → S → Dig × S) (p : VectorPrefixContext) (hclock : p.clock = a.clock)
+    (r : Option VectorSumOffset) (s : S) :
+    modelValue a P m lines walk x line (p.step lines (VectorPrefixRequest.groupAsk r)) s =
+      a.runGroupOperand P m x line (vectorOperandPlan a.clock walk p.slack p.place r) s := by
+  cases r with
+  | none => simp [modelValue, VectorPrefixContext.step, VectorPrefixContext.stepCall,
+      VectorPrefixRequest.groupAsk, VectorPrefixContext.readLeaf, VecCallData.runGroupOperand,
+      vectorOperandPlan, vecSumAbsolute]
+  | some o => simp [modelValue, VectorPrefixContext.step, VectorPrefixContext.stepCall,
+      VectorPrefixRequest.groupAsk, VectorPrefixContext.operandPlan, VectorPrefixContext.slack,
+      hclock]
+
+private theorem operandAnswer_eq {S : Type} (a : VecCallData) (P m lines walk x : ℕ)
+    (line : VecGroupDigitCall → S → Dig × S) (p : VectorPrefixContext) (o : VecGroupDigitPlan)
+    (ho : p.operandPlan walk = some o) (r : VectorOperandRequest) (s : S) :
+    modelValue a P m lines walk x line (p.step lines (VectorPrefixRequest.operandAsk r)) s =
+      a.groupOperandAnswer P m x line o r s := by
+  have h := ho
+  simp only [VectorPrefixContext.operandPlan, VectorPrefixContext.slack] at h
+  cases r <;> simp [modelValue, VectorPrefixContext.step, VectorPrefixContext.stepCall,
+    VectorPrefixRequest.operandAsk, VectorPrefixContext.readLeaf, VectorPrefixContext.operandPlan,
+    VectorPrefixContext.slack, h, VecCallData.groupOperandAnswer]
+
+private theorem run_model {S : Type} (a : VecCallData) (P m lines walk x : ℕ)
+    (line : VecGroupDigitCall → S → Dig × S) (p : VectorPrefixContext) (hclock : p.clock = a.clock)
+    (k : VectorPrefixProcKind) (hk : ofCall p.call = some k) (s : S) :
+    ((proc lines walk k).script p).run (fun q =>
+      modelValue a P m lines walk x line (p.step lines q)) s =
+        modelValue a P m lines walk x line p s := by
+  cases k with
+  | prefixSum =>
+    have hp : p.call = .prefixSum := by cases h : p.call <;> simp [ofCall, h] at hk ⊢
+    change (prefixSumProc.script p).run _ s = _
+    rw [prefix_script]
+    cases hn : p.count with
+    | zero => simp [modelValue, hp, hn, VecCallData.runVectorPrefix, Script.run_ret]
+    | succ n =>
+      simp only [Nat.succ_ne_zero, ↓reduceIte]
+      unfold modelValue at ⊢
+      rw [hp, hn, VecCallData.runVectorPrefix]
+      exact Proc.run_mapAsk VectorPrefixRequest.prefixAsk (vectorPrefixFoldProc.script p.place)
+        (prefixAnswer_eq a P m lines walk x n line p hclock hn) s
+  | group =>
+    have hp : p.call = .group := by cases h : p.call <;> simp [ofCall, h] at hk ⊢
+    change ((groupProc lines walk).script p).run _ s = _
+    rw [group_script]
+    by_cases ha : p.aligned
+    · simp only [ha, ↓reduceIte]
+      unfold modelValue at ⊢
+      rw [hp]
+      simp only [ha, ↓reduceIte, VecCallData.runVectorGroup]
+      exact Proc.run_mapAsk VectorPrefixRequest.groupAsk
+        ((vectorGroupProc lines walk).script (p.slack, p.place))
+        (groupAnswer_eq a P m lines walk x line p hclock) s
+    · simp [modelValue, hp, ha, Script.run_ret]
+  | operand =>
+    have hp : p.call = .operand := by cases h : p.call <;> simp [ofCall, h] at hk ⊢
+    change ((operandProc walk).script p).run _ s = _
+    rw [operand_script]
+    cases ho : p.operandPlan walk with
+    | none => simp [modelValue, hp, ho, VecCallData.runGroupOperand, Script.run_ret]
+    | some o =>
+      unfold modelValue at ⊢
+      rw [hp, ho, VecCallData.runGroupOperand]
+      exact Proc.run_mapAsk VectorPrefixRequest.operandAsk (vectorOperandProc.script o.positive)
+        (operandAnswer_eq a P m lines walk x line p o ho) s
+
 /-- The current request followed by the waiting frames, where each frame stores its request
 and an optional tagged arithmetic state. -/
 noncomputable abbrev encRegisters (lines walk : ℕ) :=
@@ -442,6 +589,69 @@ noncomputable abbrev encRegisters (lines walk : ℕ) :=
 /-- The reconstructed parameters and current request, framed before the shared state. -/
 noncomputable abbrev encLeafRegisters {σ : Type} (encS : σ ↪ List Bool) :=
   encPair (encPair encVectorPrefixContext encVectorPrefixRequest) encS
+
+/-- The earlier digit request is framed before the shared state. -/
+noncomputable abbrev encLineRegisters {σ : Type} (encS : σ ↪ List Bool) :=
+  encPair encVecGroupDigitCall encS
+
+/-- Read the vector prefix leaves from the reconstructed registers. The cursor test is
+computed locally. An admitted digit is delegated to the supplied earlier-line operation. -/
+theorem budget_readLeaf {α σ : Type} (encA : α ↪ List Bool) (encS : σ ↪ List Bool)
+    (m walk : ℕ) {v : α → VecCallData} {π x : α → ℕ}
+    (hv : ComputableInSpace v encA encVecCallData fun a => Nat.log2 (encA a).length)
+    (hP : ComputableInSpace π encA encNat fun a => Nat.log2 (encA a).length)
+    (hx : ComputableInSpace x encA encNat fun a => Nat.log2 (encA a).length)
+    {line : α → VecGroupDigitCall → σ → Dig × σ}
+    (hline : ComputableInSpace (fun ((b, s), a) => line a b s)
+      (encPair (encLineRegisters encS) encA) (encPair encDig encS)
+      fun q => (encLineRegisters encS q.1).length + Nat.log2 (encA q.2).length) :
+    ComputableInSpace (fun (((p, _), s), a) => p.readLeaf (v a) (π a) m walk (x a) (line a) s)
+      (encPair (encLeafRegisters encS) encA) (encPair encDig encS)
+      fun q => (encLeafRegisters encS q.1).length + Nat.log2 (encA q.2).length := by
+  let bounded : CoversContext (encLeafRegisters encS) encA
+      (fun q => (encLeafRegisters encS q.1).length + Nat.log2 (encA q.2).length) := .refl _
+  have hlog : (fun q : _ × α => Nat.log2 (encA q.2).length) ≼
+      (fun q => (encLeafRegisters encS q.1).length + Nat.log2 (encA q.2).length) :=
+    .of_le fun _ => Nat.le_add_left _ _
+  have hregs := budget_registers bounded
+  have hp := hregs.fst'.fst'
+  have hs := hregs.snd'
+  have ht := budget_ofInput hv bounded hlog
+  have hπ := budget_ofInput hP bounded hlog
+  have hcur := budget_ofInput hx bounded hlog
+  have hplan := VectorPrefixContext.budget_operandPlan walk hp
+  let fallback : VecGroupDigitPlan := ⟨0, false, ⟨⟨0, []⟩, 0⟩⟩
+  have ho := budget_optionGetD fallback hplan
+  have hword := encVecWalkPlan_word_budget
+    (encVecWalkDigitPlan_walk_budget (encVecGroupDigitPlan_digit_budget ho))
+  have hfits := VecCallData.budget_walkFits m ht hπ hword hcur
+  let hread := budget_let (S := fun a => Nat.log2 (encA a).length)
+    (budget_prod (VecGroupDigitPlan.budget_target ho ht hπ) hs) hline bounded hlog
+  let hcheck := budget_prod (budget_ite hfits (budget_const (encB := encDig) (toDig 1))
+    (budget_const zeroDig)) hs
+  let hzero := budget_prod (budget_const (encB := encDig) zeroDig) hs
+  have hchoice (tag : VectorPrefixCall) : ComputableInSpace
+      (fun ((((p, _), s), a) : ((VectorPrefixContext × VectorPrefixRequest) × σ) × α) =>
+        let plan := (p.operandPlan walk).getD fallback
+        match tag with
+        | .check => (v a).groupOperandAnswer (π a) m (x a) (line a) plan .check s
+        | .digit => line a (plan.target (v a) (π a)) s
+        | _ => (zeroDig, s))
+      (encPair (encLeafRegisters encS) encA) (encPair encDig encS)
+      (fun q => (encLeafRegisters encS q.1).length + Nat.log2 (encA q.2).length) := by
+    cases tag
+    · exact hzero
+    · exact hzero
+    · exact hzero
+    · exact hcheck
+    · exact hread
+    · exact hzero
+  have htag := encVectorPrefixRequest_call_budget (encVectorPrefixContext_request_budget hp)
+  have hr := finite_cases (tagEncoding := encFinite VectorPrefixCall) htag hchoice
+  refine (budget_ite (budget_optionIsSome hplan) hr hzero).of_enc_eq ?_
+  intro ⟨⟨⟨p, q⟩, s⟩, a⟩
+  cases h : p.operandPlan walk <;> cases hk : p.call <;>
+    simp [VectorPrefixContext.readLeaf, h, hk, VecCallData.groupOperandAnswer]
 
 private theorem budget_parameters {α : Type} {encA : α ↪ List Bool}
     {init : α → VectorPrefixContext} (lines walk : ℕ)
@@ -876,6 +1086,27 @@ noncomputable def meaning {α σ : Type} (encA : α ↪ List Bool) (encS : σ �
 /-- The top request starts the partial sum at the initial count and place. -/
 def initialRequest : VectorPrefixRequest := ⟨.prefixSum, none⟩
 
+private theorem initial_reconstruct {α Z : Type} (lines : ℕ) (init : α → VectorPrefixContext)
+    (a : α) :
+    ProcSystem.reconstruct (Z := Z) init (VectorPrefixContext.step lines)
+      ((initialRequest, []), a) = { init a with request := initialRequest } := by
+  simp [ProcSystem.reconstruct, VectorPrefixContext.step, VectorPrefixContext.stepCall,
+    initialRequest, vecSumAbsolute]
+
+private theorem initial_legal (lines walk : ℕ) (p : VectorPrefixContext)
+    (hcount : p.count ≤ groups p.clock) :
+    legalContext (localCharge lines walk) p.clock { p with request := initialRequest } := by
+  let C := localCharge lines walk
+  have hlen := length_request_le initialRequest
+  have hnil : (encOption encVectorSumOffset none).length ≤ 1 := by decide
+  have hC : 2 * Nat.card VectorPrefixCall + 2 ≤ C := by dsimp [C, localCharge]; omega
+  have hC₂ : C ≤ C * (p.clock + 1) := by
+    simpa only [Nat.mul_one] using Nat.mul_le_mul_left C (Nat.succ_pos p.clock)
+  refine ⟨rfl, hcount, fun _ => rfl, ?_⟩
+  change (encVectorPrefixRequest initialRequest).length ≤ 2 * (C * (p.clock + 1))
+  change _ ≤ (encOption encVectorSumOffset none).length + _ at hlen
+  omega
+
 local instance : Inhabited Dig := ⟨zeroDig⟩
 
 /-- The shared-stack vector prefix computes the value of its procedure schedule in space
@@ -903,23 +1134,12 @@ theorem computableInSpace_value {α σ : Type}
   let C := localCharge lines walk
   let scale := 4 * C + frameOverhead + 1
   let root a := P.par ((initialRequest, []), a)
-  have hroot (a : α) : root a = { init a with request := initialRequest } := by
-    change ProcSystem.reconstruct init (VectorPrefixContext.step lines)
-      ((initialRequest, []), a) = _
-    simp [ProcSystem.reconstruct, VectorPrefixContext.step, VectorPrefixContext.stepCall,
-      initialRequest, vecSumAbsolute]
+  have hroot (a : α) : root a = { init a with request := initialRequest } :=
+    initial_reconstruct lines init a
   have hlegal (a : α) : (X a).Legal (root a) := by
     change legalContext C (init a).clock (root a)
     rw [hroot]
-    have hlen := length_request_le initialRequest
-    have hnil : (encOption encVectorSumOffset none).length ≤ 1 := by decide
-    have hC : 2 * Nat.card VectorPrefixCall + 2 ≤ C := by dsimp [C, localCharge]; omega
-    have hC₂ : C ≤ C * ((init a).clock + 1) := by
-      simpa only [Nat.mul_one] using Nat.mul_le_mul_left C (Nat.succ_pos (init a).clock)
-    refine ⟨rfl, hcount a, fun _ => rfl, ?_⟩
-    change (encVectorPrefixRequest initialRequest).length ≤ _
-    change _ ≤ (encOption encVectorSumOffset none).length + _ at hlen
-    omega
+    exact initial_legal lines walk _ (hcount a)
   have hcalls (a : α) := (X a).calls (fun p _ k _ s _ =>
       ⟨_, (proc lines walk k).runsTo_raw p _ s⟩) initialRequest [] (hlegal a) (hstartInv a)
   have hspace := P.computableInSpace
@@ -941,6 +1161,87 @@ theorem computableInSpace_value {α σ : Type}
     exact (hr.const_mul scale).add (hq.const_mul 2)
   exact hspace.weaken (((BigOLe.of_le fun a => by dsimp [B]; omega).add hframe).add hneed |>.add
     (BigOLe.of_le fun a => by dsimp [B]; omega))
+
+/-- The shared-stack schedule agrees with the vector prefix scan when its leaf replies
+implement the cursor test and earlier line read. -/
+theorem value_eq_runVectorPrefix {α σ : Type} (encA : α ↪ List Bool) (encS : σ ↪ List Bool)
+    (lines walk : ℕ) (init : α → VectorPrefixContext)
+    (hinit : ComputableInSpace init encA encVectorPrefixContext fun a => Nat.log2 (encA a).length)
+    (leaf : (((VectorPrefixContext × VectorPrefixRequest) × σ) × α) → Dig × σ)
+    (hleaf : ComputableInSpace leaf (encPair (encLeafRegisters encS) encA) (encPair encDig encS)
+      fun x => (encLeafRegisters encS x.1).length + Nat.log2 (encA x.2).length)
+    (a : α) (Inv : σ → Prop) (W : ℕ) (hW : ∀ s, Inv s → (encS s).length ≤ W)
+    (hInv : ∀ p s, ofCall p.call = none → Inv s → Inv (leaf (((p, p.request), s), a)).2)
+    (v : VecCallData) (P m x : ℕ) (line : VecGroupDigitCall → σ → Dig × σ)
+    (hclock : (init a).clock = v.clock) (hcount : (init a).count ≤ groups (init a).clock)
+    (hread : ∀ p s, ofCall p.call = none → Inv s → p.clock = v.clock →
+      leaf (((p, p.request), s), a) = p.readLeaf v P m walk x line s)
+    (s : σ) (hs : Inv s) :
+    let procSystem := system encA encS lines walk init hinit leaf hleaf
+    let X := meaning encA encS lines walk init hinit leaf hleaf a Inv W hW hInv
+    X.value (procSystem.par ((initialRequest, []), a)) s =
+      v.runVectorPrefix P m lines walk x line (init a).count (init a).place s := by
+  intro procSystem X
+  let p := procSystem.par ((initialRequest, []), a)
+  have hroot : p = { init a with request := initialRequest } := initial_reconstruct lines init a
+  have hp : X.Occurs p := ⟨by
+    change legalContext (localCharge lines walk) (init a).clock p
+    rw [hroot]
+    exact initial_legal lines walk _ hcount, initialRequest, [], rfl⟩
+  have hLegalClock (q : VectorPrefixContext) (hq : X.Occurs q) : q.clock = v.clock :=
+    hq.1.1.trans hclock
+  have hv := X.value_eq_of_spec (spec := modelValue v P m lines walk x line) (p := p) (s := s)
+  refine (hv ?_ ?_ hp hs).trans ?_
+  · intro q hq hkind state hstate
+    change ofCall q.call = none at hkind
+    change leaf (((q, q.request), state), a) = _
+    rw [hread q state hkind hstate (hLegalClock q hq)]
+    cases he : q.call <;> simp [ofCall, he] at hkind <;> simp [modelValue, he]
+  · intro q hq k hkind state _
+    have he := run_model v P m lines walk x line q (hLegalClock q hq) k hkind state
+    exact he ▸ (proc lines walk k).runsTo_raw q
+      (fun r => modelValue v P m lines walk x line (q.step lines r)) state
+  · rw [hroot]
+    simp [modelValue, initialRequest]
+
+/-- The vector prefix scan runs in linear workspace with a certified earlier-line reader.
+The scheduler computes the cursor tests, reconstructs the earlier requests, and uses the
+supplied reader only for the corresponding digit. -/
+theorem computableInSpace_runVectorPrefix {α σ : Type}
+    (encA : α ↪ List Bool) (encS : σ ↪ List Bool) (m lines walk : ℕ)
+    (init : α → VectorPrefixContext)
+    (hinit : ComputableInSpace init encA encVectorPrefixContext fun a => Nat.log2 (encA a).length)
+    (hcount : ∀ a, (init a).count ≤ groups (init a).clock)
+    (v : α → VecCallData) (π x : α → ℕ) (hclock : ∀ a, (init a).clock = (v a).clock)
+    (hv : ComputableInSpace v encA encVecCallData fun a => Nat.log2 (encA a).length)
+    (hP : ComputableInSpace π encA encNat fun a => Nat.log2 (encA a).length)
+    (hx : ComputableInSpace x encA encNat fun a => Nat.log2 (encA a).length)
+    (line : α → VecGroupDigitCall → σ → Dig × σ)
+    (hline : ComputableInSpace (fun ((b, s), a) => line a b s)
+      (encPair (encLineRegisters encS) encA) (encPair encDig encS)
+      fun q => (encLineRegisters encS q.1).length + Nat.log2 (encA q.2).length)
+    (start : α → σ) {S W : α → ℕ} (hstart : ComputableInSpace start encA encS S)
+    (Inv : α → σ → Prop) (hstartInv : ∀ a, Inv a (start a))
+    (hW : ∀ a s, Inv a s → (encS s).length ≤ W a)
+    (hInv : ∀ a b s, Inv a s → Inv a (line a b s).2) :
+    ComputableInSpace (fun a => (v a).runVectorPrefix (π a) m lines walk (x a) (line a)
+      (init a).count (init a).place (start a)) encA (encPair encDig encS)
+      fun a => S a + W a + (init a).clock + Nat.log2 (encA a).length := by
+  let leaf : (((VectorPrefixContext × VectorPrefixRequest) × σ) × α) → Dig × σ :=
+    fun (((p, _), s), a) => p.readLeaf (v a) (π a) m walk (x a) (line a) s
+  have hleaf := budget_readLeaf encA encS m walk hv hP hx hline
+  have hleafInv (a : α) (p : VectorPrefixContext) (s : σ) (_ : ofCall p.call = none)
+      (hs : Inv a s) : Inv a (leaf (((p, p.request), s), a)).2 := by
+    cases hk : p.call <;> cases ho : p.operandPlan walk <;>
+      simp [leaf, VectorPrefixContext.readLeaf, hk, ho, VecCallData.groupOperandAnswer, hs, hInv]
+  refine (computableInSpace_value encA encS lines walk init hinit hcount leaf hleaf
+    start hstart Inv hstartInv hW hleafInv).of_enc_eq ?_
+  intro a
+  apply congrArg (encPair encDig encS)
+  symm
+  exact value_eq_runVectorPrefix encA encS lines walk init hinit leaf hleaf a (Inv a) (W a) (hW a)
+    (hleafInv a) (v a) (π a) m (x a) (line a) (hclock a) (hcount a) (fun _ _ _ _ _ => rfl)
+    (start a) (hstartInv a)
 
 end VectorPrefixProcKind
 

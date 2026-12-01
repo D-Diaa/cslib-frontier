@@ -135,7 +135,7 @@ abbrev encVecPrefixTarget : Option (VecGroupTarget ⊕ VecFoldTarget) ↪ List B
 
 /-- Interpret a two-operand addition request using the reconstructed group count.
 At count zero there is no addition, and a request before the alignment delay gives zero. -/
-def vecPrefixTarget (lines M count : ℕ) (q : Option (ℕ × ℕ)) :
+@[expose] def vecPrefixTarget (lines M count : ℕ) (q : Option (ℕ × ℕ)) :
     Option (VecGroupTarget ⊕ VecFoldTarget) :=
   if count = 0 then none
   else q.bind fun (i, t) =>
@@ -329,7 +329,7 @@ theorem budget_vecSumAbsolute {α : Type} {enc : α ↪ List Bool} {S t : α →
   cases q x <;> simp [vecSumAbsolute]
 
 /-- Recover a group operand plan from the saved relative request and the waiting place. -/
-noncomputable def vectorOperandPlan (M walk d t : ℕ) (q : Option VectorSumOffset) :
+@[expose] noncomputable def vectorOperandPlan (M walk d t : ℕ) (q : Option VectorSumOffset) :
     Option VecGroupDigitPlan :=
   (vecSumAbsolute t q).bind fun (i, j) => vecGroupDigitPlan M walk d i j
 
@@ -576,16 +576,20 @@ theorem prefixDigits_spec {P L : ℕ} [Fact P.Prime]
     (slackPrefix_eq_zero (v.frame.walk (copyBase P HP) 0) walk M univ _ _
       (groups_slack M).le σ x 0)
 
+/-- Scan one vector group's signed operands at an aligned place. -/
+@[expose] noncomputable def VecCallData.runVectorGroup {S : Type} (a : VecCallData)
+    (P m lines walk x d t : ℕ) (line : VecGroupDigitCall → S → Dig × S) (s : S) : Dig × S :=
+  ((vectorGroupProc lines walk).script (d, t)).run
+    (fun saved => a.runGroupOperand P m x line (vectorOperandPlan a.clock walk d t saved)) s
+
 /-- Route an absolute operand of the prefix addition. The group procedure reads guarded
 line digits. The other branch asks for a smaller prefix of the same table. -/
-noncomputable def VecCallData.prefixReply {S : Type} (a : VecCallData)
+@[expose] noncomputable def VecCallData.prefixReply {S : Type} (a : VecCallData)
     (P m lines walk x count : ℕ) (line : VecGroupDigitCall → S → Dig × S)
     (earlier : VecFoldTarget → S → Dig × S) (q : Option (ℕ × ℕ)) (s : S) : Dig × S :=
   match vecPrefixTarget lines a.clock count q with
   | none => (zeroDig, s)
-  | some (.inl g) => ((vectorGroupProc lines walk).script (g.slack, g.place)).run
-      (fun saved =>
-        a.runGroupOperand P m x line (vectorOperandPlan a.clock walk g.slack g.place saved)) s
+  | some (.inl g) => a.runVectorGroup P m lines walk x g.slack g.place line s
   | some (.inr f) => earlier f s
 
 open Classical in
@@ -631,7 +635,7 @@ theorem run_vectorPrefixFoldProc {P L : ℕ} [Fact P.Prime]
   cases vecPrefixGroupPlace L M d j with
   | none => rfl
   | some u =>
-    simp only [Option.map_some, Option.elim_some]
+    simp only [Option.map_some, Option.elim_some, VecCallData.runVectorGroup]
     refine (run_relativeVectorSum (groupSumProc L walk) Prod.snd (snd encUnary encNat) (d, u)
       (a.groupReply P HP.m walk d x.val line) s).trans ?_
     rw [groupSumProc, Proc.script_comap]
@@ -639,7 +643,7 @@ theorem run_vectorPrefixFoldProc {P L : ℕ} [Fact P.Prime]
       line s hline hgroupNorm
 
 /-- Run every prefix addition down to the empty sum, with supplied earlier line calls. -/
-noncomputable def VecCallData.runVectorPrefix {S : Type} (a : VecCallData)
+@[expose] noncomputable def VecCallData.runVectorPrefix {S : Type} (a : VecCallData)
     (P m lines walk x : ℕ) (line : VecGroupDigitCall → S → Dig × S) :
     ℕ → ℕ → S → Dig × S
   | 0, _, s => (zeroDig, s)

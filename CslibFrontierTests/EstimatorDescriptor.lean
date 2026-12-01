@@ -489,3 +489,15 @@ example :
     let q : VectorPrefixRequest := ⟨.group, some ⟨0, true, 0⟩⟩
     (p.step 1 q).aligned = false := by
   decide
+
+open Cslib.SignedDigitStream Cslib.StreamArithmetic in
+-- A digit leaf uses the inherited operand, and an absent plan does not invoke the reader.
+example :
+    let v : VecCallData := ⟨⟨0, 0, [], 1, .reward⟩, 8, env⟩
+    let group : VectorPrefixContext := ⟨8, 3, 32, true, ⟨.group, none⟩, none⟩
+    let readDigit := fun (_ : VecGroupDigitCall) (s : ℕ) => (toDig 1, s + 1)
+    let child (forward : Bool) (distance : ℕ) :=
+      (group.step 1 ⟨.operand, some ⟨0, forward, distance⟩⟩).step 1 ⟨.digit, none⟩
+    (child true 0).readLeaf v 3 3 1 0 readDigit 7 = (toDig 1, 8) ∧
+      (child false 1).readLeaf v 3 3 1 0 readDigit 7 = (zeroDig, 7) := by
+  decide
