@@ -378,6 +378,104 @@ theorem run_selProc (k K n : ℕ) : ∃ b : Option ℕ, (∀ i, b = some i → i
 
 end Run
 
+/-! ### The digits of a rank -/
+
+/-- The parameters of the scan of a selected operand. -/
+abbrev encPick : (ℕ × ℕ) × Option ℕ ↪ List Bool :=
+  encPair (encPair encNat encNat) (encOption encNat)
+
+/-- The request of a digit of the selected operand. -/
+@[expose] def pickAsk (x : ((ℕ × ℕ) × Option ℕ) × Option ℕ) : Option (ℕ × ℕ) :=
+  x.2.elim none fun j => askOpt x.1.2 j
+
+include hQ in
+theorem pickAsk_space : ComputableInSpace pickAsk (encPair encPick (encOption encNat)) encQ
+    fun x => (encPair encPick (encOption encNat) x).length := by
+  have h : ComputableInSpace (fun q : ((ℕ × ℕ) × Option ℕ) × ℕ => askOpt q.1.2 q.2)
+      (encPair encPick encNat) encQ fun q => (encPair encPick encNat q).length :=
+    budget_askOpt hQ (fst encPick encNat).snd' (snd encPick encNat)
+  exact optionElimSnd (f := fun _ => none) (budget_const none) h
+
+/-- The residue of the prefix of the selected operand, through four places more. -/
+noncomputable def pickRes : Proc encPick encQ encB encNat :=
+  ((((scanProc encB some_space).comap (encP' := encPick) (fun x => x.1.1 + 4)
+    (budget_natAdd (fst (encPair encNat encNat) (encOption encNat)).fst' (budget_const 4))).mapAsk
+      pickAsk (pickAsk_space hQ))).map
+    (fun x => if x.1.2.isSome then unshift (x.1.1.1 + 4) x.2 % 256 / 16 else 0) (by
+      have hx := fst encPick encNat
+      exact (budget_ite (budget_optionIsSome hx.snd') (budget_natDiv (budget_natMod
+        (budget_unshift (budget_natAdd hx.fst'.fst' (budget_const 4)) (snd encPick encNat))
+        (budget_const 256)) (budget_const 16)) (budget_const 0)).of_enc_eq fun _ => rfl)
+
+/-- The residue of the approximation of a rank. -/
+noncomputable def rankRes (k : ℕ) : Proc (encPair encNat encNat) encQ encB encNat :=
+  ((selProc encB hQ k).comap (encP' := encPair encNat encNat) (fun x => (x.1 + 4, x.2))
+    (budget_prod (budget_natAdd (fst _ _) (budget_const 4)) (snd _ _))).seq (pickRes encB hQ) none
+
+/-- **The digits of a rank**: the parameters are the place and the number of operands. -/
+noncomputable def rankProc (k : ℕ) : Proc (encPair encNat encNat) encQ encB encB :=
+  diffProc (fun x => x.1) (fun x => (x.1 - 1, x.2)) (fst _ _)
+    (budget_prod (budget_natSub (fst _ _) (budget_const 1)) (snd _ _)) (rankRes encB hQ k)
+    (rankRes encB hQ k) none
+
+section RunRank
+
+variable (hx : ∀ i j, oracle (some (i, j)) s = (x i j, s)) (hn : (oracle none s).2 = s)
+include hx hn
+
+theorem run_rankRes (k t n : ℕ) : ∃ r : ℕ,
+    ((rankRes encB hQ k).script (t, n)).run oracle s = (r, s) ∧
+      (r : ℤ) = zeroPaddedRankApprox k (Finset.range n) (fun i j => (x i j).val) t % 16 := by
+  obtain ⟨b, -, hb, hrank⟩ := run_selProc encB hQ hx hn k (t + 4) n
+  have hrank' : zeroPaddedRankApprox k (Finset.range n) (fun i j => (x i j).val) t =
+      intPrefix (fun j => (optStream x b j).val) (t + 4) / 16 := by
+    rw [zeroPaddedRankApprox, hrank]
+    rfl
+  rw [hrank']
+  rcases b with _ | i
+  · -- no operand is selected
+    let y : ℕ → Dig := fun j => (oracle none s).1
+    have hscan := run_scanProc (oracle := fun q s' => oracle (pickAsk (((t, n), none), q)) s')
+      (s := s) (x := y) encB some_space (fun j => Prod.ext rfl hn) hn (t + 4)
+    refine ⟨0, ?_, ?_⟩
+    · rw [rankRes, Proc.script_seq, Proc.run_seqScript (r := none) (s' := s) _ _
+        (by rw [Proc.script_comap]; exact hb) hn, pickRes, Proc.script_map, Proc.run_mapScript]
+      refine Prod.ext rfl ?_
+      rw [show ((((scanProc encB some_space).comap (encP' := encPick) (fun x => x.1.1 + 4)
+          (budget_natAdd (fst (encPair encNat encNat) (encOption encNat)).fst'
+            (budget_const 4))).mapAsk pickAsk (pickAsk_space hQ)).script ((t, n), none)).run
+          oracle s = _ from (Proc.run_askScript (fun q => pickAsk (((t, n), none), q)) _
+            (fun q s' => rfl) s).trans hscan]
+    · simp [intPrefix, optStream, zeroDig]
+  · have hscan := run_scanProc (oracle := fun q s' => oracle (pickAsk (((t, n), some i), q)) s')
+      (s := s) (x := x i) encB some_space (fun j => hx i j) hn (t + 4)
+    refine ⟨unshift (t + 4) (shiftPrefix (x i) (t + 4 + 1) % 2048) % 256 / 16, ?_, ?_⟩
+    · rw [rankRes, Proc.script_seq, Proc.run_seqScript (r := some i) (s' := s) _ _
+        (by rw [Proc.script_comap]; exact hb) hn, pickRes, Proc.script_map, Proc.run_mapScript,
+        show ((((scanProc encB some_space).comap (encP' := encPick) (fun x => x.1.1 + 4)
+          (budget_natAdd (fst (encPair encNat encNat) (encOption encNat)).fst'
+            (budget_const 4))).mapAsk pickAsk (pickAsk_space hQ)).script ((t, n), some i)).run
+          oracle s = _ from (Proc.run_askScript (fun q => pickAsk (((t, n), some i), q)) _
+            (fun q s' => rfl) s).trans hscan]
+      rfl
+    · have h := unshift_cast (x i) (t + 4)
+      push_cast
+      rw [h]
+      simp only [optStream]
+      omega
+
+/-- **The procedure computes the digits of the rank.** -/
+theorem run_rankProc (k t n : ℕ)
+    (hv : |Finset.kthLargest k (Finset.range n) fun i => streamVal fun j => (x i j).val| ≤ 1) :
+    ((rankProc encB hQ k).script (t, n)).run oracle s = (toDig (diffDigit
+      (zeroPaddedRankApprox k (Finset.range n) fun i j => (x i j).val) t), s) := by
+  obtain ⟨r, hr, hr'⟩ := run_rankRes encB hQ hx hn k t n
+  obtain ⟨r₁, hr₁, hr₁'⟩ := run_rankRes encB hQ hx hn k (t - 1) n
+  exact run_diffProc hn hv (zeroPaddedRankApprox_isScaledApprox k _ fun i _ =>
+    isSignedStream_val (x i)) (t, n) hr hr' hr₁ hr₁'
+
+end RunRank
+
 end Cmp
 
 end Cslib.StreamArithmetic

@@ -79,36 +79,44 @@ end Budget
 
 section Diff
 
-variable {Q : Type} {encQ : Q ↪ List Bool} {encB : Dig ↪ List Bool}
+variable {Par Q : Type} {encP : Par ↪ List Bool} {encQ : Q ↪ List Bool} {encB : Dig ↪ List Bool}
 
-/-- **The digit at a place** from the residues modulo `16` there and at the preceding place. -/
-noncomputable def diffProc (p p' : Proc encNat encQ encB encNat) (noop : Q) :
-    Proc encNat encQ encB encB :=
-  p.seq ((p'.comap (encP' := encPair encNat encNat) (fun x => x.1 - 1)
-    (budget_natSub (fst _ _) (budget_const 1))).map
-    (fun x => toDig (decodeDiffResidue 4 (x.1.2 % 16 : ℕ) (x.2 % 16 : ℕ) x.1.1)) (by
-      have ht := (fst (encPair encNat encNat) encNat).fst'
+/-- **The digit at a place** from the residues modulo `16` there and at the preceding place. The
+place is a function of the parameters, and `pred` goes to the preceding place. -/
+noncomputable def diffProc (place : Par → ℕ) (pred : Par → Par)
+    (hplace : ComputableInSpace place encP encNat fun x => (encP x).length)
+    (hpred : ComputableInSpace pred encP encP fun x => (encP x).length)
+    (p p' : Proc encP encQ encB encNat) (noop : Q) : Proc encP encQ encB encB :=
+  p.seq ((p'.comap (encP' := encPair encP encNat) (fun x => pred x.1)
+    (budget_comp_linear hpred (fst _ _))).map
+    (fun x => toDig (decodeDiffResidue 4 (x.1.2 % 16 : ℕ) (x.2 % 16 : ℕ) (place x.1.1))) (by
+      have ht := budget_comp_linear hplace (fst (encPair encP encNat) encNat).fst'
       have hr := budget_prod
-        (budget_finMod (w := 16) (by norm_num) (fst (encPair encNat encNat) encNat).snd')
-        (budget_finMod (w := 16) (by norm_num) (snd (encPair encNat encNat) encNat))
+        (budget_finMod (w := 16) (by norm_num) (fst (encPair encP encNat) encNat).snd')
+        (budget_finMod (w := 16) (by norm_num) (snd (encPair encP encNat) encNat))
       refine (budget_ite (budget_natIsZero ht)
         (budget_finite (encC := encB) (fun q : Fin 16 × Fin 16 =>
           toDig (decodeDiffResidue 4 (q.1.val : ℕ) (q.2.val : ℕ) 0)) hr)
         (budget_finite (encC := encB) (fun q : Fin 16 × Fin 16 =>
           toDig (decodeDiffResidue 4 (q.1.val : ℕ) (q.2.val : ℕ) 1)) hr)).of_enc_eq fun x => ?_
       obtain ⟨⟨t, r⟩, r'⟩ := x
-      rcases t with _ | t <;> simp [decodeDiffResidue])) noop
+      dsimp only
+      rcases place t with _ | t <;> simp [decodeDiffResidue])) noop
 
-theorem run_diffProc {p p' : Proc encNat encQ encB encNat} {noop : Q} {σ : Type}
+theorem run_diffProc {place : Par → ℕ} {pred : Par → Par}
+    {hplace : ComputableInSpace place encP encNat fun x => (encP x).length}
+    {hpred : ComputableInSpace pred encP encP fun x => (encP x).length}
+    {p p' : Proc encP encQ encB encNat} {noop : Q} {σ : Type}
     {oracle : Q → σ → Dig × σ} {s : σ} (hn : (oracle noop s).2 = s) {N : ℕ → ℤ} {z : ℝ}
-    (hz : |z| ≤ 1) (hN : IsScaledApprox z N) (t : ℕ) {r r' : ℕ}
-    (hp : (p.script t).run oracle s = (r, s)) (hr : (r : ℤ) = N t % 16)
-    (hp' : (p'.script (t - 1)).run oracle s = (r', s)) (hr' : (r' : ℤ) = N (t - 1) % 16) :
-    ((diffProc p p' noop).script t).run oracle s = (toDig (diffDigit N t), s) := by
+    (hz : |z| ≤ 1) (hN : IsScaledApprox z N) (x : Par) {r r' : ℕ}
+    (hp : (p.script x).run oracle s = (r, s)) (hr : (r : ℤ) = N (place x) % 16)
+    (hp' : (p'.script (pred x)).run oracle s = (r', s)) (hr' : (r' : ℤ) = N (place x - 1) % 16) :
+    ((diffProc place pred hplace hpred p p' noop).script x).run oracle s =
+      (toDig (diffDigit N (place x)), s) := by
   rw [diffProc, Proc.script_seq, Proc.run_seqScript _ _ hp hn, Proc.script_map,
     Proc.run_mapScript, Proc.script_comap, hp']
   refine Prod.ext (congrArg toDig ?_) rfl
-  rw [← decodeDiffResidue_eq_diffDigit (q := 4) le_rfl hz hN t]
+  rw [← decodeDiffResidue_eq_diffDigit (q := 4) le_rfl hz hN (place x)]
   push_cast
   rw [hr, hr']
   simp
@@ -155,7 +163,8 @@ noncomputable def halfRes : Proc encNat encQ encB encNat :=
 
 /-- **The procedure of a windowed average.** -/
 noncomputable def halfProc : Proc encNat encQ encB encB :=
-  diffProc (halfRes encB hQ) (halfRes encB hQ) none
+  diffProc (fun t => t) (fun t => t - 1) (budget_id (.refl _))
+    (budget_natSub (budget_id (.refl _)) (budget_const 1)) (halfRes encB hQ) (halfRes encB hQ) none
 
 variable {σ : Type} {oracle : Option (Fin 2 × ℕ) → σ → Dig × σ} {s : σ} {x : Fin 2 → ℕ → Dig}
   (hx : ∀ i j, oracle (some (i, j)) s = (x i j, s)) (hn : (oracle none s).2 = s)
@@ -223,7 +232,9 @@ noncomputable def recipRes (b : Bool) : Proc encNat encQ encB encNat :=
 /-- **The procedure of a digit of a reciprocal.** The requests carry a bit, which says whether the
 stream `(α + β * e) / 2` is that of the place of the digit or of the preceding one. -/
 noncomputable def recipProc : Proc encNat encQ encB encB :=
-  diffProc (recipRes encB hQ false) (recipRes encB hQ true) none
+  diffProc (fun t => t) (fun t => t - 1) (budget_id (.refl _))
+    (budget_natSub (budget_id (.refl _)) (budget_const 1)) (recipRes encB hQ false)
+    (recipRes encB hQ true) none
 
 variable {σ : Type} {oracle : Option (Bool × ℕ) → σ → Dig × σ} {s : σ} {x : ℕ → Dig}
 

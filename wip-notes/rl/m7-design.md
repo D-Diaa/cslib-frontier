@@ -40,3 +40,12 @@
   that starts at place 0). A `beta` request from the product at place r saves 20 (u - r) <= 20 k, paid by the drop k - (k/2 + 7).
 - Left: `halfProc` (windowed average of alpha and prod, two scans per residue), `recipProc` (window 11 at s + 8, divide by 128), suffix node
   (0 below the cutoff, else x). Use `recip64Approx_emod_sixteen` (private on main; make public) and `eval` lemmas as models.
+
+### Numeric layer complete (2026-12-01, branch feat/rl-space)
+- Average/max/min: `AutomatonProc`, `Automata`. Windowed average: `RecipDigit.halfProc`. Product: `MulProc`. Reciprocal:
+  `PrefixProc`, `RecipProc` (alpha, beta, scan), `RecipDigit.recipProc` (requests carry a bit: stream of place t or t-1).
+  Rank over indexed operands: `RankProc` (`cmpProc`, `cntProc`, `selProc`, `rankProc`; `run_rankProc`).
+- Missing in this layer: saved-frame bounds of half, recip, rank (as in `length_mulProc_le`); bounds for `noop` requests;
+  nodes: negation (digit map), suffix (0 below the cutoff), constants (rational with public data), shifts by 2^v (clip).
+- Pattern for lemmas: never `rfl` across `.map`/`.seq` with numerals; use `script_map`, `script_seq`, `script_comap`, `run_ask`,
+  `run_seqScript (r := ..) (s' := s) _ _ (by rw [script_comap]; exact ..) hn`; keep numerals behind a def (`divBase`, `cmpFin`).
