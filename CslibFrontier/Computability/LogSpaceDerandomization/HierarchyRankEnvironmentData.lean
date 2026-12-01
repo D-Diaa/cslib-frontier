@@ -367,14 +367,10 @@ end Correct
 
 /-! ### Pairs -/
 
-/-- The side of channel `j` for a pair. -/
-@[expose] def pairSideData (P : ℕ) (s t : Fin J) (Ls Lt : ℕ) (j : Fin J) : ℕ :=
-  if j = s then Ls else if j = t then Lt else P
-
 /-- Data of an environment moved by a word, for a pair. -/
 @[expose] def pairMoveData (P : ℕ) (s t : Fin J) (Ls Lt : ℕ) (l : List (WrappedStep J))
     (d : EnvData J) : EnvData J :=
-  fun j ↦ wordData P (pairSideData P s t Ls Lt j) j l (d j)
+  fun j ↦ wordData P (pairSide (P := P) s t Ls Lt j) j l (d j)
 
 /-- The test of a word for the channels that are neither `s` nor `t`, on data. -/
 @[expose] def restFitsData (P : ℕ) (s t : Fin J) (l : List (WrappedStep J)) (d : EnvData J) :
@@ -402,6 +398,19 @@ theorem pairFitsData_ofEnv (s t : Fin J) (Ls Lt : ℕ) (a b : ZMod P) (l : List 
   refine forall_congr' fun j ↦ imp_congr_right fun _ ↦ imp_congr_right fun _ ↦ ?_
   rw [← fitsData_ofChannel, ZMod.val_zero]
   rfl
+
+/-- The environment of moved data. -/
+theorem toEnv_pairMoveData {d : EnvData J} (h : ∀ j, IsChannelData P (d j)) (s t : Fin J)
+    (Ls Lt : ℕ) (l : List (WrappedStep J)) :
+    toEnv P (pairMoveData P s t Ls Lt l d) = pairMove s t Ls Lt l (toEnv P d) := by
+  conv_lhs => rw [← ofEnv_toEnv h, pairMoveData_ofEnv, toEnv_ofEnv]
+
+/-- Moved data of an environment are data of an environment. -/
+theorem isChannelData_pairMoveData {d : EnvData J} (h : ∀ j, IsChannelData P (d j)) (s t : Fin J)
+    (Ls Lt : ℕ) (l : List (WrappedStep J)) (j : Fin J) :
+    IsChannelData P (pairMoveData P s t Ls Lt l d j) := by
+  rw [← ofEnv_toEnv h, pairMoveData_ofEnv]
+  exact isChannelData_ofChannel _
 
 end Pairs
 

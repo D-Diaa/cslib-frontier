@@ -120,7 +120,7 @@ theorem sum_wordOfNat {M : Type*} [AddCommMonoid M] (n : ℕ) (f : List (Letter 
 /-- The environment moved by a word. -/
 @[expose] def pairMove (s t : Fin J) (Ls Lt : ℕ) (l : List (WrappedStep J))
     (σ : Environment P J) : Environment P J :=
-  fun j ↦ channelWord (if j = s then Ls else if j = t then Lt else P) j l (σ j)
+  fun j ↦ channelWord (pairSide (P := P) s t Ls Lt j) j l (σ j)
 
 /-! ### The walk -/
 
