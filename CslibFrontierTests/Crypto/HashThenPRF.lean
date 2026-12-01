@@ -30,7 +30,8 @@ Checks the finite and word PRF composition APIs as a `module` client:
 - the ideal collector stores a repeated valid query once and skips a rejected query of the same
   length;
 - the ideal games have zero advantage when only one word is valid;
-- injective padding extends a fixed-width PRF to shorter words.
+- injective padding extends a fixed-width PRF to shorter words;
+- block-aligned PRFs extend to bit-length inputs, with a full padding block at a boundary.
 -/
 
 namespace Cslib.Crypto.PRF.Tests
@@ -230,5 +231,15 @@ example {F : List Bool → List Bool → List Bool} (hF : PseudorandomFunction F
     polytime
   · intro n a ha b hb hab
     exact padRequest_injective (of_decide_eq_true ha) (of_decide_eq_true hb) hab
+
+example : padToNextBlock 2 [false, true] = [false, true, true, false] ∧
+    padToNextBlock 2 [false] = [false, true] := by
+  simp [padToNextBlock, padRequest]
+
+example {F : List Bool → List Bool → List Bool}
+    (hF : PseudorandomFunctionOn (boundedBlockWordValid (fun _ => 2) (· + 1)) id F) :
+    PseudorandomFunctionOn (boundedBitWordValid (fun _ => 2) id) id
+      (fun key word => F key (padToNextBlock 2 word)) :=
+  hF.toBitwise (.const 2) .id' (fun _ => by decide)
 
 end Cslib.Crypto.PRF.Tests
