@@ -58,3 +58,17 @@ example :
     let σ : EnvData 3 := fun _ => (fun _ => 2, fun _ => 0)
     ((descriptor 3 0 0).visitContext p τ 3 2 3 σ).isSome ∧
       ((descriptor 3 0 0).visitPrelude p τ 3 2 3 σ 0).isNone := by decide
+
+-- A score has no preparation, and an exact line has no recursive row call.
+example :
+    let score : RowTaskData 3 := { storedBin with kind := .score 2 }
+    ((DescKind.prep : DescKind (Fin 4)).firstRowTask score 3 5 0).isNone ∧
+      ((DescKind.exact : DescKind (Fin 4)).firstRowTask storedBin 3 5 0).isNone ∧
+      ((DescKind.product : DescKind (Fin 4)).firstRowTask score 3 5 0).isSome := by decide
+
+-- The left factor receives the descriptor's child clock and its first port.
+example :
+    let τ : RowTaskData 3 := { storedBin with kind := .score 2 }
+    let D : Desc 3 := { descriptor 3 0 0 with kind := .product, left := 1 }
+    (D.firstRowCall { params with walk := 0 } τ 3 2 3 2 5 env).map
+      (fun call => (call.clock, call.port)) = some (1, 1) := by decide

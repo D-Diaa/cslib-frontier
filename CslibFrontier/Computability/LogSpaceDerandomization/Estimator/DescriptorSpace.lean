@@ -39,6 +39,7 @@ the budget of the task are arguments.
 * `Desc.visitContext_ofTask`, `budget_descVisitContext`: reconstruction of the moved
   environment without the cursor.
 * `Desc.visitPrelude_ofTask`, `budget_descVisitPrelude`: the source and spectator tests.
+* `budget_firstRowCall`: reconstruction of the first recursive row lookup.
 -/
 
 public section
@@ -439,5 +440,151 @@ theorem budget_descVisitPrelude (p : EstimatorParams) {τ : α → RowTaskData m
   refine (budget_ite hsource hctx (budget_const none)).of_enc_eq fun x => ?_
   rcases hc : (D x).visitContext p (τ x) (M x) (d x) (π x) (σ x) with _ | visit <;>
     simp [Desc.visitPrelude, Option.filter_some, hc]
+
+/-! ### The first recursive call of a line -/
+
+private def RowTaskData.hasPrep (τ : RowTaskData m) : Bool :=
+  match τ.kind with
+  | .score _ => false
+  | _ => !τ.prep
+
+/-- Select the first recursive row task of a line. An exact line reads a base edge instead. -/
+def DescKind.firstRowTask (κ : DescKind (Fin (m + 1))) (τ : RowTaskData m)
+    (rounds P k : ℕ) : Option (RowTaskData m) :=
+  match κ with
+  | .prep => if τ.hasPrep then some τ.preparation else none
+  | .direct => some (τ.direct k)
+  | .product => τ.resolveLeft rounds
+  | .neg => some (τ.negative rounds)
+  | .exact => none
+  | .copy i j => some (τ.copy P k i j)
+
+/-- The first call selects the task used by the mathematical preparation or line. -/
+theorem DescKind.firstRowTask_ofTask {HP : FourthRootHierarchyParams 16 1 16 32 8}
+    {P : ℕ} [Fact P.Prime] (κ : DescKind (Fin (HP.m + 1))) (τ : RowTask P HP) (k : ℕ) :
+    κ.firstRowTask (.ofTask τ) HP.k P k =
+      (match κ with
+      | .prep => if τ.hasPrep then some τ.preparation else none
+      | .direct => some (τ.direct k)
+      | .product => τ.leftKind.map τ.left
+      | .neg => some τ.negative
+      | .exact => none
+      | .copy i j => some (τ.copy k i j)).map RowTaskData.ofTask := by
+  cases κ with
+  | prep =>
+    have h : (RowTaskData.ofTask τ).hasPrep = τ.hasPrep := by
+      rcases τ with ⟨_, _, kind, _⟩
+      cases kind <;> rfl
+    simp only [firstRowTask, h]
+    split_ifs <;> rfl
+  | direct => rfl
+  | product => exact (RowTaskData.ofTask_resolveLeft τ).symm
+  | neg => rfl
+  | exact => rfl
+  | copy i j => exact congrArg some (RowTaskData.ofTask_copy τ k i j).symm
+
+/-- Select the first recursive row task within the budget for the stored task and line data. -/
+theorem budget_firstRowTask (rounds : ℕ) {τ : α → RowTaskData m}
+    {P k : α → ℕ} {κ : α → DescKind (Fin (m + 1))}
+    (hτ : ComputableInSpace τ encIn encRowTaskData Bs)
+    (hP : ComputableInSpace P encIn encNat Bs) (hk : ComputableInSpace k encIn encNat Bs)
+    (hκ : ComputableInSpace κ encIn (encDescKind m) Bs) :
+    ComputableInSpace (fun x => (κ x).firstRowTask (τ x) rounds (P x) (k x))
+      encIn (encOption encRowTaskData) Bs := by
+  have hnotScore := budget_comp_linear (RowKind.cases_inSpace m true
+    (budget_const (encB := encBool) true)
+    (budget_finite (fun t : Fin 3 => decide (t ≠ 2)) (fst (encFinite (Fin 3)) encNat)))
+    (encRowTaskData_kind_budget hτ)
+  have hprep := budget_boolAnd hnotScore (budget_boolNot (encRowTaskData_prep_budget hτ))
+  let isKind (e : DescKind (Fin (m + 1))) :=
+    budget_finite (encC := encBool) (fun c => decide (c = e)) hκ
+  have hi := budget_finite (encC := encFinite (Fin (m + 1))) (fun
+    | .copy i _ => i
+    | _ => 0) hκ
+  have hj := budget_finite (encC := encFinite (Fin (m + 1))) (fun
+    | .copy _ j => j
+    | _ => 0) hκ
+  refine (budget_ite (isKind .prep)
+    (budget_ite hprep (budget_optionSome (RowTaskData.budget_preparation hτ)) (budget_const none))
+    (budget_ite (isKind .direct) (budget_optionSome (RowTaskData.budget_direct hτ hk))
+      (budget_ite (isKind .product) (RowTaskData.budget_resolveLeft rounds hτ)
+        (budget_ite (isKind .neg) (budget_optionSome (RowTaskData.budget_negative rounds hτ))
+          (budget_ite (isKind .exact) (budget_const none)
+            (budget_optionSome (RowTaskData.budget_copy hτ hP hk hi hj))))))).of_enc_eq fun x => ?_
+  generalize κ x = kind
+  cases kind
+  case prep =>
+    cases hrow : (τ x).kind <;> simp [DescKind.firstRowTask, RowTaskData.hasPrep, hrow]
+  all_goals simp [DescKind.firstRowTask]
+
+/-- The runtime arguments of a recursive row lookup, reconstructed from its caller. -/
+structure RowCallData (m : ℕ) where
+  /-- The child task. -/
+  task : RowTaskData m
+  /-- The child's table budget. -/
+  clock : ℕ
+  /-- The environment for the lookup. -/
+  environment : EnvData 3
+  /-- The requested outgoing port. -/
+  port : ℕ
+
+noncomputable section
+
+/-- Frame the stored task, binary clock and moved environment before the binary port. -/
+enc_structure encRowCallData : RowCallData m where
+  task : (encRowTaskData (m := m)), clock : encNat, environment : (encEnvData 3), port : encNat
+
+end
+
+/-- Reconstruct the first recursive lookup of a descriptor from its caller, without a cursor.
+The cursor operation performs the source and terminal checks separately. -/
+noncomputable def Desc.firstRowCall (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) : Option (RowCallData m) := do
+  let visit ← D.visitContext p τ M d P σ
+  let child ← D.kind.firstRowTask τ rounds P (D.exponent τ.frame.a d)
+  return ⟨child, visit.tableBudget, visit.environment, D.left % N⟩
+
+open Classical in
+/-- The selected lookup uses the smaller table budget from the admissible descriptor. -/
+theorem Desc.firstRowCall_budget_add_slack_le {HP : FourthRootHierarchyParams 16 1 16 32 8}
+    {P : ℕ} [Fact P.Prime] (D : Desc HP.m) (p : EstimatorParams) (τ : RowTask P HP) (M d N : ℕ)
+    (σ : Environment P 3) {r : RowCallData HP.m}
+    (h : D.firstRowCall p (.ofTask τ) HP.k N M d P (ofEnv σ) = some r) :
+    r.clock + d ≤ M := by
+  rw [firstRowCall, Desc.visitContext_ofTask] at h
+  by_cases ha : D.Admissible p τ M d
+  · simp only [ha, ↓reduceIte] at h
+    change ((D.kind.firstRowTask (.ofTask τ) HP.k P (D.exponent τ.frame.a d)).bind fun child =>
+      some (⟨child, D.budget τ.frame.a M d, ofEnv (D.move τ p.walk M d σ), D.left % N⟩ :
+        RowCallData HP.m)) = some r at h
+    obtain ⟨child, _, he⟩ := Option.bind_eq_some_iff.mp h
+    rw [← Option.some.inj he]
+    exact ha.budget_add_slack_le
+  · simp [ha] at h
+
+/-- Reconstruct a call's arguments within the common register budget covering the slack. -/
+theorem budget_firstRowCall (p : EstimatorParams) (rounds N : ℕ) {τ : α → RowTaskData m}
+    {π : α → ℕ} {σ : α → EnvData 3} (hD : ComputableInSpace D encIn encDesc Bs)
+    (hτ : ComputableInSpace τ encIn encRowTaskData Bs) (hM : ComputableInSpace M encIn encNat Bs)
+    (hd : ComputableInSpace d encIn encNat Bs) (hslack : d ≼ Bs)
+    (hP : ComputableInSpace π encIn encNat Bs)
+    (hσ : ComputableInSpace σ encIn (encEnvData 3) Bs) :
+    ComputableInSpace (fun x => (D x).firstRowCall p (τ x) rounds N (M x) (d x) (π x) (σ x))
+      encIn (encOption encRowCallData) Bs := by
+  have hv := budget_descVisitContext p hD hτ hM hd hslack hP hσ
+  have ha := encRowFrameData_a_budget (encRowTaskData_frame_budget hτ)
+  have hc := budget_firstRowTask rounds hτ hP (budget_descExponent hD ha hd)
+    (encDesc_kind_budget hD)
+  have hvisit := budget_optionGetD ⟨0, 0, [], default⟩ hv
+  have hchild := budget_optionGetD ⟨⟨0, 1, 0, 0, 0, [], []⟩, 0, .bin, false⟩ hc
+  have hport := budget_natMod (encDesc_left_budget hD) (budget_const N)
+  have hs := encRowCallData_mk_budget hchild (encDescVisitData_tableBudget_budget hvisit)
+    (encDescVisitData_environment_budget hvisit) hport
+  refine (budget_ite (budget_boolAnd (budget_optionIsSome hv) (budget_optionIsSome hc))
+    (budget_optionSome hs) (budget_const none)).of_enc_eq fun x => ?_
+  cases hv' : (D x).visitContext p (τ x) (M x) (d x) (π x) (σ x) <;>
+    cases hc' : (D x).kind.firstRowTask (τ x) rounds (π x)
+      ((D x).exponent (τ x).frame.a (d x)) <;>
+    simp [Desc.firstRowCall, hv', hc']
 
 end Matrix.HierarchyParams.H4RankEnvironment
