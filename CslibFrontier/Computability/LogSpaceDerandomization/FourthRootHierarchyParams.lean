@@ -42,6 +42,9 @@ integer ranks here is an existence argument.
 
 * `Matrix.FourthRootHierarchyParams`: reduced algebraic-stage data together with the strict
   core threshold ladder, monotone cutoffs, and fourth-root regularity.
+* `Matrix.FourthRootHierarchyParams.concrete`: concrete parameters for `q > 0` and `cπ > 0`, with
+  their functions (`Matrix.FourthRootHierarchyParams.concrete_Q` and so on).
+* `Matrix.FourthRootHierarchyParams.concreteParams`: those with the constants of the hierarchy.
 
 ## Main results
 
@@ -96,13 +99,22 @@ attribute [positivity_lemma] ρ_nonneg
 
 variable {q cπ Cπ Cpair Cvar : ℝ}
 
-/-- A concrete hierarchy witness with a rational ramp, polynomial cutoffs, the strict core
+/-- A positive number of iterations with a small factorial tail. -/
+private theorem exists_iterations (hq : 0 < q) : ∃ k : ℕ, 0 < k ∧
+    Real.exp (1 / (1 / (128 * q))) * (1 / (1 / (128 * q))) ^ k / k.factorial ≤ 1 / (32 * q) := by
+  obtain ⟨k, hk⟩ := exists_factorial_bound_le (1 / (128 * q)) 1
+    (δ := min (1 / (32 * q)) (Real.exp (1 / (1 / (128 * q))) / 2)) (by positivity)
+  refine ⟨k, Nat.pos_of_ne_zero fun hzero => ?_, hk.trans (min_le_left _ _)⟩
+  exact not_le_of_gt (half_lt_self (Real.exp_pos (1 / (1 / (128 * q)))))
+    (by simpa [hzero] using hk.trans (min_le_right _ _))
+
+/-- **Concrete hierarchy parameters** with a rational ramp, polynomial cutoffs, the strict core
 threshold ladder, and global fourth-root regularity. -/
-theorem nonempty (hq : 0 < q) (hcπ : 0 < cπ) :
-    Nonempty (FourthRootHierarchyParams q cπ Cπ Cpair Cvar) := by
-  set θ : ℝ := 1 / (128 * q)
-  set a : ℝ := 1 / (384 * q)
-  set θ₂ : ℝ := θ + 3 * a
+noncomputable def concrete (hq : 0 < q) (hcπ : 0 < cπ) :
+    FourthRootHierarchyParams q cπ Cπ Cpair Cvar := by
+  let θ : ℝ := 1 / (128 * q)
+  let a : ℝ := 1 / (384 * q)
+  let θ₂ : ℝ := θ + 3 * a
   have hθ : 0 < θ := by positivity
   have ha : 0 < a := by positivity
   have hθ₂ : θ₂ = 1 / (64 * q) := by simp only [θ₂, θ, a, one_div, mul_inv]; ring
@@ -110,31 +122,28 @@ theorem nonempty (hq : 0 < q) (hcπ : 0 < cπ) :
     hθ₂ ▸ one_div_lt_one_div_of_lt (by positivity) (by linarith)
   have hτ : 1 / (8 * q) < 1 / (4 * q) := one_div_lt_one_div_of_lt (by positivity) (by linarith)
   have hτ₁ : 1 / (4 * q) ≤ 1 / q := one_div_le_one_div_of_le hq (by linarith)
-  set δ₀ : ℝ := θ / 400
-  set δ₁ : ℝ := θ / 200
-  set η : ℝ := δ₀ / 1000
-  set η₂ : ℝ := δ₀ / 500
+  let δ₀ : ℝ := θ / 400
+  let δ₁ : ℝ := θ / 200
+  let η : ℝ := δ₀ / 1000
+  let η₂ : ℝ := δ₀ / 500
   have hδ₀ : 0 < δ₀ := by positivity
   have hδ : δ₀ < δ₁ := by dsimp [δ₀, δ₁]; linarith
   have hη : 0 < η := by positivity
   have hη₂ : η < η₂ := by dsimp [η, η₂]; linarith
-  obtain ⟨k, hk⟩ := exists_factorial_bound_le θ 1
-    (δ := min (1 / (32 * q)) (Real.exp (1 / θ) / 2)) (by positivity)
+  let k : ℕ := (exists_iterations hq).choose
+  have hkpos : 0 < k := (exists_iterations hq).choose_spec.1
   have htail : Real.exp (1 / θ) * (1 / θ) ^ k / k.factorial ≤ 1 / (32 * q) :=
-    hk.trans (min_le_left _ _)
-  have hkpos : 0 < k := Nat.pos_of_ne_zero fun hzero =>
-    not_le_of_gt (half_lt_self (Real.exp_pos (1 / θ)))
-      (by simpa [hzero] using hk.trans (min_le_right _ _))
-  set m : ℕ := ⌈q⌉₊ * (k + 1)
+    (exists_iterations hq).choose_spec.2
+  let m : ℕ := ⌈q⌉₊ * (k + 1)
   have hcopies : q * ((k : ℝ) + 1) < (m : ℝ) + 1 := by
     push_cast [m]; nlinarith [Nat.le_ceil q, (Nat.cast_nonneg (α := ℝ) k)]
-  set J : ℕ := ⌈(2 * Cπ * m * k * (k + 1)) / δ₀⌉₊ + 1
-  set K : ℕ := ⌈160 * (1 + Cpair * k / η)⌉₊
-  set R : ℝ := (4 * J + 40 * |Cvar|) / cπ
+  let J : ℕ := ⌈(2 * Cπ * m * k * (k + 1)) / δ₀⌉₊ + 1
+  let K : ℕ := ⌈160 * (1 + Cpair * k / η)⌉₊
+  let R : ℝ := (4 * J + 40 * |Cvar|) / cπ
   have hR : 4 * (J : ℝ) + 40 * |Cvar| ≤ cπ * R := (mul_div_cancel₀ _ hcπ.ne').ge
   have hγ : (1 / 2 : ℝ) < 4 / 5 := by norm_num
   have hκ : (1 / 4 : ℝ) < 1 / 2 := by norm_num
-  refine ⟨{
+  refine {
     Q := rationalRamp4 θ a
     θ := θ
     θ₂ := θ₂
@@ -210,7 +219,7 @@ theorem nonempty (hq : 0 < q) (hcπ : 0 < cπ) :
     κ_mono := monotone_polynomialSwitch4 hκ.le
     κ_one_ge := fun _ h => polynomialSwitch4_of_ge hκ h
     Q_root := ⟨_, lipschitzWith_rationalRamp4_root ha θ⟩
-    cutoff_roots := ?_ }⟩
+    cutoff_roots := ?_ }
   · have h := (lipschitzWith_rationalRamp4 ha θ).dist_le_mul t s
     rw [Real.dist_eq, Real.dist_eq, abs_of_nonneg (sub_nonneg.mpr hst)] at h
     exact (le_abs_self _).trans h
@@ -227,6 +236,59 @@ theorem nonempty (hq : 0 < q) (hcπ : 0 < cπ) :
     simpa only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq,
       sub_sub_cancel] using ⟨hsw _ _, hsw _ _, (hsw η η₂).symm, (hsw (1 / 2) (4 / 5)).symm,
         hsw _ _⟩
+
+/-- A concrete hierarchy witness exists. -/
+theorem nonempty (hq : 0 < q) (hcπ : 0 < cπ) :
+    Nonempty (FourthRootHierarchyParams q cπ Cπ Cpair Cvar) := ⟨concrete hq hcπ⟩
+
+section Concrete
+
+variable (hq : 0 < q) (hcπ : 0 < cπ)
+
+theorem concrete_Q : (concrete (Cπ := Cπ) (Cpair := Cpair) (Cvar := Cvar) hq hcπ).Q =
+    rationalRamp4 (1 / (128 * q)) (1 / (384 * q)) := by rfl
+
+theorem concrete_χ : (concrete (Cπ := Cπ) (Cpair := Cpair) (Cvar := Cvar) hq hcπ).χ =
+    polynomialSwitch4 (1 / (8 * q)) (1 / (4 * q)) := by rfl
+
+theorem concrete_ϕ : (concrete (Cπ := Cπ) (Cpair := Cpair) (Cvar := Cvar) hq hcπ).ϕ =
+    polynomialSwitch4 (1 / (128 * q) / 400) (1 / (128 * q) / 200) := by rfl
+
+theorem concrete_ρ : (concrete (Cπ := Cπ) (Cpair := Cpair) (Cvar := Cvar) hq hcπ).ρ =
+    fun t => 1 - polynomialSwitch4 (1 / (128 * q) / 400 / 1000) (1 / (128 * q) / 400 / 500) t := by
+  rfl
+
+theorem concrete_γ : (concrete (Cπ := Cπ) (Cpair := Cpair) (Cvar := Cvar) hq hcπ).γ =
+    fun t => 1 - polynomialSwitch4 (1 / 2) (4 / 5) t := by rfl
+
+theorem concrete_κ : (concrete (Cπ := Cπ) (Cpair := Cpair) (Cvar := Cvar) hq hcπ).κ =
+    polynomialSwitch4 (1 / 4) (1 / 2) := by rfl
+
+theorem concrete_θ : (concrete (Cπ := Cπ) (Cpair := Cpair) (Cvar := Cvar) hq hcπ).θ =
+    1 / (128 * q) := by rfl
+
+theorem concrete_δ₀ : (concrete (Cπ := Cπ) (Cpair := Cpair) (Cvar := Cvar) hq hcπ).δ₀ =
+    1 / (128 * q) / 400 := by rfl
+
+theorem concrete_η : (concrete (Cπ := Cπ) (Cpair := Cpair) (Cvar := Cvar) hq hcπ).η =
+    1 / (128 * q) / 400 / 1000 := by rfl
+
+theorem concrete_θ₂ : (concrete (Cπ := Cπ) (Cpair := Cpair) (Cvar := Cvar) hq hcπ).θ₂ =
+    1 / (128 * q) + 3 * (1 / (384 * q)) := by rfl
+
+theorem concrete_δ₁ : (concrete (Cπ := Cπ) (Cpair := Cpair) (Cvar := Cvar) hq hcπ).δ₁ =
+    1 / (128 * q) / 200 := by rfl
+
+theorem concrete_η₂ : (concrete (Cπ := Cπ) (Cpair := Cpair) (Cvar := Cvar) hq hcπ).η₂ =
+    1 / (128 * q) / 400 / 500 := by rfl
+
+theorem concrete_L : (concrete (Cπ := Cπ) (Cpair := Cpair) (Cvar := Cvar) hq hcπ).L = 1 := by rfl
+
+end Concrete
+
+/-- Concrete parameters with rational thresholds, for the constants of the hierarchy. -/
+@[expose] noncomputable def concreteParams : FourthRootHierarchyParams 16 1 16 32 8 :=
+  concrete (by norm_num) one_pos
 
 end FourthRootHierarchyParams
 
