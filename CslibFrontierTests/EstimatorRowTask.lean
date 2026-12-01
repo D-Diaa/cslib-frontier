@@ -3,9 +3,9 @@ Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Christian Reitwiessner
 -/
-import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowTaskSpace
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorVisitSpace
 
-/-! # Suffixes of stored copy tasks -/
+/-! # Stored estimator frames -/
 
 open Matrix.HierarchyParams.H4RankEnvironment
 
@@ -15,3 +15,12 @@ private def copy : RowTaskData 3 :=
 -- The symbol is reduced modulo the field size and inserted before the existing suffix.
 example : copy.frame.ss = [0, 1] ∧ copy.frame.st = [2, 0] ∧
     copy.stage = 1 ∧ copy.frame.a = 2 ∧ copy.frame.t = 4 := by decide
+
+private def frame : RowFrameData := ⟨0, 1, 1, 1, 1, [], []⟩
+
+private def env : EnvData 3 :=
+  fun role => (fun _ => if role = 1 then 2 else 0, fun _ => 1)
+
+-- The empty word fits the retained source even though the terminal lies outside its mask.
+example : frame.sourceFits 3 3 [] env 0 = true ∧
+    frame.terminalFits 3 3 1 [] env 0 = false := by decide

@@ -7295,6 +7295,7 @@ public import CslibFrontier.Foundations.Data.Code.ProximityGap.Johnson.Params
 public import CslibFrontier.Computability.Circuit.Frontier.Compiler.Hypergraph.Gaussian.WalkKernel
 public import CslibFrontier.Algorithms.WordRAM.EdmondsKarp.Internal
 public import CslibFrontier.Foundations.LinearAlgebra.FreeAlgebra
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorVisitSpace
 public import CslibFrontier.MachineLearning.Rademacher.UniformMargin
 public import CslibFrontier.Foundations.Data.Code.ProximityGap.Curve.Internal
 public import CslibFrontier.Computability.PolyTime.CSP.CyclicDifference.WhiteFaces
