@@ -10,13 +10,15 @@ module
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorPrefixSum
 public import CslibFrontier.Computability.StreamArithmetic.ShiftClipProc
 import CslibFrontier.Computability.StreamArithmetic.Primitives
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
+import CslibFrontier.Computability.StreamArithmetic.FrameBounds
 
 /-!
 # Vector prefix digits and the final clamp
 
 Group increments have different output scales. Delay each stream to a common
-dyadic unit and sum the aligned streams. The final shift and clamp then give
+dyadic unit and add them with a two-operand scan for each group. The remainder
+of the sum uses the preceding group with twice the slack. Each scan saves a
+constant-size frame. The final shift and clamp then give
 the vector estimate in unit scale. The common unit depends on the number of
 groups and their bounds, with the original line unit applied at the clamp.
 -/
@@ -42,44 +44,85 @@ noncomputable def VecCallData.prefixOperand (a : VecCallData) (P m lines walk x 
   delayDigit (vecPrefixScale lines a.clock - vecGroupScale lines d)
     (a.groupDigits P m lines walk d x read) t
 
-/-- Use one operand per slack group and sum at their common scale. -/
-def vecPrefixPar (M t : ℕ) : SumDigPar :=
-  let count := groups M
-  (t, count.size, count.size, count)
+private def prefixPair (group earlier : ℕ → Dig) (i : ℕ) : ℕ → Dig :=
+  if i = 0 then group else earlier
 
-/-- The prefix sum parameters are computed in the budget of the caller's registers. -/
-theorem budget_vecPrefixPar {α : Type} {enc : α ↪ List Bool} {S : α → ℕ} {M t : α → ℕ}
-    (hM : ComputableInSpace M enc encNat S) (ht : ComputableInSpace t enc encNat S) :
-    ComputableInSpace (fun x => vecPrefixPar (M x) (t x)) enc encSumDigPar S := by
-  let hcount := budget_natSucc (budget_comp_linear natLogTwo hM)
-  exact budget_prod ht (budget_prod (budget_comp_linear natSize hcount)
-    (budget_prod (budget_comp_linear natSizeUnary hcount) hcount))
+/-- Add the first `n` aligned groups, descending to larger slack in each recursive call. -/
+noncomputable def prefixFoldDigits (operand : ℕ → ℕ → Dig) : ℕ → ℕ → Dig
+  | 0 => fun _ => zeroDig
+  | n + 1 => sumDigits (prefixPair (operand n) (prefixFoldDigits operand n)) 2 1 1
+
+private theorem prefixPair_value (group earlier : ℕ → Dig) :
+    (2 : ℝ) ^ 1 / 2 ^ 1 * ∑ i ∈ range 2, streamVal (fun t => (prefixPair group earlier i t).val) =
+      (streamVal fun t => (earlier t).val) + streamVal (fun t => (group t).val) := by
+  simp [prefixPair, Finset.sum_range_succ, add_comm]
+
+private theorem prefixPair_bound (operand : ℕ → ℕ → Dig) (n : ℕ) (earlier : ℕ → Dig)
+    (he : (streamVal fun t => (earlier t).val) =
+      ∑ i ∈ range n, streamVal (fun t => (operand i t).val))
+    (h : ∑ i ∈ range (n + 1), |streamVal (fun t => (operand i t).val)| ≤ 1) :
+    |(2 : ℝ) ^ 1 / 2 ^ 1 * ∑ i ∈ range 2,
+      streamVal (fun t => (prefixPair (operand n) earlier i t).val)| ≤ 1 := by
+  rw [prefixPair_value, he, ← sum_range_succ]
+  exact (abs_sum_le_sum_abs _ _).trans h
+
+/-- The partial sums are all valid when the sum of the magnitudes of the group values fits. -/
+theorem prefixFoldDigits_value (operand : ℕ → ℕ → Dig) (n : ℕ)
+    (h : ∑ i ∈ range n, |streamVal (fun t => (operand i t).val)| ≤ 1) :
+    (streamVal fun t => (prefixFoldDigits operand n t).val) =
+      ∑ i ∈ range n, streamVal (fun t => (operand i t).val) := by
+  induction n with
+  | zero => simp [prefixFoldDigits, zeroDig, streamVal]
+  | succ n ih =>
+    have hn : ∑ i ∈ range n, |streamVal (fun t => (operand i t).val)| ≤ 1 := by
+      rw [sum_range_succ] at h
+      exact (le_add_of_nonneg_right (abs_nonneg _)).trans h
+    have hs := ih hn
+    have hpair := prefixPair_value (operand n) (prefixFoldDigits operand n)
+    have hnorm := prefixPair_bound operand n (prefixFoldDigits operand n) hs h
+    simp only [prefixFoldDigits]
+    rw [streamVal_sumDigits _ (by decide : 2 ≤ 2 ^ 1) hnorm, hpair, hs, sum_range_succ]
 
 /-- The full prefix, scaled by the line unit and the common prefix scale. -/
 noncomputable def VecCallData.prefixDigits (a : VecCallData) (P m lines walk x : ℕ)
     (read : ℕ → VecCallData → ℕ → Dig) (t : ℕ) : Dig :=
-  let c := vecPrefixPar a.clock t
-  sumDigits (a.prefixOperand P m lines walk x · read) c.count c.shift c.width t
+  prefixFoldDigits (a.prefixOperand P m lines walk x · read) (groups a.clock) t
 
-private theorem prefixCount_le (M : ℕ) : groups M ≤ 2 ^ (groups M).size :=
-  (Nat.size_le.mp (le_refl (groups M).size)).le
-
-/-- Run the bounded-residue sum on the group streams after aligning their scales. -/
-theorem VecCallData.run_prefixDigits {encQ : Option (ℕ × ℕ) ↪ List Bool}
+/-- Run one step of the vector prefix. The two requests are for the current aligned group
+and the preceding partial sum, respectively. -/
+theorem run_prefixFoldDigits_succ {encQ : Option (ℕ × ℕ) ↪ List Bool}
     (hQ : ComputableInSpace (fun q : ℕ × ℕ => some q)
       (encPair encNat encNat) encQ fun q => (encPair encNat encNat q).length)
-    {S : Type} (a : VecCallData) (P m lines walk x t : ℕ)
-    (read : ℕ → VecCallData → ℕ → Dig) (oracle : Option (ℕ × ℕ) → S → Dig × S) (s : S)
-    (hread : ∀ i < groups a.clock, ∀ j,
-      oracle (some (i, j)) s = (a.prefixOperand P m lines walk x i read j, s))
+    {S : Type} (operand : ℕ → ℕ → Dig) (n t : ℕ)
+    (oracle : Option (ℕ × ℕ) → S → Dig × S) (s : S)
+    (hgroup : ∀ j, oracle (some (0, j)) s = (operand n j, s))
+    (hearlier : ∀ j, oracle (some (1, j)) s = (prefixFoldDigits operand n j, s))
     (hnoop : (oracle none s).2 = s)
-    (hnorm : |∑ i ∈ range (groups a.clock),
-      streamVal (fun j => (a.prefixOperand P m lines walk x i read j).val)| ≤ 1) :
-    ((sumProc encDig hQ).script (vecPrefixPar a.clock t)).run oracle s =
-      (a.prefixDigits P m lines walk x read t, s) := by
-  refine run_sumProc encDig hQ _ hread hnoop (prefixCount_le a.clock) ?_
-  change |((2 : ℝ) ^ (groups a.clock).size / 2 ^ (groups a.clock).size) * _| ≤ 1
-  rwa [div_self (by positivity), one_mul]
+    (hnorm : ∑ i ∈ range (n + 1), |streamVal (fun j => (operand i j).val)| ≤ 1) :
+    ((sumProc encDig hQ).script (t, 1, 1, 2)).run oracle s =
+      (prefixFoldDigits operand (n + 1) t, s) := by
+  simp only [prefixFoldDigits]
+  have hcount : (2 : ℕ) ≤ 2 ^ 1 := by decide
+  refine run_sumProc encDig hQ (t, 1, 1, 2) (fun i hi j => ?_) hnoop hcount ?_
+  · change i < 2 at hi
+    have hi' : i = 0 ∨ i = 1 := by omega
+    rcases hi' with rfl | rfl
+    · exact hgroup j
+    · exact hearlier j
+  · have hn : ∑ i ∈ range n, |streamVal (fun j => (operand i j).val)| ≤ 1 :=
+      (sum_le_sum_of_subset_of_nonneg (range_mono (Nat.le_succ n)) (fun _ _ _ =>
+        abs_nonneg _)).trans hnorm
+    exact prefixPair_bound operand n (prefixFoldDigits operand n)
+      (prefixFoldDigits_value operand n hn) hnorm
+
+/-- Each two-operand scan frame has a uniform bound, for any absolute digit place. -/
+theorem prefixFold_frame_le {encQ : Option (ℕ × ℕ) ↪ List Bool}
+    (hQ : ComputableInSpace (fun q : ℕ × ℕ => some q)
+      (encPair encNat encNat) encQ fun q => (encPair encNat encNat q).length)
+    {t : ℕ} {z : (sumProc encDig hQ).Z} {req : Option (ℕ × ℕ)}
+    (h : (sumProc encDig hQ).Saves (t, 1, 1, 2) z req) :
+    ((sumProc encDig hQ).enc z).length ≤ 134 :=
+  (length_sumProc_le_width encDig hQ h).trans (by decide)
 
 private theorem scale_group_le (lines M j : ℕ) :
     vecGroupScale lines (dyadicSlack (groups M) j) ≤ vecPrefixScale lines M := by
@@ -102,8 +145,8 @@ theorem prefixDigits_spec {P L : ℕ} [Fact P.Prime]
       (streamVal fun t => (read i ⟨.ofTask v, b, ofEnv env⟩ t).val) = Z i b env x)
     (hZ : ∀ i m env, |Z i m env x| ≤ 1) :
     let a : VecCallData := ⟨.ofTask v, M, ofEnv σ⟩
-    |∑ j ∈ range (groups M),
-        streamVal (fun t => (a.prefixOperand P HP.m L walk x.val j read t).val)| ≤ 1 ∧
+    (∑ j ∈ range (groups M),
+        |streamVal (fun t => (a.prefixOperand P HP.m L walk x.val j read t).val)|) ≤ 1 ∧
       (2 : ℝ) ^ vecPrefixScale L M * streamVal
         (fun t => (a.prefixDigits P HP.m L walk x.val read t).val) =
           slackPrefix (v.frame.walk (copyBase P HP) 0) walk M 2 univ
@@ -134,15 +177,15 @@ theorem prefixDigits_spec {P L : ℕ} [Fact P.Prime]
       ∑ j ∈ range (groups M), increment j := by
     rw [mul_sum]
     exact sum_congr rfl fun j _ => hf j
-  have hn : |∑ j ∈ range (groups M), streamVal (fun t => (f j t).val)| ≤ 1 := by
+  have hn : (∑ j ∈ range (groups M), |streamVal (fun t => (f j t).val)|) ≤ 1 := by
     refine (mul_le_mul_iff_right₀ hR).mp ?_
-    rw [mul_one]
-    have hscaled := congrArg abs hs
-    rw [abs_mul, abs_of_pos hR] at hscaled
-    rw [hscaled]
+    rw [mul_one, mul_sum]
     calc
+      _ = ∑ j ∈ range (groups M), |increment j| := by
+        refine sum_congr rfl fun j _ => ?_
+        rw [← abs_of_pos hR, ← abs_mul, hf]
       _ ≤ ∑ j ∈ range (groups M), (2 * (L : ℝ) * (M + 1)) := by
-        refine (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun j _ => ?_)
+        refine sum_le_sum fun j _ => ?_
         refine (abs_vectorPrefixIncrement_le (HP := HP) v M walk
           (dyadicSlack (groups M) j) σ x Z hZ).trans ?_
         push_cast
@@ -153,10 +196,8 @@ theorem prefixDigits_spec {P L : ℕ} [Fact P.Prime]
         dsimp only [R, vecPrefixScale]
         exact_mod_cast (Nat.size_le.mp (le_refl (groups M * (2 * L * (M + 1))).size)).le
   refine ⟨hn, ?_⟩
-  change R * streamVal (fun t =>
-    (sumDigits f (groups M) (groups M).size (groups M).size t).val) = atSlack 1
-  rw [streamVal_sumDigits f (prefixCount_le M) (by simpa using hn),
-    div_self (by positivity), one_mul, hs]
+  change R * streamVal (fun t => (prefixFoldDigits f (groups M) t).val) = atSlack 1
+  rw [prefixFoldDigits_value f (groups M) hn, hs]
   exact sum_dyadic_slack_differences M atSlack
     (slackPrefix_eq_zero (v.frame.walk (copyBase P HP) 0) walk M univ _ _
       (groups_slack M).le σ x 0)
