@@ -37,3 +37,12 @@ example :
     l.frame.terminal = 2 ∧ r.frame.source = 2 ∧ l.frame.a = r.frame.u ∧
       l.frame.ss = [1] ∧ l.frame.st = [] ∧ r.frame.ss = [] ∧ r.frame.st = [0] ∧
       r.frame.t = 4 := by decide
+
+-- Correction zero has no left factor. A score uses the preceding pilot correction.
+example :
+    let τ : RowTaskData 3 := ⟨frame, 2, .corr 0, false⟩
+    (τ.resolveLeft 3).isNone = true ∧
+      (({ τ with kind := .score 2 } : RowTaskData 3).resolveLeft 3).map (fun left =>
+        match left.kind with
+        | .pilotCorr i => i
+        | _ => 0) = some 1 := by decide

@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Esti
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.TaskKindSpace
 public import CslibFrontier.Computability.LogSpaceDerandomization.HierarchyRankEnvironmentSpace
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 
 /-!
@@ -151,6 +152,10 @@ variable {m : ℕ}
   ⟨{ f with terminal := third f.source f.terminal, a := τ.stage, t := τ.stage, st := [] },
     τ.stage, κ, false⟩
 
+/-- Resolve and construct the left product task when the parent kind has one. -/
+@[expose] def resolveLeft (τ : RowTaskData m) (rounds : ℕ) : Option (RowTaskData m) :=
+  (τ.kind.leftFactor rounds).map τ.left
+
 /-- Build the right factor's bin task. Its source is the midpoint with an empty suffix. -/
 @[expose] def right (τ : RowTaskData m) (k : ℕ) : RowTaskData m :=
   let f := τ.frame.childFrame k
@@ -179,6 +184,12 @@ theorem ofTask_direct (τ : RowTask P HP) (k : ℕ) :
 omit [Fact P.Prime] in
 theorem ofTask_left (τ : RowTask P HP) (κ : RowKind (Fin (HP.m + 1))) :
     ofTask (τ.left κ) = (ofTask τ).left κ := rfl
+
+omit [Fact P.Prime] in
+theorem ofTask_resolveLeft (τ : RowTask P HP) :
+    (τ.leftKind.map τ.left).map ofTask = (ofTask τ).resolveLeft HP.k := by
+  rw [Option.map_map]
+  rfl
 
 omit [Fact P.Prime] in
 theorem ofTask_right (τ : RowTask P HP) (k : ℕ) :
@@ -228,6 +239,20 @@ theorem budget_left {κ : α → RowKind (Fin (m + 1))}
     (encRowFrameData_mk_budget (encRowFrameData_source_budget hf) (budget_mid hf)
       (encRowFrameData_u_budget hf) hl hl (encRowFrameData_ss_budget hf) (budget_const []))
     hl hκ (budget_const false)
+
+/-- Resolve and build the left product child within the budget for the stored task. -/
+theorem budget_resolveLeft (rounds : ℕ) (hτ : ComputableInSpace τ enc encRowTaskData S) :
+    ComputableInSpace (fun x => (τ x).resolveLeft rounds) enc (encOption encRowTaskData) S := by
+  let ek := RowKind.encoding m
+  have hc := budget_comp_linear (RowKind.leftFactor_inSpace m rounds)
+    (encRowTaskData_kind_budget hτ)
+  have he :=
+    optionElimSnd (encP := encRowTaskData) (encA := ek)
+      (budget_const (encB := encOption encRowTaskData) none)
+      (budget_optionSome (budget_left (fst encRowTaskData ek) (snd encRowTaskData ek)))
+  exact (budget_comp_linear he (budget_prod hτ hc)).of_enc_eq fun x => by
+    unfold resolveLeft
+    cases (τ x).kind.leftFactor rounds <;> rfl
 
 /-- Build the right product child within the budget for the parent and bin exponent. -/
 theorem budget_right (hτ : ComputableInSpace τ enc encRowTaskData S)

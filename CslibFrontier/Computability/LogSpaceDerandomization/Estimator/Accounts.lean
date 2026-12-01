@@ -140,8 +140,8 @@ theorem left_detectors {τ : RowTask P HP} {κ : RowKind (Fin (HP.m + 1))}
     ∃ m, (τ.left κ).detectors = some m := by
   obtain ⟨F, l, κ', b⟩ := τ
   rcases κ' with _ | j | (_ | i) | (_ | i) | (_ | i) <;>
-    simp only [RowTask.leftKind, Option.some.injEq, reduceCtorEq] at hκ <;> subst hκ <;>
-    exact ⟨_, rfl⟩
+    simp only [RowTask.leftKind, RowKind.leftFactor, Option.some.injEq, reduceCtorEq] at hκ <;>
+    subst hκ <;> exact ⟨_, rfl⟩
 
 /-- The preparations are full where a bin is not zero. -/
 theorem prep_of_bin {k : ℕ} {route : ℝ → ℝ} {d : ℝ} (hd : binFn HP k route d ≠ 0) :
@@ -184,24 +184,32 @@ theorem left_valid {κ : RowKind (Fin (HP.m + 1))} (hκ : τ.leftKind = some κ)
   have hv := hg.valid
   obtain ⟨F, l, κ', b⟩ := τ
   cases κ' with
-  | bin => simp [RowTask.leftKind] at hκ
-  | copyBin j => obtain rfl : RowKind.corr (HP.k - 1) = κ := by simpa [RowTask.leftKind] using hκ
-                 exact k_sub_valid
+  | bin => simp [RowTask.leftKind, RowKind.leftFactor] at hκ
+  | copyBin j =>
+    obtain rfl : RowKind.corr (HP.k - 1) = κ := by
+      simpa [RowTask.leftKind, RowKind.leftFactor] using hκ
+    exact k_sub_valid
   | pilotCorr i =>
     cases i with
-    | zero => simp [RowTask.leftKind] at hκ
-    | succ i => obtain rfl : RowKind.pilotCorr i = κ := by simpa [RowTask.leftKind] using hκ
-                exact Nat.lt_of_succ_lt hv
+    | zero => simp [RowTask.leftKind, RowKind.leftFactor] at hκ
+    | succ i =>
+      obtain rfl : RowKind.pilotCorr i = κ := by
+        simpa [RowTask.leftKind, RowKind.leftFactor] using hκ
+      exact Nat.lt_of_succ_lt hv
   | corr i =>
     cases i with
-    | zero => simp [RowTask.leftKind] at hκ
-    | succ i => obtain rfl : RowKind.corr i = κ := by simpa [RowTask.leftKind] using hκ
-                exact Nat.lt_of_succ_lt hv
+    | zero => simp [RowTask.leftKind, RowKind.leftFactor] at hκ
+    | succ i =>
+      obtain rfl : RowKind.corr i = κ := by
+        simpa [RowTask.leftKind, RowKind.leftFactor] using hκ
+      exact Nat.lt_of_succ_lt hv
   | score i =>
     cases i with
-    | zero => simp [RowTask.leftKind] at hκ
-    | succ i => obtain rfl : RowKind.pilotCorr i = κ := by simpa [RowTask.leftKind] using hκ
-                exact Nat.lt_of_succ_lt hv
+    | zero => simp [RowTask.leftKind, RowKind.leftFactor] at hκ
+    | succ i =>
+      obtain rfl : RowKind.pilotCorr i = κ := by
+        simpa [RowTask.leftKind, RowKind.leftFactor] using hκ
+      exact Nat.lt_of_succ_lt hv
 
 /-- The exact value of a left factor. -/
 theorem left_value {κ : RowKind (Fin (HP.m + 1))} (hκ : τ.leftKind = some κ) {m : ℕ}
@@ -280,7 +288,8 @@ theorem account_neg {j : Fin (HP.m + 1)} (hτ : τ.kind = .copyBin j) (x y : ZMo
       rw [htruth, narrowTruth, ite_eq_right hy]) x y
   have hval : rate τ.stage * HP.toHierarchyParams.atomCutoff (τ.negative.matrix B x y /
       rate τ.stage) * HP.γ (B.detMax P τ.stage HP.k y) = B.corrE P τ.stage HP.k x y := by
-    have hκ' : τ.leftKind = some (.corr (HP.k - 1)) := by rw [RowTask.leftKind, hτ]
+    have hκ' : τ.leftKind = some (.corr (HP.k - 1)) := by
+      simp only [RowTask.leftKind, hτ, RowKind.leftFactor]
     have h := left_value hg hκ' (m := HP.k) rfl x y
     refine Eq.trans h ?_
     rw [RowKind.leftMatrix, Nat.sub_add_cancel HP.k_pos]
@@ -408,21 +417,27 @@ theorem matrix_eq (hb : τ.kind ≠ .bin) (x y : ZMod P) : τ.matrix B x y = B.s
   obtain ⟨F, l, κ, b⟩ := τ
   rcases κ with _ | j | (_ | i) | (_ | i) | (_ | i)
   · exact (hb rfl).elim
-  · simp only [RowTask.matrix, RowTask.leftKind, RowKind.leftMatrix, Nat.sub_add_cancel HP.k_pos,
-      resid_eq]
+  · simp only [RowTask.matrix, RowTask.leftKind, RowKind.leftFactor, RowKind.leftMatrix,
+      Nat.sub_add_cancel HP.k_pos, resid_eq]
     rw [Matrix.add_apply, Matrix.sub_apply, Matrix.mul_apply]
     ring
-  · simp only [RowTask.matrix, RowTask.leftKind, HierarchyBase.pilotIn, pilotE_zero]
+  · simp only [RowTask.matrix, RowTask.leftKind, RowKind.leftFactor,
+      HierarchyBase.pilotIn, pilotE_zero]
     simp
-  · simp only [RowTask.matrix, RowTask.leftKind, HierarchyBase.pilotIn, RowKind.leftMatrix]
+  · simp only [RowTask.matrix, RowTask.leftKind, RowKind.leftFactor,
+      HierarchyBase.pilotIn, RowKind.leftMatrix]
     rw [Matrix.add_apply, Matrix.mul_apply, sub_zero]
-  · simp only [RowTask.matrix, RowTask.leftKind, HierarchyBase.corrIn, corrE_zero]
+  · simp only [RowTask.matrix, RowTask.leftKind, RowKind.leftFactor,
+      HierarchyBase.corrIn, corrE_zero]
     simp
-  · simp only [RowTask.matrix, RowTask.leftKind, HierarchyBase.corrIn, RowKind.leftMatrix]
+  · simp only [RowTask.matrix, RowTask.leftKind, RowKind.leftFactor,
+      HierarchyBase.corrIn, RowKind.leftMatrix]
     rw [Matrix.add_apply, Matrix.mul_apply, sub_zero]
-  · simp only [RowTask.matrix, RowTask.leftKind, HierarchyBase.pilotIn, pilotE_zero]
+  · simp only [RowTask.matrix, RowTask.leftKind, RowKind.leftFactor,
+      HierarchyBase.pilotIn, pilotE_zero]
     simp
-  · simp only [RowTask.matrix, RowTask.leftKind, HierarchyBase.pilotIn, RowKind.leftMatrix]
+  · simp only [RowTask.matrix, RowTask.leftKind, RowKind.leftFactor,
+      HierarchyBase.pilotIn, RowKind.leftMatrix]
     rw [Matrix.add_apply, Matrix.mul_apply, sub_zero]
 
 omit hg in
@@ -617,7 +632,8 @@ theorem sum_account (hd : 2 * entryCap HP ≤ 16 ^ d) (x y : ZMod P) :
         rw [binPart, zero_div, binFn_zero HP k _ (by norm_num), mul_zero]
   · -- the residual
     have hb : τ.kind ≠ .bin := by rw [hk]; simp
-    have hκ : τ.leftKind = some (.corr (HP.k - 1)) := by rw [RowTask.leftKind, hk]
+    have hκ : τ.leftKind = some (.corr (HP.k - 1)) := by
+      simp only [RowTask.leftKind, hk, RowKind.leftFactor]
     have hset : lineSet n d τ = insert .neg (insert .tail ((binRange n d τ.stage).image .direct ∪
         if τ.leftKind.isSome then (binRange n d τ.stage).image .product else ∅)) := by
       simp only [lineSet, hk, hκ, Option.isSome_some, ↓reduceIte]

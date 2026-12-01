@@ -502,7 +502,8 @@ theorem exists_linePaid (pad : ℕ) (hd : 2 * entryCap HP ≤ 16 ^ pad) : ∃ c 
       · exact (linePaid_copy hCb hM hready hE hshape hLκ hκ (by omega) (by rw [hs]; exact hkk)
           i j).mono hCb0 (by linarith)
   · have hb : τ.kind ≠ .bin := by rw [hk]; simp
-    have hκ' : τ.leftKind = some (.corr (HP.k - 1)) := by rw [RowTask.leftKind, hk]
+    have hκ' : τ.leftKind = some (.corr (HP.k - 1)) := by
+      simp only [RowTask.leftKind, hk, RowKind.leftFactor]
     simp only [lineSet, hk, mem_insert, mem_union, mem_image] at hix
     rcases hix with rfl | rfl | ⟨k, hkk, rfl⟩ | ⟨k, hkk, rfl⟩
     · exact (linePaid_neg hCb hM hready hE hk).mono hCb0 (by linarith)

@@ -235,8 +235,8 @@ private theorem DescKind.fitsData_ofTask {HP : FourthRootHierarchyParams 16 1 16
   all_goals
     cases κ <;>
       simp [DescKind.fitsData, RowTaskData.ofTask, RowFrameData.ofFrame, selectKind, kindFlags,
-        DescKind.Fits, DescKind.line, lineSet, binRange, lineExponent, RowTask.leftKind, and_comm,
-        decide_eq_true_eq] <;> grind
+        DescKind.Fits, DescKind.line, lineSet, binRange, lineExponent, RowTask.leftKind,
+        RowKind.leftFactor, and_comm, decide_eq_true_eq] <;> grind
 
 private theorem budget_descKindFits (p : EstimatorParams) {τ : α → RowTaskData m}
     (hD : ComputableInSpace D encIn encDesc Bs)

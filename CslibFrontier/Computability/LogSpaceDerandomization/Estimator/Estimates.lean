@@ -100,12 +100,7 @@ variable (τ : RowTask P HP)
 
 /-- The kind of the left factors of the products of a task. -/
 @[expose] def leftKind : Option (RowKind (Fin (HP.m + 1))) :=
-  match τ.kind with
-  | .pilotCorr (i + 1) => some (.pilotCorr i)
-  | .score (i + 1) => some (.pilotCorr i)
-  | .corr (i + 1) => some (.corr i)
-  | .copyBin _ => some (.corr (HP.k - 1))
-  | _ => none
+  τ.kind.leftFactor HP.k
 
 /-- The left factor of a product. -/
 @[expose] def left (κ : RowKind (Fin (HP.m + 1))) : RowTask P HP := ⟨τ.leftFrame, τ.stage, κ, false⟩
@@ -173,7 +168,7 @@ inductive LineIx (S : Type)
   | .bin, 0 => insert .tail (K.image .exact)
   | .bin, _ + 1 => insert .tail
       ((K ×ˢ (univ : Finset (Fin (HP.m + 1) × Fin (HP.m + 1)))).image
-        fun q => .copy q.1 q.2.1 q.2.2)
+        fun (k, i, j) => .copy k i j)
   | .copyBin _, _ => insert .neg (insert .tail (K.image .direct ∪ K.image .product))
   | _, _ => insert .tail (K.image .direct ∪ if τ.leftKind.isSome then K.image .product else ∅)
 

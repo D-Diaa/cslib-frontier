@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Task
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Finite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Sum
 import Mathlib.Tactic.FinCases
 
 /-!
@@ -70,5 +71,34 @@ theorem cases_inSpace {β : Type} {encB : β ↪ List Bool} (m : ℕ) (bin : β)
       (encoding m) encB fun k => (encoding m k).length :=
   ((optionElim bin (sumElim hc hi)).of_encIn_eq (storedKind m) fun _ => rfl).of_enc_eq
     fun k => by cases k <;> rfl
+
+private noncomputable abbrev encIndexed : Fin 3 × ℕ ↪ List Bool :=
+  encPair (encFinite (Fin 3)) encNat
+
+private def lowerIndexed (m : ℕ) (p : Fin 3 × ℕ) : RowKind (Fin (m + 1)) :=
+  if p.1 = 1 then .corr (p.2 - 1) else .pilotCorr (p.2 - 1)
+
+private theorem lowerIndexed_inSpace (m : ℕ) :
+    ComputableInSpace (lowerIndexed m) encIndexed (encoding m)
+      fun r => (encIndexed r).length := by
+  have ht := budget_finite (encC := encFinite (Fin 3))
+    (fun t : Fin 3 => if t = 1 then 1 else 0) (fst (encFinite (Fin 3)) encNat)
+  have hi := budget_natSub (snd (encFinite (Fin 3)) encNat) (budget_const 1)
+  refine (budget_optionSome (budget_sumInr (encB := encFinite (Fin (m + 1)))
+    (budget_prod ht hi))).of_enc_eq ?_
+  rintro ⟨tag, i⟩
+  fin_cases tag <;> rfl
+
+/-- Select the left product kind in space linear in the stored row kind. -/
+theorem leftFactor_inSpace (m rounds : ℕ) :
+    ComputableInSpace (RowKind.leftFactor (S := Fin (m + 1)) rounds) (encoding m)
+      (encOption (encoding m)) fun k => (encoding m k).length := by
+  have hi := budget_natEq (snd (encFinite (Fin 3)) encNat) (budget_const 0)
+  refine (cases_inSpace m none (budget_const (some (.corr (rounds - 1))))
+    (budget_ite hi (budget_const none) (budget_optionSome (lowerIndexed_inSpace m)))).of_enc_eq ?_
+  intro k
+  cases k with
+  | bin | copyBin => rfl
+  | pilotCorr i | corr i | score i => cases i <;> rfl
 
 end Matrix.HierarchyParams.H4RankEnvironment.RowKind

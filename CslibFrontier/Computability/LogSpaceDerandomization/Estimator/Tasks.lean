@@ -99,6 +99,13 @@ inductive RowKind (S : Type)
   /-- The scores of a detector. -/
   | score (i : ℕ)
 
+/-- Resolve the left factor of a product from the parent kind and correction-round count. -/
+@[expose] def RowKind.leftFactor {S : Type} (rounds : ℕ) : RowKind S → Option (RowKind S)
+  | .pilotCorr (i + 1) | .score (i + 1) => some (.pilotCorr i)
+  | .corr (i + 1) => some (.corr i)
+  | .copyBin _ => some (.corr (rounds - 1))
+  | _ => none
+
 /-- The kinds of the vector tasks. -/
 inductive VecKind
   /-- A detector. -/
