@@ -526,8 +526,8 @@ theorem run_mulRound (c : Par4) :
 
 theorem run_mulBand (c : Par1) :
     ((mulBand encB hQ).script c).run oracle s = (resBand x y c, s) :=
-  Proc.run_forRange hn c fun r i => Proc.run_forRange hn (c, r, i) fun r' i' =>
-    Proc.run_forRange hn ((c, r, i), r', i') fun r'' i'' =>
+  Proc.run_forRange hn c fun r i _ _ => Proc.run_forRange hn (c, r, i) fun r' i' _ _ =>
+    Proc.run_forRange hn ((c, r, i), r', i') fun r'' i'' _ _ =>
       run_mulRound encB hQ hx hy hn (((c, r, i), r', i'), r'', i'')
 
 theorem run_mulRes (t : ℕ) : ((mulRes encB hQ).script t).run oracle s =
@@ -535,8 +535,8 @@ theorem run_mulRes (t : ℕ) : ((mulRes encB hQ).script t).run oracle s =
   have h : ((mulBands encB hQ).script t).run oracle s = (resAll x y t, s) := by
     rw [mulBands, resAll]
     exact Proc.run_forDown (hi := maxBand) (g := fun r i => resBand x y (t, r, i)) hn t
-      fun r i => run_mulBand encB hQ hx hy hn (t, r, i)
-  rw [mulRes, Proc.script_map, Proc.run_mapScript, h, divBase_eq]
+      fun r i _ => run_mulBand encB hQ hx hy hn (t, r, i)
+  rw [mulRes, Proc.script_map, Proc.run_bind_ret, h, divBase_eq]
 
 omit hx hy hn in
 /-- A fold of steps that add a term modulo `W`. -/
@@ -683,7 +683,7 @@ theorem run_mulProc (t : ℕ)
       (toDig (diffDigit (mulApprox (fun j => (x j).val) (fun j => (y j).val)) t), s) := by
   have hN := mulApprox_isScaledApprox (isSignedStream_val x) (isSignedStream_val y)
   rw [mulProc, Proc.script_seq, Proc.run_seqScript _ _ (run_mulRes encB hQ hx hy hn t) hn,
-    Proc.script_map, Proc.run_mapScript, Proc.script_comap, run_mulRes encB hQ hx hy hn]
+    Proc.script_map, Proc.run_bind_ret, Proc.script_comap, run_mulRes encB hQ hx hy hn]
   refine Prod.ext (congrArg toDig ?_) rfl
   rw [← decodeDiffResidue_eq_diffDigit (q := 4) le_rfl hv hN t]
   push_cast

@@ -114,7 +114,7 @@ theorem run_diffProc {place : Par → ℕ} {pred : Par → Par}
     ((diffProc place pred hplace hpred p p' noop).script x).run oracle s =
       (toDig (diffDigit N (place x)), s) := by
   rw [diffProc, Proc.script_seq, Proc.run_seqScript _ _ hp hn, Proc.script_map,
-    Proc.run_mapScript, Proc.script_comap, hp']
+    Proc.run_bind_ret, Proc.script_comap, hp']
   refine Prod.ext (congrArg toDig ?_) rfl
   rw [← decodeDiffResidue_eq_diffDigit (q := 4) le_rfl hz hN (place x)]
   push_cast
@@ -203,14 +203,14 @@ theorem run_operandRes (i : Fin 2) (t : ℕ) : ((operandRes encB hQ i).script t)
   have h := run_scanProc (oracle := fun q s' => oracle (q.map fun j => (i, j)) s') (s := s)
     (x := x i) encB some_space (fun j => hx i j) hn (t + 4)
   rw [← h]
-  exact Proc.run_askScript (fun q : Option ℕ => q.map fun j => (i, j)) _ (fun q s => rfl) s
+  exact Proc.run_mapAsk (fun q : Option ℕ => q.map fun j => (i, j)) _ (fun q s => rfl) s
 
 theorem run_halfRes (t : ℕ) : ∃ r : ℕ, ((halfRes encB hQ).script t).run oracle s = (r, s) ∧
     (r : ℤ) = pairAvgApprox (fun j => (x 0 j).val) (fun j => (x 1 j).val) t % 16 := by
   refine ⟨(unshift (t + 4) (shiftPrefix (x 0) (t + 4 + 1) % 2048) +
     unshift (t + 4) (shiftPrefix (x 1) (t + 4 + 1) % 2048)) % 512 / 32, ?_, ?_⟩
   · rw [halfRes, Proc.script_seq, Proc.run_seqScript _ _ (run_operandRes encB hQ hx hn 0 t) hn,
-      Proc.script_map, Proc.run_mapScript, Proc.script_comap, run_operandRes encB hQ hx hn 1 t]
+      Proc.script_map, Proc.run_bind_ret, Proc.script_comap, run_operandRes encB hQ hx hn 1 t]
   · have h₀ := unshift_cast (x 0) (t + 4)
     have h₁ := unshift_cast (x 1) (t + 4)
     rw [pairAvgApprox]
@@ -328,12 +328,12 @@ theorem run_recipRes {b : Bool} {t : ℕ} {y : ℕ → Dig}
   refine ⟨unshift (t + 8) (shiftPrefix y (t + 8 + 1) % 2048) / 128, ?_, ?_⟩
   · have h := run_scanProc (oracle := fun q s' => oracle (q.map fun j => (b, j)) s') (s := s)
       (x := y) encB some_space hy hn (t + 8)
-    rw [recipRes, Proc.script_map, Proc.run_mapScript, Proc.script_comap]
+    rw [recipRes, Proc.script_map, Proc.run_bind_ret, Proc.script_comap]
     have h' : (((scanProc encB some_space).mapAsk (fun x : ℕ × Option ℕ => x.2.map fun j => (b, j))
         (askBit_space hQ b)).script (t + 8)).run oracle s =
           (shiftPrefix y (t + 8 + 1) % 2048, s) := by
       rw [← h]
-      exact Proc.run_askScript (fun q : Option ℕ => q.map fun j => (b, j)) _ (fun q s => rfl) s
+      exact Proc.run_mapAsk (fun q : Option ℕ => q.map fun j => (b, j)) _ (fun q s => rfl) s
     rw [h']
   · rw [recip64Approx_emod_sixteen (isSignedStream_val x) hmem t, ← hyx]
     push_cast

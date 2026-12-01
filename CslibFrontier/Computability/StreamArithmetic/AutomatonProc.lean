@@ -292,8 +292,8 @@ theorem run_proc {σ : Type} {oracle : Option (Fin n × ℕ) → σ → D × σ}
     (p := fun r i => (A.round encQ encB hQ).script (t, r, i))
     (g := fun s q => A.update s q.2 (x q.2 (t + 4 - q.1))) hn (items n t)
     (fun r q _ => by simp only [round, Proc.ask, Script.run, ho]) ((A.init, A.init), fun _ => d₀)
-  change (Proc.mapScript _ (Proc.loopScript _ _ _ _)).run oracle s = _
-  rw [Proc.run_mapScript, hloop]
+  change ((Proc.loopScript _ _ _ _).bind fun _ => .ret _).run oracle s = _
+  rw [Proc.run_bind_ret, hloop]
   have h := A.foldl_items x t fun _ => d₀
   simp only [h, digit]
 

@@ -184,7 +184,7 @@ theorem run_cmpProc {c : CmpPar}
     (hn : (oracle none s).2 = s) : ((cmpProc encB hQ).script c).run oracle s =
       (⟨cmpPrefix (fun j => (optStream x c.2.1 j).val) (fun j => (optStream x c.2.2 j).val) c.1,
         cmpPrefix_mem_Icc _ _ _⟩, s) := by
-  rw [cmpProc, Proc.run_forDown hn c fun r i => run_cmpRound encB hQ (c := (c, r, i)) hx hn]
+  rw [cmpProc, Proc.run_forDown hn c fun r i _ => run_cmpRound encB hQ (c := (c, r, i)) hx hn]
   refine Prod.ext (Subtype.ext ?_) rfl
   have h (n : ℕ) (hn : n ≤ c.1 + 1) : (((List.range (c.1 + 1)).reverse.take n).foldl
       (fun (r : Cmp) i => (⟨cmpStep r ((optStream x c.2.1 (c.1 - i)).val -
@@ -283,12 +283,12 @@ theorem run_cntProc (K n i : ℕ) : ((cntProc encB hQ).script ((K, n), i)).run o
     (((Finset.range n).filter fun j => pre x i K ≤ pre x j K).card, s) := by
   have hround (r j : ℕ) : ((cntRound encB hQ).script (((K, n), i), r, j)).run oracle s =
       (if pre x i K ≤ pre x j K then r + 1 else r, s) := by
-    rw [cntRound, Proc.script_map, Proc.run_mapScript, Proc.script_comap,
+    rw [cntRound, Proc.script_map, Proc.run_bind_ret, Proc.script_comap,
       run_cmpProc encB hQ (c := (K, some j, some i)) (fun i j _ => hx i j) hn]
     refine Prod.ext ?_ rfl
     simp only [optStream, cmpPrefix_nonneg_iff (isSignedStream_val _) (isSignedStream_val _), pre]
     congr
-  rw [cntProc, Proc.run_forRange hn _ hround]
+  rw [cntProc, Proc.run_forRange hn _ fun r i _ _ => hround r i]
   refine Prod.ext ?_ rfl
   have h (m : ℕ) : (List.range' 0 m).foldl (fun r j => if pre x i K ≤ pre x j K then r + 1 else r)
     0 =
@@ -318,7 +318,7 @@ theorem run_selProc (k K n : ℕ) : ∃ b : Option ℕ, (∀ i, b = some i → i
     have hc := run_cntProc encB hQ hx hn K n i
     rw [selRound, Proc.script_seq, Proc.run_seqScript (r := cnt i) (s' := s) _ _
       (by rw [Proc.script_comap]; exact hc) hn, Proc.script_map,
-      Proc.run_mapScript, Proc.script_comap,
+      Proc.run_bind_ret, Proc.script_comap,
       run_cmpProc encB hQ (c := (K, some i, b)) (fun i j _ => hx i j) hn]
     refine Prod.ext ?_ rfl
     simp only [select, g, cnt]
@@ -362,7 +362,7 @@ theorem run_selProc (k K n : ℕ) : ∃ b : Option ℕ, (∀ i, b = some i → i
     · rw [h] at hi
       simp only [Option.some.injEq] at hi
       omega
-  · rw [selProc, Proc.run_forRange hn _ hround]
+  · rw [selProc, Proc.run_forRange hn _ fun r i _ _ => hround r i]
     rfl
   · refine le_antisymm ?_ ?_
     · rcases h₁ with h | ⟨i, h, hi, hk⟩
@@ -441,23 +441,23 @@ theorem run_rankRes (k t n : ℕ) : ∃ r : ℕ,
       (s := s) (x := y) encB some_space (fun j => Prod.ext rfl hn) hn (t + 4)
     refine ⟨0, ?_, ?_⟩
     · rw [rankRes, Proc.script_seq, Proc.run_seqScript (r := none) (s' := s) _ _
-        (by rw [Proc.script_comap]; exact hb) hn, pickRes, Proc.script_map, Proc.run_mapScript]
+        (by rw [Proc.script_comap]; exact hb) hn, pickRes, Proc.script_map, Proc.run_bind_ret]
       refine Prod.ext rfl ?_
       rw [show ((((scanProc encB some_space).comap (encP' := encPick) (fun x => x.1.1 + 4)
           (budget_natAdd (fst (encPair encNat encNat) (encOption encNat)).fst'
             (budget_const 4))).mapAsk pickAsk (pickAsk_space hQ)).script ((t, n), none)).run
-          oracle s = _ from (Proc.run_askScript (fun q => pickAsk (((t, n), none), q)) _
+          oracle s = _ from (Proc.run_mapAsk (fun q => pickAsk (((t, n), none), q)) _
             (fun q s' => rfl) s).trans hscan]
     · simp [intPrefix, optStream, zeroDig]
   · have hscan := run_scanProc (oracle := fun q s' => oracle (pickAsk (((t, n), some i), q)) s')
       (s := s) (x := x i) encB some_space (fun j => hx i j) hn (t + 4)
     refine ⟨unshift (t + 4) (shiftPrefix (x i) (t + 4 + 1) % 2048) % 256 / 16, ?_, ?_⟩
     · rw [rankRes, Proc.script_seq, Proc.run_seqScript (r := some i) (s' := s) _ _
-        (by rw [Proc.script_comap]; exact hb) hn, pickRes, Proc.script_map, Proc.run_mapScript,
+        (by rw [Proc.script_comap]; exact hb) hn, pickRes, Proc.script_map, Proc.run_bind_ret,
         show ((((scanProc encB some_space).comap (encP' := encPick) (fun x => x.1.1 + 4)
           (budget_natAdd (fst (encPair encNat encNat) (encOption encNat)).fst'
             (budget_const 4))).mapAsk pickAsk (pickAsk_space hQ)).script ((t, n), some i)).run
-          oracle s = _ from (Proc.run_askScript (fun q => pickAsk (((t, n), some i), q)) _
+          oracle s = _ from (Proc.run_mapAsk (fun q => pickAsk (((t, n), some i), q)) _
             (fun q s' => rfl) s).trans hscan]
       rfl
     · have h := unshift_cast (x i) (t + 4)

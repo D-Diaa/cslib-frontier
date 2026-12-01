@@ -89,7 +89,7 @@ noncomputable def prefixProc : Proc encNat encQ encB encNat :=
 theorem run_prefixProc {σ : Type} {oracle : Option ℕ → σ → Dig × σ} {s : σ} {x : ℕ → Dig}
     (hx : ∀ j, oracle (some j) s = (x j, s)) (hn : (oracle none s).2 = s) (K : ℕ) :
     ((prefixProc encB hQ).script K).run oracle s = (shiftPrefix x (K + 1), s) := by
-  rw [prefixProc, Proc.run_forRange (g := fun r i => 2 * r + digNat (x i)) hn K fun r i => by
+  rw [prefixProc, Proc.run_forRange (g := fun r i => 2 * r + digNat (x i)) hn K fun r i _ _ => by
     simp only [prefixRound, Proc.ask, Script.run, hx]]
   refine Prod.ext ?_ rfl
   have h (n : ℕ) : (List.range' 0 n).foldl (fun r i => 2 * r + digNat (x i)) 0 =
