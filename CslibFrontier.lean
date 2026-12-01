@@ -35,6 +35,7 @@ public import CslibFrontier.Algorithms.Reachability.MinIsolation.Generator.Strea
 public import CslibFrontier.Computability.TreeEval.Ary.Packed
 public import CslibFrontier.Algorithms.WordRAM.PPSZ.Odometer
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.Universal.NativeHandler
+public import CslibFrontier.Computability.Circuit.Boolean.LocalValueGame
 public import CslibFrontier.DataStructure.VanEmdeBoas.WordRAM.Call
 public import CslibFrontier.GameTheory.LoadBalancing.BallsIntoBins
 public import CslibFrontier.Foundations.Computability.RecursiveInJoin
@@ -7307,6 +7308,7 @@ public import CslibFrontier.Crypto.Computational.GGM.Reduction
 public import CslibFrontier.Computability.Circuit.Boolean.ShannonSynthesis
 public import CslibFrontier.Logics.RealArithmetic.FormulaBooleanEvaluation
 public import CslibFrontier.Computability.MCSP.Multi.NP
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Alternating.WordGameTime
 public import CslibFrontier.Computability.Circuit.Frontier.Layouts.Median
 public import CslibFrontier.Foundations.Data.Code.ProximityGap.Johnson.Params
 public import CslibFrontier.Computability.Circuit.Frontier.Compiler.Hypergraph.Gaussian.WalkKernel
@@ -8550,6 +8552,7 @@ public import CslibFrontier.Foundations.BooleanAnalysis.FiberWeight
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Flag.Window
 public import CslibFrontier.Algorithms.WordRAM.Refuter4n.PackedApply
 public import CslibFrontier.Computability.Complexity.Classes.MIP.Correction
+public import CslibFrontier.Computability.Circuit.Boolean.LocalValueGame.Machine
 public import CslibFrontier.Foundations.Data.Matrix.Permanent.Determinant
 public import CslibFrontier.Foundations.Probability.Gaussian.NoiseOperator
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhp
