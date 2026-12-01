@@ -73,7 +73,8 @@ namespace RowFrameData
 @[expose] def childFrame (F : RowFrameData) (k : ℕ) : RowFrameData :=
   { F with a := k, t := max F.a k }
 
-private theorem budget_childUsage {α : Type} {enc : α ↪ List Bool} {S k : α → ℕ}
+/-- Compute the larger exponent used by a same-endpoint child or exact line. -/
+theorem budget_childUsage {α : Type} {enc : α ↪ List Bool} {S k : α → ℕ}
     {F : α → RowFrameData} (hF : ComputableInSpace F enc encRowFrameData S)
     (hk : ComputableInSpace k enc encNat S) :
     ComputableInSpace (fun x => max (F x).a (k x)) enc encNat S := by

@@ -24,3 +24,7 @@ private def env : EnvData 3 :=
 -- The empty word fits the retained source even though the terminal lies outside its mask.
 example : frame.sourceFits 3 3 [] env 0 = true ∧
     frame.terminalFits 3 3 1 [] env 0 = false := by decide
+
+-- The exact line still uses the row's narrower mask when its own exponent is zero.
+example : frame.terminalFits 3 3 0 [] env 0 = true ∧
+    frame.exactTarget 3 3 0 env 0 = false := by decide

@@ -42,6 +42,10 @@ def terminalFits (F : RowFrameData) (P m b : ℕ) (w : List (Letter 3)) (σ : En
     (y : ℕ) : Bool :=
   endpointFits P m b F.terminal F.st w σ y
 
+/-- Test the target of an exact line, at the larger of the row and line exponents. -/
+@[expose] def exactTarget (F : RowFrameData) (P m k : ℕ) (σ : EnvData 3) (y : ℕ) : Bool :=
+  F.terminalFits P m (max F.a k) [] σ y
+
 /-- Move a stored environment by the word at the given terminal exponent. -/
 def move (F : RowFrameData) (P b : ℕ) (w : List (Letter 3)) (σ : EnvData 3) : EnvData 3 :=
   pairMoveData P F.source F.terminal (sideData P F.u) (sideData P b) (w.map Letter.wrapped) σ
@@ -77,6 +81,13 @@ theorem terminalFits_ofFrame (F : RowFrame P 3) (b : ℕ) (w : List (Letter 3))
     (ofFrame F).terminalFits P HP.m b w (ofEnv σ) y.val = true ↔
       F.TerminalFits (copyBase P HP) b (w.map Letter.wrapped) σ y :=
   endpointFits_ofEnv (HP := HP) b F.terminal F.st w σ y
+
+/-- The runtime target test uses the same mask as the exact line. -/
+theorem exactTarget_ofFrame (F : RowFrame P 3) (k : ℕ) (σ : Environment P 3) (y : ZMod P) :
+    (ofFrame F).exactTarget P HP.m k (ofEnv σ) y.val = true ↔
+      F.Y (copyBase P HP) (max F.a k) σ y := by
+  rw [exactTarget, terminalFits_ofFrame (HP := HP)]
+  simp [ofFrame, RowFrame.TerminalFits, ChannelFits]
 
 /-- Moving a stored environment agrees with the descriptor's environment move. -/
 theorem move_ofFrame (F : RowFrame P 3) (b : ℕ) (w : List (Letter 3)) (σ : Environment P 3) :
@@ -118,6 +129,13 @@ theorem budget_terminalFits (m : ℕ) (hF : ComputableInSpace F enc encRowFrameD
     ComputableInSpace (fun x => (F x).terminalFits (π x) m (b x) (w x) (σ x) (v x)) enc encBool S :=
   budget_endpointFits m hP hb (encRowFrameData_terminal_budget hF) (encRowFrameData_st_budget hF)
     hw hσ hv
+
+/-- The target test used in either direction of an exact move fits the common register budget. -/
+theorem budget_exactTarget (m : ℕ) (hF : ComputableInSpace F enc encRowFrameData S)
+    (hP : ComputableInSpace π enc encNat S) (hb : ComputableInSpace b enc encNat S)
+    (hσ : ComputableInSpace σ enc (encEnvData 3) S) (hv : ComputableInSpace v enc encNat S) :
+    ComputableInSpace (fun x => (F x).exactTarget (π x) m (b x) (σ x) (v x)) enc encBool S :=
+  budget_terminalFits m hF hP (budget_childUsage hF hb) (budget_const []) hσ hv
 
 /-- Moving the stored environment stays within the common register budget. -/
 theorem budget_move (hF : ComputableInSpace F enc encRowFrameData S)
