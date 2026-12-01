@@ -34,6 +34,8 @@ without the endpoint, and if it fits the endpoint.
 ## Main results
 
 * `RowFrame.sparse_walk`: the terms of a walk, by numbers.
+* `Desc.Admissible.steps_le`, `Desc.Admissible.budget_lt`, `Desc.Admissible.lineOffset_lt`: the
+  words have length `O(d)`, the budgets decrease, and the lines have scales below `d`.
 * `sparse_rowIncrement`: an increment is the sum of its terms.
 * `rowIncrement_eq_zero`: an increment vanishes where no term ends.
 * `retained_of_descPos`: the endpoints lie in the mask of the rank.
@@ -151,9 +153,9 @@ theorem slackSteps_le {I : Type*} {l M d r : ℕ} {h : I → ℤ} {i : I}
     _ = 4 * l * d := by ring
 
 open Classical in
-/-- **The terms of the differences of a table**, by numbers: a difference, the number of a word, the
+/-- The terms of the differences of a table, by numbers: a difference, the number of a word, the
 sign, and a term of the table. -/
-theorem RowFrame.sparse_differences (F : RowFrame P 3) (D₀ : ZMod P) (b l M d : ℕ) (k : ℕ)
+private theorem RowFrame.sparse_differences (F : RowFrame P 3) (D₀ : ZMod P) (b l M d : ℕ) (k : ℕ)
     {C : Type*} [Fintype C] {x : ZMod P} {Z : ℕ → Environment P 3 → ZMod P → ZMod P → ℝ}
     {pt : ℕ → Environment P 3 → C → Option (ZMod P)} {val : ℕ → Environment P 3 → C → ℝ}
     (hZ : ∀ m σ, SparseSum (pt m σ) (val m σ) (Z m σ x)) (σ : Environment P 3) :
@@ -376,6 +378,38 @@ theorem admissible_iff {p : EstimatorParams} {τ : RowTask P HP} {M d : ℕ} :
 instance (p : EstimatorParams) (τ : RowTask P HP) (M d : ℕ) :
     Decidable (D.Admissible p τ M d) :=
   decidable_of_iff _ admissible_iff.symm
+
+section Facts
+
+variable {D} {p : EstimatorParams} {τ : RowTask P HP} {M d : ℕ}
+
+omit [Fact P.Prime] in
+/-- The words of admissible descriptors have at most `4 * l * d` steps. -/
+theorem Admissible.steps_le (h : D.Admissible p τ M d) :
+    D.steps p.walk τ.frame.a M d ≤ 4 * p.walk * d :=
+  slackSteps_le h.diff_lt
+
+omit [Fact P.Prime] in
+/-- Admissible descriptors read tables at smaller budgets. -/
+theorem Admissible.budget_lt (h : D.Admissible p τ M d) : D.budget τ.frame.a M d < M := by
+  have hr := h.diff_lt
+  unfold slackCount at hr
+  have hlt := lastBudget_lt (M := M) (d := d) (c := 2)
+    (h := lineOffset τ.frame.a (D.exponent τ.frame.a d))
+  have h0 : lastBudget M d 2 (lineOffset τ.frame.a (D.exponent τ.frame.a d)) ≤ M :=
+    Nat.sub_le _ _
+  unfold budget slackBudget
+  split_ifs <;> omega
+
+omit [Fact P.Prime] in
+/-- Admissible descriptors name lines of small offsets. -/
+theorem Admissible.lineOffset_lt (h : D.Admissible p τ M d) :
+    (lineOffset τ.frame.a (D.exponent τ.frame.a d)).natAbs < d := by
+  have hr := h.diff_lt
+  unfold slackCount lastBudget scaleCutoff at hr
+  omega
+
+end Facts
 
 /-- The environment that the word of a descriptor moves to. -/
 @[expose] noncomputable def move (τ : RowTask P HP) (l M d : ℕ) (σ : Environment P 3) :
