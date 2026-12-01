@@ -388,6 +388,9 @@ example :
     let a : VecCallData := ⟨⟨0, 0, [], 1, .reward⟩, 8, env⟩
     let q : VecWalkTerm := ⟨0, 0, false⟩
     (q.digitRequest a 3 3 1 2 0 31).isNone ∧
+      (q.digitPlan a.clock 1 2 31).isNone ∧
+      (q.digitPlan a.clock 1 2 32).map
+        (fun p => (p.walk.clock, p.walk.word.length, p.place)) = some (5, 4, 0) ∧
       (q.digit a 3 3 0 2 0 (fun _ => unitBitDigit 0) 0).val = -1 := by
   decide
 
