@@ -13,7 +13,7 @@ public import CslibFrontier.Computability.Complexity.Classes.LogSpace
 public import CslibFrontier.Computability.Complexity.Classes.PP
 
 /-!
-# Classical deterministic advice classes
+# Classical advice classes
 
 This module provides definitions only.
 

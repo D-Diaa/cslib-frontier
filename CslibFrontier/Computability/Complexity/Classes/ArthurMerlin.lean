@@ -55,11 +55,9 @@ the second level of the polynomial hierarchy in
 
 ## Main definitions
 
-* `Cslib.Complexity.coAM` is the class of languages whose complements belong to AM.
-
-* `Cslib.Complexity.IsMerlinArthurVerifier`, `Cslib.Complexity.MA`.
+* `Cslib.Complexity.IsMerlinArthurVerifier`, `Cslib.Complexity.MA`, `Cslib.Complexity.coMA`.
 * `Cslib.Complexity.arthurMerlinSlice`: reply-existence counting slice of an Arthur–Merlin verifier.
-* `Cslib.Complexity.IsArthurMerlinVerifier`, `Cslib.Complexity.AM`.
+* `Cslib.Complexity.IsArthurMerlinVerifier`, `Cslib.Complexity.AM`, `Cslib.Complexity.coAM`.
 
 ## Main results
 
@@ -108,6 +106,9 @@ theorem mem_MA : A ∈ MA enc ↔ ∃ (q p : Polynomial ℕ) (V : α × List Boo
     ComputableInPolyTime V (encPair enc encBits) encBool ∧
       IsMerlinArthurVerifier enc q p V A :=
   Iff.rfl
+
+/-- The complements of languages in `MA`, with respect to the same instance encoding. -/
+def coMA (enc : α ↪ List Bool) : Set (Set α) := {A | Aᶜ ∈ MA enc}
 
 /-! ### Arthur–Merlin -/
 
@@ -278,8 +279,5 @@ theorem PolyTimeReducible.mem_AM {encB : β ↪ List Bool} {B : Set β}
     fun ha => BitString.mul_two_pow_le_mul_card_filter_take (hPe a)
       (fun w => ∀ y : Fin (q.eval (encB (f a)).length) → Bool, V (f a, w ++ List.ofFn y) = false)
       ((hVB (f a)).2 fun hb => ha ((hAB a).2 hb))⟩
-
-/-- The complements of languages in `MA`, with respect to the same instance encoding. -/
-def coMA (enc : α ↪ List Bool) : Set (Set α) := {A | Aᶜ ∈ MA enc}
 
 end Cslib.Complexity

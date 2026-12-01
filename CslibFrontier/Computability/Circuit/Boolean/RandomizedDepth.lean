@@ -68,7 +68,7 @@ workspace already bounds both the number of random inputs and the circuit size p
 /-- Languages decided by a nonuniform family of polynomial-size, bounded-fan-in circuits
 of depth `O((log n) ^ i)`. Members are accepted on at least half of the random strings.
 Nonmembers are rejected on every random string. -/
-def NonuniformRNCLevel (i : ℕ) : Set (Language Bool) :=
+@[expose] def NonuniformRNCLevel (i : ℕ) : Set (Language Bool) :=
   {L | ∃ (c : ℕ) (s r : ℕ → ℕ), PolynomiallyBounded s ∧ PolynomiallyBounded r ∧
     ∀ n, ∃ C : Circuit signature (n + r n) 1,
       C.depth ≤ c * (Nat.log 2 n + 1) ^ i ∧ C.size ≤ s n ∧ HasOneSidedError C L}
@@ -92,6 +92,6 @@ theorem logspaceUniformRNCLevel_subset_nonuniformRNCLevel (i : ℕ) :
   exact ⟨c, fun n => (C n).size, r, hs, hr, fun n => ⟨C n, (hC n).1, le_rfl, (hC n).2⟩⟩
 
 /-- The languages in some randomized polylogarithmic-depth level. -/
-def NonuniformRNC : Set (Language Bool) := ⋃ i, NonuniformRNCLevel i
+@[expose] def NonuniformRNC : Set (Language Bool) := ⋃ i, NonuniformRNCLevel i
 
 end Cslib.Circuits.Boolean

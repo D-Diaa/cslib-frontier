@@ -28,7 +28,7 @@ open Turing.MultiTapeTM
 
 /-- Languages decided by a polynomial-time predicate of the input and a polynomially bounded
 `#P` count for that input. -/
-def Few {α : Type} (enc : α ↪ List Bool) : Set (Set α) :=
+@[expose] def Few {α : Type} (enc : α ↪ List Bool) : Set (Set α) :=
   {A | ∃ (f : α → ℕ) (p : Polynomial ℕ) (V : α × ℕ → Bool),
     f ∈ SharpP enc ∧ (∀ a, f a ≤ p.eval (enc a).length) ∧
       ComputableInPolyTime V (encPair enc encNat) encBool ∧

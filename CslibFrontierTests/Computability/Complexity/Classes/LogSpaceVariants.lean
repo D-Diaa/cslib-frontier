@@ -5,13 +5,15 @@ Authors: Christian Reitwiessner
 -/
 
 module
--- upstream: candidate
+-- upstream: local-only (test driver)
 
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.Counting
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.Function
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.NondeterministicOracle
 import CslibFrontier.Computability.Complexity.Classes.NP.Logarithmic
 import CslibFrontierTests.CountingAmbiguity
+
+/-! # Boundary witnesses for logspace counting, function, oracle, and `LOGNP0` definitions -/
 
 open Cslib.Complexity Cslib.Logic.FO Turing Turing.MultiTapeTM
 

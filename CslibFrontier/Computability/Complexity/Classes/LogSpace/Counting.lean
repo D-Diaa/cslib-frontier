@@ -28,6 +28,8 @@ the same first-halting configuration.
 `Mod_k L` (including parity logspace `ModL 2`) lives in
 `CslibFrontier.Computability.Complexity.Classes.LogSpace.Modular` as `Cslib.Complexity.ModL`.
 Forgetting transition multiplicities retains acceptance and the same space bound, giving `UL ⊆ NL`.
+The additions `GapL`, `LFew`, `LogFew`, `VariableModL`, `PL`, and `SPL` are definitions only
+(no theorems are proved about them in this module yet).
 
 ## Main definitions
 

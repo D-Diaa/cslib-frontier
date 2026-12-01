@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Samuel Schlesinger, Christian Reitwiessner. All rights reserved.
+Copyright (c) 2026 Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Samuel Schlesinger, Christian Reitwiessner
+Authors: Samuel Schlesinger
 -/
 
 module
@@ -29,7 +29,6 @@ An empty list at a running configuration is stuck, not a rejecting halt.
 ## Main definitions
 
 * `Turing.MultiTapeCTM`: the list-choice specialization of the common machine.
-* `Turing.MultiTapeCTM.toNTM`: the unlabelled view of counting transitions.
 * `Turing.MultiTapeCTM.lts`: labelled transitions, using the existing `Cslib.LTS` interface.
 * `Turing.MultiTapeCTM.runBranch`: replay a list of occurrence indices.
 * `Turing.MultiTapeCTM.branches`: first-halting branches of bounded length.

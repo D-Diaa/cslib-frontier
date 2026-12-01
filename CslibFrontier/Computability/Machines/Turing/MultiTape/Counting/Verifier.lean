@@ -250,9 +250,21 @@ theorem exists_guess_output_machine {α : Type} (enc : α ↪ List Bool) (p : Po
     MultiTapeCTM.exists_verifier_machine enc p f hf
   refine ⟨k, State, hfinite, machine.toNTM, clock, fun a => ?_⟩
   obtain ⟨hhalt, houtputs⟩ := hmachine a
-  refine ⟨hhalt.runsInTime_toNTM, fun output => ?_⟩
-  rw [hhalt.exists_halted_computationPath_toNTM_iff (P := fun cfg => cfg.output = output),
-    MultiTapeCTM.initCfg_toNTM, ← List.mem_map, houtputs.mem_iff]
+  refine ⟨fun path htime => hhalt.paths_halted path.toRunPath path.head_eq htime, fun output => ?_⟩
+  have hpath : (∃ path : machine.toNTM.ComputationPath (enc a),
+      path.last.Halted ∧ path.last.output = output) ↔
+      0 < machine.branchCount (· == output) (clock.eval (enc a).length)
+        (machine.initialConfig (enc a)).tapes := by
+    rw [hhalt.branchCount_pos_iff (· == output)]
+    exact ⟨fun ⟨path, hh, ho⟩ => ⟨path.toRunPath, path.head_eq, hh, beq_iff_eq.mpr ho⟩,
+      fun ⟨path, hp, hh, ho⟩ => ⟨⟨path, hp⟩, hh, beq_iff_eq.mp ho⟩⟩
+  have hmem : (∃ final ∈ machine.runList (clock.eval (enc a).length)
+      (machine.initialConfig (enc a)).tapes, (final.output == output) = true) ↔
+      output ∈ (machine.runList (clock.eval (enc a).length)
+        (machine.initialConfig (enc a)).tapes).map Cfg.output := by
+    simp only [List.mem_map, beq_iff_eq]
+  rw [hpath, hhalt.branchCount_eq_countP (· == output), List.countP_pos_iff, hmem,
+    houtputs.mem_iff]
   simp only [List.mem_map, BitString.mem_enumList, encBits_apply, eq_comm]
 
 end Turing.MultiTapeNTM

@@ -24,7 +24,7 @@ public section
 namespace Cslib.Complexity
 
 /-- The languages polynomial-time Turing reducible to simple graph isomorphism. -/
-def GI {α : Type} (enc : α ↪ List Bool) : Set (Set α) :=
+@[expose] def GI {α : Type} (enc : α ↪ List Bool) : Set (Set α) :=
   {A | PolyTimeTuringReducible enc encGraphIsomorphism A GraphIsomorphism}
 
 end Cslib.Complexity
