@@ -96,12 +96,31 @@ theorem VecWalkTerm.digitPlan_clock_add_slack_le (q : VecWalkTerm) (M walk d t :
     exact q.plan_clock_add_slack_le M walk d hw
 
 /-- Test the walk at the shared cursor and return its earlier digit request. -/
-def VecWalkDigitPlan.resolve (p : VecWalkDigitPlan) (a : VecCallData) (P m x : ℕ) :
+@[expose] def VecWalkDigitPlan.resolve (p : VecWalkDigitPlan) (a : VecCallData) (P m x : ℕ) :
     Option VecLineDigitCall :=
   (a.walkCall P m p.walk.clock p.walk.word x).map fun b => ⟨b, p.place⟩
 
+/-- Test the walk and construct its request within the existing register budget. -/
+theorem VecWalkDigitPlan.budget_resolve {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
+    {p : α → VecWalkDigitPlan} {a : α → VecCallData} {π x : α → ℕ} (m : ℕ)
+    (hp : ComputableInSpace p enc encVecWalkDigitPlan S)
+    (ha : ComputableInSpace a enc encVecCallData S) (hP : ComputableInSpace π enc encNat S)
+    (hx : ComputableInSpace x enc encNat S) :
+    ComputableInSpace (fun y => (p y).resolve (a y) (π y) m (x y))
+      enc (encOption encVecLineDigitCall) S := by
+  let w := encVecWalkDigitPlan_walk_budget hp
+  let hvisit := VecCallData.budget_walkCall m ha hP (encVecWalkPlan_clock_budget w)
+    (encVecWalkPlan_word_budget w) hx
+  let hcontext := budget_optionGetD (⟨⟨0, 0, [], 0, .reward⟩, 0, default⟩ : VecCallData) hvisit
+  let hresult := encVecLineDigitCall_mk_budget hcontext (encVecWalkDigitPlan_place_budget hp)
+  refine (budget_ite (budget_optionIsSome hvisit) (budget_optionSome hresult)
+    (budget_const none)).of_enc_eq ?_
+  intro y
+  cases h : (a y).walkCall (π y) m (p y).walk.clock (p y).walk.word (x y) <;>
+    simp [resolve, h]
+
 /-- The earlier digit needed at a given place. The outer line index and cursor are inherited. -/
-noncomputable def VecWalkTerm.digitRequest (q : VecWalkTerm) (a : VecCallData)
+@[expose] noncomputable def VecWalkTerm.digitRequest (q : VecWalkTerm) (a : VecCallData)
     (P m walk d x t : ℕ) : Option VecLineDigitCall :=
   (q.digitPlan a.clock walk d t).bind fun p => p.resolve a P m x
 
@@ -126,21 +145,10 @@ theorem VecWalkTerm.budget_digitRequest {α : Type} {enc : α ↪ List Bool} {S 
       enc (encOption encVecLineDigitCall) S := by
   let hplan := VecWalkTerm.budget_digitPlan walk hq (encVecCallData_clock_budget ha) hd ht hslack
   let p := budget_optionGetD (⟨⟨0, []⟩, 0⟩ : VecWalkDigitPlan) hplan
-  let w := encVecWalkDigitPlan_walk_budget p
-  let hvisit := VecCallData.budget_walkCall m ha hP (encVecWalkPlan_clock_budget w)
-    (encVecWalkPlan_word_budget w) hx
-  let hcontext := budget_optionGetD (⟨⟨0, 0, [], 0, .reward⟩, 0, default⟩ : VecCallData) hvisit
-  let hresult := encVecLineDigitCall_mk_budget hcontext (encVecWalkDigitPlan_place_budget p)
-  refine (budget_ite (budget_optionIsSome hplan)
-    (budget_ite (budget_optionIsSome hvisit)
-      (budget_optionSome hresult)
-      (budget_const none)) (budget_const none)).of_enc_eq ?_
+  refine (budget_ite (budget_optionIsSome hplan) (VecWalkDigitPlan.budget_resolve m p ha hP hx)
+    (budget_const none)).of_enc_eq ?_
   intro y
-  cases h : (q y).digitPlan (a y).clock walk (d y) (t y) with
-  | none => simp [digitRequest, h]
-  | some plan =>
-    cases hv : (a y).walkCall (π y) m plan.walk.clock plan.walk.word (x y) <;>
-      simp [digitRequest, h, VecWalkDigitPlan.resolve, hv]
+  cases h : (q y).digitPlan (a y).clock walk (d y) (t y) <;> simp [digitRequest, h]
 
 /-- Every digit request inherits the group's budget separation. -/
 theorem VecWalkTerm.digitRequest_clock_add_slack_le (q : VecWalkTerm) (a : VecCallData)

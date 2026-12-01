@@ -451,3 +451,15 @@ example :
     vecSumAbsolute 100 (some ⟨37, true, 5⟩) = some (37, 105) ∧
     vecSumAbsolute 100 (some ⟨37, false, 4⟩) = some (37, 96) := by
   decide
+
+open Cslib.SignedDigitStream Cslib.StreamArithmetic Turing.MultiTapeTM in
+-- A rejected cursor test skips the digit callback, which would change the state.
+example (accept : Bool) :
+    let oracle : VectorOperandRequest → ℕ → Dig × ℕ
+      | .check, s => ((if accept then toDig 1 else zeroDig), s)
+      | .digit, s => (toDig 1, s + 1)
+      | .resume, s => (zeroDig, s)
+    ((vectorOperandProc.script false).run oracle 7).2 = if accept then 8 else 7 := by
+  intro oracle
+  rw [run_vectorOperandProc false accept oracle 7 rfl rfl]
+  cases accept <;> rfl

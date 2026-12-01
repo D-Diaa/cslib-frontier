@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Vect
 public import CslibFrontier.Computability.StreamArithmetic.SumProc
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatPow
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcGuard
 import CslibFrontier.Foundations.Data.Fin.Prod
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
 import CslibFrontier.Computability.StreamArithmetic.FrameBounds
@@ -123,11 +124,67 @@ enc_structure encVecGroupDigitCall : VecGroupDigitCall where
 
 end
 
+/-- The selected line, sign and walk plan for a flat group operand. -/
+structure VecGroupDigitPlan where
+  /-- Index of the line in the scan. -/
+  line : ℕ
+  /-- Whether the sign of the walk term is positive. -/
+  positive : Bool
+  /-- The word and digit target to use if the cursor test passes. -/
+  digit : VecWalkDigitPlan
+
+noncomputable section
+
+/-- Frame the line and sign before the scheduled lookup. -/
+enc_structure encVecGroupDigitPlan : VecGroupDigitPlan where
+  line : encNat, positive : encBool, digit : encVecWalkDigitPlan
+
+end
+
+/-- Select the earlier line, decode its word and align the digit without reading the cursor. -/
+noncomputable def vecGroupDigitPlan (M walk d i t : ℕ) : Option VecGroupDigitPlan :=
+  let slot := VecPrefixSlot.decode d (vecGroupWordCount walk d) i
+  (slot.term.digitPlan M walk d t).map fun p => ⟨slot.line, slot.term.positive, p⟩
+
+/-- Reconstruct the group operand plan using the registers and the slack of its group. -/
+theorem budget_vecGroupDigitPlan {α : Type} {enc : α ↪ List Bool} {S M d i t : α → ℕ}
+    (walk : ℕ) (hM : ComputableInSpace M enc encNat S) (hd : ComputableInSpace d enc encNat S)
+    (hi : ComputableInSpace i enc encNat S) (ht : ComputableInSpace t enc encNat S)
+    (hslack : d ≼ S) :
+    ComputableInSpace (fun y => vecGroupDigitPlan (M y) walk (d y) (i y) (t y))
+      enc (encOption encVecGroupDigitPlan) S := by
+  let hslot := VecPrefixSlot.budget_decode hd (budget_vecGroupWordCount walk hd hslack) hi
+  let hterm := encVecPrefixSlot_term_budget hslot
+  let hp := VecWalkTerm.budget_digitPlan walk hterm hM hd ht hslack
+  let p := budget_optionGetD (⟨⟨0, []⟩, 0⟩ : VecWalkDigitPlan) hp
+  refine (budget_ite (budget_optionIsSome hp)
+    (budget_optionSome (encVecGroupDigitPlan_mk_budget (encVecPrefixSlot_line_budget hslot)
+      (encVecWalkTerm_positive_budget hterm) p)) (budget_const none)).of_enc_eq ?_
+  intro y
+  let slot := VecPrefixSlot.decode (d y) (vecGroupWordCount walk (d y)) (i y)
+  cases h : slot.term.digitPlan (M y) walk (d y) (t y) <;>
+    dsimp only [slot] at h <;> simp [vecGroupDigitPlan, h]
+
+/-- Apply the cursor test to the reconstructed group operand. -/
+def VecGroupDigitPlan.resolve (p : VecGroupDigitPlan) (a : VecCallData) (P m x : ℕ) :
+    Option VecGroupDigitCall :=
+  (p.digit.resolve a P m x).map fun req => ⟨p.line, p.positive, req⟩
+
 /-- Translate a flat operand into its earlier line digit call, or reject it. -/
 noncomputable def VecCallData.groupDigitRequest (a : VecCallData)
     (P m walk d x i t : ℕ) : Option VecGroupDigitCall :=
-  let slot := VecPrefixSlot.decode d (vecGroupWordCount walk d) i
-  (slot.term.digitRequest a P m walk d x t).map fun req => ⟨slot.line, slot.term.positive, req⟩
+  (vecGroupDigitPlan a.clock walk d i t).bind fun p => p.resolve a P m x
+
+private theorem VecCallData.groupDigitRequest_eq_term (a : VecCallData)
+    (P m walk d x i t : ℕ) :
+    let slot := VecPrefixSlot.decode d (vecGroupWordCount walk d) i
+    a.groupDigitRequest P m walk d x i t =
+      (slot.term.digitRequest a P m walk d x t).map
+        fun req => ⟨slot.line, slot.term.positive, req⟩ := by
+  intro slot
+  cases h : slot.term.digitPlan a.clock walk d t <;> dsimp only [slot] at h <;>
+    simp [groupDigitRequest, vecGroupDigitPlan, VecGroupDigitPlan.resolve,
+      VecWalkTerm.digitRequest, slot, h]
 
 /-- Decode and translate the flat operand using the shared registers and the slack of its group. -/
 theorem VecCallData.budget_groupDigitRequest {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
@@ -138,36 +195,145 @@ theorem VecCallData.budget_groupDigitRequest {α : Type} {enc : α ↪ List Bool
     (hslack : d ≼ S) :
     ComputableInSpace (fun y => (a y).groupDigitRequest (π y) m walk (d y) (x y) (i y) (t y))
       enc (encOption encVecGroupDigitCall) S := by
-  let hslot := VecPrefixSlot.budget_decode hd (budget_vecGroupWordCount walk hd hslack) hi
-  let hterm := encVecPrefixSlot_term_budget hslot
-  let hreq := VecWalkTerm.budget_digitRequest m walk hterm ha hP hd hx ht hslack
+  let hplan := budget_vecGroupDigitPlan walk (encVecCallData_clock_budget ha) hd hi ht hslack
+  let p := budget_optionGetD (⟨0, false, ⟨⟨0, []⟩, 0⟩⟩ : VecGroupDigitPlan) hplan
+  let hreq := VecWalkDigitPlan.budget_resolve m (encVecGroupDigitPlan_digit_budget p) ha hP hx
   let fallback : VecLineDigitCall := ⟨⟨⟨0, 0, [], 0, .reward⟩, 0, default⟩, 0⟩
-  refine (budget_ite (budget_optionIsSome hreq)
-    (budget_optionSome (encVecGroupDigitCall_mk_budget (encVecPrefixSlot_line_budget hslot)
-      (encVecWalkTerm_positive_budget hterm) (budget_optionGetD fallback hreq)))
+  let hcall := encVecGroupDigitCall_mk_budget (encVecGroupDigitPlan_line_budget p)
+    (encVecGroupDigitPlan_positive_budget p) (budget_optionGetD fallback hreq)
+  refine (budget_ite (budget_optionIsSome hplan)
+    (budget_ite (budget_optionIsSome hreq) (budget_optionSome hcall) (budget_const none))
     (budget_const none)).of_enc_eq ?_
   intro y
-  let slot := VecPrefixSlot.decode (d y) (vecGroupWordCount walk (d y)) (i y)
-  cases h : slot.term.digitRequest (a y) (π y) m walk (d y) (x y) (t y) <;>
-    dsimp only [slot] at h <;> simp [groupDigitRequest, h]
+  cases hp : vecGroupDigitPlan (a y).clock walk (d y) (i y) (t y) with
+  | none => simp [groupDigitRequest, hp]
+  | some plan =>
+    cases hr : plan.digit.resolve (a y) (π y) m (x y) <;>
+      simp [groupDigitRequest, VecGroupDigitPlan.resolve, hp, hr]
 
 /-- Every saved group operand descends to an earlier budget by at least the group's slack. -/
 theorem VecCallData.groupDigitRequest_clock_add_slack_le (a : VecCallData)
     (P m walk d x i t : ℕ) {b : VecGroupDigitCall}
     (h : a.groupDigitRequest P m walk d x i t = some b) :
     b.request.context.clock + d ≤ a.clock := by
+  rw [groupDigitRequest_eq_term] at h
   obtain ⟨req, hreq, rfl⟩ := Option.map_eq_some_iff.mp h
   exact VecWalkTerm.digitRequest_clock_add_slack_le _ _ _ _ _ _ _ _ hreq
 
-/-- A group scan reconstructs the earlier line request from the operand number and
-place. It applies the walk sign to each answer and returns zero for an absent request. -/
+/-- The guarded operand read checks the shared cursor before descending to a line. -/
+inductive VectorOperandRequest where
+  /-- Read the walk guard at the current cursor. -/
+  | check
+  /-- Request the digit from the earlier line. -/
+  | digit
+  /-- Resume between the two procedures. -/
+  | resume
+  deriving Fintype
+
+/-- Use a fixed finite encoding for the cursor test, digit request and resume tag. -/
+noncomputable abbrev encVectorOperandRequest : VectorOperandRequest ↪ List Bool := encFinite _
+
+private noncomputable def vectorOperandCheck :
+    Proc encBool encVectorOperandRequest encDig encBool :=
+  Proc.ask (fun _ => VectorOperandRequest.check) (fun (_, a) => decide (a ≠ zeroDig))
+    (budget_const VectorOperandRequest.check)
+    (budget_finite (fun a => decide (a ≠ zeroDig)) (snd encBool encDig))
+
+private noncomputable def vectorOperandRead :
+    Proc (encPair encBool encBool) encVectorOperandRequest encDig encDig :=
+  let hd := snd (encPair encBool encBool) encDig
+  let hsign := budget_ite (fst (encPair encBool encBool) encDig).fst' hd (budget_finite negDig hd)
+  (Proc.ask (fun _ => VectorOperandRequest.digit)
+    (fun ((positive, _), a) => if positive then a else negDig a)
+    (budget_const VectorOperandRequest.digit) hsign).guard zeroDig (snd encBool encBool)
+
+/-- Test the cursor, then read the earlier digit if admitted and apply the walk sign.
+The parameter is the sign bit. The walk and the target are reconstructed from the caller. -/
+noncomputable def vectorOperandProc : Proc encBool encVectorOperandRequest encDig encDig :=
+  vectorOperandCheck.seq vectorOperandRead .resume
+
+/-- There is a uniform bound for all phases of the guarded operand procedure. -/
+theorem vectorOperandProc_length :
+    ∃ C : ℕ, ∀ z : vectorOperandProc.Z, (vectorOperandProc.enc z).length ≤ C := by
+  refine ⟨8, ?_⟩
+  intro z
+  change Unit ⊕ Bool × Option Unit at z
+  rcases z with u | ⟨b, o⟩
+  · cases u
+    decide
+  · cases o with
+    | none => cases b <;> decide
+    | some u =>
+      cases u
+      cases b <;> decide
+
+/-- A rejected guard returns zero without requesting a line or changing the state. -/
+theorem run_vectorOperandProc {S : Type} (positive accepted : Bool)
+    (oracle : VectorOperandRequest → S → Dig × S) (s : S)
+    (hcheck : oracle .check s = ((if accepted then toDig 1 else zeroDig), s))
+    (hresume : (oracle .resume s).2 = s) :
+    (vectorOperandProc.script positive).run oracle s =
+      if accepted then
+        let (a, state) := oracle .digit s
+        (if positive then a else negDig a, state)
+      else (zeroDig, s) := by
+  have hbit : decide (toDig 1 ≠ zeroDig) = true := by decide
+  have hc : (vectorOperandCheck.script positive).run oracle s = (accepted, s) := by
+    change (decide ((oracle .check s).1 ≠ zeroDig), (oracle .check s).2) = _
+    rw [hcheck]
+    cases accepted <;> simp [hbit]
+  rw [vectorOperandProc, Proc.script_seq, Proc.run_seqScript _ _ hc hresume,
+    vectorOperandRead, Proc.run_guard]
+  cases accepted with
+  | false => rfl
+  | true =>
+    change ((if positive then (oracle .digit s).1 else negDig (oracle .digit s).1),
+      (oracle .digit s).2) = _
+    cases oracle .digit s
+    rfl
+
+/-- The line request is computed from the plan without consulting the cursor. -/
+def VecGroupDigitPlan.target (p : VecGroupDigitPlan) (a : VecCallData) (P : ℕ) :
+    VecGroupDigitCall :=
+  ⟨p.line, p.positive, ⟨a.walkTarget P p.digit.walk.clock p.digit.walk.word, p.digit.place⟩⟩
+
+/-- When the walk fits, its request is the target prepared from the context alone. -/
+theorem VecGroupDigitPlan.resolve_eq (p : VecGroupDigitPlan) (a : VecCallData) (P m x : ℕ) :
+    p.resolve a P m x =
+      if a.walkFits P m p.digit.walk.word x then some (p.target a P) else none := by
+  by_cases h : a.walkFits P m p.digit.walk.word x <;>
+    simp [resolve, VecWalkDigitPlan.resolve, VecCallData.walkCall, target, h]
+
+/-- Run the operand's guarded read. An absent plan or a failed cursor test gives zero. -/
 noncomputable def VecCallData.groupReply {S : Type} (a : VecCallData) (P m walk d x : ℕ)
     (line : VecGroupDigitCall → S → Dig × S) (q : Option (ℕ × ℕ)) (s : S) : Dig × S :=
-  match q.bind (fun (i, j) => a.groupDigitRequest P m walk d x i j) with
+  match q.bind (fun (i, j) => vecGroupDigitPlan a.clock walk d i j) with
   | none => (zeroDig, s)
-  | some b =>
-    let (digit, state) := line b s
-    (if b.positive then digit else negDig digit, state)
+  | some p => (vectorOperandProc.script p.positive).run (fun rq state =>
+      match rq with
+      | .check => ((if a.walkFits P m p.digit.walk.word x then toDig 1 else zeroDig), state)
+      | .digit => line (p.target a P) state
+      | .resume => (zeroDig, state)) s
+
+private theorem VecCallData.groupReply_eq {S : Type} (a : VecCallData) (P m walk d x : ℕ)
+    (line : VecGroupDigitCall → S → Dig × S) (q : Option (ℕ × ℕ)) (s : S) :
+    a.groupReply P m walk d x line q s =
+      match q.bind (fun (i, j) => a.groupDigitRequest P m walk d x i j) with
+      | none => (zeroDig, s)
+      | some b =>
+        let (digit, state) := line b s
+        (if b.positive then digit else negDig digit, state) := by
+  obtain _ | ⟨i, j⟩ := q
+  · rfl
+  unfold groupReply groupDigitRequest
+  simp only [Option.bind_some]
+  cases hp : vecGroupDigitPlan a.clock walk d i j with
+  | none => rfl
+  | some p =>
+    rw [Option.bind_some, VecGroupDigitPlan.resolve_eq]
+    refine (run_vectorOperandProc p.positive (a.walkFits P m p.digit.walk.word x) _ s
+      rfl rfl).trans ?_
+    by_cases h : a.walkFits P m p.digit.walk.word x <;> simp [h, VecGroupDigitPlan.target]
 
 /-- The operand stream at a flat scan index. The line number is kept separate
 from the earlier vector context, which only changes the budget and environment. -/
@@ -184,7 +350,7 @@ private theorem VecCallData.groupOperand_eq (a : VecCallData) (P m walk d x i : 
   intro slot
   cases h : slot.term.digitRequest a P m walk d x t <;>
     dsimp only [slot] at h <;>
-    simp [groupOperand, groupReply, groupDigitRequest, VecWalkTerm.digit, slot, h]
+    simp [groupOperand, groupReply_eq, groupDigitRequest_eq_term, VecWalkTerm.digit, slot, h]
 
 open Classical in
 /-- The values of the flat operands sum to the group increment in the supplied line unit.
@@ -386,8 +552,8 @@ theorem VecCallData.run_groupDigits {encQ : Option (ℕ × ℕ) ↪ List Bool}
   refine run_sumProc encDig hQ _ (fun i hi j => ?_) rfl
     (vecGroupPar_count_le lines walk d t) (vecGroupPar_sum_bound (t := t) hnorm)
   cases h : a.groupDigitRequest P m walk d x i j with
-  | none => simp [groupReply, groupOperand, h]
-  | some b => simp [groupReply, groupOperand, h, hread i hi j b h]
+  | none => simp [groupReply_eq, groupOperand, h]
+  | some b => simp [groupReply_eq, groupOperand, h, hread i hi j b h]
 
 open Classical in
 /-- The group's total operand value fits its dyadic scale, and its scaled sum digits
