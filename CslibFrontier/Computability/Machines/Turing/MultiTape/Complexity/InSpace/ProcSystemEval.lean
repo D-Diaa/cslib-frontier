@@ -55,7 +55,7 @@ variable {Z : Type} {encZ : Z ↪ List Bool}
 
 /-- Reconstruct the current parameters by applying each request in call order. The waiting
 frames are stored with the immediate caller first. Their procedure states are immaterial. -/
-def reconstruct (init : α → Par) (step : Par → Req → Par)
+@[expose] def reconstruct (init : α → Par) (step : Par → Req → Par)
     (x : (Req × List (Req × Z)) × α) : Par :=
   let ((q, frames), a) := x
   step (frames.foldr (fun frame p => step p frame.1) (init a)) q

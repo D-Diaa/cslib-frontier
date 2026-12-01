@@ -100,6 +100,18 @@ theorem slack_add_rank_le {caller callee : RowCallLevel tiers}
       exact Nat.mul_le_mul_right _ (by have := caller.tier.isLt; omega)
     omega
 
+/-- Even a call at the last tier can pay a slack-sized frame on its way to a leaf. -/
+theorem slack_le_rank (level : RowCallLevel tiers) : level.slack ≤ level.rank := by
+  have hcoef : tiers + level.tier.val + 1 + 1 ≤ 2 * tiers + 2 := by
+    have := level.tier.isLt
+    omega
+  have hpay := Nat.mul_le_mul hcoef (dyadicSlack_groups_le level.budget level.group)
+  change (tiers + level.tier.val + 1 + 1) * level.slack ≤
+    (2 * tiers + 2) * (level.budget + 1) at hpay
+  rw [Nat.add_mul, one_mul] at hpay
+  unfold rank
+  omega
+
 /-- A saved frame and its stack delimiter fit in the decrease of the scaled level. -/
 theorem frame_add_need_le {caller callee : RowCallLevel tiers} {charge frame : ℕ}
     (hdrop : caller.slack + callee.rank ≤ caller.rank)
