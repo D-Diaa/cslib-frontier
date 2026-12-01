@@ -9,6 +9,11 @@ module
 
 public import CslibFrontier.Computability.StreamArithmetic.Automata
 public import CslibFrontier.Foundations.Analysis.SignedDigitStream.Multiplication
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ListSlice
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatPow
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import Mathlib.Tactic.Ring
 
 /-!
@@ -95,5 +100,77 @@ theorem sum_pairTerm (x y : ℕ → ℤ) (s k : ℕ) :
     congr 2
     cases side <;>
       simp only [ValidPair, otherPlace, placePair, Bool.false_eq_true, ↓reduceIte] at h ⊢ <;> omega
+
+/-! ### The space of the band functions -/
+
+section Budget
+
+open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
+
+variable {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
+
+/-- The band of a round. -/
+@[expose] def roundBand (s q : ℕ) : ℕ := maxBand s - (q + 1)
+
+theorem bandEnd_eq (k : ℕ) : bandEnd k = 2 ^ k := by cases k <;> rfl
+
+theorem roundBand_le (s q : ℕ) : roundBand s q ≤ s + 18 := by
+  have : Nat.log 2 (s + mulBaseMargin) ≤ s + mulBaseMargin := Nat.log_le_self _ _
+  simp only [roundBand, maxBand, mulBaseMargin] at *
+  omega
+
+theorem two_pow_roundBand_le (s q : ℕ) : 2 ^ roundBand s q ≤ 4 * (s + 16) := by
+  have h : 2 ^ Nat.log 2 (s + mulBaseMargin) ≤ s + mulBaseMargin :=
+    Nat.pow_log_le_self 2 (by simp [mulBaseMargin])
+  have h' : 2 ^ roundBand s q ≤ 2 ^ (Nat.log 2 (s + mulBaseMargin) + 2) :=
+    Nat.pow_le_pow_right (by norm_num) (by simp only [roundBand, maxBand]; omega)
+  rw [pow_add] at h'
+  simp only [mulBaseMargin] at *
+  omega
+
+theorem bandMargin_roundBand_le (s q : ℕ) : bandMargin (roundBand s q) ≤ 4 * (s + 16) + 16 := by
+  have h := two_pow_roundBand_le s q
+  have hlt := bandStart_lt_bandEnd (roundBand s q)
+  rw [bandEnd_eq] at hlt
+  simp only [bandMargin, mulBaseMargin]
+  omega
+
+theorem budget_roundBand {s q : α → ℕ} (hs : ComputableInSpace s enc encNat S)
+    (hq : ComputableInSpace q enc encNat S) :
+    ComputableInSpace (fun x => roundBand (s x) (q x)) enc encNat S := by
+  have hsize := budget_comp_linear natSize (budget_natAdd hs (budget_const 16))
+  refine (budget_natSub (budget_natAdd hsize (budget_const 1))
+    (budget_natAdd hq (budget_const 1))).of_enc_eq fun x => congrArg encNat ?_
+  have h : (s x + 16).size = Nat.log 2 (s x + 16) + 1 := by
+    refine le_antisymm (Nat.size_le.2 (Nat.lt_pow_succ_log_self (by norm_num) _)) ?_
+    exact Nat.lt_size.2 (Nat.pow_log_le_self 2 (by omega))
+  simp only [roundBand, maxBand, mulBaseMargin, h]
+
+theorem budget_bandEnd {s q : α → ℕ} (hs : ComputableInSpace s enc encNat S) (hb : s ≼ S)
+    (hq : ComputableInSpace q enc encNat S) :
+    ComputableInSpace (fun x => bandEnd (roundBand (s x) (q x))) enc encNat S := by
+  refine (budget_twoPow (budget_roundBand hs hq) (BigOLe.trans
+    (.of_le_linear 1 18 fun x => ?_) hb)).of_enc_eq fun x => by rw [bandEnd_eq]
+  have := roundBand_le (s x) (q x)
+  omega
+
+theorem budget_bandStart {s q : α → ℕ} (hs : ComputableInSpace s enc encNat S) (hb : s ≼ S)
+    (hq : ComputableInSpace q enc encNat S) :
+    ComputableInSpace (fun x => bandStart (roundBand (s x) (q x))) enc encNat S := by
+  have hk := budget_roundBand hs hq
+  refine (budget_ite (budget_natIsZero hk) (budget_const 0)
+    (budget_natDiv (budget_bandEnd hs hb hq) (budget_const 2))).of_enc_eq fun x => ?_
+  congr 1
+  generalize roundBand (s x) (q x) = k
+  rcases k with _ | k
+  · simp [bandStart]
+  · simp [bandStart, bandEnd, pow_succ]
+
+theorem budget_bandMargin {s q : α → ℕ} (hs : ComputableInSpace s enc encNat S) (hb : s ≼ S)
+    (hq : ComputableInSpace q enc encNat S) :
+    ComputableInSpace (fun x => bandMargin (roundBand (s x) (q x))) enc encNat S :=
+  budget_natAdd (budget_const 16) (budget_natDiv (budget_bandStart hs hb hq) (budget_const 4))
+
+end Budget
 
 end Cslib.StreamArithmetic
