@@ -121,6 +121,34 @@ theorem run_diffProc {place : Par → ℕ} {pred : Par → Par}
   rw [hr, hr']
   simp
 
+/-- A frame that is saved for a digit is one for a residue, with the first residue if it is for the
+second one. -/
+theorem saves_diffProc {place : Par → ℕ} {pred : Par → Par}
+    {hplace : ComputableInSpace place encP encNat fun x => (encP x).length}
+    {hpred : ComputableInSpace pred encP encP fun x => (encP x).length}
+    {p p' : Proc encP encQ encB encNat} {noop q : Q} {x : Par}
+    {z : (diffProc place pred hplace hpred p p' noop).Z}
+    (h : (diffProc place pred hplace hpred p p' noop).Saves x z q) (hq : q ≠ noop) :
+    (∃ z', p.Saves x z' q ∧ ((diffProc place pred hplace hpred p p' noop).enc z).length =
+      (p.enc z').length + 1) ∨
+    ∃ r z', p.Res x r ∧ p'.Saves (pred x) z' q ∧
+      ((diffProc place pred hplace hpred p p' noop).enc z).length =
+        2 * (encNat r).length + (p'.enc z').length + 3 := by
+  have henc₁ : ∀ z : p.Z, (encSum p.enc (encPair encNat (encOption p'.enc))
+      (Sum.inl z)).length = (p.enc z).length + 1 := fun z => by
+    rw [encSum_inl, List.length_cons]
+  have henc₂ : ∀ (r : ℕ) (z : p'.Z), (encSum p.enc (encPair encNat (encOption p'.enc))
+      (Sum.inr (r, some z))).length = 2 * (encNat r).length + (p'.enc z).length + 3 := fun r z => by
+    rw [encSum_inr, List.length_cons, length_encPair, encOption_some, List.length_cons]
+    dsimp only
+    omega
+  rcases z with z | ⟨r, o⟩
+  · exact .inl ⟨z, h, henc₁ z⟩
+  · obtain ⟨hr, ⟨-, h⟩ | ⟨z, hz, h⟩⟩ := h
+    · exact absurd h hq
+    · obtain rfl : o = some z := hz
+      exact .inr ⟨r, z, hr, h, henc₂ r z⟩
+
 end Diff
 
 /-! ### The windowed average -/

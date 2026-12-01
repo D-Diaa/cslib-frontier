@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.StreamArithmetic.RecipDigit
+public import CslibFrontier.Computability.StreamArithmetic.MulProc
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
@@ -593,6 +594,69 @@ theorem length_selProc_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b) {k
   refine ⟨hz.le.trans ?_, hz'.2.1, hz'.2.2⟩
   have := hz'.1
   omega
+
+/-- The length of the frames of the residue of a rank. -/
+theorem length_rankRes_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b) {k : ℕ} {c : ℕ × ℕ}
+    {z : (rankRes encB hQ k).Z} {i j : ℕ} (h : (rankRes encB hQ k).Saves c z (some (i, j))) :
+    ((rankRes encB hQ k).enc z).length ≤ 16 * (encNat c.2).length +
+        2 * (encNat (c.1 + 4 - j)).length + 4 * Nat.card Cmp + 2 * b + 200 ∧ j ≤ c.1 + 4 ∧
+      i < c.2 := by
+  have henc₁ : ∀ z : (selProc encB hQ k).Z, (encSum (selProc encB hQ k).enc (encPair
+      (encOption encNat) (encOption (scanProc encB some_space).enc)) (Sum.inl z)).length =
+        ((selProc encB hQ k).enc z).length + 1 := fun z => by
+    rw [encSum_inl, List.length_cons]
+  have henc₂ : ∀ (r : Option ℕ) (z : (scanProc encB some_space).Z),
+      (encSum (selProc encB hQ k).enc (encPair (encOption encNat)
+        (encOption (scanProc encB some_space).enc)) (Sum.inr (r, some z))).length =
+        2 * (encOption encNat r).length + ((scanProc encB some_space).enc z).length + 3 :=
+    fun r z => by
+      rw [encSum_inr, List.length_cons, length_encPair, encOption_some, List.length_cons]
+      dsimp only
+      omega
+  rcases z with z | ⟨r, o⟩
+  · obtain ⟨h₁, h₂, h₃⟩ := length_selProc_le encB hQ hB (c := (c.1 + 4, c.2)) (z := z) h
+    dsimp only at h₁ h₂ h₃
+    refine ⟨(henc₁ z).le.trans ?_, h₂, h₃⟩
+    omega
+  · obtain ⟨hr, ⟨-, h⟩ | ⟨z, hz, h⟩⟩ := h
+    · exact absurd h (by simp)
+    · obtain rfl : o = some z := hz
+      obtain ⟨q, hq, hq'⟩ : ∃ q, (scanProc encB some_space).Saves (c.1 + 4) z q ∧
+        some (i, j) = pickAsk ((c, r), q) := h
+      rcases r with _ | r
+      · rcases q with _ | q <;> simp [pickAsk, askOpt] at hq'
+      · rcases q with _ | q
+        · simp [pickAsk] at hq'
+        · have h' : i = r ∧ j = q := by simpa [pickAsk, askOpt] using hq'
+          obtain ⟨rfl, rfl⟩ := h'
+          obtain ⟨h₁, h₂, -⟩ := length_scanProc_le encB some_space hq
+          have hlt : i < max 0 c.2 := hr i rfl
+          have hl := length_encNat_mono (show i ≤ c.2 by omega)
+          refine ⟨(henc₂ (some i) z).le.trans ?_, h₂, by omega⟩
+          rw [encOption_some, List.length_cons]
+          omega
+
+/-- **The length of the frames that a rank saves** at a request: linear in the length of the number
+of operands and logarithmic in the distance of the places. -/
+theorem length_rankProc_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b) {k : ℕ} {c : ℕ × ℕ}
+    {z : (rankProc encB hQ k).Z} {i j : ℕ} (h : (rankProc encB hQ k).Saves c z (some (i, j))) :
+    ((rankProc encB hQ k).enc z).length ≤ 16 * (encNat c.2).length +
+        2 * (encNat (c.1 + 4 - j)).length + 4 * Nat.card Cmp + 2 * b + 250 ∧ j ≤ c.1 + 4 ∧
+      i < c.2 := by
+  rcases saves_diffProc h (by simp) with ⟨z', h, hz⟩ | ⟨r, z', hr, h, hz⟩
+  · obtain ⟨h₁, h₂, h₃⟩ := length_rankRes_le encB hQ hB (c := c) (z := z') h
+    refine ⟨hz.le.trans ?_, h₂, h₃⟩
+    omega
+  · obtain ⟨h₁, h₂, h₃⟩ := length_rankRes_le encB hQ hB (c := (c.1 - 1, c.2)) (z := z') h
+    dsimp only at h₁ h₂ h₃
+    have hr16 : r < 2 ^ 4 := by
+      obtain ⟨b', -, w, -, rfl⟩ := hr
+      dsimp only
+      split_ifs <;> omega
+    have hrl := length_encNat_le_of_lt hr16
+    have hl := length_encNat_mono (show c.1 - 1 + 4 - j ≤ c.1 + 4 - j by omega)
+    refine ⟨hz.le.trans ?_, by omega, h₃⟩
+    omega
 
 end Saves
 
