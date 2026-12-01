@@ -1816,6 +1816,7 @@ public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Wa
 public import CslibFrontier.MachineLearning.OnlineLearning.DoublingTrick
 public import CslibFrontier.Probability.PlantedClique.Problem
 public import CslibFrontier.Foundations.Data.BitString.Support.Equiv
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.WalkTerms
 public import CslibFrontier.Foundations.Quantum.Algebra.TracialGNS
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.ParameterSelecting.Properties
 public import CslibFrontier.Foundations.Combinatorics.HybridPrediction
@@ -2990,6 +2991,7 @@ public import CslibFrontier.Crypto.Protocols.KEM.MLKEM
 public import CslibFrontier.Algorithms.Lean.Huffman.Optimality
 public import CslibFrontier.MachineLearning.Replicable.Composition
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.BasicSolution
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.LineTerms
 public import CslibFrontier.Crypto.Computational.GoldwasserMicali
 public import CslibFrontier.Computability.Distributed.CausalBroadcast.Causal
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.TowerPlan.StartLoads
