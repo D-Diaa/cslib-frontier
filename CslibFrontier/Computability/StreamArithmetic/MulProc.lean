@@ -110,8 +110,8 @@ open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
 
 variable {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
 
-/-- The band of a round. -/
-@[expose] def roundBand (s q : ℕ) : ℕ := maxBand s - (q + 1)
+/-- The band of a round: the index of the loop, bounded for all parameters. -/
+@[expose] def roundBand (s q : ℕ) : ℕ := min q (maxBand s)
 
 theorem bandEnd_eq (k : ℕ) : bandEnd k = 2 ^ k := by cases k <;> rfl
 
@@ -140,8 +140,8 @@ theorem budget_roundBand {s q : α → ℕ} (hs : ComputableInSpace s enc encNat
     (hq : ComputableInSpace q enc encNat S) :
     ComputableInSpace (fun x => roundBand (s x) (q x)) enc encNat S := by
   have hsize := budget_comp_linear natSize (budget_natAdd hs (budget_const 16))
-  refine (budget_natSub (budget_natAdd hsize (budget_const 1))
-    (budget_natAdd hq (budget_const 1))).of_enc_eq fun x => congrArg encNat ?_
+  refine (budget_natMin hq (budget_natAdd hsize (budget_const 1))).of_enc_eq
+    fun x => congrArg encNat ?_
   have h : (s x + 16).size = Nat.log 2 (s x + 16) + 1 := by
     refine le_antisymm (Nat.size_le.2 (Nat.lt_pow_succ_log_self (by norm_num) _)) ?_
     exact Nat.lt_size.2 (Nat.pow_log_le_self 2 (by omega))
@@ -351,10 +351,27 @@ noncomputable def mulRound : Proc encPar4 encQ encB encNat :=
       (budget_ask hQ (fst _ _)).2
       (budget_add (fst _ _).fst' (fst _ _).snd' (snd _ _))) none
 
+/-- The modulus of a band. -/
+@[expose] def bandMod (c : Par1) : ℕ := 2 ^ (4 + bandMargin (roundBand c.1 c.2.2))
+
+omit hQ in
+theorem add_lt (c : Par4) (d d' : Dig) (h : c.acc < bandMod c.1.1.1) :
+    c.add d d' < bandMod c.1.1.1 := by
+  rw [Par4.add]
+  split_ifs
+  · have hw : (0 : ℤ) < 2 ^ (4 + bandMargin c.k) := by positivity
+    refine (Int.toNat_lt (Int.emod_nonneg _ hw.ne')).2 ?_
+    have := Int.emod_lt_of_pos ((c.acc : ℤ) + d.val * d'.val * 2 ^ min c.e (bandMargin c.k + 4)) hw
+    simpa [bandMod, Par4.k, Par4.s, Par4.q] using this
+  · exact h
+
 /-- The loop over the sides. -/
 noncomputable def mulSide : Proc encPar3 encQ encB encNat :=
   (mulRound encB hQ).forRange none (fun c => c.2.1) (fun _ => 0) (fun _ => 2) (snd _ _).fst'
-    (budget_const 0) (budget_const 2)
+    (budget_const 0) (budget_const 2) (fun c _ r => c.2.1 < bandMod c.1.1 → r < bandMod c.1.1)
+    (fun _ h => h) (fun c r i r' _ _ hr hr' h => by
+      obtain ⟨d, -, d', rfl⟩ := hr'
+      exact add_lt (c, r, i) d d' (hr h))
 
 /-- The loop over the distances to the last diagonal. -/
 noncomputable def mulDiag : Proc encPar2 encQ encB encNat :=
@@ -363,6 +380,8 @@ noncomputable def mulDiag : Proc encPar2 encQ encB encNat :=
       have hs := (fst encPar1 (encPair encNat encNat)).fst'
       exact budget_natAdd (budget_bandMargin (budget_unaryToNat hs)
         (by simpa [BigOLe] using hs.length_le) (fst _ _).snd'.snd') (budget_const 4))
+    (fun c _ r => c.2.1 < bandMod c.1 → r < bandMod c.1) (fun _ h => h)
+    (fun _ _ _ _ _ _ hr hr' h => hr' (hr h))
 
 /-- The accumulator at the start of a band. -/
 @[expose] def bandInit (c : Par1) : ℕ :=
@@ -401,16 +420,24 @@ noncomputable def mulBand : Proc encPar1 encQ encB encNat :=
       have hs := fst encUnary (encPair encNat encNat)
       exact budget_bandEnd (budget_unaryToNat hs) (by simpa [BigOLe] using hs.length_le)
         (snd _ _).snd')
+    (fun c _ r => r < bandMod c) (fun c => Nat.mod_lt _ (by positivity))
+    (fun _ _ _ _ _ _ hr hr' => hr' hr)
 
-/-- The loop over the bands. -/
+/-- The loop over the bands, the largest first. -/
 noncomputable def mulBands : Proc encUnary encQ encB encNat :=
-  (mulBand encB hQ).forRange none (fun _ => 0) (fun _ => 0) maxBand (budget_const 0)
-    (budget_const 0) (by
+  (mulBand encB hQ).forDown none (fun _ => 0) maxBand (budget_const 0) (by
       have hs := budget_unaryToNat (budget_id (α := ℕ) (enc := encUnary) (.refl _))
-      have h := budget_natAdd (budget_roundBand hs (budget_const 0)) (budget_const 1)
-      refine h.of_enc_eq fun s => congrArg encNat ?_
-      simp only [roundBand, maxBand]
-      omega)
+      have hsize := budget_comp_linear natSize (budget_natAdd hs (budget_const 16))
+      refine (budget_natAdd hsize (budget_const 1)).of_enc_eq fun s => congrArg encNat ?_
+      have h : (s + 16).size = Nat.log 2 (s + 16) + 1 := by
+        refine le_antisymm (Nat.size_le.2 (Nat.lt_pow_succ_log_self (by norm_num) _)) ?_
+        exact Nat.lt_size.2 (Nat.pow_log_le_self 2 (by omega))
+      simp only [maxBand, mulBaseMargin, h])
+    (fun _ n r => r < 2 ^ (4 + bandMargin n)) (fun _ => by positivity)
+    (fun s r i r' hi _ hr' => by
+      have hk : roundBand s i = i := min_eq_left hi.le
+      have h : r' < bandMod (s, r, i) := hr'
+      rwa [bandMod, hk] at h)
 
 /-- The residue from the result of the bands. -/
 def divBase (x : ℕ × ℕ) : ℕ := x.2 / 2 ^ mulBaseMargin
@@ -470,7 +497,7 @@ variable (x y : ℕ → Dig)
 
 /-- The result of all bands. -/
 @[expose] def resAll (s : ℕ) : ℕ :=
-  (List.range' 0 (maxBand s - 0)).foldl (fun r i => resBand x y (s, r, i)) 0
+  (List.range (maxBand s)).reverse.foldl (fun r i => resBand x y (s, r, i)) 0
 
 variable {x y} {σ : Type} {oracle : Option (Fin 2 × ℕ) → σ → Dig × σ} {s : σ}
   (hx : ∀ j, oracle (some (0, j)) s = (x j, s)) (hy : ∀ j, oracle (some (1, j)) s = (y j, s))
@@ -490,7 +517,8 @@ theorem run_mulRound (c : Par4) :
     simp only [Proc.ask, Script.run, Par4.askY, hv, ↓reduceIte, hy, resRound]
   · rw [show ((Proc.ask (encR := encB) (fun c : Par4 => c.askX) (fun x => x.2)
       (budget_ask hQ (budget_id (.refl _))).1 (snd _ _)).seq _ none).script c =
-      Proc.seqScript none _ _ from rfl, Proc.run_seqScript (r := (oracle none s).1) (s' := s) _ _ (by
+      Proc.seqScript none _ _ from rfl, Proc.run_seqScript (r := (oracle none s).1) (s' := s) _ _
+      (by
         simp only [Proc.ask, Script.run, Par4.askX, hv, Bool.false_eq_true, ↓reduceIte]
         exact hstate) hn]
     simp only [Proc.ask, Script.run, Par4.askY, hv, Bool.false_eq_true, ↓reduceIte, resRound,
@@ -506,8 +534,8 @@ theorem run_mulRes (t : ℕ) : ((mulRes encB hQ).script t).run oracle s =
     (resAll x y t / 2 ^ mulBaseMargin, s) := by
   have h : ((mulBands encB hQ).script t).run oracle s = (resAll x y t, s) := by
     rw [mulBands, resAll]
-    exact Proc.run_forRange (lo := fun _ => 0) (hi := maxBand) (g := fun r i => resBand x y (t, r, i))
-      hn t fun r i => run_mulBand encB hQ hx hy hn (t, r, i)
+    exact Proc.run_forDown (hi := maxBand) (g := fun r i => resBand x y (t, r, i)) hn t
+      fun r i => run_mulBand encB hQ hx hy hn (t, r, i)
   rw [mulRes, Proc.script_map, Proc.run_mapScript, h, divBase_eq]
 
 omit hx hy hn in
@@ -624,16 +652,20 @@ theorem resBand_spec (c : Par1) : (resBand x y c : ℤ) =
 omit hx hy hn in
 theorem resAll_eq (t : ℕ) : (resAll x y t : ℤ) =
     bandFoldMod (fun j => (x j).val) (fun j => (y j).val) t 4 (maxBand t) := by
-  have h (n : ℕ) : (((List.range' 0 n).foldl (fun r i => resBand x y (t, r, i)) 0 : ℕ) : ℤ) =
-      bandFoldMod (fun j => (x j).val) (fun j => (y j).val) t 4 n := by
+  have h (n : ℕ) (hn : n ≤ maxBand t) :
+      ((((List.range (maxBand t)).reverse.take n).foldl (fun r i => resBand x y (t, r, i)) 0 : ℕ) :
+        ℤ) = bandFoldMod (fun j => (x j).val) (fun j => (y j).val) t 4 n := by
     induction n with
     | zero => rfl
     | succ n ih =>
-      rw [List.range'_concat, List.foldl_append, List.foldl_cons, List.foldl_nil, resBand_spec,
-        bandFoldMod]
+      rw [List.take_add_one, List.foldl_append, List.getElem?_reverse (by simpa using hn),
+        List.length_range, List.getElem?_range (by omega), Option.toList_some, List.foldl_cons,
+        List.foldl_nil, resBand_spec, bandFoldMod]
       dsimp only
-      rw [ih, show 0 + 1 * n = n by omega, roundBand]
-  rw [resAll, Nat.sub_zero, h]
+      rw [ih (by omega), show maxBand t - 1 - n = maxBand t - (n + 1) by omega,
+        show roundBand t (maxBand t - (n + 1)) = maxBand t - (n + 1) from min_eq_left (by omega)]
+  have h' := h (maxBand t) le_rfl
+  rwa [List.take_of_length_le (by simp)] at h'
 
 omit hx hy hn in
 /-- The result is the residue of the approximation of the product. -/
@@ -645,8 +677,9 @@ theorem resAll_div (t : ℕ) : ((resAll x y t / 2 ^ mulBaseMargin : ℕ) : ℤ) 
   exact h
 
 /-- **The procedure of a product**: its digits are those of the approximation. -/
-theorem run_mulProc (t : ℕ) (hv : |(streamVal fun j => (x j).val) * streamVal fun j => (y j).val| ≤ 1)
-    : ((mulProc encB hQ).script t).run oracle s =
+theorem run_mulProc (t : ℕ)
+    (hv : |(streamVal fun j => (x j).val) * streamVal fun j => (y j).val| ≤ 1) :
+    ((mulProc encB hQ).script t).run oracle s =
       (toDig (diffDigit (mulApprox (fun j => (x j).val) (fun j => (y j).val)) t), s) := by
   have hN := mulApprox_isScaledApprox (isSignedStream_val x) (isSignedStream_val y)
   rw [mulProc, Proc.script_seq, Proc.run_seqScript _ _ (run_mulRes encB hQ hx hy hn t) hn,
