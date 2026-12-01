@@ -5397,6 +5397,29 @@ private structure CompiledSeedRetry {A : Type} (encA : A ↪ List Bool)
     ∀ trace out, machine.runBranch start trace = some out →
       ∀ i, |out.tapes.workTapePos i| ≤ (radiusFactor * (n.log2 + 1) : ℕ)
 
+/-- Viewing a subset of the work tapes preserves a uniform head bound. -/
+private theorem abs_workTapePos_le_of_viewCfg_eq {k m : ℕ} {S : Type}
+    {e : Fin k ↪ Fin m} {outer : Cfg m Bool S input} {inner : Cfg k Bool S input} {radius : ℕ}
+    (hView : viewCfg e outer = inner)
+    (hHeads : ∀ i, |outer.workTapePos i| ≤ (radius : ℤ)) :
+    ∀ i, |inner.workTapePos i| ≤ (radius : ℤ) := by
+  subst inner
+  exact fun i => hHeads (e i)
+
+/-- The sum of the tape origins bounds each initial head, with one cell to spare. -/
+private theorem abs_layerOrigin_le {core : ℕ} (layout : ReplayVisitLayout core) (i : Fin core) :
+    |layout.origin i| ≤ ((1 + ∑ j, (layout.origin j).natAbs : ℕ) : ℤ) := by
+  rw [← Int.natCast_natAbs, Int.ofNat_le]
+  exact (Finset.single_le_sum (fun j _ => Nat.zero_le (layout.origin j).natAbs)
+    (Finset.mem_univ i)).trans (Nat.le_add_left _ _)
+
+/-- A positive logarithmic scale also pays for the constant padding cost. -/
+private theorem layerQueryPadding_le_scale (factor L : ℕ) (hL : 1 ≤ L) :
+    layerQueryPadding (factor * L) ≤ (96 * factor + 96) * L := by
+  simp only [layerQueryPadding, Nat.mul_add, Nat.mul_one, Nat.add_mul, Nat.mul_assoc]
+  exact Nat.add_le_add_left
+    (by simpa only [Nat.mul_one] using Nat.mul_le_mul_left 96 hL) _
+
 private noncomputable def CompiledSeedRetry.of_restart {A : Type} (encA : A ↪ List Bool)
     {core capacity k q : ℕ} (layout : ReplayVisitLayout core)
     (marker : A → List Bool) (width : A → ℕ) (aBank vBank : ℕ)
@@ -5457,10 +5480,8 @@ private noncomputable def CompiledSeedRetry.of_restart {A : Type} (encA : A ↪ 
   let span := entry + kernelSpace * L
   have hL : 1 ≤ L := Nat.succ_pos _
   have hPositive : 1 ≤ origin := Nat.le_add_right _ _
-  have hOrigin (i : Fin core) : |layout.origin i| ≤ (origin : ℤ) := by
-    rw [← Int.natCast_natAbs, Int.ofNat_le]
-    exact (Finset.single_le_sum (fun j _ => Nat.zero_le (layout.origin j).natAbs)
-      (Finset.mem_univ i)).trans (Nat.le_add_left _ _)
+  have hOrigin (i : Fin core) : |layout.origin i| ≤ (origin : ℤ) :=
+    abs_layerOrigin_le layout i
   have hScale : origin ≤ entry := (Nat.le_add_right origin markFactor).trans
     (by simpa only [Nat.mul_one] using (Nat.mul_le_mul_left entryFactor hL))
   have hCfg i : |cfg.tapes.workTapePos i| ≤ (entry : ℤ) :=
@@ -5469,12 +5490,9 @@ private noncomputable def CompiledSeedRetry.of_restart {A : Type} (encA : A ↪ 
     (Nat.mul_le_mul_right _ (Nat.le_add_left _ _)))
   have hWide := paddedLayerExit_headRadius aBank vBank cfg [false] (marks n) visited
     entry hCfg hPos (hPositive.trans hScale)
-  have hPadded i : |(padLayerAdvance aBank cfg).tapes.workTapePos i| ≤ (entry : ℤ) := by
-    have h := hWide (layerExitAdvancePad m aBank vBank i)
-    change |(viewCfg (layerExitAdvancePad m aBank vBank)
-      (padLayerExit aBank vBank cfg [false] (marks n) visited).tapes).workTapePos i| ≤
-        (entry : ℤ) at h
-    rwa [viewCfg_padLayerExit_advance] at h
+  have hPadded : ∀ i, |(padLayerAdvance aBank cfg).tapes.workTapePos i| ≤ (entry : ℤ) :=
+    abs_workTapePos_le_of_viewCfg_eq
+      (viewCfg_padLayerExit_advance aBank vBank cfg [false] (marks n) visited) hWide
   have hInput := hFit n context fits.limit_le fits.level_le fits.target_le fits.seed_le
     fits.count_le fits.total_le trivial
   obtain ⟨_, hTime, ⟨before, ⟨out, hr, hh⟩, _⟩, hHeads, hFinish⟩ :=
@@ -5486,11 +5504,8 @@ private noncomputable def CompiledSeedRetry.of_restart {A : Type} (encA : A ↪ 
   have hKernelCost :
       W * L + m + layerQueryPadding (max factor F * L) + restartCost * L ≤ kernelSpace * L := by
     have hm : m ≤ m * L := by simpa only [Nat.mul_one] using Nat.mul_le_mul_left m hL
-    have hp : layerQueryPadding (max factor F * L) ≤ queryFactor * L := by
-      simp only [layerQueryPadding, queryFactor, Nat.mul_add, Nat.mul_one, Nat.add_mul,
-        Nat.mul_assoc]
-      exact Nat.add_le_add_left
-        (by simpa only [Nat.mul_one] using Nat.mul_le_mul_left 96 hL) _
+    have hp : layerQueryPadding (max factor F * L) ≤ queryFactor * L :=
+      layerQueryPadding_le_scale _ L hL
     simp only [kernelSpace, Nat.add_mul]
     exact Nat.add_le_add_right (Nat.add_le_add (Nat.add_le_add_left hm _) hp) _
   have hKernel trace out (hr : restart.runBranch
@@ -5648,10 +5663,8 @@ private theorem exists_compiledLayerRound {A : Type} {encA : A ↪ List Bool}
   let scanRadius := scanFactor * L
   let tailRadius := tailFactor * L
   have hL : 1 ≤ L := Nat.succ_pos _
-  have hOrigin (i : Fin core) : |layout.origin i| ≤ (originRadius : ℤ) := by
-    rw [← Int.natCast_natAbs, Int.ofNat_le]
-    exact (Finset.single_le_sum (fun j _ => Nat.zero_le (layout.origin j).natAbs)
-      (Finset.mem_univ i)).trans (Nat.le_add_left _ _)
+  have hOrigin (i : Fin core) : |layout.origin i| ≤ (originRadius : ℤ) :=
+    abs_layerOrigin_le layout i
   have hOriginOne : 1 ≤ originRadius := Nat.le_add_right _ _
   have hEntryOrigin : originRadius ≤ entryFactor * L := by
     refine (Nat.le_add_right originRadius markFactor).trans ?_
@@ -5704,24 +5717,22 @@ private theorem exists_compiledLayerRound {A : Type} {encA : A ↪ List Bool}
       _ ≤ (scanRadius : ℤ) := by
         simpa only [scanRadius, scanFactor, Nat.add_mul, Nat.cast_add] using
           add_le_add hMove (hReadyHead i)
-  have hPad (F : ℕ) : layerQueryPadding (F * L) ≤ (96 * F + 96) * L := by
-    simp only [layerQueryPadding, Nat.mul_add, Nat.mul_one, Nat.add_mul, Nat.mul_assoc]
-    exact Nat.add_le_add_left
-      (by simpa only [Nat.mul_one] using Nat.mul_le_mul_left 96 hL) _
   have hTapeCount : m ≤ m * L := by
     simpa only [Nat.mul_one] using Nat.mul_le_mul_left m hL
   have hAdvanceCost :
       WA * L + m + layerQueryPadding (max factor FA * L) + restartCost * L ≤ tailRadius := by
     calc
       _ ≤ WA * L + m * L + (96 * max factor FA + 96) * L + restartCost * L :=
-        Nat.add_le_add_right (Nat.add_le_add (Nat.add_le_add_left hTapeCount _) (hPad _)) _
+        Nat.add_le_add_right (Nat.add_le_add (Nat.add_le_add_left hTapeCount _)
+          (layerQueryPadding_le_scale _ L hL)) _
       _ = advanceFactor * L := by simp only [advanceFactor, Nat.add_mul]
       _ ≤ tailRadius := Nat.mul_le_mul_right L (Nat.le_add_right _ _)
   have hVerdictCost : WV * L + m + layerQueryPadding (max factor FV * L) + 2 ≤ tailRadius := by
     have hTwo : 2 ≤ 2 * L := by omega
     calc
       _ ≤ WV * L + m * L + (96 * max factor FV + 96) * L + 2 * L :=
-        Nat.add_le_add (Nat.add_le_add (Nat.add_le_add_left hTapeCount _) (hPad _)) hTwo
+        Nat.add_le_add (Nat.add_le_add (Nat.add_le_add_left hTapeCount _)
+          (layerQueryPadding_le_scale _ L hL)) hTwo
       _ = verdictFactor * L := by simp only [verdictFactor, Nat.add_mul]
       _ ≤ tailRadius := Nat.mul_le_mul_right L (Nat.le_add_left _ _)
   have hPadded {S : Type} (raw : AuxPDA.Cfg m Bool Bool S (encA a))
@@ -5749,14 +5760,8 @@ private theorem exists_compiledLayerRound {A : Type} {encA : A ↪ List Bool}
     refine ⟨hBound, ⟨trace, ⟨viewCfg (layerAdvancePad m aBank) out.tapes, out.stack⟩,
       hh, hr.trans (congrArg some hReady.1.symm), hReady.2⟩, ?_⟩
     intro tr branch hb i
-    have hPad : ∀ j, |(padLayerAdvance aBank raw).tapes.workTapePos j| ≤
-        (scanRadius : ℤ) := by
-      intro j
-      have h := hPadded raw hRaw (layerExitAdvancePad m aBank vBank j)
-      change |(viewCfg (layerExitAdvancePad m aBank vBank)
-        (padLayerExit aBank vBank raw [true] marks level).tapes).workTapePos j| ≤
-          (scanRadius : ℤ) at h
-      rwa [viewCfg_padLayerExit_advance] at h
+    have hPad := abs_workTapePos_le_of_viewCfg_eq
+      (viewCfg_padLayerExit_advance aBank vBank raw [true] marks level) (hPadded raw hRaw)
     have hBig := hHead scanRadius hPad tr branch hb i
     exact hBig.trans (Int.ofNat_le.mpr (add_layerPhaseRadius hAdvanceCost))
   · intro value he _ raw hRaw hw complete
@@ -5767,14 +5772,8 @@ private theorem exists_compiledLayerRound {A : Type} {encA : A ↪ List Bool}
     refine ⟨hBound, ⟨trace, out, hr, hh, ?_⟩, ?_⟩
     · simpa [layerTallyVerdict] using hEnd trace out hr hh
     · intro tr branch hb i
-      have hPad : ∀ j, |(padLayerAdvance vBank raw).tapes.workTapePos j| ≤
-          (scanRadius : ℤ) := by
-        intro j
-        have h := hPadded raw hRaw (layerExitVerdictPad m aBank vBank j)
-        change |(viewCfg (layerExitVerdictPad m aBank vBank)
-          (padLayerExit aBank vBank raw [true] marks level).tapes).workTapePos j| ≤
-            (scanRadius : ℤ) at h
-        rwa [viewCfg_padLayerExit_verdict] at h
+      have hPad := abs_workTapePos_le_of_viewCfg_eq
+        (viewCfg_padLayerExit_verdict aBank vBank raw [true] marks level) (hPadded raw hRaw)
       have hBig := hHead scanRadius hPad tr branch hb i
       exact hBig.trans (Int.ofNat_le.mpr (add_layerPhaseRadius hVerdictCost))
 
