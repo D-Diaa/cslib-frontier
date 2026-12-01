@@ -5689,6 +5689,7 @@ public import CslibFrontier.DataStructure.PriorityQueue.BinaryHeap.Native.Backen
 public import CslibFrontier.Foundations.Geometry.Orthogonal.PairedSpokes
 public import CslibFrontier.DataStructure.Dictionary.CuckooHashing.HashFamily
 public import CslibFrontier.Computability.Complexity.FineGrained.LocalMapCounting
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.BasePortSpace
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.InputLength
 public import CslibFrontier.Computability.Complexity.FineGrained.CountingNativeEndpoint
 public import CslibFrontier.Computability.Complexity.ExplicitRamsey.FranklWilson

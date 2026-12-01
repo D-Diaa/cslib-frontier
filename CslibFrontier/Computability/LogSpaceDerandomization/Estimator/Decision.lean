@@ -13,6 +13,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Envi
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatPrime
 import all CslibFrontier.Computability.LogSpaceDerandomization.DetectedHierarchy
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RewardBound
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
 import Mathlib.NumberTheory.Bertrand
 
 /-!
@@ -147,6 +148,15 @@ theorem dim_le_two_pow (a : α) : F.dim a ≤ 2 ^ F.logSize a := by
       ≤ (2 ^ (Nat.size (enc a).length + 1)) ^ F.dimExp := Nat.pow_le_pow_left h _
     _ = 2 ^ (F.dimExp * (Nat.size (enc a).length + 1)) := by rw [← pow_mul, Nat.mul_comm]
     _ ≤ _ := Nat.pow_le_pow_right (by norm_num) (Nat.le_add_right _ _)
+
+/-- `L` is at most a constant times the logarithm of the length of the input. -/
+theorem logSize_le : F.logSize ≼ fun a => Nat.log2 (enc a).length := by
+  refine .of_le_linear F.dimExp (2 * F.dimExp + 3) fun a => ?_
+  have h : Nat.size (enc a).length ≤ Nat.log2 (enc a).length + 1 := by
+    rw [← length_encNat_eq_size]
+    exact length_encNat_le_log2 le_rfl
+  unfold logSize
+  nlinarith [Nat.mul_le_mul_left F.dimExp h]
 
 /-- The number of vertices of the first stage. -/
 theorem size_zero (a : α) : F.dim a * (HP.m + 1) ^ 0 = F.dim a := by rw [pow_zero, mul_one]

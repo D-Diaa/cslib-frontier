@@ -59,15 +59,6 @@ variable (F : PairedTimeLayerFamily enc)
 
 /-! ### The data of an input -/
 
-/-- `L` is at most a constant times the logarithm of the length of the input. -/
-theorem logSize_le : F.logSize ≼ fun a => Nat.log2 (enc a).length := by
-  refine .of_le_linear F.dimExp (2 * F.dimExp + 3) fun a => ?_
-  have h : Nat.size (enc a).length ≤ Nat.log2 (enc a).length + 1 := by
-    rw [← length_encNat_eq_size]
-    exact length_encNat_le_log2 le_rfl
-  unfold logSize
-  nlinarith [Nat.mul_le_mul_left F.dimExp h]
-
 /-- `L` is computed in logarithmic space. -/
 theorem logSize_inSpace :
     ComputableInSpace F.logSize enc encNat fun a => Nat.log2 (enc a).length :=
