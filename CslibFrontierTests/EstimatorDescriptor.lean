@@ -3,6 +3,8 @@ Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Christian Reitwiessner
 -/
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CopyParentRead
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CopyPortDigit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorIncrementProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTermProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductPortDigit
@@ -193,4 +195,28 @@ example :
 
 -- The rounded side is two at modulus three and exponent one, giving midpoint factor 81/256.
 example : (midScaleDigit 3 1 1).val = 0 ∧ (midScaleDigit 3 1 2).val = 1 := by
+  decide
+
+-- At source five, symbol one reads parent one and returns to five. A wrong symbol
+-- leaves source six unchanged even if the read callback would change the cursor.
+example :
+    let read (z : ℕ) := (Cslib.StreamArithmetic.toDig z, z)
+    let enter := copyEnter 3 (1 : Fin 4)
+    let restore z := (copyComplete 3 7 (1 : Fin 4) z).2
+    (CopyParentRead.proc.script ()).run (CopyParentRead.oracle enter read restore) 5 =
+        (Cslib.StreamArithmetic.toDig 1, 5) ∧
+      (CopyParentRead.proc.script ()).run
+        (CopyParentRead.oracle enter (fun z => (Cslib.StreamArithmetic.toDig z, 0)) restore) 6 =
+          (Cslib.StreamArithmetic.zeroDig, 6) := by
+  dsimp only
+  rw [CopyParentRead.run_proc, CopyParentRead.run_proc]
+  exact ⟨rfl, rfl⟩
+
+-- A detector inherits the copy row's source suffix, stage and earlier clock.
+example :
+    let row : RowCallData 3 := ⟨{ storedBin with
+      frame := { storedBin.frame with ss := [1, 2] }, stage := 2 }, 9, env, 1⟩
+    let detector := row.sourceDetectorCall 3
+    detector.task.ss = [1, 2] ∧ detector.task.u = 2 ∧ detector.task.stage = 2 ∧
+      detector.clock = 9 := by
   decide
