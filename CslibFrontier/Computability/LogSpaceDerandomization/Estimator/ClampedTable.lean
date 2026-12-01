@@ -28,6 +28,7 @@ exponent is linear in the slack of the group. The tables of the estimator do not
 ## Main results
 
 * `rowTable_eq_clampedTable`: the tables agree.
+* `abs_taskRowIncrement_le_clampRange`: each task increment fits in the clamping range.
 -/
 
 public section
@@ -320,6 +321,47 @@ private theorem abs_diff_le {a b C : ℝ} (ha : a ∈ Set.Icc 0 C) (hb : b ∈ S
     |a - b| ≤ C :=
   abs_sub_le_iff.2 ⟨by linarith [ha.2, hb.1], by linarith [ha.1, hb.2]⟩
 
+private theorem abs_line_table_sub_le (hE : ∀ m, (E m).Shaped) (τ : RowTask P HP)
+    (ix : LineIx (Fin (HP.m + 1))) (m : ℕ) (σ : Environment P 3) (x y : ZMod P) :
+    |(lineOf B p.roof E τ ix).table τ.frame.a (m + 1) σ x y -
+      (lineOf B p.roof E τ ix).table τ.frame.a m σ x y| ≤
+        16 * lineCap HP * 2 ^ (lineOffset τ.frame.a (lineOf B p.roof E τ ix).k).natAbs := by
+  have hd := abs_diff_le (line_est_mem_all (B := B) (n := p.roof) (τ := τ) (hE (m + 1)) ix σ x y)
+    (line_est_mem_all (B := B) (n := p.roof) (τ := τ) (hE m) ix σ x y)
+  have hs := lineScale_le_pow (P := P) τ.frame.a (lineOf B p.roof E τ ix).k
+  have hs0 := lineScale_nonneg (P := P) τ.frame.a (lineOf B p.roof E τ ix).k
+  unfold RowLine.table
+  rw [← mul_sub, ← mul_sub, abs_mul, line_sign, one_mul, abs_mul, abs_of_nonneg hs0]
+  calc _ ≤ 16 * 2 ^ (lineOffset τ.frame.a (lineOf B p.roof E τ ix).k).natAbs * lineCap HP :=
+        mul_le_mul hs hd (abs_nonneg _) (by positivity)
+    _ = _ := by ring
+
+private theorem abs_prep_table_sub_le (hζ0 : 0 ≤ p.ζ) (hζ : p.ζ ≤ 1) (hE : ∀ m, (E m).Shaped)
+    (τ : RowTask P HP) (m : ℕ) (σ : Environment P 3) (x y : ZMod P) :
+    |p.ζ * prepEst E τ (m + 1) σ x y - p.ζ * prepEst E τ m σ x y| ≤ 16 * lineCap HP := by
+  have hcap := lineCap_nonneg (HP := HP)
+  have hd := abs_diff_le (prepEst_mem (hE (m + 1)) τ σ x y) (prepEst_mem (hE m) τ σ x y)
+  rw [← mul_sub, abs_mul, abs_of_nonneg hζ0]
+  calc p.ζ * _ ≤ 1 * lineCap HP := mul_le_mul hζ hd (abs_nonneg _) zero_le_one
+    _ ≤ _ := by linarith
+
+/-- The clamping range bounds every increment of a task with shaped estimates. -/
+theorem abs_taskRowIncrement_le_clampRange {b j : ℕ}
+    (hb : 32 * (scaleCount HP + 1) * lineCap HP ≤ 2 ^ b) (hζ0 : 0 ≤ p.ζ) (hζ : p.ζ ≤ 1)
+    (hE : ∀ m, (E m).Shaped) (τ : RowTask P HP) (σ : Environment P 3) (x y : ZMod P)
+    (hj : j < groups M) (ν : Fin 2) :
+    |rowIncrement τ.frame (copyBase P HP) p.walk p.ζ (lineSet p.roof p.pad τ)
+      (lineOf B p.roof E τ) (prepEst E τ) M σ x j y ν| ≤ clampRange b M j := by
+  have hcap := lineCap_nonneg (HP := HP)
+  refine (abs_rowIncrement_le (C := 16 * lineCap HP) (R := scaleCount HP) (by positivity)
+    (fun z => card_offset_le E _ _ z) (fun ix _ m σ' => abs_line_table_sub_le hE τ ix m σ' x y)
+    (fun m σ' => abs_prep_table_sub_le hζ0 hζ hE τ m σ' x y) hj ν).trans ?_
+  rw [clampRange, pow_add]
+  refine mul_le_mul_of_nonneg_right ?_ (by positivity)
+  calc
+    _ = 32 * (scaleCount HP + 1) * lineCap HP := by ring
+    _ ≤ _ := hb
+
 /-- **The tables of the tasks from clamped rows**, for a row function with the cap `T` that
 saturates in the second signal beyond `L`. -/
 theorem taskTable_eq_taskClamped {H : ℝ → ℝ → ℝ → ℝ} {e g η₀ T R₀ Lip L : ℝ}
@@ -331,22 +373,10 @@ theorem taskTable_eq_taskClamped {H : ℝ → ℝ → ℝ → ℝ} {e g η₀ T 
   have hcap := lineCap_nonneg (HP := HP)
   refine rowTable_eq_clampedTable h HierarchyBase.K_pos hgL hTL hsat
     (R := scaleCount HP) (C := 16 * lineCap HP) (by positivity) ?_
-    (fun z => card_offset_le E _ _ z) (fun ix _ m σ y => ?_) (fun m σ y => ?_) y
+    (fun z => card_offset_le E _ _ z) (fun ix _ m σ y => abs_line_table_sub_le hE τ ix m σ x y)
+    (fun m σ y => abs_prep_table_sub_le hζ0 hζ hE τ m σ x y) y
   · refine le_trans (le_of_eq ?_) hb
     ring
-  · have hd := abs_diff_le (line_est_mem_all (B := B) (n := p.roof) (τ := τ) (hE (m + 1)) ix σ x y)
-      (line_est_mem_all (B := B) (n := p.roof) (τ := τ) (hE m) ix σ x y)
-    have hs := lineScale_le_pow (P := P) τ.frame.a (lineOf B p.roof E τ ix).k
-    have hs0 := lineScale_nonneg (P := P) τ.frame.a (lineOf B p.roof E τ ix).k
-    unfold RowLine.table
-    rw [← mul_sub, ← mul_sub, abs_mul, line_sign, one_mul, abs_mul, abs_of_nonneg hs0]
-    calc _ ≤ 16 * 2 ^ (lineOffset τ.frame.a (lineOf B p.roof E τ ix).k).natAbs * lineCap HP :=
-          mul_le_mul hs hd (abs_nonneg _) (by positivity)
-      _ = _ := by ring
-  · have hd := abs_diff_le (prepEst_mem (hE (m + 1)) τ σ x y) (prepEst_mem (hE m) τ σ x y)
-    rw [← mul_sub, abs_mul, abs_of_nonneg hζ0]
-    calc p.ζ * _ ≤ 1 * lineCap HP := mul_le_mul hζ hd (abs_nonneg _) zero_le_one
-      _ ≤ _ := by linarith
 
 end Task
 
