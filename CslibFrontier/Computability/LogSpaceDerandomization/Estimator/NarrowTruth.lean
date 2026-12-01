@@ -292,8 +292,8 @@ theorem lineScale_mul_mean_product (F₁ F₂ : RowFrame P J) {D : ZMod P} (hD :
   obtain ⟨e, τ₀, R, hτ₀, hττ, hI, hR, hKc⟩ := H.column
   let F : RowFrame P J := ⟨F₁.source, F₂.terminal, hne, F₁.u, F₂.a, F₂.t, F₂.usage_le, F₁.ss, F₂.st⟩
   have hdens (F : RowFrame P J) (k : ℕ) (y : ZMod P) :
-      (dens ({A | F.mask D k A y} : Finset (FrameChannel P 4 1)) : ℝ) = maskDensity P k := by
-    unfold maskDensity
+      (dens ({A | F.mask D k A y} : Finset (FrameChannel P 4 1)) : ℝ) = gridMass P k := by
+    unfold gridMass
     rw [← dens_frame (side_le P k) (CopyPadding.identifier D F.st y)]
     congr 2
     ext A
@@ -322,10 +322,10 @@ theorem lineScale_mul_mean_product (F₁ F₂ : RowFrame P J) {D : ZMod P} (hD :
     rw [narrowTruth_eq_correctionAtom, mainTruth_eq_denseAtom, hmid]
   have hprod := expect_correctionAtom_mul_denseAtom (I := I) (τ := τ) (Q := φ) (hF := h) (ρF := ρ)
     (k := φ') (hB := h') (ρB := ρ') (KF := K) (Kc := Kc) (KB := K') (f := rate F₁.a)
-    (b := rate F₂.a) (πf := maskDensity P F₁.a) (G := G) (H := G') (g₀ := g) (X := F₁.smask D)
+    (b := rate F₂.a) (πf := gridMass P F₁.a) (G := G) (H := G') (g₀ := g) (X := F₁.smask D)
     (Z := F₁.mask D F₁.a) (Zt := F₁.mask D F₁.t) (Y := F₂.mask D F₂.a) (Ya := F₂.mask D a)
     (Yt := F₂.mask D F₂.t) (x := x) (y := y) (F₁.smask_nonempty D x)
-    (fun z => by rw [ht]; exact hdens F₁ F₁.a z) (maskDensity_pos _)
+    (fun z => by rw [ht]; exact hdens F₁ F₁.a z) (gridMass_pos _)
     (fun A hA => mem_retentionBox.2 fun i => (mem_retentionBox.1 hA i).trans_le
       (side_anti (hat ▸ le_max_left _ _))) (F₂.mask_nonempty D F₂.t y) H.φh H.ρ0 H.ρ1 hη₁ hρη₁ H.τ0
     H.τ1 hτ₀ hττ hI (rate_pos _) (H.nonneg x) (H.mass x) (cF := 32) (by norm_num) hK
@@ -335,8 +335,8 @@ theorem lineScale_mul_mean_product (F₁ F₂ : RowFrame P J) {D : ZMod P} (hD :
   rw [hmean, ← mul_expect]
   rw [hdens, hdens, ← mul_expect] at hprod
   have ha' := (rate_pos a).ne'
-  calc _ = (rate a)⁻¹ * (rate F₂.a * (maskDensity P a / maskDensity P F₂.t) *
-        (rate F₁.a / maskDensity P F₁.a) *
+  calc _ = (rate a)⁻¹ * (rate F₂.a * (gridMass P a / gridMass P F₂.t) *
+        (rate F₁.a / gridMass P F₁.a) *
         𝔼 p ∈ (({A | F₁.smask D A x} : Finset (FrameChannel P 4 1)) ×ˢ
           (univ : Finset (FrameChannel P 4 1))) ×ˢ
             ({A | F₂.mask D a A y} : Finset (FrameChannel P 4 1)),

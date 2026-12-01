@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.LogSpaceDerandomization.FineProductMean
 public import CslibFrontier.Computability.LogSpaceDerandomization.EstimatorSchedule
 public import CslibFrontier.Computability.LogSpaceDerandomization.RootMetric.DyadicEnvelope
+import CslibFrontier.Computability.LogSpaceDerandomization.RootMetric.Minkowski
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -30,6 +31,11 @@ powers. No power of the rate `a` alone occurs.
 * `Cslib.rowNormPow_relative_coarse_le`, `Cslib.rowNormPow_relative_fine_le`: the two cases.
 * `Cslib.rowNormPow_preparation_le`: the second signal.
 * `Cslib.LogSpaceEstimation.rowNormPow_relative_sum_le`: the sum over the scales of a prefix.
+
+## References
+
+* [OpenAI, *Exact Derandomization of Logarithmic Space: L = RL = BPL*][OpenAI2026LogSpace],
+  Lemma 7.3 (preprint, not peer reviewed).
 -/
 
 public section
@@ -40,7 +46,7 @@ open scoped BigOperators
 namespace Cslib
 
 /-- The clipped relative error of a sum is at most the sum of the clipped relative errors. -/
-theorem min_relative_sum_le {I : Type*} (S : Finset I) (f g : I → ℝ) {d : ℝ} (hd : 0 ≤ d) :
+private theorem min_relative_sum_le {I : Type*} (S : Finset I) (f g : I → ℝ) {d : ℝ} (hd : 0 ≤ d) :
     min 1 (|∑ i ∈ S, f i - ∑ i ∈ S, g i| / (1 + d)) ≤
       ∑ i ∈ S, min 1 (|f i - g i| / (1 + d)) := by
   have hd' : 0 < 1 + d := by linarith

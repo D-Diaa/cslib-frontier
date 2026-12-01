@@ -211,7 +211,7 @@ theorem rootDistPow_mask_le {F : RowFrame P 3} {D : ZMod P} {n k : ℕ} (hn : n 
         rw [Real.zero_rpow (by norm_num), sub_zero, abs_of_nonneg (Real.rpow_nonneg (hT x y) _)]
         have := Real.rpow_inv_natCast_pow (hT x y) (n := 4) (by decide)
         simpa using this
-    _ = (P * rate F.u)⁻¹ * ∑ x, ∑ y, maskDensity P F.u * maskDensity P n * T x y := by
+    _ = (P * rate F.u)⁻¹ * ∑ x, ∑ y, gridMass P F.u * gridMass P n * T x y := by
         rw [expect_filtered_sum_eq (X := F.X D) (Y := F.Y D n) fun _ x y => T x y]
         congr 1
         refine sum_congr rfl fun x _ => sum_congr rfl fun y _ => ?_
@@ -220,11 +220,11 @@ theorem rootDistPow_mask_le {F : RowFrame P 3} {D : ZMod P} {n k : ℕ} (hn : n 
     _ ≤ (P * rate F.u)⁻¹ * ∑ _x : ZMod P, 256 * rate F.u * Mass := by
         refine mul_le_mul_of_nonneg_left (sum_le_sum fun x _ => ?_) (by positivity)
         rw [← mul_sum]
-        have h₁ := maskDensity_le Hz hu
-        have h₂ := (maskDensity_le Hz hn).trans
+        have h₁ := gridMass_le Hz hu
+        have h₂ := (gridMass_le Hz hn).trans
           (mul_le_mul_of_nonneg_left (rate_antitone hkn) (by norm_num))
-        have h₃ := (maskDensity_pos (P := P) n).le
-        have h₄ := (maskDensity_pos (P := P) F.u).le
+        have h₃ := (gridMass_pos (P := P) n).le
+        have h₄ := (gridMass_pos (P := P) F.u).le
         have h₅ : 0 ≤ ∑ y, T x y := sum_nonneg fun y _ => hT x y
         calc _ ≤ 16 * rate F.u * (16 * rate k) * (Mass / rate k) := by
               gcongr

@@ -73,9 +73,9 @@ theorem midScale_mul_mean (F : RowFrame P 3) (D : ZMod P)
       ({σ | F.X D σ x} : Finset (Environment P 3)) :=
     filter_congr fun σ _ => and_iff_left (retainedMask_zero _ _ _ _ _)
   have h0 : rate 0 = 1 := by simp [rate]
-  have hd : maskDensity P 0 = 1 := by
+  have hd : gridMass P 0 = 1 := by
     have hP : (P : ℝ) ≠ 0 := by exact_mod_cast (Fact.out : P.Prime).ne_zero
-    simp [maskDensity, side, hP]
+    simp [gridMass, side, hP]
   have hscale : lineScale P 0 F.a = midScale P F.a := by
     rw [lineScale, midScale, h0, hd, max_eq_right (Nat.zero_le _), div_one, mul_one_div]
   rw [hscale, h0, div_one] at h
@@ -407,15 +407,8 @@ theorem vertexNormPow_tableVec_le {F : RowFrame P 3} {D : ZMod P} {l : ℕ}
             (mul_nonneg hP.le hl0.le) (fun σ z => W z - W' σ z)
           gcongr
       _ = _ := by ring
-  have hsum := vertexNormPow_sum_le_pow_sum (p := 4) (X := X) (N := P) (u := rate τ.frame.u)
-    (by decide) hNu (univ : Finset Bool) (fun b => if b then f else g) (fun _ => 1)
-    (fun b => if b then 2 * HP.K * (subConst HP * e) else
-      tableCap HP * HP.K * colCap HP * ((2 : ℝ) ^ ((τ.frame.u : ℝ) - τ.frame.a) * e'))
-    (fun _ _ => zero_le_one) (fun b _ => by split_ifs <;> positivity) (fun b _ => by
-      cases b
-      · exact hg
-      · exact hf)
-  simp only [Fintype.sum_bool, ↓reduceIte, Bool.false_eq_true, one_mul] at hsum
+  have hsum := vertexNormPow_add_le_pow_add (X := X) (N := P) (u := rate τ.frame.u) (by decide) hNu
+    f g (by positivity) (by positivity) hf hg
   refine le_trans ?_ hsum
   unfold vertexNormPow
   refine mul_le_mul_of_nonneg_left (expect_le_expect fun σ _ => sum_le_sum fun x _ => ?_)
@@ -555,15 +548,10 @@ theorem rewardLine_error {Lκ : ℝ} (hLκ : 0 ≤ Lκ) (hκ : ∀ (i : Fin (HP.
   have hsumBool {f g : Environment P 3 → ZMod P → ℝ} {ef eg : ℝ} (hef : 0 ≤ ef) (heg : 0 ≤ eg)
       (hf : vertexNormPow 4 P (rate v.u) X' f ≤ ef ^ 4)
       (hg : vertexNormPow 4 P (rate v.u) X' g ≤ eg ^ 4) :
-      vertexNormPow 4 P (rate v.u) X' (fun σ x => |f σ x| + |g σ x|) ≤ (ef + eg) ^ 4 := by
-    have h := vertexNormPow_sum_le_pow_sum (p := 4) (X := X') (N := P) (u := rate v.u) (by decide)
-      hNu (univ : Finset Bool) (fun b σ x => if b then |f σ x| else |g σ x|) (fun _ => 1)
-      (fun b => if b then ef else eg) (fun _ _ => zero_le_one)
-      (fun b _ => by split_ifs <;> assumption) (fun b _ => by
-        cases b
-        · simpa only [vertexNormPow, abs_abs, Bool.false_eq_true, ↓reduceIte] using hg
-        · simpa only [vertexNormPow, abs_abs, ↓reduceIte] using hf)
-    simpa only [Fintype.sum_bool, ↓reduceIte, Bool.false_eq_true, one_mul] using h
+      vertexNormPow 4 P (rate v.u) X' (fun σ x => |f σ x| + |g σ x|) ≤ (ef + eg) ^ 4 :=
+    vertexNormPow_add_le_pow_add (by decide) hNu _ _ hef heg
+      (by simpa only [vertexNormPow, abs_abs] using hf)
+      (by simpa only [vertexNormPow, abs_abs] using hg)
   cases b with
   | false =>
     have herr : rewardErr p Cb Lκ v (false, i) m = weightErr p Cb Lκ v i m +

@@ -172,7 +172,7 @@ theorem exists_taskTable_error {e g η₀ T R₀ L ζ scale η : ℝ} (hs : 0 < 
     have : (0 : ℝ) < dens ({σ | τ.frame.X (copyBase P HP) σ x ∧
         τ.frame.Y (copyBase P HP) τ.frame.t σ y} : Finset (Environment P 3)) := by
       rw [dens_pair]
-      exact mul_pos (maskDensity_pos _) (maskDensity_pos _)
+      exact mul_pos (gridMass_pos _) (gridMass_pos _)
     exact_mod_cast this
   have h := hstep hH P 3 τ.frame (copyBase P HP) hg.base_ne Hz (hg.a_le.trans hg.roof_le)
     (τ.matrix B) hm0 hm1 P (c' * payUnit p Cb M τ) hP (mul_nonneg hc' hpay0) p.walk M hwalk

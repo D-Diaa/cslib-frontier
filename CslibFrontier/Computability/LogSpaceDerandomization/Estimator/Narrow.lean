@@ -97,27 +97,11 @@ theorem rootDistPow_narrow_le (hN : 0 < N) (hu : 0 < u) (hf : 0 < f) {k : ℕ} (
     have ha' := hgate I' σ y
     have hb := hg σ y
     have hb' := hg' σ y
-    rw [Real.mul_rpow ha.1 hb.1, Real.mul_rpow ha'.1 hb'.1]
-    have h1 : ∀ {t : ℝ}, t ∈ Set.Icc (0 : ℝ) 1 → 0 ≤ t ^ (4⁻¹ : ℝ) ∧ t ^ (4⁻¹ : ℝ) ≤ 1 :=
-      fun ht => ⟨Real.rpow_nonneg ht.1 _, Real.rpow_le_one ht.1 ht.2 (by norm_num)⟩
-    have hp := h1 ha
-    have hq := h1 hb
-    have hp' := h1 ha'
-    generalize columnGate X τ k I σ y ^ (4⁻¹ : ℝ) = p at *
-    generalize columnGate X τ k I' σ y ^ (4⁻¹ : ℝ) = p' at *
-    generalize g σ y ^ (4⁻¹ : ℝ) = q at *
-    generalize g' σ y ^ (4⁻¹ : ℝ) = q' at *
-    have habs : |p * q - p' * q'| ≤ |p - p'| + |q - q'| := by
-      rw [show p * q - p' * q' = (p - p') * q + p' * (q - q') by ring]
-      refine (abs_add_le _ _).trans (add_le_add ?_ ?_)
-      · rw [abs_mul, abs_of_nonneg hq.1]
-        exact mul_le_of_le_one_right (abs_nonneg _) hq.2
-      · rw [abs_mul, abs_of_nonneg hp'.1]
-        exact mul_le_of_le_one_left (abs_nonneg _) hp'.2
-    refine (pow_le_pow_left₀ (abs_nonneg _) habs 4).trans ?_
-    have := add_pow_le (abs_nonneg (p - p')) (abs_nonneg (q - q')) 4
-    norm_num only [Nat.reduceSub, Nat.reducePow] at this
-    exact this
+    have h := root_mul_sub_pow_le (s := 4) (by decide) ha.1 ha'.1 hb.1 hb'.1
+    norm_num only [Nat.reduceSub, Nat.reducePow, Nat.cast_ofNat] at h ⊢
+    refine h.trans (mul_le_mul_of_nonneg_left (add_le_add ?_ ?_) (by norm_num))
+    · exact mul_le_of_le_one_left (by positivity) hb.2
+    · exact mul_le_of_le_one_left (by positivity) ha'.2
   have hfu : 0 ≤ f / u := by positivity
   have hbound : f / u * vertexNormPow 4 N f Y (fun σ y =>
       (columnGate X τ k I σ y * g σ y) ^ (4⁻¹ : ℝ) -

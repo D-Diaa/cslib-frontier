@@ -33,6 +33,11 @@ prefix decreases geometrically in `d`.
 
 * `Cslib.LogSpaceEstimation.rowSliceMean_slackPrefix`: the mean of a prefix.
 * `Cslib.LogSpaceEstimation.rowNormPow_slackPrefix_sub_mean_le`: the noise of a prefix.
+
+## References
+
+* [OpenAI, *Exact Derandomization of Logarithmic Space: L = RL = BPL*][OpenAI2026LogSpace],
+  (7.11)–(7.15) (preprint, not peer reviewed).
 -/
 
 public section

@@ -29,6 +29,11 @@ distance is bounded by those of the factors, the second one at the broader sourc
 
 * `productTable_mem`: the range and the support of a product.
 * `rootDistPow_productTable_le`: the error of a product.
+
+## References
+
+* [OpenAI, *Exact Derandomization of Logarithmic Space: L = RL = BPL*][OpenAI2026LogSpace],
+  Lemma 7.3 (preprint, not peer reviewed).
 -/
 
 public section
@@ -41,11 +46,11 @@ open scoped BigOperators
 variable {P J : ℕ} [Fact P.Prime]
 
 /-- The factor of the midpoints of exponent `l`. -/
-@[expose] noncomputable def midScale (P l : ℕ) : ℝ := rate l / maskDensity P l
+@[expose] noncomputable def midScale (P l : ℕ) : ℝ := rate l / gridMass P l
 
 theorem midScale_mem (l : ℕ) : midScale P l ∈ Set.Icc 0 1 :=
-  ⟨div_nonneg (rate_pos l).le (maskDensity_pos l).le,
-    div_le_one_of_le₀ (rate_le_maskDensity l) (maskDensity_pos l).le⟩
+  ⟨div_nonneg (rate_pos l).le (gridMass_pos l).le,
+    div_le_one_of_le₀ (rate_le_gridMass l) (gridMass_pos l).le⟩
 
 open Classical in
 /-- The product of the tables `F` and `B` over the midpoints retained by `Z`. -/
@@ -93,7 +98,7 @@ end Range
 open Classical in
 /-- **The error of a product.** The bounds `K` of the rows of the true second factor and `Kc` of the
 columns of the computed first factor hold for every environment. -/
-theorem rootDistPow_productTable_le {l u K Kc : ℕ} {X Z Y : Environment P J → ZMod P → Prop}
+private theorem rootDistPow_productTable_le {l u K Kc : ℕ} {X Z Y : Environment P J → ZMod P → Prop}
     {N C C' E E' : ℝ} (hN : 0 < N) {F F' B B' : Environment P J → ZMod P → ZMod P → ℝ}
     (hF : ∀ σ x z, F σ x z ∈ Set.Icc 0 C) (hF' : ∀ σ x z, F' σ x z ∈ Set.Icc 0 C)
     (hB : ∀ σ z y, B σ z y ∈ Set.Icc 0 C') (hB' : ∀ σ z y, B' σ z y ∈ Set.Icc 0 C')
