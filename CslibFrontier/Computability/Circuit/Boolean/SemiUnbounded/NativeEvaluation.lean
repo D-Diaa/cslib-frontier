@@ -5474,7 +5474,7 @@ private theorem compiledSeedRetry_run {A : Type} (encA : A ↪ List Bool)
     (hMark : ∀ a, marks (encA a).length ≤ markFactor * ((encA a).length.log2 + 1))
     (hFit : ∀ n (r : LayerSweepRequest), SeedPacketFits (count n) (cap n) (marks n + 1) r →
       (encLayerCompletionQuery (some none, r)).length ≤ factor * (n.log2 + 1))
-    {Q : Type} [Finite Q] (tm : MultiTapeTM (aBank + 1) Bool Q)
+    {Q : Type} (tm : MultiTapeTM (aBank + 1) Bool Q)
     (hRestart : NativeLayerRestartSpec encA factor tm B D W F layerRestartRequest) :
     let m := controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q
     let restart := nativeLayerRequestThenRestart (n := core + 2 + 4 + capacity + 1 + 1)
