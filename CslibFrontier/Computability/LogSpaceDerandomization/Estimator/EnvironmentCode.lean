@@ -166,18 +166,17 @@ private theorem eq_of_digit {i i' : ℕ} (hi : i < P ^ 24) (hi' : i' < P ^ 24)
     rwa [val_digit, val_digit] at this)
   exact congrArg Fin.val (finFunctionFinEquiv.symm.injective hs)
 
-open Classical in
-/-- **Counting environments by a loop**: the numbers below `P ^ 24` whose digits are the coordinates
-of an environment with the property `Q` are as many as the environments with this property. -/
-theorem countP_environments (Q : Environment P 3 → Prop) :
-    (List.range (P ^ 24)).countP
-        (fun i => decide (ValidCoords (digit P i) ∧ Q (ofCoords (digit P i)))) =
-      #{σ | Q σ} := by
-  have hc : (List.range (P ^ 24)).countP
-      (fun i => decide (ValidCoords (digit P i) ∧ Q (ofCoords (digit P i)))) =
+/-- **Counting environments by a loop**: if a test of the numbers below `P ^ 24` accepts those whose
+digits are the coordinates of an environment with the property `Q`, then it accepts as many numbers
+as there are environments with this property. -/
+theorem countP_environments (Q : Environment P 3 → Prop) [DecidablePred Q] (test : ℕ → Bool)
+    (h : ∀ i < P ^ 24, test i = true ↔ ValidCoords (digit P i) ∧ Q (ofCoords (digit P i))) :
+    (List.range (P ^ 24)).countP test = #{σ | Q σ} := by
+  have hc : (List.range (P ^ 24)).countP test =
       #{i ∈ range (P ^ 24) | ValidCoords (digit P i) ∧ Q (ofCoords (digit P i))} := by
-    rw [List.countP_eq_length_filter]
-    rfl
+    rw [filter_congr fun i hi => (h i (mem_range.1 hi)).symm, List.countP_eq_length_filter,
+      card_def, filter_val, range_val, Multiset.range, Multiset.filter_coe, Multiset.coe_card]
+    simp
   rw [hc]
   refine card_bij (fun i _ => ofCoords (digit P i)) (fun i hi => ?_) (fun i hi i' hi' h => ?_)
     fun σ hσ => ?_

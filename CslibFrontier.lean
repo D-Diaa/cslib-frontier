@@ -8601,6 +8601,10 @@ public import CslibFrontier.Crypto.Protocols.MPC.OTCommitment.Program.PolyTime
 public import CslibFrontier.Crypto.Primitives.HQC.SupportCircuit.Resolve
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputation.OuterSearchSpace
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Endpoint
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.EnvironmentCode
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Decision
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DecisionSpace
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ShortRegisters
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Dealing.ScriptSize
 public import CslibFrontier.Computability.Circuit.Arithmetic.Waring
 public import CslibFrontier.Computability.Circuit.Boolean.Smolensky.RankProperty.Useful
