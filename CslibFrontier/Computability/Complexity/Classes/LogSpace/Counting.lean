@@ -24,9 +24,10 @@ Identical transitions at one configuration can still contribute distinct occurre
 the same first-halting configuration.
 
 `GapL` takes differences of two `SharpL` counts. `UL`, `FewL`, `LFew`, `LogFewNL`, `LogFew`,
-`ParityL`, `ModkL`, `ModL`, `PL`, and `SPL` restrict or test these counts and differences.
-Forgetting transition multiplicities retains acceptance and the same space bound, giving
-`UL ⊆ NL`.
+`ParityL`, `VariableModL`, `PL`, and `SPL` restrict or test these counts and differences;
+fixed-modulus `Mod_k L` lives in `CslibFrontier.Computability.Complexity.Classes.LogSpace.Modular`
+as `Cslib.Complexity.ModL`. Forgetting transition multiplicities retains acceptance and the same
+space bound, giving `UL ⊆ NL`.
 
 ## Main definitions
 
@@ -37,7 +38,7 @@ Forgetting transition multiplicities retains acceptance and the same space bound
 * `Cslib.Complexity.WeaklyUnambiguousSharpL`: accepting counts of weakly unambiguous logspace
   machines.
 * `Cslib.Complexity.GapL`: integer differences of two `SharpL` functions.
-* `Cslib.Complexity.UL`, `FewL`, `LFew`, `LogFewNL`, `LogFew`, `ParityL`, `ModkL`, `ModL`,
+* `Cslib.Complexity.UL`, `FewL`, `LFew`, `LogFewNL`, `LogFew`, `ParityL`, `VariableModL`,
   `PL`, `SPL`: unambiguous, few-path, modular and probabilistic logspace counting classes.
 
 ## Main results
@@ -127,16 +128,12 @@ on the instance paired with the binary count. See
 @[expose] def ParityL (enc : α ↪ List Bool) : Set (Set α) :=
   {A | ∃ f ∈ SharpL enc, ∀ a, a ∈ A ↔ Odd (f a)}
 
-/-- Fixed-modulus logspace counting. For `m ≥ 2`, membership is nonzero residue modulo `m`.
-The class at an invalid modulus is empty. -/
-@[expose] def ModkL (m : ℕ) (enc : α ↪ List Bool) : Set (Set α) :=
-  {A | 2 ≤ m ∧ ∃ f ∈ SharpL enc, ∀ a, a ∈ A ↔ f a % m ≠ 0}
-
-/-- Variable-modulus logspace counting. The modulus is the length of a unary string output in
-deterministic logarithmic space and must be a positive power of a prime. Membership
-uses nonzero residue of a `GapL` function, as in [Vijayaraghavan, Definition 2.6]
-(https://eccc.weizmann.ac.il/report/2009/082/download/#page=4). -/
-@[expose] def ModL (enc : α ↪ List Bool) : Set (Set α) :=
+/-- Variable-modulus logspace counting (called `ModL` in [Vijayaraghavan, Definition 2.6]
+(https://eccc.weizmann.ac.il/report/2009/082/download/#page=4); fixed-modulus `Mod_k L` uses the
+name `Cslib.Complexity.ModL` in `LogSpace.Modular`). The modulus is the length of a unary string
+output in deterministic logarithmic space and must be a positive power of a prime. Membership
+uses nonzero residue of a `GapL` function. -/
+@[expose] def VariableModL (enc : α ↪ List Bool) : Set (Set α) :=
   {A | ∃ f ∈ GapL enc, ∃ g : α → List Bool, ComputableInLogSpace g enc encBits ∧
     ∀ a, (∃ p e : ℕ, Nat.Prime p ∧ 0 < e ∧ g a = List.replicate (p ^ e) false) ∧
       (a ∈ A ↔ f a % (g a).length ≠ 0)}

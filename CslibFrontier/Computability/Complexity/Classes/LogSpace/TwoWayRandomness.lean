@@ -22,7 +22,11 @@ reread. `ZPDotL` allows abstention and guarantees that every definitive answer i
 
 * [Complexity Zoo, BP·L](https://complexityzoo.net/Complexity_Zoo:B#bpdotl)
 * [Complexity Zoo, ZP·L](https://complexityzoo.net/Complexity_Zoo:Z)
-* [S. Arora and B. Barak, *Computational Complexity*, Section 7.7][AroraBarak09]
+* [J. Kinne, D. van Melkebeek and R. Shaltiel, *Pseudorandom Generators, Typically-Correct
+  Derandomization, and Circuit Lower Bounds*, §3.2.3 and Theorem 4]
+  (https://cs.indstate.edu/~jkinne/research/KvMS.pdf)
+* N. Nisan, *On read-once vs. multiple access to randomness in logspace*,
+  *Theoretical Computer Science* 107 (1993), §1, pp. 135–136
 -/
 
 @[expose] public section

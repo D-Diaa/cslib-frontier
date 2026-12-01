@@ -39,7 +39,7 @@ example {α : Type} {enc : α ↪ List Bool} {A : Set α} (hA : A ∈ UL enc) :
 example {α : Type} {enc : α ↪ List Bool}
     (hf : (fun _ : α => (1 : ℤ)) ∈ GapL enc)
     (hg : ComputableInLogSpace (fun _ : α => [false, false]) enc encBits) :
-    (Set.univ : Set α) ∈ ModL enc := by
+    (Set.univ : Set α) ∈ VariableModL enc := by
   refine ⟨_, hf, _, hg, fun a => ⟨⟨2, 1, Nat.prime_two, by decide, rfl⟩, ?_⟩⟩
   exact iff_of_true (Set.mem_univ a) (by decide)
 

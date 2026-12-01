@@ -39,8 +39,11 @@ exponential time on every branch. -/
       let cfg := Cfg.init machine.initial (enc a)
       machine.HaltsWithin clock cfg ∧ machine.acceptCount clock cfg = f a
 
-/-- FewEXP is nondeterministic exponential time with at most exponentially many accepting paths
-on every input. The ambiguity exponent is independent of the clock exponent [Ronneburger2004]. -/
+/-- FewEXP is the total language class of nondeterministic exponential time with at most
+exponentially many accepting paths on every input. The ambiguity exponent is independent of the
+clock exponent. This matches the total "FewEXP machine" convention of Allender–Koucký–Ronneburger–
+Roy (CCC 2003, Definition 16 and following remark), rather than the promise-instance variant in
+[Ronneburger2004], Definition 4.5. -/
 @[expose] def FewEXP (enc : α ↪ List Bool) : Set (Set α) :=
   {A | ∃ (f : α → ℕ) (c d e : ℕ), HasExponentialTimeAcceptCount enc f ∧ ∀ a,
     f a ≤ d * 2 ^ (enc a).length ^ c + e ∧ (a ∈ A ↔ 0 < f a)}

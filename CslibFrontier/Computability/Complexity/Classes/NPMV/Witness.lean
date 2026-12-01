@@ -47,8 +47,8 @@ private theorem checkOutput_polyTime (p : Polynomial ℕ)
     ComputableInPolyTime (checkOutput enc p V) (encPair enc encBits) encBits := by
   let input := encPair enc encBits
   have hw := ComputableInPolyTime.snd enc encBits
-  have hout := ComputableInPolyTime.unframe.comp hw
-  have hc := ComputableInPolyTime.unframe.comp (ComputableInPolyTime.dropFrame.comp hw)
+  have hout := ComputableInPolyTime.undelimit.comp hw
+  have hc := ComputableInPolyTime.undelimit.comp (ComputableInPolyTime.dropDelimited.comp hw)
   have hpair := (ComputableInPolyTime.fst enc encBits).prod hout
   have hlen := (ComputableInPolyTime.encoding_length encBits).comp hc
   have hbudget := (ComputableInPolyTime.unary_eval p).comp
