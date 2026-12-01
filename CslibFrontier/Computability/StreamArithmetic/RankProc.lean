@@ -524,6 +524,76 @@ theorem length_cmpProc_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b) {c
   rw [show c.1 - (c.1 - m) = m by omega]
   omega
 
+theorem length_encNat_mono {m n : ℕ} (h : m ≤ n) : (encNat m).length ≤ (encNat n).length := by
+  rw [length_encNat_eq_size, length_encNat_eq_size]
+  exact Nat.size_le_size h
+
+/-- The length of the frames of a count. -/
+theorem length_cntProc_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b) {c : CntPar}
+    {z : (cntProc encB hQ).Z} {i j : ℕ} (h : (cntProc encB hQ).Saves c z (some (i, j))) :
+    ((cntProc encB hQ).enc z).length ≤ 6 * (encNat c.1.2).length +
+        2 * (encNat (c.1.1 - j)).length + 4 * Nat.card Cmp + 2 * b + 30 ∧ j ≤ c.1.1 ∧
+      (i < c.1.2 ∨ i = c.2) := by
+  obtain ⟨r, m, z', -, hm, hr, h, hz⟩ := Proc.saves_forRange h (by simp)
+  have hm' : m < c.1.2 := hm
+  have hr' : r ≤ m := hr
+  obtain ⟨h₁, h₂, h₃⟩ := length_cmpProc_le encB hQ hB (c := (c.1.1, some m, some c.2)) h
+  have hl₁ := length_encNat_mono (show r ≤ c.1.2 by omega)
+  have hl₂ := length_encNat_mono (show m ≤ c.1.2 by omega)
+  refine ⟨hz.le.trans ?_, h₂, ?_⟩
+  · have h₁' : ((cntRound encB hQ).enc z').length ≤ _ := h₁
+    dsimp only at h₁'
+    omega
+  · simp only [Option.some.injEq] at h₃
+    omega
+
+/-- The length of the frames of a selection. -/
+theorem length_selProc_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b) {k : ℕ} {c : ℕ × ℕ}
+    {z : (selProc encB hQ k).Z} {i j : ℕ} (h : (selProc encB hQ k).Saves c z (some (i, j))) :
+    ((selProc encB hQ k).enc z).length ≤ 16 * (encNat c.2).length +
+        2 * (encNat (c.1 - j)).length + 4 * Nat.card Cmp + 2 * b + 60 ∧ j ≤ c.1 ∧ i < c.2 := by
+  obtain ⟨r, m, z', -, hm, hr, h, hz⟩ := Proc.saves_forRange h (by simp)
+  have hm' : m < c.2 := hm
+  have hr' : ∀ i, r = some i → i < m := hr
+  have hl₂ := length_encNat_mono (show m ≤ c.2 by omega)
+  have hlr : (encOption encNat r).length ≤ (encNat c.2).length + 1 := by
+    rcases r with _ | i
+    · simp
+    · have := length_encNat_mono (show i ≤ c.2 by have := hr' i rfl; omega)
+      simpa using this
+  have hz' : ((selRound encB hQ k).enc z').length ≤ 8 * (encNat c.2).length +
+      2 * (encNat (c.1 - j)).length + 4 * Nat.card Cmp + 2 * b + 35 ∧ j ≤ c.1 ∧ i < c.2 := by
+    have henc₁ : ∀ z : (cntProc encB hQ).Z, (encSum (cntProc encB hQ).enc (encPair encNat
+        (encOption (cmpProc encB hQ).enc)) (Sum.inl z)).length =
+          ((cntProc encB hQ).enc z).length + 1 := fun z => by
+      rw [encSum_inl, List.length_cons]
+    have henc₂ : ∀ (r : ℕ) (z : (cmpProc encB hQ).Z), (encSum (cntProc encB hQ).enc (encPair encNat
+        (encOption (cmpProc encB hQ).enc)) (Sum.inr (r, some z))).length =
+          2 * (encNat r).length + ((cmpProc encB hQ).enc z).length + 3 := fun r z => by
+      rw [encSum_inr, List.length_cons, length_encPair, encOption_some, List.length_cons]
+      dsimp only
+      omega
+    rcases z' with z' | ⟨cnt, o⟩
+    · obtain ⟨h₁, h₂, h₃⟩ := length_cntProc_le encB hQ hB (c := (c, m)) (z := z') h
+      dsimp only at h₁ h₂ h₃
+      refine ⟨(henc₁ z').le.trans ?_, h₂, by omega⟩
+      omega
+    · obtain ⟨hcnt, ⟨-, h⟩ | ⟨z'', hz'', h⟩⟩ := h
+      · exact absurd h (by simp)
+      · obtain rfl : o = some z'' := hz''
+        obtain ⟨h₁, h₂, h₃⟩ := length_cmpProc_le encB hQ hB (c := (c.1, some m, r)) (z := z'') h
+        have hcnt' : cnt ≤ max 0 c.2 := hcnt
+        have hlc := length_encNat_mono (show cnt ≤ c.2 by omega)
+        dsimp only at h₁ h₂ h₃
+        refine ⟨(henc₂ cnt z'').le.trans ?_, h₂, ?_⟩
+        · omega
+        · rcases h₃ with h₃ | h₃
+          · simp only [Option.some.injEq] at h₃; omega
+          · have := hr' i h₃; omega
+  refine ⟨hz.le.trans ?_, hz'.2.1, hz'.2.2⟩
+  have := hz'.1
+  omega
+
 end Saves
 
 end Cmp
