@@ -10,6 +10,7 @@ import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CopyPortDig
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorIncrementProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTermProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactPortDigit
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ParentRewardDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductPortDigit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVisit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowEstimateDigits
@@ -310,3 +311,30 @@ example :
       mid.task.role = 0 ∧ mid.task.ss = [] ∧
       corr.clock = 9 ∧ parent.clock = 9 ∧ mid.clock = 9 := by
   decide
+
+open Cslib.SignedDigitStream Cslib.StreamArithmetic Turing.MultiTapeTM in
+-- A mismatched reward symbol needs no read and preserves the cursor.
+example (h : 0 < HP.m) :
+    let r : VecCallData := ⟨⟨0, 0, [], 1, .reward⟩, 7, env⟩
+    let i : Fin (HP.m + 1) := 0
+    (CopyParentRead.proc.script ()).run
+      (CopyParentRead.oracle (copyEnter HP.m i) (fun z => (toDig 1, z + 1))
+        (fun z => (copyComplete HP.m 3 i z).2)) 1 =
+      (r.parentRewardDigit 3 1 i (fun _ _ => unitBitDigit 0) 1 0, 1) := by
+  intro r i
+  have he : copyEnter HP.m i 1 = (false, 1) := by
+    simp [copyEnter, i, Nat.mod_eq_of_lt (by omega : 1 < HP.m + 1)]
+  simp [CopyParentRead.run_proc, VecCallData.parentRewardDigit, he]
+
+open Matrix.FourthRootHierarchyParams in
+open Cslib.Probability Cslib.SignedDigitStream Cslib.StreamArithmetic in
+-- A primary copy takes weight one even when the unused detector stream is nonzero.
+example (σ : Environment 3 3) :
+    (streamVal fun t =>
+      (copyWeightedDigits true concreteParams.k (unitBitDigit 2) (fun _ => unitBitDigit 0) t).val) =
+        (1 / 4 : ℝ) := by
+  have h := copyWeightedDigits_value 0 σ 0 (fun _ _ _ => 1) (unitBitDigit 2)
+    (fun _ => unitBitDigit 0) (U := 1) (v := 1 / 4)
+    (by rw [one_mul, streamVal_unitBitDigit]; norm_num)
+    (by rw [streamVal_unitBitDigit]; norm_num) (by simp)
+  simpa [copyWeightFn] using h

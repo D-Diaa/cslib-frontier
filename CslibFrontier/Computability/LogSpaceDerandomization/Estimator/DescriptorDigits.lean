@@ -84,7 +84,7 @@ noncomputable def Desc.portDigits {α : Type} {enc : α ↪ List Bool} (D : Desc
   | .copy i _ =>
     let (ok, parent) := copyEnter concreteParams.m i x
     if ok then first.elim (fun _ => zeroDig) fun call =>
-      copyPortDigits (decide (i = 0)) concreteParams.k (read.row call parent)
+      copyWeightedDigits (decide (i = 0)) concreteParams.k (read.row call parent)
         (fun l => read.vector (call.sourceDetectorCall l) parent)
     else fun _ => zeroDig
 

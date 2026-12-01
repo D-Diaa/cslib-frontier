@@ -18,7 +18,8 @@ public import CslibFrontier.Computability.StreamArithmetic.NumProc
 
 A contributing copy descriptor reads the earlier row at the parent of its source. At that
 parent it also obtains the source detectors used for the copy weight. A primary copy
-uses weight one, so its arithmetic expression has no detector leaves.
+uses weight one, so its arithmetic expression has no detector leaves. The same weighted
+product is used for the parent line of a reward vector.
 
 ## Main results
 
@@ -80,32 +81,65 @@ theorem Desc.copyCall_of_pos {HP : FourthRootHierarchyParams 16 1 16 32 8}
       (copyEnter_eq_true_iff_copyComplete i x parent).mp henter, Option.bind_eq_some_iff.mp hpt⟩
   · cases hpos
 
-/-- The arithmetic operands of the value of one copy port. -/
-inductive CopyPortInput where
-  /-- The earlier row port at the parent, divided by the common port unit. -/
-  | row
+/-- The operands of a value multiplied by the copy weight. -/
+inductive CopyWeightedInput where
+  /-- The earlier row or vector value, in its output unit. -/
+  | value
   /-- An earlier source detector at the parent, in the unit interval. -/
   | detector (index : ℕ)
   deriving DecidableEq
 
-/-- The copy port value from the earlier row and the source detectors. The primary copy has
-no detector operands. -/
-def copyPortExpr (primary : Bool) (rounds : ℕ) : NumExpr CopyPortInput :=
-  .mul (.leaf .row)
-    (if primary then .const 1 1 else exprκ 0 (detectorMaxExpr CopyPortInput.detector rounds))
+private def copyWeightExpr (primary : Bool) (rounds : ℕ) : NumExpr CopyWeightedInput :=
+  if primary then .const 1 1 else exprκ 0 (detectorMaxExpr CopyWeightedInput.detector rounds)
 
-private def operand (row : ℕ → Dig) (detector : ℕ → ℕ → Dig) : CopyPortInput → ℕ → Dig
-  | .row => row
+/-- Multiply the value by the copy weight. The primary copy has no detector leaves. -/
+def copyWeightedExpr (primary : Bool) (rounds : ℕ) : NumExpr CopyWeightedInput :=
+  .mul (.leaf .value) (copyWeightExpr primary rounds)
+
+private def operand (value : ℕ → Dig) (detector : ℕ → ℕ → Dig) : CopyWeightedInput → ℕ → Dig
+  | .value => value
   | .detector i => detector i
 
-/-- The digits of the normalized copy port value, using the native expression nodes. -/
-noncomputable def copyPortDigits (primary : Bool) (rounds : ℕ) (row : ℕ → Dig)
+/-- Multiply an earlier value by the copy weight, preserving the value's output unit. -/
+noncomputable def copyWeightedDigits (primary : Bool) (rounds : ℕ) (value : ℕ → Dig)
     (detector : ℕ → ℕ → Dig) (t : ℕ) : Dig :=
-  NumCtx.dig (operand row detector) ⟨.main (copyPortExpr primary rounds), t, 0⟩
+  NumCtx.dig (operand value detector) ⟨.main (copyWeightedExpr primary rounds), t, 0⟩
+
+/-- The weighted digits represent a row port or a reward at the parent in its original unit.
+Detector streams need only agree for a nonprimary copy. -/
+theorem copyWeightedDigits_value {P : ℕ} (i : Fin (concreteParams.m + 1))
+    (σ : Environment P 3) (z : ZMod P) (V : ℕ → Environment P 3 → ZMod P → ℝ)
+    (value : ℕ → Dig) (detector : ℕ → ℕ → Dig) {U v : ℝ}
+    (hv : U * streamVal (fun t => (value t).val) = v)
+    (hvBound : |streamVal (fun t => (value t).val)| ≤ 1)
+    (hdet : i ≠ 0 → ∀ l < concreteParams.k,
+      (streamVal (fun t => (detector l t).val)) = V l σ z ∧ |V l σ z| ≤ 1) :
+    U * streamVal (fun t =>
+      (copyWeightedDigits (decide (i = 0)) concreteParams.k value detector t).val) =
+        copyWeightFn i (maxVec V concreteParams.k σ z) * v := by
+  let a o := streamVal fun t => (operand value detector o t).val
+  let W := copyWeightExpr (decide (i = 0)) concreteParams.k
+  have hw : W.Valid a ∧ W.eval a = copyWeightFn i (maxVec V concreteParams.k σ z) := by
+    by_cases hi : i = 0
+    · simp [W, copyWeightExpr, hi, NumExpr.Valid, NumExpr.eval, copyWeightFn]
+    · have hdet' (l : ℕ) (hl : l < concreteParams.k) :
+          a (.detector l) = V l σ z ∧ |a (.detector l)| ≤ 1 := by
+        obtain ⟨h, hb⟩ := hdet hi l hl
+        change a (.detector l) = _ at h
+        exact ⟨h, h ▸ hb⟩
+      obtain ⟨hvalid, hval⟩ := detectorMaxExpr_spec CopyWeightedInput.detector V σ z
+        concreteParams.k hdet'
+      obtain ⟨hκ, hκval⟩ := exprκ_spec 0 hvalid
+      rw [show W = exprκ 0 (detectorMaxExpr CopyWeightedInput.detector concreteParams.k)
+        from by simp [W, copyWeightExpr, hi], copyWeightFn, ite_eq_right hi]
+      exact ⟨hκ, by simpa only [hval, pow_zero, one_mul] using hκval⟩
+  have hvalid : (copyWeightedExpr (decide (i = 0)) concreteParams.k).Valid a := ⟨hvBound, hw.1⟩
+  unfold copyWeightedDigits
+  rw [NumExpr.streamVal_dig _ hvalid]
+  change U * (a .value * W.eval a) = _
+  rw [hw.2, ← mul_assoc, show U * a .value = v from hv, mul_comm]
 
 open Classical in
-/-- At the concrete hierarchy parameters, the earlier row and detector digits at the source
-parent give the descriptor value. Detector replies are needed only for a nonprimary copy. -/
 private theorem copyPortDigits_of_streams {P N : ℕ} [Fact P.Prime] [NeZero N]
     {B : HierarchyBase concreteParams} {E : ℕ → Estimates P concreteParams}
     (Q : PortSystem B E N) (D : Desc concreteParams.m) (p : EstimatorParams)
@@ -122,48 +156,23 @@ private theorem copyPortDigits_of_streams {P N : ℕ} [Fact P.Prime] [NeZero N]
       Q.val (τ.copy k i j) clock env z (D.ports N).1) →
     (i ≠ 0 → ∀ i' < concreteParams.k, (streamVal fun t => (detector i' t).val) = V i' env z) →
     (2 : ℝ) ^ c * streamVal (fun t =>
-      (copyPortDigits (decide (i = 0)) concreteParams.k row detector t).val) =
+      (copyWeightedDigits (decide (i = 0)) concreteParams.k row detector t).val) =
       Q.termVal τ (D.line τ.frame.a d) clock env x (D.ports N) := by
   intro k clock env z V hrow hdet
-  let a (b : CopyPortInput) := streamVal fun t => (operand row detector b t).val
-  let U : ℝ := 2 ^ c
-  have hU : 0 < U := by dsimp only [U]; positivity
-  have hrow' : U * a .row = Q.val (τ.copy k i j) clock env z (D.ports N).1 := hrow
-  have hrowBound : |a .row| ≤ 1 := by
+  have hU : 0 < (2 : ℝ) ^ c := by positivity
+  have hrowBound : |streamVal (fun t => (row t).val)| ≤ 1 := by
     obtain ⟨hl, hh⟩ := Q.val_mem hE (τ.copy k i j) env z (D.ports N).1
-    have hb : |Q.val (τ.copy k i j) clock env z (D.ports N).1| ≤ U := by
+    have hb : |Q.val (τ.copy k i j) clock env z (D.ports N).1| ≤ (2 : ℝ) ^ c := by
       rw [abs_of_nonneg hl]
       exact hh.trans (tableCap_le_lineCap.trans hcap)
-    rw [← hrow', abs_mul, abs_of_pos hU] at hb
+    rw [← hrow, abs_mul, abs_of_pos hU] at hb
     exact (mul_le_mul_iff_right₀ hU).mp (by simpa only [mul_one] using hb)
-  let W : NumExpr CopyPortInput :=
-    if i = 0 then .const 1 1 else exprκ 0 (detectorMaxExpr CopyPortInput.detector concreteParams.k)
-  have hw : W.Valid a ∧ W.eval a = copyWeightFn i (maxVec V concreteParams.k env z) := by
-    by_cases hi : i = 0
-    · simp [W, hi, NumExpr.Valid, NumExpr.eval, copyWeightFn]
-    · have hdet' (l : ℕ) (hl : l < concreteParams.k) :
-          a (.detector l) = V l env z ∧ |a (.detector l)| ≤ 1 := by
-        have he : a (.detector l) = V l env z := hdet hi l hl
-        have hmem : V l env z ∈ Set.Icc 0 1 := hE.vec _ _ _
-        rw [he, abs_of_nonneg hmem.1]
-        exact ⟨rfl, hmem.2⟩
-      obtain ⟨hv, he⟩ := detectorMaxExpr_spec CopyPortInput.detector V env z concreteParams.k hdet'
-      obtain ⟨hvalid, hval⟩ := exprκ_spec 0 hv
-      rw [show W = exprκ 0 (detectorMaxExpr CopyPortInput.detector concreteParams.k)
-        from ite_eq_right hi,
-        copyWeightFn, ite_eq_right hi]
-      exact ⟨hvalid, by simpa only [he, pow_zero, one_mul] using hval⟩
-  have hW : (if decide (i = 0) then .const 1 1
-      else exprκ 0 (detectorMaxExpr CopyPortInput.detector concreteParams.k) :
-      NumExpr CopyPortInput) = W := by simp [W]
-  have hvalid : (copyPortExpr (decide (i = 0)) concreteParams.k).Valid a := by
-    rw [copyPortExpr, hW]
-    exact ⟨hrowBound, hw.1⟩
-  change U * (streamVal fun t => (NumCtx.dig (operand row detector)
-    ⟨.main (copyPortExpr (decide (i = 0)) concreteParams.k), t, 0⟩).val) = _
-  rw [NumExpr.streamVal_dig _ hvalid, copyPortExpr, hW, NumExpr.eval, NumExpr.eval,
-    hw.2, ← mul_assoc, hrow', mul_comm]
-  simp only [Desc.line, hk, DescKind.line, PortSystem.termVal, PortSystem.lineVal, k, V, z]
+  rw [copyWeightedDigits_value i env z V row detector hrow hrowBound]
+  · simp only [Desc.line, hk, DescKind.line, PortSystem.termVal, PortSystem.lineVal, k, V, z]
+  · intro hi l hl
+    have hmem : V l env z ∈ Set.Icc 0 1 := hE.vec _ _ _
+    rw [abs_of_nonneg hmem.1]
+    exact ⟨hdet hi l hl, hmem.2⟩
 
 open Classical in
 /-- The arithmetic output of a contributing copy represents its port value. The row digit
@@ -188,7 +197,7 @@ theorem copyPortDigits_value {P N : ℕ} [Fact P.Prime] [NeZero N]
       D.firstRowCall p (.ofTask τ) concreteParams.k N M d P (ofEnv σ) = some call ∧
       call.clock + d ≤ M ∧ copyEnter concreteParams.m i x.val = (true, z.val) ∧
       copyComplete concreteParams.m P i z.val = (true, x.val) ∧
-      (2 : ℝ) ^ c * streamVal (fun t => (copyPortDigits (decide (i = 0)) concreteParams.k
+      (2 : ℝ) ^ c * streamVal (fun t => (copyWeightedDigits (decide (i = 0)) concreteParams.k
         (readRow call z.val) (fun l => readVec (call.sourceDetectorCall l) z.val) t).val) =
       Q.termVal τ (D.line τ.frame.a d) (D.budget τ.frame.a M d) (D.move τ p.walk M d σ)
         x (D.ports N) := by
