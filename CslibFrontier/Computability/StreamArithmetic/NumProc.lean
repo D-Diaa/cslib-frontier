@@ -351,12 +351,6 @@ private theorem answer_child {n m : NumNode ι} {b : Bool} (h : n.child b = some
   refine NumCtx.answer_some x _ ?_
   simp only [NumCtx.step, h, Option.map_some]
 
-private theorem streamVal_toDig {z : ℝ} {N : ℕ → ℤ} (hz : |z| ≤ 1) (hN : IsScaledApprox z N) :
-    (streamVal fun t => (toDig (diffDigit N t)).val) = z := by
-  have h : (fun t => (toDig (diffDigit N t)).val) = diffDigit N :=
-    funext fun t => toDig_val (diffDigit_isSignedStream hz hN t)
-  rw [h, streamVal_diffDigit hz hN]
-
 private theorem zeroDig_val : zeroDig.val = 0 := rfl
 
 private theorem negDig_val (d : Dig) : (negDig d).val = -d.val := by
@@ -560,7 +554,7 @@ private theorem streamVal_mul {n : NumNode ι} {a b : NumExpr ι} (hp : n.proc =
     rw [hp] at h
     have h' := (run_slotProc _ (fst encUnary encUnary) slot2_space (t, k) ()).symm.trans h
     exact (congrArg Prod.fst (hr.symm.trans h')).symm
-  rw [funext hd, streamVal_toDig hv (mulApprox_isScaledApprox (isSignedStream_val _)
+  rw [funext hd, streamVal_toDig_diffDigit hv (mulApprox_isScaledApprox (isSignedStream_val _)
     (isSignedStream_val _)), ha, hb]
 
 private theorem strm_sel {A : DigitAutomaton 2 Dig (Cmp × ZMod 256 × ZMod 256)} {n : NumNode ι}
@@ -605,7 +599,7 @@ private theorem dig_add {v r : ℕ} {a b : NumExpr ι} (hr : 1 ≤ r) {u w : ℝ
         t k j) rfl) rfl (t, v, r, 2) hN hv
     have h' := (run_slotProc _ (addPar_space v r) slotN_space (t, k) ()).symm.trans h
     exact (congrArg Prod.fst (hr.symm.trans h')).symm
-  rw [funext hd, streamVal_toDig hv (sumApprox_isScaledApprox y hN), hsum]
+  rw [funext hd, streamVal_toDig_diffDigit hv (sumApprox_isScaledApprox y hN), hsum]
 
 /-- **The digits of an expression form a stream of its value**, for all digit streams of the leaves
 for which the expression is normalized. -/

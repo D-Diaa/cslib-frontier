@@ -52,6 +52,14 @@ theorem toDig_val {d : ℤ} (h : IsSignedDigit d) : (toDig d).val = d := by
 theorem isSignedStream_val (x : ℕ → Dig) : IsSignedStream fun j => (x j).val := fun j =>
   abs_le.2 (x j).property
 
+/-- The clipped type of a signed digit preserves the value of the digits of a scaled
+approximation. -/
+theorem streamVal_toDig_diffDigit {z : ℝ} {N : ℕ → ℤ} (hz : |z| ≤ 1) (hN : IsScaledApprox z N) :
+    (streamVal fun t => (toDig (diffDigit N t)).val) = z := by
+  have h : (fun t => (toDig (diffDigit N t)).val) = diffDigit N :=
+    funext fun t => toDig_val (diffDigit_isSignedStream hz hN t)
+  rw [h, streamVal_diffDigit hz hN]
+
 namespace DigitAutomaton
 
 variable {n : ℕ} {D X : Type} (A : DigitAutomaton n D X)
@@ -123,9 +131,10 @@ instance : Finite Cmp := (Set.finite_Icc (-13 : ℤ) 13).to_subtype
 /-- The automaton that selects one of two streams by their comparison. -/
 @[expose] def selAut (sel : ℤ → Bool) : DigitAutomaton 2 Dig (Cmp × ZMod 256 × ZMod 256) where
   init := (⟨0, by decide⟩, 0, 0)
-  step s d := (⟨cmpStep s.1 ((d 0).val - (d 1).val), cmpStep_mem_Icc _ _⟩,
-    2 * s.2.1 + ((d 0).val : ℤ), 2 * s.2.2 + ((d 1).val : ℤ))
-  out s := ((if sel s.1 then s.2.1 else s.2.2).val / 16 : ℕ)
+  step := fun (current, first, second) d =>
+    (⟨cmpStep current ((d 0).val - (d 1).val), cmpStep_mem_Icc _ _⟩,
+      2 * first + ((d 0).val : ℤ), 2 * second + ((d 1).val : ℤ))
+  out := fun (current, first, second) => ((if sel current then first else second).val / 16 : ℕ)
 
 theorem selAut_state (sel : ℤ → Bool) (x : Fin 2 → ℕ → Dig) (K : ℕ) :
     ((selAut sel).state x (K + 1)).1.val =
@@ -138,7 +147,10 @@ theorem selAut_state (sel : ℤ → Bool) (x : Fin 2 → ℕ → Dig) (K : ℕ) 
     rw [DigitAutomaton.state, cast_intPrefix_succ, cast_intPrefix_succ, cmpPrefix, ← ih.1]
     refine ⟨rfl, ?_⟩
     simp only [selAut] at ih ⊢
-    rw [ih.2]
+    have hfirst := congrArg Prod.fst ih.2
+    have hsecond := congrArg Prod.snd ih.2
+    dsimp only at hfirst hsecond
+    rw [hfirst, hsecond]
 
 theorem selAut_out (sel : ℤ → Bool) (x : Fin 2 → ℕ → Dig) (K : ℕ) :
     (selAut sel).out ((selAut sel).state x (K + 1)) =

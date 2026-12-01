@@ -3,7 +3,7 @@ Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Christian Reitwiessner
 -/
-import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetentionProc
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetentionDigits
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 
 /-! # Boundary checks for the estimator's signed-digit retention comparison -/
@@ -11,6 +11,13 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 open Matrix.HierarchyParams.H4RankEnvironment
 open Cslib.SignedDigitStream Cslib.StreamArithmetic Turing.MultiTapeTM
 open Turing.MultiTapeTM.ComputableInSpace
+
+-- A floor digit is one only at the sum of the floor shift and the input-unit exponent.
+example :
+    (retentionFloorDigit 3 2 1 21).val = 0 ∧
+      (retentionFloorDigit 3 2 1 22).val = 1 ∧
+      (retentionFloorDigit 3 2 1 23).val = 0 := by
+  decide
 
 private theorem query_space :
     ComputableInSpace (some : ℕ × ℕ → Option (ℕ × ℕ)) (encPair encNat encNat)

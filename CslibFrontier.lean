@@ -60,6 +60,7 @@ public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Charpoly.TraceExpon
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Efficient.Verifier
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Lindsey
 public import CslibFrontier.Computability.LogSpaceDerandomization.PilotRowStability
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetentionDigits
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Toeplitz
 public import CslibFrontier.Computability.Complexity.Classes.UniformDiagonalization
 public import CslibFrontier.GameTheory.Strategic.NoRegret

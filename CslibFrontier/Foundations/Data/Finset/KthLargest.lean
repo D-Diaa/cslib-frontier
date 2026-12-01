@@ -84,6 +84,22 @@ theorem kthLargest_congr {f g : α → R} (hfg : ∀ x ∈ s, f x = g x) :
     hflt ▸ image_congr fun x hx => hfg x (mem_filter.mp hx).1
   simp_rw [himg]
 
+/-- A strictly increasing map that preserves zero preserves the order statistic with zero
+padding. -/
+theorem kthLargest_map_zero {S : Type*} [LinearOrder S] [Zero S] {f : R → S}
+    (hf : StrictMono f) (hzero : f 0 = 0) :
+    kthLargest k s (fun x => f (h x)) = f (kthLargest k s h) := by
+  unfold kthLargest
+  simp only [hf.le_iff_le]
+  let candidates := s.filter fun x => k ≤ #{w ∈ s | h x ≤ h w}
+  have himage : (insert 0 (candidates.image h)).image f =
+      insert 0 (candidates.image fun x => f (h x)) := by
+    rw [image_insert, hzero, image_image]
+    rfl
+  change (insert 0 (candidates.image fun x => f (h x))).max' _ =
+    f ((insert 0 (candidates.image h)).max' _)
+  simp only [← himage, max'_image hf.monotone]
+
 /-- A value of `s` reached or exceeded by at least `k` values is at most the `k`-th largest. -/
 private theorem le_kthLargest_of_le_card {x : α} (hx : x ∈ s)
     (hk : k ≤ #{w ∈ s | h x ≤ h w}) : h x ≤ kthLargest k s h :=

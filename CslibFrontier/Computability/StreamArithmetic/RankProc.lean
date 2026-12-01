@@ -448,6 +448,24 @@ noncomputable def rankProc (k : ℕ) : Proc (encPair encNat encNat) encQ encB en
     (budget_prod (budget_natSub (fst _ _) (budget_const 1)) (snd _ _)) (rankRes encB hQ k)
     (rankRes encB hQ k) none
 
+/-- The rank's signed-digit stream, computed one digit at a time by `rankProc`. -/
+@[expose] noncomputable def rankDigits (k n : ℕ) (x : ℕ → ℕ → Dig) (t : ℕ) : Dig :=
+  toDig (diffDigit (zeroPaddedRankApprox k (Finset.range n) fun i j => (x i j).val) t)
+
+/-- The stream of rank digits represents the zero-padded order statistic for normalized
+operand streams. -/
+theorem streamVal_rankDigits (k n : ℕ) (x : ℕ → ℕ → Dig)
+    (hx : ∀ i < n, |streamVal fun t => (x i t).val| ≤ 1) :
+    (streamVal fun t => (rankDigits k n x t).val) =
+      Finset.kthLargest k (Finset.range n) (fun i => streamVal fun t => (x i t).val) := by
+  have hbound : |Finset.kthLargest k (Finset.range n)
+      (fun i => streamVal fun t => (x i t).val)| ≤ 1 := by
+    rw [abs_of_nonneg Finset.kthLargest_nonneg]
+    exact Finset.kthLargest_le (by norm_num) fun i hi =>
+      (abs_le.mp (hx i (Finset.mem_range.mp hi))).2
+  exact streamVal_toDig_diffDigit hbound
+    (zeroPaddedRankApprox_isScaledApprox k _ fun i _ => isSignedStream_val (x i))
+
 section RunRank
 
 variable (hx : ∀ i j, oracle (some (i, j)) s = (x i j, s)) (hn : (oracle none s).2 = s)
@@ -499,8 +517,7 @@ theorem run_rankRes (k t n : ℕ) : ∃ r : ℕ,
 /-- **The procedure computes the digits of the rank.** -/
 theorem run_rankProc (k t n : ℕ)
     (hv : |Finset.kthLargest k (Finset.range n) fun i => streamVal fun j => (x i j).val| ≤ 1) :
-    ((rankProc encB hQ k).script (t, n)).run oracle s = (toDig (diffDigit
-      (zeroPaddedRankApprox k (Finset.range n) fun i j => (x i j).val) t), s) := by
+    ((rankProc encB hQ k).script (t, n)).run oracle s = (rankDigits k n x t, s) := by
   obtain ⟨r, hr, hr'⟩ := run_rankRes encB hQ hx hn k t n
   obtain ⟨r₁, hr₁, hr₁'⟩ := run_rankRes encB hQ hx hn k (t - 1) n
   exact run_diffProc hn hv (zeroPaddedRankApprox_isScaledApprox k _ fun i _ =>
