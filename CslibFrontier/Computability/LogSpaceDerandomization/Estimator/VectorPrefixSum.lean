@@ -159,13 +159,22 @@ theorem VecCallData.groupDigitRequest_clock_add_slack_le (a : VecCallData)
   obtain ⟨req, hreq, rfl⟩ := Option.map_eq_some_iff.mp h
   exact VecWalkTerm.digitRequest_clock_add_slack_le _ _ _ _ _ _ _ _ hreq
 
+/-- A group scan reconstructs the earlier line request from the operand number and
+place. It applies the walk sign to each answer and returns zero for an absent request. -/
+noncomputable def VecCallData.groupReply {S : Type} (a : VecCallData) (P m walk d x : ℕ)
+    (line : VecGroupDigitCall → S → Dig × S) (q : Option (ℕ × ℕ)) (s : S) : Dig × S :=
+  match q.bind (fun (i, j) => a.groupDigitRequest P m walk d x i j) with
+  | none => (zeroDig, s)
+  | some b =>
+    let (digit, state) := line b s
+    (if b.positive then digit else negDig digit, state)
+
 /-- The operand stream at a flat scan index. The line number is kept separate
 from the earlier vector context, which only changes the budget and environment. -/
 noncomputable def VecCallData.groupOperand (a : VecCallData) (P m walk d x i : ℕ)
     (read : ℕ → VecCallData → ℕ → Dig) (t : ℕ) : Dig :=
-  (a.groupDigitRequest P m walk d x i t).elim zeroDig fun b =>
-    let digit := read b.line b.request.context b.request.place
-    if b.positive then digit else negDig digit
+  (a.groupReply P m walk d x
+    (fun b _ => (read b.line b.request.context b.request.place, ())) (some (i, t)) ()).1
 
 private theorem VecCallData.groupOperand_eq (a : VecCallData) (P m walk d x i : ℕ)
     (read : ℕ → VecCallData → ℕ → Dig) (t : ℕ) :
@@ -174,7 +183,8 @@ private theorem VecCallData.groupOperand_eq (a : VecCallData) (P m walk d x i : 
       slot.term.digit a P m walk d x (read slot.line) t := by
   intro slot
   cases h : slot.term.digitRequest a P m walk d x t <;>
-    dsimp only [slot] at h <;> simp [groupOperand, groupDigitRequest, VecWalkTerm.digit, slot, h]
+    dsimp only [slot] at h <;>
+    simp [groupOperand, groupReply, groupDigitRequest, VecWalkTerm.digit, slot, h]
 
 open Classical in
 /-- The values of the flat operands sum to the group increment in the supplied line unit.
@@ -313,14 +323,17 @@ private theorem vecGroupCount_size_le (lines walk d : ℕ) :
       dsimp [c]
       omega
 
-/-- The residue scan saves a frame linear in the slack, independently of the
-absolute digit place. -/
-theorem vecGroupSum_frame_le {encQ : Option (ℕ × ℕ) ↪ List Bool}
+/-- The residue scan saves a frame linear in the slack. Its requests are in range,
+with lookahead bounded by the residue width and lookbehind bounded by the group scale. -/
+theorem vecGroupSum_saves {encQ : Option (ℕ × ℕ) ↪ List Bool}
     (hQ : ComputableInSpace (fun q : ℕ × ℕ => some q)
       (encPair encNat encNat) encQ fun q => (encPair encNat encNat q).length)
     {lines walk d t : ℕ} {z : (sumProc encDig hQ).Z} {req : Option (ℕ × ℕ)}
     (h : (sumProc encDig hQ).Saves (vecGroupPar lines walk d t) z req) :
-    ((sumProc encDig hQ).enc z).length ≤ (12 * (80 * walk + lines + 2) + 132) * (d + 1) := by
+    ((sumProc encDig hQ).enc z).length ≤ (12 * (80 * walk + lines + 2) + 132) * (d + 1) ∧
+      (req = none ∨ ∃ i < vecGroupCount lines walk d, ∃ j, req = some (i, j) ∧
+        j ≤ t + ((vecGroupCount lines walk d).size - vecGroupScale lines d) + 4 ∧
+        t ≤ j + vecGroupScale lines d + 4) := by
   let N := vecGroupCount lines walk d
   let r := N.size
   have h' : (sumProc encDig hQ).Saves (t, r - vecGroupScale lines d, r, N) z req := h
@@ -329,8 +342,17 @@ theorem vecGroupSum_frame_le {encQ : Option (ℕ × ℕ) ↪ List Bool}
   have hw : r ≤ (80 * walk + lines + 2) * (d + 1) + 1 := vecGroupCount_size_le lines walk d
   have hc : 132 ≤ 132 * (d + 1) := by
     simpa only [mul_one] using Nat.mul_le_mul_left 132 (Nat.succ_pos d)
-  rw [Nat.add_mul, Nat.mul_assoc]
-  omega
+  refine ⟨?_, ?_⟩
+  · rw [Nat.add_mul, Nat.mul_assoc]
+    omega
+  obtain _ | ⟨i, j⟩ := req
+  · exact .inl rfl
+  obtain ⟨_, hi, hj, hj'⟩ := length_sumProc_le encDig hQ h'
+  change j ≤ t + (r - vecGroupScale lines d) + 4 at hj
+  change t + (r - vecGroupScale lines d) ≤ j + r + 4 at hj'
+  have hs : vecGroupScale lines d ≤ r := vecGroupScale_le_width lines walk d
+  have hwidth : r - vecGroupScale lines d + vecGroupScale lines d = r := Nat.sub_add_cancel hs
+  exact .inr ⟨i, hi, j, rfl, hj, by omega⟩
 
 private theorem vecGroupPar_sum_bound {lines walk d t : ℕ} {operand : ℕ → ℕ → Dig}
     (h : |∑ i ∈ range (vecGroupCount lines walk d), streamVal fun j => (operand i j).val| ≤
@@ -344,23 +366,27 @@ private theorem vecGroupPar_sum_bound {lines walk d t : ℕ} {operand : ℕ → 
   rw [he, abs_mul, abs_of_nonneg (by positivity), ← div_eq_inv_mul]
   exact (div_le_one (by positivity)).mpr h
 
-/-- Run the group sum with the native bounded-residue procedure. Operand requests
-use a flat index and a digit place, and the empty request preserves the cursor. -/
+/-- The native group sum asks only for the earlier vector line digits selected by
+its operands. If those calls restore the shared cursor, so does the group scan. -/
 theorem VecCallData.run_groupDigits {encQ : Option (ℕ × ℕ) ↪ List Bool}
     (hQ : ComputableInSpace (fun q : ℕ × ℕ => some q) (encPair encNat encNat) encQ
       fun q => (encPair encNat encNat q).length)
     {S : Type} (a : VecCallData) (P m lines walk d x t : ℕ)
-    (read : ℕ → VecCallData → ℕ → Dig) (oracle : Option (ℕ × ℕ) → S → Dig × S) (s : S)
-    (hread : ∀ i < vecGroupCount lines walk d, ∀ j,
-      oracle (some (i, j)) s = (a.groupOperand P m walk d x i read j, s))
-    (hnoop : (oracle none s).2 = s)
+    (read : ℕ → VecCallData → ℕ → Dig) (line : VecGroupDigitCall → S → Dig × S) (s : S)
+    (hread : ∀ i < vecGroupCount lines walk d, ∀ j b,
+      a.groupDigitRequest P m walk d x i j = some b →
+        line b s = (read b.line b.request.context b.request.place, s))
     (hnorm : |∑ i ∈ range (vecGroupCount lines walk d),
         streamVal (fun j => (a.groupOperand P m walk d x i read j).val)| ≤
       (2 : ℝ) ^ vecGroupScale lines d) :
-    ((sumProc encDig hQ).script (vecGroupPar lines walk d t)).run oracle s =
-      (a.groupDigits P m lines walk d x read t, s) :=
-  run_sumProc encDig hQ _ hread hnoop (vecGroupPar_count_le lines walk d t)
-    (vecGroupPar_sum_bound (t := t) hnorm)
+    ((sumProc encDig hQ).script (vecGroupPar lines walk d t)).run
+        (a.groupReply P m walk d x line) s =
+      (a.groupDigits P m lines walk d x read t, s) := by
+  refine run_sumProc encDig hQ _ (fun i hi j => ?_) rfl
+    (vecGroupPar_count_le lines walk d t) (vecGroupPar_sum_bound (t := t) hnorm)
+  cases h : a.groupDigitRequest P m walk d x i j with
+  | none => simp [groupReply, groupOperand, h]
+  | some b => simp [groupReply, groupOperand, h, hread i hi j b h]
 
 open Classical in
 /-- The group's total operand value fits its dyadic scale, and its scaled sum digits

@@ -289,11 +289,16 @@ noncomputable def vectorGroupProc (lines walk : ℕ) :
     apply budget_vecGroupPar lines walk (budget_unaryToNat hu) (snd encUnary encNat)
     simpa only [encUnary_apply, List.length_replicate] using hu.length_le)
 
-/-- The group scan's saved arithmetic frame depends only on the slack. -/
-theorem vectorGroupProc_frame_le {lines walk d t : ℕ} {z : (vectorGroupProc lines walk).Z}
+/-- The native group scan saves a frame linear in the slack and requests only
+operands within the same window as the underlying residue scan. -/
+theorem vectorGroupProc_saves {lines walk d t : ℕ} {z : (vectorGroupProc lines walk).Z}
     {q : Option (ℕ × ℕ)} (h : (vectorGroupProc lines walk).Saves (d, t) z q) :
-    ((vectorGroupProc lines walk).enc z).length ≤ (12 * (80 * walk + lines + 2) + 132) * (d + 1) :=
-  vecGroupSum_frame_le vectorSum_some_space h
+    ((vectorGroupProc lines walk).enc z).length ≤
+        (12 * (80 * walk + lines + 2) + 132) * (d + 1) ∧
+      (q = none ∨ ∃ i < vecGroupCount lines walk d, ∃ j, q = some (i, j) ∧
+        j ≤ t + ((vecGroupCount lines walk d).size - vecGroupScale lines d) + 4 ∧
+        t ≤ j + vecGroupScale lines d + 4) :=
+  vecGroupSum_saves vectorSum_some_space h
 
 /-- The addition saves a constant-size frame and asks only for its two children,
 with a bounded change of digit place. -/
@@ -425,21 +430,22 @@ theorem run_vectorPrefixFoldProc {P L : ℕ} [Fact P.Prime]
     (hread : ∀ (i : Fin L) b, b < M → ∀ env,
       (streamVal fun j => (read i ⟨.ofTask v, b, ofEnv env⟩ j).val) = Z i b env x)
     (hZ : ∀ i m env, |Z i m env x| ≤ 1) (hn : n < groups M) {S : Type}
-    (groupOracle : Option (ℕ × ℕ) → S → Dig × S) (earlier : ℕ → S → Dig × S) (s : S) :
+    (line : VecGroupDigitCall → S → Dig × S) (earlier : ℕ → S → Dig × S) (s : S) :
     let a : VecCallData := ⟨.ofTask v, M, ofEnv σ⟩
     let d := dyadicSlack (groups M) n
     let operand i := a.prefixOperand P HP.m L walk x.val i read
-    (∀ i < vecGroupCount L walk d, ∀ j,
-      groupOracle (some (i, j)) s = (a.groupOperand P HP.m walk d x.val i read j, s)) →
-    (groupOracle none s).2 = s →
+    (∀ i < vecGroupCount L walk d, ∀ j b,
+      a.groupDigitRequest P HP.m walk d x.val i j = some b →
+        line b s = (read b.line b.request.context b.request.place, s)) →
     (∀ j, earlier j s = (prefixFoldDigits operand n j, s)) →
     (vectorPrefixFoldProc.script t).run (fun q state =>
       match vecPrefixTarget L M (n + 1) q with
       | none => (zeroDig, state)
-      | some (.inl g) => ((vectorGroupProc L walk).script (g.slack, g.place)).run groupOracle state
+      | some (.inl g) => ((vectorGroupProc L walk).script (g.slack, g.place)).run
+          (a.groupReply P HP.m walk g.slack x.val line) state
       | some (.inr f) => earlier f.place state) s =
       (prefixFoldDigits operand (n + 1) t, s) := by
-  intro a d operand hgroup hnoop hearlier
+  intro a d operand hline hearlier
   have htotal := (prefixDigits_spec (HP := HP) v M walk σ x Z read hread hZ).1
   have hnorm : (∑ i ∈ range (n + 1), |streamVal (fun j => (operand i j).val)|) ≤ 1 :=
     (sum_le_sum_of_subset_of_nonneg (range_mono hn) (fun _ _ _ => abs_nonneg _)).trans htotal
@@ -457,7 +463,7 @@ theorem run_vectorPrefixFoldProc {P L : ℕ} [Fact P.Prime]
   | some u =>
     simp only [Option.map_some, Option.elim_some, vectorGroupProc, Proc.script_comap]
     exact a.run_groupDigits vectorSum_some_space P HP.m L walk d x.val u read
-      groupOracle s hgroup hnoop hgroupNorm
+      line s hline hgroupNorm
 
 open Classical in
 private theorem slackPrefix_vecTable_mul {P L : ℕ} [Fact P.Prime]
