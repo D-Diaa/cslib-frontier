@@ -561,6 +561,63 @@ theorem loopAns_space
       rw [hnext]
       exact hs x r i r' (by omega) (by omega) hr hr')
 
+private theorem eq_of_reverse_range {n : ℕ} {L : List ℕ} {i : ℕ} {L' : List ℕ}
+    (h : (List.range n).reverse = L ++ i :: L') : i = L'.length ∧ i < n := by
+  have hlen := congrArg List.length h
+  simp only [List.length_reverse, List.length_range, List.length_append, List.length_cons] at hlen
+  have hi := congrArg (fun l => l[L.length]?) h
+  simp only [List.getElem?_append_right le_rfl, Nat.sub_self, List.getElem?_cons_zero] at hi
+  rw [List.getElem?_reverse (by simp; omega), List.length_range,
+    List.getElem?_range (by omega)] at hi
+  simp only [Option.some.injEq] at hi
+  omega
+
+/-- **A loop over the numbers below a bound**, the largest first. -/
+@[expose] def forDown (p : Proc (encPair encP (encPair encR encNat)) encQ encB encR) (noop : Q)
+    (init : Par → R) (hi : Par → ℕ)
+    (hinit : ComputableInSpace init encP encR fun x => (encP x).length)
+    (hhi : ComputableInSpace hi encP encNat fun x => (encP x).length) (Inv : Par → ℕ → R → Prop)
+    (hI : ∀ x, Inv x (hi x) (init x))
+    (hs : ∀ x r i r', i < hi x → Inv x (i + 1) r → p.Res (x, r, i) r' → Inv x i r') :
+    Proc encP encQ encB encR :=
+  p.loop noop (fun q => if q.2 = 0 then none else some (q.2 - 1)) init
+    (fun x => if hi x = 0 then none else some (hi x - 1)) (fun x => (List.range (hi x)).reverse)
+    hinit
+    ((budget_ite (budget_natIsZero hhi) (budget_const none)
+      (budget_optionSome (budget_natPred hhi))).of_enc_eq fun x => by simp)
+    ((budget_ite (budget_natIsZero (snd encP encNat)) (budget_const none)
+      (budget_optionSome (budget_natPred (snd encP encNat)))).of_enc_eq fun x => by simp)
+    (fun x => by
+      rcases hi x with _ | n
+      · rfl
+      · simp [List.range_succ])
+    (fun x L i L' h => by
+      obtain ⟨h₁, -⟩ := eq_of_reverse_range h
+      rcases L' with _ | ⟨j, L'⟩
+      · simp [h₁]
+      · obtain ⟨h₂, -⟩ := eq_of_reverse_range (L := L ++ [i]) (i := j) (L' := L') (by rw [h]; simp)
+        rw [List.length_cons] at h₁
+        simp only [h₁, h₂, Nat.add_eq_zero_iff, one_ne_zero, and_false, ↓reduceIte,
+          Nat.add_sub_cancel, List.head?_cons])
+    (fun x o => Inv x (o.elim 0 (· + 1)))
+    (fun x => by
+      have h := hI x
+      revert h
+      rcases hi x with _ | n
+      · exact fun h => h
+      · intro h
+        simpa [List.range_succ] using h)
+    (fun x L i L' r r' h hr hr' => by
+      obtain ⟨h₁, h₂⟩ := eq_of_reverse_range h
+      have hnext : L'.head?.elim 0 (· + 1) = i := by
+        rcases L' with _ | ⟨j, L'⟩
+        · simp [h₁]
+        · obtain ⟨h₃, -⟩ := eq_of_reverse_range (L := L ++ [i]) (i := j) (L' := L')
+            (by rw [h]; simp)
+          simp [h₁, h₃]
+      rw [hnext]
+      exact hs x r i r' h₂ hr hr')
+
 end Loop
 
 /-! ### The scripts of composed procedures -/
@@ -627,6 +684,19 @@ theorem run_forRange {p : Proc (encPair encP (encPair encR encNat)) encQ encB en
     (hp : ∀ r i, (p.script (x, r, i)).run oracle s = (g r i, s)) :
     ((p.forRange noop init lo hi hinit hlo hhi Inv hI hs).script x).run oracle s =
       ((List.range' (lo x) (hi x - lo x)).foldl g (init x), s) :=
+  run_loopScript hn _ (fun r i _ => hp r i) _
+
+/-- The run of a descending loop whose rounds restore the state. -/
+theorem run_forDown {p : Proc (encPair encP (encPair encR encNat)) encQ encB encR}
+    {init : Par → R} {hi : Par → ℕ}
+    {hinit : ComputableInSpace init encP encR fun x => (encP x).length}
+    {hhi : ComputableInSpace hi encP encNat fun x => (encP x).length} {Inv : Par → ℕ → R → Prop}
+    {hI : ∀ x, Inv x (hi x) (init x)}
+    {hs : ∀ x r i r', i < hi x → Inv x (i + 1) r → p.Res (x, r, i) r' → Inv x i r'}
+    {g : R → ℕ → R} {s : σ} (hn : (oracle noop s).2 = s) (x : Par)
+    (hp : ∀ r i, (p.script (x, r, i)).run oracle s = (g r i, s)) :
+    ((p.forDown noop init hi hinit hhi Inv hI hs).script x).run oracle s =
+      ((List.range (hi x)).reverse.foldl g (init x), s) :=
   run_loopScript hn _ (fun r i _ => hp r i) _
 
 end Run
