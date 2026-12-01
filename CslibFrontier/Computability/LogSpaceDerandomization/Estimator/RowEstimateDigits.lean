@@ -195,7 +195,9 @@ noncomputable def runRowEstimate {S : Type} (request : Option (Bool × ℕ))
     match q with
     | none => (zeroDig, state)
     | some (false, t) => read .row t state
-    | some (true, t) => ((NumExpr.ScheduledNode.proc narrowOutputRoot).script (t, 0)).run
+    | some (true, t) =>
+      let context : narrowOutputExpr.ScheduleContext := ⟨t, some narrowOutputRoot, t, 0⟩
+      ((NumExpr.ScheduleContext.proc narrowOutputRoot).script context).run
         (NumExpr.ScheduledNode.answer narrowOutputRoot t 0 read) state) s
 
 /-- The native dispatcher and multiplication nodes compute the specified digit when the readers
@@ -210,8 +212,9 @@ theorem run_rowEstimate {S : Type} (request : Option (Bool × ℕ))
   · rfl
   cases narrow
   · exact hrow t rfl
-  · exact (NumExpr.ScheduledNode.run_proc narrowOutputRoot rfl t 0 readState s).trans
-      (NumCtx.run_eq_dig read (hnarrow t rfl) _)
+  · let context : narrowOutputExpr.ScheduleContext := ⟨t, some narrowOutputRoot, t, 0⟩
+    exact (NumExpr.ScheduleContext.run_proc narrowOutputRoot context rfl le_rfl
+      (Nat.zero_le t) readState s).trans (NumCtx.run_eq_dig read (hnarrow t rfl) _)
 
 open Classical in
 /-- Given the selected branch's operand streams, the dispatched digits represent the row estimate.

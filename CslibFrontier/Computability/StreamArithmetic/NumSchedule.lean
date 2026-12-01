@@ -10,8 +10,14 @@ module
 public import CslibFrontier.Computability.StreamArithmetic.NumProc
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Finite
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.Words
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Length
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
 
 /-!
 # Requests of a fixed numeric expression
@@ -25,6 +31,8 @@ caller reconstructs the outer digit place of a reciprocal.
 * `Cslib.StreamArithmetic.NumExpr.OperandCall`: a node, slot and requested digit place.
 * `Cslib.StreamArithmetic.NumExpr.ScheduledNode.proc`: the arithmetic procedure with these
   requests.
+* `Cslib.StreamArithmetic.NumExpr.ScheduleContext`: the node and places reconstructed above
+  the waiting frames, with a cap for the unary places required by the procedures.
 
 ## Main results
 
@@ -32,6 +40,8 @@ caller reconstructs the outer digit place of a reciprocal.
   same run as the numeric expression, including the final state.
 * `Cslib.StreamArithmetic.NumExpr.ScheduledNode.saves_some`: each saved frame is
   paid by the caller's clock and its request goes to a shallower node.
+* `Cslib.StreamArithmetic.NumExpr.ScheduleContext.length_step_le`: the reconstruction step
+  adds length proportional to the request.
 -/
 
 public section
@@ -167,5 +177,156 @@ theorem saves_none {n : e.ScheduledNode} {t k : ℕ} {z : (proc n).Z}
     simp [route, child, he] at hr
 
 end ScheduledNode
+
+/-- The node and digit places reconstructed from the waiting numeric frames. -/
+structure ScheduleContext (e : NumExpr ι) where
+  /-- A bound for the unary places required by the node procedures. -/
+  cap : ℕ
+  /-- The current node, absent at an empty request. -/
+  node : Option e.ScheduledNode
+  /-- The digit place requested of the node. -/
+  place : ℕ
+  /-- The outer place for reciprocal subexpressions. -/
+  outer : ℕ
+
+noncomputable section
+
+/-- Frame the unary cap, optional finite node, binary place and binary outer place in order. -/
+enc_structure encScheduleContext (e : NumExpr ι) : ScheduleContext e logspace where
+  cap : encUnary, node : (encOption (encFinite (ScheduledNode e))),
+  place : encNat, outer : encNat
+
+end
+
+namespace ScheduleContext
+
+private def outerFor (p : e.ScheduleContext) (slot : Bool) : ℕ :=
+  p.node.elim 0 fun n => n.val.outer slot p.place p.outer
+
+/-- Reconstruct the child's places from the waiting caller and the tagged operand request. -/
+def step (p : e.ScheduleContext) : Option e.OperandCall → e.ScheduleContext
+  | none => ⟨p.cap, none, 0, 0⟩
+  | some r => ⟨p.cap, some r.node, r.place, p.outerFor r.slot⟩
+
+private theorem budget_outerFor {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
+    {p : α → e.ScheduleContext} {slot : α → Bool}
+    (hp : ComputableInSpace p enc (encScheduleContext e) S)
+    (hb : ComputableInSpace slot enc encBool S) :
+    ComputableInSpace (fun x => (p x).outerFor (slot x)) enc encNat S := by
+  have ht := encScheduleContext_place_budget e hp
+  have hk := encScheduleContext_outer_budget e hp
+  have hcase (n : Option e.ScheduledNode) : ComputableInSpace
+      (fun x => n.elim 0 fun n' => n'.val.outer (slot x) (p x).place (p x).outer) enc encNat S := by
+    cases n with
+    | none => exact budget_const 0
+    | some n =>
+      cases hn : n.val with
+      | main f =>
+        cases f <;> simp only [Option.elim_some, hn, NumNode.outer]
+        all_goals first
+          | exact budget_const 0
+          | exact (budget_ite hb (budget_natPred ht) ht).of_enc_eq fun x => by
+              cases slot x <;> rfl
+      | half f => simpa only [Option.elim_some, hn, NumNode.outer] using hk
+      | prod f => simpa only [Option.elim_some, hn, NumNode.outer] using hk
+      | alpha f => simp only [Option.elim_some, hn, NumNode.outer]; exact budget_const 0
+      | beta f => simp only [Option.elim_some, hn, NumNode.outer]; exact budget_const 0
+      | suffix f => simp only [Option.elim_some, hn, NumNode.outer]; exact budget_const 0
+  exact finite_cases (tagEncoding := encOption (encFinite e.ScheduledNode))
+    (encScheduleContext_node_budget e hp) hcase
+
+/-- Context reconstruction uses space linear in the encoded context and request. -/
+theorem step_space (e : NumExpr ι) :
+    ComputableInSpace (fun p : e.ScheduleContext × Option e.OperandCall => p.1.step p.2)
+      (encPair (encScheduleContext e) (encScheduledRequest e)) (encScheduleContext e)
+      fun p => (encPair (encScheduleContext e) (encScheduledRequest e) p).length := by
+  let hc := budget_id (enc := encScheduleContext e) (.refl _)
+  let c := fst (encScheduleContext e) (encOperandCall e)
+  let r := snd (encScheduleContext e) (encOperandCall e)
+  let hnone := encScheduleContext_mk_budget e (encScheduleContext_cap_budget e hc)
+    (budget_const none) (budget_const 0) (budget_const 0)
+  let hsome := encScheduleContext_mk_budget e (encScheduleContext_cap_budget e c)
+    (budget_optionSome (encOperandCall_node_budget e r)) (encOperandCall_place_budget e r)
+    (budget_outerFor c (encOperandCall_slot_budget e r))
+  refine (optionElimSnd hnone hsome).of_enc_eq ?_
+  rintro ⟨p, _ | q⟩ <;> rfl
+
+private theorem outerFor_le (p : e.ScheduleContext) (slot : Bool) :
+    p.outerFor slot ≤ max p.place p.outer := by
+  cases h : p.node with
+  | none => simp [outerFor, h]
+  | some n =>
+    cases hn : n.val with
+    | main f =>
+      cases f <;> cases slot <;>
+        simp only [outerFor, h, Option.elim_some, hn, NumNode.outer,
+          Bool.cond_false, Bool.cond_true]
+      all_goals omega
+    | half f => simp [outerFor, h, hn, NumNode.outer]
+    | prod f => simp [outerFor, h, hn, NumNode.outer]
+    | alpha f => simp [outerFor, h, hn, NumNode.outer]
+    | beta f => simp [outerFor, h, hn, NumNode.outer]
+    | suffix f => simp [outerFor, h, hn, NumNode.outer]
+
+/-- Folding the tagged requests adds at most a constant times their encoded lengths to the
+context. The cap is carried unchanged and each outer place comes from the previous context. -/
+theorem length_step_le (p : e.ScheduleContext) (q : Option e.OperandCall) :
+    (encScheduleContext e (p.step q)).length ≤
+      (encScheduleContext e p).length + 2 * ((encScheduledRequest e q).length + 1) := by
+  cases q with
+  | none =>
+    simp only [step, encScheduleContext_apply, encScheduledRequest, encOption_none, length_encPair,
+      List.length_nil, length_encNat_eq_size, Nat.size_zero]
+    omega
+  | some r =>
+    have ho : (encNat (p.outerFor r.slot)).length ≤
+        (encNat p.place).length + (encNat p.outer).length := by
+      simp only [length_encNat_eq_size]
+      have h := p.outerFor_le r.slot
+      rcases le_total p.place p.outer with hp | hk
+      · exact (Nat.size_le_size (h.trans_eq (max_eq_right hp))).trans (Nat.le_add_left _ _)
+      · exact (Nat.size_le_size (h.trans_eq (max_eq_left hk))).trans (Nat.le_add_right _ _)
+    simp only [step, encScheduleContext_apply, encScheduledRequest, encOption_some,
+      List.length_cons, encOperandCall_apply, length_encPair]
+    omega
+
+/-- Convert the places to the unary parameters of a numeric node. The cap bounds
+the production of these unary fields, even on arbitrary encoded requests. -/
+def parameters (p : e.ScheduleContext) : ℕ × ℕ := (min p.place p.cap, min p.outer p.cap)
+
+private theorem parameters_space (e : NumExpr ι) :
+    ComputableInSpace parameters (encScheduleContext e) encNumPar
+      fun p => (encScheduleContext e p).length := by
+  let h := budget_id (enc := encScheduleContext e) (.refl _)
+  have hcap := encScheduleContext_cap_budget e h
+  have hlen : (fun p : e.ScheduleContext => p.cap) ≼ fun p => (encScheduleContext e p).length := by
+    simpa only [encUnary_apply, List.length_replicate] using hcap.length_le
+  have conv {f : e.ScheduleContext → ℕ}
+      (hf : ComputableInSpace f (encScheduleContext e) encNat
+        fun p => (encScheduleContext e p).length) :
+      ComputableInSpace (fun p => min (f p) p.cap) (encScheduleContext e) encUnary
+        fun p => (encScheduleContext e p).length := by
+    have hbound : (fun p => min (f p) p.cap) ≼ fun p => (encScheduleContext e p).length :=
+      (BigOLe.of_le fun (p : e.ScheduleContext) => min_le_right (f p) p.cap).trans hlen
+    exact budget_comp (of_inO ComputableInO.natToUnary)
+      (budget_natMin hf (budget_unaryToNat hcap)) hbound
+  exact budget_prod (conv (encScheduleContext_place_budget e h))
+    (conv (encScheduleContext_outer_budget e h))
+
+/-- Run a scheduled node on places reconstructed from its waiting caller. -/
+noncomputable def proc (n : e.ScheduledNode) :
+    Proc (encScheduleContext e) (encScheduledRequest e) encDig encDig :=
+  (ScheduledNode.proc n).comap parameters (parameters_space e)
+
+/-- At places within the cap, the procedure realizes the recursive digit run at the node. -/
+theorem run_proc {S : Type} (n : e.ScheduledNode) (c : e.ScheduleContext)
+    (hleaf : n.val.leaf? = none) (ht : c.place ≤ c.cap) (hk : c.outer ≤ c.cap)
+    (read : ι → ℕ → S → Dig × S) (s : S) :
+    ((proc n).script c).run (ScheduledNode.answer n c.place c.outer read) s =
+      NumCtx.run read ⟨n.val, c.place, c.outer⟩ s := by
+  rw [proc, Proc.script_comap, parameters, min_eq_left ht, min_eq_left hk]
+  exact ScheduledNode.run_proc n hleaf c.place c.outer read s
+
+end ScheduleContext
 
 end Cslib.StreamArithmetic.NumExpr
