@@ -50,3 +50,11 @@ example :
     ((descriptor 3 0 0).visitPrelude { params with walk := 0 } storedBin 3 2 5 env 0).isSome ∧
     ((descriptor 3 100 0).visitPrelude params storedBin 20 2 5 env 0).isNone := by
   decide
+
+-- The table context exists even when the cursor fails the source mask.
+example :
+    let τ : RowTaskData 3 := { storedBin with frame := { storedBin.frame with u := 2 } }
+    let p : EstimatorParams := { params with walk := 0 }
+    let σ : EnvData 3 := fun _ => (fun _ => 2, fun _ => 0)
+    ((descriptor 3 0 0).visitContext p τ 3 2 3 σ).isSome ∧
+      ((descriptor 3 0 0).visitPrelude p τ 3 2 3 σ 0).isNone := by decide

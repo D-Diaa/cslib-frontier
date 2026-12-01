@@ -36,8 +36,9 @@ the budget of the task are arguments.
 * `budget_descDiffLt`, `budget_descWordLt`: the tests of the difference and of the word.
 * `Desc.admissibleData_ofTask`, `budget_descAdmissible`: the stored test agrees with semantic
   admissibility and uses space linear in the slack and stored arguments.
-* `Desc.visitPrelude_ofTask`, `budget_descVisitPrelude`: the pure preparation of a visit,
-  with the source and spectator tests and the moved environment.
+* `Desc.visitContext_ofTask`, `budget_descVisitContext`: reconstruction of the moved
+  environment without the cursor.
+* `Desc.visitPrelude_ofTask`, `budget_descVisitPrelude`: the source and spectator tests.
 -/
 
 public section
@@ -338,14 +339,45 @@ enc_structure encDescVisitData : DescVisitData where
 
 end
 
+/-- Prepare the table budget, word and moved environment without reading the cursor. -/
+noncomputable def Desc.visitContext (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (M d P : ℕ) (σ : EnvData 3) : Option DescVisitData :=
+  let word := wordOfNat 3 (D.cappedSteps p.walk τ.frame.a M d) D.word
+  let b := DescKind.maskExponent τ.frame.a τ.frame.t D.kind
+  if D.admissibleData p τ M d then
+    some ⟨b, D.budget τ.frame.a M d, word, τ.frame.move P b word σ⟩
+  else none
+
 /-- Prepare a visit after testing admissibility, source and spectators. -/
 noncomputable def Desc.visitPrelude (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
     (M d P : ℕ) (σ : EnvData 3) (x : ℕ) : Option DescVisitData :=
-  let word := wordOfNat 3 (D.cappedSteps p.walk τ.frame.a M d) D.word
-  let b := DescKind.maskExponent τ.frame.a τ.frame.t D.kind
-  if D.admissibleData p τ M d && τ.frame.sourceFits P m word σ x then
-    some ⟨b, D.budget τ.frame.a M d, word, τ.frame.move P b word σ⟩
-  else none
+  (D.visitContext p τ M d P σ).filter fun visit => τ.frame.sourceFits P m visit.word σ x
+
+open Classical in
+/-- The stored context agrees with the mathematical walk before checking the source. -/
+theorem Desc.visitContext_ofTask {HP : FourthRootHierarchyParams 16 1 16 32 8}
+    {P : ℕ} [Fact P.Prime] (D : Desc HP.m) (p : EstimatorParams) (τ : RowTask P HP) (M d : ℕ)
+    (σ : Environment P 3) :
+    D.visitContext p (.ofTask τ) M d P (ofEnv σ) =
+      if D.Admissible p τ M d then
+        some ⟨D.kind.mask τ.frame, D.budget τ.frame.a M d,
+          wordOfNat 3 (D.steps p.walk τ.frame.a M d) D.word, ofEnv (D.move τ p.walk M d σ)⟩
+      else none := by
+  by_cases hadm : D.Admissible p τ M d
+  · have ht := (D.admissibleData_ofTask p τ M d).2 hadm
+    rw [visitContext, ht, ite_eq_left hadm]
+    have hsteps : D.cappedSteps p.walk τ.frame.a M d = D.steps p.walk τ.frame.a M d :=
+      min_eq_left hadm.steps_le
+    change some (⟨D.kind.mask τ.frame, D.budget τ.frame.a M d,
+      wordOfNat 3 (D.cappedSteps p.walk τ.frame.a M d) D.word,
+      (RowFrameData.ofFrame τ.frame).move P (D.kind.mask τ.frame)
+        (wordOfNat 3 (D.cappedSteps p.walk τ.frame.a M d) D.word)
+        (ofEnv σ)⟩ : DescVisitData) = _
+    rw [hsteps, RowFrameData.move_ofFrame]
+    rfl
+  · have ht : D.admissibleData p (.ofTask τ) M d = false :=
+      Bool.eq_false_iff.mpr fun h => hadm ((D.admissibleData_ofTask p τ M d).1 h)
+    simp [visitContext, ht, hadm]
 
 open Classical in
 /-- The pure prelude succeeds exactly when the descriptor and its source pass the semantic
@@ -359,35 +391,22 @@ theorem Desc.visitPrelude_ofTask {HP : FourthRootHierarchyParams 16 1 16 32 8}
         some ⟨D.kind.mask τ.frame, D.budget τ.frame.a M d,
           wordOfNat 3 (D.steps p.walk τ.frame.a M d) D.word, ofEnv (D.move τ p.walk M d σ)⟩
       else none := by
+  rw [visitPrelude, visitContext_ofTask]
   by_cases hadm : D.Admissible p τ M d
-  · have ht := (D.admissibleData_ofTask p τ M d).2 hadm
-    rw [visitPrelude, ht]
-    let b := D.kind.mask τ.frame
-    let w (steps : ℕ) := wordOfNat 3 steps D.word
-    change (if (RowFrameData.ofFrame τ.frame).sourceFits P HP.m
-        (w (D.cappedSteps p.walk τ.frame.a M d)) (ofEnv σ) x.val then
-      some (⟨b, D.budget τ.frame.a M d, w (D.cappedSteps p.walk τ.frame.a M d),
-        (RowFrameData.ofFrame τ.frame).move P b (w (D.cappedSteps p.walk τ.frame.a M d))
-          (ofEnv σ)⟩ : DescVisitData) else none) = _
-    have hsteps : D.cappedSteps p.walk τ.frame.a M d = D.steps p.walk τ.frame.a M d :=
-      min_eq_left hadm.steps_le
-    rw [hsteps]
-    simp only [hadm, true_and, Desc.move, Desc.letters, numberedWord, w]
-    rw [← RowFrameData.sourceFits_ofFrame (HP := HP) τ.frame, RowFrameData.move_ofFrame]
+  · simp only [hadm, true_and, ↓reduceIte, Option.filter_some, Desc.letters, numberedWord,
+      RowTaskData.ofTask]
+    rw [← RowFrameData.sourceFits_ofFrame (HP := HP) τ.frame]
     split_ifs <;> rfl
-  · have ht : D.admissibleData p (.ofTask τ) M d = false :=
-      Bool.eq_false_iff.mpr fun h => hadm ((D.admissibleData_ofTask p τ M d).1 h)
-    simp [visitPrelude, ht, hadm]
+  · simp [hadm]
 
-/-- The pure prelude stays within the common register budget when that budget covers the slack.
-The word decoder uses the same capped step count as the admissibility test. -/
-theorem budget_descVisitPrelude (p : EstimatorParams) {τ : α → RowTaskData m}
-    {π v : α → ℕ} {σ : α → EnvData 3} (hD : ComputableInSpace D encIn encDesc Bs)
+/-- Reconstruct the descriptor context within the common register budget covering the slack. -/
+theorem budget_descVisitContext (p : EstimatorParams) {τ : α → RowTaskData m}
+    {π : α → ℕ} {σ : α → EnvData 3} (hD : ComputableInSpace D encIn encDesc Bs)
     (hτ : ComputableInSpace τ encIn encRowTaskData Bs) (hM : ComputableInSpace M encIn encNat Bs)
     (hd : ComputableInSpace d encIn encNat Bs) (hslack : d ≼ Bs)
-    (hP : ComputableInSpace π encIn encNat Bs) (hσ : ComputableInSpace σ encIn (encEnvData 3) Bs)
-    (hv : ComputableInSpace v encIn encNat Bs) :
-    ComputableInSpace (fun x => (D x).visitPrelude p (τ x) (M x) (d x) (π x) (σ x) (v x))
+    (hP : ComputableInSpace π encIn encNat Bs)
+    (hσ : ComputableInSpace σ encIn (encEnvData 3) Bs) :
+    ComputableInSpace (fun x => (D x).visitContext p (τ x) (M x) (d x) (π x) (σ x))
       encIn (encOption encDescVisitData) Bs := by
   have hF := encRowTaskData_frame_budget hτ
   have ha := encRowFrameData_a_budget hF
@@ -400,9 +419,25 @@ theorem budget_descVisitPrelude (p : EstimatorParams) {τ : α → RowTaskData m
     (budget_ite hprep (encRowFrameData_t_budget hF) ha).of_enc_eq fun x => by
       cases (D x).kind <;> rfl
   have hread := budget_descBudget hD ha hM hd
-  exact budget_ite (budget_boolAnd (budget_descAdmissible p hD hτ hM hd hslack)
-    (RowFrameData.budget_sourceFits m hF hP hw hσ hv))
+  exact budget_ite (budget_descAdmissible p hD hτ hM hd hslack)
     (budget_optionSome (encDescVisitData_mk_budget hb hread hw
       (RowFrameData.budget_move hF hP hb hw hσ))) (budget_const none)
+
+/-- The pure prelude stays within the common register budget when that budget covers the slack.
+The source check uses the word reconstructed without reading the cursor. -/
+theorem budget_descVisitPrelude (p : EstimatorParams) {τ : α → RowTaskData m}
+    {π v : α → ℕ} {σ : α → EnvData 3} (hD : ComputableInSpace D encIn encDesc Bs)
+    (hτ : ComputableInSpace τ encIn encRowTaskData Bs) (hM : ComputableInSpace M encIn encNat Bs)
+    (hd : ComputableInSpace d encIn encNat Bs) (hslack : d ≼ Bs)
+    (hP : ComputableInSpace π encIn encNat Bs) (hσ : ComputableInSpace σ encIn (encEnvData 3) Bs)
+    (hv : ComputableInSpace v encIn encNat Bs) :
+    ComputableInSpace (fun x => (D x).visitPrelude p (τ x) (M x) (d x) (π x) (σ x) (v x))
+      encIn (encOption encDescVisitData) Bs := by
+  have hctx := budget_descVisitContext p hD hτ hM hd hslack hP hσ
+  have hw := encDescVisitData_word_budget (budget_optionGetD ⟨0, 0, [], default⟩ hctx)
+  have hsource := RowFrameData.budget_sourceFits m (encRowTaskData_frame_budget hτ) hP hw hσ hv
+  refine (budget_ite hsource hctx (budget_const none)).of_enc_eq fun x => ?_
+  rcases hc : (D x).visitContext p (τ x) (M x) (d x) (π x) (σ x) with _ | visit <;>
+    simp [Desc.visitPrelude, Option.filter_some, hc]
 
 end Matrix.HierarchyParams.H4RankEnvironment
