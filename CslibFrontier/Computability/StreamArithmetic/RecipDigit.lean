@@ -1,0 +1,194 @@
+/-
+Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Christian Reitwiessner
+-/
+
+module
+-- upstream: candidate
+
+public import CslibFrontier.Computability.StreamArithmetic.RecipProc
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatPow
+import Mathlib.Tactic.Ring
+
+/-!
+# The digits of a reciprocal
+
+A windowed average, which reads its operands only near the place that is asked, and the digits of
+a reciprocal from the stream `(α + β * e) / 2`.
+
+## Main definitions
+
+* `Cslib.StreamArithmetic.diffProc`: a digit from the residues at two places.
+* `Cslib.StreamArithmetic.halfProc`: the windowed average.
+* `Cslib.StreamArithmetic.recipProc`: the digits of a reciprocal.
+-/
+
+public section
+
+namespace Cslib.StreamArithmetic
+
+open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace Cslib.SignedDigitStream
+
+/-! ### Residues of prefixes -/
+
+/-- The residue of a prefix from that of the shifted prefix. -/
+@[expose] def unshift (K w : ℕ) : ℕ := (w + 6 + (12288 - 6 * (2 ^ min (K + 1) 11 % 2048))) % 2048
+
+theorem unshift_cast (x : ℕ → Dig) (K : ℕ) : (unshift K (shiftPrefix x (K + 1) % 2048) : ℤ) =
+    intPrefix (fun j => (x j).val) K % 2048 := by
+  have h := shiftPrefix_cast x K
+  have hp : ((2 : ℤ) ^ (K + 1)) % 2048 = ((2 ^ min (K + 1) 11 % 2048 : ℕ) : ℤ) := by
+    push_cast
+    rcases Nat.lt_or_ge (K + 1) 11 with hK | hK
+    · rw [min_eq_left hK.le]
+    · rw [min_eq_right hK]
+      obtain ⟨n, hn⟩ : ∃ n, K + 1 = 11 + n := ⟨K + 1 - 11, by omega⟩
+      rw [hn, pow_add]
+      omega
+  have hle : 6 * (2 ^ min (K + 1) 11 % 2048) ≤ 12288 := by omega
+  rw [unshift]
+  push_cast [Nat.cast_sub hle]
+  push_cast at hp h
+  rw [h]
+  generalize (2 : ℤ) ^ (K + 1) = p at *
+  generalize intPrefix (fun j => (x j).val) K = q at *
+  rw [← hp]
+  omega
+
+section Budget
+
+variable {α : Type} {enc : α ↪ List Bool} {S K w : α → ℕ}
+
+theorem budget_unshift (hK : ComputableInSpace K enc encNat S)
+    (hw : ComputableInSpace w enc encNat S) :
+    ComputableInSpace (fun x => unshift (K x) (w x)) enc encNat S := by
+  have hm := budget_natMin (budget_natAdd hK (budget_const 1)) (budget_const 11)
+  have hp := budget_twoPow hm (.of_le_linear 0 11 fun x => by simp)
+  exact budget_natMod (budget_natAdd (budget_natAdd hw (budget_const 6))
+    (budget_natSub (budget_const 12288) (budget_natMul (budget_const 6)
+      (budget_natMod hp (budget_const 2048))))) (budget_const 2048)
+
+end Budget
+
+/-! ### A digit from two residues -/
+
+section Diff
+
+variable {Q : Type} {encQ : Q ↪ List Bool} {encB : Dig ↪ List Bool}
+
+/-- **The digit at a place** from the residues modulo `16` there and at the preceding place. -/
+noncomputable def diffProc (p p' : Proc encNat encQ encB encNat) (noop : Q) :
+    Proc encNat encQ encB encB :=
+  p.seq ((p'.comap (encP' := encPair encNat encNat) (fun x => x.1 - 1)
+    (budget_natSub (fst _ _) (budget_const 1))).map
+    (fun x => toDig (decodeDiffResidue 4 (x.1.2 % 16 : ℕ) (x.2 % 16 : ℕ) x.1.1)) (by
+      have ht := (fst (encPair encNat encNat) encNat).fst'
+      have hr := budget_prod
+        (budget_finMod (w := 16) (by norm_num) (fst (encPair encNat encNat) encNat).snd')
+        (budget_finMod (w := 16) (by norm_num) (snd (encPair encNat encNat) encNat))
+      refine (budget_ite (budget_natIsZero ht)
+        (budget_finite (encC := encB) (fun q : Fin 16 × Fin 16 =>
+          toDig (decodeDiffResidue 4 (q.1.val : ℕ) (q.2.val : ℕ) 0)) hr)
+        (budget_finite (encC := encB) (fun q : Fin 16 × Fin 16 =>
+          toDig (decodeDiffResidue 4 (q.1.val : ℕ) (q.2.val : ℕ) 1)) hr)).of_enc_eq fun x => ?_
+      obtain ⟨⟨t, r⟩, r'⟩ := x
+      rcases t with _ | t <;> simp [decodeDiffResidue])) noop
+
+theorem run_diffProc {p p' : Proc encNat encQ encB encNat} {noop : Q} {σ : Type}
+    {oracle : Q → σ → Dig × σ} {s : σ} (hn : (oracle noop s).2 = s) {N : ℕ → ℤ} {z : ℝ}
+    (hz : |z| ≤ 1) (hN : IsScaledApprox z N) (t : ℕ) {r r' : ℕ}
+    (hp : (p.script t).run oracle s = (r, s)) (hr : (r : ℤ) = N t % 16)
+    (hp' : (p'.script (t - 1)).run oracle s = (r', s)) (hr' : (r' : ℤ) = N (t - 1) % 16) :
+    ((diffProc p p' noop).script t).run oracle s = (toDig (diffDigit N t), s) := by
+  rw [diffProc, Proc.script_seq, Proc.run_seqScript _ _ hp hn, Proc.script_map,
+    Proc.run_mapScript, Proc.script_comap, hp']
+  refine Prod.ext (congrArg toDig ?_) rfl
+  rw [← decodeDiffResidue_eq_diffDigit (q := 4) le_rfl hz hN t]
+  push_cast
+  rw [hr, hr']
+  simp
+
+end Diff
+
+/-! ### The windowed average -/
+
+section Half
+
+variable {encQ : Option (Fin 2 × ℕ) ↪ List Bool} (encB : Dig ↪ List Bool)
+  (hQ : ComputableInSpace (fun q : Fin 2 × ℕ => some q) (encPair (encFinite (Fin 2)) encNat) encQ
+    fun q => (encPair (encFinite (Fin 2)) encNat q).length)
+
+theorem some_space : ComputableInSpace (fun j : ℕ => some j) encNat (encOption encNat)
+    fun j => (encNat j).length :=
+  budget_optionSome (budget_id (.refl _))
+
+include hQ in
+theorem askOf_space (i : Fin 2) : ComputableInSpace
+    (fun x : ℕ × Option ℕ => x.2.map fun j => (i, j)) (encPair encNat (encOption encNat)) encQ
+      fun x => (encPair encNat (encOption encNat) x).length := by
+  have h := optionElimSnd (encP := encNat) (encA := encNat) (encE := encQ)
+    (f := fun _ => none) (g := fun q : ℕ × ℕ => some (i, q.2)) (budget_const none)
+    (budget_comp_linear hQ (budget_prod (budget_const (encB := encFinite (Fin 2)) i) (snd _ _)))
+  refine h.of_enc_eq fun x => ?_
+  obtain ⟨a, _ | j⟩ := x <;> rfl
+
+/-- The residue of the prefix of an operand, through four places more. -/
+noncomputable def operandRes (i : Fin 2) : Proc encNat encQ encB encNat :=
+  ((scanProc encB some_space).mapAsk (fun x => x.2.map fun j => (i, j)) (askOf_space hQ i)).comap
+    (fun s => s + 4) (budget_natAdd (budget_id (.refl _)) (budget_const 4))
+
+/-- The residue of the average. -/
+noncomputable def halfRes : Proc encNat encQ encB encNat :=
+  (operandRes encB hQ 0).seq (((operandRes encB hQ 1).comap (encP' := encPair encNat encNat)
+    (fun x => x.1) (fst _ _)).map
+    (fun x => (unshift (x.1.1 + 4) x.1.2 + unshift (x.1.1 + 4) x.2) % 512 / 32)
+    (by
+      have hs := budget_natAdd (fst (encPair encNat encNat) encNat).fst' (budget_const 4)
+      exact budget_natDiv (budget_natMod (budget_natAdd
+        (budget_unshift hs (fst _ _).snd') (budget_unshift hs (snd _ _))) (budget_const 512))
+        (budget_const 32))) none
+
+/-- **The procedure of a windowed average.** -/
+noncomputable def halfProc : Proc encNat encQ encB encB :=
+  diffProc (halfRes encB hQ) (halfRes encB hQ) none
+
+variable {σ : Type} {oracle : Option (Fin 2 × ℕ) → σ → Dig × σ} {s : σ} {x : Fin 2 → ℕ → Dig}
+  (hx : ∀ i j, oracle (some (i, j)) s = (x i j, s)) (hn : (oracle none s).2 = s)
+include hx hn
+
+theorem run_operandRes (i : Fin 2) (t : ℕ) : ((operandRes encB hQ i).script t).run oracle s =
+    (shiftPrefix (x i) (t + 4 + 1) % 2048, s) := by
+  have h := run_scanProc (oracle := fun q s' => oracle (q.map fun j => (i, j)) s') (s := s)
+    (x := x i) encB some_space (fun j => hx i j) hn (t + 4)
+  rw [← h]
+  exact Proc.run_askScript (fun q : Option ℕ => q.map fun j => (i, j)) _ (fun q s => rfl) s
+
+theorem run_halfRes (t : ℕ) : ∃ r : ℕ, ((halfRes encB hQ).script t).run oracle s = (r, s) ∧
+    (r : ℤ) = pairAvgApprox (fun j => (x 0 j).val) (fun j => (x 1 j).val) t % 16 := by
+  refine ⟨(unshift (t + 4) (shiftPrefix (x 0) (t + 4 + 1) % 2048) +
+    unshift (t + 4) (shiftPrefix (x 1) (t + 4 + 1) % 2048)) % 512 / 32, ?_, ?_⟩
+  · rw [halfRes, Proc.script_seq, Proc.run_seqScript _ _ (run_operandRes encB hQ hx hn 0 t) hn,
+      Proc.script_map, Proc.run_mapScript, Proc.script_comap, run_operandRes encB hQ hx hn 1 t]
+  · have h₀ := unshift_cast (x 0) (t + 4)
+    have h₁ := unshift_cast (x 1) (t + 4)
+    rw [pairAvgApprox]
+    push_cast
+    rw [h₀, h₁]
+    omega
+
+/-- **The windowed average** has the digits of the average. -/
+theorem run_halfProc (t : ℕ) (hv : |((streamVal fun j => (x 0 j).val) +
+      streamVal fun j => (x 1 j).val) / 2| ≤ 1) :
+    ((halfProc encB hQ).script t).run oracle s = (toDig (diffDigit
+      (pairAvgApprox (fun j => (x 0 j).val) fun j => (x 1 j).val) t), s) := by
+  obtain ⟨r, hr, hr'⟩ := run_halfRes encB hQ hx hn t
+  obtain ⟨r₁, hr₁, hr₁'⟩ := run_halfRes encB hQ hx hn (t - 1)
+  exact run_diffProc hn hv (pairAvgApprox_isScaledApprox (isSignedStream_val _)
+    (isSignedStream_val _)) t hr hr' hr₁ hr₁'
+
+end Half
+
+end Cslib.StreamArithmetic

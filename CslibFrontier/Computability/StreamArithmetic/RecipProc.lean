@@ -19,8 +19,8 @@ import Mathlib.Tactic.FieldSimp
 /-!
 # The coefficients of a reciprocal as procedures
 
-The reciprocal of a stream is `α + β * e`, where `α` and `β` are rational functions of an early prefix
-and `e` is the rest of the stream (`Cslib.SignedDigitStream.recip64Stream`). The digits of `α` and
+The reciprocal of a stream is `α + β * e`, where `α` and `β` are rational functions of an early
+prefix and `e` is the rest of the stream (`Cslib.SignedDigitStream.recip64Stream`). The digits of `α` and
 `β` are computed from the prefix. The other parts are averages and products.
 
 ## Main definitions
