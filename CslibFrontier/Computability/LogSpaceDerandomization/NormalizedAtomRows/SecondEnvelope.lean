@@ -193,7 +193,7 @@ theorem actualEstimatedResidual_second_envelope_moment
         s.sourceExponent s.terminalExponent ku Lh Lρ ζ
         (s.walkSteps children steps (j + 1)) s.residual) ≤
       P * (|ζ| * (Lh + Lρ) / rate s.terminalExponent) ^ 4 * (8 *
-        (32 * reserveOutputContraction J ^ (2 * steps (j + 1)) * s.payment +
+        (32 * walkContraction J ^ (2 * steps (j + 1)) * s.payment +
           rowNormPow 4 P (rate s.sourceExponent) s.sourceMask s.terminalMask
             (fun _ => s.cost children j))) := by
   refine (secondMeanEnvelope_walk_moment s.roles s.direction s.sourceSuffix
