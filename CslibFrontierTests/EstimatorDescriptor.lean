@@ -134,7 +134,7 @@ private def copyActionOracle (offset : ℕ) : DescriptorVisitOracle 3 1 (ℕ × 
   cursor := Prod.fst
   move y s := (y, s.2)
   left _ s := some (0, (s.1 + offset, s.2))
-  read _ resolve s := (resolve (s.1 + offset)).elim (false, s)
+  read _ resolve s := (resolve.resolve (s.1 + offset)).elim (false, s)
     (fun y => (true, (s.1, s.2 + y)))
   undo _ _ s := (s.1 - offset, s.2)
 
@@ -145,10 +145,10 @@ private theorem copyActionOracle_agrees (offset : ℕ) : (copyActionOracle offse
     rw [(Prod.mk.inj (Option.some.inj h)).2.symm]
   · intro r resolve s
     simp only [copyActionOracle, Option.bind_some]
-    cases resolve (s.1 + offset) <;> rfl
+    cases resolve.resolve (s.1 + offset) <;> rfl
   · intro r resolve s
     simp only [copyActionOracle]
-    cases resolve (s.1 + offset) <;> rfl
+    cases resolve.resolve (s.1 + offset) <;> rfl
   · intro r s token z h t ht
     have hz := (Prod.mk.inj (Option.some.inj h)).2
     subst z
