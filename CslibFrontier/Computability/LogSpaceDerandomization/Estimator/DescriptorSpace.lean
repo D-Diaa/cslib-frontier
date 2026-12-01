@@ -587,4 +587,46 @@ theorem budget_firstRowCall (p : EstimatorParams) (rounds N : ℕ) {τ : α → 
       ((D x).exponent (τ x).frame.a (d x)) <;>
     simp [Desc.firstRowCall, hv', hc']
 
+/-- Reconstruct the right lookup of a product. The caller must first reach an accepted midpoint.
+Both children use the same moved environment and table budget. -/
+noncomputable def Desc.secondRowCall (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) : Option (RowCallData m) :=
+  if D.kind = .product then
+    (D.firstRowCall p τ rounds N M d P σ).map fun first =>
+      ⟨τ.right (D.exponent τ.frame.a d), first.clock, first.environment, D.right % N⟩
+  else none
+
+/-- The right lookup shares the reduced clock of the left lookup. -/
+theorem Desc.secondRowCall_budget_add_slack_le {HP : FourthRootHierarchyParams 16 1 16 32 8}
+    {P : ℕ} [Fact P.Prime] (D : Desc HP.m) (p : EstimatorParams) (τ : RowTask P HP) (M d N : ℕ)
+    (σ : Environment P 3) {r : RowCallData HP.m}
+    (h : D.secondRowCall p (.ofTask τ) HP.k N M d P (ofEnv σ) = some r) :
+    r.clock + d ≤ M := by
+  unfold secondRowCall at h
+  split_ifs at h
+  · obtain ⟨first, hfirst, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact D.firstRowCall_budget_add_slack_le p τ M d N σ (r := first) hfirst
+
+/-- Reconstruct the right lookup within the common register budget covering the slack. -/
+theorem budget_secondRowCall (p : EstimatorParams) (rounds N : ℕ) {τ : α → RowTaskData m}
+    {π : α → ℕ} {σ : α → EnvData 3} (hD : ComputableInSpace D encIn encDesc Bs)
+    (hτ : ComputableInSpace τ encIn encRowTaskData Bs) (hM : ComputableInSpace M encIn encNat Bs)
+    (hd : ComputableInSpace d encIn encNat Bs) (hslack : d ≼ Bs)
+    (hP : ComputableInSpace π encIn encNat Bs)
+    (hσ : ComputableInSpace σ encIn (encEnvData 3) Bs) :
+    ComputableInSpace (fun x => (D x).secondRowCall p (τ x) rounds N (M x) (d x) (π x) (σ x))
+      encIn (encOption encRowCallData) Bs := by
+  have hf := budget_firstRowCall p rounds N hD hτ hM hd hslack hP hσ
+  have hfirst := budget_optionGetD ⟨⟨⟨0, 1, 0, 0, 0, [], []⟩, 0, .bin, false⟩, 0, default, 0⟩ hf
+  have hk := budget_descExponent hD (encRowFrameData_a_budget (encRowTaskData_frame_budget hτ)) hd
+  have hr := encRowCallData_mk_budget (RowTaskData.budget_right hτ hk)
+    (encRowCallData_clock_budget hfirst) (encRowCallData_environment_budget hfirst)
+    (budget_natMod (encDesc_right_budget hD) (budget_const N))
+  have hprod := budget_finite (encC := encBool)
+    (fun c : DescKind (Fin (m + 1)) => decide (c = .product)) (encDesc_kind_budget hD)
+  refine (budget_ite (budget_boolAnd hprod (budget_optionIsSome hf))
+    (budget_optionSome hr) (budget_const none)).of_enc_eq fun x => ?_
+  cases he : (D x).firstRowCall p (τ x) rounds N (M x) (d x) (π x) (σ x) <;>
+    simp [Desc.secondRowCall, he]
+
 end Matrix.HierarchyParams.H4RankEnvironment

@@ -72,3 +72,12 @@ example :
     let D : Desc 3 := { descriptor 3 0 0 with kind := .product, left := 1 }
     (D.firstRowCall { params with walk := 0 } τ 3 2 3 2 5 env).map
       (fun call => (call.clock, call.port)) = some (1, 1) := by decide
+
+-- Both product lookups share a clock and take their own port.
+example :
+    let τ : RowTaskData 3 := { storedBin with kind := .score 2 }
+    let D : Desc 3 := { descriptor 3 0 0 with kind := .product, right := 1 }
+    (D.firstRowCall { params with walk := 0 } τ 3 2 3 2 5 env).map
+      (fun call => (call.clock, call.port)) = some (1, 0) ∧
+    (D.secondRowCall { params with walk := 0 } τ 3 2 3 2 5 env).map
+      (fun call => (call.clock, call.port)) = some (1, 1) := by decide
