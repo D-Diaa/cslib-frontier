@@ -3269,6 +3269,9 @@ public import CslibFrontier.Foundations.Data.BitString.ZModSpace
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Diagram.PlaneReachability
 public import CslibFrontier.Crypto.Computational.GenericGroup.Basic
 public import CslibFrontier.Computability.Kolmogorov.KraftChaitin
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorSpace
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTerms
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Descriptors
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DetectorInduction
 public import CslibFrontier.Foundations.Combinatorics.Digraph.Layered.MinIsolation
 public import CslibFrontier.Computability.Complexity.RealAlgebraic.GridEnumeration

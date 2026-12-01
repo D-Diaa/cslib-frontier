@@ -27,7 +27,8 @@ endpoints and knows the values can evaluate the function without its domain.
 ## Main results
 
 * `Cslib.SparseSum.sum`, `Cslib.SparseSum.smul`, `Cslib.SparseSum.filter`,
-  `Cslib.SparseSum.comp`, `Cslib.SparseSum.map`: the operations.
+  `Cslib.SparseSum.comp`, `Cslib.SparseSum.map`, `Cslib.SparseSum.reindex`: the operations.
+* `Cslib.SparseSum.eq_zero`: a function vanishes where no term ends.
 -/
 
 public section
@@ -112,6 +113,15 @@ theorem ite (h : SparseSum pt val f) (p : Prop) [Decidable p] :
   by_cases hp : p
   · simpa only [hp, ↓reduceIte] using h y
   · simp [hp]
+
+/-- A change of the terms along a bijection. -/
+theorem reindex (h : SparseSum pt val f) (e : D ≃ C) :
+    SparseSum (fun c => pt (e c)) (fun c => val (e c)) f := fun y =>
+  (h y).trans (e.sum_comp fun c => if pt c = some y then val c else 0).symm
+
+/-- A function vanishes at points that are not the endpoint of a term. -/
+theorem eq_zero (h : SparseSum pt val f) {y : ι} (hy : ∀ c, pt c ≠ some y) : f y = 0 :=
+  (h y).trans (Finset.sum_eq_zero fun c _ => ite_eq_right (hy c))
 
 /-- **The composition with a kernel.** -/
 theorem comp [Fintype κ] {pt : C → Option κ} {val : C → ℝ} {f : κ → ℝ} (h : SparseSum pt val f)
