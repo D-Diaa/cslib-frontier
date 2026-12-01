@@ -272,6 +272,7 @@ public import CslibFrontier.Algorithms.WordRAM.TrimmedYates.Program
 public import CslibFrontier.Probability.LocalLemma
 public import CslibFrontier.DataStructure.FusionTree.WordRAM.Rank
 public import CslibFrontier.Algorithms.Lean.EdgeCSP.Forest.Trace
+public import CslibFrontier.Computability.LogSpaceDerandomization.RootMetric.SlackRange
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.MetricGraph.Bipartite
 public import CslibFrontier.Crypto.Protocols.MPC.Yao.Security
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.ChanHe.NodeMemory
