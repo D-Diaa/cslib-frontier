@@ -228,6 +228,59 @@ theorem run_halfProc (t : ℕ) (hv : |((streamVal fun j => (x 0 j).val) +
   exact run_diffProc hn hv (pairAvgApprox_isScaledApprox (isSignedStream_val _)
     (isSignedStream_val _)) t hr hr' hr₁ hr₁'
 
+omit hx hn in
+/-- The frames of a windowed average are short, and the places that it asks are near its place. -/
+theorem length_halfProc_le {t : ℕ} {z : (halfProc encB hQ).Z} {i : Fin 2} {j : ℕ}
+    (h : (halfProc encB hQ).Saves t z (some (i, j))) :
+    ((halfProc encB hQ).enc z).length ≤ 200 ∧ j ≤ t + 4 ∧ t ≤ j + 7 := by
+  have hop {i' : Fin 2} {t : ℕ} {z : (operandRes encB hQ i').Z}
+      (h : (operandRes encB hQ i').Saves t z (some (i, j))) :
+      ((operandRes encB hQ i').enc z).length ≤ 80 ∧ j ≤ t + 4 ∧ t ≤ j + 6 := by
+    obtain ⟨q, hq, hq'⟩ : ∃ q, (scanProc encB some_space).Saves (t + 4) z q ∧
+      some (i, j) = q.map fun j => (i', j) := h
+    rcases q with _ | q
+    · simp at hq'
+    · simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hq'
+      obtain ⟨-, rfl⟩ := hq'
+      obtain ⟨h₁, h₂, h₃⟩ := length_scanProc_le encB some_space hq
+      exact ⟨h₁, h₂, by omega⟩
+  have hres {t : ℕ} {z : (halfRes encB hQ).Z}
+      (h : (halfRes encB hQ).Saves t z (some (i, j))) :
+      ((halfRes encB hQ).enc z).length ≤ 140 ∧ j ≤ t + 4 ∧ t ≤ j + 6 := by
+    have henc₁ : ∀ z : (operandRes encB hQ 0).Z, (encSum (operandRes encB hQ 0).enc (encPair encNat
+        (encOption (operandRes encB hQ 1).enc)) (Sum.inl z)).length =
+          ((operandRes encB hQ 0).enc z).length + 1 := fun z => by
+      rw [encSum_inl, List.length_cons]
+    have henc₂ : ∀ (r : ℕ) (z : (operandRes encB hQ 1).Z), (encSum (operandRes encB hQ 0).enc
+        (encPair encNat (encOption (operandRes encB hQ 1).enc)) (Sum.inr (r, some z))).length =
+          2 * (encNat r).length + ((operandRes encB hQ 1).enc z).length + 3 := fun r z => by
+      rw [encSum_inr, List.length_cons, length_encPair, encOption_some, List.length_cons]
+      dsimp only
+      omega
+    rcases z with z | ⟨r, o⟩
+    · obtain ⟨h₁, h₂, h₃⟩ := hop (i' := 0) (z := z) h
+      exact ⟨(henc₁ z).le.trans (by omega), h₂, h₃⟩
+    · obtain ⟨hr, ⟨-, h⟩ | ⟨z, hz, h⟩⟩ := h
+      · exact absurd h (by simp)
+      · obtain rfl : o = some z := hz
+        obtain ⟨h₁, h₂, h₃⟩ := hop (i' := 1) (z := z) h
+        have hr' : r < 2048 := res_scanProc encB some_space (K := t + 4) hr
+        have hl : (encNat r).length ≤ 11 := by
+          rw [length_encNat_eq_size]
+          exact Nat.size_le.2 (by simpa using hr')
+        exact ⟨(henc₂ r z).le.trans (by omega), h₂, h₃⟩
+  rcases saves_diffProc h (by simp) with ⟨z', h, hz⟩ | ⟨r, z', hr, h, hz⟩
+  · obtain ⟨h₁, h₂, h₃⟩ := hres h
+    exact ⟨hz.le.trans (by omega), h₂, by omega⟩
+  · obtain ⟨h₁, h₂, h₃⟩ := hres h
+    have hl : (encNat r).length ≤ 4 := by
+      obtain ⟨r₀, -, r₁, -, rfl⟩ := hr
+      rw [length_encNat_eq_size]
+      refine Nat.size_le.2 ?_
+      dsimp only
+      omega
+    exact ⟨hz.le.trans (by omega), by omega, by omega⟩
+
 end Half
 
 /-! ### The reciprocal -/
@@ -301,6 +354,34 @@ theorem run_recipProc {y y' : ℕ → Dig} (hy : ∀ j, oracle (some (false, j))
   obtain ⟨hlo, hhi⟩ := hmem
   rw [abs_of_nonneg (by positivity), div_le_one (by linarith)]
   linarith
+
+/-- The frames of a reciprocal are short, and the places that it asks are near its place. -/
+theorem length_recipProc_le {t : ℕ} {z : (recipProc encB hQ).Z} {b : Bool} {j : ℕ}
+    (h : (recipProc encB hQ).Saves t z (some (b, j))) :
+    ((recipProc encB hQ).enc z).length ≤ 120 ∧ j ≤ t + 8 ∧ t ≤ j + 3 := by
+  have hres {b' : Bool} {t : ℕ} {z : (recipRes encB hQ b').Z}
+      (h : (recipRes encB hQ b').Saves t z (some (b, j))) :
+      ((recipRes encB hQ b').enc z).length ≤ 80 ∧ j ≤ t + 8 ∧ t ≤ j + 2 := by
+    obtain ⟨q, hq, hq'⟩ : ∃ q, (scanProc encB some_space).Saves (t + 8) z q ∧
+      some (b, j) = q.map fun j => (b', j) := h
+    rcases q with _ | q
+    · simp at hq'
+    · simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hq'
+      obtain ⟨-, rfl⟩ := hq'
+      obtain ⟨h₁, h₂, h₃⟩ := length_scanProc_le encB some_space hq
+      exact ⟨h₁, h₂, by omega⟩
+  rcases saves_diffProc h (by simp) with ⟨z', h, hz⟩ | ⟨r, z', hr, h, hz⟩
+  · obtain ⟨h₁, h₂, h₃⟩ := hres h
+    exact ⟨hz.le.trans (by omega), h₂, by omega⟩
+  · obtain ⟨h₁, h₂, h₃⟩ := hres h
+    have hl : (encNat r).length ≤ 4 := by
+      obtain ⟨w, -, rfl⟩ := hr
+      rw [length_encNat_eq_size]
+      refine Nat.size_le.2 ?_
+      have : unshift (t + 8) w < 2048 := Nat.mod_lt _ (by norm_num)
+      dsimp only
+      omega
+    exact ⟨hz.le.trans (by omega), by omega, by omega⟩
 
 end Recip
 

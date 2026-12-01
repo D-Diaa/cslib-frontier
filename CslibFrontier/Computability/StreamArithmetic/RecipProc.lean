@@ -310,6 +310,8 @@ noncomputable def scanProc : Proc encNat encQ encB encNat :=
       obtain ⟨d, rfl⟩ := hr'
       exact Nat.mod_lt _ (by norm_num))
 
+theorem res_scanProc {K r : ℕ} (h : (scanProc encB hQ).Res K r) : r < 2048 := h
+
 theorem run_scanProc {σ : Type} {oracle : Option ℕ → σ → Dig × σ} {s : σ} {x : ℕ → Dig}
     (hx : ∀ j, oracle (some j) s = (x j, s)) (hn : (oracle none s).2 = s) (K : ℕ) :
     ((scanProc encB hQ).script K).run oracle s = (shiftPrefix x (K + 1) % 2048, s) := by
