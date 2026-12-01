@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Christian Reitwiessner
 -/
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ClampedEntry
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowOutputDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetentionInputProc
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 
@@ -111,3 +112,27 @@ example :
     entryUpdateExpr.eval (a (1 / 2) (1 / 4) (1 / 8)) = 1 / 128 ∧
       entryUpdateExpr.eval (a 0 (1 / 2) 0) = 1 / 64 := by
   norm_num [entryUpdateExpr, NumExpr.eval, max_def, min_def]
+
+
+-- At rank zero the row gate is open. The clipped denominator is one half at
+-- second signal zero and one at second signal one.
+example :
+    let a (v : ℝ) : RowOutputInput → ℝ
+      | .second => v
+      | _ => 0
+    let expr := rowDecoderExpr 0 0 (.const 1 2)
+    expr.eval (a 0) = 1 ∧ expr.eval (a 1) = 1 / 2 := by
+  intro a expr
+  have he (v : ℝ) : (NumExpr.const 1 2).Valid (a v) := ⟨by decide, by decide⟩
+  have hb (v : ℝ) : |(NumExpr.const 1 2).eval (a v)| ≤ 1 / 2 := by norm_num [NumExpr.eval]
+  have h (v : ℝ) (hv : |v| ≤ 1) :=
+    (rowDecoderExpr_spec 0 0 (he v) (hb v) (a := a v) hv (by norm_num [a])).2
+  have hρ := Matrix.FourthRootHierarchyParams.concreteParams.ρ_one 0
+    Matrix.FourthRootHierarchyParams.concreteParams.η_pos.le
+  constructor
+  · rw [show expr.eval (a 0) = _ from h 0 (by norm_num)]
+    norm_num [a, NumExpr.eval, hρ,
+      Matrix.FourthRootHierarchyParams.NormalizedRow.clip, min_def, max_def]
+  · rw [show expr.eval (a 1) = _ from h 1 (by norm_num)]
+    norm_num [a, NumExpr.eval, hρ,
+      Matrix.FourthRootHierarchyParams.NormalizedRow.clip, min_def, max_def]
