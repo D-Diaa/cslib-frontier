@@ -167,9 +167,10 @@ noncomputable def pkeCCA2Adversary (E : WordPKEScheme) (C : Finset (Fin 2))
     (hops : ℕ → ℕ) : Encryption.WordCCA2Adversary where
   choose κ pk := do
     let split ← ProbOracleComp.sample (ProbComp.sampleDyadicIndex (hops κ))
-    if split < hops κ then p1ChooseSplit E C draw clk reqCap decBound machine κ pk split
+    if split < hops κ then
+      (pkeCCA2AdversaryAt E C draw clk reqCap decBound machine split).choose κ pk
     else pure (([], []), encPKESavedState none)
-  guess := p2Guess E C reqCap decBound machine
+  guess := (pkeCCA2AdversaryAt E C draw clk reqCap decBound machine 0).guess
 
 /-! ### Strict oracle-PPT certificates -/
 
@@ -673,7 +674,7 @@ theorem isPPT_pkeCCA2Adversary {E : WordPKEScheme} (hPPT : E.IsPPT) (hLeak : E.L
       (fun p => machine.runCoins (fun op w => ProbOracleComp.query (op, w)) p.1 p.2))
     (hhops : ComputableInPolyTime hops encUnary encUnary) :
     (pkeCCA2Adversary E C draw clk reqCap decBound machine hops).IsPPT := by
-  unfold pkeCCA2Adversary
+  unfold pkeCCA2Adversary pkeCCA2AdversaryAt
   refine ⟨?_, isOraclePPTOn_p2Guess hPPT hLeak C machine hreq hdecB hm⟩
   have hSamp : IsOraclePPTOn (encPair encUnary encBits) encUnary
       (fun p => ProbOracleComp.sample (ProbComp.sampleDyadicIndex (hops p.1))) :=

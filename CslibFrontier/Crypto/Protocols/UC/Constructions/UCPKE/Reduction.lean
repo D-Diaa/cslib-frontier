@@ -541,7 +541,7 @@ theorem eval_cca2GameOn_pkeCCA2Adversary (E : WordPKEScheme) (C : Finset (Fin 2)
         let keys ← E.keyGen κ
         let sp ← ProbComp.sampleDyadicIndex (hops κ)
         if sp < hops κ then test sp keys else pure false) := by
-    simp only [Encryption.cca2GameOn, pkeCCA2Adversary, ProbComp.eval_bind]
+    simp only [Encryption.cca2GameOn, pkeCCA2Adversary, pkeCCA2AdversaryAt, ProbComp.eval_bind]
     refine congrArg _ (funext fun keys => ?_)
     rw [ProbOracleComp.eval_run_interpret_eq_runWith, ProbOracleComp.runWith_bind,
       ProbOracleComp.runWith_sample, PMF.bind_map, PMF.bind_bind]
