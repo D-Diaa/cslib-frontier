@@ -10,7 +10,8 @@ module
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.AuxPDACompiler
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.CompilerParametersSpace
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.BalancedCircuitSpace
-import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.NativeReplay
+-- The compiled Dyck fixtures inspect the native weight, gate-kind, and OR visit boundaries.
+import all CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.NativeReplay
 import CslibFrontier.Computability.Machines.AuxPDA.BoundedSurfaceSpace
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordMoves
