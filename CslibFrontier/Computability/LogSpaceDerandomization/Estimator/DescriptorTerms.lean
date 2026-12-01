@@ -457,6 +457,53 @@ and the spectators, and it fits the endpoint of the term of the line at the move
           (D.ports N)))
   else 0
 
+/-- A contributing descriptor fits in the same clamp unit as the sum of the group. -/
+theorem abs_val_le_clampRange {b j : ℕ} (hd : d = dyadicSlack (groups M) j)
+    (hD : D.Admissible p τ M d) (hb : 16 * lineCap HP ≤ 2 ^ b)
+    (hζ0 : 0 ≤ p.ζ) (hζ : p.ζ ≤ 1) (hE : (E (D.budget τ.frame.a M d)).Shaped) (ν : Fin 2) :
+    |D.val Q p τ M d σ x ν| ≤ clampRange b M j := by
+  have hcap : 0 ≤ lineCap HP := lineCap_nonneg
+  have hde : (2 : ℝ) ^ d ≤ 2 ^ (3 * d) := pow_le_pow_right₀ (by norm_num) (by omega)
+  have hb' : (0 : ℝ) ≤ (2 : ℝ) ^ b := by positivity
+  have hcoeff : |termCoef p.ζ τ (D.exponent τ.frame.a d) (D.line τ.frame.a d)| ≤ 16 * 2 ^ d := by
+    unfold termCoef
+    split
+    · rw [abs_of_nonneg hζ0]
+      have hp : (1 : ℝ) ≤ 2 ^ d := one_le_pow₀ (by norm_num)
+      linarith
+    · rename_i ix _
+      have hs : |lineSign ix| = 1 := by cases ix <;> norm_num [lineSign]
+      rw [abs_mul, hs, one_mul, abs_of_nonneg (lineScale_nonneg _ _)]
+      refine (lineScale_le_pow _ _).trans (mul_le_mul_of_nonneg_left ?_ (by norm_num))
+      exact pow_le_pow_right₀ (by norm_num) hD.lineOffset_lt.le
+  have hterm : |Q.termVal τ (D.line τ.frame.a d) (D.budget τ.frame.a M d)
+      (D.move τ p.walk M d σ) x (D.ports N)| ≤ lineCap HP := by
+    unfold PortSystem.termVal
+    split
+    · have h := Q.val_mem hE τ.preparation (D.move τ p.walk M d σ) x (D.ports N).1
+      rw [abs_of_nonneg h.1]
+      exact h.2.trans tableCap_le_lineCap
+    · rename_i ix _
+      have h := Q.lineVal_mem τ hE ix (D.move τ p.walk M d σ) x (D.ports N)
+      rw [abs_of_nonneg h.1]
+      exact h.2
+  by_cases hν : ν = D.kind.signal
+  · rw [val, ite_eq_left hν]
+    have hs : |if D.sign then (1 : ℝ) else -1| = 1 := by cases D.sign <;> norm_num
+    have hi0 : 0 ≤ ((2 : ℝ) ^ (8 * D.steps p.walk τ.frame.a M d))⁻¹ := by positivity
+    have hi : ((2 : ℝ) ^ (8 * D.steps p.walk τ.frame.a M d))⁻¹ ≤ 1 :=
+      inv_le_one_of_one_le₀ (one_le_pow₀ (by norm_num))
+    rw [abs_mul, abs_of_nonneg hi0, abs_mul, hs, one_mul, abs_mul]
+    calc
+      _ ≤ 1 * ((16 * 2 ^ d) * lineCap HP) := mul_le_mul hi
+        (mul_le_mul hcoeff hterm (abs_nonneg _) (by positivity)) (by positivity) zero_le_one
+      _ = (16 * lineCap HP) * 2 ^ d := by ring
+      _ ≤ 2 ^ b * 2 ^ (3 * d) := mul_le_mul hb hde (by positivity) hb'
+      _ = clampRange b M j := by rw [clampRange, pow_add, hd]
+  · rw [val, ite_eq_right hν, abs_zero]
+    unfold clampRange
+    positivity
+
 end Desc
 
 section Number

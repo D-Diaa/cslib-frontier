@@ -3,6 +3,7 @@ Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Christian Reitwiessner
 -/
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorIncrementProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVisit
 
 /-! # Boundaries of a numbered descriptor at the first matrix -/
@@ -127,3 +128,13 @@ example :
   dsimp only
   rw [ProductVisit.run_proc, ProductVisit.run_proc]
   exact ⟨rfl, rfl⟩
+
+-- A saved digit request cannot read the first descriptor beyond the end of a group.
+example {z : (descriptorIncrementProc 3 1 2).Z}
+    (h : (descriptorIncrementProc 3 1 2).Saves ⟨1, 0⟩ z (some (descCount 3 1 2 1, 0))) :
+    False := by
+  obtain ⟨_, hs⟩ := descriptorIncrementProc_saves 3 1 2
+  rcases (hs h).2 with hnone | ⟨_, hi, _, heq, -, -⟩
+  · cases hnone
+  · cases heq
+    exact (lt_irrefl _) hi

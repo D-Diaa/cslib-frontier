@@ -102,7 +102,7 @@ private def inputOperand (first : Bool) (d : ℕ) (previous increment : ℕ → 
 /-- The output stream of input digits with the supplied previous-entry and increment streams. -/
 noncomputable def retentionInputDigit (first : Bool) (d : ℕ) (previous increment : ℕ → Dig)
     (t : ℕ) : Dig :=
-  toDig (diffDigit (sumApprox (inputOperand first d previous increment) 2 0 1) t)
+  sumDigits (inputOperand first d previous increment) 2 0 1 t
 
 private theorem streamVal_pad (d : ℕ) (x : ℕ → Dig) :
     (streamVal fun t => (if d ≤ t then x (t - d) else zeroDig).val) =
@@ -173,7 +173,7 @@ theorem run_retentionInputProc {S : Type} (q : RetentionInputQuery)
     · by_cases ht : 3 * q.slack ≤ t <;> simp [inputOperand, retentionInputRequest, ht, h₁, hn]
     · simp [inputOperand, retentionInputRequest, hn]
   have hnone : (oracle (retentionInputRequest q none) s).2 = s := congrArg Prod.snd hn
-  exact run_sumProc encDig sumRequest_space h hnone (sumParams q)
+  exact run_sumProc encDig sumRequest_space (sumParams q) (fun i _ t => h i t) hnone
     (show 2 ≤ 2 ^ 1 by decide) (input_sum_bound q.first q.slack previous increment hprev hinc)
 
 /-- The input digit stream represents the sum of the previous entry and the increment in the
@@ -188,8 +188,8 @@ theorem retentionInputDigit_value (b d : ℕ) (first : Bool) (previous increment
     (2 : ℝ) ^ retentionInputExp b d *
         streamVal (fun t => (retentionInputDigit first d previous increment t).val) = old + δ := by
   unfold retentionInputDigit
-  rw [streamVal_toDig_diffDigit (input_sum_bound first d previous increment hprev hinc)
-      (sumApprox_isScaledApprox _ (by decide)), input_sum, retentionInputExp, ← hold, ← hδ]
+  rw [streamVal_sumDigits _ (by decide) (input_sum_bound first d previous increment hprev hinc),
+    input_sum, retentionInputExp, ← hold, ← hδ]
   rw [pow_succ]
   have hpow : b + 6 * d = b + 3 * d + 3 * d := by omega
   rw [hpow, pow_add (2 : ℝ) (b + 3 * d) (3 * d)]

@@ -590,16 +590,16 @@ private theorem dig_add {v r : ℕ} {a b : NumExpr ι} (hr : 1 ≤ r) {u w : ℝ
     calc 2 = 2 ^ 1 := rfl
       _ ≤ 2 ^ r := Nat.pow_le_pow_right (by norm_num) hr
   have hd (t : ℕ) : strm x (.main (.add v r a b)) k t =
-      toDig (diffDigit (sumApprox y 2 v r) t) := by
+      sumDigits y 2 v r t := by
     have h := run_answer x (c := ⟨.main (.add v r a b), t, k⟩) rfl
     have hr := run_sumProc (oracle := fun q (u : Unit) =>
       (NumCtx.answer x ⟨.main (.add v r a b), t, k⟩ (q.map slotN), u)) (s := ())
-      (x := y) encDig reqN_space
-      (fun i j => Prod.ext (answer_child x (n := .main (.add v r a b)) (b := decide (i = 1)) rfl
-        t k j) rfl) rfl (t, v, r, 2) hN hv
+      (x := y) encDig reqN_space (t, v, r, 2)
+      (fun i _ j => Prod.ext (answer_child x (n := .main (.add v r a b)) (b := decide (i = 1)) rfl
+        t k j) rfl) rfl hN hv
     have h' := (run_slotProc _ (addPar_space v r) slotN_space (t, k) ()).symm.trans h
     exact (congrArg Prod.fst (hr.symm.trans h')).symm
-  rw [funext hd, streamVal_toDig_diffDigit hv (sumApprox_isScaledApprox y hN), hsum]
+  rw [funext hd, streamVal_sumDigits y hN hv, hsum]
 
 /-- **The digits of an expression form a stream of its value**, for all digit streams of the leaves
 for which the expression is normalized. -/
@@ -780,15 +780,14 @@ theorem length_saves_some_le {n : NumNode ι} {t k : ℕ} {z : n.proc.Z} {q : Bo
       simp only [slotN, Prod.mk.injEq] at hq
       obtain ⟨-, rfl⟩ := hq
       obtain ⟨h₁, -, h₂, -⟩ := length_sumProc_le encDig reqN_space hz
+      change j ≤ t + v + 4 at h₂
       have h₃ : (encNat 2).length ≤ 2 := length_encNat_le_self 2
       refine ⟨_, rfl, ?_, ?_⟩
       · refine (Nat.add_le_add_right (hl.trans_le h₁) _).trans ?_
         change 10 * r + 2 * (encNat 2).length + 120 + 64 * j ≤
           frameConst + 10 * r + 64 * v + 64 * t
-        dsimp only at h₂
         omega
       · change j ≤ t + (v + 20)
-        dsimp only at h₂
         omega
     · obtain ⟨h₁, h₂⟩ := saves_prodProc_some h
       refine ⟨_, rfl, (Nat.add_le_add_right h₂ _).trans ?_, ?_⟩

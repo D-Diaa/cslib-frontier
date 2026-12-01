@@ -3882,6 +3882,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Prod
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Callable.Bounds
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.BlockDiagonal
 public import CslibFrontier.Foundations.Data.BitString.Weight.ZeroExtend
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorIncrementProc
 public import CslibFrontier.Algorithms.Reachability.MinIsolation.AllPairs
 public import CslibFrontier.Foundations.Data.MvPolynomial.SetMultilinearProjection
 public import CslibFrontier.Crypto.Protocols.MPC.Asymptotic

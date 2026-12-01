@@ -33,6 +33,7 @@ place of the digit.
 
 * `Cslib.StreamArithmetic.sumApprox_isScaledApprox`: the value of the approximations.
 * `Cslib.StreamArithmetic.run_sumProc`: the digits of the procedure.
+* `Cslib.StreamArithmetic.streamVal_sumDigits`: the value of the output digits.
 * `Cslib.StreamArithmetic.length_sumProc_le`: the length of its saved frames.
 -/
 
@@ -98,6 +99,17 @@ theorem sumApprox_isScaledApprox (x : ℕ → ℕ → Dig) {N v r : ℕ} (hN : N
   have := abs_sub_le ((A / 2 ^ (r + 4) : ℤ) : ℝ) ((A : ℝ) / 2 ^ (r + 4))
     (2 ^ (t + v + 4) * V / 2 ^ (r + 4))
   linarith
+
+/-- The signed digits of the scaled sum of the first `N` operands. -/
+def sumDigits (x : ℕ → ℕ → Dig) (N v r t : ℕ) : Dig :=
+  toDig (diffDigit (sumApprox x N v r) t)
+
+/-- The output digits represent the scaled sum whenever it lies in the unit range. -/
+theorem streamVal_sumDigits (x : ℕ → ℕ → Dig) {N v r : ℕ} (hN : N ≤ 2 ^ r)
+    (hv : |(2 : ℝ) ^ v / 2 ^ r * ∑ i ∈ range N, streamVal (fun j => (x i j).val)| ≤ 1) :
+    (streamVal fun t => (sumDigits x N v r t).val) =
+      (2 : ℝ) ^ v / 2 ^ r * ∑ i ∈ range N, streamVal (fun j => (x i j).val) :=
+  streamVal_toDig_diffDigit hv (sumApprox_isScaledApprox x hN)
 
 /-! ### The residue of a sum of prefixes -/
 
@@ -209,10 +221,16 @@ variable {encQ : Option (ℕ × ℕ) ↪ List Bool} (encB : Dig ↪ List Bool)
 /-- The parameters: the place, the width and the number of the operands. -/
 abbrev SumPar : Type := ℕ × ℕ × ℕ
 
+/-- The residue width of a sum at one place. -/
+abbrev SumPar.width : SumPar → ℕ := fun (_, r, _) => r
+
+/-- The number of streams in the sum at one place. -/
+abbrev SumPar.count : SumPar → ℕ := fun (_, _, n) => n
+
 abbrev encSumPar : SumPar ↪ List Bool := encPair encNat (encPair encUnary encNat)
 
 /-- The modulus of a width. -/
-@[expose] def sumMod (c : SumPar) : ℕ := 2 ^ (c.2.1 + 8)
+@[expose] def sumMod (c : SumPar) : ℕ := 2 ^ (c.width + 8)
 
 theorem sumMod_pos (c : SumPar) : 0 < sumMod c := by unfold sumMod; positivity
 
@@ -225,6 +243,7 @@ theorem sumMod_space : ComputableInSpace sumMod encSumPar encNat fun c => (encSu
   have h' : (encPair encUnary encNat c.2).length =
       2 * (encUnary c.2.1).length + 1 + (encNat c.2.2).length := length_encPair _
   rw [encUnary_apply, List.length_replicate] at h'
+  change c.2.1 + 8 ≤ _
   omega
 
 /-- The parameters of a round: those of the place, with the residue before it and its distance, and
@@ -234,8 +253,8 @@ noncomputable abbrev encSumRound : (SumPar × ℕ × ℕ) × ℕ × ℕ ↪ List
 
 /-- A round: read a digit of an operand. -/
 noncomputable def sumRound : Proc encSumRound encQ encB encNat :=
-  Proc.ask (fun x => some (x.2.2, x.1.1.1 - x.1.2.2))
-    (fun x => addDig (sumMod x.1.1.1) x.1.2.1 x.2)
+  Proc.ask (fun ((c, _, distance), _, i) => some (i, c.1 - distance))
+    (fun (((c, _, _), a, _), digit) => addDig (sumMod c) a digit)
     (by
       have hx := fst (encPair encSumPar (encPair encNat encNat)) (encPair encNat encNat)
       have hy := snd (encPair encSumPar (encPair encNat encNat)) (encPair encNat encNat)
@@ -251,7 +270,8 @@ noncomputable def sumRound : Proc encSumRound encQ encB encNat :=
 /-- The residue after a place, from that before it. -/
 noncomputable def placeProc :
     Proc (encPair encSumPar (encPair encNat encNat)) encQ encB encNat :=
-  (sumRound encB hQ).forRange none (fun x => 2 * x.2.1 % sumMod x.1) (fun _ => 0) (fun x => x.1.2.2)
+  (sumRound encB hQ).forRange none (fun (c, a, _) => 2 * a % sumMod c) (fun _ => 0)
+    (fun x => x.1.count)
     (by
       have hx := fst encSumPar (encPair encNat encNat)
       exact budget_natMod (budget_natMul (budget_const 2) (snd _ _).fst')
@@ -266,7 +286,7 @@ theorem res_placeProc {x : SumPar × ℕ × ℕ} {r : ℕ} (h : (placeProc encB 
     r < sumMod x.1 := h
 
 /-- The number of places that a residue depends on. -/
-@[expose] def sumWin (c : SumPar) : ℕ := min (c.1 + 1) (c.2.1 + 8)
+@[expose] def sumWin (c : SumPar) : ℕ := min (c.1 + 1) (c.width + 8)
 
 theorem sumWin_space : ComputableInSpace sumWin encSumPar encNat fun c => (encSumPar c).length :=
   budget_natMin (budget_natAdd (fst _ _) (budget_const 1))
@@ -281,22 +301,22 @@ noncomputable def sumResProc : Proc encSumPar encQ encB encNat :=
 
 variable {σ : Type} {oracle : Option (ℕ × ℕ) → σ → Dig × σ} {s : σ} {x : ℕ → ℕ → Dig}
 
-theorem run_sumResProc (hx : ∀ i j, oracle (some (i, j)) s = (x i j, s))
-    (hn : (oracle none s).2 = s) (c : SumPar) :
+theorem run_sumResProc (c : SumPar) (hx : ∀ i < c.count, ∀ j, oracle (some (i, j)) s = (x i j, s))
+    (hn : (oracle none s).2 = s) :
     ((sumResProc encB hQ).script c).run oracle s =
-      (sumRes x c.2.2 (sumMod c) (c.2.1 + 8) c.1, s) := by
-  rw [sumResProc, Proc.run_forDown (g := placeRes x c.2.2 (sumMod c) c.1) hn c]
+      (sumRes x c.count (sumMod c) (c.width + 8) c.1, s) := by
+  rw [sumResProc, Proc.run_forDown (g := placeRes x c.count (sumMod c) c.1) hn c]
   · rfl
   · intro r m _
     rw [placeProc, Proc.run_forRange (g := fun a i => addDig (sumMod c) a (x i (c.1 - m))) hn]
     · rfl
-    · intro r i _ _
-      simp only [sumRound, Proc.ask, Script.run_ask, Script.run_ret, hx]
+    · intro r i _ hi
+      simp only [sumRound, Proc.ask, Script.run_ask, Script.run_ret, hx i hi]
 
 theorem length_sumResProc_le {c : SumPar} {z : (sumResProc encB hQ).Z} {i j : ℕ}
     (h : (sumResProc encB hQ).Saves c z (some (i, j))) :
-    ((sumResProc encB hQ).enc z).length ≤ 10 * c.2.1 + 2 * (encNat c.2.2).length + 100 ∧ i < c.2.2 ∧
-      j ≤ c.1 ∧ c.1 ≤ j + (c.2.1 + 7) := by
+    ((sumResProc encB hQ).enc z).length ≤ 10 * c.width + 2 * (encNat c.count).length + 100 ∧
+      i < c.count ∧ j ≤ c.1 ∧ c.1 ≤ j + (c.width + 7) := by
   obtain ⟨a, m, z', hm, ha, h, hz⟩ := Proc.saves_forDown h (by simp)
   obtain ⟨a', i', z'', -, hi, ha', h, hz'⟩ := Proc.saves_forRange h (by simp)
   have hz₂ : ((placeProc encB hQ).enc z').length =
@@ -304,14 +324,14 @@ theorem length_sumResProc_le {c : SumPar} {z : (sumResProc encB hQ).Z} {i j : �
   have h' : some (i, j) = some (i', c.1 - m) := h
   simp only [Option.some.injEq, Prod.mk.injEq] at h'
   obtain ⟨rfl, rfl⟩ := h'
-  have hlen {a : ℕ} (ha : a < sumMod c) : (encNat a).length ≤ c.2.1 + 8 := by
+  have hlen {a : ℕ} (ha : a < sumMod c) : (encNat a).length ≤ c.width + 8 := by
     rw [length_encNat_eq_size]
     exact Nat.size_le.2 ha
   have h₁ := hlen ha
   have h₂ := hlen ha'
-  have hm' : m < min (c.1 + 1) (c.2.1 + 8) := hm
+  have hm' : m < min (c.1 + 1) (c.width + 8) := hm
   have h₃ := length_encNat_le_self m
-  have hi' : i < c.2.2 := hi
+  have hi' : i < c.count := hi
   have h₄ := length_encNat_mono hi'.le
   have h₅ : ((sumRound encB hQ).enc z'').length = 0 := rfl
   refine ⟨hz.le.trans ?_, hi', ?_, ?_⟩ <;> omega
@@ -321,15 +341,24 @@ theorem res_sumResProc {c : SumPar} {r : ℕ} (h : (sumResProc encB hQ).Res c r)
 /-- The parameters of a digit: the place, the shift, the width and the number of the operands. -/
 abbrev SumDigPar : Type := ℕ × ℕ × ℕ × ℕ
 
+/-- The left shift before averaging the operands. -/
+abbrev SumDigPar.shift : SumDigPar → ℕ := fun (_, v, _, _) => v
+
+/-- The residue width of the scaled sum. -/
+abbrev SumDigPar.width : SumDigPar → ℕ := fun (_, _, r, _) => r
+
+/-- The number of operands of the scaled sum. -/
+abbrev SumDigPar.count : SumDigPar → ℕ := fun (_, _, _, n) => n
+
 abbrev encSumDigPar : SumDigPar ↪ List Bool :=
   encPair encNat (encPair encNat (encPair encUnary encNat))
 
 /-- The residue of the approximation. -/
 noncomputable def sumDigRes : Proc encSumDigPar encQ encB encNat :=
-  ((sumResProc encB hQ).comap (fun c => (c.1 + c.2.1 + 4, c.2.2)) (by
+  ((sumResProc encB hQ).comap (fun (t, v, r, n) => (t + v + 4, r, n)) (by
       have hc := snd encNat (encPair encNat (encPair encUnary encNat))
       exact budget_prod (budget_natAdd (budget_natAdd (fst _ _) hc.fst') (budget_const 4))
-        hc.snd')).map (fun x => x.2 / 2 ^ (x.1.2.2.1 + 4)) (by
+        hc.snd')).map (fun (c, a) => a / 2 ^ (c.width + 4)) (by
       have hc := fst encSumDigPar encNat
       have hr := budget_unaryToNat hc.snd'.snd'.fst'
       refine budget_natDiv (snd _ _) (budget_twoPow (budget_natAdd hr (budget_const 4)) ?_)
@@ -344,6 +373,7 @@ noncomputable def sumDigRes : Proc encSumDigPar encQ encB encNat :=
       have h₃ : (encPair encUnary encNat c.1.2.2).length =
         2 * (encUnary c.1.2.2.1).length + 1 + (encNat c.1.2.2.2).length := length_encPair _
       rw [encUnary_apply, List.length_replicate] at h₃
+      change c.1.2.2.1 + 4 ≤ _
       omega)
 
 /-- **The procedure of a digit of a scaled sum.** -/
@@ -355,29 +385,31 @@ noncomputable def sumProc : Proc encSumDigPar encQ encB encB :=
 section Run
 
 include oracle s x in
-theorem run_sumDigRes (hx : ∀ i j, oracle (some (i, j)) s = (x i j, s))
-    (hn : (oracle none s).2 = s) (c : SumDigPar) :
+theorem run_sumDigRes (c : SumDigPar)
+    (hx : ∀ i < c.count, ∀ j, oracle (some (i, j)) s = (x i j, s))
+    (hn : (oracle none s).2 = s) :
     ∃ r : ℕ, ((sumDigRes encB hQ).script c).run oracle s = (r, s) ∧
-      (r : ℤ) = sumApprox x c.2.2.2 c.2.1 c.2.2.1 c.1 % 16 := by
+      (r : ℤ) = sumApprox x c.count c.shift c.width c.1 % 16 := by
   refine ⟨_, by rw [sumDigRes, Proc.script_map, Script.run_bind, Script.run_ret, Proc.script_comap,
-    run_sumResProc encB hQ hx hn], ?_⟩
+    run_sumResProc encB hQ (c.1 + c.shift + 4, (c.width, c.count)) hx hn], ?_⟩
   rw [sumApprox]
   dsimp only
   push_cast
-  rw [show sumMod (c.1 + c.2.1 + 4, c.2.2) = 2 ^ (c.2.2.1 + 8) by rfl, sumRes_cast]
-  rw [show (2 : ℤ) ^ (c.2.2.1 + 8) = 2 ^ (c.2.2.1 + 4) * 16 by
-    rw [show c.2.2.1 + 8 = (c.2.2.1 + 4) + 4 by omega, pow_add]; norm_num]
+  rw [show sumMod (c.1 + c.shift + 4, (c.width, c.count)) = 2 ^ (c.width + 8) by rfl, sumRes_cast]
+  rw [show (2 : ℤ) ^ (c.width + 8) = 2 ^ (c.width + 4) * 16 by
+    rw [show c.width + 8 = (c.width + 4) + 4 by omega, pow_add]; norm_num]
   exact emod_mul_ediv _ (by positivity) 16
 
 /-- **The digits of the procedure** are those of the approximations of the sum. -/
-theorem run_sumProc (hx : ∀ i j, oracle (some (i, j)) s = (x i j, s)) (hn : (oracle none s).2 = s)
-    (c : SumDigPar) (hN : c.2.2.2 ≤ 2 ^ c.2.2.1)
-    (hv : |(2 : ℝ) ^ c.2.1 / 2 ^ c.2.2.1 *
-      ∑ i ∈ range c.2.2.2, streamVal fun j => (x i j).val| ≤ 1) :
+theorem run_sumProc (c : SumDigPar)
+    (hx : ∀ i < c.count, ∀ j, oracle (some (i, j)) s = (x i j, s)) (hn : (oracle none s).2 = s)
+    (hN : c.count ≤ 2 ^ c.width)
+    (hv : |(2 : ℝ) ^ c.shift / 2 ^ c.width *
+      ∑ i ∈ range c.count, streamVal fun j => (x i j).val| ≤ 1) :
     ((sumProc encB hQ).script c).run oracle s =
-      (toDig (diffDigit (sumApprox x c.2.2.2 c.2.1 c.2.2.1) c.1), s) := by
-  obtain ⟨r, hr, hr'⟩ := run_sumDigRes encB hQ hx hn c
-  obtain ⟨r₁, hr₁, hr₁'⟩ := run_sumDigRes encB hQ hx hn (c.1 - 1, c.2)
+      (sumDigits x c.count c.shift c.width c.1, s) := by
+  obtain ⟨r, hr, hr'⟩ := run_sumDigRes encB hQ c hx hn
+  obtain ⟨r₁, hr₁, hr₁'⟩ := run_sumDigRes encB hQ (c.1 - 1, c.2) hx hn
   exact run_diffProc hn hv (sumApprox_isScaledApprox x hN) c hr hr' hr₁ hr₁'
 
 end Run
@@ -386,27 +418,31 @@ end Run
 that of the digit. -/
 theorem length_sumProc_le {c : SumDigPar} {z : (sumProc encB hQ).Z} {i j : ℕ}
     (h : (sumProc encB hQ).Saves c z (some (i, j))) :
-    ((sumProc encB hQ).enc z).length ≤ 10 * c.2.2.1 + 2 * (encNat c.2.2.2).length + 120 ∧
-      i < c.2.2.2 ∧ j ≤ c.1 + c.2.1 + 4 ∧ c.1 + c.2.1 ≤ j + c.2.2.1 + 4 := by
+    ((sumProc encB hQ).enc z).length ≤ 10 * c.width + 2 * (encNat c.count).length + 120 ∧
+      i < c.count ∧ j ≤ c.1 + c.shift + 4 ∧ c.1 + c.shift ≤ j + c.width + 4 := by
   have hres {c : SumDigPar} {z : (sumDigRes encB hQ).Z}
-      (h : (sumDigRes encB hQ).Saves c z (some (i, j))) := length_sumResProc_le encB hQ
-        (c := (c.1 + c.2.1 + 4, c.2.2)) (z := z) h
+      (h : (sumDigRes encB hQ).Saves c z (some (i, j))) :
+      ((sumResProc encB hQ).enc z).length ≤ 10 * c.width + 2 * (encNat c.count).length + 100 ∧
+        i < c.count ∧ j ≤ c.1 + c.shift + 4 ∧ c.1 + c.shift + 4 ≤ j + (c.width + 7) :=
+    length_sumResProc_le encB hQ (c := (c.1 + c.shift + 4, c.width, c.count)) (z := z) h
   have henc : ∀ z : (sumDigRes encB hQ).Z,
     ((sumDigRes encB hQ).enc z).length = ((sumResProc encB hQ).enc z).length := fun _ => rfl
   rcases saves_diffProc h (by simp) with ⟨z', h, hz⟩ | ⟨r, z', hr, h, hz⟩
   · obtain ⟨h₁, h₂, h₃, h₄⟩ := hres h
     rw [henc] at hz
-    dsimp only at h₁ h₂ h₃ h₄
     refine ⟨hz.le.trans ?_, h₂, ?_, ?_⟩ <;> omega
   · obtain ⟨h₁, h₂, h₃, h₄⟩ := hres h
     have hl : (encNat r).length ≤ 4 := by
       obtain ⟨r₀, hr₀, rfl⟩ := hr
-      have hr₀' : r₀ < 2 ^ (c.2.2.1 + 8) := hr₀
+      have hr₀' : r₀ < 2 ^ (c.width + 8) := hr₀
       rw [length_encNat_eq_size]
       refine Nat.size_le.2 (Nat.div_lt_of_lt_mul (hr₀'.trans_eq ?_))
       rw [← pow_add]
     rw [henc] at hz
-    dsimp only at h₁ h₂ h₃ h₄
+    change ((sumResProc encB hQ).enc z').length ≤
+      10 * c.width + 2 * (encNat c.count).length + 100 at h₁
+    change j ≤ c.1 - 1 + c.shift + 4 at h₃
+    change c.1 - 1 + c.shift + 4 ≤ j + (c.width + 7) at h₄
     refine ⟨hz.le.trans ?_, h₂, ?_, ?_⟩ <;> omega
 
 end Proc
