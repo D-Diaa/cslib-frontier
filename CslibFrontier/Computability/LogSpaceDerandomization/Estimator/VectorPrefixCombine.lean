@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorPrefixSum
 public import CslibFrontier.Computability.StreamArithmetic.ShiftClipProc
 import CslibFrontier.Computability.StreamArithmetic.Primitives
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatPow
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
@@ -40,11 +41,17 @@ open scoped BigOperators
 def vecPrefixScale (lines M : ℕ) : ℕ :=
   (groups M * (2 * lines * (M + 1))).size
 
+/-- The prefix fold starts with one operand for every slack group. -/
+theorem budget_vectorPrefixGroups {α : Type} {enc : α ↪ List Bool} {S M : α → ℕ}
+    (hM : ComputableInSpace M enc encNat S) :
+    ComputableInSpace (fun x => groups (M x)) enc encNat S :=
+  budget_natSucc (budget_comp_linear natLogTwo hM)
+
 /-- Recover a group's slack from the budget and group index in linear register space. -/
 theorem budget_vectorGroupSlack {α : Type} {enc : α ↪ List Bool} {S M j : α → ℕ}
     (hM : ComputableInSpace M enc encNat S) (hj : ComputableInSpace j enc encNat S) :
     ComputableInSpace (fun x => dyadicSlack (groups (M x)) (j x)) enc encNat S := by
-  let g := budget_natSucc (budget_comp_linear natLogTwo hM)
+  let g := budget_vectorPrefixGroups hM
   refine budget_twoPow (budget_natSub g (budget_natSucc hj)) ?_
   refine (BigOLe.of_le fun x => ?_).trans hM.length_le
   rw [length_encNat_eq_size, groups, ← Nat.log2_eq_log_two, Nat.log2_eq_size_sub_one]
@@ -66,7 +73,7 @@ theorem budget_vecPrefixGroupPlace {α : Type} {enc : α ↪ List Bool} {S M d t
     (ht : ComputableInSpace t enc encNat S) :
     ComputableInSpace (fun x => vecPrefixGroupPlace lines (M x) (d x) (t x))
       enc (encOption encNat) S := by
-  let hg := budget_natSucc (budget_comp_linear natLogTwo hM)
+  let hg := budget_vectorPrefixGroups hM
   let hc := budget_const (encB := encNat) (2 * lines) (encIn := enc) (Bs := S)
   let hwhole := budget_comp_linear natSize (budget_natMul hg (budget_natMul hc (budget_natSucc hM)))
   let hgroup := budget_comp_linear natSize (budget_natMul hc hd)
@@ -191,6 +198,48 @@ theorem prefixFold_request_bounds {encQ : Option (ℕ × ℕ) ↪ List Bool}
   change t + 1 ≤ j + 1 + 4 at hj'
   exact ⟨hi, by omega, by omega⟩
 
+/-- Empty request, or the framed binary operand number followed by the binary digit place. -/
+abbrev encVectorSumRequest : Option (ℕ × ℕ) ↪ List Bool := encOption (encPair encNat encNat)
+
+private theorem vectorSum_some_space :
+    ComputableInSpace (some : ℕ × ℕ → Option (ℕ × ℕ)) (encPair encNat encNat)
+      encVectorSumRequest fun q => (encPair encNat encNat q).length :=
+  budget_optionSome (budget_id (.refl _))
+
+/-- The arithmetic procedure of one vector prefix addition. Its degree of recursion
+is determined by the calling context, while the procedure receives just a digit place. -/
+noncomputable def vectorPrefixFoldProc : Proc encNat encVectorSumRequest encDig encDig :=
+  (sumProc encDig vectorSum_some_space).comap (fun t => (t, 1, 1, 2))
+    (budget_prod (budget_id (.refl _)) (budget_const (1, 1, 2)))
+
+/-- The arithmetic procedure of one vector group. The slack is in unary and the
+digit place is in binary. The other group parameters are recomputed from the slack. -/
+noncomputable def vectorGroupProc (lines walk : ℕ) :
+    Proc (encPair encUnary encNat) encVectorSumRequest encDig encDig :=
+  (sumProc encDig vectorSum_some_space).comap (fun q => vecGroupPar lines walk q.1 q.2) (by
+    have hu := fst encUnary encNat
+    apply budget_vecGroupPar lines walk (budget_unaryToNat hu) (snd encUnary encNat)
+    simpa only [encUnary_apply, List.length_replicate] using hu.length_le)
+
+/-- The group scan's saved arithmetic frame depends only on the slack. -/
+theorem vectorGroupProc_frame_le {lines walk d t : ℕ} {z : (vectorGroupProc lines walk).Z}
+    {q : Option (ℕ × ℕ)} (h : (vectorGroupProc lines walk).Saves (d, t) z q) :
+    ((vectorGroupProc lines walk).enc z).length ≤ (12 * (80 * walk + lines + 2) + 132) * (d + 1) :=
+  vecGroupSum_frame_le vectorSum_some_space h
+
+/-- The addition saves a constant-size frame and asks only for its two children,
+with a bounded change of digit place. -/
+theorem vectorPrefixFoldProc_saves {t : ℕ} {z : vectorPrefixFoldProc.Z}
+    {q : Option (ℕ × ℕ)} (h : vectorPrefixFoldProc.Saves t z q) :
+    (vectorPrefixFoldProc.enc z).length ≤ 134 ∧
+      (q = none ∨ ∃ i < 2, ∃ j, q = some (i, j) ∧ j ≤ t + 5 ∧ t ≤ j + 4) := by
+  have hs : (sumProc encDig vectorSum_some_space).Saves (t, 1, 1, 2) z q := h
+  refine ⟨prefixFold_frame_le vectorSum_some_space hs, ?_⟩
+  obtain _ | ⟨i, j⟩ := q
+  · exact .inl rfl
+  · obtain ⟨hi, hj, hj'⟩ := prefixFold_request_bounds vectorSum_some_space hs
+    exact .inr ⟨i, hi, j, rfl, hj, hj'⟩
+
 private theorem scale_group_le (lines M j : ℕ) :
     vecGroupScale lines (dyadicSlack (groups M) j) ≤ vecPrefixScale lines M := by
   apply Nat.size_le_size
@@ -296,6 +345,54 @@ theorem prefixDigits_spec {P L : ℕ} [Fact P.Prime]
   exact sum_dyadic_slack_differences M atSlack
     (slackPrefix_eq_zero (v.frame.walk (copyBase P HP) 0) walk M univ _ _
       (groups_slack M).le σ x 0)
+
+open Classical in
+/-- Each addition runs the aligned group scan and calls the preceding partial sum.
+The bound for the actual vector lines certifies the normalizations of both scans. -/
+theorem run_vectorPrefixFoldProc {P L : ℕ} [Fact P.Prime]
+    {HP : FourthRootHierarchyParams 16 1 16 32 8}
+    (v : VecTask P) (M walk n t : ℕ) (σ : Environment P 3) (x : ZMod P)
+    (Z : Fin L → ℕ → Environment P 3 → ZMod P → ℝ)
+    (read : ℕ → VecCallData → ℕ → Dig)
+    (hread : ∀ (i : Fin L) b, b < M → ∀ env,
+      (streamVal fun j => (read i ⟨.ofTask v, b, ofEnv env⟩ j).val) = Z i b env x)
+    (hZ : ∀ i m env, |Z i m env x| ≤ 1) (hn : n < groups M) {S : Type}
+    (groupOracle : Option (ℕ × ℕ) → S → Dig × S) (earlier : ℕ → S → Dig × S) (s : S) :
+    let a : VecCallData := ⟨.ofTask v, M, ofEnv σ⟩
+    let d := dyadicSlack (groups M) n
+    let operand i := a.prefixOperand P HP.m L walk x.val i read
+    (∀ i < vecGroupCount L walk d, ∀ j,
+      groupOracle (some (i, j)) s = (a.groupOperand P HP.m walk d x.val i read j, s)) →
+    (groupOracle none s).2 = s →
+    (∀ j, earlier j s = (prefixFoldDigits operand n j, s)) →
+    (vectorPrefixFoldProc.script t).run (fun q state =>
+      match q with
+      | none => (zeroDig, state)
+      | some (i, j) =>
+        if i = 0 then (vecPrefixGroupPlace L M d j).elim (zeroDig, state) fun u =>
+          ((vectorGroupProc L walk).script (d, u)).run groupOracle state
+        else earlier j state) s =
+      (prefixFoldDigits operand (n + 1) t, s) := by
+  intro a d operand hgroup hnoop hearlier
+  have htotal := (prefixDigits_spec (HP := HP) v M walk σ x Z read hread hZ).1
+  have hnorm : (∑ i ∈ range (n + 1), |streamVal (fun j => (operand i j).val)|) ≤ 1 :=
+    (sum_le_sum_of_subset_of_nonneg (range_mono hn) (fun _ _ _ => abs_nonneg _)).trans htotal
+  have hgroupNorm := (groupDigits_spec (HP := HP) v M walk d σ x Z read (fun i b env hb =>
+    hread i b (by have := dyadicSlack_pos (groups M) n; omega) env) hZ).1
+  rw [vectorPrefixFoldProc, Proc.script_comap]
+  refine run_prefixFoldDigits_succ vectorSum_some_space operand n t _ s ?_ hearlier rfl hnorm
+  intro j
+  change (vecPrefixGroupPlace L M d j).elim (zeroDig, s) (fun u =>
+    ((vectorGroupProc L walk).script (d, u)).run groupOracle s) =
+      (operand n j, s)
+  unfold operand VecCallData.prefixOperand
+  dsimp only
+  cases vecPrefixGroupPlace L M d j with
+  | none => simp [a, d]
+  | some u =>
+    simp only [d, Option.elim_some, vectorGroupProc, Proc.script_comap]
+    exact a.run_groupDigits vectorSum_some_space P HP.m L walk d x.val u read
+      groupOracle s hgroup hnoop hgroupNorm
 
 open Classical in
 private theorem slackPrefix_vecTable_mul {P L : ℕ} [Fact P.Prime]
