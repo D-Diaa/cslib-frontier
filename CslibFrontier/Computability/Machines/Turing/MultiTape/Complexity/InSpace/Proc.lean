@@ -49,10 +49,13 @@ structure Proc {Par Q β R : Type} (encP : Par ↪ List Bool) (encQ : Q ↪ List
   script : Par → Script Q β R
   /-- The frames that are saved at a request. -/
   Saves : Par → Z → Q → Prop
+  /-- The results that are possible, for any answers. -/
+  Res : Par → R → Prop
   start_space : ComputableInSpace start encP enc fun p => (encP p).length
   view_space : ComputableInSpace view (encPair encP (encPair enc (encOption encB)))
     (encSum (encPair enc encQ) encR) fun p => (encPair encP (encPair enc (encOption encB)) p).length
   follows : ∀ p, Script.Follows (fun c => view (p, c)) (Saves p) (script p) (start p, none)
+  all : ∀ p, (script p).All (Res p)
 
 namespace Proc
 
@@ -70,6 +73,7 @@ variable {Par Q β R R' ι : Type} {encP : Par ↪ List Bool} {encQ : Q ↪ List
   view p := p.2.2.elim (.inl ((), q p.1)) fun b => .inr (f (p.1, b))
   script p := .ask (q p) fun b => .ret (f (p, b))
   Saves p _ q' := q' = q p
+  Res p r := ∃ b, r = f (p, b)
   start_space := budget_const ()
   view_space := by
     have h := optionElimSnd (encE := encSum (encPair encUnit encQ) encR)
@@ -78,6 +82,7 @@ variable {Par Q β R R' ι : Type} {encP : Par ↪ List Bool} {encQ : Q ↪ List
     exact budget_comp_linear h (budget_prod (fst encP (encPair encUnit (encOption encB)))
       (snd encP (encPair encUnit (encOption encB))).snd')
   follows p := ⟨(), rfl, rfl, fun _ => rfl⟩
+  all _ b := ⟨b, rfl⟩
 
 /-- The answer of a procedure that may not have started. -/
 @[expose] def again (k : Proc encP encQ encB encR) (x : Par) (z : Option k.Z) (o : Option β) :
@@ -125,8 +130,9 @@ variable (p : Proc encP encQ encB encR) (k : Proc (encPair encP encR) encQ encB 
   view x := x.2.1.elim (fun z => seqFst p k noop (p.view (x.1, (z, x.2.2)))) fun y =>
     seqSnd p k (y.1, again k (x.1, y.1) y.2 x.2.2)
   script x := seqScript noop (p.script x) fun r => k.script (x, r)
-  Saves x z q := z.elim (fun z => p.Saves x z q) fun y =>
-    (y.2 = none ∧ q = noop) ∨ ∃ z, y.2 = some z ∧ k.Saves (x, y.1) z q
+  Saves x z q := z.elim (fun z => p.Saves x z q) fun y => p.Res x y.1 ∧
+    ((y.2 = none ∧ q = noop) ∨ ∃ z, y.2 = some z ∧ k.Saves (x, y.1) z q)
+  Res x r' := ∃ r, p.Res x r ∧ k.Res (x, r) r'
   start_space := budget_sumInl p.start_space
   view_space := by
     have h₁ : ComputableInSpace (seqFst p k noop) (encSum (encPair p.enc encQ) encR)
@@ -153,14 +159,14 @@ variable (p : Proc encP encQ encB encR) (k : Proc (encPair encP encR) encQ encB 
     have hz := snd encP (encPair (encSum p.enc (encPair encR (encOption k.enc))) (encOption encB))
     exact budget_comp_linear (sumElimSnd hb₁ hb₂) (budget_prod (budget_prod hx hz.snd') hz.fst')
   follows x := by
-    have hk (r : R) (c : Option k.Z × Option β) (q : Script Q β R')
+    have hk (r : R) (hr : p.Res x r) (c : Option k.Z × Option β) (q : Script Q β R')
         (hq : Script.Follows (fun c => k.view ((x, r), c)) (k.Saves (x, r)) q
           (c.1.elim (k.start (x, r), none) fun z => (z, c.2))) :
         Script.Follows (fun c : (p.Z ⊕ R × Option k.Z) × Option β =>
           c.1.elim (fun z => seqFst p k noop (p.view (x, (z, c.2)))) fun y =>
             seqSnd p k (y.1, again k (x, y.1) y.2 c.2))
-          (fun z q => z.elim (fun z => p.Saves x z q) fun y =>
-            (y.2 = none ∧ q = noop) ∨ ∃ z, y.2 = some z ∧ k.Saves (x, y.1) z q)
+          (fun z q => z.elim (fun z => p.Saves x z q) fun y => p.Res x y.1 ∧
+            ((y.2 = none ∧ q = noop) ∨ ∃ z, y.2 = some z ∧ k.Saves (x, y.1) z q))
           q (.inr (r, c.1), c.2) := by
       induction q generalizing c with
       | ret v =>
@@ -168,28 +174,29 @@ variable (p : Proc encP encQ encB encR) (k : Proc (encPair encP encR) encQ encB 
         simp only [Script.Follows, Sum.elim_inr, seqSnd, again_eq, hq']
       | ask q next ih =>
         obtain ⟨z, hz, hS, hnext⟩ := hq
-        refine ⟨.inr (r, some z), ?_, .inr ⟨z, rfl, hS⟩, fun b => ih b (some z, some b) ?_⟩
+        refine ⟨.inr (r, some z), ?_, ⟨hr, .inr ⟨z, rfl, hS⟩⟩, fun b => ih b (some z, some b) ?_⟩
         · simp only [Sum.elim_inr, seqSnd, again_eq, hz, Sum.elim_inl]
         · exact hnext b
-    have hp (c : p.Z × Option β) (q : Script Q β R)
+    have hp (c : p.Z × Option β) (q : Script Q β R) (hres : q.All (p.Res x))
         (hq : Script.Follows (fun c => p.view (x, c)) (p.Saves x) q c) :
         Script.Follows (fun c : (p.Z ⊕ R × Option k.Z) × Option β =>
           c.1.elim (fun z => seqFst p k noop (p.view (x, (z, c.2)))) fun y =>
             seqSnd p k (y.1, again k (x, y.1) y.2 c.2))
-          (fun z q => z.elim (fun z => p.Saves x z q) fun y =>
-            (y.2 = none ∧ q = noop) ∨ ∃ z, y.2 = some z ∧ k.Saves (x, y.1) z q)
+          (fun z q => z.elim (fun z => p.Saves x z q) fun y => p.Res x y.1 ∧
+            ((y.2 = none ∧ q = noop) ∨ ∃ z, y.2 = some z ∧ k.Saves (x, y.1) z q))
           (seqScript noop q fun r => k.script (x, r)) (.inl c.1, c.2) := by
       induction q generalizing c with
       | ret r =>
         have hq' : p.view _ = _ := hq
-        refine ⟨.inr (r, none), ?_, .inl ⟨rfl, rfl⟩, fun b => hk r (none, some b) _ ?_⟩
+        refine ⟨.inr (r, none), ?_, ⟨hres, .inl ⟨rfl, rfl⟩⟩, fun b => hk r hres (none, some b) _ ?_⟩
         · simp only [Sum.elim_inl, seqFst, hq', Sum.elim_inr]
         · exact k.follows (x, r)
       | ask q next ih =>
         obtain ⟨z, hz, hS, hnext⟩ := hq
-        refine ⟨.inl z, ?_, hS, fun b => ih b (z, some b) (hnext b)⟩
+        refine ⟨.inl z, ?_, hS, fun b => ih b (z, some b) (hres b) (hnext b)⟩
         simp only [Sum.elim_inl, seqFst, hz]
-    exact hp (p.start x, none) _ (p.follows x)
+    exact hp (p.start x, none) _ (p.all x) (p.follows x)
+  all x := (p.all x).bind fun r hr _ => (k.all (x, r)).mono fun r' hr' => ⟨r, hr, hr'⟩
 
 end Seq
 
@@ -211,6 +218,7 @@ section Map
   view x := (p.view x).elim .inl fun r => .inr (f (x.1, r))
   script x := mapScript (fun r => f (x, r)) (p.script x)
   Saves := p.Saves
+  Res x r' := ∃ r, p.Res x r ∧ r' = f (x, r)
   start_space := p.start_space
   view_space := by
     have h := sumElimSnd (encE := encSum (encPair p.enc encQ) encR')
@@ -231,6 +239,7 @@ section Map
         rintro c ⟨z, hz, hS, hn⟩
         exact ⟨z, by simp only [hz, Sum.elim_inl], hS, fun b => ih b _ (hn b)⟩
     exact h _ _ (p.follows x)
+  all x := (p.all x).bind fun r hr => ⟨r, hr, rfl⟩
 
 /-- A function of the parameters. -/
 @[expose] def comap {Par' : Type} {encP' : Par' ↪ List Bool} (p : Proc encP encQ encB encR)
@@ -242,11 +251,13 @@ section Map
   view x := p.view (f x.1, x.2)
   script x := p.script (f x)
   Saves x := p.Saves (f x)
+  Res x := p.Res (f x)
   start_space := budget_comp_linear p.start_space hf
   view_space := budget_comp_linear p.view_space (budget_prod
     (budget_comp_linear hf (fst encP' (encPair p.enc (encOption encB))))
     (snd encP' (encPair p.enc (encOption encB))))
   follows x := p.follows (f x)
+  all x := p.all (f x)
 
 /-- The script with other requests. -/
 @[expose] def askScript {Q' : Type} (f : Q → Q') : Script Q β R → Script Q' β R
@@ -264,6 +275,7 @@ section Map
   view x := (p.view x).elim (fun q => .inl (q.1, f (x.1, q.2))) .inr
   script x := askScript (fun q => f (x, q)) (p.script x)
   Saves x z q' := ∃ q, p.Saves x z q ∧ q' = f (x, q)
+  Res := p.Res
   start_space := p.start_space
   view_space := by
     have hx := fst encP (encPair p.enc encQ)
@@ -288,6 +300,13 @@ section Map
         rintro c ⟨z, hz, hS, hn⟩
         exact ⟨z, by simp only [hz, Sum.elim_inl], ⟨q, hS, rfl⟩, fun b => ih b _ (hn b)⟩
     exact h _ _ (p.follows x)
+  all x := by
+    have h (q : Script Q β R) (hq : q.All (p.Res x)) : (askScript (fun q => f (x, q)) q).All
+        (p.Res x) := by
+      induction q with
+      | ret r => exact hq
+      | ask q next ih => exact fun b => ih b (hq b)
+    exact h _ (p.all x)
 
 end Map
 
@@ -342,7 +361,9 @@ theorem loopAns_space
     (hnext : ComputableInSpace next (encPair encP encI) (encOption encI)
       fun x => (encPair encP encI x).length)
     (hf : ∀ x, first x = (items x).head?)
-    (hn : ∀ x L i L', items x = L ++ i :: L' → next (x, i) = L'.head?) :
+    (hn : ∀ x L i L', items x = L ++ i :: L' → next (x, i) = L'.head?) (Inv : Par → R → Prop)
+    (hI : ∀ x, Inv x (init x))
+    (hs : ∀ x r i r', i ∈ items x → Inv x r → p.Res (x, r, i) r' → Inv x r') :
     Proc encP encQ encB encR where
   Z := Option ((R × ι) × Option p.Z)
   enc := encOption (encPair (encPair encR encI) (encOption p.enc))
@@ -350,7 +371,8 @@ theorem loopAns_space
   view x := x.2.1.elim (.inr (init x.1)) fun y =>
     loopAns p noop next ((x.1, y.1), again p (x.1, y.1) y.2 x.2.2)
   script x := loopScript noop (fun r i => p.script (x, r, i)) (init x) (items x)
-  Saves x z q := ∃ y, z = some y ∧ y.1.2 ∈ items x ∧
+  Res := Inv
+  Saves x z q := ∃ y, z = some y ∧ y.1.2 ∈ items x ∧ Inv x y.1.1 ∧
     ((y.2 = none ∧ q = noop) ∨ ∃ z, y.2 = some z ∧ p.Saves (x, y.1) z q)
   start_space := by
     have h := optionElimSnd (encP := encP) (encA := encI)
@@ -379,21 +401,21 @@ theorem loopAns_space
       (budget_prod (budget_prod hx' hz.snd') hz.fst')
   follows x := by
     have hround (r : R) (i : ι) (L : List ι) (hi : next (x, i) = L.head?) (him : i ∈ items x)
-        (hLm : ∀ j ∈ L, j ∈ items x)
-        (hL : ∀ r' c, L ≠ [] → Script.Follows (fun c : Option ((R × ι) × Option p.Z) × Option β =>
+        (hLm : ∀ j ∈ L, j ∈ items x) (hr : Inv x r)
+        (hL : ∀ r' c, Inv x r' → L ≠ [] → Script.Follows (fun c : Option ((R × ι) × Option p.Z) × Option β =>
           c.1.elim (.inr (init x)) fun y =>
             loopAns p noop next ((x, y.1), again p (x, y.1) y.2 c.2))
-          (fun z q => ∃ y, z = some y ∧ y.1.2 ∈ items x ∧
+          (fun z q => ∃ y, z = some y ∧ y.1.2 ∈ items x ∧ Inv x y.1.1 ∧
             ((y.2 = none ∧ q = noop) ∨ ∃ z, y.2 = some z ∧ p.Saves (x, y.1) z q))
           (loopScript noop (fun r i => p.script (x, r, i)) r' L)
           (L.head?.map fun j => ((r', j), none), c)) :
-        ∀ (q : Script Q β R) (c : Option p.Z × Option β),
+        ∀ (q : Script Q β R) (c : Option p.Z × Option β), q.All (p.Res (x, r, i)) →
         Script.Follows (fun c => p.view ((x, r, i), c)) (p.Saves (x, r, i)) q
           (c.1.elim (p.start (x, r, i), none) fun z => (z, c.2)) →
         Script.Follows (fun c : Option ((R × ι) × Option p.Z) × Option β =>
           c.1.elim (.inr (init x)) fun y =>
             loopAns p noop next ((x, y.1), again p (x, y.1) y.2 c.2))
-          (fun z q => ∃ y, z = some y ∧ y.1.2 ∈ items x ∧
+          (fun z q => ∃ y, z = some y ∧ y.1.2 ∈ items x ∧ Inv x y.1.1 ∧
             ((y.2 = none ∧ q = noop) ∨ ∃ z, y.2 = some z ∧ p.Saves (x, y.1) z q))
           (match L with
             | [] => q
@@ -403,58 +425,73 @@ theorem loopAns_space
       intro q
       induction q with
       | ret v =>
-        intro c hq
+        intro c hres hq
         have hq' : p.view _ = _ := hq
+        have hv : Inv x v := hs x r i v him hr hres
         rcases L with _ | ⟨j, L⟩
         · simp only [Script.Follows, Option.elim_some, loopAns, again_eq, hq', Sum.elim_inr, hi,
             List.head?_nil, Option.elim_none]
-        · refine ⟨some ((v, j), none), ?_, ⟨_, rfl, hLm j List.mem_cons_self, .inl ⟨rfl, rfl⟩⟩,
+        · refine ⟨some ((v, j), none), ?_, ⟨_, rfl, hLm j List.mem_cons_self, hv, .inl ⟨rfl, rfl⟩⟩,
             fun b => ?_⟩
           · simp only [Option.elim_some, loopAns, again_eq, hq', Sum.elim_inr, hi, List.head?_cons]
-          · exact hL v (some b) (by simp)
+          · exact hL v (some b) hv (by simp)
       | ask q next' ih =>
-        intro c hq
+        intro c hres hq
         obtain ⟨z, hz, hS, hnext⟩ := hq
         have hz' : (loopAns p noop next ((x, r, i), again p (x, r, i) c.1 c.2)) =
             .inl (some ((r, i), some z), q) := by
           simp only [loopAns, again_eq, hz, Sum.elim_inl]
         rcases L with _ | ⟨j, L⟩
-        · exact ⟨some ((r, i), some z), hz', ⟨_, rfl, him, .inr ⟨z, rfl, hS⟩⟩,
-            fun b => ih b (some z, some b) (hnext b)⟩
-        · exact ⟨some ((r, i), some z), hz', ⟨_, rfl, him, .inr ⟨z, rfl, hS⟩⟩,
-            fun b => ih b (some z, some b) (hnext b)⟩
-    have hall (L : List ι) : ∀ L₀, items x = L₀ ++ L → L ≠ [] → ∀ r c,
+        · exact ⟨some ((r, i), some z), hz', ⟨_, rfl, him, hr, .inr ⟨z, rfl, hS⟩⟩,
+            fun b => ih b (some z, some b) (hres b) (hnext b)⟩
+        · exact ⟨some ((r, i), some z), hz', ⟨_, rfl, him, hr, .inr ⟨z, rfl, hS⟩⟩,
+            fun b => ih b (some z, some b) (hres b) (hnext b)⟩
+    have hall (L : List ι) : ∀ L₀, items x = L₀ ++ L → L ≠ [] → ∀ r c, Inv x r →
         Script.Follows (fun c : Option ((R × ι) × Option p.Z) × Option β =>
           c.1.elim (.inr (init x)) fun y =>
             loopAns p noop next ((x, y.1), again p (x, y.1) y.2 c.2))
-          (fun z q => ∃ y, z = some y ∧ y.1.2 ∈ items x ∧
+          (fun z q => ∃ y, z = some y ∧ y.1.2 ∈ items x ∧ Inv x y.1.1 ∧
             ((y.2 = none ∧ q = noop) ∨ ∃ z, y.2 = some z ∧ p.Saves (x, y.1) z q))
           (loopScript noop (fun r i => p.script (x, r, i)) r L)
           (L.head?.map fun j => ((r, j), none), c) := by
       induction L with
       | nil => exact fun _ _ h => absurd rfl h
       | cons i L ih =>
-        intro L₀ hL₀ _ r c
-        have h := hround r i L (hn x L₀ i L hL₀) (by simp [hL₀]) (fun j hj => by simp [hL₀, hj])
-          (fun r' c hne => ih (L₀ ++ [i]) (by simp [hL₀]) hne r' c) (p.script (x, r, i)) (none, c)
-          (p.follows (x, r, i))
+        intro L₀ hL₀ _ r c hr
+        have h := hround r i L (hn x L₀ i L hL₀) (by simp [hL₀]) (fun j hj => by simp [hL₀, hj]) hr
+          (fun r' c hr' hne => ih (L₀ ++ [i]) (by simp [hL₀]) hne r' c hr') (p.script (x, r, i))
+          (none, c) (p.all (x, r, i)) (p.follows (x, r, i))
         rcases L with _ | ⟨j, L⟩
         · exact h
         · exact h
     rcases hL : items x with _ | ⟨i, L⟩
     · have : first x = none := by rw [hf, hL, List.head?_nil]
       simp only [this, loopScript, Script.Follows, Option.map_none, Option.elim_none]
-    · have h := hall (i :: L) [] hL (by simp) (init x) none
+    · have h := hall (i :: L) [] hL (by simp) (init x) none (hI x)
       rw [hf]
       rw [hL] at h ⊢
       exact h
+  all x := by
+    have hall (L : List ι) : ∀ r, Inv x r → (∀ i ∈ L, i ∈ items x) →
+        (loopScript noop (fun r i => p.script (x, r, i)) r L).All (Inv x) := by
+      induction L with
+      | nil => exact fun r hr _ => hr
+      | cons i L ih =>
+        intro r hr hL
+        have hp := (p.all (x, r, i)).mono fun r' => hs x r i r' (hL i List.mem_cons_self) hr
+        rcases L with _ | ⟨j, L⟩
+        · exact hp
+        · exact hp.bind fun r' hr' _ => ih r' hr' fun i hi => hL i (List.mem_cons_of_mem _ hi)
+    exact hall _ _ (hI x) fun _ h => h
 
 /-- **A loop over a range** of numbers. -/
 @[expose] def forRange (p : Proc (encPair encP (encPair encR encNat)) encQ encB encR) (noop : Q)
     (init : Par → R) (lo hi : Par → ℕ)
     (hinit : ComputableInSpace init encP encR fun x => (encP x).length)
     (hlo : ComputableInSpace lo encP encNat fun x => (encP x).length)
-    (hhi : ComputableInSpace hi encP encNat fun x => (encP x).length) :
+    (hhi : ComputableInSpace hi encP encNat fun x => (encP x).length) (Inv : Par → R → Prop)
+    (hI : ∀ x, Inv x (init x))
+    (hs : ∀ x r i r', lo x ≤ i → i < hi x → Inv x r → p.Res (x, r, i) r' → Inv x r') :
     Proc encP encQ encB encR :=
   p.loop noop (fun q => if q.2 + 1 < hi q.1 then some (q.2 + 1) else none) init
     (fun x => if lo x < hi x then some (lo x) else none) (fun x => List.range' (lo x) (hi x - lo x))
@@ -491,6 +528,8 @@ theorem loopAns_space
         rw [List.length_cons] at h₂
         rw [ite_eq_left (by omega), h₁, h₃]
         rfl)
+    Inv hI (fun x r i r' hmem => hs x r i r' (List.mem_range'_1.1 hmem).1
+      (by have := List.mem_range'_1.1 hmem; omega))
 
 end Loop
 
@@ -551,10 +590,12 @@ theorem run_forRange {p : Proc (encPair encP (encPair encR encNat)) encQ encB en
     {init : Par → R} {lo hi : Par → ℕ}
     {hinit : ComputableInSpace init encP encR fun x => (encP x).length}
     {hlo : ComputableInSpace lo encP encNat fun x => (encP x).length}
-    {hhi : ComputableInSpace hi encP encNat fun x => (encP x).length}
+    {hhi : ComputableInSpace hi encP encNat fun x => (encP x).length} {Inv : Par → R → Prop}
+    {hI : ∀ x, Inv x (init x)}
+    {hs : ∀ x r i r', lo x ≤ i → i < hi x → Inv x r → p.Res (x, r, i) r' → Inv x r'}
     {g : R → ℕ → R} {s : σ} (hn : (oracle noop s).2 = s) (x : Par)
     (hp : ∀ r i, (p.script (x, r, i)).run oracle s = (g r i, s)) :
-    ((p.forRange noop init lo hi hinit hlo hhi).script x).run oracle s =
+    ((p.forRange noop init lo hi hinit hlo hhi Inv hI hs).script x).run oracle s =
       ((List.range' (lo x) (hi x - lo x)).foldl g (init x), s) :=
   run_loopScript hn _ (fun r i _ => hp r i) _
 

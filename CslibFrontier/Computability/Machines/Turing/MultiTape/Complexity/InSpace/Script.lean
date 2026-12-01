@@ -78,6 +78,23 @@ theorem run_foldl {ι : Type} {oracle : Q → σ → β × σ} {f : R → ι →
     exact ih (fun r hr i hi => hf r hr i (List.mem_cons_of_mem _ hi))
       (fun r hr i hi => hP r hr i (List.mem_cons_of_mem _ hi)) (hP r hr i List.mem_cons_self)
 
+/-- All results of a script, for any answers, have a property. -/
+@[expose] def All (P : R → Prop) : Script Q β R → Prop
+  | ret r => P r
+  | ask _ next => ∀ b, All P (next b)
+
+theorem All.mono {P P' : R → Prop} (h : ∀ r, P r → P' r) {p : Script Q β R} (hp : p.All P) :
+    p.All P' := by
+  induction p with
+  | ret r => exact h r hp
+  | ask q next ih => exact fun b => ih b (hp b)
+
+theorem All.bind {P : R → Prop} {P' : R' → Prop} {p : Script Q β R} {f : R → Script Q β R'}
+    (hp : p.All P) (hf : ∀ r, P r → (f r).All P') : (p.bind f).All P' := by
+  induction p with
+  | ret r => exact hf r hp
+  | ask q next ih => exact fun b => ih b (hp b)
+
 /-- The frames `z` of a body follow a script. The body answers on a frame and the value that has
 just been returned to it, if any, by `view`: a request with the frame to be saved, or a result.
 Saved frames and requests satisfy `Ok`. -/

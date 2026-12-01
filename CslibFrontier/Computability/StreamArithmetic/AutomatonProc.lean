@@ -267,7 +267,7 @@ noncomputable def proc : Proc encNat encQ encB encB :=
       obtain ⟨t, m, i⟩ := x
       simp only [nextItem]
       cases hi : nextStream i <;> simp)
-    items_head items_next).map
+    items_head items_next (fun _ _ => True) (fun _ => trivial) (fun _ _ _ _ _ _ _ => trivial)).map
     (fun x => emit (decodeDiffResidue 4 (A.out x.2.1.1) (A.out x.2.1.2) x.1))
     (by
       have ht := fst encNat (encFinite (Store n D X))
@@ -302,7 +302,7 @@ theorem length_saves_le (t : ℕ) (z : (A.proc encQ encB emit d₀ hQ).Z) (i : F
     (h : (A.proc encQ encB emit d₀ hQ).Saves t z (some (i, j))) :
     ((A.proc encQ encB emit d₀ hQ).enc z).length ≤
       4 * (encNat (t + 4 - j)).length + 8 * Nat.card (Store n D X) + 2 * n + 20 := by
-  obtain ⟨y, rfl, hy, ⟨-, h⟩ | ⟨z, hz, h⟩⟩ := h
+  obtain ⟨y, rfl, hy, -, ⟨-, h⟩ | ⟨z, hz, h⟩⟩ := h
   · exact absurd h (by simp)
   · obtain ⟨⟨r, m, i'⟩, z'⟩ := y
     obtain rfl : z' = some z := hz
