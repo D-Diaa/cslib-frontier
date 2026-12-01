@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CursorMoves
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorSpace
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.StoredLoop
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.Words
@@ -390,11 +391,11 @@ structure ExactVisitRegisters (m : ℕ) where
 noncomputable section
 variable {m : ℕ}
 
-/-- Frame the descriptor and task, the binary clock, slack and modulus, and the environment before
-the binary cursor. -/
+/-- Frame the descriptor and task, binary clock, unary slack, binary modulus and environment
+before the binary cursor. The slack word accounts for the descriptor word that the leaf builds. -/
 enc_structure encExactVisitRegisters : ExactVisitRegisters m logspace where
   descriptor : (encDesc (m := m)), task : (encRowTaskData (m := m)), clock : encNat,
-  slack : encNat, modulus : encNat,
+  slack : encUnary, modulus : encNat,
   environment : (encEnvData 3), cursor : encNat
 
 /-- Frame the registers before the read-only input. -/
@@ -403,33 +404,36 @@ abbrev encExactVisitQuery {α : Type} (enc : α ↪ List Bool) :
 
 end
 
-/-- The complete exact descriptor leaf uses space linear in the stored registers and group slack,
-plus logarithmic space in the read-only input length. -/
+private theorem ExactVisitRegisters.slack_le_size {m : ℕ} (r : ExactVisitRegisters m) :
+    r.slack ≤ (encExactVisitRegisters r).length := by
+  simpa only [encUnary_apply, List.length_replicate] using encExactVisitRegisters_slack_length_le r
+
+/-- The complete exact descriptor leaf uses space linear in the stored registers plus
+logarithmic space in the read-only input length. The stored slack is unary. -/
 theorem exactVisit_inSpace {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc)
     {m : ℕ} (p : EstimatorParams) (N : ℕ) :
     ComputableInSpace
       (fun (r, a) => r.descriptor.exactVisit F a p r.task N r.clock r.slack r.modulus
         r.environment r.cursor)
       (encExactVisitQuery (m := m) enc) encExactMove
-      (fun (r, a) => ((encExactVisitRegisters r).length + Nat.log2 (enc a).length) + r.slack) := by
+      (fun (r, a) => (encExactVisitRegisters r).length + Nat.log2 (enc a).length) := by
   let S (v : ExactVisitRegisters m × α) :=
-    ((encExactVisitRegisters v.1).length + Nat.log2 (enc v.2).length) + v.1.slack
-  have hS : (fun v : ExactVisitRegisters m × α =>
-      (encExactVisitRegisters v.1).length + Nat.log2 (enc v.2).length) ≼ S :=
-    .of_le fun _ => Nat.le_add_right _ _
+    (encExactVisitRegisters v.1).length + Nat.log2 (enc v.2).length
   have hR : ComputableInSpace Prod.fst (encExactVisitQuery enc) encExactVisitRegisters S :=
-    ((ComputableInLogSpace.fst encExactVisitRegisters enc).inSpace_context
-      (.of_le fun _ => Nat.le_add_right _ _)).weaken hS
+    (ComputableInLogSpace.fst encExactVisitRegisters enc).inSpace_context
+      (.of_le fun _ => Nat.le_add_right _ _)
   have hD := encExactVisitRegisters_descriptor_budget hR
   have hp := budget_natMod (encDesc_left_budget hD) (budget_const N)
   have hcursor := (encExactVisitRegisters_cursor_logSpace (m := m)).comp
     (ComputableInLogSpace.fst encExactVisitRegisters enc)
   have ho := F.budget_outPortNat_context hcursor
     (.of_le fun v => (encExactVisitRegisters_cursor_length_le v.1).trans
-      (Nat.le_add_right _ _)) hp hS
+      (Nat.le_add_right _ _)) hp (.refl _)
   exact Desc.budget_exactVisit_of_port F p N hD (encExactVisitRegisters_task_budget hR)
-    (encExactVisitRegisters_clock_budget hR) (encExactVisitRegisters_slack_budget hR)
-    (.of_le fun _ => Nat.le_add_left _ _) (encExactVisitRegisters_modulus_budget hR)
+    (encExactVisitRegisters_clock_budget hR)
+    (budget_unaryToNat (encExactVisitRegisters_slack_budget hR))
+    (.of_le fun v => v.1.slack_le_size.trans (Nat.le_add_right _ _))
+    (encExactVisitRegisters_modulus_budget hR)
     (encExactVisitRegisters_environment_budget hR) (encExactVisitRegisters_cursor_budget hR) ho
 
 section Reverse
@@ -452,12 +456,9 @@ theorem exactUnvisit_inSpace {α : Type} {enc : α ↪ List Bool} (F : PairedTim
       (fun ((r, q), a) => r.descriptor.exactUnvisit F a p r.task N r.clock r.slack r.modulus
         r.environment r.cursor q)
       (encExactUnvisitQuery (m := m) enc) encExactMove
-      (fun ((r, q), a) => (encExactUnvisitRegisters (r, q)).length + Nat.log2 (enc a).length +
-        r.slack) := by
+      (fun (reg, a) => (encExactUnvisitRegisters reg).length + Nat.log2 (enc a).length) := by
   let T (v : (ExactVisitRegisters m × ℕ) × α) :=
     (encExactUnvisitRegisters v.1).length + Nat.log2 (enc v.2).length
-  let S (v : (ExactVisitRegisters m × ℕ) × α) := T v + v.1.1.slack
-  have hS : T ≼ S := .of_le fun _ => Nat.le_add_right _ _
   have hregs := ComputableInLogSpace.fst (encExactUnvisitRegisters (m := m)) enc
   have ha := ComputableInLogSpace.snd (encExactUnvisitRegisters (m := m)) enc
   have hr := hregs.fst'
@@ -471,27 +472,29 @@ theorem exactUnvisit_inSpace {α : Type} {enc : α ↪ List Bool} (F : PairedTim
     have hc := encExactVisitRegisters_cursor_length_le r
     simp only [Function.comp_apply, encExactUnvisitRegisters, length_encPair]
     omega
-  have hback := hback₀.weaken hS
   have hsourceLog := (ComputableInLogSpace.fst encNat encNat).comp
     ((ComputableInLogSpace.optionGetD (0, 0)).comp
       (F.computableInLogSpace_inPortNat.comp (ha.pair (hy.pair hq))))
   have hsourceLen := (budget_optionGetD (0, 0) hback₀).fst'.length_le
-  have hstored := (hregs.inSpace_context (.of_le fun _ => Nat.le_add_right _ _)).weaken hS
+  have hstored := hregs.inSpace_context (.of_le fun _ => Nat.le_add_right _ _)
   have hR := hstored.fst'
   have hD := encExactVisitRegisters_descriptor_budget hR
   have hp := budget_natMod (encDesc_left_budget hD) (budget_const N)
-  have ho := F.budget_outPortNat_context hsourceLog hsourceLen hp hS
-  have hpair := budget_optionGetD (0, 0) hback
+  have ho := F.budget_outPortNat_context hsourceLog hsourceLen hp (.refl _)
+  have hpair := budget_optionGetD (0, 0) hback₀
   have hforward := Desc.budget_exactVisit_of_port F p N hD (encExactVisitRegisters_task_budget hR)
-    (encExactVisitRegisters_clock_budget hR) (encExactVisitRegisters_slack_budget hR)
-    (.of_le fun _ => Nat.le_add_left _ _) (encExactVisitRegisters_modulus_budget hR)
+    (encExactVisitRegisters_clock_budget hR)
+    (budget_unaryToNat (encExactVisitRegisters_slack_budget hR))
+    (.of_le fun v => (v.1.1.slack_le_size.trans
+      (length_le_encPair_left encExactVisitRegisters encNat v.1)).trans (Nat.le_add_right _ _))
+    (encExactVisitRegisters_modulus_budget hR)
     (encExactVisitRegisters_environment_budget hR) hpair.fst' ho
   have htarget := encExactVisitRegisters_cursor_budget hR
   have hexpected := budget_prod (budget_optionSome hstored.snd') htarget
   have hagree := budget_decideEq hforward hexpected
   have hsuccess := budget_prod (budget_optionSome hpair.snd') hpair.fst'
   have hfailure := budget_prod (budget_const (encB := encOption encNat) none) htarget
-  refine (budget_ite (budget_boolAnd (budget_optionIsSome hback) hagree) hsuccess
+  refine (budget_ite (budget_boolAnd (budget_optionIsSome hback₀) hagree) hsuccess
     hfailure).of_enc_eq ?_
   rintro ⟨⟨r, q⟩, a⟩
   rcases h : F.inPortNat a r.cursor q with _ | ⟨v, w⟩ <;> simp [Desc.exactUnvisit, h]

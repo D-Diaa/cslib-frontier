@@ -11,6 +11,8 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Exac
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.PredecessorTourSpace
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Sum
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import Mathlib.Data.List.Nodup
@@ -35,6 +37,8 @@ The cursor changes only in the leaves and is shared by the search.
 * `DescriptorTour.act_eq_exactTour`: indexed candidate control agrees with graph traversal.
 * `DescriptorTour.exactTour_sound` proves that the predecessors undo the steps and preserve the
   bounds on the descriptor, port and shared cursor.
+* `DescriptorTour.exactOracle_inSpace` certifies the exact leaf interpreter with read-only input.
+* `DescriptorTour.exactOracle_bounds` bounds its answer and the next cursor.
 * `DescriptorTour.exactTour_oracle` relates the exact leaf requests and their answers to the graph,
   including preservation of the cursor on rejection.
 * `DescriptorTour.exactTour_below` bounds the predecessor tree by three levels.
@@ -48,6 +52,7 @@ namespace Matrix.HierarchyParams.H4RankEnvironment.DescriptorTour
 
 open Cslib.Complexity Cslib.Probability Cslib.LogSpaceEstimation Turing.MultiTapeTM
 open Turing.MultiTapeTM.ComputableInSpace
+open Cslib.Complexity.PairedTimeLayerFamily
 
 /-- Only the descriptor number and the inverse token are saved as node data. -/
 inductive Node where
@@ -264,6 +269,143 @@ noncomputable def exactOracle : Request → ℕ → Answer × ℕ
   | .exactUnvisit i q, y =>
     let r := unvisit F a p τ N M d P σ i q y
     (r.1.map Sum.inl, r.2)
+
+
+section LeafSpace
+
+/-- The row and group context shared by the exact tour's leaf requests. -/
+structure LeafContext (m : ℕ) where
+  /-- The row task in its stored representation. -/
+  task : RowTaskData m
+  /-- The row's table budget. -/
+  clock : ℕ
+  /-- The slack of the group supplying the descriptor. -/
+  slack : ℕ
+  /-- The field modulus. -/
+  modulus : ℕ
+  /-- The row's environment. -/
+  environment : EnvData 3
+
+noncomputable section
+
+/-- Frame the row task, binary clock, unary slack and binary modulus before the environment. -/
+enc_structure encLeafContext : LeafContext m where
+  task : (encRowTaskData (m := m)), clock : encNat, slack : encUnary, modulus : encNat,
+  environment : (encEnvData 3)
+
+/-- Frame the group context and request before the binary shared cursor. -/
+abbrev encLeafRegisters : LeafContext m × Request × ℕ ↪ List Bool :=
+  encPair encLeafContext (encPair encRequest encNat)
+
+/-- Frame the leaf registers before the read-only input. -/
+abbrev encLeafInput {α : Type} (encA : α ↪ List Bool) :
+    (LeafContext m × Request × ℕ) × α ↪ List Bool := encPair encLeafRegisters encA
+
+/-- Frame the returned answer before the binary cursor. -/
+abbrev encLeafOutput : Answer × ℕ ↪ List Bool := encPair encAnswer encNat
+
+end
+
+private def LeafContext.numbered (c : LeafContext m) (N i x : ℕ) : ExactVisitRegisters m :=
+  ⟨Desc.ofNat m N c.slack i, c.task, c.clock, c.slack, c.modulus, c.environment, x⟩
+
+private noncomputable abbrev leafWorkspace {α : Type} (encA : α ↪ List Bool)
+    (x : (LeafContext m × Request × ℕ) × α) : ℕ :=
+  (encLeafRegisters x.1).length + Nat.log2 (encA x.2).length
+
+private theorem budget_numbered {X : Type} {encX : X ↪ List Bool} {S : X → ℕ}
+    {ctx : X → LeafContext m} {i x : X → ℕ}
+    (hc : ComputableInSpace ctx encX encLeafContext S)
+    (hi : ComputableInSpace i encX encNat S) (hx : ComputableInSpace x encX encNat S) :
+    ComputableInSpace (fun v => (ctx v).numbered N (i v) (x v))
+      encX encExactVisitRegisters S :=
+  let hs := encLeafContext_slack_budget hc
+  encExactVisitRegisters_mk_budget (budget_descOfNat m (budget_const N) (budget_unaryToNat hs) hi)
+    (encLeafContext_task_budget hc) (encLeafContext_clock_budget hc) hs
+    (encLeafContext_modulus_budget hc) (encLeafContext_environment_budget hc) hx
+
+private theorem budget_moveAnswer {X : Type} {encX : X ↪ List Bool} {S : X → ℕ}
+    {g : X → Option ℕ × ℕ} (hg : ComputableInSpace g encX encExactMove S) :
+    ComputableInSpace (fun x => ((g x).1.map Sum.inl, (g x).2)) encX encLeafOutput S := by
+  have htag := optionElim (encE := encAnswer) none
+    (budget_optionSome (budget_sumInl (encC := encNode) (budget_id (.refl _))))
+  have h := budget_prod (budget_comp_linear htag hg.fst') hg.snd'
+  refine h.of_enc_eq ?_
+  intro x
+  cases g x with
+  | mk port cursor => cases port <;> rfl
+
+/-- Interpret the three exact-tour requests using registers and logarithmic access to the
+original input. The descriptor is reconstructed from the request index. The workspace bound
+charges the stored registers and group slack. -/
+theorem exactOracle_inSpace :
+    ComputableInSpace (fun ((c, q, x), a) =>
+      exactOracle F a p c.task N c.clock c.slack c.modulus c.environment q x)
+      (encLeafInput (m := m) enc) encLeafOutput
+      fun (reg, a) => (encLeafRegisters reg).length + Nat.log2 (enc a).length := by
+  have hcover : CoversContext (encLeafRegisters (m := m)) enc (leafWorkspace enc) := .refl _
+  have hinput : (fun x => Nat.log2 (enc x.2).length) ≼ leafWorkspace (m := m) enc :=
+    .of_le fun _ => Nat.le_add_left _ _
+  have hregs := budget_registers hcover
+  have hc := hregs.fst'
+  have hq := hregs.snd'.fst'
+  have hx := hregs.snd'.snd'
+  have hvisit := budget_comp_linear encRequest_exactVisit_matches_inSpace hq
+  have hunvisit := budget_comp_linear encRequest_exactUnvisit_matches_inSpace hq
+  have hi := budget_optionGetD 0 (budget_comp_linear encRequest_exactVisit_field0?_inSpace hq)
+  have hri := budget_optionGetD 0 (budget_comp_linear encRequest_exactUnvisit_field0?_inSpace hq)
+  have hrp := budget_optionGetD 0 (budget_comp_linear encRequest_exactUnvisit_field1?_inSpace hq)
+  have hv := budget_let (S := fun a => Nat.log2 (enc a).length)
+    (budget_numbered N hc hi hx) (exactVisit_inSpace F p N) hcover hinput
+  have hr := budget_let (S := fun a => Nat.log2 (enc a).length)
+    (budget_prod (budget_numbered N hc hri hx) hrp)
+    (exactUnvisit_inSpace F p N) hcover hinput
+  have hidentity := budget_prod (budget_const (encB := encAnswer) none) hx
+  refine (budget_ite hvisit (budget_moveAnswer hv)
+    (budget_ite hunvisit (budget_moveAnswer hr) hidentity)).of_enc_eq ?_
+  rintro ⟨⟨c, q, x⟩, a⟩
+  cases q <;> rfl
+
+/-- The oracle returns a port of bounded encoded length and keeps the cursor within the field
+modulus. -/
+theorem exactOracle_bounds (hP : F.dim a ≤ P) {q : Request} {x : ℕ} (hx : x < P) :
+    let r := exactOracle F a p τ N M d P σ q x
+    (encAnswer r.1).length ≤ 2 + (encNat (max F.dIn 2)).length ∧ r.2 < P := by
+  have hport (i : ℕ) (hi : i ≤ max F.dIn 2) :
+      (encAnswer (some (.inl i))).length ≤ 2 + (encNat (max F.dIn 2)).length := by
+    have := length_encNat_mono hi
+    simp only [encAnswer, encOption_some, encSum_inl, List.length_cons]
+    omega
+  cases q with
+  | nop => simp [exactOracle, encAnswer, hx]
+  | exactVisit i =>
+    rcases hr : visit F a p τ N M d P σ i x with ⟨_ | port, y⟩
+    · have h := (Desc.ofNat m N d i).exactVisit_of_none F a p τ N M d P σ x
+        (show (visit F a p τ N M d P σ i x).1 = none by rw [hr])
+      change visit F a p τ N M d P σ i x = (none, x) at h
+      rw [hr] at h
+      obtain ⟨_, rfl⟩ := Prod.mk.inj h
+      simp [exactOracle, hr, encAnswer, hx]
+    · obtain ⟨hy, hq⟩ := (Desc.ofNat m N d i).exactVisit_bounds F a p τ N M d P σ x hr
+      simpa only [exactOracle, hr, Option.map_some] using
+        ⟨hport port (hq.le.trans (le_max_left _ _)), hy.trans_le hP⟩
+  | exactUnvisit i j =>
+    rcases hr : unvisit F a p τ N M d P σ i j x with ⟨_ | port, y⟩
+    · have h := (Desc.ofNat m N d i).exactUnvisit_of_none F a p τ N M d P σ x j
+        (show (unvisit F a p τ N M d P σ i j x).1 = none by rw [hr])
+      change unvisit F a p τ N M d P σ i j x = (none, x) at h
+      rw [hr] at h
+      obtain ⟨_, rfl⟩ := Prod.mk.inj h
+      simp [exactOracle, hr, encAnswer, hx]
+    · let D := Desc.ofNat m N d i
+      obtain ⟨hv, hp⟩ := (D.exactUnvisit_eq_some_iff F a p τ N M d P σ).mp hr
+      have he := D.exactVisit_outPort F a p τ N M d P σ y hv
+      obtain ⟨hy, hb, -, -⟩ := F.bounds_of_outPortNat_eq_some a he
+      rw [← hp] at hb
+      simpa only [exactOracle, hr, Option.map_some] using
+        ⟨hport port (hb.le.trans (le_max_right _ _)), hy.trans_le hP⟩
+
+end LeafSpace
 
 /-- The bounds on the data in a node of the exact descriptor tour. -/
 @[expose] def Legal (count dIn : ℕ) : Node → Prop
