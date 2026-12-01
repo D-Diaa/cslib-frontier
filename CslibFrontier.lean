@@ -3661,6 +3661,7 @@ public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Bo
 public import CslibFrontier.Computability.Circuit.Arithmetic.VandermondeCuts.NoPorts
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.HeadCounters
 public import CslibFrontier.Computability.Circuit.Frontier.Layouts.Core
+public import CslibFrontier.Computability.StreamArithmetic.SumProc
 public import CslibFrontier.Algorithms.Lean.Query.Submodular.Queyranne
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCSignature.ForgerComparison
 public import CslibFrontier.DataStructure.SearchTree.Cost
