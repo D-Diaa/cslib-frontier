@@ -11060,6 +11060,7 @@ public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.RecordProduct.Produ
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.OutputToTape
 public import CslibFrontier.Foundations.RelationAlgebra.Game
 public import CslibFrontier.Computability.Distributed.ConcurrentObjects.Linearizability.Locality
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.PredecessorTourSpace
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.ExplicitBlockNetwork
 public import CslibFrontier.Computability.Complexity.Classes.NP.SelfReduction
 public import CslibFrontier.MachineLearning.PACLearning.VCLowerBound
