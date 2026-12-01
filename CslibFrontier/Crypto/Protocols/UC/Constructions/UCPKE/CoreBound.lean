@@ -8,10 +8,16 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.CoreStep
+-- Reads private `corePartyStep`, `coreProtocolStep`, `coreHybridOracle`, `length_encCorePKEState`,
+-- `length_snd_le_encPKETable`, and unexposed `encPKEPending0`/`encPKEReady0` bodies from `Replay`.
 import all CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.Replay
+-- Reads private `pkeAckWord`, `pkeEmptyPartyWord`, `pkeEmptyNetPartyWord`, `isDeliverReq`,
+-- `corePartyWordStep`, `coreDeliver0`, `coreDeliver1`, `pkeChan_eq`, and `coreExecStep` body.
 import all CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.CoreStep
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Length
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
+import CslibFrontier.Foundations.Data.List.SortedAssoc
+import CslibFrontier.Languages.Probabilistic.Oracle.Interaction
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Tactic.EncLen
@@ -42,18 +48,6 @@ namespace Cslib.Crypto.Protocols.UC
 open Cslib.Probability Turing.MultiTapeTM
 
 /-! ### Reachable field invariant and additive state growth -/
-
-private theorem mem_of_lookup_some {tbl : List (List Bool × List Bool)} {k v : List Bool}
-    (h : tbl.lookup k = some v) : (k, v) ∈ tbl := by
-  induction tbl with
-  | nil => simp [List.lookup] at h
-  | cons hd tl ih =>
-    dsimp only [List.lookup] at h
-    cases heq : (k == hd.1) with
-    | true =>
-      rw [heq] at h; cases h; rcases hd with ⟨k', v'⟩
-      have : k = k' := eq_of_beq heq; subst this; exact List.mem_cons_self
-    | false => rw [heq] at h; exact List.mem_cons_of_mem _ (ih h)
 
 /-- Length invariant on `CorePKEState` bounding pending requests and table values by `inCap` and
 delivered output slots by `outCap`. -/
@@ -184,7 +178,7 @@ private theorem corePartyStep_bound {inC outC : ℕ} {s : CorePKEState} (hs : Co
       · rcases hlu : s.table.lookup c0 with _ | m0
         · have hl : (pkePartyPort.reply (some (.plaintext none))).length = 3 := rfl
           exact ⟨hs, by dsimp only; rw [hlu]; omega, rfl, rfl⟩
-        · have hm0 : m0.length ≤ inC := hs.tbl_val (c0, m0) (mem_of_lookup_some hlu)
+        · have hm0 : m0.length ≤ inC := hs.tbl_val (c0, m0) (List.mem_of_lookup_eq_some hlu)
           have hl : (pkePartyPort.reply (some (.plaintext (some m0)))).length = m0.length + 4 := by
             change (true :: true :: true :: true :: m0).length = _; simp
           exact ⟨hs, by dsimp only; rw [hlu]; omega, rfl, rfl⟩
@@ -410,27 +404,6 @@ private theorem coreExecStep_bound_and_growth {E : WordPKEScheme} (hPPT : E.IsPP
 
 /-! ### Semantic evaluation helpers -/
 
-private theorem eval_run_interpret_probComp {Op Store α : Type}
-    (ext : Op × List Bool → StateT Store ProbComp (List Bool))
-    (prog : WordOracleComp Op α) (s : Store) :
-    ProbComp.eval ((OracleComp.interpret
-      (OracleComp.sumHandler (fun m => StateT.lift (ProbComp.unifFin m)) ext) prog).run s) =
-      ProbOracleComp.runWith (fun q t => ProbComp.eval ((ext q).run t)) prog s := by
-  let h := OracleComp.sumHandler (fun m => StateT.lift (ProbComp.unifFin m)) ext
-  induction prog using OracleComp.induction generalizing s with
-  | pure a => rfl
-  | query_bind q cont ih =>
-    rcases q with m | q
-    · change ProbComp.eval (ProbComp.unifFin m >>= fun a => (OracleComp.interpret h (cont a)).run s)
-        = ProbOracleComp.runWith _ (ProbOracleComp.sample (ProbComp.unifFin m) >>= cont) s
-      rw [ProbComp.eval_bind, ProbOracleComp.runWith_sample_bind]
-      exact congrArg _ (funext fun a => ih a s)
-    · change ProbComp.eval ((ext q).run s >>= fun p => (OracleComp.interpret h (cont p.1)).run p.2)
-        = ProbOracleComp.runWith _
-            (ProbOracleComp.query (spec := fun _ : Op × List Bool => List Bool) q >>= cont) s
-      rw [ProbComp.eval_bind, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query]
-      exact congrArg _ (funext fun ⟨r, t⟩ => ih r t)
-
 private theorem eval_coreExecStep (E : WordPKEScheme) (C : Finset (Fin 2))
     (decBound : ℕ → List Bool → ℕ) (κ : ℕ) (keys : List Bool × List Bool)
     (ext : Unit × List Bool → StateT Unit ProbComp (List Bool))
@@ -439,14 +412,14 @@ private theorem eval_coreExecStep (E : WordPKEScheme) (C : Finset (Fin 2))
       useDummy = decide (s.encCount < split))
     (hext : ∀ c, s.pending0 = some (.decrypt c) → (s.table.lookup c).isSome = false →
       s.keyInstalled = true →
-      ProbComp.eval ((ext ((), c)).run ()) =
+      ProbComp.eval (ext ((), c) ()) =
         PMF.pure (encOption encBits (E.decrypt κ keys.2 c), ()))
     (hdb : ∀ c, (encOption encBits (E.decrypt κ keys.2 c)).length ≤ decBound κ c) :
     (ProbComp.eval ((OracleComp.interpret
       (OracleComp.sumHandler (fun m => StateT.lift (ProbComp.unifFin m)) ext)
       (coreExecStep E C decBound κ keys.1 useDummy req s)).run ())).map Prod.fst =
       pkeExecWire.encodeOracle (coreHybridOracle E split κ C keys) req s := by
-  rw [eval_run_interpret_probComp]
+  rw [ProbOracleComp.eval_run_interpret_eq_runWith]
   rcases req with ⟨ch, w⟩
   rw [WordInterface.encodeOracle_apply]
   rcases pkeChan_eq ch with rfl | rfl

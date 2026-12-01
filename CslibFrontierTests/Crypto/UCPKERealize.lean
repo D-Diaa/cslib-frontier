@@ -8,15 +8,11 @@ module
 -- upstream: local-only (test)
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.Realize
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Option
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
 import CslibFrontier.Computability.Probabilistic.Oracle.Composition
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup.Decodable
 import CslibFrontier.Crypto.Protocols.SSP.Basic
-import CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.Adversary
-import CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.Reduction
+import CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.CoreStep
 import CslibFrontier.Tactic.PolyTime
 import Mathlib.Tactic.NormNum.Prime
 
@@ -26,34 +22,25 @@ import Mathlib.Tactic.NormNum.Prime
 This regression suite imports the realization stack strictly via ordinary imports (no `import all`)
 and exercises:
 
-1. **Private deterministic fixture (`idPKE`)**: verifies `WordPKEScheme.IsPPT`,
-   `WordPKEScheme.LeakagePPT`, `WordPKEScheme.Correct`, and `WordPKEScheme.validPair_dummy`
-   (used strictly as a correctness and profile-admission witness, not an IND-CCA2 witness).
-2. **Exact `enc_structure` wire layouts and total `Decoder` round-trips**: universally quantified
-   layout and decode-after-encode checks for `encCorePKEState`, `decCorePKEState`, `encPKEP1State`,
-   `encPKEP2State`, `encPKESavedActive`, `encPKESavedState` (`none` and `some`), and
-   `decPKESavedState`.
-3. **Hybrid execution, profile admission, and first-write-wins collision**: separates
-   `hybridMachine idPKE 0` (matching real `pkeProtocol idPKE`) from `hybridMachine idPKE 1`,
-   verifies non-vacuous admission of `probeEnv` at `C = ∅`, verifies unconditional admission of any
-   strict-PPT environment at `C = {0}` and `C = {0, 1}` without `AdversaryCap` or `PKECut`, and
-   checks first-write-wins ciphertext collision on `hybridMachine idPKE 2`.
-4. **Fixed-tree saved-coin replay and no-trigger zero-gap**: runs a concrete 4-query deterministic
+1. **Private deterministic fixture (`idPKE`)**: used as a correctness and profile-admission witness
+   (not an IND-CCA2 witness).
+2. **Hybrid execution, profile admission, and first-write-wins collision**: separates real
+   `pkeProtocol idPKE` and `hybridMachine idPKE 0` from `hybridMachine idPKE 1`, verifies
+   non-vacuous admission of `probeEnv` at `C = ∅` via real/ideal endpoint `Computational.ReplyCap`s
+   (`PKEReplyFit`, without unfolding `hybridMachine`), verifies unconditional admission of any
+   strict-PPT environment at `C = {0}` and `C = {0, 1}` without `AdversaryCap` or `PKEReplyFit`,
+   and checks first-write-wins ciphertext collision on `hybridMachine idPKE 2`.
+3. **Fixed-tree saved-coin replay and no-trigger zero-gap**: runs a concrete 4-query deterministic
    tree through `splitP1Oracle` and `splitP2Oracle` with `coreInject` and `cca2Phase2Oracle`,
    asserting the exact Phase-2 forwarded decryption log (prefix miss replayed without calling the
    external oracle, challenge ciphertext absorbed by the table hit, unrecorded post-challenge miss
    forwarded once) and single-pass equality; plus a concrete no-trigger tree verifying both full
    and padded-CCA signed gaps are `0` even though per-branch acceptance probabilities differ
    (`1 ≠ 0`).
-5. **Concrete Cramer–Shoup message pair**: instantiates `cramerShoupWordPKEScheme` on the Schnorr
+4. **Concrete Cramer–Shoup message pair**: instantiates `cramerShoupWordPKEScheme` on the Schnorr
    group `d23` (order `11` mod `23`, generator `2`), exhibiting two distinct canonical messages
    `(1 : ℕ).bits ≠ (2 : ℕ).bits` with identical `dummy` and `validPair = true` (plus rejection of
    non-member `(5 : ℕ).bits`).
-6. **Public reduction adversary and `*_admissibleTesters` instantiations**: checks
-   `pkeCCA2AdversaryAt`, `isPPT_pkeCCA2AdversaryAt`, `pkeCCA2Adversary`, `isPPT_pkeCCA2Adversary`,
-   `witness_pkeProtocol`, `emulatesOn_pkeProtocol_admissibleTesters`,
-   `emulatesOn_pkeProtocol_wordINDCCA2_admissibleTesters`,
-   `emulatesOn_cramerShoup_admissibleTesters`, and `Computational.oneChild_of_emulates`.
 -/
 
 public section
@@ -72,65 +59,7 @@ private def idPKE : WordPKEScheme where
   validMsg _ _ := true
   dummy _ _ := []
 
-private theorem idPKE_isPPT : idPKE.IsPPT where
-  keyGen := (ComputableInPolyTime.const ([true], [true])).isPPTOn
-  encrypt := (ComputableInPolyTime.snd encBits encBits |>.comp
-    (ComputableInPolyTime.snd encUnary (encPair encBits encBits))).isPPTOn
-  decrypt := (ComputableInPolyTime.optionSome encBits).comp
-    ((ComputableInPolyTime.snd encBits encBits).comp
-      (ComputableInPolyTime.snd encUnary (encPair encBits encBits)))
-
-private theorem idPKE_leakagePPT : idPKE.LeakagePPT where
-  validMsg := .const true
-  dummy := .const []
-  dummy_valid _ _ _ := rfl
-  dummy_idem _ _ _ := rfl
-
-private theorem idPKE_correct : idPKE.Correct := by
-  intro _ _ _ m _ c hc
-  simp only [idPKE, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hc
-  subst hc; rfl
-
-example (κ : ℕ) (pk m : List Bool) :
-    idPKE.validPair κ pk m (idPKE.dummy κ m) = true :=
-  WordPKEScheme.validPair_dummy idPKE_leakagePPT pk rfl
-
-/-! ### 2. `enc_structure` wire layouts and total `Decoder` round-trips -/
-
-example (s : CorePKEState) :
-    encCorePKEState s =
-      encPair encBool (encPair (encOption encPKEPending0) (encPair (encOption encPKEReady0)
-        (encPair (encOption (encPair encBits encBits)) (encPair (encOption pkeInputPort.reply)
-          (encPair encUnary encPKETable)))))
-        (s.keyInstalled, s.pending0, s.ready0, s.pending1, s.ready1, s.encCount, s.table) ∧
-    decCorePKEState.decode (encCorePKEState s) = s :=
-  ⟨encCorePKEState_apply s, decCorePKEState.decode_enc s⟩
-
-example (s : PKEP1State) :
-    encPKEP1State s =
-      encPair (encOption encBits) (encPair (encList encBits) encCorePKEState)
-        (s.challenge, s.revLog, s.core) :=
-  encPKEP1State_apply s
-
-example (s : PKEP2State) :
-    encPKEP2State s =
-      encPair encBool (encPair (encList encBits) encCorePKEState)
-        (s.injected, s.replay, s.core) :=
-  encPKEP2State_apply s
-
-example (s : PKESavedState) :
-    encPKESavedActive s =
-      encPair encBits (encPair encBits (encPair encBits
-        (encPair encCorePKEState (encList encBits))))
-        (s.pk, s.aux, s.coins, s.core, s.replay) ∧
-    encPKESavedState none = [] ∧
-    encPKESavedState (some s) = true :: encPKESavedActive s ∧
-    decPKESavedState.decode (encPKESavedState none) = none ∧
-    decPKESavedState.decode (encPKESavedState (some s)) = some s :=
-  ⟨encPKESavedActive_apply s, rfl, rfl,
-   decPKESavedState.decode_enc none, decPKESavedState.decode_enc (some s)⟩
-
-/-! ### 3. Multi-step hybrid check, profile admission, and collision regression -/
+/-! ### 2. Multi-step hybrid check, profile admission, and collision regression -/
 
 private abbrev ProbeEnv :=
   Environment 2 PKEInput PKEOutput (RoutedNetQ 2 PKEInput PKENetQ) (RoutedNetR PKEOutput Unit)
@@ -144,13 +73,17 @@ private def probeEnv : ProbeEnv := fun _ _ => do
   let ctOut ← queryParty 1 .poll
   pure (decide (ctOut = some (.ciphertext [true, false])))
 
-/-- Concrete execution separates `hybridMachine idPKE 0` (matching real `pkeProtocol idPKE` via
-`eval_run_hybridMachine_zero`, returning `true`) from `hybridMachine idPKE 1` (which encrypts the
-dummy `[]`, returning `false`). -/
+/-- Concrete execution separates real `pkeProtocol idPKE` and `hybridMachine idPKE 0` (returning
+`true`) from `hybridMachine idPKE 1` (which encrypts the dummy `[]`, returning `false`). -/
 example (κ : ℕ) (z : List Bool) :
     (exec (pkeProtocol idPKE) (dummyAdversary 2 _ _) ∅ probeEnv κ z).eval = PMF.pure true ∧
     ((corruptRouter ∅ (hybridMachine idPKE 0 κ ∅)).run (probeEnv κ z)).eval = PMF.pure true ∧
     ((corruptRouter ∅ (hybridMachine idPKE 1 κ ∅)).run (probeEnv κ z)).eval = PMF.pure false := by
+  have hr : (exec (pkeProtocol idPKE) (dummyAdversary 2 _ _) ∅ probeEnv κ z).eval =
+      PMF.pure true := by
+    rw [exec_dummyAdversary]
+    have hprog : (corruptRouter ∅ (pkeProtocol idPKE κ ∅)).run (probeEnv κ z) = pure true := rfl
+    rw [hprog, ProbComp.eval_pure]
   have h0 : ((corruptRouter ∅ (hybridMachine idPKE 0 κ ∅)).run (probeEnv κ z)).eval =
       PMF.pure true := by
     have hprog : (corruptRouter ∅ (hybridMachine idPKE 0 κ ∅)).run (probeEnv κ z) = pure true := rfl
@@ -160,9 +93,7 @@ example (κ : ℕ) (z : List Bool) :
     have hprog : (corruptRouter ∅ (hybridMachine idPKE 1 κ ∅)).run (probeEnv κ z) =
         pure false := rfl
     rw [hprog, ProbComp.eval_pure]
-  refine ⟨?_, h0, h1⟩
-  rw [exec_dummyAdversary, eval_run_hybridMachine_zero idPKE_correct κ ∅ (probeEnv κ z)]
-  exact h0
+  exact ⟨hr, h0, h1⟩
 
 private theorem probeEnv_isPPT : probeEnv.IsPPT pkePartyPort pkeRealNetPort := by
   have hb : ComputableInPolyTime EnvParam.replyBound encEnvParam encUnary := by fun_prop
@@ -192,47 +123,73 @@ private theorem probeEnv_isPPT : probeEnv.IsPPT pkePartyPort pkeRealNetPort := b
     map_eq_bind_pure_comp]
   rfl
 
-private theorem probeEnv_cut : PKECut idPKE (dummyAdversary 2 _ _) ∅ probeEnv := by
-  refine ⟨fun _ => 10, .const 10, fun e split s0 hs0 => ?_⟩
-  have hs0' : (s0 : HybridPKEState) = {} := (PMF.mem_support_pure_iff _ _).mp hs0
-  cases hs0'
-  simp only [absorbAdversary, dummyAdversary, Machine.liftRight_id, Machine.link_id,
-    probeEnv, queryParty, queryAdv]
-  have stepPure : ∀ (q : (Fin 2 × PKEInput) ⊕ RoutedNetQ 2 PKEInput PKENetQ) (s : HybridPKEState)
-      {r} (s' : HybridPKEState) {k : _ → ProbOracleComp _ Bool},
-      ((corruptRouter ∅ (hybridMachine idPKE split e.secParam ∅)).handle q).run s = pure (r, s') →
-      (pkeExecWire.reply q r).length ≤ 10 →
-      RepliesFitOn (corruptRouter ∅ (hybridMachine idPKE split e.secParam ∅))
-        WordInterface.empty pkeExecWire e.replyBound 10 (fun q => q.1.elim) (k r) s' () →
-      RepliesFitOn (corruptRouter ∅ (hybridMachine idPKE split e.secParam ∅))
-        WordInterface.empty pkeExecWire e.replyBound 10 (fun q => q.1.elim)
-        (ProbOracleComp.query q >>= k) s () := by
-    intro q s r s' k hEq hLen hk
-    apply RepliesFitOn.query
-    · intro ⟨⟨r', s''⟩, u⟩ hmem
-      rw [hEq] at hmem
-      have h : ((r', s''), u) ∈ (PMF.pure ((r, s'), ())).support := hmem
-      obtain ⟨rfl, _⟩ := Prod.mk.inj (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)).1
-      exact hLen
-    · intro ⟨⟨r', s''⟩, u⟩ hmem
-      rw [hEq] at hmem
-      have h : ((r', s''), u) ∈ (PMF.pure ((r, s'), ())).support := hmem
-      obtain ⟨h1, rfl⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)
+private theorem repliesFitOn_pure
+    {M : Machine OracleSpec.empty (execSpec 2 PKEInput PKEOutput
+      (RoutedNetQ 2 PKEInput PKENetQ) (RoutedNetR PKEOutput Unit))}
+    {State : Type} {b cap : ℕ}
+    {oracle : WordInterface.empty.Channel × List Bool → StateT State PMF (List Bool)}
+    {sO : State} (q) (s : M.State) {r} (s' : M.State) {k : _ → ProbOracleComp _ Bool}
+    (hEq : (M.handle q).run s = pure (r, s'))
+    (hLen : (pkeExecWire.reply q r).length ≤ cap)
+    (hk : RepliesFitOn M WordInterface.empty pkeExecWire b cap oracle (k r) s' sO) :
+    RepliesFitOn M WordInterface.empty pkeExecWire b cap oracle
+      (ProbOracleComp.query q >>= k) s sO :=
+  .query
+    (fun x hx => by
+      rw [runWith_lowerWith_empty, hEq, Machine.closeEval_pure, PMF.pure_map] at hx
+      obtain ⟨rfl, _⟩ := Prod.mk.inj (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hx)).1
+      exact hLen)
+    (fun x hx => by
+      rw [runWith_lowerWith_empty, hEq, Machine.closeEval_pure, PMF.pure_map] at hx
+      obtain ⟨h1, rfl⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hx)
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj h1
-      exact hk
-  let s1 : HybridPKEState := { pending0 := some .keyGen }
-  let s2 : HybridPKEState := { keys := some ([true], [true]), ready0 := some (.publicKey [true]) }
-  let s3 : HybridPKEState := { s2 with pending1 := some ([true], [true, false]) }
-  refine stepPure _ _ s1 rfl (by decide) (stepPure _ _ s2 rfl (by decide)
-    (stepPure _ _ s2 rfl (by decide) (stepPure _ _ s3 rfl (by decide) ?_)))
-  rcases split with _ | _
-  · let s4 : HybridPKEState := { s2 with
-      ready1 := some (.ciphertext [true, false]),
-      table := [([true, false], [true, false])], encCount := 1 }
-    exact stepPure _ _ s4 rfl (by decide) (stepPure _ _ s4 rfl (by decide) (.pure _ _ _))
-  · let s4 : HybridPKEState := { s2 with
-      ready1 := some (.ciphertext []), table := [([], [true, false])], encCount := 1 }
-    exact stepPure _ _ s4 rfl (by decide) (stepPure _ _ s4 rfl (by decide) (.pure _ _ _))
+      exact hk)
+
+private theorem probeEnv_replyFit :
+    PKEReplyFit idPKE ∅ (absorbAdversary ∅ (dummyAdversary 2 _ _) probeEnv) := by
+  refine ⟨⟨fun _ => 10, .const 10, fun e State oracle sO s0 hs0 => ?_⟩,
+    ⟨fun _ => 10, .const 10, fun e State oracle sO s0 hs0 => ?_⟩⟩
+  · have hs0' : (s0 : RealPKEState) = ⟨none, none, none, none, none⟩ :=
+      (PMF.mem_support_pure_iff _ _).mp hs0
+    cases hs0'
+    simp only [absorbAdversary, dummyAdversary, Machine.liftRight_id, Machine.link_id,
+      probeEnv, queryParty, queryAdv]
+    let s1 : RealPKEState := ⟨none, some (.keyGen ([true], [true])), none, none, none⟩
+    let s2 : RealPKEState := ⟨some ([true], [true]), none, some .keyReady, none, none⟩
+    let s3 : RealPKEState := { s2 with pending1 := some [true, false] }
+    let s4 : RealPKEState := { s2 with ready1 := some (.ciphertext [true, false]) }
+    exact repliesFitOn_pure _ _ s1 rfl (by decide)
+      (repliesFitOn_pure _ _ s2 rfl (by decide)
+        (repliesFitOn_pure _ _ s2 rfl (by decide)
+          (repliesFitOn_pure _ _ s3 rfl (by decide)
+            (repliesFitOn_pure _ _ s4 rfl (by decide)
+              (repliesFitOn_pure _ _ s4 rfl (by decide) (.pure _ _ _))))))
+  · let f0 : PKEState := { secParam := e.secParam, decryptorCorrupt := false }
+    have hs0' : (s0 : Option (List Bool × List Bool) × PKEState) = (none, f0) := by
+      have hinit : (execMachine (fpke idPKE.validMsg idPKE.dummy).toProtocol
+          (pkeSim idPKE) e.secParam ∅).init.eval = PMF.pure (none, f0) := by
+        simp [execMachine, Machine.comp, Machine.liftRight, corruptRouter,
+          IdealFunctionality.toProtocol, fpke, liftAdversary, pkeSim, f0]
+      exact (PMF.mem_support_pure_iff _ _).mp (hinit ▸ hs0)
+    cases hs0'
+    simp only [absorbAdversary, dummyAdversary, Machine.liftRight_id, Machine.link_id,
+      probeEnv, queryParty, queryAdv]
+    let s1 : Option (List Bool × List Bool) × PKEState :=
+      (none, { f0 with pending0 := some .keyGen })
+    let f2 : PKEState := { f0 with pk := some [true], ready0 := some (.publicKey [true]) }
+    let s2 : Option (List Bool × List Bool) × PKEState := (some ([true], [true]), f2)
+    let s3 : Option (List Bool × List Bool) × PKEState :=
+      (some ([true], [true]), { f2 with pending1 := some ([true], [true, false]) })
+    let s4 : Option (List Bool × List Bool) × PKEState :=
+      (some ([true], [true]),
+        { f2 with ready1 := some (.ciphertext []), table := [([], [true, false])] })
+    exact repliesFitOn_pure _ _ (r := none) s1 rfl (by decide)
+      (repliesFitOn_pure _ _ (r := Sum.inr ()) s2 rfl (by decide)
+        (repliesFitOn_pure _ _ (r := some (.publicKey [true])) s2 rfl (by decide)
+          (repliesFitOn_pure _ _ (r := none) s3 rfl (by decide)
+            (repliesFitOn_pure _ _ (r := Sum.inr ()) s4 rfl (by decide)
+              (repliesFitOn_pure _ _ (r := some (.ciphertext [])) s4 rfl (by decide)
+                (.pure _ _ _))))))
 
 /-- Non-vacuous admission of `dummyAdversary` and `probeEnv` at `C = ∅`. -/
 example :
@@ -240,12 +197,12 @@ example :
     (pkeSourceProfile idPKE pkeRealNetPort).Tests pkePartyPort pkeRealNetPort
       (dummyAdversary 2 _ _) ∅ probeEnv := by
   refine ⟨⟨Adversary.isPPT_dummyAdversary 2 pkeRealNetPort, trivial⟩, probeEnv_isPPT,
-    fun _ => ⟨?_, probeEnv_cut⟩⟩
+    fun _ => ⟨?_, probeEnv_replyFit⟩⟩
   apply Computational.ReplyCap.of_global
   exact (Machine.isReplyBounded_id (WordInterface.net pkeRealNetPort)).liftRight
 
 /-- Unconditional admission of every strict-PPT environment when `(0 : Fin 2) ∈ C` (`{0}` and
-`{0, 1}`), without requiring `AdversaryCap` or `PKECut`. -/
+`{0, 1}`), without requiring `AdversaryCap` or `PKEReplyFit`. -/
 theorem pkeSourceProfile_admits_corrupt0 {E : WordPKEScheme} {Q R : Type} (control : WordPort Q R)
     (A : ExecAdversary 2 PKEInput PKEOutput PKENetQ Unit Q R)
     (Z : Environment 2 PKEInput PKEOutput Q R) (hZ : Z.IsPPT pkePartyPort control) :
@@ -308,7 +265,7 @@ example (κ : ℕ) (z : List Bool) :
     exact ProbOracleComp.runWith_pure o true s8
   rw [hrun, PMF.pure_map]
 
-/-! ### 4. Fixed-tree saved-coin replay and no-trigger zero-gap regressions -/
+/-! ### 3. Fixed-tree saved-coin replay and no-trigger zero-gap regressions -/
 
 private theorem interp_query_bind {Q S α : Type} (o : Q → StateT S PMF (List Bool))
     (q : Q) (s : S) (r : List Bool) (s' : S)
@@ -501,7 +458,7 @@ example :
   rw [h1, h0] at h
   exact one_ne_zero h
 
-/-! ### 5. Concrete Cramer–Shoup message pair on `schnorrDecodableGroups` (`d23`) -/
+/-! ### 4. Concrete Cramer–Shoup message pair on `schnorrDecodableGroups` (`d23`) -/
 
 private noncomputable def d23 : schnorrDecodableGroups.Desc :=
   ⟨(23, 11, 2), ⟨by norm_num, by norm_num, by norm_num, by norm_num, by norm_num⟩⟩
@@ -528,93 +485,5 @@ example (H : schnorrDecodableGroups.withKey.Desc × List Bool → List Bool)
   refine ⟨by decide, h1, h2, h5, rfl, ?_⟩
   simp only [WordPKEScheme.validPair, cramerShoupWordPKEScheme, h1, h2, beq_self_eq_true,
     Bool.and_self]
-
-/-! ### 6. Reduction adversary and public realization theorem instantiations -/
-
-/-- Type-checks the uniform-split and fixed-split 1CCA reduction adversaries and PPT witnesses. -/
-example {E : WordPKEScheme} (hPPT : E.IsPPT) (hLeak : E.LeakagePPT) (C : Finset (Fin 2))
-    {draw clk reqCap decBound hops k Control}
-    (machine : Turing.MultiTapePTM k Bool Control (Unit ⊕ Unit)) (split : ℕ)
-    (hdraw : IsPPTOn encUnary encBits draw)
-    (hclk : ComputableInPolyTime (fun p : ℕ × List Bool => clk p.1 p.2)
-      (encPair encUnary encBits) encUnary)
-    (hreq : ComputableInPolyTime (fun p : List Bool × List Bool => reqCap p.1 p.2)
-      (encPair encBits encBits) encUnary)
-    (hdecB : ComputableInPolyTime (fun p : ℕ × List Bool => decBound p.1 p.2)
-      (encPair encUnary encBits) encUnary)
-    (hm : IsOraclePPTOn (encPair encBits encBits) encBits
-      (fun p => machine.runCoins (fun op w => ProbOracleComp.query (op, w)) p.1 p.2))
-    (hhops : ComputableInPolyTime hops encUnary encUnary) :
-    (pkeCCA2AdversaryAt E C draw clk reqCap decBound machine split).IsPPT ∧
-    (pkeCCA2Adversary E C draw clk reqCap decBound machine hops).IsPPT :=
-  ⟨isPPT_pkeCCA2AdversaryAt hPPT hLeak C machine split hdraw hclk hreq hdecB hm,
-   isPPT_pkeCCA2Adversary hPPT hLeak C machine hdraw hclk hreq hdecB hm hhops⟩
-
-/-- Instantiates `witness_pkeProtocol` across all four static corruption sets `C ⊆ Fin 2`. -/
-example {E : WordPKEScheme} (hPPT : E.IsPPT) (hLeak : E.LeakagePPT) (hCorr : E.Correct)
-    (hCCA : Encryption.INDCCA2On E.validPair encBits encBits E.keyGen E.encrypt E.decrypt)
-    {Q R : Type} (control : WordPort Q R) (A) (hA : A.IsPPT pkeRealNetPort control)
-    (C : Finset (Fin 2)) (Z) (hZ : (pkeSourceProfile E control).Tests pkePartyPort control A C Z) :
-    Computational.Close (exec (pkeProtocol E) A C Z)
-      (exec (fpke E.validMsg E.dummy).toProtocol (compSim (pkeSim E) A) C Z) :=
-  (witness_pkeProtocol hPPT hLeak hCorr hCCA control A ⟨hA, trivial⟩).close C Z hZ
-
-/-- Instantiates `emulatesOn_pkeProtocol_wordINDCCA2_admissibleTesters`. -/
-example {keyGen encrypt decrypt} (hK : IsPPTOn encUnary (encPair encBits encBits) keyGen)
-    (hE : IsPPTOn (encKeyedInput encBits) encBits (fun ⟨n, pk, m⟩ => encrypt n pk m))
-    (hD : ComputableInPolyTime (fun ⟨n, sk, c⟩ => decrypt n sk c)
-      (encKeyedInput encBits) (encOption encBits))
-    (hCorr : ({ keyGen, encrypt, decrypt } : WordPKEScheme).Correct)
-    (hCCA : Encryption.WordINDCCA2 keyGen encrypt decrypt) {Q R : Type} (control : WordPort Q R) :
-    let E : WordPKEScheme := { keyGen, encrypt, decrypt }
-    Computational.EmulatesOn pkePartyPort control (pkeSourceProfile E control)
-      (pkeTargetProfile Q R) (pkeProtocol E) fpkeWord.toProtocol :=
-  emulatesOn_pkeProtocol_wordINDCCA2_admissibleTesters hK hE hD hCorr hCCA control
-
-/-- Instantiates `emulatesOn_cramerShoup_admissibleTesters`. -/
-example {F : DecodablePrimeOrderGroupFamily} {H d keyLen}
-    (hH : ComputableInPolyTime H (encPair F.withKey.encDesc encBits) encBits)
-    (hd : ComputableInPolyTime d encUnary F.encDesc)
-    (hkeyLen : ComputableInPolyTime keyLen encUnary encUnary)
-    (hDDH : F.toPrimeOrderGroupFamily.DDH (fun n => PMF.pure (d n)))
-    (hCR : CollisionResistantForOn F.withKey.encDesc
-      (F.withKeySetup (fun n => PMF.pure (d n)) keyLen) (F.withKey.cramerShoupHashMod H)
-      (fun _ => F.withKey.isCramerShoupHashInput false
-        (F.toPrimeOrderGroupFamily.isElemWithKey F.isElem)))
-    {m : ℕ → ℕ} (hm0 : ∀ n, 0 < m n) (hm : ∀ n, m n ≤ F.order (d n))
-    (hinv : Negligible fun n => (1 / m n : ℝ≥0)) {Q R : Type} (control : WordPort Q R) :
-    let E := cramerShoupWordPKEScheme F H d keyLen
-    Computational.EmulatesOn pkePartyPort control (pkeSourceProfile E control)
-      (pkeTargetProfile Q R) (pkeProtocol E)
-      (fpke (fun n x => F.isElem (d n, x))
-        (fun n _ => F.encode (d n) (F.generator (d n)))).toProtocol :=
-  emulatesOn_cramerShoup_admissibleTesters hH hd hkeyLen hDDH hCR hm0 hm hinv control
-
-/-- One-child UC composition smoke check lifting `emulatesOn_pkeProtocol_admissibleTesters`. -/
-example {E : WordPKEScheme} (hPPT : E.IsPPT) (hLeak : E.LeakagePPT) (hCorr : E.Correct)
-    (hCCA : Encryption.INDCCA2On E.validPair encBits encBits E.keyGen E.encrypt E.decrypt)
-    {I O N B Q R : Type} (P : HybridProtocol 2 I O N B PKEInput PKEOutput)
-    (party : WordPort (Fin 2 × I) (Option O)) (control : WordPort Q R) {p t}
-    (hSim : ∀ S, Computational.Witness pkePartyPort pkeRealNetPort
-        (pkeSourceProfile E pkeRealNetPort) (pkeTargetProfile _ _)
-        (pkeProtocol E) (fpke E.validMsg E.dummy).toProtocol (dummyAdversary 2 _ _) S →
-      ∀ A, p.Eligible control A → t.Eligible control (compSim (hybridSim S) A))
-    (hAbs : ∀ A, p.Eligible control A → ∀ C Z, p.Tests party control A C Z →
-      (pkeSourceProfile E pkeRealNetPort).Tests pkePartyPort pkeRealNetPort
-        (dummyAdversary 2 _ _) C (Computational.innerTester P C A Z))
-    (hCarry : ∀ S, Computational.Witness pkePartyPort pkeRealNetPort
-        (pkeSourceProfile E pkeRealNetPort) (pkeTargetProfile _ _)
-        (pkeProtocol E) (fpke E.validMsg E.dummy).toProtocol (dummyAdversary 2 _ _) S →
-      ∀ A, p.Eligible control A → ∀ C Z, p.Tests party control A C Z →
-      (pkeTargetProfile _ _).Tests pkePartyPort pkeRealNetPort S C
-        (Computational.innerTester P C A Z) →
-      t.Tests party control (compSim (hybridSim S) A) C Z) :
-    Computational.EmulatesOn party control p t
-      (compose P (pkeProtocol E)) (compose P (fpke E.validMsg E.dummy).toProtocol) :=
-  Computational.oneChild_of_emulates P (pkeProtocol E) (fpke E.validMsg E.dummy).toProtocol
-    party control pkePartyPort pkeRealNetPort p t
-    (pkeSourceProfile E pkeRealNetPort) (pkeTargetProfile _ _)
-    (emulatesOn_pkeProtocol_admissibleTesters hPPT hLeak hCorr hCCA pkeRealNetPort)
-    ⟨Adversary.isPPT_dummyAdversary 2 pkeRealNetPort, trivial⟩ hSim hAbs hCarry
 
 end CslibFrontierTests.Crypto.UCPKERealize

@@ -11,8 +11,11 @@ public import CslibFrontier.Computability.Probabilistic.Oracle.Parameter
 public import CslibFrontier.Crypto.Computational.Encryption.CCA
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.CoreBound
 public import CslibFrontier.Languages.Probabilistic.UniformNat
-import all CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.Replay
+-- Reads private `encPKEChan`, `encPKEReq`, `pkeAckWord`, `coreTrigger`, `coreTrigger_eq`,
+-- `pending1_of_coreTriggerNoSplit_eq_some`, and private poly-time/PPT step certificates.
 import all CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.CoreStep
+-- Reads private `coreBound_of_encCore`, `length_encCore_growth`, `length_encPKETable_insert`,
+-- and `coreExecStep_bound_and_growth`.
 import all CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.CoreBound
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
@@ -20,6 +23,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Option
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Length
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.PolyTimeLoops
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.CoinTape.Substitution
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.Probabilistic.Oracle.Composition
@@ -32,13 +36,12 @@ import CslibFrontier.Tactic.PolyTime
 import CslibFrontier.Tactic.PPT
 
 /-!
-# UC Public-Key Encryption: Saved-Coin 1CCA Reduction Adversary and PPT Certificates
+# UC Public-Key Encryption: Saved-Coin 1CCA Reduction Adversary and PPT Certificate
 
 This module defines the single-challenge adaptive chosen-ciphertext (1CCA) reduction adversary
-`pkeCCA2Adversary` (and its fixed-split companion `pkeCCA2AdversaryAt`) together with their strict
-oracle-PPT certificates (`isPPT_pkeCCA2Adversary` and `isPPT_pkeCCA2AdversaryAt`). The hybrid-hop
-and dyadic-averaging semantic identities live in
-`CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.Reduction`.
+`pkeCCA2Adversary` (and its fixed-split companion `pkeCCA2AdversaryAt`) together with the strict
+oracle-PPT certificate `isPPT_pkeCCA2Adversary`. The hybrid-hop and dyadic-averaging semantic
+identities live in `CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.Reduction`.
 
 Phase 1 logs prefix replies in reverse order (`SplitP1State.revLog`) and freezes `core` and
 `revLog` at the `split`-th honest-key encryption without duplicating `CorePKEState`, yielding
@@ -55,9 +58,8 @@ to `cca2Phase2Oracle`.
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.UC.isPPT_pkeCCA2AdversaryAt`,
-  `Cslib.Crypto.Protocols.UC.isPPT_pkeCCA2Adversary`: strict oracle-PPT certificates
-  (`Encryption.CCA2AdversaryOf.IsPPT encBits`).
+* `Cslib.Crypto.Protocols.UC.isPPT_pkeCCA2Adversary`: strict oracle-PPT certificate
+  (`Encryption.CCA2AdversaryOf.IsPPT encBits`) for `pkeCCA2Adversary`.
 
 ## References
 
@@ -171,14 +173,6 @@ noncomputable def pkeCCA2Adversary (E : WordPKEScheme) (C : Finset (Fin 2))
 
 /-! ### Strict oracle-PPT certificates -/
 
-private theorem polyBounded_of_unary {α : Type} {enc : α ↪ List Bool} {f : α → ℕ}
-    (hf : ComputableInPolyTime f enc encUnary) :
-    PolyBounded (fun a => (enc a).length) f := by
-  obtain ⟨c, d, hc⟩ := hf.polyBounded_length.exists_le
-  refine (PolyBounded.of_polynomiallyBounded_comp (by fun_prop :
-    PolynomiallyBounded fun n => c * (n + 1) ^ d) PolyBounded.self).mono fun a => ?_
-  simpa only [encUnary_apply, List.length_replicate] using hc a
-
 private theorem isOraclePPTOn_p1ChooseSplit {E : WordPKEScheme} (hPPT : E.IsPPT)
     (hLeak : E.LeakagePPT) (C : Finset (Fin 2))
     {draw : ℕ → ProbComp (List Bool)} {clk : ℕ → List Bool → ℕ}
@@ -274,7 +268,7 @@ private theorem isOraclePPTOn_p1ChooseSplit {E : WordPKEScheme} (hPPT : E.IsPPT)
   let inC (a : Caller) : ℕ := inPoly (capOf a)
   let outC (a : Caller) : ℕ := outPoly a.1.1 a.1.2.1.length (inC a)
   let growth (a : Caller) (_ : List Bool) : ℕ := 14 * inC a + 12 * outC a + 150
-  have hinPB := PolyBounded.of_polynomiallyBounded_comp hinP (polyBounded_of_unary hcapOf)
+  have hinPB := PolyBounded.of_polynomiallyBounded_comp hinP hcapOf.polyBounded
   have hgrowthPB : PolyBounded (fun p : Caller × List Bool => (encPair encCaller encBits p).length)
       (fun p => growth p.1 p.2) := by
     obtain ⟨ci, di, hci⟩ := hinPB.exists_le
@@ -526,7 +520,7 @@ private theorem isOraclePPTOn_p2Guess {E : WordPKEScheme} (hPPT : E.IsPPT) (hLea
   let outC (a : Caller) : ℕ :=
     outPoly a.1 a.2.1.pk.length (inC a) + (encCorePKEState a.2.1.core).length + a.2.2.length + 10
   let growth (a : Caller) (_ : List Bool) : ℕ := 10 * inC a + 8 * outC a + 4 * a.2.2.length + 60
-  have hinCapPB := PolyBounded.of_polynomiallyBounded_comp hinP (polyBounded_of_unary hcapOf)
+  have hinCapPB := PolyBounded.of_polynomiallyBounded_comp hinP hcapOf.polyBounded
   have hgrowthPB : PolyBounded (fun p : Caller × List Bool => (encPair encCaller encBits p).length)
       (fun p => growth p.1 p.2) := by
     obtain ⟨ci, di, hci⟩ := hinCapPB.exists_le
@@ -635,11 +629,8 @@ private theorem isOraclePPTOn_p2Guess {E : WordPKEScheme} (hPPT : E.IsPPT) (hLea
                               change (true :: true :: false :: a.2.2).length ≤ outC a
                               dsimp only [outC]; simp; omega }
               have htblLen : (encPKETable (insertTableIfAbsent st.core.table a.2.2 m)).length ≤
-                  (encPKETable st.core.table).length + (4 * a.2.2.length + 2 * inC a + 5) := by
-                unfold insertTableIfAbsent; split_ifs
-                · omega
-                · simp only [encPKETable, encList_cons, List.length_append, length_frame,
-                    length_encPair, encBits_apply]; omega
+                  (encPKETable st.core.table).length + (4 * a.2.2.length + 2 * inC a + 5) :=
+                (length_encPKETable_insert st.core.table a.2.2 m).trans (by omega)
               have hcg := length_encCore_growth hs' le_rfl htblLen
               refine ⟨hs', ?_⟩; dsimp only; rw [hlenEq, hlenEq]; simp only [hBoolLen, hr]
               dsimp only [growth]; omega
@@ -664,27 +655,6 @@ private theorem isOraclePPTOn_p2Guess {E : WordPKEScheme} (hPPT : E.IsPPT) (hLea
       · simp
       · simp only [Option.isSome_some, Option.getD_some, ↓reduceIte, ProbOracleComp.runWith_map,
           ProbOracleComp.runWith_bind, ProbOracleComp.runWith_pure, PMF.map]; rfl
-
-/-- Strict oracle-PPT certificate for the fixed-split reduction adversary `pkeCCA2AdversaryAt`. -/
-theorem isPPT_pkeCCA2AdversaryAt {E : WordPKEScheme} (hPPT : E.IsPPT) (hLeak : E.LeakagePPT)
-    (C : Finset (Fin 2)) {draw : ℕ → ProbComp (List Bool)} {clk : ℕ → List Bool → ℕ}
-    {reqCap : List Bool → List Bool → ℕ} {decBound : ℕ → List Bool → ℕ}
-    {k : ℕ} {Control : Type} (machine : Turing.MultiTapePTM k Bool Control (Unit ⊕ Unit))
-    (split : ℕ) (hdraw : IsPPTOn encUnary encBits draw)
-    (hclk : ComputableInPolyTime (fun p : ℕ × List Bool => clk p.1 p.2)
-      (encPair encUnary encBits) encUnary)
-    (hreq : ComputableInPolyTime (fun p : List Bool × List Bool => reqCap p.1 p.2)
-      (encPair encBits encBits) encUnary)
-    (hdecB : ComputableInPolyTime (fun p : ℕ × List Bool => decBound p.1 p.2)
-      (encPair encUnary encBits) encUnary)
-    (hm : IsOraclePPTOn (encPair encBits encBits) encBits
-      (fun p => machine.runCoins (fun op w => ProbOracleComp.query (op, w)) p.1 p.2)) :
-    (pkeCCA2AdversaryAt E C draw clk reqCap decBound machine split).IsPPT := by
-  unfold pkeCCA2AdversaryAt
-  exact ⟨(isOraclePPTOn_p1ChooseSplit hPPT hLeak C machine hdraw hclk hreq hdecB hm).preprocess
-      ((ComputableInPolyTime.fst encUnary encBits).prod
-        ((ComputableInPolyTime.snd encUnary encBits).prod (.const split))),
-    isOraclePPTOn_p2Guess hPPT hLeak C machine hreq hdecB hm⟩
 
 /-- Strict oracle-PPT certificate for the uniform-split reduction adversary `pkeCCA2Adversary`. -/
 theorem isPPT_pkeCCA2Adversary {E : WordPKEScheme} (hPPT : E.IsPPT) (hLeak : E.LeakagePPT)

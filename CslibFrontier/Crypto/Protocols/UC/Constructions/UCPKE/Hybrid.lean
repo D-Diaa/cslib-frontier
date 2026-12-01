@@ -19,22 +19,23 @@ import CslibFrontier.Probability.PMF.Map
 
 This module defines the scheme companion predicates (`WordPKEScheme.validPair`,
 `WordPKEScheme.Correct`, `WordPKEScheme.LeakagePPT`), the deferred hybrid machine
-`hybridMachine E split`, its two exact zero-error endpoint equalities, and the computational UC
-profiles (`PKECut`, `pkeSourceProfile`, `pkeTargetProfile`) for realizing `fpke` (the
-`cslib-frontier` single-session, pull-port variant of plain $\mathcal{F}_{\mathrm{pke}}$; see
-`CslibFrontier.Crypto.Protocols.UC.Functionality.PKE` for observable differences from Canetti and
-Herzog 2011, Appendix B.2, Figure 14) with `pkeProtocol E` under static corruptions
-([Canetti2020], Section 7.2, p. 28:74).
+`hybridMachine E split`, its two exact zero-error lowered endpoint equalities, and the
+computational UC profiles (`PKEReplyFit`, `pkeSourceProfile`, `pkeTargetProfile`) for realizing
+`fpke` (the `cslib-frontier` single-session, pull-port variant of plain
+$\mathcal{F}_{\mathrm{pke}}$; see `CslibFrontier.Crypto.Protocols.UC.Functionality.PKE` for
+observable differences from Canetti and Herzog 2011, Appendix B.2, Figure 14) with `pkeProtocol E`
+under static corruptions ([Canetti2020], Section 7.2, p. 28:74).
 
 `pkeSourceProfile` imposes no extra predicate on the adversary: every strict-PPT adversary `A` is
 eligible. For each `(A, C)`, when the decryptor is corrupted (`(0 : Fin 2) ∈ C`, i.e., `C = {0}` or
-`C = {0, 1}`), every strict-PPT environment `Z` is admitted unconditionally (PR A's
-`eval_exec_pkeProtocol_of_mem` gives exact zero advantage without extra reply bounds). When the
+`C = {0, 1}`), every strict-PPT environment `Z` is admitted unconditionally
+(`eval_exec_pkeProtocol_of_mem` gives exact zero advantage without extra reply bounds). When the
 decryptor is honest (`(0 : Fin 2) ∉ C`, i.e., `C = ∅` or `C = {1}`), `pkeSourceProfile` restricts
 to strict-PPT testers `Z` satisfying both `Computational.AdversaryCap` (for absorbing `A` into `Z`)
-and `PKECut` (one unary-PPT-computable cap on supported replies of that absorbed tester, uniform
-over all hybrid splits), tracked for lifting in #5293. No implication to or from [Canetti2020]'s
-cumulative-import ITM runtime model (Definition 6) is claimed.
+and `PKEReplyFit` (polynomial-time computable `Computational.ReplyCap` bounds on both the real
+protocol `pkeProtocol E` and the ideal execution with `fpke` and `pkeSim E`, independent of any
+proof-internal hybrid machine), tracked for lifting in #5293. No implication to or from
+[Canetti2020]'s cumulative-import ITM runtime model (Definition 6) is claimed.
 
 ## Main definitions
 
@@ -46,19 +47,18 @@ cumulative-import ITM runtime model (Definition 6) is claimed.
 * `Cslib.Crypto.Protocols.UC.HybridReady0`, `Cslib.Crypto.Protocols.UC.HybridPKEState`,
   `Cslib.Crypto.Protocols.UC.hybridMachine`, `Cslib.Crypto.Protocols.UC.hybridOracle`: deferred
   hybrid protocol machine and its routed step oracle.
-* `Cslib.Crypto.Protocols.UC.PKECut`, `Cslib.Crypto.Protocols.UC.pkeSourceProfile`,
+* `Cslib.Crypto.Protocols.UC.PKEReplyFit`, `Cslib.Crypto.Protocols.UC.pkeSourceProfile`,
   `Cslib.Crypto.Protocols.UC.pkeTargetProfile`: computational UC profiles for `pkeProtocol E`.
 
 ## Main results
 
 * `Cslib.Crypto.Protocols.UC.WordPKEScheme.validPair_dummy`: `(m, E.dummy n m)` is admissible
   whenever `E.validMsg n m = true` and `E.LeakagePPT`.
-* `Cslib.Crypto.Protocols.UC.eval_run_hybridMachine_zero`: exact equality of `pkeProtocol E` and
-  `hybridMachine E 0` under `E.Correct` (combining lazy-coin alignment with table consistency).
-* `Cslib.Crypto.Protocols.UC.eval_run_hybridMachine_eq_runWith_lowerWith`: lowering a typed
-  execution of `hybridMachine E split` under `RepliesFitOn` preserves the exact output law.
-* `Cslib.Crypto.Protocols.UC.eval_run_hybridMachine_eq_ideal_of_lowerWith_queryBounded`: exact
-  equality of `hybridMachine E split` and `fpke` + `pkeSim E` when `(0 : Fin 2) ∉ C`.
+* `Cslib.Crypto.Protocols.UC.eval_run_pkeProtocol_eq_runWith_hybrid_zero`: exact lowered endpoint
+  equality between `pkeProtocol E` and `hybridOracle E 0` under `E.Correct` and `RepliesFitOn`.
+* `Cslib.Crypto.Protocols.UC.eval_run_ideal_eq_runWith_hybrid_of_queryBounded`: exact lowered
+  endpoint equality between `fpke` + `pkeSim E` and `hybridOracle E split` for `(0 : Fin 2) ∉ C`
+  under `RepliesFitOn` and a query bound `split`.
 
 ## References
 
@@ -212,31 +212,33 @@ recording the real plaintext `m` in `table`, and later honest-key encryptions en
 
 /-! ### Computational UC profiles -/
 
-/-- Reachable reply cap across all `hybridMachine E split` executions of `absorbAdversary C A Z`.
-Discharged via `RepliesFitOn.of_global` for reply-bounded schemes or step-by-step via
-`RepliesFitOn.query` for concrete environments. -/
-@[expose] def PKECut (E : WordPKEScheme) {Q R : Type}
-    (A : ExecAdversary 2 PKEInput PKEOutput PKENetQ Unit Q R)
-    (C : Finset (Fin 2)) (Z : Environment 2 PKEInput PKEOutput Q R) : Prop :=
-  ∃ L : EnvParam → ℕ, ComputableInPolyTime L encEnvParam encUnary ∧
-    ∀ (e : EnvParam) (split : ℕ),
-      ∀ s0 ∈ (hybridMachine E split e.secParam C).init.eval.support,
-        RepliesFitOn (corruptRouter C (hybridMachine E split e.secParam C))
-          WordInterface.empty pkeExecWire e.replyBound (L e) (fun q => q.1.elim)
-          (absorbAdversary C A Z e.secParam e.aux) s0 ()
+/-- Library construction (no cited definition): polynomial-time computable caps, in the sense of
+`Computational.ReplyCap`, on the encoded replies that both the corruption-routed real protocol
+`pkeProtocol E` and `execMachine (fpke E.validMsg E.dummy).toProtocol (pkeSim E)` give to `Z` on
+its reachable activations. -/
+@[expose] def PKEReplyFit (E : WordPKEScheme) (C : Finset (Fin 2))
+    (Z : Environment 2 PKEInput PKEOutput (RoutedNetQ 2 PKEInput PKENetQ)
+      (RoutedNetR PKEOutput Unit)) : Prop :=
+  Computational.ReplyCap (fun κ set => corruptRouter set (pkeProtocol E κ set))
+    WordInterface.empty pkePartyPort pkeRealNetPort C Z ∧
+  Computational.ReplyCap
+    (fun κ set => execMachine (fpke E.validMsg E.dummy).toProtocol (pkeSim E) κ set)
+    WordInterface.empty pkePartyPort pkeRealNetPort C Z
 
-/-- Real-world computational UC profile for `pkeProtocol E`. Every strict-PPT adversary `A` is
-eligible (no extra restriction on `A`). When `(0 : Fin 2) ∈ C`, every strict-PPT environment `Z` is
-admitted unconditionally. When `(0 : Fin 2) ∉ C`, `Z` is restricted to strict-PPT testers satisfying
-both `Computational.AdversaryCap` (for absorbing `A` into `Z`) and `PKECut` (one
-unary-PPT-computable cap on supported replies uniform over all hybrid splits; tracked in #5293). -/
+/-- Library construction (no cited definition): real-world computational UC profile for
+`pkeProtocol E`. Every strict-PPT adversary `A` is eligible (no extra restriction on `A`). When
+`(0 : Fin 2) ∈ C`, every strict-PPT environment `Z` is admitted unconditionally. When
+`(0 : Fin 2) ∉ C`, `Z` is restricted to strict-PPT testers satisfying both
+`Computational.AdversaryCap` (for absorbing `A` into `Z`) and `PKEReplyFit` (real and ideal
+endpoint `Computational.ReplyCap`s; tracked in #5293). -/
 @[expose] def pkeSourceProfile (E : WordPKEScheme) {Q R : Type} (control : WordPort Q R) :
     Computational.Profile 2 PKEInput PKEOutput PKENetQ Unit Q R where
   network := pkeRealNetPort
   adversary _ := True
   tester A C Z :=
     (0 : Fin 2) ∉ C →
-      Computational.AdversaryCap pkePartyPort pkeRealNetPort control A C Z ∧ PKECut E A C Z
+      Computational.AdversaryCap pkePartyPort pkeRealNetPort control A C Z ∧
+        PKEReplyFit E C (absorbAdversary C A Z)
 
 /-- Ideal-world computational UC profile for `fpke`: unconstrained beyond strict PPT of the
 simulator and environment. -/
@@ -246,16 +248,42 @@ simulator and environment. -/
   adversary _ := True
   tester _ _ _ := True
 
-/-! ### Shared `corruptRouter` preservation and evaluation helpers -/
+/-! ### Shared `corruptRouter` preservation and lowering helpers -/
 
-private theorem eval_run_eq_runWith_of_pure_init {ι α : Type} {E : ι → Type}
-    (M : Machine OracleSpec.empty E) (s0 : M.State) (hinit : M.init.eval = PMF.pure s0)
-    (prog : ProbOracleComp E α) :
-    (M.run prog).eval =
-      (ProbOracleComp.runWith (fun q s => Machine.closeEval ((M.handle q).run s)) prog s0).map
-        Prod.fst := by
-  rw [SSP.eval_run_eq_runWith, hinit]
-  exact PMF.pure_bind _ _
+private theorem runWith_encodeOracle_lowerWith_of_repliesFit
+    {ιE α : Type} {E : ιE → Type} (m : Machine OracleSpec.empty E) (iE : WordInterface E)
+    (b L : ℕ) (prog : ProbOracleComp E α) (s0 : m.State) (u : Unit)
+    (hfit : RepliesFitOn m WordInterface.empty iE b L (fun q => q.1.elim) prog s0 u) :
+    ProbOracleComp.runWith (iE.encodeOracle fun q s => Machine.closeEval ((m.handle q).run s))
+        (prog.lowerWith iE L) s0 =
+      ProbOracleComp.runWith (fun q s => Machine.closeEval ((m.handle q).run s)) prog s0 := by
+  induction hfit with
+  | pure a st _ => simp [ProbOracleComp.lowerWith]
+  | @coin k cont st _ _ ih =>
+    have hk : PFunctor.FreeM.liftBind (Sum.inl k : ℕ ⊕ ιE) cont =
+        (ProbOracleComp.sample (ProbComp.unifFin k) >>= cont) := rfl
+    rw [hk, ProbOracleComp.lowerWith, ProbOracleComp.simulate_bind, ProbOracleComp.simulate_sample,
+      ProbOracleComp.runWith_sample_bind, ProbOracleComp.runWith_sample_bind]
+    exact congrArg _ (funext ih)
+  | @query q cont st u fits _ ih =>
+    cases u
+    have hq : PFunctor.FreeM.liftBind (Sum.inr q : ℕ ⊕ ιE) cont =
+        (ProbOracleComp.query q >>= cont) := rfl
+    rw [hq, ProbOracleComp.lowerWith, ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query,
+      WordInterface.lowerQuery, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_map,
+      ProbOracleComp.runWith_map, ProbOracleComp.runWith_query, ProbOracleComp.runWith_bind,
+      ProbOracleComp.runWith_query, iE.encodeOracle_apply, iE.decodeQuery_request,
+      PMF.map_comp, PMF.bind_map, PMF.bind_map]
+    refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun x hx => ?_
+    have hmem : (x, ()) ∈ (ProbOracleComp.runWith
+        (fun r : WordInterface.empty.Channel × List Bool => r.1.elim)
+        (ProbOracleComp.lowerWith WordInterface.empty b ((m.handle q).run st)) ()).support := by
+      rw [runWith_lowerWith_empty]
+      exact (PMF.mem_support_map_iff _ _ _).mpr ⟨x, hx, rfl⟩
+    have hlen : (iE.reply q x.1).length ≤ L := fits (x, ()) hmem
+    simp only [Function.comp_def, Prod.map, id_eq, List.take_of_length_le hlen,
+      iE.decodeReply_reply]
+    exact ih (x, ()) hmem
 
 private theorem hybridMachine_party_support_cases {E : WordPKEScheme} {split κ : ℕ}
     {C : Finset (Fin 2)} {i : Fin 2} {x : PKEInput} {s t : HybridPKEState}
@@ -329,17 +357,7 @@ private theorem routed_rel_of_protocol (C : Finset (Fin 2))
     obtain ⟨⟨r, u⟩, hu, hEq⟩ := (PMF.mem_support_map_iff _ _ _).mp ht
     exact (Prod.mk.inj hEq).2 ▸ hprot (.inr nq) s r u hu
 
-private abbrev PKEExecSpec :=
-  execSpec 2 PKEInput PKEOutput (RoutedNetQ 2 PKEInput PKENetQ) (RoutedNetR PKEOutput Unit)
-
-private theorem eval_run_hybrid_eq (E : WordPKEScheme) (split κ : ℕ) (C : Finset (Fin 2))
-    {α : Type} (prog : ProbOracleComp PKEExecSpec α) :
-    ((corruptRouter C (hybridMachine E split κ C)).run prog).eval =
-      (ProbOracleComp.runWith (hybridOracle E split κ C) prog {}).map Prod.fst :=
-  eval_run_eq_runWith_of_pure_init (corruptRouter C (hybridMachine E split κ C)) {}
-    (by simp [corruptRouter, hybridMachine]) prog
-
-/-! ### Endpoint 1: `pkeProtocol E` equals `hybridMachine E 0` under `E.Correct` -/
+/-! ### Endpoint 1: `pkeProtocol E` equals `hybridOracle E 0` under `E.Correct` -/
 
 private def toRealReady0 : Option HybridReady0 → Option RealReady0
   | none => none
@@ -545,116 +563,74 @@ private theorem hybrid0_to_real_step (E : WordPKEScheme) (κ : ℕ) (C : Finset 
       (congrArg (PMF.bind _) (funext fun r =>
         (closeEval_corruptRouter_inr_inr C (pkeProtocol E κ C) nq r).symm))
 
-/-- Exact endpoint equality at `split = 0`: under `E.Correct`, running any program against
-`corruptRouter C (pkeProtocol E κ C)` yields the exact same output distribution as running it
-against `corruptRouter C (hybridMachine E 0 κ C)`. -/
-theorem eval_run_hybridMachine_zero {E : WordPKEScheme} (hCorr : E.Correct) (κ : ℕ)
-    (C : Finset (Fin 2)) {α : Type} (prog : ProbOracleComp (execSpec 2 PKEInput PKEOutput
-      (RoutedNetQ 2 PKEInput PKENetQ) (RoutedNetR PKEOutput Unit)) α) :
+/-- Exact lowered endpoint equality at `split = 0`: under `E.Correct` and a `RepliesFitOn` reply
+cap `L` on `corruptRouter C (pkeProtocol E κ C)`, running `prog` against `pkeProtocol E` yields the
+same output distribution as running its lowered word program against
+`pkeExecWire.encodeOracle (hybridOracle E 0 κ C)`. -/
+theorem eval_run_pkeProtocol_eq_runWith_hybrid_zero {E : WordPKEScheme} (hCorr : E.Correct)
+    (κ : ℕ) (C : Finset (Fin 2)) (b L : ℕ) {α : Type}
+    (prog : ProbOracleComp (execSpec 2 PKEInput PKEOutput
+      (RoutedNetQ 2 PKEInput PKENetQ) (RoutedNetR PKEOutput Unit)) α)
+    (hfit : ∀ s0 ∈ (corruptRouter C (pkeProtocol E κ C)).init.eval.support,
+      RepliesFitOn (corruptRouter C (pkeProtocol E κ C))
+        WordInterface.empty pkeExecWire b L (fun q => q.1.elim) prog s0 ()) :
     ((corruptRouter C (pkeProtocol E κ C)).run prog).eval =
-      ((corruptRouter C (hybridMachine E 0 κ C)).run prog).eval := by
+      (ProbOracleComp.runWith (pkeExecWire.encodeOracle (hybridOracle E 0 κ C))
+        (prog.lowerWith pkeExecWire L) {}).map Prod.fst := by
+  let sR0 : (corruptRouter C (pkeProtocol E κ C)).State :=
+    (⟨none, none, none, none, none⟩ : RealPKEState)
   let oReal : (q : _) → StateT RealPKEState PMF _ := fun q s =>
     Machine.closeEval (((corruptRouter C (pkeProtocol E κ C)).handle q).run s)
+  have hinit : (corruptRouter C (pkeProtocol E κ C)).init.eval = PMF.pure sR0 := by
+    simp [corruptRouter, pkeProtocol, sR0]
+  have hs0 : sR0 ∈ (corruptRouter C (pkeProtocol E κ C)).init.eval.support :=
+    hinit ▸ (PMF.mem_support_pure_iff _ _).mpr rfl
   have hreal : ((corruptRouter C (pkeProtocol E κ C)).run prog).eval =
-      (ProbOracleComp.runWith oReal prog ⟨none, none, none, none, none⟩).map Prod.fst :=
-    eval_run_eq_runWith_of_pure_init (corruptRouter C (pkeProtocol E κ C))
-      ⟨none, none, none, none, none⟩ (by simp [corruptRouter, pkeProtocol]) prog
-  rw [hreal, eval_run_hybrid_eq]
+      (ProbOracleComp.runWith (pkeExecWire.encodeOracle oReal)
+        (prog.lowerWith pkeExecWire L) sR0).map Prod.fst := by
+    rw [SSP.eval_run_eq_runWith, hinit, PMF.pure_bind]
+    exact congrArg (PMF.map Prod.fst) (runWith_encodeOracle_lowerWith_of_repliesFit
+      (corruptRouter C (pkeProtocol E κ C)) pkeExecWire b L prog sR0 () (hfit sR0 hs0)).symm
+  rw [hreal]
   have hinv0 : Hybrid0Inv E κ {} :=
     ⟨fun _ h => (by cases h), fun h => (by cases h), fun _ h => (by cases h),
       fun _ h => (by cases h), fun _ h => (by cases h), fun _ _ h => (by cases h),
       fun _ _ h => (by cases h), fun _ _ h => (by simp [List.lookup] at h)⟩
-  have hpres : ∀ q s, Hybrid0Inv E κ s → ∀ a t,
-      (a, t) ∈ (hybridOracle E 0 κ C q s).support → Hybrid0Inv E κ t := fun q s hs a t ht =>
-    routed_rel_of_protocol C (hybridMachine E 0 κ C)
+  have hpres : ∀ q s, Hybrid0Inv E κ s → ∀ w t,
+      (w, t) ∈ (pkeExecWire.encodeOracle (hybridOracle E 0 κ C) q s).support →
+        Hybrid0Inv E κ t := by
+    intro ⟨ch, w⟩ s hs _ t ht
+    rw [WordInterface.encodeOracle_apply] at ht
+    obtain ⟨⟨a, u⟩, hu, hEq⟩ := (PMF.mem_support_map_iff _ _ _).mp ht
+    obtain ⟨_, rfl⟩ := Prod.mk.inj hEq
+    exact routed_rel_of_protocol C (hybridMachine E 0 κ C)
       (fun u v => Hybrid0Inv E κ u → Hybrid0Inv E κ v) (fun _ h => h)
-      (fun pq u r v hv hu => hybrid0Inv_protocol_preserve hCorr κ C pq u hu r v hv) q s a t ht hs
+      (fun pq u r v hv hu => hybrid0Inv_protocol_preserve hCorr κ C pq u hu r v hv)
+      (pkeExecWire.decodeQuery ch w) s a u hu hs
+  have hstep : ∀ q s, Hybrid0Inv E κ s →
+      (pkeExecWire.encodeOracle (hybridOracle E 0 κ C) q s).bind
+        (fun p => (relateHybridToReal E κ p.2).map (p.1, ·)) =
+      (relateHybridToReal E κ s).bind (fun r => pkeExecWire.encodeOracle oReal q r) := by
+    intro ⟨ch, w⟩ s hs
+    simp only [WordInterface.encodeOracle_apply]
+    have hst : (hybridOracle E 0 κ C (pkeExecWire.decodeQuery ch w) s).bind
+        (fun p => (relateHybridToReal E κ p.2).map (p.1, ·)) =
+        (relateHybridToReal E κ s).bind (oReal (pkeExecWire.decodeQuery ch w)) :=
+      hybrid0_to_real_step E κ C (pkeExecWire.decodeQuery ch w) s hs
+    have hm := congrArg (PMF.map fun p : _ × RealPKEState =>
+      (pkeExecWire.reply (pkeExecWire.decodeQuery ch w) p.1, p.2)) hst
+    simpa only [PMF.bind_map, PMF.map_bind, PMF.map_comp, Function.comp_def] using hm
   have hsim := congrArg (PMF.map Prod.fst) (ProbOracleComp.runWith_simulation_of_invariant
-    (hybridOracle E 0 κ C) oReal (relateHybridToReal E κ) (Hybrid0Inv E κ) hpres
-    (hybrid0_to_real_step E κ C) prog {} hinv0)
-  have hrel0 : relateHybridToReal E κ {} = PMF.pure ⟨none, none, none, none, none⟩ := by
+    (pkeExecWire.encodeOracle (hybridOracle E 0 κ C)) (pkeExecWire.encodeOracle oReal)
+    (relateHybridToReal E κ) (Hybrid0Inv E κ) hpres hstep (prog.lowerWith pkeExecWire L) {} hinv0)
+  have hrel0 : relateHybridToReal E κ {} =
+      PMF.pure (⟨none, none, none, none, none⟩ : RealPKEState) := by
     simp [relateHybridToReal, hybridPending0Dist, hybridPending1Dist, toRealReady0]
   rw [hrel0, PMF.pure_bind] at hsim
   exact (by simpa only [PMF.map, Function.comp_def, PMF.bind_bind, PMF.pure_bind,
     PMF.bind_const] using hsim : _ = _).symm
 
-/-! ### Lowering helper under `RepliesFitOn` -/
-
-private theorem runWith_lowerWith_empty {α : Type} (b : ℕ)
-    (prog : ProbOracleComp OracleSpec.empty α) :
-    ProbOracleComp.runWith
-        (fun q : WordInterface.empty.Channel × List Bool => q.1.elim)
-        (ProbOracleComp.lowerWith WordInterface.empty b prog) () =
-      (Machine.closeEval prog).map (·, ()) := by
-  induction prog using OracleComp.induction with
-  | pure a =>
-    change ProbOracleComp.runWith _ (pure a) () = (Machine.closeEval (pure a)).map (·, ())
-    rw [ProbOracleComp.runWith_pure, Machine.closeEval_pure, PMF.pure_map]
-  | query_bind q cont ih =>
-    rcases q with k | q
-    · change ProbOracleComp.runWith _
-          (ProbOracleComp.lowerWith WordInterface.empty b
-            (ProbOracleComp.sample (ProbComp.unifFin k) >>= cont)) () =
-        (Machine.closeEval (ProbOracleComp.sample (ProbComp.unifFin k) >>= cont)).map (·, ())
-      rw [ProbOracleComp.lowerWith, ProbOracleComp.simulate_bind, ProbOracleComp.simulate_sample,
-        ProbOracleComp.runWith_sample_bind, Machine.closeEval_bind, Machine.closeEval_sample,
-        PMF.map_bind]
-      exact congrArg _ (funext ih)
-    · exact q.elim
-
-private theorem runWith_encodeOracle_lowerWith_of_repliesFit
-    {ιE α : Type} {E : ιE → Type} (m : Machine OracleSpec.empty E) (iE : WordInterface E)
-    (b L : ℕ) (prog : ProbOracleComp E α) (s0 : m.State) (u : Unit)
-    (hfit : RepliesFitOn m WordInterface.empty iE b L (fun q => q.1.elim) prog s0 u) :
-    ProbOracleComp.runWith (iE.encodeOracle fun q s => Machine.closeEval ((m.handle q).run s))
-        (prog.lowerWith iE L) s0 =
-      ProbOracleComp.runWith (fun q s => Machine.closeEval ((m.handle q).run s)) prog s0 := by
-  induction hfit with
-  | pure a st _ => simp [ProbOracleComp.lowerWith]
-  | @coin k cont st _ _ ih =>
-    have hk : PFunctor.FreeM.liftBind (Sum.inl k : ℕ ⊕ ιE) cont =
-        (ProbOracleComp.sample (ProbComp.unifFin k) >>= cont) := rfl
-    rw [hk, ProbOracleComp.lowerWith, ProbOracleComp.simulate_bind, ProbOracleComp.simulate_sample,
-      ProbOracleComp.runWith_sample_bind, ProbOracleComp.runWith_sample_bind]
-    exact congrArg _ (funext ih)
-  | @query q cont st u fits _ ih =>
-    cases u
-    have hq : PFunctor.FreeM.liftBind (Sum.inr q : ℕ ⊕ ιE) cont =
-        (ProbOracleComp.query q >>= cont) := rfl
-    rw [hq, ProbOracleComp.lowerWith, ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query,
-      WordInterface.lowerQuery, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_map,
-      ProbOracleComp.runWith_map, ProbOracleComp.runWith_query, ProbOracleComp.runWith_bind,
-      ProbOracleComp.runWith_query, iE.encodeOracle_apply, iE.decodeQuery_request,
-      PMF.map_comp, PMF.bind_map, PMF.bind_map]
-    refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun x hx => ?_
-    have hmem : (x, ()) ∈ (ProbOracleComp.runWith
-        (fun r : WordInterface.empty.Channel × List Bool => r.1.elim)
-        (ProbOracleComp.lowerWith WordInterface.empty b ((m.handle q).run st)) ()).support := by
-      rw [runWith_lowerWith_empty]
-      exact (PMF.mem_support_map_iff _ _ _).mpr ⟨x, hx, rfl⟩
-    have hlen : (iE.reply q x.1).length ≤ L := fits (x, ()) hmem
-    simp only [Function.comp_def, Prod.map, id_eq, List.take_of_length_le hlen,
-      iE.decodeReply_reply]
-    exact ih (x, ()) hmem
-
-/-- Lowering a typed execution against `hybridMachine E split` with a `RepliesFitOn` reply cap `L`
-preserves the exact output distribution. -/
-theorem eval_run_hybridMachine_eq_runWith_lowerWith (E : WordPKEScheme) (split κ : ℕ)
-    (C : Finset (Fin 2)) (b L : ℕ) {α : Type}
-    (prog : ProbOracleComp
-      (execSpec 2 PKEInput PKEOutput (RoutedNetQ 2 PKEInput PKENetQ) (RoutedNetR PKEOutput Unit))
-      α)
-    (hfit : RepliesFitOn (corruptRouter C (hybridMachine E split κ C))
-      WordInterface.empty pkeExecWire b L (fun q => q.1.elim) prog {} ()) :
-    ((corruptRouter C (hybridMachine E split κ C)).run prog).eval =
-      (ProbOracleComp.runWith (pkeExecWire.encodeOracle (hybridOracle E split κ C))
-        (prog.lowerWith pkeExecWire L) {}).map Prod.fst := by
-  rw [eval_run_hybrid_eq]
-  exact congrArg (PMF.map Prod.fst)
-    (runWith_encodeOracle_lowerWith_of_repliesFit
-      (corruptRouter C (hybridMachine E split κ C)) pkeExecWire b L prog {} () hfit).symm
-
-/-! ### Endpoint 2: `hybridMachine E split` equals `fpke` + `pkeSim E` (`0 ∉ C`) -/
+/-! ### Endpoint 2: `hybridOracle E split` equals `fpke` + `pkeSim E` (`0 ∉ C`) -/
 
 private def toPKEReady0 : HybridReady0 → PKEReady0
   | .publicKey pk => .publicKey pk
@@ -833,94 +809,99 @@ private theorem hybrid_to_ideal_step (E : WordPKEScheme) (split κ : ℕ) (C : F
           simp [hybridMachine, fpke, hybridToIdeal, heq, hlt, hback,
             ProbOracleComp.runWith_sample, PMF.map, PMF.bind_bind, Function.comp_def]
 
-private theorem runWith_hybrid_eq_ideal_aux (E : WordPKEScheme) (split κ : ℕ)
-    (C : Finset (Fin 2)) (b L : ℕ) {α : Type} (prog : ProbOracleComp PKEExecSpec α)
-    (s0 : (corruptRouter C (hybridMachine E split κ C)).State) (u : Unit)
-    (hfit : RepliesFitOn (corruptRouter C (hybridMachine E split κ C))
-      WordInterface.empty pkeExecWire b L (fun q => q.1.elim) prog s0 u) :
-    ∀ rem, (prog.lowerWith pkeExecWire L).IsQueryBounded rem →
-      hybridKeyGenInv s0 → (s0 : HybridPKEState).encCount + rem ≤ split →
-      let oH : (q : _) → StateT (corruptRouter C (hybridMachine E split κ C)).State PMF _ :=
-        fun q st => Machine.closeEval
-          (((corruptRouter C (hybridMachine E split κ C)).handle q).run st)
-      let oI : (q : _) → StateT (Option (List Bool × List Bool) × PKEState) PMF _ :=
-        fun q st => Machine.closeEval
-          (((execMachine (fpke E.validMsg E.dummy).toProtocol (pkeSim E) κ C).handle q).run st)
-      let f : (corruptRouter C (hybridMachine E split κ C)).State →
-          Option (List Bool × List Bool) × PKEState := hybridToIdeal κ
-      (ProbOracleComp.runWith oH prog s0).map (fun p => (p.1, f p.2)) =
-        ProbOracleComp.runWith oI prog (f s0) := by
-  induction hfit with
-  | pure a st _ =>
-    intro _ _ _ _ oH oI f
-    change (ProbOracleComp.runWith oH (pure a) st).map _ = ProbOracleComp.runWith oI (pure a) (f st)
+private theorem runWith_hybrid_eq_ideal_of_queryBounded (E : WordPKEScheme) (split κ : ℕ)
+    (C : Finset (Fin 2)) {α : Type} (wprog : WordOracleComp pkeExecWire.Channel α) :
+    ∀ (s0 : HybridPKEState) (rem : ℕ), wprog.IsQueryBounded rem →
+      hybridKeyGenInv s0 → s0.encCount + rem ≤ split →
+      let oI : pkeExecWire.Channel × List Bool →
+          StateT (Option (List Bool × List Bool) × PKEState) PMF (List Bool) :=
+        pkeExecWire.encodeOracle fun q st =>
+          Machine.closeEval (((execMachine (fpke E.validMsg E.dummy).toProtocol
+            (pkeSim E) κ C).handle q).run st)
+      (ProbOracleComp.runWith (pkeExecWire.encodeOracle (hybridOracle E split κ C)) wprog s0).map
+          (fun p => (p.1, hybridToIdeal κ p.2)) =
+        ProbOracleComp.runWith oI wprog (hybridToIdeal κ s0) := by
+  let oH := pkeExecWire.encodeOracle (hybridOracle E split κ C)
+  let oI : pkeExecWire.Channel × List Bool →
+      StateT (Option (List Bool × List Bool) × PKEState) PMF (List Bool) :=
+    pkeExecWire.encodeOracle fun q st =>
+      Machine.closeEval (((execMachine (fpke E.validMsg E.dummy).toProtocol
+        (pkeSim E) κ C).handle q).run st)
+  induction wprog with
+  | pure a =>
+    intro s0 _ _ _ _
+    change (ProbOracleComp.runWith oH (pure a) s0).map (fun p => (p.1, hybridToIdeal κ p.2)) =
+      ProbOracleComp.runWith oI (pure a) (hybridToIdeal κ s0)
     rw [ProbOracleComp.runWith_pure, ProbOracleComp.runWith_pure, PMF.pure_map]
-  | @coin k cont st _ _ ih =>
-    intro rem hqb hinv hle oH oI f
-    have hqb' : ∀ a : Fin (k + 1), ((cont a).lowerWith pkeExecWire L).IsQueryBounded rem := by
-      have hsim : ProbOracleComp.lowerWith pkeExecWire L
-            (PFunctor.FreeM.liftBind (Sum.inl k : ℕ ⊕ _) cont) =
-          PFunctor.FreeM.liftBind (Sum.inl k) (fun a => (cont a).lowerWith pkeExecWire L) := rfl
-      rw [hsim] at hqb
-      intro a; simpa only [Sum.elim_inl, Nat.sub_zero] using
-        ((OracleComp.IsCostBounded.liftBind_iff (q := Sum.inl k)).mp hqb).2 a
-    change (ProbOracleComp.runWith oH (ProbOracleComp.sample (ProbComp.unifFin k) >>= cont) st).map
-        _ = ProbOracleComp.runWith oI (ProbOracleComp.sample (ProbComp.unifFin k) >>= cont) (f st)
-    rw [ProbOracleComp.runWith_sample_bind, ProbOracleComp.runWith_sample_bind, PMF.map_bind]
-    exact congrArg _ (funext fun a => ih a rem (hqb' a) hinv hle)
-  | @query q cont st u fits _ ih =>
-    cases u; intro rem hqb hinv hle oH oI f
-    rw [show PFunctor.FreeM.liftBind (Sum.inr q : ℕ ⊕ _) cont = ProbOracleComp.query q >>= cont
-        from rfl, ProbOracleComp.lowerWith, ProbOracleComp.simulate_bind,
-      ProbOracleComp.simulate_query, WordInterface.lowerQuery, map_eq_bind_pure_comp,
-      bind_assoc] at hqb
-    have hqb0 := (OracleComp.IsCostBounded.liftBind_iff
-      (q := Sum.inr (pkeExecWire.channel q, pkeExecWire.request q))).mp hqb
-    have hrem1 : 1 ≤ rem := hqb0.1
-    have hstep : (oH q st).map (fun p => (p.1, f p.2)) = oI q (f st) :=
-      hybrid_to_ideal_step E split κ C q st hinv (by omega)
-    change (ProbOracleComp.runWith oH (ProbOracleComp.query q >>= cont) st).map _ =
-      ProbOracleComp.runWith oI (ProbOracleComp.query q >>= cont) (f st)
-    rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, ProbOracleComp.runWith_bind,
-      ProbOracleComp.runWith_query, ← hstep, PMF.map_bind, PMF.bind_map]
-    refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun ⟨r, s1⟩ hmem => ?_
-    have hmem' : ((r, s1), ()) ∈ (ProbOracleComp.runWith
-        (fun x : WordInterface.empty.Channel × List Bool => x.1.elim)
-        (ProbOracleComp.lowerWith WordInterface.empty b
-          (((corruptRouter C (hybridMachine E split κ C)).handle q).run st)) ()).support :=
-      runWith_lowerWith_empty b _ ▸ (PMF.mem_support_map_iff _ _ _).mpr ⟨(r, s1), hmem, rfl⟩
-    have hcont : ((cont r).lowerWith pkeExecWire L).IsQueryBounded (rem - 1) := by
-      have hw := hqb0.2 (pkeExecWire.reply q r)
-      have hw' : ((PFunctor.FreeM.map (List.take L) (pure (pkeExecWire.reply q r))).bind fun x =>
-          ProbOracleComp.simulate (pkeExecWire.lowerQuery L) (cont (pkeExecWire.decodeReply q x))) =
-          (cont r).lowerWith pkeExecWire L := by
-        change ProbOracleComp.simulate (pkeExecWire.lowerQuery L)
-          (cont (pkeExecWire.decodeReply q (List.take L (pkeExecWire.reply q r)))) = _
-        rw [List.take_of_length_le (fits ((r, s1), ()) hmem'), pkeExecWire.decodeReply_reply]; rfl
-      simp only [Function.comp_def, pure_bind, Sum.elim_inr] at hw
-      exact hw' ▸ hw
-    obtain ⟨hinv1, hcnt1⟩ := hybridStep_count_and_inv E split κ C q st hinv r s1 hmem
-    exact ih ((r, s1), ()) hmem' (rem - 1) hcont hinv1 (by dsimp only; omega)
+  | liftBind q cont ih =>
+    intro s0 rem hqb hinv hle
+    rcases q with k | ⟨ch, w⟩
+    · have hqb' : ∀ a : Fin (k + 1), ProbOracleComp.IsQueryBounded (cont a) rem := fun a => by
+        simpa only [Sum.elim_inl, Nat.sub_zero] using
+          ((OracleComp.IsCostBounded.liftBind_iff (q := Sum.inl k)).mp hqb).2 a
+      change (ProbOracleComp.runWith oH (ProbOracleComp.sample (ProbComp.unifFin k) >>= cont)
+          s0).map (fun p => (p.1, hybridToIdeal κ p.2)) =
+        ProbOracleComp.runWith oI (ProbOracleComp.sample (ProbComp.unifFin k) >>= cont)
+          (hybridToIdeal κ s0)
+      rw [ProbOracleComp.runWith_sample_bind, ProbOracleComp.runWith_sample_bind, PMF.map_bind]
+      exact congrArg _ (funext fun a => ih a s0 rem (hqb' a) hinv hle)
+    · have hqb0 := (OracleComp.IsCostBounded.liftBind_iff (q := Sum.inr (ch, w))).mp hqb
+      have hrem1 : 1 ≤ rem := hqb0.1
+      have hstep : (oH (ch, w) s0).map (fun p => (p.1, hybridToIdeal κ p.2)) =
+          oI (ch, w) (hybridToIdeal κ s0) := by
+        simp only [oH, oI, WordInterface.encodeOracle_apply]
+        have h := congrArg (PMF.map fun p : _ × (Option (List Bool × List Bool) × PKEState) =>
+          (pkeExecWire.reply (pkeExecWire.decodeQuery ch w) p.1, p.2))
+          (hybrid_to_ideal_step E split κ C (pkeExecWire.decodeQuery ch w) s0 hinv (by omega))
+        rw [PMF.map_comp] at h
+        exact (PMF.map_comp _ _ _).trans h
+      change (ProbOracleComp.runWith oH (ProbOracleComp.query (ch, w) >>= cont) s0).map
+          (fun p => (p.1, hybridToIdeal κ p.2)) =
+        ProbOracleComp.runWith oI (ProbOracleComp.query (ch, w) >>= cont) (hybridToIdeal κ s0)
+      rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, ProbOracleComp.runWith_bind,
+        ProbOracleComp.runWith_query, ← hstep, PMF.map_bind, PMF.bind_map]
+      refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun ⟨rw_, s1⟩ hmem => ?_
+      simp only [oH, WordInterface.encodeOracle_apply] at hmem
+      obtain ⟨⟨a, u⟩, hu, hEq⟩ := (PMF.mem_support_map_iff _ _ _).mp hmem
+      obtain ⟨_, rfl⟩ := Prod.mk.inj hEq
+      obtain ⟨hinv1, hcnt1⟩ :=
+        hybridStep_count_and_inv E split κ C (pkeExecWire.decodeQuery ch w) s0 hinv a u hu
+      exact ih rw_ u (rem - 1) (hqb0.2 rw_) hinv1 (by omega)
 
-/-- Exact endpoint equality at the query bound `split`: when decryptor `0 : Fin 2` is honest
-(`0 ∉ C`), replies fit `L`, and the lowered program issues at most `split` external queries,
-`hybridMachine E split` matches the ideal execution of `fpke` with `pkeSim E`. -/
-theorem eval_run_hybridMachine_eq_ideal_of_lowerWith_queryBounded (E : WordPKEScheme)
-    (split κ : ℕ) {C : Finset (Fin 2)} (h0 : (0 : Fin 2) ∉ C) (b L : ℕ) {α : Type}
+/-- Exact lowered endpoint equality at query bound `split`: when decryptor `0 : Fin 2` is honest
+(`0 ∉ C`), replies of the ideal execution fit `L`, and the lowered word program issues at most
+`split` external queries, running `prog` against `fpke` with `pkeSim E` yields the same output
+distribution as running its lowered word program against
+`pkeExecWire.encodeOracle (hybridOracle E split κ C)`. -/
+theorem eval_run_ideal_eq_runWith_hybrid_of_queryBounded (E : WordPKEScheme) (split κ : ℕ)
+    {C : Finset (Fin 2)} (h0 : (0 : Fin 2) ∉ C) (b L : ℕ) {α : Type}
     (prog : ProbOracleComp (execSpec 2 PKEInput PKEOutput
       (RoutedNetQ 2 PKEInput PKENetQ) (RoutedNetR PKEOutput Unit)) α)
-    (hfit : RepliesFitOn (corruptRouter C (hybridMachine E split κ C))
-      WordInterface.empty pkeExecWire b L (fun q => q.1.elim) prog {} ())
+    (hfit : ∀ s0 ∈ (execMachine (fpke E.validMsg E.dummy).toProtocol
+        (pkeSim E) κ C).init.eval.support,
+      RepliesFitOn (execMachine (fpke E.validMsg E.dummy).toProtocol (pkeSim E) κ C)
+        WordInterface.empty pkeExecWire b L (fun q => q.1.elim) prog s0 ())
     (hqb : (prog.lowerWith pkeExecWire L).IsQueryBounded split) :
-    ((corruptRouter C (hybridMachine E split κ C)).run prog).eval =
-      ((execMachine (fpke E.validMsg E.dummy).toProtocol (pkeSim E) κ C).run prog).eval := by
-  have hinit : (execMachine (fpke E.validMsg E.dummy).toProtocol (pkeSim E) κ C).init.eval =
-      PMF.pure (hybridToIdeal κ {}) := by
-    simp [execMachine, Machine.comp, Machine.liftRight, corruptRouter,
+    ((execMachine (fpke E.validMsg E.dummy).toProtocol (pkeSim E) κ C).run prog).eval =
+      (ProbOracleComp.runWith (pkeExecWire.encodeOracle (hybridOracle E split κ C))
+        (prog.lowerWith pkeExecWire L) {}).map Prod.fst := by
+  let M := execMachine (fpke E.validMsg E.dummy).toProtocol (pkeSim E) κ C
+  let sI0 : M.State := hybridToIdeal κ {}
+  have hinit : M.init.eval = PMF.pure sI0 := by
+    simp [M, sI0, execMachine, Machine.comp, Machine.liftRight, corruptRouter,
       IdealFunctionality.toProtocol, fpke, liftAdversary, pkeSim, h0, hybridToIdeal]
-  rw [eval_run_hybrid_eq, eval_run_eq_runWith_of_pure_init _ (hybridToIdeal κ {}) hinit]
-  have h := congrArg (PMF.map Prod.fst) (runWith_hybrid_eq_ideal_aux E split κ C b L prog {} () hfit
-    split hqb (fun h => by cases h) (by simp))
-  rw [PMF.map_comp] at h; exact h
+  have hs0 : sI0 ∈ M.init.eval.support := hinit ▸ (PMF.mem_support_pure_iff _ _).mpr rfl
+  have hideal : (M.run prog).eval =
+      (ProbOracleComp.runWith
+        (pkeExecWire.encodeOracle fun q st => Machine.closeEval ((M.handle q).run st))
+        (prog.lowerWith pkeExecWire L) sI0).map Prod.fst := by
+    rw [SSP.eval_run_eq_runWith, hinit, PMF.pure_bind]
+    exact congrArg (PMF.map Prod.fst)
+      (runWith_encodeOracle_lowerWith_of_repliesFit M pkeExecWire b L prog sI0 ()
+        (hfit sI0 hs0)).symm
+  have h := congrArg (PMF.map Prod.fst) (runWith_hybrid_eq_ideal_of_queryBounded E split κ C
+    (prog.lowerWith pkeExecWire L) {} split hqb (fun h => by cases h) (by simp))
+  rw [PMF.map_comp] at h
+  exact hideal.trans h.symm
 
 end Cslib.Crypto.Protocols.UC

@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.St
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.CoinTape
 public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.Hybrid
+-- Reads private `toPKEReady0`, `hybridKeyGenInv`, and `hybridStep_count_and_inv` from `Hybrid`.
 import all CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.Hybrid
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
@@ -54,10 +55,10 @@ This module supplies the reusable building blocks for the single-challenge 1CCA 
   serialized wire order so `enc_structure` preserves the framed layout).
 * `Cslib.Crypto.Protocols.UC.encPKEPending0`, `Cslib.Crypto.Protocols.UC.encPKEReady0`,
   `Cslib.Crypto.Protocols.UC.encPKETable`, `Cslib.Crypto.Protocols.UC.encCorePKEState`,
-  `Cslib.Crypto.Protocols.UC.decCorePKEState`, `Cslib.Crypto.Protocols.UC.encPKEP1State`,
-  `Cslib.Crypto.Protocols.UC.encPKEP2State`, `Cslib.Crypto.Protocols.UC.encPKESavedActive`,
-  `Cslib.Crypto.Protocols.UC.encPKESavedState`, `Cslib.Crypto.Protocols.UC.decPKESavedState`:
-  tagged-sum and `enc_structure` binary encodings and total decoders.
+  `Cslib.Crypto.Protocols.UC.encPKEP1State`, `Cslib.Crypto.Protocols.UC.encPKEP2State`,
+  `Cslib.Crypto.Protocols.UC.encPKESavedActive`, `Cslib.Crypto.Protocols.UC.encPKESavedState`,
+  `Cslib.Crypto.Protocols.UC.decPKESavedState`: tagged-sum and `enc_structure` binary encodings and
+  total decoder.
 
 ## Main results
 
@@ -487,8 +488,7 @@ private def pkeSavedStateEquiv :
   left_inv s := by cases s; rfl
   right_inv t := by rcases t with ⟨_, _, _, _, _⟩; rfl
 
-/-- Total polynomial-time decoder for `encCorePKEState`. -/
-def decCorePKEState : Decoder encCorePKEState :=
+private def decCorePKEState : Decoder encCorePKEState :=
   decoderOfEncEq (fun s => (encCorePKEState_apply s).symm)
     ((Decoder.pair Decoder.bool (Decoder.pair
       (Decoder.option ((Decoder.sum Decoder.unit Decoder.bits).mapEquiv pkePending0Equiv))
@@ -697,45 +697,20 @@ private theorem eval_runWith_hybridOracle_eq_preKey (E : WordPKEScheme) (split �
       (E.keyGen κ).eval.bind fun keys =>
         (ProbOracleComp.runWith (pkeExecWire.encodeOracle (coreHybridOracle E split κ C keys))
           prog {}).map Prod.fst := by
-  let Inv : HybridPKEState → Prop := fun h => h.pending0 = some .keyGen → h.keys = none
   let oR : pkeExecWire.Channel × List Bool →
       StateT ((List Bool × List Bool) × CorePKEState) PMF (List Bool) :=
     fun q ⟨ks, cs⟩ =>
       (pkeExecWire.encodeOracle (coreHybridOracle E split κ C ks) q cs).map fun p =>
         (p.1, ks, p.2)
-  have hpres : ∀ q s, Inv s → ∀ r t,
-      (r, t) ∈ (pkeExecWire.encodeOracle (hybridOracle E split κ C) q s).support → Inv t := by
+  have hpres : ∀ q s, hybridKeyGenInv s → ∀ r t,
+      (r, t) ∈ (pkeExecWire.encodeOracle (hybridOracle E split κ C) q s).support →
+        hybridKeyGenInv t := by
     intro q s hs r t ht
     rw [WordInterface.encodeOracle_apply] at ht
     obtain ⟨⟨a, u⟩, hu, hEq⟩ := (PMF.mem_support_map_iff _ _ _).mp ht
     obtain ⟨_, rfl⟩ := Prod.mk.inj hEq
-    refine routed_rel_of_protocol C (hybridMachine E split κ C)
-      (fun u v => Inv u → Inv v) (fun _ h => h) (fun pq st a' v hv hst => ?_)
-      (pkeExecWire.decodeQuery q.1 q.2) s a u hu hs
-    rcases pq with ⟨i, x⟩ | (_ | _)
-    · rcases hybridMachine_party_support_cases hv with
-        rfl | ⟨hk, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩
-      · exact hst
-      · exact fun _ => hk
-      · exact fun h => by cases h
-      · exact hst
-    · rcases st with ⟨keys, p0, r0, p1, r1, tbl, cnt⟩
-      rcases p0 with _ | (_ | _) <;> dsimp only [hybridMachine, StateT.run] at hv
-      · exact (Prod.mk.inj (Machine.mem_support_closeEval_pure.mp hv)).2 ▸ hst
-      · obtain ⟨_, _, hEq'⟩ := Machine.mem_support_closeEval_bind.mp hv
-        obtain ⟨_, rfl⟩ := Prod.mk.inj (Machine.mem_support_closeEval_pure.mp hEq')
-        exact fun h => by cases h
-      · obtain ⟨_, rfl⟩ := Prod.mk.inj (Machine.mem_support_closeEval_pure.mp hv)
-        exact fun h => by cases h
-    · rcases st with ⟨keys, p0, r0, p1, r1, tbl, cnt⟩
-      rcases p1 with _ | ⟨pk', m⟩ <;> dsimp only [hybridMachine, StateT.run] at hv
-      · exact (Prod.mk.inj (Machine.mem_support_closeEval_pure.mp hv)).2 ▸ hst
-      · by_cases hm : (keys.map Prod.fst == some pk') = true <;>
-          (simp only [hm, ↓reduceIte] at hv
-           obtain ⟨_, _, hEq'⟩ := Machine.mem_support_closeEval_bind.mp hv
-           obtain ⟨_, rfl⟩ := Prod.mk.inj (Machine.mem_support_closeEval_pure.mp hEq')
-           exact hst)
-  have hstep : ∀ q s, Inv s →
+    exact (hybridStep_count_and_inv E split κ C (pkeExecWire.decodeQuery q.1 q.2) s hs a u hu).1
+  have hstep : ∀ q s, hybridKeyGenInv s →
       (pkeExecWire.encodeOracle (hybridOracle E split κ C) q s).bind
         (fun p => (relatePreKey E κ p.2).map (p.1, ·)) =
       (relatePreKey E κ s).bind (oR q) := by
@@ -793,8 +768,8 @@ private theorem eval_runWith_hybridOracle_eq_preKey (E : WordPKEScheme) (split �
         (congrArg (PMF.bind _) (funext fun ⟨ks, cs⟩ => by
           simp only [PMF.map_comp, Function.comp_def]))
   have hsim := congrArg (PMF.map Prod.fst) (ProbOracleComp.runWith_simulation_of_invariant
-    (pkeExecWire.encodeOracle (hybridOracle E split κ C)) oR (relatePreKey E κ) Inv hpres hstep
-    prog {} (fun h => by cases h))
+    (pkeExecWire.encodeOracle (hybridOracle E split κ C)) oR (relatePreKey E κ) hybridKeyGenInv
+    hpres hstep prog {} (fun h => by cases h))
   have hrel0 : relatePreKey E κ {} = (E.keyGen κ).eval.map (·, ({} : CorePKEState)) := rfl
   rw [hrel0, PMF.bind_map] at hsim
   have hsim' : (ProbOracleComp.runWith (pkeExecWire.encodeOracle (hybridOracle E split κ C)) prog

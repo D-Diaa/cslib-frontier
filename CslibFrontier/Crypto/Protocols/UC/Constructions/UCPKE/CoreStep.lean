@@ -9,6 +9,8 @@ module
 
 public import CslibFrontier.Computability.Probabilistic.Oracle.Parameter
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.Replay
+-- Reads private `corePartyStep`, `pkePending0Equiv`, `pkeReady0Equiv`, and the unexposed
+-- `encPKEPending0` and `encPKEReady0` bodies from `Replay`.
 import all CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.Replay
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Finite
@@ -216,11 +218,61 @@ private theorem computable_pkeCiphertext :
     ((ComputableInPolyTime.sumInr encBits _).comp
       (ComputableInPolyTime.sumInl encBits (encOption encBits)))
 
-private theorem computable_boolNot {γ : Type} {enc : γ ↪ List Bool} {f : γ → Bool}
-    (hf : ComputableInPolyTime f enc encBool) :
-    ComputableInPolyTime (fun a => !f a) enc encBool :=
-  (ComputableInPolyTime.ite' hf (.const false) (.const true)).of_enc_eq fun a => by
-    cases f a <;> rfl
+private theorem computable_pkeInputCases {γ β : Type} {enc : γ ↪ List Bool}
+    {encOut : β ↪ List Bool} {inp : γ → PKEInput}
+    (hinp : ComputableInPolyTime inp enc pkeInputPort.query)
+    {fKG : γ → β} {fEnc : γ → List Bool × List Bool → β}
+    {fDec : γ → List Bool → β} {fPoll : γ → β}
+    (hKG : ComputableInPolyTime fKG enc encOut)
+    (hEnc : ComputableInPolyTime (fun p : γ × List Bool × List Bool => fEnc p.1 p.2)
+      (encPair enc (encPair encBits encBits)) encOut)
+    (hDec : ComputableInPolyTime (fun p : γ × List Bool => fDec p.1 p.2)
+      (encPair enc encBits) encOut)
+    (hPoll : ComputableInPolyTime fPoll enc encOut) :
+    ComputableInPolyTime (fun a => match inp a with
+      | .keyGen => fKG a
+      | .encrypt pk m => fEnc a (pk, m)
+      | .decrypt c => fDec a c
+      | .poll => fPoll a) enc encOut := by
+  let B := (List Bool × List Bool) ⊕ (List Bool ⊕ Unit)
+  let C := List Bool ⊕ Unit
+  let eB : B ↪ List Bool := encSum (encPair encBits encBits) (encSum encBits encUnit)
+  let eC : C ↪ List Bool := encSum encBits encUnit
+  have hInSum : ComputableInPolyTime pkeInToSum pkeInputPort.query encPKEInSum :=
+    ComputableInPolyTime.of_eq fun x => by cases x <;> rfl
+  have hf2 : ComputableInPolyTime (fun x : (γ × B) × List Bool × List Bool => x.1.1)
+      (encPair (encPair enc eB) (encPair encBits encBits)) enc :=
+    (ComputableInPolyTime.fst enc eB).comp
+      (ComputableInPolyTime.fst (encPair enc eB) (encPair encBits encBits))
+  have hf3Dec : ComputableInPolyTime (fun x : ((γ × B) × C) × List Bool => x.1.1.1)
+      (encPair (encPair (encPair enc eB) eC) encBits) enc :=
+    (ComputableInPolyTime.fst enc eB).comp ((ComputableInPolyTime.fst (encPair enc eB) eC).comp
+      (ComputableInPolyTime.fst (encPair (encPair enc eB) eC) encBits))
+  have hf3Poll : ComputableInPolyTime (fun x : ((γ × B) × C) × Unit => x.1.1.1)
+      (encPair (encPair (encPair enc eB) eC) encUnit) enc :=
+    (ComputableInPolyTime.fst enc eB).comp ((ComputableInPolyTime.fst (encPair enc eB) eC).comp
+      (ComputableInPolyTime.fst (encPair (encPair enc eB) eC) encUnit))
+  have hsubC := ComputableInPolyTime.sumElimWithInput
+    (left := fun (p : (γ × B) × C) (c : List Bool) => fDec p.1.1 c)
+    (right := fun (p : (γ × B) × C) (_ : Unit) => fPoll p.1.1)
+    (ComputableInPolyTime.snd (encPair enc eB) eC)
+    ((hDec.comp (hf3Dec.prod (ComputableInPolyTime.snd _ encBits))).of_enc_eq fun _ => rfl)
+    ((hPoll.comp hf3Poll).of_enc_eq fun _ => rfl)
+  have hsubB := ComputableInPolyTime.sumElimWithInput
+    (left := fun (p : γ × B) (pm : List Bool × List Bool) => fEnc p.1 pm)
+    (right := fun (p : γ × B) (c : C) => Sum.elim (fDec p.1) (fun _ => fPoll p.1) c)
+    (ComputableInPolyTime.snd enc eB)
+    ((hEnc.comp (hf2.prod (ComputableInPolyTime.snd _ (encPair encBits encBits)))).of_enc_eq
+      fun _ => rfl)
+    (hsubC.of_enc_eq fun _ => rfl)
+  have hsub := ComputableInPolyTime.sumElimWithInput
+    (left := fun (a : γ) (_ : Unit) => fKG a)
+    (right := fun (a : γ) (b : B) => Sum.elim (fEnc a) (Sum.elim (fDec a) (fun _ => fPoll a)) b)
+    (hInSum.comp hinp)
+    ((hKG.comp (ComputableInPolyTime.fst enc encUnit)).of_enc_eq fun _ => rfl)
+    (hsubB.of_enc_eq fun _ => rfl)
+  exact hsub.of_enc_eq fun a => by
+    cases h : inp a <;> simp only [h, pkeInToSum, Function.comp_apply, Sum.elim_inl, Sum.elim_inr]
 
 private theorem computable_tableLookup {γ : Type} {enc : γ ↪ List Bool}
     {key : γ → List Bool} {tbl : γ → List (List Bool × List Bool)}
@@ -316,8 +368,6 @@ private theorem computable_corePartyStep {E : WordPKEScheme} (hLeak : E.LeakageP
       encA pkeInputPort.query := by fun_prop
   have hs : ComputableInPolyTime (fun p : (ℕ × Fin 2 × PKEInput) × CorePKEState => p.2)
       encA encCorePKEState := by fun_prop
-  have hInSum : ComputableInPolyTime pkeInToSum pkeInputPort.query encPKEInSum :=
-    ComputableInPolyTime.of_eq fun x => by cases x <;> rfl
   have hOutOf : ComputableInPolyTime pkeOutOfSum encPKEOutSum pkeInputPort.reply :=
     ComputableInPolyTime.of_eq fun x => by rcases x with _ | _ | _ <;> rfl
   have hSomeOut := ComputableInPolyTime.optionSome pkeInputPort.reply
@@ -370,171 +420,88 @@ private theorem computable_corePartyStep {E : WordPKEScheme} (hLeak : E.LeakageP
   have hr1 := encCorePKEState_ready1_polyTime hs
   have hcnt := encCorePKEState_encCount_polyTime hs
   have htbl := encCorePKEState_table_polyTime hs
-  have hp0None := computable_boolNot (ComputableInPolyTime.optionIsSome hp0)
+  have hp0None := ComputableInPolyTime.bool_not.comp (ComputableInPolyTime.optionIsSome hp0)
   have hP0KG := encCorePKEState_mk_polyTime hki
-    (ComputableInPolyTime.ite' (ComputableInPolyTime.bool_and' (computable_boolNot hki) hp0None)
+    (ComputableInPolyTime.ite'
+      (ComputableInPolyTime.bool_and' (ComputableInPolyTime.bool_not.comp hki) hp0None)
       (.const (some PKEPending0.keyGen)) hp0) hr0 hp1 hr1 hcnt htbl
   let eOut := encPair pkePartyPort.reply encCorePKEState
-  let eB := encSum (encPair encBits encBits) (encSum encBits encUnit)
-  let eC := encSum encBits encUnit
   have hnoop : ComputableInPolyTime (fun p : (ℕ × Fin 2 × PKEInput) × CorePKEState =>
       ((none : Option PKEOutput), p.2)) encA eOut := (ComputableInPolyTime.const none).prod hs
   have hParty0 : ComputableInPolyTime (fun p : (ℕ × Fin 2 × PKEInput) × CorePKEState =>
       corePartyStep (E.validMsg p.1.1) 0 p.1.2.2 p.2) encA eOut := by
-    let e3 := encPair (encPair (encPair encA eB) eC) encBits
-    have hf3 : ComputableInPolyTime (fun x : (((_ × _) × _) × List Bool) => x.1.1.1) e3 encA := by
-      fun_prop
+    have hfDec := ComputableInPolyTime.fst encA encBits
     have hdecB : ComputableInPolyTime
-        (fun x : (((_ × _) × _) × List Bool) =>
+        (fun x : ((ℕ × Fin 2 × PKEInput) × CorePKEState) × List Bool =>
           ((none : Option PKEOutput),
-            { x.1.1.1.2 with
-              pending0 := if x.1.1.1.2.keyInstalled && !x.1.1.1.2.pending0.isSome
-                then some (.decrypt x.2) else x.1.1.1.2.pending0 })) e3 eOut :=
+            { x.1.2 with
+              pending0 := if x.1.2.keyInstalled && !x.1.2.pending0.isSome
+                then some (.decrypt x.2) else x.1.2.pending0 }))
+        (encPair encA encBits) eOut :=
       ((ComputableInPolyTime.const (encOut := pkePartyPort.reply) (none : Option PKEOutput)).prod
-        (encCorePKEState_mk_polyTime (hki.comp hf3)
-          (ComputableInPolyTime.ite' ((ComputableInPolyTime.bool_and' hki hp0None).comp hf3)
+        (encCorePKEState_mk_polyTime (hki.comp hfDec)
+          (ComputableInPolyTime.ite' ((ComputableInPolyTime.bool_and' hki hp0None).comp hfDec)
             ((ComputableInPolyTime.optionSome encPKEPending0).comp
               (hP0Of.comp ((ComputableInPolyTime.sumInr encUnit encBits).comp
-                (ComputableInPolyTime.snd _ encBits))))
-            (hp0.comp hf3))
-          (hr0.comp hf3) (hp1.comp hf3) (hr1.comp hf3) (hcnt.comp hf3)
-          (htbl.comp hf3))).of_enc_eq fun _ => rfl
-    have hsubC := ComputableInPolyTime.sumElimWithInput
-      (left := fun (p : (((ℕ × Fin 2 × PKEInput) × CorePKEState) × _) × _) (c : List Bool) =>
-        ((none : Option PKEOutput),
-          { p.1.1.2 with
-            pending0 := if p.1.1.2.keyInstalled && !p.1.1.2.pending0.isSome
-              then some (.decrypt c) else p.1.1.2.pending0 }))
-      (right := fun (p : (((ℕ × Fin 2 × PKEInput) × CorePKEState) × _) × _) (_ : Unit) =>
-        (poll0 p.1.1.2, p.1.1.2))
-      (ComputableInPolyTime.snd (encPair encA eB) eC) hdecB
-      ((((hPoll0.comp hs).prod hs).comp
-        ((ComputableInPolyTime.fst encA eB).comp
-          ((ComputableInPolyTime.fst (encPair encA eB) eC).comp
-            (ComputableInPolyTime.fst (encPair (encPair encA eB) eC) encUnit)))).of_enc_eq
+                (ComputableInPolyTime.snd encA encBits))))
+            (hp0.comp hfDec))
+          (hr0.comp hfDec) (hp1.comp hfDec) (hr1.comp hfDec) (hcnt.comp hfDec)
+          (htbl.comp hfDec))).of_enc_eq fun _ => rfl
+    exact (computable_pkeInputCases (encOut := eOut)
+      (fEnc := fun p _ => ((none : Option PKEOutput), p.2))
+      (fDec := fun p c => ((none : Option PKEOutput),
+        { p.2 with
+          pending0 := if p.2.keyInstalled && !p.2.pending0.isSome
+            then some (.decrypt c) else p.2.pending0 }))
+      hx
+      ((ComputableInPolyTime.const (encOut := pkePartyPort.reply)
+        (none : Option PKEOutput)).prod hP0KG)
+      ((hnoop.comp (ComputableInPolyTime.fst encA (encPair encBits encBits))).of_enc_eq
         fun _ => rfl)
-    have hsubB := ComputableInPolyTime.sumElimWithInput
-      (left := fun (p : ((ℕ × Fin 2 × PKEInput) × CorePKEState) × _) (_ : List Bool × List Bool) =>
-        ((none : Option PKEOutput), p.1.2))
-      (right := fun (p : ((ℕ × Fin 2 × PKEInput) × CorePKEState) × _) (c : List Bool ⊕ Unit) =>
-        Sum.elim
-          (fun ct => ((none : Option PKEOutput),
-            { p.1.2 with
-              pending0 := if p.1.2.keyInstalled && !p.1.2.pending0.isSome
-                then some (.decrypt ct) else p.1.2.pending0 }))
-          (fun _ => (poll0 p.1.2, p.1.2)) c)
-      (ComputableInPolyTime.snd encA eB)
-      ((hnoop.comp ((ComputableInPolyTime.fst encA eB).comp
-        (ComputableInPolyTime.fst (encPair encA eB) (encPair encBits encBits)))).of_enc_eq
-        fun _ => rfl)
-      (hsubC.of_enc_eq fun _ => rfl)
-    have hsub := ComputableInPolyTime.sumElimWithInput
-      (left := fun (a : (ℕ × Fin 2 × PKEInput) × CorePKEState) (_ : Unit) =>
-        ((none : Option PKEOutput),
-          { a.2 with
-            pending0 := if !a.2.keyInstalled && !a.2.pending0.isSome
-              then some .keyGen else a.2.pending0 }))
-      (right := fun (a : (ℕ × Fin 2 × PKEInput) × CorePKEState)
-          (b : (List Bool × List Bool) ⊕ (List Bool ⊕ Unit)) =>
-        Sum.elim (fun _ => ((none : Option PKEOutput), a.2))
-          (Sum.elim
-            (fun ct => ((none : Option PKEOutput),
-              { a.2 with
-                pending0 := if a.2.keyInstalled && !a.2.pending0.isSome
-                  then some (.decrypt ct) else a.2.pending0 }))
-            (fun _ => (poll0 a.2, a.2))) b)
-      (hInSum.comp hx)
-      ((((ComputableInPolyTime.const (encOut := pkePartyPort.reply)
-        (none : Option PKEOutput)).prod hP0KG).comp
-        (ComputableInPolyTime.fst encA encUnit)).of_enc_eq fun _ => rfl)
-      (hsubB.of_enc_eq fun _ => rfl)
-    exact hsub.of_enc_eq fun ⟨⟨κ, _, x⟩, s⟩ => by
-      cases x with
-      | keyGen =>
-        rcases s with ⟨ki, p0, r0, p1, r1, cnt, tbl⟩
-        cases ki <;> cases p0 <;> rfl
-      | encrypt _ _ => simp only [corePartyStep, pkeInToSum, ↓reduceIte, Function.comp_apply,
-          Sum.elim_inr, Sum.elim_inl]
-      | decrypt _ =>
-        rcases s with ⟨ki, p0, r0, p1, r1, cnt, tbl⟩
-        cases ki <;> cases p0 <;> rfl
-      | poll => rcases hr : s.ready0 with _ | (_ | _ | _) <;>
-          simp only [corePartyStep, pkeInToSum, poll0, hr, ↓reduceIte, Function.comp_apply,
-            Sum.elim_inr]
+      hdecB ((hPoll0.comp hs).prod hs)).of_enc_eq fun ⟨⟨_, _, x⟩, s⟩ => by
+        cases x with
+        | keyGen | decrypt _ =>
+          rcases s with ⟨ki, p0, _, _, _, _, _⟩; cases ki <;> cases p0 <;> rfl
+        | encrypt _ _ => simp only [corePartyStep, ↓reduceIte]
+        | poll => rcases hr : s.ready0 with _ | (_ | _ | _) <;>
+            simp only [corePartyStep, poll0, hr, ↓reduceIte, Function.comp_apply]
   have hParty1 : ComputableInPolyTime (fun p : (ℕ × Fin 2 × PKEInput) × CorePKEState =>
       corePartyStep (E.validMsg p.1.1) 1 p.1.2.2 p.2) encA eOut := by
-    let e2 := encPair (encPair encA eB) (encPair encBits encBits)
-    have hf2 : ComputableInPolyTime (fun x : ((_ × _) × List Bool × List Bool) => x.1.1)
-        e2 encA := by fun_prop
-    have hp1None := computable_boolNot (ComputableInPolyTime.optionIsSome hp1)
-    have hval := hLeak.validMsg.comp ((hκ.comp hf2).prod
-      (by fun_prop : ComputableInPolyTime (fun x : ((_ × _) × List Bool × List Bool) => x.2.2)
-        e2 encBits))
+    have hfEnc := ComputableInPolyTime.fst encA (encPair encBits encBits)
+    have hp1None := ComputableInPolyTime.bool_not.comp (ComputableInPolyTime.optionIsSome hp1)
+    have hval := hLeak.validMsg.comp ((hκ.comp hfEnc).prod
+      ((ComputableInPolyTime.snd encBits encBits).comp
+        (ComputableInPolyTime.snd encA (encPair encBits encBits))))
     have hencB : ComputableInPolyTime
-        (fun x : (((ℕ × Fin 2 × PKEInput) × CorePKEState) × _) × (List Bool × List Bool) =>
+        (fun x : ((ℕ × Fin 2 × PKEInput) × CorePKEState) × List Bool × List Bool =>
           ((none : Option PKEOutput),
-            { x.1.1.2 with
-              pending1 := if !x.1.1.2.pending1.isSome && E.validMsg x.1.1.1.1 x.2.2
-                then some x.2 else x.1.1.2.pending1 })) e2 eOut :=
+            { x.1.2 with
+              pending1 := if !x.1.2.pending1.isSome && E.validMsg x.1.1.1 x.2.2
+                then some x.2 else x.1.2.pending1 }))
+        (encPair encA (encPair encBits encBits)) eOut :=
       ((ComputableInPolyTime.const (encOut := pkePartyPort.reply) (none : Option PKEOutput)).prod
-        (encCorePKEState_mk_polyTime (hki.comp hf2) (hp0.comp hf2) (hr0.comp hf2)
-          (ComputableInPolyTime.ite' (ComputableInPolyTime.bool_and' (hp1None.comp hf2) hval)
+        (encCorePKEState_mk_polyTime (hki.comp hfEnc) (hp0.comp hfEnc) (hr0.comp hfEnc)
+          (ComputableInPolyTime.ite' (ComputableInPolyTime.bool_and' (hp1None.comp hfEnc) hval)
             ((ComputableInPolyTime.optionSome (encPair encBits encBits)).comp
-              (ComputableInPolyTime.snd _ (encPair encBits encBits)))
-            (hp1.comp hf2))
-          (hr1.comp hf2) (hcnt.comp hf2) (htbl.comp hf2))).of_enc_eq fun _ => rfl
-    have hsubC := ComputableInPolyTime.sumElimWithInput
-      (left := fun (p : (((ℕ × Fin 2 × PKEInput) × CorePKEState) × _) × _) (_ : List Bool) =>
-        ((none : Option PKEOutput), p.1.1.2))
-      (right := fun (p : (((ℕ × Fin 2 × PKEInput) × CorePKEState) × _) × _) (_ : Unit) =>
-        (p.1.1.2.ready1, p.1.1.2))
-      (ComputableInPolyTime.snd (encPair encA eB) eC)
-      ((hnoop.comp ((ComputableInPolyTime.fst encA eB).comp
-        ((ComputableInPolyTime.fst (encPair encA eB) eC).comp
-          (ComputableInPolyTime.fst (encPair (encPair encA eB) eC) encBits)))).of_enc_eq
-        fun _ => rfl)
-      (((hr1.prod hs).comp ((ComputableInPolyTime.fst encA eB).comp
-        ((ComputableInPolyTime.fst (encPair encA eB) eC).comp
-          (ComputableInPolyTime.fst (encPair (encPair encA eB) eC) encUnit)))).of_enc_eq
-        fun _ => rfl)
-    have hsubB := ComputableInPolyTime.sumElimWithInput
-      (left := fun (p : ((ℕ × Fin 2 × PKEInput) × CorePKEState) × _)
-          (pm : List Bool × List Bool) =>
-        ((none : Option PKEOutput),
-          { p.1.2 with
-            pending1 := if !p.1.2.pending1.isSome && E.validMsg p.1.1.1 pm.2
-              then some pm else p.1.2.pending1 }))
-      (right := fun (p : ((ℕ × Fin 2 × PKEInput) × CorePKEState) × _) (c : List Bool ⊕ Unit) =>
-        Sum.elim (fun _ => ((none : Option PKEOutput), p.1.2))
-          (fun _ => (p.1.2.ready1, p.1.2)) c)
-      (ComputableInPolyTime.snd encA eB) hencB (hsubC.of_enc_eq fun _ => rfl)
-    have hsub := ComputableInPolyTime.sumElimWithInput
-      (left := fun (a : (ℕ × Fin 2 × PKEInput) × CorePKEState) (_ : Unit) =>
-        ((none : Option PKEOutput), a.2))
-      (right := fun (a : (ℕ × Fin 2 × PKEInput) × CorePKEState)
-          (b : (List Bool × List Bool) ⊕ (List Bool ⊕ Unit)) =>
-        Sum.elim
-          (fun pm => ((none : Option PKEOutput),
-            { a.2 with
-              pending1 := if !a.2.pending1.isSome && E.validMsg a.1.1 pm.2
-                then some pm else a.2.pending1 }))
-          (Sum.elim (fun _ => ((none : Option PKEOutput), a.2))
-            (fun _ => (a.2.ready1, a.2))) b)
-      (hInSum.comp hx)
-      ((hnoop.comp (ComputableInPolyTime.fst encA encUnit)).of_enc_eq fun _ => rfl)
-      (hsubB.of_enc_eq fun _ => rfl)
-    exact hsub.of_enc_eq fun ⟨⟨κ, _, x⟩, s⟩ => by
-      cases x with
-      | encrypt _ m =>
-        rcases s with ⟨ki, p0, r0, p1, r1, cnt, tbl⟩
-        cases p1 <;> cases hvm : E.validMsg κ m <;>
-          simp only [corePartyStep, pkeInToSum, hvm, one_ne_zero, ↓reduceIte, Function.comp_apply,
-            Sum.elim_inr, Sum.elim_inl, Option.isSome_none, Option.isSome_some, Option.isNone_none,
-            Option.isNone_some, Bool.not_false, Bool.not_true, Bool.and_true, Bool.and_false,
-            Bool.false_and, Bool.false_eq_true]
-      | keyGen | decrypt _ | poll =>
-        simp only [corePartyStep, pkeInToSum, one_ne_zero, ↓reduceIte, Function.comp_apply,
-          Sum.elim_inl, Sum.elim_inr]
+              (ComputableInPolyTime.snd encA (encPair encBits encBits)))
+            (hp1.comp hfEnc))
+          (hr1.comp hfEnc) (hcnt.comp hfEnc) (htbl.comp hfEnc))).of_enc_eq fun _ => rfl
+    exact (computable_pkeInputCases
+      (fEnc := fun p pm => ((none : Option PKEOutput),
+        { p.2 with
+          pending1 := if !p.2.pending1.isSome && E.validMsg p.1.1 pm.2
+            then some pm else p.2.pending1 }))
+      (fDec := fun p _ => ((none : Option PKEOutput), p.2))
+      hx hnoop hencB
+      ((hnoop.comp (ComputableInPolyTime.fst encA encBits)).of_enc_eq fun _ => rfl)
+      (hr1.prod hs)).of_enc_eq fun ⟨⟨κ, _, x⟩, s⟩ => by
+        cases x with
+        | encrypt _ m =>
+          rcases s with ⟨_, _, _, p1, _, _, _⟩
+          cases p1 <;> cases hvm : E.validMsg κ m <;>
+            simp [corePartyStep, hvm]
+        | keyGen | decrypt _ | poll =>
+          simp only [corePartyStep, one_ne_zero, ↓reduceIte]
   exact ComputableInPolyTime.finite_cases (tagEncoding := encFinEnum (Fin 2))
     (branch := fun j (p : (ℕ × Fin 2 × PKEInput) × CorePKEState) =>
       corePartyStep (E.validMsg p.1.1) j p.1.2.2 p.2) hi fun j => by
@@ -663,7 +630,7 @@ private theorem isOraclePPTOn_coreExecStep {E : WordPKEScheme} (hPPT : E.IsPPT)
           (hP0To.comp (ComputableInPolyTime.snd encCoreStepCall encPKEPending0))).of_enc_eq
           fun _ => rfl)
     have hIsDec := ComputableInPolyTime.bool_and' (ComputableInPolyTime.optionIsSome hp0)
-      (computable_boolNot hIsKG)
+      (ComputableInPolyTime.bool_not.comp hIsKG)
     have hHit := ComputableInPolyTime.optionIsSome (computable_tableLookup hGetC htbl)
     have hAck : ComputableInPolyTime (fun _ : (ℕ × List Bool × Bool) ×
         (pkeExecWire.Channel × List Bool) × CorePKEState => pkeAckWord) encCoreStepCall encBits :=
