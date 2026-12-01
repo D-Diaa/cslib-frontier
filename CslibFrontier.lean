@@ -1346,6 +1346,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.Deg
 public import CslibFrontier.Foundations.Data.Nat.SqrtLog.Budget
 public import CslibFrontier.Algorithms.Lean.CDCL.Watched
 public import CslibFrontier.Computability.Interactive.Basic
+public import CslibFrontier.Computability.StreamArithmetic.PrefixProc
 public import CslibFrontier.Computability.Distributed.Paxos.Quorums
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.RecordWitness.Program
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Script
