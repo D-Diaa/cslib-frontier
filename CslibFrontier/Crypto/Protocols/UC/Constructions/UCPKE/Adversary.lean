@@ -331,7 +331,7 @@ private theorem isOraclePPTOn_p1ChooseSplit {E : WordPKEScheme} (hPPT : E.IsPPT)
             obtain ⟨hb, hr, hcg⟩ := hCore a.1.1 a.1.2.1 _ (capOf a) (inC a) (outC a) req st.core
               hcap le_rfl le_rfl hinv p hp
             refine ⟨hb, ?_⟩; rw [hlenEq, hlenEq]
-            simp only [hch, encList_cons, List.length_append, length_frame, encBits_apply]
+            simp only [hch, encList_cons, List.length_append, length_delimit, encBits_apply]
             dsimp only [growth]; omega
       · obtain rfl := OracleComp.eq_of_mem_supportWith_pure hres
         exact ⟨hinv, by dsimp only; omega⟩)
@@ -590,7 +590,8 @@ private theorem isOraclePPTOn_p2Guess {E : WordPKEScheme} (hPPT : E.IsPPT) (hLea
         cases hr : st.replay with
         | cons _ _ =>
           rw [hr] at hres; obtain rfl := OracleComp.eq_of_mem_supportWith_pure hres
-          refine ⟨hinv, ?_⟩; dsimp only; rw [hlenEq, hlenEq]; simp [hr, encList_cons]; omega
+          refine ⟨hinv, ?_⟩; dsimp only; rw [hlenEq, hlenEq]
+          simp only [hr, encList_cons, List.length_append, length_delimit]; omega
         | nil =>
           rw [hr] at hres
           have hstepCase : ∀ p ∈ OracleComp.support

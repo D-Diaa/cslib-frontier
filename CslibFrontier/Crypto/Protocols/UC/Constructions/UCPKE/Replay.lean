@@ -518,7 +518,7 @@ private theorem length_snd_le_encPKETable {tbl : List (List Bool × List Bool)}
     simp only [encPKETable, encList_cons, List.length_append]
     rcases List.mem_cons.mp hmem with rfl | htl
     · have : entry.2.length ≤ (encPair encBits encBits entry).length := by enc_len
-      have hfr := length_frame (encPair encBits encBits entry)
+      have hfr := length_delimit (encPair encBits encBits entry)
       omega
     · have := ih htl
       simp only [encPKETable] at this

@@ -121,7 +121,7 @@ private theorem length_encPKETable_insert (tbl : List (List Bool × List Bool))
       (encPKETable tbl).length + (4 * c.length + 2 * m.length + 5) := by
   unfold insertTableIfAbsent; split_ifs
   · omega
-  · simp only [encPKETable, encList_cons, List.length_append, length_frame, length_encPair,
+  · simp only [encPKETable, encList_cons, List.length_append, length_delimit, length_encPair,
       encBits_apply]
     omega
 
