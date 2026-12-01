@@ -18,11 +18,25 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 # Systems of procedures
 
 Finitely many procedures that call each other, as one recursion. A frame holds the request that it
-answers and the frame of the procedure of this request.
+answers and the frame of the procedure of this request. The parameters of a procedure are not
+stored: they are computed from the requests of the waiting frames. So only what the procedures save
+at their requests is charged along a chain of calls.
+
+To evaluate a system, one gives an answer for every request and shows that the script of its
+procedure, run with these answers, returns it (`ProcSystem.calls_proc`), by induction along the
+calls.
 
 ## Main definitions
 
 * `Turing.MultiTapeTM.encTagged`: the encoding of a value of one of finitely many types.
+* `Turing.MultiTapeTM.ProcSystem`: systems of procedures.
+* `Turing.MultiTapeTM.ProcSystem.body`: the body of the recursion.
+
+## Main results
+
+* `Turing.MultiTapeTM.ProcSystem.calls_leaf`, `Turing.MultiTapeTM.ProcSystem.calls_proc`: the runs
+  of a request.
+* `Turing.MultiTapeTM.ProcSystem.computableInSpace`: the value of a system in small space.
 -/
 
 public section
