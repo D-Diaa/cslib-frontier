@@ -68,13 +68,13 @@ structure VectorPrefixRequest where
   /-- Which operation the evaluator requests. -/
   call : VectorPrefixCall
   /-- Relative place when the caller issues an arithmetic request. -/
-  offset : Option VectorSumOffset
+  offset : Option IndexedDigitOffset
 
 noncomputable section
 
 /-- Frame the finite call tag before the optional signed binary operand displacement. -/
 enc_structure encVectorPrefixRequest : VectorPrefixRequest where
-  call : (encFinite VectorPrefixCall), offset : (encOption encVectorSumOffset)
+  call : (encFinite VectorPrefixCall), offset : (encOption encIndexedDigitOffset)
 
 end
 
@@ -91,14 +91,14 @@ structure VectorPrefixContext where
   /-- The current request, so its encoding can be charged to the caller. -/
   request : VectorPrefixRequest
   /-- Flat operand request, retained while checking and reading the earlier line. -/
-  pending : Option VectorSumOffset
+  pending : Option IndexedDigitOffset
 
 noncomputable section
 
 /-- Frame the unary clock, binary count and place, alignment bit and call tag before the operand. -/
 enc_structure encVectorPrefixContext : VectorPrefixContext where
   clock : encUnary, count : encNat, place : encNat, aligned : encBool,
-  request : encVectorPrefixRequest, pending : (encOption encVectorSumOffset)
+  request : encVectorPrefixRequest, pending : (encOption encIndexedDigitOffset)
 
 end
 
@@ -111,14 +111,14 @@ abbrev call (p : VectorPrefixContext) : VectorPrefixCall := p.request.call
 def slack (p : VectorPrefixContext) : ℕ := dyadicSlack (groups p.clock) (p.count - 1)
 
 private def stepCall (lines : ℕ) (tag : VectorPrefixCall) (p : VectorPrefixContext)
-    (q : Option VectorSumOffset) : VectorPrefixContext :=
+    (q : Option IndexedDigitOffset) : VectorPrefixContext :=
   match tag with
   | .prefixSum =>
-    match vecSumAbsolute p.place q with
+    match IndexedDigitOffset.decodeRequest p.place q with
     | none => p
     | some (_, j) => { p with count := p.count - 1, place := j }
   | .group =>
-    let target := (vecSumAbsolute p.place q).bind fun (_, j) =>
+    let target := (IndexedDigitOffset.decodeRequest p.place q).bind fun (_, j) =>
       vecPrefixGroupPlace lines p.clock p.slack j
     { p with place := target.getD p.place, aligned := target.isSome }
   | .operand => { p with pending := q }
@@ -140,14 +140,14 @@ theorem slack_le (p : VectorPrefixContext) : p.slack ≤ p.clock + 1 :=
 theorem budget_slack {α : Type} {enc : α ↪ List Bool} {S : α → ℕ} {p : α → VectorPrefixContext}
     (hp : ComputableInSpace p enc encVectorPrefixContext S) :
     ComputableInSpace (fun x => (p x).slack) enc encNat S :=
-  budget_vectorGroupSlack (budget_unaryToNat (encVectorPrefixContext_clock_budget hp))
+  budget_groupSlack (budget_unaryToNat (encVectorPrefixContext_clock_budget hp))
     (budget_natPred (encVectorPrefixContext_count_budget hp))
 
 open Classical in
 private theorem budget_stepCall (lines : ℕ) (tag : VectorPrefixCall) {α : Type}
     {enc : α ↪ List Bool} {S : α → ℕ} {p : α → VectorPrefixContext}
-    {q : α → Option VectorSumOffset} (hp : ComputableInSpace p enc encVectorPrefixContext S)
-    (hq : ComputableInSpace q enc (encOption encVectorSumOffset) S) :
+    {q : α → Option IndexedDigitOffset} (hp : ComputableInSpace p enc encVectorPrefixContext S)
+    (hq : ComputableInSpace q enc (encOption encIndexedDigitOffset) S) :
     ComputableInSpace (fun x => stepCall lines tag (p x) (q x)) enc encVectorPrefixContext S := by
   let hM := encVectorPrefixContext_clock_budget hp
   let hcount := encVectorPrefixContext_count_budget hp
@@ -155,7 +155,7 @@ private theorem budget_stepCall (lines : ℕ) (tag : VectorPrefixCall) {α : Typ
   let halign := encVectorPrefixContext_aligned_budget hp
   let hcall := encVectorPrefixContext_request_budget hp
   let hpending := encVectorPrefixContext_pending_budget hp
-  let habs := budget_vecSumAbsolute hplace hq
+  let habs := IndexedDigitOffset.budget_decodeRequest hplace hq
   let hj := (budget_optionGetD (0, 0) habs).snd'
   cases tag with
   | prefixSum =>
@@ -163,24 +163,24 @@ private theorem budget_stepCall (lines : ℕ) (tag : VectorPrefixCall) {α : Typ
       (encVectorPrefixContext_mk_budget hM (budget_natPred hcount) hj halign hcall hpending)
       hp).of_enc_eq ?_
     intro x
-    cases h : vecSumAbsolute (p x).place (q x) <;> simp [stepCall, h]
+    cases h : IndexedDigitOffset.decodeRequest (p x).place (q x) <;> simp [stepCall, h]
   | group =>
     let htarget := budget_ite (budget_optionIsSome habs)
       (budget_vecPrefixGroupPlace lines (budget_unaryToNat hM) (budget_slack hp) hj)
       (budget_const none)
-    have he : ComputableInSpace (fun x => (vecSumAbsolute (p x).place (q x)).bind
+    have he : ComputableInSpace (fun x => (IndexedDigitOffset.decodeRequest (p x).place (q x)).bind
         fun (_, j) => vecPrefixGroupPlace lines (p x).clock (p x).slack j)
         enc (encOption encNat) S := by
       refine htarget.of_enc_eq ?_
       intro x
-      cases h : vecSumAbsolute (p x).place (q x) with
+      cases h : IndexedDigitOffset.decodeRequest (p x).place (q x) with
       | none => simp
       | some z => rcases z with ⟨i, j⟩; simp
     let hsome := budget_optionIsSome he
     let hd := budget_ite hsome (budget_optionGetD 0 he) hplace
     refine (encVectorPrefixContext_mk_budget hM hcount hd hsome hcall hpending).of_enc_eq ?_
     intro x
-    cases h : vecSumAbsolute (p x).place (q x) with
+    cases h : IndexedDigitOffset.decodeRequest (p x).place (q x) with
     | none => simp [stepCall, h]
     | some z =>
       obtain ⟨i, j⟩ := z
@@ -207,37 +207,17 @@ private theorem length_context (p : VectorPrefixContext) :
     (encVectorPrefixContext p).length =
       2 * p.clock + 2 * p.count.size + 2 * p.place.size +
         2 * (encVectorPrefixRequest p.request).length + 7 +
-        (encOption encVectorSumOffset p.pending).length := by
+        (encOption encIndexedDigitOffset p.pending).length := by
   have hc := Nat.size_eq_bits_len p.count
   have hp := Nat.size_eq_bits_len p.place
   simp [encVectorPrefixContext_apply, encUnary_apply, encBool_apply]
   omega
 
 private theorem length_offset_le (q : VectorPrefixRequest) :
-    (encOption encVectorSumOffset q.offset).length ≤ (encVectorPrefixRequest q).length := by
+    (encOption encIndexedDigitOffset q.offset).length ≤ (encVectorPrefixRequest q).length := by
   rw [encVectorPrefixRequest_apply, length_encPair]
   dsimp only
   omega
-
-private theorem size_absolute_le {p : ℕ} {q : Option VectorSumOffset} {i j : ℕ}
-    (h : vecSumAbsolute p q = some (i, j)) :
-    j.size ≤ p.size + (encOption encVectorSumOffset q).length + 1 := by
-  cases q with
-  | none => simp [vecSumAbsolute] at h
-  | some r =>
-    have hl : r.distance.size ≤ (encOption encVectorSumOffset (some r)).length := by
-      rw [encOption_some, List.length_cons, encVectorSumOffset_apply, length_encPair,
-        length_encPair]
-      dsimp only
-      rw [length_encNat_eq_size r.distance]
-      omega
-    obtain ⟨_, rfl⟩ := Option.some.inj (show some (r.operand,
-      if r.forward then p + r.distance else p - r.distance) = some (i, j) from h)
-    split
-    · have hsize := length_encNat_add_le_add p r.distance
-      simp only [length_encNat_eq_size] at hsize
-      omega
-    · exact (Nat.size_le_size (Nat.sub_le _ _)).trans (by omega)
 
 private theorem length_stepCall_le (lines : ℕ) (p : VectorPrefixContext)
     (q : VectorPrefixRequest) :
@@ -248,22 +228,22 @@ private theorem length_stepCall_le (lines : ℕ) (p : VectorPrefixContext)
   cases tag with
   | prefixSum =>
     change (encVectorPrefixContext (stepCall lines .prefixSum p offset)).length ≤ _
-    cases h : vecSumAbsolute p.place offset with
+    cases h : IndexedDigitOffset.decodeRequest p.place offset with
     | none => simp [stepCall, h]
     | some ij =>
       obtain ⟨i, j⟩ := ij
-      have hj := size_absolute_le h
+      have hj := IndexedDigitOffset.size_decodeRequest_le h
       have hc := Nat.size_le_size (Nat.sub_le p.count 1)
       simp only [stepCall, h, length_context]
       dsimp only at hlen ⊢
       omega
   | group =>
     change (encVectorPrefixContext (stepCall lines .group p offset)).length ≤ _
-    cases h : vecSumAbsolute p.place offset with
+    cases h : IndexedDigitOffset.decodeRequest p.place offset with
     | none => simp [stepCall, h]
     | some ij =>
       obtain ⟨i, j⟩ := ij
-      have hj := size_absolute_le h
+      have hj := IndexedDigitOffset.size_decodeRequest_le h
       cases ht : vecPrefixGroupPlace lines p.clock p.slack j with
       | none => simp [stepCall, h, ht]
       | some u =>
@@ -341,7 +321,7 @@ noncomputable def VectorPrefixContext.readLeaf {S : Type} (p : VectorPrefixConte
 
 namespace VectorPrefixRequest
 
-private def prefixAsk (q : Option VectorSumOffset) : VectorPrefixRequest :=
+private def prefixAsk (q : Option IndexedDigitOffset) : VectorPrefixRequest :=
   match q with
   | none => ⟨.noop, none⟩
   | some r =>
@@ -349,7 +329,7 @@ private def prefixAsk (q : Option VectorSumOffset) : VectorPrefixRequest :=
     else if r.operand = 1 then ⟨.prefixSum, q⟩
     else ⟨.noop, none⟩
 
-private def groupAsk (q : Option VectorSumOffset) : VectorPrefixRequest :=
+private def groupAsk (q : Option IndexedDigitOffset) : VectorPrefixRequest :=
   if q.isSome then ⟨.operand, q⟩ else ⟨.noop, none⟩
 
 private def operandAsk : VectorOperandRequest → VectorPrefixRequest
@@ -358,10 +338,10 @@ private def operandAsk : VectorOperandRequest → VectorPrefixRequest
   | .resume => ⟨.noop, none⟩
 
 private theorem budget_prefixAsk {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
-    {q : α → Option VectorSumOffset}
-    (hq : ComputableInSpace q enc (encOption encVectorSumOffset) S) :
+    {q : α → Option IndexedDigitOffset}
+    (hq : ComputableInSpace q enc (encOption encIndexedDigitOffset) S) :
     ComputableInSpace (fun x => prefixAsk (q x)) enc encVectorPrefixRequest S := by
-  let operand := encVectorSumOffset_operand_budget (budget_optionGetD ⟨0, false, 0⟩ hq)
+  let operand := encIndexedDigitOffset_operand_budget (budget_optionGetD ⟨0, false, 0⟩ hq)
   let hcall (tag : VectorPrefixCall) := encVectorPrefixRequest_mk_budget (budget_const tag) hq
   have hzero : ComputableInSpace (fun _ : α => ⟨.noop, none⟩) enc encVectorPrefixRequest S :=
     budget_const (⟨.noop, none⟩ : VectorPrefixRequest)
@@ -378,8 +358,8 @@ private theorem budget_prefixAsk {α : Type} {enc : α ↪ List Bool} {S : α �
     · by_cases h1 : r.operand = 1 <;> simp [prefixAsk, h0, h1]
 
 private theorem budget_groupAsk {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
-    {q : α → Option VectorSumOffset}
-    (hq : ComputableInSpace q enc (encOption encVectorSumOffset) S) :
+    {q : α → Option IndexedDigitOffset}
+    (hq : ComputableInSpace q enc (encOption encIndexedDigitOffset) S) :
     ComputableInSpace (fun x => groupAsk (q x)) enc encVectorPrefixRequest S :=
   budget_ite (budget_optionIsSome hq)
     (encVectorPrefixRequest_mk_budget (budget_const VectorPrefixCall.operand) hq)
@@ -415,7 +395,7 @@ private noncomputable def prefixSumProc :
     (budget_const 0))
   (it.guard zeroDig enabled).mapAsk (fun (_, q) => VectorPrefixRequest.prefixAsk q)
     (VectorPrefixRequest.budget_prefixAsk
-      (snd encVectorPrefixContext (encOption encVectorSumOffset)))
+      (snd encVectorPrefixContext (encOption encIndexedDigitOffset)))
 
 private noncomputable def groupProc (lines walk : ℕ) :
     Proc encVectorPrefixContext encVectorPrefixRequest encDig encDig :=
@@ -425,7 +405,7 @@ private noncomputable def groupProc (lines walk : ℕ) :
   (it.guard zeroDig (encVectorPrefixContext_aligned_budget hp)).mapAsk
     (fun (_, q) => VectorPrefixRequest.groupAsk q)
     (VectorPrefixRequest.budget_groupAsk
-      (snd encVectorPrefixContext (encOption encVectorSumOffset)))
+      (snd encVectorPrefixContext (encOption encIndexedDigitOffset)))
 
 private noncomputable def operandProc (walk : ℕ) :
     Proc encVectorPrefixContext encVectorPrefixRequest encDig encDig :=
@@ -486,20 +466,21 @@ private noncomputable def modelValue {S : Type} (a : VecCallData) (P m lines wal
 
 private theorem prefixAnswer_eq {S : Type} (a : VecCallData) (P m lines walk x n : ℕ)
     (line : VecGroupDigitCall → S → Dig × S) (p : VectorPrefixContext) (hclock : p.clock = a.clock)
-    (hcount : p.count = n + 1) (r : Option VectorSumOffset) (s : S) :
+    (hcount : p.count = n + 1) (r : Option IndexedDigitOffset) (s : S) :
     modelValue a P m lines walk x line (p.step lines (VectorPrefixRequest.prefixAsk r)) s =
       a.prefixReply P m lines walk x (n + 1) line
         (fun child => a.runVectorPrefix P m lines walk x line n child.place)
-        (vecSumAbsolute p.place r) s := by
+        (IndexedDigitOffset.decodeRequest p.place r) s := by
   cases r with
   | none =>
     simp [modelValue, VectorPrefixContext.readLeaf, VectorPrefixContext.step,
       VectorPrefixContext.stepCall, VectorPrefixRequest.prefixAsk, VecCallData.prefixReply,
-      vecPrefixTarget, vecSumAbsolute]
+      vecPrefixTarget, IndexedDigitOffset.decodeRequest]
   | some o =>
     by_cases h0 : o.operand = 0
     · let j := if o.forward then p.place + o.distance else p.place - o.distance
-      have he : vecSumAbsolute p.place (some o) = some (0, j) := by simp [vecSumAbsolute, h0, j]
+      have he : IndexedDigitOffset.decodeRequest p.place (some o) = some (0, j) := by
+        simp [IndexedDigitOffset.decodeRequest, h0, j]
       cases ht : vecPrefixGroupPlace lines p.clock (dyadicSlack (groups p.clock) n) j <;>
         simp [modelValue, VectorPrefixContext.step, VectorPrefixContext.stepCall,
           VectorPrefixRequest.prefixAsk, VecCallData.prefixReply, vecPrefixTarget,
@@ -507,20 +488,20 @@ private theorem prefixAnswer_eq {S : Type} (a : VecCallData) (P m lines walk x n
     · by_cases h1 : o.operand = 1
       · simp [modelValue, VectorPrefixContext.step, VectorPrefixContext.stepCall,
           VectorPrefixRequest.prefixAsk, VecCallData.prefixReply, vecPrefixTarget,
-          vecSumAbsolute, h1, hcount]
+          IndexedDigitOffset.decodeRequest, h1, hcount]
       · simp [modelValue, VectorPrefixContext.readLeaf, VectorPrefixContext.step,
           VectorPrefixContext.stepCall, VectorPrefixRequest.prefixAsk, VecCallData.prefixReply,
-          vecPrefixTarget, vecSumAbsolute, h0, h1, hcount]
+          vecPrefixTarget, IndexedDigitOffset.decodeRequest, h0, h1, hcount]
 
 private theorem groupAnswer_eq {S : Type} (a : VecCallData) (P m lines walk x : ℕ)
     (line : VecGroupDigitCall → S → Dig × S) (p : VectorPrefixContext) (hclock : p.clock = a.clock)
-    (r : Option VectorSumOffset) (s : S) :
+    (r : Option IndexedDigitOffset) (s : S) :
     modelValue a P m lines walk x line (p.step lines (VectorPrefixRequest.groupAsk r)) s =
       a.runGroupOperand P m x line (vectorOperandPlan a.clock walk p.slack p.place r) s := by
   cases r with
   | none => simp [modelValue, VectorPrefixContext.step, VectorPrefixContext.stepCall,
       VectorPrefixRequest.groupAsk, VectorPrefixContext.readLeaf, VecCallData.runGroupOperand,
-      vectorOperandPlan, vecSumAbsolute]
+      vectorOperandPlan, IndexedDigitOffset.decodeRequest]
   | some o => simp [modelValue, VectorPrefixContext.step, VectorPrefixContext.stepCall,
       VectorPrefixRequest.groupAsk, VectorPrefixContext.operandPlan, VectorPrefixContext.slack,
       hclock]
@@ -720,7 +701,7 @@ private def childShape (p child : VectorPrefixContext) : Prop :=
       (child.count = p.count ∧ phase child < phase p))
 
 private theorem prefixShape (lines : ℕ) {p : VectorPrefixContext} (hp : p.call = .prefixSum)
-    (hc : 0 < p.count) (r : Option VectorSumOffset) :
+    (hc : 0 < p.count) (r : Option IndexedDigitOffset) :
     childShape p (p.step lines (VectorPrefixRequest.prefixAsk r)) := by
   cases r with
   | none => simp [childShape, phase, VectorPrefixRequest.prefixAsk, VectorPrefixContext.step,
@@ -731,7 +712,7 @@ private theorem prefixShape (lines : ℕ) {p : VectorPrefixContext} (hp : p.call
         VectorPrefixContext.stepCall, hp, h0]
     · by_cases h1 : o.operand = 1
       · simp [childShape, phase, VectorPrefixRequest.prefixAsk, VectorPrefixContext.step,
-          VectorPrefixContext.stepCall, vecSumAbsolute, hp, h1]
+          VectorPrefixContext.stepCall, IndexedDigitOffset.decodeRequest, hp, h1]
         omega
       · simp [childShape, phase, VectorPrefixRequest.prefixAsk, VectorPrefixContext.step,
           VectorPrefixContext.stepCall, hp, h0, h1]
@@ -843,15 +824,15 @@ theorem proc_reserve_drop (lines walk : ℕ) {p : VectorPrefixContext} {k : Vect
 
 private theorem length_request_le (q : VectorPrefixRequest) :
     (encVectorPrefixRequest q).length ≤
-      (encOption encVectorSumOffset q.offset).length + (2 * Nat.card VectorPrefixCall + 1) := by
+      (encOption encIndexedDigitOffset q.offset).length + (2 * Nat.card VectorPrefixCall + 1) := by
   have htag := length_encFinite_lt q.call
   rw [encVectorPrefixRequest_apply, length_encPair]
   dsimp only
   omega
 
-private theorem length_prefixAsk_le (r : Option VectorSumOffset) :
+private theorem length_prefixAsk_le (r : Option IndexedDigitOffset) :
     (encVectorPrefixRequest (VectorPrefixRequest.prefixAsk r)).length ≤
-      (encOption encVectorSumOffset r).length + (2 * Nat.card VectorPrefixCall + 1) := by
+      (encOption encIndexedDigitOffset r).length + (2 * Nat.card VectorPrefixCall + 1) := by
   refine (length_request_le _).trans (Nat.add_le_add_right ?_ _)
   cases r with
   | none => rfl
@@ -860,9 +841,9 @@ private theorem length_prefixAsk_le (r : Option VectorSumOffset) :
     · simp [VectorPrefixRequest.prefixAsk, h0]
     · by_cases h1 : r.operand = 1 <;> simp [VectorPrefixRequest.prefixAsk, h0, h1]
 
-private theorem length_groupAsk_le (r : Option VectorSumOffset) :
+private theorem length_groupAsk_le (r : Option IndexedDigitOffset) :
     (encVectorPrefixRequest (VectorPrefixRequest.groupAsk r)).length ≤
-      (encOption encVectorSumOffset r).length + (2 * Nat.card VectorPrefixCall + 1) := by
+      (encOption encIndexedDigitOffset r).length + (2 * Nat.card VectorPrefixCall + 1) := by
   refine (length_request_le _).trans (Nat.add_le_add_right ?_ _)
   cases r <;> rfl
 
@@ -891,7 +872,7 @@ theorem proc_saved_length_le (lines walk : ℕ) :
     have hlen := length_prefixAsk_le r
     change (vectorPrefixFoldProc.enc z).length +
       (encVectorPrefixRequest (VectorPrefixRequest.prefixAsk r)).length ≤ _
-    change _ ≤ (encOption encVectorSumOffset r).length + tag at hlen
+    change _ ≤ (encOption encIndexedDigitOffset r).length + tag at hlen
     have hb := hscale (15 * c + 300 + tag + B)
     omega
   | group =>
@@ -906,7 +887,7 @@ theorem proc_saved_length_le (lines walk : ℕ) :
     have hlen := length_groupAsk_le r
     change ((vectorGroupProc lines walk).enc z).length +
       (encVectorPrefixRequest (VectorPrefixRequest.groupAsk r)).length ≤ _
-    change _ ≤ (encOption encVectorSumOffset r).length + tag at hlen
+    change _ ≤ (encOption encIndexedDigitOffset r).length + tag at hlen
     change ((vectorGroupProc lines walk).enc z).length ≤ (12 * c + 132) * (p.slack + 1) at hz
     have hb := hscale (168 + tag + B)
     rw [Nat.add_mul, Nat.mul_assoc] at hz
@@ -918,10 +899,10 @@ theorem proc_saved_length_le (lines walk : ℕ) :
     have hl := length_request_le (VectorPrefixRequest.operandAsk r)
     have hzero : (VectorPrefixRequest.operandAsk r).offset = none := by cases r <;> rfl
     rw [hzero] at hl
-    have hn : (encOption encVectorSumOffset none).length ≤ 1 := by decide
+    have hn : (encOption encIndexedDigitOffset none).length ≤ 1 := by decide
     change (vectorOperandProc.enc z).length +
       (encVectorPrefixRequest (VectorPrefixRequest.operandAsk r)).length ≤ _
-    change _ ≤ (encOption encVectorSumOffset none).length + tag at hl
+    change _ ≤ (encOption encIndexedDigitOffset none).length + tag at hl
     have hz := hB z
     have hscale := hscale (15 * c + 300 + tag + B)
     omega
@@ -1091,20 +1072,20 @@ private theorem initial_reconstruct {α Z : Type} (lines : ℕ) (init : α → V
     ProcSystem.reconstruct (Z := Z) init (VectorPrefixContext.step lines)
       ((initialRequest, []), a) = { init a with request := initialRequest } := by
   simp [ProcSystem.reconstruct, VectorPrefixContext.step, VectorPrefixContext.stepCall,
-    initialRequest, vecSumAbsolute]
+    initialRequest, IndexedDigitOffset.decodeRequest]
 
 private theorem initial_legal (lines walk : ℕ) (p : VectorPrefixContext)
     (hcount : p.count ≤ groups p.clock) :
     legalContext (localCharge lines walk) p.clock { p with request := initialRequest } := by
   let C := localCharge lines walk
   have hlen := length_request_le initialRequest
-  have hnil : (encOption encVectorSumOffset none).length ≤ 1 := by decide
+  have hnil : (encOption encIndexedDigitOffset none).length ≤ 1 := by decide
   have hC : 2 * Nat.card VectorPrefixCall + 2 ≤ C := by dsimp [C, localCharge]; omega
   have hC₂ : C ≤ C * (p.clock + 1) := by
     simpa only [Nat.mul_one] using Nat.mul_le_mul_left C (Nat.succ_pos p.clock)
   refine ⟨rfl, hcount, fun _ => rfl, ?_⟩
   change (encVectorPrefixRequest initialRequest).length ≤ 2 * (C * (p.clock + 1))
-  change _ ≤ (encOption encVectorSumOffset none).length + _ at hlen
+  change _ ≤ (encOption encIndexedDigitOffset none).length + _ at hlen
   omega
 
 local instance : Inhabited Dig := ⟨zeroDig⟩

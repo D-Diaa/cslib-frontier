@@ -8,7 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorPrefixSum
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CallBudget
 public import CslibFrontier.Computability.StreamArithmetic.ShiftClipProc
+public import CslibFrontier.Computability.StreamArithmetic.RelativeRequest
 import CslibFrontier.Computability.StreamArithmetic.Primitives
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
@@ -42,22 +44,6 @@ open scoped BigOperators
 def vecPrefixScale (lines M : ℕ) : ℕ :=
   (groups M * (2 * lines * (M + 1))).size
 
-/-- The prefix fold starts with one operand for every slack group. -/
-theorem budget_vectorPrefixGroups {α : Type} {enc : α ↪ List Bool} {S M : α → ℕ}
-    (hM : ComputableInSpace M enc encNat S) :
-    ComputableInSpace (fun x => groups (M x)) enc encNat S :=
-  budget_natSucc (budget_comp_linear natLogTwo hM)
-
-/-- Recover a group's slack from the budget and group index in linear register space. -/
-theorem budget_vectorGroupSlack {α : Type} {enc : α ↪ List Bool} {S M j : α → ℕ}
-    (hM : ComputableInSpace M enc encNat S) (hj : ComputableInSpace j enc encNat S) :
-    ComputableInSpace (fun x => dyadicSlack (groups (M x)) (j x)) enc encNat S := by
-  let g := budget_vectorPrefixGroups hM
-  refine budget_twoPow (budget_natSub g (budget_natSucc hj)) ?_
-  refine (BigOLe.of_le fun x => ?_).trans hM.length_le
-  rw [length_encNat_eq_size, groups, ← Nat.log2_eq_log_two, Nat.log2_eq_size_sub_one]
-  omega
-
 /-- The extra place offset that puts an individual group in the full prefix's unit. -/
 def vecPrefixDelay (lines M d : ℕ) : ℕ :=
   vecPrefixScale lines M - vecGroupScale lines d
@@ -74,7 +60,7 @@ theorem budget_vecPrefixGroupPlace {α : Type} {enc : α ↪ List Bool} {S M d t
     (ht : ComputableInSpace t enc encNat S) :
     ComputableInSpace (fun x => vecPrefixGroupPlace lines (M x) (d x) (t x))
       enc (encOption encNat) S := by
-  let hg := budget_vectorPrefixGroups hM
+  let hg := budget_groupCount hM
   let hc := budget_const (encB := encNat) (2 * lines) (encIn := enc) (Bs := S)
   let hwhole := budget_comp_linear natSize (budget_natMul hg (budget_natMul hc (budget_natSucc hM)))
   let hgroup := budget_comp_linear natSize (budget_natMul hc hd)
@@ -154,7 +140,7 @@ theorem budget_vecPrefixTarget {α : Type} {enc : α ↪ List Bool} {S M count :
       enc encVecPrefixTarget S := by
   let someQ := budget_optionGetD (0, 0) hq
   let hn := budget_natPred hc
-  let hd := budget_vectorGroupSlack hM hn
+  let hd := budget_groupSlack hM hn
   let hp := budget_vecPrefixGroupPlace lines hM hd someQ.snd'
   let hg := budget_optionSome
     (budget_sumInl (encC := encVecFoldTarget)
@@ -267,149 +253,55 @@ theorem prefixFold_request_bounds {encQ : Option (ℕ × ℕ) ↪ List Bool}
   change t + 1 ≤ j + 1 + 4 at hj'
   exact ⟨hi, by omega, by omega⟩
 
-/-- Empty request, or the framed binary operand number followed by the binary digit place. -/
-abbrev encVectorSumRequest : Option (ℕ × ℕ) ↪ List Bool := encOption (encPair encNat encNat)
-
 private theorem vectorSum_some_space :
     ComputableInSpace (some : ℕ × ℕ → Option (ℕ × ℕ)) (encPair encNat encNat)
-      encVectorSumRequest fun q => (encPair encNat encNat q).length :=
+      encIndexedDigitRequest fun q => (encPair encNat encNat q).length :=
   budget_optionSome (budget_id (.refl _))
 
-/-- The operand and signed displacement from the caller's digit place. -/
-structure VectorSumOffset where
-  /-- Index of the requested operand. -/
-  operand : ℕ
-  /-- Whether the displacement increases the digit place. -/
-  forward : Bool
-  /-- Magnitude of the displacement. -/
-  distance : ℕ
-
-/-- Frame the binary operand index and direction bit before the binary distance. -/
-enc_structure encVectorSumOffset : VectorSumOffset where
-  operand : encNat, forward : encBool, distance : encNat
-
-private def vecSumOffset (t : ℕ) (q : Option (ℕ × ℕ)) : Option VectorSumOffset :=
-  q.map fun (i, j) =>
-    if t ≤ j then ⟨i, true, j - t⟩ else ⟨i, false, t - j⟩
-
-private theorem budget_vecSumOffset {α : Type} {enc : α ↪ List Bool} {S t : α → ℕ}
-    {q : α → Option (ℕ × ℕ)} (ht : ComputableInSpace t enc encNat S)
-    (hq : ComputableInSpace q enc encVectorSumRequest S) :
-    ComputableInSpace (fun x => vecSumOffset (t x) (q x)) enc
-      (encOption encVectorSumOffset) S := by
-  let r := budget_optionGetD (0, 0) hq
-  refine (budget_ite (budget_optionIsSome hq)
-    (budget_optionSome (budget_ite (budget_natLe ht r.snd')
-      (encVectorSumOffset_mk_budget r.fst' (budget_const true) (budget_natSub r.snd' ht))
-      (encVectorSumOffset_mk_budget r.fst' (budget_const false) (budget_natSub ht r.snd'))))
-    (budget_const none)).of_enc_eq ?_
-  intro x
-  cases q x with
-  | none => simp [vecSumOffset]
-  | some ij =>
-    obtain ⟨i, j⟩ := ij
-    simp [vecSumOffset, apply_ite]
-
-/-- Reconstruct the operand and its absolute place from the waiting procedure's place. -/
-@[expose] def vecSumAbsolute (t : ℕ) (q : Option VectorSumOffset) : Option (ℕ × ℕ) :=
-  q.map fun r => (r.operand, if r.forward then t + r.distance else t - r.distance)
-
-/-- Reconstruct an absolute request in the same budget as the caller's context. -/
-theorem budget_vecSumAbsolute {α : Type} {enc : α ↪ List Bool} {S t : α → ℕ}
-    {q : α → Option VectorSumOffset} (ht : ComputableInSpace t enc encNat S)
-    (hq : ComputableInSpace q enc (encOption encVectorSumOffset) S) :
-    ComputableInSpace (fun x => vecSumAbsolute (t x) (q x)) enc encVectorSumRequest S := by
-  let r := budget_optionGetD (⟨0, false, 0⟩ : VectorSumOffset) hq
-  let d := encVectorSumOffset_distance_budget r
-  refine (budget_ite (budget_optionIsSome hq)
-    (budget_optionSome (budget_prod (encVectorSumOffset_operand_budget r)
-      (budget_ite (encVectorSumOffset_forward_budget r) (budget_natAdd ht d) (budget_natSub ht d))))
-    (budget_const none)).of_enc_eq ?_
-  intro x
-  cases q x <;> simp [vecSumAbsolute]
-
 /-- Recover a group operand plan from the saved relative request and the waiting place. -/
-@[expose] noncomputable def vectorOperandPlan (M walk d t : ℕ) (q : Option VectorSumOffset) :
+@[expose] noncomputable def vectorOperandPlan (M walk d t : ℕ) (q : Option IndexedDigitOffset) :
     Option VecGroupDigitPlan :=
-  (vecSumAbsolute t q).bind fun (i, j) => vecGroupDigitPlan M walk d i j
+  (IndexedDigitOffset.decodeRequest t q).bind fun (i, j) => vecGroupDigitPlan M walk d i j
 
 /-- Reconstruct the operand context in the register budget, independently of the cursor. -/
 theorem budget_vectorOperandPlan {α : Type} {enc : α ↪ List Bool} {S M d t : α → ℕ}
-    {q : α → Option VectorSumOffset} (walk : ℕ)
+    {q : α → Option IndexedDigitOffset} (walk : ℕ)
     (hM : ComputableInSpace M enc encNat S) (hd : ComputableInSpace d enc encNat S)
     (ht : ComputableInSpace t enc encNat S)
-    (hq : ComputableInSpace q enc (encOption encVectorSumOffset) S) (hslack : d ≼ S) :
+    (hq : ComputableInSpace q enc (encOption encIndexedDigitOffset) S) (hslack : d ≼ S) :
     ComputableInSpace (fun x => vectorOperandPlan (M x) walk (d x) (t x) (q x))
       enc (encOption encVecGroupDigitPlan) S := by
-  let r := budget_vecSumAbsolute ht hq
+  let r := IndexedDigitOffset.budget_decodeRequest ht hq
   let pair := budget_optionGetD (0, 0) r
   refine (budget_ite (budget_optionIsSome r)
     (budget_vecGroupDigitPlan walk hM hd pair.fst' pair.snd' hslack)
     (budget_const none)).of_enc_eq ?_
   intro x
-  cases h : vecSumAbsolute (t x) (q x) with
+  cases h : IndexedDigitOffset.decodeRequest (t x) (q x) with
   | none => simp [vectorOperandPlan, h]
   | some ij =>
     obtain ⟨i, j⟩ := ij
     simp [vectorOperandPlan, h]
 
 /-- The reconstructed earlier task pays at least the group's slack in table budget. -/
-theorem vectorOperandPlan_clock_add_slack_le (M walk d t : ℕ) (q : Option VectorSumOffset)
+theorem vectorOperandPlan_clock_add_slack_le (M walk d t : ℕ) (q : Option IndexedDigitOffset)
     {p : VecGroupDigitPlan} (h : vectorOperandPlan M walk d t q = some p) :
     p.digit.walk.clock + d ≤ M := by
   obtain ⟨⟨i, j⟩, -, hplan⟩ := Option.bind_eq_some_iff.mp h
   exact vecGroupDigitPlan_clock_add_slack_le M walk d i j hplan
 
-private theorem vecSumAbsolute_offset (t : ℕ) (q : Option (ℕ × ℕ)) :
-    vecSumAbsolute t (vecSumOffset t q) = q := by
-  obtain _ | ⟨i, j⟩ := q
-  · rfl
-  by_cases h : t ≤ j
-  · simp [vecSumAbsolute, vecSumOffset, h, Nat.add_sub_of_le h]
-  · simp [vecSumAbsolute, vecSumOffset, h, Nat.sub_sub_self (by omega : j ≤ t)]
-
-private theorem vecSumOffset_length (t i j B : ℕ) (h₁ : j ≤ t + B) (h₂ : t ≤ j + B) :
-    (encOption encVectorSumOffset (vecSumOffset t (some (i, j)))).length ≤
-      2 * i.size + B.size + 5 := by
-  have hi := Nat.size_eq_bits_len i
-  have hB := Nat.size_eq_bits_len B
-  by_cases h : t ≤ j
-  · have hb : (j - t).bits.length ≤ B.bits.length := by
-      simpa only [Nat.size_eq_bits_len] using Nat.size_le_size (show j - t ≤ B by omega)
-    simp [vecSumOffset, h, encVectorSumOffset_apply]
-    omega
-  · have hb : (t - j).bits.length ≤ B.bits.length := by
-      simpa only [Nat.size_eq_bits_len] using Nat.size_le_size (show t - j ≤ B by omega)
-    simp [vecSumOffset, h, encVectorSumOffset_apply]
-    omega
-
-private noncomputable def relativeVectorSum {Par : Type} {encP : Par ↪ List Bool}
-    (p : Proc encP encVectorSumRequest encDig encDig) (place : Par → ℕ)
-    (hp : ComputableInSpace place encP encNat fun x => (encP x).length) :
-    Proc encP (encOption encVectorSumOffset) encDig encDig :=
-  p.mapAsk (fun (x, q) => vecSumOffset (place x) q)
-    (budget_vecSumOffset (budget_comp_linear hp (fst encP encVectorSumRequest))
-      (snd encP encVectorSumRequest))
-
-private theorem run_relativeVectorSum {Par S : Type} {encP : Par ↪ List Bool}
-    (p : Proc encP encVectorSumRequest encDig encDig) (place : Par → ℕ)
-    (hp : ComputableInSpace place encP encNat fun x => (encP x).length) (x : Par)
-    (oracle : Option (ℕ × ℕ) → S → Dig × S) (s : S) :
-    ((relativeVectorSum p place hp).script x).run
-      (fun q => oracle (vecSumAbsolute (place x) q)) s = (p.script x).run oracle s :=
-  Proc.run_mapAsk (vecSumOffset (place x)) _ (fun q _ => by rw [vecSumAbsolute_offset]) s
-
-private noncomputable def prefixSumProc : Proc encNat encVectorSumRequest encDig encDig :=
+private noncomputable def prefixSumProc : Proc encNat encIndexedDigitRequest encDig encDig :=
   (sumProc encDig vectorSum_some_space).comap (fun t => (t, 1, 1, 2))
     (budget_prod (budget_id (.refl _)) (budget_const (1, 1, 2)))
 
 /-- The arithmetic procedure of one vector prefix addition. It reconstructs the absolute place
 from its waiting context, and saves only the operand and displacement across a request. -/
-noncomputable def vectorPrefixFoldProc : Proc encNat (encOption encVectorSumOffset) encDig encDig :=
-  relativeVectorSum prefixSumProc id (budget_id (.refl _))
+noncomputable def vectorPrefixFoldProc :
+    Proc encNat (encOption encIndexedDigitOffset) encDig encDig :=
+  relativeDigitRequests prefixSumProc (budget_id (.refl _))
 
 private noncomputable def groupSumProc (lines walk : ℕ) :
-    Proc (encPair encUnary encNat) encVectorSumRequest encDig encDig :=
+    Proc (encPair encUnary encNat) encIndexedDigitRequest encDig encDig :=
   (sumProc encDig vectorSum_some_space).comap (fun q => vecGroupPar lines walk q.1 q.2) (by
     have hu := fst encUnary encNat
     apply budget_vecGroupPar lines walk (budget_unaryToNat hu) (snd encUnary encNat)
@@ -418,55 +310,55 @@ private noncomputable def groupSumProc (lines walk : ℕ) :
 /-- The arithmetic procedure of one vector group. Its parameter contains the slack in unary
 and the digit place in binary. Requests save only the operand and displacement. -/
 noncomputable def vectorGroupProc (lines walk : ℕ) :
-    Proc (encPair encUnary encNat) (encOption encVectorSumOffset) encDig encDig :=
-  relativeVectorSum (groupSumProc lines walk) Prod.snd (snd encUnary encNat)
+    Proc (encPair encUnary encNat) (encOption encIndexedDigitOffset) encDig encDig :=
+  relativeDigitRequests (groupSumProc lines walk) (snd encUnary encNat)
 
 /-- The native group scan saves a frame and an operand request linear in the slack. -/
 theorem vectorGroupProc_saves {lines walk d t : ℕ} {z : (vectorGroupProc lines walk).Z}
-    {q : Option VectorSumOffset} (h : (vectorGroupProc lines walk).Saves (d, t) z q) :
+    {q : Option IndexedDigitOffset} (h : (vectorGroupProc lines walk).Saves (d, t) z q) :
     ((vectorGroupProc lines walk).enc z).length ≤
         (12 * (80 * walk + lines + 2) + 132) * (d + 1) ∧
-      (encOption encVectorSumOffset q).length ≤ 3 * (vecGroupCount lines walk d).size + 10 ∧
-      (vecSumAbsolute t q = none ∨ ∃ i < vecGroupCount lines walk d, ∃ j,
-        vecSumAbsolute t q = some (i, j) ∧
+      (encOption encIndexedDigitOffset q).length ≤ 3 * (vecGroupCount lines walk d).size + 10 ∧
+      (IndexedDigitOffset.decodeRequest t q = none ∨ ∃ i < vecGroupCount lines walk d, ∃ j,
+        IndexedDigitOffset.decodeRequest t q = some (i, j) ∧
         j ≤ t + ((vecGroupCount lines walk d).size - vecGroupScale lines d) + 4 ∧
         t ≤ j + vecGroupScale lines d + 4) := by
   obtain ⟨req, hsave, rfl⟩ := h
   obtain ⟨hframe, hreq⟩ := vecGroupSum_saves vectorSum_some_space
     (lines := lines) (walk := walk) (d := d) (t := t) hsave
-  rw [vecSumAbsolute_offset]
+  rw [IndexedDigitOffset.decodeRequest_ofRequest]
   refine ⟨hframe, ?_, hreq⟩
   rcases hreq with rfl | ⟨i, hi, j, rfl, hj, hj'⟩
-  · simp [vecSumOffset]
+  · simp [IndexedDigitOffset.ofRequest]
   let W := (vecGroupCount lines walk d).size
   have hw : vecGroupScale lines d ≤ W := vecGroupScale_le_width lines walk d
   have hi' : i.size ≤ W := Nat.size_le_size hi.le
   have hj₁ : j ≤ t + (W + 4) := by omega
   have hj₂ : t ≤ j + (W + 4) := by omega
-  apply (vecSumOffset_length t i j (W + 4) hj₁ hj₂).trans
+  apply (IndexedDigitOffset.length_ofRequest t i j (W + 4) hj₁ hj₂).trans
   have hw' : (W + 4).size ≤ W + 4 := Nat.size_le_self _
   omega
 
 /-- The addition saves a constant-size frame and a constant-size request for one
 of its two children, regardless of the absolute place of the digit. -/
 theorem vectorPrefixFoldProc_saves {t : ℕ} {z : vectorPrefixFoldProc.Z}
-    {q : Option VectorSumOffset} (h : vectorPrefixFoldProc.Saves t z q) :
+    {q : Option IndexedDigitOffset} (h : vectorPrefixFoldProc.Saves t z q) :
     (vectorPrefixFoldProc.enc z).length ≤ 134 ∧
-      (encOption encVectorSumOffset q).length ≤ 11 ∧
-      (vecSumAbsolute t q = none ∨ ∃ i < 2, ∃ j,
-        vecSumAbsolute t q = some (i, j) ∧ j ≤ t + 5 ∧ t ≤ j + 4) := by
+      (encOption encIndexedDigitOffset q).length ≤ 11 ∧
+      (IndexedDigitOffset.decodeRequest t q = none ∨ ∃ i < 2, ∃ j,
+        IndexedDigitOffset.decodeRequest t q = some (i, j) ∧ j ≤ t + 5 ∧ t ≤ j + 4) := by
   obtain ⟨req, hs, rfl⟩ := h
   have hs' : (sumProc encDig vectorSum_some_space).Saves (t, 1, 1, 2) z req := hs
   dsimp only [id]
-  rw [vecSumAbsolute_offset]
+  rw [IndexedDigitOffset.decodeRequest_ofRequest]
   refine ⟨prefixFold_frame_le vectorSum_some_space hs', ?_⟩
   obtain _ | ⟨i, j⟩ := req
   · refine ⟨?_, .inl rfl⟩
-    change (encOption encVectorSumOffset none).length ≤ 11
+    change (encOption encIndexedDigitOffset none).length ≤ 11
     decide
   obtain ⟨hi, hj, hj'⟩ := prefixFold_request_bounds vectorSum_some_space hs'
   have hi' : i.size ≤ 1 := Nat.size_le_size (show i ≤ 1 by omega)
-  have hlen := vecSumOffset_length t i j 5 hj (by omega)
+  have hlen := IndexedDigitOffset.length_ofRequest t i j 5 hj (by omega)
   have h5 : (5 : ℕ).size = 3 := by decide
   exact ⟨hlen.trans (by omega), .inr ⟨i, hi, j, rfl, hj, hj'⟩⟩
 
@@ -612,7 +504,8 @@ theorem run_vectorPrefixFoldProc {P L : ℕ} [Fact P.Prime]
         line b s = (read b.line b.request.context b.request.place, s)) →
     (∀ j, earlier ⟨n, j⟩ s = (prefixFoldDigits operand n j, s)) →
     (vectorPrefixFoldProc.script t).run
-      (fun q => a.prefixReply P HP.m L walk x.val (n + 1) line earlier (vecSumAbsolute t q)) s =
+      (fun q => a.prefixReply P HP.m L walk x.val (n + 1) line earlier
+        (IndexedDigitOffset.decodeRequest t q)) s =
       (prefixFoldDigits operand (n + 1) t, s) := by
   intro a d operand hline hearlier
   have htotal := (prefixDigits_spec (HP := HP) v M walk σ x Z read hread hZ).1
@@ -621,8 +514,9 @@ theorem run_vectorPrefixFoldProc {P L : ℕ} [Fact P.Prime]
   have hgroupNorm := (groupDigits_spec (HP := HP) v M walk d σ x Z read (fun i b env hb =>
     hread i b (by have := dyadicSlack_pos (groups M) n; omega) env) hZ).1
   let oracle := a.prefixReply P HP.m L walk x.val (n + 1) line earlier
-  change (vectorPrefixFoldProc.script t).run (fun q => oracle (vecSumAbsolute t q)) s = _
-  refine (run_relativeVectorSum prefixSumProc id (budget_id (.refl _)) t oracle s).trans ?_
+  change (vectorPrefixFoldProc.script t).run
+    (fun q => oracle (IndexedDigitOffset.decodeRequest t q)) s = _
+  refine (run_relativeDigitRequests prefixSumProc (budget_id (.refl _)) t oracle s).trans ?_
   rw [prefixSumProc, Proc.script_comap]
   refine run_prefixFoldDigits_succ vectorSum_some_space operand n t oracle s ?_
     (fun j => by simpa [oracle, VecCallData.prefixReply, vecPrefixTarget, a] using hearlier j)
@@ -636,7 +530,7 @@ theorem run_vectorPrefixFoldProc {P L : ℕ} [Fact P.Prime]
   | none => rfl
   | some u =>
     simp only [Option.map_some, Option.elim_some, VecCallData.runVectorGroup]
-    refine (run_relativeVectorSum (groupSumProc L walk) Prod.snd (snd encUnary encNat) (d, u)
+    refine (run_relativeDigitRequests (groupSumProc L walk) (snd encUnary encNat) (d, u)
       (a.groupReply P HP.m walk d x.val line) s).trans ?_
     rw [groupSumProc, Proc.script_comap]
     exact a.run_groupDigits vectorSum_some_space P HP.m L walk d x.val u read
@@ -649,7 +543,8 @@ theorem run_vectorPrefixFoldProc {P L : ℕ} [Fact P.Prime]
   | 0, _, s => (zeroDig, s)
   | n + 1, t, s => (vectorPrefixFoldProc.script t).run
       (fun q => a.prefixReply P m lines walk x (n + 1) line
-        (fun child => a.runVectorPrefix P m lines walk x line n child.place) (vecSumAbsolute t q)) s
+        (fun child => a.runVectorPrefix P m lines walk x line n child.place)
+        (IndexedDigitOffset.decodeRequest t q)) s
 
 open Classical in
 /-- The complete prefix run returns the specified digit and restores the shared state

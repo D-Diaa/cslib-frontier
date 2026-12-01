@@ -8,6 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowStep
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpaceLib
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatPow
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
 
 /-!
 # Stack payment for estimator row calls
@@ -31,7 +34,23 @@ public section
 
 namespace Matrix.HierarchyParams.H4RankEnvironment
 
-open Cslib.RowCompression
+open Cslib.RowCompression Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
+
+/-- Compute the number of slack groups from the table budget. -/
+theorem budget_groupCount {α : Type} {enc : α ↪ List Bool} {S M : α → ℕ}
+    (hM : ComputableInSpace M enc encNat S) :
+    ComputableInSpace (fun x => groups (M x)) enc encNat S :=
+  budget_natSucc (budget_comp_linear natLogTwo hM)
+
+/-- Recover a group's slack from the budget and group index in linear register space. -/
+theorem budget_groupSlack {α : Type} {enc : α ↪ List Bool} {S M j : α → ℕ}
+    (hM : ComputableInSpace M enc encNat S) (hj : ComputableInSpace j enc encNat S) :
+    ComputableInSpace (fun x => dyadicSlack (groups (M x)) (j x)) enc encNat S := by
+  let g := budget_groupCount hM
+  refine budget_twoPow (budget_natSub g (budget_natSucc hj)) ?_
+  refine (BigOLe.of_le fun x => ?_).trans hM.length_le
+  rw [length_encNat_eq_size, groups, ← Nat.log2_eq_log_two, Nat.log2_eq_size_sub_one]
+  omega
 
 /-- The table budget, group and evaluation tier of a compressed-row call. Calls within a group
 go toward larger tiers. -/

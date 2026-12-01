@@ -18,10 +18,13 @@ import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVi
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowEstimateDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.SinglePortDigit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorLineDigits
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowInputSchedule
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorPrefixSchedule
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorWalkSpace
 
 /-! # Boundaries of a numbered descriptor at the first matrix -/
+
+open Cslib.StreamArithmetic
 
 open Matrix Matrix.HierarchyParams Matrix.HierarchyParams.H4RankEnvironment
 open Cslib.LogSpaceEstimation
@@ -198,13 +201,22 @@ example :
 
 -- A saved digit request cannot read the first descriptor beyond the end of a group.
 example {z : (descriptorIncrementProc 3 1 2).Z}
-    (h : (descriptorIncrementProc 3 1 2).Saves ⟨1, 0⟩ z (some (descCount 3 1 2 1, 0))) :
+    (h : (descriptorIncrementProc 3 1 2).Saves ⟨1, 0⟩ z
+      (IndexedDigitOffset.ofRequest 0 (some (descCount 3 1 2 1, 0)))) :
     False := by
   obtain ⟨_, hs⟩ := descriptorIncrementProc_saves 3 1 2
   rcases (hs h).2 with hnone | ⟨_, hi, _, heq, -, -⟩
   · cases hnone
-  · cases heq
+  · rw [IndexedDigitOffset.decodeRequest_ofRequest] at heq
+    cases heq
     exact (lt_irrefl _) hi
+
+-- A previous-group request recomputes both the absolute place and the preceding group.
+example :
+    RowInputContext.step ⟨7, 2, 100, .input, 0⟩
+      ⟨.previousEntry, IndexedDigitOffset.ofRequest 100 (some (0, 104))⟩ =
+      ⟨7, 1, 104, .previousEntry, 0⟩ := by
+  simp [RowInputContext.step, IndexedDigitOffset.decodeRequest_ofRequest]
 
 -- At modulus three the sides at exponents zero and one are three and two. The first
 -- nonzero coefficient digit is at place nine. Preparation with dyadic exponent two
@@ -503,8 +515,8 @@ example :
 
 -- Both directions reconstruct the place from the waiting procedure's digit.
 example :
-    vecSumAbsolute 100 (some ⟨37, true, 5⟩) = some (37, 105) ∧
-    vecSumAbsolute 100 (some ⟨37, false, 4⟩) = some (37, 96) := by
+    IndexedDigitOffset.decodeRequest 100 (some ⟨37, true, 5⟩) = some (37, 105) ∧
+    IndexedDigitOffset.decodeRequest 100 (some ⟨37, false, 4⟩) = some (37, 96) := by
   decide
 
 open Cslib.SignedDigitStream Cslib.StreamArithmetic Turing.MultiTapeTM in

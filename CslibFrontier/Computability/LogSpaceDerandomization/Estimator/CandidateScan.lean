@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Desc
 public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.CandidateLookup
 public import CslibFrontier.Computability.Catalytic.VertexEqualityProc
 public import CslibFrontier.Computability.Catalytic.VertexEqualitySpace
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CallBudget
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcAnswer
@@ -516,7 +517,7 @@ private theorem budget_ordinalBound (m l K N : ℕ) {α : Type} {enc : α ↪ Li
       (fun x => (descriptorCandidateCount m l K N (groups (clock x)) (group x), ordinal x))
       enc Proc.encBoundPos S := by
   have hgroups : ComputableInSpace (fun x => groups (clock x)) enc encNat S :=
-    budget_natSucc (budget_comp_linear natLogTwo (budget_unaryToNat ht))
+    budget_groupCount (budget_unaryToNat ht)
   have hd : (fun x => dyadicSlack (groups (clock x)) (group x)) ≼ S := by
     obtain ⟨C, hC⟩ := ht.length_le
     refine ⟨C + 1, fun x => (dyadicSlack_groups_le _ _).trans ?_⟩

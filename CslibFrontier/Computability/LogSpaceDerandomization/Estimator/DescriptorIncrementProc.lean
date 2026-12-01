@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorSpace
 public import CslibFrontier.Computability.StreamArithmetic.NumProc
+public import CslibFrontier.Computability.StreamArithmetic.RelativeRequest
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
@@ -46,9 +47,6 @@ structure DescriptorIncrementQuery where
 enc_structure encDescriptorIncrementQuery : DescriptorIncrementQuery where
   slack : encUnary, place : encNat
 
-/-- An empty request, or the binary descriptor number and binary digit place. -/
-abbrev encDescriptorDigitRequest : Option (ℕ × ℕ) ↪ List Bool := encOption (encPair encNat encNat)
-
 /-- A width for the sum residue that covers the logarithm of the descriptor count. -/
 def descriptorSumWidth (m l N d : ℕ) : ℕ := (80 * l + 2 * N + kindCount m + 2) * (d + 1)
 
@@ -82,13 +80,15 @@ private theorem sumParams_space (m l N : ℕ) :
 
 private theorem some_space :
     ComputableInSpace (some : ℕ × ℕ → Option (ℕ × ℕ)) (encPair encNat encNat)
-      encDescriptorDigitRequest fun q => (encPair encNat encNat q).length :=
+      encIndexedDigitRequest fun q => (encPair encNat encNat q).length :=
   budget_optionSome (budget_id (.refl _))
 
 /-- Sum the contribution digits of the descriptors below the group's count. -/
 noncomputable def descriptorIncrementProc (m l N : ℕ) :
-    Proc encDescriptorIncrementQuery encDescriptorDigitRequest encDig encDig :=
-  (sumProc encDig some_space).comap (sumParams m l N) (sumParams_space m l N)
+    Proc encDescriptorIncrementQuery (encOption encIndexedDigitOffset) encDig encDig :=
+  relativeDigitRequests
+    ((sumProc encDig some_space).comap (sumParams m l N) (sumParams_space m l N))
+    (encDescriptorIncrementQuery_place_budget (budget_id (.refl _)))
 
 /-- The digit of the sum of the contributions, in the same unit as its operands. -/
 def descriptorIncrementDigit (m l N d : ℕ) (term : ℕ → ℕ → Dig) (t : ℕ) : Dig :=
@@ -98,18 +98,20 @@ def descriptorIncrementDigit (m l N d : ℕ) (term : ℕ → ℕ → Dig) (t : �
 /-- The sum procedure computes the increment digit when the aggregate is in the unit range.
 Only descriptor numbers below the count need answers. -/
 theorem run_descriptorIncrementProc (m l N : ℕ) (q : DescriptorIncrementQuery)
-    (term : ℕ → ℕ → Dig) {S : Type} (oracle : Option (ℕ × ℕ) → S → Dig × S) (s : S)
-    (hterm : ∀ i < descCount m l N q.slack, ∀ t, oracle (some (i, t)) s = (term i t, s))
+    (term : ℕ → ℕ → Dig) {S : Type} (oracle : Option IndexedDigitOffset → S → Dig × S) (s : S)
+    (hterm : ∀ i < descCount m l N q.slack, ∀ t,
+      oracle (IndexedDigitOffset.ofRequest q.place (some (i, t))) s = (term i t, s))
     (hn : (oracle none s).2 = s)
     (hnorm : |∑ i ∈ range (descCount m l N q.slack), streamVal (fun t => (term i t).val)| ≤ 1) :
     ((descriptorIncrementProc m l N).script q).run oracle s =
       (descriptorIncrementDigit m l N q.slack term q.place, s) := by
-  rw [descriptorIncrementProc, Proc.script_comap]
+  rw [descriptorIncrementProc, run_relativeDigitRequests_encoded, Proc.script_comap]
   refine run_sumProc encDig some_space (sumParams m l N q) hterm hn (descCount_le_width ..) ?_
   simpa [sumParams, div_self (by positivity : (2 : ℝ) ^ descriptorSumWidth m l N q.slack ≠ 0)]
     using hnorm
 
-private theorem descriptorIncrementDigit_sum (m l N d : ℕ) (term : ℕ → ℕ → Dig)
+/-- The sum digit stream represents the sum of the contribution streams in their shared unit. -/
+theorem descriptorIncrementDigit_sum (m l N d : ℕ) (term : ℕ → ℕ → Dig)
     (hnorm : |∑ i ∈ range (descCount m l N d), streamVal (fun t => (term i t).val)| ≤ 1) :
     (streamVal fun t => (descriptorIncrementDigit m l N d term t).val) =
       ∑ i ∈ range (descCount m l N d), streamVal (fun t => (term i t).val) := by
@@ -155,37 +157,53 @@ theorem descriptorIncrementDigit_value {HP : FourthRootHierarchyParams 16 1 16 3
   have hv := descriptorIncrementDigit_sum HP.m p.walk N d term hnorm
   exact ⟨hnorm, (congrArg (U * ·) hv).trans hsum⟩
 
-/-- The sum uses a frame of length linear in the group slack plus one. Each nonempty
-request gives a descriptor in range and a place at most the sum width plus four beyond the
-output place. It can go at most four places below the output place. -/
+/-- The sum saves a frame and a relative request of total length linear in group slack.
+A decoded request selects an in-range descriptor and a place at most the sum width plus
+four beyond the output place. It can go at most four places below the output place. -/
 theorem descriptorIncrementProc_saves (m l N : ℕ) :
     ∃ C : ℕ, ∀ {q : DescriptorIncrementQuery} {z : (descriptorIncrementProc m l N).Z}
-      {req : Option (ℕ × ℕ)}, (descriptorIncrementProc m l N).Saves q z req →
-      ((descriptorIncrementProc m l N).enc z).length ≤ C * (q.slack + 1) ∧
+      {req : Option IndexedDigitOffset}, (descriptorIncrementProc m l N).Saves q z req →
+      ((descriptorIncrementProc m l N).enc z).length +
+          ((encOption encIndexedDigitOffset) req).length + 1 ≤ C * (q.slack + 1) ∧
         (req = none ∨ ∃ i < descCount m l N q.slack, ∃ t,
-          req = some (i, t) ∧ t ≤ q.place + descriptorSumWidth m l N q.slack + 4 ∧
-            q.place ≤ t + 4) := by
+          IndexedDigitOffset.decodeRequest q.place req = some (i, t) ∧
+            t ≤ q.place + descriptorSumWidth m l N q.slack + 4 ∧ q.place ≤ t + 4) := by
   let c := 80 * l + 2 * N + kindCount m + 2
-  refine ⟨12 * c + 122, fun {q z req} h => ?_⟩
+  refine ⟨15 * c + 132, fun {q z req} h => ?_⟩
   let r := descriptorSumWidth m l N q.slack
   let count := descCount m l N q.slack
-  have h' : (sumProc encDig some_space).Saves (q.place, r, r, count) z req := h
+  obtain ⟨absolute, hsave, rfl⟩ := h
+  have h' : (sumProc encDig some_space).Saves (q.place, r, r, count) z absolute := hsave
   have hcount : (encNat count).length ≤ r + 1 :=
     length_encNat_le_of_lt_two_pow ((descCount_le_width m l N q.slack).trans_lt
       (Nat.pow_lt_pow_right (by decide) (Nat.lt_succ_self r)))
   have hlen := length_sumProc_le_width encDig some_space h'
-  have hsize : 12 * r + 122 ≤ (12 * c + 122) * (q.slack + 1) := by
-    change 12 * (c * (q.slack + 1)) + 122 ≤ (12 * c + 122) * (q.slack + 1)
+  have hsize : 15 * r + 132 ≤ (15 * c + 132) * (q.slack + 1) := by
+    change 15 * (c * (q.slack + 1)) + 132 ≤ (15 * c + 132) * (q.slack + 1)
     rw [← Nat.mul_assoc, Nat.add_mul]
-    exact Nat.add_le_add_left (Nat.le_mul_of_pos_right 122 (Nat.succ_pos q.slack)) _
+    exact Nat.add_le_add_left (Nat.le_mul_of_pos_right 132 (Nat.succ_pos q.slack)) _
   have hframe : ((descriptorIncrementProc m l N).enc z).length ≤ 12 * r + 122 := by
     change ((sumProc encDig some_space).enc z).length ≤ _
     exact hlen.trans (by omega)
-  refine ⟨hframe.trans hsize, ?_⟩
-  obtain _ | ⟨i, t⟩ := req
-  · exact .inl rfl
-  obtain ⟨-, hi, ht, ht'⟩ := length_sumProc_le encDig some_space h'
-  change q.place + r ≤ t + r + 4 at ht'
-  exact .inr ⟨i, hi, t, rfl, ht, by omega⟩
+  obtain _ | ⟨i, t⟩ := absolute
+  · have hs : ((encOption encIndexedDigitOffset)
+        (IndexedDigitOffset.ofRequest q.place none)).length = 0 := rfl
+    refine ⟨le_trans ?_ hsize, .inl rfl⟩
+    change ((descriptorIncrementProc m l N).enc z).length +
+      ((encOption encIndexedDigitOffset) (IndexedDigitOffset.ofRequest q.place none)).length + 1 ≤ _
+    omega
+  · obtain ⟨-, hi, ht, ht'⟩ := length_sumProc_le encDig some_space h'
+    change q.place + r ≤ t + r + 4 at ht'
+    have hwidth : i.size ≤ r := Nat.size_le.2 (hi.trans_le (descCount_le_width m l N q.slack))
+    have hdist : (r + 4).size ≤ r + 4 := by
+      rw [← length_encNat_eq_size]
+      exact length_encNat_le_self _
+    have hrequest := IndexedDigitOffset.length_ofRequest q.place i t (r + 4) (by omega) (by omega)
+    refine ⟨le_trans ?_ hsize, .inr ⟨i, hi, t, ?_, ht, by omega⟩⟩
+    · change ((descriptorIncrementProc m l N).enc z).length +
+        ((encOption encIndexedDigitOffset)
+          (IndexedDigitOffset.ofRequest q.place (some (i, t)))).length + 1 ≤ _
+      omega
+    · exact IndexedDigitOffset.decodeRequest_ofRequest q.place (some (i, t))
 
 end Matrix.HierarchyParams.H4RankEnvironment

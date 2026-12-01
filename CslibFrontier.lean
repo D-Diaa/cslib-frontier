@@ -3787,6 +3787,7 @@ public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinct.D
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigOLe
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Diagram.Replacement.Realizes
 public import CslibFrontier.Logics.BooleanClone.ConstantsLattice
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowInputSchedule
 public import CslibFrontier.Algorithms.Reachability.MinIsolation.Subdivision
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.ChanHe.TraversalConstruct
 public import CslibFrontier.Logics.Propositional.Algebraic.PolynomialCalculus.Composition
@@ -10032,6 +10033,7 @@ public import CslibFrontier.Foundations.Analysis.SpecialFunctions.Sqrt
 public import CslibFrontier.Logics.Propositional.ClauseSet.Sparsification.CountingTreeBounds
 public import CslibFrontier.Computability.Complexity.Problems.StronglyConnected.Completeness
 public import CslibFrontier.Foundations.RingTheory.MvPolynomial.PurePower.Relations
+public import CslibFrontier.Computability.StreamArithmetic.RelativeRequest
 public import CslibFrontier.DataStructure.Dictionary.SubconstantRedundancy.TreeRouting
 public import CslibFrontier.Computability.Communication.Amplification
 public import CslibFrontier.Computability.Complexity.Classes.Immune.RecursiveCore

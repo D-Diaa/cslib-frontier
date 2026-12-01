@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetentionDigits
 public import CslibFrontier.Computability.StreamArithmetic.ShiftClipProc
+public import CslibFrontier.Computability.StreamArithmetic.RelativeRequest
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
@@ -52,36 +53,35 @@ structure RetentionInputQuery where
 enc_structure encRetentionInputQuery : RetentionInputQuery where
   first : encBool, slack : encNat, place : encNat
 
-private abbrev encSumRequest : Option (ℕ × ℕ) ↪ List Bool := encOption (encPair encNat encNat)
-
 /-- Translate an operand request of the sum. A left digit reads the previous group, and a
 right digit reads the increment at its own place. The empty request returns a zero digit. -/
-def retentionInputRequest (q : RetentionInputQuery) : Option (ℕ × ℕ) → Option (Bool × ℕ)
+def retentionInputRequest (q : RetentionInputQuery) : Option (ℕ × ℕ) → Option (ℕ × ℕ)
   | none => none
-  | some (0, t) => if q.first then none else some (false, t)
-  | some (1, t) => if 3 * q.slack ≤ t then some (true, t - 3 * q.slack) else none
+  | some (0, t) => if q.first then none else some (0, t)
+  | some (1, t) => if 3 * q.slack ≤ t then some (1, t - 3 * q.slack) else none
   | some (_, _) => none
 
 private theorem retentionInputRequest_space :
     ComputableInSpace (fun x : RetentionInputQuery × Option (ℕ × ℕ) =>
-      retentionInputRequest x.1 x.2) (encPair encRetentionInputQuery encSumRequest) encNumReq
-      fun x => (encPair encRetentionInputQuery encSumRequest x).length := by
+      retentionInputRequest x.1 x.2) (encPair encRetentionInputQuery encIndexedDigitRequest)
+      encIndexedDigitRequest
+      fun x => (encPair encRetentionInputQuery encIndexedDigitRequest x).length := by
   have p := fst encRetentionInputQuery (encPair encNat encNat)
   have i := (snd encRetentionInputQuery (encPair encNat encNat)).fst'
   have t := (snd encRetentionInputQuery (encPair encNat encNat)).snd'
   have d := budget_natMul (budget_const 3) (encRetentionInputQuery_slack_budget p)
-  refine (optionElimSnd (budget_const (encB := encNumReq) none)
+  refine (optionElimSnd (budget_const (encB := encIndexedDigitRequest) none)
     (budget_ite (budget_natEq i (budget_const 0))
       (budget_ite (encRetentionInputQuery_first_budget p) (budget_const none)
-        (budget_optionSome (budget_prod (budget_const false) t)))
+        (budget_optionSome (budget_prod (budget_const 0) t)))
       (budget_ite (budget_natEq i (budget_const 1))
         (budget_ite (budget_natLe d t)
-          (budget_optionSome (budget_prod (budget_const true) (budget_natSub t d)))
+          (budget_optionSome (budget_prod (budget_const 1) (budget_natSub t d)))
           (budget_const none)) (budget_const none)))).of_enc_eq ?_
   rintro ⟨q, _ | ⟨_ | _ | i, t⟩⟩ <;> simp [retentionInputRequest]
 
 private theorem sumRequest_space :
-    ComputableInSpace (some : ℕ × ℕ → Option (ℕ × ℕ)) (encPair encNat encNat) encSumRequest
+    ComputableInSpace (some : ℕ × ℕ → Option (ℕ × ℕ)) (encPair encNat encNat) encIndexedDigitRequest
       fun x => (encPair encNat encNat x).length :=
   budget_optionSome (budget_id (.refl _))
 
@@ -91,14 +91,21 @@ private theorem sumParams_space : ComputableInSpace sumParams encRetentionInputQ
     fun q => (encRetentionInputQuery q).length :=
   budget_prod (encRetentionInputQuery_place_budget (budget_id (.refl _))) (budget_const (0, 1, 2))
 
-/-- A digit of the input entry, obtained by averaging the suitably scaled operands. -/
-noncomputable def retentionInputProc : Proc encRetentionInputQuery encNumReq encDig encDig :=
+private noncomputable def retentionInputAbsolute :
+    Proc encRetentionInputQuery encIndexedDigitRequest encDig encDig :=
   ((sumProc encDig sumRequest_space).comap sumParams sumParams_space).mapAsk
     (fun x => retentionInputRequest x.1 x.2) retentionInputRequest_space
 
+/-- A digit of the input entry, obtained by averaging the suitably scaled operands.
+Operand places are saved relative to the requested digit. -/
+noncomputable def retentionInputProc :
+    Proc encRetentionInputQuery (encOption encIndexedDigitOffset) encDig encDig :=
+  relativeDigitRequests retentionInputAbsolute
+    (encRetentionInputQuery_place_budget (budget_id (.refl _)))
+
 private def inputOperand (first : Bool) (d : ℕ) (previous increment : ℕ → Dig) (i t : ℕ) : Dig :=
   (retentionInputRequest ⟨first, d, 0⟩ (some (i, t))).elim zeroDig fun (b, j) =>
-    if b then increment j else previous j
+    if b = 1 then increment j else previous j
 
 /-- The output stream of input digits with the supplied previous-entry and increment streams. -/
 noncomputable def retentionInputDigit (first : Bool) (d : ℕ) (previous increment : ℕ → Dig)
@@ -157,23 +164,30 @@ private theorem input_sum_bound (first : Bool) (d : ℕ) (previous increment : �
 /-- The input-digit procedure reads both streams in their clamp units and preserves the state.
 The first group needs no previous-entry replies. -/
 theorem run_retentionInputProc {S : Type} (q : RetentionInputQuery)
-    (previous increment : ℕ → Dig) (oracle : Option (Bool × ℕ) → S → Dig × S) (s : S)
+    (previous increment : ℕ → Dig) (oracle : Option IndexedDigitOffset → S → Dig × S) (s : S)
     (hprev : q.first = false → |streamVal fun t => (previous t).val| ≤ 1)
     (hinc : |streamVal fun t => (increment t).val| ≤ 1)
-    (h₀ : q.first = false → ∀ t, oracle (some (false, t)) s = (previous t, s))
-    (h₁ : ∀ t, oracle (some (true, t)) s = (increment t, s))
+    (h₀ : q.first = false → ∀ t,
+      oracle (IndexedDigitOffset.ofRequest q.place (some (0, t))) s = (previous t, s))
+    (h₁ : ∀ t,
+      oracle (IndexedDigitOffset.ofRequest q.place (some (1, t))) s = (increment t, s))
     (hn : oracle none s = (zeroDig, s)) :
     (retentionInputProc.script q).run oracle s =
       (retentionInputDigit q.first q.slack previous increment q.place, s) := by
-  dsimp only [retentionInputProc, Proc.mapAsk]
+  rw [retentionInputProc, run_relativeDigitRequests_encoded]
+  dsimp only [retentionInputAbsolute, Proc.mapAsk]
   rw [Proc.script_comap, Proc.run_mapAsk _ _ (fun _ _ => rfl)]
-  have h (i t : ℕ) : oracle (retentionInputRequest q (some (i, t))) s =
+  have hz : oracle (IndexedDigitOffset.ofRequest q.place none) s = (zeroDig, s) := hn
+  have h (i t : ℕ) :
+      oracle (IndexedDigitOffset.ofRequest q.place (retentionInputRequest q (some (i, t)))) s =
       (inputOperand q.first q.slack previous increment i t, s) := by
     rcases i with _ | _ | i
-    · cases hq : q.first <;> simp [inputOperand, retentionInputRequest, hq, h₀, hn]
-    · by_cases ht : 3 * q.slack ≤ t <;> simp [inputOperand, retentionInputRequest, ht, h₁, hn]
-    · simp [inputOperand, retentionInputRequest, hn]
-  have hnone : (oracle (retentionInputRequest q none) s).2 = s := congrArg Prod.snd hn
+    · cases hq : q.first <;> simp [inputOperand, retentionInputRequest, hq, h₀, hz]
+    · by_cases ht : 3 * q.slack ≤ t <;> simp [inputOperand, retentionInputRequest, ht, h₁, hz]
+    · simp [inputOperand, retentionInputRequest, hz]
+  have hnone :
+      (oracle (IndexedDigitOffset.ofRequest q.place (retentionInputRequest q none)) s).2 = s :=
+    congrArg Prod.snd hn
   exact run_sumProc encDig sumRequest_space (sumParams q) (fun i _ t => h i t) hnone
     (show 2 ≤ 2 ^ 1 by decide) (input_sum_bound q.first q.slack previous increment hprev hinc)
 
@@ -277,15 +291,13 @@ theorem RetentionInputDigits.ofClamped_values {ι : Type} {mask : Finset ι}
       norm_num
       ring
 
-/-- The saved frame has constant length. A previous-group request is available only after the
-first group. The increment is requested at the place before the delay. -/
-theorem retentionInputProc_saves {q : RetentionInputQuery} {z : retentionInputProc.Z}
-    {r : Option (Bool × ℕ)} (h : retentionInputProc.Saves q z r) :
-    (retentionInputProc.enc z).length ≤ 134 ∧
+private theorem retentionInputAbsolute_saves {q : RetentionInputQuery}
+    {z : retentionInputAbsolute.Z} {r : Option (ℕ × ℕ)} (h : retentionInputAbsolute.Saves q z r) :
+    (retentionInputAbsolute.enc z).length ≤ 134 ∧
       (r = none ∨
-        (∃ t ≤ q.place + 4, q.place ≤ t + 5 ∧ q.first = false ∧ r = some (false, t)) ∨
+        (∃ t ≤ q.place + 4, q.place ≤ t + 5 ∧ q.first = false ∧ r = some (0, t)) ∨
         ∃ t, t + 3 * q.slack ≤ q.place + 4 ∧ q.place ≤ t + 3 * q.slack + 5 ∧
-          r = some (true, t)) := by
+          r = some (1, t)) := by
   obtain ⟨req, hs, hr⟩ := h
   have hw := length_sumProc_le_width encDig sumRequest_space (t := q.place) (v := 0) (r := 1)
     (N := 2) hs
@@ -304,5 +316,41 @@ theorem retentionInputProc_saves {q : RetentionInputQuery} {z : retentionInputPr
     · exact .inr (.inr ⟨t - 3 * q.slack, by omega, by omega,
         by simpa [retentionInputRequest, hd] using hr⟩)
     · exact .inl (by simpa [retentionInputRequest, hd] using hr)
+
+/-- The saved frame and relative request fit in space linear in slack. The decoded request
+either reads the preceding group or asks for the increment at the place before the delay. -/
+theorem retentionInputProc_saves {q : RetentionInputQuery} {z : retentionInputProc.Z}
+    {r : Option IndexedDigitOffset} (h : retentionInputProc.Saves q z r) :
+    (retentionInputProc.enc z).length + ((encOption encIndexedDigitOffset) r).length + 1 ≤
+        3 * q.slack + 147 ∧
+      (r = none ∨
+        (∃ t ≤ q.place + 4, q.place ≤ t + 5 ∧ q.first = false ∧
+          IndexedDigitOffset.decodeRequest q.place r = some (0, t)) ∨
+        ∃ t, t + 3 * q.slack ≤ q.place + 4 ∧ q.place ≤ t + 3 * q.slack + 5 ∧
+          IndexedDigitOffset.decodeRequest q.place r = some (1, t)) := by
+  obtain ⟨absolute, ha, rfl⟩ := h
+  obtain ⟨hlen, hr⟩ := retentionInputAbsolute_saves ha
+  change (retentionInputProc.enc z).length ≤ 134 at hlen
+  have hframe (i t : ℕ) (hi : i.size ≤ 1) (h₁ : t ≤ q.place + (3 * q.slack + 5))
+      (h₂ : q.place ≤ t + (3 * q.slack + 5)) :
+      (retentionInputProc.enc z).length + ((encOption encIndexedDigitOffset)
+        (IndexedDigitOffset.ofRequest q.place (some (i, t)))).length + 1 ≤
+        3 * q.slack + 147 := by
+    have hr := IndexedDigitOffset.length_ofRequest q.place i t _ h₁ h₂
+    have hd : (3 * q.slack + 5).size ≤ 3 * q.slack + 5 := by
+      rw [← length_encNat_eq_size]
+      exact length_encNat_le_self _
+    omega
+  rcases hr with rfl | ⟨t, h₁, h₂, hf, rfl⟩ | ⟨t, h₁, h₂, rfl⟩
+  · have hq : ((encOption encIndexedDigitOffset)
+        (IndexedDigitOffset.ofRequest q.place none)).length = 0 := rfl
+    refine ⟨?_, .inl rfl⟩
+    change (retentionInputProc.enc z).length + ((encOption encIndexedDigitOffset)
+      (IndexedDigitOffset.ofRequest q.place none)).length + 1 ≤ _
+    omega
+  · exact ⟨hframe 0 t (by decide) (by omega) (by omega),
+      .inr (.inl ⟨t, h₁, h₂, hf, IndexedDigitOffset.decodeRequest_ofRequest _ _⟩)⟩
+  · exact ⟨hframe 1 t (by decide) (by omega) (by omega),
+      .inr (.inr ⟨t, h₁, h₂, IndexedDigitOffset.decodeRequest_ofRequest _ _⟩)⟩
 
 end Matrix.HierarchyParams.H4RankEnvironment
