@@ -4657,7 +4657,6 @@ private theorem compiledReplayVisit_nonOr_scratch {kw ki ko count : ℕ} {State 
         have hm : ReplayScratchWithin layout moved cap :=
           moveChild cfg hs tapes.right hrOrigin r hr
         simpa only [replayNonOrHeads, moved] using moveChild moved hm tapes.left hlOrigin l hl
-
   intro i hi
   have hstatus : i ≠ tapes.status := by
     intro h
