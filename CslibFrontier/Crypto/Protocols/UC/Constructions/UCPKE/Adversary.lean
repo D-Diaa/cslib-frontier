@@ -14,8 +14,8 @@ public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.Hybrid
 public import CslibFrontier.Languages.Probabilistic.UniformNat
 -- Reads private `decCorePKEState` from `Replay`.
 import all CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.Replay
--- Reads private `encPKEChan`, `encPKEReq`, `encCoreTrigIn`, `CoreStepCall`, `encCoreStepCall`, `pkeAckWord`,
--- `coreTriggerNoSplit`, `coreTrigger`, `coreInject`, `coreExecStep`,
+-- Reads private `encPKEChan`, `encPKEReq`, `encCoreTrigIn`, `CoreStepCall`, `encCoreStepCall`,
+-- `pkeAckWord`, `coreTriggerNoSplit`, `coreTrigger`, `coreInject`, `coreExecStep`,
 -- `pending1_of_coreTriggerNoSplit_eq_some`, and private poly-time/PPT step certificates.
 import all CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.CoreStep
 -- Reads private `CoreBound`, `CoreBound.mono`, `coreBound_of_encCore`, `coreBound_coreInject`,
