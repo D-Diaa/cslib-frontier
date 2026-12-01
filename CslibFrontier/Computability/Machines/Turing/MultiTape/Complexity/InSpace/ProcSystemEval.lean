@@ -8,6 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcSystem
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FoldRight
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 
 /-!
 # The values of a system of procedures
@@ -43,6 +46,55 @@ namespace ProcSystem
 
 variable {α Par Req β σ : Type} {encA : α ↪ List Bool} {encPar : Par ↪ List Bool}
   {encReq : Req ↪ List Bool} {encB : β ↪ List Bool} {encS : σ ↪ List Bool}
+
+section Reconstruct
+
+open ComputableInSpace
+
+variable {Z : Type} {encZ : Z ↪ List Bool}
+
+/-- Reconstruct the current parameters by applying each request in call order. The waiting
+frames are stored with the immediate caller first. Their procedure states are immaterial. -/
+def reconstruct (init : α → Par) (step : Par → Req → Par)
+    (x : (Req × List (Req × Z)) × α) : Par :=
+  let ((q, frames), a) := x
+  step (frames.foldr (fun frame p => step p frame.1) (init a)) q
+
+/-- Adding a waiting caller applies its child's request to the caller's parameters. -/
+theorem reconstruct_cons (init : α → Par) (step : Par → Req → Par)
+    (a : α) (q : Req) (f : Req × Z) (l : List (Req × Z)) :
+    reconstruct init step ((q, f :: l), a) = step (reconstruct init step ((f.1, l), a)) q := by
+  simp [reconstruct]
+
+/-- Parameters can be recomputed in space linear in the stored frames and logarithmic in the
+read-only input. Each request may lengthen the parameters by a constant times its own length. -/
+theorem reconstruct_space {init : α → Par} {step : Par → Req → Par} {C : ℕ}
+    (hinit : ComputableInSpace init encA encPar fun a => Nat.log2 (encA a).length)
+    (hstep : ComputableInSpace (fun x : Par × Req => step x.1 x.2)
+      (encPair encPar encReq) encPar fun x => (encPair encPar encReq x).length)
+    (hgrow : ∀ p q, (encPar (step p q)).length ≤ (encPar p).length + C * ((encReq q).length + 1)) :
+    ComputableInSpace (reconstruct (Z := Z) init step)
+      (encPair (encPair encReq (encList (encPair encReq encZ))) encA) encPar fun x =>
+        (encPair encReq (encList (encPair encReq encZ)) x.1).length +
+          Nat.log2 (encA x.2).length := by
+  let encFrame := encPair encReq encZ
+  let encRegs := encPair encReq (encList encFrame)
+  have hregs := budget_registers (encR := encRegs) (encA := encA) (BigOLe.refl _)
+  have hbase := budget_ofInput (encR := encRegs) hinit (BigOLe.refl _)
+    (.of_le fun _ => Nat.le_add_left _ _)
+  have hnext : ComputableInSpace (fun x : Par × (Req × Z) => step x.1 x.2.1)
+      (encPair encPar encFrame) encPar fun x => (encPair encPar encFrame x).length :=
+    budget_comp_linear hstep (budget_prod (fst encPar encFrame) (snd encPar encFrame).fst')
+  have hg (frame : Req × Z) (p : Par) :
+      (encPar (step p frame.1)).length ≤ (encPar p).length + C * ((encFrame frame).length + 1) := by
+    refine (hgrow p frame.1).trans (Nat.add_le_add_left (Nat.mul_le_mul_left C ?_) _)
+    dsimp only [encFrame]
+    rw [length_encPair]
+    omega
+  have hfold := budget_foldr hnext hg hregs.snd' hbase
+  exact (budget_comp_linear hstep (budget_prod hfold hregs.fst')).of_enc_eq fun _ => rfl
+
+end Reconstruct
 
 /-- **The semantics of a system** on an input `a`: the meaning of a request is a parameter that is
 computed from the meaning of the caller. The legal meanings descend in a rank along the calls, and
