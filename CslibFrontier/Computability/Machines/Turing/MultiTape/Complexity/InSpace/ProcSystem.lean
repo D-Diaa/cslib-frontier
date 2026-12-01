@@ -57,7 +57,8 @@ variable {α : Type} {encA : α ↪ List Bool} {S : α → ℕ}
 theorem budget_tag (k : κ) {f : α → Z k} (hf : ComputableInSpace f encA (enc k) S) :
     ComputableInSpace (fun a => (⟨k, f a⟩ : Σ k, Z k)) encA (encTagged enc) S :=
   (budget_prod (budget_const (encB := encFinite κ) k)
-    (hf.of_enc_eq (encC := encBits) (g := fun a => enc k (f a)) fun _ => rfl)).of_enc_eq fun _ => rfl
+    (hf.of_enc_eq (encC := encBits) (g := fun a => enc k (f a)) fun _ => rfl)).of_enc_eq fun _ =>
+      rfl
 
 /-- The tag of a tagged value. -/
 theorem budget_tagOf {f : α → Σ k, Z k} (hf : ComputableInSpace f encA (encTagged enc) S) :
@@ -188,14 +189,16 @@ theorem calls_proc {q : Req} {k : P.κ} (hq : P.kind q = some k) {p : Par} {Inv 
     (a := a) (W := W) (n := n) (l := l) (frame := fun z => (q, some ⟨k, z⟩))
     (child := fun q' => (q', none)) (oracle := oracle) (Inv := Inv)
     (fun c s hs => by
-      simp only [body, data, ans, ansProc, hq, Option.elim_some, hp s hs, Proc.again_eq, Option.bind_some, untag_mk,
+      simp only [body, data, ans, ansProc, hq, Option.elim_some, hp s hs, Proc.again_eq,
+        Option.bind_some, untag_mk,
         wrap])
     (fun c s hs => ⟨hlen _ (.inr ⟨_, rfl⟩), hS s hs⟩)
     (fun z q' s hz hs => hchild z q' s hz hs) hs
   -- the first frame and that of the start of the procedure have the same answer
   have hb : P.body ((((((q, none) : P.Frame), (none : Option β)), l), s), a) =
       P.body ((((((q, some ⟨k, (P.proc k).start p⟩) : P.Frame), (none : Option β)), l), s), a) := by
-    simp only [body, data, ans, ansProc, hq, Option.elim_some, hp s hs, Proc.again_eq, Option.bind_none,
+    simp only [body, data, ans, ansProc, hq, Option.elim_some, hp s hs, Proc.again_eq,
+      Option.bind_none,
       Option.bind_some, untag_mk, Option.elim_none]
   exact hrun.congr hb (hlen none (.inl rfl))
 
@@ -235,7 +238,8 @@ theorem ansProc_space (k : P.κ) : ComputableInSpace (P.ansProc k) P.encData P.e
   have hu : ComputableInSpace (fun z : Option (Σ k, (P.proc k).Z) => z.bind (untag k))
       (encOption (encTagged fun k => (P.proc k).enc)) (encOption (P.proc k).enc)
       fun z => (encOption (encTagged fun k => (P.proc k).enc) z).length := by
-    have h := optionElim (encA := encTagged fun k => (P.proc k).enc) (encE := encOption (P.proc k).enc)
+    have h := optionElim (encA := encTagged fun k => (P.proc k).enc) (encE := encOption (P.proc
+      k).enc)
       none (budget_untag (fun k => (P.proc k).enc) k (budget_id (.refl _)))
     exact h.of_enc_eq fun z => by cases z <;> rfl
   have hag := budget_comp_linear (P.proc k).again_space (budget_prod (budget_prod hx.fst'.fst'
@@ -298,7 +302,8 @@ theorem par_regs_space (encF : P.Frame ↪ List Bool) (hF : encF = P.encFrame) :
         (Req × List P.Frame) × σ))
       (encPair (encPair (encPair encF (encOption encB)) (encList encF)) encS)
       (encPair (encPair encReq (encList encF)) encS) := by
-    have h₁ := ComputableInLogSpace.fst (encPair (encPair encF (encOption encB)) (encList encF)) encS
+    have h₁ := ComputableInLogSpace.fst (encPair (encPair encF (encOption encB)) (encList encF))
+      encS
     exact .pair (.pair (hq.comp' ((ComputableInLogSpace.fst encF (encOption encB)).comp'
       ((ComputableInLogSpace.fst _ _).comp' h₁))) ((ComputableInLogSpace.snd _ _).comp' h₁))
       (.snd _ _)
@@ -317,7 +322,8 @@ theorem par_regs_space (encF : P.Frame ↪ List Bool) (hF : encF = P.encFrame) :
 
 /-- **The body** works in space linear in what it reads, and logarithmic in the input. -/
 theorem body_space : ComputableInSpace P.body
-    (encPair (encPair (encPair (encPair P.encFrame (encOption encB)) (encList P.encFrame)) encS) encA)
+    (encPair (encPair (encPair (encPair P.encFrame (encOption encB)) (encList P.encFrame)) encS)
+      encA)
     P.encAns fun x => (encPair (encPair (encPair P.encFrame (encOption encB))
       (encList P.encFrame)) encS x.1).length + Nat.log2 (encA x.2).length := by
   let _ := P.finite
