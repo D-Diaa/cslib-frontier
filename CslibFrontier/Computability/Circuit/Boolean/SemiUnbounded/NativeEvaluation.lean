@@ -909,6 +909,11 @@ private theorem compiledLayerControllerChild_placements {core capacity k q : ℕ
       entry.tapes.workTapePos i = 0 :=
     (controllerChildLoad_outside cfg command i hi).2.trans
       (ready.origin_at i (by omega) hCmd hReply)
+  have hScratch (i : Fin (controllerTapeCount n k q)) (offset : ℕ) (ho : 0 < offset)
+      (hi : i.val = n + 8 + (k + 1 + 1) + (q + 1 + 1) + offset) :
+      i ∉ Set.range pad ∧ loaded i = tapeOfList [] ∧ entry.tapes.workTapePos i = 0 :=
+    ⟨controllerSweepPad_notMem (by omega), hWork i (by omega) (by omega),
+      hOrigin i (by omega) (by omega) (by omega)⟩
   have hHeader : entry.tapes.workTapePos (r.registers 0) = 1 := by
     have hr : n + 8 ≤ (r.registers 0).val := by
       change n + 8 ≤ n + 8 + (k + 1 + 1) + (q + 1)
@@ -920,18 +925,19 @@ private theorem compiledLayerControllerChild_placements {core capacity k q : ℕ
       then (1 : ℤ) else 0) = 1
     simp
   have hEntry := layerChildController_entryTapes tapes command cfg ready.ready.scratch
+  obtain ⟨hReplyOutside, hReplyBlank, hReplyOrigin⟩ :=
+    hScratch _ 2 (by decide) (show (r.registers 2).val = _ from rfl)
+  obtain ⟨hPubOutside, hPubBlank, hPubOrigin⟩ :=
+    hScratch _ 3 (by decide) (show (pub 2).val = _ from rfl)
   refine ⟨⟨rfl, rfl, controllerRouteOutside n k q 6, (hEntry 6).2, ?_, ?_,
     hHeader, ?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨rfl, ⟨reply, rfl⟩, ?_,
     controllerRouteOutside n k q 4, ?_, (hEntry 4).2, ?_, ?_, ?_⟩⟩
   · exact controllerSweepPad_notMem (show n ≤ n + 8 + (k + 1 + 1) + (q + 1) by omega)
   · exact hWork _ (show n + 8 ≤ n + 8 + (k + 1 + 1) + (q + 1) by omega)
       (show n + 8 + (k + 1 + 1) + (q + 1) ≠ n + 8 + (k + 1 + 1) + (q + 1 + 1) by omega)
-  · exact controllerSweepPad_notMem (show n ≤ n + 8 + (k + 1 + 1) + (q + 1 + 1) + 2 by omega)
-  · exact hWork _ (show n + 8 ≤ n + 8 + (k + 1 + 1) + (q + 1 + 1) + 2 by omega)
-      (show n + 8 + (k + 1 + 1) + (q + 1 + 1) + 2 ≠ n + 8 + (k + 1 + 1) + (q + 1 + 1) by omega)
-  · exact hOrigin _ (show n + 8 ≤ n + 8 + (k + 1 + 1) + (q + 1 + 1) + 2 by omega)
-      (show n + 8 + (k + 1 + 1) + (q + 1 + 1) + 2 ≠ n + 8 + (k + 1) by omega)
-      (show n + 8 + (k + 1 + 1) + (q + 1 + 1) + 2 ≠ n + 8 + (k + 1 + 1) + (q + 1) by omega)
+  · exact hReplyOutside
+  · exact hReplyBlank
+  · exact hReplyOrigin
   · intro i
     exact controllerSweepPad_notMem (show n ≤ n + 8 + (k + 1 + 1) + i.val by omega)
   · intro i
@@ -952,13 +958,9 @@ private theorem compiledLayerControllerChild_placements {core capacity k q : ℕ
       Function.update_of_ne (show tapes 4 ≠ bank 0 from
         tapes.injective.ne (by decide : (4 : Fin 8) ≠ 6))]
     exact (hEntry 4).1
-  · exact controllerSweepPad_notMem (show n ≤ n + 8 + (k + 1 + 1) + (q + 1 + 1) + 3 by omega)
-  · exact hWork _ (show n + 8 ≤ n + 8 + (k + 1 + 1) + (q + 1 + 1) + 3 by omega)
-      (show n + 8 + (k + 1 + 1) + (q + 1 + 1) + 3 ≠ n + 8 + (k + 1 + 1) + (q + 1 + 1) by omega)
-  · exact hOrigin _ (show n + 8 ≤ n + 8 + (k + 1 + 1) + (q + 1 + 1) + 3 by omega)
-      (show n + 8 + (k + 1 + 1) + (q + 1 + 1) + 3 ≠ n + 8 + (k + 1) by omega)
-      (show n + 8 + (k + 1 + 1) + (q + 1 + 1) + 3 ≠ n + 8 + (k + 1 + 1) + (q + 1) by omega)
-
+  · exact hPubOutside
+  · exact hPubBlank
+  · exact hPubOrigin
 
 /-- The controller's concrete packet tapes execute a compiled sweep on the supplied
 request, with its tape bound and clock propagated through the routing prefix. -/
