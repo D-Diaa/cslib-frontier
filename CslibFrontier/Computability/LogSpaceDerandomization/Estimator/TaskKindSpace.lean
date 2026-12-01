@@ -54,6 +54,15 @@ noncomputable def encoding (m : ℕ) : RowKind (Fin (m + 1)) ↪ List Bool :=
   (storedKind m).toEmbedding.trans
     (encOption (encSum (encFinite (Fin (m + 1))) (encPair (encFinite (Fin 3)) encNat)))
 
+/-- Attach the score tag to a computed index within its register budget. -/
+theorem budget_score {m : ℕ} {α : Type} {enc : α ↪ List Bool} {S index : α → ℕ}
+    (hi : ComputableInSpace index enc encNat S) :
+    ComputableInSpace (fun x => (RowKind.score (index x) : RowKind (Fin (m + 1))))
+      enc (encoding m) S :=
+  (budget_optionSome (budget_sumInr (encB := encFinite (Fin (m + 1)))
+    (budget_prod (budget_const (encB := encFinite (Fin 3)) (2 : Fin 3)) hi))).of_enc_eq
+    fun _ => rfl
+
 /-- Dispatch on the stored kind. The bin case is constant, and the copy-bin and indexed cases
 use their respective linear-space branches. -/
 theorem cases_inSpace {β : Type} {encB : β ↪ List Bool} (m : ℕ) (bin : β)

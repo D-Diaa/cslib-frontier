@@ -287,3 +287,26 @@ example :
       (zeroDig, 3) := by
   rw [run_rowEstimateProc]
   rfl
+
+-- The score role wraps cyclically and retains the vector's suffix only at the terminal.
+example :
+    let r : VecCallData := ⟨⟨2, 1, [2], 2, .detector 1⟩, 9, env⟩
+    let score : RowCallData 3 := r.scoreCall 1 4
+    score.task.frame.source = 0 ∧ score.task.frame.terminal = 2 ∧
+      score.task.frame.ss = [] ∧ score.task.frame.st = [2] ∧
+      score.task.frame.u = 2 ∧ score.clock = 9 ∧ score.port = 4 := by
+  decide
+
+-- The two parent-side calls share a reduced copy symbol and the preceding stage.
+-- The midpoint instead has an empty suffix and the next role.
+example :
+    let r : VecCallData := ⟨⟨2, 2, [2], 1, .reward⟩, 9, env⟩
+    let symbol : Fin 5 := 4
+    let corr := r.correctionCall 3 3 symbol 4
+    let parent := r.parentRewardCall 3 symbol
+    let mid := r.midpointRewardCall
+    corr.task.frame.ss = [1, 2] ∧ parent.task.ss = [1, 2] ∧
+      corr.task.stage = 0 ∧ parent.task.stage = 0 ∧ mid.task.stage = 0 ∧
+      mid.task.role = 0 ∧ mid.task.ss = [] ∧
+      corr.clock = 9 ∧ parent.clock = 9 ∧ mid.clock = 9 := by
+  decide

@@ -15,7 +15,8 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 
 Vector calls store the role, mask exponent, suffix, stage and vector kind separately from
 their clock and environment. The source detector of a reconstructed copy row uses its
-source role and suffix at the child stage, in the same environment and at the same clock.
+source role and suffix at the child stage. Detector and reward lines reconstruct their
+score, correction and preceding reward calls in the same clock and environment.
 
 ## Main results
 
@@ -143,6 +144,130 @@ theorem RowCallData.budget_terminalDetectorCall {m : ℕ} {α : Type} {enc : α 
     (encRowTaskData_stage_budget ht)
     (budget_natSub (encRowCallData_clock_budget hr) (budget_const 1)) hi
     (encRowCallData_environment_budget hr)
+
+namespace VecCallData
+
+/-- A detector line reads a score on the predecessor cursor, with the original vertex at
+the terminal of the score frame. The outgoing port comes from the predecessor move. -/
+def scoreCall {m : ℕ} (r : VecCallData) (i port : ℕ) : RowCallData m :=
+  let v := r.task
+  ⟨⟨⟨v.role + 1, v.role, v.stage, v.stage, v.stage, [], v.ss⟩,
+    v.stage, .score i, false⟩, r.clock, r.environment, port⟩
+
+/-- A reward's correction starts at its parent cursor and ends at a preceding-stage midpoint. -/
+def correctionCall {m : ℕ} (r : VecCallData) (P rounds : ℕ) (i : Fin (m + 1))
+    (port : ℕ) : RowCallData m :=
+  let v := r.task
+  let stage := v.stage - 1
+  ⟨⟨⟨v.role, v.role + 1, v.u, stage, stage, i.val % P :: v.ss, []⟩,
+    stage, .corr (rounds - 1), false⟩, r.clock, r.environment, port⟩
+
+/-- Read the preceding reward at the parent cursor, with the copy symbol on its suffix. -/
+def parentRewardCall {m : ℕ} (r : VecCallData) (P : ℕ) (i : Fin (m + 1)) : VecCallData :=
+  let v := r.task
+  ⟨⟨v.role, v.u, i.val % P :: v.ss, v.stage - 1, .reward⟩, r.clock, r.environment⟩
+
+/-- Read the preceding reward at the midpoint, with the midpoint's role and empty suffix. -/
+def midpointRewardCall (r : VecCallData) : VecCallData :=
+  let v := r.task
+  let stage := v.stage - 1
+  ⟨⟨v.role + 1, stage, [], stage, .reward⟩, r.clock, r.environment⟩
+
+variable {HP : Matrix.FourthRootHierarchyParams 16 1 16 32 8} {P : ℕ} [Fact P.Prime]
+
+omit [Fact P.Prime] in
+/-- The stored score call agrees with the detector line's row task. -/
+theorem scoreCall_ofTask (v : VecTask P) (M i port : ℕ) (σ : Environment P 3) :
+    (⟨.ofTask v, M, ofEnv σ⟩ : VecCallData).scoreCall i port =
+      (⟨.ofTask (v.score (HP := HP) i), M, ofEnv σ, port⟩ : RowCallData HP.m) := by
+  simp only [scoreCall, VecTaskData.ofTask, RowTaskData.ofTask, RowFrameData.ofFrame,
+    VecTask.score, VecTask.scoreFrame, List.map_nil]
+
+/-- The stored correction call agrees with the reward line's row task. -/
+theorem correctionCall_ofTask (v : VecTask P) (M port : ℕ) (i : Fin (HP.m + 1))
+    (σ : Environment P 3) :
+    (⟨.ofTask v, M, ofEnv σ⟩ : VecCallData).correctionCall P HP.k i port =
+      ⟨.ofTask (v.corr i), M, ofEnv σ, port⟩ := by
+  simp [correctionCall, VecTaskData.ofTask, RowTaskData.ofTask, RowFrameData.ofFrame,
+    VecTask.corr, VecTask.corrFrame, ZMod.val_natCast]
+
+/-- The stored parent call is the reward at the copy parent. -/
+theorem parentRewardCall_ofTask (v : VecTask P) (M : ℕ) (i : Fin (HP.m + 1))
+    (σ : Environment P 3) :
+    (⟨.ofTask v, M, ofEnv σ⟩ : VecCallData).parentRewardCall P i =
+      ⟨.ofTask (v.same i), M, ofEnv σ⟩ := by
+  simp [parentRewardCall, VecTaskData.ofTask, VecTask.same, ZMod.val_natCast]
+
+omit [Fact P.Prime] in
+/-- The stored midpoint call agrees with the reward line's next vector task. -/
+theorem midpointRewardCall_ofTask (v : VecTask P) (M : ℕ) (σ : Environment P 3) :
+    (⟨.ofTask v, M, ofEnv σ⟩ : VecCallData).midpointRewardCall =
+      ⟨.ofTask v.next, M, ofEnv σ⟩ := by
+  simp only [midpointRewardCall, VecTaskData.ofTask, VecTask.next, List.map_nil]
+
+variable {m : ℕ} {α : Type} {enc : α ↪ List Bool} {S : α → ℕ} {r : α → VecCallData}
+  {i : α → Fin (m + 1)} {π port : α → ℕ}
+
+private theorem budget_copySuffix (hr : ComputableInSpace r enc encVecCallData S)
+    (hP : ComputableInSpace π enc encNat S)
+    (hi : ComputableInSpace i enc (encFinite (Fin (m + 1))) S) :
+    ComputableInSpace (fun x => (i x).val % π x :: (r x).task.ss) enc (encList encNat) S :=
+  budget_cons (budget_natMod (budget_finite Fin.val hi) hP)
+    (encVecTaskData_ss_budget (encVecCallData_task_budget hr))
+
+/-- Reconstruct the score call using the stored vector and the chosen outgoing port. -/
+theorem budget_scoreCall {index : α → ℕ} (hr : ComputableInSpace r enc encVecCallData S)
+    (hi : ComputableInSpace index enc encNat S) (hp : ComputableInSpace port enc encNat S) :
+    ComputableInSpace (fun x => (r x).scoreCall (m := m) (index x) (port x))
+      enc encRowCallData S :=
+  let hv := encVecCallData_task_budget hr
+  let hl := encVecTaskData_stage_budget hv
+  let hj := encVecTaskData_role_budget hv
+  encRowCallData_mk_budget (encRowTaskData_mk_budget
+    (encRowFrameData_mk_budget (budget_finite (fun j : Fin 3 => j + 1) hj) hj hl hl hl
+      (budget_const []) (encVecTaskData_ss_budget hv))
+    hl (RowKind.budget_score hi) (budget_const false))
+    (encVecCallData_clock_budget hr) (encVecCallData_environment_budget hr) hp
+
+/-- Reconstruct the reward correction in the common register budget. -/
+theorem budget_correctionCall (rounds : ℕ) (hr : ComputableInSpace r enc encVecCallData S)
+    (hP : ComputableInSpace π enc encNat S)
+    (hi : ComputableInSpace i enc (encFinite (Fin (m + 1))) S)
+    (hp : ComputableInSpace port enc encNat S) :
+    ComputableInSpace (fun x => (r x).correctionCall (π x) rounds (i x) (port x))
+      enc encRowCallData S :=
+  let hv := encVecCallData_task_budget hr
+  let hl := budget_natSub (encVecTaskData_stage_budget hv) (budget_const 1)
+  let hj := encVecTaskData_role_budget hv
+  encRowCallData_mk_budget (encRowTaskData_mk_budget
+    (encRowFrameData_mk_budget hj (budget_finite (fun j : Fin 3 => j + 1) hj)
+      (encVecTaskData_u_budget hv) hl hl (budget_copySuffix hr hP hi) (budget_const []))
+    hl (budget_const (RowKind.corr (rounds - 1))) (budget_const false))
+    (encVecCallData_clock_budget hr) (encVecCallData_environment_budget hr) hp
+
+/-- Reconstruct the reward call for the parent cursor. -/
+theorem budget_parentRewardCall (hr : ComputableInSpace r enc encVecCallData S)
+    (hP : ComputableInSpace π enc encNat S)
+    (hi : ComputableInSpace i enc (encFinite (Fin (m + 1))) S) :
+    ComputableInSpace (fun x => (r x).parentRewardCall (π x) (i x))
+      enc encVecCallData S :=
+  let hv := encVecCallData_task_budget hr
+  encVecCallData_mk_budget (encVecTaskData_mk_budget (encVecTaskData_role_budget hv)
+    (encVecTaskData_u_budget hv) (budget_copySuffix hr hP hi)
+    (budget_natSub (encVecTaskData_stage_budget hv) (budget_const 1)) (budget_const VecKind.reward))
+    (encVecCallData_clock_budget hr) (encVecCallData_environment_budget hr)
+
+/-- Reconstruct the reward call for the midpoint cursor. -/
+theorem budget_midpointRewardCall (hr : ComputableInSpace r enc encVecCallData S) :
+    ComputableInSpace (fun x => (r x).midpointRewardCall) enc encVecCallData S :=
+  let hv := encVecCallData_task_budget hr
+  let hl := budget_natSub (encVecTaskData_stage_budget hv) (budget_const 1)
+  encVecCallData_mk_budget (encVecTaskData_mk_budget
+    (budget_finite (fun j : Fin 3 => j + 1) (encVecTaskData_role_budget hv))
+    hl (budget_const []) hl (budget_const VecKind.reward))
+    (encVecCallData_clock_budget hr) (encVecCallData_environment_budget hr)
+
+end VecCallData
 
 end
 
