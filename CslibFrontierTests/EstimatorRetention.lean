@@ -3,7 +3,7 @@ Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Christian Reitwiessner
 -/
-import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetentionDigits
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetentionInputProc
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 
 /-! # Boundary checks for the estimator's signed-digit retention comparison -/
@@ -17,6 +17,14 @@ example :
     (retentionFloorDigit 3 2 1 21).val = 0 ∧
       (retentionFloorDigit 3 2 1 22).val = 1 ∧
       (retentionFloorDigit 3 2 1 23).val = 0 := by
+  decide
+
+-- The first group makes no old-entry request, and the increment begins at three times the slack.
+example :
+    retentionInputRequest ⟨true, 2, 6⟩ (some (0, 6)) = none ∧
+      retentionInputRequest ⟨true, 2, 6⟩ (some (1, 5)) = none ∧
+      retentionInputRequest ⟨true, 2, 6⟩ (some (1, 6)) = some (true, 0) ∧
+      retentionInputRequest ⟨false, 2, 6⟩ (some (0, 6)) = some (false, 6) := by
   decide
 
 private theorem query_space :
