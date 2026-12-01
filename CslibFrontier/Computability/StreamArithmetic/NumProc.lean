@@ -120,6 +120,27 @@ private theorem saves_slotProc_some {p : Proc encP (encOption encA) encDig encDi
 
 end Build
 
+/-- The stream with value one at the indicated place and zero elsewhere. -/
+@[expose] def unitBitDigit (place t : ℕ) : Dig :=
+  if t = place then toDig 1 else zeroDig
+
+/-- The single nonzero digit contributes its place value. -/
+theorem streamVal_unitBitDigit (place : ℕ) :
+    streamVal (fun t => (unitBitDigit place t).val) = (2 ^ place : ℝ)⁻¹ := by
+  unfold streamVal
+  rw [tsum_eq_single place]
+  · simp [unitBitDigit, toDig]
+  · intro t ht
+    simp [unitBitDigit, ht, zeroDig]
+
+/-- A single-bit stream digit requires only a comparison of the supplied indices. -/
+theorem budget_unitBitDigit {α : Type} {enc : α ↪ List Bool} {S place t : α → ℕ}
+    (hplace : ComputableInSpace place enc encNat S) (ht : ComputableInSpace t enc encNat S) :
+    ComputableInSpace (fun x => unitBitDigit (place x) (t x)) enc encDig S := by
+  refine (budget_ite (budget_natEq ht hplace) (budget_const (encB := encDig) (toDig 1))
+    (budget_const zeroDig)).of_enc_eq fun x => ?_
+  simp only [unitBitDigit, decide_eq_true_eq]
+
 /-- A rational digit can be computed from binary numerator, denominator and place.
 The workspace bound has to cover the value of the place since the calculation uses `2 ^ t`. -/
 theorem budget_constDig {α : Type} {enc : α ↪ List Bool} {S p q t : α → ℕ}

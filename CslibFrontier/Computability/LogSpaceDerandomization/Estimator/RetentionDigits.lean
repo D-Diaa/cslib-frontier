@@ -52,7 +52,7 @@ slack is twice the current slack. The same unit also accommodates the first grou
 /-- The floor divided by the input unit is a single nonzero bit when the sensitivity is
 `(2 ^ ηBits)⁻¹`. -/
 def retentionFloorDigit (b ηBits d t : ℕ) : Dig :=
-  if t = ηBits + 10 * d + retentionInputExp b d then toDig 1 else zeroDig
+  unitBitDigit (ηBits + 10 * d + retentionInputExp b d) t
 
 /-- The single floor digit is obtained by comparing binary indices in the common register
 budget. -/
@@ -64,10 +64,7 @@ theorem budget_retentionFloorDigit (b ηBits : ℕ) {α : Type} {enc : α ↪ Li
     (budget_natMul (budget_const 6) hd))
   have hplace := budget_natAdd (budget_natAdd (budget_const ηBits)
     (budget_natMul (budget_const 10) hd)) hu
-  refine (budget_ite (budget_natEq ht hplace) (budget_const (encB := encDig) (toDig 1))
-    (budget_const zeroDig)).of_enc_eq fun x => ?_
-  by_cases h : t x = ηBits + 10 * d x + (b + 6 * d x + 1) <;>
-    simp [retentionFloorDigit, retentionInputExp, h]
+  exact budget_unitBitDigit hplace ht
 
 /-- Multiplying the floor stream by the input unit recovers the dyadic floor of the group. -/
 theorem retentionFloorDigit_value (b ηBits g j : ℕ) :
@@ -77,17 +74,10 @@ theorem retentionFloorDigit_value (b ηBits g j : ℕ) :
   let d := dyadicSlack g j
   let u := retentionInputExp b d
   let place := ηBits + 10 * d + u
-  have hsum : (streamVal fun t => (retentionFloorDigit b ηBits d t).val) =
-      (2 ^ place : ℝ)⁻¹ := by
-    unfold streamVal
-    rw [tsum_eq_single place]
-    · simp [retentionFloorDigit, place, u, toDig]
-    · intro t ht
-      simp [retentionFloorDigit, show t ≠ ηBits + 10 * d + retentionInputExp b d from ht,
-        zeroDig]
   change (2 : ℝ) ^ u * (streamVal fun t => (retentionFloorDigit b ηBits d t).val) =
     ((2 ^ ηBits : ℝ)⁻¹) * (1 / 1024) ^ d
-  rw [hsum]
+  rw [show (fun t => (retentionFloorDigit b ηBits d t).val) =
+    (fun t => (unitBitDigit place t).val) from rfl, streamVal_unitBitDigit]
   dsimp only [place]
   rw [pow_add (2 : ℝ) (ηBits + 10 * d) u, pow_add (2 : ℝ) ηBits (10 * d),
     pow_mul (2 : ℝ) 10 d]

@@ -7,6 +7,7 @@ import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CopyParentR
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CopyPortDigit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorIncrementProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTermProc
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactPortDigit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductPortDigit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVisit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.SinglePortDigit
@@ -219,4 +220,11 @@ example :
     let detector := row.sourceDetectorCall 3
     detector.task.ss = [1, 2] ∧ detector.task.u = 2 ∧ detector.task.stage = 2 ∧
       detector.clock = 9 := by
+  decide
+
+-- At scale sixteen a full entry has digit one at place four, and a half entry in bin one
+-- has digit one at place one. Neither entry contributes to a different bin.
+example :
+    (exactBinDigit 4 0 2 4).val = 1 ∧ (exactBinDigit 4 1 1 1).val = 1 ∧
+    (exactBinDigit 4 0 1 4).val = 0 ∧ (exactBinDigit 4 2 1 1).val = 0 := by
   decide

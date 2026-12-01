@@ -3420,6 +3420,7 @@ public import CslibFrontier.Probability.JohnsonLindenstrauss
 public import CslibFrontier.Foundations.RingTheory.MvPolynomial.PurePower.InitialCriticalSeparability
 public import CslibFrontier.Computability.Circuit.Frontier.Layouts.Support
 public import CslibFrontier.Foundations.Quantum.Algebra.RelabelAgreement
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactPortDigit
 public import CslibFrontier.DataStructure.ListUpdate.MoveToFront
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FiniteSigma
 public import CslibFrontier.Computability.Complexity.Classes.LogSpace.Randomized.SaksZhou.SweepCorrectness
