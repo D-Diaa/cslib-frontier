@@ -437,6 +437,31 @@ theorem runBranch_eq_some_iff_after_deterministic_first
   · rintro ⟨after, rfl, hf⟩
     exact runBranch_append first second hbefore hmiddle hf
 
+/-- A completed composite trace with a deterministic prefix ends on the right, and
+its suffix is a completed run of the second machine. -/
+theorem runBranch_eq_some_iff_halted_after_deterministic_first
+    {cfg middle : AuxPDA.Cfg k Symbol StackSym First input} {before : List ℕ}
+    (hdet : ∀ c : AuxPDA.Cfg k Symbol StackSym First input, (first.actions c).length ≤ 1)
+    (hbefore : first.runBranch cfg before = some middle) (hmiddle : middle.Halted)
+    (out : AuxPDA.Cfg k Symbol StackSym (First ⊕ Second) input)
+    (hout : out.Halted) (indices : List ℕ) :
+    (first.seq second).runBranch (left second cfg) indices = some out ↔
+      ∃ after final, indices = before ++ after ∧
+        second.runBranch (start second middle) after = some final ∧
+        final.Halted ∧ right final = out := by
+  let final : AuxPDA.Cfg k Symbol StackSym Second input := ⟨out.tapes.withState none, out.stack⟩
+  have he : right (First := First) final = out :=
+    AuxPDA.Cfg.ext (Turing.Cfg.ext hout.symm rfl rfl rfl rfl) rfl
+  constructor
+  · intro h
+    rw [← he] at h
+    obtain ⟨after, hsplit, hrun⟩ :=
+      (runBranch_eq_some_iff_after_deterministic_first first second hdet hbefore hmiddle
+        final rfl indices).mp h
+    exact ⟨after, final, hsplit, hrun, rfl, he⟩
+  · rintro ⟨after, final, rfl, hrun, _, rfl⟩
+    exact runBranch_append first second hbefore hmiddle hrun
+
 /-- When the first phase has a unique complete trace, sequencing prepends it to the
 complete traces of the continuation, with the continuation's own clock. -/
 theorem branches_of_unique_first {cfg middle : AuxPDA.Cfg k Symbol StackSym First input}
@@ -490,6 +515,33 @@ theorem haltsWithin_left {cfg : AuxPDA.Cfg k Symbol StackSym First input} {fuel 
   intro indices middle hr hh
   rw [left_halted second middle hh]
   exact haltsWithin_right first second (hcontinuation indices middle hr hh)
+
+/-- If every completed first-phase trace reaches the same configuration, the second
+phase only needs a clock from that configuration. -/
+theorem haltsWithin_left_of_unique_first
+    {cfg middle : AuxPDA.Cfg k Symbol StackSym First input} {fuel bound : ℕ}
+    (hfirst : first.HaltsWithin fuel cfg)
+    (hunique : ∀ indices out, first.runBranch cfg indices = some out → out.Halted →
+      out = middle)
+    (hsecond : second.HaltsWithin bound (start second middle)) :
+    (first.seq second).HaltsWithin (fuel + bound) (left second cfg) :=
+  haltsWithin_left first second hfirst fun indices out hr hh =>
+    (hunique indices out hr hh).symm ▸ hsecond
+
+/-- A deterministic first phase with a known complete trace reaches only that trace's
+endpoint, so its continuation contributes just the clock from that endpoint. -/
+theorem haltsWithin_left_of_deterministic_first
+    {cfg middle : AuxPDA.Cfg k Symbol StackSym First input} {before : List ℕ}
+    {fuel bound : ℕ}
+    (hdet : ∀ c : AuxPDA.Cfg k Symbol StackSym First input, (first.actions c).length ≤ 1)
+    (hfirst : first.HaltsWithin fuel cfg)
+    (hbefore : first.runBranch cfg before = some middle) (hmiddle : middle.Halted)
+    (hsecond : second.HaltsWithin bound (start second middle)) :
+    (first.seq second).HaltsWithin (fuel + bound) (left second cfg) := by
+  refine haltsWithin_left_of_unique_first first second hfirst ?_ hsecond
+  intro indices out hr hh
+  have he := runBranch_unique_of_actions_length_le_one first hdet hr hbefore hh hmiddle
+  exact Option.some.inj ((he ▸ hr).symm.trans hbefore)
 
 /-- Appending a deterministic continuation with a uniform halting clock preserves the
 multiplicity of completed first-phase traces. The correspondence appends the continuation

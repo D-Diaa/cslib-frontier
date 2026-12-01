@@ -3487,7 +3487,7 @@ private theorem dispatchLayerCommand_fromCfg {m : ℕ} {Phase : LayerCommandRout
   have hp : pos' = cfg.tapes.inputPos := Fin.ext hpos
   rw [hp, List.append_nil] at hrun
   have hfinish : tm.runFrom raw.tapes overhead = middle.tapes := by
-    rw [← hEntry, ← embedHom_apply loader, runFrom_map, embedHom_apply,
+    rw [← hEntry, runFrom_extendTapes_embed,
       show loader.runFrom beforeLocal overhead = afterLocal from hrun]
   obtain ⟨ht, before, hrunBefore, hBeforeUnique⟩ :=
     deterministicAux_runFrom tm raw middle.tapes hfinish rfl
@@ -5773,10 +5773,7 @@ private theorem loadNativeLayerSweep_then {core capacity : ℕ} {Control : Type}
     exact Option.some.inj (hu.symm.trans hr)
   refine ⟨?_, ?_, prefixTrace, ?_⟩
   · rw [hentry]
-    apply Sequential.haltsWithin_left loader.2 sweep ht
-    intro trace out hu hf
-    rw [hmid trace out hu hf, hs]
-    exact hsweep
+    exact Sequential.haltsWithin_left_of_unique_first loader.2 sweep ht hmid (hs.symm ▸ hsweep)
   · intro trace out hu
     rw [hentry] at hu
     apply Sequential.runBranch_workTapePos loader.2 sweep loadStart
@@ -5787,20 +5784,9 @@ private theorem loadNativeLayerSweep_then {core capacity : ℕ} {Control : Type}
       rw [hmid js c hc hh, hs] at hf
       exact (hprefix rest final hf i).trans (Int.ofNat_le.mpr (le_max_right _ _))
   · intro trace out hh
-    let final : AuxPDA.Cfg (m + 1) Bool Bool Control input :=
-      ⟨out.tapes.withState none, out.stack⟩
-    have hfinal : Sequential.right (First := loader.1) final = out :=
-      AuxPDA.Cfg.ext (Cfg.ext hh.symm rfl rfl rfl rfl) rfl
-    constructor
-    · intro hrun
-      rw [hentry, ← hfinal] at hrun
-      obtain ⟨suffix, heq, htail⟩ :=
-        (Sequential.runBranch_eq_some_iff_after_deterministic_first loader.2 sweep hd
-          hr hloaded final rfl trace).mp hrun
-      exact ⟨suffix, final, heq, hs ▸ htail, rfl, hfinal⟩
-    · rintro ⟨suffix, reply, rfl, htail, _, rfl⟩
-      rw [hentry]
-      exact Sequential.runBranch_append loader.2 sweep hr hloaded (hs.symm ▸ htail)
+    rw [hentry]
+    exact (Sequential.runBranch_eq_some_iff_halted_after_deterministic_first loader.2 sweep hd
+      hr hloaded out hh trace).trans (by rw [hs])
 
 /-- The replay success tape is separate from the six words supplied by the caller. -/
 private abbrev layerSweepStatusTape {core : ℕ} (layout : ReplayVisitLayout core)
@@ -6192,11 +6178,7 @@ private theorem NativeLayerSweepReply.restore_workspace {core capacity : ℕ} {S
       · obtain ⟨j, rfl⟩ := hi
         exact (embed_workTapes_embed e _ _ _ j).trans (hTargetWords j)
       · exact (embed_workTapes_of_notMem_range e _ _ _ hi).trans (hOff i hi).symm
-    · funext i
-      by_cases hi : i ∈ Set.range e
-      · obtain ⟨j, rfl⟩ := hi
-        exact (embed_workTapePos_embed e _ _ _ j).trans (hEntryPos j)
-      · exact embed_workTapePos_of_notMem_range e _ _ _ hi
+    · exact congrArg (fun c => c.tapes.workTapePos) hentry.symm
   have hClock : machine.HaltsWithin clock start := by
     rw [hentry]
     exact hSmallClock.embedTapes e fat.tapes.workTapes fat.tapes.workTapePos
@@ -7221,8 +7203,21 @@ private theorem layerSweepMarkerEmbedding_embed
   let pad := layerSweepScratchEmbedding m scratch
   let lift := layerAppendEmbedding m
   let prepared := appendLayerTallyTape cfg word
-  have hRead (j : Fin (m + 1)) : target.tapes.workTapes (pad j) = prepared.tapes.workTapes j :=
-    embed_workTapes_embed pad prepared.tapes _ _ _
+  have hMarker : prepared.tapes.workTapes = Function.update
+      (appendLayerTallyTape cfg []).tapes.workTapes (Fin.last m) (tapeOfList word) := by
+    funext j
+    cases j using Fin.lastCases with
+    | last =>
+      rw [Function.update_self]
+      exact (appendLayerTallyTape_last cfg word).1
+    | cast j =>
+      rw [Function.update_of_ne (Fin.castSucc_ne_last j)]
+      exact (embed_workTapes_embed lift cfg.tapes _ _ j).trans
+        (embed_workTapes_embed lift cfg.tapes _ _ j).symm
+  have hTarget : target.tapes.workTapes = Function.update before.tapes.workTapes
+      (pad (Fin.last m)) (tapeOfList word) :=
+    embed_workTapes_replace pad (appendLayerTallyTape cfg []).tapes prepared.tapes _ _
+      (Fin.last m) (tapeOfList word) hMarker
   have hPos (j : Fin (m + 1)) : target.tapes.workTapePos (pad j) = prepared.tapes.workTapePos j :=
     embed_workTapePos_embed pad prepared.tapes _ _ _
   have hLast : e (Fin.last scratch) = pad (Fin.last m) := by
@@ -7238,15 +7233,6 @@ private theorem layerSweepMarkerEmbedding_embed
     change i.val = m + 1 + j.val at hv
     have := i.isLt
     omega
-  have hLower (i) (hi : i ∉ Set.range e) : ∃ j : Fin m, pad (lift j) = i := by
-    have hlt : i.val < m := by
-      by_contra! hge
-      by_cases he : i.val = m
-      · exact hi ⟨Fin.last scratch, hLast.trans (Fin.ext he.symm)⟩
-      · let j : Fin scratch := ⟨i.val - (m + 1), by have := i.isLt; omega⟩
-        have hj : i.val = m + 1 + j.val := by dsimp only [j]; omega
-        exact hi ⟨j.castSucc, Fin.ext ((hCast j).trans hj.symm)⟩
-    exact ⟨⟨i.val, hlt⟩, Fin.ext rfl⟩
   let embedded := writerCfg.embedTapes e before.tapes.workTapes before.tapes.workTapePos
   change embedded = _
   refine AuxPDA.Cfg.ext (Cfg.ext rfl ?_ ?_ ?_ rfl) rfl
@@ -7259,11 +7245,9 @@ private theorem layerSweepMarkerEmbedding_embed
         embed_workTapes_embed e _ _ _ _]
       induction j using Fin.lastCases with
       | last =>
-        rw [hLast]
         change tapeOfList (Function.update (fun _ => []) (Fin.last scratch) word
-          (Fin.last scratch)) = target.tapes.workTapes (pad (Fin.last m))
-        rw [Function.update_self, hRead]
-        exact (appendLayerTallyTape_last cfg word).1.symm
+          (Fin.last scratch)) = target.tapes.workTapes (e (Fin.last scratch))
+        rw [hLast, hTarget, Function.update_self, Function.update_self]
       | cast j =>
         change tapeOfList (Function.update (fun _ => []) (Fin.last scratch) word j.castSucc) =
           target.tapes.workTapes (e j.castSucc)
@@ -7274,11 +7258,9 @@ private theorem layerSweepMarkerEmbedding_embed
         simpa only [tapeOfList_nil] using hz.symm
     · rw [show embedded.tapes.workTapes i = before.tapes.workTapes i from
         embed_workTapes_of_notMem_range e _ _ _ hi]
-      obtain ⟨j, rfl⟩ := hLower i hi
-      have hb : before.tapes.workTapes (pad (lift j)) = cfg.tapes.workTapes j :=
-        (embed_workTapes_embed pad (appendLayerTallyTape cfg []).tapes _ _ _).trans
-          (embed_workTapes_embed lift cfg.tapes _ _ _)
-      exact hb.trans ((hRead (lift j)).trans (embed_workTapes_embed lift cfg.tapes _ _ _)).symm
+      have hne : i ≠ pad (Fin.last m) := fun he => hi ⟨_, hLast.trans he.symm⟩
+      change before.tapes.workTapes i = target.tapes.workTapes i
+      rw [hTarget, Function.update_of_ne hne]
   · funext i
     by_cases hi : i ∈ Set.range e
     · obtain ⟨j, rfl⟩ := hi
@@ -7434,10 +7416,8 @@ private theorem nativeLayerSweepAfterSetup_correct {small big : ℕ} {Cold Ready
     sweep.runBranch_embedTapes embedInto extra heads ready tail
   refine ⟨?_, ?_, setupTrace, ?_⟩
   · rw [hEntry]
-    apply Sequential.haltsWithin_left writer extended hWriter
-    intro trace out hr hh
-    rw [hFinish trace out hr hh, hLoaded]
-    exact hLargeClock
+    exact Sequential.haltsWithin_left_of_unique_first writer extended hWriter hFinish
+      (hLoaded.symm ▸ hLargeClock)
   · intro trace c hr
     rw [hEntry] at hr
     apply Sequential.runBranch_workTapePos writer extended setup
@@ -7448,27 +7428,15 @@ private theorem nativeLayerSweepAfterSetup_correct {small big : ℕ} {Cold Ready
     exact abs_workTapePos_embed_le embedInto small.tapes extra heads radius
       (hSweepHeads tail small hs) (fun i _ => hExtra i)
   · intro trace out hh
-    let final : AuxPDA.Cfg big Bool Bool State input :=
-      ⟨out.tapes.withState none, out.stack⟩
-    have hOut : Sequential.right (First := Init) final = out :=
-      AuxPDA.Cfg.ext (Cfg.ext hh.symm rfl rfl rfl rfl) rfl
+    rw [hEntry, Sequential.runBranch_eq_some_iff_halted_after_deterministic_first writer extended
+      det hSetup hStop out hh trace, hLoaded]
     constructor
-    · intro hr
-      rw [hEntry, ← hOut] at hr
-      obtain ⟨tail, he, ht⟩ :=
-        (Sequential.runBranch_eq_some_iff_after_deterministic_first writer extended det
-          hSetup hStop final rfl trace).mp hr
-      rw [hLoaded, hRun] at ht
-      obtain ⟨small, hs, ht⟩ := Option.map_eq_some_iff.mp ht
-      refine ⟨tail, small, he, hs, ?_, ?_⟩
-      · have fh : final.Halted := rfl
-        rw [← ht] at fh
-        exact fh
-      · exact hOut.symm.trans (congrArg (Sequential.right (First := Init)) ht.symm)
-    · rintro ⟨tail, reached, rfl, hr, _, rfl⟩
-      rw [hEntry]
-      apply Sequential.runBranch_append writer extended hSetup hStop
-      rw [hLoaded, hRun, hr, Option.map_some]
+    · rintro ⟨tail, final, he, ht, hfinal, rfl⟩
+      rw [hRun] at ht
+      obtain ⟨small, hs, rfl⟩ := Option.map_eq_some_iff.mp ht
+      exact ⟨tail, small, he, hs, hfinal, rfl⟩
+    · rintro ⟨tail, reached, he, hr, hhalt, rfl⟩
+      exact ⟨tail, carry reached, he, by rw [hRun, hr, Option.map_some], hhalt, rfl⟩
 
 open MultiTapeTM in
 /-- The first call has a fixed deterministic setup trace followed by exactly a trace
@@ -7878,7 +7846,7 @@ private theorem nativeLayerChildCall_correct {core capacity big : ℕ} {S : Type
     · rw [embed_workTapes_of_notMem_range _ _ _ _ hi, embed_workTapes_of_notMem_range _ _ _ _ hi]
       exact hOutside i hi
   have hRun : tm.runFrom setup.tapes cost = installed.tapes := by
-    rw [← hInitial, ← embedHom_apply localTM, runFrom_map, embedHom_apply, hLocal', hFinal]
+    rw [← hInitial, runFrom_extendTapes_embed, hLocal', hFinal]
   obtain ⟨hLoadClock, loadTrace, hLoad', hLoadUnique⟩ :=
     deterministicAux_runFrom tm setup installed.tapes hRun rfl
   change loader.runBranch setup loadTrace = some installed at hLoad'
@@ -7902,10 +7870,8 @@ private theorem nativeLayerChildCall_correct {core capacity big : ℕ} {S : Type
     dsimp only [program, nativeLayerChildCall, loadLayerChildCommand, layerMachineState]
     exact inferInstanceAs (Finite (layerMachineState loader ⊕ layerMachineState call))
   · rw [hStart]
-    apply Sequential.haltsWithin_left loader call hLoadTime
-    intro trace out ht hh
-    rw [hUnique trace out ht hh, hAfterLoad]
-    exact hCallTime
+    exact Sequential.haltsWithin_left_of_unique_first loader call hLoadTime hUnique
+      (hAfterLoad.symm ▸ hCallTime)
   · intro trace out hr
     have hInitialHeads (i : Fin big) : |setup.tapes.workTapePos i| ≤ (radius : ℤ) :=
       abs_workTapePos_embed_le pad old.tapes extras heads radius (hHeads [] entry rfl)
@@ -7918,31 +7884,22 @@ private theorem nativeLayerChildCall_correct {core capacity big : ℕ} {S : Type
     exact fun i => (hBound i).trans (Int.ofNat_le.mpr (max_le
       (Nat.add_le_add_left (le_max_left _ _) _) (Nat.add_le_add_left (le_max_right _ _) _)))
   · intro trace out hh
-    let final : AuxPDA.Cfg big Bool Bool (layerMachineState call) input :=
-      ⟨out.tapes.withState none, out.stack⟩
-    have hout : Sequential.right (First := layerMachineState loader) final = out :=
-      AuxPDA.Cfg.ext (Cfg.ext hh.symm rfl rfl rfl rfl) rfl
+    change (loader.seq call).runBranch start trace = some out ↔ _
+    rw [hStart, Sequential.runBranch_eq_some_iff_halted_after_deterministic_first loader call
+      hDet hLoad' rfl out hh trace, hAfterLoad]
     constructor
-    · intro hr
-      rw [hStart, ← hout] at hr
-      obtain ⟨tail, he, ht⟩ := (Sequential.runBranch_eq_some_iff_after_deterministic_first
-        loader call hDet hLoad' rfl final rfl trace).mp hr
-      rw [hAfterLoad] at ht
-      obtain ⟨rest, reached, hTrace, hBranch, hHalt, hReached⟩ := (hCallTrace tail final rfl).mp ht
-      refine ⟨rest, reached, ?_, hBranch, hHalt, ?_⟩
-      · rw [he, hTrace, List.append_assoc]
-      · rw [← hout, hReached]
-    · rintro ⟨tail, reached, rfl, hBranch, hHalt, rfl⟩
-      rw [hStart, List.append_assoc]
-      apply Sequential.runBranch_append loader call hLoad' rfl
-      rw [hAfterLoad]
+    · rintro ⟨tail, final, he, ht, hf, rfl⟩
+      obtain ⟨rest, reached, hTrace, hBranch, hHalt, rfl⟩ := (hCallTrace tail final hf).mp ht
+      exact ⟨rest, reached, by rw [he, hTrace, List.append_assoc], hBranch, hHalt, rfl⟩
+    · rintro ⟨tail, reached, hTrace, hBranch, hHalt, rfl⟩
       have hPadded : (Sequential.right (First := layerMachineState
         (ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic
           (replaceWorkWord copy true)))) (reached.embedTapes pad loaded heads)).Halted :=
         Option.map_eq_none_iff.mpr hHalt
-      exact (hCallTrace (copyTrace ++ tail)
-        (Sequential.right (reached.embedTapes pad loaded heads)) hPadded).mpr
-        ⟨tail, reached, rfl, hBranch, hHalt, rfl⟩
+      refine ⟨copyTrace ++ tail, Sequential.right (reached.embedTapes pad loaded heads),
+        ?_, (hCallTrace _ _ hPadded).mpr ⟨tail, reached, rfl, hBranch, hHalt, rfl⟩,
+        hPadded, rfl⟩
+      rw [hTrace, List.append_assoc]
 
 open MultiTapeTM in
 private structure LayerSweepRequestWriterTapes {small big : ℕ} (k : ℕ)
@@ -10699,10 +10656,8 @@ private theorem layerValueCommand_fromCfg {m : ℕ} {S : Type}
   obtain ⟨hw, hp⟩ := layerValueCommand_projectionReady e v c hWords hHeads
   have hProjection : tm.runFrom first.tapes (layerCommandProjectionClock v) = mid.tapes :=
     (runsBetween_projectLiveLayerCommandValue (layerValueProjection e) c v hw hp).1
-  obtain ⟨before, ⟨hBefore, hTrace⟩, _⟩ := existsUnique_runBranch_ofDeterministic tm first
-    (layerCommandProjectionClock v) (by rw [hProjection]; rfl)
-  rw [hProjection] at hTrace
-  have hProjected : proj.runBranch first before = some mid := hTrace
+  obtain ⟨hProjTime, before, hProjected, _⟩ :=
+    deterministicAux_runFrom tm first mid.tapes hProjection rfl
   have hDetP := ofDeterministic_actions_length_le_one (input := input) (Stack := Bool) tm
   have hDetR := ofDeterministic_actions_length_le_one (input := input) (Stack := Bool)
     (resetLayerController layout)
@@ -10723,7 +10678,7 @@ private theorem layerValueCommand_fromCfg {m : ℕ} {S : Type}
   have hTime : machine.HaltsWithin cost start := by
     apply (haltsWithin_of_runBranch_of_actions_length_le_one machine hDet hRun rfl).mono
     rw [List.length_append]
-    exact Nat.add_le_add hBefore (hResetTime.length_le hReset)
+    exact Nat.add_le_add (hProjTime.length_le hProjected) (hResetTime.length_le hReset)
   refine ⟨hTime, ?_, before ++ after, hRun, ?_⟩
   · intro radius hRad trace out hr
     exact abs_workTapePos_le_of_length_le hr hRad (hTime.length_le hr)

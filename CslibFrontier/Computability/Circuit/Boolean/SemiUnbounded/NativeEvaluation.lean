@@ -3002,10 +3002,8 @@ private theorem exists_nativeLayerRequestThenRestart {A : Type}
   refine ⟨nativeLayerRequestThenRestart_finite tm, ?_,
     ⟨before ++ after, ⟨_, hExact, hEnd⟩, ?_⟩, ?_, ?_⟩
   · rw [hStart]
-    apply Sequential.haltsWithin_left update restart hTime
-    intro trace out hr hh
-    rw [(hUniquePrefix trace out hr hh).2]
-    exact hRestart
+    exact Sequential.haltsWithin_left_of_unique_first update restart hTime
+      (fun trace out hr hh => (hUniquePrefix trace out hr hh).2) hRestart
   · rintro trace ⟨out, hr, hh⟩
     exact runBranch_unique_of_actions_length_le_one machine hDetFull hr hExact hh hEnd
   · intro radius hOrigin trace out hr
@@ -3230,10 +3228,8 @@ private theorem exists_nativeLayerPublishVerdict {A : Type} (encA : A ↪ List B
     h hExact hDone hLast
   refine ⟨?_, ⟨before ++ after, ⟨_, hExact, hLast⟩, ?_⟩, ?_, ?_⟩
   · rw [hStart]
-    apply Sequential.haltsWithin_left update emit hTime
-    intro trace out hOut hDone
-    rw [(hUniqueBefore trace out hOut hDone).2]
-    exact hEmitTime
+    exact Sequential.haltsWithin_left_of_unique_first update emit hTime
+      (fun trace out hr hh => (hUniqueBefore trace out hr hh).2) hEmitTime
   · rintro trace ⟨out, hOut, hDone⟩
     exact hUnique trace out hOut hDone
   · intro trace out hOut hDone
@@ -4088,11 +4084,8 @@ private theorem nativeLayerNextPhase_of_run {m a b : ℕ} {S Advance Verdict : T
   have hOutHalt : out.Halted := rfl
   refine ⟨?_, before ++ after, hCanonical, ?_⟩
   · rw [hStart]
-    apply Sequential.haltsWithin_left lifted boundary hLiftedTime
-    intro trace middle hr hh
-    have he := runBranch_unique_of_actions_length_le_one lifted hLDet hr hLifted hh hLiftedHalt
-    rw [he, hLifted, Option.some.injEq] at hr
-    exact hr.symm ▸ hFinishTime
+    exact Sequential.haltsWithin_left_of_deterministic_first lifted boundary hLDet hLiftedTime
+      hLifted hLiftedHalt hFinishTime
   · intro other final hr hh
     have hMD := seq_actions_length_le_one lifted boundary hLDet
       (ofDeterministic_actions_length_le_one (layerBoundaryAction move none))
@@ -4176,11 +4169,8 @@ private theorem nativeLayerVerdictPhase_of_run {m a b : ℕ} {S Advance Verdict 
     runBranch_unique_of_actions_length_le_one machine hActions hr hExact hh hLast
   refine ⟨?_, ⟨before ++ after, ⟨last, hExact, hLast⟩, ?_⟩, ?_⟩
   · rw [hStart]
-    apply Sequential.haltsWithin_left lifted boundary hLiftedTime
-    intro tr mid hr hh
-    have he := runBranch_unique_of_actions_length_le_one lifted hLDet hr hLifted hh hLiftedHalt
-    rw [he, hLifted, Option.some.injEq] at hr
-    exact hr.symm ▸ hWalkTime
+    exact Sequential.haltsWithin_left_of_deterministic_first lifted boundary hLDet hLiftedTime
+      hLifted hLiftedHalt hWalkTime
   · rintro tr ⟨out, hr, hh⟩
     exact hUnique tr out hr hh
   · intro tr out hr hh
