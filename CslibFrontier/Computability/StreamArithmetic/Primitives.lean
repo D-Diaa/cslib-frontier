@@ -1109,7 +1109,7 @@ private theorem eval_recipHalfVirtualSchedule {Struct : Type v} {x : ℕ → ℤ
       (recipProdStream_isSignedStream hx hx_mem s))
     (fun t => eval_pairAvgResProg t cAvg sEnv) u
 
-private theorem recip64Approx_emod_sixteen {x : ℕ → ℤ}
+theorem recip64Approx_emod_sixteen {x : ℕ → ℤ}
     (hx : IsSignedStream x) (hx_mem : streamVal x ∈ Set.Icc (1 / 4 : ℝ) 1) (s : ℕ) :
     recip64Approx x s % 16 =
       (intPrefix (recipHalfStream x s) (s + 8) % (2 : ℤ) ^ (11 : ℕ)) / 128 := by

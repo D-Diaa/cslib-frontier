@@ -8,9 +8,11 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.StreamArithmetic.RecipProc
+import CslibFrontier.Computability.StreamArithmetic.Primitives
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatPow
+import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 
 /-!
@@ -190,5 +192,77 @@ theorem run_halfProc (t : ℕ) (hv : |((streamVal fun j => (x 0 j).val) +
     (isSignedStream_val _)) t hr hr' hr₁ hr₁'
 
 end Half
+
+/-! ### The reciprocal -/
+
+section Recip
+
+variable {encQ : Option (Bool × ℕ) ↪ List Bool} (encB : Dig ↪ List Bool)
+  (hQ : ComputableInSpace (fun q : Bool × ℕ => some q) (encPair encBool encNat) encQ
+    fun q => (encPair encBool encNat q).length)
+
+include hQ in
+theorem askBit_space (b : Bool) : ComputableInSpace
+    (fun x : ℕ × Option ℕ => x.2.map fun j => (b, j)) (encPair encNat (encOption encNat)) encQ
+      fun x => (encPair encNat (encOption encNat) x).length := by
+  have h := optionElimSnd (encP := encNat) (encA := encNat) (encE := encQ)
+    (f := fun _ => none) (g := fun q : ℕ × ℕ => some (b, q.2)) (budget_const none)
+    (budget_comp_linear hQ (budget_prod (budget_const (encB := encBool) b) (snd _ _)))
+  refine h.of_enc_eq fun x => ?_
+  obtain ⟨a, _ | j⟩ := x <;> rfl
+
+/-- The residue of the approximation of the reciprocal at the place `s`. The requests of a digit of
+the stream `(α + β * e) / 2` of the place `s` carry the bit `b`. -/
+noncomputable def recipRes (b : Bool) : Proc encNat encQ encB encNat :=
+  (((scanProc encB some_space).mapAsk (fun x => x.2.map fun j => (b, j)) (askBit_space hQ b)).comap
+    (fun s => s + 8) (budget_natAdd (budget_id (.refl _)) (budget_const 8))).map
+    (fun x => unshift (x.1 + 8) x.2 / 128)
+    (budget_natDiv (budget_unshift (budget_natAdd (fst _ _) (budget_const 8)) (snd _ _))
+      (budget_const 128))
+
+/-- **The procedure of a digit of a reciprocal.** The requests carry a bit, which says whether the
+stream `(α + β * e) / 2` is that of the place of the digit or of the preceding one. -/
+noncomputable def recipProc : Proc encNat encQ encB encB :=
+  diffProc (recipRes encB hQ false) (recipRes encB hQ true) none
+
+variable {σ : Type} {oracle : Option (Bool × ℕ) → σ → Dig × σ} {s : σ} {x : ℕ → Dig}
+
+theorem run_recipRes {b : Bool} {t : ℕ} {y : ℕ → Dig}
+    (hy : ∀ j, oracle (some (b, j)) s = (y j, s)) (hn : (oracle none s).2 = s)
+    (hyx : (fun j => (y j).val) = recipHalfStream (fun j => (x j).val) t)
+    (hmem : (streamVal fun j => (x j).val) ∈ Set.Icc (1 / 4 : ℝ) 1) :
+    ∃ r : ℕ, ((recipRes encB hQ b).script t).run oracle s = (r, s) ∧
+      (r : ℤ) = recip64Approx (fun j => (x j).val) t % 16 := by
+  refine ⟨unshift (t + 8) (shiftPrefix y (t + 8 + 1) % 2048) / 128, ?_, ?_⟩
+  · have h := run_scanProc (oracle := fun q s' => oracle (q.map fun j => (b, j)) s') (s := s)
+      (x := y) encB some_space hy hn (t + 8)
+    rw [recipRes, Proc.script_map, Proc.run_mapScript, Proc.script_comap]
+    have h' : (((scanProc encB some_space).mapAsk (fun x : ℕ × Option ℕ => x.2.map fun j => (b, j))
+        (askBit_space hQ b)).script (t + 8)).run oracle s =
+          (shiftPrefix y (t + 8 + 1) % 2048, s) := by
+      rw [← h]
+      exact Proc.run_askScript (fun q : Option ℕ => q.map fun j => (b, j)) _ (fun q s => rfl) s
+    rw [h']
+  · rw [recip64Approx_emod_sixteen (isSignedStream_val x) hmem t, ← hyx]
+    push_cast
+    rw [unshift_cast]
+
+/-- **The digits of a reciprocal**: those of a stream with the value `1 / (64 * x)`. -/
+theorem run_recipProc {y y' : ℕ → Dig} (hy : ∀ j, oracle (some (false, j)) s = (y j, s))
+    (hy' : ∀ j, oracle (some (true, j)) s = (y' j, s)) (hn : (oracle none s).2 = s) (t : ℕ)
+    (hyx : (fun j => (y j).val) = recipHalfStream (fun j => (x j).val) t)
+    (hyx' : (fun j => (y' j).val) = recipHalfStream (fun j => (x j).val) (t - 1))
+    (hmem : (streamVal fun j => (x j).val) ∈ Set.Icc (1 / 4 : ℝ) 1) :
+    ((recipProc encB hQ).script t).run oracle s =
+      (toDig (recip64Stream (fun j => (x j).val) t), s) := by
+  obtain ⟨r, hr, hr'⟩ := run_recipRes encB hQ hy hn hyx hmem
+  obtain ⟨r₁, hr₁, hr₁'⟩ := run_recipRes encB hQ hy' hn hyx' hmem
+  refine run_diffProc hn ?_ (recip64Approx_isScaledApprox (isSignedStream_val x) hmem) t hr hr' hr₁
+    hr₁'
+  obtain ⟨hlo, hhi⟩ := hmem
+  rw [abs_of_nonneg (by positivity), div_le_one (by linarith)]
+  linarith
+
+end Recip
 
 end Cslib.StreamArithmetic

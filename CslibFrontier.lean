@@ -2559,6 +2559,7 @@ public import CslibFrontier.DataStructure.Dictionary.WordRAM.KickTree.Prog
 public import CslibFrontier.Crypto.Primitives.Garbling.Arithmetic.BitComposition
 public import CslibFrontier.Computability.Probabilistic.CoinTape.Bounds
 public import CslibFrontier.Foundations.Data.Rat.Approximation
+public import CslibFrontier.Computability.StreamArithmetic.RecipDigit
 public import CslibFrontier.Foundations.BooleanAnalysis.LinearityRejection
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Decision
 public import CslibFrontier.Foundations.Data.BitString.Parity
