@@ -34,8 +34,9 @@ without the endpoint, and if it fits the endpoint.
 ## Main results
 
 * `RowFrame.sparse_walk`: the terms of a walk, by numbers.
-* `Desc.Admissible.steps_le`, `Desc.Admissible.budget_lt`, `Desc.Admissible.lineOffset_lt`: the
-  words have length `O(d)`, the budgets decrease, and the lines have scales below `d`.
+* `Desc.Admissible.steps_le`, `Desc.Admissible.budget_add_slack_le`, and
+  `Desc.Admissible.lineOffset_lt`: the words have length `O(d)`, the budget decrease pays for
+  the slack, and the lines have scales below `d`.
 * `sparse_rowIncrement`: an increment is the sum of its terms.
 * `rowIncrement_eq_zero`: an increment vanishes where no term ends.
 * `retained_of_descPos`: the endpoints lie in the mask of the rank.
@@ -390,16 +391,19 @@ theorem Admissible.steps_le (h : D.Admissible p τ M d) :
   slackSteps_le h.diff_lt
 
 omit [Fact P.Prime] in
-/-- Admissible descriptors read tables at smaller budgets. -/
-theorem Admissible.budget_lt (h : D.Admissible p τ M d) : D.budget τ.frame.a M d < M := by
-  have hr := h.diff_lt
-  unfold slackCount at hr
-  have hlt := lastBudget_lt (M := M) (d := d) (c := 2)
-    (h := lineOffset τ.frame.a (D.exponent τ.frame.a d))
-  have h0 : lastBudget M d 2 (lineOffset τ.frame.a (D.exponent τ.frame.a d)) ≤ M :=
-    Nat.sub_le _ _
-  unfold budget slackBudget
-  split_ifs <;> omega
+/-- An admissible descriptor leaves at least its group's slack when it calls the earlier table. -/
+theorem Admissible.budget_add_slack_le (h : D.Admissible p τ M d) :
+    D.budget τ.frame.a M d + d ≤ M := by
+  let b := lastBudget M d 2 (lineOffset τ.frame.a (D.exponent τ.frame.a d))
+  have hpos : 0 < b := by
+    have hr := h.diff_lt
+    change D.diff < b - _ at hr
+    omega
+  have hb : D.budget τ.frame.a M d ≤ b := by
+    unfold budget slackBudget
+    change b - 1 - D.diff + _ ≤ b
+    split_ifs <;> omega
+  exact (Nat.add_le_add_right hb d).trans ((le_lastBudget_iff hpos).mp le_rfl).1
 
 omit [Fact P.Prime] in
 /-- Admissible descriptors name lines of small offsets. -/

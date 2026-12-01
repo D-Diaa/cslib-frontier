@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Desc
 public import CslibFrontier.Computability.LogSpaceDerandomization.HierarchyRankEnvironmentSpace
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatPow
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
 
@@ -193,5 +194,84 @@ theorem budget_descWord (hD : ComputableInSpace D encIn encDesc Bs)
     ComputableInSpace
       (fun x ↦ wordOfNat 3 ((D x).steps (l x) (a x) (M x) (d x)) (D x).word) encIn (encWord 3) Bs :=
   budget_wordOfNat (budget_descSteps hD hl ha hM hd) hb (encDesc_word_budget hD)
+
+/-- Test the line and its exponent from the task's kind flags and the bin range.
+Preparations use the task exponent, and the negative line uses the stage exponent. -/
+theorem budget_descKindFits {HP : FourthRootHierarchyParams 16 1 16 32 8} {P : ℕ}
+    [Fact P.Prime] (p : EstimatorParams) {τ : α → RowTask P HP} {D : α → Desc HP.m}
+    {d : α → ℕ} (hD : ComputableInSpace D encIn encDesc Bs)
+    (ha : ComputableInSpace (fun x => (τ x).frame.a) encIn encNat Bs)
+    (hl : ComputableInSpace (fun x => (τ x).stage) encIn encNat Bs)
+    (hd : ComputableInSpace d encIn encNat Bs)
+    (hbin : ComputableInSpace (fun x => match (τ x).kind with | .bin => true | _ => false)
+      encIn encBool Bs)
+    (hcopy : ComputableInSpace (fun x => match (τ x).kind with | .copyBin _ => true | _ => false)
+      encIn encBool Bs)
+    (hleft : ComputableInSpace (fun x => (τ x).leftKind.isSome) encIn encBool Bs) :
+    ComputableInSpace
+      (fun x => decide ((D x).kind.Fits p (τ x) ((D x).exponent (τ x).frame.a (d x))))
+      encIn encBool Bs := by
+  have hk := budget_descExponent hD ha hd
+  have hwindow := budget_boolAnd (budget_natLe hk (budget_const p.roof))
+    (budget_natLe hl (budget_natAdd hk (budget_const p.pad)))
+  have hz := budget_natEq hl (budget_const 0)
+  have heqa := budget_natEq hk ha
+  have heql := budget_natEq hk hl
+  let select : DescKind (Fin (HP.m + 1)) × Bool × Bool × Bool × Bool × Bool × Bool × Bool → Bool
+    | (κ, bin, copyBin, left, zero, inRange, atTask, atStage) =>
+      match κ with
+      | .prep => atTask
+      | .direct => !bin && inRange
+      | .product => left && inRange
+      | .neg => copyBin && atStage
+      | .exact => bin && zero && inRange
+      | .copy _ _ => bin && !zero && inRange
+  refine (budget_finite (encC := encBool) select (budget_prod (encDesc_kind_budget hD)
+    (budget_prod hbin (budget_prod hcopy (budget_prod hleft (budget_prod hz
+      (budget_prod hwindow (budget_prod heqa heql)))))))).of_enc_eq fun x => ?_
+  rw [encBool.injective.eq_iff, Bool.eq_iff_iff, decide_eq_true_eq]
+  generalize (D x).kind = κ
+  generalize (D x).exponent (τ x).frame.a (d x) = k
+  rcases τ x with ⟨F, l, kind, prep⟩
+  cases kind
+  case' bin => cases l
+  case' pilotCorr i => cases i
+  case' corr i => cases i
+  case' score i => cases i
+  all_goals
+    cases κ <;>
+      simp [select, DescKind.Fits, DescKind.line, lineSet, binRange, lineExponent, RowTask.leftKind,
+        and_comm]
+  omega
+
+/-- The arithmetic tests of descriptor admissibility use a budget covering the slack. The test
+that the descriptor names a line of the task must also fit that budget. Clamping the exponent in
+the word test keeps it in budget even for an invalid difference. -/
+theorem budget_descAdmissible {HP : FourthRootHierarchyParams 16 1 16 32 8} {P : ℕ}
+    [Fact P.Prime] (p : EstimatorParams) {τ : α → RowTask P HP} {D : α → Desc HP.m}
+    {M d : α → ℕ} (hD : ComputableInSpace D encIn encDesc Bs)
+    (ha : ComputableInSpace (fun x => (τ x).frame.a) encIn encNat Bs)
+    (hM : ComputableInSpace M encIn encNat Bs) (hd : ComputableInSpace d encIn encNat Bs)
+    (hslack : d ≼ Bs)
+    (hkind : ComputableInSpace
+      (fun x => decide ((D x).kind.Fits p (τ x) ((D x).exponent (τ x).frame.a (d x))))
+      encIn encBool Bs) :
+    ComputableInSpace (fun x => decide ((D x).Admissible p (τ x) (M x) (d x)))
+      encIn encBool Bs := by
+  have hoffset := budget_natLe hd (budget_natAdd ha (encDesc_offset_budget hD))
+  have hdiff := budget_descDiffLt hD ha hM hd
+  have hcap := budget_natMul (budget_const (encB := encNat) (4 * p.walk)) hd
+  have hsteps := budget_natMin (budget_descSteps hD (budget_const p.walk) ha hM hd) hcap
+  have hpow := budget_natPow_constBase 614656 hsteps
+    ((BigOLe.of_le fun _ => min_le_right _ _).trans (.const_mul (4 * p.walk) hslack))
+  refine (budget_boolAnd (budget_boolAnd hoffset hkind)
+    (budget_boolAnd hdiff (budget_natLt (encDesc_word_budget hD) hpow))).of_enc_eq fun x => ?_
+  simp only [Desc.admissible_iff, Bool.decide_and]
+  by_cases h : (D x).diff <
+      slackCount (M x) (lineOffset (τ x).frame.a) (d x) ((D x).exponent (τ x).frame.a (d x))
+  · have hb : (D x).steps p.walk (τ x).frame.a (M x) (d x) ≤ 4 * p.walk * d x :=
+      slackSteps_le h
+    rw [min_eq_left hb]
+  · simp only [h, decide_false, Bool.false_and, Bool.and_false]
 
 end Matrix.HierarchyParams.H4RankEnvironment
