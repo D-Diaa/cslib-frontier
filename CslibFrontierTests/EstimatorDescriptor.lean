@@ -16,7 +16,7 @@ import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductPort
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVisit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowEstimateDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.SinglePortDigit
-import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorPrefixCombine
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorEstimateDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorWalkSpace
 
 /-! # Boundaries of a numbered descriptor at the first matrix -/
@@ -287,9 +287,9 @@ example :
 open Cslib.StreamArithmetic Turing.MultiTapeTM in
 -- A disabled row leaves the cursor in place even with an oracle that would move it.
 example :
-    (rowEstimateProc.script none).run (fun _ (s : ℕ) => (toDig 1, s + 1)) 3 =
+    (estimateBranchProc.script none).run (fun _ (s : ℕ) => (toDig 1, s + 1)) 3 =
       (zeroDig, 3) := by
-  rw [run_rowEstimateProc]
+  rw [run_estimateBranchProc]
   rfl
 
 -- The score role wraps cyclically and retains the vector's suffix only at the terminal.
@@ -401,4 +401,12 @@ example :
     (VecPrefixSlot.decode 2 3 12).term.difference = 0 ∧
     (VecPrefixSlot.decode 2 3 12).term.word = 0 ∧
     (VecPrefixSlot.decode 2 3 12).term.positive = false := by
+  decide
+
+
+-- The zero-stage reward returns zero at budget zero and reads the base otherwise.
+example :
+    (⟨0, 0, [], 0, .reward⟩ : VecTaskData).estimateRequest 4 100 0 7 = none ∧
+    (⟨0, 0, [], 0, .reward⟩ : VecTaskData).estimateRequest 4 100 1 7 = some (false, 7) ∧
+    (⟨0, 0, [], 0, .detector 0⟩ : VecTaskData).estimateRequest 4 100 1 7 = none := by
   decide

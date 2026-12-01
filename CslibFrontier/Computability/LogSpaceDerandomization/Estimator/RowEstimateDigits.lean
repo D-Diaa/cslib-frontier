@@ -29,6 +29,15 @@ open Cslib.Probability Cslib.SignedDigitStream Cslib.StreamArithmetic
 open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
 open Matrix.FourthRootHierarchyParams
 
+/-- Test the precision guard with the caller's budget, rank and exponents. -/
+theorem budget_taskOpen {α : Type} {enc : α ↪ List Bool} {S : α → ℕ} {M r a u : α → ℕ}
+    (A : ℕ) (hM : ComputableInSpace M enc encNat S) (hr : ComputableInSpace r enc encNat S)
+    (ha : ComputableInSpace a enc encNat S) (hu : ComputableInSpace u enc encNat S) :
+    ComputableInSpace (fun x => decide (Open A (M x) (r x) (a x) (u x))) enc encBool S :=
+  budget_natLt (budget_natMul (budget_const 16)
+    (budget_natAdd (budget_natAdd (budget_natMul (budget_const 2) ha)
+      (budget_natMul (budget_const 2) hu)) (budget_natMul (budget_const A) hr))) hM
+
 namespace RowTaskData
 
 private def rank {m : ℕ} (τ : RowTaskData m) (rounds : ℕ) : ℕ :=
@@ -93,13 +102,8 @@ theorem budget_estimateRequest {m : ℕ} {α : Type} {enc : α ↪ List Bool} {S
     (RowKind.cases_inSpace (encB := encBool) m false (budget_const false)
       (budget_finite (fun i : Fin 3 => decide (i ≠ 2)) tagSpace)) hk
   have hF := encRowTaskData_frame_budget ht
-  have hopen : ComputableInSpace
-      (fun x => decide (Open A (M x) ((τ x).rank rounds) (τ x).frame.a (τ x).frame.u))
-      enc encBool S := budget_natLt (budget_natMul (budget_const 16)
-    (budget_natAdd (budget_natAdd
-      (budget_natMul (budget_const 2) (encRowFrameData_a_budget hF))
-      (budget_natMul (budget_const 2) (encRowFrameData_u_budget hF)))
-      (budget_natMul (budget_const A) (budget_rank rounds ht)))) hM
+  have hopen := budget_taskOpen A hM (budget_rank rounds ht)
+    (encRowFrameData_a_budget hF) (encRowFrameData_u_budget hF)
   have hfit := RowFrameData.budget_terminalFits m hF hP
     (encRowFrameData_t_budget hF) (budget_const []) hσ hy
   refine (budget_ite (budget_boolAnd hopen
@@ -138,24 +142,24 @@ theorem estimateRequest_ofTask {HP : FourthRootHierarchyParams 16 1 16 32 8}
 
 end RowTaskData
 
-/-- The guarded row dispatcher. Only a selected branch issues a request. -/
-noncomputable def rowEstimateProc : Proc encNumReq encNumReq encDig encDig :=
+/-- The guarded estimate dispatcher. Only a selected branch issues a request. -/
+noncomputable def estimateBranchProc : Proc encNumReq encNumReq encDig encDig :=
   (Proc.ask id Prod.snd (budget_id (BigOLe.refl _)) (snd encNumReq encDig)).guard zeroDig
     (budget_optionIsSome (budget_id (BigOLe.refl _)))
 
 /-- The dispatcher requests the selected digit, or returns zero and preserves the cursor
-without any request when the budget or usage check rejects the row. -/
-theorem run_rowEstimateProc {S : Type} (q : Option (Bool × ℕ))
+without any request when the caller rejects the task. -/
+theorem run_estimateBranchProc {S : Type} (q : Option (Bool × ℕ))
     (oracle : Option (Bool × ℕ) → S → Dig × S) (s : S) :
-    (rowEstimateProc.script q).run oracle s =
+    (estimateBranchProc.script q).run oracle s =
       if q.isSome then oracle q s else (zeroDig, s) := by
-  unfold rowEstimateProc
+  unfold estimateBranchProc
   rw [Proc.run_guard, Proc.run_ask]
   rfl
 
 /-- At a save point the dispatched request is present and equal to the input request. -/
-theorem rowEstimateProc_saves {q r : Option (Bool × ℕ)} {z : rowEstimateProc.Z}
-    (h : rowEstimateProc.Saves q z r) : q.isSome ∧ r = q := by
+theorem estimateBranchProc_saves {q r : Option (Bool × ℕ)} {z : estimateBranchProc.Z}
+    (h : estimateBranchProc.Saves q z r) : q.isSome ∧ r = q := by
   cases q with
   | none => exact False.elim h
   | some q => exact ⟨rfl, h⟩

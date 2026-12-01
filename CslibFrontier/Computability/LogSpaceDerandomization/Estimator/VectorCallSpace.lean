@@ -43,6 +43,14 @@ private def vecKindEquiv : VecKind ≃ Option ℕ where
 /-- The absent tag for a reward vector, or a present tag followed by a binary detector index. -/
 def encVecKind : VecKind ↪ List Bool := vecKindEquiv.toEmbedding.trans (encOption encNat)
 
+/-- Read the detector index through the optional binary tag used by the task encoding. -/
+theorem budget_vecKindIndex {α : Type} {enc : α ↪ List Bool} {S : α → ℕ} {k : α → VecKind}
+    (hk : ComputableInSpace k enc encVecKind S) :
+    ComputableInSpace (fun x => match k x with | .reward => none | .detector i => some i)
+      enc (encOption encNat) S :=
+  hk.of_enc_eq fun x => by
+    cases k x <;> rfl
+
 /-- The fields of a vector task, with natural representatives for the suffix. -/
 structure VecTaskData where
   /-- The role of the source cursor. -/
