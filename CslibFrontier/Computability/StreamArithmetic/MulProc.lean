@@ -14,6 +14,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatPow
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.DegreeUnaryPrimitives
 import Mathlib.Tactic.Ring
 
 /-!
@@ -354,6 +355,81 @@ noncomputable def mulRound : Proc encPar4 encQ encB encNat :=
 noncomputable def mulSide : Proc encPar3 encQ encB encNat :=
   (mulRound encB hQ).forRange none (fun c => c.2.1) (fun _ => 0) (fun _ => 2) (snd _ _).fst'
     (budget_const 0) (budget_const 2)
+
+/-- The loop over the distances to the last diagonal. -/
+noncomputable def mulDiag : Proc encPar2 encQ encB encNat :=
+  (mulSide encB hQ).forRange none (fun c => c.2.1) (fun _ => 0)
+    (fun c => bandMargin (roundBand c.1.1 c.1.2.2) + 4) (snd _ _).fst' (budget_const 0) (by
+      have hs := (fst encPar1 (encPair encNat encNat)).fst'
+      exact budget_natAdd (budget_bandMargin (budget_unaryToNat hs)
+        (by simpa [BigOLe] using hs.length_le) (fst _ _).snd'.snd') (budget_const 4))
+
+/-- The accumulator at the start of a band. -/
+@[expose] def bandInit (c : Par1) : ℕ :=
+  let k := roundBand c.1 c.2.2
+  (c.2.1 / 2 ^ (bandMargin (k + 1) - bandMargin k)) % 2 ^ (4 + bandMargin k)
+
+theorem bandInit_space : ComputableInSpace bandInit encPar1 encNat fun c => (encPar1 c).length := by
+  have hs' := fst encUnary (encPair encNat encNat)
+  have hs := budget_unaryToNat hs'
+  have hb : (fun c : Par1 => c.1) ≼ fun c => (encPar1 c).length := by
+    simpa [BigOLe] using hs'.length_le
+  have ha := (snd encUnary (encPair encNat encNat)).fst'
+  have hq := (snd encUnary (encPair encNat encNat)).snd'
+  have hμ := budget_bandMargin hs hb hq
+  have hnext := budget_natAdd (budget_const 16) (budget_natDiv (budget_bandEnd hs hb hq)
+    (budget_const 4))
+  have hshift := budget_natSub hnext hμ
+  have hpow := budget_twoPow hshift (BigOLe.trans (.of_le_linear 4 100 fun c => by
+    have h := two_pow_roundBand_le c.1 c.2.2
+    rw [← bandEnd_eq] at h
+    omega) hb)
+  refine (budget_natModTwoPow (budget_natDiv ha hpow)
+    (budget_natAdd (budget_const 4) hμ)).of_enc_eq fun c => ?_
+  simp only [bandInit, bandMargin, mulBaseMargin, bandEnd_eq]
+  rfl
+
+/-- The loop over the smaller places of a band. -/
+noncomputable def mulBand : Proc encPar1 encQ encB encNat :=
+  (mulDiag encB hQ).forRange none bandInit (fun c => bandStart (roundBand c.1 c.2.2))
+    (fun c => bandEnd (roundBand c.1 c.2.2)) bandInit_space
+    (by
+      have hs := fst encUnary (encPair encNat encNat)
+      exact budget_bandStart (budget_unaryToNat hs) (by simpa [BigOLe] using hs.length_le)
+        (snd _ _).snd')
+    (by
+      have hs := fst encUnary (encPair encNat encNat)
+      exact budget_bandEnd (budget_unaryToNat hs) (by simpa [BigOLe] using hs.length_le)
+        (snd _ _).snd')
+
+/-- The residue of the approximation of a product at a place. -/
+noncomputable def mulRes : Proc encUnary encQ encB encNat :=
+  ((mulBand encB hQ).forRange none (fun _ => 0) (fun _ => 0) maxBand (budget_const 0)
+    (budget_const 0) (by
+      have hs := budget_unaryToNat (budget_id (α := ℕ) (enc := encUnary) (.refl _))
+      have h := budget_natAdd (budget_roundBand hs (budget_const 0)) (budget_const 1)
+      refine h.of_enc_eq fun s => congrArg encNat ?_
+      simp only [roundBand, maxBand]
+      omega)).map
+    (fun x => x.2 / 2 ^ mulBaseMargin) (budget_natDiv (snd _ _) (budget_const _))
+
+/-- **The procedure of a digit of a product.** -/
+noncomputable def mulProc : Proc encUnary encQ encB encB :=
+  (mulRes encB hQ).seq (((mulRes encB hQ).comap (encP' := encPair encUnary encNat)
+    (fun x => x.1 - 1)
+    (budget_comp_linear (of_inO ComputableInDegree.unary_pred.inO_one) (fst _ _))).map
+    (fun x => toDig (decodeDiffResidue 4 (x.1.2 % 16 : ℕ) (x.2 % 16 : ℕ) x.1.1)) (by
+      have ht := budget_unaryToNat (fst (encPair encUnary encNat) encNat).fst'
+      have hr := budget_prod
+        (budget_finMod (w := 16) (by norm_num) (fst (encPair encUnary encNat) encNat).snd')
+        (budget_finMod (w := 16) (by norm_num) (snd (encPair encUnary encNat) encNat))
+      refine (budget_ite (budget_natIsZero ht)
+        (budget_finite (encC := encB) (fun q : Fin 16 × Fin 16 =>
+          toDig (decodeDiffResidue 4 (q.1.val : ℕ) (q.2.val : ℕ) 0)) hr)
+        (budget_finite (encC := encB) (fun q : Fin 16 × Fin 16 =>
+          toDig (decodeDiffResidue 4 (q.1.val : ℕ) (q.2.val : ℕ) 1)) hr)).of_enc_eq fun x => ?_
+      obtain ⟨⟨t, r⟩, r'⟩ := x
+      rcases t with _ | t <;> simp [decodeDiffResidue])) none
 
 end Proc
 
