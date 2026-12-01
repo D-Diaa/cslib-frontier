@@ -8,7 +8,8 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CursorMoves
-public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorVisitSpace
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorSpace
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.StoredLoop
 
 /-!
@@ -25,6 +26,8 @@ the shared cursor. The tour node checks the exact line's clock and its unused se
 * `ExactContext.linePt_eq_some_iff` connects the forward leaf to the exact line's endpoint.
 * `ExactContext.forward_inSpace` and `ExactContext.reverse_inSpace` give workspace linear in the
   stored registers plus logarithmic in the read-only input length.
+* `Desc.exactVisit_eq_some_iff` identifies the endpoint after the descriptor's source and terminal
+  word tests around the exact-line move.
 -/
 
 public section
@@ -155,5 +158,162 @@ theorem reverse_inSpace :
   exact budget_target m hv
 
 end ExactContext
+
+namespace Desc
+
+variable {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc)
+  (a : α) {m : ℕ}
+
+private def finishVisit (check : ℕ → Bool) (x : ℕ) (move : Option ℕ × ℕ) :
+    Option ℕ × ℕ :=
+  if move.1.isSome && check move.2 then move else (none, x)
+
+private theorem finishVisit_eq_some {check : ℕ → Bool} {x q y : ℕ}
+    {move : Option ℕ × ℕ} :
+    finishVisit check x move = (some q, y) ↔ move = (some q, y) ∧ check y = true := by
+  unfold finishVisit
+  split_ifs with h
+  · constructor
+    · rintro rfl
+      simp only [Bool.and_eq_true] at h
+      exact ⟨rfl, h.2⟩
+    · exact And.left
+  · refine iff_of_false (by simp) ?_
+    rintro ⟨rfl, ht⟩
+    exact h (by simp [ht])
+
+/-- Visit an exact descriptor. Check the original environment's terminal word after traversing
+the base edge at the moved environment. A failed visit keeps the original cursor. -/
+noncomputable def exactVisit (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (N M d P : ℕ) (σ : EnvData 3) (x : ℕ) : Option ℕ × ℕ :=
+  if D.kind = .exact ∧ D.right % N = 0 then
+    (D.visitPrelude p τ M d P σ x).elim (none, x) fun visit =>
+      if visit.tableBudget = 0 then (none, x) else
+        let ctx : ExactContext := ⟨τ.frame, D.exponent τ.frame.a d, visit.environment, P⟩
+        finishVisit (τ.frame.terminalFits P m visit.terminalExponent visit.word σ) x
+          (ctx.forward F m a x (D.left % N))
+  else (none, x)
+
+/-- A rejected exact visit returns the original cursor. -/
+theorem exactVisit_of_none (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (N M d P : ℕ) (σ : EnvData 3) (x : ℕ)
+    (h : (D.exactVisit F a p τ N M d P σ x).1 = none) :
+    D.exactVisit F a p τ N M d P σ x = (none, x) := by
+  unfold exactVisit at *
+  split_ifs at h ⊢
+  · cases hvisit : D.visitPrelude p τ M d P σ x with
+    | none => rfl
+    | some visit =>
+      simp only [hvisit, Option.elim_some] at h ⊢
+      split_ifs at h ⊢
+      · rfl
+      · unfold finishVisit at *
+        split_ifs at h ⊢ <;> simp_all
+  · rfl
+
+/-- A successful exact visit returns a valid base vertex and a bounded incoming port. -/
+theorem exactVisit_bounds (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (N M d P : ℕ) (σ : EnvData 3) (x : ℕ) {q y : ℕ}
+    (h : D.exactVisit F a p τ N M d P σ x = (some q, y)) :
+    y < F.dim a ∧ q < F.dIn := by
+  unfold exactVisit at h
+  split_ifs at h
+  · rcases hv : D.visitPrelude p τ M d P σ x with _ | visit
+    · simp [hv] at h
+    · simp only [hv, Option.elim_some] at h
+      split_ifs at h with hc
+      · simp at h
+      · exact F.exactForward_bounds (finishVisit_eq_some.mp h).1
+  · simp at h
+
+variable {P : ℕ} [Fact P.Prime] {HP : FourthRootHierarchyParams 16 1 16 32 8}
+  {B : HierarchyBase HP} {E : ℕ → Estimates P HP} {N : ℕ} [NeZero N]
+
+open Classical in
+/-- The stored exact visit realizes the endpoint of its descriptor and returns the inverse
+port as a token. The base ports must agree with the port system used by the row. -/
+theorem exactVisit_eq_some_iff (D : Desc HP.m) (hkind : D.kind = .exact)
+    (p : EstimatorParams) (Q : PortSystem B E N) (τ : RowTask P HP) (M d : ℕ)
+    (σ : Environment P 3) (x y : ZMod P) (hP : F.dim a ≤ P)
+    (hb : Q.base x (D.ports N).1 = F.basePort a P x (D.ports N).1.val) :
+    D.pos Q p τ M d σ x = some y ↔
+      ∃ q, D.exactVisit F a p (.ofTask τ) N M d P (ofEnv σ) x.val = (some q, y.val) := by
+  classical
+  by_cases hv : D.Admissible p τ M d ∧
+      τ.frame.SourceFits (copyBase P HP) (D.letters p.walk τ.frame.a M d) σ x
+  · rw [Desc.pos, ite_eq_left hv, Desc.exactVisit, Desc.visitPrelude_ofTask, ite_eq_left hv]
+    simp only [hkind, true_and, Option.elim_some, RowTaskData.ofTask, RowFrameData.ofFrame]
+    have hport : D.right % N = 0 ↔ (D.ports N).2 = 0 := by
+      rw [← Fin.val_eq_val]
+      rfl
+    by_cases hr : D.right % N = 0
+    · rw [ite_eq_left hr]
+      by_cases hc : D.budget τ.frame.a M d = 0
+      · simp [Desc.line, hkind, DescKind.line, PortSystem.termPt, PortSystem.linePt, hc]
+      · rw [ite_eq_right hc, Option.filter_eq_some_iff]
+        simp only [Desc.line, hkind, DescKind.line, PortSystem.termPt, finishVisit_eq_some,
+          decide_eq_true_eq]
+        change _ ↔ ∃ q, _ ∧ (RowFrameData.ofFrame τ.frame).terminalFits P HP.m
+          (DescKind.mask τ.frame (.exact : DescKind (Fin (HP.m + 1))))
+          (wordOfNat 3 (D.steps p.walk τ.frame.a M d) D.word) (ofEnv σ) y.val = true
+        rw [RowFrameData.terminalFits_ofFrame (HP := HP), exists_and_right]
+        have hports : D.ports N = ((D.ports N).1, 0) := Prod.ext rfl (hport.mp hr)
+        rw [hports, ← numberedWord, ← Desc.letters]
+        exact and_congr_left fun _ =>
+          ExactContext.linePt_eq_some_iff F a Q τ _ hP _ _ hc _ x y hb
+    · rw [ite_eq_right hr]
+      simp [Desc.line, hkind, DescKind.line, PortSystem.termPt, PortSystem.linePt,
+        PortSystem.single, (not_congr hport).mp hr]
+  · simp [Desc.pos, hv, Desc.exactVisit, Desc.visitPrelude_ofTask]
+
+/-- The full exact visit fits the register budget when the corresponding outgoing port query
+fits that budget. This includes both environment tests and restores the cursor on rejection. -/
+theorem budget_exactVisit_of_port (p : EstimatorParams) (N : ℕ)
+    {γ : Type} {encG : γ ↪ List Bool} {S : γ → ℕ}
+    {input : γ → α} {D : γ → Desc m} {τ : γ → RowTaskData m}
+    {M d P x : γ → ℕ} {σ : γ → EnvData 3}
+    (hD : ComputableInSpace D encG encDesc S)
+    (hτ : ComputableInSpace τ encG encRowTaskData S)
+    (hM : ComputableInSpace M encG encNat S) (hd : ComputableInSpace d encG encNat S)
+    (hslack : d ≼ S) (hP : ComputableInSpace P encG encNat S)
+    (hσ : ComputableInSpace σ encG (encEnvData 3) S)
+    (hx : ComputableInSpace x encG encNat S)
+    (hport : ComputableInSpace (fun r => F.outPortNat (input r) (x r) ((D r).left % N))
+      encG encPortAnswer S) :
+    ComputableInSpace
+      (fun r => (D r).exactVisit F (input r) p (τ r) N (M r) (d r) (P r) (σ r) (x r))
+      encG encExactMove S := by
+  let prelude r := (D r).visitPrelude p (τ r) (M r) (d r) (P r) (σ r) (x r)
+  let visit r := (prelude r).getD ⟨0, 0, [], default⟩
+  have hp : ComputableInSpace prelude encG (encOption encDescVisitData) S :=
+    budget_descVisitPrelude p hD hτ hM hd hslack hP hσ hx
+  have hv : ComputableInSpace visit encG encDescVisitData S := budget_optionGetD _ hp
+  have hf := encRowTaskData_frame_budget hτ
+  have hk := budget_descExponent hD (encRowFrameData_a_budget hf) hd
+  have henv := encDescVisitData_environment_budget hv
+  have htarget := RowFrameData.budget_exactTarget m hf hP hk henv
+    (budget_optionGetD (0, 0) hport).fst'
+  let allow r y :=
+    (τ r).frame.exactTarget (P r) m ((D r).exponent (τ r).frame.a (d r)) (visit r).environment y
+  have hmove := F.budget_exactForward (allowAt := allow) hx hport htarget fun r y q he => by
+    change allow r ((F.outPortNat (input r) (x r) ((D r).left % N)).getD (0, 0)).1 = allow r y
+    rw [he, Option.getD_some]
+  have hterm := RowFrameData.budget_terminalFits m hf hP
+    (encDescVisitData_terminalExponent_budget hv) (encDescVisitData_word_budget hv) hσ hmove.snd'
+  have hfail : ComputableInSpace (fun r => (none, x r)) encG encExactMove S :=
+    budget_prod (budget_const none) hx
+  have hfinish := budget_ite (budget_boolAnd (budget_optionIsSome hmove.fst') hterm) hmove hfail
+  have hexact := budget_finite (encC := encBool)
+    (fun κ : DescKind (Fin (m + 1)) => decide (κ = .exact)) (encDesc_kind_budget hD)
+  have hsingle := budget_natEq (budget_natMod (encDesc_right_budget hD) (budget_const N))
+    (budget_const 0)
+  have hclock := budget_natEq (encDescVisitData_tableBudget_budget hv) (budget_const 0)
+  have hread := budget_ite (budget_optionIsSome hp) (budget_ite hclock hfail hfinish) hfail
+  refine (budget_ite (budget_boolAnd hexact hsingle) hread hfail).of_enc_eq fun r => ?_
+  cases he : (D r).visitPrelude p (τ r) (M r) (d r) (P r) (σ r) (x r) <;>
+    simp [exactVisit, finishVisit, ExactContext.forward, ← Bool.decide_and, prelude, visit,
+      allow, he]
+
+end Desc
 
 end Matrix.HierarchyParams.H4RankEnvironment
