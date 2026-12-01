@@ -1640,6 +1640,16 @@ private theorem compiledLayerController_iteration {core capacity k q : ℕ} {S Q
       (fun words hw => (prepared words hw).1)
     obtain ⟨hTime, hSpace, incoming, hIncoming, equiv, hEffect⟩ := h
     obtain ⟨hExpected, hRawTime, exactReply⟩ := (prepared incoming hIncoming).2
+    have pullback (trace out) (hr : machine.runBranch start trace = some out) (hh : out.Halted) :
+        ∃ source, (equiv source).val = trace ∧
+          ∀ final, machine.runBranch start (equiv source).val = some final → final = out := by
+      let actual : ↥(machine.branches _ start) :=
+        ⟨trace, (mem_branches_iff machine start _ trace).2 ⟨hTime.length_le hr, out, hr, hh⟩⟩
+      let source := equiv.symm actual
+      have he : (equiv source).val = trace := congrArg Subtype.val (equiv.apply_symm_apply actual)
+      refine ⟨source, he, fun final hRun => ?_⟩
+      rw [he, hr] at hRun
+      exact Option.some.inj hRun.symm
     have tallyBlank {V : Type} (out : AuxPDA.Cfg m Bool Bool V input)
         (keeps : ∀ i ∉ Set.range pad, i ≠ tapes 2 →
           out.tapes.workTapes i = cfg.tapes.workTapes i ∧
@@ -1658,14 +1668,10 @@ private theorem compiledLayerController_iteration {core capacity k q : ℕ} {S Q
       apply hSpace budget.sweepRadius (budget.span m k q) hHeads (hPrefix _ hPacket)
       exact (le_max_right _ _).trans (le_max_right _ _)
     · intro trace out hr hh
-      let actual : ↥(machine.branches _ start) :=
-        ⟨trace, (mem_branches_iff machine start _ trace).2 ⟨hTime.length_le hr, out, hr, hh⟩⟩
-      let source := equiv.symm actual
+      obtain ⟨source, _, hFinal⟩ := pullback trace out hr hh
       obtain ⟨mid, final, hMid, hMidHalt, hRun, _, _, hState, hStatePos, hLive, hKeep⟩ :=
         hEffect source
-      have he : (equiv source).val = trace := congrArg Subtype.val (equiv.apply_symm_apply actual)
-      change machine.runBranch start (equiv source).val = some final at hRun
-      rw [he, hr, Option.some.injEq] at hRun
+      have he := hFinal final hRun
       subst final
       refine ⟨nativeLayerSweepObserve status (r.registers 3) budget.replyWidth mid,
         ?_, hState, hStatePos, ?_, ?_⟩
@@ -1694,15 +1700,10 @@ private theorem compiledLayerController_iteration {core capacity k q : ℕ} {S Q
       · simpa only [LayerControllerCommand.progresses, hObserve, Option.isSome_some] using
           hProgress
       · rintro other ⟨out, hr, hh, hProgress⟩
-        let actual : ↥(machine.branches _ start) := ⟨other,
-          (mem_branches_iff machine start _ other).2 ⟨hTime.length_le hr, out, hr, hh⟩⟩
-        let previous := equiv.symm actual
+        obtain ⟨previous, he, hFinal⟩ := pullback other out hr hh
         obtain ⟨mid', final', hMid', hHalt', hRun', _, _, hState', hPos', _, hKeep'⟩ :=
           hEffect previous
-        have he : (equiv previous).val = other :=
-          congrArg Subtype.val (equiv.apply_symm_apply actual)
-        change machine.runBranch start (equiv previous).val = some final' at hRun'
-        rw [he, hr, Option.some.injEq] at hRun'
+        have hFinal' := hFinal final' hRun'
         subst final'
         have hObs := nativeLayerControllerProgress_of_words
           (bank.registers 3) (tapes 4) out (.child command) _ hState' hPos'
@@ -2806,17 +2807,13 @@ private theorem CompiledLayerControllerCompletion.restartWithRequest
       entry.tapes.workTapePos (pad i) = cfg.tapes.workTapePos i := by
     change padded.tapes.workTapePos (pad i) = _
     exact embed_workTapePos_embed pad cfg.tapes _ _ i
-  have hState := complete.2.2 state (controllerRouteOutside n k q 2)
+  have hPacked := complete.2.ready.registers.packed
   have hBlank : cfg.tapes.workTapes state = tapeOfList [] := by
-    have h := hState.1
+    have h := hPacked.words 3
     change Function.update cfg.tapes.workTapes oldTally (tapeOfList []) state =
-      tapeOfList (if n + 2 = n + 2 then encOption encNextLayerState none else _) at h
-    rw [Function.update_of_ne hDistinct, ite_eq_left rfl, encOption_none] at h
-    exact h
-  have hOrigin : cfg.tapes.workTapePos state = 0 :=
-    complete.2.origin_at state (Nat.le_add_right _ _)
-      (show n + 2 ≠ n + 8 + (k + 1) by omega)
-      (show n + 2 ≠ n + 8 + (k + 1 + 1) + (q + 1) by omega)
+      tapeOfList (encOption encNextLayerState none) at h
+    simpa only [Function.update_of_ne hDistinct, encOption_none] using h
+  have hOrigin : cfg.tapes.workTapePos state = 0 := hPacked.origins 3
   obtain ⟨hTime, ⟨canonical, hRun, hUnique⟩, hBound⟩ :=
     restartLayerAfterRequest_runBranch entry oldWord (pad.injective.ne hDistinct)
       ((hOn oldTally (hContext 4)).trans hTally) ((hHeads oldTally).trans complete.1)
