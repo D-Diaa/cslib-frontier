@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowStep
+import CslibFrontier.Computability.LogSpaceDerandomization.RootMetric.Minkowski
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
@@ -43,18 +44,12 @@ variable {P J : ℕ} [Fact P.Prime]
     (x y : ZMod P) : ℝ :=
   if y = 0 then v σ x else 0
 
-theorem vecTable_zero (v : Environment P J → ZMod P → ℝ) (σ : Environment P J) (x : ZMod P) :
+private theorem vecTable_zero (v : Environment P J → ZMod P → ℝ) (σ : Environment P J)
+    (x : ZMod P) :
     vecTable v σ x 0 = v σ x := by simp [vecTable]
 
-/-- A full mask retains every vertex. -/
-theorem retainedMask_zero (t : Fin J) (D : ZMod P) (st : List (ZMod P)) (σ : Environment P J)
-    (y : ZMod P) : retainedMask t (side P 0) D st σ y := by
-  have h : side P 0 = P := by simp [side]
-  rw [retainedMask, h]
-  exact full_retains _ _
-
 open Classical in
-theorem rowNormPow_vecTable (F : RowFrame P J) (D : ZMod P) {s : ℕ} (hs : s ≠ 0) (N u : ℝ)
+private theorem rowNormPow_vecTable (F : RowFrame P J) (D : ZMod P) {s : ℕ} (hs : s ≠ 0) (N u : ℝ)
     (v : Environment P J → ZMod P → ℝ) :
     rowNormPow s N u (F.X D) (F.Y D 0) (vecTable v) = vertexNormPow s N u (F.X D) v := by
   unfold rowNormPow vertexNormPow
@@ -71,7 +66,7 @@ open Classical in
   𝔼 σ ∈ ({σ | F.X D σ x} : Finset (Environment P J)), v σ x
 
 open Classical in
-theorem rowSliceMean_vecTable (F : RowFrame P J) (D : ZMod P)
+private theorem rowSliceMean_vecTable (F : RowFrame P J) (D : ZMod P)
     (v : Environment P J → ZMod P → ℝ) (x y : ZMod P) :
     rowSliceMean (F.X D) (F.Y D 0) (vecTable v) x y = if y = 0 then vecMean F D v x else 0 := by
   have hfilter : ({σ | F.X D σ x ∧ F.Y D 0 σ y} : Finset (Environment P J)) =
@@ -179,16 +174,7 @@ theorem vecEstimate_vertexNormPow_le {I : Type} (F : RowFrame P J) (D : ZMod P) 
         simp only [vecTable]
         split_ifs <;> simp
       rw [heq, rowNormPow_vecTable F D (by decide)]
-      have h := vertexNormPow_sum_le_pow_sum (p := 4) (X := F.X D) (by decide) hNu
-        (univ : Finset Bool) (fun b σ x => if b then Z₀ i σ x - Z i m σ x
-          else -(Z₀ i σ x - Z i (m + 1) σ x)) (fun _ => 1)
-        (fun b => if b then E i m else E i (m + 1))
-        (fun _ _ => zero_le_one) (fun b _ => by split_ifs <;> assumption) (fun b _ => by
-          cases b
-          · refine (le_of_eq ?_).trans h1'
-            simp [vertexNormPow, abs_sub_comm]
-          · exact h1)
-      simp only [Fintype.sum_bool, ↓reduceIte, Bool.false_eq_true, one_mul] at h
+      have h := vertexNormPow_sub_le_pow_add (X := F.X D) (by decide) hNu _ _ h0 h0' h1 h1'
       refine (le_of_eq ?_).trans (h.trans (pow_le_pow_left₀ (by linarith) hps 4))
       congr 1
       funext σ x
@@ -208,16 +194,8 @@ theorem vecEstimate_vertexNormPow_le {I : Type} (F : RowFrame P J) (D : ZMod P) 
     have : 0 ≤ (#S : ℝ) * δ := by positivity
     rw [pow_one]
     linarith
-  have h := vertexNormPow_sum_le_pow_sum (p := 4) (X := F.X D) (by decide) hNu
-    (univ : Finset Bool) (fun b σ x => if b then w x - rowSliceMean (F.X D) (F.Y D 0) T x 0
-      else -(T σ x 0 - rowSliceMean (F.X D) (F.Y D 0) T x 0)) (fun _ => 1)
-    (fun b => if b then #S * (3 * δ) else #S * δ) (fun _ _ => zero_le_one)
-    (fun b _ => by split_ifs <;> positivity) (fun b _ => by
-      cases b
-      · refine (le_of_eq ?_).trans hnoise
-        simp [vertexNormPow, abs_sub_comm]
-      · exact hmeanerr)
-  simp only [Fintype.sum_bool, ↓reduceIte, Bool.false_eq_true, one_mul] at h
+  have h := vertexNormPow_sub_le_pow_add (X := F.X D) (by decide) hNu _ _ (by positivity)
+    (by positivity) hmeanerr hnoise
   have hclip : vertexNormPow 4 N (rate F.u) (F.X D) (fun σ x => w x - vecEstimate F D l M S Z σ x) ≤
       vertexNormPow 4 N (rate F.u) (F.X D) (fun σ x => w x - T σ x 0) := by
     unfold vertexNormPow

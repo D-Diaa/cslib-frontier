@@ -7,7 +7,7 @@ Authors: Christian Reitwiessner
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.LogSpaceDerandomization.SourceRelease
+public import CslibFrontier.Computability.LogSpaceDerandomization.ProductError
 public import CslibFrontier.Foundations.Data.Finset.KthLargest
 import CslibFrontier.Foundations.Data.Finset.KthLargest.Moment
 import CslibFrontier.Foundations.Data.Finset.KthLargest.Stability
@@ -62,31 +62,11 @@ theorem rootDistPow_mul_gate_le (hs : s ≠ 0) (hN : 0 < N) (hu : 0 < u) (hf : 0
           C * if E σ x y then |v σ y| ^ s else 0) := by
     have hC : 0 ≤ C := (hA' σ x y).1.trans (hA' σ x y).2
     by_cases hE : E σ x y
-    · rw [ite_eq_left hE, Real.mul_rpow (hA σ x y) (hw σ y).1,
-        Real.mul_rpow (hA' σ x y).1 (hw' σ y).1]
-      have hw₁ : w σ y ^ (s⁻¹ : ℝ) ≤ 1 := Real.rpow_le_one (hw σ y).1 (hw σ y).2 hs'.le
-      have hw₀ : 0 ≤ w σ y ^ (s⁻¹ : ℝ) := Real.rpow_nonneg (hw σ y).1 _
-      have ha₀ : 0 ≤ A' σ x y ^ (s⁻¹ : ℝ) := Real.rpow_nonneg (hA' σ x y).1 _
-      have hsplit : |A σ x y ^ (s⁻¹ : ℝ) * w σ y ^ (s⁻¹ : ℝ) -
-          A' σ x y ^ (s⁻¹ : ℝ) * w' σ y ^ (s⁻¹ : ℝ)| ≤
-          |A σ x y ^ (s⁻¹ : ℝ) - A' σ x y ^ (s⁻¹ : ℝ)| + A' σ x y ^ (s⁻¹ : ℝ) * |v σ y| := by
-        rw [show A σ x y ^ (s⁻¹ : ℝ) * w σ y ^ (s⁻¹ : ℝ) -
-            A' σ x y ^ (s⁻¹ : ℝ) * w' σ y ^ (s⁻¹ : ℝ) =
-          (A σ x y ^ (s⁻¹ : ℝ) - A' σ x y ^ (s⁻¹ : ℝ)) * w σ y ^ (s⁻¹ : ℝ) +
-            A' σ x y ^ (s⁻¹ : ℝ) * v σ y by dsimp only [v]; ring]
-        refine (abs_add_le _ _).trans (add_le_add ?_ ?_)
-        · rw [abs_mul, abs_of_nonneg hw₀]
-          exact mul_le_of_le_one_right (abs_nonneg _) hw₁
-        · rw [abs_mul, abs_of_nonneg ha₀]
-      calc _ ≤ (|A σ x y ^ (s⁻¹ : ℝ) - A' σ x y ^ (s⁻¹ : ℝ)| +
-            A' σ x y ^ (s⁻¹ : ℝ) * |v σ y|) ^ s := pow_le_pow_left₀ (abs_nonneg _) hsplit s
-        _ ≤ 2 ^ (s - 1) * (|A σ x y ^ (s⁻¹ : ℝ) - A' σ x y ^ (s⁻¹ : ℝ)| ^ s +
-            (A' σ x y ^ (s⁻¹ : ℝ) * |v σ y|) ^ s) :=
-          add_pow_le (abs_nonneg _) (mul_nonneg ha₀ (abs_nonneg _)) s
-        _ ≤ _ := by
-          rw [mul_pow, Real.rpow_inv_natCast_pow (hA' σ x y).1 hs]
-          gcongr
-          exact (hA' σ x y).2
+    · rw [ite_eq_left hE]
+      refine (root_mul_sub_pow_le hs (hA σ x y) (hA' σ x y).1 (hw σ y).1 (hw' σ y).1).trans ?_
+      refine mul_le_mul_of_nonneg_left (add_le_add ?_ ?_) (by positivity)
+      · exact mul_le_of_le_one_left (by positivity) (hw σ y).2
+      · exact mul_le_mul_of_nonneg_right (hA' σ x y).2 (by positivity)
     · obtain ⟨h₁, h₂⟩ := not_or.1 hE
       rw [ite_eq_right hE, mul_zero, add_zero, not_not.1 h₁, not_not.1 h₂, sub_self, abs_zero,
         zero_pow hs]

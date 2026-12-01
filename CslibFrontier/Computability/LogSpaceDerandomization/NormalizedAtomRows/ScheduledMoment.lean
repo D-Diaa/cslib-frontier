@@ -31,6 +31,11 @@ and the bound has no power of the rate of the task.
 ## Main results
 
 * `rowFunction_scheduled_moment`: the fourth moment of the compressed row.
+
+## References
+
+* [OpenAI, *Exact Derandomization of Logarithmic Space: L = RL = BPL*][OpenAI2026LogSpace],
+  (7.11)–(7.15) (preprint, not peer reviewed).
 -/
 
 public section
