@@ -28,13 +28,15 @@ parts. At the requests of digits there are better bounds, next to the procedures
 
 * `Cslib.StreamArithmetic.DigitAutomaton.length_proc_le`,
   `Cslib.StreamArithmetic.length_mulProc_le_place`,
-  `Cslib.StreamArithmetic.length_prefixProc_le_place`: bounds that are linear in the place.
+  `Cslib.StreamArithmetic.length_alphaProc_le_place`,
+  `Cslib.StreamArithmetic.length_betaProc_le_place`: bounds that are linear in the place.
 * `Cslib.StreamArithmetic.length_halfProc_le_const`,
   `Cslib.StreamArithmetic.length_recipProc_le_const`,
   `Cslib.StreamArithmetic.length_sumProc_le_width`: bounds that do not depend on the place.
 * `Cslib.StreamArithmetic.DigitAutomaton.place_le_of_saves`,
   `Cslib.StreamArithmetic.place_le_of_saves_mulProc`,
-  `Cslib.StreamArithmetic.place_le_of_saves_prefixProc`: the places of the requests.
+  `Cslib.StreamArithmetic.place_le_of_saves_alphaProc`,
+  `Cslib.StreamArithmetic.place_le_of_saves_betaProc`: the places of the requests.
 -/
 
 public section
@@ -243,7 +245,7 @@ variable {encQ : Option ℕ ↪ List Bool} (encB : Dig ↪ List Bool)
   (hQ : ComputableInSpace (fun j : ℕ => some j) encNat encQ fun j => (encNat j).length)
 
 /-- The length of all frames that the procedure of a prefix saves. -/
-theorem length_prefixProc_le_place {K : ℕ} {z : (prefixProc encB hQ).Z} {q : Option ℕ}
+private theorem length_prefixProc_le_place {K : ℕ} {z : (prefixProc encB hQ).Z} {q : Option ℕ}
     (h : (prefixProc encB hQ).Saves K z q) :
     ((prefixProc encB hQ).enc z).length ≤ 6 * K + 40 := by
   obtain ⟨r, i, -, hi, hr, hz⟩ := Proc.saves_forRange_cases h
@@ -262,7 +264,7 @@ theorem length_prefixProc_le_place {K : ℕ} {z : (prefixProc encB hQ).Z} {q : O
     omega
 
 /-- The places that the procedure of a prefix asks for. -/
-theorem place_le_of_saves_prefixProc {K : ℕ} {z : (prefixProc encB hQ).Z} {j : ℕ}
+private theorem place_le_of_saves_prefixProc {K : ℕ} {z : (prefixProc encB hQ).Z} {j : ℕ}
     (h : (prefixProc encB hQ).Saves K z (some j)) : j ≤ K := by
   obtain ⟨r, i, z', -, hi, -, h, -⟩ := Proc.saves_forRange h (by simp)
   have h' : some j = some i := h
@@ -270,7 +272,25 @@ theorem place_le_of_saves_prefixProc {K : ℕ} {z : (prefixProc encB hQ).Z} {j :
   simp only [Option.some.injEq] at h'
   omega
 
-theorem length_scanProc_le_const {K : ℕ} {z : (scanProc encB hQ).Z} {q : Option ℕ}
+theorem length_alphaProc_le_place {k t : ℕ} {z : (alphaProc encB hQ).Z} {q : Option ℕ}
+    (h : (alphaProc encB hQ).Saves (k, t) z q) :
+    ((alphaProc encB hQ).enc z).length ≤ 6 * recipCutoff k + 40 :=
+  length_prefixProc_le_place encB hQ (K := recipCutoff k) h
+
+theorem length_betaProc_le_place {k t : ℕ} {z : (betaProc encB hQ).Z} {q : Option ℕ}
+    (h : (betaProc encB hQ).Saves (k, t) z q) :
+    ((betaProc encB hQ).enc z).length ≤ 6 * recipCutoff k + 40 :=
+  length_prefixProc_le_place encB hQ (K := recipCutoff k) h
+
+theorem place_le_of_saves_alphaProc {k t : ℕ} {z : (alphaProc encB hQ).Z} {j : ℕ}
+    (h : (alphaProc encB hQ).Saves (k, t) z (some j)) : j ≤ recipCutoff k :=
+  place_le_of_saves_prefixProc encB hQ h
+
+theorem place_le_of_saves_betaProc {k t : ℕ} {z : (betaProc encB hQ).Z} {j : ℕ}
+    (h : (betaProc encB hQ).Saves (k, t) z (some j)) : j ≤ recipCutoff k :=
+  place_le_of_saves_prefixProc encB hQ h
+
+private theorem length_scanProc_le_const {K : ℕ} {z : (scanProc encB hQ).Z} {q : Option ℕ}
     (h : (scanProc encB hQ).Saves K z q) : ((scanProc encB hQ).enc z).length ≤ 80 := by
   obtain ⟨r, i, hi, hr, hz⟩ := Proc.saves_forDown_cases h
   have hr' : r < 2 ^ 11 := hr
@@ -293,7 +313,7 @@ section Diff
 variable {Par Q : Type} {encP : Par ↪ List Bool} {encQ : Q ↪ List Bool} {encB : Dig ↪ List Bool}
 
 /-- The length of all frames that the procedure of a digit saves, from bounds for the residues. -/
-theorem length_diffProc_le {place : Par → ℕ} {pred : Par → Par}
+private theorem length_diffProc_le {place : Par → ℕ} {pred : Par → Par}
     {hplace : ComputableInSpace place encP encNat fun x => (encP x).length}
     {hpred : ComputableInSpace pred encP encP fun x => (encP x).length}
     {p p' : Proc encP encQ encB encNat} {noop q : Q} {x : Par} {B : ℕ}
