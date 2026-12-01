@@ -28,3 +28,12 @@ example : frame.sourceFits 3 3 [] env 0 = true ∧
 -- The exact line still uses the row's narrower mask when its own exponent is zero.
 example : frame.terminalFits 3 3 0 [] env 0 = true ∧
     frame.exactTarget 3 3 0 env 0 = false := by decide
+
+-- Both factors meet at role 2. Only the original external endpoints keep their suffixes.
+example :
+    let τ : RowTaskData 3 := ⟨⟨0, 1, 1, 4, 4, [1], [0]⟩, 2, .bin, false⟩
+    let l := τ.left (.corr 0)
+    let r := τ.right 1
+    l.frame.terminal = 2 ∧ r.frame.source = 2 ∧ l.frame.a = r.frame.u ∧
+      l.frame.ss = [1] ∧ l.frame.st = [] ∧ r.frame.ss = [] ∧ r.frame.st = [0] ∧
+      r.frame.t = 4 := by decide

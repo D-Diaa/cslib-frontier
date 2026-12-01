@@ -18,7 +18,8 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 
 A stored task is independent of the prime of the input. Its suffixes hold the natural
 representatives of the field elements. Converting a mathematical task preserves its field
-semantics, and the same-endpoint and copy child tasks can be built within a common budget.
+semantics. The same-endpoint, copy, and product child tasks can be built within a
+common budget.
 -/
 
 public section
@@ -132,9 +133,29 @@ variable {HP : FourthRootHierarchyParams 16 1 16 32 8} {P : ℕ} [Fact P.Prime]
 
 variable {m : ℕ}
 
+/-- Request preparation at the same frame and stage. -/
+@[expose] def preparation (τ : RowTaskData m) : RowTaskData m :=
+  { τ with prep := true }
+
+/-- Request the negative correction of a residual for the given number of correction rounds. -/
+@[expose] def negative (τ : RowTaskData m) (rounds : ℕ) : RowTaskData m :=
+  ⟨τ.frame.childFrame τ.stage, τ.stage, .corr (rounds - 1), false⟩
+
 /-- The bin at the given exponent with the same endpoints. -/
 @[expose] def direct (τ : RowTaskData m) (k : ℕ) : RowTaskData m :=
   ⟨τ.frame.childFrame k, τ.stage, .bin, false⟩
+
+/-- Build the left factor's task. Its terminal is the midpoint with an empty suffix. -/
+@[expose] def left (τ : RowTaskData m) (κ : RowKind (Fin (m + 1))) : RowTaskData m :=
+  let f := τ.frame
+  ⟨{ f with terminal := third f.source f.terminal, a := τ.stage, t := τ.stage, st := [] },
+    τ.stage, κ, false⟩
+
+/-- Build the right factor's bin task. Its source is the midpoint with an empty suffix. -/
+@[expose] def right (τ : RowTaskData m) (k : ℕ) : RowTaskData m :=
+  let f := τ.frame.childFrame k
+  ⟨{ f with source := third f.source f.terminal, u := τ.stage, ss := [] },
+    τ.stage, .bin, false⟩
 
 /-- The bin of the copies of the previous stage. Push each symbol onto the corresponding suffix
 using its representative modulo the input prime. -/
@@ -144,8 +165,24 @@ using its representative modulo the input prime. -/
     τ.stage - 1, .copyBin j, false⟩
 
 omit [Fact P.Prime] in
+theorem ofTask_preparation (τ : RowTask P HP) :
+    ofTask τ.preparation = (ofTask τ).preparation := rfl
+
+omit [Fact P.Prime] in
+theorem ofTask_negative (τ : RowTask P HP) :
+    ofTask τ.negative = (ofTask τ).negative HP.k := rfl
+
+omit [Fact P.Prime] in
 theorem ofTask_direct (τ : RowTask P HP) (k : ℕ) :
     ofTask (τ.direct k) = (ofTask τ).direct k := rfl
+
+omit [Fact P.Prime] in
+theorem ofTask_left (τ : RowTask P HP) (κ : RowKind (Fin (HP.m + 1))) :
+    ofTask (τ.left κ) = (ofTask τ).left κ := rfl
+
+omit [Fact P.Prime] in
+theorem ofTask_right (τ : RowTask P HP) (k : ℕ) :
+    ofTask (τ.right k) = (ofTask τ).right k := rfl
 
 theorem ofTask_copy (τ : RowTask P HP) (k : ℕ) (i j : Fin (HP.m + 1)) :
     ofTask (τ.copy k i j) = (ofTask τ).copy P k i j := by
@@ -154,12 +191,54 @@ theorem ofTask_copy (τ : RowTask P HP) (k : ℕ) (i j : Fin (HP.m + 1)) :
 
 variable {α : Type} {enc : α ↪ List Bool} {S k : α → ℕ} {τ : α → RowTaskData m}
 
+/-- Set the preparation bit within the budget for the stored task. -/
+theorem budget_preparation (hτ : ComputableInSpace τ enc encRowTaskData S) :
+    ComputableInSpace (fun x => (τ x).preparation) enc encRowTaskData S :=
+  encRowTaskData_mk_budget (encRowTaskData_frame_budget hτ) (encRowTaskData_stage_budget hτ)
+    (encRowTaskData_kind_budget hτ) (budget_const true)
+
+/-- Build the residual correction within the budget for the stored task. -/
+theorem budget_negative (rounds : ℕ) (hτ : ComputableInSpace τ enc encRowTaskData S) :
+    ComputableInSpace (fun x => (τ x).negative rounds) enc encRowTaskData S :=
+  let hl := encRowTaskData_stage_budget hτ
+  encRowTaskData_mk_budget (RowFrameData.budget_childFrame (encRowTaskData_frame_budget hτ) hl)
+    hl (budget_const (.corr (rounds - 1) : RowKind (Fin (m + 1)))) (budget_const false)
+
 /-- Build the same-endpoint child within the budget used for the stored task and exponent. -/
 theorem budget_direct (hτ : ComputableInSpace τ enc encRowTaskData S)
     (hk : ComputableInSpace k enc encNat S) :
     ComputableInSpace (fun x => (τ x).direct (k x)) enc encRowTaskData S :=
   encRowTaskData_mk_budget (RowFrameData.budget_childFrame (encRowTaskData_frame_budget hτ) hk)
     (encRowTaskData_stage_budget hτ) (budget_const RowKind.bin) (budget_const false)
+
+private theorem budget_mid {F : α → RowFrameData}
+    (hF : ComputableInSpace F enc encRowFrameData S) :
+    ComputableInSpace (fun x => third (F x).source (F x).terminal) enc (encRole 3) S :=
+  budget_finite (fun (s, t) => third s t)
+    (budget_prod (encRowFrameData_source_budget hF) (encRowFrameData_terminal_budget hF))
+
+/-- Build the left product child within the budget for the parent and resolved left kind. -/
+theorem budget_left {κ : α → RowKind (Fin (m + 1))}
+    (hτ : ComputableInSpace τ enc encRowTaskData S)
+    (hκ : ComputableInSpace κ enc (RowKind.encoding m) S) :
+    ComputableInSpace (fun x => (τ x).left (κ x)) enc encRowTaskData S :=
+  let hf := encRowTaskData_frame_budget hτ
+  let hl := encRowTaskData_stage_budget hτ
+  encRowTaskData_mk_budget
+    (encRowFrameData_mk_budget (encRowFrameData_source_budget hf) (budget_mid hf)
+      (encRowFrameData_u_budget hf) hl hl (encRowFrameData_ss_budget hf) (budget_const []))
+    hl hκ (budget_const false)
+
+/-- Build the right product child within the budget for the parent and bin exponent. -/
+theorem budget_right (hτ : ComputableInSpace τ enc encRowTaskData S)
+    (hk : ComputableInSpace k enc encNat S) :
+    ComputableInSpace (fun x => (τ x).right (k x)) enc encRowTaskData S := by
+  have hf := encRowTaskData_frame_budget hτ
+  have hl := encRowTaskData_stage_budget hτ
+  have hframe := encRowFrameData_mk_budget (budget_mid hf) (encRowFrameData_terminal_budget hf)
+    hl hk (RowFrameData.budget_childUsage hf hk)
+    (budget_const (encB := encList encNat) []) (encRowFrameData_st_budget hf)
+  exact encRowTaskData_mk_budget hframe hl (budget_const RowKind.bin) (budget_const false)
 
 /-- Build the copy child within the common budget for the stored task, modulus, exponent and
 symbols. -/
