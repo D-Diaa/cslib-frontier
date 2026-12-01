@@ -155,7 +155,8 @@ theorem calls_proc {q : Req} {k : P.κ} (hq : P.kind q = some k) {p : Par} {Inv 
         Option.bind_none, Option.elim_none, wrap]
   exact ((P.proc k).follows p).calls (body := P.body) (encF := P.encFrame) (encS := encS)
     (frame := fun z => (q, some ⟨k, z⟩)) (child := fun q' => (q', none)) (c₀ := ((q, none), none))
-    (hbody _ _ _ (.inr ⟨rfl, rfl⟩)) (fun c => hbody _ _ c (.inl ⟨by rw [Option.bind_some, untag_mk], rfl⟩))
+    (hbody _ _ _ (.inr ⟨rfl, rfl⟩))
+    (fun c => hbody _ _ c (.inl ⟨by rw [Option.bind_some, untag_mk], rfl⟩))
     hlen₀ hlen hS hchild hs
 
 /-! ### The space of the body -/
