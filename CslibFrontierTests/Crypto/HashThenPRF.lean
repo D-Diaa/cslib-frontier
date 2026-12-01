@@ -7,8 +7,11 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (test suite)
 
+import CslibFrontier.Crypto.Computational.PseudorandomFunction.Coins
 import CslibFrontier.Crypto.Computational.PseudorandomFunction.HashThenPRF
+import CslibFrontier.Crypto.Computational.PseudorandomFunction.Precomposition
 import CslibFrontier.Probability.HashFamily.Polynomial
+import CslibFrontier.Tactic.PolyTime
 
 set_option linter.privateModule false
 
@@ -26,7 +29,8 @@ Checks the finite and word PRF composition APIs as a `module` client:
 - the real composition keeps both keys fixed across repeated queries and rejects bad words;
 - the ideal collector stores a repeated valid query once and skips a rejected query of the same
   length;
-- the ideal games have zero advantage when only one word is valid.
+- the ideal games have zero advantage when only one word is valid;
+- injective padding extends a fixed-width PRF to shorter words.
 -/
 
 namespace Cslib.Crypto.PRF.Tests
@@ -216,5 +220,15 @@ example {K₁ M Y : Type} [Fintype K₁] [Nonempty K₁] [DecidableEq M] [Decida
       ProbComp.eval (UHF.multiQueryExperiment (fun (_ : K₁) (_ : M) => y₀) (pure [m₀, m₁])) true =
         1 :=
   ⟨by simp, eval_multiQueryExperiment_const_pair y₀ hm⟩
+
+example {F : List Bool → List Bool → List Bool} (hF : PseudorandomFunction F) :
+    PseudorandomFunctionOn (fun n msg => decide (msg.length < n)) id
+      (fun k msg => F k (padRequest k.length msg)) := by
+  refine hF.precompose_injective .id' ?_ ?_ (fun n msg _ => length_padRequest n msg) ?_
+  · polytime
+  · unfold padRequest
+    polytime
+  · intro n a ha b hb hab
+    exact padRequest_injective (of_decide_eq_true ha) (of_decide_eq_true hb) hab
 
 end Cslib.Crypto.PRF.Tests
