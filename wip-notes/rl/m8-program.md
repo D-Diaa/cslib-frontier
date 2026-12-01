@@ -70,7 +70,9 @@ with copy completion. Start p: query class test, fails otherwise. Predecessors: 
 (query), undo pure push, undo product by bwd token (guess), undo copy. Marks = starts, final = empty chain. Candidate index = a number.
 Score tour: before moving, assemble the word q = clip floor(2^c score) digit by digit from the last place; final state carries q; loop q downwards.
 
-## RawProc (done) and tours (to do)
-`InSpace/RawProc`: procedures without scripts, `RunsTo` (runs for given answers), `Proc.raw`, `Proc.runsTo_raw`; `ProcSystem.proc : κ → RawProc`;
-`Meaning.calls` needs a run for every occurring meaning (automatic for scripts; from E2 for tours). E2's `Runs` for a two-level body (frames =
-tour frames or requests answered by the oracle) inverts to `RunsTo`.
+## RawProc and tour adapter (done)
+`InSpace/RawProc`: procedures without scripts, `RunsTo` (runs for given answers), `Proc.raw`, `Proc.runsTo_raw`; `ProcSystem.proc : κ → RawProc`.
+`Tour.rawProc` uses `Tour.act` and takes explicit linear-space certificates for initialization and one step. Its `Saves` predicate gives the legal
+saved frame and the request to budget in `Meaning.call`. For a bound on legal frame lengths and oracle answers realizing the graph,
+`Tour.Oracle.runsTo_up/runsTo_down/runsTo_down_none` reuse the two-level `Runs` proofs and supply the tour cases of `Meaning.calls`
+once the start frame and oracle are instantiated. The estimator's tour graph, its oracle agreement, and its space certificates remain to be built.

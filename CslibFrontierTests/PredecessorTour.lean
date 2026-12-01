@@ -479,15 +479,17 @@ theorem runs_lev (hM : M.Valid K Q)
       have := hframe f (hlegal hf)
       rw [Nat.add_mul]
       omega
-    have hR : Realized (body K m d word M) T encF () l (N + (j + 1) * c) K some (Ok K) t
+    have hR : Realized (body K m d word M) T encF () l (N + (j + 1) * c) K some id (Ok K) t
         (Legal' K m) Q := by
       have hnop {f : Frame Node Idx} {s : σ} (hf : t.Legal (Legal' K m) K f) (hs : Q s) :
-          CallRuns (body K m d word M) T encF () l (N + (j + 1) * c) some (Ok K) f none s
+          CallRuns (body K m d word M) T encF () l (N + (j + 1) * c) some id (Ok K) f none s
             none s := by
         have h₁ := hstep none none s (some f :: l) (by simp) trivial hs
-        exact ⟨trivial, N + j * c, hcost hf, .ret rfl (by omega)⟩
+        refine ⟨trivial, N + j * c, hcost hf, .ret rfl ?_⟩
+        simp only [id_eq]
+        omega
       have hup {f : Frame Node Idx} {s : σ} {p : ℕ} (hf : t.Legal (Legal' K m) K f) (hp : p < K)
-          (hs : Q s) : CallRuns (body K m d word M) T encF () l (N + (j + 1) * c) some
+          (hs : Q s) : CallRuns (body K m d word M) T encF () l (N + (j + 1) * c) some id
             (Ok K) f (callUp K p) s (upResult M' p s).1 (upResult M' p s).2 := by
         refine ⟨?_, N + j * c, hcost hf, (ih (some f :: l) (by simp; omega)).1 p hp s hs⟩
         simp only [upResult]
@@ -495,7 +497,7 @@ theorem runs_lev (hM : M.Valid K Q)
         · trivial
         · exact (hV.up_eq hp hs hu).1
       have hdown {f : Frame Node Idx} {s : σ} {q : ℕ} (hf : t.Legal (Legal' K m) K f) (hq : q < K)
-          (hs : Q s) : CallRuns (body K m d word M) T encF () l (N + (j + 1) * c) some
+          (hs : Q s) : CallRuns (body K m d word M) T encF () l (N + (j + 1) * c) some id
             (Ok K) f (callDown K q) s (downResult M' q s).1 (downResult M' q s).2 := by
         refine ⟨?_, N + j * c, hcost hf, (ih (some f :: l) (by simp; omega)).2 q hq s hs⟩
         simp only [downResult]
@@ -521,7 +523,7 @@ theorem runs_lev (hM : M.Valid K Q)
         · have hq : q < K := hf.node.1
           refine ⟨_, _, hdown hf hq hs, ?_, ?_⟩ <;> simp only [ht', tour, downResult] <;>
             cases M'.down q s <;> simp
-      · rintro ⟨ph, r, tok, p | (_ | ⟨e, w⟩) | ⟨q, w⟩, sub⟩ s hf hs
+      · rintro ⟨ph, r, tok, p | (_ | ⟨e, w⟩) | ⟨q, w⟩, sub⟩ s hf rfl hs
         · exact ⟨none, s, hnop hf hs, rfl, fun _ => rfl⟩
         · exact ⟨none, s, hnop hf hs, rfl, fun _ => rfl⟩
         · have he : e < K := hf.node.2 e (by simp)
@@ -593,5 +595,75 @@ theorem runs_lev (hM : M.Valid K Q)
         exact hR.runs_down ht rdy_legal hy hb hdn hL (by rw [hL]; simp; omega) none trivial
 
 end Space
+
+/-! ### Oracle runs at the cap -/
+
+private def flipMove : Move Bool where
+  up p s := some (p, !s)
+  down q s := some (q, !s)
+
+private theorem flipMove_valid : flipMove.Valid 1 (fun _ => True) where
+  up_eq hp _ h := by
+    cases h
+    exact ⟨hp, trivial, by simp [flipMove]⟩
+  down_eq hq _ h := by
+    cases h
+    exact ⟨hq, trivial, by simp [flipMove]⟩
+
+private def flipTour : Tour Bool Node Idx Fr Val := tour 1 1 (fun _ => [0]) flipMove
+
+private def flipOracle : Fr → Bool → Val × Bool
+  | none, s => (none, s)
+  | some f, s =>
+    match f.ph, f.node with
+    | .out, .start p => upResult flipMove p s
+    | _, _ => downResult flipMove f.tok s
+
+private theorem flipOracle_correct : flipTour.Oracle (Legal' 1 1) (fun _ => True) flipOracle where
+  nop _ := rfl
+  ask {k i s} _ _ _ := by
+    rcases k with p | w | ⟨q, w⟩
+    · simp [flipTour, tour, flipOracle]
+    · rcases i with p | q
+      · by_cases hw : [0] = w <;> simp [flipTour, tour, flipOracle, hw]
+      · simp [flipTour, tour, flipOracle]
+    · simp [flipTour, tour, flipOracle, callDown, downResult, flipMove]
+  askUp {k s} _ _ := by
+    rcases k with p | (_ | ⟨c, w⟩) | ⟨q, w⟩ <;>
+      simp [flipTour, tour, flipOracle, callUp, upResult, flipMove]
+
+private def flipStart : Option ℕ → Frame Node Idx
+  | none => ⟨.out, 2, 0, .start 0, .exit⟩
+  | some tok => ⟨.chk true, 2, tok, .rdy [], .enter⟩
+
+open ComputableInSpace in
+/-- One start at the cap. The forward and backward calls change the shared state. Token one
+is within the counter bound but out of range and must leave the shared state at the end. -/
+example {encP : Option ℕ ↪ List Bool} {encF : Frame Node Idx ↪ List Bool}
+    {encQ : Fr ↪ List Bool} {encB : Val ↪ List Bool} {W : ℕ}
+    (hstart : ComputableInSpace flipStart encP encF fun p => (encP p).length)
+    (hview : ComputableInSpace
+      (fun p : Option ℕ × (Frame Node Idx × Option Val) => flipTour.act 1 p.2.1 p.2.2)
+      (encViewInput encP encF encB) (encViewOutput encF encQ encB)
+      fun p => (encViewInput encP encF encB p).length)
+    (hframe : ∀ f, flipTour.Legal (Legal' 1 1) 1 f → (encF f).length ≤ W) :
+    let k := rawProc (fun _ => flipTour) (fun _ => Legal' 1 1) (fun _ => 1) flipStart hstart hview
+    k.RunsTo none flipOracle (k.start none, none) false (some (.inl 0), true) ∧
+    k.RunsTo (some 0) flipOracle (k.start (some 0), none) true (some (.inr (.start 0)), false) ∧
+    k.RunsTo (some 1) flipOracle (k.start (some 1), none) true (none, true) := by
+  have ht : flipTour.Sound (Legal' 1 1) (fun _ => True) :=
+    sound flipMove_valid (by intro p hp; simp)
+  have hp : Legal' 1 1 (.rdy []) := rdy_legal
+  have hb : flipTour.Below 4 (true, .rdy []) := below_rdy flipMove_valid trivial
+  have hL : flipTour.marks true 4 (true, .rdy []) = [] ++ (false, .start 0) :: [] := rfl
+  have hK : (flipTour.marks true 4 (true, .rdy [])).length ≤ 1 := by rw [hL]; decide
+  refine ⟨?_, ?_, ?_⟩
+  · exact flipOracle_correct.runsTo_up (tour := fun _ => flipTour) (K := fun _ => 1)
+      (P := fun _ => Legal' 1 1) (p := none) hframe ht hp trivial hb rfl hL none
+  · exact flipOracle_correct.runsTo_down (tour := fun _ => flipTour) (K := fun _ => 1)
+      (P := fun _ => Legal' 1 1) (p := some 0) hframe ht hp trivial hb rfl hL hK none
+  · exact flipOracle_correct.runsTo_down_none (tour := fun _ => flipTour) (K := fun _ => 1)
+      (P := fun _ => Legal' 1 1) (p := some 1) hframe ht hp trivial hb rfl
+      (tok := 1) le_rfl (.inr (by rw [hL]; decide)) none
 
 end CslibFrontierTests.PredecessorTour

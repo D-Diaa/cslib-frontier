@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FrameRecursion
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.RawProc
 import Mathlib.Data.List.Flatten
 
 /-!
@@ -28,12 +29,16 @@ part of the state that is not shared, a candidate, two counters and a phase.
 ## Main definitions
 
 * `Turing.MultiTapeTM.Tour.marks`: the starts in the tree of a state, in search order.
-* `Turing.MultiTapeTM.Tour.act`: the search as the body of a recursion.
+* `Turing.MultiTapeTM.Tour.act`: one step of the search.
+* `Turing.MultiTapeTM.Tour.rawProc`: the search as a raw procedure.
+* `Turing.MultiTapeTM.Tour.Oracle`: how the answers realize the tour's graph.
 
 ## Main results
 
-* `Turing.MultiTapeTM.Tour.runs_up`: from a start to the last state.
-* `Turing.MultiTapeTM.Tour.runs_down`: from the last state to a start.
+* `Turing.MultiTapeTM.Tour.Realized.runs_up` and `Turing.MultiTapeTM.Tour.Realized.runs_down`:
+  the searches as recursive runs.
+* `Turing.MultiTapeTM.Tour.Oracle.runsTo_up`, `Turing.MultiTapeTM.Tour.Oracle.runsTo_down`
+  and `Turing.MultiTapeTM.Tour.Oracle.runsTo_down_none`: the searches with oracle answers.
 
 ## References
 
@@ -474,10 +479,10 @@ theorem Sound.nodup_marks (ht : t.Sound P Q) {b : Bool} {h : ℕ} {y : σ × κ}
 
 section Runs
 
-variable [DecidableEq ι] {α : Type}
-  (body : (((φ × Option β) × List φ) × σ) × α → ((φ × φ) ⊕ β) × σ)
-  (T : (((φ × Option β) × List φ) × σ) × α → ℕ) (encF : φ ↪ List Bool) (a : α)
-  (l : List φ) (n K : ℕ) (wrap : Frame κ ι → φ)
+variable [DecidableEq ι] {α ψ : Type}
+  (body : (((ψ × Option β) × List ψ) × σ) × α → ((ψ × ψ) ⊕ β) × σ)
+  (T : (((ψ × Option β) × List ψ) × σ) × α → ℕ) (encF : ψ ↪ List Bool) (a : α)
+  (l : List ψ) (n K : ℕ) (wrap : Frame κ ι → ψ) (request : φ → ψ)
   (Ok : Option β → Prop)
 
 /-- The frames that occur. -/
@@ -494,33 +499,34 @@ structure Legal (t : Tour σ κ ι φ β) (P : κ → Prop) (K : ℕ) (f : Frame
 /-- A call of `q` from the frame `f` that returns the value `v` fits in the space. -/
 @[expose] def CallRuns (f : Frame κ ι) (q : φ) (s : σ) (v : β) (s' : σ) : Prop :=
   Ok (some v) ∧ ∃ m, (encF (wrap f)).length + 1 + m ≤ n ∧
-    Runs body T encF a (wrap f :: l) ((q, none), s) m (v, s')
+    Runs body T encF a (wrap f :: l) ((request q, none), s) m (v, s')
 
-/-- The body searches, above the waiting frames `l` and within the space `n`. -/
+/-- The body searches, above the waiting frames `l` and within the space `n`. The two
+maps `wrap` and `request` place tour frames and requests in the body's frame type. -/
 structure Realized (t : Tour σ κ ι φ β) (P : κ → Prop) (Q : σ → Prop) : Prop where
   /-- The first frame comes without a value. -/
   ok_none : Ok none
   /-- The body searches. -/
   body_eq {f : Frame κ ι} {o : Option β} {s : σ} : t.Legal P K f → Q s → Ok o →
-    body (((((wrap f, o)), l), s), a) = ((t.act K f o).map (fun c => (wrap c.1, c.2)) id, s)
+    body ((((wrap f, o), l), s), a) = ((t.act K f o).map (fun c => (wrap c.1, request c.2)) id, s)
   /-- A step fits. -/
   fits {f : Frame κ ι} {o : Option β} {s : σ} : t.Legal P K f → Q s → Ok o →
     T ((((wrap f, o), l), s), a) ≤ n + cost encF l
   /-- A call that does nothing. -/
   nop {f : Frame κ ι} {s : σ} : t.Legal P K f → Q s →
-    ∃ v, CallRuns body T encF a l n wrap Ok f t.nop s v s
+    ∃ v, CallRuns body T encF a l n wrap request Ok f t.nop s v s
   /-- A candidate. -/
   ask {f : Frame κ ι} {i : ι} {s : σ} : t.Legal P K f → f.sub = .got i → Q s →
-    ∃ v s', CallRuns body T encF a l n wrap Ok f (t.ask f.node i) s v s' ∧
+    ∃ v s', CallRuns body T encF a l n wrap request Ok f (t.ask f.node i) s v s' ∧
       (t.got f.node i (some v)).map (s', ·) = t.pre (s, f.node) i ∧
       (t.pre (s, f.node) i = none → s' = s)
   /-- A step. -/
-  askUp {f : Frame κ ι} {s : σ} : t.Legal P K f → Q s →
-    ∃ v s', CallRuns body T encF a l n wrap Ok f (t.askUp f.node) s v s' ∧
+  askUp {f : Frame κ ι} {s : σ} : t.Legal P K f → f.sub = .up → Q s →
+    ∃ v s', CallRuns body T encF a l n wrap request Ok f (t.askUp f.node) s v s' ∧
       (t.gotUp f.node (some v)).map (s', ·) = t.step (s, f.node) ∧
       (t.step (s, f.node) = none → s' = s)
 
-variable {body T encF a l n K wrap Ok}
+variable {body T encF a l n K wrap request Ok}
 
 variable (body T encF a l n wrap Ok) in
 /-- A run from the first control follows from a run from the second one. -/
@@ -544,17 +550,17 @@ private theorem Leads.trans (c₁ c₂ c₃ : Frame κ ι × σ)
   exact ⟨o₂, ho₂, fun r h => hr₁ r (hr₂ r h)⟩
 
 /-- A call step. -/
-private theorem Realized.call (hr : Realized body T encF a l n K wrap Ok t P Q)
+private theorem Realized.call (hr : Realized body T encF a l n K wrap request Ok t P Q)
     {f g : Frame κ ι} {o : Option β} {s s' : σ} {q : φ} {v : β} {r : β × σ} (hf : t.Legal P K f)
     (hs : Q s) (ho : Ok o) (hact : t.act K f o = .inl (g, q))
-    (hc : CallRuns body T encF a l n wrap Ok g q s v s')
+    (hc : CallRuns body T encF a l n wrap request Ok g q s v s')
     (h : Runs body T encF a l ((wrap g, some v), s') n r) :
     Runs body T encF a l ((wrap f, o), s) n r := by
   obtain ⟨-, m, hm, hc⟩ := hc
   exact .call (s' := s) (by rw [hr.body_eq hf hs ho, hact]; rfl) (hr.fits hf hs ho) hc h hm le_rfl
 
 /-- A step with a call that does nothing. -/
-private theorem Realized.leads (hr : Realized body T encF a l n K wrap Ok t P Q)
+private theorem Realized.leads (hr : Realized body T encF a l n K wrap request Ok t P Q)
     {f g : Frame κ ι} {s : σ} (hf : t.Legal P K f) (hg : t.Legal P K g) (hs : Q s)
     (hact : ∀ o, t.act K f o = .inl (g, t.nop)) :
     Leads body T encF a l n wrap Ok (f, s) (g, s) := by
@@ -563,10 +569,10 @@ private theorem Realized.leads (hr : Realized body T encF a l n K wrap Ok t P Q)
   exact ⟨some v, hv.1, fun r h => hr.call hf hs ho (hact o) hv h⟩
 
 /-- A step with a call, and a step with its answer. -/
-private theorem Realized.leads_two (hr : Realized body T encF a l n K wrap Ok t P Q)
+private theorem Realized.leads_two (hr : Realized body T encF a l n K wrap request Ok t P Q)
     {f g k : Frame κ ι} {s s' : σ} {q : φ} {v : β} (hf : t.Legal P K f) (hg : t.Legal P K g)
     (hk : t.Legal P K k) (hs : Q s) (hs' : Q s') (hact : ∀ o, t.act K f o = .inl (g, q))
-    (hc : CallRuns body T encF a l n wrap Ok g q s v s')
+    (hc : CallRuns body T encF a l n wrap request Ok g q s v s')
     (hact' : t.act K g (some v) = .inl (k, t.nop)) :
     Leads body T encF a l n wrap Ok (f, s) (k, s') := by
   intro o ho
@@ -595,7 +601,7 @@ private theorem legal_sub {f : Frame κ ι} (hf : t.Legal P K f) {m : Sub ι}
   sub i hi := by have := h i; simp_all
 
 /-- The walk of a phase through the tree of a state. -/
-private theorem Realized.seg (hr' : Realized body T encF a l n K wrap Ok t P Q)
+private theorem Realized.seg (hr' : Realized body T encF a l n K wrap request Ok t P Q)
     (ht : t.Sound P Q) (ph : Phase) {tok : ℕ} (htok : tok ≤ K) {h : ℕ} {y : σ × κ} (hP : P y.2)
     (hQ : Q y.1) (hb : t.Below h y) :
     Seg (Leads body T encF a l n wrap Ok) (K + 1)
@@ -642,7 +648,7 @@ private theorem Realized.seg (hr' : Realized body T encF a l n K wrap Ok t P Q)
     obtain ⟨hP', hQ'⟩ := ht.pre_legal hP hQ hi hx
     obtain ⟨hst, hidx⟩ := ht.step_eq hP hQ hi hx
     have hg : t.Legal P K ⟨ph, r, tok, x.2, .up⟩ := hL hP' hr (by simp)
-    obtain ⟨v', s', hc, hv, -⟩ := hr'.askUp hg hQ'
+    obtain ⟨v', s', hc, hv, -⟩ := hr'.askUp hg rfl hQ'
     rw [show (x.1, (⟨ph, r, tok, x.2, Sub.up⟩ : Frame κ ι).node) = x from rfl, hst,
       Option.map_eq_some_iff] at hv
     obtain ⟨k, hk, rfl⟩ := hv
@@ -676,7 +682,7 @@ private theorem exists_split {X : Type} {L : List X} {k : ℕ} (h : k < L.length
 
 section Walks
 
-variable (hr : Realized body T encF a l n K wrap Ok t P Q) (ht : t.Sound P Q)
+variable (hr : Realized body T encF a l n K wrap request Ok t P Q) (ht : t.Sound P Q)
 include hr
 
 private theorem Realized.ret {f : Frame κ ι} {s : σ} {o : Option β} {v : β} (hf : t.Legal P K f)
@@ -703,7 +709,7 @@ private theorem Realized.leads_finish {ph : Phase} {r tok : ℕ} {z : σ × κ} 
     Leads body T encF a l n wrap Ok (⟨ph, r, tok, z.2, .exit⟩, z.1) (g, z.1) := by
   have hL (m : Sub ι) (hm : ∀ i, m ≠ .ask i ∧ m ≠ .got i) : t.Legal P K ⟨ph, r, tok, z.2, m⟩ :=
     ⟨hP, hrK, htok, fun i hi => by have := hm i; simp_all⟩
-  obtain ⟨v, s', hc, hv, hs⟩ := hr.askUp (hL .up (by simp)) hQ
+  obtain ⟨v, s', hc, hv, hs⟩ := hr.askUp (hL .up (by simp)) rfl hQ
   obtain rfl := hs hz
   rw [show (z.1, (⟨ph, r, tok, z.2, Sub.up⟩ : Frame κ ι).node) = z from rfl, hz,
     Option.map_eq_none_iff] at hv
@@ -716,7 +722,7 @@ private theorem Realized.ends_finish {ph : Phase} {r tok : ℕ} {z : σ × κ} {
     Ends body T encF a l n wrap Ok (⟨ph, r, tok, z.2, .exit⟩, z.1) (w, z.1) := by
   have hL (m : Sub ι) (hm : ∀ i, m ≠ .ask i ∧ m ≠ .got i) : t.Legal P K ⟨ph, r, tok, z.2, m⟩ :=
     ⟨hP, hrK, htok, fun i hi => by have := hm i; simp_all⟩
-  obtain ⟨v, s', hc, hv, hs⟩ := hr.askUp (hL .up (by simp)) hQ
+  obtain ⟨v, s', hc, hv, hs⟩ := hr.askUp (hL .up (by simp)) rfl hQ
   obtain rfl := hs hz
   rw [show (z.1, (⟨ph, r, tok, z.2, Sub.up⟩ : Frame κ ι).node) = z from rfl, hz,
     Option.map_eq_none_iff] at hv
@@ -861,6 +867,209 @@ theorem Realized.runs_down_none {tok : ℕ} (htok : tok ≤ K)
 end Walks
 
 end Runs
+
+/-! ### The search with oracle answers -/
+
+section Oracle
+
+variable [DecidableEq ι] {Par : Type}
+  {encP : Par ↪ List Bool} {encF : Frame κ ι ↪ List Bool}
+  {encQ : φ ↪ List Bool} {encB : β ↪ List Bool}
+
+/-- The requests admitted at a saved frame. A candidate resumes at `got`, a step at `up`,
+and a no-op resumes at a legal frame. -/
+@[expose] def Saves (P : κ → Prop) (K : ℕ) (f : Frame κ ι) (q : φ) : Prop :=
+  t.Legal P K f ∧ (q = t.nop ∨ (∃ i, f.sub = .got i ∧ q = t.ask f.node i) ∨
+    (f.sub = .up ∧ q = t.askUp f.node))
+
+/-- The delimited parameter and frame followed by the tagged optional answer. -/
+abbrev encViewInput (encP : Par ↪ List Bool) (encF : Frame κ ι ↪ List Bool) (encB : β ↪ List Bool) :
+    (Par × (Frame κ ι × Option β)) ↪ List Bool :=
+  encPair encP (encPair encF (encOption encB))
+
+/-- A sum tag followed by either the delimited saved frame and request, or the result. -/
+abbrev encViewOutput (encF : Frame κ ι ↪ List Bool) (encQ : φ ↪ List Bool) (encB : β ↪ List Bool) :
+    ((Frame κ ι × φ) ⊕ β) ↪ List Bool :=
+  encSum (encPair encF encQ) encB
+
+variable (tour : Par → Tour σ κ ι φ β) (P : Par → κ → Prop) (K : Par → ℕ)
+  (start : Par → Frame κ ι)
+
+open ComputableInSpace in
+/-- Use the tour step as the view of a raw procedure. The space certificates concern only
+initialization and one step. The caller budgets each saved frame and child request using
+`Tour.Saves`. -/
+@[expose] def rawProc
+    (hstart : ComputableInSpace start encP encF fun p => (encP p).length)
+    (hview : ComputableInSpace
+      (fun p : Par × (Frame κ ι × Option β) => (tour p.1).act (K p.1) p.2.1 p.2.2)
+      (encViewInput encP encF encB) (encViewOutput encF encQ encB)
+      fun p => (encViewInput encP encF encB p).length) :
+    RawProc encP encQ encB encB where
+  Z := Frame κ ι
+  enc := encF
+  start := start
+  view p := (tour p.1).act (K p.1) p.2.1 p.2.2
+  Saves p := (tour p).Saves (P p) (K p)
+  start_space := hstart
+  view_space := hview
+
+/-- The oracle realizes the candidate and step operations of the tour. Failed moves preserve
+the shared state, as does the no-op. -/
+structure Oracle (P : κ → Prop) (Q : σ → Prop) (oracle : φ → σ → β × σ) : Prop where
+  /-- A no-op preserves the shared state. -/
+  nop {s : σ} : Q s → (oracle t.nop s).2 = s
+  /-- A candidate returns the specified predecessor, or preserves the state on failure. -/
+  ask {k : κ} {i : ι} {s : σ} : P k → i ∈ t.cands k → Q s →
+    let r := oracle (t.ask k i) s
+    (t.got k i (some r.1)).map (r.2, ·) = t.pre (s, k) i ∧
+      (t.pre (s, k) i = none → r.2 = s)
+  /-- A step returns the specified successor, or preserves the state on failure. -/
+  askUp {k : κ} {s : σ} : P k → Q s →
+    let r := oracle (t.askUp k) s
+    (t.gotUp k (some r.1)).map (r.2, ·) = t.step (s, k) ∧
+      (t.step (s, k) = none → r.2 = s)
+
+variable {k : RawProc encP encQ encB encB} {p : Par} {oracle : φ → σ → β × σ}
+
+-- Interpret the procedure view at a frame and return the oracle answer at a request.
+private def oracleBody (k : RawProc encP encQ encB encB) (p : Par) (oracle : φ → σ → β × σ) :
+    ((((k.Z ⊕ φ) × Option β) × List (k.Z ⊕ φ)) × σ) × Unit →
+      (((k.Z ⊕ φ) × (k.Z ⊕ φ)) ⊕ β) × σ
+  | ((((.inl z, o), _), s), _) =>
+    ((k.view (p, z, o)).map (fun r => (.inl r.1, .inr r.2)) id, s)
+  | ((((.inr q, _), _), s), _) => (.inr (oracle q s).1, (oracle q s).2)
+
+-- A leaf fits only if its immediate waiting frame admits the request. This is a proof budget
+-- for the synthetic body, independent of the actual evaluator's workspace.
+open Classical in
+private noncomputable def oracleCost (k : RawProc encP encQ encB encB) (p : Par) (n : ℕ)
+    (c : ((((k.Z ⊕ φ) × Option β) × List (k.Z ⊕ φ)) × σ) × Unit) : ℕ :=
+  cost (encSum k.enc encQ) c.1.1.2 + match c.1.1.1.1 with
+    | .inl _ => 0
+    | .inr q => match c.1.1.2 with
+      | .inl z :: _ => if k.Saves p z q then 0 else n + 1
+      | _ => n + 1
+
+private theorem runsTo_of_runs {n m : ℕ} {l : List (k.Z ⊕ φ)} {c : ((k.Z ⊕ φ) × Option β) × σ}
+    {r : β × σ}
+    (h : Runs (oracleBody k p oracle) (oracleCost k (σ := σ) p n) (encSum k.enc encQ)
+      () l c m r) :
+    ∀ z, c.1.1 = .inl z → m ≤ n → k.RunsTo p oracle (z, c.1.2) c.2 r := by
+  induction h with
+  | @ret l c s s' v m hb _ =>
+    rcases c with ⟨z | q, o⟩
+    · intro z' hz _
+      obtain rfl : z = z' := Sum.inl.inj hz
+      cases hv : k.view (p, z, o) with
+      | inl _ => simp [oracleBody, hv] at hb
+      | inr _ =>
+        simp only [oracleBody, hv, Sum.map_inr, id_eq, Prod.mk.injEq, Sum.inr.injEq] at hb
+        obtain ⟨rfl, rfl⟩ := hb
+        exact .ret hv
+    · simp
+  | @call l c s s' saved child m m₁ m₂ r₁ r₂ hb _ h₁ _ hm₁ hm₂ _ ih =>
+    rcases c with ⟨z | q, o⟩
+    · intro z' hz hm
+      obtain rfl : z = z' := Sum.inl.inj hz
+      rcases hv : k.view (p, z, o) with ⟨f, q⟩ | b
+      · simp only [oracleBody, hv, Sum.map_inl, Prod.mk.injEq, Sum.inl.injEq] at hb
+        obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hb
+        cases h₁ with
+        | ret he hc =>
+          have hsave : k.Saves p f q := by
+            by_contra hn
+            unfold oracleCost at hc
+            dsimp only at hc
+            rw [ite_eq_right hn] at hc
+            omega
+          simp only [oracleBody, Prod.mk.injEq, Sum.inr.injEq] at he
+          obtain ⟨rfl, rfl⟩ := he
+          exact .ask hv hsave (ih f rfl (hm₂.trans hm))
+        | call he => simp [oracleBody] at he
+      · simp [oracleBody, hv] at hb
+    · simp
+
+section Correctness
+
+open ComputableInSpace
+
+variable {tour P K start} {p : Par} {Q : σ → Prop} {oracle : φ → σ → β × σ}
+  {hstart : ComputableInSpace start encP encF fun p => (encP p).length}
+  {hview : ComputableInSpace
+    (fun p : Par × (Frame κ ι × Option β) => (tour p.1).act (K p.1) p.2.1 p.2.2)
+    (encViewInput encP encF encB) (encViewOutput encF encQ encB)
+    fun p => (encViewInput encP encF encB p).length}
+
+local notation "tourProc" => rawProc tour P K start hstart hview
+
+variable (ho : (tour p).Oracle (P p) Q oracle) {W : ℕ}
+  (hframe : ∀ f, (tour p).Legal (P p) (K p) f → (encF f).length ≤ W)
+
+include ho hframe in
+private theorem Oracle.realized :
+    Realized (oracleBody tourProc p oracle) (oracleCost tourProc p (W + 2))
+      (encSum encF encQ) () [] (W + 2) (K p) Sum.inl Sum.inr (fun _ => True) (tour p) (P p) Q := by
+  have hcall {f : Frame κ ι} {q : φ} {s : σ} (hf : (tourProc).Saves p f q) :
+      CallRuns (oracleBody tourProc p oracle) (oracleCost tourProc p (W + 2)) (encSum encF encQ)
+        () [] (W + 2) Sum.inl Sum.inr (fun _ => True) f q s (oracle q s).1 (oracle q s).2 := by
+    refine ⟨trivial, 0, ?_, .ret rfl ?_⟩
+    · have hlen := hframe f hf.1
+      have hbound : (encSum encF encQ (.inl f)).length + 1 + 0 ≤ W + 2 := by
+        rw [length_encSum]
+        exact Nat.add_le_add_right hlen 2
+      exact hbound
+    · unfold oracleCost
+      dsimp only
+      rw [ite_eq_left hf, Nat.add_zero, Nat.zero_add]
+      exact le_rfl
+  refine ⟨trivial, fun _ _ _ => rfl, ?_, ?_, ?_, ?_⟩
+  · intro f o s _ _ _
+    simp [oracleCost]
+  · intro f s hf hs
+    have hc := hcall (s := s) (q := (tour p).nop) ⟨hf, .inl rfl⟩
+    exact ⟨_, ho.nop hs ▸ hc⟩
+  · intro f i s hf hi hs
+    have hc := hcall (s := s) (q := (tour p).ask f.node i) ⟨hf, .inr (.inl ⟨i, hi, rfl⟩)⟩
+    exact ⟨_, _, hc, ho.ask hf.node (hf.sub i (.inr hi)) hs⟩
+  · intro f s hf hu hs
+    have hc := hcall (s := s) (q := (tour p).askUp f.node) ⟨hf, .inr (.inr ⟨hu, rfl⟩)⟩
+    exact ⟨_, _, hc, ho.askUp hf.node hs⟩
+
+variable (ht : (tour p).Sound (P p) Q) {h : ℕ} {z : σ × κ}
+  (hP : P p z.2) (hQ : Q z.1) (hb : (tour p).Below h z) (hz : (tour p).step z = none)
+
+include ho hframe ht hP hQ hb hz
+
+/-- The forward tour reports the position of the start and leaves the state at the final node
+when the tree fits the cap. On failure it returns to the start's state. -/
+theorem Oracle.runsTo_up {x : σ × κ} {u v : List (σ × κ)}
+    (hL : (tour p).marks true h z = u ++ x :: v) (o : Option β) :
+    (tourProc).RunsTo p oracle (⟨.out, K p + 1, 0, x.2, .exit⟩, o) x.1
+      (if ((tour p).marks true h z).length ≤ K p ∧ (tour p).final z.2 = true then
+        ((tour p).out (some (.inl v.length)), z.1) else ((tour p).out none, x.1)) :=
+  runsTo_of_runs ((ho.realized hframe).runs_up ht hP hQ hb hz hL o trivial) _ rfl le_rfl
+
+/-- For a tree within the cap, the backward tour returns to the start at the supplied position. -/
+theorem Oracle.runsTo_down {x : σ × κ} {u v : List (σ × κ)}
+    (hL : (tour p).marks true h z = u ++ x :: v) (hK : ((tour p).marks true h z).length ≤ K p)
+    (o : Option β) :
+    (tourProc).RunsTo p oracle (⟨.chk true, K p + 1, v.length, z.2, .enter⟩, o) z.1
+      ((tour p).out (some (.inr x.2)), x.1) :=
+  runsTo_of_runs ((ho.realized hframe).runs_down ht hP hQ hb hz hL hK o trivial) _ rfl le_rfl
+
+/-- The backward tour reports failure and restores the shared state at an out-of-range position
+or when the tree exceeds the cap. -/
+theorem Oracle.runsTo_down_none {tok : ℕ} (htok : tok ≤ K p)
+    (hL : K p < ((tour p).marks true h z).length ∨ ((tour p).marks true h z).length ≤ tok)
+    (o : Option β) :
+    (tourProc).RunsTo p oracle (⟨.chk true, K p + 1, tok, z.2, .enter⟩, o) z.1
+      ((tour p).out none, z.1) :=
+  runsTo_of_runs ((ho.realized hframe).runs_down_none ht hP hQ hb hz htok hL o trivial) _ rfl le_rfl
+
+end Correctness
+
+end Oracle
 
 end Tour
 
