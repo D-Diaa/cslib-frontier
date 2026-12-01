@@ -8424,6 +8424,22 @@ private def NativeLayerChildWithPublicationSpec {core capacity big k : ℕ} {S Q
               (pub 0) (tapeOfList (encOption encNextLayerState next)) i ∧
             final.tapes.workTapePos i = heads i
 
+/-- Recover a completed trace through a branch equivalence. Its image has the
+observed trace and the same final configuration. -/
+private theorem branches_equiv_symm_runBranch {m fuel : ℕ} {S : Type} {traces : Set (List ℕ)}
+    {machine : CountingAuxPDA m Bool Bool S} {start out : AuxPDA.Cfg m Bool Bool S input}
+    (equiv : traces ≃ machine.branches fuel start) (clock : machine.HaltsWithin fuel start)
+    {trace : List ℕ} (hr : machine.runBranch start trace = some out) (hh : out.Halted) :
+    ∃ source, (equiv source).val = trace ∧
+      ∀ final, machine.runBranch start (equiv source).val = some final → final = out := by
+  let actual : ↥(machine.branches fuel start) :=
+    ⟨trace, (mem_branches_iff machine start fuel trace).2 ⟨clock.length_le hr, out, hr, hh⟩⟩
+  let source := equiv.symm actual
+  have he : (equiv source).val = trace := congrArg Subtype.val (equiv.apply_symm_apply actual)
+  refine ⟨source, he, fun final hRun => ?_⟩
+  rw [he, hr] at hRun
+  exact Option.some.inj hRun.symm
+
 /-- A child call and its native reply leave a candidate state for the controller.
 Every complete child trace has one extension through reply handling and publication. -/
 private theorem nativeLayerChildWithPublication_correct {core capacity big k : ℕ} {S Q : Type}
@@ -8515,13 +8531,10 @@ private theorem nativeLayerChildWithPublication_correct {core capacity big k : �
       ∃ mid, out.tapes.withState (none : Option Unit) = (snapshot mid).tapes ∧
         out.stack = mid.stack ∧ LayerChildPublicationReady pub status out (next mid) ∧
         (encOption encNextLayerState (next mid)).length ≤ replyWidth := by
-    let t : ↥(prior.branches (fuel + replyCost) ready) :=
-      ⟨trace, (mem_branches_iff _ _ _ _).mpr ⟨hTime.length_le hr, out, hr, hh⟩⟩
-    let r := replyEquiv.symm t
+    obtain ⟨r, _, hFinal⟩ := branches_equiv_symm_runBranch replyEquiv hTime hr hh
     obtain ⟨mid, expected, _, _, he, _, hData, hs, hReady, hWidth⟩ := houtcomes r
-    have hSame : (replyEquiv r).val = trace := congrArg Subtype.val (replyEquiv.apply_symm_apply t)
-    rw [hSame, hr, Option.some.injEq] at he
-    exact ⟨mid, he ▸ hData, he ▸ hs, he ▸ hReady, hWidth⟩
+    obtain rfl := hFinal expected he
+    exact ⟨mid, hData, hs, hReady, hWidth⟩
   have hClock (trace out) (hr : prior.runBranch ready trace = some out) (hh : out.Halted) :
       save.HaltsWithin pubCost (Sequential.start save out) := by
     obtain ⟨mid, _, _, hReady, hWidth⟩ := hBefore trace out hr hh
