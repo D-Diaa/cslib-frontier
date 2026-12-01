@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Curs
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorSpace
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.StoredLoop
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.Words
 
 /-!
 # Exact-line cursor leaves with a stored context
@@ -315,5 +316,64 @@ theorem budget_exactVisit_of_port (p : EstimatorParams) (N : ℕ)
       allow, he]
 
 end Desc
+
+/-- The stored registers of an exact descriptor visit. The original input remains read-only. -/
+structure ExactVisitRegisters (m : ℕ) where
+  /-- The descriptor of the term. -/
+  descriptor : Desc m
+  /-- The stored row task. -/
+  task : RowTaskData m
+  /-- The parent table's budget. -/
+  clock : ℕ
+  /-- The slack of the descriptor's group. -/
+  slack : ℕ
+  /-- The field modulus. -/
+  modulus : ℕ
+  /-- The original environment for the descriptor's word tests. -/
+  environment : EnvData 3
+  /-- The current vertex representative. -/
+  cursor : ℕ
+
+noncomputable section
+variable {m : ℕ}
+
+/-- Frame the descriptor and task, the binary clock, slack and modulus, and the environment before
+the binary cursor. -/
+enc_structure encExactVisitRegisters : ExactVisitRegisters m logspace where
+  descriptor : (encDesc (m := m)), task : (encRowTaskData (m := m)), clock : encNat,
+  slack : encNat, modulus : encNat,
+  environment : (encEnvData 3), cursor : encNat
+
+/-- Frame the registers before the read-only input. -/
+abbrev encExactVisitQuery {α : Type} (enc : α ↪ List Bool) :
+    ExactVisitRegisters m × α ↪ List Bool := encPair encExactVisitRegisters enc
+
+end
+
+/-- The complete exact descriptor leaf uses space linear in the stored registers and group slack,
+plus logarithmic space in the read-only input length. -/
+theorem exactVisit_inSpace {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc)
+    {m : ℕ} (p : EstimatorParams) (N : ℕ) :
+    ComputableInSpace
+      (fun (r, a) => r.descriptor.exactVisit F a p r.task N r.clock r.slack r.modulus
+        r.environment r.cursor)
+      (encExactVisitQuery (m := m) enc) encExactMove
+      (fun (r, a) => ((encExactVisitRegisters r).length + Nat.log2 (enc a).length) + r.slack) := by
+  let S (v : ExactVisitRegisters m × α) :=
+    ((encExactVisitRegisters v.1).length + Nat.log2 (enc v.2).length) + v.1.slack
+  have hS : (fun v : ExactVisitRegisters m × α =>
+      (encExactVisitRegisters v.1).length + Nat.log2 (enc v.2).length) ≼ S :=
+    .of_le fun _ => Nat.le_add_right _ _
+  have hR : ComputableInSpace Prod.fst (encExactVisitQuery enc) encExactVisitRegisters S :=
+    ((ComputableInLogSpace.fst encExactVisitRegisters enc).inSpace_context
+      (.of_le fun _ => Nat.le_add_right _ _)).weaken hS
+  have hD := encExactVisitRegisters_descriptor_budget hR
+  have hp := budget_natMod (encDesc_left_budget hD) (budget_const N)
+  have ho := F.budget_outPortNat_context encExactVisitRegisters_cursor_logSpace
+    (.of_le encExactVisitRegisters_cursor_length_le) hp hS
+  exact Desc.budget_exactVisit_of_port F p N hD (encExactVisitRegisters_task_budget hR)
+    (encExactVisitRegisters_clock_budget hR) (encExactVisitRegisters_slack_budget hR)
+    (.of_le fun _ => Nat.le_add_left _ _) (encExactVisitRegisters_modulus_budget hR)
+    (encExactVisitRegisters_environment_budget hR) (encExactVisitRegisters_cursor_budget hR) ho
 
 end Matrix.HierarchyParams.H4RankEnvironment

@@ -67,6 +67,50 @@ theorem outPortNat_inSpace :
   intro p v q he
   exact (F.bounds_of_outPortNat_eq_some p.2 he).2.2
 
+/-- Query a computed outgoing port while leaving the long input read-only. Only ports zero and
+one can exist, so the common-budget port calculation selects a fixed-port query. -/
+theorem budget_outPortNat_context {ρ : Type} {encR : ρ ↪ List Bool} {v : ρ → ℕ}
+    {port S : ρ × α → ℕ} (hv : ComputableInLogSpace v encR encNat)
+    (hlen : (fun r => (encNat (v r)).length) ≼ fun r => (encR r).length)
+    (hp : ComputableInSpace port (encPair encR enc) encNat S)
+    (hS : (fun p : ρ × α => (encR p.1).length + Nat.log2 (enc p.2).length) ≼ S) :
+    ComputableInSpace (fun p => F.outPortNat p.2 (v p.1) (port p))
+      (encPair encR enc) encPortAnswer S := by
+  have fixed (k : ℕ) : ComputableInSpace (fun p : ρ × α => F.outPortNat p.2 (v p.1) k)
+      (encPair encR enc) encPortAnswer S := by
+    have hquery := ((hv.comp (ComputableInLogSpace.fst encR enc)).pair
+      (ComputableInLogSpace.const (encMid := encNat) k)).pair
+      (ComputableInLogSpace.snd encR enc)
+    refine (F.outPortNat_inSpace.comp_logSpace_context
+      (S := fun a => Nat.log2 (enc a).length) hquery ?_ (fun _ => le_rfl)).weaken hS
+    obtain ⟨C, hC⟩ := hlen
+    refine ⟨2 * C + (encNat k).length + 2, fun p => ?_⟩
+    simp only [length_encPair]
+    have h := hC p.1
+    dsimp only at h ⊢
+    calc 2 * (encNat (v p.1)).length + 1 + (encNat k).length + Nat.log2 (enc p.2).length
+        ≤ (2 * C) * ((encR p.1).length + 1) +
+          ((encNat k).length + 2) * (Nat.log2 (enc p.2).length + 1) := by
+            rw [Nat.mul_assoc]
+            nlinarith
+      _ ≤ _ := by
+        rw [Nat.add_assoc (2 * C) (encNat k).length 2, Nat.add_mul (2 * C)]
+        exact Nat.add_le_add (Nat.mul_le_mul_left _ (by omega)) (Nat.mul_le_mul_left _ (by omega))
+  have hzero := budget_natEq hp (budget_const 0)
+  have hone := budget_natEq hp (budget_const 1)
+  refine (budget_ite hzero (fixed 0) (budget_ite hone (fixed 1) (budget_const none))).of_enc_eq
+    fun p => ?_
+  by_cases h₀ : port p = 0
+  · simp [h₀]
+  by_cases h₁ : port p = 1
+  · simp [h₁]
+  have hnone : F.outPortNat p.2 (v p.1) (port p) = none := by
+    rcases he : F.outPortNat p.2 (v p.1) (port p) with _ | ⟨y, q⟩
+    · rfl
+    · obtain ⟨-, hb, -, -⟩ := F.bounds_of_outPortNat_eq_some p.2 he
+      omega
+  simp [h₀, h₁, hnone]
+
 /-- Read an incoming port from registers and return the source and its outgoing port. -/
 theorem inPortNat_inSpace :
     ComputableInSpace (fun ((v, q), a) => F.inPortNat a v q) (encStoredPortQuery enc) encPortAnswer
