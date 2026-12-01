@@ -39,8 +39,8 @@ the environments that retain the start vertex is computed by two loops over the 
 
 ## References
 
-* [OpenAI, *Exact Derandomization of Logarithmic Space: L = RL = BPL*][OpenAI2026LogSpace],
-  Section 9 (preprint, not peer reviewed).
+* [OpenAI, *Exact Derandomization of Logarithmic Space: L = RL = BPL*][OpenAI2026LogSpace]
+  (preprint, not peer reviewed).
 -/
 
 public section

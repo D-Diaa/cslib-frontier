@@ -43,8 +43,8 @@ estimates and the majority over these environments decide the problem.
 
 ## References
 
-* [OpenAI, *Exact Derandomization of Logarithmic Space: L = RL = BPL*][OpenAI2026LogSpace],
-  Section 9 (preprint, not peer reviewed).
+* [OpenAI, *Exact Derandomization of Logarithmic Space: L = RL = BPL*][OpenAI2026LogSpace]
+  (preprint, not peer reviewed).
 -/
 
 public section
