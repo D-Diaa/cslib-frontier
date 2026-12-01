@@ -311,7 +311,7 @@ private theorem budget_vecSumOffset {α : Type} {enc : α ↪ List Bool} {S t : 
     simp [vecSumOffset, apply_ite]
 
 /-- Reconstruct the operand and its absolute place from the waiting procedure's place. -/
-def vecSumAbsolute (t : ℕ) (q : Option VectorSumOffset) : Option (ℕ × ℕ) :=
+@[expose] def vecSumAbsolute (t : ℕ) (q : Option VectorSumOffset) : Option (ℕ × ℕ) :=
   q.map fun r => (r.operand, if r.forward then t + r.distance else t - r.distance)
 
 /-- Reconstruct an absolute request in the same budget as the caller's context. -/

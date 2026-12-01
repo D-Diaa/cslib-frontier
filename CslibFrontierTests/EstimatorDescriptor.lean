@@ -17,6 +17,7 @@ import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVi
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowEstimateDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.SinglePortDigit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorLineDigits
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorPrefixSchedule
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorWalkSpace
 
 /-! # Boundaries of a numbered descriptor at the first matrix -/
@@ -469,4 +470,22 @@ example :
     (vectorOperandPlan 8 1 2 32 (some ⟨0, false, 1⟩)).isNone ∧
       (vectorOperandPlan 8 1 2 32 (some ⟨0, true, 0⟩)).map
         (fun p => (p.line, p.positive, p.digit.place)) = some (0, false, 0) := by
+  decide
+
+open Turing.MultiTapeTM in
+-- A waiting prefix request changes the count and place before the group applies its delay.
+example :
+    let init (_ : Unit) : VectorPrefixContext := ⟨2, 2, 5, true, ⟨.prefixSum, none⟩, none⟩
+    let previous : VectorPrefixRequest := ⟨.prefixSum, some ⟨1, false, 2⟩⟩
+    let group : VectorPrefixRequest := ⟨.group, some ⟨0, true, 0⟩⟩
+    let ctx := ProcSystem.reconstruct init (VectorPrefixContext.step 1)
+      ((group, [(previous, ())]), ())
+    ctx.count = 1 ∧ ctx.place = 2 ∧ ctx.aligned = true := by
+  decide
+
+-- A group at a place before its delay remains disabled.
+example :
+    let p : VectorPrefixContext := ⟨2, 2, 1, true, ⟨.prefixSum, none⟩, none⟩
+    let q : VectorPrefixRequest := ⟨.group, some ⟨0, true, 0⟩⟩
+    (p.step 1 q).aligned = false := by
   decide

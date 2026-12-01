@@ -491,7 +491,8 @@ noncomputable def VecCallData.groupDigits (a : VecCallData) (P m lines walk d x 
   let c := vecGroupPar lines walk d t
   sumDigits (a.groupOperand P m walk d x · read) c.count c.shift c.width t
 
-private theorem vecGroupCount_size_le (lines walk d : ℕ) :
+/-- The flat operand count has binary length linear in the group's slack. -/
+theorem vecGroupCount_size_le (lines walk d : ℕ) :
     (vecGroupCount lines walk d).size ≤ (80 * walk + lines + 2) * (d + 1) + 1 := by
   let c := 80 * walk + lines + 2
   suffices h : vecGroupCount lines walk d ≤ 2 ^ (c * (d + 1)) by

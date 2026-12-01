@@ -5739,6 +5739,7 @@ public import CslibFrontier.Foundations.Algebra.Polynomial.RealRoot.CoeffNormBou
 public import CslibFrontier.Computability.PCP.TwoProverGame.LowIndividualDegree.SliceSelfImprovement
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.BasePorts
 public import CslibFrontier.Crypto.Protocols.UC.PPT.Composition
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorPrefixSchedule
 public import CslibFrontier.Crypto.Protocols.SSP.Hybrid
 public import CslibFrontier.Probability.EntropyConcentration
 public import CslibFrontier.DataStructure.Dictionary.SuccinctWhpModelTick.InsertCollision
