@@ -629,4 +629,29 @@ theorem budget_secondRowCall (p : EstimatorParams) (rounds N : ℕ) {τ : α →
   cases he : (D x).firstRowCall p (τ x) rounds N (M x) (d x) (π x) (σ x) <;>
     simp [Desc.secondRowCall, he]
 
+/-- Test the midpoint using the left lookup's frame and moved environment, before invoking the
+right lookup. No descriptor word is applied at this intermediate vertex. -/
+def RowCallData.acceptsMidpoint (r : RowCallData m) (P z : ℕ) : Bool :=
+  r.task.frame.terminalFits P m r.task.stage [] r.environment z
+
+/-- The runtime midpoint test agrees with the filter in the mathematical product line. -/
+theorem RowCallData.acceptsMidpoint_of_left {HP : FourthRootHierarchyParams 16 1 16 32 8}
+    {P : ℕ} [Fact P.Prime] (τ : RowTask P HP) (κ : RowKind (Fin (HP.m + 1)))
+    (σ : Environment P 3) (z : ZMod P) (clock port : ℕ) :
+    (⟨.ofTask (τ.left κ), clock, ofEnv σ, port⟩ : RowCallData HP.m).acceptsMidpoint P z.val =
+        true ↔ τ.leftFrame.Y (copyBase P HP) τ.stage σ z := by
+  change (RowFrameData.ofFrame τ.leftFrame).terminalFits P HP.m τ.stage [] (ofEnv σ) z.val =
+    true ↔ _
+  rw [RowFrameData.terminalFits_ofFrame (HP := HP)]
+  simp [RowFrame.TerminalFits, ChannelFits]
+
+/-- Test the midpoint within the common register budget. -/
+theorem budget_acceptsMidpoint {r : α → RowCallData m} {P z : α → ℕ}
+    (hr : ComputableInSpace r encIn encRowCallData Bs)
+    (hP : ComputableInSpace P encIn encNat Bs) (hz : ComputableInSpace z encIn encNat Bs) :
+    ComputableInSpace (fun x => (r x).acceptsMidpoint (P x) (z x)) encIn encBool Bs :=
+  let ht := encRowCallData_task_budget hr
+  RowFrameData.budget_terminalFits m (encRowTaskData_frame_budget ht) hP
+    (encRowTaskData_stage_budget ht) (budget_const []) (encRowCallData_environment_budget hr) hz
+
 end Matrix.HierarchyParams.H4RankEnvironment

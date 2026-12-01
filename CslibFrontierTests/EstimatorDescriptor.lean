@@ -81,3 +81,12 @@ example :
       (fun call => (call.clock, call.port)) = some (1, 0) ∧
     (D.secondRowCall { params with walk := 0 } τ 3 2 3 2 5 env).map
       (fun call => (call.clock, call.port)) = some (1, 1) := by decide
+
+-- The left lookup checks role 2 at the stage exponent before entering the right factor.
+example :
+    let τ : RowTaskData 3 := { storedBin with stage := 2 }
+    let left : RowCallData 3 := ⟨τ.left (.pilotCorr 1), 1, env, 0⟩
+    let blocked : EnvData 3 := fun j => (fun _ => if j = 2 then 2 else 0, fun _ => 0)
+    left.acceptsMidpoint 3 0 = true ∧
+      ({ left with environment := blocked } : RowCallData 3).acceptsMidpoint 3 0 = false := by
+  decide
