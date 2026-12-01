@@ -1,28 +1,51 @@
 /-
-Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
+Copyright (c) 2026 Christian Reitwiessner, Erik Demaine. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Christian Reitwiessner
+Authors: Christian Reitwiessner, Erik Demaine
 -/
 
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Counting
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.Composition.Recompute
+public import CslibFrontier.Computability.Complexity.Classes.LogSpace
+public import CslibFrontier.Computability.Complexity.Classes.Space.Unambiguous
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.Bits
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair
 public import Mathlib.Data.Nat.Prime.Defs
 
 /-!
-# Counting in logarithmic space
+# Counting and unambiguous logarithmic space
 
-`SharpL` counts actual accepting branches of a logspace counting machine. Branches that
-halt early are counted once, and distinct transition occurrences may lead to the same
-configuration. `WeaklyUnambiguousSharpL` prohibits that collision for accepting branches.
-The nondeterministic view is used only to bound workspace.
+`SharpL` counts first-halting accepting occurrence traces of one finite native counting
+machine. The work-tape space bound applies to every computation prefix. On each encoded
+input an all-branches clock guarantees that the count includes every accepting occurrence.
+Identical transitions at one configuration can still contribute distinct occurrences.
+`WeaklyUnambiguousSharpL` prohibits distinct accepting occurrence traces from ending in
+the same first-halting configuration.
 
-`GapL` takes differences of two such counts. `UL`, `FewL`, `LFew`, `ParityL`,
-`ModkL`, `ModL`, `PL`, and `SPL` restrict or test these counts and differences.
+`GapL` takes differences of two `SharpL` counts. `UL`, `FewL`, `LFew`, `LogFewNL`, `LogFew`,
+`ParityL`, `ModkL`, `ModL`, `PL`, and `SPL` restrict or test these counts and differences.
+Forgetting transition multiplicities retains acceptance and the same space bound, giving
+`UL ⊆ NL`.
+
+## Main definitions
+
+* `Turing.MultiTapeCTM.CountsInLogSpace`: a logspace accepting-count witness for a fixed machine.
+* `Turing.MultiTapeCTM.WeaklyUnambiguousFrom`: distinct accepting traces end in distinct
+  first-halting configurations.
+* `Cslib.Complexity.SharpL`: accepting occurrence counts of native logspace machines.
+* `Cslib.Complexity.WeaklyUnambiguousSharpL`: accepting counts of weakly unambiguous logspace
+  machines.
+* `Cslib.Complexity.GapL`: integer differences of two `SharpL` functions.
+* `Cslib.Complexity.UL`, `FewL`, `LFew`, `LogFewNL`, `LogFew`, `ParityL`, `ModkL`, `ModL`,
+  `PL`, `SPL`: unambiguous, few-path, modular and probabilistic logspace counting classes.
+
+## Main results
+
+* `Cslib.Complexity.UL_subset_NL`: forgetting accepting branch multiplicity gives an NL decider.
+* `Cslib.Complexity.UL_eq_USPACE`: `UL` is unambiguous space `USPACE(log₂ n)`.
+* `Cslib.Complexity.UL_subset_FewL`: unambiguous logspace lies in `FewL`.
+* `Cslib.Complexity.UL_subset_LogFewNL`: unambiguous logspace machines are weakly unambiguous.
 
 ## References
 
@@ -34,7 +57,7 @@ The nondeterministic view is used only to bound workspace.
 * [L. Fortnow, *Counting Complexity*][Fortnow1997]
 -/
 
-@[expose] public section
+public section
 
 namespace Cslib.Complexity
 
@@ -42,49 +65,46 @@ open _root_.Turing _root_.Turing.MultiTapeTM
 
 variable {α : Type}
 
-/-- A given counting machine realizes the accepting count in logarithmic workspace.
-The finite clock is chosen for each input because the count is stable after every branch halts. -/
-def _root_.Turing.MultiTapeCTM.CountsInLogSpace {k : ℕ} {State : Type}
+/-- A given counting machine realizes the accepting count in logarithmic workspace:
+`Turing.MultiTapeCTM.CountsInSpace` at a bound `c * (Nat.log2 n + 1)` in the encoded length `n`. -/
+@[expose] def _root_.Turing.MultiTapeCTM.CountsInLogSpace {k : ℕ} {State : Type}
     (M : MultiTapeCTM k Bool State) (enc : α ↪ List Bool) (f : α → ℕ) : Prop :=
-  ∃ c : ℕ, ∀ a,
-    M.toNTM.RunsInSpace (enc a) (c * (Nat.log2 (enc a).length + 1)) ∧
-      ∃ t, M.HaltsWithin t (Cfg.init M.initial (enc a)) ∧
-        f a = M.acceptCount t (Cfg.init M.initial (enc a))
+  ∃ c : ℕ, M.CountsInSpace enc f fun a => c * (Nat.log2 (enc a).length + 1)
 
 /-- Weak unambiguity from a configuration. Distinct accepting occurrence traces must have
 different first-halting configurations. Rejecting traces may have the same endpoint. -/
-def _root_.Turing.MultiTapeCTM.WeaklyUnambiguousFrom {k : ℕ} {State : Type}
+@[expose] def _root_.Turing.MultiTapeCTM.WeaklyUnambiguousFrom {k : ℕ} {State : Type}
     (M : MultiTapeCTM k Bool State) {input : List Bool} (cfg : Cfg k Bool State input) : Prop :=
   ∀ ⦃first second final⦄, M.runBranch cfg first = some final →
     M.runBranch cfg second = some final → final.Halted → final.output = [true] → first = second
 
 /-- The accepting branch counts of finite logspace counting machines. -/
-def SharpL (enc : α ↪ List Bool) : Set (α → ℕ) :=
+@[expose] def SharpL (enc : α ↪ List Bool) : Set (α → ℕ) :=
   {f | ∃ (k : ℕ) (State : Type) (_ : Finite State) (M : MultiTapeCTM k Bool State),
     M.CountsInLogSpace enc f}
 
 /-- The accepting branch counts of logspace machines whose computations are weakly unambiguous. -/
-def WeaklyUnambiguousSharpL (enc : α ↪ List Bool) : Set (α → ℕ) :=
+@[expose] def WeaklyUnambiguousSharpL (enc : α ↪ List Bool) : Set (α → ℕ) :=
   {f | ∃ (k : ℕ) (State : Type) (_ : Finite State) (M : MultiTapeCTM k Bool State),
     M.CountsInLogSpace enc f ∧ ∀ a, M.WeaklyUnambiguousFrom (Cfg.init M.initial (enc a))}
 
 /-- Integer-valued differences of two `SharpL` functions. -/
-def GapL (enc : α ↪ List Bool) : Set (α → ℤ) :=
+@[expose] def GapL (enc : α ↪ List Bool) : Set (α → ℤ) :=
   {g | ∃ f₁ ∈ SharpL enc, ∃ f₂ ∈ SharpL enc, ∀ a, g a = f₁ a - f₂ a}
 
 /-- Unambiguous logarithmic space. There is one accepting branch on members and none on
 nonmembers. -/
-def UL (enc : α ↪ List Bool) : Set (Set α) :=
+@[expose] def UL (enc : α ↪ List Bool) : Set (Set α) :=
   {A | ∃ f ∈ SharpL enc, (∀ a, f a ≤ 1) ∧ ∀ a, a ∈ A ↔ 0 < f a}
 
 /-- FewP with logarithmic workspace. The number of accepting branches has a polynomial bound. -/
-def FewL (enc : α ↪ List Bool) : Set (Set α) :=
+@[expose] def FewL (enc : α ↪ List Bool) : Set (Set α) :=
   {A | ∃ f ∈ SharpL enc, ∃ p : Polynomial ℕ,
     (∀ a, f a ≤ p.eval (enc a).length) ∧ ∀ a, a ∈ A ↔ 0 < f a}
 
 /-- Test a polynomially bounded logspace accepting count by a deterministic logspace predicate
 on the instance paired with the binary count. -/
-def LFew (enc : α ↪ List Bool) : Set (Set α) :=
+@[expose] def LFew (enc : α ↪ List Bool) : Set (Set α) :=
   {A | ∃ f ∈ SharpL enc, ∃ p : Polynomial ℕ,
     (∀ a, f a ≤ p.eval (enc a).length) ∧
     ∃ R : α × ℕ → Bool, ComputableInLogSpace R (encPair enc encNat) encBool ∧
@@ -92,31 +112,31 @@ def LFew (enc : α ↪ List Bool) : Set (Set α) :=
 
 /-- LogFewNL (FewUL), as in [Allender–Reinhardt–Zhou, §5.1.1,
 Definition 1][AllenderReinhardtZhou1999]. -/
-def LogFewNL (enc : α ↪ List Bool) : Set (Set α) :=
+@[expose] def LogFewNL (enc : α ↪ List Bool) : Set (Set α) :=
   {A | ∃ f ∈ WeaklyUnambiguousSharpL enc, ∀ a, a ∈ A ↔ 0 < f a}
 
 /-- Test a weakly unambiguous accepting branch count by a deterministic logspace predicate
 on the instance paired with the binary count. See
 [Allender–Reinhardt–Zhou, §5.1.1][AllenderReinhardtZhou1999]. -/
-def LogFew (enc : α ↪ List Bool) : Set (Set α) :=
+@[expose] def LogFew (enc : α ↪ List Bool) : Set (Set α) :=
   {A | ∃ f ∈ WeaklyUnambiguousSharpL enc,
     ∃ R : α × ℕ → Bool, ComputableInLogSpace R (encPair enc encNat) encBool ∧
       ∀ a, a ∈ A ↔ R (a, f a) = true}
 
 /-- Parity logarithmic space, using an odd accepting branch count on members. -/
-def ParityL (enc : α ↪ List Bool) : Set (Set α) :=
+@[expose] def ParityL (enc : α ↪ List Bool) : Set (Set α) :=
   {A | ∃ f ∈ SharpL enc, ∀ a, a ∈ A ↔ Odd (f a)}
 
 /-- Fixed-modulus logspace counting. For `m ≥ 2`, membership is nonzero residue modulo `m`.
 The class at an invalid modulus is empty. -/
-def ModkL (m : ℕ) (enc : α ↪ List Bool) : Set (Set α) :=
+@[expose] def ModkL (m : ℕ) (enc : α ↪ List Bool) : Set (Set α) :=
   {A | 2 ≤ m ∧ ∃ f ∈ SharpL enc, ∀ a, a ∈ A ↔ f a % m ≠ 0}
 
 /-- Variable-modulus logspace counting. The modulus is the length of a unary string output in
 deterministic logarithmic space and must be a positive power of a prime. Membership
 uses nonzero residue of a `GapL` function, as in [Vijayaraghavan, Definition 2.6]
 (https://eccc.weizmann.ac.il/report/2009/082/download/#page=4). -/
-def ModL (enc : α ↪ List Bool) : Set (Set α) :=
+@[expose] def ModL (enc : α ↪ List Bool) : Set (Set α) :=
   {A | ∃ f ∈ GapL enc, ∃ g : α → List Bool, ComputableInLogSpace g enc encBits ∧
     ∀ a, (∃ p e : ℕ, Nat.Prime p ∧ 0 < e ∧ g a = List.replicate (p ^ e) false) ∧
       (a ∈ A ↔ f a % (g a).length ≠ 0)}
@@ -125,12 +145,29 @@ def ModL (enc : α ↪ List Bool) : Set (Set α) :=
 characterization [Allender and Ogihara, Proposition 3(1), (3),
 and Theorem 6]
 (https://archive.numdam.org/item/ITA_1996__30_1_1_0/). -/
-def PL (enc : α ↪ List Bool) : Set (Set α) :=
+@[expose] def PL (enc : α ↪ List Bool) : Set (Set α) :=
   {A | ∃ f ∈ GapL enc, ∀ a, a ∈ A ↔ 0 < f a}
 
 /-- Stoic probabilistic logspace, whose indicator is a `GapL` function. -/
-def SPL (enc : α ↪ List Bool) : Set (Set α) :=
+@[expose] def SPL (enc : α ↪ List Bool) : Set (Set α) :=
   {A | ∃ f ∈ GapL enc, (∀ a, f a = 0 ∨ f a = 1) ∧ ∀ a, a ∈ A ↔ f a = 1}
+
+/-- An unambiguous logspace witness yields an NL witness by forgetting transition
+multiplicity. Its accepting count is positive exactly when the resulting machine accepts. -/
+theorem UL_subset_NL {enc : α ↪ List Bool} : UL enc ⊆ NL enc := by
+  rintro A ⟨f, ⟨k, State, hfinite, machine, c, hmachine⟩, -, hA⟩
+  exact ⟨k, State, hfinite, machine.toNTM, c, hmachine.decidesInSpace hA⟩
+
+/-- **`UL` is `USPACE(log₂ n)`**: the bounds `c * (log₂ n + 1)` and `c₁ * log₂ n + c₂` give the
+same problems. -/
+theorem UL_eq_USPACE {enc : α ↪ List Bool} : UL enc = USPACE enc Nat.log2 := by
+  ext A
+  constructor
+  · rintro ⟨f, ⟨k, State, hfinite, M, c, hM⟩, hle, hA⟩
+    exact ⟨k, State, hfinite, M, c, c, f,
+      hM.mono fun a => by rw [Nat.mul_add, Nat.mul_one], hle, hA⟩
+  · rintro ⟨k, State, hfinite, M, c₁, c₂, f, hM, hle, hA⟩
+    exact ⟨f, ⟨k, State, hfinite, M, c₁ + c₂, hM.mono fun a => by nlinarith⟩, hle, hA⟩
 
 /-- Unambiguous machines satisfy the fewness bound with the constant polynomial one. -/
 theorem UL_subset_FewL {enc : α ↪ List Bool} : UL enc ⊆ FewL enc := by
