@@ -7,6 +7,7 @@ Authors: Karn Seth
 module
 -- upstream: candidate
 
+public import CslibFrontier.Init
 -- Reads private `corePartyStep`, `pkePending0Equiv`, `pkeReady0Equiv`, and the unexposed
 -- `encPKEPending0` and `encPKEReady0` bodies from `Replay`.
 import all CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.Replay

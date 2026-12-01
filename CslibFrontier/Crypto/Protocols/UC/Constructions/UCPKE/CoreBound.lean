@@ -7,6 +7,7 @@ Authors: Karn Seth
 module
 -- upstream: candidate
 
+public import CslibFrontier.Init
 -- Reads private `corePartyStep`, `coreProtocolStep`, `coreHybridOracle`, `length_encCorePKEState`,
 -- `length_snd_le_encPKETable`, and unexposed `encPKEPending0`/`encPKEReady0` bodies from `Replay`.
 import all CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.Replay
