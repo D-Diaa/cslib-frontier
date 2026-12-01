@@ -23,8 +23,9 @@ returned value, and with the new state:
 `Turing.MultiTapeTM.ComputableInSpace.recWithState` runs such a body on a stack of frames. A
 waiting frame does not hold the state, so the space is that of the frames saved along one chain
 of calls plus that of the state, once: a potential `need` charges a saved frame and a constant at
-each call, and covers the budget of the body. It is the case of `Turing.MultiTapeTM.ComputableInSpace.recWithRuns` in which the body does
-not read the waiting frames.
+each call, and covers the budget of the body. It is the case of
+`Turing.MultiTapeTM.ComputableInSpace.recWithRuns` in which the body does not read the waiting
+frames.
 
 ## Main results
 
