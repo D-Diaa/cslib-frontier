@@ -291,7 +291,7 @@ theorem run_sumResProc (hx : ∀ i j, oracle (some (i, j)) s = (x i j, s))
     rw [placeProc, Proc.run_forRange (g := fun a i => addDig (sumMod c) a (x i (c.1 - m))) hn]
     · rfl
     · intro r i _ _
-      simp only [sumRound, Proc.ask, Script.run, hx]
+      simp only [sumRound, Proc.ask, Script.run_ask, Script.run_ret, hx]
 
 theorem length_sumResProc_le {c : SumPar} {z : (sumResProc encB hQ).Z} {i j : ℕ}
     (h : (sumResProc encB hQ).Saves c z (some (i, j))) :
@@ -359,7 +359,7 @@ theorem run_sumDigRes (hx : ∀ i j, oracle (some (i, j)) s = (x i j, s))
     (hn : (oracle none s).2 = s) (c : SumDigPar) :
     ∃ r : ℕ, ((sumDigRes encB hQ).script c).run oracle s = (r, s) ∧
       (r : ℤ) = sumApprox x c.2.2.2 c.2.1 c.2.2.1 c.1 % 16 := by
-  refine ⟨_, by rw [sumDigRes, Proc.script_map, Proc.run_bind_ret, Proc.script_comap,
+  refine ⟨_, by rw [sumDigRes, Proc.script_map, Script.run_bind, Script.run_ret, Proc.script_comap,
     run_sumResProc encB hQ hx hn], ?_⟩
   rw [sumApprox]
   dsimp only

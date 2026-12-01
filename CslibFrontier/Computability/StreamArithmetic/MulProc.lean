@@ -513,15 +513,17 @@ theorem run_mulRound (c : Par4) :
       (budget_ask hQ (budget_id (.refl _))).1 (snd _ _)).seq _ none).script c =
       Proc.seqScript none _ _ from rfl, Proc.run_seqScript (r := x (placePair c.s c.k c.m c.e
         c.side).1) (s' := s) _ _ (by
-        simp only [Proc.ask, Script.run, Par4.askX, hv, ↓reduceIte, hx]) hn]
-    simp only [Proc.ask, Script.run, Par4.askY, hv, ↓reduceIte, hy, resRound]
+        simp only [Proc.ask, Script.run_ask, Script.run_ret, Par4.askX, hv, ↓reduceIte, hx]) hn]
+    simp only [Proc.ask, Script.run_ask, Script.run_ret, Par4.askY, hv, ↓reduceIte, hy, resRound]
   · rw [show ((Proc.ask (encR := encB) (fun c : Par4 => c.askX) (fun x => x.2)
       (budget_ask hQ (budget_id (.refl _))).1 (snd _ _)).seq _ none).script c =
       Proc.seqScript none _ _ from rfl, Proc.run_seqScript (r := (oracle none s).1) (s' := s) _ _
       (by
-        simp only [Proc.ask, Script.run, Par4.askX, hv, Bool.false_eq_true, ↓reduceIte]
+        simp only [Proc.ask, Script.run_ask,
+          Script.run_ret, Par4.askX, hv, Bool.false_eq_true, ↓reduceIte]
         exact hstate) hn]
-    simp only [Proc.ask, Script.run, Par4.askY, hv, Bool.false_eq_true, ↓reduceIte, resRound,
+    simp only [Proc.ask, Script.run_ask,
+      Script.run_ret, Par4.askY, hv, Bool.false_eq_true, ↓reduceIte, resRound,
       Par4.add, hn]
 
 theorem run_mulBand (c : Par1) :
@@ -536,7 +538,7 @@ theorem run_mulRes (t : ℕ) : ((mulRes encB hQ).script t).run oracle s =
     rw [mulBands, resAll]
     exact Proc.run_forDown (hi := maxBand) (g := fun r i => resBand x y (t, r, i)) hn t
       fun r i _ => run_mulBand encB hQ hx hy hn (t, r, i)
-  rw [mulRes, Proc.script_map, Proc.run_bind_ret, h, divBase_eq]
+  rw [mulRes, Proc.script_map, Script.run_bind, Script.run_ret, h, divBase_eq]
 
 omit hx hy hn in
 /-- A fold of steps that add a term modulo `W`. -/
@@ -683,7 +685,8 @@ theorem run_mulProc (t : ℕ)
       (toDig (diffDigit (mulApprox (fun j => (x j).val) (fun j => (y j).val)) t), s) := by
   have hN := mulApprox_isScaledApprox (isSignedStream_val x) (isSignedStream_val y)
   rw [mulProc, Proc.script_seq, Proc.run_seqScript _ _ (run_mulRes encB hQ hx hy hn t) hn,
-    Proc.script_map, Proc.run_bind_ret, Proc.script_comap, run_mulRes encB hQ hx hy hn]
+    Proc.script_map, Script.run_bind,
+      Script.run_ret, Proc.script_comap, run_mulRes encB hQ hx hy hn]
   refine Prod.ext (congrArg toDig ?_) rfl
   rw [← decodeDiffResidue_eq_diffDigit (q := 4) le_rfl hv hN t]
   push_cast

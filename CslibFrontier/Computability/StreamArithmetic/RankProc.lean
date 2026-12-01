@@ -283,7 +283,7 @@ theorem run_cntProc (K n i : ℕ) : ((cntProc encB hQ).script ((K, n), i)).run o
     (((Finset.range n).filter fun j => pre x i K ≤ pre x j K).card, s) := by
   have hround (r j : ℕ) : ((cntRound encB hQ).script (((K, n), i), r, j)).run oracle s =
       (if pre x i K ≤ pre x j K then r + 1 else r, s) := by
-    rw [cntRound, Proc.script_map, Proc.run_bind_ret, Proc.script_comap,
+    rw [cntRound, Proc.script_map, Script.run_bind, Script.run_ret, Proc.script_comap,
       run_cmpProc encB hQ (c := (K, some j, some i)) (fun i j _ => hx i j) hn]
     refine Prod.ext ?_ rfl
     simp only [optStream, cmpPrefix_nonneg_iff (isSignedStream_val _) (isSignedStream_val _), pre]
@@ -318,7 +318,7 @@ theorem run_selProc (k K n : ℕ) : ∃ b : Option ℕ, (∀ i, b = some i → i
     have hc := run_cntProc encB hQ hx hn K n i
     rw [selRound, Proc.script_seq, Proc.run_seqScript (r := cnt i) (s' := s) _ _
       (by rw [Proc.script_comap]; exact hc) hn, Proc.script_map,
-      Proc.run_bind_ret, Proc.script_comap,
+      Script.run_bind, Script.run_ret, Proc.script_comap,
       run_cmpProc encB hQ (c := (K, some i, b)) (fun i j _ => hx i j) hn]
     refine Prod.ext ?_ rfl
     simp only [select, g, cnt]
@@ -441,7 +441,8 @@ theorem run_rankRes (k t n : ℕ) : ∃ r : ℕ,
       (s := s) (x := y) encB some_space (fun j => Prod.ext rfl hn) hn (t + 4)
     refine ⟨0, ?_, ?_⟩
     · rw [rankRes, Proc.script_seq, Proc.run_seqScript (r := none) (s' := s) _ _
-        (by rw [Proc.script_comap]; exact hb) hn, pickRes, Proc.script_map, Proc.run_bind_ret]
+        (by rw [Proc.script_comap]; exact hb) hn, pickRes, Proc.script_map, Script.run_bind,
+          Script.run_ret]
       refine Prod.ext rfl ?_
       rw [show ((((scanProc encB some_space).comap (encP' := encPick) (fun x => x.1.1 + 4)
           (budget_natAdd (fst (encPair encNat encNat) (encOption encNat)).fst'
@@ -453,7 +454,8 @@ theorem run_rankRes (k t n : ℕ) : ∃ r : ℕ,
       (s := s) (x := x i) encB some_space (fun j => hx i j) hn (t + 4)
     refine ⟨unshift (t + 4) (shiftPrefix (x i) (t + 4 + 1) % 2048) % 256 / 16, ?_, ?_⟩
     · rw [rankRes, Proc.script_seq, Proc.run_seqScript (r := some i) (s' := s) _ _
-        (by rw [Proc.script_comap]; exact hb) hn, pickRes, Proc.script_map, Proc.run_bind_ret,
+        (by rw [Proc.script_comap]; exact hb) hn, pickRes, Proc.script_map, Script.run_bind,
+          Script.run_ret,
         show ((((scanProc encB some_space).comap (encP' := encPick) (fun x => x.1.1 + 4)
           (budget_natAdd (fst (encPair encNat encNat) (encOption encNat)).fst'
             (budget_const 4))).mapAsk pickAsk (pickAsk_space hQ)).script ((t, n), some i)).run

@@ -253,7 +253,7 @@ theorem run_alphaProc (k t : ℕ) (hpos : 0 < intPrefix (fun j => (x j).val) (re
     (hr : |recipAlpha (fun j => (x j).val) k| ≤ 1) :
     ((alphaProc encB hQ).script (k, t)).run oracle s =
       (toDig (ratStream (recipAlpha (fun j => (x j).val) k) t), s) := by
-  rw [alphaProc, Proc.script_map, Proc.run_bind_ret, Proc.script_comap,
+  rw [alphaProc, Proc.script_map, Script.run_bind, Script.run_ret, Proc.script_comap,
     run_prefixProc encB hQ hx hn]
   refine Prod.ext (Subtype.ext ?_) rfl
   rw [toDig_val (ratStream_isSignedStream hr t)]
@@ -264,7 +264,7 @@ theorem run_betaProc (k t : ℕ) (hpos : 0 < intPrefix (fun j => (x j).val) (rec
     (hr : |recipBeta (fun j => (x j).val) k| ≤ 1) :
     ((betaProc encB hQ).script (k, t)).run oracle s =
       (toDig (ratStream (recipBeta (fun j => (x j).val) k) t), s) := by
-  rw [betaProc, Proc.script_map, Proc.run_bind_ret, Proc.script_comap,
+  rw [betaProc, Proc.script_map, Script.run_bind, Script.run_ret, Proc.script_comap,
     run_prefixProc encB hQ hx hn]
   refine Prod.ext (Subtype.ext ?_) rfl
   rw [toDig_val (ratStream_isSignedStream hr t)]
@@ -316,7 +316,7 @@ theorem run_scanProc {σ : Type} {oracle : Option ℕ → σ → Dig × σ} {s :
     (hx : ∀ j, oracle (some j) s = (x j, s)) (hn : (oracle none s).2 = s) (K : ℕ) :
     ((scanProc encB hQ).script K).run oracle s = (shiftPrefix x (K + 1) % 2048, s) := by
   rw [scanProc, Proc.run_forDown (g := fun r i => (2 * r + digNat (x (K - i))) % 2048) hn K
-    fun r i _ => by simp only [scanRound, Proc.ask, Script.run, hx]]
+    fun r i _ => by simp only [scanRound, Proc.ask, Script.run_ask, Script.run_ret, hx]]
   refine Prod.ext ?_ rfl
   set m := min (K + 1) 11 with hm
   have hmK : m ≤ K + 1 := min_le_left _ _
