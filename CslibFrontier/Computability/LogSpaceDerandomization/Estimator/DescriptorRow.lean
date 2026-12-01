@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorSpace
 public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.CandidateRow
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatPow
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
 
 /-!
 # Candidates for an estimator row from numbered terms
@@ -18,6 +19,8 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 added by each group of the compressed row. The rank mask contains every endpoint, and the
 increment vanishes wherever no descriptor ends. The candidate test is supplied separately.
 `budget_descriptorCandidateCount` computes the candidate count within space linear in slack.
+The binary lengths of the count and all candidate indices satisfy the same bound, even though
+the number of candidates can be exponential in the slack.
 -/
 
 public section
@@ -54,13 +57,70 @@ open Classical in
       simp only [rowIncrement, prefixIncrement, hj₀, ↓reduceIte, hnow, hprev, sub_self,
         Pi.zero_apply]
 
-/-- The candidate count is the number of numbered descriptors plus the capacity of the preceding
-row. It is computed within a common budget that covers the current group's slack. -/
+/-- The number of candidates in group `j`, including the preceding row's list and the new
+descriptors. The first group has no preceding list. -/
+@[expose] def descriptorCandidateCount (m l K N g j : ℕ) : ℕ :=
+  CandidateRow.oldLen (compatibleCapacity K g) j + descCount m l N (dyadicSlack g j)
+
+/-- The computed count includes exactly the positions enumerated by the candidate row. -/
+theorem descriptorCandidateRow_count (Q : PortSystem B E N) (p : EstimatorParams)
+    (τ : RowTask P HP) (M : ℕ) (σ : Environment P 3) (x : ZMod P) (keep : ℕ → ℕ → Bool)
+    (K j : ℕ) :
+    (descriptorCandidateRow Q p τ M σ x keep).count (compatibleCapacity K (groups M)) j =
+      descriptorCandidateCount HP.m p.walk K N (groups M) j :=
+  CandidateRow.count_eq _ _ _
+
+/-- Candidate indices and the scan's upper counter each take binary space linear in the group's
+slack, with a constant depending on the fixed descriptor parameters. -/
+theorem length_encNat_le_of_le_descriptorCandidateCount (m l K N : ℕ) :
+    ∃ C : ℕ, ∀ {g j i}, j < g → i ≤ descriptorCandidateCount m l K N g j →
+      (encNat i).length ≤ C * dyadicSlack g j := by
+  let a := K + 1 + 128
+  let b := 80 * l + 2 * N + kindCount m + 2
+  let c := max a (2 * b)
+  refine ⟨c + 2, fun {g j i} hj hi => ?_⟩
+  let d := dyadicSlack g j
+  have hd : 0 < d := dyadicSlack_pos _ _
+  have hold : CandidateRow.oldLen (compatibleCapacity K g) j ≤ 2 ^ (a * d) := by
+    cases j with
+    | zero => exact Nat.zero_le _
+    | succ k =>
+      have hprev : dyadicSlack g k = 2 * d := dyadicSlack_succ hj
+      calc
+        compatibleCapacity K g k ≤ 2 ^ (K + 1) * 2 ^ (64 * dyadicSlack g k) :=
+          Nat.mul_le_mul_right _ (Nat.lt_two_pow_self (n := K + 1)).le
+        _ ≤ 2 ^ (a * d) := by
+          rw [← pow_add, hprev]
+          apply Nat.pow_le_pow_right (by decide)
+          have hk := Nat.le_mul_of_pos_right (K + 1) hd
+          dsimp only [a]
+          rw [Nat.add_mul]
+          omega
+  have hnew : descCount m l N d ≤ 2 ^ (2 * b * d) := by
+    refine (descCount_le m l N d).trans (Nat.pow_le_pow_right (by decide) ?_)
+    change b * d + b ≤ 2 * b * d
+    calc
+      b * d + b ≤ b * d + b * d := Nat.add_le_add_left (Nat.le_mul_of_pos_right b hd) _
+      _ = 2 * b * d := by rw [← two_mul, Nat.mul_assoc]
+  have hbound : i ≤ 2 ^ (c * d + 1) := by
+    refine hi.trans ?_
+    rw [descriptorCandidateCount, pow_succ', two_mul]
+    exact Nat.add_le_add (hold.trans (Nat.pow_le_pow_right (by decide)
+      (Nat.mul_le_mul_right _ (le_max_left _ _))))
+      (hnew.trans (Nat.pow_le_pow_right (by decide)
+        (Nat.mul_le_mul_right _ (le_max_right _ _))))
+  apply length_encNat_le_of_lt_two_pow
+  refine (lt_of_le_of_lt hbound (Nat.pow_lt_pow_right (by decide) (Nat.lt_succ_self _))).trans_le ?_
+  apply Nat.pow_le_pow_right (by decide)
+  change c * d + 1 + 1 ≤ (c + 2) * d
+  rw [Nat.add_mul]
+  omega
+
+/-- Compute the number of candidates within a common budget that covers the current slack. -/
 theorem budget_descriptorCandidateCount (m l K N : ℕ) {α : Type} {enc : α ↪ List Bool}
     {S g j : α → ℕ} (hg : ComputableInSpace g enc encNat S)
     (hj : ComputableInSpace j enc encNat S) (hS : (fun x => dyadicSlack (g x) (j x)) ≼ S) :
-    ComputableInSpace (fun x => CandidateRow.oldLen (compatibleCapacity K (g x)) (j x) +
-      descCount m l N (dyadicSlack (g x) (j x))) enc encNat S := by
+    ComputableInSpace (fun x => descriptorCandidateCount m l K N (g x) (j x)) enc encNat S := by
   have hd : ComputableInSpace (fun x => dyadicSlack (g x) (j x)) enc encNat S :=
     budget_twoPow (budget_natSub hg (budget_natSucc hj))
       ((BigOLe.of_le fun x => Nat.lt_two_pow_self.le).trans hS)
@@ -74,6 +134,7 @@ theorem budget_descriptorCandidateCount (m l K N : ℕ) {α : Type} {enc : α �
     (budget_twoPow (budget_natMul (budget_const 64) hp) (.const_mul 64 hprev))
   have hold := budget_ite (budget_natEq hj (budget_const 0)) (budget_const 0) hcap
   refine (budget_natAdd hold (budget_descCount m l N hd hS)).of_enc_eq fun x => ?_
-  cases j x <;> simp [CandidateRow.oldLen, compatibleCapacity, dyadicSlack]
+  cases j x <;>
+    simp [descriptorCandidateCount, CandidateRow.oldLen, compatibleCapacity, dyadicSlack]
 
 end Matrix.HierarchyParams.H4RankEnvironment
