@@ -8594,6 +8594,7 @@ public import CslibFrontier.Crypto.Game.Forgery.VerificationQueries
 public import CslibFrontier.Computability.Complexity.Problems.Graph.PerfectMatching
 public import CslibFrontier.Computability.Complexity.Problems.STCON.SeedScheduler.Correct
 public import CslibFrontier.Computability.Circuit.Boolean.Razborov.MiddleSlice
+public import CslibFrontier.Computability.PCP.WrappedDeBruijn
 public import CslibFrontier.Computability.LogSpaceDerandomization.PairwiseIndependentHash.FrameRetention
 public import CslibFrontier.Algorithms.Lean.KCenter.KSupplier
 public import CslibFrontier.Probability.PMF.EmbeddingPerm
