@@ -3632,15 +3632,22 @@ private theorem layerExitVerdictPad_query_outside (m a b : ℕ) (i : Fin (b + 1 
     rw [ite_eq_right (by omega)] at he
     omega
 
+private abbrev layerExitScratchCells (m a b : ℕ) (flag : List Bool) (marks : ℕ)
+    (i : Fin (layerExitTapeCount m a b)) : ℤ → Option Bool :=
+  if i = layerExitFlag m a b then tapeOfList flag
+  else if i = layerExitMarker m a b then tapeOfList (List.replicate marks true)
+  else fun _ => none
+
+private abbrev layerExitScratchHeads (m a b visited : ℕ)
+    (i : Fin (layerExitTapeCount m a b)) : ℤ :=
+  if i = layerExitMarker m a b then (visited : ℤ)
+  else if i = layerExitVerdictPad m a b (layerAdvanceQuery m b (Fin.last (b + 1))) then 1 else 0
+
 private def padLayerExit {m : ℕ} {S : Type} (a b : ℕ)
     (cfg : AuxPDA.Cfg m Bool Bool S input) (flag : List Bool) (marks visited : ℕ) :
     AuxPDA.Cfg (layerExitTapeCount m a b) Bool Bool S input :=
   (padLayerAdvance a cfg).embedTapes (layerExitAdvancePad m a b)
-    (fun i => if i = layerExitFlag m a b then tapeOfList flag
-      else if i = layerExitMarker m a b then tapeOfList (List.replicate marks true)
-      else fun _ => none)
-    (fun i => if i = layerExitMarker m a b then (visited : ℤ) else
-      if i = layerExitVerdictPad m a b (layerAdvanceQuery m b (Fin.last (b + 1))) then 1 else 0)
+    (layerExitScratchCells m a b flag marks) (layerExitScratchHeads m a b visited)
 
 private theorem viewCfg_padLayerExit_advance {m : ℕ} {S : Type}
     (a b : ℕ) (cfg : AuxPDA.Cfg m Bool Bool S input) (flag : List Bool) (marks visited : ℕ) :
@@ -3657,13 +3664,8 @@ private theorem viewCfg_padLayerExit_verdict {m : ℕ} {S : Type}
   let left := padLayerAdvance a cfg
   let right := padLayerAdvance b cfg
   let large := padLayerExit a b cfg flag marks visited
-  let outerCells (i : Fin (layerExitTapeCount m a b)) :=
-    if i = layerExitFlag m a b then tapeOfList flag
-    else if i = layerExitMarker m a b then tapeOfList (List.replicate marks true)
-    else fun _ => none
-  let outerHeads (i : Fin (layerExitTapeCount m a b)) : ℤ :=
-    if i = layerExitMarker m a b then (visited : ℤ) else
-      if i = vote (layerAdvanceQuery m b (Fin.last (b + 1))) then 1 else 0
+  let outerCells := layerExitScratchCells m a b flag marks
+  let outerHeads := layerExitScratchHeads m a b visited
   have hRight (j : Fin (b + 1 + 1)) :
       layerAdvanceQuery m b j ∉ Set.range (layerAdvancePad m b) := by
     rintro ⟨i, h⟩
@@ -3824,13 +3826,8 @@ private theorem padLayerExit_replaceFlag {m : ℕ} {S : Type} (a b : ℕ)
   let after := padLayerExit a b cfg word marks visited
   let adv := layerExitAdvancePad m a b
   let left := padLayerAdvance a cfg
-  let extras (value : List Bool) (i : Fin (layerExitTapeCount m a b)) :=
-    if i = flag then tapeOfList value
-    else if i = layerExitMarker m a b then tapeOfList (List.replicate marks true)
-    else fun _ => none
-  let heads (i : Fin (layerExitTapeCount m a b)) : ℤ :=
-    if i = layerExitMarker m a b then (visited : ℤ) else
-      if i = layerExitVerdictPad m a b (layerAdvanceQuery m b (Fin.last (b + 1))) then 1 else 0
+  let extras (value : List Bool) := layerExitScratchCells m a b value marks
+  let heads := layerExitScratchHeads m a b visited
   refine AuxPDA.Cfg.ext (Cfg.ext rfl rfl (funext fun i => ?_) rfl rfl) rfl
   change Function.update before.tapes.workTapes flag (tapeOfList word) i = after.tapes.workTapes i
   by_cases hFlag : i = flag
@@ -3860,13 +3857,8 @@ private theorem padLayerExit_moveMarker {m : ℕ} {S : Type} (a b : ℕ)
   let after := padLayerExit a b cfg word marks (visited + 1)
   let adv := layerExitAdvancePad m a b
   let left := padLayerAdvance a cfg
-  let extras (i : Fin (layerExitTapeCount m a b)) :=
-    if i = layerExitFlag m a b then tapeOfList word
-    else if i = marker then tapeOfList (List.replicate marks true)
-    else fun _ => none
-  let positions (level : ℕ) (i : Fin (layerExitTapeCount m a b)) : ℤ :=
-    if i = marker then (level : ℤ) else
-      if i = layerExitVerdictPad m a b (layerAdvanceQuery m b (Fin.last (b + 1))) then 1 else 0
+  let extras := layerExitScratchCells m a b word marks
+  let positions := layerExitScratchHeads m a b
   refine AuxPDA.Cfg.ext (Cfg.ext rfl rfl rfl (funext fun i => ?_) rfl) rfl
   change before.tapes.workTapePos i + (if i = marker then 1 else 0) = after.tapes.workTapePos i
   by_cases hMarker : i = marker
@@ -3897,13 +3889,8 @@ private theorem padLayerExit_embedAdvance {m : ℕ} {S T : Type} (a b : ℕ)
         padLayerExit a b next word marks visited := by
   intro before
   let adv := layerExitAdvancePad m a b
-  let cells (i : Fin (layerExitTapeCount m a b)) :=
-    if i = layerExitFlag m a b then tapeOfList word
-    else if i = layerExitMarker m a b then tapeOfList (List.replicate marks true)
-    else fun _ => none
-  let heads (i : Fin (layerExitTapeCount m a b)) : ℤ :=
-    if i = layerExitMarker m a b then (visited : ℤ) else
-      if i = layerExitVerdictPad m a b (layerAdvanceQuery m b (Fin.last (b + 1))) then 1 else 0
+  let cells := layerExitScratchCells m a b word marks
+  let heads := layerExitScratchHeads m a b visited
   let left := (padLayerAdvance a next).tapes
   let start := (padLayerAdvance a old).tapes
   refine AuxPDA.Cfg.ext (Cfg.ext rfl rfl (funext fun i => ?_) (funext fun i => ?_) rfl) rfl
@@ -4218,13 +4205,8 @@ private theorem padLayerExit_embedBase {m : ℕ} {S T : Type} (a b : ℕ)
   let base := layerExitBasePad m a b
   let advance := layerExitAdvancePad m a b
   let inner := layerAdvancePad m a
-  let cells (i : Fin (layerExitTapeCount m a b)) :=
-    if i = layerExitFlag m a b then tapeOfList flag
-    else if i = layerExitMarker m a b then tapeOfList (List.replicate marks true)
-    else fun _ => none
-  let heads (i : Fin (layerExitTapeCount m a b)) : ℤ :=
-    if i = layerExitMarker m a b then (visited : ℤ) else
-      if i = layerExitVerdictPad m a b (layerAdvanceQuery m b (Fin.last (b + 1))) then 1 else 0
+  let cells := layerExitScratchCells m a b flag marks
+  let heads := layerExitScratchHeads m a b visited
   have viewOld := viewCfg_padLayerExit_advance a b old flag marks visited
   have viewNew := viewCfg_padLayerExit_advance a b next flag marks visited
   have hOutside (i : Fin (layerExitTapeCount m a b)) (hi : i ∉ Set.range base) :
@@ -4411,6 +4393,7 @@ private theorem paddedLayerExit_headRadius {m : ℕ} {S : Type} (a b : ℕ)
   · unfold padLayerAdvance
     exact embedTapes_headRadius _ _ _ _ _ hBase (fun i _ => hBit _)
   · intro i _
+    unfold layerExitScratchHeads
     split
     · rw [abs_of_nonneg (Int.natCast_nonneg _), Int.ofNat_le]
       exact hVisited
@@ -6813,13 +6796,8 @@ private theorem padLayerExit_replaceBaseWord {m : ℕ} {S : Type} (a b : ℕ)
         (layerExitBasePad m a b tape) word := by
   let adv := layerExitAdvancePad m a b
   let pad := layerAdvancePad m a
-  let cells (i : Fin (layerExitTapeCount m a b)) :=
-    if i = layerExitFlag m a b then tapeOfList flag
-    else if i = layerExitMarker m a b then tapeOfList (List.replicate marks true)
-    else fun _ => none
-  let heads (i : Fin (layerExitTapeCount m a b)) : ℤ :=
-    if i = layerExitMarker m a b then (level : ℤ)
-    else if i = layerExitVerdictPad m a b (layerAdvanceQuery m b (Fin.last (b + 1))) then 1 else 0
+  let cells := layerExitScratchCells m a b flag marks
+  let heads := layerExitScratchHeads m a b level
   have hi : padLayerAdvance a (replaceWorkWord cfg tape word) =
       replaceWorkWord (padLayerAdvance a cfg) (pad tape) word :=
     replaceWorkWord_embed _ _ _ _ _ _
