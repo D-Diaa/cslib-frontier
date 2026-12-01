@@ -6787,6 +6787,22 @@ private theorem compiledLayerCount_polynomiallyBounded {time : ℕ → ℕ}
   change 2 * (6 * ((4 * time n + 3).log2 + 1)) + 4 ≤ 12 * (4 * time n + 4) + 4
   omega
 
+/-- A positive logarithmic scale also pays for the constant padding cost. -/
+private theorem layerQueryPadding_le_scale (factor L : ℕ) (hL : 1 ≤ L) :
+    layerQueryPadding (factor * L) ≤ (96 * factor + 96) * L := by
+  simp only [layerQueryPadding, Nat.mul_add, Nat.mul_one, Nat.add_mul, Nat.mul_assoc]
+  exact Nat.add_le_add_left
+    (by simpa only [Nat.mul_one] using Nat.mul_le_mul_left 96 hL) _
+
+/-- Scale a head-radius bound to a bound on the number of visited cells. -/
+private theorem visitedCells_le_scaled {tapes radius factor L : ℕ}
+    (hL : 1 ≤ L) (hRadius : radius ≤ factor * L) :
+    tapes * (2 * radius + 1) ≤ tapes * (2 * factor + 1) * L := by
+  rw [Nat.mul_assoc]
+  apply Nat.mul_le_mul_left
+  rw [Nat.add_mul, Nat.one_mul, Nat.mul_assoc]
+  omega
+
 open AuxPDA AuxPDACompiler MultiTapeTM in
 /-- A fixed counting AuxPDA loads a stored request and runs the checked layer sweep.
 With an isolating seed and the correct tally, exactly one complete trace sets both
@@ -6920,15 +6936,11 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
     compiledLayerRadius (width n) (querySpace * (n.log2 + 1)) (replaySpace * (n.log2 + 1)) m
   let radius (n : ℕ) := max (sweepRadius n + 1)
     (sweepRadius n + closeSpace * (n.log2 + 1) + (m + 1 - (kt + 1 + 1)) + pad n)
-  have padding_le (widthFactor L : ℕ) (hL : 1 ≤ L) :
-      layerQueryPadding (widthFactor * L) ≤ 96 * (widthFactor + 1) * L := by
-    change 96 * (widthFactor * L + 1) ≤ 96 * (widthFactor + 1) * L
-    rw [Nat.mul_assoc, Nat.add_mul, Nat.one_mul]
-    exact Nat.mul_le_mul_left _ (Nat.add_le_add_left hL _)
   have hSweepRadius (n : ℕ) : radius n ≤ radiusFactor * (n.log2 + 1) := by
     let L := n.log2 + 1
     have hL : 1 ≤ L := Nat.succ_pos _
-    have hp : pad n ≤ 96 * (factor + 1) * L := padding_le factor L hL
+    have hp : pad n ≤ 96 * (factor + 1) * L := by
+      simpa only [Nat.mul_add, Nat.mul_one] using layerQueryPadding_le_scale factor L hL
     have hmL : m ≤ m * L := by simpa only [Nat.mul_one] using Nat.mul_le_mul_left m hL
     have hSweep : sweepRadius n ≤ sweepFactor * L := by
       change max ((1 + replaySpace * L) + querySpace * L + m + 2 * pad n + 1 + 1)
@@ -6951,7 +6963,8 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
     have hL : 1 ≤ L := Nat.succ_pos _
     have hTape : m + 1 ≤ (m + 1) * L := by
       simpa only [Nat.mul_one] using Nat.mul_le_mul_left (m + 1) hL
-    have hPad : loadPadding n ≤ 96 * (loadWidthFactor + 1) * L := padding_le loadWidthFactor L hL
+    have hPad : loadPadding n ≤ 96 * (loadWidthFactor + 1) * L := by
+      simpa only [Nat.mul_add, Nat.mul_one] using layerQueryPadding_le_scale loadWidthFactor L hL
     have hLeft :
         1 + loadSpace * L + (m + 1) + loadPadding n + 1 ≤
           (loadSpace + (m + 1) + 96 * (loadWidthFactor + 1) + 2) * L := by
@@ -6962,11 +6975,7 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
     have hRadius : callRadius n ≤ callFactor * L :=
       max_le (hLeft.trans (Nat.mul_le_mul_right L (le_max_right _ _)))
         ((hSweepRadius n).trans (Nat.mul_le_mul_right L (le_max_left _ _)))
-    change (m + 1) * (2 * callRadius n + 1) ≤ (m + 1) * (2 * callFactor + 1) * L
-    rw [Nat.mul_assoc]
-    apply Nat.mul_le_mul_left
-    rw [Nat.add_mul, Nat.one_mul, Nat.mul_assoc]
-    omega
+    exact visitedCells_le_scaled hL hRadius
   let _ : Finite Replay := fReplay
   let _ : Finite Qc := fc
   let _ : Finite Qs := fs
@@ -9739,10 +9748,7 @@ private theorem space_le_of_scaled_headRadius {m : ℕ} {S : Type}
     intro trace out hr i
     rw [hp] at hr
     simpa only [sub_zero] using hHeads trace out hr i
-  · rw [Nat.mul_assoc]
-    apply Nat.mul_le_mul_left
-    simp only [Nat.add_mul, Nat.mul_assoc, Nat.one_mul]
-    omega
+  · exact visitedCells_le_scaled hL le_rfl
 
 open AuxPDA AuxPDACompiler MultiTapeTM in
 /-- A passing layer-weight sweep returns an encoded reply and normalizes the workspace.

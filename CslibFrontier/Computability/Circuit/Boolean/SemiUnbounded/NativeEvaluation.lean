@@ -5020,6 +5020,21 @@ private theorem compiledLayerRound_of_runs {core capacity k q a b : ℕ}
         |(padLayerExit a b data word marks visited).tapes.workTapePos i| ≤ (scanRadius : ℤ) :=
       paddedLayerExit_headRadius a b data word marks visited scanRadius
         (hScanHead trace raw hr) hVisited hOne i
+    have hTailHeads {paddedTapes : ℕ} {S : Type}
+        (phase : CountingAuxPDA paddedTapes Bool Bool S)
+        (pad : Fin paddedTapes ↪ Fin (layerExitTapeCount m a b))
+        (moves : Fin (layerExitTapeCount m a b) → SignType)
+        (entry : AuxPDA.Cfg paddedTapes Bool Bool S input)
+        (hView : (Sequential.start (phase.extendTapes pad)
+          (padLayerExit a b data [true] marks visited)).viewTapes pad = entry)
+        (hHeads : ∀ trace out, phase.runBranch entry trace = some out →
+          ∀ i, |out.tapes.workTapePos i| ≤ (scanRadius + tailRadius : ℕ)) :=
+      fun indices out hr' i =>
+        (layerExitPhase_headRadius phase pad moves (padLayerExit a b data [true] marks visited)
+          (scanRadius + tailRadius)
+          (fun j => (hPadded [true] j).trans (Int.ofNat_le.mpr (Nat.le_add_right _ _)))
+          (fun tr mid ht => hHeads tr mid (hView ▸ ht)) indices out hr' i).trans
+          (Int.ofNat_le.mpr (Nat.add_le_add_left (by decide : 1 ≤ 9) _))
     have hShort (word : List Bool) (bit : Option Bool) indices out
         (hr' : (layerExitBoundary (fun _ => 0) bit).runBranch
           (Sequential.start (layerExitBoundary (fun _ => 0) bit)
@@ -5065,20 +5080,11 @@ private theorem compiledLayerRound_of_runs {core capacity k q a b : ℕ}
             · exact ⟨layerExitDataOnly next, rfl, hReady.withState none⟩
             · rename_i hBad
               exact (hBad hMore).elim
-          · intro indices out hr' i
-            let pad := layerExitAdvancePad m a b
-            let padded := padLayerExit a b data [true] marks visited
-            let move j := if j = layerExitMarker m a b then (1 : SignType) else 0
-            have hView : (Sequential.start (advance.extendTapes pad) padded).viewTapes pad =
-                Sequential.start advance (padLayerAdvance a raw) :=
-              AuxPDA.Cfg.ext (congrArg (fun c => c.withState (some advance.q₀))
-                (viewCfg_padLayerExit_advance a b data [true] marks visited)) rfl
-            have hWide j := (hPadded [true] j).trans
-              (Int.ofNat_le.mpr (Nat.le_add_right scanRadius tailRadius))
-            have h := layerExitPhase_headRadius advance pad move padded
-              (scanRadius + tailRadius) hWide (fun tr mid ht => hHeads tr mid (hView ▸ ht))
-              indices out hr' i
-            exact h.trans (Int.ofNat_le.mpr (by omega))
+          · exact hTailHeads advance (layerExitAdvancePad m a b)
+              (fun j => if j = layerExitMarker m a b then 1 else 0)
+              (Sequential.start advance (padLayerAdvance a raw))
+              (AuxPDA.Cfg.ext (congrArg (fun c => c.withState (some advance.q₀))
+                (viewCfg_padLayerExit_advance a b data [true] marks visited)) rfl) hHeads
         · have hRoute : layerExitRoute (some (some value)) visited marks = .verdict := by
             simp [layerExitRoute, hMore]
           rw [hRoute]
@@ -5101,20 +5107,11 @@ private theorem compiledLayerRound_of_runs {core capacity k q a b : ℕ}
             · rename_i hBad
               exact (hMore hBad).elim
             · exact ⟨hResult'.1.trans hOutput, hResult'.2⟩
-          · intro indices out hr' i
-            let pad := layerExitVerdictPad m a b
-            let padded := padLayerExit a b data [true] marks visited
-            let move j := if j = flag then (1 : SignType) else 0
-            have hView : (Sequential.start (verdict.extendTapes pad) padded).viewTapes pad =
-                Sequential.start verdict (padLayerAdvance b raw) :=
-              AuxPDA.Cfg.ext (congrArg (fun c => c.withState (some verdict.q₀))
-                (viewCfg_padLayerExit_verdict a b data [true] marks visited)) rfl
-            have hWide j := (hPadded [true] j).trans
-              (Int.ofNat_le.mpr (Nat.le_add_right scanRadius tailRadius))
-            have h := layerExitPhase_headRadius verdict pad move padded
-              (scanRadius + tailRadius) hWide (fun tr mid ht => hHeads tr mid (hView ▸ ht))
-              indices out hr' i
-            exact h.trans (Int.ofNat_le.mpr (by omega))
+          · exact hTailHeads verdict (layerExitVerdictPad m a b)
+              (fun j => if j = flag then 1 else 0)
+              (Sequential.start verdict (padLayerAdvance b raw))
+              (AuxPDA.Cfg.ext (congrArg (fun c => c.withState (some verdict.q₀))
+                (viewCfg_padLayerExit_verdict a b data [true] marks visited)) rfl) hHeads
     · have ht : tags raw = none := ite_eq_right h
       rw [ht]
       let padded := padLayerExit a b data [] marks visited
@@ -5412,13 +5409,6 @@ private theorem abs_layerOrigin_le {core : ℕ} (layout : ReplayVisitLayout core
   rw [← Int.natCast_natAbs, Int.ofNat_le]
   exact (Finset.single_le_sum (fun j _ => Nat.zero_le (layout.origin j).natAbs)
     (Finset.mem_univ i)).trans (Nat.le_add_left _ _)
-
-/-- A positive logarithmic scale also pays for the constant padding cost. -/
-private theorem layerQueryPadding_le_scale (factor L : ℕ) (hL : 1 ≤ L) :
-    layerQueryPadding (factor * L) ≤ (96 * factor + 96) * L := by
-  simp only [layerQueryPadding, Nat.mul_add, Nat.mul_one, Nat.add_mul, Nat.mul_assoc]
-  exact Nat.add_le_add_left
-    (by simpa only [Nat.mul_one] using Nat.mul_le_mul_left 96 hL) _
 
 /-- The buffered restart clock and the marker reset both have polynomial bounds. -/
 private theorem compiledSeedRetry_clock_polynomiallyBounded
