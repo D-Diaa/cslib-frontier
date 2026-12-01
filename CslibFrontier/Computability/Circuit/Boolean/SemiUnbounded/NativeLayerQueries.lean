@@ -466,9 +466,7 @@ private theorem updateFramedReplayRegister_runBranch {k m : ℕ} {Q : Type}
   rw [hr] at htail
   have hstart : start = Sequential.left store (Sequential.start read
       (⟨raw, stack⟩ : AuxPDA.Cfg m Bool Bool Unit input)) := by
-    simp only [start, machine, read, store, tm', commit, clear, prefixTape,
-      updateFramedReplayRegister, Sequential.start, Sequential.left, seq_q₀, Cfg.withState,
-      Cfg.mapState, Option.elim_some]
+    exact Sequential.start_seq read store _
   rw [hstart]
   have hdet := frameReplayQuery_actions_length_le_one (input := input) tm query framing
   have hstoreDet := ofDeterministic_actions_length_le_one (input := input) (Stack := Bool) tm'
@@ -2244,7 +2242,8 @@ private theorem recordNextLayerReply_inSpace :
 
 private theorem andNextLayerReply_inSpace :
     ComputableInSpace
-      (fun p : LayerReplyRegisters × (ℕ × ℕ) => p.1.advance (.andFirst p.2.1 p.2.2))
+      (fun (⟨regs, child, weight⟩ : LayerReplyRegisters × (ℕ × ℕ)) =>
+        regs.advance (.andFirst child weight))
       (encPair encLayerReplyRegisters (encPair encNat encNat)) encNextLayerState
       (fun p => (encPair encLayerReplyRegisters (encPair encNat encNat) p).length) := by
   have h := budget_id (enc := encPair encLayerReplyRegisters (encPair encNat encNat)) (.refl _)
@@ -2442,8 +2441,8 @@ private theorem nextLayerInspect_inSpace :
     nextLayerQuery_budget (snd encR encNat) (nextLayerRecordResume_budget
       (encLayerActionContext_weight_budget (fst encR encNat)))
   let encChildren := encPair encNat encNat
-  have hbinary : ComputableInSpace (fun p : LayerActionContext × (ℕ × ℕ) =>
-      NextLayerAction.query p.2.1 (.andFirst p.2.2 p.1.weight))
+  have hbinary : ComputableInSpace (fun (⟨ctx, left, right⟩ : LayerActionContext × (ℕ × ℕ)) =>
+      NextLayerAction.query left (.andFirst right ctx.weight))
       (encPair encR encChildren) encNextLayerAction
       (fun p => (encPair encR encChildren p).length) := by
     have h := budget_id (enc := encPair encR encChildren) (.refl _)
@@ -2528,8 +2527,8 @@ private theorem nextLayerActive_inSpace :
     budget_comp_linear nextLayerInspect_inSpace
       (budget_prod (fst encR encUnit) (encLayerActionContext_kind_budget (fst encR encUnit)))
   let encAnd := encPair encNat encNat
-  have hand : ComputableInSpace (fun p : LayerActionContext × (ℕ × ℕ) =>
-      p.1.active (.andRight p.2.1 p.2.2))
+  have hand : ComputableInSpace (fun (⟨ctx, child, weight⟩ : LayerActionContext × (ℕ × ℕ)) =>
+      ctx.active (.andRight child weight))
       (encPair encR encAnd) encNextLayerAction (fun p => (encPair encR encAnd p).length) := by
     have h := budget_id (enc := encPair encR encAnd) (.refl _)
     exact nextLayerQuery_budget h.snd'.fst' (nextLayerRecordResume_budget h.snd'.snd')
@@ -3294,8 +3293,7 @@ private theorem prepareLayerReply_runBranch {m : ℕ} (e : Fin 4 ↪ Fin m)
       rw [embed_workTapePos_of_notMem_range _ _ _ _ hsep]
       exact hprePos)
   have he : entry = Sequential.left scrub start := by
-    simp only [entry, machine, start, install, scrub, prepareLayerReply, Sequential.start,
-      Sequential.left, seq_q₀, Cfg.mapState, Cfg.withState, Option.elim_some]
+    exact Sequential.start_seq install scrub _
   rw [he]
   have hrun := Sequential.runBranch_append install scrub hb' hh ha
   have hfull : machine.runBranch (Sequential.left scrub start) (before ++ after) =
@@ -3418,25 +3416,20 @@ private theorem installAndChooseLayerGate_correct {m : ℕ} {Phase : Bool → Ty
         (List.cons_ne_nil _ _) _).mpr ?_⟩
       exact ⟨take, rest, out, fun h => hflag'.mpr (ht h), rfl, hr, rfl⟩
   · intro r q hr hphase trace final htrace
-    apply Sequential.runBranch_workTapePos install select entry
-      (P := fun pos => ∀ i, |pos i| ≤ (max (r + cost) q : ℕ)) _ _ htrace
-    · intro indices out h i
-      exact (abs_workTapePos_le_of_length_le h hr (hc.length_le h) i).trans
-        (Int.ofNat_le.mpr (le_max_left _ _))
-    · intro indices other hother hhalt after out hafter i
-      have he := runBranch_unique_of_actions_length_le_one install hdet hother hrun hhalt hmid
-      rw [he, hrun, Option.some.injEq] at hother
-      subst other
+    have bound := Sequential.abs_workTapePos_le_of_deterministic_first install select
+      (n := cost) (q := max (r + cost) q) hdet hrun hmid hlen hr ?_ htrace
+    · simpa only [max_eq_right (le_max_left (r + cost) q)] using bound
+    · intro after out hafter
       cases after with
       | nil =>
         obtain rfl := Option.some.inj hafter
-        exact (abs_workTapePos_le_of_length_le hrun hr hlen i).trans
+        exact fun i => (abs_workTapePos_le_of_length_le hrun hr hlen i).trans
           (Int.ofNat_le.mpr (le_max_left _ _))
       | cons index rest =>
         obtain ⟨take, tail, done, ht, _, hrunPhase, rfl⟩ :=
           (layerGateVisit_runBranch_cons_iff (e 1) phase middle (index :: rest)
             (List.cons_ne_nil _ _) out).mp hafter
-        exact (hphase take (fun h => hflag'.mp (ht h)) tail done hrunPhase i).trans
+        exact fun i => (hphase take (fun h => hflag'.mp (ht h)) tail done hrunPhase i).trans
           (Int.ofNat_le.mpr (le_max_right _ _))
 
 open MultiTapeTM in
@@ -3536,14 +3529,14 @@ private theorem queryAndChooseLayerGate_correct {k m : ℕ} {Q : Type} {Phase : 
     · rw [embed_workTapePos_of_notMem_range _ _ _ _ (hdisjoint i hi).1,
         embed_workTapePos_of_notMem_range _ _ _ _ (hdisjoint i hi).2]
       exact hheads i hi
+  have hnormalized := InputPrefix.config_wordsCfg (input := input) pre (frame_ne_nil word)
+    (none : Option Q) (Function.update (fun _ => []) (Fin.last k) (encOption encBits answer)) []
   have hdata : embed e ready buffered.workTapes buffered.workTapePos =
       buffered.withState (some install.q₀) := by
     rw [embed_eq_of_forall_embed e _ hcells' hheads']
-    have he := InputPrefix.config_wordsCfg (input := input) pre (frame_ne_nil word)
-      (none : Option Q) (Function.update (fun _ => []) (Fin.last k) (encOption encBits answer)) []
     refine Cfg.ext rfl ?_ rfl rfl ?_
-    · exact (congrArg Cfg.inputPos he).symm
-    · exact (congrArg Cfg.output he).symm
+    · exact (congrArg Cfg.inputPos hnormalized).symm
+    · exact (congrArg Cfg.output hnormalized).symm
   have hentry : Sequential.left selector
       (⟨embed e ready buffered.workTapes buffered.workTapePos, stack⟩ :
         AuxPDA.Cfg m Bool Bool _ input) = Sequential.start choose readDone := by
@@ -3556,8 +3549,6 @@ private theorem queryAndChooseLayerGate_correct {k m : ℕ} {Q : Type} {Phase : 
     · subst i
       exact Fin.castSucc_ne_last _ (query.injective (hsource.symm.trans hi))
     · exact (hdisjoint i he).1 ⟨_, hi.symm⟩
-  have hnormalized := InputPrefix.config_wordsCfg (input := input) pre (frame_ne_nil word)
-    (none : Option Q) (Function.update (fun _ => []) (Fin.last k) (encOption encBits answer)) []
   have hpre : buffered.workTapes prefixTape = fun z => tapeOfList pre (z - 1) := by
     change buffered.workTapes (query (Fin.last (k + 1))) = _
     rw [embed_workTapes_embed]
@@ -3588,8 +3579,7 @@ private theorem queryAndChooseLayerGate_correct {k m : ℕ} {Q : Type} {Phase : 
   rw [hmiddle] at hselect hchooseSpace
   have hstart : start = Sequential.left choose (Sequential.start read
       (⟨raw, stack⟩ : AuxPDA.Cfg m Bool Bool Unit input)) := by
-    simp only [start, machine, read, choose, queryAndChooseLayerGate, Sequential.start,
-      Sequential.left, seq_q₀, Cfg.withState, Cfg.mapState, Option.elim_some]
+    exact Sequential.start_seq read choose _
   rw [hstart]
   have hdet := frameReplayQuery_actions_length_le_one (input := input) tm query framing
   refine ⟨queryTrace ++ installTrace, ?_, ?_, ?_⟩

@@ -328,6 +328,12 @@ example :
   exact ⟨rfl, rfl⟩
 
 
+-- Naming the controller registers preserves the existing packet layout.
+open Turing.MultiTapeTM in
+example (request : LayerSweepRequest) (state : Option (NextLayerState ℕ)) :
+    encLayerControllerRegisters ⟨request, state⟩ =
+      encPair encLayerSweepRequest (encOption encNextLayerState) (request, state) := rfl
+
 -- One stored state prepares the child request and the continuation for its reply.
 open Cslib.Code.JustesenFamily in
 example (seed : Fin (codeLength 9 0) → Bool) :
