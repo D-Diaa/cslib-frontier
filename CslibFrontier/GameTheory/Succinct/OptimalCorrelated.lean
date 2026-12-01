@@ -24,6 +24,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
+import CslibFrontier.Foundations.Analysis.Convex.StdSimplex
 import CslibFrontier.Logics.Propositional.CNF.ModelCount
 import CslibFrontier.Logics.Propositional.CNF.PolyTime
 import Mathlib.Data.List.GetD
@@ -517,9 +518,7 @@ theorem exists_isCorrelatedEquilibrium_obj_le_iff_compactLP [DecidableEq ι] [De
       simp only [mul_one] at this
       exact this.trans hq_mix.sum_eq_one
     let σ : Convexity.StdSimplex ℝ (ι → A) :=
-      { weights := Finsupp.equivFunOnFinite.symm w
-        nonneg := fun s => by simpa using hw_nn s
-        total := by simpa [Finsupp.sum_fintype] using hw_total }
+      .ofFintype w hw_nn hw_total
     have hw_perm (π : Equiv.Perm ι) (s : ι → A) : w (s ∘ π) = w s := by
       have heq : profileSym (s ∘ π) = profileSym s :=
         (profileSym_eq_iff_exists_perm _ _).2 ⟨π.symm, funext fun i => by simp⟩
