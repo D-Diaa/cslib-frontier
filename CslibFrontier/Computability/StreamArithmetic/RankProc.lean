@@ -289,7 +289,8 @@ theorem run_cntProc (K n i : ℕ) : ((cntProc encB hQ).script ((K, n), i)).run o
     congr
   rw [cntProc, Proc.run_forRange hn _ hround]
   refine Prod.ext ?_ rfl
-  have h (m : ℕ) : (List.range' 0 m).foldl (fun r j => if pre x i K ≤ pre x j K then r + 1 else r) 0 =
+  have h (m : ℕ) : (List.range' 0 m).foldl (fun r j => if pre x i K ≤ pre x j K then r + 1 else r)
+    0 =
       ((Finset.range m).filter fun j => pre x i K ≤ pre x j K).card := by
     induction m with
     | zero => rfl
@@ -475,6 +476,55 @@ theorem run_rankProc (k t n : ℕ)
     isSignedStream_val (x i)) (t, n) hr hr' hr₁ hr₁'
 
 end RunRank
+
+/-! ### The saved frames -/
+
+section Saves
+
+/-- The length of the frames of a comparison is logarithmic in the distance to the last place. -/
+theorem length_cmpProc_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b) {c : CmpPar}
+    {z : (cmpProc encB hQ).Z} {i j : ℕ} (h : (cmpProc encB hQ).Saves c z (some (i, j))) :
+    ((cmpProc encB hQ).enc z).length ≤
+        2 * (encNat (c.1 - j)).length + 4 * Nat.card Cmp + 2 * b + 20 ∧ j ≤ c.1 ∧
+      (c.2.1 = some i ∨ c.2.2 = some i) := by
+  obtain ⟨r, m, z', hm, -, h, hz⟩ := Proc.saves_forDown h (by simp)
+  have hr := length_encFinite_lt r
+  have hm' : m < c.1 + 1 := hm
+  have hask {a : Option ℕ} {p : ℕ} (h : some (i, j) = askOpt a p) : a = some i ∧ j = p := by
+    rcases a with _ | a
+    · simp [askOpt] at h
+    · simp only [askOpt, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+      exact ⟨by rw [h.1], h.2⟩
+  have hz' : ((cmpRound encB hQ).enc z').length ≤ 2 * b + 3 ∧ j = c.1 - m ∧
+      (c.2.1 = some i ∨ c.2.2 = some i) := by
+    have henc₁ : ∀ z : Unit, (encSum encUnit (encPair encB (encOption encUnit))
+        (Sum.inl z : Unit ⊕ Dig × Option Unit)).length ≤ 2 * b + 3 := by
+      intro z
+      rw [encSum_inl, List.length_cons]
+      have : (encUnit z).length = 0 := rfl
+      omega
+    have henc₂ : ∀ (d : Dig) (z : Unit), (encSum encUnit (encPair encB (encOption encUnit))
+        (Sum.inr (d, some z) : Unit ⊕ Dig × Option Unit)).length ≤ 2 * b + 3 := by
+      intro d z
+      rw [encSum_inr, List.length_cons, length_encPair]
+      have := hB d
+      have : (encOption encUnit (some z)).length = 1 := rfl
+      dsimp only
+      omega
+    rcases z' with z' | ⟨d, o⟩
+    · obtain ⟨h₁, h₂⟩ := hask (show some (i, j) = askOpt c.2.1 (c.1 - m) from h)
+      exact ⟨henc₁ z', h₂, .inl h₁⟩
+    · obtain ⟨-, ⟨-, h⟩ | ⟨z'', hz'', h⟩⟩ := h
+      · exact absurd h (by simp)
+      · obtain rfl : o = some z'' := hz''
+        obtain ⟨h₁, h₂⟩ := hask (show some (i, j) = askOpt c.2.2 (c.1 - m) from h)
+        exact ⟨henc₂ d z'', h₂, .inr h₁⟩
+  obtain ⟨h₁, rfl, h₃⟩ := hz'
+  refine ⟨hz.le.trans ?_, Nat.sub_le _ _, h₃⟩
+  rw [show c.1 - (c.1 - m) = m by omega]
+  omega
+
+end Saves
 
 end Cmp
 
