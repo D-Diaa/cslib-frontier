@@ -242,6 +242,108 @@ noncomputable def betaProc : Proc (encPair encUnary encUnary) encQ encB encB :=
     (budget_cutoff (fst _ _)).1).map (fun x => betaDig x.1.1 x.1.2 x.2)
       (budget_betaDig encB (fst _ _).fst' (fst _ _).snd' (snd _ _))
 
+section Run
+
+variable {σ : Type} {oracle : Option ℕ → σ → Dig × σ} {s : σ} {x : ℕ → Dig}
+  (hx : ∀ j, oracle (some j) s = (x j, s)) (hn : (oracle none s).2 = s)
+include hx hn
+
+/-- **The procedure of the constant coefficient.** -/
+theorem run_alphaProc (k t : ℕ) (hpos : 0 < intPrefix (fun j => (x j).val) (recipCutoff k))
+    (hr : |recipAlpha (fun j => (x j).val) k| ≤ 1) :
+    ((alphaProc encB hQ).script (k, t)).run oracle s =
+      (toDig (ratStream (recipAlpha (fun j => (x j).val) k) t), s) := by
+  rw [alphaProc, Proc.script_map, Proc.run_mapScript, Proc.script_comap,
+    run_prefixProc encB hQ hx hn]
+  refine Prod.ext (Subtype.ext ?_) rfl
+  rw [toDig_val (ratStream_isSignedStream hr t)]
+  exact alphaDig_val (shiftPrefix_cast x _) hpos t hr
+
+/-- **The procedure of the linear coefficient.** -/
+theorem run_betaProc (k t : ℕ) (hpos : 0 < intPrefix (fun j => (x j).val) (recipCutoff k))
+    (hr : |recipBeta (fun j => (x j).val) k| ≤ 1) :
+    ((betaProc encB hQ).script (k, t)).run oracle s =
+      (toDig (ratStream (recipBeta (fun j => (x j).val) k) t), s) := by
+  rw [betaProc, Proc.script_map, Proc.run_mapScript, Proc.script_comap,
+    run_prefixProc encB hQ hx hn]
+  refine Prod.ext (Subtype.ext ?_) rfl
+  rw [toDig_val (ratStream_isSignedStream hr t)]
+  exact betaDig_val (shiftPrefix_cast x _) hpos t hr
+
+end Run
+
+/-- The frames of the coefficients are short compared to the distance to the place `k`. -/
+theorem length_alphaProc_le {k t : ℕ} {z : (alphaProc encB hQ).Z} {j : ℕ}
+    (h : (alphaProc encB hQ).Saves (k, t) z (some j)) :
+    ((alphaProc encB hQ).enc z).length ≤ 6 * j + 40 :=
+  length_prefixProc_le encB hQ (K := recipCutoff k) h
+
+theorem length_betaProc_le {k t : ℕ} {z : (betaProc encB hQ).Z} {j : ℕ}
+    (h : (betaProc encB hQ).Saves (k, t) z (some j)) :
+    ((betaProc encB hQ).enc z).length ≤ 6 * j + 40 :=
+  length_prefixProc_le encB hQ (K := recipCutoff k) h
+
 end Proc
+
+/-! ### The residue of a prefix -/
+
+section Scan
+
+variable {encQ : Option ℕ ↪ List Bool} (encB : Dig ↪ List Bool)
+  (hQ : ComputableInSpace (fun j : ℕ => some j) encNat encQ fun j => (encNat j).length)
+
+/-- A round of a scan: read the digit at the distance `i` to the place `K`. -/
+noncomputable def scanRound :
+    Proc (encPair encNat (encPair encNat encNat)) encQ encB encNat :=
+  Proc.ask (fun x => some (x.1 - x.2.2)) (fun x => (2 * x.1.2.1 + digNat x.2) % 2048)
+    (budget_comp_linear hQ (budget_natSub (fst _ _) (snd _ _).snd'))
+    (budget_natMod (budget_natAdd (budget_natMul (budget_const 2) (fst _ _).snd'.fst')
+      (budget_finite digNat (snd _ _))) (budget_const 2048))
+
+/-- **The residue of the shifted prefix through the place `K`.** -/
+noncomputable def scanProc : Proc encNat encQ encB encNat :=
+  (scanRound encB hQ).forDown none (fun _ => 0) (fun K => K + 1) (budget_const 0)
+    (budget_natAdd (budget_id (.refl _)) (budget_const 1))
+    (fun _ _ r => r < 2048) (fun _ => by norm_num)
+    (fun _ r i r' _ _ hr' => by
+      obtain ⟨d, rfl⟩ := hr'
+      exact Nat.mod_lt _ (by norm_num))
+
+theorem run_scanProc {σ : Type} {oracle : Option ℕ → σ → Dig × σ} {s : σ} {x : ℕ → Dig}
+    (hx : ∀ j, oracle (some j) s = (x j, s)) (hn : (oracle none s).2 = s) (K : ℕ) :
+    ((scanProc encB hQ).script K).run oracle s = (shiftPrefix x (K + 1) % 2048, s) := by
+  rw [scanProc, Proc.run_forDown (g := fun r i => (2 * r + digNat (x (K - i))) % 2048) hn K
+    fun r i => by simp only [scanRound, Proc.ask, Script.run, hx]]
+  refine Prod.ext ?_ rfl
+  have h (n : ℕ) (hnK : n ≤ K + 1) : ((List.range (K + 1)).reverse.take n).foldl
+      (fun r i => (2 * r + digNat (x (K - i))) % 2048) 0 = shiftPrefix x n % 2048 := by
+    induction n with
+    | zero => rfl
+    | succ n ih =>
+      rw [List.take_add_one, List.foldl_append, List.getElem?_reverse (by simpa using hnK),
+        List.length_range, List.getElem?_range (by omega), Option.toList_some, List.foldl_cons,
+        List.foldl_nil, ih (by omega), shiftPrefix,
+        show K - (K + 1 - 1 - n) = n by omega]
+      omega
+  have h' := h (K + 1) le_rfl
+  rwa [List.take_of_length_le (by simp)] at h'
+
+theorem length_scanProc_le {K : ℕ} {z : (scanProc encB hQ).Z} {j : ℕ}
+    (h : (scanProc encB hQ).Saves K z (some j)) :
+    ((scanProc encB hQ).enc z).length ≤ 2 * (K - j) + 60 := by
+  obtain ⟨r, i, z', hi, hr, h, hz⟩ := Proc.saves_forDown h (by simp)
+  obtain rfl : j = K - i := by
+    have h' : some j = some (K - i) := h
+    simpa using h'
+  have h₁ : (encNat r).length ≤ 11 := by
+    rw [length_encNat_eq_size]
+    exact Nat.size_le.2 (by simpa using hr)
+  have h₂ := length_encNat_le_self i
+  have h₃ : ((scanRound encB hQ).enc z').length = 0 := rfl
+  have hi' : i < K + 1 := hi
+  refine hz.le.trans ?_
+  omega
+
+end Scan
 
 end Cslib.StreamArithmetic
