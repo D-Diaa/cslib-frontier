@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Proc
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Finite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Finite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 
@@ -181,6 +182,98 @@ theorem calls_proc {q : Req} {k : P.κ} (hq : P.kind q = some k) {p : Par} {Inv 
     simp only [body, hq, Option.elim_some, hp s hs, Proc.again_eq, Option.bind_none,
       Option.bind_some, untag_mk, Option.elim_none]
   exact hrun.congr hb (hlen none (.inl rfl))
+
+/-! ### The space of the body -/
+
+section Space
+
+variable (P)
+
+/-- What the body computes from: the parameters and the request, the frame of the procedure and the
+returned value, and the state. -/
+abbrev Data : Type := ((Par × Req) × Option (Σ k, (P.proc k).Z) × Option β) × σ
+
+/-- The encoding of the data. -/
+noncomputable abbrev encData : P.Data ↪ List Bool :=
+  let _ := P.finite
+  encPair (encPair (encPair encPar encReq)
+    (encPair (encOption (encTagged fun k => (P.proc k).enc)) (encOption encB))) encS
+
+/-- The encoding of the answers. -/
+noncomputable abbrev encAns : ((P.Frame × P.Frame) ⊕ β) × σ ↪ List Bool :=
+  encPair (encSum (encPair P.encFrame P.encFrame) encB) encS
+
+/-- The answer of a procedure from the data. -/
+noncomputable def ansProc (k : P.κ) (x : P.Data) : ((P.Frame × P.Frame) ⊕ β) × σ :=
+  (P.wrap x.1.1.2 k ((P.proc k).again x.1.1.1 (x.1.2.1.bind (untag k)) x.1.2.2), x.2)
+
+/-- The answer of a leaf from the data. -/
+def ansLeaf (x : P.Data) : ((P.Frame × P.Frame) ⊕ β) × σ :=
+  ((.inr (P.leaf (x.1.1, x.2)).1), (P.leaf (x.1.1, x.2)).2)
+
+theorem ansLeaf_space : ComputableInSpace P.ansLeaf P.encData P.encAns
+    fun x => (P.encData x).length := by
+  have hx := fst (encPair (encPair encPar encReq) (encPair (encOption (@encTagged P.κ P.finite _
+    fun k => (P.proc k).enc)) (encOption encB))) encS
+  have hl := budget_comp_linear P.leaf_space (budget_prod hx.fst' (snd (encPair (encPair encPar
+    encReq) (encPair (encOption (@encTagged P.κ P.finite _ fun k => (P.proc k).enc))
+      (encOption encB))) encS))
+  exact budget_prod (budget_sumInr hl.fst') hl.snd'
+
+theorem ansProc_space (k : P.κ) : ComputableInSpace (P.ansProc k) P.encData P.encAns
+    fun x => (P.encData x).length := by
+  let _ := P.finite
+  have hx := fst (encPair (encPair encPar encReq) (encPair (encOption (encTagged
+    fun k => (P.proc k).enc)) (encOption encB))) encS
+  have hs := snd (encPair (encPair encPar encReq) (encPair (encOption (encTagged
+    fun k => (P.proc k).enc)) (encOption encB))) encS
+  have hz := hx.snd'.fst'
+  have hu : ComputableInSpace (fun z : Option (Σ k, (P.proc k).Z) => z.bind (untag k))
+      (encOption (encTagged fun k => (P.proc k).enc)) (encOption (P.proc k).enc)
+      fun z => (encOption (encTagged fun k => (P.proc k).enc) z).length := by
+    have h := optionElim (encA := encTagged fun k => (P.proc k).enc) (encE := encOption (P.proc k).enc)
+      none (budget_untag (fun k => (P.proc k).enc) k (budget_id (.refl _)))
+    exact h.of_enc_eq fun z => by cases z <;> rfl
+  have hag := budget_comp_linear (P.proc k).again_space (budget_prod (budget_prod hx.fst'.fst'
+    hx.snd'.snd') (budget_comp_linear hu hz))
+  have hwrap : ComputableInSpace (fun y : Req × (((P.proc k).Z × Req) ⊕ β) => P.wrap y.1 k y.2)
+      (encPair encReq (encSum (encPair (P.proc k).enc encReq) encB))
+      (encSum (encPair P.encFrame P.encFrame) encB)
+      fun y => (encPair encReq (encSum (encPair (P.proc k).enc encReq) encB) y).length := by
+    have hq := fst encReq (encPair (P.proc k).enc encReq)
+    have hy := snd encReq (encPair (P.proc k).enc encReq)
+    have h₁ : ComputableInSpace (fun y : Req × ((P.proc k).Z × Req) =>
+        (Sum.inl (((y.1, some ⟨k, y.2.1⟩) : P.Frame), ((y.2.2, none) : P.Frame)) :
+          (P.Frame × P.Frame) ⊕ β)) (encPair encReq (encPair (P.proc k).enc encReq))
+        (encSum (encPair P.encFrame P.encFrame) encB)
+        fun y => (encPair encReq (encPair (P.proc k).enc encReq) y).length :=
+      budget_sumInl (budget_prod (budget_prod hq (budget_optionSome
+        (budget_tag (fun k => (P.proc k).enc) k hy.fst')))
+        (budget_prod hy.snd' (budget_const none)))
+    have h₂ := budget_sumInr (encB := encPair P.encFrame P.encFrame) (snd encReq encB)
+    refine (sumElimSnd h₁ h₂).of_enc_eq fun y => ?_
+    obtain ⟨q, y | v⟩ := y <;> rfl
+  exact budget_prod (budget_comp_linear hwrap (budget_prod hx.fst'.snd' hag)) hs
+
+/-- The answer from the data. -/
+noncomputable def ans (x : P.Data) : ((P.Frame × P.Frame) ⊕ β) × σ :=
+  (P.kind x.1.1.2).elim (P.ansLeaf x) fun k => P.ansProc k x
+
+theorem ans_space : ComputableInSpace P.ans P.encData P.encAns fun x => (P.encData x).length := by
+  let _ := P.finite
+  have hx := fst (encPair (encPair encPar encReq) (encPair (encOption (encTagged
+    fun k => (P.proc k).enc)) (encOption encB))) encS
+  have hk := budget_comp_linear P.kind_space hx.fst'.snd'
+  have h := finite_cases (Tag := Option P.κ) (tagEncoding := encOption (encFinite P.κ))
+    (tag := fun x : P.Data => P.kind x.1.1.2)
+    (branch := fun t x => t.elim (P.ansLeaf x) fun k => P.ansProc k x) (output := P.encAns) hk
+    (fun t => by
+      cases t with
+      | none => exact P.ansLeaf_space
+      | some k => exact P.ansProc_space k)
+  exact h
+
+end Space
 
 end ProcSystem
 
