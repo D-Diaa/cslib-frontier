@@ -41,7 +41,8 @@ trees of interactive proofs instead, to a fixed depth.
 * `Cslib.Complexity.BitGame.value_eq_of_le`: more fuel does not change the value once every play
   has ended.
 * `Turing.MultiTapeTM.ComputableInSpace.bitGame_value`: a game is evaluated within space
-  linear in the length of the plays and the space of the tests.
+  linear in the length of the plays and the space of the tests, and logarithmic in that of the
+  instance.
 
 ## References
 
@@ -168,46 +169,44 @@ theorem bitGame_value {L V P : α × List Bool → Bool} {SL SV SP : α × List 
     Nat.log2 (encIn p.2).length + (SL (p.2, p.1.1.2) + SV (p.2, p.1.1.2) + SP (p.2, p.1.1.2))
   have hfit (x : α) (u : List Bool) (hu : u.length ≤ m x) (c : Bool × Option Bool) (r : ℕ) :
       T (((c, u), ()), x) ≤ 8 * m x + 40 + Nat.log2 (encIn x).length + Q x + 2 * r +
-        CallStack.cost encBool u ∧
-      (encPair (encPair encBool (encOption encBool)) encUnit (c, ())).length ≤
-        8 * m x + 40 + Nat.log2 (encIn x).length + Q x + 2 * r + CallStack.cost encBool u := by
+        CallStack.cost encBool u := by
     have h := hspace x u hu
     obtain ⟨b, _ | v⟩ := c <;>
       simp only [T, length_encPair, length_encList_encBool, encOption_none, encOption_some,
         encBool_apply, encUnit_apply, List.length_nil, List.length_cons] <;> omega
   -- a position with `r` moves left
   have hruns (x : α) (r : ℕ) : ∀ u : List Bool, u.length + r = m x →
-      Runs (gameBody L V P) T encBool encBool encUnit x u ((false, none), ())
+      Runs (gameBody L V P) T encBool x u ((false, none), ())
         (8 * m x + 40 + Nat.log2 (encIn x).length + Q x + 2 * r)
         (BitGame.value (fun u => L (x, u)) (fun u => V (x, u)) (fun u => P (x, u)) r u, ()) := by
     induction r with
     | zero =>
       intro u hu
       have hf := hfit x u (by omega) (false, none) 0
-      exact .ret (by simp [gameBody, hleaf x u (by omega), BitGame.value]) hf.1 hf.2
+      exact .ret (by simp [gameBody, hleaf x u (by omega), BitGame.value]) hf
     | succ r ih =>
       intro u hu
       have hf (c : Bool × Option Bool) := hfit x u (by omega) c (r + 1)
       rw [BitGame.value]
       by_cases hL' : L (x, u) = true
       · rw [ite_eq_left hL']
-        exact .ret (by simp [gameBody, hL']) (hf _).1 (hf _).2
+        exact .ret (by simp [gameBody, hL']) (hf _)
       · rw [ite_eq_right hL']
         have h₀ := ih (false :: u) (by rw [List.length_cons]; omega)
         have h₁ := ih (true :: u) (by rw [List.length_cons]; omega)
         refine .call (saved := false) (child := false) (s' := ()) (by simp [gameBody, hL'])
-          (hf _).1 (hf _).2 h₀ ?_ (by simp only [encBool_apply, List.length_singleton]; omega)
+          (hf _) h₀ ?_ (by simp only [encBool_apply, List.length_singleton]; omega)
           le_rfl
         generalize BitGame.value (fun u => L (x, u)) (fun u => V (x, u)) (fun u => P (x, u)) r
           (false :: u) = v₀ at *
         generalize BitGame.value (fun u => L (x, u)) (fun u => V (x, u)) (fun u => P (x, u)) r
           (true :: u) = v₁ at *
         by_cases hv : v₀ = P (x, u)
-        · refine .ret ?_ (hf _).1 (hf _).2
+        · refine .ret ?_ (hf _)
           subst hv
           cases hP' : P (x, u) <;> simp [gameBody, hP']
         · refine .call (saved := true) (child := false) (s' := ()) (by simp [gameBody, hv])
-            (hf _).1 (hf _).2 h₁ (.ret ?_ (hf _).1 (hf _).2)
+            (hf _) h₁ (.ret ?_ (hf _))
             (by simp only [encBool_apply, List.length_singleton]; omega) le_rfl
           cases hP' : P (x, u) <;> cases v₀ <;> simp_all [gameBody]
   refine ((recWithRuns (S := fun _ => 0) (budget_const (false, ())) (gameBody_inSpace hL hV hP)

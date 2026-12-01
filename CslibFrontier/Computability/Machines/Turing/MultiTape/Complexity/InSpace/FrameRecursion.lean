@@ -7,11 +7,11 @@ Authors: Christian Reitwiessner
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Recursion
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.StoredLoop
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Sum
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.Words
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Sum
 
 /-!
 # Recursion with readable waiting frames
@@ -34,11 +34,39 @@ for all calls, and so is charged once.
 
 * `Turing.MultiTapeTM.ComputableInSpace.recWithRuns`: the value and the final state of a recursion
   with readable waiting frames, within the space of its runs.
+* `Turing.MultiTapeTM.ComputableInSpace.recWithRuns_proj`: the same for a body that reads only a
+  part of the registers, with the budget on that part.
 -/
 
 public section
 
 namespace Turing.MultiTapeTM
+
+/-! ### The cost of the waiting frames -/
+
+namespace CallStack
+
+variable {φ : Type} (encF : φ ↪ List Bool)
+
+/-- The cost of the waiting frames: their encodings, and one unit each. -/
+@[expose] def cost (l : List φ) : ℕ := (l.map fun g => (encF g).length + 1).sum
+
+@[simp] theorem cost_nil : cost encF [] = 0 := rfl
+
+@[simp] theorem cost_cons (g : φ) (l : List φ) :
+    cost encF (g :: l) = (encF g).length + 1 + cost encF l := by
+  simp [cost]
+
+/-- The encoded list of waiting frames is within twice their cost. -/
+theorem length_encList_le (l : List φ) : (encList encF l).length ≤ 2 * cost encF l := by
+  rw [length_encList]
+  induction l with
+  | nil => simp
+  | cons g l ih =>
+    simp only [cost_cons, List.map_cons, List.sum_cons] at ih ⊢
+    omega
+
+end CallStack
 
 open ComputableInSpace CallStack
 
@@ -47,53 +75,46 @@ variable {α φ β σ : Type}
 section Runs
 
 variable (body : (((φ × Option β) × List φ) × σ) × α → ((φ × φ) ⊕ β) × σ)
-  (T : (((φ × Option β) × List φ) × σ) × α → ℕ) (encF : φ ↪ List Bool) (encB : β ↪ List Bool)
-  (encS : σ ↪ List Bool) (a : α)
+  (T : (((φ × Option β) × List φ) × σ) × α → ℕ) (encF : φ ↪ List Bool) (a : α)
 
-/-- `Runs body T encF encB encS a l c n r`: above the waiting frames `l`, control with the frame,
-the returned value and the state `c` returns the value and the state `r`. The space of every
-step, the frames above `l` included, is at most `n` plus the cost of `l`. -/
+/-- `Runs body T encF a l c n r`: above the waiting frames `l`, control with the frame, the
+returned value and the state `c` returns the value and the state `r`. The budget of every step,
+with the cost of the frames that wait above `l`, is at most `n` plus the cost of `l`. -/
 inductive Runs : List φ → (φ × Option β) × σ → ℕ → β × σ → Prop
   /-- The body returns a value. -/
   | ret {l : List φ} {c : φ × Option β} {s s' : σ} {v : β} {n : ℕ} :
-    body (((c, l), s), a) = (.inr v, s') →
-    T (((c, l), s), a) ≤ n + cost encF l →
-    (encPair (encPair encF (encOption encB)) encS (c, s)).length ≤ n + cost encF l →
+    body (((c, l), s), a) = (.inr v, s') → T (((c, l), s), a) ≤ n + cost encF l →
     Runs l (c, s) n (v, s')
   /-- The body calls `child`, and `saved` resumes with its value. -/
   | call {l : List φ} {c : φ × Option β} {s s' : σ} {saved child : φ} {n n₁ n₂ : ℕ}
       {r₁ r₂ : β × σ} :
-    body (((c, l), s), a) = (.inl (saved, child), s') →
-    T (((c, l), s), a) ≤ n + cost encF l →
-    (encPair (encPair encF (encOption encB)) encS (c, s)).length ≤ n + cost encF l →
+    body (((c, l), s), a) = (.inl (saved, child), s') → T (((c, l), s), a) ≤ n + cost encF l →
     Runs (saved :: l) ((child, none), s') n₁ r₁ → Runs l ((saved, some r₁.1), r₁.2) n₂ r₂ →
     (encF saved).length + 1 + n₁ ≤ n → n₂ ≤ n → Runs l (c, s) n r₂
 
-variable {body T encF encB encS a}
+variable {body T encF a}
 
 namespace Runs
 
 /-- A run fits in any larger space. -/
 theorem mono {l : List φ} {c : (φ × Option β) × σ} {n n' : ℕ} {r : β × σ}
-    (h : Runs body T encF encB encS a l c n r) (hn : n ≤ n') :
-    Runs body T encF encB encS a l c n' r := by
+    (h : Runs body T encF a l c n r) (hn : n ≤ n') : Runs body T encF a l c n' r := by
   cases h with
-  | ret hb hT hc => exact .ret hb (by omega) (by omega)
-  | call hb hT hc h₁ h₂ hn₁ hn₂ => exact .call hb (by omega) (by omega) h₁ h₂ (by omega) (by omega)
+  | ret hb hT => exact .ret hb (by omega)
+  | call hb hT h₁ h₂ hn₁ hn₂ => exact .call hb (by omega) h₁ h₂ (by omega) (by omega)
 
 /-- A run determines its result. -/
 theorem unique {l : List φ} {c : (φ × Option β) × σ} {n n' : ℕ} {r r' : β × σ}
-    (h : Runs body T encF encB encS a l c n r) (h' : Runs body T encF encB encS a l c n' r') :
-    r = r' := by
+    (h : Runs body T encF a l c n r) (h' : Runs body T encF a l c n' r') : r = r' := by
   induction h generalizing n' r' with
   | ret hb =>
     cases h' with
     | ret hb' => rw [hb] at hb'; simp only [Prod.mk.injEq, Sum.inr.injEq] at hb' ⊢; exact hb'
     | call hb' => simp [hb] at hb'
-  | call hb _ _ _ _ _ _ ih₁ ih₂ =>
+  | call hb _ _ _ _ _ ih₁ ih₂ =>
     cases h' with
     | ret hb' => simp [hb] at hb'
-    | call hb' _ _ h₁' h₂' =>
+    | call hb' _ h₁' h₂' =>
       rw [hb] at hb'
       simp only [Prod.mk.injEq, Sum.inl.injEq] at hb'
       obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hb'
@@ -212,43 +233,92 @@ variable {body : (((φ × Option β) × List φ) × σ) × α → ((φ × φ) �
   {T : (((φ × Option β) × List φ) × σ) × α → ℕ} {encF : φ ↪ List Bool} {encB : β ↪ List Bool}
   {encS : σ ↪ List Bool} {a : α} {d : φ}
 
+variable (encF encB encS) in
+/-- The frame in control, the returned value and the state have length at most `M`. -/
+private def Short (M : ℕ) (c : (φ × Option β) × σ) : Prop :=
+  (encF c.1.1).length ≤ M ∧ (encOption encB c.1.2).length ≤ M + 1 ∧ (encS c.2).length ≤ M
+
 variable (body T encF encB encS a d) in
-/-- The loop ends in `m` rounds at `z`, with registers and budgets within `K`. -/
-private inductive Ends (K : ℕ) (z : Registers φ β σ) : ℕ → Registers φ β σ → Prop
-  | stop : z.done = true → Ends K z 0 z
+/-- The loop ends in `m` rounds at `z`, with budgets and waiting frames within `K` and the rest of
+the registers within `M`. -/
+private inductive Ends (K M : ℕ) (z : Registers φ β σ) : ℕ → Registers φ β σ → Prop
+  | stop : z.done = true → Ends K M z 0 z
   | step {m : ℕ} {c : ((φ × Option β) × List φ) × σ} : T (c, a) ≤ K →
-    (encPair (encPair encF (encOption encB)) encS (c.1.1, c.2)).length ≤ K →
-    cost encF c.1.2 ≤ K → Ends K z m (advance d c.1.2 (body (c, a))) → Ends K z (m + 1) ⟨c, false⟩
+    Short encF encB encS M (c.1.1, c.2) → cost encF c.1.2 ≤ K →
+    Ends K M z m (advance d c.1.2 (body (c, a))) → Ends K M z (m + 1) ⟨c, false⟩
 
-/-- The loop runs a frame and goes on with its result. -/
-private theorem ends_of_runs {K : ℕ} {z : Registers φ β σ} {l : List φ}
-    {c : (φ × Option β) × σ} {n : ℕ} {r : β × σ} (h : Runs body T encF encB encS a l c n r)
-    (hK : cost encF l + n ≤ K) {m : ℕ} (hr : Ends body T encF encB encS a d K z m (deliver d l r)) :
-    ∃ m', Ends body T encF encB encS a d K z m' ⟨((c.1, l), c.2), false⟩ := by
-  induction h generalizing m with
-  | ret hb hT hc => exact ⟨m + 1, .step (by dsimp only; omega) (by dsimp only; omega)
-      (by dsimp only; omega) (by dsimp only; rw [hb]; exact hr)⟩
-  | call hb hT hc _ _ hn₁ hn₂ ih₁ ih₂ =>
-    obtain ⟨m₂, h₂⟩ := ih₂ (by omega) hr
-    obtain ⟨m₁, h₁⟩ := ih₁ (by rw [cost_cons]; omega) (m := m₂) h₂
-    exact ⟨m₁ + 1, .step (by dsimp only; omega) (by dsimp only; omega) (by dsimp only; omega)
-      (by dsimp only; rw [hb]; exact h₁)⟩
-
-/-- The result of a run is an output of the body. -/
-private theorem length_result_le {k : ℕ}
+/-- The loop runs a frame and goes on with its result, which is short. -/
+private theorem ends_of_runs {K M k : ℕ} {z : Registers φ β σ}
     (hk : ∀ p, (encPair (encSum (encPair encF encF) encB) encS (body p)).length ≤ k * (T p + 1))
-    {l : List φ} {c : (φ × Option β) × σ} {n : ℕ} {r : β × σ}
-    (h : Runs body T encF encB encS a l c n r) {K : ℕ} (hK : cost encF l + n ≤ K) :
-    (encPair encB encS r).length ≤ 2 * (k * (K + 1)) := by
+    (hM : k * (K + 1) ≤ M) {l : List φ} {c : (φ × Option β) × σ} {n : ℕ} {r : β × σ}
+    (h : Runs body T encF a l c n r) (hK : cost encF l + n ≤ K) (hc : Short encF encB encS M c) :
+    ((encB r.1).length ≤ M ∧ (encS r.2).length ≤ M) ∧
+      ∀ m, Ends body T encF encB encS a d K M z m (deliver d l r) →
+        ∃ m', Ends body T encF encB encS a d K M z m' ⟨((c.1, l), c.2), false⟩ := by
+  have hout {p} (hp : T p ≤ K) :
+      (encPair (encSum (encPair encF encF) encB) encS (body p)).length ≤ M :=
+    (hk p).trans ((Nat.mul_le_mul_left k (by omega)).trans hM)
   induction h with
-  | @ret l c s s' v n hb hT hc =>
-    have h := hk (((c, l), s), a)
-    have : k * (T (((c, l), s), a) + 1) ≤ k * (K + 1) := Nat.mul_le_mul_left k (by omega)
-    rw [hb, length_encPair, encSum_inr, List.length_cons] at h
-    rw [length_encPair]
-    dsimp only at h ⊢
+  | @ret l c s s' v n hb hT =>
+    have hl := hout (hT.trans (by omega))
+    rw [hb, length_encPair, encSum_inr, List.length_cons] at hl
+    refine ⟨by dsimp only at hl ⊢; omega, fun m hr => ⟨m + 1, .step (hT.trans (by omega)) hc
+      (by dsimp only; omega) ?_⟩⟩
+    dsimp only
+    rwa [hb]
+  | @call l c s s' saved child n n₁ n₂ r₁ r₂ hb hT _ _ hn₁ hn₂ ih₁ ih₂ =>
+    have hl := hout (hT.trans (by omega))
+    rw [hb, length_encPair, encSum_inl, List.length_cons, length_encPair] at hl
+    dsimp only at hl
+    obtain ⟨hr₁, h₁⟩ := ih₁ (by rw [cost_cons]; omega)
+      ⟨by dsimp only; omega, by simp, by dsimp only; omega⟩
+    obtain ⟨hr₂, h₂⟩ := ih₂ (by omega)
+      ⟨by dsimp only; omega, by simpa using hr₁.1, hr₁.2⟩
+    refine ⟨hr₂, fun m hr => ?_⟩
+    obtain ⟨m₂, h₂⟩ := h₂ m hr
+    obtain ⟨m₁, h₁⟩ := h₁ m₂ h₂
+    refine ⟨m₁ + 1, .step (hT.trans (by omega)) hc (by dsimp only; omega) ?_⟩
+    dsimp only
+    rwa [hb]
+
+/-- A run in which the body pays, besides its budget, the logarithm of what it reads. -/
+private theorem runs_add_log {encA : α ↪ List Bool} {K M k : ℕ}
+    (hk : ∀ p, (encPair (encSum (encPair encF encF) encB) encS (body p)).length ≤ k * (T p + 1))
+    (hM : k * (K + 1) ≤ M) {l : List φ} {c : (φ × Option β) × σ} {n : ℕ} {r : β × σ}
+    (h : Runs body T encF a l c n r) (hK : cost encF l + n ≤ K) (hc : Short encF encB encS M c) :
+    ((encB r.1).length ≤ M ∧ (encS r.2).length ≤ M) ∧
+      Runs body (fun p => T p + Nat.log2 (encPair (encPair (encPair (encPair encF (encOption encB))
+        (encList encF)) encS) encA p).length) encF a l c
+        (n + (30 * M + 10 * K + Nat.log2 (encA a).length + 40)) r := by
+  have hout {p} (hp : T p ≤ K) :
+      (encPair (encSum (encPair encF encF) encB) encS (body p)).length ≤ M :=
+    (hk p).trans ((Nat.mul_le_mul_left k (by omega)).trans hM)
+  have hlog {l : List φ} {c : (φ × Option β) × σ} (hl : cost encF l ≤ K)
+      (hc : Short encF encB encS M c) : Nat.log2 (encPair (encPair (encPair (encPair encF
+        (encOption encB)) (encList encF)) encS) encA (((c.1, l), c.2), a)).length ≤
+        30 * M + 10 * K + Nat.log2 (encA a).length + 40 := by
+    obtain ⟨hc₁, hc₂, hc₃⟩ := hc
+    have hl' := CallStack.length_encList_le encF l
+    have h := log2_length_encPair_le (encPair (encPair (encPair encF (encOption encB))
+      (encList encF)) encS) encA (((c.1, l), c.2), a)
+    simp only [length_encPair] at h ⊢
     omega
-  | call _ _ _ _ _ _ hn₂ _ ih₂ => exact ih₂ (by omega)
+  induction h with
+  | @ret l c s s' v n hb hT =>
+    have hl := hout (hT.trans (by omega))
+    have hg := hlog (l := l) (c := (c, s)) (by omega) hc
+    rw [hb, length_encPair, encSum_inr, List.length_cons] at hl
+    exact ⟨by dsimp only at hl ⊢; omega, .ret hb (by dsimp only at hg ⊢; omega)⟩
+  | @call l c s s' saved child n n₁ n₂ r₁ r₂ hb hT _ _ hn₁ hn₂ ih₁ ih₂ =>
+    have hl := hout (hT.trans (by omega))
+    have hg := hlog (l := l) (c := (c, s)) (by omega) hc
+    rw [hb, length_encPair, encSum_inl, List.length_cons, length_encPair] at hl
+    dsimp only at hl
+    obtain ⟨hr₁, h₁⟩ := ih₁ (by rw [cost_cons]; omega)
+      ⟨by dsimp only; omega, by simp, by dsimp only; omega⟩
+    obtain ⟨hr₂, h₂⟩ := ih₂ (by omega)
+      ⟨by dsimp only; omega, by simpa using hr₁.1, hr₁.2⟩
+    exact ⟨hr₂, .call hb (by dsimp only at hg ⊢; omega) h₁ h₂ (by omega) (by omega)⟩
 
 end Invariant
 
@@ -275,15 +345,17 @@ theorem recWithRuns {body : (((φ × Option β) × List φ) × σ) × α → ((�
     (hbody : ComputableInSpace body
       (encPair (encPair (encPair (encPair encF (encOption encB)) (encList encF)) encS) encA)
       (encPair (encSum (encPair encF encF) encB) encS) T)
-    (h : ∀ a, Runs body T encF encB encS a [] (((init a).1, none), (init a).2) (B a) (f a)) :
+    (h : ∀ a, Runs body T encF a [] (((init a).1, none), (init a).2) (B a) (f a)) :
     ComputableInSpace f encA (encPair encB encS)
       fun a => S a + B a + Nat.log2 (encA a).length := by
   rcases isEmpty_or_nonempty α with hα | ⟨⟨a₀⟩⟩
   · exact (hinit.of_enc_eq (encC := encPair encB encS) fun a => isEmptyElim a).mono_le
       fun a => isEmptyElim a
+  obtain ⟨c₀, hc₀⟩ := hinit.length_le
   obtain ⟨k, hk⟩ := hbody.length_le
   let d : φ := (init a₀).1
-  let W (a : α) : ℕ := 100 * (k * (B a + 1)) + 100 * B a + 100 * (encF d).length + 100 +
+  let M (a : α) : ℕ := c₀ * (S a + 1) + k * (B a + 1)
+  let W (a : α) : ℕ := 100 * M a + 100 * B a + 100 * (encF d).length + 100 +
     2 * Nat.log2 (encA a).length
   have hstart : ComputableInSpace
       (fun a => (⟨(((((init a).1, none), []), (init a).2)), false⟩ : Registers φ β σ)) encA
@@ -291,10 +363,15 @@ theorem recWithRuns {body : (((φ × Option β) × List φ) × σ) × α → ((�
     encRegisters_mk_budget φ β σ encF encB encS
       (budget_prod (budget_prod (budget_prod hinit.fst' (budget_const none)) (budget_const []))
         hinit.snd') (budget_const false)
+  have hends (a : α) := ends_of_runs (encB := encB) (encS := encS) (d := d)
+    (z := deliver d [] (f a)) (K := B a) (M := M a) hk (by dsimp only [M]; omega) (h a) (by simp)
+    (by
+      have := hc₀ a
+      simp only [length_encPair] at this
+      refine ⟨?_, by simp, ?_⟩ <;> dsimp only [M] <;> omega)
   have hloop := loopWith_of_invariant (f := fun a => deliver d [] (f a)) (B := W)
-    (fun a m s => Ends body T encF encB encS a d (B a) (deliver d [] (f a)) m s)
-    hstart (step_inSpace d hbody)
-    (fun a => ends_of_runs (h a) (by simp) (.stop rfl))
+    (fun a m s => Ends body T encF encB encS a d (B a) (M a) (deliver d [] (f a)) m s)
+    hstart (step_inSpace d hbody) (fun a => (hends a).2 0 (.stop rfl))
     (fun a m s s' h hs => by
       cases h with
       | stop => simp [FrameRecursion.step, deliver] at hs
@@ -308,29 +385,65 @@ theorem recWithRuns {body : (((φ × Option β) × List φ) × σ) × α → ((�
     (fun a m s h => by
       cases h with
       | stop =>
-        have hr := length_result_le hk (h a) (K := B a) (by simp)
+        have hr := (hends a).1
         simp only [List.isEmpty_nil, ↓reduceIte, deliver, encRegisters_apply, encRegistersFields,
           length_encPair, encOption_some, List.length_cons, List.headD_nil, List.tail_nil,
-          encList_nil,
-          List.length_nil, encBool_apply] at hr ⊢
+          encList_nil, List.length_nil, encBool_apply]
         dsimp only [W]
         omega
       | @step m c hT hc hl =>
+        obtain ⟨hc₁, hc₂, hc₃⟩ := hc
         have h₂ := CallStack.length_encList_le encF c.1.2
         simp only [Bool.false_eq_true, ↓reduceIte, encRegisters_apply, encRegistersFields,
-          length_encPair, encBool_apply, List.length_singleton] at hc ⊢
-        dsimp only [W]
+          length_encPair, encBool_apply, List.length_singleton]
+        dsimp only [W] at hc₁ hc₂ hc₃ ⊢
         omega)
   have hcontrol := encRegisters_control_budget φ β σ encF encB encS hloop
   have hval := budget_prod (budget_optionGetD (f a₀).1 hcontrol.fst'.fst'.snd') hcontrol.snd'
   refine (hval.of_enc_eq fun _ => rfl).weaken
-    ⟨200 * k + 100 * (encF d).length + 300, fun a => ?_⟩
-  dsimp only [W]
+    ⟨200 * c₀ + 200 * k + 100 * (encF d).length + 300, fun a => ?_⟩
+  dsimp only [W, M]
   generalize hL : S a + B a + Nat.log2 (encA a).length + 1 = L
+  have h₀ : c₀ * (S a + 1) ≤ c₀ * L := Nat.mul_le_mul_left c₀ (by omega)
   have h₁ : k * (B a + 1) ≤ k * L := Nat.mul_le_mul_left k (by omega)
   have h₂ : (encF d).length ≤ (encF d).length * L := Nat.le_mul_of_pos_right _ (by omega)
-  have h₃ : (200 * k + 100 * (encF d).length + 300) * L =
-      200 * (k * L) + 100 * ((encF d).length * L) + 300 * L := by ring
+  have h₃ : (200 * c₀ + 200 * k + 100 * (encF d).length + 300) * L =
+      200 * (c₀ * L) + 200 * (k * L) + 100 * ((encF d).length * L) + 300 * L := by ring
+  rw [h₃]
+  omega
+
+/-- **Recursion with a body that reads a part of the registers**, given by a logspace projection
+`proj` of the frame in control, the returned value, the waiting frames and the state. The budget of
+the body is that on this part. -/
+theorem recWithRuns_proj {χ : Type} {encX : χ ↪ List Bool}
+    {proj : ((φ × Option β) × List φ) × σ → χ} {body : χ × α → ((φ × φ) ⊕ β) × σ}
+    {init : α → φ × σ} {f : α → β × σ} {S B : α → ℕ} {T : χ × α → ℕ}
+    (hproj : ComputableInLogSpace proj
+      (encPair (encPair (encPair encF (encOption encB)) (encList encF)) encS) encX)
+    (hinit : ComputableInSpace init encA (encPair encF encS) S)
+    (hbody : ComputableInSpace body (encPair encX encA)
+      (encPair (encSum (encPair encF encF) encB) encS) T)
+    (h : ∀ a, Runs (fun p => body (proj p.1, p.2)) (fun p => T (proj p.1, p.2)) encF a []
+      (((init a).1, none), (init a).2) (B a) (f a)) :
+    ComputableInSpace f encA (encPair encB encS)
+      fun a => S a + B a + Nat.log2 (encA a).length := by
+  obtain ⟨c₀, hc₀⟩ := hinit.length_le
+  obtain ⟨k, hk⟩ := hbody.length_le
+  let M (a : α) : ℕ := c₀ * (S a + 1) + k * (B a + 1)
+  have hbody' := hbody.comp_logSpace (f := fun p : (((φ × Option β) × List φ) × σ) × α =>
+    (proj p.1, p.2)) (.pair (hproj.comp' (.fst _ encA)) (.snd _ encA))
+  refine (recWithRuns hinit hbody' fun a => (runs_add_log (encB := encB) (encS := encS)
+    (K := B a) (M := M a) (fun p => hk (proj p.1, p.2)) (by dsimp only [M]; omega) (h a) (by simp)
+    (by
+      have := hc₀ a
+      simp only [length_encPair] at this
+      refine ⟨?_, by simp, ?_⟩ <;> dsimp only [M] <;> omega)).2).weaken
+    ⟨30 * c₀ + 30 * k + 60, fun a => ?_⟩
+  dsimp only [M]
+  generalize hL : S a + B a + Nat.log2 (encA a).length + 1 = L
+  have h₀ : c₀ * (S a + 1) ≤ c₀ * L := Nat.mul_le_mul_left c₀ (by omega)
+  have h₁ : k * (B a + 1) ≤ k * L := Nat.mul_le_mul_left k (by omega)
+  have h₃ : (30 * c₀ + 30 * k + 60) * L = 30 * (c₀ * L) + 30 * (k * L) + 60 * L := by ring
   rw [h₃]
   omega
 
