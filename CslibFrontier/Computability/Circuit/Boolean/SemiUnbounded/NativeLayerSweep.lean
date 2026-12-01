@@ -1168,10 +1168,8 @@ private theorem NativeLayerScanData.visit_runBranch
       (Sequential.start act middle) := hentry.symm ▸ hact
   refine ⟨hroot.withState (some replay.q₀), ?_, ⟨resetTrace, ?_, ?_⟩, ?_⟩
   · rw [hstart]
-    apply Sequential.haltsWithin_left reset act hresetClock
-    intro trace out hrun hh
-    obtain ⟨_, rfl⟩ := hall trace out hrun hh
-    exact hphase
+    exact Sequential.haltsWithin_left_of_unique_first reset act hresetClock
+      (fun trace out hrun hh => (hall trace out hrun hh).2) hphase
   · intro before mid hb hh hs
     obtain ⟨out, hhalt, hdata, after, hafter, hu⟩ := happend before mid hb hh hs
     let final := Sequential.right (First := Replay) out
@@ -1194,25 +1192,23 @@ private theorem NativeLayerScanData.visit_runBranch
       obtain ⟨heq, rfl⟩ := hu other settled hsettled (Option.map_eq_none_iff.mp hstop)
       exact ⟨heq, rfl⟩
   · intro trace out hh hs hrun
-    let final : AuxPDA.Cfg (core + 2 + 4 + capacity) Bool Bool (layerMachineState act) input :=
-      ⟨out.tapes.withState none, out.stack⟩
-    have hout : Sequential.right (First := layerMachineState reset) final = out :=
-      AuxPDA.Cfg.ext (Cfg.ext hh.symm rfl rfl rfl rfl) rfl
-    rw [hstart, ← hout] at hrun
-    obtain ⟨initialTrace, ⟨mid, tail, ht, hb, hm, htail⟩, _⟩ :=
-      (Sequential.runBranch_eq_some_iff_unique_prefix reset act first final rfl trace).mp hrun
+    rw [hstart] at hrun
+    obtain ⟨initialTrace, mid, tail, final, ht, hb, hm, htail, hf, hout⟩ :=
+      Sequential.exists_runBranch_split reset act hrun hh
     obtain ⟨rfl, rfl⟩ := hall initialTrace mid hb hm
     let finish := runIfLayerStepSucceeded (lift layout.gate.status)
       (recordNativeLayerSlot recordTM (kept layout.weight) hr)
     let last : AuxPDA.Cfg (core + 2 + 4 + capacity) Bool Bool (layerMachineState finish) input :=
       ⟨final.tapes.withState none, final.stack⟩
-    have hfinal : final = Sequential.right (First := Replay) last := rfl
+    have hfinal : final = Sequential.right (First := Replay) last :=
+      AuxPDA.Cfg.ext (Cfg.ext hf rfl rfl rfl rfl) rfl
     rw [hfinal] at htail
+    rw [hout, hfinal] at hs
     obtain ⟨before, out, after, hsuffix, hrunRoot, hhalt, hsuccess, hdata, hweight⟩ :=
       hsplit tail last rfl hs (hentry ▸ htail)
     refine ⟨before, out, after, ?_, hrunRoot, hhalt, hsuccess, ?_⟩
     · rw [ht, hsuffix]
-    · rw [← hout, hfinal]
+    · rw [hout, hfinal]
       exact ⟨hdata.withState none, hweight⟩
   · intro startRadius replayRadius recordRadius hstartPos hrad hreplayPos hrecordPos
       trace out hrun
@@ -3376,7 +3372,7 @@ private theorem dispatchLayerCommand_fromCfg {m : ℕ} {Phase : LayerCommandRout
   have hfinish : tm.runFrom raw.tapes overhead = middle.tapes := by
     rw [← hEntry, runFrom_extendTapes_embed,
       show loader.runFrom beforeLocal overhead = afterLocal from hrun]
-  obtain ⟨ht, before, hrunBefore, hBeforeUnique⟩ :=
+  obtain ⟨ht, before, hrunBefore, _⟩ :=
     deterministicAux_runFrom tm raw middle.tapes hfinish rfl
   have hdet := ofDeterministic_actions_length_le_one (Stack := Bool) tm (input := input)
   have hsel : Dispatch.selected select middle = tag := by
@@ -3390,8 +3386,6 @@ private theorem dispatchLayerCommand_fromCfg {m : ℕ} {Phase : LayerCommandRout
       rw [embed_workTapeSymbols_embed]
       change tapeOfList (layerCommandRouteWords idTapes command ws 1) 0 = _
       simp [layerCommandRouteWords, idTapes, tapeOfList_zero]
-  have hUnique (trace out) (hr : prepare.runBranch raw trace = some out) (ho : out.Halted) :
-      out = middle := (hBeforeUnique trace out hr ho).2
   have hCase (index : ℕ) (rest : List ℕ) :
       dispatch.runBranch (Dispatch.entry Phase middle) (index :: rest) =
         if index = 0 then ((phase tag).runBranch entry rest).map (Dispatch.embed tag)
@@ -3402,9 +3396,9 @@ private theorem dispatchLayerCommand_fromCfg {m : ℕ} {Phase : LayerCommandRout
   · intro hphase
     rw [← hStart]
     change (prepare.seq dispatch).HaltsWithin _ _
-    apply Sequential.haltsWithin_left prepare dispatch ht
-    intro trace out hr ho
-    rw [hUnique trace out hr ho]
+    apply Sequential.haltsWithin_left_of_deterministic_first prepare dispatch hdet ht
+      hrunBefore rfl
+    change dispatch.HaltsWithin (fuel + 1) (Sequential.start dispatch middle)
     apply Dispatch.haltsWithin_entry
     rwa [hsel]
   · intro radius span hRadius hSpan hPhase trace out hr
@@ -5345,8 +5339,7 @@ private theorem sequenceAuxPhases_correct {m n : ℕ}
     change (∀ c, ((first.2.seq last.2).actions c).length ≤ 1) ∧ _
     refine ⟨seq_actions_length_le_one first.2 last.2 hd (hdet (Fin.last n)), ?_, ?_, ?_⟩
     · rw [hentry, Nat.succ_mul, Nat.add_right_comm _ clock 1]
-      exact Sequential.haltsWithin_left first.2 last.2 ht
-        (fun trace out hu hf => (hdone trace out hu hf).symm ▸ hlastClock)
+      exact Sequential.haltsWithin_left_of_unique_first first.2 last.2 ht hdone hlastClock
     · rw [hentry]
       exact ⟨before ++ after, hfinish ▸ Sequential.runBranch_append first.2 last.2 hr hmid ha⟩
     · intro trace c hc
@@ -6434,8 +6427,7 @@ private theorem checkedNativeLayerSweep_correct
   · intro r before hr
     obtain ⟨mid, hm, hh, hs, hd, hpass⟩ := hr
     obtain ⟨r', hd', hw', _, hq'⟩ := hready before mid hm hh hs
-    have hre : r' = r := encLayerScanRegisters.injective
-      (tapeOfList_injective (hd'.cursor_word.symm.trans hd.cursor_word))
+    have hre : r' = r := hd'.register_eq hd
     subst r'
     obtain ⟨_, ⟨after, ha, hall⟩, _⟩ := hd.close_runBranch tm h expectedCount expectedTotal
       clock space width hq' hw' hexpected
@@ -9028,25 +9020,6 @@ private def CompiledReusableLayerScanAt {N core capacity replyWork : ℕ} {S Q :
     (machine.HaltsWithin clock start ∧
       (∀ trace out, machine.runBranch start trace = some out →
         ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℕ))) ∧
-      (∀ (big : ℕ) (pad : Fin (m + 1) ↪ Fin big) (bank : Fin 4 ↪ Fin big)
-        (copy : Fin 3 ↪ Fin big),
-        (∀ i, bank i ∉ Set.range pad) →
-        copy 0 = pad (lift (layerSweepEntryDestination layout capacity 5)) →
-        copy 1 = bank 1 → copy 2 = bank 3 →
-        ∀ (extras : Fin big → ℤ → Option Bool) (heads : Fin big → ℤ)
-          (prior : List Bool) (resume : LayerReplyContext) (childWidth : ℕ),
-          let command : LayerChildCommand := ⟨resume, request⟩
-          (∀ i, |heads i| ≤ (radius : ℕ)) →
-          (∀ i, heads (bank i) = 0) →
-          extras (bank 0) = tapeOfList [] → extras (bank 1) = tapeOfList [] →
-          extras (bank 2) = tapeOfList
-            (encOption encLayerControllerCommand (some (.child command))) →
-          extras (bank 3) = tapeOfList [] → prior.length ≤ childWidth →
-          (encOption encLayerControllerCommand (some (.child command))).length ≤
-            childWidth →
-          NativeLayerChildCallSpec layout pad bank copy machine input command
-            (Function.update incoming 5 prior) marker extras heads
-            clock childWidth radius) ∧
       ((∀ g : LayerGate C level, C.Eval g.val →
         ∃! p : ProofTree C g.val, IsMinOn (ProofTree.weight w) Set.univ p) →
         expectedCount = reference.selected.card →
@@ -9132,7 +9105,6 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
   let call := nativeLayerSweepWithReset layout sweep
   let clock (n : ℕ) := sweepClock n + (4 * (layerSweepResetMarker markerFactor n).length + 6)
   let radiusFactor := markerFactor + (4 * (2 * markerFactor) + 6)
-  let spaceFactor := (m + 1) * (2 * radiusFactor + 1)
   have hbound (n : ℕ) : (layerSweepResetMarker markerFactor n).length ≤
       2 * markerFactor * (n.log2 + 1) :=
     layerSweepResetMarker_length_le markerFactor n
@@ -9147,11 +9119,11 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
     layerContinuationState_finite
   have hCallFinite : Finite (layerMachineState call) :=
     inferInstanceAs (Finite (S ⊕ Option (Σ b, LayerContinuationState WorkWindowResetState b)))
-  refine ⟨core, capacity, layout, layerMachineState call, call, clock, spaceFactor, wordFactor,
+  refine ⟨core, capacity, layout, layerMachineState call, call, clock, radiusFactor, wordFactor,
     markerFactor,
     replyWork, ReplyControl, replyTM, replyClock, replySpace, replyFactor,
     hCallFinite, hReplyFinite, hOrigin,
-    Nat.succ_le_of_lt (Nat.mul_pos (Nat.succ_pos m) (Nat.succ_pos (2 * radiusFactor))),
+    (by dsimp only [radiusFactor]; omega),
     hReplyClock, hpoly, ?_⟩
   intro a level seed
   unfold CompiledReusableLayerScanAt
@@ -9204,27 +9176,11 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
   have hTime' : call.HaltsWithin (clock (n a)) start := by
     rw [hEntry]
     exact hCallTime
-  have hSpaceFactor : radiusFactor ≤ spaceFactor := calc
-    _ ≤ 2 * radiusFactor + 1 := by omega
-    _ = 1 * (2 * radiusFactor + 1) := (Nat.one_mul _).symm
-    _ ≤ (m + 1) * (2 * radiusFactor + 1) := Nat.mul_le_mul_right _ (Nat.succ_pos m)
   have hStartHeads (trace out) (hr : call.runBranch start trace = some out) (i) :
-      |out.tapes.workTapePos i| ≤ (spaceFactor * L : ℕ) :=
+      |out.tapes.workTapePos i| ≤ (radiusFactor * L : ℕ) :=
     (hCallHeads trace out (hEntry ▸ hr) i).trans
-      (Int.ofNat_le.mpr (hRadius.trans (Nat.mul_le_mul_right L hSpaceFactor)))
-  refine ⟨⟨hTime', hStartHeads⟩, ?_, ?_⟩
-  · intro big pad bank copy hOutside hDest hSource hScratch extras heads prior resume
-      childWidth command hOuterHeads hBankHeads hResume hRequestWord hPacket hBlank hPrior hWidth
-    let _ : Finite (layerMachineState call) := hCallFinite
-    have hOld : (Function.update incoming 5 prior 5).length ≤ childWidth := by
-      rwa [Function.update_self]
-    have hTime := nativeLayerChildCall_correct (input := encA a) layout pad bank copy hOutside
-      hDest hSource hScratch call command (Function.update incoming 5 prior) marker extras heads
-      (clock (n a)) childWidth (spaceFactor * L) hOuterHeads hBankHeads
-      hResume hRequestWord hPacket hBlank hOld hWidth
-    dsimp only [command] at hTime
-    rw [replaceRequest prior] at hTime
-    exact hTime hTime' hStartHeads
+      (Int.ofNat_le.mpr hRadius)
+  refine ⟨⟨hTime', hStartHeads⟩, ?_⟩
   · intro hIso hCount' hTotal' weight
     obtain ⟨⟨before, ⟨mid, hm⟩, unique⟩, reads⟩ := hPass hIso hCount' hTotal'
     obtain ⟨after, ⟨_, hr, hh, hf⟩, uniqueAfter⟩ := complete before mid hm
@@ -9290,11 +9246,11 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
     refine ⟨?_, ?_⟩
     · refine nativeLayerChildWithPublication_correct layout pad bank copy pub call replyTM r
         (pad (lift status)) command (Function.update incoming 5 prior) marker extras heads
-        (clock (n a)) childWidth (spaceFactor * L) (replyClock (n a))
+        (clock (n a)) childWidth (radiusFactor * L) (replyClock (n a))
         (replySpace * L) (replyFactor * L) (wordFactor * L) hChild ?_ hPublication hSource ?_
       · refine nativeLayerChildWithReply_of_sweep_exit layout pad bank copy call replyTM r
           (lift status) (lift reply) command (Function.update incoming 5 prior) marker
-          extras heads (clock (n a)) childWidth (spaceFactor * L) (replyClock (n a))
+          extras heads (clock (n a)) childWidth (radiusFactor * L) (replyClock (n a))
           (replySpace * L) (replyFactor * L) weight hChild hPlace (readReply p a hInput)
           hMaxInput hMaxOutput ?_
         dsimp only [command]
@@ -9324,7 +9280,7 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
           (le_max_left _ _)
       apply NativeLayerChildCallSpec.exactReply layout pad bank copy call command
         (Function.update incoming 5 prior) marker extras heads (clock (n a)) childWidth
-        (spaceFactor * L) (lift status) (lift reply) (replyFactor * L) weight hChild
+        (radiusFactor * L) (lift status) (lift reply) (replyFactor * L) weight hChild
       dsimp only [command]
       rw [replaceRequest prior]
       exact NativeLayerExactReply.of_flags call start (lift status) (lift reply)
@@ -10677,11 +10633,8 @@ private theorem nativeLayerControllerStep_fromCfg {k m : ℕ} {Q Child S : Type}
   refine ⟨?_, ?_, writeTrace ++ dispatchTrace, ?_⟩
   · intro hPhase
     rw [← hInit]
-    have h := Sequential.haltsWithin_left write dispatch hw (fun other out hr ho => by
-      obtain ⟨_, he⟩ := hUnique other out hr ho
-      change out = written at he
-      rw [he, hStart]
-      exact hd hPhase)
+    have h := Sequential.haltsWithin_left_of_deterministic_first write dispatch hdet hw
+      hwrite rfl (hStart.symm ▸ hd hPhase)
     change (write.seq dispatch).HaltsWithin (overhead + fuel) _
     have he : overhead + fuel = (clock + layerQueryPadding width) +
         (8 * word.length + 30 + (fuel + 1)) := by dsimp only [overhead]; omega

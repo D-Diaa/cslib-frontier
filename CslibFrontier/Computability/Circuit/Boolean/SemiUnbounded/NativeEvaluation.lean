@@ -2262,7 +2262,7 @@ private theorem exists_compiledLayerControllerLoop {A : Type} {encA : A ↪ List
       change ((Function.update words 5 (encLayerSweepRequest cmd.request)) i).length ≤ _
       rw [Function.update_of_ne hi]
       exact (hw i).trans (by omega)
-    obtain ⟨hRun, _, hPublish⟩ := hLayerTime target reference.selected.card
+    obtain ⟨hRun, hPublish⟩ := hLayerTime target reference.selected.card
       (∑ child ∈ reference.selected, reference.weightAt w child) prepared hCount hTotal
       hPrepared hRest
     refine ⟨hRun.1, hRun.2, ?_⟩
