@@ -173,4 +173,102 @@ theorem budget_bandMargin {s q : α → ℕ} (hs : ComputableInSpace s enc encNa
 
 end Budget
 
+/-! ### The procedure -/
+
+section Proc
+
+open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
+
+/-- The parameters of the loops: the place, and an accumulator and an index for each loop. -/
+abbrev Par1 : Type := ℕ × ℕ × ℕ
+/-- The parameters of the second loop. -/
+abbrev Par2 : Type := Par1 × ℕ × ℕ
+/-- The parameters of the third loop. -/
+abbrev Par3 : Type := Par2 × ℕ × ℕ
+/-- The parameters of a round. -/
+abbrev Par4 : Type := Par3 × ℕ × ℕ
+
+abbrev encPar1 : Par1 ↪ List Bool := encPair encUnary (encPair encNat encNat)
+abbrev encPar2 : Par2 ↪ List Bool := encPair encPar1 (encPair encNat encNat)
+abbrev encPar3 : Par3 ↪ List Bool := encPair encPar2 (encPair encNat encNat)
+abbrev encPar4 : Par4 ↪ List Bool := encPair encPar3 (encPair encNat encNat)
+
+namespace Par4
+
+variable (c : Par4)
+
+/-- The place. -/
+@[expose] def s : ℕ := c.1.1.1.1
+/-- The round of the first loop. -/
+@[expose] def q : ℕ := c.1.1.1.2.2
+/-- The smaller place. -/
+@[expose] def m : ℕ := c.1.1.2.2
+/-- The distance to the last diagonal. -/
+@[expose] def e : ℕ := c.1.2.2
+/-- The side. -/
+@[expose] def side : Bool := decide (c.2.2 = 1)
+/-- The accumulator. -/
+@[expose] def acc : ℕ := c.2.1
+/-- The band. -/
+@[expose] def k : ℕ := roundBand c.s c.q
+
+/-- Whether the parameters are those of a pair. -/
+@[expose] def valid : Bool := decide (ValidPair c.s c.k c.m c.e c.side)
+
+/-- The first request. -/
+@[expose] def askX : Option (Fin 2 × ℕ) :=
+  if c.valid then some (0, (placePair c.s c.k c.m c.e c.side).1) else none
+
+/-- The second request. -/
+@[expose] def askY : Option (Fin 2 × ℕ) :=
+  if c.valid then some (1, (placePair c.s c.k c.m c.e c.side).2) else none
+
+/-- The accumulator after a term. -/
+@[expose] def add (d d' : Dig) : ℕ :=
+  if c.valid then ((c.acc + d.val * d'.val * 2 ^ min c.e (bandMargin c.k + 4)) %
+    2 ^ (4 + bandMargin c.k) : ℤ).toNat else c.acc
+
+end Par4
+
+section Budget
+
+variable {α : Type} {enc : α ↪ List Bool} {S : α → ℕ} {c : α → Par4}
+
+/-- The parameters of a round, and what is computed from them. -/
+theorem budget_par4 (hc : ComputableInSpace c enc encPar4 S) :
+    ComputableInSpace (fun x => (c x).s) enc encNat S ∧ (fun x => (c x).s) ≼ S ∧
+    ComputableInSpace (fun x => (c x).q) enc encNat S ∧
+    ComputableInSpace (fun x => (c x).m) enc encNat S ∧
+    ComputableInSpace (fun x => (c x).e) enc encNat S ∧
+    ComputableInSpace (fun x => (c x).acc) enc encNat S ∧
+    ComputableInSpace (fun x => (c x).side) enc encBool S := by
+  have hs := hc.fst'.fst'.fst'.fst'
+  have hb := hs.length_le
+  refine ⟨budget_unaryToNat hs, ?_, hc.fst'.fst'.fst'.snd'.snd', hc.fst'.fst'.snd'.snd',
+    hc.fst'.snd'.snd', hc.snd'.fst', budget_natEq hc.snd'.snd' (budget_const 1)⟩
+  simpa [Par4.s, BigOLe] using hb
+
+theorem budget_valid (hc : ComputableInSpace c enc encPar4 S) :
+    ComputableInSpace (fun x => (c x).valid) enc encBool S ∧
+    ComputableInSpace (fun x => otherPlace (c x).s (c x).k (c x).m (c x).e) enc encNat S ∧
+    ComputableInSpace (fun x => bandMargin (c x).k) enc encNat S ∧
+    (fun x => bandMargin (c x).k) ≼ S := by
+  obtain ⟨hs, hb, hq, hm, he, -, hside⟩ := budget_par4 hc
+  have hμ := budget_bandMargin hs hb hq
+  have hsum := budget_natAdd hs hμ
+  have ho := budget_natSub (budget_natSub hsum he) hm
+  have h₁ := budget_natLe (budget_natAdd he hm) hsum
+  have h₂ := budget_ite hside (budget_natLt hm ho) (budget_natLe hm ho)
+  refine ⟨(budget_boolAnd h₁ h₂).of_enc_eq fun x => ?_, ho, hμ,
+    BigOLe.trans (.of_le_linear 4 80 fun x => ?_) hb⟩
+  · simp only [Par4.valid, ValidPair, otherPlace, Par4.k]
+    cases (c x).side <;> simp
+  · have := bandMargin_roundBand_le (c x).s (c x).q
+    simp only [Par4.k]
+    omega
+
+end Budget
+
+end Proc
+
 end Cslib.StreamArithmetic
