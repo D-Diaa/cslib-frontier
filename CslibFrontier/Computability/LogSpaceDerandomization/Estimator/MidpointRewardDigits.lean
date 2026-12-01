@@ -7,8 +7,10 @@ Authors: Christian Reitwiessner
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CopyParentRead
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CopyPortDigit
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductPortDigit
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductVisit
 public import CslibFrontier.Computability.StreamArithmetic.SumProc
 
 /-!
@@ -25,7 +27,7 @@ public section
 namespace Matrix.HierarchyParams.H4RankEnvironment
 
 open Cslib Cslib.Probability Cslib.SignedDigitStream Cslib.StreamArithmetic
-open Finset Matrix.FourthRootHierarchyParams
+open Finset Matrix.FourthRootHierarchyParams Turing.MultiTapeTM
 open scoped BigOperators
 
 /-- Sum products over the correction ports. The accepted position is the midpoint
@@ -153,6 +155,36 @@ theorem midpointRewardSumDigits_spec {P N : ℕ} [Fact P.Prime]
         ring
     _ = _ := congrArg (midScale P l * ·) (sum_filter_ports Q τ hcover σ x s W)
 
+noncomputable section
+
+local instance midpointRewardDigitFintype : Fintype Dig := Fintype.ofFinite Dig
+
+/-- A midpoint operand reads the preceding reward at an admitted correction port, then uses
+the incoming port token to return to the parent. Failed moves and rejected masks require
+no vector digit. The same visit with a Boolean reply tests whether the port contributes. -/
+theorem VecCallData.run_midpointRewardOperand {m K : ℕ} {S : Type} (a : VecCallData)
+    (P rounds : ℕ) (i : Fin (m + 1)) (port t : ℕ) (cursor : S → ℕ)
+    (position : RowCallData m → ℕ → Option ℕ) (readVec : VecCallData → ℕ → ℕ → Dig)
+    (forward : RowCallData m → S → Option (Fin K × S)) (back : RowCallData m → Fin K → S → S)
+    (read : VecCallData → ℕ → S → Dig × S) (s : S) :
+    let child := a.correctionCall P rounds i port
+    ((forward child s).map (fun (_, z) => cursor z) = position child (cursor s)) →
+    (∀ {token z}, forward child s = some (token, z) → child.acceptsMidpoint P (cursor z) →
+      read a.midpointRewardCall t z = (readVec a.midpointRewardCall (cursor z) t, z)) →
+    (∀ {token z}, forward child s = some (token, z) → back child token z = s) →
+    ((ProductVisit.proc K zeroDig).script ()).run
+      (ProductVisit.oracle (fun _ => true) (forward child)
+        (fun z => child.acceptsMidpoint P (cursor z)) (read a.midpointRewardCall t)
+        (back child)) s =
+      (((position child (cursor s)).filter (child.acceptsMidpoint P)).elim zeroDig
+        (fun z => readVec a.midpointRewardCall z t), s) := by
+  intro child hf hr hb
+  exact ProductVisit.run_portRead zeroDig _ cursor (forward child) (child.acceptsMidpoint P)
+    (fun z => readVec a.midpointRewardCall z t) (read a.midpointRewardCall t)
+    (back child) s hf hr hb
+
+end
+
 /-- Read the midpoint reward line at its parent cursor. The correction's terminal mask
 filters the port positions, and the copy weight uses detectors at the parent. -/
 noncomputable def VecCallData.midpointRewardAtDigit {m : ℕ} (a : VecCallData) (P rounds N r : ℕ)
@@ -162,17 +194,39 @@ noncomputable def VecCallData.midpointRewardAtDigit {m : ℕ} (a : VecCallData) 
     (x t : ℕ) : Dig :=
   let child j := a.correctionCall P rounds i j
   let l := a.task.stage - 1
-  let accepted j := (position (child j) x).filter fun z =>
-    (child j).task.frame.terminalFits P m l [] a.environment z
+  let accepted j := (position (child j) x).filter ((child j).acceptsMidpoint P)
   let value := midpointRewardSumDigits P l N r accepted (fun j => readRow (child j) x)
     (readVec a.midpointRewardCall)
   copyWeightedDigits (decide (i = 0)) rounds value
     (fun j => readVec ((child 0).sourceDetectorCall j) x) t
 
+/-- A source that passes the copy symbol test reads the midpoint line at its parent. -/
+noncomputable def VecCallData.midpointRewardDigit {m : ℕ} (a : VecCallData) (P rounds N r : ℕ)
+    (i : Fin (m + 1)) (position : RowCallData m → ℕ → Option ℕ)
+    (readRow : RowCallData m → ℕ → ℕ → Dig) (readVec : VecCallData → ℕ → ℕ → Dig)
+    (x t : ℕ) : Dig :=
+  CopyParentRead.digit i
+    (fun z => a.midpointRewardAtDigit P rounds N r i position readRow readVec z t) x
+
+/-- Run the midpoint line using the restoring copy move around the parent digit procedure. -/
+theorem VecCallData.run_midpointRewardDigit {P : ℕ} [Fact P.Prime]
+    {HP : FourthRootHierarchyParams 16 1 16 32 8}
+    (a : VecCallData) (rounds N r : ℕ) (i : Fin (HP.m + 1))
+    (position : RowCallData HP.m → ℕ → Option ℕ) (readRow : RowCallData HP.m → ℕ → ℕ → Dig)
+    (readVec : VecCallData → ℕ → ℕ → Dig)
+    (x : ZMod P) (t : ℕ) (readDigit : ℕ → Dig × ℕ)
+    (hr : HierarchyBase.symbol HP x = i →
+      let z := (HierarchyBase.parent HP x).val
+      readDigit z = (a.midpointRewardAtDigit P rounds N r i position readRow readVec z t, z)) :
+    (CopyParentRead.proc.script ()).run
+      (CopyParentRead.oracle (copyEnter HP.m i) readDigit (fun z => (copyComplete HP.m P i z).2))
+      x.val = (a.midpointRewardDigit P rounds N r i position readRow readVec x.val t, x.val) :=
+  CopyParentRead.run_digit i x _ readDigit hr
+
 open Classical in
 /-- The arithmetic at the parent represents the midpoint line on a matching source.
 The output unit is the row unit times the power of two covering the port count. -/
-theorem VecCallData.midpointRewardAtDigit_value {P N : ℕ} [Fact P.Prime]
+theorem VecCallData.midpointRewardDigit_value {P N : ℕ} [Fact P.Prime]
     {B : HierarchyBase concreteParams} {E : ℕ → Estimates P concreteParams}
     (Q : PortSystem B E N) (v : VecTask P) (M c r : ℕ) (σ : Environment P 3) (x : ZMod P)
     (i : Fin (concreteParams.m + 1)) (hkind : v.kind = .reward)
@@ -193,30 +247,30 @@ theorem VecCallData.midpointRewardAtDigit_value {P N : ℕ} [Fact P.Prime]
       (streamVal fun t => (readVec ⟨.ofTask w, M, ofEnv σ⟩ z.val t).val) =
         (E M).vec w σ z) →
     (2 : ℝ) ^ (c + r) * streamVal (fun t =>
-      (a.midpointRewardAtDigit P concreteParams.k N r i position readRow readVec u.val t).val) =
+      (a.midpointRewardDigit P concreteParams.k N r i position readRow readVec x.val t).val) =
       v.line (E M).row (E M).vec (v.weights (E M).vec) (true, i) σ x := by
   intro a u τ hp hrow hv
   let child j := a.correctionCall P concreteParams.k i j
   let l := v.stage - 1
   let s : Finset (ZMod P) := {z | τ.frame.Y (copyBase P concreteParams) l σ z}
-  let accepted j := (position (child j) u.val).filter fun z =>
-    (child j).task.frame.terminalFits P concreteParams.m l [] (ofEnv σ) z
+  let accepted j := (position (child j) u.val).filter ((child j).acceptsMidpoint P)
   have ha (p : Fin N) : accepted p.val =
       ((Q.pos τ M σ u p).filter (fun z => decide (z ∈ s))).map ZMod.val := by
-    have hc : (a.correctionCall P concreteParams.k i p.val).task.frame =
-        RowFrameData.ofFrame τ.frame :=
-      congrArg (fun q : RowCallData concreteParams.m => q.task.frame)
-        (VecCallData.correctionCall_ofTask v M p.val i σ)
-    simp only [accepted, child, hp p, hc]
-    cases hz : Q.pos τ M σ u p with
+    have hc : child p.val = ⟨.ofTask τ, M, ofEnv σ, p.val⟩ :=
+      VecCallData.correctionCall_ofTask v M p.val i σ
+    have hpos : position (child p.val) u.val = (Q.pos τ M σ u p).map ZMod.val := hp p
+    unfold accepted
+    rw [hpos, hc]
+    cases Q.pos τ M σ u p with
     | none => rfl
     | some z =>
-      have hfit : (RowFrameData.ofFrame τ.frame).terminalFits P concreteParams.m l []
-          (ofEnv σ) z.val = true ↔ z ∈ s := by
-        rw [RowFrameData.terminalFits_ofFrame (HP := concreteParams)]
-        simp [RowFrame.TerminalFits, ChannelFits, s]
-      have hf : (RowFrameData.ofFrame τ.frame).terminalFits P concreteParams.m l []
-          (ofEnv σ) z.val = decide (z ∈ s) := by
+      let q : RowCallData concreteParams.m := ⟨.ofTask τ, M, ofEnv σ, p.val⟩
+      change (some z.val).filter (q.acceptsMidpoint P) = _
+      have hfit : q.acceptsMidpoint P z.val = true ↔ z ∈ s := by
+        have hτ : τ.stage = l := rfl
+        simpa only [hτ, s, mem_filter, mem_univ, true_and] using
+          RowCallData.acceptsMidpoint_ofTask τ σ z M p.val
+      have hf : q.acceptsMidpoint P z.val = decide (z ∈ s) := by
         by_cases h : z ∈ s
         · rw [decide_eq_true h]
           exact hfit.mpr h
@@ -247,8 +301,9 @@ theorem VecCallData.midpointRewardAtDigit_value {P N : ℕ} [Fact P.Prime]
   have h := copyWeightedDigits_value i σ u W _ D hsum hnorm (fun _ j _ => hd j)
   rw [VecTask.line, hkind, ite_eq_left hi]
   have hstage : a.task.stage - 1 = l := rfl
-  unfold VecCallData.midpointRewardAtDigit
-  simp only [hstage, ↓reduceIte, VecTask.weights]
+  have he := (copyEnter_eq_true_iff i x u).mpr ⟨hi, rfl⟩
+  simp only [VecCallData.midpointRewardDigit, CopyParentRead.digit, he, ↓reduceIte,
+    VecCallData.midpointRewardAtDigit, hstage, VecTask.weights]
   exact h
 
 end Matrix.HierarchyParams.H4RankEnvironment

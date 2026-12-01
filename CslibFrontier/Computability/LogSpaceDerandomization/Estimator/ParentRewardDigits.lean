@@ -37,14 +37,7 @@ noncomputable def parentRewardAtDigit {m : ℕ} (r : VecCallData) (P rounds : �
 /-- Return zero at a source with the wrong symbol; otherwise read the parent line. -/
 noncomputable def parentRewardDigit {m : ℕ} (r : VecCallData) (P rounds : ℕ)
     (i : Fin (m + 1)) (read : VecCallData → ℕ → ℕ → Dig) (x t : ℕ) : Dig :=
-  let move := copyEnter m i x
-  if move.1 then r.parentRewardAtDigit P rounds i read move.2 t else zeroDig
-
-private theorem parentReward_rejected {P : ℕ} {HP : FourthRootHierarchyParams 16 1 16 32 8}
-    (i : Fin (HP.m + 1)) (x : ZMod P) (hi : HierarchyBase.symbol HP x ≠ i) :
-    copyEnter HP.m i x.val = (false, x.val) := by
-  rw [copyEnter, ite_eq_right]
-  exact fun h => hi (Fin.ext h)
+  CopyParentRead.digit i (fun z => r.parentRewardAtDigit P rounds i read z t) x
 
 open Classical in
 /-- The guarded parent digit stream is the reward's line with no midpoint sum. The only
@@ -65,7 +58,7 @@ theorem parentRewardDigit_value {P : ℕ} [Fact P.Prime] (E : Estimates P concre
   rw [VecTask.line, hkind]
   by_cases hi : HierarchyBase.symbol concreteParams x = i
   · have he := (copyEnter_eq_true_iff i x z).mpr ⟨hi, rfl⟩
-    simp only [hi, ↓reduceIte, parentRewardDigit, he, parentRewardAtDigit]
+    simp only [hi, ↓reduceIte, parentRewardDigit, CopyParentRead.digit, he, parentRewardAtDigit]
     let V l := E.vec (sourceDetector (v.corrFrame i) (v.stage - 1) l)
     let w := read (r.parentRewardCall P i) z.val
     let d l := read ((r.correctionCall P concreteParams.k i 0).sourceDetectorCall l) z.val
@@ -88,7 +81,8 @@ theorem parentRewardDigit_value {P : ℕ} [Fact P.Prime] (E : Estimates P concre
     have hs := copyWeightedDigits_value i σ z V w d (U := 1) (v := E.vec (v.same i) σ z)
       (by simpa only [one_mul] using hw) hwBound (fun _ l _ => hd l)
     simpa only [one_mul, w, d, z, V, VecTask.weights, Bool.false_eq_true, ↓reduceIte] using hs
-  · simp [hi, parentRewardDigit, parentReward_rejected i x hi, streamVal, zeroDig]
+  · simp [hi, parentRewardDigit, CopyParentRead.digit, copyEnter_of_symbol_ne i x hi, streamVal,
+      zeroDig]
 
 /-- Run the reversible parent read using the digit procedure at the parent cursor.
 On a rejected symbol the digit callback is unconstrained. -/
@@ -101,11 +95,7 @@ theorem run_parentRewardDigit {P : ℕ} [Fact P.Prime]
       readDigit z = (r.parentRewardAtDigit P rounds i read z t, z)) :
     (CopyParentRead.proc.script ()).run
       (CopyParentRead.oracle (copyEnter HP.m i) readDigit (fun z => (copyComplete HP.m P i z).2))
-      x.val = (r.parentRewardDigit P rounds i read x.val t, x.val) := by
-  by_cases hi : HierarchyBase.symbol HP x = i
-  · have he := (copyEnter_eq_true_iff i x (HierarchyBase.parent HP x)).mpr ⟨hi, rfl⟩
-    rw [CopyParentRead.run_proc_of_copy i x hi readDigit (congrArg Prod.snd (hr hi))]
-    simp only [parentRewardDigit, he, ↓reduceIte, hr hi]
-  · simp [CopyParentRead.run_proc, parentRewardDigit, parentReward_rejected i x hi]
+      x.val = (r.parentRewardDigit P rounds i read x.val t, x.val) :=
+  CopyParentRead.run_digit i x _ readDigit hr
 
 end Matrix.HierarchyParams.H4RankEnvironment.VecCallData

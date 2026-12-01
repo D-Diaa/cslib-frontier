@@ -52,15 +52,10 @@ theorem run_columnScoreDigits {V S : Type} {K : ℕ} (pos : ℕ → Option V)
     ((ProductVisit.proc K zeroDig).script ()).run
       (ProductVisit.oracle (fun _ => true) (down i) (fun _ => true) (score t) up) s =
         (columnScoreDigits pos read i t, s) := by
-  rw [ProductVisit.run_proc]
-  cases hd : down i s with
-  | none =>
-    have hp : pos i = none := by simpa only [hd, Option.map_none] using hdown.symm
-    simp [columnScoreDigits, hp]
-  | some move =>
-    obtain ⟨token, z⟩ := move
-    have hp : pos i = some (cursor z) := by simpa only [hd, Option.map_some] using hdown.symm
-    simp only [↓reduceIte, Option.elim_some, hscore, hup hd, columnScoreDigits, hp]
+  have h : (pos i).filter (fun _ => true) = pos i := by cases pos i <;> rfl
+  simpa only [columnScoreDigits, h, Function.comp_def] using
+    ProductVisit.run_portRead zeroDig (pos i) cursor (down i) (fun _ => true)
+      (fun z => read z t) (score t) up s hdown (fun {_ z} _ _ => hscore z) hup
 
 end
 

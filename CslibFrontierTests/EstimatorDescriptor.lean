@@ -325,7 +325,7 @@ example (h : 0 < HP.m) :
   intro r i
   have he : copyEnter HP.m i 1 = (false, 1) := by
     simp [copyEnter, i, Nat.mod_eq_of_lt (by omega : 1 < HP.m + 1)]
-  simp [CopyParentRead.run_proc, VecCallData.parentRewardDigit, he]
+  simp [CopyParentRead.run_proc, CopyParentRead.digit, VecCallData.parentRewardDigit, he]
 
 open Matrix.FourthRootHierarchyParams in
 open Cslib.Probability Cslib.SignedDigitStream Cslib.StreamArithmetic in
@@ -350,3 +350,20 @@ example :
   rw [streamVal_sumDigits _ (by decide)]
   · simp [streamVal, zeroDig]
   · simp [streamVal, zeroDig]
+
+open Cslib.StreamArithmetic Turing.MultiTapeTM in
+-- A correction port can reach a midpoint that rejects the reward read. The return
+-- port still restores the original cursor, even when the unused read would move it.
+example :
+    let a : VecCallData := ⟨⟨1, 0, [], 3, .reward⟩, 7,
+      fun j => (fun _ => if j = 2 then 2 else 0, fun _ => 0)⟩
+    let child := a.correctionCall 3 3 (0 : Fin 4) 0
+    let forward (s : ℕ) : Option (Fin 1 × ℕ) := some (0, s - 1)
+    let backward (_ : Fin 1) (s : ℕ) := s + 1
+    ((ProductVisit.proc 1 zeroDig).script ()).run
+      (ProductVisit.oracle (fun _ => true) forward (child.acceptsMidpoint 3)
+        (fun s => (toDig 1, s + 4)) backward) 1 = (zeroDig, 1) := by
+  intro a child forward backward
+  have hn : child.acceptsMidpoint 3 0 = false := by decide
+  rw [ProductVisit.run_proc]
+  simp [forward, hn, backward]

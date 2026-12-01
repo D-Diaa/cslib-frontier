@@ -171,6 +171,26 @@ theorem run_proc [Fintype R] (fallback : R) (source : σ → Bool) (left : σ �
   · simp only [proc, script, Script.run_ask, Script.run_ret, oracle, accepted, returned, hs,
       Bool.false_eq_true, ↓reduceIte]
 
+/-- A guarded read of a port visits its endpoint and then returns along the inverse port.
+A missing port or a rejected endpoint gives the fallback without running the read callback. -/
+theorem run_portRead {V : Type} [Fintype R] (fallback : R) (position : Option V)
+    (cursor : σ → V) (left : σ → Option (Fin K × σ)) (permit : V → Bool)
+    (read : V → R) (right : σ → R × σ) (undo : Fin K → σ → σ) (s : σ)
+    (hleft : (left s).map (fun (_, z) => cursor z) = position)
+    (hright : ∀ {token z}, left s = some (token, z) → permit (cursor z) →
+      right z = (read (cursor z), z))
+    (hundo : ∀ {token z}, left s = some (token, z) → undo token z = s) :
+    ((proc K fallback).script ()).run (oracle (fun _ => true) left (permit ∘ cursor) right undo) s =
+      ((position.filter permit).elim fallback read, s) := by
+  rw [run_proc, ← hleft]
+  cases h : left s with
+  | none => rfl
+  | some move =>
+    obtain ⟨token, z⟩ := move
+    by_cases hz : permit (cursor z)
+    · simp [Option.filter, hz, hright h hz, hundo h]
+    · simp [Option.filter, hz, hundo h]
+
 /-- A restoring right visit and the inverse left move return the cursor to its initial vertex.
 Other shared registers can be changed by the right visit. -/
 theorem run_proc_cursor [Fintype R] (fallback : R) (source : σ → Bool)

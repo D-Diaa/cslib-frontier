@@ -229,6 +229,13 @@ theorem copyEnter_eq_true_iff (j : Fin (HP.m + 1)) (z w : ZMod P) :
   rw [← (ZMod.val_injective P).eq_iff, parent_val, Fin.ext_iff]
   by_cases h : z.val % (HP.m + 1) = j.val <;> simp [copyEnter, HierarchyBase.symbol, h]
 
+omit [Fact P.Prime] in
+/-- A source with a different copy symbol rejects the move and retains its cursor. -/
+theorem copyEnter_of_symbol_ne (j : Fin (HP.m + 1)) (z : ZMod P)
+    (hj : HierarchyBase.symbol HP z ≠ j) : copyEnter HP.m j z.val = (false, z.val) := by
+  rw [copyEnter, ite_eq_right]
+  exact fun h => hj (Fin.ext h)
+
 /-- Copy completion reaches precisely the field child of the given symbol. -/
 theorem copyComplete_eq_true_iff (j : Fin (HP.m + 1)) (w z : ZMod P) :
     copyComplete HP.m P j w.val = (true, z.val) ↔ childVertex HP j w = some z := by

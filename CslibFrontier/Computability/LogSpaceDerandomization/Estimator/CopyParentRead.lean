@@ -123,6 +123,11 @@ theorem run_proc {S : Type} (enter : S → Bool × S) (read : S → Dig × S) (r
     cases accepted <;> simp only [proc, script, Script.run_ask, Script.run_ret, oracle, h,
       ↓reduceIte, Bool.false_eq_true, reply, Sum.elim_inr, id_eq]
 
+/-- The guarded digit at a copy vertex, from a digit function evaluated at its parent. -/
+@[expose] def digit {m : ℕ} (i : Fin (m + 1)) (atParent : ℕ → Dig) (x : ℕ) : Dig :=
+  let move := copyEnter m i x
+  if move.1 then atParent move.2 else zeroDig
+
 /-- Use the checked copy entry and completion leaves. A matching source symbol moves to its
 parent before the digit read and restores the original vertex afterward. -/
 theorem run_proc_of_copy {HP : Matrix.FourthRootHierarchyParams 16 1 16 32 8}
@@ -139,6 +144,22 @@ theorem run_proc_of_copy {HP : Matrix.FourthRootHierarchyParams 16 1 16 32 8}
   change ((read parent.val).1, (copyComplete HP.m P i (read parent.val).2).2) = _
   have hr' : (read parent.val).2 = parent.val := hr
   rw [hr', hc]
+
+/-- Realize a guarded parent digit with the reversible copy moves. The read callback is
+constrained only when the copy symbol matches. -/
+theorem run_digit {HP : Matrix.FourthRootHierarchyParams 16 1 16 32 8}
+    {P : ℕ} [Fact P.Prime] (i : Fin (HP.m + 1)) (x : ZMod P)
+    (atParent : ℕ → Dig) (read : ℕ → Dig × ℕ)
+    (hr : HierarchyBase.symbol HP x = i →
+      let z := (HierarchyBase.parent HP x).val
+      read z = (atParent z, z)) :
+    (proc.script ()).run (oracle (copyEnter HP.m i) read
+      (fun z => (copyComplete HP.m P i z).2)) x.val = (digit i atParent x.val, x.val) := by
+  by_cases hi : HierarchyBase.symbol HP x = i
+  · have he := (copyEnter_eq_true_iff i x (HierarchyBase.parent HP x)).mpr ⟨hi, rfl⟩
+    rw [run_proc_of_copy i x hi read (congrArg Prod.snd (hr hi))]
+    simp only [digit, he, ↓reduceIte, hr hi]
+  · simp [run_proc, digit, copyEnter_of_symbol_ne i x hi]
 
 end
 
