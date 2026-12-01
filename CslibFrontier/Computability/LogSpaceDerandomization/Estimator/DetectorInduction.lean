@@ -212,7 +212,7 @@ theorem vecEst_detector {v : VecTask P} {i : ℕ} (hi : v.kind = .detector i) :
 
 open Classical in
 /-- **The induction step for detectors.** -/
-theorem detector_step (hwalk : walkGap 3 ^ (2 * p.walk) ≤ ((2 * 256 : ℝ)⁻¹) ^ 4) (hCb : 1 ≤ Cb)
+theorem detector_step (hwalk : walkContraction 3 ^ (2 * p.walk) ≤ ((2 * 256 : ℝ)⁻¹) ^ 4) (hCb : 1 ≤ Cb)
     (hCb4 : (16 : ℝ) ≤ Cb ^ 4) (hA : 30 * subConst HP ≤ (2 : ℝ) ^ p.A) (hM : 0 < M)
     {v : VecTask P} (hready : v.Ready p B Hz M) {i : ℕ} (hi : v.kind = .detector i)
     (hE : ∀ m < M, Trusted p B e₀ Hz Cb m (E m)) (hshape : ∀ m, (E m).Shaped)
