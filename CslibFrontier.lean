@@ -10234,6 +10234,7 @@ public import CslibFrontier.Foundations.Algebra.Polynomial.RealRoot.BranchGrowth
 public import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.FlatSecurity
 public import CslibFrontier.Computability.GenericRAM.Simulation.Degree
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.Id
+public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.NativeLayerQueries
 public import CslibFrontier.Crypto.Protocols.BCS.Basic
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhpFastOpProg.DelMoveLiveOm
 public import CslibFrontier.Foundations.Combinatorics.Sunflower.Implication

@@ -44,8 +44,13 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 import CslibFrontier.Foundations.Data.Nat.Log
 import Mathlib.Data.Nat.Size
 
+-- The final evaluator reuses the internal buffered-query specification for its callbacks.
 import all CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.NativeReplay
+-- The proof composes the internal layer sweep with the seed search and verdict stages.
 import all CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.NativeLayerSweep
+
+-- Seed retry and verdict processing reuse the internal buffered register transitions.
+import all CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.NativeLayerQueries
 
 /-!
 # Unambiguous evaluation of compiled semi-unbounded circuits
