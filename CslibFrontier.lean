@@ -2287,6 +2287,7 @@ public import CslibFrontier.Crypto.Protocols.SigmaProtocol.ForkingReduction
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Controller
 public import CslibFrontier.Computability.Complexity.Classes.Space.Nondeterministic.Savitch
 public import CslibFrontier.Languages.Probabilistic.QueriesWith.Cost
+public import CslibFrontier.Crypto.Protocols.MPC.Sacrifice
 public import CslibFrontier.Algorithms.Lean.Query.Arith.Karatsuba.Defs
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.QueryTake
 public import CslibFrontier.DataStructure.Rope.WordRAM.OfList
