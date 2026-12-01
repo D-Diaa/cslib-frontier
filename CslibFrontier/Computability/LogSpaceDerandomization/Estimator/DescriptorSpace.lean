@@ -31,6 +31,7 @@ the budget of the task are arguments.
 
 * `Desc.InRange.length_encDesc_le`: the descriptors of a group of slack `d` have length `O(d)`.
 * `budget_descOfNat`: the descriptor of a number.
+* `budget_descCount`: the number of descriptors within a budget that covers the slack.
 * `budget_descExponent`, `budget_descBudget`, `budget_descSteps`, `budget_descWord`: the exponent,
   the budget, the number of steps and the word of a descriptor.
 * `budget_descDiffLt`, `budget_descWordLt`: the tests of the difference and of the word.
@@ -87,6 +88,17 @@ theorem Desc.InRange.length_encDesc_le {D : Desc m} {l N d : ℕ} (h : D.InRange
 /-! ### Decoding -/
 
 variable {α : Type} {encIn : α ↪ List Bool} {Bs : α → ℕ}
+
+/-- The number of descriptors for fixed walk length per unit slack and fixed port count can be
+computed within any workspace bound that covers the slack. -/
+theorem budget_descCount (m l N : ℕ) {d : α → ℕ}
+    (hd : ComputableInSpace d encIn encNat Bs) (hb : d ≼ Bs) :
+    ComputableInSpace (fun x => descCount m l N (d x)) encIn encNat Bs :=
+  budget_natMul (budget_const 2) (budget_natMul (budget_const (kindCount m))
+    (budget_natMul (budget_natMul (budget_const 2) hd) (budget_natMul hd
+      (budget_natMul (budget_const N) (budget_natMul (budget_const N)
+        (budget_natPow_constBase 614656 (budget_natMul (budget_const (4 * l)) hd)
+          (.const_mul (4 * l) hb)))))))
 
 /-- **The descriptor of a number**, within the budget. -/
 theorem budget_descOfNat (m : ℕ) {N d c : α → ℕ} (hN : ComputableInSpace N encIn encNat Bs)
