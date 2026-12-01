@@ -5,6 +5,7 @@ Authors: Christian Reitwiessner
 -/
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorIncrementProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTermProc
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductPortDigit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVisit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.SinglePortDigit
 
@@ -122,7 +123,7 @@ example :
     let left (s : ℕ × Bool) : Option (Fin 1 × (ℕ × Bool)) := some (0, (s.1 + 1, s.2))
     let right (s : ℕ × Bool) := (true, (s.1, !s.2))
     let undo (_ : Fin 1) (s : ℕ × Bool) := (s.1 - 1, s.2)
-    let script := (ProductVisit.proc 1).script ()
+    let script := (ProductVisit.proc 1 false).script ()
     script.run (ProductVisit.oracle (fun _ => true) left (fun _ => false) right undo) (4, false) =
         (false, (4, false)) ∧
       script.run (ProductVisit.oracle (fun _ => true) left (fun _ => true) right undo) (4, false) =
@@ -178,3 +179,18 @@ example :
       (fun _ (s : Bool) => (Cslib.StreamArithmetic.toDig 1, !s)) true =
         (Cslib.StreamArithmetic.zeroDig, true) := by
   exact run_singlePortDigitProc false _ _ Cslib.StreamArithmetic.zeroDig (by simp)
+
+-- A right read returns the value at the midpoint and the cursor returns to the source.
+example :
+    let left (s : ℕ) : Option (Fin 1 × ℕ) := some (0, s + 3)
+    let right (s : ℕ) : Fin 3 × ℕ := (if s = 7 then 2 else 1, s)
+    let undo (_ : Fin 1) (s : ℕ) := s - 3
+    ((ProductVisit.proc 1 (0 : Fin 3)).script ()).run
+      (ProductVisit.oracle (fun _ => true) left (fun _ => true) right undo) 4 = (2, 4) := by
+  dsimp only
+  rw [ProductVisit.run_proc]
+  rfl
+
+-- The rounded side is two at modulus three and exponent one, giving midpoint factor 81/256.
+example : (midScaleDigit 3 1 1).val = 0 ∧ (midScaleDigit 3 1 2).val = 1 := by
+  decide

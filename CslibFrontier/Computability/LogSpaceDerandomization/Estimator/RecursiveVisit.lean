@@ -69,11 +69,12 @@ variable {S : Type} {K : ℕ}
 /-- Run the restoring product procedure on a stored descriptor. The right visit runs the
 terminal check at its endpoint, using the original environment. The callbacks supply the
 two child row operations and the inverse of the left move. -/
-noncomputable def restoringProductVisit (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+noncomputable def restoringProductVisit {R : Type} [Fintype R] (fallback : R)
+    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
     (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ)
     (left : RowCallData m → S → Option (Fin K × S))
-    (right : RowCallData m → (ℕ → Bool) → S → Bool × S)
-    (undo : RowCallData m → Fin K → S → S) (s : S) : Bool × S :=
+    (right : RowCallData m → (ℕ → Bool) → S → R × S)
+    (undo : RowCallData m → Fin K → S → S) (s : S) : R × S :=
   let first := D.firstRowCall p τ rounds N M d P σ
   let second := D.secondRowCall p τ rounds N M d P σ
   let visit := D.visitContext p τ M d P σ
@@ -82,22 +83,42 @@ noncomputable def restoringProductVisit (D : Desc m) (p : EstimatorParams) (τ :
   let goRight s := (do
     let r ← second
     let v ← visit
-    return right r (τ.frame.terminalFits P m v.terminalExponent v.word σ) s).getD (false, s)
-  ((ProductVisit.proc K).script ()).run
+    return right r (τ.frame.terminalFits P m v.terminalExponent v.word σ) s).getD (fallback, s)
+  ((ProductVisit.proc K fallback).script ()).run
     (ProductVisit.oracle source (fun s => first.bind fun r => left r s) midpoint goRight
       (fun token s => first.elim s fun r => undo r token s)) s
 
-/-- A product visit restores the caller's cursor if the right visit restores its own cursor
-and the left port token reverses the left move. -/
-theorem restoringProductVisit_cursor (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+/-- The guarded visit obtains the right operation's result at the admitted midpoint and
+passes its returned state to the inverse left move. -/
+theorem restoringProductVisit_at_midpoint {R : Type} [Fintype R] (fallback : R)
+    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
     (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ)
     (left : RowCallData m → S → Option (Fin K × S))
-    (right : RowCallData m → (ℕ → Bool) → S → Bool × S)
+    (right : RowCallData m → (ℕ → Bool) → S → R × S)
+    (undo : RowCallData m → Fin K → S → S) (s z : S)
+    (first second : RowCallData m) (v : DescVisitData) (token : Fin K)
+    (hk : D.kind = .product) (hv : D.visitPrelude p τ M d P σ (cursor s) = some v)
+    (hf : D.firstRowCall p τ rounds N M d P σ = some first)
+    (hs : D.secondRowCall p τ rounds N M d P σ = some second)
+    (hl : left first s = some (token, z)) (hm : first.acceptsMidpoint P (cursor z)) :
+    let r := right second (τ.frame.terminalFits P m v.terminalExponent v.word σ) z
+    D.restoringProductVisit fallback p τ rounds N M d P σ cursor left right undo s =
+      (r.1, undo first token r.2) := by
+  rw [restoringProductVisit, ProductVisit.run_proc]
+  simp [hk, hv, hf, hs, hl, hm, D.visitContext_eq_some_of_visitPrelude hv]
+
+/-- A product visit restores the caller's cursor if the right visit restores its own cursor
+and the left port token reverses the left move. -/
+theorem restoringProductVisit_cursor {R : Type} [Fintype R] (fallback : R)
+    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ)
+    (left : RowCallData m → S → Option (Fin K × S))
+    (right : RowCallData m → (ℕ → Bool) → S → R × S)
     (undo : RowCallData m → Fin K → S → S) (s : S)
     (hright : ∀ r check z, cursor (right r check z).2 = cursor z)
     (hundo : ∀ {r token z}, left r s = some (token, z) → ∀ t, cursor t = cursor z →
       cursor (undo r token t) = cursor s) :
-    cursor (D.restoringProductVisit p τ rounds N M d P σ cursor left right undo s).2 =
+    cursor (D.restoringProductVisit fallback p τ rounds N M d P σ cursor left right undo s).2 =
       cursor s := by
   unfold restoringProductVisit
   apply ProductVisit.run_proc_cursor
@@ -125,7 +146,7 @@ theorem restoringProductVisit_succeeds (D : Desc m) (p : EstimatorParams) (τ : 
     (hleft : ∀ r s, (left r s).map (fun b => cursor b.2) = lookup r (cursor s))
     (hright : ∀ r check s, (right r check s).1 = ((lookup r (cursor s)).filter check).isSome)
     (s : S) :
-    (D.restoringProductVisit p τ rounds N M d P σ cursor left right undo s).1 =
+    (D.restoringProductVisit false p τ rounds N M d P σ cursor left right undo s).1 =
       (D.recursiveVisit p τ rounds N M d P σ lookup (cursor s)).isSome := by
   rw [restoringProductVisit, ProductVisit.run_proc, recursiveVisit]
   cases hvisit : D.visitPrelude p τ M d P σ (cursor s) with

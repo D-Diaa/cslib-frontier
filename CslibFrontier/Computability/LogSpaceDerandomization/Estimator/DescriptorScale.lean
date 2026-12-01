@@ -24,6 +24,7 @@ factors are powers of two. The sign of a contribution is handled separately.
 
 ## Main results
 
+* `midScaleDigit_value` and `budget_midScaleDigit`: the factor of a product midpoint.
 * `descriptorScaleDigit_space`: the coefficient digit is a native arithmetic leaf.
 * `descriptorScaleDigit_value`: the output stream agrees with the coefficient in the
   increment unit, for an admissible descriptor.
@@ -222,5 +223,37 @@ theorem descriptorScaleDigit_value {P : ℕ} [Fact P.Prime]
     rw [abs_of_nonneg (by positivity), div_le_one (by exact_mod_cast hpos)]
     exact_mod_cast hnum
   exact ⟨hv.trans hratio, hv ▸ hn⟩
+
+/-- A digit of the midpoint factor of a product, as the fourth power of the ratio of the
+modulus to its rounded side multiplied by the power of two. -/
+def midScaleDigit (P l t : ℕ) : Dig :=
+  constDig (P ^ 4) ((2 ^ l * sideData P l) ^ 4) t
+
+/-- The midpoint factor is a native arithmetic leaf when the budget covers the exponent
+and digit place. -/
+theorem budget_midScaleDigit {α : Type} {enc : α ↪ List Bool} {S P l t : α → ℕ}
+    (hP : ComputableInSpace P enc encNat S) (hl : ComputableInSpace l enc encNat S)
+    (ht : ComputableInSpace t enc encNat S) (hlb : l ≼ S) (htb : t ≼ S) :
+    ComputableInSpace (fun x => midScaleDigit (P x) (l x) (t x)) enc encDig S :=
+  budget_constDig (budget_natPow hP 4)
+    (budget_natPow (budget_natMul (budget_twoPow hl hlb) (budget_sideData hP hl)) 4) ht htb
+
+/-- The midpoint digit stream represents the factor used by the product line. -/
+theorem midScaleDigit_value (P l : ℕ) [Fact P.Prime] :
+    (streamVal fun t => (midScaleDigit P l t).val) = midScale P l := by
+  have hP := (Fact.out : P.Prime).pos
+  have hside : 0 < sideData P l := by rw [sideData_eq_side]; exact side_pos _ _ hP
+  have hden : 0 < ((2 : ℕ) ^ l * sideData P l) ^ 4 := by positivity
+  have hden' : (0 : ℝ) < (((2 : ℕ) ^ l * sideData P l) ^ 4 : ℕ) := by exact_mod_cast hden
+  have heq : ((P ^ 4 : ℕ) : ℝ) / ((((2 : ℕ) ^ l * sideData P l) ^ 4 : ℕ) : ℝ) = midScale P l := by
+    rw [midScale, rate, gridMass, sideData_eq_side]
+    have hp : (0 : ℝ) < P := by exact_mod_cast hP
+    have hl : (0 : ℝ) < side P l := by exact_mod_cast side_pos P l hP
+    push_cast
+    field_simp
+  have hnum' : ((P ^ 4 : ℕ) : ℝ) ≤ ((((2 : ℕ) ^ l * sideData P l) ^ 4 : ℕ) : ℝ) :=
+    (div_le_one hden').mp (heq ▸ (midScale_mem (P := P) l).2)
+  have hnum : P ^ 4 ≤ ((2 : ℕ) ^ l * sideData P l) ^ 4 := by exact_mod_cast hnum'
+  exact (streamVal_constDig hnum hden).trans heq
 
 end Matrix.HierarchyParams.H4RankEnvironment

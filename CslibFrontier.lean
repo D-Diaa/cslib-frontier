@@ -11276,6 +11276,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDra
 public import CslibFrontier.Computability.PolyTime.CSP.Edge.Forest.Agreement
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.ReferenceSpokeEmbedding
 public import CslibFrontier.DataStructure.SearchTree.PointerMachine.Update
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductPortDigit
 public import CslibFrontier.Computability.Streaming.JoinSize
 public import CslibFrontier.Computability.Complexity.Problems.NCL.ConstraintGraph.RowOrder
 public import CslibFrontier.Logics.FirstOrder.Ordered.QFNumeric
