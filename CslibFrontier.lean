@@ -4753,6 +4753,7 @@ public import CslibFrontier.Algorithms.WordRAM.Refuter4n.TruthTable
 public import CslibFrontier.Foundations.Data.BitString.CyclicDifference.Boundary
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.InputFromTape
 public import CslibFrontier.Crypto.Protocols.Commitment.World
+public import CslibFrontier.Computability.Complexity.Classes.BPP.PHCollapse
 public import CslibFrontier.DataStructure.PriorityQueue.FibonacciHeap.ExtractMin
 public import CslibFrontier.Foundations.Data.Code.AsymptoticallyGood
 public import CslibFrontier.Foundations.Combinatorics.Digraph.Layered.Subdivision
@@ -6854,6 +6855,7 @@ public import CslibFrontier.Computability.Distributed.SharedMemory.Universal
 public import CslibFrontier.Computability.Complexity.Classes.Hierarchy.Space
 public import CslibFrontier.Logics.Propositional.CSP.ExactlyOne
 public import CslibFrontier.Languages.Probabilistic.Oracle.RunState
+public import CslibFrontier.Computability.Complexity.Classes.BPP.TruthTableDerandomization
 public import CslibFrontier.Computability.Complexity.Problems.STCON.WeightedSubdivisionCall
 public import CslibFrontier.Crypto.Computational.GGM.Security
 public import CslibFrontier.Computability.Complexity.Problems.NCL.QBF.Matrix
