@@ -691,6 +691,12 @@ section Run
 
 variable {σ : Type} {oracle : Q → σ → β × σ} {noop : Q}
 
+theorem run_ask (q : Par → Q) (f : Par × β → R)
+    (hq : ComputableInSpace q encP encQ fun p => (encP p).length)
+    (hf : ComputableInSpace f (encPair encP encB) encR fun p => (encPair encP encB p).length)
+    (x : Par) (s : σ) : ((ask q f hq hf).script x).run oracle s =
+      (f (x, (oracle (q x) s).1), (oracle (q x) s).2) := rfl
+
 theorem run_seqScript (p : Script Q β R) (k : R → Script Q β R') {s s' : σ} {r : R}
     (hp : p.run oracle s = (r, s')) (hn : (oracle noop s').2 = s') :
     (seqScript noop p k).run oracle s = (k r).run oracle s' := by

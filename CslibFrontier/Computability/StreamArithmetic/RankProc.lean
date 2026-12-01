@@ -1,0 +1,207 @@
+/-
+Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Christian Reitwiessner
+-/
+
+module
+-- upstream: candidate
+
+public import CslibFrontier.Computability.StreamArithmetic.RecipDigit
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
+
+/-!
+# The rank of indexed streams as a procedure
+
+The operands are streams with the indices below a bound. Two of them are compared by the automaton
+`Cslib.SignedDigitStream.cmpStep` on their prefixes. A frame holds indices, a count, the state of
+the comparison and a distance, so it is short.
+
+## Main definitions
+
+* `Cslib.StreamArithmetic.cmpProc`: the comparison of two operands.
+
+## Main results
+
+* `Cslib.StreamArithmetic.run_cmpProc`: the comparison of the prefixes.
+-/
+
+public section
+
+namespace Cslib.StreamArithmetic
+
+open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace Cslib.SignedDigitStream
+
+/-- The digit zero. -/
+@[expose] def zeroDig : Dig := ⟨0, by decide⟩
+
+/-- The stream of an index; no index is the stream zero. -/
+@[expose] def optStream (x : ℕ → ℕ → Dig) : Option ℕ → ℕ → Dig
+  | none, _ => zeroDig
+  | some i, j => x i j
+
+section Cmp
+
+variable {encQ : Option (ℕ × ℕ) ↪ List Bool} (encB : Dig ↪ List Bool)
+  (hQ : ComputableInSpace (fun q : ℕ × ℕ => some q) (encPair encNat encNat) encQ
+    fun q => (encPair encNat encNat q).length)
+
+/-- The parameters of a comparison: the last place and the two indices. -/
+abbrev CmpPar : Type := ℕ × Option ℕ × Option ℕ
+
+abbrev encCmpPar : CmpPar ↪ List Bool :=
+  encPair encNat (encPair (encOption encNat) (encOption encNat))
+
+/-- The request of a digit of an operand. -/
+@[expose] def askOpt (a : Option ℕ) (j : ℕ) : Option (ℕ × ℕ) := a.map fun i => (i, j)
+
+/-- The digit of an operand, from the answer. -/
+@[expose] def optDig (a : Option ℕ) (d : Dig) : Dig := if a.isSome then d else zeroDig
+
+section Budget
+
+variable {α : Type} {enc : α ↪ List Bool} {S : α → ℕ} {a : α → Option ℕ} {j : α → ℕ} {d : α → Dig}
+
+include hQ in
+theorem budget_askOpt (ha : ComputableInSpace a enc (encOption encNat) S)
+    (hj : ComputableInSpace j enc encNat S) :
+    ComputableInSpace (fun x => askOpt (a x) (j x)) enc encQ S := by
+  have h := optionElimSnd (encP := encNat) (encA := encNat) (encE := encQ)
+    (f := fun _ => none) (g := fun q : ℕ × ℕ => some (q.2, q.1)) (budget_const none)
+    (budget_comp_linear hQ (budget_prod (snd encNat encNat) (fst encNat encNat)))
+  refine (budget_comp_linear h (budget_prod hj ha)).of_enc_eq fun x => ?_
+  dsimp only
+  rcases a x with _ | i <;> rfl
+
+theorem budget_optDig (ha : ComputableInSpace a enc (encOption encNat) S)
+    (hd : ComputableInSpace d enc encB S) :
+    ComputableInSpace (fun x => optDig (a x) (d x)) enc encB S :=
+  (budget_ite (budget_optionIsSome ha) hd (budget_const zeroDig)).of_enc_eq fun _ => rfl
+
+end Budget
+
+/-- The parameters of a round. -/
+noncomputable abbrev encCmpRound : CmpPar × Cmp × ℕ ↪ List Bool :=
+  encPair encCmpPar (encPair (encFinite Cmp) encNat)
+
+/-- The request of the first operand. -/
+@[expose] def cmpAsk₁ (c : CmpPar × Cmp × ℕ) : Option (ℕ × ℕ) := askOpt c.1.2.1 (c.1.1 - c.2.2)
+
+/-- The request of the second operand. -/
+@[expose] def cmpAsk₂ (c : CmpPar × Cmp × ℕ) : Option (ℕ × ℕ) := askOpt c.1.2.2 (c.1.1 - c.2.2)
+
+/-- The state after two digits. -/
+def cmpFin (q : (Cmp × Dig) × Dig) : Cmp :=
+  ⟨cmpStep q.1.1 (q.1.2.val - q.2.val), cmpStep_mem_Icc _ _⟩
+
+theorem cmpFin_val (q : (Cmp × Dig) × Dig) :
+    (cmpFin q).val = cmpStep q.1.1 (q.1.2.val - q.2.val) := by rfl
+
+/-- The state after both digits. -/
+@[expose] def cmpNext (c : CmpPar × Cmp × ℕ) (d d' : Dig) : Cmp := cmpFin ((c.2.1, d), d')
+
+include hQ in
+theorem cmpAsk_space : ComputableInSpace cmpAsk₁ encCmpRound encQ
+      (fun c => (encCmpRound c).length) ∧
+    ComputableInSpace cmpAsk₂ encCmpRound encQ (fun c => (encCmpRound c).length) := by
+  have hc : ComputableInSpace (fun c : CmpPar × Cmp × ℕ => c.1) encCmpRound encCmpPar
+    (fun c => (encCmpRound c).length) := fst _ _
+  have hm : ComputableInSpace (fun c : CmpPar × Cmp × ℕ => c.2.2) encCmpRound encNat
+    (fun c => (encCmpRound c).length) := (snd encCmpPar (encPair (encFinite Cmp) encNat)).snd'
+  exact ⟨budget_askOpt hQ hc.snd'.fst' (budget_natSub hc.fst' hm),
+    budget_askOpt hQ hc.snd'.snd' (budget_natSub hc.fst' hm)⟩
+
+theorem cmpDig_space : ComputableInSpace
+    (fun q : (CmpPar × Cmp × ℕ) × Dig => optDig q.1.1.2.1 q.2) (encPair encCmpRound encB) encB
+      fun q => (encPair encCmpRound encB q).length := by
+  have hc : ComputableInSpace (fun q : (CmpPar × Cmp × ℕ) × Dig => q.1) (encPair encCmpRound encB)
+    encCmpRound fun q => (encPair encCmpRound encB q).length := fst _ _
+  exact budget_optDig encB hc.fst'.snd'.fst' (snd encCmpRound encB)
+
+theorem cmpNext_space : ComputableInSpace
+    (fun q : ((CmpPar × Cmp × ℕ) × Dig) × Dig => cmpNext q.1.1 q.1.2 (optDig q.1.1.1.2.2 q.2))
+    (encPair (encPair encCmpRound encB) encB) (encFinite Cmp)
+      fun q => (encPair (encPair encCmpRound encB) encB q).length := by
+  have hq : ComputableInSpace (fun q : ((CmpPar × Cmp × ℕ) × Dig) × Dig => q.1)
+    (encPair (encPair encCmpRound encB) encB) (encPair encCmpRound encB)
+      fun q => (encPair (encPair encCmpRound encB) encB q).length := fst _ _
+  have hc := hq.fst'
+  have hd := hq.snd'
+  have hd' := budget_optDig encB hc.fst'.snd'.snd' (snd (encPair encCmpRound encB) encB)
+  have hs := hc.snd'.fst'
+  exact budget_finite (encC := encFinite Cmp) cmpFin (budget_prod (budget_prod hs hd) hd')
+
+/-- A round of a comparison: read a digit of both operands. -/
+noncomputable def cmpRound : Proc encCmpRound encQ encB (encFinite Cmp) :=
+  (Proc.ask (encR := encB) cmpAsk₁ (fun q => optDig q.1.1.2.1 q.2) (cmpAsk_space hQ).1
+    (cmpDig_space encB)).seq
+    (Proc.ask (encP := encPair encCmpRound encB) (fun q => cmpAsk₂ q.1)
+      (fun q => cmpNext q.1.1 q.1.2 (optDig q.1.1.1.2.2 q.2))
+      (budget_comp_linear (cmpAsk_space hQ).2 (fst encCmpRound encB)) (cmpNext_space encB)) none
+
+/-- **The comparison of two operands** by their prefixes through the place `K`. -/
+noncomputable def cmpProc : Proc encCmpPar encQ encB (encFinite Cmp) :=
+  (cmpRound encB hQ).forDown none (fun _ => ⟨0, by decide⟩) (fun x => x.1 + 1) (budget_const _)
+    (budget_natAdd (fst _ _) (budget_const 1)) (fun _ _ _ => True) (fun _ => trivial)
+    (fun _ _ _ _ _ _ _ => trivial)
+
+variable {σ : Type} {oracle : Option (ℕ × ℕ) → σ → Dig × σ} {s : σ} {x : ℕ → ℕ → Dig}
+
+theorem run_cmpRound {c : CmpPar × Cmp × ℕ}
+    (hx : ∀ i j, c.1.2.1 = some i ∨ c.1.2.2 = some i → oracle (some (i, j)) s = (x i j, s))
+    (hn : (oracle none s).2 = s) :
+    ((cmpRound encB hQ).script c).run oracle s =
+      (⟨cmpStep c.2.1 ((optStream x c.1.2.1 (c.1.1 - c.2.2)).val -
+        (optStream x c.1.2.2 (c.1.1 - c.2.2)).val), cmpStep_mem_Icc _ _⟩, s) := by
+  have hask (a : Option ℕ) (ha : ∀ i, a = some i → c.1.2.1 = some i ∨ c.1.2.2 = some i) (j : ℕ) :
+      (oracle (askOpt a j) s).2 = s ∧ optDig a (oracle (askOpt a j) s).1 = optStream x a j := by
+    rcases a with _ | i
+    · exact ⟨hn, rfl⟩
+    · have h := hx i j (ha i rfl)
+      simp only [askOpt, Option.map_some, h, optDig, Option.isSome_some, ↓reduceIte, optStream,
+        and_self]
+  obtain ⟨h₁, h₁'⟩ := hask c.1.2.1 (fun i h => .inl h) (c.1.1 - c.2.2)
+  obtain ⟨h₂, h₂'⟩ := hask c.1.2.2 (fun i h => .inr h) (c.1.1 - c.2.2)
+  have hfst : ((Proc.ask (encR := encB) cmpAsk₁ (fun q => optDig q.1.1.2.1 q.2) (cmpAsk_space hQ).1
+      (cmpDig_space encB)).script c).run oracle s =
+        (optStream x c.1.2.1 (c.1.1 - c.2.2), s) := by
+    rw [Proc.run_ask]
+    exact Prod.ext h₁' h₁
+  rw [cmpRound, Proc.script_seq, Proc.run_seqScript _ _ hfst hn, Proc.run_ask]
+  refine Prod.ext (Subtype.ext ?_) h₂
+  change (cmpFin ((c.2.1, _), optDig c.1.2.2 (oracle (askOpt c.1.2.2 (c.1.1 - c.2.2)) s).1)).val = _
+  rw [h₂', cmpFin_val]
+
+/-- **The procedure compares the prefixes.** -/
+theorem run_cmpProc {c : CmpPar}
+    (hx : ∀ i j, c.2.1 = some i ∨ c.2.2 = some i → oracle (some (i, j)) s = (x i j, s))
+    (hn : (oracle none s).2 = s) : ((cmpProc encB hQ).script c).run oracle s =
+      (⟨cmpPrefix (fun j => (optStream x c.2.1 j).val) (fun j => (optStream x c.2.2 j).val) c.1,
+        cmpPrefix_mem_Icc _ _ _⟩, s) := by
+  rw [cmpProc, Proc.run_forDown hn c fun r i => run_cmpRound encB hQ (c := (c, r, i)) hx hn]
+  refine Prod.ext (Subtype.ext ?_) rfl
+  have h (n : ℕ) (hn : n ≤ c.1 + 1) : (((List.range (c.1 + 1)).reverse.take n).foldl
+      (fun (r : Cmp) i => (⟨cmpStep r ((optStream x c.2.1 (c.1 - i)).val -
+        (optStream x c.2.2 (c.1 - i)).val), cmpStep_mem_Icc _ _⟩ : Cmp)) ⟨0, by decide⟩).val =
+      if n = 0 then 0 else cmpPrefix (fun j => (optStream x c.2.1 j).val)
+        (fun j => (optStream x c.2.2 j).val) (n - 1) := by
+    induction n with
+    | zero => rfl
+    | succ n ih =>
+      rw [List.take_add_one, List.foldl_append, List.getElem?_reverse (by simpa using hn),
+        List.length_range, List.getElem?_range (by omega), Option.toList_some, List.foldl_cons,
+        List.foldl_nil]
+      dsimp only
+      rw [ih (by omega), show c.1 - (c.1 + 1 - 1 - n) = n by omega]
+      rcases n with _ | n
+      · simp [cmpPrefix]
+      · simp [cmpPrefix]
+  have h' := h (c.1 + 1) le_rfl
+  rw [List.take_of_length_le (by simp)] at h'
+  simpa using h'
+
+end Cmp
+
+end Cslib.StreamArithmetic
