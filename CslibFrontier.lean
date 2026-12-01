@@ -10169,6 +10169,7 @@ public import CslibFrontier.Computability.Complexity.Classes.Hierarchy.TinyDesc
 public import CslibFrontier.Foundations.Data.Nat.Fib
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Counting.Sequential
 public import CslibFrontier.Computability.Complexity.Classes.Oracle.Deterministic
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FoldRight
 public import CslibFrontier.Crypto.Computational.Commitment.Guessing
 public import CslibFrontier.Computability.Probabilistic.Oracle.Parameter
 public import CslibFrontier.Computability.Circuit.Rational.Generator
