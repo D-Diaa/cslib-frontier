@@ -9311,6 +9311,7 @@ public import CslibFrontier.Computability.Complexity.Problems.NCL.ConstraintGrap
 public import CslibFrontier.Crypto.Protocols.FRI.Soundness.BinarySoundness
 public import CslibFrontier.Foundations.Algebra.FiniteMagnitude
 public import CslibFrontier.Computability.Circuit.Rational.Rectangular
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Proc
 public import CslibFrontier.Computability.Communication.Lifting.ExponentLifting
 public import CslibFrontier.Logics.SecondOrder.Grounding
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.IncidenceNetwork
