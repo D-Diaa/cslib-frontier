@@ -69,7 +69,7 @@ open Classical in
 /-- **The estimate at one vertex.** For constants `c` that depend on the hierarchy parameters only:
 if a matrix has at most `2 ^ L` vertices and `P` is a prime between `2 ^ (c.field * L)` and twice
 this number, then at most a quarter of the environments that retain the primary copy of a vertex
-have an estimate that differs from the solution by more than `1 / 4`. -/
+have an estimate that that differs from the solution by more than `1 / 32`. -/
 theorem exists_start_estimate (HP : FourthRootHierarchyParams 16 1 16 32 8) : ∃ c : StartParams,
     ∀ (L P : ℕ) [Fact P.Prime] (B : HierarchyBase HP), 3 ≤ L → B.n ≤ 2 ^ L →
       2 ^ (c.field * L) < P → P ≤ 2 ^ (c.field * L + 1) →
@@ -77,7 +77,7 @@ theorem exists_start_estimate (HP : FourthRootHierarchyParams 16 1 16 32 8) : �
         (1 - B.matrix) *ᵥ q = e → 0 ≤ q → q ≤ 1 → 0 ≤ e → e ≤ 1 → ∀ x : Fin (B.size 0),
         let z := B.embed P L hL (primary B x L)
         let R : Finset (Environment P 3) := {σ | (startTask P L).frame.X (copyBase P HP) σ z}
-        R.Nonempty ∧ (#{σ ∈ R | 1 / 4 < |q x - (estimates (c.toParams L) B
+        R.Nonempty ∧ (#{σ ∈ R | 1 / 32 < |q x - (estimates (c.toParams L) B
           (extendVec (B.embed P 0 h0) e) (8 * c.budget * L)).vec (startTask P L) σ z|} : ℝ) ≤
             1 / 4 * #R := by
   obtain ⟨pad, ζ, η, Cb, A, hζ, hCb, hd, htr⟩ := exists_trusted (HP := HP)
@@ -144,7 +144,7 @@ theorem exists_start_estimate (HP : FourthRootHierarchyParams 16 1 16 32 8) : �
   refine ⟨hne, ?_⟩
   have hcard : (0 : ℝ) < #R := by exact_mod_cast hne.card_pos
   have hfar := sub_rewardVec_mem_Icc hfit (hsize 0 (Nat.zero_le _)) hq hq0 hq1 x
-  have hn8 : (B.n : ℝ) * ((2 : ℝ) ^ 3)⁻¹ ^ L ≤ 1 / 8 := by
+  have hn8 : (B.n : ℝ) * ((2 : ℝ) ^ 3)⁻¹ ^ L ≤ 1 / 64 := by
     have h1 : (B.n : ℝ) ≤ 2 ^ L := by exact_mod_cast hn
     have h2 : ((2 : ℝ) ^ 3)⁻¹ ^ L = (2 ^ L)⁻¹ * ((4 : ℝ)⁻¹) ^ L := by
       rw [inv_pow, ← inv_pow 2 L, ← mul_pow, ← inv_pow]; norm_num
@@ -157,17 +157,17 @@ theorem exists_start_estimate (HP : FourthRootHierarchyParams 16 1 16 32 8) : �
   set E := (estimates (c.toParams L) B e₀ M).vec (startTask P L)
   have htail := retained_vertex_tail_le (p := 4) (N := (P : ℝ)) (u := rate L)
     (X := (startTask P L).frame.X (copyBase P HP)) (mul_pos hP0 (rate_pos L))
-    (fun σ y => w y - E σ y) z hne (η := 1 / 8) (by norm_num)
-  have hsub : #{σ ∈ R | 1 / 4 < |q x - E σ z|} ≤ #{σ ∈ R | 1 / 8 < |w z - E σ z|} := by
+    (fun σ y => w y - E σ y) z hne (η := 1 / 64) (by norm_num)
+  have hsub : #{σ ∈ R | 1 / 32 < |q x - E σ z|} ≤ #{σ ∈ R | 1 / 64 < |w z - E σ z|} := by
     refine card_le_card fun σ hσ => ?_
     obtain ⟨hσR, hσ'⟩ := mem_filter.1 hσ
     refine mem_filter.2 ⟨hσR, ?_⟩
     have h1 : q x - w z ∈ Set.Icc 0 _ := hfar
-    have h2 : |q x - w z| ≤ 1 / 8 := by rw [abs_of_nonneg h1.1]; exact h1.2.trans hn8
+    have h2 : |q x - w z| ≤ 1 / 64 := by rw [abs_of_nonneg h1.1]; exact h1.2.trans hn8
     have h4 := abs_sub_le (q x) (w z) (E σ z)
     linarith
   have hallow : (P : ℝ) * (Cb * allowance A M ((startTask P L).rank HP.k) L L) ^ 4 ≤
-      1 / 4 * (1 / 8) ^ 4 := by
+      1 / 4 * (1 / 64) ^ 4 := by
     have hPr : (P : ℝ) ≤ 2 ^ (((2 + D + r) * L + 1 : ℕ) : ℝ) := by
       rw [Real.rpow_natCast]; exact_mod_cast hP'
     have hCb0 : 0 ≤ Cb := by linarith
@@ -184,7 +184,7 @@ theorem exists_start_estimate (HP : FourthRootHierarchyParams 16 1 16 32 8) : �
           congr 1
           push_cast
           ring
-      _ ≤ 2 ^ (-14 : ℝ) := by
+      _ ≤ 2 ^ (-26 : ℝ) := by
           refine Real.rpow_le_rpow_of_exponent_le (by norm_num) ?_
           have hM : (M : ℝ) = 8 * D * L := by simp only [M]; push_cast; ring
           have hD : (D : ℝ) = 100 + r + 4 * b + 4 * A + 4 * A * stageLag HP.k := by
@@ -199,13 +199,13 @@ theorem exists_start_estimate (HP : FourthRootHierarchyParams 16 1 16 32 8) : �
             4 * A + 4 * A * stageLag HP.k * L by ring, hD]
           nlinarith
       _ ≤ _ := by
-          rw [show (-14 : ℝ) = -((14 : ℕ) : ℝ) by norm_num, Real.rpow_neg (by norm_num),
+          rw [show (-26 : ℝ) = -((26 : ℕ) : ℝ) by norm_num, Real.rpow_neg (by norm_num),
             Real.rpow_natCast]
           norm_num
   have hratio : (P : ℝ) * rate L / R.dens ≤ P := by
     rw [div_le_iff₀ hpos, hdens]
     exact mul_le_mul_of_nonneg_left (rate_le_gridMass L) hP0.le
-  have hfin : (#{σ ∈ R | 1 / 8 < |w z - E σ z|} : ℝ) / #R ≤ 1 / 4 := by
+  have hfin : (#{σ ∈ R | 1 / 64 < |w z - E σ z|} : ℝ) / #R ≤ 1 / 4 := by
     refine htail.trans ?_
     rw [div_le_iff₀ (by norm_num)]
     refine le_trans ?_ hallow
