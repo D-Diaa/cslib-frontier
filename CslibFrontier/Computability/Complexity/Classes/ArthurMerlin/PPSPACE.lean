@@ -7,7 +7,7 @@ Authors: Christian Reitwiessner
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Complexity.Classes.ArthurMerlin.Games.PolyRounds
+public import CslibFrontier.Computability.Complexity.Classes.GameShape
 
 /-!
 # Public-coin interactive proofs with polynomially many moves
@@ -25,14 +25,14 @@ unbounded-error threshold of `IPP`, with public-coin game values used for accept
 
 namespace Cslib.Complexity
 
-open Turing.MultiTapeTM AMGame
+open Turing.MultiTapeTM GameShape
 
 /-- The public-coin interactive proof class with a polynomial-time schedule and verifier.
 Membership is equivalent to the optimal acceptance probability being strictly above one half. -/
 @[expose] public def PPSPACE {α : Type} (enc : α ↪ List Bool) : Set (Set α) :=
-  {A | ∃ (shape : ℕ → List (AMMove × ℕ)) (V : α × List Bool → Bool),
-    ComputableInPolyTime shape encUnary encAMShape ∧
+  {A | ∃ (shape : ℕ → GameShape) (V : α × List Bool → Bool),
+    ComputableInPolyTime shape encUnary encGameShape ∧
       ComputableInPolyTime V (encPair enc encBits) encBool ∧
-      ∀ a, a ∈ A ↔ 1 / 2 < value true (shape (enc a).length) (fun t => (V (a, t)).toNat)}
+      ∀ a, a ∈ A ↔ 1 / 2 < evalRat true (shape (enc a).length) fun t => ((V (a, t)).toNat : ℚ)}
 
 end Cslib.Complexity
