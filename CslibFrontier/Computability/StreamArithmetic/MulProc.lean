@@ -705,16 +705,111 @@ theorem length_encNat_le_of_lt {r n : ℕ} (h : r < 2 ^ n) : (encNat r).length �
   rw [length_encNat_eq_size]
   exact Nat.size_le.2 h
 
-/-- The length of the frames that a band saves at a request of a digit. -/
-theorem length_mulBands_le {t : ℕ} {z : (mulBands encB hQ).Z} {i : Fin 2} {j : ℕ}
+/-- A frame that a round saves at a request of a digit, and the place. -/
+theorem saves_mulRound {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b) {c : Par4}
+    {z : (mulRound encB hQ).Z} {i : Fin 2} {j : ℕ}
+    (h : (mulRound encB hQ).Saves c z (some (i, j))) :
+    ((mulRound encB hQ).enc z).length ≤ 2 * b + 3 ∧ c.e + c.m ≤ c.s + bandMargin c.k ∧
+      j ≤ otherPlace c.s c.k c.m c.e := by
+  have hX {j : ℕ} (h : some (i, j) = c.askX) : c.e + c.m ≤ c.s + bandMargin c.k ∧
+      j ≤ otherPlace c.s c.k c.m c.e := by
+    rw [Par4.askX] at h
+    split_ifs at h with hv
+    have hv' : ValidPair c.s c.k c.m c.e c.side := of_decide_eq_true hv
+    simp only [Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨-, rfl⟩ := h
+    refine ⟨hv'.1, ?_⟩
+    have h₂ := hv'.2
+    rw [placePair]
+    split_ifs at h₂ ⊢
+    · exact le_rfl
+    · exact h₂
+  have hY {j : ℕ} (h : some (i, j) = c.askY) : c.e + c.m ≤ c.s + bandMargin c.k ∧
+      j ≤ otherPlace c.s c.k c.m c.e := by
+    rw [Par4.askY] at h
+    split_ifs at h with hv
+    have hv' : ValidPair c.s c.k c.m c.e c.side := of_decide_eq_true hv
+    simp only [Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨-, rfl⟩ := h
+    refine ⟨hv'.1, ?_⟩
+    have h₂ := hv'.2
+    rw [placePair]
+    split_ifs at h₂ ⊢
+    · exact h₂.le
+    · exact le_rfl
+  have henc₁ : ∀ z : Unit, (encSum encUnit (encPair encB (encOption encUnit))
+      (Sum.inl z : Unit ⊕ Dig × Option Unit)).length ≤ 2 * b + 3 := by
+    intro z
+    rw [encSum_inl, List.length_cons]
+    have : (encUnit z).length = 0 := rfl
+    omega
+  have henc₂ : ∀ (d : Dig) (z : Unit), (encSum encUnit (encPair encB (encOption encUnit))
+      (Sum.inr (d, some z) : Unit ⊕ Dig × Option Unit)).length ≤ 2 * b + 3 := by
+    intro d z
+    rw [encSum_inr, List.length_cons, length_encPair]
+    have := hB d
+    have : (encOption encUnit (some z)).length = 1 := rfl
+    dsimp only
+    omega
+  rcases z with z | ⟨d, o⟩
+  · exact ⟨henc₁ z, hX h⟩
+  · obtain ⟨-, ⟨-, h⟩ | ⟨z', hz', h⟩⟩ := h
+    · exact absurd h (by simp)
+    · obtain rfl : o = some z' := hz'
+      exact ⟨henc₂ d z', hY h⟩
+
+/-- **The length of the frames that a product saves** at a request of a digit is linear in the
+distance of its place to that of the result. -/
+theorem length_mulBands_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b) {t : ℕ}
+    {z : (mulBands encB hQ).Z} {i : Fin 2} {j : ℕ}
     (h : (mulBands encB hQ).Saves t z (some (i, j))) :
-    ((mulBands encB hQ).enc z).length ≤ 40 * (t + 20 - j) + 16 * Nat.card Dig + 1000 := by
+    ((mulBands encB hQ).enc z).length ≤ 20 * (t + 16 - j) + 2 * b + 400 := by
   obtain ⟨r₀, k, z₁, hk, hr₀, h, hz⟩ := Proc.saves_forDown h (by simp)
-  obtain ⟨r₁, m, z₂, hm, hm', hr₁, h, hz₁⟩ := Proc.saves_forRange h (by simp)
-  obtain ⟨r₂, e, z₃, -, he, hr₂, h, hz₂⟩ := Proc.saves_forRange h (by simp)
-  obtain ⟨r₃, b, z₄, -, hb, hr₃, h, hz₃⟩ := Proc.saves_forRange h (by simp)
+  obtain ⟨r₁, m, z₂, hm, -, hr₁, h, hz₁⟩ := Proc.saves_forRange h (by simp)
+  obtain ⟨r₂, e, z₃, -, -, hr₂, h, hz₂⟩ := Proc.saves_forRange h (by simp)
+  obtain ⟨r₃, c, z₄, -, hc, hr₃, h, hz₃⟩ := Proc.saves_forRange h (by simp)
+  obtain ⟨hz₄, hsum, hj⟩ := saves_mulRound encB hQ hB h
   have hkb : roundBand t k = k := min_eq_left hk.le
-  sorry
+  have hr₁' : r₁ < 2 ^ (4 + bandMargin k) := by rw [← hkb]; exact hr₁
+  have hr₂' : r₂ < 2 ^ (4 + bandMargin k) := by rw [← hkb]; exact hr₂ hr₁
+  have hr₃' : r₃ < 2 ^ (4 + bandMargin k) := by rw [← hkb]; exact hr₃ (hr₂ hr₁)
+  have h₀ := length_encNat_le_of_lt hr₀
+  have h₁ := length_encNat_le_of_lt hr₁'
+  have h₂ := length_encNat_le_of_lt hr₂'
+  have h₃ := length_encNat_le_of_lt hr₃'
+  have hke := length_encNat_le_self k
+  have hme := length_encNat_le_self m
+  have hee := length_encNat_le_self e
+  have hce := length_encNat_le_self c
+  have hm' : bandStart k ≤ m := by rw [← hkb]; exact hm
+  have hpow : 2 ^ k ≤ 2 * bandStart k + 1 := by
+    rcases k with _ | k
+    · simp [bandStart]
+    · simp [bandStart, pow_succ]; omega
+  have hk2 : k < 2 ^ k := Nat.lt_two_pow_self
+  have hμ : bandMargin k = 16 + bandStart k / 4 := rfl
+  have hμ' : bandMargin (k + 1) = 16 + 2 ^ k / 4 := rfl
+  have hs : Par4.k (((((t, r₀, k), r₁, m), r₂, e), r₃, c) : Par4) = k := hkb
+  rw [hs] at hsum hj
+  simp only [Par4.e, Par4.m, Par4.s, otherPlace] at hsum hj
+  have hc' : c < 2 := hc
+  clear hr₀ hr₁ hr₂ hr₃ hr₁' hr₂' hr₃' hc h hm hs hkb hk
+  rw [hμ] at h₁ h₂ h₃ hsum hj
+  rw [hμ'] at h₀
+  have hT : e + m ≤ (t + 16 - j) + bandStart k / 4 := by omega
+  generalize t + 16 - j = T at *
+  generalize bandStart k = B at *
+  generalize 2 ^ k = X at *
+  have e₀ : ((mulBands encB hQ).enc z).length = 4 * (encNat r₀).length + 2 * (encNat k).length +
+    ((mulBand encB hQ).enc z₁).length + 5 := hz
+  have e₁ : ((mulBand encB hQ).enc z₁).length = 4 * (encNat r₁).length + 2 * (encNat m).length +
+    ((mulDiag encB hQ).enc z₂).length + 5 := hz₁
+  have e₂ : ((mulDiag encB hQ).enc z₂).length = 4 * (encNat r₂).length + 2 * (encNat e).length +
+    ((mulSide encB hQ).enc z₃).length + 5 := hz₂
+  have e₃ : ((mulSide encB hQ).enc z₃).length = 4 * (encNat r₃).length + 2 * (encNat c).length +
+    ((mulRound encB hQ).enc z₄).length + 5 := hz₃
+  clear hz hz₁ hz₂ hz₃
+  omega
 
 end Saves
 
