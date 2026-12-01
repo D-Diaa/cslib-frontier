@@ -3,8 +3,8 @@ Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Christian Reitwiessner
 -/
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.BinOutputDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ClampedEntry
-import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowOutputDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetentionInputProc
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 
@@ -136,3 +136,10 @@ example :
   · rw [show expr.eval (a 1) = _ from h 1 (by norm_num)]
     norm_num [a, NumExpr.eval, hρ,
       Matrix.FourthRootHierarchyParams.NormalizedRow.clip, min_def, max_def]
+
+
+-- The two neighboring offsets fall on opposite sides of the routing transition.
+example :
+    copyBinRouting 6 7 false = .uniform ∧ copyBinRouting 6 8 true = .transition true ∧
+      copyBinRouting 6 9 false = .onlyPrimary false ∧ copyBinRouting 100 0 true = .uniform := by
+  decide

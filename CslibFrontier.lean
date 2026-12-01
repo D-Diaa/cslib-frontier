@@ -1358,6 +1358,7 @@ public import CslibFrontier.Computability.WangTile.Robinson.FreeGrid.Basic
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.DegreeOptionPrimitives
 public import CslibFrontier.Foundations.Data.Nat.SqrtLog.Budget
 public import CslibFrontier.Algorithms.Lean.CDCL.Watched
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.TaskOutputDigits
 public import CslibFrontier.Computability.Interactive.Basic
 public import CslibFrontier.Computability.StreamArithmetic.PrefixProc
 public import CslibFrontier.Computability.Distributed.Paxos.Quorums
@@ -2396,6 +2397,7 @@ public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Decision.VisitorSetup
 public import CslibFrontier.Computability.MCSP.FormulaMagnification
 public import CslibFrontier.DataStructure.SearchTree.PointerMachine.Structured.ReconnectContext
 public import CslibFrontier.Logics.FirstOrder.FiniteVariable.Hintikka
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.BinOutputDigits
 public import CslibFrontier.Computability.Circuit.Boolean.Modular.PartialProduct.PolyTime
 public import CslibFrontier.Logics.Propositional.CSP.Occurrence.ScopeReindex
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Embedding.EdgeDeletion

@@ -254,14 +254,14 @@ namespace RetentionInputDigits
 variable {ι : Type} (x : RetentionInputDigits ι)
 
 /-- The three leaves read the last clamped row and its padded rank, all in the last clamp unit. -/
-noncomputable def rowOutputOperand (pos : ℕ → Option ι) (K count : ℕ) (y : ι) :
+@[expose] noncomputable def rowOutputOperand (pos : ℕ → Option ι) (K count : ℕ) (y : ι) :
     RowOutputInput → ℕ → Dig
   | .first => x.entry y 0
   | .second => x.entry y 1
   | .rank => x.finalRankDigits pos K count
 
 /-- The arithmetic digits of the row output. -/
-noncomputable def rowOutputDigits (expr : NumExpr RowOutputInput) (pos : ℕ → Option ι)
+@[expose] noncomputable def rowOutputDigits (expr : NumExpr RowOutputInput) (pos : ℕ → Option ι)
     (K count : ℕ) (y : ι) (t : ℕ) : Dig :=
   NumCtx.dig (x.rowOutputOperand pos K count y) ⟨.main expr, t, 0⟩
 
