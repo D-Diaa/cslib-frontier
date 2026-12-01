@@ -361,7 +361,8 @@ theorem loopAns_space
     (hnext : ComputableInSpace next (encPair encP encI) (encOption encI)
       fun x => (encPair encP encI x).length)
     (hf : ∀ x, first x = (items x).head?)
-    (hn : ∀ x L i L', items x = L ++ i :: L' → next (x, i) = L'.head?) (Inv : Par → Option ι → R → Prop)
+    (hn : ∀ x L i L', items x = L ++ i :: L' → next (x, i) = L'.head?) (Inv : Par → Option ι → R →
+      Prop)
     (hI : ∀ x, Inv x (items x).head? (init x))
     (hs : ∀ x L i L' r r', items x = L ++ i :: L' → Inv x (some i) r → p.Res (x, r, i) r' →
       Inv x L'.head? r') :
@@ -404,7 +405,8 @@ theorem loopAns_space
     have hround (r : R) (i : ι) (L : List ι) (hi : next (x, i) = L.head?) (him : i ∈ items x)
         (hLm : ∀ j ∈ L, j ∈ items x) (hr : Inv x (some i) r)
         (hrr : ∀ r', p.Res (x, r, i) r' → Inv x L.head? r')
-        (hL : ∀ r' c, Inv x L.head? r' → L ≠ [] → Script.Follows (fun c : Option ((R × ι) × Option p.Z) × Option β =>
+        (hL : ∀ r' c, Inv x L.head? r' → L ≠ [] → Script.Follows (fun c : Option ((R × ι) × Option
+          p.Z) × Option β =>
           c.1.elim (.inr (init x)) fun y =>
             loopAns p noop next ((x, y.1), again p (x, y.1) y.2 c.2))
           (fun z q => ∃ y, z = some y ∧ y.1.2 ∈ items x ∧ Inv x (some y.1.2) y.1.1 ∧

@@ -811,6 +811,44 @@ theorem length_mulBands_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b) {
   clear hz hz₁ hz₂ hz₃
   omega
 
+/-- **The length of the frames that the procedure of a product saves** at a request of a digit. -/
+theorem length_mulProc_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b) {t : ℕ}
+    {z : (mulProc encB hQ).Z} {i : Fin 2} {j : ℕ}
+    (h : (mulProc encB hQ).Saves t z (some (i, j))) :
+    ((mulProc encB hQ).enc z).length ≤ 20 * (t + 16 - j) + 2 * b + 500 := by
+  have henc₁ : ∀ z : (mulRes encB hQ).Z, ((mulProc encB hQ).enc (Sum.inl z)).length =
+      ((mulBands encB hQ).enc z).length + 1 := fun z => by
+    change (encSum _ _ (Sum.inl z)).length = _
+    rw [encSum_inl, List.length_cons]
+    rfl
+  have henc₂ : ∀ (r : ℕ) (z : (mulBands encB hQ).Z),
+      ((mulProc encB hQ).enc (Sum.inr (r, some z))).length =
+        2 * (encNat r).length + ((mulBands encB hQ).enc z).length + 3 := by
+    have h : ∀ (r : ℕ) (z : (mulBands encB hQ).Z),
+        (encSum (mulBands encB hQ).enc (encPair encNat (encOption (mulBands encB hQ).enc))
+          (Sum.inr (r, some z))).length =
+          2 * (encNat r).length + ((mulBands encB hQ).enc z).length + 3 := fun r z => by
+      rw [encSum_inr, List.length_cons, length_encPair, encOption_some, List.length_cons]
+      dsimp only
+      omega
+    exact h
+  rcases z with z | ⟨r, o⟩
+  · have hz := length_mulBands_le encB hQ hB (t := t) (z := z) (i := i) (j := j) h
+    refine (henc₁ z).le.trans ?_
+    omega
+  · obtain ⟨⟨r', hr', hr⟩, ⟨-, h⟩ | ⟨z, hz, h⟩⟩ := h
+    · exact absurd h (by simp)
+    · obtain rfl : o = some z := hz
+      have hz := length_mulBands_le encB hQ hB (t := t - 1) (z := z) (i := i) (j := j) h
+      have hr₀ : r < 2 ^ 20 := by
+        have h₁ : r' < 2 ^ (4 + bandMargin 0) := hr'
+        have h₂ : r = r' / 2 ^ mulBaseMargin := hr
+        rw [h₂]
+        exact (Nat.div_le_self _ _).trans_lt h₁
+      have hrl := length_encNat_le_of_lt hr₀
+      refine (henc₂ r z).le.trans ?_
+      omega
+
 end Saves
 
 end Proc

@@ -25,3 +25,9 @@
   (g) frames of the estimator, replay of parameters, spec by induction on w, tours (E2 done), decision.
 - PRs: #9671 (recursion; waits for delta review and a coordinator decision on repeated whole reviews), #9709 <- #9710 <- #9711
   (estimator accuracy, endpoint `exists_start_estimate`). Deletion of superseded files (11k lines + tests) after #9711.
+
+### Update: E4 settled
+- `StreamArithmetic/MulProc`: `run_mulProc` (digits of `mulApprox`), `length_mulProc_le` (saved frame <= 20 (t+16-j) + 2b + 500).
+  `Proc` now has `Res` (possible results) and loop invariants with the position; `forRange`, `forDown`, `saves_forRange`, `saves_forDown`.
+  Lesson: store indices that are small when the place is near the clock (bands descending); clocks in unary in the parameters.
+- Open: a `noop` request saves at most O(t) (bound for structural requests), not yet stated for products.
