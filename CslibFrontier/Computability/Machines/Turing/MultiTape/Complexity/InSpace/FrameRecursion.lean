@@ -79,7 +79,7 @@ variable (body : (((φ × Option β) × List φ) × σ) × α → ((φ × φ) �
 
 /-- `Runs body T encF a l c n r`: above the waiting frames `l`, control with the frame, the
 returned value and the state `c` returns the value and the state `r`. The budget of every step,
-with the cost of the frames that wait above `l`, is at most `n` plus the cost of `l`. -/
+and the cost of the frames that wait at that step, are at most `n` plus the cost of `l`. -/
 inductive Runs : List φ → (φ × Option β) × σ → ℕ → β × σ → Prop
   /-- The body returns a value. -/
   | ret {l : List φ} {c : φ × Option β} {s s' : σ} {v : β} {n : ℕ} :
@@ -150,10 +150,10 @@ private def deliver (d : φ) (l : List φ) (r : β × σ) : Registers φ β σ :
 private def advance (d : φ) (l : List φ) (q : ((φ × φ) ⊕ β) × σ) : Registers φ β σ :=
   q.1.elim (fun c => ⟨(((c.2, none), c.1 :: l), q.2), false⟩) fun v => deliver d l (v, q.2)
 
-/-- A round of the loop. -/
-private def step (d : φ) (body : (((φ × Option β) × List φ) × σ) × α → ((φ × φ) ⊕ β) × σ)
-    (p : Registers φ β σ × α) : Option (Registers φ β σ) :=
-  if p.1.done then none else some (advance d p.1.control.1.2 (body (p.1.control, p.2)))
+/-- A round of the loop, for a body that reads the part `proj` of the control. -/
+private def step {χ : Type} (d : φ) (proj : ((φ × Option β) × List φ) × σ → χ)
+    (body : χ × α → ((φ × φ) ⊕ β) × σ) (p : Registers φ β σ × α) : Option (Registers φ β σ) :=
+  if p.1.done then none else some (advance d p.1.control.1.2 (body (proj p.1.control, p.2)))
 
 section Space
 
@@ -191,31 +191,34 @@ private theorem advance_inSpace (d : φ) :
     (budget_prod hp.fst' (budget_prod hp.snd' hl))).of_enc_eq fun p => ?_
   rcases p with ⟨⟨c | v, s⟩, l⟩ <;> rfl
 
-private theorem step_inSpace (d : φ)
-    {body : (((φ × Option β) × List φ) × σ) × α → ((φ × φ) ⊕ β) × σ}
-    {T : (((φ × Option β) × List φ) × σ) × α → ℕ}
-    (hbody : ComputableInSpace body
-      (encPair (encPair (encPair (encPair encF (encOption encB)) (encList encF)) encS) encA)
+private theorem step_inSpace {χ : Type} {encX : χ ↪ List Bool} (d : φ)
+    {proj : ((φ × Option β) × List φ) × σ → χ} {body : χ × α → ((φ × φ) ⊕ β) × σ}
+    {T : χ × α → ℕ}
+    (hproj : ComputableInLogSpace proj
+      (encPair (encPair (encPair encF (encOption encB)) (encList encF)) encS) encX)
+    (hbody : ComputableInSpace body (encPair encX encA)
       (encPair (encSum (encPair encF encF) encB) encS) T) :
-    ComputableInSpace (step d body) (encPair (encRegisters φ β σ encF encB encS) encA)
+    ComputableInSpace (step d proj body) (encPair (encRegisters φ β σ encF encB encS) encA)
       (encOption (encRegisters φ β σ encF encB encS)) fun p =>
         (encRegisters φ β σ encF encB encS p.1).length + Nat.log2 (encA p.2).length +
-          if p.1.done then 0 else T (p.1.control, p.2) +
+          if p.1.done then 0 else T (proj p.1.control, p.2) +
             (encRegisters φ β σ encF encB encS p.1).length + Nat.log2 (encA p.2).length := by
   have hreg : ComputableInSpace (fun p : Registers φ β σ × α => p.1)
       (encPair (encRegisters φ β σ encF encB encS) encA) (encRegisters φ β σ encF encB encS)
       fun p => (encRegisters φ β σ encF encB encS p.1).length + Nat.log2 (encA p.2).length :=
     (ComputableInLogSpace.fst _ encA).inSpace_context (.of_le fun _ => Nat.le_add_right _ _)
-  have hproj : ComputableInLogSpace (fun p : Registers φ β σ × α => (p.1.control, p.2))
+  have hcontrol : ComputableInLogSpace (fun p : Registers φ β σ × α => p.1.control)
       (encPair (encRegisters φ β σ encF encB encS) encA)
-      (encPair (encPair (encPair (encPair encF (encOption encB)) (encList encF)) encS) encA) := by
+      (encPair (encPair (encPair encF (encOption encB)) (encList encF)) encS) := by
     fun_prop
-  have hbody' : ComputableInSpace (fun p : Registers φ β σ × α => body (p.1.control, p.2))
+  have hbody' : ComputableInSpace
+      (fun p : Registers φ β σ × α => body (proj p.1.control, p.2))
       (encPair (encRegisters φ β σ encF encB encS) encA)
       (encPair (encSum (encPair encF encF) encB) encS)
-      fun p => T (p.1.control, p.2) + (encRegisters φ β σ encF encB encS p.1).length +
+      fun p => T (proj p.1.control, p.2) + (encRegisters φ β σ encF encB encS p.1).length +
         Nat.log2 (encA p.2).length :=
-    (hbody.comp_logSpace hproj).weaken ⟨3, fun p => by
+    (hbody.comp_logSpace (f := fun p : Registers φ β σ × α => (proj p.1.control, p.2))
+      (.pair (hproj.comp' hcontrol) (.snd _ encA))).weaken ⟨3, fun p => by
       have := log2_length_encPair_le (encRegisters φ β σ encF encB encS) encA p
       dsimp only
       omega⟩
@@ -281,45 +284,6 @@ private theorem ends_of_runs {K M k : ℕ} {z : Registers φ β σ}
     dsimp only
     rwa [hb]
 
-/-- A run in which the body pays, besides its budget, the logarithm of what it reads. -/
-private theorem runs_add_log {encA : α ↪ List Bool} {K M k : ℕ}
-    (hk : ∀ p, (encPair (encSum (encPair encF encF) encB) encS (body p)).length ≤ k * (T p + 1))
-    (hM : k * (K + 1) ≤ M) {l : List φ} {c : (φ × Option β) × σ} {n : ℕ} {r : β × σ}
-    (h : Runs body T encF a l c n r) (hK : cost encF l + n ≤ K) (hc : Short encF encB encS M c) :
-    ((encB r.1).length ≤ M ∧ (encS r.2).length ≤ M) ∧
-      Runs body (fun p => T p + Nat.log2 (encPair (encPair (encPair (encPair encF (encOption encB))
-        (encList encF)) encS) encA p).length) encF a l c
-        (n + (30 * M + 10 * K + Nat.log2 (encA a).length + 40)) r := by
-  have hout {p} (hp : T p ≤ K) :
-      (encPair (encSum (encPair encF encF) encB) encS (body p)).length ≤ M :=
-    (hk p).trans ((Nat.mul_le_mul_left k (by omega)).trans hM)
-  have hlog {l : List φ} {c : (φ × Option β) × σ} (hl : cost encF l ≤ K)
-      (hc : Short encF encB encS M c) : Nat.log2 (encPair (encPair (encPair (encPair encF
-        (encOption encB)) (encList encF)) encS) encA (((c.1, l), c.2), a)).length ≤
-        30 * M + 10 * K + Nat.log2 (encA a).length + 40 := by
-    obtain ⟨hc₁, hc₂, hc₃⟩ := hc
-    have hl' := CallStack.length_encList_le encF l
-    have h := log2_length_encPair_le (encPair (encPair (encPair encF (encOption encB))
-      (encList encF)) encS) encA (((c.1, l), c.2), a)
-    simp only [length_encPair] at h ⊢
-    omega
-  induction h with
-  | @ret l c s s' v n hb hT =>
-    have hl := hout (hT.trans (by omega))
-    have hg := hlog (l := l) (c := (c, s)) (by omega) hc
-    rw [hb, length_encPair, encSum_inr, List.length_cons] at hl
-    exact ⟨by dsimp only at hl ⊢; omega, .ret hb (by dsimp only at hg ⊢; omega)⟩
-  | @call l c s s' saved child n n₁ n₂ r₁ r₂ hb hT _ _ hn₁ hn₂ ih₁ ih₂ =>
-    have hl := hout (hT.trans (by omega))
-    have hg := hlog (l := l) (c := (c, s)) (by omega) hc
-    rw [hb, length_encPair, encSum_inl, List.length_cons, length_encPair] at hl
-    dsimp only at hl
-    obtain ⟨hr₁, h₁⟩ := ih₁ (by rw [cost_cons]; omega)
-      ⟨by dsimp only; omega, by simp, by dsimp only; omega⟩
-    obtain ⟨hr₂, h₂⟩ := ih₂ (by omega)
-      ⟨by dsimp only; omega, by simpa using hr₁.1, hr₁.2⟩
-    exact ⟨hr₂, .call hb (by dsimp only at hg ⊢; omega) h₁ h₂ (by omega) (by omega)⟩
-
 end Invariant
 
 end FrameRecursion
@@ -331,21 +295,19 @@ open FrameRecursion
 variable {encA : α ↪ List Bool} {encF : φ ↪ List Bool} {encB : β ↪ List Bool}
   {encS : σ ↪ List Bool}
 
-/-- **Recursion with readable waiting frames.** The body takes a frame, the value that a call has
-just returned to it, if any, the waiting frames, the innermost first, the shared state and the
-input. It answers `(.inl (saved, child), s)` to call the frame `child` on the state `s` and resume
-the frame `saved`, or `(.inr v, s)` to return `v` and leave the state `s`. Let the body be
-computable within a budget `T`, and on every input `a` let the first frame run within the space
-`B a`. Then the value and the final state are computable within space `O(S + B + log n)` on inputs
-of length `n`. The constant does not depend on the depth of the recursion. -/
-theorem recWithRuns {body : (((φ × Option β) × List φ) × σ) × α → ((φ × φ) ⊕ β) × σ}
-    {init : α → φ × σ} {f : α → β × σ} {S B : α → ℕ}
-    {T : (((φ × Option β) × List φ) × σ) × α → ℕ}
+/-- **Recursion with a body that reads a part of the registers**, given by a logspace projection
+`proj` of the frame in control, the returned value, the waiting frames and the state. The budget of
+the body is that on this part. -/
+theorem recWithRuns_proj {χ : Type} {encX : χ ↪ List Bool}
+    {proj : ((φ × Option β) × List φ) × σ → χ} {body : χ × α → ((φ × φ) ⊕ β) × σ}
+    {init : α → φ × σ} {f : α → β × σ} {S B : α → ℕ} {T : χ × α → ℕ}
+    (hproj : ComputableInLogSpace proj
+      (encPair (encPair (encPair encF (encOption encB)) (encList encF)) encS) encX)
     (hinit : ComputableInSpace init encA (encPair encF encS) S)
-    (hbody : ComputableInSpace body
-      (encPair (encPair (encPair (encPair encF (encOption encB)) (encList encF)) encS) encA)
+    (hbody : ComputableInSpace body (encPair encX encA)
       (encPair (encSum (encPair encF encF) encB) encS) T)
-    (h : ∀ a, Runs body T encF a [] (((init a).1, none), (init a).2) (B a) (f a)) :
+    (h : ∀ a, Runs (fun p => body (proj p.1, p.2)) (fun p => T (proj p.1, p.2)) encF a []
+      (((init a).1, none), (init a).2) (B a) (f a)) :
     ComputableInSpace f encA (encPair encB encS)
       fun a => S a + B a + Nat.log2 (encA a).length := by
   rcases isEmpty_or_nonempty α with hα | ⟨⟨a₀⟩⟩
@@ -364,14 +326,16 @@ theorem recWithRuns {body : (((φ × Option β) × List φ) × σ) × α → ((�
       (budget_prod (budget_prod (budget_prod hinit.fst' (budget_const none)) (budget_const []))
         hinit.snd') (budget_const false)
   have hends (a : α) := ends_of_runs (encB := encB) (encS := encS) (d := d)
-    (z := deliver d [] (f a)) (K := B a) (M := M a) hk (by dsimp only [M]; omega) (h a) (by simp)
+    (z := deliver d [] (f a)) (K := B a) (M := M a) (fun p => hk (proj p.1, p.2)) (by dsimp only [M]; omega)
+    (h a) (by simp)
     (by
       have := hc₀ a
       simp only [length_encPair] at this
       refine ⟨?_, by simp, ?_⟩ <;> dsimp only [M] <;> omega)
   have hloop := loopWith_of_invariant (f := fun a => deliver d [] (f a)) (B := W)
-    (fun a m s => Ends body T encF encB encS a d (B a) (M a) (deliver d [] (f a)) m s)
-    hstart (step_inSpace d hbody) (fun a => (hends a).2 0 (.stop rfl))
+    (fun a m s => Ends (fun p => body (proj p.1, p.2)) (fun p => T (proj p.1, p.2)) encF encB encS
+      a d (B a) (M a) (deliver d [] (f a)) m s)
+    hstart (step_inSpace d hproj hbody) (fun a => (hends a).2 0 (.stop rfl))
     (fun a m s s' h hs => by
       cases h with
       | stop => simp [FrameRecursion.step, deliver] at hs
@@ -393,6 +357,7 @@ theorem recWithRuns {body : (((φ × Option β) × List φ) × σ) × α → ((�
         omega
       | @step m c hT hc hl =>
         obtain ⟨hc₁, hc₂, hc₃⟩ := hc
+        dsimp only at hT
         have h₂ := CallStack.length_encList_le encF c.1.2
         simp only [Bool.false_eq_true, ↓reduceIte, encRegisters_apply, encRegistersFields,
           length_encPair, encBool_apply, List.length_singleton]
@@ -412,40 +377,24 @@ theorem recWithRuns {body : (((φ × Option β) × List φ) × σ) × α → ((�
   rw [h₃]
   omega
 
-/-- **Recursion with a body that reads a part of the registers**, given by a logspace projection
-`proj` of the frame in control, the returned value, the waiting frames and the state. The budget of
-the body is that on this part. -/
-theorem recWithRuns_proj {χ : Type} {encX : χ ↪ List Bool}
-    {proj : ((φ × Option β) × List φ) × σ → χ} {body : χ × α → ((φ × φ) ⊕ β) × σ}
-    {init : α → φ × σ} {f : α → β × σ} {S B : α → ℕ} {T : χ × α → ℕ}
-    (hproj : ComputableInLogSpace proj
-      (encPair (encPair (encPair encF (encOption encB)) (encList encF)) encS) encX)
+/-- **Recursion with readable waiting frames.** The body takes a frame, the value that a call has
+just returned to it, if any, the waiting frames, the innermost first, the shared state and the
+input. It answers `(.inl (saved, child), s)` to call the frame `child` on the state `s` and resume
+the frame `saved`, or `(.inr v, s)` to return `v` and leave the state `s`. Let the body be
+computable within a budget `T`, and on every input `a` let the first frame run within the space
+`B a`. Then the value and the final state are computable within space `O(S + B + log n)` on inputs
+of length `n`. The constant does not depend on the depth of the recursion. -/
+theorem recWithRuns {body : (((φ × Option β) × List φ) × σ) × α → ((φ × φ) ⊕ β) × σ}
+    {init : α → φ × σ} {f : α → β × σ} {S B : α → ℕ}
+    {T : (((φ × Option β) × List φ) × σ) × α → ℕ}
     (hinit : ComputableInSpace init encA (encPair encF encS) S)
-    (hbody : ComputableInSpace body (encPair encX encA)
+    (hbody : ComputableInSpace body
+      (encPair (encPair (encPair (encPair encF (encOption encB)) (encList encF)) encS) encA)
       (encPair (encSum (encPair encF encF) encB) encS) T)
-    (h : ∀ a, Runs (fun p => body (proj p.1, p.2)) (fun p => T (proj p.1, p.2)) encF a []
-      (((init a).1, none), (init a).2) (B a) (f a)) :
+    (h : ∀ a, Runs body T encF a [] (((init a).1, none), (init a).2) (B a) (f a)) :
     ComputableInSpace f encA (encPair encB encS)
-      fun a => S a + B a + Nat.log2 (encA a).length := by
-  obtain ⟨c₀, hc₀⟩ := hinit.length_le
-  obtain ⟨k, hk⟩ := hbody.length_le
-  let M (a : α) : ℕ := c₀ * (S a + 1) + k * (B a + 1)
-  have hbody' := hbody.comp_logSpace (f := fun p : (((φ × Option β) × List φ) × σ) × α =>
-    (proj p.1, p.2)) (.pair (hproj.comp' (.fst _ encA)) (.snd _ encA))
-  refine (recWithRuns hinit hbody' fun a => (runs_add_log (encB := encB) (encS := encS)
-    (K := B a) (M := M a) (fun p => hk (proj p.1, p.2)) (by dsimp only [M]; omega) (h a) (by simp)
-    (by
-      have := hc₀ a
-      simp only [length_encPair] at this
-      refine ⟨?_, by simp, ?_⟩ <;> dsimp only [M] <;> omega)).2).weaken
-    ⟨30 * c₀ + 30 * k + 60, fun a => ?_⟩
-  dsimp only [M]
-  generalize hL : S a + B a + Nat.log2 (encA a).length + 1 = L
-  have h₀ : c₀ * (S a + 1) ≤ c₀ * L := Nat.mul_le_mul_left c₀ (by omega)
-  have h₁ : k * (B a + 1) ≤ k * L := Nat.mul_le_mul_left k (by omega)
-  have h₃ : (30 * c₀ + 30 * k + 60) * L = 30 * (c₀ * L) + 30 * (k * L) + 60 * L := by ring
-  rw [h₃]
-  omega
+      fun a => S a + B a + Nat.log2 (encA a).length :=
+  recWithRuns_proj (proj := id) (.of_eq fun _ => rfl) hinit hbody h
 
 end ComputableInSpace
 
