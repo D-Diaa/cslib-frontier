@@ -170,6 +170,11 @@ variable (first : CountingAuxPDA k Symbol StackSym First)
 /-- A sequence enters the first machine's initial state. -/
 @[simp] theorem seq_q₀ : (first.seq second).q₀ = .inl first.q₀ := by simp [seq]
 
+/-- Starting a sequence enters its first phase with the same tapes and stack. -/
+theorem Sequential.start_seq {Source : Type*} (cfg : AuxPDA.Cfg k Symbol StackSym Source input) :
+    start (first.seq second) cfg = left second (start first cfg) := by
+  simp only [start, left, seq_q₀, Cfg.withState, Cfg.mapState, Option.elim_some]
+
 /-- Sequencing preserves the property that at most one occurrence is offered at each step. -/
 theorem seq_actions_length_le_one
     (hfirst : ∀ cfg : AuxPDA.Cfg k Symbol StackSym First input, (first.actions cfg).length ≤ 1)

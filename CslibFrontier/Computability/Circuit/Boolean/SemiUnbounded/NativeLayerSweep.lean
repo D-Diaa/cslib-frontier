@@ -9,40 +9,33 @@ module
 
 public import CslibFrontier.Init
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.ProofTreeReplay
-import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.GateAnswer
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.ReplayQuery
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.WeightGenerator
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.CompilerParametersSpace
-import CslibFrontier.Computability.Machines.AuxPDA.StackTransfer
 import CslibFrontier.Computability.Machines.AuxPDA.PrefixQuery
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.CopyWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.WorkWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.MarkedWorkReset
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.LayerScan
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Bit
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitList
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Sum
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.StoredCount
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.InputLength
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.CodecWordMachines
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.NativeCompiler
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordMoves
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordsCfg
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.Reverse
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Nat
 import CslibFrontier.Foundations.Data.Nat.BinarySize
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Log
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.Transducer.Copy
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Bit
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Sum
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Nat
 import Mathlib.Tactic.FinCases
 import Mathlib.Data.Nat.Log
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Justesen
-import CslibFrontier.Foundations.Data.Nat.Log
 import Mathlib.Data.Nat.Size
 
 -- The sweep uses ReplayBufferedQuery, replayQueryBudget, replayQuery_parameters,
@@ -3607,14 +3600,6 @@ private def layerCommandValueT (advance : Bool) : Transducer Bool (Fin 3 ⊕ Boo
     | inr copy => cases copy <;> cases b <;> decide +revert
   length_final_le _ := by decide
 
-private theorem layerCommandValueT_copy (advance : Bool) (word : List Bool) :
-    (layerCommandValueT advance).run (.inr true) word = word := by
-  induction word with
-  | nil => rfl
-  | cons bit rest ih =>
-    change bit :: (layerCommandValueT advance).run (.inr true) rest = bit :: rest
-    rw [ih]
-
 private theorem layerCommandValueT_run (value : LayerCommandValue) :
     (layerCommandValueT value.isLeft).run (layerCommandValueT value.isLeft).q₀
       (encOption encLayerControllerCommand (some (layerCommandOfValue value))) =
@@ -3626,7 +3611,7 @@ private theorem layerCommandValueT_run (value : LayerCommandValue) :
     rw [hword]
     change true :: (layerCommandValueT true).run (.inr true) (encNextLayerState state) =
       true :: encNextLayerState state
-    rw [layerCommandValueT_copy]
+    rw [MultiTapeTM.Transducer.run_eq_self _ _ (fun _ => rfl) rfl]
   | inr tally =>
     have hword : encOption encLayerControllerCommand (some (layerCommandOfValue (.inr tally))) =
         true :: true :: true :: encOption encNativeLayerTally tally := rfl
@@ -3634,7 +3619,7 @@ private theorem layerCommandValueT_run (value : LayerCommandValue) :
     change true ::
       (layerCommandValueT false).run (.inr true) (encOption encNativeLayerTally tally) =
         true :: encOption encNativeLayerTally tally
-    rw [layerCommandValueT_copy]
+    rw [MultiTapeTM.Transducer.run_eq_self _ _ (fun _ => rfl) rfl]
 
 private noncomputable def projectLayerCommandValue {m : ℕ}
     (advance : Bool) (e : Fin 3 ↪ Fin m) :=
@@ -5203,12 +5188,6 @@ private theorem layerSweepEntry_destination_injective {core capacity : ℕ}
   exact Fin.ext (hd.getElem_inj_iff.mp
     ((hget i).symm.trans ((congrArg Fin.val he).trans (hget j))))
 
-private theorem layerSweepEntry_keepsRequest {core capacity : ℕ}
-    (layout : ReplayVisitLayout core) (slot : Fin 6) (hslot : slot ≠ 5) :
-    layerSweepEntryDestination layout capacity slot ≠
-      layerAppendEmbedding (core + 2 + 4 + capacity) (layerFrameLayout (core + 2) capacity 1) :=
-  fun he => hslot (layerSweepEntry_destination_injective layout he)
-
 private theorem layerSweepEntry_outsideBank {core capacity : ℕ}
     (layout : ReplayVisitLayout core) (tape : Fin (core + 2 + 4 + capacity + 1))
     (hlo : core + 2 < tape.val) (hhi : tape.val < core + 2 + 4 + capacity) :
@@ -5470,8 +5449,7 @@ private theorem sequenceAuxPhases_correct {m n : ℕ}
     change last.2.runBranch (Sequential.start last.2 mid) after = some final at ha
     have hentry : Sequential.start (first.2.seq last.2) (cfg 0) =
         Sequential.left last.2 (Sequential.start first.2 (cfg 0)) := by
-      refine AuxPDA.Cfg.ext (Cfg.ext ?_ rfl rfl rfl rfl) rfl
-      exact congrArg some (seq_q₀ first.2 last.2)
+      exact Sequential.start_seq first.2 last.2 _
     have hfinish : Sequential.right (First := first.1) final =
         ⟨(cfg (Fin.last (n + 1))).tapes.withState none, (cfg (Fin.last (n + 1))).stack⟩ := rfl
     have hdone (indices out) (hu : first.2.runBranch (Sequential.start first.2 (cfg 0))
@@ -5788,8 +5766,7 @@ private theorem loadNativeLayerSweep_then {core capacity : ℕ} {Control : Type}
   have hentry : entry = Sequential.left sweep loadStart := by
     change Sequential.start call (layerSweepLoadEntry layout incoming) = _
     rw [hboundary]
-    refine AuxPDA.Cfg.ext (Cfg.ext ?_ rfl rfl rfl rfl) rfl
-    exact congrArg some (seq_q₀ loader.2 sweep)
+    exact Sequential.start_seq loader.2 sweep _
   have hs : Sequential.start sweep loaded = sweepStart := rfl
   have hmid (trace out) (hu : loader.2.runBranch loadStart trace = some out)
       (hf : out.Halted) : out = loaded := by
@@ -6670,17 +6647,13 @@ private theorem checkedNativeLayerSweep_finite {base capacity k : ℕ} {State Q 
     (h : k ≤ capacity) :
     Finite (layerMachineState (checkedNativeLayerSweep sweep status tm h)) := by
   change Finite (State ⊕ Option (Σ b : Bool, LayerContinuationState _ b))
-  have finiteCase (b : Bool) :
-      Finite (LayerContinuationState (layerMachineState (closeNativeLayerScan (base := base)
-        tm h)) b) := by
-    cases b
-    · exact inferInstanceAs (Finite Unit)
-    · change Finite (layerMachineState (closeNativeLayerScan (base := base) tm h))
-      dsimp only [closeNativeLayerScan, updatePackedReplayRegister, layerMachineState]
-      simp only [ite_true]
-      infer_instance
+  let _ : Finite (layerMachineState (closeNativeLayerScan (base := base) tm h)) := by
+    dsimp only [closeNativeLayerScan, updatePackedReplayRegister, layerMachineState]
+    simp only [ite_true]
+    infer_instance
   let _ : ∀ b, Finite (LayerContinuationState
-    (layerMachineState (closeNativeLayerScan (base := base) tm h)) b) := finiteCase
+    (layerMachineState (closeNativeLayerScan (base := base) tm h)) b) :=
+    layerContinuationState_finite
   infer_instance
 
 open MultiTapeTM in
@@ -7502,9 +7475,7 @@ private theorem nativeLayerSweepAfterSetup_correct {small big : ℕ} {Cold Ready
   let carry (c : AuxPDA.Cfg small Bool Bool State input) := c.embedTapes embedInto extra heads
   let readyLarge := carry ready
   have hEntry : entry = Sequential.left extended setup := by
-    refine AuxPDA.Cfg.ext (Cfg.ext ?_ rfl rfl rfl rfl) rfl
-    change some program.q₀ = some (Sum.inl writer.q₀)
-    exact congrArg some (seq_q₀ writer extended)
+    exact Sequential.start_seq writer extended _
   have hLoaded : Sequential.start extended loaded = readyLarge := rfl
   have hStop : loaded.Halted := rfl
   have hFinish : ∀ trace out, writer.runBranch setup trace = some out → out.Halted →
@@ -8007,8 +7978,7 @@ private theorem nativeLayerChildCall_correct {core capacity big : ℕ} {S : Type
   let afterLoad := Sequential.start call ready
   have hAfterLoad : Sequential.start call installed = afterLoad := rfl
   have hStart : start = Sequential.left call setup := by
-    refine AuxPDA.Cfg.ext (Cfg.ext ?_ rfl rfl rfl rfl) rfl
-    exact congrArg some (seq_q₀ loader call)
+    exact Sequential.start_seq loader call _
   have hUnique (trace out) (ht : loader.runBranch setup trace = some out) (hh : out.Halted) :
       out = installed := by
     have he := runBranch_unique_of_actions_length_le_one loader hDet ht hLoad' hh rfl
@@ -8085,50 +8055,6 @@ private structure LayerSweepRequestWriterTapes {small big : ℕ} (k : ℕ)
   destination : copy 0 = pad dest
   answer : copy 1 = query (Fin.last k).castSucc
   scratch : copy 2 = framing 2
-
-/-- A concrete writer layout using four tapes in addition to the query's work tapes.
-The sweep's tapes are kept at their original indices. -/
-private def LayerSweepRequestWriterTapes.appended (small k : ℕ) (dest : Fin small) :
-    LayerSweepRequestWriterTapes k (Fin.castAddEmb (k + 1 + 1 + 2)) dest := by
-  clear target
-  let pad : Fin small ↪ Fin (small + (k + 1 + 1 + 2)) := Fin.castAddEmb (k + 1 + 1 + 2)
-  let extra : Fin (k + 1 + 1 + 2) ↪ Fin (small + (k + 1 + 1 + 2)) := Fin.natAddEmb small
-  let query : Fin (k + 1 + 1) ↪ Fin (small + (k + 1 + 1 + 2)) :=
-    (Fin.castAddEmb 2).trans extra
-  let high : Fin 3 ↪ Fin (k + 1 + 1 + 2) :=
-    ⟨fun i => ⟨k + 1 + i.val, by have := i.isLt; omega⟩, fun _ _ h =>
-      Fin.ext (Nat.add_left_cancel (congrArg Fin.val h))⟩
-  let framing := high.trans extra
-  let slots := ![pad dest, query (Fin.last k).castSucc, framing 2]
-  let indices := [dest.val, small + k, small + (k + 1 + 2)]
-  have hSlots (i : Fin 3) : (slots i).val = indices[i.val]'i.isLt := by
-    fin_cases i <;> rfl
-  have hn : indices.Nodup := by
-    have hd := dest.isLt
-    simp [indices, List.nodup_cons]
-    omega
-  refine ⟨query, framing, ⟨slots, ?_⟩, rfl, ?_, ?_, ?_, rfl, rfl, rfl⟩
-  · intro i j e
-    exact Fin.ext (hn.getElem_inj_iff.mp
-      ((hSlots i).symm.trans ((congrArg Fin.val e).trans (hSlots j))))
-  · intro i
-    rintro ⟨j, hj⟩
-    have he := congrArg Fin.val hj
-    change small + (k + 1 + j.val) = small + i.val at he
-    have := i.isLt
-    omega
-  · intro i
-    rintro ⟨j, hj⟩
-    have he := congrArg Fin.val hj
-    change j.val = small + i.val at he
-    have := j.isLt
-    omega
-  · intro i
-    rintro ⟨j, hj⟩
-    have he := congrArg Fin.val hj
-    change j.val = small + (k + 1 + i.val) at he
-    have := j.isLt
-    omega
 
 open MultiTapeTM in
 /-- Compute the request on the sweep's request tape, clear the temporary buffers,
@@ -8371,11 +8297,8 @@ private theorem nativeLayerReply_finite {k m : ℕ} {Q : Type} [Finite Q]
   let update := updatePackedReplayRegister tm bank.query bank.registers bank.copy
   have : Finite (layerMachineState update) :=
     updatePackedReplayRegister_finite tm bank.query bank.registers bank.copy
-  have hPhase (b : Bool) : Finite (LayerContinuationState (layerMachineState update) b) := by
-    cases b
-    · exact inferInstanceAs (Finite Unit)
-    · exact inferInstanceAs (Finite (layerMachineState update))
-  let _ : ∀ b, Finite (LayerContinuationState (layerMachineState update) b) := hPhase
+  let _ : ∀ b, Finite (LayerContinuationState (layerMachineState update) b) :=
+    layerContinuationState_finite
   exact inferInstanceAs (Finite (Option (Σ b, LayerContinuationState (layerMachineState update) b)))
 
 open MultiTapeTM in
@@ -8613,8 +8536,7 @@ private theorem nativeLayerChildWithReply_correct {core capacity big k : ℕ} {S
   have hClock' (trace out) (hr : child.runBranch first trace = some out) (hh : out.Halted) :
       reply.HaltsWithin replyCost (Sequential.start reply out) := (step trace out hr hh).1
   have hStart : start = Sequential.left reply first := by
-    refine AuxPDA.Cfg.ext (Cfg.ext ?_ rfl rfl rfl rfl) rfl
-    exact congrArg some (seq_q₀ child reply)
+    exact Sequential.start_seq child reply _
   rw [hStart]
   refine ⟨hFinite', Sequential.haltsWithin_left child reply hClock hClock', ?_, ?_⟩
   · intro trace out hr
@@ -8781,11 +8703,8 @@ private theorem publishLayerChildState_finite {m : ℕ} (copy : Fin 3 ↪ Fin m)
   have : Finite (layerMachineState save) := by
     dsimp only [save, resetLayerController, replaceWorkWord, layerMachineState]
     infer_instance
-  have hCase (b : Bool) : Finite (LayerContinuationState (layerMachineState save) b) := by
-    cases b
-    · exact inferInstanceAs (Finite Unit)
-    · exact inferInstanceAs (Finite (layerMachineState save))
-  let _ : ∀ b, Finite (LayerContinuationState (layerMachineState save) b) := hCase
+  let _ : ∀ b, Finite (LayerContinuationState (layerMachineState save) b) :=
+    layerContinuationState_finite
   exact inferInstanceAs (Finite (Option (Σ b, LayerContinuationState (layerMachineState save) b)))
 
 private structure LayerChildPublicationReady {m : ℕ} {S : Type}
@@ -9337,8 +9256,7 @@ private theorem nativeLayerChildWithPublication_correct {core capacity big k : �
       hReplay r
     let out := Sequential.right (First := layerMachineState raw) final
     have hStart : ready = Sequential.left reply first := by
-      refine AuxPDA.Cfg.ext (Cfg.ext ?_ rfl rfl rfl rfl) rfl
-      exact congrArg some (seq_q₀ raw reply)
+      exact Sequential.start_seq raw reply _
     have hRun : prior.runBranch ready (replyEquiv r).val = some out := by
       rw [hStart, hTrace]
       exact Sequential.runBranch_append raw reply hMid hHalt hAfter
@@ -9367,8 +9285,7 @@ private theorem nativeLayerChildWithPublication_correct {core capacity big k : �
     obtain ⟨mid, _, _, hReady, hWidth⟩ := hBefore trace out hr hh
     exact (publishLayerChildState_fromCfg pub status out (next mid) replyWidth hWidth hReady).1
   have hStart : start = Sequential.left save ready := by
-    refine AuxPDA.Cfg.ext (Cfg.ext ?_ rfl rfl rfl rfl) rfl
-    exact congrArg some (seq_q₀ prior save)
+    exact Sequential.start_seq prior save _
   rw [hStart]
   refine ⟨hFinite', Sequential.haltsWithin_left prior save hTime hClock, ?_, ?_⟩
   · intro trace out hr
@@ -10072,11 +9989,8 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
     hClock.add (((Cslib.PolynomiallyBounded.const 4).mul hmarkerPoly).add
       (Cslib.PolynomiallyBounded.const 6))
   let _ : Finite S := hFinite
-  have hPhase (b : Bool) : Finite (LayerContinuationState WorkWindowResetState b) := by
-    cases b
-    · exact inferInstanceAs (Finite Unit)
-    · exact inferInstanceAs (Finite WorkWindowResetState)
-  let _ : ∀ b, Finite (LayerContinuationState WorkWindowResetState b) := hPhase
+  let _ : ∀ b, Finite (LayerContinuationState WorkWindowResetState b) :=
+    layerContinuationState_finite
   have hCallFinite : Finite (layerMachineState call) :=
     inferInstanceAs (Finite (S ⊕ Option (Σ b, LayerContinuationState WorkWindowResetState b)))
   refine ⟨core, capacity, layout, layerMachineState call, call, clock, spaceFactor, wordFactor,
@@ -10123,9 +10037,7 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
   let marker := layerSweepResetMarker markerFactor (n a)
   let rawStart := Sequential.start sweep (layerSweepLoadEntry (input := encA a) layout incoming)
   have hEntry : start = Sequential.left finish (appendLayerTallyTape rawStart marker) := by
-    refine AuxPDA.Cfg.ext (Cfg.ext ?_ rfl rfl rfl rfl) rfl
-    change some call.q₀ = some (Sum.inl sweep.q₀)
-    exact congrArg some (seq_q₀ (sweep.extendTapes lift) finish)
+    exact Sequential.start_seq (sweep.extendTapes lift) finish _
   obtain ⟨hFresh, hTime, hHeads, hReady, hPass⟩ :=
     hsweep a level target seed expectedCount expectedTotal incoming hCount hTotal hRequest hIncoming
   obtain ⟨hCallTime, hCallHeads, sound, complete⟩ :=
@@ -10375,22 +10287,6 @@ private def trueLeafKind {G : Type} : GateKind G → Bool
   | .leaf value => value
   | _ => false
 
-open MultiTapeTM MultiTapeTM.ComputableInSpace in
-private theorem trueLeafKind_inSpace :
-    ComputableInSpace (trueLeafKind (G := ℕ)) (encGateKind encNat) encBool
-      (fun kind => (encGateKind encNat kind).length) := by
-  let encTail := encSum (encSum encNat (encPair encNat encNat)) encUnit
-  have hleaf := budget_id (enc := encBool) (BigOLe.refl _)
-  have htail : ComputableInSpace (fun _ : (ℕ ⊕ (ℕ × ℕ)) ⊕ Unit => false)
-      encTail encBool (fun arg => (encTail arg).length) :=
-    budget_const false
-  apply ((sumElim hleaf htail).of_encIn_eq (GateKind.equivSum ℕ) fun _ => rfl).of_enc_eq
-  intro kind
-  cases kind with
-  | leaf b => rfl
-  | or => rfl
-  | and inputs => cases inputs <;> rfl
-
 private def trueLeafAt (D : LayeredSemiUnboundedCircuit (Fin N)) (i : ℕ) : Bool :=
   if h : i < N then trueLeafKind (D.kind ⟨i, h⟩) else false
 
@@ -10452,73 +10348,6 @@ private theorem baseLayerTally_spec (D : LayeredSemiUnboundedCircuit (Fin N))
     rw [hw, Subsingleton.elim p (.leaf (htrue g ((hselected g).mp hg)))]
     simp [ProofTree.weight, w, generatedGateWeight, seededGateWeight,
       htrue g ((hselected g).mp hg)]
-
-open AuxPDA AuxPDACompiler MultiTapeTM MultiTapeTM.ComputableInSpace in
-/-- Compute the initial count and sum from the compiled circuit's binary gate IDs in
-logarithmic workspace. This same initial tally is correct for every generated seed. -/
-private theorem compiledBaseLayerTally_inSpace {A : Type} (encA : A ↪ List Bool)
-    {k mStack mState : ℕ} {StackSym State : Type}
-    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
-    (eState : State ≃ Fin mState) (spaceWindow timeFactor timeDegree : ℕ) :
-    let S (a : A) := (encA a).length.log2 + 1
-    let s (a : A) := spaceWindow * S a
-    let t (a : A) := timeFactor * ((encA a).length + 1) ^ timeDegree
-    let N (a : A) := compiledGateCount mStack mState k (encA a).length (s a) (t a)
-    let D (a : A) := compileAuxPDA M eStack eState (encA a) (s a) (t a)
-    let tally (a : A) := ((List.range (N a)).countP (trueLeafAt (D a)), 0)
-    ComputableInSpace tally encA (encPair encNat encNat) S ∧
-      ∀ (a : A) (seed : Fin (Cslib.Code.JustesenFamily.codeLength (N a) 0) → Bool),
-        let w := (D a).generatedGateWeight seed
-        let reference := LayerTranscript.minimum (D a) 0 w
-        (tally a).1 = reference.selected.card ∧
-          (tally a).2 = ∑ g ∈ reference.selected, reference.weightAt w g ∧
-          ∀ g : LayerGate (D a) 0, (D a).Eval g.val →
-            ∃! p : ProofTree (D a) g.val, IsMinOn (ProofTree.weight w) Set.univ p := by
-  classical
-  intro S s t N D tally
-  obtain ⟨hs, ht⟩ := compileAuxPDA_window_clock_inSpace encA spaceWindow timeFactor timeDegree
-  have hRadius : s ≼ S := .of_le_linear spaceWindow 0 fun _ => by simp [s]
-  have hN : ComputableInSpace N encA encNat S :=
-    compiledGateCount_inSpace mStack mState k (inputLength_inSpace encA) hs hRadius ht
-  obtain ⟨hctx, hs', hRadius', ht'⟩ := replayQuery_parameters encNat encA s t hs ht hRadius
-  let B := replayQueryBudget encNat encA
-  let gate (q : ℕ × A) : Fin (N q.2) :=
-    if h : q.1 < N q.2 then ⟨q.1, h⟩ else ⟨0, Nat.zero_lt_succ _⟩
-  have hn := budget_inputLength hctx
-  have hcount := compiledGateCount_inSpace mStack mState k hn hs' hRadius' ht'
-  have hi := budget_registers hctx
-  have hvalid : ComputableInSpace (fun q : ℕ × A => decide (q.1 < N q.2))
-      (encPair encNat encA) encBool B := budget_natLt hi hcount
-  have hgate : ComputableInSpace (fun q => (gate q).val) _ encNat B :=
-    (budget_ite hvalid hi (budget_const 0)).of_enc_eq fun q =>
-      congrArg encNat (by by_cases h : q.1 < N q.2 <;> simp [gate, h])
-  have hkind : ComputableInSpace (fun q : ℕ × A => ((D q.2).kind (gate q)).map Fin.val)
-      (encPair encNat encA) (encGateKind encNat) B :=
-    compileAuxPDA_kind_inSpace M eStack eState hn hs' hRadius' ht' hgate
-  have hquery : ComputableInSpace (fun q : ℕ × A => trueLeafAt (D q.2) q.1)
-      (encPair encNat encA) encBool (fun q => (encNat q.1).length + S q.2) := by
-    refine (budget_ite hvalid (budget_comp_linear trueLeafKind_inSpace hkind)
-      (budget_const false)).of_enc_eq fun q => congrArg encBool ?_
-    change (if h : q.1 < N q.2 then trueLeafKind ((D q.2).kind ⟨q.1, h⟩) else false) =
-      (if decide (q.1 < N q.2) = true then
-        trueLeafKind (((D q.2).kind (gate q)).map Fin.val) else false)
-    by_cases h : q.1 < N q.2
-    · simp only [dite_eq_left h, decide_eq_true h, ite_true, gate]
-      cases (D q.2).kind ⟨q.1, h⟩ with
-      | leaf b => rfl
-      | or => rfl
-      | and inputs => cases inputs <;> rfl
-    · simp [h]
-  have hbase : ComputableInSpace (fun a => (List.range (N a)).countP (trueLeafAt (D a)))
-      encA encNat S :=
-    (hN.countWith hquery).weaken (.of_le_linear 2 0 fun a => by
-      change ((encA a).length.log2 + 1) + (encA a).length.log2 ≤
-        2 * ((encA a).length.log2 + 1) + 0
-      omega)
-  refine ⟨budget_prod hbase (budget_const 0), fun a seed => ?_⟩
-  obtain ⟨hc, hs, hi⟩ := baseLayerTally_spec (D a)
-    (compileAuxPDA_inNormalForm M eStack eState (encA a) (s a) (t a)) seed
-  exact ⟨hc, hs.symm, hi⟩
 
 section LayerControllerIteration
 
@@ -10622,76 +10451,6 @@ private theorem LayerControllerEntryReady.resume {k m : ℕ} {S T : Type}
     · rw [hi, hRoute]
       exact hState.2
     · exact (hBuffer i hi).2.trans (ready.routeOrigin i)
-
-/-- The reset restores the command query and routing entry conditions. The retained context
-is protected, and each required blank tape is cleared or was already blank at the origin. -/
-private theorem resetLayerController_entryReady {k m : ℕ} {S : Type}
-    (layout : LayerControllerResetTapes m) (bank : LayerReplyTapes k m) (route : Fin 4 ↪ Fin m)
-    (cfg : AuxPDA.Cfg m Bool Bool S input) (r : LayerControllerRegisters)
-    (hDest : layout.copy 0 = bank.registers 3) (hRoute : route 2 = bank.registers 3)
-    (hInput : cfg.tapes.inputPos = 0) (hOutput : cfg.tapes.output = [])
-    (hPrefix : cfg.tapes.workTapes (bank.registers 0) = tapeOfList [] ∧
-      cfg.tapes.workTapePos (bank.registers 0) = 1 ∧ bank.registers 0 ∉ layout.clear)
-    (hContext : cfg.tapes.workTapes (bank.registers 1) = tapeOfList (encLayerSweepRequest r.1) ∧
-      cfg.tapes.workTapePos (bank.registers 1) = 0 ∧ bank.registers 1 ∉ layout.clear)
-    (hDestOrigin : cfg.tapes.workTapePos (layout.copy 0) = 0)
-    (hBlank : ∀ i, LayerControllerBlankTape bank route i →
-      i ∈ layout.clear ∨
-        (cfg.tapes.workTapes i = fun _ => none) ∧ cfg.tapes.workTapePos i = 0) :
-    let data := resetLayerControllerData layout (cfg.tapes.withState none)
-      (encOption encNextLayerState r.2)
-    LayerControllerEntryReady bank route ⟨data, cfg.stack⟩ r := by
-  intro data
-  have hKeep (i : Fin m) (hClear : i ∉ layout.clear) (hDistinct : i ≠ layout.copy 0) :
-      data.workTapes i = cfg.tapes.workTapes i ∧
-        data.workTapePos i = cfg.tapes.workTapePos i := by
-    simp [data, resetLayerControllerData, Function.update_of_ne hDistinct, hClear, Cfg.withState]
-  have hState : data.workTapes (bank.registers 3) = tapeOfList (encOption encNextLayerState r.2) ∧
-      data.workTapePos (bank.registers 3) = 0 := by
-    rw [← hDest]
-    simp [data, resetLayerControllerData, layout.keepState, hDestOrigin]
-  have hSep (i : Fin m) (hi : LayerControllerBlankTape bank route i) : i ≠ layout.copy 0 := by
-    rw [hDest]
-    rcases hi with hs | ⟨i, hq⟩ | ⟨i, hi, hr⟩
-    · rw [hs]
-      exact bank.registers.injective.ne (by decide)
-    · intro he
-      exact bank.separate i ⟨3, he.symm.trans hq⟩
-    · rw [hr, ← hRoute]
-      exact route.injective.ne hi
-  have hBlank' (i : Fin m) (hi : LayerControllerBlankTape bank route i) :
-      (data.workTapes i = fun _ => none) ∧ data.workTapePos i = 0 := by
-    by_cases hClear : i ∈ layout.clear
-    · simp [data, resetLayerControllerData, hClear]
-    · obtain ⟨hw, hp⟩ := (hBlank i hi).resolve_left hClear
-      obtain ⟨hc, ho⟩ := hKeep i hClear (hSep i hi)
-      exact ⟨hc.trans hw, ho.trans hp⟩
-  have hKeep0 := hKeep (bank.registers 0) hPrefix.2.2
-    (hDest ▸ bank.registers.injective.ne (by decide : (0 : Fin 4) ≠ 3))
-  have hKeep1 := hKeep (bank.registers 1) hContext.2.2
-    (hDest ▸ bank.registers.injective.ne (by decide : (1 : Fin 4) ≠ 3))
-  have hScratch := hBlank' (bank.registers 2) (.inl rfl)
-  refine ⟨⟨hInput, hOutput, ?_, ?_⟩, ?_, ?_, ?_, ?_⟩
-  · intro i
-    fin_cases i
-    · exact hKeep0.1.trans hPrefix.1
-    · exact hKeep1.1.trans hContext.1
-    · exact hScratch.1.trans tapeOfList_nil.symm
-    · exact hState.1
-  · intro i
-    fin_cases i
-    · exact hKeep0.2.trans hPrefix.2.1
-    · exact hKeep1.2.trans hContext.2.1
-    · exact hScratch.2
-    · exact hState.2
-  · exact fun i => (hBlank' _ (.inr (.inl ⟨i, rfl⟩))).1
-  · exact fun i => (hBlank' _ (.inr (.inl ⟨i, rfl⟩))).2
-  · exact fun i hi => (hBlank' _ (.inr (.inr ⟨i, hi, rfl⟩))).1
-  · intro i
-    by_cases hi : i = 2
-    · rw [hi, hRoute]
-      exact hState.2
-    · exact (hBlank' _ (.inr (.inr ⟨i, hi, rfl⟩))).2
 
 /-- The guard reads the outer option tag at the state word's origin. -/
 private theorem layerControllerGuard_of_word {m : ℕ} {S : Type} (tape : Fin m)

@@ -9,40 +9,25 @@ module
 
 public import CslibFrontier.Init
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.ProofTreeReplay
-import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.GateAnswer
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.ReplayQuery
-import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.WeightGenerator
-import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.CompilerParametersSpace
-import CslibFrontier.Computability.Machines.AuxPDA.StackTransfer
 import CslibFrontier.Computability.Machines.AuxPDA.PrefixQuery
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.CopyWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.WorkWord
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.MarkedWorkReset
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.LayerScan
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Bit
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitList
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Sum
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.StoredCount
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.InputLength
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.CodecWordMachines
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.NativeCompiler
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordMoves
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordsCfg
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.Reverse
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Nat
 import CslibFrontier.Foundations.Data.Nat.BinarySize
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Log
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Bit
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Sum
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import Mathlib.Tactic.FinCases
 import Mathlib.Data.Nat.Log
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Justesen
-import CslibFrontier.Foundations.Data.Nat.Log
 import Mathlib.Data.Nat.Size
 
 -- The layer controller composes the internal replay visit and reuses its buffered-query bounds.
@@ -1834,6 +1819,12 @@ private def LayerContinuationState (State : Type) : Bool → Type
   | false => Unit
   | true => State
 
+private theorem layerContinuationState_finite {State : Type} [Finite State] (success : Bool) :
+    Finite (LayerContinuationState State success) := by
+  cases success
+  · exact inferInstanceAs (Finite Unit)
+  · exact inferInstanceAs (Finite State)
+
 open MultiTapeTM in
 private noncomputable def layerContinuationCase {m : ℕ} {State : Type}
     (record : CountingAuxPDA m Bool Bool State) :
@@ -3186,6 +3177,37 @@ private noncomputable def clearReplayReplyAux {m : ℕ} (answerTape prefixTape :
     (MultiTapeCTM.ofDeterministic (clearWorkTapes Bool [answerTape, prefixTape]))
 
 open MultiTapeTM in
+/-- A deterministic tape run gives the unique completed auxiliary trace and keeps the stack. -/
+private theorem deterministicAux_runBetween {m : ℕ} {Q S : Type}
+    (tm : MultiTapeTM m Bool Q) (cfg : AuxPDA.Cfg m Bool Bool S input)
+    (data : Cfg m Bool Unit input) {clock space : ℕ}
+    (hRun : RunsBetween tm (cfg.tapes.withState (none : Option Unit)) data clock space) :
+    let machine := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic tm)
+    let start := Sequential.start machine cfg
+    let out : AuxPDA.Cfg m Bool Bool (layerMachineState machine) input :=
+      ⟨data.withState none, cfg.stack⟩
+    machine.HaltsWithin clock start ∧
+      (∃ trace, machine.runBranch start trace = some out ∧
+        ∀ other final, machine.runBranch start other = some final → final.Halted →
+          other = trace ∧ final = out) := by
+  intro machine start out
+  have hEnd : tm.runFrom start.tapes clock = out.tapes := hRun.1
+  have hh : (tm.runFrom start.tapes clock).Halted := by rw [hEnd]; rfl
+  have hTime := (ofMultiTapeCTM_haltsWithin_iff (MultiTapeCTM.ofDeterministic tm)
+    clock start.tapes start.stack).mpr
+      ((MultiTapeCTM.haltsWithin_ofDeterministic_iff tm _ _).mpr hh)
+  obtain ⟨trace, ⟨_, hTrace⟩, _⟩ := existsUnique_runBranch_ofDeterministic tm start clock hh
+  rw [hEnd] at hTrace
+  change machine.runBranch start trace = some out at hTrace
+  have hDet := ofDeterministic_actions_length_le_one (input := input) (Stack := Bool) tm
+  refine ⟨hTime, trace, hTrace, ?_⟩
+  intro other final hr hf
+  have hEq := runBranch_unique_of_actions_length_le_one machine hDet hr hTrace hf rfl
+  refine ⟨hEq, ?_⟩
+  rw [hEq, hTrace] at hr
+  exact (Option.some.inj hr).symm
+
+open MultiTapeTM in
 private theorem clearReplayReplyAux_runBranch {m : ℕ} {S : Type}
     (reply prefixTape : Fin m) (hne : reply ≠ prefixTape)
     (cfg : AuxPDA.Cfg m Bool Bool S input) (answer pre : List Bool)
@@ -3198,19 +3220,11 @@ private theorem clearReplayReplyAux_runBranch {m : ℕ} {S : Type}
     let finish := ⟨(clearedReplayReply reply prefixTape cfg.tapes).withState none, cfg.stack⟩
     clear.HaltsWithin clock entry ∧ ∃! trace, clear.runBranch entry trace = some finish := by
   intro clock clear entry finish
-  let tm := clearWorkTapes Bool [reply, prefixTape]
   have hruns := runsBetween_clearReplayReply reply prefixTape hne
     (cfg.tapes.withState (none : Option Unit)) answer pre hr hp hrPos hpPos
-  have hrun : tm.runFrom entry.tapes clock = finish.tapes := hruns.1
-  have hh : (tm.runFrom entry.tapes clock).Halted := by rw [hrun]; rfl
-  have hc := (ofMultiTapeCTM_haltsWithin_iff (MultiTapeCTM.ofDeterministic tm)
-    clock entry.tapes entry.stack).mpr
-      ((MultiTapeCTM.haltsWithin_ofDeterministic_iff tm _ _).mpr hh)
-  obtain ⟨trace, ⟨_, htrace⟩, _⟩ := existsUnique_runBranch_ofDeterministic tm entry clock hh
-  rw [hrun] at htrace
-  have hdet := ofDeterministic_actions_length_le_one (input := input) (Stack := Bool) tm
-  exact ⟨hc, trace, htrace, fun other ho =>
-    runBranch_unique_of_actions_length_le_one clear hdet ho htrace rfl rfl⟩
+  obtain ⟨hc, trace, hTrace, hUnique⟩ :=
+    deterministicAux_runBetween (clearWorkTapes Bool [reply, prefixTape]) cfg _ hruns
+  exact ⟨hc, trace, hTrace, fun other ho => (hUnique other finish ho rfl).1⟩
 
 private noncomputable def prepareLayerReply {m : ℕ} (e : Fin 4 ↪ Fin m) (prefixTape : Fin m) :=
   (installLayerReplyAux e).seq (clearReplayReplyAux (e 2) prefixTape)

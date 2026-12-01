@@ -9,39 +9,36 @@ module
 
 public import CslibFrontier.Computability.Complexity.Classes.LogCFL
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.ProofTreeReplay
-import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.GateAnswer
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.ReplayQuery
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.WeightGenerator
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.CompilerParametersSpace
-import CslibFrontier.Computability.Machines.AuxPDA.StackTransfer
 import CslibFrontier.Computability.Machines.AuxPDA.PrefixQuery
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.CopyWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.WorkWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.LayerScan
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Bit
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitList
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Sum
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.StoredCount
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.InputLength
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.CodecWordMachines
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.NativeCompiler
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordMoves
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordsCfg
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.Reverse
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Nat
 import CslibFrontier.Foundations.Data.Nat.BinarySize
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Log
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Bit
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Sum
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Nat
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitList
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.InputLength
+import CslibFrontier.Foundations.Data.Nat.Log
 import Mathlib.Tactic.FinCases
 import Mathlib.Data.Nat.Log
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Justesen
-import CslibFrontier.Foundations.Data.Nat.Log
 import Mathlib.Data.Nat.Size
 
 -- The final evaluator reuses the internal buffered-query specification for its callbacks.
@@ -59,7 +56,13 @@ The compiler reduces a logarithmic-workspace, polynomial-time auxiliary pushdown
 normal-form semi-unbounded circuit. The evaluator searches fixed-width Justesen seeds in order.
 A tied minimum restarts the layer controller with the next seed. The first successful seed produces
 one native trace that reports the circuit verdict with either polarity. Every branch runs in
-polynomial time and logarithmic work space, with an unbounded stack.
+polynomial time and logarithmic work space, with an uncharged stack.
+
+`LogCFL` uses Sudborough's logarithmic-workspace, polynomial-time AuxPDA characterization.
+Issue #7920 tracks its equivalence with logspace reducibility to context-free languages.
+`UAuxPDA` counts accepting traces of transition occurrences and requires all branches to halt
+within the supplied polynomial clock. Only the selected trace can accept, even when
+the evaluator reverses the output polarity.
 
 ## Main results
 
@@ -1104,63 +1107,8 @@ private theorem runsBetween_clearLayerControllerTally {m : ℕ} {S : Type} (tall
   exact Cfg.ext rfl rfl (funext hTape) (funext hHead) rfl
 
 open MultiTapeTM in
-/-- A deterministic tape run gives the unique completed auxiliary trace and keeps the stack. -/
-private theorem deterministicAux_runBetween {m : ℕ} {Q S : Type}
-    (tm : MultiTapeTM m Bool Q) (cfg : AuxPDA.Cfg m Bool Bool S input)
-    (data : Cfg m Bool Unit input) {clock space : ℕ}
-    (hRun : RunsBetween tm (cfg.tapes.withState (none : Option Unit)) data clock space) :
-    let machine := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic tm)
-    let start := Sequential.start machine cfg
-    let out : AuxPDA.Cfg m Bool Bool (layerMachineState machine) input :=
-      ⟨data.withState none, cfg.stack⟩
-    machine.HaltsWithin clock start ∧
-      (∃ trace, machine.runBranch start trace = some out ∧
-        ∀ other final, machine.runBranch start other = some final → final.Halted →
-          other = trace ∧ final = out) := by
-  intro machine start out
-  have hEnd : tm.runFrom start.tapes clock = out.tapes := hRun.1
-  have hh : (tm.runFrom start.tapes clock).Halted := by rw [hEnd]; rfl
-  have hTime := (ofMultiTapeCTM_haltsWithin_iff (MultiTapeCTM.ofDeterministic tm)
-    clock start.tapes start.stack).mpr
-      ((MultiTapeCTM.haltsWithin_ofDeterministic_iff tm _ _).mpr hh)
-  obtain ⟨trace, ⟨_, hTrace⟩, _⟩ := existsUnique_runBranch_ofDeterministic tm start clock hh
-  rw [hEnd] at hTrace
-  change machine.runBranch start trace = some out at hTrace
-  have hDet := ofDeterministic_actions_length_le_one (input := input) (Stack := Bool) tm
-  refine ⟨hTime, trace, hTrace, ?_⟩
-  intro other final hr hf
-  have hEq := runBranch_unique_of_actions_length_le_one machine hDet hr hTrace hf rfl
-  refine ⟨hEq, ?_⟩
-  rw [hEq, hTrace] at hr
-  exact (Option.some.inj hr).symm
-
-open MultiTapeTM in
 private noncomputable def clearLayerControllerTallyAux {m : ℕ} (tally : Fin m) :=
   ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic (clearWorkTapes Bool [tally]))
-
-open MultiTapeTM in
-/-- Reclaim the tally tape at its origin with a unique completed trace. -/
-private theorem clearLayerControllerTallyAux_runBranch {m : ℕ} {S : Type} (tally : Fin m)
-    (cfg : AuxPDA.Cfg m Bool Bool S input) (word : List Bool)
-    (hWord : cfg.tapes.workTapes tally = tapeOfList word)
-    (hOrigin : cfg.tapes.workTapePos tally = 0) :
-    let machine := clearLayerControllerTallyAux tally
-    let start := Sequential.start machine cfg
-    let clock := 3 * (word.length + 1) + 3
-    let out : AuxPDA.Cfg m Bool Bool (layerMachineState machine) input :=
-      ⟨(clearLayerControllerTally tally cfg).tapes.withState none, cfg.stack⟩
-    machine.HaltsWithin clock start ∧
-      (∃! trace, ∃ final, machine.runBranch start trace = some final ∧ final.Halted) ∧
-      ∀ trace final, machine.runBranch start trace = some final → final.Halted → final = out := by
-  intro machine start clock out
-  obtain ⟨hTime, trace, hTrace, hDone⟩ := deterministicAux_runBetween
-    (clearWorkTapes Bool [tally]) cfg ((clearLayerControllerTally tally cfg).tapes.withState none)
-    (runsBetween_clearLayerControllerTally tally cfg word hWord hOrigin)
-  refine ⟨hTime, ⟨trace, ⟨out, hTrace, rfl⟩, ?_⟩, ?_⟩
-  · rintro other ⟨final, hr, hf⟩
-    exact (hDone other final hr hf).1
-  · intro other final hr hf
-    exact (hDone other final hr hf).2
 
 /-- A completed layer leaves the previous context and the nested sweep ready for reuse.
 Only its tagged tally needs to be cleared before the next request is installed. -/
@@ -1172,38 +1120,6 @@ private def CompiledLayerControllerCompletion {core capacity k q : ℕ} {S : Typ
   cfg.tapes.workTapePos tally = 0 ∧
     CompiledLayerControllerWorkspace k q layout marker width
       (clearLayerControllerTally tally cfg) (context, none)
-
-/-- Clearing the completion word deterministically restores the workspace that the next
-controller request will reuse. The other work heads need not be moved back to zero. -/
-private theorem CompiledLayerControllerCompletion.clearTally {core capacity k q : ℕ} {S : Type}
-    {layout : ReplayVisitLayout core} {marker : List Bool} {width : ℕ}
-    {cfg : AuxPDA.Cfg (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q) Bool Bool S input}
-    {context : LayerSweepRequest}
-    (hComplete : CompiledLayerControllerCompletion (capacity := capacity) (k := k) (q := q)
-      layout marker width cfg context)
-    (word : List Bool)
-    (hWord : cfg.tapes.workTapes (controllerRouteBlock (core + 2 + 4 + capacity + 1 + 1) k q 4) =
-      tapeOfList word) :
-    let tally := controllerRouteBlock (core + 2 + 4 + capacity + 1 + 1) k q 4
-    let machine := clearLayerControllerTallyAux tally
-    let start := Sequential.start machine cfg
-    let clock := 3 * (word.length + 1) + 3
-    machine.HaltsWithin clock start ∧
-      (∃! trace, ∃ out, machine.runBranch start trace = some out ∧ out.Halted) ∧
-      (∀ radius : ℕ, (∀ i, |cfg.tapes.workTapePos i| ≤ (radius : ℤ)) →
-        ∀ trace out, machine.runBranch start trace = some out →
-          ∀ i, |out.tapes.workTapePos i| ≤ (radius + clock : ℕ)) ∧
-      ∀ trace out, machine.runBranch start trace = some out → out.Halted →
-        CompiledLayerControllerWorkspace k q layout marker width out (context, none) := by
-  intro tally machine start clock
-  obtain ⟨hTime, hUnique, hEnd⟩ :=
-    clearLayerControllerTallyAux_runBranch tally cfg word hWord hComplete.1
-  refine ⟨hTime, hUnique, ?_, ?_⟩
-  · intro radius hHeads trace out hr i
-    exact abs_workTapePos_le_of_length_le hr hHeads (hTime.length_le hr) i
-  · intro trace out hr hHalt
-    rw [hEnd trace out hr hHalt]
-    exact ⟨hComplete.2.1.congr rfl rfl, hComplete.2.2⟩
 
 /-- Value commands retain the concrete layout once their tally tape is cleared.
 For an ordinary advance that tape is already blank. -/
@@ -3073,7 +2989,7 @@ private theorem exists_nativeLayerRequestThenRestart {A : Type}
     omega)
   have hStart : start = Sequential.left restart (Sequential.start update padded) := by
     change Sequential.start (update.seq restart) padded = _
-    exact AuxPDA.Cfg.ext (Cfg.ext (congrArg some (seq_q₀ update restart)) rfl rfl rfl rfl) rfl
+    exact Sequential.start_seq update restart _
   have hDet := updatePackedReplayRegister_deterministic (input := encA a)
     tm bank.query bank.registers bank.copy
   have hDetFull := nativeLayerRequestThenRestart_deterministic (input := encA a)
@@ -3293,7 +3209,7 @@ private theorem exists_nativeLayerPublishVerdict {A : Type} (encA : A ↪ List B
     (publishLayerVerdict (bank.registers 3) acceptOn) middle published hEmit
   let last : AuxPDA.Cfg _ Bool Bool Bool (encA a) := ⟨published.withState none, padded.stack⟩
   have hStart : start = Sequential.left emit (Sequential.start update padded) :=
-    AuxPDA.Cfg.ext (Cfg.ext (congrArg some (seq_q₀ update emit)) rfl rfl rfl rfl) rfl
+    Sequential.start_seq update emit _
   have hExact : machine.runBranch start (before ++ after) = some (Sequential.right last) :=
     hStart.symm ▸ Sequential.runBranch_append update emit hBefore rfl hAfter
   have hBeforeDet := updatePackedReplayRegister_deterministic (input := encA a)
@@ -3598,7 +3514,7 @@ private theorem inspectAndDispatchLayerExit_spec
       (Function.update_self ..) hFlag
       ((Function.update_of_ne hFlagMarker _ _).trans hMarks) hMarker
   have hStart : start = Sequential.left choice (Sequential.start readAux cfg) :=
-    AuxPDA.Cfg.ext (Cfg.ext (congrArg some (seq_q₀ readAux choice)) rfl rfl rfl rfl) rfl
+    Sequential.start_seq readAux choice _
   refine ⟨before, ?_, ?_, ?_, ?_⟩
   · intro clock hClock
     rw [hStart]
@@ -4122,7 +4038,7 @@ private theorem nativeLayerNextPhase_of_run {m a b : ℕ} {S Advance Verdict : T
   let boundary := layerExitBoundary move none
   let liftedOut := padLayerExit a b next [true] marks visited
   have hStart : start = Sequential.left boundary liftedStart :=
-    AuxPDA.Cfg.ext (Cfg.ext (congrArg some (seq_q₀ lifted boundary)) rfl rfl rfl rfl) rfl
+    Sequential.start_seq lifted boundary _
   have hView : liftedStart.viewTapes pad =
       Sequential.start advance (padLayerAdvance a previous) := by
     have h := viewCfg_padLayerExit_advance a b previous [true] marks visited
@@ -4216,7 +4132,7 @@ private theorem nativeLayerVerdictPhase_of_run {m a b : ℕ} {S Advance Verdict 
   let boundary := layerExitBoundary move none
   let liftedOut := result.embedTapes pad padded.tapes.workTapes padded.tapes.workTapePos
   have hStart : start = Sequential.left boundary liftedStart :=
-    AuxPDA.Cfg.ext (Cfg.ext (congrArg some (seq_q₀ lifted boundary)) rfl rfl rfl rfl) rfl
+    Sequential.start_seq lifted boundary _
   have hView : liftedStart.viewTapes pad = Sequential.start verdict (padLayerAdvance b cfg) := by
     have h := viewCfg_padLayerExit_verdict a b cfg [true] marks visited
     exact AuxPDA.Cfg.ext (congrArg (fun c => c.withState (some verdict.q₀)) h) rfl
@@ -4539,7 +4455,7 @@ private theorem layerExitPhase_headRadius {m n : ℕ} {S T : Type}
   intro large stop trace out hr
   let start := Sequential.start large cfg
   have hStart : Sequential.start (large.seq stop) cfg = Sequential.left stop start :=
-    AuxPDA.Cfg.ext (Cfg.ext (congrArg some (seq_q₀ large stop)) rfl rfl rfl rfl) rfl
+    Sequential.start_seq large stop _
   rw [hStart] at hr
   have hHead before middle (h : large.runBranch start before = some middle) :=
     abs_workTapePos_le_extendTapes phase pad start radius hEntry hView h
@@ -4600,7 +4516,7 @@ private theorem nativeLayerRound_split {m a b : ℕ} {S Scan Advance Verdict : T
   let clearEntry := Sequential.start clear root
   let liftedEntry := Sequential.start lifted blank
   have hEntry : start = Sequential.left rest clearEntry :=
-    AuxPDA.Cfg.ext (Cfg.ext (congrArg some (seq_q₀ clear rest)) rfl rfl rfl rfl) rfl
+    Sequential.start_seq clear rest _
   have hFlag := padLayerExit_flag a b cfg [true] marks visited
   have hErase := runsBetween_clearLayerControllerTally flag root [true] hFlag.1 hFlag.2
   have hBlank : clearLayerControllerTally flag root = blank :=
@@ -4612,7 +4528,7 @@ private theorem nativeLayerRound_split {m a b : ℕ} {S Scan Advance Verdict : T
   let cleaned : AuxPDA.Cfg _ Bool Bool (layerMachineState clear) input :=
     ⟨blank.tapes.withState none, blank.stack⟩
   have hRest : Sequential.start rest cleaned = Sequential.left follow liftedEntry :=
-    AuxPDA.Cfg.ext (Cfg.ext (congrArg some (seq_q₀ lifted follow)) rfl rfl rfl rfl) rfl
+    Sequential.start_seq lifted follow _
   obtain ⟨hLiftedTime, hLiftedRun⟩ := nativeLayerScan_lift a b scan cfg [] marks visited
     scanClock hScan
   refine ⟨setup, ?_, ?_, ?_, ?_⟩
@@ -4745,10 +4661,6 @@ private theorem nativeLayerRound_of_continuations {m a b : ℕ} {S Scan Advance 
   intro flag machine start
   let phase := nativeLayerExitPhase advance verdict
   let route raw := layerExitRoute (tags raw) visited marks
-  let phaseStart (raw : AuxPDA.Cfg m Bool Bool Scan input) :=
-    let data : AuxPDA.Cfg m Bool Bool Bool input := ⟨raw.tapes.withState none, raw.stack⟩
-    Dispatch.start phase (route raw)
-      (padLayerExit a b data ((tags raw).map Option.isSome).toList marks visited)
   obtain ⟨setup, hTime, hForward, hSplit, hHeads⟩ :=
     nativeLayerRound_split scan advance verdict tally cfg marks visited scanClock hClock
   have hInspect trace raw (hr : scan.runBranch (Sequential.start scan cfg) trace = some raw)
@@ -5421,7 +5333,7 @@ private theorem nativeSeedRetry_of_run {m a b : ℕ} {S T : Type}
   let rearm := seedRetryFinish m a b
   let finish := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic rearm)
   have hEntry : start = Sequential.left finish liftedStart :=
-    AuxPDA.Cfg.ext (Cfg.ext (congrArg some (seq_q₀ lifted finish)) rfl rfl rfl rfl) rfl
+    Sequential.start_seq lifted finish _
   have hView : liftedStart.viewTapes pad = Sequential.start restart (padLayerAdvance a cfg) :=
     AuxPDA.Cfg.ext (congrArg (fun c => c.withState (some restart.q₀))
       (viewCfg_padLayerExit_advance a b cfg [false] marks visited)) rfl
@@ -6489,7 +6401,7 @@ private theorem prepareThenRun {m : ℕ} {S P Q : Type}
   intro machine start
   let first := Sequential.start prepare cfg
   have hEntry : start = Sequential.left run first :=
-    AuxPDA.Cfg.ext (Cfg.ext (congrArg some (seq_q₀ prepare run)) rfl rfl rfl rfl) rfl
+    Sequential.start_seq prepare run _
   have hFixed tr mid (hr : prepare.runBranch first tr = some mid) (hh : mid.Halted) :
       tr = before ∧ mid = ready := by
     have ht := runBranch_unique_of_actions_length_le_one prepare hDet hr hReady hh hStop
@@ -7660,7 +7572,7 @@ private theorem BootStage.seq {m : ℕ} {P Q : Type}
   obtain ⟨before, hb⟩ := hPrep.exactRun
   obtain ⟨after, ha⟩ := hRun.exactRun
   have hStart : Sequential.start (prepare.seq run) source = Sequential.left run start :=
-    AuxPDA.Cfg.ext (Cfg.ext (congrArg some (seq_q₀ prepare run)) rfl rfl rfl rfl) rfl
+    Sequential.start_seq prepare run _
   have hUniq tr out (hr : prepare.runBranch start tr = some out) (hh : out.Halted) :
       out = ready := by
     have ht := runBranch_unique_of_actions_length_le_one prepare hDet hr hb hh
@@ -8157,7 +8069,10 @@ open Cslib.Circuits.Boolean.LayeredSemiUnboundedCircuit
 unambiguous [Pavan and Vinodchandran, ECCC TR26-340, Section 2][PavanVinodchandran2026LogCFL].
 The construction compiles to uniform, normal-form semi-unbounded circuits, uses
 AND-level weights to min-isolate their proof trees, and implements seed search with
-one counting auxiliary pushdown automaton per language. -/
+one counting auxiliary pushdown automaton per language. `LogCFL` uses Sudborough's AuxPDA
+characterization, with the logspace-reducibility equivalence tracked in #7920.
+The work-tape bound excludes the stack. `UAuxPDA` counts accepting traces of transition occurrences
+and requires polynomial-time halting on every branch. -/
 public theorem LogCFL_eq_UAuxPDA {A : Type} (enc : A ↪ List Bool) :
     LogCFL enc = UAuxPDA enc := by
   classical
@@ -8168,7 +8083,12 @@ public theorem LogCFL_eq_UAuxPDA {A : Type} (enc : A ↪ List Bool) :
   exact he ▸ logCFL_unique_polarity h true
 
 /-- The unambiguous auxiliary pushdown characterization of LogCFL also holds for
-complemented languages. The evaluator publishes the opposite polarity on its selected trace. -/
+complemented languages. This is a corollary of the evaluator implementing Section 2 of
+[PavanVinodchandran2026LogCFL]. The selected trace publishes the opposite polarity, and
+all other traces reject. `LogCFL` uses Sudborough's AuxPDA characterization with the stack
+uncharged. The logspace-reducibility equivalence is tracked in #7920. The `UAuxPDA` condition
+counts accepting traces of transition occurrences and requires polynomial-time halting on every
+branch. -/
 public theorem LogCFL_eq_coUAuxPDA {A : Type} (enc : A ↪ List Bool) :
     LogCFL enc = coUAuxPDA enc := by
   classical

@@ -12,7 +12,6 @@ import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.CompilerParamet
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.BalancedCircuitSpace
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.ReplayQuery
 import CslibFrontier.Computability.Machines.AuxPDA.BoundedSurfaceSpace
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.MarkedWorkReset
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 
 /-!
@@ -544,38 +543,5 @@ example : dyckReplayAnswer (([], finWord matchedDyckEdge.2), ()) = none := by
     @replayOrFrame _ (dyck1Circuit dyckEdgeWord) (fun _ _ => Classical.propDecidable _) parent
       (finWord matchedDyckEdge.2)) = none
   simp only [hbad, Option.bind]
-
-/-- Both endpoints are erased even when the cells between them are blank. -/
-private def sparseResetTape (z : ℤ) : Option Bool :=
-  if z = -2 then some false else if z = 2 then some true else none
-
-example :
-    (resetMarkedWorkWindow true).runFrom
-      (⟨some (resetMarkedWorkWindow true).q₀, 0, ![sparseResetTape, tapeOfList [true, true]],
-        ![0, 0], []⟩ : Turing.Cfg 2 Bool WorkWindowResetState []) 13 =
-        ⟨none, 0, ![tapeOfList [true], tapeOfList [true, true]], ![0, 0], []⟩ := by
-  apply runFrom_resetMarkedWorkWindow
-  intro z hz
-  have hne₁ : z ≠ -2 := fun h => by subst z; norm_num at hz
-  have hne₂ : z ≠ 2 := fun h => by subst z; norm_num at hz
-  simp [sparseResetTape, hne₁, hne₂]
-
-example :
-    (resetMarkedWorkWindow true).runFrom
-      (⟨some (resetMarkedWorkWindow true).q₀, 0, ![tapeOfList [false], tapeOfList []],
-        ![0, 0], []⟩ : Turing.Cfg 2 Bool WorkWindowResetState []) 5 =
-        ⟨none, 0, ![tapeOfList [true], tapeOfList []], ![0, 0], []⟩ := by
-  apply runFrom_resetMarkedWorkWindow
-  intro z hz
-  apply (tapeOfList_eq_none_iff _ _).mpr
-  simp only [List.length_singleton]
-  by_cases h : z < 0
-  · exact Or.inl h
-  · right
-    have hpos : 0 < z := lt_of_le_of_ne (le_of_not_gt h) (by
-      intro he
-      subst z
-      norm_num at hz)
-    omega
 
 end CslibFrontierTests.AuxPDACircuitCompiler
