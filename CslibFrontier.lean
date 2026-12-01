@@ -7462,6 +7462,7 @@ public import CslibFrontier.Logics.Propositional.CSP.Planar.Substitution.Variabl
 public import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder.TransitiveClosure.Compile
 public import CslibFrontier.Computability.Circuit.Frontier.Layouts.MultiOrder
 public import CslibFrontier.Computability.Circuit.Fusion.Graph.Canonical
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorPrefixDigits
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Alternating.GuessVerify
 public import CslibFrontier.Crypto.Protocols.VOLE.RingMAC
 public import CslibFrontier.Logics.Propositional.CSP.Edge.DAGPaths.Blossom
@@ -11171,6 +11172,7 @@ public import CslibFrontier.Logics.Propositional.CSP.Planar.Substitution.CopyEdg
 public import CslibFrontier.Probability.DDGTree.Digits
 public import CslibFrontier.Algorithms.Lean.SteinerTree.Graph
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.ChanHe.TraversalEmissionFrame
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorPrefix
 public import CslibFrontier.Computability.QueryComplexity.AdjacentPair.Balanced
 public import CslibFrontier.Foundations.Algebra.Polynomial.RealRoot.IntervalSign
 public import CslibFrontier.Crypto.Computational.Encryption.PolyTime

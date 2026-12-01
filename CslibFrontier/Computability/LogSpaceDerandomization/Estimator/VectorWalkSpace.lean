@@ -106,11 +106,18 @@ enc_structure encVecWalkTerm : VecWalkTerm where
 namespace VecWalkTerm
 
 /-- Select the table budget of the signed walk term. -/
-def clock (q : VecWalkTerm) (M d : ℕ) : ℕ :=
+@[expose] def clock (q : VecWalkTerm) (M d : ℕ) : ℕ :=
   slackBudget M (fun _ : Unit => 0) d () q.difference + if q.positive then 1 else 0
 
-private def steps (q : VecWalkTerm) (walk M d : ℕ) : ℕ :=
+/-- The scheduled number of steps, capped to fit the group even at invalid indices. -/
+def steps (q : VecWalkTerm) (walk M d : ℕ) : ℕ :=
   min (slackSteps walk M (fun _ : Unit => 0) d () q.difference) (4 * walk * d)
+
+/-- The cap leaves the scheduled length unchanged for an included difference. -/
+theorem steps_of_diff_lt (q : VecWalkTerm) {walk M d : ℕ}
+    (h : q.difference < slackCount M (fun _ : Unit => 0) d ()) :
+    q.steps walk M d = slackSteps walk M (fun _ : Unit => 0) d () q.difference :=
+  min_eq_left (slackSteps_le h)
 
 /-- An admitted difference leaves the group's slack at either sign. -/
 theorem clock_add_slack_le (q : VecWalkTerm) {M d : ℕ}
@@ -138,8 +145,13 @@ theorem visit_of_diff_lt (q : VecWalkTerm) (a : VecCallData) (P m walk d x : ℕ
       if q.word < letterCount 3 ^ n then
         a.walkCall P m (q.clock a.clock d) (wordOfNat 3 n q.word) x
       else none := by
-  have hn := min_eq_left (slackSteps_le (l := walk) h)
-  simp [visit, steps, hn, h]
+  simp [visit, q.steps_of_diff_lt (walk := walk) h, h]
+
+/-- An index outside the range of differences does not visit a child table. -/
+theorem visit_of_not_diff_lt (q : VecWalkTerm) (a : VecCallData) (P m walk d x : ℕ)
+    (h : ¬q.difference < slackCount a.clock (fun _ : Unit => 0) d ()) :
+    q.visit a P m walk d x = none := by
+  simp [visit, h]
 
 /-- The clock of every returned vector call leaves the group's slack available. -/
 theorem visit_clock_add_slack_le (q : VecWalkTerm) (a b : VecCallData) (P m walk d x : ℕ)
@@ -155,6 +167,37 @@ theorem visit_clock_add_slack_le (q : VecWalkTerm) (a b : VecCallData) (P m walk
     · cases h
   · simp [visit, hd] at h
 
+section Space
+
+variable {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
+  {q : α → VecWalkTerm} {M d : α → ℕ}
+
+private theorem budget_last (hM : ComputableInSpace M enc encNat S)
+    (hd : ComputableInSpace d enc encNat S) :
+    ComputableInSpace (fun x => lastBudget (M x) (d x) 2 0) enc encNat S :=
+  (budget_natMin (budget_natSub hM hd) (budget_natSub hM (budget_const 2))).of_enc_eq
+    fun x => by
+      apply congrArg encNat
+      unfold lastBudget scaleCutoff
+      omega
+
+private theorem budget_baseClock (hq : ComputableInSpace q enc encVecWalkTerm S)
+    (hM : ComputableInSpace M enc encNat S) (hd : ComputableInSpace d enc encNat S) :
+    ComputableInSpace (fun x => slackBudget (M x) (fun _ : Unit => 0) (d x) () (q x).difference)
+      enc encNat S :=
+  budget_natSub (budget_natSub (budget_last hM hd) (budget_const 1))
+    (encVecWalkTerm_difference_budget hq)
+
+/-- The capped length fits the budget for decoding the word and shifting its line digits. -/
+theorem budget_steps (walk : ℕ) (hq : ComputableInSpace q enc encVecWalkTerm S)
+    (hM : ComputableInSpace M enc encNat S) (hd : ComputableInSpace d enc encNat S) :
+    ComputableInSpace (fun x => (q x).steps walk (M x) (d x)) enc encNat S :=
+  budget_natMin (budget_natMul (budget_const 2) (budget_natMul (budget_const walk)
+    (budget_natSub hM (budget_natAdd (budget_baseClock hq hM hd) (budget_const 1)))))
+    (budget_natMul (budget_const (4 * walk)) hd)
+
+end Space
+
 /-- The walk is prepared in linear space in the current registers and the slack. -/
 theorem budget_visit {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
     {q : α → VecWalkTerm} {a : α → VecCallData} {π d x : α → ℕ} (m walk : ℕ)
@@ -164,24 +207,14 @@ theorem budget_visit {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
     ComputableInSpace (fun y => (q y).visit (a y) (π y) m walk (d y) (x y))
       enc (encOption encVecCallData) S := by
   let hM := encVecCallData_clock_budget ha
-  have hl {f : α → ℕ} (hf : ComputableInSpace f enc encNat S) :
-      ComputableInSpace (fun x => lastBudget (a x).clock (f x) 2 0) enc encNat S :=
-    (budget_natMin (budget_natSub hM hf) (budget_natSub hM (budget_const 2))).of_enc_eq
-      fun x => by
-        apply congrArg encNat
-        unfold lastBudget scaleCutoff
-        omega
-  let hlast := hl hd
-  let hprev := hl (budget_natMul (budget_const 2) hd)
+  let hlast := budget_last hM hd
+  let hprev := budget_last hM (budget_natMul (budget_const 2) hd)
   let hdiff := encVecWalkTerm_difference_budget hq
   let hword := encVecWalkTerm_word_budget hq
-  let hstart := budget_natSub (budget_natSub hlast (budget_const 1)) hdiff
   have hcount := budget_natLt hdiff (budget_natSub hlast hprev)
-  have hc := budget_natAdd hstart
+  have hc := budget_natAdd (budget_baseClock hq hM hd)
     (budget_ite (encVecWalkTerm_positive_budget hq) (budget_const 1) (budget_const 0))
-  have hn := budget_natMin (budget_natMul (budget_const 2) (budget_natMul (budget_const walk)
-    (budget_natSub hM (budget_natAdd hstart (budget_const 1)))))
-    (budget_natMul (budget_const (4 * walk)) hd)
+  have hn := budget_steps walk hq hM hd
   have hNb : (fun y => (q y).steps walk (a y).clock (d y)) ≼ S :=
     (BigOLe.of_le fun _ => min_le_right _ _).trans (.const_mul (4 * walk) hslack)
   have hpow := budget_natPow_constBase (letterCount 3) hn hNb

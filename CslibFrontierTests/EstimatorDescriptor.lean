@@ -16,6 +16,7 @@ import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductPort
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVisit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowEstimateDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.SinglePortDigit
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorPrefixDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorWalkSpace
 
 /-! # Boundaries of a numbered descriptor at the first matrix -/
@@ -378,3 +379,14 @@ example :
       ((({ q with positive := false }).visit a 3 3 0 2 0).map VecCallData.clock = some 5) ∧
       (({ q with word := 1 }).visit a 3 3 0 2 0).isNone ∧
       (({ q with difference := 2 }).visit a 3 3 0 2 0).isNone := by decide
+
+
+open Cslib.StreamArithmetic in
+-- Four walk steps delay the first possible read by 32 places. A negative term
+-- on the zero-step walk negates the earlier digit.
+example :
+    let a : VecCallData := ⟨⟨0, 0, [], 1, .reward⟩, 8, env⟩
+    let q : VecWalkTerm := ⟨0, 0, false⟩
+    (q.digitRequest a 3 3 1 2 0 31).isNone ∧
+      (q.digit a 3 3 0 2 0 (fun _ => unitBitDigit 0) 0).val = -1 := by
+  decide
