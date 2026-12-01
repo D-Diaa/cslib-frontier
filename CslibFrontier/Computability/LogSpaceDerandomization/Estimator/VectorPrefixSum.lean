@@ -165,10 +165,46 @@ theorem budget_vecGroupDigitPlan {α : Type} {enc : α ↪ List Bool} {S M d i t
   cases h : slot.term.digitPlan (M y) walk (d y) (t y) <;>
     dsimp only [slot] at h <;> simp [vecGroupDigitPlan, h]
 
+/-- The selected line's clock drops by at least the group's slack. -/
+theorem vecGroupDigitPlan_clock_add_slack_le (M walk d i t : ℕ) {p : VecGroupDigitPlan}
+    (h : vecGroupDigitPlan M walk d i t = some p) : p.digit.walk.clock + d ≤ M := by
+  obtain ⟨q, hplan, rfl⟩ := Option.map_eq_some_iff.mp h
+  exact VecWalkTerm.digitPlan_clock_add_slack_le _ M walk d t hplan
+
 /-- Apply the cursor test to the reconstructed group operand. -/
 def VecGroupDigitPlan.resolve (p : VecGroupDigitPlan) (a : VecCallData) (P m x : ℕ) :
     Option VecGroupDigitCall :=
   (p.digit.resolve a P m x).map fun req => ⟨p.line, p.positive, req⟩
+
+/-- The line request is computed from the plan without consulting the cursor. -/
+def VecGroupDigitPlan.target (p : VecGroupDigitPlan) (a : VecCallData) (P : ℕ) :
+    VecGroupDigitCall :=
+  ⟨p.line, p.positive, ⟨a.walkTarget P p.digit.walk.clock p.digit.walk.word, p.digit.place⟩⟩
+
+/-- When the walk fits, its request is the target prepared from the context alone. -/
+theorem VecGroupDigitPlan.resolve_eq (p : VecGroupDigitPlan) (a : VecCallData) (P m x : ℕ) :
+    p.resolve a P m x =
+      if a.walkFits P m p.digit.walk.word x then some (p.target a P) else none := by
+  by_cases h : a.walkFits P m p.digit.walk.word x <;>
+    simp [resolve, VecWalkDigitPlan.resolve, VecCallData.walkCall, target, h]
+
+/-- Reconstruct the earlier task and digit from the operand plan within the register budget. -/
+theorem VecGroupDigitPlan.budget_target {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
+    {p : α → VecGroupDigitPlan} {a : α → VecCallData} {π : α → ℕ}
+    (hp : ComputableInSpace p enc encVecGroupDigitPlan S)
+    (ha : ComputableInSpace a enc encVecCallData S) (hP : ComputableInSpace π enc encNat S) :
+    ComputableInSpace (fun x => (p x).target (a x) (π x)) enc encVecGroupDigitCall S :=
+  let digit := encVecGroupDigitPlan_digit_budget hp
+  let w := encVecWalkDigitPlan_walk_budget digit
+  let hctx := VecCallData.budget_walkTarget ha hP (encVecWalkPlan_clock_budget w)
+    (encVecWalkPlan_word_budget w)
+  encVecGroupDigitCall_mk_budget (encVecGroupDigitPlan_line_budget hp)
+    (encVecGroupDigitPlan_positive_budget hp)
+    (encVecLineDigitCall_mk_budget hctx (encVecWalkDigitPlan_place_budget digit))
+
+/-- The guarded operand keeps the planned earlier clock in its target. -/
+@[simp] theorem VecGroupDigitPlan.target_clock (p : VecGroupDigitPlan) (a : VecCallData) (P : ℕ) :
+    (p.target a P).request.context.clock = p.digit.walk.clock := by simp [target]
 
 /-- Translate a flat operand into its earlier line digit call, or reject it. -/
 noncomputable def VecCallData.groupDigitRequest (a : VecCallData)
@@ -197,19 +233,15 @@ theorem VecCallData.budget_groupDigitRequest {α : Type} {enc : α ↪ List Bool
       enc (encOption encVecGroupDigitCall) S := by
   let hplan := budget_vecGroupDigitPlan walk (encVecCallData_clock_budget ha) hd hi ht hslack
   let p := budget_optionGetD (⟨0, false, ⟨⟨0, []⟩, 0⟩⟩ : VecGroupDigitPlan) hplan
-  let hreq := VecWalkDigitPlan.budget_resolve m (encVecGroupDigitPlan_digit_budget p) ha hP hx
-  let fallback : VecLineDigitCall := ⟨⟨⟨0, 0, [], 0, .reward⟩, 0, default⟩, 0⟩
-  let hcall := encVecGroupDigitCall_mk_budget (encVecGroupDigitPlan_line_budget p)
-    (encVecGroupDigitPlan_positive_budget p) (budget_optionGetD fallback hreq)
+  let w := encVecWalkDigitPlan_walk_budget (encVecGroupDigitPlan_digit_budget p)
+  let hfit := VecCallData.budget_walkFits m ha hP (encVecWalkPlan_word_budget w) hx
+  let hcall := VecGroupDigitPlan.budget_target p ha hP
   refine (budget_ite (budget_optionIsSome hplan)
-    (budget_ite (budget_optionIsSome hreq) (budget_optionSome hcall) (budget_const none))
+    (budget_ite hfit (budget_optionSome hcall) (budget_const none))
     (budget_const none)).of_enc_eq ?_
   intro y
-  cases hp : vecGroupDigitPlan (a y).clock walk (d y) (i y) (t y) with
-  | none => simp [groupDigitRequest, hp]
-  | some plan =>
-    cases hr : plan.digit.resolve (a y) (π y) m (x y) <;>
-      simp [groupDigitRequest, VecGroupDigitPlan.resolve, hp, hr]
+  cases hp : vecGroupDigitPlan (a y).clock walk (d y) (i y) (t y) <;>
+    simp [groupDigitRequest, hp, VecGroupDigitPlan.resolve_eq]
 
 /-- Every saved group operand descends to an earlier budget by at least the group's slack. -/
 theorem VecCallData.groupDigitRequest_clock_add_slack_le (a : VecCallData)
@@ -292,28 +324,23 @@ theorem run_vectorOperandProc {S : Type} (positive accepted : Bool)
     cases oracle .digit s
     rfl
 
-/-- The line request is computed from the plan without consulting the cursor. -/
-def VecGroupDigitPlan.target (p : VecGroupDigitPlan) (a : VecCallData) (P : ℕ) :
-    VecGroupDigitCall :=
-  ⟨p.line, p.positive, ⟨a.walkTarget P p.digit.walk.clock p.digit.walk.word, p.digit.place⟩⟩
-
-/-- When the walk fits, its request is the target prepared from the context alone. -/
-theorem VecGroupDigitPlan.resolve_eq (p : VecGroupDigitPlan) (a : VecCallData) (P m x : ℕ) :
-    p.resolve a P m x =
-      if a.walkFits P m p.digit.walk.word x then some (p.target a P) else none := by
-  by_cases h : a.walkFits P m p.digit.walk.word x <;>
-    simp [resolve, VecWalkDigitPlan.resolve, VecCallData.walkCall, target, h]
-
-/-- Run the operand's guarded read. An absent plan or a failed cursor test gives zero. -/
-noncomputable def VecCallData.groupReply {S : Type} (a : VecCallData) (P m walk d x : ℕ)
-    (line : VecGroupDigitCall → S → Dig × S) (q : Option (ℕ × ℕ)) (s : S) : Dig × S :=
-  match q.bind (fun (i, j) => vecGroupDigitPlan a.clock walk d i j) with
+/-- Run the operand's guarded read from its reconstructed plan. An absent plan or a
+failed cursor test gives zero. -/
+noncomputable def VecCallData.runGroupOperand {S : Type} (a : VecCallData) (P m x : ℕ)
+    (line : VecGroupDigitCall → S → Dig × S) (plan : Option VecGroupDigitPlan) (s : S) : Dig × S :=
+  match plan with
   | none => (zeroDig, s)
   | some p => (vectorOperandProc.script p.positive).run (fun rq state =>
       match rq with
       | .check => ((if a.walkFits P m p.digit.walk.word x then toDig 1 else zeroDig), state)
       | .digit => line (p.target a P) state
       | .resume => (zeroDig, state)) s
+
+/-- Interpret the native sum's flat operand number and absolute digit place. -/
+@[expose] noncomputable def VecCallData.groupReply {S : Type} (a : VecCallData) (P m walk d x : ℕ)
+    (line : VecGroupDigitCall → S → Dig × S) (q : Option (ℕ × ℕ)) (s : S) : Dig × S :=
+  a.runGroupOperand P m x line
+    (q.bind fun (i, j) => vecGroupDigitPlan a.clock walk d i j) s
 
 private theorem VecCallData.groupReply_eq {S : Type} (a : VecCallData) (P m walk d x : ℕ)
     (line : VecGroupDigitCall → S → Dig × S) (q : Option (ℕ × ℕ)) (s : S) :
@@ -330,7 +357,7 @@ private theorem VecCallData.groupReply_eq {S : Type} (a : VecCallData) (P m walk
   cases hp : vecGroupDigitPlan a.clock walk d i j with
   | none => rfl
   | some p =>
-    rw [Option.bind_some, VecGroupDigitPlan.resolve_eq]
+    rw [Option.bind_some, VecGroupDigitPlan.resolve_eq, runGroupOperand]
     refine (run_vectorOperandProc p.positive (a.walkFits P m p.digit.walk.word x) _ s
       rfl rfl).trans ?_
     by_cases h : a.walkFits P m p.digit.walk.word x <;> simp [h, VecGroupDigitPlan.target]

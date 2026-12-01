@@ -463,3 +463,10 @@ example (accept : Bool) :
   intro oracle
   rw [run_vectorOperandProc false accept oracle 7 rfl rfl]
   cases accept <;> rfl
+
+-- One relative place is before the first digit of the walk, and the next is admitted.
+example :
+    (vectorOperandPlan 8 1 2 32 (some ⟨0, false, 1⟩)).isNone ∧
+      (vectorOperandPlan 8 1 2 32 (some ⟨0, true, 0⟩)).map
+        (fun p => (p.line, p.positive, p.digit.place)) = some (0, false, 0) := by
+  decide

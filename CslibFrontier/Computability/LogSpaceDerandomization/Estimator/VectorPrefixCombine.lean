@@ -328,6 +328,38 @@ theorem budget_vecSumAbsolute {α : Type} {enc : α ↪ List Bool} {S t : α →
   intro x
   cases q x <;> simp [vecSumAbsolute]
 
+/-- Recover a group operand plan from the saved relative request and the waiting place. -/
+noncomputable def vectorOperandPlan (M walk d t : ℕ) (q : Option VectorSumOffset) :
+    Option VecGroupDigitPlan :=
+  (vecSumAbsolute t q).bind fun (i, j) => vecGroupDigitPlan M walk d i j
+
+/-- Reconstruct the operand context in the register budget, independently of the cursor. -/
+theorem budget_vectorOperandPlan {α : Type} {enc : α ↪ List Bool} {S M d t : α → ℕ}
+    {q : α → Option VectorSumOffset} (walk : ℕ)
+    (hM : ComputableInSpace M enc encNat S) (hd : ComputableInSpace d enc encNat S)
+    (ht : ComputableInSpace t enc encNat S)
+    (hq : ComputableInSpace q enc (encOption encVectorSumOffset) S) (hslack : d ≼ S) :
+    ComputableInSpace (fun x => vectorOperandPlan (M x) walk (d x) (t x) (q x))
+      enc (encOption encVecGroupDigitPlan) S := by
+  let r := budget_vecSumAbsolute ht hq
+  let pair := budget_optionGetD (0, 0) r
+  refine (budget_ite (budget_optionIsSome r)
+    (budget_vecGroupDigitPlan walk hM hd pair.fst' pair.snd' hslack)
+    (budget_const none)).of_enc_eq ?_
+  intro x
+  cases h : vecSumAbsolute (t x) (q x) with
+  | none => simp [vectorOperandPlan, h]
+  | some ij =>
+    obtain ⟨i, j⟩ := ij
+    simp [vectorOperandPlan, h]
+
+/-- The reconstructed earlier task pays at least the group's slack in table budget. -/
+theorem vectorOperandPlan_clock_add_slack_le (M walk d t : ℕ) (q : Option VectorSumOffset)
+    {p : VecGroupDigitPlan} (h : vectorOperandPlan M walk d t q = some p) :
+    p.digit.walk.clock + d ≤ M := by
+  obtain ⟨⟨i, j⟩, -, hplan⟩ := Option.bind_eq_some_iff.mp h
+  exact vecGroupDigitPlan_clock_add_slack_le M walk d i j hplan
+
 private theorem vecSumAbsolute_offset (t : ℕ) (q : Option (ℕ × ℕ)) :
     vecSumAbsolute t (vecSumOffset t q) = q := by
   obtain _ | ⟨i, j⟩ := q
@@ -567,7 +599,9 @@ theorem run_vectorPrefixFoldProc {P L : ℕ} [Fact P.Prime]
       match vecPrefixTarget L M (n + 1) (vecSumAbsolute t q) with
       | none => (zeroDig, state)
       | some (.inl g) => ((vectorGroupProc L walk).script (g.slack, g.place)).run
-          (fun q => a.groupReply P HP.m walk g.slack x.val line (vecSumAbsolute g.place q)) state
+          (fun saved =>
+            a.runGroupOperand P HP.m x.val line (vectorOperandPlan M walk g.slack g.place saved))
+          state
       | some (.inr f) => earlier f.place state) s =
       (prefixFoldDigits operand (n + 1) t, s) := by
   intro a d operand hline hearlier
@@ -580,7 +614,9 @@ theorem run_vectorPrefixFoldProc {P L : ℕ} [Fact P.Prime]
     match vecPrefixTarget L M (n + 1) q with
     | none => (zeroDig, state)
     | some (.inl g) => ((vectorGroupProc L walk).script (g.slack, g.place)).run
-        (fun q => a.groupReply P HP.m walk g.slack x.val line (vecSumAbsolute g.place q)) state
+        (fun saved =>
+          a.runGroupOperand P HP.m x.val line (vectorOperandPlan M walk g.slack g.place saved))
+        state
     | some (.inr f) => earlier f.place state
   change (vectorPrefixFoldProc.script t).run (fun q => oracle (vecSumAbsolute t q)) s = _
   refine (run_relativeVectorSum prefixSumProc id (budget_id (.refl _)) t oracle s).trans ?_
