@@ -347,7 +347,7 @@ theorem loopAns_space
   view x := x.2.1.elim (.inr (init x.1)) fun y =>
     loopAns p noop next ((x.1, y.1), again p (x.1, y.1) y.2 x.2.2)
   script x := loopScript noop (fun r i => p.script (x, r, i)) (init x) (items x)
-  Saves x z q := ∃ y, z = some y ∧
+  Saves x z q := ∃ y, z = some y ∧ y.1.2 ∈ items x ∧
     ((y.2 = none ∧ q = noop) ∨ ∃ z, y.2 = some z ∧ p.Saves (x, y.1) z q)
   start_space := by
     have h := optionElimSnd (encP := encP) (encA := encI)
@@ -375,11 +375,12 @@ theorem loopAns_space
     exact budget_comp_linear (optionElimSnd h₀ h₁)
       (budget_prod (budget_prod hx' hz.snd') hz.fst')
   follows x := by
-    have hround (r : R) (i : ι) (L : List ι) (hi : next (x, i) = L.head?)
+    have hround (r : R) (i : ι) (L : List ι) (hi : next (x, i) = L.head?) (him : i ∈ items x)
+        (hLm : ∀ j ∈ L, j ∈ items x)
         (hL : ∀ r' c, L ≠ [] → Script.Follows (fun c : Option ((R × ι) × Option p.Z) × Option β =>
           c.1.elim (.inr (init x)) fun y =>
             loopAns p noop next ((x, y.1), again p (x, y.1) y.2 c.2))
-          (fun z q => ∃ y, z = some y ∧
+          (fun z q => ∃ y, z = some y ∧ y.1.2 ∈ items x ∧
             ((y.2 = none ∧ q = noop) ∨ ∃ z, y.2 = some z ∧ p.Saves (x, y.1) z q))
           (loopScript noop (fun r i => p.script (x, r, i)) r' L)
           (L.head?.map fun j => ((r', j), none), c)) :
@@ -389,7 +390,7 @@ theorem loopAns_space
         Script.Follows (fun c : Option ((R × ι) × Option p.Z) × Option β =>
           c.1.elim (.inr (init x)) fun y =>
             loopAns p noop next ((x, y.1), again p (x, y.1) y.2 c.2))
-          (fun z q => ∃ y, z = some y ∧
+          (fun z q => ∃ y, z = some y ∧ y.1.2 ∈ items x ∧
             ((y.2 = none ∧ q = noop) ∨ ∃ z, y.2 = some z ∧ p.Saves (x, y.1) z q))
           (match L with
             | [] => q
@@ -404,7 +405,8 @@ theorem loopAns_space
         rcases L with _ | ⟨j, L⟩
         · simp only [Script.Follows, Option.elim_some, loopAns, again_eq, hq', Sum.elim_inr, hi,
             List.head?_nil, Option.elim_none]
-        · refine ⟨some ((v, j), none), ?_, ⟨_, rfl, .inl ⟨rfl, rfl⟩⟩, fun b => ?_⟩
+        · refine ⟨some ((v, j), none), ?_, ⟨_, rfl, hLm j List.mem_cons_self, .inl ⟨rfl, rfl⟩⟩,
+            fun b => ?_⟩
           · simp only [Option.elim_some, loopAns, again_eq, hq', Sum.elim_inr, hi, List.head?_cons]
           · exact hL v (some b) (by simp)
       | ask q next' ih =>
@@ -414,15 +416,15 @@ theorem loopAns_space
             .inl (some ((r, i), some z), q) := by
           simp only [loopAns, again_eq, hz, Sum.elim_inl]
         rcases L with _ | ⟨j, L⟩
-        · exact ⟨some ((r, i), some z), hz', ⟨_, rfl, .inr ⟨z, rfl, hS⟩⟩,
+        · exact ⟨some ((r, i), some z), hz', ⟨_, rfl, him, .inr ⟨z, rfl, hS⟩⟩,
             fun b => ih b (some z, some b) (hnext b)⟩
-        · exact ⟨some ((r, i), some z), hz', ⟨_, rfl, .inr ⟨z, rfl, hS⟩⟩,
+        · exact ⟨some ((r, i), some z), hz', ⟨_, rfl, him, .inr ⟨z, rfl, hS⟩⟩,
             fun b => ih b (some z, some b) (hnext b)⟩
     have hall (L : List ι) : ∀ L₀, items x = L₀ ++ L → L ≠ [] → ∀ r c,
         Script.Follows (fun c : Option ((R × ι) × Option p.Z) × Option β =>
           c.1.elim (.inr (init x)) fun y =>
             loopAns p noop next ((x, y.1), again p (x, y.1) y.2 c.2))
-          (fun z q => ∃ y, z = some y ∧
+          (fun z q => ∃ y, z = some y ∧ y.1.2 ∈ items x ∧
             ((y.2 = none ∧ q = noop) ∨ ∃ z, y.2 = some z ∧ p.Saves (x, y.1) z q))
           (loopScript noop (fun r i => p.script (x, r, i)) r L)
           (L.head?.map fun j => ((r, j), none), c) := by
@@ -430,7 +432,7 @@ theorem loopAns_space
       | nil => exact fun _ _ h => absurd rfl h
       | cons i L ih =>
         intro L₀ hL₀ _ r c
-        have h := hround r i L (hn x L₀ i L hL₀)
+        have h := hround r i L (hn x L₀ i L hL₀) (by simp [hL₀]) (fun j hj => by simp [hL₀, hj])
           (fun r' c hne => ih (L₀ ++ [i]) (by simp [hL₀]) hne r' c) (p.script (x, r, i)) (none, c)
           (p.follows (x, r, i))
         rcases L with _ | ⟨j, L⟩
@@ -440,7 +442,8 @@ theorem loopAns_space
     · have : first x = none := by rw [hf, hL, List.head?_nil]
       simp only [this, loopScript, Script.Follows, Option.map_none, Option.elim_none]
     · have h := hall (i :: L) [] hL (by simp) (init x) none
-      rw [hf, hL]
+      rw [hf]
+      rw [hL] at h ⊢
       exact h
 
 end Loop

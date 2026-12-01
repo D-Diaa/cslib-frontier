@@ -7949,6 +7949,7 @@ public import CslibFrontier.Computability.WordRAM.PointerMachine.Compile
 public import CslibFrontier.Crypto.Protocols.FRI.Folding
 public import CslibFrontier.GameTheory.Congestion.Stability
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhpBufferTrieProg.Delete
+public import CslibFrontier.Computability.StreamArithmetic.AutomatonProc
 public import CslibFrontier.Computability.Complexity.FineGrained.CountingCSP
 public import CslibFrontier.Algorithms.Lean.MaxFlow.Dilworth
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Product.Memory

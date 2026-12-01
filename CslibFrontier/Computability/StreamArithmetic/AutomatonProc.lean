@@ -241,6 +241,90 @@ noncomputable def round (hQ : ComputableInSpace (fun q : Fin n × ℕ => some q)
       have hf := budget_prod (budget_prod hx.snd'.fst' hx.snd'.snd'.snd') (snd (encRound n D X) encB)
       exact budget_finite (fun q : (Store n D X × Fin n) × D => A.update q.1.1 q.1.2 q.2) hf)
 
+variable (hQ : ComputableInSpace (fun q : Fin n × ℕ => some q)
+  (encPair (encFinite (Fin n)) encNat) encQ fun q => (encPair (encFinite (Fin n)) encNat q).length)
+
+/-- **The procedure of a digit.** -/
+noncomputable def proc : Proc encNat encQ encB encB :=
+  (Proc.loop (A.round encQ encB hQ) none (fun x => nextItem x.2)
+    (fun _ => ((A.init, A.init), fun _ => d₀)) (fun t => some (t + 4, 0)) (items n)
+    (budget_const _)
+    (budget_optionSome (budget_prod (budget_natAdd (budget_id (.refl _)) (budget_const 4))
+      (budget_const 0)))
+    (by
+      have hq := snd encNat (encPair encNat (encFinite (Fin n)))
+      have hm := hq.fst'
+      have hstay := budget_prod hm (budget_finite
+        (encC := encFinite (Fin n)) (fun i : Fin n => (nextStream i).getD 0) hq.snd')
+      have hmove := budget_prod (budget_natSub hm (budget_const 1))
+        (budget_const (encB := encFinite (Fin n)) 0)
+      have hzero := budget_finite (encC := encBool) (fun i : Fin n => (nextStream i).isSome) hq.snd'
+      have h := budget_ite hzero (budget_optionSome hstay)
+        (budget_ite (budget_natLe hm (budget_const 0)) (budget_const none) (budget_optionSome hmove))
+      refine h.of_enc_eq fun x => ?_
+      obtain ⟨t, m, i⟩ := x
+      simp only [nextItem]
+      cases hi : nextStream i <;> simp)
+    items_head items_next).map
+    (fun x => emit (decodeDiffResidue 4 (A.out x.2.1.1) (A.out x.2.1.2) x.1))
+    (by
+      have ht := fst encNat (encFinite (Store n D X))
+      have hs := snd encNat (encFinite (Store n D X))
+      have h := budget_ite (budget_natLe ht (budget_const 0))
+        (budget_finite (encC := encB) (fun s : Store n D X =>
+          emit (decodeDiffResidue 4 (A.out s.1.1) (A.out s.1.2) 0)) hs)
+        (budget_finite (encC := encB) (fun s : Store n D X =>
+          emit (decodeDiffResidue 4 (A.out s.1.1) (A.out s.1.2) 1)) hs)
+      refine h.of_enc_eq fun x => ?_
+      obtain ⟨t, s⟩ := x
+      rcases t with _ | t <;> simp [decodeDiffResidue])
+
+/-- **The procedure computes the digit**, if the requests are answered by the digits of the
+operands. -/
+theorem run_proc {σ : Type} {oracle : Option (Fin n × ℕ) → σ → D × σ} {s : σ}
+    (x : Fin n → ℕ → D) (ho : ∀ i j, oracle (some (i, j)) s = (x i j, s))
+    (hn : (oracle none s).2 = s) (t : ℕ) :
+    ((A.proc encQ encB emit d₀ hQ).script t).run oracle s = (emit (A.digit x t), s) := by
+  have hloop := Proc.run_loopScript (oracle := oracle) (noop := none) (s := s)
+    (p := fun r i => (A.round encQ encB hQ).script (t, r, i))
+    (g := fun s q => A.update s q.2 (x q.2 (t + 4 - q.1))) hn (items n t)
+    (fun r q _ => by simp only [round, Proc.ask, Script.run, ho]) ((A.init, A.init), fun _ => d₀)
+  change (Proc.mapScript _ (Proc.loopScript _ _ _ _)).run oracle s = _
+  rw [Proc.run_mapScript, hloop]
+  have h := A.foldl_items x t fun _ => d₀
+  simp only [h, digit]
+
+/-- **The length of a saved frame** is logarithmic in the distance of the requested place to the
+last one. -/
+theorem length_saves_le (t : ℕ) (z : (A.proc encQ encB emit d₀ hQ).Z) (i : Fin n) (j : ℕ)
+    (h : (A.proc encQ encB emit d₀ hQ).Saves t z (some (i, j))) :
+    ((A.proc encQ encB emit d₀ hQ).enc z).length ≤
+      4 * (encNat (t + 4 - j)).length + 8 * Nat.card (Store n D X) + 2 * n + 20 := by
+  obtain ⟨y, rfl, hy, ⟨-, h⟩ | ⟨z, hz, h⟩⟩ := h
+  · exact absurd h (by simp)
+  · obtain ⟨⟨r, m, i'⟩, z'⟩ := y
+    obtain rfl : z' = some z := hz
+    have hm : m < t + 5 := by
+      obtain ⟨m', hm', hq⟩ := List.mem_flatMap.1 hy
+      obtain ⟨_, _, hq⟩ := List.mem_map.1 hq
+      simp only [Prod.mk.injEq] at hq
+      obtain ⟨rfl, -⟩ := hq
+      simpa using hm'
+    have hj : j = t + 4 - m := by
+      have h' : some (i, j) = some (i', t + 4 - m) := h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h'
+      exact h'.2
+    obtain rfl : m = t + 4 - j := by omega
+    have h₁ := length_encFinite_lt r
+    have h₂ := length_encFinite_lt i'
+    rw [Nat.card_fin] at h₂
+    have hu : ∀ z : Unit, (encOption encUnit (some z)).length = 1 := fun _ => rfl
+    change (encOption (encPair (encPair (encFinite (Store n D X)) (encPair encNat
+      (encFinite (Fin n)))) (encOption encUnit)) (some ((r, t + 4 - j, i'), some ()))).length ≤ _
+    rw [encOption_some, List.length_cons, length_encPair, hu]
+    simp only [length_encPair]
+    omega
+
 end Proc
 
 end DigitAutomaton
