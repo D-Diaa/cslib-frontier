@@ -3053,6 +3053,7 @@ public import CslibFrontier.GameTheory.Extensive.ZeroSum
 public import CslibFrontier.Languages.Probabilistic.UntilBad.TwoCost
 public import CslibFrontier.Computability.Circuit.Boolean.Modular.InnerProduct
 public import CslibFrontier.Foundations.BooleanAnalysis.InvarianceLevy
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ClampedTable
 public import CslibFrontier.Computability.Complexity.FineGrained.ReplacementScheduleDesign
 public import CslibFrontier.Crypto.Computational.Pseudoentropy.Boosting.Program
 public import CslibFrontier.Computability.Complexity.Reduction.LogSpaceBoundedAutoreducibility
