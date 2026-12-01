@@ -10,13 +10,10 @@ module
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.AuxPDACompiler
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.CompilerParametersSpace
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.BalancedCircuitSpace
--- The compiled Dyck fixtures inspect the native weight, gate-kind, and OR visit boundaries.
-import all CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.NativeReplay
+import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.ReplayQuery
 import CslibFrontier.Computability.Machines.AuxPDA.BoundedSurfaceSpace
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.MarkedWorkReset
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordMoves
-import Mathlib.Data.Fin.Tuple.Embedding
 
 /-!
 # Tests for the normal-form `AuxPDA → LayeredSemiUnboundedCircuit` compiler
@@ -47,7 +44,6 @@ open Turing Turing.AuxPDA Turing.MultiTapeTM Cslib.Complexity
 open Cslib.Circuits.Boolean Cslib.Circuits.Boolean.LayeredSemiUnboundedCircuit
 open Cslib.BitString
 open Cslib.Circuits.Boolean.AuxPDACompiler
-open Cslib.Code.JustesenFamily Cslib.Reachability.Hoza
 
 /-! ## 1. Window boundary witness for `BoundedSurfaceCfg` and `applyBoundedTapes?` -/
 
@@ -482,6 +478,29 @@ private abbrev encDyckEdgeGate : DyckEdgeGate ↪ List Bool := Fin.valEmbedding.
 private def encDyckEdgeInput : Unit ↪ List Bool :=
   ⟨fun _ => dyckEdgeWord, fun _ _ _ => Subsingleton.elim _ _⟩
 
+private abbrev encDyckEdgeRegisters := encPair encDyckEdgeGate encDyckEdgeGate
+
+private abbrev DyckEdgeQuery := (DyckEdgeGate × DyckEdgeGate) × Unit
+
+private abbrev dyckEdgeBudget (p : DyckEdgeQuery) :=
+  (encDyckEdgeRegisters p.1).length + Nat.log2 (encDyckEdgeInput p.2).length
+
+-- Both supplied gate IDs live in the registers, next to the read-only input `[false, true]`.
+open ComputableInSpace in
+example : ComputableInSpace
+    (fun p : DyckEdgeQuery =>
+      @decide ((dyck1Circuit (encDyckEdgeInput p.2)).orChild p.1.1 p.1.2)
+        (Classical.propDecidable _))
+    (encPair encDyckEdgeRegisters encDyckEdgeInput) encBool dyckEdgeBudget := by
+  have hcontext : CoversContext encDyckEdgeRegisters encDyckEdgeInput dyckEdgeBudget := .refl _
+  have registers := budget_registers hcontext
+  have hparent := (fst' registers).of_enc_eq
+    (g := fun p : DyckEdgeQuery => p.1.1.val) (encC := encNat) fun _ => rfl
+  have hchild := (snd' registers).of_enc_eq
+    (g := fun p : DyckEdgeQuery => p.1.2.val) (encC := encNat) fun _ => rfl
+  exact compileAuxPDA_orChild_inSpace dyck1AuxPDA unitEquivFin1 unitEquivFin1 hcontext
+    (budget_const 0) (.of_le fun _ => Nat.zero_le _) (budget_const 3) hparent hchild
+
 -- The round-zero context gate has an edge to true via the matched push and pop on the input.
 private def matchedDyckEdge : DyckEdgeGate × DyckEdgeGate :=
   let start := initBoundedSurface dyck1AuxPDA.withEmptyStackHalt dyckEdgeWord 0
@@ -493,7 +512,7 @@ private def matchedDyckEdge : DyckEdgeGate × DyckEdgeGate :=
   ⟨gate (.orQ 0 (surface start) (surface finish) (surface middle) (surface middle)),
     gate .andTrue⟩
 
-private theorem matchedDyckEdge_isEdge :
+example :
     (dyck1Circuit dyckEdgeWord).orChild matchedDyckEdge.1 matchedDyckEdge.2 := by
   simp only [matchedDyckEdge, compileAuxPDA, balancedCircuitFin,
     LayeredSemiUnboundedCircuit.reindex, Equiv.symm_apply_apply, balancedCircuit,
@@ -502,27 +521,8 @@ private theorem matchedDyckEdge_isEdge :
   simp only [Equiv.symm_apply_apply]
   decide +kernel
 
-private abbrev dyckParentWord := finWord matchedDyckEdge.1
-
 private noncomputable def dyckInspection (p : List Bool × Unit) : GateKind (List Bool) :=
   (dyck1Circuit (encDyckEdgeInput p.2)).replayGateKind p.1
-
-private abbrev dyckInspectionBudget (p : List Bool × Unit) :=
-  (encBits p.1).length + Nat.log2 (encDyckEdgeInput p.2).length
-
-open ComputableInSpace in
-private theorem dyckInspection_inSpace :
-    ComputableInSpace dyckInspection (encPair encBits encDyckEdgeInput) (encGateKind encBits)
-      dyckInspectionBudget :=
-  compileAuxPDA_replayGateKind_inSpace dyck1AuxPDA unitEquivFin1 unitEquivFin1
-    (.refl _) (budget_const 0) (.of_le fun _ => Nat.zero_le _) (budget_const 3)
-
-private theorem dyckInspection_or : dyckInspection (dyckParentWord, ()) = .or := by
-  change (dyck1Circuit dyckEdgeWord).replayGateKind dyckParentWord = .or
-  rw [replayGateKind_binaryWord (dyck1Circuit dyckEdgeWord) matchedDyckEdge.1]
-  simp only [matchedDyckEdge, compileAuxPDA, balancedCircuitFin,
-    LayeredSemiUnboundedCircuit.reindex, Equiv.symm_apply_apply, balancedCircuit,
-    BalancedGate.kind, GateKind.map]
 
 -- An empty register produces a rejecting leaf.
 example : dyckInspection ([], ()) = .leaf false := by
@@ -531,352 +531,11 @@ example : dyckInspection ([], ()) = .leaf false := by
   rw [replayGateKind, hbad]
   rfl
 
-private abbrev dyckWeightQueryTapes (k : ℕ) :
-    Fin (k + 1 + 1) ↪ Fin (k + 1 + 4) := Fin.castAddEmb 3
-
-private abbrev dyckWeightRegisterTapes (k : ℕ) :
-    Fin 4 ↪ Fin (k + 1 + 4) := Fin.natAddEmb (k + 1)
-
-private def dyckWeightCopyTapes (k : ℕ) : Fin 3 ↪ Fin (k + 1 + 4) := by
-  let e := dyckWeightRegisterTapes k
-  let layout := dyckWeightQueryTapes k
-  let slots : Fin 3 → Fin (k + 1 + 4) := ![e 3, layout (Fin.last k).castSucc, e 2]
-  refine ⟨slots, ?_⟩
-  have hval (i : Fin 3) : (slots i).val = ![k + 4, k, k + 3] i := by fin_cases i <;> rfl
-  intro i j h
-  have he := congrArg Fin.val h
-  rw [hval, hval] at he
-  fin_cases i <;> fin_cases j <;> first | rfl | simp at he
-
-private abbrev dyckWeightGate : DyckEdgeGate := matchedDyckEdge.2
-
-private abbrev dyckWeightGateWord :=
-  finWord dyckWeightGate
-
-private def workHeadRadius {m : ℕ} {Q : Type} {input : List Bool}
-    (cfg : Turing.Cfg m Bool Q input) : ℕ :=
-  Finset.univ.sup fun i => (cfg.workTapePos i).natAbs
-
-private theorem abs_workTapePos_le_workHeadRadius {m : ℕ} {Q : Type} {input : List Bool}
-    (cfg : Turing.Cfg m Bool Q input) (i : Fin m) :
-    |cfg.workTapePos i| ≤ (workHeadRadius cfg : ℤ) := by
-  rw [← Int.natCast_natAbs, Int.ofNat_le]
-  exact Finset.le_sup (f := fun j => (cfg.workTapePos j).natAbs) (Finset.mem_univ i)
-
--- The compiled query replaces a live nonzero accumulator, preserves the seed, and leaves the
--- pending gate in place. The weight comes from a compiled AND gate.
-open CountingAuxPDA ComputableInSpace in
-example (seed : Fin (codeLength dyckGateCount 0) → Bool) :
-    ∃ (k : ℕ) (Q : Type) (tm : MultiTapeTM (k + 1) Bool Q),
-      let layout := dyckWeightQueryTapes k
-      let e := dyckWeightRegisterTapes k
-      let copy := dyckWeightCopyTapes k
-      let old := encReplayWeightState ⟨List.ofFn seed, 9⟩
-      let next := encReplayWeightState
-        ⟨List.ofFn seed, 9 + (dyck1Circuit dyckEdgeWord).generatedGateWeight seed dyckWeightGate⟩
-      let machine := advanceNativeReplayWeight tm layout e copy
-      let o : Fin 4 → ℤ := ![1, 0, 0, 0]
-      let raw := FreezeInput.atPos (input := dyckEdgeWord) 0
-        (tapesCfg [] ![[], dyckWeightGateWord, [], old] o o [])
-      let pending := pendingGateBits [matchedDyckEdge.1]
-      let entry := ⟨(embed e raw (fun _ _ => none) (fun _ => 0)).withState (some machine.q₀),
-        pending⟩
-      (∃! trace, ∃ out, machine.runBranch entry trace = some out ∧ out.Halted ∧
-        out.stack = pending ∧ out.tapes.inputPos = 0 ∧
-        out.tapes.workTapes (copy 0) = tapeOfList next ∧ out.tapes.workTapePos (copy 0) = 0 ∧
-        out.tapes.workTapes (e 1) = tapeOfList dyckWeightGateWord ∧
-        out.tapes.workTapePos (e 1) = 0) ∧
-      ∃ radius : ℕ, ∀ indices out, machine.runBranch entry indices = some out → ∀ i,
-        |out.tapes.workTapePos i| ≤ (radius : ℤ) := by
-  let request : (List Bool × ReplayWeightState) × Unit :=
-    ((dyckWeightGateWord, ⟨List.ofFn seed, 9⟩), ())
-  let budget (p : (List Bool × ReplayWeightState) × Unit) :=
-    (encReplayWeightQuery p.1).length + Nat.log2 (encDyckEdgeInput p.2).length
-  let f (p : (List Bool × ReplayWeightState) × Unit) :=
-    (dyck1Circuit (encDyckEdgeInput p.2)).replayWeightAdvance p.1
-  have hf : ComputableInSpace f (encPair encReplayWeightQuery encDyckEdgeInput)
-      encReplayWeightState budget :=
-    compileAuxPDA_replayWeightAdvance_inSpace dyck1AuxPDA unitEquivFin1 unitEquivFin1
-      (.refl _) (budget_const 0) (.of_le fun _ => Nat.zero_le _) (budget_const 3)
-  obtain ⟨k, Q, _, tm, _, _, W, hquery⟩ :=
-    exists_prefixQuery_of_inSpace (· = request) (budget request) hf (.refl _)
-      (fun p hp => hp ▸ Nat.le_mul_of_pos_right _ (Nat.succ_pos _))
-  let layout := dyckWeightQueryTapes k
-  let e := dyckWeightRegisterTapes k
-  let copy := dyckWeightCopyTapes k
-  let rawGate := dyckWeightGateWord
-  let old := encReplayWeightState request.1.2
-  let next := encReplayWeightState (f request)
-  let ready := packedPrefixQueryReady (input := dyckEdgeWord) e rawGate old
-    (fun _ _ => none) (fun _ => 0)
-  let pending := pendingGateBits [matchedDyckEdge.1]
-  obtain ⟨_, _, h⟩ := hquery request rfl
-  obtain ⟨hspace, htrace⟩ := h layout ready.workTapes ready.workTapePos
-  obtain ⟨hqueryClock, ⟨_, ⟨_, hrun⟩, _⟩⟩ := htrace pending
-  have hsep (i : Fin (k + 1)) : layout i.castSucc ∉ Set.range e := by
-    rintro ⟨j, hj⟩
-    have he := congrArg Fin.val hj
-    change k + 1 + j.val = i.val at he
-    omega
-  obtain ⟨_, ⟨trace, ⟨out, hr, hh, hs, hp, _, hw, hhead, hgate, hgHead⟩, _⟩, hwork⟩ :=
-    advanceNativeReplayWeight_runBranch (input := dyckEdgeWord) tm layout e copy
-      rfl hsep rfl rfl rfl rawGate old next
-      (fun _ _ => none) (fun _ => 0) (fun _ => rfl) (fun _ => rfl) pending hrun
-  have hnext : f request =
-      ⟨List.ofFn seed, 9 + (dyck1Circuit dyckEdgeWord).generatedGateWeight seed dyckWeightGate⟩ :=
-    replayWeightAdvance_binaryWord _ dyckWeightGate seed 9
-  refine ⟨k, Q, tm, ⟨trace, ⟨out, ?_, hh, hs, hp, ?_, ?_, hgate, hgHead⟩, ?_⟩, ?_⟩
-  · simpa only [advanceNativeReplayWeight, Sequential.left, seq_q₀, Cfg.withState, Cfg.mapState,
-      Option.elim_some] using hr
-  · rw [hw, Function.update_self]
-    exact congrArg (fun state => tapeOfList (encReplayWeightState state)) hnext
-  · rw [hhead, Function.update_self]
-  · rintro other ⟨target, ht, hterminal, _⟩
-    let machine := advanceNativeReplayWeight tm layout e copy
-    have hd (c : AuxPDA.Cfg (k + 1 + 4) Bool Bool _ dyckEdgeWord) :
-        (machine.actions c).length ≤ 1 :=
-      seq_actions_length_le_one _ _ (packedPrefixQuery_actions_length_le_one tm layout e)
-        (ofDeterministic_actions_length_le_one (commitReplayWeight copy)) c
-    apply runBranch_unique_of_actions_length_le_one machine hd ht _ hterminal hh
-    simpa only [machine, advanceNativeReplayWeight, Sequential.left, seq_q₀, Cfg.withState,
-      Cfg.mapState, Option.elim_some] using hr
-  · let o : Fin 4 → ℤ := ![1, 0, 0, 0]
-    let raw := embed e (FreezeInput.atPos (input := dyckEdgeWord) 0
-      (tapesCfg [] ![[], rawGate, [], old] o o [])) (fun _ _ => none) (fun _ => 0)
-    let pre := frame (encPair encBits encBits (rawGate, old))
-    let space := W * (Nat.log2 dyckEdgeWord.length + 1) + (k + 1 + 4 - (k + 1 + 1))
-    have hpacked := packedPrefixQueryReady_abs_workTapePos_le (input := dyckEdgeWord)
-      e rawGate old (fun _ _ => none) (fun _ => 0) (r := 0) (fun _ => by simp)
-    have hstart := prefixQuery_initial_abs_workTapePos_le (input := dyckEdgeWord)
-      tm pre (frame_ne_nil _) layout ready.workTapes ready.workTapePos hpacked
-    have hb := hwork (r := workHeadRadius raw) (q := max 1 (max 0 (frame rawGate).length) + space)
-      (abs_workTapePos_le_workHeadRadius raw)
-      (fun choices out hr i => prefixQuery_abs_workTapePos_le_of_space tm layout
-        hqueryClock hspace hr i (hstart i))
-    exact ⟨_, fun choices out hr => hb choices out (by
-      simpa only [advanceNativeReplayWeight, Sequential.left, seq_q₀, Cfg.withState, Cfg.mapState,
-        Option.elim_some] using hr)⟩
-
-private def dyckInspectionScratch (word : List Bool) : Cfg 3 Bool Unit dyckEdgeWord :=
-  (wordsCfgAt dyckEdgeWord 0 (some ()) ![[], word, []] []).shift ![1, 0, 0]
-
-private abbrev dyckInspectionQueryTapes (k : ℕ) :
-    Fin (k + 1 + 1) ↪ Fin (k + 1 + 3 + 6) := Fin.castAddEmb 8
-
-private abbrev dyckInspectionFrameTapes (k : ℕ) : Fin 3 ↪ Fin (k + 1 + 3 + 6) :=
-  (Fin.natAddEmb (k + 1)).trans (Fin.castAddEmb 6)
-
-private def dyckInspectionDecoderTapes (k : ℕ) : Fin 7 ↪ Fin (k + 1 + 3 + 6) := by
-  let spare : Fin 6 ↪ Fin (k + 1 + 3 + 6) := Fin.natAddEmb (k + 1 + 3)
-  have h : dyckInspectionQueryTapes k (Fin.last k).castSucc ∉ Set.range spare := by
-    rintro ⟨j, hj⟩
-    have he := congrArg Fin.val hj
-    change k + 1 + 3 + j.val = k at he
-    omega
-  exact ((Equiv.swap (5 : Fin 7) 6).toEmbedding).trans (Fin.Embedding.snoc spare h)
-
-private theorem dyckInspectionDecoderTapes_spare (k : ℕ) (i : Fin 7) (hi : i ≠ 5) :
-    k + 1 + 3 ≤ (dyckInspectionDecoderTapes k i).val := by
-  let swap := Equiv.swap (5 : Fin 7) 6
-  have hs : swap i ≠ Fin.last 6 := by
-    intro h
-    apply hi
-    apply swap.injective
-    simpa [swap] using h
-  simp only [dyckInspectionDecoderTapes, Function.Embedding.trans_apply, Equiv.toEmbedding_apply]
-  generalize he : swap i = j
-  cases j using Fin.lastCases with
-  | last => exact (hs he).elim
-  | cast j =>
-    rw [Fin.Embedding.snoc_castSucc]
-    change k + 1 + 3 ≤ k + 1 + 3 + j.val
-    omega
-
-private def dyckInspectionVisitTapes (k : ℕ) : GateVisitTapes (k + 1 + 3 + 6) where
-  frame := dyckInspectionFrameTapes k 1
-  left := dyckInspectionDecoderTapes k 3
-  right := dyckInspectionDecoderTapes k 4
-  guess := dyckInspectionFrameTapes k 2
-  status := dyckInspectionDecoderTapes k 6
-  tagBits := fun i => dyckInspectionDecoderTapes k ((i.castAdd 2).castAdd 2)
-
-open CountingAuxPDA ComputableInSpace in
--- The compiled inspection reads the popped Dyck gate and sets the dispatcher's OR tag.
-example :
-    ∃ (k : ℕ) (Q : Type) (tm : MultiTapeTM (k + 1) Bool Q),
-      let layout := dyckInspectionQueryTapes k
-      let e := dyckInspectionFrameTapes k
-      let inspect := inspectGateAnswer tm layout e (dyckInspectionDecoderTapes k)
-      let machine := (popGateRegister (e 1)).seq inspect
-      let marks := List.replicate dyckGateCount.size false
-      let initial := embed e (dyckInspectionScratch marks) (fun _ _ => none) (fun _ => 0)
-      let entry := Sequential.left inspect (Sequential.left (rewindAuxWorkWord (e 1))
-        ⟨initial, pendingGateBits [matchedDyckEdge.1, matchedDyckEdge.2]⟩)
-      (∃ trace out, machine.runBranch entry trace = some out ∧ out.Halted ∧
-        out.stack = pendingGateBits [matchedDyckEdge.2] ∧
-        out.tapes.inputPos = 0 ∧
-        gateVisitKind (dyckInspectionVisitTapes k) out.tapes.inputSymbol
-          out.tapes.workTapeSymbols out.topSym = .or) ∧
-      ∃ radius : ℕ, ∀ indices out, machine.runBranch entry indices = some out → ∀ i,
-        |out.tapes.workTapePos i| ≤ (radius : ℤ) := by
-  let p : List Bool × Unit := (dyckParentWord, ())
-  obtain ⟨k, Q, _, tm, _, _, W, hquery⟩ :=
-    exists_prefixQuery_of_inSpace (· = p) (dyckInspectionBudget p)
-      dyckInspection_inSpace (.refl _) (fun q hq => hq ▸
-        Nat.le_mul_of_pos_right _ (Nat.succ_pos _))
-  let layout := dyckInspectionQueryTapes k
-  let e := dyckInspectionFrameTapes k
-  let d := dyckInspectionDecoderTapes k
-  let ready := embed e ((wordsCfgAt dyckEdgeWord 0 (some ())
-    ![frame dyckParentWord, dyckParentWord, []] []).shift ![1, 0, 0])
-    (fun _ _ => none) (fun _ => 0)
-  let pending := pendingGateBits [matchedDyckEdge.2]
-  obtain ⟨_, _, h⟩ := hquery p rfl
-  obtain ⟨hspace, htrace⟩ := h layout ready.workTapes ready.workTapePos
-  obtain ⟨hqueryClock, ⟨_, ⟨_, hrun⟩, _⟩⟩ := htrace pending
-  rw [show dyckInspection p = .or from dyckInspection_or] at hrun
-  let finish := wordsCfg (frame dyckParentWord ++ dyckEdgeWord) (none : Option Q)
-    (Function.update (fun _ => []) (Fin.last k)
-      (encGateKind encBits (GateKind.or : GateKind (List Bool)))) []
-  let done := embed layout (InputPrefix.config (frame dyckParentWord) finish)
-    ready.workTapes ready.workTapePos
-  have hsep (i : Fin (k + 1)) : layout i.castSucc ∉ Set.range e := by
-    rintro ⟨j, hj⟩
-    have he := congrArg Fin.val hj
-    change k + 1 + j.val = i.val at he
-    omega
-  have hsource : d 5 = layout (Fin.last k).castSucc := by
-    simp only [d, dyckInspectionDecoderTapes, Function.Embedding.trans_apply,
-      Equiv.toEmbedding_apply, Equiv.swap_apply_left,
-      show (6 : Fin 7) = Fin.last 6 from rfl, Fin.Embedding.snoc_last]
-    rfl
-  have hspare (i : Fin 7) (hi : i ≠ 5) : d i ∉ Set.range layout ∧ d i ∉ Set.range e := by
-    have hv : k + 1 + 3 ≤ (d i).val := dyckInspectionDecoderTapes_spare k i hi
-    constructor
-    · rintro ⟨j, hj⟩
-      have he := congrArg Fin.val hj
-      change j.val = (d i).val at he
-      have := j.isLt
-      omega
-    · rintro ⟨j, hj⟩
-      have he := congrArg Fin.val hj
-      change k + 1 + j.val = (d i).val at he
-      have := j.isLt
-      omega
-  have hblank (i : Fin 7) (hi : i ≠ 5) : done.workTapes (d i) = fun _ => none := by
-    exact (embed_workTapes_of_notMem_range _ _ _ _ (hspare i hi).1).trans
-      (embed_workTapes_of_notMem_range _ _ _ _ (hspare i hi).2)
-  have hheads (i : Fin 7) : done.workTapePos (d i) = 0 := by
-    by_cases hi : i = 5
-    · subst i
-      rw [hsource, embed_workTapePos_embed, InputPrefix.config_workTapePos]
-      rfl
-    · exact (embed_workTapePos_of_notMem_range _ _ _ _ (hspare i hi).1).trans
-        (embed_workTapePos_of_notMem_range _ _ _ _ (hspare i hi).2)
-  obtain ⟨_, ⟨inspectTrace, ⟨decoded, hinspect, hh, hs, hpos, hkind, _⟩, _⟩, hwork⟩ :=
-    inspectGateAnswer_runBranch (input := dyckEdgeWord) tm layout e d (dyckInspectionVisitTapes k)
-      rfl hsep hsource (fun _ => rfl) rfl rfl dyckParentWord .or
-      (fun _ _ => none) (fun _ => 0) pending (fun _ => rfl) (fun _ => rfl)
-      hrun hblank hheads
-  let marks := List.replicate dyckGateCount.size false
-  let initial := embed e (dyckInspectionScratch marks) (fun _ _ => none) (fun _ => 0)
-  let cfg : AuxPDA.Cfg (k + 1 + 3 + 6) Bool Bool Unit dyckEdgeWord :=
-    ⟨initial, pendingGateBits [matchedDyckEdge.1, matchedDyckEdge.2]⟩
-  have hmarks : cfg.tapes.workTapes (e 1) = tapeOfList marks := by
-    exact (embed_workTapes_embed e (dyckInspectionScratch marks) _ _ 1).trans (by
-      simp [dyckInspectionScratch, Cfg.shift, wordsCfgAt])
-  have hhead : cfg.tapes.workTapePos (e 1) = 0 := by
-    rw [show cfg.tapes = initial from rfl, embed_workTapePos_embed]
-    rfl
-  obtain ⟨hpopClock, popTrace, hpop, _⟩ := popGateRegister_runBranch (e 1) cfg
-    matchedDyckEdge.1 [matchedDyckEdge.2] marks (List.length_replicate ..) rfl rfl hmarks hhead
-  let loaded := embed e (dyckInspectionScratch dyckParentWord) (fun _ _ => none) (fun _ => 0)
-  have htapes : Function.update initial.workTapes (e 1) (tapeOfList dyckParentWord) =
-      loaded.workTapes := by
-    funext i
-    by_cases hi : i ∈ Set.range e
-    · obtain ⟨j, rfl⟩ := hi
-      rw [Function.update_apply, embed_workTapes_embed, embed_workTapes_embed]
-      fin_cases j <;> simp [e.injective.eq_iff, dyckInspectionScratch, Cfg.shift, wordsCfgAt]
-    · rw [Function.update_of_ne (fun he => hi ⟨1, he.symm⟩),
-        embed_workTapes_of_notMem_range _ _ _ _ hi, embed_workTapes_of_notMem_range _ _ _ _ hi]
-  have hsame : { initial.withState (State' := Unit ⊕ RewindWorkState) none with
-      workTapes := Function.update initial.workTapes (e 1) (tapeOfList dyckParentWord) } =
-      loaded.withState none := by
-    refine Cfg.ext rfl rfl htapes ?_ rfl
-    rfl
-  change (popGateRegister (e 1)).runBranch (Sequential.left (rewindAuxWorkWord (e 1)) cfg)
-    popTrace = some ⟨_, pending⟩ at hpop
-  rw [hsame] at hpop
-  let inspect := inspectGateAnswer tm layout e d
-  have hcall : inspect.runBranch
-      (Sequential.start inspect
-        ⟨loaded.withState (State' := Unit ⊕ RewindWorkState) none, pending⟩) inspectTrace =
-        some decoded := hinspect
-  refine ⟨k, Q, tm, ⟨popTrace ++ inspectTrace, Sequential.right decoded,
-    Sequential.runBranch_append _ _ hpop rfl hcall, Option.map_eq_none_iff.mpr hh, hs, hpos, hkind⟩,
-    ?_⟩
-  let pre := frame dyckParentWord
-  let queryStart : AuxPDA.Cfg (k + 1 + 3 + 6) Bool Bool _ dyckEdgeWord :=
-    ⟨embed layout (InputPrefix.config pre (tm.initCfg (pre ++ dyckEdgeWord)))
-      ready.workTapes ready.workTapePos, pending⟩
-  let space := W * (Nat.log2 dyckEdgeWord.length + 1) + (k + 1 + 3 + 6 - (k + 1 + 1))
-  have hInspect := hwork
-    (r := workHeadRadius loaded) (q := workHeadRadius queryStart.tapes + space)
-    (abs_workTapePos_le_workHeadRadius loaded)
-    (fun choices out hr i => prefixQuery_abs_workTapePos_le_of_space tm layout
-      hqueryClock hspace hr i (abs_workTapePos_le_workHeadRadius queryStart.tapes i))
-  exact ⟨_, fun _ _ hr =>
-    Sequential.abs_workTapePos_le_of_deterministic_first (popGateRegister (e 1)) inspect
-      (popGateRegister_actions_length_le_one (e 1)) hpop rfl (hpopClock.length_le hpop)
-      (abs_workTapePos_le_workHeadRadius initial) hInspect hr⟩
-
-private abbrev encDyckReplayRegisters := encPair encBits encBits
-
 private abbrev DyckReplayQuery := (List Bool × List Bool) × Unit
-
-private abbrev dyckReplayBudget (p : DyckReplayQuery) :=
-  (encDyckReplayRegisters p.1).length + Nat.log2 (encDyckEdgeInput p.2).length
 
 private noncomputable def dyckReplayAnswer (p : DyckReplayQuery) : Option (List Bool) :=
   let C := dyck1Circuit (encDyckEdgeInput p.2)
   @replayOrWords _ C (fun g c => Classical.propDecidable (C.orChild g c)) p.1
-
-open ComputableInSpace in
-private theorem dyckReplayAnswer_inSpace : ComputableInSpace dyckReplayAnswer
-    (encPair encDyckReplayRegisters encDyckEdgeInput) (encOption encBits) dyckReplayBudget := by
-  have hcontext : CoversContext encDyckReplayRegisters encDyckEdgeInput dyckReplayBudget := .refl _
-  exact compileAuxPDA_replayOrWords_inSpace dyck1AuxPDA unitEquivFin1 unitEquivFin1 hcontext
-    (budget_const 0) (.of_le fun _ => Nat.zero_le _) (budget_const 3)
-
-private abbrev dyckChild (accept : Bool) : Option DyckEdgeGate :=
-  if accept then some matchedDyckEdge.2 else none
-
-private abbrev invalidDyckChildWord :=
-  Cslib.BitString.binaryWord dyckGateCount.size dyckGateCount
-
-private def dyckReplayRequest (accept : Bool) : DyckReplayQuery :=
-  ⟨⟨dyckParentWord,
-    ((dyckChild accept).map fun g =>
-      finWord g).getD invalidDyckChildWord⟩, ()⟩
-
-private theorem dyckReplayChild_eq (accept : Bool) :
-    @replayOrChild dyckGateCount (dyck1Circuit dyckEdgeWord)
-      (fun _ _ => Classical.propDecidable _) matchedDyckEdge.1 (dyckReplayRequest accept).1.2 =
-        dyckChild accept := by
-  cases accept
-  · change @replayOrChild _ (dyck1Circuit dyckEdgeWord) (fun _ _ => Classical.propDecidable _)
-      matchedDyckEdge.1 invalidDyckChildWord = none
-    have hbad : decodeFinWord (N := dyckGateCount) invalidDyckChildWord = none := by decide +kernel
-    rw [replayOrChild, hbad]
-    rfl
-  · let word := finWord matchedDyckEdge.2
-    change @replayOrChild _ (dyck1Circuit dyckEdgeWord) (fun _ _ => Classical.propDecidable _)
-      matchedDyckEdge.1 word = some matchedDyckEdge.2
-    have hgood := (decodeFinWord_eq_some_iff word matchedDyckEdge.2).mpr rfl
-    exact (@replayOrChild_eq_some_iff dyckGateCount (dyck1Circuit dyckEdgeWord)
-      (fun _ _ => Classical.propDecidable _) matchedDyckEdge.1 matchedDyckEdge.2 word).mpr
-        ⟨hgood, matchedDyckEdge_isEdge⟩
 
 -- A valid child frame cannot make a malformed parent pass the compiled OR query.
 example : dyckReplayAnswer (([], finWord matchedDyckEdge.2), ()) = none := by
@@ -885,239 +544,6 @@ example : dyckReplayAnswer (([], finWord matchedDyckEdge.2), ()) = none := by
     @replayOrFrame _ (dyck1Circuit dyckEdgeWord) (fun _ _ => Classical.propDecidable _) parent
       (finWord matchedDyckEdge.2)) = none
   simp only [hbad, Option.bind]
-
-private abbrev dyckPairTapes (k : ℕ) : Fin 4 ↪ Fin (k + 1 + 4) := Fin.natAddEmb (k + 1)
-
-private abbrev dyckQueryTapes (k : ℕ) : Fin (k + 1 + 1) ↪ Fin (k + 1 + 4) :=
-  Fin.castAddEmb 3
-
-private def dyckReplayTapes (k : ℕ) : GateVisitTapes (k + 1 + 4) where
-  frame := dyckPairTapes k 1
-  left := dyckQueryTapes k (Fin.last k).castSucc
-  right := dyckPairTapes k 2
-  guess := dyckPairTapes k 3
-  status := dyckPairTapes k 2
-  tagBits := fun _ => dyckPairTapes k 2
-
-private abbrev dyckReplayMarks := List.replicate dyckGateCount.size true
-
-open CountingAuxPDA ComputableInSpace MultiTapeCTM.GuessMachine in
--- The marked start has one successful trace per Dyck OR child and an all-branches clock.
--- A valid guess pushes its child, and a fixed-width out-of-range guess rejects.
--- Either exit leaves the packed guess at the position used by the scratch reset.
--- Every prefix stays within a bound derived from the compiled query's visited cells.
-example :
-    ∃ (k : ℕ) (Q : Type) (tm : MultiTapeTM (k + 1) Bool Q),
-      let check := packedOrCheck tm (dyckQueryTapes k) (dyckPairTapes k)
-      let tapes := dyckReplayTapes k
-      let continuation := check.seq (transferOrAnswer tapes)
-      let machine := gateVisitCase tapes check .or
-      let pending := [matchedDyckEdge.1]
-      let data := FreezeInput.atPos (input := dyckEdgeWord) 0
-        (tapesCfg [] ![[], dyckParentWord, [], dyckReplayMarks] ![1, 0, 0, 0] ![1, 0, 0, 0] [])
-      let start : AuxPDA.Cfg (k + 1 + 4) Bool Bool Unit dyckEdgeWord :=
-        ⟨(embed (dyckPairTapes k) data (fun _ _ => none) (fun _ => 0)).withState (some ()),
-          pendingGateBits pending⟩
-      let entry := Sequential.left continuation start
-      (∃ fuel, machine.HaltsWithin fuel entry ∧
-        ((machine.branches fuel entry).filter fun indices =>
-          (machine.runBranch entry indices).any
-            (fun out => out.tapes.workTapeSymbols tapes.status == some true)).card =
-          Nat.card {child : DyckEdgeGate // (dyck1Circuit dyckEdgeWord).orChild
-            matchedDyckEdge.1 child}) ∧
-        (∃ radius : ℕ, ∀ indices out, machine.runBranch entry indices = some out → ∀ i,
-          |out.tapes.workTapePos i| ≤ (radius : ℤ)) ∧
-        (∀ accept : Bool,
-          let guess := (dyckReplayRequest accept).1.2
-          ∃ tail out, machine.runBranch entry (trace guess ++ tail) = some out ∧ out.Halted ∧
-            out.stack = pendingGateBits ((dyckChild accept).toList ++ pending) ∧
-            out.tapes.workTapeSymbols tapes.status = some accept ∧
-            out.tapes.workTapePos tapes.left =
-              (if accept then (dyckGateCount.size + 1 : ℕ) else 0) ∧
-            out.tapes.workTapePos tapes.guess = -(frame dyckParentWord).length ∧
-            out.tapes.inputPos = 0 ∧ out.tapes.output = [] ∧
-            ∀ js target, machine.runBranch entry (trace guess ++ js) = some target →
-              target.Halted → js = tail) ∧
-        ∀ indices out, machine.runBranch entry indices = some out → out.Halted →
-          out.tapes.workTapeSymbols tapes.status = some true →
-          ∃ child, (dyck1Circuit dyckEdgeWord).orChild matchedDyckEdge.1 child ∧
-            out.stack = pendingGateBits (child :: pending) := by
-  let bound := dyckReplayBudget ((dyckParentWord, dyckReplayMarks), ())
-  let live (p : DyckReplayQuery) := p.1.1 = dyckParentWord ∧ p.1.2.length = dyckGateCount.size
-  have hregLen (word : List Bool) (hlen : word.length = dyckGateCount.size) :
-      (encDyckReplayRegisters (dyckParentWord, word)).length =
-        (encDyckReplayRegisters (dyckParentWord, dyckReplayMarks)).length := by
-    simp [encDyckReplayRegisters, encPair_apply, hlen]
-  obtain ⟨k, Q, _, tm, C, d, W, hquery⟩ :=
-    exists_prefixQuery_of_inSpace live bound dyckReplayAnswer_inSpace (.refl _) (by
-      rintro ⟨⟨parent, word⟩, ⟨⟩⟩ ⟨rfl, hlen⟩
-      have he : dyckReplayBudget ((dyckParentWord, word), ()) = bound := by
-        dsimp only [dyckReplayBudget, bound]
-        rw [hregLen word hlen]
-      rw [he]
-      exact Nat.le_mul_of_pos_right _ (Nat.succ_pos _))
-  refine ⟨k, Q, tm, ?_⟩
-  dsimp only
-  let pending := [matchedDyckEdge.1]
-  let layout := dyckQueryTapes k
-  let e := dyckPairTapes k
-  let tapes := dyckReplayTapes k
-  let circuit := dyck1Circuit dyckEdgeWord
-  let _ : DecidableRel circuit.orChild := fun _ _ => Classical.propDecidable _
-  have hsep (i : Fin (k + 1)) : layout i.castSucc ∉ Set.range e := by
-    rintro ⟨j, hj⟩
-    have he := congrArg Fin.val hj
-    change k + 1 + j.val = i.val at he
-    omega
-  have hd : tapes.left ≠ tapes.status := by
-    intro he
-    have he' := congrArg Fin.val he
-    change k = k + 1 + 2 at he'
-    omega
-  have hguessOutside : tapes.guess ∉ Set.range layout := by
-    rintro ⟨i, hi⟩
-    have h := congrArg Fin.val hi
-    change i.val = k + 1 + 3 at h
-    omega
-  have hguessLeft : tapes.guess ≠ tapes.left :=
-    fun h => hguessOutside ⟨(Fin.last k).castSucc, h.symm⟩
-  obtain ⟨hclock, hvisit, hclass, ⟨equiv, _⟩, hworkspace⟩ := gateVisitCase_or_of_prefixQuery
-    (input := dyckEdgeWord) tm layout e tapes rfl hsep rfl rfl hd circuit matchedDyckEdge.1 pending
-    dyckReplayMarks (List.length_replicate ..) (fun _ _ => none) (fun _ => 0)
-    (fun _ => rfl) (fun _ => rfl)
-    (C * (dyckEdgeWord.length + 1) ^ d) (by
-      intro guess hlen
-      let p : DyckReplayQuery := ((dyckParentWord, guess), ())
-      let ready := packedPrefixQueryReady (input := dyckEdgeWord) e dyckParentWord guess
-        (fun _ _ => none) (fun _ => 0)
-      obtain ⟨_, ht, h⟩ := hquery p ⟨rfl, hlen⟩
-      obtain ⟨_, ⟨indices, ⟨hi, hrun⟩, _⟩⟩ :=
-        (h layout ready.workTapes ready.workTapePos).2 (pendingGateBits pending)
-      have he : dyckReplayAnswer p = circuit.replayOrFrame matchedDyckEdge.1 guess :=
-        replayOrWords_binaryWord circuit matchedDyckEdge.1 guess
-      rw [he] at hrun
-      exact ⟨indices, hi.trans ht, hrun⟩)
-  refine ⟨⟨_, hclock, ?_⟩, ?_, ?_, ?_⟩
-  · exact (Nat.card_eq_finsetCard _).symm.trans (Nat.card_congr equiv.symm)
-  · let r := (frame dyckParentWord).length + 1
-    let space := W * (Nat.log2 dyckEdgeWord.length + 1) + (k + 1 + 4 - (k + 1 + 1))
-    refine ⟨_, hworkspace (r := 1) (q := r + space) ?_ ?_⟩
-    · intro i
-      let data := FreezeInput.atPos (input := dyckEdgeWord) 0
-        (tapesCfg [] ![[], dyckParentWord, [], dyckReplayMarks] ![1, 0, 0, 0] ![1, 0, 0, 0] [])
-      change |(embed e data (fun _ _ => none) (fun _ => 0)).workTapePos i| ≤ (1 : ℤ)
-      by_cases hi : i ∈ Set.range e
-      · obtain ⟨j, rfl⟩ := hi
-        rw [embed_workTapePos_embed]
-        fin_cases j <;> decide
-      · rw [embed_workTapePos_of_notMem_range _ _ _ _ hi]
-        decide
-    · intro guess hlen indices out hr i
-      let p : DyckReplayQuery := ((dyckParentWord, guess), ())
-      let ready := packedPrefixQueryReady (input := dyckEdgeWord) e dyckParentWord guess
-        (fun _ _ => none) (fun _ => 0)
-      let pre := frame (encPair encBits encBits (dyckParentWord, guess))
-      let source := InputPrefix.config pre (tm.initCfg (pre ++ dyckEdgeWord))
-      let cfg : AuxPDA.Cfg (k + 1 + 4) Bool Bool _ dyckEdgeWord :=
-        ⟨embed layout source ready.workTapes ready.workTapePos, pendingGateBits pending⟩
-      have hr' : (prefixQuery tm layout).runBranch cfg indices = some out := hr
-      obtain ⟨_, ht, h⟩ := hquery p ⟨rfl, hlen⟩
-      obtain ⟨hs, htrace⟩ := h layout ready.workTapes ready.workTapePos
-      obtain ⟨hc, _⟩ := htrace (pendingGateBits pending)
-      have hentry : |cfg.tapes.workTapePos i| ≤ (r : ℤ) := by
-        change |(embed layout source ready.workTapes ready.workTapePos).workTapePos i| ≤ _
-        by_cases hi : i ∈ Set.range layout
-        · obtain ⟨j, rfl⟩ := hi
-          rw [embed_workTapePos_embed]
-          have hsource : source.workTapePos = Fin.lastCases 1 (fun _ => 0) := by
-            dsimp only [source]
-            rw [initCfg_eq_wordsCfg, InputPrefix.config_wordsCfg _ (frame_ne_nil _)]
-          rw [hsource]
-          cases j using Fin.lastCases <;> simp [r] <;> omega
-        · have hge : k + 1 ≤ i.val := by
-            by_contra! h
-            exact hi ⟨⟨i.val, by omega⟩, Fin.ext rfl⟩
-          obtain ⟨j, he⟩ : ∃ j : Fin 4, e j = i := by
-            refine ⟨⟨i.val - (k + 1), by omega⟩, Fin.ext ?_⟩
-            change k + 1 + (i.val - (k + 1)) = i.val
-            omega
-          rw [embed_workTapePos_of_notMem_range _ _ _ _ hi, ← he]
-          obtain ⟨_, hguess, _, hscratch, _, hparent⟩ :=
-            packedPrefixQueryReady_registers (input := dyckEdgeWord) e dyckParentWord guess
-              (fun _ _ => none) (fun _ => 0)
-          have hzero : j ≠ 0 := by
-            intro h
-            rw [h] at he
-            exact hi ⟨Fin.last (k + 1), he⟩
-          fin_cases j
-          · exact (hzero rfl).elim
-          · change |ready.workTapePos (e 1)| ≤ _
-            rw [show ready.workTapePos (e 1) = 0 from hparent]
-            simp
-          · change |ready.workTapePos (e 2)| ≤ _
-            rw [show ready.workTapePos (e 2) = 0 from hscratch]
-            simp
-          · change |ready.workTapePos (e 3)| ≤ (r : ℤ)
-            have heq : ready.workTapePos (e 3) = -((frame dyckParentWord).length : ℤ) := hguess
-            rw [heq, abs_neg, abs_of_nonneg (Int.natCast_nonneg _)]
-            exact Int.ofNat_le.mpr (Nat.le_succ _)
-      exact prefixQuery_abs_workTapePos_le_of_space tm layout hc hs hr' i hentry
-  · intro accept
-    let word := (dyckReplayRequest accept).1.2
-    have hlen : word.length = dyckGateCount.size := by
-      cases accept
-      · exact Cslib.BitString.length_binaryWord (Nat.lt_size_self dyckGateCount)
-      · exact Cslib.BitString.length_binaryWord
-          (matchedDyckEdge.2.isLt.trans (Nat.lt_size_self dyckGateCount))
-    have hs := hvisit word hlen
-    have he : circuit.replayOrChild matchedDyckEdge.1 word = dyckChild accept :=
-      dyckReplayChild_eq accept
-    dsimp only at hs
-    rw [he] at hs
-    obtain ⟨tail, out, hr, hh, hstack, hf, hu⟩ := hs
-    have hf' : (dyckChild accept).isSome = accept := by cases accept <;> rfl
-    have hfaccept := hf.trans (congrArg some hf')
-    obtain ⟨guess, _, _, _, _, hguessFlag, hheads, hin, hout, _⟩ := hclass _ _ hr hh
-    have haccept : (circuit.replayOrChild matchedDyckEdge.1 guess).isSome = accept :=
-      Option.some.inj (hguessFlag.symm.trans hfaccept)
-    let ready := packedPrefixQueryReady (input := dyckEdgeWord) e dyckParentWord guess
-      (fun _ _ => none) (fun _ => 0)
-    let pre := frame (encPair encBits encBits (dyckParentWord, guess))
-    let reply := embed layout (InputPrefix.config pre (wordsCfg (pre ++ dyckEdgeWord)
-      (none : Option Q) (Function.update (fun _ => []) (Fin.last k)
-        (encOption encBits (circuit.replayOrFrame matchedDyckEdge.1 guess))) []))
-      ready.workTapes ready.workTapePos
-    have hp : reply.workTapePos tapes.left = 0 := by
-      change reply.workTapePos (layout (Fin.last k).castSucc) = _
-      rw [show reply = embed layout _ ready.workTapes ready.workTapePos from rfl,
-        embed_workTapePos_embed, InputPrefix.config_workTapePos]
-      rfl
-    have hg : reply.workTapePos tapes.guess = -(frame dyckParentWord).length := by
-      rw [show reply = embed layout _ ready.workTapes ready.workTapePos from rfl,
-        embed_workTapePos_of_notMem_range _ _ _ _ hguessOutside]
-      exact (packedPrefixQueryReady_registers (input := dyckEdgeWord) e dyckParentWord guess
-        (fun _ _ => none) (fun _ => 0)).2.1
-    have hheads' : out.tapes.workTapePos =
-        (if (circuit.replayOrChild matchedDyckEdge.1 guess).isSome then
-          Function.update reply.workTapePos tapes.left (dyckGateCount.size + 1 : ℕ)
-          else reply.workTapePos) := hheads
-    rw [haccept] at hheads'
-    refine ⟨tail, out, hr, hh, hstack, hfaccept, ?_, ?_, hin, hout, hu⟩
-    · change out.tapes.workTapePos tapes.left = _
-      rw [hheads']
-      cases accept <;> simp [hp]
-    · change out.tapes.workTapePos tapes.guess = _
-      rw [hheads']
-      cases accept <;> simp [hguessLeft, hg]
-  · intro indices out hr hh htrue
-    obtain ⟨guess, _, _, _, hs, hf, _, _, _, _⟩ := hclass indices out hr hh
-    cases hc : circuit.replayOrChild matchedDyckEdge.1 guess with
-    | none =>
-      change out.tapes.workTapeSymbols tapes.status = some true at htrue
-      simp [hc, htrue] at hf
-    | some child =>
-      refine ⟨child, ((replayOrChild_eq_some_iff _ _ _ _).mp hc).2, ?_⟩
-      simpa only [hc, Option.toList_some, List.singleton_append] using hs
 
 /-- Both endpoints are erased even when the cells between them are blank. -/
 private def sparseResetTape (z : ℤ) : Option Bool :=

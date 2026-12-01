@@ -121,28 +121,12 @@ private theorem scanWeights_eq_some_iff [DecidableEq G]
           · simp [scanWeights, LayerScanTally.record, hq, ih hnrest, selected, hnot, htarget,
               Ne.symm htarget, Nat.add_assoc, Nat.add_left_comm, Nat.add_comm]
 
-
 /-- Accumulate a transcript of proof trees in the same order and with the same update as
 the certificate scan. Each supplied tree contributes its weight. -/
 @[expose] def LayerTranscript.scan [DecidableEq G] (t : LayerTranscript C k) (w : G → ℕ)
     (target : {g // C.layer g = k}) (gates : List {g // C.layer g = k})
     (tally : LayerScanTally) : Option LayerScanTally :=
   scanWeights (fun g => some ((t g).map (ProofTree.weight w))) (some target) gates tally
-
-/-- The scan reads the transcript only on the enumerated gates. -/
-theorem LayerTranscript.scan_congr [DecidableEq G] {t u : LayerTranscript C k} (w : G → ℕ)
-    (target : {g // C.layer g = k}) (gates : List {g // C.layer g = k})
-    (h : ∀ g ∈ gates, t g = u g) (tally : LayerScanTally) :
-    t.scan w target gates tally = u.scan w target gates tally := by
-  induction gates generalizing tally with
-  | nil => rfl
-  | cons g rest ih =>
-    have hg := h g List.mem_cons_self
-    have hr := ih (fun a ha => h a (List.mem_cons_of_mem _ ha))
-    simp only [LayerTranscript.scan, scanWeights, hg]
-    cases u g with
-    | none => exact hr tally
-    | some p => exact hr (tally.record (p.weight w) (decide (some g = some target)))
 
 /-- On a complete duplicate-free enumeration, scanning a proof-tree transcript returns its
 count, weight sum and distinguished weight. -/

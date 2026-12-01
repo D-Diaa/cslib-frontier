@@ -8,38 +8,20 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.ProofTreeReplay
-public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.GateAnswer
 public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.ReplayQuery
-public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.WeightGenerator
-public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.CompilerParametersSpace
-public import CslibFrontier.Computability.Machines.AuxPDA.StackTransfer
-public import CslibFrontier.Computability.Machines.AuxPDA.PrefixQuery
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.WorkWord
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
-import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.LayerScan
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Bit
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitList
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Sum
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.StoredCount
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
+import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.GateAnswer
+import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.WeightGenerator
+import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.CompilerParametersSpace
+import CslibFrontier.Computability.Machines.AuxPDA.StackTransfer
+import CslibFrontier.Computability.Machines.AuxPDA.PrefixQuery
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.WorkWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.InputLength
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.CodecWordMachines
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.NativeCompiler
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordMoves
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordsCfg
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.Reverse
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Nat
 import CslibFrontier.Foundations.Data.Nat.BinarySize
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Log
 import Mathlib.Tactic.FinCases
 import Mathlib.Data.Nat.Log
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Justesen
-import CslibFrontier.Foundations.Data.Nat.Log
 import Mathlib.Data.Nat.Size
 
 /-!
@@ -2067,6 +2049,8 @@ structure ReplayVisitLayout (k : ℕ) where
   registers_nodup : [gate.frame, gate.guess, gate.status, weight].Nodup
   /-- The scratch sweep cannot overwrite retained registers. -/
   scratch_separate : ∀ i ∈ [gate.frame, gate.guess, gate.status, weight], i ∉ scratch
+  /-- Every work tape is either a live register or a scratch tape. -/
+  cover : ∀ i, i ∈ [gate.frame, gate.guess, gate.status, weight] ∨ i ∈ scratch
 
 /-- The live part of a successful visit, before or after the scratch reset. -/
 structure ReplayLiveRegisters {State : Type} (layout : ReplayVisitLayout k)
@@ -2190,15 +2174,13 @@ private theorem ReplayVisitReady.writeWeight {S : Type} {layout : ReplayVisitLay
 
 /-- The starting head bound of a ready visit comes from the scratch origins and the
 zero coordinates of the four live registers. -/
-private theorem ReplayVisitReady.abs_workTapePos_le {State : Type} {layout : ReplayVisitLayout k}
+theorem ReplayVisitReady.abs_workTapePos_le {State : Type} {layout : ReplayVisitLayout k}
     {cfg : AuxPDA.Cfg k Bool Bool State input} {pending : List (Fin N)} {weight : ReplayWeightState}
     (ready : ReplayVisitReady layout cfg pending weight) (radius : ℕ)
-    (cover : ∀ i, i ∈ [layout.gate.frame, layout.gate.guess, layout.gate.status, layout.weight] ∨
-      i ∈ layout.scratch)
     (horigin : ∀ i ∈ layout.scratch, |layout.origin i| ≤ (radius : ℤ)) :
     ∀ i, |cfg.tapes.workTapePos i| ≤ (radius : ℤ) := by
   intro i
-  rcases cover i with hi | hi
+  rcases layout.cover i with hi | hi
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at hi
     have hz : cfg.tapes.workTapePos i = 0 := by
       rcases hi with rfl | rfl | rfl | rfl
@@ -2691,6 +2673,11 @@ private def compiledReplayLayout (kw ki ko : ℕ) : ReplayVisitLayout (replayWor
   scratch_separate := by
     simp only [List.mem_cons, List.not_mem_nil, or_false]
     rintro i (rfl | rfl | rfl | rfl) <;> simp [replayRegister]
+  cover := by
+    intro i
+    simp only [List.mem_cons, List.not_mem_nil, or_false, List.mem_filter, List.mem_finRange,
+      true_and, decide_eq_true_eq, replayRegister, Fin.ext_iff, Fin.coe_castLEEmb, Fin.val_castLE]
+    omega
 
 private theorem replayTag_ne_status {kw ki ko : ℕ} (i : Fin 3) :
     (compiledReplayLayout kw ki ko).gate.tagBits i ≠
@@ -2698,16 +2685,6 @@ private theorem replayTag_ne_status {kw ki ko : ℕ} (i : Fin 3) :
   intro h
   have he := congrArg Fin.val h
   change 7 + i.val = 2 at he
-  omega
-
-private theorem compiledReplayLayout_cover (kw ki ko : ℕ) :
-    let layout := compiledReplayLayout kw ki ko
-    ∀ i, i ∈ [layout.gate.frame, layout.gate.guess, layout.gate.status, layout.weight] ∨
-      i ∈ layout.scratch := by
-  intro layout i
-  simp only [layout, compiledReplayLayout, List.mem_cons, List.not_mem_nil, or_false,
-    List.mem_filter, List.mem_finRange, true_and, decide_eq_true_eq, replayRegister, Fin.ext_iff,
-    Fin.coe_castLEEmb, Fin.val_castLE]
   omega
 
 private theorem compiledReplayLayout_origin_le (kw ki ko : ℕ)
@@ -2723,8 +2700,7 @@ private theorem compiledReplayLayout_ready_head_bound {kw ki ko count : ℕ}
     {pending : List (Fin count)} {weight : ReplayWeightState}
     (ready : ReplayVisitReady (compiledReplayLayout kw ki ko) c pending weight) :
     ∀ i, |c.tapes.workTapePos i| ≤ 1 :=
-  ready.abs_workTapePos_le 1 (compiledReplayLayout_cover kw ki ko)
-    fun i _ => compiledReplayLayout_origin_le kw ki ko i
+  ready.abs_workTapePos_le 1 fun i _ => compiledReplayLayout_origin_le kw ki ko i
 
 private theorem compiledReplayLayout_query_scratch (kw ki ko : ℕ) :
     let layout := compiledReplayLayout kw ki ko
@@ -3959,10 +3935,9 @@ private theorem compiledReplayVisit_or_entry {kw ki ko count : ℕ} {S : Type}
         inspected.tapes.workTapePos i = cfg.tapes.workTapePos i := by
     apply hkeep i
     · rintro ⟨j, hj⟩
+      simp only [start] at hi
       fin_cases j <;>
-        simp [replayWeightInput, replayWeightQuery, replayRegister, Fin.ext_iff] at hj
-      all_goals simp only [start] at hi
-      all_goals omega
+        simp [replayWeightInput, replayWeightQuery, replayRegister, Fin.ext_iff] at hj <;> omega
     · rintro ⟨j, hj⟩
       have hj' := congrArg Fin.val hj
       change 12 + j.val = i.val at hj'
@@ -3970,10 +3945,9 @@ private theorem compiledReplayVisit_or_entry {kw ki ko count : ℕ} {S : Type}
       dsimp only [start] at hi
       omega
     · rintro ⟨j, hj⟩
+      simp only [start] at hi
       fin_cases j <;>
-        simp [replayKindInput, replayKindQuery, replayRegister, Fin.ext_iff] at hj
-      all_goals simp only [start] at hi
-      all_goals omega
+        simp [replayKindInput, replayKindQuery, replayRegister, Fin.ext_iff] at hj <;> omega
     · rintro ⟨j, hj⟩
       have hj' := congrArg Fin.val hj
       change 12 + (kw + 1 + 1) + j.val = i.val at hj'
@@ -6464,19 +6438,17 @@ theorem exists_compiledReplayRoot {A : Type} {encA : A ↪ List Bool}
     let width (n : ℕ) := replayWeightWordWidth (count n) (potential n)
     ∃ (tapes : ℕ) (Q : Type) (_ : Finite Q) (layout : ReplayVisitLayout tapes)
       (machine : CountingAuxPDA tapes Bool Bool Q)
-      (entry : ∀ a, AuxPDA.Cfg tapes Bool Bool Unit (encA a) →
-        AuxPDA.Cfg tapes Bool Bool Q (encA a))
       (clock : ℕ → ℕ) (spaceFactor : ℕ),
       Cslib.PolynomiallyBounded clock ∧
-      (∀ a cfg, cfg.tapes.state = some () →
-        entry a cfg = ⟨cfg.tapes.withState (some machine.q₀), cfg.stack⟩) ∧
+      (∀ i, |layout.origin i| ≤ 1) ∧
       ∀ a (root : Fin (count (n a)))
         (seed : Fin (Cslib.Code.JustesenFamily.codeLength (count (n a)) 0) → Bool)
         (cfg : AuxPDA.Cfg tapes Bool Bool Unit (encA a)),
         ReplayVisitReady layout cfg ([] : List (Fin (count (n a)))) ⟨List.ofFn seed, 0⟩ →
         cfg.tapes.state = some () →
         cfg.tapes.workTapes layout.gate.frame = tapeOfList (finWord root).reverse →
-        let start := entry a cfg
+        let start : AuxPDA.Cfg tapes Bool Bool Q (encA a) :=
+          ⟨cfg.tapes.withState (some machine.q₀), cfg.stack⟩
         let w := (C a).generatedGateWeight seed
         let success := replayReports layout (width (n a)) machine start
         machine.HaltsWithin (clock (n a)) start ∧
@@ -6506,11 +6478,16 @@ theorem exists_compiledReplayRoot {A : Type} {encA : A ↪ List Bool}
   have finiteMachine : (fun {S : Type} (_ : CountingAuxPDA _ Bool Bool S) => Finite S) machine := by
     change Finite ((Unit ⊕ RewindWorkState) ⊕ Option _)
     infer_instance
-  refine ⟨_, _, finiteMachine, layout, machine, (fun _ cfg =>
-    Sequential.left loop (Sequential.left (rewindAuxWorkWord layout.gate.frame) cfg)),
-    clock, spaceFactor, hclock, ?_, hroot⟩
-  intro a cfg hstate
-  simp only [machine, startReplayStack, Sequential.left, seq_q₀, Cfg.mapState,
-    Cfg.withState, hstate, Option.elim_some]
+  refine ⟨_, _, finiteMachine, layout, machine, clock, spaceFactor, hclock,
+    compiledReplayLayout_origin_le kw ki ko, ?_⟩
+  intro a root seed cfg hready hstate hframe
+  have hentry : Sequential.left loop (Sequential.left (rewindAuxWorkWord layout.gate.frame) cfg) =
+      (⟨cfg.tapes.withState (some machine.q₀), cfg.stack⟩ :
+        AuxPDA.Cfg _ Bool Bool _ (encA a)) := by
+    simp only [machine, startReplayStack, Sequential.left, seq_q₀, Cfg.mapState,
+      Cfg.withState, hstate, Option.elim_some]
+  dsimp only
+  rw [← hentry]
+  exact hroot a root seed cfg hready hstate hframe
 
 end Cslib.Circuits.Boolean.LayeredSemiUnboundedCircuit
