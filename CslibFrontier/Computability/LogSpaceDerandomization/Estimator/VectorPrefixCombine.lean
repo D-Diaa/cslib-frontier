@@ -576,6 +576,18 @@ theorem prefixDigits_spec {P L : ℕ} [Fact P.Prime]
     (slackPrefix_eq_zero (v.frame.walk (copyBase P HP) 0) walk M univ _ _
       (groups_slack M).le σ x 0)
 
+/-- Route an absolute operand of the prefix addition. The group procedure reads guarded
+line digits. The other branch asks for a smaller prefix of the same table. -/
+noncomputable def VecCallData.prefixReply {S : Type} (a : VecCallData)
+    (P m lines walk x count : ℕ) (line : VecGroupDigitCall → S → Dig × S)
+    (earlier : VecFoldTarget → S → Dig × S) (q : Option (ℕ × ℕ)) (s : S) : Dig × S :=
+  match vecPrefixTarget lines a.clock count q with
+  | none => (zeroDig, s)
+  | some (.inl g) => ((vectorGroupProc lines walk).script (g.slack, g.place)).run
+      (fun saved =>
+        a.runGroupOperand P m x line (vectorOperandPlan a.clock walk g.slack g.place saved)) s
+  | some (.inr f) => earlier f s
+
 open Classical in
 /-- Each addition runs the aligned group scan and calls the preceding partial sum.
 The bound for the actual vector lines certifies the normalizations of both scans. -/
@@ -587,22 +599,16 @@ theorem run_vectorPrefixFoldProc {P L : ℕ} [Fact P.Prime]
     (hread : ∀ (i : Fin L) b, b < M → ∀ env,
       (streamVal fun j => (read i ⟨.ofTask v, b, ofEnv env⟩ j).val) = Z i b env x)
     (hZ : ∀ i m env, |Z i m env x| ≤ 1) (hn : n < groups M) {S : Type}
-    (line : VecGroupDigitCall → S → Dig × S) (earlier : ℕ → S → Dig × S) (s : S) :
+    (line : VecGroupDigitCall → S → Dig × S) (earlier : VecFoldTarget → S → Dig × S) (s : S) :
     let a : VecCallData := ⟨.ofTask v, M, ofEnv σ⟩
     let d := dyadicSlack (groups M) n
     let operand i := a.prefixOperand P HP.m L walk x.val i read
     (∀ i < vecGroupCount L walk d, ∀ j b,
       a.groupDigitRequest P HP.m walk d x.val i j = some b →
         line b s = (read b.line b.request.context b.request.place, s)) →
-    (∀ j, earlier j s = (prefixFoldDigits operand n j, s)) →
-    (vectorPrefixFoldProc.script t).run (fun q state =>
-      match vecPrefixTarget L M (n + 1) (vecSumAbsolute t q) with
-      | none => (zeroDig, state)
-      | some (.inl g) => ((vectorGroupProc L walk).script (g.slack, g.place)).run
-          (fun saved =>
-            a.runGroupOperand P HP.m x.val line (vectorOperandPlan M walk g.slack g.place saved))
-          state
-      | some (.inr f) => earlier f.place state) s =
+    (∀ j, earlier ⟨n, j⟩ s = (prefixFoldDigits operand n j, s)) →
+    (vectorPrefixFoldProc.script t).run
+      (fun q => a.prefixReply P HP.m L walk x.val (n + 1) line earlier (vecSumAbsolute t q)) s =
       (prefixFoldDigits operand (n + 1) t, s) := by
   intro a d operand hline hearlier
   have htotal := (prefixDigits_spec (HP := HP) v M walk σ x Z read hread hZ).1
@@ -610,23 +616,16 @@ theorem run_vectorPrefixFoldProc {P L : ℕ} [Fact P.Prime]
     (sum_le_sum_of_subset_of_nonneg (range_mono hn) (fun _ _ _ => abs_nonneg _)).trans htotal
   have hgroupNorm := (groupDigits_spec (HP := HP) v M walk d σ x Z read (fun i b env hb =>
     hread i b (by have := dyadicSlack_pos (groups M) n; omega) env) hZ).1
-  let oracle (q : Option (ℕ × ℕ)) (state : S) :=
-    match vecPrefixTarget L M (n + 1) q with
-    | none => (zeroDig, state)
-    | some (.inl g) => ((vectorGroupProc L walk).script (g.slack, g.place)).run
-        (fun saved =>
-          a.runGroupOperand P HP.m x.val line (vectorOperandPlan M walk g.slack g.place saved))
-        state
-    | some (.inr f) => earlier f.place state
+  let oracle := a.prefixReply P HP.m L walk x.val (n + 1) line earlier
   change (vectorPrefixFoldProc.script t).run (fun q => oracle (vecSumAbsolute t q)) s = _
   refine (run_relativeVectorSum prefixSumProc id (budget_id (.refl _)) t oracle s).trans ?_
   rw [prefixSumProc, Proc.script_comap]
   refine run_prefixFoldDigits_succ vectorSum_some_space operand n t oracle s ?_
-    (fun j => by simpa [oracle, vecPrefixTarget] using hearlier j)
-    (by simp [oracle, vecPrefixTarget]) hnorm
+    (fun j => by simpa [oracle, VecCallData.prefixReply, vecPrefixTarget, a] using hearlier j)
+    (by simp [oracle, VecCallData.prefixReply, vecPrefixTarget]) hnorm
   intro j
-  simp only [oracle, vecPrefixTarget, Nat.succ_ne_zero, ↓reduceIte, Option.bind_some,
-    Nat.add_sub_cancel]
+  simp only [oracle, VecCallData.prefixReply, a, vecPrefixTarget, Nat.succ_ne_zero, ↓reduceIte,
+    Option.bind_some, Nat.add_sub_cancel]
   unfold operand VecCallData.prefixOperand
   dsimp only [a]
   cases vecPrefixGroupPlace L M d j with
@@ -638,6 +637,49 @@ theorem run_vectorPrefixFoldProc {P L : ℕ} [Fact P.Prime]
     rw [groupSumProc, Proc.script_comap]
     exact a.run_groupDigits vectorSum_some_space P HP.m L walk d x.val u read
       line s hline hgroupNorm
+
+/-- Run every prefix addition down to the empty sum, with supplied earlier line calls. -/
+noncomputable def VecCallData.runVectorPrefix {S : Type} (a : VecCallData)
+    (P m lines walk x : ℕ) (line : VecGroupDigitCall → S → Dig × S) :
+    ℕ → ℕ → S → Dig × S
+  | 0, _, s => (zeroDig, s)
+  | n + 1, t, s => (vectorPrefixFoldProc.script t).run
+      (fun q => a.prefixReply P m lines walk x (n + 1) line
+        (fun child => a.runVectorPrefix P m lines walk x line n child.place) (vecSumAbsolute t q)) s
+
+open Classical in
+/-- The complete prefix run returns the specified digit and restores the shared state
+when all admitted earlier line calls do. -/
+theorem run_vectorPrefix {P L : ℕ} [Fact P.Prime]
+    {HP : FourthRootHierarchyParams 16 1 16 32 8}
+    (v : VecTask P) (M walk : ℕ) (σ : Environment P 3) (x : ZMod P)
+    (Z : Fin L → ℕ → Environment P 3 → ZMod P → ℝ)
+    (read : ℕ → VecCallData → ℕ → Dig)
+    (hread : ∀ (i : Fin L) b, b < M → ∀ env,
+      (streamVal fun j => (read i ⟨.ofTask v, b, ofEnv env⟩ j).val) = Z i b env x)
+    (hZ : ∀ i m env, |Z i m env x| ≤ 1) {S : Type}
+    (line : VecGroupDigitCall → S → Dig × S) (s : S)
+    (hline : ∀ b, b.request.context.clock < M →
+      line b s = (read b.line b.request.context b.request.place, s))
+    (n t : ℕ) (hn : n ≤ groups M) :
+    let a : VecCallData := ⟨.ofTask v, M, ofEnv σ⟩
+    let operand i := a.prefixOperand P HP.m L walk x.val i read
+    a.runVectorPrefix P HP.m L walk x.val line n t s = (prefixFoldDigits operand n t, s) := by
+  intro a operand
+  induction n generalizing t with
+  | zero => rfl
+  | succ n ih =>
+    rw [VecCallData.runVectorPrefix]
+    refine run_vectorPrefixFoldProc (HP := HP) v M walk n t σ x Z read hread hZ (by omega)
+      line (fun child => a.runVectorPrefix P HP.m L walk x.val line n child.place) s ?_ ?_
+    · intro i _ j b hb
+      apply hline
+      have hd := dyadicSlack_pos (groups M) n
+      have he := a.groupDigitRequest_clock_add_slack_le P HP.m walk (dyadicSlack (groups M) n)
+        x.val i j hb
+      change b.request.context.clock + dyadicSlack (groups M) n ≤ M at he
+      omega
+    · exact fun j => ih j (by omega)
 
 open Classical in
 private theorem slackPrefix_vecTable_mul {P L : ℕ} [Fact P.Prime]
@@ -703,26 +745,25 @@ theorem vectorClampDigit_value (input : ℕ → Dig) (shift : ℕ) :
   rw [shiftClipDigit_value, shiftClipVal, zpow_natCast, ← max_assoc,
     max_eq_left (by norm_num : (-1 : ℝ) ≤ 0)]
 
+/-- The nonzero operand of the maximum reads the prefix through the signed shift and clamp. -/
+noncomputable def vectorClampReply {S : Type} (shift : ℕ) (oracle : Option ℕ → S → Dig × S)
+    (q : Option (Fin 2 × ℕ)) (s : S) : Dig × S :=
+  match q with
+  | none => (zeroDig, s)
+  | some (i, j) =>
+    if i = 0 then (zeroDig, s)
+    else (shiftClipProc.script (j, shift)).run oracle s
+
 /-- The zero operand is local. The other operand is computed by running the signed
 clamp on the prefix oracle, preserving the shared cursor through both scans. -/
 theorem run_vectorClampProc {S : Type} (input : ℕ → Dig) (shift t : ℕ)
     (oracle : Option ℕ → S → Dig × S) (s : S)
     (hinput : ∀ j ≤ t + shift + 8, oracle (some j) s = (input j, s))
     (hnoop : (oracle none s).2 = s) :
-    (vectorClampProc.script t).run (fun q state =>
-      match q with
-      | none => (zeroDig, state)
-      | some (i, j) =>
-        if i = 0 then (zeroDig, state)
-        else (shiftClipProc.script (j, shift)).run oracle state) s =
+    (vectorClampProc.script t).run (vectorClampReply shift oracle) s =
       (vectorClampDigit input shift t, s) := by
   let V := vectorClampOperands input shift
-  let reply (q : Option (Fin 2 × ℕ)) (state : S) :=
-    match q with
-    | none => (zeroDig, state)
-    | some (i, j) =>
-      if i = 0 then (zeroDig, state)
-      else (shiftClipProc.script (j, shift)).run oracle state
+  let reply := vectorClampReply shift oracle
   let ideal (q : Option (Fin 2 × ℕ)) (state : S) :=
     (q.elim zeroDig (fun (i, j) => V i j), state)
   have hreply (z : vectorClampProc.Z) (q : Option (Fin 2 × ℕ))
@@ -793,6 +834,38 @@ noncomputable def VecCallData.estimateDigits (a : VecCallData)
     (P m lines walk lineScale x : ℕ) (read : ℕ → VecCallData → ℕ → Dig) (t : ℕ) : Dig :=
   vectorClampDigit (a.prefixDigits P m lines walk x read)
     (lineScale + vecPrefixScale lines a.clock) t
+
+/-- Run the vector prefix and final clamp from the guarded earlier line reads. -/
+noncomputable def VecCallData.runVectorEstimatePrefix {S : Type} (a : VecCallData)
+    (P m lines walk lineScale x t : ℕ) (line : VecGroupDigitCall → S → Dig × S)
+    (s : S) : Dig × S :=
+  let readPrefix (q : Option ℕ) (state : S) := match q with
+    | none => (zeroDig, state)
+    | some j => a.runVectorPrefix P m lines walk x line (groups a.clock) j state
+  let shift := lineScale + vecPrefixScale lines a.clock
+  (vectorClampProc.script t).run (vectorClampReply shift readPrefix) s
+
+open Classical in
+/-- The full prefix and clamp produce the vector estimate digit. The earlier line
+callbacks must return the specified digits and restore the caller's state. -/
+theorem run_vectorEstimatePrefix {P L : ℕ} [Fact P.Prime]
+    {HP : FourthRootHierarchyParams 16 1 16 32 8}
+    (v : VecTask P) (M walk lineScale t : ℕ) (σ : Environment P 3) (x : ZMod P)
+    (Z : Fin L → ℕ → Environment P 3 → ZMod P → ℝ)
+    (read : ℕ → VecCallData → ℕ → Dig)
+    (hread : ∀ (i : Fin L) b, b < M → ∀ env,
+      (streamVal fun j => (read i ⟨.ofTask v, b, ofEnv env⟩ j).val) = Z i b env x)
+    (hZ : ∀ i m env, |Z i m env x| ≤ 1) {S : Type}
+    (line : VecGroupDigitCall → S → Dig × S) (s : S)
+    (hline : ∀ b, b.request.context.clock < M →
+      line b s = (read b.line b.request.context b.request.place, s)) :
+    let a : VecCallData := ⟨.ofTask v, M, ofEnv σ⟩
+    a.runVectorEstimatePrefix P HP.m L walk lineScale x.val t line s =
+      (a.estimateDigits P HP.m L walk lineScale x.val read t, s) := by
+  intro a
+  unfold VecCallData.runVectorEstimatePrefix VecCallData.estimateDigits
+  refine run_vectorClampProc _ _ t _ s (fun j _ => ?_) rfl
+  exact run_vectorPrefix (HP := HP) v M walk σ x Z read hread hZ line s hline (groups M) j le_rfl
 
 open Classical in
 /-- The digit stream equals the vector estimate for the original line unit. The reads
