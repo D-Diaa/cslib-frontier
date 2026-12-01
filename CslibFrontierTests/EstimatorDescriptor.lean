@@ -16,6 +16,7 @@ import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductPort
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVisit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowEstimateDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.SinglePortDigit
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorWalkSpace
 
 /-! # Boundaries of a numbered descriptor at the first matrix -/
 
@@ -367,3 +368,13 @@ example :
   have hn : child.acceptsMidpoint 3 0 = false := by decide
   rw [ProductVisit.run_proc]
   simp [forward, hn, backward]
+
+-- At the zero-length word the two signs read adjacent budgets. The word range
+-- and the difference range are both exclusive.
+example :
+    let a : VecCallData := ⟨⟨0, 0, [], 1, .reward⟩, 8, env⟩
+    let q : VecWalkTerm := ⟨0, 0, true⟩
+    ((q.visit a 3 3 0 2 0).map VecCallData.clock = some 6) ∧
+      ((({ q with positive := false }).visit a 3 3 0 2 0).map VecCallData.clock = some 5) ∧
+      (({ q with word := 1 }).visit a 3 3 0 2 0).isNone ∧
+      (({ q with difference := 2 }).visit a 3 3 0 2 0).isNone := by decide

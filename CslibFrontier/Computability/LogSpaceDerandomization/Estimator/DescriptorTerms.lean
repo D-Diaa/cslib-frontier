@@ -142,7 +142,8 @@ end RowFrame
 
 /-! ### Differences of budgets -/
 
-private theorem slackBudget_succ_add_slack_le {I : Type} {M d r : ℕ} {h : I → ℤ} {i : I}
+/-- The newer table of an included difference leaves the group's slack. -/
+theorem slackBudget_succ_add_slack_le {I : Type} {M d r : ℕ} {h : I → ℤ} {i : I}
     (hr : r < slackCount M h d i) : slackBudget M h d i r + 1 + d ≤ M := by
   have hpos : 0 < lastBudget M d 2 (h i) := by
     unfold slackCount at hr
