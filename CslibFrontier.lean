@@ -387,6 +387,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.TowerPla
 public import CslibFrontier.Computability.Interactive.Plain
 public import CslibFrontier.Computability.Circuit.Arithmetic.SetMultilinearGadget
 public import CslibFrontier.Algorithms.MatrixMultiplication.Schonhage.BoxValues
+public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.ClampedRow
 public import CslibFrontier.Computability.Complexity.Classes.RelaxedError
 public import CslibFrontier.DataStructure.VanEmdeBoas.Elements
 public import CslibFrontier.Computability.Circuit.Boolean.SymAnd.Restrict
