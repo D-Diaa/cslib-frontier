@@ -9,6 +9,10 @@ module
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FrameRecursion
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.RawProc
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Sum
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Inductive
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 import Mathlib.Data.List.Flatten
 
 /-!
@@ -31,6 +35,7 @@ part of the state that is not shared, a candidate, two counters and a phase.
 * `Turing.MultiTapeTM.Tour.marks`: the starts in the tree of a state, in search order.
 * `Turing.MultiTapeTM.Tour.act`: one step of the search.
 * `Turing.MultiTapeTM.Tour.actWithCandidates`: the same control with supplied candidate operations.
+* `Turing.MultiTapeTM.Tour.subCases_inSpace`: bounded dispatch on a frame’s control point.
 * `Turing.MultiTapeTM.Tour.rawProc`: the search as a raw procedure.
 * `Turing.MultiTapeTM.Tour.Oracle`: how the answers realize the tour's graph.
 
@@ -38,6 +43,7 @@ part of the state that is not shared, a candidate, two counters and a phase.
 
 * `Turing.MultiTapeTM.Tour.Realized.runs_up` and `Turing.MultiTapeTM.Tour.Realized.runs_down`:
   the searches as recursive runs.
+* `Turing.MultiTapeTM.Tour.Legal.length_encFrame_le`: the encoded size of a legal frame.
 * `Turing.MultiTapeTM.Tour.Oracle.runsTo_up`, `Turing.MultiTapeTM.Tour.Oracle.runsTo_down`
   and `Turing.MultiTapeTM.Tour.Oracle.runsTo_down_none`: the searches with oracle answers.
 
@@ -157,6 +163,19 @@ inductive Phase
   /-- From the last state to a start. -/
   | back (b : Bool)
 
+/-- Sum tags for the five phases in declaration order, followed by the flag when present. -/
+enc_inductive encPhase : Phase where
+  | out
+  | outBack
+  | chk : encBool
+  | chkBack : encBool
+  | back : encBool
+
+attribute [nolint defsWithUnderscore] encPhase_toSum encPhase_elim
+
+private theorem length_encPhase_le (p : Phase) : (encPhase p).length ≤ 5 := by
+  cases p <;> simp [encPhase_apply, encPhase_toSum, encBool_apply, encUnit]
+
 /-- The direction of the search in a phase. -/
 @[expose] def Phase.fwd : Phase → Bool
   | out => true
@@ -178,6 +197,81 @@ inductive Sub (ι : Type)
   /-- The step from the node has been called. -/
   | up
 
+/-- Three control points have no payload. The other two carry a candidate. -/
+private def Sub.control {ι : Type} : Sub ι ≃ Option Bool ⊕ (Bool × ι) where
+  toFun
+    | .enter => .inl none
+    | .exit => .inl (some false)
+    | .up => .inl (some true)
+    | .ask i => .inr (false, i)
+    | .got i => .inr (true, i)
+  invFun
+    | .inl none => .enter
+    | .inl (some false) => .exit
+    | .inl (some true) => .up
+    | .inr (false, i) => .ask i
+    | .inr (true, i) => .got i
+  left_inv := by rintro (_ | _ | _ | _ | _) <;> rfl
+  right_inv := by
+    rintro ((_ | (_ | _)) | ⟨_ | _, i⟩) <;> rfl
+
+/-- A sum tag, then either an optional Boolean for enter, exit and up, or a framed Boolean
+for ask and got followed by the candidate word. -/
+def encSub {ι : Type} (encI : ι ↪ List Bool) : Sub ι ↪ List Bool :=
+  Sub.control.toEmbedding.trans (encSum (encOption encBool) (encPair encBool encI))
+
+open ComputableInSpace in
+/-- Encode a candidate with its ask or resume flag in the caller's workspace. -/
+theorem budget_subCandidate {α ι : Type} {encA : α ↪ List Bool} {encI : ι ↪ List Bool}
+    {f : α → ι} {b : α → Bool} {S : α → ℕ} (hb : ComputableInSpace b encA encBool S)
+    (hi : ComputableInSpace f encA encI S) :
+    ComputableInSpace (fun x => if b x then Sub.got (f x) else Sub.ask (f x))
+      encA (encSub encI) S :=
+  (budget_sumInr (encB := encOption encBool) (budget_prod hb hi)).of_enc_eq fun x => by
+    cases b x <;> rfl
+
+open ComputableInSpace in
+/-- Dispatch on the control tag, passing the candidate only to the ask and resume cases. -/
+theorem subCases_inSpace {α ι β : Type} {encA : α ↪ List Bool} {encI : ι ↪ List Bool}
+    {encB : β ↪ List Bool} {enter exit up : α → β} {ask got : α × ι → β}
+    (henter : ComputableInSpace enter encA encB fun a => (encA a).length)
+    (hexit : ComputableInSpace exit encA encB fun a => (encA a).length)
+    (hup : ComputableInSpace up encA encB fun a => (encA a).length)
+    (hask : ComputableInSpace ask (encPair encA encI) encB fun a => (encPair encA encI a).length)
+    (hgot : ComputableInSpace got (encPair encA encI) encB fun a => (encPair encA encI a).length) :
+    ComputableInSpace (fun (a, s) => match s with
+      | Sub.enter => enter a
+      | .exit => exit a
+      | .up => up a
+      | .ask i => ask (a, i)
+      | .got i => got (a, i))
+      (encPair encA (encSub encI)) encB fun a => (encPair encA (encSub encI) a).length := by
+  have hp := fst encA encBool
+  have hplain := optionElimSnd henter (budget_ite (snd encA encBool) (budget_comp_linear hup hp)
+    (budget_comp_linear hexit hp))
+  have hargs := fst encA (encPair encBool encI)
+  have hc := snd encA (encPair encBool encI)
+  have hinput := budget_prod hargs hc.snd'
+  have hquery := budget_ite hc.fst' (budget_comp_linear hgot hinput)
+    (budget_comp_linear hask hinput)
+  exact ((sumElimSnd hplain hquery).of_encIn_eq
+    (fun x : α × Sub ι => (x.1, Sub.control x.2)) (fun _ => rfl)).of_enc_eq
+      fun (a, s) => by cases s <;> rfl
+
+private theorem length_encSub_le {ι : Type} (encI : ι ↪ List Bool) (s : Sub ι) (I : ℕ)
+    (hi : ∀ i, s = .ask i ∨ s = .got i → (encI i).length ≤ I) :
+    (encSub encI s).length ≤ 4 + I := by
+  cases s with
+  | enter | exit | up => simp [encSub, Sub.control, encBool_apply]; omega
+  | ask i =>
+    have := hi i (.inl rfl)
+    simp [encSub, Sub.control, encBool_apply]
+    omega
+  | got i =>
+    have := hi i (.inr rfl)
+    simp [encSub, Sub.control, encBool_apply]
+    omega
+
 /-- A frame of the search. -/
 structure Frame (κ ι : Type) where
   /-- The phase. -/
@@ -190,6 +284,15 @@ structure Frame (κ ι : Type) where
   node : κ
   /-- The point of the search. -/
   sub : Sub ι
+
+section
+variable {κ ι : Type}
+
+/-- Frame the phase, binary counter, binary position and node; end with the control point. -/
+enc_structure encFrame (encK : κ ↪ List Bool) (encI : ι ↪ List Bool) : Frame κ ι where
+  ph : encPhase, ctr : encNat, tok : encNat, node : encK, sub : (encSub encI)
+
+end
 
 variable {σ κ ι φ β : Type} (t : Tour σ κ ι φ β)
 
@@ -503,6 +606,22 @@ structure Legal (t : Tour σ κ ι φ β) (P : κ → Prop) (K : ℕ) (f : Frame
   tok : f.tok ≤ K
   /-- The candidate is one of the node. -/
   sub : ∀ i, f.sub = .ask i ∨ f.sub = .got i → i ∈ t.cands f.node
+
+omit [DecidableEq ι] in
+variable {K} in
+/-- A legal frame uses two bounded binary counters and at most one node and one candidate. -/
+theorem Legal.length_encFrame_le {P : κ → Prop} {f : Frame κ ι} (h : t.Legal P K f)
+    (encK : κ ↪ List Bool) (encI : ι ↪ List Bool) (B I : ℕ)
+    (hnode : (encK f.node).length ≤ B)
+    (hcand : ∀ i ∈ t.cands f.node, (encI i).length ≤ I) :
+    (encFrame encK encI f).length ≤ 18 + 4 * (encNat (K + 1)).length + 2 * B + I := by
+  have hp := length_encPhase_le f.ph
+  have hc := length_encNat_mono h.ctr
+  have ht : (encNat f.tok).length ≤ (encNat (K + 1)).length :=
+    length_encNat_mono (Nat.le_succ_of_le h.tok)
+  have hs := length_encSub_le encI f.sub I fun i hi => hcand i (h.sub i hi)
+  simp only [encFrame_apply, encFrameFields, length_encPair]
+  omega
 
 /-- A call of `q` from the frame `f` that returns the value `v` fits in the space. -/
 @[expose] def CallRuns (f : Frame κ ι) (q : φ) (s : σ) (v : β) (s' : σ) : Prop :=

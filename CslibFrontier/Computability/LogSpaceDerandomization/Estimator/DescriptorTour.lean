@@ -9,6 +9,8 @@ module
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactMoveSpace
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.PredecessorTour
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import Mathlib.Data.List.Nodup
 
 /-!
@@ -21,6 +23,10 @@ The cursor changes only in the leaves and is shared by the search.
 
 ## Main results
 
+* `DescriptorTour.frame_length_le` and `DescriptorTour.request_length_le`: the binary frame and
+  admitted request lengths in terms of the descriptor count, in-degree and start bound.
+* `DescriptorTour.firstCandidate_inSpace` and `DescriptorTour.nextCandidate_inSpace`: enumerating
+  predecessors takes linear workspace in the binary arguments.
 * `DescriptorTour.act_eq_exactTour`: indexed candidate control agrees with graph traversal.
 * `DescriptorTour.exactTour_sound` proves that the predecessors undo the steps and preserve the
   bounds on the descriptor, port and shared cursor.
@@ -36,6 +42,7 @@ public section
 namespace Matrix.HierarchyParams.H4RankEnvironment.DescriptorTour
 
 open Cslib.Complexity Cslib.Probability Cslib.LogSpaceEstimation Turing.MultiTapeTM
+open Turing.MultiTapeTM.ComputableInSpace
 
 /-- Only the descriptor number and the inverse token are saved as node data. -/
 inductive Node where
@@ -54,6 +61,24 @@ inductive Candidate where
   /-- Recover the intermediate node with a particular inverse token. -/
   | exact (index incoming : ℕ)
   deriving DecidableEq
+
+/-- Sum tags for start, intermediate and terminal, followed by the binary descriptor number
+and, at the intermediate node, the binary incoming port. -/
+enc_inductive encNode : Node where
+  | start : encNat
+  | exact : encNat, encNat
+  | done
+
+/-- A tag for the inverse leaf or a pair with the framed binary descriptor and binary port. -/
+enc_inductive encCandidate : Candidate where
+  | source
+  | exact : encNat, encNat
+
+attribute [nolint defsWithUnderscore] encNode_toSum encNode_elim
+  encCandidate_toSum encCandidate_elim
+
+/-- The phase, binary counters, node and candidate control of the exact tour, in that order. -/
+abbrev encFrame := Tour.encFrame encNode encCandidate
 
 private def candidateAt (ports cursor : ℕ) : Candidate :=
   .exact (cursor / ports) (cursor % ports)
@@ -180,8 +205,20 @@ inductive Request where
   /-- Reverse a numbered descriptor with its incoming port. -/
   | exactUnvisit (index incoming : ℕ)
 
+/-- Sum tags for no-op, visit and unvisit, with the binary descriptor and, for unvisit, the
+binary port. -/
+enc_inductive encRequest : Request where
+  | nop
+  | exactVisit : encNat
+  | exactUnvisit : encNat, encNat
+
+attribute [nolint defsWithUnderscore] encRequest_toSum encRequest_elim
+
 /-- An answer is a rejection, a leaf port or start ordinal, or a start node. -/
 abbrev Answer := Option (ℕ ⊕ Node)
+
+/-- The optional answer tag, then a sum tag for a binary number or a node. -/
+abbrev encAnswer : Answer ↪ List Bool := encOption (encSum encNat encNode)
 
 variable {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α)
   {m : ℕ} (p : EstimatorParams) (τ : RowTaskData m) (N M d P : ℕ) (σ : EnvData 3)
@@ -271,6 +308,92 @@ noncomputable def exactTour : Tour ℕ Node Candidate Request Answer where
     | .exact _ _, _ => some .done
     | .done, _ => none
 
+private theorem length_encNode_le {count ports : ℕ} {node : Node}
+    (h : Legal count ports node) :
+    (encNode node).length ≤ 3 + 2 * (encNat count).length + (encNat ports).length := by
+  cases node with
+  | start i =>
+    have hi := length_encNat_mono (Nat.le_of_lt h)
+    simp only [encNode_apply, encNode_toSum, encSum_inl, List.length_cons]
+    omega
+  | exact i q =>
+    have hi := length_encNat_mono (Nat.le_of_lt h.1)
+    have hq := length_encNat_mono (Nat.le_of_lt h.2)
+    simp only [encNode_apply, encNode_toSum, encSum_inl, encSum_inr, List.length_cons,
+      length_encPair]
+    omega
+  | done => simp [encNode_apply, encNode_toSum, encUnit]; omega
+
+private theorem length_encCandidate_le {count ports : ℕ} {i : Candidate}
+    (h : i ∈ exactCandidates count ports) :
+    (encCandidate i).length ≤ 2 + 2 * (encNat count).length + (encNat ports).length := by
+  cases i with
+  | source => simp [encCandidate_apply, encCandidate_toSum, encUnit]; omega
+  | exact i q =>
+    obtain ⟨hi, hq⟩ := mem_exactCandidates.mp h
+    have h₁ := length_encNat_mono hi.le
+    have h₂ := length_encNat_mono hq.le
+    simp only [encCandidate_apply, encCandidate_toSum, encSum_inr, length_encPair,
+      List.length_cons]
+    omega
+
+variable {F a p τ N M d P σ}
+
+/-- A legal exact frame fits in a fixed number of binary registers, even when the descriptor
+range is large. -/
+theorem frame_length_le {K : ℕ} {f : Tour.Frame Node Candidate}
+    (h : (exactTour F a p τ N M d P σ).Legal (Legal (descCount m p.walk N d) F.dIn) K f) :
+    (encFrame f).length ≤ 26 + 4 * (encNat (K + 1)).length +
+      6 * (encNat (descCount m p.walk N d)).length + 3 * (encNat F.dIn).length := by
+  let B := 3 + 2 * (encNat (descCount m p.walk N d)).length + (encNat F.dIn).length
+  let I := 2 + 2 * (encNat (descCount m p.walk N d)).length + (encNat F.dIn).length
+  have hcand (i) (hi : i ∈ (exactTour F a p τ N M d P σ).cands f.node) :
+      (encCandidate i).length ≤ I := by
+    cases hn : f.node with
+    | start j => simp [exactTour, hn] at hi
+    | exact j q =>
+      have he : i = .source := by simpa [exactTour, hn] using hi
+      subst i
+      simp [I, encCandidate_apply, encCandidate_toSum, encUnit]
+      omega
+    | done => exact length_encCandidate_le (by simpa [exactTour, hn] using hi)
+  have := h.length_encFrame_le encNode encCandidate B I (length_encNode_le h.node) hcand
+  change (Tour.encFrame encNode encCandidate f).length ≤ _
+  dsimp only [B, I] at this
+  omega
+
+/-- An admitted request carries at most the descriptor number and port of its saved frame. -/
+theorem request_length_le {K : ℕ} {f : Tour.Frame Node Candidate} {r : Request}
+    (h : (exactTour F a p τ N M d P σ).Saves (Legal (descCount m p.walk N d) F.dIn) K f r) :
+    (encRequest r).length ≤ 3 + 2 * (encNat (descCount m p.walk N d)).length +
+      (encNat F.dIn).length := by
+  obtain ⟨hf, rfl | ⟨i, _, rfl⟩ | ⟨_, rfl⟩⟩ := h
+  · simp [exactTour, encRequest_apply, encRequest_toSum, encUnit]; omega
+  · have hn := hf.node
+    cases he : f.node with
+    | exact j q =>
+      cases i with
+      | source =>
+        rw [he] at hn
+        have h₁ := length_encNat_mono (Nat.le_of_lt hn.1)
+        have h₂ := length_encNat_mono (Nat.le_of_lt hn.2)
+        simp only [exactTour, encRequest_apply, encRequest_toSum, encSum_inr,
+          List.length_cons, length_encPair]
+        omega
+      | exact _ _ => simp [exactTour, encRequest_apply, encRequest_toSum, encUnit]; omega
+    | start _ | done => simp [exactTour, encRequest_apply, encRequest_toSum, encUnit]; omega
+  · have hn := hf.node
+    cases he : f.node with
+    | start j =>
+      rw [he] at hn
+      have h₁ := length_encNat_mono (Nat.le_of_lt hn)
+      simp only [exactTour, encRequest_apply, encRequest_toSum, encSum_inl, encSum_inr,
+        List.length_cons]
+      omega
+    | exact _ _ | done => simp [exactTour, encRequest_apply, encRequest_toSum, encUnit]; omega
+
+variable (F a p τ N M d P σ)
+
 /-- The first candidate can be computed by decoding an endpoint of the index interval. -/
 def firstCandidate (count ports : ℕ) (forward : Bool) : Node → Tour.Sub Candidate
   | .start _ => .exit
@@ -279,18 +402,115 @@ def firstCandidate (count ports : ℕ) (forward : Bool) : Node → Tour.Sub Cand
     let bound := count * ports
     atOrExit bound (candidateAt ports) (if forward then 0 else bound - 1)
 
+private def nextAt (count ports : ℕ) (forward : Bool) (index incoming : ℕ) :
+    Tour.Sub Candidate :=
+  if index < count ∧ incoming < ports then
+    let cursor := ports * index + incoming
+    if forward then atOrExit (count * ports) (candidateAt ports) (cursor + 1)
+    else if 0 < cursor then .ask (candidateAt ports (cursor - 1)) else .exit
+  else .exit
+
 /-- The next candidate is the successor or predecessor of the row-major index.
 An invalid candidate or an exhausted interval exits the enumeration. -/
 def nextCandidate (count ports : ℕ) (forward : Bool) (node : Node) (i : Candidate) :
     Tour.Sub Candidate :=
   match node, i with
-  | .done, .exact index incoming =>
-    if index < count ∧ incoming < ports then
-      let cursor := ports * index + incoming
-      if forward then atOrExit (count * ports) (candidateAt ports) (cursor + 1)
-      else if 0 < cursor then .ask (candidateAt ports (cursor - 1)) else .exit
-    else .exit
+  | .done, .exact index incoming => nextAt count ports forward index incoming
   | _, _ => .exit
+
+section
+variable {X : Type} {encX : X ↪ List Bool} {S : X → ℕ} {count ports cursor : X → ℕ}
+
+private theorem budget_candidateAt (hp : ComputableInSpace ports encX encNat S)
+    (hi : ComputableInSpace cursor encX encNat S) :
+    ComputableInSpace (fun x => candidateAt (ports x) (cursor x)) encX encCandidate S :=
+  (encCandidate_exact_inSpace (budget_natDiv hi hp) (budget_natMod hi hp)).weaken
+    ⟨2, fun _ => by dsimp; omega⟩
+
+private theorem budget_atOrExit (hn : ComputableInSpace count encX encNat S)
+    (hp : ComputableInSpace ports encX encNat S)
+    (hi : ComputableInSpace cursor encX encNat S) :
+    ComputableInSpace (fun x => atOrExit (count x) (candidateAt (ports x)) (cursor x))
+      encX (Tour.encSub encCandidate) S :=
+  budget_iteProp (budget_natLt hi hn)
+    (Tour.budget_subCandidate (budget_const false) (budget_candidateAt hp hi))
+    (budget_const (Tour.Sub.exit : Tour.Sub Candidate))
+
+/-- The enumeration stores the binary descriptor count and port count, then the direction. -/
+abbrev encEnumeration : ℕ × ℕ × Bool ↪ List Bool := encPair encNat (encPair encNat encBool)
+
+private theorem firstAt_inSpace :
+    ComputableInSpace (fun (count, ports, fwd) =>
+      let limit := count * ports
+      atOrExit limit (candidateAt ports) (if fwd then 0 else limit - 1))
+      encEnumeration (Tour.encSub encCandidate) fun x => (encEnumeration x).length := by
+  have hcount := fst encNat (encPair encNat encBool)
+  have hrest := snd encNat (encPair encNat encBool)
+  have hlimit := budget_natMul hcount hrest.fst'
+  exact budget_atOrExit hlimit hrest.fst'
+    (budget_ite hrest.snd' (budget_const 0) (budget_natSub hlimit (budget_const 1)))
+
+end
+
+/-- Finding the first predecessor candidate uses workspace linear in the encoded
+counts, direction and node. -/
+theorem firstCandidate_inSpace :
+    ComputableInSpace (fun ((count, ports, fwd), node) => firstCandidate count ports fwd node)
+      (encPair encEnumeration encNode) (Tour.encSub encCandidate)
+      fun x => (encPair encEnumeration encNode x).length := by
+  have h := encNode_elim_inSpace (S0 := fun _ => 0) (S1 := fun _ => 0)
+    (budget_const (encIn := encPair encEnumeration encNat) (encB := Tour.encSub encCandidate) .exit)
+    (budget_const (.ask .source)) (budget_comp_linear firstAt_inSpace (fst encEnumeration encUnit))
+  refine (h.of_enc_eq ?_).weaken ⟨4, ?_⟩
+  · rintro ⟨⟨count, ports, fwd⟩, _ | _ | _⟩ <;> rfl
+  · rintro ⟨x, i | ⟨i, q⟩ | _⟩ <;>
+      simp only [encNode_elim, encNode_toSum, Sum.elim_inl, Sum.elim_inr, length_encPair,
+        encNode_apply, encSum_inl, encSum_inr, List.length_cons] <;> omega
+
+private theorem nextAt_inSpace :
+    ComputableInSpace (fun ((count, ports, fwd), index, port) => nextAt count ports fwd index port)
+      (encPair encEnumeration (encPair encNat encNat)) (Tour.encSub encCandidate)
+      fun x => (encPair encEnumeration (encPair encNat encNat) x).length := by
+  have hparams := fst encEnumeration (encPair encNat encNat)
+  have hcand := snd encEnumeration (encPair encNat encNat)
+  have hp := hparams.snd'.fst'
+  have hn := hparams.fst'
+  have hi := budget_natAdd (budget_natMul hp hcand.fst') hcand.snd'
+  have hfwd := budget_atOrExit (budget_natMul hn hp) hp (budget_natAdd hi (budget_const 1))
+  have hprev := Tour.budget_subCandidate (budget_const false)
+    (budget_candidateAt hp (budget_natSub hi (budget_const 1)))
+  have hback := budget_iteProp (budget_natLt (budget_const 0) hi) hprev
+    (budget_const (Tour.Sub.exit : Tour.Sub Candidate))
+  exact budget_iteProp (budget_decideAnd (budget_natLt hcand.fst' hn) (budget_natLt hcand.snd' hp))
+    (budget_ite hparams.snd'.snd' hfwd hback) (budget_const (Tour.Sub.exit : Tour.Sub Candidate))
+
+private theorem nextFromCandidate_inSpace :
+    ComputableInSpace (fun ((count, ports, fwd), i) => nextCandidate count ports fwd .done i)
+      (encPair encEnumeration encCandidate) (Tour.encSub encCandidate)
+      fun x => (encPair encEnumeration encCandidate x).length := by
+  have h := encCandidate_elim_inSpace (S0 := fun _ => 0) (budget_const .exit) nextAt_inSpace
+  refine (h.of_enc_eq ?_).weaken ⟨3, ?_⟩
+  · rintro ⟨⟨count, ports, fwd⟩, _ | _⟩ <;> rfl
+  · rintro ⟨x, _ | ⟨i, q⟩⟩ <;>
+      simp only [encCandidate_elim, encCandidate_toSum, Sum.elim_inl, Sum.elim_inr, length_encPair,
+        encCandidate_apply, encSum_inl, encSum_inr, List.length_cons] <;> omega
+
+/-- Store the enumeration parameters, framed current candidate and node in that order. -/
+abbrev encNextInput := encPair (encPair encEnumeration encCandidate) encNode
+
+/-- Advancing the predecessor candidate requires only space linear in the encoded arguments. -/
+theorem nextCandidate_inSpace :
+    ComputableInSpace (fun (((count, ports, fwd), i), node) => nextCandidate count ports fwd node i)
+      encNextInput (Tour.encSub encCandidate) fun x => (encNextInput x).length := by
+  let encCtx := encPair encEnumeration encCandidate
+  have h := encNode_elim_inSpace (S0 := fun _ => 0) (S1 := fun _ => 0)
+    (budget_const .exit) (budget_const .exit)
+    (budget_comp_linear nextFromCandidate_inSpace (fst encCtx encUnit))
+  refine (h.of_enc_eq ?_).weaken ⟨4, ?_⟩
+  · rintro ⟨⟨⟨count, ports, fwd⟩, i⟩, _ | _ | _⟩ <;> cases i <;> rfl
+  · rintro ⟨x, i | ⟨i, q⟩ | _⟩ <;>
+      simp only [encNextInput, encCtx, encNode_elim, encNode_toSum, Sum.elim_inl, Sum.elim_inr,
+        length_encPair, encNode_apply, encSum_inl, encSum_inr, List.length_cons] <;> omega
 
 private theorem firstCandidate_eq (b : Bool) (node : Node) :
     firstCandidate (descCount m p.walk N d) F.dIn b node =
@@ -335,15 +555,15 @@ private theorem nextCandidate_eq (b : Bool) (node : Node) (i : Candidate) :
           (candidateAt_injective F.dIn) hwidth b
         change candidateAt F.dIn cursor = .exact index incoming at he
         rw [he] at hstep
-        simpa [nextCandidate, Tour.order, exactTour, exactCandidates, count, h, cursor] using
-          hstep.symm
+        simpa [nextCandidate, nextAt, Tour.order, exactTour, exactCandidates, count, h, cursor]
+          using hstep.symm
       · have hn : Candidate.exact index incoming ∉ exactCandidates count F.dIn :=
           fun hm => h (mem_exactCandidates.mp hm)
         have hnot : Candidate.exact index incoming ∉
             (exactTour F a p τ N M d P σ).order b .done := by
           simpa [Tour.mem_order, exactTour, count] using hn
         rw [after_of_not_mem hnot]
-        simp [nextCandidate, count, h, Tour.go]
+        simp [nextCandidate, nextAt, count, h, Tour.go]
 
 /-- A step of the exact tour uses bounded index arithmetic for its candidate control. -/
 noncomputable def act (K : ℕ) (f : Tour.Frame Node Candidate) (o : Option Answer) :
