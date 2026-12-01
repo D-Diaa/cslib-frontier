@@ -11,7 +11,6 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Base
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VertexSpace
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.StoredLoop
 
 /-!
 # Reversible cursor moves for estimator tours
@@ -28,8 +27,7 @@ as required by the step and predecessor calls of a predecessor tour.
 ## Main results
 
 * `Cslib.Complexity.PairedTimeLayerFamily.exactForward_eq_some_iff` identifies the same edge
-  from either end. The space bounds use the stored base-port queries and an explicit certificate
-  for the target test.
+  from either end. The space bounds compose the port query with an explicit target test.
 * `copyEnter_eq_true_iff_copyComplete` relates the copy leaves in both directions. The copy
   space bounds use the encoded representatives and symbols in the common input budget.
 -/
@@ -127,14 +125,6 @@ private theorem budget_commitPort {γ : Type} {encG : γ ↪ List Bool} {S : γ 
     (budget_prod (budget_const (encB := encOption encNat) none) (budget_id (.refl _)))
     (budget_prod (budget_optionSome hp.snd') hp.fst')) (budget_prod hv ho)
 
-private theorem storedCursor_inSpace :
-    ComputableInSpace (fun x : (ℕ × ℕ) × α => x.1.1) (encStoredPortQuery enc) encNat
-      fun (reg, a) => (encPair encNat encNat reg).length + Nat.log2 (enc a).length := by
-  have h := (ComputableInLogSpace.fst (encPair encNat encNat) enc).fst'
-  refine h.inSpace_context (.of_le fun ⟨⟨x, p⟩, a⟩ => ?_)
-  rw [length_encPair]
-  omega
-
 private theorem budget_guardedPort {γ : Type} {encG : γ ↪ List Bool} {S : γ → ℕ}
     {v : γ → ℕ} {o : γ → Option (ℕ × ℕ)} {g : γ → Bool} {test : γ → ℕ × ℕ → Bool}
     (hv : ComputableInSpace v encG encNat S)
@@ -150,28 +140,34 @@ private theorem budget_guardedPort {γ : Type} {encG : γ ↪ List Bool} {S : γ
   | none => cases g c <;> rfl
   | some yq => rw [h c yq he, Option.filter_some]; split <;> rfl
 
-/-- The forward leaf fits the stored-port budget given a target test within that budget.
-Only inputs with an existing outgoing port need to pass the target to the test. -/
-theorem exactForward_inSpace {g : (ℕ × ℕ) × α → Bool}
-    (hg : ComputableInSpace g (encStoredPortQuery enc) encBool
-      fun (reg, a) => (encPair encNat encNat reg).length + Nat.log2 (enc a).length)
-    (h : ∀ a x p y q, F.outPortNat a x p = some (y, q) → g ((x, p), a) = allow a y) :
-    ComputableInSpace (fun ((x, p), a) => F.exactForward allow a x p)
-      (encStoredPortQuery enc) encExactMove
-      fun (reg, a) => (encPair encNat encNat reg).length + Nat.log2 (enc a).length :=
-  budget_guardedPort storedCursor_inSpace F.outPortNat_inSpace hg
-    (fun ((x, p), a) (y, q) => h a x p y q)
+section Budget
 
-/-- The reverse leaf fits the stored-port budget given a certificate for the target test on
-the current vertex. -/
-theorem exactReverse_inSpace
-    (hallow : ComputableInSpace (fun ((y, _), a) => allow a y)
-      (encStoredPortQuery enc) encBool
-      fun (reg, a) => (encPair encNat encNat reg).length + Nat.log2 (enc a).length) :
-    ComputableInSpace (fun ((y, q), a) => F.exactReverse allow a y q)
-      (encStoredPortQuery enc) encExactMove
-      fun (reg, a) => (encPair encNat encNat reg).length + Nat.log2 (enc a).length :=
-  budget_guardedPort storedCursor_inSpace F.inPortNat_inSpace hallow (fun _ _ _ => rfl)
+variable {γ : Type} {encG : γ ↪ List Bool} {S : γ → ℕ}
+  {input : γ → α} {v port : γ → ℕ} {allowAt : γ → ℕ → Bool} {g : γ → Bool}
+
+/-- The forward move fits a common budget for the cursor, outgoing query, and target test.
+The test must agree on targets of existing ports. -/
+theorem budget_exactForward
+    (hv : ComputableInSpace v encG encNat S)
+    (ho : ComputableInSpace (fun c => F.outPortNat (input c) (v c) (port c)) encG encPortAnswer S)
+    (hg : ComputableInSpace g encG encBool S)
+    (h : ∀ c y q, F.outPortNat (input c) (v c) (port c) = some (y, q) →
+      g c = allowAt c y) :
+    ComputableInSpace (fun c => F.exactForward (fun _ => allowAt c) (input c) (v c) (port c))
+      encG encExactMove S :=
+  budget_guardedPort hv ho hg (fun c (y, q) => h c y q)
+
+/-- The reverse move fits a common budget for the cursor, incoming query, and target test. -/
+theorem budget_exactReverse
+    (hv : ComputableInSpace v encG encNat S)
+    (ho : ComputableInSpace (fun c => F.inPortNat (input c) (v c) (port c))
+      encG encPortAnswer S)
+    (hg : ComputableInSpace (fun c => allowAt c (v c)) encG encBool S) :
+    ComputableInSpace (fun c => F.exactReverse (fun _ => allowAt c) (input c) (v c) (port c))
+      encG encExactMove S :=
+  budget_guardedPort hv ho hg (fun _ _ _ => rfl)
+
+end Budget
 
 end Cslib.Complexity.PairedTimeLayerFamily
 

@@ -6091,6 +6091,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.HamiltonianCycle
 public import CslibFrontier.Computability.Circuit.Boolean.FiniteSimulation
 public import CslibFrontier.DataStructure.FusionTree.WordRAM.Preprocessing
 public import CslibFrontier.Computability.PolyTime.CNF.DeclaredInput
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactMoveSpace
 public import CslibFrontier.Crypto.Protocols.UOV.HashAndSignPolyTime.SaltedPrograms
 public import CslibFrontier.Logics.FirstOrder.Subformula
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Counting.Space

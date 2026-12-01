@@ -7,6 +7,7 @@ Authors: Christian Reitwiessner
 module
 
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CursorMoves
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactMoveSpace
 
 /-!
 # Estimator cursor move checks
@@ -27,14 +28,16 @@ example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a 
     exactForward_eq_some.mpr ⟨h, beq_self_eq_true y⟩
   exact ⟨hf, exactForward_eq_some_iff.mp hf⟩
 
-/-- The target test can reject an existing edge in both directions. -/
+/-- The stored terminal mask can reject an existing edge in both directions. -/
 example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α)
-    {x y p q : ℕ} (h : F.outPortNat a x p = some (y, q)) :
-    F.exactForward (fun _ _ => false) a x p = (none, x) ∧
-      F.exactReverse (fun _ _ => false) a y q = (none, y) := by
+    (ctx : ExactContext) (m : ℕ) {x y p q : ℕ}
+    (h : F.outPortNat a x p = some (y, q))
+    (hmask : ctx.frame.exactTarget ctx.modulus m ctx.exponent ctx.env y = false) :
+    ctx.forward F m a x p = (none, x) ∧ ctx.reverse F m a y q = (none, y) := by
   have hr := (F.outPortNat_eq_some_iff a x p y q).mp h
-  simp [PairedTimeLayerFamily.exactForward, PairedTimeLayerFamily.exactReverse, h, hr,
-    Option.filter_some, PairedTimeLayerFamily.commitPort]
+  simp [ExactContext.forward, ExactContext.reverse, PairedTimeLayerFamily.exactForward,
+    PairedTimeLayerFamily.exactReverse, h, hr, hmask, Option.filter_some,
+    PairedTimeLayerFamily.commitPort]
 
 /-- A missing port rejects even when the target test permits every vertex. -/
 example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α) (x y : ℕ) :
@@ -62,19 +65,16 @@ variable {P : ℕ} [Fact P.Prime] {HP : FourthRootHierarchyParams 16 1 16 32 8}
   {B : HierarchyBase HP} {E : ℕ → Estimates P HP} {N : ℕ} [NeZero N]
   (Q : PortSystem B E N) (τ : RowTask P HP) (σ : Environment P 3)
 
-open Classical in
-/-- The guarded forward leaf selects the endpoint of the exact line at a legal single port. -/
+/-- The field endpoint supplies a token for the stored-context reverse leaf. -/
 example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α)
-    (hP : F.dim a ≤ P) (k m : ℕ) (hm : m ≠ 0) (p : Fin N) (x y : ZMod P)
-    (hb : Q.base x p = F.basePort a P x p.val) :
-    Q.linePt τ (.exact k) m σ x (p, 0) = some y ↔
-      ∃ q, F.exactForward (fun _ z =>
-        decide (τ.frame.Y (copyBase P HP) (max τ.frame.a k) σ (z : ZMod P)))
-          a x.val p.val = (some q, y.val) := by
-  simp only [PortSystem.linePt, ite_eq_right hm, PortSystem.single, hb,
-    PairedTimeLayerFamily.basePort, Option.filter_eq_some_iff,
-    exactForward_eq_some_iff_baseOut hP, ZMod.natCast_zmod_val, decide_eq_true_eq]
-  rcases F.baseOut a P x p.val with _ | ⟨z, q⟩ <;> simp
+    (hP : F.dim a ≤ P) (k clock : ℕ) (hclock : clock ≠ 0) (p : Fin N) (x y : ZMod P)
+    (hb : Q.base x p = F.basePort a P x p.val)
+    (h : Q.linePt τ (.exact k) clock σ x (p, 0) = some y) :
+    let ctx : ExactContext := ⟨.ofFrame τ.frame, k, ofEnv σ, P⟩
+    ∃ q < F.dIn, ctx.forward F HP.m a x.val p.val = (some q, y.val) ∧
+      ctx.reverse F HP.m a y.val q = (some p.val, x.val) := by
+  obtain ⟨q, hq⟩ := (ExactContext.linePt_eq_some_iff F a Q τ σ hP k clock hclock p x y hb).mp h
+  exact ⟨q, (F.exactForward_bounds hq).2, hq, ExactContext.forward_eq_some_iff F HP.m _ a |>.mp hq⟩
 
 /-- Entry and completion surround the inner lookup of a copy line at a legal single port. -/
 example (k m : ℕ) (i j : Fin (HP.m + 1)) (p : Fin N) (x y : ZMod P) :
