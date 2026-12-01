@@ -3231,6 +3231,7 @@ public import CslibFrontier.Algorithms.ExactTriangle.Lopsided
 public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.SentinelIteration
 public import CslibFrontier.Computability.Circuit.Boolean.AffineDisperserCore.Reduction
 public import CslibFrontier.Probability.StatisticalDistance.TotalVariation
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorDigits
 public import CslibFrontier.Computability.Circuit.Boolean.Iteration.NavigationSynthesis
 public import CslibFrontier.Foundations.Combinatorics.Multidigraph.Basic
 public import CslibFrontier.Computability.Circuit.Boolean.HardCore

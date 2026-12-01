@@ -40,6 +40,10 @@ def DescKind.readsSinglePort {S : Type} : DescKind S → Bool
   | .prep | .direct | .neg => true
   | _ => false
 
+@[simp] theorem DescKind.readsSinglePort_iff {S : Type} (kind : DescKind S) :
+    kind.readsSinglePort ↔ kind = .prep ∨ kind = .direct ∨ kind = .neg := by
+  cases kind <;> simp [DescKind.readsSinglePort]
+
 /-- Reconstruct a single-port value request at the same cursor. The actual endpoint check
 is performed by the calling descriptor procedure. -/
 noncomputable def Desc.singlePortCall {m : ℕ} (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)

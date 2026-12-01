@@ -113,7 +113,13 @@ theorem productPortDigits_value {HP : FourthRootHierarchyParams 16 1 16 32 8}
     (Q : PortSystem B E N) (D : Desc HP.m) (p : EstimatorParams) (τ : RowTask P HP)
     (σ : Environment P 3) {x y : ZMod P} (hk : D.kind = .product)
     (hpos : D.pos Q p τ M d σ x = some y) (c : ℕ) (hcap : lineCap HP ≤ (2 : ℝ) ^ c)
-    (hE : (E (D.budget τ.frame.a M d)).Shaped) (read : RowCallData HP.m → ℕ → ℕ → Dig)
+    (hE : (E (D.budget τ.frame.a M d)).Shaped)
+    (position : RowCallData HP.m → ℕ → Option ℕ)
+    (read : RowCallData HP.m → ℕ → ℕ → Dig)
+    (hposition : ∀ (child : RowTask P HP) (clock : ℕ) (env : Environment P 3) (port : Fin N)
+      (u : ZMod P), clock + d ≤ M →
+        position ⟨.ofTask child, clock, ofEnv env, port.val⟩ u.val =
+          (Q.pos child clock env u port).map ZMod.val)
     (hread : ∀ (child : RowTask P HP) (clock : ℕ) (env : Environment P 3) (port : Fin N)
       (u : ZMod P), clock + d ≤ M → (2 : ℝ) ^ c * streamVal (fun t =>
         (read ⟨.ofTask child, clock, ofEnv env, port.val⟩ u.val t).val) =
@@ -121,7 +127,8 @@ theorem productPortDigits_value {HP : FourthRootHierarchyParams 16 1 16 32 8}
     ∃ (z : ZMod P) (left right : RowCallData HP.m),
       D.firstRowCall p (.ofTask τ) HP.k N M d P (ofEnv σ) = some left ∧
       D.secondRowCall p (.ofTask τ) HP.k N M d P (ofEnv σ) = some right ∧
-      left.acceptsMidpoint P z.val ∧ left.clock + d ≤ M ∧ right.clock + d ≤ M ∧
+      position left x.val = some z.val ∧ left.acceptsMidpoint P z.val ∧
+      left.clock + d ≤ M ∧ right.clock + d ≤ M ∧
       (2 : ℝ) ^ c * streamVal (fun t =>
         (productPortDigits c P τ.stage (read left x.val) (read right z.val) t).val) =
       Q.termVal τ (D.line τ.frame.a d) (D.budget τ.frame.a M d) (D.move τ p.walk M d σ)
@@ -130,10 +137,13 @@ theorem productPortDigits_value {HP : FourthRootHierarchyParams 16 1 16 32 8}
   let clock := D.budget τ.frame.a M d
   let env := D.move τ p.walk M d σ
   let ports := D.ports N
-  obtain ⟨κ, z, hl, hr, hclock, -, hz, -, hterm⟩ := D.productCalls_of_pos Q p τ σ hk hpos
+  obtain ⟨κ, z, hl, hr, hclock, hmidpoint, hz, -, hterm⟩ := D.productCalls_of_pos Q p τ σ hk hpos
   let left : RowCallData HP.m := ⟨.ofTask (τ.left κ), clock, ofEnv env, ports.1.val⟩
   let right : RowCallData HP.m := ⟨.ofTask (τ.right k), clock, ofEnv env, ports.2.val⟩
-  refine ⟨z, left, right, hl, hr, ?_, hclock, hclock, ?_⟩
+  refine ⟨z, left, right, hl, hr, ?_, ?_, hclock, hclock, ?_⟩
+  · change Q.pos (τ.left κ) clock env x ports.1 = some z at hmidpoint
+    simpa only [hmidpoint, Option.map_some, left] using
+      hposition (τ.left κ) clock env ports.1 x hclock
   · change (⟨.ofTask (τ.left κ), clock, ofEnv env, ports.1.val⟩ : RowCallData HP.m).acceptsMidpoint
       P z.val = true
     rw [RowCallData.acceptsMidpoint_of_left]
