@@ -67,6 +67,40 @@ open Cslib.BitString
 variable {N k : ℕ} {input : List Bool}
 
 open MultiTapeTM in
+/-- Replacing the accumulator word preserves readiness for the same pending gates. -/
+private theorem ReplayVisitReady.writeWeight {S : Type} {layout : ReplayVisitLayout k}
+    {cfg : AuxPDA.Cfg k Bool Bool S input} {pending : List (Fin N)} {weight : ReplayWeightState}
+    (ready : ReplayVisitReady layout cfg pending weight) (next : ReplayWeightState) :
+    ReplayVisitReady layout
+      { cfg with
+        tapes := { cfg.tapes with
+          workTapes := Function.update cfg.tapes.workTapes layout.weight
+            (tapeOfList (encReplayWeightState next)) } }
+      pending next := by
+  have hframes := List.nodup_cons.mp layout.registers_nodup
+  have hguesses := List.nodup_cons.mp hframes.2
+  have hstatuses := List.nodup_cons.mp hguesses.2
+  have hf : layout.gate.frame ≠ layout.weight := fun h => hframes.1 (by simp [h])
+  have hg : layout.gate.guess ≠ layout.weight := fun h => hguesses.1 (by simp [h])
+  have hs : layout.gate.status ≠ layout.weight := by
+    simpa only [List.mem_singleton] using hstatuses.1
+  obtain ⟨marks, hlen, hmark⟩ := ready.frame_word
+  obtain ⟨guess, hguess, hguessWord⟩ := ready.guess_word
+  refine ⟨⟨ready.stack_eq, ?_, ready.input_pos, ready.output_nil, ⟨marks, hlen, ?_⟩,
+    ready.frame_pos, Function.update_self _ _ _, ready.weight_pos, ready.status_pos⟩,
+    ⟨guess, hguess, ?_⟩, ready.guess_pos, ?_, ready.scratch_pos⟩
+  · change Function.update cfg.tapes.workTapes layout.weight
+      (tapeOfList (encReplayWeightState next)) layout.gate.status
+      (cfg.tapes.workTapePos layout.gate.status) = _
+    rw [Function.update_of_ne hs]
+    exact ready.success
+  · exact (Function.update_of_ne hf _ _).trans hmark
+  · exact (Function.update_of_ne hg _ _).trans hguessWord
+  · intro i hi
+    have hne : i ≠ layout.weight := fun h => layout.scratch_separate _ (by simp) (h ▸ hi)
+    exact (Function.update_of_ne hne _ _).trans (ready.scratch_blank i hi)
+
+open MultiTapeTM in
 private noncomputable def frameReplayQuery {k m : ℕ} {Q : Type}
     (tm : MultiTapeTM (k + 1) Bool Q) (query : Fin (k + 1 + 1) ↪ Fin m)
     (framing : Fin 3 ↪ Fin m) :=

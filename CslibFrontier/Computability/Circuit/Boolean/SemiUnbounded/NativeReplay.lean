@@ -32,6 +32,11 @@ It inspects each gate using bounded compiled queries, pushes both children of a 
 order, and uses one branch per fixed-width OR choice. The stack potential bounds all visits, while
 the replay trace identifies each tree of a given weight and is unique at an isolated minimum.
 
+`ReplayVisitLayout` identifies the retained registers and scratch tapes. `ReplayVisitReady`
+describes a prepared visit, including the pending stack and reset head positions. For a compiled
+circuit family, `exists_compiledReplayRoot` supplies one finite replay machine with a polynomial
+all-branches clock and logarithmic workspace. `replayReports` relates its successful traces to
+the accumulated tree weight.
 -/
 
 public section
@@ -42,57 +47,6 @@ open _root_.Turing _root_.Turing.CountingAuxPDA
 open Cslib.BitString
 
 variable {N k : ℕ} {input : List Bool}
-
-/-- Read the marked interval holding a gate frame. The native guess and pop write every cell
-of the interval. The default bit only makes this word reader total on arbitrary tapes. -/
-private def readGateFrame (N : ℕ) (work : ℤ → Option Bool) (start : ℤ) : List Bool :=
-  List.ofFn fun j : Fin N.size => (work (start + (j.val : ℤ))).getD false
-
-private theorem readGateFrame_writeBlock (work : ℤ → Option Bool) (start : ℤ)
-    (word : List Bool) (hwidth : word.length = N.size) :
-    readGateFrame N (MultiTapeTM.CopyBlock.writeBlock work start
-      (fun j => word[j.toNat]?) word.length) start = word := by
-  apply List.ext_getElem (by simp [readGateFrame, hwidth])
-  intro i hi hw
-  simp only [readGateFrame, List.getElem_ofFn]
-  rw [MultiTapeTM.CopyBlock.writeBlock_apply _ _ _ hw]
-  simp [List.getElem?_eq_getElem hw]
-
-open MultiTapeCTM.GuessMachine in
-/-- Each valid gate ID has exactly one halting branch of the native guess whose written
-work-tape frame decodes to that ID. -/
-private theorem existsUnique_guessGateFrame (tape : Fin k) (cfg : AuxPDA.Cfg k Bool Bool Unit input)
-    (g : Fin N) (hstate : cfg.tapes.state = some ())
-    (hmarks : ∀ j < N.size,
-      (cfg.tapes.workTapes tape (cfg.tapes.workTapePos tape + (j : ℤ))).isSome)
-    (hblank : cfg.tapes.workTapes tape (cfg.tapes.workTapePos tape + (N.size : ℤ)) = none) :
-    ∃! indices : List ℕ, indices ∈ (guessWorkWord tape).branches (N.size + 1) cfg ∧
-      ∃ out, (guessWorkWord tape).runBranch cfg indices = some out ∧
-        decodeFinWord (N := N) (readGateFrame N (out.tapes.workTapes tape)
-          (cfg.tapes.workTapePos tape)) = some g := by
-  have hrun (word : List Bool) (hw : word.length = N.size) :
-      ∃ out, (guessWorkWord tape).runBranch cfg (trace word) = some out ∧
-        readGateFrame N (out.tapes.workTapes tape) (cfg.tapes.workTapePos tape) = word := by
-    have h := guessWorkWord_runBranch tape cfg word hstate
-      (by simpa only [hw] using hmarks) (by simpa only [hw] using hblank)
-    refine ⟨_, h, ?_⟩
-    simpa only [Function.update_self] using
-      readGateFrame_writeBlock (cfg.tapes.workTapes tape) (cfg.tapes.workTapePos tape) word hw
-  let canonical := finWord g
-  have hwidth : canonical.length = N.size :=
-    length_finWord g
-  have hbranches := guessWorkWord_mem_branches tape cfg N.size hstate hmarks hblank
-  obtain ⟨out, hout, hword⟩ := hrun canonical hwidth
-  refine ⟨trace canonical, ⟨(hbranches _).mpr ⟨canonical, hwidth, rfl⟩,
-    out, hout, ?_⟩, ?_⟩
-  · rw [hword]
-    exact (decodeFinWord_eq_some_iff _ _).mpr rfl
-  · rintro indices ⟨hi, out', hresult, hdecoded⟩
-    obtain ⟨word, hw, rfl⟩ := (hbranches _).mp hi
-    obtain ⟨out'', hout', hactual⟩ := hrun word hw
-    rw [hout', Option.some.injEq] at hresult
-    rw [← hresult, hactual] at hdecoded
-    rw [(decodeFinWord_eq_some_iff _ _).mp hdecoded]
 
 /-- A prepared reversed gate frame is pushed by the native machine in one pass. The original
 stack is retained and only the designated work head moves, to the end of the frame. -/
@@ -1274,48 +1228,6 @@ private theorem gateVisitCase_actions_length_le_one {Check : Type} (tapes : Gate
       exact seq_actions_length_le_one _ _ (pushWorkWord_actions_length_le_one tapes.right)
         (pushWorkWord_actions_length_le_one tapes.left) cfg
 
-/-- A complete trace of the selected leaf or AND case gives the unique branch of the
-decoder and dispatcher, with the selector's occurrence inserted after the decoder. -/
-private theorem decodeGateAnswer_dispatch_deterministic_runBranch {Check : Type}
-    (tapes : GateVisitTapes k) (e : Fin 7 ↪ Fin k)
-    (orCheck : CountingAuxPDA k Bool Bool Check)
-    {cfg done : AuxPDA.Cfg k Bool Bool GateAnswerDecoderState input} {preTrace : List ℕ}
-    (hrun : (decodeGateAnswerAux e).runBranch cfg preTrace = some done) (hh : done.Halted)
-    {kind : GateKind Unit}
-    (hkind : gateVisitKind tapes done.tapes.inputSymbol done.tapes.workTapeSymbols
-      done.topSym = kind) (hne : kind ≠ .or)
-    {suffix : List ℕ} {out : AuxPDA.Cfg k Bool Bool (GateCaseState Check kind) input}
-    (hcase : (gateVisitCase tapes orCheck kind).runBranch
-      (Dispatch.start (gateVisitCase tapes orCheck) kind done) suffix = some out)
-    (hout : out.Halted) :
-    let selection := dispatch (gateVisitCase tapes orCheck) (gateVisitKind tapes)
-    let machine := (decodeGateAnswerAux e).seq selection
-    let entry := Sequential.left selection cfg
-    let trace := preTrace ++ 0 :: suffix
-    machine.HaltsWithin trace.length entry ∧ machine.branches trace.length entry = {trace} ∧
-      machine.runBranch entry trace =
-        some (Sequential.right (Dispatch.embed (State := GateCaseState Check) kind out)) := by
-  let cases := gateVisitCase tapes orCheck
-  let selection := dispatch cases (gateVisitKind tapes)
-  have hd := gateVisitCase_actions_length_le_one (input := input) tapes orCheck kind hne
-  have hsingle := (cases kind).branches_eq_singleton_of_actions_length_le_one hd hcase hout
-    (le_refl suffix.length)
-  have hcaseClock := (cases kind).haltsWithin_of_runBranch_of_actions_length_le_one hd hcase hout
-  obtain ⟨hb, hclock⟩ := inspect_dispatch_branches tapes (decodeGateAnswerAux e) orCheck
-    (ofDeterministic_actions_length_le_one _) hrun hh hkind suffix.length
-  have hsel : Dispatch.selected (gateVisitKind tapes) done = kind := hkind
-  have hselection :
-      selection.runBranch (Sequential.start selection done) (0 :: suffix) =
-        some (Dispatch.embed (State := GateCaseState Check) kind out) := by
-    change selection.runBranch (Dispatch.entry (GateCaseState Check) done) (0 :: suffix) = _
-    rw [Dispatch.runBranch_entry, hsel]
-    exact congrArg (Option.map (Dispatch.embed kind)) hcase
-  change ((decodeGateAnswerAux e).seq selection).HaltsWithin (preTrace ++ 0 :: suffix).length
-    (Sequential.left selection cfg) ∧ _
-  rw [List.length_append, List.length_cons]
-  refine ⟨hclock hcaseClock, ?_, Sequential.runBranch_append _ _ hrun hh hselection⟩
-  rw [hb, hsingle, Finset.image_singleton]
-
 /-- For prepared child buffers on distinct tapes, the binary case pushes both gate frames
 in depth-first order. It moves just the two child heads to the ends of their words, preserving
 the work contents and physical input and output. -/
@@ -1359,58 +1271,6 @@ private theorem gateVisitCase_binary_runBranch (tapes : GateVisitTapes k) {Check
   change Function.update middle.tapes.workTapePos tapes.left
     (middle.tapes.workTapePos tapes.left + (N.size : ℤ)) = _
   rw [hmidPos, Function.update_of_ne hdisjoint]
-
-/-- With decoded binary child words, dispatch has one complete trace and pushes the two
-children in left-to-right replay order. The clock covers the decoder, selector, and both
-stack transfers. -/
-private theorem decodeGateAnswer_dispatch_binary_runBranch {Check : Type}
-    (tapes : GateVisitTapes k) (e : Fin 7 ↪ Fin k)
-    (orCheck : CountingAuxPDA k Bool Bool Check)
-    {cfg done : AuxPDA.Cfg k Bool Bool GateAnswerDecoderState input} {preTrace : List ℕ}
-    (hrun : (decodeGateAnswerAux e).runBranch cfg preTrace = some done) (hh : done.Halted)
-    (l r : Fin N) (pending : List (Fin N))
-    (hkind : gateVisitKind tapes done.tapes.inputSymbol done.tapes.workTapeSymbols
-      done.topSym = .and (.binary () ()))
-    (hstack : done.stack = pendingGateBits pending) (hdisjoint : tapes.left ≠ tapes.right)
-    (hleft : ∀ j ≤ N.size,
-      done.tapes.workTapes tapes.left (done.tapes.workTapePos tapes.left + (j : ℤ)) =
-        (finWord l).reverse[j]?)
-    (hright : ∀ j ≤ N.size,
-      done.tapes.workTapes tapes.right (done.tapes.workTapePos tapes.right + (j : ℤ)) =
-        (finWord r).reverse[j]?) :
-    let selection := dispatch (gateVisitCase tapes orCheck) (gateVisitKind tapes)
-    let entry := Sequential.left selection cfg
-    let machine := (decodeGateAnswerAux e).seq selection
-    let trace := preTrace ++ 0 :: (List.replicate (N.size + 1) 0 ++
-      List.replicate (N.size + 1) 0)
-    machine.HaltsWithin trace.length entry ∧ machine.branches trace.length entry = {trace} ∧
-      ∃ out, machine.runBranch entry trace = some out ∧ out.Halted ∧
-        out.stack = pendingGateBits (l :: r :: pending) ∧
-        out.tapes.workTapes = done.tapes.workTapes ∧
-        out.tapes.workTapePos = Function.update
-          (Function.update done.tapes.workTapePos tapes.right
-            (done.tapes.workTapePos tapes.right + (N.size : ℤ))) tapes.left
-          (done.tapes.workTapePos tapes.left + (N.size : ℤ)) ∧
-        out.tapes.inputPos = done.tapes.inputPos ∧ out.tapes.output = done.tapes.output := by
-  let kind : GateKind Unit := .and (.binary () ())
-  let cases := gateVisitCase tapes orCheck
-  let base : AuxPDA.Cfg k Bool Bool Unit input := ⟨done.tapes.withState (some ()), done.stack⟩
-  let suffix := List.replicate (N.size + 1) 0 ++ List.replicate (N.size + 1) 0
-  obtain ⟨out, hr, ho, hstack', hwork, hpos, hinput, houtput⟩ :=
-    gateVisitCase_binary_runBranch tapes orCheck base l r pending rfl hstack hdisjoint hleft hright
-  have hstart : Sequential.left (pushWorkWord tapes.left) base =
-      Dispatch.start cases kind done := by
-    simp only [Sequential.left, Dispatch.start, base, cases, kind, gateVisitCase, Cfg.withState,
-      Cfg.mapState, seq_q₀, Option.elim_some, pushWorkWord]
-  change (cases kind).runBranch (Sequential.left (pushWorkWord tapes.left) base) suffix =
-    some out at hr
-  rw [hstart] at hr
-  obtain ⟨hclock, hbranch, htrace⟩ := decodeGateAnswer_dispatch_deterministic_runBranch
-    tapes e orCheck hrun hh hkind (by simp) hr ho
-  exact ⟨hclock, hbranch, _, htrace,
-    Option.map_eq_none_iff.mpr
-      ((Dispatch.embed_halted_iff (State := GateCaseState Check) kind out).mpr ho),
-    hstack', hwork, hpos, hinput, houtput⟩
 
 open MultiTapeTM in
 /-- Control states for popping and rewinding a gate, inspecting it, and dispatching to its case. -/
@@ -2100,78 +1960,6 @@ private theorem ReplayVisitReady.withState {State State' : Type} {layout : Repla
     ready.frame_pos, ready.weight_word, ready.weight_pos, ready.status_pos⟩,
     ready.guess_word, ready.guess_pos, ready.scratch_blank, ready.scratch_pos⟩
 
-
-private theorem ReplayVisitLayout.retained_ne_frame (layout : ReplayVisitLayout k) {i : Fin k}
-    (hi : i ∈ [layout.gate.guess, layout.gate.status, layout.weight]) :
-    i ≠ layout.gate.frame := fun he => (List.nodup_cons.mp layout.registers_nodup).1 (he ▸ hi)
-
-private theorem ReplayVisitReady.of_frame_replaced {First Second : Type}
-    {layout : ReplayVisitLayout k}
-    {cfg : AuxPDA.Cfg k Bool Bool First input} {out : AuxPDA.Cfg k Bool Bool Second input}
-    {pending : List (Fin N)} {weight : ReplayWeightState}
-    (ready : ReplayVisitReady layout cfg pending weight) (word : List Bool)
-    (hlen : word.length = N.size)
-    (hstack : out.stack = cfg.stack) (hinput : out.tapes.inputPos = cfg.tapes.inputPos)
-    (houtput : out.tapes.output = cfg.tapes.output)
-    (hheads : out.tapes.workTapePos = cfg.tapes.workTapePos)
-    (hframe : out.tapes.workTapes layout.gate.frame = tapeOfList word)
-    (hrest : ∀ i, i ≠ layout.gate.frame → out.tapes.workTapes i = cfg.tapes.workTapes i) :
-    ReplayVisitReady layout out pending weight := by
-  have hst : out.tapes.workTapeSymbols layout.gate.status = some true := by
-    change out.tapes.workTapes layout.gate.status (out.tapes.workTapePos layout.gate.status) = _
-    rw [hrest _ (layout.retained_ne_frame (by simp)), hheads]
-    exact ready.success
-  have hweight := (hrest _ (layout.retained_ne_frame (by simp))).trans ready.weight_word
-  obtain ⟨guess, hguess, hgw⟩ := ready.guess_word
-  refine ⟨⟨hstack.trans ready.stack_eq, hst, hinput.trans ready.input_pos,
-    houtput.trans ready.output_nil, ⟨word, hlen, hframe⟩, ?_, hweight, ?_, ?_⟩,
-    ⟨guess, hguess, (hrest _ (layout.retained_ne_frame (by simp))).trans hgw⟩, ?_, ?_, ?_⟩
-  · rw [hheads]; exact ready.frame_pos
-  · rw [hheads]; exact ready.weight_pos
-  · rw [hheads]; exact ready.status_pos
-  · rw [hheads]; exact ready.guess_pos
-  · intro i hi
-    have he : i ≠ layout.gate.frame := fun he =>
-      (layout.scratch_separate _ (by simp)) (he ▸ hi)
-    exact (hrest i he).trans (ready.scratch_blank i hi)
-  · intro i hi
-    rw [hheads]
-    exact ready.scratch_pos i hi
-
-open MultiTapeTM in
-/-- Replacing the accumulator word preserves readiness for the same pending gates. -/
-private theorem ReplayVisitReady.writeWeight {S : Type} {layout : ReplayVisitLayout k}
-    {cfg : AuxPDA.Cfg k Bool Bool S input} {pending : List (Fin N)} {weight : ReplayWeightState}
-    (ready : ReplayVisitReady layout cfg pending weight) (next : ReplayWeightState) :
-    ReplayVisitReady layout
-      { cfg with
-        tapes := { cfg.tapes with
-          workTapes := Function.update cfg.tapes.workTapes layout.weight
-            (tapeOfList (encReplayWeightState next)) } }
-      pending next := by
-  have hframes := List.nodup_cons.mp layout.registers_nodup
-  have hguesses := List.nodup_cons.mp hframes.2
-  have hstatuses := List.nodup_cons.mp hguesses.2
-  have hf : layout.gate.frame ≠ layout.weight := fun h => hframes.1 (by simp [h])
-  have hg : layout.gate.guess ≠ layout.weight := fun h => hguesses.1 (by simp [h])
-  have hs : layout.gate.status ≠ layout.weight := by
-    simpa only [List.mem_singleton] using hstatuses.1
-  obtain ⟨marks, hlen, hmark⟩ := ready.frame_word
-  obtain ⟨guess, hguess, hguessWord⟩ := ready.guess_word
-  refine ⟨⟨ready.stack_eq, ?_, ready.input_pos, ready.output_nil, ⟨marks, hlen, ?_⟩,
-    ready.frame_pos, Function.update_self _ _ _, ready.weight_pos, ready.status_pos⟩,
-    ⟨guess, hguess, ?_⟩, ready.guess_pos, ?_, ready.scratch_pos⟩
-  · change Function.update cfg.tapes.workTapes layout.weight
-      (tapeOfList (encReplayWeightState next)) layout.gate.status
-      (cfg.tapes.workTapePos layout.gate.status) = _
-    rw [Function.update_of_ne hs]
-    exact ready.success
-  · exact (Function.update_of_ne hf _ _).trans hmark
-  · exact (Function.update_of_ne hg _ _).trans hguessWord
-  · intro i hi
-    have hne : i ≠ layout.weight := fun h => layout.scratch_separate _ (by simp) (h ▸ hi)
-    exact (Function.update_of_ne hne _ _).trans (ready.scratch_blank i hi)
-
 /-- The starting head bound of a ready visit comes from the scratch origins and the
 zero coordinates of the four live registers. -/
 theorem ReplayVisitReady.abs_workTapePos_le {State : Type} {layout : ReplayVisitLayout k}
@@ -2846,16 +2634,6 @@ private def ReplayBufferedQuery {k : ℕ} {Q : Type} (tm : MultiTapeTM (k + 1) B
       (MultiTapeNTM.RunPath.ofDeterministic ((InputPrefix.machine tm).extendTapes layout)
         cfg fuel).space ≤ space + (m - (k + 1 + 1)) ∧
       ∃ trace, query.runBranch ⟨cfg, stack⟩ trace = some ⟨embed layout result tapes heads, stack⟩
-
-open MultiTapeTM in
-private theorem ReplayBufferedQuery.mono {k : ℕ} {Q : Type}
-    {tm : MultiTapeTM (k + 1) Bool Q} {request answer : List Bool} {clock space clock' space' : ℕ}
-    (h : ReplayBufferedQuery tm input request answer clock space)
-    (hc : clock ≤ clock') (hs : space ≤ space') :
-    ReplayBufferedQuery tm input request answer clock' space' := by
-  intro m layout tapes heads stack
-  obtain ⟨fuel, hf, hhalt, hspace, trace, htrace⟩ := h layout tapes heads stack
-  exact ⟨fuel, hf.trans hc, hhalt, hspace.trans (Nat.add_le_add_right hs _), trace, htrace⟩
 
 private def replayQueryBudget {R A : Type} (encR : R ↪ List Bool) (encA : A ↪ List Bool)
     (p : R × A) : ℕ :=

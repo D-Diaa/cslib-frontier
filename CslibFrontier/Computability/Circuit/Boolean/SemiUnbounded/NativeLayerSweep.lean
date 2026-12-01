@@ -45,12 +45,12 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 import CslibFrontier.Foundations.Data.Nat.Log
 import Mathlib.Data.Nat.Size
 
--- The sweep uses ReplayBufferedQuery and .mono, replayQueryBudget, replayQuery_parameters,
+-- The sweep uses ReplayBufferedQuery, replayQueryBudget, replayQuery_parameters,
 -- exists_replayBufferedQuery_of_inSpace, length_encReplayWeightState_le,
 -- and ReplayVisitReady.withState.
 import all CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.NativeReplay
 
--- The sweep composes the internal cursor, layer replies and tally-update machines.
+-- The sweep composes the cursor, reply and tally machines and uses ReplayVisitReady.writeWeight.
 import all CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.NativeLayerQueries
 
 /-!
@@ -74,6 +74,53 @@ open _root_.Turing _root_.Turing.CountingAuxPDA
 open Cslib.BitString
 
 variable {N k : ℕ} {input : List Bool}
+
+private theorem ReplayVisitLayout.retained_ne_frame (layout : ReplayVisitLayout k) {i : Fin k}
+    (hi : i ∈ [layout.gate.guess, layout.gate.status, layout.weight]) :
+    i ≠ layout.gate.frame := fun he => (List.nodup_cons.mp layout.registers_nodup).1 (he ▸ hi)
+
+private theorem ReplayVisitReady.of_frame_replaced {First Second : Type}
+    {layout : ReplayVisitLayout k}
+    {cfg : AuxPDA.Cfg k Bool Bool First input} {out : AuxPDA.Cfg k Bool Bool Second input}
+    {pending : List (Fin N)} {weight : ReplayWeightState}
+    (ready : ReplayVisitReady layout cfg pending weight) (word : List Bool)
+    (hlen : word.length = N.size)
+    (hstack : out.stack = cfg.stack) (hinput : out.tapes.inputPos = cfg.tapes.inputPos)
+    (houtput : out.tapes.output = cfg.tapes.output)
+    (hheads : out.tapes.workTapePos = cfg.tapes.workTapePos)
+    (hframe : out.tapes.workTapes layout.gate.frame = tapeOfList word)
+    (hrest : ∀ i, i ≠ layout.gate.frame → out.tapes.workTapes i = cfg.tapes.workTapes i) :
+    ReplayVisitReady layout out pending weight := by
+  have hst : out.tapes.workTapeSymbols layout.gate.status = some true := by
+    change out.tapes.workTapes layout.gate.status (out.tapes.workTapePos layout.gate.status) = _
+    rw [hrest _ (layout.retained_ne_frame (by simp)), hheads]
+    exact ready.success
+  have hweight := (hrest _ (layout.retained_ne_frame (by simp))).trans ready.weight_word
+  obtain ⟨guess, hguess, hgw⟩ := ready.guess_word
+  refine ⟨⟨hstack.trans ready.stack_eq, hst, hinput.trans ready.input_pos,
+    houtput.trans ready.output_nil, ⟨word, hlen, hframe⟩, ?_, hweight, ?_, ?_⟩,
+    ⟨guess, hguess, (hrest _ (layout.retained_ne_frame (by simp))).trans hgw⟩, ?_, ?_, ?_⟩
+  · rw [hheads]; exact ready.frame_pos
+  · rw [hheads]; exact ready.weight_pos
+  · rw [hheads]; exact ready.status_pos
+  · rw [hheads]; exact ready.guess_pos
+  · intro i hi
+    have he : i ≠ layout.gate.frame := fun he =>
+      (layout.scratch_separate _ (by simp)) (he ▸ hi)
+    exact (hrest i he).trans (ready.scratch_blank i hi)
+  · intro i hi
+    rw [hheads]
+    exact ready.scratch_pos i hi
+
+open MultiTapeTM in
+private theorem ReplayBufferedQuery.mono {k : ℕ} {Q : Type}
+    {tm : MultiTapeTM (k + 1) Bool Q} {request answer : List Bool} {clock space clock' space' : ℕ}
+    (h : ReplayBufferedQuery tm input request answer clock space)
+    (hc : clock ≤ clock') (hs : space ≤ space') :
+    ReplayBufferedQuery tm input request answer clock' space' := by
+  intro m layout tapes heads stack
+  obtain ⟨fuel, hf, hhalt, hspace, trace, htrace⟩ := h layout tapes heads stack
+  exact ⟨fuel, hf.trans hc, hhalt, hspace.trans (Nat.add_le_add_right hs _), trace, htrace⟩
 
 section LayerExecution
 
