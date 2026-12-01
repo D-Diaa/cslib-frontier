@@ -402,16 +402,29 @@ noncomputable def mulBand : Proc encPar1 encQ encB encNat :=
       exact budget_bandEnd (budget_unaryToNat hs) (by simpa [BigOLe] using hs.length_le)
         (snd _ _).snd')
 
-/-- The residue of the approximation of a product at a place. -/
-noncomputable def mulRes : Proc encUnary encQ encB encNat :=
-  ((mulBand encB hQ).forRange none (fun _ => 0) (fun _ => 0) maxBand (budget_const 0)
+/-- The loop over the bands. -/
+noncomputable def mulBands : Proc encUnary encQ encB encNat :=
+  (mulBand encB hQ).forRange none (fun _ => 0) (fun _ => 0) maxBand (budget_const 0)
     (budget_const 0) (by
       have hs := budget_unaryToNat (budget_id (α := ℕ) (enc := encUnary) (.refl _))
       have h := budget_natAdd (budget_roundBand hs (budget_const 0)) (budget_const 1)
       refine h.of_enc_eq fun s => congrArg encNat ?_
       simp only [roundBand, maxBand]
-      omega)).map
-    (fun x => x.2 / 2 ^ mulBaseMargin) (budget_natDiv (snd _ _) (budget_const _))
+      omega)
+
+/-- The residue from the result of the bands. -/
+def divBase (x : ℕ × ℕ) : ℕ := x.2 / 2 ^ mulBaseMargin
+
+theorem divBase_eq (x : ℕ × ℕ) : divBase x = x.2 / 2 ^ mulBaseMargin := by rfl
+
+theorem divBase_space : ComputableInSpace divBase (encPair encUnary encNat) encNat
+    fun q => (encPair encUnary encNat q).length :=
+  (budget_natDiv (snd encUnary encNat) (budget_const (2 ^ mulBaseMargin))).of_enc_eq fun x => by
+    rw [divBase_eq]
+
+/-- The residue of the approximation of a product at a place. -/
+noncomputable def mulRes : Proc encUnary encQ encB encNat :=
+  (mulBands encB hQ).map divBase divBase_space
 
 /-- **The procedure of a digit of a product.** -/
 noncomputable def mulProc : Proc encUnary encQ encB encB :=
@@ -430,6 +443,97 @@ noncomputable def mulProc : Proc encUnary encQ encB encB :=
           toDig (decodeDiffResidue 4 (q.1.val : ℕ) (q.2.val : ℕ) 1)) hr)).of_enc_eq fun x => ?_
       obtain ⟨⟨t, r⟩, r'⟩ := x
       rcases t with _ | t <;> simp [decodeDiffResidue])) none
+
+/-! ### Correctness -/
+
+section Run
+
+variable (x y : ℕ → Dig)
+
+/-- The result of a round. -/
+@[expose] def resRound (c : Par4) : ℕ :=
+  c.add (x (placePair c.s c.k c.m c.e c.side).1) (y (placePair c.s c.k c.m c.e c.side).2)
+
+/-- The result of the loop over the sides. -/
+@[expose] def resSide (c : Par3) : ℕ :=
+  (List.range' 0 (2 - 0)).foldl (fun r i => resRound x y (c, r, i)) c.2.1
+
+/-- The result of the loop over the diagonals. -/
+@[expose] def resDiag (c : Par2) : ℕ :=
+  (List.range' 0 (bandMargin (roundBand c.1.1 c.1.2.2) + 4 - 0)).foldl
+    (fun r i => resSide x y (c, r, i)) c.2.1
+
+/-- The result of a band. -/
+@[expose] def resBand (c : Par1) : ℕ :=
+  (List.range' (bandStart (roundBand c.1 c.2.2)) (bandEnd (roundBand c.1 c.2.2) -
+    bandStart (roundBand c.1 c.2.2))).foldl (fun r i => resDiag x y (c, r, i)) (bandInit c)
+
+/-- The result of all bands. -/
+@[expose] def resAll (s : ℕ) : ℕ :=
+  (List.range' 0 (maxBand s - 0)).foldl (fun r i => resBand x y (s, r, i)) 0
+
+variable {x y} {σ : Type} {oracle : Option (Fin 2 × ℕ) → σ → Dig × σ} {s : σ}
+  (hx : ∀ j, oracle (some (0, j)) s = (x j, s)) (hy : ∀ j, oracle (some (1, j)) s = (y j, s))
+  (hn : (oracle none s).2 = s)
+include hx hy hn
+
+theorem run_mulRound (c : Par4) :
+    ((mulRound encB hQ).script c).run oracle s = (resRound x y c, s) := by
+  have hstate : (oracle none s) = ((oracle none s).1, s) := Prod.ext rfl hn
+  rw [mulRound]
+  by_cases hv : c.valid = true
+  · rw [show ((Proc.ask (encR := encB) (fun c : Par4 => c.askX) (fun x => x.2)
+      (budget_ask hQ (budget_id (.refl _))).1 (snd _ _)).seq _ none).script c =
+      Proc.seqScript none _ _ from rfl, Proc.run_seqScript (r := x (placePair c.s c.k c.m c.e
+        c.side).1) (s' := s) _ _ (by
+        simp only [Proc.ask, Script.run, Par4.askX, hv, ↓reduceIte, hx]) hn]
+    simp only [Proc.ask, Script.run, Par4.askY, hv, ↓reduceIte, hy, resRound]
+  · rw [show ((Proc.ask (encR := encB) (fun c : Par4 => c.askX) (fun x => x.2)
+      (budget_ask hQ (budget_id (.refl _))).1 (snd _ _)).seq _ none).script c =
+      Proc.seqScript none _ _ from rfl, Proc.run_seqScript (r := (oracle none s).1) (s' := s) _ _ (by
+        simp only [Proc.ask, Script.run, Par4.askX, hv, Bool.false_eq_true, ↓reduceIte]
+        exact hstate) hn]
+    simp only [Proc.ask, Script.run, Par4.askY, hv, Bool.false_eq_true, ↓reduceIte, resRound,
+      Par4.add, hn]
+
+theorem run_mulBand (c : Par1) :
+    ((mulBand encB hQ).script c).run oracle s = (resBand x y c, s) :=
+  Proc.run_forRange hn c fun r i => Proc.run_forRange hn (c, r, i) fun r' i' =>
+    Proc.run_forRange hn ((c, r, i), r', i') fun r'' i'' =>
+      run_mulRound encB hQ hx hy hn (((c, r, i), r', i'), r'', i'')
+
+theorem run_mulRes (t : ℕ) : ((mulRes encB hQ).script t).run oracle s =
+    (resAll x y t / 2 ^ mulBaseMargin, s) := by
+  have h : ((mulBands encB hQ).script t).run oracle s = (resAll x y t, s) := by
+    rw [mulBands, resAll]
+    exact Proc.run_forRange (lo := fun _ => 0) (hi := maxBand) (g := fun r i => resBand x y (t, r, i))
+      hn t fun r i => run_mulBand encB hQ hx hy hn (t, r, i)
+  rw [mulRes, Proc.script_map, Proc.run_mapScript, h, divBase_eq]
+
+omit hx hy hn in
+/-- A fold of steps that add a term modulo `W`. -/
+theorem fold_add_mod {ι : Type} {W : ℕ} {g : ℕ → ι → ℕ} {f : ι → ℤ} (L : List ι)
+    (hg : ∀ r < W, ∀ i ∈ L, g r i < W ∧ (g r i : ℤ) ≡ r + f i [ZMOD W]) (r : ℕ) (hr : r < W) :
+    L.foldl g r < W ∧ ((L.foldl g r : ℕ) : ℤ) ≡ r + (L.map f).sum [ZMOD W] := by
+  induction L generalizing r with
+  | nil => exact ⟨hr, by simp⟩
+  | cons i L ih =>
+    obtain ⟨h₁, h₂⟩ := hg r hr i List.mem_cons_self
+    obtain ⟨h₃, h₄⟩ := ih (fun r hr i hi => hg r hr i (List.mem_cons_of_mem _ hi)) _ h₁
+    refine ⟨h₃, h₄.trans ?_⟩
+    rw [List.map_cons, List.sum_cons, ← add_assoc]
+    exact Int.ModEq.add_right _ h₂
+
+omit hx hy hn in
+theorem sum_map_range' (f : ℕ → ℤ) (lo n : ℕ) :
+    ((List.range' lo n).map f).sum = ∑ i ∈ Ico lo (lo + n), f i := by
+  induction n generalizing lo with
+  | zero => simp
+  | succ n ih =>
+    rw [List.range'_succ, List.map_cons, List.sum_cons, ih, show lo + (n + 1) = lo + 1 + n by omega,
+      Finset.sum_eq_sum_Ico_succ_bot (by omega : lo < lo + 1 + n)]
+
+end Run
 
 end Proc
 

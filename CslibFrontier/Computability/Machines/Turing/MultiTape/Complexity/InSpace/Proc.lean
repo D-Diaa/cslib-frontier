@@ -494,6 +494,20 @@ theorem loopAns_space
 
 end Loop
 
+/-! ### The scripts of composed procedures -/
+
+theorem script_map (p : Proc encP encQ encB encR) (f : Par × R → R')
+    (hf : ComputableInSpace f (encPair encP encR) encR' fun q => (encPair encP encR q).length)
+    (x : Par) : (p.map f hf).script x = mapScript (fun r => f (x, r)) (p.script x) := rfl
+
+theorem script_seq (p : Proc encP encQ encB encR) (k : Proc (encPair encP encR) encQ encB encR')
+    (noop : Q) (x : Par) :
+    (p.seq k noop).script x = seqScript noop (p.script x) fun r => k.script (x, r) := rfl
+
+theorem script_comap {Par' : Type} {encP' : Par' ↪ List Bool} (p : Proc encP encQ encB encR)
+    (f : Par' → Par) (hf : ComputableInSpace f encP' encP fun x => (encP' x).length) (x : Par') :
+    (p.comap f hf).script x = p.script (f x) := rfl
+
 /-! ### The runs of composed scripts -/
 
 section Run
@@ -531,6 +545,18 @@ theorem run_loopScript {p : R → ι → Script Q β R} {g : R → ι → R} {s 
     · exact hi
     · rw [loopScript, run_seqScript _ _ hi hn, ih fun r i hi => hp r i (List.mem_cons_of_mem _ hi)]
       rfl
+
+/-- The run of a loop over a range whose rounds restore the state. -/
+theorem run_forRange {p : Proc (encPair encP (encPair encR encNat)) encQ encB encR}
+    {init : Par → R} {lo hi : Par → ℕ}
+    {hinit : ComputableInSpace init encP encR fun x => (encP x).length}
+    {hlo : ComputableInSpace lo encP encNat fun x => (encP x).length}
+    {hhi : ComputableInSpace hi encP encNat fun x => (encP x).length}
+    {g : R → ℕ → R} {s : σ} (hn : (oracle noop s).2 = s) (x : Par)
+    (hp : ∀ r i, (p.script (x, r, i)).run oracle s = (g r i, s)) :
+    ((p.forRange noop init lo hi hinit hlo hhi).script x).run oracle s =
+      ((List.range' (lo x) (hi x - lo x)).foldl g (init x), s) :=
+  run_loopScript hn _ (fun r i _ => hp r i) _
 
 end Run
 
