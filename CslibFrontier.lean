@@ -11237,6 +11237,7 @@ public import CslibFrontier.Crypto.Computational.Homomorphic.Evaluation
 public import CslibFrontier.Computability.QueryComplexity.OneSided
 public import CslibFrontier.Computability.LogSpaceDerandomization.TrueSampleMeans
 public import CslibFrontier.Computability.PostCorrespondence.OfTM0
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.SinglePortDigit
 public import CslibFrontier.Crypto.Computational.LWE.Trapdoor.Gadget
 public import CslibFrontier.Computability.Complexity.Problems.NCL.QBF.Latch
 public import CslibFrontier.Foundations.Data.Code.ProximityGap.Curve.JohnsonAffine

@@ -6,6 +6,7 @@ Authors: Christian Reitwiessner
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorIncrementProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTermProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVisit
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.SinglePortDigit
 
 /-! # Boundaries of a numbered descriptor at the first matrix -/
 
@@ -159,3 +160,21 @@ example :
   rw [run_descriptorTermProc _ (fun _ => Cslib.StreamArithmetic.zeroDig)
     (fun _ => Cslib.StreamArithmetic.zeroDig) _ _ (by simp) (by simp) (by simp)]
   rfl
+
+-- A direct descriptor inherits the first port and its earlier clock. A nonzero second
+-- port cannot be used for this request, and the product takes the two-port path.
+example :
+    let τ : RowTaskData 3 := { storedBin with kind := .score 2 }
+    let p : EstimatorParams := { params with walk := 0 }
+    let D : Desc 3 := { descriptor 3 0 0 with kind := .direct, left := 1 }
+    ((D.singlePortCall p τ 3 2 3 2 5 env).map (fun r => (r.clock, r.port)) = some (1, 1)) ∧
+      ({ D with right := 1 }.singlePortCall p τ 3 2 3 2 5 env).isNone ∧
+      ({ D with kind := .product }.singlePortCall p τ 3 2 3 2 5 env).isNone := by
+  decide
+
+-- A missing call returns zero and cannot run a state-changing oracle.
+example :
+    (singlePortDigitProc.script false).run
+      (fun _ (s : Bool) => (Cslib.StreamArithmetic.toDig 1, !s)) true =
+        (Cslib.StreamArithmetic.zeroDig, true) := by
+  exact run_singlePortDigitProc false _ _ Cslib.StreamArithmetic.zeroDig (by simp)
