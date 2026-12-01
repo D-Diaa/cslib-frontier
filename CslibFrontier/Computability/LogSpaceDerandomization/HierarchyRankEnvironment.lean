@@ -62,6 +62,12 @@ abbrev Channel (P J : ℕ) := CorrectionRowTask.Channel (Fin J) (List (ZMod P))
 
 /-- Operational source-grid rate: exponent k means 16 ^ -k. -/
 @[expose] noncomputable def rate (k : ℕ) : ℝ := ((2 : ℝ) ^ k)⁻¹ ^ 4
+/-- The logarithm of a rate. -/
+theorem logb_rate (k : ℕ) : Real.logb 2 (rate k) = -(4 * (k : ℝ)) := by
+  rw [rate, inv_pow, Real.logb_inv, ← pow_mul, Real.logb_pow, Real.logb_self_eq_one (by norm_num)]
+  push_cast
+  ring
+
 /-- Natural side; ceiling division gives the exact finite-grid side. -/
 @[expose] def side (P k : ℕ) : ℕ := P ⌈/⌉ (2 ^ k)
 
@@ -95,6 +101,15 @@ theorem side_pos (P k : ℕ) (hP : 0 < P) : 0 < side P k :=
 /-- Grid sides never exceed the supplied modulus. -/
 theorem side_le (P k : ℕ) : side P k ≤ P :=
   (ceilDiv_le_iff_le_mul (by positivity)).2 (Nat.le_mul_of_pos_left _ (by positivity))
+
+/-- The sides are antitone in the exponent. -/
+theorem side_anti {P a b : ℕ} (h : a ≤ b) : side P b ≤ side P a := by
+  rw [side_eq_ceil, side_eq_ceil]
+  exact Nat.ceil_mono (mul_le_mul_of_nonneg_left
+    (inv_anti₀ (by positivity) (pow_le_pow_right₀ (by norm_num) h)) (Nat.cast_nonneg P))
+
+/-- Exact grid frame mass; all prime and rounding dependence is visible. -/
+@[expose] noncomputable def gridMass (P k : ℕ) : ℝ := ((side P k : ℝ) / P) ^ 4
 
 /-- Retention with exact natural exponents, existing padded identifiers, fixed roles. -/
 @[expose] def retains (D : ZMod P) (role : Fin J) (k : ℕ) (suffix : List (ZMod P))
@@ -274,13 +289,19 @@ theorem retention {D : ZMod P} (hD : D ≠ 0) (suffix : List (ZMod P))
       (r := 1) (by decide) (by decide) (horizon_admissible H hk)
       (inv_le_one_of_one_le₀ (one_le_pow₀ (by norm_num)))
 
+open Classical in
+/-- Exact marginal density of one frame. -/
+theorem dens_frame {L : ℕ} (hL : L ≤ P) (a : ZMod P) :
+    (dens {A : FrameChannel P 4 1 | frameRetains P 4 L A a} : ℝ) = ((L : ℝ) / P) ^ 4 := by
+  rw [dens_eval_mem_retentionBox (P := P) (H := 4) (r := 1) (by decide) hL a]
+  push_cast; rfl
+
 /-- Exact full-environment marginal density, valid also for unconditioned roles. -/
 theorem density (role : Fin J) (L : ℕ) (hL : L ≤ P) (a : ZMod P) :
     (dens {σ : Environment P J | frameRetains P 4 L (σ role) a} : ℝ) = ((L: ℝ) / P) ^ 4 := by
   classical
   rw [dens_filter_pi_eval role (fun A : FrameChannel P 4 1 => frameRetains P 4 L A a),
-    dens_eval_mem_retentionBox (P := P) (H := 4) (r := 1) (by decide) hL a]
-  push_cast; rfl
+    dens_frame hL]
 
 /-- Concrete mixed rank / usage pair law from frame conditioning, not unrestricted
 seed independence. Usage may have any other positive side; only rank's admissible

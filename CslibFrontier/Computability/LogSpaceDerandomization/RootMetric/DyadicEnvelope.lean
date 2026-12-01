@@ -30,7 +30,6 @@ prefix `i < m`. Here `B` is the sum of the tables `|e i| / 2 ^ dyadicSlack m i`.
 
 ## Main results
 
-* `Cslib.rowNormPow_sum_le_pow_sum`: Minkowski's inequality in the row norm.
 * `Cslib.rowNormPow_dyadicEnvelope_le`: the norm of the envelope.
 -/
 
@@ -43,28 +42,6 @@ namespace Cslib
 
 variable {Ω V I : Type*} [Fintype Ω] [Fintype V] {s : ℕ} {N u : ℝ} {X Y : Ω → V → Prop}
   [∀ σ x, Decidable (X σ x)] [∀ σ y, Decidable (Y σ y)]
-
-/-- The row norm is the vertex norm over pairs of vertices. -/
-theorem rowNormPow_eq_vertexNormPow (Z : Ω → V → V → ℝ) :
-    rowNormPow s N u X Y Z =
-      vertexNormPow s N u (fun σ (q : V × V) => X σ q.1 ∧ Y σ q.2) fun σ q => Z σ q.1 q.2 := by
-  simp only [rowNormPow, vertexNormPow, ← sum_product']
-  congr 2
-  funext σ
-  exact sum_congr (Finset.ext fun q => by simp) fun _ _ => rfl
-
-/-- Bounds for the norms of the terms give a bound for the norm of a weighted sum, with no factor
-for the number of terms. -/
-theorem rowNormPow_sum_le_pow_sum (hs : s ≠ 0) (hNu : 0 ≤ N * u) (S : Finset I)
-    (Z : I → Ω → V → V → ℝ) (w ε : I → ℝ) (hw : ∀ i ∈ S, 0 ≤ w i) (hε : ∀ i ∈ S, 0 ≤ ε i)
-    (hZ : ∀ i ∈ S, rowNormPow s N u X Y (Z i) ≤ ε i ^ s) :
-    rowNormPow s N u X Y (fun σ x y => ∑ i ∈ S, w i * Z i σ x y) ≤
-      (∑ i ∈ S, w i * ε i) ^ s := by
-  have h := vertexNormPow_sum_le_pow_sum (X := fun σ (q : V × V) => X σ q.1 ∧ Y σ q.2) hs hNu S
-    (fun i σ q => Z i σ q.1 q.2) w ε hw hε fun i hi => by
-      rw [← rowNormPow_eq_vertexNormPow]
-      exact hZ i hi
-  rwa [← rowNormPow_eq_vertexNormPow (fun σ x y => ∑ i ∈ S, w i * Z i σ x y)] at h
 
 /-- The sum of the tables `|e i|`, each scaled by `2 ^ dyadicSlack m i`. -/
 @[expose] noncomputable def dyadicEnvelope (m : ℕ) (e : ℕ → V → V → ℝ) (x y : V) : ℝ :=

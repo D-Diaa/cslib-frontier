@@ -36,8 +36,9 @@ scales and budgets.
 ## References
 
 * [OpenAI, *Exact Derandomization of Logarithmic Space: L = RL = BPL*][OpenAI2026LogSpace],
-  Sections 7.4–7.7 (preprint, not peer reviewed), for the slack schedule and the mean and noise of
-  its prefixes. Here one fourth-moment bound covers all row functions.
+  Sections 7.4–7.6, Lemmas 7.6–7.8 (preprint, not peer reviewed), for the slack schedule and the
+  mean and noise of its prefixes. The source uses eighth powers; here fourth powers suffice, and one
+  moment bound covers all row functions.
 -/
 
 public section
@@ -229,6 +230,12 @@ theorem rowTable_rootDistPow_le {e g η₀ T R₀ L ζ scale τ Mass : ℝ} {K :
     have := Real.rpow_inv_natCast_pow (lineConst_nonneg (C := C₁) hK₀) (n := 4) (by decide)
     simpa using this
   have hκ : 0 ≤ κ := by positivity
+  have hprepκ {c : ℝ} (hc : c ≤ 256) : |ζ| * (c * C₁ ^ ((3 : ℝ) / 4)) ≤ κ := by
+    refine (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right hc (by positivity))
+      (abs_nonneg ζ)).trans ?_
+    have : 0 ≤ 256 * C₁ ^ ((3 : ℝ) / 4) := by positivity
+    dsimp only [κ]
+    linarith
   refine ⟨C * κ ^ 4, by positivity, ?_⟩
   intro H hH P J _ F D hD Hz ha G hG hmass N δ hN hδ l M hl I S ℓ A₀ A E E' hR hsign htruth hest
     hest0 haccount hdom hE hpay hA₀ hA hA0 hE' hpay' hq hqzero
@@ -344,13 +351,7 @@ theorem rowTable_rootDistPow_le {e g η₀ T R₀ L ζ scale τ Mass : ℝ} {K :
                 mul_le_mul_of_nonneg_left hpm (by positivity)
             _ = |ζ| * (8 * C₁ ^ ((3 : ℝ) / 4)) * (δ * (3 / 2) ^ d) := by ring
             _ ≤ κ * (δ * (3 / 2) ^ d) := by
-                refine mul_le_mul_of_nonneg_right ?_ (by positivity)
-                dsimp only [κ]
-                have h₁ : |ζ| * (8 * C₁ ^ ((3 : ℝ) / 4)) ≤ |ζ| * (256 * C₁ ^ ((3 : ℝ) / 4)) := by
-                  have : 0 ≤ C₁ ^ ((3 : ℝ) / 4) := by positivity
-                  exact mul_le_mul_of_nonneg_left (by linarith) (abs_nonneg _)
-                have h₂ : 0 ≤ 256 * C₁ ^ ((3 : ℝ) / 4) := by positivity
-                linarith
+                exact mul_le_mul_of_nonneg_right (hprepκ (by norm_num)) (by positivity)
             _ = _ := by ring
   · -- the differences of the lines
     intro i hi m hm
@@ -411,13 +412,7 @@ theorem rowTable_rootDistPow_le {e g η₀ T R₀ L ζ scale τ Mass : ℝ} {K :
           mul_le_mul_of_nonneg_left hps (by positivity)
       _ = |ζ| * (16 * C₁ ^ ((3 : ℝ) / 4)) * (δ * 2 ^ (M - (m + 1))) := by ring
       _ ≤ κ * (δ * 2 ^ (M - (m + 1))) := by
-          refine mul_le_mul_of_nonneg_right ?_ (by positivity)
-          dsimp only [κ]
-          have h₁ : |ζ| * (16 * C₁ ^ ((3 : ℝ) / 4)) ≤ |ζ| * (256 * C₁ ^ ((3 : ℝ) / 4)) := by
-            have : 0 ≤ C₁ ^ ((3 : ℝ) / 4) := by positivity
-            exact mul_le_mul_of_nonneg_left (by linarith) (abs_nonneg _)
-          have h₂ : 0 ≤ 256 * C₁ ^ ((3 : ℝ) / 4) := by positivity
-          linarith
+          exact mul_le_mul_of_nonneg_right (hprepκ (by norm_num)) (by positivity)
       _ = _ := by ring
 
 end Matrix.HierarchyParams.H4RankEnvironment
