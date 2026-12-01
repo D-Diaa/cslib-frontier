@@ -25,7 +25,7 @@ the threshold shifted by half the floor, both in twice the unit of the input str
 ## Main definitions
 
 * `retentionSizeExpr` and `retentionCutoffExpr`: fixed expressions for the comparison operands.
-* `RetentionInputDigits`: streams for the input signals, the old default and the floor.
+* `RetentionInputDigits`: streams for the input signals and the old default.
 * `retentionInputExp`: the exponent of the common unit before retention.
 * `retentionFloorDigit`: a digit of the normalized floor when the sensitivity is a power of two.
 
@@ -188,8 +188,6 @@ structure RetentionInputDigits (ι : Type) where
   entry : ι → Fin 2 → ℕ → Dig
   /-- The default from the previous group. -/
   oldDefault : ℕ → Dig
-  /-- The floor of the current group. -/
-  floor : ℕ → Dig
 
 namespace RetentionInputDigits
 
@@ -205,15 +203,15 @@ noncomputable def compareSize (y : ι) (t : ℕ) : Dig :=
   NumCtx.dig (x.entry y) ⟨.main (retentionSizeExpr true), t, 0⟩
 
 /-- The cutoff expression reads the old default, floor and order statistic. -/
-noncomputable def cutoffOperand (pos : ℕ → Option ι) (k count : ℕ) :
+noncomputable def cutoffOperand (floor : ℕ → Dig) (pos : ℕ → Option ι) (k count : ℕ) :
     RetentionCutoffInput → ℕ → Dig
   | .oldDefault => x.oldDefault
-  | .floor => x.floor
+  | .floor => floor
   | .rank => rankDigits k count (x.rankOperand pos)
 
 /-- Digits of the cutoff in twice the unit of the input streams. -/
-noncomputable def cutoff (pos : ℕ → Option ι) (k count t : ℕ) : Dig :=
-  NumCtx.dig (x.cutoffOperand pos k count) ⟨.main retentionCutoffExpr, t, 0⟩
+noncomputable def cutoff (floor : ℕ → Dig) (pos : ℕ → Option ι) (k count t : ℕ) : Dig :=
+  NumCtx.dig (x.cutoffOperand floor pos k count) ⟨.main retentionCutoffExpr, t, 0⟩
 
 private theorem scale_entrySize (v : Fin 2 → ℝ) {U : ℝ} (hU : 0 ≤ U) :
     U * entrySize v = entrySize (fun i => U * v i) := by
@@ -254,16 +252,17 @@ private theorem rankOperand_value (pos : ℕ → Option ι) (c : ℕ) :
 include hU hentry hw in
 /-- If earlier groups passed the retention specification, the cutoff stream represents the
 current group's threshold plus half its floor, in twice the input unit. -/
-theorem cutoff_value {mask : Finset ι} {Δ : ℕ → ι → Fin 2 → ℝ} (X : CandidateRow mask Δ)
+theorem cutoff_value (floor : ℕ → Dig) {mask : Finset ι} {Δ : ℕ → ι → Fin 2 → ℝ}
+    (X : CandidateRow mask Δ)
     {n K : ℕ → ℕ} {ρ R : ℕ → ℝ} {j : ℕ}
     (hn : ∀ i, 0 < n i) (hR : ∀ i, 0 ≤ R i) (ht : ∀ i < j, X.Tests n K ρ R i)
     (hw' : w = CandidateRow.input mask n K ρ R Δ j)
     (hz : U * streamVal (fun t => (x.oldDefault t).val) =
       (CandidateRow.state mask n K ρ R Δ j).defaultValue)
-    (hfloor : U * streamVal (fun t => (x.floor t).val) = ρ j)
+    (hfloor : U * streamVal (fun t => (floor t).val) = ρ j)
     (hzBound : |streamVal fun t => (x.oldDefault t).val| ≤ 1)
-    (hfloorBound : |streamVal fun t => (x.floor t).val| ≤ 1) :
-    2 * U * streamVal (fun t => (x.cutoff (X.repPos n j) (n j) (X.count n j) t).val) =
+    (hfloorBound : |streamVal fun t => (floor t).val| ≤ 1) :
+    2 * U * streamVal (fun t => (x.cutoff floor (X.repPos n j) (n j) (X.count n j) t).val) =
       CandidateRow.thresholdAt mask n K ρ R Δ j + ρ j / 2 := by
   let pos := X.repPos n j
   let count := X.count n j
@@ -293,7 +292,7 @@ theorem cutoff_value {mask : Finset ι} {Δ : ℕ → ι → Fin 2 → ℝ} (X :
     | some y =>
       simp only [PosList.guarded, hp, Option.elim_some, Function.comp_apply,
         scale_entrySize _ hU.le, hw]
-  let a o := streamVal fun t => (x.cutoffOperand pos (n j) count o t).val
+  let a o := streamVal fun t => (x.cutoffOperand floor pos (n j) count o t).val
   have hvalid : retentionCutoffExpr.Valid a := by
     apply valid_halfAdd
     · refine ⟨hzBound, hfloorBound, ?_⟩
@@ -301,9 +300,9 @@ theorem cutoff_value {mask : Finset ι} {Δ : ℕ → ι → Fin 2 → ℝ} (X :
       rw [hrank]
       exact hrankBound
     · exact valid_halfAdd hfloorBound (by simp [NumExpr.Valid])
-  change 2 * U * (streamVal fun t => (NumCtx.dig (x.cutoffOperand pos (n j) count)
+  change 2 * U * (streamVal fun t => (NumCtx.dig (x.cutoffOperand floor pos (n j) count)
     ⟨.main retentionCutoffExpr, t, 0⟩).val) = _
-  rw [NumExpr.streamVal_dig (x := x.cutoffOperand pos (n j) count) hvalid]
+  rw [NumExpr.streamVal_dig (x := x.cutoffOperand floor pos (n j) count) hvalid]
   change 2 * U * retentionCutoffExpr.eval a = _
   have hmul :
       2 * U * retentionCutoffExpr.eval a =
@@ -313,52 +312,76 @@ theorem cutoff_value {mask : Finset ι} {Δ : ℕ → ι → Fin 2 → ℝ} (X :
     ring
   rw [hmul]
   change max (U * streamVal (fun t => (x.oldDefault t).val))
-    (max (U * streamVal (fun t => (x.floor t).val))
+    (max (U * streamVal (fun t => (floor t).val))
       (U * streamVal (fun t => (rankDigits (n j) count (x.rankOperand pos) t).val))) +
-    U * streamVal (fun t => (x.floor t).val) / 2 = _
+    U * streamVal (fun t => (floor t).val) / 2 = _
   rw [hz, hfloor, hrank, hrankValue, X.threshold_eq hn hR ht, hw']
   rfl
 
-include hU hentry hw in
-/-- The retention procedure using the size and cutoff streams meets the group's tests.
-The first request decides whether the candidate is a representative. Only representatives
-need digit answers. -/
-theorem tests_of_retentionProc {mask : Finset ι} {Δ : ℕ → ι → Fin 2 → ℝ} (X : CandidateRow mask Δ)
-    {n K : ℕ → ℕ} {R : ℕ → ℝ} {η : ℝ} (a v e g j : ℕ)
-    (hn : ∀ i, 0 < n i) (hR : ∀ i, 0 ≤ R i)
-    (ht : ∀ i < j, X.Tests n K (dyadicFloor η g) R i)
-    (hw' : w = CandidateRow.input mask n K (dyadicFloor η g) R Δ j)
-    (hz : U * streamVal (fun t => (x.oldDefault t).val) =
-      (CandidateRow.state mask n K (dyadicFloor η g) R Δ j).defaultValue)
-    (hfloor : U * streamVal (fun t => (x.floor t).val) = dyadicFloor η g j)
-    (hzBound : |streamVal fun t => (x.oldDefault t).val| ≤ 1)
-    (hfloorBound : |streamVal fun t => (x.floor t).val| ≤ 1)
-    (hunit : 2 * U ≤ 2 ^ (a + v * dyadicSlack g j)) (hη : 1 / 2 ^ e ≤ η)
+/-- The retention procedure supplies the group's tests with the estimator's clamp range and
+exact dyadic floor. The input digit answers represent the previous clamped row plus the
+increment, in the unit `2 ^ retentionInputExp b d`. -/
+theorem tests_of_retentionProc {mask : Finset ι} {Δ : ℕ → ι → Fin 2 → ℝ}
+    (X : CandidateRow mask Δ) {n K : ℕ → ℕ} (b ηBits : ℕ) {M j : ℕ} (hj : j < groups M)
+    (hn : ∀ i, 0 < n i) (hΔ : ∀ y i, |Δ j y i| ≤ clampRange b M j)
     {S : Type} {encQ : Option (ℕ × ℕ) ↪ List Bool} (encB : Dig ↪ List Bool)
     (hQ : ComputableInSpace (fun q : ℕ × ℕ => some q) (encPair encNat encNat) encQ
       fun q => (encPair encNat encNat q).length)
-    (s : S) (answer : ℕ → (Unit ⊕ Option (ℕ × ℕ)) → S → (Bool ⊕ Dig) × S)
-    (hrep : ∀ c < X.count n j,
-      answer c (.inl ()) s = (.inl (X.repPos n j c).isSome, s))
-    (hsize : ∀ c < X.count n j, ∀ {y}, X.repPos n j c = some y →
-      ∀ t ≤ retentionPlace a v e (dyadicSlack g j),
-        answer c (.inr (some (0, t))) s = (.inr (x.compareSize y t), s))
-    (hcutoff : ∀ c < X.count n j, (X.repPos n j c).isSome →
-      ∀ t ≤ retentionPlace a v e (dyadicSlack g j),
+    (s : S) (answer : ℕ → (Unit ⊕ Option (ℕ × ℕ)) → S → (Bool ⊕ Dig) × S) :
+    let g := groups M
+    let d := dyadicSlack g j
+    let R := clampRange b M
+    let ρ := dyadicFloor (((2 : ℝ) ^ ηBits)⁻¹) g
+    let U : ℝ := 2 ^ retentionInputExp b d
+    let floor := retentionFloorDigit b ηBits d
+    (∀ i < j, X.Tests n K ρ R i) →
+    (∀ y i, U * streamVal (fun t => (x.entry y i t).val) =
+      CandidateRow.input mask n K ρ R Δ j y i) →
+    U * streamVal (fun t => (x.oldDefault t).val) =
+      (CandidateRow.state mask n K ρ R Δ j).defaultValue →
+    (∀ c < X.count n j, answer c (.inl ()) s = (.inl (X.repPos n j c).isSome, s)) →
+    (∀ c < X.count n j, ∀ {y}, X.repPos n j c = some y →
+      ∀ t ≤ retentionPlace (b + 2) 6 ηBits d,
+        answer c (.inr (some (0, t))) s = (.inr (x.compareSize y t), s)) →
+    (∀ c < X.count n j, (X.repPos n j c).isSome →
+      ∀ t ≤ retentionPlace (b + 2) 6 ηBits d,
         answer c (.inr (some (1, t))) s =
-          (.inr (x.cutoff (X.repPos n j) (n j) (X.count n j) t), s))
-    (hnoop : ∀ c, (answer c (.inr none) s).2 = s)
-    (hkeep : ∀ c < X.count n j, X.keep j c =
-      (((retentionProc encB hQ a v e).script (dyadicSlack g j)).run (answer c) s).1) :
-    X.Tests n K (dyadicFloor η g) R j := by
+          (.inr (x.cutoff floor (X.repPos n j) (n j) (X.count n j) t), s)) →
+    (∀ c, (answer c (.inr none) s).2 = s) →
+    (∀ c < X.count n j, X.keep j c =
+      (((retentionProc encB hQ (b + 2) 6 ηBits).script d).run (answer c) s).1) →
+    X.Tests n K ρ R j := by
+  intro g d R ρ U floor ht hw hz hrep hsize hcutoff hnoop hkeep
+  have hU : 0 < U := by dsimp only [U]; positivity
+  have hR (k : ℕ) : 0 ≤ R k := by unfold R clampRange; positivity
+  have hρ : |ρ j| ≤ 1 := by
+    have hη : ((2 : ℝ) ^ ηBits)⁻¹ ≤ 1 :=
+      inv_le_one_of_one_le₀ (one_le_pow₀ (by norm_num))
+    dsimp only [ρ, dyadicFloor]
+    rw [abs_of_nonneg (by positivity)]
+    calc
+      _ ≤ 1 * (1 / 1024 : ℝ) ^ d := mul_le_mul_of_nonneg_right hη (by positivity)
+      _ ≤ 1 := by rw [one_mul]; exact pow_le_one₀ (by norm_num) (by norm_num)
+  obtain ⟨hwBound, hzBound, hρBound⟩ := retentionInput_bounds (mask := mask) (Δ := Δ)
+    (n := n) (K := K) (ρ := ρ) b hj hΔ hρ
+  have hfloor : U * streamVal (fun t => (floor t).val) = ρ j :=
+    retentionFloorDigit_value b ηBits g j
+  have hnorm {a y : ℝ} (ha : U * a = y) (hy : |y| ≤ U) : |a| ≤ 1 := by
+    rw [← ha, abs_mul, abs_of_pos hU] at hy
+    exact (mul_le_mul_iff_right₀ hU).mp (by simpa only [mul_one] using hy)
+  have he y i := hnorm (hw y i) (hwBound y i)
+  have hunit : 2 * U ≤ (2 : ℝ) ^ ((b + 2) + 6 * d) := by
+    change 2 * (2 : ℝ) ^ (b + 6 * d + 1) ≤ 2 ^ (b + 2 + 6 * d)
+    rw [← pow_succ']
+    exact pow_le_pow_right₀ (by norm_num) (by omega)
   let size c t := (X.repPos n j c).elim zeroDig fun y => x.compareSize y t
-  refine retentionProc_tests encB hQ a v e g j (by positivity) hunit hη size
-    (x.cutoff (X.repPos n j) (n j) (X.count n j)) s answer
-    (x.cutoff_value hU hentry hw X hn hR ht hw' hz hfloor hzBound hfloorBound)
-    ?_ hrep ?_ hcutoff hnoop hkeep
+  have hcut :=
+    x.cutoff_value hU he hw floor X hn hR ht rfl hz hfloor (hnorm hz hzBound) (hnorm hfloor hρBound)
+  refine retentionProc_tests encB hQ (b + 2) 6 ηBits g j (by positivity) hunit
+    (le_of_eq (one_div _)) size (x.cutoff floor (X.repPos n j) (n j) (X.count n j)) s answer
+    hcut ?_ hrep ?_ hcutoff hnoop hkeep
   · intro c hc y hy
-    have hv := x.compareSize_value hU hentry hw y
-    simpa only [size, hy, Option.elim_some, hw'] using hv
+    simpa only [size, hy, Option.elim_some] using x.compareSize_value hU he hw y
   · intro c hc hsome t ht
     obtain ⟨y, hy⟩ := Option.isSome_iff_exists.mp hsome
     simpa only [size, hy, Option.elim_some] using hsize c hc hy t ht
