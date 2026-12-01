@@ -6216,6 +6216,7 @@ public import CslibFrontier.Algorithms.Lean.GomoryHu.Existence
 public import CslibFrontier.Crypto.Computational.KeyDerivation
 public import CslibFrontier.Crypto.Computational.PseudorandomFunction.Cascade.ChildRoutingLaw
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhpBTreeProg.Delete
+public import CslibFrontier.Computability.StreamArithmetic.Automata
 public import CslibFrontier.Crypto.Computational.Pseudoentropy.Learning
 public import CslibFrontier.Foundations.BooleanAnalysis.Convolution
 public import CslibFrontier.Computability.WordRAM.Multiword

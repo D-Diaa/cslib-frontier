@@ -11,3 +11,17 @@
 6. Constants eta, zeta, theta, lineScale: need dyadic eta, zeta, theta (choose powers of 2 in `exists_trusted`), lineScale rational.
 7. Cutoff of fine lines is now `2 (1+|h|)`: `Ready` is `8 u + M <= 8 roof`; P ~ 2^(L + M/8), endpoint `exists_start_estimate`.
 8. Do not: replay vertices (space), Newton iteration by nested nodes (log M overshoot), bits with carries.
+
+## Status 2026-12-01 (branch `feat/rl-space`, all proved)
+
+- `InSpace/CallRecursion` (`Calls`, `recWithCalls`), `InSpace/Script` (`Script`, `Follows.calls`), `InSpace/Proc`
+  (`Proc`: `ask`, `seq`, `map`, `comap`, `mapAsk`, `loop`, run lemmas; `loop.Saves` records that the item is one of the list).
+- `StreamArithmetic/AutomatonProc` (digit automaton as `Proc`, `run_proc`, `length_saves_le`: 4 log(distance) + const),
+  `StreamArithmetic/Automata` (`Dig`, `toDig`, avg/max/min with exact values by `stream_spec`).
+- Next: (a) product: loops over bands k (descending) and window pairs, index stored as (side, min, i+j-s), accumulator mod
+  2^(4+bandMargin k); reuse main's `mulApprox`, `bandFoldMod`, `bandWindowSum`. (b) negation, shifts, constants (automata).
+  (c) reciprocal: early word (places <= c/2) as a separate node + products. (d) rank loop. (e) balanced sums: one frame per tree node.
+  (f) dyadic eta, zeta, theta; clamp lemma E3 into `rowState`; descriptors = conditionalWalk (p2-space 4.1).
+  (g) frames of the estimator, replay of parameters, spec by induction on w, tours (E2 done), decision.
+- PRs: #9671 (recursion; waits for delta review and a coordinator decision on repeated whole reviews), #9709 <- #9710 <- #9711
+  (estimator accuracy, endpoint `exists_start_estimate`). Deletion of superseded files (11k lines + tests) after #9711.
