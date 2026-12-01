@@ -10,6 +10,9 @@ module
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorPrefixSum
 public import CslibFrontier.Computability.StreamArithmetic.ShiftClipProc
 import CslibFrontier.Computability.StreamArithmetic.Primitives
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatPow
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
 import CslibFrontier.Computability.StreamArithmetic.FrameBounds
 
 /-!
@@ -37,12 +40,64 @@ open scoped BigOperators
 def vecPrefixScale (lines M : ℕ) : ℕ :=
   (groups M * (2 * lines * (M + 1))).size
 
+/-- Recover a group's slack from the budget and group index in linear register space. -/
+theorem budget_vectorGroupSlack {α : Type} {enc : α ↪ List Bool} {S M j : α → ℕ}
+    (hM : ComputableInSpace M enc encNat S) (hj : ComputableInSpace j enc encNat S) :
+    ComputableInSpace (fun x => dyadicSlack (groups (M x)) (j x)) enc encNat S := by
+  let g := budget_natSucc (budget_comp_linear natLogTwo hM)
+  refine budget_twoPow (budget_natSub g (budget_natSucc hj)) ?_
+  refine (BigOLe.of_le fun x => ?_).trans hM.length_le
+  rw [length_encNat_eq_size, groups, ← Nat.log2_eq_log_two, Nat.log2_eq_size_sub_one]
+  omega
+
+/-- The extra place offset that puts an individual group in the full prefix's unit. -/
+def vecPrefixDelay (lines M d : ℕ) : ℕ :=
+  vecPrefixScale lines M - vecGroupScale lines d
+
+/-- A request before the first aligned digit returns zero. All later requests give
+the corresponding digit place in the group's own unit. -/
+def vecPrefixGroupPlace (lines M d t : ℕ) : Option ℕ :=
+  let delay := vecPrefixDelay lines M d
+  if decide (t < delay) then none else some (t - delay)
+
+/-- Compute the optional aligned place within the caller's register budget. -/
+theorem budget_vecPrefixGroupPlace {α : Type} {enc : α ↪ List Bool} {S M d t : α → ℕ}
+    (lines : ℕ) (hM : ComputableInSpace M enc encNat S) (hd : ComputableInSpace d enc encNat S)
+    (ht : ComputableInSpace t enc encNat S) :
+    ComputableInSpace (fun x => vecPrefixGroupPlace lines (M x) (d x) (t x))
+      enc (encOption encNat) S := by
+  let hg := budget_natSucc (budget_comp_linear natLogTwo hM)
+  let hc := budget_const (encB := encNat) (2 * lines) (encIn := enc) (Bs := S)
+  let hwhole := budget_comp_linear natSize (budget_natMul hg (budget_natMul hc (budget_natSucc hM)))
+  let hgroup := budget_comp_linear natSize (budget_natMul hc hd)
+  let hdelay := budget_natSub hwhole hgroup
+  exact budget_ite (budget_natLt ht hdelay) (budget_const none)
+    (budget_optionSome (budget_natSub ht hdelay))
+
+/-- An admitted place accounts for the complete shift in dyadic scale. -/
+theorem vecPrefixGroupPlace_eq_some_iff {lines M d t u : ℕ} :
+    vecPrefixGroupPlace lines M d t = some u ↔ u + vecPrefixDelay lines M d = t := by
+  unfold vecPrefixGroupPlace
+  dsimp only
+  by_cases ht : t < vecPrefixDelay lines M d
+  · simp [ht, show u + vecPrefixDelay lines M d ≠ t by omega]
+  · simp only [ht, decide_false, Bool.false_eq_true, ↓reduceIte, Option.some.injEq]
+    omega
+
 /-- The group operand aligned to the common scale of the prefix. -/
 noncomputable def VecCallData.prefixOperand (a : VecCallData) (P m lines walk x j : ℕ)
     (read : ℕ → VecCallData → ℕ → Dig) (t : ℕ) : Dig :=
   let d := dyadicSlack (groups a.clock) j
-  delayDigit (vecPrefixScale lines a.clock - vecGroupScale lines d)
-    (a.groupDigits P m lines walk d x read) t
+  (vecPrefixGroupPlace lines a.clock d t).elim zeroDig (a.groupDigits P m lines walk d x read)
+
+private theorem VecCallData.prefixOperand_eq_delay (a : VecCallData) (P m lines walk x j : ℕ)
+    (read : ℕ → VecCallData → ℕ → Dig) (t : ℕ) :
+    let d := dyadicSlack (groups a.clock) j
+    a.prefixOperand P m lines walk x j read t =
+      delayDigit (vecPrefixDelay lines a.clock d) (a.groupDigits P m lines walk d x read) t := by
+  intro d
+  by_cases ht : t < vecPrefixDelay lines a.clock (dyadicSlack (groups a.clock) j) <;>
+    simp [prefixOperand, vecPrefixGroupPlace, delayDigit, ht, d]
 
 private def prefixPair (group earlier : ℕ → Dig) (i : ℕ) : ℕ → Dig :=
   if i = 0 then group else earlier
@@ -124,6 +179,18 @@ theorem prefixFold_frame_le {encQ : Option (ℕ × ℕ) ↪ List Bool}
     ((sumProc encDig hQ).enc z).length ≤ 134 :=
   (length_sumProc_le_width encDig hQ h).trans (by decide)
 
+/-- The scan requests one of its two operands with at most five places of lookahead. -/
+theorem prefixFold_request_bounds {encQ : Option (ℕ × ℕ) ↪ List Bool}
+    (hQ : ComputableInSpace (fun q : ℕ × ℕ => some q)
+      (encPair encNat encNat) encQ fun q => (encPair encNat encNat q).length)
+    {t i j : ℕ} {z : (sumProc encDig hQ).Z}
+    (h : (sumProc encDig hQ).Saves (t, 1, 1, 2) z (some (i, j))) :
+    i < 2 ∧ j ≤ t + 5 ∧ t ≤ j + 4 := by
+  obtain ⟨_, hi, hj, hj'⟩ := length_sumProc_le encDig hQ h
+  change j ≤ t + 1 + 4 at hj
+  change t + 1 ≤ j + 1 + 4 at hj'
+  exact ⟨hi, by omega, by omega⟩
+
 private theorem scale_group_le (lines M j : ℕ) :
     vecGroupScale lines (dyadicSlack (groups M) j) ≤ vecPrefixScale lines M := by
   apply Nat.size_le_size
@@ -132,6 +199,32 @@ private theorem scale_group_le (lines M j : ℕ) :
       Nat.mul_le_mul_left _ (dyadicSlack_groups_le M j)
     _ = 1 * (2 * lines * (M + 1)) := (one_mul _).symm
     _ ≤ _ := Nat.mul_le_mul_right _ (by simp [groups])
+
+/-- The common prefix scale cancels when a clamp request reaches an aligned group.
+The bound allows the lookahead from each intervening addition. The clamp frame
+depends on the local scale and the distance to the resulting group digit. -/
+theorem vectorPrefix_clamp_group_bounds :
+    ∃ C : ℕ, ∀ {lines M i lineScale t j j' u : ℕ} {z : shiftClipProc.Z},
+      let d := dyadicSlack (groups M) i
+      i < groups M →
+      shiftClipProc.Saves (t, lineScale + vecPrefixScale lines M) z (some j) →
+      j' ≤ j + 5 * (groups M - i) →
+      vecPrefixGroupPlace lines M d j' = some u →
+      u ≤ t + lineScale + vecGroupScale lines d + 4 + 5 * d ∧
+        (shiftClipProc.enc z).length ≤
+          2 * (t + lineScale + vecGroupScale lines d + 4 + 5 * d - u) + C := by
+  obtain ⟨C, hC⟩ := shiftClipProc_frame
+  refine ⟨C, ?_⟩
+  intro lines M i lineScale t j j' u z d hi hframe hlook hplace
+  obtain ⟨hj, hlen⟩ := hC hframe
+  have he := vecPrefixGroupPlace_eq_some_iff.mp hplace
+  have hscale : vecPrefixDelay lines M d + vecGroupScale lines d = vecPrefixScale lines M :=
+    Nat.sub_add_cancel (scale_group_le lines M i)
+  have hsteps : groups M - i ≤ d := by
+    change groups M - i ≤ 2 ^ (groups M - (i + 1))
+    rw [show groups M - i = groups M - (i + 1) + 1 by omega]
+    exact Nat.succ_le_of_lt Nat.lt_two_pow_self
+  exact ⟨by omega, hlen.trans (by omega)⟩
 
 open Classical in
 /-- The aligned operands have total value in the signed unit interval. Removing their
@@ -161,10 +254,12 @@ theorem prefixDigits_spec {P L : ℕ} [Fact P.Prime]
   have hf (j : ℕ) : R * streamVal (fun t => (f j t).val) = increment j := by
     let d := dyadicSlack (groups M) j
     let s := vecGroupScale L d
-    let e := vecPrefixScale L M - s
+    let e := vecPrefixDelay L M d
     let y := a.groupDigits P HP.m L walk d x.val read
     have hu : (2 : ℝ) ^ (e + s) = R := by
-      rw [Nat.sub_add_cancel (scale_group_le L M j)]
+      change (2 : ℝ) ^ (vecPrefixDelay L M d + s) = R
+      rw [vecPrefixDelay, Nat.sub_add_cancel (scale_group_le L M j)]
+    simp only [f, VecCallData.prefixOperand_eq_delay]
     change R * streamVal (fun t => (delayDigit e y t).val) = _
     rw [streamVal_delayDigit, ← hu, pow_add]
     have hinv : (2 : ℝ) ^ e * (2 : ℝ) ^ s * ((2 : ℝ) ^ e)⁻¹ = (2 : ℝ) ^ s := by

@@ -417,3 +417,10 @@ example :
     VecKind.reward.lineAt 2 2 = (false, 2) ∧
     VecKind.reward.lineAt 2 3 = (true, 0) := by
   decide
+
+
+-- At the delay boundary the aligned stream starts with digit zero of the group.
+example :
+    vecPrefixGroupPlace 1 2 1 1 = none ∧
+    vecPrefixGroupPlace 1 2 1 2 = some 0 := by
+  decide
