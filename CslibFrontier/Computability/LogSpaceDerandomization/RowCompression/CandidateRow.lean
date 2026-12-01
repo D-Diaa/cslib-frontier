@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.CandidateList
+import Mathlib.Tactic.Linarith
 
 /-!
 # The lists of all groups of a compressed row
@@ -25,6 +26,7 @@ clamped iteration, whatever the test answers between the threshold and twice the
 ## Main results
 
 * `Cslib.RowCompression.CandidateRow.posList`: the lists of the clamped states.
+* `Cslib.RowCompression.CandidateRow.tests_of_approx`: retention from a buffered comparison.
 * `Cslib.RowCompression.CandidateRow.threshold_eq`, `Cslib.RowCompression.CandidateRow.default_eq`:
   the thresholds and the defaults from the representatives.
 * `Cslib.RowCompression.CandidateRow.input_eq`: the entries of the candidates.
@@ -113,6 +115,33 @@ structure Tests (K : ℕ → ℕ) (ρ R : ℕ → ℝ) (j : ℕ) : Prop where
     thresholdAt s n K ρ R Δ j < entrySize (input s n K ρ R Δ j y)
   complete : ∀ c < X.count n j, ∀ y, X.repPos n j c = some y →
     2 * thresholdAt s n K ρ R Δ j < entrySize (input s n K ρ R Δ j y) → X.keep j c = true
+
+/-- A buffered approximate comparison supplies the retention tests. Each estimate may err by
+one eighth of the floor, and the comparison keeps representatives above the estimated threshold
+plus half the floor. -/
+theorem tests_of_approx {j : ℕ} (hρ : 0 ≤ ρ j) (estimatedThreshold : ℝ)
+    (estimatedSize : ℕ → ℝ)
+    (hthreshold : |estimatedThreshold - thresholdAt s n K ρ R Δ j| ≤ ρ j / 8)
+    (hsize : ∀ c < X.count n j, ∀ y, X.repPos n j c = some y →
+      |estimatedSize c - entrySize (input s n K ρ R Δ j y)| ≤ ρ j / 8)
+    (hkeep : ∀ c < X.count n j, X.keep j c = true ↔
+      (X.repPos n j c).isSome ∧ estimatedThreshold + ρ j / 2 < estimatedSize c) :
+    X.Tests n K ρ R j := by
+  have hfloor : ρ j ≤ thresholdAt s n K ρ R Δ j := floor_le_threshold
+  obtain ⟨hunder, hover⟩ := abs_le.mp hthreshold
+  constructor
+  · intro c hc hk
+    obtain ⟨hrep, hcmp⟩ := (hkeep c hc).mp hk
+    cases hpos : X.repPos n j c with
+    | none => simp [hpos] at hrep
+    | some y =>
+      refine ⟨y, rfl, ?_⟩
+      have h := (abs_le.mp (hsize c hc y hpos)).2
+      linarith
+  · intro c hc y hpos hy
+    refine (hkeep c hc).mpr ⟨by simp [hpos], ?_⟩
+    have h := (abs_le.mp (hsize c hc y hpos)).1
+    linarith
 
 /-- The representatives of a group list its row before the compression. -/
 theorem posList_reps {j : ℕ} (h : PosList s (state s n K ρ R Δ j).defaultValue

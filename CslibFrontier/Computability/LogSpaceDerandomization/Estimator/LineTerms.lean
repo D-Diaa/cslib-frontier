@@ -84,15 +84,15 @@ theorem childVertex_eq_some {j : Fin (HP.m + 1)} {y z : ZMod P} :
   | .score _, _ => false
   | _, prep => !prep
 
-/-- Ports of the rows of all tables and of the first matrix: the entries of a row vanish outside of
-its ports, and different ports have different positions. -/
+/-- Port positions for the tables and the first matrix. Different ports have different positions.
+The first matrix is covered from the start. Table coverage is established at individual budgets
+by the evaluator's induction. -/
 structure PortSystem (B : HierarchyBase HP) (E : ℕ → Estimates P HP) (N : ℕ) where
   /-- The position of a port of a table. -/
   pos : RowTask P HP → ℕ → Environment P 3 → ZMod P → Fin N → Option (ZMod P)
   /-- The position of a port of the first matrix. -/
   base : ZMod P → Fin N → Option (ZMod P)
   pos_inj (τ m σ x p p' y) : pos τ m σ x p = some y → pos τ m σ x p' = some y → p = p'
-  pos_cover (τ m σ x y) : (E m).row τ σ x y ≠ 0 → ∃ p, pos τ m σ x p = some y
   base_inj (x p p' y) : base x p = some y → base x p' = some y → p = p'
   base_cover (x y) : B.stage P 0 x y ≠ 0 → ∃ p, base x p = some y
 
@@ -100,15 +100,21 @@ namespace PortSystem
 
 variable {B : HierarchyBase HP} {E : ℕ → Estimates P HP} {N : ℕ} (Q : PortSystem B E N)
 
+/-- Every nonzero entry of a table at this budget has a port. -/
+@[expose] def CoversRowsAt (m : ℕ) : Prop :=
+  ∀ (τ : RowTask P HP) (σ : Environment P 3) (x y : ZMod P), (E m).row τ σ x y ≠ 0 →
+    ∃ p, Q.pos τ m σ x p = some y
+
 /-- The value of a port. -/
 @[expose] noncomputable def val (τ : RowTask P HP) (m : ℕ) (σ : Environment P 3) (x : ZMod P)
     (p : Fin N) : ℝ :=
   (Q.pos τ m σ x p).elim 0 ((E m).row τ σ x)
 
 /-- A row is the sum of its ports. -/
-theorem sparse_row (τ : RowTask P HP) (m : ℕ) (σ : Environment P 3) (x : ZMod P) :
+theorem sparse_row (τ : RowTask P HP) {m : ℕ} (h : Q.CoversRowsAt m)
+    (σ : Environment P 3) (x : ZMod P) :
     SparseSum (Q.pos τ m σ x) (Q.val τ m σ x) ((E m).row τ σ x) :=
-  SparseSum.of_ports (Q.pos_inj τ m σ x) (Q.pos_cover τ m σ x)
+  SparseSum.of_ports (Q.pos_inj τ m σ x) (h τ σ x)
 
 /-- A term with one port, as a term with two ports. -/
 @[expose] def single [NeZero N] (pt : Fin N → Option (ZMod P)) (c : Fin N × Fin N) :
@@ -167,20 +173,21 @@ open Classical in
 
 /-- **A line is the sum of its terms.** -/
 theorem sparse_line {n : ℕ} {ix : LineIx (Fin (HP.m + 1))}
-    (hix : ∀ k, ix = .exact k → τ.stage = 0) (m : ℕ) (σ : Environment P 3) (x : ZMod P) :
+    (hix : ∀ k, ix = .exact k → τ.stage = 0) {m : ℕ} (hcover : Q.CoversRowsAt m)
+    (σ : Environment P 3) (x : ZMod P) :
     SparseSum (Q.linePt τ ix m σ x) (Q.lineVal τ ix m σ x) ((lineOf B n E τ ix).est m σ x) := by
   classical
   cases ix with
-  | direct k => exact sparse_single (Q.sparse_row _ m σ x)
-  | neg => exact sparse_single (Q.sparse_row _ m σ x)
+  | direct k => exact sparse_single (Q.sparse_row _ hcover σ x)
+  | neg => exact sparse_single (Q.sparse_row _ hcover σ x)
   | tail => exact SparseSum.zero
   | product k =>
     simp only [linePt, lineVal, lineOf]
     rcases τ.leftKind with _ | κ
     · exact SparseSum.zero
-    · have hl := (Q.sparse_row (τ.left κ) m σ x).filter
+    · have hl := (Q.sparse_row (τ.left κ) hcover σ x).filter
         (τ.leftFrame.Y (copyBase P HP) τ.stage σ)
-      have h := (hl.comp fun z => Q.sparse_row (τ.right k) m σ z).smul (midScale P τ.stage)
+      have h := (hl.comp fun z => Q.sparse_row (τ.right k) hcover σ z).smul (midScale P τ.stage)
       intro y
       refine Eq.trans ?_ (h y)
       dsimp only [productTable]
@@ -188,7 +195,7 @@ theorem sparse_line {n : ℕ} {ix : LineIx (Fin (HP.m + 1))}
       congr 1
       exact sum_congr rfl fun z _ => by split_ifs <;> simp
   | copy k i j =>
-    have h := (((sparse_single (Q.sparse_row (τ.copy k i j) m σ
+    have h := (((sparse_single (Q.sparse_row (τ.copy k i j) hcover σ
       (HierarchyBase.parent HP x))).map (e := childVertex HP j) (r := fun z =>
         if HierarchyBase.symbol HP z = j then some (HierarchyBase.parent HP z) else none)
           fun y z => childVertex_eq_some).smul (copyWeightFn i (maxVec (fun i' =>
@@ -217,10 +224,10 @@ theorem sparse_line {n : ℕ} {ix : LineIx (Fin (HP.m + 1))}
       simp only [exactTable, h0]
 
 /-- **The preparation is the sum of its terms.** -/
-theorem sparse_prep (m : ℕ) (σ : Environment P 3) (x : ZMod P) :
+theorem sparse_prep {m : ℕ} (h : Q.CoversRowsAt m) (σ : Environment P 3) (x : ZMod P) :
     SparseSum (fun c => if τ.hasPrep then single (Q.pos τ.preparation m σ x) c else none)
       (fun c => Q.val τ.preparation m σ x c.1) (prepEst E τ m σ x) := by
-  have h1 := sparse_single (Q.sparse_row τ.preparation m σ x)
+  have h1 := sparse_single (Q.sparse_row τ.preparation h σ x)
   intro y
   have h1' := h1 y
   obtain ⟨F, l, κ, b⟩ := τ

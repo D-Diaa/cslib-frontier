@@ -97,17 +97,19 @@ theorem run_descriptorKeptBitProc
     {B : HierarchyBase HP} {E : ℕ → Estimates P HP} (ports : PortSystem B E N)
     (p : EstimatorParams) (τ : RowTask P HP) (σ : Environment P 3) (x : ZMod P)
     (retained : ℕ → ℕ → Bool) (K : ℕ) (q : RowOrdinalQuery)
+    (hcover : ∀ {m}, m < q.budget → ports.CoversRowsAt m)
     (oracle : Q → S → Bool × S) (s : S) (hnoop : (oracle noop s).2 = s)
     (hr : ∀ i < descriptorCandidateCount HP.m p.walk K N (groups q.budget) q.group,
       oracle (keep i) s = (retained q.group i, s)) :
     ((descriptorKeptBitProc noop hkeep HP.m p.walk K N).script q).run oracle s =
-      ((nthCand (descriptorCandidateRow ports p τ q.budget σ x retained
+      ((nthCand (descriptorCandidateRow ports p τ q.budget hcover σ x retained
           |>.count (compatibleCapacity K (groups q.budget)) q.group)
           (fun i => retained q.group i = true) q.ordinal).map (·.testBit q.bit), s) := by
   rw [descriptorKeptBitProc, Proc.script_comap]
-  have hcount := descriptorCandidateRow_count ports p τ q.budget σ x retained K q.group
+  have hcount := descriptorCandidateRow_count ports p τ q.budget hcover σ x retained K q.group
   simp only [ordinalParams, ← hcount] at *
-  exact CandidateRow.run_keptBitProc (X := descriptorCandidateRow ports p τ q.budget σ x retained)
+  exact CandidateRow.run_keptBitProc
+    (X := descriptorCandidateRow ports p τ q.budget hcover σ x retained)
     noop hkeep q.ordinal q.bit hnoop hr
 
 /-- A waiting scan asks only for the retention of a candidate strictly below its count, or

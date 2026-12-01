@@ -142,6 +142,16 @@ end RowFrame
 
 /-! ### Differences of budgets -/
 
+private theorem slackBudget_succ_add_slack_le {I : Type} {M d r : ℕ} {h : I → ℤ} {i : I}
+    (hr : r < slackCount M h d i) : slackBudget M h d i r + 1 + d ≤ M := by
+  have hpos : 0 < lastBudget M d 2 (h i) := by
+    unfold slackCount at hr
+    omega
+  have hb : slackBudget M h d i r + 1 ≤ lastBudget M d 2 (h i) := by
+    unfold slackBudget
+    omega
+  exact ((le_lastBudget_iff (Nat.succ_pos _)).mp hb).1
+
 /-- The walks of the differences of a group have at most `4 * l * d` steps. -/
 theorem slackSteps_le {I : Type*} {l M d r : ℕ} {h : I → ℤ} {i : I}
     (hr : r < slackCount M h d i) : slackSteps l M h d i r ≤ 4 * l * d := by
@@ -159,7 +169,8 @@ sign, and a term of the table. -/
 private theorem RowFrame.sparse_differences (F : RowFrame P 3) (D₀ : ZMod P) (b l M d : ℕ) (k : ℕ)
     {C : Type*} [Fintype C] {x : ZMod P} {Z : ℕ → Environment P 3 → ZMod P → ZMod P → ℝ}
     {pt : ℕ → Environment P 3 → C → Option (ZMod P)} {val : ℕ → Environment P 3 → C → ℝ}
-    (hZ : ∀ m σ, SparseSum (pt m σ) (val m σ) (Z m σ x)) (σ : Environment P 3) :
+    (hZ : ∀ {m}, m < M → ∀ σ, SparseSum (pt m σ) (val m σ) (Z m σ x))
+    (σ : Environment P 3) :
     let h : ℕ → ℤ := lineOffset F.a
     let q (r w : ℕ) : List (WrappedStep 3) := numberedWord (slackSteps l M h d k r) w
     SparseSum (C := Fin d × (Fin (614656 ^ (4 * l * d)) × (Bool × C)))
@@ -180,15 +191,18 @@ private theorem RowFrame.sparse_differences (F : RowFrame P 3) (D₀ : ZMod P) (
           (fun σ x y => Z (slackBudget M h d k r.val + 1) σ x y -
             Z (slackBudget M h d k r.val) σ x y) σ x y else 0 := by
   intro h q
-  have hdiff (r : ℕ) (σ : Environment P 3) :
+  have hdiff (r : Fin d) (hr : r.val < slackCount M h d k) (σ : Environment P 3) :
       SparseSum (C := Bool × C)
         (fun c => pt (slackBudget M h d k r + if c.1 then 1 else 0) σ c.2)
         (fun c => (if c.1 then 1 else -1) *
           val (slackBudget M h d k r + if c.1 then 1 else 0) σ c.2)
         (fun y => Z (slackBudget M h d k r + 1) σ x y - Z (slackBudget M h d k r) σ x y) := by
-    have hb := SparseSum.sum_prod (D := Bool) fun b =>
-      (hZ
-        (slackBudget M h d k r + if b then 1 else 0) σ).smul (if b then 1 else -1)
+    have hbudget := slackBudget_succ_add_slack_le hr
+    have hd : 0 < d := Nat.zero_lt_of_lt r.isLt
+    have hb := SparseSum.sum_prod (D := Bool) fun b => by
+      have hnext : slackBudget M h d k r.val + (if b then 1 else 0) < M := by
+        cases b <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
+      exact (hZ hnext σ).smul (if b then 1 else -1)
     intro y
     refine Eq.trans ?_ (hb y)
     simp only [Fintype.sum_bool, ↓reduceIte, Bool.false_eq_true, add_zero]
@@ -201,7 +215,7 @@ private theorem RowFrame.sparse_differences (F : RowFrame P 3) (D₀ : ZMod P) (
     exact F.sparse_walk D₀ b (n := l * (M - (slackBudget M h d k r.val + 1))) rfl
       (Nat.pow_le_pow_right (by norm_num) (slackSteps_le hr)) (Z := fun σ x y =>
         Z (slackBudget M h d k r.val + 1) σ x y - Z (slackBudget M h d k r.val) σ x y)
-      (hdiff r.val) σ y
+      (hdiff r hr) σ y
   · simp [hr]
 
 /-! ### The terms of a task -/
@@ -316,19 +330,20 @@ theorem DescKind.le_mask {S : Type} (F : RowFrame P 3) (κ : DescKind S) : F.a �
 /-- **The table of a line or of the preparation is the sum of its terms.** -/
 theorem PortSystem.sparse_term {B : HierarchyBase HP} {E : ℕ → Estimates P HP} {N : ℕ} [NeZero N]
     (Q : PortSystem B E N) {p : EstimatorParams} {τ : RowTask P HP}
-    {κ : DescKind (Fin (HP.m + 1))} {k : ℕ} (hκ : κ.Fits p τ k) (m : ℕ) (σ : Environment P 3)
-    (x : ZMod P) : SparseSum (Q.termPt τ (κ.line k) m σ x)
+    {κ : DescKind (Fin (HP.m + 1))} {k : ℕ} (hκ : κ.Fits p τ k) {m : ℕ}
+    (hcover : Q.CoversRowsAt m) (σ : Environment P 3) (x : ZMod P) :
+    SparseSum (Q.termPt τ (κ.line k) m σ x)
       (fun c => termCoef p.ζ τ k (κ.line k) * Q.termVal τ (κ.line k) m σ x c)
       (termTable p B E τ (κ.line k) m σ x) := by
   unfold DescKind.Fits at hκ
   generalize κ.line k = o at hκ ⊢
   rcases o with _ | ix
-  · exact (Q.sparse_prep τ m σ x).smul p.ζ
+  · exact (Q.sparse_prep τ hcover σ x).smul p.ζ
   · obtain ⟨hix, rfl⟩ := hκ
     have hx (k : ℕ) (hk : ix = .exact k) : τ.stage = 0 := by
       subst hk
       exact stage_eq_zero_of_exact hix
-    have h := (Q.sparse_line τ (n := p.roof) hx m σ x).smul
+    have h := (Q.sparse_line τ (n := p.roof) hx hcover σ x).smul
       (lineSign ix * lineScale P τ.frame.a (lineExponent p.roof τ ix))
     intro y
     refine Eq.trans ?_ (h y)
@@ -399,16 +414,9 @@ omit [Fact P.Prime] in
 /-- An admissible descriptor leaves at least its group's slack when it calls the earlier table. -/
 theorem Admissible.budget_add_slack_le (h : D.Admissible p τ M d) :
     D.budget τ.frame.a M d + d ≤ M := by
-  let b := lastBudget M d 2 (lineOffset τ.frame.a (D.exponent τ.frame.a d))
-  have hpos : 0 < b := by
-    have hr := h.diff_lt
-    change D.diff < b - _ at hr
-    omega
-  have hb : D.budget τ.frame.a M d ≤ b := by
-    unfold budget slackBudget
-    change b - 1 - D.diff + _ ≤ b
-    split_ifs <;> omega
-  exact (Nat.add_le_add_right hb d).trans ((le_lastBudget_iff hpos).mp le_rfl).1
+  have hb := slackBudget_succ_add_slack_le h.diff_lt
+  unfold budget
+  split_ifs <;> omega
 
 omit [Fact P.Prime] in
 /-- Admissible descriptors name lines of small offsets. -/
@@ -682,8 +690,8 @@ variable {B : HierarchyBase HP} {E : ℕ → Estimates P HP} {N : ℕ} [NeZero N
   (x : ZMod P) {j : ℕ}
 
 /-- The increment of a group as a sum over tuples of fields. -/
-private theorem sparse_tuples (hj : j < groups M) {d : ℕ} (hd : dyadicSlack (groups M) j = d)
-    (ν : Fin 2) :
+private theorem sparse_tuples (hcover : ∀ {m}, m < M → Q.CoversRowsAt m)
+    (hj : j < groups M) {d : ℕ} (hd : dyadicSlack (groups M) j = d) (ν : Fin 2) :
     SparseSum (C := DescIx HP.m p.walk N d)
       (fun c => ((descIxEquiv HP.m p.walk N d).symm c).val.pos Q p τ M d σ x)
       (fun c => ((descIxEquiv HP.m p.walk N d).symm c).val.val Q p τ M d σ x ν)
@@ -700,7 +708,8 @@ private theorem sparse_tuples (hj : j < groups M) {d : ℕ} (hd : dyadicSlack (g
   · rw [ite_eq_left hq]
     obtain ⟨hκ, hν⟩ := hq
     refine (τ.frame.sparse_differences (copyBase P HP) (κ.mask τ.frame) p.walk M d
-      (τ.frame.a + o.val - d) (x := x) (Q.sparse_term hκ.2 · · x) σ y).trans ?_
+      (τ.frame.a + o.val - d) (x := x) (fun hm σ' => Q.sparse_term hκ.2 (hcover hm) σ' x)
+      σ y).trans ?_
     refine sum_congr rfl fun c _ => ?_
     simp only [descIxEquiv, Equiv.coe_fn_symm_mk, Desc.pos, Desc.val, Desc.admissible_iff,
       Desc.exponent, hκ, hν, true_and, ↓reduceIte, Desc.letters, Desc.steps, Desc.budget, Desc.line,
@@ -715,23 +724,25 @@ private theorem sparse_tuples (hj : j < groups M) {d : ℕ} (hd : dyadicSlack (g
       simp [Desc.pos, hadm]
     · exact ite_eq_right hν
 
-/-- **The terms of an increment**, by numbers: the increment of the group `j` of a row is the sum of
-the terms of the descriptors with the numbers below `descCount`. -/
-theorem sparse_rowIncrement (hj : j < groups M) (ν : Fin 2) :
+/-- **The terms of an increment**, by numbers: the increment of group `j` is the sum of the
+descriptors below `descCount`. Only the tables at strictly smaller budgets need port coverage. -/
+theorem sparse_rowIncrement (hcover : ∀ {m}, m < M → Q.CoversRowsAt m)
+    (hj : j < groups M) (ν : Fin 2) :
     SparseSum (C := Fin (descCount HP.m p.walk N (dyadicSlack (groups M) j)))
       (fun c => descPos Q p τ M σ x j c.val) (fun c => descVal Q p τ M σ x j c.val ν)
       (fun y => rowIncrement τ.frame (copyBase P HP) p.walk p.ζ (lineSet p.roof p.pad τ)
         (lineOf B p.roof E τ) (prepEst E τ) M σ x j y ν) :=
-  (sparse_tuples Q p τ σ x hj rfl ν).reindex
+  (sparse_tuples Q p τ σ x hcover hj rfl ν).reindex
     ((Desc.equivFin HP.m p.walk N (dyadicSlack (groups M) j)).trans (descIxEquiv HP.m p.walk N _))
 
 /-- An increment vanishes where no term ends. -/
-theorem rowIncrement_eq_zero (hj : j < groups M) (y : ZMod P)
+theorem rowIncrement_eq_zero (hcover : ∀ {m}, m < M → Q.CoversRowsAt m)
+    (hj : j < groups M) (y : ZMod P)
     (hy : ∀ c < descCount HP.m p.walk N (dyadicSlack (groups M) j),
       descPos Q p τ M σ x j c ≠ some y) :
     rowIncrement τ.frame (copyBase P HP) p.walk p.ζ (lineSet p.roof p.pad τ)
       (lineOf B p.roof E τ) (prepEst E τ) M σ x j y = 0 :=
-  funext fun ν => (sparse_rowIncrement Q p τ σ x hj ν).eq_zero fun c => hy c.val c.isLt
+  funext fun ν => (sparse_rowIncrement Q p τ σ x hcover hj ν).eq_zero fun c => hy c.val c.isLt
 
 variable {Q p τ σ x} in
 /-- The endpoints of the terms lie in the mask of the rank. -/

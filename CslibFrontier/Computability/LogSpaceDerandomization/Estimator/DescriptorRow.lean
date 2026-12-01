@@ -18,6 +18,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
 `descriptorCandidateRow` uses the endpoints of numbered descriptors to enumerate the candidates
 added by each group of the compressed row. The rank mask contains every endpoint, and the
 increment vanishes wherever no descriptor ends. The candidate test is supplied separately.
+`sparse_taskClamped` represents the output at the retained ordinals of the final group.
 `budget_descriptorCandidateCount` computes the candidate count within space linear in slack.
 The binary lengths of the count and all candidate indices satisfy the same bound, even though
 the number of candidates can be exponential in the slack.
@@ -34,9 +35,11 @@ variable {HP : FourthRootHierarchyParams 16 1 16 32 8} {P : ℕ} [Fact P.Prime]
   {B : HierarchyBase HP} {E : ℕ → Estimates P HP} {N : ℕ} [NeZero N]
 
 open Classical in
-/-- The numbered terms give the candidates of an estimator row, for a supplied retention test. -/
+/-- Numbered terms give the candidates of a row using port coverage at strictly smaller
+table budgets and the supplied retention test. -/
 @[expose] noncomputable def descriptorCandidateRow (Q : PortSystem B E N) (p : EstimatorParams)
-    (τ : RowTask P HP) (M : ℕ) (σ : Environment P 3) (x : ZMod P) (keep : ℕ → ℕ → Bool) :
+    (τ : RowTask P HP) (M : ℕ) (hcover : ∀ {m}, m < M → Q.CoversRowsAt m)
+    (σ : Environment P 3) (x : ZMod P) (keep : ℕ → ℕ → Bool) :
     CandidateRow {y | τ.frame.Y (copyBase P HP) τ.frame.a σ y}
       (rowIncrement τ.frame (copyBase P HP) p.walk p.ζ (lineSet p.roof p.pad τ)
         (lineOf B p.roof E τ) (prepEst E τ) M σ x) where
@@ -46,7 +49,7 @@ open Classical in
   mem j e y _ h := mem_filter.mpr ⟨mem_univ _, retained_of_descPos (j := j) h⟩
   cover j y h := by
     by_cases hj : j < groups M
-    · exact rowIncrement_eq_zero Q p τ σ x hj y h
+    · exact rowIncrement_eq_zero Q p τ σ x hcover hj y h
     · have hpos : 0 < groups M := Nat.succ_pos _
       have hj₀ : j ≠ 0 := by omega
       have hnow : dyadicSlack (groups M) j = 1 := by
@@ -64,11 +67,53 @@ descriptors. The first group has no preceding list. -/
 
 /-- The computed count includes exactly the positions enumerated by the candidate row. -/
 theorem descriptorCandidateRow_count (Q : PortSystem B E N) (p : EstimatorParams)
-    (τ : RowTask P HP) (M : ℕ) (σ : Environment P 3) (x : ZMod P) (keep : ℕ → ℕ → Bool)
+    (τ : RowTask P HP) (M : ℕ) (hcover : ∀ {m}, m < M → Q.CoversRowsAt m)
+    (σ : Environment P 3) (x : ZMod P) (keep : ℕ → ℕ → Bool)
     (K j : ℕ) :
-    (descriptorCandidateRow Q p τ M σ x keep).count (compatibleCapacity K (groups M)) j =
+    (descriptorCandidateRow Q p τ M hcover σ x keep).count (compatibleCapacity K (groups M)) j =
       descriptorCandidateCount HP.m p.walk K N (groups M) j :=
   CandidateRow.count_eq _ _ _
+
+open Classical in
+/-- The final retained ordinals give a sparse representation of the clamped table. The number
+of available ports is independent of the table budget, since the final group has slack one. -/
+theorem sparse_taskClamped (Q : PortSystem B E N) (p : EstimatorParams)
+    (τ : RowTask P HP) {M : ℕ} (hcover : ∀ {m}, m < M → Q.CoversRowsAt m)
+    (σ : Environment P 3) (x : ZMod P) (keep : ℕ → ℕ → Bool) (b : ℕ)
+    {H : ℝ → ℝ → ℝ → ℝ} {e g η₀ T R₀ Lip : ℝ} (hH : RowFunction H e g η₀ T R₀ Lip)
+    (hkeep : ∀ j < groups M, (descriptorCandidateRow Q p τ M hcover σ x keep).Tests
+      (compatibleCapacity HP.K (groups M)) (fun _ => HP.K) (dyadicFloor p.η (groups M))
+      (clampRange b M) j) :
+    let port (i : Fin (compatibleCapacity HP.K 1 0)) :=
+      (descriptorCandidateRow Q p τ M hcover σ x keep).pos
+        (compatibleCapacity HP.K (groups M)) (groups M) i.val
+    let value := taskClamped p B E M b τ H σ x
+    SparseSum port (fun i => (port i).elim 0 value) value := by
+  let state := clampedState τ.frame (copyBase P HP) p.walk HP.K p.η p.ζ
+    (lineSet p.roof p.pad τ) (lineOf B p.roof E τ) (prepEst E τ) b M σ x (groups M)
+  let n := compatibleCapacity HP.K (groups M)
+  let X := descriptorCandidateRow Q p τ M hcover σ x keep
+  have hn (j : ℕ) : 0 < n j := by
+    change 0 < (HP.K + 1) * 2 ^ (64 * dyadicSlack (groups M) j)
+    positivity
+  have hlist := X.posList (K := fun _ => HP.K) (ρ := dyadicFloor p.η (groups M))
+    (R := clampRange b M) hn (fun j => by unfold clampRange; positivity) (groups M) hkeep
+  have hcap : CandidateRow.oldLen n (groups M) = compatibleCapacity HP.K 1 0 := by
+    change compatibleCapacity HP.K (Nat.log 2 M + 1) (Nat.log 2 M) =
+      compatibleCapacity HP.K 1 0
+    rw [compatibleCapacity, compatibleCapacity, dyadicSlack_last, dyadicSlack_last]
+  rw [hcap] at hlist
+  refine SparseSum.of_ports (fun i i' y hi hi' =>
+    Fin.ext (hlist.inj i.val i.isLt i'.val i'.isLt y hi hi')) ?_
+  intro y hy
+  by_contra! hnone
+  have hrow : state.row y = defaultEntry state.defaultValue :=
+    hlist.cover y fun i hi e' => hnone ⟨i, hi⟩ e'
+  apply hy
+  change H (state.row y 0) (state.row y 1)
+    (firstRank {z | τ.frame.Y (copyBase P HP) τ.frame.a σ z} HP.K state.defaultValue state.row) = 0
+  rw [hrow]
+  exact hH.default_eq_zero default_le_firstRank
 
 /-- Candidate indices and the scan's upper counter each take binary space linear in the group's
 slack, with a constant depending on the fixed descriptor parameters. -/
