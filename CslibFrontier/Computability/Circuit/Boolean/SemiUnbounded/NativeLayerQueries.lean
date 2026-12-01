@@ -150,7 +150,7 @@ private theorem frameReplayQuery_runBranch {k m : ℕ} {Q : Type}
       apply hspace' hr _ trace out hrun i
       intro choices final hfinal j
       apply prefixQuery_abs_workTapePos_le_of_space tm query hclock hspace hfinal j
-      exact prefixQuery_initial_abs_workTapePos_le tm pre (frame_ne_nil word)
+      exact prefixQuery_initial_abs_workTapePos_le tm pre (delimit_ne_nil word)
         query packed.workTapes packed.workTapePos hr j⟩
 
 open MultiTapeTM in
@@ -184,7 +184,7 @@ private theorem clearedFramedQuery_eq {k m : ℕ} {Q : Type}
   intro pre raw packed result buffered cleared
   let reply := query (Fin.last k).castSucc
   let preTape := query (Fin.last (k + 1))
-  have hr : result = _ := InputPrefix.config_wordsCfg (input := input) pre (frame_ne_nil word)
+  have hr : result = _ := InputPrefix.config_wordsCfg (input := input) pre (delimit_ne_nil word)
     (none : Option Q) (Function.update (fun _ => []) (Fin.last k) answer) []
   have hin := congrArg (fun c => c.inputPos) hr
   have hout := congrArg (fun c => c.output) hr
@@ -446,7 +446,7 @@ private theorem updateFramedReplayRegister_runBranch {k m : ℕ} {Q : Type}
         embed_workTapes_of_notMem_range _ _ _ _ hframe]
   have hn : copy 1 ≠ prefixTape := fun he =>
     Fin.castSucc_ne_last _ (query.injective (hsource.symm.trans he))
-  have hreply := InputPrefix.config_wordsCfg (input := input) pre (frame_ne_nil word)
+  have hreply := InputPrefix.config_wordsCfg (input := input) pre (delimit_ne_nil word)
     (none : Option Q) (Function.update (fun _ => []) (Fin.last k) answer) []
   have hword (i : Fin 3) : c.workTapes (copy i) = tapeOfList (![old, answer, []] i) := by
     change buffered.workTapes (copy i) = _
@@ -667,7 +667,7 @@ private theorem updatePackedReplayRegister_runBranch {k m : ℕ} {Q : Type}
     change query (Fin.last (k + 1)) ≠ copy 0
     rw [← hshared, hstate, regs.injective.ne_iff]
     decide
-  have hreply := InputPrefix.config_wordsCfg (input := input) pre (frame_ne_nil word)
+  have hreply := InputPrefix.config_wordsCfg (input := input) pre (delimit_ne_nil word)
     (none : Option Q) (Function.update (fun _ => []) (Fin.last k) answer) []
   let c := mid.tapes.withState (none : Option Unit)
   have hsweep := runsBetween_clearReplayReply (copy 1) prefixTape hd c answer pre
@@ -799,7 +799,7 @@ private theorem updatePackedReplayRegister_runBranch {k m : ℕ} {Q : Type}
     have hready := packedPrefixQueryReady_abs_workTapePos_le (input := input) regs first old
       cells heads houter
     have hqueryPos := prefixQuery_initial_abs_workTapePos_le (input := input) tm pre
-      (frame_ne_nil word) query ready.workTapes ready.workTapePos hready
+      (delimit_ne_nil word) query ready.workTapes ready.workTapePos hready
     apply Sequential.abs_workTapePos_le_of_short_second read scrub hdet hbefore hmh _ hclear hrun
     apply hspan hraw
     intro choices mid' hrun' i
@@ -3508,7 +3508,7 @@ private theorem queryAndChooseLayerGate_correct {k m : ℕ} {Q : Type} {Phase : 
     · rw [embed_workTapePos_of_notMem_range _ _ _ _ (hdisjoint i hi).1,
         embed_workTapePos_of_notMem_range _ _ _ _ (hdisjoint i hi).2]
       exact hheads i hi
-  have hnormalized := InputPrefix.config_wordsCfg (input := input) pre (frame_ne_nil word)
+  have hnormalized := InputPrefix.config_wordsCfg (input := input) pre (delimit_ne_nil word)
     (none : Option Q) (Function.update (fun _ => []) (Fin.last k) (encOption encBits answer)) []
   have hdata : embed e ready buffered.workTapes buffered.workTapePos =
       buffered.withState (some install.q₀) := by

@@ -3126,8 +3126,8 @@ private theorem layerChildPayloadT_run (resume : Bool) (c : LayerChildCommand) :
       (layerChildPayloadT resume).run (.inr (some .marker)) (frame left ++ right) := rfl
   rw [htag, layerChildPayloadT_run_frame]
   cases resume with
-  | false => exact (readFrameT_run_false _).trans (dropFrame_frame_append left right)
-  | true => exact (readFrameT_run_true _).trans (unframe_frame_append left right)
+  | false => exact (readFrameT_run_false _).trans (dropDelimited_delimit_append left right)
+  | true => exact (readFrameT_run_true _).trans (undelimit_delimit_append left right)
 
 open Internal.FrameMachines in
 /-- Project either the saved continuation or the complete request from a stored child command. -/
