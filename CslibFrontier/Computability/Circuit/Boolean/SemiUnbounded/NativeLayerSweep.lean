@@ -68,6 +68,43 @@ open Cslib.BitString
 
 variable {N k : ℕ} {input : List Bool}
 
+open MultiTapeTM in
+/-- Embedding preserves a head bound when the local and unselected tapes satisfy it. -/
+private theorem abs_workTapePos_embed_le {small big : ℕ} {S : Type}
+    (pad : Fin small ↪ Fin big) (cfg : Cfg small Bool S input)
+    (cells : Fin big → ℤ → Option Bool) (heads : Fin big → ℤ) (radius : ℕ)
+    (hLocal : ∀ i, |cfg.workTapePos i| ≤ (radius : ℤ))
+    (hOutside : ∀ i ∉ Set.range pad, |heads i| ≤ (radius : ℤ)) :
+    ∀ i, |(embed pad cfg cells heads).workTapePos i| ≤ (radius : ℤ) := by
+  intro i
+  by_cases hi : i ∈ Set.range pad
+  · obtain ⟨j, rfl⟩ := hi
+    rw [embed_workTapePos_embed]
+    exact hLocal j
+  · rw [embed_workTapePos_of_notMem_range _ _ _ _ hi]
+    exact hOutside i hi
+
+open MultiTapeTM in
+private theorem embed_workTapes_replace {a b : ℕ} {Symbol Before After : Type}
+    {input : List Symbol} (e : Fin a ↪ Fin b) (old : Cfg a Symbol Before input)
+    (next : Cfg a Symbol After input)
+    (extras : Fin b → ℤ → Option Symbol) (heads : Fin b → ℤ)
+    (slot : Fin a) (word : ℤ → Option Symbol)
+    (h : next.workTapes = Function.update old.workTapes slot word) :
+    (embed e next extras heads).workTapes =
+      Function.update (embed e old extras heads).workTapes (e slot) word := by
+  funext tape
+  by_cases ht : tape ∈ Set.range e
+  · obtain ⟨j, rfl⟩ := ht
+    rw [embed_workTapes_embed, h]
+    by_cases hj : j = slot
+    · subst j
+      rw [Function.update_self, Function.update_self]
+    · rw [Function.update_of_ne hj, Function.update_of_ne (e.injective.ne hj),
+        embed_workTapes_embed]
+  · rw [embed_workTapes_of_notMem_range _ _ _ _ ht, Function.update_of_ne
+      (fun he => ht ⟨slot, he.symm⟩), embed_workTapes_of_notMem_range _ _ _ _ ht]
+
 private theorem ReplayVisitLayout.retained_ne_frame (layout : ReplayVisitLayout k) {i : Fin k}
     (hi : i ∈ [layout.gate.guess, layout.gate.status, layout.weight]) :
     i ≠ layout.gate.frame := fun he => (List.nodup_cons.mp layout.registers_nodup).1 (he ▸ hi)
@@ -983,12 +1020,8 @@ private theorem NativeLayerScanData.replayAndRecord_runBranch
       rw [runBranch_embedTapes] at hrun
       obtain ⟨mid, hm, rfl⟩ := Option.map_eq_some_iff.mp hrun
       change |(embed lift mid.tapes cells heads).workTapePos i| ≤ (replayRadius : ℤ)
-      by_cases hi : i ∈ Set.range lift
-      · obtain ⟨j, rfl⟩ := hi
-        rw [embed_workTapePos_embed]
-        exact hreplayPos trace mid hm j
-      · rw [embed_workTapePos_of_notMem_range _ _ _ _ hi]
-        exact hheads i
+      exact abs_workTapePos_embed_le lift mid.tapes cells heads replayRadius
+        (hreplayPos trace mid hm) (fun j _ => hheads j) i
     apply finishLayerStepIfSuccessful_abs_workTapePos_le extended status record
       (root.embedTapes lift cells heads) replayRadius recordRadius hextended
     intro trace out hrun hhalt hsuccess suffix next hnext i
@@ -4730,15 +4763,9 @@ open MultiTapeTM in
 private theorem appendLayerTallyTape_abs_workTapePos_le {m radius : ℕ} {S : Type}
     (cfg : AuxPDA.Cfg m Bool Bool S input) (word : List Bool)
     (h : ∀ i, |cfg.tapes.workTapePos i| ≤ (radius : ℤ)) (i : Fin (m + 1)) :
-    |(appendLayerTallyTape cfg word).tapes.workTapePos i| ≤ (radius : ℤ) := by
-  let lift := layerAppendEmbedding m
-  change |(embed lift cfg.tapes (fun _ => tapeOfList word) (fun _ => 0)).workTapePos i| ≤ _
-  by_cases hi : i ∈ Set.range lift
-  · obtain ⟨j, rfl⟩ := hi
-    rw [embed_workTapePos_embed]
-    exact h j
-  · rw [embed_workTapePos_of_notMem_range _ _ _ _ hi, abs_zero]
-    exact Int.natCast_nonneg _
+    |(appendLayerTallyTape cfg word).tapes.workTapePos i| ≤ (radius : ℤ) :=
+  abs_workTapePos_embed_le (layerAppendEmbedding m) cfg.tapes _ _ radius h
+    (fun _ _ => by simp) i
 
 private def layerComparisonRegisters (base capacity : ℕ) :
     Fin 4 ↪ Fin (base + 4 + capacity + 1) :=
@@ -6144,28 +6171,19 @@ private theorem NativeLayerSweepReply.restore_workspace {core capacity : ℕ} {S
     rw [embed_eq_of_forall_embed e _ (fun i => (hEntryWords i).symm)
       (fun i => (hEntryPos i).symm)]
     rfl
-  have hTargetWords : ∀ i, done.tapes.workTapes i = target.tapes.workTapes (e i) := by
-    intro i
+  have hTarget : target.tapes.workTapes = Function.update fat.tapes.workTapes
+      (lift status) (tapeOfList (encBool true)) :=
+    embed_workTapes_replace lift cfg.tapes normalized.tapes (fun _ => tapeOfList marker)
+      (fun _ => 0) status _ rfl
+  have hTargetWords (i : Fin 2) : done.tapes.workTapes i = target.tapes.workTapes (e i) := by
     fin_cases i
-    · have he := embed_workTapes_embed lift normalized.tapes
-        (fun _ => tapeOfList marker) (fun _ => 0) status
-      change target.tapes.workTapes (lift status) =
-        Function.update cfg.tapes.workTapes status (tapeOfList (encBool true)) status at he
-      rw [Function.update_self, encBool_apply] at he
-      exact he.symm
+    · change tapeOfList [true] = target.tapes.workTapes (lift status)
+      rw [hTarget, Function.update_self, encBool_apply]
     · exact (appendLayerTallyTape_last normalized marker).1.symm
   have hOff (i) (hi : i ∉ Set.range e) :
       target.tapes.workTapes i = fat.tapes.workTapes i := by
-    cases i using Fin.lastCases with
-    | last => exact (hi ⟨1, rfl⟩).elim
-    | cast j =>
-      have hne : j ≠ status := fun he => hi ⟨0, congrArg lift he.symm⟩
-      change target.tapes.workTapes (lift j) = fat.tapes.workTapes (lift j)
-      rw [show target.tapes.workTapes (lift j) = normalized.tapes.workTapes j from
-        embed_workTapes_embed lift _ _ _ _,
-        show fat.tapes.workTapes (lift j) = cfg.tapes.workTapes j from
-          embed_workTapes_embed lift _ _ _ _]
-      exact Function.update_of_ne hne _ _
+    have hne : i ≠ lift status := fun he => hi ⟨0, he.symm⟩
+    rw [hTarget, Function.update_of_ne hne]
   have hdone : done.embedTapes e fat.tapes.workTapes fat.tapes.workTapePos =
       ⟨target.tapes.withState none, cfg.stack⟩ := by
     refine AuxPDA.Cfg.ext (Cfg.ext rfl rfl ?_ ?_ rfl) rfl
@@ -7350,12 +7368,9 @@ private theorem exists_layerSweepMarkerWriter {A : Type} {encA : A ↪ List Bool
       let base := appendLayerTallyTape cfg []
       have hs : |before.tapes.workTapePos i| ≤ (radius : ℤ) := by
         change |(embed pad base.tapes (fun _ _ => none) (fun _ => 0)).workTapePos i| ≤ _
-        by_cases hx : i ∈ Set.range pad
-        · obtain ⟨j, rfl⟩ := hx
-          rw [embed_workTapePos_embed]
-          exact appendLayerTallyTape_abs_workTapePos_le cfg [] hheads j
-        · rw [embed_workTapePos_of_notMem_range _ _ _ _ hx]
-          exact (abs_zero : |(0 : ℤ)| = 0) ▸ Int.natCast_nonneg _
+        exact abs_workTapePos_embed_le pad base.tapes _ _ radius
+          (appendLayerTallyTape_abs_workTapePos_le cfg [] hheads)
+          (fun _ _ => by simp) i
       exact hs.trans (Int.ofNat_le.mpr (le_max_left _ _))
 
 /-- Run the marker writer once, then enter the sweep on the same tapes. -/
@@ -7430,14 +7445,8 @@ private theorem nativeLayerSweepAfterSetup_correct {small big : ℕ} {Cold Ready
     intro before mid hb hh tail out ht
     rw [hFinish before mid hb hh, hLoaded, hRun] at ht
     obtain ⟨small, hs, rfl⟩ := Option.map_eq_some_iff.mp ht
-    intro i
-    change |(embed embedInto small.tapes extra heads).workTapePos i| ≤ _
-    by_cases hi : i ∈ Set.range embedInto
-    · obtain ⟨j, rfl⟩ := hi
-      rw [embed_workTapePos_embed]
-      exact hSweepHeads tail small hs j
-    · rw [embed_workTapePos_of_notMem_range _ _ _ _ hi]
-      exact hExtra i
+    exact abs_workTapePos_embed_le embedInto small.tapes extra heads radius
+      (hSweepHeads tail small hs) (fun i _ => hExtra i)
   · intro trace out hh
     let final : AuxPDA.Cfg big Bool Bool State input :=
       ⟨out.tapes.withState none, out.stack⟩
@@ -7527,26 +7536,6 @@ private theorem layerSweepLoadEntry_replace {core capacity : ℕ}
     exact (empty.loadingCfg_preserves layout _ 0 tape ht).trans
       (empty.loadingCfg_preserves layout incoming 0 tape ht).symm
 
-open MultiTapeTM in
-private theorem embed_workTapes_replace {a b : ℕ} {Symbol State : Type}
-    {input : List Symbol} (e : Fin a ↪ Fin b) (old next : Cfg a Symbol State input)
-    (extras : Fin b → ℤ → Option Symbol) (heads : Fin b → ℤ)
-    (slot : Fin a) (word : ℤ → Option Symbol)
-    (h : next.workTapes = Function.update old.workTapes slot word) :
-    (embed e next extras heads).workTapes =
-      Function.update (embed e old extras heads).workTapes (e slot) word := by
-  funext tape
-  by_cases ht : tape ∈ Set.range e
-  · obtain ⟨j, rfl⟩ := ht
-    rw [embed_workTapes_embed, h]
-    by_cases hj : j = slot
-    · subst j
-      rw [Function.update_self, Function.update_self]
-    · rw [Function.update_of_ne hj, Function.update_of_ne (e.injective.ne hj),
-        embed_workTapes_embed]
-  · rw [embed_workTapes_of_notMem_range _ _ _ _ ht, Function.update_of_ne
-      (fun he => ht ⟨slot, he.symm⟩), embed_workTapes_of_notMem_range _ _ _ _ ht]
-
 private theorem replaceLayerSweepEntry_embedded {core capacity big : ℕ}
     (layout : ReplayVisitLayout core) (pad : Fin (core + 2 + 4 + capacity + 1 + 1) ↪ Fin big)
     (extras : Fin big → ℤ → Option Bool) (heads : Fin big → ℤ)
@@ -7608,22 +7597,6 @@ private def NativeLayerSweepNextCallSpec {core capacity big : ℕ} {S : Type}
         ∃ tail reached, trace = setupTrace ++ tail ∧
           sweep.runBranch entry tail = some reached ∧ reached.Halted ∧
           out = Sequential.right (reached.embedTapes pad extras heads))
-
-open MultiTapeTM in
-/-- Embedding a sweep preserves a common head bound on its own and ambient tapes. -/
-private theorem abs_workTapePos_embed_le {small big : ℕ} {S : Type}
-    (pad : Fin small ↪ Fin big) (cfg : Cfg small Bool S input)
-    (cells : Fin big → ℤ → Option Bool) (heads : Fin big → ℤ) (radius : ℕ)
-    (hLocal : ∀ i, |cfg.workTapePos i| ≤ (radius : ℤ))
-    (hOutside : ∀ i, |heads i| ≤ (radius : ℤ)) :
-    ∀ i, |(embed pad cfg cells heads).workTapePos i| ≤ (radius : ℤ) := by
-  intro i
-  by_cases hi : i ∈ Set.range pad
-  · obtain ⟨j, rfl⟩ := hi
-    rw [embed_workTapePos_embed]
-    exact hLocal j
-  · rw [embed_workTapePos_of_notMem_range _ _ _ _ hi]
-    exact hOutside i
 
 open MultiTapeTM in
 /-- Install a request on a previously normalized sweep workspace and execute the next call.
@@ -7720,7 +7693,7 @@ private theorem nativeLayerSweepNextCall_correct {core capacity big : ℕ}
     hTime.mono hCost
   have hSetupHeads (i) : |setup.tapes.workTapePos i| ≤ (radius : ℤ) :=
     abs_workTapePos_embed_le pad old.tapes extras heads radius (hSweepHeads [] entry rfl)
-      hOutside i
+      (fun j _ => hOutside j) i
   exact nativeLayerSweepAfterSetup_correct pad extras heads writer sweep cold next
     copyClock sweepClock (radius + copyClock)
     (fun i => (hOutside i).trans (Int.ofNat_le.mpr (Nat.le_add_right _ _)))
@@ -7770,6 +7743,21 @@ private def NativeLayerChildCallSpec {core capacity big : ℕ} {S : Type}
       ∃ tail reached, trace = setupTrace ++ tail ∧
         sweep.runBranch entry tail = some reached ∧ reached.Halted ∧
         out = Sequential.right (Sequential.right (reached.embedTapes pad loaded heads)))
+
+open MultiTapeTM in
+private def layerChildControllerPacketWord (command : LayerChildCommand) : List Bool :=
+  encOption encLayerControllerCommand (some (.child command))
+
+open MultiTapeTM in
+/-- The width of a child packet also bounds each payload and each routing flag. -/
+private theorem layerChildControllerWidths (command : LayerChildCommand) (width : ℕ)
+    (hPacket : (layerChildControllerPacketWord command).length ≤ width) :
+    1 ≤ width ∧ (encLayerReplyContext command.resume).length ≤ width ∧
+      (encLayerSweepRequest command.request).length ≤ width := by
+  change (true :: true :: false :: (frame (encLayerReplyContext command.resume) ++
+    encLayerSweepRequest command.request)).length ≤ width at hPacket
+  simp only [List.length_cons, List.length_append, length_frame] at hPacket
+  omega
 
 open MultiTapeTM in
 /-- A stored child command runs the native sweep after installing its request.
@@ -7827,9 +7815,7 @@ private theorem nativeLayerChildCall_correct {core capacity big : ℕ} {S : Type
     change packet.length ≤ width at hWidth
     change 8 * packet.length + continuation.length + raw.length + 28 ≤ 9 * width + 28
     omega
-  have hRaw : raw.length ≤ width := by
-    change packet.length ≤ width at hWidth
-    omega
+  have hRaw : raw.length ≤ width := (layerChildControllerWidths command width hWidth).2.2
   have hBefore (i : Fin 4) : extras (bank i) = tapeOfList (ws i) := by
     fin_cases i
     · exact hResume
@@ -7923,7 +7909,7 @@ private theorem nativeLayerChildCall_correct {core capacity big : ℕ} {S : Type
   · intro trace out hr
     have hInitialHeads (i : Fin big) : |setup.tapes.workTapePos i| ≤ (radius : ℤ) :=
       abs_workTapePos_embed_le pad old.tapes extras heads radius (hHeads [] entry rfl)
-        hOutside i
+        (fun j _ => hOutside j) i
     rw [hStart] at hr
     have hBound := Sequential.abs_workTapePos_le_of_deterministic_first loader call
       (n := loadClock) (q := radius + copyClock) hDet hLoad' rfl
@@ -8103,7 +8089,7 @@ private theorem nativeLayerSweepRetargetCall_correct {core capacity big k : ℕ}
     (embed_workTapePos_of_notMem_range _ _ _ _ (bank.query_outside i.castSucc)).trans (hScratch i).2
   have hColdHeads (i : Fin big) : |cold.tapes.workTapePos i| ≤ (radius : ℤ) :=
     abs_workTapePos_embed_le pad old.tapes extras heads radius (hSweepHeads [] entry rfl)
-      hHeads i
+      (fun j _ => hHeads j) i
   obtain ⟨hSetup, ⟨trace, hTrace, _⟩, hPrefix⟩ :=
     updateFramedReplayRegister_fromCfg tm bank.query bank.framing bank.copy bank.shared_prefix
       bank.work_separate hRegister bank.answer bank.scratch word (incoming 5) request
@@ -10103,12 +10089,8 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
     intro big pad bank copy pub r extras heads prior resume childWidth command hPacket hChild
       hPlace hPublication
     let p := (resume, some weight)
-    have hResume : (encLayerReplyContext resume).length ≤ controllerFactor * L := by
-      apply le_trans _ hPacket
-      change (encLayerReplyContext resume).length ≤ (true :: true :: false ::
-        (frame (encLayerReplyContext resume) ++ encLayerSweepRequest request)).length
-      simp only [List.length_cons, List.length_append, length_frame]
-      omega
+    have hResume : (encLayerReplyContext resume).length ≤ controllerFactor * L :=
+      (layerChildControllerWidths command (controllerFactor * L) hPacket).2.1
     have hInput : (encLayerReplyInput p).length ≤ replyInputFactor * L := by
       have hL : 1 ≤ L := Nat.succ_pos _
       have hReply := (reads before mid hm).width_le
@@ -10911,9 +10893,6 @@ private def layerChildControllerReset {m : ℕ} (e : Fin 8 ↪ Fin m) :
     simp only [List.mem_cons, List.not_mem_nil, or_false, e.injective.eq_iff]
     decide
 
-private def layerChildControllerPacketWord (command : LayerChildCommand) : List Bool :=
-  encOption encLayerControllerCommand (some (.child command))
-
 private def layerChildControllerExitWords (command : LayerChildCommand)
     (next : Option (NextLayerState ℕ)) : Fin 8 → List Bool :=
   ![[true], [false], layerChildControllerPacketWord command, [],
@@ -11037,16 +11016,6 @@ private theorem layerChildController_embeddedEntry {small big : ℕ} {T : Type}
     (some phase.q₀) = entry.tapes.withState (some phase.q₀)
   rw [embed_eq_of_forall_embed pad _ (fun i => (hData i).1) (fun i => (hData i).2)]
   exact Cfg.ext rfl rfl rfl rfl rfl
-
-/-- The width of a child packet also bounds each payload and each routing flag. -/
-private theorem layerChildControllerWidths (command : LayerChildCommand) (width : ℕ)
-    (hPacket : (layerChildControllerPacketWord command).length ≤ width) :
-    1 ≤ width ∧ (encLayerReplyContext command.resume).length ≤ width ∧
-      (encLayerSweepRequest command.request).length ≤ width := by
-  change (true :: true :: false :: (frame (encLayerReplyContext command.resume) ++
-    encLayerSweepRequest command.request)).length ≤ width at hPacket
-  simp only [List.length_cons, List.length_append, length_frame] at hPacket
-  omega
 
 private def layerChildControllerResetClock (width replyWidth : ℕ) : ℕ :=
   26 * max width replyWidth + 42

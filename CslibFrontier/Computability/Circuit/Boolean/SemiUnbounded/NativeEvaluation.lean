@@ -4385,13 +4385,8 @@ private theorem embedTapes_headRadius {m n : ℕ} {S : Type}
     (words : Fin n → ℤ → Option Bool) (heads : Fin n → ℤ) (bound : ℕ)
     (hHeads : ∀ i, |cfg.tapes.workTapePos i| ≤ (bound : ℤ))
     (hExtra : ∀ i ∉ Set.range pad, |heads i| ≤ (bound : ℤ)) :
-    ∀ i, |(cfg.embedTapes pad words heads).tapes.workTapePos i| ≤ (bound : ℤ) := by
-  intro i
-  by_cases hi : i ∈ Set.range pad
-  · obtain ⟨j, rfl⟩ := hi
-    simpa only [AuxPDA.Cfg.embedTapes, embed_workTapePos_embed] using hHeads j
-  · simpa only [AuxPDA.Cfg.embedTapes, embed_workTapePos_of_notMem_range _ _ _ _ hi]
-      using hExtra i hi
+    ∀ i, |(cfg.embedTapes pad words heads).tapes.workTapePos i| ≤ (bound : ℤ) :=
+  abs_workTapePos_embed_le pad cfg.tapes words heads bound hHeads hExtra
 
 private theorem paddedLayerExit_headRadius {m : ℕ} {S : Type} (a b : ℕ)
     (cfg : AuxPDA.Cfg m Bool Bool S input) (word : List Bool) (marks visited bound : ℕ)
@@ -4424,12 +4419,8 @@ private theorem abs_workTapePos_le_extendTapes {m n : ℕ} {S : Type}
     ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ) := by
   rw [runBranch_extendTapes_view] at hRun
   obtain ⟨result, hr, rfl⟩ := Option.map_eq_some_iff.mp hRun
-  intro i
-  by_cases hi : i ∈ Set.range pad
-  · obtain ⟨j, rfl⟩ := hi
-    simpa only [AuxPDA.Cfg.embedTapes, embed_workTapePos_embed] using hView trace result hr j
-  · simpa only [AuxPDA.Cfg.embedTapes, embed_workTapePos_of_notMem_range _ _ _ _ hi]
-      using hEntry i
+  exact embedTapes_headRadius result pad _ _ radius (hView trace result hr)
+    (fun i _ => hEntry i)
 
 private theorem layerExitBoundary_haltsWithin_one {m : ℕ} {S : Type}
     (moves : Fin m → SignType) (bit : Option Bool) (cfg : AuxPDA.Cfg m Bool Bool S input) :
