@@ -449,6 +449,49 @@ theorem loopAns_space
       rw [hL] at h ⊢
       exact h
 
+/-- **A loop over a range** of numbers. -/
+@[expose] def forRange (p : Proc (encPair encP (encPair encR encNat)) encQ encB encR) (noop : Q)
+    (init : Par → R) (lo hi : Par → ℕ)
+    (hinit : ComputableInSpace init encP encR fun x => (encP x).length)
+    (hlo : ComputableInSpace lo encP encNat fun x => (encP x).length)
+    (hhi : ComputableInSpace hi encP encNat fun x => (encP x).length) :
+    Proc encP encQ encB encR :=
+  p.loop noop (fun q => if q.2 + 1 < hi q.1 then some (q.2 + 1) else none) init
+    (fun x => if lo x < hi x then some (lo x) else none) (fun x => List.range' (lo x) (hi x - lo x))
+    hinit
+    ((budget_ite (budget_natLt hlo hhi) (budget_optionSome hlo) (budget_const none)).of_enc_eq
+      fun x => by simp)
+    (by
+      have hi' := snd encP encNat
+      have hh := budget_comp_linear hhi (fst encP encNat)
+      exact (budget_ite (budget_natLt (budget_natSucc hi') hh)
+        (budget_optionSome (budget_natSucc hi')) (budget_const none)).of_enc_eq fun x => by simp)
+    (fun x => by
+      rcases h : hi x - lo x with _ | n
+      · rw [ite_eq_right (by omega)]; rfl
+      · rw [ite_eq_left (by omega)]; rfl)
+    (fun x L i L' h => by
+      have hat {L : List ℕ} {i : ℕ} {L' : List ℕ}
+          (h : List.range' (lo x) (hi x - lo x) = L ++ i :: L') :
+          i = lo x + L.length ∧ L.length + L'.length + 1 = hi x - lo x := by
+        have hlen := congrArg List.length h
+        simp only [List.length_range', List.length_append, List.length_cons] at hlen
+        have hi := congrArg (fun l => l[L.length]?) h
+        simp only [List.getElem?_append_right le_rfl, Nat.sub_self, List.getElem?_cons_zero] at hi
+        rw [List.getElem?_range' (by omega)] at hi
+        exact ⟨by simpa using hi.symm, by omega⟩
+      obtain ⟨h₁, h₂⟩ := hat h
+      dsimp only
+      rcases L' with _ | ⟨j, L'⟩
+      · rw [List.length_nil] at h₂
+        rw [ite_eq_right (by omega)]
+        rfl
+      · obtain ⟨h₃, -⟩ := hat (L := L ++ [i]) (i := j) (L' := L') (by rw [h]; simp)
+        rw [List.length_append, List.length_singleton] at h₃
+        rw [List.length_cons] at h₂
+        rw [ite_eq_left (by omega), h₁, h₃]
+        rfl)
+
 end Loop
 
 /-! ### The runs of composed scripts -/
