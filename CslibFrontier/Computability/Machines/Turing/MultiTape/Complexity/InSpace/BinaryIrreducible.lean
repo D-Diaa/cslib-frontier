@@ -55,11 +55,6 @@ structure DivisorInput where
 /-- Binary candidate, framed, followed by binary divisor. -/
 enc_structure encDivisorInput : DivisorInput where candidate : encNat, divisor : encNat
 
-private theorem binaryLog_inSpace :
-    ComputableInSpace (Nat.log 2) encNat encNat (fun n => (encNat n).length) := by
-  refine (budget_natPred natSize).of_enc_eq fun n => congrArg encNat ?_
-  simp only [← Nat.log2_eq_log_two, Nat.log2_eq_size_sub_one]
-
 private theorem coefficientBits_inSpace :
     ComputableInSpace Nat.bits encNat encCoefficients (fun n => (encNat n).length) := by
   have hbits : ComputableInSpace Nat.bits encNat encBits (fun n => (encNat n).length) :=
@@ -95,8 +90,8 @@ theorem divisorPasses_inSpace :
       (encB := encNat) 2
   have hsmall := budget_natLt hd htwo
   have hdegree := budget_natLt
-    (budget_natDiv (budget_comp_linear binaryLog_inSpace hm) htwo)
-    (budget_comp_linear binaryLog_inSpace hd)
+    (budget_natDiv (budget_comp_linear natLogTwo hm) htwo)
+    (budget_comp_linear natLogTwo hd)
   have hrem := budget_comp_linear
     (g := fun p : RemainderInput => modBits p.modulus p.dividend) modBits_inSpace
     (encRemainderInput_mk_budget (budget_comp_linear coefficientBits_inSpace hd)

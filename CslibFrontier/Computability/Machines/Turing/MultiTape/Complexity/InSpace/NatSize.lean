@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpaceLib
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Lists
+import CslibFrontier.Foundations.Data.Nat.BinarySize
 
 /-!
 # Native binary-width measurement
@@ -17,6 +18,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Lis
 The binary size of a runtime natural is computed by measuring its encoded digits.
 `natSize` returns that width in binary; `natSizeUnary` returns it in unary. Neither
 operation expands the original natural to unary.
+`natLogTwo` returns the floor binary logarithm, with zero at the input zero.
 -/
 
 public section
@@ -38,5 +40,11 @@ theorem natSizeUnary :
     ComputableInSpace Nat.size encNat encUnary (fun n => (encNat n).length) :=
   ((of_inO ComputableInO.lengthUnary).of_encIn_eq Nat.bits fun _ => rfl).of_enc_eq fun n => by
     rw [Nat.size_eq_bits_len]
+
+/-- Compute the floor binary logarithm in space linear in the encoded input. -/
+theorem natLogTwo :
+    ComputableInSpace (Nat.log 2) encNat encNat (fun n => (encNat n).length) := by
+  refine (budget_natPred natSize).of_enc_eq fun n => congrArg encNat ?_
+  simp only [← Nat.log2_eq_log_two, Nat.log2_eq_size_sub_one]
 
 end Turing.MultiTapeTM.ComputableInSpace

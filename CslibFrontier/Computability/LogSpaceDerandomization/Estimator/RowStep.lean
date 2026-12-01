@@ -145,6 +145,15 @@ variable (F : RowFrame P J) (D : ZMod P) (l K : ℕ) (η ζ : ℝ) {I : Type} (S
 /-- The number of slack groups. -/
 @[expose] def groups (M : ℕ) : ℕ := Nat.log 2 M + 1
 
+/-- Every group slack fits in the table budget plus one, including at a zero budget. -/
+theorem dyadicSlack_groups_le (M j : ℕ) : dyadicSlack (groups M) j ≤ M + 1 := by
+  unfold dyadicSlack groups
+  refine (Nat.pow_le_pow_right (by decide : 0 < 2)
+    (show Nat.log 2 M + 1 - (j + 1) ≤ Nat.log 2 M by omega)).trans ?_
+  by_cases h : M = 0
+  · simp [h]
+  · exact (Nat.pow_log_le_self 2 h).trans (Nat.le_succ _)
+
 open Classical in
 /-- The compressed row of a source. -/
 @[expose] noncomputable def rowState (M : ℕ) (σ : Environment P J) (x : ZMod P) :

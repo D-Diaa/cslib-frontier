@@ -55,18 +55,9 @@ variable {tiers : ℕ}
 @[expose] def rank (level : RowCallLevel tiers) : ℕ :=
   (2 * tiers + 2) * (level.budget + 1) - (tiers + level.tier.val + 1) * level.slack
 
-private theorem slack_le (level : RowCallLevel tiers) : level.slack ≤ level.budget + 1 := by
-  unfold slack dyadicSlack groups
-  refine (Nat.pow_le_pow_right (by decide : 0 < 2)
-    (show Nat.log 2 level.budget + 1 - (level.group.val + 1) ≤ Nat.log 2 level.budget by
-      omega)).trans ?_
-  by_cases h : level.budget = 0
-  · simp [h]
-  · exact (Nat.pow_log_le_self 2 h).trans (Nat.le_succ _)
-
 private theorem debt_le (level : RowCallLevel tiers) :
     (tiers + level.tier.val + 1) * level.slack ≤ (2 * tiers + 2) * (level.budget + 1) :=
-  Nat.mul_le_mul (by have := level.tier.isLt; omega) (slack_le level)
+  Nat.mul_le_mul (by have := level.tier.isLt; omega) (dyadicSlack_groups_le _ _)
 
 /-- The level releases at least the caller's slack on a later-tier call, a preceding-group call,
 or a call whose table budget drops by the slack. -/

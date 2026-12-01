@@ -9602,6 +9602,7 @@ public import CslibFrontier.MachineLearning.Rademacher.ConvexHull
 public import CslibFrontier.Computability.Communication.Nondeterministic.PartitionCover
 public import CslibFrontier.Computability.Circuit.Frontier.Compiler.Hypergraph.Certificates
 public import CslibFrontier.Crypto.Computational.Pseudoentropy.ThreeSource
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CandidateScan
 public import CslibFrontier.Computability.Communication.Announce
 public import CslibFrontier.Probability.SmallBias
 public import CslibFrontier.Computability.Circuit.Boolean.Tribes
