@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Algorithms.Lean.Matroid.Intersection.Solver
 public import CslibFrontier.Algorithms.Lean.MaxFlow.EdmondsKarp
-public import CslibFrontier.Algorithms.WordRAM.EdmondsKarp.Internal
+public import CslibFrontier.Algorithms.WordRAM.EdmondsKarp.Core
 import CslibFrontier.Algorithms.WordRAM.EdmondsKarp.BfsSemantics
 import CslibFrontier.Algorithms.WordRAM.EdmondsKarp.Bounds
 import CslibFrontier.Computability.WordRAM.Realization.Program.Standard
@@ -142,11 +142,11 @@ theorem exists_search_code :
         (∀ u v, x.mem (mb + u.val * (2 + n) + v.val) = N.cap u v) →
         (∀ u v : Fin (2 + n), x.mem (sb + u.val * (2 + n) + v.val) = 0) →
         ∃ y, ExecWithin w code x y (C * ((2 + n) + 1) ^ 2) ∧
-          (∀ a, a < distAddr c 0 ∨ Internal.predAddr c c.n ≤ a → y.mem a = x.mem a) ∧
+          (∀ a, a < distAddr c 0 ∨ predAddr c c.n ≤ a → y.mem a = x.mem a) ∧
           (∀ v, y.mem (distAddr c v.val) = f.resDist v) ∧
           (y.mem (distAddr c N.t.val) < 2 + n ↔ (exchSearch (List.finRange n) T).isLeft) ∧
           ∀ v, 0 < f.resDist v → f.resDist v < 2 + n →
-            ∃ u, y.mem (Internal.predAddr c v.val) = u.val ∧
+            ∃ u, y.mem (predAddr c v.val) = u.val ∧
               f.resDist u + 1 = f.resDist v ∧ 0 < N.cap u v := by
   obtain ⟨k, C, emit, h⟩ := Internal.bfsProg_realizes
   obtain ⟨r, fr, src, tmp, hd, hf, hs⟩ := exists_standardPlacement 5 0 k
