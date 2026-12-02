@@ -222,7 +222,8 @@ theorem card_taskClamped_scoreBucket {HP : FourthRootHierarchyParams 16 1 16 32 
 open Classical in
 /-- If the terminal program reaches the target exactly from its retained row ports, the
 composed tour counts the entire positive bucket of the pre-gate table. The forward score
-query must use the same signed-digit stream as the bucket specification. -/
+query must use the same signed-digit stream as the bucket specification. The cursor embedding
+allows the motion to use binary natural indices for field elements. -/
 theorem marks_taskClamped_scoreBucket {HP : FourthRootHierarchyParams 16 1 16 32 8}
     {P : ℕ} [Fact P.Prime] {B : HierarchyBase HP} {E : ℕ → Estimates P HP}
     {N : ℕ} [NeZero N] (Q : PortSystem B E N) (p : EstimatorParams) (τ : RowTask P HP)
@@ -233,52 +234,50 @@ theorem marks_taskClamped_scoreBucket {HP : FourthRootHierarchyParams 16 1 16 32
       (descriptorCandidateRow Q p τ M hcover σ x (keep x)).Tests
         (compatibleCapacity HP.K (groups M)) (fun _ => HP.K) (dyadicFloor p.η (groups M))
         (clampRange b M) j)
-    {κ ι φ β : Type} (motion : Tour (ZMod P) κ ι φ β)
-    {LegalMotion : κ → Prop} {LegalCursor : ZMod P → Prop}
-    (hs : motion.Sound LegalMotion LegalCursor) (start : Fin (compatibleCapacity HP.K 1 0) ↪ κ)
-    (target : κ) (htarget : LegalMotion target) (hy : LegalCursor y) {h : ℕ}
-    (hb : motion.Below h (y, target))
-    (read : ZMod P → ℕ → Dig) (readPort : κ → ZMod P → ℕ → Dig) (t : ℕ) {q : ℕ}
+    {S κ ι φ β : Type} (motion : Tour S κ ι φ β)
+    {LegalMotion : κ → Prop} {LegalCursor : S → Prop}
+    (hs : motion.Sound LegalMotion LegalCursor)
+    (cursor : ZMod P ↪ S) (start : Fin (compatibleCapacity HP.K 1 0) ↪ κ)
+    (target : κ) (htarget : LegalMotion target) (hy : LegalCursor (cursor y)) {h : ℕ}
+    (hb : motion.Below h (cursor y, target))
+    (read : ZMod P → ℕ → Dig) (readPort : κ → S → ℕ → Dig) (t : ℕ) {q : ℕ}
     (hq : 0 < q)
     (hread : ∀ x, streamVal (fun j => (read x j).val) = taskClamped p B E M b τ H σ x y) :
     let port (x : ZMod P) (i : Fin (compatibleCapacity HP.K 1 0)) :=
       (descriptorCandidateRow Q p τ M hcover σ x (keep x)).pos
         (compatibleCapacity HP.K (groups M)) (groups M) i.val
     let sources : Finset (ZMod P) := {x | τ.frame.X (copyBase P HP) σ x}
-    (∀ x a, LegalMotion a ∧ LegalCursor x ∧ motion.mark a = true ∧ motion.Reach (x, a) (y, target) ↔
-      ∃ i, a = start i ∧ x ∈ sources ∧ port x i = some y) →
-    (∀ x i, x ∈ sources → port x i = some y → readPort (start i) x = read x) →
+    (∀ s a, LegalMotion a ∧ LegalCursor s ∧ motion.mark a = true ∧
+      motion.Reach (s, a) (cursor y, target) ↔
+        ∃ x ∈ sources, ∃ i, s = cursor x ∧ a = start i ∧ port x i = some y) →
+    (∀ x i, x ∈ sources → port x i = some y → readPort (start i) (cursor x) = read x) →
     ((ScoreTerminalTour.tour motion t readPort).marks true
-      (h + (2 * (t + 5) + 2)) ((q, y), .motion target)).length =
+      (h + (2 * (t + 5) + 2)) ((q, cursor y), .motion target)).length =
       #{x ∈ sources | scoreWord (read x) t = q} := by
   intro port sources hreach hreadPort
   let ports := {z ∈ sources ×ˢ (univ : Finset (Fin (compatibleCapacity HP.K 1 0))) |
     port z.1 z.2 = some y}
-  let toMotion : ZMod P × Fin (compatibleCapacity HP.K 1 0) ↪ ZMod P × κ :=
-    ⟨fun (x, i) => (x, start i), by
-      rintro ⟨x, i⟩ ⟨z, j⟩ he
-      change (x, start i) = (z, start j) at he
-      obtain ⟨rfl, hj⟩ := Prod.mk.inj he
-      rw [start.injective hj]⟩
-  have hm (x : ZMod P) (a : κ) : (x, a) ∈ ports.map toMotion ↔
-      LegalMotion a ∧ LegalCursor x ∧ motion.mark a = true ∧ motion.Reach (x, a) (y, target) := by
+  let toMotion := cursor.prodMap start
+  have hm (s : S) (a : κ) : (s, a) ∈ ports.map toMotion ↔
+      LegalMotion a ∧ LegalCursor s ∧ motion.mark a = true ∧
+        motion.Reach (s, a) (cursor y, target) := by
     rw [hreach, mem_map]
     constructor
-    · rintro ⟨⟨z, i⟩, hz, he⟩
-      change (z, start i) = (x, a) at he
+    · rintro ⟨⟨x, i⟩, hz, he⟩
+      change (cursor x, start i) = (s, a) at he
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
       obtain ⟨hsrc, hport⟩ := mem_filter.mp hz
-      exact ⟨i, rfl, (mem_product.mp hsrc).1, hport⟩
-    · rintro ⟨i, rfl, hx, hp⟩
+      exact ⟨x, (mem_product.mp hsrc).1, i, rfl, rfl, hport⟩
+    · rintro ⟨x, hx, i, rfl, rfl, hp⟩
       exact ⟨(x, i), mem_filter.mpr ⟨mem_product.mpr ⟨hx, mem_univ i⟩, hp⟩, rfl⟩
   rw [ScoreTerminalTour.marks_motion_length motion t readPort hs htarget hy hb _ hm,
     filter_map, card_map]
-  have he : (ports.filter fun z => scoreWord (readPort (start z.2) z.1) t = q) =
+  have he : (ports.filter fun z => scoreWord (readPort (start z.2) (cursor z.1)) t = q) =
       ports.filter (fun z => scoreWord (read z.1) t = q) := by
     refine filter_congr fun z hz => ?_
     obtain ⟨hs, hp⟩ := mem_filter.mp hz
     rw [hreadPort z.1 z.2 (mem_product.mp hs).1 hp]
-  change (ports.filter fun z => scoreWord (readPort (start z.2) z.1) t = q).card = _
+  change (ports.filter fun z => scoreWord (readPort (start z.2) (cursor z.1)) t = q).card = _
   rw [he]
   simp only [ports, filter_filter]
   exact card_taskClamped_scoreBucket Q p τ hcover σ y keep b hH hkeep read t hq hread

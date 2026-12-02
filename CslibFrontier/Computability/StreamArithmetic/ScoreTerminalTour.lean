@@ -158,6 +158,21 @@ def act (motion : Tour.Control κ ι φ β) (p : ScoreWordTour.ControlParams)
     (firstCandidate motion.mark first p.finishCount) (nextCandidate motion.mark next p.finishCount)
     p.bound f o
 
+private theorem act_congr (u v : Tour.Control κ ι φ β) (p : ScoreWordTour.ControlParams)
+    (first : Bool → κ → Tour.Sub ι) (next : Bool → κ → ι → Tour.Sub ι)
+    (hm : u.mark = v.mark) (hf : u.final = v.final) (hi : u.idx = v.idx)
+    (f : Tour.Frame (Node κ) (Candidate ι)) (o : Option (Answer κ)) :
+    act u p first next f o = act v p first next f o := by
+  let c₁ := control u (fun _ => ScoreWordTour.control p.place p.finishCount)
+  let c₂ := control v (fun _ => ScoreWordTour.control p.place p.finishCount)
+  have he : { c₁ with cands := c₂.cands } = c₂ := by
+    simp only [c₁, c₂, control, hm, hf, hi]
+  simp only [act, hm]
+  change c₁.actWithCandidates _ _ p.bound f o = c₂.actWithCandidates _ _ p.bound f o
+  rw [← he]
+  cases f with
+  | mk ph ctr tok node sub => cases sub <;> cases ph <;> rfl
+
 private theorem order_score (motion : Tour.Control κ ι φ β) (t n : ℕ) (b : Bool)
     (a : κ) (k : ScoreWordTour.Node) :
     (control motion (fun _ => ScoreWordTour.control t n)).order b (.score a k) =
@@ -268,6 +283,10 @@ enc_inductive encLeaf (κ : Type) (ι : Type) (encK : κ ↪ List Bool) (encI : 
 
 /-- Optional result, tagged as a binary count or a composed node when present. -/
 abbrev encAnswer (encK : κ ↪ List Bool) := encOption (encSum encNat (encNode κ encK))
+
+/-- Frame the phase, counters, composed node and candidate control point. -/
+abbrev encFrame (encK : κ ↪ List Bool) (encI : ι ↪ List Bool) :=
+  Tour.encFrame (encNode κ encK) (encCandidate ι encI)
 
 end
 
@@ -481,7 +500,7 @@ theorem act_inSpace (motion : Tour.Control κ ι φ β)
     (hnext : ComputableInSpace (fun (p, b, k, i) => next p b k i)
       (Tour.encNextInput encP encK encI) (Tour.encSub encI)
       fun x => (Tour.encNextInput encP encK encI x).length) :
-    let ef := Tour.encFrame (encNode κ encK) (encCandidate ι encI)
+    let ef := encFrame encK encI
     let eq := encRequest κ ι encK encI
     let eb := encAnswer encK
     ComputableInSpace (fun (p, f, o) => act motion (score p) (first p) (next p) f o)
@@ -529,6 +548,41 @@ theorem act_inSpace (motion : Tour.Control κ ι φ β)
     | motion k => rfl
   | ask | got => rfl
   | up | exit => cases ph <;> rfl
+
+/-- Realize the list-based traversal by the indexed machine. Invocation geometry may change
+the candidate list, while all invocations share the local mark, final and reverse-index tests. -/
+theorem view_inSpace (motion : Par → Tour S κ ι φ β)
+    (read : Par → κ → S → ℕ → Dig) (place cap : Par → ℕ) (seed : Tour.Control κ ι φ β)
+    {first : Par → Bool → κ → Tour.Sub ι} {next : Par → Bool → κ → ι → Tour.Sub ι}
+    [DecidableEq ι]
+    (hscore : ComputableInSpace (fun p => ScoreWordTour.ControlParams.ofPlace (place p) (cap p))
+      encP ScoreWordTour.encControlParams fun x => (encP x).length)
+    (hmark : ComputableInSpace seed.mark encK encBool fun x => (encK x).length)
+    (hfinal : ComputableInSpace seed.final encK encBool fun x => (encK x).length)
+    (hidx : ComputableInSpace seed.idx encK encI fun x => (encK x).length)
+    (hm : ∀ p, seed.mark = (motion p).mark) (hf : ∀ p, seed.final = (motion p).final)
+    (hi : ∀ p, seed.idx = (motion p).idx)
+    (hfirst : ComputableInSpace (fun (p, b, k) => first p b k)
+      (Tour.encFirstInput encP encK) (Tour.encSub encI)
+      fun x => (Tour.encFirstInput encP encK x).length)
+    (hnext : ComputableInSpace (fun (p, b, k, i) => next p b k i)
+      (Tour.encNextInput encP encK encI) (Tour.encSub encI)
+      fun x => (Tour.encNextInput encP encK encI x).length)
+    (hfirst_eq : ∀ p b k, first p b k = Tour.go ((motion p).order b k))
+    (hnext_eq : ∀ p b k i, next p b k i = Tour.go (Tour.after i ((motion p).order b k))) :
+    let ef := encFrame encK encI
+    let eq := encRequest κ ι encK encI
+    let eb := encAnswer encK
+    ComputableInSpace (fun (p, f, o) => (tour (motion p) (place p) (read p)).act (cap p) f o)
+      (Tour.encViewInput encP ef eb) (Tour.encViewOutput ef eq eb)
+      fun x => (Tour.encViewInput encP ef eb x).length := by
+  refine (act_inSpace seed hscore hmark hfinal hidx hfirst hnext).of_enc_eq ?_
+  rintro ⟨p, f, o⟩
+  have he := act_congr seed (motion p).toControl
+    (.ofPlace (place p) (cap p)) (first p) (next p) (hm p) (hf p) (hi p) f o
+  have ha := act_eq (motion p) (place p) (read p) (cap p) (first p) (next p)
+    (hfirst_eq p) (hnext_eq p) f o
+  exact congrArg _ (he.trans ha).symm
 
 end Candidates
 
@@ -766,7 +820,7 @@ theorem digitOffset_saves {P : κ → Prop} {K word i : ℕ} {a : κ}
     (hs : (tour m t read).toControl.Saves (Legal m t P) K f q)
     (hd : digitOffset m t q word = some (a, i)) :
     word = 0 ∧
-      (Tour.encFrame (encNode κ encK) (encCandidate ι encI) f).length +
+      (encFrame encK encI f).length +
         (encRequest κ ι encK encI q).length + 1 ≤
         330 * (i + 1) + 24 * (encK a).length + 18 * Nat.card Dig +
           4 * (encNat (K + 1)).length := by
@@ -820,6 +874,7 @@ theorem digitOffset_saves {P : κ → Prop} {K word i : ℕ} {a : κ}
         omega
     refine ⟨hw, ?_⟩
     dsimp only [B, I] at hframe hreq
+    dsimp only [encFrame]
     omega
   next => cases hd
 
@@ -1100,6 +1155,75 @@ theorem below_motion {h q : ℕ} {u : S × κ} (hu : m.Below h u) :
           some v := by simpa [tour, pre, hm] using hv
       obtain ⟨⟨z, l⟩, hp, rfl⟩ := Option.map_eq_some_iff.mp hep
       exact ih ((hu.resolve_left hm) i hi (z, l) hp)
+
+section Tally
+
+open Turing.MultiTapeTM.ComputableInSpace
+
+variable {Par : Type} {encP : Par ↪ List Bool} {encK : κ ↪ List Bool} {encI : ι ↪ List Bool}
+
+private def tallyStart (cap : Par → ℕ) (target : Par → κ) (p : Par) :
+    Tour.Frame (Node κ) (Candidate ι) :=
+  ⟨.tally, cap p + 1, 0, .motion (target p), .enter⟩
+
+private theorem tallyStart_inSpace {cap : Par → ℕ} {target : Par → κ}
+    (hcap : ComputableInSpace cap encP encNat fun p => (encP p).length)
+    (htarget : ComputableInSpace target encP encK fun p => (encP p).length) :
+    ComputableInSpace (tallyStart (ι := ι) cap target) encP (encFrame encK encI)
+      fun p => (encP p).length := by
+  have hn : ComputableInSpace (fun p => Node.motion (target p))
+      encP (encNode κ encK) (fun p => (encP p).length) :=
+    (encNode_motion_inSpace κ encK htarget).weaken ⟨3, fun _ => by dsimp; omega⟩
+  exact Tour.encFrame_mk_budget (encNode κ encK) (encCandidate ι encI)
+    (budget_const Tour.Phase.tally) (budget_natSucc hcap) (budget_const 0) hn
+    (budget_const Tour.Sub.enter)
+
+variable [DecidableEq ι] (motion : Par → Tour S κ ι φ β) (readAt : Par → κ → S → ℕ → Dig)
+    (place cap : Par → ℕ) (P : Par → κ → Prop) (target : Par → κ)
+    (hcap : ComputableInSpace cap encP encNat fun p => (encP p).length)
+    (htarget : ComputableInSpace target encP encK fun p => (encP p).length)
+    (hview : ComputableInSpace
+      (fun (p, f, o) => (tour (motion p) (place p) (readAt p)).act (cap p) f o)
+      (Tour.encViewInput encP (encFrame encK encI) (encAnswer encK))
+      (Tour.encViewOutput (encFrame encK encI) (encRequest κ ι encK encI) (encAnswer encK))
+      fun x => (Tour.encViewInput encP (encFrame encK encI) (encAnswer encK) x).length)
+
+/-- Start the composed tally at the motion target with no saved candidate or reply. The
+indexed machine supplies the view certificate, and a containing evaluator handles requests. -/
+noncomputable def tallyProc :
+    RawProc encP (encRequest κ ι encK encI) (encAnswer encK) (encAnswer encK) :=
+  Tour.Control.rawProc (fun p => (tour (motion p) (place p) (readAt p)).toControl)
+    (fun p => Legal (motion p) (place p) (P p)) cap (tallyStart cap target)
+    (tallyStart_inSpace (encI := encI) hcap htarget) hview
+
+/-- The composed tally saturates at the cap and restores the rounded word and target
+cursor. The termination certificate applies to the actual motion sink. -/
+theorem tallyProc_runsTo {p : Par} {Q : S → Prop} {motionReply : φ → S → β × S}
+    {h W word : ℕ} {y : S}
+    (hs : (motion p).Sound (P p) Q) (ho : (motion p).Oracle (P p) Q motionReply)
+    (hp : P p (target p)) (hy : Q y) (hb : (motion p).Below h (y, target p))
+    (hz : (motion p).step (y, target p) = none)
+    (hframe : ∀ f, (tour (motion p) (place p) (readAt p)).toControl.Legal
+      (Legal (motion p) (place p) (P p)) (cap p) f → (encFrame encK encI f).length ≤ W) :
+    let proc := tallyProc motion readAt place cap P target hcap htarget hview
+    let scored := tour (motion p) (place p) (readAt p)
+    proc.RunsTo p (reply (motion p) (place p) (readAt p) motionReply)
+      (proc.start p, none) (word, y)
+      (some (.inl (min (cap p) (scored.marks true (h + (2 * (place p + 5) + 2))
+        ((word, y), .motion (target p))).length)), (word, y)) := by
+  have hh := below_motion (motion p) (place p) (readAt p) (q := word) hb
+  have hstop : (tour (motion p) (place p) (readAt p)).step
+      ((word, y), .motion (target p)) = none := by simp [tour, step, hz]
+  have hrun := Tour.Oracle.runsTo_tally
+    (tour := fun u => tour (motion u) (place u) (readAt u))
+    (P := fun u => Legal (motion u) (place u) (P u)) (Q := fun s : ℕ × S => Q s.2)
+    (hstart := tallyStart_inSpace (encI := encI) hcap htarget) (hview := hview)
+    (oracle (motion p) (place p) (readAt p) ho) hframe
+    (sound (motion p) (place p) (readAt p) hs) (show Legal (motion p) (place p) (P p)
+      (.motion (target p)) from hp) (show Q ((word, y) : ℕ × S).2 from hy) hh hstop none
+  exact hrun
+
+end Tally
 
 private theorem reach_score {a : κ} {u v : (ℕ × S) × ScoreWordTour.Node}
     (h : (ScoreWordTour.tour t (read a)).Reach u v) :
