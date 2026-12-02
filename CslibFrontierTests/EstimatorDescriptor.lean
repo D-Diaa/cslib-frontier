@@ -484,6 +484,18 @@ example :
   intro read
   norm_num [reply_reverse_finish, sumCount, ScoreSuffix.finish]
 
+open Cslib.StreamArithmetic.ScoreWordTour in
+-- A halt is reached from the empty suffix of its actual cursor at the rounded word only.
+example :
+    let read (cursor : Bool) (_ : ℕ) := toDig (if cursor then 1 else 0)
+    ((0, true), Node.suffix 0 0) ∈ (tour 0 read).marks false 12 ((1, true), .done) ∧
+    ((0, true), Node.suffix 0 0) ∉ (tour 0 read).marks false 12 ((0, true), .done) ∧
+    ((0, false), Node.suffix 0 0) ∉ (tour 0 read).marks false 12 ((1, true), .done) := by
+  intro read
+  rw [mem_marks_done 0 read 1 true false, mem_marks_done 0 read 0 true false,
+    mem_marks_done 0 read 1 true false]
+  decide +revert
+
 open Cslib.StreamArithmetic Turing.MultiTapeTM in
 -- A correction port can reach a midpoint that rejects the reward read. The return
 -- port still restores the original cursor, even when the unused read would move it.

@@ -57,6 +57,11 @@ def ScoreSuffix.step (r : ScoreSuffix) (d : Dig) : ScoreSuffix :=
 theorem ScoreSuffix.step_weight (r : ScoreSuffix) (d : Dig) : (r.step d).weight = 2 * r.weight := by
   simp [ScoreSuffix.step]
 
+/-- Adding a digit adds its shifted value at the current weight. -/
+theorem ScoreSuffix.step_word (r : ScoreSuffix) (d : Dig) :
+    (r.step d).word = r.word + r.weight * digNat d := by
+  simp [ScoreSuffix.step]
+
 /-- Recover the preceding state for a given digit, rejecting an inconsistent state. -/
 def ScoreSuffix.unstep (r : ScoreSuffix) (d : Dig) : Option ScoreSuffix :=
   let w := r.weight / 2
@@ -186,7 +191,8 @@ private theorem shiftPrefix_eq_sum (x : ℕ → Dig) (K : ℕ) :
     have h : K + 1 - i = (K - i) + 1 := by have := mem_range.mp hi; omega
     rw [h, pow_succ', mul_assoc]
 
-private theorem ScoreSuffix.finish_eq_scoreWord (x : ℕ → Dig) (t : ℕ) :
+/-- Rounding the sum of all shifted digits produces the score word at place `t`. -/
+theorem ScoreSuffix.finish_eq_scoreWord (x : ℕ → Dig) (t : ℕ) :
     (⟨2 ^ (t + 5), ∑ i ∈ range (t + 5), 2 ^ i * digNat (x (t + 4 - i))⟩ : ScoreSuffix).finish =
       scoreWord x t := by
   let K := t + 4

@@ -327,6 +327,103 @@ theorem below {S : Type} (t : ℕ) (read : S → ℕ → Dig) (u : (ℕ × S) ×
     change 2 * (t + 5) + 1 < _
     omega
 
+private def prefixSum (read : ℕ → Dig) (t i : ℕ) : ℕ :=
+  ∑ j ∈ range i, 2 ^ j * digNat (read (t + 4 - j))
+
+private theorem prefixSum_succ (read : ℕ → Dig) (t i : ℕ) :
+    ((suffixAt i (prefixSum read t i)).step (read (t + 4 - i))).word =
+      prefixSum read t (i + 1) := by
+  simp only [prefixSum, ScoreSuffix.step_word, suffixAt, sum_range_succ]
+
+private theorem prefixSum_legal (read : ℕ → Dig) (t i : ℕ) :
+    prefixSum read t i < sumCount i := by
+  induction i with
+  | zero => simp [prefixSum, sumCount]
+  | succ i ih =>
+    apply valid_iff.mp
+    rw [← prefixSum_succ, suffixAt_step]
+    exact ScoreSuffix.valid_step (valid_iff.mpr ih) _
+
+private theorem reach_suffix {S : Type} (t : ℕ) (read : S → ℕ → Dig) (s : S) (i : ℕ)
+    (hi : i ≤ t + 5) : (tour t read).Reach ((0, s), .suffix 0 0)
+      ((0, s), .suffix i (prefixSum (read s) t i)) := by
+  induction i with
+  | zero => exact .refl
+  | succ i ih =>
+    let w := prefixSum (read s) t i
+    let d := read s (t + 4 - i)
+    have hlt : i < t + 5 := by omega
+    have hw : w < sumCount i := prefixSum_legal (read s) t i
+    have hs : Legal t (.suffix i w) := ⟨hlt.le, hw⟩
+    have hp : Legal t (.pending i w d) := ⟨hlt, hw⟩
+    have hread : (tour t read).step ((0, s), .suffix i w) = some ((0, s), .pending i w d) := by
+      simp [tour, advance, hs, move, hlt, d]
+    have hstep : (tour t read).step ((0, s), .pending i w d) =
+        some ((0, s), .suffix (i + 1) (prefixSum (read s) t (i + 1))) := by
+      simp [tour, advance, hp, move, w, d, prefixSum_succ]
+    exact ((ih hlt.le).tail hread).tail hstep
+
+/-- At each cursor, the empty suffix reaches the rounded word of that cursor's digit stream. -/
+theorem reach_scoreWord {S : Type} (t : ℕ) (read : S → ℕ → Dig) (s : S) :
+    (tour t read).Reach ((0, s), .suffix 0 0) ((scoreWord (read s) t, s), .done) := by
+  have h := reach_suffix t read s (t + 5) le_rfl
+  apply h.tail
+  have hw : Legal t (.suffix (t + 5) (prefixSum (read s) t (t + 5))) :=
+    ⟨le_rfl, prefixSum_legal (read s) t (t + 5)⟩
+  have he : (suffixAt (t + 5) (prefixSum (read s) t (t + 5))).finish =
+      scoreWord (read s) t :=
+    ScoreSuffix.finish_eq_scoreWord (read s) t
+  simp [tour, advance, hw, move, he]
+
+private theorem done_step {S : Type} (t : ℕ) (read : S → ℕ → Dig) (q : ℕ) (s : S) :
+    (tour t read).step ((q, s), .done) = none := by
+  cases q <;> simp [tour, advance, Legal, move]
+
+private theorem start_of_marked_reach_done {S : Type} {t : ℕ} {read : S → ℕ → Dig}
+    {u : (ℕ × S) × Node} {q : ℕ} {s : S}
+    (hm : (tour t read).mark u.2 = true) (hu : Legal t u.2)
+    (hr : (tour t read).Reach u ((q, s), .done)) :
+    u = ((0, s), .suffix 0 0) ∧ scoreWord (read s) t = q := by
+  rcases u with ⟨⟨word, cursor⟩, node⟩
+  obtain ⟨w, rfl⟩ : ∃ w, node = .suffix 0 w := by
+    cases node with
+    | suffix i w =>
+      cases i with
+      | zero => exact ⟨w, rfl⟩
+      | succ i => simp [tour, marked] at hm
+    | pending | done => simp [tour, marked] at hm
+  have hw : w < sumCount 0 := hu.2
+  have hzero : w = 0 := by simpa [sumCount, Nat.lt_one_iff] using hw
+  subst w
+  have hword : word = 0 := by
+    cases word with
+    | zero => rfl
+    | succ word =>
+      rcases hr.cases_head with h | ⟨_, h, _⟩
+      · cases h
+      · simp [tour, advance, move] at h
+  subst word
+  have he := (reach_scoreWord t read cursor).unique hr
+    (done_step t read _ _) (done_step t read _ _)
+  have he' := Prod.mk.inj (congrArg Prod.fst he)
+  obtain ⟨hvalue, rfl⟩ := he'
+  exact ⟨rfl, hvalue⟩
+
+/-- A rounded assembly halt has exactly the canonical empty start at its cursor if the
+cursor's score rounds to that word. This holds in either tour orientation. -/
+theorem mem_marks_done {S : Type} (t : ℕ) (read : S → ℕ → Dig) (q : ℕ) (s : S)
+    (forward : Bool) (u : (ℕ × S) × Node) :
+    u ∈ (tour t read).marks forward (2 * (t + 5) + 2) ((q, s), .done) ↔
+      u = ((0, s), .suffix 0 0) ∧ scoreWord (read s) t = q := by
+  have hs := sound t read
+  constructor
+  · intro hm
+    obtain ⟨hm, hl, _, hr⟩ := hs.mem_marks (y := ((q, s), .done)) trivial trivial hm
+    exact start_of_marked_reach_done hm hl hr
+  · rintro ⟨rfl, rfl⟩
+    exact hs.mem_marks_of_reach (by simp [Legal, sumCount]) trivial (by simp [tour, marked])
+      (reach_scoreWord t read s) (below t read _ trivial)
+
 private def moveReply {S : Type} (s : ℕ × S) : Option (ℕ × Node) → Answer × (ℕ × S)
   | none => (none, s)
   | some (w, k) => (some (.inr k), (w, s.2))
