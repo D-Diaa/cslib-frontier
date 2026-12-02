@@ -7,7 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
-public import CslibFrontier.Algorithms.WordRAM.MatroidIntersection.TableSearch
+public import CslibFrontier.Algorithms.WordRAM.MatroidIntersection.Search
 import CslibFrontier.Computability.WordRAM.SymbolicExec
 
 /-!
@@ -99,14 +99,14 @@ scratch. Each step reads and overwrites exactly one consecutive word. -/
 
 private theorem mask_exec {w : ℕ} (n : ℕ) (d : Data 5) (hb : d.Bounded w)
     (hs : d.regs stop = d.regs cur + n) (ho : d.regs one = 1) :
-    ∃ z, Exec w separatorMask d z (6 * n + 2) ∧ z.regs cur = d.regs stop ∧
+    ∃ z, Exec w separatorMask d z (6 * n + 2) ∧
       ∀ a, z.mem a = if d.regs cur ≤ a ∧ a < d.regs stop then d.mem a / d.regs sentinel
         else d.mem a := by
   induction n generalizing d with
   | zero =>
     rw [Nat.add_zero] at hs
     have he : ¬(Cond.lt cur stop).Holds d := by simp [hs]
-    exact ⟨d, Exec.loop_exit he, hs.symm, fun _ => by simp [hs]⟩
+    exact ⟨d, Exec.loop_exit he, fun _ => by simp [hs]⟩
   | succ n ih =>
     have hc : (Cond.lt cur stop).Holds d := by change _ < _; omega
     have hinc := (hb.1 stop).of_le (by omega : d.regs cur + 1 ≤ d.regs stop)
@@ -122,9 +122,9 @@ private theorem mask_exec {w : ℕ} (n : ℕ) (d : Data 5) (hb : d.Bounded w)
       · wram_simp
     obtain ⟨e, he, hcur, hr, hm⟩ := hstep
     have hstop := hr stop (by decide) (by decide)
-    obtain ⟨z, hz, hend, hmem⟩ := ih e (he.bounded hb) (by omega)
+    obtain ⟨z, hz, hmem⟩ := ih e (he.bounded hb) (by omega)
       ((hr one (by decide) (by decide)).trans ho)
-    refine ⟨z, ?_, hend.trans hstop, ?_⟩
+    refine ⟨z, ?_, ?_⟩
     · rw [show 6 * (n + 1) + 2 = 4 + (6 * n + 2) + 2 by omega]
       exact Exec.loop_iter hc he hz
     · intro j
@@ -164,7 +164,7 @@ theorem separatorMask_exec {n w : ℕ} {M₁ M₂ : Matroid (Fin n)}
   intro c T N f hb hstart hstop hsent ho hd hfail
   rw [hd N.t] at hfail
   obtain ⟨U, hu, hmax, heq⟩ := rankCertificate_of_sink h₁ h₂ I hI hfail
-  obtain ⟨z, hz, _, hmem⟩ := mask_exec n d hb (hstart ▸ hstop) ho
+  obtain ⟨z, hz, hmem⟩ := mask_exec n d hb (hstart ▸ hstop) ho
   refine ⟨z, U, hz, ?_, hmax, heq, ?_⟩
   · intro i
     let v := Fin.natAdd 2 i
