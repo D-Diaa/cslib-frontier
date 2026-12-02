@@ -574,6 +574,7 @@ public import CslibFrontier.Foundations.Combinatorics.Multigraph.MinimumSpanning
 public import CslibFrontier.Algorithms.PlantedClique.Representation
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.RotationMap.Tower
 public import CslibFrontier.Computability.Circuit.Boolean.WeightedThreshold.KaneWilliamsB
+public import CslibFrontier.Crypto.Protocols.BulletproofIPA
 public import CslibFrontier.Crypto.Primitives.Garbling.FreeXOR.Simulator
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.PolyTimeListBinaryLookup
 public import CslibFrontier.Logics.FirstOrder.Operator.LeastFixedPoint.Definability
