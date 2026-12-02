@@ -6,6 +6,7 @@ Authors: Christian Reitwiessner
 
 module
 
+import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CandidateScan
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CursorMoves
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTerminalProc
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTour
@@ -303,7 +304,7 @@ example :
     let row : ForwardTerminal.Row 3 := ⟨task, default, ⟨2, 1, 7⟩⟩
     let inv : Invocation 3 1 := ⟨⟨3, 5, some row⟩, .row .enter, none, .test, []⟩
     let arg (ordinal : Option ℕ) (signal : Fin 2) : Parameters 3 1 :=
-      ⟨inv, .inr (.inr (.inr ordinal, ⟨signal, 0⟩)), none⟩
+      ⟨inv, .inr (.inr (.inr (.inl ordinal), ⟨signal, 0⟩)), none⟩
     let oracle (_ : Route 1) (state : ℕ) : ForwardTerminal.Reply 1 × ℕ :=
       (.inr (toDig 1), state + 1)
     clampAsk (arg (some 7) 0) (some 2) = .inr (.inr (.inl (.unscaled false), ⟨0, 2⟩)) ∧
@@ -311,3 +312,20 @@ example :
       (arg (some 7) 0).clampShift = (arg none 0).clampShift + 4 ∧
       ((clampController 3 1 4).script (arg none 1)).run oracle 5 = (.inr zeroDig, 5) := by
   exact ⟨rfl, rfl, rfl, rfl⟩
+
+open ForwardTerminal ForwardTerminal.ContributionStack Turing.MultiTapeTM in
+-- A raw entry read replaces the retained ordinal. Both scheduled operands inherit the
+-- raw index without applying another group step.
+example (p : EstimatorParams) :
+    let task : RowTaskData 3 := ⟨⟨0, 1, 1, 1, 1, [], []⟩, 0, .bin, false⟩
+    let row : ForwardTerminal.Row 3 := ⟨task, default, ⟨8, 2, 1⟩⟩
+    let ctx : Context 3 := ⟨3, 5, some row⟩
+    let call : RowSignalRead := ⟨1, 3⟩
+    let addressed : Route 1 := rowReadRoute false (some 7) call
+    let child (op : RowReadKind) : Route 1 := .inr (.inr (.inl op, call))
+    let reconstruct (active : Route 1) :=
+      ProcSystem.reconstruct (fun (_ : Unit) => ctx) (fun c q => c.step p 0 1 q)
+        ((active.replay.getD (.row .enter), [(addressed.replay.getD (.row .enter), ())]), ())
+    (reconstruct (child .increment)).query = some ⟨8, 2, 7⟩ ∧
+      (reconstruct (child .previousEntry)).query = some ⟨8, 2, 7⟩ := by
+  exact ⟨rfl, rfl⟩
