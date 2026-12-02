@@ -327,5 +327,7 @@ example (p : EstimatorParams) :
       ProcSystem.reconstruct (fun (_ : Unit) => ctx) (fun c q => c.step p 0 1 q)
         ((active.replay.getD (.row .enter), [(addressed.replay.getD (.row .enter), ())]), ())
     (reconstruct (child .increment)).query = some ⟨8, 2, 7⟩ ∧
-      (reconstruct (child .previousEntry)).query = some ⟨8, 2, 7⟩ := by
-  exact ⟨rfl, rfl⟩
+      (reconstruct (child .previousEntry)).query = some ⟨8, 2, 7⟩ ∧
+      (reconstruct (resolvedUpdateRoute (some 9) call)).query = some ⟨8, 2, 9⟩ ∧
+      resolvedUpdateRoute (K := 1) none call = .inl (.inr none) := by
+  exact ⟨rfl, rfl, rfl, rfl⟩

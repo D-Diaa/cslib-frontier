@@ -656,6 +656,12 @@ theorem run_descriptorKeptIndexProc {S : Type} (m l K N : ℕ) (q : KeptVisitInp
   rw [descriptorKeptIndexProc, Proc.script_comap]
   exact CandidateRow.run_keptProc none someOrdinal_space _ q.ordinal retained hnoop hkeep
 
+/-- A returned candidate index is in range even when the retention replies are arbitrary. -/
+theorem lt_of_res_descriptorKeptIndexProc {m l K N : ℕ} {q : KeptVisitInput} {i : ℕ}
+    (h : (descriptorKeptIndexProc m l K N).Res q (some i)) :
+    i < descriptorCandidateCount m l K N (groups q.budget) q.producingGroup :=
+  CandidateRow.lt_of_res_keptProc none someOrdinal_space h
+
 /-- A waiting index scan uses a no-op or an in-range retention request. Its saved frame,
 encoded request and delimiter take space linear in the producing group's slack. -/
 theorem descriptorKeptIndexProc_saves (m l K N : ℕ) :
@@ -831,8 +837,7 @@ theorem descriptorKeptRouteProc_res {m l K N : ℕ} {q : KeptVisitInput} {r : �
       (fun i => i < descCount m l N (dyadicSlack g j)) := by
   obtain ⟨_ | i, hi, he⟩ := h
   · cases he
-  have hb := CandidateRow.lt_of_res_keptProc none someOrdinal_space
-    (N := descriptorCandidateCount m l K N (groups q.budget) q.producingGroup) hi
+  have hb := lt_of_res_descriptorKeptIndexProc (m := m) (l := l) (K := K) (N := N) (q := q) hi
   rw [show r = descriptorCandidateRoute K (groups q.budget) q.producingGroup i
     from Option.some.inj he]
   exact candidateRoute_bounds hb
@@ -1906,7 +1911,7 @@ noncomputable def descriptorOldOrdinalProc :
     Proc Proc.encBoundPos encDescriptorRepRequest encBool (encOption encNat) :=
   (oldOrdinalSearch.comap (encP' := Proc.encBoundPos) (fun p => (p.1, 0))
     (budget_prod (fst encNat encNat) (budget_const 0))).mapAsk
-    (fun p => p.2.elim none (fun i => some (.inr (p.1.2, i))))
+    (fun ((_, candidate), ordinal) => ordinal.elim none (fun i => some (.inr (candidate, i))))
     (optionElimSnd (budget_const none)
       (budget_comp_linear descriptorRep_equal_space
         (budget_prod (fst Proc.encBoundPos encNat).snd' (snd Proc.encBoundPos encNat))))
