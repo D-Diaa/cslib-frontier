@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Algorithms.WordRAM.MatroidIntersection.ExchangeRows
+import CslibFrontier.Computability.WordRAM.Call
 import CslibFrontier.Computability.WordRAM.RegisterFrame
 import CslibFrontier.Computability.WordRAM.Subroutine
 import CslibFrontier.Foundations.Data.List.Filter
@@ -74,17 +75,20 @@ private theorem scanSegment_exec {r w lim Q : ℕ} (g : Fin 9 ↪ Fin r) (b : Bl
       (Q * (b.length - I.card) * (if pairs then I.card else 1) +
         (if pairs then 8 * b.length + (20 * b.length + 1) * I.card else 20 * b.length) + 3) ∧
       TableOutput g lim d z (segmentWords pairs indep I) ∧ RowRegisters g b none z := by
+  let counter : Fin 9 := if pairs then 1 else 2
+  let a := d.set (g counter) (d.regs (g 3))
+  have run : Exec w (Code.op (B := .standard) (.copy (g counter) (g 3))) d a 1 := Exec.copy
+  have af {j : Fin 9} (h : j ≠ counter) : a.regs (g j) = d.regs (g j) :=
+    Function.update_of_ne (g.injective.ne h) _ _
+  have pa : RowRegisters g b none a := ⟨(af (by cases pairs <;> decide)).trans p.base, by simp,
+    (af (by cases pairs <;> decide)).trans p.zero, (af (by cases pairs <;> decide)).trans p.one,
+    (af (by cases pairs <;> decide)).trans p.size⟩
+  have ac := af (j := 7) (by cases pairs <;> decide)
+  have reset : a.regs (g counter) = 0 := by simp [a, p.zero]
   cases pairs with
   | false =>
-    let a := d.set (g 2) (d.regs (g 3))
-    have run : Exec w (Code.op (B := .standard) (.copy (g 2) (g 3))) d a 1 := Exec.copy
-    have af {j : Fin 9} (h : j ≠ 2) : a.regs (g j) = d.regs (g j) :=
-      Function.update_of_ne (g.injective.ne h) _ _
-    have pa : RowRegisters g b none a := ⟨(af (by decide)).trans p.base, by simp,
-      (af (by decide)).trans p.zero, (af (by decide)).trans p.one, (af (by decide)).trans p.size⟩
-    have ac := af (j := 7) (by decide)
     obtain ⟨z, he, hout, _, hf⟩ := scanOutside_exec g b indep ask hr I none (by simp)
-      a (run.bounded hb) pa (by simp [a, p.zero]) hm hw (ac ▸ hs)
+      a (run.bounded hb) pa reset hm hw (ac ▸ hs)
       (by simpa [ac, segmentWords, ← List.map_eq_flatMap] using hc)
     obtain ⟨_, houtlen⟩ := (List.nodup_finRange b.length).length_filter_mem_finset
       (by simp : I ⊆ (List.finRange b.length).toFinset)
@@ -95,20 +99,10 @@ private theorem scanSegment_exec {r w lim Q : ℕ} (g : Fin 9 ↪ Fin r) (b : Bl
         by simpa [ac, segmentWords, ← List.map_eq_flatMap] using hout.array, ?_⟩
       intro j hj hother
       exact hout.frame _ hj (by simpa [ac, segmentWords, ← List.map_eq_flatMap] using hother)
-    · exact ⟨(hf 0 (by decide) (by decide) (by decide) (by decide)).trans pa.base, by simp,
-        (hf 3 (by decide) (by decide) (by decide) (by decide)).trans pa.zero,
-        (hf 4 (by decide) (by decide) (by decide) (by decide)).trans pa.one,
-        (hf 6 (by decide) (by decide) (by decide) (by decide)).trans pa.size⟩
+    · exact pa.frame hf
   | true =>
-    let a := d.set (g 1) (d.regs (g 3))
-    have run : Exec w (Code.op (B := .standard) (.copy (g 1) (g 3))) d a 1 := Exec.copy
-    have af {j : Fin 9} (h : j ≠ 1) : a.regs (g j) = d.regs (g j) :=
-      Function.update_of_ne (g.injective.ne h) _ _
-    have pa : RowRegisters g b none a := ⟨(af (by decide)).trans p.base, by simp,
-      (af (by decide)).trans p.zero, (af (by decide)).trans p.one, (af (by decide)).trans p.size⟩
-    have ac := af (j := 7) (by decide)
     obtain ⟨z, he, hout, pz, _⟩ := scanPairs_exec g b indep ask hr I a
-      (run.bounded hb) pa (by simp [a, p.zero]) hm hw (ac ▸ hs)
+      (run.bounded hb) pa reset hm hw (ac ▸ hs)
       (by simpa [ac, segmentWords] using hc)
     refine ⟨z, (run.within.seq he).mono ?_, ?_, pz⟩
     · simp only [↓reduceIte]
@@ -130,28 +124,21 @@ private theorem collectSegment_exec {r w lim Q : ℕ} (g : Fin 9 ↪ Fin r) (b :
       RowRegisters g b none (z.comap bank) ∧
       z.regs (boundary stop) = z.regs (bank (g 7)) ∧
       ∀ j : Fin 5, j ≠ stop → z.regs (boundary j) = d.regs (boundary j) := by
-  obtain ⟨a, run, hout, pa⟩ :=
-    scanSegment_exec g b pairs indep ask hr I (d.comap bank) (hb.comap bank) p hm hw hs hc
-  let u := a.extend bank d
-  have he := run.rename (x := d) bank.injective
+  obtain ⟨u, he, ⟨hout, pa⟩, hframe⟩ := ExecWithin.rename_post (f := bank) (x := d) bank.injective
+    (scanSegment_exec g b pairs indep ask hr I (d.comap bank) (hb.comap bank) p hm hw hs hc)
   let z := u.set (boundary stop) (u.regs (bank (g 7)))
   have copy : Exec w (Code.op (B := .standard) (.copy (boundary stop) (bank (g 7)))) u z 1 :=
     Exec.copy
-  have ua (i : Fin r) : u.regs (bank i) = a.regs i :=
-    Data.extend_regs_of_eq bank.injective a d i _ rfl
-  have za (i : Fin r) : z.regs (bank i) = a.regs i :=
-    (Function.update_of_ne (bank_ne i stop) _ _).trans (ua i)
-  have hz : z.comap bank = a := by
-    ext i
-    · exact za i
-    · rfl
+  have hz : z.comap bank = u.comap bank :=
+    Data.comap_set_of_forall_ne u _ _ (fun j => bank_ne j stop)
+  have hc₇ : z.regs (bank (g 7)) = u.regs (bank (g 7)) := Function.update_of_ne (bank_ne _ _) _ _
   refine ⟨z, (he.seq copy.within).mono (by omega), ?_, hz ▸ pa, ?_, ?_⟩
-  · exact ⟨(za (g 7)).trans hout.cursor, hout.array, hout.frame⟩
-  · exact (Function.update_self ..).trans ((ua _).trans (za _).symm)
+  · exact ⟨hc₇.trans hout.cursor, hout.array, hout.frame⟩
+  · exact (Function.update_self ..).trans hc₇.symm
   · intro j hj
     have ne : boundary (r := r) j ≠ boundary stop := fun h => hj ((Fin.castAddEmb r).injective h)
     simpa [z, Function.update_of_ne ne] using
-      Data.extend_regs_of_forall_ne a d (boundary j) (fun i => bank_ne i j)
+      hframe (boundary j) (fun i => bank_ne i j)
 
 /-- From a bounded machine holding the current-set bitmap and output cursor, run the four filters
 of the existing solver. The first five registers delimit their raw word arrays. The instruction
@@ -190,10 +177,8 @@ theorem buildExchangeTables_exec {r w limit Q₁ Q₂ : ℕ} (g : Fin 9 ↪ Fin 
     Exec.copy
   have dc (i : Fin r) : d₀.regs (bank i) = d.regs (bank i) :=
     Function.update_of_ne (bank_ne i 0) _ _
-  have dregs : d₀.comap bank = d.comap bank := by
-    ext i
-    · exact dc i
-    · rfl
+  have dregs : d₀.comap bank = d.comap bank :=
+    Data.comap_set_of_forall_ne d _ _ (fun j => bank_ne j 0)
   have ds : d₀.regs (bank (g 7)) = start := dc _
   have hzero : d₀.regs (boundary 0) = start := by simp [d₀]
   have o₀ : TableOutput (g.trans bank) limit d d₀ [] := TableOutput.empty ds rfl
