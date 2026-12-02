@@ -1148,14 +1148,10 @@ private theorem budget_advance {word : X → ℕ} {k : X → Node}
   intro x
   cases word x <;> simp [advance, move]
 
-/-- With its digit supplied, a forward assembly request returns the next reply and shared word
-within the common workspace. The precision itself must fit that workspace. -/
-theorem budget_reply_step {word : X → ℕ} {k : X → Node}
-    (ht : ComputableInSpace t encX encNat B) (hd : ComputableInSpace d encX (encFinite Dig) B)
-    (hw : ComputableInSpace word encX encNat B) (hk : ComputableInSpace k encX encNode B)
-    (htB : t ≼ B) :
+private theorem budget_moveReply {word : X → ℕ} {edge : X → Option (ℕ × Node)}
+    (hw : ComputableInSpace word encX encNat B) (he : ComputableInSpace edge encX encAdvance B) :
     ComputableInSpace (fun x =>
-      let (reply, newWord, _) := reply (t x) (fun (_ : Unit) _ => d x) (.step (k x)) (word x, ())
+      let (reply, newWord, _) := moveReply (word x, ()) (edge x)
       (reply, newWord)) encX (encPair encAnswer encNat) B := by
   let er := encPair encNat encNode
   let eo := encPair encAnswer encNat
@@ -1167,16 +1163,246 @@ theorem budget_reply_step {word : X → ℕ} {k : X → Node}
   have hsome : ComputableInSpace (fun (_, w, k) => (some (.inr k), w)) (encPair encNat er) eo
       (fun x => (encPair encNat er x).length) :=
     budget_prod hnode hs.fst'
-  have ha := budget_advance ht hd hw hk htB
-  have h := budget_comp_linear (optionElimSnd hnone hsome) (budget_prod hw ha)
+  have h := budget_comp_linear (optionElimSnd hnone hsome) (budget_prod hw he)
   refine h.of_enc_eq ?_
   intro x
-  cases ha' : advance (t x) (fun _ => d x) (word x, k x) with
-  | none => simp only [reply, ha', moveReply]; rfl
-  | some a =>
-    rcases a with ⟨w, node⟩
-    simp only [reply, ha', moveReply]
-    rfl
+  cases edge x with
+  | none => rfl
+  | some a => rcases a with ⟨w, node⟩; rfl
+
+/-- With its digit supplied, a forward assembly request returns the next reply and shared word
+within the common workspace. The precision itself must fit that workspace. -/
+private theorem budget_reply_step {word : X → ℕ} {k : X → Node}
+    (ht : ComputableInSpace t encX encNat B) (hd : ComputableInSpace d encX (encFinite Dig) B)
+    (hw : ComputableInSpace word encX encNat B) (hk : ComputableInSpace k encX encNode B)
+    (htB : t ≼ B) :
+    ComputableInSpace (fun x =>
+      let (reply, newWord, _) := reply (t x) (fun (_ : Unit) _ => d x) (.step (k x)) (word x, ())
+      (reply, newWord)) encX (encPair encAnswer encNat) B := by
+  exact budget_moveReply hw (budget_advance ht hd hw hk htB)
+
+-- Oversized inverse additions cannot be predecessors of a legal forward step.
+private def recoverWithin (t : ℕ) (word : ℕ) (k : Node) (c : Candidate) : Option (ℕ × Node) :=
+  if (match k with
+    | .suffix i _ => decide (i ≤ t + 5)
+    | _ => true) then recover t (word, k) c else none
+
+private theorem back_eq_within (t : ℕ) (read : ℕ → Dig) (word : ℕ) (k : Node) (c : Candidate) :
+    back t read (word, k) c = (recoverWithin t word k c).filter
+      fun u => decide (index t u.2 = c ∧ advance t read u = some (word, k)) := by
+  cases k with
+  | pending | done => rfl
+  | suffix i w =>
+    by_cases h : i ≤ t + 5
+    · simp [recoverWithin, h, back]
+    · have hnone : back t read (word, .suffix i w) c = none := by
+        cases hv : back t read (word, .suffix i w) c with
+        | none => rfl
+        | some u => exact (h (advance_spec (back_eq_some.mp hv).1).1.1).elim
+      simp [recoverWithin, h, hnone]
+
+private theorem budget_inverseWeight (ht : ComputableInSpace t encX encNat B)
+    (hi : ComputableInSpace i encX encNat B) (hw : ComputableInSpace w encX encNat B)
+    (hd : ComputableInSpace d encX (encFinite Dig) B) (htB : t ≼ B) :
+    ComputableInSpace (fun x =>
+      if 0 < i x ∧ i x ≤ t x + 5 then
+        ((suffixAt (i x) (w x)).unstep (d x)).map fun r =>
+          (0, Node.pending (i x - 1) r.word (d x))
+      else none) encX encAdvance B := by
+  let ep := encPair encNat (encFinite Dig)
+  have hc := fst ep encScoreSuffix
+  have hr := snd ep encScoreSuffix
+  let sz := fun x => (encPair ep encScoreSuffix x).length
+  have hn := (encNode_pending_inSpace hc.fst'
+    (encScoreSuffix_word_budget hr) hc.snd').weaken
+    ((BigOLe.refl sz).add ((BigOLe.refl sz).add (BigOLe.refl sz)))
+  have hsome := budget_optionSome (budget_prod (budget_const (encB := encNat) 0) hn)
+  have hrecover := ScoreSuffix.budget_unstep
+    (encScoreSuffix_mk_budget (budget_edgeWeight ht hi htB) hw) hd
+  have hin := budget_prod (budget_prod (budget_natSub hi (budget_const 1)) hd) hrecover
+  have hmap := budget_comp_linear (optionElimSnd (budget_const (encB := encAdvance) none) hsome) hin
+  have hok := budget_boolAnd (budget_natLt (budget_const 0) hi)
+    (budget_natLe hi (budget_natAdd ht (budget_const 5)))
+  refine (budget_ite hok hmap (budget_const none)).of_enc_eq ?_
+  intro x
+  by_cases h : 0 < i x ∧ i x ≤ t x + 5
+  · simp only [h, decide_eq_true_eq, Bool.and_eq_true, suffixAt, min_eq_left h.2]
+    cases (ScoreSuffix.mk (2 ^ i x) (w x)).unstep (d x) <;> rfl
+  · simp [h]
+
+private noncomputable abbrev encReverseCtx := encPair encNat (encPair encNat encCandidate)
+
+private theorem recoverWithin_inSpace :
+    let encIn := encPair encReverseCtx encNode
+    ComputableInSpace (fun ((t, word, c), k) => recoverWithin t word k c)
+      encIn encAdvance fun x => x.1.1 + (encIn x).length := by
+  let es := encPair encReverseCtx encOffsetFields
+  let encIn := encPair encReverseCtx encNode
+  let Bs (x : (ℕ × ℕ × Candidate) × ℕ × ℕ) := x.1.1 + (es x).length
+  have hBs : (fun x => (es x).length) ≼ Bs := .of_le fun _ => Nat.le_add_left _ _
+  have hsc := (fst encReverseCtx encOffsetFields).weaken hBs
+  have hsf := (snd encReverseCtx encOffsetFields).weaken hBs
+  have hdigit := budget_comp_linear encCandidate_digit_field0?_inSpace hsc.snd'.snd'
+  have hword := budget_natIsZero hsc.snd'.fst'
+  have hd := budget_optionGetD (toDig 0) hdigit
+  have hs := budget_inverseWeight hsc.fst' hsf.fst' hsf.snd' hd
+    (.of_le fun _ => Nat.le_add_right _ _)
+  have hs := budget_ite (budget_boolAnd hword (budget_optionIsSome hdigit)) hs
+    (budget_const none)
+  have hpc := fst encReverseCtx encPendingFields
+  have hpf := snd encReverseCtx encPendingFields
+  have hp := (encNode_suffix_inSpace hpf.fst' hpf.snd'.fst').weaken
+    ((BigOLe.refl _).add (BigOLe.refl _))
+  have hp := budget_ite (budget_boolAnd (budget_natIsZero hpc.snd'.fst')
+    (budget_comp_linear encCandidate_read_matches_inSpace hpc.snd'.snd'))
+    (budget_optionSome (budget_prod (budget_const (encB := encNat) 0) hp))
+    (budget_const none)
+  have hdc := fst encReverseCtx encUnit
+  have hsum := budget_comp_linear encCandidate_sum_field0?_inSpace hdc.snd'.snd'
+  have hoff := budget_natAdd hdc.fst' (budget_const 5)
+  have hdst := (encNode_suffix_inSpace hoff (budget_optionGetD 0 hsum)).weaken
+    ((BigOLe.refl _).add (BigOLe.refl _))
+  have hf := budget_ite (budget_optionIsSome hsum)
+    (budget_optionSome (budget_prod (budget_const (encB := encNat) 0) hdst))
+    (budget_const none)
+  have h := encNode_elim_inSpace hs hp hf
+  refine (h.of_enc_eq ?_).weaken ?_
+  · rintro ⟨⟨t, word, c⟩, k⟩
+    cases k with
+    | suffix i w =>
+      cases word <;> cases i <;> cases c <;>
+        simp [recoverWithin, recover, encNode_elim, encNode_toSum,
+          encCandidate_digit_field0?]
+    | pending i w d =>
+      cases word <;> cases c <;> rfl
+    | done =>
+      cases c <;> simp [recoverWithin, recover, encNode_elim, encNode_toSum,
+        encCandidate_sum_field0?]
+  · refine ⟨5, ?_⟩
+    rintro ⟨⟨t, word, c⟩, k⟩
+    cases k <;> simp only [encNode_elim, encNode_toSum, encNode_apply, Sum.elim_inl,
+      Sum.elim_inr, encSum_inl, encSum_inr, length_encPair, List.length_cons,
+      es, encOffsetFields, encPendingFields, Bs] <;> omega
+
+private noncomputable abbrev encBackCtx :=
+  encPair encEdgeCtx (encPair (encPair encNat encNode) encCandidate)
+
+private theorem filterRecovered_inSpace :
+    let encIn := encPair encBackCtx (encPair encNat encNode)
+    ComputableInSpace (fun (((t, d), v, c), u) =>
+      if index t u.2 = c ∧ advance t (fun _ => d) u = some v then some u else none)
+      encIn encAdvance fun x => x.1.1.1 + (encIn x).length := by
+  let ev := encPair encNat encNode
+  let encIn := encPair encBackCtx ev
+  let size := fun x => x.1.1.1 + (encIn x).length
+  have hb : (fun x => (encIn x).length) ≼ size := .of_le fun _ => Nat.le_add_left _ _
+  have hx := (fst encBackCtx ev).weaken hb
+  have hu := (snd encBackCtx ev).weaken hb
+  have ht := hx.fst'.fst'
+  have hd := hx.fst'.snd'
+  have hidx := budget_comp_linear index_inSpace (budget_prod
+    (encControlParams_mk_budget ht (budget_const 0) (budget_const 0)) hu.snd')
+  have hc := budget_decideEq hidx hx.snd'.snd'
+  have ha := budget_advance ht hd hu.fst' hu.snd' (.of_le fun _ => Nat.le_add_right _ _)
+  have he := budget_decideEq ha (budget_optionSome hx.snd'.fst')
+  refine (budget_ite (budget_boolAnd hc he) (budget_optionSome hu)
+    (budget_const none)).of_enc_eq ?_
+  rintro ⟨⟨⟨t, d⟩, v, c⟩, u⟩
+  simp only [Bool.and_eq_true, decide_eq_true_eq, control, Prod.eta]
+  by_cases he : index t u.2 = c <;> simp [he, encAdvance, ev]
+
+private theorem filterRecovery_inSpace :
+    let encIn := encPair encBackCtx encAdvance
+    ComputableInSpace (fun (((t, d), v, c), recovered) =>
+      recovered.filter fun u => decide (index t u.2 = c ∧ advance t (fun _ => d) u = some v))
+      encIn encAdvance fun x => x.1.1.1 + (encIn x).length := by
+  let encIn := encPair encBackCtx encAdvance
+  obtain ⟨_, hnone⟩ := (budget_const (encIn := encBackCtx) (encB := encAdvance)
+    (Bs := fun _ => 0) none).exists_inO
+  obtain ⟨_, hsome⟩ := filterRecovered_inSpace.exists_inO
+  have h := of_inO (ComputableInO.optionElimSnd hnone hsome)
+  refine (h.of_enc_eq ?_).weaken ?_
+  · rintro ⟨⟨⟨t, d⟩, v, c⟩, _ | u⟩
+    · rfl
+    · simp [Option.filter]
+  · refine ⟨2, ?_⟩
+    rintro ⟨⟨⟨t, d⟩, v, c⟩, _ | u⟩ <;>
+      simp only [encAdvance, Option.elim_none, Option.elim_some, length_encPair,
+        encOption_some, List.length_cons] <;> omega
+
+private theorem budget_back {word : X → ℕ} {k : X → Node} {c : X → Candidate}
+    (ht : ComputableInSpace t encX encNat B) (hd : ComputableInSpace d encX (encFinite Dig) B)
+    (hw : ComputableInSpace word encX encNat B) (hk : ComputableInSpace k encX encNode B)
+    (hc : ComputableInSpace c encX encCandidate B) (htB : t ≼ B) :
+    ComputableInSpace (fun x => back (t x) (fun _ => d x) (word x, k x) (c x))
+      encX encAdvance B := by
+  have hin := budget_prod (budget_prod ht (budget_prod hw hc)) hk
+  have hr := budget_comp recoverWithin_inSpace hin (htB.add hin.length_le)
+  have hctx := budget_prod (budget_prod ht hd) (budget_prod (budget_prod hw hk) hc)
+  have ha := budget_prod hctx hr
+  refine (budget_comp filterRecovery_inSpace ha (htB.add ha.length_le)).of_enc_eq ?_
+  intro x
+  exact congrArg encAdvance (back_eq_within (t x) (fun _ => d x) (word x) (k x) (c x))
+
+/-- With its digit supplied, a reverse assembly request checks its candidate and restores the
+word on rejection within the common workspace. The precision itself must fit that workspace. -/
+private theorem budget_reply_pre {word : X → ℕ} {k : X → Node} {c : X → Candidate}
+    (ht : ComputableInSpace t encX encNat B) (hd : ComputableInSpace d encX (encFinite Dig) B)
+    (hw : ComputableInSpace word encX encNat B) (hk : ComputableInSpace k encX encNode B)
+    (hc : ComputableInSpace c encX encCandidate B) (htB : t ≼ B) :
+    ComputableInSpace (fun x =>
+      let (reply, newWord, _) :=
+        reply (t x) (fun (_ : Unit) _ => d x) (.pre (k x) (c x)) (word x, ())
+      (reply, newWord)) encX (encPair encAnswer encNat) B := by
+  exact budget_moveReply hw (budget_back ht hd hw hk hc htB)
+
+private noncomputable abbrev encReplyCtx := encPair encEdgeCtx encNat
+
+private theorem replyCore_inSpace :
+    let encIn := encPair encReplyCtx encRequest
+    ComputableInSpace (fun (((t, d), w), q) =>
+      let (reply, newWord, _) := reply t (fun (_ : Unit) _ => d) q (w, ())
+      (reply, newWord)) encIn (encPair encAnswer encNat)
+      fun x => x.1.1.1 + (encIn x).length := by
+  let es := encPair encReplyCtx encNode
+  let ep := encPair encReplyCtx (encPair encNode encCandidate)
+  let eo := encPair encAnswer encNat
+  let Bs (x : ((ℕ × Dig) × ℕ) × Node) := x.1.1.1 + (es x).length
+  let Bp (x : ((ℕ × Dig) × ℕ) × Node × Candidate) := x.1.1.1 + (ep x).length
+  have hBs : (fun x => (es x).length) ≼ Bs := .of_le fun _ => Nat.le_add_left _ _
+  have hBp : (fun x => (ep x).length) ≼ Bp := .of_le fun _ => Nat.le_add_left _ _
+  have hsc := (fst encReplyCtx encNode).weaken hBs
+  have hs := budget_reply_step hsc.fst'.fst' hsc.fst'.snd' hsc.snd'
+    ((snd encReplyCtx encNode).weaken hBs) (.of_le fun _ => Nat.le_add_right _ _)
+  have hc := fst encReplyCtx encUnit
+  have hnone : ComputableInSpace (fun (((_, _), w), _) => (none, w))
+      (encPair encReplyCtx encUnit) eo (fun x => (encPair encReplyCtx encUnit x).length) :=
+    budget_prod (budget_const none) hc.snd'
+  have hpc := (fst encReplyCtx (encPair encNode encCandidate)).weaken hBp
+  have hpn := (snd encReplyCtx (encPair encNode encCandidate)).weaken hBp
+  have hp := budget_reply_pre hpc.fst'.fst' hpc.fst'.snd' hpc.snd' hpn.fst' hpn.snd'
+    (.of_le fun _ => Nat.le_add_right _ _)
+  have h := encRequest_elim_inSpace hnone hs hp
+  refine (h.of_enc_eq ?_).weaken ?_
+  · rintro ⟨⟨⟨t, d⟩, w⟩, q⟩
+    cases q <;> rfl
+  · refine ⟨5, ?_⟩
+    rintro ⟨⟨⟨t, d⟩, w⟩, q⟩
+    cases q <;> simp only [encRequest_elim, encRequest_toSum, encRequest_apply, Sum.elim_inl,
+      Sum.elim_inr, encSum_inl, encSum_inr, length_encPair, List.length_cons,
+      es, ep, Bs, Bp] <;> omega
+
+/-- A supplied digit suffices to interpret any assembly request, including an inverse check.
+The local workspace covers the precision and all inputs. Rejected edges return the original word. -/
+theorem budget_reply {word : X → ℕ} {q : X → Request}
+    (ht : ComputableInSpace t encX encNat B) (hd : ComputableInSpace d encX (encFinite Dig) B)
+    (hw : ComputableInSpace word encX encNat B) (hq : ComputableInSpace q encX encRequest B)
+    (htB : t ≼ B) :
+    ComputableInSpace (fun x =>
+      let (reply, newWord, _) := reply (t x) (fun (_ : Unit) _ => d x) (q x) (word x, ())
+      (reply, newWord)) encX (encPair encAnswer encNat) B := by
+  have hin := budget_prod (budget_prod (budget_prod ht hd) hw) hq
+  exact budget_comp replyCore_inSpace hin (htB.add hin.length_le)
 
 end EdgeSpace
 
