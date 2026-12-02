@@ -699,6 +699,23 @@ private theorem flipOracle_correct : flipTour.Oracle (Legal' 1 1) (fun _ => True
     rcases k with p | (_ | ⟨c, w⟩) | ⟨q, w⟩ <;>
       simp [flipTour, tour, flipOracle, callUp, upResult, flipMove]
 
+open Cslib.StreamArithmetic in
+-- Routing through the actual motion oracle flips the cursor in both directions. The attached
+-- score word survives both requests, even though neither request supplies a score digit.
+example :
+    let read (_ : Node) (_ : Bool) (_ : ℕ) := toDig 0
+    ScoreTerminalTour.reply flipTour 5 read flipOracle (.step (.motion (.rdy [0]))) (17, false) =
+      (some (.inr (.motion (.got 0 []))), (17, true)) ∧
+    ScoreTerminalTour.reply flipTour 5 read flipOracle
+      (.pre (.motion (.got 0 [])) (.motion (.inl 0))) (17, true) =
+      (some (.inr (.motion (.rdy [0]))), (17, false)) := by
+  intro read
+  constructor
+  · rw [ScoreTerminalTour.reply_motion_step]
+    rfl
+  · rw [ScoreTerminalTour.reply_motion_pre _ _ _ _ _ _ _ _ (by rfl)]
+    rfl
+
 private def flipStart : Option ℕ → Frame Node Idx
   | none => ⟨.out, 2, 0, .start 0, .exit⟩
   | some tok => ⟨.chk true, 2, tok, .rdy [], .enter⟩

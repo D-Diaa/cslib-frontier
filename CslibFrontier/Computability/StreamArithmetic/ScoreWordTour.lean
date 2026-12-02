@@ -246,9 +246,6 @@ private def terminal : Node → Bool
 /-- A rejected move, a count, or the next score-assembly node. -/
 abbrev Answer := Option (ℕ ⊕ Node)
 
-private def returned (r : Option Answer) : Option Node :=
-  r.join.bind fun x => x.elim (fun _ => none) some
-
 private def control (t finishCount : ℕ) : Tour.Control Node Candidate Request Answer where
   cands := candidates finishCount
   idx := index t
@@ -257,9 +254,9 @@ private def control (t finishCount : ℕ) : Tour.Control Node Candidate Request 
   out := id
   nop := .nop
   ask := .pre
-  got _ _ := returned
+  got _ _ := Tour.answerNode
   askUp := .step
-  gotUp _ := returned
+  gotUp _ := Tour.answerNode
 
 /-- The score assembly graph at precision `t`. A shared word is live only at the terminal;
 the other shared register is the cursor at which to read the digits. -/
@@ -519,7 +516,7 @@ private theorem index_inSpace :
   exact (budget_ite hmatch hyes hnon).of_enc_eq fun ⟨p, k⟩ => by cases k <;> rfl
 
 private theorem returned_inSpace :
-    ComputableInSpace returned (encOption encAnswer) (encOption encNode)
+    ComputableInSpace Tour.answerNode (encOption encAnswer) (encOption encNode)
       fun x => (encOption encAnswer x).length := by
   have hsum := sumElim (encA := encNat) (budget_const none)
     (budget_optionSome (budget_id (enc := encNode) (.refl _)))
@@ -1039,22 +1036,34 @@ theorem reply_reverse_finish {S : Type} (t : ℕ) (read : S → ℕ → Dig) (s 
 
 private theorem moveReply_eq {S : Type} (s : ℕ × S) (o : Option (ℕ × Node)) :
     let r := moveReply s o
-    (returned (some r.1)).map (r.2, ·) = o.map (fun (w, k) => ((w, s.2), k)) ∧
+    (Tour.answerNode (some r.1)).map (r.2, ·) = o.map (fun (w, k) => ((w, s.2), k)) ∧
       (o = none → r.2 = s) := by
-  rcases o with _ | ⟨w, k⟩ <;> simp [moveReply, returned]
+  rcases o with _ | ⟨w, k⟩ <;> simp [moveReply, Tour.answerNode]
+
+/-- A score step's answer describes its successor. A failed step preserves the shared state. -/
+theorem reply_step_spec {S : Type} (t : ℕ) (read : S → ℕ → Dig) (k : Node) (s : ℕ × S) :
+    let r := reply t read (.step k) s
+    (Tour.answerNode (some r.1)).map (r.2, ·) = (tour t read).step (s, k) ∧
+      ((tour t read).step (s, k) = none → r.2 = s) := by
+  have h := moveReply_eq s (advance t (read s.2) (s.1, k))
+  exact ⟨h.1, fun he => h.2 (Option.map_eq_none_iff.mp he)⟩
+
+/-- A score predecessor's answer describes that predecessor. A failed step preserves the
+shared state. -/
+theorem reply_pre_spec {S : Type} (t : ℕ) (read : S → ℕ → Dig) (k : Node)
+    (c : Candidate) (s : ℕ × S) :
+    let r := reply t read (.pre k c) s
+    (Tour.answerNode (some r.1)).map (r.2, ·) = (tour t read).pre (s, k) c ∧
+      ((tour t read).pre (s, k) c = none → r.2 = s) := by
+  have h := moveReply_eq s (back t (read s.2) (s.1, k) c)
+  exact ⟨h.1, fun he => h.2 (Option.map_eq_none_iff.mp he)⟩
 
 /-- The edge interpreter realizes the assembly graph for the predecessor tour. -/
 theorem oracle {S : Type} (t : ℕ) (read : S → ℕ → Dig) :
     (tour t read).Oracle (Legal t) (fun _ => True) (reply t read) where
   nop := by intro s _; rfl
-  ask := by
-    intro k c s _ _ _
-    have h := moveReply_eq s (back t (read s.2) (s.1, k) c)
-    exact ⟨h.1, fun he => h.2 (Option.map_eq_none_iff.mp he)⟩
-  askUp := by
-    intro k s _ _
-    have h := moveReply_eq s (advance t (read s.2) (s.1, k))
-    exact ⟨h.1, fun he => h.2 (Option.map_eq_none_iff.mp he)⟩
+  ask {_ _ _} _ _ _ := reply_pre_spec t read _ _ _
+  askUp {_ _} _ _ := reply_step_spec t read _ _
 
 private theorem exists_frame_bound {S : Type} (t K : ℕ) (read : S → ℕ → Dig) :
     ∃ W, ∀ f, (tour t read).toControl.Legal (Legal t) K f → (encFrame f).length ≤ W := by

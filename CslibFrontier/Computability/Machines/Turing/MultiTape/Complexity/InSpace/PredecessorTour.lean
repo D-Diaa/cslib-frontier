@@ -143,6 +143,10 @@ structure Tour.Control (κ ι φ β : Type) where
   /-- The next node by the answer. -/
   gotUp : κ → Option β → Option κ
 
+/-- Extract a returned node, allowing an absent answer, a rejected move, or a count. -/
+@[expose] def Tour.answerNode {κ : Type} (r : Option (Option (ℕ ⊕ κ))) : Option κ :=
+  r.join.bind fun x => x.elim (fun _ => none) some
+
 /-- A deterministic program on a shared state and a node, paired with the control for traversing
 its predecessors. -/
 structure Tour (σ κ ι φ β : Type) extends Tour.Control κ ι φ β where
