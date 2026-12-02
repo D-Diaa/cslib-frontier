@@ -935,59 +935,46 @@ private theorem NativeLayerScanData.replayAndRecord_runBranch
       (mid.embedTapes lift cells heads).tapes.workTapeSymbols status =
         mid.tapes.workTapeSymbols layout.gate.status :=
     embed_workTapeSymbols_embed lift mid.tapes cells heads layout.gate.status
+  have hUnlift (trace out) (hr : extended.runBranch (root.embedTapes lift cells heads) trace =
+      some out) :
+      ∃ mid, replay.runBranch root trace = some mid ∧ mid.embedTapes lift cells heads = out :=
+    Option.map_eq_some_iff.mp
+      ((replay.runBranch_embedTapes lift cells heads root trace).symm.trans hr)
+  have hRecord trace mid (hr : replay.runBranch root trace = some mid)
+      (hh : mid.Halted) (hs : mid.tapes.workTapeSymbols layout.gate.status = some true) :=
+    let ⟨hc, bound⟩ := hcallback trace mid hr hh hs
+    let ⟨hTime, hTrace, hSpace⟩ := recordNativeLayerSlot_afterReplay tm h kept layout r
+      ⟨seed, totalAt mid⟩ mid (hready trace mid hr hh hs) clock space hc cells heads
+      hblank hhead ready.cursor_word ready.framing_blank hpos
+    And.intro (hTime.mono bound) (And.intro hTrace (@hSpace))
   refine ⟨?_, ?_, ?_, ?_⟩
   · change (finishLayerStepIfSuccessful extended status record).HaltsWithin _ _
     apply finishLayerStepIfSuccessful_haltsWithin extended status record _ replayClock updateClock
       (hreplay.embedTapes lift cells heads)
     intro trace out hr hh hf
-    change (replay.extendTapes lift).runBranch (root.embedTapes lift cells heads) trace =
-      some out at hr
-    rw [runBranch_embedTapes] at hr
-    obtain ⟨mid, hm, rfl⟩ := Option.map_eq_some_iff.mp hr
-    have hmid : mid.Halted := hh
-    have hsuccess := (hstatus mid).symm.trans hf
-    obtain ⟨hc, hb⟩ := hcallback trace mid hm hmid hsuccess
-    obtain ⟨hclock, _, _⟩ := recordNativeLayerSlot_afterReplay tm h kept layout r
-      ⟨seed, totalAt mid⟩ mid (hready trace mid hm hmid hsuccess) clock space hc cells heads
-      hblank hhead ready.cursor_word ready.framing_blank hpos
-    exact hclock.mono hb
+    obtain ⟨mid, hm, rfl⟩ := hUnlift trace out hr
+    exact (hRecord trace mid hm hh ((hstatus mid).symm.trans hf)).1
   · intro trace mid hr hh success
     let embedded := mid.embedTapes lift cells heads
-    obtain ⟨hc, _⟩ := hcallback trace mid hr hh success
-    obtain ⟨_, ⟨after, hafter, hu⟩, _⟩ := recordNativeLayerSlot_afterReplay tm h kept layout r
-      ⟨seed, totalAt mid⟩ mid (hready trace mid hr hh success) clock space hc cells heads
-      hblank hhead ready.cursor_word ready.framing_blank hpos
+    obtain ⟨_, ⟨after, hafter, hu⟩, _⟩ := hRecord trace mid hr hh success
     have he : extended.runBranch (root.embedTapes lift cells heads) trace = some embedded := by
-      change (replay.extendTapes lift).runBranch _ trace = _
-      rw [runBranch_embedTapes, hr]
+      rw [replay.runBranch_embedTapes lift cells heads root trace, hr]
       rfl
     have hhalt : embedded.Halted := hh
     have htag : Dispatch.selected (layerSucceededChoice status) embedded = true := by
       change (embedded.tapes.workTapeSymbols status == some true) = true
       exact beq_iff_eq.mpr ((hstatus mid).trans success)
-    have htail (indices : List ℕ) :
-        finish.runBranch (Sequential.start finish embedded) (0 :: indices) =
-          (record.runBranch (Sequential.start record embedded) indices).map
-            (Dispatch.embed (State := LayerContinuationState _) true) := by
-      change (dispatch (layerContinuationCase record) (layerSucceededChoice status)).runBranch
-        (Dispatch.entry _ embedded) (0 :: indices) = _
-      rw [Dispatch.runBranch_entry, htag, ite_eq_left (show (0 : ℕ) = 0 from rfl)]
-      rfl
     refine ⟨final mid, rfl, (ready.recordReplay (hready trace mid hr hh success) none).1,
       after, ?_, ?_⟩
-    · apply Sequential.runBranch_append extended finish he hhalt
-      rw [htail]
-      exact congrArg (Option.map (Dispatch.embed (State := LayerContinuationState _) true))
-        hafter
+    · apply (finishLayerStepIfSuccessful_runBranch_iff extended status record
+        (root.embedTapes lift cells heads) (final mid) rfl _).mpr
+      refine ⟨trace, embedded, after, ?_⟩
+      rw [htag]
+      exact ⟨_, rfl, he, hhalt, hafter, rfl⟩
     · intro other stopped ho hstop
-      change (extended.seq finish).runBranch (Sequential.left finish
-        (root.embedTapes lift cells heads)) (trace ++ (0 :: other)) = some stopped at ho
-      rw [Sequential.runBranch_suffix extended finish he hhalt, htail] at ho
-      obtain ⟨outer, houter, rfl⟩ := Option.map_eq_some_iff.mp ho
-      obtain ⟨out, hrun, rfl⟩ := Option.map_eq_some_iff.mp houter
-      have hh' : (Dispatch.embed (State := LayerContinuationState _) true out).Halted :=
-        Option.map_eq_none_iff.mp hstop
-      obtain ⟨heq, rfl⟩ := hu other out hrun ((Dispatch.embed_halted_iff true out).mp hh')
+      obtain ⟨out, hrun, hh', rfl⟩ :=
+        finishLayerStepIfSuccessful_suffix extended status record he hhalt htag stopped ho hstop
+      obtain ⟨heq, rfl⟩ := hu other out hrun hh'
       exact ⟨heq, rfl⟩
   · intro trace out hout hsuccess hrun
     have hhalt : (Sequential.right (First := Replay) out).Halted :=
@@ -996,17 +983,10 @@ private theorem NativeLayerScanData.replayAndRecord_runBranch
       (finishLayerStepIfSuccessful_trace_cases extended status record
         (root.embedTapes lift cells heads) trace (Sequential.right out) hhalt hrun).resolve_left
           (fun h => h hsuccess)
-    change (replay.extendTapes lift).runBranch (root.embedTapes lift cells heads) before =
-      some embedded at hb
-    rw [runBranch_embedTapes] at hb
-    obtain ⟨mid, hm, rfl⟩ := Option.map_eq_some_iff.mp hb
+    obtain ⟨mid, hm, rfl⟩ := hUnlift before embedded hb
     have hmidHalted : mid.Halted := hh
     have hmidStatus := (hstatus mid).symm.trans hs
-    obtain ⟨hc, _⟩ := hcallback before mid hm hmidHalted hmidStatus
-    obtain ⟨_, ⟨_, _, hall⟩, _⟩ := recordNativeLayerSlot_afterReplay tm h kept layout r
-      ⟨seed, totalAt mid⟩ mid (hready before mid hm hmidHalted hmidStatus)
-      clock space hc cells heads
-      hblank hhead ready.cursor_word ready.framing_blank hpos
+    obtain ⟨_, ⟨_, _, hall⟩, _⟩ := hRecord before mid hm hmidHalted hmidStatus
     obtain ⟨_, rfl⟩ := hall after ended ht he
     rw [heq]
     exact ⟨before, mid, after, htrace, hm, hmidHalted, hmidStatus,
@@ -1016,10 +996,7 @@ private theorem NativeLayerScanData.replayAndRecord_runBranch
         (hrun : extended.runBranch (root.embedTapes lift cells heads) trace = some out)
         (i : Fin (core + 2 + 4 + capacity)) :
         |out.tapes.workTapePos i| ≤ (replayRadius : ℤ) := by
-      change (replay.extendTapes lift).runBranch (root.embedTapes lift cells heads) trace =
-        some out at hrun
-      rw [runBranch_embedTapes] at hrun
-      obtain ⟨mid, hm, rfl⟩ := Option.map_eq_some_iff.mp hrun
+      obtain ⟨mid, hm, rfl⟩ := hUnlift trace out hrun
       change |(embed lift mid.tapes cells heads).workTapePos i| ≤ (replayRadius : ℤ)
       exact abs_workTapePos_embed_le lift mid.tapes cells heads replayRadius
         (hreplayPos trace mid hm) (fun j _ => hheads j) i
@@ -1027,16 +1004,10 @@ private theorem NativeLayerScanData.replayAndRecord_runBranch
       (root.embedTapes lift cells heads) replayRadius recordRadius hextended
     intro trace out hrun hhalt hsuccess suffix next hnext i
     have hposOut := hextended trace out hrun
-    change (replay.extendTapes lift).runBranch (root.embedTapes lift cells heads) trace =
-      some out at hrun
-    rw [runBranch_embedTapes] at hrun
-    obtain ⟨mid, hm, rfl⟩ := Option.map_eq_some_iff.mp hrun
+    obtain ⟨mid, hm, rfl⟩ := hUnlift trace out hrun
     have hmid : mid.Halted := hhalt
     have hstatusMid := (hstatus mid).symm.trans hsuccess
-    obtain ⟨hc, _⟩ := hcallback trace mid hm hmid hstatusMid
-    obtain ⟨_, _, hspace⟩ := recordNativeLayerSlot_afterReplay tm h kept layout r
-      ⟨seed, totalAt mid⟩ mid (hready trace mid hm hmid hstatusMid) clock space hc cells heads
-      hblank hhead ready.cursor_word ready.framing_blank hpos
+    obtain ⟨_, _, hspace⟩ := hRecord trace mid hm hmid hstatusMid
     exact (hspace hposOut suffix next hnext i).trans
       (Int.ofNat_le.mpr (hrecordPos trace mid hm hmid hstatusMid))
 
@@ -1429,6 +1400,9 @@ private theorem nativeLayerScanBody_runBranch
     have htag : Dispatch.selected (layerSucceededChoice status) mid = true := beq_iff_eq.mpr hs
     rw [htag]
     exact ⟨out, rfl, hr, hh, ht, rfl⟩
+  have hRefresh r before mid hrun hh (hd : NativeLayerScanData (N := N) layout mid r seed flag) :=
+    hd.refresh_guard_runBranch moreTM hm moreClock moreSpace
+      (hquery r before ⟨mid, hrun, hh, hd⟩).1
   have hsound (trace : List ℕ) (out) (hrun : body.runBranch start trace = some out)
       (hh : out.Halted) :
       out.tapes.workTapeSymbols status ≠ some true ∨
@@ -1437,79 +1411,65 @@ private theorem nativeLayerScanBody_runBranch
         NativeLayerScanData (N := N) layout mid r seed flag ∧
         NativeLayerScanReady (N := N) layout out r seed ∧
         out.tapes.workTapes (lift layout.weight) = mid.tapes.workTapes (lift layout.weight) ∧
-        record.runBranch (Sequential.start record mid) after = some last ∧ last.Halted ∧
-        ∀ other stopped, record.runBranch (Sequential.start record mid) other = some stopped →
-          stopped.Halted → other = after := by
+        record.runBranch (Sequential.start record mid) after = some last ∧ last.Halted := by
     rw [hbody] at hrun
     rcases finishLayerStepIfSuccessful_trace_cases gate status record entry trace out hh hrun with
       bad |
       ⟨before, mid, after, last, ht, hr, hm', hs, hu, hl, rfl⟩
     · exact Or.inl bad
     obtain ⟨r, hd⟩ := hready before mid hr hm' hs
-    obtain ⟨hq, _, _⟩ := hquery r before ⟨mid, hr, hm', hd⟩
-    obtain ⟨_, ⟨refresh, _, hall⟩, hguard, hweight, _⟩ :=
-      hd.refresh_guard_runBranch moreTM hm moreClock moreSpace hq
-    obtain ⟨ha, rfl⟩ := hall after last hu hl
-    refine Or.inr ⟨before, mid, after, _, r, ht, hr, hm', hd, ?_, hweight, hu, hl, ?_⟩
-    · change NativeLayerScanReady (N := N) layout (wrap _) r seed
-      rw [hwrap _ rfl]
-      exact hguard.withState none
-    · intro other stopped hrun hhalt
-      exact (hall other stopped hrun hhalt).1.trans ha.symm
-  have hcomplete (r : LayerScanRegisters) (before : List ℕ) (hr : gateReport r before) :
-      ∃ trace, report r trace := by
-    obtain ⟨mid, hmid, hh, hd⟩ := hr
-    obtain ⟨hq, _, _⟩ := hquery r before ⟨mid, hmid, hh, hd⟩
-    obtain ⟨_, ⟨after, hafter, _⟩, hguard, _, _⟩ :=
-      hd.refresh_guard_runBranch moreTM hm moreClock moreSpace hq
-    refine ⟨before ++ (0 :: after), wrap _, hbuild hmid hh hd.success hafter rfl,
-      hwrapHalted _ rfl, ?_⟩
+    obtain ⟨_, ⟨_, _, hall⟩, hguard, hweight, _⟩ := hRefresh r before mid hr hm' hd
+    obtain ⟨_, rfl⟩ := hall after last hu hl
+    refine Or.inr ⟨before, mid, after, _, r, ht, hr, hm', hd, ?_, hweight, hu, hl⟩
+    change NativeLayerScanReady (N := N) layout (wrap _) r seed
     rw [hwrap _ rfl]
     exact hguard.withState none
-  refine ⟨?_, ?_, ?_, hcomplete, ?_⟩
+  have hcomplete (r : LayerScanRegisters) (before : List ℕ) (mid)
+      (hmid : gate.runBranch entry before = some mid) (hh : mid.Halted)
+      (hd : NativeLayerScanData (N := N) layout mid r seed flag) :
+      ∃ after, report r (before ++ (0 :: after)) ∧
+        ∀ other stopped, record.runBranch (Sequential.start record mid) other = some stopped →
+          stopped.Halted → other = after := by
+    obtain ⟨_, ⟨after, hafter, hall⟩, hguard, _, _⟩ := hRefresh r before mid hmid hh hd
+    refine ⟨after, ⟨wrap _, hbuild hmid hh hd.success hafter rfl, hwrapHalted _ rfl, ?_⟩,
+      fun other stopped hr hf => (hall other stopped hr hf).1⟩
+    rw [hwrap _ rfl]
+    exact hguard.withState none
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · rw [hbody]
     apply finishLayerStepIfSuccessful_haltsWithin gate status record entry gateClock moreLimit
       hclock
     intro before mid hrun hh hs
     obtain ⟨r, hd⟩ := hready before mid hrun hh hs
-    obtain ⟨hq, ht, _⟩ := hquery r before ⟨mid, hrun, hh, hd⟩
-    exact (hd.refresh_guard_runBranch moreTM hm moreClock moreSpace hq).1.mono ht
+    exact (hRefresh r before mid hrun hh hd).1.mono (hquery r before ⟨mid, hrun, hh, hd⟩).2.1
   · rw [hbody]
     apply finishLayerStepIfSuccessful_abs_workTapePos_le gate status record entry
       gateRadius moreRadius hspace
     intro before mid hrun hh hs after out hr i
     obtain ⟨r, hd⟩ := hready before mid hrun hh hs
-    obtain ⟨hq, _, hb⟩ := hquery r before ⟨mid, hrun, hh, hd⟩
-    obtain ⟨_, _, _, _, hprefix⟩ := hd.refresh_guard_runBranch moreTM hm moreClock moreSpace hq
+    obtain ⟨_, _, _, _, hprefix⟩ := hRefresh r before mid hrun hh hd
+    have hb := (hquery r before ⟨mid, hrun, hh, hd⟩).2.2
     exact (hprefix (hspace before mid hrun) after out hr i).trans (Int.ofNat_le.mpr hb)
   · intro trace out hrun hh
     rcases hsound trace out hrun hh with bad |
-      ⟨before, mid, _, _, r, _, hr, hm', hd, hn, hw, _, _, _⟩
+      ⟨before, mid, _, _, r, _, hr, hm', hd, hn, hw, _, _⟩
     · refine Or.inl ⟨bad, Bool.eq_false_iff.mpr ?_⟩
       exact fun hg => bad ((nativeLayerScanGuard_test status guardTape out).mp hg).1
     · exact Or.inr ⟨before, mid, r, hr, hm', hd, hn, hw⟩
-  · rintro r ⟨selected, hg, hunique⟩
-    obtain ⟨trace, ht⟩ := hcomplete r selected hg
-    refine ⟨trace, ht, ?_⟩
-    rintro other ⟨out, ho, hh, hr⟩
-    obtain ⟨last, hl, hlast, hs⟩ := ht
-    rcases hsound trace last hl hlast with bad | ⟨before, mid, after, _, r', ht', hmid, hm',
-      hd, hn, _, _, _, hall⟩
-    · exact (bad hs.success).elim
-    rcases hsound other out ho hh with bad | ⟨before', mid', after', ended, r'', ho', hmid', hm'',
-      hd', hn', _, hrecord, hend, _⟩
+  · rintro r before ⟨mid, hmid, hh, hd⟩
+    obtain ⟨after, ht, _⟩ := hcomplete r before mid hmid hh hd
+    exact ⟨before ++ (0 :: after), ht⟩
+  · rintro r ⟨before, ⟨mid, hmid, hh, hd⟩, hunique⟩
+    obtain ⟨after, ht, hall⟩ := hcomplete r before mid hmid hh hd
+    refine ⟨before ++ (0 :: after), ht, ?_⟩
+    rintro other ⟨out, ho, hh', hr⟩
+    rcases hsound other out ho hh' with bad | ⟨before', mid', after', ended, r', ho', hmid',
+      hm', hd', hn', _, hrecord, hend⟩
     · exact (bad hr.success).elim
-    have he : r' = r := hn.register_eq hs
-    have he' : r'' = r := hn'.register_eq hr
-    subst r'
-    subst r''
-    have hb := (hunique before' ⟨mid', hmid', hm'', hd'⟩).trans
-      (hunique before ⟨mid, hmid, hm', hd⟩).symm
-    subst before'
-    have hsame : mid' = mid := Option.some.inj (hmid'.symm.trans hmid)
-    subst mid'
-    have htail := hall after' ended hrecord hend
-    rw [ho', htail, ← ht']
+    obtain rfl := hn'.register_eq hr
+    obtain rfl := hunique before' ⟨mid', hmid', hm', hd'⟩
+    obtain rfl := Option.some.inj (hmid'.symm.trans hmid)
+    rw [ho', hall after' ended hrecord hend]
 
 open MultiTapeTM in
 /-- The physical guard is true exactly while the indexed sweep has an unvisited slot. -/
@@ -5200,16 +5160,21 @@ private theorem layerSweepLoadEntry_nonSlotWord {core capacity : ℕ}
 
 open MultiTapeTM in
 private theorem LayerSweepRequest.loadingCfg_step
-    {core capacity : ℕ} (r : LayerSweepRequest) (layout : ReplayVisitLayout core)
+    {core capacity : ℕ} {S : Type} (r : LayerSweepRequest) (layout : ReplayVisitLayout core)
     (incoming : Fin 6 → List Bool) (slot : Fin 6) :
     let dest := layerSweepEntryDestination layout capacity
-    let prev := r.loadingCfg (input := input) layout incoming slot.val
-    let next := r.loadingCfg (input := input) layout incoming (slot.val + 1)
-    next.tapes.workTapes = Function.update prev.tapes.workTapes (dest slot)
-      (tapeOfList (r.entryWord (layerSweepEntryWord slot))) := by
+    let prev := r.loadingCfg (input := input) (capacity := capacity) layout incoming slot.val
+    let next := r.loadingCfg (input := input) (capacity := capacity) layout incoming (slot.val + 1)
+    let written := { prev.tapes with
+      workTapes := Function.update prev.tapes.workTapes (dest slot)
+        (tapeOfList (r.entryWord (layerSweepEntryWord slot))) }
+    (⟨next.tapes.withState none, next.stack⟩ : AuxPDA.Cfg _ Bool Bool S input) =
+      ⟨written.withState none, prev.stack⟩ := by
   classical
-  intro dest prev next
-  funext tape
+  intro dest prev next written
+  refine AuxPDA.Cfg.ext (Cfg.ext rfl rfl (funext fun tape => ?_) rfl rfl) rfl
+  change next.tapes.workTapes tape = Function.update prev.tapes.workTapes
+    (dest slot) (tapeOfList (r.entryWord (layerSweepEntryWord slot))) tape
   let lookup (n : ℕ) := ∃ j, dest j = tape ∧ n ≤ j.val
   let ready := r.initialCfg (input := input) (capacity := capacity) (S := Unit) layout
   have hnext : next.tapes.workTapes tape =
@@ -5348,7 +5313,8 @@ private theorem sequenceAuxPhases_correct {m n : ℕ}
     change (∀ c, ((first.2.seq last.2).actions c).length ≤ 1) ∧ _
     refine ⟨seq_actions_length_le_one first.2 last.2 hd (hdet (Fin.last n)), ?_, ?_, ?_⟩
     · rw [hentry, Nat.succ_mul, Nat.add_right_comm _ clock 1]
-      exact Sequential.haltsWithin_left_of_unique_first first.2 last.2 ht hdone hlastClock
+      exact Sequential.haltsWithin_left_of_deterministic_first first.2 last.2 hd ht hr hmid
+        hlastClock
     · rw [hentry]
       exact ⟨before ++ after, hfinish ▸ Sequential.runBranch_append first.2 last.2 hr hmid ha⟩
     · intro trace c hc
@@ -5573,19 +5539,9 @@ private theorem loadNativeLayerSweep_correct {core capacity : ℕ}
       (query slot).machine (query slot).fits request (incoming slot) clock space width
       (hquery slot) hw (hold slot) (hanswer slot) (data slot) rfl rfl (hframe slot) (hbank slot)
       oldWord hzero
-    have hdata := request.loadingCfg_step (input := input) (capacity := capacity)
-      layout incoming slot
     refine ⟨ht, ⟨trace, ?_⟩, ?_⟩
-    · let written : AuxPDA.Cfg (m + 1) Bool Bool (layerMachineState machine) input :=
-        ⟨({ (data slot).tapes with
-          workTapes := Function.update (data slot).tapes.workTapes
-            (layerSweepEntryDestination layout capacity slot)
-            (tapeOfList (request.entryWord (layerSweepEntryWord slot))) }).withState none,
-          (data slot).stack⟩
-      change machine.runBranch writerStart trace = some written at hr
-      have he : written = writerFinish :=
-        AuxPDA.Cfg.ext (Cfg.ext rfl rfl hdata.symm rfl rfl) rfl
-      exact he ▸ hr
+    · exact hr.trans (congrArg some (request.loadingCfg_step (capacity := capacity)
+        (S := layerMachineState machine) layout incoming slot).symm)
     · intro t c hc i
       exact (hp hpos t c hc i).trans (Int.ofNat_le.mpr
         (Nat.add_le_add_right (Nat.add_le_add_left (Nat.sub_le _ _) (radius + space)) _))
@@ -5669,7 +5625,8 @@ private theorem loadNativeLayerSweep_then {core capacity : ℕ} {Control : Type}
     exact Option.some.inj (hu.symm.trans hr)
   refine ⟨?_, ?_, prefixTrace, ?_⟩
   · rw [hentry]
-    exact Sequential.haltsWithin_left_of_unique_first loader.2 sweep ht hmid (hs.symm ▸ hsweep)
+    exact Sequential.haltsWithin_left_of_deterministic_first loader.2 sweep hd ht hr hloaded
+      (hs.symm ▸ hsweep)
   · intro trace out hu
     rw [hentry] at hu
     apply Sequential.runBranch_workTapePos loader.2 sweep loadStart
@@ -5756,6 +5713,16 @@ private theorem layerSweepLoadEntry_status {core capacity : ℕ}
   have hF : layout.gate.status ≠ layout.gate.frame := fun h => hf (Or.inr (Or.inl h.symm))
   have hG : layout.gate.status ≠ layout.gate.guess := fun h => hg (Or.inl h.symm)
   simp [base, initialReplayCfg, hF, hG]
+
+open MultiTapeTM in
+/-- The entry status word occupies only the origin of its work tape. -/
+private theorem layerSweepLoadEntry_status_blank {core capacity : ℕ}
+    (layout : ReplayVisitLayout core) (words : Fin 6 → List Bool) {cell : ℤ} (hc : cell ≠ 0) :
+    (layerSweepLoadEntry (input := input) layout words).tapes.workTapes
+      (layerSweepStatusTape layout capacity) cell = none := by
+  rw [(layerSweepLoadEntry_status layout words).1, encBool_apply, tapeOfList_eq_none_iff]
+  simp only [List.length_singleton]
+  omega
 
 open MultiTapeTM in
 /-- View the returned workspace in the caller's control type, with the status tape set to
@@ -6433,17 +6400,9 @@ private theorem checkedNativeLayerSweep_correct
       · exact (appendLayerTallyTape_symbol _ _ status).trans hs
       · exact (appendLayerTallyTape_reply_accepts _ ⟨r, expectedCount, expectedTotal⟩).mpr hpass
     · intro other out hout hhalt
-      change (replay.seq finish).runBranch (Sequential.left finish entry)
-        (before ++ (0 :: other)) = some out at hout
-      rw [Sequential.runBranch_suffix replay finish hbefore hh] at hout
-      obtain ⟨stopped, hstop, rfl⟩ := Option.map_eq_some_iff.mp hout
-      have hsh : stopped.Halted := Option.map_eq_none_iff.mp hhalt
-      change (dispatch (layerContinuationCase close) (layerSucceededChoice status')).runBranch
-        (Dispatch.entry _ initial) (0 :: other) = some stopped at hstop
-      rw [Dispatch.runBranch_entry] at hstop
-      rw [hselect] at hstop
-      obtain ⟨closed, hc, rfl⟩ := Option.map_eq_some_iff.mp hstop
-      exact (hall other closed hc ((Dispatch.embed_halted_iff true closed).mp hsh)).1
+      obtain ⟨last, hrun, hdone, _⟩ :=
+        finishLayerStepIfSuccessful_suffix replay status' close hbefore hh hselect out hout hhalt
+      exact (hall other last hrun hdone).1
 
 open MultiTapeTM in
 private theorem checkedNativeLayerSweep_finite {base capacity k : ℕ} {State Q : Type}
@@ -6967,13 +6926,10 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
       rw [call.runBranch_workTapes_eq_of_unvisited hOut.1 tape cell hall]
       change (layerSweepLoadEntry (input := encA a) layout incoming).tapes.workTapes tape cell =
         none
-      rw [(layerSweepLoadEntry_status layout incoming).1, encBool_apply, tapeOfList_eq_none_iff]
-      have hnonzero : cell ≠ 0 := by
-        intro hc
-        rw [hc, abs_zero] at hCell
-        exact (not_lt_of_ge (Int.natCast_nonneg _)) hCell
-      simp only [List.length_singleton]
-      omega
+      apply layerSweepLoadEntry_status_blank layout incoming
+      intro hc
+      rw [hc, abs_zero] at hCell
+      exact (not_lt_of_ge (Int.natCast_nonneg _)) hCell
   · intro hIso heCount heTotal
     obtain ⟨hUnique, hWeight⟩ := hresult hIso
     have hRealized := checkedNativeLayerSweep_unique (N := count length) (layout := layout)
@@ -7060,8 +7016,8 @@ private theorem nativeLayerSweepAfterSetup_correct {small big : ℕ} {Cold Ready
     sweep.runBranch_embedTapes embedInto extra heads ready tail
   refine ⟨?_, ?_, setupTrace, ?_⟩
   · rw [hEntry]
-    exact Sequential.haltsWithin_left_of_unique_first writer extended hWriter hFinish
-      (hLoaded.symm ▸ hLargeClock)
+    exact Sequential.haltsWithin_left_of_deterministic_first writer extended det hWriter hSetup
+      hStop (hLoaded.symm ▸ hLargeClock)
   · intro trace c hr
     rw [hEntry] at hr
     apply Sequential.runBranch_workTapePos writer extended setup

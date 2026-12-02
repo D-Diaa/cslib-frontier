@@ -1936,6 +1936,34 @@ private theorem finishLayerStepIfSuccessful_runBranch_iff {m : ℕ} {Replay Reco
   finishLayerContinuation_runBranch_iff replay (layerSucceededChoice status) record
     start final hf indices
 
+/-- After a fixed successful prefix, a halted branch has a completed record suffix. -/
+private theorem finishLayerStepIfSuccessful_suffix {m : ℕ} {Replay Record : Type}
+    (replay : CountingAuxPDA m Bool Bool Replay) (status : Fin m)
+    (record : CountingAuxPDA m Bool Bool Record)
+    {start mid : AuxPDA.Cfg m Bool Bool Replay input} {before after : List ℕ}
+    (hBefore : replay.runBranch start before = some mid) (hMid : mid.Halted)
+    (hSelect : Dispatch.selected (layerSucceededChoice status) mid = true) :
+    let finish := runIfLayerStepSucceeded status record
+    ∀ out, (finishLayerStepIfSuccessful replay status record).runBranch
+      (Sequential.left finish start) (before ++ (0 :: after)) = some out → out.Halted →
+      ∃ last, record.runBranch (Sequential.start record mid) after = some last ∧
+        last.Halted ∧ out = Sequential.right
+          (Dispatch.embed (State := LayerContinuationState Record) true last) := by
+  intro finish out hRun hHalt
+  change (replay.seq finish).runBranch (Sequential.left finish start)
+    (before ++ (0 :: after)) = some out at hRun
+  rw [Sequential.runBranch_suffix replay finish hBefore hMid] at hRun
+  obtain ⟨dispatched, hDispatch, rfl⟩ := Option.map_eq_some_iff.mp hRun
+  have hDone : dispatched.Halted := Option.map_eq_none_iff.mp hHalt
+  change (dispatch (layerContinuationCase record) (layerSucceededChoice status)).runBranch
+    (Dispatch.entry _ mid) (0 :: after) = some dispatched at hDispatch
+  have hSuffix := (Dispatch.runBranch_entry_eq_some_iff
+    (layerContinuationCase record) (layerSucceededChoice status) mid 0 after dispatched).mp
+    hDispatch
+  rw [hSelect] at hSuffix
+  obtain ⟨_, last, hTail, rfl⟩ := hSuffix
+  exact ⟨last, hTail, (Dispatch.embed_halted_iff true last).mp hDone, rfl⟩
+
 open MultiTapeTM in
 private noncomputable def replayAndRecordNativeLayerSlot
     {core base capacity k : ℕ} {Replay Q : Type} (replay : CountingAuxPDA core Bool Bool Replay)
