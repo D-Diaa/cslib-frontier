@@ -5854,6 +5854,7 @@ public import CslibFrontier.Crypto.Computational.OneWayToPRG
 public import CslibFrontier.Computability.Circuit.Boolean.BitBlastCompiler
 public import CslibFrontier.Probability.Coding.PrefixFreeEntropy
 public import CslibFrontier.Logics.Propositional.CNF.Occurrence
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTourSystem
 public import CslibFrontier.GameTheory.Bimatrix.Basic
 public import CslibFrontier.Logics.Propositional.Resolution.TseitinSpace
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Rat.Sum
