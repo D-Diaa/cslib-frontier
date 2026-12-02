@@ -12,9 +12,11 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Desc
 public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.CandidateLookup
 public import CslibFrontier.Computability.Catalytic.VertexEqualityProc
 public import CslibFrontier.Computability.Catalytic.VertexEqualitySpace
-import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CallBudget
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CallBudget
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcSystemEval
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcAnswer
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcGuard
@@ -34,6 +36,7 @@ to the current group, keeping the candidate index local.
   or visit a kept ordinal.
 * `descriptorKeptMotionProc`: follow an earlier ordinal or an immediate descriptor after selection.
 * `descriptorOrdinalMotion`: terminal motion through the lists of successive groups.
+* `keptMotionSystem` and `keptMotionMeaning`: stack interpretation and frame accounting.
 * `descriptorCandidateVisit` and `descriptorOrdinalVisit`: restoring visits to descriptors and
   the kept ordinals of preceding lists.
 * `candidateEqProc`: the guarded catalytic equality test for two candidates.
@@ -830,6 +833,297 @@ theorem descriptorKeptMotionProc_saves (m l K N : ℕ) :
         have hreq : (encKeptMotionRequest (.inr route)).length =
             (encKeptRoute (some route)).length := rfl
         exact ⟨.inr (.inr ⟨route, hr, rfl⟩), by omega⟩
+
+/-- Reconstruct the child context from its caller and compact request. Preceding-list calls
+decrement the producing group. Retention and immediate descriptor calls use the current group. -/
+def keptMotionContext (p : KeptVisitInput) (q : Option ℕ ⊕ (ℕ ⊕ ℕ)) : KeptVisitInput :=
+  match q with
+  | .inl r => ⟨p.budget, p.producingGroup, r.getD 0⟩
+  | .inr (.inl i) => ⟨p.budget, p.producingGroup - 1, i⟩
+  | .inr (.inr i) => ⟨p.budget, p.producingGroup, i⟩
+
+/-- Reconstruction can regenerate the table budget and absolute group in scratch space. -/
+theorem keptMotionContext_inSpace :
+    ComputableInSpace (fun x => keptMotionContext x.1 x.2)
+      (encPair encKeptVisitInput encKeptMotionRequest) encKeptVisitInput
+      fun x => (encPair encKeptVisitInput encKeptMotionRequest x).length := by
+  have hr := snd encKeptVisitInput (encOption encNat)
+  have hp := fst encKeptVisitInput encNat
+  have hb := encKeptVisitInput_budget_budget hp
+  have hj := encKeptVisitInput_producingGroup_budget hp
+  have hi := snd encKeptVisitInput encNat
+  have hrp := fst encKeptVisitInput (encOption encNat)
+  have hret := encKeptVisitInput_mk_budget (encKeptVisitInput_budget_budget hrp)
+    (encKeptVisitInput_producingGroup_budget hrp) (budget_optionGetD 0 hr)
+  have hprev := encKeptVisitInput_mk_budget hb (budget_natSub hj (budget_const 1)) hi
+  have hnow := encKeptVisitInput_mk_budget hb hj hi
+  exact (sumElimSnd hret (sumElimSnd hprev hnow)).of_enc_eq fun ⟨p, q⟩ => by
+    rcases q with r | i | i <;> rfl
+
+/-- Only a preceding-list request begins another terminal scan. The other requests are handled
+by their own operations, so they have a later tier in the current group. -/
+def keptMotionTier : (Option ℕ ⊕ (ℕ ⊕ ℕ)) → Fin 2
+  | .inr (.inl _) => 0
+  | _ => 1
+
+/-- The saved motion calls spend one group's slack in the stack ranking. In particular a
+preceding-list request never saturates at group zero on a certified suspension. -/
+theorem descriptorKeptMotionProc_callRank {m l K N : ℕ} {p : KeptVisitInput}
+    {z : (descriptorKeptMotionProc m l K N).Z} {q : Option ℕ ⊕ (ℕ ⊕ ℕ)}
+    (hp : p.producingGroup < groups p.budget)
+    (hs : (descriptorKeptMotionProc m l K N).Saves p z q) :
+    let child := keptMotionContext p q
+    let parentLevel : RowCallLevel 2 := ⟨p.budget, ⟨p.producingGroup, hp⟩, 0⟩
+    ∃ hj : child.producingGroup < groups child.budget,
+      parentLevel.slack + (RowCallLevel.rank
+        ⟨child.budget, ⟨child.producingGroup, hj⟩, keptMotionTier q⟩) ≤ parentLevel.rank := by
+  dsimp only
+  have hf (r : Option ℕ ⊕ (ℕ ⊕ ℕ))
+      (hj : (keptMotionContext p r).producingGroup < groups (keptMotionContext p r).budget)
+      (hgroup : ((keptMotionContext p r).producingGroup = p.producingGroup ∧
+        (0 : Fin 2) < keptMotionTier r) ∨
+        (keptMotionContext p r).producingGroup + 1 = p.producingGroup)
+      (hb : (keptMotionContext p r).budget = p.budget) :
+      let level : RowCallLevel 2 := ⟨p.budget, ⟨p.producingGroup, hp⟩, 0⟩
+      level.slack + (RowCallLevel.rank ⟨_, ⟨_, hj⟩, keptMotionTier r⟩) ≤ level.rank :=
+    RowCallLevel.slack_add_rank_le (.inl ⟨hb, hgroup⟩)
+  rcases ((descriptorKeptMotionProc_saves m l K N).choose_spec hp hs).1 with
+    rfl | ⟨i, -, rfl⟩ | ⟨route, hr, rfl⟩
+  · exact ⟨hp, hf (.inl none) hp (.inl ⟨rfl, by decide⟩) rfl⟩
+  · exact ⟨hp, hf (.inl (some i)) hp (.inl ⟨rfl, by change (0 : Fin 2) < 1; decide⟩) rfl⟩
+  · cases route with
+    | inr i =>
+      have h : (0 : Fin 2) < 1 := by decide
+      exact ⟨hp, hf (.inr (.inr i)) hp (.inl ⟨rfl, h⟩) rfl⟩
+    | inl i =>
+      have hpos : 0 < p.producingGroup := (descriptorKeptRouteProc_res hr).1
+      have hj : (keptMotionContext p (.inr (.inl i))).producingGroup <
+          groups (keptMotionContext p (.inr (.inl i))).budget := by
+        change p.producingGroup - 1 < groups p.budget
+        omega
+      refine ⟨hj, hf (.inr (.inl i)) hj (.inr ?_) rfl⟩
+      change p.producingGroup - 1 + 1 = p.producingGroup
+      omega
+
+/-- The reconstructed group context, framed before its incoming request. -/
+abbrev encKeptMotionContext :=
+  encPair encKeptVisitInput encKeptMotionRequest
+
+private def motionStep (p : KeptVisitInput × (Option ℕ ⊕ (ℕ ⊕ ℕ)))
+    (q : Option ℕ ⊕ (ℕ ⊕ ℕ)) :=
+  (keptMotionContext p.1 q, q)
+
+private theorem motionStep_space :
+    ComputableInSpace (fun x => motionStep x.1 x.2)
+      (encPair encKeptMotionContext encKeptMotionRequest) encKeptMotionContext
+      fun x => (encPair encKeptMotionContext encKeptMotionRequest x).length :=
+  let hr := snd encKeptMotionContext encKeptMotionRequest
+  let hp := (fst encKeptMotionContext encKeptMotionRequest).fst'
+  budget_prod (budget_comp_linear keptMotionContext_inSpace (budget_prod hp hr)) hr
+
+private theorem motionStep_length (p : KeptVisitInput × (Option ℕ ⊕ (ℕ ⊕ ℕ)))
+    (q : Option ℕ ⊕ (ℕ ⊕ ℕ)) :
+    (encKeptMotionContext (motionStep p q)).length ≤
+      (encKeptMotionContext p).length + 3 * ((encKeptMotionRequest q).length + 1) := by
+  have hg := length_encNat_mono (Nat.sub_le p.1.producingGroup 1)
+  have hzero : (encNat 0).length = 0 := rfl
+  rcases q with (_ | i) | i | i
+  all_goals
+    simp only [encKeptMotionContext, motionStep, keptMotionContext, encKeptVisitInput_apply,
+      encKeptMotionRequest, encSum_inl, encSum_inr, encOption_none, encOption_some,
+      Option.getD_none, Option.getD_some, List.length_cons, List.length_nil, length_encPair]
+    omega
+
+/-- Preceding-list requests start the terminal procedure. Other requests go to leaves. -/
+@[expose] def keptMotionKind : (Option ℕ ⊕ (ℕ ⊕ ℕ)) → Option Unit
+  | .inr (.inl _) => some ()
+  | _ => none
+
+private noncomputable def motionStackProc (m l K N : ℕ) :
+    Proc encKeptMotionContext encKeptMotionRequest encBool encBool :=
+  (descriptorKeptMotionProc m l K N).comap Prod.fst
+    (fst encKeptVisitInput encKeptMotionRequest)
+
+private noncomputable abbrev encMotionStack (m l K N : ℕ) :=
+  encPair encKeptMotionRequest
+    (encList (encPair encKeptMotionRequest (encOption (encSigma (encFinite Unit)
+      fun _ => (motionStackProc m l K N).enc))))
+
+/-- The reconstructed motion context framed before the mutable shared state. -/
+abbrev encKeptMotionLeaf {S : Type} (encS : S ↪ List Bool) :=
+  encPair encKeptMotionContext encS
+
+/-- Interpret earlier-list motions recursively on the shared procedure stack. Retention and
+immediate descriptor requests have the supplied leaf interpreter. To begin in group `j`,
+initialize the context with group `j + 1` and send a preceding-list request. -/
+noncomputable def keptMotionSystem {α S : Type} (m l K N : ℕ)
+    (encA : α ↪ List Bool) (encS : S ↪ List Bool)
+    (init : α → KeptVisitInput)
+    (hinit : ComputableInSpace init encA encKeptVisitInput fun a => Nat.log2 (encA a).length)
+    (read : α → (KeptVisitInput × (Option ℕ ⊕ (ℕ ⊕ ℕ))) → S → Bool × S)
+    (hread : ComputableInSpace (fun ((p, s), a) => read a p s)
+      (encPair (encKeptMotionLeaf encS) encA) (encPair encBool encS)
+      fun x => (encKeptMotionLeaf encS x.1).length + Nat.log2 (encA x.2).length) :
+    ProcSystem encA encKeptMotionContext encKeptMotionRequest encBool encS := by
+  let init' (a : α) : KeptVisitInput × (Option ℕ ⊕ (ℕ ⊕ ℕ)) := (init a, .inl none)
+  have hpar := ProcSystem.reconstruct_space (encZ := encOption (encSigma (encFinite Unit)
+    fun _ => (motionStackProc m l K N).enc))
+    (budget_prod hinit (budget_const (encB := encKeptMotionRequest) (.inl none)))
+    motionStep_space motionStep_length
+  refine {
+    κ := Unit
+    finite := inferInstance
+    kind := keptMotionKind
+    proc := fun _ => (motionStackProc m l K N).raw
+    par := ProcSystem.reconstruct init' motionStep
+    leaf := fun ((regs, s), a) => read a (ProcSystem.reconstruct init' motionStep (regs, a)) s
+    kind_space := ?_
+    par_space := hpar
+    leaf_space := ?_ }
+  · refine (sumElim (encE := encOption (encFinite Unit))
+      (budget_const (encIn := encOption encNat) none)
+      (sumElim (budget_const (encIn := encNat) (some ())) (budget_const (encIn := encNat) none)))
+      |>.of_enc_eq ?_
+    rintro (r | i | i) <;> rfl
+  · let encR := encMotionStack m l K N
+    let encRegs := encPair encR encS
+    have hregs := budget_registers (encR := encRegs) (encA := encA) (.refl _)
+    have hprojection : ComputableInLogSpace (fun x => x.1.1) (encPair encRegs encA) encR :=
+      (ComputableInLogSpace.fst encR encS).comp' (.fst encRegs encA)
+    have hp := budget_subst hpar hprojection (.refl _) (.of_le fun x => by
+      change (encR x.1.1).length + Nat.log2 (encA x.2).length ≤
+        (encPair encR encS x.1).length + Nat.log2 (encA x.2).length
+      have hlen : (encPair encR encS x.1).length =
+          2 * (encR x.1.1).length + 1 + (encS x.1.2).length := length_encPair x.1
+      omega)
+    exact budget_let (S := fun a => Nat.log2 (encA a).length)
+      (budget_prod hp hregs.snd') hread (.refl _) (.of_le fun _ => Nat.le_add_left _ _)
+
+private def motionSlack (p : KeptVisitInput) : ℕ := dyadicSlack (groups p.budget) p.producingGroup
+
+private theorem motionStep_slack (p : KeptVisitInput) (q : Option ℕ ⊕ (ℕ ⊕ ℕ)) :
+    motionSlack p ≤ motionSlack (keptMotionContext p q) := by
+  rcases q with r | i | i
+  · exact le_rfl
+  · change 2 ^ (groups p.budget - (p.producingGroup + 1)) ≤
+      2 ^ (groups p.budget - ((p.producingGroup - 1) + 1))
+    exact Nat.pow_le_pow_right (by decide) (by omega)
+  · exact le_rfl
+
+private def motionRank (p : KeptVisitInput × (Option ℕ ⊕ (ℕ ⊕ ℕ))) : ℕ :=
+  if h : p.1.producingGroup < groups p.1.budget then
+    (⟨p.1.budget, ⟨p.1.producingGroup, h⟩, keptMotionTier p.2⟩ : RowCallLevel 2).rank
+  else 0
+
+/-- The terminal stack has a linear frame allowance in the table budget, besides a bound on
+the shared state. Each earlier-list call pays for its physical waiting frame from its rank drop.
+The retention and immediate descriptor leaves preserve the supplied shared-state invariant. -/
+noncomputable def keptMotionMeaning {α S : Type} (m l K N : ℕ)
+    (encA : α ↪ List Bool) (encS : S ↪ List Bool)
+    (init : α → KeptVisitInput)
+    (hinit : ComputableInSpace init encA encKeptVisitInput fun a => Nat.log2 (encA a).length)
+    (read : α → (KeptVisitInput × (Option ℕ ⊕ (ℕ ⊕ ℕ))) → S → Bool × S)
+    (hread : ComputableInSpace (fun ((p, s), a) => read a p s)
+      (encPair (encKeptMotionLeaf encS) encA) (encPair encBool encS)
+      fun x => (encKeptMotionLeaf encS x.1).length + Nat.log2 (encA x.2).length)
+    (a : α) (Inv : S → Prop) (V extra : ℕ) (hV : ∀ s, Inv s → (encS s).length ≤ V)
+    (hInv : ∀ p s, keptMotionKind p.2 = none → Inv s → Inv (read a p s).2) :
+    (keptMotionSystem m l K N encA encS init hinit read hread).Meaning a := by
+  let P := keptMotionSystem m l K N encA encS init hinit read hread
+  let M := (init a).budget
+  let C := (descriptorKeptMotionProc_saves m l K N).choose + extra
+  let D := 3 * C + 16
+  have hC : (descriptorKeptMotionProc_saves m l K N).choose ≤ C := Nat.le_add_right ..
+  have hstamp (q : Option ℕ ⊕ (ℕ ⊕ ℕ)) (l : List P.Frame) : (P.par ((q, l), a)).2 = q := rfl
+  refine {
+    step := motionStep
+    kind := fun p => keptMotionKind p.2
+    leaf := read a
+    Legal := fun p => p.1.budget = M ∧ p.1.producingGroup < groups p.1.budget ∧
+      (encKeptMotionRequest p.2).length ≤ C * motionSlack p.1
+    rank := motionRank
+    need := fun p => D * motionRank p
+    Inv := Inv
+    W := V + D * (M + 1)
+    par_cons := ProcSystem.reconstruct_cons (fun b => (init b, .inl none)) motionStep a
+    kind_eq := fun q l _ => congrArg keptMotionKind (hstamp q l).symm
+    leaf_eq := fun _ _ _ _ _ _ => rfl
+    leaf_inv := fun p s _ hk => hInv p s hk
+    state_le := fun s hs => (hV s hs).trans (Nat.le_add_right _ _)
+    entry_le := ?_
+    call := ?_ }
+  · intro q frames hlegal
+    let p := (P.par ((q, frames), a)).1
+    have hreq : (encKeptMotionRequest q).length ≤ C * motionSlack p :=
+      (hstamp q frames) ▸ hlegal.2.2
+    have hslack : motionSlack p ≤ M + 1 :=
+      (show p.budget = M from hlegal.1) ▸ dyadicSlack_groups_le p.budget p.producingGroup
+    have hscaled := Nat.mul_le_mul_left C hslack
+    change (encPair encKeptMotionRequest (encOption P.encZ) (q, none)).length ≤ _
+    simp only [length_encPair, encOption_none, List.length_nil]
+    dsimp only [D]
+    rw [Nat.add_mul, Nat.mul_assoc]
+    omega
+  · intro q frames k z r hlegal hk hz
+    let p := (P.par ((q, frames), a)).1
+    let child := keptMotionContext p r
+    have hpM : p.budget = M := hlegal.1
+    have hpG : p.producingGroup < groups p.budget := hlegal.2.1
+    have hq : (encKeptMotionRequest q).length ≤ C * motionSlack p :=
+      (hstamp q frames) ▸ hlegal.2.2
+    have hqTier : keptMotionTier q = 0 := by
+      change keptMotionKind q = some k at hk
+      rcases q with _ | _ | _
+      · cases hk
+      · rfl
+      · cases hk
+    have hz' : (descriptorKeptMotionProc m l K N).Saves p z r := hz
+    obtain ⟨hj, hrank⟩ := descriptorKeptMotionProc_callRank hpG hz'
+    have hlocal : ((descriptorKeptMotionProc m l K N).enc z).length +
+        (encKeptMotionRequest r).length + 1 ≤ C * motionSlack p :=
+      ((descriptorKeptMotionProc_saves m l K N).choose_spec hpG hz').2.trans
+        (Nat.mul_le_mul_right _ hC)
+    have hreq : (encKeptMotionRequest r).length ≤ C * motionSlack child :=
+      (show (encKeptMotionRequest r).length ≤ C * motionSlack p by omega).trans
+        (Nat.mul_le_mul_left _ (motionStep_slack p r))
+    have hbudget : child.budget = M := by
+      rcases r with _ | _ | _ <;> exact hpM
+    have hlink : motionSlack p + motionRank (child, r) ≤ motionRank (p, q) := by
+      unfold motionRank
+      rw [dite_eq_left hj, dite_eq_left hpG, hqTier]
+      exact hrank
+    have hpos : 0 < motionSlack p := dyadicSlack_pos _ _
+    have hlt : motionRank (child, r) < motionRank (p, q) := by omega
+    have htag : (encFinite Unit k).length ≤ 2 :=
+      (length_encFinite_lt (α := Unit) k).le.trans (by simp)
+    have hzlen : (P.encZ ⟨k, z⟩).length =
+        2 * (encFinite Unit k).length + ((descriptorKeptMotionProc m l K N).enc z).length + 1 := by
+      change (encSigma (encFinite Unit) (fun _ => (motionStackProc m l K N).enc) ⟨k, z⟩).length = _
+      rw [length_encSigma]
+      change 2 * (encFinite Unit k).length + 1 +
+        ((descriptorKeptMotionProc m l K N).enc z).length = _
+      omega
+    have hframe : (P.encFrame (q, some ⟨k, z⟩)).length + 1 ≤ D * motionSlack p := by
+      change (encPair encKeptMotionRequest (encOption P.encZ) (q, some ⟨k, z⟩)).length + 1 ≤ _
+      simp only [length_encPair, encOption_some, List.length_cons]
+      dsimp only [D]
+      rw [hzlen, Nat.add_mul, Nat.mul_assoc]
+      have hmargin := Nat.le_mul_of_pos_right 16 hpos
+      omega
+    have hslack : motionSlack p ≤ M + 1 := hpM ▸ dyadicSlack_groups_le p.budget p.producingGroup
+    have hW : (P.encFrame (q, some ⟨k, z⟩)).length ≤ V + D * (M + 1) :=
+      (Nat.le_succ _).trans (hframe.trans ((Nat.mul_le_mul_left D hslack).trans
+        (Nat.le_add_left _ _)))
+    have hpay : (P.encFrame (q, some ⟨k, z⟩)).length + 1 + D * motionRank (child, r) ≤
+        D * motionRank (p, q) := by
+      calc
+        _ ≤ D * motionSlack p + D * motionRank (child, r) := Nat.add_le_add_right hframe _
+        _ = D * (motionSlack p + motionRank (child, r)) := (Nat.mul_add ..).symm
+        _ ≤ _ := Nat.mul_le_mul_left _ hlink
+    simpa only [motionStep, hstamp] using
+      (show (child.budget = M ∧ child.producingGroup < groups child.budget ∧
+        (encKeptMotionRequest r).length ≤ C * motionSlack child) ∧ _ from
+        ⟨⟨hbudget, hj, hreq⟩, hlt, hW, hpay⟩)
 
 open Classical in
 /-- Given the endpoint semantics of the two kinds of child move, the terminal procedure visits
