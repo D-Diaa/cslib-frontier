@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactMoveSpace
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVisit
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.PredecessorTourSpace
 public import CslibFrontier.Computability.StreamArithmetic.ScoreTerminalTour
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcGuard
@@ -347,6 +348,75 @@ theorem exactTerminal_inSpace :
     (budget_numbered N hregs.fst' hregs.snd'.fst' hregs.snd'.snd')
     (exactVisit_inSpace F p N) hcover hinput
   exact budget_prod (budget_optionIsSome hv.fst') hv.snd'
+
+/-- The framed exact descriptor registers followed by the terminal caller's suspended stack. -/
+noncomputable abbrev encGuardedExactRegisters {Par Req Z : Type}
+    (encPar : Par ↪ List Bool) (encReq : Req ↪ List Bool) (encZ : Z ↪ List Bool) :=
+  encPair (encExactTerminalRegisters (m := m)) (DescEndpointMap.encStackContext encReq encZ encPar)
+
+/-- Follow the exact edge and apply the pending terminal maps. A failed edge or rejected
+terminal check returns to the original source. Terminal checks are local computations
+over the suspended requests. -/
+noncomputable def guardedExactTerminal {Par Req Z : Type} [Inhabited Z]
+    (step : Par → Req → Par) (stop : Req → Bool)
+    (check : Par × Req → Option (DescEndpointMap m))
+    (stack : (Req × List (Req × Z)) × Par) (c : LeafContext m) (i x : ℕ) : Bool × ℕ :=
+  let r := exactTerminal F a p N c i x
+  if r.1 then
+    (DescEndpointMap.scanStack step stop check stack c.modulus r.2).elim (false, x)
+      (fun y => (true, y))
+  else (false, x)
+
+/-- The guarded exact leaf uses space linear in the exact registers and the encoded stack,
+plus logarithmic workspace in the original read-only input. -/
+theorem guardedExactTerminal_inSpace {Par Req Z : Type}
+    [Inhabited Par] [Inhabited Req] [Inhabited Z]
+    {encPar : Par ↪ List Bool} {encReq : Req ↪ List Bool} {encZ : Z ↪ List Bool}
+    {step : Par → Req → Par} {stop : Req → Bool}
+    {check : Par × Req → Option (DescEndpointMap m)} {C : ℕ}
+    (hstep : ComputableInSpace (fun x : Par × Req => step x.1 x.2)
+      (encPair encPar encReq) encPar fun x => (encPair encPar encReq x).length)
+    (hgrow : ∀ p q, (encPar (step p q)).length ≤ (encPar p).length + C * ((encReq q).length + 1))
+    (hstop : ComputableInSpace stop encReq encBool fun x => (encReq x).length)
+    (hcheck : ComputableInSpace check (encPair encPar encReq) (encOption encDescEndpointMap)
+      fun s => (encPair encPar encReq s).length) :
+    ComputableInSpace (fun (((c, i, x), stack), a) =>
+      guardedExactTerminal F a p N step stop check stack c i x)
+      (encPair (encGuardedExactRegisters (m := m) encPar encReq encZ) enc)
+      (encPair encBool encNat) fun (reg, a) =>
+        (encGuardedExactRegisters (m := m) encPar encReq encZ reg).length +
+          Nat.log2 (enc a).length := by
+  let er := encGuardedExactRegisters (m := m) encPar encReq encZ
+  let S := fun reg : _ × α => (er reg.1).length + Nat.log2 (enc reg.2).length
+  have hr := budget_registers (encR := er) (encA := enc) (BigOLe.refl S)
+  have hinput : (fun r : _ × α => Nat.log2 (enc r.2).length) ≼ S :=
+    .of_le fun _ => Nat.le_add_left _ _
+  have he := budget_let (S := fun a => Nat.log2 (enc a).length) hr.fst'
+    (exactTerminal_inSpace F p N) (.refl _) hinput
+  have hx := hr.fst'.snd'.snd'
+  have hP := encLeafContext_modulus_budget hr.fst'.fst'
+  have hg := budget_comp_linear (DescEndpointMap.scanStack_inSpace hstep hgrow hstop hcheck)
+    (budget_prod hr.snd' (budget_prod hP he.snd'))
+  have hs := budget_boolAnd he.fst' (budget_optionIsSome hg)
+  refine (budget_prod hs (budget_ite hs (budget_optionGetD 0 hg) hx)).of_enc_eq ?_
+  rintro ⟨⟨⟨c, i, x⟩, stack⟩, a⟩
+  rcases hm : exactTerminal F a p N c i x with ⟨ok, y⟩
+  cases ok <;> cases hc : DescEndpointMap.scanStack step stop check stack c.modulus y <;>
+    simp [guardedExactTerminal, hm, hc]
+
+/-- The guarded commit preserves the field range of the shared cursor. -/
+theorem guardedExactTerminal_bounds {Par Req Z : Type} [Inhabited Z]
+    (step : Par → Req → Par) (stop : Req → Bool) (check : Par × Req → Option (DescEndpointMap m))
+    (stack : (Req × List (Req × Z)) × Par) (c : LeafContext m) (i : ℕ) {x : ℕ}
+    (hx : x < c.modulus) : (guardedExactTerminal F a p N step stop check stack c i x).2 <
+      c.modulus := by
+  dsimp only [guardedExactTerminal]
+  split
+  · cases h : DescEndpointMap.scanStack step stop check stack c.modulus
+        (exactTerminal F a p N c i x).2 with
+    | none => exact hx
+    | some y => exact DescEndpointMap.scanStack_lt h
+  · exact hx
 
 /-- The oracle returns a port of bounded encoded length and keeps the cursor within the field
 modulus. -/
@@ -1940,5 +2010,20 @@ theorem exactTerminal_eq_pos (i : ℕ) (x : ZMod P) (hP : F.dim a ≤ P)
         exact hr⟩
       rw [hy] at h
       cases h
+
+/-- The guarded leaf applies the pending completions to the mathematical exact endpoint.
+An absent endpoint or a rejected completion leaves the source unchanged. -/
+theorem guardedExactTerminal_eq_pos {Par Req Z : Type} [Inhabited Z]
+    (step : Par → Req → Par) (stop : Req → Bool) (check : Par × Req → Option (DescEndpointMap HP.m))
+    (stack : (Req × List (Req × Z)) × Par) (i : ℕ) (x : ZMod P) (hP : F.dim a ≤ P)
+    (hkind : (Desc.ofNat HP.m N d i).kind = .exact)
+    (hb : ∀ x q, Q.base x q = F.basePort a P x q.val) :
+    guardedExactTerminal F a p N step stop check stack
+        ⟨.ofTask τ, p.roof, M, d, P, ofEnv σ⟩ i x.val =
+      (((Desc.ofNat HP.m N d i).pos Q p τ M d σ x).bind fun y =>
+        DescEndpointMap.scanStack step stop check stack P y.val).elim (false, x.val)
+        (fun y => (true, y)) := by
+  rw [guardedExactTerminal, exactTerminal_eq_pos F a p Q τ M d σ i x hP hkind hb]
+  cases (Desc.ofNat HP.m N d i).pos Q p τ M d σ x <;> rfl
 
 end Matrix.HierarchyParams.H4RankEnvironment.DescriptorTour

@@ -450,6 +450,18 @@ example :
       DescEndpointMap.scan (check 6) () 6 2 0 = none := by
   decide
 
+-- Each map uses the original parameters of its own caller. A request owned by the
+-- enclosing operation stops the scan, even with another map waiting above it.
+example :
+    let stack : ℕ × List (ℕ × Unit) := (3, [(2, ()), (1, ()), (8, ())])
+    let check (q : ℕ × ℕ) : Option (DescEndpointMap 3) :=
+      let symbol : Fin 4 := if q = (11, 3) then 1 else if q = (9, 2) then 2 else 3
+      some ⟨20, storedBin.frame, 0, [], env, some symbol⟩
+    DescEndpointMap.scanStack Nat.add (· == 1) check (stack, 0) 20 0 = some 6 ∧
+      DescEndpointMap.scanStack Nat.add (· == 3) check (stack, 0) 20 0 = some 0 ∧
+      DescEndpointMap.scanStack Nat.add (fun _ => false) check (stack, 0) 20 0 = none := by
+  decide
+
 -- The budget bound is strict. An open bin takes the plain row branch.
 example :
     storedBin.estimateRequest 3 3 1 80 env 0 4 = none ∧

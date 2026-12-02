@@ -11,8 +11,11 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Copy
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CursorMoves
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorSpace
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductVisit
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcSystemEval
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.RawProc
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FindCode
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 
 /-!
 # Recursive descriptor visits
@@ -247,6 +250,96 @@ theorem scan_inSpace (enc : C ↪ List Bool) [Inhabited C]
     simp only [encScanState_apply, encScanStateFields, encScanInput_apply, encScanInputFields,
       length_encPair, hctx, hP, hi]
     omega
+
+section Stack
+
+variable {Par Req Z : Type} [Inhabited Z]
+
+/-- Initial parameters framed after the active request and the suspended requests. -/
+abbrev encStackContext (encReq : Req ↪ List Bool) (encZ : Z ↪ List Bool)
+    (encPar : Par ↪ List Bool) :=
+  encPair (ProcSystem.encRequestStack encReq encZ) encPar
+
+private def stackMap (step : Par → Req → Par) (check : Par × Req → Option (DescEndpointMap m))
+    (x : ((Req × List (Req × Z)) × Par) × ℕ) : Option (DescEndpointMap m) :=
+  let ((stack, root), i) := x
+  (ProcSystem.callerAt root step stack i).bind check
+
+private def stackBoundary (step : Par → Req → Par) (stop : Req → Bool)
+    (x : ((Req × List (Req × Z)) × Par) × ℕ) : Bool :=
+  let ((stack, root), i) := x
+  (ProcSystem.callerAt root step stack i).any (stop ∘ Prod.snd)
+
+private def stackScopeLength (step : Par → Req → Par) (stop : Req → Bool)
+    (ctx : (Req × List (Req × Z)) × Par) : ℕ :=
+  let (stack, _) := ctx
+  let n := stack.2.length
+  (Cslib.findCode (fun i => stackBoundary step stop (ctx, i)) 0 n).getD n
+
+/-- Resolve a candidate endpoint using the active terminal requests, beginning with
+the innermost. The first request satisfying `stop` belongs to the enclosing operation
+and ends the scan. Each check is reconstructed from the parameters of its own caller
+and the child's request. An in-scope request that contributes no map leaves the cursor alone. -/
+def scanStack (step : Par → Req → Par) (stop : Req → Bool)
+    (check : Par × Req → Option (DescEndpointMap m))
+    (ctx : (Req × List (Req × Z)) × Par) (P y : ℕ) : Option ℕ :=
+  scan (stackMap step check) ctx P (stackScopeLength step stop ctx) y
+
+/-- Every successful stack scan returns a cursor below the common field modulus. -/
+theorem scanStack_lt {step : Par → Req → Par} {stop : Req → Bool}
+    {check : Par × Req → Option (DescEndpointMap m)}
+    {ctx : (Req × List (Req × Z)) × Par} {P x y : ℕ}
+    (h : scanStack step stop check ctx P x = some y) : y < P := by
+  obtain ⟨_, _, _, hr⟩ :=
+    scanStep_invariant (stackMap step check) ctx P x (stackScopeLength step stop ctx)
+  exact hr y (Option.mem_def.mpr h)
+
+/-- The pending terminal checks are reconstructed in space linear in the encoded request
+stack, the initial registers and the binary modulus and endpoint. Each reconstruction
+uses the saved requests for that frame. No reconstructed maps are part of the stack. -/
+theorem scanStack_inSpace [Inhabited Req] [Inhabited Par]
+    {encPar : Par ↪ List Bool} {encReq : Req ↪ List Bool} {encZ : Z ↪ List Bool}
+    {step : Par → Req → Par} {stop : Req → Bool}
+    {check : Par × Req → Option (DescEndpointMap m)} {C : ℕ}
+    (hstep : ComputableInSpace (fun x : Par × Req => step x.1 x.2)
+      (encPair encPar encReq) encPar fun x => (encPair encPar encReq x).length)
+    (hgrow : ∀ p q, (encPar (step p q)).length ≤ (encPar p).length + C * ((encReq q).length + 1))
+    (hstop : ComputableInSpace stop encReq encBool fun x => (encReq x).length)
+    (hcheck : ComputableInSpace check (encPair encPar encReq) (encOption encDescEndpointMap)
+      fun s => (encPair encPar encReq s).length) :
+    ComputableInSpace (fun (ctx, P, y) => scanStack step stop check ctx P y)
+      (encPair (encStackContext encReq encZ encPar) (encPair encNat encNat)) (encOption encNat)
+      fun s => (encPair (encStackContext encReq encZ encPar) (encPair encNat encNat) s).length := by
+  let eCtx := encStackContext encReq encZ encPar
+  let eAt := encPair eCtx encNat
+  let e := encPair eCtx (encPair encNat encNat)
+  have hcaller := ProcSystem.callerAt_inSpace (encZ := encZ) hstep hgrow
+  have hm : ComputableInSpace (stackMap step check) eAt (encOption encDescEndpointMap)
+      (fun s => (eAt s).length) :=
+    (budget_comp_linear (optionElim none hcheck) hcaller).of_enc_eq
+      fun ⟨⟨stack, root⟩, i⟩ => by
+        cases h : ProcSystem.callerAt root step stack i <;> simp [stackMap, h]
+  have hstopPair := budget_comp_linear hstop (snd encPar encReq)
+  have hb : ComputableInSpace (stackBoundary step stop) eAt encBool (fun s => (eAt s).length) :=
+    (budget_comp_linear (optionElim false hstopPair) hcaller).of_enc_eq
+      fun ⟨⟨stack, root⟩, i⟩ => by
+        cases h : ProcSystem.callerAt root step stack i <;> simp [stackBoundary, h]
+  have hi := budget_id (BigOLe.refl fun s => (e s).length)
+  have hc := hi.fst'
+  have hn := budget_length hc.fst'.snd'
+  have hboundary := budget_comp_linear (ComputableInSpace.findCode hb)
+    (budget_prod hc (budget_prod (budget_const (encB := encNat) 0) hn))
+  have hs : ComputableInSpace (fun x => stackScopeLength step stop x.1) e encNat
+      (fun s => (e s).length) :=
+    (budget_ite (budget_optionIsSome hboundary) (budget_optionGetD 0 hboundary) hn).of_enc_eq
+      fun ⟨⟨stack, root⟩, _⟩ => by
+        cases h : Cslib.findCode (fun i => stackBoundary step stop ((stack, root), i))
+            0 stack.2.length <;>
+          simp [stackScopeLength, h]
+  exact (budget_comp_linear (scan_inSpace eCtx hm)
+    (encScanInput_mk_budget eCtx hc hi.snd'.fst' hs hi.snd'.snd')).of_enc_eq (fun _ => rfl)
+
+end Stack
 
 end DescEndpointMap
 

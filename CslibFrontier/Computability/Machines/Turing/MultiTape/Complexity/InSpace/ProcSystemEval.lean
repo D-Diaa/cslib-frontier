@@ -11,6 +11,8 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.I
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FoldRight
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ListSlice
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.FunProp
 
 /-!
 # The values of a system of procedures
@@ -53,6 +55,11 @@ open ComputableInSpace
 
 variable {Z : Type} {encZ : Z ↪ List Bool}
 
+/-- The framed active request followed by the waiting frames, closest caller first. Each
+frame puts its framed request before its local procedure state. -/
+abbrev encRequestStack (encReq : Req ↪ List Bool) (encZ : Z ↪ List Bool) :=
+  encPair encReq (encList (encPair encReq encZ))
+
 /-- Reconstruct the current parameters by applying each request in call order. The waiting
 frames are stored with the immediate caller first. Their procedure states are immaterial. -/
 @[expose] def reconstruct (init : α → Par) (step : Par → Req → Par)
@@ -66,22 +73,21 @@ theorem reconstruct_cons (init : α → Par) (step : Par → Req → Par)
     reconstruct init step ((q, f :: l), a) = step (reconstruct init step ((f.1, l), a)) q := by
   simp [reconstruct]
 
-/-- Parameters can be recomputed in space linear in the stored frames and logarithmic in the
-read-only input. Each request may lengthen the parameters by a constant times its own length. -/
-theorem reconstruct_space {init : α → Par} {step : Par → Req → Par} {C : ℕ}
-    (hinit : ComputableInSpace init encA encPar fun a => Nat.log2 (encA a).length)
+/-- Recompute parameters within a common budget that covers the stack and initialization.
+Each request may lengthen the parameters by a constant times its encoded length plus one. -/
+theorem reconstruct_budget {init : α → Par} {step : Par → Req → Par} {C : ℕ}
+    {S : α → ℕ} {B : (Req × List (Req × Z)) × α → ℕ}
+    (hinit : ComputableInSpace init encA encPar S)
     (hstep : ComputableInSpace (fun x : Par × Req => step x.1 x.2)
       (encPair encPar encReq) encPar fun x => (encPair encPar encReq x).length)
-    (hgrow : ∀ p q, (encPar (step p q)).length ≤ (encPar p).length + C * ((encReq q).length + 1)) :
+    (hgrow : ∀ p q, (encPar (step p q)).length ≤ (encPar p).length + C * ((encReq q).length + 1))
+    (hstack : (fun x => (encRequestStack encReq encZ x.1).length +
+      Nat.log2 (encA x.2).length) ≼ B) (hS : (fun x => S x.2) ≼ B) :
     ComputableInSpace (reconstruct (Z := Z) init step)
-      (encPair (encPair encReq (encList (encPair encReq encZ))) encA) encPar fun x =>
-        (encPair encReq (encList (encPair encReq encZ)) x.1).length +
-          Nat.log2 (encA x.2).length := by
+      (encPair (encRequestStack encReq encZ) encA) encPar B := by
   let encFrame := encPair encReq encZ
-  let encRegs := encPair encReq (encList encFrame)
-  have hregs := budget_registers (encR := encRegs) (encA := encA) (BigOLe.refl _)
-  have hbase := budget_ofInput (encR := encRegs) hinit (BigOLe.refl _)
-    (.of_le fun _ => Nat.le_add_left _ _)
+  have hregs := budget_registers hstack
+  have hbase := budget_ofInput hinit hstack hS
   have hnext : ComputableInSpace (fun x : Par × (Req × Z) => step x.1 x.2.1)
       (encPair encPar encFrame) encPar fun x => (encPair encPar encFrame x).length :=
     budget_comp_linear hstep (budget_prod (fst encPar encFrame) (snd encPar encFrame).fst')
@@ -93,6 +99,89 @@ theorem reconstruct_space {init : α → Par} {step : Par → Req → Par} {C : 
     omega
   have hfold := budget_foldr hnext hg hregs.snd' hbase
   exact (budget_comp_linear hstep (budget_prod hfold hregs.fst')).of_enc_eq fun _ => rfl
+
+/-- Parameters can be recomputed in space linear in the stored frames and logarithmic in the
+read-only input. Each request may lengthen the parameters by a constant times its length. -/
+theorem reconstruct_space {init : α → Par} {step : Par → Req → Par} {C : ℕ}
+    (hinit : ComputableInSpace init encA encPar fun a => Nat.log2 (encA a).length)
+    (hstep : ComputableInSpace (fun x : Par × Req => step x.1 x.2)
+      (encPair encPar encReq) encPar fun x => (encPair encPar encReq x).length)
+    (hgrow : ∀ p q, (encPar (step p q)).length ≤ (encPar p).length + C * ((encReq q).length + 1)) :
+    ComputableInSpace (reconstruct (Z := Z) init step)
+      (encPair (encRequestStack encReq encZ) encA) encPar fun x =>
+        (encRequestStack encReq encZ x.1).length + Nat.log2 (encA x.2).length :=
+  reconstruct_budget hinit hstep hgrow (.refl _) (.of_le fun _ => Nat.le_add_left _ _)
+
+/-- Reconstruct the indexed caller's parameters together with the request it sent. Index
+zero selects the immediate caller and the active request. An index beyond the waiting stack
+returns no caller. The local state attached to the active request is immaterial. -/
+def callerAt [Inhabited Z] (root : Par) (step : Par → Req → Par)
+    (stack : Req × List (Req × Z)) (i : ℕ) : Option (Par × Req) :=
+  match ((stack.1, default) :: stack.2).drop i with
+  | child :: caller :: waiting =>
+    some (reconstruct id step ((caller.1, waiting), root), child.1)
+  | _ => none
+
+/-- The immediate parent's parameters are those reconstructed for the first waiting frame. -/
+theorem callerAt_zero [Inhabited Z] (root : Par) (step : Par → Req → Par)
+    (q : Req) (f : Req × Z) (waiting : List (Req × Z)) :
+    callerAt root step (q, f :: waiting) 0 =
+      some (reconstruct id step ((f.1, waiting), root), q) := by
+  rfl
+
+/-- Past the immediate caller, indexing proceeds with that caller as the active request. -/
+theorem callerAt_succ [Inhabited Z] (root : Par) (step : Par → Req → Par)
+    (q : Req) (f : Req × Z) (waiting : List (Req × Z)) (i : ℕ) :
+    callerAt root step (q, f :: waiting) (i + 1) = callerAt root step (f.1, waiting) i := by
+  simp only [callerAt, List.drop_succ_cons]
+  cases i with
+  | zero => cases waiting <;> rfl
+  | succ => rfl
+
+/-- An indexed reconstruction uses workspace linear in the saved request stack, the
+encoded initial registers, and the index. It reconstructs a single caller at a time. -/
+theorem callerAt_inSpace [Inhabited Req] [Inhabited Z] {step : Par → Req → Par} {C : ℕ}
+    (hstep : ComputableInSpace (fun x : Par × Req => step x.1 x.2)
+      (encPair encPar encReq) encPar fun x => (encPair encPar encReq x).length)
+    (hgrow : ∀ p q, (encPar (step p q)).length ≤ (encPar p).length + C * ((encReq q).length + 1)) :
+    ComputableInSpace (fun ((stack, root), i) => callerAt root step stack i)
+      (encPair (encPair (encRequestStack encReq encZ) encPar) encNat)
+      (encOption (encPair encPar encReq)) fun s =>
+        (encPair (encPair (encRequestStack encReq encZ) encPar) encNat s).length := by
+  let eFrame := encPair encReq encZ
+  let eStack := encRequestStack encReq encZ
+  let eRoot := encPair eStack encPar
+  let e := encPair eRoot encNat
+  have hid : ComputableInSpace id e e (fun s => (e s).length) := of_inO ComputableInO.id'
+  have hstack := hid.fst'.fst'
+  have hroot := hid.fst'.snd'
+  have hframes := budget_cons (budget_prod hstack.fst' (budget_const (encB := encZ) default))
+    hstack.snd'
+  have hdrop := budget_comp_linear (listDrop eFrame) (budget_prod hframes hid.snd')
+  have hparents := budget_tail hdrop
+  have hchild := (budget_headD (default, default) hdrop).fst'
+  have hparent := (budget_headD (default, default) hparents).fst'
+  have hcaller : ComputableInSpace (reconstruct (Z := Z) id step) eRoot encPar
+      (fun s => (eRoot s).length) := by
+    have hbase : ComputableInSpace id encPar encPar (fun p => (encPar p).length) :=
+      of_inO ComputableInO.id'
+    apply reconstruct_budget hbase hstep hgrow
+    · refine .of_le fun s => ?_
+      change (eStack s.1).length + Nat.log2 (encPar s.2).length ≤ (eRoot s).length
+      have h := Nat.log2_le_self (encPar s.2).length
+      have he := length_encPair (enc₁ := eStack) (enc₂ := encPar) s
+      change (eRoot s).length = _ at he
+      omega
+    · exact .of_le fun s => by simp [eRoot]
+  have hp := budget_comp_linear hcaller
+    (budget_prod (budget_prod hparent (budget_tail hparents)) hroot)
+  refine (budget_ite (budget_isEmpty hparents) (budget_const none)
+    (budget_optionSome (budget_prod hp hchild))).of_enc_eq ?_
+  rintro ⟨⟨⟨q, frames⟩, root⟩, i⟩
+  cases he : ((q, (default : Z)) :: frames).drop i with
+  | nil => simp [callerAt, he]
+  | cons child rest =>
+    cases rest <;> simp [callerAt, he]
 
 end Reconstruct
 
