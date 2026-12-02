@@ -470,6 +470,19 @@ variable {σ κ ι φ β : Type} (t : Tour σ κ ι φ β)
   | 0, _ => False
   | h + 1, y => t.mark y.2 = true ∨ ∀ i ∈ t.cands y.2, ∀ x, t.pre y i = some x → Below h x
 
+/-- A predecessor height certificate is valid at any larger height. -/
+theorem Below.mono {l h : ℕ} {u : σ × κ} (hl : t.Below l u) (hh : l ≤ h) :
+    t.Below h u := by
+  induction l generalizing h u with
+  | zero => exact hl.elim
+  | succ l ih =>
+    cases h with
+    | zero => omega
+    | succ h =>
+      rcases hl with hm | hp
+      · exact Or.inl hm
+      · exact Or.inr fun i hi v hv => ih (hp i hi v hv) (by omega)
+
 theorem marks_false (h : ℕ) (y : σ × κ) : t.marks false h y = (t.marks true h y).reverse := by
   induction h generalizing y with
   | zero => rfl

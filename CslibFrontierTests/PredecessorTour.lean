@@ -6,7 +6,7 @@ Authors: Christian Reitwiessner
 
 module
 
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.PredecessorTour
+public import CslibFrontier.Computability.StreamArithmetic.ScoreTerminalTour
 
 /-!
 # Nested predecessor tours
@@ -46,6 +46,7 @@ inductive Node
   | start (p : ℕ)
   | rdy (w : List ℕ)
   | got (q : ℕ) (w : List ℕ)
+  deriving DecidableEq
 
 abbrev Idx := ℕ ⊕ ℕ
 abbrev Val := Option (ℕ ⊕ Node)
@@ -611,6 +612,70 @@ private theorem flipMove_valid : flipMove.Valid 1 (fun _ => True) where
   down_eq hq _ h := by
     cases h
     exact ⟨hq, trivial, by simp [flipMove]⟩
+
+private def moveAtPort (p : ℕ) (x : Bool) : Bool := if p = 0 then !x else x
+
+private def twoPortMove : Move Bool where
+  up p x := some (p, moveAtPort p x)
+  down p x := some (p, moveAtPort p x)
+
+private theorem twoPortMove_valid : twoPortMove.Valid 2 (fun _ => True) where
+  up_eq {p q x y} hp _ h := by
+    cases h
+    exact ⟨hp, trivial, by by_cases h : p = 0 <;> simp [twoPortMove, moveAtPort, h]⟩
+  down_eq {p q x y} hp _ h := by
+    cases h
+    exact ⟨hp, trivial, by by_cases h : p = 0 <;> simp [twoPortMove, moveAtPort, h]⟩
+
+private def twoPortTour : Tour Bool Node Idx Fr Val := tour 2 1 (fun p => [p]) twoPortMove
+
+private theorem twoPortTour_reach (x : Bool) (p : ℕ) :
+    twoPortTour.Reach (x, .start p) (moveAtPort p x, .rdy []) := by
+  have hp : twoPortTour.Reach (x, .start p) (x, .rdy [p]) := .tail .refl rfl
+  exact (hp.tail (show twoPortTour.step (x, .rdy [p]) =
+    some (moveAtPort p x, .got p []) from rfl)).tail rfl
+
+open Cslib.StreamArithmetic in
+-- Two different source cursors have equal positive rounded scores at the same target.
+-- The tour counts both after motion through different ports and counts none at word zero.
+example :
+    let read (_ : Node) (_ : Bool) (_ : ℕ) := toDig 1
+    let scored := ScoreTerminalTour.tour twoPortTour 0 read
+    ((scored.marks true 16 ((1, true), .motion (.rdy []))).length = 2) ∧
+      ((scored.marks true 16 ((0, true), .motion (.rdy []))).length = 0) := by
+  intro read scored
+  let ports : Finset (Bool × Node) := {(false, .start 0), (true, .start 1)}
+  have hs : twoPortTour.Sound (Legal' 2 1) (fun _ => True) :=
+    sound twoPortMove_valid (fun p hp => ⟨by simp, fun c hc => (List.mem_singleton.mp hc) ▸ hp⟩)
+  have hb : twoPortTour.Below 4 (true, .rdy []) := below_rdy twoPortMove_valid trivial
+  have hp (x : Bool) (a : Node) : (x, a) ∈ ports ↔
+      Legal' 2 1 a ∧ True ∧ twoPortTour.mark a = true ∧
+        twoPortTour.Reach (x, a) (true, .rdy []) := by
+    cases a with
+    | rdy | got => simp [ports, twoPortTour, tour]
+    | start p =>
+      constructor
+      · intro hm
+        simp only [ports, Finset.mem_insert, Finset.mem_singleton, Prod.mk.injEq,
+          Node.start.injEq] at hm
+        rcases hm with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · exact ⟨by norm_num [Legal'], trivial, rfl, twoPortTour_reach false 0⟩
+        · exact ⟨by norm_num [Legal'], trivial, rfl, twoPortTour_reach true 1⟩
+      · rintro ⟨hl, _, _, hr⟩
+        have hidx : p < 2 := hl
+        have he := (twoPortTour_reach x p).unique hr (by rfl) (by rfl)
+        have hcursor := congrArg Prod.fst he
+        rcases (show p = 0 ∨ p = 1 by omega) with rfl | rfl <;> cases x <;>
+          simp_all [ports, moveAtPort]
+  have hcount q := ScoreTerminalTour.marks_motion_length twoPortTour 0 read hs
+    (q := q) (y := true) (k := .rdy []) (by simp [Legal']) trivial hb ports hp true
+  have hw (a : Node) (x : Bool) : scoreWord (read a x) 0 = 1 := by
+    change scoreWord (fun _ => toDig 1) 0 = 1
+    decide
+  have hc : ports.card = 2 := by
+    change ({(false, Node.start 0), (true, Node.start 1)} : Finset (Bool × Node)).card = 2
+    decide
+  exact ⟨by simpa [hw, hc] using hcount 1, by simpa [hw] using hcount 0⟩
 
 private def flipTour : Tour Bool Node Idx Fr Val := tour 1 1 (fun _ => [0]) flipMove
 

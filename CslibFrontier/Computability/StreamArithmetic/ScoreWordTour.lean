@@ -263,7 +263,7 @@ private def control (t finishCount : ℕ) : Tour.Control Node Candidate Request 
 
 /-- The score assembly graph at precision `t`. A shared word is live only at the terminal;
 the other shared register is the cursor at which to read the digits. -/
-noncomputable def tour {S : Type} (t : ℕ) (read : S → ℕ → Dig) :
+def tour {S : Type} (t : ℕ) (read : S → ℕ → Dig) :
     Tour (ℕ × S) Node Candidate Request Answer where
   toControl := control t (sumCount (t + 5))
   step := fun ((word, cursor), k) =>
@@ -606,6 +606,16 @@ private theorem map_eq_some_iff {S : Type} {cursor cursor' : S} {k : Node} {w : 
   · simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq]
     tauto
 
+/-- A successful assembly step preserves its cursor. -/
+theorem step_cursor_eq {S : Type} {t : ℕ} {read : S → ℕ → Dig}
+    {u v : (ℕ × S) × Node} (h : (tour t read).step u = some v) :
+    (let ((_, source), _) := u
+     let ((_, target), _) := v
+     source = target) := by
+  rcases u with ⟨⟨w, s⟩, k⟩
+  rcases v with ⟨⟨w', s'⟩, k'⟩
+  exact (map_eq_some_iff.mp h).2
+
 /-- Every legal step can be reversed at its designated candidate index and legal predecessors
 advance back to the same node. The same index works for a read at every cursor. -/
 theorem sound {S : Type} (t : ℕ) (read : S → ℕ → Dig) :
@@ -734,11 +744,18 @@ theorem reach_scoreWord {S : Type} (t : ℕ) (read : S → ℕ → Dig) (s : S) 
     ScoreSuffix.finish_eq_scoreWord (read s) t
   simp [tour, advance, hw, move, he]
 
-private theorem done_step {S : Type} (t : ℕ) (read : S → ℕ → Dig) (q : ℕ) (s : S) :
+/-- A rounded assembly halt has no outgoing score step. -/
+theorem done_step {S : Type} (t : ℕ) (read : S → ℕ → Dig) (q : ℕ) (s : S) :
     (tour t read).step ((q, s), .done) = none := by
   cases q <;> simp [tour, advance, Legal, move]
 
-private theorem start_of_marked_reach_done {S : Type} {t : ℕ} {read : S → ℕ → Dig}
+/-- The empty suffix is the marked legal node of the score assembly. -/
+theorem mark_empty {S : Type} (t : ℕ) (read : S → ℕ → Dig) :
+    (tour t read).mark (.suffix 0 0) = true ∧ Legal t (.suffix 0 0) := by
+  simp [tour, control, marked, Legal, sumCount]
+
+/-- Any marked assembly state reaching a rounded halt is its canonical empty start. -/
+theorem start_of_marked_reach_done {S : Type} {t : ℕ} {read : S → ℕ → Dig}
     {u : (ℕ × S) × Node} {q : ℕ} {s : S}
     (hm : (tour t read).mark u.2 = true) (hu : Legal t u.2)
     (hr : (tour t read).Reach u ((q, s), .done)) :
