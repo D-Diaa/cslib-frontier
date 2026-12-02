@@ -181,9 +181,21 @@ example :
     let lookup (_ x : ℕ) := if x = 0 then some 0 else none
     let forward (_ x : ℕ) : Option ℕ × ℕ := (some x, 2)
     let backward (_ q _ : ℕ) : Option ℕ × ℕ := (some 0, q)
-    retainedForward lookup forward 2 0 0 = (some 0, 2) ∧
-      retainedBackward lookup forward backward 2 0 0 2 = (some 0, 0) ∧
-      retainedBackward lookup forward backward 2 0 1 2 = (none, 2) := by
-  exact ⟨rfl, rfl, rfl⟩
+    let oracle := retainedMoveOracle lookup forward backward
+    let accepted : RetainedBackCall := ⟨0, 0, 2⟩
+    let rejected : RetainedBackCall := ⟨0, 1, 2⟩
+    retainedBackProc.RunsTo accepted oracle (retainedBackProc.start accepted, none) 2
+      (some 0, 0) ∧
+    retainedBackProc.RunsTo rejected oracle (retainedBackProc.start rejected, none) 2
+      (none, 2) := by
+  intro lookup forward backward oracle accepted rejected
+  have ha : retainedBackward lookup forward backward accepted.width accepted.ordinal
+      accepted.token 2 = (some 0, 0) := by
+    norm_num [retainedBackward, accepted, lookup, backward]
+  have hr : retainedBackward lookup forward backward rejected.width rejected.ordinal
+      rejected.token 2 = (none, 2) := by
+    norm_num [retainedBackward, rejected, lookup, forward, backward]
+  exact ⟨ha ▸ retainedBackProc_runsTo lookup forward backward accepted 2,
+    hr ▸ retainedBackProc_runsTo lookup forward backward rejected 2⟩
 
 end DescriptorTour

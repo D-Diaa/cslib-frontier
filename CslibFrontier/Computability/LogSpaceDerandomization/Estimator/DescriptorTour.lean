@@ -1067,6 +1067,172 @@ theorem retainedMove_restore
 
 end RetainedMove
 
+/-- Parameters of a retained backward move. The token packs the descriptor and incoming port. -/
+structure RetainedBackCall where
+  /-- The retained ordinal to check at the recovered source. -/
+  ordinal : ℕ
+  /-- The packed reverse token. -/
+  token : ℕ
+  /-- The raw incoming-port width. -/
+  width : ℕ
+
+/-- Frame the binary ordinal and token before the binary incoming-port width. -/
+enc_structure encRetainedBackCall : RetainedBackCall where
+  ordinal : encNat, token : encNat, width : encNat
+
+/-- Either look up the ordinal at the current source, or run a raw descriptor move. -/
+noncomputable abbrev encRetainedMoveRequest := encSum encNat encRequest
+
+/-- Local stages of the retained reverse move. -/
+inductive BackFrame where
+  /-- Decode the packed incoming port. -/
+  | start
+  /-- Read the outcome of the raw reverse move. -/
+  | reversed
+  /-- Check the representative while retaining the returned port. -/
+  | checking (outgoing : ℕ)
+  /-- Return failure after the replay restores the target. -/
+  | replayed
+
+/-- Stage tag and the binary outgoing port when checking. -/
+enc_inductive encBackFrame : BackFrame where
+  | start
+  | reversed
+  | checking : encNat
+  | replayed
+
+private abbrev encPortAnswer := encOption encNat
+private abbrev encBackViewIn := encProcViewInput encRetainedBackCall encBackFrame encPortAnswer
+private noncomputable abbrev encBackViewOut :=
+  encProcViewOutput encBackFrame encRetainedMoveRequest encPortAnswer
+
+private def retainedBackView :
+    RetainedBackCall × (BackFrame × Option (Option ℕ)) →
+      (BackFrame × (ℕ ⊕ Request)) ⊕ Option ℕ
+  | (p, .start, _) =>
+    .inl (.reversed, .inr (.exactUnvisit (p.token / p.width) (p.token % p.width)))
+  | (p, .reversed, some (some j)) => .inl (.checking j, .inl p.ordinal)
+  | (p, .checking j, answer) =>
+    if answer = some (some (p.token / p.width)) then .inr (some j)
+    else .inl (.replayed, .inr (.exactVisit (p.token / p.width)))
+  | _ => .inr none
+
+private theorem retainedBackView_inSpace :
+    ComputableInSpace retainedBackView encBackViewIn encBackViewOut
+      fun x => (encBackViewIn x).length := by
+  let ec := encPair encRetainedBackCall (encOption encPortAnswer)
+  let en := encPair ec encNat
+  let eu := encPair ec encUnit
+  let ez := encBackFrame
+  let eq := encRetainedMoveRequest
+  let result := encPortAnswer
+  have hc := fst ec encUnit
+  have hp := hc.fst'
+  have ht := encRetainedBackCall_token_budget hp
+  have hw := encRetainedBackCall_width_budget hp
+  have ha := encRequest_exactUnvisit_inSpace (budget_natDiv ht hw) (budget_natMod ht hw)
+  have he := ha.weaken ((BigOLe.refl _).add (BigOLe.refl _))
+  have hs := budget_sumInl (encC := result) (budget_prod (budget_const (encB := ez) .reversed)
+    (budget_sumInr (encB := encNat) he))
+  have hrev : ComputableInSpace
+      (fun ((p, _), j) => Sum.inl (BackFrame.checking j, Sum.inl p.ordinal))
+      en encBackViewOut fun x => (en x).length := by
+    have hc' := fst ec encNat
+    exact budget_sumInl (budget_prod (encBackFrame_checking_inSpace (snd ec encNat))
+      (budget_sumInl (encC := encRequest) (encRetainedBackCall_ordinal_budget hc'.fst')))
+  have hsome := optionElimSnd (budget_const (encB := encBackViewOut) (Sum.inr none)) hrev
+  have hsome := budget_comp_linear hsome (budget_prod (fst ec encPortAnswer)
+    (snd ec encPortAnswer))
+  have hr := budget_comp_linear (optionElimSnd
+    (budget_const (encB := encBackViewOut) (Sum.inr none)) hsome)
+    (budget_prod hc hc.snd')
+  have hf := fst ec encNat
+  have hd := budget_natDiv (encRetainedBackCall_token_budget hf.fst')
+    (encRetainedBackCall_width_budget hf.fst')
+  have hg := budget_decideEq hf.snd' (budget_optionSome (budget_optionSome hd))
+  have hon := budget_sumInr (encB := encPair ez eq) (budget_optionSome (snd ec encNat))
+  have hoff := budget_sumInl (encC := result) (budget_prod (budget_const (encB := ez) .replayed)
+    (budget_sumInr (encB := encNat) (encRequest_exactVisit_inSpace hd)))
+  have hcheck := budget_ite hg hon hoff
+  let ev := encPair ec ez
+  have hview := encBackFrame_elim_inSpace hs hr hcheck
+    (budget_const (encIn := eu) (encB := encBackViewOut) (Bs := fun _ => 0) (Sum.inr none))
+  have hlinear : ComputableInSpace _ ev encBackViewOut (fun x => (ev x).length) :=
+    hview.weaken ⟨5, by
+      rintro ⟨x, k⟩
+      cases k <;> simp only [ev, ez, encBackFrame_elim, encBackFrame_toSum, encUnit,
+        Cslib.Encoding.encSubsingleton_apply, encBackFrame_apply, Sum.elim_inl, Sum.elim_inr,
+        encSum_inl, encSum_inr, length_encPair, List.length_cons, List.length_nil] <;> omega⟩
+  let ep := encPair ez (encOption encPortAnswer)
+  have hx := snd encRetainedBackCall ep
+  have h := budget_comp_linear hlinear (budget_prod
+    (budget_prod (fst encRetainedBackCall ep) hx.snd') hx.fst')
+  refine h.of_enc_eq ?_
+  rintro ⟨p, k, o⟩
+  cases k with
+  | reversed => rcases o with _ | (_ | j) <;> rfl
+  | checking j =>
+    by_cases h : o = some (some (p.token / p.width))
+    · subst o
+      simp [retainedBackView, encBackFrame_elim, encBackFrame_toSum]
+    · simp [retainedBackView, encBackFrame_elim, encBackFrame_toSum, h]
+  | start | replayed => rfl
+
+/-- Reverse a retained token with a source-side representative check and a replay on rejection. -/
+noncomputable def retainedBackProc :
+    RawProc encRetainedBackCall encRetainedMoveRequest (encOption encNat) (encOption encNat) where
+  Z := BackFrame
+  enc := encBackFrame
+  start _ := .start
+  view := retainedBackView
+  Saves p z q := ∃ x, retainedBackView (p, x) = .inl (z, q)
+  start_space := budget_const _
+  view_space := retainedBackView_inSpace
+
+/-- The scan is restoring. Raw descriptor moves supply and return the shared state. -/
+def retainedMoveOracle {S : Type} (lookup : ℕ → S → Option ℕ)
+    (forward : ℕ → S → Option ℕ × S) (backward : ℕ → ℕ → S → Option ℕ × S) :
+    (ℕ ⊕ Request) → S → Option ℕ × S
+  | .inl i, x => (lookup i x, x)
+  | .inr (.exactVisit d), x => forward d x
+  | .inr (.exactUnvisit d q), y => backward d q y
+  | .inr .nop, x => (none, x)
+
+/-- The reverse procedure implements retained movement, including the replay branch. -/
+theorem retainedBackProc_runsTo {S : Type} (lookup : ℕ → S → Option ℕ)
+    (forward : ℕ → S → Option ℕ × S) (backward : ℕ → ℕ → S → Option ℕ × S)
+    (p : RetainedBackCall) (y : S) :
+    retainedBackProc.RunsTo p (retainedMoveOracle lookup forward backward)
+      (retainedBackProc.start p, none) y
+      (retainedBackward lookup forward backward p.width p.ordinal p.token y) := by
+  let d := p.token / p.width
+  let q := p.token % p.width
+  have hstart : retainedBackView (p, .start, none) =
+      .inl (.reversed, .inr (.exactUnvisit d q)) := rfl
+  refine .ask hstart ⟨_, hstart⟩ ?_
+  change retainedBackProc.RunsTo p _ (.reversed, some (backward d q y).1)
+    (backward d q y).2 _
+  rcases hb : backward d q y with ⟨_ | port, x⟩
+  · dsimp only [d, q] at hb
+    simpa only [retainedBackward, hb] using
+      (show retainedBackProc.RunsTo p (retainedMoveOracle lookup forward backward)
+        (.reversed, some none) x (none, x) from .ret rfl)
+  · have hcheck : retainedBackView (p, .reversed, some (some port)) =
+        .inl (.checking port, .inl p.ordinal) := rfl
+    refine .ask hcheck ⟨_, hcheck⟩ ?_
+    change retainedBackProc.RunsTo p _ (.checking port, some (lookup p.ordinal x)) x _
+    dsimp only [d, q] at hb
+    by_cases h : lookup p.ordinal x = some (p.token / p.width)
+    · simpa only [retainedBackward, hb, h, ↓reduceIte] using
+        (show retainedBackProc.RunsTo p (retainedMoveOracle lookup forward backward)
+          (.checking port, some (some (p.token / p.width))) x (some port, x)
+          from .ret (by simp [retainedBackProc, retainedBackView]))
+    · simp only [retainedBackward, hb, h, ↓reduceIte]
+      have hreplay : retainedBackView (p, .checking port, some (lookup p.ordinal x)) =
+          .inl (.replayed, .inr (.exactVisit d)) := by simp [retainedBackView, h, d]
+      exact .ask hreplay ⟨_, hreplay⟩ (.ret rfl)
+
+
 section PairedMotion
 
 variable {S : Type} {count ports : ℕ} {forward : ℕ → S → Option ℕ × S}
