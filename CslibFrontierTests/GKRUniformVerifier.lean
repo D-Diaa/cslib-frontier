@@ -146,6 +146,24 @@ theorem expInst_delegated_proof :
   exact ⟨V, hV.complete _ ⟨by decide, expZeroInst_correct⟩,
     hV.sound _ (fun ⟨_, h⟩ => expBadInst_incorrect h)⟩
 
+/-- For the fixed depth-65 circuit and modulus, one complete delegated verifier has an
+affine clock over all input tables, including entries larger than the modulus. -/
+theorem expInst_delegated_linear_input :
+    ∃ (check : LineEquation PowerSumParams → WordOracleComp Unit Bool)
+      (t : Instance PowerSumParams → ℕ) (c : ℕ),
+      ComputesOracleInTimeOn (encInstance PowerSumParams encPowerSumParams) encBool t
+        (verifierWithLineCheck powerSumCircuit check) ∧
+      (∀ xs, t {expZeroInst with input := xs} ≤ ((encNatList xs).length + 1) * c) ∧
+      ∃ P, acceptProb (verifierWithLineCheck powerSumCircuit check expZeroInst) P = 1 := by
+  let inputs (xs : List ℕ) := {expZeroInst with input := xs}
+  let S := 66 * 2 ^ 60
+  obtain ⟨check, t, Q, hm, _, htime, hc, _⟩ := exists_time_uniformVerifier_of_succinct
+    powerSumGKRFamily.uniform inputs (fun _ => S)
+    (fun _ => by change 2 ^ (powerSumCircuit expPS).width 0 ≤ 66 * 2 ^ 60; decide)
+    (PolyBounded.const (expZeroInst.controlLength encPowerSumParams))
+  exact ⟨check, t, Q S.log2, hm, htime, hc expZeroInst (by unfold expZeroInst; norm_num)
+    (by decide) expZeroInst_correct⟩
+
 theorem expZero_mem_language :
     (⟨expZeroInst, by unfold expZeroInst; norm_num⟩ : PrimeInstance PowerSumParams) ∈
       {a : PrimeInstance PowerSumParams |
