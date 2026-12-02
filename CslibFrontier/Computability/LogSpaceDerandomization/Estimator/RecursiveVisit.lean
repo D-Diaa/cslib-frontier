@@ -200,6 +200,52 @@ theorem scan_succ (check : C × ℕ → Option (DescEndpointMap m)) (ctx : C) (P
   rw [scan, Function.iterate_succ_apply']
   simp only [scanStep, scan, hctx, hP, hi]
 
+private theorem scan_congr_context {D : Type} (check : C × ℕ → Option (DescEndpointMap m))
+    (check' : D × ℕ → Option (DescEndpointMap m)) (ctx : C) (ctx' : D)
+    (h : ∀ i, check (ctx, i) = check' (ctx', i)) (P n y : ℕ) :
+    scan check ctx P n y = scan check' ctx' P n y := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp only [scan_succ, ih, h]
+
+private theorem scanStep_shift (check : C × ℕ → Option (DescEndpointMap m)) (i k : ℕ)
+    (s : ScanState C) :
+    let shifted := fun (c, j) => check (c, j + i)
+    let t := (scanStep shifted)^[k] s
+    (scanStep check)^[k] {s with index := s.index + i} = {t with index := t.index + i} := by
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+    dsimp only at ih ⊢
+    rw [Function.iterate_succ_apply', Function.iterate_succ_apply', ih]
+    simp only [scanStep, Nat.add_right_comm]
+
+private theorem scanStep_none (check : C × ℕ → Option (DescEndpointMap m))
+    (k : ℕ) (s : ScanState C) (h : s.endpoint = none) :
+    ((scanStep check)^[k] s).endpoint = none := by
+  induction k with
+  | zero => exact h
+  | succ k ih => simp only [Function.iterate_succ_apply', scanStep, ih, Option.bind_none,
+      Option.filter_none]
+
+private theorem scan_cons (check : C × ℕ → Option (DescEndpointMap m))
+    (ctx : C) (P k x : ℕ) :
+    scan check ctx P (k + 1) x =
+      (((some x).filter (· < P)).bind fun y =>
+        (check (ctx, 0)).elim (some y) (fun d => d.resolve y)).bind fun z =>
+          scan (fun (c, j) => check (c, j + 1)) ctx P k z := by
+  rw [scan, Function.iterate_succ_apply]
+  let next := ((some x).filter (· < P)).bind fun y =>
+    (check (ctx, 0)).elim (some y) (fun d => d.resolve y)
+  change ((scanStep check)^[k] ⟨ctx, P, 1, next.filter (· < P)⟩).endpoint =
+    next.bind fun z => scan (fun (c, j) => check (c, j + 1)) ctx P k z
+  cases next with
+  | none => exact scanStep_none check k _ rfl
+  | some y =>
+    have h := scanStep_shift check 1 k ⟨ctx, P, 0, (some y).filter (· < P)⟩
+    have he := congrArg (fun s : ScanState C => s.endpoint) h
+    exact he
+
 /-- A scan of reconstructed maps uses space linear in the encoded context, modulus,
 length of the counter, and initial cursor. The space certificate for one reconstruction
 is used on the current index. The reconstructed maps are temporary. -/
@@ -276,6 +322,31 @@ private def stackScopeLength (step : Par → Req → Par) (stop : Req → Bool)
   let n := stack.2.length
   (Cslib.findCode (fun i => stackBoundary step stop (ctx, i)) 0 n).getD n
 
+private theorem findCode_shift (test : ℕ → Bool) (start count : ℕ) :
+    Cslib.findCode test (start + 1) count =
+      (Cslib.findCode (fun i => test (i + 1)) start count).map (· + 1) := by
+  induction count generalizing start with
+  | zero => rfl
+  | succ k ih =>
+    cases h : test (start + 1) <;> simp [Cslib.findCode, h, ih]
+
+private theorem stackScopeLength_push (step : Par → Req → Par) (stop : Req → Bool)
+    (root : Par) (q : Req) (f : Req × Z) (waiting : List (Req × Z))
+    (h : stop q = false) :
+    stackScopeLength step stop ((q, f :: waiting), root) =
+      stackScopeLength step stop ((f.1, waiting), root) + 1 := by
+  have hzero : stackBoundary step stop (((q, f :: waiting), root), 0) = false := by
+    simp [stackBoundary, ProcSystem.callerAt_zero, h]
+  have hsucc : (fun i => stackBoundary step stop (((q, f :: waiting), root), i + 1)) =
+      (fun i => stackBoundary step stop (((f.1, waiting), root), i)) := by
+    funext i
+    simp only [stackBoundary, ProcSystem.callerAt_succ]
+  simp only [stackScopeLength, List.length_cons, Cslib.findCode, hzero, Bool.false_eq_true,
+    ↓reduceIte, Nat.zero_add]
+  rw [show (1 : ℕ) = 0 + 1 from rfl, findCode_shift, hsucc]
+  cases Cslib.findCode (fun i => stackBoundary step stop (((f.1, waiting), root), i)) 0
+    waiting.length <;> rfl
+
 /-- Resolve a candidate endpoint using the active terminal requests, beginning with
 the innermost. The first request satisfying `stop` belongs to the enclosing operation
 and ends the scan. Each check is reconstructed from the parameters of its own caller
@@ -284,6 +355,38 @@ def scanStack (step : Par → Req → Par) (stop : Req → Bool)
     (check : Par × Req → Option (DescEndpointMap m))
     (ctx : (Req × List (Req × Z)) × Par) (P y : ℕ) : Option ℕ :=
   scan (stackMap step check) ctx P (stackScopeLength step stop ctx) y
+
+/-- A request inside the terminal scope adds its own endpoint check before those of its caller.
+The map uses the original parameters of the waiting caller reconstructed from the older frames. -/
+theorem scanStack_push (step : Par → Req → Par) (stop : Req → Bool)
+    (check : Par × Req → Option (DescEndpointMap m))
+    (root : Par) (q : Req) (f : Req × Z) (waiting : List (Req × Z)) (P x : ℕ)
+    (h : stop q = false) :
+    scanStack step stop check ((q, f :: waiting), root) P x =
+      (((some x).filter (· < P)).bind fun y =>
+        (check (ProcSystem.reconstruct id step ((f.1, waiting), root), q)).elim
+          (some y) (fun d => d.resolve y)).bind fun z =>
+            scanStack step stop check ((f.1, waiting), root) P z := by
+  rw [scanStack, stackScopeLength_push step stop root q f waiting h, scan_cons]
+  simp only [stackMap, ProcSystem.callerAt_zero, Option.bind_some]
+  congr 1
+  funext y
+  apply scan_congr_context
+  intro i
+  simp only [stackMap, ProcSystem.callerAt_succ]
+
+/-- At an enclosing request the endpoint is returned after its range check. -/
+theorem scanStack_stop (step : Par → Req → Par) (stop : Req → Bool)
+    (check : Par × Req → Option (DescEndpointMap m))
+    (root : Par) (q : Req) (waiting : List (Req × Z)) (P x : ℕ)
+    (h : stop q = true) :
+    scanStack step stop check ((q, waiting), root) P x = (some x).filter (· < P) := by
+  cases waiting with
+  | nil => rfl
+  | cons f waiting =>
+    have hzero : stackBoundary step stop (((q, f :: waiting), root), 0) = true := by
+      simp [stackBoundary, ProcSystem.callerAt_zero, h]
+    simp [scanStack, stackScopeLength, Cslib.findCode, hzero, scan]
 
 /-- Every successful stack scan returns a cursor below the common field modulus. -/
 theorem scanStack_lt {step : Par → Req → Par} {stop : Req → Bool}
@@ -639,21 +742,23 @@ noncomputable def singleTerminal (D : Desc m) (p : EstimatorParams) (τ : RowTas
   (D.singleVisitCall p τ rounds N M d P σ x).elim (false, x)
     (fun r => advance r.row r.endpoint x)
 
-/-- On a preparation, direct or negative line, the guarded child gives the recursive endpoint.
-Its rejection leaves the caller's cursor at the source. -/
+/-- On a preparation, direct or negative line, the guarded child gives the recursive endpoint
+and applies the enclosing checks. Rejection leaves the caller's cursor at the source. -/
 theorem singleTerminal_eq_recursiveVisit (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
     (rounds N M d P : ℕ) (σ : EnvData 3)
     (lookup : RowCallData m → ℕ → Option ℕ)
+    (finish : ℕ → Option ℕ)
     (advance : RowCallData m → DescEndpointMap m → ℕ → Bool × ℕ)
     (hadvance : ∀ row resolve y, advance row resolve y =
-      ((lookup row y).bind resolve.resolve).elim (false, y) (fun z => (true, z)))
+      (((lookup row y).bind resolve.resolve).bind finish).elim (false, y) (fun z => (true, z)))
     (hk : D.kind.readsSinglePort) (x : ℕ) :
     D.singleTerminal p τ rounds N M d P σ advance x =
-      (D.recursiveVisit p τ rounds N M d P σ lookup x).elim (false, x) (fun y => (true, y)) := by
+      ((D.recursiveVisit p τ rounds N M d P σ lookup x).bind finish).elim
+        (false, x) (fun y => (true, y)) := by
   have he (v : DescVisitData) (r : RowCallData m) :
       advance r (endpointMap τ P σ v none) x =
-        ((lookup r x).filter (τ.frame.terminalFits P m v.terminalExponent v.word σ)).elim
-          (false, x) (fun y => (true, y)) := by
+        (((lookup r x).filter (τ.frame.terminalFits P m v.terminalExponent v.word σ)).bind
+          finish).elim (false, x) (fun y => (true, y)) := by
     rw [hadvance, endpointMap_resolve_none, Option.bind_guard]
   cases hv : D.visitPrelude p τ M d P σ x with
   | none => simp [singleTerminal, singleVisitCall, recursiveVisit, hv]
@@ -713,16 +818,19 @@ theorem copyTerminal_runsTo (D : Desc m) (p : EstimatorParams) (τ : RowTaskData
 
 /-- Copy terminal motion agrees with the recursive endpoint lookup, including restoration
 on rejected projection or child motion. The guarded child interprets the endpoint map at its
-destination and leaves its own source unchanged on rejection. -/
+destination before applying the enclosing checks. It leaves its source unchanged on rejection. -/
 theorem copyTerminal_eq_recursiveVisit (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
     (rounds N M d P : ℕ) (σ : EnvData 3)
     (lookup : RowCallData m → ℕ → Option ℕ)
+    (finish : ℕ → Option ℕ)
     (advance : RowCallData m → DescEndpointMap m → ℕ → Bool × ℕ)
     (hadvance : ∀ row resolve parent, advance row resolve parent =
-      ((lookup row parent).bind resolve.resolve).elim (false, parent) (fun y => (true, y)))
+      (((lookup row parent).bind resolve.resolve).bind finish).elim
+        (false, parent) (fun y => (true, y)))
     {i j : Fin (m + 1)} (hk : D.kind = .copy i j) {x : ℕ} (hx : x < P) :
     D.copyTerminal p τ rounds N M d P σ advance x =
-      (D.recursiveVisit p τ rounds N M d P σ lookup x).elim (false, x) (fun y => (true, y)) := by
+      ((D.recursiveVisit p τ rounds N M d P σ lookup x).bind finish).elim
+        (false, x) (fun y => (true, y)) := by
   by_cases hp : D.right % N = 0
   · cases hv : D.visitPrelude p τ M d P σ x with
     | none => simp [copyTerminal, copyVisitOracle, copyVisitEntry, CopyParentRead.run_proc_if,
@@ -751,8 +859,8 @@ theorem copyTerminal_eq_recursiveVisit (D : Desc m) (p : EstimatorParams) (τ : 
             | none => simp [endpointMap, DescEndpointMap.resolve, hy, hb]
             | some z =>
               simp only [Option.bind_some, endpointMap, DescEndpointMap.resolve, hy]
-              generalize (some z).filter
-                (τ.frame.terminalFits P m v.terminalExponent v.word σ) = target
+              generalize ((some z).filter
+                (τ.frame.terminalFits P m v.terminalExponent v.word σ)).bind finish = target
               cases target with
               | none => simp [hb]
               | some y => rfl
@@ -783,20 +891,23 @@ theorem productTerminal_runsTo (D : Desc m) (p : EstimatorParams) (τ : RowTaskD
   (ProductVisit.proc K false (!·)).runsTo_raw () _ x
 
 /-- Combining the midpoint guard and the guarded right move computes the product's recursive
-endpoint. A rejected right move stays at the midpoint, so the left inverse restores the source. -/
+endpoint and applies the enclosing checks. A rejected right move stays at the midpoint, so the
+left inverse restores the source. -/
 theorem productTerminal_eq_recursiveVisit (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
     (rounds N M d P : ℕ) (σ : EnvData 3)
     (lookup : RowCallData m → ℕ → Option ℕ)
+    (finish : ℕ → Option ℕ)
     (left : RowCallData m → ℕ → Option (Fin K × ℕ))
     (advance : RowCallData m → DescEndpointMap m → ℕ → Bool × ℕ)
     (undo : RowCallData m → Fin K → ℕ → ℕ)
     (hleft : ∀ row y, (left row y).map Prod.snd = lookup row y)
     (hadvance : ∀ row resolve y, advance row resolve y =
-      ((lookup row y).bind resolve.resolve).elim (false, y) (fun z => (true, z)))
+      (((lookup row y).bind resolve.resolve).bind finish).elim (false, y) (fun z => (true, z)))
     (hundo : ∀ {row x token y}, left row x = some (token, y) → undo row token y = x)
     (hk : D.kind = .product) (x : ℕ) :
     D.productTerminal p τ rounds N M d P σ left advance undo x =
-      (D.recursiveVisit p τ rounds N M d P σ lookup x).elim (false, x) (fun y => (true, y)) := by
+      ((D.recursiveVisit p τ rounds N M d P σ lookup x).bind finish).elim
+        (false, x) (fun y => (true, y)) := by
   rw [productTerminal, productVisitOracle, ProductVisit.run_proc_if, recursiveVisit]
   cases hv : D.visitPrelude p τ M d P σ x with
   | none => simp [id_eq, hv]
@@ -821,8 +932,8 @@ theorem productTerminal_eq_recursiveVisit (D : Desc m) (p : EstimatorParams) (τ
               Option.bind_some, hc, hadvance, endpointMap_resolve_none, terminalReadCall, hk,
               copySymbol, bind, hs]
             rw [Option.bind_guard]
-            cases (lookup second y).filter
-              (τ.frame.terminalFits P m v.terminalExponent v.word σ) <;> simp [hu]
+            cases ((lookup second y).filter
+              (τ.frame.terminalFits P m v.terminalExponent v.word σ)).bind finish <;> simp [hu]
         · simp [hm, Option.filter_some_neg (Bool.eq_false_iff.mpr hm), hu]
 
 /-- The recursive visit acts once at the accepted endpoint and restores the source cursor.
