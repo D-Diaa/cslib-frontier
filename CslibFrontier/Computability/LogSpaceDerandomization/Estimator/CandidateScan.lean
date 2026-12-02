@@ -29,7 +29,8 @@ to the current group, keeping the candidate index local.
 ## Main definitions
 
 * `RowOrdinalQuery`: the reconstructed parameters of an ordinal bit request.
-* `descriptorKeptBitProc` and `descriptorKeptVisitProc`: read or visit a kept ordinal.
+* `descriptorKeptIndexProc`, `descriptorKeptBitProc` and `descriptorKeptVisitProc`: find, read,
+  or visit a kept ordinal.
 * `descriptorCandidateVisit` and `descriptorOrdinalVisit`: restoring visits to descriptors and
   the kept ordinals of preceding lists.
 * `candidateEqProc`: the guarded catalytic equality test for two candidates.
@@ -438,7 +439,7 @@ private theorem run_keptVisitProc {ι S : Type} {s : Finset ι} {Δ : ℕ → ι
     change (((CandidateRow.keptProc none someOrdinal_space).script (X.count n j, o)).mapAsk
       Sum.inl).run (fun q s => ((oracle q s).1.1, (oracle q s).2)) state = _
     rw [Proc.run_mapAsk Sum.inl _ (oracle := scanOracle) (fun _ _ => rfl)]
-    exact CandidateRow.run_keptProc (X := X) (n := n) (j := j) none someOrdinal_space o hnoop hkeep
+    exact CandidateRow.run_keptProc none someOrdinal_space (X.count n j) o (X.keep j) hnoop hkeep
   rw [keptVisitProc, Proc.script_seq, Proc.run_seqScript _ _ hscan hnoop, CandidateRow.pos_succ]
   unfold visitSelected
   rw [Proc.run_guard]
@@ -554,14 +555,68 @@ structure KeptVisitInput where
 enc_structure encKeptVisitInput : KeptVisitInput where
   budget : encUnary, producingGroup : encNat, ordinal : encNat
 
+private def keptVisitParams (m l K N : ℕ) (q : KeptVisitInput) : ℕ × ℕ :=
+  (descriptorCandidateCount m l K N (groups q.budget) q.producingGroup, q.ordinal)
+
+private theorem keptVisitParams_space (m l K N : ℕ) :
+    ComputableInSpace (keptVisitParams m l K N) encKeptVisitInput Proc.encBoundPos
+      fun q => (encKeptVisitInput q).length := by
+  let base := budget_id (enc := encKeptVisitInput) (BigOLe.refl _)
+  exact budget_ordinalBound m l K N (encKeptVisitInput_budget_budget base)
+    (encKeptVisitInput_producingGroup_budget base) (encKeptVisitInput_ordinal_budget base)
+
+/-- Find the producing group's candidate index at a kept ordinal. A request is either a retention
+test for a binary index or `none` for a no-op. The answer is local to the producing group. -/
+noncomputable def descriptorKeptIndexProc (m l K N : ℕ) :
+    Proc encKeptVisitInput (encOption encNat) encBool (encOption encNat) :=
+  (CandidateRow.keptProc none someOrdinal_space).comap
+    (keptVisitParams m l K N) (keptVisitParams_space m l K N)
+
+open Classical in
+/-- The scan returns the matching candidate index and restores the shared state. -/
+theorem run_descriptorKeptIndexProc {S : Type} (m l K N : ℕ) (q : KeptVisitInput)
+    (oracle : Option ℕ → S → Bool × S) (s : S) (retained : ℕ → Bool)
+    (hnoop : (oracle none s).2 = s)
+    (hkeep : ∀ i < descriptorCandidateCount m l K N (groups q.budget) q.producingGroup,
+      oracle (some i) s = (retained i, s)) :
+    let bound := descriptorCandidateCount m l K N (groups q.budget) q.producingGroup
+    ((descriptorKeptIndexProc m l K N).script q).run oracle s =
+      (nthCand bound (fun i => retained i = true) q.ordinal, s) := by
+  rw [descriptorKeptIndexProc, Proc.script_comap]
+  exact CandidateRow.run_keptProc none someOrdinal_space _ q.ordinal retained hnoop hkeep
+
+/-- A waiting index scan uses a no-op or an in-range retention request. Its saved frame,
+encoded request and delimiter take space linear in the producing group's slack. -/
+theorem descriptorKeptIndexProc_saves (m l K N : ℕ) :
+    ∃ C : ℕ, ∀ {q : KeptVisitInput} {z : (descriptorKeptIndexProc m l K N).Z}
+      {r : Option ℕ}, q.producingGroup < groups q.budget →
+      (descriptorKeptIndexProc m l K N).Saves q z r →
+      (r = none ∨ ∃ i < descriptorCandidateCount m l K N (groups q.budget) q.producingGroup,
+        r = some i) ∧
+      ((descriptorKeptIndexProc m l K N).enc z).length + (encOption encNat r).length + 1 ≤
+        C * dyadicSlack (groups q.budget) q.producingGroup := by
+  obtain ⟨C, hC⟩ := length_encNat_le_of_le_descriptorCandidateCount m l K N
+  refine ⟨15 * C + 22, fun {q z r} hq hz => ?_⟩
+  let bound := descriptorCandidateCount m l K N (groups q.budget) q.producingGroup
+  let d := dyadicSlack (groups q.budget) q.producingGroup
+  obtain ⟨hr, hframe⟩ := CandidateRow.saves_keptProc none someOrdinal_space
+    (N := bound) (o := q.ordinal) hz
+  change ((descriptorKeptIndexProc m l K N).enc z).length ≤ _ at hframe
+  have hreq : (encOption encNat r).length ≤ (encNat bound).length + 1 := by
+    rcases hr with rfl | ⟨i, hi, rfl⟩
+    · simp
+    · exact Nat.succ_le_succ (length_encNat_mono hi.le)
+  have hlen : (encNat bound).length ≤ C * d := hC hq le_rfl
+  have hd : 0 < d := dyadicSlack_pos _ _
+  refine ⟨hr, ?_⟩
+  change _ ≤ (15 * C + 22) * d
+  rw [Nat.add_mul, Nat.mul_assoc]
+  omega
+
 /-- Visit a retained ordinal using the descriptor count of its producing group. -/
 noncomputable def descriptorKeptVisitProc (m l K N : ℕ) :
     Proc encKeptVisitInput encKeptVisitRequest encCandidateEqAnswer encCandidateEqAnswer :=
-  let base := budget_id (enc := encKeptVisitInput) (BigOLe.refl _)
-  keptVisitProc.comap
-    (fun q => (descriptorCandidateCount m l K N (groups q.budget) q.producingGroup, q.ordinal))
-    (budget_ordinalBound m l K N (encKeptVisitInput_budget_budget base)
-      (encKeptVisitInput_producingGroup_budget base) (encKeptVisitInput_ordinal_budget base))
+  keptVisitProc.comap (keptVisitParams m l K N) (keptVisitParams_space m l K N)
 
 open Classical in
 /-- The scan runs the action at the kept ordinal's row position, using the producing group's
@@ -588,7 +643,7 @@ theorem run_descriptorKeptVisitProc
       (X.pos n (j + 1) q.ordinal).elim ((false, 0), s) (action · s) := by
   dsimp only
   intro hk hr hv
-  rw [descriptorKeptVisitProc, Proc.script_comap,
+  rw [descriptorKeptVisitProc, Proc.script_comap, keptVisitParams,
     ← descriptorCandidateRow_count ports p τ q.budget hcover σ x retained K q.producingGroup]
   exact run_keptVisitProc _ _ _ _ oracle s action hnoop hk hr hv
 

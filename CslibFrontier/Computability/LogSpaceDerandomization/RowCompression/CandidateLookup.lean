@@ -151,13 +151,13 @@ noncomputable def keptProc : Proc Proc.encBoundPos encQ encBool (encOption encNa
     (budget_comp_linear (optionElim noop hkeep) (snd Proc.encBoundPos (encOption encNat)))
 
 open Classical in
-/-- If the lower retention requests agree with the row, the local result is the candidate at
-the requested ordinal in the row's next list. -/
-theorem run_keptProc (o : ℕ) (hnoop : (oracle noop state).2 = state)
-    (hk : ∀ c < X.count n j, oracle (keep c) state = (X.keep j c, state)) :
-    ((keptProc noop hkeep).script (X.count n j, o)).run oracle state =
-      (nthCand (X.count n j) (fun c => X.keep j c = true) o, state) := by
-  change ((Proc.nthProc some_space id bool_space).script (X.count n j, o) |>.mapAsk
+/-- The local result is the candidate at the requested ordinal among the retained indices. -/
+theorem run_keptProc (bound o : ℕ) (retained : ℕ → Bool)
+    (hnoop : (oracle noop state).2 = state)
+    (hk : ∀ c < bound, oracle (keep c) state = (retained c, state)) :
+    ((keptProc noop hkeep).script (bound, o)).run oracle state =
+      (nthCand bound (fun c => retained c = true) o, state) := by
+  change ((Proc.nthProc some_space id bool_space).script (bound, o) |>.mapAsk
     (fun q => q.elim noop keep)).run oracle state = _
   rw [Proc.run_mapAsk _ _ (oracle := fun q : Option ℕ => oracle (q.elim noop keep))
     (fun _ _ => rfl),
@@ -208,7 +208,7 @@ theorem run_keptBitProc (o bit : ℕ) (hnoop : (oracle noop state).2 = state)
       ((nthCand (X.count n j) (fun c => X.keep j c = true) o).map (·.testBit bit), state) := by
   rw [keptBitProc, Proc.script_map, Proc.script_comap, Script.run_bind]
   exact congrArg (fun r => (r.1.map (fun c => c.testBit bit), r.2))
-    (run_keptProc (X := X) (n := n) (j := j) noop hkeep o hnoop hk)
+    (run_keptProc noop hkeep (X.count n j) o (X.keep j) hnoop hk)
 
 /-- If every kept candidate is a representative, the finite answer is present exactly when the
 ordinal has a position in the next list. -/
