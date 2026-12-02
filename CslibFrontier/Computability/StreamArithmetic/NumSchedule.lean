@@ -268,6 +268,11 @@ theorem step_outer_eq_zero (he : e.NoReciprocal) (p : e.ScheduleContext)
       simpa only [step, outerFor, h, Option.elim_some] using
         he.outer_eq_zero n.property r.slot p.place p.outer
 
+/-- The child place is the requested place, or zero at an idle call. -/
+theorem step_place (p : e.ScheduleContext) (q : Option e.OperandCall) :
+    (p.step q).place = (q.map OperandCall.place).getD 0 := by
+  cases q <;> rfl
+
 /-- Context reconstruction uses space linear in the encoded context and request. -/
 theorem step_space (e : NumExpr ι) :
     ComputableInSpace (fun p : e.ScheduleContext × Option e.OperandCall => p.1.step p.2)
@@ -364,8 +369,14 @@ theorem run_proc {S : Type} (n : e.ScheduledNode) (c : e.ScheduleContext)
 def rank (p : e.ScheduleContext) : ℕ :=
   p.node.elim 0 fun n => n.val.depth + 1
 
+/-- A nonempty step that decreases the schedule rank enters a shallower node. -/
+theorem depth_lt_of_step_rank_lt {p : e.ScheduleContext} {n : e.ScheduledNode}
+    {q : e.OperandCall} (hn : p.node = some n) (h : (p.step (some q)).rank < p.rank) :
+    q.node.val.depth < n.val.depth := by
+  simpa only [step, rank, hn, Option.elim_some, Nat.add_lt_add_iff_right] using h
+
 /-- Both places fit in the unary cap, with enough clock left for the remaining depth. -/
-def Legal (p : e.ScheduleContext) (B G : ℕ) : Prop :=
+@[expose] def Legal (p : e.ScheduleContext) (B G : ℕ) : Prop :=
   p.cap = B ∧ p.place ≤ B ∧ p.outer ≤ B ∧
     ∀ n : e.ScheduledNode, p.node = some n →
       n.val.clock p.place p.outer + n.val.depth * G ≤ B
@@ -452,9 +463,7 @@ theorem saved_call_charge (e : NumExpr ι) :
   refine ⟨slackBound e + 4 * Nat.card e.ScheduledNode + 10,
     fun {p n cap q z} hp hn hs => ?_⟩
   obtain ⟨hlegal, hrank, hsize⟩ := saved_context hp hn (gap_le _) hs
-  have hplace : (q.map OperandCall.place).getD 0 = (p.step q).place := by
-    cases q <;> rfl
-  have hrequest := length_request_le q (hplace.symm ▸ hlegal.2.1)
+  have hrequest := length_request_le q (step_place p q ▸ hlegal.2.1)
   have hslack := slack_le n
   exact ⟨hlegal, hrank, by omega⟩
 

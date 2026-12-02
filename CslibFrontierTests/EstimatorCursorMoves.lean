@@ -13,6 +13,7 @@ import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Descrip
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactMoveSpace
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorScale
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ForwardTerminal
+import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetentionDigits
 
 /-!
 # Estimator cursor move checks
@@ -359,5 +360,13 @@ example :
     ((rankSelectedProc 3 1 false).script (arg, false)).run oracle 5 = (.inr zeroDig, 5) ∧
       rankDigitRoute (K := 1) false arg.signalRead.place = .inr (.inr (.inl .input, ⟨0, 4⟩)) ∧
       rankDigitRoute (K := 1) true arg.signalRead.place =
-        .inr (.inr (.inl .rankSize, ⟨0, 4⟩)) :=
+        .inr (.inr (.inl (.rankSize rankSizeRoot), ⟨0, 4⟩)) :=
   ⟨rfl, rfl, rfl⟩
+
+open ForwardTerminal.ContributionStack Cslib.StreamArithmetic in
+-- A rank-size operand for the second signal inherits the replayed candidate and requests
+-- signal one even though the arithmetic controller itself carries signal zero.
+example :
+    let node : RankSizeNode := ⟨.main (.leaf 1), by
+      simp [retentionSizeExpr, sizeExpr, NumExpr.nodes]⟩
+    sizeAsk (K := 1) (some ⟨node, false, 5⟩) = .inr (.inr (.inl .input, ⟨1, 5⟩)) := rfl
