@@ -27,25 +27,49 @@ namespace Cslib.Algorithms.WordRAM.MatroidIntersection
 
 open Cslib.WordRAM Cslib.Algorithms.Lean.Matroid
 
-private inductive Segment where
+/-- The four solver tables have distinct word layouts and arc orientations. -/
+inductive MatrixSegment where
   | source | target | first | second
 
-private abbrev base : Fin 12 := 0
-private abbrev cur : Fin 12 := 1
-private def stop : Segment → Fin 12
-  | .source => 2 | .target => 3 | .first => 4 | .second => 5
-private abbrev pitch : Fin 12 := 6
-private abbrev one : Fin 12 := 7
-private abbrev two : Fin 12 := 8
-private abbrev row : Fin 12 := 9
-private abbrev col : Fin 12 := 10
-private abbrev zero : Fin 12 := 11
+namespace MatrixReg
 
-private def words {n : ℕ} : Segment → (Fin n × Fin n) → List ℕ
+/-- Base of the output matrix. -/
+abbrev base : Fin 12 := 0
+
+/-- Cursor into the sparse input. -/
+abbrev cur : Fin 12 := 1
+
+/-- Number of rows and columns. -/
+abbrev pitch : Fin 12 := 6
+
+/-- The constant one. -/
+abbrev one : Fin 12 := 7
+
+/-- The offset for original vertices. -/
+abbrev two : Fin 12 := 8
+
+/-- Row and address scratch. -/
+abbrev row : Fin 12 := 9
+
+/-- Column scratch. -/
+abbrev col : Fin 12 := 10
+
+/-- The constant zero. -/
+abbrev zero : Fin 12 := 11
+
+end MatrixReg
+
+open MatrixReg
+
+/-- Register holding the exclusive end of this segment. -/
+@[expose] def MatrixSegment.endReg : MatrixSegment → Fin 12
+  | .source => 2 | .target => 3 | .first => 4 | .second => 5
+
+private def words {n : ℕ} : MatrixSegment → (Fin n × Fin n) → List ℕ
   | .source | .target => fun e => [e.1.val]
   | .first | .second => fun e => [e.1.val, e.2.val]
 
-private def coords {n : ℕ} (k : Segment) (e : Fin n × Fin n) : Fin (2 + n) × Fin (2 + n) :=
+private def coords {n : ℕ} (k : MatrixSegment) (e : Fin n × Fin n) : Fin (2 + n) × Fin (2 + n) :=
   match k with
   | .source => (Fin.castAdd n 0, Fin.natAdd 2 e.1)
   | .target => (Fin.natAdd 2 e.1, Fin.castAdd n 1)
@@ -57,7 +81,8 @@ private def address {n : ℕ} (b : ℕ) (p : Fin n × Fin n) := (p.1.val * n + p
 private theorem address_lt {n : ℕ} (b : ℕ) (p : Fin n × Fin n) : address b p < b + n * n := by
   simpa [address, Nat.add_comm b] using Nat.add_lt_add_left (List.mul_add_lt_sq p.1.isLt p.2.isLt) b
 
-private def readCoords : Segment → Code .standard 12
+/-- Read one entry, shift its vertex indices and orient it as a matrix coordinate. -/
+@[expose] def MatrixSegment.readCoords : MatrixSegment → Code .standard 12
   | .source => ram[ row ← #0; col ← *cur; col ← two + col; cur ← cur + one ]
   | .target => ram[ row ← *cur; row ← two + row; col ← #1; cur ← cur + one ]
   | .first => ram[ row ← *cur; row ← two + row; cur ← cur + one;
@@ -65,21 +90,22 @@ private def readCoords : Segment → Code .standard 12
   | .second => ram[ col ← *cur; col ← two + col; cur ← cur + one;
       row ← *cur; row ← two + row; cur ← cur + one ]
 
-private def markBody (k : Segment) : Code .standard 12 :=
-  .seq (readCoords k) (ram[ row ← row * pitch; row ← row + col; row ← row + base; *row ← one ])
+/-- Read one sparse entry and set its row-major matrix word. -/
+@[expose] def MatrixSegment.markBody (k : MatrixSegment) : Code .standard 12 :=
+  .seq k.readCoords (ram[ row ← row * pitch; row ← row + col; row ← row + base; *row ← one ])
 
-private def bodyCost : Segment → ℕ
+private def bodyCost : MatrixSegment → ℕ
   | .source | .target => 8
   | .first | .second => 10
 
 private def Frame (d e : Data 12) : Prop :=
   ∀ j, j ≠ cur → j ≠ row → j ≠ col → e.regs j = d.regs j
 
-private theorem readCoords_exec {w n : ℕ} (k : Segment) (e : Fin n × Fin n) (d : Data 12)
+private theorem readCoords_exec {w n : ℕ} (k : MatrixSegment) (e : Fin n × Fin n) (d : Data 12)
     (ho : d.regs one = 1) (ht : d.regs two = 2)
     (hi : Block.HoldsList (d.regs cur) (words k e) d.mem)
     (hf : Fits w (d.regs cur + (words k e).length)) (hn : Fits w (2 + n)) :
-    ∃ z, Exec w (readCoords k) d z (bodyCost k - 4) ∧
+    ∃ z, Exec w k.readCoords d z (bodyCost k - 4) ∧
       z.regs row = (coords k e).1.val ∧ z.regs col = (coords k e).2.val ∧
       z.regs cur = d.regs cur + (words k e).length ∧ z.mem = d.mem ∧ Frame d z := by
   have h₁ := hn.of_le (by omega : 2 + e.1.val ≤ 2 + n)
@@ -90,7 +116,7 @@ private theorem readCoords_exec {w n : ℕ} (k : Segment) (e : Fin n × Fin n) (
     obtain ⟨ha, hb⟩ := Block.holdsList_cons_iff.mp hi
     try obtain ⟨hb, _⟩ := Block.holdsList_cons_iff.mp hb
     have hinc := hf.of_le (by omega : d.regs cur + 1 ≤ _)
-    wram_exec [readCoords, bodyCost, ho, ht, ha, hb, h₁, h₂, hw1, hinc, hf]
+    wram_exec [MatrixSegment.readCoords, bodyCost, ho, ht, ha, hb, h₁, h₂, hw1, hinc, hf]
     refine ⟨?_, ?_, ?_, ?_, ?_⟩
     · wram_simp [coords, ht, ha, hb]; rfl
     · wram_simp [coords, ht, ha, hb]; rfl
@@ -99,12 +125,12 @@ private theorem readCoords_exec {w n : ℕ} (k : Segment) (e : Fin n × Fin n) (
     · intro j hj hr hc
       wram_simp [hj, hr, hc]
 
-private theorem markBody_exec {w n b : ℕ} (k : Segment) (e : Fin n × Fin n) (d : Data 12)
+private theorem markBody_exec {w n b : ℕ} (k : MatrixSegment) (e : Fin n × Fin n) (d : Data 12)
     (hb : d.regs base = b) (hp : d.regs pitch = 2 + n)
     (ho : d.regs one = 1) (ht : d.regs two = 2)
     (hi : Block.HoldsList (d.regs cur) (words k e) d.mem)
     (hf : Fits w (d.regs cur + (words k e).length)) (hw : Fits w (b + (2 + n) * (2 + n))) :
-    ∃ z, Exec w (markBody k) d z (bodyCost k) ∧
+    ∃ z, Exec w k.markBody d z (bodyCost k) ∧
       z.regs cur = d.regs cur + (words k e).length ∧
       z.mem = Function.update d.mem (address b (coords k e)) 1 ∧ Frame d z := by
   have hd : Fits w (2 + n) := hw.of_le (by nlinarith)
@@ -133,34 +159,36 @@ private theorem markBody_exec {w n b : ℕ} (k : Segment) (e : Fin n × Fin n) (
   have hcst : bodyCost k - 4 + 4 = bodyCost k := by cases k <;> decide
   exact hcst ▸ ha.seq hz
 
-private def markSegment (k : Segment) : Code .standard 12 := .loop (.lt cur (stop k)) (markBody k)
+/-- Stream all entries up to the exclusive end of this segment. -/
+@[expose] def MatrixSegment.mark (k : MatrixSegment) : Code .standard 12 :=
+  .loop (.lt cur k.endReg) k.markBody
 
 private def paint (L : List ℕ) (mem : ℕ → ℕ) : ℕ → ℕ := fun a => if a ∈ L then 1 else mem a
 
-private theorem markSegment_exec {w n b : ℕ} (k : Segment) (L : List (Fin n × Fin n))
+private theorem markSegment_exec {w n b : ℕ} (k : MatrixSegment) (L : List (Fin n × Fin n))
     (d : Data 12) (hb : d.regs base = b) (hp : d.regs pitch = 2 + n)
     (ho : d.regs one = 1) (ht : d.regs two = 2)
-    (hs : d.regs (stop k) = d.regs cur + (L.flatMap (words k)).length)
+    (hs : d.regs k.endReg = d.regs cur + (L.flatMap (words k)).length)
     (hi : Block.HoldsList (d.regs cur) (L.flatMap (words k)) d.mem)
     (hsep : b + (2 + n) * (2 + n) ≤ d.regs cur)
-    (hf : Fits w (d.regs (stop k))) (hw : Fits w (b + (2 + n) * (2 + n))) :
-    ∃ z, Exec w (markSegment k) d z ((bodyCost k + 2) * L.length + 2) ∧
-      z.regs cur = d.regs (stop k) ∧
+    (hf : Fits w (d.regs k.endReg)) (hw : Fits w (b + (2 + n) * (2 + n))) :
+    ∃ z, Exec w k.mark d z ((bodyCost k + 2) * L.length + 2) ∧
+      z.regs cur = d.regs k.endReg ∧
       z.mem = paint (L.map (fun e => address b (coords k e))) d.mem ∧ Frame d z := by
   induction L generalizing d with
   | nil =>
     simp only [List.flatMap_nil, List.length_nil, Nat.add_zero] at hs
-    have hcond : ¬(Cond.lt cur (stop k)).Holds d := by simp [hs]
-    exact ⟨d, by simpa [markSegment] using Exec.loop_exit (body := markBody k) hcond,
+    have hcond : ¬(Cond.lt cur k.endReg).Holds d := by simp [hs]
+    exact ⟨d, by simpa [MatrixSegment.mark] using Exec.loop_exit (body := k.markBody) hcond,
       hs.symm, by funext j; simp [paint], fun _ _ _ _ => rfl⟩
   | cons e L ih =>
     simp only [List.flatMap_cons, List.length_append] at hs hi
     obtain ⟨he, htail⟩ := Block.holdsList_append_iff.mp hi
     have hlen : 0 < (words k e).length := by cases k <;> simp [words]
-    have hcond : (Cond.lt cur (stop k)).Holds d := by change _ < _; omega
+    have hcond : (Cond.lt cur k.endReg).Holds d := by change _ < _; omega
     obtain ⟨a, ha, hcur, hm, hfr⟩ := markBody_exec k e d hb hp ho ht he
       (hf.of_le (by omega)) hw
-    have hstop := hfr (stop k) (by cases k <;> decide) (by cases k <;> decide)
+    have hstop := hfr k.endReg (by cases k <;> decide) (by cases k <;> decide)
       (by cases k <;> decide)
     have hsep' : b + (2 + n) * (2 + n) ≤ a.regs cur := by omega
     have hadd := address_lt b (coords k e)
@@ -189,16 +217,16 @@ private theorem markSegment_exec {w n b : ℕ} (k : Segment) (L : List (Fin n ×
       by_cases h : j = address b (coords k e) <;>
         by_cases h' : j ∈ L.map (fun e => address b (coords k e)) <;> simp [h, h']
 
-private def entries {n : ℕ} (T : ExchTables (Fin n)) : Segment → List (Fin n × Fin n)
+private def entries {n : ℕ} (T : ExchTables (Fin n)) : MatrixSegment → List (Fin n × Fin n)
   | .source => T.sources.map fun i => (i, i)
   | .target => T.sinks.map fun i => (i, i)
   | .first => T.arcs₁
   | .second => T.arcs₂
 
-private def inputReg : Segment → Fin 12
+private def inputReg : MatrixSegment → Fin 12
   | .source => cur | .target => 2 | .first => 3 | .second => 4
 
-private def edges {n : ℕ} (T : ExchTables (Fin n)) (k : Segment) :=
+private def edges {n : ℕ} (T : ExchTables (Fin n)) (k : MatrixSegment) :=
   (entries T k).map (coords k)
 
 /-- Four consecutive input segments follow the matrix in memory. Registers 1–5 contain their
@@ -233,10 +261,10 @@ structure MatrixInput {n : ℕ} (w b : ℕ) (T : ExchTables (Fin n)) (d : Data 1
   second : Block.HoldsList (d.regs 4) (T.arcs₂.flatMap fun e => [e.1.val, e.2.val]) d.mem
 
 private theorem seg_layout {w n b : ℕ} {T : ExchTables (Fin n)} {d : Data 12}
-    (h : MatrixInput w b T d) (k : Segment) :
+    (h : MatrixInput w b T d) (k : MatrixSegment) :
     let L := (entries T k).flatMap (words k)
-    d.regs (stop k) = d.regs (inputReg k) + L.length ∧
-    b + (2 + n) * (2 + n) ≤ d.regs (inputReg k) ∧ Fits w (d.regs (stop k)) ∧
+    d.regs k.endReg = d.regs (inputReg k) + L.length ∧
+    b + (2 + n) * (2 + n) ≤ d.regs (inputReg k) ∧ Fits w (d.regs k.endReg) ∧
     Block.HoldsList (d.regs (inputReg k)) L d.mem := by
   obtain ⟨_, _, _, hdis, hf, s, t, f, g, hs, ht, ha, hb⟩ := h
   have len (l : List (Fin n × Fin n)) :
@@ -244,7 +272,7 @@ private theorem seg_layout {w n b : ℕ} {T : ExchTables (Fin n)} {d : Data 12}
     induction l with
     | nil => simp
     | cons e tail ih => simp [ih, Nat.mul_add]
-  cases k <;> simp only [entries, words, stop, inputReg, List.flatMap_map,
+  cases k <;> simp only [entries, words, MatrixSegment.endReg, inputReg, List.flatMap_map,
     ← List.map_eq_flatMap, List.length_map, len]
   · exact ⟨s, hdis, hf.of_le (by omega), hs⟩
   · exact ⟨t, by omega, hf.of_le (by omega), ht⟩
@@ -258,12 +286,12 @@ private structure Partial {n : ℕ} (b : ℕ) (d : Data 12) (pos : ℕ)
   mem : z.mem = paint (arcs.map (address b)) (clear d.mem b ((2 + n) * (2 + n)))
 
 private theorem advance {w n b : ℕ} {T : ExchTables (Fin n)} {d z : Data 12}
-    (h : MatrixInput w b T d) (k : Segment) {arcs : List (Fin (2 + n) × Fin (2 + n))}
+    (h : MatrixInput w b T d) (k : MatrixSegment) {arcs : List (Fin (2 + n) × Fin (2 + n))}
     (p : Partial b d (d.regs (inputReg k)) arcs z) :
-    ∃ a, Exec w (markSegment k) z a ((bodyCost k + 2) * (entries T k).length + 2) ∧
-      Partial b d (d.regs (stop k)) (arcs ++ edges T k) a := by
+    ∃ a, Exec w k.mark z a ((bodyCost k + 2) * (entries T k).length + 2) ∧
+      Partial b d (d.regs k.endReg) (arcs ++ edges T k) a := by
   obtain ⟨hl, hsep, hf, hi⟩ := seg_layout h k
-  have hzstop := p.regs (stop k) (by cases k <;> decide) (by cases k <;> decide)
+  have hzstop := p.regs k.endReg (by cases k <;> decide) (by cases k <;> decide)
     (by cases k <;> decide)
   have hcur := p.cursor
   have hw : Fits w (b + (2 + n) * (2 + n)) := hf.of_le (by omega)
@@ -290,12 +318,13 @@ private theorem advance {w n b : ℕ} {T : ExchTables (Fin n)} {d z : Data 12}
   simp only [paint, List.mem_append, edges, List.map_map, Function.comp_def]
   split_ifs <;> grind
 
-private def prepare : Code .standard 12 :=
+/-- Clear the dense output matrix before marking its accepted arcs. -/
+@[expose] def buildMatrix.prepare : Code .standard 12 :=
   .seq (ram[ col ← pitch * pitch; col ← base + col; row ← base ]) (zeroFill row col zero one)
 
 private theorem prepare_exec {w n b : ℕ} {T : ExchTables (Fin n)} {d : Data 12}
     (h : MatrixInput w b T d) :
-    ∃ z, Exec w prepare d z (4 * ((2 + n) * (2 + n)) + 5) ∧
+    ∃ z, Exec w buildMatrix.prepare d z (4 * ((2 + n) * (2 + n)) + 5) ∧
       Partial (n := n) b d (d.regs cur) [] z := by
   have hw := h.fits.of_le (by have := h.sourceEnd; have := h.targetEnd; have := h.firstEnd
                               have := h.secondEnd; have := h.disjoint
@@ -331,9 +360,9 @@ private theorem prepare_exec {w n b : ℕ} {T : ExchTables (Fin n)} {d : Data 12
 /-- Clear the whole dense matrix, then stream the four sparse exchange-table segments into it.
 Register 0 holds the base, 1–5 the input boundaries, 6 the dimension, and 7, 8, 11 the
 constants one, two and zero. Registers 9 and 10 are scratch. -/
-def buildMatrix : Code .standard 12 :=
-  .seq prepare (.seq (markSegment .source) (.seq (markSegment .target)
-    (.seq (markSegment .first) (markSegment .second))))
+@[expose] def buildMatrix : Code .standard 12 :=
+  .seq buildMatrix.prepare (.seq (MatrixSegment.mark .source) (.seq (MatrixSegment.mark .target)
+    (.seq (MatrixSegment.mark .first) (MatrixSegment.mark .second))))
 
 private def allEdges {n : ℕ} (T : ExchTables (Fin n)) :=
   ((edges T .source ++ edges T .target) ++ edges T .first) ++ edges T .second
