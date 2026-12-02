@@ -5022,6 +5022,7 @@ public import CslibFrontier.Computability.Pebbling.ReversiblePathReachable
 public import CslibFrontier.Algorithms.WordRAM.Auction.Loop
 public import CslibFrontier.Computability.Circuit.Frontier.Compiler.GateSweep.QuadForm
 public import CslibFrontier.Algorithms.MatrixMultiplication.Schonhage.BoxPartition
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.StartSpace
 public import CslibFrontier.Logics.Propositional.Algebraic.SumOfSquares.TseitinExpander
 public import CslibFrontier.Probability.PMF.PolynomialAgreement
 public import CslibFrontier.GameTheory.Graphical.MarkovNetwork
