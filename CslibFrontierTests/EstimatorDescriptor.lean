@@ -411,6 +411,89 @@ example :
       (c.step copyActionParams 3 2 underflow).row.isNone := by
   decide
 
+-- A routed recursive copy restores vertex five, retains the write at the mapped endpoint
+-- seven, and returns both the presence bit and the catalytic bit.
+private def routedCopyOracle : DescriptorVisitOracle 3 1 (ℕ × ℕ) (Bool × ZMod 2) :=
+  let copy := copyActionOracle 0
+  ⟨copy.cursor, copy.move, copy.left,
+    fun r endpoint s => (copy.read r endpoint s).map (fun b => (b, if b then 1 else 0)) id,
+    copy.undo⟩
+
+private def routedCopyContext : ForwardTerminal.Context 3 := ⟨11, copyActionParams.roof,
+  some ⟨copyActionTask, env, ⟨3, 0, copyActionDescriptor.toNat 2 2⟩⟩⟩
+
+private noncomputable def routedCopyRead : ForwardTerminal.Request 1 → (ℕ × ℕ) →
+    ForwardTerminal.Reply 1 × (ℕ × ℕ) :=
+  let c := routedCopyContext
+  let read q s := DescriptorTerminal.visitOracle (false, 0) copyActionDescriptor
+    copyActionParams copyActionTask 3 2 3 2 11 env routedCopyOracle q s
+  fun q s => match q with
+    | .row (.visit (.copy .read)) =>
+      let child := c.step copyActionParams 3 2 q
+      let next := child.query.bind fun p =>
+        if p.budget = 0 then none
+        else c.terminalRead copyActionParams 3 2 (.copy .read : DescriptorTerminal.Request 1)
+      let result := next.elim ((false, 0), s) fun call =>
+        routedCopyOracle.read call.row call.endpoint s
+      (ForwardTerminal.comparisonReply result.1, result.2)
+    | .descriptor op | .row (.visit op) =>
+      let a := read op s
+      (ForwardTerminal.descriptorVisitReply a.1, a.2)
+    | _ => (ForwardTerminal.comparisonReply (false, 0), s)
+
+example :
+    let i := copyActionDescriptor.toNat 2 2
+    let route : ForwardTerminal.Request 1 := .visit (.inr i)
+    let c := routedCopyContext
+    let k := ForwardTerminal.controller 3 0 1 2 0 0 (.visitDescriptor .copy)
+    ForwardTerminal.kind 3 route = some (.visitDescriptor .copy) ∧
+      ForwardTerminal.kind 3 (.kept (.inr (.inr i)) : ForwardTerminal.Request 1) =
+        some (.descriptor .copy) ∧
+      k.RunsTo c routedCopyRead (k.start c, none) (5, 10)
+        (ForwardTerminal.comparisonReply (true, 1), (5, 17)) := by
+  dsimp only
+  refine ⟨rfl, rfl, ?_⟩
+  have hr := ForwardTerminal.descriptorVisit_runs (l := 0) (N := 2) (b := 0) (ηBits := 0)
+    (rounds := 3) copyActionParams (c := routedCopyContext) rfl (κ := .copy) rfl
+    routedCopyOracle routedCopyRead (fun q s => by
+      rcases q with q | q | q <;> cases q <;> rfl) (5, 10)
+  exact hr
+
+-- The restoring request replays the same lower row and endpoint map as the moving request.
+-- The intervening retained-list candidate visit is transparent to that map.
+example :
+    let i := copyActionDescriptor.toNat 2 2
+    let c : ForwardTerminal.Context 3 := ⟨11, copyActionParams.roof,
+      some ⟨copyActionTask, env, ⟨3, 0, i⟩⟩⟩
+    let q : ForwardTerminal.Request 1 := ForwardTerminal.descriptorVisitAsk (.copy .read)
+    let step := ForwardTerminal.Context.step copyActionParams 3 2
+    let check := ForwardTerminal.Context.endpointCheck copyActionParams 3 2
+    let stop := fun req : ForwardTerminal.Request 1 => !req.keepsScope
+    let route : ForwardTerminal.Request 1 := .visit (.inr i)
+    let visit : ForwardTerminal.Request 1 := .candidate (some (.inl 0))
+    let exactRoute : ForwardTerminal.Request 1 := .visit (.inr 0)
+    ForwardTerminal.kind 3 q = some .enterVisit ∧
+      (step c q).query.map KeptVisitInput.budget = some 1 ∧
+      DescEndpointMap.scanStack step stop (fun (c, q) => check c q)
+        ((exactRoute, [(visit, ()), (q, ()), (route, ())]), c) 11 1 = some 7 := by
+  decide
+
+-- A reconstructible copy child at clock zero must reject before any list visits.
+example :
+    let D := { copyActionDescriptor with sign := false }
+    let c : ForwardTerminal.Context 3 := ⟨11, copyActionParams.roof,
+      some ⟨copyActionTask, env, ⟨3, 0, D.toNat 2 2⟩⟩⟩
+    let q : ForwardTerminal.Request 1 := ForwardTerminal.descriptorVisitAsk (.copy .read)
+    let child := c.step copyActionParams 3 2 q
+    let k := ForwardTerminal.controller 3 0 1 2 0 0 .enterVisit
+    let read (_ : ForwardTerminal.Request 1) (s : Bool) :=
+      (ForwardTerminal.comparisonReply (true, 1), !s)
+    child.query.map KeptVisitInput.budget = some 0 ∧
+      k.RunsTo child read (k.start child, none) false
+        (ForwardTerminal.comparisonReply (false, 0), false) := by
+  dsimp only
+  exact ⟨by decide, ForwardTerminal.enterVisit_runs_zero (by decide) _ _⟩
+
 -- The retained-list scan selects the retention controller for candidate two of this group.
 -- Rejection by the representative check avoids digit readers that would change the state.
 example :
