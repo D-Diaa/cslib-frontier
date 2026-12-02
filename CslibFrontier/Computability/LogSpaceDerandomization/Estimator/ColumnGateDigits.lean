@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowOutputDigits
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorRow
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductVisit
 public import CslibFrontier.Computability.StreamArithmetic.ScoreRank
 
@@ -26,7 +27,7 @@ public section
 namespace Matrix.HierarchyParams.H4RankEnvironment
 
 open Cslib Cslib.Probability Cslib.RowCompression Cslib.SignedDigitStream Cslib.StreamArithmetic
-open Matrix.FourthRootHierarchyParams Turing.MultiTapeTM Finset
+open Matrix.FourthRootHierarchyParams Turing.MultiTapeTM Finset NormalizedMoments
 
 /-- Column score digits indexed by predecessors, using zero at a missing position. -/
 noncomputable def columnScoreDigits {V : Type} (pos : ℕ → Option V) (read : V → ℕ → Dig)
@@ -170,6 +171,52 @@ theorem taskAuxClamped_eq {P : ℕ} [Fact P.Prime] {B : HierarchyBase concretePa
   funext σ x y
   exact taskTable_eq_taskClamped hF (by linarith [concreteParams.θ_pos]) le_rfl
     (by intros; rfl) hb hζ0 hζ1 hE τ σ x y
+
+open Classical in
+/-- Projection from final row ports to retained sources preserves the count at each positive
+rounded score. The read stream in the bucket is the same on both sides. A port whose value
+is zero cannot contribute, even with a noncanonical signed digit stream. -/
+theorem card_taskClamped_scoreBucket {HP : FourthRootHierarchyParams 16 1 16 32 8}
+    {P : ℕ} [Fact P.Prime] {B : HierarchyBase HP} {E : ℕ → Estimates P HP}
+    {N : ℕ} [NeZero N] (Q : PortSystem B E N) (p : EstimatorParams) (τ : RowTask P HP)
+    {M : ℕ} (hcover : ∀ {m}, m < M → Q.CoversRowsAt m)
+    (σ : Environment P 3) (y : ZMod P) (keep : ZMod P → ℕ → ℕ → Bool) (b : ℕ)
+    {H : ℝ → ℝ → ℝ → ℝ} {e g η₀ T R₀ Lip : ℝ} (hH : RowFunction H e g η₀ T R₀ Lip)
+    (hkeep : ∀ x, τ.frame.X (copyBase P HP) σ x → ∀ j < groups M,
+      (descriptorCandidateRow Q p τ M hcover σ x (keep x)).Tests
+        (compatibleCapacity HP.K (groups M)) (fun _ => HP.K) (dyadicFloor p.η (groups M))
+        (clampRange b M) j)
+    (read : ZMod P → ℕ → Dig) (t : ℕ) {q : ℕ} (hq : 0 < q)
+    (hread : ∀ x, streamVal (fun j => (read x j).val) = taskClamped p B E M b τ H σ x y) :
+    let port (x : ZMod P) (i : Fin (compatibleCapacity HP.K 1 0)) :=
+      (descriptorCandidateRow Q p τ M hcover σ x (keep x)).pos
+        (compatibleCapacity HP.K (groups M)) (groups M) i.val
+    let sources : Finset (ZMod P) := {x | τ.frame.X (copyBase P HP) σ x}
+    #{z ∈ sources ×ˢ univ | port z.1 z.2 = some y ∧ scoreWord (read z.1) t = q} =
+      #{x ∈ sources | scoreWord (read x) t = q} := by
+  intro port sources
+  have hports (x : ZMod P) (hx : x ∈ sources) (hw : scoreWord (read x) t = q) :
+      ∃! i, port x i = some y := by
+    have hs : taskClamped p B E M b τ H σ x y ≠ 0 := by
+      intro hz
+      have hzero := scoreWord_eq_zero ((hread x).trans hz) t
+      exact hq.ne' (hw.symm.trans hzero)
+    exact taskClamped_existsUnique_port Q p τ hcover σ x (keep x) b hH
+      (hkeep x (mem_filter.mp hx).2) y hs
+  refine card_bij (fun z _ => z.1) ?_ ?_ ?_
+  · intro z hz
+    obtain ⟨hm, _, hw⟩ := mem_filter.mp hz
+    exact mem_filter.mpr ⟨(mem_product.mp hm).1, hw⟩
+  · rintro ⟨x, i⟩ hi ⟨x', i'⟩ hi' hxx
+    change x = x' at hxx
+    subst x'
+    obtain ⟨hm, hp, hw⟩ := mem_filter.mp hi
+    obtain ⟨_, _, huniq⟩ := hports x (mem_product.mp hm).1 hw
+    exact congrArg (Prod.mk x) ((huniq i hp).trans (huniq i' (mem_filter.mp hi').2.1).symm)
+  · intro x hx
+    obtain ⟨hm, hw⟩ := mem_filter.mp hx
+    obtain ⟨i, hi, -⟩ := hports x hm hw
+    exact ⟨(x, i), mem_filter.mpr ⟨mem_product.mpr ⟨hm, mem_univ i⟩, hi, hw⟩, rfl⟩
 
 open Classical in
 /-- The task's incoming gate uses saturated counts of rounded auxiliary scores before the gate

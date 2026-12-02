@@ -18,7 +18,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
 `descriptorCandidateRow` uses the endpoints of numbered descriptors to enumerate the candidates
 added by each group of the compressed row. The rank mask contains every endpoint, and the
 increment vanishes wherever no descriptor ends. The candidate test is supplied separately.
-`sparse_taskClamped` represents the output at the retained ordinals of the final group.
+Every nonzero clamped output has a unique port among the final retained ordinals.
 `budget_descriptorCandidateCount` computes the candidate count within space linear in slack.
 The binary lengths of the count and all candidate indices satisfy the same bound, even though
 the number of candidates can be exponential in the slack.
@@ -75,9 +75,9 @@ theorem descriptorCandidateRow_count (Q : PortSystem B E N) (p : EstimatorParams
   CandidateRow.count_eq _ _ _
 
 open Classical in
-/-- The final retained ordinals give a sparse representation of the clamped table. The number
-of available ports is independent of the table budget, since the final group has slack one. -/
-theorem sparse_taskClamped (Q : PortSystem B E N) (p : EstimatorParams)
+/-- Every nonzero output of the clamped row has exactly one final retained port. The port
+alphabet is independent of the table budget, since the final group has slack one. -/
+theorem taskClamped_existsUnique_port (Q : PortSystem B E N) (p : EstimatorParams)
     (τ : RowTask P HP) {M : ℕ} (hcover : ∀ {m}, m < M → Q.CoversRowsAt m)
     (σ : Environment P 3) (x : ZMod P) (keep : ℕ → ℕ → Bool) (b : ℕ)
     {H : ℝ → ℝ → ℝ → ℝ} {e g η₀ T R₀ Lip : ℝ} (hH : RowFunction H e g η₀ T R₀ Lip)
@@ -87,8 +87,7 @@ theorem sparse_taskClamped (Q : PortSystem B E N) (p : EstimatorParams)
     let port (i : Fin (compatibleCapacity HP.K 1 0)) :=
       (descriptorCandidateRow Q p τ M hcover σ x keep).pos
         (compatibleCapacity HP.K (groups M)) (groups M) i.val
-    let value := taskClamped p B E M b τ H σ x
-    SparseSum port (fun i => (port i).elim 0 value) value := by
+    ∀ y, taskClamped p B E M b τ H σ x y ≠ 0 → ∃! i, port i = some y := by
   let state := clampedState τ.frame (copyBase P HP) p.walk HP.K p.η p.ζ
     (lineSet p.roof p.pad τ) (lineOf B p.roof E τ) (prepEst E τ) b M σ x (groups M)
   let n := compatibleCapacity HP.K (groups M)
@@ -103,17 +102,20 @@ theorem sparse_taskClamped (Q : PortSystem B E N) (p : EstimatorParams)
       compatibleCapacity HP.K 1 0
     rw [compatibleCapacity, compatibleCapacity, dyadicSlack_last, dyadicSlack_last]
   rw [hcap] at hlist
-  refine SparseSum.of_ports (fun i i' y hi hi' =>
-    Fin.ext (hlist.inj i.val i.isLt i'.val i'.isLt y hi hi')) ?_
-  intro y hy
-  by_contra! hnone
-  have hrow : state.row y = defaultEntry state.defaultValue :=
-    hlist.cover y fun i hi e' => hnone ⟨i, hi⟩ e'
-  apply hy
-  change H (state.row y 0) (state.row y 1)
-    (firstRank {z | τ.frame.Y (copyBase P HP) τ.frame.a σ z} HP.K state.defaultValue state.row) = 0
-  rw [hrow]
-  exact hH.default_eq_zero default_le_firstRank
+  intro port y hy
+  have hex : ∃ i, port i = some y := by
+    by_contra! hnone
+    have hrow : state.row y = defaultEntry state.defaultValue :=
+      hlist.cover y fun i hi => hnone ⟨i, hi⟩
+    apply hy
+    change H (state.row y 0) (state.row y 1)
+      (firstRank {z | τ.frame.Y (copyBase P HP) τ.frame.a σ z} HP.K
+        state.defaultValue state.row) = 0
+    rw [hrow]
+    exact hH.default_eq_zero default_le_firstRank
+  obtain ⟨i, hi⟩ := hex
+  exact ⟨i, hi, fun i' hi' =>
+    Fin.ext (hlist.inj i'.val i'.isLt i.val i.isLt y hi' hi)⟩
 
 /-- Candidate indices and the scan's upper counter each take binary space linear in the group's
 slack, with a constant depending on the fixed descriptor parameters. -/
