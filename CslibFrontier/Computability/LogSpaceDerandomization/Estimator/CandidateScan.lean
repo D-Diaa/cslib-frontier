@@ -572,7 +572,7 @@ enc_structure encKeptVisitInput : KeptVisitInput where
   budget : encUnary, producingGroup : encNat, ordinal : encNat
 
 /-- The slack of the producing group selected by a kept-list request. -/
-def KeptVisitInput.slack (q : KeptVisitInput) : ℕ :=
+@[expose] def KeptVisitInput.slack (q : KeptVisitInput) : ℕ :=
   dyadicSlack (groups q.budget) q.producingGroup
 
 theorem KeptVisitInput.slack_pos (q : KeptVisitInput) : 0 < q.slack :=
@@ -599,6 +599,11 @@ private theorem keptVisitParams_space (m l K N : ℕ) :
 def KeptVisitInput.validCandidate (m l K N : ℕ) (q : KeptVisitInput) : Bool :=
   decide (q.producingGroup < groups q.budget) &&
     decide (q.ordinal < descriptorCandidateCount m l K N (groups q.budget) q.producingGroup)
+
+theorem KeptVisitInput.validCandidate_iff (m l K N : ℕ) (q : KeptVisitInput) :
+    q.validCandidate m l K N = true ↔ q.producingGroup < groups q.budget ∧
+      q.ordinal < descriptorCandidateCount m l K N (groups q.budget) q.producingGroup := by
+  simp [validCandidate]
 
 theorem KeptVisitInput.validCandidate_space (m l K N : ℕ) :
     ComputableInSpace (KeptVisitInput.validCandidate m l K N) encKeptVisitInput encBool
@@ -1782,6 +1787,18 @@ private theorem descriptorRep_equal_space :
 noncomputable def descriptorRepProc : Proc encNat encDescriptorRepRequest encBool encBool :=
   CandidateRow.repProc none descriptorRep_valid_space descriptorRep_equal_space
 
+open Classical in
+/-- The representative scan returns true when the active candidate has an endpoint and
+no earlier candidate has that endpoint. Each subordinate read restores the shared state. -/
+theorem run_descriptorRepProc {ι S : Type} (positions : ℕ → Option ι) (c : ℕ)
+    (read : Option (ℕ ⊕ ℕ × ℕ) → S → Bool × S) (s : S)
+    (hn : (read none s).2 = s) (hv : read (some (.inl c)) s = ((positions c).isSome, s))
+    (he : ∀ i < c, read (some (.inr (c, i))) s =
+      (decide (positions i ≠ none ∧ positions i = positions c), s)) :
+    (descriptorRepProc.script c).run read s = (decide (IsRep positions c), s) :=
+  CandidateRow.run_repProc none descriptorRep_valid_space descriptorRep_equal_space
+    positions hn hv he
+
 /-- Run the representative scan with restoring descriptor visits. A validity request visits a
 single candidate. A comparison uses the catalytic equality procedure on its two candidates. -/
 noncomputable def descriptorRepresentative {α : Type} {enc : α ↪ List Bool} {K : ℕ}
@@ -1842,9 +1859,8 @@ theorem descriptorRepresentative_spec {α : Type} {enc : α ↪ List Bool} {K B 
     · simp [hr]
   change _ = ((X.repPos c group index).isSome, x.val, VertexMemory.ofState memory)
   rw [← hrepPos]
-  unfold descriptorRepresentative descriptorRepProc
-  refine CandidateRow.run_repProc (X := X) (n := c) (j := group) none
-    descriptorRep_valid_space descriptorRep_equal_space rfl ?_ ?_
+  unfold descriptorRepresentative
+  refine run_descriptorRepProc (X.cand c group) index _ _ rfl ?_ ?_
   · let r := descriptorGroupVisit F a p (.ofTask τ) N M P capacity group index
       (ofEnv σ) (vertexWidths B n) .test (o .test) retain (x.val, .ofState memory)
     change (r.1.1, r.2) = ((X.cand c group index).isSome, x.val, .ofState memory)

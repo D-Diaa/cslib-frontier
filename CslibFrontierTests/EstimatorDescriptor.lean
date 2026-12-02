@@ -429,6 +429,35 @@ example :
   refine ForwardTerminal.retention_rejects ?_ read true
   simp [ForwardTerminal.Context.query, KeptVisitInput.validCandidate, c, count]
 
+open Cslib.RowCompression in
+-- Two valid candidates reach the same endpoint. Only the earlier one represents it.
+example :
+    let ctx (i : ℕ) : ForwardTerminal.Context 3 := ⟨11, copyActionParams.roof,
+      some ⟨copyActionTask, env, ⟨3, 0, i⟩⟩⟩
+    let k := ForwardTerminal.controller 3 0 1 2 0 0 .representative
+    let read : ForwardTerminal.Request 1 → Bool → ForwardTerminal.Reply 1 × Bool
+      | .candidate none, s => (.inl (.inr (.inr false)), s)
+      | .candidate (some _), s => (.inl (.inr (.inr true)), s)
+      | _, s => (.inl (.inr (.inr false)), !s)
+    ForwardTerminal.kind 3 (.retention (.inl ()) : ForwardTerminal.Request 1) =
+      some .representative ∧
+      k.RunsTo (ctx 0) read (k.start (ctx 0), none) true (.inl (.inr (.inr true)), true) ∧
+      k.RunsTo (ctx 1) read (k.start (ctx 1), none) true (.inl (.inr (.inr false)), true) := by
+  intro ctx k read
+  classical
+  let positions (_ : ℕ) : Option ℕ := some 7
+  have hp0 : (ctx 0).query = some ⟨3, 0, 0⟩ := rfl
+  have hp1 : (ctx 1).query = some ⟨3, 0, 1⟩ := rfl
+  refine ⟨rfl, ?_, ?_⟩
+  · have h : IsRep positions 0 := by simp [IsRep, positions]
+    simpa only [h, decide_true] using
+      (ForwardTerminal.representative_runs (l := 0) (N := 2) (b := 0) (ηBits := 0)
+        hp0 (by decide) read true positions rfl rfl (by simp))
+  · have h : ¬ IsRep positions 1 := fun h => h.2 0 (by decide) rfl
+    simpa only [h, decide_false] using
+      (ForwardTerminal.representative_runs (l := 0) (N := 2) (b := 0) (ηBits := 0)
+        hp1 (by decide) read true positions rfl rfl (by simp [read, positions]))
+
 -- A missing call returns zero and cannot run a state-changing oracle.
 example :
     (singlePortDigitProc.script false).run

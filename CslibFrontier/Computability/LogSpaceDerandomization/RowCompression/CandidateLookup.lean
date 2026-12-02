@@ -69,15 +69,15 @@ noncomputable def repProc : Proc encNat encQ encBool encBool :=
 open Classical in
 /-- With lower requests for validity and shared endpoints, the procedure recognizes the first
 candidate at each position. -/
-theorem run_repProc {c : ℕ} (hnoop : (oracle noop state).2 = state)
-    (hv : oracle (valid c) state = ((X.cand n j c).isSome, state))
+theorem run_repProc (positions : ℕ → Option ι) {c : ℕ} (hnoop : (oracle noop state).2 = state)
+    (hv : oracle (valid c) state = ((positions c).isSome, state))
     (he : ∀ i < c, oracle (equal (c, i)) state =
-      (decide (X.cand n j i ≠ none ∧ X.cand n j i = X.cand n j c), state)) :
+      (decide (positions i ≠ none ∧ positions i = positions c), state)) :
     ((repProc noop hvalid hequal).script c).run oracle state =
-      (decide (IsRep (X.cand n j) c), state) := by
+      (decide (IsRep positions c), state) := by
   classical
   have hearlier : ((earlierProc noop hequal).script c).run oracle state =
-      (decide (∃ i < c, X.cand n j i ≠ none ∧ X.cand n j i = X.cand n j c), state) := by
+      (decide (∃ i < c, positions i ≠ none ∧ positions i = positions c), state) := by
     change ((Proc.anyProc some_space id bool_space).script c |>.mapAsk
       (fun q => q.elim noop (fun i => equal (c, i)))).run oracle state = _
     rw [Proc.run_mapAsk _ _

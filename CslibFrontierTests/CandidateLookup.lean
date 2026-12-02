@@ -59,7 +59,7 @@ open Classical in
 private theorem rep_run (c : ℕ) :
     ((repProc none valid_space equal_space).script c).run repOracle 17 =
       (decide (IsRep (row.cand cap 0) c), 17) := by
-  refine run_repProc (X := row) (n := cap) (j := 0) none valid_space equal_space rfl rfl ?_
+  refine run_repProc none valid_space equal_space (row.cand cap 0) rfl rfl ?_
   intro i _
   rw [repOracle, Prod.mk.injEq]
   exact ⟨Bool.eq_iff_iff.mpr (by simp only [decide_eq_true_eq]), rfl⟩
