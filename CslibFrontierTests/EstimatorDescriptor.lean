@@ -268,6 +268,18 @@ example :
   rw [ProductVisit.run_proc, ProductVisit.run_proc]
   exact ⟨rfl, rfl⟩
 
+-- A successful terminal visit keeps its destination. Either rejection uses the returned token.
+example :
+    let left (x : ℕ) : Option (Fin 3 × ℕ) := some (2, x + 2)
+    let right (accept : Bool) (x : ℕ) := (accept, if accept then x + 3 else x)
+    let undo (token : Fin 3) (x : ℕ) := x - token.val
+    let go (mid accept : Bool) := ((ProductVisit.proc 3 false (!·)).script ()).run
+      (ProductVisit.oracle (fun _ => true) left (fun _ => mid) (right accept) undo) 4
+    go true true = (true, 9) ∧ go true false = (false, 4) ∧ go false true = (false, 4) := by
+  dsimp only
+  simp only [ProductVisit.run_proc_if]
+  exact ⟨rfl, rfl, rfl⟩
+
 -- A saved digit request cannot read the first descriptor beyond the end of a group.
 example {z : (descriptorIncrementProc 3 1 2).Z}
     (h : (descriptorIncrementProc 3 1 2).Saves ⟨1, 0⟩ z
