@@ -437,13 +437,19 @@ theorem Admissible.steps_le (h : D.Admissible p τ M d) :
     D.steps p.walk τ.frame.a M d ≤ 4 * p.walk * d :=
   slackSteps_le h.diff_lt
 
+/-- A descriptor's table clock decreases by the slack whenever its difference is in range. -/
+theorem budget_add_slack_le {m a M d : ℕ} (D : Desc m)
+    (h : D.diff < slackCount M (lineOffset a) d (D.exponent a d)) :
+    D.budget a M d + d ≤ M := by
+  have hb := slackBudget_succ_add_slack_le h
+  unfold budget
+  split_ifs <;> omega
+
 omit [Fact P.Prime] in
 /-- An admissible descriptor leaves at least its group's slack when it calls the earlier table. -/
 theorem Admissible.budget_add_slack_le (h : D.Admissible p τ M d) :
-    D.budget τ.frame.a M d + d ≤ M := by
-  have hb := slackBudget_succ_add_slack_le h.diff_lt
-  unfold budget
-  split_ifs <;> omega
+    D.budget τ.frame.a M d + d ≤ M :=
+  D.budget_add_slack_le h.diff_lt
 
 omit [Fact P.Prime] in
 /-- Admissible descriptors name lines of small offsets. -/

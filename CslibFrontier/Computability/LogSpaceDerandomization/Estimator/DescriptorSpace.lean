@@ -573,18 +573,19 @@ theorem Desc.firstRowCall_of_admissible {HP : FourthRootHierarchyParams 16 1 16 
   rw [firstRowCall, visitContext_ofTask, ite_eq_left h]
   rfl
 
-open Classical in
 /-- The selected lookup uses the smaller table budget from the admissible descriptor. -/
-theorem Desc.firstRowCall_budget_add_slack_le {HP : FourthRootHierarchyParams 16 1 16 32 8}
-    {P : ℕ} [Fact P.Prime] (D : Desc HP.m) (p : EstimatorParams) (τ : RowTask P HP) (M d N : ℕ)
-    (σ : Environment P 3) {r : RowCallData HP.m}
-    (h : D.firstRowCall p (.ofTask τ) HP.k N M d P (ofEnv σ) = some r) :
+theorem Desc.firstRowCall_budget_add_slack_le (D : Desc m) (p : EstimatorParams)
+    (τ : RowTaskData m) (rounds N M d P : ℕ) (σ : EnvData 3) {r : RowCallData m}
+    (h : D.firstRowCall p τ rounds N M d P σ = some r) :
     r.clock + d ≤ M := by
-  by_cases ha : D.Admissible p τ M d
-  · rw [D.firstRowCall_of_admissible p τ σ ha] at h
+  simp only [firstRowCall, visitContext] at h
+  split at h
+  · rename_i hvalid
+    simp only [bind, Option.bind_some] at h
     obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact ha.budget_add_slack_le
-  · simp [firstRowCall, Desc.visitContext_ofTask, ha] at h
+    simp only [admissibleData, Bool.and_eq_true, decide_eq_true_eq] at hvalid
+    exact D.budget_add_slack_le hvalid.2.1
+  · simp at h
 
 /-- Reconstruct a call's arguments within the common register budget covering the slack. -/
 theorem budget_firstRowCall (p : EstimatorParams) (rounds N : ℕ) {τ : α → RowTaskData m}
@@ -632,15 +633,14 @@ theorem Desc.secondRowCall_of_product (D : Desc m) (p : EstimatorParams) (τ : R
   ite_eq_left h
 
 /-- The right lookup shares the reduced clock of the left lookup. -/
-theorem Desc.secondRowCall_budget_add_slack_le {HP : FourthRootHierarchyParams 16 1 16 32 8}
-    {P : ℕ} [Fact P.Prime] (D : Desc HP.m) (p : EstimatorParams) (τ : RowTask P HP) (M d N : ℕ)
-    (σ : Environment P 3) {r : RowCallData HP.m}
-    (h : D.secondRowCall p (.ofTask τ) HP.k N M d P (ofEnv σ) = some r) :
+theorem Desc.secondRowCall_budget_add_slack_le (D : Desc m) (p : EstimatorParams)
+    (τ : RowTaskData m) (rounds N M d P : ℕ) (σ : EnvData 3) {r : RowCallData m}
+    (h : D.secondRowCall p τ rounds N M d P σ = some r) :
     r.clock + d ≤ M := by
   by_cases hk : D.kind = .product
-  · rw [D.secondRowCall_of_product p (.ofTask τ) HP.k N M d P (ofEnv σ) hk] at h
+  · rw [D.secondRowCall_of_product p τ rounds N M d P σ hk] at h
     obtain ⟨first, hfirst, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact D.firstRowCall_budget_add_slack_le p τ M d N σ (r := first) hfirst
+    exact D.firstRowCall_budget_add_slack_le p τ rounds N M d P σ (r := first) hfirst
   · simp [secondRowCall, hk] at h
 
 /-- Reconstruct the right lookup within the common register budget covering the slack. -/

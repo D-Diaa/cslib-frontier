@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Copy
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CursorMoves
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorSpace
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductVisit
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.RawProc
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 
 /-!
@@ -26,7 +27,9 @@ the child lookups give the port positions. Only lookups whose clock has decrease
 descriptor's slack are used.
 
 `Desc.restoringVisit_spec` proves that the supplied action runs at the accepted endpoint
-and that the visit restores the source cursor.
+and that the visit restores the source cursor. For copies, `Desc.copyVisit_runsTo` uses the
+finite enter, read and restore requests. The read reconstructs the earlier row call and terminal
+test without storing an extra cursor across the call.
 -/
 
 public section
@@ -173,11 +176,6 @@ noncomputable def recursiveVisit (D : Desc m) (p : EstimatorParams) (τ : RowTas
 
 variable {S : Type} {K : ℕ}
 
-private def enterSource (i : Fin (m + 1)) (cursor : S → ℕ) (move : ℕ → S → S)
-    (s : S) : Bool × S :=
-  let next := copyEnter m i (cursor s)
-  (next.1, if next.1 then move next.2 s else s)
-
 private def endpointMap (τ : RowTaskData m) (P : ℕ) (σ : EnvData 3)
     (v : DescVisitData) (target : Option (Fin (m + 1))) : DescEndpointMap m :=
   ⟨P, τ.frame, v.terminalExponent, v.word, σ, target⟩
@@ -188,21 +186,154 @@ private theorem endpointMap_resolve_none (τ : RowTaskData m) (P : ℕ) (σ : En
       Option.guard (τ.frame.terminalFits P m v.terminalExponent v.word σ) :=
   rfl
 
+/-- The read at a copy's parent and the terminal test owned by the caller. -/
+structure CopyReadCall (m : ℕ) where
+  /-- The earlier row and its outgoing port. -/
+  row : RowCallData m
+  /-- Complete the child with the target symbol and test the caller's terminal mask. -/
+  endpoint : DescEndpointMap m
+
+noncomputable section
+/-- Frame the earlier row call before the caller's terminal test. -/
+enc_structure encCopyReadCall : CopyReadCall m where
+  row : (encRowCallData (m := m)), endpoint : (encDescEndpointMap (m := m))
+end
+
+/-- Enter the parent of an admissible copy descriptor through its source symbol. -/
+noncomputable def copyVisitEntry (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (x : ℕ) : Bool × ℕ :=
+  match D.kind with
+  | .copy i _ =>
+    if D.right % N = 0 && (D.visitPrelude p τ M d P σ x).isSome &&
+      (D.firstRowCall p τ rounds N M d P σ).isSome then copyEnter m i x
+    else (false, x)
+  | _ => (false, x)
+
+/-- Reconstruct the parent read without the original cursor. The descriptor and the caller's
+registers determine the lower task, moved environment, and terminal test. -/
+noncomputable def copyVisitRead (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) : Option (CopyReadCall m) :=
+  match D.kind with
+  | .copy _ j => do
+    let v ← D.visitContext p τ M d P σ
+    let r ← D.firstRowCall p τ rounds N M d P σ
+    some ⟨r, endpointMap τ P σ v (some j)⟩
+  | _ => none
+
+/-- A reconstructed copy read reduces the table clock by at least the group's slack. -/
+theorem copyVisitRead_budget_add_slack_le (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) {r : CopyReadCall m}
+    (h : D.copyVisitRead p τ rounds N M d P σ = some r) : r.row.clock + d ≤ M := by
+  cases hk : D.kind <;> simp only [copyVisitRead, hk, reduceCtorEq] at h
+  cases hc : D.visitContext p τ M d P σ with
+  | none => simp [hc] at h
+  | some v =>
+    cases hr : D.firstRowCall p τ rounds N M d P σ with
+    | none => simp [hc, hr] at h
+    | some row =>
+      simp only [hc, hr, bind, Option.bind_some, Option.some.injEq] at h
+      subst r
+      exact D.firstRowCall_budget_add_slack_le p τ rounds N M d P σ hr
+
+/-- Restore a copy visit's source from the current parent cursor and the descriptor. -/
+def copyVisitRestore (D : Desc m) (P x : ℕ) : ℕ :=
+  match D.kind with
+  | .copy i _ => (copyComplete m P i x).2
+  | _ => x
+
+section Space
+
+variable {α : Type} {enc : α ↪ List Bool} {B : α → ℕ} {D : α → Desc m}
+  {τ : α → RowTaskData m} {M d P x roof : α → ℕ} {σ : α → EnvData 3}
+
+private def copySymbol (target : Bool) : DescKind (Fin (m + 1)) → Option (Fin (m + 1))
+  | .copy i j => some (if target then j else i)
+  | _ => none
+
+private theorem budget_copySymbol (target : Bool) (hD : ComputableInSpace D enc encDesc B) :
+    ComputableInSpace (fun a => copySymbol target (D a).kind) enc
+      (encOption (encFinite (Fin (m + 1)))) B :=
+  budget_finite (copySymbol target) (encDesc_kind_budget hD)
+
+/-- Enter the parent using the runtime roof and the current cursor. -/
+theorem budget_copyVisitEntry (p : EstimatorParams) (rounds N : ℕ)
+    (hD : ComputableInSpace D enc encDesc B) (hτ : ComputableInSpace τ enc encRowTaskData B)
+    (hM : ComputableInSpace M enc encNat B) (hd : ComputableInSpace d enc encNat B) (hs : d ≼ B)
+    (hP : ComputableInSpace P enc encNat B) (hσ : ComputableInSpace σ enc (encEnvData 3) B)
+    (hx : ComputableInSpace x enc encNat B) (hroof : ComputableInSpace roof enc encNat B) :
+    ComputableInSpace (fun a => (D a).copyVisitEntry {p with roof := roof a} (τ a)
+      rounds N (M a) (d a) (P a) (σ a) (x a)) enc encCopyMove B := by
+  have hi := budget_copySymbol false hD
+  have hp := budget_descVisitPrelude p hD hτ hM hd hs hP hσ hx hroof
+  have hr := budget_firstRowCall p rounds N hD hτ hM hd hs hP hσ hroof
+  have hn := budget_natEq (budget_natMod (encDesc_right_budget hD) (budget_const N))
+    (budget_const 0)
+  refine (budget_ite (budget_boolAnd (budget_optionIsSome hi)
+    (budget_boolAnd (budget_boolAnd hn (budget_optionIsSome hp)) (budget_optionIsSome hr)))
+    (budget_copyEnter m hx (budget_optionGetD 0 hi))
+    (budget_prod (budget_const false) hx)).of_enc_eq fun a => ?_
+  cases hk : (D a).kind <;> simp [copyVisitEntry, copySymbol, hk]
+
+/-- Reconstruct the lower call and terminal test in the common register budget. The reconstructed
+records are temporary and can be discarded before the child executes. -/
+theorem budget_copyVisitRead (p : EstimatorParams) (rounds N : ℕ)
+    (hD : ComputableInSpace D enc encDesc B) (hτ : ComputableInSpace τ enc encRowTaskData B)
+    (hM : ComputableInSpace M enc encNat B) (hd : ComputableInSpace d enc encNat B) (hs : d ≼ B)
+    (hP : ComputableInSpace P enc encNat B) (hσ : ComputableInSpace σ enc (encEnvData 3) B)
+    (hroof : ComputableInSpace roof enc encNat B) :
+    ComputableInSpace (fun a => (D a).copyVisitRead {p with roof := roof a} (τ a)
+      rounds N (M a) (d a) (P a) (σ a)) enc (encOption encCopyReadCall) B := by
+  have hj := budget_copySymbol true hD
+  have hctx := budget_descVisitContext p hD hτ hM hd hs hP hσ hroof
+  have hr := budget_firstRowCall p rounds N hD hτ hM hd hs hP hσ hroof
+  have hv := budget_optionGetD ⟨0, 0, [], default⟩ hctx
+  have hrow := budget_optionGetD ⟨⟨⟨0, 1, 0, 0, 0, [], []⟩, 0, .bin, false⟩,
+    0, default, 0⟩ hr
+  have hmap := encDescEndpointMap_mk_budget hP (encRowTaskData_frame_budget hτ)
+    (encDescVisitData_terminalExponent_budget hv) (encDescVisitData_word_budget hv) hσ hj
+  refine (budget_ite (budget_boolAnd (budget_optionIsSome hj)
+    (budget_boolAnd (budget_optionIsSome hctx) (budget_optionIsSome hr)))
+    (budget_optionSome (encCopyReadCall_mk_budget hrow hmap)) (budget_const none)).of_enc_eq
+    fun a => ?_
+  cases hk : (D a).kind <;>
+    cases hv' : (D a).visitContext {p with roof := roof a} (τ a) (M a) (d a) (P a) (σ a) <;>
+    cases hr' : (D a).firstRowCall {p with roof := roof a} (τ a)
+      rounds N (M a) (d a) (P a) (σ a) <;>
+    simp [copyVisitRead, copySymbol, endpointMap, hk, hv', hr']
+
+/-- Restore the source cursor within the common register budget. -/
+theorem budget_copyVisitRestore (hD : ComputableInSpace D enc encDesc B)
+    (hP : ComputableInSpace P enc encNat B) (hx : ComputableInSpace x enc encNat B) :
+    ComputableInSpace (fun a => (D a).copyVisitRestore (P a) (x a)) enc encNat B := by
+  have hi := budget_copySymbol false hD
+  refine (budget_ite (budget_optionIsSome hi)
+    (budget_copyComplete m hP hx (budget_optionGetD 0 hi)).snd' hx).of_enc_eq fun a => ?_
+  cases hk : (D a).kind <;> simp [copyVisitRestore, copySymbol, hk]
+
+end Space
+
+/-- The answers to a copy visit. Only the read needs an earlier row port operation. -/
+noncomputable def copyVisitOracle {R : Type} (fallback : R)
+    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ) (move : ℕ → S → S)
+    (read : RowCallData m → DescEndpointMap m → S → R × S) :
+    CopyParentRead.Request → S → CopyParentRead.Answer R × S :=
+  CopyParentRead.oracle
+    (fun s =>
+      let (accepted, x) := D.copyVisitEntry p τ rounds N M d P σ (cursor s)
+      (accepted, if accepted then move x s else s))
+    (fun s => (D.copyVisitRead p τ rounds N M d P σ).elim (fallback, s)
+      (fun r => read r.row r.endpoint s))
+    (fun s => move (D.copyVisitRestore P (cursor s)) s)
+
 /-- Enter a copy's source parent, visit the lower row port there, and restore the cursor.
 The lower visit checks the target symbol and terminal word at the child's destination. -/
 private noncomputable def restoringCopyVisit {R : Type} [Finite R] (fallback : R)
     (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
     (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ) (move : ℕ → S → S)
     (read : RowCallData m → DescEndpointMap m → S → R × S) (s : S) : R × S :=
-  if D.right % N ≠ 0 then (fallback, s)
-  else
-    match D.kind, D.visitPrelude p τ M d P σ (cursor s), D.firstRowCall p τ rounds N M d P σ with
-    | .copy i j, some v, some r =>
-      let restore s := move (copyComplete m P i (cursor s)).2 s
-      ((CopyParentRead.proc fallback).script ()).run
-        (CopyParentRead.oracle (enterSource i cursor move)
-          (read r (endpointMap τ P σ v (some j))) restore) s
-    | _, _, _ => (fallback, s)
+  ((CopyParentRead.proc fallback).script ()).run
+    (D.copyVisitOracle fallback p τ rounds N M d P σ cursor move read) s
 
 /-- Run the restoring product procedure on a stored descriptor. The right visit runs the
 terminal check at its endpoint, using the original environment. The callbacks supply the
@@ -246,6 +377,18 @@ noncomputable def restoringVisit {R : Type} [Fintype R] (fallback : R)
         o.read r (endpointMap τ P σ v none) s
       | _, _ => (fallback, s)
 
+/-- The raw copy procedure executes the restoring visit using a finite phase and request.
+The row call and terminal test are reconstructed by its read operation. -/
+theorem copyVisit_runsTo {R : Type} [Fintype R] (fallback : R)
+    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (o : DescriptorVisitOracle m K S R) (s : S)
+    {i j : Fin (m + 1)} (hk : D.kind = .copy i j) :
+    let k := CopyParentRead.proc fallback
+    k.raw.RunsTo () (D.copyVisitOracle fallback p τ rounds N M d P σ o.cursor o.move o.read)
+      (k.start (), none) s (D.restoringVisit fallback p τ rounds N M d P σ o s) := by
+  rw [restoringVisit, hk, restoringCopyVisit]
+  exact (CopyParentRead.proc fallback).runsTo_raw () _ s
+
 /-- The recursive visit acts once at the accepted endpoint and restores the source cursor.
 On rejection the observation and fallback are returned unchanged. -/
 theorem restoringVisit_spec {R C : Type} [Fintype R] (fallback : R)
@@ -266,30 +409,34 @@ theorem restoringVisit_spec {R C : Type} [Fintype R] (fallback : R)
   | copy i j =>
     by_cases hp : D.right % N = 0
     · cases hv : D.visitPrelude p τ M d P σ (o.cursor s) with
-      | none => simp [restoringVisit, restoringCopyVisit, recursiveVisit, hk, hp, hv]
+      | none => simp [restoringVisit, restoringCopyVisit, copyVisitOracle, copyVisitEntry,
+          CopyParentRead.run_proc, recursiveVisit, hk, hp, hv]
       | some v =>
         cases hf : D.firstRowCall p τ rounds N M d P σ with
         | none =>
-          simp [restoringVisit, restoringCopyVisit, recursiveVisit, recursiveEndpoint,
-            hk, hp, hv, hf]
+          simp [restoringVisit, restoringCopyVisit, copyVisitOracle, copyVisitEntry,
+            CopyParentRead.run_proc, recursiveVisit, recursiveEndpoint, hk, hp, hv, hf]
         | some first =>
+          have hctx := D.visitContext_eq_some_of_visitPrelude hv
           cases he : copyEnter m i (o.cursor s) with
           | mk accepted parent =>
             cases accepted
-            · simp [restoringVisit, restoringCopyVisit, CopyParentRead.run_proc, enterSource,
-                recursiveVisit, recursiveEndpoint, hk, hp, hv, hf, he]
+            · simp [restoringVisit, restoringCopyVisit, copyVisitOracle, copyVisitEntry,
+                CopyParentRead.run_proc, recursiveVisit, recursiveEndpoint, hk, hp, hv, hf, he]
             · have hback := (copyEnter_eq_true_iff_copyComplete hcur).mp he
               have hread := ho.read_action first (endpointMap τ P σ v (some j)) (o.move parent s)
-              simp only [restoringVisit, restoringCopyVisit, CopyParentRead.run_proc, enterSource,
-                recursiveVisit, recursiveEndpoint, hk, hp, hv, hf, he, ↓reduceIte, ne_eq,
-                not_true_eq_false, bind, Option.bind_some, hkeep, hmove, ho.read_cursor, hback]
+              simp only [restoringVisit, restoringCopyVisit, copyVisitOracle, copyVisitEntry,
+                copyVisitRead, copyVisitRestore, CopyParentRead.run_proc, recursiveVisit,
+                recursiveEndpoint, hk, hp, hv, hf, he, hctx, decide_true, Option.isSome_some,
+                Bool.and_self, ↓reduceIte, ne_eq, not_true_eq_false, bind, Option.bind_some,
+                Option.elim_some, hkeep, hmove, ho.read_cursor, hback]
               refine ⟨?_, trivial⟩
               rw [hmove, hkeep] at hread
               cases h : lookup first parent <;>
                 simpa [endpointMap, DescEndpointMap.resolve, h] using hread
     · cases D.visitPrelude p τ M d P σ (o.cursor s) <;>
-        cases D.firstRowCall p τ rounds N M d P σ <;>
-        simp [restoringVisit, restoringCopyVisit, recursiveVisit, recursiveEndpoint, hk, hp]
+        simp [restoringVisit, restoringCopyVisit, copyVisitOracle, copyVisitEntry,
+          CopyParentRead.run_proc, recursiveVisit, recursiveEndpoint, hk, hp]
   | product =>
     simp only [restoringVisit, hk, restoringProductVisit, ProductVisit.run_proc]
     rw [recursiveVisit]
