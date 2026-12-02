@@ -4,6 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Samuel Schlesinger
 -/
 
+module
+
 import CslibFrontier.Algorithms.WordRAM.MatroidIntersection.TableSearch
 
 /-!
@@ -13,6 +15,8 @@ A nonzero initial matrix makes missing clears visible. Two adjacent sentinels ch
 matrix builder preserves data outside its output block. A second-matroid pair and its reverse
 occupy different cells.
 -/
+
+set_option linter.privateModule false
 
 namespace CslibFrontierTests.MatroidIntersectionMatrix
 
