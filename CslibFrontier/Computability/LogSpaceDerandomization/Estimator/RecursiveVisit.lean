@@ -618,20 +618,22 @@ theorem terminalReadCall_budget_add_slack_le (D : Desc m) (p : EstimatorParams) 
   · exact D.firstRowCall_budget_add_slack_le p τ rounds N M d P σ hr
   · exact D.secondRowCall_budget_add_slack_le p τ rounds N M d P σ hr
 
-/-- A final child lookup pays for any frame growth from the decrease in its table clock. -/
-theorem terminalReadCall_frameCost_add_clock_le (D : Desc m) (p : EstimatorParams)
+/-- The clock spent by a final lookup covers growth of the largest exponent and, at the
+frame rate, growth of the encoded frame cost. -/
+theorem terminalReadCall_growth_add_clock_le (D : Desc m) (p : EstimatorParams)
     (τ : RowTaskData m) (rounds N M d P : ℕ) (σ : EnvData 3) {r : TerminalReadCall m}
     (hoff : D.offset < 2 * d) (h : D.terminalReadCall p τ rounds N M d P σ = some r) :
-    r.row.task.frameCost + RowTaskData.frameRate m * r.row.clock ≤
-      τ.frameCost + RowTaskData.frameRate m * M := by
-  have hg : r.row.task.frameCost ≤ τ.frameCost + RowTaskData.frameRate m * d := by
-    rcases terminalReadCall_row_cases D p τ rounds N M d P σ h with hr | hr
-    · exact D.firstRowCall_frameCost_le p τ rounds N M d P σ hoff hr
-    · exact D.secondRowCall_frameCost_le p τ rounds N M d P σ hoff hr
-  have hb := Nat.mul_le_mul_left (RowTaskData.frameRate m)
-    (D.terminalReadCall_budget_add_slack_le p τ rounds N M d P σ h)
+    r.row.task.maxExponent + r.row.clock ≤ τ.maxExponent + M ∧
+      r.row.task.frameCost + RowTaskData.frameRate m * r.row.clock ≤
+        τ.frameCost + RowTaskData.frameRate m * M := by
+  have hg := (terminalReadCall_row_cases D p τ rounds N M d P σ h).elim
+    (D.firstRowCall_growth_le p τ rounds N M d P σ hoff)
+    (D.secondRowCall_growth_le p τ rounds N M d P σ hoff)
+  obtain ⟨he, hf⟩ := hg
+  have hclock := D.terminalReadCall_budget_add_slack_le p τ rounds N M d P σ h
+  have hb := Nat.mul_le_mul_left (RowTaskData.frameRate m) hclock
   rw [Nat.mul_add] at hb
-  omega
+  exact ⟨by omega, by omega⟩
 
 /-- The final lookup stores the moved environment as canonical field representatives. -/
 theorem terminalReadCall_environment (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)

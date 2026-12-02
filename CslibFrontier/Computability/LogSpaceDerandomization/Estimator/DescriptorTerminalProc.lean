@@ -151,14 +151,16 @@ theorem Request.terminalChild_budget_add_slack_le (q : Request K)
   exact D.terminalReadCall_budget_add_slack_le p τ rounds N M d P σ
     (q.terminalChild_eq_some D p τ rounds N M d P σ h)
 
-/-- The clock spent by a delegated terminal child covers the change in its stored frame. -/
-theorem Request.terminalChild_frameCost_add_clock_le (q : Request K)
+/-- The clock spent by a delegated terminal child covers changes in its maximum exponent
+and in the encoded size of its frame. -/
+theorem Request.terminalChild_growth_add_clock_le (q : Request K)
     (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
     (rounds N M d P : ℕ) (σ : EnvData 3) {r : Desc.TerminalReadCall m}
     (hoff : D.offset < 2 * d) (h : q.terminalChild D p τ rounds N M d P σ = some r) :
-    r.row.task.frameCost + RowTaskData.frameRate m * r.row.clock ≤
-      τ.frameCost + RowTaskData.frameRate m * M := by
-  exact D.terminalReadCall_frameCost_add_clock_le p τ rounds N M d P σ hoff
+    r.row.task.maxExponent + r.row.clock ≤ τ.maxExponent + M ∧
+      r.row.task.frameCost + RowTaskData.frameRate m * r.row.clock ≤
+        τ.frameCost + RowTaskData.frameRate m * M := by
+  exact D.terminalReadCall_growth_add_clock_le p τ rounds N M d P σ hoff
     (q.terminalChild_eq_some D p τ rounds N M d P σ h)
 
 /-- Delegation preserves the canonical representation of the caller's field environment. -/

@@ -478,7 +478,8 @@ def DescKind.firstRowTask (κ : DescKind (Fin (m + 1))) (τ : RowTaskData m)
   | .exact => none
   | .copy i j => some (τ.copy P k i j)
 
-private def RowTaskData.maxExponent (τ : RowTaskData m) : ℕ :=
+/-- The largest exponent stored in the row task and its frame. -/
+@[expose] def RowTaskData.maxExponent (τ : RowTaskData m) : ℕ :=
   max τ.stage (max τ.frame.u (max τ.frame.a τ.frame.t))
 
 private noncomputable def RowTaskData.suffixWidth (τ : RowTaskData m) : ℕ :=
@@ -522,10 +523,13 @@ theorem RowTaskData.frameCost_le_length (τ : RowTaskData m) :
     encRowFrameDataFields, length_encPair, frameCost, suffixWidth, maxExponent, Nat.max_def]
   split <;> split <;> split <;> omega
 
-private theorem frameCost_le {τ child : RowTaskData m} {d : ℕ} (hd : 0 < d)
-    (he : child.maxExponent ≤ τ.maxExponent + d)
-    (hs : child.suffixWidth ≤ τ.suffixWidth + (4 * (encNat m).length + 2)) :
-    child.frameCost ≤ τ.frameCost + RowTaskData.frameRate m * d := by
+private theorem frameGrowth_le {τ child : RowTaskData m} {d : ℕ} (hd : 0 < d)
+    (h : child.maxExponent ≤ τ.maxExponent + d ∧
+      child.suffixWidth ≤ τ.suffixWidth + (4 * (encNat m).length + 2)) :
+    child.maxExponent ≤ τ.maxExponent + d ∧
+      child.frameCost ≤ τ.frameCost + RowTaskData.frameRate m * d := by
+  obtain ⟨he, hs⟩ := h
+  refine ⟨he, ?_⟩
   have hw := (length_encNat_mono he).trans (length_encNat_add_le_add τ.maxExponent d)
   have hl := length_encNat_le_self d
   have hpay := Nat.mul_le_mul_left (4 * (encNat m).length + 2) (show 1 ≤ d by omega)
@@ -543,11 +547,12 @@ private theorem copy_suffixWidth_le (τ : RowTaskData m) (P k : ℕ) (i j : Fin 
     List.length_append, length_frame]
   omega
 
-private theorem firstRowTask_frameCost_le (κ : DescKind (Fin (m + 1))) (τ : RowTaskData m)
-    {rounds P k d : ℕ} (hd : 0 < d) (hk : k ≤ τ.frame.a + d) {child : RowTaskData m}
+private theorem firstRowTask_growth_le (κ : DescKind (Fin (m + 1))) (τ : RowTaskData m)
+    {rounds P k d : ℕ} (hk : k ≤ τ.frame.a + d) {child : RowTaskData m}
     (h : κ.firstRowTask τ rounds P k = some child) :
-    child.frameCost ≤ τ.frameCost + RowTaskData.frameRate m * d := by
-  apply frameCost_le hd
+    child.maxExponent ≤ τ.maxExponent + d ∧
+      child.suffixWidth ≤ τ.suffixWidth + (4 * (encNat m).length + 2) := by
+  constructor
   all_goals
     cases κ with
     | prep =>
@@ -579,10 +584,10 @@ private theorem firstRowTask_frameCost_le (κ : DescKind (Fin (m + 1))) (τ : Ro
       | simp only [RowTaskData.copy, RowTaskData.maxExponent, RowFrameData.childFrame]
         omega
 
-private theorem right_frameCost_le (τ : RowTaskData m) {k d : ℕ} (hd : 0 < d)
-    (hk : k ≤ τ.frame.a + d) :
-    (τ.right k).frameCost ≤ τ.frameCost + RowTaskData.frameRate m * d := by
-  apply frameCost_le hd <;>
+private theorem right_growth_le (τ : RowTaskData m) {k d : ℕ} (hk : k ≤ τ.frame.a + d) :
+    (τ.right k).maxExponent ≤ τ.maxExponent + d ∧
+      (τ.right k).suffixWidth ≤ τ.suffixWidth + (4 * (encNat m).length + 2) := by
+  constructor <;>
     simp only [RowTaskData.right, RowTaskData.maxExponent, RowTaskData.suffixWidth,
       RowFrameData.childFrame, encList_nil, List.length_nil] <;> omega
 
@@ -800,25 +805,28 @@ private theorem exponent_le_add_slack (D : Desc m) {d : ℕ} (a : ℕ) (h : D.of
   unfold Desc.exponent
   omega
 
-/-- The first recursive lookup can grow the exponent and suffix registers only by an
-amount proportional to the slack it spends. -/
-theorem Desc.firstRowCall_frameCost_le (D : Desc m) (p : EstimatorParams)
+/-- The first lookup increases the largest exponent by at most the slack and the frame cost
+by at most the frame rate times the slack. -/
+theorem Desc.firstRowCall_growth_le (D : Desc m) (p : EstimatorParams)
     (τ : RowTaskData m) (rounds N M d P : ℕ) (σ : EnvData 3) {r : RowCallData m}
     (hoff : D.offset < 2 * d) (h : D.firstRowCall p τ rounds N M d P σ = some r) :
-    r.task.frameCost ≤ τ.frameCost + RowTaskData.frameRate m * d := by
+    r.task.maxExponent ≤ τ.maxExponent + d ∧
+      r.task.frameCost ≤ τ.frameCost + RowTaskData.frameRate m * d := by
   obtain ⟨visit, _, hrow⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨child, hchild, rfl⟩ := Option.map_eq_some_iff.mp hrow
-  exact firstRowTask_frameCost_le D.kind τ (by omega) (exponent_le_add_slack D _ hoff) hchild
+  exact frameGrowth_le (by omega)
+    (firstRowTask_growth_le D.kind τ (exponent_le_add_slack D _ hoff) hchild)
 
-/-- The product's right lookup obeys the same exponent and suffix bound as the first lookup. -/
-theorem Desc.secondRowCall_frameCost_le (D : Desc m) (p : EstimatorParams)
+/-- The product's right lookup obeys the same exponent and frame-cost bounds as the first lookup. -/
+theorem Desc.secondRowCall_growth_le (D : Desc m) (p : EstimatorParams)
     (τ : RowTaskData m) (rounds N M d P : ℕ) (σ : EnvData 3) {r : RowCallData m}
     (hoff : D.offset < 2 * d) (h : D.secondRowCall p τ rounds N M d P σ = some r) :
-    r.task.frameCost ≤ τ.frameCost + RowTaskData.frameRate m * d := by
+    r.task.maxExponent ≤ τ.maxExponent + d ∧
+      r.task.frameCost ≤ τ.frameCost + RowTaskData.frameRate m * d := by
   unfold secondRowCall at h
   split at h
   · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact right_frameCost_le τ (by omega) (exponent_le_add_slack D _ hoff)
+    exact frameGrowth_le (by omega) (right_growth_le τ (exponent_le_add_slack D _ hoff))
   · cases h
 
 /-- The first lookup's moved environment is stored using canonical field representatives. -/

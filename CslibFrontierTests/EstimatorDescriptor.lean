@@ -422,6 +422,22 @@ private def routedCopyOracle : DescriptorVisitOracle 3 1 (ℕ × ℕ) (Bool × Z
 private def routedCopyContext : ForwardTerminal.Context 3 := ⟨11, copyActionParams.roof,
   some ⟨copyActionTask, env, ⟨3, 0, copyActionDescriptor.toNat 2 2⟩⟩⟩
 
+open Turing.MultiTapeTM in
+-- Replay bounds the numeric exponent of the child reached by a successful copy.
+example :
+    let c := ProcSystem.reconstruct (fun (_ : Unit) => routedCopyContext)
+      (fun c q => c.step copyActionParams 3 2 q)
+      (((.descriptor (.copy .read) : ForwardTerminal.Request 1), ([] : List (_ × Unit))), ())
+    c.row.isSome ∧ ∀ r ∈ c.row, r.task.frame.a ≤ routedCopyContext.exponentAllowance := by
+  refine ⟨by decide, fun r hr => ?_⟩
+  exact ForwardTerminal.Context.exponent_le_reconstruct copyActionParams 3 2
+    (fun (_ : Unit) => routedCopyContext) () (.descriptor (.copy .read) : ForwardTerminal.Request 1)
+    ([] : List (_ × Unit)) (Option.mem_def.mp hr)
+
+-- A coefficient request beyond the multiplier's lookahead returns zero even with a row present.
+example : routedCopyContext.coefficientRead 2 0 0 0 0 0 21 = zeroDig := by
+  simp [ForwardTerminal.Context.coefficientRead, routedCopyContext]
+
 private noncomputable def routedCopyRead : ForwardTerminal.Request 1 → (ℕ × ℕ) →
     ForwardTerminal.Reply 1 × (ℕ × ℕ) :=
   let c := routedCopyContext

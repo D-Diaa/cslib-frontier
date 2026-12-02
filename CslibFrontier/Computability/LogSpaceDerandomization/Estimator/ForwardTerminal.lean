@@ -1062,14 +1062,26 @@ theorem Context.terminalRead_drop (p : EstimatorParams) (rounds N : ℕ)
 private def Row.frameAllowance (r : Row m) : ℕ :=
   r.task.frameCost + RowTaskData.frameRate m * r.query.budget
 
-private theorem Context.terminalRead_frameAllowance_le (p : EstimatorParams) (rounds N : ℕ)
+/-- The maximum numeric exponent and remaining clock in the current row. A missing row
+has allowance zero. -/
+def Context.exponentAllowance (c : Context m) : ℕ :=
+  (c.row.map fun r => r.task.maxExponent + r.query.budget).getD 0
+
+private theorem Context.rowExponent_le_allowance {c : Context m} {r : Row m}
+    (hr : c.row = some r) : r.task.frame.a ≤ c.exponentAllowance := by
+  simp only [exponentAllowance, hr, Option.map_some, Option.getD_some]
+  refine (le_trans ?_ (Nat.le_add_right _ _))
+  exact le_max_of_le_right (le_max_of_le_right (le_max_left ..))
+
+private theorem Context.terminalRead_allowances_le (p : EstimatorParams) (rounds N : ℕ)
     (c : Context m) (q : DescriptorTerminal.Request K) {r : Row m} {a : Desc.TerminalReadCall m}
     (hr : c.row = some r) (ha : c.terminalRead p rounds N q = some a) :
-    (Row.ofCall a.row).frameAllowance ≤ r.frameAllowance := by
+    a.row.task.maxExponent + a.row.clock ≤ r.task.maxExponent + r.query.budget ∧
+      (Row.ofCall a.row).frameAllowance ≤ r.frameAllowance := by
   have hoff : (Desc.ofNat m N r.slack r.query.ordinal).offset < 2 * r.slack :=
     Nat.mod_lt _ (Nat.mul_pos (by decide) (dyadicSlack_pos _ _))
   simp only [terminalRead, hr, bind, Option.bind_some] at ha
-  exact q.terminalChild_frameCost_add_clock_le _ _ _ rounds N _ _ _ _ hoff ha
+  exact q.terminalChild_growth_add_clock_le _ _ _ rounds N _ _ _ _ hoff ha
 
 /-- Bound the reconstructed row's exponent and suffix registers together with the allowance
 for its remaining clock. A missing row has no frame to reconstruct. -/
@@ -1094,35 +1106,54 @@ theorem Context.frameAllowance_le (c : Context m) :
       Nat.add_mul, Nat.one_mul]
     omega
 
-/-- Replay never increases the allowance. Kept requests preserve the task and clock. A final
-descriptor delegation pays for the new task's register growth out of the elapsed clock. -/
-theorem Context.frameAllowance_step_le (p : EstimatorParams) (rounds N : ℕ)
-    (c : Context m) (q : Request K) : (c.step p rounds N q).frameAllowance ≤ c.frameAllowance := by
+private theorem Context.allowances_step_le (p : EstimatorParams) (rounds N : ℕ)
+    (c : Context m) (q : Request K) :
+    (c.step p rounds N q).exponentAllowance ≤ c.exponentAllowance ∧
+      (c.step p rounds N q).frameAllowance ≤ c.frameAllowance := by
   unfold step
   generalize q.onReplay = request
   cases request with
-  | row | retention | candidate | compare | visit => exact le_rfl
+  | row | retention | candidate | compare | visit => exact ⟨le_rfl, le_rfl⟩
   | kept q =>
     cases hr : c.row with
-    | none => simp [replay, Context.replayKept, Context.frameAllowance, hr]
+    | none => simp [replay, Context.replayKept, Context.exponentAllowance, Context.frameAllowance, hr]
     | some r =>
-      simp only [replay, replayKept, frameAllowance, hr, Option.bind_some, Option.map_some,
-        Option.getD_some, Row.kept]
+      simp only [replay, replayKept, exponentAllowance, frameAllowance, hr, Option.bind_some,
+        Option.map_some, Option.getD_some, Row.kept]
       split
-      · exact Nat.zero_le _
+      · exact ⟨Nat.zero_le _, Nat.zero_le _⟩
       · simp [Row.frameAllowance]
   | descriptor q =>
     simp only [replay, replayDescriptor]
     split
     · cases h : c.terminalRead p rounds N q with
-      | none => exact Nat.zero_le _
+      | none => exact ⟨Nat.zero_le _, Nat.zero_le _⟩
       | some a =>
         cases hr : c.row with
         | none => simp [Context.terminalRead, hr] at h
         | some r =>
-          simpa only [frameAllowance, h, hr, Option.map_some, Option.getD_some, Function.comp_apply]
-            using c.terminalRead_frameAllowance_le p rounds N q hr h
-    · exact le_rfl
+          simpa only [exponentAllowance, frameAllowance, h, hr, Option.map_some, Option.getD_some,
+            Function.comp_apply, Row.ofCall] using c.terminalRead_allowances_le p rounds N q hr h
+    · exact ⟨le_rfl, le_rfl⟩
+
+/-- Kept requests preserve the stored frame allowance. Descriptor delegation pays for
+frame growth out of the clock spent. -/
+theorem Context.frameAllowance_step_le (p : EstimatorParams) (rounds N : ℕ)
+    (c : Context m) (q : Request K) : (c.step p rounds N q).frameAllowance ≤ c.frameAllowance :=
+  (c.allowances_step_le p rounds N q).2
+
+private theorem Context.allowances_reconstruct_le {α Z : Type} (p : EstimatorParams) (rounds N : ℕ)
+    (init : α → Context m) (a : α) (q : Request K) (waiting : List (Request K × Z)) :
+    let c := ProcSystem.reconstruct init (fun c q => c.step p rounds N q) ((q, waiting), a)
+    c.exponentAllowance ≤ (init a).exponentAllowance ∧
+      c.frameAllowance ≤ (init a).frameAllowance := by
+  induction waiting generalizing q with
+  | nil => exact (init a).allowances_step_le p rounds N q
+  | cons f waiting ih =>
+    dsimp only
+    rw [ProcSystem.reconstruct_cons]
+    exact ⟨(Context.allowances_step_le p rounds N _ q).1.trans (ih f.1).1,
+      (Context.allowances_step_le p rounds N _ q).2.trans (ih f.1).2⟩
 
 /-- Full replay, including the active request, preserves the initial clock allowance on
 every encoded stack. The bound also covers malformed requests that clear the row. -/
@@ -1130,12 +1161,19 @@ theorem Context.frameAllowance_reconstruct_le {α Z : Type} (p : EstimatorParams
     (init : α → Context m) (a : α) (q : Request K) (waiting : List (Request K × Z)) :
     Context.frameAllowance
         (ProcSystem.reconstruct init (fun c q => c.step p rounds N q) ((q, waiting), a)) ≤
-      (init a).frameAllowance := by
-  induction waiting generalizing q with
-  | nil => exact (init a).frameAllowance_step_le p rounds N q
-  | cons f waiting ih =>
-    rw [ProcSystem.reconstruct_cons]
-    exact (Context.frameAllowance_step_le p rounds N _ q).trans (ih f.1)
+      (init a).frameAllowance :=
+  (Context.allowances_reconstruct_le p rounds N init a q waiting).2
+
+/-- A replayed row's numeric exponent is at most the initial largest exponent plus its
+clock. This is the value bound needed before writing the exponent in unary. -/
+theorem Context.exponent_le_reconstruct {α Z : Type} (p : EstimatorParams) (rounds N : ℕ)
+    (init : α → Context m) (a : α) (q : Request K) (waiting : List (Request K × Z))
+    {r : Row m}
+    (hr : (ProcSystem.reconstruct init (fun c q => c.step p rounds N q) ((q, waiting), a)).row =
+      some r) :
+    r.task.frame.a ≤ (init a).exponentAllowance := by
+  exact (Context.rowExponent_le_allowance hr).trans
+    (Context.allowances_reconstruct_le p rounds N init a q waiting).1
 
 /-- Any row in the context stores a field environment using its canonical representatives. -/
 def Context.ValidEnvironment (c : Context m) : Prop :=
@@ -1301,6 +1339,58 @@ variable {α : Type} {enc : α ↪ List Bool} {B : α → ℕ}
 
 private def emptyRow (m : ℕ) : Row m :=
   ⟨⟨⟨0, 1, 0, 0, 0, [], []⟩, 0, .bin, false⟩, default, ⟨0, 0, 0⟩⟩
+
+open Cslib.StreamArithmetic (zeroDig) in
+/-- Read the magnitude of the numbered descriptor's coefficient in the reconstructed row.
+The multiplier asks up to twenty places past a digit allowed by the caller's schedule. -/
+@[expose] def Context.coefficientRead (N walk ζBits margin rate : ℕ) (c : Context m) (i t : ℕ) : Dig :=
+  c.row.elim zeroDig fun r =>
+    let d := r.query.slack
+    if t ≤ rate * d + 20 then
+      descriptorScaleDigit ζBits margin
+        ((Desc.ofNat m N d i).scaleQuery c.modulus r.task.frame.a walk r.query.budget d t)
+    else zeroDig
+
+open Cslib.StreamArithmetic (zeroDig) in
+/-- The coefficient reader works in the common register budget. Its exponent needs a
+bound on the numeric value, supplied for replayed rows by `exponent_le_reconstruct`. -/
+theorem budget_coefficientRead (N walk ζBits margin rate : ℕ)
+    {context : α → Context m} {number place : α → ℕ}
+    (hc : ComputableInSpace context enc encContext B)
+    (hi : ComputableInSpace number enc encNat B) (ht : ComputableInSpace place enc encNat B)
+    (hAllowance : (fun x => (context x).exponentAllowance) ≼ B) :
+    ComputableInSpace (fun x => (context x).coefficientRead N walk ζBits margin rate
+      (number x) (place x)) enc encDig B := by
+  let r x := (context x).row.getD (emptyRow m)
+  have ho := encContext_row_budget hc
+  have hr := budget_optionGetD (emptyRow m) ho
+  have hq := encRow_query_budget hr
+  have ha := encRowFrameData_a_budget (encRowTaskData_frame_budget (encRow_task_budget hr))
+  have haSize : (fun x => (r x).task.frame.a) ≼ B := by
+    refine (BigOLe.of_le (v := fun x => (context x).exponentAllowance) fun x => ?_).trans hAllowance
+    change ((context x).row.getD (emptyRow m)).task.frame.a ≤ (context x).exponentAllowance
+    cases h : (context x).row with
+    | none => exact Nat.zero_le _
+    | some row => exact Context.rowExponent_le_allowance h
+  have hd := budget_comp_linear KeptVisitInput.slack_space hq
+  have hdSize := rowContribution_slack hr
+  have hdu := budget_comp (of_inO ComputableInO.natToUnary) hd hdSize
+  have hcap := budget_natAdd (budget_natMul (budget_const rate) hd) (budget_const 20)
+  have hactual := budget_natMin ht hcap
+  have hactualSize : (fun x => min (place x) (rate * (r x).query.slack + 20)) ≼ B :=
+    (BigOLe.of_le fun _ => min_le_right ..).trans ((hdSize.const_mul rate).add (.const 20 _))
+  have hread := budget_numberedDescriptorScaleDigit m N walk ζBits margin hi
+    (encContext_modulus_budget hc) ha (encKeptVisitInput_budget_budget hq) hdu hactual haSize
+    hactualSize (fun x => (r x).query.slack_pos)
+  refine (budget_ite (budget_boolAnd (budget_optionIsSome ho) (budget_natLe ht hcap)) hread
+    (budget_const zeroDig)).of_enc_eq ?_
+  intro x
+  cases he : (context x).row with
+  | none => simp [Context.coefficientRead, he]
+  | some row =>
+    by_cases h : place x ≤ rate * row.query.slack + 20
+    · simp [Context.coefficientRead, he, h]
+    · simp [Context.coefficientRead, he, h]
 
 /-- Extract the ordinal query from reconstructed registers. -/
 theorem budget_query {c : α → Context m} (hc : ComputableInSpace c enc encContext B) :
