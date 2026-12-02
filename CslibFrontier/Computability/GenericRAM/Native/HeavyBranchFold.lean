@@ -80,6 +80,57 @@ def rootCount (n : ℕ) (sys : List (List (List ℕ))) : ℕ :=
 /-- Lift a sparse `𝔽₂` equation `eq : List (List ℕ)` to `Finset (Finset (Fin n))`. -/
 def toFinsetEquation (n : ℕ) (eq : List (List ℕ)) : Finset (Finset (Fin n)) :=
   (eq.map fun m => Finset.univ.filter fun i : Fin n => (i : ℕ) ∈ m).toFinset
+/-- Forgetting the variable bounds in a sparse equation recovers its original set of monomials
+when every listed variable lies below the bound. -/
+theorem image_toFinsetEquation_val {n : ℕ} {eq : List (List ℕ)}
+    (hvars : ∀ m ∈ eq, ∀ v ∈ m, v < n) :
+    (toFinsetEquation n eq).image (Finset.image Fin.val) = (eq.map List.toFinset).toFinset := by
+  have himg (m) (hm : m ∈ eq) :
+      Finset.image Fin.val ({i : Fin n | i.val ∈ m} : Finset (Fin n)) = m.toFinset := by
+    ext v
+    simp only [Finset.mem_image, Finset.mem_filter, Finset.mem_univ, true_and, List.mem_toFinset]
+    exact ⟨fun ⟨_, hi, he⟩ => he ▸ hi, fun hv => ⟨⟨v, hvars m hm v hv⟩, hv, rfl⟩⟩
+  ext S
+  simp only [toFinsetEquation, Finset.mem_image, List.mem_toFinset, List.mem_map]
+  exact ⟨fun ⟨_, ⟨m, hm, rfl⟩, h⟩ => ⟨m, hm, (himg m hm).symm.trans h⟩,
+    fun ⟨m, hm, h⟩ => ⟨_, ⟨m, hm, rfl⟩, (himg m hm).trans h⟩⟩
+
+/-- A list-length degree bound on every monomial bounds the cardinality of every finite
+monomial in the lifted equation. -/
+theorem card_le_of_mem_toFinsetEquation {n k : ℕ} {eq : List (List ℕ)}
+    (hvars : ∀ m ∈ eq, ∀ v ∈ m, v < n) (hk : ∀ m ∈ eq, m.length ≤ k)
+    {M : Finset (Fin n)} (hM : M ∈ toFinsetEquation n eq) : M.card ≤ k := by
+  have him := Finset.mem_image_of_mem (Finset.image Fin.val) hM
+  rw [image_toFinsetEquation_val hvars, List.mem_toFinset, List.mem_map] at him
+  obtain ⟨m, hm, he⟩ := him
+  rw [← Finset.card_image_of_injective M Fin.val_injective, ← he]
+  exact (List.toFinset_card_le m).trans (hk m hm)
+
+open Finset in
+/-- A finite variable belongs to the semantic scope exactly when a sparse monomial lists it. -/
+theorem mem_equationScope_toFinsetEquation {n : ℕ} {eq : List (List ℕ)} {v : Fin n} :
+    v ∈ equationScope (toFinsetEquation n eq) ↔
+      (eq.any fun m => decide ((v : ℕ) ∈ m)) = true := by
+  simp only [equationScope, toFinsetEquation, mem_biUnion, List.mem_toFinset,
+    List.mem_map, List.any_eq_true, decide_eq_true_eq]
+  exact ⟨fun ⟨_, ⟨m, hm, rfl⟩, hvm⟩ => ⟨m, hm, (mem_filter.mp hvm).2⟩,
+    fun ⟨m, hm, hvm⟩ => ⟨univ.filter fun i : Fin n => (i : ℕ) ∈ m, ⟨m, hm, rfl⟩,
+      mem_filter.mpr ⟨mem_univ _, hvm⟩⟩⟩
+
+/-- The variable names occurring in a well-scoped sparse equation are exactly the image of its
+finite-coordinate scope. -/
+theorem image_equationScope_toFinsetEquation {n : ℕ} {eq : List (List ℕ)}
+    (hvars : ∀ m ∈ eq, ∀ v ∈ m, v < n) :
+    (equationScope (toFinsetEquation n eq)).image Fin.val = (equationVars eq).toFinset := by
+  ext v
+  simp only [Finset.mem_image, mem_equationScope_toFinsetEquation, List.any_eq_true,
+    decide_eq_true_eq, List.mem_toFinset, mem_equationVars]
+  constructor
+  · rintro ⟨i, ⟨m, hm, hv⟩, he⟩
+    exact ⟨m, hm, he ▸ hv⟩
+  · rintro ⟨m, hm, hv⟩
+    exact ⟨(⟨v, hvars m hm v hv⟩ : Fin n), ⟨m, hm, hv⟩, rfl⟩
+
 /-- Sorted list of heavy variables `v < n` with `b₀ < varDegree v sys` (§5.5 of [OpenAI2026ETH]). -/
 def heavyVarList (n b₀ : ℕ) (sys : List (List (List ℕ))) : List ℕ :=
   (List.range n).filter fun v => decide (b₀ < varDegree v sys)
