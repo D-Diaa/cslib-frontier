@@ -11,6 +11,7 @@ import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CandidateSc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CopyParentRead
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CopyPortDigit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorIncrementProc
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTerminalProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTermProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactPortDigit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.MidpointRewardDigits
@@ -339,6 +340,30 @@ example :
     let child (_ : RowCallData 3) (_ : DescEndpointMap 3) (x : ℕ) := (true, x + 1)
     D.singleTerminal p τ 3 2 3 2 5 env child 0 = (true, 1) ∧
       { D with right := 1 }.singleTerminal p τ 3 2 3 2 5 env child 0 = (false, 0) := by
+  decide
+
+-- The common controller returns the child's terminal bit and final cursor through its
+-- shared reply encoding.
+example :
+    let τ : RowTaskData 3 := { storedBin with kind := .score 2 }
+    let p : EstimatorParams := { params with walk := 0 }
+    let D : Desc 3 := { descriptor 3 0 0 with kind := .direct, left := 1 }
+    let child (_ : RowCallData 3) (_ : DescEndpointMap 3) (x : ℕ) := (true, x + 1)
+    let go := DescriptorTerminal.oracle D p τ 3 2 3 2 5 env (fun _ _ => none)
+      child (fun _ (_ : Fin 1) x => x)
+    let k := DescriptorTerminal.proc 1 .single
+    k.RunsTo () go (k.start (), none) 0 (.inr (.inr true), 1) := by
+  dsimp only
+  convert DescriptorTerminal.runsTo _ _ _ _ _ _ _ _ _ (fun _ _ => none)
+    (fun _ _ x => (true, x + 1)) (fun _ (_ : Fin 1) x => x) .single 0 using 2 <;>
+    decide
+
+-- A local entry operation or a mismatched request cannot produce a terminal child.
+example :
+    let call (q : DescriptorTerminal.Request 1) := q.terminalChild copyActionDescriptor
+      copyActionParams copyActionTask 3 2 3 2 11 env
+    (call (.copy .read)).isSome ∧ (call (.copy .enter)).isNone ∧
+      (call (.single .read)).isNone := by
   decide
 
 -- A missing call returns zero and cannot run a state-changing oracle.

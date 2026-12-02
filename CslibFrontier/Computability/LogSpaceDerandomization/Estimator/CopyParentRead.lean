@@ -134,6 +134,12 @@ def oracle {S R : Type} (enter : S → Bool × S) (read : S → R × S) (restore
   | .read, s => (.inr (read s).1, (read s).2)
   | .restore, s => (.inl true, restore s)
 
+/-- The read request passes through the parent's answer and its resulting state. -/
+theorem oracle_read {S R : Type} (enter : S → Bool × S) (read : S → R × S)
+    (restore : S → S) (s : S) :
+    oracle enter read restore .read s = ((read s).map Sum.inr id) := by
+  rfl
+
 /-- On accepted entry the run returns the parent operation's answer. The configured predicate
 determines whether the procedure restores the cursor before returning. -/
 theorem run_proc_if {S R : Type} [Finite R] (fallback : R) (restoreAfter : R → Bool)

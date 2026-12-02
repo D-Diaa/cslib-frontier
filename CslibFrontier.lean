@@ -9891,6 +9891,7 @@ public import CslibFrontier.Computability.Complexity.Classes.CountingSimulation.
 public import CslibFrontier.Probability.Extractor.LeftoverHash
 public import CslibFrontier.Foundations.Combinatorics.Matroid.MatroidAtlas
 public import CslibFrontier.Logics.SecondOrder.WordMSO.OfRegular
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTerminalProc
 public import CslibFrontier.Computability.Circuit.Boolean.FirstOrder.Ordered.Parity
 public import CslibFrontier.GameTheory.Strategic.Mixed
 public import CslibFrontier.Crypto.Primitives.Garbling.FreeXOR.Scheme

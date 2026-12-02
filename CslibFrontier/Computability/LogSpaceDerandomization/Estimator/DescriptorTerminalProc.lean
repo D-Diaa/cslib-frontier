@@ -1,0 +1,257 @@
+/-
+Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Christian Reitwiessner
+-/
+
+module
+-- upstream: candidate
+
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVisit
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
+
+/-!
+# Terminal procedures of recursive descriptors
+
+The three kinds of recursive descriptor use one request and reply alphabet. A terminal reply
+is a Boolean. A product can also receive the inverse port of its left move. The final child
+request is distinguished from the local source and midpoint tests and from the paired moves.
+Its row call and endpoint map are reconstructed from the descriptor and caller's parameters.
+
+## Main results
+
+`runsTo` relates the common controller to the copy, product and single-child operations.
+`proc_lengths` bounds its suspended frames and requests at a fixed inverse-port count.
+-/
+
+public section
+
+namespace Matrix.HierarchyParams.H4RankEnvironment.DescriptorTerminal
+
+open Cslib.Probability Cslib.LogSpaceEstimation Turing.MultiTapeTM
+open Turing.MultiTapeTM.ComputableInSpace
+
+/-- The recursive terminal controllers, selected after reconstructing the descriptor. -/
+inductive Kind where
+  /-- Preparation, direct and negative lines have one child. -/
+  | single
+  /-- A copy line projects into a parent row. -/
+  | copy
+  /-- A product makes a paired left move before visiting its right child. -/
+  | product
+  deriving DecidableEq, Fintype
+
+/-- A request selects a local operation of one controller. -/
+inductive Request (K : ℕ) where
+  /-- A single-child source test or delegation. -/
+  | single (request : CopyParentRead.Request)
+  /-- A copy's entry, delegation or source restoration. -/
+  | copy (request : CopyParentRead.Request)
+  /-- A product's tests, paired moves or delegation. -/
+  | product (request : ProductVisit.Request K)
+  deriving Fintype
+
+/-- An inverse port, a guard bit or a terminal result bit. -/
+abbrev Reply (K : ℕ) := ProductVisit.Answer K Bool
+
+/-- An exact descriptor is handled by the base leaf, with no recursive controller. -/
+def kindOf {m : ℕ} : DescKind (Fin (m + 1)) → Option Kind
+  | .exact => none
+  | .copy _ _ => some .copy
+  | .product => some .product
+  | _ => some .single
+
+/-- This request extends the current terminal scope with the caller's endpoint check. -/
+def Request.delegatesTerminal {K : ℕ} : Request K → Bool
+  | .single .read | .copy .read | .product .right => true
+  | _ => false
+
+variable {K m : ℕ}
+
+private def Request.kind : Request K → Kind
+  | .single _ => .single
+  | .copy _ => .copy
+  | .product _ => .product
+
+private def Request.canDelegate (q : Request K) (κ : DescKind (Fin (m + 1))) : Bool :=
+  q.delegatesTerminal && (kindOf κ == some q.kind)
+
+/-- Reconstruct the lower row and endpoint check from a terminal delegation. A request
+addressed to a different descriptor kind supplies no child. -/
+noncomputable def Request.terminalChild (q : Request K) (D : Desc m) (p : EstimatorParams)
+    (τ : RowTaskData m) (rounds N M d P : ℕ) (σ : EnvData 3) : Option (Desc.TerminalReadCall m) :=
+  if q.canDelegate D.kind then D.terminalReadCall p τ rounds N M d P σ else none
+
+/-- A delegated child call decreases the clock by at least the caller's slack. -/
+theorem Request.terminalChild_budget_add_slack_le (q : Request K)
+    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) {r : Desc.TerminalReadCall m}
+    (h : q.terminalChild D p τ rounds N M d P σ = some r) : r.row.clock + d ≤ M := by
+  unfold terminalChild at h
+  split at h
+  · exact D.terminalReadCall_budget_add_slack_le p τ rounds N M d P σ h
+  · cases h
+
+/-- Decode a terminal child request within the shared register budget, without using the
+shared cursor. This is the parameter transition of a terminal delegation. -/
+theorem budget_terminalChild {α : Type} {enc : α ↪ List Bool} {B : α → ℕ} (p : EstimatorParams)
+    (rounds N : ℕ) {q : α → Request K} {D : α → Desc m} {τ : α → RowTaskData m}
+    {M d P roof : α → ℕ} {σ : α → EnvData 3}
+    (hq : ComputableInSpace q enc (encFinite (Request K)) B)
+    (hD : ComputableInSpace D enc encDesc B) (hτ : ComputableInSpace τ enc encRowTaskData B)
+    (hM : ComputableInSpace M enc encNat B) (hd : ComputableInSpace d enc encNat B) (hs : d ≼ B)
+    (hP : ComputableInSpace P enc encNat B) (hσ : ComputableInSpace σ enc (encEnvData 3) B)
+    (hroof : ComputableInSpace roof enc encNat B) :
+    ComputableInSpace (fun a => (q a).terminalChild (D a) {p with roof := roof a} (τ a)
+      rounds N (M a) (d a) (P a) (σ a)) enc (encOption Desc.encTerminalReadCall) B :=
+  budget_ite (budget_finite (fun (r, k) => r.canDelegate k)
+      (budget_prod hq (encDesc_kind_budget hD)))
+    (Desc.budget_terminalReadCall p rounds N hD hτ hM hd hs hP hσ hroof) (budget_const none)
+
+private def terminal : Bool → Reply K := fun b => .inr (.inr b)
+
+private def sendCopy : CopyParentRead.Answer Bool → Reply K
+  | .inl b => .inr (.inl b)
+  | .inr b => terminal b
+
+private def decodeCopy : Reply K → CopyParentRead.Answer Bool
+  | .inl _ => .inl false
+  | .inr a => a
+
+private theorem decodeCopy_sendCopy : Function.LeftInverse (decodeCopy (K := K)) sendCopy :=
+  fun a => by cases a <;> rfl
+
+private noncomputable def copyProc (restore : Bool → Bool)
+    (tag : CopyParentRead.Request → Request K) :
+    RawProc encUnit (encFinite (Request K)) (encFinite (Reply K)) (encFinite (Reply K)) :=
+  ((CopyParentRead.proc false restore).raw.recode decodeCopy terminal
+      (of_finite decodeCopy) (of_finite terminal)).mapAsk (tag ∘ Prod.snd)
+    (of_finite _)
+
+/-- Run any of the recursive descriptor controllers with the common alphabet. The original
+copy and product phases determine what is saved while each request runs. -/
+noncomputable def proc (K : ℕ) :
+    Kind → RawProc encUnit (encFinite (Request K)) (encFinite (Reply K)) (encFinite (Reply K))
+  | .single => copyProc (fun _ => false) .single
+  | .copy => copyProc (!·) .copy
+  | .product =>
+    ((ProductVisit.proc K false (!·)).raw.recode id terminal
+      (of_finite id) (of_finite terminal)).mapAsk (Request.product ∘ Prod.snd) (of_finite _)
+
+section Interpretation
+
+variable (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+  (rounds N M d P : ℕ) (σ : EnvData 3)
+  (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+  (advance : RowCallData m → DescEndpointMap m → ℕ → Bool × ℕ)
+  (undo : RowCallData m → Fin K → ℕ → ℕ)
+
+/-- Interpret the common requests using the supplied earlier-row operations. Selection and
+local cursor changes reuse the descriptor procedures. -/
+noncomputable def oracle : Request K → ℕ → Reply K × ℕ
+  | .single q, x =>
+    (D.singleVisitOracle p τ rounds N M d P σ advance q x).map sendCopy id
+  | .copy q, x =>
+    (D.copyVisitOracle false p τ rounds N M d P σ id (fun y _ => y) advance q x).map sendCopy id
+  | .product q, x =>
+    D.productVisitOracle false p τ rounds N M d P σ id left advance undo q x
+
+/-- A reconstructed terminal child is the call made by the controller's oracle. The reply
+passes the child's bit through the common encoding, and the child supplies the new cursor. -/
+theorem oracle_terminalChild {q : Request K} {r : Desc.TerminalReadCall m}
+    (h : q.terminalChild D p τ rounds N M d P σ = some r) (x : ℕ) :
+    oracle D p τ rounds N M d P σ left advance undo q x =
+      (advance r.row r.endpoint x).map (fun b => .inr (.inr b)) id := by
+  unfold Request.terminalChild at h
+  split at h
+  · rename_i hdelegate
+    simp only [Request.canDelegate, Bool.and_eq_true, beq_iff_eq] at hdelegate
+    obtain ⟨hd, hkind⟩ := hdelegate
+    rcases q with qr | qr | qr
+    · cases qr <;> simp only [Request.delegatesTerminal, Bool.false_eq_true] at hd
+      have hs : D.kind.readsSinglePort := by
+        cases he : D.kind <;> simp_all [kindOf, Request.kind]
+      rw [oracle, D.singleVisitOracle_read p τ rounds N M d P σ advance x hs h]
+      rfl
+    · cases qr <;> simp only [Request.delegatesTerminal, Bool.false_eq_true] at hd
+      have hs : ∃ i j, D.kind = .copy i j := by
+        cases he : D.kind <;> simp_all [kindOf, Request.kind]
+      obtain ⟨i, j, hs⟩ := hs
+      rw [oracle, D.copyVisitOracle_read false p τ rounds N M d P σ id
+        (fun y _ => y) advance x hs h]
+      rfl
+    · cases qr <;> simp only [Request.delegatesTerminal, Bool.false_eq_true] at hd
+      have hs : D.kind = .product := by cases he : D.kind <;> simp_all [kindOf, Request.kind]
+      exact D.productVisitOracle_right false p τ rounds N M d P σ id left advance undo x hs h
+  · cases h
+
+private theorem copyProc_runs {S : Type} (restore : Bool → Bool)
+    (tag : CopyParentRead.Request → Request K)
+    {read : CopyParentRead.Request → S → CopyParentRead.Answer Bool × S}
+    {out : Request K → S → Reply K × S} {x : S} {r : Bool × S}
+    (h : let k := CopyParentRead.proc false restore
+      k.raw.RunsTo () read (k.start (), none) x r)
+    (hout : ∀ q s, out (tag q) s = (read q s).map sendCopy id) :
+    let k := copyProc restore tag
+    k.RunsTo () out (k.start (), none) x (terminal r.1, r.2) := by
+  have hr := h.recode (encB' := encFinite (Reply K)) (encR' := encFinite (Reply K))
+    sendCopy (of_finite decodeCopy) (of_finite terminal) decodeCopy_sendCopy
+  have ho : (fun q s => (sendCopy (read q s).1, (read q s).2)) =
+      (fun q s => out (tag q) s) := by
+    funext q s
+    exact (hout q s).symm
+  rw [ho] at hr
+  exact hr.mapAsk (of_finite (tag ∘ Prod.snd))
+
+/-- The result of the selected recursive descriptor operation. -/
+noncomputable def value (κ : Kind) (x : ℕ) : Bool × ℕ :=
+  match κ with
+  | .single => D.singleTerminal p τ rounds N M d P σ advance x
+  | .copy => D.copyTerminal p τ rounds N M d P σ advance x
+  | .product => D.productTerminal p τ rounds N M d P σ left advance undo x
+
+/-- The shared controller returns the terminal bit and final cursor of the chosen operation. -/
+theorem runsTo (κ : Kind) (x : ℕ) :
+    let k := proc K κ
+    let r := value D p τ rounds N M d P σ left advance undo κ x
+    k.RunsTo () (oracle D p τ rounds N M d P σ left advance undo) (k.start (), none) x
+      (.inr (.inr r.1), r.2) := by
+  cases κ with
+  | single =>
+    exact copyProc_runs (fun _ => false) .single
+      (D.singleTerminal_runsTo p τ rounds N M d P σ advance x) (fun _ _ => rfl)
+  | copy =>
+    exact copyProc_runs (!·) .copy
+      (D.copyTerminal_runsTo p τ rounds N M d P σ advance x) (fun _ _ => rfl)
+  | product =>
+    have h := (D.productTerminal_runsTo p τ rounds N M d P σ left advance undo x).recode
+      (encB' := encFinite (Reply K)) (encR' := encFinite (Reply K)) id
+      (of_finite id) (of_finite terminal) (fun _ => rfl)
+    exact h.mapAsk (of_finite (Request.product ∘ Prod.snd))
+
+end Interpretation
+
+/-- Both the frame and request have fixed encoded length for fixed inverse-port count. -/
+theorem proc_lengths (K : ℕ) :
+    ∃ C : ℕ, ∀ κ (z : (proc K κ).Z) q,
+      ((proc K κ).enc z).length + (encFinite (Request K) q).length ≤ C := by
+  obtain ⟨Cs, hs⟩ := CopyParentRead.proc_lengths false (fun _ => false)
+  obtain ⟨Cc, hc⟩ := CopyParentRead.proc_lengths false (!·)
+  obtain ⟨Cp, hp⟩ := ProductVisit.proc_lengths K false (!·)
+  refine ⟨Cs + Cc + Cp + Nat.card (Request K), fun κ z q => ?_⟩
+  have hq := (length_encFinite_lt q).le
+  cases κ with
+  | single =>
+    have hz := Nat.le_trans (Nat.le_add_right _ _) (hs z .enter)
+    change ((CopyParentRead.proc false (fun _ => false)).enc z).length + _ ≤ _
+    omega
+  | copy =>
+    have hz := Nat.le_trans (Nat.le_add_right _ _) (hc z .enter)
+    change ((CopyParentRead.proc false (!·)).enc z).length + _ ≤ _
+    omega
+  | product =>
+    have hz := Nat.le_trans (Nat.le_add_right _ _) (hp z .source)
+    change ((ProductVisit.proc K false (!·)).enc z).length + _ ≤ _
+    omega
+
+end Matrix.HierarchyParams.H4RankEnvironment.DescriptorTerminal

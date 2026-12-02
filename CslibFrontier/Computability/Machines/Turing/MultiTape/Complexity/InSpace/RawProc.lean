@@ -30,6 +30,7 @@ on a frame, with the relation of its runs for given answers.
 * `Turing.MultiTapeTM.RawProc.RunsTo.congr`: runs depend on the answers that occur.
 * `Turing.MultiTapeTM.RawProc.RunsTo.comap`: runs using decoded parameters.
 * `Turing.MultiTapeTM.RawProc.RunsTo.mapAsk`: translating requests preserves the corresponding runs.
+* `Turing.MultiTapeTM.RawProc.RunsTo.recode`: translating replies and results preserves the run.
 * `Turing.MultiTapeTM.RawProc.RunsTo.calls`: the runs of a body that follows a raw procedure.
 -/
 
@@ -96,6 +97,37 @@ namespace RawProc
   Saves p z q' := ∃ q, k.Saves p z q ∧ q' = f (p, q)
   start_space := k.start_space
   view_space := Proc.mapAsk_view_space k.view_space hf
+
+/-- Decode the interpreter's replies and encode the procedure's result. Requests and
+suspended frames keep their original types and encodings. -/
+@[expose] def recode {β' R' : Type} {encB' : β' ↪ List Bool} {encR' : R' ↪ List Bool}
+    (k : RawProc encP encQ encB encR) (decode : β' → β) (encode : R → R')
+    (hd : ComputableInSpace decode encB' encB fun b => (encB' b).length)
+    (he : ComputableInSpace encode encR encR' fun r => (encR r).length) :
+    RawProc encP encQ encB' encR' where
+  Z := k.Z
+  enc := k.enc
+  start := k.start
+  view := fun (p, z, reply) => (k.view (p, z, reply.map decode)).map id encode
+  Saves := k.Saves
+  start_space := k.start_space
+  view_space := by
+    have hpar := fst encP (encPair k.enc (encOption encB'))
+    have hrest := snd encP (encPair k.enc (encOption encB'))
+    have hdecode := budget_comp_linear (optionElim none (budget_optionSome hd)) hrest.snd'
+    have hv := budget_comp_linear k.view_space (budget_prod hpar (budget_prod hrest.fst' hdecode))
+    have hencode := sumElim
+      (budget_sumInl (encC := encR') (budget_id (.refl fun z => (encPair k.enc encQ z).length)))
+      (budget_sumInr (encB := encPair k.enc encQ) he)
+    refine (budget_comp_linear hencode hv).of_enc_eq ?_
+    rintro ⟨p, z, o⟩
+    have h : o.map decode = o.elim none (fun b => some (decode b)) := by cases o <;> rfl
+    change (encProcViewOutput k.enc encQ encR')
+        ((k.view (p, z, o.map decode)).map id encode) =
+      (encProcViewOutput k.enc encQ encR')
+        ((k.view (p, z, o.elim none (fun b => some (decode b)))).elim Sum.inl (Sum.inr ∘ encode))
+    rw [h]
+    cases k.view (p, z, o.elim none (fun b => some (decode b))) <;> rfl
 
 /-- The answer of a procedure that may not have started. -/
 @[expose] def again (k : RawProc encP encQ encB encR) (x : Par) (z : Option k.Z) (o : Option β) :
@@ -184,6 +216,31 @@ theorem RunsTo.mapAsk {Q' : Type} {encQ' : Q' ↪ List Bool} {oracle' : Q' → �
     change (k.view (x, c)).map (Prod.map id fun r => f (x, r)) id = .inl (z, f (x, q))
     rw [hv]
     rfl
+
+/-- A run has the same requests and shared states when the interpreter sends encoded replies. -/
+theorem RunsTo.recode {β' R' : Type} {encB' : β' ↪ List Bool} {encR' : R' ↪ List Bool}
+    {decode : β' → β} {encode : R → R'} (send : β → β')
+    (hd : ComputableInSpace decode encB' encB fun b => (encB' b).length)
+    (he : ComputableInSpace encode encR encR' fun r => (encR r).length)
+    (hround : Function.LeftInverse decode send) (h : k.RunsTo x oracle c s t) :
+    (k.recode decode encode hd he).RunsTo x
+      (fun q s => (send (oracle q s).1, (oracle q s).2)) (c.1, c.2.map send) s
+      (encode t.1, t.2) := by
+  have hop (a : Option β) : (a.map send).map decode = a := by
+    cases a with
+    | none => rfl
+    | some b => exact congrArg some (hround b)
+  induction h with
+  | @ret c s r hv =>
+    apply RunsTo.ret
+    change (k.view (x, c.1, (c.2.map send).map decode)).map id encode = .inr (encode r)
+    rw [hop]
+    exact congrArg (fun z => z.map id encode) hv
+  | @ask c s z q t hv hs _ ih =>
+    refine RunsTo.ask (k := k.recode decode encode hd he) (z := z) (q := q) ?_ hs ih
+    change (k.view (x, c.1, (c.2.map send).map decode)).map id encode = .inl (z, q)
+    rw [hop]
+    exact congrArg (fun z => z.map id encode) hv
 
 variable {α φ : Type} {body : (((φ × Option β) × List φ) × σ) × α → ((φ × φ) ⊕ β) × σ}
   {encF : φ ↪ List Bool} {encS : σ ↪ List Bool} {a : α} {W n : ℕ} {l : List φ}

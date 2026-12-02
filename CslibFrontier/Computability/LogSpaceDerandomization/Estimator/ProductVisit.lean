@@ -166,6 +166,13 @@ def oracle (source : σ → Bool) (left : σ → Option (Fin K × σ))
   | .right, s => (.inr (.inr (right s).1), (right s).2)
   | .undo token, s => (.inr (.inl false), undo token s)
 
+/-- The right request passes through the right operation's answer and resulting state. -/
+theorem oracle_right (source : σ → Bool) (left : σ → Option (Fin K × σ))
+    (midpoint : σ → Bool) (right : σ → R × σ) (undo : Fin K → σ → σ) (s : σ) :
+    oracle source left midpoint right undo .right s =
+      (right s).map (fun r => .inr (.inr r)) id := by
+  rfl
+
 /-- A rejected midpoint triggers the inverse left move. Once the right visit is reached,
 the configured predicate determines whether to use that inverse. -/
 theorem run_proc_if [Fintype R] (fallback : R) (restoreAfter : R → Bool)
