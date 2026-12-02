@@ -120,13 +120,13 @@ variable {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a
 example (i y : ℕ) :
     exactOracle F a p τ N M d P σ (.exactUnvisit i F.dIn) y = (none, y) ∧
       (exactTour F a p τ N M d P σ).pre (y, .exact i F.dIn) .source = none := by
-  simp [exactOracle, exactTour, unvisit, Desc.exactUnvisit, moveResult,
+  simp [exactOracle, moveOracle, exactTour, moveTour, unvisit, Desc.exactUnvisit, moveResult,
     F.inPortNat_eq_none_of_port_ge a y le_rfl]
 
 /-- At the common end, the candidate enumeration stops just before the descriptor count. -/
 example (q : ℕ) :
     Candidate.exact (descCount m p.walk N d) q ∉ (exactTour F a p τ N M d P σ).cands .done := by
-  simp [exactTour]
+  simp [exactTour, moveTour]
 
 -- Reversing past the first incoming port continues at the previous descriptor.
 example : firstCandidate 3 2 false .done = .ask (.exact 2 1) ∧
@@ -135,5 +135,44 @@ example : firstCandidate 3 2 false .done = .ask (.exact 2 1) ∧
 -- The next candidate is absent at the final index and at an invalid port.
 example : nextCandidate 3 2 true .done (.exact 2 1) = .exit ∧
     nextCandidate 3 2 true .done (.exact 0 2) = .exit := ⟨rfl, rfl⟩
+
+-- Both starts have the same local node. Their returned incoming ports distinguish them.
+-- Cap two admits the round trip, while cap one rejects from either end.
+example :
+    let sharedStartForward (i x : ℕ) : Option ℕ × ℕ :=
+      if i = 0 ∧ x < 2 then (some x, 2) else (none, x)
+    let sharedStartBackward (i q y : ℕ) : Option ℕ × ℕ :=
+      if i = 0 ∧ q < 2 ∧ y = 2 then (some 0, q) else (none, y)
+    let oracle := moveOracle sharedStartForward sharedStartBackward
+    let up (cap : ℕ) : TourCall := ⟨⟨cap, 1, 2⟩, .inl 0⟩
+    let down (cap : ℕ) : TourCall := ⟨⟨cap, 1, 2⟩, .inr 1⟩
+    (rawProc.RunsTo (up 2) oracle (rawProc.start (up 2), none) 0 (some (.inl 1), 2) ∧
+      rawProc.RunsTo (down 2) oracle (rawProc.start (down 2), none) 2
+        (some (.inr (.start 0)), 0)) ∧
+    (rawProc.RunsTo (up 1) oracle (rawProc.start (up 1), none) 0 (none, 0) ∧
+      rawProc.RunsTo (down 1) oracle (rawProc.start (down 1), none) 2 (none, 2)) := by
+  intro sharedStartForward sharedStartBackward oracle up down
+  let t := moveTour 1 2 sharedStartForward sharedStartBackward
+  have hs : t.Sound (Legal 1 2) (fun _ => True) := by
+    refine moveTour_sound (forward := sharedStartForward) (backward := sharedStartBackward) ?_ ?_
+    · intro i q y x
+      simp only [sharedStartForward, sharedStartBackward]
+      split_ifs with h h' <;> simp_all [Prod.mk.injEq] <;> omega
+    · intro i x q y hx
+      simp only [sharedStartForward] at hx
+      split_ifs at hx with h
+      · exact ⟨trivial, trivial, (Option.some.inj (Prod.mk.inj hx).1) ▸ h.2⟩
+      · cases hx
+  have ho : t.Oracle (Legal 1 2) (fun _ => True) oracle := by
+    refine moveTour_oracle ?_ ?_
+    · intro i x h
+      simp [sharedStartForward] at h ⊢
+      split <;> simp_all
+    · intro i q y h
+      simp [sharedStartBackward] at h ⊢
+      split <;> simp_all
+  have hm : t.marks true 3 (2, .done) = [] ++ (0, .start 0) :: [(1, .start 0)] := rfl
+  exact ⟨moveTour_runs_pair (K := 2) hs ho trivial hm (by decide),
+    moveTour_runs_overflow (K := 1) (tok := 1) hs ho trivial le_rfl hm (by decide)⟩
 
 end DescriptorTour

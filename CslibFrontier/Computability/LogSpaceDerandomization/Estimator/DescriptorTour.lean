@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactMoveSpace
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.PredecessorTourSpace
+public import CslibFrontier.Computability.StreamArithmetic.ScoreTerminalTour
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Sum
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
@@ -184,32 +185,36 @@ private def nodeAnswer (k : ℕ → Node) : Option Answer → Option Node
   | some (some (.inl q)) => some (k q)
   | _ => none
 
-private def moveResult (k : ℕ → Node) (r : Option ℕ × ℕ) : Option (ℕ × Node) :=
+private def moveResult {S : Type} (k : ℕ → Node) (r : Option ℕ × S) : Option (S × Node) :=
   r.1.map fun q => (r.2, k q)
 
-private theorem moveResult_eq_some {k : ℕ → Node} {r : Option ℕ × ℕ} {y : ℕ} {n : Node} :
+private theorem moveResult_eq_some {S : Type} {k : ℕ → Node} {r : Option ℕ × S} {y : S} {n : Node} :
     moveResult k r = some (y, n) ↔ ∃ q, r = (some q, y) ∧ k q = n := by
   simp only [moveResult, Option.map_eq_some_iff, Prod.ext_iff, and_assoc]
 
-private theorem moveResult_eq_none {k : ℕ → Node} {r : Option ℕ × ℕ} :
+private theorem moveResult_eq_none {S : Type} {k : ℕ → Node} {r : Option ℕ × S} :
     moveResult k r = none ↔ r.1 = none :=
   Option.map_eq_none_iff
 
-private theorem nodeAnswer_move (k : ℕ → Node) (r : Option ℕ × ℕ) :
+private theorem nodeAnswer_move {S : Type} (k : ℕ → Node) (r : Option ℕ × S) :
     (nodeAnswer k (some (r.1.map Sum.inl))).map (r.2, ·) = moveResult k r := by
   cases r with
   | mk port cursor => cases port <;> rfl
 
-/-- The exact leaf interpreter uses the shared cursor and reconstructs its descriptor from
-the request index. -/
-noncomputable def exactOracle : Request → ℕ → Answer × ℕ
+/-- The paired leaf interpreter returns the port and moves the shared cursor. -/
+def moveOracle {S : Type} (forward : ℕ → S → Option ℕ × S)
+    (backward : ℕ → ℕ → S → Option ℕ × S) : Request → S → Answer × S
   | .nop, x => (none, x)
   | .exactVisit i, x =>
-    let r := visit F a p τ N M d P σ i x
+    let r := forward i x
     (r.1.map Sum.inl, r.2)
   | .exactUnvisit i q, y =>
-    let r := unvisit F a p τ N M d P σ i q y
+    let r := backward i q y
     (r.1.map Sum.inl, r.2)
+
+/-- The exact leaf interpreter reconstructs its descriptor from the request index. -/
+noncomputable def exactOracle : Request → ℕ → Answer × ℕ :=
+  moveOracle (visit F a p τ N M d P σ) (unvisit F a p τ N M d P σ)
 
 
 section LeafSpace
@@ -324,7 +329,7 @@ theorem exactOracle_bounds (hP : F.dim a ≤ P) {q : Request} {x : ℕ} (hx : x 
     simp only [encAnswer, encOption_some, encSum_inl, List.length_cons]
     omega
   cases q with
-  | nop => simp [exactOracle, encAnswer, hx]
+  | nop => simp [exactOracle, moveOracle, encAnswer, hx]
   | exactVisit i =>
     rcases hr : visit F a p τ N M d P σ i x with ⟨_ | port, y⟩
     · have h := (Desc.ofNat m N d i).exactVisit_of_none F a p τ N M d P σ x
@@ -332,9 +337,9 @@ theorem exactOracle_bounds (hP : F.dim a ≤ P) {q : Request} {x : ℕ} (hx : x 
       change visit F a p τ N M d P σ i x = (none, x) at h
       rw [hr] at h
       obtain ⟨_, rfl⟩ := Prod.mk.inj h
-      simp [exactOracle, hr, encAnswer, hx]
+      simp [exactOracle, moveOracle, hr, encAnswer, hx]
     · obtain ⟨hy, hq⟩ := (Desc.ofNat m N d i).exactVisit_bounds F a p τ N M d P σ x hr
-      simpa only [exactOracle, hr, Option.map_some] using
+      simpa only [exactOracle, moveOracle, hr, Option.map_some] using
         ⟨hport port (hq.le.trans (le_max_left _ _)), hy.trans_le hP⟩
   | exactUnvisit i j =>
     rcases hr : unvisit F a p τ N M d P σ i j x with ⟨_ | port, y⟩
@@ -343,13 +348,13 @@ theorem exactOracle_bounds (hP : F.dim a ≤ P) {q : Request} {x : ℕ} (hx : x 
       change unvisit F a p τ N M d P σ i j x = (none, x) at h
       rw [hr] at h
       obtain ⟨_, rfl⟩ := Prod.mk.inj h
-      simp [exactOracle, hr, encAnswer, hx]
+      simp [exactOracle, moveOracle, hr, encAnswer, hx]
     · let D := Desc.ofNat m N d i
       obtain ⟨hv, hp⟩ := (D.exactUnvisit_eq_some_iff F a p τ N M d P σ).mp hr
       have he := D.exactVisit_outPort F a p τ N M d P σ y hv
       obtain ⟨hy, hb, -, -⟩ := F.bounds_of_outPortNat_eq_some a he
       rw [← hp] at hb
-      simpa only [exactOracle, hr, Option.map_some] using
+      simpa only [exactOracle, moveOracle, hr, Option.map_some] using
         ⟨hport port (hb.le.trans (le_max_right _ _)), hy.trans_le hP⟩
 
 end LeafSpace
@@ -397,19 +402,23 @@ def control (count ports : ℕ) : Tour.Control Node Candidate Request Answer whe
     Candidate.exact i q ∈ (control count ports).cands .done ↔ i < count ∧ q < ports :=
   mem_exactCandidates
 
-/-- The exact descriptor graph for one group. The starts are the group's descriptor numbers.
-Each successful start moves to an intermediate node that carries the incoming port,
-then drops both the descriptor number and the port at the common end. -/
-noncomputable def exactTour : Tour ℕ Node Candidate Request Answer where
+/-- The two-edge traversal of a paired move. The intermediate node remembers the returned
+port, which becomes part of the canonical index into the predecessors of the terminal node. -/
+def moveTour {S : Type} (count ports : ℕ) (forward : ℕ → S → Option ℕ × S)
+    (backward : ℕ → ℕ → S → Option ℕ × S) : Tour S Node Candidate Request Answer where
   step
-    | (x, .start i) => moveResult (.exact i) (visit F a p τ N M d P σ i x)
+    | (x, .start i) => moveResult (.exact i) (forward i x)
     | (y, .exact _ _) => some (y, .done)
     | (_, .done) => none
   pre
-    | (y, .exact i q), .source => moveResult (fun _ => .start i) (unvisit F a p τ N M d P σ i q y)
+    | (y, .exact i q), .source => moveResult (fun _ => .start i) (backward i q y)
     | (y, .done), .exact i q => some (y, .exact i q)
     | _, _ => none
-  toControl := control (descCount m p.walk N d) F.dIn
+  toControl := control count ports
+
+/-- The paired traversal specialized to the exact descriptors of one group. -/
+noncomputable def exactTour : Tour ℕ Node Candidate Request Answer :=
+  moveTour (descCount m p.walk N d) F.dIn (visit F a p τ N M d P σ) (unvisit F a p τ N M d P σ)
 
 private theorem length_encNode_le {count ports : ℕ} {node : Node}
     (h : Legal count ports node) :
@@ -728,6 +737,32 @@ def act (params : ControlParams) (f : Tour.Frame Node Candidate) (o : Option Ans
     (firstCandidate params.count params.ports) (nextCandidate params.count params.ports)
     params.bound f o
 
+private theorem firstCandidate_view_inSpace {Par : Type} {encP : Par ↪ List Bool}
+    {ctl : Par → ControlParams}
+    (hctl : ComputableInSpace ctl encP encControlParams fun x => (encP x).length) :
+    ComputableInSpace (fun (p, b, node) => firstCandidate (ctl p).count (ctl p).ports b node)
+      (Tour.encFirstInput encP encNode) (Tour.encSub encCandidate)
+      fun x => (Tour.encFirstInput encP encNode x).length := by
+  have hp := budget_comp_linear hctl (fst encP (encPair encBool encNode))
+  have hf := snd encP (encPair encBool encNode)
+  exact budget_comp_linear firstCandidate_inSpace (budget_prod
+    (budget_prod (encControlParams_count_budget hp)
+      (budget_prod (encControlParams_ports_budget hp) hf.fst')) hf.snd')
+
+private theorem nextCandidate_view_inSpace {Par : Type} {encP : Par ↪ List Bool}
+    {ctl : Par → ControlParams}
+    (hctl : ComputableInSpace ctl encP encControlParams fun x => (encP x).length) :
+    ComputableInSpace (fun (p, b, node, i) => nextCandidate (ctl p).count (ctl p).ports b node i)
+      (Tour.encNextInput encP encNode encCandidate) (Tour.encSub encCandidate)
+      fun x => (Tour.encNextInput encP encNode encCandidate x).length := by
+  let ec := encPair encBool (encPair encNode encCandidate)
+  have hp := budget_comp_linear hctl (fst encP ec)
+  have hv := snd encP ec
+  have hargs := budget_prod (encControlParams_count_budget hp)
+    (budget_prod (encControlParams_ports_budget hp) hv.fst')
+  exact budget_comp_linear nextCandidate_inSpace
+    (budget_prod (budget_prod hargs hv.snd'.snd') hv.snd'.fst')
+
 /-- The count bound, descriptor count and port count are read from the stored parameters.
 Certifying the tour control only uses the request and answer rules of the graph. -/
 theorem actIndexed_inSpace :
@@ -735,17 +770,9 @@ theorem actIndexed_inSpace :
       (Tour.encViewInput encControlParams encFrame encAnswer)
       (Tour.encViewOutput encFrame encRequest encAnswer)
       fun x => (Tour.encViewInput encControlParams encFrame encAnswer x).length := by
-  have hp := fst encControlParams (encPair encBool encNode)
-  have hf := snd encControlParams (encPair encBool encNode)
-  have hfirst := budget_comp_linear firstCandidate_inSpace (budget_prod
-    (budget_prod (encControlParams_count_budget hp)
-      (budget_prod (encControlParams_ports_budget hp) hf.fst')) hf.snd')
-  let ec := encPair encBool (encPair encNode encCandidate)
-  have hn := fst encControlParams ec
-  have hv := snd encControlParams ec
-  have hnext := budget_comp_linear nextCandidate_inSpace (budget_prod (budget_prod
-    (budget_prod (encControlParams_count_budget hn)
-      (budget_prod (encControlParams_ports_budget hn) hv.fst')) hv.snd'.snd') hv.snd'.fst')
+  have hid := budget_id (enc := encControlParams) (.refl _)
+  have hfirst := firstCandidate_view_inSpace hid
+  have hnext := nextCandidate_view_inSpace hid
   have hm := encNode_start_matches_inSpace.of_enc_eq
     (g := (control 0 0).mark) fun node => by cases node <;> rfl
   have hd := encNode_done_matches_inSpace.of_enc_eq
@@ -812,6 +839,36 @@ private theorem nextCandidate_eq (count ports : ℕ) (b : Bool) (node : Node) (i
         rw [Tour.after_of_not_mem hnot]
         simp [nextCandidate, nextAt, h, Tour.go]
 
+
+open Cslib.StreamArithmetic in
+/-- Composing a paired traversal with score assembly uses the same indexed geometry as the
+original traversal. The score precision and candidate count are supplied as view parameters. -/
+theorem scoredView_inSpace {Par S : Type} {encP : Par ↪ List Bool}
+    {ctl : Par → ControlParams} {place : Par → ℕ}
+    (forward : Par → ℕ → S → Option ℕ × S)
+    (backward : Par → ℕ → ℕ → S → Option ℕ × S) (read : Par → Node → S → ℕ → Dig)
+    (hctl : ComputableInSpace ctl encP encControlParams fun x => (encP x).length)
+    (hscore : ComputableInSpace
+      (fun p => ScoreWordTour.ControlParams.ofPlace (place p) (ctl p).bound)
+      encP ScoreWordTour.encControlParams fun x => (encP x).length) :
+    let ef := ScoreTerminalTour.encFrame encNode encCandidate
+    let eq := ScoreTerminalTour.encRequest Node Candidate encNode encCandidate
+    let eb := ScoreTerminalTour.encAnswer encNode
+    ComputableInSpace (fun (p, f, o) =>
+      let motion := moveTour (ctl p).count (ctl p).ports (forward p) (backward p)
+      (ScoreTerminalTour.tour motion (place p) (read p)).act (ctl p).bound f o)
+      (Tour.encViewInput encP ef eb) (Tour.encViewOutput ef eq eb)
+      fun x => (Tour.encViewInput encP ef eb x).length := by
+  let motion p := moveTour (ctl p).count (ctl p).ports (forward p) (backward p)
+  have hm := encNode_start_matches_inSpace.of_enc_eq
+    (g := (control 0 0).mark) fun node => by cases node <;> rfl
+  have hf := encNode_done_matches_inSpace.of_enc_eq
+    (g := (control 0 0).final) fun node => by cases node <;> rfl
+  exact ScoreTerminalTour.view_inSpace motion read place (fun p => (ctl p).bound)
+    (control 0 0) hscore hm hf exactIdx_inSpace (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
+    (firstCandidate_view_inSpace hctl) (nextCandidate_view_inSpace hctl)
+    (fun p b k => firstCandidate_eq (ctl p).count (ctl p).ports b k)
+    (fun p b k i => nextCandidate_eq (ctl p).count (ctl p).ports b k i)
 
 private theorem act_eq_control (p : ControlParams) (f : Tour.Frame Node Candidate)
     (o : Option Answer) :
@@ -883,15 +940,6 @@ private theorem unvisit_eq_some_iff {i q y port x : ℕ} :
       visit F a p τ N M d P σ i x = (some q, y) ∧ port = (Desc.ofNat m N d i).left % N :=
   (Desc.ofNat m N d i).exactUnvisit_eq_some_iff F a p τ N M d P σ
 
-private theorem pre_exact_eq_some {x y i q : ℕ} {c : Candidate} {k : Node} :
-    (exactTour F a p τ N M d P σ).pre (y, .exact i q) c = some (x, k) ↔
-      c = .source ∧ k = .start i ∧ visit F a p τ N M d P σ i x = (some q, y) := by
-  cases c with
-  | source =>
-    simp [exactTour, control, moveResult_eq_some, unvisit_eq_some_iff, eq_comm (a := Node.start i),
-      and_comm]
-  | exact _ _ => simp [exactTour, control]
-
 private theorem visit_eq_some_bounds {i x q y : ℕ}
     (h : visit F a p τ N M d P σ i x = (some q, y)) :
     x < F.dim a ∧ y < F.dim a ∧ q < F.dIn := by
@@ -899,52 +947,73 @@ private theorem visit_eq_some_bounds {i x q y : ℕ}
   obtain ⟨hx, -, hy, hq⟩ := F.bounds_of_outPortNat_eq_some a he
   exact ⟨hx, hy, hq⟩
 
-/-- The exact graph uses the correct index for each predecessor and preserves legal nodes
-and field representatives. -/
-theorem exactTour_sound (hP : F.dim a ≤ P) :
-    (exactTour F a p τ N M d P σ).Sound
-      (Legal (descCount m p.walk N d) F.dIn) (· < P) where
+section PairedMotion
+
+variable {S : Type} {count ports : ℕ} {forward : ℕ → S → Option ℕ × S}
+    {backward : ℕ → ℕ → S → Option ℕ × S}
+
+private theorem moveTour_pre_eq_some
+    (hinv : ∀ {i q y x}, (∃ port, backward i q y = (some port, x)) ↔
+      forward i x = (some q, y))
+    {x y : S} {i q : ℕ} {c : Candidate} {k : Node} :
+    (moveTour count ports forward backward).pre (y, .exact i q) c = some (x, k) ↔
+      c = .source ∧ k = .start i ∧ forward i x = (some q, y) := by
+  cases c with
+  | source =>
+    simp [moveTour, control, moveResult_eq_some, hinv, eq_comm (a := Node.start i), and_comm]
+  | exact _ _ => simp [moveTour, control]
+
+/-- Paired leaves give a sound predecessor graph when a successful move stays within the
+cursor and port bounds. The index at the terminal uses the returned port. -/
+theorem moveTour_sound {Q : S → Prop}
+    (hinv : ∀ {i q y x}, (∃ port, backward i q y = (some port, x)) ↔
+      forward i x = (some q, y))
+    (hbounds : ∀ {i x q y}, forward i x = (some q, y) → Q x ∧ Q y ∧ q < ports) :
+    (moveTour count ports forward backward).Sound (Legal count ports) Q where
   step_eq := by
     rintro ⟨y, i | ⟨i, q⟩ | _⟩ ⟨x, k⟩ c _ _ hc he
-    · simp [exactTour, control] at hc
-    · obtain ⟨rfl, rfl, hv⟩ := (pre_exact_eq_some F a p τ N M d P σ).mp he
+    · simp [moveTour, control] at hc
+    · obtain ⟨rfl, rfl, hv⟩ :=
+        (moveTour_pre_eq_some (forward := forward) (backward := backward) hinv).mp he
       exact ⟨moveResult_eq_some.mpr ⟨q, hv, rfl⟩, rfl⟩
     · cases c with
-      | source => simp [exactTour, control] at he
+      | source => simp [moveTour, control] at he
       | exact i q =>
-        simp only [exactTour, control, Option.some.injEq] at he
+        simp only [moveTour, control, Option.some.injEq] at he
         cases he
         exact ⟨rfl, rfl⟩
   pre_eq := by
     rintro ⟨y, k⟩ ⟨x, i | ⟨i, q⟩ | _⟩ hl _ he
     · obtain ⟨q, hv, rfl⟩ := moveResult_eq_some.mp he
-      exact ⟨by simp [exactTour, control], (pre_exact_eq_some F a p τ N M d P σ).mpr ⟨rfl, rfl, hv⟩⟩
-    · simp only [exactTour, control, Option.some.injEq] at he
+      exact ⟨by simp [moveTour, control],
+        (moveTour_pre_eq_some (forward := forward) (backward := backward) hinv).mpr ⟨rfl, rfl, hv⟩⟩
+    · simp only [moveTour, control, Option.some.injEq] at he
       cases he
       exact ⟨mem_exactCandidates.mpr hl, rfl⟩
-    · simp [exactTour, control] at he
+    · simp [moveTour, control] at he
   pre_legal := by
     rintro ⟨y, i | ⟨i, q⟩ | _⟩ ⟨x, k⟩ c hl hy hc he
-    · simp [exactTour, control] at hc
-    · obtain ⟨_, rfl, hv⟩ := (pre_exact_eq_some F a p τ N M d P σ).mp he
-      exact ⟨hl.1, (visit_eq_some_bounds F a p τ N M d P σ hv).1.trans_le hP⟩
+    · simp [moveTour, control] at hc
+    · obtain ⟨_, rfl, hv⟩ :=
+        (moveTour_pre_eq_some (forward := forward) (backward := backward) hinv).mp he
+      exact ⟨hl.1, (hbounds hv).1⟩
     · cases c with
-      | source => simp [exactTour, control] at he
+      | source => simp [moveTour, control] at he
       | exact i q =>
-        simp only [exactTour, control, Option.some.injEq] at he
+        simp only [moveTour, control, Option.some.injEq] at he
         cases he
         exact ⟨mem_exactCandidates.mp hc, hy⟩
   step_legal := by
     rintro ⟨y, k⟩ ⟨x, i | ⟨i, q⟩ | _⟩ hl hx he
     · obtain ⟨q, hv, rfl⟩ := moveResult_eq_some.mp he
-      obtain ⟨-, hy, hq⟩ := visit_eq_some_bounds F a p τ N M d P σ hv
-      exact ⟨⟨hl, hq⟩, hy.trans_le hP⟩
-    · simp only [exactTour, control, Option.some.injEq] at he
+      obtain ⟨-, hy, hq⟩ := hbounds hv
+      exact ⟨⟨hl, hq⟩, hy⟩
+    · simp only [moveTour, control, Option.some.injEq] at he
       cases he
       exact ⟨trivial, hx⟩
-    · simp [exactTour, control] at he
+    · simp [moveTour, control] at he
   nodup := by
-    rintro (i | ⟨i, q⟩ | _) <;> simp only [exactTour, control]
+    rintro (i | ⟨i, q⟩ | _) <;> simp only [moveTour, control]
     · exact List.nodup_nil
     · exact List.nodup_singleton _
     · rw [exactCandidates_eq_product]
@@ -953,58 +1022,174 @@ theorem exactTour_sound (hP : F.dim a ≤ P) :
       cases h
       rfl
   mark_cands := by
-    rintro (i | ⟨i, q⟩ | _) h <;> simp_all [exactTour, control]
+    rintro (i | ⟨i, q⟩ | _) h <;> simp_all [moveTour, control]
 
-/-- Interpreting each of the exact requests realizes the predecessor and step of the graph.
-The leaf leaves the cursor in place if its move is rejected. -/
-theorem exactTour_oracle :
-    (exactTour F a p τ N M d P σ).Oracle
-      (Legal (descCount m p.walk N d) F.dIn) (· < P) (exactOracle F a p τ N M d P σ) where
+end PairedMotion
+
+/-- The exact graph uses the correct index for each predecessor and preserves legal nodes
+and field representatives. -/
+theorem exactTour_sound (hP : F.dim a ≤ P) :
+    (exactTour F a p τ N M d P σ).Sound
+      (Legal (descCount m p.walk N d) F.dIn) (· < P) :=
+  moveTour_sound (fun {i q y x} => by
+    have hinv (port : ℕ) :=
+      unvisit_eq_some_iff F a p τ N M d P σ (i := i) (q := q) (y := y) (x := x) (port := port)
+    exact ⟨fun ⟨j, h⟩ => ((hinv j).mp h).1, fun h => ⟨_, (hinv _).mpr ⟨h, rfl⟩⟩⟩)
+    (fun h => by
+      obtain ⟨hx, hy, hq⟩ := visit_eq_some_bounds F a p τ N M d P σ h
+      exact ⟨hx.trans_le hP, hy.trans_le hP, hq⟩)
+
+/-- If rejected leaves restore the cursor, the paired request interpreter realizes the graph. -/
+theorem moveTour_oracle {S : Type} {count ports : ℕ} {Q : S → Prop}
+    {forward : ℕ → S → Option ℕ × S} {backward : ℕ → ℕ → S → Option ℕ × S}
+    (hforward : ∀ i x, (forward i x).1 = none → (forward i x).2 = x)
+    (hbackward : ∀ i q y, (backward i q y).1 = none → (backward i q y).2 = y) :
+    (moveTour count ports forward backward).Oracle (Legal count ports) Q
+      (moveOracle forward backward) where
   nop _ := rfl
   ask := by
     intro k c y _ hc _
     rcases k with i | ⟨i, q⟩ | _
-    · simp [exactTour, control] at hc
-    · obtain rfl : c = .source := by simpa [exactTour, control] using hc
+    · simp [moveTour, control] at hc
+    · obtain rfl : c = .source := by simpa [moveTour, control] using hc
       refine ⟨nodeAnswer_move _ _, fun h => ?_⟩
-      exact congrArg Prod.snd ((Desc.ofNat m N d i).exactUnvisit_of_none F a p τ N M d P σ y q
-        (moveResult_eq_none.mp h))
+      exact hbackward i q y (moveResult_eq_none.mp h)
     · cases c with
-      | source => simp [exactTour, control, exactCandidates, candidateAt] at hc
-      | exact i q => simp [exactTour, control, exactOracle]
+      | source => simp [moveTour, control, exactCandidates, candidateAt] at hc
+      | exact i q => simp [moveTour, control, moveOracle]
   askUp := by
     intro k x _ _
     rcases k with i | ⟨i, q⟩ | _
     · refine ⟨nodeAnswer_move _ _, fun h => ?_⟩
-      exact congrArg Prod.snd ((Desc.ofNat m N d i).exactVisit_of_none F a p τ N M d P σ x
-        (moveResult_eq_none.mp h))
-    · simp [exactTour, control, exactOracle]
-    · simp [exactTour, control, exactOracle]
+      exact hforward i x (moveResult_eq_none.mp h)
+    · simp [moveTour, control, moveOracle]
+    · simp [moveTour, control, moveOracle]
 
-/-- The common end, intermediate exact node, and start give at most three levels. -/
-theorem exactTour_below (s : ℕ × Node) :
-    (exactTour F a p τ N M d P σ).Below 3 s := by
-  let t := exactTour F a p τ N M d P σ
-  have hexact (n y i q : ℕ) : t.Below (n + 2) (y, .exact i q) := by
+/-- Interpreting the exact requests realizes the predecessor and step of the graph. -/
+theorem exactTour_oracle :
+    (exactTour F a p τ N M d P σ).Oracle
+      (Legal (descCount m p.walk N d) F.dIn) (· < P) (exactOracle F a p τ N M d P σ) :=
+  moveTour_oracle
+    (fun i x h => congrArg Prod.snd
+      ((Desc.ofNat m N d i).exactVisit_of_none F a p τ N M d P σ x h))
+    (fun i q y h => congrArg Prod.snd
+      ((Desc.ofNat m N d i).exactUnvisit_of_none F a p τ N M d P σ y q h))
+
+/-- The paired traversal has predecessor height at most three even at artificial nodes. -/
+theorem moveTour_below {S : Type} (count ports : ℕ) (forward : ℕ → S → Option ℕ × S)
+    (backward : ℕ → ℕ → S → Option ℕ × S) (s : S × Node) :
+    (moveTour count ports forward backward).Below 3 s := by
+  let t := moveTour count ports forward backward
+  have hexact (n : ℕ) (y : S) (i q : ℕ) : t.Below (n + 2) (y, .exact i q) := by
     refine Or.inr fun c _ (x, k) he => ?_
-    obtain ⟨_, rfl, _⟩ := (pre_exact_eq_some F a p τ N M d P σ).mp he
-    exact Or.inl rfl
+    cases c with
+    | source =>
+      obtain ⟨_, _, rfl⟩ := moveResult_eq_some.mp he
+      exact Or.inl rfl
+    | exact _ _ => cases he
   rcases s with ⟨x, i | ⟨i, q⟩ | _⟩
   · exact Or.inl rfl
   · exact hexact 1 x i q
   · refine Or.inr fun c _ y he => ?_
     cases c with
-    | source => simp [exactTour, control] at he
+    | source => simp [moveTour, control] at he
     | exact i q =>
-      simp only [exactTour, control, Option.some.injEq] at he
+      simp only [moveTour, control, Option.some.injEq] at he
       cases he
       exact hexact 0 x i q
 
 
+/-- The exact descriptor traversal has predecessor height at most three. -/
+theorem exactTour_below (s : ℕ × Node) :
+    (exactTour F a p τ N M d P σ).Below 3 s :=
+  moveTour_below _ _ _ _ s
+
+
+private theorem moveTour_start_ends {S : Type} (count ports : ℕ) (forward : ℕ → S → Option ℕ × S)
+    (backward : ℕ → ℕ → S → Option ℕ × S) (x : S) (i : ℕ) :
+    let t := moveTour count ports forward backward
+    let r := forward i x
+    let z := r.1.elim (x, Node.start i) (fun _ => (r.2, Node.done))
+    t.Reach (x, .start i) z ∧ t.step z = none := by
+  rcases he : forward i x with ⟨_ | q, y⟩
+  · exact ⟨.refl, by simp [moveTour, he, moveResult]⟩
+  · have hfirst : (moveTour count ports forward backward).step (x, .start i) =
+        some (y, .exact i q) := by simp [moveTour, he, moveResult]
+    exact ⟨.tail (.tail .refl hfirst) rfl, rfl⟩
+
+/-- A start reaches the terminal at exactly the endpoint of its successful forward leaf. -/
+theorem moveTour_reach_done_iff {S : Type} (count ports : ℕ) (forward : ℕ → S → Option ℕ × S)
+    (backward : ℕ → ℕ → S → Option ℕ × S) (x : S) (i : ℕ) (y : S) :
+    (moveTour count ports forward backward).Reach (x, .start i) (y, .done) ↔
+      ∃ q, forward i x = (some q, y) := by
+  have hs := moveTour_start_ends count ports forward backward x i
+  constructor
+  · intro h
+    have hu := h.unique hs.1 rfl hs.2
+    rcases he : forward i x with ⟨_ | q, z⟩
+    · simp [he] at hu
+    · simp only [he, Option.elim_some, Prod.mk.injEq, and_true] at hu
+      exact ⟨q, by rw [hu]⟩
+  · rintro ⟨q, hq⟩
+    simpa only [hq, Option.elim_some] using hs.1
+
+
+/-- The terminal's marks are exactly the legal starts whose forward leaf reaches its cursor. -/
+theorem moveTour_mem_marks_done {S : Type} {count ports : ℕ} {x y : S} {k : Node} {direction : Bool}
+    {Q : S → Prop} {forward : ℕ → S → Option ℕ × S}
+    {backward : ℕ → ℕ → S → Option ℕ × S}
+    (hs : (moveTour count ports forward backward).Sound (Legal count ports) Q) (hy : Q y) :
+    (x, k) ∈ (moveTour count ports forward backward).marks direction 3 (y, .done) ↔
+      Q x ∧ ∃ i < count, k = .start i ∧ ∃ q, forward i x = (some q, y) := by
+  constructor
+  · intro hm
+    obtain ⟨hmark, hlegal, hx, hr⟩ := hs.mem_marks (y := (y, .done)) trivial hy hm
+    cases k with
+    | start i =>
+      exact ⟨hx, i, hlegal, rfl, (moveTour_reach_done_iff count ports forward backward x i y).mp hr⟩
+    | exact | done => cases hmark
+  · rintro ⟨hx, i, hi, rfl, hq⟩
+    exact hs.mem_marks_of_reach hi hx rfl
+      ((moveTour_reach_done_iff count ports forward backward x i y).mpr hq)
+      (moveTour_below count ports forward backward _)
+
+
 -- Only the control data of this graph is used to construct the shared raw procedure.
-private def graphForCall (t : Tour ℕ Node Candidate Request Answer) (p : TourCall) :
-    Tour ℕ Node Candidate Request Answer :=
+private def graphForCall {S : Type} (t : Tour S Node Candidate Request Answer) (p : TourCall) :
+    Tour S Node Candidate Request Answer :=
   { t with toControl := control p.geometry.count p.geometry.ports }
+
+private theorem moveTour_runs_up {S : Type} {count ports K i : ℕ} {x : S} {Q : S → Prop}
+    {forward : ℕ → S → Option ℕ × S} {backward : ℕ → ℕ → S → Option ℕ × S}
+    (hs : (moveTour count ports forward backward).Sound (Legal count ports) Q)
+    (ho : (moveTour count ports forward backward).Oracle (Legal count ports) Q
+      (moveOracle forward backward)) {z : S × Node} {u v : List (S × Node)}
+    (hz : Q z.1) (hznode : Legal count ports z.2)
+    (hterminal : (moveTour count ports forward backward).step z = none)
+    (hL : (moveTour count ports forward backward).marks true 3 z = u ++ (x, .start i) :: v) :
+    let geom : ControlParams := ⟨K, count, ports⟩
+    let call : TourCall := ⟨geom, .inl i⟩
+    rawProc.RunsTo call (moveOracle forward backward)
+      (rawProc.start call, none) x
+      (if (u ++ (x, Node.start i) :: v).length ≤ K ∧
+          (moveTour count ports forward backward).final z.2 = true then
+        (some (.inl v.length), z.1) else (none, x)) := by
+  let t := moveTour count ports forward backward
+  let family := graphForCall t
+  let geom : ControlParams := ⟨K, count, ports⟩
+  let call : TourCall := ⟨geom, .inl i⟩
+  have hold (f : Tour.Frame Node Candidate)
+      (hf : (control geom.count geom.ports).Legal (Legal geom.count geom.ports) K f) :=
+    frame_length_le hf
+  have hr := Tour.Oracle.runsTo_up (tour := family)
+    (P := fun p => Legal p.geometry.count p.geometry.ports) (K := fun p => p.geometry.bound)
+    (p := call) (start := initialFrame) (hstart := initialFrame_inSpace) (hview := view_inSpace)
+    ho hold hs
+    hznode hz (moveTour_below count ports forward backward z) hterminal hL none
+  change rawProc.RunsTo call (moveOracle forward backward) (initialFrame call, none) x
+    (if (t.marks true 3 z).length ≤ K ∧ t.final z.2 = true then
+      (some (.inl v.length), z.1) else (none, x)) at hr
+  rwa [show t.marks true 3 z = _ from hL] at hr
 
 private theorem rawProc_runs_up {K i x : ℕ} {z : ℕ × Node} {u v : List (ℕ × Node)}
     (hP : F.dim a ≤ P) (hz : z.1 < P) (hznode : Legal (descCount m p.walk N d) F.dIn z.2)
@@ -1016,23 +1201,44 @@ private theorem rawProc_runs_up {K i x : ℕ} {z : ℕ × Node} {u v : List (ℕ
       (rawProc.start call, none) x
       (if (u ++ (x, Node.start i) :: v).length ≤ K ∧
           (exactTour F a p τ N M d P σ).final z.2 = true then
-        (some (.inl v.length), z.1) else (none, x)) := by
-  let t := exactTour F a p τ N M d P σ
-  let family := graphForCall t
-  let geom : ControlParams := ⟨K, descCount m p.walk N d, F.dIn⟩
-  let call : TourCall := ⟨geom, .inl i⟩
+        (some (.inl v.length), z.1) else (none, x)) :=
+  moveTour_runs_up (exactTour_sound F a p τ N M d P σ hP)
+    (exactTour_oracle F a p τ N M d P σ) hz hznode hterminal hL
+
+/-- Above the start cap, the paired traversal rejects both directions and restores their
+respective cursors. The test uses the full predecessor count before saturation. -/
+theorem moveTour_runs_overflow {S : Type} {count ports K i tok : ℕ} {x y : S} {Q : S → Prop}
+    {forward : ℕ → S → Option ℕ × S} {backward : ℕ → ℕ → S → Option ℕ × S}
+    (hs : (moveTour count ports forward backward).Sound (Legal count ports) Q)
+    (ho : (moveTour count ports forward backward).Oracle (Legal count ports) Q
+      (moveOracle forward backward))
+    (hy : Q y) (htok : tok ≤ K) {u v : List (S × Node)}
+    (hL : (moveTour count ports forward backward).marks true 3 (y, .done) =
+      u ++ (x, .start i) :: v)
+    (hK : K < (u ++ (x, Node.start i) :: v).length) :
+    let geometry : ControlParams := ⟨K, count, ports⟩
+    let up : TourCall := ⟨geometry, .inl i⟩
+    let down : TourCall := ⟨geometry, .inr tok⟩
+    let oracle := moveOracle forward backward
+    rawProc.RunsTo up oracle (rawProc.start up, none) x (none, x) ∧
+      rawProc.RunsTo down oracle (rawProc.start down, none) y (none, y) := by
+  let t := moveTour count ports forward backward
+  let geometry : ControlParams := ⟨K, count, ports⟩
+  let call : TourCall := ⟨geometry, .inr tok⟩
   have hold (f : Tour.Frame Node Candidate)
-      (hf : (control geom.count geom.ports).Legal (Legal geom.count geom.ports) K f) :=
+      (hf : (control count ports).Legal (Legal count ports) K f) :=
     frame_length_le hf
-  have hr := Tour.Oracle.runsTo_up (tour := family)
-    (P := fun p => Legal p.geometry.count p.geometry.ports) (K := fun p => p.geometry.bound)
-    (p := call) (start := initialFrame) (hstart := initialFrame_inSpace) (hview := view_inSpace)
-    (exactTour_oracle F a p τ N M d P σ) hold (exactTour_sound F a p τ N M d P σ hP)
-    hznode hz (exactTour_below F a p τ N M d P σ z) hterminal hL none
-  change rawProc.RunsTo call (exactOracle F a p τ N M d P σ) (initialFrame call, none) x
-    (if (t.marks true 3 z).length ≤ K ∧ t.final z.2 = true then
-      (some (.inl v.length), z.1) else (none, x)) at hr
-  rwa [show t.marks true 3 z = _ from hL] at hr
+  have hz : t.step (y, .done) = none := rfl
+  have hl : Legal count ports .done := trivial
+  have hno : ¬ (u ++ (x, Node.start i) :: v).length ≤ K := Nat.not_le.mpr hK
+  constructor
+  · simpa only [hno, false_and, ↓reduceIte] using moveTour_runs_up (K := K) hs ho hy hl hz hL
+  · exact Tour.Oracle.runsTo_down_none (tour := graphForCall t)
+      (P := fun p => Legal p.geometry.count p.geometry.ports)
+      (K := fun p => p.geometry.bound) (p := call) (start := initialFrame)
+      (hstart := initialFrame_inSpace) (hview := view_inSpace)
+      ho hold hs hl hy (moveTour_below count ports forward backward _) hz htok
+      (.inl (hL ▸ hK)) none
 
 /-- On any legal descriptor and cursor, the forward raw call has a run. It keeps the cursor
 within the field modulus, and a successful answer carries an ordinal bounded by the start cap. -/
@@ -1044,15 +1250,10 @@ theorem rawProc_runs_forward (K : ℕ) {i x : ℕ} (hP : F.dim a ≤ P)
         (encAnswer r.1).length ≤ 2 + (encNat K).length ∧ r.2 < P := by
   let t := exactTour F a p τ N M d P σ
   have hs := exactTour_sound F a p τ N M d P σ hP
-  obtain ⟨z, hstep, hr⟩ : ∃ z, t.step z = none ∧ t.Reach (x, .start i) z := by
-    rcases he : visit F a p τ N M d P σ i x with ⟨_ | q, y⟩
-    · refine ⟨(x, .start i), ?_, Relation.ReflTransGen.refl⟩
-      simp [t, exactTour, he, moveResult]
-    · have hfirst : t.step (x, .start i) = some (y, .exact i q) := by
-        simp [t, exactTour, he, moveResult]
-      have hnext : t.step (y, .exact i q) = some (y, .done) := rfl
-      have hreach : t.Reach (x, .start i) (y, .exact i q) := .tail .refl hfirst
-      exact ⟨(y, .done), rfl, Relation.ReflTransGen.tail hreach hnext⟩
+  let r := visit F a p τ N M d P σ i x
+  let z := r.1.elim (x, Node.start i) (fun _ => (r.2, Node.done))
+  have ⟨hr, hstep⟩ : t.Reach (x, .start i) z ∧ t.step z = none :=
+    moveTour_start_ends _ _ _ _ x i
   obtain ⟨hznode, hz⟩ := hs.reach_legal hr hi hx
   have hm : (x, Node.start i) ∈ t.marks true 3 z :=
     hs.mem_marks_of_reach hi hx rfl hr (exactTour_below F a p τ N M d P σ z)
@@ -1148,6 +1349,42 @@ theorem rawProc_runs_backward (K tok : ℕ) {y : ℕ} (hP : F.dim a ≤ P)
 
 /-- For an endpoint with at most `K` starts, the raw procedure moves to the endpoint and back.
 The token is the number of starts after this descriptor in the tour order. -/
+theorem moveTour_runs_pair {S : Type} {count ports K i : ℕ} {x y : S} {u v : List (S × Node)}
+    {Q : S → Prop} {forward : ℕ → S → Option ℕ × S}
+    {backward : ℕ → ℕ → S → Option ℕ × S}
+    (hs : (moveTour count ports forward backward).Sound (Legal count ports) Q)
+    (ho : (moveTour count ports forward backward).Oracle (Legal count ports) Q
+      (moveOracle forward backward)) (hy : Q y)
+    (hL : (moveTour count ports forward backward).marks true 3 (y, .done) = u ++ (x, .start i) :: v)
+    (hK : (u ++ (x, Node.start i) :: v).length ≤ K) :
+    let geometry : ControlParams := ⟨K, count, ports⟩
+    let oracle := moveOracle forward backward
+    let forward : TourCall := ⟨geometry, .inl i⟩
+    let backward : TourCall := ⟨geometry, .inr v.length⟩
+    rawProc.RunsTo forward oracle (rawProc.start forward, none) x (some (.inl v.length), y) ∧
+      rawProc.RunsTo backward oracle (rawProc.start backward, none) y
+        (some (.inr (.start i)), x) := by
+  let t := moveTour count ports forward backward
+  let legal (p : TourCall) := Legal p.geometry.count p.geometry.ports
+  let family := graphForCall t
+  let geom : ControlParams := ⟨K, count, ports⟩
+  have hold (f : Tour.Frame Node Candidate)
+      (hf : (control geom.count geom.ports).Legal (Legal geom.count geom.ports) K f) :=
+    frame_length_le hf
+  have hb := moveTour_below count ports forward backward (y, .done)
+  have he : t.step (y, .done) = none := rfl
+  have hg : Legal geom.count geom.ports .done := trivial
+  have hc : (t.marks true 3 (y, .done)).length ≤ K := hL ▸ hK
+  dsimp only
+  constructor
+  · have hr := moveTour_runs_up (K := K) hs ho hy hg he hL
+    have hfinal : (moveTour count ports forward backward).final .done = true := rfl
+    simpa only [hK, hfinal, and_self, ↓reduceIte] using hr
+  · exact Tour.Oracle.runsTo_down (tour := family) (P := legal)
+      (K := fun p => p.geometry.bound) (p := ⟨geom, .inr v.length⟩) (start := initialFrame)
+      (hstart := initialFrame_inSpace) (hview := view_inSpace)
+      ho hold hs hg hy hb he hL hc none
+/-- The exact descriptor traversal returns the token that reverses a successful move. -/
 theorem rawProc_runs_pair {K i x y : ℕ} {u v : List (ℕ × Node)}
     (hP : F.dim a ≤ P) (hy : y < P)
     (hL : (exactTour F a p τ N M d P σ).marks true 3 (y, .done) = u ++ (x, .start i) :: v)
@@ -1158,29 +1395,9 @@ theorem rawProc_runs_pair {K i x y : ℕ} {u v : List (ℕ × Node)}
     let backward : TourCall := ⟨geometry, .inr v.length⟩
     rawProc.RunsTo forward oracle (rawProc.start forward, none) x (some (.inl v.length), y) ∧
       rawProc.RunsTo backward oracle (rawProc.start backward, none) y
-        (some (.inr (.start i)), x) := by
-  let t := exactTour F a p τ N M d P σ
-  let legal (p : TourCall) := Legal p.geometry.count p.geometry.ports
-  let family := graphForCall t
-  let geom : ControlParams := ⟨K, descCount m p.walk N d, F.dIn⟩
-  have hold (f : Tour.Frame Node Candidate)
-      (hf : (control geom.count geom.ports).Legal (Legal geom.count geom.ports) K f) :=
-    frame_length_le hf
-  have hs := exactTour_sound F a p τ N M d P σ hP
-  have ho := exactTour_oracle F a p τ N M d P σ
-  have hb := exactTour_below F a p τ N M d P σ (y, .done)
-  have he : t.step (y, .done) = none := rfl
-  have hg : Legal geom.count geom.ports .done := trivial
-  have hc : (t.marks true 3 (y, .done)).length ≤ K := hL ▸ hK
-  dsimp only
-  constructor
-  · have hr := rawProc_runs_up F a p τ N M d P σ (K := K) hP hy hg he hL
-    have hfinal : (exactTour F a p τ N M d P σ).final .done = true := rfl
-    simpa only [hK, hfinal, and_self, ↓reduceIte] using hr
-  · exact Tour.Oracle.runsTo_down (tour := family) (P := legal)
-      (K := fun p => p.geometry.bound) (p := ⟨geom, .inr v.length⟩) (start := initialFrame)
-      (hstart := initialFrame_inSpace) (hview := view_inSpace)
-      ho hold hs hg hy hb he hL hc none
+        (some (.inr (.start i)), x) :=
+  moveTour_runs_pair (exactTour_sound F a p τ N M d P σ hP)
+    (exactTour_oracle F a p τ N M d P σ) hy hL hK
 
 variable {HP : FourthRootHierarchyParams 16 1 16 32 8}
   {P : ℕ} [Fact P.Prime] {B : HierarchyBase HP} {E : ℕ → Estimates P HP} {N : ℕ} [NeZero N]
@@ -1195,7 +1412,7 @@ theorem exactTour_step_iff_pos (i : ℕ) (x y : ZMod P) (hP : F.dim a ≤ P)
       ∃ q, (exactTour F a p (.ofTask τ) N M d P (ofEnv σ)).step (x.val, .start i) =
         some (y.val, .exact i q) := by
   rw [(Desc.ofNat HP.m N d i).exactVisit_eq_some_iff F a hkind p Q τ M d σ x y hP (hb _ _)]
-  simp only [exactTour, control, moveResult_eq_some, Node.exact.injEq, true_and]
+  simp only [exactTour, moveTour, control, moveResult_eq_some, Node.exact.injEq, true_and]
   constructor
   · rintro ⟨q, hq⟩
     exact ⟨q, q, hq, rfl⟩
