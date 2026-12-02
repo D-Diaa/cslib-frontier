@@ -32,6 +32,7 @@ to the current group, keeping the candidate index local.
 * `RowOrdinalQuery`: the reconstructed parameters of an ordinal bit request.
 * `descriptorKeptIndexProc`, `descriptorKeptBitProc` and `descriptorKeptVisitProc`: find, read,
   or visit a kept ordinal.
+* `descriptorKeptMotionProc`: follow an earlier ordinal or an immediate descriptor after selection.
 * `descriptorCandidateVisit` and `descriptorOrdinalVisit`: restoring visits to descriptors and
   the kept ordinals of preceding lists.
 * `candidateEqProc`: the guarded catalytic equality test for two candidates.
@@ -698,6 +699,186 @@ theorem descriptorKeptRouteProc_saves (m l K N : ℕ) :
       ((descriptorKeptRouteProc m l K N).enc z).length + (encOption encNat r).length + 1 ≤
         C * dyadicSlack (groups q.budget) q.producingGroup :=
   descriptorKeptIndexProc_saves m l K N
+
+/-- A retention test or no-op on the left, or a request to move along the selected route on the
+right. The request names only the immediate child. -/
+abbrev encKeptMotionRequest : (Option ℕ ⊕ (ℕ ⊕ ℕ)) ↪ List Bool :=
+  encSum (encOption encNat) (encSum encNat encNat)
+
+private abbrev encKeptMotionStage := encPair encKeptVisitInput encKeptRoute
+
+private noncomputable def keptMotionScan (m l K N : ℕ) :
+    Proc encKeptVisitInput encKeptMotionRequest encBool encKeptRoute :=
+  (descriptorKeptRouteProc m l K N).mapAsk (fun p => .inl p.2)
+    (budget_sumInl (snd encKeptVisitInput (encOption encNat)))
+
+private noncomputable def followKeptRoute :
+    Proc encKeptMotionStage encKeptMotionRequest encBool encBool :=
+  let route := snd encKeptVisitInput encKeptRoute
+  (Proc.ask (fun p => .inr (p.2.getD (.inl 0))) Prod.snd
+    (budget_sumInr (budget_optionGetD (.inl 0) route)) (snd encKeptMotionStage encBool)).guard
+    false (budget_optionIsSome route)
+
+/-- Select a retained candidate and delegate its terminal motion. A missing ordinal makes no
+motion request. A successful child leaves the cursor at the endpoint without returning an
+endpoint address or a concatenated reverse token. -/
+noncomputable def descriptorKeptMotionProc (m l K N : ℕ) :
+    Proc encKeptVisitInput encKeptMotionRequest encBool encBool :=
+  (keptMotionScan m l K N).seq followKeptRoute (.inl none)
+
+open Classical in
+/-- Selection is restoring and only the selected immediate child can change the cursor. -/
+theorem run_descriptorKeptMotionProc {S : Type} (m l K N : ℕ) (q : KeptVisitInput)
+    (oracle : (Option ℕ ⊕ (ℕ ⊕ ℕ)) → S → Bool × S) (s : S) (retained : ℕ → Bool)
+    (hnoop : (oracle (.inl none) s).2 = s)
+    (hkeep : ∀ i < descriptorCandidateCount m l K N (groups q.budget) q.producingGroup,
+      oracle (.inl (some i)) s = (retained i, s)) :
+    let g := groups q.budget
+    let j := q.producingGroup
+    let selected := nthCand (descriptorCandidateCount m l K N g j)
+      (fun i => retained i = true) q.ordinal
+    ((descriptorKeptMotionProc m l K N).script q).run oracle s =
+      selected.elim (false, s) (fun i => oracle (.inr (descriptorCandidateRoute K g j i)) s) := by
+  dsimp only
+  let selected := nthCand (descriptorCandidateCount m l K N (groups q.budget) q.producingGroup)
+    (fun i => retained i = true) q.ordinal
+  have hscan : ((keptMotionScan m l K N).script q).run oracle s =
+      (selected.map (descriptorCandidateRoute K (groups q.budget) q.producingGroup), s) := by
+    change (((descriptorKeptRouteProc m l K N).script q).mapAsk Sum.inl).run oracle s = _
+    rw [Proc.run_mapAsk Sum.inl _ (oracle := fun r => oracle (.inl r)) (fun _ _ => rfl)]
+    exact run_descriptorKeptRouteProc m l K N q _ s retained hnoop hkeep
+  change ((descriptorKeptMotionProc m l K N).script q).run oracle s = selected.elim _ _
+  rw [descriptorKeptMotionProc, Proc.script_seq, Proc.run_seqScript _ _ hscan hnoop]
+  cases selected with
+  | none => rfl
+  | some i => rfl
+
+private theorem keptRoute_length_le {m l K N : ℕ} {q : KeptVisitInput} {r : ℕ ⊕ ℕ}
+    (h : (descriptorKeptRouteProc m l K N).Res q (some r)) :
+    let bound := descriptorCandidateCount m l K N (groups q.budget) q.producingGroup
+    (encSum encNat encNat r).length ≤ (encNat bound).length + 1 := by
+  dsimp only
+  have hr := descriptorKeptRouteProc_res h
+  unfold descriptorCandidateCount
+  cases r with
+  | inl i =>
+    simp only [encSum_inl, List.length_cons]
+    exact Nat.succ_le_succ (length_encNat_mono (hr.2.le.trans (Nat.le_add_right ..)))
+  | inr i =>
+    simp only [encSum_inr, List.length_cons]
+    exact Nat.succ_le_succ (length_encNat_mono (hr.le.trans (Nat.le_add_left ..)))
+
+/-- Every suspension is an in-range retention test, a no-op, or one motion licensed by the
+scan's result predicate. The frame, encoded request and delimiter are charged to this group's
+slack, including the saved route when calling an earlier group. -/
+theorem descriptorKeptMotionProc_saves (m l K N : ℕ) :
+    ∃ C : ℕ, ∀ {q : KeptVisitInput} {z : (descriptorKeptMotionProc m l K N).Z}
+      {r : Option ℕ ⊕ (ℕ ⊕ ℕ)}, q.producingGroup < groups q.budget →
+      (descriptorKeptMotionProc m l K N).Saves q z r →
+      (r = .inl none ∨
+        (∃ i < descriptorCandidateCount m l K N (groups q.budget) q.producingGroup,
+          r = .inl (some i)) ∨
+        ∃ route, (descriptorKeptRouteProc m l K N).Res q (some route) ∧ r = .inr route) ∧
+      ((descriptorKeptMotionProc m l K N).enc z).length + (encKeptMotionRequest r).length + 1 ≤
+        C * dyadicSlack (groups q.budget) q.producingGroup := by
+  obtain ⟨A, hA⟩ := descriptorKeptRouteProc_saves m l K N
+  obtain ⟨B, hB⟩ := length_encNat_le_of_le_descriptorCandidateCount m l K N
+  refine ⟨A + 3 * B + 12, fun {q z r} hq hs => ?_⟩
+  let d := dyadicSlack (groups q.budget) q.producingGroup
+  let bound := descriptorCandidateCount m l K N (groups q.budget) q.producingGroup
+  have hd : 0 < d := dyadicSlack_pos _ _
+  have hb : (encNat bound).length ≤ B * d := hB hq le_rfl
+  suffices hh : ((r = .inl none ∨ (∃ i < bound, r = .inl (some i)) ∨
+      ∃ route, (descriptorKeptRouteProc m l K N).Res q (some route) ∧ r = .inr route) ∧
+      ((descriptorKeptMotionProc m l K N).enc z).length + (encKeptMotionRequest r).length + 1 ≤
+        A * d + 3 * (B * d) + 12) by
+    refine ⟨hh.1, hh.2.trans ?_⟩
+    change _ ≤ (A + 3 * B + 12) * d
+    rw [Nat.add_mul, Nat.add_mul, Nat.mul_assoc]
+    omega
+  rcases Proc.saves_seq hs with ⟨w, hw, hlen⟩ | ⟨selected, hr, hw⟩
+  · obtain ⟨r', hreq, rfl⟩ := hw
+    obtain ⟨hreq, hcost⟩ := hA hq hreq
+    have hlen' : ((descriptorKeptMotionProc m l K N).enc z).length =
+        ((descriptorKeptRouteProc m l K N).enc w).length + 1 := hlen
+    have hr' : (encKeptMotionRequest (.inl r')).length = (encOption encNat r').length + 1 := rfl
+    change _ ≤ A * d at hcost
+    constructor
+    · rcases hreq with rfl | ⟨i, hi, rfl⟩
+      · exact .inl rfl
+      · exact .inr (.inl ⟨i, hi, rfl⟩)
+    · change ((descriptorKeptMotionProc m l K N).enc z).length +
+        (encKeptMotionRequest (.inl r')).length + 1 ≤ _
+      omega
+  · change (descriptorKeptRouteProc m l K N).Res q selected at hr
+    have hselected : (encKeptRoute selected).length ≤ (encNat bound).length + 2 := by
+      cases selected with
+      | none => simp [encKeptRoute]
+      | some route => exact Nat.succ_le_succ (keptRoute_length_le hr)
+    rcases hw with ⟨rfl, hlen⟩ | ⟨w, hw, hlen⟩
+    · change ((descriptorKeptMotionProc m l K N).enc z).length = _ at hlen
+      have hlen' : (encKeptMotionRequest (.inl none)).length = 1 := rfl
+      exact ⟨.inl rfl, by omega⟩
+    · cases selected with
+      | none => exact False.elim hw
+      | some route =>
+        have he : r = .inr route := hw
+        rw [he]
+        change ((descriptorKeptMotionProc m l K N).enc z).length = _ at hlen
+        have hwlen : (followKeptRoute.enc w).length = 0 := rfl
+        have hreq : (encKeptMotionRequest (.inr route)).length =
+            (encKeptRoute (some route)).length := rfl
+        exact ⟨.inr (.inr ⟨route, hr, rfl⟩), by omega⟩
+
+open Classical in
+/-- Given the endpoint semantics of the two kinds of child move, the terminal procedure visits
+the position of the retained ordinal. It tests retention at the unchanged source. -/
+theorem run_descriptorKeptMotionProc_pos {ι S : Type} {s : Finset ι}
+    {Δ : ℕ → ι → Fin 2 → ℝ} (X : CandidateRow s Δ) (m l K N : ℕ) (q : KeptVisitInput)
+    (oracle : (Option ℕ ⊕ (ℕ ⊕ ℕ)) → S → Bool × S) (source : S) (arrive : ι → S)
+    (hnoop : (oracle (.inl none) source).2 = source) :
+    let g := groups q.budget
+    let j := q.producingGroup
+    let n := compatibleCapacity K g
+    let answer := fun o : Option ι => o.elim (false, source) fun y => (true, arrive y)
+    X.terms j = descCount m l N (dyadicSlack g j) →
+    (∀ i < X.count n j, oracle (.inl (some i)) source = (X.keep j i, source)) →
+    (∀ i < X.count n j, X.keep j i = true → IsRep (X.cand n j) i) →
+    (∀ i < CandidateRow.oldLen n j, oracle (.inr (.inl i)) source = answer (X.pos n j i)) →
+    (∀ i < X.terms j, oracle (.inr (.inr i)) source = answer (X.term j i)) →
+    ((descriptorKeptMotionProc m l K N).script q).run oracle source =
+      answer (X.pos n (j + 1) q.ordinal) := by
+  dsimp only
+  intro hterms hkeep hrep hprev hnext
+  let g := groups q.budget
+  let j := q.producingGroup
+  let n := compatibleCapacity K g
+  let old := CandidateRow.oldLen n j
+  have hcount : X.count n j = descriptorCandidateCount m l K N g j := by
+    rw [CandidateRow.count_eq, descriptorCandidateCount, hterms]
+  have hmotion := run_descriptorKeptMotionProc m l K N q oracle source (X.keep j) hnoop
+    (fun i hi => hkeep i (hcount.symm ▸ hi))
+  dsimp only at hmotion
+  rw [hmotion, ← hcount, CandidateRow.pos_succ]
+  cases he : nthCand (X.count n j) (fun i => X.keep j i = true) q.ordinal with
+  | none => rfl
+  | some i =>
+    obtain ⟨hi, hk⟩ := nthCand_spec he
+    have hr := hrep i hi hk
+    change oracle (.inr (descriptorCandidateRoute K g j i)) source =
+      (X.repPos n j i).elim _ _
+    rw [CandidateRow.repPos, ite_eq_left hr]
+    by_cases h : i < old
+    · dsimp only [old, n, j, g] at h ⊢
+      simpa only [descriptorCandidateRoute, CandidateRow.cand, candPos, h, ↓reduceIte]
+        using hprev i h
+    · have hlt : i - old < X.terms j := by
+        rw [CandidateRow.count_eq] at hi
+        change i < old + X.terms j at hi
+        omega
+      dsimp only [old, n, j, g] at h ⊢
+      simpa only [descriptorCandidateRoute, CandidateRow.cand, candPos, h, ↓reduceIte]
+        using hnext (i - old) hlt
 
 /-- Visit a retained ordinal using the descriptor count of its producing group. -/
 noncomputable def descriptorKeptVisitProc (m l K N : ℕ) :

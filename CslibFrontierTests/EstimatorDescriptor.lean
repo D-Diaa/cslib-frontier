@@ -80,18 +80,21 @@ example :
   decide
 
 open Cslib.RowCompression Turing.MultiTapeTM in
--- The scan skips an earlier hole, preserves the cursor, and reports a missing ordinal.
+-- The scan skips earlier holes. Only the selected move advances the cursor.
 example :
-    let oracle (q : Option ℕ) (s : ℕ) : Bool × ℕ := (decide (q = some 2), s)
-    let scan := descriptorKeptRouteProc 0 0 1 1
-    scan.raw.RunsTo ⟨1, 0, 0⟩ oracle (scan.start ⟨1, 0, 0⟩, none) 17 (some (.inr 2), 17) ∧
-      scan.raw.RunsTo ⟨1, 0, 1⟩ oracle (scan.start ⟨1, 0, 1⟩, none) 17 (none, 17) := by
+    let oracle : (Option ℕ ⊕ (ℕ ⊕ ℕ)) → ℕ → Bool × ℕ
+      | .inl q, s => (decide (q = some 2), s)
+      | .inr (.inl k), s => (true, s + 2 * k)
+      | .inr (.inr k), s => (true, s + k + 1)
+    let scan := descriptorKeptMotionProc 0 0 1 1
+    scan.raw.RunsTo ⟨1, 0, 0⟩ oracle (scan.start ⟨1, 0, 0⟩, none) 17 (true, 20) ∧
+      scan.raw.RunsTo ⟨1, 0, 1⟩ oracle (scan.start ⟨1, 0, 1⟩, none) 17 (false, 17) := by
   intro oracle scan
-  have hr (o : ℕ) := run_descriptorKeptRouteProc 0 0 1 1 ⟨1, 0, o⟩ oracle 17
+  have hr (o : ℕ) := run_descriptorKeptMotionProc 0 0 1 1 ⟨1, 0, o⟩ oracle 17
     (fun c => decide (c = 2)) rfl (fun c _ => by simp [oracle])
   have hcount : descriptorCandidateCount 0 0 1 1 (groups 1) 0 = 24 := by decide
   constructor
-  · simpa [scan, hr 0, hcount, nthCand, List.range_succ, descriptorCandidateRoute,
+  · simpa [scan, hr 0, hcount, nthCand, List.range_succ, oracle, descriptorCandidateRoute,
       CandidateRow.oldLen] using
       Proc.runsTo_raw scan ⟨1, 0, 0⟩ oracle 17
   · simpa [scan, hr 1, hcount, nthCand, List.range_succ] using
@@ -103,6 +106,38 @@ example :
     descriptorCandidateRoute 1 2 1 (old - 1) = .inl (old - 1) ∧
       descriptorCandidateRoute 1 2 1 old = .inr 0 := by
   decide
+
+open Cslib.RowCompression Turing.MultiTapeTM in
+-- Selecting the first old candidate invokes the preceding list's motion with ordinal zero.
+example :
+    let oracle : (Option ℕ ⊕ (ℕ ⊕ ℕ)) → ℕ → Bool × ℕ
+      | .inl q, s => (decide (q = some 0), s)
+      | .inr (.inl k), s => (true, s + k + 1)
+      | .inr (.inr k), s => (true, s + k + 2)
+    let scan := descriptorKeptMotionProc 0 0 1 1
+    let q : KeptVisitInput := ⟨2, 1, 0⟩
+    scan.raw.RunsTo q oracle (scan.start q, none) 17 (true, 18) := by
+  intro oracle scan q
+  let bound := descriptorCandidateCount 0 0 1 1 (groups 2) 1
+  have hpos : 0 < bound := by decide
+  have hselected : nthCand bound (fun i => decide (i = 0) = true) 0 = some 0 := by
+    cases hb : bound with
+    | zero => omega
+    | succ k =>
+      rw [nthCand, List.range_eq_range', List.range'_succ]
+      simp
+  have hroute : descriptorCandidateRoute 1 (groups 2) 1 0 = .inl 0 := by decide
+  have hr := run_descriptorKeptMotionProc 0 0 1 1 q oracle 17
+    (fun c => decide (c = 0)) rfl (fun c _ => by simp [oracle])
+  have hrun : (scan.script q).run oracle 17 = (true, 18) := by
+    change (descriptorKeptMotionProc 0 0 1 1 |>.script q).run oracle 17 = _
+    rw [hr]
+    change (nthCand bound (fun i => decide (i = 0) = true) 0).elim
+      (false, 17) (fun i => oracle (.inr (descriptorCandidateRoute 1 (groups 2) 1 i)) 17) = _
+    rw [hselected]
+    change oracle (.inr (descriptorCandidateRoute 1 (groups 2) 1 0)) 17 = _
+    rw [hroute]
+  exact hrun ▸ Proc.runsTo_raw scan q oracle 17
 
 -- The table context exists even when the cursor fails the source mask.
 example :
