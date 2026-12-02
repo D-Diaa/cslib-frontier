@@ -2570,6 +2570,7 @@ public import CslibFrontier.Foundations.LinearAlgebra.Tensor.Party.Network
 public import CslibFrontier.Foundations.Combinatorics.WeightedCut.MinCutBetween
 public import CslibFrontier.Foundations.Data.Code.LowDegreeExtension.PowerNodes
 public import CslibFrontier.Computability.WordRAM.Glue
+public import CslibFrontier.Languages.Electrical.VNACalibration
 public import CslibFrontier.Foundations.Data.Finsupp.Interval
 public import CslibFrontier.Logics.Propositional.Resolution.SpaceWidth
 public import CslibFrontier.DataStructure.PriorityQueue.FibonacciHeap.MinPQ
