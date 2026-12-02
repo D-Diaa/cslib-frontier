@@ -134,6 +134,12 @@ def oracle {S R : Type} (enter : S → Bool × S) (read : S → R × S) (restore
   | .read, s => (.inr (read s).1, (read s).2)
   | .restore, s => (.inl true, restore s)
 
+/-- Entry and restoration return guard replies. -/
+theorem oracle_local {S R : Type} (enter : S → Bool × S) (read : S → R × S)
+    (restore : S → S) (s : S) :
+    oracle enter read restore .enter s = (.inl (enter s).1, (enter s).2) ∧
+    oracle enter read restore .restore s = (.inl true, restore s) := ⟨rfl, rfl⟩
+
 /-- The read request passes through the parent's answer and its resulting state. -/
 theorem oracle_read {S R : Type} (enter : S → Bool × S) (read : S → R × S)
     (restore : S → S) (s : S) :

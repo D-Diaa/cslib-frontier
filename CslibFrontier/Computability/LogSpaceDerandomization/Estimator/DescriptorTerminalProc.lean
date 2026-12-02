@@ -86,6 +86,37 @@ def Request.delegatesTerminal {K : ℕ} : Request K → Bool
   | .single .read | .copy .read | .product .right => true
   | _ => false
 
+/-- Local guards and copy cursor operations that require no earlier table call. -/
+inductive LocalOp where
+  /-- Check the source of a single-child descriptor. -/
+  | singleEnter
+  /-- Leave the cursor of a single-child descriptor in place. -/
+  | singleRestore
+  /-- Check the copy source and enter its parent. -/
+  | copyEnter
+  /-- Restore a copy's source from the parent. -/
+  | copyRestore
+  /-- Check the source of a product. -/
+  | productSource
+  /-- Check the midpoint of a product. -/
+  | productMidpoint
+  deriving DecidableEq, Fintype
+
+/-- Select a local operation. Paired moves and child delegations use other procedures. -/
+def Request.localOp {K : ℕ} : Request K → Option LocalOp
+  | .single .enter => some .singleEnter
+  | .single .restore => some .singleRestore
+  | .copy .enter => some .copyEnter
+  | .copy .restore => some .copyRestore
+  | .product .source => some .productSource
+  | .product .midpoint => some .productMidpoint
+  | _ => none
+
+/-- Local operations never delegate a terminal visit. -/
+theorem Request.delegatesTerminal_of_local {K : ℕ} {q : Request K} {op : LocalOp}
+    (h : q.localOp = some op) : q.delegatesTerminal = false := by
+  rcases q with q | q | q <;> cases q <;> cases h <;> rfl
+
 variable {K m : ℕ}
 
 private def Request.kind : Request K → Kind
@@ -166,6 +197,46 @@ private def decodeCopy : Reply K → CopyParentRead.Answer Bool
   | .inl _ => .inl false
   | .inr a => a
 
+/-- The local operations return a guard bit and a cursor. Only copy entry and restoration
+can change the cursor. -/
+noncomputable def localResult (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (op : LocalOp) (x : ℕ) : Bool × ℕ :=
+  match op with
+  | .singleEnter => ((D.singleVisitCall p τ rounds N M d P σ x).isSome, x)
+  | .singleRestore => (true, x)
+  | .copyEnter =>
+    let r := D.copyVisitEntry p τ rounds N M d P σ x
+    (r.1, if r.1 then r.2 else x)
+  | .copyRestore => (true, D.copyVisitRestore P x)
+  | .productSource => (D.productVisitSource p τ M d P σ x, x)
+  | .productMidpoint => (Desc.productVisitMidpoint (D.firstRowCall p τ rounds N M d P σ) P x, x)
+
+/-- All local descriptor operations fit in the common register budget. -/
+theorem budget_localResult {α : Type} {enc : α ↪ List Bool} {B : α → ℕ} (p : EstimatorParams)
+    (rounds N : ℕ) {op : α → LocalOp} {D : α → Desc m} {τ : α → RowTaskData m}
+    {M d P x roof : α → ℕ} {σ : α → EnvData 3}
+    (hop : ComputableInSpace op enc (encFinite LocalOp) B)
+    (hD : ComputableInSpace D enc encDesc B) (hτ : ComputableInSpace τ enc encRowTaskData B)
+    (hM : ComputableInSpace M enc encNat B) (hd : ComputableInSpace d enc encNat B) (hs : d ≼ B)
+    (hP : ComputableInSpace P enc encNat B) (hσ : ComputableInSpace σ enc (encEnvData 3) B)
+    (hx : ComputableInSpace x enc encNat B) (hroof : ComputableInSpace roof enc encNat B) :
+    ComputableInSpace (fun a => localResult (D a) {p with roof := roof a} (τ a)
+      rounds N (M a) (d a) (P a) (σ a) (op a) (x a)) enc encCopyMove B := by
+  let isOp (k : LocalOp) := budget_finite (encC := encBool) (fun u => decide (u = k)) hop
+  have hsingle := Desc.budget_singleVisitCall p rounds N hD hτ hM hd hs hP hσ hx hroof
+  have hcopy := Desc.budget_copyVisitEntry p rounds N hD hτ hM hd hs hP hσ hx hroof
+  have hrestore := Desc.budget_copyVisitRestore hD hP hx
+  have hsource := Desc.budget_productVisitSource p hD hτ hM hd hs hP hσ hx hroof
+  have hfirst := budget_firstRowCall p rounds N hD hτ hM hd hs hP hσ hroof
+  have hmid := Desc.budget_productVisitMidpoint hfirst hP hx
+  refine (budget_ite (isOp .singleEnter) (budget_prod (budget_optionIsSome hsingle) hx)
+    (budget_ite (isOp .copyEnter) (budget_prod hcopy.fst' (budget_ite hcopy.fst' hcopy.snd' hx))
+      (budget_ite (isOp .copyRestore) (budget_prod (budget_const true) hrestore)
+        (budget_ite (isOp .productSource) (budget_prod hsource hx)
+          (budget_ite (isOp .productMidpoint) (budget_prod hmid hx)
+            (budget_prod (budget_const true) hx)))))).of_enc_eq fun a => ?_
+  cases op a <;> simp [localResult]
+
 private noncomputable def relabel {Q A : Type} [Finite Q] [Finite A]
     (p : Proc encUnit (encFinite Q) (encFinite A) (encFinite Bool))
     (tag : Q → Request K) (decode : Reply K → A) :
@@ -198,6 +269,18 @@ noncomputable def oracle : Request K → ℕ → Reply K × ℕ
     (D.copyVisitOracle false p τ rounds N M d P σ id (fun y _ => y) advance q x).map sendCopy id
   | .product q, x =>
     D.productVisitOracle false p τ rounds N M d P σ id left advance undo q x
+
+/-- The local interpreter returns the controller oracle's guard and cursor without supplying
+any child operation. -/
+theorem oracle_local {q : Request K} {op : LocalOp} (h : q.localOp = some op) (x : ℕ) :
+    oracle D p τ rounds N M d P σ left advance undo q x =
+      (let r := localResult D p τ rounds N M d P σ op x
+       (.inr (.inl r.1), r.2)) := by
+  have hs := D.singleVisitOracle_local p τ rounds N M d P σ advance x
+  have hc := D.copyVisitOracle_local false p τ rounds N M d P σ id (fun y _ => y) advance x
+  have hp := D.productVisitOracle_local false p τ rounds N M d P σ id left advance undo x
+  rcases q with q | q | q <;> cases q <;> cases h <;>
+    simp only [oracle, localResult, hs.1, hs.2, hc.1, hc.2, hp.1, hp.2, Prod.map, sendCopy, id_eq]
 
 /-- A reconstructed terminal child is the call made by the controller's oracle. The reply
 passes the child's bit through the common encoding, and the child supplies the new cursor. -/

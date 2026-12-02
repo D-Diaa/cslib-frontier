@@ -745,6 +745,19 @@ theorem copyVisitOracle_read {R : Type} (fallback : R)
       (read r.row r.endpoint s).map Sum.inr id := by
   simp [copyVisitOracle, CopyParentRead.oracle_read, hk, copySymbol, hr]
 
+/-- Entering and restoring a copy descriptor use only the local cursor operations. -/
+theorem copyVisitOracle_local {R : Type} (fallback : R)
+    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ) (move : ℕ → S → S)
+    (read : RowCallData m → DescEndpointMap m → S → R × S) (s : S) :
+    let r := D.copyVisitEntry p τ rounds N M d P σ (cursor s)
+    D.copyVisitOracle fallback p τ rounds N M d P σ cursor move read .enter s =
+      (.inl r.1, if r.1 then move r.2 s else s) ∧
+    D.copyVisitOracle fallback p τ rounds N M d P σ cursor move read .restore s =
+      (.inl true, move (D.copyVisitRestore P (cursor s)) s) := by
+  dsimp only [copyVisitOracle]
+  exact CopyParentRead.oracle_local _ _ _ _
+
 /-- Enter a copy's source parent, visit the lower row port there, and restore the cursor.
 The lower visit checks the target symbol and terminal word at the child's destination. -/
 private noncomputable def restoringCopyVisit {R : Type} [Finite R] (fallback : R)
@@ -753,6 +766,46 @@ private noncomputable def restoringCopyVisit {R : Type} [Finite R] (fallback : R
     (read : RowCallData m → DescEndpointMap m → S → R × S) (s : S) : R × S :=
   ((CopyParentRead.proc fallback).script ()).run
     (D.copyVisitOracle fallback p τ rounds N M d P σ cursor move read) s
+
+/-- The source of a product must pass the descriptor's source and spectator tests. -/
+noncomputable def productVisitSource (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (M d P : ℕ) (σ : EnvData 3) (x : ℕ) : Bool :=
+  decide (D.kind = .product) && (D.visitPrelude p τ M d P σ x).isSome
+
+/-- The midpoint test uses the left lookup's frame and moved environment. -/
+def productVisitMidpoint (first : Option (RowCallData m)) (P x : ℕ) : Bool :=
+  first.any (·.acceptsMidpoint P x)
+
+section LocalSpace
+
+variable {α : Type} {enc : α ↪ List Bool} {B : α → ℕ} {D : α → Desc m}
+  {τ : α → RowTaskData m} {M d P x roof : α → ℕ} {σ : α → EnvData 3}
+
+/-- The stored descriptor's source test fits in the common register budget. -/
+theorem budget_productVisitSource (p : EstimatorParams)
+    (hD : ComputableInSpace D enc encDesc B) (hτ : ComputableInSpace τ enc encRowTaskData B)
+    (hM : ComputableInSpace M enc encNat B) (hd : ComputableInSpace d enc encNat B) (hs : d ≼ B)
+    (hP : ComputableInSpace P enc encNat B) (hσ : ComputableInSpace σ enc (encEnvData 3) B)
+    (hx : ComputableInSpace x enc encNat B) (hroof : ComputableInSpace roof enc encNat B) :
+    ComputableInSpace (fun a =>
+      (D a).productVisitSource {p with roof := roof a} (τ a) (M a) (d a) (P a) (σ a) (x a))
+      enc encBool B :=
+  budget_boolAnd
+    (budget_finite (fun k : DescKind (Fin (m + 1)) => decide (k = .product))
+      (encDesc_kind_budget hD))
+    (budget_optionIsSome (budget_descVisitPrelude p hD hτ hM hd hs hP hσ hx hroof))
+
+/-- Check the left lookup's midpoint when present, with no row operation. -/
+theorem budget_productVisitMidpoint {first : α → Option (RowCallData m)}
+    (hf : ComputableInSpace first enc (encOption encRowCallData) B)
+    (hP : ComputableInSpace P enc encNat B) (hx : ComputableInSpace x enc encNat B) :
+    ComputableInSpace (fun a => productVisitMidpoint (first a) (P a) (x a)) enc encBool B := by
+  let empty : RowCallData m := ⟨⟨⟨0, 1, 0, 0, 0, [], []⟩, 0, .bin, false⟩, 0, default, 0⟩
+  refine (budget_boolAnd (budget_optionIsSome hf)
+    (budget_acceptsMidpoint (budget_optionGetD empty hf) hP hx)).of_enc_eq fun a => ?_
+  cases first a <;> simp [productVisitMidpoint]
+
+end LocalSpace
 
 /-- Interpret the finite requests of a product descriptor. The right visit runs the
 terminal check at its endpoint, using the original environment. The callbacks supply the
@@ -765,8 +818,8 @@ noncomputable def productVisitOracle {R : Type} (fallback : R)
     (undo : RowCallData m → Fin K → S → S) :
     ProductVisit.Request K → S → ProductVisit.Answer K R × S :=
   let first := D.firstRowCall p τ rounds N M d P σ
-  let source s := decide (D.kind = .product) && (D.visitPrelude p τ M d P σ (cursor s)).isSome
-  let midpoint s := first.any fun r => r.acceptsMidpoint P (cursor s)
+  let source s := D.productVisitSource p τ M d P σ (cursor s)
+  let midpoint s := productVisitMidpoint first P (cursor s)
   let goRight s :=
     if D.kind = .product then
       (D.terminalReadCall p τ rounds N M d P σ).elim (fallback, s)
@@ -787,6 +840,19 @@ theorem productVisitOracle_right {R : Type} (fallback : R)
     D.productVisitOracle fallback p τ rounds N M d P σ cursor left right undo .right s =
       (right r.row r.endpoint s).map (fun b => .inr (.inr b)) id := by
   simp [productVisitOracle, ProductVisit.oracle_right, hk, hr]
+
+/-- The product's source and midpoint requests leave the cursor alone. -/
+theorem productVisitOracle_local {R : Type} (fallback : R)
+    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ)
+    (left : RowCallData m → S → Option (Fin K × S))
+    (right : RowCallData m → DescEndpointMap m → S → R × S)
+    (undo : RowCallData m → Fin K → S → S) (s : S) :
+    D.productVisitOracle fallback p τ rounds N M d P σ cursor left right undo .source s =
+      (.inr (.inl (D.productVisitSource p τ M d P σ (cursor s))), s) ∧
+    D.productVisitOracle fallback p τ rounds N M d P σ cursor left right undo .midpoint s =
+      (.inr (.inl (productVisitMidpoint (D.firstRowCall p τ rounds N M d P σ) P (cursor s))), s) :=
+  ProductVisit.oracle_local _ _ _ _ _ _
 
 /-- Reconstruct the child call for a preparation, direct or negative line after checking its
 source and unused right port. These lines delegate without moving the caller's cursor. -/
@@ -842,6 +908,15 @@ theorem singleVisitOracle_read (D : Desc m) (p : EstimatorParams) (τ : RowTaskD
     D.singleVisitOracle p τ rounds N M d P σ advance .read x =
       (advance r.row r.endpoint x).map Sum.inr id := by
   simp [singleVisitOracle, CopyParentRead.oracle_read, hk, hr]
+
+/-- A single-child descriptor uses a source guard and leaves its cursor alone locally. -/
+theorem singleVisitOracle_local (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3)
+    (advance : RowCallData m → DescEndpointMap m → ℕ → Bool × ℕ) (x : ℕ) :
+    D.singleVisitOracle p τ rounds N M d P σ advance .enter x =
+      (.inl (D.singleVisitCall p τ rounds N M d P σ x).isSome, x) ∧
+    D.singleVisitOracle p τ rounds N M d P σ advance .restore x = (.inl true, x) :=
+  CopyParentRead.oracle_local _ _ _ _
 
 /-- In the single-child branch the local source test and final request implement terminal
 delegation with a Boolean reply. The original source is already the child's source. -/
@@ -1038,6 +1113,7 @@ theorem productTerminal_eq_recursiveVisit (D : Desc m) (p : EstimatorParams) (τ
       ((D.recursiveVisit p τ rounds N M d P σ lookup x).bind finish).elim
         (false, x) (fun y => (true, y)) := by
   rw [productTerminal, productVisitOracle, ProductVisit.run_proc_if, recursiveVisit]
+  simp only [productVisitSource, productVisitMidpoint]
   cases hv : D.visitPrelude p τ M d P σ x with
   | none => simp [id_eq, hv]
   | some v =>
@@ -1116,7 +1192,7 @@ theorem restoringVisit_spec {R C : Type} [Fintype R] (fallback : R)
           CopyParentRead.run_proc, recursiveVisit, recursiveEndpoint, hk, hp]
   | product =>
     simp only [restoringVisit, hk, productVisitOracle, ProductVisit.run_proc, terminalReadCall,
-      copySymbol, ite_true]
+      productVisitSource, productVisitMidpoint, copySymbol, ite_true]
     rw [recursiveVisit]
     cases hv : D.visitPrelude p τ M d P σ (o.cursor s) with
     | none => simp

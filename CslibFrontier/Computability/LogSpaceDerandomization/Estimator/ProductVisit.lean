@@ -166,6 +166,13 @@ def oracle (source : σ → Bool) (left : σ → Option (Fin K × σ))
   | .right, s => (.inr (.inr (right s).1), (right s).2)
   | .undo token, s => (.inr (.inl false), undo token s)
 
+/-- Source and midpoint checks return guard replies while leaving the shared state alone. -/
+theorem oracle_local (source : σ → Bool) (left : σ → Option (Fin K × σ))
+    (midpoint : σ → Bool) (right : σ → R × σ) (undo : Fin K → σ → σ) (s : σ) :
+    oracle source left midpoint right undo .source s = (.inr (.inl (source s)), s) ∧
+    oracle source left midpoint right undo .midpoint s = (.inr (.inl (midpoint s)), s) :=
+  ⟨rfl, rfl⟩
+
 /-- The right request passes through the right operation's answer and resulting state. -/
 theorem oracle_right (source : σ → Bool) (left : σ → Option (Fin K × σ))
     (midpoint : σ → Bool) (right : σ → R × σ) (undo : Fin K → σ → σ) (s : σ) :

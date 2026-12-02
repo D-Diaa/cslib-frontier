@@ -28,8 +28,8 @@ an empty support.
 
 The local frames use compact requests. The row query comes from context reconstruction, and
 a missing query stops the procedure at its current cursor. The exact leaf reads the
-base edge and checks the pending terminal maps. Retention tests and local recursive
-descriptor operations are supplied separately.
+base edge and checks the pending terminal maps. Local descriptor guards and copy
+operations leave shared memory alone. Retention and paired row moves are supplied separately.
 
 ## Main results
 
@@ -937,13 +937,13 @@ private theorem rootReplay_inSpace (m l K N rounds depth : ℕ) (p : EstimatorPa
   simp only [er, length_encPair]
   omega
 
-private def Row.exactContext (r : Row m) (c : Context m) : DescriptorTour.LeafContext m :=
+private def Row.leafContext (r : Row m) (c : Context m) : DescriptorTour.LeafContext m :=
   ⟨r.task, c.roof, r.query.budget, r.slack, c.modulus, r.environment⟩
 
-private theorem budget_exactContext {α : Type} {enc : α ↪ List Bool} {B : α → ℕ}
+private theorem budget_leafContext {α : Type} {enc : α ↪ List Bool} {B : α → ℕ}
     {ctx : α → Context m} {row : α → Row m}
     (hc : ComputableInSpace ctx enc encContext B) (hr : ComputableInSpace row enc encRow B) :
-    ComputableInSpace (fun x => (row x).exactContext (ctx x))
+    ComputableInSpace (fun x => (row x).leafContext (ctx x))
       enc DescriptorTour.encLeafContext B := by
   have hclock := encKeptVisitInput_budget_budget (encRow_query_budget hr)
   have hg := encKeptVisitInput_producingGroup_budget (encRow_query_budget hr)
@@ -995,7 +995,7 @@ def exactLeaf (v : (Stack m l K N × ℕ) × α) : DescriptorTerminal.Reply K ×
       let r := DescriptorTour.guardedExactTerminal F a p N
         (ReplayRoot.step p (N := N) hdepth) (fun q => !q.keepsScope)
         (fun (c, q) => c.val.endpointCheck p rounds N q)
-        (stack, root) (row.exactContext c) row.query.ordinal x
+        (stack, root) (row.leafContext c) row.query.ordinal x
       (terminal r.1, r.2)
   else (terminal false, x)
 
@@ -1029,7 +1029,7 @@ theorem exactLeaf_inSpace (hN : 0 < N)
   have hguard := DescriptorTour.guardedExactTerminal_inSpace F p N hrp hstop hc
   have hor := encContext_row_budget hpar
   have hrow := budget_optionGetD (emptyRow m) hor
-  have hreg := budget_prod (budget_exactContext hpar hrow)
+  have hreg := budget_prod (budget_leafContext hpar hrow)
     (budget_prod (encKeptVisitInput_ordinal_budget (encRow_query_budget hrow)) regs.snd')
   have hrun := budget_let (S := fun a => Nat.log2 (encA a).length)
     (budget_prod hreg (budget_prod regs.fst' hr)) hguard hcover hinput
@@ -1046,9 +1046,73 @@ theorem exactLeaf_inSpace (hN : 0 < N)
 
 end ExactLeaf
 
-/-- Run kept selections and recursive terminal descriptors on a common stack. The exact leaf
-uses the input family's base edge and leaves the shared memory alone. The caller supplies
-retention tests and the local guards and moves of recursive descriptors. -/
+private def requestLocalOp : Request K → Option DescriptorTerminal.LocalOp
+  | .descriptor q => q.localOp
+  | _ => none
+
+private theorem requestLocalOp_inSpace (K : ℕ) :
+    ComputableInSpace requestLocalOp (encRequest K)
+      (encOption (encFinite DescriptorTerminal.LocalOp)) (fun q => (encRequest K q).length) :=
+  let hd := of_finite (encIn := encFinite (DescriptorTerminal.Request K))
+    (encB := encOption (encFinite DescriptorTerminal.LocalOp)) DescriptorTerminal.Request.localOp
+  (budget_comp_linear (sumElim (budget_const (encIn := encKeptMotionRequest) none)
+    (sumElim hd (budget_const (encIn := encFinite RowAction) none)))
+    (requestRepr_inSpace K)).of_enc_eq (fun q => by cases q <;> rfl)
+
+/-- Run a local descriptor operation from the reconstructed row, or reject if it is missing. -/
+def Context.localResult (p : EstimatorParams) (rounds N : ℕ) (c : Context m)
+    (op : DescriptorTerminal.LocalOp) (x : ℕ) : Bool × ℕ :=
+  c.row.elim (false, x) fun row =>
+    DescriptorTerminal.localResult (Desc.ofNat m N row.slack row.query.ordinal)
+      {p with roof := c.roof} row.task rounds N row.query.budget row.slack c.modulus
+      row.environment op x
+
+/-- A local request uses the caller's row and has exactly the recursive controller's
+local oracle behavior, for any implementations of the child operations. -/
+theorem Context.localResult_eq_oracle (p : EstimatorParams) (rounds N : ℕ) (c : Context m)
+    {q : DescriptorTerminal.Request K} {op : DescriptorTerminal.LocalOp} {r : Row m}
+    (hq : q.localOp = some op) (hr : c.row = some r)
+    (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+    (advance : RowCallData m → DescEndpointMap m → ℕ → Bool × ℕ)
+    (undo : RowCallData m → Fin K → ℕ → ℕ) (x : ℕ) :
+    let D := Desc.ofNat m N r.slack r.query.ordinal
+    let result := (c.step p rounds N (.descriptor q)).localResult p rounds N op x
+    ((.inr (.inl result.1) : DescriptorTerminal.Reply K), result.2) =
+      DescriptorTerminal.oracle D {p with roof := c.roof} r.task rounds N r.query.budget
+        r.slack c.modulus r.environment left advance undo q x := by
+  simp only [step, replayDescriptor, q.delegatesTerminal_of_local hq, Bool.false_eq_true,
+    ↓reduceIte, localResult, hr, Option.elim_some]
+  exact (DescriptorTerminal.oracle_local _ _ _ rounds N _ _ _ _
+    left advance undo hq x).symm
+
+private theorem budget_contextLocalResult {α : Type} {enc : α ↪ List Bool} {B : α → ℕ}
+    (p : EstimatorParams) (rounds N : ℕ) {ctx : α → Context m}
+    {op : α → DescriptorTerminal.LocalOp} {x : α → ℕ}
+    (hc : ComputableInSpace ctx enc encContext B)
+    (hop : ComputableInSpace op enc (encFinite DescriptorTerminal.LocalOp) B)
+    (hx : ComputableInSpace x enc encNat B) :
+    ComputableInSpace (fun a => (ctx a).localResult p rounds N (op a) (x a)) enc encCopyMove B := by
+  have ho := encContext_row_budget hc
+  have hr := budget_optionGetD (emptyRow m) ho
+  have hl := budget_leafContext hc hr
+  have hd := DescriptorTour.encLeafContext_slack_budget hl
+  have hs := hd.length_le
+  simp only [encUnary_apply, List.length_replicate] at hs
+  have hδ := budget_unaryToNat hd
+  have hD := budget_descOfNat m (budget_const N) hδ
+    (encKeptVisitInput_ordinal_budget (encRow_query_budget hr))
+  have hlocal := DescriptorTerminal.budget_localResult p rounds N hop hD
+    (DescriptorTour.encLeafContext_task_budget hl) (DescriptorTour.encLeafContext_clock_budget hl)
+    hδ hs (DescriptorTour.encLeafContext_modulus_budget hl)
+    (DescriptorTour.encLeafContext_environment_budget hl) hx
+    (DescriptorTour.encLeafContext_roof_budget hl)
+  refine (budget_ite (budget_optionIsSome ho) hlocal
+    (budget_prod (budget_const false) hx)).of_enc_eq fun a => ?_
+  cases he : (ctx a).row <;> simp [Context.localResult, Row.leafContext, he]
+
+/-- Run kept selections and recursive terminal descriptors on a common stack. Exact leaves
+and local descriptor operations leave the shared memory alone. The caller supplies
+retention tests and paired row moves. -/
 def system {α Memory : Type} (m l K N rounds : ℕ) (p : EstimatorParams)
     (encA : α ↪ List Bool) (encMemory : Memory ↪ List Bool) (F : PairedTimeLayerFamily encA)
     (init : α → Context m)
@@ -1063,20 +1127,25 @@ def system {α Memory : Type} (m l K N rounds : ℕ) (p : EstimatorParams)
           Nat.log2 (encA s.2).length) :
     ProcSystem encA (encContext (m := m)) (encRequest K)
       (encFinite (DescriptorTerminal.Reply K)) (encPair encNat encMemory) :=
+  let replay : Stack m l K N × α → Context m :=
+    ProcSystem.reconstruct init (fun c q => c.step p rounds N q)
+  let hReplay := reconstruct_inSpace m l K N rounds p encA init hinit (.refl _)
+    depth hN hdepth henv hgroup hkind
   { κ := Kind
     finite := inferInstance
     kind := kind m
     proc := controller m l K N
-    par := ProcSystem.reconstruct init (fun c q => c.step p rounds N q)
+    par := replay
     leaf := fun v =>
       let ((stack, x, memory), a) := v
       if numberedRequest stack.1 then
         let r := exactLeaf F m l K N rounds depth p init hdepth henv hgroup hkind ((stack, x), a)
         (r.1, r.2, memory)
-      else read v
+      else (requestLocalOp stack.1).elim (read v) fun op =>
+        let r := (replay (stack, a)).localResult p rounds N op x
+        (.inr (.inl r.1), r.2, memory)
     kind_space := kind_inSpace m K
-    par_space := reconstruct_inSpace m l K N rounds p encA init hinit (.refl _)
-      depth hN hdepth henv hgroup hkind
+    par_space := hReplay
     leaf_space := by
       let encR := encLeafInput m l K N (encPair encNat encMemory)
       let S (v : (Stack m l K N × ℕ × Memory) × α) :=
@@ -1090,7 +1159,20 @@ def system {α Memory : Type} (m l K N rounds : ℕ) (p : EstimatorParams)
         (budget_prod regs.fst' regs.snd'.fst')
         (exactLeaf_inSpace F m l K N rounds depth p init hdepth henv hgroup hkind hN hinit)
         hcover hinput
-      exact (budget_ite hq (budget_prod he.fst' (budget_prod he.snd' regs.snd'.snd')) hread)
-        |>.of_enc_eq fun ⟨⟨stack, x, memory⟩, a⟩ => rfl }
+      have hop := budget_comp_linear (requestLocalOp_inSpace K) regs.fst'.fst'
+      have hpar := budget_let (S := fun a => Nat.log2 (encA a).length)
+        regs.fst' hReplay hcover hinput
+      have hlocal := budget_contextLocalResult p rounds N hpar
+        (budget_optionGetD .singleRestore hop) regs.snd'.fst'
+      let er := encFinite (DescriptorTerminal.Reply K)
+      have hb := budget_finite (encC := er)
+        (fun b => .inr (.inl b) : Bool → DescriptorTerminal.Reply K) hlocal.fst'
+      have hother := budget_ite (budget_optionIsSome hop)
+        (budget_prod hb (budget_prod hlocal.snd' regs.snd'.snd')) hread
+      refine (budget_ite hq (budget_prod he.fst' (budget_prod he.snd' regs.snd'.snd')) hother)
+        |>.of_enc_eq ?_
+      rintro ⟨⟨stack, x, memory⟩, a⟩
+      cases hq : numberedRequest stack.1 <;>
+        cases ho : requestLocalOp stack.1 <;> simp [hq, ho, replay] }
 
 end Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal

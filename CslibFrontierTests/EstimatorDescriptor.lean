@@ -369,6 +369,14 @@ example :
       DescriptorTerminal.kindAt 3 ((descriptor 3 0 0).toNat 2 2) = none := by
   decide
 
+-- A matching copy symbol enters the parent and can be restored. A mismatched source stays put.
+example :
+    let go := DescriptorTerminal.localResult copyActionDescriptor copyActionParams
+      copyActionTask 3 2 3 2 11 env
+    go .copyEnter 5 = (true, 1) ∧ go .copyEnter 4 = (false, 4) ∧
+      go .copyRestore 1 = (true, 5) := by
+  decide
+
 -- A copy extends both suffixes when it enters the lower-clock row. A paired left move
 -- stays a leaf, and an earlier-list request at group zero is rejected.
 example :
