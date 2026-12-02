@@ -18,6 +18,15 @@ import Mathlib.Tactic.Ring
 For a linear degree cap, the binary logarithm of the number of degree arrays is
 `O(√n log n)`: there are `⌈n^(1/4)⌉²` blocks and each degree has at most `K + 1` values.
 For sufficiently large `n` this fits even the smaller scale `n / √log n`.
+
+## Main results
+
+* `Cslib.Circuits.Frontier.IncidenceNetwork.exists_arrayCount_le` bounds the full degree-array
+  loop by `2 ^ O(n / √log n)` for a linear cap.
+
+## References
+
+* [OpenAI, *The Exponential Time Hypothesis is False*][OpenAI2026ETH], Lemma D.2, pp. 54–57.
 -/
 
 public section

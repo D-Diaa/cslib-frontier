@@ -15,6 +15,19 @@ public import CslibFrontier.Computability.Complexity.Classes.CountingSimulation.
 
 The parameters of each call to truncated contraction are fixed by the degree cap, the
 number of variables and the sparse system. The loop computes residues modulo `2 ^ (n + 1)`.
+
+## Main definitions
+
+* `Cslib.Circuits.Frontier.IncidenceNetwork.incidenceCount` runs the modular sum over all
+  degree-array networks on the supplied sparse system.
+
+## Main results
+
+* `Cslib.Circuits.Frontier.IncidenceNetwork.incidenceCount_lt` bounds the output by the modulus.
+
+## References
+
+* [OpenAI, *The Exponential Time Hypothesis is False*][OpenAI2026ETH], Lemma D.2, pp. 54–57.
 -/
 
 public section

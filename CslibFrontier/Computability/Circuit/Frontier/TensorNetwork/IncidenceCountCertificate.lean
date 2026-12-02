@@ -19,6 +19,22 @@ import CslibFrontier.Computability.Complexity.Classes.CountingSimulation.Truncat
 
 At fixed degree and sparsity exponents, all degree arrays share one native counting
 certificate. Every streamed contraction runs with size parameter `n ⌈log₂ ⌈log₂ n⌉⌉`.
+
+This is the resource step on a reduced branch in the proof of Lemma D.2. The separate
+identification of the contraction sum with the common-zero count is tracked in #1538.
+
+## Main definitions
+
+* `Cslib.Circuits.Frontier.IncidenceNetwork.degreeCap` chooses the linear total degree budget.
+
+## Main results
+
+* `Cslib.Circuits.Frontier.IncidenceNetwork.exists_incidenceCount_certificate` gives a native
+  streamed counter with the sharp time and polynomial space bounds on reduced branches.
+
+## References
+
+* [OpenAI, *The Exponential Time Hypothesis is False*][OpenAI2026ETH], Lemma D.2, pp. 54–57.
 -/
 
 public section
