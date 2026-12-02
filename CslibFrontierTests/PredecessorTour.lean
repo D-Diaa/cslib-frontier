@@ -886,4 +886,101 @@ example {encF : Frame Node Idx ↪ List Bool} {encQ : Fr ↪ List Bool} {encB : 
   rw [Nat.zero_min, hout] at h
   exact h
 
+section RoutedScoreChecks
+
+open Cslib.StreamArithmetic
+open ComputableInSpace
+open ScoreTerminalTour.RoutedTally
+
+private def idleMotion : Tour Unit Unit Unit Unit Unit where
+  cands _ := []
+  idx _ := ()
+  mark _ := true
+  final _ := true
+  out _ := ()
+  nop := ()
+  ask _ _ := ()
+  got _ _ _ := none
+  askUp _ := ()
+  gotUp _ _ := none
+  step _ := none
+  pre _ _ := none
+
+private def idleRead (_ _ _ : Unit) (_ : ℕ) : Dig := toDig 0
+
+private noncomputable abbrev idleFrame := ScoreTerminalTour.encFrame encUnit encUnit
+private noncomputable abbrev idleRequest := ScoreTerminalTour.encRequest Unit Unit encUnit encUnit
+private noncomputable abbrev idleAnswer := ScoreTerminalTour.encAnswer encUnit
+
+private theorem idleView :
+    ComputableInSpace
+      (fun (p, f, o) => (ScoreTerminalTour.tour idleMotion 0 (idleRead p)).act 1 f o)
+      (encViewInput encUnit idleFrame idleAnswer) (encViewOutput idleFrame idleRequest idleAnswer)
+      fun x => (encViewInput encUnit idleFrame idleAnswer x).length :=
+  ScoreTerminalTour.view_inSpace (fun _ => idleMotion) idleRead (fun _ => 0) (fun _ => 1)
+    idleMotion.toControl (first := fun _ _ _ => .exit) (next := fun _ _ _ _ => .exit)
+    (budget_const _) (budget_const true) (budget_const true) (budget_const ())
+    (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (budget_const _) (budget_const _)
+    (fun _ b _ => by cases b <;> rfl) (fun _ b _ _ => by cases b <;> rfl)
+
+private noncomputable def idleTally :=
+  ScoreTerminalTour.tallyProc (fun _ => idleMotion) idleRead
+    (fun _ => 0) (fun _ => 1) (fun _ _ => True) (fun _ => ())
+    (budget_const _) (budget_const _) idleView
+
+private theorem idleOtherSpace :
+    ComputableInSpace (fun x => (none, x.2.2))
+      (encOtherInput encUnit encUnit encUnit encUnit) (encPair idleAnswer (encPair encNat encUnit))
+      fun x => (encOtherInput encUnit encUnit encUnit encUnit x).length :=
+  budget_prod (budget_const none) (snd encUnit (encPair idleRequest (encPair encNat encUnit))).snd'
+
+private noncomputable def idleSystem :=
+  system (motion := fun _ => idleMotion) (place := fun _ => 0) (readAt := idleRead)
+    (other := fun _ _ s => (none, s)) (budget_const 0) (budget_const (toDig 0)) idleOtherSpace
+    (fun _ : Unit => ()) (budget_const (encIn := encUnit) ()) idleTally
+
+private noncomputable def idleProbeFrame (q : ScoreTerminalTour.Request Unit Unit) (z : Bool) :
+    idleSystem.Frame :=
+  probeFrame (motion := fun _ => idleMotion) (place := fun _ => 0) (readAt := idleRead)
+    (other := fun _ _ s => (none, s)) (budget_const 0) (budget_const (toDig 0)) idleOtherSpace
+    (budget_const (encIn := encUnit) ()) idleTally q z
+
+-- Use the native stack both with the cleared live word and with a forged word. The second test
+-- enters at the digit leaf directly, so it also checks the guard in that leaf.
+example :
+    let q : ScoreTerminalTour.Request Unit Unit :=
+      .pre (.score () (.pending 0 0 (toDig 0))) (.score .read)
+    let request : Call Unit Unit := .inr (.inl q)
+    let ans := ScoreTerminalTour.reply idleMotion 0 (idleRead ()) (fun _ s => ((), s)) q (0, ())
+    (∃ W, Calls idleSystem.body idleSystem.encFrame (encPair encNat encUnit) () W []
+      (((request, none), none), (0, ())) (2 * (encCall encUnit encUnit request).length + 7)
+      (.inl ans.1, ans.2)) ∧
+    idleSystem.leaf (((.inr (.inr .digit), [idleProbeFrame q true]), (1, ())), ()) =
+      (.inr (.inl false), (1, ())) := by
+  intro q request ans
+  constructor
+  · let state := (encPair encNat encUnit (0, ())).length
+    let guard := (idleSystem.encFrame (.inr (.inr .guard), none)).length
+    let digit := (idleSystem.encFrame (.inr (.inr .digit), none)).length
+    let start := (idleSystem.encFrame (idleProbeFrame q false)).length
+    let resume := (idleSystem.encFrame (idleProbeFrame q true)).length
+    refine ⟨state + guard + digit + start + resume, ?_⟩
+    exact probe_calls (motion := fun _ => idleMotion) (place := fun _ => 0)
+      (readAt := idleRead) (other := fun _ _ s => (none, s)) (budget_const 0)
+      (budget_const (toDig 0)) idleOtherSpace (budget_const (encIn := encUnit) ()) idleTally
+      () 0 0 (toDig 0) (0, ()) (fun _ s => ((), s)) (by change state ≤ _; omega)
+      (by intro tag; cases tag <;> first | change guard ≤ _; omega | change digit ≤ _; omega)
+      (by
+        change ∀ z, (idleSystem.encFrame (idleProbeFrame q z)).length ≤ _
+        intro z
+        cases z
+        · change start ≤ _; omega
+        · change resume ≤ _; omega)
+  · exact digit_leaf_rejects (motion := fun _ => idleMotion) (place := fun _ => 0)
+      (readAt := idleRead) (other := fun _ _ s => (none, s)) (budget_const 0)
+      (budget_const (toDig 0)) idleOtherSpace (budget_const (encIn := encUnit) ()) idleTally
+      [idleProbeFrame q true] () (by decide)
+
+end RoutedScoreChecks
+
 end CslibFrontierTests.PredecessorTour
