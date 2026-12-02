@@ -1802,9 +1802,10 @@ noncomputable def system
   finite := inferInstance
   kind := kind
   proc := controller tally
-  par x := (init x.2, scoreRequest x.1.1)
-  leaf x := leafReply motion place readAt other (init x.2)
-    (scoreRequest ((x.1.1.2.headD (.inl (), none)).1)) x.1.1.1 x.1.2
+  par := fun ((active, _), a) => (init a, scoreRequest active)
+  leaf := fun (((active, waiting), registers), a) =>
+    let (caller, _) := waiting.headD (.inl (), none)
+    leafReply motion place readAt other (init a) (scoreRequest caller) active registers
   kind_space := kind_inSpace
   par_space := by
     let eq := encCall encK encI
@@ -1846,24 +1847,19 @@ private theorem length_tally_frame (z : tally.Z) :
     ((sys).encFrame (savedTally z)).length + 1 ≤ (tally.enc z).length + 8 := by
   have hk := length_encFinite_lt false
   rw [Nat.card_eq_fintype_card, Fintype.card_bool] at hk
-  change (encPair (encCall encK encI) (encOption (encSigma (encFinite Bool)
-    fun k => (controller tally k).enc)) (.inl (), some ⟨false, z⟩)).length + 1 ≤ _
-  simp only [length_encPair, encOption_some, List.length_cons, length_encSigma,
-    encCall, encSum_inl, encUnit_apply, List.length_nil]
-  change 2 * (0 + 1) + 1 + (2 * (encFinite Bool false).length + 1 +
-    (tally.enc z).length + 1) + 1 ≤ _
+  have hf : ((sys).encFrame (savedTally z)).length =
+      2 * 1 + 2 * (encFinite Bool false).length + (tally.enc z).length + 3 :=
+    (sys).length_encFrame_some (.inl ()) false z
   omega
 
 private theorem probe_frame_charge (q : Request κ ι) (z : Bool) :
     ((sys).encFrame (savedProbe q z)).length + 1 =
       2 * (encCall encK encI (.inr (.inl q))).length + 2 * (encFinite Bool true).length + 5 := by
-  change (encPair (encCall encK encI) (encOption (encSigma (encFinite Bool)
-    fun k => (controller tally k).enc)) (.inr (.inl q), some ⟨true, z⟩)).length + 1 = _
-  rw [length_encPair, encOption_some, List.length_cons, length_encSigma]
+  have hf : ((sys).encFrame (savedProbe q z)).length =
+      2 * (encCall encK encI (.inr (.inl q))).length +
+        2 * (encFinite Bool true).length + (encBool z).length + 3 :=
+    (sys).length_encFrame_some (.inr (.inl q)) true z
   have hz : (encBool z).length = 1 := by cases z <;> rfl
-  change 2 * (encCall encK encI (.inr (.inl q))).length + 1 +
-    (2 * (encFinite Bool true).length + 1 + (encBool z).length + 1) + 1 = _
-  rw [hz]
   omega
 
 /-- Each suspended probe charges twice the length of its incoming request and at most

@@ -95,6 +95,19 @@ noncomputable abbrev encFrame : P.Frame ↪ List Bool :=
   let _ := P.finite
   encPair encReq (encOption P.encZ)
 
+/-- A suspended frame delimits its incoming request and kind, then stores its local
+state. The option tag and both delimiters contribute three bits. -/
+theorem length_encFrame_some (q : Req) (k : P.κ) (z : (P.proc k).Z) :
+    let _ := P.finite
+    (P.encFrame (q, some ⟨k, z⟩)).length =
+      2 * (encReq q).length + 2 * (encFinite P.κ k).length + ((P.proc k).enc z).length + 3 := by
+  let _ := P.finite
+  change (encPair encReq (encOption P.encZ) (q, some ⟨k, z⟩)).length = _
+  simp only [length_encPair, encOption_some, List.length_cons]
+  rw [show (P.encZ ⟨k, z⟩).length =
+    2 * (encFinite P.κ k).length + 1 + ((P.proc k).enc z).length from length_encSigma _ _ _]
+  omega
+
 /-- The answer of a procedure, as that of the system. -/
 private def wrap (q : Req) (k : P.κ) :
     (((P.proc k).Z × Req) ⊕ β) → (P.Frame × P.Frame) ⊕ β :=

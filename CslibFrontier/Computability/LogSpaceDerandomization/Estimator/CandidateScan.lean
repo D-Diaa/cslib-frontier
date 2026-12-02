@@ -979,6 +979,13 @@ def keptMotionContext (p : KeptVisitInput) (q : Option ℕ ⊕ (ℕ ⊕ ℕ)) : 
     (keptMotionContext p q).budget = p.budget := by
   rcases q with q | q | q <;> rfl
 
+/-- Only movement into a preceding list decrements the stored producing group. -/
+theorem keptMotionContext_producingGroup (p : KeptVisitInput) (q : Option ℕ ⊕ (ℕ ⊕ ℕ)) :
+    (keptMotionContext p q).producingGroup = match q with
+      | .inr (.inl _) => p.producingGroup - 1
+      | _ => p.producingGroup := by
+  rcases q with _ | _ | _ <;> rfl
+
 /-- Moving within a kept row preserves or decreases its producing group. -/
 theorem keptMotionContext_group_le (p : KeptVisitInput) (q : Option ℕ ⊕ (ℕ ⊕ ℕ)) :
     (keptMotionContext p q).producingGroup ≤ p.producingGroup := by
@@ -1250,18 +1257,12 @@ noncomputable def keptMotionMeaning {α S : Type} (m l K N : ℕ)
     have hlt : motionRank (child, r) < motionRank (p, q) := by omega
     have htag : (encFinite Unit k).length ≤ 2 :=
       (length_encFinite_lt (α := Unit) k).le.trans (by simp)
-    have hzlen : (P.encZ ⟨k, z⟩).length =
-        2 * (encFinite Unit k).length + ((descriptorKeptMotionProc m l K N).enc z).length + 1 := by
-      change (encSigma (encFinite Unit) (fun _ => (motionStackProc m l K N).enc) ⟨k, z⟩).length = _
-      rw [length_encSigma]
-      change 2 * (encFinite Unit k).length + 1 +
-        ((descriptorKeptMotionProc m l K N).enc z).length = _
-      omega
     have hframe : (P.encFrame (q, some ⟨k, z⟩)).length + 1 ≤ D * p.slack := by
-      change (encPair encKeptMotionRequest (encOption P.encZ) (q, some ⟨k, z⟩)).length + 1 ≤ _
-      simp only [length_encPair, encOption_some, List.length_cons]
+      rw [P.length_encFrame_some]
+      change 2 * (encKeptMotionRequest q).length + 2 * (encFinite Unit k).length +
+        ((descriptorKeptMotionProc m l K N).enc z).length + 3 + 1 ≤ _
       dsimp only [D]
-      rw [hzlen, Nat.add_mul, Nat.mul_assoc]
+      rw [Nat.add_mul, Nat.mul_assoc]
       have hmargin := Nat.le_mul_of_pos_right 16 hpos
       omega
     have hslack : p.slack ≤ M + 1 := hpM ▸ dyadicSlack_groups_le p.budget p.producingGroup

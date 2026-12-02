@@ -42,6 +42,7 @@ in its producing group. The comparison requests validity and individual catalyti
 * `descriptorVisit_runs` relates the restoring controller to the recursive visit oracle.
   `descriptorVisit_charge` bounds its suspended frames and requests by the group slack.
 * `selection_saves`, `descriptor_saves`, and `entry_saves` identify the suspended calls.
+* `system_call_charge` bounds the complete saved frame by the decrease in available space.
 -/
 
 public section
@@ -1719,6 +1720,259 @@ theorem entry_saves {m l K N b ηBits : ℕ} {c : Context m}
     · simp [he, hz] at h
     · exact ⟨p, rfl, Nat.pos_of_ne_zero hz, by simpa [he, hz] using h⟩
 
+/-- The kinds of requests emitted by each controller. This only records the request tags.
+The underlying `Saves` predicates also constrain indices and local control states. -/
+private def Kind.calls : Kind → Request K → Prop
+  | .enterRow, .row .select => True
+  | .selectKept, .kept _ => True
+  | .enterVisit, .kept (.inl _) | .visitList, .kept (.inl _) => True
+  | .enterVisit, .candidate (some (.inl _)) | .visitList, .candidate (some (.inl _)) => True
+  | .retain, .retention _ => True
+  | .representative, .candidate _ => True
+  | .compare, .compare _ => True
+  | .visitCandidate, .visit _ => True
+  | .descriptor _, .descriptor _ | .visitDescriptor _, .descriptor _ => True
+  | .visitDescriptor _, .row (.visit _) => True
+  | _, _ => False
+
+/-- Within one producing group, a controller can only call a later tier. Across groups
+or budgets the decrease in `RowCallLevel` pays for the tier to restart. -/
+private def Kind.tier : Kind → Fin 8
+  | .enterRow => 0
+  | .enterVisit | .selectKept | .visitList => 1
+  | .retain => 2
+  | .representative => 3
+  | .compare => 4
+  | .visitCandidate => 5
+  | .descriptor _ | .visitDescriptor _ => 6
+
+private def Request.tier (m : ℕ) (q : Request K) : Fin 8 :=
+  (kind m q).elim 7 Kind.tier
+
+-- Apply this test after `onReplay` has exposed the actual row transition.
+private def Request.staysInGroup : Request K → Bool
+  | .kept (.inr (.inl _)) => false
+  | .descriptor d => !d.delegatesTerminal
+  | _ => true
+
+private theorem Kind.calls_replay_cases {k : Kind} {q : Request K} (h : k.calls q) (m : ℕ) :
+    k.tier < q.tier m ∨ q.onReplay.staysInGroup = false := by
+  cases k with
+  | enterRow =>
+    cases q with
+    | row a =>
+      cases a with
+      | select => exact .inl (show (0 : Fin 8) < 1 by decide)
+      | _ => exact h.elim
+    | _ => exact h.elim
+  | enterVisit | visitList =>
+    cases q with
+    | kept r =>
+      cases r with
+      | inl t =>
+        cases t with
+        | none => exact .inl (show (1 : Fin 8) < 7 by decide)
+        | some => exact .inl (show (1 : Fin 8) < 2 by decide)
+      | inr _ => exact h.elim
+    | candidate u =>
+      rcases u with _ | i | pair
+      · exact h.elim
+      · exact .inl (show (1 : Fin 8) < 5 by decide)
+      · exact h.elim
+    | _ => exact h.elim
+  | selectKept =>
+    cases q with
+    | kept r =>
+      rcases r with (_ | i) | i | i
+      · exact .inl (show (1 : Fin 8) < 7 by decide)
+      · exact .inl (show (1 : Fin 8) < 2 by decide)
+      · exact .inr rfl
+      · left
+        cases hd : DescriptorTerminal.kindAt m i with
+        | none => simpa only [Kind.tier, Request.tier, kind, keptKind, hd, Option.map, Option.elim]
+            using (show (1 : Fin 8) < 7 by decide)
+        | some => simpa only [Kind.tier, Request.tier, kind, keptKind, hd, Option.map, Option.elim]
+            using (show (1 : Fin 8) < 6 by decide)
+    | _ => exact h.elim
+  | retain =>
+    cases q with
+    | retention r =>
+      cases r with
+      | inl => exact .inl (show (2 : Fin 8) < 3 by decide)
+      | inr => exact .inl (show (2 : Fin 8) < 7 by decide)
+    | _ => exact h.elim
+  | representative =>
+    cases q with
+    | candidate u =>
+      rcases u with _ | i | pair
+      · exact .inl (show (3 : Fin 8) < 7 by decide)
+      · exact .inl (show (3 : Fin 8) < 5 by decide)
+      · exact .inl (show (3 : Fin 8) < 4 by decide)
+    | _ => exact h.elim
+  | compare =>
+    cases q with
+    | compare r =>
+      left
+      cases hd : r.endpoint with
+      | none => simpa only [Kind.tier, Request.tier, kind, compareKind, hd, Option.map, Option.elim]
+            using (show (4 : Fin 8) < 7 by decide)
+      | some => simpa only [Kind.tier, Request.tier, kind, compareKind, hd, Option.map, Option.elim]
+            using (show (4 : Fin 8) < 5 by decide)
+    | _ => exact h.elim
+  | visitCandidate =>
+    cases q with
+    | visit r =>
+      cases r with
+      | inl i => exact .inr rfl
+      | inr i =>
+        left
+        cases hd : DescriptorTerminal.kindAt m i with
+        | none => simpa only [Kind.tier, Request.tier, kind, hd, Option.map, Option.elim]
+            using (show (5 : Fin 8) < 7 by decide)
+        | some => simpa only [Kind.tier, Request.tier, kind, hd, Option.map, Option.elim]
+            using (show (5 : Fin 8) < 6 by decide)
+    | _ => exact h.elim
+  | descriptor κ | visitDescriptor κ =>
+    cases q with
+    | descriptor d =>
+      cases hd : d.delegatesTerminal
+      · left
+        simpa only [Kind.tier, Request.tier, kind, hd, Bool.false_eq_true, ↓reduceIte, Option.elim]
+          using (show (6 : Fin 8) < 7 by decide)
+      · exact .inr (by simp [Request.onReplay, Request.staysInGroup, hd])
+    | row a =>
+      cases a with
+      | visit d =>
+        cases hd : d.delegatesTerminal
+        · left
+          simpa only [Kind.tier, Request.tier, kind, rowKind, hd, Bool.false_eq_true,
+            ↓reduceIte, Option.elim]
+          using (show (6 : Fin 8) < 7 by decide)
+        · exact .inr (by simp [Request.onReplay, Request.staysInGroup, hd])
+      | _ => exact h.elim
+    | _ => exact h.elim
+
+private theorem listVisit_calls {m l K N b ηBits : ℕ} {c : Context m}
+    {z : (controller m l K N b ηBits .visitList).Z} {req : Request K}
+    (hs : (controller m l K N b ηBits .visitList).Saves c z req) :
+    ∃ r, req = listVisitAsk r := by
+  change (if c.query.isSome then
+    ∃ r, (descriptorKeptVisitProc m l K N).Saves (c.query.getD ⟨0, 0, 0⟩) z r ∧
+      req = listVisitAsk r else False) at hs
+  split at hs
+  · obtain ⟨r, _, hr⟩ := hs
+    exact ⟨r, hr⟩
+  · exact hs.elim
+
+private theorem controller_calls {m l K N b ηBits : ℕ} {c : Context m} {k : Kind}
+    {z : (controller m l K N b ηBits k).Z} {req : Request K} {q : KeptVisitInput}
+    (hq : c.query = some q) (hs : (controller m l K N b ηBits k).Saves c z req) :
+    k.calls req := by
+  cases k with
+  | enterRow =>
+    obtain ⟨_, _, _, rfl⟩ := entry_saves hs
+    exact trivial
+  | selectKept =>
+    obtain ⟨_, _, _, _, rfl, _, _⟩ := selection_saves hs
+    exact trivial
+  | retain =>
+    obtain ⟨_, _, _, _, _, rfl, _, _⟩ := retention_saves hs
+    exact trivial
+  | representative =>
+    obtain ⟨_, _, hroute, _⟩ := (representative_charge m l K N b ηBits).choose_spec hs
+    rcases hroute with rfl | rfl | ⟨_, _, rfl⟩ <;> trivial
+  | compare =>
+    change (if c.query.elim false (KeptVisitInput.validCandidate m l K N) then
+      ∃ r, candidateEqProc.Saves () z r ∧ req = .compare r else False) at hs
+    split at hs
+    · obtain ⟨r, _, rfl⟩ := hs
+      exact trivial
+    · exact hs.elim
+  | visitCandidate =>
+    change (if c.query.isSome then
+      ∃ r, (descriptorCandidateRouteProc m l K N).Saves (c.query.getD ⟨0, 0, 0⟩) z r ∧
+        req = .visit r else False) at hs
+    simp only [hq, Option.isSome_some, ↓reduceIte, Option.getD_some] at hs
+    obtain ⟨r, _, rfl⟩ := hs
+    exact trivial
+  | visitList =>
+    obtain ⟨r, rfl⟩ := listVisit_calls hs
+    cases r <;> trivial
+  | enterVisit =>
+    change (if !decide ((c.query.getD ⟨0, 0, 0⟩).budget = 0) then
+      (controller m l K N b ηBits .visitList).Saves c z req else False) at hs
+    split at hs
+    · obtain ⟨r, rfl⟩ := listVisit_calls hs
+      cases r <;> trivial
+    · exact hs.elim
+  | descriptor κ =>
+    obtain ⟨r, _, rfl, _, _⟩ := descriptor_saves hs
+    exact trivial
+  | visitDescriptor κ =>
+    let visit := DescriptorTerminal.visitProc K (false, (0 : ZMod 2)) (fun _ => true)
+    change (if c.query.isSome then
+      ∃ r, (visit κ).Saves () z r ∧ req = descriptorVisitAsk r else False) at hs
+    simp only [hq, Option.isSome_some, ↓reduceIte] at hs
+    obtain ⟨r, _, rfl⟩ := hs
+    unfold descriptorVisitAsk
+    split <;> trivial
+
+private theorem controller_local_charge (m l K N b ηBits : ℕ) (k : Kind) :
+    ∃ C : ℕ, ∀ {c : Context m} {p : KeptVisitInput}
+      {z : (controller m l K N b ηBits k).Z} {req : Request K},
+      c.query = some p → p.producingGroup < groups p.budget →
+      (controller m l K N b ηBits k).Saves c z req →
+      ((controller m l K N b ηBits k).enc z).length + (encRequest K req).length + 1 ≤
+        C * p.slack := by
+  cases k with
+  | enterRow =>
+    refine ⟨(encRequest K (.row .select)).length + 1, fun {c p z req} _ _ h => ?_⟩
+    obtain ⟨_, _, _, rfl⟩ := entry_saves h
+    change 0 + (encRequest K (.row .select)).length + 1 ≤ _
+    rw [Nat.zero_add]
+    exact Nat.le_mul_of_pos_right _ p.slack_pos
+  | enterVisit => exact enterVisit_charge m l K N b ηBits
+  | selectKept =>
+    obtain ⟨C, hC⟩ := descriptorKeptMotionProc_saves m l K N
+    refine ⟨C + 1, fun {c p z req} hp hg h => ?_⟩
+    obtain ⟨p', q, z', hp', rfl, hs, he⟩ := selection_saves h
+    cases hp.symm.trans hp'
+    have hlen : (encRequest K (.kept q)).length = (encKeptMotionRequest q).length + 1 := rfl
+    rw [← he, hlen, Nat.add_mul, one_mul]
+    have hlocal := (hC hg hs).2
+    change _ ≤ C * p.slack at hlocal
+    have := KeptVisitInput.slack_pos p
+    omega
+  | retain =>
+    obtain ⟨C, hC⟩ := retention_charge m l K N b ηBits
+    exact ⟨C, fun hp _ h => by simpa only [hp, Option.map_some, Option.getD_some] using hC h⟩
+  | representative =>
+    obtain ⟨C, hC⟩ := representative_charge m l K N b ηBits
+    refine ⟨C, fun hp _ h => ?_⟩
+    obtain ⟨p', hp', _, hlocal⟩ := hC h
+    cases hp.symm.trans hp'
+    exact hlocal
+  | compare =>
+    refine ⟨312 + Nat.card CandidateEqRequest, fun {c p z req} _ _ h => ?_⟩
+    exact (comparison_charge h).trans (Nat.le_mul_of_pos_right _ p.slack_pos)
+  | visitCandidate =>
+    obtain ⟨C, hC⟩ := candidateVisit_charge m l K N b ηBits
+    exact ⟨C, fun hp _ h => by simpa only [hp, Option.map_some, Option.getD_some] using hC h⟩
+  | visitList => exact listVisit_charge m l K N b ηBits
+  | descriptor κ =>
+    obtain ⟨C, hC⟩ := DescriptorTerminal.proc_lengths K false (!·)
+    refine ⟨C + 3, fun {c p z req} _ _ h => ?_⟩
+    obtain ⟨q, z', rfl, _, he⟩ := descriptor_saves h
+    have hlen : (encRequest K (.descriptor q)).length =
+        (encFinite (DescriptorTerminal.Request K) q).length + 2 := rfl
+    rw [← he, hlen]
+    have hlocal : ((DescriptorTerminal.proc K κ).enc z').length +
+        (encFinite (DescriptorTerminal.Request K) q).length ≤ C := hC κ z' q
+    exact (show _ ≤ C + 3 by omega).trans (Nat.le_mul_of_pos_right _ p.slack_pos)
+  | visitDescriptor κ =>
+    obtain ⟨C, hC⟩ := descriptorVisit_charge m l K N b ηBits
+    exact ⟨C, fun hp _ h => hC hp h⟩
+
 /-- Entering a row at clock zero returns failure and preserves the shared state. -/
 theorem entry_runs_zero {State : Type} {m l K N b ηBits : ℕ} {c : Context m} {p : KeptVisitInput}
     (h : c.query = some p) (hz : p.budget = 0)
@@ -1915,6 +2169,110 @@ theorem Invocation.reconstruct_cons {α : Type} {m l K N b ηBits : ℕ}
       (Invocation.reconstruct p rounds init ((f.1, waiting), a)).step p rounds N q := by
   simp only [Invocation.reconstruct, Invocation.step, ProcSystem.reconstruct_cons, scopeAction]
   rfl
+
+private theorem Invocation.query_base {i : Invocation m K} {q : KeptVisitInput}
+    (hq : i.context.query = some q) :
+    ∃ r, i.base.row = some r ∧ r.query.budget = q.budget ∧
+      r.query.producingGroup = q.producingGroup := by
+  cases hs : i.request.comparisonSide with
+  | none =>
+    obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.mp
+      (show i.base.row.map Row.query = some q by
+        simpa only [Invocation.context, hs, Context.query] using hq)
+    exact ⟨r, hr, rfl, rfl⟩
+  | some right =>
+    cases hp : i.pair with
+    | none => simp [Invocation.context, hs, hp, Context.query] at hq
+    | some pair =>
+      obtain ⟨current, earlier⟩ := pair
+      cases hr : i.base.row with
+      | none => simp [Invocation.context, hs, hp, Context.query, Context.replayKept, hr] at hq
+      | some r =>
+        simp only [Invocation.context, hs, hp, Context.query, Context.replayKept, hr,
+          Option.bind_some, Row.kept, earlierList, Bool.false_and, Bool.false_eq_true,
+          ↓reduceIte, Option.map_some, Option.some.injEq] at hq
+        subst q
+        refine ⟨r, rfl, (keptMotionContext_budget _ _).symm, ?_⟩
+        simp only [keptMotionContext_producingGroup]
+
+private theorem Context.step_rowLocation {c : Context m} {r target : Row m}
+    (p : EstimatorParams) (rounds N : ℕ) {req : Request K} (hr : c.row = some r)
+    (ht : (c.step p rounds N req).row = some target) :
+    (target.query.budget = r.query.budget ∧
+      ((target.query.producingGroup = r.query.producingGroup ∧ req.onReplay.staysInGroup) ∨
+        target.query.producingGroup + 1 = r.query.producingGroup)) ∨
+      target.query.budget + r.slack ≤ r.query.budget := by
+  cases he : req.onReplay with
+  | kept k =>
+    simp only [step, he, replay, replayKept, hr, Option.bind_some] at ht
+    rcases k with k | i | i
+    · change some {r with query := keptMotionContext r.query (.inl k)} = some target at ht
+      cases ht
+      exact .inl ⟨keptMotionContext_budget _ _, .inl ⟨keptMotionContext_producingGroup _ _, rfl⟩⟩
+    · have hpos : 0 < r.query.producingGroup := by
+        by_contra! hzero
+        simp [Row.kept, earlierList, show r.query.producingGroup = 0 by omega] at ht
+      have hn : r.query.producingGroup ≠ 0 := Nat.ne_of_gt hpos
+      simp only [Row.kept, earlierList, Bool.true_and, beq_iff_eq, hn, ↓reduceIte,
+        Option.some.injEq] at ht
+      subst target
+      refine .inl ⟨keptMotionContext_budget _ _, .inr ?_⟩
+      simp only [keptMotionContext_producingGroup]
+      omega
+    · change some {r with query := keptMotionContext r.query (.inr (.inr i))} = some target at ht
+      cases ht
+      exact .inl ⟨keptMotionContext_budget _ _, .inl ⟨keptMotionContext_producingGroup _ _, rfl⟩⟩
+  | descriptor d =>
+    cases hd : d.delegatesTerminal
+    · simp only [step, he, replay, replayDescriptor, hd, Bool.false_eq_true, ↓reduceIte, hr,
+        Option.some.injEq] at ht
+      subst target
+      exact .inl ⟨rfl, .inl ⟨rfl, by simp [Request.staysInGroup, hd]⟩⟩
+    · simp only [step, he, replay, replayDescriptor, hd, ↓reduceIte] at ht
+      obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.mp ht
+      exact .inr (c.terminalRead_drop p rounds N d hr ha)
+  | row | retention | candidate | compare | visit =>
+    simp only [step, he, replay, hr, Option.some.injEq] at ht
+    subst target
+    exact .inl ⟨rfl, .inl ⟨rfl, rfl⟩⟩
+
+/-- The forward stack uses the reconstructed budget and group, and a tier for the active
+operation. An absent row or an out-of-range group has rank zero. -/
+def Invocation.rank (i : Invocation m K) : ℕ :=
+  i.base.row.elim 0 fun r =>
+    if h : r.query.producingGroup < groups r.query.budget then
+      (⟨r.query.budget, ⟨r.query.producingGroup, h⟩, i.request.tier m⟩ : RowCallLevel 8).rank
+    else 0
+
+private theorem Invocation.slack_add_rank_step_le (p : EstimatorParams) (rounds N : ℕ)
+    {i : Invocation m K} {k : Kind} {req : Request K} {q : KeptVisitInput}
+    (hvalid : i.base.ValidGroup) (hq : i.context.query = some q)
+    (hk : kind m i.request = some k) (hc : k.calls req) :
+    q.slack + (i.step p rounds N req).rank ≤ i.rank := by
+  obtain ⟨r, hr, hb, hg⟩ := query_base hq
+  have hrg := hvalid r (Option.mem_def.mpr hr)
+  let parent : RowCallLevel 8 := ⟨r.query.budget, ⟨r.query.producingGroup, hrg⟩, k.tier⟩
+  have hparent : i.rank = parent.rank := by simp [rank, hr, hrg, Request.tier, hk, parent]
+  have hslack : q.slack = parent.slack := by
+    simp [parent, RowCallLevel.slack, KeptVisitInput.slack, hb, hg]
+  rw [hslack, hparent]
+  cases ht : (i.base.step p rounds N req).row with
+  | none => simpa [rank, Invocation.step, ht] using parent.slack_le_rank
+  | some target =>
+    have htg := i.base.validGroup_step p rounds N req hvalid target (Option.mem_def.mpr ht)
+    let child : RowCallLevel 8 :=
+      ⟨target.query.budget, ⟨target.query.producingGroup, htg⟩, req.tier m⟩
+    have hchild : (i.step p rounds N req).rank = child.rank := by
+      simp [rank, Invocation.step, ht, htg, child]
+    rw [hchild]
+    apply RowCallLevel.slack_add_rank_le
+    rcases Context.step_rowLocation p rounds N hr ht with ⟨hb', hrank⟩ | hdrop
+    · refine .inl ⟨hb', ?_⟩
+      rcases hrank with ⟨hg', hlocal⟩ | hprev
+      · refine .inl ⟨hg', (Kind.calls_replay_cases hc m).resolve_right ?_⟩
+        simp [hlocal]
+      · exact .inr hprev
+    · exact .inr hdrop
 
 /-- The reconstructed stack registers followed by the shared state. -/
 noncomputable abbrev encLeafInput {State : Type} (m l K N b ηBits : ℕ)
@@ -2478,5 +2836,95 @@ noncomputable def system {α : Type} (m l K N b ηBits rounds : ℕ) (p : Estima
         cases hn : stack.1.isNoop <;> cases ho : requestLocalOp stack.1 <;>
           simp [hq, hn, ho, replay]
       | some restore => cases restore <;> simp [hq] }
+
+section FrameCharge
+
+variable {α : Type} {encA : α ↪ List Bool} (F : PairedTimeLayerFamily encA)
+  (m l K N b ηBits rounds : ℕ) (p : EstimatorParams) (widths : α → VertexWidths)
+  (hw : ComputableInSpace widths encA encVertexWidths fun a => Nat.log2 (encA a).length)
+  (hwidth : (fun a => (widths a).size) ≼ fun a => Nat.log2 (encA a).length)
+  (init : α → Context m)
+  (hinit : ComputableInSpace init encA encContext fun a => Nat.log2 (encA a).length)
+  (depth : ℕ) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+  (henv : ∀ a, (init a).ValidEnvironment) (hgroup : ∀ a, (init a).ValidGroup)
+  (hkind : ∀ a, ∀ r ∈ (init a).row, r.task.kind.depth rounds ≤ depth)
+  (read : (Stack m l K N b ηBits × ℕ × VertexMemory) × α → Reply K × ℕ × VertexMemory)
+  (hread : ComputableInSpace read
+    (encPair (encLeafInput m l K N b ηBits (encPair encNat encVertexMemory)) encA)
+    (encPair (encReply K) (encPair encNat encVertexMemory)) fun s =>
+      (encLeafInput m l K N b ηBits (encPair encNat encVertexMemory) s.1).length +
+        Nat.log2 (encA s.2).length)
+
+local notation "P" =>
+  system m l K N b ηBits rounds p encA F widths hw hwidth init hinit depth hN hdepth
+    henv hgroup hkind read hread
+
+/-- A suspended forward controller pays from the incoming request and the current group's
+slack. The charge includes the actual encoded frame, its stack delimiter, and twice the
+outgoing request length for its next suspension. -/
+private theorem system_frame_charge :
+    ∃ C : ℕ, ∀ {i : Invocation m K} {q : KeptVisitInput} {k : (P).κ}
+      {z : ((P).proc k).Z} {req : Request K},
+      i.context.query = some q → q.producingGroup < groups q.budget →
+      ((P).proc k).Saves i z req →
+      ((P).encFrame (i.request, some ⟨k, z⟩)).length + 1 + 2 * (encRequest K req).length ≤
+        2 * (encRequest K i.request).length + C * q.slack := by
+  let cost := fun k : Kind => (controller_local_charge m l K N b ηBits k).choose
+  let C := (Finset.univ : Finset Kind).sup cost
+  refine ⟨2 * C + (2 * Nat.card Kind + 4), fun {i q k z req} hq hg hs => ?_⟩
+  change Kind at k
+  have hk : cost k ≤ C := Finset.le_sup (f := cost) (Finset.mem_univ k)
+  have hlocal := ((controller_local_charge m l K N b ηBits k).choose_spec hq hg
+    (show (controller m l K N b ηBits k).Saves i.context z req from hs)).trans
+      (Nat.mul_le_mul_right q.slack hk)
+  have htag := (length_encFinite_lt k).le
+  have hconst := Nat.le_mul_of_pos_right (2 * Nat.card Kind + 4) q.slack_pos
+  have hf : ((P).encFrame (i.request, some ⟨k, z⟩)).length =
+      2 * (encRequest K i.request).length + 2 * (encFinite Kind k).length +
+        ((controller m l K N b ηBits k).enc z).length + 3 :=
+    (P).length_encFrame_some i.request k z
+  rw [hf, Nat.add_mul, Nat.mul_assoc]
+  change 2 * (encRequest K i.request).length + 2 * (encFinite Kind k).length +
+      ((controller m l K N b ηBits k).enc z).length + 3 + 1 + 2 * (encRequest K req).length ≤ _
+  omega
+
+/-- The active invocation reserves space for the request it will save, plus the
+remaining slack charges of its call chain. -/
+def Invocation.need {m K : ℕ} (i : Invocation m K) (charge : ℕ) : ℕ :=
+  2 * (encRequest K i.request).length + charge * i.rank
+
+/-- Every suspended forward call decreases the reconstructed rank and pays for its full
+encoded frame and stack delimiter from the decrease in available space. This includes
+same-group catalytic phases, earlier groups, and lower-budget descriptor reads. -/
+theorem system_call_charge :
+    ∃ C : ℕ, ∀ {i : Invocation m K} {q : KeptVisitInput} {k : (P).κ}
+      {z : ((P).proc k).Z} {req : Request K},
+      i.base.ValidGroup → i.context.query = some q → (P).kind i.request = some k →
+      ((P).proc k).Saves i z req →
+      (i.step p rounds N req).rank < i.rank ∧
+      ((P).encFrame (i.request, some ⟨k, z⟩)).length + 1 + (i.step p rounds N req).need C ≤
+        i.need C := by
+  obtain ⟨C, hC⟩ := system_frame_charge F m l K N b ηBits rounds p widths hw hwidth init hinit
+    depth hN hdepth henv hgroup hkind read hread
+  refine ⟨C, fun {i q k z req} hvalid hq hk hs => ?_⟩
+  change Kind at k
+  obtain ⟨root, hr, hb, hg⟩ := Invocation.query_base hq
+  have hgroup' : q.producingGroup < groups q.budget := by
+    simpa only [hb, hg] using hvalid root (Option.mem_def.mpr hr)
+  have hroute := controller_calls hq
+    (show (controller m l K N b ηBits k).Saves i.context z req from hs)
+  have hdrop := Invocation.slack_add_rank_step_le p rounds N hvalid hq hk hroute
+  have hcharge := hC hq hgroup' hs
+  have hslack := q.slack_pos
+  have hpay := Nat.mul_le_mul_left C hdrop
+  rw [Nat.mul_add] at hpay
+  refine ⟨by omega, ?_⟩
+  simp only [Invocation.need]
+  change
+    ((P).encFrame (i.request, some ⟨k, z⟩)).length + 1 +
+      (2 * (encRequest K req).length + C * (i.step p rounds N req).rank) ≤ _
+  omega
+
+end FrameCharge
 
 end Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal
