@@ -33,7 +33,7 @@ open Cslib.WordRAM Cslib.WordRAM.Realization Cslib.Algorithms.WordRAM.EdmondsKar
 
 /-- A dense unit-capacity network for multi-source/multi-target search. The first two
 vertices are the added source and sink. The original vertices follow in index order. -/
-def searchNetwork {n : ℕ} (T : ExchTables (Fin n)) : Network (Fin (2 + n)) where
+@[expose] def searchNetwork {n : ℕ} (T : ExchTables (Fin n)) : Network (Fin (2 + n)) where
   s := Fin.castAdd n 0
   t := Fin.castAdd n 1
   cap u v := match finSumFinEquiv.symm u, finSumFinEquiv.symm v with
