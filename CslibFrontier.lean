@@ -1374,6 +1374,7 @@ public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Ba
 public import CslibFrontier.DataStructure.FusionTree.WordRAM.Parameters
 public import CslibFrontier.Foundations.BooleanAnalysis.IncidenceExpansion
 public import CslibFrontier.Foundations.Analysis.SpecialFunctions.Trigonometric.Basic
+public import CslibFrontier.Computability.Complexity.Problems.CSP.PlanarSAT
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Dealing.ProgramSize
 public import CslibFrontier.Foundations.Data.Code.InterleavedCurve
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.ListsUpTo
@@ -4333,6 +4334,7 @@ public import CslibFrontier.Logics.FirstOrder.Ordered.Projection.Reduction
 public import CslibFrontier.Computability.Communication.Nondeterministic.ExtensionComplexity
 public import CslibFrontier.Computability.Complexity.Classes.ApproximationSchemes
 public import CslibFrontier.Computability.Probabilistic.Sampling.BitString
+public import CslibFrontier.Computability.Complexity.Problems.CSP.PlanarSAT.Hardness
 public import CslibFrontier.Computability.Streaming.Distinctness
 public import CslibFrontier.Foundations.Data.List.SortBy
 public import CslibFrontier.Computability.PCP.TwoProverGame.LowIndividualDegree.InductionBase
