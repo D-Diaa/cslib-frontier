@@ -744,15 +744,15 @@ private theorem CompiledLayerControllerWorkspace.ready {core capacity k q : ℕ}
   let tapes := controllerRouteBlock n k q
   let route := layerValueRoute (layerControllerValueTapes tapes)
   have hPlace := controllerCommandPlacement n k q
-  obtain ⟨hInput, hOutput⟩ := hReady.1.inputOutput
-  refine ⟨⟨⟨hInput, hOutput, ?_, ?_⟩, ?_, ?_, ?_, ?_⟩, hReady.1, ?_⟩
+  obtain ⟨hInput, hOutput⟩ := hReady.sweep.inputOutput
+  refine ⟨⟨⟨hInput, hOutput, ?_, ?_⟩, ?_, ?_, ?_, ?_⟩, hReady.sweep, ?_⟩
   · intro j
     fin_cases j
     · exact hReady.blank_at (bank.registers 0)
         (show n ≤ n + 8 + (k + 1) by omega)
         (show n + 8 + (k + 1) ≠ n + 2 by omega) (by change n + 8 + (k + 1) ≠ _; omega)
     · change cfg.tapes.workTapes (bank.registers 1) = _
-      rw [(hReady.2 (bank.registers 1) (hPlace.registerOutside 1)).1]
+      rw [(hReady.outer (bank.registers 1) (hPlace.registerOutside 1)).1]
       change tapeOfList (if n + 8 + (k + 1 + 1) + (q + 1 + 1) = n + 2 then _ else
         if n + 8 + (k + 1 + 1) + (q + 1 + 1) = n + 8 + (k + 1 + 1) + (q + 1 + 1)
           then _ else []) = _
@@ -763,14 +763,14 @@ private theorem CompiledLayerControllerWorkspace.ready {core capacity k q : ℕ}
         (by change n + 8 + (k + 1 + 1) + (q + 1 + 1) + 1 ≠ n + 2; omega)
         (by change n + 8 + (k + 1 + 1) + (q + 1 + 1) + 1 ≠ _; omega)
     · change cfg.tapes.workTapes (bank.registers 3) = _
-      rw [(hReady.2 (bank.registers 3) (hPlace.registerOutside 3)).1]
+      rw [(hReady.outer (bank.registers 3) (hPlace.registerOutside 3)).1]
       change tapeOfList (if n + 2 = n + 2 then _ else _) = _
       rw [ite_eq_left rfl]
       rfl
   · intro j
     fin_cases j
     · change cfg.tapes.workTapePos (bank.registers 0) = _
-      rw [(hReady.2 (bank.registers 0) (hPlace.registerOutside 0)).2]
+      rw [(hReady.outer (bank.registers 0) (hPlace.registerOutside 0)).2]
       change (if n + 8 + (k + 1) = n + 8 + (k + 1) ∨ _ then (1 : ℤ) else 0) = 1
       simp
     · exact hReady.origin_at (bank.registers 1)
@@ -1179,8 +1179,7 @@ private theorem CompiledLayerControllerCompletion.finish {core capacity k q : �
       layout marker width cfg context) :
     CompiledLayerControllerCompletion (capacity := capacity) (k := k) (q := q)
       layout marker width (Loop.finish cfg) context := by
-  refine ⟨h.1, ?_, h.2.2⟩
-  exact h.2.1.congr rfl rfl
+  exact ⟨h.tally_origin, h.cleared.sweep.congr rfl rfl, h.cleared.outer⟩
 
 /-- Loaded words and the reset marker do not change the one-cell framing origins. -/
 private theorem layerSweepEntry_headRadius {core capacity : ℕ} (layout : ReplayVisitLayout core)
@@ -5013,7 +5012,7 @@ private theorem CompiledLayerControllerWorkspace.withState
     (h : CompiledLayerControllerWorkspace k q layout marker width cfg regs) (state : Option T) :
     CompiledLayerControllerWorkspace k q layout marker width
       ⟨cfg.tapes.withState state, cfg.stack⟩ regs :=
-  ⟨h.1.congr rfl rfl, h.2⟩
+  ⟨h.sweep.congr rfl rfl, h.outer⟩
 
 private theorem CompiledLayerControllerCompletion.withState
     {core capacity k q : ℕ} {S T : Type}
