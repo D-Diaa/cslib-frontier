@@ -26,21 +26,6 @@ namespace Cslib.Algorithms.WordRAM.MatroidIntersection
 open Cslib.Reachability Cslib.Algorithms.Lean.Matroid Cslib.Algorithms.Lean.MaxFlow
 open Cslib.Algorithms.WordRAM.ResidualBfs
 
-private theorem walk_iff_residual_chain {n : ℕ} (T : ExchTables (Fin n)) (p : List (Fin n)) :
-    let N := searchNetwork T
-    let f := Network.Flow.zero N
-    IsSrcTgtWalk (List.finRange n) T.arc T.src T.tgt p ↔
-      (N.s :: (p.map (Fin.natAdd 2) ++ [N.t])).IsChain (fun a b => 0 < f.resCap a b) := by
-  intro N f
-  cases p with
-  | nil => simp [IsSrcTgtWalk, N, f, Network.Flow.resCap, searchNetwork]
-  | cons a l =>
-    simp only [List.map_cons, List.cons_append, List.isChain_cons_cons]
-    rw [← List.cons_append, ← List.map_cons, List.isChain_append, List.isChain_map]
-    rw [List.getLast?_map, List.getLast?_eq_some_getLast (List.cons_ne_nil a l)]
-    simp [IsSrcTgtWalk, IsWalk, N, f, Network.Flow.resCap, searchNetwork, Nat.pos_iff_ne_zero]
-    tauto
-
 private theorem path_eq_lift {n : ℕ} (T : ExchTables (Fin n)) (q : List (Fin (2 + n)))
     (hs : q.head? = some (searchNetwork T).s) (ht : q.getLast? = some (searchNetwork T).t)
     (hnd : q.Nodup) :
@@ -78,28 +63,23 @@ theorem exists_shortestWalk_of_predecessors {n : ℕ} (T : ExchTables (Fin n)) (
       p.Nodup ∧ (1 :: (p.reverse.map (fun i => i.val + 2) ++ [0])).IsChain
         (fun a b => mem (P + a) = b) := by
   intro N f hreach hpred
-  let par (v : Fin (2 + n)) : Fin (2 + n) :=
-    if h : mem (P + v.val) < 2 + n then ⟨mem (P + v.val), h⟩ else v
-  have hp (v : Fin (2 + n)) (hv : 0 < f.resDist v) (hl : f.resDist v < 2 + n) :
-      mem (P + v.val) = (par v).val ∧
-      f.resDist (par v) + 1 = f.resDist v ∧ 0 < f.resCap (par v) v := by
-    obtain ⟨u, hu, hd, hc⟩ := hpred v hv hl
-    have hpu : par v = u := by simp [par, hu, u.isLt]
-    rw [hpu]
-    exact ⟨hu, hd, by simpa [f, Network.Flow.resCap] using hc⟩
-  obtain ⟨hs, -, hnd, harcs⟩ := buildPath_props f par (fun x hx hl => (hp x hx hl).2)
-    _ N.t hreach rfl
+  choose! par hmem hdist hcap using hpred
+  have hpar (v : Fin (2 + n)) (hv : 0 < f.resDist v) (hl : f.resDist v < 2 + n) :
+      f.resDist (par v) + 1 = f.resDist v ∧ 0 < f.resCap (par v) v :=
+    ⟨hdist v hv hl, by simpa [f, Network.Flow.resCap] using hcap v hv hl⟩
+  obtain ⟨hs, -, hnd, harcs⟩ := buildPath_props f par hpar _ N.t hreach rfl
   obtain ⟨p, heq⟩ := path_eq_lift T _ hs (buildPath_getLast? par _ N.t) hnd
   have length_eq := length_pathArcs_buildPath par (f.resDist N.t) N.t
   rw [heq] at length_eq hnd harcs
-  refine ⟨p, ⟨(walk_iff_residual_chain T p).mpr
+  refine ⟨p, ⟨(isSrcTgtWalk_iff_searchNetwork_chain T p).mpr
     (List.isChain_iff_forall_mem_consecutivePairs.mpr harcs), ?_⟩,
     List.Nodup.of_map _ (List.nodup_append.mp hnd.tail).1, ?_⟩
   · intro q hq
+    have hc := (isSrcTgtWalk_iff_searchNetwork_chain T q).mp hq
     have bound := f.resDist_le_add_length_pathArcs (u := N.s) (w := N.t)
       (q := N.s :: (q.map (Fin.natAdd 2) ++ [N.t])) rfl
       (List.getLast?_eq_some_iff.mpr ⟨N.s :: _, rfl⟩)
-      (List.isChain_iff_forall_mem_consecutivePairs.mp ((walk_iff_residual_chain T q).mp hq))
+      (List.isChain_iff_forall_mem_consecutivePairs.mp hc)
     rw [f.resDist_source, Nat.zero_add] at bound
     simp only [List.length_consecutivePairs, List.length_cons, List.length_append, List.length_map,
       Nat.add_sub_cancel] at length_eq bound
@@ -109,10 +89,10 @@ theorem exists_shortestWalk_of_predecessors {n : ℕ} (T : ExchTables (Fin n)) (
       induction k generalizing v with
       | zero => exact .singleton _
       | succ k ih =>
-        obtain ⟨hmem, hd, -⟩ := hp v (by omega) (by omega)
+        have hd := hdist v (by omega) (by omega)
         rw [buildPath]
         apply (ih (par v) (by omega) (by omega)).append (.singleton _)
-        simpa [buildPath_getLast?] using hmem
+        simpa [buildPath_getLast?] using hmem v (by omega) (by omega)
     have hc := stored _ N.t hreach rfl
     rw [heq] at hc
     have words := (List.isChain_map (R := fun a b => mem (P + b) = a) Fin.val).mpr hc
