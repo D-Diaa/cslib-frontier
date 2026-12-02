@@ -1946,6 +1946,7 @@ public import CslibFrontier.Crypto.Protocols.UC.Constructions.JointStateSignatur
 public import CslibFrontier.Crypto.Protocols.VOLE.MaskedMulCheck
 public import CslibFrontier.Algorithms.WordRAM.PPZ.Round
 public import CslibFrontier.Algorithms.ThreeSum.ThreeSets
+public import CslibFrontier.Computability.Complexity.Classes.QPH
 public import CslibFrontier.DataStructure.HashFamily.Memory
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.ChanHe.TraversalStep
 public import CslibFrontier.Computability.Complexity.Problems.RationalIntegerProgramming
@@ -7263,6 +7264,7 @@ public import CslibFrontier.Logics.Propositional.CNF.LRATRelabel
 public import CslibFrontier.Computability.Circuit.Monotone.Clique.Closure.Negative
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinct.Dispatch.TailSlabOps
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
+public import CslibFrontier.Foundations.Quantum.DensityMatrix.Product
 public import CslibFrontier.Crypto.Computational.SIS.Module.MatrixSampling
 public import CslibFrontier.Foundations.Combinatorics.Expander.PathInterpolation
 public import CslibFrontier.Crypto.Primitives.PRG.NisanWigderson.AmpGeneratorDeMorgan
@@ -8449,6 +8451,7 @@ public import CslibFrontier.Logics.Propositional.Resolution.Interpolation.Extrac
 public import CslibFrontier.Algorithms.Lean.Query.MinimumSpanningForest.PathMaxima.ChainMaxima
 public import CslibFrontier.DataStructure.CountMin.Basic
 public import CslibFrontier.Foundations.Geometry.Polygonal.ComplexMul
+public import CslibFrontier.Computability.Circuit.Quantum.Quantified
 public import CslibFrontier.MachineLearning.PACLearning.Compression.Order
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.ParameterSelecting.Slow
 public import CslibFrontier.Computability.Circuit.Boolean.SeedFixing
