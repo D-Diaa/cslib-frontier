@@ -26,8 +26,8 @@ example :
 example :
     retentionInputRequest ⟨true, 2, 6⟩ (some (0, 6)) = none ∧
       retentionInputRequest ⟨true, 2, 6⟩ (some (1, 5)) = none ∧
-      retentionInputRequest ⟨true, 2, 6⟩ (some (1, 6)) = some (true, 0) ∧
-      retentionInputRequest ⟨false, 2, 6⟩ (some (0, 6)) = some (false, 6) := by
+      retentionInputRequest ⟨true, 2, 6⟩ (some (1, 6)) = some (1, 0) ∧
+      retentionInputRequest ⟨false, 2, 6⟩ (some (0, 6)) = some (0, 6) := by
   decide
 
 private theorem query_space :
