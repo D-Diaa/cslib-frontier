@@ -369,8 +369,8 @@ example :
       DescriptorTerminal.kindAt 3 ((descriptor 3 0 0).toNat 2 2) = none := by
   decide
 
--- A copy's final child goes to row entry and reconstructs the earlier clock. A paired
--- left move stays a leaf, and an earlier-list request at group zero is rejected.
+-- A copy extends both suffixes when it enters the lower-clock row. A paired left move
+-- stays a leaf, and an earlier-list request at group zero is rejected.
 example :
     let c : ForwardTerminal.Context 3 := ⟨11, copyActionParams.roof,
       some ⟨copyActionTask, env, ⟨3, 0, copyActionDescriptor.toNat 2 2⟩⟩⟩
@@ -382,6 +382,7 @@ example :
       ForwardTerminal.kind 3 left = none ∧ left.keepsScope = false ∧
       child.modulus = 11 ∧
       (child.query.map fun x => (x.budget, x.producingGroup)) = some (1, 0) ∧
+      (child.row.map fun r => (r.task.frame.ss, r.task.frame.st)) = some ([1], [3]) ∧
       (c.step copyActionParams 3 2 underflow).row.isNone := by
   decide
 

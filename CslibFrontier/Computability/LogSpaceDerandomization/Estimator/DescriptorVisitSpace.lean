@@ -52,6 +52,12 @@ def move (F : RowFrameData) (P b : ℕ) (w : List (Letter 3)) (σ : EnvData 3) :
 
 variable {HP : FourthRootHierarchyParams 16 1 16 32 8} {P : ℕ} [Fact P.Prime]
 
+/-- Moving stored data from a field environment preserves its canonical representation. -/
+theorem move_ofEnv (F : RowFrameData) (b : ℕ) (w : List (Letter 3)) (σ : Environment P 3) :
+    F.move P b w (ofEnv σ) = ofEnv
+      (pairMove F.source F.terminal (side P F.u) (side P b) (w.map Letter.wrapped) σ) := by
+  rw [move, sideData_eq_side, sideData_eq_side, pairMoveData_ofEnv]
+
 private theorem endpointFits_ofEnv (k : ℕ) (role : Fin 3) (ss : List (ZMod P))
     (w : List (Letter 3)) (σ : Environment P 3) (v : ZMod P) :
     endpointFits P HP.m k role (ss.map ZMod.val) w (ofEnv σ) v.val = true ↔
@@ -92,7 +98,8 @@ theorem exactTarget_ofFrame (F : RowFrame P 3) (k : ℕ) (σ : Environment P 3) 
 /-- Moving a stored environment agrees with the descriptor's environment move. -/
 theorem move_ofFrame (F : RowFrame P 3) (b : ℕ) (w : List (Letter 3)) (σ : Environment P 3) :
     (ofFrame F).move P b w (ofEnv σ) = ofEnv (F.move b (w.map Letter.wrapped) σ) := by
-  simp only [move, ofFrame, sideData_eq_side, RowFrame.move, pairMoveData_ofEnv]
+  rw [move_ofEnv]
+  rfl
 
 variable {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
   {F : α → RowFrameData} {π b v : α → ℕ} {w : α → List (Letter 3)} {σ : α → EnvData 3}

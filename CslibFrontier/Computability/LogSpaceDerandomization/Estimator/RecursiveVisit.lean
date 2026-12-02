@@ -564,21 +564,51 @@ noncomputable def terminalReadCall (D : Desc m) (p : EstimatorParams) (τ : RowT
     else D.firstRowCall p τ rounds N M d P σ
   some ⟨r, endpointMap τ P σ v (copySymbol true D.kind)⟩
 
+private theorem terminalReadCall_row_cases (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) {r : TerminalReadCall m}
+    (h : D.terminalReadCall p τ rounds N M d P σ = some r) :
+    D.firstRowCall p τ rounds N M d P σ = some r.row ∨
+      D.secondRowCall p τ rounds N M d P σ = some r.row := by
+  obtain ⟨v, _, hrow⟩ := Option.bind_eq_some_iff.mp h
+  split at hrow
+  · obtain ⟨_, hr, he⟩ := Option.bind_eq_some_iff.mp hrow
+    cases he
+    exact Or.inr hr
+  · obtain ⟨_, hr, he⟩ := Option.bind_eq_some_iff.mp hrow
+    cases he
+    exact Or.inl hr
+
 /-- Every final child lookup reduces the table clock by at least the group's slack. -/
 theorem terminalReadCall_budget_add_slack_le (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
     (rounds N M d P : ℕ) (σ : EnvData 3) {r : TerminalReadCall m}
     (h : D.terminalReadCall p τ rounds N M d P σ = some r) : r.row.clock + d ≤ M := by
-  cases hc : D.visitContext p τ M d P σ with
-  | none => simp [terminalReadCall, hc] at h
-  | some v =>
-    simp only [terminalReadCall, hc, bind, Option.bind_some] at h
-    split at h
-    · obtain ⟨row, hr, he⟩ := Option.bind_eq_some_iff.mp h
-      obtain rfl := Option.some.inj he
-      exact D.secondRowCall_budget_add_slack_le p τ rounds N M d P σ hr
-    · obtain ⟨row, hr, he⟩ := Option.bind_eq_some_iff.mp h
-      obtain rfl := Option.some.inj he
-      exact D.firstRowCall_budget_add_slack_le p τ rounds N M d P σ hr
+  rcases terminalReadCall_row_cases D p τ rounds N M d P σ h with hr | hr
+  · exact D.firstRowCall_budget_add_slack_le p τ rounds N M d P σ hr
+  · exact D.secondRowCall_budget_add_slack_le p τ rounds N M d P σ hr
+
+/-- A final child lookup pays for any frame growth from the decrease in its table clock. -/
+theorem terminalReadCall_frameCost_add_clock_le (D : Desc m) (p : EstimatorParams)
+    (τ : RowTaskData m) (rounds N M d P : ℕ) (σ : EnvData 3) {r : TerminalReadCall m}
+    (hoff : D.offset < 2 * d) (h : D.terminalReadCall p τ rounds N M d P σ = some r) :
+    r.row.task.frameCost + RowTaskData.frameRate m * r.row.clock ≤
+      τ.frameCost + RowTaskData.frameRate m * M := by
+  have hg : r.row.task.frameCost ≤ τ.frameCost + RowTaskData.frameRate m * d := by
+    rcases terminalReadCall_row_cases D p τ rounds N M d P σ h with hr | hr
+    · exact D.firstRowCall_frameCost_le p τ rounds N M d P σ hoff hr
+    · exact D.secondRowCall_frameCost_le p τ rounds N M d P σ hoff hr
+  have hb := Nat.mul_le_mul_left (RowTaskData.frameRate m)
+    (D.terminalReadCall_budget_add_slack_le p τ rounds N M d P σ h)
+  rw [Nat.mul_add] at hb
+  omega
+
+/-- The final lookup stores the moved environment as canonical field representatives. -/
+theorem terminalReadCall_environment (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d : ℕ) {P : ℕ} [Fact P.Prime] (σ : Environment P 3) {r : TerminalReadCall m}
+    (h : D.terminalReadCall p τ rounds N M d P (ofEnv σ) = some r) :
+    ∃ σ' : Environment P 3, r.row.environment = ofEnv σ' := by
+  rcases terminalReadCall_row_cases D p τ rounds N M d P (ofEnv σ) h with hr | hr
+  · exact D.firstRowCall_environment p τ rounds N M d σ hr
+  · exact D.secondRowCall_environment p τ rounds N M d σ hr
 
 /-- Restore a copy visit's source from the current parent cursor and the descriptor. -/
 def copyVisitRestore (D : Desc m) (P x : ℕ) : ℕ :=

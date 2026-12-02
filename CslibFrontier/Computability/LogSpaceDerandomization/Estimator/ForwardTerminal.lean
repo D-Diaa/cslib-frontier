@@ -31,6 +31,8 @@ the exact descriptors are supplied as leaves.
 ## Main results
 
 * `kind_inSpace` and `step_inSpace` certify dispatch and replay in linear register space.
+* `Context.frameAllowance_reconstruct_le` bounds exponent and suffix growth by the initial
+  frame and clock. `Context.validEnvironment_step` preserves canonical field storage.
 * `selection_saves`, `descriptor_saves`, and `entry_saves` identify the suspended calls.
 -/
 
@@ -300,6 +302,117 @@ theorem Context.terminalRead_drop (p : EstimatorParams) (rounds N : ℕ)
     a.row.clock + r.slack ≤ r.query.budget := by
   simp only [terminalRead, hr, bind, Option.bind_some] at ha
   exact q.terminalChild_budget_add_slack_le _ _ _ rounds N _ _ _ _ ha
+
+private def Row.frameAllowance (r : Row m) : ℕ :=
+  r.task.frameCost + RowTaskData.frameRate m * r.query.budget
+
+private theorem Context.terminalRead_frameAllowance_le (p : EstimatorParams) (rounds N : ℕ)
+    (c : Context m) (q : DescriptorTerminal.Request K) {r : Row m} {a : Desc.TerminalReadCall m}
+    (hr : c.row = some r) (ha : c.terminalRead p rounds N q = some a) :
+    (Row.ofCall a.row).frameAllowance ≤ r.frameAllowance := by
+  have hoff : (Desc.ofNat m N r.slack r.query.ordinal).offset < 2 * r.slack :=
+    Nat.mod_lt _ (Nat.mul_pos (by decide) (dyadicSlack_pos _ _))
+  simp only [terminalRead, hr, bind, Option.bind_some] at ha
+  exact q.terminalChild_frameCost_add_clock_le _ _ _ rounds N _ _ _ _ hoff ha
+
+/-- Bound the reconstructed row's exponent and suffix registers together with the allowance
+for its remaining clock. A missing row has no frame to reconstruct. -/
+def Context.frameAllowance (c : Context m) : ℕ := (c.row.map Row.frameAllowance).getD 0
+
+/-- The allowance of the initial context is linear in its encoded length. The clock field
+is unary, so its value is already charged to that length. -/
+theorem Context.frameAllowance_le (c : Context m) :
+    c.frameAllowance ≤ (RowTaskData.frameRate m + 1) * (encContext c).length := by
+  cases h : c.row with
+  | none => simp [frameAllowance, h]
+  | some r =>
+    have hsize : (encRowTaskData r.task).length + r.query.budget ≤ (encContext c).length := by
+      simp only [encContext_apply, encContextFields, h, encOption_some, List.length_cons,
+        encRow_apply, encRowFields, encKeptVisitInput_apply, encKeptVisitInputFields,
+        length_encPair, encUnary_apply, List.length_replicate]
+      omega
+    have ht := r.task.frameCost_le_length.trans (show _ ≤ (encContext c).length by omega)
+    have hb : r.query.budget ≤ (encContext c).length := by omega
+    have hclock := Nat.mul_le_mul_left (RowTaskData.frameRate m) hb
+    simp only [frameAllowance, h, Option.map_some, Option.getD_some, Row.frameAllowance,
+      Nat.add_mul, Nat.one_mul]
+    omega
+
+/-- Replay never increases the allowance. Kept requests preserve the task and clock. A final
+descriptor delegation pays for the new task's register growth out of the elapsed clock. -/
+theorem Context.frameAllowance_step_le (p : EstimatorParams) (rounds N : ℕ)
+    (c : Context m) (q : Request K) : (c.step p rounds N q).frameAllowance ≤ c.frameAllowance := by
+  cases q with
+  | row => exact le_rfl
+  | kept q =>
+    cases hr : c.row with
+    | none => simp [Context.step, Context.replayKept, Context.frameAllowance, hr]
+    | some r =>
+      simp only [step, replayKept, frameAllowance, hr, Option.bind_some, Option.map_some,
+        Option.getD_some, Row.kept]
+      split
+      · exact Nat.zero_le _
+      · simp [Row.frameAllowance]
+  | descriptor q =>
+    simp only [step, replayDescriptor]
+    split
+    · cases h : c.terminalRead p rounds N q with
+      | none => exact Nat.zero_le _
+      | some a =>
+        cases hr : c.row with
+        | none => simp [Context.terminalRead, hr] at h
+        | some r =>
+          simpa only [frameAllowance, h, hr, Option.map_some, Option.getD_some, Function.comp_apply]
+            using c.terminalRead_frameAllowance_le p rounds N q hr h
+    · exact le_rfl
+
+/-- Full replay, including the active request, preserves the initial clock allowance on
+every encoded stack. The bound also covers malformed requests that clear the row. -/
+theorem Context.frameAllowance_reconstruct_le {α Z : Type} (p : EstimatorParams) (rounds N : ℕ)
+    (init : α → Context m) (a : α) (q : Request K) (waiting : List (Request K × Z)) :
+    Context.frameAllowance
+        (ProcSystem.reconstruct init (fun c q => c.step p rounds N q) ((q, waiting), a)) ≤
+      (init a).frameAllowance := by
+  induction waiting generalizing q with
+  | nil => exact (init a).frameAllowance_step_le p rounds N q
+  | cons f waiting ih =>
+    rw [ProcSystem.reconstruct_cons]
+    exact (Context.frameAllowance_step_le p rounds N _ q).trans (ih f.1)
+
+/-- Any row in the context stores a field environment using its canonical representatives. -/
+def Context.ValidEnvironment (c : Context m) : Prop :=
+  c.modulus.Prime ∧ ∀ r ∈ c.row, ∃ σ : Environment c.modulus 3, r.environment = ofEnv σ
+
+/-- Every replay step preserves the modulus and canonical storage of the row environment. -/
+theorem Context.validEnvironment_step (p : EstimatorParams) (rounds N : ℕ)
+    (c : Context m) (q : Request K) (hc : c.ValidEnvironment) :
+    (c.step p rounds N q).ValidEnvironment := by
+  cases q with
+  | row => exact hc
+  | kept q =>
+    refine ⟨hc.1, ?_⟩
+    intro r hr
+    obtain ⟨old, hold, hnew⟩ := Option.mem_bind_iff.mp hr
+    change old.kept q = some r at hnew
+    unfold Row.kept at hnew
+    split at hnew
+    · cases hnew
+    · cases hnew
+      exact hc.2 old hold
+  | descriptor q =>
+    simp only [step, replayDescriptor]
+    split
+    · refine ⟨hc.1, ?_⟩
+      intro r hr
+      obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.mp (Option.mem_def.mp hr)
+      cases ht : c.row with
+      | none => simp [Context.terminalRead, ht] at ha
+      | some old =>
+        obtain ⟨σ, hσ⟩ := hc.2 old (by simp [ht])
+        simp only [terminalRead, ht, bind, Option.bind_some, hσ] at ha
+        let _ : Fact c.modulus.Prime := ⟨hc.1⟩
+        exact q.terminalChild_environment _ _ _ rounds N _ _ σ ha
+    · exact hc
 
 section Space
 

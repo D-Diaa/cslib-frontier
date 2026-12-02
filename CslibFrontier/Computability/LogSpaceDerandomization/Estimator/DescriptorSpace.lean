@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Desc
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatPow
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LinearSpaceArith
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
 
 /-!
@@ -477,6 +478,109 @@ def DescKind.firstRowTask (κ : DescKind (Fin (m + 1))) (τ : RowTaskData m)
   | .exact => none
   | .copy i j => some (τ.copy P k i j)
 
+private def RowTaskData.maxExponent (τ : RowTaskData m) : ℕ :=
+  max τ.stage (max τ.frame.u (max τ.frame.a τ.frame.t))
+
+private noncomputable def RowTaskData.suffixWidth (τ : RowTaskData m) : ℕ :=
+  (encList encNat τ.frame.ss).length + (encList encNat τ.frame.st).length
+
+/-- The long registers of a stored row task: one binary exponent width for all four
+exponents, and the total encoded length of its two suffixes. -/
+noncomputable def RowTaskData.frameCost (τ : RowTaskData m) : ℕ :=
+  (encNat τ.maxExponent).length + τ.suffixWidth
+
+/-- A unit of clock pays for binary exponent growth and two framed suffix symbols. -/
+noncomputable def RowTaskData.frameRate (m : ℕ) : ℕ := 4 * (encNat m).length + 4
+
+/-- Bound the entire stored task by its long registers, the kind code, and fixed tags. -/
+theorem RowTaskData.length_encRowTaskData_le (τ : RowTaskData m) :
+    (encRowTaskData τ).length ≤ 14 * τ.frameCost +
+      2 * (RowKind.encoding m τ.kind).length + 34 := by
+  have he (k : ℕ) (hk : k ≤ τ.maxExponent) := length_encNat_mono hk
+  have hstage := he τ.stage (by unfold maxExponent; omega)
+  have hu := he τ.frame.u (by unfold maxExponent; omega)
+  have ha := he τ.frame.a (by unfold maxExponent; omega)
+  have ht := he τ.frame.t (by unfold maxExponent; omega)
+  have hs : (encRole 3 τ.frame.source).length < 3 := by
+    simpa [encRole] using length_encFinite_lt τ.frame.source
+  have hr : (encRole 3 τ.frame.terminal).length < 3 := by
+    simpa [encRole] using length_encFinite_lt τ.frame.terminal
+  have hb : (encBool τ.prep).length = 1 := by cases τ.prep <;> rfl
+  simp only [encRowTaskData_apply, encRowTaskDataFields, encRowFrameData_apply,
+    encRowFrameDataFields, length_encPair, frameCost, suffixWidth, hb]
+  omega
+
+/-- The initial frame allowance can use the actual stored task length. -/
+theorem RowTaskData.frameCost_le_length (τ : RowTaskData m) :
+    τ.frameCost ≤ (encRowTaskData τ).length := by
+  simp only [encRowTaskData_apply, encRowTaskDataFields, encRowFrameData_apply,
+    encRowFrameDataFields, length_encPair, frameCost, suffixWidth, maxExponent, Nat.max_def]
+  split <;> split <;> split <;> omega
+
+private theorem frameCost_le {τ child : RowTaskData m} {d : ℕ} (hd : 0 < d)
+    (he : child.maxExponent ≤ τ.maxExponent + d)
+    (hs : child.suffixWidth ≤ τ.suffixWidth + (4 * (encNat m).length + 2)) :
+    child.frameCost ≤ τ.frameCost + RowTaskData.frameRate m * d := by
+  have hw := (length_encNat_mono he).trans (length_encNat_add_le_add τ.maxExponent d)
+  have hl := length_encNat_le_self d
+  have hpay := Nat.mul_le_mul_left (4 * (encNat m).length + 2) (show 1 ≤ d by omega)
+  rw [Nat.mul_one] at hpay
+  unfold RowTaskData.frameCost RowTaskData.frameRate
+  rw [show 4 * (encNat m).length + 4 = (4 * (encNat m).length + 2) + 2 by omega,
+    Nat.add_mul]
+  omega
+
+private theorem copy_suffixWidth_le (τ : RowTaskData m) (P k : ℕ) (i j : Fin (m + 1)) :
+    (τ.copy P k i j).suffixWidth ≤ τ.suffixWidth + (4 * (encNat m).length + 2) := by
+  have hi := length_encNat_mono ((Nat.mod_le i.val P).trans (Nat.le_of_lt_succ i.isLt))
+  have hj := length_encNat_mono ((Nat.mod_le j.val P).trans (Nat.le_of_lt_succ j.isLt))
+  simp only [RowTaskData.suffixWidth, RowTaskData.copy, RowFrameData.childFrame, encList_cons,
+    List.length_append, length_frame]
+  omega
+
+private theorem firstRowTask_frameCost_le (κ : DescKind (Fin (m + 1))) (τ : RowTaskData m)
+    {rounds P k d : ℕ} (hd : 0 < d) (hk : k ≤ τ.frame.a + d) {child : RowTaskData m}
+    (h : κ.firstRowTask τ rounds P k = some child) :
+    child.frameCost ≤ τ.frameCost + RowTaskData.frameRate m * d := by
+  apply frameCost_le hd
+  all_goals
+    cases κ with
+    | prep =>
+      simp only [DescKind.firstRowTask] at h
+      split at h
+      · cases h
+        simp [RowTaskData.preparation, RowTaskData.maxExponent, RowTaskData.suffixWidth]
+      · cases h
+    | product =>
+      obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+      simp only [RowTaskData.left, RowTaskData.maxExponent, RowTaskData.suffixWidth, encList_nil,
+        List.length_nil]
+      omega
+    | exact => cases h
+    | neg =>
+      cases h
+      simp only [RowTaskData.negative, RowTaskData.maxExponent, RowTaskData.suffixWidth,
+        RowFrameData.childFrame]
+      omega
+    | direct =>
+      cases h
+      simp only [RowTaskData.direct, RowTaskData.maxExponent, RowTaskData.suffixWidth,
+        RowFrameData.childFrame]
+      omega
+    | copy i j =>
+      cases h
+      first
+      | exact copy_suffixWidth_le τ P k i j
+      | simp only [RowTaskData.copy, RowTaskData.maxExponent, RowFrameData.childFrame]
+        omega
+
+private theorem right_frameCost_le (τ : RowTaskData m) {k d : ℕ} (hd : 0 < d)
+    (hk : k ≤ τ.frame.a + d) :
+    (τ.right k).frameCost ≤ τ.frameCost + RowTaskData.frameRate m * d := by
+  apply frameCost_le hd <;>
+    simp only [RowTaskData.right, RowTaskData.maxExponent, RowTaskData.suffixWidth,
+      RowFrameData.childFrame, encList_nil, List.length_nil] <;> omega
+
 /-- The first call selects the task used by the mathematical preparation or line. -/
 theorem DescKind.firstRowTask_ofTask {HP : FourthRootHierarchyParams 16 1 16 32 8}
     {P : ℕ} [Fact P.Prime] (κ : DescKind (Fin (HP.m + 1))) (τ : RowTask P HP) (k : ℕ) :
@@ -685,6 +789,57 @@ theorem Desc.secondRowCall_budget_add_slack_le (D : Desc m) (p : EstimatorParams
     obtain ⟨first, hfirst, rfl⟩ := Option.map_eq_some_iff.mp h
     exact D.firstRowCall_budget_add_slack_le p τ rounds N M d P σ (r := first) hfirst
   · simp [secondRowCall, hk] at h
+
+private theorem exponent_le_add_slack (D : Desc m) {d : ℕ} (a : ℕ) (h : D.offset < 2 * d) :
+    D.exponent a d ≤ a + d := by
+  unfold Desc.exponent
+  omega
+
+/-- The first recursive lookup can grow the exponent and suffix registers only by an
+amount proportional to the slack it spends. -/
+theorem Desc.firstRowCall_frameCost_le (D : Desc m) (p : EstimatorParams)
+    (τ : RowTaskData m) (rounds N M d P : ℕ) (σ : EnvData 3) {r : RowCallData m}
+    (hoff : D.offset < 2 * d) (h : D.firstRowCall p τ rounds N M d P σ = some r) :
+    r.task.frameCost ≤ τ.frameCost + RowTaskData.frameRate m * d := by
+  obtain ⟨visit, _, hrow⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨child, hchild, rfl⟩ := Option.map_eq_some_iff.mp hrow
+  exact firstRowTask_frameCost_le D.kind τ (by omega) (exponent_le_add_slack D _ hoff) hchild
+
+/-- The product's right lookup obeys the same exponent and suffix bound as the first lookup. -/
+theorem Desc.secondRowCall_frameCost_le (D : Desc m) (p : EstimatorParams)
+    (τ : RowTaskData m) (rounds N M d P : ℕ) (σ : EnvData 3) {r : RowCallData m}
+    (hoff : D.offset < 2 * d) (h : D.secondRowCall p τ rounds N M d P σ = some r) :
+    r.task.frameCost ≤ τ.frameCost + RowTaskData.frameRate m * d := by
+  unfold secondRowCall at h
+  split at h
+  · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact right_frameCost_le τ (by omega) (exponent_le_add_slack D _ hoff)
+  · cases h
+
+/-- The first lookup's moved environment is stored using canonical field representatives. -/
+theorem Desc.firstRowCall_environment (D : Desc m) (p : EstimatorParams)
+    (τ : RowTaskData m) (rounds N M d : ℕ) {P : ℕ} [Fact P.Prime] (σ : Environment P 3)
+    {r : RowCallData m} (h : D.firstRowCall p τ rounds N M d P (ofEnv σ) = some r) :
+    ∃ σ' : Environment P 3, r.environment = ofEnv σ' := by
+  obtain ⟨visit, hv, hr⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hr
+  unfold visitContext at hv
+  split at hv
+  · cases hv
+    rw [RowFrameData.move_ofEnv]
+    exact ⟨_, rfl⟩
+  · cases hv
+
+/-- The product's right lookup has the same canonical field environment as its first lookup. -/
+theorem Desc.secondRowCall_environment (D : Desc m) (p : EstimatorParams)
+    (τ : RowTaskData m) (rounds N M d : ℕ) {P : ℕ} [Fact P.Prime] (σ : Environment P 3)
+    {r : RowCallData m} (h : D.secondRowCall p τ rounds N M d P (ofEnv σ) = some r) :
+    ∃ σ' : Environment P 3, r.environment = ofEnv σ' := by
+  unfold secondRowCall at h
+  split at h
+  · obtain ⟨first, hr, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact D.firstRowCall_environment p τ rounds N M d σ (r := first) hr
+  · cases h
 
 /-- Reconstruct the right lookup within the common register budget covering the slack. -/
 theorem budget_secondRowCall (p : EstimatorParams) (rounds N : ℕ) {τ : α → RowTaskData m}

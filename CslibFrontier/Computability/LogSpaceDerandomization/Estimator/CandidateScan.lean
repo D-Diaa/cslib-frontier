@@ -844,6 +844,11 @@ def keptMotionContext (p : KeptVisitInput) (q : Option ℕ ⊕ (ℕ ⊕ ℕ)) : 
   | .inr (.inl i) => ⟨p.budget, p.producingGroup - 1, i⟩
   | .inr (.inr i) => ⟨p.budget, p.producingGroup, i⟩
 
+/-- Moving within a kept row preserves its table budget. -/
+@[simp] theorem keptMotionContext_budget (p : KeptVisitInput) (q : Option ℕ ⊕ (ℕ ⊕ ℕ)) :
+    (keptMotionContext p q).budget = p.budget := by
+  rcases q with q | q | q <;> rfl
+
 /-- Reconstruction can regenerate the table budget and absolute group in scratch space. -/
 theorem keptMotionContext_inSpace :
     ComputableInSpace (fun x => keptMotionContext x.1 x.2)

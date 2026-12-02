@@ -112,6 +112,30 @@ theorem Request.terminalChild_budget_add_slack_le (q : Request K)
   · exact D.terminalReadCall_budget_add_slack_le p τ rounds N M d P σ h
   · cases h
 
+/-- The clock spent by a delegated terminal child covers the change in its stored frame. -/
+theorem Request.terminalChild_frameCost_add_clock_le (q : Request K)
+    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) {r : Desc.TerminalReadCall m}
+    (hoff : D.offset < 2 * d) (h : q.terminalChild D p τ rounds N M d P σ = some r) :
+    r.row.task.frameCost + RowTaskData.frameRate m * r.row.clock ≤
+      τ.frameCost + RowTaskData.frameRate m * M := by
+  unfold terminalChild at h
+  split at h
+  · exact D.terminalReadCall_frameCost_add_clock_le p τ rounds N M d P σ hoff h
+  · cases h
+
+/-- Delegation preserves the canonical representation of the caller's field environment. -/
+theorem Request.terminalChild_environment (q : Request K)
+    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d : ℕ) {P : ℕ} [Fact P.Prime] (σ : Environment P 3)
+    {r : Desc.TerminalReadCall m}
+    (h : q.terminalChild D p τ rounds N M d P (ofEnv σ) = some r) :
+    ∃ σ' : Environment P 3, r.row.environment = ofEnv σ' := by
+  unfold terminalChild at h
+  split at h
+  · exact D.terminalReadCall_environment p τ rounds N M d σ h
+  · cases h
+
 /-- Decode a terminal child request within the shared register budget, without using the
 shared cursor. This is the parameter transition of a terminal delegation. -/
 theorem budget_terminalChild {α : Type} {enc : α ↪ List Bool} {B : α → ℕ} (p : EstimatorParams)
