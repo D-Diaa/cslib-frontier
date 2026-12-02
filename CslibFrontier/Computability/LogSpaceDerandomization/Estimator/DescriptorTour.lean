@@ -147,67 +147,6 @@ private theorem mem_exactCandidates {count ports i q : ℕ} :
     rw [Nat.mul_comm ports i]
     omega
 
-private def atOrExit {ι : Type} (count : ℕ) (f : ℕ → ι) (i : ℕ) : Tour.Sub ι :=
-  if i < count then .ask (f i) else .exit
-
-private theorem go_map_range {ι : Type} (f : ℕ → ι) (n : ℕ) :
-    Tour.go ((List.range n).map f) = atOrExit n f 0 := by
-  cases n with
-  | zero => rfl
-  | succ n => simp [List.range_succ_eq_map, Tour.go, atOrExit]
-
-private theorem go_reverse_map_range {ι : Type} (f : ℕ → ι) (n : ℕ) :
-    Tour.go (((List.range n).map f).reverse) = atOrExit n f (n - 1) := by
-  cases n with
-  | zero => rfl
-  | succ n => simp [List.range_succ, Tour.go, atOrExit]
-
-private theorem go_after_map_range {ι : Type} [DecidableEq ι] (f : ℕ → ι)
-    (hf : Function.Injective f) {i n : ℕ} (hi : i < n) (forward : Bool) :
-    Tour.go (Tour.after (f i) (if forward then (List.range n).map f
-        else ((List.range n).map f).reverse)) =
-      if forward then atOrExit n f (i + 1)
-      else if 0 < i then .ask (f (i - 1)) else .exit := by
-  let rest := n - (i + 1)
-  let leading := (List.range i).map f
-  let suffix := (List.range rest).map (fun j => f (i + 1 + j))
-  have hn : n = i + 1 + rest := by omega
-  have hs : (List.range n).map f = leading ++ f i :: suffix := by
-    rw [hn, List.range_add, List.map_append, List.range_succ, List.map_append, List.map_map]
-    simp [leading, suffix]
-  cases forward
-  · have hnot : f i ∉ suffix.reverse := by
-      rw [List.mem_reverse]
-      rintro h
-      obtain ⟨j, _, he⟩ := List.mem_map.mp h
-      have := hf he
-      omega
-    have hr : ((List.range n).map f).reverse = suffix.reverse ++ f i :: leading.reverse := by
-      rw [hs, List.reverse_append, List.reverse_cons, List.append_assoc]
-      rfl
-    simp only [Bool.false_eq_true, ↓reduceIte, hr, Tour.after_append hnot, leading]
-    rw [go_reverse_map_range]
-    cases i <;> simp [atOrExit]
-  · have hnot : f i ∉ leading := by
-      rintro h
-      obtain ⟨j, hj, he⟩ := List.mem_map.mp h
-      exact (Nat.ne_of_lt (List.mem_range.mp hj)) (hf he)
-    simp only [↓reduceIte, hs, Tour.after_append hnot, suffix]
-    rw [go_map_range]
-    by_cases h : i + 1 < n
-    · have hrest : 0 < rest := by omega
-      simp [atOrExit, h, hrest]
-    · have hrest : rest = 0 := by omega
-      simp [atOrExit, h, hrest]
-
-private theorem after_of_not_mem {ι : Type} [DecidableEq ι] {i : ι} {l : List ι}
-    (h : i ∉ l) : Tour.after i l = [] := by
-  induction l with
-  | nil => rfl
-  | cons j l ih =>
-    rw [List.mem_cons, not_or] at h
-    simpa [Tour.after, Ne.symm h.1] using ih h.2
-
 /-- A request for an exact leaf, or for resumption with the same cursor. -/
 inductive Request where
   /-- Resume without moving. -/
@@ -564,13 +503,13 @@ def firstCandidate (count ports : ℕ) (forward : Bool) : Node → Tour.Sub Cand
   | .exact .. => .ask .source
   | .done =>
     let bound := count * ports
-    atOrExit bound (candidateAt ports) (if forward then 0 else bound - 1)
+    Tour.atOrExit bound (candidateAt ports) (if forward then 0 else bound - 1)
 
 private def nextAt (count ports : ℕ) (forward : Bool) (index incoming : ℕ) :
     Tour.Sub Candidate :=
   if index < count ∧ incoming < ports then
     let cursor := ports * index + incoming
-    if forward then atOrExit (count * ports) (candidateAt ports) (cursor + 1)
+    if forward then Tour.atOrExit (count * ports) (candidateAt ports) (cursor + 1)
     else if 0 < cursor then .ask (candidateAt ports (cursor - 1)) else .exit
   else .exit
 
@@ -594,7 +533,7 @@ private theorem budget_candidateAt (hp : ComputableInSpace ports encX encNat S)
 private theorem budget_atOrExit (hn : ComputableInSpace count encX encNat S)
     (hp : ComputableInSpace ports encX encNat S)
     (hi : ComputableInSpace cursor encX encNat S) :
-    ComputableInSpace (fun x => atOrExit (count x) (candidateAt (ports x)) (cursor x))
+    ComputableInSpace (fun x => Tour.atOrExit (count x) (candidateAt (ports x)) (cursor x))
       encX (Tour.encSub encCandidate) S :=
   budget_iteProp (budget_natLt hi hn)
     (Tour.budget_subCandidate (budget_const false) (budget_candidateAt hp hi))
@@ -606,7 +545,7 @@ abbrev encEnumeration : ℕ × ℕ × Bool ↪ List Bool := encPair encNat (encP
 private theorem firstAt_inSpace :
     ComputableInSpace (fun (count, ports, fwd) =>
       let limit := count * ports
-      atOrExit limit (candidateAt ports) (if fwd then 0 else limit - 1))
+      Tour.atOrExit limit (candidateAt ports) (if fwd then 0 else limit - 1))
       encEnumeration (Tour.encSub encCandidate) fun x => (encEnumeration x).length := by
   have hcount := fst encNat (encPair encNat encBool)
   have hrest := snd encNat (encPair encNat encBool)
@@ -829,8 +768,8 @@ private theorem firstCandidate_eq (count ports : ℕ) (b : Bool) (node : Node) :
   | exact i r => cases b <;> rfl
   | done =>
     cases b
-    · exact (go_reverse_map_range (candidateAt ports) (count * ports)).symm
-    · exact (go_map_range (candidateAt ports) (count * ports)).symm
+    · exact (Tour.go_reverse_map_range (candidateAt ports) (count * ports)).symm
+    · exact (Tour.go_map_range (candidateAt ports) (count * ports)).symm
 
 private theorem nextCandidate_eq (count ports : ℕ) (b : Bool) (node : Node) (i : Candidate) :
     nextCandidate count ports b node i =
@@ -846,7 +785,7 @@ private theorem nextCandidate_eq (count ports : ℕ) (b : Bool) (node : Node) (i
         simp [exactCandidates, candidateAt]
       have h : Candidate.source ∉ (control count ports).order b .done := by
         simpa [Tour.Control.mem_order, control] using hn
-      rw [after_of_not_mem h]
+      rw [Tour.after_of_not_mem h]
       rfl
     | exact index incoming =>
       by_cases h : index < count ∧ incoming < ports
@@ -859,8 +798,8 @@ private theorem nextCandidate_eq (count ports : ℕ) (b : Bool) (node : Node) (i
           have := h.2
           omega
         have he := candidateAt_index index h.2
-        have hstep := go_after_map_range (candidateAt ports)
-          (candidateAt_injective ports) hwidth b
+        have hstep := Tour.go_after_map_range (candidateAt ports)
+          (fun _ _ _ _ he => candidateAt_injective ports he) hwidth b
         change candidateAt ports cursor = .exact index incoming at he
         rw [he] at hstep
         simpa [nextCandidate, nextAt, Tour.Control.order, control, exactCandidates, h, cursor]
@@ -870,7 +809,7 @@ private theorem nextCandidate_eq (count ports : ℕ) (b : Bool) (node : Node) (i
         have hnot : Candidate.exact index incoming ∉
             (control count ports).order b .done := by
           simpa [Tour.Control.mem_order, control] using hn
-        rw [after_of_not_mem hnot]
+        rw [Tour.after_of_not_mem hnot]
         simp [nextCandidate, nextAt, h, Tour.go]
 
 

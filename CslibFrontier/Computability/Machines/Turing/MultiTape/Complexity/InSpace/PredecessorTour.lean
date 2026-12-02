@@ -332,6 +332,75 @@ theorem after_append [DecidableEq ι] {i : ι} {u v : List ι} (h : i ∉ u) :
     rw [List.mem_cons, not_or] at h
     simp [after, Ne.symm h.1, ih h.2]
 
+/-- Select the candidate at a bounded index, or finish enumerating the candidates. -/
+@[expose] def atOrExit {ι : Type} (count : ℕ) (f : ℕ → ι) (i : ℕ) : Tour.Sub ι :=
+  if i < count then .ask (f i) else .exit
+
+/-- Start a forward traversal of a numbered candidate list. -/
+theorem go_map_range {ι : Type} (f : ℕ → ι) (n : ℕ) :
+    Tour.go ((List.range n).map f) = atOrExit n f 0 := by
+  cases n with
+  | zero => rfl
+  | succ n => simp [List.range_succ_eq_map, Tour.go, atOrExit]
+
+/-- Start a backward traversal at the last numbered candidate. -/
+theorem go_reverse_map_range {ι : Type} (f : ℕ → ι) (n : ℕ) :
+    Tour.go (((List.range n).map f).reverse) = atOrExit n f (n - 1) := by
+  cases n with
+  | zero => rfl
+  | succ n => simp [List.range_succ, Tour.go, atOrExit]
+
+/-- Advance by one index in the chosen direction when numbered candidates are distinct. -/
+theorem go_after_map_range {ι : Type} [DecidableEq ι] (f : ℕ → ι)
+    {i n : ℕ} (hf : ∀ a < n, ∀ b < n, f a = f b → a = b)
+    (hi : i < n) (forward : Bool) :
+    Tour.go (Tour.after (f i) (if forward then (List.range n).map f
+        else ((List.range n).map f).reverse)) =
+      if forward then atOrExit n f (i + 1)
+      else if 0 < i then .ask (f (i - 1)) else .exit := by
+  let rest := n - (i + 1)
+  let leading := (List.range i).map f
+  let suffix := (List.range rest).map (fun j => f (i + 1 + j))
+  have hn : n = i + 1 + rest := by omega
+  have hs : (List.range n).map f = leading ++ f i :: suffix := by
+    rw [hn, List.range_add, List.map_append, List.range_succ, List.map_append, List.map_map]
+    simp [leading, suffix]
+  cases forward
+  · have hnot : f i ∉ suffix.reverse := by
+      rw [List.mem_reverse]
+      rintro h
+      obtain ⟨j, hj, he⟩ := List.mem_map.mp h
+      have hj' := List.mem_range.mp hj
+      have := hf _ (by omega) i hi he
+      omega
+    have hr : ((List.range n).map f).reverse = suffix.reverse ++ f i :: leading.reverse := by
+      rw [hs, List.reverse_append, List.reverse_cons, List.append_assoc]
+      rfl
+    simp only [Bool.false_eq_true, ↓reduceIte, hr, Tour.after_append hnot, leading]
+    rw [go_reverse_map_range]
+    cases i <;> simp [atOrExit]
+  · have hnot : f i ∉ leading := by
+      rintro h
+      obtain ⟨j, hj, he⟩ := List.mem_map.mp h
+      have hj' := List.mem_range.mp hj
+      exact hj'.ne (hf j (hj'.trans hi) i hi he)
+    simp only [↓reduceIte, hs, Tour.after_append hnot, suffix]
+    rw [go_map_range]
+    by_cases h : i + 1 < n
+    · have hrest : 0 < rest := by omega
+      simp [atOrExit, h, hrest]
+    · have hrest : rest = 0 := by omega
+      simp [atOrExit, h, hrest]
+
+/-- There are no later candidates when the requested index is absent. -/
+theorem after_of_not_mem {ι : Type} [DecidableEq ι] {i : ι} {l : List ι}
+    (h : i ∉ l) : Tour.after i l = [] := by
+  induction l with
+  | nil => rfl
+  | cons j l ih =>
+    rw [List.mem_cons, not_or] at h
+    simpa [Tour.after, Ne.symm h.1] using ih h.2
+
 /-- The end of a walk at a start: resume in a new frame, or return. -/
 @[expose] def Control.stop (K : ℕ) (f : Frame κ ι) : Frame κ ι ⊕ β :=
   match f.ph with

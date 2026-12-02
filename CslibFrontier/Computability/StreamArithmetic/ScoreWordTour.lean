@@ -107,11 +107,36 @@ private def index (t : ℕ) : Node → Candidate
   | .pending _ _ d => .digit d
   | .done => .read
 
-private noncomputable def candidates (t : ℕ) : Node → List Candidate
+private def digitFor (i : ℕ) : Dig := toDig ((i : ℤ) - 6)
+
+private theorem digitFor_digNat (d : Dig) : digitFor (digNat d) = d := by
+  apply Subtype.ext
+  change (toDig ((digNat d : ℤ) - 6)).val = d.val
+  rw [digNat_cast, add_sub_cancel_right]
+  exact toDig_val (abs_le.mpr d.property)
+
+private theorem digNat_digitFor {i : ℕ} (hi : i < 13) : digNat (digitFor i) = i := by
+  have he : (digitFor i).val = (i : ℤ) - 6 := toDig_val (abs_le.mpr ⟨by omega, by omega⟩)
+  have hc := digNat_cast (digitFor i)
+  rw [he] at hc
+  omega
+
+private def digitAt (i : ℕ) : Candidate := .digit (digitFor i)
+
+private theorem digitAt_inj {i j : ℕ} (hi : i < 13) (hj : j < 13) (he : digitAt i = digitAt j) :
+    i = j := by
+  have hd := Candidate.digit.inj he
+  rw [← digNat_digitFor hi, ← digNat_digitFor hj, hd]
+
+private def candidates (t : ℕ) : Node → List Candidate
   | .suffix 0 _ => []
-  | .suffix (_ + 1) _ => (univ.toList : List Dig).map .digit
+  | .suffix (_ + 1) _ => (List.range 13).map digitAt
   | .pending .. => [.read]
   | .done => (List.range (sumCount (t + 5))).map .sum
+
+private theorem mem_digitCandidates (d : Dig) : .digit d ∈ (List.range 13).map digitAt := by
+  exact List.mem_map.mpr ⟨digNat d, List.mem_range.mpr (by have := digNat_le d; omega),
+    congrArg Candidate.digit (digitFor_digNat d)⟩
 
 private def move (t : ℕ) (read : ℕ → Dig) : ℕ × Node → Option (ℕ × Node)
   | (0, .suffix i w) =>
@@ -183,7 +208,7 @@ private theorem move_spec {t : ℕ} {read : ℕ → Dig} {u v : ℕ × Node}
     | pending i w d =>
       simp only [move] at h
       obtain rfl := Option.some.inj h
-      refine ⟨⟨hl.1, ?_⟩, by simp [index, candidates], ?_, by simp [phase]; omega⟩
+      refine ⟨⟨hl.1, ?_⟩, mem_digitCandidates d, ?_, by simp [phase]; omega⟩
       · apply valid_iff.mp
         rw [suffixAt_step]
         exact ScoreSuffix.valid_step (valid_iff.mpr hl.2) d
@@ -215,7 +240,8 @@ private def terminal : Node → Bool
   | .done => true
   | _ => false
 
-private abbrev Answer := Option (ℕ ⊕ Node)
+/-- A rejected move, a count, or the next score-assembly node. -/
+abbrev Answer := Option (ℕ ⊕ Node)
 
 private def returned (r : Option Answer) : Option Node :=
   r.join.bind fun x => x.elim (fun _ => none) some
@@ -238,6 +264,97 @@ noncomputable def tour {S : Type} (t : ℕ) (read : S → ℕ → Dig) :
     (advance t (read cursor) (word, k)).map fun (w, k') => ((w, cursor), k')
   pre := fun ((word, cursor), k) c =>
     (back t (read cursor) (word, k) c).map fun (w, k') => ((w, cursor), k')
+
+private def firstAt (n : ℕ) (f : ℕ → Candidate) (forward : Bool) : Tour.Sub Candidate :=
+  Tour.atOrExit n f (if forward then 0 else n - 1)
+
+private def nextAt (n : ℕ) (f : ℕ → Candidate) (forward : Bool) (i : ℕ) : Tour.Sub Candidate :=
+  if i < n then
+    if forward then Tour.atOrExit n f (i + 1)
+    else if 0 < i then .ask (f (i - 1)) else .exit
+  else .exit
+
+/-- Select the first candidate in either orientation using only its index. -/
+def firstCandidate (t : ℕ) (forward : Bool) : Node → Tour.Sub Candidate
+  | .suffix 0 _ => .exit
+  | .suffix (_ + 1) _ => firstAt 13 digitAt forward
+  | .pending .. => .ask .read
+  | .done => firstAt (sumCount (t + 5)) Candidate.sum forward
+
+/-- Advance one numbered candidate without materializing the list of shifted sums. -/
+def nextCandidate (t : ℕ) (forward : Bool) : Node → Candidate → Tour.Sub Candidate
+  | .suffix (_ + 1) _, .digit d => nextAt 13 digitAt forward (digNat d)
+  | .done, .sum w => nextAt (sumCount (t + 5)) Candidate.sum forward w
+  | _, _ => .exit
+
+private theorem firstAt_eq (n : ℕ) (f : ℕ → Candidate) (forward : Bool) :
+    firstAt n f forward = Tour.go (if forward then (List.range n).map f
+      else ((List.range n).map f).reverse) := by
+  cases forward
+  · exact (Tour.go_reverse_map_range f n).symm
+  · exact (Tour.go_map_range f n).symm
+
+private theorem nextAt_eq (n : ℕ) (f : ℕ → Candidate)
+    (hinj : ∀ i < n, ∀ j < n, f i = f j → i = j) (forward : Bool) {i : ℕ} (hi : i < n) :
+    nextAt n f forward i = Tour.go (Tour.after (f i) (if forward then (List.range n).map f
+      else ((List.range n).map f).reverse)) := by
+  rw [Tour.go_after_map_range f hinj hi]
+  simp [nextAt, hi]
+
+private theorem firstCandidate_eq {S : Type} (t : ℕ) (read : S → ℕ → Dig)
+    (forward : Bool) (k : Node) :
+    firstCandidate t forward k = Tour.go ((tour t read).order forward k) := by
+  cases k with
+  | suffix i w =>
+    cases i with
+    | zero => cases forward <;> rfl
+    | succ i => exact firstAt_eq 13 digitAt forward
+  | pending => cases forward <;> rfl
+  | done => exact firstAt_eq (sumCount (t + 5)) Candidate.sum forward
+
+private theorem nextCandidate_eq {S : Type} (t : ℕ) (read : S → ℕ → Dig)
+    (b : Bool) (k : Node) (c : Candidate) :
+    nextCandidate t b k c = Tour.go (Tour.after c ((tour t read).order b k)) := by
+  have not_mem (h : c ∉ candidates t k) : Tour.go (Tour.after c ((tour t read).order b k)) =
+      .exit := by
+    rw [Tour.after_of_not_mem]
+    · rfl
+    · cases b <;> simpa [tour, Tour.Control.order] using h
+  cases k with
+  | suffix i w =>
+    cases i with
+    | zero => exact (not_mem (by simp [candidates])).symm
+    | succ i =>
+      cases c with
+      | digit d =>
+        have hi : digNat d < 13 := by have := digNat_le d; omega
+        have h := nextAt_eq 13 digitAt (fun _ ha _ hb => digitAt_inj ha hb) b hi
+        have he : digitAt (digNat d) = .digit d := congrArg Candidate.digit (digitFor_digNat d)
+        rw [he] at h
+        exact h
+      | read | sum => exact (not_mem (by simp [candidates, digitAt])).symm
+  | pending => cases b <;> cases c <;> rfl
+  | done =>
+    cases c with
+    | read | digit => exact (not_mem (by simp [candidates])).symm
+    | sum w =>
+      by_cases hw : w < sumCount (t + 5)
+      · exact nextAt_eq _ _ (fun _ _ _ _ => Candidate.sum.inj) b hw
+      · have he := not_mem (by simpa [candidates] using hw)
+        rw [he]
+        simp [nextCandidate, nextAt, hw]
+
+/-- The bounded candidate enumeration realizes the original list-based tour step. -/
+theorem actIndexed_eq {S : Type} (t : ℕ) (read : S → ℕ → Dig) (K : ℕ)
+    (f : Tour.Frame Node Candidate) (o : Option Answer) :
+    (tour t read).actWithCandidates (firstCandidate t) (nextCandidate t) K f o =
+      (tour t read).act K f o := by
+  unfold Tour.Control.act
+  congr 1
+  · funext b k
+    exact firstCandidate_eq t read b k
+  · funext b k c
+    exact nextCandidate_eq t read b k c
 
 private theorem map_eq_some_iff {S : Type} {cursor cursor' : S} {k : Node} {w : ℕ}
     {o : Option (ℕ × Node)} :
@@ -282,7 +399,8 @@ theorem sound {S : Type} (t : ℕ) (read : S → ℕ → Dig) :
       cases i with
       | zero => exact List.nodup_nil
       | succ i =>
-        exact (nodup_toList (univ : Finset Dig)).map fun _ _ h => Candidate.digit.inj h
+        exact List.nodup_range.map_on fun _ ha _ hb he =>
+          digitAt_inj (List.mem_range.mp ha) (List.mem_range.mp hb) he
     | pending => exact List.nodup_singleton _
     | done => exact List.nodup_range.map fun _ _ h => Candidate.sum.inj h
   mark_cands := by
@@ -561,8 +679,9 @@ private theorem length_encCandidate_suffix {t i w : ℕ} {c : Candidate}
   cases i with
   | zero => cases hc
   | succ i =>
-    obtain ⟨d, _, rfl⟩ := List.mem_map.mp hc
-    have hd := length_encFinite_lt (α := Dig) d
+    obtain ⟨j, _, rfl⟩ := List.mem_map.mp hc
+    have hd := length_encFinite_lt (α := Dig) (digitFor j)
+    change (encCandidate (.digit (digitFor j))).length ≤ _
     simp only [encCandidate_apply, encCandidate_toSum, encSum_inl, encSum_inr, List.length_cons]
     omega
 
