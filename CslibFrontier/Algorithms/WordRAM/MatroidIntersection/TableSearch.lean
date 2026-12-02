@@ -54,7 +54,7 @@ theorem exists_tableSearch_code :
           (∀ v, y.mem (distAddr c v.val) = f.resDist v) ∧
           (y.mem (distAddr c N.t.val) < 2 + n ↔ (exchSearch (List.finRange n) T).isLeft) ∧
           (∀ v, 0 < f.resDist v → f.resDist v < 2 + n →
-            ∃ u, y.mem (Internal.predAddr c v.val) = u.val ∧
+            ∃ u, y.mem (predAddr c v.val) = u.val ∧
               f.resDist u + 1 = f.resDist v ∧ 0 < N.cap u v) ∧
           ∀ j, j < mb ∨ sb + ekScratch (2 + n) ≤ j → y.mem j = x.mem j := by
   obtain ⟨r, C, fr, args, bfs, hC, hdis, hsearch⟩ := exists_search_code
@@ -119,7 +119,7 @@ theorem exists_tableSearch_code :
     nlinarith [sq_nonneg (n : ℤ)]
   · intro j hj
     have he := hbf j (by
-      dsimp [c, distAddr, Internal.predAddr, ekScratch] at *
+      dsimp [c, distAddr, predAddr, ekScratch] at *
       omega)
     change out.mem j = x.mem j
     rw [he]
