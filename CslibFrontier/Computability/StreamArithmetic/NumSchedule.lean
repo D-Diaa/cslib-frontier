@@ -45,6 +45,8 @@ caller reconstructs the outer digit place of a reciprocal.
   paid by the caller's clock and its request goes to a shallower node.
 * `Cslib.StreamArithmetic.NumExpr.ScheduleContext.length_step_le`: the reconstruction step
   adds length proportional to the request.
+* `Cslib.StreamArithmetic.NumExpr.ScheduleContext.saved_call_charge`: the local frame and
+  outgoing request fit in a linear function of the unary cap.
 * `Cslib.StreamArithmetic.NumExpr.computableInSpace_run`: the bounded stack computes the
   stateful result of a fixed expression with certified operand readers.
 -/
@@ -203,6 +205,19 @@ enc_structure encScheduleContext (e : NumExpr ι) : ScheduleContext e logspace w
 
 end
 
+/-- A bound for the clock increase on any operand call in this fixed expression. -/
+noncomputable def gapBound (e : NumExpr ι) : ℕ :=
+  (e.finite_nodes.image NumNode.gap).bddAbove.choose
+
+private theorem gap_le (n : e.ScheduledNode) : n.val.gap ≤ gapBound e :=
+  (e.finite_nodes.image NumNode.gap).bddAbove.choose_spec (Set.mem_image_of_mem _ n.property)
+
+private noncomputable def slackBound (e : NumExpr ι) : ℕ :=
+  (e.finite_nodes.image NumNode.slack).bddAbove.choose
+
+private theorem slack_le (n : e.ScheduledNode) : n.val.slack ≤ slackBound e :=
+  (e.finite_nodes.image NumNode.slack).bddAbove.choose_spec (Set.mem_image_of_mem _ n.property)
+
 namespace ScheduleContext
 
 private def outerFor (p : e.ScheduleContext) (slot : Bool) : ℕ :=
@@ -332,13 +347,35 @@ theorem run_proc {S : Type} (n : e.ScheduledNode) (c : e.ScheduleContext)
   rw [proc, Proc.script_comap, parameters, min_eq_left ht, min_eq_left hk]
   exact ScheduledNode.run_proc n hleaf c.place c.outer read s
 
-private def rank (p : e.ScheduleContext) : ℕ :=
+/-- The remaining number of numeric levels, with zero at an idle request. -/
+def rank (p : e.ScheduleContext) : ℕ :=
   p.node.elim 0 fun n => n.val.depth + 1
 
-private def Legal (p : e.ScheduleContext) (B G : ℕ) : Prop :=
+/-- Both places fit in the unary cap, with enough clock left for the remaining depth. -/
+def Legal (p : e.ScheduleContext) (B G : ℕ) : Prop :=
   p.cap = B ∧ p.place ≤ B ∧ p.outer ≤ B ∧
     ∀ n : e.ScheduledNode, p.node = some n →
       n.val.clock p.place p.outer + n.val.depth * G ≤ B
+
+/-- Start an expression at a digit place with outer place zero and an explicit unary cap. -/
+def root (e : NumExpr ι) (cap place : ℕ) : e.ScheduleContext :=
+  ⟨cap, some ⟨.main e, e.main_mem_nodes⟩, place, 0⟩
+
+/-- Construct the root in the caller's budget from its unary cap and binary place. -/
+theorem budget_root (e : NumExpr ι) {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
+    {cap place : α → ℕ} (hcap : ComputableInSpace cap enc encUnary S)
+    (hplace : ComputableInSpace place enc encNat S) :
+    ComputableInSpace (fun x => root e (cap x) (place x)) enc (encScheduleContext e) S :=
+  encScheduleContext_mk_budget e hcap (budget_const (some (⟨.main e, e.main_mem_nodes⟩ : e.ScheduledNode)))
+    hplace (budget_const 0)
+
+/-- The root needs one maximum clock increase per remaining level. -/
+theorem root_legal (e : NumExpr ι) {cap place : ℕ}
+    (h : place + e.height * gapBound e ≤ cap) : (root e cap place).Legal cap (gapBound e) := by
+  refine ⟨rfl, (Nat.le_add_right ..).trans h, Nat.zero_le _, fun n hn => ?_⟩
+  have he : (⟨.main e, e.main_mem_nodes⟩ : e.ScheduledNode) = n := Option.some.inj hn
+  subst n
+  exact h
 
 private theorem saved_context {p : e.ScheduleContext} {n : e.ScheduledNode} {B G : ℕ}
     {q : Option e.OperandCall} {z : (proc n).Z}
@@ -377,6 +414,36 @@ private theorem saved_context {p : e.ScheduleContext} {n : e.ScheduledNode} {B G
       simpa only [step, outerFor, hn, Option.elim_some, OperandCall.context, NumCtx.clock]
         using hnext
     · simpa only [step, rank, hn, Option.elim_some, Nat.add_lt_add_iff_right] using hd
+
+private theorem length_request_le (q : Option e.OperandCall) {B : ℕ}
+    (h : (q.map OperandCall.place).getD 0 ≤ B) :
+    (encScheduledRequest e q).length ≤ B + 2 * Nat.card e.ScheduledNode + 5 := by
+  cases q with
+  | none => simp [encScheduledRequest]
+  | some r =>
+    have hn := length_encFinite_lt r.node
+    have hp : (encNat r.place).length ≤ B := (length_encNat_le_self _).trans h
+    simp only [encScheduledRequest, encOption_some, List.length_cons, encOperandCall_apply,
+      length_encPair, encBool_apply, List.length_nil]
+    omega
+
+/-- Local charge for embedding this expression in a larger evaluator. The bound includes
+the saved node frame and twice the encoded outgoing request, before the enclosing kind and
+incoming request are framed. The child stays within the cap and strictly decreases depth. -/
+theorem saved_call_charge (e : NumExpr ι) :
+    ∃ C : ℕ, ∀ {p : e.ScheduleContext} {n : e.ScheduledNode} {cap : ℕ}
+      {q : Option e.OperandCall} {z : (proc n).Z},
+      p.Legal cap (gapBound e) → p.node = some n → (proc n).Saves p z q →
+      (p.step q).Legal cap (gapBound e) ∧ (p.step q).rank < p.rank ∧
+        ((proc n).enc z).length + 2 * (encScheduledRequest e q).length ≤ 66 * cap + C := by
+  refine ⟨slackBound e + 4 * Nat.card e.ScheduledNode + 10,
+    fun {p n cap q z} hp hn hs => ?_⟩
+  obtain ⟨hlegal, hrank, hsize⟩ := saved_context hp hn (gap_le _) hs
+  have hplace : (q.map OperandCall.place).getD 0 = (p.step q).place := by
+    cases q <;> rfl
+  have hrequest := length_request_le q (hplace.symm ▸ hlegal.2.1)
+  have hslack := slack_le n
+  exact ⟨hlegal, hrank, by omega⟩
 
 end ScheduleContext
 
@@ -442,32 +509,8 @@ noncomputable def system {α σ : Type} (encA : α ↪ List Bool) (encS : σ ↪
     exact budget_let (S := fun a => Nat.log2 (encA a).length)
       hl hread (.refl _) (.of_le fun _ => Nat.le_add_left _ _)
 
-private noncomputable def gapBound (e : NumExpr ι) : ℕ :=
-  (e.finite_nodes.image NumNode.gap).bddAbove.choose
-
-private theorem gap_le (n : e.ScheduledNode) : n.val.gap ≤ gapBound e :=
-  (e.finite_nodes.image NumNode.gap).bddAbove.choose_spec (Set.mem_image_of_mem _ n.property)
-
-private noncomputable def slackBound (e : NumExpr ι) : ℕ :=
-  (e.finite_nodes.image NumNode.slack).bddAbove.choose
-
-private theorem slack_le (n : e.ScheduledNode) : n.val.slack ≤ slackBound e :=
-  (e.finite_nodes.image NumNode.slack).bddAbove.choose_spec (Set.mem_image_of_mem _ n.property)
-
 private noncomputable def frameBudget (e : NumExpr ι) (B : ℕ) : ℕ :=
   66 * B + (slackBound e + 6 * Nat.card e.ScheduledNode + 20)
-
-private theorem length_request_le (q : Option e.OperandCall) {B : ℕ}
-    (h : (q.map OperandCall.place).getD 0 ≤ B) :
-    (encScheduledRequest e q).length ≤ B + 2 * Nat.card e.ScheduledNode + 5 := by
-  cases q with
-  | none => simp [encScheduledRequest]
-  | some r =>
-    have hn := length_encFinite_lt r.node
-    have hp : (encNat r.place).length ≤ B := (length_encNat_le_self _).trans h
-    simp only [encScheduledRequest, encOption_some, List.length_cons, encOperandCall_apply,
-      length_encPair, encBool_apply, List.length_nil]
-    omega
 
 private theorem kind_eq_node {q : Option e.OperandCall} {n : e.ScheduledNode}
     (h : (q.bind fun r => procedureKind r.node) = some n) : q.map OperandCall.node = some n := by
@@ -525,7 +568,7 @@ private noncomputable def meaning {α σ : Type} (encA : α ↪ List Bool) (encS
     rw [hnode, hplace]
     cases q <;> rfl
   · intro q l hp
-    have hlen := length_request_le q (B := B) ((hplace q l) ▸ hp.2.1)
+    have hlen := ScheduleContext.length_request_le q (B := B) ((hplace q l) ▸ hp.2.1)
     change (encPair (encScheduledRequest e) (encOption P.encZ) (q, none)).length ≤ V + D
     simp only [length_encPair, encOption_none, List.length_nil, Nat.add_zero]
     unfold D frameBudget
@@ -536,7 +579,7 @@ private noncomputable def meaning {α σ : Type} (encA : α ↪ List Bool) (encS
     change (ScheduleContext.proc n).Saves p z r at hs
     obtain ⟨hlegal, hrank, hsize⟩ := ScheduleContext.saved_context hp hn (gap_le n) hs
     have hsize' := slack_le n
-    have hlen := length_request_le q (B := B) ((hplace q l) ▸ hp.2.1)
+    have hlen := ScheduleContext.length_request_le q (B := B) ((hplace q l) ▸ hp.2.1)
     have htag := length_encFinite_lt (α := e.ScheduledNode) n
     have hframe : (P.encFrame (q, some ⟨n, z⟩)).length ≤ D := by
       change (encPair (encScheduledRequest e) (encOption P.encZ) (q, some ⟨n, z⟩)).length ≤ D
@@ -675,10 +718,7 @@ private theorem computableInSpace_run_tagged {α σ : Type}
   have legal (a : α) : (X a).Legal (p a) := by
     change (p a).Legal (t a + extra) (gapBound e)
     rw [shape]
-    refine ⟨rfl, Nat.le_add_right _ _, Nat.zero_le _, fun n hn => ?_⟩
-    change some root = some n at hn
-    obtain rfl := Option.some.inj hn
-    exact le_rfl
+    exact ScheduleContext.root_legal e (cap := t a + extra) (place := t a) le_rfl
   have calls (a : α) := (X a).calls (fun c _ n _ s _ =>
       ⟨_, (ScheduleContext.proc n).runsTo_raw c _ s⟩) (request a) [] (legal a) (hstartInv a)
   let B a := S a + W a + Nat.log2 (encA a).length
