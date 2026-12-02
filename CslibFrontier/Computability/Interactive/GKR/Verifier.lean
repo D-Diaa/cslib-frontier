@@ -626,10 +626,6 @@ private noncomputable def lineStepExecWith {I : Type}
   (fun lineOk => ⟨i, lineMod p kIn y w t, evalCoeffListMod p t rs, sc.ok && lineOk⟩) <$>
     check ⟨inst.index, i, p, st.point, y, w, sc.claim, q0, q1⟩
 
-private noncomputable abbrev lineStepExec {I : Type} {encI : I ↪ List Bool}
-    (F : UniformGKRFamily I encI) :=
-  lineStepExecWith F.circuit (fun q => pure (directLineCheck F q))
-
 /-- Run sumcheck and its line test to descend from layer `st.remaining` to its predecessor. -/
 private noncomputable def layerExecWith {I : Type}
     (C : I → LayeredCircuit) (check : LineEquation I → WordOracleComp Unit Bool)
@@ -654,6 +650,12 @@ private noncomputable abbrev layerExec {I : Type} {encI : I ↪ List Bool}
     (F : UniformGKRFamily I encI) :=
   layerExecWith F.circuit (fun q => pure (directLineCheck F q))
 
+private noncomputable def outputPrefix (C : LayeredCircuit) (p cw : ℕ)
+    (claimedOutput : List ℕ) : WordOracleComp Unit LayerState := do
+  let r ← ProbOracleComp.sample (OracleComp.replicate (C.width C.depth) (sampleModNat cw p))
+  let _ ← List.take 0 <$> ProbOracleComp.query ((), encNatList r)
+  pure ⟨C.depth, r, evalTableMLEMod p (C.width C.depth) claimedOutput r, true⟩
+
 /-- Execute GKR sumcheck and line reductions, using `check` at each layer for the
 wiring-dependent endpoint equation. -/
 noncomputable def verifierWithLineCheck {I : Type}
@@ -661,15 +663,11 @@ noncomputable def verifierWithLineCheck {I : Type}
     (inst : Instance I) : WordOracleComp Unit Bool :=
   let C := circuit inst.index
   let d := C.depth
-  let kOut := C.width d
   let kIn := C.width 0
   let M := challengeCount C
   let coinWidth := coinBits inst.modulus M
   if decide (minModulus C ≤ inst.modulus) then do
-    let r ← ProbOracleComp.sample (OracleComp.replicate kOut (sampleModNat coinWidth inst.modulus))
-    let _ ← List.take 0 <$> ProbOracleComp.query ((), encNatList r)
-    let init : LayerState :=
-      ⟨d, r, evalTableMLEMod inst.modulus kOut inst.claimedOutput r, true⟩
+    let init ← outputPrefix C inst.modulus coinWidth inst.claimedOutput
     let final ← OracleComp.iterate d (layerExecWith circuit check inst coinWidth) init
     return final.ok && decide
       (evalTableMLEMod inst.modulus kIn inst.input final.point = final.value % inst.modulus)
@@ -1208,6 +1206,7 @@ private theorem verifierWithLineCheck_ppt {I : Type} {encI : I ↪ List Bool}
     (hcheck : LineCheckPPT encI check) :
     IsOraclePPTOn (encInstance I encI) encBool (verifierWithLineCheck C check) := by
   unfold verifierWithLineCheck
+  simp only [outputPrefix, bind_assoc, pure_bind]
   have hIdx : ComputableInPolyTime (fun inst : Instance I => inst.index)
       (encInstance I encI) encI := encInstance_index_polyTime I encI id'
   have hP : ComputableInPolyTime (fun inst : Instance I => inst.modulus)
@@ -1352,14 +1351,14 @@ private theorem runWith_verifierWithLineCheck_congr {I State : Type} (C : I → 
       ProbOracleComp.runWith_query, hnil, hn, ProbOracleComp.runWith_sample, hc]
   simp only [verifierWithLineCheck]
   split
-  · simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_map,
+  · simp only [outputPrefix, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_map,
       ProbOracleComp.runWith_query, ProbOracleComp.runWith_sample, ProbOracleComp.runWith_pure, hl,
       runWith_iterate_congr r₁ r₂ _ _ (hstep _)]
   · rfl
 
 /-- Replacing the line subprotocol by one with a nearby joint law adds at most one copy of its
 error per circuit layer. The premise controls the full prover state after each call. -/
-theorem closeTo_run_verifierWithLineCheck {I : Type} (C : I → LayeredCircuit)
+private theorem closeTo_run_verifierWithLineCheck {I : Type} (C : I → LayeredCircuit)
     (check actual : LineEquation I → WordOracleComp Unit Bool) (inst : Instance I)
     (P : Complexity.Prover Unit) {δ : ℝ≥0∞}
     (hcheck : ∀ q, q.index = inst.index → ∀ s : P.State,
@@ -1397,8 +1396,6 @@ theorem closeTo_run_verifierWithLineCheck {I : Type} (C : I → LayeredCircuit)
       ProbOracleComp.runWith_bind]
     apply CloseTo.bind_right
     intro a _
-    apply CloseTo.bind_right
-    intro b _
     exact (hloop _ _ _ _).bind_left _
   · simp only [verifierWithLineCheck, decide_eq_false h, Bool.false_eq_true, ↓reduceIte]
     exact (CloseTo.refl _).mono bot_le
@@ -2203,12 +2200,6 @@ private theorem runWith_descend_eq {I : Type} (circuit : I → LayeredCircuit)
               runWith_descend_eq circuit check hcheck inst coinWidth x m (by omega) next
                 (hNextRem next hnext) respond s'
 
-private noncomputable def outputPrefix (C : LayeredCircuit) (p cw : ℕ)
-    (claimedOutput : List ℕ) : WordOracleComp Unit LayerState := do
-  let r ← ProbOracleComp.sample (OracleComp.replicate (C.width C.depth) (sampleModNat cw p))
-  let _ ← List.take 0 <$> ProbOracleComp.query ((), encNatList r)
-  pure ⟨C.depth, r, evalTableMLEMod p (C.width C.depth) claimedOutput r, true⟩
-
 private theorem runWith_outputPrefix {State : Type} (C : LayeredCircuit) (p cw : ℕ) [Fact p.Prime]
     (claimedOutput : List ℕ) (respond : Unit × List Bool → StateT State PMF (List Bool))
     (s : State) :
@@ -2295,8 +2286,8 @@ private theorem runWith_exactVerifier {I : Type} (circuit : I → LayeredCircuit
           (evalTableMLEMod p (C.width 0) inst.input final.point = final.value % p)) <$>
           OracleComp.iterate C.depth
             (layerExecWith circuit (fun q => pure (check q)) inst cw) init := by
-    simp only [verifierWithLineCheck, hmin, decide_true, ↓reduceIte, prefixL, outputPrefix,
-      C, p, cw, bind_assoc, map_eq_pure_bind, pure_bind]
+    simp only [verifierWithLineCheck, hmin, decide_true, ↓reduceIte, prefixL,
+      C, p, cw, map_eq_pure_bind]
   rw [hLHS]
   have hPrefixEq := runWith_outputPrefix C p cw inst.claimedOutput respond s
   have hPrefixRem := remaining_of_mem_outputPrefix C p cw inst.claimedOutput
@@ -2624,8 +2615,8 @@ private theorem guarded_verifier_sound {I : Type} (circuit : I → LayeredCircui
     PerChallenge.sum _ (descendCloseErrors C p ε C.depth)
   have hprog : verifierWithLineCheck circuit (LineEquation.guardCheck circuit check) inst =
       outputPart >>= fun st => terminal <$> OracleComp.iterate C.depth layer st := by
-    simp only [verifierWithLineCheck, hmin, decide_true, ↓reduceIte, outputPart, outputPrefix,
-      terminal, bind_assoc, map_eq_pure_bind, pure_bind, C, p, cw, layer]
+    simp only [verifierWithLineCheck, hmin, decide_true, ↓reduceIte, outputPart, terminal,
+      map_eq_pure_bind, C, p, cw, layer]
   have hinit : (P.run outputPart P.init).toOuterMeasure (good C.depth) ≤
       (C.width C.depth : ℝ≥0∞) / Fintype.card (ZMod p) + (C.width C.depth : ℝ≥0∞) * ε := by
     have hclose := closeTo_outputSamplers C p cw
