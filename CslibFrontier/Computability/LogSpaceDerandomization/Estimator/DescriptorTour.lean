@@ -947,6 +947,126 @@ private theorem visit_eq_some_bounds {i x q y : ℕ}
   obtain ⟨hx, -, hy, hq⟩ := F.bounds_of_outPortNat_eq_some a he
   exact ⟨hx, hy, hq⟩
 
+section RetainedMove
+
+variable {S : Type} (lookup : ℕ → S → Option ℕ)
+    (forward : ℕ → S → Option ℕ × S) (backward : ℕ → ℕ → S → Option ℕ × S)
+    (width : ℕ)
+
+/-- Move from a retained ordinal using its representative descriptor. The returned token
+stores that descriptor number as the quotient and its raw incoming port as the remainder. -/
+def retainedForward (i : ℕ) (x : S) : Option ℕ × S :=
+  match lookup i x with
+  | none => (none, x)
+  | some d =>
+    let r := forward d x
+    (r.1.map (fun q => d * width + q), r.2)
+
+/-- Reverse the representative encoded by the incoming token, then check it at the
+recovered source. A mismatch replays the raw forward move to restore the target. -/
+def retainedBackward (i token : ℕ) (y : S) : Option ℕ × S :=
+  let d := token / width
+  let r := backward d (token % width) y
+  match r.1 with
+  | none => r
+  | some _ =>
+    if lookup i r.2 = some d then r else (none, (forward d r.2).2)
+
+private theorem retainedForward_eq_some {i token : ℕ} {x y : S} :
+    retainedForward lookup forward width i x = (some token, y) ↔
+      ∃ d q, lookup i x = some d ∧ forward d x = (some q, y) ∧ token = d * width + q := by
+  cases h : lookup i x with
+  | none => simp [retainedForward, h]
+  | some d =>
+    simp only [retainedForward, h, Prod.mk.injEq, Option.map_eq_some_iff, Option.some.injEq]
+    constructor
+    · rintro ⟨⟨q, hq, ht⟩, hy⟩
+      exact ⟨d, q, rfl, Prod.ext hq hy, ht.symm⟩
+    · rintro ⟨_, q, rfl, hq, rfl⟩
+      exact ⟨⟨q, congrArg Prod.fst hq, rfl⟩, congrArg Prod.snd hq⟩
+
+/-- The packed reverse token fits the product of the descriptor count and raw port width. -/
+theorem retainedMove_bounds {count : ℕ} {Q : S → Prop}
+    (hlookup : ∀ {i x d}, lookup i x = some d → d < count)
+    (hforward : ∀ {d x q y}, forward d x = (some q, y) → Q x ∧ Q y ∧ q < width)
+    {i token : ℕ} {x y : S}
+    (h : retainedForward lookup forward width i x = (some token, y)) :
+    Q x ∧ Q y ∧ token < count * width := by
+  obtain ⟨d, q, hd, hf, rfl⟩ := (retainedForward_eq_some lookup forward width).mp h
+  obtain ⟨hx, hy, hq⟩ := hforward hf
+  have hdw := Nat.mul_le_mul_right width (Nat.succ_le_of_lt (hlookup hd))
+  rw [Nat.succ_mul] at hdw
+  exact ⟨hx, hy, by omega⟩
+
+/-- A representative round trip uses exactly the packed token of the forward move.
+A raw predecessor that names a different representative cannot produce a reverse edge. -/
+theorem retainedMove_inverse (hwidth : 0 < width)
+    (hport : ∀ {d q x y}, forward d x = (some q, y) → q < width)
+    (hinv : ∀ {d q x y}, (∃ port, backward d q y = (some port, x)) ↔
+      forward d x = (some q, y))
+    {i token : ℕ} {x y : S} :
+    (∃ port, retainedBackward lookup forward backward width i token y = (some port, x)) ↔
+      retainedForward lookup forward width i x = (some token, y) := by
+  let d := token / width
+  let q := token % width
+  rw [retainedForward_eq_some]
+  constructor
+  · rintro ⟨port, h⟩
+    change (match (backward d q y).1 with
+      | none => backward d q y
+      | some _ => if lookup i (backward d q y).2 = some d then backward d q y
+        else (none, (forward d (backward d q y).2).2)) = (some port, x) at h
+    rcases hb : backward d q y with ⟨_ | src, z⟩
+    · simp [hb] at h
+    · by_cases hr : lookup i z = some d
+      · have he := (Prod.mk.inj
+          (show (some src, z) = (some port, x) by simpa [hb, hr] using h)).2
+        subst z
+        exact ⟨d, q, hr, hinv.mp ⟨src, hb⟩, (Nat.div_add_mod token width).symm.trans
+          (by simp [d, q, Nat.mul_comm])⟩
+      · simp [hb, hr] at h
+  · rintro ⟨d', q', hd, hf, rfl⟩
+    have hq := hport hf
+    have hdiv : (d' * width + q') / width = d' := by
+      rw [Nat.mul_comm d' width, Nat.mul_add_div hwidth, Nat.div_eq_of_lt hq, Nat.add_zero]
+    have hmod : (d' * width + q') % width = q' := by
+      rw [Nat.mul_comm d' width, Nat.mul_add_mod, Nat.mod_eq_of_lt hq]
+    obtain ⟨src, hb⟩ := hinv.mpr hf
+    exact ⟨src, by simp [retainedBackward, hdiv, hmod, hb, hd]⟩
+
+/-- Rejected representative moves preserve their shared state in either direction. On a
+reverse rejection after a raw move, restoration follows from replaying that raw edge. -/
+theorem retainedMove_restore
+    (hforward : ∀ d x, (forward d x).1 = none → (forward d x).2 = x)
+    (hbackward : ∀ d q y, (backward d q y).1 = none → (backward d q y).2 = y)
+    (hinv : ∀ {d q x y}, (∃ port, backward d q y = (some port, x)) ↔
+      forward d x = (some q, y)) :
+    (∀ i x, (retainedForward lookup forward width i x).1 = none →
+      (retainedForward lookup forward width i x).2 = x) ∧
+    (∀ i token y, (retainedBackward lookup forward backward width i token y).1 = none →
+      (retainedBackward lookup forward backward width i token y).2 = y) := by
+  constructor
+  · intro i x h
+    cases hr : lookup i x with
+    | none => simp [retainedForward, hr]
+    | some d =>
+      simp only [retainedForward, hr, Option.map_eq_none_iff] at h
+      simpa only [retainedForward, hr] using hforward d x h
+  · intro i token y h
+    let d := token / width
+    let q := token % width
+    rcases hr : backward d q y with ⟨_ | port, x⟩
+    · have he := hbackward d q y (congrArg Prod.fst hr)
+      simpa [retainedBackward, d, q, hr] using he
+    · by_cases hl : lookup i x = some d
+      · dsimp only [d, q] at hr hl
+        simp [retainedBackward, hr, hl] at h
+      · have he := hinv.mp ⟨port, hr⟩
+        dsimp only [d, q] at hr hl he
+        simp [retainedBackward, hr, hl, he]
+
+end RetainedMove
+
 section PairedMotion
 
 variable {S : Type} {count ports : ℕ} {forward : ℕ → S → Option ℕ × S}

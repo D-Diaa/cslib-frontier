@@ -175,4 +175,15 @@ example :
   exact ⟨moveTour_runs_pair (K := 2) hs ho trivial hm (by decide),
     moveTour_runs_overflow (K := 1) (tok := 1) hs ho trivial le_rfl hm (by decide)⟩
 
+-- The packed token reaches a raw predecessor. Its absent representative forces replay
+-- of the raw forward move, leaving the target cursor in place.
+example :
+    let lookup (_ x : ℕ) := if x = 0 then some 0 else none
+    let forward (_ x : ℕ) : Option ℕ × ℕ := (some x, 2)
+    let backward (_ q _ : ℕ) : Option ℕ × ℕ := (some 0, q)
+    retainedForward lookup forward 2 0 0 = (some 0, 2) ∧
+      retainedBackward lookup forward backward 2 0 0 2 = (some 0, 0) ∧
+      retainedBackward lookup forward backward 2 0 1 2 = (none, 2) := by
+  exact ⟨rfl, rfl, rfl⟩
+
 end DescriptorTour
