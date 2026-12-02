@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Algorithms.WordRAM.MatroidIntersection.Candidate
 public import CslibFrontier.Computability.WordRAM.ListArray
-import CslibFrontier.Computability.WordRAM.SymbolicExec
+public import CslibFrontier.Computability.WordRAM.Record
 import Mathlib.Data.Fin.Embedding
 
 /-!
@@ -43,16 +43,13 @@ structure IndepRoutine {r : ℕ} (g : Fin 9 ↪ Fin r) (w limit budget : ℕ) (b
       (∀ i : Fin 9, i ≠ 5 → i ≠ 8 → z.regs (g i) = d.regs (g i)) ∧
       ∀ a < limit, z.mem a = d.mem a
 
-/-- After the oracle returns, append a single endpoint or an unshifted removed/added pair
-exactly when the answer is true. Register 7 advances by the number of words written. -/
-@[expose] def appendAccepted {r : ℕ} (g : Fin 9 ↪ Fin r) (exchange : Bool) : Code .standard r :=
-  let removed := g 1
-  let added := g 2
-  let out := g 7
-  let one := g 4
-  let emit := if exchange then ram[ *out ← removed; out ← out + one; *out ← added; out ← out + one ]
-    else ram[ *out ← added; out ← out + one ]
-  .branch (.eq (g 8) (g 3)) (.op (.copy out out)) emit
+local notation "emitFields" => fun {r k : ℕ} [NeZero k] (out one : Fin r)
+  (fields : Fin k → Fin r) =>
+    Code.seq (storeCursor out one fields) (Code.op (Op.bin BinOp.add out out one))
+
+local notation "appendAccepted" => fun {r : ℕ} (g : Fin 9 ↪ Fin r) (exchange : Bool) =>
+  Code.branch (Cond.eq (g 8) (g 3)) (Code.op (Op.copy (g 7) (g 7)))
+    (cond exchange (emitFields (g 7) (g 4) ![g 1, g 2]) (emitFields (g 7) (g 4) ![g 2]))
 
 /-- Install, call, restore, then append an accepted record. The output uses the original vertex
 indices for both matroids, as required by the sparse exchange-table layout. -/
@@ -63,6 +60,30 @@ indices for both matroids, as required by the sparse exchange-table layout. -/
 /-- The raw words emitted for an accepted endpoint or exchange. A rejected query emits none. -/
 @[expose] def acceptedRecord {n : ℕ} (x : Option (Fin n)) (y : Fin n) (yes : Bool) : List ℕ :=
   if yes then x.elim [y.val] (fun i => [i.val, y.val]) else []
+
+private theorem emitFields_exec {w r k : ℕ} [NeZero k] (out one : Fin r) (fields : Fin k → Fin r)
+    (d : Data r) (hne : one ≠ out) (hfields : ∀ i, fields i ≠ out) (ho : d.regs one = 1)
+    (hw : Fits w (d.regs out + k)) :
+    ∃ z, Exec w (emitFields out one fields) d z (2 * k) ∧ z.regs out = d.regs out + k ∧
+      Block.HoldsList (d.regs out) (List.ofFn fun i => d.regs (fields i)) z.mem ∧
+      (∀ i ≠ out, z.regs i = d.regs i) ∧
+      ∀ a, a < d.regs out ∨ d.regs out + k ≤ a → z.mem a = d.mem a := by
+  obtain ⟨u, he, hm, hc, hf⟩ :=
+    storeCursor_exec out one fields d hne hfields ho (hw.of_le (by omega))
+  have hk := Nat.pos_of_ne_zero (NeZero.ne k)
+  have hadd : u.regs out + u.regs one = d.regs out + k := by rw [hc, hf _ hne, ho]; omega
+  have inc := Exec.bin (x := u) (d := out) (f := .add) (hadd ▸ hw)
+  refine ⟨_, (by omega : 2 * k - 1 + 1 = 2 * k) ▸ he.seq inc, ?_, ?_, ?_, ?_⟩
+  · exact (Data.set_regs_self ..).trans hadd
+  · intro i
+    have hi : i.val < k := by simpa using i.isLt
+    simpa [Block.read, hm] using
+      writeWords_add_fin d.mem (d.regs out) (fun j => d.regs (fields j)) ⟨i.val, hi⟩
+  · exact fun i hi => (Function.update_of_ne hi _ _).trans (hf i hi)
+  · intro a ha
+    exact (congrFun hm a).trans (writeWords_of_not_owns (by
+      change ¬(d.regs out ≤ a ∧ a < d.regs out + k)
+      omega))
 
 private theorem append_exec {w r n : ℕ} (g : Fin 9 ↪ Fin r) (x : Option (Fin n)) (y : Fin n)
     (yes : Bool) (d : Data r) (hx : ∀ i ∈ x, d.regs (g 1) = i.val)
@@ -91,67 +112,23 @@ private theorem append_exec {w r n : ℕ} (g : Fin 9 ↪ Fin r) (x : Option (Fin
       change d.regs (g 8) ≠ d.regs (g 3)
       rw [ha, hz]
       decide
+    have one_ne := ne (by decide : (4 : Fin 9) ≠ 7)
     cases x with
     | none =>
-      have hinc : Fits w (d.regs (g 7) + 1) := hw
-      let out := g 7
-      let add := g 2
-      let one := g 4
-      have he : ∃ a, Exec w (ram[ *out ← add; out ← out + one ]) d a 2 ∧
-          a.regs out = d.regs out + 1 ∧ a.mem = Function.update d.mem (d.regs out) y.val ∧
-          ∀ i ≠ out, a.regs i = d.regs i := by
-        wram_exec [out, add, one, hy, ho, hinc]
-        refine ⟨?_, ?_, ?_⟩
-        · wram_simp [out, ho]
-        · wram_simp [out, hy]
-        · intro i hi
-          exact Function.update_of_ne hi _ _
-      obtain ⟨a, he, hout, hmem, hregs⟩ := he
-      refine ⟨a, 4, Exec.branch_neg hco he, by decide, hout, ?_,
-        fun i hi => hregs _ (ne hi), ?_⟩
-      · apply Block.holdsList_cons_iff.mpr
-        exact ⟨hmem ▸ Function.update_self .., Block.holdsList_nil _ _⟩
-      · intro j hj
-        have hne : j ≠ d.regs out := by
-          change j < d.regs out ∨ d.regs out + 1 ≤ j at hj
-          omega
-        rw [hmem, Function.update_of_ne hne]
+      obtain ⟨z, he, hc, hwds, hf, hm⟩ := emitFields_exec (g 7) (g 4) ![g 2] d one_ne
+        (fun i => by fin_cases i; exact ne (by decide)) ho hw
+      refine ⟨z, 4, Exec.branch_neg hco he, by decide, hc, ?_, fun i hi => hf _ (ne hi), hm⟩
+      simpa [List.ofFn_succ, hy, acceptedRecord] using hwds
     | some i =>
-      have hrem := hx i (by simp)
-      let out := g 7
-      let rem := g 1
-      let add := g 2
-      let one := g 4
-      have hinc₂ : Fits w (d.regs out + 2) := hw
-      have hinc₁ := hinc₂.of_le (by omega : d.regs out + 1 ≤ _)
-      have he : ∃ a, Exec w (ram[ *out ← rem; out ← out + one;
-          *out ← add; out ← out + one ]) d a 4 ∧
-          a.regs out = d.regs out + 2 ∧ a.mem =
-            Function.update (Function.update d.mem (d.regs out) i.val) (d.regs out + 1) y.val ∧
-          ∀ j ≠ out, a.regs j = d.regs j := by
-        have hon : one ≠ out := ne (by decide)
-        have han : add ≠ out := ne (by decide)
-        wram_exec [out, rem, add, one, hrem, hy, ho, hon, han, hinc₁, hinc₂, Nat.add_assoc]
-        refine ⟨?_, ?_, ?_⟩
-        · wram_simp [out, one, hon, ho, Nat.add_assoc]
-        · wram_simp [out, one, add, rem, hrem, hy, ho, han]
-        · intro j hj
-          wram_simp [out, hj]
-      obtain ⟨a, he, hout, hmem, hregs⟩ := he
-      refine ⟨a, 6, Exec.branch_neg hco he, by decide, hout, ?_,
-        fun j hj => hregs _ (ne hj), ?_⟩
-      · apply Block.holdsList_cons_iff.mpr
-        refine ⟨?_, Block.holdsList_cons_iff.mpr ⟨?_, Block.holdsList_nil _ _⟩⟩
-        · rw [hmem, Function.update_of_ne (show d.regs out ≠ d.regs out + 1 by omega),
-            Function.update_self]
-        · rw [hmem, Function.update_self]
-      · intro j hj
-        change j < d.regs out ∨ d.regs out + 2 ≤ j at hj
-        rw [hmem, Function.update_of_ne (by omega), Function.update_of_ne (by omega)]
+      have hr := hx i (by simp)
+      obtain ⟨z, he, hc, hwds, hf, hm⟩ := emitFields_exec (g 7) (g 4) ![g 1, g 2] d one_ne
+        (fun j => by fin_cases j <;> exact ne (by decide)) ho hw
+      refine ⟨z, 6, Exec.branch_neg hco he, by decide, hc, ?_, fun j hj => hf _ (ne hj), hm⟩
+      simpa [List.ofFn_succ, hr, hy, acceptedRecord] using hwds
 
-/-- One actual oracle call followed by a conditional write to the raw table stream. The two
-clocks in the result separately bound oracle and host instructions. Below the private scratch
-boundary, the emitted words are the only possible changes to caller memory. -/
+/-- Execute one callback at its installed candidate and append the record when accepted. The
+instruction bound adds ten host instructions for an insertion or fourteen for an exchange to
+the callback budget. The emitted words are the only possible changes below the scratch boundary. -/
 theorem queryAndAppend_exec {w r limit budget : ℕ} (g : Fin 9 ↪ Fin r) (b : Block)
     (indep : Finset (Fin b.length) → Bool) (ask : Code .standard r)
     (hask : IndepRoutine g w limit budget b indep ask)
@@ -162,8 +139,8 @@ theorem queryAndAppend_exec {w r limit budget : ℕ} (g : Fin 9 ↪ Fin r) (b : 
     (hw : Fits w limit)
     (hcap : d.regs (g 7) + (acceptedRecord x y (indep (exchangeCandidate I y x))).length ≤ limit) :
     let words := acceptedRecord x y (indep (exchangeCandidate I y x))
-    ∃ z oracle host, Exec w (queryAndAppend g x.isSome ask) d z (oracle + host) ∧
-      oracle ≤ budget ∧ host ≤ (if x.isSome then 14 else 10) ∧
+    ∃ z, ExecWithin w (queryAndAppend g x.isSome ask) d z
+      (budget + (if x.isSome then 14 else 10)) ∧
       z.regs (g 7) = d.regs (g 7) + words.length ∧
       Block.HoldsList (d.regs (g 7)) words z.mem ∧
       b.Realizes z.mem (membership I) ∧
@@ -201,11 +178,11 @@ theorem queryAndAppend_exec {w r limit budget : ℕ} (g : Fin 9 ↪ Fin r) (b : 
     (fun i hi => (mregs (by decide) (by decide)).trans (hp.removed i hi))
     ((mregs (by decide) (by decide)).trans hp.added) ((mregs (by decide) (by decide)).trans hp.zero)
     ((mregs (by decide) (by decide)).trans hp.one) mresult (mout ▸ hw.of_le hcap)
-  refine ⟨e, oracle, candidateInstructions (tableCandidateRegs g) x.isSome + t, ?_, hbudget, ?_,
+  refine ⟨e, ?_,
     by simpa [mout] using hc, by simpa [mout] using hew, ?_,
     fun j h₅ h₇ h₈ => (her j h₇).trans (mregs h₅ h₈), ?_⟩
-  · exact Nat.add_assoc .. ▸ hmrun.seq he
-  · rw [candidateInstructions_eq]
+  · refine ⟨_, ?_, hmrun.seq he⟩
+    rw [candidateInstructions_eq]
     split <;> omega
   · intro i
     exact (hef (b.base + i.val) (.inl (by rw [mout]; omega))).trans (hbits i)
