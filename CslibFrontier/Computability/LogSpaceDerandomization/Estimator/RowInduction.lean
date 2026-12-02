@@ -512,7 +512,7 @@ theorem exists_row_step : ∃ (pad ζBits ηBits : ℕ) (C : ℝ),
     rw [truth_eq p B τ hpζ0.ne', hest]
     simp only [hn, Bool.false_eq_true, ↓reduceIte, mul_one]
   -- a narrow task
-  obtain ⟨e, T, R₀, L, hH, hR⟩ := exists_taskFn_rowFunction p hpζ0 τ
+  obtain ⟨e, T, R₀, L, hH, hR, _⟩ := exists_taskFn_rowFunction p hpζ0 τ
   have hpre0 (σ x y) : 0 ≤ preTruth p B τ σ x y := by
     unfold preTruth
     split_ifs

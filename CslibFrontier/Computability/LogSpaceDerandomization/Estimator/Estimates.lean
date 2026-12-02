@@ -249,6 +249,31 @@ variable (p : EstimatorParams) (B : HierarchyBase HP) (e₀ : ZMod P → ℝ) (E
   rowTable τ.frame (copyBase P HP) p.walk HP.K p.η p.ζ (lineSet p.roof p.pad τ)
     (lineOf B p.roof E τ) (prepEst E τ) H M
 
+open Classical in
+/-- Only lower-budget estimates contribute to a task's compressed table. -/
+theorem taskTable_congr_below (E' : ℕ → Estimates P HP) (hE : ∀ m < M, E m = E' m)
+    (τ : RowTask P HP) (H : ℝ → ℝ → ℝ → ℝ) (σ : Environment P 3) (x y : ZMod P) :
+    taskTable p B E M τ H σ x y = taskTable p B E' M τ H σ x y := by
+  have hk (i : LineIx (Fin (HP.m + 1))) :
+      (lineOf B p.roof E τ i).k = (lineOf B p.roof E' τ i).k := by
+    cases i <;> simp [lineOf]
+    split <;> rfl
+  have ht (i : LineIx (Fin (HP.m + 1))) (m : ℕ) (hm : m < M) :
+      (lineOf B p.roof E τ i).table τ.frame.a m =
+        (lineOf B p.roof E' τ i).table τ.frame.a m := by
+    cases i
+    case product k =>
+      cases hkind : τ.leftKind <;> simp only [lineOf, hkind]
+      unfold RowLine.table
+      simp [hE m hm]
+    all_goals simp only [lineOf]
+    all_goals unfold RowLine.table
+    all_goals simp [hE m hm]
+  have ha (m : ℕ) (hm : m < M) : prepEst E τ m = prepEst E' τ m := by
+    simp [prepEst, hE m hm]
+  unfold taskTable rowTable
+  rw [rowState_congr_below _ _ _ _ _ _ _ _ _ _ _ _ hk (fun i _ => ht i) ha σ x]
+
 /-- The row function of a task. -/
 @[expose] noncomputable def taskFn (τ : RowTask P HP) : ℝ → ℝ → ℝ → ℝ :=
   match τ.kind, τ.prep with
@@ -287,6 +312,31 @@ open Classical in
     preTable p B E M τ σ x y * if τ.detectors.isSome then
       taskGate p B E M τ σ y * taskMult E M τ σ y else 1
   else 0
+
+/-- The row estimate reads earlier tables, including the detectors in its column multiplier. -/
+theorem rowEst_congr_below (E' : ℕ → Estimates P HP) (hE : ∀ m < M, E m = E' m) :
+    rowEst p B E M = rowEst p B E' M := by
+  classical
+  funext τ σ x y
+  by_cases hopen : Open p.A M τ.rank τ.frame.a τ.frame.u
+  · have hM : 0 < M := (Nat.zero_le _).trans_lt hopen
+    have hprevious := hE (M - 1) (Nat.sub_lt hM (by decide))
+    have htable (H : ℝ → ℝ → ℝ → ℝ) := taskTable_congr_below p B E M E' hE τ H
+    have hpre : preTable p B E M τ σ x y = preTable p B E' M τ σ x y := by
+      simp [preTable, htable]
+    let aux (a _ r : ℝ) := polynomialAuxCutoff4 HP.θ a r
+    have haux : taskTable p B E M τ aux = taskTable p B E' M τ aux := by
+      funext σ' x' y'
+      exact htable aux σ' x' y'
+    have hgate : taskGate p B E M τ σ y = taskGate p B E' M τ σ y := by
+      unfold taskGate
+      change columnGate _ _ _ (taskTable p B E M τ aux) σ y =
+        columnGate _ _ _ (taskTable p B E' M τ aux) σ y
+      rw [haux]
+    have hmult : taskMult E M τ σ y = taskMult E' M τ σ y := by
+      simp only [taskMult, hprevious]
+    simp only [rowEst, ite_eq_left hopen, hpre, hgate, hmult]
+  · simp [rowEst, hopen]
 
 /-- The lines of a vector task. -/
 @[expose] noncomputable def VecTask.lineCount (v : VecTask P) : Finset (Bool × Fin (HP.m + 1)) :=
@@ -381,6 +431,13 @@ theorem estimates_eq (M : ℕ) : estimates p B e₀ M =
     estStep p B e₀ (fun m => if m < M then estimates p B e₀ m else ⟨0, 0⟩) M := by
   rw [estimates]
   congr 1
+
+/-- The row of the recursively defined estimates can be written with the full estimate family.
+Its row step only accesses the lower-budget part of that family. -/
+theorem estimates_row_eq (M : ℕ) :
+    (estimates p B e₀ M).row = rowEst p B (estimates p B e₀) M := by
+  rw [estimates_eq]
+  exact rowEst_congr_below p B _ M _ (fun m hm => ite_eq_left hm)
 
 end Estimate
 

@@ -174,7 +174,7 @@ theorem detectorTourRankDigit_value (B : HierarchyBase HP) (p : EstimatorParams)
   intro E score shifted sources port count hread hreach hreadPort
   have hscore (x : ZMod P) : score x ∈ Set.Icc 0 1 := by
     change (estimates p B e₀ M).row (v.score i) σ x y ∈ Set.Icc 0 1
-    rw [estimates_eq]
+    rw [estimates_row_eq]
     exact rowEst_score_mem p B _ M i v σ x y
   have hshift (x : ZMod P) : (streamVal fun t => (shifted x t).val) = score x :=
     streamVal_detectorScore (hscore x) (hread x)

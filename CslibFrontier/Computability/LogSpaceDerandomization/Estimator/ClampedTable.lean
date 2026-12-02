@@ -132,16 +132,18 @@ open Classical in
 variable {F D l K η ζ S ℓ A H b}
 
 open Classical in
-/-- The increments vanish outside the mask of the rank. -/
-theorem rowIncrement_off {M : ℕ} {σ : Environment P J} {x y : ZMod P} (hy : ¬F.Y D F.a σ y)
-    (j : ℕ) : rowIncrement F D l ζ S ℓ A M σ x j y = 0 := by
-  have hyt : ¬F.Y D F.t σ y := fun h => hy (retainedMask_mono F.usage_le h)
+/-- The increments vanish outside the source mask or the terminal mask of the rank. -/
+theorem rowIncrement_off {M : ℕ} {σ : Environment P J} {x y : ZMod P}
+    (hoff : (¬F.X D σ x) ∨ (¬F.Y D F.a σ y)) (j : ℕ) :
+    rowIncrement F D l ζ S ℓ A M σ x j y = 0 := by
+  have husage : (¬F.X D σ x) ∨ (¬F.Y D F.t σ y) :=
+    hoff.imp_right fun hy h => hy (retainedMask_mono F.usage_le h)
   have h (d : ℕ) (ν : Fin 2) : scheduledPrefix (F.walk D F.a) (F.walk D F.t) l M 2 S
       (fun i => lineOffset F.a (ℓ i).k) (fun i m => (ℓ i).table F.a m) ζ A d σ x y ν = 0 := by
     unfold scheduledPrefix
     split_ifs
-    · exact slackPrefix_zero_off _ _ _ _ _ _ _ _ _ _ _ hy
-    · exact slackPrefix_zero_off _ _ _ _ _ _ _ _ _ _ _ hyt
+    · exact slackPrefix_zero_off _ _ _ _ _ _ _ _ _ _ _ hoff
+    · exact slackPrefix_zero_off _ _ _ _ _ _ _ _ _ _ _ husage
   funext ν
   unfold rowIncrement prefixIncrement
   split_ifs <;> simp [h]
@@ -236,7 +238,7 @@ theorem rowTable_eq_clampedTable {e g η₀ T R₀ Lip L : ℝ} (h : RowFunction
     (fun j _ => by positivity) (fun j hj y _ ν => abs_rowIncrement_le hC hR
       (fun i hi m σ => hℓ i hi m σ y) (fun m σ => hA m σ y) hj ν) (fun j hj => ?_)
     (fun j => by unfold clampRange; positivity) (fun j y hy => rowIncrement_off
-      (fun h => hy (by simpa using h)) j) hK y).symm
+      (Or.inr fun h => hy (by simpa using h)) j) hK y).symm
   have h1 : (1 : ℝ) ≤ 2 ^ (3 * dyadicSlack (groups M) j) := one_le_pow₀ (by norm_num)
   rw [← mul_sum, clampRange, pow_add]
   have hsum := sum_slack_le (m := groups M) j
@@ -378,6 +380,78 @@ theorem taskTable_eq_taskClamped {H : ℝ → ℝ → ℝ → ℝ} {e g η₀ T 
   · refine le_trans (le_of_eq ?_) hb
     ring
 
+omit [Fact P.Prime] in
+private theorem taskFn_second_saturates (τ : RowTask P HP) {L : ℝ}
+    (hζ : 0 < p.ζ) (hL : p.ζ ≤ L) (x v v' q : ℝ)
+    (h : (L ≤ v ∧ L ≤ v') ∨ (v ≤ -L ∧ v' ≤ -L)) :
+    taskFn p τ x v q = taskFn p τ x v' q := by
+  have hhigh (z : ℝ) (hz : L ≤ z) : clip (z / p.ζ) = 1 := by
+    have hdiv : 1 ≤ z / p.ζ := (le_div_iff₀ hζ).2 (by simpa using hL.trans hz)
+    rw [clip, min_eq_left hdiv]
+    norm_num
+  have hlow (z : ℝ) (hz : z ≤ -L) : clip (z / p.ζ) = 1 / 2 := by
+    have hdiv := div_nonpos_of_nonpos_of_nonneg (by linarith : z ≤ 0) hζ.le
+    rw [clip, min_eq_right (by linarith), max_eq_left (by linarith)]
+  have he : clip (v / p.ζ) = clip (v' / p.ζ) := by
+    rcases h with ⟨hv, hv'⟩ | ⟨hv, hv'⟩
+    · rw [hhigh v hv, hhigh v' hv']
+    · rw [hlow v hv, hlow v' hv']
+  cases hk : τ.kind <;> cases hp : τ.prep <;> simp [taskFn, hk, hp, entryOutput, he]
+
+/-- In the actual task table, clipping the second signal preserves the decoder once the
+clamp covers the denominator's scale. -/
+private theorem taskTable_eq_taskClamped_taskFn (τ : RowTask P HP) {e g η₀ T R₀ Lip L : ℝ}
+    (h : RowFunction (taskFn p τ) e g η₀ T R₀ Lip) (hgL : 3 * g ≤ L) (hTL : T ≤ L)
+    (hζ : 0 < p.ζ) (hζ1 : p.ζ ≤ 1) (hL : p.ζ ≤ L) {b : ℕ}
+    (hb : L + 64 * (scaleCount HP + 1) * lineCap HP ≤ 2 ^ b)
+    (hE : ∀ m, (E m).Shaped) (σ : Environment P 3) (x y : ZMod P) :
+    taskTable p B E M τ (taskFn p τ) σ x y =
+      taskClamped p B E M b τ (taskFn p τ) σ x y :=
+  taskTable_eq_taskClamped h hgL hTL (taskFn_second_saturates τ hζ hL) hb hζ.le hζ1 hE τ σ x y
+
+open Classical in
+/-- A source outside the retention mask has a row of default entries. The decoder sends each
+default entry to zero, regardless of the baseline chosen by compression. -/
+theorem rowEst_zero_off_source (hζ : 0 < p.ζ) (τ : RowTask P HP) (σ : Environment P 3)
+    (x y : ZMod P) (hx : ¬τ.frame.X (copyBase P HP) σ x) :
+    rowEst p B E M τ σ x y = 0 := by
+  let state := rowState τ.frame (copyBase P HP) p.walk HP.K p.η p.ζ
+    (lineSet p.roof p.pad τ) (lineOf B p.roof E τ) (prepEst E τ) M σ x
+  have hstate : state.row y = defaultEntry state.defaultValue :=
+    iterate_off (fun j => rowIncrement_off (Or.inl hx) j) (groups M)
+  obtain ⟨_, _, _, _, hH, _, _⟩ := exists_taskFn_rowFunction p hζ τ
+  have htable : taskTable p B E M τ (taskFn p τ) σ x y = 0 := by
+    change taskFn p τ (state.row y 0) (state.row y 1)
+      (firstRank {z | τ.frame.Y (copyBase P HP) τ.frame.a σ z} HP.K
+        state.defaultValue state.row) = 0
+    rw [hstate]
+    exact hH.default_eq_zero default_le_firstRank
+  unfold rowEst preTable
+  split_ifs <;> simp [htable]
+
 end Task
+
+/-- One clamping exponent suffices for all tasks, table budgets and positive denominator
+scales at most one. Its range also covers the auxiliary score's saturation threshold.
+The exponent depends only on the hierarchy parameters. -/
+theorem exists_taskClamped_eq (HP : FourthRootHierarchyParams 16 1 16 32 8) :
+    ∃ b : ℕ, HP.θ + 64 * (scaleCount HP + 1) * lineCap HP ≤ (2 : ℝ) ^ b ∧
+      ∀ {P : ℕ} [Fact P.Prime] (p : EstimatorParams) (B : HierarchyBase HP)
+      (E : ℕ → Estimates P HP), 0 < p.ζ → p.ζ ≤ 1 → (∀ m, (E m).Shaped) →
+      ∀ M (τ : RowTask P HP) (σ : Environment P 3) (x y : ZMod P),
+        taskTable p B E M τ (taskFn p τ) σ x y =
+          taskClamped p B E M b τ (taskFn p τ) σ x y := by
+  let L := max (max 1 (3 * HP.η₂)) (max HP.toHierarchyParams.atomCap (max (entryCap HP) 16))
+  obtain ⟨b, hb⟩ := pow_unbounded_of_one_lt
+    (L + 64 * (scaleCount HP + 1) * lineCap HP) (by norm_num : (1 : ℝ) < 2)
+  have hθ : HP.θ ≤ L :=
+    HP.θ_lt_θ₂.le.trans ((le_max_right _ _).trans (HP.toHierarchyParams.atomCap_gt.le.trans
+      ((le_max_left _ _).trans (le_max_right _ _))))
+  refine ⟨b, (add_le_add hθ le_rfl).trans hb.le, ?_⟩
+  intro π _ p B E hζ hζ1 hE M τ σ x y
+  obtain ⟨e, T, R₀, K, hH, _, hT⟩ := exists_taskFn_rowFunction p hζ τ
+  exact taskTable_eq_taskClamped_taskFn τ hH
+    ((le_max_right _ _).trans (le_max_left _ _)) (hT.trans (le_max_right _ _))
+    hζ hζ1 (hζ1.trans ((le_max_left _ _).trans (le_max_left _ _))) hb.le hE σ x y
 
 end Matrix.HierarchyParams.H4RankEnvironment

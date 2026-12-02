@@ -63,10 +63,24 @@ variable (G : ∀ x y, RotationMap (RetainedPairSlice X Y x y) E) (l M c : ℕ) 
   (h : I → ℤ) (Z : I → ℕ → Ω → V → V → ℝ) (d : ℕ)
 
 omit [Fintype V] in
-/-- A prefix vanishes outside the terminal mask. -/
-theorem slackPrefix_zero_off (σ : Ω) (x y : V) (hy : ¬Y σ y) :
-    slackPrefix G l M c S h Z d σ x y = 0 :=
-  sum_eq_zero fun _ _ => sum_eq_zero fun _ _ => conditionalWalk_zero_off X Y G _ _ σ x y hy
+/-- A prefix vanishes when either endpoint is outside its retention mask. -/
+theorem slackPrefix_zero_off (σ : Ω) (x y : V) (hoff : (¬X σ x) ∨ (¬Y σ y)) :
+    slackPrefix G l M c S h Z d σ x y = 0 := by
+  refine sum_eq_zero fun _ _ => sum_eq_zero fun _ _ => ?_
+  rcases hoff with hx | hy
+  · exact conditionalWalk_eq_zero_of_not_source X Y G _ _ σ x y hx
+  · exact conditionalWalk_zero_off X Y G _ _ σ x y hy
+
+omit [Fintype V] in
+/-- With positive slack, a prefix uses only child tables below its budget. -/
+theorem slackPrefix_congr_below (Z' : I → ℕ → Ω → V → V → ℝ) (hd : 0 < d)
+    (hZ : ∀ i ∈ S, ∀ m < M, Z i m = Z' i m) (σ : Ω) (x y : V) :
+    slackPrefix G l M c S h Z d σ x y = slackPrefix G l M c S h Z' d σ x y := by
+  unfold slackPrefix
+  refine sum_congr rfl fun i hi => sum_congr rfl fun j hj => ?_
+  have hlast := Nat.succ_le_of_lt (mem_range.mp hj)
+  have hslack := ((le_lastBudget_iff (Nat.succ_pos j)).mp hlast).1
+  rw [hZ i hi (j + 1) (by omega), hZ i hi j (by omega)]
 
 omit [Fintype V] in
 /-- **The mean of a prefix** is the sum of the means of the lines at their last budgets. -/

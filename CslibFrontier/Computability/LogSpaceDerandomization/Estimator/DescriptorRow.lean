@@ -124,6 +124,62 @@ theorem taskClamped_existsUnique_port (Q : PortSystem B E N) (p : EstimatorParam
   exact ⟨i, hi, fun i' hi' =>
     Fin.ext (hlist.inj i'.val i'.isLt i.val i.isLt y hi' hi)⟩
 
+open Classical in
+/-- The final retained ordinals cover every nonzero estimator entry. The usage mask and
+incoming column factors can remove entries, and any surviving entry has a unique port
+before those column operations. -/
+theorem rowEst_existsUnique_port (Q : PortSystem B E N) (p : EstimatorParams)
+    (τ : RowTask P HP) {M : ℕ} (hcover : ∀ {m}, m < M → Q.CoversRowsAt m)
+    (σ : Environment P 3) (x : ZMod P) (keep : ℕ → ℕ → Bool) (b : ℕ)
+    (hζ : 0 < p.ζ)
+    (htable : ∀ y, taskTable p B E M τ (taskFn p τ) σ x y =
+      taskClamped p B E M b τ (taskFn p τ) σ x y)
+    (hkeep : ∀ j < groups M, (descriptorCandidateRow Q p τ M hcover σ x keep).Tests
+      (compatibleCapacity HP.K (groups M)) (fun _ => HP.K) (dyadicFloor p.η (groups M))
+      (clampRange b M) j) :
+    let port (i : Fin (compatibleCapacity HP.K 1 0)) :=
+      (descriptorCandidateRow Q p τ M hcover σ x keep).pos
+        (compatibleCapacity HP.K (groups M)) (groups M) i.val
+    ∀ y, rowEst p B E M τ σ x y ≠ 0 → ∃! i, port i = some y := by
+  intro port y hne
+  obtain ⟨_, _, _, _, hH, _, _⟩ := exists_taskFn_rowFunction p hζ τ
+  apply taskClamped_existsUnique_port Q p τ hcover σ x keep b hH hkeep y
+  intro hz
+  apply hne
+  unfold rowEst preTable
+  rw [htable y, hz]
+  split_ifs <;> simp
+
+open Classical in
+/-- To extend port coverage to the current budget, it suffices to realize its retained
+ordinals and verify the retention tests on its numbered candidates. The clamping equality
+uses the same decoder and exponent as those tests. -/
+theorem PortSystem.coversRowsAt_of_retained (p : EstimatorParams) (e₀ : ZMod P → ℝ)
+    (Q : PortSystem B (estimates p B e₀) N)
+    {M : ℕ} (hcover : ∀ {m}, m < M → Q.CoversRowsAt m)
+    (hcap : compatibleCapacity HP.K 1 0 ≤ N)
+    (b : ℕ) (hζ : 0 < p.ζ)
+    (keep : RowTask P HP → Environment P 3 → ZMod P → ℕ → ℕ → Bool) :
+    let E := estimates p B e₀
+    (∀ τ σ x y, taskTable p B E M τ (taskFn p τ) σ x y =
+      taskClamped p B E M b τ (taskFn p τ) σ x y) →
+    (∀ τ σ x, τ.frame.X (copyBase P HP) σ x → ∀ j < groups M,
+      (descriptorCandidateRow Q p τ M hcover σ x (keep τ σ x)).Tests
+        (compatibleCapacity HP.K (groups M)) (fun _ => HP.K) (dyadicFloor p.η (groups M))
+        (clampRange b M) j) →
+    (∀ τ σ x, τ.frame.X (copyBase P HP) σ x → ∀ i : Fin (compatibleCapacity HP.K 1 0),
+      Q.pos τ M σ x (Fin.castLE hcap i) =
+        (descriptorCandidateRow Q p τ M hcover σ x (keep τ σ x)).pos
+          (compatibleCapacity HP.K (groups M)) (groups M) i.val) → Q.CoversRowsAt M := by
+  intro E htable hkeep hports τ σ x y hy
+  rw [estimates_row_eq] at hy
+  have hx : τ.frame.X (copyBase P HP) σ x := by
+    by_contra hn
+    exact hy (rowEst_zero_off_source hζ τ σ x y hn)
+  obtain ⟨i, hi, -⟩ := rowEst_existsUnique_port Q p τ hcover σ x (keep τ σ x) b hζ
+    (htable τ σ x) (hkeep τ σ x hx) y hy
+  exact ⟨Fin.castLE hcap i, (hports τ σ x hx i).trans hi⟩
+
 /-- Candidate indices and the scan's upper counter each take binary space linear in the group's
 slack, with a constant depending on the fixed descriptor parameters. -/
 theorem length_encNat_le_of_le_descriptorCandidateCount (m l K N : ℕ) :
