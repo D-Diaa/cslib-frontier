@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.StreamArithmetic.ScoreWordTour
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Length
 
 /-!
 # Score assembly followed by terminal motion
@@ -706,6 +707,121 @@ theorem digitOffset_zero {m : Tour S κ ι φ β} {t word i : ℕ} {a : κ} {q :
   · obtain ⟨j, hj, he⟩ := Option.map_eq_some_iff.mp h
     exact (ScoreWordTour.digitOffset_spec hj).1
   · cases h
+
+private theorem route_eq_score {mark : κ → Bool} {q : Request κ ι} {a : κ}
+    {r : ScoreWordTour.Request} (h : route mark q = .score a r) :
+    ∃ k, q = .step (.score a k) ∧ r = .step k ∨
+      ∃ c, q = .pre (.score a k) (.score c) ∧ r = .pre k c := by
+  cases q with
+  | nop => cases h
+  | step k =>
+    cases k with
+    | score b l =>
+      cases l <;> cases h <;> exact ⟨_, .inl ⟨rfl, rfl⟩⟩
+    | motion k => cases h
+  | pre k c =>
+    cases k with
+    | score b l =>
+      cases c <;> cases h
+      exact ⟨_, .inr ⟨_, rfl, rfl⟩⟩
+    | motion k =>
+      cases c <;> by_cases hm : mark k <;> simp [route, hm] at h
+
+private theorem length_encNode_score (encK : κ ↪ List Bool) (a : κ) (k : ScoreWordTour.Node) :
+    (encNode κ encK (.score a k)).length =
+      5 + 4 * (encK a).length + 2 * (ScoreWordTour.encNode k).length := by
+  simp only [encNode_apply, encNode_tokens, encNodeTokenEncoding, length_encList, List.map_cons,
+    List.map_nil, List.sum_cons, List.sum_nil, encSum_inl, List.length_cons, length_encPair]
+  omega
+
+private theorem length_encCandidate_score (encI : ι ↪ List Bool) (c : ScoreWordTour.Candidate) :
+    (encCandidate ι encI (.score c)).length = 3 + 2 * (ScoreWordTour.encCandidate c).length := by
+  simp only [encCandidate_apply, encCandidate_tokens, encCandidateTokenEncoding, length_encList,
+    List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, encSum_inl, List.length_cons]
+  omega
+
+private theorem length_encRequest_step (encK : κ ↪ List Bool) (encI : ι ↪ List Bool)
+    (k : Node κ) :
+    (encRequest κ ι encK encI (.step k)).length =
+      5 + 2 * (encNode κ encK k).length := by
+  simp only [encRequest_apply, encRequest_tokens, encRequestTokenEncoding, length_encList,
+    List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, encSum_inr, encSum_inl,
+    List.length_cons]
+  omega
+
+private theorem length_encRequest_pre (encK : κ ↪ List Bool) (encI : ι ↪ List Bool)
+    (k : Node κ) (c : Candidate ι) :
+    (encRequest κ ι encK encI (.pre k c)).length =
+      7 + 4 * (encNode κ encK k).length + 2 * (encCandidate ι encI c).length := by
+  simp only [encRequest_apply, encRequest_tokens, encRequestTokenEncoding, length_encList,
+    List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, encSum_inr, List.length_cons,
+    length_encPair]
+  omega
+
+/-- At a digit call the composed tour saves only the relative score suffix, its bounded
+candidate, the originating motion label, and the tour counters. The rounded word is clear. -/
+theorem digitOffset_saves {P : κ → Prop} {K word i : ℕ} {a : κ}
+    {f : Tour.Frame (Node κ) (Candidate ι)} {q : Request κ ι}
+    (encK : κ ↪ List Bool) (encI : ι ↪ List Bool)
+    (hs : (tour m t read).toControl.Saves (Legal m t P) K f q)
+    (hd : digitOffset m t q word = some (a, i)) :
+    word = 0 ∧
+      (Tour.encFrame (encNode κ encK) (encCandidate ι encI) f).length +
+        (encRequest κ ι encK encI q).length + 1 ≤
+        330 * (i + 1) + 24 * (encK a).length + 18 * Nat.card Dig +
+          4 * (encNat (K + 1)).length := by
+  have hw := digitOffset_zero hd
+  unfold digitOffset at hd
+  split at hd
+  next b r hr =>
+    obtain ⟨j, hj, he⟩ := Option.map_eq_some_iff.mp hd
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
+    obtain ⟨k, hform⟩ := route_eq_score hr
+    have hlocal : r = .step k ∨ ∃ c, r = .pre k c := by
+      rcases hform with h | ⟨c, _, h⟩
+      · exact .inl h.2
+      · exact .inr ⟨c, h⟩
+    have hq := hs.2
+    change q = .nop ∨ (∃ c, f.sub = .got c ∧ q = .pre f.node c) ∨
+      (f.sub = .up ∧ q = .step f.node) at hq
+    have hnode : f.node = .score b k := by
+      rcases hform with ⟨hq', _⟩ | ⟨c, hq', _⟩
+      · rcases hq with h | ⟨_, _, h⟩ | ⟨_, h⟩
+        · cases h.symm.trans hq'
+        · cases h.symm.trans hq'
+        · exact Request.step.inj (h.symm.trans hq')
+      · rcases hq with h | ⟨_, _, h⟩ | ⟨_, h⟩
+        · cases h.symm.trans hq'
+        · exact (Request.pre.inj (h.symm.trans hq')).1
+        · cases h.symm.trans hq'
+    obtain ⟨hn, hc⟩ := ScoreWordTour.digitOffset_sizes (read := read b) hlocal hj
+    let B := 5 + 4 * (encK b).length + 2 * (20 * (j + 1) + Nat.card Dig)
+    let I := 3 + 2 * (2 + Nat.card Dig)
+    have hlen : (encNode κ encK f.node).length ≤ B := by
+      rw [hnode, length_encNode_score]
+      dsimp only [B]
+      omega
+    have hcan (c) (hm : c ∈ (tour m t read).cands f.node) :
+        (encCandidate ι encI c).length ≤ I := by
+      rw [hnode] at hm
+      obtain ⟨d, hl, rfl⟩ := List.mem_map.mp hm
+      rw [length_encCandidate_score]
+      have := hc d hl
+      dsimp only [I]
+      omega
+    have hframe := hs.1.length_encFrame_le (encNode κ encK) (encCandidate ι encI) B I hlen hcan
+    have hreq : (encRequest κ ι encK encI q).length ≤ 7 + 4 * B + 2 * I := by
+      rcases hq with h | ⟨c, hg, h⟩ | ⟨_, h⟩
+      · simp [h, route] at hr
+      · rw [h, length_encRequest_pre]
+        have := hcan c (hs.1.sub c (.inr hg))
+        omega
+      · rw [h, length_encRequest_step]
+        omega
+    refine ⟨hw, ?_⟩
+    dsimp only [B, I] at hframe hreq
+    omega
+  next => cases hd
 
 private def nodeReply {ν : Type} (tag : ν → Node κ) (o : Option ν) (s : ℕ × S) :
     Answer κ × (ℕ × S) := (o.map (fun k => .inr (tag k)), s)

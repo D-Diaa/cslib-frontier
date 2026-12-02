@@ -1095,6 +1095,40 @@ theorem digitOffset_request_length {t word i : ℕ} {q : Request}
       length_encPair, length_encCandidate_read]
     omega
 
+/-- A digit request bounds both the encoded score node and every legal candidate at it.
+These bounds also apply when the score is part of a larger tour. -/
+theorem digitOffset_sizes {S : Type} {t word i : ℕ} {read : S → ℕ → Dig}
+    {k : Node} {q : Request}
+    (hq : q = .step k ∨ ∃ c, q = .pre k c) (hd : digitOffset t q word = some i) :
+    (encNode k).length ≤ 20 * (i + 1) + Nat.card Dig ∧
+      ∀ c ∈ (tour t read).cands k, (encCandidate c).length ≤ 2 + Nat.card Dig := by
+  obtain ⟨_, _, w, hw, hform⟩ := digitOffset_spec hd
+  have hshape : k = .suffix i w ∨ ∃ d, k = .pending i w d := by
+    rcases hq with he | ⟨c, he⟩
+    · rcases hform with hstep | ⟨d, hpre⟩
+      · exact Or.inl (Request.step.inj (he.symm.trans hstep))
+      · cases he.symm.trans hpre
+    · rcases hform with hstep | ⟨d, hpre⟩
+      · cases he.symm.trans hstep
+      · exact Or.inr ⟨d, (Request.pre.inj (he.symm.trans hpre)).1⟩
+  have hnode : (encNode k).length ≤ 20 * (i + 1) + Nat.card Dig := by
+    rcases hshape with he | ⟨d, he⟩
+    · rw [he]
+      exact length_encNode_suffix hw
+    · rw [he]
+      exact length_encNode_pending hw d
+  have hcand (c) (hc : c ∈ (tour t read).cands k) :
+      (encCandidate c).length ≤ 2 + Nat.card Dig := by
+    change c ∈ candidates (sumCount (t + 5)) k at hc
+    rcases hshape with he | ⟨d, he⟩
+    · rw [he] at hc
+      exact length_encCandidate_suffix hc
+    · rw [he] at hc
+      obtain rfl : c = .read := List.mem_singleton.mp hc
+      rw [length_encCandidate_read]
+      omega
+  exact ⟨hnode, hcand⟩
+
 /-- At a digit boundary the saved tour frame and encoded request are both charged to the
 relative offset. This includes the reversed read, whose only candidate token is a tag. -/
 theorem digitOffset_saves {S : Type} {t K word i : ℕ} {read : S → ℕ → Dig}
@@ -1104,35 +1138,13 @@ theorem digitOffset_saves {S : Type} {t K word i : ℕ} {read : S → ℕ → Di
     word = 0 ∧ (Tour.encFrame encNode encCandidate f).length + (encRequest q).length + 1 ≤
       120 * (i + 1) + 5 * Nat.card Dig + 4 * (encNat (K + 1)).length := by
   have ⟨hzero, hreq⟩ := digitOffset_request_length hd
-  obtain ⟨_, _, w, hw, hform⟩ := digitOffset_spec hd
-  have hshape : f.node = .suffix i w ∨ ∃ d, f.node = .pending i w d := by
+  have hq : q = .step f.node ∨ ∃ c, q = .pre f.node c := by
     rcases hs.2 with he | ⟨c, _, he⟩ | ⟨_, he⟩
     · change q = .nop at he
       simp [he, digitOffset] at hd
-    · change q = .pre f.node c at he
-      rcases hform with hstep | ⟨d, hpre⟩
-      · cases he.symm.trans hstep
-      · exact Or.inr ⟨d, (Request.pre.inj (he.symm.trans hpre)).1⟩
-    · change q = .step f.node at he
-      rcases hform with hstep | ⟨d, hpre⟩
-      · exact Or.inl (Request.step.inj (he.symm.trans hstep))
-      · cases he.symm.trans hpre
-  have hnode : (encNode f.node).length ≤ 20 * (i + 1) + Nat.card Dig := by
-    rcases hshape with he | ⟨d, he⟩
-    · rw [he]
-      exact length_encNode_suffix hw
-    · rw [he]
-      exact length_encNode_pending hw d
-  have hcand (c) (hc : c ∈ (tour t read).cands f.node) :
-      (encCandidate c).length ≤ 2 + Nat.card Dig := by
-    change c ∈ candidates (sumCount (t + 5)) f.node at hc
-    rcases hshape with he | ⟨d, he⟩
-    · rw [he] at hc
-      exact length_encCandidate_suffix hc
-    · rw [he] at hc
-      obtain rfl : c = .read := List.mem_singleton.mp hc
-      rw [length_encCandidate_read]
-      omega
+    · exact Or.inr ⟨c, he⟩
+    · exact Or.inl he
+  obtain ⟨hnode, hcand⟩ := digitOffset_sizes (read := read) hq hd
   have hframe := hs.1.length_encFrame_le encNode encCandidate _ _ hnode hcand
   exact ⟨hzero, by omega⟩
 
