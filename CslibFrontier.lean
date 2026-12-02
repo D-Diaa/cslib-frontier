@@ -1285,6 +1285,7 @@ public import CslibFrontier.Computability.Complexity.Classes.ArthurMerlin.RoundC
 public import CslibFrontier.Computability.Complexity.Problems.SAT.ExactOne.GeometryProfilesPrefixData
 public import CslibFrontier.Computability.Complexity.FineGrained.MaxSAT.PolyTime
 public import CslibFrontier.Computability.DecisionTree.Sensitivity
+public import CslibFrontier.Algorithms.WordRAM.MatroidIntersection.OracleSearch
 public import CslibFrontier.Foundations.Analysis.SpecialFunctions.LogSum
 public import CslibFrontier.Foundations.AlgebraicGeometry.Semialgebraic
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxProduct.Geometry
