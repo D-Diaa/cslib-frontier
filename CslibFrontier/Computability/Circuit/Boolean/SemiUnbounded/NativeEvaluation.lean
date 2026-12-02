@@ -1363,6 +1363,37 @@ private noncomputable def compiledLayerControllerChild {core capacity k q : ℕ}
   nativeLayerChildWithPublication pad e copy pub sweep replyTM bank
     (pad (lift (layerSweepStatusTape layout capacity)))
 
+/-- The compiled child route preserves finiteness through loading, reply, and publication. -/
+private theorem compiledLayerControllerChild_finite {core capacity k q : ℕ} {S R : Type}
+    [Finite S] [Finite R] (layout : ReplayVisitLayout core)
+    (sweep : CountingAuxPDA (core + 2 + 4 + capacity + 1 + 1) Bool Bool S)
+    (replyTM : MultiTapeTM (q + 1) Bool R) :
+    Finite (layerMachineState (compiledLayerControllerChild (k := k) layout sweep replyTM)) := by
+  let nested := core + 2 + 4 + capacity + 1 + 1
+  let pad := controllerSweepPad nested k q
+  let tapes := controllerRouteBlock nested k q
+  let e := layerControllerChildPacketTapes tapes
+  let lift := layerAppendEmbedding (core + 2 + 4 + capacity + 1)
+  let status := pad (lift (layerSweepStatusTape layout capacity))
+  let reply := layerSweepReplySlot (capacity := capacity) layout
+  let copy := controllerChildCopy nested k q
+    (lift (layerSweepEntryDestination layout capacity 5))
+  let r := controllerReplyBank nested k q reply
+  let pub := controllerPublication nested k q reply
+  let raw := nativeLayerChildCall pad e copy sweep
+  let call := nativeLayerSweepNextCall pad copy sweep
+  let _ : Finite (layerMachineState call) := nativeLayerSweepNextCall_finite pad copy sweep
+  let _ : Finite (layerMachineState raw) := by
+    dsimp only [raw, nativeLayerChildCall, loadLayerChildCommand, layerMachineState]
+    infer_instance
+  let _ : Finite (layerMachineState (nativeLayerReply replyTM r status)) :=
+    nativeLayerReply_finite replyTM r status
+  let _ : Finite (layerMachineState (publishLayerChildState pub status)) :=
+    publishLayerChildState_finite pub status
+  change Finite ((layerMachineState raw ⊕ layerMachineState (nativeLayerReply replyTM r status)) ⊕
+    layerMachineState (publishLayerChildState pub status))
+  infer_instance
+
 private noncomputable def compiledLayerControllerBody {core capacity k q : ℕ} {S Q R : Type}
     (layout : ReplayVisitLayout core)
     (sweep : CountingAuxPDA (core + 2 + 4 + capacity + 1 + 1) Bool Bool S)
@@ -1545,6 +1576,7 @@ private theorem compiledLayerController_iteration {core capacity k q : ℕ} {S Q
             CompiledLayerControllerWorkspace k q layout marker workspaceWidth out
               ⟨regs.request, next⟩) ∧
           out.tapes.workTapes (tapes 4) = tapeOfList cmd.tallyWord ∧
+          out.tapes.workTapePos (tapes 4) = 0 ∧
           match cmd with
           | .done _ => CompiledLayerControllerCompletion (capacity := capacity) (k := k) (q := q)
               layout marker workspaceWidth out regs.request
@@ -1599,8 +1631,9 @@ private theorem compiledLayerController_iteration {core capacity k q : ℕ} {S Q
           tapeOfList (encOption encNextLayerState ((layerCommandOfValue v).nextState none)) := by
         exact (congrArg final.tapes.workTapes placement.state).trans (hExit.packed.words 3)
       have cleared := hWorkspace.resumeValue _ hSweep hs (hExit.routeOrigin 2) hHead hKeep
+      have hOrigin := (congrFun hHead (tapes 4)).trans (hWorkspace.ready.scratch 4 (by decide)).2
       refine ⟨none, (fun _ he => nomatch he), hExit.packed.words 3, hExit.packed.origins 3,
-        ?_, ⟨?_, ?_⟩⟩
+        ?_, ?_, hOrigin, ?_⟩
       · intro hl
         cases v with
         | inl next =>
@@ -1610,9 +1643,7 @@ private theorem compiledLayerController_iteration {core capacity k q : ℕ} {S Q
       · cases v <;> exact hTally
       · cases v with
         | inl next => trivial
-        | inr tally =>
-          exact ⟨(congrFun hHead (tapes 4)).trans (hWorkspace.ready.scratch 4 (by decide)).2,
-            cleared⟩
+        | inr tally => exact ⟨hOrigin, cleared⟩
     · have ht : final.tapes.workTapes (tapes 4) =
           tapeOfList (layerCommandOfValue v).tallyWord := by cases v <;> exact hTally
       have hp := nativeLayerControllerProgress_of_words (bank.registers 3) (tapes 4) final
@@ -1668,7 +1699,9 @@ private theorem compiledLayerController_iteration {core capacity k q : ℕ} {S Q
         exact ⟨he, he.symm ▸ hExpected⟩
       · intro hl
         exact hWorkspace.resume _ (hLive hl).1.sweep hState hStatePos hKeep
-      · exact ⟨tallyBlank out hKeep, trivial⟩
+      · have ho := hKeep (tapes 4) (placement.routeOutside 4) (tapes.injective.ne (by decide))
+        exact ⟨tallyBlank out hKeep, ho.2.trans (hWorkspace.ready.scratch 4 (by decide)).2,
+          trivial⟩
     · obtain ⟨winner, ⟨winnerOut, hWinner, hWinnerHalt, hWinnerObs⟩, hUnique⟩ := exactReply.1
       have hWinnerMem := (mem_branches_iff _ _ _ winner).2
         ⟨hRawTime.length_le hWinner, winnerOut, hWinner, hWinnerHalt⟩
@@ -1845,26 +1878,14 @@ private theorem compiledLayerController_loopBounds {core capacity k q N : ℕ}
         hCode hPrepare
     refine ⟨hHalt, hSpan, hUnique, ?_⟩
     intro tr out hr hh
-    obtain ⟨reply, hReply, hState, hStatePos, hLive, hTally, hDone⟩ := hExit tr out hr hh
+    obtain ⟨reply, hReply, hState, hStatePos, hLive, hTally, hTallyPos, hDone⟩ := hExit tr out hr hh
     have hProgress := nativeLayerControllerProgress_of_words
       (bank.registers 3) (tapes 4) out cmd reply hState hStatePos hTally
     refine ⟨cmd, reply, ?_⟩
     have hStop (hn : cmd.nextState reply = none) : valid out none := by
       rw [hn] at hState
-      refine ⟨⟨hState, hStatePos⟩, hSpan tr out hr, ?_⟩
-      change out.tapes.workTapes (tapes 4) (out.tapes.workTapePos (tapes 4)) =
-        out.tapes.workTapes (tapes 4) 0
-      have hBlank (empty : cmd.tallyWord = []) :
-          out.tapes.workTapes (tapes 4) (out.tapes.workTapePos (tapes 4)) =
-            out.tapes.workTapes (tapes 4) 0 := by
-        have hw := hTally.trans (congrArg tapeOfList empty |>.trans tapeOfList_nil)
-        exact (congrFun hw _).trans (congrFun hw _).symm
-      cases hCmd : cmd with
-      | advance next => exact hBlank (hCmd ▸ rfl)
-      | child arg => exact hBlank (hCmd ▸ rfl)
-      | done tally =>
-        rw [hCmd] at hDone
-        exact congrArg _ hDone.1
+      exact ⟨⟨hState, hStatePos⟩, hSpan tr out hr,
+        congrArg (out.tapes.workTapes (tapes 4)) hTallyPos⟩
     have hNext (next : NextLayerState (Fin N))
         (hn : cmd.nextState reply = some (next.mapIndex Fin.val))
         (hnl : next.RespectsLayer C context.level) (hnb : next.NativeBounded N cap) :
@@ -1920,8 +1941,10 @@ private theorem compiledLayerController_loopBounds {core capacity k q N : ℕ}
     (Nat.le_add_right _ _).trans (le_max_left _ _)
   have hBounds : machine.HaltsWithin
       ((N * (N + 3) + (N + 2)) * (budget.clock + 1) + 1) (Loop.check cfg) ∧
-      ∀ p : machine.toAuxPDA.RunPath input, p.head = Loop.check cfg →
-        p.space ≤ m * (2 * budget.span m k q + 1) := by
+      (∀ p : machine.toAuxPDA.RunPath input, p.head = Loop.check cfg →
+        p.space ≤ m * (2 * budget.span m k q + 1)) ∧
+      ∀ trace out, machine.runBranch (Loop.check cfg) trace = some out → out.Halted →
+        ∃ last, valid last none ∧ out = Loop.finish last := by
     apply nativeLayerControllerLoop_bounds commandTM bank tapes child context C hN seed hSeed
       budget.clock (budget.span m k q) cfg valid
     · exact fun c s h => h.1.ready.registers
@@ -1973,32 +1996,28 @@ private theorem compiledLayerController_loopBounds {core capacity k q N : ℕ}
             cmd reply hCommand hNext
           exact ⟨remaining, Nat.lt_succ_self _, successor, hValid, by omega, h.symm.trans hResult⟩)
       cfg fuel ⟨state, ⟨ready, layer, bounded⟩, hf, rfl⟩
-  have hObserve trace out (hr : machine.runBranch (Loop.check cfg) trace = some out)
-      (hh : out.Halted) :
-      out.tapes.workTapeSymbols (tapes 4) = out.tapes.workTapes (tapes 4) 0 := by
-    let inv (c : AuxPDA.Cfg m Bool Bool (layerMachineState body) input) := ∃ st, valid c st
-    have hPreserve (c) (hc : inv c)
-        (ht : Loop.test (layerSucceededChoice (bank.registers 3)) c = true) tr mid
-        (hb : body.runBranch (Loop.enter body c) tr = some mid) (hd : mid.Halted) : inv mid := by
-      obtain ⟨st, hv⟩ := hc
-      cases st with
-      | none =>
-        have hn := layerControllerGuard_of_word (bank.registers 3) c none hv.1.1 hv.1.2
-        rw [hn] at ht
-        cases ht
-      | some s =>
-        obtain ⟨_, _, next, _, _, hNext, _⟩ := (hStep c s hv).2.2.2 tr mid hb hd
-        exact ⟨next, hNext⟩
-    obtain ⟨last, ⟨st, hv⟩, hFalse, rfl⟩ := Loop.exists_finish_of_runBranch body
-      (layerSucceededChoice (bank.registers 3)) inv hPreserve ⟨some state, ready, layer, bounded⟩
-      hr hh
-    cases st with
-    | none => exact hv.2.2
-    | some s => exact Bool.noConfusion ((hGuard last s hv).symm.trans hFalse)
-  refine ⟨hBounds.1, hBounds.2, ?_, hObserve, ?_⟩
+  refine ⟨hBounds.1, hBounds.2.1, ?_, ?_, ?_⟩
   · simpa only [beq_iff_eq] using (hCorrect _ (Nat.lt_succ_self _)).1
+  · intro trace out hr hh
+    obtain ⟨last, hv, rfl⟩ := hBounds.2.2 trace out hr hh
+    exact hv.2.2
   · intro fuel hFuel
     simpa only [beq_iff_eq] using (hCorrect fuel hFuel).2
+
+open AuxPDACompiler in
+private theorem compiledProofTree_weight_le {k mStack mState : ℕ} {StackSym State : Type}
+    (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
+    (eState : State ≃ Fin mState) (word : List Bool) (s timeFactor timeDegree : ℕ) :
+    let t := timeFactor * (word.length + 1) ^ timeDegree
+    let N := compiledGateCount mStack mState k word.length s t
+    let C := compileAuxPDA M eStack eState word s t
+    ∀ (seed : Fin (Cslib.Code.JustesenFamily.codeLength N 0) → Bool) {g : Fin N}
+      (p : ProofTree C g),
+      p.weight (C.generatedGateWeight seed) ≤ compiledLayerWeightBound N
+        (depthConstant timeFactor timeDegree) := by
+  intro t N C seed g p
+  exact generatedProofTree_weight_le C _ (compileAuxPDA_andLevel_le_log_gateCount M eStack
+    eState word s t timeFactor timeDegree le_rfl) seed p
 
 open AuxPDA AuxPDACompiler Classical in
 private theorem exists_compiledLayerControllerLoop {A : Type} {encA : A ↪ List Bool}
@@ -2102,33 +2121,8 @@ private theorem exists_compiledLayerControllerLoop {A : Type} {encA : A ↪ List
   let _ : Finite S := hS
   let _ : Finite Q := hQ
   let _ : Finite R := hR
-  have hFinite : Finite (layerMachineState (compiledLayerControllerChild (k := kCmd)
-      layout sweep replyTM)) := by
-    let pad := controllerSweepPad nested kCmd kReply
-    let tapes := controllerRouteBlock nested kCmd kReply
-    let e := layerControllerChildPacketTapes tapes
-    let lift := layerAppendEmbedding (core + 2 + 4 + capacity + 1)
-    let status := pad (lift (layerSweepStatusTape layout capacity))
-    let reply := layerSweepReplySlot (capacity := capacity) layout
-    let copy := controllerChildCopy nested kCmd kReply
-      (lift (layerSweepEntryDestination layout capacity 5))
-    let r := controllerReplyBank nested kCmd kReply reply
-    let pub := controllerPublication nested kCmd kReply reply
-    let raw := nativeLayerChildCall pad e copy sweep
-    let call := nativeLayerSweepNextCall pad copy sweep
-    let _ : Finite (layerMachineState call) := nativeLayerSweepNextCall_finite pad copy sweep
-    let _ : Finite (layerMachineState raw) := by
-      dsimp only [raw, nativeLayerChildCall, loadLayerChildCommand, layerMachineState]
-      infer_instance
-    let _ : Finite (layerMachineState (nativeLayerReply replyTM r status)) :=
-      nativeLayerReply_finite replyTM r status
-    let _ : Finite (layerMachineState (publishLayerChildState pub status)) :=
-      publishLayerChildState_finite pub status
-    change Finite ((layerMachineState raw ⊕ layerMachineState (nativeLayerReply replyTM r status)) ⊕
-      layerMachineState (publishLayerChildState pub status))
-    infer_instance
   let _ : Finite (layerMachineState (compiledLayerControllerChild (k := kCmd)
-      layout sweep replyTM)) := hFinite
+      layout sweep replyTM)) := compiledLayerControllerChild_finite layout sweep replyTM
   let _ : Finite (layerMachineState body) :=
     nativeLayerControllerStep_finite commandTM bank (controllerRouteBlock nested kCmd kReply)
       (compiledLayerControllerChild (k := kCmd) layout sweep replyTM)
@@ -2147,7 +2141,8 @@ private theorem exists_compiledLayerControllerLoop {A : Type} {encA : A ↪ List
     compileAuxPDA_andLevel_le_log_gateCount M eStack eState (encA a) _ _
       timeFactor timeDegree le_rfl g
   have hProof (g : LayerGate (C a) level) (p : ProofTree (C a) g.val) :
-      p.weight w ≤ cap (n a) := generatedProofTree_weight_le _ depth hDepth seed p
+      p.weight w ≤ cap (n a) :=
+    compiledProofTree_weight_le M eStack eState (encA a) _ timeFactor timeDegree seed p
   have hWeight (g : Fin N) : w g ≤ cap (n a) := by
     apply ((C a).generatedGateWeight_lt_bound seed g (hDepth g)).le.trans
     change generatedGateWeightBound N (depth * (N.log2 + 1)) ≤
@@ -3946,6 +3941,16 @@ private theorem padLayerExit_flag {m : ℕ} {S : Type} (a b : ℕ)
       embed_workTapePos_of_notMem_range adv left.tapes _ _ hOff
     rw [h, ite_eq_right (layerExitFlag_ne_marker m a b), ite_eq_right hHead]
 
+private theorem padLayerExit_flagSymbol {m : ℕ} {S : Type} (a b : ℕ)
+    (cfg : AuxPDA.Cfg m Bool Bool S input) (word : List Bool) (marks visited : ℕ) :
+    (padLayerExit a b cfg word marks visited).tapes.workTapeSymbols (layerExitFlag m a b) =
+      word[0]? := by
+  obtain ⟨hw, hp⟩ := padLayerExit_flag a b cfg word marks visited
+  change (padLayerExit a b cfg word marks visited).tapes.workTapes (layerExitFlag m a b)
+    ((padLayerExit a b cfg word marks visited).tapes.workTapePos (layerExitFlag m a b)) = _
+  rw [hp, hw]
+  exact tapeOfList_ofNat word 0
+
 private theorem padLayerExit_marker {m : ℕ} {S : Type} (a b : ℕ)
     (cfg : AuxPDA.Cfg m Bool Bool S input) (word : List Bool) (marks visited : ℕ) :
     let padded := padLayerExit a b cfg word marks visited
@@ -4980,20 +4985,23 @@ private theorem layerExitVerdict_spec_of_run {m a b : ℕ} {S Advance Verdict : 
     (hTime : verdict.HaltsWithin clock (Sequential.start verdict (padLayerAdvance b cfg)))
     (hDet : ∀ c : AuxPDA.Cfg _ Bool Bool Verdict input, (verdict.actions c).length ≤ 1)
     (before : List ℕ) (hRun : verdict.runBranch
-      (Sequential.start verdict (padLayerAdvance b cfg)) before = some final) :
+      (Sequential.start verdict (padLayerAdvance b cfg)) before = some final)
+    (result : AuxPDA.Cfg (layerExitTapeCount m a b) Bool Bool Unit input → Prop)
+    (hResult : ∀ out, out.tapes.output = final.tapes.output →
+      out.tapes.workTapeSymbols (layerExitFlag m a b) = none →
+      out.tapes.workTapes (layerExitFlag m a b) 0 = some true → result out) :
     let machine := nativeLayerExitPhase advance verdict .verdict
     let padded := padLayerExit a b cfg [true] marks visited
     let flag := layerExitFlag m a b
-    LayerExitContinuationSpec machine (Sequential.start machine padded) flag bound true
-      (fun out => out.tapes.output = final.tapes.output ∧ out.tapes.workTapeSymbols flag = none ∧
-        out.tapes.workTapes flag 0 = some true) := by
+    LayerExitContinuationSpec machine (Sequential.start machine padded) flag bound true result := by
   intro machine padded flag
   obtain ⟨hClock, hUnique, hEnd⟩ := nativeLayerVerdictPhase_of_run advance verdict cfg final
     marks visited clock hHalt hTime hDet before hRun
   refine ⟨hClock.mono hBound, fun _ => hUnique, ?_⟩
   intro trace out hr hh
   obtain ⟨hOutput, hHead, hFlag⟩ := hEnd trace out hr hh
-  refine ⟨?_, fun _ => ⟨hOutput, hHead, hFlag⟩, fun h => Bool.noConfusion h⟩
+  refine ⟨?_, fun _ => hResult (layerExitDataOnly out) hOutput hHead hFlag,
+    fun h => Bool.noConfusion h⟩
   exact Bool.or_eq_true_iff.mpr (Or.inr (beq_iff_eq.mpr hFlag))
 
 private theorem CompiledLayerControllerWorkspace.withState
@@ -5144,16 +5152,7 @@ private theorem compiledLayerRound_of_runs {core capacity k q a b : ℕ}
       change raw.tapes.workTapeSymbols tally ≠ some true
       rwa [hObserve trace raw hr hh]
   · intro trace raw hr hh
-    let steps := nativeLayerExitPhase advance verdict
     let data : AuxPDA.Cfg m Bool Bool Bool input := ⟨raw.tapes.withState none, raw.stack⟩
-    change LayerExitContinuationSpec (steps (layerExitRoute (tags raw) visited marks))
-      (Dispatch.start steps (layerExitRoute (tags raw) visited marks)
-        (padLayerExit a b data ((tags raw).map Option.isSome).toList marks visited))
-      flag tailClock (tags raw).isSome outcome ∧
-      ∀ after final, (steps (layerExitRoute (tags raw) visited marks)).runBranch
-        (Dispatch.start steps (layerExitRoute (tags raw) visited marks)
-          (padLayerExit a b data ((tags raw).map Option.isSome).toList marks visited)) after =
-          some final → ∀ i, |final.tapes.workTapePos i| ≤ (scanRadius + tailRadius + 9 : ℕ)
     have hPadded (word : List Bool) (i : Fin (layerExitTapeCount m a b)) :
         |(padLayerExit a b data word marks visited).tapes.workTapePos i| ≤ (scanRadius : ℤ) :=
       paddedLayerExit_headRadius a b data word marks visited scanRadius
@@ -5212,12 +5211,8 @@ private theorem compiledLayerRound_of_runs {core capacity k q a b : ℕ}
           refine ⟨layerExitAdvance_spec_of_run advance verdict raw next marks visited advanceClock
             tailClock (le_max_left _ _) hDone hAdvClock hAdvDet before hRun outcome ?_, ?_⟩
           · unfold outcome CompiledLayerRoundOutcome
-            rw [he]
-            dsimp only
-            split
-            · exact ⟨layerExitDataOnly next, rfl, hReady.withState none⟩
-            · rename_i hBad
-              exact (hBad hMore).elim
+            simp only [he, ite_eq_left hMore]
+            exact ⟨layerExitDataOnly next, rfl, hReady.withState none⟩
           · exact hTailHeads advance (layerExitAdvancePad m a b)
               (fun j => if j = layerExitMarker m a b then 1 else 0)
               (Sequential.start advance (padLayerAdvance a raw))
@@ -5229,22 +5224,12 @@ private theorem compiledLayerRound_of_runs {core capacity k q a b : ℕ}
           simp only [Option.isSome_some, Option.map_some, Option.toList_some]
           obtain ⟨hProofClock, ⟨before, final, hRun, hDone, hOutput⟩, hHeads⟩ :=
             hVerdict value he hMore raw (hScanHead trace raw hr) hWord complete
-          obtain ⟨hStopClock, hStopTrace, hStop⟩ :=
-            layerExitVerdict_spec_of_run advance verdict raw final marks visited verdictClock
-              tailClock (le_max_right _ _) hDone hProofClock hVerdictDet before hRun
-          refine ⟨⟨hStopClock, hStopTrace, ?_⟩, ?_⟩
-          · intro step reached hRun' hEnd
-            obtain ⟨hSelected, hResult, hReject⟩ := hStop step reached hRun' hEnd
-            refine ⟨hSelected, ?_, hReject⟩
-            intro _
-            have hResult' := hResult rfl
+          refine ⟨layerExitVerdict_spec_of_run advance verdict raw final marks visited verdictClock
+            tailClock (le_max_right _ _) hDone hProofClock hVerdictDet before hRun outcome ?_, ?_⟩
+          · intro out hOutputEq hHead hTag
             unfold outcome CompiledLayerRoundOutcome
-            rw [he]
-            dsimp only
-            split
-            · rename_i hBad
-              exact (hMore hBad).elim
-            · exact ⟨hResult'.1.trans hOutput, hResult'.2⟩
+            simp only [he, ite_eq_right hMore]
+            exact ⟨hOutputEq.trans hOutput, hHead, hTag⟩
           · exact hTailHeads verdict (layerExitVerdictPad m a b)
               (fun j => if j = flag then 1 else 0)
               (Sequential.start verdict (padLayerAdvance b raw))
@@ -5850,11 +5835,8 @@ private theorem exists_compiledLayerRound {A : Type} {encA : A ↪ List Bool}
   obtain ⟨hScanTime, hScanSpace, hUnique, hObserve, hTagged⟩ :=
     hScan a level seed (hLevel.trans (Nat.le_succ _)) hIso source (hReady.withState none)
   have hTree (level : ℕ) (g : LayerGate (C a) level) (p : ProofTree (C a) g.val) :
-      p.weight w ≤ cap (n a) := by
-    apply generatedProofTree_weight_le _ depth _ seed p
-    intro gate
-    exact compileAuxPDA_andLevel_le_log_gateCount M eStack eState (encA a) _ _
-      timeFactor timeDegree le_rfl gate
+      p.weight w ≤ cap (n a) :=
+    compiledProofTree_weight_le M eStack eState (encA a) _ timeFactor timeDegree seed p
   obtain ⟨hPrevCount, hPrevWeight⟩ := prev.tally_bounds w (cap (n a)) (hTree level)
   obtain ⟨hNextCount, hNextWeight⟩ := next.tally_bounds w (cap (n a)) (hTree (level + 1))
   have hExpected : NextLayerTallyBounded (count (n a)) (cap (n a)) expected := by
@@ -6138,23 +6120,12 @@ private theorem compiledLayerSeedLoop {core capacity k q a b N : ℕ} {Control S
     level ≤ marks ∧ (∀ j ≤ level, IsolatesLayer C w j) ∧
       ∃ raw : AuxPDA.Cfg m Bool Bool Unit input,
         layerExitDataOnly cfg = padLayerExit a b raw [true] marks level ∧ validBase raw level
-  let terminal (cfg : Cfg) :=
-    Loop.test guard cfg = false ∧
-      (layerExitSelected flag cfg = true → verdict cfg) ∧
-      (layerExitSelected flag cfg = false → cfg.tapes.output ≠ [true])
-  have hFlag {T : Type} (raw : AuxPDA.Cfg m Bool Bool T input) (word : List Bool) (level : ℕ) :
-      (padLayerExit a b raw word marks level).tapes.workTapeSymbols flag = word[0]? := by
-    obtain ⟨hWord, hPos⟩ := padLayerExit_flag a b raw word marks level
-    change (padLayerExit a b raw word marks level).tapes.workTapes flag
-      ((padLayerExit a b raw word marks level).tapes.workTapePos flag) = _
-    rw [hPos, hWord]
-    exact tapeOfList_ofNat word 0
   have hGuard (cfg : Cfg) (level : ℕ) (ha : active cfg level) :
       Loop.test guard cfg = true := by
     obtain ⟨_, _, raw, he, _⟩ := ha
     have h := congrArg (fun c => c.tapes.workTapeSymbols flag) he
     change cfg.tapes.workTapeSymbols flag = _ at h
-    rw [hFlag] at h
+    rw [padLayerExit_flagSymbol] at h
     change (cfg.tapes.workTapeSymbols flag == some true) = true
     rw [h]
     rfl
@@ -6162,71 +6133,6 @@ private theorem compiledLayerSeedLoop {core capacity k q a b N : ℕ} {Control S
       layerExitSelected flag cfg = true := by
     have hv : cfg.tapes.workTapeSymbols flag = some true := beq_iff_eq.mp hg
     simp [layerExitSelected, hv]
-  have hStep (cfg : Cfg) (level : ℕ) (hActive : active cfg level) :
-      body.HaltsWithin clock (Loop.enter body cfg) ∧
-      (∃! trace, ∃ out, body.runBranch (Loop.enter body cfg) trace = some out ∧ out.Halted ∧
-        layerExitSelected flag out = true) ∧
-      (∀ trace out, body.runBranch (Loop.enter body cfg) trace = some out → out.Halted →
-        active out (level + 1) ∨ terminal out) ∧
-      ∀ trace out, body.runBranch (Loop.enter body cfg) trace = some out →
-        ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ) := by
-    obtain ⟨hLevel, hIso, raw, he, hw⟩ := hActive
-    have hEntry : Loop.enter body cfg = Sequential.start body
-        (padLayerExit a b raw [true] marks level) :=
-      congrArg (Sequential.start body) he
-    rw [hEntry]
-    obtain ⟨hClock, hUnique, hOut, hHead⟩ := hRound level hLevel (hIso level le_rfl) raw hw
-    refine ⟨hClock, hUnique, ?_, hHead⟩
-    intro trace out hr hh
-    obtain ⟨hChosen, hReject⟩ := hOut trace out hr hh
-    cases hs : layerExitSelected flag out with
-    | false =>
-      have hStop : Loop.test guard out = false := by
-        cases hg : Loop.test guard out with
-        | false => rfl
-        | true => exact Bool.noConfusion (hs.symm.trans (hSelect out hg))
-      exact .inr ⟨hStop, fun h => Bool.noConfusion (hs.symm.trans h), hReject⟩
-    | true =>
-      have hEnd := hChosen hs
-      unfold CompiledLayerRoundOutcome at hEnd
-      by_cases hNext : IsolatesLayer C w (level + 1)
-      · rw [ite_eq_left hNext] at hEnd
-        dsimp only at hEnd
-        by_cases hMore : level < marks
-        · rw [ite_eq_left hMore] at hEnd
-          obtain ⟨next, heNext, hReady⟩ := hEnd
-          refine .inl ⟨hMore, ?_, next, heNext, ?_⟩
-          · intro j hj
-            by_cases he : j = level + 1
-            · exact he ▸ hNext
-            · exact hIso j (by omega)
-          · exact hReady
-        · rw [ite_eq_right hMore] at hEnd
-          have hLast : level = marks := by omega
-          obtain ⟨hOutput, hStop, hDone⟩ := hEnd
-          refine .inr ⟨?_, fun _ => .inr ⟨?_, ?_, hStop, hDone⟩,
-            fun h => Bool.noConfusion (hs.symm.trans h)⟩
-          · change (out.tapes.workTapeSymbols flag == some true) = false
-            change out.tapes.workTapeSymbols flag = none at hStop
-            rw [hStop]
-            rfl
-          · intro g hg
-            have hi : C.layer g ≤ marks + 1 := hTop g
-            by_cases he : C.layer g = level + 1
-            · exact hNext ⟨g, he⟩ hg
-            · exact hIso (C.layer g) (by omega) ⟨g, rfl⟩ hg
-          · exact hOutput.trans (congrArg (fun v => [v == acceptOn]) (hLast.symm ▸ hValue))
-      · rw [ite_eq_right hNext] at hEnd
-        dsimp only at hEnd
-        obtain ⟨next, heNext, hComplete, hTally⟩ := hEnd
-        refine .inr ⟨?_, fun _ => .inl ⟨level, hLevel, hNext, next, heNext, hComplete, hTally⟩,
-          fun h => Bool.noConfusion (hs.symm.trans h)⟩
-        have hc := congrArg (fun c => c.tapes.workTapeSymbols flag) heNext
-        change out.tapes.workTapeSymbols flag = _ at hc
-        rw [hFlag] at hc
-        change (out.tapes.workTapeSymbols flag == some true) = false
-        rw [hc]
-        rfl
   let entry : Cfg := ⟨(padLayerExit a b base [true] marks 0).tapes.withState none, base.stack⟩
   have hStart : start = Loop.check entry := by
     refine AuxPDA.Cfg.ext (Turing.Cfg.ext ?_ rfl rfl rfl rfl) rfl
@@ -6242,20 +6148,67 @@ private theorem compiledLayerSeedLoop {core capacity k q a b N : ℕ} {Control S
   rw [hStart]
   refine selectedCountdownLoop body guard (layerExitSelected flag) (fun c => verdict c)
     decreasing clock radius hLive hSelect ?_ entry (marks + 1) ⟨0, hEntry, rfl⟩
-  intro c r h
-  obtain ⟨l, ha, rfl⟩ := h
-  obtain ⟨hTime, hUnique, hEnd, hHeads⟩ := hStep c l ha
-  refine ⟨hTime, hUnique, ?_, hHeads⟩
-  intro tr out hr hh
-  rcases hEnd tr out hr hh with hn | ht
-  · have hLive := hGuard out (l + 1) hn
-    refine ⟨?_, fun h => Bool.noConfusion ((hSelect out hLive).symm.trans h)⟩
-    intro _
-    rw [ite_eq_left hLive]
-    exact ⟨marks + 1 - (l + 1), by have := ha.1; omega, l + 1, hn, rfl⟩
-  · refine ⟨fun h => ?_, ht.2.2⟩
-    rw [ite_eq_right (by simp [ht.1])]
-    exact ht.2.1 h
+  intro cfg r h
+  obtain ⟨level, hActive, rfl⟩ := h
+  obtain ⟨hLevel, hIso, raw, he, hw⟩ := hActive
+  have hEntry : Loop.enter body cfg = Sequential.start body
+      (padLayerExit a b raw [true] marks level) :=
+    congrArg (Sequential.start body) he
+  rw [hEntry]
+  obtain ⟨hClock, hUnique, hOut, hHead⟩ := hRound level hLevel (hIso level le_rfl) raw hw
+  refine ⟨hClock, hUnique, ?_, hHead⟩
+  intro trace out hr hh
+  obtain ⟨hChosen, hReject⟩ := hOut trace out hr hh
+  cases hs : layerExitSelected flag out with
+  | false =>
+    exact ⟨fun h => Bool.noConfusion (hs.symm.trans h), hReject⟩
+  | true =>
+    have hEnd := hChosen hs
+    unfold CompiledLayerRoundOutcome at hEnd
+    by_cases hNext : IsolatesLayer C w (level + 1)
+    · rw [ite_eq_left hNext] at hEnd
+      dsimp only at hEnd
+      by_cases hMore : level < marks
+      · rw [ite_eq_left hMore] at hEnd
+        obtain ⟨next, heNext, hReady⟩ := hEnd
+        have hn : active out (level + 1) := by
+          refine ⟨hMore, ?_, next, heNext, hReady⟩
+          intro j hj
+          by_cases he : j = level + 1
+          · exact he ▸ hNext
+          · exact hIso j (by omega)
+        refine ⟨fun _ => ?_, fun h => Bool.noConfusion (hs.symm.trans h)⟩
+        rw [ite_eq_left (hGuard out (level + 1) hn)]
+        exact ⟨marks + 1 - (level + 1), by omega, level + 1, hn, rfl⟩
+      · rw [ite_eq_right hMore] at hEnd
+        have hLast : level = marks := by omega
+        obtain ⟨hOutput, hStop, hDone⟩ := hEnd
+        refine ⟨fun _ => ?_, fun h => Bool.noConfusion (hs.symm.trans h)⟩
+        have hGuardFalse : Loop.test guard out ≠ true := by
+          change (out.tapes.workTapeSymbols flag == some true) ≠ true
+          change out.tapes.workTapeSymbols flag = none at hStop
+          simp [hStop]
+        rw [ite_eq_right hGuardFalse]
+        refine .inr ⟨?_, ?_, hStop, hDone⟩
+        · intro g hg
+          have hi : C.layer g ≤ marks + 1 := hTop g
+          by_cases he : C.layer g = level + 1
+          · exact hNext ⟨g, he⟩ hg
+          · exact hIso (C.layer g) (by omega) ⟨g, rfl⟩ hg
+        · exact hOutput.trans (congrArg (fun v => [v == acceptOn]) (hLast.symm ▸ hValue))
+    · rw [ite_eq_right hNext] at hEnd
+      dsimp only at hEnd
+      obtain ⟨next, heNext, hComplete, hTally⟩ := hEnd
+      refine ⟨fun _ => ?_, fun h => Bool.noConfusion (hs.symm.trans h)⟩
+      have hc := congrArg (fun c => c.tapes.workTapeSymbols flag) heNext
+      change out.tapes.workTapeSymbols flag = _ at hc
+      rw [padLayerExit_flagSymbol] at hc
+      have hGuardFalse : Loop.test guard out ≠ true := by
+        change (out.tapes.workTapeSymbols flag == some true) ≠ true
+        rw [show out.tapes.workTapeSymbols flag = some false from hc]
+        decide
+      rw [ite_eq_right hGuardFalse]
+      exact .inl ⟨level, hLevel, hNext, next, heNext, hComplete, hTally⟩
 
 open AuxPDA AuxPDACompiler Classical in
 /-- A single native machine checks a seed layer by layer for every encoded input. Its
@@ -6668,11 +6621,8 @@ private theorem exists_compiledSeedSearch {A : Type} {encA : A ↪ List Bool}
     unfold request minimumLayerRequest
     rw [(hBase i).1, hWord]
   have hTree (i : Seed) (level : ℕ) (g : LayerGate (C a) level) (p : ProofTree (C a) g.val) :
-      p.weight (weight i) ≤ cap (n a) := by
-    apply generatedProofTree_weight_le _ depth _ (seed i) p
-    intro gate
-    exact compileAuxPDA_andLevel_le_log_gateCount M eStack eState (encA a) _ _
-      timeFactor timeDegree le_rfl gate
+      p.weight (weight i) ≤ cap (n a) :=
+    compiledProofTree_weight_le M eStack eState (encA a) _ timeFactor timeDegree (seed i) p
   have hFits (i : Seed) (level : ℕ) (hl : level ≤ marks) :
       SeedPacketFits (N (n a)) (cap (n a)) (marks + 1) (request i level) := by
     let ref := LayerTranscript.minimum (C a) level (weight i)
@@ -6686,11 +6636,7 @@ private theorem exists_compiledSeedSearch {A : Type} {encA : A ↪ List Bool}
     obtain ⟨i, hi, ⟨visited, context, base, _, _, he, _, _, _⟩, rfl⟩ := h
     have eq := congrArg (fun c => c.tapes.workTapeSymbols flag) he
     change cfg.tapes.workTapeSymbols flag = _ at eq
-    obtain ⟨hw, hp⟩ := padLayerExit_flag aBank vBank base [false] marks visited
-    change cfg.tapes.workTapeSymbols flag =
-      (padLayerExit aBank vBank base [false] marks visited).tapes.workTapes flag
-        ((padLayerExit aBank vBank base [false] marks visited).tapes.workTapePos flag) at eq
-    rw [hw, hp] at eq
+    rw [padLayerExit_flagSymbol] at eq
     have hFlag : cfg.tapes.workTapeSymbols flag = some false := eq
     refine ⟨?_, by have : i.val ≤ best.val := hi; omega⟩
     change (cfg.tapes.workTapeSymbols flag == some false) = true
@@ -6763,11 +6709,7 @@ private theorem exists_compiledSeedSearch {A : Type} {encA : A ↪ List Bool}
       let j : Seed := ⟨i.val + 1, hNext⟩
       have hw := congrArg (fun c => c.tapes.workTapeSymbols flag) hout
       change last.tapes.workTapeSymbols flag = _ at hw
-      obtain ⟨hf, hp⟩ := padLayerExit_flag aBank vBank old [false] marks lvl
-      change last.tapes.workTapeSymbols flag =
-        (padLayerExit aBank vBank old [false] marks lvl).tapes.workTapes flag
-          ((padLayerExit aBank vBank old [false] marks lvl).tapes.workTapePos flag) at hw
-      rw [hf, hp] at hw
+      rw [padLayerExit_flagSymbol] at hw
       have hGo : Loop.test guard (Sequential.right (First := retry.State) last) = true := by
         change (last.tapes.workTapeSymbols flag == some false) = true
         rw [show last.tapes.workTapeSymbols flag = some false from hw]

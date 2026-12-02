@@ -8,19 +8,14 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.ProofTreeReplay
-import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.ReplayQuery
 import CslibFrontier.Computability.Machines.AuxPDA.PrefixQuery
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.WorkWord
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.LayerScan
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.StoredCount
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.CodecWordMachines
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordMoves
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordsCfg
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
-import CslibFrontier.Foundations.Data.Nat.BinarySize
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Log
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Bit
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
@@ -181,6 +176,48 @@ private def clearedReplayReply {m : ℕ} {S : Type} (answerTape prefixTape : Fin
       if i ∈ [answerTape, prefixTape] then fun _ => none else c.workTapes i }
 
 open MultiTapeTM in
+/-- The buffered answer is at the origin on the query's last work tape. -/
+private theorem embed_inputPrefix_answerTape {k m : ℕ} {S : Type}
+    (query : Fin (k + 1 + 1) ↪ Fin m) (pre answer : List Bool) (state : Option S)
+    (cells : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ) :
+    let result := InputPrefix.config pre (wordsCfg (pre ++ input) state
+      (Function.update (fun _ => []) (Fin.last k) answer) [])
+    let cfg := embed query result cells heads
+    cfg.workTapes (query (Fin.last k).castSucc) = tapeOfList answer ∧
+      cfg.workTapePos (query (Fin.last k).castSucc) = 0 := by
+  intro result cfg
+  exact ⟨(embed_workTapes_embed query result cells heads _).trans (by
+    simp [result, InputPrefix.config_workTapes, wordsCfg]),
+    (embed_workTapePos_embed query result cells heads _).trans (by
+      rw [show result = _ from rfl, InputPrefix.config_workTapePos]
+      rfl)⟩
+
+open MultiTapeTM in
+/-- Clearing the answer and prefix leaves each work tape in the query bank blank. -/
+private theorem clearedReplayReply_embed_inputPrefix {k m : ℕ} {S : Type}
+    (query : Fin (k + 1 + 1) ↪ Fin m) (pre answer : List Bool) (state : Option S)
+    (cells : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ) (i : Fin (k + 1)) :
+    let result := InputPrefix.config pre (wordsCfg (pre ++ input) state
+      (Function.update (fun _ => []) (Fin.last k) answer) [])
+    let cfg := embed query result cells heads
+    (clearedReplayReply (query (Fin.last k).castSucc) (query (Fin.last (k + 1))) cfg).workTapes
+      (query i.castSucc) = fun _ => none := by
+  intro result cfg
+  change (if query i.castSucc ∈ [query (Fin.last k).castSucc, query (Fin.last (k + 1))]
+    then _ else cfg.workTapes (query i.castSucc)) = _
+  by_cases hi : i = Fin.last k
+  · subst i
+    exact ite_eq_left List.mem_cons_self
+  · have ha : query i.castSucc ≠ query (Fin.last k).castSucc := fun h =>
+      hi (Fin.castSucc_inj.mp (query.injective h))
+    have hp : query i.castSucc ≠ query (Fin.last (k + 1)) := fun h =>
+      Fin.castSucc_ne_last _ (query.injective h)
+    rw [ite_eq_right (by simp [ha, hp])]
+    change (embed query result cells heads).workTapes (query i.castSucc) = _
+    rw [embed_workTapes_embed]
+    simp [result, InputPrefix.config_workTapes, wordsCfg, Function.update_of_ne hi, tapeOfList_nil]
+
+open MultiTapeTM in
 /-- Clearing the two temporary words of a framed unary query restores the whole entry
 configuration, with its original head coordinates. -/
 private theorem clearedFramedQuery_eq {k m : ℕ} {Q : Type}
@@ -222,15 +259,8 @@ private theorem clearedFramedQuery_eq {k m : ℕ} {Q : Type}
         simp [Cfg.shift, wordsCfgAt, tapeOfList_nil]
       | cast j =>
         rw [embed_workTapes_of_notMem_range _ _ _ _ (hsep j), hblank j]
-        by_cases hj : j = Fin.last k
-        · subst j
-          exact ite_eq_left List.mem_cons_self
-        · have hleft : query j.castSucc ≠ reply := fun he =>
-            hj (Fin.castSucc_inj.mp (query.injective he))
-          have hright : query j.castSucc ≠ preTape := fun he =>
-            Fin.castSucc_ne_last _ (query.injective he)
-          rw [ite_eq_right (by simp [hleft, hright]), embed_workTapes_embed, hr]
-          simp [Function.update_of_ne hj, tapeOfList_nil]
+        exact clearedReplayReply_embed_inputPrefix query pre answer (none : Option Q)
+          packed.workTapes packed.workTapePos j
     · have hr' : i ≠ reply := fun he => hi ⟨(Fin.last k).castSucc, he.symm⟩
       have hp' : i ≠ preTape := fun he => hi ⟨Fin.last (k + 1), he.symm⟩
       rw [ite_eq_right (by simp [hr', hp']), embed_workTapes_of_notMem_range _ _ _ _ hi]
@@ -512,14 +542,16 @@ private theorem updateFramedReplayRegister_runBranch {k m : ℕ} {Q : Type}
     change (if i ∈ [copy 1, prefixTape] then fun _ => none else buffered.workTapes i) =
       raw.workTapes i at h
     simpa only [List.mem_cons, List.not_mem_nil, or_false, hi, hp, ite_false] using h
+  have hAnswer := embed_inputPrefix_answerTape (input := input) query pre answer
+    (none : Option Q) packed.workTapes packed.workTapePos
   have hword (i : Fin 3) : c.workTapes (copy i) = tapeOfList (![old, answer, []] i) := by
     change buffered.workTapes (copy i) = _
     fin_cases i
     · change buffered.workTapes (copy 0) = _
       exact (hUnchanged _ (copy.injective.ne (by decide)) hm.symm).trans hold
     · change buffered.workTapes (copy 1) = _
-      rw [hsource, embed_workTapes_embed, InputPrefix.config_workTapes]
-      simp [wordsCfg]
+      rw [hsource]
+      exact hAnswer.1
     · change buffered.workTapes (copy 2) = _
       have hne : copy 2 ≠ prefixTape := by
         change copy 2 ≠ query (Fin.last (k + 1))
@@ -532,8 +564,8 @@ private theorem updateFramedReplayRegister_runBranch {k m : ℕ} {Q : Type}
     fin_cases i
     · exact congrFun hnormalHeads (copy 0) |>.trans hopos
     · change buffered.workTapePos (copy 1) = 0
-      rw [hsource, embed_workTapePos_embed, InputPrefix.config_workTapePos]
-      rfl
+      rw [hsource]
+      exact hAnswer.2
     · change buffered.workTapePos (copy 2) = 0
       rw [hnormalHeads, hscratch, embed_workTapePos_embed]
       rfl
@@ -724,18 +756,18 @@ private theorem updatePackedReplayRegister_runBranch {k m : ℕ} {Q : Type}
   have hPrefix := embed_inputPrefix_prefixTape (input := input) query pre (delimit_ne_nil word)
     (none : Option Q) (Function.update (fun _ => []) (Fin.last k) answer) []
     ready.workTapes ready.workTapePos
+  have hAnswer := embed_inputPrefix_answerTape (input := input) query pre answer
+    (none : Option Q) ready.workTapes ready.workTapePos
   let c := mid.tapes.withState (none : Option Unit)
   obtain ⟨hclear, after, hafter, _⟩ := clearReplayReplyAux_runBranch (copy 1) prefixTape hd
     mid answer pre
     (by
-      rw [ht, Function.update_of_ne (copy.injective.ne (by decide)), hsource, embed_workTapes_embed,
-        InputPrefix.config_workTapes]
-      simp [wordsCfg])
+      rw [ht, Function.update_of_ne (copy.injective.ne (by decide)), hsource]
+      exact hAnswer.1)
     (by rw [ht, Function.update_of_ne hn]; exact hPrefix.1)
     (by
-      rw [hp, Function.update_of_ne (copy.injective.ne (by decide)), hsource,
-        embed_workTapePos_embed, InputPrefix.config_workTapePos]
-      rfl)
+      rw [hp, Function.update_of_ne (copy.injective.ne (by decide)), hsource]
+      exact hAnswer.2)
     (by rw [hp, Function.update_of_ne hn]; exact hPrefix.2)
   have hoverlay (i : Fin m) :
       (if i ∈ [copy 1, prefixTape] then fun _ => none else c.workTapes i) = done.workTapes i ∧
@@ -766,16 +798,9 @@ private theorem updatePackedReplayRegister_runBranch {k m : ℕ} {Q : Type}
           embed_workTapePos_of_notMem_range _ _ _ _ (hsep j), hhead j,
           embed_workTapePos_embed, InputPrefix.config_workTapePos]
         refine ⟨?_, rfl⟩
-        by_cases ha : j = Fin.last k
-        · subst j
-          rw [← hsource, ite_eq_left List.mem_cons_self]
-        · have hne : query j.castSucc ≠ copy 1 := fun he =>
-            ha (Fin.castSucc_inj.mp (query.injective (he.trans hsource)))
-          have hnp : query j.castSucc ≠ prefixTape := fun he =>
-            Fin.castSucc_ne_last _ (query.injective he)
-          rw [ite_eq_right (by simp [hne, hnp]), embed_workTapes_embed,
-            InputPrefix.config_workTapes]
-          simp [wordsCfg, Function.update_of_ne ha, tapeOfList_nil]
+        rw [hsource]
+        exact clearedReplayReply_embed_inputPrefix query pre answer (none : Option Q)
+          ready.workTapes ready.workTapePos j
     · have hne : i ≠ copy 1 := fun he => hq ⟨(Fin.last k).castSucc, hsource.symm.trans he.symm⟩
       have hnp : i ≠ prefixTape := fun he => hq ⟨Fin.last (k + 1), he.symm⟩
       rw [ite_eq_right (by simp [hne, hnp])]
@@ -3263,12 +3288,14 @@ private theorem queryAndChooseLayerGate_correct {k m : ℕ} {Q : Type} {Phase : 
   let install := prepareLayerReply e prefixTape
   let selector := layerGateVisit (e 1) phase
   let ready := wordsCfgAt input 0 (some install.q₀) ws []
+  have hAnswer := embed_inputPrefix_answerTape (input := input) query pre (encOption encBits answer)
+    (none : Option Q) packed.workTapes packed.workTapePos
   have hcells' (i : Fin 4) : buffered.workTapes (e i) = ready.workTapes i := by
     change _ = tapeOfList (ws i)
     by_cases hi : i = 2
     · subst i
-      rw [hsource, embed_workTapes_embed, InputPrefix.config_workTapes]
-      simp [hanswer, wordsCfg]
+      rw [hsource, hanswer]
+      exact hAnswer.1
     · rw [embed_workTapes_of_notMem_range _ _ _ _ (hdisjoint i hi).1,
         embed_workTapes_of_notMem_range _ _ _ _ (hdisjoint i hi).2]
       exact hcells i hi
@@ -3276,8 +3303,8 @@ private theorem queryAndChooseLayerGate_correct {k m : ℕ} {Q : Type} {Phase : 
     change _ = 0
     by_cases hi : i = 2
     · subst i
-      rw [hsource, embed_workTapePos_embed, InputPrefix.config_workTapePos]
-      rfl
+      rw [hsource]
+      exact hAnswer.2
     · rw [embed_workTapePos_of_notMem_range _ _ _ _ (hdisjoint i hi).1,
         embed_workTapePos_of_notMem_range _ _ _ _ (hdisjoint i hi).2]
       exact hheads i hi
