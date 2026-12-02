@@ -2757,30 +2757,32 @@ private theorem exists_layerGateQuery {A : Type} (encA : A ↪ List Bool)
     if h : p.1.cursor < count p then ⟨p.1.cursor, h⟩ else ⟨0, Nat.zero_lt_succ _⟩
   let circuit (p : LayerScanRegisters × A) :=
     compileAuxPDA M eStack eState (encA p.2) (s p.2) (t p.2)
-  refine exists_replayBufferedQuery_of_budget encLayerScanRegisters encA
+  have hquery := exists_replayBufferedQuery_of_budget encLayerScanRegisters encA
     (encOption encBits) s t hs ht hRadius
-    (f := fun p : LayerScanRegisters × A => p.1.prepare (circuit p)) factor ?_
-  intro budget hctx hs' hRadius' ht'
-  have hn := budget_inputLength hctx
-  have hcount := compiledGateCount_inSpace mStack mState k hn hs' hRadius' ht'
-  have hr := budget_registers hctx
-  have hi := encLayerScanRegisters_cursor_budget hr
-  have hvalid := budget_natLt hi hcount
-  have hgate : ComputableInSpace (fun p => (gate p).val) _ encNat budget :=
-    (budget_ite hvalid hi (budget_const 0)).of_enc_eq fun p => congrArg encNat (by
-      by_cases h : p.1.cursor < count p <;> simp [gate, count, h])
-  have hl := compileAuxPDA_layer_inSpace M eStack eState hn hs' hRadius' ht' hgate
-  have hword := reversedGateWord_budget hcount hi
-  apply (budget_ite hvalid (budget_ite (budget_natEq hl (encLayerScanRegisters_layer_budget hr))
-    (budget_optionSome hword) (budget_const none)) (budget_const none)).of_enc_eq
-  intro p
-  apply congrArg (encOption encBits)
-  by_cases h : p.1.cursor < count p
-  · have hframe : (finWord (⟨p.1.cursor, h⟩ : Fin (count p))).reverse =
-        Cslib.BitString.lowBits (count p).size p.1.cursor :=
-      Cslib.BitString.binaryWord_reverse_eq_lowBits (h.trans (Nat.lt_size_self (count p)))
-    simp [LayerScanRegisters.prepare, circuit, gate, count, h, hframe]
-  · simp [LayerScanRegisters.prepare, count, h]
+    (f := fun p : LayerScanRegisters × A => p.1.prepare (circuit p)) factor (by
+    intro budget hctx hs' hRadius' ht'
+    have hn := budget_inputLength hctx
+    have hcount := compiledGateCount_inSpace mStack mState k hn hs' hRadius' ht'
+    have hr := budget_registers hctx
+    have hi := encLayerScanRegisters_cursor_budget hr
+    have hvalid := budget_natLt hi hcount
+    have hgate : ComputableInSpace (fun p => (gate p).val) _ encNat budget :=
+      (budget_ite hvalid hi (budget_const 0)).of_enc_eq fun p => congrArg encNat (by
+        by_cases h : p.1.cursor < count p <;> simp [gate, count, h])
+    have hl := compileAuxPDA_layer_inSpace M eStack eState hn hs' hRadius' ht' hgate
+    have hword := reversedGateWord_budget hcount hi
+    apply (budget_ite hvalid (budget_ite (budget_natEq hl (encLayerScanRegisters_layer_budget hr))
+      (budget_optionSome hword) (budget_const none)) (budget_const none)).of_enc_eq
+    intro p
+    apply congrArg (encOption encBits)
+    by_cases h : p.1.cursor < count p
+    · have hframe : (finWord (⟨p.1.cursor, h⟩ : Fin (count p))).reverse =
+          Cslib.BitString.lowBits (count p).size p.1.cursor :=
+        Cslib.BitString.binaryWord_reverse_eq_lowBits (h.trans (Nat.lt_size_self (count p)))
+      simp [LayerScanRegisters.prepare, circuit, gate, count, h, hframe]
+    · simp [LayerScanRegisters.prepare, count, h])
+  obtain ⟨d, Q, hQ, tm, B, D, W, _, hrun⟩ := hquery
+  exact ⟨d, Q, hQ, tm, B, D, W, fun r a hr => (hrun r a hr).1⟩
 
 /-- Every indexed gate has one skip occurrence. The yes flag from the layer query enables
 one additional occurrence for replaying a certificate at the current gate. -/

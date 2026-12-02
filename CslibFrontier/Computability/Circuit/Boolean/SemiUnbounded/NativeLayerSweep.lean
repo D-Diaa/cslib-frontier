@@ -39,7 +39,7 @@ import Mathlib.Data.Nat.Log
 import Mathlib.Data.Nat.Size
 
 -- The sweep uses ReplayBufferedQuery, replayQueryBudget,
--- exists_replayBufferedQuery_of_inSpace, length_encReplayWeightState_le,
+-- the buffered-query constructors, length_encReplayWeightState_le,
 -- and ReplayVisitReady.withState.
 import all CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.NativeReplay
 
@@ -2830,50 +2830,28 @@ private theorem exists_compiledLayerCommandQuery {A : Type} (encA : A ↪ List B
   classical
   intro s t
   obtain ⟨hs, ht⟩ := compileAuxPDA_window_clock_inSpace encA spaceFactor timeFactor timeDegree
-  let encR := encLayerControllerRegisters
+  have hRadius : s ≼ fun a => (encA a).length.log2 + 1 :=
+    .of_le_linear spaceFactor 0 fun _ => by simp [s]
   let circuit (p : LayerControllerRegisters × A) :=
     compileAuxPDA M eStack eState (encA p.2) (s p.2) (t p.2)
-  let budget := replayQueryBudget encR encA
-  have hctx := replayQueryBudget_covers encR encA
-  have hlog : (fun p : LayerControllerRegisters × A => (encA p.2).length.log2 + 1) ≼ budget :=
-    .of_le fun _ => Nat.le_add_left _ _
-  have hRadius : (fun p : LayerControllerRegisters × A => s p.2) ≼ budget :=
-    .trans (.of_le_linear spaceFactor 0 fun _ => by simp [s]) hlog
+  refine exists_replayBufferedQuery_of_budget encLayerControllerRegisters encA
+    (encOption encLayerControllerCommand) s t hs ht hRadius
+    (f := fun p => p.1.request.command (circuit p) (Nat.zero_lt_succ _) p.1.state) factor ?_
+  intro _ hctx hs' hRadius' ht'
   have hreg := budget_registers hctx
   have hc := encLayerControllerRegisters_request_budget hreg
   have hsuspended := encLayerControllerRegisters_state_budget hreg
   have hscan := budget_optionGetD (⟨0, none, .inspect⟩ : NextLayerState ℕ) hsuspended
   have hreq := encLayerActionRequest_mk_budget hscan (encLayerSweepRequest_level_budget hc)
     (encLayerSweepRequest_seed_budget hc)
-  have haction := compiledLayerAction_inSpace M eStack eState hctx
-    (budget_ofInput hs hctx hlog) hRadius (budget_ofInput ht hctx hlog) hreq
+  have haction := compiledLayerAction_inSpace M eStack eState hctx hs' hRadius' ht' hreq
   have hprepare := encLayerCommandContext_mk_budget hc (encNextLayerState_parent_budget hscan)
     (encNextLayerState_tally_budget hscan)
   have hcommand := budget_comp_linear layerCommandPrepare_inSpace
     (budget_prod hprepare haction)
-  have hprogram : ComputableInSpace
-      (fun p : LayerControllerRegisters × A =>
-        p.1.request.command (circuit p) (Nat.zero_lt_succ _) p.1.state)
-      (encProd encR encA) (encOption encLayerControllerCommand) budget :=
-    (budget_ite (budget_optionIsSome hsuspended) (budget_optionSome hcommand)
-      (budget_const none)).of_enc_eq fun p => by
-      obtain ⟨⟨_, _ | _⟩, _⟩ := p <;> rfl
-  let live (p : LayerControllerRegisters × A) :=
-    (encR p.1).length ≤ factor * ((encA p.2).length.log2 + 1)
-  obtain ⟨d, Q, hQ, tm, B, D, W, h⟩ :=
-    exists_replayBufferedQuery_of_inSpace live factor hprogram hctx (fun _ hp => hp)
-  obtain ⟨c, hlength⟩ := hprogram.length_le
-  refine ⟨d, Q, hQ, tm, B, D, W, c * (factor + 2), fun r a hr => ⟨@h (r, a) hr, ?_⟩⟩
-  let L := (encA a).length.log2 + 1
-  have hL : 1 ≤ L := Nat.succ_pos _
-  change (encR r).length ≤ factor * L at hr
-  have hwidth : (encR r).length + L + 1 ≤ (factor + 2) * L := by
-    rw [Nat.add_mul, Nat.two_mul]
-    omega
-  refine (hlength (r, a)).trans ?_
-  change c * ((encR r).length + L + 1) ≤ c * (factor + 2) * L
-  rw [Nat.mul_assoc]
-  exact Nat.mul_le_mul_left c hwidth
+  exact (budget_ite (budget_optionIsSome hsuspended) (budget_optionSome hcommand)
+    (budget_const none)).of_enc_eq fun p => by
+    obtain ⟨⟨_, _ | _⟩, _⟩ := p <;> rfl
 
 /-- The next state after the selected handler returns. Completion and failed sweeps
 leave the state register blank. -/
