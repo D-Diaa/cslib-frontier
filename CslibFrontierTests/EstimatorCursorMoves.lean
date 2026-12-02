@@ -175,27 +175,39 @@ example :
   exact ⟨moveTour_runs_pair (K := 2) hs ho trivial hm (by decide),
     moveTour_runs_overflow (K := 1) (tok := 1) hs ho trivial le_rfl hm (by decide)⟩
 
--- The packed token reaches a raw predecessor. Its absent representative forces replay
--- of the raw forward move, leaving the target cursor in place.
+-- The forward token reverses to the same representative. An unretained predecessor
+-- forces replay of the raw forward move, leaving the target cursor in place.
 example :
     let lookup (_ x : ℕ) := if x = 0 then some 0 else none
     let forward (_ x : ℕ) : Option ℕ × ℕ := (some x, 2)
     let backward (_ q _ : ℕ) : Option ℕ × ℕ := (some 0, q)
     let oracle := retainedMoveOracle lookup forward backward
+    let entry : RetainedForwardCall := ⟨0, 2⟩
     let accepted : RetainedBackCall := ⟨0, 0, 2⟩
     let rejected : RetainedBackCall := ⟨0, 1, 2⟩
+    retainedForwardProc.raw.RunsTo entry oracle (retainedForwardProc.raw.start entry, none) 0
+      (some accepted.token, 2) ∧
+    retainedForwardProc.raw.RunsTo entry oracle (retainedForwardProc.raw.start entry, none) 1
+      (none, 1) ∧
     retainedBackProc.RunsTo accepted oracle (retainedBackProc.start accepted, none) 2
       (some 0, 0) ∧
     retainedBackProc.RunsTo rejected oracle (retainedBackProc.start rejected, none) 2
       (none, 2) := by
-  intro lookup forward backward oracle accepted rejected
+  intro lookup forward backward oracle entry accepted rejected
+  have hf : retainedForward lookup forward entry.width entry.ordinal 0 =
+      (some accepted.token, 2) := by
+    norm_num [retainedForward, entry, accepted, lookup, forward]
+  have hn : retainedForward lookup forward entry.width entry.ordinal 1 = (none, 1) := by
+    norm_num [retainedForward, entry, lookup]
   have ha : retainedBackward lookup forward backward accepted.width accepted.ordinal
       accepted.token 2 = (some 0, 0) := by
     norm_num [retainedBackward, accepted, lookup, backward]
   have hr : retainedBackward lookup forward backward rejected.width rejected.ordinal
       rejected.token 2 = (none, 2) := by
     norm_num [retainedBackward, rejected, lookup, forward, backward]
-  exact ⟨ha ▸ retainedBackProc_runsTo lookup forward backward accepted 2,
+  exact ⟨hf ▸ retainedForwardProc_runsTo lookup forward backward entry 0,
+    hn ▸ retainedForwardProc_runsTo lookup forward backward entry 1,
+    ha ▸ retainedBackProc_runsTo lookup forward backward accepted 2,
     hr ▸ retainedBackProc_runsTo lookup forward backward rejected 2⟩
 
 end DescriptorTour

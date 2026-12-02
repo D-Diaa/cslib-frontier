@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactMoveSpace
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.PredecessorTourSpace
 public import CslibFrontier.Computability.StreamArithmetic.ScoreTerminalTour
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcGuard
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Sum
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
@@ -1231,6 +1232,70 @@ theorem retainedBackProc_runsTo {S : Type} (lookup : ℕ → S → Option ℕ)
       have hreplay : retainedBackView (p, .checking port, some (lookup p.ordinal x)) =
           .inl (.replayed, .inr (.exactVisit d)) := by simp [retainedBackView, h, d]
       exact .ask hreplay ⟨_, hreplay⟩ (.ret rfl)
+
+/-- Parameters of a retained forward move. -/
+structure RetainedForwardCall where
+  /-- The retained ordinal to look up at the source. -/
+  ordinal : ℕ
+  /-- The width used to pack the raw incoming port. -/
+  width : ℕ
+
+/-- Frame the binary ordinal before the binary incoming-port width. -/
+enc_structure encRetainedForwardCall : RetainedForwardCall where
+  ordinal : encNat, width : encNat
+
+private noncomputable def retainedLookupProc :
+    Proc encRetainedForwardCall encRetainedMoveRequest encPortAnswer encPortAnswer :=
+  Proc.ask (fun p => .inl p.ordinal) Prod.snd
+    (budget_sumInl (encC := encRequest)
+      (encRetainedForwardCall_ordinal_budget (budget_id (.refl _))))
+    (snd encRetainedForwardCall encPortAnswer)
+
+private abbrev encForwardStage := encPair encRetainedForwardCall encPortAnswer
+
+private def packedAnswer : (RetainedForwardCall × Option ℕ) × Option ℕ → Option ℕ
+  | ((p, d), ans) => ans.map fun q => d.getD 0 * p.width + q
+
+private theorem packedAnswer_inSpace :
+    ComputableInSpace packedAnswer (encPair encForwardStage encPortAnswer) encPortAnswer
+      fun x => (encPair encForwardStage encPortAnswer x).length := by
+  have hp := fst encForwardStage encNat
+  have hw := encRetainedForwardCall_width_budget hp.fst'
+  have hd := budget_optionGetD 0 hp.snd'
+  have ha := budget_natAdd (budget_natMul hd hw) (snd encForwardStage encNat)
+  refine (optionElimSnd (budget_const none) (budget_optionSome ha)).of_enc_eq ?_
+  rintro ⟨⟨p, d⟩, _ | q⟩ <;> rfl
+
+private noncomputable def retainedVisitProc :
+    Proc encForwardStage encRetainedMoveRequest encPortAnswer encPortAnswer :=
+  let hd := budget_optionGetD 0 (snd encRetainedForwardCall encPortAnswer)
+  (Proc.ask (fun p => .inr (.exactVisit (p.2.getD 0))) packedAnswer
+    (budget_sumInr (encB := encNat) (encRequest_exactVisit_inSpace hd)) packedAnswer_inSpace).guard
+    none (budget_optionIsSome (snd encRetainedForwardCall encPortAnswer))
+
+/-- Look up a retained ordinal and follow its representative. The next frame stores only the
+descriptor number. The final answer packs the descriptor and returned incoming port. -/
+noncomputable def retainedForwardProc :
+    Proc encRetainedForwardCall encRetainedMoveRequest (encOption encNat) (encOption encNat) :=
+  retainedLookupProc.seq retainedVisitProc (.inr .nop)
+
+/-- The forward procedure returns the packed token of the representative move and its cursor. -/
+theorem retainedForwardProc_runsTo {S : Type} (lookup : ℕ → S → Option ℕ)
+    (forward : ℕ → S → Option ℕ × S) (backward : ℕ → ℕ → S → Option ℕ × S)
+    (p : RetainedForwardCall) (x : S) :
+    retainedForwardProc.raw.RunsTo p (retainedMoveOracle lookup forward backward)
+      (retainedForwardProc.raw.start p, none) x
+      (retainedForward lookup forward p.width p.ordinal x) := by
+  have hr := Proc.runsTo_raw retainedForwardProc p (retainedMoveOracle lookup forward backward) x
+  have hlookup : (retainedLookupProc.script p).run (retainedMoveOracle lookup forward backward) x =
+      (lookup p.ordinal x, x) := rfl
+  have he : (retainedForwardProc.script p).run (retainedMoveOracle lookup forward backward) x =
+      retainedForward lookup forward p.width p.ordinal x := by
+    rw [retainedForwardProc, Proc.script_seq, Proc.run_seqScript _ _ hlookup rfl]
+    cases h : lookup p.ordinal x <;>
+      simp [retainedVisitProc, Proc.run_guard, Proc.run_ask, packedAnswer, retainedForward, h,
+        retainedMoveOracle]
+  rwa [he] at hr
 
 
 section PairedMotion
