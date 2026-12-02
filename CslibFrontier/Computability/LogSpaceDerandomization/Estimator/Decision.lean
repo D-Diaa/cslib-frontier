@@ -28,7 +28,6 @@ estimates and the majority over these environments decide the problem.
 
 ## Main definitions
 
-* `StartParams.Valid`: the constants for which the estimates are good.
 * `fieldPrime`: the least prime above a power of two.
 * `PairedTimeLayerFamily.logSize`, `PairedTimeLayerFamily.hierarchyBase`,
   `PairedTimeLayerFamily.fieldReward`, `PairedTimeLayerFamily.startCopy`: the data of an input.
@@ -38,7 +37,6 @@ estimates and the majority over these environments decide the problem.
 
 ## Main results
 
-* `StartParams.exists_valid`: good constants exist.
 * `PairedTimeLayerFamily.three_quarters_startEstimate`: most estimates are close to the potential.
 * `PairedTimeLayerFamily.majority_iff`: the majority decides.
 
@@ -58,27 +56,6 @@ namespace Matrix.HierarchyParams.H4RankEnvironment
 open scoped Matrix
 
 variable {HP : FourthRootHierarchyParams 16 1 16 32 8}
-
-open Classical in
-/-- The constants `c` are **valid** for the hierarchy parameters `HP`: if a matrix has at most
-`2 ^ L` vertices and `P` is a prime between `2 ^ (c.field * L)` and twice this number, then at most
-a quarter of the environments that retain the primary copy of a vertex have an estimate that differs
-from the solution by more than `1 / 32`. -/
-@[expose] def StartParams.Valid (HP : FourthRootHierarchyParams 16 1 16 32 8)
-    (c : StartParams) : Prop :=
-  ∀ (L P : ℕ) [Fact P.Prime] (B : HierarchyBase HP), 3 ≤ L → B.n ≤ 2 ^ L →
-    2 ^ (c.field * L) < P → P ≤ 2 ^ (c.field * L + 1) →
-    ∃ (h0 : B.size 0 ≤ P) (hL : B.size L ≤ P), ∀ (q e : Fin (B.size 0) → ℝ),
-      (1 - B.matrix) *ᵥ q = e → 0 ≤ q → q ≤ 1 → 0 ≤ e → ∀ x : Fin (B.size 0),
-      let z := B.embed P L hL (primary B x L)
-      let R : Finset (Environment P 3) := {σ | (startTask P L).frame.X (copyBase P HP) σ z}
-      R.Nonempty ∧ (#{σ ∈ R | 1 / 32 < |q x - (estimates (c.toParams L) B
-        (extendVec (B.embed P 0 h0) e) (8 * c.budget * L)).vec (startTask P L) σ z|} : ℝ) ≤
-          1 / 4 * #R
-
-/-- Valid constants exist. -/
-theorem StartParams.exists_valid (HP : FourthRootHierarchyParams 16 1 16 32 8) :
-    ∃ c : StartParams, c.Valid HP := exists_start_estimate HP
 
 /-- The number of the primary copy of a vertex. -/
 theorem primary_val (B : HierarchyBase HP) (x : Fin (B.size 0)) (l : ℕ) :
@@ -272,13 +249,13 @@ theorem three_quarters_startEstimate (hv : c.Valid HP) (a : α) :
     rfl
   have hz : B.embed P L hL (primary B x L) = (F.startCopy HP a : ZMod P) :=
     congrArg (Nat.cast : ℕ → ZMod P) hx
-  have hrew : extendVec (B.embed P 0 h0) (F.reward a ∘ cst) = F.fieldReward P a := by
+  have hrew : Function.extend (B.embed P 0 h0) (F.reward a ∘ cst) 0 = F.fieldReward P a := by
     funext y
     by_cases hy : ∃ v, B.embed P 0 h0 v = y
     · obtain ⟨v, rfl⟩ := hy
-      rw [extendVec_apply, fieldReward, HierarchyBase.embed_val]
+      rw [(B.embed P 0 h0).injective.extend_apply, fieldReward, HierarchyBase.embed_val]
       exact F.reward_eq_acceptBool a (cst v)
-    · rw [extendVec_of_not _ hy, fieldReward, F.acceptBool_eq_false_of_ge a ?_]
+    · rw [Function.extend_apply' _ _ _ hy, fieldReward, F.acceptBool_eq_false_of_ge a ?_]
       · simp
       · rw [HierarchyBase.exists_embed_iff, not_lt] at hy
         exact hs.symm.le.trans hy
