@@ -148,7 +148,7 @@ private theorem frameReplayQuery_runBranch {k m : ℕ} {Q : Type}
           |out.tapes.workTapePos i| ≤
             (max (radius + packing) (max 1 radius + (space + (m - (k + 1 + 1)))) : ℕ) := by
   intro pre raw packed result buffered machine start done packing
-  obtain ⟨fuel, hfuel, hclock, hspace, queryTrace, hquery⟩ :=
+  obtain ⟨fuel, hfuel, hclock, _, queryTrace, hquery⟩ :=
     hbuffered query packed.workTapes packed.workTapePos stack
   have hhalt : buffered.Halted := (InputPrefix.config_halted_iff pre _).mpr
     (show (wordsCfg (pre ++ input) (none : Option Q)
@@ -163,11 +163,9 @@ private theorem frameReplayQuery_runBranch {k m : ℕ} {Q : Type}
   rw [hstart]
   exact ⟨hframe.mono (Nat.add_le_add_left ((hclock.length_le hquery).trans hfuel) packing),
     Option.map_eq_none_iff.mpr hhalt, htrace, fun {_} hr trace out hrun i => by
-      apply hspace' hr _ trace out hrun i
-      intro choices final hfinal j
-      apply prefixQuery_abs_workTapePos_le_of_space tm query hclock hspace hfinal j
-      exact prefixQuery_initial_abs_workTapePos_le tm pre (delimit_ne_nil word)
-        query packed.workTapes packed.workTapePos hr j⟩
+      obtain ⟨_, _, _, hHeads⟩ := hbuffered.headBound query packed.workTapes packed.workTapePos
+        stack hr
+      exact hspace' hr hHeads trace out hrun i⟩
 
 open MultiTapeTM in
 private def clearedReplayReply {m : ℕ} {S : Type} (answerTape prefixTape : Fin m)
@@ -733,7 +731,7 @@ private theorem updatePackedReplayRegister_runBranch {k m : ℕ} {Q : Type}
   let prefixTape := query (Fin.last (k + 1))
   let clearTM := clearWorkTapes Bool [copy 1, prefixTape]
   let scrub := clearReplayReplyAux (copy 1) prefixTape
-  obtain ⟨fuel, hfuel, hclock, hspace, queryTrace, hquery⟩ :=
+  obtain ⟨fuel, hfuel, hclock, _, queryTrace, hquery⟩ :=
     hbuffered query ready.workTapes ready.workTapePos stack
   obtain ⟨hread, ⟨before, ⟨mid, hbefore, hmh, hstack, hin, hout, ht, hp, _, _⟩, _⟩, hspan⟩ :=
     advanceNativeReplayWeight_runBranch tm query regs copy hshared hsep hstate hsource hscratch
@@ -866,12 +864,10 @@ private theorem updatePackedReplayRegister_runBranch {k m : ℕ} {Q : Type}
   · intro r hraw houter trace out hrun
     have hready := packedPrefixQueryReady_abs_workTapePos_le (input := input) regs first old
       cells heads houter
-    have hqueryPos := prefixQuery_initial_abs_workTapePos_le (input := input) tm pre
-      (delimit_ne_nil word) query ready.workTapes ready.workTapePos hready
+    obtain ⟨_, _, _, hQueryHeads⟩ :=
+      hbuffered.headBound query ready.workTapes ready.workTapePos stack hready
     apply Sequential.abs_workTapePos_le_of_short_second read scrub hdet hbefore hmh _ hclear hrun
-    apply hspan hraw
-    intro choices mid' hrun' i
-    exact prefixQuery_abs_workTapePos_le_of_space tm query hclock hspace hrun' i (hqueryPos i)
+    exact hspan hraw hQueryHeads
 
 private abbrev layerMachineState {q : ℕ} {S : Type} (_ : CountingAuxPDA q Bool Bool S) :=
   S

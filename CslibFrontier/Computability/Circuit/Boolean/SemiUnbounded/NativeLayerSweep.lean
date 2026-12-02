@@ -7073,8 +7073,20 @@ private theorem nativeLayerSweepNextCall_finite {m big : ℕ} {S : Type} [Finite
   dsimp only [nativeLayerSweepNextCall, replaceWorkWord, layerMachineState]
   infer_instance
 
+/-- A deterministic setup contributes a fixed prefix to the traces of a sweep call. -/
+private structure NativeSweepCallRun {m : ℕ} {S T : Type} {input : List Bool}
+    (machine : CountingAuxPDA m Bool Bool S) (start : AuxPDA.Cfg m Bool Bool S input)
+    (clock radius : ℕ) (suffix : List ℕ → T → AuxPDA.Cfg m Bool Bool S input → Prop) : Prop where
+  finite : Finite S
+  halts : machine.HaltsWithin clock start
+  headBound : ∀ trace out, machine.runBranch start trace = some out →
+    ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ)
+  traces : ∃ setupTrace, ∀ trace out, out.Halted →
+    (machine.runBranch start trace = some out ↔
+      ∃ tail reached, trace = setupTrace ++ tail ∧ suffix tail reached out)
+
 open MultiTapeTM in
-private def NativeLayerSweepNextCallSpec {core capacity big : ℕ} {S : Type}
+private abbrev NativeLayerSweepNextCallSpec {core capacity big : ℕ} {S : Type}
     (layout : ReplayVisitLayout core)
     (pad : Fin (core + 2 + 4 + capacity + 1 + 1) ↪ Fin big) (copy : Fin 3 ↪ Fin big)
     (sweep : CountingAuxPDA (core + 2 + 4 + capacity + 1 + 1) Bool Bool S) (input : List Bool)
@@ -7089,15 +7101,9 @@ private def NativeLayerSweepNextCallSpec {core capacity big : ℕ} {S : Type}
   let program := nativeLayerSweepNextCall pad copy sweep
   let start := Sequential.start program (old.embedTapes pad extras heads)
   let copyClock := 6 * copyWidth + 16
-  Finite (layerMachineState program) ∧
-  program.HaltsWithin (copyClock + sweepClock) start ∧
-    (∀ trace out, program.runBranch start trace = some out →
-      ∀ i, |out.tapes.workTapePos i| ≤ (radius + copyClock : ℕ)) ∧
-    ∃ setupTrace, ∀ trace out, out.Halted →
-      (program.runBranch start trace = some out ↔
-        ∃ tail reached, trace = setupTrace ++ tail ∧
-          sweep.runBranch entry tail = some reached ∧ reached.Halted ∧
-          out = Sequential.right (reached.embedTapes pad extras heads))
+  NativeSweepCallRun program start (copyClock + sweepClock) (radius + copyClock)
+    (fun tail reached out => sweep.runBranch entry tail = some reached ∧ reached.Halted ∧
+      out = Sequential.right (reached.embedTapes pad extras heads))
 
 open MultiTapeTM in
 /-- Install a request on a previously normalized sweep workspace and execute the next call.
@@ -7131,7 +7137,6 @@ private theorem nativeLayerSweepNextCall_correct {core capacity big : ℕ}
   intro raw next entry hSweep hSweepHeads
   unfold NativeLayerSweepNextCallSpec
   intro _ old _ _ program start copyClock
-  refine ⟨nativeLayerSweepNextCall_finite pad copy sweep, ?_⟩
   let m := core + 2 + 4 + capacity + 1
   let lift := layerAppendEmbedding m
   let slot := layerSweepEntryDestination layout capacity 5
@@ -7195,13 +7200,15 @@ private theorem nativeLayerSweepNextCall_correct {core capacity big : ℕ}
   have hSetupHeads (i) : |setup.tapes.workTapePos i| ≤ (radius : ℤ) :=
     abs_workTapePos_embed_le pad old.tapes extras heads radius (hSweepHeads [] entry rfl)
       (fun j _ => hOutside j) i
-  exact nativeLayerSweepAfterSetup_correct pad extras heads writer sweep cold next
+  obtain ⟨halts, headsBound, traces⟩ :=
+    nativeLayerSweepAfterSetup_correct pad extras heads writer sweep cold next
     copyClock sweepClock (radius + copyClock)
     (fun i => (hOutside i).trans (Int.ofNat_le.mpr (Nat.le_add_right _ _)))
     det hClock ⟨trace, hw⟩
     (fun _ _ hr => abs_workTapePos_le_of_length_le hr hSetupHeads (hClock.length_le hr))
     hSweep fun tr out hr i =>
       (hSweepHeads tr out hr i).trans (Int.ofNat_le.mpr (Nat.le_add_right _ _))
+  exact ⟨nativeLayerSweepNextCall_finite pad copy sweep, halts, headsBound, traces⟩
 
 open MultiTapeTM in
 private def layerChildCallCells {big : ℕ} (bank : Fin 4 ↪ Fin big) (c : LayerChildCommand)
@@ -7218,7 +7225,7 @@ private noncomputable def nativeLayerChildCall {small big : ℕ} {S : Type}
     (nativeLayerSweepNextCall pad copy sweep)
 
 open MultiTapeTM in
-private def NativeLayerChildCallSpec {core capacity big : ℕ} {S : Type}
+private abbrev NativeLayerChildCallSpec {core capacity big : ℕ} {S : Type}
     (layout : ReplayVisitLayout core)
     (pad : Fin (core + 2 + 4 + capacity + 1 + 1) ↪ Fin big) (bank : Fin 4 ↪ Fin big)
     (copy : Fin 3 ↪ Fin big) (sweep : CountingAuxPDA (core + 2 + 4 + capacity + 1 + 1) Bool Bool S)
@@ -7235,15 +7242,10 @@ private def NativeLayerChildCallSpec {core capacity big : ℕ} {S : Type}
   let loaded := layerChildCallCells bank command extras
   let loadClock := 9 * width + 28
   let copyClock := 6 * width + 16
-  Finite (layerMachineState program) ∧
-  program.HaltsWithin (loadClock + (copyClock + sweepClock)) start ∧
-  (∀ trace out, program.runBranch start trace = some out →
-    ∀ i, |out.tapes.workTapePos i| ≤ (radius + max loadClock copyClock : ℕ)) ∧
-  ∃ setupTrace, ∀ trace out, out.Halted →
-    (program.runBranch start trace = some out ↔
-      ∃ tail reached, trace = setupTrace ++ tail ∧
-        sweep.runBranch entry tail = some reached ∧ reached.Halted ∧
-        out = Sequential.right (Sequential.right (reached.embedTapes pad loaded heads)))
+  NativeSweepCallRun program start (loadClock + (copyClock + sweepClock))
+    (radius + max loadClock copyClock)
+    (fun tail reached out => sweep.runBranch entry tail = some reached ∧ reached.Halted ∧
+      out = Sequential.right (Sequential.right (reached.embedTapes pad loaded heads)))
 
 open MultiTapeTM in
 private def layerChildControllerPacketWord (command : LayerChildCommand) : List Bool :=
@@ -7398,7 +7400,6 @@ private theorem nativeLayerChildCall_correct {core capacity big : ℕ} {S : Type
     exact Sequential.start_seq loader call _
   refine ⟨?_, ?_, ?_, loadTrace ++ copyTrace, ?_⟩
   · have : Finite (layerMachineState call) := hFinite
-    dsimp only [program, nativeLayerChildCall, loadLayerChildCommand, layerMachineState]
     exact inferInstanceAs (Finite (layerMachineState loader ⊕ layerMachineState call))
   · rw [hStart]
     exact Sequential.haltsWithin_left_of_deterministic_first loader call hDet hLoadTime
@@ -8708,7 +8709,7 @@ private theorem nativeLayerChildWithReply_of_sweep_exit {core capacity big k : �
     NativeLayerChildWithReplySpec layout pad bank copy sweep tm r (pad status)
       input cmd incoming marker extras heads sweepClock width radius clock space replyWidth := by
   intro next start hExit
-  have hTrace := hChild.2.2.2
+  have hTrace := hChild.traces
   obtain ⟨setupTrace, hTrace⟩ := hTrace
   apply nativeLayerChildWithReply_correct layout pad bank copy sweep tm r (pad status)
     cmd incoming marker extras heads sweepClock width radius clock space replyWidth hChild
@@ -9170,7 +9171,7 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
           out).mp hs⟩
       · dsimp only
         intro trace out hr hh hg
-        obtain ⟨_, hTrace⟩ := hChild.2.2.2
+        obtain ⟨_, hTrace⟩ := hChild.traces
         obtain ⟨tail, reached, _, hRun, hHalt, rfl⟩ := (hTrace trace out hh).mp hr
         change Loop.test (nativeLayerScanGuard (pad (lift status)) (r.registers 3))
           (reached.embedTapes pad (layerChildCallCells bank command extras) heads) = true at hg

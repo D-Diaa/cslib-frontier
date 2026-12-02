@@ -684,15 +684,16 @@ private def controllerOuterWord {n k q : ℕ} (r : LayerControllerRegisters)
 private def controllerOuterHead {n k q : ℕ} (i : Fin (controllerTapeCount n k q)) : ℤ :=
   if i.val = n + 8 + (k + 1) ∨ i.val = n + 8 + (k + 1 + 1) + (q + 1) then 1 else 0
 
-private def CompiledLayerControllerWorkspace {core capacity : ℕ} {S : Type} (k q : ℕ)
+private structure CompiledLayerControllerWorkspace {core capacity : ℕ} {S : Type} (k q : ℕ)
     (layout : ReplayVisitLayout core) (marker : List Bool) (width : ℕ)
     (cfg : AuxPDA.Cfg (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q) Bool Bool S input)
-    (regs : LayerControllerRegisters) : Prop :=
-  let n := core + 2 + 4 + capacity + 1 + 1
-  let pad := controllerSweepPad n k q
-  LayerSweepWorkspaceOn layout pad marker width cfg ∧
-    ∀ i ∉ Set.range pad,
-      cfg.tapes.workTapes i = tapeOfList (controllerOuterWord (n := n) (k := k) (q := q) regs i) ∧
+    (regs : LayerControllerRegisters) : Prop where
+  sweep : LayerSweepWorkspaceOn layout (controllerSweepPad (core + 2 + 4 + capacity + 1 + 1) k q)
+    marker width cfg
+  outer : ∀ (i : Fin (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q)),
+    i ∉ Set.range (controllerSweepPad (core + 2 + 4 + capacity + 1 + 1) k q) →
+    let n := core + 2 + 4 + capacity + 1 + 1
+    cfg.tapes.workTapes i = tapeOfList (controllerOuterWord (n := n) (k := k) (q := q) regs i) ∧
       cfg.tapes.workTapePos i = controllerOuterHead (n := n) (k := k) (q := q) i
 
 private theorem controllerSweepPad_notMem {n k q : ℕ} {i : Fin (controllerTapeCount n k q)}
@@ -711,7 +712,7 @@ private theorem CompiledLayerControllerWorkspace.blank_at {core capacity k q : �
       i.val ≠ n + 8 + (k + 1 + 1) + (q + 1 + 1) →
       cfg.tapes.workTapes i = tapeOfList [] := by
   intro n i hi hstate hcontext
-  rw [(ready.2 i (controllerSweepPad_notMem hi)).1]
+  rw [(ready.outer i (controllerSweepPad_notMem hi)).1]
   change tapeOfList (if i.val = n + 2 then _ else
     if i.val = n + 8 + (k + 1 + 1) + (q + 1 + 1) then _ else []) = _
   rw [ite_eq_right hstate, ite_eq_right hcontext]
@@ -725,7 +726,7 @@ private theorem CompiledLayerControllerWorkspace.origin_at {core capacity k q : 
     ∀ i : Fin (controllerTapeCount n k q), n ≤ i.val → i.val ≠ n + 8 + (k + 1) →
       i.val ≠ n + 8 + (k + 1 + 1) + (q + 1) → cfg.tapes.workTapePos i = 0 := by
   intro n i hi hcmd hreply
-  rw [(ready.2 i (controllerSweepPad_notMem hi)).2]
+  rw [(ready.outer i (controllerSweepPad_notMem hi)).2]
   change (if i.val = n + 8 + (k + 1) ∨
     i.val = n + 8 + (k + 1 + 1) + (q + 1) then (1 : ℤ) else 0) = 0
   rw [ite_eq_right (not_or.mpr ⟨hcmd, hreply⟩)]
@@ -920,7 +921,7 @@ private theorem compiledLayerControllerChild_placements {core capacity k q : ℕ
       change n + 8 ≤ n + 8 + (k + 1 + 1) + (q + 1)
       omega
     rw [(controllerChildLoad_outside cfg command (r.registers 0) hr).2,
-      (ready.2 _ (controllerSweepPad_notMem (by omega))).2]
+      (ready.outer _ (controllerSweepPad_notMem (by omega))).2]
     change (if n + 8 + (k + 1 + 1) + (q + 1) = n + 8 + (k + 1) ∨
       n + 8 + (k + 1 + 1) + (q + 1) = n + 8 + (k + 1 + 1) + (q + 1)
       then (1 : ℤ) else 0) = 1
@@ -1044,7 +1045,7 @@ private theorem CompiledLayerControllerWorkspace.resume {core capacity k q : ℕ
         n + 2 = n + 8 + (k + 1 + 1) + (q + 1) then 1 else 0
       rw [ite_eq_right (by omega)]
   · obtain ⟨hw, hp⟩ := hKeep i hi hState
-    obtain ⟨oldWord, oldHead⟩ := ready.2 i hi
+    obtain ⟨oldWord, oldHead⟩ := ready.outer i hi
     have hn : i.val ≠ n + 2 := fun he => hState (Fin.ext he)
     refine ⟨hw.trans (oldWord.trans ?_), hp.trans oldHead⟩
     change tapeOfList (if i.val = n + 2 then _ else _) =
@@ -1118,12 +1119,13 @@ private noncomputable def clearLayerControllerTallyAux {m : ℕ} (tally : Fin m)
 
 /-- A completed layer leaves the previous context and the nested sweep ready for reuse.
 Only its tagged tally needs to be cleared before the next request is installed. -/
-private def CompiledLayerControllerCompletion {core capacity k q : ℕ} {S : Type}
+private structure CompiledLayerControllerCompletion {core capacity k q : ℕ} {S : Type}
     (layout : ReplayVisitLayout core) (marker : List Bool) (width : ℕ)
     (cfg : AuxPDA.Cfg (controllerTapeCount (core + 2 + 4 + capacity + 1 + 1) k q)
-      Bool Bool S input) (context : LayerSweepRequest) : Prop :=
-  let tally := controllerRouteBlock (core + 2 + 4 + capacity + 1 + 1) k q 4
-  cfg.tapes.workTapePos tally = 0 ∧
+      Bool Bool S input) (context : LayerSweepRequest) : Prop where
+  tally_origin :
+    cfg.tapes.workTapePos (controllerRouteBlock (core + 2 + 4 + capacity + 1 + 1) k q 4) = 0
+  cleared : let tally := controllerRouteBlock (core + 2 + 4 + capacity + 1 + 1) k q 4
     CompiledLayerControllerWorkspace k q layout marker width
       (clearLayerControllerTally tally cfg) ⟨context, none⟩
 
@@ -1227,12 +1229,12 @@ private theorem CompiledLayerControllerWorkspace.headRadius {core capacity k q :
   let pad := controllerSweepPad n k q
   by_cases hi : i ∈ Set.range pad
   · obtain ⟨j, rfl⟩ := hi
-    obtain ⟨words, _, he⟩ := ready.1
+    obtain ⟨words, _, he⟩ := ready.sweep
     have hp := congrArg (fun c => c.tapes.workTapePos j) he
     change cfg.tapes.workTapePos (pad j) = _ at hp
     rw [hp]
     exact layerSweepEntry_headRadius layout words marker radius hRadius hLayout j
-  · rw [(ready.2 i hi).2]
+  · rw [(ready.outer i hi).2]
     unfold controllerOuterHead
     split
     · rw [abs_one]
@@ -1505,7 +1507,7 @@ private theorem compiledLayerControllerChild_readyOfSweep {core capacity k q : �
     ((hw 5).trans hWidth) hPacket hTime hHead
   obtain ⟨hReply, hPub⟩ := compiledLayerControllerChild_placements ready command status reply hApart
   obtain ⟨hBody, hExact⟩ := hPublish hRaw hReply hPub
-  exact ⟨hBody, hExpected, hRaw.2.1, hExact⟩
+  exact ⟨hBody, hExpected, hRaw.halts, hExact⟩
 
 private def LayerControllerCommand.tallyWord : LayerControllerCommand → List Bool
   | .done tally => encLayerControllerTally (some tally)
@@ -2394,7 +2396,7 @@ private theorem layerAdvanceBank_ready {core capacity k q : ℕ} {S : Type}
     have he := congrArg Fin.val h
     change n + 8 + (k + 1 + 1) + (q + 1 + 1) + i.val = n + 4 at he
     omega
-  have hPacked := complete.2.ready.registers.packed
+  have hPacked := complete.cleared.ready.registers.packed
   have hReq := hPacked.words 1
   change Function.update cfg.tapes.workTapes (route 4) (tapeOfList []) (extra 0) =
     tapeOfList (encLayerSweepRequest context) at hReq
@@ -2413,7 +2415,7 @@ private theorem layerAdvanceBank_ready {core capacity k q : ℕ} {S : Type}
   · intro i
     fin_cases i
     · exact (hOrigin (Fin.last (a + 1))).trans (ite_eq_left rfl)
-    · exact (hPosOn (route 4)).trans complete.1
+    · exact (hPosOn (route 4)).trans complete.tally_origin
     · exact (hPosOn (extra 1)).trans (hPacked.origins 2)
     · exact (hPosOn (extra 0)).trans (hPacked.origins 1)
   · intro i
@@ -2876,14 +2878,14 @@ private theorem CompiledLayerControllerWorkspace.installRegisters
     Function.update cfg.tapes.workTapes ctx (tapeOfList (encLayerSweepRequest next.request))
   let words := Function.update revised state (tapeOfList (encOption encNextLayerState next.state))
   refine ⟨?_, ?_⟩
-  · refine ready.1.congr (Cfg.ext rfl rfl (funext fun i => ?_) rfl rfl) rfl
+  · refine ready.sweep.congr (Cfg.ext rfl rfl (funext fun i => ?_) rfl rfl) rfl
     change words (pad i) = cfg.tapes.workTapes (pad i)
     have hs : pad i ≠ state := fun h => hState ⟨i, h⟩
     have hc : pad i ≠ ctx := fun h => hCtx ⟨i, h⟩
     rw [show words (pad i) = revised (pad i) from Function.update_of_ne hs _ _]
     exact Function.update_of_ne hc _ _
   · intro i hi
-    refine ⟨?_, (ready.2 i hi).2⟩
+    refine ⟨?_, (ready.outer i hi).2⟩
     change words i = tapeOfList (controllerOuterWord (n := n) (k := k) (q := q) next i)
     have hDifferent : ctx ≠ state := by
       intro h
@@ -2911,7 +2913,7 @@ private theorem CompiledLayerControllerWorkspace.installRegisters
           fun h => hc (Fin.ext h)
         rw [show words i = revised i from Function.update_of_ne hs _ _]
         rw [show revised i = cfg.tapes.workTapes i from Function.update_of_ne hc _ _]
-        rw [(ready.2 i hi).1]
+        rw [(ready.outer i hi).1]
         change tapeOfList (if i.val = n + 2 then _ else
           if i.val = n + 8 + (k + 1 + 1) + (q + 1 + 1) then _ else []) =
           tapeOfList (if i.val = n + 2 then _ else
@@ -2974,7 +2976,7 @@ private theorem CompiledLayerControllerCompletion.restartWithRequest
       entry.tapes.workTapePos (pad i) = cfg.tapes.workTapePos i := by
     change padded.tapes.workTapePos (pad i) = _
     exact embed_workTapePos_embed pad cfg.tapes _ _ i
-  have hPacked := complete.2.ready.registers.packed
+  have hPacked := complete.cleared.ready.registers.packed
   have hBlank : cfg.tapes.workTapes state = tapeOfList [] := by
     have h := hPacked.words 3
     change Function.update cfg.tapes.workTapes oldTally (tapeOfList []) state =
@@ -2983,7 +2985,7 @@ private theorem CompiledLayerControllerCompletion.restartWithRequest
   have hOrigin : cfg.tapes.workTapePos state = 0 := hPacked.origins 3
   obtain ⟨hTime, ⟨canonical, hRun, hUnique⟩, hBound⟩ :=
     restartLayerAfterRequest_runBranch entry oldWord (pad.injective.ne hDistinct)
-      ((hOn oldTally (hContext 4)).trans hTally) ((hHeads oldTally).trans complete.1)
+      ((hOn oldTally (hContext 4)).trans hTally) ((hHeads oldTally).trans complete.tally_origin)
       ((hOn state (hContext 2)).trans hBlank) ((hHeads state).trans hOrigin)
   refine ⟨hTime, ⟨canonical, ⟨_, hRun, rfl⟩, ?_⟩, hBound, ?_⟩
   · rintro trace ⟨out, hr, hh⟩
@@ -2992,7 +2994,8 @@ private theorem CompiledLayerControllerCompletion.restartWithRequest
     let regs : LayerControllerRegisters := ⟨nextContext, some initialLayerControllerState⟩
     let installed := installLayerControllerRegisters (clearLayerControllerTally oldTally cfg) regs
       (none : Option (layerMachineState machine))
-    have hReady := complete.2.installRegisters regs (none : Option (layerMachineState machine))
+    have hReady := complete.cleared.installRegisters regs
+      (none : Option (layerMachineState machine))
     have hOut := (hUnique trace out hr hh).2
     rw [hOut]
     refine ⟨?_, ?_⟩
@@ -5022,7 +5025,7 @@ private theorem CompiledLayerControllerCompletion.withState
     (state : Option T) :
     CompiledLayerControllerCompletion (capacity := capacity) (k := k) (q := q)
       layout marker width ⟨cfg.tapes.withState state, cfg.stack⟩ context :=
-  ⟨h.1, h.2.withState state⟩
+  ⟨h.tally_origin, h.cleared.withState state⟩
 
 /-- The three selected outcomes are a reusable successor, a tagged tie, or the final
 Boolean verdict. The rejected scan traces are handled separately by the controller. -/
@@ -5144,7 +5147,7 @@ private theorem compiledLayerRound_of_runs {core capacity k q a b : ℕ}
     · obtain ⟨hw, complete⟩ := hTagged trace raw hr hh h
       have ht : tags raw = some expected := ite_eq_left h
       rw [ht]
-      exact ⟨hw, complete.1⟩
+      exact ⟨hw, complete.tally_origin⟩
     · have ht : tags raw = none := ite_eq_right h
       rw [ht]
       change raw.tapes.workTapeSymbols tally ≠ some true
@@ -5612,7 +5615,7 @@ private theorem compiledSeedRetry_run {A : Type} (encA : A ↪ List Bool)
   have hPositive : 1 ≤ origin := Nat.le_add_right _ _
   have hScale : origin ≤ entry := controllerOrigin_le_scaled origin markFactor L hL
   have hCfg i : |cfg.tapes.workTapePos i| ≤ (entry : ℤ) :=
-    complete.2.scaledHeadRadius markFactor L hL i
+    complete.cleared.scaledHeadRadius markFactor L hL i
   have hPos : visited ≤ entry := hVisited.trans ((hMark a).trans
     (Nat.mul_le_mul_right _ (Nat.le_add_left _ _)))
   have hWide := paddedLayerExit_headRadius aBank vBank cfg [false] (marks n) visited
@@ -6420,6 +6423,8 @@ private theorem coldSeedControllerEntry_complete {core capacity : ℕ} (k q : �
       (Function.update c.tapes.workTapes tally (tapeOfList (encLayerControllerTally (some none))))
       tally (tapeOfList []) = c.tapes.workTapes
     rw [Function.update_idem, ← hBlank, Function.update_eq_self]
+  change CompiledLayerControllerWorkspace k q layout marker width
+    (clearLayerControllerTally tally entry) ⟨context, none⟩
   rw [hClear]
   exact ready
 
