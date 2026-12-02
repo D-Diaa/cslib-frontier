@@ -454,6 +454,7 @@ example :
     let k := ForwardTerminal.controller 3 0 1 2 0 0 .representative
     let read : ForwardTerminal.Request 1 → Bool → ForwardTerminal.Reply 1 × Bool
       | .candidate none, s => (.inl (.inr (.inr false)), s)
+      | .candidate (some (.inl _)), s => (ForwardTerminal.comparisonReply (true, 0), s)
       | .candidate (some _), s => (.inl (.inr (.inr true)), s)
       | _, s => (.inl (.inr (.inr false)), !s)
     ForwardTerminal.kind 3 (.retention (.inl ()) : ForwardTerminal.Request 1) =
@@ -504,6 +505,28 @@ example (same : Bool) (cat : VertexCatState 1 1) :
   rw [hb] at hr
   exact ⟨rfl, ForwardTerminal.comparison_runs hp (by decide) read oracle (fun _ _ => rfl)
     (4, cat) (4, cat) same hr⟩
+
+-- A presence request uses the named candidate rather than the caller's current ordinal.
+-- The first group routes directly to its local descriptor and passes back the full reply.
+example :
+    let c : ForwardTerminal.Context 3 := ⟨11, copyActionParams.roof,
+      some ⟨copyActionTask, env, ⟨3, 0, 1⟩⟩⟩
+    let q : ForwardTerminal.Request 1 := .candidate (some (.inl 2))
+    let child := c.step copyActionParams 3 2 q
+    let k := ForwardTerminal.controller 3 0 1 2 0 0 .visitCandidate
+    let oracle : (ℕ ⊕ ℕ) → Bool → (Bool × ZMod 2) × Bool
+      | .inr 2, flag => ((true, 1), flag)
+      | _, flag => ((false, 0), !flag)
+    let read : ForwardTerminal.Request 1 → Bool → ForwardTerminal.Reply 1 × Bool
+      | .visit route, flag =>
+        (ForwardTerminal.comparisonReply (oracle route flag).1, (oracle route flag).2)
+      | _, flag => (ForwardTerminal.comparisonReply (false, 0), !flag)
+    ForwardTerminal.kind 3 q = some .visitCandidate ∧
+      k.RunsTo child read (k.start child, none) true
+        (ForwardTerminal.comparisonReply (true, 1), true) := by
+  intro c q child k oracle read
+  have hp : child.query = some ⟨3, 0, 2⟩ := rfl
+  exact ⟨rfl, ForwardTerminal.candidateVisit_runs hp read oracle (fun _ _ => rfl) true⟩
 
 -- A missing call returns zero and cannot run a state-changing oracle.
 example :

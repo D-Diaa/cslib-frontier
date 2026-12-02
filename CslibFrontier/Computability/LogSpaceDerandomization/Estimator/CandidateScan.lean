@@ -669,18 +669,111 @@ abbrev encKeptRoute : Option (ℕ ⊕ ℕ) ↪ List Bool := encOption (encSum en
 private def keptRoute (K : ℕ) (x : KeptVisitInput × Option ℕ) : Option (ℕ ⊕ ℕ) :=
   x.2.map (descriptorCandidateRoute K (groups x.1.budget) x.1.producingGroup)
 
+private theorem budget_candidateRoute (K : ℕ) {α : Type} {enc : α ↪ List Bool} {B : α → ℕ}
+    {q : α → KeptVisitInput} {i : α → ℕ}
+    (hq : ComputableInSpace q enc encKeptVisitInput B)
+    (hi : ComputableInSpace i enc encNat B) :
+    ComputableInSpace (fun x => descriptorCandidateRoute K (groups (q x).budget)
+      (q x).producingGroup (i x)) enc (encSum encNat encNat) B :=
+  let hb := encKeptVisitInput_budget_budget hq
+  budget_descriptorCandidateRoute K (budget_groupCount (budget_unaryToNat hb))
+    (encKeptVisitInput_producingGroup_budget hq) hi (slack_le_unary_budget hb)
+
 private theorem keptRoute_space (K : ℕ) :
     ComputableInSpace (keptRoute K)
       (encPair encKeptVisitInput (encOption encNat)) encKeptRoute
       fun x => (encPair encKeptVisitInput (encOption encNat) x).length := by
   have hp := fst encKeptVisitInput encNat
-  have hb := encKeptVisitInput_budget_budget hp
-  have hg := budget_groupCount (budget_unaryToNat hb)
-  have hj := encKeptVisitInput_producingGroup_budget hp
   have hi := snd encKeptVisitInput encNat
   exact (optionElimSnd (budget_const none)
-    (budget_optionSome (budget_descriptorCandidateRoute K hg hj hi
-      (slack_le_unary_budget hb)))).of_enc_eq fun ⟨_, r⟩ => by cases r <;> rfl
+    (budget_optionSome (budget_candidateRoute K hp hi))).of_enc_eq
+    fun ⟨_, r⟩ => by cases r <;> rfl
+
+/-- Dispatch a valid candidate to its immediately preceding list or its local descriptor.
+The common presence and catalytic reply passes back unchanged. Neither the source cursor
+nor the row registers are saved across the call. -/
+noncomputable def descriptorCandidateRouteProc (m l K N : ℕ) :
+    Proc encKeptVisitInput (encSum encNat encNat) encCandidateEqAnswer encCandidateEqAnswer :=
+  let h := budget_id (enc := encKeptVisitInput) (.refl _)
+  let k : Proc encKeptVisitInput (encSum encNat encNat) encCandidateEqAnswer
+      encCandidateEqAnswer :=
+    Proc.ask (fun q => descriptorCandidateRoute K (groups q.budget) q.producingGroup q.ordinal)
+      Prod.snd
+      (budget_candidateRoute K h (encKeptVisitInput_ordinal_budget h))
+      (snd encKeptVisitInput encCandidateEqAnswer)
+  k.guard (false, 0) (KeptVisitInput.validCandidate_space m l K N)
+
+/-- An invalid candidate makes no route request. A valid candidate runs exactly one
+selected visit and returns that visit's result. -/
+theorem run_descriptorCandidateRouteProc {S : Type} (m l K N : ℕ) (q : KeptVisitInput)
+    (read : (ℕ ⊕ ℕ) → S → (Bool × ZMod 2) × S) (s : S) :
+    ((descriptorCandidateRouteProc m l K N).script q).run read s =
+      if q.validCandidate m l K N then
+        read (descriptorCandidateRoute K (groups q.budget) q.producingGroup q.ordinal) s
+      else ((false, 0), s) := by
+  rw [descriptorCandidateRouteProc, Proc.run_guard]
+  split
+  · rw [Proc.run_ask]
+  · rfl
+
+private theorem candidateRoute_bounds {m l K N M j i : ℕ}
+    (hi : i < descriptorCandidateCount m l K N (groups M) j) :
+    (descriptorCandidateRoute K (groups M) j i).elim
+      (fun r => 0 < j ∧ r < CandidateRow.oldLen (compatibleCapacity K (groups M)) j)
+      (fun r => r < descCount m l N (dyadicSlack (groups M) j)) := by
+  let old := CandidateRow.oldLen (compatibleCapacity K (groups M)) j
+  change (if i < old then Sum.inl i else Sum.inr (i - old)).elim _ _
+  split
+  · rename_i h
+    refine ⟨Nat.pos_of_ne_zero fun hz => ?_, h⟩
+    have hzero : old = 0 := by simp [old, hz, CandidateRow.oldLen]
+    omega
+  · change i - old < descCount m l N (dyadicSlack (groups M) j)
+    change i < old + _ at hi
+    omega
+
+private theorem candidateRoute_length_le {m l K N M j : ℕ} {r : ℕ ⊕ ℕ}
+    (h : r.elim (fun i => 0 < j ∧ i < CandidateRow.oldLen (compatibleCapacity K (groups M)) j)
+      (fun i => i < descCount m l N (dyadicSlack (groups M) j))) :
+    (encSum encNat encNat r).length ≤
+      (encNat (descriptorCandidateCount m l K N (groups M) j)).length + 1 := by
+  unfold descriptorCandidateCount
+  cases r with
+  | inl i =>
+    simp only [encSum_inl, List.length_cons]
+    exact Nat.succ_le_succ (length_encNat_mono (h.2.le.trans (Nat.le_add_right ..)))
+  | inr i =>
+    simp only [encSum_inr, List.length_cons]
+    exact Nat.succ_le_succ (length_encNat_mono (h.le.trans (Nat.le_add_left ..)))
+
+/-- The selected earlier list is strictly earlier and the selected descriptor is in range.
+The route, empty frame and delimiter fit in the producing group's slack. -/
+theorem descriptorCandidateRouteProc_saves (m l K N : ℕ) :
+    ∃ C : ℕ, ∀ {q : KeptVisitInput} {z : (descriptorCandidateRouteProc m l K N).Z}
+      {r : ℕ ⊕ ℕ}, (descriptorCandidateRouteProc m l K N).Saves q z r →
+      r.elim (fun i => 0 < q.producingGroup ∧
+          i < CandidateRow.oldLen (compatibleCapacity K (groups q.budget)) q.producingGroup)
+        (fun i => i < descCount m l N q.slack) ∧
+      ((descriptorCandidateRouteProc m l K N).enc z).length + (encSum encNat encNat r).length +
+        1 ≤ C * q.slack := by
+  obtain ⟨C, hC⟩ := length_encNat_le_of_le_descriptorCandidateCount m l K N
+  refine ⟨C + 2, fun {q z r} h => ?_⟩
+  change (if q.validCandidate m l K N then
+    r = descriptorCandidateRoute K (groups q.budget) q.producingGroup q.ordinal else False) at h
+  split at h
+  · rename_i hv
+    subst r
+    obtain ⟨hg, hi⟩ := (q.validCandidate_iff m l K N).mp hv
+    have hb := candidateRoute_bounds hi
+    refine ⟨hb, ?_⟩
+    have hroute := candidateRoute_length_le (M := q.budget) hb
+    have hlen : (encNat (descriptorCandidateCount m l K N (groups q.budget)
+        q.producingGroup)).length ≤ C * q.slack := hC hg le_rfl
+    have htags := Nat.le_mul_of_pos_right 2 q.slack_pos
+    change 0 + (encSum encNat encNat _).length + 1 ≤ (C + 2) * q.slack
+    rw [Nat.add_mul]
+    omega
+  · exact h.elim
 
 /-- Find the next step from a retained ordinal using just the current group's retention tests.
 A missing ordinal has no next step. The result carries one local index, even when the endpoint
@@ -718,18 +811,9 @@ theorem descriptorKeptRouteProc_res {m l K N : ℕ} {q : KeptVisitInput} {r : �
   · cases he
   have hb := CandidateRow.lt_of_res_keptProc none someOrdinal_space
     (N := descriptorCandidateCount m l K N (groups q.budget) q.producingGroup) hi
-  let old := CandidateRow.oldLen (compatibleCapacity K (groups q.budget)) q.producingGroup
-  have hr : r = if i < old then .inl i else .inr (i - old) := Option.some.inj he
-  subst r
-  by_cases hx : i < old
-  · rw [ite_eq_left hx]
-    refine ⟨Nat.pos_of_ne_zero fun hz => ?_, hx⟩
-    have hzero : old = 0 := by simp [old, hz, CandidateRow.oldLen]
-    omega
-  · rw [ite_eq_right hx]
-    change i - old < descCount m l N (dyadicSlack (groups q.budget) q.producingGroup)
-    change i < old + _ at hb
-    omega
+  rw [show r = descriptorCandidateRoute K (groups q.budget) q.producingGroup i
+    from Option.some.inj he]
+  exact candidateRoute_bounds hb
 
 /-- The routing scan suspends in the same frame as the index scan. Its output is decoded after
 the last return, so no additional frame waits on the retention tests. -/
@@ -800,16 +884,7 @@ private theorem keptRoute_length_le {m l K N : ℕ} {q : KeptVisitInput} {r : �
     (h : (descriptorKeptRouteProc m l K N).Res q (some r)) :
     let bound := descriptorCandidateCount m l K N (groups q.budget) q.producingGroup
     (encSum encNat encNat r).length ≤ (encNat bound).length + 1 := by
-  dsimp only
-  have hr := descriptorKeptRouteProc_res h
-  unfold descriptorCandidateCount
-  cases r with
-  | inl i =>
-    simp only [encSum_inl, List.length_cons]
-    exact Nat.succ_le_succ (length_encNat_mono (hr.2.le.trans (Nat.le_add_right ..)))
-  | inr i =>
-    simp only [encSum_inr, List.length_cons]
-    exact Nat.succ_le_succ (length_encNat_mono (hr.le.trans (Nat.le_add_left ..)))
+  exact candidateRoute_length_le (M := q.budget) (descriptorKeptRouteProc_res h)
 
 /-- Every suspension is an in-range retention test, a no-op, or one motion licensed by the
 scan's result predicate. The frame, encoded request and delimiter are charged to this group's
