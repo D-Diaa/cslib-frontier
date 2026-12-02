@@ -4884,6 +4884,7 @@ public import CslibFrontier.Crypto.Computational.Hybrid.Sequence
 public import CslibFrontier.Logics.FirstOrder.Ordered.Interpretation
 public import CslibFrontier.Logics.FirstOrder.Ordered.Radix.Conversion
 public import CslibFrontier.Algorithms.MatrixMultiplication.Schonhage.BandBounds
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.Streaming.PolyTime
 public import CslibFrontier.GameTheory.Mechanism.SingleParameter
 public import CslibFrontier.Computability.Complexity.Problems.SAT.LeftSet
 public import CslibFrontier.Computability.Complexity.Problems.Graph.OrthogonalPath
@@ -7192,6 +7193,7 @@ public import CslibFrontier.Crypto.Protocols.FRI.BatchProtocol
 public import CslibFrontier.Computability.LogSpaceDerandomization.SourceRelease
 public import CslibFrontier.Crypto.Computational.MLDSA.SignedMatrix
 public import CslibFrontier.Logics.Propositional.Algebraic.FunctionalPigeonhole.PCR
+public import CslibFrontier.Computability.Interactive.GKR.TableEvaluation
 public import CslibFrontier.Computability.Complexity.Fagin.Tableau.Semantics
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Decision.VisitorBounds
 public import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.Reduction.PolyTime
@@ -8580,6 +8582,7 @@ public import CslibFrontier.Computability.WordRAM.Multiword.Mul
 public import CslibFrontier.Computability.PolyTime.BooleanAnalysis.BoundedIncidenceStepCert
 public import CslibFrontier.Computability.Interactive.AuxZK
 public import CslibFrontier.Logics.FirstOrder.Encoding.Sum
+public import CslibFrontier.Foundations.Analysis.Calculus.CauchyInterpolation
 public import CslibFrontier.Logics.FirstOrder.Operator.Tuple
 public import CslibFrontier.Foundations.Combinatorics.Expander.Multigraph
 public import CslibFrontier.Crypto.Protocols.Quantum.KeyLowerBound

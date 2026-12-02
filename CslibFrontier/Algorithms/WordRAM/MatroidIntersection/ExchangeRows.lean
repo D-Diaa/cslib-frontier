@@ -52,14 +52,7 @@ private theorem insideStep_exec {w r lim Q : ℕ} (g : Fin 9 ↪ Fin r) (b : Blo
       (if x ∈ I then Q * ((List.finRange b.length).filter (· ∉ I)).length + 20 * b.length + 7
         else 6) ∧ TableOutput g lim d z (row indep I x) ∧
       RowRegisters g b none z ∧ z.regs (g 1) = x.val + 1 := by
-  let a := (d.set (g 5) (d.regs (g 0) + d.regs (g 1))).set (g 5)
-    (d.mem (d.regs (g 0) + d.regs (g 1)))
-  have ha : Exec w (readAt (g 5) (g 5) (g 0) (g 1)) d a 2 :=
-    readAt_exec (hw.of_le (by rw [p.base, hx]; omega))
-  have ar {j : Fin 9} (hj : j ≠ 5) : a.regs (g j) = d.regs (g j) := by
-    simp [a, Function.update_of_ne (g.injective.ne hj)]
-  have abit : a.regs (g 5) = if x ∈ I then 1 else 0 := by
-    simpa [a, p.base, hx, Block.read, membership] using hm x
+  obtain ⟨a, ha, am, ar, abit⟩ := readMembership_exec g 1 b I x d p.base hx hm (hw.of_le (by omega))
   let reset : Code .standard r := .op (.copy (g 2) (g 3))
   let branch := Code.branch (.eq (g 5) (g 4)) (.seq reset (scanOutside g true ask))
     (.op (.copy (g 8) (g 8)))
@@ -80,10 +73,10 @@ private theorem insideStep_exec {w r lim Q : ℕ} (g : Fin 9 ↪ Fin r) (b : Blo
           (a'r (by decide) (by decide)).trans p.size⟩
       have acur := a'r (j := 7) (by decide) (by decide)
       have ay : a'.regs (g 2) = 0 := by
-        simpa [a'] using (ar (j := 3) (by decide)).trans p.zero
+        simpa [a'] using (ar (k := 3) (by decide)).trans p.zero
       obtain ⟨z, he, hout, _, hframe⟩ :=
         scanOutside_exec g b indep ask hr I (some x) (by simpa) a'
-          (resetRun.bounded (ha.bounded hb)) pa ay hm hw (acur ▸ hs)
+          (resetRun.bounded (ha.bounded hb)) pa ay (am ▸ hm) hw (acur ▸ hs)
           (by simpa [acur, row, hI] using hcap)
       have hc : (Cond.eq (g 5) (g 4)).Holds a :=
         (by simpa [hI] using abit : a.regs (g 5) = 1).trans ((ar (by decide)).trans p.one).symm
@@ -94,7 +87,7 @@ private theorem insideStep_exec {w r lim Q : ℕ} (g : Fin 9 ↪ Fin r) (b : Blo
       · refine ⟨by simpa [acur, row, hI] using hout.cursor,
           by simpa [acur, row, hI] using hout.array, ?_⟩
         intro j hj hother
-        exact hout.frame _ hj (by simpa [acur, row, hI] using hother)
+        exact (hout.frame _ hj (by simpa [acur, row, hI] using hother)).trans (congrFun am j)
       · exact fun j h₂ h₅ h₇ h₈ => (hframe j h₂ h₅ h₇ h₈).trans (a'r h₂ h₅)
     · have hc : ¬(Cond.eq (g 5) (g 4)).Holds a := by
         change a.regs (g 5) ≠ a.regs (g 4)
@@ -106,7 +99,7 @@ private theorem insideStep_exec {w r lim Q : ℕ} (g : Fin 9 ↪ Fin r) (b : Blo
       · simpa [row, hI] using TableOutput.empty (g := g) (lim := lim) (d := d)
           (z := a.set (g 8) (a.regs (g 8)))
           (by simpa [Function.update_of_ne (g.injective.ne (by decide : (7 : Fin 9) ≠ 8))] using
-            ar (j := 7) (by decide)) rfl
+            ar (k := 7) (by decide)) am
       · intro j _ h₅ _ h₈
         simpa [Function.update_of_ne (g.injective.ne h₈)] using ar h₅
   obtain ⟨z, eb, hout, hf⟩ := hbranch

@@ -12,7 +12,7 @@ public import CslibFrontier.Computability.Complexity.Classes.IP
 public import CslibFrontier.Computability.Interactive.Sumcheck.Words
 public import CslibFrontier.Computability.Interactive.GKR.Protocol
 public import CslibFrontier.Computability.Interactive.GKR.DelegatedLine
-public import CslibFrontier.Computability.Interactive.GKR.Uniform
+public import CslibFrontier.Computability.Interactive.GKR.TableEvaluation
 public import CslibFrontier.Computability.Interactive.ToIP
 public import CslibFrontier.Computability.Probabilistic.Oracle.Time
 public import CslibFrontier.Languages.Probabilistic.Iteration
@@ -20,14 +20,12 @@ public import CslibFrontier.Languages.Probabilistic.UniformNat
 public import CslibFrontier.Languages.Probabilistic.Vector
 import CslibFrontier.Languages.Probabilistic.UniformNat.Residue
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString.BinaryWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.ListSum
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Eq
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.ListProd
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Log
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Option
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Length
@@ -35,8 +33,8 @@ import CslibFrontier.Computability.Probabilistic.Oracle.Composition
 import CslibFrontier.Computability.Probabilistic.Repeat
 import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Foundations.Data.BitString.List.Binary
-import CslibFrontier.Foundations.Data.BitString.WeightedEnumeration
 import CslibFrontier.Foundations.Data.BitString.List.Operations
+import CslibFrontier.Foundations.Data.Nat.BinarySize
 public import CslibFrontier.Foundations.Data.Polynomial.CoeffList
 public import Mathlib.Algebra.Polynomial.CoeffList
 import CslibFrontier.Probability.PMF.Bind
@@ -65,8 +63,11 @@ establishes its verifier runtime, completeness, and soundness:
 
 * **Polynomial-time word verifier runtime** (`UniformGKRFamily.isOraclePPTOn_verifier`,
   `UniformGKRFamily.exists_computesOracleInTimeOn_verifier`): `F.verifier` is realized by a
-  strict oracle PPT multi-tape Turing machine running in time polynomial in the full
-  `encInstance` length, including the family index and the actual bit lengths of the table entries.
+  strict oracle PPT multi-tape Turing machine running in time polynomial in
+  `|encI ι| + |encNat p| + |encNatList input| + |encNatList claimedOutput|`. For representatives
+  below `p`, the two list encodings occupy
+  `O((input.length + claimedOutput.length) · (1 + log₂ p))` bits. The bound is independent of the
+  internal layer widths `2 ^ width i` and total circuit size `S` whenever `|encI ι| = O(d + log S)`.
   (Note: `F.verifier` uses `F.uniform.depth_polyTime`, `F.uniform.width_polyTime`, and
   `F.wiringMLE`.) No `TimeM` charges are used; the runtime bound comes from the native multi-tape
   Turing machine semantics (`IsOraclePPTOn` / `ComputesOracleInTimeOn`).
@@ -167,12 +168,6 @@ def PrimeInstance (I : Type) : Type :=
 def encPrimeInstance (I : Type) (encI : I ↪ List Bool) : PrimeInstance I ↪ List Bool :=
   ⟨fun a => encInstance I encI a.val, fun _ _ h => Subtype.ext ((encInstance I encI).injective h)⟩
 
-/-- Interpret a list of field-element representatives `vals` as a Boolean-cube table
-`(Fin k → Bool) → ZMod p`, reading index `binaryValue (List.ofFn a)` and defaulting to `0`. -/
-@[expose]
-def tableFn (p k : ℕ) (vals : List ℕ) (a : Fin k → Bool) : ZMod p :=
-  ((vals.getD (binaryValue (List.ofFn a)) 0 : ℕ) : ZMod p)
-
 /-- Correct-output predicate for `inst` with respect to `F : UniformGKRFamily I encI`. -/
 @[expose]
 def Instance.CorrectOutput {I : Type} {encI : I ↪ List Bool}
@@ -224,19 +219,6 @@ private def decodeResidues (p D : ℕ) (word : List Bool) : List ℕ :=
 /-- Encode a list of residues `< p` into concatenated `elemWidth p`-bit big-endian words. -/
 private def encodeResidues (p : ℕ) (l : List ℕ) : List Bool :=
   l.flatMap (binaryWord (elemWidth p))
-
-/-- Sparse polynomial-time evaluator for `eval (vecOfList p k r) (multilinearExtension
-(tableFn p k vals))` modulo `p`: loops only over `idx < vals.length` with `idx.bits.length ≤ k`
-(i.e. `idx < 2 ^ k`), avoiding `2 ^ k` blowup when `k` is large. -/
-private def evalTableMLEMod (p k : ℕ) (vals r : List ℕ) : ℕ :=
-  if p = 0 then 0
-  else
-    ((List.range vals.length).map fun idx =>
-      if decide (idx.bits.length ≤ k) then
-        let w := binaryWord k idx
-        let basis := evalIndicatorMod p w r
-        ((vals.getD idx 0 % p) * basis) % p
-      else 0).sum % p
 
 private theorem layerCost_pos (C : LayeredCircuit) : 0 < layerCost C := by
   unfold layerCost
@@ -348,55 +330,6 @@ private theorem decodeResidues_encodeResidues {p : ℕ} (hp : 0 < p) (D : ℕ) {
       rw [← List.append_nil (List.replicate _ _), binaryValue_replicate_false_append]
       rfl
     rw [hzero, Nat.zero_mod]
-
-private theorem evalTableMLEMod_lt {p : ℕ} (hp : 0 < p) (k : ℕ) (vals r : List ℕ) :
-    evalTableMLEMod p k vals r < p := by
-  simp only [evalTableMLEMod, hp.ne', ↓reduceIte]
-  exact Nat.mod_lt _ hp
-
-private theorem natCast_evalTableMLEMod {p : ℕ} [NeZero p] (k : ℕ) (vals r : List ℕ) :
-    ((evalTableMLEMod p k vals r : ℕ) : ZMod p) =
-      eval (vecOfList p k r) (multilinearExtension (tableFn p k vals)) := by
-  simp only [evalTableMLEMod, NeZero.ne p, ↓reduceIte, ZMod.natCast_mod]
-  rw [← List.sum_toFinset _ List.nodup_range, List.toFinset_range, Nat.cast_sum]
-  let term (idx : ℕ) : ZMod p :=
-    (vals.getD idx 0 : ℕ) * (evalIndicatorMod p (binaryWord k idx) r : ZMod p)
-  have hcast (idx : ℕ) :
-      (((if decide (idx.bits.length ≤ k) then
-          (vals.getD idx 0 % p * evalIndicatorMod p (binaryWord k idx) r) % p
-        else 0 : ℕ) : ZMod p)) = if idx < 2 ^ k then term idx else 0 := by
-    have hltIff : idx.bits.length ≤ k ↔ idx < 2 ^ k := by
-      rw [Nat.size_eq_bits_len, Nat.size_le]
-    by_cases h : idx < 2 ^ k <;>
-      simp [hltIff, h, term, ZMod.natCast_mod]
-  simp_rw [hcast]
-  have hsum : (∑ idx ∈ Finset.range vals.length, if idx < 2 ^ k then term idx else 0) =
-      ∑ idx ∈ Finset.range (2 ^ k), term idx := by
-    have hmin : ∀ m, (∑ idx ∈ Finset.range m, if idx < 2 ^ k then term idx else 0) =
-        ∑ idx ∈ (Finset.range m).filter (· < 2 ^ k), term idx := fun m => by
-      rw [Finset.sum_filter]
-    rw [hmin]
-    have hflt : (Finset.range vals.length).filter (· < 2 ^ k) =
-        Finset.range (min vals.length (2 ^ k)) := by
-      ext idx
-      simp only [Finset.mem_filter, Finset.mem_range, Nat.lt_min]
-    rw [hflt]
-    by_cases hle : vals.length ≤ 2 ^ k
-    · rw [Nat.min_eq_left hle, ← Finset.sum_range_add_sum_Ico term hle]
-      have hzero : ∑ idx ∈ Finset.Ico vals.length (2 ^ k), term idx = 0 :=
-        Finset.sum_eq_zero fun idx hidx => by
-          have hi : vals.length ≤ idx := (Finset.mem_Ico.mp hidx).1
-          simp [term, List.getD_eq_getElem?_getD, List.getElem?_eq_none hi]
-      rw [hzero, add_zero]
-    · have hge : 2 ^ k ≤ vals.length := le_of_not_ge hle
-      rw [Nat.min_eq_right hge]
-  let weight (w : List Bool) : ZMod p :=
-    (vals.getD (binaryValue w) 0 : ℕ) * (evalIndicatorMod p w r : ZMod p)
-  have hterm (idx : ℕ) : term idx = weight (binaryWord k idx) := by
-    simp [term, weight, binaryValue_binaryWord]
-  simp_rw [hsum, hterm]
-  rw [sum_binaryWord, eval_multilinearExtension_eq_sum]
-  simp only [weight, tableFn, natCast_evalIndicatorMod]
 
 /-! ### Polynomial-time certificates for verifier subroutines -/
 
@@ -520,38 +453,24 @@ private lemma evalTableMLEMod_pt {γ : Type} {encIn : γ ↪ List Bool}
     (hvals : ComputableInPolyTime vals encIn encNatList)
     (hr : ComputableInPolyTime r encIn encNatList) :
     ComputableInPolyTime (fun x => evalTableMLEMod (p x) (k x) (vals x) (r x)) encIn encNat := by
-  unfold evalTableMLEMod
-  have hp0 : ComputableInPolyTime (fun x => decide (p x = 0)) encIn encBool :=
-    decide_eq' hp (const 0)
-  have hlen : ComputableInPolyTime (fun x => (vals x).length) encIn encUnary :=
-    (length_list encNat).comp hvals
-  have hrngV : ComputableInPolyTime (fun x => List.range (vals x).length)
-      encIn (encList encUnary) :=
-    range.comp hlen
-  have hidxBits : ComputableInPolyTime (fun q : γ × ℕ => q.2.bits)
-      (encProd encIn encUnary) encBits :=
-    natBits.comp (unary_to_binary.comp (snd encIn encUnary))
-  have hcond : ComputableInPolyTime (fun q : γ × ℕ => decide (q.2.bits.length ≤ k q.1))
-      (encProd encIn encUnary) encBool :=
-    unary_le.comp ((length_bits.comp hidxBits).prod (hk.comp (fst _ _)))
-  have hw := binaryWord_polyTime (hk.comp (fst encIn encUnary))
-    (unary_to_binary.comp (snd encIn encUnary))
-  have hbasis := computableInPolyTime_evalIndicatorMod (hp.comp (fst encIn encUnary)) hw
-    (hr.comp (fst encIn encUnary))
-  have hterm : ComputableInPolyTime
-      (fun q : γ × ℕ =>
-        if decide (q.2.bits.length ≤ k q.1) then
-          (((vals q.1).getD q.2 0 % p q.1) * evalIndicatorMod (p q.1)
-            (binaryWord (k q.1) q.2) (r q.1)) % p q.1
-        else 0)
-      (encProd encIn encUnary) encNat :=
-    ite_decide hcond
-      (binary_mod'
-        (binary_mul' (binary_mod' (listGetDWithInput (hvals.comp (fst _ _)) (snd _ _) 0)
-          (hp.comp (fst _ _))) hbasis)
-        (hp.comp (fst _ _)))
-      (const 0)
-  exact ite_decide hp0 (const 0) (binary_mod' (binary_sum.comp (mapWith hterm id' hrngV)) hp)
+  obtain ⟨e, d, hm⟩ := exists_computableInO_evalTableMLEMod
+  let size (x : TablePoint × List ℕ) := (encProd encTablePoint encNatList x).length
+  have hQ : PolyBounded size (fun x => (encTablePoint x.1).length) :=
+    PolyBounded.self.mono fun x => by simp [size]; omega
+  have hV : PolyBounded size (fun x => (encNatList x.2).length) :=
+    PolyBounded.self.mono fun x => by simp [size]
+  have hB : PolyBounded size (fun x => x.1.width + x.1.modulus.log2) :=
+    hQ.mono fun x => by
+      have h := Nat.log2_le_size x.1.modulus
+      rw [← Nat.size_eq_bits_len] at h
+      simpa only [encTablePoint_apply, length_encProd, encNat_apply, encUnary_apply,
+        List.length_replicate] using (by omega :
+          x.1.width + x.1.modulus.log2 ≤ 2 * x.1.modulus.bits.length + 1 +
+            (2 * x.1.width + 1 + (encNatList x.1.point).length))
+  have hI := (hQ.add (.const 1)).pow e
+  have hR := (hB.add (.const 8)).pow d
+  exact (hm.computableInPolyTime (hI.add ((hV.add (.const 1)).mul hR))
+    ((hI.add hV).add hR)).comp ((encTablePoint_mk_polyTime hp hk hr).prod hvals)
 
 end PolyTime
 
