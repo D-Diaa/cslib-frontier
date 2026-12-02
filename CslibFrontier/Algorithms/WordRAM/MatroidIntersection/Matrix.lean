@@ -269,9 +269,7 @@ private theorem seg_layout {w n b : ℕ} {T : ExchTables (Fin n)} {d : Data 12}
   obtain ⟨_, _, _, hdis, hf, s, t, f, g, hs, ht, ha, hb⟩ := h
   have len (l : List (Fin n × Fin n)) :
       (l.flatMap fun e => [e.1.val, e.2.val]).length = 2 * l.length := by
-    induction l with
-    | nil => simp
-    | cons e tail ih => simp [ih, Nat.mul_add]
+    simp [List.length_flatMap, Nat.mul_comm]
   cases k <;> simp only [entries, words, MatrixSegment.endReg, inputReg, List.flatMap_map,
     ← List.map_eq_flatMap, List.length_map, len]
   · exact ⟨s, hdis, hf.of_le (by omega), hs⟩

@@ -123,17 +123,14 @@ theorem exists_tableSearch_code :
       omega)
     change out.mem j = x.mem j
     rw [he]
-    have hclear : ¬(sb ≤ j ∧ j < sb + (2 + n) ^ 2) := by
-      rcases hj with hj | hj
-      · omega
-      · dsimp [ekScratch] at hj
-        rw [Nat.pow_two]
-        omega
     change clear u.mem sb ((2 + n) ^ 2) j = x.mem j
-    rw [clear, ite_eq_right hclear]
-    apply hframe j
-    rw [Nat.pow_two]
     dsimp [ekScratch] at hj
-    omega
+    rw [clear_of_not_owns]
+    · apply hframe j
+      rw [Nat.pow_two]
+      omega
+    · change ¬(sb ≤ j ∧ j < sb + (2 + n) ^ 2)
+      rw [Nat.pow_two]
+      omega
 
 end Cslib.Algorithms.WordRAM.MatroidIntersection
