@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorSpace
 public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.CandidateRow
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatPow
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Sum
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
 
 /-!
@@ -64,6 +65,12 @@ table budgets and the supplied retention test. -/
 descriptors. The first group has no preceding list. -/
 @[expose] def descriptorCandidateCount (m l K N g j : ℕ) : ℕ :=
   CandidateRow.oldLen (compatibleCapacity K g) j + descCount m l N (dyadicSlack g j)
+
+/-- Split a candidate into a preceding-list ordinal or a descriptor of the current group.
+The preceding list is empty in group zero. -/
+@[expose] def descriptorCandidateRoute (K g j i : ℕ) : ℕ ⊕ ℕ :=
+  let old := CandidateRow.oldLen (compatibleCapacity K g) j
+  if i < old then .inl i else .inr (i - old)
 
 /-- The computed count includes exactly the positions enumerated by the candidate row. -/
 theorem descriptorCandidateRow_count (Q : PortSystem B E N) (p : EstimatorParams)
@@ -163,14 +170,11 @@ theorem length_encNat_le_of_le_descriptorCandidateCount (m l K N : ℕ) :
   rw [Nat.add_mul]
   omega
 
-/-- Compute the number of candidates within a common budget that covers the current slack. -/
-theorem budget_descriptorCandidateCount (m l K N : ℕ) {α : Type} {enc : α ↪ List Bool}
+private theorem budget_descriptorOldLen (K : ℕ) {α : Type} {enc : α ↪ List Bool}
     {S g j : α → ℕ} (hg : ComputableInSpace g enc encNat S)
     (hj : ComputableInSpace j enc encNat S) (hS : (fun x => dyadicSlack (g x) (j x)) ≼ S) :
-    ComputableInSpace (fun x => descriptorCandidateCount m l K N (g x) (j x)) enc encNat S := by
-  have hd : ComputableInSpace (fun x => dyadicSlack (g x) (j x)) enc encNat S :=
-    budget_twoPow (budget_natSub hg (budget_natSucc hj))
-      ((BigOLe.of_le fun x => Nat.lt_two_pow_self.le).trans hS)
+    ComputableInSpace (fun x => CandidateRow.oldLen (compatibleCapacity K (g x)) (j x))
+      enc encNat S := by
   have hprev : (fun x => (2 : ℕ) ^ (g x - j x)) ≼ S := by
     refine (BigOLe.of_le fun x => ?_).trans (.const_mul 2 hS)
     rw [dyadicSlack, ← pow_succ']
@@ -179,9 +183,31 @@ theorem budget_descriptorCandidateCount (m l K N : ℕ) {α : Type} {enc : α �
     ((BigOLe.of_le fun x => Nat.lt_two_pow_self.le).trans hprev)
   have hcap := budget_natMul (budget_const (K + 1))
     (budget_twoPow (budget_natMul (budget_const 64) hp) (.const_mul 64 hprev))
-  have hold := budget_ite (budget_natEq hj (budget_const 0)) (budget_const 0) hcap
-  refine (budget_natAdd hold (budget_descCount m l N hd hS)).of_enc_eq fun x => ?_
+  refine (budget_ite (budget_natEq hj (budget_const 0)) (budget_const 0) hcap).of_enc_eq
+    fun x => ?_
   cases j x <;>
-    simp [descriptorCandidateCount, CandidateRow.oldLen, compatibleCapacity, dyadicSlack]
+    simp [CandidateRow.oldLen, compatibleCapacity, dyadicSlack]
+
+/-- Compute the number of candidates within a common budget that covers the current slack. -/
+theorem budget_descriptorCandidateCount (m l K N : ℕ) {α : Type} {enc : α ↪ List Bool}
+    {S g j : α → ℕ} (hg : ComputableInSpace g enc encNat S)
+    (hj : ComputableInSpace j enc encNat S) (hS : (fun x => dyadicSlack (g x) (j x)) ≼ S) :
+    ComputableInSpace (fun x => descriptorCandidateCount m l K N (g x) (j x)) enc encNat S := by
+  have hd : ComputableInSpace (fun x => dyadicSlack (g x) (j x)) enc encNat S :=
+    budget_twoPow (budget_natSub hg (budget_natSucc hj))
+      ((BigOLe.of_le fun x => Nat.lt_two_pow_self.le).trans hS)
+  exact budget_natAdd (budget_descriptorOldLen K hg hj hS) (budget_descCount m l N hd hS)
+
+/-- The routing decision uses the same workspace bound as the candidate enumeration. -/
+theorem budget_descriptorCandidateRoute (K : ℕ) {α : Type} {enc : α ↪ List Bool}
+    {S g j i : α → ℕ} (hg : ComputableInSpace g enc encNat S)
+    (hj : ComputableInSpace j enc encNat S) (hi : ComputableInSpace i enc encNat S)
+    (hS : (fun x => dyadicSlack (g x) (j x)) ≼ S) :
+    ComputableInSpace (fun x => descriptorCandidateRoute K (g x) (j x) (i x))
+      enc (encSum encNat encNat) S := by
+  have hold := budget_descriptorOldLen K hg hj hS
+  exact (budget_ite (budget_natLt hi hold) (budget_sumInl hi)
+    (budget_sumInr (budget_natSub hi hold))).of_enc_eq fun x => by
+      simp [descriptorCandidateRoute]
 
 end Matrix.HierarchyParams.H4RankEnvironment

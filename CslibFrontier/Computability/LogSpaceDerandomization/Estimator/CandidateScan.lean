@@ -14,6 +14,7 @@ public import CslibFrontier.Computability.Catalytic.VertexEqualityProc
 public import CslibFrontier.Computability.Catalytic.VertexEqualitySpace
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CallBudget
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcAnswer
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcGuard
@@ -64,11 +65,11 @@ noncomputable def descriptorCandidateVisit {α S R : Type} [Fintype R]
     (τ : RowTaskData concreteParams.m) (N M P capacity group index : ℕ) (σ : EnvData 3)
     (o : DescriptorVisitOracle concreteParams.m K S R)
     (action : ℕ → S → R × S) (previous : ℕ → S → R × S) (s : S) : R × S :=
-  let bound := CandidateRow.oldLen (compatibleCapacity capacity (groups M)) group
-  if index < bound then previous index s
-  else
+  match descriptorCandidateRoute capacity (groups M) group index with
+  | .inl ordinal => previous ordinal s
+  | .inr immediate =>
     let d := dyadicSlack (groups M) group
-    let descriptor := Desc.ofNat concreteParams.m N d (index - bound)
+    let descriptor := Desc.ofNat concreteParams.m N d immediate
     descriptor.runEndpointVisit fallback F a p τ N M d P σ o action s
 
 open Classical in
@@ -106,7 +107,8 @@ theorem descriptorCandidateVisit_spec {α S R C : Type} [Fintype R]
   dsimp only
   intro hprev
   by_cases hi : index < CandidateRow.oldLen (compatibleCapacity capacity (groups M)) group
-  · simpa only [descriptorCandidateVisit, CandidateRow.cand, candPos, hi, ↓reduceIte]
+  · simpa only [descriptorCandidateVisit, descriptorCandidateRoute,
+      CandidateRow.cand, candPos, hi, ↓reduceIte]
       using hprev hi
   · let bound := CandidateRow.oldLen (compatibleCapacity capacity (groups M)) group
     let d := dyadicSlack (groups M) group
@@ -117,7 +119,8 @@ theorem descriptorCandidateVisit_spec {α S R C : Type} [Fintype R]
     obtain ⟨hok, hr⟩ := hv
     have he := D.encodedEndpoint_eq_pos Q hP hbase p τ σ x lookup hlookup
     rw [hcur, he] at hok
-    simp only [descriptorCandidateVisit, CandidateRow.cand, candPos, hi, ↓reduceIte,
+    simp only [descriptorCandidateVisit, descriptorCandidateRoute,
+      CandidateRow.cand, candPos, hi, ↓reduceIte,
       descriptorCandidateRow, descPos]
     refine ⟨hok.trans ?_, hr⟩
     cases D.pos Q p τ M d σ x <;> rfl
@@ -512,23 +515,25 @@ The unary budget is reconstructed into temporary parameters for the scan. -/
 enc_structure encRowOrdinalQuery : RowOrdinalQuery where
   budget : encUnary, group : encNat, ordinal : encNat, bit : encNat
 
+private theorem slack_le_unary_budget {α : Type} {enc : α ↪ List Bool}
+    {S clock group : α → ℕ} (ht : ComputableInSpace clock enc encUnary S) :
+    (fun x => dyadicSlack (groups (clock x)) (group x)) ≼ S := by
+  obtain ⟨C, hC⟩ := ht.length_le
+  refine ⟨C + 1, fun x => (dyadicSlack_groups_le _ _).trans ?_⟩
+  have hlen : clock x ≤ C * (S x + 1) := by
+    simpa only [encUnary_apply, List.length_replicate] using hC x
+  rw [Nat.add_mul, one_mul]
+  omega
+
 private theorem budget_ordinalBound (m l K N : ℕ) {α : Type} {enc : α ↪ List Bool}
     {S clock group ordinal : α → ℕ} (ht : ComputableInSpace clock enc encUnary S)
     (hg : ComputableInSpace group enc encNat S)
     (ho : ComputableInSpace ordinal enc encNat S) :
     ComputableInSpace
       (fun x => (descriptorCandidateCount m l K N (groups (clock x)) (group x), ordinal x))
-      enc Proc.encBoundPos S := by
-  have hgroups : ComputableInSpace (fun x => groups (clock x)) enc encNat S :=
-    budget_groupCount (budget_unaryToNat ht)
-  have hd : (fun x => dyadicSlack (groups (clock x)) (group x)) ≼ S := by
-    obtain ⟨C, hC⟩ := ht.length_le
-    refine ⟨C + 1, fun x => (dyadicSlack_groups_le _ _).trans ?_⟩
-    have hlen : clock x ≤ C * (S x + 1) := by
-      simpa only [encUnary_apply, List.length_replicate] using hC x
-    rw [Nat.add_mul, one_mul]
-    omega
-  exact budget_prod (budget_descriptorCandidateCount m l K N hgroups hg hd) ho
+      enc Proc.encBoundPos S :=
+  budget_prod (budget_descriptorCandidateCount m l K N
+    (budget_groupCount (budget_unaryToNat ht)) hg (slack_le_unary_budget ht)) ho
 
 private def ordinalParams (m l K N : ℕ) (q : RowOrdinalQuery) : (ℕ × ℕ) × ℕ :=
   ((descriptorCandidateCount m l K N (groups q.budget) q.group, q.ordinal), q.bit)
@@ -612,6 +617,87 @@ theorem descriptorKeptIndexProc_saves (m l K N : ℕ) :
   change _ ≤ (15 * C + 22) * d
   rw [Nat.add_mul, Nat.mul_assoc]
   omega
+
+/-- A presence bit, then a tag and binary ordinal of the preceding list or binary index of
+an immediate descriptor. -/
+abbrev encKeptRoute : Option (ℕ ⊕ ℕ) ↪ List Bool := encOption (encSum encNat encNat)
+
+private def keptRoute (K : ℕ) (x : KeptVisitInput × Option ℕ) : Option (ℕ ⊕ ℕ) :=
+  x.2.map (descriptorCandidateRoute K (groups x.1.budget) x.1.producingGroup)
+
+private theorem keptRoute_space (K : ℕ) :
+    ComputableInSpace (keptRoute K)
+      (encPair encKeptVisitInput (encOption encNat)) encKeptRoute
+      fun x => (encPair encKeptVisitInput (encOption encNat) x).length := by
+  have hp := fst encKeptVisitInput encNat
+  have hb := encKeptVisitInput_budget_budget hp
+  have hg := budget_groupCount (budget_unaryToNat hb)
+  have hj := encKeptVisitInput_producingGroup_budget hp
+  have hi := snd encKeptVisitInput encNat
+  exact (optionElimSnd (budget_const none)
+    (budget_optionSome (budget_descriptorCandidateRoute K hg hj hi
+      (slack_le_unary_budget hb)))).of_enc_eq fun ⟨_, r⟩ => by cases r <;> rfl
+
+/-- Find the next step from a retained ordinal using just the current group's retention tests.
+A missing ordinal has no next step. The result carries one local index, even when the endpoint
+is eventually reached through several earlier lists. -/
+noncomputable def descriptorKeptRouteProc (m l K N : ℕ) :
+    Proc encKeptVisitInput (encOption encNat) encBool encKeptRoute :=
+  (descriptorKeptIndexProc m l K N).map (keptRoute K) (keptRoute_space K)
+
+open Classical in
+/-- The routing scan restores the cursor and selects exactly the kept candidate of this group. -/
+theorem run_descriptorKeptRouteProc {S : Type} (m l K N : ℕ) (q : KeptVisitInput)
+    (oracle : Option ℕ → S → Bool × S) (s : S) (retained : ℕ → Bool)
+    (hnoop : (oracle none s).2 = s)
+    (hkeep : ∀ i < descriptorCandidateCount m l K N (groups q.budget) q.producingGroup,
+      oracle (some i) s = (retained i, s)) :
+    let g := groups q.budget
+    let j := q.producingGroup
+    let bound := descriptorCandidateCount m l K N g j
+    ((descriptorKeptRouteProc m l K N).script q).run oracle s =
+      ((nthCand bound (fun i => retained i = true) q.ordinal).map
+        (descriptorCandidateRoute K g j), s) := by
+  rw [descriptorKeptRouteProc, Proc.script_map, Script.run_bind,
+    run_descriptorKeptIndexProc m l K N q oracle s retained hnoop hkeep]
+  rfl
+
+/-- Every reply from the routing scan is in range. An old reply uses a strictly earlier group,
+and a new reply is a descriptor number below the bound of this group. -/
+theorem descriptorKeptRouteProc_res {m l K N : ℕ} {q : KeptVisitInput} {r : ℕ ⊕ ℕ}
+    (h : (descriptorKeptRouteProc m l K N).Res q (some r)) :
+    let g := groups q.budget
+    let j := q.producingGroup
+    r.elim (fun i => 0 < j ∧ i < CandidateRow.oldLen (compatibleCapacity K g) j)
+      (fun i => i < descCount m l N (dyadicSlack g j)) := by
+  obtain ⟨_ | i, hi, he⟩ := h
+  · cases he
+  have hb := CandidateRow.lt_of_res_keptProc none someOrdinal_space
+    (N := descriptorCandidateCount m l K N (groups q.budget) q.producingGroup) hi
+  let old := CandidateRow.oldLen (compatibleCapacity K (groups q.budget)) q.producingGroup
+  have hr : r = if i < old then .inl i else .inr (i - old) := Option.some.inj he
+  subst r
+  by_cases hx : i < old
+  · rw [ite_eq_left hx]
+    refine ⟨Nat.pos_of_ne_zero fun hz => ?_, hx⟩
+    have hzero : old = 0 := by simp [old, hz, CandidateRow.oldLen]
+    omega
+  · rw [ite_eq_right hx]
+    change i - old < descCount m l N (dyadicSlack (groups q.budget) q.producingGroup)
+    change i < old + _ at hb
+    omega
+
+/-- The routing scan suspends in the same frame as the index scan. Its output is decoded after
+the last return, so no additional frame waits on the retention tests. -/
+theorem descriptorKeptRouteProc_saves (m l K N : ℕ) :
+    ∃ C : ℕ, ∀ {q : KeptVisitInput} {z : (descriptorKeptRouteProc m l K N).Z}
+      {r : Option ℕ}, q.producingGroup < groups q.budget →
+      (descriptorKeptRouteProc m l K N).Saves q z r →
+      (r = none ∨ ∃ i < descriptorCandidateCount m l K N (groups q.budget) q.producingGroup,
+        r = some i) ∧
+      ((descriptorKeptRouteProc m l K N).enc z).length + (encOption encNat r).length + 1 ≤
+        C * dyadicSlack (groups q.budget) q.producingGroup :=
+  descriptorKeptIndexProc_saves m l K N
 
 /-- Visit a retained ordinal using the descriptor count of its producing group. -/
 noncomputable def descriptorKeptVisitProc (m l K N : ℕ) :

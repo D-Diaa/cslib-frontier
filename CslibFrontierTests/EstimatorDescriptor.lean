@@ -83,18 +83,26 @@ open Cslib.RowCompression Turing.MultiTapeTM in
 -- The scan skips an earlier hole, preserves the cursor, and reports a missing ordinal.
 example :
     let oracle (q : Option ℕ) (s : ℕ) : Bool × ℕ := (decide (q = some 2), s)
-    let scan := descriptorKeptIndexProc 0 0 1 1
-    scan.raw.RunsTo ⟨1, 0, 0⟩ oracle (scan.start ⟨1, 0, 0⟩, none) 17 (some 2, 17) ∧
+    let scan := descriptorKeptRouteProc 0 0 1 1
+    scan.raw.RunsTo ⟨1, 0, 0⟩ oracle (scan.start ⟨1, 0, 0⟩, none) 17 (some (.inr 2), 17) ∧
       scan.raw.RunsTo ⟨1, 0, 1⟩ oracle (scan.start ⟨1, 0, 1⟩, none) 17 (none, 17) := by
   intro oracle scan
-  have hr (o : ℕ) := run_descriptorKeptIndexProc 0 0 1 1 ⟨1, 0, o⟩ oracle 17
+  have hr (o : ℕ) := run_descriptorKeptRouteProc 0 0 1 1 ⟨1, 0, o⟩ oracle 17
     (fun c => decide (c = 2)) rfl (fun c _ => by simp [oracle])
   have hcount : descriptorCandidateCount 0 0 1 1 (groups 1) 0 = 24 := by decide
   constructor
-  · simpa [scan, hr 0, hcount, nthCand, List.range_succ] using
+  · simpa [scan, hr 0, hcount, nthCand, List.range_succ, descriptorCandidateRoute,
+      CandidateRow.oldLen] using
       Proc.runsTo_raw scan ⟨1, 0, 0⟩ oracle 17
   · simpa [scan, hr 1, hcount, nthCand, List.range_succ] using
       Proc.runsTo_raw scan ⟨1, 0, 1⟩ oracle 17
+
+-- The first index outside the preceding list is the first immediate descriptor.
+example :
+    let old := NormalizedMoments.compatibleCapacity 1 2 0
+    descriptorCandidateRoute 1 2 1 (old - 1) = .inl (old - 1) ∧
+      descriptorCandidateRoute 1 2 1 old = .inr 0 := by
+  decide
 
 -- The table context exists even when the cursor fails the source mask.
 example :
