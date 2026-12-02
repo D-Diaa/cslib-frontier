@@ -1758,6 +1758,7 @@ public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.VertexD
 public import CslibFrontier.Computability.Circuit.Boolean.Oracle.LocalClass
 public import CslibFrontier.Probability.IID.Occurrence
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelZipTransducer
+public import CslibFrontier.Computability.Complexity.Classes.QIP.QMA
 public import CslibFrontier.Computability.Complexity.CookLevin.Tableau
 public import CslibFrontier.Computability.Circuit.Frontier.Compiler.Hypergraph
 public import CslibFrontier.Computability.Complexity.Problems.NCL.PSPACE.Edge
@@ -5770,6 +5771,7 @@ public import CslibFrontier.Foundations.Probability.Gaussian.CenteredTail
 public import CslibFrontier.Computability.Circuit.Boolean.Iteration.UniversalMap
 public import CslibFrontier.Crypto.Computational.Kilian.Succinct
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.CallableFixedPrime.Setup
+public import CslibFrontier.Computability.Complexity.Classes.QIP
 public import CslibFrontier.Computability.TreeEval.Reader.Cert.Step
 public import CslibFrontier.Algorithms.LinearAlgebra.RatLTIInterconnection
 public import CslibFrontier.Computability.Complexity.Problems.NCL.QBF.Numbered
@@ -6984,6 +6986,7 @@ public import CslibFrontier.Algorithms.Lean.Karger.Memory.Layout
 public import CslibFrontier.GameTheory.Mechanism.SmoothAuction
 public import CslibFrontier.Probability.UniformOrder
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Product.Reconstruct
+public import CslibFrontier.Computability.Circuit.Quantum.Interactive
 public import CslibFrontier.Computability.Complexity.CookLevin.Quasilinear.Completeness
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.ConfigurationGraph.FairCoin.PairedPorts
 public import CslibFrontier.Foundations.Data.Code.ReedSolomon
