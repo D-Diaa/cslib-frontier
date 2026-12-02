@@ -56,13 +56,16 @@ theorem budget_singlePortCall {m : ℕ} {α : Type} {enc : α ↪ List Bool} {S 
     {M d P : α → ℕ} {σ : α → EnvData 3} (hD : ComputableInSpace D enc encDesc S)
     (hτ : ComputableInSpace τ enc encRowTaskData S) (hM : ComputableInSpace M enc encNat S)
     (hd : ComputableInSpace d enc encNat S) (hs : d ≼ S) (hP : ComputableInSpace P enc encNat S)
-    (hσ : ComputableInSpace σ enc (encEnvData 3) S) :
-    ComputableInSpace (fun x => (D x).singlePortCall p (τ x) rounds N (M x) (d x) (P x) (σ x))
+    (hσ : ComputableInSpace σ enc (encEnvData 3) S)
+    {roof : α → ℕ} (hroof : ComputableInSpace roof enc encNat S) :
+    ComputableInSpace (fun x =>
+      (D x).singlePortCall { p with roof := roof x } (τ x) rounds N (M x) (d x) (P x) (σ x))
       enc (encOption encRowCallData) S := by
   have hk := budget_finite (encC := encBool) DescKind.readsSinglePort (encDesc_kind_budget hD)
   have hright := budget_natMod (encDesc_right_budget hD) (budget_const N)
   have hz := budget_natEq hright (budget_const 0)
-  refine (budget_ite (budget_boolAnd hk hz) (budget_firstRowCall p rounds N hD hτ hM hd hs hP hσ)
+  refine (budget_ite (budget_boolAnd hk hz)
+    (budget_firstRowCall p rounds N hD hτ hM hd hs hP hσ hroof)
     (budget_const none)).of_enc_eq fun x => ?_
   simp [Desc.singlePortCall]
 

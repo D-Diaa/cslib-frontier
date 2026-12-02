@@ -279,6 +279,8 @@ section LeafSpace
 structure LeafContext (m : ℕ) where
   /-- The row task in its stored representation. -/
   task : RowTaskData m
+  /-- The input-dependent upper exponent of a bin. -/
+  roof : ℕ
   /-- The row's table budget. -/
   clock : ℕ
   /-- The slack of the group supplying the descriptor. -/
@@ -290,9 +292,11 @@ structure LeafContext (m : ℕ) where
 
 noncomputable section
 
-/-- Frame the row task, binary clock, unary slack and binary modulus before the environment. -/
+/-- Frame the row task, binary roof and clock, unary slack and binary modulus before the
+environment. -/
 enc_structure encLeafContext : LeafContext m where
-  task : (encRowTaskData (m := m)), clock : encNat, slack : encUnary, modulus : encNat,
+  task : (encRowTaskData (m := m)), roof : encNat, clock : encNat,
+  slack : encUnary, modulus : encNat,
   environment : (encEnvData 3)
 
 /-- Frame the group context and request before the binary shared cursor. -/
@@ -309,7 +313,7 @@ abbrev encLeafOutput : Answer × ℕ ↪ List Bool := encPair encAnswer encNat
 end
 
 private def LeafContext.numbered (c : LeafContext m) (N i x : ℕ) : ExactVisitRegisters m :=
-  ⟨Desc.ofNat m N c.slack i, c.task, c.clock, c.slack, c.modulus, c.environment, x⟩
+  ⟨Desc.ofNat m N c.slack i, c.task, c.roof, c.clock, c.slack, c.modulus, c.environment, x⟩
 
 private noncomputable abbrev leafWorkspace {α : Type} (encA : α ↪ List Bool)
     (x : (LeafContext m × Request × ℕ) × α) : ℕ :=
@@ -323,7 +327,8 @@ private theorem budget_numbered {X : Type} {encX : X ↪ List Bool} {S : X → �
       encX encExactVisitRegisters S :=
   let hs := encLeafContext_slack_budget hc
   encExactVisitRegisters_mk_budget (budget_descOfNat m (budget_const N) (budget_unaryToNat hs) hi)
-    (encLeafContext_task_budget hc) (encLeafContext_clock_budget hc) hs
+    (encLeafContext_task_budget hc) (encLeafContext_roof_budget hc)
+    (encLeafContext_clock_budget hc) hs
     (encLeafContext_modulus_budget hc) (encLeafContext_environment_budget hc) hx
 
 private theorem budget_moveAnswer {X : Type} {encX : X ↪ List Bool} {S : X → ℕ}
@@ -342,7 +347,8 @@ original input. The descriptor is reconstructed from the request index. The work
 charges the stored registers and group slack. -/
 theorem exactOracle_inSpace :
     ComputableInSpace (fun ((c, q, x), a) =>
-      exactOracle F a p c.task N c.clock c.slack c.modulus c.environment q x)
+      exactOracle F a { p with roof := c.roof } c.task N c.clock c.slack
+        c.modulus c.environment q x)
       (encLeafInput (m := m) enc) encLeafOutput
       fun (reg, a) => (encLeafRegisters reg).length + Nat.log2 (enc a).length := by
   have hcover : CoversContext (encLeafRegisters (m := m)) enc (leafWorkspace enc) := .refl _

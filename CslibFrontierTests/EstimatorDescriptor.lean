@@ -63,6 +63,13 @@ example :
     ({ descriptor 3 0 0 with kind := .direct }).admissibleData params storedBin 3 2 = false := by
   decide
 
+-- An exact descriptor for exponent one is admitted precisely when the roof reaches one.
+example :
+    let τ := { storedBin with frame := { storedBin.frame with a := 1, t := 1 } }
+    (descriptor 3 0 0).admissibleData params τ 3 2 = false ∧
+      (descriptor 3 0 0).admissibleData { params with roof := 1 } τ 3 2 = true := by
+  decide
+
 -- The same stored task and empty word give a visit at either modulus.
 example :
     ((descriptor 3 0 0).visitPrelude { params with walk := 0 } storedBin 3 2 3 env 0).isSome ∧

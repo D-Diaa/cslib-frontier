@@ -326,22 +326,24 @@ fits that budget. This includes both environment tests and restores the cursor o
 theorem budget_exactVisit_of_port (p : EstimatorParams) (N : ℕ)
     {γ : Type} {encG : γ ↪ List Bool} {S : γ → ℕ}
     {input : γ → α} {D : γ → Desc m} {τ : γ → RowTaskData m}
-    {M d P x : γ → ℕ} {σ : γ → EnvData 3}
+    {M d P x roof : γ → ℕ} {σ : γ → EnvData 3}
     (hD : ComputableInSpace D encG encDesc S)
     (hτ : ComputableInSpace τ encG encRowTaskData S)
     (hM : ComputableInSpace M encG encNat S) (hd : ComputableInSpace d encG encNat S)
     (hslack : d ≼ S) (hP : ComputableInSpace P encG encNat S)
     (hσ : ComputableInSpace σ encG (encEnvData 3) S)
     (hx : ComputableInSpace x encG encNat S)
+    (hroof : ComputableInSpace roof encG encNat S)
     (hport : ComputableInSpace (fun r => F.outPortNat (input r) (x r) ((D r).left % N))
       encG encPortAnswer S) :
     ComputableInSpace
-      (fun r => (D r).exactVisit F (input r) p (τ r) N (M r) (d r) (P r) (σ r) (x r))
+      (fun r => (D r).exactVisit F (input r) { p with roof := roof r } (τ r) N
+        (M r) (d r) (P r) (σ r) (x r))
       encG encExactMove S := by
-  let prelude r := (D r).visitPrelude p (τ r) (M r) (d r) (P r) (σ r) (x r)
+  let prelude r := (D r).visitPrelude { p with roof := roof r } (τ r) (M r) (d r) (P r) (σ r) (x r)
   let visit r := (prelude r).getD ⟨0, 0, [], default⟩
   have hp : ComputableInSpace prelude encG (encOption encDescVisitData) S :=
-    budget_descVisitPrelude p hD hτ hM hd hslack hP hσ hx
+    budget_descVisitPrelude p hD hτ hM hd hslack hP hσ hx hroof
   have hv : ComputableInSpace visit encG encDescVisitData S := budget_optionGetD _ hp
   have hf := encRowTaskData_frame_budget hτ
   have hk := budget_descExponent hD (encRowFrameData_a_budget hf) hd
@@ -365,7 +367,7 @@ theorem budget_exactVisit_of_port (p : EstimatorParams) (N : ℕ)
   have hclock := budget_natEq (encDescVisitData_tableBudget_budget hv) (budget_const 0)
   have hread := budget_ite (budget_optionIsSome hp) (budget_ite hclock hfail hfinish) hfail
   refine (budget_ite (budget_boolAnd hexact hsingle) hread hfail).of_enc_eq fun r => ?_
-  cases he : (D r).visitPrelude p (τ r) (M r) (d r) (P r) (σ r) (x r) <;>
+  cases he : (D r).visitPrelude { p with roof := roof r } (τ r) (M r) (d r) (P r) (σ r) (x r) <;>
     simp [exactVisit, finishVisit, ExactContext.forward, ← Bool.decide_and, prelude, visit,
       allow, he]
 
@@ -377,6 +379,8 @@ structure ExactVisitRegisters (m : ℕ) where
   descriptor : Desc m
   /-- The stored row task. -/
   task : RowTaskData m
+  /-- The input-dependent upper exponent of a bin. -/
+  roof : ℕ
   /-- The parent table's budget. -/
   clock : ℕ
   /-- The slack of the descriptor's group. -/
@@ -391,11 +395,11 @@ structure ExactVisitRegisters (m : ℕ) where
 noncomputable section
 variable {m : ℕ}
 
-/-- Frame the descriptor and task, binary clock, unary slack, binary modulus and environment
-before the binary cursor. The slack word accounts for the descriptor word that the leaf builds. -/
+/-- Frame the descriptor and task, binary roof and clock, unary slack, binary modulus,
+and environment before the binary cursor. Unary slack pays for the descriptor word. -/
 enc_structure encExactVisitRegisters : ExactVisitRegisters m logspace where
-  descriptor : (encDesc (m := m)), task : (encRowTaskData (m := m)), clock : encNat,
-  slack : encUnary, modulus : encNat,
+  descriptor : (encDesc (m := m)), task : (encRowTaskData (m := m)), roof : encNat,
+  clock : encNat, slack : encUnary, modulus : encNat,
   environment : (encEnvData 3), cursor : encNat
 
 /-- Frame the registers before the read-only input. -/
@@ -413,7 +417,8 @@ logarithmic space in the read-only input length. The stored slack is unary. -/
 theorem exactVisit_inSpace {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc)
     {m : ℕ} (p : EstimatorParams) (N : ℕ) :
     ComputableInSpace
-      (fun (r, a) => r.descriptor.exactVisit F a p r.task N r.clock r.slack r.modulus
+      (fun (r, a) => r.descriptor.exactVisit F a { p with roof := r.roof } r.task N
+        r.clock r.slack r.modulus
         r.environment r.cursor)
       (encExactVisitQuery (m := m) enc) encExactMove
       (fun (r, a) => (encExactVisitRegisters r).length + Nat.log2 (enc a).length) := by
@@ -434,7 +439,8 @@ theorem exactVisit_inSpace {α : Type} {enc : α ↪ List Bool} (F : PairedTimeL
     (budget_unaryToNat (encExactVisitRegisters_slack_budget hR))
     (.of_le fun v => v.1.slack_le_size.trans (Nat.le_add_right _ _))
     (encExactVisitRegisters_modulus_budget hR)
-    (encExactVisitRegisters_environment_budget hR) (encExactVisitRegisters_cursor_budget hR) ho
+    (encExactVisitRegisters_environment_budget hR) (encExactVisitRegisters_cursor_budget hR)
+    (encExactVisitRegisters_roof_budget hR) ho
 
 section Reverse
 
@@ -453,7 +459,8 @@ register for the incoming port. -/
 theorem exactUnvisit_inSpace {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc)
     (p : EstimatorParams) (N : ℕ) :
     ComputableInSpace
-      (fun ((r, q), a) => r.descriptor.exactUnvisit F a p r.task N r.clock r.slack r.modulus
+      (fun ((r, q), a) => r.descriptor.exactUnvisit F a { p with roof := r.roof } r.task N
+        r.clock r.slack r.modulus
         r.environment r.cursor q)
       (encExactUnvisitQuery (m := m) enc) encExactMove
       (fun (reg, a) => (encExactUnvisitRegisters reg).length + Nat.log2 (enc a).length) := by
@@ -488,7 +495,8 @@ theorem exactUnvisit_inSpace {α : Type} {enc : α ↪ List Bool} (F : PairedTim
     (.of_le fun v => (v.1.1.slack_le_size.trans
       (length_le_encPair_left encExactVisitRegisters encNat v.1)).trans (Nat.le_add_right _ _))
     (encExactVisitRegisters_modulus_budget hR)
-    (encExactVisitRegisters_environment_budget hR) hpair.fst' ho
+    (encExactVisitRegisters_environment_budget hR) hpair.fst'
+    (encExactVisitRegisters_roof_budget hR) ho
   have htarget := encExactVisitRegisters_cursor_budget hR
   have hexpected := budget_prod (budget_optionSome hstored.snd') htarget
   have hagree := budget_decideEq hforward hexpected

@@ -245,8 +245,10 @@ private theorem DescKind.fitsData_ofTask {HP : FourthRootHierarchyParams 16 1 16
 private theorem budget_descKindFits (p : EstimatorParams) {τ : α → RowTaskData m}
     (hD : ComputableInSpace D encIn encDesc Bs)
     (hτ : ComputableInSpace τ encIn encRowTaskData Bs)
-    (hd : ComputableInSpace d encIn encNat Bs) :
-    ComputableInSpace (fun x => (D x).kind.fitsData p (τ x) ((D x).exponent (τ x).frame.a (d x)))
+    (hd : ComputableInSpace d encIn encNat Bs)
+    {roof : α → ℕ} (hroof : ComputableInSpace roof encIn encNat Bs) :
+    ComputableInSpace (fun x =>
+      (D x).kind.fitsData { p with roof := roof x } (τ x) ((D x).exponent (τ x).frame.a (d x)))
       encIn encBool Bs := by
   have ha := encRowFrameData_a_budget (encRowTaskData_frame_budget hτ)
   have hl := encRowTaskData_stage_budget hτ
@@ -256,7 +258,7 @@ private theorem budget_descKindFits (p : EstimatorParams) {τ : α → RowTaskDa
       (budget_natLt (budget_const 0) (snd (encFinite (Fin 3)) encNat)))))
     (encRowTaskData_kind_budget hτ)
   have hk := budget_descExponent hD ha hd
-  have hwindow := budget_boolAnd (budget_natLe hk (budget_const p.roof))
+  have hwindow := budget_boolAnd (budget_natLe hk hroof)
     (budget_natLe hl (budget_natAdd hk (budget_const p.pad)))
   have hz := budget_natEq hl (budget_const 0)
   have heqa := budget_natEq hk ha
@@ -308,14 +310,17 @@ theorem budget_descAdmissible (p : EstimatorParams) {τ : α → RowTaskData m}
     (hD : ComputableInSpace D encIn encDesc Bs)
     (hτ : ComputableInSpace τ encIn encRowTaskData Bs)
     (hM : ComputableInSpace M encIn encNat Bs) (hd : ComputableInSpace d encIn encNat Bs)
-    (hslack : d ≼ Bs) :
-    ComputableInSpace (fun x => (D x).admissibleData p (τ x) (M x) (d x)) encIn encBool Bs := by
+    (hslack : d ≼ Bs)
+    {roof : α → ℕ} (hroof : ComputableInSpace roof encIn encNat Bs) :
+    ComputableInSpace
+      (fun x => (D x).admissibleData { p with roof := roof x } (τ x) (M x) (d x))
+      encIn encBool Bs := by
   have ha := encRowFrameData_a_budget (encRowTaskData_frame_budget hτ)
   have hoffset := budget_natLe hd (budget_natAdd ha (encDesc_offset_budget hD))
   have hdiff := budget_descDiffLt hD ha hM hd
   have hpow := budget_natPow_constBase 614656 (budget_cappedSteps p.walk hD ha hM hd)
     (cappedSteps_le p.walk hslack)
-  exact budget_boolAnd (budget_boolAnd hoffset (budget_descKindFits p hD hτ hd))
+  exact budget_boolAnd (budget_boolAnd hoffset (budget_descKindFits p hD hτ hd hroof))
     (budget_boolAnd hdiff (budget_natLt (encDesc_word_budget hD) hpow))
 
 /-! ### Pure visit prelude -/
@@ -414,8 +419,10 @@ theorem budget_descVisitContext (p : EstimatorParams) {τ : α → RowTaskData m
     (hτ : ComputableInSpace τ encIn encRowTaskData Bs) (hM : ComputableInSpace M encIn encNat Bs)
     (hd : ComputableInSpace d encIn encNat Bs) (hslack : d ≼ Bs)
     (hP : ComputableInSpace π encIn encNat Bs)
-    (hσ : ComputableInSpace σ encIn (encEnvData 3) Bs) :
-    ComputableInSpace (fun x => (D x).visitContext p (τ x) (M x) (d x) (π x) (σ x))
+    (hσ : ComputableInSpace σ encIn (encEnvData 3) Bs)
+    {roof : α → ℕ} (hroof : ComputableInSpace roof encIn encNat Bs) :
+    ComputableInSpace
+      (fun x => (D x).visitContext { p with roof := roof x } (τ x) (M x) (d x) (π x) (σ x))
       encIn (encOption encDescVisitData) Bs := by
   have hF := encRowTaskData_frame_budget hτ
   have ha := encRowFrameData_a_budget hF
@@ -428,7 +435,7 @@ theorem budget_descVisitContext (p : EstimatorParams) {τ : α → RowTaskData m
     (budget_ite hprep (encRowFrameData_t_budget hF) ha).of_enc_eq fun x => by
       cases (D x).kind <;> rfl
   have hread := budget_descBudget hD ha hM hd
-  exact budget_ite (budget_descAdmissible p hD hτ hM hd hslack)
+  exact budget_ite (budget_descAdmissible p hD hτ hM hd hslack hroof)
     (budget_optionSome (encDescVisitData_mk_budget hb hread hw
       (RowFrameData.budget_move hF hP hb hw hσ))) (budget_const none)
 
@@ -439,14 +446,17 @@ theorem budget_descVisitPrelude (p : EstimatorParams) {τ : α → RowTaskData m
     (hτ : ComputableInSpace τ encIn encRowTaskData Bs) (hM : ComputableInSpace M encIn encNat Bs)
     (hd : ComputableInSpace d encIn encNat Bs) (hslack : d ≼ Bs)
     (hP : ComputableInSpace π encIn encNat Bs) (hσ : ComputableInSpace σ encIn (encEnvData 3) Bs)
-    (hv : ComputableInSpace v encIn encNat Bs) :
-    ComputableInSpace (fun x => (D x).visitPrelude p (τ x) (M x) (d x) (π x) (σ x) (v x))
+    (hv : ComputableInSpace v encIn encNat Bs)
+    {roof : α → ℕ} (hroof : ComputableInSpace roof encIn encNat Bs) :
+    ComputableInSpace
+      (fun x => (D x).visitPrelude { p with roof := roof x } (τ x) (M x) (d x) (π x) (σ x) (v x))
       encIn (encOption encDescVisitData) Bs := by
-  have hctx := budget_descVisitContext p hD hτ hM hd hslack hP hσ
+  have hctx := budget_descVisitContext p hD hτ hM hd hslack hP hσ hroof
   have hw := encDescVisitData_word_budget (budget_optionGetD ⟨0, 0, [], default⟩ hctx)
   have hsource := RowFrameData.budget_sourceFits m (encRowTaskData_frame_budget hτ) hP hw hσ hv
   refine (budget_ite hsource hctx (budget_const none)).of_enc_eq fun x => ?_
-  rcases hc : (D x).visitContext p (τ x) (M x) (d x) (π x) (σ x) with _ | visit <;>
+  rcases hc : (D x).visitContext { p with roof := roof x } (τ x) (M x) (d x) (π x)
+      (σ x) with _ | visit <;>
     simp [Desc.visitPrelude, Option.filter_some, hc]
 
 /-! ### The first recursive call of a line -/
@@ -582,10 +592,12 @@ theorem budget_firstRowCall (p : EstimatorParams) (rounds N : ℕ) {τ : α → 
     (hτ : ComputableInSpace τ encIn encRowTaskData Bs) (hM : ComputableInSpace M encIn encNat Bs)
     (hd : ComputableInSpace d encIn encNat Bs) (hslack : d ≼ Bs)
     (hP : ComputableInSpace π encIn encNat Bs)
-    (hσ : ComputableInSpace σ encIn (encEnvData 3) Bs) :
-    ComputableInSpace (fun x => (D x).firstRowCall p (τ x) rounds N (M x) (d x) (π x) (σ x))
+    (hσ : ComputableInSpace σ encIn (encEnvData 3) Bs)
+    {roof : α → ℕ} (hroof : ComputableInSpace roof encIn encNat Bs) :
+    ComputableInSpace (fun x => (D x).firstRowCall { p with roof := roof x } (τ x)
+      rounds N (M x) (d x) (π x) (σ x))
       encIn (encOption encRowCallData) Bs := by
-  have hv := budget_descVisitContext p hD hτ hM hd hslack hP hσ
+  have hv := budget_descVisitContext p hD hτ hM hd hslack hP hσ hroof
   have ha := encRowFrameData_a_budget (encRowTaskData_frame_budget hτ)
   have hc := budget_firstRowTask rounds hτ hP (budget_descExponent hD ha hd)
     (encDesc_kind_budget hD)
@@ -596,7 +608,7 @@ theorem budget_firstRowCall (p : EstimatorParams) (rounds N : ℕ) {τ : α → 
     (encDescVisitData_environment_budget hvisit) hport
   refine (budget_ite (budget_boolAnd (budget_optionIsSome hv) (budget_optionIsSome hc))
     (budget_optionSome hs) (budget_const none)).of_enc_eq fun x => ?_
-  cases hv' : (D x).visitContext p (τ x) (M x) (d x) (π x) (σ x) <;>
+  cases hv' : (D x).visitContext { p with roof := roof x } (τ x) (M x) (d x) (π x) (σ x) <;>
     cases hc' : (D x).kind.firstRowTask (τ x) rounds (π x)
       ((D x).exponent (τ x).frame.a (d x)) <;>
     simp [Desc.firstRowCall, hv', hc']
@@ -637,10 +649,12 @@ theorem budget_secondRowCall (p : EstimatorParams) (rounds N : ℕ) {τ : α →
     (hτ : ComputableInSpace τ encIn encRowTaskData Bs) (hM : ComputableInSpace M encIn encNat Bs)
     (hd : ComputableInSpace d encIn encNat Bs) (hslack : d ≼ Bs)
     (hP : ComputableInSpace π encIn encNat Bs)
-    (hσ : ComputableInSpace σ encIn (encEnvData 3) Bs) :
-    ComputableInSpace (fun x => (D x).secondRowCall p (τ x) rounds N (M x) (d x) (π x) (σ x))
+    (hσ : ComputableInSpace σ encIn (encEnvData 3) Bs)
+    {roof : α → ℕ} (hroof : ComputableInSpace roof encIn encNat Bs) :
+    ComputableInSpace (fun x => (D x).secondRowCall { p with roof := roof x } (τ x)
+      rounds N (M x) (d x) (π x) (σ x))
       encIn (encOption encRowCallData) Bs := by
-  have hf := budget_firstRowCall p rounds N hD hτ hM hd hslack hP hσ
+  have hf := budget_firstRowCall p rounds N hD hτ hM hd hslack hP hσ hroof
   have hfirst := budget_optionGetD ⟨⟨⟨0, 1, 0, 0, 0, [], []⟩, 0, .bin, false⟩, 0, default, 0⟩ hf
   have hk := budget_descExponent hD (encRowFrameData_a_budget (encRowTaskData_frame_budget hτ)) hd
   have hr := encRowCallData_mk_budget (RowTaskData.budget_right hτ hk)
@@ -650,7 +664,8 @@ theorem budget_secondRowCall (p : EstimatorParams) (rounds N : ℕ) {τ : α →
     (fun c : DescKind (Fin (m + 1)) => decide (c = .product)) (encDesc_kind_budget hD)
   refine (budget_ite (budget_boolAnd hprod (budget_optionIsSome hf))
     (budget_optionSome hr) (budget_const none)).of_enc_eq fun x => ?_
-  cases he : (D x).firstRowCall p (τ x) rounds N (M x) (d x) (π x) (σ x) <;>
+  cases he : (D x).firstRowCall { p with roof := roof x } (τ x) rounds N
+      (M x) (d x) (π x) (σ x) <;>
     simp [Desc.secondRowCall, he]
 
 /-- Test the midpoint using the left lookup's frame and moved environment, before invoking the

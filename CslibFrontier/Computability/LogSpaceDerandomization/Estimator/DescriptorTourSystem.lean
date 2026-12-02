@@ -75,7 +75,8 @@ private noncomputable abbrev encStack : SystemRequest m × List (SystemFrame m) 
 private def emptyCall : TourCall := ⟨⟨0, 0, 0⟩, .inl 0⟩
 
 private def emptyContext : LeafContext m :=
-  ⟨⟨⟨0, 0, 0, 0, 0, [], []⟩, 0, .bin, false⟩, 0, 0, 0, fun _ => (fun _ => 0, fun _ => 0)⟩
+  ⟨⟨⟨0, 0, 0, 0, 0, [], []⟩, 0, .bin, false⟩, 0, 0, 0, 0,
+    fun _ => (fun _ => 0, fun _ => 0)⟩
 
 private def parentContext (l : List (SystemFrame m)) : Option (LeafContext m) :=
   (l.headD (.inr .nop, none)).1.elim (fun v => some v.context) (fun _ => none)
@@ -123,7 +124,7 @@ private noncomputable def leafAnswer {α : Type} {encA : α ↪ List Bool}
     (F : PairedTimeLayerFamily encA) (p : EstimatorParams) (N : ℕ)
     (x : StackInput m × α) : Answer × ℕ :=
   let (c, q, s) := leafRegisters x.1
-  exactOracle F x.2 p c.task N c.clock c.slack c.modulus c.environment q s
+  exactOracle F x.2 { p with roof := c.roof } c.task N c.clock c.slack c.modulus c.environment q s
 
 private theorem leafAnswer_inSpace {α : Type} {encA : α ↪ List Bool}
     (F : PairedTimeLayerFamily encA) (p : EstimatorParams) (N : ℕ) :
@@ -156,7 +157,8 @@ private theorem system_leaf {α : Type} {encA : α ↪ List Bool} (F : PairedTim
     (z : Option (Σ k, ((system (m := m) F p N).proc k).Z))
     (l : List (system (m := m) F p N).Frame) :
     (system F p N).leaf (((.inr q, (.inl v, z) :: l), s), a) =
-      exactOracle F a p v.context.task N v.context.clock v.context.slack
+      exactOracle F a { p with roof := v.context.roof } v.context.task N
+        v.context.clock v.context.slack
         v.context.modulus v.context.environment q s := by
   simp only [system, leafAnswer, leafRegisters, parentContext]
   rfl
@@ -175,7 +177,8 @@ theorem system_calls {α : Type} {encA : α ↪ List Bool} (F : PairedTimeLayerF
     (l : List (system (m := m) F p N).Frame) (hP : F.dim a ≤ v.context.modulus)
     (hports : v.call.geometry.ports = F.dIn) (hs : s < v.context.modulus)
     (hrun : rawProc.RunsTo v.call
-      (exactOracle F a p v.context.task N v.context.clock v.context.slack
+      (exactOracle F a { p with roof := v.context.roof } v.context.task N
+        v.context.clock v.context.slack
         v.context.modulus v.context.environment) (rawProc.start v.call, none) s r)
     (hr : (encAnswer r.1).length ≤ workspace v) :
     let S := system (m := m) F p N
@@ -185,7 +188,8 @@ theorem system_calls {α : Type} {encA : α ↪ List Bool} (F : PairedTimeLayerF
   let S := system (m := m) F p N
   let c := v.context
   let g := v.call.geometry
-  let oracle := exactOracle F a p c.task N c.clock c.slack c.modulus c.environment
+  let oracle := exactOracle F a { p with roof := c.roof } c.task N c.clock c.slack
+    c.modulus c.environment
   let oracle' : SystemRequest m → ℕ → Answer × ℕ := fun q =>
     q.elim (fun _ x => (none, x)) oracle
   have run : (S.proc ()).RunsTo v.call oracle' ((S.proc ()).start v.call, none) s r := by
@@ -228,7 +232,8 @@ theorem system_calls {α : Type} {encA : α ↪ List Bool} (F : PairedTimeLayerF
       encSystemRequest, encSum_inr]
     dsimp only [workspace]
     omega
-  have bounds := exactOracle_bounds F a p c.task N c.clock c.slack c.modulus c.environment hP
+  have bounds := exactOracle_bounds F a { p with roof := c.roof } c.task N c.clock c.slack
+    c.modulus c.environment hP
     (q := req) hx
   have ha : (encAnswer (oracle req x).1).length ≤ workspace v := by
     have hmax : (encNat (max F.dIn 2)).length ≤ (encNat g.ports).length + (encNat 2).length := by
@@ -266,7 +271,8 @@ private theorem invocation_runs {α : Type} {encA : α ↪ List Bool} (F : Paire
     (hp : v.call.geometry.ports = F.dIn)
     (hv : goodDirection v.call.geometry v.call.direction) :
     ∃ r, rawProc.RunsTo v.call
-      (exactOracle F a p v.context.task N v.context.clock v.context.slack
+      (exactOracle F a { p with roof := v.context.roof } v.context.task N
+        v.context.clock v.context.slack
         v.context.modulus v.context.environment) (rawProc.start v.call, none) s r ∧
       (encAnswer r.1).length ≤ workspace v := by
   obtain ⟨c, ⟨⟨K, count, ports⟩, dir⟩⟩ := v
@@ -276,8 +282,8 @@ private theorem invocation_runs {α : Type} {encA : α ↪ List Bool} (F : Paire
   cases dir with
   | inl i =>
     obtain ⟨r, hr, _, hlen, _⟩ :=
-      rawProc_runs_forward F a p c.task N c.clock c.slack c.modulus c.environment K
-        (i := i) hP hv hs
+      rawProc_runs_forward F a { p with roof := c.roof } c.task N c.clock c.slack
+        c.modulus c.environment K (i := i) hP hv hs
     refine ⟨r, hr, ?_⟩
     have hb : (encNat K).length ≤ (encNat (K + 1)).length :=
       length_encNat_mono (Nat.le_succ K)
@@ -285,8 +291,9 @@ private theorem invocation_runs {α : Type} {encA : α ↪ List Bool} (F : Paire
     omega
   | inr j =>
     obtain ⟨r, hr, _, hlen, _⟩ :=
-      rawProc_runs_backward F a p c.task N c.clock c.slack c.modulus c.environment K j
-        hP hs hv
+      rawProc_runs_backward F a { p with roof := c.roof } c.task N c.clock c.slack
+        c.modulus c.environment K j hP hs hv
+    change (encAnswer r.1).length ≤ 3 + (encNat (descCount m p.walk N c.slack)).length at hlen
     refine ⟨r, hr, ?_⟩
     dsimp only [workspace]
     omega
@@ -310,7 +317,8 @@ theorem exists_inSpace_run {α : Type} {encA : α ↪ List Bool}
       ∀ a,
         let v := (init a).1
         rawProc.RunsTo v.call
-          (exactOracle F a p v.context.task N v.context.clock v.context.slack
+          (exactOracle F a { p with roof := v.context.roof } v.context.task N
+        v.context.clock v.context.slack
             v.context.modulus v.context.environment) (rawProc.start v.call, none) (init a).2
           (run a) := by
   have hex a := invocation_runs F p N a (init a).1 (hP a) (hs a) (hc a) (hp a) (hv a)
