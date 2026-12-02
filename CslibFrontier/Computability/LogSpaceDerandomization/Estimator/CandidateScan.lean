@@ -49,6 +49,8 @@ to the current group, keeping the candidate index local.
 * `length_descriptorKeptBitProc_le` and `descriptorKeptVisitProc_saves`: space bounds in terms
   of the producing group's slack.
 * `descriptorCandidateVisit_spec`: the action runs at the mathematical candidate position.
+* `computableInSpace_descriptorOrdinalMotion`: native recursive terminal motion with restoring
+  retention and immediate descriptor leaves supplied by the caller.
 * `run_candidateEqProc`: the comparison restores the catalytic memory and checks equality.
 * `descriptorRepresentative_spec`: the representative scan restores both shared registers.
 -/
@@ -1175,6 +1177,14 @@ theorem run_descriptorKeptMotionProc_pos {ι S : Type} {s : Finset ι}
       simpa only [descriptorCandidateRoute, CandidateRow.cand, candPos, h, ↓reduceIte]
         using hnext (i - old) hlt
 
+private def ordinalMotionReply {S : Type} (retain : ℕ → S → Bool)
+    (prior immediate : ℕ → S → Bool × S) :
+    (Option ℕ ⊕ (ℕ ⊕ ℕ)) → S → Bool × S
+  | .inl none, cursor => (false, cursor)
+  | .inl (some i), cursor => (retain i cursor, cursor)
+  | .inr (.inl i), cursor => prior i cursor
+  | .inr (.inr i), cursor => immediate i cursor
+
 /-- Follow a retained ordinal to its terminal cursor. An old candidate delegates to the preceding
 list, and an immediate candidate delegates to its descriptor. An empty list cannot move. -/
 noncomputable def descriptorOrdinalMotion {S : Type} (m l K N M : ℕ)
@@ -1182,12 +1192,173 @@ noncomputable def descriptorOrdinalMotion {S : Type} (m l K N M : ℕ)
     ℕ → ℕ → S → Bool × S
   | 0, _, s => (false, s)
   | j + 1, ordinal, s =>
-    ((descriptorKeptMotionProc m l K N).script ⟨M, j, ordinal⟩).run (fun q cursor =>
-      match q with
-      | .inl none => (false, cursor)
-      | .inl (some i) => (retain j i cursor, cursor)
-      | .inr (.inl i) => descriptorOrdinalMotion m l K N M retain immediate j i cursor
-      | .inr (.inr i) => immediate j i cursor) s
+    ((descriptorKeptMotionProc m l K N).script ⟨M, j, ordinal⟩).run
+      (ordinalMotionReply (retain j)
+        (descriptorOrdinalMotion m l K N M retain immediate j) (immediate j)) s
+
+private def motionRetention {S : Type}
+    (read : (KeptVisitInput × (Option ℕ ⊕ (ℕ ⊕ ℕ))) → S → Bool × S) (M j i : ℕ)
+    (s : S) : Bool :=
+  (read (⟨M, j, i⟩, .inl (some i)) s).1
+
+private def motionImmediate {S : Type}
+    (read : (KeptVisitInput × (Option ℕ ⊕ (ℕ ⊕ ℕ))) → S → Bool × S) (M j i : ℕ)
+    (s : S) : Bool × S :=
+  read (⟨M, j, i⟩, .inr (.inr i)) s
+
+private noncomputable def motionModel {S : Type} (m l K N : ℕ)
+    (read : (KeptVisitInput × (Option ℕ ⊕ (ℕ ⊕ ℕ))) → S → Bool × S)
+    (p : KeptVisitInput × (Option ℕ ⊕ (ℕ ⊕ ℕ))) (s : S) : Bool × S :=
+  match p.2 with
+  | .inr (.inl _) =>
+    descriptorOrdinalMotion m l K N p.1.budget (motionRetention read p.1.budget)
+      (motionImmediate read p.1.budget) (p.1.producingGroup + 1) p.1.ordinal s
+  | _ => read p s
+
+private theorem motionModel_leaf {S : Type} (m l K N : ℕ)
+    (read : (KeptVisitInput × (Option ℕ ⊕ (ℕ ⊕ ℕ))) → S → Bool × S)
+    (p : KeptVisitInput × (Option ℕ ⊕ (ℕ ⊕ ℕ))) (s : S)
+    (h : keptMotionKind p.2 = none) : read p s = motionModel m l K N read p s := by
+  rcases p with ⟨p, r | i | i⟩
+  · rfl
+  · cases h
+  · rfl
+
+private theorem motionModel_runsTo {S : Type} (m l K N : ℕ)
+    (read : (KeptVisitInput × (Option ℕ ⊕ (ℕ ⊕ ℕ))) → S → Bool × S)
+    (hnoop : ∀ M j s, read (⟨M, j, 0⟩, .inl none) s = (false, s))
+    (hkeep : ∀ M j i s, (read (⟨M, j, i⟩, .inl (some i)) s).2 = s)
+    {p : KeptVisitInput × (Option ℕ ⊕ (ℕ ⊕ ℕ))} (s : S) {k : Unit}
+    (hk : keptMotionKind p.2 = some k) (hp : p.1.producingGroup < groups p.1.budget) :
+    (motionStackProc m l K N).raw.RunsTo p (fun q => motionModel m l K N read (motionStep p q))
+      ((motionStackProc m l K N).start p, none) s (motionModel m l K N read p s) := by
+  rcases p with ⟨c, r | i | i⟩
+  · cases hk
+  · let p : KeptVisitInput × (Option ℕ ⊕ (ℕ ⊕ ℕ)) := (c, .inr (.inl i))
+    let M := c.budget
+    let j := c.producingGroup
+    let retain := motionRetention read M
+    let immediate := motionImmediate read M
+    let oracle := ordinalMotionReply (retain j)
+      (descriptorOrdinalMotion m l K N M retain immediate j) (immediate j)
+    have hr := (motionStackProc m l K N).runsTo_raw p oracle s
+    have hv : ((motionStackProc m l K N).script p).run oracle s =
+        motionModel m l K N read p s := by
+      change _ = descriptorOrdinalMotion m l K N M retain immediate (j + 1) c.ordinal s
+      rw [descriptorOrdinalMotion]
+      rfl
+    rw [hv] at hr
+    refine (hr.congr (Inv := fun _ => True) ?_ trivial).1
+    intro z q cursor hz _
+    have hsave : (descriptorKeptMotionProc m l K N).Saves c z q := hz
+    rcases ((descriptorKeptMotionProc_saves m l K N).choose_spec hp hsave).1 with
+      rfl | ⟨i', -, rfl⟩ | ⟨route, hroute, rfl⟩
+    · exact ⟨(hnoop M j cursor).symm, trivial⟩
+    · have hrest := hkeep M j i' cursor
+      exact ⟨Prod.ext rfl hrest.symm, trivial⟩
+    · cases route with
+      | inr i' => exact ⟨rfl, trivial⟩
+      | inl i' =>
+        have hpos : 0 < j := (descriptorKeptRouteProc_res hroute).1
+        have hj : j - 1 + 1 = j := by omega
+        refine ⟨?_, trivial⟩
+        change descriptorOrdinalMotion m l K N M retain immediate j i' cursor =
+          descriptorOrdinalMotion m l K N M retain immediate (j - 1 + 1) i' cursor
+        rw [hj]
+  · cases hk
+
+/-- The shared evaluator implements recursive retained motion with space linear in the shared
+state bound, the initializer's workspace and the logarithm of the input length. The initializer
+gives the table budget, the number of the list to visit (one plus its producing group), and its
+ordinal. The external reader supplies restoring retention tests and immediate descriptor moves. -/
+theorem computableInSpace_descriptorOrdinalMotion {α S : Type} (m l K N : ℕ)
+    (encA : α ↪ List Bool) (encS : S ↪ List Bool)
+    (init : α → KeptVisitInput)
+    (hinit : ComputableInSpace init encA encKeptVisitInput fun a => Nat.log2 (encA a).length)
+    (hgroup : ∀ a, 0 < (init a).producingGroup ∧
+      (init a).producingGroup ≤ groups (init a).budget)
+    (extra : ℕ)
+    (hrootCharge : ∀ a, (encKeptMotionRequest (.inr (.inl (init a).ordinal))).length ≤ extra)
+    (read : α → (KeptVisitInput × (Option ℕ ⊕ (ℕ ⊕ ℕ))) → S → Bool × S)
+    (hread : ComputableInSpace (fun ((p, s), a) => read a p s)
+      (encPair (encKeptMotionLeaf encS) encA) (encPair encBool encS)
+      fun x => (encKeptMotionLeaf encS x.1).length + Nat.log2 (encA x.2).length)
+    (hnoop : ∀ a M j s, read a (⟨M, j, 0⟩, .inl none) s = (false, s))
+    (hkeep : ∀ a M j i s, (read a (⟨M, j, i⟩, .inl (some i)) s).2 = s)
+    (source : α → S) {B₀ V : α → ℕ}
+    (hsource : ComputableInSpace source encA encS B₀)
+    (Inv : α → S → Prop) (hsourceInv : ∀ a, Inv a (source a))
+    (hV : ∀ a s, Inv a s → (encS s).length ≤ V a)
+    (hInv : ∀ a p s, keptMotionKind p.2 = none → Inv a s → Inv a (read a p s).2) :
+    ComputableInSpace (fun a =>
+      let p := init a
+      descriptorOrdinalMotion m l K N p.budget
+        (fun j i s => (read a (⟨p.budget, j, i⟩, .inl (some i)) s).1)
+        (fun j i s => read a (⟨p.budget, j, i⟩, .inr (.inr i)) s)
+        p.producingGroup p.ordinal (source a))
+      encA (encPair encBool encS) fun a => B₀ a + V a + Nat.log2 (encA a).length := by
+  let P := keptMotionSystem m l K N encA encS init hinit read hread
+  let X a := keptMotionMeaning m l K N encA encS init hinit read hread a (Inv a) (V a) extra
+    (hV a) (hInv a)
+  let root (a : α) : Option ℕ ⊕ (ℕ ⊕ ℕ) := .inr (.inl (init a).ordinal)
+  let p a := P.par ((root a, []), a)
+  have hroot (a : α) : p a = (keptMotionContext (init a) (root a), root a) := rfl
+  have hlegal (a : α) : (X a).Legal (p a) := by
+    obtain ⟨hpos, hj⟩ := hgroup a
+    refine ⟨rfl, ?_, ?_⟩
+    · change (init a).producingGroup - 1 < groups (init a).budget
+      omega
+    · exact (hrootCharge a).trans ((Nat.le_add_left _ _).trans
+        (Nat.le_mul_of_pos_right _ (dyadicSlack_pos _ _)))
+  have hcalls (a : α) := (X a).calls (fun c _ k _ s _ =>
+    ⟨_, (motionStackProc m l K N).runsTo_raw c _ s⟩) (root a) [] (hlegal a) (hsourceInv a)
+  have hmodel (a : α) :
+      (X a).value (p a) (source a) = motionModel m l K N (read a) (p a) (source a) := by
+    refine (X a).value_eq_of_spec ?_ ?_ ⟨hlegal a, root a, [], rfl⟩ (hsourceInv a)
+    · intro c _ hk s _
+      exact motionModel_leaf m l K N (read a) c s hk
+    · intro c hc k hk s _
+      exact motionModel_runsTo m l K N (read a) (hnoop a) (hkeep a) s hk hc.1.2.1
+  let B a := B₀ a + V a + Nat.log2 (encA a).length
+  have hbase : B₀ ≼ B := .of_le fun a => by dsimp [B]; omega
+  have hstate : V ≼ B := .of_le fun a => by dsimp [B]; omega
+  have hlog : (fun a => Nat.log2 (encA a).length) ≼ B := .of_le fun a => by dsimp [B]; omega
+  have hrootSpace : ComputableInSpace root encA encKeptMotionRequest
+      (fun a => Nat.log2 (encA a).length) :=
+    budget_sumInr (budget_sumInl (encKeptVisitInput_ordinal_budget hinit))
+  have hinput := budget_prod (hrootSpace.weaken hlog) (hsource.weaken hbase)
+  have hspace := P.computableInSpace (b := 1) hinput (fun b => by cases b <;> decide) hcalls
+  have hclock : (fun a => (init a).budget) ≼ B := by
+    refine .trans ?_ hlog
+    simpa only [encUnary_apply, List.length_replicate] using
+      (encKeptVisitInput_budget_budget hinit).length_le
+  let D := 3 * ((descriptorKeptMotionProc_saves m l K N).choose + extra) + 16
+  have hclock' : (fun a => (init a).budget + 1) ≼ B := hclock.add (.const 1 _)
+  have hframe : (fun a => (X a).W) ≼ B := hstate.add (hclock'.const_mul D)
+  have hneed : (fun a => (X a).need (p a)) ≼ B := by
+    refine .trans (.of_le fun a => ?_) (hclock'.const_mul (D * 6))
+    change D * motionRank (p a) ≤ (D * 6) * ((init a).budget + 1)
+    rw [Nat.mul_assoc]
+    apply Nat.mul_le_mul_left
+    rw [hroot]
+    unfold motionRank
+    split
+    · exact Nat.sub_le _ _
+    · exact Nat.zero_le _
+  refine (hspace.weaken ((((BigOLe.refl B).add hframe).add hneed).add hlog)).of_enc_eq ?_
+  intro a
+  apply congrArg (encPair encBool encS)
+  symm
+  change (X a).value (p a) (source a) = _
+  rw [hmodel, hroot]
+  have hj : (init a).producingGroup - 1 + 1 = (init a).producingGroup := by
+    have := (hgroup a).1
+    omega
+  change descriptorOrdinalMotion m l K N (init a).budget
+      (motionRetention (read a) (init a).budget) (motionImmediate (read a) (init a).budget)
+      ((init a).producingGroup - 1 + 1) (init a).ordinal (source a) = _
+  rw [hj]
+  rfl
 
 open Classical in
 /-- The recursive terminal motion reaches the retained position of the requested list. Only

@@ -29,6 +29,8 @@ The cursor changes only in the leaves and is shared by the search.
 
 ## Main results
 
+* `exactTerminal_inSpace` and `exactTerminal_eq_pos`: native forward motion to the mathematical
+  endpoint of a numbered exact descriptor.
 * `DescriptorTour.frame_length_le` and `DescriptorTour.request_length_le`: the binary frame and
   admitted request lengths in terms of the descriptor count, in-degree and start bound.
 * `DescriptorTour.firstCandidate_inSpace` and `DescriptorTour.nextCandidate_inSpace`: enumerating
@@ -318,6 +320,33 @@ theorem exactOracle_inSpace :
     (budget_ite hunvisit (budget_moveAnswer hr) hidentity)).of_enc_eq ?_
   rintro ⟨⟨c, q, x⟩, a⟩
   cases q <;> rfl
+
+/-- A forward terminal descriptor needs the row context and binary descriptor index, framed
+before the binary cursor. -/
+noncomputable abbrev encExactTerminalRegisters : LeafContext m × ℕ × ℕ ↪ List Bool :=
+  encPair encLeafContext (encPair encNat encNat)
+
+/-- Follow a numbered exact descriptor. The terminal caller gets a success bit and the next
+cursor. The raw visit still checks the descriptor and both endpoint masks. -/
+noncomputable def exactTerminal (c : LeafContext m) (i x : ℕ) : Bool × ℕ :=
+  let r := visit F a {p with roof := c.roof} c.task N c.clock c.slack
+    c.modulus c.environment i x
+  (r.1.isSome, r.2)
+
+/-- The terminal leaf uses the exact visit's native workspace and returns a Boolean answer. -/
+theorem exactTerminal_inSpace :
+    ComputableInSpace (fun ((c, i, x), a) => exactTerminal F a p N c i x)
+      (encPair (encExactTerminalRegisters (m := m)) enc) (encPair encBool encNat)
+      fun (reg, a) => (encExactTerminalRegisters reg).length + Nat.log2 (enc a).length := by
+  let er := encExactTerminalRegisters (m := m)
+  let S (x : (LeafContext m × ℕ × ℕ) × α) := (er x.1).length + Nat.log2 (enc x.2).length
+  have hcover : CoversContext er enc S := .refl _
+  have hinput : (fun x => Nat.log2 (enc x.2).length) ≼ S := .of_le fun _ => Nat.le_add_left _ _
+  have hregs := budget_registers hcover
+  have hv := budget_let (S := fun a => Nat.log2 (enc a).length)
+    (budget_numbered N hregs.fst' hregs.snd'.fst' hregs.snd'.snd')
+    (exactVisit_inSpace F p N) hcover hinput
+  exact budget_prod (budget_optionIsSome hv.fst') hv.snd'
 
 /-- The oracle returns a port of bounded encoded length and keeps the cursor within the field
 modulus. -/
@@ -1878,5 +1907,38 @@ theorem exactTour_step_iff_pos (i : ℕ) (x y : ZMod P) (hP : F.dim a ≤ P)
     exact ⟨q, q, hq, rfl⟩
   · rintro ⟨q, _, hq, rfl⟩
     exact ⟨_, hq⟩
+
+/-- The terminal interpreter gives the mathematical endpoint of an exact descriptor. An absent
+endpoint returns failure with the source cursor. -/
+theorem exactTerminal_eq_pos (i : ℕ) (x : ZMod P) (hP : F.dim a ≤ P)
+    (hkind : (Desc.ofNat HP.m N d i).kind = .exact)
+    (hb : ∀ x q, Q.base x q = F.basePort a P x q.val) :
+    exactTerminal F a p N ⟨.ofTask τ, p.roof, M, d, P, ofEnv σ⟩ i x.val =
+      ((Desc.ofNat HP.m N d i).pos Q p τ M d σ x).elim (false, x.val)
+        (fun y => (true, y.val)) := by
+  let D := Desc.ofNat HP.m N d i
+  have hs (y : ZMod P) := D.exactVisit_eq_some_iff F a hkind p Q τ M d σ x y hP (hb _ _)
+  let r := D.exactVisit F a p (.ofTask τ) N M d P (ofEnv σ) x.val
+  change (r.1.isSome, r.2) = (D.pos Q p τ M d σ x).elim (false, x.val) _
+  cases hy : D.pos Q p τ M d σ x with
+  | some y =>
+    obtain ⟨q, hq⟩ := (hs y).mp hy
+    change r = (some q, y.val) at hq
+    rw [hq]
+    rfl
+  | none =>
+    rcases hr : r with ⟨_ | q, z⟩
+    · have hnone : r.1 = none := congrArg Prod.fst hr
+      have h := D.exactVisit_of_none F a p (.ofTask τ) N M d P (ofEnv σ) x.val hnone
+      change r = (none, x.val) at h
+      have hz : z = x.val := congrArg Prod.snd (hr.symm.trans h)
+      subst z
+      rfl
+    · obtain ⟨hz, -⟩ := D.exactVisit_bounds F a p (.ofTask τ) N M d P (ofEnv σ) x.val hr
+      have h := (hs (z : ZMod P)).mpr ⟨q, by
+        rw [ZMod.val_natCast_of_lt (hz.trans_le hP)]
+        exact hr⟩
+      rw [hy] at h
+      cases h
 
 end Matrix.HierarchyParams.H4RankEnvironment.DescriptorTour
