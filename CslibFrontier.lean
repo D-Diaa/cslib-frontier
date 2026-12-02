@@ -532,6 +532,7 @@ public import CslibFrontier.Computability.PCP.TwoProverGame.LowIndividualDegree.
 public import CslibFrontier.Foundations.Combinatorics.SetFamily.ShadowDegeneracy
 public import CslibFrontier.DataStructure.BTree.Comparisons.Query
 public import CslibFrontier.Computability.TreeEval.Ary.Packed.RawControllerNative
+public import CslibFrontier.Crypto.Protocols.KZG
 public import CslibFrontier.Computability.PCP.TwoProverGame.Symmetrize
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Diagram.Bits
 public import CslibFrontier.DataStructure.PriorityQueue.BinaryHeap.Order
