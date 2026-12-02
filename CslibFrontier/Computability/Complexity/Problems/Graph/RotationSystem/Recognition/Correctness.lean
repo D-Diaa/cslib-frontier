@@ -7,10 +7,11 @@ Authors: Erik Demaine
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.RecoveryInvariants
+public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.Recovery
 import CslibFrontier.Computability.Complexity.Problems.Graph.DartConnectivity
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.HananiTutte
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.EmbeddingNecessity
+import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.RecoveryInvariants
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.ReferenceMovePerturbation
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.SubdivisionContraction
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.SplitFeasibility
@@ -168,7 +169,7 @@ private theorem nextCandidate_exists_of_consecutive {I : FixedRotationInput} (hI
         Realizes I r ∧ Consecutive r (block ++ [d]) := by
   obtain ⟨r, hr, hR, hcon⟩ := h
   obtain ⟨e, he⟩ := hremaining
-  obtain ⟨d, hd, hnew, hc⟩ := hcon.exists_append hne hnd hb ⟨e, mem_remaining.mp he⟩
+  obtain ⟨d, hd, hnew, hc⟩ := hcon.exists_append hne hb ⟨e, mem_remaining.mp he⟩
   have append_mem {a : ℕ} (ha : a ∈ remaining I v block) :
       ∀ q ∈ block ++ [a], q ∈ fiber I.graph v := by
     intro q hq
