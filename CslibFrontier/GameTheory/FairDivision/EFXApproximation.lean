@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.GameTheory.FairDivision.EFX
+import all CslibFrontier.GameTheory.FairDivision.EFX
 public import Mathlib.Algebra.Order.Archimedean.Real.Basic
 import Mathlib.Algebra.Order.Archimedean.Basic
 import Mathlib.Tactic.FinCases
@@ -237,84 +238,80 @@ private theorem improves_dominates {K : ℕ} (hK : 6 ≤ K) (b a : Allocation)
 
 
 
-private def checked (offset count : ℕ) : Bool :=
-  (List.range count).all fun i => decide (verified (offset+i))
+private def checked (offset : ℕ) : Bool :=
+  checkInterval (fun i => decide (verified i)) 12 offset
 
 section Certificate
 
--- Each block traverses a list of 4096 ownership functions, hence this recursion stack bound.
--- `decide +kernel` uses ordinary kernel reduction, without native evaluation or extra axioms.
-set_option maxRecDepth 32768
-
-private theorem block0 : checked (0 * 4096) 4096 = true := by decide +kernel
-private theorem block1 : checked (1 * 4096) 4096 = true := by decide +kernel
-private theorem block2 : checked (2 * 4096) 4096 = true := by decide +kernel
-private theorem block3 : checked (3 * 4096) 4096 = true := by decide +kernel
-private theorem block4 : checked (4 * 4096) 4096 = true := by decide +kernel
-private theorem block5 : checked (5 * 4096) 4096 = true := by decide +kernel
-private theorem block6 : checked (6 * 4096) 4096 = true := by decide +kernel
-private theorem block7 : checked (7 * 4096) 4096 = true := by decide +kernel
-private theorem block8 : checked (8 * 4096) 4096 = true := by decide +kernel
-private theorem block9 : checked (9 * 4096) 4096 = true := by decide +kernel
-private theorem block10 : checked (10 * 4096) 4096 = true := by decide +kernel
-private theorem block11 : checked (11 * 4096) 4096 = true := by decide +kernel
-private theorem block12 : checked (12 * 4096) 4096 = true := by decide +kernel
-private theorem block13 : checked (13 * 4096) 4096 = true := by decide +kernel
-private theorem block14 : checked (14 * 4096) 4096 = true := by decide +kernel
-private theorem block15 : checked (15 * 4096) 4096 = true := by decide +kernel
-private theorem block16 : checked (16 * 4096) 4096 = true := by decide +kernel
-private theorem block17 : checked (17 * 4096) 4096 = true := by decide +kernel
-private theorem block18 : checked (18 * 4096) 4096 = true := by decide +kernel
-private theorem block19 : checked (19 * 4096) 4096 = true := by decide +kernel
-private theorem block20 : checked (20 * 4096) 4096 = true := by decide +kernel
-private theorem block21 : checked (21 * 4096) 4096 = true := by decide +kernel
-private theorem block22 : checked (22 * 4096) 4096 = true := by decide +kernel
-private theorem block23 : checked (23 * 4096) 4096 = true := by decide +kernel
-private theorem block24 : checked (24 * 4096) 4096 = true := by decide +kernel
-private theorem block25 : checked (25 * 4096) 4096 = true := by decide +kernel
-private theorem block26 : checked (26 * 4096) 4096 = true := by decide +kernel
-private theorem block27 : checked (27 * 4096) 4096 = true := by decide +kernel
-private theorem block28 : checked (28 * 4096) 4096 = true := by decide +kernel
-private theorem block29 : checked (29 * 4096) 4096 = true := by decide +kernel
-private theorem block30 : checked (30 * 4096) 4096 = true := by decide +kernel
-private theorem block31 : checked (31 * 4096) 4096 = true := by decide +kernel
-private theorem block32 : checked (32 * 4096) 4096 = true := by decide +kernel
-private theorem block33 : checked (33 * 4096) 4096 = true := by decide +kernel
-private theorem block34 : checked (34 * 4096) 4096 = true := by decide +kernel
-private theorem block35 : checked (35 * 4096) 4096 = true := by decide +kernel
-private theorem block36 : checked (36 * 4096) 4096 = true := by decide +kernel
-private theorem block37 : checked (37 * 4096) 4096 = true := by decide +kernel
-private theorem block38 : checked (38 * 4096) 4096 = true := by decide +kernel
-private theorem block39 : checked (39 * 4096) 4096 = true := by decide +kernel
-private theorem block40 : checked (40 * 4096) 4096 = true := by decide +kernel
-private theorem block41 : checked (41 * 4096) 4096 = true := by decide +kernel
-private theorem block42 : checked (42 * 4096) 4096 = true := by decide +kernel
-private theorem block43 : checked (43 * 4096) 4096 = true := by decide +kernel
-private theorem block44 : checked (44 * 4096) 4096 = true := by decide +kernel
-private theorem block45 : checked (45 * 4096) 4096 = true := by decide +kernel
-private theorem block46 : checked (46 * 4096) 4096 = true := by decide +kernel
-private theorem block47 : checked (47 * 4096) 4096 = true := by decide +kernel
-private theorem block48 : checked (48 * 4096) 4096 = true := by decide +kernel
-private theorem block49 : checked (49 * 4096) 4096 = true := by decide +kernel
-private theorem block50 : checked (50 * 4096) 4096 = true := by decide +kernel
-private theorem block51 : checked (51 * 4096) 4096 = true := by decide +kernel
-private theorem block52 : checked (52 * 4096) 4096 = true := by decide +kernel
-private theorem block53 : checked (53 * 4096) 4096 = true := by decide +kernel
-private theorem block54 : checked (54 * 4096) 4096 = true := by decide +kernel
-private theorem block55 : checked (55 * 4096) 4096 = true := by decide +kernel
-private theorem block56 : checked (56 * 4096) 4096 = true := by decide +kernel
-private theorem block57 : checked (57 * 4096) 4096 = true := by decide +kernel
-private theorem block58 : checked (58 * 4096) 4096 = true := by decide +kernel
-private theorem block59 : checked (59 * 4096) 4096 = true := by decide +kernel
-private theorem block60 : checked (60 * 4096) 4096 = true := by decide +kernel
-private theorem block61 : checked (61 * 4096) 4096 = true := by decide +kernel
-private theorem block62 : checked (62 * 4096) 4096 = true := by decide +kernel
-private theorem block63 : checked (63 * 4096) 4096 = true := by decide +kernel
+private theorem block0 : checked (0 * 4096) = true := by decide +kernel
+private theorem block1 : checked (1 * 4096) = true := by decide +kernel
+private theorem block2 : checked (2 * 4096) = true := by decide +kernel
+private theorem block3 : checked (3 * 4096) = true := by decide +kernel
+private theorem block4 : checked (4 * 4096) = true := by decide +kernel
+private theorem block5 : checked (5 * 4096) = true := by decide +kernel
+private theorem block6 : checked (6 * 4096) = true := by decide +kernel
+private theorem block7 : checked (7 * 4096) = true := by decide +kernel
+private theorem block8 : checked (8 * 4096) = true := by decide +kernel
+private theorem block9 : checked (9 * 4096) = true := by decide +kernel
+private theorem block10 : checked (10 * 4096) = true := by decide +kernel
+private theorem block11 : checked (11 * 4096) = true := by decide +kernel
+private theorem block12 : checked (12 * 4096) = true := by decide +kernel
+private theorem block13 : checked (13 * 4096) = true := by decide +kernel
+private theorem block14 : checked (14 * 4096) = true := by decide +kernel
+private theorem block15 : checked (15 * 4096) = true := by decide +kernel
+private theorem block16 : checked (16 * 4096) = true := by decide +kernel
+private theorem block17 : checked (17 * 4096) = true := by decide +kernel
+private theorem block18 : checked (18 * 4096) = true := by decide +kernel
+private theorem block19 : checked (19 * 4096) = true := by decide +kernel
+private theorem block20 : checked (20 * 4096) = true := by decide +kernel
+private theorem block21 : checked (21 * 4096) = true := by decide +kernel
+private theorem block22 : checked (22 * 4096) = true := by decide +kernel
+private theorem block23 : checked (23 * 4096) = true := by decide +kernel
+private theorem block24 : checked (24 * 4096) = true := by decide +kernel
+private theorem block25 : checked (25 * 4096) = true := by decide +kernel
+private theorem block26 : checked (26 * 4096) = true := by decide +kernel
+private theorem block27 : checked (27 * 4096) = true := by decide +kernel
+private theorem block28 : checked (28 * 4096) = true := by decide +kernel
+private theorem block29 : checked (29 * 4096) = true := by decide +kernel
+private theorem block30 : checked (30 * 4096) = true := by decide +kernel
+private theorem block31 : checked (31 * 4096) = true := by decide +kernel
+private theorem block32 : checked (32 * 4096) = true := by decide +kernel
+private theorem block33 : checked (33 * 4096) = true := by decide +kernel
+private theorem block34 : checked (34 * 4096) = true := by decide +kernel
+private theorem block35 : checked (35 * 4096) = true := by decide +kernel
+private theorem block36 : checked (36 * 4096) = true := by decide +kernel
+private theorem block37 : checked (37 * 4096) = true := by decide +kernel
+private theorem block38 : checked (38 * 4096) = true := by decide +kernel
+private theorem block39 : checked (39 * 4096) = true := by decide +kernel
+private theorem block40 : checked (40 * 4096) = true := by decide +kernel
+private theorem block41 : checked (41 * 4096) = true := by decide +kernel
+private theorem block42 : checked (42 * 4096) = true := by decide +kernel
+private theorem block43 : checked (43 * 4096) = true := by decide +kernel
+private theorem block44 : checked (44 * 4096) = true := by decide +kernel
+private theorem block45 : checked (45 * 4096) = true := by decide +kernel
+private theorem block46 : checked (46 * 4096) = true := by decide +kernel
+private theorem block47 : checked (47 * 4096) = true := by decide +kernel
+private theorem block48 : checked (48 * 4096) = true := by decide +kernel
+private theorem block49 : checked (49 * 4096) = true := by decide +kernel
+private theorem block50 : checked (50 * 4096) = true := by decide +kernel
+private theorem block51 : checked (51 * 4096) = true := by decide +kernel
+private theorem block52 : checked (52 * 4096) = true := by decide +kernel
+private theorem block53 : checked (53 * 4096) = true := by decide +kernel
+private theorem block54 : checked (54 * 4096) = true := by decide +kernel
+private theorem block55 : checked (55 * 4096) = true := by decide +kernel
+private theorem block56 : checked (56 * 4096) = true := by decide +kernel
+private theorem block57 : checked (57 * 4096) = true := by decide +kernel
+private theorem block58 : checked (58 * 4096) = true := by decide +kernel
+private theorem block59 : checked (59 * 4096) = true := by decide +kernel
+private theorem block60 : checked (60 * 4096) = true := by decide +kernel
+private theorem block61 : checked (61 * 4096) = true := by decide +kernel
+private theorem block62 : checked (62 * 4096) = true := by decide +kernel
+private theorem block63 : checked (63 * 4096) = true := by decide +kernel
 
 end Certificate
 
 private theorem verified_all (n : Fin 262144) : verified n.val := by
-  have h : ∀ b : Fin 64, checked (b.val * 4096) 4096 = true := by
+  have h : ∀ b : Fin 64, checked (b.val * 4096) = true := by
     intro b
     fin_cases b
     · exact block0
@@ -382,8 +379,8 @@ private theorem verified_all (n : Fin 262144) : verified n.val := by
     · exact block62
     · exact block63
   have hc := h ⟨n.val / 4096, by omega⟩
-  have hi : n.val % 4096 ∈ List.range 4096 := List.mem_range.mpr (Nat.mod_lt _ (by decide))
-  have hv := of_decide_eq_true (List.all_eq_true.mp hc (n.val % 4096) hi)
+  have hv := of_decide_eq_true (checkInterval_sound (fun i => decide (verified i)) 12
+    (n.val / 4096 * 4096) (n.val % 4096) (Nat.mod_lt _ (by decide)) hc)
   change verified (n.val / 4096 * 4096 + n.val % 4096) at hv
   have heq : n.val / 4096 * 4096 + n.val % 4096 = n.val := by omega
   rwa [heq] at hv

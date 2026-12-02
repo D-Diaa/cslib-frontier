@@ -88,6 +88,31 @@ instance {Agent Good : Type*} [Fintype Agent] [Fintype Good]
   unfold ParetoDominates
   infer_instance
 
+/-- Check a power-of-two interval by splitting it in half. The recursion depth is
+logarithmic in the number of cases. -/
+private def checkInterval (test : ℕ → Bool) : ℕ → ℕ → Bool
+  | 0, offset => test offset
+  | depth + 1, offset =>
+    checkInterval test depth offset && checkInterval test depth (offset + 2 ^ depth)
+
+private theorem checkInterval_sound (test : ℕ → Bool) (depth offset i : ℕ)
+    (hi : i < 2 ^ depth) (h : checkInterval test depth offset = true) :
+    test (offset + i) = true := by
+  induction depth generalizing offset i with
+  | zero =>
+    have he : i = 0 := by simpa using hi
+    simpa [he, checkInterval] using h
+  | succ depth ih =>
+    rw [checkInterval, Bool.and_eq_true] at h
+    by_cases hlt : i < 2 ^ depth
+    · exact ih offset i hlt h.1
+    · have hRest : i - 2 ^ depth < 2 ^ depth := by
+        rw [pow_succ] at hi
+        omega
+      have he : offset + 2 ^ depth + (i - 2 ^ depth) = offset + i := by omega
+      rw [← he]
+      exact ih _ _ hRest h.2
+
 namespace PositiveCounterexample
 
 /-- The four-agent, eight-good valuation table of Mahabadi, Ramakrishnan and Tarnawski,
@@ -141,271 +166,270 @@ private instance (n : ℕ) : Decidable (verified n) := by
 
 section FiniteCertificate
 
--- The finite universal decider traverses 256 allocations in each block.
--- A local recursion allowance accommodates that traversal; evaluation stays in the kernel.
-set_option maxRecDepth 2048
+private def checked (offset : ℕ) : Bool :=
+  checkInterval (fun i => decide (verified i)) 8 offset
 
-private theorem block0 : ∀ i : Fin 256, verified (0 * 256 + i.val) := by decide
-private theorem block1 : ∀ i : Fin 256, verified (1 * 256 + i.val) := by decide
-private theorem block2 : ∀ i : Fin 256, verified (2 * 256 + i.val) := by decide
-private theorem block3 : ∀ i : Fin 256, verified (3 * 256 + i.val) := by decide
-private theorem block4 : ∀ i : Fin 256, verified (4 * 256 + i.val) := by decide
-private theorem block5 : ∀ i : Fin 256, verified (5 * 256 + i.val) := by decide
-private theorem block6 : ∀ i : Fin 256, verified (6 * 256 + i.val) := by decide
-private theorem block7 : ∀ i : Fin 256, verified (7 * 256 + i.val) := by decide
-private theorem block8 : ∀ i : Fin 256, verified (8 * 256 + i.val) := by decide
-private theorem block9 : ∀ i : Fin 256, verified (9 * 256 + i.val) := by decide
-private theorem block10 : ∀ i : Fin 256, verified (10 * 256 + i.val) := by decide
-private theorem block11 : ∀ i : Fin 256, verified (11 * 256 + i.val) := by decide
-private theorem block12 : ∀ i : Fin 256, verified (12 * 256 + i.val) := by decide
-private theorem block13 : ∀ i : Fin 256, verified (13 * 256 + i.val) := by decide
-private theorem block14 : ∀ i : Fin 256, verified (14 * 256 + i.val) := by decide
-private theorem block15 : ∀ i : Fin 256, verified (15 * 256 + i.val) := by decide
-private theorem block16 : ∀ i : Fin 256, verified (16 * 256 + i.val) := by decide
-private theorem block17 : ∀ i : Fin 256, verified (17 * 256 + i.val) := by decide
-private theorem block18 : ∀ i : Fin 256, verified (18 * 256 + i.val) := by decide
-private theorem block19 : ∀ i : Fin 256, verified (19 * 256 + i.val) := by decide
-private theorem block20 : ∀ i : Fin 256, verified (20 * 256 + i.val) := by decide
-private theorem block21 : ∀ i : Fin 256, verified (21 * 256 + i.val) := by decide
-private theorem block22 : ∀ i : Fin 256, verified (22 * 256 + i.val) := by decide
-private theorem block23 : ∀ i : Fin 256, verified (23 * 256 + i.val) := by decide
-private theorem block24 : ∀ i : Fin 256, verified (24 * 256 + i.val) := by decide
-private theorem block25 : ∀ i : Fin 256, verified (25 * 256 + i.val) := by decide
-private theorem block26 : ∀ i : Fin 256, verified (26 * 256 + i.val) := by decide
-private theorem block27 : ∀ i : Fin 256, verified (27 * 256 + i.val) := by decide
-private theorem block28 : ∀ i : Fin 256, verified (28 * 256 + i.val) := by decide
-private theorem block29 : ∀ i : Fin 256, verified (29 * 256 + i.val) := by decide
-private theorem block30 : ∀ i : Fin 256, verified (30 * 256 + i.val) := by decide
-private theorem block31 : ∀ i : Fin 256, verified (31 * 256 + i.val) := by decide
-private theorem block32 : ∀ i : Fin 256, verified (32 * 256 + i.val) := by decide
-private theorem block33 : ∀ i : Fin 256, verified (33 * 256 + i.val) := by decide
-private theorem block34 : ∀ i : Fin 256, verified (34 * 256 + i.val) := by decide
-private theorem block35 : ∀ i : Fin 256, verified (35 * 256 + i.val) := by decide
-private theorem block36 : ∀ i : Fin 256, verified (36 * 256 + i.val) := by decide
-private theorem block37 : ∀ i : Fin 256, verified (37 * 256 + i.val) := by decide
-private theorem block38 : ∀ i : Fin 256, verified (38 * 256 + i.val) := by decide
-private theorem block39 : ∀ i : Fin 256, verified (39 * 256 + i.val) := by decide
-private theorem block40 : ∀ i : Fin 256, verified (40 * 256 + i.val) := by decide
-private theorem block41 : ∀ i : Fin 256, verified (41 * 256 + i.val) := by decide
-private theorem block42 : ∀ i : Fin 256, verified (42 * 256 + i.val) := by decide
-private theorem block43 : ∀ i : Fin 256, verified (43 * 256 + i.val) := by decide
-private theorem block44 : ∀ i : Fin 256, verified (44 * 256 + i.val) := by decide
-private theorem block45 : ∀ i : Fin 256, verified (45 * 256 + i.val) := by decide
-private theorem block46 : ∀ i : Fin 256, verified (46 * 256 + i.val) := by decide
-private theorem block47 : ∀ i : Fin 256, verified (47 * 256 + i.val) := by decide
-private theorem block48 : ∀ i : Fin 256, verified (48 * 256 + i.val) := by decide
-private theorem block49 : ∀ i : Fin 256, verified (49 * 256 + i.val) := by decide
-private theorem block50 : ∀ i : Fin 256, verified (50 * 256 + i.val) := by decide
-private theorem block51 : ∀ i : Fin 256, verified (51 * 256 + i.val) := by decide
-private theorem block52 : ∀ i : Fin 256, verified (52 * 256 + i.val) := by decide
-private theorem block53 : ∀ i : Fin 256, verified (53 * 256 + i.val) := by decide
-private theorem block54 : ∀ i : Fin 256, verified (54 * 256 + i.val) := by decide
-private theorem block55 : ∀ i : Fin 256, verified (55 * 256 + i.val) := by decide
-private theorem block56 : ∀ i : Fin 256, verified (56 * 256 + i.val) := by decide
-private theorem block57 : ∀ i : Fin 256, verified (57 * 256 + i.val) := by decide
-private theorem block58 : ∀ i : Fin 256, verified (58 * 256 + i.val) := by decide
-private theorem block59 : ∀ i : Fin 256, verified (59 * 256 + i.val) := by decide
-private theorem block60 : ∀ i : Fin 256, verified (60 * 256 + i.val) := by decide
-private theorem block61 : ∀ i : Fin 256, verified (61 * 256 + i.val) := by decide
-private theorem block62 : ∀ i : Fin 256, verified (62 * 256 + i.val) := by decide
-private theorem block63 : ∀ i : Fin 256, verified (63 * 256 + i.val) := by decide
-private theorem block64 : ∀ i : Fin 256, verified (64 * 256 + i.val) := by decide
-private theorem block65 : ∀ i : Fin 256, verified (65 * 256 + i.val) := by decide
-private theorem block66 : ∀ i : Fin 256, verified (66 * 256 + i.val) := by decide
-private theorem block67 : ∀ i : Fin 256, verified (67 * 256 + i.val) := by decide
-private theorem block68 : ∀ i : Fin 256, verified (68 * 256 + i.val) := by decide
-private theorem block69 : ∀ i : Fin 256, verified (69 * 256 + i.val) := by decide
-private theorem block70 : ∀ i : Fin 256, verified (70 * 256 + i.val) := by decide
-private theorem block71 : ∀ i : Fin 256, verified (71 * 256 + i.val) := by decide
-private theorem block72 : ∀ i : Fin 256, verified (72 * 256 + i.val) := by decide
-private theorem block73 : ∀ i : Fin 256, verified (73 * 256 + i.val) := by decide
-private theorem block74 : ∀ i : Fin 256, verified (74 * 256 + i.val) := by decide
-private theorem block75 : ∀ i : Fin 256, verified (75 * 256 + i.val) := by decide
-private theorem block76 : ∀ i : Fin 256, verified (76 * 256 + i.val) := by decide
-private theorem block77 : ∀ i : Fin 256, verified (77 * 256 + i.val) := by decide
-private theorem block78 : ∀ i : Fin 256, verified (78 * 256 + i.val) := by decide
-private theorem block79 : ∀ i : Fin 256, verified (79 * 256 + i.val) := by decide
-private theorem block80 : ∀ i : Fin 256, verified (80 * 256 + i.val) := by decide
-private theorem block81 : ∀ i : Fin 256, verified (81 * 256 + i.val) := by decide
-private theorem block82 : ∀ i : Fin 256, verified (82 * 256 + i.val) := by decide
-private theorem block83 : ∀ i : Fin 256, verified (83 * 256 + i.val) := by decide
-private theorem block84 : ∀ i : Fin 256, verified (84 * 256 + i.val) := by decide
-private theorem block85 : ∀ i : Fin 256, verified (85 * 256 + i.val) := by decide
-private theorem block86 : ∀ i : Fin 256, verified (86 * 256 + i.val) := by decide
-private theorem block87 : ∀ i : Fin 256, verified (87 * 256 + i.val) := by decide
-private theorem block88 : ∀ i : Fin 256, verified (88 * 256 + i.val) := by decide
-private theorem block89 : ∀ i : Fin 256, verified (89 * 256 + i.val) := by decide
-private theorem block90 : ∀ i : Fin 256, verified (90 * 256 + i.val) := by decide
-private theorem block91 : ∀ i : Fin 256, verified (91 * 256 + i.val) := by decide
-private theorem block92 : ∀ i : Fin 256, verified (92 * 256 + i.val) := by decide
-private theorem block93 : ∀ i : Fin 256, verified (93 * 256 + i.val) := by decide
-private theorem block94 : ∀ i : Fin 256, verified (94 * 256 + i.val) := by decide
-private theorem block95 : ∀ i : Fin 256, verified (95 * 256 + i.val) := by decide
-private theorem block96 : ∀ i : Fin 256, verified (96 * 256 + i.val) := by decide
-private theorem block97 : ∀ i : Fin 256, verified (97 * 256 + i.val) := by decide
-private theorem block98 : ∀ i : Fin 256, verified (98 * 256 + i.val) := by decide
-private theorem block99 : ∀ i : Fin 256, verified (99 * 256 + i.val) := by decide
-private theorem block100 : ∀ i : Fin 256, verified (100 * 256 + i.val) := by decide
-private theorem block101 : ∀ i : Fin 256, verified (101 * 256 + i.val) := by decide
-private theorem block102 : ∀ i : Fin 256, verified (102 * 256 + i.val) := by decide
-private theorem block103 : ∀ i : Fin 256, verified (103 * 256 + i.val) := by decide
-private theorem block104 : ∀ i : Fin 256, verified (104 * 256 + i.val) := by decide
-private theorem block105 : ∀ i : Fin 256, verified (105 * 256 + i.val) := by decide
-private theorem block106 : ∀ i : Fin 256, verified (106 * 256 + i.val) := by decide
-private theorem block107 : ∀ i : Fin 256, verified (107 * 256 + i.val) := by decide
-private theorem block108 : ∀ i : Fin 256, verified (108 * 256 + i.val) := by decide
-private theorem block109 : ∀ i : Fin 256, verified (109 * 256 + i.val) := by decide
-private theorem block110 : ∀ i : Fin 256, verified (110 * 256 + i.val) := by decide
-private theorem block111 : ∀ i : Fin 256, verified (111 * 256 + i.val) := by decide
-private theorem block112 : ∀ i : Fin 256, verified (112 * 256 + i.val) := by decide
-private theorem block113 : ∀ i : Fin 256, verified (113 * 256 + i.val) := by decide
-private theorem block114 : ∀ i : Fin 256, verified (114 * 256 + i.val) := by decide
-private theorem block115 : ∀ i : Fin 256, verified (115 * 256 + i.val) := by decide
-private theorem block116 : ∀ i : Fin 256, verified (116 * 256 + i.val) := by decide
-private theorem block117 : ∀ i : Fin 256, verified (117 * 256 + i.val) := by decide
-private theorem block118 : ∀ i : Fin 256, verified (118 * 256 + i.val) := by decide
-private theorem block119 : ∀ i : Fin 256, verified (119 * 256 + i.val) := by decide
-private theorem block120 : ∀ i : Fin 256, verified (120 * 256 + i.val) := by decide
-private theorem block121 : ∀ i : Fin 256, verified (121 * 256 + i.val) := by decide
-private theorem block122 : ∀ i : Fin 256, verified (122 * 256 + i.val) := by decide
-private theorem block123 : ∀ i : Fin 256, verified (123 * 256 + i.val) := by decide
-private theorem block124 : ∀ i : Fin 256, verified (124 * 256 + i.val) := by decide
-private theorem block125 : ∀ i : Fin 256, verified (125 * 256 + i.val) := by decide
-private theorem block126 : ∀ i : Fin 256, verified (126 * 256 + i.val) := by decide
-private theorem block127 : ∀ i : Fin 256, verified (127 * 256 + i.val) := by decide
-private theorem block128 : ∀ i : Fin 256, verified (128 * 256 + i.val) := by decide
-private theorem block129 : ∀ i : Fin 256, verified (129 * 256 + i.val) := by decide
-private theorem block130 : ∀ i : Fin 256, verified (130 * 256 + i.val) := by decide
-private theorem block131 : ∀ i : Fin 256, verified (131 * 256 + i.val) := by decide
-private theorem block132 : ∀ i : Fin 256, verified (132 * 256 + i.val) := by decide
-private theorem block133 : ∀ i : Fin 256, verified (133 * 256 + i.val) := by decide
-private theorem block134 : ∀ i : Fin 256, verified (134 * 256 + i.val) := by decide
-private theorem block135 : ∀ i : Fin 256, verified (135 * 256 + i.val) := by decide
-private theorem block136 : ∀ i : Fin 256, verified (136 * 256 + i.val) := by decide
-private theorem block137 : ∀ i : Fin 256, verified (137 * 256 + i.val) := by decide
-private theorem block138 : ∀ i : Fin 256, verified (138 * 256 + i.val) := by decide
-private theorem block139 : ∀ i : Fin 256, verified (139 * 256 + i.val) := by decide
-private theorem block140 : ∀ i : Fin 256, verified (140 * 256 + i.val) := by decide
-private theorem block141 : ∀ i : Fin 256, verified (141 * 256 + i.val) := by decide
-private theorem block142 : ∀ i : Fin 256, verified (142 * 256 + i.val) := by decide
-private theorem block143 : ∀ i : Fin 256, verified (143 * 256 + i.val) := by decide
-private theorem block144 : ∀ i : Fin 256, verified (144 * 256 + i.val) := by decide
-private theorem block145 : ∀ i : Fin 256, verified (145 * 256 + i.val) := by decide
-private theorem block146 : ∀ i : Fin 256, verified (146 * 256 + i.val) := by decide
-private theorem block147 : ∀ i : Fin 256, verified (147 * 256 + i.val) := by decide
-private theorem block148 : ∀ i : Fin 256, verified (148 * 256 + i.val) := by decide
-private theorem block149 : ∀ i : Fin 256, verified (149 * 256 + i.val) := by decide
-private theorem block150 : ∀ i : Fin 256, verified (150 * 256 + i.val) := by decide
-private theorem block151 : ∀ i : Fin 256, verified (151 * 256 + i.val) := by decide
-private theorem block152 : ∀ i : Fin 256, verified (152 * 256 + i.val) := by decide
-private theorem block153 : ∀ i : Fin 256, verified (153 * 256 + i.val) := by decide
-private theorem block154 : ∀ i : Fin 256, verified (154 * 256 + i.val) := by decide
-private theorem block155 : ∀ i : Fin 256, verified (155 * 256 + i.val) := by decide
-private theorem block156 : ∀ i : Fin 256, verified (156 * 256 + i.val) := by decide
-private theorem block157 : ∀ i : Fin 256, verified (157 * 256 + i.val) := by decide
-private theorem block158 : ∀ i : Fin 256, verified (158 * 256 + i.val) := by decide
-private theorem block159 : ∀ i : Fin 256, verified (159 * 256 + i.val) := by decide
-private theorem block160 : ∀ i : Fin 256, verified (160 * 256 + i.val) := by decide
-private theorem block161 : ∀ i : Fin 256, verified (161 * 256 + i.val) := by decide
-private theorem block162 : ∀ i : Fin 256, verified (162 * 256 + i.val) := by decide
-private theorem block163 : ∀ i : Fin 256, verified (163 * 256 + i.val) := by decide
-private theorem block164 : ∀ i : Fin 256, verified (164 * 256 + i.val) := by decide
-private theorem block165 : ∀ i : Fin 256, verified (165 * 256 + i.val) := by decide
-private theorem block166 : ∀ i : Fin 256, verified (166 * 256 + i.val) := by decide
-private theorem block167 : ∀ i : Fin 256, verified (167 * 256 + i.val) := by decide
-private theorem block168 : ∀ i : Fin 256, verified (168 * 256 + i.val) := by decide
-private theorem block169 : ∀ i : Fin 256, verified (169 * 256 + i.val) := by decide
-private theorem block170 : ∀ i : Fin 256, verified (170 * 256 + i.val) := by decide
-private theorem block171 : ∀ i : Fin 256, verified (171 * 256 + i.val) := by decide
-private theorem block172 : ∀ i : Fin 256, verified (172 * 256 + i.val) := by decide
-private theorem block173 : ∀ i : Fin 256, verified (173 * 256 + i.val) := by decide
-private theorem block174 : ∀ i : Fin 256, verified (174 * 256 + i.val) := by decide
-private theorem block175 : ∀ i : Fin 256, verified (175 * 256 + i.val) := by decide
-private theorem block176 : ∀ i : Fin 256, verified (176 * 256 + i.val) := by decide
-private theorem block177 : ∀ i : Fin 256, verified (177 * 256 + i.val) := by decide
-private theorem block178 : ∀ i : Fin 256, verified (178 * 256 + i.val) := by decide
-private theorem block179 : ∀ i : Fin 256, verified (179 * 256 + i.val) := by decide
-private theorem block180 : ∀ i : Fin 256, verified (180 * 256 + i.val) := by decide
-private theorem block181 : ∀ i : Fin 256, verified (181 * 256 + i.val) := by decide
-private theorem block182 : ∀ i : Fin 256, verified (182 * 256 + i.val) := by decide
-private theorem block183 : ∀ i : Fin 256, verified (183 * 256 + i.val) := by decide
-private theorem block184 : ∀ i : Fin 256, verified (184 * 256 + i.val) := by decide
-private theorem block185 : ∀ i : Fin 256, verified (185 * 256 + i.val) := by decide
-private theorem block186 : ∀ i : Fin 256, verified (186 * 256 + i.val) := by decide
-private theorem block187 : ∀ i : Fin 256, verified (187 * 256 + i.val) := by decide
-private theorem block188 : ∀ i : Fin 256, verified (188 * 256 + i.val) := by decide
-private theorem block189 : ∀ i : Fin 256, verified (189 * 256 + i.val) := by decide
-private theorem block190 : ∀ i : Fin 256, verified (190 * 256 + i.val) := by decide
-private theorem block191 : ∀ i : Fin 256, verified (191 * 256 + i.val) := by decide
-private theorem block192 : ∀ i : Fin 256, verified (192 * 256 + i.val) := by decide
-private theorem block193 : ∀ i : Fin 256, verified (193 * 256 + i.val) := by decide
-private theorem block194 : ∀ i : Fin 256, verified (194 * 256 + i.val) := by decide
-private theorem block195 : ∀ i : Fin 256, verified (195 * 256 + i.val) := by decide
-private theorem block196 : ∀ i : Fin 256, verified (196 * 256 + i.val) := by decide
-private theorem block197 : ∀ i : Fin 256, verified (197 * 256 + i.val) := by decide
-private theorem block198 : ∀ i : Fin 256, verified (198 * 256 + i.val) := by decide
-private theorem block199 : ∀ i : Fin 256, verified (199 * 256 + i.val) := by decide
-private theorem block200 : ∀ i : Fin 256, verified (200 * 256 + i.val) := by decide
-private theorem block201 : ∀ i : Fin 256, verified (201 * 256 + i.val) := by decide
-private theorem block202 : ∀ i : Fin 256, verified (202 * 256 + i.val) := by decide
-private theorem block203 : ∀ i : Fin 256, verified (203 * 256 + i.val) := by decide
-private theorem block204 : ∀ i : Fin 256, verified (204 * 256 + i.val) := by decide
-private theorem block205 : ∀ i : Fin 256, verified (205 * 256 + i.val) := by decide
-private theorem block206 : ∀ i : Fin 256, verified (206 * 256 + i.val) := by decide
-private theorem block207 : ∀ i : Fin 256, verified (207 * 256 + i.val) := by decide
-private theorem block208 : ∀ i : Fin 256, verified (208 * 256 + i.val) := by decide
-private theorem block209 : ∀ i : Fin 256, verified (209 * 256 + i.val) := by decide
-private theorem block210 : ∀ i : Fin 256, verified (210 * 256 + i.val) := by decide
-private theorem block211 : ∀ i : Fin 256, verified (211 * 256 + i.val) := by decide
-private theorem block212 : ∀ i : Fin 256, verified (212 * 256 + i.val) := by decide
-private theorem block213 : ∀ i : Fin 256, verified (213 * 256 + i.val) := by decide
-private theorem block214 : ∀ i : Fin 256, verified (214 * 256 + i.val) := by decide
-private theorem block215 : ∀ i : Fin 256, verified (215 * 256 + i.val) := by decide
-private theorem block216 : ∀ i : Fin 256, verified (216 * 256 + i.val) := by decide
-private theorem block217 : ∀ i : Fin 256, verified (217 * 256 + i.val) := by decide
-private theorem block218 : ∀ i : Fin 256, verified (218 * 256 + i.val) := by decide
-private theorem block219 : ∀ i : Fin 256, verified (219 * 256 + i.val) := by decide
-private theorem block220 : ∀ i : Fin 256, verified (220 * 256 + i.val) := by decide
-private theorem block221 : ∀ i : Fin 256, verified (221 * 256 + i.val) := by decide
-private theorem block222 : ∀ i : Fin 256, verified (222 * 256 + i.val) := by decide
-private theorem block223 : ∀ i : Fin 256, verified (223 * 256 + i.val) := by decide
-private theorem block224 : ∀ i : Fin 256, verified (224 * 256 + i.val) := by decide
-private theorem block225 : ∀ i : Fin 256, verified (225 * 256 + i.val) := by decide
-private theorem block226 : ∀ i : Fin 256, verified (226 * 256 + i.val) := by decide
-private theorem block227 : ∀ i : Fin 256, verified (227 * 256 + i.val) := by decide
-private theorem block228 : ∀ i : Fin 256, verified (228 * 256 + i.val) := by decide
-private theorem block229 : ∀ i : Fin 256, verified (229 * 256 + i.val) := by decide
-private theorem block230 : ∀ i : Fin 256, verified (230 * 256 + i.val) := by decide
-private theorem block231 : ∀ i : Fin 256, verified (231 * 256 + i.val) := by decide
-private theorem block232 : ∀ i : Fin 256, verified (232 * 256 + i.val) := by decide
-private theorem block233 : ∀ i : Fin 256, verified (233 * 256 + i.val) := by decide
-private theorem block234 : ∀ i : Fin 256, verified (234 * 256 + i.val) := by decide
-private theorem block235 : ∀ i : Fin 256, verified (235 * 256 + i.val) := by decide
-private theorem block236 : ∀ i : Fin 256, verified (236 * 256 + i.val) := by decide
-private theorem block237 : ∀ i : Fin 256, verified (237 * 256 + i.val) := by decide
-private theorem block238 : ∀ i : Fin 256, verified (238 * 256 + i.val) := by decide
-private theorem block239 : ∀ i : Fin 256, verified (239 * 256 + i.val) := by decide
-private theorem block240 : ∀ i : Fin 256, verified (240 * 256 + i.val) := by decide
-private theorem block241 : ∀ i : Fin 256, verified (241 * 256 + i.val) := by decide
-private theorem block242 : ∀ i : Fin 256, verified (242 * 256 + i.val) := by decide
-private theorem block243 : ∀ i : Fin 256, verified (243 * 256 + i.val) := by decide
-private theorem block244 : ∀ i : Fin 256, verified (244 * 256 + i.val) := by decide
-private theorem block245 : ∀ i : Fin 256, verified (245 * 256 + i.val) := by decide
-private theorem block246 : ∀ i : Fin 256, verified (246 * 256 + i.val) := by decide
-private theorem block247 : ∀ i : Fin 256, verified (247 * 256 + i.val) := by decide
-private theorem block248 : ∀ i : Fin 256, verified (248 * 256 + i.val) := by decide
-private theorem block249 : ∀ i : Fin 256, verified (249 * 256 + i.val) := by decide
-private theorem block250 : ∀ i : Fin 256, verified (250 * 256 + i.val) := by decide
-private theorem block251 : ∀ i : Fin 256, verified (251 * 256 + i.val) := by decide
-private theorem block252 : ∀ i : Fin 256, verified (252 * 256 + i.val) := by decide
-private theorem block253 : ∀ i : Fin 256, verified (253 * 256 + i.val) := by decide
-private theorem block254 : ∀ i : Fin 256, verified (254 * 256 + i.val) := by decide
-private theorem block255 : ∀ i : Fin 256, verified (255 * 256 + i.val) := by decide
+private theorem block0 : checked (0 * 256) = true := by decide +kernel
+private theorem block1 : checked (1 * 256) = true := by decide +kernel
+private theorem block2 : checked (2 * 256) = true := by decide +kernel
+private theorem block3 : checked (3 * 256) = true := by decide +kernel
+private theorem block4 : checked (4 * 256) = true := by decide +kernel
+private theorem block5 : checked (5 * 256) = true := by decide +kernel
+private theorem block6 : checked (6 * 256) = true := by decide +kernel
+private theorem block7 : checked (7 * 256) = true := by decide +kernel
+private theorem block8 : checked (8 * 256) = true := by decide +kernel
+private theorem block9 : checked (9 * 256) = true := by decide +kernel
+private theorem block10 : checked (10 * 256) = true := by decide +kernel
+private theorem block11 : checked (11 * 256) = true := by decide +kernel
+private theorem block12 : checked (12 * 256) = true := by decide +kernel
+private theorem block13 : checked (13 * 256) = true := by decide +kernel
+private theorem block14 : checked (14 * 256) = true := by decide +kernel
+private theorem block15 : checked (15 * 256) = true := by decide +kernel
+private theorem block16 : checked (16 * 256) = true := by decide +kernel
+private theorem block17 : checked (17 * 256) = true := by decide +kernel
+private theorem block18 : checked (18 * 256) = true := by decide +kernel
+private theorem block19 : checked (19 * 256) = true := by decide +kernel
+private theorem block20 : checked (20 * 256) = true := by decide +kernel
+private theorem block21 : checked (21 * 256) = true := by decide +kernel
+private theorem block22 : checked (22 * 256) = true := by decide +kernel
+private theorem block23 : checked (23 * 256) = true := by decide +kernel
+private theorem block24 : checked (24 * 256) = true := by decide +kernel
+private theorem block25 : checked (25 * 256) = true := by decide +kernel
+private theorem block26 : checked (26 * 256) = true := by decide +kernel
+private theorem block27 : checked (27 * 256) = true := by decide +kernel
+private theorem block28 : checked (28 * 256) = true := by decide +kernel
+private theorem block29 : checked (29 * 256) = true := by decide +kernel
+private theorem block30 : checked (30 * 256) = true := by decide +kernel
+private theorem block31 : checked (31 * 256) = true := by decide +kernel
+private theorem block32 : checked (32 * 256) = true := by decide +kernel
+private theorem block33 : checked (33 * 256) = true := by decide +kernel
+private theorem block34 : checked (34 * 256) = true := by decide +kernel
+private theorem block35 : checked (35 * 256) = true := by decide +kernel
+private theorem block36 : checked (36 * 256) = true := by decide +kernel
+private theorem block37 : checked (37 * 256) = true := by decide +kernel
+private theorem block38 : checked (38 * 256) = true := by decide +kernel
+private theorem block39 : checked (39 * 256) = true := by decide +kernel
+private theorem block40 : checked (40 * 256) = true := by decide +kernel
+private theorem block41 : checked (41 * 256) = true := by decide +kernel
+private theorem block42 : checked (42 * 256) = true := by decide +kernel
+private theorem block43 : checked (43 * 256) = true := by decide +kernel
+private theorem block44 : checked (44 * 256) = true := by decide +kernel
+private theorem block45 : checked (45 * 256) = true := by decide +kernel
+private theorem block46 : checked (46 * 256) = true := by decide +kernel
+private theorem block47 : checked (47 * 256) = true := by decide +kernel
+private theorem block48 : checked (48 * 256) = true := by decide +kernel
+private theorem block49 : checked (49 * 256) = true := by decide +kernel
+private theorem block50 : checked (50 * 256) = true := by decide +kernel
+private theorem block51 : checked (51 * 256) = true := by decide +kernel
+private theorem block52 : checked (52 * 256) = true := by decide +kernel
+private theorem block53 : checked (53 * 256) = true := by decide +kernel
+private theorem block54 : checked (54 * 256) = true := by decide +kernel
+private theorem block55 : checked (55 * 256) = true := by decide +kernel
+private theorem block56 : checked (56 * 256) = true := by decide +kernel
+private theorem block57 : checked (57 * 256) = true := by decide +kernel
+private theorem block58 : checked (58 * 256) = true := by decide +kernel
+private theorem block59 : checked (59 * 256) = true := by decide +kernel
+private theorem block60 : checked (60 * 256) = true := by decide +kernel
+private theorem block61 : checked (61 * 256) = true := by decide +kernel
+private theorem block62 : checked (62 * 256) = true := by decide +kernel
+private theorem block63 : checked (63 * 256) = true := by decide +kernel
+private theorem block64 : checked (64 * 256) = true := by decide +kernel
+private theorem block65 : checked (65 * 256) = true := by decide +kernel
+private theorem block66 : checked (66 * 256) = true := by decide +kernel
+private theorem block67 : checked (67 * 256) = true := by decide +kernel
+private theorem block68 : checked (68 * 256) = true := by decide +kernel
+private theorem block69 : checked (69 * 256) = true := by decide +kernel
+private theorem block70 : checked (70 * 256) = true := by decide +kernel
+private theorem block71 : checked (71 * 256) = true := by decide +kernel
+private theorem block72 : checked (72 * 256) = true := by decide +kernel
+private theorem block73 : checked (73 * 256) = true := by decide +kernel
+private theorem block74 : checked (74 * 256) = true := by decide +kernel
+private theorem block75 : checked (75 * 256) = true := by decide +kernel
+private theorem block76 : checked (76 * 256) = true := by decide +kernel
+private theorem block77 : checked (77 * 256) = true := by decide +kernel
+private theorem block78 : checked (78 * 256) = true := by decide +kernel
+private theorem block79 : checked (79 * 256) = true := by decide +kernel
+private theorem block80 : checked (80 * 256) = true := by decide +kernel
+private theorem block81 : checked (81 * 256) = true := by decide +kernel
+private theorem block82 : checked (82 * 256) = true := by decide +kernel
+private theorem block83 : checked (83 * 256) = true := by decide +kernel
+private theorem block84 : checked (84 * 256) = true := by decide +kernel
+private theorem block85 : checked (85 * 256) = true := by decide +kernel
+private theorem block86 : checked (86 * 256) = true := by decide +kernel
+private theorem block87 : checked (87 * 256) = true := by decide +kernel
+private theorem block88 : checked (88 * 256) = true := by decide +kernel
+private theorem block89 : checked (89 * 256) = true := by decide +kernel
+private theorem block90 : checked (90 * 256) = true := by decide +kernel
+private theorem block91 : checked (91 * 256) = true := by decide +kernel
+private theorem block92 : checked (92 * 256) = true := by decide +kernel
+private theorem block93 : checked (93 * 256) = true := by decide +kernel
+private theorem block94 : checked (94 * 256) = true := by decide +kernel
+private theorem block95 : checked (95 * 256) = true := by decide +kernel
+private theorem block96 : checked (96 * 256) = true := by decide +kernel
+private theorem block97 : checked (97 * 256) = true := by decide +kernel
+private theorem block98 : checked (98 * 256) = true := by decide +kernel
+private theorem block99 : checked (99 * 256) = true := by decide +kernel
+private theorem block100 : checked (100 * 256) = true := by decide +kernel
+private theorem block101 : checked (101 * 256) = true := by decide +kernel
+private theorem block102 : checked (102 * 256) = true := by decide +kernel
+private theorem block103 : checked (103 * 256) = true := by decide +kernel
+private theorem block104 : checked (104 * 256) = true := by decide +kernel
+private theorem block105 : checked (105 * 256) = true := by decide +kernel
+private theorem block106 : checked (106 * 256) = true := by decide +kernel
+private theorem block107 : checked (107 * 256) = true := by decide +kernel
+private theorem block108 : checked (108 * 256) = true := by decide +kernel
+private theorem block109 : checked (109 * 256) = true := by decide +kernel
+private theorem block110 : checked (110 * 256) = true := by decide +kernel
+private theorem block111 : checked (111 * 256) = true := by decide +kernel
+private theorem block112 : checked (112 * 256) = true := by decide +kernel
+private theorem block113 : checked (113 * 256) = true := by decide +kernel
+private theorem block114 : checked (114 * 256) = true := by decide +kernel
+private theorem block115 : checked (115 * 256) = true := by decide +kernel
+private theorem block116 : checked (116 * 256) = true := by decide +kernel
+private theorem block117 : checked (117 * 256) = true := by decide +kernel
+private theorem block118 : checked (118 * 256) = true := by decide +kernel
+private theorem block119 : checked (119 * 256) = true := by decide +kernel
+private theorem block120 : checked (120 * 256) = true := by decide +kernel
+private theorem block121 : checked (121 * 256) = true := by decide +kernel
+private theorem block122 : checked (122 * 256) = true := by decide +kernel
+private theorem block123 : checked (123 * 256) = true := by decide +kernel
+private theorem block124 : checked (124 * 256) = true := by decide +kernel
+private theorem block125 : checked (125 * 256) = true := by decide +kernel
+private theorem block126 : checked (126 * 256) = true := by decide +kernel
+private theorem block127 : checked (127 * 256) = true := by decide +kernel
+private theorem block128 : checked (128 * 256) = true := by decide +kernel
+private theorem block129 : checked (129 * 256) = true := by decide +kernel
+private theorem block130 : checked (130 * 256) = true := by decide +kernel
+private theorem block131 : checked (131 * 256) = true := by decide +kernel
+private theorem block132 : checked (132 * 256) = true := by decide +kernel
+private theorem block133 : checked (133 * 256) = true := by decide +kernel
+private theorem block134 : checked (134 * 256) = true := by decide +kernel
+private theorem block135 : checked (135 * 256) = true := by decide +kernel
+private theorem block136 : checked (136 * 256) = true := by decide +kernel
+private theorem block137 : checked (137 * 256) = true := by decide +kernel
+private theorem block138 : checked (138 * 256) = true := by decide +kernel
+private theorem block139 : checked (139 * 256) = true := by decide +kernel
+private theorem block140 : checked (140 * 256) = true := by decide +kernel
+private theorem block141 : checked (141 * 256) = true := by decide +kernel
+private theorem block142 : checked (142 * 256) = true := by decide +kernel
+private theorem block143 : checked (143 * 256) = true := by decide +kernel
+private theorem block144 : checked (144 * 256) = true := by decide +kernel
+private theorem block145 : checked (145 * 256) = true := by decide +kernel
+private theorem block146 : checked (146 * 256) = true := by decide +kernel
+private theorem block147 : checked (147 * 256) = true := by decide +kernel
+private theorem block148 : checked (148 * 256) = true := by decide +kernel
+private theorem block149 : checked (149 * 256) = true := by decide +kernel
+private theorem block150 : checked (150 * 256) = true := by decide +kernel
+private theorem block151 : checked (151 * 256) = true := by decide +kernel
+private theorem block152 : checked (152 * 256) = true := by decide +kernel
+private theorem block153 : checked (153 * 256) = true := by decide +kernel
+private theorem block154 : checked (154 * 256) = true := by decide +kernel
+private theorem block155 : checked (155 * 256) = true := by decide +kernel
+private theorem block156 : checked (156 * 256) = true := by decide +kernel
+private theorem block157 : checked (157 * 256) = true := by decide +kernel
+private theorem block158 : checked (158 * 256) = true := by decide +kernel
+private theorem block159 : checked (159 * 256) = true := by decide +kernel
+private theorem block160 : checked (160 * 256) = true := by decide +kernel
+private theorem block161 : checked (161 * 256) = true := by decide +kernel
+private theorem block162 : checked (162 * 256) = true := by decide +kernel
+private theorem block163 : checked (163 * 256) = true := by decide +kernel
+private theorem block164 : checked (164 * 256) = true := by decide +kernel
+private theorem block165 : checked (165 * 256) = true := by decide +kernel
+private theorem block166 : checked (166 * 256) = true := by decide +kernel
+private theorem block167 : checked (167 * 256) = true := by decide +kernel
+private theorem block168 : checked (168 * 256) = true := by decide +kernel
+private theorem block169 : checked (169 * 256) = true := by decide +kernel
+private theorem block170 : checked (170 * 256) = true := by decide +kernel
+private theorem block171 : checked (171 * 256) = true := by decide +kernel
+private theorem block172 : checked (172 * 256) = true := by decide +kernel
+private theorem block173 : checked (173 * 256) = true := by decide +kernel
+private theorem block174 : checked (174 * 256) = true := by decide +kernel
+private theorem block175 : checked (175 * 256) = true := by decide +kernel
+private theorem block176 : checked (176 * 256) = true := by decide +kernel
+private theorem block177 : checked (177 * 256) = true := by decide +kernel
+private theorem block178 : checked (178 * 256) = true := by decide +kernel
+private theorem block179 : checked (179 * 256) = true := by decide +kernel
+private theorem block180 : checked (180 * 256) = true := by decide +kernel
+private theorem block181 : checked (181 * 256) = true := by decide +kernel
+private theorem block182 : checked (182 * 256) = true := by decide +kernel
+private theorem block183 : checked (183 * 256) = true := by decide +kernel
+private theorem block184 : checked (184 * 256) = true := by decide +kernel
+private theorem block185 : checked (185 * 256) = true := by decide +kernel
+private theorem block186 : checked (186 * 256) = true := by decide +kernel
+private theorem block187 : checked (187 * 256) = true := by decide +kernel
+private theorem block188 : checked (188 * 256) = true := by decide +kernel
+private theorem block189 : checked (189 * 256) = true := by decide +kernel
+private theorem block190 : checked (190 * 256) = true := by decide +kernel
+private theorem block191 : checked (191 * 256) = true := by decide +kernel
+private theorem block192 : checked (192 * 256) = true := by decide +kernel
+private theorem block193 : checked (193 * 256) = true := by decide +kernel
+private theorem block194 : checked (194 * 256) = true := by decide +kernel
+private theorem block195 : checked (195 * 256) = true := by decide +kernel
+private theorem block196 : checked (196 * 256) = true := by decide +kernel
+private theorem block197 : checked (197 * 256) = true := by decide +kernel
+private theorem block198 : checked (198 * 256) = true := by decide +kernel
+private theorem block199 : checked (199 * 256) = true := by decide +kernel
+private theorem block200 : checked (200 * 256) = true := by decide +kernel
+private theorem block201 : checked (201 * 256) = true := by decide +kernel
+private theorem block202 : checked (202 * 256) = true := by decide +kernel
+private theorem block203 : checked (203 * 256) = true := by decide +kernel
+private theorem block204 : checked (204 * 256) = true := by decide +kernel
+private theorem block205 : checked (205 * 256) = true := by decide +kernel
+private theorem block206 : checked (206 * 256) = true := by decide +kernel
+private theorem block207 : checked (207 * 256) = true := by decide +kernel
+private theorem block208 : checked (208 * 256) = true := by decide +kernel
+private theorem block209 : checked (209 * 256) = true := by decide +kernel
+private theorem block210 : checked (210 * 256) = true := by decide +kernel
+private theorem block211 : checked (211 * 256) = true := by decide +kernel
+private theorem block212 : checked (212 * 256) = true := by decide +kernel
+private theorem block213 : checked (213 * 256) = true := by decide +kernel
+private theorem block214 : checked (214 * 256) = true := by decide +kernel
+private theorem block215 : checked (215 * 256) = true := by decide +kernel
+private theorem block216 : checked (216 * 256) = true := by decide +kernel
+private theorem block217 : checked (217 * 256) = true := by decide +kernel
+private theorem block218 : checked (218 * 256) = true := by decide +kernel
+private theorem block219 : checked (219 * 256) = true := by decide +kernel
+private theorem block220 : checked (220 * 256) = true := by decide +kernel
+private theorem block221 : checked (221 * 256) = true := by decide +kernel
+private theorem block222 : checked (222 * 256) = true := by decide +kernel
+private theorem block223 : checked (223 * 256) = true := by decide +kernel
+private theorem block224 : checked (224 * 256) = true := by decide +kernel
+private theorem block225 : checked (225 * 256) = true := by decide +kernel
+private theorem block226 : checked (226 * 256) = true := by decide +kernel
+private theorem block227 : checked (227 * 256) = true := by decide +kernel
+private theorem block228 : checked (228 * 256) = true := by decide +kernel
+private theorem block229 : checked (229 * 256) = true := by decide +kernel
+private theorem block230 : checked (230 * 256) = true := by decide +kernel
+private theorem block231 : checked (231 * 256) = true := by decide +kernel
+private theorem block232 : checked (232 * 256) = true := by decide +kernel
+private theorem block233 : checked (233 * 256) = true := by decide +kernel
+private theorem block234 : checked (234 * 256) = true := by decide +kernel
+private theorem block235 : checked (235 * 256) = true := by decide +kernel
+private theorem block236 : checked (236 * 256) = true := by decide +kernel
+private theorem block237 : checked (237 * 256) = true := by decide +kernel
+private theorem block238 : checked (238 * 256) = true := by decide +kernel
+private theorem block239 : checked (239 * 256) = true := by decide +kernel
+private theorem block240 : checked (240 * 256) = true := by decide +kernel
+private theorem block241 : checked (241 * 256) = true := by decide +kernel
+private theorem block242 : checked (242 * 256) = true := by decide +kernel
+private theorem block243 : checked (243 * 256) = true := by decide +kernel
+private theorem block244 : checked (244 * 256) = true := by decide +kernel
+private theorem block245 : checked (245 * 256) = true := by decide +kernel
+private theorem block246 : checked (246 * 256) = true := by decide +kernel
+private theorem block247 : checked (247 * 256) = true := by decide +kernel
+private theorem block248 : checked (248 * 256) = true := by decide +kernel
+private theorem block249 : checked (249 * 256) = true := by decide +kernel
+private theorem block250 : checked (250 * 256) = true := by decide +kernel
+private theorem block251 : checked (251 * 256) = true := by decide +kernel
+private theorem block252 : checked (252 * 256) = true := by decide +kernel
+private theorem block253 : checked (253 * 256) = true := by decide +kernel
+private theorem block254 : checked (254 * 256) = true := by decide +kernel
+private theorem block255 : checked (255 * 256) = true := by decide +kernel
 
 end FiniteCertificate
 
 private theorem verified_all (n : Fin 65536) : verified n.val := by
-  have h : ∀ b : Fin 256, ∀ i : Fin 256, verified (b.val * 256 + i.val) := by
+  have h : ∀ b : Fin 256, checked (b.val * 256) = true := by
     intro b
     fin_cases b
     · exact block0
@@ -664,7 +688,8 @@ private theorem verified_all (n : Fin 65536) : verified n.val := by
     · exact block253
     · exact block254
     · exact block255
-  have h' := h ⟨n.val / 256, by omega⟩ ⟨n.val % 256, Nat.mod_lt _ (by decide)⟩
+  have h' := of_decide_eq_true (checkInterval_sound (fun i => decide (verified i)) 8
+    (n.val / 256 * 256) (n.val % 256) (Nat.mod_lt _ (by decide)) (h ⟨n.val / 256, by omega⟩))
   change verified (n.val / 256 * 256 + n.val % 256) at h'
   have heq : n.val / 256 * 256 + n.val % 256 = n.val := by omega
   rwa [heq] at h'
