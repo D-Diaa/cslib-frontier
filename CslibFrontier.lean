@@ -1177,6 +1177,7 @@ public import CslibFrontier.Computability.Complexity.Classes.LogSpace.Randomized
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.StoredBind
 public import CslibFrontier.Logics.Propositional.ClauseSet.Sparsification
 public import CslibFrontier.Computability.Complexity.Problems.NCL.ConstraintGraph.Run
+public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.IncidenceEntryCorrect
 public import CslibFrontier.Computability.QueryComplexity.Quantum.ValueQuery
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Halting.OraclePrograms
 public import CslibFrontier.Computability.PolyTime.CSP.BoundaryAppend
@@ -6761,6 +6762,7 @@ public import CslibFrontier.GameTheory.RandomAssignment.Impossibility
 public import CslibFrontier.Computability.PCP.TwoProverGame.AveragedAnswerStates
 public import CslibFrontier.Computability.CellProbe.Defs
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.RecordProduct.SourceBounds
+public import CslibFrontier.Foundations.BooleanAnalysis.Mobius.Fibers
 public import CslibFrontier.Computability.Complexity.Classes.SharpP.Completeness
 public import CslibFrontier.Computability.Circuit.Boolean.CarrySave
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.ChanHe.TraversalOutput
