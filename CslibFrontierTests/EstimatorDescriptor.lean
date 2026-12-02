@@ -609,8 +609,9 @@ example :
       (invoke (stack right)).context.query = some ⟨3, 0, 2⟩ ∧
       (invoke (exactRoute, [(right, none), (main, none)])).action = .phase (1, 0) ∧
       (invoke (exactRoute, [(mid, none), (right, none), (main, none)])).action = .test ∧
+      (invoke (exactRoute, [(right, none), (main, none)])).waiting = [right, main] ∧
       (invoke (left, [])).context.query = none := by
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 -- A presence request uses the named candidate rather than the caller's current ordinal.
 -- The first group routes directly to its local descriptor and passes back the full reply.

@@ -388,6 +388,27 @@ theorem scanStack_stop (step : Par → Req → Par) (stop : Req → Bool)
       simp [stackBoundary, ProcSystem.callerAt_zero, h]
     simp [scanStack, stackScopeLength, Cslib.findCode, hzero, scan]
 
+/-- Endpoint checks only depend on the waiting requests and the root parameters. -/
+theorem scanStack_map_frames {Z' : Type} [Inhabited Z'] (f : Z → Z')
+    (step : Par → Req → Par) (stop : Req → Bool)
+    (check : Par × Req → Option (DescEndpointMap m)) (root : Par) (q : Req)
+    (waiting : List (Req × Z)) (P x : ℕ) :
+    scanStack step stop check ((q, waiting.map (fun (r, z) => (r, f z))), root) P x =
+      scanStack step stop check ((q, waiting), root) P x := by
+  induction waiting generalizing q x with
+  | nil => rfl
+  | cons frame waiting ih =>
+    rw [List.map_cons]
+    cases h : stop q
+    · rw [scanStack_push step stop check _ _ _ _ _ _ h,
+        scanStack_push step stop check _ _ _ _ _ _ h]
+      simp only [ProcSystem.reconstruct_map_frames]
+      congr 1
+      funext y
+      exact ih frame.1 y
+    · rw [scanStack_stop step stop check _ _ _ _ _ h,
+        scanStack_stop step stop check _ _ _ _ _ h]
+
 /-- Every successful stack scan returns a cursor below the common field modulus. -/
 theorem scanStack_lt {step : Par → Req → Par} {stop : Req → Bool}
     {check : Par × Req → Option (DescEndpointMap m)}

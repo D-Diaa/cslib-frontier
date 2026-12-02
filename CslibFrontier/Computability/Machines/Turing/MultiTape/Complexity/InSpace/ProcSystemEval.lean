@@ -73,6 +73,17 @@ theorem reconstruct_cons (init : α → Par) (step : Par → Req → Par)
     reconstruct init step ((q, f :: l), a) = step (reconstruct init step ((f.1, l), a)) q := by
   simp [reconstruct]
 
+/-- Reconstruction only uses the requests. Changing saved local states leaves it unchanged. -/
+theorem reconstruct_map_frames {Z' : Type} (f : Z → Z') (init : α → Par)
+    (step : Par → Req → Par) (a : α) (q : Req) (waiting : List (Req × Z)) :
+    reconstruct init step ((q, waiting.map (fun (r, z) => (r, f z))), a) =
+      reconstruct init step ((q, waiting), a) := by
+  induction waiting generalizing q with
+  | nil => rfl
+  | cons frame waiting ih =>
+    rw [List.map_cons, reconstruct_cons, reconstruct_cons]
+    exact congrArg (fun p => step p q) (ih frame.1)
+
 private theorem waitingStep_inSpace {step : Par → Req → Par}
     (hstep : ComputableInSpace (fun x : Par × Req => step x.1 x.2)
       (encPair encPar encReq) encPar fun x => (encPair encPar encReq x).length) :

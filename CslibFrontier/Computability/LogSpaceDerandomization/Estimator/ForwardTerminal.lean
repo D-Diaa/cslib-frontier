@@ -14,6 +14,7 @@ import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorT
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FoldRight
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcAnswer
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcGuard
@@ -43,6 +44,7 @@ in its producing group. The comparison requests validity and individual catalyti
   `descriptorVisit_charge` bounds its suspended frames and requests by the group slack.
 * `selection_saves`, `descriptor_saves`, and `entry_saves` identify the suspended calls.
 * `system_call_charge` bounds the complete saved frame by the decrease in available space.
+* `systemMeaning` gives the forward evaluator a bounded call semantics with supplied leaf reads.
 -/
 
 public section
@@ -284,6 +286,8 @@ private def terminal : Bool → DescriptorTerminal.Reply K := fun b => .inr (.in
 
 /-- Forward calls return either a terminal or movement reply, or a signed digit. -/
 abbrev Reply (K : ℕ) := DescriptorTerminal.Reply K ⊕ Dig
+
+instance (K : ℕ) : Inhabited (Reply K) := ⟨.inl (.inr (.inr false))⟩
 
 /-- A tag followed by the finite descriptor reply or the finite signed digit. -/
 noncomputable abbrev encReply (K : ℕ) : Reply K ↪ List Bool :=
@@ -1917,6 +1921,18 @@ private theorem controller_calls {m l K N b ηBits : ℕ} {c : Context m} {k : K
     unfold descriptorVisitAsk
     split <;> trivial
 
+private theorem controller_saves_query {m l K N b ηBits : ℕ} {c : Context m} {k : Kind}
+    {z : (controller m l K N b ηBits k).Z} {req : Request K}
+    (hs : (controller m l K N b ηBits k).Saves c z req) :
+    ∃ q, c.query = some q := by
+  cases hq : c.query with
+  | some q => exact ⟨q, rfl⟩
+  | none =>
+    cases k <;>
+      simp [controller, contextProc, proc, entryProc, selectionProc, retentionProc,
+        representativeProc, comparisonProc, candidateVisitProc, listVisitProc, descriptorVisitProc,
+        guardCandidate, liftReply, Proc.raw, Proc.guard, Proc.map, Proc.mapAns, hq] at hs
+
 private theorem controller_local_charge (m l K N b ηBits : ℕ) (k : Kind) :
     ∃ C : ℕ, ∀ {c : Context m} {p : KeptVisitInput}
       {z : (controller m l K N b ηBits k).Z} {req : Request K},
@@ -2112,11 +2128,15 @@ structure Invocation (m K : ℕ) where
   pair : Option (ℕ × ℕ)
   /-- The operation performed upon reaching the endpoint in the current scope. -/
   action : CandidateEndpointAction
+  /-- Waiting requests in innermost-first order for replaying pending terminal maps. -/
+  waiting : List (Request K)
 
-/-- Frame the row context, active request, and optional pair before the finite action. -/
+/-- Frame the row context, active request, and optional pair before the finite action
+and the framed list of waiting requests. -/
 enc_structure encInvocation (m : ℕ) (K : ℕ) : Invocation m K where
   base : (encContext (m := m)), request : (encRequest K),
-  pair : (encOption Proc.encBoundPos), action : (encFinite CandidateEndpointAction)
+  pair : (encOption Proc.encBoundPos), action : (encFinite CandidateEndpointAction),
+  waiting : (encList (encRequest K))
 
 /-- The phase visits the earlier candidate on the left and the current candidate on the right.
 A comparison request without an immediate candidate pair has no row to visit. -/
@@ -2149,7 +2169,8 @@ private theorem invocationContext_inSpace (m K : ℕ) :
 /-- Apply a child request, inheriting precisely its immediate comparison caller and its scope. -/
 def Invocation.step (p : EstimatorParams) (rounds N : ℕ) (i : Invocation m K)
     (q : Request K) : Invocation m K :=
-  ⟨i.base.step p rounds N q, q, i.request.candidatePair, actionStep i.action q⟩
+  ⟨i.base.step p rounds N q, q, i.request.candidatePair, actionStep i.action q,
+    i.request :: i.waiting⟩
 
 /-- Reconstruct the active invocation from the encoded call stack and the initial row. -/
 def Invocation.reconstruct {α : Type} (p : EstimatorParams) (rounds : ℕ)
@@ -2158,7 +2179,7 @@ def Invocation.reconstruct {α : Type} (p : EstimatorParams) (rounds : ℕ)
   let (stack, a) := x
   let base := ProcSystem.reconstruct init (fun c q => c.step p rounds N q) (stack, a)
   let pair := stack.2.head?.bind (fun f => f.1.candidatePair)
-  ⟨base, stack.1, pair, scopeAction stack⟩
+  ⟨base, stack.1, pair, scopeAction stack, stack.2.map Prod.fst⟩
 
 /-- Replaying one more frame applies the invocation's child step. -/
 theorem Invocation.reconstruct_cons {α : Type} {m l K N b ηBits : ℕ}
@@ -2273,6 +2294,18 @@ private theorem Invocation.slack_add_rank_step_le (p : EstimatorParams) (rounds 
         simp [hlocal]
       · exact .inr hprev
     · exact .inr hdrop
+
+/-- Recover the request trace in the stack's format for evaluating endpoint checks. -/
+def Invocation.requestStack {l N b ηBits : ℕ} (i : Invocation m K) : Stack m l K N b ηBits :=
+  (i.request, i.waiting.map fun q => (q, none))
+
+private theorem Invocation.reconstruct_requestStack {α : Type} {m l K N b ηBits : ℕ}
+    (p : EstimatorParams) (rounds : ℕ) (init : α → Context m) (a : α)
+    (stack : Stack m l K N b ηBits) :
+    (Invocation.reconstruct p rounds init (stack, a)).requestStack =
+      ((stack.1, stack.2.map fun (q, _) => (q, none)) : Stack m l K N b ηBits) := by
+  simp only [Invocation.requestStack, Invocation.reconstruct, List.map_map]
+  rfl
 
 /-- The reconstructed stack registers followed by the shared state. -/
 noncomputable abbrev encLeafInput {State : Type} (m l K N b ηBits : ℕ)
@@ -2399,6 +2432,30 @@ theorem reconstruct_inSpace {α : Type} (m l K N b ηBits rounds : ℕ) (p : Est
     exact (((hAllow.const_mul 28).add (hLen.const_mul 292)).add (.const _ _)).add hWidth
       |>.add (.const _ _)
 
+private theorem waiting_inSpace (m l K N b ηBits : ℕ) :
+    ComputableInSpace (fun x : Stack m l K N b ηBits => x.2.map Prod.fst)
+      (encStack m l K N b ηBits) (encList (encRequest K))
+      fun x => (encStack m l K N b ηBits x).length := by
+  let eq := encRequest K
+  let el := encList eq
+  let ez := encOption (encSigma (encFinite Kind) fun k => (controller m l K N b ηBits k).enc)
+  let ef := encPair eq ez
+  have hstep := budget_cons (snd el ef).fst' (fst el ef)
+  have hg (f : Request K × Option (Σ k, (controller m l K N b ηBits k).Z))
+      (lq : List (Request K)) :
+      (el (f.1 :: lq)).length ≤ (el lq).length + 2 * ((ef f).length + 1) := by
+    change (encList eq (f.1 :: lq)).length ≤ _
+    rw [encList_cons, List.length_append, length_frame]
+    have hlen := length_le_encPair_left eq ez f
+    dsimp only [el, ef]
+    omega
+  refine (budget_foldr hstep hg (snd eq (encList ef)) (budget_const [])).of_enc_eq ?_
+  rintro ⟨q, waiting⟩
+  congr 1
+  induction waiting with
+  | nil => rfl
+  | cons f waiting ih => simp only [List.foldr_cons, List.map_cons, ih]
+
 private theorem invocation_inSpace {α : Type} (m l K N b ηBits rounds : ℕ)
     (p : EstimatorParams) (encA : α ↪ List Bool) (init : α → Context m)
     (hReplay : ComputableInSpace
@@ -2413,7 +2470,8 @@ private theorem invocation_inSpace {α : Type} (m l K N b ηBits rounds : ℕ)
   have hf := budget_headD ((.row .enter : Request K), none) hr.snd'
   have hp := budget_comp_linear (candidatePair_inSpace K) hf.fst'
   have hact := budget_comp_linear (scopeAction_inSpace m l K N b ηBits) hr
-  refine (encInvocation_mk_budget m K hReplay hr.fst' hp hact).of_enc_eq ?_
+  have hw := budget_comp_linear (waiting_inSpace m l K N b ηBits) hr
+  refine (encInvocation_mk_budget m K hReplay hr.fst' hp hact hw).of_enc_eq ?_
   rintro ⟨⟨q, waiting⟩, a⟩
   cases waiting <;> rfl
 
@@ -2549,6 +2607,27 @@ noncomputable def exactLeaf (v : (Stack m l K N b ηBits × ℕ) × α) :
       (terminal r.1, r.2)
   else (terminal false, x)
 
+private theorem exactLeaf_map_frames (stack : Stack m l K N b ηBits) (x : ℕ) (a : α) :
+    exactLeaf F m l K N b ηBits rounds depth p init hdepth henv hgroup hkind
+      (((stack.1, stack.2.map fun (q, _) => (q, none)), x), a) =
+    exactLeaf F m l K N b ηBits rounds depth p init hdepth henv hgroup hkind
+      ((stack, x), a) := by
+  rcases stack with ⟨q, waiting⟩
+  let Z := Option (Σ k, (controller m l K N b ηBits k).Z)
+  let root : ReplayRoot m rounds depth := ⟨init a, henv a, hgroup a, hkind a⟩
+  let step := ReplayRoot.step p (m := m) (N := N) (K := K) hdepth
+  let stop := fun req : Request K => !req.keepsScope
+  let check := fun v : ReplayRoot m rounds depth × Request K =>
+    v.1.val.endpointCheck p rounds N v.2
+  have hguard (c : DescriptorTour.LeafContext m) (i : ℕ) :
+      DescriptorTour.guardedExactTerminal F a p N step stop check
+          ((q, waiting.map fun (r, _) => (r, (none : Z))), root) c i x =
+        DescriptorTour.guardedExactTerminal F a p N step stop check ((q, waiting), root) c i x :=
+    DescriptorTour.guardedExactTerminal_map_frames F a p N (fun _ : Z => (none : Z))
+      step stop check root q waiting c i x
+  dsimp only [step, stop, check, root] at hguard
+  simp only [exactLeaf, ProcSystem.reconstruct_map_frames (fun _ => none), hguard]
+
 /-- The forward exact leaf reconstructs row parameters and checks pending endpoint maps
 in the common space of the encoded stack, cursor, and read-only input. -/
 theorem exactLeaf_inSpace (hN : 0 < N)
@@ -2644,6 +2723,17 @@ end ExactLeaf
 private def requestLocalOp : Request K → Option DescriptorTerminal.LocalOp
   | .descriptor q => q.localOp
   | _ => none
+
+private theorem scopeAction_map_frames {m l K N b ηBits : ℕ}
+    (q : Request K) (waiting : List (Request K × Option (Σ k,
+      (controller m l K N b ηBits k).Z))) :
+    scopeAction ((q, waiting.map fun (r, _) => (r, none)) : Stack m l K N b ηBits) =
+      scopeAction (q, waiting) := by
+  induction waiting generalizing q with
+  | nil => rfl
+  | cons frame waiting ih =>
+    simp only [List.map_cons, scopeAction]
+    exact congrArg (fun action => actionStep action q) (ih frame.1)
 
 private theorem requestLocalOp_inSpace (K : ℕ) :
     ComputableInSpace requestLocalOp (encRequest K)
@@ -2859,6 +2949,37 @@ local notation "P" =>
   system m l K N b ηBits rounds p encA F widths hw hwidth init hinit depth hN hdepth
     henv hgroup hkind read hread
 
+/-- The forward leaf can be evaluated from the invocation's waiting requests. The
+remaining reader must itself depend on requests and registers alone. -/
+theorem system_leaf_reconstruct
+    (hreadReplay : ∀ (stack : Stack m l K N b ηBits) x memory a,
+      read (((stack.1, stack.2.map fun (q, _) => (q, none)), x, memory), a) =
+        read ((stack, x, memory), a))
+    (stack : Request K × List (P).Frame) (x : ℕ) (memory : VertexMemory) (a : α) :
+    let i := (P).par (stack, a)
+    (P).leaf ((stack, x, memory), a) =
+      (P).leaf (((i.request, i.waiting.map fun req => (req, none)), x, memory), a) := by
+  change Stack m l K N b ηBits at stack
+  change (P).leaf ((stack, x, memory), a) =
+    (P).leaf (((Invocation.reconstruct p rounds init (stack, a)).requestStack, x, memory), a)
+  rw [Invocation.reconstruct_requestStack]
+  obtain ⟨active, waiting⟩ := stack
+  cases hm : exactMode m active with
+  | none =>
+    simp only [system, hm]
+    rw [ProcSystem.reconstruct_map_frames (fun _ => none)]
+    split
+    · rfl
+    · cases requestLocalOp active
+      · exact (hreadReplay (active, waiting) x memory a).symm
+      · rfl
+  | some restore =>
+    have he := exactLeaf_map_frames F m l K N b ηBits rounds depth p init hdepth
+      henv hgroup hkind (active, waiting) x a
+    cases restore
+    · simp only [system, hm, he]
+    · simp only [system, hm, exactVisitLeaf, scopeAction_map_frames, he]
+
 /-- A suspended forward controller pays from the incoming request and the current group's
 slack. The charge includes the actual encoded frame, its stack delimiter, and twice the
 outgoing request length for its next suspension. -/
@@ -2897,22 +3018,22 @@ def Invocation.need {m K : ℕ} (i : Invocation m K) (charge : ℕ) : ℕ :=
 encoded frame and stack delimiter from the decrease in available space. This includes
 same-group catalytic phases, earlier groups, and lower-budget descriptor reads. -/
 theorem system_call_charge :
-    ∃ C : ℕ, ∀ {i : Invocation m K} {q : KeptVisitInput} {k : (P).κ}
+    ∃ C : ℕ, ∀ {i : Invocation m K} {k : (P).κ}
       {z : ((P).proc k).Z} {req : Request K},
-      i.base.ValidGroup → i.context.query = some q → (P).kind i.request = some k →
-      ((P).proc k).Saves i z req →
+      i.base.ValidGroup → (P).kind i.request = some k → ((P).proc k).Saves i z req →
       (i.step p rounds N req).rank < i.rank ∧
       ((P).encFrame (i.request, some ⟨k, z⟩)).length + 1 + (i.step p rounds N req).need C ≤
         i.need C := by
   obtain ⟨C, hC⟩ := system_frame_charge F m l K N b ηBits rounds p widths hw hwidth init hinit
     depth hN hdepth henv hgroup hkind read hread
-  refine ⟨C, fun {i q k z req} hvalid hq hk hs => ?_⟩
+  refine ⟨C, fun {i k z req} hvalid hk hs => ?_⟩
   change Kind at k
+  have hsave : (controller m l K N b ηBits k).Saves i.context z req := hs
+  obtain ⟨q, hq⟩ := controller_saves_query hsave
   obtain ⟨root, hr, hb, hg⟩ := Invocation.query_base hq
   have hgroup' : q.producingGroup < groups q.budget := by
     simpa only [hb, hg] using hvalid root (Option.mem_def.mpr hr)
-  have hroute := controller_calls hq
-    (show (controller m l K N b ηBits k).Saves i.context z req from hs)
+  have hroute := controller_calls hq hsave
   have hdrop := Invocation.slack_add_rank_step_le p rounds N hvalid hq hk hroute
   have hcharge := hC hq hgroup' hs
   have hslack := q.slack_pos
@@ -2924,6 +3045,80 @@ theorem system_call_charge :
     ((P).encFrame (i.request, some ⟨k, z⟩)).length + 1 +
       (2 * (encRequest K req).length + C * (i.step p rounds N req).rank) ≤ _
   omega
+
+/-- Give the forward stack its evaluator meaning. The supplied leaf reader must replay
+from requests alone and preserve the chosen shared-register invariant. The root's
+available space bounds the whole stack, with one delimiter bit for an unstarted frame. -/
+noncomputable def systemMeaning (a : α) (Inv : ℕ × VertexMemory → Prop) (capacity live : ℕ)
+    (hlive : ∀ s, Inv s → (encPair encNat encVertexMemory s).length ≤ live)
+    (hreadReplay : ∀ (stack : Stack m l K N b ηBits) x memory a',
+      read (((stack.1, stack.2.map fun (q, _) => (q, none)), x, memory), a') =
+        read ((stack, x, memory), a'))
+    (hInv : ∀ (i : Invocation m K) s, i.base.ValidGroup → kind m i.request = none → Inv s →
+      Inv ((P).leaf (((i.request, i.waiting.map fun req => (req, none)), s), a)).2) :
+    (P).Meaning a := by
+  let sys := (P)
+  let charge := system_call_charge F m l K N b ηBits rounds p widths hw hwidth init hinit
+    depth hN hdepth henv hgroup hkind read hread
+  let C := charge.choose
+  have hreplay (q : Request K) (f : sys.Frame) (stack : List sys.Frame) :
+      sys.par ((q, f :: stack), a) = (sys.par ((f.1, stack), a)).step p rounds N q :=
+    Invocation.reconstruct_cons p rounds init a q f stack
+  refine {
+    step := Invocation.step p rounds N
+    kind := fun i => kind m i.request
+    leaf := fun i s => sys.leaf (((i.request, i.waiting.map fun req => (req, none)), s), a)
+    Legal := fun i => i.base.ValidGroup ∧ i.need C ≤ capacity
+    rank := Invocation.rank
+    need := (·.need C)
+    Inv := Inv
+    W := max (capacity + 1) live
+    par_cons := hreplay
+    kind_eq := fun _ _ _ => rfl
+    leaf_eq := ?_
+    leaf_inv := fun _ _ hlegal hk hs => hInv _ _ hlegal.1 hk hs
+    state_le := fun s hs => (hlive s hs).trans (Nat.le_max_right ..)
+    entry_le := ?_
+    call := ?_ }
+  · intro q stack s _ _ _
+    exact system_leaf_reconstruct F m l K N b ηBits rounds p widths hw hwidth init hinit depth
+      hN hdepth henv hgroup hkind read hread hreadReplay (q, stack) s.1 s.2 a
+  · intro q stack hlegal
+    have hb : 2 * (encRequest K q).length + C * (sys.par ((q, stack), a)).rank ≤ capacity :=
+      hlegal.2
+    have hf : (sys.encFrame (q, none)).length = 2 * (encRequest K q).length + 1 := by
+      change (encPair (encRequest K) (encOption sys.encZ) (q, none)).length = _
+      rw [length_encPair, encOption_none]
+      rfl
+    exact (show (sys.encFrame (q, none)).length ≤ capacity + 1 by omega).trans
+      (Nat.le_max_left ..)
+  · intro q stack k z req hlegal hk hs
+    let i := sys.par ((q, stack), a)
+    have hvalid : i.base.ValidGroup := hlegal.1
+    have hi : i.need C ≤ capacity := hlegal.2
+    obtain ⟨hrank, hcost⟩ := charge.choose_spec (i := i) hvalid hk hs
+    have hcost' : (sys.encFrame (q, some ⟨k, z⟩)).length + 1 +
+        (i.step p rounds N req).need C ≤ i.need C := hcost
+    have hnew : (i.step p rounds N req).base.ValidGroup :=
+      i.base.validGroup_step p rounds N req hvalid
+    have hchild : (i.step p rounds N req).need C ≤ capacity := by omega
+    have hframe : (sys.encFrame (q, some ⟨k, z⟩)).length ≤ capacity := by omega
+    exact ⟨⟨hnew, hchild⟩, hrank,
+      hframe.trans ((Nat.le_add_right ..).trans (Nat.le_max_left ..)), hcost'⟩
+
+/-- The forward controllers have finite scripts under any leaf interpretation. Once the
+root and registers satisfy the meaning's invariants, the common evaluator runs to its value. -/
+theorem system_calls_of_meaning (a : α) (X : (P).Meaning a)
+    (q : Request K) (waiting : List (P).Frame) (s : ℕ × VertexMemory)
+    (hq : X.Legal ((P).par ((q, waiting), a))) (hs : X.Inv s) :
+    Calls (P).body (P).encFrame (encPair encNat encVertexMemory) a X.W waiting
+      (((q, none), none), s) (X.need ((P).par ((q, waiting), a)))
+      (X.value ((P).par ((q, waiting), a)) s) := by
+  refine X.calls (fun i _ k _ registers _ => ?_) q waiting hq hs
+  change Kind at k
+  let controller := (contextProc m l K N b ηBits k).comap Invocation.context
+    (invocationContext_inSpace m K)
+  exact ⟨_, controller.runsTo_raw i (fun req => X.value (X.step i req)) registers⟩
 
 end FrameCharge
 

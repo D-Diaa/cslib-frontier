@@ -367,6 +367,16 @@ noncomputable def guardedExactTerminal {Par Req Z : Type} [Inhabited Z]
       (fun y => (true, y))
   else (false, x)
 
+/-- Guarding an exact terminal visit uses requests alone from the supplied stack. -/
+theorem guardedExactTerminal_map_frames {Par Req Z Z' : Type} [Inhabited Z] [Inhabited Z']
+    (f : Z → Z') (step : Par → Req → Par) (stop : Req → Bool)
+    (check : Par × Req → Option (DescEndpointMap m)) (root : Par) (q : Req)
+    (waiting : List (Req × Z)) (c : LeafContext m) (i x : ℕ) :
+    guardedExactTerminal F a p N step stop check
+        ((q, waiting.map (fun (r, z) => (r, f z))), root) c i x =
+      guardedExactTerminal F a p N step stop check ((q, waiting), root) c i x := by
+  simp only [guardedExactTerminal, DescEndpointMap.scanStack_map_frames f]
+
 /-- The guarded exact leaf uses space linear in the exact registers and the encoded stack,
 plus logarithmic workspace in the original read-only input. -/
 theorem guardedExactTerminal_inSpace {Par Req Z : Type}
