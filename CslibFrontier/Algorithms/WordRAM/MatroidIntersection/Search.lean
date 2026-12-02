@@ -8,10 +8,11 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Algorithms.Lean.Matroid.Intersection.Solver
-public import CslibFrontier.Algorithms.WordRAM.EdmondsKarp.BfsSemantics
-public import CslibFrontier.Algorithms.WordRAM.EdmondsKarp.Bounds
-public import CslibFrontier.Computability.WordRAM.MapOp
-import CslibFrontier.Tactic.FinIndex
+public import CslibFrontier.Algorithms.Lean.MaxFlow.EdmondsKarp
+public import CslibFrontier.Algorithms.WordRAM.EdmondsKarp.Internal
+import CslibFrontier.Algorithms.WordRAM.EdmondsKarp.BfsSemantics
+import CslibFrontier.Algorithms.WordRAM.EdmondsKarp.Bounds
+import CslibFrontier.Computability.WordRAM.Realization.Program.Standard
 import Mathlib.Logic.Equiv.Fin.Basic
 import Mathlib.Tactic.Linarith
 
@@ -148,22 +149,14 @@ theorem exists_search_code :
             ∃ u, y.mem (Internal.predAddr c v.val) = u.val ∧
               f.resDist u + 1 = f.resDist v ∧ 0 < N.cap u v := by
   obtain ⟨k, C, emit, h⟩ := Internal.bfsProg_realizes
-  let r := (5 + (0 + k + 1)) + 1
-  let fr : Fin r := Fin.last _
-  let src (i : Fin 5) : Fin r := (Fin.castAdd (0 + k + 1) i).castSucc
-  let tmp (i : Fin (0 + k + 1)) : Fin r := (Fin.natAdd 5 i).castSucc
-  have ht : Function.Injective tmp := by intro i j he; fin_index [tmp]
-  have hd (i j) : src i ≠ tmp j := by fin_index [src, tmp]
-  have hf (j) : tmp j ≠ fr := by fin_index [tmp, fr]
-  have hs (i) : src i ≠ fr := by fin_index [src, fr]
-  have hsrc : Function.Injective src := by intro i j he; fin_index [src]
-  refine ⟨r, 9 * (C + 1), fr, ⟨src, hsrc⟩, (emit fr src tmp).mapSimulates .exactStandard,
+  obtain ⟨r, fr, src, tmp, hd, hf, hs⟩ := exists_standardPlacement 5 0 k
+  refine ⟨r, 9 * (C + 1), fr, src, (emit fr src tmp).mapSimulates .exactStandard,
     by positivity, hs, ?_⟩
   intro n w T mb sb x N f c hx harg hc hfr hmat hzero
   let st := memoryState fr x
   have hv := Internal.validHistory_bfsProg (d := (c, N.s.val)) hc N.s.isLt
     ⟨wellFormed_memoryState hx, hfr⟩
-  obtain ⟨y, hy, hstate, _, _⟩ := (h fr src tmp ht hd hf hs).2 w (c, N.s.val) x hx harg
+  obtain ⟨y, hy, hstate, _, _⟩ := (h fr src tmp tmp.injective hd hf hs).2 w (c, N.s.val) x hx harg
     ⟨hc, N.s.isLt⟩ hv
   have hmem := congrArg Memory.State.mem hstate
   rw [clientState_width] at hmem
