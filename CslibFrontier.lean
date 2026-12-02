@@ -7990,6 +7990,7 @@ public import CslibFrontier.Probability.LocalitySensitiveHash.BitSampling
 public import CslibFrontier.Computability.Circuit.Rational.Affine
 public import CslibFrontier.Crypto.Protocols.AdaptorSig
 public import CslibFrontier.Crypto.Computational.ElGamal.OneWay
+public import CslibFrontier.Crypto.Protocols.DesignatedVerifierSig
 public import CslibFrontier.Computability.QueryComplexity.CertificateComposition
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Frontend.Frame
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.IntegralCoordinates
