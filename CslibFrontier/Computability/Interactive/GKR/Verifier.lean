@@ -1293,6 +1293,107 @@ theorem UniformGKRFamily.exists_computesOracleInTimeOn_verifier {I : Type} {encI
 
 end Runtime
 
+/-! ### Error accumulated by delegated line checks -/
+
+/-- Replacing the line subprotocol by one with a nearby joint law adds at most one copy of its
+error per circuit layer. The premise controls the full prover state after each call. -/
+theorem closeTo_run_verifierWithLineCheck {I : Type} (C : I → LayeredCircuit)
+    (check actual : LineEquation I → WordOracleComp Unit Bool) (inst : Instance I)
+    (P : Complexity.Prover Unit) {δ : ℝ≥0∞}
+    (hcheck : ∀ q, q.index = inst.index → ∀ s : P.State,
+      CloseTo (P.run (check q) s) (P.run (actual q) s) δ) :
+    CloseTo (P.run (verifierWithLineCheck C check inst) P.init)
+      (P.run (verifierWithLineCheck C actual inst) P.init) ((C inst.index).depth * δ) := by
+  have hline (cw : ℕ) (st : LayerState) (sc : WordState) (s : P.State) :
+      CloseTo (P.run (lineStepExecWith C check inst cw st sc) s)
+        (P.run (lineStepExecWith C actual inst cw st sc) s) δ := by
+    simp only [Complexity.Prover.run, lineStepExecWith, ProbOracleComp.runWith_bind]
+    apply CloseTo.bind_right
+    intro a _
+    apply CloseTo.bind_right
+    intro r _
+    apply CloseTo.bind_right
+    intro b _
+    rw [ProbOracleComp.runWith_map, ProbOracleComp.runWith_map]
+    exact (hcheck _ rfl _).map _
+  have hlayer (cw : ℕ) (st : LayerState) (s : P.State) :
+      CloseTo (P.run (layerExecWith C check inst cw st) s)
+        (P.run (layerExecWith C actual inst cw st) s) δ := by
+    simp only [Complexity.Prover.run, layerExecWith, ProbOracleComp.runWith_bind]
+    exact CloseTo.bind_right _ (fun a _ => hline _ _ _ _)
+  have hloop (cw m : ℕ) (st : LayerState) (s : P.State) :
+      CloseTo (P.run (OracleComp.iterate m (layerExecWith C check inst cw) st) s)
+        (P.run (OracleComp.iterate m (layerExecWith C actual inst cw) st) s) (m * δ) := by
+    induction m generalizing st s with
+    | zero => simpa only [OracleComp.iterate_zero, Nat.cast_zero, zero_mul] using CloseTo.refl _
+    | succ m ih =>
+      simp only [OracleComp.iterate_succ_bind, Complexity.Prover.run, ProbOracleComp.runWith_bind,
+        Nat.cast_succ, add_mul, one_mul, add_comm (_ * _)]
+      exact (hlayer cw st s).bind (fun a _ => ih a.1 a.2)
+  by_cases h : minModulus (C inst.index) ≤ inst.modulus
+  · simp only [verifierWithLineCheck, decide_eq_true h, ↓reduceIte, Complexity.Prover.run,
+      ProbOracleComp.runWith_bind]
+    apply CloseTo.bind_right
+    intro a _
+    apply CloseTo.bind_right
+    intro b _
+    exact (hloop _ _ _ _).bind_left _
+  · simp only [verifierWithLineCheck, decide_eq_false h, Bool.false_eq_true, ↓reduceIte]
+    exact (CloseTo.refl _).mono bot_le
+
+open Classical in
+/-- Guard a delegated answer by its mathematical line equation and retain the entire subprotocol
+interaction. A delegated acceptance of a false equation is the only way the result can change. -/
+noncomputable def LineEquation.guardCheck {I : Type} (C : I → LayeredCircuit)
+    (check : LineEquation I → WordOracleComp Unit Bool) (q : LineEquation I) :
+    WordOracleComp Unit Bool :=
+  (fun ok => ok && decide (q.Correct C)) <$> check q
+
+/-- Soundness cost of all delegated line tests in the native GKR loop. The comparison verifier
+communicates with the same stateful prover and guards each returned bit by the exact equation.
+Its final acceptance probability exceeds that of the guarded version by at most one percent. -/
+theorem acceptProb_verifierWithLineCheck_le_guarded {I : Type} (C : I → LayeredCircuit)
+    (check : LineEquation I → WordOracleComp Unit Bool)
+    (hsound : ∀ q, ¬ q.Correct C → ∀ P, acceptProb (check q) P ≤
+      (100 * max 1 ((C q.index).depth) : ℝ≥0∞)⁻¹)
+    (inst : Instance I) (P : Complexity.Prover Unit) :
+    acceptProb (verifierWithLineCheck C check inst) P ≤
+      acceptProb (verifierWithLineCheck C (LineEquation.guardCheck C check) inst) P + 1 / 100 := by
+  classical
+  let d := (C inst.index).depth
+  let δ : ℝ≥0∞ := (100 * max 1 d : ℝ≥0∞)⁻¹
+  have hloc (q : LineEquation I) (hq : q.index = inst.index) (s : P.State) :
+      CloseTo (P.run (check q) s) (P.run (LineEquation.guardCheck C check q) s) δ := by
+    by_cases heq : q.Correct C
+    · simpa only [LineEquation.guardCheck, heq, decide_true, Bool.and_true, id_map'] using
+        (CloseTo.refl (P.run (check q) s)).mono bot_le
+    · let μ := P.run (check q) s
+      have hb : μ.toOuterMeasure {a | a.1 = true} ≤ δ := by
+        have h := hsound q heq {P with init := s}
+        simpa only [acceptProb, ← PMF.toOuterMeasure_apply_singleton, PMF.toOuterMeasure_map_apply,
+          Set.preimage, Set.mem_singleton_iff, hq, δ, d, μ, Complexity.Prover.run] using h
+      intro event
+      simp only [LineEquation.guardCheck, heq, decide_false, Bool.and_false,
+        Complexity.Prover.run, ProbOracleComp.runWith_map, PMF.toOuterMeasure_map_apply]
+      let keep (a : Bool × P.State) := (false, a.2)
+      change μ.toOuterMeasure event ≤ μ.toOuterMeasure (keep ⁻¹' event) + δ
+      have hsub : event ⊆ (keep ⁻¹' event) ∪ {a | a.1 = true} := by
+        rintro ⟨b, s'⟩ h
+        cases b
+        · exact Or.inl h
+        · exact Or.inr rfl
+      exact (MeasureTheory.measure_mono hsub).trans
+        ((MeasureTheory.measure_union_le _ _).trans (add_le_add_right hb _))
+  have h := (closeTo_run_verifierWithLineCheck C check _ inst P hloc).map Prod.fst {true}
+  rw [PMF.toOuterMeasure_apply_singleton, PMF.toOuterMeasure_apply_singleton] at h
+  refine h.trans (add_le_add_right ?_ _)
+  have hd : (d : ℝ≥0∞) ≤ max 1 d := by exact_mod_cast le_max_right 1 d
+  calc (d : ℝ≥0∞) * δ ≤ ((max 1 d : ℕ) : ℝ≥0∞) * δ := by gcongr
+    _ = 1 / 100 := by
+      dsimp only [δ]
+      rw [ENNReal.mul_inv (by norm_num) (by norm_num), mul_comm (100 : ℝ≥0∞)⁻¹, ← mul_assoc,
+        ENNReal.mul_inv_cancel (by positivity) (by finiteness), one_mul, one_div]
+
 /-! ### Word-level bridge, exact simulation, soundness, and completeness -/
 
 section Correctness
