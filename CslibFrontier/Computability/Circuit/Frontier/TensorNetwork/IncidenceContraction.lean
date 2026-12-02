@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.Inciden
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.IncidenceBlockIndex
 import CslibFrontier.Computability.PolyTime.GaloisRingSeries
 import CslibFrontier.Foundations.Data.List.Lookup
+import CslibFrontier.Foundations.Data.List.OfFn
 import Mathlib.Data.List.OfFn
 import Mathlib.Data.List.GetD
 
@@ -57,16 +58,11 @@ private theorem vertexValue_append {P ℓ m : ℕ} (x : Fin m → Bool) (tail : 
   exact List.map_congr_left fun e he => List.getD_append (List.ofFn x) tail false e
     (by simpa using hv e he)
 
-private theorem prod_map_range {R : Type*} [CommMonoid R] (q : ℕ) (f : ℕ → R) :
-    ((List.range q).map f).prod = ∏ i : Fin q, f i := by
-  rw [← List.map_coe_finRange_eq_range, List.map_map, ← List.ofFn_eq_map, List.prod_ofFn]
-  rfl
-
 private theorem prod_padRow (P ℓ m q : ℕ) (x : Fin m → Bool) (y : Fin q → Bool) :
     ((List.range q).map fun j =>
       vertexValue P ℓ (List.ofFn x ++ List.ofFn y) (padRow (m + j))).prod =
       if y = fun _ => false then 1 else 0 := by
-  rw [prod_map_range]
+  rw [List.prod_map_range]
   have hget (i : Fin q) : (List.ofFn x ++ List.ofFn y).getD (m + i.val) false = y i := by
     rw [List.getD_append_right _ _ _ _ (by simp), List.length_ofFn, Nat.add_sub_cancel_left,
       List.getD_ofFn]
@@ -112,7 +108,7 @@ theorem truncNatHom_polyContraction_network_of_live (P ℓ J K s n : ℕ)
 
 /-- Product of the incidence coefficients of a row group on its selected incidence pairs.
 The first coordinate is the position in this group's test list. -/
-noncomputable def rowFactor (P ℓ J : ℕ) (sys : List (List (List ℕ))) (g : Fin J)
+@[expose] noncomputable def rowFactor (P ℓ J : ℕ) (sys : List (List (List ℕ))) (g : Fin J)
     (sel : Finset (ℕ × ℕ)) : Ring P (truncFl ℓ) :=
   let group := List.residueClass J sys.length g
   let tests := group.map (sys.getD · [])
@@ -120,12 +116,12 @@ noncomputable def rowFactor (P ℓ J : ℕ) (sys : List (List (List ℕ))) (g : 
     parityCoeff ℓ (((tests.getD t []).map List.toFinset).toFinset) (sel.prodFiber t))
 
 /-- The contribution of a variable group to the incidence weight. -/
-noncomputable def columnFactor (P ℓ J n : ℕ) (h : Fin J) (sel : Finset (ℕ × ℕ)) :
+@[expose] noncomputable def columnFactor (P ℓ J n : ℕ) (h : Fin J) (sel : Finset (ℕ × ℕ)) :
     Ring P (truncFl ℓ) :=
   ∏ v ∈ (List.residueClass J n h).toFinset, if v ∈ sel.image Prod.snd then 1 else 2
 
 /-- The subset of a block selected by its index in the common edge word. -/
-@[expose] def wireSubset (J : ℕ) (sys : List (List (List ℕ))) (d : List ℕ) (word : List Bool)
+private def wireSubset (J : ℕ) (sys : List (List (List ℕ))) (d : List ℕ) (word : List Bool)
     (b : Fin (J * J)) : Finset (ℕ × ℕ) :=
   (selectBlock (incidenceBlock J sys d b) (wireIndex (blockWidth J sys d) word b)).toFinset
 
@@ -171,7 +167,7 @@ private theorem vertexValue_column (P ℓ J n : ℕ) (sys : List (List (List ℕ
   exact if_congr hv rfl rfl
 
 /-- The product of all row and column factors for a fixed tuple of block subsets. -/
-noncomputable def blockChoiceWeight (P ℓ J n : ℕ) (sys : List (List (List ℕ)))
+@[expose] noncomputable def blockChoiceWeight (P ℓ J n : ℕ) (sys : List (List (List ℕ)))
     (S : Fin (J * J) → Finset (ℕ × ℕ)) : Ring P (truncFl ℓ) :=
   (∏ g : Fin J, rowFactor P ℓ J sys g (univ.biUnion fun h : Fin J => S (finProdFinEquiv (g, h)))) *
   (∏ h : Fin J, columnFactor P ℓ J n h (univ.biUnion fun g : Fin J => S (finProdFinEquiv (g, h))))
@@ -198,7 +194,7 @@ theorem truncNatHom_polyContraction_network_eq_sum_blockSubsets (P ℓ J K s n :
   let good (b : Fin (J * J)) :=
     wireIndex (blockWidth J sys d) w b < (blk b).1.length.choose (blk b).2
   change _ = if ∀ b, good b then _ else _
-  simp only [prod_map_range, vertexValue_row _ _ _ _ _ _ _ hcan, vertexValue_column]
+  simp only [List.prod_map_range, vertexValue_row _ _ _ _ _ _ _ hcan, vertexValue_column]
   by_cases hall : ∀ b, good b
   · rw [ite_eq_left hall, blockChoiceWeight]
     congr 1

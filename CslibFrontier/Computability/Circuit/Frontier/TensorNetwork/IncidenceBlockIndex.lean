@@ -51,7 +51,7 @@ theorem blockIndices_flatMap {α : Type*} (xs : List α) (b : α → Block) (bit
   lsbValue (DescribedNetwork.wordBits word (List.blockRange w b))
 
 /-- Reading a row's ports gives the common block indices in column order. -/
-theorem blockIndices_rowPorts (J : ℕ) (sys : List (List (List ℕ))) (d : List ℕ)
+private theorem blockIndices_rowPorts (J : ℕ) (sys : List (List (List ℕ))) (d : List ℕ)
     (g : ℕ) (word : List Bool) :
     blockIndices (rowBlocks J sys d g) (DescribedNetwork.wordBits word (rowPorts J sys d g)) =
       (List.range J).map fun h => wireIndex (blockWidth J sys d) word (g * J + h) := by
@@ -61,7 +61,7 @@ theorem blockIndices_rowPorts (J : ℕ) (sys : List (List (List ℕ))) (d : List
   simp [List.blockRange, blockWidth_mul_add (List.mem_range.mp hh), blockWires, width]
 
 /-- Reading a column's ports gives the same block indices in row order. -/
-theorem blockIndices_colPorts (J : ℕ) (sys : List (List (List ℕ))) (d : List ℕ)
+private theorem blockIndices_colPorts (J : ℕ) (sys : List (List (List ℕ))) (d : List ℕ)
     {h : ℕ} (hh : h < J) (word : List Bool) :
     blockIndices (colBlocks J sys d h) (DescribedNetwork.wordBits word (colPorts J sys d h)) =
       (List.range J).map fun g => wireIndex (blockWidth J sys d) word (g * J + h) := by
@@ -169,7 +169,7 @@ private theorem chooseBy_membership {α : Type*} [DecidableEq α] (xs : List α)
 
 /-- Every subset of the requested cardinality is selected by a valid combination index.
 The order used in the rank is the actual order of the incidence list. -/
-theorem exists_selectBlock (b : Block) (hnd : b.1.Nodup) (S : Finset (ℕ × ℕ))
+private theorem exists_selectBlock (b : Block) (hnd : b.1.Nodup) (S : Finset (ℕ × ℕ))
     (hS : S ∈ b.1.toFinset.powersetCard b.2) :
     ∃ r < b.1.length.choose b.2, (selectBlock b r).toFinset = S := by
   obtain ⟨hsub, hcard⟩ := mem_powersetCard.mp hS
@@ -195,12 +195,13 @@ noncomputable def blockSubsetEquiv (b : Block) (hnd : b.1.Nodup) :
     ⟨(selectBlock b r).toFinset, by
       let w := unrankCombination b.1.length b.2 r.val
       have hl : w.length = b.1.length := length_unrankCombination ..
-      have hs := (List.filter_sublist (l := b.1.zip w) (p := Prod.snd)).map Prod.fst
-      rw [List.map_fst_zip hl.ge] at hs
+      have hs : (selectBlock b r).Sublist b.1 := by
+        have hs := selected_sublist [b] [r.val]
+        simpa [selected] using hs
       apply mem_powersetCard.mpr
       refine ⟨fun x hx => List.mem_toFinset.mpr (hs.subset (List.mem_toFinset.mp hx)), ?_⟩
-      change #((List.map Prod.fst (List.filter Prod.snd (b.1.zip w))).toFinset) = _
       rw [List.toFinset_card_of_nodup (hs.nodup hnd)]
+      change (List.map Prod.fst (List.filter Prod.snd (b.1.zip w))).length = _
       rw [List.length_map]
       have hc := count_true_unrankCombination r.isLt
       change w.count true = b.2 at hc
