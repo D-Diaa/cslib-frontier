@@ -659,6 +659,45 @@ def digitOffset (m : Tour S κ ι φ β) (t : ℕ) (q : Request κ ι) (word : �
   | .score a r => (ScoreWordTour.digitOffset t r word).map (a, ·)
   | _ => none
 
+open Turing.MultiTapeTM.ComputableInSpace in
+/-- Route a restoring digit call using space linear in the encoded precision, request and word.
+The result keeps the originating motion label with the relative digit index. -/
+theorem digitOffset_inSpace (motion : Tour S κ ι φ β)
+    {encK : κ ↪ List Bool} {encI : ι ↪ List Bool}
+    (hm : ComputableInSpace motion.mark encK encBool fun x => (encK x).length) :
+    let encIn := encPair encNat (encPair (encRequest κ ι encK encI) encNat)
+    ComputableInSpace (fun (t, q, w) => digitOffset motion t q w)
+      encIn (encOption (encPair encK encNat)) fun x => (encIn x).length := by
+  let en := encPair encNat encNat
+  let eq := encRequest κ ι encK encI
+  let el := encLeaf κ ι encK encI
+  let es := encPair encK ScoreWordTour.encRequest
+  let eo := encOption (encPair encK encNat)
+  have hp := fst encNat (encPair eq encNat)
+  have hq := snd encNat (encPair eq encNat)
+  have hleaf := budget_comp_linear (route_inSpace hm) hq.fst'
+  have hscore := budget_option_pair
+    (budget_comp_linear (encLeaf_score_field0?_inSpace κ ι encK encI) hleaf)
+    (budget_comp_linear (encLeaf_score_field1?_inSpace κ ι encK encI) hleaf)
+  have hn := fst en es
+  have hs := snd en es
+  have ho := budget_comp_linear ScoreWordTour.digitOffset_inSpace
+    (budget_prod hn.fst' (budget_prod hs.snd' hn.snd'))
+  have hask := budget_option_pair (budget_optionSome hs.fst') ho
+  have h := budget_comp_linear (optionElimSnd (budget_const (encB := eo) none) hask)
+    (budget_prod (budget_prod hp hq.snd') hscore)
+  refine h.of_enc_eq ?_
+  rintro ⟨t, q, w⟩
+  dsimp only [digitOffset, Prod.fst, Prod.snd]
+  cases route motion.mark q with
+  | immediate | motionStep | motionPre => rfl
+  | score a r =>
+    change eo ((ScoreWordTour.digitOffset t r w).map (a, ·)) =
+      eo (do
+        let i ← ScoreWordTour.digitOffset t r w
+        pure (a, i))
+    cases ScoreWordTour.digitOffset t r w <;> rfl
+
 /-- A composed leaf invokes a digit only after the shared rounded word has been cleared. -/
 theorem digitOffset_zero {m : Tour S κ ι φ β} {t word i : ℕ} {a : κ} {q : Request κ ι}
     (h : digitOffset m t q word = some (a, i)) : word = 0 := by

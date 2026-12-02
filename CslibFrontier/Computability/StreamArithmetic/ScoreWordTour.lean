@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.I
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatPow
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
 
 /-!
 # Predecessors of score assembly
@@ -820,8 +821,11 @@ def reply {S : Type} (t : ℕ) (read : S → ℕ → Dig) (q : Request) (s : ℕ
   | .step k => moveReply s (advance t (read s.2) (s.1, k))
   | .pre k c => moveReply s (back t (read s.2) (s.1, k) c)
 
+private def checkOffset (t : ℕ) (i w : ℕ) : Option ℕ :=
+  if i < t + 5 ∧ w < sumCount i then some i else none
+
 private def offsetAtInput (t : ℕ) : ℕ × Node → Option ℕ
-  | (0, .suffix i w) => if i < t + 5 ∧ w < sumCount i then some i else none
+  | (0, .suffix i w) => checkOffset t i w
   | _ => none
 
 /-- The only digit needed by a step or predecessor request. An inverse read tests the digit
@@ -844,7 +848,7 @@ private theorem advance_eq_of_digit {t : ℕ} {u : ℕ × Node} {read read' : �
         simp only [move]
         split
         · rename_i hi
-          rw [h i (by simp [offsetAtInput, hi, hl.2])]
+          rw [h i (by simp [offsetAtInput, checkOffset, hi, hl.2])]
         · rfl
       · rfl
     | pending | done => simp [advance, move]
@@ -877,7 +881,7 @@ private theorem offsetAtInput_eq_some {t i : ℕ} {u : ℕ × Node}
   rcases u with ⟨_ | n, k⟩
   · cases k with
     | suffix j v =>
-      simp only [offsetAtInput] at h
+      simp only [offsetAtInput, checkOffset] at h
       split at h
       · obtain rfl := Option.some.inj h
         exact ⟨v, rfl, by assumption⟩
@@ -916,6 +920,126 @@ theorem digitOffset_spec {t word i : ℕ} {q : Request}
     obtain ⟨w, rfl, hi, hsum⟩ := offsetAtInput_eq_some hinput
     obtain ⟨d, rfl, rfl, rfl⟩ := recover_of_read hrecover hi
     exact ⟨rfl, hi, w, hsum, Or.inr ⟨d, rfl⟩⟩
+
+private def offsetFields : Request → Option (ℕ × ℕ)
+  | .step (.suffix i w) | .pre (.pending i w _) .read => some (i, w)
+  | _ => none
+
+private theorem offsetFields_eq_some {r : Request} {i w : ℕ} :
+    offsetFields r = some (i, w) ↔
+      r = .step (.suffix i w) ∨ ∃ d, r = .pre (.pending i w d) .read := by
+  cases r with
+  | nop => simp [offsetFields]
+  | step k => cases k <;> simp [offsetFields]
+  | pre k c => cases k <;> cases c <;> simp [offsetFields]
+
+private theorem digitOffset_eq (t : ℕ) (q : Request) (word : ℕ) :
+    digitOffset t q word = if word = 0 then (offsetFields q).bind (fun (i, w) =>
+      checkOffset t i w) else none := by
+  apply Option.ext
+  intro i
+  constructor
+  · intro h
+    obtain ⟨rfl, hi, w, hw, hq⟩ := digitOffset_spec h
+    have hf := offsetFields_eq_some.mpr hq
+    simp [hf, checkOffset, hi, hw]
+  · intro h
+    split at h
+    · subst word
+      obtain ⟨⟨j, w⟩, hf, he⟩ := Option.bind_eq_some_iff.mp h
+      rcases offsetFields_eq_some.mp hf with rfl | ⟨d, rfl⟩
+      · exact he
+      · exact he
+    · cases h
+
+section OffsetSpace
+
+open Turing.MultiTapeTM.ComputableInSpace
+
+private abbrev encOffsetFields := encPair encNat encNat
+private noncomputable abbrev encPendingFields := encPair encNat (encPair encNat (encFinite Dig))
+
+private theorem offsetFields_inSpace :
+    ComputableInSpace offsetFields encRequest (encOption encOffsetFields)
+      fun q => (encRequest q).length := by
+  have hp := fst encNode encCandidate
+  have hc := snd encNode encCandidate
+  have hid := budget_id (enc := encPendingFields) (.refl _)
+  have hfields := budget_optionSome (budget_prod hid.fst' hid.snd'.fst')
+  have hpending := budget_comp_linear (optionElim none hfields) encNode_pending_payload?_inSpace
+  have hrev := budget_ite (budget_comp_linear encCandidate_read_matches_inSpace hc)
+    (budget_comp_linear hpending hp) (budget_const none)
+  have hstep := budget_comp_linear (optionElim none encNode_suffix_payload?_inSpace)
+    encRequest_step_field0?_inSpace
+  have hpre := budget_comp_linear (optionElim none hrev) encRequest_pre_payload?_inSpace
+  refine (budget_ite encRequest_step_matches_inSpace hstep hpre).of_enc_eq ?_
+  intro r
+  cases r with
+  | nop => rfl
+  | step k => cases k <;> rfl
+  | pre k c => cases k <;> cases c <;> rfl
+
+private theorem lt_sumCount_min (i w : ℕ) :
+    w < sumCount (min i w.size) ↔ w < sumCount i := by
+  have hsum (n : ℕ) : 2 ^ n ≤ sumCount n := by
+    have hpos := Nat.two_pow_pos n
+    simp only [sumCount, Nat.mul_sub, mul_one]
+    omega
+  by_cases h : i ≤ w.size
+  · rw [min_eq_left h]
+  · have hwi : w.size ≤ i := by omega
+    rw [min_eq_right hwi]
+    exact iff_of_true ((Nat.lt_size_self w).trans_le (hsum _))
+      ((Nat.size_le.mp hwi).trans_le (hsum _))
+
+private theorem checkOffset_inSpace :
+    ComputableInSpace (fun (t, i, w) => checkOffset t i w)
+      (encPair encNat encOffsetFields) (encOption encNat)
+      fun x => (encPair encNat encOffsetFields x).length := by
+  let ein := encPair encNat encOffsetFields
+  have ht := fst encNat encOffsetFields
+  have hfields := snd encNat encOffsetFields
+  have hi := hfields.fst'
+  have hw := hfields.snd'
+  have hn := budget_natMin hi (budget_comp_linear natSize hw)
+  have hb : (fun x : ℕ × ℕ × ℕ => min x.2.1 x.2.2.size) ≼ fun x => (ein x).length := by
+    refine .of_le fun ⟨t, i, w⟩ => ?_
+    have h := min_le_right i w.size
+    simp only [ein, encOffsetFields, length_encPair, length_encNat_eq_size]
+    omega
+  have hpow := budget_twoPow hn hb
+  have hcount := budget_natAdd (budget_natMul (budget_const 12)
+    (budget_natSub hpow (budget_const 1))) (budget_const 1)
+  have hok := budget_boolAnd (budget_natLt hi (budget_natAdd ht (budget_const 5)))
+    (budget_natLt hw hcount)
+  refine (budget_ite hok (budget_optionSome hi) (budget_const none)).of_enc_eq ?_
+  rintro ⟨t, i, w⟩
+  simp only [Bool.and_eq_true, decide_eq_true_eq, checkOffset]
+  change (encOption encNat) (if i < t + 5 ∧ w < sumCount i then some i else none) =
+    (encOption encNat) (if i < t + 5 ∧ w < sumCount (min i w.size) then some i else none)
+  simp only [lt_sumCount_min]
+
+/-- Identify the one lower digit query in space linear in the encoded precision, request and
+shared word. The workspace bound also holds for a request with an out-of-range offset. -/
+theorem digitOffset_inSpace :
+    let encIn := encPair encNat (encPair encRequest encNat)
+    ComputableInSpace (fun (t, q, word) => digitOffset t q word) encIn (encOption encNat)
+      fun x => (encIn x).length := by
+  let er := encPair encRequest encNat
+  have hp := fst encNat er
+  have hr := snd encNat er
+  have hf := budget_comp_linear offsetFields_inSpace hr.fst'
+  have hs := budget_comp_linear (optionElimSnd (budget_const none) checkOffset_inSpace)
+    (budget_prod hp hf)
+  refine (budget_ite (budget_natIsZero hr.snd') hs (budget_const none)).of_enc_eq ?_
+  rintro ⟨t, q, word⟩
+  simp only [decide_eq_true_eq, digitOffset_eq]
+  by_cases hw : word = 0
+  · rw [ite_eq_left hw, ite_eq_left hw]
+    cases offsetFields q <;> rfl
+  · rw [ite_eq_right hw, ite_eq_right hw]
+
+end OffsetSpace
 
 private theorem length_encNat_sum {i w : ℕ} (hw : w < sumCount i) :
     (encNat w).length ≤ i + 4 := by
