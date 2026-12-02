@@ -36,17 +36,17 @@ private theorem bank_ne {r : ℕ} (i : Fin r) (j : Fin 5) : bank i ≠ boundary 
   change 5 + i.val = j.val at h
   omega
 
-/-- Reset the indicated outer scan index to zero and run an endpoint or pair segment. -/
-@[expose] def scanSegment {r : ℕ} (g : Fin 9 ↪ Fin r) (pairs : Bool) (ask : Code .standard r) :
-    Code .standard r :=
-  if pairs then .seq (.op (.copy (g 1) (g 3))) (scanPairs g ask)
-  else .seq (.op (.copy (g 2) (g 3))) (scanOutside g false ask)
+-- The caller can enter with arbitrary previous row and column counters.
+local notation "scanSegment" => fun {r : ℕ} (g : Fin 9 ↪ Fin r) (pairs : Bool)
+  (ask : Code Basis.standard r) =>
+    cond pairs (Code.seq (Code.op (Op.copy (g 1) (g 3))) (scanPairs g ask))
+      (Code.seq (Code.op (Op.copy (g 2) (g 3))) (scanOutside g false ask))
 
-/-- Save the resulting end pointer after a segment in one of the five dedicated registers. -/
-@[expose] def collectSegment {r : ℕ} (g : Fin 9 ↪ Fin r) (pairs : Bool) (ask : Code .standard r)
-    (stop : Fin 5) : Code .standard (5 + r) :=
-  .seq ((scanSegment g pairs ask).rename (Fin.natAdd 5))
-    (.op (.copy (Fin.castAdd r stop) (Fin.natAdd 5 (g 7))))
+-- Renaming shields every saved delimiter from the supplied callback.
+local notation "collectSegment" => fun {r : ℕ} (g : Fin 9 ↪ Fin r) (pairs : Bool)
+  (ask : Code Basis.standard r) (stop : Fin 5) =>
+    Code.seq (Code.rename (Fin.natAdd 5) (scanSegment g pairs ask))
+      (Code.op (Op.copy (Fin.castAdd r stop) (Fin.natAdd 5 (g 7))))
 
 /-- Stream both endpoint lists, then both pair lists in the order of `exchTables`. The five
 low registers retain the interval boundaries regardless of either supplied routine's scratch. -/
@@ -70,9 +70,9 @@ private theorem scanSegment_exec {r w lim Q : ℕ} (g : Fin 9 ↪ Fin r) (b : Bl
     (hb : d.Bounded w) (p : RowRegisters g b none d) (hm : b.Realizes d.mem (membership I))
     (hw : Fits w lim) (hs : b.base + b.length ≤ d.regs (g 7))
     (hc : d.regs (g 7) + (segmentWords pairs indep I).length ≤ lim) :
-    ∃ z t h, Exec w (scanSegment g pairs ask) d z (t + h) ∧
-      t ≤ Q * (b.length - I.card) * (if pairs then I.card else 1) ∧
-      h ≤ (if pairs then 8 * b.length + (20 * b.length + 1) * I.card else 20 * b.length) + 3 ∧
+    ∃ z, ExecWithin w (scanSegment g pairs ask) d z
+      (Q * (b.length - I.card) * (if pairs then I.card else 1) +
+        (if pairs then 8 * b.length + (20 * b.length + 1) * I.card else 20 * b.length) + 3) ∧
       TableOutput g lim d z (segmentWords pairs indep I) ∧ RowRegisters g b none z := by
   cases pairs with
   | false =>
@@ -83,14 +83,14 @@ private theorem scanSegment_exec {r w lim Q : ℕ} (g : Fin 9 ↪ Fin r) (b : Bl
     have pa : RowRegisters g b none a := ⟨(af (by decide)).trans p.base, by simp,
       (af (by decide)).trans p.zero, (af (by decide)).trans p.one, (af (by decide)).trans p.size⟩
     have ac := af (j := 7) (by decide)
-    obtain ⟨z, t, h, he, ht, hh, hout, _, hf⟩ := scanOutside_exec g b indep ask hr I none (by simp)
+    obtain ⟨z, he, hout, _, hf⟩ := scanOutside_exec g b indep ask hr I none (by simp)
       a (run.bounded hb) pa (by simp [a, p.zero]) hm hw (ac ▸ hs)
       (by simpa [ac, segmentWords, ← List.map_eq_flatMap] using hc)
     obtain ⟨_, houtlen⟩ := (List.nodup_finRange b.length).length_filter_mem_finset
       (by simp : I ⊆ (List.finRange b.length).toFinset)
-    refine ⟨z, t, h + 1, ?_, by simpa only [houtlen, List.length_finRange,
-      Bool.false_eq_true, ↓reduceIte, Nat.mul_one] using ht, by simp; omega, ?_, ?_⟩
-    · exact (by omega : 1 + (t + h) = t + (h + 1)) ▸ (run.seq he)
+    refine ⟨z, (run.within.seq he).mono ?_, ?_, ?_⟩
+    · simp only [houtlen, List.length_finRange, Bool.false_eq_true, ↓reduceIte, Nat.mul_one]
+      omega
     · refine ⟨by simpa [ac, segmentWords, ← List.map_eq_flatMap] using hout.cursor,
         by simpa [ac, segmentWords, ← List.map_eq_flatMap] using hout.array, ?_⟩
       intro j hj hother
@@ -107,11 +107,12 @@ private theorem scanSegment_exec {r w lim Q : ℕ} (g : Fin 9 ↪ Fin r) (b : Bl
     have pa : RowRegisters g b none a := ⟨(af (by decide)).trans p.base, by simp,
       (af (by decide)).trans p.zero, (af (by decide)).trans p.one, (af (by decide)).trans p.size⟩
     have ac := af (j := 7) (by decide)
-    obtain ⟨z, t, h, he, ht, hh, hout, pz, _⟩ := scanPairs_exec g b indep ask hr I a
+    obtain ⟨z, he, hout, pz, _⟩ := scanPairs_exec g b indep ask hr I a
       (run.bounded hb) pa (by simp [a, p.zero]) hm hw (ac ▸ hs)
       (by simpa [ac, segmentWords] using hc)
-    refine ⟨z, t, h + 1, ?_, ht, by simp; omega, ?_, pz⟩
-    · exact (by omega : 1 + (t + h) = t + (h + 1)) ▸ (run.seq he)
+    refine ⟨z, (run.within.seq he).mono ?_, ?_, pz⟩
+    · simp only [↓reduceIte]
+      omega
     · exact ⟨ac ▸ hout.cursor, ac ▸ hout.array, fun j hj hother =>
         hout.frame _ hj (by simpa [ac, segmentWords] using hother)⟩
 
@@ -122,17 +123,17 @@ private theorem collectSegment_exec {r w lim Q : ℕ} (g : Fin 9 ↪ Fin r) (b :
     (hm : b.Realizes d.mem (membership I)) (hw : Fits w lim)
     (hs : b.base + b.length ≤ d.regs (bank (g 7)))
     (hc : d.regs (bank (g 7)) + (segmentWords pairs indep I).length ≤ lim) :
-    ∃ z t h, Exec w (collectSegment g pairs ask stop) d z (t + h) ∧
-      t ≤ Q * (b.length - I.card) * (if pairs then I.card else 1) ∧
-      h ≤ (if pairs then 8 * b.length + (20 * b.length + 1) * I.card else 20 * b.length) + 4 ∧
+    ∃ z, ExecWithin w (collectSegment g pairs ask stop) d z
+      (Q * (b.length - I.card) * (if pairs then I.card else 1) +
+        (if pairs then 8 * b.length + (20 * b.length + 1) * I.card else 20 * b.length) + 4) ∧
       TableOutput (g.trans bank) lim d z (segmentWords pairs indep I) ∧
       RowRegisters g b none (z.comap bank) ∧
       z.regs (boundary stop) = z.regs (bank (g 7)) ∧
       ∀ j : Fin 5, j ≠ stop → z.regs (boundary j) = d.regs (boundary j) := by
-  obtain ⟨a, t, h, run, ht, hh, hout, pa⟩ :=
+  obtain ⟨a, run, hout, pa⟩ :=
     scanSegment_exec g b pairs indep ask hr I (d.comap bank) (hb.comap bank) p hm hw hs hc
   let u := a.extend bank d
-  have he : Exec w ((scanSegment g pairs ask).rename bank) d u (t + h) := run.rename bank.injective
+  have he := run.rename (x := d) bank.injective
   let z := u.set (boundary stop) (u.regs (bank (g 7)))
   have copy : Exec w (Code.op (B := .standard) (.copy (boundary stop) (bank (g 7)))) u z 1 :=
     Exec.copy
@@ -144,8 +145,7 @@ private theorem collectSegment_exec {r w lim Q : ℕ} (g : Fin 9 ↪ Fin r) (b :
     ext i
     · exact za i
     · rfl
-  refine ⟨z, t, h + 1, ?_, ht, by omega, ?_, hz ▸ pa, ?_, ?_⟩
-  · exact Nat.add_assoc .. ▸ he.seq copy
+  refine ⟨z, (he.seq copy.within).mono (by omega), ?_, hz ▸ pa, ?_, ?_⟩
   · exact ⟨(za (g 7)).trans hout.cursor, hout.array, hout.frame⟩
   · exact (Function.update_self ..).trans ((ua _).trans (za _).symm)
   · intro j hj
@@ -154,8 +154,8 @@ private theorem collectSegment_exec {r w lim Q : ℕ} (g : Fin 9 ↪ Fin r) (b :
       Data.extend_regs_of_forall_ne a d (boundary j) (fun i => bank_ne i j)
 
 /-- From a bounded machine holding the current-set bitmap and output cursor, run the four filters
-of the existing solver. The first five registers delimit their raw word arrays. Host instructions
-and the instructions of the two supplied independence programs have separate bounds. -/
+of the existing solver. The first five registers delimit their raw word arrays. The instruction
+budget adds all host instructions to the two supplied callback budgets times their call counts. -/
 theorem buildExchangeTables_exec {r w limit Q₁ Q₂ : ℕ} (g : Fin 9 ↪ Fin r) (b : Block)
     (indep₁ indep₂ : Finset (Fin b.length) → Bool) (ask₁ ask₂ : Code .standard r)
     (hr₁ : IndepRoutine g w limit Q₁ b indep₁ ask₁) (hr₂ : IndepRoutine g w limit Q₂ b indep₂ ask₂)
@@ -169,9 +169,9 @@ theorem buildExchangeTables_exec {r w limit Q₁ Q₂ : ℕ} (g : Fin 9 ↪ Fin 
     let l := T.arcs₂.flatMap fun e => [e.1.val, e.2.val]
     let start := d.regs (Fin.natAdd 5 (g 7))
     start + (s ++ k ++ f ++ l).length ≤ limit →
-    ∃ z oracle host, Exec w (buildExchangeTables g ask₁ ask₂) d z (oracle + host) ∧
-      oracle ≤ (Q₁ + Q₂) * (b.length - I.card) * (1 + I.card) ∧
-      host ≤ 56 * b.length + 2 * (20 * b.length + 1) * I.card + 17 ∧
+    ∃ z, ExecWithin w (buildExchangeTables g ask₁ ask₂) d z
+      ((Q₁ + Q₂) * (b.length - I.card) * (1 + I.card) +
+        56 * b.length + 2 * (20 * b.length + 1) * I.card + 17) ∧
       TableOutput (g.trans (Fin.natAddEmb 5)) limit d z (s ++ k ++ f ++ l) ∧
       z.regs ∘ Fin.castAdd r = ![start, start + s.length, start + s.length + k.length,
         start + s.length + k.length + f.length, start + (s ++ k ++ f ++ l).length] := by
@@ -197,13 +197,13 @@ theorem buildExchangeTables_exec {r w limit Q₁ Q₂ : ℕ} (g : Fin 9 ↪ Fin 
   have ds : d₀.regs (bank (g 7)) = start := dc _
   have hzero : d₀.regs (boundary 0) = start := by simp [d₀]
   have o₀ : TableOutput (g.trans bank) limit d d₀ [] := TableOutput.empty ds rfl
-  obtain ⟨a, t₁, h₁, r₁, q₁, c₁, o₁, p₁, u₁, e₁⟩ :=
+  obtain ⟨a, r₁, o₁, p₁, u₁, e₁⟩ :=
     collectSegment_exec g b false indep₁ ask₁ hr₁ I 1 d₀ (init.bounded hb) (dregs ▸ p) hm hw
       (ds ▸ hs) (by change d₀.regs (bank (g 7)) + s.length ≤ limit; omega)
   have cur₁ : a.regs (bank (g 7)) = start + s.length := o₁.cursor.trans (congrArg (· + s.length) ds)
   have ho₁ : TableOutput (g.trans bank) limit d a s := by
     simpa only [List.nil_append] using o₀.append o₁ (by change start + 0 ≤ limit; omega)
-  obtain ⟨a', t₂, h₂, r₂, q₂, c₂, o₂, p₂, u₂, e₂⟩ :=
+  obtain ⟨a', r₂, o₂, p₂, u₂, e₂⟩ :=
     collectSegment_exec g b false indep₂ ask₂ hr₂ I 2 a (r₁.bounded (init.bounded hb)) p₁
       (ho₁.represented b hs (by change start ≤ limit; omega) hm) hw (by omega)
       (by change a.regs (bank (g 7)) + k.length ≤ limit; omega)
@@ -211,7 +211,7 @@ theorem buildExchangeTables_exec {r w limit Q₁ Q₂ : ℕ} (g : Fin 9 ↪ Fin 
     o₂.cursor.trans (congrArg (· + k.length) cur₁)
   have ho₂ : TableOutput (g.trans bank) limit d a' (s ++ k) :=
     ho₁.append o₂ (by change start + s.length ≤ limit; omega)
-  obtain ⟨a'', t₃, h₃, r₃, q₃, c₃, o₃, p₃, u₃, e₃⟩ :=
+  obtain ⟨a'', r₃, o₃, p₃, u₃, e₃⟩ :=
     collectSegment_exec g b true indep₁ ask₁ hr₁ I 3 a'
       (r₂.bounded (r₁.bounded (init.bounded hb))) p₂
       (ho₂.represented b hs (by change start ≤ limit; omega) hm) hw (by omega)
@@ -220,7 +220,7 @@ theorem buildExchangeTables_exec {r w limit Q₁ Q₂ : ℕ} (g : Fin 9 ↪ Fin 
     o₃.cursor.trans (congrArg (· + f.length) cur₂)
   have ho₃ : TableOutput (g.trans bank) limit d a'' (s ++ k ++ f) :=
     ho₂.append o₃ (by change start + (s ++ k).length ≤ limit; rw [List.length_append]; omega)
-  obtain ⟨z, t₄, h₄, r₄, q₄, c₄, o₄, _, u₄, e₄⟩ :=
+  obtain ⟨z, r₄, o₄, _, u₄, e₄⟩ :=
     collectSegment_exec g b true indep₂ ask₂ hr₂ I 4 a''
       (r₃.bounded (r₂.bounded (r₁.bounded (init.bounded hb)))) p₃
       (ho₃.represented b hs (by change start ≤ limit; omega) hm) hw (by omega)
@@ -230,15 +230,9 @@ theorem buildExchangeTables_exec {r w limit Q₁ Q₂ : ℕ} (g : Fin 9 ↪ Fin 
       change start + (s ++ k ++ f).length ≤ limit
       simp only [List.length_append]
       omega)
-  have run := init.seq (r₁.seq (r₂.seq (r₃.seq r₄)))
-  refine ⟨z, t₁ + t₂ + t₃ + t₄, 1 + h₁ + h₂ + h₃ + h₄, ?_, ?_, ?_, ho₄, ?_⟩
-  · exact (by omega : 1 + ((t₁ + h₁) + ((t₂ + h₂) + ((t₃ + h₃) + (t₄ + h₄)))) =
-        (t₁ + t₂ + t₃ + t₄) + (1 + h₁ + h₂ + h₃ + h₄)) ▸ run
-  · simp only [Bool.false_eq_true, ↓reduceIte, Nat.mul_one] at q₁ q₂ q₃ q₄
-    simp only [Nat.add_mul, Nat.mul_add, Nat.mul_one]
-    omega
-  · simp only [Bool.false_eq_true, ↓reduceIte] at c₁ c₂ c₃ c₄
-    rw [Nat.mul_assoc]
+  refine ⟨z, (init.within.seq (r₁.seq (r₂.seq (r₃.seq r₄)))).mono ?_, ho₄, ?_⟩
+  · simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_mul, Nat.mul_add, Nat.mul_one,
+      Nat.mul_assoc]
     omega
   · change z.regs ∘ Fin.castAdd r = ![start, start + s.length, start + s.length + k.length,
       start + s.length + k.length + f.length, start + (s ++ k ++ f ++ l).length]

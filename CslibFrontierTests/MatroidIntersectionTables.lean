@@ -42,7 +42,7 @@ private theorem loopRoutine : IndepRoutine g 5 24 3 b accepts noLoop := by
   let a' := a.set 8 (a.mem (a.regs 0))
   have h₁ : Exec 5 (Code.op (B := .standard) (.const 5 1)) d a 1 := Exec.const (by decide)
   have h₂ : Exec 5 (Code.op (B := .standard) (.load 8 0)) a a' 1 := Exec.load
-  have hone : a'.regs 5 = 1 := by decide +revert
+  have hone : a'.regs 5 = 1 := by simp [a', a]
   have fit : Fits 5 (a'.regs 5 - a'.regs 8) := by
     rw [hone]
     exact (show Fits 5 1 by decide).of_le (Nat.sub_le ..)
@@ -61,23 +61,21 @@ private theorem loopRoutine : IndepRoutine g 5 24 3 b accepts noLoop := by
 private theorem freeRoutine : IndepRoutine g 5 24 1 b (fun _ => true) free := by
   constructor
   intro S d _ _ _
-  exact ⟨d.set 8 1, 1, Exec.const (by decide), le_rfl, Function.update_self ..,
+  exact ⟨d.set 8 1, 1, Exec.const (by decide), le_rfl, by change (d.set 8 1).regs 8 = 1; simp,
     fun i _ hi => Function.update_of_ne hi _ _, fun _ _ => rfl⟩
 
-/-- The physical inputs and both oracle contracts instantiate the complete semantic theorem.
-The two callbacks can use at most 16 instructions in total on this instance. -/
-example : ∃ z oracle host, Exec 5 (buildExchangeTables g noLoop free) start z (oracle + host) ∧
-    oracle ≤ 16 ∧ host ≤ 307 ∧ z.regs 4 = 16 := by
+/-- The explicit bitmap and both callback contracts instantiate the full theorem. Its instruction
+budget is 16 callback instructions plus 307 host instructions on this three-vertex example. -/
+example : ∃ z, ExecWithin 5 (buildExchangeTables g noLoop free) start z 323 ∧ z.regs 4 = 16 := by
   have hb : start.Bounded 5 := by
     refine ⟨by decide, fun j => ?_⟩
     simp only [start]
     split <;> first | split <;> decide | decide
-  obtain ⟨z, q, h, run, hq, hh, _, ends⟩ :=
-    buildExchangeTables_exec g b accepts _ noLoop free loopRoutine freeRoutine {1} start hb
-      (by constructor <;> first | decide | simp)
+  obtain ⟨z, run, _, ends⟩ :=
+    buildExchangeTables_exec g b accepts _ noLoop free loopRoutine freeRoutine
+      ({1} : Finset (Fin 3)) start hb (by constructor <;> decide)
       (by unfold Block.Realizes; decide) (by decide) (by decide) (by decide)
-  refine ⟨z, q, h, run, hq, ?_, congrFun ends 4⟩
-  exact hh.trans (by decide)
+  exact ⟨z, run.mono (by decide), congrFun ends 4⟩
 
 private def result (n : ℕ) :=
   ((buildExchangeTables g noLoop free).eval 5 n (start.set 11 n)).map fun (z, t) =>
