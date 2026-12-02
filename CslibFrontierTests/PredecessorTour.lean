@@ -748,6 +748,47 @@ example :
   · rw [ScoreTerminalTour.reply_motion_pre _ _ _ _ _ _ _ _ (by rfl)]
     rfl
 
+open Cslib.StreamArithmetic in
+open ScoreTerminalTour in
+-- Fabricate a legal pending read while the shared word is nonzero. The digit callback would
+-- change both registers if invoked, but the live guard rejects and the composed reply agrees.
+-- At word zero the same request selects the source digit.
+example (encK : Node ↪ List Bool) (encI : Idx ↪ List Bool) :
+    let k := inverseProbe (encK := encK) (encI := encI)
+    let a : Node := .start 0
+    let d := toDig 0
+    let q : ScoreTerminalTour.Request Node Idx := .pre (.score a (.pending 0 0 d)) (.score .read)
+    let probe : InverseProbeRequest → (ℕ × Bool) → (Bool ⊕ Dig) × (ℕ × Bool)
+      | .guard, s => (.inl (inverseProbeOffset flipTour 0 q s.1).isSome, s)
+      | .digit, (0, x) => (.inr d, (0, x))
+      | .digit, (_ + 1, x) => (.inr d, (0, !x))
+    k.raw.RunsTo q probe (k.start q, none) (1, false) (none, (1, false)) ∧
+      ScoreTerminalTour.reply flipTour 0 (fun _ _ _ => d) flipOracle q (1, false) =
+        (none, (1, false)) ∧
+      inverseProbeOffset flipTour 0 q 0 = some (a, 0) ∧
+      k.raw.RunsTo q probe (k.start q, none) (0, false)
+        (ScoreTerminalTour.reply flipTour 0 (fun _ _ _ => d) flipOracle q (0, false)) := by
+  intro k a d q probe
+  have hreject : inverseProbeOffset flipTour 0 q 1 = none := by
+    change inverseProbeOffset flipTour 0 (.pre (.score a (.pending 0 0 d)) (.score .read)) 1 = none
+    rw [inverseProbeOffset_pending]
+    decide
+  have hguard : probe .guard (1, false) = (.inl false, (1, false)) := by
+    change (Sum.inl (β := Dig) (inverseProbeOffset flipTour 0 q 1).isSome, (1, false)) = _
+    rw [hreject]
+    rfl
+  have hno := inverseProbe_runsTo_reject (encK := encK) (encI := encI) probe q (1, false) hguard
+  have hrun := inverseProbe_runsTo (encK := encK) (encI := encI) flipTour 0 (fun _ _ _ => d)
+    flipOracle probe a 0 0 d (1, false) rfl (fun b j hj => by
+      change inverseProbeOffset flipTour 0 q 1 = some (b, j) at hj
+      rw [hreject] at hj
+      cases hj)
+  refine ⟨hno, hrun.1.unique hno, ?_, ?_⟩
+  · change inverseProbeOffset flipTour 0 (.pre (.score a (.pending 0 0 d)) (.score .read)) 0 = _
+    rw [inverseProbeOffset_pending, ite_eq_left (by decide)]
+  · exact (inverseProbe_runsTo flipTour 0 (fun _ _ _ => d) flipOracle probe a 0 0 d
+      (0, false) rfl (fun _ _ _ => rfl)).1
+
 private def flipStart : Option ℕ → Frame Node Idx
   | none => ⟨.out, 2, 0, .start 0, .exit⟩
   | some tok => ⟨.chk true, 2, tok, .rdy [], .enter⟩
