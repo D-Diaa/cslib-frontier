@@ -84,13 +84,18 @@ private abbrev sentinel : Fin 5 := 2
 private abbrev one : Fin 5 := 3
 private abbrev value : Fin 5 := 4
 
-private def maskBody : Code .standard 5 := ram[
-  value ← *cur; value ← value / sentinel; *cur ← value; cur ← cur + one ]
+/-- Divide the next distance by the unreachable sentinel, write and advance. -/
+@[expose] def separatorStep : Code .standard 5 :=
+  let cur : Fin 5 := 0
+  let sentinel : Fin 5 := 2
+  let one : Fin 5 := 3
+  let value : Fin 5 := 4
+  ram[ value ← *cur; value ← value / sentinel; *cur ← value; cur ← cur + one ]
 
 /-- Replace the distances in a half-open array by their quotients by the unreachable sentinel.
 Registers 0 and 1 are the cursor and exclusive end, 2 holds the sentinel, 3 holds one and 4 is
 scratch. Each step reads and overwrites exactly one consecutive word. -/
-def separatorMask : Code .standard 5 := .loop (.lt cur stop) maskBody
+@[expose] def separatorMask : Code .standard 5 := .loop (.lt 0 1) separatorStep
 
 private theorem mask_exec {w : ℕ} (n : ℕ) (d : Data 5) (hb : d.Bounded w)
     (hs : d.regs stop = d.regs cur + n) (ho : d.regs one = 1) :
@@ -106,10 +111,10 @@ private theorem mask_exec {w : ℕ} (n : ℕ) (d : Data 5) (hb : d.Bounded w)
     have hc : (Cond.lt cur stop).Holds d := by change _ < _; omega
     have hinc := (hb.1 stop).of_le (by omega : d.regs cur + 1 ≤ d.regs stop)
     have hdiv := (hb.2 (d.regs cur)).of_le (Nat.div_le_self _ (d.regs sentinel))
-    have hstep : ∃ e, Exec w maskBody d e 4 ∧ e.regs cur = d.regs cur + 1 ∧
+    have hstep : ∃ e, Exec w separatorStep d e 4 ∧ e.regs cur = d.regs cur + 1 ∧
         (∀ j, j ≠ cur → j ≠ value → e.regs j = d.regs j) ∧
         e.mem = Function.update d.mem (d.regs cur) (d.mem (d.regs cur) / d.regs sentinel) := by
-      wram_exec [maskBody, ho, hinc, hdiv]
+      wram_exec [separatorStep, ho, hinc, hdiv]
       refine ⟨?_, ?_, ?_⟩
       · wram_simp [ho]
       · intro j hc hv
@@ -182,5 +187,81 @@ theorem separatorMask_exec {n w : ℕ} {M₁ M₂ : Matroid (Fin n)}
       change ¬ (d.regs 0 ≤ a ∧ a < d.regs 1)
       omega
     simp only [hnot, ↓reduceIte]
+
+/-- Read the virtual sink distance immediately before the original vertices. -/
+@[expose] def readSinkDistance : Code .standard 5 :=
+  let cur : Fin 5 := 0
+  let one : Fin 5 := 3
+  let value : Fin 5 := 4
+  ram[ value ← cur - one; value ← *value ]
+
+/-- Return one in register 4 and keep the BFS memory when a path was found. Otherwise return
+zero and replace the original-vertex distances by the rank-certificate bitmap. -/
+@[expose] def finishSearch : Code .standard 5 :=
+  .seq readSinkDistance (.branch (.lt 4 2) (.op (.const 4 1))
+    (.seq separatorMask (.op (.const 4 0))))
+
+/-- An ordinary RAM test chooses the same branch as the verified exchange search. A successful
+search leaves the predecessor and distance data available to the caller. A failed search
+returns the rank-tight bitmap, and preserves memory outside it. The return flag is in register 4. -/
+theorem finishSearch_exec {n w : ℕ} {M₁ M₂ : Matroid (Fin n)}
+    {indep₁ indep₂ : Finset (Fin n) → Bool}
+    (h₁ : ∀ S, indep₁ S = true ↔ M₁.Indep (S : Set (Fin n)))
+    (h₂ : ∀ S, indep₂ S = true ↔ M₂.Indep (S : Set (Fin n)))
+    (I : Finset (Fin n)) (hI : IsCommonIndep M₁ M₂ I) (mb sb : ℕ) (d : Data 5) :
+    let c : Ctx := ⟨2 + n, mb, sb, 1⟩
+    let T := exchTables indep₁ indep₂ (List.finRange n) I
+    let N := searchNetwork T
+    let f := Network.Flow.zero N
+    let success := (exchSearch (List.finRange n) T).isLeft
+    d.Bounded w → d.regs 0 = distAddr c 2 → d.regs 1 = distAddr c 2 + n →
+    d.regs 2 = 2 + n → d.regs 3 = 1 → (∀ v, d.mem (distAddr c v.val) = f.resDist v) →
+    ∃ z, Exec w finishSearch d z (if success then 4 else 6 * n + 7) ∧
+      z.regs 4 = success.toNat ∧
+      if success then z.mem = d.mem else
+        ∃ U : Finset (Fin n),
+          (∀ i : Fin n, z.mem (distAddr c (2 + i.val)) = if i ∈ U then 1 else 0) ∧
+          IsMaxCommonIndep M₁ M₂ Finset.univ I ∧
+          (I.card : ℕ∞) = M₁.eRk (U : Set (Fin n)) +
+            M₂.eRk ((Finset.univ \ U : Finset (Fin n)) : Set (Fin n)) ∧
+          ∀ a, a < distAddr c 2 ∨ distAddr c 2 + n ≤ a → z.mem a = d.mem a := by
+  intro c T N f success hb hstart hstop hsent ho hd
+  have hsub : d.regs cur - d.regs one = distAddr c N.t.val := by
+    rw [hstart, ho, show N.t.val = 1 from rfl]
+    dsimp [distAddr]
+  have hfit := (hb.1 cur).of_le (Nat.sub_le (d.regs cur) (d.regs one))
+  have hread : ∃ a, Exec w readSinkDistance d a 2 ∧ a.mem = d.mem ∧
+      a.regs value = f.resDist N.t ∧ ∀ j ≠ value, a.regs j = d.regs j := by
+    wram_exec [readSinkDistance, hfit, hsub, hd N.t]
+    refine ⟨?_, ?_, ?_⟩
+    · wram_simp
+    · wram_simp [hsub, hd N.t]
+    · intro j hj
+      wram_simp [hj]
+  obtain ⟨a, ha, hm, hv, hr⟩ := hread
+  have hs := (hr sentinel (by decide)).trans hsent
+  have hv' := searchNetwork_dist_lt_iff T
+  have hw1 : Fits w 1 := ho ▸ hb.1 one
+  by_cases hx : f.resDist N.t < 2 + n
+  · have hflag : success = true := hv'.mp hx
+    have hc : (Cond.lt value sentinel).Holds a := by change _ < _; omega
+    have he := ha.seq (Exec.branch_pos (neg := .seq separatorMask (.op (.const value 0))) hc
+      (Exec.const (x := a) (d := value) hw1))
+    exact ⟨_, by simpa [finishSearch, hflag] using he, by simp [hflag, value], by simp [hflag, hm]⟩
+  · have hflag : success = false := Bool.eq_false_iff.mpr fun h => hx (hv'.mpr h)
+    have hc : ¬(Cond.lt value sentinel).Holds a := by change ¬ _ < _; omega
+    obtain ⟨z, U, hz, hU, hmax, heq, hframe⟩ := separatorMask_exec h₁ h₂ I hI mb sb a
+      (ha.bounded hb) ((hr cur (by decide)).trans hstart) ((hr stop (by decide)).trans hstop)
+      hs ((hr one (by decide)).trans ho) (fun i => (congrFun hm _).trans (hd i))
+      (by rw [hm, hd N.t]; omega)
+    have he := ha.seq (Exec.branch_neg (pos := .op (.const value 1)) hc
+      (hz.seq (Exec.const (d := value) (fits_zero w))))
+    refine ⟨z.set value 0, ?_, by simp [hflag, value], ?_⟩
+    · unfold finishSearch
+      convert he using 1
+      simp [hflag]
+      omega
+    · simp only [hflag, Bool.false_eq_true, ↓reduceIte, Data.set_mem]
+      exact ⟨U, hU, hmax, heq, fun j hj => (hframe j hj).trans (congrFun hm j)⟩
 
 end Cslib.Algorithms.WordRAM.MatroidIntersection
