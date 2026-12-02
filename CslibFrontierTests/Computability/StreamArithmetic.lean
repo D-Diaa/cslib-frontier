@@ -1,13 +1,17 @@
 /-
 Copyright (c) 2026 Jonathan Katz. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Jonathan Katz
+Authors: Jonathan Katz, Christian Reitwiessner
 -/
 
 module
 -- upstream: local-only (tests of stream arithmetic and estimator schedules)
 
 public import CslibFrontier.Computability.StreamArithmetic.EstimatorRecipes
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
+import CslibFrontier.Computability.StreamArithmetic.NumProc
+import CslibFrontier.Computability.StreamArithmetic.RankProc
+import CslibFrontier.Foundations.Data.Finset.KthLargest.Stability
 import Mathlib.Data.Rat.Floor
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
@@ -663,5 +667,51 @@ example :
     simp [RowCompression.defaultEntry]
 
 end EstimatorAndRowCompressionChecks
+
+section RuntimeRank
+
+open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
+
+private def operand (_ : ℕ) (j : ℕ) : Dig :=
+  if j = 0 then ⟨1, by decide⟩ else zeroDig
+
+private def reply (q : Option (ℕ × ℕ)) (s : ℕ) : Dig × ℕ :=
+  (q.elim ⟨1, by decide⟩ (fun (i, j) => operand i j), s)
+
+private theorem encSome : ComputableInSpace (some : ℕ × ℕ → Option (ℕ × ℕ))
+    (encPair encNat encNat) (encOption (encPair encNat encNat))
+    fun q => (encPair encNat encNat q).length :=
+  budget_optionSome (budget_id (.refl _))
+
+private theorem operand_value (i : ℕ) : streamVal (fun j => (operand i j).val) = 1 := by
+  rw [streamVal, tsum_eq_single 0]
+  · norm_num [operand]
+  · intro j hj
+    simp [operand, hj, zeroDig]
+
+private theorem rank_run (k : ℕ) :
+    ((rankProc encDig encSome).script ⟨0, 1, k⟩).run reply 27 =
+      (rankDigits k 1 operand 0, 27) := by
+  refine run_rankProc encDig encSome (fun _ _ => rfl) rfl k 0 1 ?_
+  rw [abs_of_nonneg Finset.kthLargest_nonneg]
+  exact Finset.kthLargest_le (by norm_num) (fun i _ => (operand_value i).le)
+
+-- The same procedure returns different digits for the two runtime ranks.
+example :
+    ((rankProc encDig encSome).script ⟨0, 1, 1⟩).run reply 27 = (⟨1, by decide⟩, 27) ∧
+    ((rankProc encDig encSome).script ⟨0, 1, 2⟩).run reply 27 = (zeroDig, 27) := by
+  rw [rank_run, rank_run]
+  have hprefix (i : ℕ) : intPrefix (fun j => (operand i j).val) 4 = 16 := by
+    norm_num [intPrefix, Finset.sum_range_succ, operand, zeroDig]
+  have h₁ : Finset.kthLargest 1 (Finset.range 1)
+      (fun i => intPrefix (fun j => (operand i j).val) 4) = 16 := by
+    simp [hprefix, Finset.kthLargest, Finset.range_one]
+  have h₂ : Finset.kthLargest 2 (Finset.range 1)
+      (fun i => intPrefix (fun j => (operand i j).val) 4) = 0 :=
+    Finset.kthLargest_eq_zero_of_card_lt (by simp) _
+  simp only [rankDigits, diffDigit, zeroPaddedRankApprox, h₁, h₂]
+  decide
+
+end RuntimeRank
 
 end CslibFrontierTests.StreamArithmetic

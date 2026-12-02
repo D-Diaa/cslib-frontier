@@ -81,7 +81,7 @@ theorem run_detectorLineDigits {V S : Type} {K : ℕ} {encQ : Option (ℕ × ℕ
     (s : S) (hdown : ∀ i, (down i s).map (fun (_, z) => cursor z) = pos i)
     (hscore : ∀ j z, score j z = (read (cursor z) j, z))
     (hup : ∀ {i token z}, down i s = some (token, z) → up token z = s) :
-    ((rankProc encDig hQ k).script (t, count)).run (detectorLineReply c down score up) s =
+    ((rankProc encDig hQ).script ⟨t, count, k⟩).run (detectorLineReply c down score up) s =
       (detectorLineDigits pos read c k count t, s) := by
   unfold detectorLineDigits
   refine run_columnRankDigits hQ pos (fun x => shiftClipDigit c (read x)) k count t

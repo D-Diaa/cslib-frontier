@@ -90,7 +90,7 @@ theorem run_columnRankDigits {V S : Type} {encQ : Option (ℕ × ℕ) ↪ List B
     (oracle : Option (ℕ × ℕ) → S → Dig × S) (s : S)
     (hread : ∀ i j, oracle (some (i, j)) s = (columnScoreDigits pos read i j, s))
     (hnoop : (oracle none s).2 = s) (hnorm : ∀ x, |streamVal fun j => (read x j).val| ≤ 1) :
-    ((rankProc encDig hQ k).script (t, count)).run oracle s =
+    ((rankProc encDig hQ).script ⟨t, count, k⟩).run oracle s =
       (columnRankDigits pos read k count t, s) := by
   refine run_rankProc encDig hQ hread hnoop k t count ?_
   rw [abs_of_nonneg Finset.kthLargest_nonneg]
