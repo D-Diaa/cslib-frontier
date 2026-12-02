@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Christian Reitwiessner
 -/
 
-import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.CandidateLookup
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CandidateScan
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 
 /-!
@@ -13,6 +13,8 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 The candidate list is `[some false, none, some false, some true]`. Only the last candidate is
 kept. The first occurrence is a representative even though it is dropped, the repetition is
 rejected, and a missing ordinal differs from a zero bit of the retained candidate.
+In the next group, the old-list lookup distinguishes a match from an unlisted endpoint,
+an empty slot, and a first group with no preceding list.
 -/
 
 namespace CslibFrontierTests.CandidateLookup
@@ -107,6 +109,13 @@ example : ((keptBitProc none keep_space).script ((4, 1), 0)).run keepOracle 17 =
   rw [bit_run]
   simp [nthCand, row, List.range_succ]
 
+private theorem rep_three : IsRep (row.cand cap 0) 3 := by
+  simp only [IsRep, cand_zero]
+  refine ⟨by decide, fun i hi => ?_⟩
+  have h : i = 0 ∨ i = 1 ∨ i = 2 := by omega
+  rcases h with rfl | rfl | rfl <;> decide
+
+
 example :
     (((keptBitProc none keep_space).script ((4, 0), 2)).run keepOracle 17).1.isSome =
       (row.pos cap 1 0).isSome := by
@@ -115,9 +124,61 @@ example :
   intro c _ hk
   have hc : c = 3 := by simpa [row] using hk
   subst c
-  simp only [IsRep, cand_zero]
-  refine ⟨by decide, fun i hi => ?_⟩
-  have h : i = 0 ∨ i = 1 ∨ i = 2 := by omega
-  rcases h with rfl | rfl | rfl <;> decide
+  exact rep_three
+
+open Matrix.HierarchyParams.H4RankEnvironment
+
+private theorem pos_one (i : ℕ) :
+    row.pos cap 1 i = (if i = 0 then some true else none) := by
+  rw [pos_succ, show row.count cap 0 = 4 from rfl]
+  have h : ((List.range 4).filter (row.keep 0)) = [3] := rfl
+  simp only [nthCand, Bool.decide_eq_true, h]
+  cases i with
+  | zero =>
+    change row.repPos cap 0 3 = some true
+    rw [repPos, ite_eq_left rep_three, cand_zero]
+    rfl
+  | succ i => simp
+
+open Classical in
+private noncomputable def oldOracle : RepQuery → Nat → Bool × Nat
+  | some (.inr (c, i)), s =>
+    (decide (row.cand cap 1 c ≠ none ∧ row.cand cap 1 c = row.cand cap 1 i), s)
+  | _, s => (false, s)
+
+private theorem old_run (c : ℕ) :
+    (descriptorOldOrdinalProc.script (2, c)).run oldOracle 17 =
+      (row.oldEndpointOrdinal cap 1 c, 17) := by
+  refine run_descriptorOldOrdinalProc row cap 1 c oldOracle 17 rfl (fun i _ => ?_)
+  rw [oldOracle, Prod.mk.injEq]
+  exact ⟨Bool.eq_iff_iff.mpr (by simp only [decide_eq_true_eq]), rfl⟩
+
+private theorem cand_one (c : ℕ) :
+    row.cand cap 1 c = if c < 2 then (if c = 0 then some true else none)
+      else row.term 1 (c - 2) := by
+  simp only [cand, candPos, oldLen, cap, pos_one]
+
+example : (descriptorOldOrdinalProc.script (2, 5)).run oldOracle 17 = (some 0, 17) := by
+  rw [old_run, Prod.mk.injEq, oldEndpointOrdinal_eq_some]
+  have h : row.cand cap 1 5 = some true := by rw [cand_one]; rfl
+  rw [h, pos_one]
+  simp [oldLen]
+
+example : (descriptorOldOrdinalProc.script (2, 2)).run oldOracle 17 = (none, 17) := by
+  rw [old_run, Prod.mk.injEq, oldEndpointOrdinal, List.find?_range_eq_none]
+  have h : row.cand cap 1 2 = some false := by rw [cand_one]; rfl
+  refine ⟨fun i _ => ?_, rfl⟩
+  rw [Bool.not_eq_true', decide_eq_false_iff_not, h, pos_one]
+  split <;> simp
+
+example : (descriptorOldOrdinalProc.script (2, 1)).run oldOracle 17 = (none, 17) := by
+  rw [old_run, Prod.mk.injEq, oldEndpointOrdinal, List.find?_range_eq_none]
+  have h : row.cand cap 1 1 = none := by rw [cand_one]; rfl
+  refine ⟨fun i _ => ?_, rfl⟩
+  rw [Bool.not_eq_true', decide_eq_false_iff_not, h]
+  simp
+
+example : (descriptorOldOrdinalProc.script (0, 17)).run oldOracle 17 = (none, 17) :=
+  run_descriptorOldOrdinalProc row cap 0 17 oldOracle 17 rfl (fun _ h => (Nat.not_lt_zero _ h).elim)
 
 end CslibFrontierTests.CandidateLookup

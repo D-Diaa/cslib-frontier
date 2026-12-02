@@ -155,6 +155,10 @@ def step (p : RowInputContext) (q : RowInputRequest) : RowInputContext :=
   { clock := p.clock, group := if q.call = .previousEntry then p.group - 1 else p.group
     place := target.2, call := q.call, operand := target.1 }
 
+/-- Replay uses the requested operation tag. -/
+theorem step_call (p : RowInputContext) (q : RowInputRequest) : (p.step q).call = q.call := by
+  simp [step]
+
 /-- Context reconstruction stays in the space of the encoded context and request. -/
 theorem step_space : ComputableInSpace (fun x : RowInputContext × RowInputRequest => step x.1 x.2)
     (encPair encRowInputContext encRowInputRequest) encRowInputContext
@@ -379,7 +383,7 @@ theorem proc_saves (m l N : ℕ) :
   refine ⟨2 * C + 150 + c, fun {increment p q z} hp hcall h => ?_⟩
   let next := p.step q
   have hclock : next.clock = p.clock := rfl
-  have hnextCall : next.call = q.call := rfl
+  have hnextCall : next.call = q.call := step_call p q
   have hd : 0 < p.slack := dyadicSlack_pos _ _
   have pay (hn : next.group < groups next.clock)
       (hgroup : next.group + 1 = p.group ∨ (next.group = p.group ∧ tier p.call < tier q.call)) :
@@ -484,6 +488,39 @@ theorem runIncrement_spec {S : Type} (m l N : ℕ) (p : RowInputContext)
   rw [step_encoded]
   exact hterm i hi j
 
+/-- The scheduled input read aligns the preceding entry with the current increment.
+A first group issues no preceding-entry read. The supplied reads restore the state. -/
+theorem runInput_spec {S : Type} (m l N : ℕ) (p : RowInputContext)
+    (read : RowInputContext → S → Dig × S) (s : S) (previous increment : ℕ → Dig)
+    (hprev : p.group ≠ 0 → ∀ t,
+      read ⟨p.clock, p.group - 1, t, .previousEntry, 0⟩ s = (previous t, s))
+    (hinc : ∀ t, read ⟨p.clock, p.group, t, .increment, 1⟩ s = (increment t, s))
+    (hprevNorm : p.group ≠ 0 → |streamVal fun t => (previous t).val| ≤ 1)
+    (hincNorm : |streamVal fun t => (increment t).val| ≤ 1) :
+    ((proc m l N false).script p).run
+      (fun q state => if q.call = .increment ∨ q.call = .previousEntry then
+        read (p.step q) state else (zeroDig, state)) s =
+        (retentionInputDigit (decide (p.group = 0)) p.slack previous increment p.place, s) := by
+  change ((retentionInputProc.script (inputParameters p)).mapAsk
+    RowInputRequest.inputAsk).run _ s = _
+  rw [Proc.run_mapAsk RowInputRequest.inputAsk _ (fun _ _ => rfl)]
+  refine run_retentionInputProc _ previous increment _ s
+    (fun h => hprevNorm (of_decide_eq_false h)) hincNorm ?_ ?_ rfl
+  · intro h t
+    change (let ask := RowInputRequest.inputAsk (IndexedDigitOffset.ofRequest p.place (some (0, t)))
+      if ask.call = .increment ∨ ask.call = .previousEntry then read (p.step ask) s
+      else (zeroDig, s)) = _
+    rw [(inputAsk_encoded p.place t).1]
+    simp only [reduceCtorEq, or_true, ↓reduceIte, step_encoded]
+    exact hprev (of_decide_eq_false h) t
+  · intro t
+    change (let ask := RowInputRequest.inputAsk (IndexedDigitOffset.ofRequest p.place (some (1, t)))
+      if ask.call = .increment ∨ ask.call = .previousEntry then read (p.step ask) s
+      else (zeroDig, s)) = _
+    rw [(inputAsk_encoded p.place t).2]
+    simp only [true_or, ↓reduceIte, step_encoded]
+    exact hinc t
+
 /-- The routed scans recover the previous entry and sum the numbered descriptors in the
 specified units. The supplied leaves preserve the state. -/
 theorem run_spec {S : Type} (m l N : ℕ) (p : RowInputContext)
@@ -507,24 +544,17 @@ theorem run_spec {S : Type} (m l N : ℕ) (p : RowInputContext)
     dsimp only [increment]
     rw [descriptorIncrementDigit_sum _ _ _ _ _ hnorm]
     exact hnorm
-  unfold run
-  change ((retentionInputProc.script (inputParameters p)).mapAsk
-    RowInputRequest.inputAsk).run _ s = _
-  rw [Proc.run_mapAsk RowInputRequest.inputAsk _ (fun _ _ => rfl)]
-  refine run_retentionInputProc _ previous increment _ s
-    (fun h => hprevNorm (of_decide_eq_false h)) hincNorm ?_ ?_ rfl
-  · intro h t
-    let ask := RowInputRequest.inputAsk (IndexedDigitOffset.ofRequest p.place (some (0, t)))
-    change (match ask.call with
-      | .previousEntry => read (p.step ask) s
-      | .increment => runIncrement m l N (p.step ask) read s
-      | _ => (zeroDig, s)) = _
-    dsimp only [ask]
-    rw [(inputAsk_encoded p.place t).1, step_encoded]
-    exact hprev (of_decide_eq_false h) t
-  · intro t
-    have hr := (inputAsk_encoded p.place t).2
-    simpa [inputReply, inputParameters, hr, step_encoded] using hinc t
+  let readInput (x : RowInputContext) :=
+    if x.call = .increment then runIncrement m l N x read else read x
+  have he : inputReply m l N p read =
+      fun q state => if q.call = .increment ∨ q.call = .previousEntry then
+        readInput (p.step q) state else (zeroDig, state) := by
+    funext q state
+    cases hq : q.call <;> simp [inputReply, hq, readInput, step]
+  rw [run, he]
+  exact runInput_spec m l N p readInput s previous increment
+    (fun h t => by simpa [readInput] using hprev h t)
+    (fun t => by simpa [readInput] using hinc t) hprevNorm hincNorm
 
 /-- The delimited reconstructed coordinates followed by the request that selected them.
 The stack already stores the request in its frame. -/
