@@ -31,6 +31,15 @@ namespace Turing.MultiTapeTM.Tour
 
 open ComputableInSpace
 
+/-- Recover a node from a tour reply in space linear in the encoded reply. -/
+theorem answerNode_inSpace {κ : Type} (encK : κ ↪ List Bool) :
+    let encReply := encOption (encOption (encSum encNat encK))
+    ComputableInSpace answerNode encReply (encOption encK) fun x => (encReply x).length := by
+  have hn := sumElim (encA := encNat) (budget_const none)
+    (budget_optionSome (budget_id (enc := encK) (.refl _)))
+  refine (optionElim none (optionElim none hn)).of_enc_eq ?_
+  rintro (_ | (_ | (_ | _))) <;> rfl
+
 private theorem phaseCases_inSpace {α β : Type} {encA : α ↪ List Bool} {encB : β ↪ List Bool}
     {out outBack tally tallyBack : α → β} {chk chkBack back : α × Bool → β}
     (ho : ComputableInSpace out encA encB fun x => (encA x).length)

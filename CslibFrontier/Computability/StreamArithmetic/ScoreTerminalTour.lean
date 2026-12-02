@@ -18,6 +18,8 @@ The transition into the terminal program preserves the rounded word in the share
 Reversing that transition enters the score assembly at its rounded halt, so reverse clipping
 can consume the word before any digit query. The terminal program can have several marked
 starts at a target, including starts at distinct sources with the same score.
+The indexed control delegates local candidate selection to the score and motion controls.
+Its machine step takes space linear in the encoded scratch parameters, frame and reply.
 
 This is the graph composition for the incoming rank in Lemma 11.7 of
 [OpenAI, *Exact Derandomization of Logarithmic Space*][OpenAI2026LogSpace].
@@ -65,14 +67,32 @@ def Legal (P : κ → Prop) : Node κ → Prop
   | .score a k => P a ∧ m.mark a = true ∧ ScoreWordTour.Legal t k
   | .motion k => P k
 
-private def cands : Node κ → List (Candidate ι)
-  | .score a k => ((ScoreWordTour.tour t (read a)).cands k).map .score
-  | .motion k => if m.mark k then [.attach] else (m.cands k).map .motion
-
-private def index : Node κ → Candidate ι
+private def index (scoreIdx : κ → ScoreWordTour.Node → ScoreWordTour.Candidate)
+    (motionIdx : κ → ι) : Node κ → Candidate ι
   | .score _ .done => .attach
-  | .score a k => .score ((ScoreWordTour.tour t (read a)).idx k)
-  | .motion k => .motion (m.idx k)
+  | .score a k => .score (scoreIdx a k)
+  | .motion k => .motion (motionIdx k)
+
+private def control (motion : Tour.Control κ ι φ β)
+    (score : κ → Tour.Control ScoreWordTour.Node ScoreWordTour.Candidate
+      ScoreWordTour.Request ScoreWordTour.Answer) :
+    Tour.Control (Node κ) (Candidate ι) (Request κ ι) (Answer κ) where
+  cands
+    | .score a k => ((score a).cands k).map .score
+    | .motion k => if motion.mark k then [.attach] else (motion.cands k).map .motion
+  idx := index (fun a => (score a).idx) motion.idx
+  mark
+    | .score a k => (score a).mark k
+    | .motion _ => false
+  final
+    | .score _ _ => false
+    | .motion k => motion.final k
+  out := id
+  nop := .nop
+  ask := .pre
+  got _ _ := Tour.answerNode
+  askUp := .step
+  gotUp _ := Tour.answerNode
 
 private def step : (ℕ × S) × Node κ → Option ((ℕ × S) × Node κ)
   | (s, .score a .done) => some (s, .motion a)
@@ -91,22 +111,110 @@ private def pre : (ℕ × S) × Node κ → Candidate ι → Option ((ℕ × S) 
 /-- Prepend an assembly to each marked motion start, keeping the rounded word while the motion
 runs. Only the empty assembly nodes are counted as starts of the composed tour. -/
 def tour : Tour (ℕ × S) (Node κ) (Candidate ι) (Request κ ι) (Answer κ) where
-  cands := cands m t read
-  idx := index m t read
-  mark
-    | .score a k => (ScoreWordTour.tour t (read a)).mark k
-    | .motion _ => false
-  final
-    | .score _ _ => false
-    | .motion k => m.final k
-  out := id
-  nop := .nop
-  ask := .pre
-  got _ _ := Tour.answerNode
-  askUp := .step
-  gotUp _ := Tour.answerNode
+  toControl := control m.toControl (fun a => (ScoreWordTour.tour t (read a)).toControl)
   step := step m t read
   pre := pre m t read
+
+private def mapSub {I J : Type} (f : I → J) : Tour.Sub I → Tour.Sub J
+  | .enter => .enter
+  | .ask i => .ask (f i)
+  | .got i => .got (f i)
+  | .exit => .exit
+  | .up => .up
+
+private theorem go_map {I J : Type} (f : I → J) (l : List I) :
+    Tour.go (l.map f) = mapSub f (Tour.go l) := by
+  cases l <;> rfl
+
+private theorem after_map {I J : Type} [DecidableEq I] [DecidableEq J] {f : I → J}
+    (hf : Function.Injective f) (i : I) (l : List I) :
+    Tour.after (f i) (l.map f) = (Tour.after i l).map f := by
+  induction l with
+  | nil => rfl
+  | cons j l ih =>
+    have he : f j = f i ↔ j = i := hf.eq_iff
+    by_cases h : j = i <;> simp [Tour.after, he, ih, h]
+
+/-- Begin enumeration in the local graph. A marked motion node has only its handoff edge. -/
+private def firstCandidate (mark : κ → Bool) (first : Bool → κ → Tour.Sub ι)
+    (finishCount : ℕ) (forward : Bool) : Node κ → Tour.Sub (Candidate ι)
+  | .score _ k => mapSub .score (ScoreWordTour.firstCandidate finishCount forward k)
+  | .motion k => if mark k then .ask .attach else mapSub .motion (first forward k)
+
+/-- Resume enumeration using the index in the appropriate component. -/
+private def nextCandidate (mark : κ → Bool) (next : Bool → κ → ι → Tour.Sub ι)
+    (finishCount : ℕ) (forward : Bool) : Node κ → Candidate ι → Tour.Sub (Candidate ι)
+  | .score _ k, .score i => mapSub .score (ScoreWordTour.nextCandidate finishCount forward k i)
+  | .motion k, .motion i => if mark k then .exit else mapSub .motion (next forward k i)
+  | _, _ => .exit
+
+/-- Run one control step using only indexed candidate enumeration in each component. -/
+def act (motion : Tour.Control κ ι φ β) (p : ScoreWordTour.ControlParams)
+    (first : Bool → κ → Tour.Sub ι) (next : Bool → κ → ι → Tour.Sub ι)
+    (f : Tour.Frame (Node κ) (Candidate ι)) (o : Option (Answer κ)) :
+    (Tour.Frame (Node κ) (Candidate ι) × Request κ ι) ⊕ Answer κ :=
+  (control motion (fun _ => ScoreWordTour.control p.place p.finishCount)).actWithCandidates
+    (firstCandidate motion.mark first p.finishCount) (nextCandidate motion.mark next p.finishCount)
+    p.bound f o
+
+private theorem order_score (motion : Tour.Control κ ι φ β) (t n : ℕ) (b : Bool)
+    (a : κ) (k : ScoreWordTour.Node) :
+    (control motion (fun _ => ScoreWordTour.control t n)).order b (.score a k) =
+      ((ScoreWordTour.control t n).order b k).map Candidate.score := by
+  cases b <;> simp [Tour.Control.order, control, List.map_reverse]
+
+private theorem order_motion (motion : Tour.Control κ ι φ β) (t n : ℕ) (b : Bool) (k : κ) :
+    (control motion (fun _ => ScoreWordTour.control t n)).order b (.motion k) =
+      if motion.mark k then [.attach] else (motion.order b k).map Candidate.motion := by
+  cases b <;> by_cases h : motion.mark k <;>
+    simp [Tour.Control.order, control, h, List.map_reverse]
+
+/-- If motion enumerates its own candidates by index, the composed control also agrees with
+its predecessor list in both directions. The functions supplied to it only select one index. -/
+theorem act_eq [DecidableEq ι] (cap : ℕ)
+    (first : Bool → κ → Tour.Sub ι) (next : Bool → κ → ι → Tour.Sub ι)
+    (hfirst : ∀ b k, first b k = Tour.go (m.toControl.order b k))
+    (hnext : ∀ b k i, next b k i = Tour.go (Tour.after i (m.toControl.order b k)))
+    (f : Tour.Frame (Node κ) (Candidate ι)) (o : Option (Answer κ)) :
+    act m.toControl (.ofPlace t cap) first next f o = (tour m t read).toControl.act cap f o := by
+  have hc : (tour m t read).toControl =
+      control m.toControl (fun _ => ScoreWordTour.control t (ScoreWordTour.sumCount (t + 5))) := by
+    change control m.toControl (fun a => (ScoreWordTour.tour t (read a)).toControl) = _
+    simp only [ScoreWordTour.tour_toControl]
+  rw [hc, act, ScoreWordTour.ControlParams.ofPlace, Tour.Control.act]
+  congr 1
+  · funext b k
+    cases k with
+    | score a k =>
+      rw [firstCandidate, order_score, go_map, ScoreWordTour.firstCandidate_eq t]
+    | motion k =>
+      rw [firstCandidate, order_motion, hfirst]
+      by_cases h : m.mark k
+      · simp [h, Tour.go]
+      · simp [h, go_map]
+  · funext b k i
+    cases k with
+    | score a k =>
+      rw [order_score]
+      cases i with
+      | score i =>
+        rw [nextCandidate, after_map (fun _ _ h => Candidate.score.inj h), go_map,
+          ScoreWordTour.nextCandidate_eq t]
+      | attach | motion =>
+        rw [Tour.after_of_not_mem (by simp)]
+        rfl
+    | motion k =>
+      rw [order_motion]
+      by_cases h : m.mark k
+      · cases i <;> simp [nextCandidate, h, Tour.after, Tour.go]
+      · simp only [h, Bool.false_eq_true, ↓reduceIte]
+        cases i with
+        | attach | score =>
+          rw [Tour.after_of_not_mem (by simp)]
+          rfl
+        | motion i =>
+          rw [nextCandidate, after_map (fun _ _ h => Candidate.motion.inj h), go_map, hnext]
+          simp [h]
 
 /-- The operation performed for a request of the composed tour. -/
 inductive Leaf (κ ι : Type) where
@@ -157,6 +265,9 @@ enc_inductive encLeaf (κ : Type) (ι : Type) (encK : κ ↪ List Bool) (encI : 
   | motionStep : encK
   | motionPre : encK, encI
 
+/-- Optional result, tagged as a binary count or a composed node when present. -/
+abbrev encAnswer (encK : κ ↪ List Bool) := encOption (encSum encNat (encNode κ encK))
+
 end
 
 section RoutingSpace
@@ -189,6 +300,236 @@ private theorem budget_option_pair {X A B : Type} {encX : X ↪ List Bool}
     (budget_prod hb ha)).of_enc_eq ?_
   intro x
   cases a x <;> cases b x <;> rfl
+
+private theorem mapSub_inSpace {I J : Type} {encI : I ↪ List Bool} {encJ : J ↪ List Bool}
+    {f : I → J} (hf : ComputableInSpace f encI encJ fun i => (encI i).length) :
+    ComputableInSpace (mapSub f) (Tour.encSub encI) (Tour.encSub encJ)
+      fun s => (Tour.encSub encI s).length := by
+  have hi := budget_comp_linear hf (snd encUnit encI)
+  have hask := Tour.budget_subCandidate (budget_const false) hi
+  have hgot := Tour.budget_subCandidate (budget_const true) hi
+  have h := Tour.subCases_inSpace (encA := encUnit) (encB := Tour.encSub encJ)
+    (budget_const Tour.Sub.enter) (budget_const Tour.Sub.exit) (budget_const Tour.Sub.up) hask hgot
+  refine (budget_comp_linear h (budget_prod (budget_const ()) (budget_id (.refl _)))).of_enc_eq ?_
+  intro s
+  cases s <;> rfl
+
+private theorem mapScoreSub_inSpace :
+    ComputableInSpace (mapSub (Candidate.score : _ → Candidate ι))
+      (Tour.encSub ScoreWordTour.encCandidate) (Tour.encSub (encCandidate ι encI))
+      fun x => (Tour.encSub ScoreWordTour.encCandidate x).length :=
+  mapSub_inSpace ((encCandidate_score_inSpace ι encI (budget_id (.refl _))).weaken
+    ⟨3, fun _ => by dsimp; omega⟩)
+
+private theorem mapMotionSub_inSpace :
+    ComputableInSpace (mapSub (Candidate.motion : ι → Candidate ι))
+      (Tour.encSub encI) (Tour.encSub (encCandidate ι encI))
+      fun x => (Tour.encSub encI x).length :=
+  mapSub_inSpace ((encCandidate_motion_inSpace ι encI (budget_id (.refl _))).weaken
+    ⟨3, fun _ => by dsimp; omega⟩)
+
+section Candidates
+
+variable {Par : Type} {encP : Par ↪ List Bool}
+  {score : Par → ScoreWordTour.ControlParams} {mark : κ → Bool}
+
+/-- The first index is computed in the selected component. Only that component's
+local node is passed to the candidate selector. -/
+private theorem firstCandidate_inSpace {first : Par → Bool → κ → Tour.Sub ι}
+    (hscore : ComputableInSpace score encP ScoreWordTour.encControlParams
+      fun x => (encP x).length)
+    (hmark : ComputableInSpace mark encK encBool fun x => (encK x).length)
+    (hfirst : ComputableInSpace (fun (p, b, k) => first p b k)
+      (Tour.encFirstInput encP encK) (Tour.encSub encI)
+      fun x => (Tour.encFirstInput encP encK x).length) :
+    ComputableInSpace (fun (p, b, k) => firstCandidate mark (first p) (score p).finishCount b k)
+      (Tour.encFirstInput encP (encNode κ encK)) (Tour.encSub (encCandidate ι encI))
+      fun x => (Tour.encFirstInput encP (encNode κ encK) x).length := by
+  let en := encNode κ encK
+  let ei := encCandidate ι encI
+  let es := ScoreWordTour.encNode
+  let ep := encPair encP encBool
+  let out := Tour.encSub ei
+  have hp := fst encP (encPair encBool en)
+  have hr := snd encP (encPair encBool en)
+  have hctx := budget_prod hp hr.fst'
+  have hn := hr.snd'
+  have hs' := budget_comp_linear (encNode_score_field1?_inSpace κ encK) hn
+  have hm' := budget_comp_linear (encNode_motion_field0?_inSpace κ encK) hn
+  have hparse := fst ep es
+  have hsin := budget_prod (budget_comp_linear hscore hparse.fst')
+    (budget_prod hparse.snd' (snd ep es))
+  have hs := budget_comp_linear ScoreWordTour.firstCandidate_inSpace hsin
+  have hscoreBranch := budget_comp_linear (optionElimSnd
+    (budget_const (encB := out) Tour.Sub.exit) (budget_comp_linear mapScoreSub_inSpace hs))
+    (budget_prod hctx hs')
+  have hc := fst ep encK
+  have hk := snd ep encK
+  have hmin := budget_prod hc.fst' (budget_prod hc.snd' hk)
+  have hm := budget_comp_linear hfirst hmin
+  have hatt : ComputableInSpace (fun _ : (Par × Bool) × κ => Tour.Sub.ask Candidate.attach)
+      (encPair ep encK) out (fun x => (encPair ep encK x).length) := budget_const _
+  have hmotionBranch := budget_comp_linear (optionElimSnd (budget_const Tour.Sub.exit)
+    (budget_ite (budget_comp_linear hmark hk) hatt (budget_comp_linear mapMotionSub_inSpace hm)))
+    (budget_prod hctx hm')
+  refine (budget_ite (budget_comp_linear (encNode_score_matches_inSpace κ encK) hn)
+    hscoreBranch hmotionBranch).of_enc_eq ?_
+  rintro ⟨p, b, k⟩
+  cases k <;> rfl
+
+/-- Advancing an index keeps only the component's node and candidate. Mismatched tags
+exit without invoking a component selector. -/
+private theorem nextCandidate_inSpace {next : Par → Bool → κ → ι → Tour.Sub ι}
+    (hscore : ComputableInSpace score encP ScoreWordTour.encControlParams
+      fun x => (encP x).length)
+    (hmark : ComputableInSpace mark encK encBool fun x => (encK x).length)
+    (hnext : ComputableInSpace (fun (p, b, k, i) => next p b k i)
+      (Tour.encNextInput encP encK encI) (Tour.encSub encI)
+      fun x => (Tour.encNextInput encP encK encI x).length) :
+    ComputableInSpace (fun (p, b, k, i) => nextCandidate mark (next p) (score p).finishCount b k i)
+      (Tour.encNextInput encP (encNode κ encK) (encCandidate ι encI))
+      (Tour.encSub (encCandidate ι encI))
+      fun x => (Tour.encNextInput encP (encNode κ encK) (encCandidate ι encI) x).length := by
+  let en := encNode κ encK
+  let ei := encCandidate ι encI
+  let es := encPair ScoreWordTour.encNode ScoreWordTour.encCandidate
+  let em := encPair encK encI
+  let ep := encPair encP encBool
+  let er := encPair encBool (encPair en ei)
+  let out := Tour.encSub ei
+  have hp := fst encP er
+  have hr := snd encP er
+  have hctx := budget_prod hp hr.fst'
+  have hn := hr.snd'.fst'
+  have hi := hr.snd'.snd'
+  have hs' := budget_option_pair
+    (budget_comp_linear (encNode_score_field1?_inSpace κ encK) hn)
+    (budget_comp_linear (encCandidate_score_field0?_inSpace ι encI) hi)
+  have hm' := budget_option_pair
+    (budget_comp_linear (encNode_motion_field0?_inSpace κ encK) hn)
+    (budget_comp_linear (encCandidate_motion_field0?_inSpace ι encI) hi)
+  have hparse := fst ep es
+  have hsin := budget_prod (budget_comp_linear hscore hparse.fst')
+    (budget_prod hparse.snd' (snd ep es))
+  have hs := budget_comp_linear ScoreWordTour.nextCandidate_inSpace hsin
+  have hscoreBranch := budget_comp_linear (optionElimSnd
+    (budget_const (encB := out) Tour.Sub.exit) (budget_comp_linear mapScoreSub_inSpace hs))
+    (budget_prod hctx hs')
+  have hc := fst ep em
+  have hk := snd ep em
+  have hmin := budget_prod hc.fst' (budget_prod hc.snd' hk)
+  have hm := budget_comp_linear hnext hmin
+  have hmotionBranch := budget_comp_linear (optionElimSnd (budget_const Tour.Sub.exit)
+    (budget_ite (budget_comp_linear hmark hk.fst') (budget_const Tour.Sub.exit)
+      (budget_comp_linear mapMotionSub_inSpace hm))) (budget_prod hctx hm')
+  refine (budget_ite (budget_comp_linear (encNode_score_matches_inSpace κ encK) hn)
+    hscoreBranch hmotionBranch).of_enc_eq ?_
+  rintro ⟨p, b, k, i⟩
+  cases k <;> cases i <;> rfl
+
+private theorem index_inSpace {motionIdx : κ → ι}
+    (hscore : ComputableInSpace score encP ScoreWordTour.encControlParams
+      fun x => (encP x).length)
+    (hmotion : ComputableInSpace motionIdx encK encI fun x => (encK x).length) :
+    let en := encNode κ encK
+    ComputableInSpace
+      (fun (p, k) => index
+        (fun _ => (ScoreWordTour.control (score p).place (score p).finishCount).idx) motionIdx k)
+      (encPair encP en) (encCandidate ι encI) fun x => (encPair encP en x).length := by
+  let en := encNode κ encK
+  let out := encCandidate ι encI
+  let es := ScoreWordTour.encNode
+  have hp := fst encP en
+  have hn := snd encP en
+  have hs := budget_comp_linear (encNode_score_field1?_inSpace κ encK) hn
+  have hm := budget_comp_linear (encNode_motion_field0?_inSpace κ encK) hn
+  have hpa := fst encP es
+  have hk := snd encP es
+  have hi := budget_comp_linear ScoreWordTour.index_inSpace
+    (budget_prod (budget_comp_linear hscore hpa) hk)
+  have hc : ComputableInSpace
+      (fun (p, k) => Candidate.score ((ScoreWordTour.control (score p).place
+        (score p).finishCount).idx k))
+      (encPair encP es) out (fun x => (encPair encP es x).length) :=
+    (encCandidate_score_inSpace ι encI hi).weaken ⟨3, fun _ => by dsimp; omega⟩
+  have hdone := budget_comp_linear ScoreWordTour.encNode_done_matches_inSpace hk
+  have hsc := budget_comp_linear (optionElimSnd
+    (budget_const (encB := out) Candidate.attach)
+    (budget_ite hdone (budget_const Candidate.attach) hc)) (budget_prod hp hs)
+  have hmo := budget_comp_linear (optionElim Candidate.attach
+    ((encCandidate_motion_inSpace ι encI hmotion).weaken ⟨3, fun _ => by dsimp; omega⟩)) hm
+  have h := budget_ite (budget_comp_linear (encNode_score_matches_inSpace κ encK) hn) hsc hmo
+  refine h.of_enc_eq ?_
+  rintro ⟨p, k⟩
+  cases k with
+  | score a k => cases k <;> rfl
+  | motion k => rfl
+
+/-- The composed traversal's indexed control takes space linear in the encoded scratch
+parameters, frame and optional reply. Edge requests are returned to the caller. -/
+theorem act_inSpace (motion : Tour.Control κ ι φ β)
+    {first : Par → Bool → κ → Tour.Sub ι} {next : Par → Bool → κ → ι → Tour.Sub ι}
+    (hscore : ComputableInSpace score encP ScoreWordTour.encControlParams
+      fun x => (encP x).length)
+    (hmark : ComputableInSpace motion.mark encK encBool fun x => (encK x).length)
+    (hfinal : ComputableInSpace motion.final encK encBool fun x => (encK x).length)
+    (hidx : ComputableInSpace motion.idx encK encI fun x => (encK x).length)
+    (hfirst : ComputableInSpace (fun (p, b, k) => first p b k)
+      (Tour.encFirstInput encP encK) (Tour.encSub encI)
+      fun x => (Tour.encFirstInput encP encK x).length)
+    (hnext : ComputableInSpace (fun (p, b, k, i) => next p b k i)
+      (Tour.encNextInput encP encK encI) (Tour.encSub encI)
+      fun x => (Tour.encNextInput encP encK encI x).length) :
+    let ef := Tour.encFrame (encNode κ encK) (encCandidate ι encI)
+    let eq := encRequest κ ι encK encI
+    let eb := encAnswer encK
+    ComputableInSpace (fun (p, f, o) => act motion (score p) (first p) (next p) f o)
+      (Tour.encViewInput encP ef eb) (Tour.encViewOutput ef eq eb)
+      fun x => (Tour.encViewInput encP ef eb x).length := by
+  let en := encNode κ encK
+  let ei := encCandidate ι encI
+  let eb := encAnswer encK
+  let er := encOption eb
+  let seed := control motion (fun _ => ScoreWordTour.control 0 0)
+  have hm := budget_comp_linear (optionElim false ScoreWordTour.marked_inSpace)
+    (encNode_score_field1?_inSpace κ encK)
+  have hm := hm.of_enc_eq (g := seed.mark) fun k => by cases k <;> rfl
+  have hf := budget_comp_linear (optionElim false hfinal) (encNode_motion_field0?_inSpace κ encK)
+  have hf := hf.of_enc_eq (g := seed.final) fun k => by cases k <;> rfl
+  have hk := ScoreWordTour.encControlParams_bound_budget hscore
+  have hfi := firstCandidate_inSpace hscore hmark hfirst
+  have hne := nextCandidate_inSpace hscore hmark hnext
+  have hix := index_inSpace hscore hidx
+  have hreq : ComputableInSpace (fun (k, i) => Request.pre k i) (encPair en ei)
+      (encRequest κ ι encK encI) (fun x => (encPair en ei x).length) :=
+    (encRequest_pre_inSpace κ ι encK encI (fst en ei) (snd en ei)).weaken
+      ⟨6, fun _ => by dsimp [en, ei]; omega⟩
+  have hstep : ComputableInSpace Request.step en (encRequest κ ι encK encI)
+      (fun x => (en x).length) :=
+    (encRequest_step_inSpace κ ι encK encI (budget_id (.refl _))).weaken
+      ⟨3, fun _ => by dsimp [en]; omega⟩
+  have hret := Tour.answerNode_inSpace en
+  have hgot := budget_comp_linear hret (snd en (encPair ei er)).snd'
+  have hup := budget_comp_linear hret (snd en er)
+  have h := Tour.actWithCandidates_inSpace seed (fun p => (score p).bound)
+    (fun p => firstCandidate motion.mark (first p) (score p).finishCount)
+    (fun p => nextCandidate motion.mark (next p) (score p).finishCount)
+    (fun p => index (fun _ => (ScoreWordTour.control (score p).place (score p).finishCount).idx)
+      motion.idx)
+    hk hfi hne hm hf (budget_id (enc := eb) (.refl _)) hix hreq hgot hstep hup
+  refine h.of_enc_eq ?_
+  rintro ⟨p, ⟨ph, ctr, tok, k, sub⟩, o⟩
+  cases sub with
+  | enter =>
+    cases k with
+    | score a k =>
+      simp only [act, seed, control, Tour.Control.actWithCandidates, ScoreWordTour.control_mark_eq]
+      rfl
+    | motion k => rfl
+  | ask | got => rfl
+  | up | exit => cases ph <;> rfl
+
+end Candidates
 
 private theorem scoreStep_inSpace (mark : κ → Bool) :
     ComputableInSpace (fun (a, k) => route mark (.step (.score a k)))
@@ -426,15 +767,15 @@ theorem oracle {P : κ → Prop} {Q : S → Prop} {motionReply : φ → S → β
       rcases s with ⟨q, s⟩
       change P k at hk
       by_cases hm : m.mark k = true
-      · have he : c = .attach := by simpa [tour, cands, hm] using hc
+      · have he : c = .attach := by simpa [tour, control, hm] using hc
         subst c
-        simp [tour, reply, route, hm, nodeReply, Tour.answerNode, pre]
-      · have hc' : c ∈ (m.cands k).map Candidate.motion := by simpa [tour, cands, hm] using hc
+        simp [tour, control, reply, route, hm, nodeReply, Tour.answerNode, pre]
+      · have hc' : c ∈ (m.cands k).map Candidate.motion := by simpa [tour, control, hm] using hc
         obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hc'
         let ans := motionReply (m.ask k i) s
         have h := nodeReply_spec (q, ·) Node.motion s ans.2 (m.got k i (some ans.1))
           (ho.ask hk hi hs)
-        simpa [tour, reply, route, hm, pre, ans] using h
+        simpa [tour, control, reply, route, hm, pre, ans] using h
   askUp := by
     intro k s hk hs
     cases k with
@@ -470,9 +811,9 @@ private theorem marked_false_of_motion_step {P : κ → Prop} {Q : S → Prop}
 
 private theorem pre_spec {P : κ → Prop} {Q : S → Prop} (ht : m.Sound P Q)
     {v u : (ℕ × S) × Node κ} {c : Candidate ι}
-    (hv : Legal m t P v.2) (hq : Q v.1.2) (hc : c ∈ cands m t read v.2)
+    (hv : Legal m t P v.2) (hq : Q v.1.2) (hc : c ∈ (tour m t read).cands v.2)
     (he : pre m t read v c = some u) :
-    (Legal m t P u.2 ∧ Q u.1.2) ∧ step m t read u = some v ∧ index m t read u.2 = c := by
+    (Legal m t P u.2 ∧ Q u.1.2) ∧ step m t read u = some v ∧ (tour m t read).idx u.2 = c := by
   rcases v with ⟨⟨word, y⟩, a⟩
   cases a with
   | score a k =>
@@ -484,16 +825,16 @@ private theorem pre_spec {P : κ → Prop} {Q : S → Prop} (ht : m.Sound P Q)
     have hn := score_src_ne_done t read hf
     have hq' := ScoreWordTour.step_cursor_eq hf
     refine ⟨⟨⟨hv.1, hv.2.1, hl⟩, hq' ▸ hq⟩, score_step m t read hf, ?_⟩
-    cases l <;> simp_all [index]
+    cases l <;> simp_all [tour, control, index]
   | motion a =>
     change P a at hv
     by_cases hmark : m.mark a = true
-    · have hca : c = .attach := by simpa [cands, hmark] using hc
+    · have hca : c = .attach := by simpa [tour, control, hmark] using hc
       subst c
       have hu : ((word, y), Node.score a .done) = u := by simpa [pre, hmark] using he
       subst u
       exact ⟨⟨⟨hv, hmark, trivial⟩, hq⟩, rfl, rfl⟩
-    · obtain ⟨i, hi, rfl⟩ := List.mem_map.mp (by simpa [cands, hmark] using hc)
+    · obtain ⟨i, hi, rfl⟩ := List.mem_map.mp (by simpa [tour, control, hmark] using hc)
       have hep : (m.pre (y, a) i).map (fun (z, l) => ((word, z), Node.motion l)) =
           some u := by simpa [pre, hmark] using he
       obtain ⟨⟨z, l⟩, hp, rfl⟩ := Option.map_eq_some_iff.mp hep
@@ -504,14 +845,15 @@ private theorem step_spec {P : κ → Prop} {Q : S → Prop} (ht : m.Sound P Q)
     {u v : (ℕ × S) × Node κ} (hu : Legal m t P u.2) (hq : Q u.1.2)
     (he : step m t read u = some v) :
     (Legal m t P v.2 ∧ Q v.1.2) ∧
-      index m t read u.2 ∈ cands m t read v.2 ∧ pre m t read v (index m t read u.2) = some u := by
+      (tour m t read).idx u.2 ∈ (tour m t read).cands v.2 ∧
+      pre m t read v ((tour m t read).idx u.2) = some u := by
   rcases u with ⟨⟨word, x⟩, a⟩
   cases a with
   | score a k =>
     by_cases hk : k = .done
     · subst k
       obtain rfl := Option.some.inj he
-      exact ⟨⟨hu.1, hq⟩, by simp [index, cands, pre, hu.2.1]⟩
+      exact ⟨⟨hu.1, hq⟩, by simp [tour, control, index, pre, hu.2.1]⟩
     · have hh : ((ScoreWordTour.tour t (read a)).step ((word, x), k)).map
           (fun (z, l) => (z, Node.score a l)) = some v := by
         cases k <;> simp_all [step]
@@ -520,8 +862,9 @@ private theorem step_spec {P : κ → Prop} {Q : S → Prop} (ht : m.Sound P Q)
       obtain ⟨hi, hp⟩ := hsound.pre_eq hu.2.2 trivial hs
       have hl := (hsound.step_legal hu.2.2 trivial hs).1
       have hz := ScoreWordTour.step_cursor_eq hs
-      have hj : index m t read (.score a k) = .score ((ScoreWordTour.tour t (read a)).idx k) := by
-        cases k <;> simp_all [index]
+      have hj : (tour m t read).idx (.score a k) =
+          .score ((ScoreWordTour.tour t (read a)).idx k) := by
+        cases k <;> simp_all [tour, control, index]
       refine ⟨⟨⟨hu.1, hu.2.1, hl⟩, hz ▸ hq⟩, ?_, by simp [hj, pre, hp]⟩
       rw [hj]
       exact List.mem_map.mpr ⟨_, hi, rfl⟩
@@ -530,8 +873,8 @@ private theorem step_spec {P : κ → Prop} {Q : S → Prop} (ht : m.Sound P Q)
     obtain ⟨⟨z, l⟩, hs, rfl⟩ := Option.map_eq_some_iff.mp he
     obtain ⟨hi, hp⟩ := ht.pre_eq hu hq hs
     have hn := marked_false_of_motion_step m ht hu hq hs
-    refine ⟨ht.step_legal hu hq hs, ?_, by simp [index, pre, hn, hp]⟩
-    simp only [index, cands, hn, Bool.false_eq_true, ↓reduceIte]
+    refine ⟨ht.step_legal hu hq hs, ?_, by simp [tour, control, index, pre, hn, hp]⟩
+    simp only [tour, control, index, hn, Bool.false_eq_true, ↓reduceIte]
     exact List.mem_map.mpr ⟨m.idx a, hi, rfl⟩
 
 /-- A sound terminal motion gives a sound score tour. Assembly steps preserve the motion cursor,
@@ -549,8 +892,7 @@ theorem sound {P : κ → Prop} {Q : S → Prop} (ht : m.Sound P Q) :
       exact ((ScoreWordTour.sound t (read a)).nodup k).map
         (fun _ _ h => Candidate.score.inj h)
     | motion k =>
-      change (cands m t read (.motion k)).Nodup
-      rw [cands]
+      change (if m.mark k then [.attach] else (m.cands k).map Candidate.motion).Nodup
       split
       · exact List.nodup_singleton _
       · exact (ht.nodup k).map (fun _ _ h => Candidate.motion.inj h)
@@ -590,14 +932,14 @@ theorem below_motion {h q : ℕ} {u : S × κ} (hu : m.Below h u) :
     rw [Nat.succ_add]
     refine Or.inr fun c hc v hv => ?_
     by_cases hm : m.mark k = true
-    · have hca : c = .attach := by simpa [tour, cands, hm] using hc
+    · have hca : c = .attach := by simpa [tour, control, hm] using hc
       subst c
       have hv' : ((q, s), Node.score k .done) = v := by
         simpa [tour, pre, hm] using hv
       subst v
       exact Tour.Below.mono (tour m t read) (below_score m t read
         (ScoreWordTour.below t (read k) ((q, s), .done) trivial)) (by omega)
-    · have hc' : c ∈ (m.cands k).map Candidate.motion := by simpa [tour, cands, hm] using hc
+    · have hc' : c ∈ (m.cands k).map Candidate.motion := by simpa [tour, control, hm] using hc
       obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hc'
       have hep : (m.pre (s, k) i).map (fun (z, l) => ((q, z), Node.motion l)) =
           some v := by simpa [tour, pre, hm] using hv

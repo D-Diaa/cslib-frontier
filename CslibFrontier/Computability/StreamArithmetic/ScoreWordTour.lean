@@ -246,7 +246,8 @@ private def terminal : Node → Bool
 /-- A rejected move, a count, or the next score-assembly node. -/
 abbrev Answer := Option (ℕ ⊕ Node)
 
-private def control (t finishCount : ℕ) : Tour.Control Node Candidate Request Answer where
+/-- Score-assembly control with separately supplied precision and clipping candidate count. -/
+def control (t finishCount : ℕ) : Tour.Control Node Candidate Request Answer where
   cands := candidates finishCount
   idx := index t
   mark := marked
@@ -258,6 +259,10 @@ private def control (t finishCount : ℕ) : Tour.Control Node Candidate Request 
   askUp := .step
   gotUp _ := Tour.answerNode
 
+/-- Changing the precision or enumeration bound leaves the start test unchanged. -/
+theorem control_mark_eq (t finishCount : ℕ) :
+    (control t finishCount).mark = (control 0 0).mark := by rw [control, control]
+
 /-- The score assembly graph at precision `t`. A shared word is live only at the terminal;
 the other shared register is the cursor at which to read the digits. -/
 def tour {S : Type} (t : ℕ) (read : S → ℕ → Dig) :
@@ -267,6 +272,10 @@ def tour {S : Type} (t : ℕ) (read : S → ℕ → Dig) :
     (advance t (read cursor) (word, k)).map fun (w, k') => ((w, cursor), k')
   pre := fun ((word, cursor), k) c =>
     (back t (read cursor) (word, k) c).map fun (w, k') => ((w, cursor), k')
+
+/-- At fixed precision the traversal control does not depend on the stream oracle. -/
+theorem tour_toControl {S : Type} (t : ℕ) (read : S → ℕ → Dig) :
+    (tour t read).toControl = control t (sumCount (t + 5)) := by rw [tour]
 
 private def firstAt (n : ℕ) (f : ℕ → Candidate) (forward : Bool) : Tour.Sub Candidate :=
   Tour.atOrExit n f (if forward then 0 else n - 1)
@@ -304,7 +313,8 @@ private theorem nextAt_eq (n : ℕ) (f : ℕ → Candidate)
   rw [Tour.go_after_map_range f hinj hi]
   simp [nextAt, hi]
 
-private theorem firstCandidate_eq (t finishCount : ℕ) (forward : Bool) (k : Node) :
+/-- The first indexed candidate agrees with the control list in either direction. -/
+theorem firstCandidate_eq (t finishCount : ℕ) (forward : Bool) (k : Node) :
     firstCandidate finishCount forward k = Tour.go ((control t finishCount).order forward k) := by
   cases k with
   | suffix i w =>
@@ -314,7 +324,8 @@ private theorem firstCandidate_eq (t finishCount : ℕ) (forward : Bool) (k : No
   | pending => cases forward <;> rfl
   | done => exact firstAt_eq finishCount Candidate.sum forward
 
-private theorem nextCandidate_eq (t finishCount : ℕ) (b : Bool) (k : Node) (c : Candidate) :
+/-- The next indexed candidate agrees with the control list, including absent candidates. -/
+theorem nextCandidate_eq (t finishCount : ℕ) (b : Bool) (k : Node) (c : Candidate) :
     nextCandidate finishCount b k c =
       Tour.go (Tour.after c ((control t finishCount).order b k)) := by
   have not_mem (h : c ∉ candidates finishCount k) :
@@ -379,7 +390,7 @@ noncomputable abbrev encFrame := Tour.encFrame encNode encCandidate
 noncomputable abbrev encAnswer := encOption (encSum encNat encNode)
 
 /-- The precision and saturation bound determine an invocation's candidate count. -/
-def ControlParams.ofPlace (t K : ℕ) : ControlParams :=
+@[expose] def ControlParams.ofPlace (t K : ℕ) : ControlParams :=
   ⟨t, sumCount (t + 5), K⟩
 
 section Native
@@ -395,8 +406,9 @@ private theorem positiveSuffix_inSpace :
   (budget_comp_linear (optionElim false (budget_natLt (budget_const 0) (budget_id (.refl _))))
     encNode_suffix_field0?_inSpace).of_enc_eq fun k => by cases k <;> rfl
 
-private theorem marked_inSpace :
-    ComputableInSpace marked encNode encBool fun x => (encNode x).length :=
+/-- Recognize a score start in space linear in the encoded node. -/
+theorem marked_inSpace :
+    ComputableInSpace (control 0 0).mark encNode encBool fun x => (encNode x).length :=
   (budget_comp_linear (optionElim false (budget_natIsZero (budget_id (.refl _))))
     encNode_suffix_field0?_inSpace).of_enc_eq fun k => by
       cases k with
@@ -421,7 +433,8 @@ private theorem budget_sumOrExit {X : Type} {encX : X ↪ List Bool} {S : X → 
   budget_iteProp (budget_natLt hw hn) (budget_sumAsk hw)
     (budget_const (Tour.Sub.exit : Tour.Sub Candidate))
 
-private theorem firstCandidate_inSpace :
+/-- Select the first score candidate in workspace linear in the encoded control input. -/
+theorem firstCandidate_inSpace :
     ComputableInSpace (fun (p, b, k) => firstCandidate p.finishCount b k)
       (Tour.encFirstInput encControlParams encNode) (Tour.encSub encCandidate)
       fun x => (Tour.encFirstInput encControlParams encNode x).length := by
@@ -463,7 +476,8 @@ private theorem nextDigit_inSpace :
       fun x => (encPair encBool (encFinite Dig) x).length :=
   of_finite _
 
-private theorem nextCandidate_inSpace :
+/-- Resuming the score enumeration takes space linear in the encoded control input. -/
+theorem nextCandidate_inSpace :
     ComputableInSpace (fun (p, b, k, c) => nextCandidate p.finishCount b k c)
       (Tour.encNextInput encControlParams encNode encCandidate) (Tour.encSub encCandidate)
       fun x => (Tour.encNextInput encControlParams encNode encCandidate x).length := by
@@ -489,7 +503,6 @@ private theorem nextCandidate_inSpace :
   | suffix i w => cases i <;> cases c <;> rfl
   | pending | done => cases c <;> rfl
 
-private noncomputable abbrev encIndexInput := encPair encControlParams encNode
 private abbrev encSuffixFields := encPair encNat encNat
 
 private theorem indexSuffix_inSpace :
@@ -501,9 +514,14 @@ private theorem indexSuffix_inSpace :
   exact budget_iteProp (budget_natEq hs.fst' (budget_natAdd hp (budget_const 5)))
     (encCandidate_sum_inSpace hs.snd') (budget_const Candidate.read)
 
-private theorem index_inSpace :
-    ComputableInSpace (fun (p, k) => index p.place k) encIndexInput encCandidate
-      fun x => (encIndexInput x).length := by
+/-- Compute the designated predecessor index using only the view parameters and local node. -/
+theorem index_inSpace :
+    let encIn := encPair encControlParams encNode
+    ComputableInSpace (fun (p, k) => (control p.place p.finishCount).idx k)
+      encIn encCandidate fun x => (encIn x).length := by
+  let encIn := encPair encControlParams encNode
+  change ComputableInSpace (fun (p, k) => index p.place k) encIn encCandidate
+    (fun x => (encIn x).length)
   have hp := fst encControlParams encNode
   have hk := snd encControlParams encNode
   have hpd := budget_comp_linear encNode_pending_field2?_inSpace hk
@@ -514,14 +532,6 @@ private theorem index_inSpace :
     (budget_prod hp hsf)
   have hmatch := budget_comp_linear encNode_suffix_matches_inSpace hk
   exact (budget_ite hmatch hyes hnon).of_enc_eq fun ⟨p, k⟩ => by cases k <;> rfl
-
-private theorem returned_inSpace :
-    ComputableInSpace Tour.answerNode (encOption encAnswer) (encOption encNode)
-      fun x => (encOption encAnswer x).length := by
-  have hsum := sumElim (encA := encNat) (budget_const none)
-    (budget_optionSome (budget_id (enc := encNode) (.refl _)))
-  refine (optionElim none (optionElim none hsum)).of_enc_eq ?_
-  rintro (_ | (_ | (_ | _))) <;> rfl
 
 /-- A score-tour control step with scratch parameters. The encoded frame contains no copy of
 the precision or total candidate count. -/
@@ -538,8 +548,9 @@ theorem act_inSpace :
       (Tour.encViewOutput encFrame encRequest encAnswer)
       fun x => (Tour.encViewInput encControlParams encFrame encAnswer x).length := by
   let er := encOption encAnswer
-  have hgot := budget_comp_linear returned_inSpace (snd encNode (encPair encCandidate er)).snd'
-  have hup := budget_comp_linear returned_inSpace (snd encNode er)
+  have hreturned := Tour.answerNode_inSpace encNode
+  have hgot := budget_comp_linear hreturned (snd encNode (encPair encCandidate er)).snd'
+  have hup := budget_comp_linear hreturned (snd encNode er)
   have hask : ComputableInSpace (fun (k, c) => Request.pre k c)
       (encPair encNode encCandidate) encRequest fun x => (encPair encNode encCandidate x).length :=
     (encRequest_pre_inSpace (fst encNode encCandidate) (snd encNode encCandidate)).weaken
