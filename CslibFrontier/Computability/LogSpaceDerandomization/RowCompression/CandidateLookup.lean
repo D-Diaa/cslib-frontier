@@ -26,6 +26,7 @@ use Boolean answers that restore the caller's state.
 * `repProc` implements `IsRep` for the endpoints of `CandidateRow.cand`.
 * `keptProc` supplies the local continuation with the result of `nthCand`.
 * `keptBitProc` gives a finite answer for a caller outside the current frame.
+* `oldEndpointOrdinal` identifies the preceding list entry at a candidate's endpoint.
 -/
 
 public section
@@ -37,6 +38,41 @@ open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
 variable {Q σ ι : Type} {encQ : Q ↪ List Bool} (noop : Q)
   {oracle : Q → σ → Bool × σ} {state : σ}
   {s : Finset ι} {Δ : ℕ → ι → Fin 2 → ℝ} {X : CandidateRow s Δ} {n : ℕ → ℕ} {j : ℕ}
+
+open Classical in
+/-- The first ordinal of the preceding list at candidate `c`'s endpoint, if it is listed. -/
+@[expose] noncomputable def oldEndpointOrdinal (X : CandidateRow s Δ) (n : ℕ → ℕ) (j c : ℕ) :
+    Option ℕ :=
+  (List.range (oldLen n j)).find? fun i =>
+    decide (X.cand n j c ≠ none ∧ X.cand n j c = X.pos n j i)
+
+open Classical in
+/-- A successful lookup gives the least in-range preceding-list position at the same endpoint. -/
+theorem oldEndpointOrdinal_eq_some {c i : ℕ} :
+    X.oldEndpointOrdinal n j c = some i ↔
+      X.cand n j c ≠ none ∧ X.cand n j c = X.pos n j i ∧ i < oldLen n j ∧
+        ∀ k < i, X.cand n j c ≠ X.pos n j k := by
+  simp only [oldEndpointOrdinal, List.find?_range_eq_some, List.mem_range, decide_eq_true_eq,
+    Bool.not_eq_true', decide_eq_false_iff_not, not_and, and_assoc]
+  constructor
+  · rintro ⟨hc, hm, hi, hlt⟩
+    exact ⟨hc, hm, hi, fun k hk => hlt k hk hc⟩
+  · rintro ⟨hc, hm, hi, hlt⟩
+    exact ⟨hc, hm, hi, fun k hk _ => hlt k hk⟩
+
+open Classical in
+/-- At an unlisted endpoint the preceding clamped row has its default entry. The list
+invariant can be supplied by `posList` using the retention tests of strictly earlier groups. -/
+theorem state_row_of_oldEndpointOrdinal_none {K : ℕ → ℕ} {ρ R : ℕ → ℝ} {c : ℕ} {y : ι}
+    (hlist : PosList s (CandidateRow.state s n K ρ R Δ j).defaultValue
+      (CandidateRow.state s n K ρ R Δ j).row (oldLen n j) (X.pos n j))
+    (hc : X.cand n j c = some y) (h : X.oldEndpointOrdinal n j c = none) :
+    (CandidateRow.state s n K ρ R Δ j).row y =
+      defaultEntry (CandidateRow.state s n K ρ R Δ j).defaultValue := by
+  rw [oldEndpointOrdinal, List.find?_eq_none] at h
+  refine hlist.cover y fun i hi he => h i (List.mem_range.mpr hi) (decide_eq_true ?_)
+  rw [hc, he]
+  exact ⟨Option.some_ne_none _, rfl⟩
 
 private theorem some_space :
     ComputableInSpace (fun i : ℕ => some i) encNat (encOption encNat) fun i => (encNat i).length :=

@@ -43,6 +43,7 @@ to the current group, keeping the candidate index local.
   the kept ordinals of preceding lists.
 * `candidateEqProc`: the guarded catalytic equality test for two candidates.
 * `descriptorRepProc`: the scan for a first candidate at an endpoint.
+* `descriptorOldOrdinalProc`: the scan for a candidate's endpoint in the preceding list.
 
 ## Main results
 
@@ -55,6 +56,8 @@ to the current group, keeping the candidate index local.
   retention and immediate descriptor leaves supplied by the caller.
 * `run_candidateEqProc`: the comparison restores the catalytic memory and checks equality.
 * `descriptorRepresentative_spec`: the representative scan restores both shared registers.
+* `run_descriptorOldOrdinalProc` and `descriptorOldOrdinalProc_saves`: restoring first-match
+  lookup and its space bound in the producing group's slack.
 -/
 
 public section
@@ -1891,6 +1894,89 @@ private theorem descriptorRep_equal_space :
     ComputableInSpace (fun ci : ℕ × ℕ => some (.inr ci)) Proc.encBoundPos encDescriptorRepRequest
       fun ci => (Proc.encBoundPos ci).length :=
   budget_optionSome (budget_sumInr (budget_id (.refl _)))
+
+private noncomputable def oldOrdinalSearch :
+    Proc Proc.encBoundPos (encOption encNat) encBool (encOption encNat) :=
+  Proc.nthProc someOrdinal_space id (budget_id (.refl _))
+
+/-- Given the binary old-list length and current candidate index, return the first matching old
+ordinal. The lower oracle receives the same `(candidate, ordinal)` comparisons as the
+representative test. The caller can compute the length with `budget_descriptorOldLen`. -/
+noncomputable def descriptorOldOrdinalProc :
+    Proc Proc.encBoundPos encDescriptorRepRequest encBool (encOption encNat) :=
+  (oldOrdinalSearch.comap (encP' := Proc.encBoundPos) (fun p => (p.1, 0))
+    (budget_prod (fst encNat encNat) (budget_const 0))).mapAsk
+    (fun p => p.2.elim none (fun i => some (.inr (p.1.2, i))))
+    (optionElimSnd (budget_const none)
+      (budget_comp_linear descriptorRep_equal_space
+        (budget_prod (fst Proc.encBoundPos encNat).snd' (snd Proc.encBoundPos encNat))))
+
+open Classical in
+/-- With restoring comparisons in the current group, the scan returns the first matching
+ordinal of the preceding list and restores the shared state. Only the comparison requests
+against that list and the idle request need specifications. -/
+theorem run_descriptorOldOrdinalProc {ι S : Type} {s : Finset ι} {Δ : ℕ → ι → Fin 2 → ℝ}
+    (X : CandidateRow s Δ) (n : ℕ → ℕ) (j c : ℕ)
+    (read : Option (ℕ ⊕ ℕ × ℕ) → S → Bool × S) (source : S)
+    (hn : (read none source).2 = source)
+    (he : ∀ i < CandidateRow.oldLen n j, read (some (.inr (c, i))) source =
+      (decide (X.cand n j c ≠ none ∧ X.cand n j c = X.cand n j i), source)) :
+    (descriptorOldOrdinalProc.script (CandidateRow.oldLen n j, c)).run read source =
+      (X.oldEndpointOrdinal n j c, source) := by
+  let route (q : Option ℕ) : Option (ℕ ⊕ ℕ × ℕ) := q.elim none (fun i => some (.inr (c, i)))
+  let test (i : ℕ) := decide (X.cand n j c ≠ none ∧ X.cand n j c = X.pos n j i)
+  have hr i (hi : i < CandidateRow.oldLen n j) :
+      read (route (some i)) source = (test i, source) := by
+    have hpos : X.cand n j i = X.pos n j i := by
+      rw [CandidateRow.cand, candPos, ite_eq_left hi]
+    change read (some (.inr (c, i))) source = _
+    rw [he i hi, hpos]
+  change ((oldOrdinalSearch.script (CandidateRow.oldLen n j, 0)).mapAsk route).run read source = _
+  rw [Proc.run_mapAsk route _ (oracle := fun q => read (route q)) (fun _ _ => rfl)]
+  unfold oldOrdinalSearch
+  rw [Proc.run_nthProc _ _ _ (v := test) hr hn, Proc.nthTrue, ← List.head?_eq_getElem?,
+    List.head?_filter]
+  rfl
+
+/-- Even with arbitrary comparison replies, a returned ordinal lies below the old-list length. -/
+theorem lt_of_res_descriptorOldOrdinalProc {bound c i : ℕ}
+    (h : descriptorOldOrdinalProc.Res (bound, c) (some i)) : i < bound :=
+  Proc.lt_of_res_nthProc someOrdinal_space id _ (o := 0) h
+
+/-- Only comparisons against old ordinals can suspend the search, apart from the idle request.
+The saved frame, encoded request and delimiter take space linear in the producing group's slack. -/
+theorem descriptorOldOrdinalProc_saves (m l K N : ℕ) :
+    ∃ C : ℕ, ∀ {M j c : ℕ} {z : descriptorOldOrdinalProc.Z} {q : Option (ℕ ⊕ ℕ × ℕ)},
+      j < groups M → c < descriptorCandidateCount m l K N (groups M) j →
+      descriptorOldOrdinalProc.Saves (CandidateRow.oldLen (compatibleCapacity K (groups M)) j, c)
+        z q →
+      (q = none ∨ ∃ i < CandidateRow.oldLen (compatibleCapacity K (groups M)) j,
+        q = some (.inr (c, i))) ∧
+      (descriptorOldOrdinalProc.enc z).length + (encDescriptorRepRequest q).length + 1 ≤
+        C * dyadicSlack (groups M) j := by
+  obtain ⟨C, hC⟩ := length_encNat_le_of_le_descriptorCandidateCount m l K N
+  refine ⟨17 * C + 24, fun {M j c z q} hj hc h => ?_⟩
+  let bound := CandidateRow.oldLen (compatibleCapacity K (groups M)) j
+  let d := dyadicSlack (groups M) j
+  have hd : 0 < d := dyadicSlack_pos _ _
+  have hbound : bound ≤ descriptorCandidateCount m l K N (groups M) j := Nat.le_add_right ..
+  have hlen : (encNat bound).length ≤ C * d := hC hj hbound
+  have hclen : (encNat c).length ≤ C * d := hC hj hc.le
+  obtain ⟨req, hreq, rfl⟩ := h
+  obtain ⟨hr, hz⟩ := Proc.length_nthProc_le someOrdinal_space id _ (o := 0) hreq
+  change (descriptorOldOrdinalProc.enc z).length ≤ 14 * (encNat bound).length + 20 at hz
+  have hspace (q : Option (ℕ ⊕ ℕ × ℕ)) (hq : (encDescriptorRepRequest q).length ≤ 3 * (C * d) + 3) :
+      (descriptorOldOrdinalProc.enc z).length + (encDescriptorRepRequest q).length + 1 ≤
+        (17 * C + 24) * d := by
+    rw [Nat.add_mul, Nat.mul_assoc]
+    have hoff := Nat.le_mul_of_pos_right 24 hd
+    omega
+  rcases hr with rfl | ⟨i, hi, rfl⟩
+  · exact ⟨.inl rfl, hspace none (Nat.zero_le _)⟩
+  · have hiLen : (encNat i).length ≤ (encNat bound).length := length_encNat_mono hi.le
+    refine ⟨.inr ⟨i, hi, rfl⟩, hspace (some (.inr (c, i))) ?_⟩
+    simp only [encOption_some, encSum_inr, List.length_cons, length_encPair]
+    omega
 
 /-- Check validity and compare a candidate with earlier ones in its group. -/
 noncomputable def descriptorRepProc : Proc encNat encDescriptorRepRequest encBool encBool :=
