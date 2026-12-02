@@ -344,3 +344,20 @@ example :
     request.replay = some (.kept (.inl (some 7))) ∧ operand.signalRead.place = 7 ∧
       operand.rankOperand = some true ∧ groupRankAsk true rank none = .inl (.inr none) := by
   exact ⟨rfl, rfl, rfl, rfl⟩
+
+open ForwardTerminal ForwardTerminal.ContributionStack Cslib.StreamArithmetic Turing.MultiTapeTM in
+-- A rejected candidate skips the digit reader. An admitted first coordinate keeps the
+-- replayed address and requests signal zero even if the entry arrived with signal one.
+example :
+    let task : RowTaskData 3 := ⟨⟨0, 1, 1, 1, 1, [], []⟩, 0, .bin, false⟩
+    let row : ForwardTerminal.Row 3 := ⟨task, default, ⟨8, 2, 7⟩⟩
+    let inv : Invocation 3 1 := ⟨⟨3, 5, some row⟩, .row .enter, none, .test, []⟩
+    let arg : Parameters 3 1 :=
+      ⟨inv, .inr (.inr (.inr (.inr ⟨.rankOperand false, 7⟩), ⟨1, 4⟩)), none⟩
+    let oracle (_ : Route 1) (state : ℕ) : ForwardTerminal.Reply 1 × ℕ :=
+      (.inr (toDig 1), state + 1)
+    ((rankSelectedProc 3 1 false).script (arg, false)).run oracle 5 = (.inr zeroDig, 5) ∧
+      rankDigitRoute (K := 1) false arg.signalRead.place = .inr (.inr (.inl .input, ⟨0, 4⟩)) ∧
+      rankDigitRoute (K := 1) true arg.signalRead.place =
+        .inr (.inr (.inl .rankSize, ⟨0, 4⟩)) :=
+  ⟨rfl, rfl, rfl⟩
