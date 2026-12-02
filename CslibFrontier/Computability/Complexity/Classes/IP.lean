@@ -120,6 +120,12 @@ theorem run_map (f : α → β) (program : WordOracleComp Operation α) (s : P.S
     P.run (ProbOracleComp.query q) s = (P.respond q).run s :=
   ProbOracleComp.runWith_query _ _ _
 
+/-- A deterministic prover whose answer depends only on the current word query. -/
+noncomputable def stateless (answer : Operation × List Bool → List Bool) : Prover Operation where
+  State := Unit
+  init := ()
+  respond q s := PMF.pure (answer q, s)
+
 /-- The deterministic prover answering every message with `reply`. -/
 noncomputable def const (reply : List Bool) : Prover Operation where
   State := Unit

@@ -528,6 +528,39 @@ variable (ψ : QBF ℕ)
 theorem one_le_degree : 1 ≤ (loopInput ψ).degree :=
   Nat.succ_le_of_lt (Nat.mul_pos zero_lt_two (List.length_pos_of_ne_nil (QBF.tokens_ne_nil ψ)))
 
+private theorem length_honestReplyAt_le (e : ArithQBF ℕ)
+    (r : ℕ → ZMod (loopInput ψ).modulus) :
+    (honestReplyAt (loopInput ψ).degree e r).length ≤ (loopInput ψ).degree + 1 := by
+  have := one_le_degree ψ
+  cases e <;> simp only [honestReplyAt, length_coeffsBelow, List.length_cons, List.length_nil] <;>
+    omega
+
+/-- The stateless TQBF prover's answer always fits the prefix read by the verifier, including
+on words which do not encode an arithmetized subformula. -/
+theorem length_honestWord_le (msg : List Bool) :
+    (honestWord ψ msg).length ≤ replyLimit (loopInput ψ).modulus (loopInput ψ).degree := by
+  classical
+  unfold honestWord
+  split
+  · rename_i h
+    have hword (a : ZMod (loopInput ψ).modulus) :
+        (BitString.binaryWord (width (loopInput ψ).modulus) a.val).length =
+          width (loopInput ψ).modulus :=
+      BitString.length_binaryWord ((ZMod.val_lt a).trans
+        (Nat.lt_pow_succ_log_self (by decide) _))
+    have hlen (xs : List (ZMod (loopInput ψ).modulus)) :
+        (encodeReply (loopInput ψ).modulus (xs.map ZMod.val)).length =
+          xs.length * width (loopInput ψ).modulus := by
+      induction xs with
+      | nil => simp [encodeReply]
+      | cons x xs ih =>
+        simp only [encodeReply, List.map_cons, List.flatMap_cons, List.length_append, hword,
+          List.length_cons, Nat.succ_mul] at ih ⊢
+        omega
+    rw [hlen]
+    exact Nat.mul_le_mul_right _ (length_honestReplyAt_le ψ _ _)
+  · simp
+
 /-- The decoded honest reply to a query about a subformula whose variables lie in `xs`. -/
 private theorem decodeTyped_honestWord (e : ArithQBF ℕ) (rest : List (ArithQBF.Kind × ℕ))
     (r : ℕ → ZMod (loopInput ψ).modulus) (he : ∀ w ∈ e.vars, w ∈ (loopInput ψ).xs) :
@@ -541,10 +574,7 @@ private theorem decodeTyped_honestWord (e : ArithQBF ℕ) (rest : List (ArithQBF
   have hreply : honestReplyAt (loopInput ψ).degree hex.choose.formula hex.choose.point =
       honestReplyAt (loopInput ψ).degree e r :=
     h₁ ▸ honestReplyAt_congr _ fun w hw => h₂ w (he w hw)
-  have hlen : (honestReplyAt (loopInput ψ).degree e r).length ≤ (loopInput ψ).degree + 1 := by
-    have := one_le_degree ψ
-    cases e <;> simp only [honestReplyAt, length_coeffsBelow, List.length_cons, List.length_nil] <;>
-      omega
+  have hlen := length_honestReplyAt_le ψ e r
   have hdec : decodeTyped (loopInput ψ) (honestWord ψ (queryMessage (loopInput ψ) ⟨e, rest, r⟩)) =
       ((List.range ((loopInput ψ).degree + 1)).map fun i =>
         ((honestReplyAt (loopInput ψ).degree e r).map ZMod.val).getD i 0).map Nat.cast := by

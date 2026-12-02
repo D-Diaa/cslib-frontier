@@ -4496,6 +4496,7 @@ public import CslibFrontier.Algorithms.Lean.Query.Submodular.MatroidGreedy
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.MultiPass
 public import CslibFrontier.Computability.Complexity.CookLevin.Completeness
 public import CslibFrontier.Logics.Propositional.Algebraic.Boolean
+public import CslibFrontier.Computability.Interactive.GKR.DelegatedMessages
 public import CslibFrontier.Computability.PolyTime.Int.Table
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Decision.Intermediates
 public import CslibFrontier.Computability.LogSpaceDerandomization.GridRowMoment

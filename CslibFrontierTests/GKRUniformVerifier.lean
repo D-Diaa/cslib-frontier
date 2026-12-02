@@ -126,6 +126,16 @@ theorem expBadInst_delegated_sound :
   have hCost : layerCost (powerSumCircuit expPS) = 10356 := by decide
   simpa [expBadInst, hCost] using h
 
+/-- One uniform verifier accepts the zero output on the wide circuit with certainty and
+rejects its false output claim with probability at least two thirds. -/
+theorem expInst_delegated_proof :
+    ∃ V : PrimeInstance PowerSumParams → WordOracleComp Unit Bool,
+      (∃ P, 1 ≤ acceptProb (V ⟨expZeroInst, by unfold expZeroInst; norm_num⟩) P) ∧
+      ∀ P, acceptProb (V ⟨expBadInst, by unfold expBadInst; norm_num⟩) P ≤ 1 / 3 := by
+  obtain ⟨V, _, hV⟩ := exists_isInteractiveProof_uniform_primeInstance powerSumGKRFamily.uniform
+  exact ⟨V, hV.complete _ ⟨by decide, expZeroInst_correct⟩,
+    hV.sound _ (fun ⟨_, h⟩ => expBadInst_incorrect h)⟩
+
 theorem expZero_mem_language :
     (⟨expZeroInst, by unfold expZeroInst; norm_num⟩ : PrimeInstance PowerSumParams) ∈
       {a : PrimeInstance PowerSumParams |
