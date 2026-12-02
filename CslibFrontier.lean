@@ -3283,6 +3283,7 @@ public import CslibFrontier.Computability.DecisionTree.Parity
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.ModulusGrowth
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.ConfigurationGraph.FairCoin.Clocked
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Bool
+public import CslibFrontier.Foundations.Data.Code.ListDecoding.CertificateBound
 public import CslibFrontier.Foundations.NumberTheory.AKS.SmallR
 public import CslibFrontier.DataStructure.FusionTree.WordRAM.Node.Semantics
 public import CslibFrontier.Computability.Distributed.ChandyLamport.Snapshot
@@ -7796,6 +7797,7 @@ public import CslibFrontier.Foundations.Combinatorics.SetPartition.Basic
 public import CslibFrontier.Languages.Probabilistic.UntilBad
 public import CslibFrontier.Foundations.Data.List.SortedAssoc.Flatten
 public import CslibFrontier.Algorithms.Reachability.MinIsolation.Generator.SeedWeight
+public import CslibFrontier.Crypto.Protocols.SecretSharing.PVSS
 public import CslibFrontier.Computability.Communication.Protocol.Alternating
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Instance.StepPolyTime
 public import CslibFrontier.Computability.Circuit.Quantum.Input
