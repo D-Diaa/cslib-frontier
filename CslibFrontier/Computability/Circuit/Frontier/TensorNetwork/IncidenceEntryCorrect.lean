@@ -17,9 +17,11 @@ import Mathlib.Data.List.GetD
 /-!
 # Values of the incidence network entries
 
-The row procedure of Lemma D.2 of [OpenAI2026ETH] (p. 56) streams signed products of
-parity factors over the words on a row's selected incidences. We relate its coefficient-list
-arithmetic to the integer polynomial of this sum in the truncated ring.
+Lemma D.2 of [OpenAI2026ETH] (p. 56) evaluates each test's subset sum and multiplies the
+answers for its row. The executable `rowSum` instead streams signed parity-factor products
+over subsets of all selected incidences in the row. These two computations agree in
+the truncated ring. The row entry masks invalid ranks, so its column may evaluate any
+rank and the whole term still has the required value.
 
 * `val_incEntry_rowVertex` evaluates the actual row descriptor of a canonical sparse system.
   On valid indices its value is the product of the incidence coefficients
@@ -30,7 +32,7 @@ arithmetic to the integer polynomial of this sum in the truncated ring.
   with two for a variable selected by no incidence in its column.
 
 These are the vertex factors in the graph contraction. Connecting both ends of the block
-indices and summing over the edge assignments is a separate part of Lemma D.2.
+indices and summing over the edge assignments is tracked in #1538.
 -/
 
 public section
@@ -162,21 +164,6 @@ theorem val_rowEntry_of_valid (P ℓ : ℕ) (tests : List (List (List ℕ))) (bl
     rw [countP_monomials_eq_card _ (heq _ hm)]
   rw [funext hr]
   exact subsetMobius_prod_fibers _ f _ fun p h => mem_range.mpr (ht p (List.mem_toFinset.mp h))
-
-/-- The subsets selected by the combination indices form a sublist of the original block
-incidences in block order. This holds even for invalid indices. -/
-theorem selected_sublist (blocks : List Block) (idx : List ℕ) :
-    (selected blocks idx).Sublist (blocks.flatMap Prod.fst) := by
-  induction blocks generalizing idx with
-  | nil => simp [selected]
-  | cons b bs ih =>
-    cases idx with
-    | nil => simp [selected]
-    | cons i idx =>
-      have h := (List.filter_sublist (l := b.1.zip (unrankCombination b.1.length b.2 i))
-        (p := Prod.snd)).map Prod.fst
-      rw [List.map_fst_zip (by simp [length_unrankCombination])] at h
-      exact h.append (ih idx)
 
 private theorem pairInc_coords {J g h : ℕ} {sys : List (List (List ℕ))} {p : ℕ × ℕ}
     (hp : p ∈ pairInc J sys g h) :
