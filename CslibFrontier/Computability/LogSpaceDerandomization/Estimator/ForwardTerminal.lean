@@ -57,6 +57,8 @@ in its producing group. The comparison requests validity and individual catalyti
   on one stack. `ContributionStack.systemWithNativeOperands` reads coefficients and
   stage-zero values natively. The input and increment controllers route preceding-entry
   reads and descriptor sums through the same stack.
+* `ContributionStack.system_previous_runsTo` resolves the previous ordinal or default.
+  `ContributionStack.system_clamped_replay` reconstructs that preceding group.
 * `ContributionStack.system_forward_transition` and
   `ContributionStack.system_contribution_transition` charge the saved frames and child requests
   to decreases in the combined stack rank.
@@ -640,19 +642,24 @@ private noncomputable def retentionProc (m l K N b ηBits : ℕ) :
   guardCandidate query hq m l K N
     ((returnBit r).mapAsk (Request.retention ∘ Prod.snd) (tag.of_enc_eq fun _ => rfl))
 
-private noncomputable def representativeProc (m l K N : ℕ) :
-    Proc encPar (encRequest K) (encReply K) (encReply K) :=
-  let k := descriptorRepProc.comap (fun a => ((query a).getD ⟨0, 0, 0⟩).ordinal)
-    (encKeptVisitInput_ordinal_budget (budget_optionGetD ⟨0, 0, 0⟩ hq))
-  let r := k.mapAns boolReply (boolReply_space K)
+private theorem candidateRequest_space (K : ℕ) :
+    ComputableInSpace (Request.candidate (K := K)) encDescriptorRepRequest (encRequest K)
+      fun q => (encDescriptorRepRequest q).length := by
   let tag := budget_sumInr (encB := encKeptMotionRequest)
     (budget_sumInr (encB := encFinite (DescriptorTerminal.Request K))
       (budget_sumInr (encB := encFinite (RowAction K))
         (budget_sumInr (encB := encDescriptorRetentionRequest)
           (budget_sumInl (encC := encComparisonOrVisit)
-            (snd encPar encDescriptorRepRequest)))))
-  guardCandidate query hq m l K N
-    ((returnBit r).mapAsk (Request.candidate ∘ Prod.snd) (tag.of_enc_eq fun _ => rfl))
+            (budget_id (enc := encDescriptorRepRequest) (.refl _))))))
+  exact tag.of_enc_eq fun _ => rfl
+
+private noncomputable def representativeProc (m l K N : ℕ) :
+    Proc encPar (encRequest K) (encReply K) (encReply K) :=
+  let k := descriptorRepProc.comap (fun a => ((query a).getD ⟨0, 0, 0⟩).ordinal)
+    (encKeptVisitInput_ordinal_budget (budget_optionGetD ⟨0, 0, 0⟩ hq))
+  let r := k.mapAns boolReply (boolReply_space K)
+  let tag := budget_comp_linear (candidateRequest_space K) (snd encPar encDescriptorRepRequest)
+  guardCandidate query hq m l K N ((returnBit r).mapAsk (Request.candidate ∘ Prod.snd) tag)
 
 /-- Run the catalytic protocol while the two candidate indices stay in its caller's request. -/
 private noncomputable def comparisonProc :
@@ -3834,7 +3841,7 @@ inductive RowReadKind where
   | input
   /-- Sum the current group's descriptor contributions. -/
   | increment
-  /-- Read the clamped entry at the same endpoint in the preceding group. -/
+  /-- Resolve and read the clamped entry at the same endpoint in the preceding group. -/
   | previousEntry
   deriving DecidableEq, Fintype
 
@@ -3849,12 +3856,20 @@ structure RowSignalRead where
 enc_structure encRowSignalRead : RowSignalRead where
   signal : (encFinite (Fin 2)), place : encNat
 
-/-- Frame an operation tag before the signal and digit place. -/
-abbrev encRowReadCall := encPair (encFinite RowReadKind) encRowSignalRead
+/-- A row read either selects a controller or names an old retained ordinal.
+A missing ordinal selects the preceding group's default. -/
+abbrev RowReadTarget := RowReadKind ⊕ Option ℕ
+
+/-- Tag a finite controller or an optional binary retained ordinal. -/
+abbrev encRowReadTarget : RowReadTarget ↪ List Bool :=
+  encSum (encFinite RowReadKind) (encOption encNat)
+
+/-- Frame the row read's target before the signal and digit place. -/
+abbrev encRowReadCall := encPair encRowReadTarget encRowSignalRead
 
 /-- Start one contribution or row read, or address a forward or operand call. -/
 abbrev Route (K : ℕ) :=
-  (Request K ⊕ Option (Bool × ℕ)) ⊕ (Call ⊕ (RowReadKind × RowSignalRead))
+  (Request K ⊕ Option (Bool × ℕ)) ⊕ (Call ⊕ (RowReadTarget × RowSignalRead))
 
 /-- Tag a single descriptor separately from a row read. -/
 abbrev encArithmeticCall := encSum encCall encRowReadCall
@@ -3872,6 +3887,67 @@ private theorem forward_inSpace (K : ℕ) :
       fun r => (encRoute K r).length :=
   (sumElim (sumElim (budget_optionSome (budget_id (.refl _))) (budget_const none))
     (budget_const none)).of_enc_eq fun q => by rcases q with (r | r) | r <;> rfl
+
+private def previousStep (ordinal : Option ℕ) : Request K :=
+  .kept (.inr (.inl (ordinal.getD 0)))
+
+private theorem Context.row_previousStep (p : EstimatorParams) (rounds N K : ℕ)
+    (c : Context m) {r : Row m} (hr : c.row = some r) (hpos : 0 < r.query.producingGroup)
+    (ordinal : Option ℕ) :
+    (c.step p rounds N (previousStep (K := K) ordinal)).row =
+      some {r with query := keptMotionContext r.query (.inr (.inl (ordinal.getD 0)))} := by
+  simp [hr, previousStep, Context.step, Request.onReplay, Context.replay,
+    Context.replayKept, Row.kept, earlierList, hpos.ne']
+
+private theorem previousStep_space (K : ℕ) :
+    ComputableInSpace (previousStep (K := K)) (encOption encNat) (encRequest K)
+      fun q => (encOption encNat q).length := by
+  have hn := budget_optionGetD 0 (budget_id (enc := encOption encNat) (.refl _))
+  have hk := budget_sumInr (encB := encOption encNat) (budget_sumInl (encC := encNat) hn)
+  have h := budget_sumInl
+    (encC := encSum (encFinite (DescriptorTerminal.Request K)) (encRowOrCandidate K)) hk
+  exact h.of_enc_eq fun _ => rfl
+
+private def Route.replay : Route K → Option (Request K)
+  | .inr (.inr (.inr ordinal, _)) => some (previousStep ordinal)
+  | r => r.forward
+
+private theorem replay_inSpace (K : ℕ) :
+    ComputableInSpace (Route.replay (K := K)) (encRoute K) (encOption (encRequest K))
+      fun r => (encRoute K r).length := by
+  let e := encOption (encRequest K)
+  have hf := sumElim
+    (budget_optionSome (budget_id (enc := encRequest K) (.refl _)))
+    (budget_const (encIn := encNumReq) (encB := e) none)
+  have hc := sumElim
+    (budget_const (encIn := encFinite RowReadKind) (encB := e) none)
+    (budget_optionSome (previousStep_space K))
+  refine (sumElim hf
+    (sumElim (budget_const (encIn := encCall) (encB := e) none)
+      (budget_comp_linear hc (fst encRowReadTarget encRowSignalRead)))).of_enc_eq ?_
+  rintro ((q | q) | (q | ⟨op | ordinal, q⟩)) <;> rfl
+
+private theorem length_previousStep (K : ℕ) (ordinal : Option ℕ) :
+    (encRequest K (previousStep ordinal)).length ≤ (encOption encNat ordinal).length + 3 := by
+  change (encNat (ordinal.getD 0)).length + 1 + 1 + 1 ≤ _
+  cases ordinal <;> simp [encOption_none, encOption_some]
+
+private theorem length_replay (K : ℕ) {route : Route K} {q : Request K}
+    (h : route.replay = some q) : (encRequest K q).length ≤ (encRoute K route).length + 3 := by
+  rcases route with (r | r) | (r | ⟨op | ordinal, r⟩)
+  · obtain rfl : r = q := Option.some.inj h
+    change (encRequest K r).length ≤ (encRequest K r).length + 1 + 1 + 3
+    omega
+  · cases h
+  · cases h
+  · cases h
+  · obtain rfl : previousStep ordinal = q := Option.some.inj h
+    have ho := length_le_encPair_left encRowReadTarget encRowSignalRead (.inr ordinal, r)
+    change (encOption encNat ordinal).length + 1 ≤ (encRowReadCall (.inr ordinal, r)).length at ho
+    change (encRequest K (previousStep ordinal)).length ≤
+      (encRowReadCall (.inr ordinal, r)).length + 1 + 1 + 3
+    have := length_previousStep K ordinal
+    omega
 
 /-- Reconstructed forward registers and the compact contribution coordinates. The active
 request distinguishes a contribution from its requested operand. -/
@@ -3946,7 +4022,7 @@ private noncomputable def contributionController (m l K N rate : ℕ) :
       (snd (encParameters m K) encDig))
 
 
-private def Route.rowRead : Route K → Option (RowReadKind × RowSignalRead)
+private def Route.rowRead : Route K → Option (RowReadTarget × RowSignalRead)
   | .inr (.inr q) => some q
   | _ => none
 
@@ -3958,7 +4034,7 @@ private theorem rowRead_inSpace (K : ℕ) :
       fun q => by rcases q with (r | r) | (r | r) <;> rfl
 
 private def Parameters.signalRead (i : Parameters m K) : RowSignalRead :=
-  (i.current.rowRead.getD (.increment, ⟨0, 0⟩)).2
+  (i.current.rowRead.getD (.inl .increment, ⟨0, 0⟩)).2
 
 private def Parameters.readPosition (op : RowInputCall) (i : Parameters m K) : RowInputContext :=
   let q := i.row.query
@@ -3972,8 +4048,8 @@ private theorem budget_parameterRead (m K : ℕ) :
     encParameters_current_budget m K (budget_id (enc := e) (.refl _))
   have hi : ComputableInSpace (fun i => i.current.rowRead) e (encOption encRowReadCall)
       fun i => (e i).length := budget_comp_linear (rowRead_inSpace K) hc
-  have hd := budget_optionGetD (encB := encRowReadCall) (.increment, ⟨0, 0⟩) hi
-  exact (budget_comp_linear (snd (encFinite RowReadKind) encRowSignalRead) hd).of_enc_eq
+  have hd := budget_optionGetD (encB := encRowReadCall) (.inl .increment, ⟨0, 0⟩) hi
+  exact (budget_comp_linear (snd encRowReadTarget encRowSignalRead) hd).of_enc_eq
     fun _ => rfl
 
 private theorem budget_readPosition (m K : ℕ) (op : RowInputCall) :
@@ -4052,7 +4128,7 @@ private noncomputable def liftRowRead {m K : ℕ}
 private def rowInputAsk (i : Parameters m K) (q : RowInputRequest) : Route K :=
   let child := (i.readPosition .input).step q
   if q.call = .increment ∨ q.call = .previousEntry then
-    .inr (.inr (if q.call = .previousEntry then .previousEntry else .increment,
+    .inr (.inr (.inl (if q.call = .previousEntry then .previousEntry else .increment),
       ⟨i.signalRead.signal, child.place⟩))
   else
     .inl (.inr none)
@@ -4071,7 +4147,8 @@ private theorem rowInputAsk_space (m K : ℕ) :
     (fun c : RowInputCall => if c = .previousEntry then .previousEntry else .increment) hcall
   let yes := budget_sumInr (encB := encContributionRequest K)
     (budget_sumInr (encB := encCall)
-      (budget_prod op (encRowSignalRead_mk_budget hs (encRowInputContext_place_budget hc))))
+      (budget_prod (budget_sumInl (encC := encOption encNat) op)
+        (encRowSignalRead_mk_budget hs (encRowInputContext_place_budget hc))))
   refine (budget_ite (budget_finite (encC := encBool)
     (fun c : RowInputCall => decide (c = .increment ∨ c = .previousEntry)) hcall)
     yes (budget_const (.inl (.inr none)))).of_enc_eq ?_
@@ -4132,9 +4209,8 @@ private theorem run_groupController {S : Type} (m l K N rate : ℕ) (increment :
   dsimp only [node]
   rw [Proc.script_comap]
 
-/-- The clamped-entry request decoded by a reader for a preceding group. -/
-def Parameters.previousEntry (i : Parameters m K) : Option RowSignalRead :=
-  i.current.rowRead.bind fun c => if c.1 = .previousEntry then some c.2 else none
+private def Parameters.previousEntry (i : Parameters m K) : Option RowSignalRead :=
+  i.current.rowRead.bind fun c => if c.1 = .inl .previousEntry then some c.2 else none
 
 private theorem previousEntry_space (m K : ℕ) :
     ComputableInSpace (Parameters.previousEntry (m := m) (K := K)) (encParameters m K)
@@ -4144,18 +4220,21 @@ private theorem previousEntry_space (m K : ℕ) :
     encParameters_current_budget m K (budget_id (enc := e) (.refl _))
   have hr : ComputableInSpace (fun i => i.current.rowRead) e (encOption encRowReadCall)
       fun i => (e i).length := budget_comp_linear (rowRead_inSpace K) hc
-  have ho := budget_finite (encC := encBool)
-    (fun op : RowReadKind => decide (op = .previousEntry))
-    (fst (encFinite RowReadKind) encRowSignalRead)
-  have he := budget_ite ho (budget_optionSome (snd (encFinite RowReadKind) encRowSignalRead))
+  have ht := sumElim
+    (of_finite (encIn := encFinite RowReadKind) (encB := encBool)
+      (fun op : RowReadKind => decide (op = .previousEntry)))
+    (budget_const (encIn := encOption encNat) false)
+  have ho := budget_comp_linear ht (fst encRowReadTarget encRowSignalRead)
+  have he := budget_ite ho (budget_optionSome (snd encRowReadTarget encRowSignalRead))
     (budget_const none)
   refine (budget_comp_linear (optionElim none he) hr).of_enc_eq ?_
   intro i
   cases h : i.current.rowRead with
   | none => simp [Parameters.previousEntry, h]
   | some c =>
-    rcases c with ⟨op, read⟩
-    cases op <;> simp [Parameters.previousEntry, h]
+    rcases c with ⟨op | ordinal, read⟩
+    · cases op <;> simp [Parameters.previousEntry, h]
+    · simp [Parameters.previousEntry, h]
 
 private def Parameters.legalPrevious (l N rate : ℕ) (i : Parameters m K) : Bool :=
   let q := i.row.query
@@ -4178,9 +4257,227 @@ private theorem legalPrevious_space (m l K N rate : ℕ) :
     (budget_boolAnd (budget_optionIsSome (previousEntry_space m K)) (budget_optionIsSome hr))
     hv) hg) hp
 
+/-- An address in the preceding clamped row, with the signal and place to read. -/
+structure ClampedRead where
+  /-- The retained ordinal, or the default selection. -/
+  ordinal : Option ℕ
+  /-- The requested signal and place. -/
+  read : RowSignalRead
+
+/-- Frame the optional binary ordinal before the signal and digit place. -/
+enc_structure encClampedRead : ClampedRead where
+  ordinal : (encOption encNat), read : encRowSignalRead
+
+/-- The selected address for a digit read in the reconstructed preceding group. -/
+def Parameters.clampedEntry (i : Parameters m K) : Option ClampedRead :=
+  match i.current with
+  | .inr (.inr (.inr ordinal, signal)) => some ⟨ordinal, signal⟩
+  | _ => none
+
+private theorem clampedEntry_space (m K : ℕ) :
+    ComputableInSpace (Parameters.clampedEntry (m := m) (K := K)) (encParameters m K)
+      (encOption encClampedRead) fun i => (encParameters m K i).length := by
+  let e := encParameters m K
+  let out := encOption encClampedRead
+  have hc : ComputableInSpace Parameters.current e (encRoute K) fun i => (e i).length :=
+    encParameters_current_budget m K (budget_id (enc := e) (.refl _))
+  have hr : ComputableInSpace (fun i => i.current.rowRead) e (encOption encRowReadCall)
+      fun i => (e i).length := budget_comp_linear (rowRead_inSpace K) hc
+  have he := sumElimSnd
+    (budget_const (encIn := encPair encRowSignalRead (encFinite RowReadKind)) (encB := out) none)
+    (budget_optionSome (encClampedRead_mk_budget (snd encRowSignalRead (encOption encNat))
+      (fst encRowSignalRead (encOption encNat))))
+  have hswap := budget_prod (snd encRowReadTarget encRowSignalRead)
+    (fst encRowReadTarget encRowSignalRead)
+  refine (budget_comp_linear (optionElim none (budget_comp_linear he hswap)) hr).of_enc_eq ?_
+  rintro ⟨_, (q | q) | (q | ⟨op | ordinal, q⟩), _⟩ <;> rfl
+
+private def Parameters.legalClamped (rate : ℕ) (i : Parameters m K) : Bool :=
+  i.clampedEntry.isSome && i.forward.context.row.isSome &&
+    decide (i.signalRead.place ≤ rate * i.row.query.slack)
+
+private theorem legalClamped_space (m K rate : ℕ) :
+    ComputableInSpace (Parameters.legalClamped (m := m) (K := K) rate)
+      (encParameters m K) encBool fun i => (encParameters m K i).length := by
+  have hi := budget_id (enc := encParameters m K) (.refl _)
+  have hr := encContext_row_budget (budget_comp_linear (invocationContext_inSpace m K)
+    (encParameters_forward_budget m K hi))
+  have hq := encRow_query_budget (budget_parameterRow m K)
+  have hs := budget_comp_linear KeptVisitInput.slack_space hq
+  have hp := budget_natLe (encRowSignalRead_place_budget (budget_parameterRead m K))
+    (budget_natMul (budget_const rate) hs)
+  exact budget_boolAnd
+    (budget_boolAnd (budget_optionIsSome (clampedEntry_space m K)) (budget_optionIsSome hr)) hp
+
+private def oldOrdinalArguments (i : Parameters m K) : ℕ × ℕ :=
+  let q := i.row.query
+  (CandidateRow.oldLen (NormalizedMoments.compatibleCapacity K (groups q.budget))
+    q.producingGroup, q.ordinal)
+
+private theorem oldOrdinalArguments_space (m K : ℕ) :
+    ComputableInSpace (oldOrdinalArguments (m := m) (K := K)) (encParameters m K) Proc.encBoundPos
+      fun i => (encParameters m K i).length := by
+  have hr := encRow_query_budget (budget_parameterRow m K)
+  have hclock := encKeptVisitInput_budget_budget hr
+  have hgroup := budget_groupCount (budget_unaryToNat hclock)
+  have hj := encKeptVisitInput_producingGroup_budget hr
+  have hlen := hclock.length_le
+  simp only [encUnary_apply, List.length_replicate] at hlen
+  have hS : (fun i : Parameters m K => i.row.query.slack) ≼
+      fun i => (encParameters m K i).length :=
+    (BigOLe.of_le fun _ => dyadicSlack_groups_le _ _).trans (hlen.add (.const 1 _))
+  exact budget_prod (budget_descriptorOldLen K hgroup hj hS) (encKeptVisitInput_ordinal_budget hr)
+
+private def oldCompareRoute (q : Option (ℕ ⊕ ℕ × ℕ)) : Route K :=
+  .inl (.inl (.candidate q))
+
+private theorem oldCompareRoute_space (K : ℕ) :
+    ComputableInSpace (oldCompareRoute (K := K)) encDescriptorRepRequest (encRoute K)
+      fun q => (encDescriptorRepRequest q).length :=
+  budget_sumInl (encC := encArithmeticCall)
+    (budget_sumInl (encC := encNumReq) (candidateRequest_space K))
+
+private noncomputable def previousOrdinalProc (m K : ℕ) :
+    Proc (encParameters m K) (encRoute K) (encReply K) (encOption encNat) :=
+  let p := descriptorOldOrdinalProc.comap oldOrdinalArguments (oldOrdinalArguments_space m K)
+  let ask := budget_comp_linear (oldCompareRoute_space K)
+    (snd (encParameters m K) encDescriptorRepRequest)
+  (p.mapAsk (oldCompareRoute ∘ Prod.snd) ask).mapAns boolReply (boolReply_space K)
+
+private def clampedRoute (i : Parameters m K) (ordinal : Option ℕ) : Route K :=
+  .inr (.inr (.inr ordinal, i.signalRead))
+
+private noncomputable def previousReadProc (m K : ℕ) :
+    Proc (encPair (encParameters m K) (encOption encNat)) (encRoute K) (encReply K) (encReply K) :=
+  let ei := encParameters m K
+  let eo := encOption encNat
+  let hp := budget_comp_linear (budget_parameterRead m K) (fst ei eo)
+  let ordinal := budget_sumInr (encB := encFinite RowReadKind) (snd ei eo)
+  let hq := budget_sumInr (encB := encContributionRequest K)
+    (budget_sumInr (encB := encCall) (budget_prod ordinal hp))
+  Proc.ask (fun x => clampedRoute x.1 x.2) Prod.snd hq (snd _ _)
+
+private noncomputable def previousController (m l K N rate : ℕ) :
+    Proc (encParameters m K) (encRoute K) (encReply K) (encReply K) :=
+  ((previousOrdinalProc m K).seq (previousReadProc m K) (oldCompareRoute none)).guard
+    (.inr zeroDig) (legalPrevious_space m l K N rate)
+
+private theorem length_oldCompareRoute (K : ℕ) (q : Option (ℕ ⊕ ℕ × ℕ)) :
+    (encRoute K (oldCompareRoute q)).length = (encDescriptorRepRequest q).length + 7 := by
+  change (((encDescriptorRepRequest q).length + 1 + 1 + 1 + 1 + 1) + 1 + 1) = _
+  omega
+
+private theorem length_clampedRoute {i : Parameters m K} (ordinal : Option ℕ) :
+    (encRoute K (clampedRoute i ordinal)).length =
+      2 * (encOption encNat ordinal).length +
+        2 * (encFinite (Fin 2) i.signalRead.signal).length +
+          (encNat i.signalRead.place).length + 6 := by
+  change (encRowReadCall (.inr ordinal, i.signalRead)).length + 1 + 1 = _
+  dsimp only [encRowReadCall]
+  rw [length_encPair, encRowSignalRead_apply, length_encPair]
+  simp only [encRowReadTarget, encSum_inr, List.length_cons]
+  omega
+
+private theorem previousController_saves (m l K N rate : ℕ) :
+    ∃ C : ℕ, ∀ {i : Parameters m K} {z : (previousController m l K N rate).Z} {req : Route K},
+      (previousController m l K N rate).Saves i z req →
+      ∃ r : Row m, i.forward.context.row = some r ∧ 0 < r.query.producingGroup ∧
+        ((previousController m l K N rate).enc z).length + 2 * (encRoute K req).length + 1 ≤
+          C * r.slack ∧
+        (req = oldCompareRoute none ∨
+          (∃ j, req = oldCompareRoute (some (.inr (r.query.ordinal, j)))) ∨
+          ∃ ordinal, req = clampedRoute i ordinal) := by
+  obtain ⟨D, hD⟩ := descriptorOldOrdinalProc_saves m l K N
+  obtain ⟨I, hI⟩ := length_encNat_le_of_le_descriptorCandidateCount m l K N
+  let tags := 4 * Nat.card (Fin 2) + 16
+  let C := 2 * D + 6 * (I + 1) + 2 * rate + tags
+  refine ⟨C, fun {i z req} hs => ?_⟩
+  let p := previousOrdinalProc m K
+  let k := previousReadProc m K
+  let controller := previousController m l K N rate
+  change (if i.legalPrevious l N rate then (p.seq k (oldCompareRoute none)).Saves i z req
+    else False) at hs
+  cases hrow : i.forward.context.row with
+  | none => simp [Parameters.legalPrevious, hrow] at hs
+  | some r =>
+    have hr : i.row = r := by simp [Parameters.row, hrow]
+    split at hs
+    · rename_i hguard
+      have hg' : (((i.previousEntry.isSome && true) &&
+            r.query.validCandidate m l K N) && decide (0 < r.query.producingGroup) &&
+            decide (i.signalRead.place ≤ rate * r.query.slack)) = true := by
+        simpa only [Parameters.legalPrevious, hr, hrow, Option.isSome_some] using hguard
+      obtain ⟨⟨⟨_, hcandidate⟩, hpos⟩, hplace⟩ := by
+        simpa only [Bool.and_eq_true] using hg'
+      have hd : 0 < r.slack := r.query.slack_pos
+      have hg := (r.query.validCandidate_iff m l K N).mp hcandidate
+      have ht : (encNat i.signalRead.place).length ≤ rate * r.slack :=
+        (length_encNat_le_self _).trans (of_decide_eq_true hplace)
+      have hbudget (amount : ℕ) (hle : amount ≤ C) :
+          amount * r.slack ≤ C * r.slack := Nat.mul_le_mul_right _ hle
+      refine ⟨r, rfl, of_decide_eq_true hpos, ?_⟩
+      rcases Proc.saves_seq hs with ⟨z', hz, henc⟩ | ⟨ordinal, hres, hnext⟩
+      · obtain ⟨q, hq, rfl⟩ :
+            ∃ q, descriptorOldOrdinalProc.Saves (oldOrdinalArguments i) z' q ∧
+              req = oldCompareRoute q := hz
+        have hq' : descriptorOldOrdinalProc.Saves
+            (CandidateRow.oldLen (NormalizedMoments.compatibleCapacity K (groups r.query.budget))
+              r.query.producingGroup, r.query.ordinal) z' q := by
+          simpa only [oldOrdinalArguments, hr] using hq
+        obtain ⟨hreq, hlen⟩ := hD hg.1 hg.2 hq'
+        change (p.enc z').length + (encDescriptorRepRequest q).length + 1 ≤ D * r.slack at hlen
+        change (controller.enc z).length = (p.enc z').length + 1 at henc
+        refine ⟨?_, ?_⟩
+        · rw [henc, length_oldCompareRoute]
+          have hoff := Nat.le_mul_of_pos_right 16 hd
+          have hpay := hbudget (2 * D + 16) (by dsimp [C, tags]; omega)
+          rw [Nat.add_mul, Nat.mul_assoc] at hpay
+          omega
+        · rcases hreq with rfl | ⟨j, _, rfl⟩
+          · exact .inl rfl
+          · exact .inr (.inl ⟨j, rfl⟩)
+      · have ho : (encOption encNat ordinal).length ≤ (I + 1) * r.slack := by
+          cases ordinal with
+          | none => exact Nat.zero_le _
+          | some j =>
+            change descriptorOldOrdinalProc.Res (oldOrdinalArguments i) (some j) at hres
+            have hi := lt_of_res_descriptorOldOrdinalProc hres
+            have hb : j ≤ descriptorCandidateCount m l K N
+                (groups r.query.budget) r.query.producingGroup := by
+              change j < (oldOrdinalArguments i).1 at hi
+              rw [show (oldOrdinalArguments i).1 = CandidateRow.oldLen
+                (NormalizedMoments.compatibleCapacity K (groups r.query.budget))
+                r.query.producingGroup by simp only [oldOrdinalArguments, hr]] at hi
+              exact hi.le.trans (Nat.le_add_right ..)
+            have hl : (encNat j).length ≤ I * r.slack := hI hg.1 hb
+            change (encNat j).length + 1 ≤ _
+            rw [Nat.add_mul, Nat.one_mul]
+            omega
+        have hpay := hbudget (6 * (I + 1) + 2 * rate + tags) (by dsimp [C]; omega)
+        rw [Nat.add_mul, Nat.add_mul, Nat.mul_assoc, Nat.mul_assoc] at hpay
+        rcases hnext with ⟨rfl, henc⟩ | ⟨z', hz, henc⟩
+        · change (controller.enc z).length = 2 * (encOption encNat ordinal).length + 2 at henc
+          have htag : 17 ≤ tags * r.slack := by
+            have hc : Nat.card (Fin 2) = 2 := by simp
+            exact (show 17 ≤ tags by dsimp [tags]; omega).trans (Nat.le_mul_of_pos_right tags hd)
+          refine ⟨?_, .inl rfl⟩
+          rw [henc, length_oldCompareRoute, encOption_none, List.length_nil]
+          omega
+        · change req = clampedRoute i ordinal at hz
+          subst req
+          change (controller.enc z).length = 2 * (encOption encNat ordinal).length + 0 + 3 at henc
+          have htag : 4 * (encFinite (Fin 2) i.signalRead.signal).length + 16 ≤ tags * r.slack :=
+            (Nat.add_le_add_right (Nat.mul_le_mul_left 4 (length_encFinite_lt _).le) 16).trans
+              (Nat.le_mul_of_pos_right tags hd)
+          refine ⟨?_, .inr (.inr ⟨ordinal, rfl⟩)⟩
+          rw [henc, length_clampedRoute]
+          omega
+    · exact hs.elim
+
 private inductive ArithmeticKind where
   | contribution
   | row (increment : Bool)
+  | previous
   deriving Fintype
 
 section System
@@ -4201,6 +4498,7 @@ private noncomputable def ctrl (l N rate : ℕ) :
           (snd (encParameters m K) (encRequest K))))
   | .inr .contribution => (contributionController m l K N rate).raw
   | .inr (.row increment) => (groupController m l K N rate increment).raw
+  | .inr .previous => (previousController m l K N rate).raw
 
 private abbrev Frame (l N rate : ℕ) :=
   Route K × Option (Σ k, (ctrl P l N rate k).Z)
@@ -4216,11 +4514,11 @@ private noncomputable abbrev encTrace (l N rate : ℕ) : Trace P l N rate ↪ Li
   encPair (encRoute K) (encList (encFrame P l N rate))
 
 private def projectFrame (l N rate : ℕ) (f : Frame P l N rate) : Option P.Frame :=
-  f.1.forward.map fun q => (q, none)
+  f.1.replay.map fun q => (q, none)
 
 private def project (l N rate : ℕ) (x : Trace P l N rate) :
     Request K × List P.Frame :=
-  (x.1.forward.getD (.row .enter), x.2.filterMap (projectFrame P l N rate))
+  (x.1.replay.getD (.row .enter), x.2.filterMap (projectFrame P l N rate))
 
 private noncomputable abbrev encProjected :=
   encPair (encRequest K) (encList P.encFrame)
@@ -4239,9 +4537,9 @@ private theorem project_inSpace (l N rate : ℕ) :
     have h := optionElim (encE := encOption P.encFrame) none
       (budget_optionSome (budget_prod (budget_id (enc := encRequest K) (.refl _))
         (budget_const (encB := ez) none)))
-    refine (budget_comp_linear h (budget_comp_linear (forward_inSpace K) (fst er _))).of_enc_eq ?_
+    refine (budget_comp_linear h (budget_comp_linear (replay_inSpace K) (fst er _))).of_enc_eq ?_
     intro f
-    cases hq : f.1.forward <;> simp [projectFrame, hq]
+    cases hq : f.1.replay <;> simp [projectFrame, hq]
   let step (f : Frame P l N rate) (r : List P.Frame) :=
     (projectFrame P l N rate f).elim r (fun x => x :: r)
   have hstep : ComputableInSpace (fun x => step x.2 x.1) (encPair el ef) el
@@ -4253,28 +4551,32 @@ private theorem project_inSpace (l N rate : ℕ) :
     exact (budget_comp_linear h' (budget_prod b a)).of_enc_eq fun ⟨r, f⟩ => by
       cases hf : projectFrame P l N rate f <;> simp [step, hf]
   have hg (f : Frame P l N rate) (r : List P.Frame) :
-      (el (step f r)).length ≤ (el r).length + 6 * ((ef f).length + 1) := by
+      (el (step f r)).length ≤ (el r).length + 20 * ((ef f).length + 1) := by
     obtain ⟨route, z⟩ := f
-    rcases route with (q | op) | call
-    · have hq : (encRequest K q).length ≤ (ef (.inl (.inl q), z)).length := by
-        have h := length_le_encPair_left er es (.inl (.inl q), z)
-        change (encRequest K q).length + 1 + 1 ≤ (ef (.inl (.inl q), z)).length at h
-        omega
-      change (encList P.encFrame ((q, none) :: r)).length ≤ _
+    cases hq : route.replay with
+    | none =>
+      have hs : step (route, z) r = r := by simp [step, projectFrame, hq]
+      rw [hs]
+      exact Nat.le_add_right ..
+    | some q =>
+      have hlen := length_replay K hq
+      have hf : (encRoute K route).length ≤ (ef (route, z)).length :=
+        length_le_encPair_left er es (route, z)
+      have hs : step (route, z) r = (q, none) :: r := by
+        simp [step, projectFrame, hq]
+      rw [hs]
       simp only [encList_cons, List.length_append, length_frame, ProcSystem.encFrame,
         length_encPair, encOption_none, List.length_nil, el]
       omega
-    · exact Nat.le_add_right _ _
-    · exact Nat.le_add_right _ _
   have hl := budget_foldr hstep hg (snd er (encList ef)) (budget_const [])
-  have hq := budget_optionGetD (.row .enter) (budget_comp_linear (forward_inSpace K)
+  have hq := budget_optionGetD (.row .enter) (budget_comp_linear (replay_inSpace K)
     (fst er (encList ef)))
   refine (budget_prod hq hl).of_enc_eq ?_
   rintro ⟨q, waiting⟩
   apply congrArg (encProjected P)
-  change (q.forward.getD (.row .enter), waiting.filterMap (projectFrame P l N rate)) =
-    (q.forward.getD (.row .enter), waiting.foldr step [])
-  apply congrArg (Prod.mk (q.forward.getD (.row .enter)))
+  change (q.replay.getD (.row .enter), waiting.filterMap (projectFrame P l N rate)) =
+    (q.replay.getD (.row .enter), waiting.foldr step [])
+  apply congrArg (Prod.mk (q.replay.getD (.row .enter)))
   induction waiting with
   | nil => rfl
   | cons f waiting ih =>
@@ -4336,9 +4638,10 @@ private def kind :
   | .inl (.inl req) => (P.kind req).map .inl
   | .inl (.inr _) => none
   | .inr (.inl _) => some (.inr .contribution)
-  | .inr (.inr (.increment, _)) => some (.inr (.row true))
-  | .inr (.inr (.input, _)) => some (.inr (.row false))
-  | .inr (.inr (.previousEntry, _)) => none
+  | .inr (.inr (.inl .increment, _)) => some (.inr (.row true))
+  | .inr (.inr (.inl .input, _)) => some (.inr (.row false))
+  | .inr (.inr (.inl .previousEntry, _)) => some (.inr .previous)
+  | .inr (.inr _) => none
 
 private theorem kind_inSpace :
     let _ := P.finite
@@ -4350,19 +4653,21 @@ private theorem kind_inSpace :
     P.kind_space
   refine (sumElim (sumElim hk (budget_const (encIn := encNumReq) (encB := e) none))
     (sumElim (budget_const (encIn := encCall) (some (.inr .contribution)))
-      (budget_finite (encC := e)
-        (fun op : RowReadKind =>
+      (budget_comp_linear
+        (sumElim (of_finite (encB := e) (fun op : RowReadKind =>
           match op with
           | .input => some (.inr (.row false))
           | .increment => some (.inr (.row true))
-          | .previousEntry => none)
-        (fst (encFinite RowReadKind) encRowSignalRead)))).of_enc_eq ?_
+          | .previousEntry => some (.inr .previous)))
+          (budget_const (encIn := encOption encNat) none))
+        (fst encRowReadTarget encRowSignalRead)))).of_enc_eq ?_
   rintro ((q | q) | (q | q))
   · cases h : P.kind q <;> simp [kind, h, e]
   · rfl
   · rfl
-  · rcases q with ⟨op, q⟩
-    cases op <;> rfl
+  · rcases q with ⟨op | ordinal, q⟩
+    · cases op <;> rfl
+    · rfl
 
 /-- The framed operand parameters followed by the cursor and catalytic memory. -/
 abbrev encOperandRegisters (m K : ℕ) :=
@@ -4405,7 +4710,7 @@ private theorem legalOperand_inSpace (m l K N rate : ℕ) :
 private def operandLeaf {α : Type} (l N rate : ℕ) (a : α)
     (reader : (Parameters m K × ℕ × VertexMemory) × α → Reply K × ℕ × VertexMemory)
     (i : Parameters m K) (s : ℕ × VertexMemory) : Reply K × ℕ × VertexMemory :=
-  if legalOperand l N rate i || i.legalPrevious l N rate then reader ((i, s), a)
+  if legalOperand l N rate i || i.legalClamped rate then reader ((i, s), a)
   else (.inr zeroDig, s)
 
 /-- Run the scheduled contribution and the forward controllers on one evaluator stack.
@@ -4448,7 +4753,7 @@ noncomputable def system (l N rate : ℕ)
     have hop := budget_let (S := fun a => Nat.log2 (encA a).length)
       (budget_prod hi regs.snd') hread hcover hinput
     have hv := budget_comp_linear (legalOperand_inSpace m l K N rate) hi
-    have hprevious := budget_comp_linear (legalPrevious_space m l K N rate) hi
+    have hprevious := budget_comp_linear (legalClamped_space m K rate) hi
     have ht := budget_optionIsSome (budget_comp_linear (forward_inSpace K) regs.fst'.fst')
     have hzero := budget_prod (budget_const (encB := encReply K) (.inr zeroDig)) regs.snd'
     refine (budget_ite ht hf (budget_ite (budget_boolOr hv hprevious) hop hzero)).of_enc_eq ?_
@@ -4612,9 +4917,10 @@ private def routeTier (m : ℕ) : Route K → Fin 64
   | .inl (.inl r) => forwardTier (r.tier m)
   | .inl (.inr _) => 63
   | .inr (.inl _) => 28
-  | .inr (.inr (.input, _)) => 25
-  | .inr (.inr (.previousEntry, _)) => 26
-  | .inr (.inr (.increment, _)) => 27
+  | .inr (.inr (.inl .input, _)) => 25
+  | .inr (.inr (.inl .previousEntry, _)) => 26
+  | .inr (.inr (.inl .increment, _)) => 27
+  | .inr (.inr (.inr _, _)) => 9
 
 /-- Rank the reconstructed row and the active route on the combined stack. The spacing
 between the forward tiers allows arithmetic stages to run in the same producing group. -/
@@ -4700,6 +5006,81 @@ theorem system_contribution_transition (l N rate : ℕ)
       2 * (encRoute K (.inr (.inl call))).length + C * parent.rank
   exact ⟨by omega, by omega⟩
 
+/-- The shared controller that resolves an earlier clamped row address. -/
+def previousKind (l N rate : ℕ) : (system P l N rate read hread).κ := Sum.inr .previous
+
+open Classical in
+/-- The preceding-entry controller searches the old list and then reads the matching ordinal
+or the default on a miss. The provided comparisons and addressed digit read restore the state. -/
+theorem system_previous_runsTo (l N rate : ℕ) {ι : Type} {s : Finset ι}
+    {Δ : ℕ → ι → Fin 2 → ℝ} (X : CandidateRow s Δ)
+    (call : RowSignalRead) (a : α) (waiting : List (system P l N rate read hread).Frame)
+    (state : ℕ × VertexMemory)
+    (oracle : Route K → ℕ × VertexMemory → Reply K × ℕ × VertexMemory)
+    (digit : Dig) {r : Row m}
+    (hrow : ((system P l N rate read hread).par
+      ((.inr (.inr (.inl .previousEntry, call)), waiting), a)).forward.context.row = some r)
+    (hcandidate : r.query.validCandidate m l K N = true)
+    (hgroup : 0 < r.query.producingGroup) (hplace : call.place ≤ rate * r.slack)
+    (hnoop : (oracle (.inl (.inl (.candidate none))) state).2 = state)
+    (compare :
+      let n := NormalizedMoments.compatibleCapacity K (groups r.query.budget)
+      let j := r.query.producingGroup
+      let c := r.query.ordinal
+      ∀ i < CandidateRow.oldLen n j,
+        oracle (.inl (.inl (.candidate (some (.inr (c, i)))))) state =
+          (.inl (.inr (.inr (decide (X.cand n j c ≠ none ∧ X.cand n j c = X.cand n j i)))),
+            state))
+    (hreadDigit :
+      let n := NormalizedMoments.compatibleCapacity K (groups r.query.budget)
+      let ordinal := X.oldEndpointOrdinal n r.query.producingGroup r.query.ordinal
+      oracle (.inr (.inr (.inr ordinal, call))) state = (.inr digit, state)) :
+    let sys := system P l N rate read hread
+    let arg := sys.par ((.inr (.inr (.inl .previousEntry, call)), waiting), a)
+    let proc := sys.proc (previousKind P (hread := hread) l N rate)
+    proc.RunsTo arg oracle (proc.start arg, none) state (.inr digit, state) := by
+  let sys := system P l N rate read hread
+  let arg := sys.par ((.inr (.inr (.inl .previousEntry, call)), waiting), a)
+  let proc := previousController m l K N rate
+  change arg.forward.context.row = some r at hrow
+  have hr : arg.row = r := by simp [Parameters.row, hrow]
+  have hc : arg.signalRead = call := rfl
+  have hprev : arg.previousEntry = some call := rfl
+  have hguard : arg.legalPrevious l N rate = true := by
+    change call.place ≤ rate * r.query.slack at hplace
+    simp [Parameters.legalPrevious, hrow, hr, hc, hprev, hcandidate, hgroup, hplace]
+  let n := NormalizedMoments.compatibleCapacity K (groups r.query.budget)
+  let j := r.query.producingGroup
+  let c := r.query.ordinal
+  let ordinal := X.oldEndpointOrdinal n j c
+  let readBit (q : Route K) (s : ℕ × VertexMemory) :=
+    let result := oracle q s
+    (boolReply result.1, result.2)
+  have hsearch : ((previousOrdinalProc m K).script arg).run oracle state = (ordinal, state) := by
+    simp only [previousOrdinalProc]
+    rw [Proc.run_mapAns _ _ (oracle := readBit) (fun _ _ => rfl)]
+    change ((descriptorOldOrdinalProc.script (oldOrdinalArguments arg)).mapAsk oldCompareRoute).run
+      readBit state = _
+    rw [Proc.run_mapAsk oldCompareRoute _ (fun _ _ => rfl)]
+    have hargs : oldOrdinalArguments arg = (CandidateRow.oldLen n j, c) := by
+      simp only [oldOrdinalArguments, hr, n, j, c]
+    rw [hargs]
+    refine run_descriptorOldOrdinalProc X n j c _ state hnoop ?_
+    intro i hi
+    have hi' : oracle (.inl (.inl (.candidate (some (.inr (c, i)))))) state =
+        (.inl (.inr (.inr (decide (X.cand n j c ≠ none ∧ X.cand n j c = X.cand n j i)))),
+          state) := compare i hi
+    simp only [readBit, oldCompareRoute, hi']
+    rfl
+  have he : (proc.script arg).run oracle state = (.inr digit, state) := by
+    simp only [proc, previousController, Proc.run_guard, hguard, ↓reduceIte]
+    change (oracle (oldCompareRoute none) state).2 = state at hnoop
+    rw [Proc.script_seq, Proc.run_seqScript _ _ hsearch hnoop]
+    change oracle (clampedRoute arg ordinal) state = _
+    simpa only [clampedRoute, hc, ordinal, n, j, c] using hreadDigit
+  rw [← he]
+  exact proc.runsTo_raw arg oracle state
+
 /-- The shared arithmetic controller. The true branch computes the descriptor increment
 and the false branch reads the input before clamping. -/
 def groupKind (l N rate : ℕ) (increment : Bool) :
@@ -4712,7 +5093,7 @@ theorem system_increment_runsTo (l N rate : ℕ) (call : RowSignalRead) (a : α)
     (oracle : Route K → ℕ × VertexMemory → Reply K × ℕ × VertexMemory)
     (term : ℕ → ℕ → Dig) {r : Row m}
     (hrow : ((system P l N rate read hread).par
-      ((.inr (.inr (.increment, call)), waiting), a)).forward.context.row = some r)
+      ((.inr (.inr (.inl .increment, call)), waiting), a)).forward.context.row = some r)
     (hcandidate : r.query.validCandidate m l K N = true)
     (hplace : call.place + descriptorSumWidth m l N r.slack + 4 ≤ rate * r.slack)
     (hterm : ∀ i < descCount m l N r.slack, ∀ t,
@@ -4722,12 +5103,12 @@ theorem system_increment_runsTo (l N rate : ℕ) (call : RowSignalRead) (a : α)
     (hnorm : |∑ i ∈ Finset.range (descCount m l N r.slack),
       streamVal (fun t => (term i t).val)| ≤ 1) :
     let sys := system P l N rate read hread
-    let arg := sys.par ((.inr (.inr (.increment, call)), waiting), a)
+    let arg := sys.par ((.inr (.inr (.inl .increment, call)), waiting), a)
     let proc := sys.proc (groupKind P (hread := hread) l N rate true)
     proc.RunsTo arg oracle (proc.start arg, none) state
       (.inr (descriptorIncrementDigit m l N r.slack term call.place), state) := by
   let sys := system P l N rate read hread
-  let arg := sys.par ((.inr (.inr (.increment, call)), waiting), a)
+  let arg := sys.par ((.inr (.inr (.inl .increment, call)), waiting), a)
   let proc := groupController m l K N rate true
   change arg.forward.context.row = some r at hrow
   have hr : arg.row = r := by simp [Parameters.row, hrow]
@@ -4787,24 +5168,25 @@ theorem system_rowInput_runsTo (l N rate : ℕ) (call : RowSignalRead) (a : α)
     (oracle : Route K → ℕ × VertexMemory → Reply K × ℕ × VertexMemory)
     (previous increment : ℕ → Dig) {r : Row m}
     (hrow : ((system P l N rate read hread).par
-      ((.inr (.inr (.input, call)), waiting), a)).forward.context.row = some r)
+      ((.inr (.inr (.inl .input, call)), waiting), a)).forward.context.row = some r)
     (hcandidate : r.query.validCandidate m l K N = true)
     (hplace : call.place + descriptorSumWidth m l N r.slack + 8 ≤ rate * r.slack)
     (hprev : 0 < r.query.producingGroup → ∀ t ≤ call.place + 4,
-      oracle (.inr (.inr (.previousEntry, ⟨call.signal, t⟩))) state = (.inr (previous t), state))
+      oracle (.inr (.inr (.inl .previousEntry, ⟨call.signal, t⟩))) state =
+        (.inr (previous t), state))
     (hinc : ∀ t, t + 3 * r.slack ≤ call.place + 4 →
-      oracle (.inr (.inr (.increment, ⟨call.signal, t⟩))) state = (.inr (increment t), state))
+      oracle (.inr (.inr (.inl .increment, ⟨call.signal, t⟩))) state = (.inr (increment t), state))
     (hnoop : oracle (.inl (.inr none)) state = (.inr zeroDig, state))
     (hprevNorm : 0 < r.query.producingGroup → |streamVal fun t => (previous t).val| ≤ 1)
     (hincNorm : |streamVal fun t => (increment t).val| ≤ 1) :
     let sys := system P l N rate read hread
-    let arg := sys.par ((.inr (.inr (.input, call)), waiting), a)
+    let arg := sys.par ((.inr (.inr (.inl .input, call)), waiting), a)
     let proc := sys.proc (groupKind P (hread := hread) l N rate false)
     proc.RunsTo arg oracle (proc.start arg, none) state
       (.inr (retentionInputDigit (decide (r.query.producingGroup = 0)) r.slack
         previous increment call.place), state) := by
   let sys := system P l N rate read hread
-  let arg := sys.par ((.inr (.inr (.input, call)), waiting), a)
+  let arg := sys.par ((.inr (.inr (.inl .input, call)), waiting), a)
   let proc := groupController m l K N rate false
   change arg.forward.context.row = some r at hrow
   have hr : arg.row = r := by simp [Parameters.row, hrow]
@@ -4820,8 +5202,8 @@ theorem system_rowInput_runsTo (l N rate : ℕ) (call : RowSignalRead) (a : α)
   have hbasePlace : p.place = call.place := congrArg RowInputContext.place hp
   let digit (q : Route K) : Dig :=
     match q with
-    | .inr (.inr (.previousEntry, r)) => previous r.place
-    | .inr (.inr (.increment, r)) => increment r.place
+    | .inr (.inr (.inl .previousEntry, r)) => previous r.place
+    | .inr (.inr (.inl .increment, r)) => increment r.place
     | _ => zeroDig
   let ideal (q : Route K) (s : ℕ × VertexMemory) := ((.inr (digit q) : Reply K), s)
   let readSignal (x : RowInputContext) (s : ℕ × VertexMemory) :=
@@ -4912,26 +5294,27 @@ private theorem length_rowInputAsk_le (m l K N rate : ℕ) :
       (RowInputContext.proc m l N false).Saves p z q →
       (encRoute K (rowInputAsk i q)).length ≤ C * p.slack ∧
         (rowInputAsk i q = .inl (.inr none) ∨ ∃ call : RowSignalRead,
-          rowInputAsk i q = .inr (.inr (.increment, call)) ∨
-            rowInputAsk i q = .inr (.inr (.previousEntry, call))) := by
-  let tags := 2 * Nat.card RowReadKind + 2 * Nat.card (Fin 2) + 4
+          rowInputAsk i q = .inr (.inr (.inl .increment, call)) ∨
+            rowInputAsk i q = .inr (.inr (.inl .previousEntry, call))) := by
+  let tags := 2 * Nat.card RowReadKind + 2 * Nat.card (Fin 2) + 6
   let C := rate + tags
   refine ⟨C, fun {i q z} hplace hs => ?_⟩
   let p := i.readPosition .input
   change p.place + 8 ≤ rate * p.slack at hplace
   have hd : 0 < p.slack := dyadicSlack_pos _ _
   have bound (op : RowReadKind) (h : (p.step q).place ≤ p.place + 4) :
-      (encRoute K (.inr (.inr (op, ⟨i.signalRead.signal, (p.step q).place⟩)))).length ≤
+      (encRoute K (.inr (.inr (.inl op, ⟨i.signalRead.signal, (p.step q).place⟩)))).length ≤
         C * p.slack := by
     have hl := length_encNat_le_self (p.step q).place
     have ht : (p.step q).place ≤ rate * p.slack := h.trans (by omega)
     have htags : 2 * (encFinite RowReadKind op).length +
-        2 * (encFinite (Fin 2) i.signalRead.signal).length + 4 ≤ tags * p.slack := by
+        2 * (encFinite (Fin 2) i.signalRead.signal).length + 6 ≤ tags * p.slack := by
       have ho := (length_encFinite_lt op).le
       have hi := (length_encFinite_lt i.signalRead.signal).le
       exact (show _ ≤ tags by dsimp [tags]; omega).trans (Nat.le_mul_of_pos_right tags hd)
-    change (encRowReadCall (op, ⟨i.signalRead.signal, (p.step q).place⟩)).length + 2 ≤ _
-    rw [length_encPair, encRowSignalRead_apply, length_encPair]
+    change (encRowReadCall (.inl op, ⟨i.signalRead.signal, (p.step q).place⟩)).length + 2 ≤ _
+    simp only [encRowReadCall, encRowReadTarget, length_encPair, encSum_inl,
+      List.length_cons, encRowSignalRead_apply]
     dsimp only [C]
     rw [Nat.add_mul]
     omega
@@ -4940,11 +5323,11 @@ private theorem length_rowInputAsk_le (m l K N rate : ℕ) :
     refine ⟨?_, .inl trivial⟩
     change 2 ≤ C * p.slack
     exact (show 2 ≤ C by dsimp [C, tags]; omega).trans (Nat.le_mul_of_pos_right _ hd)
-  · have h : rowInputAsk i q = .inr (.inr (.previousEntry,
+  · have h : rowInputAsk i q = .inr (.inr (.inl .previousEntry,
         ⟨i.signalRead.signal, (p.step q).place⟩)) := by
       simp [rowInputAsk, hq, p]
     exact ⟨h ▸ bound .previousEntry ht, .inr ⟨_, .inr h⟩⟩
-  · have h : rowInputAsk i q = .inr (.inr (.increment,
+  · have h : rowInputAsk i q = .inr (.inr (.inl .increment,
         ⟨i.signalRead.signal, (p.step q).place⟩)) := by
       simp [rowInputAsk, hq, p]
     have ht' : (p.step q).place ≤ p.place + 4 := Nat.le_trans (Nat.le_add_right ..) ht
@@ -4958,9 +5341,10 @@ private theorem length_rowReadAsk_le (m l K N rate : ℕ) (increment : Bool) :
       p.group < groups p.clock →
       p.place + descriptorSumWidth m l N p.slack + rowReadLookahead increment ≤ rate * p.slack →
       (RowInputContext.proc m l N increment).Saves p z q →
-      (encRoute K req).length ≤ C * p.slack ∧ req.forward = none ∧
-        ∀ rc : RowSignalRead, routeTier m (.inr (.inr (rowReadKind increment, rc)) : Route K) <
-          routeTier m req := by
+      (encRoute K req).length ≤ C * p.slack ∧ req.replay = none ∧
+        ∀ rc : RowSignalRead,
+          routeTier m (.inr (.inr (.inl (rowReadKind increment), rc)) : Route K) <
+            routeTier m req := by
   cases increment
   · obtain ⟨C, hC⟩ := length_rowInputAsk_le m l K N rate
     refine ⟨C, fun {i q z} _ hp hs => ?_⟩
@@ -4969,8 +5353,8 @@ private theorem length_rowReadAsk_le (m l K N rate : ℕ) (increment : Bool) :
         rate * (i.readPosition .input).slack at hp
     obtain ⟨hcharge, hreq⟩ := hC (i := i) (q := q) (by omega) hs
     change (encRoute K (rowInputAsk i q)).length ≤ C * (i.readPosition .input).slack ∧
-      (rowInputAsk i q).forward = none ∧
-      ∀ rc : RowSignalRead, routeTier m (.inr (.inr (.input, rc)) : Route K) <
+      (rowInputAsk i q).replay = none ∧
+      ∀ rc : RowSignalRead, routeTier m (.inr (.inr (.inl .input, rc)) : Route K) <
         routeTier m (rowInputAsk i q)
     refine ⟨hcharge, ?_⟩
     rcases hreq with h | ⟨c, h | h⟩ <;> rw [h]
@@ -4981,8 +5365,8 @@ private theorem length_rowReadAsk_le (m l K N rate : ℕ) (increment : Bool) :
     refine ⟨C, fun {i q z} hg hp hs => ?_⟩
     obtain ⟨hcharge, hreq⟩ := hC (i := i) (q := q) hg hp hs
     change (encRoute K (incrementAsk i q)).length ≤ C * (i.readPosition .increment).slack ∧
-      (incrementAsk i q).forward = none ∧
-      ∀ rc : RowSignalRead, routeTier m (.inr (.inr (.increment, rc)) : Route K) <
+      (incrementAsk i q).replay = none ∧
+      ∀ rc : RowSignalRead, routeTier m (.inr (.inr (.inl .increment, rc)) : Route K) <
         routeTier m (incrementAsk i q)
     refine ⟨hcharge, ?_⟩
     rcases hreq with h | ⟨c, h⟩ <;> rw [h]
@@ -4994,14 +5378,14 @@ private theorem system_rowRead_transition (l N rate : ℕ) (increment : Bool) :
     let tag := groupKind P (hread := hread) l N rate increment
     ∃ C : ℕ, ∀ {call : RowSignalRead} {waiting : List sys.Frame} {a : α}
       {z : (sys.proc tag).Z} {req : Route K},
-      let parent := sys.par ((.inr (.inr (rowReadKind increment, call)), waiting), a)
-      let saved : sys.Frame := (.inr (.inr (rowReadKind increment, call)), some ⟨tag, z⟩)
+      let parent := sys.par ((.inr (.inr (.inl (rowReadKind increment), call)), waiting), a)
+      let saved : sys.Frame := (.inr (.inr (.inl (rowReadKind increment), call)), some ⟨tag, z⟩)
       let child := sys.par ((req, saved :: waiting), a)
       parent.forward.base.ValidGroup →
       (sys.proc tag).Saves parent z req →
       child.forward.base.ValidGroup ∧ child.rank < parent.rank ∧
         (sys.encFrame saved).length + 1 + (2 * (encRoute K req).length + C * child.rank) ≤
-          2 * (encRoute K (.inr (.inr (rowReadKind increment, call)))).length +
+          2 * (encRoute K (.inr (.inr (.inl (rowReadKind increment), call)))).length +
             C * parent.rank := by
   let sys := system P l N rate read hread
   let tag := groupKind P (hread := hread) l N rate increment
@@ -5012,8 +5396,8 @@ private theorem system_rowRead_transition (l N rate : ℕ) (increment : Bool) :
   let frameTags := 2 * Nat.card sys.κ + 4
   let C := D + 2 * callCharge + frameTags
   refine ⟨C, fun {call waiting a z req} hvalid hsave => ?_⟩
-  let parent := sys.par ((.inr (.inr (rowReadKind increment, call)), waiting), a)
-  let saved : sys.Frame := (.inr (.inr (rowReadKind increment, call)), some ⟨tag, z⟩)
+  let parent := sys.par ((.inr (.inr (.inl (rowReadKind increment), call)), waiting), a)
+  let saved : sys.Frame := (.inr (.inr (.inl (rowReadKind increment), call)), some ⟨tag, z⟩)
   let child := sys.par ((req, saved :: waiting), a)
   change ∃ request, (if parent.validRowRead l N rate (rowReadLookahead increment) then
     node.Saves (parent.readPosition (rowReadOp increment)) z request else False) ∧
@@ -5055,14 +5439,15 @@ private theorem system_rowRead_transition (l N rate : ℕ) (increment : Bool) :
       obtain ⟨hlen, hroute, htier⟩ := hCall (i := parent) (q := q) hpg hplace' hs
       have hproj : project P l N rate (rowReadAsk increment parent q, saved :: waiting) =
           (.row .enter, waiting.filterMap (projectFrame P l N rate)) := by
-        change ((rowReadAsk increment parent q).forward.getD (.row .enter),
+        change ((rowReadAsk increment parent q).replay.getD (.row .enter),
           (saved :: waiting).filterMap (projectFrame P l N rate)) = _
         rw [hroute]
         rfl
       have he : child.forward.base = parent.forward.base := by
         change (P.par
           (project P l N rate (rowReadAsk increment parent q, saved :: waiting), a)).base =
-          (P.par (project P l N rate (.inr (.inr (rowReadKind increment, call)), waiting), a)).base
+          (P.par
+            (project P l N rate (.inr (.inr (.inl (rowReadKind increment), call)), waiting), a)).base
         rw [hproj]
         rfl
       have htier' : routeTier m parent.current < routeTier m child.current := htier call
@@ -5070,16 +5455,16 @@ private theorem system_rowRead_transition (l N rate : ℕ) (increment : Bool) :
       have hd := Parameters.sameGroup_drop hb hg hclock hgroup he htier'
       have hpos := r.query.slack_pos
       have hf : (sys.encFrame saved).length =
-          2 * (encRoute K (.inr (.inr (rowReadKind increment, call)))).length +
+          2 * (encRoute K (.inr (.inr (.inl (rowReadKind increment), call)))).length +
             2 * (encFinite sys.κ tag).length + (node.enc z).length + 3 :=
-        sys.length_encFrame_some (.inr (.inr (rowReadKind increment, call))) tag z
+        sys.length_encFrame_some (.inr (.inr (.inl (rowReadKind increment), call))) tag z
       have htag : (encFinite sys.κ tag).length ≤ Nat.card sys.κ := (length_encFinite_lt tag).le
       have ht : 2 * (encFinite sys.κ tag).length + 4 ≤ frameTags * r.query.slack :=
         (Nat.add_le_add_right (Nat.mul_le_mul_left 2 htag) 4).trans
           (Nat.le_mul_of_pos_right frameTags hpos)
       have hframe : (sys.encFrame saved).length + 1 +
           2 * (encRoute K (rowReadAsk increment parent q)).length ≤
-          2 * (encRoute K (.inr (.inr (rowReadKind increment, call)))).length +
+          2 * (encRoute K (.inr (.inr (.inl (rowReadKind increment), call)))).length +
             C * r.query.slack := by
         rw [hf]
         dsimp only [C]
@@ -5090,7 +5475,8 @@ private theorem system_rowRead_transition (l N rate : ℕ) (increment : Bool) :
       refine ⟨he.symm ▸ hvalid, ?_⟩
       change child.rank < parent.rank ∧ (sys.encFrame saved).length + 1 +
           (2 * (encRoute K (rowReadAsk increment parent q)).length + C * child.rank) ≤
-          2 * (encRoute K (.inr (.inr (rowReadKind increment, call)))).length + C * parent.rank
+          2 * (encRoute K (.inr (.inr (.inl (rowReadKind increment), call)))).length +
+            C * parent.rank
       exact ⟨by omega, by omega⟩
     · exact hs.elim
 
@@ -5100,8 +5486,8 @@ theorem system_rejects_unowned_operand (l N rate : ℕ) (place : Option (Bool ×
     (system P l N rate read hread).leaf (((.inl (.inr place), []), state), a) =
       (.inr zeroDig, state) := by
   cases place <;>
-    simp [system, operandLeaf, legalOperand, operand, Parameters.legalPrevious,
-      Parameters.previousEntry, Route.rowRead, parameters, activeCall, Route.contribution]
+    simp [system, operandLeaf, legalOperand, operand, Parameters.legalClamped,
+      Parameters.clampedEntry, parameters, activeCall, Route.contribution]
 
 private def Context.restrictCoefficient (c : Context m) (limit : ℕ) : Context m :=
   { c with row := c.row.filter fun r => decide (r.task.frame.a ≤ limit) }
@@ -5303,7 +5689,7 @@ theorem systemWithNativeOperands_coefficient (F : PairedTimeLayerFamily encA)
     obtain ⟨_, _, row⟩ := ctx
     cases hrow
     simp [Context.restrictCoefficient, Option.filter, hmax]
-  change (if legalOperand l N rate i || i.legalPrevious l N rate then
+  change (if legalOperand l N rate i || i.legalClamped rate then
     readOperands N walk ζBits margin rate limit (exactOrRecursive F N scale readValue)
       ((i, state), a) else
     (.inr zeroDig, state)) = _
@@ -5346,14 +5732,14 @@ theorem systemWithNativeOperands_exact (F : PairedTimeLayerFamily encA)
   change i.row = r at hr
   change legalOperand l N rate i = true at hv
   have hk := (DescriptorTerminal.kindAt_eq_none_iff m N r.query.slack call.descriptor).2 hkind
-  change (if legalOperand l N rate i || i.legalPrevious l N rate then
+  change (if legalOperand l N rate i || i.legalClamped rate then
     readOperands N walk ζBits margin rate limit (exactOrRecursive F N scale readValue)
       ((i, state), a) else (.inr zeroDig, state)) = _
   simp [hv, readOperands, hop, exactOrRecursive, hselected, hk, hr, D]
 
-/-- An accepted preceding-entry read passes its current-group candidate and tagged signal
-to the supplied reader. That reader can resolve the earlier ordinal without moving the cursor. -/
-theorem systemWithNativeOperands_previousEntry (F : PairedTimeLayerFamily encA)
+/-- An accepted clamped read passes the selected ordinal or default and the tagged signal
+to the supplied reader in the reconstructed preceding group. -/
+theorem systemWithNativeOperands_clampedEntry (F : PairedTimeLayerFamily encA)
     (l N rate walk ζBits margin scale : ℕ) {limit : α → ℕ}
     {hlimit : ComputableInSpace limit encA encNat fun a => Nat.log2 (encA a).length}
     {hlimitSize : limit ≼ fun a => Nat.log2 (encA a).length}
@@ -5361,32 +5747,31 @@ theorem systemWithNativeOperands_previousEntry (F : PairedTimeLayerFamily encA)
     {hvalue : ComputableInSpace readValue (encPair (encOperandRegisters m K) encA)
       (encPair encDig encState)
       fun x => (encOperandRegisters m K x.1).length + Nat.log2 (encA x.2).length}
-    (call : RowSignalRead) (a : α) (state : ℕ × VertexMemory) :
+    (ordinal : Option ℕ) (call : RowSignalRead) (a : α) (state : ℕ × VertexMemory) :
     let sys := systemWithNativeOperands P F l N rate walk ζBits margin scale limit
       hlimit hlimitSize readValue hvalue
     ∀ waiting : List sys.Frame,
-      let q : Route K := .inr (.inr (.previousEntry, call))
+      let q : Route K := .inr (.inr (.inr ordinal, call))
       let i := sys.par ((q, waiting), a)
       ∀ {r : Row m}, i.forward.context.row = some r →
-      r.query.validCandidate m l K N = true → 0 < r.query.producingGroup →
       call.place ≤ rate * r.slack →
-      i.previousEntry = some call ∧
+      i.clampedEntry = some ⟨ordinal, call⟩ ∧
         sys.leaf (((q, waiting), state), a) =
           let result := readValue ((i, state), a)
           (.inr result.1, result.2) := by
-  intro sys waiting q i r hrow hv hg ht
-  have he : i.previousEntry = some call := rfl
+  intro sys waiting q i r hrow ht
+  have he : i.clampedEntry = some ⟨ordinal, call⟩ := rfl
   have hr : i.row = r := by simp [Parameters.row, hrow]
   have hc : i.signalRead = call := rfl
   have ho : operand i = none := rfl
-  have hg' : i.legalPrevious l N rate = true := by
+  have hg : i.legalClamped rate = true := by
     change call.place ≤ rate * r.query.slack at ht
-    simp [Parameters.legalPrevious, he, hrow, hr, hc, hv, hg, ht]
+    simp [Parameters.legalClamped, he, hrow, hr, hc, ht]
   refine ⟨he, ?_⟩
-  change (if legalOperand l N rate i || i.legalPrevious l N rate then
+  change (if legalOperand l N rate i || i.legalClamped rate then
     readOperands N walk ζBits margin rate limit (exactOrRecursive F N scale readValue)
       ((i, state), a) else (.inr zeroDig, state)) = _
-  simp [hg', ho, readOperands, exactOrRecursive]
+  simp [hg, ho, readOperands, exactOrRecursive]
 
 end System
 
@@ -5489,6 +5874,118 @@ theorem system_forward_transition (rate : ℕ) :
     have hpos := query.slack_pos
     exact ⟨by omega, by omega⟩
 
+/-- A clamped read replays one preceding-group step at the selected ordinal.
+The signal request retains the default tag when there is no ordinal. -/
+theorem system_clamped_replay (rate : ℕ) (call : RowSignalRead) (ordinal : Option ℕ) (a : α) :
+    let sys := system (P) l N rate readOperand hoperand
+    ∀ (waiting : List sys.Frame) (saved : sys.Frame),
+      saved.1 = .inr (.inr (.inl .previousEntry, call)) →
+      let parent := sys.par ((saved.1, waiting), a)
+      let child := sys.par ((.inr (.inr (.inr ordinal, call)), saved :: waiting), a)
+      ∀ {r : Row m}, parent.forward.context.row = some r → 0 < r.query.producingGroup →
+        child.clampedEntry = some ⟨ordinal, call⟩ ∧
+        child.forward.context.row =
+          some {r with query := keptMotionContext r.query (.inr (.inl (ordinal.getD 0)))} := by
+  intro sys waiting saved hs parent child r hr hp
+  rcases saved with ⟨q, z⟩
+  change q = .inr (.inr (.inl .previousEntry, call)) at hs
+  subst q
+  refine ⟨rfl, ?_⟩
+  change (parent.forward.base.step p rounds N (previousStep (K := K) ordinal)).row = _
+  exact Context.row_previousStep p rounds N K _ hr hp ordinal
+
+private theorem system_previous_transition (rate : ℕ) :
+    let sys := system (P) l N rate readOperand hoperand
+    let tag := previousKind (P) (hread := hoperand) l N rate
+    ∃ C : ℕ, ∀ {call : RowSignalRead} {waiting : List sys.Frame} {a : α}
+      {z : (sys.proc tag).Z} {req : Route K},
+      let q : Route K := .inr (.inr (.inl .previousEntry, call))
+      let parent := sys.par ((q, waiting), a)
+      let saved : sys.Frame := (q, some ⟨tag, z⟩)
+      let child := sys.par ((req, saved :: waiting), a)
+      parent.forward.base.ValidGroup →
+      (sys.proc tag).Saves parent z req →
+      child.forward.base.ValidGroup ∧ child.rank < parent.rank ∧
+        (sys.encFrame saved).length + 1 + (2 * (encRoute K req).length + C * child.rank) ≤
+          2 * (encRoute K q).length + C * parent.rank := by
+  let base := (P)
+  let sys := system base l N rate readOperand hoperand
+  let tag := previousKind base (hread := hoperand) l N rate
+  let _ := sys.finite
+  obtain ⟨D, hD⟩ := previousController_saves m l K N rate
+  let tags := 2 * Nat.card sys.κ + 3
+  let C := D + tags
+  refine ⟨C, fun {call waiting a z req} hvalid hsave => ?_⟩
+  let q : Route K := .inr (.inr (.inl .previousEntry, call))
+  let parent := sys.par ((q, waiting), a)
+  let saved : sys.Frame := (q, some ⟨tag, z⟩)
+  let child := sys.par ((req, saved :: waiting), a)
+  have hsave' : (previousController m l K N rate).Saves parent z req := hsave
+  obtain ⟨r, hr, hpos, hlocal, hroute⟩ := hD hsave'
+  have hb : parent.forward.base.row = some r := hr
+  have hg := hvalid r (Option.mem_def.mpr hb)
+  have hchild : child.forward.base.ValidGroup ∧ r.slack + child.rank ≤ parent.rank := by
+    have same (he : child.forward.base = parent.forward.base)
+        (ht : routeTier m parent.current < routeTier m child.current) :
+        child.forward.base.ValidGroup ∧ r.slack + child.rank ≤ parent.rank :=
+      ⟨he.symm ▸ hvalid, Parameters.sameGroup_drop hb hg rfl rfl he ht⟩
+    rcases hroute with h | ⟨j, h⟩ | ⟨ordinal, h⟩
+    · subst req
+      exact same rfl (show (26 : Fin 64) < 56 from by decide)
+    · subst req
+      exact same rfl (show (26 : Fin 64) < 32 from by decide)
+    · subst req
+      have he : child.forward.base =
+          parent.forward.base.step p rounds N (previousStep (K := K) ordinal) := rfl
+      have hnext : child.forward.base.ValidGroup := he ▸
+        parent.forward.base.validGroup_step p rounds N (previousStep (K := K) ordinal) hvalid
+      let target : Row m :=
+        { r with query := keptMotionContext r.query (.inr (.inl (ordinal.getD 0))) }
+      have htarget : child.forward.base.row = some target := by
+        rw [he]
+        exact Context.row_previousStep p rounds N K _ hb hpos ordinal
+      have ht := hnext target (Option.mem_def.mpr htarget)
+      let parentLevel : RowCallLevel 64 := ⟨r.query.budget, ⟨r.query.producingGroup, hg⟩,
+        routeTier m parent.current⟩
+      let childLevel : RowCallLevel 64 := ⟨target.query.budget, ⟨target.query.producingGroup, ht⟩,
+        routeTier m child.current⟩
+      have hp : parent.rank = parentLevel.rank := by
+        simp [Parameters.rank, Context.rankAt, hb, hg, parentLevel]
+      have hc : child.rank = childLevel.rank := by
+        simp [Parameters.rank, Context.rankAt, htarget, ht, childLevel]
+      have hgroup : childLevel.group.val + 1 = parentLevel.group.val := by
+        change (keptMotionContext r.query (.inr (.inl (ordinal.getD 0)))).producingGroup + 1 =
+          r.query.producingGroup
+        rw [keptMotionContext_producingGroup]
+        change r.query.producingGroup - 1 + 1 = r.query.producingGroup
+        omega
+      have hclock : childLevel.budget = parentLevel.budget :=
+        keptMotionContext_budget _ _
+      have hd := RowCallLevel.slack_add_rank_le (caller := parentLevel) (callee := childLevel)
+        (.inl ⟨hclock, .inr hgroup⟩)
+      exact ⟨hnext, by simpa only [← hp, ← hc, parentLevel, RowCallLevel.slack, Row.slack] using hd⟩
+  have htag : (encFinite sys.κ tag).length ≤ Nat.card sys.κ := (length_encFinite_lt tag).le
+  have ht : 2 * (encFinite sys.κ tag).length + 3 ≤ tags * r.slack :=
+    (Nat.add_le_add_right (Nat.mul_le_mul_left 2 htag) 3).trans
+      (Nat.le_mul_of_pos_right tags r.query.slack_pos)
+  have hf : (sys.encFrame saved).length =
+      2 * (encRoute K q).length + 2 * (encFinite sys.κ tag).length +
+        ((previousController m l K N rate).enc z).length + 3 :=
+    sys.length_encFrame_some q tag z
+  have hframe : (sys.encFrame saved).length + 1 + 2 * (encRoute K req).length ≤
+      2 * (encRoute K q).length + C * r.slack := by
+    rw [hf]
+    dsimp only [C]
+    rw [Nat.add_mul]
+    omega
+  have hpay := Nat.mul_le_mul_left C hchild.2
+  rw [Nat.mul_add] at hpay
+  change child.forward.base.ValidGroup ∧ child.rank < parent.rank ∧
+    (sys.encFrame saved).length + 1 + (2 * (encRoute K req).length + C * child.rank) ≤
+      2 * (encRoute K q).length + C * parent.rank
+  have hpos' : 0 < r.slack := r.query.slack_pos
+  exact ⟨hchild.1, by omega, by omega⟩
+
 private def Parameters.stepAt (rate : ℕ) (a : α) (i : Parameters m K) (q : Route K) :
     Parameters m K :=
   parameters (P) l N rate
@@ -5507,7 +6004,7 @@ private theorem parameters_cons (rate : ℕ) (a : α)
     simp only [prior, List.filterMap_map, List.filterMap_filterMap]
     apply congrArg (fun f => waiting.filterMap f)
     funext frame
-    rcases frame with ⟨(r | r) | r, z⟩ <;> rfl
+    rcases frame with ⟨(r | r) | (r | ⟨op | ordinal, r⟩), z⟩ <;> rfl
   change parameters base l N rate ((q, f :: waiting), a) =
     parameters base l N rate ((q,
       (f.1, none) :: (prior.map Prod.fst).map (fun r => (.inl (.inl r), none))), a)
@@ -5548,8 +6045,10 @@ noncomputable def systemMeaning (rate : ℕ) (a : α) (Inv : ℕ × VertexMemory
       hN hdepth henv hgroup hkind read hread)
   let incrementCharge := system_rowRead_transition base (hread := hoperand) l N rate true
   let inputCharge := system_rowRead_transition base (hread := hoperand) l N rate false
-  let C := max forward.choose
-    (max contribution.choose (max incrementCharge.choose inputCharge.choose))
+  let previousCharge := system_previous_transition F m l K N b ηBits rounds p widths hw hwidth
+    init hinit depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand) rate
+  let arithmeticCharge := max incrementCharge.choose (max inputCharge.choose previousCharge.choose)
+  let C := max forward.choose (max contribution.choose arithmeticCharge)
   let need (i : Parameters m K) := 2 * (encRoute K i.current).length + C * i.rank
   have hreplay (q : Route K) (f : sys.Frame) (stack : List sys.Frame) :
       sys.par ((q, f :: stack), a) = step (sys.par ((f.1, stack), a)) q :=
@@ -5598,11 +6097,14 @@ noncomputable def systemMeaning (rate : ℕ) (a : α) (Inv : ℕ × VertexMemory
     · simpa only [leaf, leafAt, hq] using hguard
     · change kind base i.current = none at hk
       simp [hq, kind] at hk
-    · cases op
-      · change kind base i.current = none at hk
-        simp [hq, kind] at hk
-      · change kind base i.current = none at hk
-        simp [hq, kind] at hk
+    · rcases op with op | ordinal
+      · cases op
+        · change kind base i.current = none at hk
+          simp [hq, kind] at hk
+        · change kind base i.current = none at hk
+          simp [hq, kind] at hk
+        · change kind base i.current = none at hk
+          simp [hq, kind] at hk
       · simpa only [leaf, leafAt, hq] using hguard
   · intro q waiting hlegal
     have hc : 2 * (encRoute K q).length + C * (sys.par ((q, waiting), a)).rank ≤ capacity :=
@@ -5633,18 +6135,25 @@ noncomputable def systemMeaning (rate : ℕ) (a : α) (Inv : ℕ × VertexMemory
         cases hk
         exact ⟨contribution.choose, (Nat.le_max_left ..).trans (Nat.le_max_right ..),
           contribution.choose_spec hvalid hs⟩
-      · rcases increment with ⟨op, call⟩
-        cases op
-        · change some (Sum.inr (.row false)) = some k at hk
-          cases hk
-          exact ⟨inputCharge.choose,
-            (Nat.le_max_right ..).trans ((Nat.le_max_right ..).trans (Nat.le_max_right ..)),
-            inputCharge.choose_spec hvalid hs⟩
-        · change some (Sum.inr (.row true)) = some k at hk
-          cases hk
-          exact ⟨incrementCharge.choose,
-            (Nat.le_max_left ..).trans ((Nat.le_max_right ..).trans (Nat.le_max_right ..)),
-            incrementCharge.choose_spec hvalid hs⟩
+      · rcases increment with ⟨op | ordinal, call⟩
+        · cases op
+          · change some (Sum.inr (.row false)) = some k at hk
+            cases hk
+            exact ⟨inputCharge.choose,
+              (((Nat.le_max_left ..).trans (Nat.le_max_right ..)).trans
+                (Nat.le_max_right ..)).trans (Nat.le_max_right ..),
+              inputCharge.choose_spec hvalid hs⟩
+          · change some (Sum.inr (.row true)) = some k at hk
+            cases hk
+            exact ⟨incrementCharge.choose,
+              (Nat.le_max_left ..).trans ((Nat.le_max_right ..).trans (Nat.le_max_right ..)),
+              incrementCharge.choose_spec hvalid hs⟩
+          · change some (Sum.inr .previous) = some k at hk
+            cases hk
+            exact ⟨previousCharge.choose,
+              (((Nat.le_max_right ..).trans (Nat.le_max_right ..)).trans
+                (Nat.le_max_right ..)).trans (Nat.le_max_right ..),
+              previousCharge.choose_spec hvalid hs⟩
         · change none = some k at hk
           contradiction
     obtain ⟨D, hD, hg, hrank, hcost⟩ := hcall
@@ -5691,6 +6200,9 @@ theorem system_calls_of_meaning (rate : ℕ) (a : α)
         (fun req => X.value (X.step i req)) registers⟩
     | row increment =>
       exact ⟨_, (groupController m l K N rate increment).runsTo_raw i
+        (fun req => X.value (X.step i req)) registers⟩
+    | previous =>
+      exact ⟨_, (previousController m l K N rate).runsTo_raw i
         (fun req => X.value (X.step i req)) registers⟩
 
 end ForwardCharge
