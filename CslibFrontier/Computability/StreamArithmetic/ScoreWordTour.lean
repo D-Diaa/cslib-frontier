@@ -1041,6 +1041,145 @@ theorem digitOffset_inSpace :
 
 end OffsetSpace
 
+section EdgeSpace
+
+open Turing.MultiTapeTM.ComputableInSpace
+
+private noncomputable abbrev encAdvance := encOption (encPair encNat encNode)
+
+variable {X : Type} {encX : X ↪ List Bool} {B : X → ℕ} {t i w : X → ℕ} {d : X → Dig}
+
+-- Exponents from an artificial node are clipped before constructing the binary weight.
+private theorem budget_edgeWeight (ht : ComputableInSpace t encX encNat B)
+    (hi : ComputableInSpace i encX encNat B) (htB : t ≼ B) :
+    ComputableInSpace (fun x => 2 ^ min (i x) (t x + 5)) encX encNat B :=
+  budget_twoPow (budget_natMin hi (budget_natAdd ht (budget_const 5)))
+    ((BigOLe.of_le fun _ => min_le_right _ _).trans (htB.add (.const 5 _)))
+
+private theorem budget_edgeSumCount (ht : ComputableInSpace t encX encNat B)
+    (hi : ComputableInSpace i encX encNat B) (htB : t ≼ B) :
+    ComputableInSpace (fun x => sumCount (min (i x) (t x + 5))) encX encNat B :=
+  budget_natAdd (budget_natMul (budget_const 12)
+    (budget_natSub (budget_edgeWeight ht hi htB) (budget_const 1))) (budget_const 1)
+
+private theorem budget_advance_suffix (ht : ComputableInSpace t encX encNat B)
+    (hi : ComputableInSpace i encX encNat B) (hw : ComputableInSpace w encX encNat B)
+    (hd : ComputableInSpace d encX (encFinite Dig) B) (htB : t ≼ B) :
+    ComputableInSpace (fun x => advance (t x) (fun _ => d x) (0, .suffix (i x) (w x)))
+      encX encAdvance B := by
+  have ht' := budget_natAdd ht (budget_const 5)
+  have hc := budget_edgeSumCount ht hi htB
+  have hlegal := budget_boolAnd (budget_natLe hi ht') (budget_natLt hw hc)
+  have hp := (encNode_pending_inSpace hi hw hd).weaken
+    ((BigOLe.refl B).add ((BigOLe.refl B).add (BigOLe.refl B)))
+  have hread := budget_optionSome (budget_prod (budget_const (encB := encNat) 0) hp)
+  have hround := ScoreSuffix.budget_finish
+    (encScoreSuffix_mk_budget (budget_edgeWeight ht hi htB) hw)
+  have hfin := budget_optionSome (budget_prod hround (budget_const (encB := encNode) Node.done))
+  refine (budget_ite hlegal (budget_ite (budget_natLt hi ht') hread hfin)
+    (budget_const none)).of_enc_eq ?_
+  intro x
+  by_cases hb : i x ≤ t x + 5
+  · rcases hb.lt_or_eq with hl | he
+    · simp [advance, Legal, move, hb, hl, sumCount]
+    · simp [advance, Legal, move, he, suffixAt, sumCount]
+  · simp [advance, Legal, hb]
+
+private theorem budget_advance_pending (ht : ComputableInSpace t encX encNat B)
+    (hi : ComputableInSpace i encX encNat B) (hw : ComputableInSpace w encX encNat B)
+    (hd : ComputableInSpace d encX (encFinite Dig) B) (htB : t ≼ B) :
+    ComputableInSpace (fun x => advance (t x) (fun _ => d x) (0, .pending (i x) (w x) (d x)))
+      encX encAdvance B := by
+  have hc := budget_edgeSumCount ht hi htB
+  have hlegal := budget_boolAnd (budget_natLt hi (budget_natAdd ht (budget_const 5)))
+    (budget_natLt hw hc)
+  have hstep := ScoreSuffix.budget_step
+    (encScoreSuffix_mk_budget (budget_edgeWeight ht hi htB) hw) hd
+  have hp := (encNode_suffix_inSpace (budget_natSucc hi) (encScoreSuffix_word_budget hstep)).weaken
+    ((BigOLe.refl B).add (.refl B))
+  refine (budget_ite hlegal (budget_optionSome (budget_prod (budget_const (encB := encNat) 0) hp))
+    (budget_const none)).of_enc_eq ?_
+  intro x
+  by_cases hb : i x < t x + 5
+  · simp [advance, Legal, move, hb, min_eq_left hb.le, suffixAt, sumCount]
+  · simp [advance, Legal, hb]
+
+private noncomputable abbrev encEdgeCtx := encPair encNat (encFinite Dig)
+
+private theorem advanceCore_inSpace :
+    let encIn := encPair encEdgeCtx encNode
+    ComputableInSpace (fun ((t, d), k) => advance t (fun _ => d) (0, k))
+      encIn encAdvance fun x => x.1.1 + (encIn x).length := by
+  let es := encPair encEdgeCtx encOffsetFields
+  let ep := encPair encEdgeCtx encPendingFields
+  let encIn := encPair encEdgeCtx encNode
+  let Bs (x : (ℕ × Dig) × ℕ × ℕ) := x.1.1 + (es x).length
+  let Bp (x : (ℕ × Dig) × ℕ × ℕ × Dig) := x.1.1 + (ep x).length
+  have hBs : (fun x => (es x).length) ≼ Bs := .of_le fun _ => Nat.le_add_left _ _
+  have hBp : (fun x => (ep x).length) ≼ Bp := .of_le fun _ => Nat.le_add_left _ _
+  have hsc := ((fst encEdgeCtx encOffsetFields).weaken hBs)
+  have hsf := ((snd encEdgeCtx encOffsetFields).weaken hBs)
+  have hpc := ((fst encEdgeCtx encPendingFields).weaken hBp)
+  have hpf := ((snd encEdgeCtx encPendingFields).weaken hBp)
+  have hs := budget_advance_suffix hsc.fst' hsf.fst' hsf.snd' hsc.snd'
+    (.of_le fun _ => Nat.le_add_right _ _)
+  have hp := budget_advance_pending hpc.fst' hpf.fst' hpf.snd'.fst' hpf.snd'.snd'
+    (.of_le fun _ => Nat.le_add_right _ _)
+  have h := encNode_elim_inSpace hs hp (budget_const (encB := encAdvance)
+    (encIn := encPair encEdgeCtx encUnit) (Bs := fun _ => 0) none)
+  refine (h.of_enc_eq ?_).weaken ?_
+  · rintro ⟨⟨t, d⟩, k⟩
+    cases k <;> rfl
+  · refine ⟨5, ?_⟩
+    rintro ⟨⟨t, d⟩, k⟩
+    cases k <;> simp only [encNode_elim, encNode_toSum, encNode_apply, Sum.elim_inl,
+      Sum.elim_inr, encSum_inl, encSum_inr, length_encPair, List.length_cons,
+      es, ep, Bs, Bp] <;> omega
+
+private theorem budget_advance {word : X → ℕ} {k : X → Node}
+    (ht : ComputableInSpace t encX encNat B) (hd : ComputableInSpace d encX (encFinite Dig) B)
+    (hw : ComputableInSpace word encX encNat B) (hk : ComputableInSpace k encX encNode B)
+    (htB : t ≼ B) :
+    ComputableInSpace (fun x => advance (t x) (fun _ => d x) (word x, k x))
+      encX encAdvance B := by
+  have hinput := budget_prod (budget_prod ht hd) hk
+  have hc := budget_comp advanceCore_inSpace hinput (htB.add hinput.length_le)
+  refine (budget_ite (budget_natIsZero hw) hc (budget_const none)).of_enc_eq ?_
+  intro x
+  cases word x <;> simp [advance, move]
+
+/-- With its digit supplied, a forward assembly request returns the next reply and shared word
+within the common workspace. The precision itself must fit that workspace. -/
+theorem budget_reply_step {word : X → ℕ} {k : X → Node}
+    (ht : ComputableInSpace t encX encNat B) (hd : ComputableInSpace d encX (encFinite Dig) B)
+    (hw : ComputableInSpace word encX encNat B) (hk : ComputableInSpace k encX encNode B)
+    (htB : t ≼ B) :
+    ComputableInSpace (fun x =>
+      let (reply, newWord, _) := reply (t x) (fun (_ : Unit) _ => d x) (.step (k x)) (word x, ())
+      (reply, newWord)) encX (encPair encAnswer encNat) B := by
+  let er := encPair encNat encNode
+  let eo := encPair encAnswer encNat
+  have hnone : ComputableInSpace (fun x : ℕ => (none, x)) encNat eo
+      (fun x => (encNat x).length) :=
+    budget_prod (budget_const none) (budget_id (.refl _))
+  have hs := snd encNat er
+  have hnode := budget_optionSome (budget_sumInr (encB := encNat) hs.snd')
+  have hsome : ComputableInSpace (fun (_, w, k) => (some (.inr k), w)) (encPair encNat er) eo
+      (fun x => (encPair encNat er x).length) :=
+    budget_prod hnode hs.fst'
+  have ha := budget_advance ht hd hw hk htB
+  have h := budget_comp_linear (optionElimSnd hnone hsome) (budget_prod hw ha)
+  refine h.of_enc_eq ?_
+  intro x
+  cases ha' : advance (t x) (fun _ => d x) (word x, k x) with
+  | none => simp only [reply, ha', moveReply]; rfl
+  | some a =>
+    rcases a with ⟨w, node⟩
+    simp only [reply, ha', moveReply]
+    rfl
+
+end EdgeSpace
+
 private theorem length_encNat_sum {i w : ℕ} (hw : w < sumCount i) :
     (encNat w).length ≤ i + 4 := by
   refine length_encNat_eq_size _ ▸ Nat.size_le.mpr ?_
