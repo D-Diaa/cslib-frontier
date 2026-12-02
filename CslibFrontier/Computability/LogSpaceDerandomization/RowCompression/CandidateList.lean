@@ -51,6 +51,17 @@ structure PosList (s : Finset ι) (z : ℝ) (w : ι → Fin 2 → ℝ) (N : ℕ)
   mem : ∀ o < N, ∀ y, pos o = some y → y ∈ s
   cover : ∀ y, (∀ o < N, pos o ≠ some y) → w y = defaultEntry z
 
+/-- Every entry different from the default has one listed position. -/
+theorem PosList.existsUnique_of_ne_default {s : Finset ι} {z : ℝ} {w : ι → Fin 2 → ℝ}
+    {N : ℕ} {pos : ℕ → Option ι} (h : PosList s z w N pos) {y : ι}
+    (hy : w y ≠ defaultEntry z) : ∃! i : Fin N, pos i.val = some y := by
+  classical
+  have hp : ∃ i < N, pos i = some y := by
+    by_contra! hnone
+    exact hy (h.cover y hnone)
+  obtain ⟨i, hi, hiy⟩ := hp
+  exact ⟨⟨i, hi⟩, hiy, fun j hj => Fin.ext (h.inj j.val j.isLt i hi y hj hiy)⟩
+
 /-- The candidates of a group: an old list of length `N`, and new terms. -/
 @[expose] def candPos (N : ℕ) (old new : ℕ → Option ι) (c : ℕ) : Option ι :=
   if c < N then old c else new (c - N)

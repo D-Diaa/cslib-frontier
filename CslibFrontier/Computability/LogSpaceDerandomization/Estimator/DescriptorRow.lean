@@ -82,6 +82,33 @@ theorem descriptorCandidateRow_count (Q : PortSystem B E N) (p : EstimatorParams
   CandidateRow.count_eq _ _ _
 
 open Classical in
+/-- The retained ordinals of the final group list the common clamped state.
+The capacity is independent of budget because the final group has slack one. -/
+theorem descriptorCandidateRow_final_posList (Q : PortSystem B E N) (p : EstimatorParams)
+    (τ : RowTask P HP) {M : ℕ} (hcover : ∀ {m}, m < M → Q.CoversRowsAt m)
+    (σ : Environment P 3) (x : ZMod P) (keep : ℕ → ℕ → Bool) (b : ℕ)
+    (hkeep : ∀ j < groups M, (descriptorCandidateRow Q p τ M hcover σ x keep).Tests
+      (compatibleCapacity HP.K (groups M)) (fun _ => HP.K) (dyadicFloor p.η (groups M))
+      (clampRange b M) j) :
+    let a := taskClampedState p B E M b τ σ x
+    PosList {y | τ.frame.Y (copyBase P HP) τ.frame.a σ y} a.defaultValue a.row
+      (compatibleCapacity HP.K 1 0) ((descriptorCandidateRow Q p τ M hcover σ x keep).pos
+        (compatibleCapacity HP.K (groups M)) (groups M)) := by
+  let n := compatibleCapacity HP.K (groups M)
+  let X := descriptorCandidateRow Q p τ M hcover σ x keep
+  have hn (j : ℕ) : 0 < n j := by
+    change 0 < (HP.K + 1) * 2 ^ (64 * dyadicSlack (groups M) j)
+    positivity
+  have hlist := X.posList (K := fun _ => HP.K) (ρ := dyadicFloor p.η (groups M))
+    (R := clampRange b M) hn (fun j => by unfold clampRange; positivity) (groups M) hkeep
+  have hcap : CandidateRow.oldLen n (groups M) = compatibleCapacity HP.K 1 0 := by
+    change compatibleCapacity HP.K (Nat.log 2 M + 1) (Nat.log 2 M) =
+      compatibleCapacity HP.K 1 0
+    rw [compatibleCapacity, compatibleCapacity, dyadicSlack_last, dyadicSlack_last]
+  rw [hcap] at hlist
+  exact hlist
+
+open Classical in
 /-- Every nonzero output of the clamped row has exactly one final retained port. The port
 alphabet is independent of the table budget, since the final group has slack one. -/
 theorem taskClamped_existsUnique_port (Q : PortSystem B E N) (p : EstimatorParams)
@@ -95,34 +122,17 @@ theorem taskClamped_existsUnique_port (Q : PortSystem B E N) (p : EstimatorParam
       (descriptorCandidateRow Q p τ M hcover σ x keep).pos
         (compatibleCapacity HP.K (groups M)) (groups M) i.val
     ∀ y, taskClamped p B E M b τ H σ x y ≠ 0 → ∃! i, port i = some y := by
-  let state := clampedState τ.frame (copyBase P HP) p.walk HP.K p.η p.ζ
-    (lineSet p.roof p.pad τ) (lineOf B p.roof E τ) (prepEst E τ) b M σ x (groups M)
-  let n := compatibleCapacity HP.K (groups M)
-  let X := descriptorCandidateRow Q p τ M hcover σ x keep
-  have hn (j : ℕ) : 0 < n j := by
-    change 0 < (HP.K + 1) * 2 ^ (64 * dyadicSlack (groups M) j)
-    positivity
-  have hlist := X.posList (K := fun _ => HP.K) (ρ := dyadicFloor p.η (groups M))
-    (R := clampRange b M) hn (fun j => by unfold clampRange; positivity) (groups M) hkeep
-  have hcap : CandidateRow.oldLen n (groups M) = compatibleCapacity HP.K 1 0 := by
-    change compatibleCapacity HP.K (Nat.log 2 M + 1) (Nat.log 2 M) =
-      compatibleCapacity HP.K 1 0
-    rw [compatibleCapacity, compatibleCapacity, dyadicSlack_last, dyadicSlack_last]
-  rw [hcap] at hlist
+  let state := taskClampedState p B E M b τ σ x
+  have hlist := descriptorCandidateRow_final_posList Q p τ hcover σ x keep b hkeep
   intro port y hy
-  have hex : ∃ i, port i = some y := by
-    by_contra! hnone
-    have hrow : state.row y = defaultEntry state.defaultValue :=
-      hlist.cover y fun i hi => hnone ⟨i, hi⟩
-    apply hy
-    change H (state.row y 0) (state.row y 1)
-      (firstRank {z | τ.frame.Y (copyBase P HP) τ.frame.a σ z} HP.K
-        state.defaultValue state.row) = 0
-    rw [hrow]
-    exact hH.default_eq_zero default_le_firstRank
-  obtain ⟨i, hi⟩ := hex
-  exact ⟨i, hi, fun i' hi' =>
-    Fin.ext (hlist.inj i'.val i'.isLt i.val i.isLt y hi' hi)⟩
+  apply hlist.existsUnique_of_ne_default
+  intro hrow
+  apply hy
+  change H (state.row y 0) (state.row y 1)
+    (firstRank {z | τ.frame.Y (copyBase P HP) τ.frame.a σ z} HP.K
+      state.defaultValue state.row) = 0
+  rw [hrow]
+  exact hH.default_eq_zero default_le_firstRank
 
 open Classical in
 /-- The final retained ordinals cover every nonzero estimator entry. The usage mask and

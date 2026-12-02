@@ -15,6 +15,42 @@ open Matrix.HierarchyParams.H4RankEnvironment
 open Cslib.SignedDigitStream Cslib.StreamArithmetic Turing.MultiTapeTM
 open Turing.MultiTapeTM.ComputableInSpace
 
+-- A zero preparation weight can still have a correction precursor port.
+example :
+    RowAccessClass.correction.Admits 1 (2 / 5) 0 ∧
+      Cslib.polynomialPrepCutoff4 (1 : ℝ) (2 / 5) = 0 ∧
+      Cslib.polynomialAuxCutoff4 (1 : ℝ) (2 / 5) 0 = 1 := by
+  have h : RowAccessClass.correction.Admits 1 (2 / 5) 0 := by
+    norm_num [RowAccessClass.Admits]
+  exact ⟨h, Cslib.polynomialPrepCutoff4_eq_zero (by norm_num) (by norm_num),
+    RowAccessClass.auxiliary_one_of_correction (by norm_num) (by norm_num) (by norm_num) h⟩
+
+open Cslib.RowCompression in
+-- The padded rank rejects an omitted default of one, even when the real row contains
+-- fewer positions than the requested rank.
+example (c : RowAccessClass) :
+    let s := Finset.range 1
+    let row : ℕ → Fin 2 → ℝ := fun _ => defaultEntry 1
+    let r := firstRank s 2 1 row
+    ¬c.Admits 1 1 r := by
+  intro s row r h
+  have hlt : r < 1 :=
+    RowAccessClass.rank_lt_entry (by norm_num) (by norm_num) (by norm_num) h
+  exact (not_lt_of_ge default_le_firstRank) hlt
+
+-- A hole provides no endpoint even if every real candidate would pass the auxiliary test.
+example :
+    let entry : ℕ → ℝ := fun _ => 1 / 5
+    let pos (i : ℕ) := if i = 0 then some 3 else none
+    RowAccessClass.auxiliary.position 1 entry 0 pos 0 = some 3 ∧
+      RowAccessClass.auxiliary.position 1 entry 0 pos 1 = none := by
+  intro entry pos
+  constructor
+  · apply RowAccessClass.position_eq_some_iff.mpr
+    exact ⟨by rfl, by norm_num [entry, RowAccessClass.Admits]⟩
+  · rw [RowAccessClass.position]
+    rfl
+
 -- A floor digit is one only at the sum of the floor shift and the input-unit exponent.
 example :
     (retentionFloorDigit 3 2 1 21).val = 0 ∧

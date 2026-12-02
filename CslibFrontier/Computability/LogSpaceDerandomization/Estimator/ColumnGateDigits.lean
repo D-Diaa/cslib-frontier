@@ -161,29 +161,57 @@ theorem columnGateDigits_value {V : Type} {sources : Finset V} {score : V → �
 
 /-- The auxiliary table can be read from clamped rows at the same scale used for the other
 row functions. Its output ignores the second signal, so clamping that signal is harmless. -/
-theorem taskAuxClamped_eq {P : ℕ} [Fact P.Prime] {B : HierarchyBase concreteParams}
-    {E : ℕ → Estimates P concreteParams} (p : EstimatorParams) (M b : ℕ)
-    (τ : RowTask P concreteParams)
-    (hb : concreteParams.θ + 64 * (scaleCount concreteParams + 1) * lineCap concreteParams ≤
-      (2 : ℝ) ^ b) (hζ0 : 0 ≤ p.ζ) (hζ1 : p.ζ ≤ 1) (hE : ∀ m, (E m).Shaped) :
-    taskTable p B E M τ (fun v _ r => polynomialAuxCutoff4 concreteParams.θ v r) =
-      taskClamped p B E M b τ (fun v _ r => polynomialAuxCutoff4 concreteParams.θ v r) := by
-  obtain ⟨_, hF⟩ := exists_aux_rowFunction concreteParams
+theorem taskAuxClamped_eq {HP : FourthRootHierarchyParams 16 1 16 32 8} {P : ℕ} [Fact P.Prime]
+    {B : HierarchyBase HP} {E : ℕ → Estimates P HP} (p : EstimatorParams) (M b : ℕ)
+    (τ : RowTask P HP) (hb : HP.θ + 64 * (scaleCount HP + 1) * lineCap HP ≤ (2 : ℝ) ^ b)
+    (hζ0 : 0 ≤ p.ζ) (hζ1 : p.ζ ≤ 1) (hE : ∀ m, (E m).Shaped) :
+    taskTable p B E M τ (fun v _ r => polynomialAuxCutoff4 HP.θ v r) =
+      taskClamped p B E M b τ (fun v _ r => polynomialAuxCutoff4 HP.θ v r) := by
+  obtain ⟨_, hF⟩ := exists_aux_rowFunction HP
   funext σ x y
-  exact taskTable_eq_taskClamped hF (by linarith [concreteParams.θ_pos]) le_rfl
+  exact taskTable_eq_taskClamped hF (by linarith [HP.θ_pos]) le_rfl
     (by intros; rfl) hb hζ0 hζ1 hE τ σ x y
 
 open Classical in
-/-- If the terminal program reaches the target exactly from its retained row ports, the
-composed tour counts the entire positive bucket of the pre-gate table. The forward score
-query must use the same signed-digit stream as the bucket specification. The cursor embedding
-allows the motion to use binary natural indices for field elements. -/
-theorem marks_taskClamped_scoreBucket {HP : FourthRootHierarchyParams 16 1 16 32 8}
+/-- Removing every correction port into an overfull column preserves the estimator's
+values. Each exposed precursor has auxiliary score one before the incoming gate. -/
+theorem rowEst_zero_of_correction_overfull {HP : FourthRootHierarchyParams 16 1 16 32 8}
+    {P : ℕ} [Fact P.Prime] {B : HierarchyBase HP} {E : ℕ → Estimates P HP}
+    (p : EstimatorParams) (M b : ℕ) (τ : RowTask P HP) (hτ : τ.detectors.isSome = true)
+    (hb : HP.θ + 64 * (scaleCount HP + 1) * lineCap HP ≤ (2 : ℝ) ^ b)
+    (hζ0 : 0 ≤ p.ζ) (hζ1 : p.ζ ≤ 1) (hE : ∀ m, (E m).Shaped)
+    (σ : Environment P 3) (y : ZMod P) (entry rank : ZMod P → ℝ) :
+    let a (x : ZMod P) := taskClampedState p B E M b τ σ x
+    let terminals : Finset (ZMod P) := {z | τ.frame.Y (copyBase P HP) τ.frame.a σ z}
+    let sources : Finset (ZMod P) := {x | τ.frame.X (copyBase P HP) σ x}
+    let precursor := sources.filter fun x =>
+      y ∈ terminals ∧ RowAccessClass.correction.Admits HP.θ (entry x) (rank x)
+    (∀ x ∈ precursor, |(a x).row y 0 - entry x| ≤ HP.θ / 10000) →
+    (∀ x ∈ precursor,
+      |firstRank terminals HP.K (a x).defaultValue (a x).row - rank x| ≤ HP.θ / 10000) →
+    colCap HP < precursor.card → ∀ x, rowEst p B E M τ σ x y = 0 := by
+  intro a terminals sources precursor he hr hcard x
+  have hτ₁ : HP.τ₁ ≤ 1 := by rw [HP.τ₁_eq]; norm_num
+  have hgate : taskGate p B E M τ σ y = 0 := by
+    rw [taskGate, taskAuxClamped_eq p M b τ hb hζ0 hζ1 hE]
+    refine columnGate_eq_zero_of_card_le colCap_pos hτ₁
+      (fun r hr => HP.incomingCutoff_zero hr) σ y hcard.le ?_ ?_
+    · intro z hz
+      exact (mem_filter.mp (mem_filter.mp hz).1).2
+    · intro z hz
+      have h := (mem_filter.mp hz).2.2
+      exact (RowAccessClass.auxiliary_one_of_correction HP.θ_pos (he z hz) (hr z hz) h).ge
+  simp [rowEst, hτ, hgate]
+
+open Classical in
+/-- If the terminal program reaches the target exactly from the exposed auxiliary ports, the
+composed tour counts the entire positive bucket of the pre-incoming scores. The exposure test,
+score and forward digit query use the same clamped row and padded rank. -/
+theorem marks_taskAuxClamped_scoreBucket {HP : FourthRootHierarchyParams 16 1 16 32 8}
     {P : ℕ} [Fact P.Prime] {B : HierarchyBase HP} {E : ℕ → Estimates P HP}
     {N : ℕ} [NeZero N] (Q : PortSystem B E N) (p : EstimatorParams) (τ : RowTask P HP)
     {M : ℕ} (hcover : ∀ {m}, m < M → Q.CoversRowsAt m)
     (σ : Environment P 3) (y : ZMod P) (keep : ZMod P → ℕ → ℕ → Bool) (b : ℕ)
-    {H : ℝ → ℝ → ℝ → ℝ} {e g η₀ T R₀ Lip : ℝ} (hH : RowFunction H e g η₀ T R₀ Lip)
     (hkeep : ∀ x, τ.frame.X (copyBase P HP) σ x → ∀ j < groups M,
       (descriptorCandidateRow Q p τ M hcover σ x (keep x)).Tests
         (compatibleCapacity HP.K (groups M)) (fun _ => HP.K) (dyadicFloor p.η (groups M))
@@ -195,12 +223,19 @@ theorem marks_taskClamped_scoreBucket {HP : FourthRootHierarchyParams 16 1 16 32
     (target : κ) (htarget : LegalMotion target) (hy : LegalCursor (cursor y)) {h : ℕ}
     (hb : motion.Below h (cursor y, target))
     (read : ZMod P → ℕ → Dig) (readPort : κ → S → ℕ → Dig) (t : ℕ) {q : ℕ}
-    (hq : 0 < q)
-    (hread : ∀ x, streamVal (fun j => (read x j).val) = taskClamped p B E M b τ H σ x y) :
+    (hq : 0 < q) (entry : ZMod P → ZMod P → ℝ) (rank : ZMod P → ℝ) :
+    let a (x : ZMod P) := taskClampedState p B E M b τ σ x
+    let terminals : Finset (ZMod P) := {z | τ.frame.Y (copyBase P HP) τ.frame.a σ z}
     let port (x : ZMod P) (i : Fin (compatibleCapacity HP.K 1 0)) :=
-      (descriptorCandidateRow Q p τ M hcover σ x (keep x)).pos
-        (compatibleCapacity HP.K (groups M)) (groups M) i.val
+      RowAccessClass.auxiliary.position HP.θ (entry x) (rank x)
+        ((descriptorCandidateRow Q p τ M hcover σ x (keep x)).pos
+          (compatibleCapacity HP.K (groups M)) (groups M)) i.val
     let sources : Finset (ZMod P) := {x | τ.frame.X (copyBase P HP) σ x}
+    (∀ x ∈ sources, |(a x).row y 0 - entry x y| ≤ HP.θ / 10000) →
+    (∀ x ∈ sources,
+      |firstRank terminals HP.K (a x).defaultValue (a x).row - rank x| ≤ HP.θ / 10000) →
+    (∀ x, streamVal (fun j => (read x j).val) =
+      taskClamped p B E M b τ (fun v _ r => polynomialAuxCutoff4 HP.θ v r) σ x y) →
     (∀ s a, LegalMotion a ∧ LegalCursor s ∧ motion.mark a = true ∧
       motion.Reach (s, a) (cursor y, target) ↔
         ∃ x ∈ sources, ∃ i, s = cursor x ∧ a = start i ∧ port x i = some y) →
@@ -208,15 +243,19 @@ theorem marks_taskClamped_scoreBucket {HP : FourthRootHierarchyParams 16 1 16 32
     ((ScoreTerminalTour.tour motion t readPort).marks true
       (h + (2 * (t + 5) + 2)) ((q, cursor y), .motion target)).length =
       #{x ∈ sources | scoreWord (read x) t = q} := by
-  intro port sources hreach hreadPort
+  intro a terminals port sources he hr hread hreach hreadPort
   apply ScoreTerminalTour.marks_sourceBucket_length motion t readPort hs htarget hy hb sources
     (fun x i => port x i = some y) cursor start read hreach hreadPort _ true
   intro x hx hw
-  have hn : taskClamped p B E M b τ H σ x y ≠ 0 := by
+  have hn : taskClamped p B E M b τ (fun v _ r => polynomialAuxCutoff4 HP.θ v r) σ x y ≠ 0 := by
     intro hz
     exact hq.ne' (hw.symm.trans (scoreWord_eq_zero ((hread x).trans hz) t))
-  exact taskClamped_existsUnique_port Q p τ hcover σ x (keep x) b hH
-    (hkeep x (mem_filter.mp hx).2) y hn
+  change polynomialAuxCutoff4 HP.θ ((a x).row y 0)
+    (firstRank terminals HP.K (a x).defaultValue (a x).row) ≠ 0 at hn
+  have hlist := descriptorCandidateRow_final_posList Q p τ hcover σ x (keep x) b
+    (hkeep x (mem_filter.mp hx).2)
+  exact (RowAccessClass.existsUnique_position HP.θ_pos hlist (entry x) (rank x) y
+    (he x hx) (hr x hx)).mpr (RowAccessClass.auxiliary_of_ne_zero HP.θ_pos (he x hx) (hr x hx) hn)
 
 open Classical in
 /-- The task's incoming gate uses saturated counts of rounded auxiliary scores before the gate

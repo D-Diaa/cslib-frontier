@@ -65,6 +65,19 @@ theorem rowFunction_mem {H : ℝ → ℝ → ℝ → ℝ} {e g η₀ T R₀ L : 
   linarith
 
 open Classical in
+/-- The column gate closes when at least its rank cutoff many retained sources have unit
+score or higher. -/
+theorem columnGate_eq_zero_of_card_le {Ω V : Type*} [Fintype V] {X : Ω → V → Prop}
+    {τ : ℝ → ℝ} {k : ℕ} (hk : 0 < k) {g : ℝ} (hg : g ≤ 1) (hτ : ∀ r, g ≤ r → τ r = 0)
+    {I : Ω → V → V → ℝ} (σ : Ω) (y : V) {S : Finset V} (hcard : k ≤ S.card)
+    (hX : ∀ x ∈ S, X σ x) (hI : ∀ x ∈ S, 1 ≤ I σ x y) :
+    columnGate X τ k I σ y = 0 := by
+  have hfull : k ≤ #{x ∈ ({x | X σ x} : Finset V) | 1 ≤ I σ x y} :=
+    hcard.trans (card_le_card fun x hx => mem_filter.mpr
+      ⟨mem_filter.mpr ⟨mem_univ _, hX x hx⟩, hI x hx⟩)
+  exact hτ _ (hg.trans ((le_kthLargest_iff hk one_pos).2 hfull))
+
+open Classical in
 /-- A column with an open gate has few nonzero entries, if these have full scores. -/
 theorem card_columnGate_lt {Ω V : Type*} [Fintype V] {X : Ω → V → Prop} {τ : ℝ → ℝ}
     {k : ℕ} (hk : 0 < k) {g : ℝ} (hg : g ≤ 1) (hτ : ∀ r, g ≤ r → τ r = 0) {I A : Ω → V → V → ℝ}
@@ -72,16 +85,12 @@ theorem card_columnGate_lt {Ω V : Type*} [Fintype V] {X : Ω → V → Prop} {�
     #{x ∈ ({x | X σ x} : Finset V) | A σ x y * (columnGate X τ k I σ y * w σ y) ≠ 0} < k := by
   by_contra hcon
   rw [not_lt] at hcon
-  have hcard : k ≤ #{x ∈ ({x | X σ x} : Finset V) | 1 ≤ I σ x y} :=
-    hcon.trans (card_le_card fun x hx => by
-      obtain ⟨hxS, hx⟩ := mem_filter.1 hx
-      exact mem_filter.2 ⟨hxS, hI x (left_ne_zero_of_mul hx)⟩)
-  have hrank : g ≤ kthLargest k ({x | X σ x} : Finset V) fun x => I σ x y :=
-    hg.trans ((le_kthLargest_iff hk one_pos).2 hcard)
+  have hgate := columnGate_eq_zero_of_card_le hk hg hτ σ y hcon
+    (fun x hx => (mem_filter.mp (mem_filter.mp hx).1).2)
+    (fun x hx => hI x (left_ne_zero_of_mul (mem_filter.mp hx).2))
   obtain ⟨x, hx⟩ := card_pos.1 (hk.trans_le hcon)
   have hne := (mem_filter.1 hx).2
-  rw [columnGate, hτ _ hrank] at hne
-  simp at hne
+  simp [hgate] at hne
 
 /-! ### The row functions of the tasks -/
 
@@ -131,24 +140,36 @@ theorem exists_taskFn_rowFunction (p : EstimatorParams) (hζ : 0 < p.ζ) (τ : R
   | score i => exact ⟨_, _, _, _, hL₂, hcap2, hθ⟩
 
 omit [Fact P.Prime] in
-/-- A nonzero value of a narrow task has a full auxiliary score. -/
-theorem aux_of_taskFn_ne_zero (p : EstimatorParams) {τ : RowTask P HP}
+/-- The first coordinate and the rank of a nonzero narrow row output lie strictly inside
+the entry and rank margins used to expose ports. -/
+theorem narrow_taskFn_support (p : EstimatorParams) {τ : RowTask P HP}
     (hτ : τ.detectors.isSome = true) {x v q : ℝ} (h : taskFn p τ x v q ≠ 0) :
-    polynomialAuxCutoff4 HP.θ x q = 1 := by
+    HP.θ / 2 < x ∧ q < HP.θ / 300 := by
   obtain ⟨F, l, κ, b⟩ := τ
   have hprep (h : polynomialPrepCutoff4 HP.θ x * HP.ρ q ≠ 0) :
-      polynomialAuxCutoff4 HP.θ x q = 1 :=
-    HP.aux_full_on_prep_rho (left_ne_zero_of_mul h) (right_ne_zero_of_mul h)
+      HP.θ / 2 < x ∧ q < HP.θ / 300 :=
+    ⟨lt_of_not_ge fun hx => left_ne_zero_of_mul h (polynomialPrepCutoff4_eq_zero HP.θ_pos hx),
+      HP.rank_lt_of_rho_ne_zero (right_ne_zero_of_mul h)⟩
   have hmain (h : entryOutput HP HP.toHierarchyParams.atomCutoff p.ζ x v q ≠ 0) :
-      polynomialAuxCutoff4 HP.θ x q = 1 := by
+      HP.θ / 2 < x ∧ q < HP.θ / 300 := by
     have h' : HP.toHierarchyParams.atomCutoff x * HP.ρ q ≠ 0 := fun h0 =>
       h (by rw [entryOutput, h0, zero_div])
-    refine HP.aux_full_on_Q_rho (fun hQ => left_ne_zero_of_mul h' ?_) (right_ne_zero_of_mul h')
-    exact HP.toHierarchyParams.atomCutoff_eq_zero_of_Q_eq_zero hQ
+    have hQ : HP.Q x ≠ 0 :=
+      fun hQ => left_ne_zero_of_mul h' (HP.toHierarchyParams.atomCutoff_eq_zero_of_Q_eq_zero hQ)
+    exact ⟨by linarith [HP.θ_pos, HP.theta_lt_of_Q_ne_zero hQ],
+      HP.rank_lt_of_rho_ne_zero (right_ne_zero_of_mul h')⟩
   cases κ <;> cases b <;> first
     | exact hprep h
     | exact hmain h
     | simp [RowTask.detectors] at hτ
+
+omit [Fact P.Prime] in
+/-- A nonzero value of a narrow task has a full auxiliary score. -/
+theorem aux_of_taskFn_ne_zero (p : EstimatorParams) {τ : RowTask P HP}
+    (hτ : τ.detectors.isSome = true) {x v q : ℝ} (h : taskFn p τ x v q ≠ 0) :
+    polynomialAuxCutoff4 HP.θ x q = 1 := by
+  obtain ⟨hx, hq⟩ := narrow_taskFn_support p hτ h
+  exact polynomialAuxCutoff4_eq_one HP.θ_pos (by linarith [HP.θ_pos]) (by linarith [HP.θ_pos])
 
 /-! ### Truth -/
 
