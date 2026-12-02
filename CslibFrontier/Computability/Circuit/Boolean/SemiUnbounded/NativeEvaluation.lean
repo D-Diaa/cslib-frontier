@@ -316,9 +316,9 @@ private theorem nextLayerTallyBounded_wordLength {tally : Option LayerScanTally}
     have hcSize := Nat.size_le_size hc
     have htSize := Nat.size_le_size ht
     rw [encOption_some, List.length_cons]
-    change (encPair encNat (encPair encNat (encOption encNat))
+    change (encProd encNat (encProd encNat (encOption encNat))
       (tally.count, tally.total, tally.targetWeight)).length + 1 ≤ _
-    simp only [length_encPair, length_encNat_eq_size, hz, encOption_none, List.length_nil]
+    simp only [length_encProd, length_encNat_eq_size, hz, encOption_none, List.length_nil]
     omega
 
 private theorem nextLayerMinimumBounded_wordLength {best : Option OrMinimum} {cap : ℕ}
@@ -331,8 +331,8 @@ private theorem nextLayerMinimumBounded_wordLength {best : Option OrMinimum} {ca
     have hw : best.weight.size ≤ (3 * cap).size := Nat.size_le_size (h.trans (by omega))
     have hBit : (encBool best.tied).length = 1 := by cases best.tied <;> rfl
     rw [encOption_some, List.length_cons]
-    change (encPair encNat encBool (best.weight, best.tied)).length + 1 ≤ _
-    simp only [length_encPair, length_encNat_eq_size, hBit]
+    change (encProd encNat encBool (best.weight, best.tied)).length + 1 ≤ _
+    simp only [length_encProd, length_encNat_eq_size, hBit]
     omega
 
 private theorem NextLayerState.nativeBounded_wordLength {N cap : ℕ}
@@ -363,7 +363,7 @@ private theorem NextLayerState.nativeBounded_wordLength {N cap : ℕ}
       rw [hWord]
       change (encNextLayerPhasePayload (.inr (.inl (child.val, weight)))).length ≤ _
       simp only [encNextLayerPhasePayload, encSum_inr, encSum_inl, List.length_cons,
-        length_encPair, length_encNat_eq_size]
+        length_encProd, length_encNat_eq_size]
       omega
     | orChildren cursor own best =>
       rw [hP] at hPhase
@@ -375,16 +375,16 @@ private theorem NextLayerState.nativeBounded_wordLength {N cap : ℕ}
         simp [NextLayerState.mapIndex, hP]
       rw [hWord]
       change (encNextLayerPhasePayload (.inr (.inr ⟨cursor, own, best⟩))).length ≤ _
-      change (encSum encUnit (encSum (encPair encNat encNat)
-        (encPair encNat (encPair encNat (encOption encOrMinimum))))
+      change (encSum encUnit (encSum (encProd encNat encNat)
+        (encProd encNat (encProd encNat (encOption encOrMinimum))))
         (.inr (.inr (cursor, own, best)))).length ≤ _
       simp only [encSum_inr, List.length_cons,
-        length_encPair, length_encNat_eq_size]
+        length_encProd, length_encNat_eq_size]
       omega
   rw [encOption_some, List.length_cons]
-  change (encPair encNat (encPair (encOption encNativeLayerTally) encNextLayerPhase)
+  change (encProd encNat (encProd (encOption encNativeLayerTally) encNextLayerPhase)
     (state.parent, state.tally, (state.mapIndex Fin.val).phase)).length + 1 ≤ _
-  simp only [length_encPair, length_encNat_eq_size]
+  simp only [length_encProd, length_encNat_eq_size]
   omega
 
 
@@ -398,10 +398,10 @@ private theorem LayerSweepRequest.controllerWordLength {N cap layers : ℕ} (r :
   have hG := Nat.size_le_size hTarget
   have hCountSize := Nat.size_le_size hCount
   have hTotalSize := Nat.size_le_size hTotal
-  change (encPair encNat (encPair encNat (encPair encNat (encPair encBits
-      (encPair encNat encNat))))
+  change (encProd encNat (encProd encNat (encProd encNat (encProd encBits
+      (encProd encNat encNat))))
     (r.limit, r.level, r.target, r.seed, r.expectedCount, r.expectedTotal)).length ≤ _
-  simp only [length_encPair, length_encNat_eq_size, encBits_apply]
+  simp only [length_encProd, length_encNat_eq_size, encBits_apply]
   omega
 
 /-- A uniform logarithmic width covers the framed context and every reachable controller state. -/
@@ -437,9 +437,9 @@ private theorem exists_compiledControllerWordFactor (count cap layers : ℕ → 
   change r.seed.length ≤ seedFactor * (n.log2 + 1) at hSeedSize
   have hReq := r.controllerWordLength hLimit hLevel hTarget hCount hTotal
   have hNext := state.nativeBounded_wordLength hState
-  change (encPair encLayerSweepRequest (encOption encNextLayerState)
+  change (encProd encLayerSweepRequest (encOption encNextLayerState)
     ⟨r, some (state.mapIndex Fin.val)⟩).length ≤ _
-  simp only [length_encPair, Nat.add_mul, Nat.mul_assoc]
+  simp only [length_encProd, Nat.add_mul, Nat.mul_assoc]
   omega
 
 end CompiledControllerBounds
@@ -2428,7 +2428,7 @@ private theorem layerAdvanceBank_ready {core capacity k q : ℕ} {S : Type}
 
 open MultiTapeTM in
 /-- The framed completion word followed by the retained request. -/
-private abbrev encLayerCompletionQuery := encPair encLayerControllerTally encLayerSweepRequest
+private abbrev encLayerCompletionQuery := encProd encLayerControllerTally encLayerSweepRequest
 
 /-- Between seeds, replace the prior request by a base-layer request.
 The boot request has a nonzero target and already contains the first seed. -/
@@ -2473,7 +2473,7 @@ open MultiTapeTM MultiTapeTM.ComputableInSpace in
 private theorem layerRestartRequest_inSpace :
     ComputableInSpace layerRestartRequest encLayerCompletionQuery encLayerSweepRequest
       (fun p => (encLayerCompletionQuery p).length) := by
-  let payload := encPair encLayerSweepRequest encNativeLayerTally
+  let payload := encProd encLayerSweepRequest encNativeLayerTally
   have h := budget_id (enc := payload) (.refl _)
   have hStep := encLayerSweepRequest_mk_budget (encLayerSweepRequest_limit_budget h.fst')
     (budget_natSucc (encLayerSweepRequest_level_budget h.fst'))
@@ -3136,9 +3136,9 @@ private theorem exists_nativeLayerRequestThenRestart {A : Type}
       (none : Option (layerMachineState update)) hTally
   let L := (encA a).length.log2 + 1
   have hOldSize : oldWord.length ≤ factor * L := by
-    change (encPair encLayerControllerTally encLayerSweepRequest
+    change (encProd encLayerControllerTally encLayerSweepRequest
       (some tally, context)).length ≤ factor * L at hSize
-    rw [length_encPair] at hSize
+    rw [length_encProd] at hSize
     change 2 * oldWord.length + 1 + (encLayerSweepRequest context).length ≤ factor * L at hSize
     omega
   have hRestart := hRestartExact.mono (larger := restartClock) (by
@@ -5276,18 +5276,18 @@ private theorem exists_compiledLayerAdvanceWordFactor (count cap layers : ℕ �
   let cursor : ℕ := count n
   let tag := encLayerControllerTally (some tally)
   let request := encLayerSweepRequest r
-  change (encPair encLayerSweepRequest (encOption encNextLayerState)
+  change (encProd encLayerSweepRequest (encOption encNextLayerState)
     ⟨r, some (state.mapIndex Fin.val)⟩).length ≤ _ at hLen
-  change (encPair encLayerControllerTally encLayerSweepRequest (some tally, r)).length ≤ _
-  rw [length_encPair] at hLen ⊢
+  change (encProd encLayerControllerTally encLayerSweepRequest (some tally, r)).length ≤ _
+  rw [length_encProd] at hLen ⊢
   have hCarries : tag.length ≤
       (encOption encNextLayerState (some (state.mapIndex Fin.val))).length := by
     change _ ≤ (encOption encNextLayerState (some ⟨cursor, tally, .inspect⟩)).length
     rw [encOption_some, List.length_cons]
     change (encOption (encOption encNativeLayerTally) (some tally)).length ≤
-      (encPair encNat (encPair (encOption encNativeLayerTally) encNextLayerPhase)
+      (encProd encNat (encProd (encOption encNativeLayerTally) encNextLayerPhase)
         (cursor, tally, .inspect)).length + 1
-    simp only [encOption_some, List.length_cons, length_encPair]
+    simp only [encOption_some, List.length_cons, length_encProd]
     omega
   have hOne : 1 ≤ n.log2 + 1 := Nat.succ_pos _
   change 2 * tag.length + 1 + request.length ≤ _

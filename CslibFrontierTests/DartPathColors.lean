@@ -9,6 +9,7 @@ module
 
 import CslibFrontier.Computability.Complexity.Problems.Graph.ClosedPassages.ConnectedPaths
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.CrossingParityColors
+import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.HananiTutte
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Rotation
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.SeparatingPairOrder
 import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Subdrawing
@@ -337,6 +338,48 @@ example :
     · exact ⟨rfl, inside 1 rfl⟩
     · exact ⟨rfl, inside 4 rfl⟩
 
+-- With the subdivided arm as the reference piece, the two parallel direct pieces
+-- occur separately. The blocks in opposite orders give the entire terminal successors.
+example :
+    let K := G.toSimpleGraph.induce {w | w ≠ 0 ∧ w ≠ 1}
+    let C := K.connectedComponentMk two
+    let pieces := G.separatorPieces 0 one
+    let block (cut : Dart G) (p : ↥pieces) :=
+      (rotation.sourceTail cut).filter (fun d => decide (d.1 ∈ G.separatorPieceEdges 0 one p.val))
+    let reads (word : List (Dart G)) (z : ℕ) :=
+      word.Nodup ∧ ∀ d : Dart G, d.vertex = z → word.formPerm d = rotation.rotate d
+    ∃ (ref : ↥pieces) (a b : ↥pieces → Dart G) (order : List ↥pieces),
+      ref.val = .inl C ∧ order.Nodup ∧
+        Sum.inr 2 ∈ order.map Subtype.val ∧ Sum.inr 3 ∈ order.map Subtype.val ∧
+        reads (block b₀ ref ++ order.flatMap (block (a ref))) 0 ∧
+        reads (order.reverse.flatMap (block (b ref)) ++ block b₁ ref) 1 := by
+  intro K C pieces block reads
+  have hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices := by decide
+  obtain ⟨D, hD, hR⟩ := rotation.exists_polygonalDrawing hG rotation_genus_zero
+  have hreg := hD.hasRegularContacts (RotationSystem.vertex_mem hG) (by decide)
+  have heven : D.EvenCrossings (fun _ => True) :=
+    fun _ _ hne _ => crossingParity_of_embedding hD hne
+  let ref : ↥pieces := ⟨.inl C, (G.mem_separatorPieces_component 0 one C).mpr
+    ⟨two, rfl, by decide⟩⟩
+  obtain ⟨a, b, order, _, hn, horder, ha, hb⟩ :=
+    hreg.exists_separatorPiece_order hD.simple hR hD.vertices_injective hG heven
+      two_connected one (by decide) (by decide) ref
+  have direct_mem (e : Fin G.edges.length) (he : .inr e ∈ pieces) :
+      Sum.inr e ∈ order.map Subtype.val := by
+    let p : ↥pieces := ⟨.inr e, he⟩
+    refine List.mem_map.mpr ⟨p, (horder p).mpr ?_, rfl⟩
+    intro h
+    cases congrArg Subtype.val h
+  have edgeTwo : Sum.inr 2 ∈ pieces := (G.mem_separatorPieces_edge 0 one 2).mpr (by decide)
+  have outside : (2 : Fin G.edges.length) ∉ G.separatorPieceEdges 0 one ref.val := by
+    have hdisj := disjoint_separatorPieceEdges one hG ref.property edgeTwo (by
+      intro h
+      cases h)
+    exact fun h => Finset.disjoint_left.mp hdisj h (Finset.mem_singleton_self 2)
+  exact ⟨ref, a, b, order, rfl, hn,
+    direct_mem 2 edgeTwo, direct_mem 3 ((G.mem_separatorPieces_edge 0 one 3).mpr (by decide)),
+    ha trivial b₀ (by decide) outside, hb trivial b₁ (by decide) outside⟩
+
 private def spurComponents (k : Fin 3) : Option awayPair.ConnectedComponent :=
   if k = 0 then some armComponent else none
 
@@ -476,5 +519,29 @@ example :
         crossingParity_of_embedding hD (hindex.ne (fun he => hbo (congrArg Subtype.val he.symm)))]
       rfl
   simpa [anchor, hzero, Bool.add_eq_xor] using hrank a b
+
+-- The diamond has two components off the separating pair 0, 1, and a direct edge between them.
+-- The embedding preserves all four rotations, including the three-dart terminal cycles.
+example :
+    let diamond : Graph := ⟨[0, 1, 2, 3], [(0, 2), (2, 1), (0, 3), (3, 1), (0, 1)]⟩
+    let cert : RotationCertificate := ⟨[8, 2, 1, 7, 0, 6, 5, 9, 4, 3]⟩
+    let r := RotationCertificate.decode diamond cert (by decide)
+    ∃ (E : PolygonalDrawing diamond) (t : RotationSystem diamond),
+      E.IsEmbedding ∧ E.Realizes t ∧ ∀ d, t.rotate d = r.rotate d := by
+  intro diamond cert r
+  have hG : ∀ v ∈ diamond.incidenceVertices, v ∈ diamond.vertices := by decide
+  have hr : r.NumericalGenusZero :=
+    (RotationCertificate.verifyEuler_eq_true_iff (by decide :
+      RotationCertificate.verifyRotation diamond cert = true)).mp (by decide)
+  have simple : ∀ d e : Dart diamond, d.vertex = e.vertex →
+      d.reverse.vertex = e.reverse.vertex → d = e := by decide
+  obtain ⟨D, hD, hR⟩ := r.exists_polygonalDrawing hG hr
+  have hreg := hD.hasRegularContacts (RotationSystem.vertex_mem hG) (by decide)
+  have heven : D.EvenCrossings (fun _ => True) :=
+    fun _ _ hne _ => crossingParity_of_embedding hD hne
+  obtain ⟨E, t, hE, ht, preserve⟩ := hreg.exists_embedding_of_evenCrossings hR hD.simple
+    hD.vertices_injective hG (fun _ d e h =>
+      Subtype.ext (simple d.val e.val (d.property.trans e.property.symm) h)) heven
+  exact ⟨E, t, hE, ht, fun d => preserve d trivial⟩
 
 end CslibFrontierTests.DartPathColors

@@ -332,7 +332,7 @@ example :
 open Turing.MultiTapeTM in
 example (request : LayerSweepRequest) (state : Option (NextLayerState ℕ)) :
     encLayerControllerRegisters ⟨request, state⟩ =
-      encPair encLayerSweepRequest (encOption encNextLayerState) (request, state) := rfl
+      encProd encLayerSweepRequest (encOption encNextLayerState) (request, state) := rfl
 
 -- One stored state prepares the child request and the continuation for its reply.
 open Cslib.Code.JustesenFamily in
@@ -366,7 +366,7 @@ example :
 open Turing.MultiTapeTM in
 example (cursor weight : ℕ) (best : Option OrMinimum) :
     encNextLayerOrPayload ⟨cursor, weight, best⟩ =
-      encPair encNat (encPair encNat (encOption encOrMinimum)) (cursor, weight, best) := rfl
+      encProd encNat (encProd encNat (encOption encOrMinimum)) (cursor, weight, best) := rfl
 
 -- The stored OR query validates both IDs and returns the child's reversed push word.
 example :

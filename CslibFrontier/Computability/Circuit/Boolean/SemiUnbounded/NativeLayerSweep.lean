@@ -2719,7 +2719,7 @@ open MultiTapeTM in
 /-- The controller word contains the framed binary child ID followed by the
 previous-layer context. -/
 private abbrev encLayerSweepRetarget :=
-  encPair encNat encLayerSweepRequest
+  encProd encNat encLayerSweepRequest
 
 open MultiTapeTM MultiTapeTM.ComputableInSpace in
 private theorem layerSweepRetarget_inSpace :
@@ -2782,26 +2782,26 @@ private def LayerCommandContext.prepare (r : LayerCommandContext) :
   | .done tally => .done tally
 
 /-- The retained sweep context is framed before the current action's tagged word. -/
-private abbrev encLayerCommandPreparation := encPair encLayerCommandContext encNextLayerAction
+private abbrev encLayerCommandPreparation := encProd encLayerCommandContext encNextLayerAction
 
 private theorem layerCommandPrepare_inSpace :
     ComputableInSpace (fun p : LayerCommandContext × NextLayerAction ℕ => p.1.prepare p.2)
       encLayerCommandPreparation encLayerControllerCommand
       (fun p => (encLayerCommandPreparation p).length) := by
-  let encQ := encPair encNat encNextLayerResume
+  let encQ := encProd encNat encNextLayerResume
   let encT := encOption encNativeLayerTally
   let encC := encLayerCommandContext
   have hadvance : ComputableInSpace
       (fun p : LayerCommandContext × NextLayerState ℕ => LayerControllerCommand.advance p.2)
-      (encPair encC encNextLayerState) encLayerControllerCommand
-      (fun p => (encPair encC encNextLayerState p).length) :=
+      (encProd encC encNextLayerState) encLayerControllerCommand
+      (fun p => (encProd encC encNextLayerState p).length) :=
     (budget_sumInl (encC := encSum encLayerChildCommand encT)
       (snd encC encNextLayerState)).of_enc_eq fun _ => rfl
   have hchild : ComputableInSpace
       (fun (⟨ctx, target, resume⟩ : LayerCommandContext × (ℕ × NextLayerResume ℕ)) =>
         ctx.prepare (.query target resume))
-      (encPair encC encQ) encLayerControllerCommand (fun p => (encPair encC encQ p).length) := by
-    have h := budget_id (enc := encPair encC encQ) (.refl _)
+      (encProd encC encQ) encLayerControllerCommand (fun p => (encProd encC encQ p).length) := by
+    have h := budget_id (enc := encProd encC encQ) (.refl _)
     have hresume := encLayerReplyContext_mk_budget (encLayerCommandContext_parent_budget h.fst')
       (encLayerCommandContext_tally_budget h.fst') h.snd'.snd'
     have hreq := budget_comp_linear layerSweepRetarget_inSpace
@@ -2810,7 +2810,7 @@ private theorem layerCommandPrepare_inSpace :
       (encLayerChildCommand_mk_budget hresume hreq))).of_enc_eq fun _ => rfl
   have hdone : ComputableInSpace
       (fun p : LayerCommandContext × Option LayerScanTally => LayerControllerCommand.done p.2)
-      (encPair encC encT) encLayerControllerCommand (fun p => (encPair encC encT p).length) :=
+      (encProd encC encT) encLayerControllerCommand (fun p => (encProd encC encT p).length) :=
     (budget_sumInr (encB := encNextLayerState) (budget_sumInr (encB := encLayerChildCommand)
       (snd encC encT))).of_enc_eq fun _ => rfl
   refine ((sumElimSnd hadvance (sumElimSnd hchild hdone)).of_encIn_eq
@@ -2891,7 +2891,7 @@ private theorem exists_compiledLayerCommandQuery {A : Type} (encA : A ↪ List B
   have hprogram : ComputableInSpace
       (fun p : LayerControllerRegisters × A =>
         p.1.request.command (circuit p) (Nat.zero_lt_succ _) p.1.state)
-      (encPair encR encA) (encOption encLayerControllerCommand) budget :=
+      (encProd encR encA) (encOption encLayerControllerCommand) budget :=
     (budget_ite (budget_optionIsSome hsuspended) (budget_optionSome hcommand)
       (budget_const none)).of_enc_eq fun p => by
       obtain ⟨⟨_, _ | _⟩, _⟩ := p <;> rfl
@@ -3581,23 +3581,23 @@ private def LayerSweepRequest.entryWord (r : LayerSweepRequest) : LayerSweepEntr
   | .replayWeight => encReplayWeightState ⟨r.seed, 0⟩
   | .cursor => encLayerScanRegisters (initialLayerScanRegisters r.limit r.level r.target)
   | .guard => encBool (decide (0 < r.limit))
-  | .expectedTally => encPair encNat encNat (r.expectedCount, r.expectedTotal)
+  | .expectedTally => encProd encNat encNat (r.expectedCount, r.expectedTotal)
 
 open MultiTapeTM in
 private theorem LayerSweepRequest.length_le (r : LayerSweepRequest) :
     (encLayerSweepRequest r).length ≤
       (encLayerScanRegisters (initialLayerScanRegisters r.limit r.level r.target)).length +
         (encReplayWeightState ⟨r.seed, 0⟩).length +
-        (encPair encNat encNat (r.expectedCount, r.expectedTotal)).length := by
-  change (encPair encNat (encPair encNat (encPair encNat (encPair encBits
-      (encPair encNat encNat))))
+        (encProd encNat encNat (r.expectedCount, r.expectedTotal)).length := by
+  change (encProd encNat (encProd encNat (encProd encNat (encProd encBits
+      (encProd encNat encNat))))
       (r.limit, r.level, r.target, r.seed, r.expectedCount, r.expectedTotal)).length ≤
-    (encPair encNat (encPair encNat (encPair encNat (encPair encNat
-      (encPair encNat (encPair encNat (encOption encNat))))))
+    (encProd encNat (encProd encNat (encProd encNat (encProd encNat
+      (encProd encNat (encProd encNat (encOption encNat))))))
       (r.limit, 0, r.level, r.target, 0, 0, none)).length +
-    (encPair encBits encNat (r.seed, 0)).length +
-    (encPair encNat encNat (r.expectedCount, r.expectedTotal)).length
-  simp only [length_encPair]
+    (encProd encBits encNat (r.seed, 0)).length +
+    (encProd encNat encNat (r.expectedCount, r.expectedTotal)).length
+  simp only [length_encProd]
   omega
 
 open MultiTapeTM MultiTapeTM.ComputableInSpace in
@@ -4386,7 +4386,7 @@ private theorem compiledLayerScan_of_width
           (h.bounded.record hlt htotal)
         have hpair : (encLayerScanRecord (weight, r)).length ≤ 3 * width + 1 := by
           change (encReplayWeightState weight).length ≤ width at hl
-          simp only [encLayerScanRecord, length_encPair]
+          simp only [encLayerScanRecord, length_encProd]
           omega
         obtain ⟨ht, hp⟩ := layerRecord_bounds weight r width queryClock querySpace
           (m - (kr + 1 + 1)) replayRadius hl hw ha
@@ -4800,10 +4800,10 @@ private theorem NativeLayerScanData.close_runBranch
       (encLayerTallyComparison ⟨r, expectedCount, expectedTotal⟩)
       (LayerTallyComparison.replyWord ⟨r, expectedCount, expectedTotal⟩) clock space)
     (hactual : (encLayerScanRegisters r).length ≤ width)
-    (hexpected : (encPair encNat encNat (expectedCount, expectedTotal)).length ≤ width) :
+    (hexpected : (encProd encNat encNat (expectedCount, expectedTotal)).length ≤ width) :
     let base := core + 2
     let m := base + 4 + capacity
-    let expected := encPair encNat encNat (expectedCount, expectedTotal)
+    let expected := encProd encNat encNat (expectedCount, expectedTotal)
     let answer := LayerTallyComparison.replyWord ⟨r, expectedCount, expectedTotal⟩
     let live := appendLayerTallyTape cfg expected
     let machine := closeNativeLayerScan (base := base) tm h
@@ -6229,10 +6229,10 @@ private theorem checkedNativeLayerSweep_correct
           (encReplayWeightState ⟨seed, total⟩).length ≤ width) ∧
         ReplayBufferedQuery tm input (encLayerTallyComparison ⟨r, expectedCount, expectedTotal⟩)
           (LayerTallyComparison.replyWord ⟨r, expectedCount, expectedTotal⟩) clock space)
-    (hexpected : (encPair encNat encNat (expectedCount, expectedTotal)).length ≤ width) :
+    (hexpected : (encProd encNat encNat (expectedCount, expectedTotal)).length ≤ width) :
     let m := core + 2 + 4 + capacity
     let lift := layerAppendEmbedding m
-    let expected := encPair encNat encNat (expectedCount, expectedTotal)
+    let expected := encProd encNat encNat (expectedCount, expectedTotal)
     let checked := checkedNativeLayerSweep sweep status tm h
     let start := Sequential.left (runIfLayerStepSucceeded (lift status) (closeNativeLayerScan tm h))
       (appendLayerTallyTape cfg expected)
@@ -6414,7 +6414,7 @@ private theorem checkedNativeLayerSweep_unique
     let m := core + 2 + 4 + capacity
     let lift := layerAppendEmbedding m
     let cursor := layerFrameLayout (core + 2) capacity 1
-    let expected := encPair encNat encNat (expectedCount, expectedTotal)
+    let expected := encProd encNat encNat (expectedCount, expectedTotal)
     let checked := checkedNativeLayerSweep sweep status tm h
     let start := Sequential.left (runIfLayerStepSucceeded (lift status) (closeNativeLayerScan tm h))
       (appendLayerTallyTape cfg expected)
@@ -7559,7 +7559,7 @@ private theorem NativeLayerReplyReady.success {k m : ℕ} {Q S : Type}
       tapeOfList (encLayerWeightReply (some answer)) := ready.packed.words 3
   have hLen : (encLayerWeightReply (some answer)).length ≤ width := by
     have hh := ready.inputWidth
-    simp only [encLayerReplyInput, length_encPair] at hh
+    simp only [encLayerReplyInput, length_encProd] at hh
     omega
   exact nativeLayerSweepObserve_of_reply cfg status (bank.registers 3) width answer
     ((nativeLayerScanGuard_test status _ cfg).mp hGuard) hWord hLen
@@ -9138,7 +9138,7 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
     have hInput : (encLayerReplyInput p).length ≤ replyInputFactor * L := by
       have hReply := (reads before mid hm).width_le
       change (encLayerWeightReply (some weight)).length ≤ wordFactor * L at hReply
-      simp only [encLayerReplyInput, length_encPair, p]
+      simp only [encLayerReplyInput, length_encProd, p]
       dsimp only [replyInputFactor]
       simp only [Nat.add_mul, Nat.mul_assoc, Nat.one_mul]
       omega

@@ -631,7 +631,7 @@ private theorem layerQueryPadding_polynomiallyBounded (factor : ℕ) :
 
 open MultiTapeTM in
 private def packedLayerUpdateClock (first old answer : List Bool) (clock : ℕ) : ℕ :=
-  let word := encPair encBits encBits (first, old)
+  let word := encProd encBits encBits (first, old)
   let packing := 6 * first.length + 15 +
     ((delimit first).length + 1 + ((delimit first).length + 2))
   let framing := 6 * word.length + 15
@@ -642,7 +642,7 @@ private def packedLayerUpdateClock (first old answer : List Bool) (clock : ℕ) 
 open MultiTapeTM in
 private def packedLayerUpdateRadius (first old answer : List Bool)
     (extra space radius : ℕ) : ℕ :=
-  let word := encPair encBits encBits (first, old)
+  let word := encProd encBits encBits (first, old)
   let packing := 6 * first.length + 15 +
     ((delimit first).length + 1 + ((delimit first).length + 2))
   let framing := 6 * word.length + 15
@@ -659,7 +659,7 @@ private theorem packedLayerUpdate_bounds (first old answer : List Bool)
       packedLayerUpdateRadius first old answer extra space radius ≤
         radius + space + extra + layerQueryPadding width := by
   simp only [packedLayerUpdateClock, packedLayerUpdateRadius, layerQueryPadding,
-    replayReplyClearClock, length_delimit, length_encPair, encBits_apply]
+    replayReplyClearClock, length_delimit, length_encProd, encBits_apply]
   omega
 
 open MultiTapeTM in
@@ -673,7 +673,7 @@ private theorem updatePackedReplayRegister_runBranch {k m : ℕ} {Q : Type}
     (hstate : copy 0 = regs 3) (hsource : copy 1 = query (Fin.last k).castSucc)
     (hscratch : copy 2 = regs 2)
     (first old answer : List Bool) (clock space : ℕ)
-    (hbuffered : ReplayBufferedQuery tm input (encPair encBits encBits (first, old)) answer
+    (hbuffered : ReplayBufferedQuery tm input (encProd encBits encBits (first, old)) answer
       clock space)
     (cells : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ) (stack : List Bool)
     (hblank : ∀ i : Fin (k + 1), cells (query i.castSucc) = fun _ => none)
@@ -692,7 +692,7 @@ private theorem updatePackedReplayRegister_runBranch {k m : ℕ} {Q : Type}
           |out.tapes.workTapePos i| ≤
             (packedLayerUpdateRadius first old answer (m - (k + 1 + 1)) space r : ℕ) := by
   intro raw done machine start
-  let word := encPair encBits encBits (first, old)
+  let word := encProd encBits encBits (first, old)
   let pre := delimit word
   let packing := 6 * first.length + 15 +
     ((delimit first).length + 1 + ((delimit first).length + 2))
@@ -894,7 +894,7 @@ private theorem updatePackedReplayRegister_fromCfg {k m : ℕ} {Q S : Type}
     (hstate : copy 0 = regs 3) (hsource : copy 1 = query (Fin.last k).castSucc)
     (hscratch : copy 2 = regs 2)
     (first old answer : List Bool) (clock space : ℕ)
-    (hquery : ReplayBufferedQuery tm input (encPair encBits encBits (first, old))
+    (hquery : ReplayBufferedQuery tm input (encProd encBits encBits (first, old))
       answer clock space)
     (cfg : AuxPDA.Cfg m Bool Bool S input)
     (hready : PackedReplayRegistersReady regs cfg first old)
@@ -970,8 +970,8 @@ private theorem updateEncodedReplayRegister_fromCfg {k m : ℕ} {Q R V O S : Typ
     (hscratch : copy 2 = regs 2)
     (encR : R ↪ List Bool) (encV : V ↪ List Bool) (encO : O ↪ List Bool)
     (p : R × V) (value : O) (clock space width : ℕ)
-    (hquery : ReplayBufferedQuery tm input (encPair encR encV p) (encO value) clock space)
-    (hword : (encPair encR encV p).length ≤ width) (hanswer : (encO value).length ≤ width)
+    (hquery : ReplayBufferedQuery tm input (encProd encR encV p) (encO value) clock space)
+    (hword : (encProd encR encV p).length ≤ width) (hanswer : (encO value).length ≤ width)
     (cfg : AuxPDA.Cfg m Bool Bool S input)
     (hready : PackedReplayRegistersReady regs cfg (encR p.1) (encV p.2))
     (hblank : ∀ i : Fin (k + 1), cfg.tapes.workTapes (query i.castSucc) = fun _ => none)
@@ -991,7 +991,7 @@ private theorem updateEncodedReplayRegister_fromCfg {k m : ℕ} {Q R V O S : Typ
             (radius + space + (m - (k + 1 + 1)) + layerQueryPadding width : ℕ) := by
   intro machine start data final
   have hlength : 2 * (encR p.1).length + 1 + (encV p.2).length ≤ width := by
-    simpa only [length_encPair] using hword
+    simpa only [length_encProd] using hword
   have hf : (encR p.1).length ≤ width := by omega
   have ho : (encV p.2).length ≤ width := by omega
   have bounds (radius : ℕ) := packedLayerUpdate_bounds (encR p.1) (encV p.2) (encO value)
@@ -1125,17 +1125,17 @@ private theorem LayerScanRegisters.Bounded.length_le {r : LayerScanRegisters} {b
     | some weight =>
       rw [encOption_some, List.length_cons, length_encNat_eq_size]
       exact Nat.succ_le_succ (Nat.size_le_size (h.2.2.2 weight (by simp [he])))
-  change (encPair encNat (encPair encNat (encPair encNat (encPair encNat
-    (encPair encNat (encPair encNat (encOption encNat))))))
+  change (encProd encNat (encProd encNat (encProd encNat (encProd encNat
+    (encProd encNat (encProd encNat (encOption encNat))))))
     (r.limit, r.cursor, r.layer, r.target,
       r.tally.count, r.tally.total, r.tally.targetWeight)).length ≤ _
-  simp only [length_encPair, length_encNat_eq_size]
+  simp only [length_encProd, length_encNat_eq_size]
   omega
 
 open MultiTapeTM in
 /-- The framed seed/total word left by replay, followed by the live scan registers. -/
 private abbrev encLayerScanRecord :=
-  encPair encReplayWeightState encLayerScanRegisters
+  encProd encReplayWeightState encLayerScanRegisters
 
 open MultiTapeTM MultiTapeTM.ComputableInSpace in
 private theorem layerSkip_inSpace :
@@ -1960,7 +1960,7 @@ private enc_structure encNextLayerOrPayload : NextLayerOrPayload where
   cursor : encNat, weight : encNat, best : (encOption encOrMinimum)
 
 private abbrev encNextLayerPhasePayload :=
-  encSum encUnit (encSum (encPair encNat encNat) encNextLayerOrPayload)
+  encSum encUnit (encSum (encProd encNat encNat) encNextLayerOrPayload)
 
 private def nextLayerPhasePayload : NextLayerPhase ℕ ↪ Unit ⊕ ((ℕ × ℕ) ⊕ NextLayerOrPayload) :=
   ⟨(fun
@@ -1982,7 +1982,7 @@ private enc_structure encNextLayerState : NextLayerState ℕ where
   parent : encNat, tally : (encOption encNativeLayerTally), phase : encNextLayerPhase
 
 private abbrev encNextLayerResumePayload :=
-  encSum encNat (encSum (encPair encNat encNat) encNextLayerOrPayload)
+  encSum encNat (encSum (encProd encNat encNat) encNextLayerOrPayload)
 
 private def nextLayerResumePayload : NextLayerResume ℕ ↪ ℕ ⊕ ((ℕ × ℕ) ⊕ NextLayerOrPayload) :=
   ⟨(fun
@@ -2008,7 +2008,7 @@ private enc_structure encLayerReplyContext : LayerReplyContext where
   parent : encNat, tally : (encOption encNativeLayerTally), resume : encNextLayerResume
 
 /-- The framed controller registers followed by the sweep's exact tagged reply word. -/
-private abbrev encLayerReplyInput := encPair encLayerReplyContext encLayerWeightReply
+private abbrev encLayerReplyInput := encProd encLayerReplyContext encLayerWeightReply
 
 private def LayerReplyContext.advance (ctx : LayerReplyContext) (answer : Option ℕ) :
     NextLayerState ℕ :=
@@ -2027,9 +2027,9 @@ private theorem applyLayerReply_of_indexed {N : ℕ}
 
 private theorem nextOrMinimum_inSpace :
     ComputableInSpace (fun p : Option OrMinimum × Option ℕ => OrMinimum.step p.1 p.2)
-      (encPair (encOption encOrMinimum) (encOption encNat)) (encOption encOrMinimum)
-      (fun p => (encPair (encOption encOrMinimum) (encOption encNat) p).length) := by
-  have h := budget_id (enc := encPair (encOption encOrMinimum) (encOption encNat)) (.refl _)
+      (encProd (encOption encOrMinimum) (encOption encNat)) (encOption encOrMinimum)
+      (fun p => (encProd (encOption encOrMinimum) (encOption encNat) p).length) := by
+  have h := budget_id (enc := encProd (encOption encOrMinimum) (encOption encNat)) (.refl _)
   have hm := h.fst'
   have hc := h.snd'
   have old := budget_optionGetD (⟨0, false⟩ : OrMinimum) hm
@@ -2048,9 +2048,9 @@ private theorem nextOrMinimum_inSpace :
 private theorem nextLayerTallyAdd_inSpace :
     ComputableInSpace
       (fun p : Option LayerScanTally × Option ℕ => LayerScanTally.extendNext p.1 (some p.2))
-      (encPair (encOption encNativeLayerTally) (encOption encNat)) (encOption encNativeLayerTally)
-      (fun p => (encPair (encOption encNativeLayerTally) (encOption encNat) p).length) := by
-  have h := budget_id (enc := encPair (encOption encNativeLayerTally) (encOption encNat)) (.refl _)
+      (encProd (encOption encNativeLayerTally) (encOption encNat)) (encOption encNativeLayerTally)
+      (fun p => (encProd (encOption encNativeLayerTally) (encOption encNat) p).length) := by
+  have h := budget_id (enc := encProd (encOption encNativeLayerTally) (encOption encNat)) (.refl _)
   have ht := h.fst'
   have hw := h.snd'
   have old := budget_optionGetD (⟨0, 0, none⟩ : LayerScanTally) ht
@@ -2090,14 +2090,14 @@ private theorem nextLayerOrChildren_budget {A : Type} {enc : A ↪ List Bool} {B
     ComputableInSpace
       (fun p => NextLayerPhase.orChildren (Index := ℕ) (cursor p) (weight p) (best p))
       enc encNextLayerPhase B := by
-  exact (budget_sumInr (encB := encUnit) (budget_sumInr (encB := encPair encNat encNat)
+  exact (budget_sumInr (encB := encUnit) (budget_sumInr (encB := encProd encNat encNat)
     (encNextLayerOrPayload_mk_budget hc hw hb))).of_enc_eq fun _ => rfl
 
 private theorem recordNextLayerReply_inSpace :
     ComputableInSpace (fun p : LayerReplyRegisters × ℕ => p.1.advance (.record p.2))
-      (encPair encLayerReplyRegisters encNat) encNextLayerState
-      (fun p => (encPair encLayerReplyRegisters encNat p).length) := by
-  have h := budget_id (enc := encPair encLayerReplyRegisters encNat) (.refl _)
+      (encProd encLayerReplyRegisters encNat) encNextLayerState
+      (fun p => (encProd encLayerReplyRegisters encNat p).length) := by
+  have h := budget_id (enc := encProd encLayerReplyRegisters encNat) (.refl _)
   have hp := encLayerReplyRegisters_parent_budget h.fst'
   have ht := encLayerReplyRegisters_tally_budget h.fst'
   have ha := encLayerReplyRegisters_answer_budget h.fst'
@@ -2114,9 +2114,9 @@ private theorem andNextLayerReply_inSpace :
     ComputableInSpace
       (fun (⟨regs, child, weight⟩ : LayerReplyRegisters × (ℕ × ℕ)) =>
         regs.advance (.andFirst child weight))
-      (encPair encLayerReplyRegisters (encPair encNat encNat)) encNextLayerState
-      (fun p => (encPair encLayerReplyRegisters (encPair encNat encNat) p).length) := by
-  have h := budget_id (enc := encPair encLayerReplyRegisters (encPair encNat encNat)) (.refl _)
+      (encProd encLayerReplyRegisters (encProd encNat encNat)) encNextLayerState
+      (fun p => (encProd encLayerReplyRegisters (encProd encNat encNat) p).length) := by
+  have h := budget_id (enc := encProd encLayerReplyRegisters (encProd encNat encNat)) (.refl _)
   have hp := encLayerReplyRegisters_parent_budget h.fst'
   have ht := encLayerReplyRegisters_tally_budget h.fst'
   have ha := encLayerReplyRegisters_answer_budget h.fst'
@@ -2139,9 +2139,9 @@ private theorem orNextLayerReply_inSpace :
     ComputableInSpace
       (fun p : LayerReplyRegisters × NextLayerOrPayload =>
         p.1.advance (.orChild p.2.cursor p.2.weight p.2.best))
-      (encPair encLayerReplyRegisters encNextLayerOrPayload) encNextLayerState
-      (fun p => (encPair encLayerReplyRegisters encNextLayerOrPayload p).length) := by
-  have h := budget_id (enc := encPair encLayerReplyRegisters encNextLayerOrPayload) (.refl _)
+      (encProd encLayerReplyRegisters encNextLayerOrPayload) encNextLayerState
+      (fun p => (encProd encLayerReplyRegisters encNextLayerOrPayload p).length) := by
+  have h := budget_id (enc := encProd encLayerReplyRegisters encNextLayerOrPayload) (.refl _)
   have hp := encLayerReplyRegisters_parent_budget h.fst'
   have ht := encLayerReplyRegisters_tally_budget h.fst'
   have ha := encLayerReplyRegisters_answer_budget h.fst'
@@ -2155,19 +2155,19 @@ private theorem orNextLayerReply_inSpace :
 
 private theorem advanceLayerReply_inSpace :
     ComputableInSpace (fun p : LayerReplyContext × Option ℕ => p.1.advance p.2)
-      (encPair encLayerReplyContext (encOption encNat)) encNextLayerState
-      (fun p => (encPair encLayerReplyContext (encOption encNat) p).length) := by
+      (encProd encLayerReplyContext (encOption encNat)) encNextLayerState
+      (fun p => (encProd encLayerReplyContext (encOption encNat) p).length) := by
   have branches : ComputableInSpace
       (fun p : LayerReplyRegisters × NextLayerResume ℕ => p.1.advance p.2)
-      (encPair encLayerReplyRegisters encNextLayerResume) encNextLayerState
-      (fun p => (encPair encLayerReplyRegisters encNextLayerResume p).length) := by
+      (encProd encLayerReplyRegisters encNextLayerResume) encNextLayerState
+      (fun p => (encProd encLayerReplyRegisters encNextLayerResume p).length) := by
     refine ((sumElimSnd recordNextLayerReply_inSpace
       (sumElimSnd andNextLayerReply_inSpace orNextLayerReply_inSpace)).of_encIn_eq
       (fun p : LayerReplyRegisters × NextLayerResume ℕ => (p.1, nextLayerResumePayload p.2))
       (fun _ => rfl)).of_enc_eq ?_
     rintro ⟨_, resume⟩
     cases resume <;> rfl
-  have h := budget_id (enc := encPair encLayerReplyContext (encOption encNat)) (.refl _)
+  have h := budget_id (enc := encProd encLayerReplyContext (encOption encNat)) (.refl _)
   have registers := encLayerReplyRegisters_mk_budget
     (encLayerReplyContext_parent_budget h.fst') (encLayerReplyContext_tally_budget h.fst') h.snd'
   exact (budget_comp_linear branches
@@ -2205,7 +2205,7 @@ open MultiTapeTM MultiTapeTM.ComputableInSpace
 
 private abbrev encNextLayerActionPayload :=
   encSum encNextLayerState
-    (encSum (encPair encNat encNextLayerResume) (encOption encNativeLayerTally))
+    (encSum (encProd encNat encNextLayerResume) (encOption encNativeLayerTally))
 
 private abbrev NextLayerActionPayload :=
   NextLayerState ℕ ⊕ ((ℕ × NextLayerResume ℕ) ⊕ Option LayerScanTally)
@@ -2250,7 +2250,7 @@ private theorem nextLayerAdvance_budget {A : Type} {enc : A ↪ List Bool} {B : 
     {next : A → NextLayerState ℕ} (hn : ComputableInSpace next enc encNextLayerState B) :
     ComputableInSpace (fun a => NextLayerAction.advance (next a)) enc encNextLayerAction B :=
   (budget_sumInl
-    (encC := encSum (encPair encNat encNextLayerResume) (encOption encNativeLayerTally))
+    (encC := encSum (encProd encNat encNextLayerResume) (encOption encNativeLayerTally))
     hn).of_enc_eq fun _ => rfl
 
 private theorem nextLayerQuery_budget {A : Type} {enc : A ↪ List Bool} {B : A → ℕ}
@@ -2267,7 +2267,7 @@ private theorem nextLayerRecordResume_budget {A : Type} {enc : A ↪ List Bool} 
     {weight : A → ℕ} (hw : ComputableInSpace weight enc encNat B) :
     ComputableInSpace (fun a => NextLayerResume.record (Index := ℕ) (weight a))
       enc encNextLayerResume B :=
-  (budget_sumInl (encC := encSum (encPair encNat encNat) encNextLayerOrPayload) hw).of_enc_eq
+  (budget_sumInl (encC := encSum (encProd encNat encNat) encNextLayerOrPayload) hw).of_enc_eq
     fun _ => rfl
 
 private theorem nextLayerFinishGate_budget {A : Type} {enc : A ↪ List Bool} {B : A → ℕ}
@@ -2288,8 +2288,8 @@ private theorem nextLayerFinishGate_budget {A : Type} {enc : A ↪ List Bool} {B
 private theorem nextLayerInspect_inSpace :
     ComputableInSpace (fun p : LayerActionContext × Option (GateKind ℕ) =>
       (p.1.state .inspect).selectActive p.1.count p.2 p.1.weight (fun _ => p.1.child))
-      (encPair encLayerActionContext (encOption (encGateKind encNat))) encNextLayerAction
-      (fun p => (encPair encLayerActionContext (encOption (encGateKind encNat)) p).length) := by
+      (encProd encLayerActionContext (encOption (encGateKind encNat))) encNextLayerAction
+      (fun p => (encProd encLayerActionContext (encOption (encGateKind encNat)) p).length) := by
   let encK := encGateKind encNat
   let encR := encLayerActionContext
   have hid := budget_id (enc := encR) (.refl _)
@@ -2300,28 +2300,28 @@ private theorem nextLayerInspect_inSpace :
       (encLayerActionContext_tally_budget hid) (budget_const (some none))
   have hleaf : ComputableInSpace (fun p : LayerActionContext × Bool => NextLayerAction.advance
       ((p.1.state .inspect).finishGate (some (if p.2 then some p.1.weight else none))))
-      (encPair encR encBool) encNextLayerAction (fun p => (encPair encR encBool p).length) :=
+      (encProd encR encBool) encNextLayerAction (fun p => (encProd encR encBool p).length) :=
     nextLayerFinishGate_budget (encLayerActionContext_parent_budget (fst encR encBool))
       (encLayerActionContext_tally_budget (fst encR encBool))
       (budget_optionSome (budget_ite (snd encR encBool) (budget_optionSome
         (encLayerActionContext_weight_budget (fst encR encBool))) (budget_const none)))
   have hunary : ComputableInSpace (fun p : LayerActionContext × ℕ =>
-      NextLayerAction.query p.2 (.record p.1.weight)) (encPair encR encNat) encNextLayerAction
-      (fun p => (encPair encR encNat p).length) :=
+      NextLayerAction.query p.2 (.record p.1.weight)) (encProd encR encNat) encNextLayerAction
+      (fun p => (encProd encR encNat p).length) :=
     nextLayerQuery_budget (snd encR encNat) (nextLayerRecordResume_budget
       (encLayerActionContext_weight_budget (fst encR encNat)))
-  let encChildren := encPair encNat encNat
+  let encChildren := encProd encNat encNat
   have hbinary : ComputableInSpace (fun (⟨ctx, left, right⟩ : LayerActionContext × (ℕ × ℕ)) =>
       NextLayerAction.query left (.andFirst right ctx.weight))
-      (encPair encR encChildren) encNextLayerAction
-      (fun p => (encPair encR encChildren p).length) := by
-    have h := budget_id (enc := encPair encR encChildren) (.refl _)
+      (encProd encR encChildren) encNextLayerAction
+      (fun p => (encProd encR encChildren p).length) := by
+    have h := budget_id (enc := encProd encR encChildren) (.refl _)
     have res := budget_sumInr (encB := encNat) (budget_sumInl (encC := encNextLayerOrPayload)
       (budget_prod h.snd'.snd' (encLayerActionContext_weight_budget h.fst')))
     exact nextLayerQuery_budget h.snd'.fst' (res.of_enc_eq fun _ => rfl)
   have hor : ComputableInSpace (fun p : LayerActionContext × Unit =>
       NextLayerAction.advance (p.1.state (.orChildren 0 p.1.weight none)))
-      (encPair encR encUnit) encNextLayerAction (fun p => (encPair encR encUnit p).length) := by
+      (encProd encR encUnit) encNextLayerAction (fun p => (encProd encR encUnit p).length) := by
     have h := fst encR encUnit
     exact nextLayerAdvance_budget (encNextLayerState_mk_budget
       (encLayerActionContext_parent_budget h) (encLayerActionContext_tally_budget h)
@@ -2329,7 +2329,7 @@ private theorem nextLayerInspect_inSpace :
         (encLayerActionContext_weight_budget h) (budget_const none)))
   have hsome : ComputableInSpace (fun p : LayerActionContext × GateKind ℕ =>
       (p.1.state .inspect).selectActive p.1.count (some p.2) p.1.weight (fun _ => p.1.child))
-      (encPair encR encK) encNextLayerAction (fun p => (encPair encR encK p).length) := by
+      (encProd encR encK) encNextLayerAction (fun p => (encProd encR encK p).length) := by
     refine ((sumElimSnd hleaf (sumElimSnd (sumElimSnd hunary hbinary) hor)).of_encIn_eq
       (fun p : LayerActionContext × GateKind ℕ => (p.1, GateKind.equivSum ℕ p.2))
       (fun _ => rfl)).of_enc_eq ?_
@@ -2343,9 +2343,9 @@ private theorem nextLayerInspect_inSpace :
 
 private theorem orMinimumFinish_inSpace :
     ComputableInSpace (fun p : ℕ × Option OrMinimum => OrMinimum.finish p.1 p.2)
-      (encPair encNat (encOption encOrMinimum)) (encOption (encOption encNat))
-      (fun p => (encPair encNat (encOption encOrMinimum) p).length) := by
-  have h := budget_id (enc := encPair encNat (encOption encOrMinimum)) (.refl _)
+      (encProd encNat (encOption encOrMinimum)) (encOption (encOption encNat))
+      (fun p => (encProd encNat (encOption encOrMinimum) p).length) := by
+  have h := budget_id (enc := encProd encNat (encOption encOrMinimum)) (.refl _)
   have best := budget_optionGetD (⟨0, false⟩ : OrMinimum) h.snd'
   have weight := budget_natAdd h.fst' (encOrMinimum_weight_budget best)
   exact (budget_ite (budget_optionIsSome h.snd')
@@ -2357,9 +2357,9 @@ private theorem orMinimumFinish_inSpace :
 private theorem nextLayerOrCursor_inSpace :
     ComputableInSpace (fun p : LayerActionContext × NextLayerOrPayload =>
       p.1.active (.orChildren p.2.cursor p.2.weight p.2.best))
-      (encPair encLayerActionContext encNextLayerOrPayload) encNextLayerAction
-      (fun p => (encPair encLayerActionContext encNextLayerOrPayload p).length) := by
-  have h := budget_id (enc := encPair encLayerActionContext encNextLayerOrPayload) (.refl _)
+      (encProd encLayerActionContext encNextLayerOrPayload) encNextLayerAction
+      (fun p => (encProd encLayerActionContext encNextLayerOrPayload p).length) := by
+  have h := budget_id (enc := encProd encLayerActionContext encNextLayerOrPayload) (.refl _)
   have parent := encLayerActionContext_parent_budget h.fst'
   have tally := encLayerActionContext_tally_budget h.fst'
   have count := encLayerActionContext_count_budget h.fst'
@@ -2370,7 +2370,7 @@ private theorem nextLayerOrCursor_inSpace :
   have inc := nextLayerAdvance_budget (encNextLayerState_mk_budget parent tally
     (nextLayerOrChildren_budget (budget_natSucc cursor) weight best))
   have resume := (budget_sumInr (encB := encNat)
-    (budget_sumInr (encB := encPair encNat encNat) h.snd')).of_enc_eq
+    (budget_sumInr (encB := encProd encNat encNat) h.snd')).of_enc_eq
     (encC := encNextLayerResume)
     (g := fun p => NextLayerResume.orChild (Index := ℕ) p.2.cursor p.2.weight p.2.best) fun _ => rfl
   have query := nextLayerQuery_budget (budget_optionGetD 0 child) resume
@@ -2386,21 +2386,21 @@ private theorem nextLayerOrCursor_inSpace :
       NextLayerState.finishGate, hp]
 
 /-- The framed metadata registers precede the tagged controller phase. -/
-private abbrev encLayerActionInput := encPair encLayerActionContext encNextLayerPhase
+private abbrev encLayerActionInput := encProd encLayerActionContext encNextLayerPhase
 
 private theorem nextLayerActive_inSpace :
     ComputableInSpace (fun p : LayerActionContext × NextLayerPhase ℕ => p.1.active p.2)
       encLayerActionInput encNextLayerAction (fun p => (encLayerActionInput p).length) := by
   let encR := encLayerActionContext
   have hinspect : ComputableInSpace (fun p : LayerActionContext × Unit => p.1.active .inspect)
-      (encPair encR encUnit) encNextLayerAction (fun p => (encPair encR encUnit p).length) :=
+      (encProd encR encUnit) encNextLayerAction (fun p => (encProd encR encUnit p).length) :=
     budget_comp_linear nextLayerInspect_inSpace
       (budget_prod (fst encR encUnit) (encLayerActionContext_kind_budget (fst encR encUnit)))
-  let encAnd := encPair encNat encNat
+  let encAnd := encProd encNat encNat
   have hand : ComputableInSpace (fun (⟨ctx, child, weight⟩ : LayerActionContext × (ℕ × ℕ)) =>
       ctx.active (.andRight child weight))
-      (encPair encR encAnd) encNextLayerAction (fun p => (encPair encR encAnd p).length) := by
-    have h := budget_id (enc := encPair encR encAnd) (.refl _)
+      (encProd encR encAnd) encNextLayerAction (fun p => (encProd encR encAnd p).length) := by
+    have h := budget_id (enc := encProd encR encAnd) (.refl _)
     exact nextLayerQuery_budget h.snd'.fst' (nextLayerRecordResume_budget h.snd'.snd')
   refine ((sumElimSnd hinspect (sumElimSnd hand nextLayerOrCursor_inSpace)).of_encIn_eq
     (fun p : LayerActionContext × NextLayerPhase ℕ => (p.1, nextLayerPhasePayload p.2))
@@ -2417,7 +2417,7 @@ private theorem nextLayerSelect_inSpace :
   have hc := encLayerActionContext_count_budget h.fst'
   have hskip := nextLayerFinishGate_budget hp ht (budget_const none)
   have hdone := (budget_sumInr (encB := encNextLayerState)
-    (budget_sumInr (encB := encPair encNat encNextLayerResume) ht)).of_enc_eq
+    (budget_sumInr (encB := encProd encNat encNextLayerResume) ht)).of_enc_eq
       (encC := encNextLayerAction)
       (g := fun p => NextLayerAction.done (Index := ℕ) p.1.tally) fun _ => rfl
   refine (budget_ite (budget_natLt hp hc) (budget_ite (budget_optionIsSome ht)
@@ -2435,8 +2435,8 @@ private def layerActionCursor : NextLayerPhase ℕ → ℕ
 private theorem layerActionCursor_inSpace :
     ComputableInSpace layerActionCursor encNextLayerPhase encNat
       (fun p => (encNextLayerPhase p).length) := by
-  have hand : ComputableInSpace (fun _ : ℕ × ℕ => 0) (encPair encNat encNat) encNat
-      (fun p => (encPair encNat encNat p).length) := budget_const 0
+  have hand : ComputableInSpace (fun _ : ℕ × ℕ => 0) (encProd encNat encNat) encNat
+      (fun p => (encProd encNat encNat p).length) := budget_const 0
   have hor := encNextLayerOrPayload_cursor_budget
     (budget_id (enc := encNextLayerOrPayload) (.refl _))
   refine ((sumElim (budget_const (encIn := encUnit) (encB := encNat) 0)
@@ -2527,13 +2527,13 @@ private theorem compiledLayerAction_inSpace {R A : Type} {encR : R ↪ List Bool
     {k mStack mState : ℕ} {StackSym State : Type}
     (M : AuxPDA k Bool StackSym State) (eStack : StackSym ≃ Fin mStack)
     (eState : State ≃ Fin mState) (hctx : CoversContext encR encA budget)
-    (hs : ComputableInSpace s (encPair encR encA) encNat budget) (hRadius : s ≼ budget)
-    (ht : ComputableInSpace t (encPair encR encA) encNat budget)
-    (hreq : ComputableInSpace request (encPair encR encA) encLayerActionRequest budget) :
+    (hs : ComputableInSpace s (encProd encR encA) encNat budget) (hRadius : s ≼ budget)
+    (ht : ComputableInSpace t (encProd encR encA) encNat budget)
+    (hreq : ComputableInSpace request (encProd encR encA) encLayerActionRequest budget) :
     ComputableInSpace (fun p => @LayerActionRequest.forCircuit _ (request p)
       (compileAuxPDA M eStack eState (encA p.2) (s p) (t p))
       (fun _ _ => Classical.propDecidable _) (Nat.zero_lt_succ _))
-      (encPair encR encA) encNextLayerAction budget := by
+      (encProd encR encA) encNextLayerAction budget := by
   classical
   let count (p : R × A) :=
     compiledGateCount mStack mState k (encA p.2).length (s p) (t p)
@@ -2550,9 +2550,9 @@ private theorem compiledLayerAction_inSpace {R A : Type} {encR : R ↪ List Bool
   have hphase := encNextLayerState_phase_budget hstate
   have hcursor := budget_comp_linear layerActionCursor_inSpace hphase
   have hbounded {id : R × A → ℕ}
-      (hi : ComputableInSpace id (encPair encR encA) encNat budget) :
+      (hi : ComputableInSpace id (encProd encR encA) encNat budget) :
       ComputableInSpace (fun p => (layerActionGate (Nat.zero_lt_succ _) (id p) :
-        Fin (count p)).val) (encPair encR encA) encNat budget :=
+        Fin (count p)).val) (encProd encR encA) encNat budget :=
     (budget_ite (budget_natLt hi hcount) hi (budget_const 0)).of_enc_eq fun p =>
       congrArg encNat (by
         change (layerActionGate (count := count p) _ (id p)).val =
@@ -2568,14 +2568,14 @@ private theorem compiledLayerAction_inSpace {R A : Type} {encR : R ↪ List Bool
   have hkind : ComputableInSpace (fun p =>
       if (circuit p).layer (parent p) = (request p).level + 1
         then some (((circuit p).kind (parent p)).map Fin.val) else none)
-      (encPair encR encA) (encOption (encGateKind encNat)) budget :=
+      (encProd encR encA) (encOption (encGateKind encNat)) budget :=
     (budget_ite (budget_natEq hl (budget_natSucc (encLayerActionRequest_level_budget hreq)))
       (budget_optionSome hk) (budget_const none)).of_enc_eq fun p => by
       by_cases h : (circuit p).layer (parent p) = (request p).level + 1 <;>
         simp [circuit, h]
   have hchild : ComputableInSpace (fun p =>
       if (circuit p).orChild (parent p) (candidate p) then some (candidate p).val else none)
-      (encPair encR encA) (encOption encNat) budget :=
+      (encProd encR encA) (encOption encNat) budget :=
     (budget_ite he (budget_optionSome hc) (budget_const none)).of_enc_eq fun p => by
       by_cases h : (circuit p).orChild (parent p) (candidate p) <;> simp [circuit, h]
   have hmetadata := encLayerActionContext_mk_budget hp (encNextLayerState_tally_budget hstate)
@@ -2598,11 +2598,11 @@ private theorem LayerTallyComparison.reply_length_le (r : LayerTallyComparison) 
   unfold LayerTallyComparison.reply
   split
   · change (true :: (encOption encNat) r.actual.tally.targetWeight).length ≤
-      (encPair encNat (encPair encNat (encPair encNat (encPair encNat
-        (encPair encNat (encPair encNat (encOption encNat))))))
+      (encProd encNat (encProd encNat (encProd encNat (encProd encNat
+        (encProd encNat (encProd encNat (encOption encNat))))))
         (r.actual.limit, r.actual.cursor, r.actual.layer, r.actual.target,
           r.actual.tally.count, r.actual.tally.total, r.actual.tally.targetWeight)).length
-    simp only [List.length_cons, length_encPair]
+    simp only [List.length_cons, length_encProd]
     omega
   · simp [encLayerWeightReply]
 
@@ -2653,23 +2653,23 @@ private theorem LayerTranscript.tally_bounds {D : LayeredSemiUnboundedCircuit (F
 open MultiTapeTM in
 private theorem layerExpectedTally_length_le {count total countCap totalCap : ℕ}
     (hc : count ≤ countCap) (ht : total ≤ totalCap) :
-    (encPair encNat encNat (count, total)).length ≤ 2 * countCap.size + totalCap.size + 1 := by
+    (encProd encNat encNat (count, total)).length ≤ 2 * countCap.size + totalCap.size + 1 := by
   have hc' := Nat.size_le_size hc
   have ht' := Nat.size_le_size ht
-  simp only [length_encPair, length_encNat_eq_size]
+  simp only [length_encProd, length_encNat_eq_size]
   omega
 
 open MultiTapeTM in
 private theorem layerTallyComparison_word_bounds (request : LayerTallyComparison) (width : ℕ)
     (hactual : (encLayerScanRegisters request.actual).length ≤ width)
-    (hexpected : (encPair encNat encNat (request.expectedCount, request.expectedTotal)).length ≤
+    (hexpected : (encProd encNat encNat (request.expectedCount, request.expectedTotal)).length ≤
       width) :
     (encLayerTallyComparison request).length ≤ 3 * width + 1 := by
-  change (encPair encLayerScanRegisters (encPair encNat encNat)
+  change (encProd encLayerScanRegisters (encProd encNat encNat)
     (request.actual, request.expectedCount, request.expectedTotal)).length ≤ _
-  rw [length_encPair]
+  rw [length_encProd]
   change 2 * (encLayerScanRegisters request.actual).length + 1 +
-    (encPair encNat encNat (request.expectedCount, request.expectedTotal)).length ≤ _
+    (encProd encNat encNat (request.expectedCount, request.expectedTotal)).length ≤ _
   omega
 
 private def LayerScanRegisters.prepare (C : LayeredSemiUnboundedCircuit (Fin N))
@@ -2718,7 +2718,7 @@ private theorem exists_layerGateQuery {A : Type} (encA : A ↪ List Bool)
   have hl := compileAuxPDA_layer_inSpace M eStack eState hn hs' hRadius' ht' hgate
   have hword := reversedGateWord_budget hcount hi
   have hm : ComputableInSpace (fun p => p.1.prepare (circuit p))
-      (encPair encLayerScanRegisters encA) (encOption encBits) budget := by
+      (encProd encLayerScanRegisters encA) (encOption encBits) budget := by
     apply (budget_ite hvalid (budget_ite (budget_natEq hl (encLayerScanRegisters_layer_budget hr))
       (budget_optionSome hword) (budget_const none)) (budget_const none)).of_enc_eq
     intro p
