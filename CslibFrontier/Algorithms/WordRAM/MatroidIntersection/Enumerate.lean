@@ -34,11 +34,13 @@ structure TableOutput {r : ℕ} (g : Fin 9 ↪ Fin r) (limit : ℕ)
   /-- Other caller memory is preserved. -/
   frame : ∀ j < limit, j < d.regs (g 7) ∨ d.regs (g 7) + words.length ≤ j → z.mem j = d.mem j
 
-private theorem TableOutput.empty {r : ℕ} {g : Fin 9 ↪ Fin r} {lim : ℕ} {d z : Data r}
+/-- An unchanged cursor and memory represent an empty segment. -/
+theorem TableOutput.empty {r : ℕ} {g : Fin 9 ↪ Fin r} {lim : ℕ} {d z : Data r}
     (hcur : z.regs (g 7) = d.regs (g 7)) (hm : z.mem = d.mem) : TableOutput g lim d z [] :=
   ⟨by simpa using hcur, Block.holdsList_nil _ _, fun j _ _ => congrFun hm j⟩
 
-private theorem TableOutput.append {r : ℕ} {g : Fin 9 ↪ Fin r} {lim : ℕ} {a b c : Data r}
+/-- Concatenate two consecutive runs while retaining their caller-memory frame. -/
+theorem TableOutput.append {r : ℕ} {g : Fin 9 ↪ Fin r} {lim : ℕ} {a b c : Data r}
     {xs ys : List ℕ} (h : TableOutput g lim a b xs) (h' : TableOutput g lim b c ys)
     (hcap : a.regs (g 7) + xs.length ≤ lim) : TableOutput g lim a c (xs ++ ys) := by
   refine ⟨by rw [h'.cursor, h.cursor, List.length_append, Nat.add_assoc], ?_, ?_⟩
