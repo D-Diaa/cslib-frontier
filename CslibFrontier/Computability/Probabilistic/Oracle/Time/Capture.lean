@@ -13,7 +13,8 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.Oracle.Pha
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.NormalForm
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.Oracle.Normalization
 import CslibFrontier.Computability.Probabilistic.Oracle.Composition
-import CslibFrontier.Computability.Probabilistic.Internal.Oracle.Time
+-- The tidy-to-halting conversion is an internal machine-construction lemma.
+import all CslibFrontier.Computability.Probabilistic.Internal.Oracle.Time
 
 /-!
 # Keeping a separate input word across an interactive computation
@@ -64,7 +65,7 @@ theorem IsOraclePPTOn.exists_time_map_with_retained {α β γ σ δ Operation : 
   obtain ⟨ke, Qe, hqe, E, ce, hE⟩ := tidy_of_inO (Operation := Operation) hpost
   let M := E.tidyComp (appendPTM F (N.tidyComp P true)) true
   refine ⟨25 * cp + 5 * cf + 5 * cn + ce + 54, d,
-    ComputesOracleInTimeOn.of_computesTidily M fun a => ?_⟩
+    of_computesTidily M fun a => ?_⟩
   let src := prepare a
   let firstTime := cp * (read a + 1)
   let copyTime := cf * (read a + 1)

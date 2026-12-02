@@ -43,10 +43,9 @@ open _root_.Turing.MultiTapePTM.Internal.Oracle
 open _root_.Turing _root_.Turing.MultiTapeMachine _root_.Turing.MultiTapeTM
   _root_.Turing.MultiTapePTM
 
-/-! ### Machine-level helpers -/
+/-! ### Private machine-level helpers -/
 
-/-- A finite tidy machine realizes the same word program at the same halting clock. -/
-theorem ComputesOracleInTimeOn.of_computesTidily {Operation α β : Type} [DecidableEq Operation]
+private theorem of_computesTidily {Operation α β : Type} [DecidableEq Operation]
     [Finite Operation] {input : α ↪ List Bool} {output : β ↪ List Bool} {t : α → ℕ}
     {program : α → WordOracleComp Operation β}
     {k : ℕ} {Control : Type} [Finite Control]
@@ -821,7 +820,7 @@ theorem isOraclePPTOn_iff_exists_polyBounded_computesOracleInTimeOn
     obtain ⟨hops, k, Control, hfinite, machine, c, d, htidy⟩ := h.oraclePhase
     exact ⟨fun a => c * ((input a).length + 1) ^ d,
       PolyBounded.of_forall_le c d (fun _ => le_rfl),
-      @ComputesOracleInTimeOn.of_computesTidily Operation α β _ hops input output _ program
+      @of_computesTidily Operation α β _ hops input output _ program
         k Control hfinite machine htidy⟩
   · rintro ⟨t, ht, hcomp⟩
     exact hcomp.isOraclePPTOn ht
