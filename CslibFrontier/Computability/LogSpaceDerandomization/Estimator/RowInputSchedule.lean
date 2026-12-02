@@ -273,12 +273,18 @@ private theorem decoded_operand {p : ℕ} {r : Option IndexedDigitOffset} {i j :
   | some q =>
     exact ⟨q, rfl, (Prod.mk.inj (Option.some.inj h)).1⟩
 
-private theorem saved_input_group (m l N : ℕ) {p : RowInputContext}
+/-- An input suspension reads the preceding clamped entry, reads the current increment
+with the alignment delay removed, or returns zero. The compact frame and request fit
+within the stated allowance in the caller's group slack. -/
+theorem input_saves (m l N : ℕ) {p : RowInputContext}
     {z : (proc m l N false).Z} {q : RowInputRequest}
     (h : (proc m l N false).Saves p z q) :
     let child := p.step q
-    (child.group + 1 = p.group ∨
-      (child.group = p.group ∧ (q.call = .increment ∨ q.call = .noop))) ∧
+    (q.call = .noop ∨
+      (q.call = .previousEntry ∧ child.group + 1 = p.group ∧ child.operand = 0 ∧
+        child.place ≤ p.place + 4 ∧ p.place ≤ child.place + 5) ∨
+      (q.call = .increment ∧ child.group = p.group ∧ child.operand = 1 ∧
+        child.place + 3 * p.slack ≤ p.place + 4 ∧ p.place ≤ child.place + 3 * p.slack + 5)) ∧
     ((proc m l N false).enc z).length + (encRowInputRequest q).length + 1 ≤
       3 * p.slack + 148 + 4 * Nat.card RowInputCall := by
   obtain ⟨r, hr, rfl⟩ := h
@@ -291,16 +297,23 @@ private theorem saved_input_group (m l N : ℕ) {p : RowInputContext}
     3 * p.slack + 147 at hsize
   dsimp only
   refine ⟨?_, by rw [hoffset] at hlen; omega⟩
-  rcases hroute with rfl | ⟨t, -, -, hfirst, ht⟩ | ⟨t, -, -, ht⟩
-  · exact .inr ⟨rfl, .inr rfl⟩
+  rcases hroute with rfl | ⟨t, hupper, hlower, hfirst, ht⟩ | ⟨t, hupper, hlower, ht⟩
+  · exact .inl rfl
   · obtain ⟨offset, rfl, hoperand⟩ := decoded_operand ht
+    change IndexedDigitOffset.decodeRequest p.place (some offset) = some (0, t) at ht
     have hg : p.group ≠ 0 := of_decide_eq_false hfirst
-    left
-    simp [step, RowInputRequest.inputAsk, hoperand]
-    omega
+    refine .inr (.inl ?_)
+    change t ≤ p.place + 4 at hupper
+    change p.place ≤ t + 5 at hlower
+    have hgroup : p.group - 1 + 1 = p.group := by omega
+    simpa [step, RowInputRequest.inputAsk, hoperand, ht] using
+      And.intro hgroup (And.intro hupper hlower)
   · obtain ⟨offset, rfl, hoperand⟩ := decoded_operand ht
-    right
-    simp [step, RowInputRequest.inputAsk, hoperand]
+    change IndexedDigitOffset.decodeRequest p.place (some offset) = some (1, t) at ht
+    refine .inr (.inr ?_)
+    change t + 3 * p.slack ≤ p.place + 4 at hupper
+    change p.place ≤ t + 3 * p.slack + 5 at hlower
+    simpa [step, RowInputRequest.inputAsk, hoperand, ht] using And.intro hupper hlower
 
 private theorem saved_increment_group (m l N C : ℕ)
     (hbound : ∀ {p : DescriptorIncrementQuery} {z : (descriptorIncrementProc m l N).Z}
@@ -383,9 +396,13 @@ theorem proc_saves (m l N : ℕ) :
   have hc : c ≤ c * p.slack := Nat.le_mul_of_pos_right c hd
   have hc0 : c = 4 * Nat.card RowInputCall + 1 := rfl
   cases increment
-  · obtain ⟨hg, hw⟩ := saved_input_group m l N h
-    change next.group + 1 = p.group ∨
-      (next.group = p.group ∧ (q.call = .increment ∨ q.call = .noop)) at hg
+  · obtain ⟨hr, hw⟩ := input_saves m l N h
+    have hg : next.group + 1 = p.group ∨
+        (next.group = p.group ∧ (q.call = .increment ∨ q.call = .noop)) := by
+      rcases hr with hq | ⟨_, hq, _⟩ | ⟨hq, hgroup, _⟩
+      · exact .inr ⟨by simp [next, step, hq], .inr hq⟩
+      · exact .inl hq
+      · exact .inr ⟨hgroup, .inl hq⟩
     have hn : next.group < groups next.clock := by
       rw [hclock]
       rcases hg with hg | ⟨hg, _⟩ <;> omega
