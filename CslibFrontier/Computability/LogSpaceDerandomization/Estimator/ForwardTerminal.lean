@@ -5875,7 +5875,8 @@ theorem system_forward_transition (rate : ℕ) :
     exact ⟨by omega, by omega⟩
 
 /-- A clamped read replays one preceding-group step at the selected ordinal.
-The signal request retains the default tag when there is no ordinal. -/
+The signal request retains the default tag when there is no ordinal. The earlier group
+has at least the caller's slack, so the digit's place bound carries over. -/
 theorem system_clamped_replay (rate : ℕ) (call : RowSignalRead) (ordinal : Option ℕ) (a : α) :
     let sys := system (P) l N rate readOperand hoperand
     ∀ (waiting : List sys.Frame) (saved : sys.Frame),
@@ -5883,16 +5884,23 @@ theorem system_clamped_replay (rate : ℕ) (call : RowSignalRead) (ordinal : Opt
       let parent := sys.par ((saved.1, waiting), a)
       let child := sys.par ((.inr (.inr (.inr ordinal, call)), saved :: waiting), a)
       ∀ {r : Row m}, parent.forward.context.row = some r → 0 < r.query.producingGroup →
-        child.clampedEntry = some ⟨ordinal, call⟩ ∧
-        child.forward.context.row =
-          some {r with query := keptMotionContext r.query (.inr (.inl (ordinal.getD 0)))} := by
+        let target := {r with query := keptMotionContext r.query (.inr (.inl (ordinal.getD 0)))}
+        child.clampedEntry = some ⟨ordinal, call⟩ ∧ child.forward.context.row = some target ∧
+          r.slack ≤ target.slack := by
   intro sys waiting saved hs parent child r hr hp
   rcases saved with ⟨q, z⟩
   change q = .inr (.inr (.inl .previousEntry, call)) at hs
   subst q
-  refine ⟨rfl, ?_⟩
-  change (parent.forward.base.step p rounds N (previousStep (K := K) ordinal)).row = _
-  exact Context.row_previousStep p rounds N K _ hr hp ordinal
+  refine ⟨rfl, ?_, ?_⟩
+  · change (parent.forward.base.step p rounds N (previousStep (K := K) ordinal)).row = _
+    exact Context.row_previousStep p rounds N K _ hr hp ordinal
+  · change r.slack ≤ dyadicSlack
+      (groups (keptMotionContext r.query (.inr (.inl (ordinal.getD 0)))).budget)
+      (keptMotionContext r.query (.inr (.inl (ordinal.getD 0)))).producingGroup
+    rw [keptMotionContext_budget, keptMotionContext_producingGroup]
+    change dyadicSlack (groups r.query.budget) r.query.producingGroup ≤
+      dyadicSlack (groups r.query.budget) (r.query.producingGroup - 1)
+    exact Nat.pow_le_pow_right (by decide) (by omega)
 
 private theorem system_previous_transition (rate : ℕ) :
     let sys := system (P) l N rate readOperand hoperand
