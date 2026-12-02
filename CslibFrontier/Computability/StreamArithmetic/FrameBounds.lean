@@ -277,19 +277,6 @@ theorem place_le_of_saves_betaProc {k t : ℕ} {z : (betaProc encB hQ).Z} {j : �
     (h : (betaProc encB hQ).Saves (k, t) z (some j)) : j ≤ recipCutoff k :=
   place_le_of_saves_prefixProc encB hQ h
 
-private theorem length_scanProc_le_const {K : ℕ} {z : (scanProc encB hQ).Z} {q : Option ℕ}
-    (h : (scanProc encB hQ).Saves K z q) : ((scanProc encB hQ).enc z).length ≤ 80 := by
-  obtain ⟨r, i, hi, hr, hz⟩ := Proc.saves_forDown_cases h
-  have hr' : r < 2 ^ 11 := hr
-  have h₁ := length_encNat_le hr'
-  have h₂ := length_encNat_le_self i
-  have hi' : i < min (K + 1) 11 := hi
-  rcases hz with ⟨-, hz⟩ | ⟨z', -, hz⟩
-  · refine hz.le.trans ?_
-    omega
-  · have h₃ : ((scanRound encB hQ).enc z').length = 0 := rfl
-    refine hz.le.trans ?_
-    omega
 
 end Prefix
 
@@ -340,7 +327,7 @@ theorem length_halfProc_le_const {t : ℕ} {z : (halfProc encB hQ).Z} {q : Optio
       (h : (operandRes encB hQ i).Saves t z q) : ((operandRes encB hQ i).enc z).length ≤ 80 := by
     obtain ⟨q', hq', -⟩ : ∃ q', (scanProc encB some_space).Saves (t + 4) z q' ∧
       q = q'.map fun j => (i, j) := h
-    exact length_scanProc_le_const encB some_space hq'
+    exact length_scanProc_frame_le encB some_space hq'
   have hres {t : ℕ} (z : (halfRes encB hQ).Z) (q : Option (Fin 2 × ℕ))
       (h : (halfRes encB hQ).Saves t z q) : ((halfRes encB hQ).enc z).length ≤ 140 := by
     have hl {r : ℕ} (h : (operandRes encB hQ 0).Res t r) : (encNat r).length ≤ 11 :=
@@ -378,7 +365,7 @@ theorem length_recipProc_le_const {t : ℕ} {z : (recipProc encB hQ).Z} {q : Opt
       (h : (recipRes encB hQ b).Saves t z q) : ((recipRes encB hQ b).enc z).length ≤ 80 := by
     obtain ⟨q', hq', -⟩ : ∃ q', (scanProc encB some_space).Saves (t + 8) z q' ∧
       q = q'.map fun j => (b, j) := h
-    exact length_scanProc_le_const encB some_space hq'
+    exact length_scanProc_frame_le encB some_space hq'
   refine (length_diffProc_le (B := 80) hres hres (fun r hr => ?_) h).trans (by norm_num)
   obtain ⟨w, -, rfl⟩ := hr
   refine length_encNat_le ?_

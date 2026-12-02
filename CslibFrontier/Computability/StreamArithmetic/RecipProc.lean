@@ -353,20 +353,31 @@ theorem run_scanProc {σ : Type} {oracle : Option ℕ → σ → Dig × σ} {s :
     rw [h11] at h' hlt ⊢
     omega
 
+/-- Every suspended residue scan frame has constant length, including idle requests. -/
+theorem length_scanProc_frame_le {K : ℕ} {z : (scanProc encB hQ).Z} {q : Option ℕ}
+    (h : (scanProc encB hQ).Saves K z q) : ((scanProc encB hQ).enc z).length ≤ 80 := by
+  obtain ⟨r, i, hi, hr, hz⟩ := Proc.saves_forDown_cases h
+  have hr' : r < 2 ^ 11 := hr
+  have h₁ : (encNat r).length ≤ 11 := by
+    rw [length_encNat_eq_size]
+    exact Nat.size_le.2 (by simpa using hr')
+  have h₂ := length_encNat_le_self i
+  have hi' : i < min (K + 1) 11 := hi
+  rcases hz with ⟨-, hz⟩ | ⟨z', -, hz⟩
+  · refine hz.le.trans ?_
+    omega
+  · have h₃ : ((scanRound encB hQ).enc z').length = 0 := rfl
+    refine hz.le.trans ?_
+    omega
+
+/-- A residue scan reads only the last eleven places of its prefix. -/
 theorem length_scanProc_le {K : ℕ} {z : (scanProc encB hQ).Z} {j : ℕ}
     (h : (scanProc encB hQ).Saves K z (some j)) :
     ((scanProc encB hQ).enc z).length ≤ 80 ∧ j ≤ K ∧ K ≤ j + 10 := by
-  obtain ⟨r, i, z', hi, hr, h, hz⟩ := Proc.saves_forDown h (by simp)
-  obtain rfl : j = K - i := by
-    have h' : some j = some (K - i) := h
-    simpa using h'
-  have h₁ : (encNat r).length ≤ 11 := by
-    rw [length_encNat_eq_size]
-    exact Nat.size_le.2 (by simpa using hr)
-  have h₂ := length_encNat_le_self i
-  have h₃ : ((scanRound encB hQ).enc z').length = 0 := rfl
+  obtain ⟨_, i, _, hi, _, hr, _⟩ := Proc.saves_forDown h (by simp)
+  have he : j = K - i := Option.some.inj hr
   have hi' : i < min (K + 1) 11 := hi
-  refine ⟨hz.le.trans ?_, ?_, ?_⟩ <;> omega
+  exact ⟨length_scanProc_frame_le encB hQ h, by omega, by omega⟩
 
 end Scan
 

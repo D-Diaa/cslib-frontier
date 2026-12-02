@@ -738,6 +738,12 @@ theorem length_rankRes_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b) {c
           rw [encOption_some, List.length_cons]
           omega
 
+private theorem rankRes_result_lt {c : RankPar} {r : ℕ}
+    (h : (rankRes encB hQ).Res c r) : r < 2 ^ 4 := by
+  obtain ⟨_, _, _, _, rfl⟩ := h
+  dsimp only
+  split_ifs <;> omega
+
 /-- **The length of the frames that a rank saves** at a request: linear in the length of the number
 of operands and logarithmic in the distance of the places. -/
 theorem length_rankProc_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b) {c : RankPar}
@@ -752,14 +758,123 @@ theorem length_rankProc_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b) {
   · obtain ⟨h₁, h₂, h₃⟩ :=
       length_rankRes_le encB hQ hB (c := { c with place := c.place - 1 }) (z := z') h
     dsimp only at h₁ h₂ h₃
-    have hr16 : r < 2 ^ 4 := by
-      obtain ⟨b', -, w, -, rfl⟩ := hr
-      dsimp only
-      split_ifs <;> omega
-    have hrl := length_encNat_le_of_lt hr16
+    have hrl := length_encNat_le_of_lt (rankRes_result_lt encB hQ hr)
     have hl := length_encNat_mono (show c.place - 1 + 4 - j ≤ c.place + 4 - j by omega)
     refine ⟨hz.le.trans ?_, by omega, h₃⟩
     omega
+
+private theorem length_cntProc_frame_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b)
+    {c : CntPar} {z : (cntProc encB hQ).Z} {q : Option (ℕ × ℕ)}
+    (h : (cntProc encB hQ).Saves c z q) :
+    let ((place, count), _) := c
+    ((cntProc encB hQ).enc z).length ≤
+      6 * (encNat count).length + 2 * (encNat place).length + 4 * Nat.card Cmp + 2 * b + 30 := by
+  rcases c with ⟨⟨place, count⟩, operand⟩
+  change ((cntProc encB hQ).enc z).length ≤ _
+  obtain ⟨r, i, _, hi, hr, hcase⟩ := Proc.saves_forRange_cases h
+  have hi' : i < count := hi
+  have hr' : r ≤ i := hr
+  have hcount := length_encNat_mono hi'.le
+  have hresult := length_encNat_mono (hr'.trans hi'.le)
+  rcases hcase with ⟨_, hz⟩ | ⟨z', hz', hz⟩
+  · change ((cntProc encB hQ).enc z).length =
+      4 * (encNat r).length + 2 * (encNat i).length + 4 at hz
+    omega
+  · have hcmp := length_cmpProc_frame_le encB hQ hB
+      (c := (place, some i, some operand)) (z := z') hz'
+    change ((cntRound encB hQ).enc z').length ≤
+      2 * (encNat place).length + 4 * Nat.card Cmp + 2 * b + 20 at hcmp
+    change ((cntProc encB hQ).enc z).length = 4 * (encNat r).length +
+      2 * (encNat i).length + ((cntRound encB hQ).enc z').length + 5 at hz
+    omega
+
+private theorem length_selProc_frame_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b)
+    {c : RankPar} {z : (selProc encB hQ).Z} {q : Option (ℕ × ℕ)}
+    (h : (selProc encB hQ).Saves c z q) :
+    ((selProc encB hQ).enc z).length ≤ 16 * (encNat c.count).length +
+      2 * (encNat c.place).length + 4 * Nat.card Cmp + 2 * b + 60 := by
+  obtain ⟨r, i, _, hi, hr, hcase⟩ := Proc.saves_forRange_cases h
+  have hi' : i < c.count := hi
+  have hr' : ∀ j, r = some j → j < i := hr
+  have hcount := length_encNat_mono hi'.le
+  have hresult : (encOption encNat r).length ≤ (encNat c.count).length + 1 := by
+    cases r with
+    | none => exact Nat.zero_le _
+    | some j =>
+      have hj := length_encNat_mono ((hr' j rfl).le.trans hi'.le)
+      simpa only [encOption_some, List.length_cons] using Nat.succ_le_succ hj
+  rcases hcase with ⟨_, hz⟩ | ⟨z', hz', hz⟩
+  · change ((selProc encB hQ).enc z).length = _ at hz
+    omega
+  · have hround : ((selRound encB hQ).enc z').length ≤ 8 * (encNat c.count).length +
+        2 * (encNat c.place).length + 4 * Nat.card Cmp + 2 * b + 35 := by
+      rcases Proc.saves_seq hz' with ⟨a, ha, he⟩ | ⟨cnt, hcnt, he⟩
+      · have hb := length_cntProc_frame_le encB hQ hB (c := ((c.place, c.count), i)) ha
+        change ((selRound encB hQ).enc z').length =
+          ((cntProc encB hQ).enc a).length + 1 at he
+        dsimp only at hb
+        omega
+      · have hcnt' : cnt ≤ max 0 c.count := hcnt
+        have hcntLen := length_encNat_mono (show cnt ≤ c.count by omega)
+        rcases he with ⟨_, he⟩ | ⟨a, ha, he⟩
+        · change ((selRound encB hQ).enc z').length = _ at he
+          omega
+        · have hb := length_cmpProc_frame_le encB hQ hB (c := (c.place, some i, r)) ha
+          change ((selRound encB hQ).enc z').length =
+            2 * (encNat cnt).length + ((cmpProc encB hQ).enc a).length + 3 at he
+          dsimp only at hb
+          omega
+    change ((selProc encB hQ).enc z).length = _ at hz
+    omega
+
+private theorem length_rankRes_frame_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b)
+    {c : RankPar} {z : (rankRes encB hQ).Z} {q : Option (ℕ × ℕ)}
+    (h : (rankRes encB hQ).Saves c z q) :
+    ((rankRes encB hQ).enc z).length ≤ 16 * (encNat c.count).length +
+      2 * (encNat (c.place + 4)).length + 4 * Nat.card Cmp + 2 * b + 200 := by
+  rcases Proc.saves_seq h with ⟨a, ha, he⟩ | ⟨r, hr, he⟩
+  · have hb := length_selProc_frame_le encB hQ hB (c := { c with place := c.place + 4 }) ha
+    change ((rankRes encB hQ).enc z).length = ((selProc encB hQ).enc a).length + 1 at he
+    dsimp only at hb
+    omega
+  · have hresult : (encOption encNat r).length ≤ (encNat c.count).length + 1 := by
+      cases r with
+      | none => exact Nat.zero_le _
+      | some i =>
+        have hi : ∀ j, some i = some j → j < max 0 c.count := hr
+        have hi' := length_encNat_mono (show i ≤ c.count by have := hi i rfl; omega)
+        simpa only [encOption_some, List.length_cons] using Nat.succ_le_succ hi'
+    rcases he with ⟨_, he⟩ | ⟨a, ha, he⟩
+    · change ((rankRes encB hQ).enc z).length = _ at he
+      omega
+    · obtain ⟨j, hj, _⟩ : ∃ j, (scanProc encB some_space).Saves (c.place + 4) a j ∧
+          q = pickAsk ((c, r), j) := ha
+      have hb := length_scanProc_frame_le encB some_space hj
+      change ((rankRes encB hQ).enc z).length = 2 * (encOption encNat r).length +
+        ((scanProc encB some_space).enc a).length + 3 at he
+      omega
+
+/-- All rank frames have a uniform bound in the binary count and place, including the
+administrative idle requests between scans. -/
+theorem length_rankProc_frame_le {b : ℕ} (hB : ∀ d : Dig, (encB d).length ≤ b)
+    {c : RankPar} {z : (rankProc encB hQ).Z} {q : Option (ℕ × ℕ)}
+    (h : (rankProc encB hQ).Saves c z q) :
+    ((rankProc encB hQ).enc z).length ≤ 16 * (encNat c.count).length +
+      2 * (encNat (c.place + 4)).length + 4 * Nat.card Cmp + 2 * b + 250 := by
+  rcases saves_diffProc_cases h with ⟨a, ha, he⟩ | ⟨r, hr, he⟩
+  · have hb := length_rankRes_frame_le encB hQ hB ha
+    change ((rankProc encB hQ).enc z).length = ((rankRes encB hQ).enc a).length + 1 at he
+    omega
+  · have hrLen := length_encNat_le_of_lt (rankRes_result_lt encB hQ hr)
+    rcases he with ⟨_, he⟩ | ⟨a, ha, he⟩
+    · change ((rankProc encB hQ).enc z).length = 2 * (encNat r).length + 2 at he
+      omega
+    · have hb := length_rankRes_frame_le encB hQ hB (c := { c with place := c.place - 1 }) ha
+      have hp := length_encNat_mono (show c.place - 1 + 4 ≤ c.place + 4 by omega)
+      change ((rankProc encB hQ).enc z).length =
+        2 * (encNat r).length + ((rankRes encB hQ).enc a).length + 3 at he
+      dsimp only at hb
+      omega
 
 end Saves
 
