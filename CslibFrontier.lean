@@ -12269,6 +12269,7 @@ public import CslibFrontier.DataStructure.BTree.OfSortedList
 public import CslibFrontier.Crypto.Computational.Encryption.IVStream.Reduction
 public import CslibFrontier.Crypto.Protocols.FRI.BatchJohnsonSoundness.BinaryBridge
 public import CslibFrontier.Computability.Distributed.ConcurrentObjects.TreiberStack
+public import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Packed
 public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.CutTransport
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.EraseDupsBy
 public import CslibFrontier.Computability.Complexity.Problems.STCON.SeedScheduler.Replay
