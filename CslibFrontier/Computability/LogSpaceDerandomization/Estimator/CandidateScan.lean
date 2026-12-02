@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorRow
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorDigits
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetentionProc
 public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.CandidateLookup
 public import CslibFrontier.Computability.Catalytic.VertexEqualityProc
 public import CslibFrontier.Computability.Catalytic.VertexEqualitySpace
@@ -63,6 +64,8 @@ open Cslib.Complexity Cslib.Probability Cslib.RowCompression NormalizedMoments
   Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
 open Matrix.FourthRootHierarchyParams
 open Cslib.Catalytic
+open Cslib.SignedDigitStream
+open Cslib.StreamArithmetic (Dig encDig)
 
 /-- Visit the old ordinal below the preceding list capacity, or decode and visit the new
 descriptor above that capacity. The previous-list visitor is used only in the first case. -/
@@ -567,6 +570,20 @@ structure KeptVisitInput where
 enc_structure encKeptVisitInput : KeptVisitInput where
   budget : encUnary, producingGroup : encNat, ordinal : encNat
 
+/-- The slack of the producing group selected by a kept-list request. -/
+def KeptVisitInput.slack (q : KeptVisitInput) : ℕ :=
+  dyadicSlack (groups q.budget) q.producingGroup
+
+theorem KeptVisitInput.slack_pos (q : KeptVisitInput) : 0 < q.slack :=
+  dyadicSlack_pos _ _
+
+theorem KeptVisitInput.slack_space :
+    ComputableInSpace KeptVisitInput.slack encKeptVisitInput encNat
+      fun q => (encKeptVisitInput q).length := by
+  have h := budget_id (enc := encKeptVisitInput) (.refl _)
+  exact budget_groupSlack (budget_unaryToNat (encKeptVisitInput_budget_budget h))
+    (encKeptVisitInput_producingGroup_budget h)
+
 private def keptVisitParams (m l K N : ℕ) (q : KeptVisitInput) : ℕ × ℕ :=
   (descriptorCandidateCount m l K N (groups q.budget) q.producingGroup, q.ordinal)
 
@@ -1025,10 +1042,8 @@ noncomputable def keptMotionSystem {α S : Type} (m l K N : ℕ)
     exact budget_let (S := fun a => Nat.log2 (encA a).length)
       (budget_prod hp hregs.snd') hread (.refl _) (.of_le fun _ => Nat.le_add_left _ _)
 
-private def motionSlack (p : KeptVisitInput) : ℕ := dyadicSlack (groups p.budget) p.producingGroup
-
 private theorem motionStep_slack (p : KeptVisitInput) (q : Option ℕ ⊕ (ℕ ⊕ ℕ)) :
-    motionSlack p ≤ motionSlack (keptMotionContext p q) := by
+    p.slack ≤ (keptMotionContext p q).slack := by
   rcases q with r | i | i
   · exact le_rfl
   · change 2 ^ (groups p.budget - (p.producingGroup + 1)) ≤
@@ -1066,7 +1081,7 @@ noncomputable def keptMotionMeaning {α S : Type} (m l K N : ℕ)
     kind := fun p => keptMotionKind p.2
     leaf := read a
     Legal := fun p => p.1.budget = M ∧ p.1.producingGroup < groups p.1.budget ∧
-      (encKeptMotionRequest p.2).length ≤ C * motionSlack p.1
+      (encKeptMotionRequest p.2).length ≤ C * p.1.slack
     rank := motionRank
     need := fun p => D * motionRank p
     Inv := Inv
@@ -1080,9 +1095,9 @@ noncomputable def keptMotionMeaning {α S : Type} (m l K N : ℕ)
     call := ?_ }
   · intro q frames hlegal
     let p := (P.par ((q, frames), a)).1
-    have hreq : (encKeptMotionRequest q).length ≤ C * motionSlack p :=
+    have hreq : (encKeptMotionRequest q).length ≤ C * p.slack :=
       (hstamp q frames) ▸ hlegal.2.2
-    have hslack : motionSlack p ≤ M + 1 :=
+    have hslack : p.slack ≤ M + 1 :=
       (show p.budget = M from hlegal.1) ▸ dyadicSlack_groups_le p.budget p.producingGroup
     have hscaled := Nat.mul_le_mul_left C hslack
     change (encPair encKeptMotionRequest (encOption P.encZ) (q, none)).length ≤ _
@@ -1095,7 +1110,7 @@ noncomputable def keptMotionMeaning {α S : Type} (m l K N : ℕ)
     let child := keptMotionContext p r
     have hpM : p.budget = M := hlegal.1
     have hpG : p.producingGroup < groups p.budget := hlegal.2.1
-    have hq : (encKeptMotionRequest q).length ≤ C * motionSlack p :=
+    have hq : (encKeptMotionRequest q).length ≤ C * p.slack :=
       (hstamp q frames) ▸ hlegal.2.2
     have hqTier : keptMotionTier q = 0 := by
       change keptMotionKind q = some k at hk
@@ -1106,19 +1121,19 @@ noncomputable def keptMotionMeaning {α S : Type} (m l K N : ℕ)
     have hz' : (descriptorKeptMotionProc m l K N).Saves p z r := hz
     obtain ⟨hj, hrank⟩ := descriptorKeptMotionProc_callRank hpG hz'
     have hlocal : ((descriptorKeptMotionProc m l K N).enc z).length +
-        (encKeptMotionRequest r).length + 1 ≤ C * motionSlack p :=
+        (encKeptMotionRequest r).length + 1 ≤ C * p.slack :=
       ((descriptorKeptMotionProc_saves m l K N).choose_spec hpG hz').2.trans
         (Nat.mul_le_mul_right _ hC)
-    have hreq : (encKeptMotionRequest r).length ≤ C * motionSlack child :=
-      (show (encKeptMotionRequest r).length ≤ C * motionSlack p by omega).trans
+    have hreq : (encKeptMotionRequest r).length ≤ C * child.slack :=
+      (show (encKeptMotionRequest r).length ≤ C * p.slack by omega).trans
         (Nat.mul_le_mul_left _ (motionStep_slack p r))
     have hbudget : child.budget = M := by
       rcases r with _ | _ | _ <;> exact hpM
-    have hlink : motionSlack p + motionRank (child, r) ≤ motionRank (p, q) := by
+    have hlink : p.slack + motionRank (child, r) ≤ motionRank (p, q) := by
       unfold motionRank
       rw [dite_eq_left hj, dite_eq_left hpG, hqTier]
       exact hrank
-    have hpos : 0 < motionSlack p := dyadicSlack_pos _ _
+    have hpos : 0 < p.slack := dyadicSlack_pos _ _
     have hlt : motionRank (child, r) < motionRank (p, q) := by omega
     have htag : (encFinite Unit k).length ≤ 2 :=
       (length_encFinite_lt (α := Unit) k).le.trans (by simp)
@@ -1129,26 +1144,26 @@ noncomputable def keptMotionMeaning {α S : Type} (m l K N : ℕ)
       change 2 * (encFinite Unit k).length + 1 +
         ((descriptorKeptMotionProc m l K N).enc z).length = _
       omega
-    have hframe : (P.encFrame (q, some ⟨k, z⟩)).length + 1 ≤ D * motionSlack p := by
+    have hframe : (P.encFrame (q, some ⟨k, z⟩)).length + 1 ≤ D * p.slack := by
       change (encPair encKeptMotionRequest (encOption P.encZ) (q, some ⟨k, z⟩)).length + 1 ≤ _
       simp only [length_encPair, encOption_some, List.length_cons]
       dsimp only [D]
       rw [hzlen, Nat.add_mul, Nat.mul_assoc]
       have hmargin := Nat.le_mul_of_pos_right 16 hpos
       omega
-    have hslack : motionSlack p ≤ M + 1 := hpM ▸ dyadicSlack_groups_le p.budget p.producingGroup
+    have hslack : p.slack ≤ M + 1 := hpM ▸ dyadicSlack_groups_le p.budget p.producingGroup
     have hW : (P.encFrame (q, some ⟨k, z⟩)).length ≤ V + D * (M + 1) :=
       (Nat.le_succ _).trans (hframe.trans ((Nat.mul_le_mul_left D hslack).trans
         (Nat.le_add_left _ _)))
     have hpay : (P.encFrame (q, some ⟨k, z⟩)).length + 1 + D * motionRank (child, r) ≤
         D * motionRank (p, q) := by
       calc
-        _ ≤ D * motionSlack p + D * motionRank (child, r) := Nat.add_le_add_right hframe _
-        _ = D * (motionSlack p + motionRank (child, r)) := (Nat.mul_add ..).symm
+        _ ≤ D * p.slack + D * motionRank (child, r) := Nat.add_le_add_right hframe _
+        _ = D * (p.slack + motionRank (child, r)) := (Nat.mul_add ..).symm
         _ ≤ _ := Nat.mul_le_mul_left _ hlink
     simpa only [motionStep, hstamp] using
       (show (child.budget = M ∧ child.producingGroup < groups child.budget ∧
-        (encKeptMotionRequest r).length ≤ C * motionSlack child) ∧ _ from
+        (encKeptMotionRequest r).length ≤ C * child.slack) ∧ _ from
         ⟨⟨hbudget, hj, hreq⟩, hlt, hW, hpay⟩)
 
 open Classical in
@@ -1861,6 +1876,76 @@ theorem descriptorRepProc_saves (m l K N : ℕ) :
     _ ≤ (2 * C + D * C + (10 + D + 1)) * d := by
       conv_rhs => rw [Nat.add_mul]
       exact Nat.add_le_add_left (Nat.le_mul_of_pos_right _ hd) _
+
+/-- A representative tag or an optional operand and binary digit place. -/
+abbrev encDescriptorRetentionRequest : Unit ⊕ Option (ℕ × ℕ) ↪ List Bool :=
+  encRetentionRequest (encQ := encOption Proc.encBoundPos)
+
+private theorem retentionDigitRequest_space :
+    ComputableInSpace (some : ℕ × ℕ → Option (ℕ × ℕ)) Proc.encBoundPos
+      (encOption Proc.encBoundPos) fun q => (Proc.encBoundPos q).length :=
+  budget_optionSome (budget_id (.refl _))
+
+/-- The retention scan for the active candidate. The table clock and group reconstruct
+the comparison's precision without putting the entire row context in the local frame. -/
+noncomputable def descriptorRetentionProc (b ηBits : ℕ) :
+    Proc encKeptVisitInput encDescriptorRetentionRequest (encRetentionAnswer encDig) encBool :=
+  (retentionProc encDig retentionDigitRequest_space (b + 2) 6 ηBits).comap
+    KeptVisitInput.slack KeptVisitInput.slack_space
+
+open Classical in
+/-- The clock-indexed scan first checks the representative and then makes a strict
+buffered comparison. Digit answers are only needed after a successful representative test. -/
+theorem run_descriptorRetentionProc {S : Type} (b ηBits : ℕ) (p : KeptVisitInput)
+    (read : (Unit ⊕ Option (ℕ × ℕ)) → S → (Bool ⊕ Dig) × S) (s : S)
+    (representative : Bool) (size cutoff : ℕ → Dig)
+    (hrep : read (.inl ()) s = (.inl representative, s))
+    (hs : representative → ∀ j ≤ retentionPlace (b + 2) 6 ηBits p.slack,
+      read (.inr (some (0, j))) s = (.inr (size j), s))
+    (hc : representative → ∀ j ≤ retentionPlace (b + 2) 6 ηBits p.slack,
+      read (.inr (some (1, j))) s = (.inr (cutoff j), s))
+    (hn : (read (.inr none) s).2 = s) :
+    let t := retentionPlace (b + 2) 6 ηBits p.slack
+    ((descriptorRetentionProc b ηBits).script p).run read s =
+      (representative && decide (streamPrefix (fun j => (cutoff j).val) t <
+        streamPrefix (fun j => (size j).val) t), s) :=
+  run_retentionProc encDig retentionDigitRequest_space (b + 2) 6 ηBits p.slack _ _ _
+    hrep hs hc hn
+
+/-- The scan saves only linear space in the current group, including the digit request.
+The operand is either the size or the buffered cutoff. -/
+theorem descriptorRetentionProc_saves (b ηBits : ℕ) :
+    ∃ C : ℕ, ∀ {p z q}, (descriptorRetentionProc b ηBits).Saves p z q →
+      (q = .inl () ∨ q = .inr none ∨ ∃ i j, q = .inr (some (i, j)) ∧ (i = 0 ∨ i = 1) ∧
+        j ≤ retentionPlace (b + 2) 6 ηBits p.slack) ∧
+      ((descriptorRetentionProc b ηBits).enc z).length +
+        (encDescriptorRetentionRequest q).length + 1 ≤ C * p.slack := by
+  obtain ⟨C, hC⟩ := retentionProc_saves encDig retentionDigitRequest_space (b + 2) 6 ηBits
+  let A := b + 2 + ηBits + 6
+  let B := A + 16
+  refine ⟨C + B + 10, fun {p z q} h => ?_⟩
+  have hd := p.slack_pos
+  obtain ⟨hz, hq⟩ := hC hd h
+  have hz' : ((descriptorRetentionProc b ηBits).enc z).length ≤ C * p.slack := hz
+  have ht : retentionPlace (b + 2) 6 ηBits p.slack ≤ B * p.slack := by
+    change A + 16 * p.slack ≤ (A + 16) * p.slack
+    rw [Nat.add_mul]
+    exact Nat.add_le_add_right (Nat.le_mul_of_pos_right _ hd) _
+  have hlen : (encDescriptorRetentionRequest q).length + 1 ≤ B * p.slack + 10 := by
+    rcases hq with rfl | rfl | ⟨i, j, rfl, hi, hj⟩
+    · change 2 ≤ B * p.slack + 10
+      omega
+    · simp [encDescriptorRetentionRequest, encRetentionRequest, encSum_inr, encOption_none]
+    · have hsize := (length_encNat_le_self j).trans (hj.trans ht)
+      have hop := (length_encNat_le_self i).trans (show i ≤ 1 by omega)
+      rw [encDescriptorRetentionRequest, encRetentionRequest, encSum_inr, encOption_some,
+        List.length_cons, List.length_cons, Proc.encBoundPos, length_encPair]
+      dsimp only
+      omega
+  refine ⟨hq, ?_⟩
+  rw [Nat.add_mul, Nat.add_mul]
+  have hconst := Nat.le_mul_of_pos_right 10 hd
+  omega
 
 variable {Q S : Type} {encQ : Q ↪ List Bool} (noop : Q) {keep : ℕ → Q}
   (hkeep : ComputableInSpace keep encNat encQ fun i => (encNat i).length)

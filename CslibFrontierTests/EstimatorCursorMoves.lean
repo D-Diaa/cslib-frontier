@@ -26,7 +26,7 @@ example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a 
     (p : EstimatorParams) (cursor : ℕ) :
     let init (_ : α) : ForwardTerminal.Context 3 := ⟨2, 0, none⟩
     let q : ForwardTerminal.Request 1 := .kept (.inr (.inr 0))
-    ForwardTerminal.exactLeaf F 3 0 1 1 0 20 p init (by omega)
+    ForwardTerminal.exactLeaf F 3 0 1 1 0 0 0 20 p init (by omega)
       (fun _ => ⟨Nat.prime_two, by simp⟩)
       (fun _ => by simp [ForwardTerminal.Context.ValidGroup])
       (fun _ => by simp) (((q, []), cursor), a) = (.inr (.inr false), cursor) := by

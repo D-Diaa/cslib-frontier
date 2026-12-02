@@ -394,6 +394,27 @@ example :
       (c.step copyActionParams 3 2 underflow).row.isNone := by
   decide
 
+-- The retained-list scan selects the retention controller for candidate two of this group.
+-- Rejection by the representative check avoids digit readers that would change the state.
+example :
+    let c : ForwardTerminal.Context 3 := ⟨11, copyActionParams.roof,
+      some ⟨copyActionTask, env, ⟨3, 0, 0⟩⟩⟩
+    let q : ForwardTerminal.Request 1 := .kept (.inl (some 2))
+    let callee := c.step copyActionParams 3 2 q
+    let k := ForwardTerminal.controller 3 0 1 2 0 0 .retain
+    let read : ForwardTerminal.Request 1 → Bool → ForwardTerminal.Reply 1 × Bool
+      | .retention (.inr (some _)), flag => (.inr (Cslib.StreamArithmetic.toDig 1), !flag)
+      | _, flag => (.inl (.inr (.inr false)), flag)
+    ForwardTerminal.kind 3 q = some .retain ∧
+      k.RunsTo callee read (k.start callee, none) true (.inl (.inr (.inr false)), true) := by
+  intro c q callee k read
+  refine ⟨rfl, ?_⟩
+  have hp : callee.query = some ⟨3, 0, 2⟩ := rfl
+  simpa only [Bool.false_and] using
+    (ForwardTerminal.retention_runs (l := 0) (N := 2) (b := 0) (ηBits := 0) hp
+      read true false (fun _ => Cslib.StreamArithmetic.zeroDig)
+      (fun _ => Cslib.StreamArithmetic.zeroDig) rfl (by simp) (by simp) rfl)
+
 -- A missing call returns zero and cannot run a state-changing oracle.
 example :
     (singlePortDigitProc.script false).run
