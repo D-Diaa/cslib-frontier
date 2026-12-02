@@ -3283,6 +3283,7 @@ public import CslibFrontier.Computability.DecisionTree.Parity
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.ModulusGrowth
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.ConfigurationGraph.FairCoin.Clocked
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Bool
+public import CslibFrontier.Foundations.Data.Code.ListDecoding.CertificateBound
 public import CslibFrontier.Foundations.NumberTheory.AKS.SmallR
 public import CslibFrontier.DataStructure.FusionTree.WordRAM.Node.Semantics
 public import CslibFrontier.Computability.Distributed.ChandyLamport.Snapshot
