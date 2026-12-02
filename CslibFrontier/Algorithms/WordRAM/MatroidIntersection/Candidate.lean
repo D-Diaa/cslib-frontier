@@ -154,6 +154,36 @@ private theorem edit_restore {n : ℕ} (I : Finset (Fin n)) (x : Option (Fin n))
     by_cases h : k = y <;> by_cases h' : k = i <;>
       simp_all [edited, membership, exchangeCandidate, Function.update_apply]
 
+/-- The call boundary also preserves bounded machine data. This lets a RAM oracle use the
+word-width invariant of its caller in addition to the installed candidate bitmap. -/
+theorem withCandidate_exec_state {g : Fin 6 ↪ Fin r} {b : Block} {x : Option (Fin b.length)}
+    {y : Fin b.length} {d : Data r} (ask : Code .standard r) (I : Finset (Fin b.length))
+    (p : Positioned g b x y d) (hw : ∀ i : Fin b.length, Fits w (b.base + i.val))
+    (hm : b.Realizes d.mem fun i => if i ∈ I then 1 else 0)
+    (hx : ∀ i ∈ x, i ∈ I) (hy : y ∉ I) :
+    ∃ a, (d.Bounded w → a.Bounded w) ∧ Positioned g b x y a ∧
+      b.Realizes a.mem (fun i => if i ∈ exchangeCandidate I y x then 1 else 0) ∧
+      (∀ k ≠ g 5, a.regs k = d.regs k) ∧ (∀ k, ¬b.Owns k → a.mem k = d.mem k) ∧
+      ∀ z t, Exec w ask a z t → Positioned g b x y z →
+        b.Realizes z.mem (fun i => if i ∈ exchangeCandidate I y x then 1 else 0) →
+        ∃ z', Exec w (withCandidate g x.isSome ask) d z' (t + candidateInstructions g x.isSome) ∧
+          b.Realizes z'.mem (fun i => if i ∈ I then 1 else 0) ∧
+          (∀ k ≠ g 5, z'.regs k = z.regs k) ∧ (∀ k, ¬b.Owns k → z'.mem k = z.mem k) := by
+  obtain ⟨a, ha, habits, haregs, hamem⟩ := edits_exec false p hw (f := membership I) hm
+  rw [show Bool.false.toNat = 0 from rfl, show (!false).toNat = 1 from rfl,
+    edit_prepare] at habits
+  refine ⟨a, ha.bounded, p.of_frame haregs, habits, haregs, hamem, ?_⟩
+  intro z t hrun pz hz
+  obtain ⟨z', hz', hzbits, hzregs, hzmem⟩ :=
+    edits_exec true pz hw (f := membership (exchangeCandidate I y x)) hz
+  rw [show Bool.true.toNat = 1 from rfl, show (!true).toNat = 0 from rfl,
+    edit_restore I x y hx hy] at hzbits
+  refine ⟨z', ?_, hzbits, hzregs, hzmem⟩
+  have h := ha.seq (hrun.seq hz')
+  simpa only [withCandidate, candidateInstructions_eq,
+    show (if x.isSome then 4 else 2) + (t + if x.isSome then 4 else 2) =
+    t + if x.isSome then 8 else 4 by split <;> omega] using h
+
 /-- At the call boundary the bitmap encodes precisely the solver's independence query.
 For every actual run of the supplied program preserving that buffer and its register arguments,
 its answer registers and private memory survive restoration. The two indexed writes around
@@ -171,20 +201,8 @@ theorem withCandidate_exec {g : Fin 6 ↪ Fin r} {b : Block} {x : Option (Fin b.
         ∃ z', Exec w (withCandidate g x.isSome ask) d z' (t + candidateInstructions g x.isSome) ∧
           b.Realizes z'.mem (fun i => if i ∈ I then 1 else 0) ∧
           (∀ k ≠ g 5, z'.regs k = z.regs k) ∧ (∀ k, ¬b.Owns k → z'.mem k = z.mem k) := by
-  obtain ⟨a, ha, habits, haregs, hamem⟩ := edits_exec false p hw (f := membership I) hm
-  rw [show Bool.false.toNat = 0 from rfl, show (!false).toNat = 1 from rfl,
-    edit_prepare] at habits
-  refine ⟨a, p.of_frame haregs, habits, haregs, hamem, ?_⟩
-  intro z t hrun pz hz
-  obtain ⟨z', hz', hzbits, hzregs, hzmem⟩ :=
-    edits_exec true pz hw (f := membership (exchangeCandidate I y x)) hz
-  rw [show Bool.true.toNat = 1 from rfl, show (!true).toNat = 0 from rfl,
-    edit_restore I x y hx hy] at hzbits
-  refine ⟨z', ?_, hzbits, hzregs, hzmem⟩
-  have h := ha.seq (hrun.seq hz')
-  simpa only [withCandidate, candidateInstructions_eq,
-    show (if x.isSome then 4 else 2) + (t + if x.isSome then 4 else 2) =
-    t + if x.isSome then 8 else 4 by split <;> omega] using h
+  obtain ⟨a, _, h⟩ := withCandidate_exec_state ask I p hw hm hx hy
+  exact ⟨a, h⟩
 
 /-- Total instructions spent installing and restoring the arguments of both independent-set
 oracles in one `exchTablesM` phase. The source and sink filters each use one insertion per
