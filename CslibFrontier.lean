@@ -10885,6 +10885,7 @@ public import CslibFrontier.Foundations.Analysis.ODE.StepResponse
 public import CslibFrontier.Computability.Complexity.RealAlgebraic.ControlledCoefficients
 public import CslibFrontier.Computability.Circuit.Rectifier.ComplementSeparation
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.UnitaryGroup
+public import CslibFrontier.Crypto.Protocols.SecretSharing.AccessStructure.ThresholdFormula
 public import CslibFrontier.Computability.Circuit.Boolean.NativeEvaluation
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.NativeCompiler.StreamFold
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.ChanHe.Collisions
