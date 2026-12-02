@@ -6312,6 +6312,7 @@ public import CslibFrontier.Algorithms.WordRAM.Refuter4n.PackedAffineRepCode
 public import CslibFrontier.Computability.PropertyTesting.Distribution.IdentityReduction
 public import CslibFrontier.Computability.Circuit.Boolean.HardnessAmplification.Schedule
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.Oracle.Phase
+public import CslibFrontier.Computability.LocallyDecodable.Relaxed
 public import CslibFrontier.Computability.Circuit.Boolean.Conondeterministic
 public import CslibFrontier.Crypto.Computational.DiffieHellman.SelfReduction
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Product.ThinEnvelopes
@@ -8155,6 +8156,7 @@ public import CslibFrontier.DataStructure.Rope.String
 public import CslibFrontier.Algorithms.PlantedClique.Selection
 public import CslibFrontier.Foundations.Algebra.Polynomial.RealRoot.BranchCutoff
 public import CslibFrontier.Algorithms.MatrixMultiplication.Schonhage.Orders
+public import CslibFrontier.Computability.LocallyDecodable.LinearTwoQuery
 public import CslibFrontier.Foundations.Quantum.Algebra.Braiding
 public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorTransport
 public import CslibFrontier.GameTheory.Polymatrix.Basic
