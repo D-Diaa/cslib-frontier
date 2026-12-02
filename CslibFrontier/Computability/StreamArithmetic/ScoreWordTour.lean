@@ -8,7 +8,10 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.StreamArithmetic.ScoreWordProc
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.PredecessorTour
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.PredecessorTourSpace
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatPow
 
 /-!
 # Predecessors of score assembly
@@ -128,11 +131,11 @@ private theorem digitAt_inj {i j : ℕ} (hi : i < 13) (hj : j < 13) (he : digitA
   have hd := Candidate.digit.inj he
   rw [← digNat_digitFor hi, ← digNat_digitFor hj, hd]
 
-private def candidates (t : ℕ) : Node → List Candidate
+private def candidates (finishCount : ℕ) : Node → List Candidate
   | .suffix 0 _ => []
   | .suffix (_ + 1) _ => (List.range 13).map digitAt
   | .pending .. => [.read]
-  | .done => (List.range (sumCount (t + 5))).map .sum
+  | .done => (List.range finishCount).map .sum
 
 private theorem mem_digitCandidates (d : Dig) : .digit d ∈ (List.range 13).map digitAt := by
   exact List.mem_map.mpr ⟨digNat d, List.mem_range.mpr (by have := digNat_le d; omega),
@@ -185,8 +188,8 @@ private def phase (t : ℕ) : Node → ℕ
 
 private theorem move_spec {t : ℕ} {read : ℕ → Dig} {u v : ℕ × Node}
     (hl : Legal t u.2) (h : move t read u = some v) :
-    Legal t v.2 ∧ index t u.2 ∈ candidates t v.2 ∧ recover t v (index t u.2) = some u ∧
-      phase t u.2 < phase t v.2 := by
+    Legal t v.2 ∧ index t u.2 ∈ candidates (sumCount (t + 5)) v.2 ∧
+      recover t v (index t u.2) = some u ∧ phase t u.2 < phase t v.2 := by
   classical
   rcases u with ⟨q, k⟩
   rcases q with _ | q
@@ -221,8 +224,8 @@ private theorem move_spec {t : ℕ} {read : ℕ → Dig} {u v : ℕ × Node}
 
 private theorem advance_spec {t : ℕ} {read : ℕ → Dig} {u v : ℕ × Node}
     (h : advance t read u = some v) :
-    Legal t v.2 ∧ index t u.2 ∈ candidates t v.2 ∧ recover t v (index t u.2) = some u ∧
-      phase t u.2 < phase t v.2 := by
+    Legal t v.2 ∧ index t u.2 ∈ candidates (sumCount (t + 5)) v.2 ∧
+      recover t v (index t u.2) = some u ∧ phase t u.2 < phase t v.2 := by
   have hl := legal_of_advance h
   exact move_spec hl (by simpa only [advance, ite_eq_left hl] using h)
 
@@ -246,11 +249,8 @@ abbrev Answer := Option (ℕ ⊕ Node)
 private def returned (r : Option Answer) : Option Node :=
   r.join.bind fun x => x.elim (fun _ => none) some
 
-/-- The score assembly graph at precision `t`. A shared word is live only at the terminal;
-the other shared register is the cursor at which to read the digits. -/
-noncomputable def tour {S : Type} (t : ℕ) (read : S → ℕ → Dig) :
-    Tour (ℕ × S) Node Candidate Request (Option (ℕ ⊕ Node)) where
-  cands := candidates t
+private def control (t finishCount : ℕ) : Tour.Control Node Candidate Request Answer where
+  cands := candidates finishCount
   idx := index t
   mark := marked
   final := terminal
@@ -260,6 +260,12 @@ noncomputable def tour {S : Type} (t : ℕ) (read : S → ℕ → Dig) :
   got _ _ := returned
   askUp := .step
   gotUp _ := returned
+
+/-- The score assembly graph at precision `t`. A shared word is live only at the terminal;
+the other shared register is the cursor at which to read the digits. -/
+noncomputable def tour {S : Type} (t : ℕ) (read : S → ℕ → Dig) :
+    Tour (ℕ × S) Node Candidate Request Answer where
+  toControl := control t (sumCount (t + 5))
   step := fun ((word, cursor), k) =>
     (advance t (read cursor) (word, k)).map fun (w, k') => ((w, cursor), k')
   pre := fun ((word, cursor), k) c =>
@@ -275,16 +281,16 @@ private def nextAt (n : ℕ) (f : ℕ → Candidate) (forward : Bool) (i : ℕ) 
   else .exit
 
 /-- Select the first candidate in either orientation using only its index. -/
-def firstCandidate (t : ℕ) (forward : Bool) : Node → Tour.Sub Candidate
+def firstCandidate (finishCount : ℕ) (forward : Bool) : Node → Tour.Sub Candidate
   | .suffix 0 _ => .exit
   | .suffix (_ + 1) _ => firstAt 13 digitAt forward
   | .pending .. => .ask .read
-  | .done => firstAt (sumCount (t + 5)) Candidate.sum forward
+  | .done => firstAt finishCount Candidate.sum forward
 
 /-- Advance one numbered candidate without materializing the list of shifted sums. -/
-def nextCandidate (t : ℕ) (forward : Bool) : Node → Candidate → Tour.Sub Candidate
+def nextCandidate (finishCount : ℕ) (forward : Bool) : Node → Candidate → Tour.Sub Candidate
   | .suffix (_ + 1) _, .digit d => nextAt 13 digitAt forward (digNat d)
-  | .done, .sum w => nextAt (sumCount (t + 5)) Candidate.sum forward w
+  | .done, .sum w => nextAt finishCount Candidate.sum forward w
   | _, _ => .exit
 
 private theorem firstAt_eq (n : ℕ) (f : ℕ → Candidate) (forward : Bool) :
@@ -301,25 +307,24 @@ private theorem nextAt_eq (n : ℕ) (f : ℕ → Candidate)
   rw [Tour.go_after_map_range f hinj hi]
   simp [nextAt, hi]
 
-private theorem firstCandidate_eq {S : Type} (t : ℕ) (read : S → ℕ → Dig)
-    (forward : Bool) (k : Node) :
-    firstCandidate t forward k = Tour.go ((tour t read).order forward k) := by
+private theorem firstCandidate_eq (t finishCount : ℕ) (forward : Bool) (k : Node) :
+    firstCandidate finishCount forward k = Tour.go ((control t finishCount).order forward k) := by
   cases k with
   | suffix i w =>
     cases i with
     | zero => cases forward <;> rfl
     | succ i => exact firstAt_eq 13 digitAt forward
   | pending => cases forward <;> rfl
-  | done => exact firstAt_eq (sumCount (t + 5)) Candidate.sum forward
+  | done => exact firstAt_eq finishCount Candidate.sum forward
 
-private theorem nextCandidate_eq {S : Type} (t : ℕ) (read : S → ℕ → Dig)
-    (b : Bool) (k : Node) (c : Candidate) :
-    nextCandidate t b k c = Tour.go (Tour.after c ((tour t read).order b k)) := by
-  have not_mem (h : c ∉ candidates t k) : Tour.go (Tour.after c ((tour t read).order b k)) =
-      .exit := by
+private theorem nextCandidate_eq (t finishCount : ℕ) (b : Bool) (k : Node) (c : Candidate) :
+    nextCandidate finishCount b k c =
+      Tour.go (Tour.after c ((control t finishCount).order b k)) := by
+  have not_mem (h : c ∉ candidates finishCount k) :
+      Tour.go (Tour.after c ((control t finishCount).order b k)) = .exit := by
     rw [Tour.after_of_not_mem]
     · rfl
-    · cases b <;> simpa [tour, Tour.Control.order] using h
+    · cases b <;> simpa [control, Tour.Control.order] using h
   cases k with
   | suffix i w =>
     cases i with
@@ -338,23 +343,259 @@ private theorem nextCandidate_eq {S : Type} (t : ℕ) (read : S → ℕ → Dig)
     cases c with
     | read | digit => exact (not_mem (by simp [candidates])).symm
     | sum w =>
-      by_cases hw : w < sumCount (t + 5)
+      by_cases hw : w < finishCount
       · exact nextAt_eq _ _ (fun _ _ _ _ => Candidate.sum.inj) b hw
       · have he := not_mem (by simpa [candidates] using hw)
         rw [he]
         simp [nextCandidate, nextAt, hw]
 
-/-- The bounded candidate enumeration realizes the original list-based tour step. -/
-theorem actIndexed_eq {S : Type} (t : ℕ) (read : S → ℕ → Dig) (K : ℕ)
-    (f : Tour.Frame Node Candidate) (o : Option Answer) :
-    (tour t read).actWithCandidates (firstCandidate t) (nextCandidate t) K f o =
-      (tour t read).act K f o := by
+private theorem actIndexed_eq (t finishCount K : ℕ) (f : Tour.Frame Node Candidate)
+    (o : Option Answer) :
+    (control t finishCount).actWithCandidates
+      (firstCandidate finishCount) (nextCandidate finishCount) K f o =
+      (control t finishCount).act K f o := by
   unfold Tour.Control.act
   congr 1
   · funext b k
-    exact firstCandidate_eq t read b k
+    exact firstCandidate_eq t finishCount b k
   · funext b k c
-    exact nextCandidate_eq t read b k c
+    exact nextCandidate_eq t finishCount b k c
+
+/-- The precision, the number of unrounded sums, and the saturation bound of a score tour.
+The unrounded-sum bound is reconstructed as a view parameter. -/
+structure ControlParams where
+  /-- The requested digit precision. -/
+  place : ℕ
+  /-- The candidate count at the rounded halt. -/
+  finishCount : ℕ
+  /-- The highest count the tour returns. -/
+  bound : ℕ
+
+/-- Frame the binary precision and candidate count before the binary saturation bound. -/
+enc_structure encControlParams : ControlParams where
+  place : encNat, finishCount : encNat, bound : encNat
+
+/-- The encoded phase, counters, score node, and candidate control. -/
+noncomputable abbrev encFrame := Tour.encFrame encNode encCandidate
+
+/-- An optional count or node, with a tag for the choice and a binary count. -/
+noncomputable abbrev encAnswer := encOption (encSum encNat encNode)
+
+/-- The precision and saturation bound determine an invocation's candidate count. -/
+def ControlParams.ofPlace (t K : ℕ) : ControlParams :=
+  ⟨t, sumCount (t + 5), K⟩
+
+section Native
+
+open Turing.MultiTapeTM.ComputableInSpace
+
+private def positiveSuffix : Node → Bool
+  | .suffix i _ => decide (0 < i)
+  | _ => false
+
+private theorem positiveSuffix_inSpace :
+    ComputableInSpace positiveSuffix encNode encBool fun x => (encNode x).length :=
+  (budget_comp_linear (optionElim false (budget_natLt (budget_const 0) (budget_id (.refl _))))
+    encNode_suffix_field0?_inSpace).of_enc_eq fun k => by cases k <;> rfl
+
+private theorem marked_inSpace :
+    ComputableInSpace marked encNode encBool fun x => (encNode x).length :=
+  (budget_comp_linear (optionElim false (budget_natIsZero (budget_id (.refl _))))
+    encNode_suffix_field0?_inSpace).of_enc_eq fun k => by
+      cases k with
+      | suffix i w => cases i <;> rfl
+      | pending | done => rfl
+
+private theorem terminal_inSpace :
+    ComputableInSpace terminal encNode encBool fun x => (encNode x).length :=
+  encNode_done_matches_inSpace.of_enc_eq fun k => by cases k <;> rfl
+
+private theorem budget_sumAsk {X : Type} {encX : X ↪ List Bool} {S : X → ℕ} {w : X → ℕ}
+    (hw : ComputableInSpace w encX encNat S) :
+    ComputableInSpace (fun x => Tour.Sub.ask (Candidate.sum (w x)))
+      encX (Tour.encSub encCandidate) S :=
+  Tour.budget_subCandidate (budget_const false) (encCandidate_sum_inSpace hw)
+
+private theorem budget_sumOrExit {X : Type} {encX : X ↪ List Bool} {S : X → ℕ}
+    {n w : X → ℕ} (hn : ComputableInSpace n encX encNat S)
+    (hw : ComputableInSpace w encX encNat S) :
+    ComputableInSpace (fun x => Tour.atOrExit (n x) Candidate.sum (w x))
+      encX (Tour.encSub encCandidate) S :=
+  budget_iteProp (budget_natLt hw hn) (budget_sumAsk hw)
+    (budget_const (Tour.Sub.exit : Tour.Sub Candidate))
+
+private theorem firstCandidate_inSpace :
+    ComputableInSpace (fun (p, b, k) => firstCandidate p.finishCount b k)
+      (Tour.encFirstInput encControlParams encNode) (Tour.encSub encCandidate)
+      fun x => (Tour.encFirstInput encControlParams encNode x).length := by
+  let er := encPair encBool encNode
+  have hn := encControlParams_finishCount_budget (fst encControlParams er)
+  have hr := snd encControlParams er
+  have hd := budget_comp_linear terminal_inSpace hr.snd'
+  have hs := budget_comp_linear positiveSuffix_inSpace hr.snd'
+  have hcount := budget_sumOrExit hn
+    (budget_ite hr.fst' (budget_const 0) (budget_natSub hn (budget_const 1)))
+  have hp := budget_comp_linear encNode_pending_matches_inSpace hr.snd'
+  have hsmall := budget_finite (encC := Tour.encSub encCandidate) (firstAt 13 digitAt) hr.fst'
+  refine (budget_ite hd hcount (budget_ite hp (budget_const (.ask .read))
+    (budget_ite hs hsmall (budget_const (Tour.Sub.exit : Tour.Sub Candidate))))).of_enc_eq ?_
+  rintro ⟨p, b, k⟩
+  cases k with
+  | suffix i w => cases i <;> rfl
+  | pending | done => rfl
+
+private abbrev encNextCtx := encPair encControlParams encBool
+
+private theorem nextSum_inSpace :
+    ComputableInSpace (fun ((p, b), w) => nextAt p.finishCount Candidate.sum b w)
+      (encPair encNextCtx encNat) (Tour.encSub encCandidate)
+      fun x => (encPair encNextCtx encNat x).length := by
+  have hp := fst encNextCtx encNat
+  have hw := snd encNextCtx encNat
+  have hn := encControlParams_finishCount_budget hp.fst'
+  have hnext := budget_sumOrExit hn (budget_natSucc hw)
+  have hprev := budget_iteProp (budget_natLt (budget_const 0) hw)
+    (budget_sumAsk (budget_natSub hw (budget_const 1)))
+    (budget_const (Tour.Sub.exit : Tour.Sub Candidate))
+  exact budget_iteProp (budget_natLt hw hn) (budget_ite hp.snd' hnext hprev)
+    (budget_const (Tour.Sub.exit : Tour.Sub Candidate))
+
+private theorem nextDigit_inSpace :
+    ComputableInSpace (fun (b, d) => nextAt 13 digitAt b (digNat d))
+      (encPair encBool (encFinite Dig)) (Tour.encSub encCandidate)
+      fun x => (encPair encBool (encFinite Dig) x).length :=
+  of_finite _
+
+private theorem nextCandidate_inSpace :
+    ComputableInSpace (fun (p, b, k, c) => nextCandidate p.finishCount b k c)
+      (Tour.encNextInput encControlParams encNode encCandidate) (Tour.encSub encCandidate)
+      fun x => (Tour.encNextInput encControlParams encNode encCandidate x).length := by
+  let er := encPair encBool (encPair encNode encCandidate)
+  have hp := fst encControlParams er
+  have hr := snd encControlParams er
+  have hk := hr.snd'.fst'
+  have hc := hr.snd'.snd'
+  have hd := budget_comp_linear terminal_inSpace hk
+  have hs := budget_comp_linear positiveSuffix_inSpace hk
+  have hsum := budget_comp_linear encCandidate_sum_field0?_inSpace hc
+  have hdigit := budget_comp_linear encCandidate_digit_field0?_inSpace hc
+  have hbig := budget_comp_linear (optionElimSnd
+    (budget_const (Tour.Sub.exit : Tour.Sub Candidate)) nextSum_inSpace)
+    (budget_prod (budget_prod hp hr.fst') hsum)
+  have hsmall := budget_comp_linear (optionElimSnd
+    (budget_const (Tour.Sub.exit : Tour.Sub Candidate)) nextDigit_inSpace)
+    (budget_prod hr.fst' hdigit)
+  refine (budget_ite hd hbig (budget_ite hs hsmall
+    (budget_const (Tour.Sub.exit : Tour.Sub Candidate)))).of_enc_eq ?_
+  rintro ⟨p, b, k, c⟩
+  cases k with
+  | suffix i w => cases i <;> cases c <;> rfl
+  | pending | done => cases c <;> rfl
+
+private noncomputable abbrev encIndexInput := encPair encControlParams encNode
+private abbrev encSuffixFields := encPair encNat encNat
+
+private theorem indexSuffix_inSpace :
+    ComputableInSpace (fun (p, i, w) => index p.place (.suffix i w))
+      (encPair encControlParams encSuffixFields) encCandidate
+      fun x => (encPair encControlParams encSuffixFields x).length := by
+  have hp := encControlParams_place_budget (fst encControlParams encSuffixFields)
+  have hs := snd encControlParams encSuffixFields
+  exact budget_iteProp (budget_natEq hs.fst' (budget_natAdd hp (budget_const 5)))
+    (encCandidate_sum_inSpace hs.snd') (budget_const Candidate.read)
+
+private theorem index_inSpace :
+    ComputableInSpace (fun (p, k) => index p.place k) encIndexInput encCandidate
+      fun x => (encIndexInput x).length := by
+  have hp := fst encControlParams encNode
+  have hk := snd encControlParams encNode
+  have hpd := budget_comp_linear encNode_pending_field2?_inSpace hk
+  have hnon := budget_comp_linear (optionElim Candidate.read
+    (encCandidate_digit_inSpace (budget_id (.refl _)))) hpd
+  have hsf := budget_comp_linear encNode_suffix_payload?_inSpace hk
+  have hyes := budget_comp_linear (optionElimSnd (budget_const Candidate.read) indexSuffix_inSpace)
+    (budget_prod hp hsf)
+  have hmatch := budget_comp_linear encNode_suffix_matches_inSpace hk
+  exact (budget_ite hmatch hyes hnon).of_enc_eq fun ⟨p, k⟩ => by cases k <;> rfl
+
+private theorem returned_inSpace :
+    ComputableInSpace returned (encOption encAnswer) (encOption encNode)
+      fun x => (encOption encAnswer x).length := by
+  have hsum := sumElim (encA := encNat) (budget_const none)
+    (budget_optionSome (budget_id (enc := encNode) (.refl _)))
+  refine (optionElim none (optionElim none hsum)).of_enc_eq ?_
+  rintro (_ | (_ | (_ | _))) <;> rfl
+
+/-- A score-tour control step with scratch parameters. The encoded frame contains no copy of
+the precision or total candidate count. -/
+def act (p : ControlParams) (f : Tour.Frame Node Candidate) (o : Option Answer) :
+    (Tour.Frame Node Candidate × Request) ⊕ Answer :=
+  (control p.place p.finishCount).actWithCandidates
+    (firstCandidate p.finishCount) (nextCandidate p.finishCount) p.bound f o
+
+/-- Each indexed score-tour control step uses space linear in the encoded scratch parameters,
+frame, and optional answer. It enumerates clipping candidates without an allocated list. -/
+theorem act_inSpace :
+    ComputableInSpace (fun (p, f, o) => act p f o)
+      (Tour.encViewInput encControlParams encFrame encAnswer)
+      (Tour.encViewOutput encFrame encRequest encAnswer)
+      fun x => (Tour.encViewInput encControlParams encFrame encAnswer x).length := by
+  let er := encOption encAnswer
+  have hgot := budget_comp_linear returned_inSpace (snd encNode (encPair encCandidate er)).snd'
+  have hup := budget_comp_linear returned_inSpace (snd encNode er)
+  have hask : ComputableInSpace (fun (k, c) => Request.pre k c)
+      (encPair encNode encCandidate) encRequest fun x => (encPair encNode encCandidate x).length :=
+    (encRequest_pre_inSpace (fst encNode encCandidate) (snd encNode encCandidate)).weaken
+      ((BigOLe.refl _).add (BigOLe.refl _))
+  have hstep := encRequest_step_inSpace (budget_id (enc := encNode) (.refl _))
+  have h := Tour.actWithCandidates_inSpace (control 0 0) ControlParams.bound
+    (fun p => firstCandidate p.finishCount) (fun p => nextCandidate p.finishCount)
+    (fun p => index p.place) (encControlParams_bound_budget (budget_id (.refl _)))
+    firstCandidate_inSpace nextCandidate_inSpace marked_inSpace terminal_inSpace
+    (budget_id (.refl _)) index_inSpace hask hgot hstep hup
+  refine h.of_enc_eq ?_
+  rintro ⟨p, ⟨ph, ctr, tok, k, sub⟩, o⟩
+  cases sub with
+  | enter | ask | got => rfl
+  | up | exit => cases ph <;> rfl
+
+/-- The view parameters are computable in the common workspace as long as that workspace
+bounds the precision itself. The unrounded-sum count is stored in binary. -/
+theorem budget_controlParams {X : Type} {encX : X ↪ List Bool} {S t K : X → ℕ}
+    (ht : ComputableInSpace t encX encNat S) (htS : t ≼ S)
+    (hK : ComputableInSpace K encX encNat S) :
+    ComputableInSpace (fun x => ControlParams.ofPlace (t x) (K x)) encX encControlParams S := by
+  have hexp := budget_natPow_constBase 2 (budget_natAdd ht (budget_const 5))
+    (htS.add (.const 5 _))
+  exact encControlParams_mk_budget ht (budget_natAdd
+    (budget_natMul (budget_const 12) (budget_natSub hexp (budget_const 1))) (budget_const 1)) hK
+
+/-- A tally starts at the rounded halt with an empty candidate and zero mark position. -/
+def start (p : ControlParams) : Tour.Frame Node Candidate :=
+  ⟨.tally, p.bound + 1, 0, .done, .enter⟩
+
+private theorem start_inSpace :
+    ComputableInSpace start encControlParams encFrame fun p => (encControlParams p).length :=
+  Tour.encFrame_mk_budget encNode encCandidate (budget_const Tour.Phase.tally)
+    (budget_natSucc (encControlParams_bound_budget (budget_id (.refl _))))
+    (budget_const 0) (budget_const Node.done) (budget_const (Tour.Sub.enter : Tour.Sub Candidate))
+
+private theorem view_inSpace :
+    ComputableInSpace (fun (p, f, o) => (control p.place p.finishCount).act p.bound f o)
+      (Tour.encViewInput encControlParams encFrame encAnswer)
+      (Tour.encViewOutput encFrame encRequest encAnswer)
+      fun x => (Tour.encViewInput encControlParams encFrame encAnswer x).length :=
+  act_inSpace.of_enc_eq fun ⟨p, f, o⟩ =>
+    congrArg (Tour.encViewOutput encFrame encRequest encAnswer)
+      (actIndexed_eq p.place p.finishCount p.bound f o).symm
+
+/-- The score assembly tally uses the indexed native view and the tour's saved-frame rule.
+The leaf requests are supplied by the containing evaluator. -/
+noncomputable def rawProc : RawProc encControlParams encRequest encAnswer encAnswer :=
+  Tour.Control.rawProc (fun p => control p.place p.finishCount) (fun p => Legal p.place)
+    ControlParams.bound start start_inSpace view_inSpace
+
+end Native
 
 private theorem map_eq_some_iff {S : Type} {cursor cursor' : S} {k : Node} {w : ℕ}
     {o : Option (ℕ × Node)} :
@@ -406,8 +647,8 @@ theorem sound {S : Type} (t : ℕ) (read : S → ℕ → Dig) :
   mark_cands := by
     intro k h
     cases k with
-    | suffix i w => cases i <;> simp_all [tour, marked, candidates]
-    | pending | done => simp [tour, marked] at h
+    | suffix i w => cases i <;> simp_all [tour, control, marked, candidates]
+    | pending | done => simp [tour, control, marked] at h
 
 private theorem pre_decreases {S : Type} {t : ℕ} {read : S → ℕ → Dig}
     {u v : (ℕ × S) × Node} {c : Candidate} (h : (tour t read).pre v c = some u) :
@@ -508,8 +749,8 @@ private theorem start_of_marked_reach_done {S : Type} {t : ℕ} {read : S → �
     | suffix i w =>
       cases i with
       | zero => exact ⟨w, rfl⟩
-      | succ i => simp [tour, marked] at hm
-    | pending | done => simp [tour, marked] at hm
+      | succ i => simp [tour, control, marked] at hm
+    | pending | done => simp [tour, control, marked] at hm
   have hw : w < sumCount 0 := hu.2
   have hzero : w = 0 := by simpa [sumCount, Nat.lt_one_iff] using hw
   subst w
@@ -539,8 +780,8 @@ theorem mem_marks_done {S : Type} (t : ℕ) (read : S → ℕ → Dig) (q : ℕ)
     obtain ⟨hm, hl, _, hr⟩ := hs.mem_marks (y := ((q, s), .done)) trivial trivial hm
     exact start_of_marked_reach_done hm hl hr
   · rintro ⟨rfl, rfl⟩
-    exact hs.mem_marks_of_reach (by simp [Legal, sumCount]) trivial (by simp [tour, marked])
-      (reach_scoreWord t read s) (below t read _ trivial)
+    exact hs.mem_marks_of_reach (by simp [Legal, sumCount]) trivial
+      (by simp [tour, control, marked]) (reach_scoreWord t read s) (below t read _ trivial)
 
 private def moveReply {S : Type} (s : ℕ × S) : Option (ℕ × Node) → Answer × (ℕ × S)
   | none => (none, s)
@@ -674,8 +915,9 @@ private theorem length_encNode_pending {i w : ℕ} (hw : w < sumCount i) (d : Di
   simp only [encNode_apply, encNode_toSum, encSum_inl, encSum_inr, List.length_cons, length_encPair]
   omega
 
-private theorem length_encCandidate_suffix {t i w : ℕ} {c : Candidate}
-    (hc : c ∈ candidates t (.suffix i w)) : (encCandidate c).length ≤ 2 + Nat.card Dig := by
+private theorem length_encCandidate_suffix {finishCount i w : ℕ} {c : Candidate}
+    (hc : c ∈ candidates finishCount (.suffix i w)) :
+    (encCandidate c).length ≤ 2 + Nat.card Dig := by
   cases i with
   | zero => cases hc
   | succ i =>
@@ -734,7 +976,7 @@ theorem digitOffset_saves {S : Type} {t K word i : ℕ} {read : S → ℕ → Di
       exact length_encNode_pending hw d
   have hcand (c) (hc : c ∈ (tour t read).cands f.node) :
       (encCandidate c).length ≤ 2 + Nat.card Dig := by
-    change c ∈ candidates t f.node at hc
+    change c ∈ candidates (sumCount (t + 5)) f.node at hc
     rcases hshape with he | ⟨d, he⟩
     · rw [he] at hc
       exact length_encCandidate_suffix hc
@@ -744,6 +986,15 @@ theorem digitOffset_saves {S : Type} {t K word i : ℕ} {read : S → ℕ → Di
       omega
   have hframe := hs.1.length_encFrame_le encNode encCandidate _ _ hnode hcand
   exact ⟨hzero, by omega⟩
+
+/-- The raw tally's saved frame and request satisfy the relative digit charge. Its reconstructed
+view parameters do not occur in these encodings. -/
+theorem rawProc_digit_saves {t K word i : ℕ} {f : rawProc.Z} {q : Request}
+    (hs : rawProc.Saves (ControlParams.ofPlace t K) f q)
+    (hd : digitOffset t q word = some i) :
+    word = 0 ∧ (rawProc.enc f).length + (encRequest q).length + 1 ≤
+      120 * (i + 1) + 5 * Nat.card Dig + 4 * (encNat (K + 1)).length :=
+  digitOffset_saves (read := fun (_ : Unit) _ => toDig 0) hs hd
 
 /-- Reverse a pending read only when the digit at the cursor matches the recorded digit. -/
 theorem reply_reverse_read {S : Type} (t : ℕ) (read : S → ℕ → Dig) (s : S)
@@ -787,5 +1038,93 @@ theorem oracle {S : Type} (t : ℕ) (read : S → ℕ → Dig) :
     intro k s _ _
     have h := moveReply_eq s (advance t (read s.2) (s.1, k))
     exact ⟨h.1, fun he => h.2 (Option.map_eq_none_iff.mp he)⟩
+
+private theorem exists_frame_bound {S : Type} (t K : ℕ) (read : S → ℕ → Dig) :
+    ∃ W, ∀ f, (tour t read).toControl.Legal (Legal t) K f → (encFrame f).length ≤ W := by
+  let B := 20 * (t + 6) + Nat.card Dig
+  let I := t + 11 + Nat.card Dig
+  refine ⟨22 + 4 * (encNat (K + 1)).length + 2 * B + I, fun f hf =>
+    hf.length_encFrame_le encNode encCandidate B I ?_ ?_⟩
+  · have hl := hf.node
+    cases he : f.node with
+    | suffix i w =>
+      rw [he] at hl
+      have hi := hl.1
+      have hs := length_encNode_suffix hl.2
+      dsimp only [B]
+      omega
+    | pending i w d =>
+      rw [he] at hl
+      have hi := hl.1
+      have hs := length_encNode_pending hl.2 d
+      dsimp only [B]
+      omega
+    | done =>
+      simp only [encNode_apply, encNode_toSum, encSum_inr, encUnit,
+        Encoding.encSubsingleton_apply, List.length_cons, List.length_nil]
+      dsimp only [B]
+      omega
+  · intro c hc
+    change c ∈ candidates (sumCount (t + 5)) f.node at hc
+    cases he : f.node with
+    | suffix i w =>
+      rw [he] at hc
+      have hs := length_encCandidate_suffix hc
+      dsimp only [I]
+      omega
+    | pending i w d =>
+      rw [he] at hc
+      obtain rfl : c = .read := List.mem_singleton.mp hc
+      rw [length_encCandidate_read]
+      dsimp only [I]
+      omega
+    | done =>
+      rw [he] at hc
+      obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hc
+      have hs := length_encNat_sum (List.mem_range.mp hw)
+      simp only [encCandidate_apply, encCandidate_toSum, encSum_inr, List.length_cons]
+      dsimp only [I]
+      omega
+
+private theorem marks_count {S : Type} (t : ℕ) (read : S → ℕ → Dig) (q : ℕ) (s : S) :
+    ((tour t read).marks true (2 * (t + 5) + 2) ((q, s), .done)).length =
+      if scoreWord (read s) t = q then 1 else 0 := by
+  let L := (tour t read).marks true (2 * (t + 5) + 2) ((q, s), .done)
+  let u := ((0, s), Node.suffix 0 0)
+  have hmem x : x ∈ L ↔ x = u ∧ scoreWord (read s) t = q :=
+    mem_marks_done t read q s true x
+  by_cases h : scoreWord (read s) t = q
+  · have hn : L.Nodup := (sound t read).nodup_marks (y := ((q, s), .done))
+      trivial trivial (below t read _ trivial)
+    have he : (L : Multiset _) = {u} :=
+      (Multiset.Nodup.ext (Multiset.coe_nodup.2 hn) (by simp)).mpr fun x => by
+        simpa [h] using hmem x
+    rw [ite_eq_left h]
+    simpa [L] using congrArg Multiset.card he
+  · have he : L = [] := List.eq_nil_iff_forall_not_mem.mpr fun x hx => h ((hmem x).mp hx).2
+    rw [ite_eq_right h]
+    exact congrArg List.length he
+
+/-- The native score-assembly tally returns a single mark when the cursor has the requested
+rounded word, and zero otherwise. The cap applies to both cases and the word and cursor are
+restored after the tally. The reader supplies the scores at the cursor. -/
+theorem rawProc_runsTo_tally {S : Type} (t K : ℕ) (read : S → ℕ → Dig) (q : ℕ) (s : S) :
+    let p := ControlParams.ofPlace t K
+    rawProc.RunsTo p (reply t read) (rawProc.start p, none) (q, s)
+      (some (.inl (min K (if scoreWord (read s) t = q then 1 else 0))), (q, s)) := by
+  let p := ControlParams.ofPlace t K
+  let graph (x : ControlParams) :=
+    { tour x.place read with toControl := control x.place x.finishCount }
+  obtain ⟨W, hW⟩ := exists_frame_bound t K read
+  have hframe (f) (hf : (graph p).toControl.Legal (Legal p.place) p.bound f) :=
+    hW f hf
+  have hr := Tour.Oracle.runsTo_tally (tour := graph) (P := fun p => Legal p.place)
+    (K := ControlParams.bound) (p := p) (start := start) (hstart := start_inSpace)
+    (hview := view_inSpace) (z := ((q, s), .done)) (oracle t read) hframe (sound t read)
+    trivial trivial (below t read _ trivial) (done_step t read q s) none
+  change rawProc.RunsTo p (reply t read) (rawProc.start p, none) (q, s)
+    (some (.inl (min K ((tour t read).marks true (2 * (t + 5) + 2) ((q, s), .done)).length)),
+      (q, s)) at hr
+  rwa [marks_count] at hr
 
 end Cslib.StreamArithmetic.ScoreWordTour

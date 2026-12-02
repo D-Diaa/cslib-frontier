@@ -496,6 +496,21 @@ example :
     mem_marks_done 0 read 1 true false]
   decide +revert
 
+open Cslib.StreamArithmetic.ScoreWordTour in
+-- The native tally returns the mark at its rounded halt, zero at an isolated halt,
+-- and leaves both shared registers in place in both cases.
+example :
+    let read (cursor : Bool) (_ : ℕ) := toDig (if cursor then 1 else 0)
+    let p := ControlParams.ofPlace 0 1
+    rawProc.RunsTo p (reply 0 read) (rawProc.start p, none) (1, true)
+      (some (.inl 1), (1, true)) ∧
+    rawProc.RunsTo p (reply 0 read) (rawProc.start p, none) (0, true)
+      (some (.inl 0), (0, true)) := by
+  intro read p
+  have hw : scoreWord (read true) 0 = 1 := by decide +revert
+  exact ⟨by simpa [hw] using rawProc_runsTo_tally 0 1 read 1 true,
+    by simpa [hw] using rawProc_runsTo_tally 0 1 read 0 true⟩
+
 open Cslib.StreamArithmetic Turing.MultiTapeTM in
 -- A correction port can reach a midpoint that rejects the reward read. The return
 -- port still restores the original cursor, even when the unused read would move it.

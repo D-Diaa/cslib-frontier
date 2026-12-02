@@ -752,9 +752,9 @@ theorem actIndexed_inSpace :
     (g := (control 0 0).final) fun node => by cases node <;> rfl
   exact Tour.actWithCandidates_inSpace (control 0 0) ControlParams.bound
     (fun ctl => firstCandidate ctl.count ctl.ports)
-    (fun ctl => nextCandidate ctl.count ctl.ports)
+    (fun ctl => nextCandidate ctl.count ctl.ports) (fun _ => (control 0 0).idx)
     (encControlParams_bound_budget (budget_id (.refl _))) hfirst hnext hm hd (budget_id (.refl _))
-    exactIdx_inSpace exactAsk_inSpace
+    (budget_comp_linear exactIdx_inSpace (snd encControlParams encNode)) exactAsk_inSpace
     exactGot_inSpace exactAskUp_inSpace
     exactGotUp_inSpace
 

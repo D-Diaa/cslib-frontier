@@ -244,12 +244,13 @@ private theorem ask_got_inSpace
     dsimp only [Prod.fst, Prod.snd]
     cases t.got f.node i o <;> rfl
 
-private theorem up_inSpace
+private theorem up_inSpace (idx : Par → κ → ι)
     (hK : ComputableInSpace K encP encNat fun x => (encP x).length)
     (hout : ComputableInSpace t.out (encOption (encSum encNat encK)) encB
       fun x => (encOption (encSum encNat encK) x).length)
     (hfinal : ComputableInSpace t.final encK encBool fun x => (encK x).length)
-    (hidx : ComputableInSpace t.idx encK encI fun x => (encK x).length)
+    (hidx : ComputableInSpace (fun (p, k) => idx p k) (encPair encP encK) encI
+      fun x => (encPair encP encK x).length)
     (hgotUp : ComputableInSpace (fun (node, o) => t.gotUp node o)
       (encPair encK (encOption encB)) (encOption encK)
       fun x => (encPair encK (encOption encB) x).length)
@@ -257,7 +258,7 @@ private theorem up_inSpace
       (encNextInput encP encK encI) (encSub encI) fun x => (encNextInput encP encK encI x).length) :
     let ei := encViewInput encP (encFrame encK encI) encB
     ComputableInSpace (fun (p, f, o) => match t.gotUp f.node o with
-      | some node => .inl ({ f with node, sub := next p f.ph.fwd node (t.idx f.node) }, t.nop)
+      | some node => .inl ({ f with node, sub := next p f.ph.fwd node (idx p f.node) }, t.nop)
       | none => (t.finish (K p) f).map (·, t.nop) id)
       ei (encViewOutput (encFrame encK encI) encQ encB) fun x => (ei x).length := by
   let ef := encFrame encK encI
@@ -274,7 +275,8 @@ private theorem up_inSpace
   have hpar := budget_comp_linear hp hctx
   have hsaved := budget_comp_linear hf hctx
   have hdir := budget_comp_linear direction_inSpace (encFrame_ph_budget encK encI hsaved)
-  have hindex := budget_comp_linear hidx (encFrame_node_budget encK encI hsaved)
+  have hindex := budget_comp_linear hidx
+    (budget_prod hpar (encFrame_node_budget encK encI hsaved))
   have hnode := snd ei encK
   have hsub := budget_comp_linear hnext
     (budget_prod hpar (budget_prod hdir (budget_prod hnode hindex)))
@@ -288,8 +290,8 @@ private theorem up_inSpace
   cases t.gotUp f.node o <;> rfl
 
 /-- The indexed tour step uses space linear in its encoded parameter, frame and optional answer.
-Only the control's graph operations need certificates. Graph edges are handled by requests. -/
-theorem actWithCandidates_inSpace
+The predecessor index may use the parameter. Graph edges are handled by requests. -/
+theorem actWithCandidates_inSpace (idx : Par → κ → ι)
     (hK : ComputableInSpace K encP encNat fun x => (encP x).length)
     (hfirst : ComputableInSpace (fun (p, b, node) => first p b node)
       (encFirstInput encP encK) (encSub encI) fun x => (encFirstInput encP encK x).length)
@@ -299,7 +301,8 @@ theorem actWithCandidates_inSpace
     (hfinal : ComputableInSpace t.final encK encBool fun x => (encK x).length)
     (hout : ComputableInSpace t.out (encOption (encSum encNat encK)) encB
       fun x => (encOption (encSum encNat encK) x).length)
-    (hidx : ComputableInSpace t.idx encK encI fun x => (encK x).length)
+    (hidx : ComputableInSpace (fun (p, k) => idx p k) (encPair encP encK) encI
+      fun x => (encPair encP encK x).length)
     (hask : ComputableInSpace (fun (node, i) => t.ask node i) (encPair encK encI) encQ
       fun x => (encPair encK encI x).length)
     (hgot : ComputableInSpace (fun (node, i, o) => t.got node i o)
@@ -308,7 +311,8 @@ theorem actWithCandidates_inSpace
     (hgotUp : ComputableInSpace (fun (node, o) => t.gotUp node o)
       (encPair encK (encOption encB)) (encOption encK)
       fun x => (encPair encK (encOption encB) x).length) :
-    ComputableInSpace (fun (p, f, o) => t.actWithCandidates (first p) (next p) (K p) f o)
+    ComputableInSpace (fun (p, f, o) =>
+      { t with idx := idx p }.actWithCandidates (first p) (next p) (K p) f o)
       (encViewInput encP (encFrame encK encI) encB)
       (encViewOutput (encFrame encK encI) encQ encB)
       fun x => (encViewInput encP (encFrame encK encI) encB x).length := by
@@ -333,7 +337,7 @@ theorem actWithCandidates_inSpace
       (budget_comp_linear haskUp hnode))
   have hexit := budget_ite (budget_natIsZero hctr) (budget_mapEnd (encQ := encQ) t hstop) hstep
   obtain ⟨has, hgo⟩ := ask_got_inSpace t next hask hgot hnext
-  have hup := up_inSpace (encQ := encQ) t K next hK hout hfinal hidx hgotUp hnext
+  have hup := up_inSpace (encQ := encQ) t K next idx hK hout hfinal hidx hgotUp hnext
   have h := budget_comp_linear (subCases_inSpace henter hexit hup has hgo)
     (budget_prod (budget_id (enc := ei) (.refl _)) (encFrame_sub_budget encK encI hf))
   refine h.of_enc_eq ?_
@@ -342,8 +346,8 @@ theorem actWithCandidates_inSpace
   | enter => cases hmark : t.mark node <;> simp [Control.actWithCandidates, hmark]
   | ask i => rfl
   | got i => cases hgot : t.got node i o <;> simp [Control.actWithCandidates, hgot]
-  | exit => simp [Control.actWithCandidates]
-  | up => cases hgotUp : t.gotUp node o <;> simp [Control.actWithCandidates, hgotUp]
+  | exit => simp [Control.actWithCandidates, Control.stop]
+  | up => cases hgotUp : t.gotUp node o <;> simp [Control.actWithCandidates, hgotUp, Control.finish]
 
 end Step
 
