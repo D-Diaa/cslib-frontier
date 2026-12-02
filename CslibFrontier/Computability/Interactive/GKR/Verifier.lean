@@ -745,7 +745,7 @@ private lemma directLineCheck_ppt {I : Type} {encI : I ↪ List Bool}
     LineCheckPPT encI (fun q => pure (directLineCheck F q)) := by
   intro α input q hq hi
   have hp := encLineEquation_modulus_polyTime I encI hq
-  have hwire (g : Gate) := F.wiringMLE.polyTime.comp (encWiringMLEQuery_mk_polyTime I encI
+  have hwire (g : Gate) := F.wiringMLE.polyTime.comp (encWiringMLEQuery_mk_polyTime I encI encUnary
     (encLineEquation_index_polyTime I encI hq) (const g) hi hp
     (encLineEquation_point_polyTime I encI hq) (encLineEquation_left_polyTime I encI hq)
     (encLineEquation_right_polyTime I encI hq))
