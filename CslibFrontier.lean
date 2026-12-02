@@ -5879,6 +5879,7 @@ public import CslibFrontier.Foundations.Algebra.Polynomial.RealRoot.CoeffNormBou
 public import CslibFrontier.Computability.PCP.TwoProverGame.LowIndividualDegree.SliceSelfImprovement
 public import CslibFrontier.Crypto.Protocols.UC.PPT.Composition
 public import CslibFrontier.Crypto.Protocols.SSP.Hybrid
+public import CslibFrontier.Algorithms.WordRAM.MatroidIntersection.ExchangeRows
 public import CslibFrontier.Probability.EntropyConcentration
 public import CslibFrontier.DataStructure.Dictionary.SuccinctWhpModelTick.InsertCollision
 public import CslibFrontier.Computability.Circuit.Rational.MatrixEval
@@ -11985,6 +11986,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.HardCore.Set
 public import CslibFrontier.Computability.WordRAM.FlatEndpoint
 public import CslibFrontier.Computability.PCP.Approximation.FGLSSRuntime
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.NativeCall
+public import CslibFrontier.Algorithms.WordRAM.MatroidIntersection.Tables
 public import CslibFrontier.Crypto.Computational.DiscreteLog.Extract
 public import CslibFrontier.Computability.Circuit.Boolean.Zhegalkin.BlockCols
 public import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder.Ordered.NondeterministicDecider
