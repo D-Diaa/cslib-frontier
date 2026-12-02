@@ -20,7 +20,6 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.CodecWordMachines
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.NativeCompiler
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordMoves
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordsCfg
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.Reverse
@@ -2560,9 +2559,199 @@ section LayerContinuation
 
 open MultiTapeTM
 
+private abbrev StaticWorkAction (m : ℕ) := Fin m → Option (Option Bool) × SignType
+
+private def staticWorkScript {m : ℕ} (script : List (StaticWorkAction m)) :
+    MultiTapeTM m Bool (Fin (script.length + 1)) :=
+  MultiTapeTM.ofTr 0 fun q _ _ =>
+    if h : q.val < script.length then
+      ⟨0, script[q.val], none, some ⟨q.val + 1, Nat.succ_lt_succ h⟩⟩
+    else ⟨0, fun _ => (none, 0), none, none⟩
+
+private def applyStaticWorkAction {m : ℕ}
+    (cfg : Cfg m Bool Unit input) (action : StaticWorkAction m) : Cfg m Bool Unit input :=
+  (⟨0, action, none, none⟩ : Turing.Action m Bool Unit).apply cfg
+
+private theorem runFrom_staticWorkScript {m : ℕ} (script : List (StaticWorkAction m))
+    (suffix : List (StaticWorkAction m)) (index : Fin (script.length + 1))
+    (hSuffix : script.drop index.val = suffix) (cfg : Cfg m Bool Unit input) :
+    (staticWorkScript script).runFrom (cfg.withState (some index)) (suffix.length + 1) =
+      (suffix.foldl applyStaticWorkAction cfg).withState none := by
+  induction suffix generalizing index cfg with
+  | nil =>
+    have hIndex : ¬ index.val < script.length := by
+      have he := congrArg List.length hSuffix
+      simp only [List.length_drop, List.length_nil] at he
+      omega
+    rw [List.length_nil, Nat.zero_add, runFrom_one, step_of_state rfl]
+    simp only [staticWorkScript, tr_ofTr, dite_eq_right hIndex, List.foldl_nil]
+    refine Cfg.ext rfl ?_ ?_ ?_ ?_
+    · simp [Action.apply_inputPos, Cfg.withState]
+    · funext i j
+      simp [Action.apply_workTapes, Cfg.withState]
+    · funext i
+      simp [Action.apply_workTapePos, Cfg.withState]
+    · simp [Action.apply_output, Cfg.withState]
+  | cons action rest ih =>
+    have hIndex : index.val < script.length := by
+      have he := congrArg List.length hSuffix
+      simp only [List.length_drop, List.length_cons] at he
+      omega
+    have hGet : script[index.val] = action := by
+      have he := congrArg (fun xs => xs[0]?) hSuffix
+      simp only [List.getElem?_drop, Nat.add_zero, List.getElem?_cons_zero,
+        List.getElem?_eq_getElem hIndex, Option.some.injEq] at he
+      exact he
+    have hRest : script.drop (index.val + 1) = rest := by
+      have he := congrArg (List.drop 1) hSuffix
+      rw [List.drop_drop] at he
+      simpa only [List.drop_succ_cons, List.drop_zero] using he
+    let next : Fin (script.length + 1) := ⟨index.val + 1, Nat.succ_lt_succ hIndex⟩
+    rw [List.length_cons, show rest.length + 1 + 1 = 1 + (rest.length + 1) by omega,
+      runFrom_add, runFrom_one, step_of_state rfl]
+    simp only [staticWorkScript, tr_ofTr, dite_eq_left hIndex, hGet, List.foldl_cons]
+    change (staticWorkScript script).runFrom
+      ((applyStaticWorkAction cfg action).withState (some next)) (rest.length + 1) = _
+    exact ih next hRest (applyStaticWorkAction cfg action)
+
+private def fixedWriteActions {m : ℕ} (words : Fin m → List Bool) (width : ℕ) :
+    List (StaticWorkAction m) :=
+  (List.range width).map fun j i => (((words i)[j]?).map some, 1)
+
+private theorem foldl_fixedWriteActions {m : ℕ} (words : Fin m → List Bool) (width : ℕ)
+    (c : Cfg m Bool Unit input) (hState : c.state = none)
+    (hBlank : ∀ i j, c.workTapes i j = none)
+    (hHeads : ∀ i, c.workTapePos i = 0) :
+    (fixedWriteActions words width).foldl applyStaticWorkAction c =
+      { c with state := none, workTapes := fun i => tapeOfList ((words i).take width)
+               workTapePos := fun _ => (width : ℤ) } := by
+  induction width with
+  | zero =>
+    change c = _
+    refine Cfg.ext hState rfl (funext fun i => ?_) (funext hHeads) rfl
+    simpa only [List.take_zero, tapeOfList_nil] using funext (hBlank i)
+  | succ width ih =>
+    rw [fixedWriteActions, List.range_succ, List.map_append, List.foldl_append]
+    change applyStaticWorkAction ((fixedWriteActions words width).foldl applyStaticWorkAction c)
+      (fun i => (((words i)[width]?).map some, 1)) = _
+    rw [ih]
+    refine Cfg.ext rfl ?_ ?_ ?_ ?_
+    · simp [applyStaticWorkAction, Action.apply_inputPos]
+    · funext i
+      have hTake : (words i).take (width + 1) =
+          (words i).take width ++ ((words i)[width]?).toList := List.take_add_one
+      change _ = tapeOfList ((words i).take (width + 1))
+      rw [hTake]
+      cases hGet : (words i)[width]? with
+      | none => simp [applyStaticWorkAction, Action.apply_workTapes, hGet]
+      | some bit =>
+        obtain ⟨hIndex, _⟩ := List.getElem?_eq_some_iff.mp hGet
+        have hLen : ((words i).take width).length = width := by
+          simp [List.length_take, hIndex.le]
+        simp only [applyStaticWorkAction, Action.apply_workTapes, hGet, Option.map_some,
+          Option.toList_some]
+        rw [tapeOfList_append_single, hLen]
+    · funext i
+      simp [applyStaticWorkAction, Action.apply_workTapePos]
+    · simp [applyStaticWorkAction, Action.apply_output]
+
+private def fixedMoveActions {m : ℕ} (offset : Fin m → ℤ) (steps : ℕ) :
+    List (StaticWorkAction m) :=
+  (List.range steps).map fun j i =>
+    (none, if j < (offset i).natAbs then if 0 ≤ offset i then 1 else -1 else 0)
+
+private theorem foldl_fixedMoveActions {m : ℕ} (offset : Fin m → ℤ) (steps : ℕ)
+    (c : Cfg m Bool Unit input) (hState : c.state = none) :
+    (fixedMoveActions offset steps).foldl applyStaticWorkAction c =
+      { c with
+        state := none
+        workTapePos := fun i =>
+          c.workTapePos i +
+            if 0 ≤ offset i then (↑(min steps (offset i).natAbs) : ℤ)
+            else -(↑(min steps (offset i).natAbs) : ℤ) } := by
+  induction steps with
+  | zero =>
+    change c = _
+    refine Cfg.ext hState rfl rfl (funext fun i => ?_) rfl
+    simp
+  | succ steps ih =>
+    rw [fixedMoveActions, List.range_succ, List.map_append, List.foldl_append]
+    change applyStaticWorkAction
+      ((fixedMoveActions offset steps).foldl applyStaticWorkAction c)
+      (fun i => (none, if steps < (offset i).natAbs then if 0 ≤ offset i then 1 else -1 else 0)) = _
+    rw [ih]
+    refine Cfg.ext rfl ?_ ?_ (funext fun i => ?_) ?_
+    · simp [applyStaticWorkAction, Action.apply_inputPos]
+    · funext i j
+      simp [applyStaticWorkAction, Action.apply_workTapes]
+    · have inc : min (steps + 1) (offset i).natAbs =
+          min steps (offset i).natAbs + if steps < (offset i).natAbs then 1 else 0 := by
+        split <;> omega
+      simp only [applyStaticWorkAction, Action.apply_workTapePos, inc]
+      by_cases hLess : steps < (offset i).natAbs <;> by_cases hSign : 0 ≤ offset i <;>
+        simp [hLess, hSign] <;> omega
+    · simp [applyStaticWorkAction, Action.apply_output]
+
+private noncomputable def initializeFixedWorkTapes {m : ℕ}
+    (words : Fin m → List Bool) (heads : Fin m → ℤ) :=
+  let width := ∑ i, (words i).length
+  let offset i := heads i - (width : ℤ)
+  let steps := ∑ i, (offset i).natAbs
+  staticWorkScript (fixedWriteActions words width ++ fixedMoveActions offset steps)
+
+/-- A finite schedule installs a fixed layout on otherwise blank work tapes. -/
+private theorem runsBetween_initializeFixedWorkTapes {m : ℕ}
+    (words : Fin m → List Bool) (heads : Fin m → ℤ) (cfg : Cfg m Bool Unit input)
+    (hState : cfg.state = none)
+    (hBlank : ∀ i j, cfg.workTapes i j = none) (hOrigin : ∀ i, cfg.workTapePos i = 0) :
+    let width := ∑ i, (words i).length
+    let steps := ∑ i, (heads i - (width : ℤ)).natAbs
+    RunsBetween (initializeFixedWorkTapes words heads) cfg
+      { cfg with state := none, workTapes := fun i => tapeOfList (words i), workTapePos := heads }
+      (width + steps + 1) (m * (width + steps + 2)) := by
+  intro width steps
+  let offset (i : Fin m) := heads i - (width : ℤ)
+  let write := fixedWriteActions words width
+  let move := fixedMoveActions offset steps
+  have hLen : (write ++ move).length = width + steps := by
+    simp [write, move, fixedWriteActions, fixedMoveActions]
+  have hRun := runFrom_staticWorkScript (write ++ move) (write ++ move) 0 rfl cfg
+  change (initializeFixedWorkTapes words heads).runFrom _ _ = _ at hRun
+  conv at hRun =>
+    lhs
+    arg 2
+    rw [hLen]
+  rw [List.foldl_append] at hRun
+  have hWrite := foldl_fixedWriteActions words width cfg hState hBlank hOrigin
+  have hAllWord (i : Fin m) : (words i).length ≤ width :=
+    Finset.single_le_sum (fun j _ => Nat.zero_le (words j).length) (Finset.mem_univ i)
+  have hTapes : (fun i => tapeOfList ((words i).take width)) = fun i => tapeOfList (words i) :=
+    funext fun i => congrArg tapeOfList (List.take_of_length_le (hAllWord i))
+  rw [hTapes] at hWrite
+  apply RunsBetween.of_runFrom
+  refine hRun.trans ?_
+  rw [hWrite]
+  have hEnd := foldl_fixedMoveActions offset steps
+    { cfg with state := none, workTapes := fun i => tapeOfList (words i)
+               workTapePos := fun _ => (width : ℤ) } rfl
+  rw [hEnd]
+  refine Cfg.ext rfl rfl rfl (funext fun i => ?_) rfl
+  have hOffset : (offset i).natAbs ≤ steps :=
+    Finset.single_le_sum (fun j _ => Nat.zero_le (offset j).natAbs) (Finset.mem_univ i)
+  change (width : ℤ) +
+    (if 0 ≤ offset i then (↑(min steps (offset i).natAbs) : ℤ)
+      else -(↑(min steps (offset i).natAbs) : ℤ)) = heads i
+  rw [min_eq_right hOffset]
+  by_cases hi : 0 ≤ offset i
+  · rw [ite_eq_left hi, Int.natAbs_of_nonneg hi]
+    dsimp only [offset]
+    omega
+  · rw [ite_eq_right hi, Int.natCast_natAbs, abs_of_neg (lt_of_not_ge hi), neg_neg]
+    dsimp only [offset]
+    omega
+
 private noncomputable def writeLayerRestartWord {m : ℕ} (dest : Fin m) (word : List Bool) :=
-  let compiler := Turing.MultiTapeTM.Internal.NativeCompiler.const encUnit encBits word
-  compiler.table.toTM.outputToWord.freezeInput.extendTapes (tapeEmb dest)
+  (initializeFixedWorkTapes (fun _ : Fin 1 => word) (fun _ => 0)).extendTapes (tapeEmb dest)
 
 private theorem runsBetween_writeLayerRestartWord {m : ℕ} (dest : Fin m) (word : List Bool)
     (cfg : Cfg m Bool Unit input) (hBlank : cfg.workTapes dest = tapeOfList [])
@@ -2572,32 +2761,27 @@ private theorem runsBetween_writeLayerRestartWord {m : ℕ} (dest : Fin m) (word
       { cfg with workTapes := Function.update cfg.workTapes dest (tapeOfList word) }
     RunsBetween (writeLayerRestartWord dest word) cfg out clock (m * (clock + 1)) := by
   intro clock out
-  let compiler := Turing.MultiTapeTM.Internal.NativeCompiler.const encUnit encBits word
-  let machine := compiler.table.toTM.outputToWord.freezeInput
-  let start := wordsCfgAt input cfg.inputPos cfg.state (fun _ : Fin 1 => []) cfg.output
-  let finish :=
-    wordsCfgAt input cfg.inputPos (none : Option Unit) (fun _ : Fin 1 => word) cfg.output
-  have hView : viewCfg (tapeEmb dest) cfg = start := by
-    refine Cfg.ext rfl rfl (funext fun i => ?_) (funext fun i => ?_) rfl
-    · change cfg.workTapes (tapeEmb dest i) = tapeOfList []
-      simpa only [tapeEmb_apply] using hBlank
-    · change cfg.workTapePos (tapeEmb dest i) = 0
-      simpa only [tapeEmb_apply] using hOrigin
-  have hWrite := (compiler.computes ()).outputToWord.freezeInput input cfg.inputPos
-    (fun _ => []) cfg.output ⟨rfl, rfl⟩
-  obtain ⟨pos, ws, emitted, hRun, ⟨hp, hWords, hEmitted⟩, _⟩ := hWrite
-  subst pos emitted
-  have hw (i : Fin 1) : ws i = word := by
-    have hLast : i = Fin.last compiler.tapeCount := Subsingleton.elim _ _
-    rw [hWords, hLast]
-    exact Function.update_self _ _ _
-  have hRun' : machine.runFrom (start.withState (some machine.q₀)) clock =
-      finish.withState none := by
-    rw [funext hw, List.append_nil] at hRun
-    exact hRun
-  have hSmall := RunsBetween.of_runFrom hRun'
-  rw [← hView] at hSmall
-  have hExt := hSmall.extendTapes (tapeEmb dest)
+  let view := (viewCfg (tapeEmb dest) cfg).withState (none : Option Unit)
+  let finish : Cfg 1 Bool Unit input :=
+    { view with state := none, workTapes := fun _ => tapeOfList word, workTapePos := fun _ => 0 }
+  have hSmall := runsBetween_initializeFixedWorkTapes (fun _ : Fin 1 => word) (fun _ => 0)
+    view rfl
+    (fun i j => by
+      change cfg.workTapes (tapeEmb dest i) j = none
+      rw [tapeEmb_apply, hBlank, tapeOfList_nil])
+    (fun i => by
+      change cfg.workTapePos (tapeEmb dest i) = 0
+      rw [tapeEmb_apply, hOrigin])
+  have hRun : RunsBetween (initializeFixedWorkTapes (fun _ : Fin 1 => word) (fun _ => 0))
+      view finish clock (clock + 1) := by
+    apply hSmall.mono
+    · simp [clock]
+      omega
+    · simp [clock]
+      omega
+  have hView : RunsBetween (initializeFixedWorkTapes (fun _ : Fin 1 => word) (fun _ => 0))
+      (viewCfg (tapeEmb dest) cfg) finish clock (clock + 1) := hRun
+  have hExt := hView.extendTapes (tapeEmb dest)
   apply RunsBetween.of_runFrom
   refine hExt.1.trans (Cfg.ext rfl rfl ?_ ?_ rfl)
   · funext i
@@ -2867,11 +3051,8 @@ private theorem nativeLayerRequestThenRestart_finite {a n k q : ℕ} {Q : Type} 
   let pad := layerAdvancePad m a
   let bank := layerAdvanceBank n k q a
   let _ := updatePackedReplayRegister_finite tm bank.query bank.registers bank.copy
-  let word := encOption encNextLayerState (some initialLayerControllerState)
-  let _ := (Internal.NativeCompiler.const encUnit encBits word).stateFintype
-  change Finite (layerMachineState (updatePackedReplayRegister tm bank.query bank.registers
-    bank.copy) ⊕ (ClearWorkTapesState [pad (controllerRouteBlock n k q 4)] ⊕
-      ((Internal.NativeCompiler.const encUnit encBits word).State ⊕ RewindWorkState)))
+  dsimp only [nativeLayerRequestThenRestart, restartLayerAfterRequestTM, writeLayerRestartWord,
+    initializeFixedWorkTapes, staticWorkScript, layerMachineState]
   infer_instance
 
 private theorem nativeLayerRequestThenRestart_deterministic {a n k q : ℕ} {Q : Type}
@@ -3997,6 +4178,38 @@ private theorem padLayerExit_advance_spec {m a b : ℕ} {S T : Type}
     exact congrArg some (padLayerExit_embedAdvance a b previous next flag marks visited)
   · exact extendTapes_actions_length_le_one phase pad hDet
 
+/-- A deterministic phase followed by the exit boundary has one complete trace. -/
+private theorem layerExitBoundary_after_run {m clock : ℕ} {S : Type}
+    (phase : CountingAuxPDA m Bool Bool S) (move : Fin m → SignType)
+    {start reached : AuxPDA.Cfg m Bool Bool S input} {before : List ℕ}
+    (hTime : phase.HaltsWithin clock start)
+    (hDet : ∀ c : AuxPDA.Cfg m Bool Bool S input, (phase.actions c).length ≤ 1)
+    (hRun : phase.runBranch start before = some reached) (hHalt : reached.Halted)
+    (out : Cfg m Bool Unit input)
+    (hMove : RunsBetween (layerBoundaryAction move none)
+      (reached.tapes.withState (none : Option Unit)) out 1 (m * 2)) :
+    let boundary := layerExitBoundary move none
+    let machine := phase.seq boundary
+    let entry := Sequential.left boundary start
+    let final := Sequential.right (First := S)
+      (⟨out.withState none, reached.stack⟩ : AuxPDA.Cfg m Bool Bool Unit input)
+    machine.HaltsWithin (clock + 1) entry ∧
+      ∃ trace, machine.runBranch entry trace = some final ∧
+        ∀ other endCfg, machine.runBranch entry other = some endCfg → endCfg.Halted →
+          other = trace ∧ endCfg = final := by
+  intro boundary machine entry final
+  obtain ⟨hFinish, ⟨after, hAfter, _⟩⟩ :=
+    deterministicAux_runBetween (layerBoundaryAction move none) reached out hMove
+  have hExact : machine.runBranch entry (before ++ after) = some final :=
+    Sequential.runBranch_append phase boundary hRun hHalt hAfter
+  refine ⟨Sequential.haltsWithin_left_of_deterministic_first phase boundary
+    hDet hTime hRun hHalt hFinish, before ++ after, hExact, ?_⟩
+  intro other endCfg hr hh
+  have hActions := seq_actions_length_le_one phase boundary hDet
+    (ofDeterministic_actions_length_le_one (layerBoundaryAction move none))
+  have he := runBranch_unique_of_actions_length_le_one machine hActions hr hExact hh rfl
+  exact ⟨he, Option.some.inj ((he ▸ hr).symm.trans hExact)⟩
+
 /-- Lift a completed advance into the outer workspace and move only its marker. -/
 private theorem nativeLayerNextPhase_of_run {m a b : ℕ} {S Advance Verdict : Type}
     (advance : CountingAuxPDA (m + (a + 1 + 1)) Bool Bool Advance)
@@ -4054,22 +4267,9 @@ private theorem nativeLayerNextPhase_of_run {m a b : ℕ} {S Advance Verdict : T
         rw [hSame]
         by_cases hi : i = marker <;> simp [move, hi]
     · exact List.append_nil _
-  obtain ⟨hFinishTime, ⟨after, hAfter, _⟩⟩ :=
-    deterministicAux_runBetween (layerBoundaryAction move none) liftedOut arrived.tapes hMove
-  have hCanonical : machine.runBranch start (before ++ after) = some out :=
-    hStart.symm ▸ Sequential.runBranch_append lifted boundary hLifted hLiftedHalt hAfter
-  have hOutHalt : out.Halted := rfl
-  refine ⟨?_, before ++ after, hCanonical, ?_⟩
-  · rw [hStart]
-    exact Sequential.haltsWithin_left_of_deterministic_first lifted boundary hLDet hLiftedTime
-      hLifted hLiftedHalt hFinishTime
-  · intro other final hr hh
-    have hMD := seq_actions_length_le_one lifted boundary hLDet
-      (ofDeterministic_actions_length_le_one (layerBoundaryAction move none))
-    have he := runBranch_unique_of_actions_length_le_one machine hMD hr hCanonical hh hOutHalt
-    refine ⟨he, ?_⟩
-    rw [he] at hr
-    exact Option.some.inj (hr.symm.trans hCanonical)
+  rw [hStart]
+  exact layerExitBoundary_after_run lifted move hLiftedTime hLDet hLifted hLiftedHalt
+    arrived.tapes hMove
 
 private theorem layerExitFlag_outside_verdict (m a b : ℕ) :
     layerExitFlag m a b ∉ Set.range (layerExitVerdictPad m a b) := by
@@ -4132,27 +4332,16 @@ private theorem nativeLayerVerdictPhase_of_run {m a b : ℕ} {S Advance Verdict 
     output := liftedOut.tapes.output ++ [] }
   have hWalk := runsBetween_layerBoundaryAction move none
     (liftedOut.tapes.withState (none : Option Unit))
-  obtain ⟨hWalkTime, ⟨after, hAfter, _⟩⟩ :=
-    deterministicAux_runBetween (layerBoundaryAction move none) liftedOut walked hWalk
   let last := Sequential.right (First := Verdict)
     (⟨walked.withState none, liftedOut.stack⟩ : AuxPDA.Cfg _ Bool Bool Unit input)
-  have hExact : machine.runBranch start (before ++ after) = some last :=
-    hStart.symm ▸ Sequential.runBranch_append lifted boundary hLifted hLiftedHalt hAfter
-  have hLast : last.Halted := rfl
-  have hActions := seq_actions_length_le_one lifted boundary hLDet
-    (ofDeterministic_actions_length_le_one (layerBoundaryAction move none))
-  have hUnique tr out (hr : machine.runBranch start tr = some out) (hh : out.Halted) :
-      tr = before ++ after :=
-    runBranch_unique_of_actions_length_le_one machine hActions hr hExact hh hLast
-  refine ⟨?_, ⟨before ++ after, ⟨last, hExact, hLast⟩, ?_⟩, ?_⟩
-  · rw [hStart]
-    exact Sequential.haltsWithin_left_of_deterministic_first lifted boundary hLDet hLiftedTime
-      hLifted hLiftedHalt hWalkTime
+  rw [hStart]
+  obtain ⟨hTime', trace, hExact, hUnique⟩ :=
+    layerExitBoundary_after_run lifted move hLiftedTime hLDet hLifted hLiftedHalt walked hWalk
+  refine ⟨hTime', ⟨trace, ⟨last, hExact, rfl⟩, ?_⟩, ?_⟩
   · rintro tr ⟨out, hr, hh⟩
-    exact hUnique tr out hr hh
+    exact (hUnique tr out hr hh).1
   · intro tr out hr hh
-    rw [hUnique tr out hr hh] at hr
-    have hEq : out = last := Option.some.inj (hr.symm.trans hExact)
+    have hEq : out = last := (hUnique tr out hr hh).2
     subst out
     refine ⟨List.append_nil _, ?_, ?_⟩
     · change liftedOut.tapes.workTapes flag (liftedOut.tapes.workTapePos flag + (move flag : ℤ)) =
@@ -7049,197 +7238,6 @@ private theorem paddedColdSeedEntry_tapeWords {core capacity : ℕ} (k q a b : �
     · simp only [words, ite_eq_left hFlag]
     · simp only [words, ite_eq_right hFlag]
       split <;> simp [tapeOfList_nil]
-
-private abbrev StaticWorkAction (m : ℕ) := Fin m → Option (Option Bool) × SignType
-
-private def staticWorkScript {m : ℕ} (script : List (StaticWorkAction m)) :
-    MultiTapeTM m Bool (Fin (script.length + 1)) :=
-  MultiTapeTM.ofTr 0 fun q _ _ =>
-    if h : q.val < script.length then
-      ⟨0, script[q.val], none, some ⟨q.val + 1, Nat.succ_lt_succ h⟩⟩
-    else ⟨0, fun _ => (none, 0), none, none⟩
-
-private def applyStaticWorkAction {m : ℕ}
-    (cfg : Cfg m Bool Unit input) (action : StaticWorkAction m) : Cfg m Bool Unit input :=
-  (⟨0, action, none, none⟩ : Turing.Action m Bool Unit).apply cfg
-
-private theorem runFrom_staticWorkScript {m : ℕ} (script : List (StaticWorkAction m))
-    (suffix : List (StaticWorkAction m)) (index : Fin (script.length + 1))
-    (hSuffix : script.drop index.val = suffix) (cfg : Cfg m Bool Unit input) :
-    (staticWorkScript script).runFrom (cfg.withState (some index)) (suffix.length + 1) =
-      (suffix.foldl applyStaticWorkAction cfg).withState none := by
-  induction suffix generalizing index cfg with
-  | nil =>
-    have hIndex : ¬ index.val < script.length := by
-      have he := congrArg List.length hSuffix
-      simp only [List.length_drop, List.length_nil] at he
-      omega
-    rw [List.length_nil, Nat.zero_add, runFrom_one, step_of_state rfl]
-    simp only [staticWorkScript, tr_ofTr, dite_eq_right hIndex, List.foldl_nil]
-    refine Cfg.ext rfl ?_ ?_ ?_ ?_
-    · simp [Action.apply_inputPos, Cfg.withState]
-    · funext i j
-      simp [Action.apply_workTapes, Cfg.withState]
-    · funext i
-      simp [Action.apply_workTapePos, Cfg.withState]
-    · simp [Action.apply_output, Cfg.withState]
-  | cons action rest ih =>
-    have hIndex : index.val < script.length := by
-      have he := congrArg List.length hSuffix
-      simp only [List.length_drop, List.length_cons] at he
-      omega
-    have hGet : script[index.val] = action := by
-      have he := congrArg (fun xs => xs[0]?) hSuffix
-      simp only [List.getElem?_drop, Nat.add_zero, List.getElem?_cons_zero,
-        List.getElem?_eq_getElem hIndex, Option.some.injEq] at he
-      exact he
-    have hRest : script.drop (index.val + 1) = rest := by
-      have he := congrArg (List.drop 1) hSuffix
-      rw [List.drop_drop] at he
-      simpa only [List.drop_succ_cons, List.drop_zero] using he
-    let next : Fin (script.length + 1) := ⟨index.val + 1, Nat.succ_lt_succ hIndex⟩
-    rw [List.length_cons, show rest.length + 1 + 1 = 1 + (rest.length + 1) by omega,
-      runFrom_add, runFrom_one, step_of_state rfl]
-    simp only [staticWorkScript, tr_ofTr, dite_eq_left hIndex, hGet, List.foldl_cons]
-    change (staticWorkScript script).runFrom
-      ((applyStaticWorkAction cfg action).withState (some next)) (rest.length + 1) = _
-    exact ih next hRest (applyStaticWorkAction cfg action)
-
-private def fixedWriteActions {m : ℕ} (words : Fin m → List Bool) (width : ℕ) :
-    List (StaticWorkAction m) :=
-  (List.range width).map fun j i => (((words i)[j]?).map some, 1)
-
-private theorem foldl_fixedWriteActions {m : ℕ} (words : Fin m → List Bool) (width : ℕ)
-    (c : Cfg m Bool Unit input) (hState : c.state = none)
-    (hBlank : ∀ i j, c.workTapes i j = none)
-    (hHeads : ∀ i, c.workTapePos i = 0) :
-    (fixedWriteActions words width).foldl applyStaticWorkAction c =
-      { c with state := none, workTapes := fun i => tapeOfList ((words i).take width)
-               workTapePos := fun _ => (width : ℤ) } := by
-  induction width with
-  | zero =>
-    change c = _
-    refine Cfg.ext hState rfl (funext fun i => ?_) (funext hHeads) rfl
-    simpa only [List.take_zero, tapeOfList_nil] using funext (hBlank i)
-  | succ width ih =>
-    rw [fixedWriteActions, List.range_succ, List.map_append, List.foldl_append]
-    change applyStaticWorkAction ((fixedWriteActions words width).foldl applyStaticWorkAction c)
-      (fun i => (((words i)[width]?).map some, 1)) = _
-    rw [ih]
-    refine Cfg.ext rfl ?_ ?_ ?_ ?_
-    · simp [applyStaticWorkAction, Action.apply_inputPos]
-    · funext i
-      have hTake : (words i).take (width + 1) =
-          (words i).take width ++ ((words i)[width]?).toList := List.take_add_one
-      change _ = tapeOfList ((words i).take (width + 1))
-      rw [hTake]
-      cases hGet : (words i)[width]? with
-      | none => simp [applyStaticWorkAction, Action.apply_workTapes, hGet]
-      | some bit =>
-        obtain ⟨hIndex, _⟩ := List.getElem?_eq_some_iff.mp hGet
-        have hLen : ((words i).take width).length = width := by
-          simp [List.length_take, hIndex.le]
-        simp only [applyStaticWorkAction, Action.apply_workTapes, hGet, Option.map_some,
-          Option.toList_some]
-        rw [tapeOfList_append_single, hLen]
-    · funext i
-      simp [applyStaticWorkAction, Action.apply_workTapePos]
-    · simp [applyStaticWorkAction, Action.apply_output]
-
-private def fixedMoveActions {m : ℕ} (offset : Fin m → ℤ) (steps : ℕ) :
-    List (StaticWorkAction m) :=
-  (List.range steps).map fun j i =>
-    (none, if j < (offset i).natAbs then if 0 ≤ offset i then 1 else -1 else 0)
-
-private theorem foldl_fixedMoveActions {m : ℕ} (offset : Fin m → ℤ) (steps : ℕ)
-    (c : Cfg m Bool Unit input) (hState : c.state = none) :
-    (fixedMoveActions offset steps).foldl applyStaticWorkAction c =
-      { c with
-        state := none
-        workTapePos := fun i =>
-          c.workTapePos i +
-            if 0 ≤ offset i then (↑(min steps (offset i).natAbs) : ℤ)
-            else -(↑(min steps (offset i).natAbs) : ℤ) } := by
-  induction steps with
-  | zero =>
-    change c = _
-    refine Cfg.ext hState rfl rfl (funext fun i => ?_) rfl
-    simp
-  | succ steps ih =>
-    rw [fixedMoveActions, List.range_succ, List.map_append, List.foldl_append]
-    change applyStaticWorkAction
-      ((fixedMoveActions offset steps).foldl applyStaticWorkAction c)
-      (fun i => (none, if steps < (offset i).natAbs then if 0 ≤ offset i then 1 else -1 else 0)) = _
-    rw [ih]
-    refine Cfg.ext rfl ?_ ?_ (funext fun i => ?_) ?_
-    · simp [applyStaticWorkAction, Action.apply_inputPos]
-    · funext i j
-      simp [applyStaticWorkAction, Action.apply_workTapes]
-    · have inc : min (steps + 1) (offset i).natAbs =
-          min steps (offset i).natAbs + if steps < (offset i).natAbs then 1 else 0 := by
-        split <;> omega
-      simp only [applyStaticWorkAction, Action.apply_workTapePos, inc]
-      by_cases hLess : steps < (offset i).natAbs <;> by_cases hSign : 0 ≤ offset i <;>
-        simp [hLess, hSign] <;> omega
-    · simp [applyStaticWorkAction, Action.apply_output]
-
-private noncomputable def initializeFixedWorkTapes {m : ℕ}
-    (words : Fin m → List Bool) (heads : Fin m → ℤ) :=
-  let width := ∑ i, (words i).length
-  let offset i := heads i - (width : ℤ)
-  let steps := ∑ i, (offset i).natAbs
-  staticWorkScript (fixedWriteActions words width ++ fixedMoveActions offset steps)
-
-/-- A finite schedule installs a fixed layout on otherwise blank work tapes. -/
-private theorem runsBetween_initializeFixedWorkTapes {m : ℕ}
-    (words : Fin m → List Bool) (heads : Fin m → ℤ) (cfg : Cfg m Bool Unit input)
-    (hState : cfg.state = none)
-    (hBlank : ∀ i j, cfg.workTapes i j = none) (hOrigin : ∀ i, cfg.workTapePos i = 0) :
-    let width := ∑ i, (words i).length
-    let steps := ∑ i, (heads i - (width : ℤ)).natAbs
-    RunsBetween (initializeFixedWorkTapes words heads) cfg
-      { cfg with state := none, workTapes := fun i => tapeOfList (words i), workTapePos := heads }
-      (width + steps + 1) (m * (width + steps + 2)) := by
-  intro width steps
-  let offset (i : Fin m) := heads i - (width : ℤ)
-  let write := fixedWriteActions words width
-  let move := fixedMoveActions offset steps
-  have hLen : (write ++ move).length = width + steps := by
-    simp [write, move, fixedWriteActions, fixedMoveActions]
-  have hRun := runFrom_staticWorkScript (write ++ move) (write ++ move) 0 rfl cfg
-  change (initializeFixedWorkTapes words heads).runFrom _ _ = _ at hRun
-  conv at hRun =>
-    lhs
-    arg 2
-    rw [hLen]
-  rw [List.foldl_append] at hRun
-  have hWrite := foldl_fixedWriteActions words width cfg hState hBlank hOrigin
-  have hAllWord (i : Fin m) : (words i).length ≤ width :=
-    Finset.single_le_sum (fun j _ => Nat.zero_le (words j).length) (Finset.mem_univ i)
-  have hTapes : (fun i => tapeOfList ((words i).take width)) = fun i => tapeOfList (words i) :=
-    funext fun i => congrArg tapeOfList (List.take_of_length_le (hAllWord i))
-  rw [hTapes] at hWrite
-  apply RunsBetween.of_runFrom
-  refine hRun.trans ?_
-  rw [hWrite]
-  have hEnd := foldl_fixedMoveActions offset steps
-    { cfg with state := none, workTapes := fun i => tapeOfList (words i)
-               workTapePos := fun _ => (width : ℤ) } rfl
-  rw [hEnd]
-  refine Cfg.ext rfl rfl rfl (funext fun i => ?_) rfl
-  have hOffset : (offset i).natAbs ≤ steps :=
-    Finset.single_le_sum (fun j _ => Nat.zero_le (offset j).natAbs) (Finset.mem_univ i)
-  change (width : ℤ) +
-    (if 0 ≤ offset i then (↑(min steps (offset i).natAbs) : ℤ)
-      else -(↑(min steps (offset i).natAbs) : ℤ)) = heads i
-  rw [min_eq_right hOffset]
-  by_cases hi : 0 ≤ offset i
-  · rw [ite_eq_left hi, Int.natAbs_of_nonneg hi]
-    dsimp only [offset]
-    omega
-  · rw [ite_eq_right hi, Int.natCast_natAbs, abs_of_neg (lt_of_not_ge hi), neg_neg]
-    dsimp only [offset]
-    omega
 
 private abbrev bootScratchPad (m scratch : ℕ) : Fin m ↪ Fin (m + scratch) :=
   Fin.castLEEmb (Nat.le_add_right _ _)

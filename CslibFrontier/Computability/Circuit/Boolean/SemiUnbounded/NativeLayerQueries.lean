@@ -52,6 +52,27 @@ open Cslib.BitString
 variable {N k : ℕ} {input : List Bool}
 
 open MultiTapeTM in
+private theorem embed_workTapes_replace {a b : ℕ} {Symbol Before After : Type}
+    {input : List Symbol} (e : Fin a ↪ Fin b) (old : Cfg a Symbol Before input)
+    (next : Cfg a Symbol After input)
+    (extras : Fin b → ℤ → Option Symbol) (heads : Fin b → ℤ)
+    (slot : Fin a) (word : ℤ → Option Symbol)
+    (h : next.workTapes = Function.update old.workTapes slot word) :
+    (embed e next extras heads).workTapes =
+      Function.update (embed e old extras heads).workTapes (e slot) word := by
+  funext tape
+  by_cases ht : tape ∈ Set.range e
+  · obtain ⟨j, rfl⟩ := ht
+    rw [embed_workTapes_embed, h]
+    by_cases hj : j = slot
+    · subst j
+      rw [Function.update_self, Function.update_self]
+    · rw [Function.update_of_ne hj, Function.update_of_ne (e.injective.ne hj),
+        embed_workTapes_embed]
+  · rw [embed_workTapes_of_notMem_range _ _ _ _ ht, Function.update_of_ne
+      (fun he => ht ⟨slot, he.symm⟩), embed_workTapes_of_notMem_range _ _ _ _ ht]
+
+open MultiTapeTM in
 /-- Replacing the accumulator word preserves readiness for the same pending gates. -/
 private theorem ReplayVisitReady.writeWeight {S : Type} {layout : ReplayVisitLayout k}
     {cfg : AuxPDA.Cfg k Bool Bool S input} {pending : List (Fin N)} {weight : ReplayWeightState}
@@ -475,50 +496,46 @@ private theorem updateFramedReplayRegister_runBranch {k m : ℕ} {Q : Type}
   obtain ⟨hclock, hdone, ⟨before, hbefore, _⟩, hspan⟩ :=
     frameReplayQuery_runBranch tm query framing hshared hsep word answer clock space
       hquery cells heads stack hblank hhead
-  have hkeep (j : Fin 3) (hj : j ≠ 0) : framing j ∉ Set.range query := by
-    rintro ⟨i, hi⟩
-    cases i using Fin.lastCases with
-    | last => exact hj (framing.injective (hi.symm.trans hshared.symm))
-    | cast i => exact hsep i ⟨j, hi.symm⟩
   have hm : prefixTape ≠ copy 0 := fun he => hregister ⟨_, he⟩
-  have hpacked (i : Fin m) (hi : i ≠ framing 0) : packed.workTapes i = raw.workTapes i := by
-    by_cases hframe : i ∈ Set.range framing
-    · obtain ⟨j, rfl⟩ := hframe
-      have hj : j ≠ 0 := fun he => hi (congrArg framing he)
-      rw [embed_workTapes_embed, embed_workTapes_embed]
-      fin_cases j <;> first | rfl | exact (hj rfl).elim
-    · rw [embed_workTapes_of_notMem_range _ _ _ _ hframe,
-        embed_workTapes_of_notMem_range _ _ _ _ hframe]
   have hn : copy 1 ≠ prefixTape := fun he =>
     Fin.castSucc_ne_last _ (query.injective (hsource.symm.trans he))
   have hreply := InputPrefix.config_wordsCfg (input := input) pre (delimit_ne_nil word)
     (none : Option Q) (Function.update (fun _ => []) (Fin.last k) answer) []
+  have hrestored : (clearedReplayReply (copy 1) prefixTape buffered).withState (some ()) = raw := by
+    rw [hsource]
+    exact clearedFramedQuery_eq (Q := Q) query framing hshared hsep word answer
+      cells heads hblank hhead
+  have hnormalHeads : buffered.workTapePos = raw.workTapePos := congrArg Cfg.workTapePos hrestored
+  have hUnchanged (i : Fin m) (hi : i ≠ copy 1) (hp : i ≠ prefixTape) :
+      buffered.workTapes i = raw.workTapes i := by
+    have h := congrArg (fun c => c.workTapes i) hrestored
+    change (if i ∈ [copy 1, prefixTape] then fun _ => none else buffered.workTapes i) =
+      raw.workTapes i at h
+    simpa only [List.mem_cons, List.not_mem_nil, or_false, hi, hp, ite_false] using h
   have hword (i : Fin 3) : c.workTapes (copy i) = tapeOfList (![old, answer, []] i) := by
     change buffered.workTapes (copy i) = _
     fin_cases i
     · change buffered.workTapes (copy 0) = _
-      rw [embed_workTapes_of_notMem_range _ _ _ _ hregister,
-        hpacked _ (fun he => hm (hshared.symm.trans he.symm))]
-      exact hold
+      exact (hUnchanged _ (copy.injective.ne (by decide)) hm.symm).trans hold
     · change buffered.workTapes (copy 1) = _
       rw [hsource, embed_workTapes_embed, InputPrefix.config_workTapes]
       simp [wordsCfg]
     · change buffered.workTapes (copy 2) = _
-      rw [hscratch, embed_workTapes_of_notMem_range _ _ _ _ (hkeep 2 (by decide)),
-        embed_workTapes_embed]
+      have hne : copy 2 ≠ prefixTape := by
+        change copy 2 ≠ query (Fin.last (k + 1))
+        rw [← hshared, hscratch]
+        exact framing.injective.ne (by decide)
+      rw [hUnchanged _ (copy.injective.ne (by decide)) hne, hscratch, embed_workTapes_embed]
       simp [Cfg.shift, wordsCfgAt]
   have hpos (i : Fin 3) : c.workTapePos (copy i) = 0 := by
-    change buffered.workTapePos (copy i) = _
+    change buffered.workTapePos (copy i) = 0
     fin_cases i
-    · change buffered.workTapePos (copy 0) = _
-      rw [embed_workTapePos_of_notMem_range _ _ _ _ hregister]
-      exact hopos
-    · change buffered.workTapePos (copy 1) = _
+    · exact congrFun hnormalHeads (copy 0) |>.trans hopos
+    · change buffered.workTapePos (copy 1) = 0
       rw [hsource, embed_workTapePos_embed, InputPrefix.config_workTapePos]
       rfl
-    · change buffered.workTapePos (copy 2) = _
-      rw [hscratch, embed_workTapePos_of_notMem_range _ _ _ _ (hkeep 2 (by decide)),
-        embed_workTapePos_embed]
+    · change buffered.workTapePos (copy 2) = 0
+      rw [hnormalHeads, hscratch, embed_workTapePos_embed]
       rfl
   obtain ⟨hprefix, hprefixPos⟩ :=
     embed_inputPrefix_prefixTape (input := input) query pre (delimit_ne_nil word) (none : Option Q)
@@ -532,11 +549,6 @@ private theorem updateFramedReplayRegister_runBranch {k m : ℕ} {Q : Type}
       exact hprefix) (hpos 1) hprefixPos
   let finish : Cfg m Bool Unit input := { after with
     workTapes := fun i => if i ∈ [copy 1, prefixTape] then fun _ => none else after.workTapes i }
-  have hrestored : (clearedReplayReply (copy 1) prefixTape buffered).withState (some ()) = raw := by
-    rw [hsource]
-    exact clearedFramedQuery_eq (Q := Q) query framing hshared hsep word answer
-      cells heads hblank hhead
-  have hnormalHeads : buffered.workTapePos = raw.workTapePos := congrArg Cfg.workTapePos hrestored
   have hnormalTapes : finish.workTapes =
       Function.update raw.workTapes (copy 0) (tapeOfList answer) := by
     rw [← hrestored]
@@ -1476,39 +1488,22 @@ private theorem resetNativeLayerReplayWeight_runBranch
       exact hpos 2 (by decide)
   have ht : Function.update before.tapes.workTapes (framing 1) (tapeOfList answer) =
       after.tapes.workTapes := by
-    funext i
     rw [hframe]
-    change Function.update (embed lift cfg.tapes cells heads).workTapes
-      (lift layout.weight) (tapeOfList answer) i = (embed lift next.tapes cells heads).workTapes i
-    by_cases hi : i ∈ Set.range lift
-    · obtain ⟨j, rfl⟩ := hi
-      rw [embed_workTapes_embed]
-      by_cases he : j = layout.weight
-      · subst j
-        rw [Function.update_self]
-        change tapeOfList answer = Function.update cfg.tapes.workTapes layout.weight
-          (tapeOfList answer) layout.weight
-        rw [Function.update_self]
-      · rw [Function.update_of_ne (lift.injective.ne he), embed_workTapes_embed]
-        exact (Function.update_of_ne he _ _).symm
-    · rw [Function.update_of_ne (fun he => hi ⟨_, he.symm⟩),
-        embed_workTapes_of_notMem_range _ _ _ _ hi, embed_workTapes_of_notMem_range _ _ _ _ hi]
+    exact (embed_workTapes_replace lift cfg.tapes next.tapes cells heads layout.weight
+      (tapeOfList answer) rfl).symm
   have hshared : framing 0 = query (Fin.last (k + 1)) :=
     Fin.ext (layerQueryLayout_prefix_val base capacity k h).symm
   have hsource : copy 1 = query (Fin.last k).castSucc :=
     Fin.ext (layerQueryLayout_answer_val base capacity k h).symm
-  have hwgt : before.tapes.workTapes (copy 0) = tapeOfList word := by
-    change (embed lift cfg.tapes cells heads).workTapes (lift layout.weight) = _
-    rw [embed_workTapes_embed]
-    exact hready.weight_word
-  have hwp : before.tapes.workTapePos (copy 0) = 0 := by
-    change (embed lift cfg.tapes cells heads).workTapePos (lift layout.weight) = _
-    rw [embed_workTapePos_embed]
-    exact hready.weight_pos
   obtain ⟨hc, hr, hs⟩ := updateFramedReplayRegister_fromCfg tm query framing copy hshared
     (layerQueryLayout_separate base capacity k h reg)
     (layerQueryLayout_target_outside base capacity k h reg) hsource rfl word word answer
-    clock space hquery before hready.input_pos hready.output_nil hw hh hwgt hwp hblank' hhead'
+    clock space hquery before hready.input_pos hready.output_nil hw hh
+      (by
+        have h := hw 1
+        change before.tapes.workTapes (copy 0) = (fun z => tapeOfList word (z - 0)) at h
+        simpa only [sub_zero] using h)
+      (hh 1) hblank' hhead'
   let written : Cfg _ Bool S input := { before.tapes with
     workTapes := Function.update before.tapes.workTapes (framing 1) (tapeOfList answer) }
   have he : written = after.tapes := Cfg.ext rfl rfl ht rfl rfl

@@ -84,27 +84,6 @@ private theorem abs_workTapePos_embed_le {small big : ℕ} {S : Type}
   · rw [embed_workTapePos_of_notMem_range _ _ _ _ hi]
     exact hOutside i hi
 
-open MultiTapeTM in
-private theorem embed_workTapes_replace {a b : ℕ} {Symbol Before After : Type}
-    {input : List Symbol} (e : Fin a ↪ Fin b) (old : Cfg a Symbol Before input)
-    (next : Cfg a Symbol After input)
-    (extras : Fin b → ℤ → Option Symbol) (heads : Fin b → ℤ)
-    (slot : Fin a) (word : ℤ → Option Symbol)
-    (h : next.workTapes = Function.update old.workTapes slot word) :
-    (embed e next extras heads).workTapes =
-      Function.update (embed e old extras heads).workTapes (e slot) word := by
-  funext tape
-  by_cases ht : tape ∈ Set.range e
-  · obtain ⟨j, rfl⟩ := ht
-    rw [embed_workTapes_embed, h]
-    by_cases hj : j = slot
-    · subst j
-      rw [Function.update_self, Function.update_self]
-    · rw [Function.update_of_ne hj, Function.update_of_ne (e.injective.ne hj),
-        embed_workTapes_embed]
-  · rw [embed_workTapes_of_notMem_range _ _ _ _ ht, Function.update_of_ne
-      (fun he => ht ⟨slot, he.symm⟩), embed_workTapes_of_notMem_range _ _ _ _ ht]
-
 private theorem ReplayVisitLayout.retained_ne_frame (layout : ReplayVisitLayout k) {i : Fin k}
     (hi : i ∈ [layout.gate.guess, layout.gate.status, layout.weight]) :
     i ≠ layout.gate.frame := fun he => (List.nodup_cons.mp layout.registers_nodup).1 (he ▸ hi)
@@ -3379,10 +3358,7 @@ private theorem dispatchLayerCommand_fromCfg {m : ℕ} {Phase : LayerCommandRout
     rfl
   have h := transformsWordsAt_loadLayerCommandRoute idTapes command input cfg.tapes.inputPos.val
     ws rfl rfl rfl rfl
-  obtain ⟨pos', _, _, hrun, ⟨_, hpos, rfl, rfl⟩, _⟩ :=
-    h input cfg.tapes.inputPos ws cfg.tapes.output ⟨rfl, rfl, rfl⟩
-  have hp : pos' = cfg.tapes.inputPos := Fin.ext hpos
-  rw [hp, List.append_nil] at hrun
+  have hrun := (runsBetween_of_wordsAt cfg.tapes.output h).1
   have hfinish : tm.runFrom raw.tapes overhead = middle.tapes := by
     rw [← hEntry, runFrom_extendTapes_embed,
       show loader.runFrom beforeLocal overhead = afterLocal from hrun]
@@ -3563,16 +3539,13 @@ private theorem runsBetween_projectLiveLayerCommandValue {m : ℕ} (e : Fin 3 �
   let b := wordsCfgAt input cfg.inputPos (none : Option Unit) updated cfg.output
   have hv : viewCfg e cfg = a.withState cfg.state :=
     Cfg.ext rfl rfl (funext hWords) (funext hOrigins) rfl
-  obtain ⟨p, _, _, hr, ⟨_, hp, rfl, rfl⟩, hs⟩ :=
-    transformsWordsAt_projectLayerCommandValue localTapes value input cfg.inputPos.val ws
-      rfl rfl rfl input cfg.inputPos ws cfg.output ⟨rfl, rfl, rfl⟩
-  have hpos : p = cfg.inputPos := Fin.ext hp
-  rw [hpos, List.append_nil] at hr
   have hlocal : RunsBetween (projectLayerCommandValue value.isLeft localTapes)
       (viewCfg e cfg) b clock
       (2 * word.length + 2 * (layerCommandValueWord value).length + 18 + (3 - 3)) := by
     rw [hv]
-    exact ⟨hr, hs⟩
+    exact runsBetween_of_wordsAt cfg.output
+      (transformsWordsAt_projectLayerCommandValue localTapes value input cfg.inputPos.val ws
+        rfl rfl rfl)
   have h := hlocal.extendTapes e
   have hFinish : embed e b cfg.workTapes cfg.workTapePos = layerCommandValueData e cfg value := by
     refine Cfg.ext rfl rfl (funext fun i => ?_) (funext fun i => ?_) rfl
@@ -10362,15 +10335,9 @@ private theorem layerChildPhase_fromPublication {core capacity big k commandWork
           (encOption encNextLayerState (readNext out)) words offsets ∧
         layerControllerResetCost reset old (encOption encNextLayerState (readNext out)) words
           offsets ≤ resetClock := by
-    let seen : ↥(child.branches childClock childStart) :=
-      ⟨trace, (mem_branches_iff _ _ _ _).mpr ⟨hTime.length_le hr, out, hr, hh⟩⟩
-    let r := childEquiv.symm seen
+    obtain ⟨r, _, hFinal⟩ := branches_equiv_symm_runBranch childEquiv hTime hr hh
     obtain ⟨mid, pubExit, _, _, hRun, _, hReport⟩ := hEquiv r
-    have hTrace : (childEquiv r).val = trace :=
-      congrArg Subtype.val (childEquiv.apply_symm_apply seen)
-    change child.runBranch childStart (childEquiv r).val = some pubExit at hRun
-    rw [hTrace, hr, Option.some.injEq] at hRun
-    subst pubExit
+    obtain rfl := (hFinal pubExit hRun).symm
     obtain ⟨_, _, hWidth, _, hExit⟩ := hReport
     obtain ⟨hRead, _, hReset⟩ := hRealize mid out hExit
     rw [hRead]
