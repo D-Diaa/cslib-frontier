@@ -7042,6 +7042,7 @@ public import CslibFrontier.Algorithms.Lean.Query.MinimumSpanningForest.Certific
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxTable.Program
 public import CslibFrontier.DataStructure.BPlusTree.Range
 public import CslibFrontier.Languages.Probabilistic.Oracle.Lens
+public import CslibFrontier.Crypto.Protocols.MPC.SPDZCircuit
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Basic
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.ConfigurationGraph.Basic
 public import CslibFrontier.Algorithms.WordRAM.Quicksort.LocalModel
