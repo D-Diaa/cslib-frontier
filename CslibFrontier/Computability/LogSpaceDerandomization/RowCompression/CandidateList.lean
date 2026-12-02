@@ -8,8 +8,6 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.Listing
-public import CslibFrontier.Foundations.Algebra.BigOperators.SparseSum
-import Mathlib.Tactic.Linarith
 
 /-!
 # The list of a compressed row as a program enumerates it
@@ -40,7 +38,6 @@ public section
 namespace Cslib.RowCompression
 
 open Finset
-open scoped BigOperators
 
 variable {ι : Type*}
 
@@ -110,7 +107,7 @@ theorem exists_nthCand {N : ℕ} {p : ℕ → Prop} {c : ℕ} (hc : c < N) (hp :
   simp
 
 /-- Order statistics do not see values that are replaced by zero outside of a set. -/
-theorem kthLargest_guard {C : Type*} {k : ℕ} (hk : 0 < k) (T : Finset C) (p : C → Prop)
+private theorem kthLargest_guard {C : Type*} {k : ℕ} (hk : 0 < k) (T : Finset C) (p : C → Prop)
     [DecidablePred p] (f : C → ℝ) :
     kthLargest k T (fun c => if p c then f c else 0) = kthLargest k {c ∈ T | p c} f := by
   refine eq_of_forall_lt_iff fun t => ?_
@@ -141,7 +138,7 @@ theorem lists (h : PosList s z w N pos) : Lists s z w
 
 open Classical in
 /-- An order statistic of the list, as one of guarded values. -/
-theorem kthLargest_lists (hk : 0 < k) (f : ℕ → ℝ) :
+private theorem kthLargest_lists (hk : 0 < k) (f : ℕ → ℝ) :
     kthLargest k (univ : Finset {o : Fin N // (pos o.val).isSome}) (fun o => f o.val.val) =
       kthLargest k (range N) fun c => if pos c ≠ none then f c else 0 := by
   rw [kthLargest_guard hk]
@@ -213,36 +210,29 @@ theorem kept (h : PosList s z w N pos) (hz : 0 ≤ z) (hn : 0 < n) {p : ℕ → 
     obtain ⟨c, hc, hcy⟩ := Option.bind_eq_some_iff.1 hy
     exact h.mem c (nthCand_spec hc).1 y hcy
   cover y hy := by
-    refine update_eq_default_of_size_le ?_
-    by_contra hlt
-    push Not at hlt
-    have hne : w y ≠ defaultEntry z := by
-      intro he
-      rw [he, entrySize_defaultEntry hz] at hlt
-      linarith [le_threshold (s := s) (n := n) (ρ := ρ) (z := z) (w := w),
-        threshold_nonneg (s := s) (n := n) (ρ := ρ) (z := z) (w := w)]
-    obtain ⟨c, hc, hcy⟩ : ∃ c < N, pos c = some y := by
-      by_contra hno
-      push Not at hno
-      exact hne (h.cover y hno)
-    obtain ⟨o, ho, hoc⟩ := exists_nthCand hc (hkeep c hc y hcy hlt)
-    refine hy o (ho.trans ?_) (by rw [nthPos, hoc, Option.bind_some, hcy])
-    -- fewer than `n` candidates are kept
-    have hcard : #{c ∈ range N | p c} ≤ #(candidates s n ρ z w) := by
-      refine card_le_card_of_injOn (fun c => (pos c).getD y) (fun c hc => ?_)
-        fun c hc c' hc' he => ?_
-      · obtain ⟨hcN, hpc⟩ := mem_filter.1 hc
-        obtain ⟨y', hy', hlt⟩ := hp c (mem_range.1 hcN) hpc
-        simp only [hy', Option.getD_some]
-        exact mem_coe.2 (mem_filter.2 ⟨h.mem c (mem_range.1 hcN) y' hy', hlt⟩)
-      · obtain ⟨hcN, hpc⟩ := mem_filter.1 hc
-        obtain ⟨hcN', hpc'⟩ := mem_filter.1 hc'
-        obtain ⟨y₁, hy₁, -⟩ := hp c (mem_range.1 hcN) hpc
-        obtain ⟨y₂, hy₂, -⟩ := hp c' (mem_range.1 hcN') hpc'
-        simp only [hy₁, hy₂, Option.getD_some] at he
-        subst he
-        exact h.inj c (mem_range.1 hcN) c' (mem_range.1 hcN') y₁ hy₁ hy₂
-    exact hcard.trans_lt (card_candidates_lt hn)
+    let R : Finset {c : Fin N // (pos c.val).isSome} := univ.filter fun c => p c.val.val
+    have hR := h.lists.update (n := n) (K := K) (ρ := ρ) (R' := R) hz (filter_subset _ _)
+      fun c _ hc =>
+        mem_filter.2 ⟨mem_univ _, hkeep c.val.val c.val.isLt _ (Option.some_get c.property).symm hc⟩
+    have hcard : #R < n := by
+      refine (card_le_card_of_injOn _ ?_ hR.inj).trans_lt
+        (card_candidates_lt (s := s) (ρ := ρ) (z := z) (w := w) hn)
+      intro c hc
+      obtain ⟨y', hcy, hsize⟩ := hp c.val.val c.val.isLt (mem_filter.1 hc).2
+      have hpos := Option.some_inj.1 ((Option.some_get c.property).trans hcy)
+      exact mem_filter.2 ⟨hR.mem c hc, by simpa only [hpos] using hsize⟩
+    have hcount : #{c ∈ range N | p c} ≤ #R := by
+      refine card_le_card_of_surjOn (fun c => c.val.val) ?_
+      intro c hc
+      obtain ⟨hcN, hpc⟩ := mem_filter.1 hc
+      have hcN := mem_range.1 hcN
+      obtain ⟨y', hcy, _⟩ := hp c hcN hpc
+      exact ⟨⟨⟨c, hcN⟩, by simp [hcy]⟩, mem_filter.2 ⟨mem_univ _, hpc⟩, rfl⟩
+    refine hR.cover y fun c hc hcy => ?_
+    obtain ⟨o, ho, hoc⟩ := exists_nthCand c.val.isLt (mem_filter.1 hc).2
+    exact hy o (ho.trans (hcount.trans_lt hcard)) (by
+      rw [nthPos, hoc, Option.bind_some, ← hcy]
+      exact (Option.some_get c.property).symm)
 
 /-- The list of a clamped row. -/
 theorem clamp {a : State ι} (h : PosList s a.defaultValue a.row N pos) (hz : 0 ≤ a.defaultValue)
