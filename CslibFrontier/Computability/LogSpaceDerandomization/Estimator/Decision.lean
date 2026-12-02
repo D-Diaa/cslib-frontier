@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.Complexity.Classes.LogSpace.Randomized
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Endpoint
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.EnvironmentCode
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatPrime
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair
 import all CslibFrontier.Computability.LogSpaceDerandomization.DetectedHierarchy
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RewardBound
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
@@ -21,8 +22,8 @@ import Mathlib.NumberTheory.Bertrand
 
 The paired-port family of a problem in `BPL` gives a hierarchy, a reward and a start vertex for each
 input. Over the environments that retain the primary copy of the start vertex, at least three
-quarters of the estimates are within `1 / 32` of the acceptance probability, so a threshold at the
-estimates and the majority over these environments decide the problem.
+quarters of the estimates are within `1 / 32` of the acceptance probability. A Boolean evaluator of
+the estimates then decides membership by a strict majority over those environments.
 
 `EvaluatorInLogSpace` states that the threshold is computable in logarithmic space.
 
@@ -42,7 +43,8 @@ estimates and the majority over these environments decide the problem.
 
 ## References
 
-* [OpenAI, *Exact Derandomization of Logarithmic Space: L = RL = BPL*][OpenAI2026LogSpace]
+* [OpenAI, *Exact Derandomization of Logarithmic Space: L = RL = BPL*][OpenAI2026LogSpace],
+  Section 12.2 for conditioning on the retained start and Section 12.3 for thresholding at `1 / 2`
   (preprint, not peer reviewed).
 -/
 
@@ -173,13 +175,13 @@ instance (a : α) : Fact (F.modulus c a).Prime := inferInstanceAs (Fact (fieldPr
     (8 * c.budget * F.logSize a)).vec (startTask (F.modulus c a) (F.logSize a)) σ
       (F.startCopy HP a : ZMod (F.modulus c a))
 
-/-- An input and an environment, encoded as the list of the coordinates of the environment
-(`environmentCode`) and the input. -/
+open Cslib.Encoding (encProd) in
+/-- Frame the list of binary environment coordinates (`environmentCode`) before the input. -/
 @[expose] def encQuery : (Σ a : α, Environment (F.modulus c a) 3) ↪ List Bool where
-  toFun q := encPair (encList encNat) enc (environmentCode q.2, q.1)
+  toFun q := encProd (encList encNat) enc (environmentCode q.2, q.1)
   inj' := by
     rintro ⟨a, σ⟩ ⟨b, τ⟩ h
-    obtain ⟨h₁, rfl⟩ := Prod.mk.inj ((encPair (encList encNat) enc).injective h)
+    obtain ⟨h₁, rfl⟩ := Prod.mk.inj ((encProd (encList encNat) enc).injective h)
     exact congrArg _ (environmentCode_injective h₁)
 
 /-- `eval` tells the large estimates from the small ones. -/

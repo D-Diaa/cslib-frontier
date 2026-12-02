@@ -8,9 +8,8 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.HierarchyRankEnvironment
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Length
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat
 import CslibFrontier.Probability.PairwiseIndependentHash.SliceGap
+import Mathlib.Algebra.BigOperators.Fin
 
 /-!
 # Codes of environments
@@ -25,7 +24,6 @@ once.
 
 * `coord`: the coordinates of an environment.
 * `environmentCode`: the list of the coordinates, as naturals.
-* `encEnvironment`: its encoding.
 * `ValidCoords`, `ofCoords`: the environment with given coordinates.
 * `digit`: the digits of a number.
 
@@ -38,7 +36,7 @@ public section
 
 namespace Matrix.HierarchyParams.H4RankEnvironment
 
-open Finset Cslib Cslib.Probability Turing.MultiTapeTM
+open Finset Cslib Cslib.Probability
 
 variable {P : ℕ}
 
@@ -82,10 +80,6 @@ theorem environmentCode_injective [NeZero P] :
     Function.Injective (environmentCode : Environment P 3 → List ℕ) := fun σ τ h =>
   ext_coord fun t ht => ZMod.val_injective P (by
     rw [← getD_environmentCode σ ht, ← getD_environmentCode τ ht, h])
-
-/-- The encoding of an environment: the list of its coordinates. -/
-@[expose] def encEnvironment (P : ℕ) [NeZero P] : Environment P 3 ↪ List Bool :=
-  (⟨environmentCode, environmentCode_injective⟩ : Environment P 3 ↪ List ℕ).trans (encList encNat)
 
 /-- The frame vectors with these coordinates are not zero. -/
 @[expose] def ValidCoords (w : ℕ → ZMod P) : Prop :=
