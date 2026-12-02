@@ -293,3 +293,21 @@ example :
     hr ▸ retainedBackProc_runsTo lookup forward backward rejected 2⟩
 
 end DescriptorTour
+
+open ForwardTerminal ForwardTerminal.ContributionStack
+  Cslib.StreamArithmetic Turing.MultiTapeTM in
+-- A retained selection requests entry-update digits. A default selection uses a smaller shift,
+-- and its second signal skips the reader even if the reader would change the state.
+example :
+    let task : RowTaskData 3 := ⟨⟨0, 1, 1, 1, 1, [], []⟩, 0, .bin, false⟩
+    let row : ForwardTerminal.Row 3 := ⟨task, default, ⟨2, 1, 7⟩⟩
+    let inv : Invocation 3 1 := ⟨⟨3, 5, some row⟩, .row .enter, none, .test, []⟩
+    let arg (ordinal : Option ℕ) (signal : Fin 2) : Parameters 3 1 :=
+      ⟨inv, .inr (.inr (.inr ordinal, ⟨signal, 0⟩)), none⟩
+    let oracle (_ : Route 1) (state : ℕ) : ForwardTerminal.Reply 1 × ℕ :=
+      (.inr (toDig 1), state + 1)
+    clampAsk (arg (some 7) 0) (some 2) = .inr (.inr (.inl (.unscaled false), ⟨0, 2⟩)) ∧
+      clampAsk (arg none 0) (some 2) = .inr (.inr (.inl (.unscaled true), ⟨0, 2⟩)) ∧
+      (arg (some 7) 0).clampShift = (arg none 0).clampShift + 4 ∧
+      ((clampController 3 1 4).script (arg none 1)).run oracle 5 = (.inr zeroDig, 5) := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
