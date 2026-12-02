@@ -667,15 +667,37 @@ example :
         have hcursor := congrArg Prod.fst he
         rcases (show p = 0 ∨ p = 1 by omega) with rfl | rfl <;> cases x <;>
           simp_all [ports, moveAtPort]
-  have hcount q := ScoreTerminalTour.marks_motion_length twoPortTour 0 read hs
-    (q := q) (y := true) (k := .rdy []) (by simp [Legal']) trivial hb ports hp true
-  have hw (a : Node) (x : Bool) : scoreWord (read a x) 0 = 1 := by
+  let start : Fin 2 ↪ Node := ⟨fun i => .start i.val, fun _ _ h => Fin.ext (Node.start.inj h)⟩
+  have hstart0 : start 0 = .start 0 := rfl
+  have hstart1 : start 1 = .start 1 := rfl
+  let digits (x : Bool) := read (.rdy []) x
+  have hreach (x : Bool) (a : Node) :
+      Legal' 2 1 a ∧ True ∧ twoPortTour.mark a = true ∧ twoPortTour.Reach (x, a) (true, .rdy []) ↔
+        ∃ z ∈ (Finset.univ : Finset Bool), ∃ i : Fin 2,
+          x = z ∧ a = start i ∧ (z, start i) ∈ ports := by
+    rw [← hp x a]
+    constructor
+    · intro hm
+      simp only [ports, Finset.mem_insert, Finset.mem_singleton, Prod.mk.injEq] at hm
+      rcases hm with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact ⟨false, Finset.mem_univ _, 0, rfl, rfl, by simp [ports, hstart0]⟩
+      · exact ⟨true, Finset.mem_univ _, 1, rfl, rfl, by simp [ports, hstart1]⟩
+    · rintro ⟨z, _, i, rfl, rfl, hi⟩
+      exact hi
+  have huniq (x : Bool) : ∃! i : Fin 2, (x, start i) ∈ ports := by
+    cases x
+    · refine ⟨0, by simp [ports, hstart0], fun i hi => start.injective ?_⟩
+      simpa [ports, hstart0] using hi
+    · refine ⟨1, by simp [ports, hstart1], fun i hi => start.injective ?_⟩
+      simpa [ports, hstart1] using hi
+  have hcount q := ScoreTerminalTour.marks_sourceBucket_length twoPortTour 0 read hs
+    (q := q) (y := true) (k := .rdy []) (by simp [Legal']) trivial hb Finset.univ
+    (fun x i => (x, start i) ∈ ports) (Function.Embedding.refl _) start digits hreach
+    (fun _ _ _ _ => rfl) (fun x _ _ => huniq x) true
+  have hw (x : Bool) : scoreWord (digits x) 0 = 1 := by
     change scoreWord (fun _ => toDig 1) 0 = 1
     decide
-  have hc : ports.card = 2 := by
-    change ({(false, Node.start 0), (true, Node.start 1)} : Finset (Bool × Node)).card = 2
-    decide
-  exact ⟨by simpa [hw, hc] using hcount 1, by simpa [hw] using hcount 0⟩
+  exact ⟨by simpa [hw] using hcount 1, by simpa [hw] using hcount 0⟩
 
 private def flipTour : Tour Bool Node Idx Fr Val := tour 1 1 (fun _ => [0]) flipMove
 

@@ -174,52 +174,6 @@ theorem taskAuxClamped_eq {P : ℕ} [Fact P.Prime] {B : HierarchyBase concretePa
     (by intros; rfl) hb hζ0 hζ1 hE τ σ x y
 
 open Classical in
-/-- Projection from final row ports to retained sources preserves the count at each positive
-rounded score. The read stream in the bucket is the same on both sides. A port whose value
-is zero cannot contribute, even with a noncanonical signed digit stream. -/
-theorem card_taskClamped_scoreBucket {HP : FourthRootHierarchyParams 16 1 16 32 8}
-    {P : ℕ} [Fact P.Prime] {B : HierarchyBase HP} {E : ℕ → Estimates P HP}
-    {N : ℕ} [NeZero N] (Q : PortSystem B E N) (p : EstimatorParams) (τ : RowTask P HP)
-    {M : ℕ} (hcover : ∀ {m}, m < M → Q.CoversRowsAt m)
-    (σ : Environment P 3) (y : ZMod P) (keep : ZMod P → ℕ → ℕ → Bool) (b : ℕ)
-    {H : ℝ → ℝ → ℝ → ℝ} {e g η₀ T R₀ Lip : ℝ} (hH : RowFunction H e g η₀ T R₀ Lip)
-    (hkeep : ∀ x, τ.frame.X (copyBase P HP) σ x → ∀ j < groups M,
-      (descriptorCandidateRow Q p τ M hcover σ x (keep x)).Tests
-        (compatibleCapacity HP.K (groups M)) (fun _ => HP.K) (dyadicFloor p.η (groups M))
-        (clampRange b M) j)
-    (read : ZMod P → ℕ → Dig) (t : ℕ) {q : ℕ} (hq : 0 < q)
-    (hread : ∀ x, streamVal (fun j => (read x j).val) = taskClamped p B E M b τ H σ x y) :
-    let port (x : ZMod P) (i : Fin (compatibleCapacity HP.K 1 0)) :=
-      (descriptorCandidateRow Q p τ M hcover σ x (keep x)).pos
-        (compatibleCapacity HP.K (groups M)) (groups M) i.val
-    let sources : Finset (ZMod P) := {x | τ.frame.X (copyBase P HP) σ x}
-    #{z ∈ sources ×ˢ univ | port z.1 z.2 = some y ∧ scoreWord (read z.1) t = q} =
-      #{x ∈ sources | scoreWord (read x) t = q} := by
-  intro port sources
-  have hports (x : ZMod P) (hx : x ∈ sources) (hw : scoreWord (read x) t = q) :
-      ∃! i, port x i = some y := by
-    have hs : taskClamped p B E M b τ H σ x y ≠ 0 := by
-      intro hz
-      have hzero := scoreWord_eq_zero ((hread x).trans hz) t
-      exact hq.ne' (hw.symm.trans hzero)
-    exact taskClamped_existsUnique_port Q p τ hcover σ x (keep x) b hH
-      (hkeep x (mem_filter.mp hx).2) y hs
-  refine card_bij (fun z _ => z.1) ?_ ?_ ?_
-  · intro z hz
-    obtain ⟨hm, _, hw⟩ := mem_filter.mp hz
-    exact mem_filter.mpr ⟨(mem_product.mp hm).1, hw⟩
-  · rintro ⟨x, i⟩ hi ⟨x', i'⟩ hi' hxx
-    change x = x' at hxx
-    subst x'
-    obtain ⟨hm, hp, hw⟩ := mem_filter.mp hi
-    obtain ⟨_, _, huniq⟩ := hports x (mem_product.mp hm).1 hw
-    exact congrArg (Prod.mk x) ((huniq i hp).trans (huniq i' (mem_filter.mp hi').2.1).symm)
-  · intro x hx
-    obtain ⟨hm, hw⟩ := mem_filter.mp hx
-    obtain ⟨i, hi, -⟩ := hports x hm hw
-    exact ⟨(x, i), mem_filter.mpr ⟨mem_product.mpr ⟨hm, mem_univ i⟩, hi, hw⟩, rfl⟩
-
-open Classical in
 /-- If the terminal program reaches the target exactly from its retained row ports, the
 composed tour counts the entire positive bucket of the pre-gate table. The forward score
 query must use the same signed-digit stream as the bucket specification. The cursor embedding
@@ -255,32 +209,14 @@ theorem marks_taskClamped_scoreBucket {HP : FourthRootHierarchyParams 16 1 16 32
       (h + (2 * (t + 5) + 2)) ((q, cursor y), .motion target)).length =
       #{x ∈ sources | scoreWord (read x) t = q} := by
   intro port sources hreach hreadPort
-  let ports := {z ∈ sources ×ˢ (univ : Finset (Fin (compatibleCapacity HP.K 1 0))) |
-    port z.1 z.2 = some y}
-  let toMotion := cursor.prodMap start
-  have hm (s : S) (a : κ) : (s, a) ∈ ports.map toMotion ↔
-      LegalMotion a ∧ LegalCursor s ∧ motion.mark a = true ∧
-        motion.Reach (s, a) (cursor y, target) := by
-    rw [hreach, mem_map]
-    constructor
-    · rintro ⟨⟨x, i⟩, hz, he⟩
-      change (cursor x, start i) = (s, a) at he
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
-      obtain ⟨hsrc, hport⟩ := mem_filter.mp hz
-      exact ⟨x, (mem_product.mp hsrc).1, i, rfl, rfl, hport⟩
-    · rintro ⟨x, hx, i, rfl, rfl, hp⟩
-      exact ⟨(x, i), mem_filter.mpr ⟨mem_product.mpr ⟨hx, mem_univ i⟩, hp⟩, rfl⟩
-  rw [ScoreTerminalTour.marks_motion_length motion t readPort hs htarget hy hb _ hm,
-    filter_map, card_map]
-  have he : (ports.filter fun z => scoreWord (readPort (start z.2) (cursor z.1)) t = q) =
-      ports.filter (fun z => scoreWord (read z.1) t = q) := by
-    refine filter_congr fun z hz => ?_
-    obtain ⟨hs, hp⟩ := mem_filter.mp hz
-    rw [hreadPort z.1 z.2 (mem_product.mp hs).1 hp]
-  change (ports.filter fun z => scoreWord (readPort (start z.2) (cursor z.1)) t = q).card = _
-  rw [he]
-  simp only [ports, filter_filter]
-  exact card_taskClamped_scoreBucket Q p τ hcover σ y keep b hH hkeep read t hq hread
+  apply ScoreTerminalTour.marks_sourceBucket_length motion t readPort hs htarget hy hb sources
+    (fun x i => port x i = some y) cursor start read hreach hreadPort _ true
+  intro x hx hw
+  have hn : taskClamped p B E M b τ H σ x y ≠ 0 := by
+    intro hz
+    exact hq.ne' (hw.symm.trans (scoreWord_eq_zero ((hread x).trans hz) t))
+  exact taskClamped_existsUnique_port Q p τ hcover σ x (keep x) b hH
+    (hkeep x (mem_filter.mp hx).2) y hn
 
 open Classical in
 /-- The task's incoming gate uses saturated counts of rounded auxiliary scores before the gate
