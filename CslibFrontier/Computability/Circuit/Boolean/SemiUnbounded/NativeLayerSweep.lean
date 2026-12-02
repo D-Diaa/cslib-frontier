@@ -426,17 +426,31 @@ private theorem NativeLayerScanData.query_bank {core capacity k : ℕ} {S : Type
     cfg.tapes.workTapes tape = (fun _ => none) ∧ cfg.tapes.workTapePos tape = 0 := by
   intro tape
   have hge : core + 2 + 3 ≤ tape.val := layerQueryLayout_val_ge (core + 2) capacity k h i
-  have hstate : tape ≠ layerFrameLayout (core + 2) capacity 1 := by
-    intro he
-    have hv := congrArg Fin.val he
-    change tape.val = core + 2 at hv
-    omega
-  have hprefix : tape ≠ layerFrameLayout (core + 2) capacity 0 := by
-    intro he
-    have hv := congrArg Fin.val he
-    change tape.val = core + 2 + 2 at hv
-    omega
+  have hstate : tape ≠ layerFrameLayout (core + 2) capacity 1 :=
+    Fin.ne_of_val_ne (by change tape.val ≠ core + 2; omega)
+  have hprefix : tape ≠ layerFrameLayout (core + 2) capacity 0 :=
+    Fin.ne_of_val_ne (by change tape.val ≠ core + 2 + 2; omega)
   simpa only [ite_eq_right hprefix] using ready.scratch tape (by omega) hstate
+
+private theorem NativeLayerScanData.framing_scratch {core capacity : ℕ} {S : Type}
+    {layout : ReplayVisitLayout core}
+    {cfg : AuxPDA.Cfg (core + 2 + 4 + capacity) Bool Bool S input}
+    {r : LayerScanRegisters} {seed flag : List Bool}
+    (ready : NativeLayerScanData (N := N) layout cfg r seed flag) (i : Fin 3) (hi : i ≠ 1) :
+    let frames := layerFrameLayout (core + 2) capacity
+    cfg.tapes.workTapes (frames i) = (fun _ => none) ∧
+      cfg.tapes.workTapePos (frames i) = (if i = 0 then 1 else 0) := by
+  intro frames
+  have hBase : core + 1 ≤ (frames i).val := by
+    fin_cases i
+    · change core + 1 ≤ core + 2 + 2
+      omega
+    · exact False.elim (hi rfl)
+    · change core + 1 ≤ core + 2 + 1
+      omega
+  obtain ⟨hw, hp⟩ := ready.scratch (frames i) hBase (frames.injective.ne hi)
+  change cfg.tapes.workTapePos (frames i) = (if frames i = frames 0 then 1 else 0) at hp
+  exact ⟨hw, by simpa only [frames.injective.eq_iff] using hp⟩
 
 open MultiTapeTM in
 /-- The raw cursor word and both framing tapes have the data and origins required by
@@ -452,21 +466,14 @@ private theorem NativeLayerScanData.framing {core capacity : ℕ} {S : Type}
       cfg.tapes.workTapePos (framing i) = ![1, 0, 0] i := by
   intro framing
   fin_cases i
-  · have hs := ready.scratch (framing 0) (by change core + 1 ≤ core + 2 + 2; omega)
-      (framing.injective.ne (by decide : (0 : Fin 3) ≠ 1))
-    have hp := hs.2
-    change cfg.tapes.workTapePos (framing 0) = (if framing 0 = framing 0 then 1 else 0) at hp
-    exact ⟨by simpa using hs.1, hp.trans (ite_eq_left rfl)⟩
+  · obtain ⟨hw, hp⟩ := ready.framing_scratch 0 (by decide)
+    exact ⟨by simpa using hw, hp⟩
   · change cfg.tapes.workTapes (framing 1) =
       (fun z => tapeOfList (encLayerScanRegisters r) (z - 0)) ∧
         cfg.tapes.workTapePos (framing 1) = 0
     simpa only [sub_zero] using And.intro ready.cursor_word ready.cursor_pos
-  · have hs := ready.scratch (framing 2) (by change core + 1 ≤ core + 2 + 1; omega)
-      (framing.injective.ne (by decide : (2 : Fin 3) ≠ 1))
-    have hp := hs.2
-    change cfg.tapes.workTapePos (framing 2) = (if framing 2 = framing 0 then 1 else 0) at hp
-    exact ⟨by simpa using hs.1, hp.trans (ite_eq_right
-      (framing.injective.ne (by decide : (2 : Fin 3) ≠ 0)))⟩
+  · obtain ⟨hw, hp⟩ := ready.framing_scratch 2 (by decide)
+    exact ⟨by simpa using hw, hp⟩
 
 open MultiTapeTM in
 private theorem NativeLayerScanData.framing_blank {core capacity : ℕ} {S : Type}
@@ -474,15 +481,8 @@ private theorem NativeLayerScanData.framing_blank {core capacity : ℕ} {S : Typ
     {cfg : AuxPDA.Cfg (core + 2 + 4 + capacity) Bool Bool S input}
     {r : LayerScanRegisters} {seed flag : List Bool}
     (ready : NativeLayerScanData (N := N) layout cfg r seed flag) (i : Fin 3) (hi : i ≠ 1) :
-    cfg.tapes.workTapes (layerFrameLayout (core + 2) capacity i) = fun _ => none := by
-  let frames := layerFrameLayout (core + 2) capacity
-  apply (ready.scratch (frames i) ?_ (frames.injective.ne hi)).1
-  fin_cases i
-  · change core + 1 ≤ core + 2 + 2
-    omega
-  · exact False.elim (hi rfl)
-  · change core + 1 ≤ core + 2 + 1
-    omega
+    cfg.tapes.workTapes (layerFrameLayout (core + 2) capacity i) = fun _ => none :=
+  (ready.framing_scratch i hi).1
 
 open MultiTapeTM in
 /-- The encoded cursor tape determines the numeric registers. -/
@@ -2671,16 +2671,9 @@ private theorem initialNativeLayerScan_ready {core capacity : ℕ} {S : Type}
     embed_workTapePos_of_notMem_range _ _ _ _ (hge hi)
   have hc : core ≤ cursor.val := by change core ≤ core + 2; omega
   have hg : core ≤ guard.val := le_rfl
-  have hgc : guard ≠ cursor := by
-    intro he
-    have hv := congrArg Fin.val he
-    change core = core + 2 at hv
-    omega
-  have hgp : guard ≠ framingTape := by
-    intro he
-    have hv := congrArg Fin.val he
-    change core = core + 2 + 2 at hv
-    omega
+  have hgc : guard ≠ cursor := Fin.ne_of_val_ne (by change core ≠ core + 2; omega)
+  have hgp : guard ≠ framingTape :=
+    Fin.ne_of_val_ne (by change core ≠ core + 2 + 2; omega)
   have hcp : cursor ≠ framingTape :=
     (layerFrameLayout base capacity).injective.ne (by decide : (1 : Fin 3) ≠ 0)
   have hinit := initialReplayCfg_ready (input := input) (S := S) layout N seed
@@ -5761,8 +5754,6 @@ private theorem NativeLayerScanData.reentry {core capacity : ℕ} {S : Type}
     {cfg : AuxPDA.Cfg (core + 2 + 4 + capacity) Bool Bool S input}
     {r : LayerScanRegisters} {seed flag : List Bool}
     (ready : NativeLayerScanData (N := N) layout cfg r seed flag)
-    (cover : ∀ i, i ∈ [layout.gate.frame, layout.gate.guess, layout.gate.status, layout.weight] ∨
-      i ∈ layout.scratch)
     (reply : List Bool) (width : ℕ) (hsize : N.size ≤ width) (hflag : flag.length ≤ width)
     (hcursor : (encLayerScanRegisters r).length ≤ width) (hreply : reply.length ≤ width)
     (hsaved : ∃ total, nativeLayerHasWeight layout cfg seed total ∧
@@ -5861,7 +5852,7 @@ private theorem NativeLayerScanData.reentry {core capacity : ℕ} {S : Type}
         have hw : i ≠ layout.weight := fun e => hi ⟨2, congrArg (lift ∘ keep) e.symm⟩
         have hne : i ≠ layout.gate.status := fun he => hs (congrArg (lift ∘ keep) he)
         have hc : i ∈ layout.scratch := by
-          rcases cover i with h | h
+          rcases layout.cover i with h | h
           · simp [hf, hg, hne, hw] at h
           · exact h
         rw [Function.update_of_ne hLift, hl, ← hret i hf, hready.scratch_blank i hc]
@@ -5894,7 +5885,7 @@ private theorem NativeLayerScanData.reentry {core capacity : ℕ} {S : Type}
       · obtain ⟨i, rfl⟩ := hj
         change _ = (embed keep base.tapes _ _).workTapePos (keep i)
         rw [embed_workTapePos_embed]
-        rcases cover i with hc | hc
+        rcases layout.cover i with hc | hc
         · have hn := layout.scratch_separate i hc
           have hzero : cfg.tapes.workTapePos (keep i) = 0 := by
             simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
@@ -6253,8 +6244,6 @@ private theorem checkedNativeLayerSweep_correct
     (cfg : AuxPDA.Cfg (core + 2 + 4 + capacity) Bool Bool State input)
     (seed flag : List Bool) (expectedCount expectedTotal sweepClock sweepRadius : ℕ)
     (clock space width : ℕ)
-    (cover : ∀ i, i ∈ [layout.gate.frame, layout.gate.guess, layout.gate.status, layout.weight] ∨
-      i ∈ layout.scratch)
     (hsize : N.size ≤ width) (hflag : flag.length ≤ width)
     (hsweep : sweep.HaltsWithin sweepClock cfg)
     (hspace : ∀ trace out, sweep.runBranch cfg trace = some out →
@@ -6379,7 +6368,7 @@ private theorem checkedNativeLayerSweep_correct
           (appendLayerTallyTape initial (encLayerWeightReply tally.reply)) =
             layerSweepLoadEntry layout words
       rw [hAnswer]
-      exact hd.reentry cover _ width hsize hflag hw hLength hsaved
+      exact hd.reentry _ width hsize hflag hw hLength hsaved
   · intro r before hr
     obtain ⟨mid, hm, hh, hs, hd, hpass⟩ := hr
     obtain ⟨r', hd', hw', _, hq'⟩ := hready before mid hm hh hs
@@ -6860,7 +6849,7 @@ private theorem exists_compiledNativeLayerScan {A : Type} {encA : A ↪ List Boo
     checkedNativeLayerSweep_correct scan.2 status closeTM ht (Loop.check cfg)
       (List.ofFn seed) (encBool false) expectedCount expectedTotal
       (sweepClock length) (sweepRadius length) (closeClock length) (closeSpace * L)
-      (width length) layout.cover hcountSize hFlagWidth
+      (width length) hcountSize hFlagWidth
       hsweep hprefix hReady hExpected
   let sweepStart := Sequential.start machine
     (request.initialCfg (input := encA a) (S := Unit) layout)
