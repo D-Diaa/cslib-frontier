@@ -11,7 +11,9 @@ public import CslibFrontier.Foundations.Data.BitString.Basic
 public import CslibFrontier.Foundations.Data.BitString.Pad10Star
 import CslibFrontier.Foundations.Data.List.ModifyLast
 public import Cslib.Probability.PMF
+import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Probability.PMF.Uniform
+import CslibFrontier.Probability.PMF.Union
 
 /-!
 # Randomized prefix-free encodings
@@ -116,6 +118,28 @@ theorem of_card_le [Fintype K] [Nonempty K] [DecidableEq X] (hne : ∀ k m, rpf 
   rw [Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype, div_eq_mul_inv]
   gcongr
   exact_mod_cast hc m₀ m₁ hm
+
+/-- Union-bound step toward the ideal game in [BonehShoup2023], v0.6, equation (6.26),
+printed p. 238. Draw a set of at most `Q` distinct messages and independently draw the encoding
+key. The probability that some pair has prefix-compatible encodings is at most
+`(Q.choose 2) * ε`. The transcript law may be arbitrary. This bounds the event once independence
+has been established in the PRF game. -/
+theorem prob_prefixCompatible_of_independent_messages_le (h : IsRandPrefixFreeEncoding seed rpf ε)
+    (messages : PMF (Finset M)) (Q : ℕ) (hQ : ∀ s ∈ messages.support, s.card ≤ Q) :
+    (messages.bind fun s => seed.map (s, ·)).toOuterMeasure
+      {outcome | ∃ a ∈ outcome.1, ∃ b ∈ outcome.1, a ≠ b ∧
+        PrefixCompatible (rpf outcome.2 a) (rpf outcome.2 b)} ≤ (Q.choose 2 : ℝ≥0∞) * ε := by
+  classical
+  rw [PMF.toOuterMeasure_bind_apply]
+  refine Cslib.Probability.PMF.tsum_mul_le_of_support messages fun s hs => ?_
+  rw [PMF.toOuterMeasure_map_apply]
+  refine (Cslib.Probability.PMF.toOuterMeasure_exists_pair_le seed s
+    (fun k a b => PrefixCompatible (rpf k a) (rpf k b))
+    (fun k a b => (prefixCompatible_comm (rpf k a) (rpf k b)).mp)
+    (fun _ _ _ _ hne => h.prob_le hne)).trans ?_
+  have hcard : (s.card.choose 2 : ℝ≥0∞) ≤ Q.choose 2 := by
+    exact_mod_cast Nat.choose_le_choose 2 (hQ s hs)
+  exact mul_le_mul_left hcard ε
 
 end IsRandPrefixFreeEncoding
 
