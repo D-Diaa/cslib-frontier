@@ -331,3 +331,16 @@ example (p : EstimatorParams) :
       (reconstruct (resolvedUpdateRoute (some 9) call)).query = some ⟨8, 2, 9⟩ ∧
       resolvedUpdateRoute (K := 1) none call = .inl (.inr none) := by
   exact ⟨rfl, rfl, rfl, rfl⟩
+
+open ForwardTerminal ForwardTerminal.ContributionStack Cslib.StreamArithmetic in
+-- A rank request decodes its digit place and replays the addressed raw candidate.
+example :
+    let task : RowTaskData 3 := ⟨⟨0, 1, 1, 1, 1, [], []⟩, 0, .bin, false⟩
+    let row : ForwardTerminal.Row 3 := ⟨task, default, ⟨8, 2, 1⟩⟩
+    let inv : Invocation 3 1 := ⟨⟨3, 5, some row⟩, .row .enter, none, .test, []⟩
+    let rank : Parameters 3 1 := ⟨inv, .inr (.inr (.inl (.groupRank true), ⟨0, 10⟩)), none⟩
+    let request := groupRankAsk true rank (some ⟨7, false, 3⟩)
+    let operand : Parameters 3 1 := ⟨inv, request, none⟩
+    request.replay = some (.kept (.inl (some 7))) ∧ operand.signalRead.place = 7 ∧
+      operand.rankOperand = some true ∧ groupRankAsk true rank none = .inl (.inr none) := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
