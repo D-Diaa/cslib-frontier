@@ -52,6 +52,8 @@ in its producing group. The comparison requests validity and individual catalyti
 * `selection_saves`, `descriptor_saves`, and `entry_saves` identify the suspended calls.
 * `system_call_charge` bounds the complete saved frame by the decrease in available space.
 * `systemMeaning` gives the forward evaluator a bounded call semantics with supplied leaf reads.
+* `ContributionStack.system` dispatches a scheduled contribution and its forward comparison
+  on one stack, with supplied multiplication operands.
 -/
 
 public section
@@ -3774,5 +3776,425 @@ theorem system_calls_of_meaning (a : α) (X : (P).Meaning a)
   exact ⟨_, controller.runsTo_raw i (fun req => X.value (X.step i req)) registers⟩
 
 end FrameCharge
+
+namespace ContributionStack
+
+open Cslib.StreamArithmetic (encNumReq zeroDig)
+
+/-- Local coordinates of a contribution. The candidate, clock and group come from the
+forward request trace. -/
+structure Call where
+  /-- The signal being read. -/
+  signal : Fin 2
+  /-- The number of the summand. -/
+  descriptor : ℕ
+  /-- The output digit place. -/
+  place : ℕ
+
+/-- Frame the finite signal and binary descriptor index, then the binary digit place. -/
+enc_structure encCall : Call where
+  signal : (encFinite (Fin 2)), descriptor : encNat, place : encNat
+
+/-- Start a contribution or continue into a forward comparison or a multiplication operand. -/
+abbrev Route (K : ℕ) := (Request K ⊕ Option (Bool × ℕ)) ⊕ Call
+
+/-- Tag a contribution entry separately from the forward and operand calls it emits. -/
+abbrev encRoute (K : ℕ) : Route K ↪ List Bool :=
+  encSum (encContributionRequest K) encCall
+
+private def Route.forward : Route K → Option (Request K)
+  | .inl (.inl r) => some r
+  | _ => none
+
+private theorem forward_inSpace (K : ℕ) :
+    ComputableInSpace (Route.forward (K := K)) (encRoute K) (encOption (encRequest K))
+      fun r => (encRoute K r).length :=
+  (sumElim (sumElim (budget_optionSome (budget_id (.refl _))) (budget_const none))
+    (budget_const none)).of_enc_eq fun q => by rcases q with (r | r) | r <;> rfl
+
+/-- Reconstructed forward registers and the compact contribution coordinates. The active
+request distinguishes a contribution from its requested operand. -/
+structure Parameters (m K : ℕ) where
+  /-- The ordinary forward invocation. -/
+  forward : Invocation m K
+  /-- The request of the active frame. -/
+  current : Route K
+  /-- The coordinates of the active or immediately waiting contribution. -/
+  call : Option Call
+
+/-- Frame the forward invocation and active request before the optional contribution. -/
+enc_structure encParameters (m : ℕ) (K : ℕ) : Parameters m K where
+  forward : (encInvocation m K), current : (encRoute K), call : (encOption encCall)
+
+private def Parameters.row (i : Parameters m K) : Row m :=
+  i.forward.context.row.getD (emptyRow m)
+
+private def emptyCall : Call := ⟨0, 0, 0⟩
+
+private def Parameters.selected (i : Parameters m K) : Call :=
+  i.call.getD emptyCall
+
+private def Parameters.position (i : Parameters m K) : RowInputContext :=
+  let q := i.row.query
+  ⟨q.budget, q.producingGroup, i.selected.place, .descriptor, i.selected.descriptor⟩
+
+private theorem budget_parameterRow (m K : ℕ) :
+    ComputableInSpace (Parameters.row (m := m) (K := K)) (encParameters m K) encRow
+      fun i => (encParameters m K i).length :=
+  budget_optionGetD (emptyRow m)
+    (encContext_row_budget (budget_comp_linear (invocationContext_inSpace m K)
+      (encParameters_forward_budget m K (budget_id (.refl _)))))
+
+private theorem budget_parameterSelected (m K : ℕ) :
+    ComputableInSpace (Parameters.selected (m := m) (K := K)) (encParameters m K) encCall
+      fun i => (encParameters m K i).length := by
+  have hi := budget_id (enc := encParameters m K) (.refl _)
+  have hc := encParameters_call_budget m K hi
+  exact budget_optionGetD emptyCall hc
+
+private theorem budget_parameterPosition (m K : ℕ) :
+    ComputableInSpace (Parameters.position (m := m) (K := K))
+      (encParameters m K) encRowInputContext fun i => (encParameters m K i).length :=
+  let hq := encRow_query_budget (budget_parameterRow m K)
+  let hs := budget_parameterSelected m K
+  encRowInputContext_mk_budget (encKeptVisitInput_budget_budget hq)
+    (encKeptVisitInput_producingGroup_budget hq) (encCall_place_budget hs)
+    (budget_const RowInputCall.descriptor) (encCall_descriptor_budget hs)
+
+private theorem budget_parameterValid (m K : ℕ) :
+    ComputableInSpace (fun i : Parameters m K =>
+      i.forward.context.row.isSome && i.call.isSome) (encParameters m K) encBool
+      fun i => (encParameters m K i).length :=
+  let hi := budget_id (enc := encParameters m K) (.refl _)
+  let hf := encParameters_forward_budget m K hi
+  budget_boolAnd
+    (budget_optionIsSome (encContext_row_budget
+      (budget_comp_linear (invocationContext_inSpace m K) hf)))
+    (budget_optionIsSome (encParameters_call_budget m K hi))
+
+private noncomputable def contributionController (m l K N rate : ℕ) :
+    Proc (encParameters m K) (encRoute K) (encReply K) (encReply K) :=
+  let k := scheduledContributionProc l K N rate Parameters.row Parameters.position
+    (fun i => i.selected.signal) (budget_parameterRow m K) (budget_parameterPosition m K)
+    (encCall_signal_budget (budget_parameterSelected m K))
+  let k := k.guard zeroDig (budget_parameterValid m K)
+  let lifted := k.mapAsk (Sum.inl ∘ Prod.snd)
+    (budget_sumInl (encC := encCall) (snd (encParameters m K) (encContributionRequest K)))
+  lifted.map (Sum.inr ∘ Prod.snd)
+    (budget_sumInr (encB := encFinite (DescriptorTerminal.Reply K))
+      (snd (encParameters m K) encDig))
+
+section System
+
+variable {α : Type} {encA : α ↪ List Bool}
+
+/-- The framed binary cursor followed by the catalytic memory. -/
+abbrev encState := encPair encNat encVertexMemory
+
+variable (P : ProcSystem encA (encInvocation m K) (encRequest K) (encReply K) encState)
+
+private noncomputable def ctrl (l N rate : ℕ) :
+    P.κ ⊕ Unit → RawProc (encParameters m K) (encRoute K) (encReply K) (encReply K)
+  | .inl k => ((P.proc k).comap Parameters.forward
+      (encParameters_forward_budget m K (budget_id (.refl _)))).mapAsk
+        (fun (_, req) => .inl (.inl req))
+        (budget_sumInl (encC := encCall) (budget_sumInl (encC := encNumReq)
+          (snd (encParameters m K) (encRequest K))))
+  | .inr () => (contributionController m l K N rate).raw
+
+private abbrev Frame (l N rate : ℕ) :=
+  Route K × Option (Σ k, (ctrl P l N rate k).Z)
+
+private noncomputable abbrev encFrame (l N rate : ℕ) : Frame P l N rate ↪ List Bool :=
+  let _ := P.finite
+  encPair (encRoute K) (encOption (encSigma (encFinite (P.κ ⊕ Unit))
+    fun k => (ctrl P l N rate k).enc))
+
+private abbrev Trace (l N rate : ℕ) := Route K × List (Frame P l N rate)
+
+private noncomputable abbrev encTrace (l N rate : ℕ) : Trace P l N rate ↪ List Bool :=
+  encPair (encRoute K) (encList (encFrame P l N rate))
+
+private def projectFrame (l N rate : ℕ) (f : Frame P l N rate) : Option P.Frame :=
+  f.1.forward.map fun q => (q, none)
+
+private def project (l N rate : ℕ) (x : Trace P l N rate) :
+    Request K × List P.Frame :=
+  (x.1.forward.getD (.row .enter), x.2.filterMap (projectFrame P l N rate))
+
+private noncomputable abbrev encProjected :=
+  encPair (encRequest K) (encList P.encFrame)
+
+private theorem project_inSpace (l N rate : ℕ) :
+    ComputableInSpace (project P l N rate) (encTrace P l N rate) (encProjected P)
+      fun x => (encTrace P l N rate x).length := by
+  let _ := P.finite
+  let ef := encFrame P l N rate
+  let el := encList P.encFrame
+  let er := encRoute K
+  let ez := encOption P.encZ
+  let es := encOption (encSigma (encFinite (P.κ ⊕ Unit)) fun k => (ctrl P l N rate k).enc)
+  have ho : ComputableInSpace (projectFrame P l N rate) ef (encOption P.encFrame)
+      fun x => (ef x).length := by
+    have h := optionElim (encE := encOption P.encFrame) none
+      (budget_optionSome (budget_prod (budget_id (enc := encRequest K) (.refl _))
+        (budget_const (encB := ez) none)))
+    refine (budget_comp_linear h (budget_comp_linear (forward_inSpace K) (fst er _))).of_enc_eq ?_
+    intro f
+    cases hq : f.1.forward <;> simp [projectFrame, hq]
+  let step (f : Frame P l N rate) (r : List P.Frame) :=
+    (projectFrame P l N rate f).elim r (fun x => x :: r)
+  have hstep : ComputableInSpace (fun x => step x.2 x.1) (encPair el ef) el
+      fun x => (encPair el ef x).length := by
+    let b := fst el ef
+    let a := budget_comp_linear ho (snd el ef)
+    have h' := optionElimSnd (budget_id (enc := el) (.refl _))
+      (budget_cons (snd el P.encFrame) (fst el P.encFrame))
+    exact (budget_comp_linear h' (budget_prod b a)).of_enc_eq fun ⟨r, f⟩ => by
+      cases hf : projectFrame P l N rate f <;> simp [step, hf]
+  have hg (f : Frame P l N rate) (r : List P.Frame) :
+      (el (step f r)).length ≤ (el r).length + 6 * ((ef f).length + 1) := by
+    obtain ⟨route, z⟩ := f
+    rcases route with (q | op) | call
+    · have hq : (encRequest K q).length ≤ (ef (.inl (.inl q), z)).length := by
+        have h := length_le_encPair_left er es (.inl (.inl q), z)
+        change (encRequest K q).length + 1 + 1 ≤ (ef (.inl (.inl q), z)).length at h
+        omega
+      change (encList P.encFrame ((q, none) :: r)).length ≤ _
+      simp only [encList_cons, List.length_append, length_frame, ProcSystem.encFrame,
+        length_encPair, encOption_none, List.length_nil, el]
+      omega
+    · exact Nat.le_add_right _ _
+    · exact Nat.le_add_right _ _
+  have hl := budget_foldr hstep hg (snd er (encList ef)) (budget_const [])
+  have hq := budget_optionGetD (.row .enter) (budget_comp_linear (forward_inSpace K)
+    (fst er (encList ef)))
+  refine (budget_prod hq hl).of_enc_eq ?_
+  rintro ⟨q, waiting⟩
+  apply congrArg (encProjected P)
+  change (q.forward.getD (.row .enter), waiting.filterMap (projectFrame P l N rate)) =
+    (q.forward.getD (.row .enter), waiting.foldr step [])
+  apply congrArg (Prod.mk (q.forward.getD (.row .enter)))
+  induction waiting with
+  | nil => rfl
+  | cons f waiting ih =>
+    simp only [List.foldr_cons, List.filterMap_cons, ih, step]
+    cases projectFrame P l N rate f <;> rfl
+
+private def Route.contribution : Route K → Option Call
+  | .inr c => some c
+  | _ => none
+
+private theorem contribution_inSpace (K : ℕ) :
+    ComputableInSpace (Route.contribution (K := K)) (encRoute K) (encOption encCall)
+      fun r => (encRoute K r).length :=
+  (sumElim (budget_const none) (budget_optionSome (budget_id (.refl _)))).of_enc_eq
+    fun q => by cases q <;> rfl
+
+private def activeCall (active parent : Route K) : Option Call :=
+  active.elim (fun _ => parent.contribution) some
+
+private theorem activeCall_inSpace (K : ℕ) :
+    ComputableInSpace (fun x : Route K × Route K => activeCall x.1 x.2)
+      (encPair (encRoute K) (encRoute K)) (encOption encCall)
+      fun x => (encPair (encRoute K) (encRoute K) x).length := by
+  have hr := budget_comp_linear (contribution_inSpace K)
+    (fst (encRoute K) (encContributionRequest K))
+  have hl := budget_optionSome (snd (encRoute K) encCall)
+  have h := sumElimSnd hr hl
+  exact (budget_comp_linear h (budget_prod (snd (encRoute K) (encRoute K))
+    (fst (encRoute K) (encRoute K)))).of_enc_eq fun ⟨q, _⟩ => by cases q <;> rfl
+
+private def parameters (l N rate : ℕ) (x : Trace P l N rate × α) : Parameters m K :=
+  let (trace, a) := x
+  let (q, waiting) := trace
+  let parent := (waiting.headD (.inl (.inr none), none)).1
+  ⟨P.par (project P l N rate trace, a), q, activeCall q parent⟩
+
+private theorem parameters_inSpace (l N rate : ℕ) :
+    ComputableInSpace (parameters P l N rate) (encPair (encTrace P l N rate) encA)
+      (encParameters m K) fun x => (encTrace P l N rate x.1).length +
+        Nat.log2 (encA x.2).length := by
+  let et := encTrace P l N rate
+  let V (x : Trace P l N rate × α) := (et x.1).length + Nat.log2 (encA x.2).length
+  have hcover : CoversContext et encA V := .refl _
+  have hinput : (fun x : Trace P l N rate × α => Nat.log2 (encA x.2).length) ≼ V :=
+    .of_le fun _ => Nat.le_add_left _ _
+  have regs := budget_registers hcover
+  have hproj := budget_comp_linear (project_inSpace P l N rate) regs
+  have hf := budget_let (S := fun a => Nat.log2 (encA a).length) hproj
+    P.par_space hcover hinput
+  have hparent := budget_headD (.inl (.inr none), none) regs.snd'
+  have hc := budget_comp_linear (activeCall_inSpace K) (budget_prod regs.fst' hparent.fst')
+  exact encParameters_mk_budget m K hf regs.fst' hc
+
+private def kind :
+    Route K → Option (P.κ ⊕ Unit)
+  | .inl (.inl req) => (P.kind req).map .inl
+  | .inl (.inr _) => none
+  | .inr _ => some (.inr ())
+
+private theorem kind_inSpace :
+    let _ := P.finite
+    ComputableInSpace (kind P) (encRoute K) (encOption (encFinite (P.κ ⊕ Unit)))
+      fun q => (encRoute K q).length := by
+  let _ := P.finite
+  let e := encOption (encFinite (P.κ ⊕ Unit))
+  have hk := budget_comp_linear (optionElim (encE := e) none (of_finite (some ∘ Sum.inl)))
+    P.kind_space
+  refine (sumElim (sumElim hk (budget_const (encIn := encNumReq) (encB := e) none))
+    (budget_const (encIn := encCall) (some (.inr ())))).of_enc_eq ?_
+  rintro ((q | q) | q)
+  · cases h : P.kind q <;> simp [kind, h, e]
+  · rfl
+  · rfl
+
+/-- The framed operand parameters followed by the cursor and catalytic memory. -/
+abbrev encOperandRegisters (m K : ℕ) :=
+  encPair (encParameters m K) encState
+
+private def operand (i : Parameters m K) : Option (Bool × ℕ) :=
+  i.current.elim (Sum.elim (fun _ => none) id) (fun _ => none)
+
+private theorem operand_inSpace (m K : ℕ) :
+    ComputableInSpace (operand (m := m) (K := K)) (encParameters m K) encNumReq
+      fun i => (encParameters m K i).length := by
+  have h := sumElim
+    (sumElim (budget_const (encIn := encRequest K) (encB := encNumReq) none)
+      (budget_id (enc := encNumReq) (.refl _)))
+    (budget_const (encIn := encCall) (encB := encNumReq) none)
+  refine (budget_comp_linear h (encParameters_current_budget m K (budget_id (.refl _))))
+    |>.of_enc_eq ?_
+  rintro ⟨_, (q | q) | q, _⟩ <;> rfl
+
+private def legalOperand (l N rate : ℕ) (i : Parameters m K) : Bool :=
+  (operand i).any (fun bt =>
+    i.forward.context.row.isSome && i.call.isSome &&
+      i.row.acceptsContribution l K N rate i.position && decide (bt.2 ≤ i.selected.place + 20))
+
+private theorem legalOperand_inSpace (m l K N rate : ℕ) :
+    ComputableInSpace (legalOperand (m := m) (K := K) l N rate) (encParameters m K) encBool
+      fun i => (encParameters m K i).length := by
+  have ho := operand_inSpace m K
+  have hp := budget_parameterPosition m K
+  have hr := budget_parameterRow m K
+  have hv := budget_parameterValid m K
+  have hb := budget_acceptsContribution l K N rate hr hp
+  have hbound := budget_natLe (budget_optionGetD (false, 0) ho).snd'
+    (budget_natAdd (encCall_place_budget (budget_parameterSelected m K)) (budget_const 20))
+  refine (budget_boolAnd (budget_optionIsSome ho) (budget_boolAnd (budget_boolAnd hv hb) hbound))
+    |>.of_enc_eq ?_
+  intro i
+  cases he : operand i <;> simp [legalOperand, he]
+
+/-- Run the scheduled contribution and the forward controllers on one evaluator stack.
+The comparison enters the ordinary forward controller. Multiplication operands use the
+coordinates of the immediately waiting contribution, and malformed operands return zero.
+Forward invocations receive the forward-only trace with local saved states erased. -/
+noncomputable def system (l N rate : ℕ)
+    (read : (Parameters m K × ℕ × VertexMemory) × α → Reply K × ℕ × VertexMemory)
+    (hread : ComputableInSpace read (encPair (encOperandRegisters m K) encA)
+      (encPair (encReply K) encState)
+      fun x => (encOperandRegisters m K x.1).length + Nat.log2 (encA x.2).length) :
+    ProcSystem encA (encParameters m K) (encRoute K) (encReply K) encState where
+  κ := P.κ ⊕ Unit
+  finite := let _ := P.finite; inferInstance
+  kind := kind P
+  proc := ctrl P l N rate
+  par := parameters P l N rate
+  leaf := fun ((trace, state), a) =>
+    match trace.1 with
+    | .inl (.inl _) => P.leaf (((project P l N rate trace), state), a)
+    | _ =>
+      let i := parameters P l N rate (trace, a)
+      if legalOperand l N rate i then read ((i, state), a) else (.inr zeroDig, state)
+  kind_space := kind_inSpace P
+  par_space := parameters_inSpace P l N rate
+  leaf_space := by
+    let et := encTrace P l N rate
+    let er := encPair et encState
+    let V (x : (Trace P l N rate × ℕ × VertexMemory) × α) :=
+      (er x.1).length + Nat.log2 (encA x.2).length
+    have hcover : CoversContext er encA V := .refl _
+    have hinput : (fun x : (Trace P l N rate × ℕ × VertexMemory) × α =>
+        Nat.log2 (encA x.2).length) ≼ V := .of_le fun _ => Nat.le_add_left _ _
+    have regs := budget_registers hcover
+    have hproj := budget_comp_linear (project_inSpace P l N rate) regs.fst'
+    have hf := budget_let (S := fun a => Nat.log2 (encA a).length)
+      (budget_prod hproj regs.snd') P.leaf_space hcover hinput
+    have hi := budget_let (S := fun a => Nat.log2 (encA a).length)
+      regs.fst' (parameters_inSpace P l N rate) hcover hinput
+    have hop := budget_let (S := fun a => Nat.log2 (encA a).length)
+      (budget_prod hi regs.snd') hread hcover hinput
+    have hv := budget_comp_linear (legalOperand_inSpace m l K N rate) hi
+    have ht := budget_optionIsSome (budget_comp_linear (forward_inSpace K) regs.fst'.fst')
+    have hzero := budget_prod (budget_const (encB := encReply K) (.inr zeroDig)) regs.snd'
+    refine (budget_ite ht hf (budget_ite hv hop hzero)).of_enc_eq ?_
+    rintro ⟨⟨⟨(q | q) | q, waiting⟩, state⟩, a⟩ <;> rfl
+
+variable {read : (Parameters m K × ℕ × VertexMemory) × α → Reply K × ℕ × VertexMemory}
+  {hread : ComputableInSpace read (encPair (encOperandRegisters m K) encA)
+    (encPair (encReply K) encState)
+    fun x => (encOperandRegisters m K x.1).length + Nat.log2 (encA x.2).length}
+
+/-- The procedure selected by a contribution entry on the shared stack. -/
+def contributionKind (l N rate : ℕ) : (system P l N rate read hread).κ := Sum.inr ()
+
+/-- The first action of an enabled scheduled contribution enters the ordinary forward
+candidate comparison on the same stack. -/
+theorem system_contribution_asks (l N rate : ℕ) (call : Call) (a : α)
+    (waiting : List (system P l N rate read hread).Frame) {r : Row m}
+    (hrow : ((system P l N rate read hread).par ((.inr call, waiting), a)).forward.context.row =
+      some r)
+    (hguard : r.acceptsContribution l K N rate
+      ⟨r.query.budget, r.query.producingGroup, call.place, .descriptor, call.descriptor⟩ = true)
+    (hsignal : call.signal = (Desc.ofNat m N r.query.slack call.descriptor).kind.signal) :
+    let sys := system P l N rate read hread
+    let arg := sys.par ((.inr call, waiting), a)
+    let ckind := contributionKind P (hread := hread) l N rate
+    let k := sys.proc ckind
+    let newIndex := CandidateRow.oldLen (NormalizedMoments.compatibleCapacity K
+      (groups r.query.budget)) r.query.producingGroup + call.descriptor
+    sys.kind (.inr call) = some ckind ∧
+      k.view (arg, k.start arg, none) = .inl (k.start arg,
+        .inl (.inl (.candidate (some (.inr (r.query.ordinal, newIndex)))))) := by
+  refine ⟨rfl, ?_⟩
+  let arg := parameters P l N rate ((.inr call, waiting), a)
+  let k := contributionController m l K N rate
+  have hr : arg.row = r := by
+    change arg.forward.context.row = some r at hrow
+    simp [Parameters.row, hrow]
+  have hcall : arg.call = some call := rfl
+  have hsel : arg.selected = call := by simp [Parameters.selected, hcall]
+  have hg : arg.row.acceptsContribution l K N rate arg.position = true := by
+    simpa only [Parameters.position, hr, hsel] using hguard
+  have hv : (arg.forward.context.row.isSome && arg.call.isSome) = true := by
+    change arg.forward.context.row = some r at hrow
+    simp [hrow, hcall]
+  let q := arg.row.contributionInput N rate arg.selected.signal arg.position
+  have he : q.term.enabled := by
+    simp [q, Row.contributionInput, Parameters.position, hr, hsel, hsignal]
+  have ht := comparedDescriptorTermProc_initial q.term he
+  let newIndex := CandidateRow.oldLen (NormalizedMoments.compatibleCapacity K
+      (groups r.query.budget)) r.query.producingGroup + call.descriptor
+  change k.view (arg, k.start arg, none) = .inl (k.start arg,
+    .inl (.inl (.candidate (some (.inr (r.query.ordinal, newIndex))))))
+  simp only [k, contributionController, scheduledContributionProc, contributionProc, Proc.map,
+    Proc.mapAsk, Proc.mapAns, Proc.comap, Proc.guard, hv, hg, ↓reduceIte, Option.map_none]
+  rw [ht]
+  simp [contributionAsk, ContributionInput.compare, ContributionInput.summandCandidate,
+    q, Row.contributionInput, Parameters.position, hr, hsel, newIndex]
+
+/-- A standalone multiplication operand cannot call the reader with fabricated coordinates. -/
+theorem system_rejects_unowned_operand (l N rate : ℕ) (place : Option (Bool × ℕ))
+    (state : ℕ × VertexMemory) (a : α) :
+    (system P l N rate read hread).leaf (((.inl (.inr place), []), state), a) =
+      (.inr zeroDig, state) := by
+  cases place <;>
+    simp [system, legalOperand, operand, parameters, activeCall, Route.contribution]
+
+end System
+
+end ContributionStack
 
 end Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal

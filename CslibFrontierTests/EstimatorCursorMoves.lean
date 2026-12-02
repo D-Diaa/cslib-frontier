@@ -34,7 +34,8 @@ example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a 
   rfl
 
 open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace Cslib.Catalytic in
-/-- Exact presence and retention digit requests reject an absent row before the supplied reader. -/
+/-- Forward requests and a contribution operand without a caller bypass the supplied reader
+when their row or origin is missing. -/
 example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α)
     (p : EstimatorParams) (cursor : ℕ) (memory : VertexMemory) :
     let init (_ : α) : ForwardTerminal.Context 3 := ⟨2, 0, none⟩
@@ -48,11 +49,17 @@ example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a 
       (budget_prod (budget_const _) (budget_registers (.refl _)).snd')
     let q : ForwardTerminal.Request 1 := .visit (.inr 8)
     let digit : ForwardTerminal.Request 1 := .retention (.inr (some (0, 0)))
-    leaf.leaf (((q, []), cursor, memory), a) =
+    let combined := ForwardTerminal.ContributionStack.system leaf 0 1 4
+      (fun s => (.inr (Cslib.StreamArithmetic.toDig 1), s.1.2.1 + 1, s.1.2.2))
+      (let state := (budget_registers (.refl _)).snd'
+       budget_prod (budget_const _) (budget_prod (budget_natSucc state.fst') state.snd'))
+    combined.leaf ((((.inl (.inl q)), []), cursor, memory), a) =
       (ForwardTerminal.comparisonReply (false, 0), cursor, memory) ∧
-    leaf.leaf (((digit, []), cursor, memory), a) =
+    combined.leaf ((((.inl (.inl digit)), []), cursor, memory), a) =
+      (.inr (Cslib.StreamArithmetic.toDig 0), cursor, memory) ∧
+    combined.leaf ((((.inl (.inr (some (true, 0)))), []), cursor, memory), a) =
       (.inr (Cslib.StreamArithmetic.toDig 0), cursor, memory) := by
-  exact ⟨rfl, rfl⟩
+  exact ⟨rfl, rfl, ForwardTerminal.ContributionStack.system_rejects_unowned_operand _ _ _ _ _ _ _⟩
 
 /-- An exact leaf passes a target-only test and returns the port for the reverse leaf. -/
 example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α)

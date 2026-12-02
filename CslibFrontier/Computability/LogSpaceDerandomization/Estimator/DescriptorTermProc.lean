@@ -288,6 +288,12 @@ noncomputable def comparedDescriptorTermProc :
     Proc encDescriptorTermQuery encComparedTermRequest encComparedTermAnswer encDig :=
   compareThenTerm.guard zeroDig (encDescriptorTermQuery_enabled_budget (budget_id (.refl _)))
 
+/-- A locally enabled term first asks for endpoint equality. -/
+theorem comparedDescriptorTermProc_initial (q : DescriptorTermQuery) (h : q.enabled) :
+    comparedDescriptorTermProc.view (q, comparedDescriptorTermProc.start q, none) =
+      .inl (comparedDescriptorTermProc.start q, .inl ()) := by
+  simp [comparedDescriptorTermProc, Proc.guard, compareThenTerm, comparedTermView, h]
+
 /-- The procedure starts with an empty frame. -/
 private theorem comparedDescriptorTermProc_length_start (q : DescriptorTermQuery) :
     (comparedDescriptorTermProc.enc (comparedDescriptorTermProc.start q)).length = 0 := by
