@@ -33,6 +33,7 @@ to the current group, keeping the candidate index local.
 * `descriptorKeptIndexProc`, `descriptorKeptBitProc` and `descriptorKeptVisitProc`: find, read,
   or visit a kept ordinal.
 * `descriptorKeptMotionProc`: follow an earlier ordinal or an immediate descriptor after selection.
+* `descriptorOrdinalMotion`: terminal motion through the lists of successive groups.
 * `descriptorCandidateVisit` and `descriptorOrdinalVisit`: restoring visits to descriptors and
   the kept ordinals of preceding lists.
 * `candidateEqProc`: the guarded catalytic equality test for two candidates.
@@ -879,6 +880,54 @@ theorem run_descriptorKeptMotionProc_pos {ι S : Type} {s : Finset ι}
       dsimp only [old, n, j, g] at h ⊢
       simpa only [descriptorCandidateRoute, CandidateRow.cand, candPos, h, ↓reduceIte]
         using hnext (i - old) hlt
+
+/-- Follow a retained ordinal to its terminal cursor. An old candidate delegates to the preceding
+list, and an immediate candidate delegates to its descriptor. An empty list cannot move. -/
+noncomputable def descriptorOrdinalMotion {S : Type} (m l K N M : ℕ)
+    (retain : ℕ → ℕ → S → Bool) (immediate : ℕ → ℕ → S → Bool × S) :
+    ℕ → ℕ → S → Bool × S
+  | 0, _, s => (false, s)
+  | j + 1, ordinal, s =>
+    ((descriptorKeptMotionProc m l K N).script ⟨M, j, ordinal⟩).run (fun q cursor =>
+      match q with
+      | .inl none => (false, cursor)
+      | .inl (some i) => (retain j i cursor, cursor)
+      | .inr (.inl i) => descriptorOrdinalMotion m l K N M retain immediate j i cursor
+      | .inr (.inr i) => immediate j i cursor) s
+
+open Classical in
+/-- The recursive terminal motion reaches the retained position of the requested list. Only
+retention and immediate motion specifications from the groups producing that list are needed. -/
+theorem descriptorOrdinalMotion_spec {ι S : Type} {s : Finset ι}
+    {Δ : ℕ → ι → Fin 2 → ℝ} (X : CandidateRow s Δ) (m l K N M : ℕ)
+    (retain : ℕ → ℕ → S → Bool) (immediate : ℕ → ℕ → S → Bool × S)
+    (source : S) (arrive : ι → S) :
+    let g := groups M
+    let n := compatibleCapacity K g
+    let answer := fun o : Option ι => o.elim (false, source) fun y => (true, arrive y)
+    ∀ list ≤ g,
+      (∀ j < list, X.terms j = descCount m l N (dyadicSlack g j)) →
+      (∀ j < list, ∀ i < X.count n j, retain j i source = X.keep j i) →
+      (∀ j < list, ∀ i < X.count n j, X.keep j i = true → IsRep (X.cand n j) i) →
+      (∀ j < list, ∀ i < X.terms j, immediate j i source = answer (X.term j i)) →
+      ∀ ordinal, descriptorOrdinalMotion m l K N M retain immediate list ordinal source =
+        answer (X.pos n list ordinal) := by
+  dsimp only
+  intro list
+  induction list with
+  | zero =>
+    intros
+    rfl
+  | succ j ih =>
+    intro hj hterms hkeep hrep hnext ordinal
+    have hlast := Nat.lt_succ_self j
+    rw [descriptorOrdinalMotion]
+    refine run_descriptorKeptMotionProc_pos X m l K N ⟨M, j, ordinal⟩ _ source arrive rfl
+      (hterms j hlast) (fun i hi => ?_) (hrep j hlast) (fun i _ => ?_) (hnext j hlast)
+    · exact congrArg (·, source) (hkeep j hlast i hi)
+    · exact ih (Nat.le_of_succ_le hj) (fun r hr => hterms r (hr.trans hlast))
+        (fun r hr => hkeep r (hr.trans hlast)) (fun r hr => hrep r (hr.trans hlast))
+        (fun r hr => hnext r (hr.trans hlast)) i
 
 /-- Visit a retained ordinal using the descriptor count of its producing group. -/
 noncomputable def descriptorKeptVisitProc (m l K N : ℕ) :
