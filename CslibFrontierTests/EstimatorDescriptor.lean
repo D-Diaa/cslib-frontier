@@ -14,6 +14,7 @@ import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorI
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTerminalProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTermProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactPortDigit
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ForwardTerminal
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.MidpointRewardDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ParentRewardDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductPortDigit
@@ -352,7 +353,7 @@ example :
     let go := DescriptorTerminal.oracle D p τ 3 2 3 2 5 env (fun _ _ => none)
       child (fun _ (_ : Fin 1) x => x)
     let k := DescriptorTerminal.proc 1 .single
-    k.RunsTo () go (k.start (), none) 0 (.inr (.inr true), 1) := by
+    k.raw.RunsTo () go (k.start (), none) 0 (.inr (.inr true), 1) := by
   dsimp only
   convert DescriptorTerminal.runsTo _ _ _ _ _ _ _ _ _ (fun _ _ => none)
     (fun _ _ x => (true, x + 1)) (fun _ (_ : Fin 1) x => x) .single 0 using 2 <;>
@@ -366,6 +367,22 @@ example :
       (call (.single .read)).isNone ∧
       DescriptorTerminal.kindAt 3 (copyActionDescriptor.toNat 2 2) = some .copy ∧
       DescriptorTerminal.kindAt 3 ((descriptor 3 0 0).toNat 2 2) = none := by
+  decide
+
+-- A copy's final child goes to row entry and reconstructs the earlier clock. A paired
+-- left move stays a leaf, and an earlier-list request at group zero is rejected.
+example :
+    let c : ForwardTerminal.Context 3 := ⟨11, copyActionParams.roof,
+      some ⟨copyActionTask, env, ⟨3, 0, copyActionDescriptor.toNat 2 2⟩⟩⟩
+    let q : ForwardTerminal.Request 1 := .descriptor (.copy .read)
+    let left : ForwardTerminal.Request 1 := .descriptor (.product .left)
+    let underflow : ForwardTerminal.Request 1 := .kept (.inr (.inl 0))
+    let child := c.step copyActionParams 3 2 q
+    ForwardTerminal.kind 3 q = some .enterRow ∧ q.keepsScope ∧
+      ForwardTerminal.kind 3 left = none ∧ left.keepsScope = false ∧
+      child.modulus = 11 ∧
+      (child.query.map fun x => (x.budget, x.producingGroup)) = some (1, 0) ∧
+      (c.step copyActionParams 3 2 underflow).row.isNone := by
   decide
 
 -- A missing call returns zero and cannot run a state-changing oracle.
@@ -511,8 +528,9 @@ example :
   have hs : ComputableInSpace (fun x => step x.1 x.2)
       (encPair ePar encBool) ePar (fun p => (encPair ePar encBool p).length) :=
     budget_prod hroot (budget_ite (snd ePar encBool) hroot (budget_const 0))
-  refine ProcSystem.reconstruct_invariant (encZ := encUnit) (Inv := fun n p => p.1 = n ∧ p.2 ≤ n)
-    (W := fun n => 3 * (encNat n).length + 1) hi hs ?_ ?_ ?_ ?_ ?_ ?_
+  refine ProcSystem.reconstruct_invariant (encZ := encUnit)
+    (Inv := fun s p => p.1 = s.2 ∧ p.2 ≤ s.2)
+    (W := fun s => 3 * (encNat s.2).length + 1) hi hs ?_ ?_ ?_ ?_ ?_ ?_
   · refine .of_le fun s => ?_
     have h := Nat.log2_le_self (encNat s.2).length
     have he := length_encPair (enc₁ := ProcSystem.encRequestStack encBool encUnit)
@@ -525,9 +543,9 @@ example :
     rw [length_encPair]
     omega
   · exact fun _ => ⟨rfl, Nat.zero_le _⟩
-  · intro n b p h
-    cases b <;> simp [step, h.1]
-  · rintro n p ⟨h, hd⟩
+  · intro _ _ n b p _ h
+    cases b.1 <;> simp_all [step]
+  · rintro ⟨_, n⟩ p ⟨h, hd⟩
     have hd' := Turing.MultiTapeTM.length_encNat_mono hd
     rw [length_encPair, h]
     omega

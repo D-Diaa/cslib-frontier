@@ -6822,6 +6822,7 @@ public import CslibFrontier.Algorithms.Lean.Karger.Memory.Layout
 public import CslibFrontier.GameTheory.Mechanism.SmoothAuction
 public import CslibFrontier.Probability.UniformOrder
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Product.Reconstruct
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ForwardTerminal
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.ConfigurationGraph.FairCoin.PairedPorts
 public import CslibFrontier.Foundations.Data.Code.ReedSolomon
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.TaperedRecovery

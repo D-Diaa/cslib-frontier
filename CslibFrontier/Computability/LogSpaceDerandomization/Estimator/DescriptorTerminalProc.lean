@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVisit
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcAnswer
 
 /-!
 # Terminal procedures of recursive descriptors
@@ -137,25 +138,20 @@ private def decodeCopy : Reply K → CopyParentRead.Answer Bool
   | .inl _ => .inl false
   | .inr a => a
 
-private theorem decodeCopy_sendCopy : Function.LeftInverse (decodeCopy (K := K)) sendCopy :=
-  fun a => by cases a <;> rfl
-
-private noncomputable def copyProc (restore : Bool → Bool)
-    (tag : CopyParentRead.Request → Request K) :
-    RawProc encUnit (encFinite (Request K)) (encFinite (Reply K)) (encFinite (Reply K)) :=
-  ((CopyParentRead.proc false restore).raw.recode decodeCopy terminal
-      (of_finite decodeCopy) (of_finite terminal)).mapAsk (tag ∘ Prod.snd)
-    (of_finite _)
+private noncomputable def relabel {Q A : Type} [Finite Q] [Finite A]
+    (p : Proc encUnit (encFinite Q) (encFinite A) (encFinite Bool))
+    (tag : Q → Request K) (decode : Reply K → A) :
+    Proc encUnit (encFinite (Request K)) (encFinite (Reply K)) (encFinite (Reply K)) :=
+  ((p.mapAns decode (of_finite decode)).map (terminal ∘ Prod.snd) (of_finite _)).mapAsk
+    (tag ∘ Prod.snd) (of_finite _)
 
 /-- Run any of the recursive descriptor controllers with the common alphabet. The original
 copy and product phases determine what is saved while each request runs. -/
 noncomputable def proc (K : ℕ) :
-    Kind → RawProc encUnit (encFinite (Request K)) (encFinite (Reply K)) (encFinite (Reply K))
-  | .single => copyProc (fun _ => false) .single
-  | .copy => copyProc (!·) .copy
-  | .product =>
-    ((ProductVisit.proc K false (!·)).raw.recode id terminal
-      (of_finite id) (of_finite terminal)).mapAsk (Request.product ∘ Prod.snd) (of_finite _)
+    Kind → Proc encUnit (encFinite (Request K)) (encFinite (Reply K)) (encFinite (Reply K))
+  | .single => relabel (CopyParentRead.proc false (fun _ => false)) .single decodeCopy
+  | .copy => relabel (CopyParentRead.proc false (!·)) .copy decodeCopy
+  | .product => relabel (ProductVisit.proc K false (!·)) .product id
 
 section Interpretation
 
@@ -204,23 +200,23 @@ theorem oracle_terminalChild {q : Request K} {r : Desc.TerminalReadCall m}
       exact D.productVisitOracle_right false p τ rounds N M d P σ id left advance undo x hs h
   · cases h
 
-private theorem copyProc_runs {S : Type} (restore : Bool → Bool)
-    (tag : CopyParentRead.Request → Request K)
-    {read : CopyParentRead.Request → S → CopyParentRead.Answer Bool × S}
-    {out : Request K → S → Reply K × S} {x : S} {r : Bool × S}
-    (h : let k := CopyParentRead.proc false restore
-      k.raw.RunsTo () read (k.start (), none) x r)
-    (hout : ∀ q s, out (tag q) s = (read q s).map sendCopy id) :
-    let k := copyProc restore tag
-    k.RunsTo () out (k.start (), none) x (terminal r.1, r.2) := by
-  have hr := h.recode (encB' := encFinite (Reply K)) (encR' := encFinite (Reply K))
-    sendCopy (of_finite decodeCopy) (of_finite terminal) decodeCopy_sendCopy
-  have ho : (fun q s => (sendCopy (read q s).1, (read q s).2)) =
-      (fun q s => out (tag q) s) := by
-    funext q s
-    exact (hout q s).symm
-  rw [ho] at hr
-  exact hr.mapAsk (of_finite (tag ∘ Prod.snd))
+private theorem relabel_runs {S Q A : Type} [Finite Q] [Finite A]
+    (p : Proc encUnit (encFinite Q) (encFinite A) (encFinite Bool))
+    (tag : Q → Request K) (decode : Reply K → A)
+    {read : Q → S → A × S} {out : Request K → S → Reply K × S} {x : S} {r : Bool × S}
+    (h : p.raw.RunsTo () read (p.start (), none) x r)
+    (hout : ∀ q s, ((out (tag q) s).map decode id) = read q s) :
+    let k := relabel p tag decode
+    k.raw.RunsTo () out (k.start (), none) x (terminal r.1, r.2) := by
+  have hr := (relabel p tag decode).runsTo_raw () out x
+  have hvalue : ((relabel p tag decode).script ()).run out x = (terminal r.1, r.2) := by
+    change (Script.mapAsk tag (((p.mapAns decode (of_finite decode)).script ()).bind
+      fun b => Script.ret (terminal b))).run out x = _
+    rw [Proc.run_mapAsk tag _ (oracle := fun q => out (tag q)) (fun _ _ => rfl), Script.run_bind]
+    rw [Proc.run_mapAns p (of_finite decode) (fun q s => hout q s),
+      (p.runsTo_raw () read x).unique h]
+    rfl
+  exact hvalue ▸ hr
 
 /-- The result of the selected recursive descriptor operation. -/
 noncomputable def value (κ : Kind) (x : ℕ) : Bool × ℕ :=
@@ -233,20 +229,25 @@ noncomputable def value (κ : Kind) (x : ℕ) : Bool × ℕ :=
 theorem runsTo (κ : Kind) (x : ℕ) :
     let k := proc K κ
     let r := value D p τ rounds N M d P σ left advance undo κ x
-    k.RunsTo () (oracle D p τ rounds N M d P σ left advance undo) (k.start (), none) x
+    k.raw.RunsTo () (oracle D p τ rounds N M d P σ left advance undo) (k.start (), none) x
       (.inr (.inr r.1), r.2) := by
   cases κ with
   | single =>
-    exact copyProc_runs (fun _ => false) .single
-      (D.singleTerminal_runsTo p τ rounds N M d P σ advance x) (fun _ _ => rfl)
+    refine relabel_runs _ .single decodeCopy
+      (D.singleTerminal_runsTo p τ rounds N M d P σ advance x) fun q s => ?_
+    change ((D.singleVisitOracle p τ rounds N M d P σ advance q s).map sendCopy id).map
+      decodeCopy id = _
+    rcases D.singleVisitOracle p τ rounds N M d P σ advance q s with ⟨b | b, _⟩ <;> rfl
   | copy =>
-    exact copyProc_runs (!·) .copy
-      (D.copyTerminal_runsTo p τ rounds N M d P σ advance x) (fun _ _ => rfl)
+    refine relabel_runs _ .copy decodeCopy
+      (D.copyTerminal_runsTo p τ rounds N M d P σ advance x) fun q s => ?_
+    change ((D.copyVisitOracle false p τ rounds N M d P σ id (fun y _ => y) advance q s).map
+      sendCopy id).map decodeCopy id = _
+    rcases D.copyVisitOracle false p τ rounds N M d P σ id (fun y _ => y) advance q s with
+      ⟨b | b, _⟩ <;> rfl
   | product =>
-    have h := (D.productTerminal_runsTo p τ rounds N M d P σ left advance undo x).recode
-      (encB' := encFinite (Reply K)) (encR' := encFinite (Reply K)) id
-      (of_finite id) (of_finite terminal) (fun _ => rfl)
-    exact h.mapAsk (of_finite (Request.product ∘ Prod.snd))
+    exact relabel_runs _ .product id
+      (D.productTerminal_runsTo p τ rounds N M d P σ left advance undo x) (fun _ _ => rfl)
 
 end Interpretation
 

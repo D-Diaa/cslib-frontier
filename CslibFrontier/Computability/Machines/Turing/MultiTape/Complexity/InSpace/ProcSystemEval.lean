@@ -108,23 +108,25 @@ theorem reconstruct_budget {init : α → Par} {step : Par → Req → Par} {C :
 
 /-- Reconstruct parameters when every replayed request preserves a common length invariant.
 This permits a request to replace the current parameters with larger registers, provided the
-new registers still fit the bound supplied by the initial input. -/
+new registers still fit the bound. The invariant and bound can depend on the input and stack. -/
 theorem reconstruct_invariant {init : α → Par} {step : Par → Req → Par}
-    {S W : α → ℕ} {B : (Req × List (Req × Z)) × α → ℕ} {Inv : α → Par → Prop}
+    {S : α → ℕ} {B W : (Req × List (Req × Z)) × α → ℕ}
+    {Inv : ((Req × List (Req × Z)) × α) → Par → Prop}
     (hinit : ComputableInSpace init encA encPar S)
     (hstep : ComputableInSpace (fun x : Par × Req => step x.1 x.2)
       (encPair encPar encReq) encPar fun x => (encPair encPar encReq x).length)
     (hstack : (fun x => (encRequestStack encReq encZ x.1).length +
       Nat.log2 (encA x.2).length) ≼ B) (hS : (fun x => S x.2) ≼ B)
-    (hbase : ∀ a, Inv a (init a)) (hkeep : ∀ a q p, Inv a p → Inv a (step p q))
-    (hsize : ∀ a p, Inv a p → (encPar p).length ≤ W a) (hW : (fun x => W x.2) ≼ B) :
+    (hbase : ∀ s, Inv s (init s.2))
+    (hkeep : ∀ active waiting a f p, f ∈ waiting →
+      Inv ((active, waiting), a) p → Inv ((active, waiting), a) (step p f.1))
+    (hsize : ∀ s p, Inv s p → (encPar p).length ≤ W s) (hW : W ≼ B) :
     ComputableInSpace (reconstruct (Z := Z) init step)
       (encPair (encRequestStack encReq encZ) encA) encPar B := by
   have hr := budget_registers hstack
   have hi := budget_ofInput hinit hstack hS
-  have hf := budget_foldr_invariant (waitingStep_inSpace hstep) hr.snd' hi
-    (Inv := fun x p => Inv x.2 p) (fun x => hbase x.2) (fun x f p _ => hkeep x.2 f.1 p)
-    (fun x p => hsize x.2 p) hW
+  have hf := budget_foldr_invariant (waitingStep_inSpace hstep) hr.snd' hi hbase
+    (fun ⟨⟨active, waiting⟩, a⟩ f p hm => hkeep active waiting a f p hm) hsize hW
   exact (budget_comp_linear hstep (budget_prod hf hr.fst')).of_enc_eq (fun _ => rfl)
 
 /-- Parameters can be recomputed in space linear in the stored frames and logarithmic in the

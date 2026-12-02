@@ -1,0 +1,583 @@
+/-
+Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Christian Reitwiessner
+-/
+
+module
+-- upstream: candidate
+
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CandidateScan
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTerminalProc
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcAnswer
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcGuard
+
+/-!
+# Forward terminal calls of a retained row
+
+A retained-list scan can continue in an earlier group or enter a recursive descriptor. A
+descriptor's final child request enters a lower-clock row. The entry procedure starts a
+retained-list scan at positive clock and rejects at clock zero, where `estimates_zero` gives
+an empty support.
+
+The local frames use compact requests. The row query comes from context reconstruction, and
+a missing query stops the procedure at its current cursor. Retention tests, paired moves, and
+the exact descriptors are supplied as leaves.
+
+## Main results
+
+* `kind_inSpace` and `step_inSpace` certify dispatch and replay in linear register space.
+* `selection_saves`, `descriptor_saves`, and `entry_saves` identify the suspended calls.
+-/
+
+public section
+noncomputable section
+
+namespace Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal
+
+open Cslib.LogSpaceEstimation Cslib.Probability Cslib.RowCompression
+  Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
+
+/-- Requests that enter a row or choose its first operation. -/
+inductive RowAction where
+  /-- Enter the row supplied by the initial context. -/
+  | enter
+  /-- Start selection in the reconstructed row's final list. -/
+  | select
+  deriving Fintype
+
+/-- Requests shared by retained-list selection and recursive descriptor controllers. -/
+inductive Request (K : ℕ) where
+  /-- A retention test, a preceding-list ordinal or a numbered descriptor. -/
+  | kept (q : Option ℕ ⊕ (ℕ ⊕ ℕ))
+  /-- A local descriptor request or its final child delegation. -/
+  | descriptor (q : DescriptorTerminal.Request K)
+  /-- Enter the row or select its final list. -/
+  | row (action : RowAction)
+
+private def requestRepr (K : ℕ) :
+    Request K ≃ (Option ℕ ⊕ (ℕ ⊕ ℕ)) ⊕ (DescriptorTerminal.Request K ⊕ RowAction) where
+  toFun
+    | .kept q => .inl q
+    | .descriptor q => .inr (.inl q)
+    | .row a => .inr (.inr a)
+  invFun
+    | .inl q => .kept q
+    | .inr (.inl q) => .descriptor q
+    | .inr (.inr a) => .row a
+  left_inv := fun q => by cases q <;> rfl
+  right_inv := fun q => by rcases q with q | q | a <;> rfl
+
+private abbrev encRequestRepr (K : ℕ) :=
+  encSum encKeptMotionRequest
+    (encSum (encFinite (DescriptorTerminal.Request K)) (encFinite RowAction))
+
+/-- Sum tags for the compact kept or descriptor requests and the two fixed row requests. -/
+def encRequest (K : ℕ) : Request K ↪ List Bool :=
+  (requestRepr K).toEmbedding.trans (encRequestRepr K)
+
+private theorem requestRepr_inSpace (K : ℕ) :
+    ComputableInSpace (requestRepr K) (encRequest K) (encRequestRepr K)
+      (fun q => (encRequest K q).length) := of_inO (.of_eq fun _ => rfl)
+
+/-- The controllers the forward portion of the common evaluator can start. -/
+inductive Kind where
+  /-- Inspect the incoming table clock. -/
+  | enterRow
+  /-- Scan a producing group for the requested ordinal. -/
+  | selectKept
+  /-- Run the selected recursive descriptor operation. -/
+  | descriptor (kind : DescriptorTerminal.Kind)
+  deriving DecidableEq, Fintype
+
+variable {K : ℕ}
+
+private def keptKind (m : ℕ) : (Option ℕ ⊕ (ℕ ⊕ ℕ)) → Option Kind
+  | .inl _ => none
+  | .inr (.inl _) => some .selectKept
+  | .inr (.inr i) => (DescriptorTerminal.kindAt m i).map Kind.descriptor
+
+/-- Classify a compact request without reading the reconstructed row parameters. -/
+def kind (m : ℕ) : Request K → Option Kind
+  | .kept q => keptKind m q
+  | .descriptor q => if q.delegatesTerminal then some .enterRow else none
+  | .row .enter => some .enterRow
+  | .row .select => some .selectKept
+
+private theorem keptKind_inSpace (m : ℕ) :
+    ComputableInSpace (keptKind m) encKeptMotionRequest (encOption (encFinite Kind))
+      fun q => (encKeptMotionRequest q).length := by
+  have hr := budget_comp_linear (optionElim (encE := encOption (encFinite Kind)) none
+    (of_finite (some ∘ Kind.descriptor))) (DescriptorTerminal.kindAt_inSpace m)
+  have h := sumElim (budget_const (encIn := encOption encNat) none)
+    (sumElim (budget_const (encIn := encNat) (some Kind.selectKept)) hr)
+  refine h.of_enc_eq ?_
+  rintro (a | i | i)
+  · rfl
+  · rfl
+  · cases h : DescriptorTerminal.kindAt m i <;> simp [keptKind, h]
+
+/-- The procedure selector needs only linear space in the encoded request. -/
+theorem kind_inSpace (m K : ℕ) :
+    ComputableInSpace (kind m) (encRequest K) (encOption (encFinite Kind))
+      fun q => (encRequest K q).length := by
+  have hd := of_finite (encIn := encFinite (DescriptorTerminal.Request K))
+    (encB := encOption (encFinite Kind))
+    (fun q : DescriptorTerminal.Request K => if q.delegatesTerminal then some Kind.enterRow
+      else none)
+  have ha := of_finite (encIn := encFinite RowAction) (encB := encOption (encFinite Kind))
+    (fun a : RowAction => match a with
+      | .enter => some Kind.enterRow
+      | .select => some Kind.selectKept)
+  refine (budget_comp_linear (sumElim (keptKind_inSpace m) (sumElim hd ha))
+    (requestRepr_inSpace K)).of_enc_eq ?_
+  rintro (q | q | a)
+  · rfl
+  · rfl
+  · cases a <;> rfl
+
+/-- Forward calls preserve the pending terminal scope. Tests and paired motions start their
+own scope before inspecting an endpoint. -/
+def Request.keepsScope : Request K → Bool
+  | .kept (.inl _) => false
+  | .kept (.inr _) | .row _ => true
+  | .descriptor q => q.delegatesTerminal
+
+/-- Decide whether a request belongs to the surrounding terminal scope in linear space. -/
+theorem keepsScope_inSpace (K : ℕ) :
+    ComputableInSpace Request.keepsScope (encRequest K) encBool
+      (fun q => (encRequest K q).length) := by
+  have hk : ComputableInSpace _ encKeptMotionRequest encBool
+      (fun q => (encKeptMotionRequest q).length) :=
+    sumElim (budget_const false) (budget_const true)
+  have hd := of_finite (encIn := encFinite (DescriptorTerminal.Request K)) (encB := encBool)
+    DescriptorTerminal.Request.delegatesTerminal
+  refine (budget_comp_linear (sumElim hk (sumElim hd
+    (budget_const (encIn := encFinite RowAction) true))) (requestRepr_inSpace K)).of_enc_eq ?_
+  rintro (q | q | a)
+  · cases q <;> rfl
+  · rfl
+  · rfl
+
+private def replyBit : DescriptorTerminal.Reply K → Bool
+  | .inl _ => false
+  | .inr (.inl b) | .inr (.inr b) => b
+
+private def terminal : Bool → DescriptorTerminal.Reply K := fun b => .inr (.inr b)
+
+section Controllers
+
+variable {Par : Type} {encPar : Par ↪ List Bool} (query : Par → Option KeptVisitInput)
+  (hq : ComputableInSpace query encPar (encOption encKeptVisitInput) fun p => (encPar p).length)
+
+private def entryProc :
+    Proc encPar (encRequest K) (encFinite (DescriptorTerminal.Reply K))
+      (encFinite (DescriptorTerminal.Reply K)) :=
+  let hb := encKeptVisitInput_budget_budget (budget_optionGetD ⟨0, 0, 0⟩ hq)
+  (Proc.ask (fun _ => Request.row (K := K) .select)
+    Prod.snd (budget_const (encB := encRequest K) (.row .select))
+    (snd encPar (encFinite (DescriptorTerminal.Reply K)))).guard (terminal false)
+      (budget_boolNot (budget_natIsZero (budget_unaryToNat hb)))
+
+private def selectionProc (m l K N : ℕ) :
+    Proc encPar (encRequest K) (encFinite (DescriptorTerminal.Reply K))
+      (encFinite (DescriptorTerminal.Reply K)) :=
+  let hk := (descriptorKeptMotionProc m l K N).comap
+    (fun a => (query a).getD ⟨0, 0, 0⟩) (budget_optionGetD ⟨0, 0, 0⟩ hq)
+  let hs := hk.mapAns replyBit (of_finite replyBit)
+  let hr := hs.map (terminal ∘ Prod.snd) (budget_finite terminal (snd encPar encBool))
+  let er := encSum (encFinite (DescriptorTerminal.Request K)) (encFinite RowAction)
+  (hr.mapAsk (Request.kept ∘ Prod.snd)
+    ((budget_sumInl (encC := er)
+      (snd encPar encKeptMotionRequest)).of_enc_eq (fun _ => rfl))).guard
+      (terminal false) (budget_optionIsSome hq)
+
+/-- Invoke the retained-list, row-entry and descriptor procedures through one evaluator. The
+query is reconstructed outside the procedure. Its absence returns failure in each controller. -/
+def proc (m l K N : ℕ) :
+    Kind → Proc encPar (encRequest K) (encFinite (DescriptorTerminal.Reply K))
+      (encFinite (DescriptorTerminal.Reply K))
+  | .enterRow => entryProc query hq
+  | .selectKept => selectionProc query hq m l K N
+  | .descriptor κ =>
+    let k := (DescriptorTerminal.proc K κ).comap (encP' := encPar) (fun _ => ()) (budget_const ())
+    (k.mapAsk (Request.descriptor ∘ Prod.snd)
+      ((budget_sumInr (encB := encKeptMotionRequest)
+        (budget_sumInl (encC := encFinite RowAction)
+          (snd encPar (encFinite (DescriptorTerminal.Request K))))).of_enc_eq (fun _ => rfl))).guard
+      (terminal false) (budget_optionIsSome hq)
+
+end Controllers
+
+/-- The mutable part of the reconstructed context of a forward row call. -/
+structure Row (m : ℕ) where
+  /-- The row's task. -/
+  task : RowTaskData m
+  /-- The row's current environment. -/
+  environment : EnvData 3
+  /-- The current table budget, group and ordinal or descriptor number. -/
+  query : KeptVisitInput
+
+variable {m : ℕ}
+
+/-- Frame the stored row task and environment before the ordinal query. -/
+enc_structure encRow : Row m where
+  task : (encRowTaskData (m := m)), environment : (encEnvData 3), query : encKeptVisitInput
+
+/-- Reconstructed registers. The modulus and roof are shared by all descendants, while
+failed transitions have no row parameters. -/
+structure Context (m : ℕ) where
+  /-- The common field modulus. -/
+  modulus : ℕ
+  /-- The input-dependent exponent roof. -/
+  roof : ℕ
+  /-- The row addressed by the active request. -/
+  row : Option (Row m)
+  deriving Inhabited
+
+/-- Frame the binary modulus and roof before the optional row registers. -/
+enc_structure encContext : Context m where
+  modulus : encNat, roof : encNat, row : (encOption (encRow (m := m)))
+
+/-- A row entry starts in the last producing group, with the requested port as its ordinal. -/
+def Row.ofCall (c : RowCallData m) : Row m :=
+  ⟨c.task, c.environment, ⟨c.clock, groups c.clock - 1, c.port⟩⟩
+
+/-- The controllers use the row's current query when reconstruction succeeded. -/
+def Context.query (c : Context m) : Option KeptVisitInput := c.row.map Row.query
+
+/-- The slack of the current producing group. -/
+def Row.slack (r : Row m) : ℕ := dyadicSlack (groups r.query.budget) r.query.producingGroup
+
+private def earlierList : (Option ℕ ⊕ (ℕ ⊕ ℕ)) → Bool
+  | .inr (.inl _) => true
+  | _ => false
+
+private def Row.kept (r : Row m) (q : Option ℕ ⊕ (ℕ ⊕ ℕ)) : Option (Row m) :=
+  if earlierList q && r.query.producingGroup == 0 then none
+  else some {r with query := keptMotionContext r.query q}
+
+/-- Reconstruct the lower row request and current owner's terminal check from a
+numbered descriptor. The shared cursor is absent from both inputs. -/
+def Context.terminalRead (p : EstimatorParams) (rounds N : ℕ)
+    (c : Context m) (q : DescriptorTerminal.Request K) : Option (Desc.TerminalReadCall m) := do
+  let r ← c.row
+  q.terminalChild (Desc.ofNat m N r.slack r.query.ordinal) {p with roof := c.roof}
+    r.task rounds N r.query.budget r.slack c.modulus r.environment
+
+/-- The enclosing terminal map is present at a delegated read and is absent on a
+transparent call, such as a delegation into a preceding list. -/
+def Context.endpointCheck (p : EstimatorParams) (rounds N : ℕ)
+    (c : Context m) : Request K → Option (DescEndpointMap m)
+  | .descriptor q => (c.terminalRead p rounds N q).map Desc.TerminalReadCall.endpoint
+  | _ => none
+
+private def Context.replayKept (c : Context m) (q : Option ℕ ⊕ (ℕ ⊕ ℕ)) : Context m :=
+  {c with row := c.row.bind (·.kept q)}
+
+private def Context.replayDescriptor (p : EstimatorParams) (rounds N : ℕ)
+    (c : Context m) (q : DescriptorTerminal.Request K) : Context m :=
+  if q.delegatesTerminal then
+    {c with row := (c.terminalRead p rounds N q).map (Row.ofCall ∘ Desc.TerminalReadCall.row)}
+  else c
+
+/-- Replay a compact request. Preceding-list calls decrement the group. A final child
+request replaces the row by its lower-clock task, moved environment and last group. -/
+def Context.step (p : EstimatorParams) (rounds N : ℕ) (c : Context m) :
+    Request K → Context m
+  | .kept q => c.replayKept q
+  | .descriptor q => c.replayDescriptor p rounds N q
+  | .row _ => c
+
+/-- The lower row clocks drop by at least the caller's group slack. -/
+theorem Context.terminalRead_drop (p : EstimatorParams) (rounds N : ℕ)
+    (c : Context m) (q : DescriptorTerminal.Request K) {r : Row m} {a : Desc.TerminalReadCall m}
+    (hr : c.row = some r) (ha : c.terminalRead p rounds N q = some a) :
+    a.row.clock + r.slack ≤ r.query.budget := by
+  simp only [terminalRead, hr, bind, Option.bind_some] at ha
+  exact q.terminalChild_budget_add_slack_le _ _ _ rounds N _ _ _ _ ha
+
+section Space
+
+variable {α : Type} {enc : α ↪ List Bool} {B : α → ℕ}
+
+private def emptyRow (m : ℕ) : Row m :=
+  ⟨⟨⟨0, 1, 0, 0, 0, [], []⟩, 0, .bin, false⟩, default, ⟨0, 0, 0⟩⟩
+
+/-- Extract the ordinal query from reconstructed registers. -/
+theorem budget_query {c : α → Context m} (hc : ComputableInSpace c enc encContext B) :
+    ComputableInSpace (fun x => (c x).query) enc (encOption encKeptVisitInput) B := by
+  have hr := encContext_row_budget hc
+  let h := budget_optionGetD (emptyRow m) hr
+  refine (budget_ite (budget_optionIsSome hr)
+    (budget_optionSome (encRow_query_budget h)) (budget_const none)).of_enc_eq ?_
+  intro x
+  cases he : (c x).row <;> simp [Context.query, he]
+
+private theorem budget_terminalRead (p : EstimatorParams) (rounds N : ℕ)
+    {c : α → Context m} {q : α → DescriptorTerminal.Request K}
+    (hc : ComputableInSpace c enc encContext B)
+    (hq : ComputableInSpace q enc (encFinite (DescriptorTerminal.Request K)) B) :
+    ComputableInSpace (fun a => (c a).terminalRead p rounds N (q a)) enc
+      (encOption Desc.encTerminalReadCall) B := by
+  have hr := encContext_row_budget hc
+  have hrow := budget_optionGetD (emptyRow m) hr
+  have ht := encRow_query_budget hrow
+  have hM := encKeptVisitInput_budget_budget ht
+  have hMb := budget_unaryToNat hM
+  have hd := budget_groupSlack hMb (encKeptVisitInput_producingGroup_budget ht)
+  have hslack : (fun a => ((c a).row.getD (emptyRow m)).slack) ≼ B := by
+    have hlen := hM.length_le
+    simp only [encUnary_apply, List.length_replicate] at hlen
+    exact (BigOLe.of_le fun _ => dyadicSlack_groups_le _ _).trans (hlen.add (.const 1 _))
+  have hD := budget_descOfNat m (budget_const N) hd (encKeptVisitInput_ordinal_budget ht)
+  refine (budget_ite (budget_optionIsSome hr)
+    (DescriptorTerminal.budget_terminalChild p rounds N hq hD (encRow_task_budget hrow) hMb
+      hd hslack (encContext_modulus_budget hc) (encRow_environment_budget hrow)
+      (encContext_roof_budget hc)) (budget_const none)).of_enc_eq ?_
+  intro a
+  cases he : (c a).row <;> simp [Context.terminalRead, Row.slack, he]
+
+private theorem keptRow_budget {r : α → Row m} {q : α → Option ℕ ⊕ (ℕ ⊕ ℕ)}
+    (hr : ComputableInSpace r enc encRow B)
+    (hq : ComputableInSpace q enc encKeptMotionRequest B) :
+    ComputableInSpace (fun x => (r x).kept (q x)) enc (encOption encRow) B := by
+  have hp := budget_comp_linear (sumElim (budget_const false)
+    (sumElim (budget_const true) (budget_const false)) :
+      ComputableInSpace _ encKeptMotionRequest encBool
+        (fun q => (encKeptMotionRequest q).length)) hq
+  have hi := encRow_query_budget hr
+  have hzero := budget_natIsZero (encKeptVisitInput_producingGroup_budget hi)
+  have hv := budget_comp_linear keptMotionContext_inSpace (budget_prod hi hq)
+  refine (budget_ite (budget_boolAnd hp hzero) (budget_const none)
+    (budget_optionSome (encRow_mk_budget (encRow_task_budget hr)
+      (encRow_environment_budget hr) hv))).of_enc_eq ?_
+  intro x
+  rcases q x with a | i | i <;> simp [Row.kept, earlierList]
+
+private theorem replayKept_inSpace :
+    ComputableInSpace (fun x : Context m × _ => x.1.replayKept x.2)
+      (encPair encContext encKeptMotionRequest) encContext
+      fun s => (encPair encContext encKeptMotionRequest s).length := by
+  have hc := fst (encContext (m := m)) encKeptMotionRequest
+  have hq := snd (encContext (m := m)) encKeptMotionRequest
+  have ho := encContext_row_budget hc
+  have hr := keptRow_budget (budget_optionGetD (emptyRow m) ho) hq
+  refine (encContext_mk_budget (encContext_modulus_budget hc) (encContext_roof_budget hc)
+    (budget_ite (budget_optionIsSome ho) hr (budget_const none))).of_enc_eq ?_
+  rintro ⟨c, q⟩
+  cases h : c.row <;> simp [Context.replayKept, h]
+
+private def emptyRead (m : ℕ) : Desc.TerminalReadCall m :=
+  let r := emptyRow m
+  ⟨⟨r.task, 0, r.environment, 0⟩, ⟨0, r.task.frame, 0, [], r.environment, none⟩⟩
+
+private theorem replayDescriptor_inSpace (p : EstimatorParams) (rounds N : ℕ) :
+    ComputableInSpace (fun x : Context m × DescriptorTerminal.Request K =>
+      x.1.replayDescriptor p rounds N x.2)
+      (encPair encContext (encFinite (DescriptorTerminal.Request K))) encContext
+      fun s => (encPair encContext (encFinite (DescriptorTerminal.Request K)) s).length := by
+  let eq := encFinite (DescriptorTerminal.Request K)
+  have hc := fst (encContext (m := m)) eq
+  have hq := snd (encContext (m := m)) eq
+  have hr := budget_terminalRead p rounds N hc hq
+  have ha := Desc.encTerminalReadCall_row_budget (budget_optionGetD (emptyRead m) hr)
+  have hclk := encRowCallData_clock_budget ha
+  have hbound : (fun x : Context m × DescriptorTerminal.Request K =>
+      ((x.1.terminalRead p rounds N x.2).getD (emptyRead m)).row.clock) ≼
+      fun s => (encPair encContext eq s).length := by
+    have hrow := budget_optionGetD (emptyRow m) (encContext_row_budget hc)
+    have hb := (encKeptVisitInput_budget_budget (encRow_query_budget hrow)).length_le
+    simp only [encUnary_apply, List.length_replicate] at hb
+    apply BigOLe.trans (.of_le ?_) hb
+    rintro ⟨c, q⟩
+    cases h : c.terminalRead p rounds N q with
+    | none => simp [emptyRead]
+    | some a =>
+      cases ht : c.row with
+      | none => simp [Context.terminalRead, ht] at h
+      | some r =>
+        have hdrop := c.terminalRead_drop p rounds N q ht h
+        simpa [ht, h] using (Nat.le_of_add_right_le hdrop)
+  have hu := budget_comp (of_inO ComputableInO.natToUnary) hclk hbound
+  have hg := budget_natSub (budget_groupCount hclk) (budget_const 1)
+  have hquery := encKeptVisitInput_mk_budget hu hg (encRowCallData_port_budget ha)
+  have hrow := encRow_mk_budget (encRowCallData_task_budget ha)
+    (encRowCallData_environment_budget ha) hquery
+  have hspawn := encContext_mk_budget (encContext_modulus_budget hc) (encContext_roof_budget hc)
+    (budget_ite (budget_optionIsSome hr) (budget_optionSome hrow) (budget_const none))
+  refine (budget_ite (budget_finite DescriptorTerminal.Request.delegatesTerminal hq) hspawn
+    hc).of_enc_eq ?_
+  rintro ⟨c, q⟩
+  cases hr : c.terminalRead p rounds N q <;> simp [Context.replayDescriptor, Row.ofCall, hr]
+
+private theorem budget_contextRequest (K : ℕ) :
+    ComputableInSpace (fun x : Context m × Request K => (x.1, requestRepr K x.2))
+      (encPair encContext (encRequest K)) (encPair encContext (encRequestRepr K))
+      fun s => (encPair encContext (encRequest K) s).length := by
+  let e := encPair (encContext (m := m)) (encRequest K)
+  have hrepr : ComputableInSpace (fun x : Context m × Request K => requestRepr K x.2) e
+      (encRequestRepr K) (fun x => (e x).length) :=
+    (snd encContext (encRequest K)).of_enc_eq fun _ => rfl
+  exact budget_prod (fst encContext (encRequest K)) hrepr
+
+/-- Replay one request using space linear in the reconstructed context and compact request.
+A successful child reuses the old modulus and roof, and its unary clock fits the old clock. -/
+theorem step_inSpace (p : EstimatorParams) (rounds N : ℕ) :
+    ComputableInSpace (fun x : Context m × Request K => x.1.step p rounds N x.2)
+      (encPair encContext (encRequest K)) encContext
+      fun x => (encPair encContext (encRequest K) x).length := by
+  have ha := fst (encContext (m := m)) (encFinite RowAction)
+  refine (budget_comp_linear (sumElimSnd replayKept_inSpace
+    (sumElimSnd (replayDescriptor_inSpace p rounds N) ha))
+    (budget_contextRequest K)).of_enc_eq ?_
+  rintro ⟨c, q⟩
+  cases q <;> rfl
+
+/-- The pending terminal map can be recomputed within the common register budget. -/
+theorem endpointCheck_inSpace (p : EstimatorParams) (rounds N : ℕ) :
+    ComputableInSpace (fun x : Context m × Request K => x.1.endpointCheck p rounds N x.2)
+      (encPair encContext (encRequest K)) (encOption encDescEndpointMap)
+      fun x => (encPair encContext (encRequest K) x).length := by
+  let eq := encFinite (DescriptorTerminal.Request K)
+  have hr := budget_terminalRead p rounds N (fst (encContext (m := m)) eq)
+    (snd encContext eq)
+  let eRead := Desc.encTerminalReadCall (m := m)
+  let eMap := encOption (encDescEndpointMap (m := m))
+  have hp := optionElim (encE := eMap) none
+    (budget_optionSome (Desc.encTerminalReadCall_endpoint_budget
+      (budget_id (enc := eRead) (.refl _))))
+  have h := budget_comp_linear (sumElimSnd
+    (budget_const (encIn := encPair (encContext (m := m)) encKeptMotionRequest) none)
+    (sumElimSnd (budget_comp_linear hp hr)
+      (budget_const (encIn := encPair (encContext (m := m)) (encFinite RowAction)) none)))
+    (budget_contextRequest K)
+  refine h.of_enc_eq ?_
+  rintro ⟨c, q⟩
+  cases q with
+  | descriptor q =>
+    change eMap ((c.terminalRead p rounds N q).map Desc.TerminalReadCall.endpoint) =
+      eMap ((c.terminalRead p rounds N q).elim none fun r => some r.endpoint)
+    cases c.terminalRead p rounds N q <;> rfl
+  | kept | row => rfl
+
+end Space
+
+/-! ### Common evaluator -/
+
+/-- The native controllers with the row query extracted from reconstructed registers. -/
+def controller (m l K N : ℕ) (k : Kind) :
+    RawProc (encContext (m := m)) (encRequest K) (encFinite (DescriptorTerminal.Reply K))
+      (encFinite (DescriptorTerminal.Reply K)) :=
+  (proc Context.query (budget_query (budget_id (enc := encContext (m := m)) (.refl _)))
+    m l K N k).raw
+
+/-- A suspended retained-list scan saves the same frame and underlying request as the
+bounded selection procedure. The surrounding controller adds just its request tag. -/
+theorem selection_saves {m l K N : ℕ} {c : Context m}
+    {z : (controller m l K N .selectKept).Z} {req : Request K}
+    (h : (controller m l K N .selectKept).Saves c z req) :
+    ∃ p q z', c.query = some p ∧ req = .kept q ∧
+      (descriptorKeptMotionProc m l K N).Saves p z' q ∧
+      (descriptorKeptMotionProc m l K N).enc z' = (controller m l K N .selectKept).enc z := by
+  change (if c.query.isSome then
+    ∃ q, (descriptorKeptMotionProc m l K N).Saves (c.query.getD ⟨0, 0, 0⟩) z q ∧
+      req = .kept q else False) at h
+  cases he : c.query with
+  | none => simp [he] at h
+  | some p =>
+    simp only [he, Option.isSome_some, ↓reduceIte, Option.getD_some] at h
+    obtain ⟨q, hs, hq⟩ := h
+    exact ⟨p, q, z, rfl, hq, hs, rfl⟩
+
+/-- A suspended recursive descriptor controller carries its original finite frame and
+local request. -/
+theorem descriptor_saves {m l K N : ℕ} {c : Context m} {κ : DescriptorTerminal.Kind}
+    {z : (controller m l K N (.descriptor κ)).Z} {req : Request K}
+    (h : (controller m l K N (.descriptor κ)).Saves c z req) :
+    ∃ q z', req = .descriptor q ∧ (DescriptorTerminal.proc K κ).Saves () z' q ∧
+      (DescriptorTerminal.proc K κ).enc z' = (controller m l K N (.descriptor κ)).enc z := by
+  change (if c.query.isSome then
+    ∃ q, (DescriptorTerminal.proc K κ).Saves () z q ∧ req = .descriptor q else False) at h
+  cases he : c.query with
+  | none => simp [he] at h
+  | some p =>
+    simp only [he, Option.isSome_some, ↓reduceIte] at h
+    obtain ⟨q, hs, hq⟩ := h
+    exact ⟨q, z, hq, hs, rfl⟩
+
+/-- Row entry can suspend only to scan the final list of a positive-clock row. -/
+theorem entry_saves {m l K N : ℕ} {c : Context m}
+    {z : (controller m l K N .enterRow).Z} {req : Request K}
+    (h : (controller m l K N .enterRow).Saves c z req) :
+    ∃ p, c.query = some p ∧ 0 < p.budget ∧ req = .row .select := by
+  change (if !decide ((c.query.getD ⟨0, 0, 0⟩).budget = 0) then req = .row .select
+    else False) at h
+  cases he : c.query with
+  | none => simp [he] at h
+  | some p =>
+    by_cases hz : p.budget = 0
+    · simp [he, hz] at h
+    · exact ⟨p, rfl, Nat.pos_of_ne_zero hz, by simpa [he, hz] using h⟩
+
+/-- Entering a row at clock zero returns failure and preserves the shared state. -/
+theorem entry_runs_zero {State : Type} {m l K N : ℕ} {c : Context m} {p : KeptVisitInput}
+    (h : c.query = some p) (hz : p.budget = 0)
+    (read : Request K → State → DescriptorTerminal.Reply K × State) (s : State) :
+    let k := controller m l K N .enterRow
+    k.RunsTo c read (k.start c, none) s (.inr (.inr false), s) := by
+  refine RawProc.RunsTo.ret ?_
+  change (if !decide ((c.query.getD ⟨0, 0, 0⟩).budget = 0)
+    then Sum.inl ((), Request.row .select) else Sum.inr (terminal false)) = .inr (terminal false)
+  simp [h, hz]
+
+/-- A forward stack contains the active compact request and the suspended controller frames. -/
+abbrev Stack (m l K N : ℕ) : Type :=
+  Request K × List (Request K × Option (Σ k, (controller m l K N k).Z))
+
+/-- Frame the active request before the saved requests and their tagged local states. -/
+abbrev encStack (m l K N : ℕ) : Stack m l K N ↪ List Bool :=
+  ProcSystem.encRequestStack (encRequest K)
+    (encOption (encSigma (encFinite Kind) fun k => (controller m l K N k).enc))
+
+/-- The reconstructed stack registers followed by the shared state. -/
+abbrev encLeafInput {State : Type} (m l K N : ℕ) (encState : State ↪ List Bool) :
+    Stack m l K N × State ↪ List Bool :=
+  encPair (encStack m l K N) encState
+
+/-- Run kept selections and recursive terminal descriptors on a common stack. The
+remaining leaves implement retention, paired moves, and the exact descriptors.
+The invariant bounds reconstructed contexts in the space of the stack and logarithm of the input. -/
+def system {α State : Type} (m l K N rounds : ℕ) (p : EstimatorParams)
+    (encA : α ↪ List Bool) (encState : State ↪ List Bool)
+    (init : α → Context m)
+    (hinit : ComputableInSpace init encA encContext fun a => Nat.log2 (encA a).length)
+    (W : Stack m l K N × α → ℕ) (Inv : (Stack m l K N × α) → Context m → Prop)
+    (hbase : ∀ s, Inv s (init s.2))
+    (hkeep : ∀ (stack : Stack m l K N) a f c, f ∈ stack.2 →
+      Inv (stack, a) c → Inv (stack, a) (c.step p rounds N f.1))
+    (hsize : ∀ s c, Inv s c → (encContext c).length ≤ W s)
+    (hW : W ≼ fun s => (encStack m l K N s.1).length + Nat.log2 (encA s.2).length)
+    (read : (Stack m l K N × State) × α → DescriptorTerminal.Reply K × State)
+    (hread : ComputableInSpace read (encPair (encLeafInput m l K N encState) encA)
+      (encPair (encFinite (DescriptorTerminal.Reply K)) encState) fun s =>
+        (encLeafInput m l K N encState s.1).length + Nat.log2 (encA s.2).length) :
+    ProcSystem encA (encContext (m := m)) (encRequest K)
+      (encFinite (DescriptorTerminal.Reply K)) encState :=
+  { κ := Kind
+    finite := inferInstance
+    kind := kind m
+    proc := controller m l K N
+    par := ProcSystem.reconstruct init (fun c q => c.step p rounds N q)
+    leaf := read
+    kind_space := kind_inSpace m K
+    par_space := ProcSystem.reconstruct_invariant hinit (step_inSpace p rounds N) (.refl _)
+      (.of_le fun _ => Nat.le_add_left _ _) hbase
+      (fun active waiting a => hkeep (active, waiting) a) hsize hW
+    leaf_space := hread }
+
+end Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal
