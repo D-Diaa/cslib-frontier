@@ -2202,6 +2202,28 @@ theorem Invocation.reconstruct_cons {α : Type} {m l K N b ηBits : ℕ}
   simp only [Invocation.reconstruct, Invocation.step, ProcSystem.reconstruct_cons, scopeAction]
   rfl
 
+private theorem scopeAction_map_frames {m l K N b ηBits : ℕ}
+    (q : Request K) (waiting : List (Request K × Option (Σ k,
+      (controller m l K N b ηBits k).Z))) :
+    scopeAction ((q, waiting.map fun (r, _) => (r, none)) : Stack m l K N b ηBits) =
+      scopeAction (q, waiting) := by
+  induction waiting generalizing q with
+  | nil => rfl
+  | cons frame waiting ih =>
+    simp only [List.map_cons, scopeAction]
+    exact congrArg (fun action => actionStep action q) (ih frame.1)
+
+private theorem Invocation.reconstruct_map_frames {α : Type} {m l K N b ηBits : ℕ}
+    (p : EstimatorParams) (rounds : ℕ) (init : α → Context m) (a : α)
+    (stack : Stack m l K N b ηBits) :
+    Invocation.reconstruct p rounds init
+        (((stack.1, stack.2.map fun (q, _) => (q, none)) : Stack m l K N b ηBits), a) =
+      Invocation.reconstruct p rounds init (stack, a) := by
+  obtain ⟨q, waiting⟩ := stack
+  simp only [Invocation.reconstruct, ProcSystem.reconstruct_map_frames (fun _ => none),
+    scopeAction_map_frames, List.map_map]
+  cases waiting <;> rfl
+
 private theorem Invocation.query_base {i : Invocation m K} {q : KeptVisitInput}
     (hq : i.context.query = some q) :
     ∃ r, i.base.row = some r ∧ r.query.budget = q.budget ∧
@@ -2785,17 +2807,6 @@ private def requestLocalOp : Request K → Option DescriptorTerminal.LocalOp
   | .descriptor q => q.localOp
   | _ => none
 
-private theorem scopeAction_map_frames {m l K N b ηBits : ℕ}
-    (q : Request K) (waiting : List (Request K × Option (Σ k,
-      (controller m l K N b ηBits k).Z))) :
-    scopeAction ((q, waiting.map fun (r, _) => (r, none)) : Stack m l K N b ηBits) =
-      scopeAction (q, waiting) := by
-  induction waiting generalizing q with
-  | nil => rfl
-  | cons frame waiting ih =>
-    simp only [List.map_cons, scopeAction]
-    exact congrArg (fun action => actionStep action q) (ih frame.1)
-
 private theorem requestLocalOp_inSpace (K : ℕ) :
     ComputableInSpace requestLocalOp (encRequest K)
       (encOption (encFinite DescriptorTerminal.LocalOp)) (fun q => (encRequest K q).length) :=
@@ -2906,6 +2917,10 @@ private theorem budget_contextLocalResult {α : Type} {enc : α ↪ List Bool} {
     (budget_prod (budget_const false) hx)).of_enc_eq fun a => ?_
   cases he : (ctx a).row <;> simp [Context.localResult, Row.leafContext, he]
 
+/-- A reader receives the reconstructed invocation, then the binary cursor and memory. -/
+noncomputable abbrev encReadRegisters (m K : ℕ) : Invocation m K × ℕ × VertexMemory ↪ List Bool :=
+  encPair (encInvocation m K) (encPair encNat encVertexMemory)
+
 /-- Run kept selections and recursive terminal descriptors on a common stack. An exact
 candidate visit performs the active action at its mapped endpoint and preserves the cursor.
 Local descriptor operations leave shared memory alone. The caller supplies the remaining
@@ -2919,24 +2934,24 @@ noncomputable def system {α : Type} (m l K N b ηBits rounds : ℕ) (p : Estima
     (depth : ℕ) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
     (henv : ∀ a, (init a).ValidEnvironment) (hgroup : ∀ a, (init a).ValidGroup)
     (hkind : ∀ a, ∀ r ∈ (init a).row, r.task.kind.depth rounds ≤ depth)
-    (read : (Stack m l K N b ηBits × ℕ × VertexMemory) × α → Reply K × ℕ × VertexMemory)
+    (read : (Invocation m K × ℕ × VertexMemory) × α → Reply K × ℕ × VertexMemory)
     (hread : ComputableInSpace read
-      (encPair (encLeafInput m l K N b ηBits (encPair encNat encVertexMemory)) encA)
-      (encPair (encReply K) (encPair encNat encVertexMemory)) fun s =>
-        (encLeafInput m l K N b ηBits (encPair encNat encVertexMemory) s.1).length +
-          Nat.log2 (encA s.2).length) :
+      (encPair (encReadRegisters m K) encA) (encPair (encReply K) (encPair encNat encVertexMemory))
+      fun s => (encReadRegisters m K s.1).length + Nat.log2 (encA s.2).length) :
     ProcSystem encA (encInvocation m K) (encRequest K) (encReply K)
       (encPair encNat encVertexMemory) :=
   let replay : Stack m l K N b ηBits × α → Context m :=
     ProcSystem.reconstruct init (fun c q => c.step p rounds N q)
+  let inv : Stack m l K N b ηBits × α → Invocation m K := Invocation.reconstruct p rounds init
   let hReplay := reconstruct_inSpace m l K N b ηBits rounds p encA init hinit (.refl _)
     depth hN hdepth henv hgroup hkind
+  let hinv := invocation_inSpace m l K N b ηBits rounds p encA init hReplay
   { κ := Kind
     finite := inferInstance
     kind := kind m
     proc := fun k => ((contextProc m l K N b ηBits k).comap
       Invocation.context (invocationContext_inSpace m K)).raw
-    par := Invocation.reconstruct p rounds init
+    par := inv
     leaf := fun v =>
       let ((stack, x, memory), a) := v
       match exactMode m stack.1 with
@@ -2949,11 +2964,11 @@ noncomputable def system {α : Type} (m l K N b ηBits rounds : ℕ) (p : Estima
         (.inl r.1, r.2, memory)
       | none =>
         if stack.1.isNoop then (.inl (terminal false), x, memory)
-        else (requestLocalOp stack.1).elim (read v) fun op =>
+        else (requestLocalOp stack.1).elim (read ((inv (stack, a), x, memory), a)) fun op =>
           let r := (replay (stack, a)).localResult p rounds N op x
           (.inl (.inr (.inl r.1)), r.2, memory)
     kind_space := kind_inSpace m K
-    par_space := invocation_inSpace m l K N b ηBits rounds p encA init hReplay
+    par_space := hinv
     leaf_space := by
       let encR := encLeafInput m l K N b ηBits (encPair encNat encVertexMemory)
       let S (v : (Stack m l K N b ηBits × ℕ × VertexMemory) × α) :=
@@ -2975,9 +2990,13 @@ noncomputable def system {α : Type} (m l K N b ηBits rounds : ℕ) (p : Estima
       let er := encFinite (DescriptorTerminal.Reply K)
       have hb := budget_finite (encC := er)
         (fun b => .inr (.inl b) : Bool → DescriptorTerminal.Reply K) hlocal.fst'
+      have hi := budget_let (S := fun a => Nat.log2 (encA a).length)
+        regs.fst' hinv hcover hinput
+      have hcallback := budget_let (S := fun a => Nat.log2 (encA a).length)
+        (budget_prod hi regs.snd') hread hcover hinput
       have hother := budget_ite (budget_optionIsSome hop)
         (budget_prod (budget_sumInl (encC := encDig) hb)
-          (budget_prod hlocal.snd' regs.snd'.snd')) hread
+          (budget_prod hlocal.snd' regs.snd'.snd')) hcallback
       have hnoop := budget_comp_linear (noopRequest_inSpace K) regs.fst'.fst'
       have hdefault := budget_prod (budget_const (encB := encReply K) (.inl (terminal false)))
         regs.snd'
@@ -2994,7 +3013,7 @@ noncomputable def system {α : Type} (m l K N b ηBits rounds : ℕ) (p : Estima
       cases hq : exactMode m stack.1 with
       | none =>
         cases hn : stack.1.isNoop <;> cases ho : requestLocalOp stack.1 <;>
-          simp [hq, hn, ho, replay]
+          simp [hq, hn, ho, replay, inv]
       | some restore => cases restore <;> simp [hq] }
 
 section FrameCharge
@@ -3008,12 +3027,10 @@ variable {α : Type} {encA : α ↪ List Bool} (F : PairedTimeLayerFamily encA)
   (depth : ℕ) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
   (henv : ∀ a, (init a).ValidEnvironment) (hgroup : ∀ a, (init a).ValidGroup)
   (hkind : ∀ a, ∀ r ∈ (init a).row, r.task.kind.depth rounds ≤ depth)
-  (read : (Stack m l K N b ηBits × ℕ × VertexMemory) × α → Reply K × ℕ × VertexMemory)
+  (read : (Invocation m K × ℕ × VertexMemory) × α → Reply K × ℕ × VertexMemory)
   (hread : ComputableInSpace read
-    (encPair (encLeafInput m l K N b ηBits (encPair encNat encVertexMemory)) encA)
-    (encPair (encReply K) (encPair encNat encVertexMemory)) fun s =>
-      (encLeafInput m l K N b ηBits (encPair encNat encVertexMemory) s.1).length +
-        Nat.log2 (encA s.2).length)
+    (encPair (encReadRegisters m K) encA) (encPair (encReply K) (encPair encNat encVertexMemory))
+    fun s => (encReadRegisters m K s.1).length + Nat.log2 (encA s.2).length)
 
 local notation "P" =>
   system m l K N b ηBits rounds p encA F widths hw hwidth init hinit depth hN hdepth
@@ -3022,9 +3039,9 @@ local notation "P" =>
 /-- The native exact and local descriptor leaves preserve the field cursor and typed
 catalytic memory. The remaining supplied operations must preserve the same invariant. -/
 theorem system_leaf_valid (a : α) (B n : ℕ) (hw' : widths a = vertexWidths B n)
-    (hreadValid : ∀ (stack : Stack m l K N b ηBits) (s : ℕ × VertexMemory),
+    (hreadValid : ∀ (i : Invocation m K) (s : ℕ × VertexMemory),
       RegistersValid (init a).modulus B n s →
-        RegistersValid (init a).modulus B n (read ((stack, s), a)).2)
+        RegistersValid (init a).modulus B n (read ((i, s), a)).2)
     (stack : Request K × List (P).Frame) {s : ℕ × VertexMemory}
     (hs : RegistersValid (init a).modulus B n s) :
     RegistersValid (init a).modulus B n ((P).leaf ((stack, s), a)).2 := by
@@ -3037,7 +3054,8 @@ theorem system_leaf_valid (a : α) (B n : ℕ) (hw' : widths a = vertexWidths B 
     split
     · exact hs
     · cases requestLocalOp q with
-      | none => exact hreadValid (q, waiting) (x, memory) hs
+      | none =>
+        exact hreadValid (Invocation.reconstruct p rounds init ((q, waiting), a)) (x, memory) hs
       | some op =>
         let c := ProcSystem.reconstruct init (fun c q' => c.step p rounds N q') ((q, waiting), a)
         have hmod : c.modulus = (init a).modulus :=
@@ -3053,12 +3071,8 @@ theorem system_leaf_valid (a : α) (B n : ℕ) (hw' : widths a = vertexWidths B 
       exact exactVisitLeaf_valid F m l K N b ηBits rounds depth p init hdepth henv hgroup hkind
         a (q, waiting) (scopeAction (q, waiting)) hs
 
-/-- The forward leaf can be evaluated from the invocation's waiting requests. The
-remaining reader must itself depend on requests and registers alone. -/
+/-- The forward leaf and its supplied reader depend on the invocation and shared registers. -/
 theorem system_leaf_reconstruct
-    (hreadReplay : ∀ (stack : Stack m l K N b ηBits) x memory a,
-      read (((stack.1, stack.2.map fun (q, _) => (q, none)), x, memory), a) =
-        read ((stack, x, memory), a))
     (stack : Request K × List (P).Frame) (x : ℕ) (memory : VertexMemory) (a : α) :
     let i := (P).par (stack, a)
     (P).leaf ((stack, x, memory), a) =
@@ -3075,7 +3089,7 @@ theorem system_leaf_reconstruct
     split
     · rfl
     · cases requestLocalOp active
-      · exact (hreadReplay (active, waiting) x memory a).symm
+      · rw [Invocation.reconstruct_map_frames p rounds init a (active, waiting)]
       · rfl
   | some restore =>
     have he := exactLeaf_map_frames F m l K N b ηBits rounds depth p init hdepth
@@ -3150,14 +3164,11 @@ theorem system_call_charge :
       (2 * (encRequest K req).length + C * (i.step p rounds N req).rank) ≤ _
   omega
 
-/-- Give the forward stack its evaluator meaning. The supplied leaf reader must replay
-from requests alone and preserve the chosen shared-register invariant. The root's
-available space bounds the whole stack, with one delimiter bit for an unstarted frame. -/
+/-- Give the forward stack its evaluator meaning. The leaf reader preserves the chosen
+shared-register invariant. The root's available space bounds the whole stack, with one
+delimiter bit for an unstarted frame. -/
 noncomputable def systemMeaning (a : α) (Inv : ℕ × VertexMemory → Prop) (capacity live : ℕ)
     (hlive : ∀ s, Inv s → (encPair encNat encVertexMemory s).length ≤ live)
-    (hreadReplay : ∀ (stack : Stack m l K N b ηBits) x memory a',
-      read (((stack.1, stack.2.map fun (q, _) => (q, none)), x, memory), a') =
-        read ((stack, x, memory), a'))
     (hInv : ∀ (i : Invocation m K) s, i.base.ValidGroup → kind m i.request = none → Inv s →
       Inv ((P).leaf (((i.request, i.waiting.map fun req => (req, none)), s), a)).2) :
     (P).Meaning a := by
@@ -3186,7 +3197,7 @@ noncomputable def systemMeaning (a : α) (Inv : ℕ × VertexMemory → Prop) (c
     call := ?_ }
   · intro q stack s _ _ _
     exact system_leaf_reconstruct F m l K N b ηBits rounds p widths hw hwidth init hinit depth
-      hN hdepth henv hgroup hkind read hread hreadReplay (q, stack) s.1 s.2 a
+      hN hdepth henv hgroup hkind read hread (q, stack) s.1 s.2 a
   · intro q stack hlegal
     have hb : 2 * (encRequest K q).length + C * (sys.par ((q, stack), a)).rank ≤ capacity :=
       hlegal.2

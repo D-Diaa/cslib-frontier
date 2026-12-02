@@ -579,10 +579,7 @@ theorem copyVisitEntry_cursor_lt (D : Desc m) (p : EstimatorParams) (τ : RowTas
   unfold copyVisitEntry
   split
   · split
-    · unfold copyEnter
-      split
-      · exact (Nat.div_le_self ..).trans_lt hx
-      · exact hx
+    · exact copyEnter_cursor_le.trans_lt hx
     · exact hx
   · exact hx
 
