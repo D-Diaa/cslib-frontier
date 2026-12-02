@@ -56,6 +56,16 @@ namespace CandidateRow
 
 variable {s : Finset ι} {Δ : ℕ → ι → Fin 2 → ℝ} (X : CandidateRow s Δ) (n : ℕ → ℕ)
 
+/-- Candidate rows agree when their term enumeration and retention bits agree. -/
+theorem eq_of_data {X Y : CandidateRow s Δ} (hc : X.terms = Y.terms) (ht : X.term = Y.term)
+    (hk : X.keep = Y.keep) : X = Y := by
+  cases X
+  cases Y
+  cases hc
+  cases ht
+  cases hk
+  rfl
+
 /-- The number of candidates of a group. -/
 @[expose] def count : ℕ → ℕ
   | 0 => X.terms 0

@@ -152,6 +152,19 @@ open Classical in
   | .tail, _, _, _ => fun _ => none
 
 open Classical in
+/-- The endpoints of one line use only the table ports at that line's clock
+and the ports of the first matrix. -/
+theorem linePt_congr {E' : ℕ → Estimates P HP} (Q' : PortSystem B E' N)
+    (hbase : Q.base = Q'.base) (m : ℕ)
+    (hpos : ∀ task, Q.pos task m = Q'.pos task m) (ix : LineIx (Fin (HP.m + 1)))
+    (σ : Environment P 3) (x : ZMod P) (c : Fin N × Fin N) :
+    Q.linePt τ ix m σ x c = Q'.linePt τ ix m σ x c := by
+  cases ix with
+  | product k =>
+    cases h : τ.leftKind <;> simp only [linePt, h, hpos]
+  | direct | copy | neg | exact | tail => simp only [linePt, hbase, hpos]
+
+open Classical in
 /-- The value of a term of a line. -/
 @[expose] noncomputable def lineVal : LineIx (Fin (HP.m + 1)) → ℕ → Environment P 3 → ZMod P →
     Fin N × Fin N → ℝ

@@ -701,25 +701,35 @@ example :
 
 private def flipTour : Tour Bool Node Idx Fr Val := tour 1 1 (fun _ => [0]) flipMove
 
-private def flipOracle : Fr → Bool → Val × Bool
+private def moveOracle (M : Move Bool) : Fr → Bool → Val × Bool
   | none, s => (none, s)
   | some f, s =>
     match f.ph, f.node with
-    | .out, .start p => upResult flipMove p s
-    | _, _ => downResult flipMove f.tok s
+    | .out, .start p => upResult M p s
+    | _, _ => downResult M f.tok s
 
-private theorem flipOracle_correct : flipTour.Oracle (Legal' 1 1) (fun _ => True) flipOracle where
+private theorem moveOracle_correct (K m : ℕ) (word : ℕ → List ℕ) (M : Move Bool) :
+    (tour K m word M).Oracle (Legal' K m) (fun _ => True) (moveOracle M) where
   nop _ := rfl
   ask {k i s} _ _ _ := by
     rcases k with p | w | ⟨q, w⟩
-    · simp [flipTour, tour, flipOracle]
+    · simp [tour, moveOracle]
     · rcases i with p | q
-      · by_cases hw : [0] = w <;> simp [flipTour, tour, flipOracle, hw]
-      · simp [flipTour, tour, flipOracle]
-    · simp [flipTour, tour, flipOracle, callDown, downResult, flipMove]
+      · by_cases hw : word p = w <;> simp [tour, moveOracle, hw]
+      · simp [tour, moveOracle]
+    · rcases h : M.down q s with _ | ⟨c, x⟩ <;>
+        simp [tour, moveOracle, callDown, downResult, h]
   askUp {k s} _ _ := by
-    rcases k with p | (_ | ⟨c, w⟩) | ⟨q, w⟩ <;>
-      simp [flipTour, tour, flipOracle, callUp, upResult, flipMove]
+    rcases k with p | (_ | ⟨c, w⟩) | ⟨q, w⟩
+    · simp [tour, moveOracle]
+    · simp [tour, moveOracle]
+    · rcases h : M.up c s with _ | ⟨q, y⟩ <;> simp [tour, moveOracle, callUp, upResult, h]
+    · simp [tour, moveOracle]
+
+private abbrev flipOracle := moveOracle flipMove
+
+private theorem flipOracle_correct : flipTour.Oracle (Legal' 1 1) (fun _ => True) flipOracle :=
+  moveOracle_correct 1 1 (fun _ => [0]) flipMove
 
 open Cslib.StreamArithmetic in
 -- Routing through the actual motion oracle flips the cursor in both directions. The attached
@@ -772,6 +782,42 @@ example {encP : Option ℕ ↪ List Bool} {encF : Frame Node Idx ↪ List Bool}
   · exact flipOracle_correct.runsTo_down_none (tour := fun _ => flipTour) (K := fun _ => 1)
       (P := fun _ => Legal' 1 1) (p := some 1) hframe ht hp trivial hb rfl
       (tok := 1) le_rfl (.inr (by rw [hL]; decide)) none
+
+private def overfullStart (inverse : Bool) : Frame Node Idx :=
+  if inverse then ⟨.chk true, 2, 0, .rdy [], .enter⟩ else ⟨.out, 2, 0, .start 0, .exit⟩
+
+open ComputableInSpace in
+/-- Two starts at cap one reject both forward and inverse requests. In each direction
+the cursor is restored after trying a move that changes it. -/
+example {encF : Frame Node Idx ↪ List Bool} {encQ : Fr ↪ List Bool} {encB : Val ↪ List Bool}
+    {W : ℕ} (hstart : ComputableInSpace overfullStart encBool encF fun p => (encBool p).length)
+    (hview : ComputableInSpace
+      (fun (_, f, o) => twoPortTour.toControl.act 1 f o)
+      (encViewInput encBool encF encB) (encViewOutput encF encQ encB)
+      fun p => (encViewInput encBool encF encB p).length)
+    (hframe : ∀ f, twoPortTour.toControl.Legal (Legal' 2 1) 1 f → (encF f).length ≤ W) :
+    let k := Control.rawProc (fun _ => twoPortTour.toControl) (fun _ => Legal' 2 1) (fun _ => 1)
+      overfullStart hstart hview
+    k.RunsTo false (moveOracle twoPortMove) (k.start false, none) false (none, false) ∧
+      k.RunsTo true (moveOracle twoPortMove) (k.start true, none) true (none, true) := by
+  have ho : twoPortTour.Oracle (Legal' 2 1) (fun _ => True) (moveOracle twoPortMove) :=
+    moveOracle_correct 2 1 (fun p => [p]) twoPortMove
+  have ht : twoPortTour.Sound (Legal' 2 1) (fun _ => True) :=
+    sound twoPortMove_valid (fun p hp => ⟨by simp, fun c hc => (List.mem_singleton.mp hc) ▸ hp⟩)
+  have hp : Legal' 2 1 (.rdy []) := rdy_legal
+  have hb : twoPortTour.Below 4 (true, .rdy []) := below_rdy twoPortMove_valid trivial
+  have hL : twoPortTour.marks true 4 (true, .rdy []) =
+      [] ++ (false, .start 0) :: [(true, .start 1)] := rfl
+  have hK : 1 < (twoPortTour.marks true 4 (true, .rdy [])).length := by rw [hL]; decide
+  constructor
+  · have h := ho.runsTo_up (tour := fun _ => twoPortTour) (K := fun _ => 1)
+      (P := fun _ => Legal' 2 1) (p := false) (hstart := hstart) (hview := hview)
+      hframe ht hp trivial hb rfl hL none
+    rwa [ite_eq_right (fun h => hK.not_ge h.1)] at h
+  · exact ho.runsTo_down_none (tour := fun _ => twoPortTour) (K := fun _ => 1)
+      (P := fun _ => Legal' 2 1) (p := true) (hstart := hstart) (hview := hview)
+      hframe ht hp trivial hb rfl
+      (tok := 0) (by decide) (.inl hK) none
 
 open ComputableInSpace in
 /-- The tally at cap zero visits a start that flips the shared bit. The return walk restores

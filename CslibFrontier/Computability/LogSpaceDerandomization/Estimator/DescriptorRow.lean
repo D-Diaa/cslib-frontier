@@ -61,6 +61,19 @@ table budgets and the supplied retention test. -/
       simp only [rowIncrement, prefixIncrement, hj₀, ↓reduceIte, hnow, hprev, sub_self,
         Pi.zero_apply]
 
+/-- A candidate row at the current budget uses only the first matrix and the earlier
+table ports. Its retained positions therefore agree across two completions of those ports
+when the supplied retention bits agree. -/
+theorem descriptorCandidateRow_congr_below (Q Q' : PortSystem B E N) (p : EstimatorParams)
+    (τ : RowTask P HP) {M : ℕ} (hcover : ∀ {m}, m < M → Q.CoversRowsAt m)
+    (hcover' : ∀ {m}, m < M → Q'.CoversRowsAt m)
+    (hbase : Q.base = Q'.base) (hpos : ∀ m < M, ∀ task, Q.pos task m = Q'.pos task m)
+    (σ : Environment P 3) (x : ZMod P) (keep : ℕ → ℕ → Bool) :
+    descriptorCandidateRow Q p τ M hcover σ x keep =
+      descriptorCandidateRow Q' p τ M hcover' σ x keep := by
+  refine CandidateRow.eq_of_data rfl (funext fun j => funext fun c => ?_) rfl
+  exact Desc.pos_congr_below _ Q p τ M _ σ x Q' (dyadicSlack_pos _ _) hbase hpos
+
 /-- The number of candidates in group `j`, including the preceding row's list and the new
 descriptors. The first group has no preceding list. -/
 @[expose] def descriptorCandidateCount (m l K N g j : ℕ) : ℕ :=
@@ -189,6 +202,74 @@ theorem PortSystem.coversRowsAt_of_retained (p : EstimatorParams) (e₀ : ZMod P
   obtain ⟨i, hi, -⟩ := rowEst_existsUnique_port Q p τ hcover σ x (keep τ σ x) b hζ
     (htable τ σ x) (hkeep τ σ x hx) y hy
   exact ⟨Fin.castLE hcap i, (hports τ σ x hx i).trans hi⟩
+
+open Classical in
+/-- Extend a port system at a single budget using the retained candidates computed from
+earlier ports. Every new row port has a distinct endpoint, and the extension covers the
+current estimator rows when the current retention tests hold. -/
+theorem PortSystem.exists_at_of_retained (p : EstimatorParams) (e₀ : ZMod P → ℝ)
+    (Q : PortSystem B (estimates p B e₀) N) {M : ℕ}
+    (hcover : ∀ {m}, m < M → Q.CoversRowsAt m) (hcap : compatibleCapacity HP.K 1 0 ≤ N)
+    (b : ℕ) (hζ : 0 < p.ζ)
+    (keep : RowTask P HP → Environment P 3 → ZMod P → ℕ → ℕ → Bool) :
+    let E := estimates p B e₀
+    let X τ σ x := descriptorCandidateRow Q p τ M hcover σ x (keep τ σ x)
+    (∀ τ σ x y, taskTable p B E M τ (taskFn p τ) σ x y =
+      taskClamped p B E M b τ (taskFn p τ) σ x y) →
+    (∀ τ σ x, τ.frame.X (copyBase P HP) σ x → ∀ j < groups M,
+      (X τ σ x).Tests (compatibleCapacity HP.K (groups M)) (fun _ => HP.K)
+        (dyadicFloor p.η (groups M)) (clampRange b M) j) →
+    ∃ Q' : PortSystem B E N, Q'.base = Q.base ∧
+      (∀ m < M, ∀ τ, Q'.pos τ m = Q.pos τ m) ∧ Q'.CoversRowsAt M ∧
+      ∀ τ σ x, τ.frame.X (copyBase P HP) σ x → ∀ i : Fin (compatibleCapacity HP.K 1 0),
+        Q'.pos τ M σ x (Fin.castLE hcap i) =
+          (X τ σ x).pos (compatibleCapacity HP.K (groups M)) (groups M) i.val := by
+  intro E X htable hkeep
+  let atM (τ : RowTask P HP) (σ : Environment P 3) (x : ZMod P) (i : Fin N) :=
+    if τ.frame.X (copyBase P HP) σ x ∧ i.val < compatibleCapacity HP.K 1 0 then
+      (X τ σ x).pos (compatibleCapacity HP.K (groups M)) (groups M) i.val
+    else none
+  have hinj (τ σ x i i' y) (hi : atM τ σ x i = some y) (hi' : atM τ σ x i' = some y) :
+      i = i' := by
+    unfold atM at hi hi'
+    split_ifs at hi hi' with h h'
+    · have hlist := descriptorCandidateRow_final_posList Q p τ hcover σ x (keep τ σ x) b
+        (hkeep τ σ x h.1)
+      exact Fin.ext (hlist.inj i.val h.2 i'.val h'.2 y hi hi')
+  let Q' : PortSystem B E N :=
+    { Q with
+      pos := fun τ m σ x i => if m = M then atM τ σ x i else Q.pos τ m σ x i
+      pos_inj := by
+        intro τ m σ x i i' y hi hi'
+        by_cases hm : m = M
+        · exact hinj τ σ x i i' y
+            (by simpa only [hm, ↓reduceIte] using hi) (by simpa only [hm, ↓reduceIte] using hi')
+        · exact Q.pos_inj τ m σ x i i' y
+            (by simpa only [hm, ↓reduceIte] using hi) (by simpa only [hm, ↓reduceIte] using hi') }
+  have hsame (m : ℕ) (hm : m < M) (τ : RowTask P HP) : Q'.pos τ m = Q.pos τ m := by
+    funext σ x i
+    exact ite_eq_right hm.ne
+  have hprior {m : ℕ} (hm : m < M) : Q'.CoversRowsAt m := by
+    intro τ σ x y hy
+    obtain ⟨i, hi⟩ := hcover hm τ σ x y hy
+    exact ⟨i, by rwa [hsame m hm τ]⟩
+  have hx (τ : RowTask P HP) (σ : Environment P 3) (x : ZMod P) :
+      descriptorCandidateRow Q' p τ M hprior σ x (keep τ σ x) = X τ σ x :=
+    descriptorCandidateRow_congr_below Q' Q p τ hprior hcover rfl hsame σ x (keep τ σ x)
+  have hout (τ σ x) (hsrc : τ.frame.X (copyBase P HP) σ x) (i : Fin (compatibleCapacity HP.K 1 0)) :
+      Q'.pos τ M σ x (Fin.castLE hcap i) =
+        (X τ σ x).pos (compatibleCapacity HP.K (groups M)) (groups M) i.val := by
+    change (if M = M then atM τ σ x (Fin.castLE hcap i) else _) = _
+    rw [ite_eq_left rfl]
+    exact ite_eq_left ⟨hsrc, i.isLt⟩
+  refine ⟨Q', rfl, hsame, ?_, hout⟩
+  refine PortSystem.coversRowsAt_of_retained p e₀ Q' hprior hcap b hζ keep htable ?_ ?_
+  · intro τ σ x hsrc j hj
+    rw [hx τ σ x]
+    exact hkeep τ σ x hsrc j hj
+  · intro τ σ x hsrc i
+    rw [hx τ σ x]
+    exact hout τ σ x hsrc i
 
 /-- Candidate indices and the scan's upper counter each take binary space linear in the group's
 slack, with a constant depending on the fixed descriptor parameters. -/

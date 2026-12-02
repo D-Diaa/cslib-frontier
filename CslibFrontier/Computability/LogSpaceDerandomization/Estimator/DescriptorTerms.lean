@@ -481,6 +481,23 @@ and the spectators, and it fits the endpoint of the term of the line at the move
         (D.kind.mask τ.frame) (D.letters p.walk τ.frame.a M d) σ y)
   else none
 
+open Classical in
+/-- Replacing ports at the current budget or later does not change a descriptor's
+endpoint. Its admissibility guard ensures that the selected table is earlier. -/
+theorem pos_congr_below {E' : ℕ → Estimates P HP} (Q' : PortSystem B E' N)
+    (hd : 0 < d) (hbase : Q.base = Q'.base)
+    (hpos : ∀ m < M, ∀ task, Q.pos task m = Q'.pos task m) :
+    D.pos Q p τ M d σ x = D.pos Q' p τ M d σ x := by
+  unfold pos
+  split_ifs with h
+  · have hm := h.1.budget_add_slack_le
+    have he := hpos (D.budget τ.frame.a M d) (by omega)
+    congr 1
+    cases hl : D.line τ.frame.a d with
+    | none => simp only [PortSystem.termPt, he]
+    | some ix => exact Q.linePt_congr τ Q' hbase _ he ix _ _ _
+  · rfl
+
 /-- The value of the term of a descriptor. -/
 @[expose] noncomputable def val (ν : Fin 2) : ℝ :=
   if ν = D.kind.signal then ((2 : ℝ) ^ (8 * D.steps p.walk τ.frame.a M d))⁻¹ *
