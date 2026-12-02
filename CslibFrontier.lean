@@ -1154,6 +1154,7 @@ public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.Acyclic
 public import CslibFrontier.Computability.Complexity.Classes.BQP.Sampling.Seeded
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Exponential
 public import CslibFrontier.Crypto.Protocols.OT.Tetrahedral
+public import CslibFrontier.Foundations.Analysis.HadamardPowerSeries
 public import CslibFrontier.Algorithms.WordRAM.MinimumSpanningForest.Partition.DjpStep
 public import CslibFrontier.Logics.Propositional.CSP.Table.CyclicDifference
 public import CslibFrontier.Computability.Kolmogorov.MartinLof
@@ -2833,6 +2834,7 @@ public import CslibFrontier.Foundations.Data.List.FoldrForall
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Windowed
 public import CslibFrontier.Computability.PCP.Encoded.Size
 public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.Rotation
+public import CslibFrontier.Foundations.Data.Polynomial.Chebyshev
 public import CslibFrontier.DataStructure.BTree.Comparisons.Erase
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Lyubashevsky.Commitment
 public import CslibFrontier.Algorithms.WordRAM.MatroidIntersection.Solve
