@@ -11312,6 +11312,7 @@ public import CslibFrontier.MachineLearning.Boosting.AdaBoost
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxTable.CatalogueState
 public import CslibFrontier.Logics.FirstOrder.QuantifierRank
 public import CslibFrontier.Foundations.Data.List.IsChain
+public import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Proactive
 public import CslibFrontier.Computability.Circuit.Frontier.Correlation
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.TidyZeroSpace
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.TreeSide
