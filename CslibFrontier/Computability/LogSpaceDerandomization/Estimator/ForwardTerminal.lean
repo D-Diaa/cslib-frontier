@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CandidateScan
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTerminalProc
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTermProc
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowInputSchedule
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTour
 import CslibFrontier.Computability.Catalytic.VertexEqualitySpace
@@ -46,6 +47,8 @@ in its producing group. The comparison requests validity and individual catalyti
   `descriptorVisit_charge` bounds its suspended frames and requests by the group slack.
 * `contribution_runs` routes a descriptor summand through the candidate comparison before
   reading its signed product digits. `contribution_charge` bounds its suspended requests.
+* `scheduledContributionProc` reconstructs the contribution from a row-input request and
+  rejects requests outside their group or digit bounds.
 * `selection_saves`, `descriptor_saves`, and `entry_saves` identify the suspended calls.
 * `system_call_charge` bounds the complete saved frame by the decrease in available space.
 * `systemMeaning` gives the forward evaluator a bounded call semantics with supplied leaf reads.
@@ -802,6 +805,151 @@ variable {m : ℕ}
 /-- Frame the stored row task and environment before the ordinal query. -/
 enc_structure encRow : Row m where
   task : (encRowTaskData (m := m)), environment : (encEnvData 3), query : encKeptVisitInput
+
+section ScheduledContribution
+
+open Cslib.StreamArithmetic (zeroDig)
+
+private def Row.contributionInput (N A : ℕ) (r : Row m) (signal : Fin 2)
+    (p : RowInputContext) : ContributionInput :=
+  let d := r.query.slack
+  let D := Desc.ofNat m N d p.operand
+  ⟨r.query, p.operand, ⟨decide (signal = D.kind.signal),
+    D.negativeTerm r.task.frame.a d, min p.place (A * d)⟩⟩
+
+/-- Check that the schedule selects an in-range descriptor and digit place of this row. -/
+def Row.acceptsContribution (l K N A : ℕ) (r : Row m) (p : RowInputContext) : Bool :=
+  decide (p.call = .descriptor) && decide (p.clock = r.query.budget) &&
+    decide (p.group = r.query.producingGroup) && r.query.validCandidate m l K N &&
+    decide (p.operand < descCount m l N r.query.slack) && decide (p.place ≤ A * r.query.slack)
+
+/-- A request issued by the increment schedule passes the descriptor guard, with a
+fixed enlargement of the incoming place bound. -/
+theorem Row.acceptsContribution_of_savedIncrement (l K N A : ℕ) :
+    ∃ B, ∀ {r : Row m} {p : RowInputContext} {q : RowInputRequest}
+      {z : (RowInputContext.proc m l N true).Z},
+      r.query.validCandidate m l K N = true → p.clock = r.query.budget →
+      p.group = r.query.producingGroup → p.place ≤ A * r.query.slack →
+      (RowInputContext.proc m l N true).Saves p z q → q.call = .descriptor →
+      r.acceptsContribution l K N B (p.step q) = true := by
+  let c := 80 * l + 2 * N + kindCount m + 2
+  refine ⟨A + 2 * c + 4, fun {r p q z} hv hc hg ht hsave hq => ?_⟩
+  obtain ⟨hcall, hclock, hgroup, hindex, hplace⟩ :=
+    RowInputContext.step_descriptor_bounds m l N hsave hq
+  have hd : p.slack = r.query.slack := by
+    simp only [RowInputContext.slack, KeptVisitInput.slack, hc, hg]
+  rw [hd] at hindex hplace
+  have hw : descriptorSumWidth m l N r.query.slack = c * (r.query.slack + 1) := by
+    rw [descriptorSumWidth]
+  have hwidth : descriptorSumWidth m l N r.query.slack ≤ (2 * c) * r.query.slack := by
+    rw [hw, Nat.mul_comm 2 c, Nat.mul_assoc]
+    exact Nat.mul_le_mul_left _ (by have := r.query.slack_pos; omega)
+  have hf : 4 ≤ 4 * r.query.slack := Nat.le_mul_of_pos_right _ r.query.slack_pos
+  have hbound : (p.step q).place ≤ (A + 2 * c + 4) * r.query.slack := by
+    rw [Nat.add_mul, Nat.add_mul]
+    omega
+  simp [Row.acceptsContribution, hcall, hclock, hgroup, hc, hg, hv, hindex, hbound]
+
+variable {Par : Type} {encPar : Par ↪ List Bool} {V : Par → ℕ}
+  {row : Par → Row m} {position : Par → RowInputContext} {signal : Par → Fin 2}
+
+private theorem rowContribution_slack
+    (hr : ComputableInSpace row encPar encRow V) : (fun x => (row x).query.slack) ≼ V := by
+  have hl := (encKeptVisitInput_budget_budget (encRow_query_budget hr)).length_le
+  simp only [encUnary_apply, List.length_replicate] at hl
+  exact (BigOLe.of_le fun x =>
+    dyadicSlack_groups_le (row x).query.budget (row x).query.producingGroup).trans
+      (hl.add (.const 1 _))
+
+private theorem budget_contributionInput (N A : ℕ)
+    (hr : ComputableInSpace row encPar encRow V)
+    (hs : ComputableInSpace signal encPar (encFinite (Fin 2)) V)
+    (hp : ComputableInSpace position encPar encRowInputContext V) :
+    ComputableInSpace (fun x => (row x).contributionInput N A (signal x) (position x))
+      encPar encContributionInput V := by
+  have hq := encRow_query_budget hr
+  have hd := budget_comp_linear KeptVisitInput.slack_space hq
+  have hi := encRowInputContext_operand_budget hp
+  have hD := budget_descOfNat m (budget_const N) hd hi
+  have ht := budget_natMin (encRowInputContext_place_budget hp)
+    (budget_natMul (budget_const A) hd)
+  have hb : (fun x => min (position x).place (A * (row x).query.slack)) ≼ V :=
+    (BigOLe.of_le fun _ => min_le_right ..).trans (.const_mul A (rowContribution_slack hr))
+  exact encContributionInput_mk_budget hq hi
+    (budget_descriptorTermQuery (a := fun x => (row x).task.frame.a)
+      (d := fun x => (row x).query.slack) hD hs ht hb)
+
+private theorem budget_acceptsContribution (l K N A : ℕ)
+    (hr : ComputableInSpace row encPar encRow V)
+    (hp : ComputableInSpace position encPar encRowInputContext V) :
+    ComputableInSpace (fun x => (row x).acceptsContribution l K N A (position x)) encPar encBool
+      V := by
+  have hq := encRow_query_budget hr
+  have hd := budget_comp_linear KeptVisitInput.slack_space hq
+  have hc := encRowInputContext_call_budget hp
+  have htag := budget_finite (encC := encBool) (fun k : RowInputCall => decide (k = .descriptor)) hc
+  have hclock := budget_natEq (budget_unaryToNat (encRowInputContext_clock_budget hp))
+    (budget_unaryToNat (encKeptVisitInput_budget_budget hq))
+  have hgroup := budget_natEq (encRowInputContext_group_budget hp)
+    (encKeptVisitInput_producingGroup_budget hq)
+  have hcandidate := budget_comp_linear (KeptVisitInput.validCandidate_space m l K N) hq
+  have hoperand := budget_natLt (encRowInputContext_operand_budget hp)
+    (budget_descCount m l N hd (rowContribution_slack hr))
+  have hplace := budget_natLe (encRowInputContext_place_budget hp) (budget_natMul (budget_const A) hd)
+  exact budget_boolAnd (budget_boolAnd (budget_boolAnd (budget_boolAnd
+    (budget_boolAnd htag hclock) hgroup) hcandidate) hoperand) hplace
+
+/-- Read a numbered term from the schedule's descriptor coordinates and the selected
+candidate. A malformed request returns zero before invoking any reader. -/
+noncomputable def scheduledContributionProc (l K N A : ℕ)
+    (row : Par → Row m) (position : Par → RowInputContext) (signal : Par → Fin 2)
+    (hr : ComputableInSpace row encPar encRow fun x => (encPar x).length)
+    (hp : ComputableInSpace position encPar encRowInputContext fun x => (encPar x).length)
+    (hs : ComputableInSpace signal encPar (encFinite (Fin 2)) fun x => (encPar x).length) :
+    Proc encPar (encContributionRequest K) (encReply K) encDig :=
+  ((contributionProc K).comap
+    (fun x => (row x).contributionInput N A (signal x) (position x))
+    (budget_contributionInput N A hr hs hp)).guard zeroDig (budget_acceptsContribution l K N A hr hp)
+
+/-- Rejected coordinates return zero with the caller's registers intact. -/
+theorem scheduledContribution_rejects {S : Type} (l K N A : ℕ)
+    (row : Par → Row m) (position : Par → RowInputContext) (signal : Par → Fin 2)
+    (hr : ComputableInSpace row encPar encRow fun x => (encPar x).length)
+    (hp : ComputableInSpace position encPar encRowInputContext fun x => (encPar x).length)
+    (hs : ComputableInSpace signal encPar (encFinite (Fin 2)) fun x => (encPar x).length)
+    (x : Par) (h : (row x).acceptsContribution l K N A (position x) = false)
+    (read : (Request K ⊕ Option (Bool × ℕ)) → S → Reply K × S) (s : S) :
+    ((scheduledContributionProc l K N A row position signal hr hp hs).script x).run read s =
+      (zeroDig, s) := by
+  rw [scheduledContributionProc, Proc.run_guard]
+  simp [h]
+
+/-- Saving a scheduled term certifies the current budget and group, and charges the
+complete request and local frame to that group's slack. -/
+theorem scheduledContribution_saves (l K N A : ℕ)
+    (row : Par → Row m) (position : Par → RowInputContext) (signal : Par → Fin 2)
+    (hr : ComputableInSpace row encPar encRow fun x => (encPar x).length)
+    (hp : ComputableInSpace position encPar encRowInputContext fun x => (encPar x).length)
+    (hs : ComputableInSpace signal encPar (encFinite (Fin 2)) fun x => (encPar x).length) :
+    let k := scheduledContributionProc l K N A row position signal hr hp hs
+    ∃ C : ℕ, ∀ {x z r}, k.Saves x z r →
+      (position x).call = .descriptor ∧ (position x).clock = (row x).query.budget ∧
+      (position x).group = (row x).query.producingGroup ∧
+      (k.enc z).length + (encContributionRequest K r).length + 1 ≤ C * (row x).query.slack := by
+  obtain ⟨C, hC⟩ := contribution_charge m l K N A
+  refine ⟨C, fun {x z r} hsave => ?_⟩
+  let input := (row x).contributionInput N A (signal x) (position x)
+  change (if (row x).acceptsContribution l K N A (position x) then
+    (contributionProc K).Saves input z r else False) at hsave
+  split at hsave
+  · rename_i hvalid
+    simp only [Row.acceptsContribution, Bool.and_eq_true, decide_eq_true_eq] at hvalid
+    obtain ⟨⟨⟨⟨⟨hcall, hclock⟩, hgroup⟩, hcandidate⟩, hoperand⟩, _⟩ := hvalid
+    refine ⟨hcall, hclock, hgroup, ?_⟩
+    exact hC (q := input) hcandidate hoperand (min_le_right ..) hsave
+  · exact hsave.elim
+
+end ScheduledContribution
 
 /-- Reconstructed registers. The modulus and roof are shared by all descendants, while
 failed transitions have no row parameters. -/

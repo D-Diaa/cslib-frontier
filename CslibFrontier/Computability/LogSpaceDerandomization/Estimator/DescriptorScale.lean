@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorSpace
 public import CslibFrontier.Computability.StreamArithmetic.NumProc
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
@@ -26,6 +27,8 @@ factors are powers of two. The sign of a contribution is handled separately.
 
 * `midScaleDigit_value` and `budget_midScaleDigit`: the factor of a product midpoint.
 * `descriptorScaleDigit_space`: the coefficient digit is a native arithmetic leaf.
+* `budget_numberedDescriptorScaleDigit`: compute that digit from the descriptor number and
+  the row and group registers.
 * `descriptorScaleDigit_value`: the output stream agrees with the coefficient in the
   increment unit, for an admissible descriptor.
 -/
@@ -145,6 +148,65 @@ theorem descriptorScaleDigit_space (ζBits margin : ℕ) :
         (budget_twoPow (budget_natAdd hshift ho₁) (.add hshiftb ho₁b)))
   exact budget_constDig htop hbot (budget_unaryToNat htU)
     (by simpa only [encUnary_apply, List.length_replicate] using htU.length_le)
+
+/-- Compute the descriptor's coefficient digit in the common register budget. The unary clock
+bounds the walk length, and the unary slack bounds the biased offset. The binary frame exponent
+and digit place need bounds on their values for the conversion to unary. -/
+private theorem budget_descriptorScaleDigit {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
+    {m : ℕ} (walk ζBits margin : ℕ) {D : α → Desc m} {P a M d t : α → ℕ}
+    (hD : ComputableInSpace D enc encDesc S)
+    (hP : ComputableInSpace P enc encNat S) (ha : ComputableInSpace a enc encNat S)
+    (hM : ComputableInSpace M enc encUnary S) (hd : ComputableInSpace d enc encUnary S)
+    (ht : ComputableInSpace t enc encNat S) (haSize : a ≼ S) (htSize : t ≼ S)
+    (hoffset : ∀ x, (D x).offset ≤ 2 * d x) :
+    ComputableInSpace
+      (fun x => descriptorScaleDigit ζBits margin
+        ((D x).scaleQuery (P x) (a x) walk (M x) (d x) (t x))) enc encDig S := by
+  have hdSize : d ≼ S := by
+    simpa only [encUnary_apply, List.length_replicate] using hd.length_le
+  have hMSize : M ≼ S := by
+    simpa only [encUnary_apply, List.length_replicate] using hM.length_le
+  have hk := budget_descExponent hD ha (budget_unaryToNat hd)
+  have hkSize : (fun x => (D x).exponent (a x) (d x)) ≼ S := by
+    refine (BigOLe.of_le (v := fun x => a x + 2 * d x) fun x => ?_).trans
+      (haSize.add (.const_mul 2 hdSize))
+    exact (Nat.sub_le ..).trans (Nat.add_le_add_left (hoffset x) _)
+  have hsteps := budget_descSteps hD (budget_const walk) ha (budget_unaryToNat hM)
+    (budget_unaryToNat hd)
+  have hstepsSize : (fun x => (D x).steps walk (a x) (M x) (d x)) ≼ S := by
+    refine (BigOLe.of_le (v := fun x => 2 * (walk * M x)) fun x => ?_).trans
+      (.const_mul 2 (.const_mul walk hMSize))
+    exact Nat.mul_le_mul_left _ (Nat.mul_le_mul_left _ (Nat.sub_le ..))
+  have hprep : ComputableInSpace (fun x => ((D x).line (a x) (d x)).isNone) enc encBool S :=
+    (budget_finite (encC := encBool) (fun κ : DescKind (Fin (m + 1)) => (κ.line 0).isNone)
+      (encDesc_kind_budget hD)).of_enc_eq fun x => by
+        simp only [Desc.line]
+        generalize (D x).kind = κ
+        cases κ <;> rfl
+  have toUnary : ComputableInSpace id encNat encUnary id := of_inO ComputableInO.natToUnary
+  exact budget_comp_linear (descriptorScaleDigit_space ζBits margin)
+    (encDescriptorScaleQuery_mk_budget hP (budget_comp (g := id) toUnary ha haSize)
+      (budget_comp (g := id) toUnary hk hkSize) hd
+      (budget_comp (g := id) toUnary hsteps hstepsSize) hprep
+      (budget_comp (g := id) toUnary ht htSize))
+
+/-- Decode the binary descriptor number in a positive-slack group and compute its coefficient
+digit. Decoding bounds the biased offset by twice the slack. Only the binary digit place and
+frame exponent need separate value bounds. -/
+theorem budget_numberedDescriptorScaleDigit {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
+    (m N walk ζBits margin : ℕ) {i P a M d t : α → ℕ}
+    (hi : ComputableInSpace i enc encNat S)
+    (hP : ComputableInSpace P enc encNat S) (ha : ComputableInSpace a enc encNat S)
+    (hM : ComputableInSpace M enc encUnary S) (hd : ComputableInSpace d enc encUnary S)
+    (ht : ComputableInSpace t enc encNat S) (haSize : a ≼ S) (htSize : t ≼ S)
+    (hpos : ∀ x, 0 < d x) :
+    ComputableInSpace
+      (fun x => descriptorScaleDigit ζBits margin
+        ((Desc.ofNat m N (d x) (i x)).scaleQuery (P x) (a x) walk (M x) (d x) (t x)))
+      enc encDig S :=
+  budget_descriptorScaleDigit walk ζBits margin
+    (budget_descOfNat m (budget_const N) (budget_unaryToNat hd) hi)
+    hP ha hM hd ht haSize htSize fun x => (Nat.mod_lt _ (by have := hpos x; omega)).le
 
 private theorem rate_div_ratio (a k : ℕ) :
     rate k / rate a = (2 : ℝ) ^ (4 * (a - k)) / 2 ^ (4 * (k - a)) := by

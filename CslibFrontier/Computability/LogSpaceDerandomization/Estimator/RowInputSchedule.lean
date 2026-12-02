@@ -36,6 +36,8 @@ stay in the group that produced them.
 
 * `RowInputContext.proc_saves`: the saved frame and child request fit in the decrease
   of the estimator stack budget.
+* `RowInputContext.step_descriptor_bounds`: the descriptor request decodes to an index and
+  a digit place inside the summation bounds.
 * `RowInputContext.run_spec`: the two scans compute an input digit with the supplied leaves.
 * `RowInputContext.computableInSpace_run`: the shared evaluator realizes the two scans.
 -/
@@ -144,7 +146,7 @@ end RowInputRequest
 namespace RowInputContext
 
 /-- The slack of the context's group. -/
-def slack (p : RowInputContext) : ℕ := dyadicSlack (groups p.clock) p.group
+@[expose] def slack (p : RowInputContext) : ℕ := dyadicSlack (groups p.clock) p.group
 
 /-- Reconstruct the coordinates of the next reader. The root request has no offset,
 and uses the input's initial place. -/
@@ -324,6 +326,27 @@ private theorem saved_increment_group (m l N C : ℕ)
   cases r with
   | none => exact ⟨rfl, .inr rfl⟩
   | some r => exact ⟨rfl, .inl rfl⟩
+
+/-- A suspended descriptor request keeps the row's budget and group. The decoded index
+and place fit the summation bound. -/
+theorem step_descriptor_bounds (m l N : ℕ) {p : RowInputContext} {q : RowInputRequest}
+    {z : (proc m l N true).Z} (h : (proc m l N true).Saves p z q)
+    (hq : q.call = .descriptor) :
+    let child := p.step q
+    child.call = .descriptor ∧ child.clock = p.clock ∧ child.group = p.group ∧
+      child.operand < descCount m l N p.slack ∧
+      child.place ≤ p.place + descriptorSumWidth m l N p.slack + 4 := by
+  obtain ⟨r, hr, rfl⟩ := h
+  have hr' : (descriptorIncrementProc m l N).Saves (incrementParameters p) z r := hr
+  rcases ((descriptorIncrementProc_saves m l N).choose_spec hr').2 with rfl | ⟨i, hi, t, ht, hplace, _⟩
+  · cases hq
+  · have hoffset : (RowInputRequest.incrementAsk r).offset = r := rfl
+    change (IndexedDigitOffset.decodeRequest p.place r) = some (i, t) at ht
+    change i < descCount m l N p.slack at hi
+    change t ≤ p.place + descriptorSumWidth m l N p.slack + 4 at hplace
+    dsimp only [step]
+    rw [hoffset, ht, hq]
+    exact ⟨rfl, rfl, rfl, hi, hplace⟩
 
 /-- Every arithmetic call releases at least one group-slack charge in the estimator stack.
 The local frame, saved child request and delimiter take space linear in that charge. -/

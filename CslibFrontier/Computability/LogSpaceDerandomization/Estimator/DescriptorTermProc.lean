@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorScale
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcGuard
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcAnswer
@@ -69,6 +70,27 @@ private def lineNegative {S : Type} : Option (LineIx S) → Bool
 /-- Whether the descriptor sign and the sign of its line give a negative contribution. -/
 def Desc.negativeTerm {m : ℕ} (D : Desc m) (a d : ℕ) : Bool :=
   D.sign == lineNegative (D.line a d)
+
+/-- Reconstruct the local inclusion flag and sign from the descriptor kind and sign bit.
+The digit place is unary in the multiplication input. -/
+theorem budget_descriptorTermQuery {α : Type} {enc : α ↪ List Bool} {S : α → ℕ} {m : ℕ}
+    {D : α → Desc m} {a d t : α → ℕ} {ν : α → Fin 2}
+    (hD : ComputableInSpace D enc encDesc S)
+    (hν : ComputableInSpace ν enc (encFinite (Fin 2)) S)
+    (ht : ComputableInSpace t enc encNat S) (htb : t ≼ S) :
+    ComputableInSpace
+      (fun x => (⟨decide (ν x = (D x).kind.signal), (D x).negativeTerm (a x) (d x), t x⟩ :
+        DescriptorTermQuery)) enc encDescriptorTermQuery S := by
+  have hk := encDesc_kind_budget hD
+  have he := budget_finite (encC := encBool)
+    (fun p : DescKind (Fin (m + 1)) × Fin 2 => decide (p.2 = p.1.signal)) (budget_prod hk hν)
+  have hn := budget_finite (encC := encBool)
+    (fun p : DescKind (Fin (m + 1)) × Bool => p.2 == decide (p.1 = .neg))
+    (budget_prod hk (encDesc_sign_budget hD))
+  have hu := budget_comp (of_inO ComputableInO.natToUnary) ht htb
+  refine (encDescriptorTermQuery_mk_budget he hn hu).of_enc_eq ?_
+  intro x
+  cases hk' : (D x).kind <;> simp [Desc.negativeTerm, Desc.line, hk', DescKind.line, lineNegative]
 
 /-- The product of the coefficient at operand zero and the port value at operand one. -/
 def descriptorProductExpr : NumExpr Bool := .mul (.leaf false) (.leaf true)

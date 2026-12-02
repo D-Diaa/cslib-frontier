@@ -48,7 +48,8 @@ enc_structure encDescriptorIncrementQuery : DescriptorIncrementQuery where
   slack : encUnary, place : encNat
 
 /-- A width for the sum residue that covers the logarithm of the descriptor count. -/
-def descriptorSumWidth (m l N d : ℕ) : ℕ := (80 * l + 2 * N + kindCount m + 2) * (d + 1)
+@[expose] def descriptorSumWidth (m l N d : ℕ) : ℕ :=
+  (80 * l + 2 * N + kindCount m + 2) * (d + 1)
 
 private theorem descCount_le_width (m l N d : ℕ) : descCount m l N d ≤
     2 ^ descriptorSumWidth m l N d := by

@@ -860,6 +860,21 @@ example :
   intro _
   simp [ForwardTerminal.ContributionInput.compare, ForwardTerminal.ContributionInput.summandCandidate]
 
+open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace in
+-- A descriptor request cannot move to the preceding group. On rejection the operand
+-- reader makes no changes to either shared register.
+example :
+    let row (_ : Unit) : ForwardTerminal.Row 3 := ⟨storedBin, env, ⟨2, 1, 0⟩⟩
+    let position (_ : Unit) : RowInputContext := ⟨2, 0, 4, .descriptor, 0⟩
+    let signal (_ : Unit) : Fin 2 := 0
+    let k := ForwardTerminal.scheduledContributionProc (encPar := encUnit) 0 1 2 8
+      row position signal (budget_const _) (budget_const _) (budget_const _)
+    (k.script ()).run (fun _ (s : ℕ × Bool) => (.inr (toDig 1), s.1 + 1, !s.2)) (5, true) =
+      (zeroDig, 5, true) := by
+  dsimp only
+  apply ForwardTerminal.scheduledContribution_rejects
+  decide
+
 -- The budget bound is strict. An open bin takes the plain row branch.
 example :
     storedBin.estimateRequest 3 3 1 80 env 0 4 = none ∧
