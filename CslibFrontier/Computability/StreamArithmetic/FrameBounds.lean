@@ -248,29 +248,16 @@ variable {encQ : Option ℕ ↪ List Bool} (encB : Dig ↪ List Bool)
 private theorem length_prefixProc_le_place {K : ℕ} {z : (prefixProc encB hQ).Z} {q : Option ℕ}
     (h : (prefixProc encB hQ).Saves K z q) :
     ((prefixProc encB hQ).enc z).length ≤ 6 * K + 40 := by
-  obtain ⟨r, i, -, hi, hr, hz⟩ := Proc.saves_forRange_cases h
-  have hi' : i < K + 1 := hi
-  have hr' : r < 2 ^ (i + 4) := by
-    have h₁ : r + 12 ≤ 12 * 2 ^ i := hr
-    rw [pow_add]
-    omega
-  have h₁ := length_encNat_le hr'
-  have h₂ := length_encNat_le_self i
-  rcases hz with ⟨-, hz⟩ | ⟨z', -, hz⟩
-  · refine hz.le.trans ?_
-    omega
-  · have h₃ : ((prefixRound encB hQ).enc z').length = 0 := rfl
-    refine hz.le.trans ?_
-    omega
+  obtain ⟨i, hi, -, hz⟩ := prefixProc_saves encB hQ h
+  exact hz.trans (by omega)
 
 /-- The places that the procedure of a prefix asks for. -/
 private theorem place_le_of_saves_prefixProc {K : ℕ} {z : (prefixProc encB hQ).Z} {j : ℕ}
     (h : (prefixProc encB hQ).Saves K z (some j)) : j ≤ K := by
-  obtain ⟨r, i, z', -, hi, -, h, -⟩ := Proc.saves_forRange h (by simp)
-  have h' : some j = some i := h
-  have hi' : i < K + 1 := hi
-  simp only [Option.some.injEq] at h'
-  omega
+  obtain ⟨i, hi, hq, -⟩ := prefixProc_saves encB hQ h
+  rcases hq with hn | hs
+  · contradiction
+  · simpa only [← Option.some.inj hs] using hi
 
 theorem length_alphaProc_le_place {k t : ℕ} {z : (alphaProc encB hQ).Z} {q : Option ℕ}
     (h : (alphaProc encB hQ).Saves (k, t) z q) :

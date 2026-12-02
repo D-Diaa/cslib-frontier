@@ -2987,6 +2987,7 @@ public import CslibFrontier.Crypto.Computational.RabinFactoring
 public import CslibFrontier.Foundations.BooleanAnalysis.Tribes
 public import CslibFrontier.Foundations.Data.BitString.PartialAssignment
 public import CslibFrontier.Computability.WordRAM.PointerMachine.Representation
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowAccess
 public import CslibFrontier.DataStructure.FusionTree.WordRAM.MSBProgram
 public import CslibFrontier.Privacy.DifferentialPrivacy.DiscreteLaplace
 public import CslibFrontier.Logics.FirstOrder.EhrenfeuchtFraisse.Basic

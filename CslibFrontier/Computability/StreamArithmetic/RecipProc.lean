@@ -233,13 +233,13 @@ end Budget
 /-- The procedure of a digit of the constant coefficient. -/
 noncomputable def alphaProc : Proc (encPair encUnary encUnary) encQ encB encB :=
   ((prefixProc encB hQ).comap (encP' := encPair encUnary encUnary) (fun x => recipCutoff x.1)
-    (budget_cutoff (fst _ _)).1).map (fun x => alphaDig x.1.1 x.1.2 x.2)
+    (budget_cutoff (fst _ _)).1).map (fun ((k, t), acc) => alphaDig k t acc)
       (budget_alphaDig encB (fst _ _).fst' (fst _ _).snd' (snd _ _))
 
 /-- The procedure of a digit of the linear coefficient. -/
 noncomputable def betaProc : Proc (encPair encUnary encUnary) encQ encB encB :=
   ((prefixProc encB hQ).comap (encP' := encPair encUnary encUnary) (fun x => recipCutoff x.1)
-    (budget_cutoff (fst _ _)).1).map (fun x => betaDig x.1.1 x.1.2 x.2)
+    (budget_cutoff (fst _ _)).1).map (fun ((k, t), acc) => betaDig k t acc)
       (budget_betaDig encB (fst _ _).fst' (fst _ _).snd' (snd _ _))
 
 section Run
@@ -254,7 +254,7 @@ theorem run_alphaProc (k t : ℕ) (hpos : 0 < intPrefix (fun j => (x j).val) (re
     ((alphaProc encB hQ).script (k, t)).run oracle s =
       (toDig (ratStream (recipAlpha (fun j => (x j).val) k) t), s) := by
   rw [alphaProc, Proc.script_map, Script.run_bind, Script.run_ret, Proc.script_comap,
-    run_prefixProc encB hQ hx hn]
+    run_prefixProc encB hQ _ (fun j _ => hx j) hn]
   refine Prod.ext (Subtype.ext ?_) rfl
   rw [toDig_val (ratStream_isSignedStream hr t)]
   exact alphaDig_val (shiftPrefix_cast x _) hpos t hr
@@ -265,7 +265,7 @@ theorem run_betaProc (k t : ℕ) (hpos : 0 < intPrefix (fun j => (x j).val) (rec
     ((betaProc encB hQ).script (k, t)).run oracle s =
       (toDig (ratStream (recipBeta (fun j => (x j).val) k) t), s) := by
   rw [betaProc, Proc.script_map, Script.run_bind, Script.run_ret, Proc.script_comap,
-    run_prefixProc encB hQ hx hn]
+    run_prefixProc encB hQ _ (fun j _ => hx j) hn]
   refine Prod.ext (Subtype.ext ?_) rfl
   rw [toDig_val (ratStream_isSignedStream hr t)]
   exact betaDig_val (shiftPrefix_cast x _) hpos t hr
@@ -295,7 +295,8 @@ variable {encQ : Option ℕ ↪ List Bool} (encB : Dig ↪ List Bool)
 /-- A round of a scan: read the digit at the distance `i` to the place `K`. -/
 noncomputable def scanRound :
     Proc (encPair encNat (encPair encNat encNat)) encQ encB encNat :=
-  Proc.ask (fun x => some (x.1 - x.2.2)) (fun x => (2 * x.1.2.1 + digNat x.2) % 2048)
+  Proc.ask (fun (place, _, distance) => some (place - distance))
+    (fun ((_, acc, _), digit) => (2 * acc + digNat digit) % 2048)
     (budget_comp_linear hQ (budget_natSub (fst _ _) (snd _ _).snd'))
     (budget_natMod (budget_natAdd (budget_natMul (budget_const 2) (fst _ _).snd'.fst')
       (budget_finite digNat (snd _ _))) (budget_const 2048))

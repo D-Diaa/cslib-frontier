@@ -67,7 +67,7 @@ variable {encQ : Option ℕ ↪ List Bool} (encB : Dig ↪ List Bool)
 /-- A round: read a digit. -/
 noncomputable def prefixRound :
     Proc (encPair encNat (encPair encNat encNat)) encQ encB encNat :=
-  Proc.ask (fun x => some x.2.2) (fun x => 2 * x.1.2.1 + digNat x.2)
+  Proc.ask (fun (_, _, place) => some place) (fun ((_, acc, _), digit) => 2 * acc + digNat digit)
     (budget_comp_linear hQ (snd _ _).snd')
     (budget_natAdd (budget_natMul (budget_const 2) (fst _ _).snd'.fst')
       (budget_finite digNat (snd _ _)))
@@ -87,10 +87,11 @@ noncomputable def prefixProc : Proc encNat encQ encB encNat :=
 
 /-- **The procedure computes the prefix.** -/
 theorem run_prefixProc {σ : Type} {oracle : Option ℕ → σ → Dig × σ} {s : σ} {x : ℕ → Dig}
-    (hx : ∀ j, oracle (some j) s = (x j, s)) (hn : (oracle none s).2 = s) (K : ℕ) :
+    (K : ℕ) (hx : ∀ j ≤ K, oracle (some j) s = (x j, s)) (hn : (oracle none s).2 = s) :
     ((prefixProc encB hQ).script K).run oracle s = (shiftPrefix x (K + 1), s) := by
-  rw [prefixProc, Proc.run_forRange (g := fun r i => 2 * r + digNat (x i)) hn K fun r i _ _ => by
-    simp only [prefixRound, Proc.ask, Script.run_ask, Script.run_ret, hx]]
+  rw [prefixProc, Proc.run_forRange (g := fun r i => 2 * r + digNat (x i)) hn K fun r i _ hi => by
+    have hi' : i ≤ K := Nat.lt_succ_iff.mp hi
+    simp only [prefixRound, Proc.ask, Script.run_ask, Script.run_ret, hx i hi']]
   refine Prod.ext ?_ rfl
   have h (n : ℕ) : (List.range' 0 n).foldl (fun r i => 2 * r + digNat (x i)) 0 =
       shiftPrefix x n := by
@@ -101,24 +102,33 @@ theorem run_prefixProc {σ : Type} {oracle : Option ℕ → σ → Dig × σ} {s
         show 0 + 1 * n = n by omega]
   exact h _
 
+/-- The saved frame is linear in the current digit place. A suspended request
+is either a digit at that place or the no-op between two rounds. -/
+theorem prefixProc_saves {K : ℕ} {z : (prefixProc encB hQ).Z} {q : Option ℕ}
+    (h : (prefixProc encB hQ).Saves K z q) :
+    ∃ i ≤ K, (q = none ∨ q = some i) ∧ ((prefixProc encB hQ).enc z).length ≤ 6 * i + 40 := by
+  obtain ⟨r, i, -, hi, hr, h⟩ := Proc.saves_forRange_cases h
+  have hr' : r < 2 ^ (i + 4) := by
+    have h₁ : r + 12 ≤ 12 * 2 ^ i := hr
+    rw [pow_add]
+    omega
+  have h₁ : (encNat r).length ≤ i + 4 := by
+    rw [length_encNat_eq_size]
+    exact Nat.size_le.2 hr'
+  have h₂ := length_encNat_le_self i
+  refine ⟨i, by omega, ?_⟩
+  rcases h with ⟨hq, hz⟩ | ⟨z', hq, hz⟩
+  · exact ⟨.inl hq, hz.le.trans (by omega)⟩
+  · have h₃ : ((prefixRound encB hQ).enc z').length = 0 := rfl
+    exact ⟨.inr hq, hz.le.trans (by omega)⟩
+
 /-- The length of the saved frames is linear in the requested place. -/
 theorem length_prefixProc_le {K : ℕ} {z : (prefixProc encB hQ).Z} {j : ℕ}
     (h : (prefixProc encB hQ).Saves K z (some j)) :
     ((prefixProc encB hQ).enc z).length ≤ 6 * j + 40 := by
-  obtain ⟨r, i, z', -, hi, hr, h, hz⟩ := Proc.saves_forRange h (by simp)
-  obtain rfl : j = i := by
-    have h' : some j = some i := h
-    simpa using h'
-  have hr' : r < 2 ^ (j + 4) := by
-    have h₁ : r + 12 ≤ 12 * 2 ^ j := hr
-    rw [pow_add]
-    omega
-  have h₁ : (encNat r).length ≤ j + 4 := by
-    rw [length_encNat_eq_size]
-    exact Nat.size_le.2 hr'
-  have h₂ := length_encNat_le_self j
-  have h₃ : ((prefixRound encB hQ).enc z').length = 0 := rfl
-  refine hz.le.trans ?_
-  omega
+  obtain ⟨i, -, hq, hlen⟩ := prefixProc_saves encB hQ h
+  rcases hq with hnone | hsome
+  · contradiction
+  · exact (Option.some.inj hsome).symm ▸ hlen
 
 end Cslib.StreamArithmetic

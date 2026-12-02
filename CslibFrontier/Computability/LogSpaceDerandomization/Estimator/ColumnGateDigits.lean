@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowOutputDigits
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowAccess
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorRow
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductVisit
 public import CslibFrontier.Computability.StreamArithmetic.ScoreRank

@@ -7,6 +7,7 @@ import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.BinOutputDi
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ClampedEntry
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DetectorLineDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetentionInputProc
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowAccess
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 
 /-! # Boundary checks for the estimator's signed-digit retention comparison -/
@@ -21,7 +22,7 @@ example :
       Cslib.polynomialPrepCutoff4 (1 : ℝ) (2 / 5) = 0 ∧
       Cslib.polynomialAuxCutoff4 (1 : ℝ) (2 / 5) 0 = 1 := by
   have h : RowAccessClass.correction.Admits 1 (2 / 5) 0 := by
-    norm_num [RowAccessClass.Admits]
+    norm_num [RowAccessClass.Admits, RowAccessClass.entryThreshold, RowAccessClass.rankThreshold]
   exact ⟨h, Cslib.polynomialPrepCutoff4_eq_zero (by norm_num) (by norm_num),
     RowAccessClass.auxiliary_one_of_correction (by norm_num) (by norm_num) (by norm_num) h⟩
 
@@ -47,9 +48,32 @@ example :
   intro entry pos
   constructor
   · apply RowAccessClass.position_eq_some_iff.mpr
-    exact ⟨by rfl, by norm_num [entry, RowAccessClass.Admits]⟩
+    refine ⟨rfl, ?_⟩
+    norm_num [entry, RowAccessClass.Admits, RowAccessClass.entryThreshold,
+      RowAccessClass.rankThreshold]
   · rw [RowAccessClass.position]
     rfl
+
+-- A prefix tying the strict entry cutoff is rejected. Increasing that prefix admits the port
+-- with the same rank prefix. Both executions restore the caller.
+example :
+    let c := RowAccessClass.correction
+    let read (place : ℕ) (rank : Bool) (j : ℕ) :=
+      if rank then zeroDig else unitBitDigit place j
+    let oracle (place : ℕ) (q : Option (Bool × ℕ)) (s : Bool) :=
+      (q.elim zeroDig (fun (rank, j) => read place rank j), s)
+    ((c.exposureProc (4 / 3) 0 4).script ()).run (oracle 4) true = (false, true) ∧
+      ((c.exposureProc (4 / 3) 0 4).script ()).run (oracle 3) false = (true, false) := by
+  intro c read oracle
+  constructor
+  · rw [RowAccessClass.run_exposureProc c (by norm_num) 0 4 (read 4) _ _ (fun _ _ _ => rfl) rfl]
+    norm_num [c, read, RowAccessClass.Admits, RowAccessClass.entryThreshold,
+      RowAccessClass.rankThreshold, streamPrefix, Finset.sum_range_succ, unitBitDigit, toDig,
+      zeroDig]
+  · rw [RowAccessClass.run_exposureProc c (by norm_num) 0 4 (read 3) _ _ (fun _ _ _ => rfl) rfl]
+    norm_num [c, read, RowAccessClass.Admits, RowAccessClass.entryThreshold,
+      RowAccessClass.rankThreshold, streamPrefix, Finset.sum_range_succ, unitBitDigit, toDig,
+      zeroDig]
 
 -- A floor digit is one only at the sum of the floor shift and the input-unit exponent.
 example :
