@@ -69,7 +69,7 @@ from the solution by more than `1 / 32`. -/
   ∀ (L P : ℕ) [Fact P.Prime] (B : HierarchyBase HP), 3 ≤ L → B.n ≤ 2 ^ L →
     2 ^ (c.field * L) < P → P ≤ 2 ^ (c.field * L + 1) →
     ∃ (h0 : B.size 0 ≤ P) (hL : B.size L ≤ P), ∀ (q e : Fin (B.size 0) → ℝ),
-      (1 - B.matrix) *ᵥ q = e → 0 ≤ q → q ≤ 1 → 0 ≤ e → e ≤ 1 → ∀ x : Fin (B.size 0),
+      (1 - B.matrix) *ᵥ q = e → 0 ≤ q → q ≤ 1 → 0 ≤ e → ∀ x : Fin (B.size 0),
       let z := B.embed P L hL (primary B x L)
       let R : Finset (Environment P 3) := {σ | (startTask P L).frame.X (copyBase P HP) σ z}
       R.Nonempty ∧ (#{σ ∈ R | 1 / 32 < |q x - (estimates (c.toParams L) B
@@ -262,8 +262,8 @@ theorem three_quarters_startEstimate (hv : c.Valid HP) (a : α) :
   have hlin : (1 - B.matrix) *ᵥ (F.potential a ∘ cst) = F.reward a ∘ cst :=
     (one_sub_submatrix_mulVec (finCongr hs) (F.matrix a) (F.potential a)).trans
       (congrArg (· ∘ finCongr hs) (F.one_sub_mulVec_potential a))
-  have he01 (y : Fin (F.dim a)) : 0 ≤ F.reward a y ∧ F.reward a y ≤ 1 := by
-    rcases F.reward_eq_zero_or_one a y with h | h <;> rw [h] <;> norm_num
+  have he0 (y : Fin (F.dim a)) : 0 ≤ F.reward a y := by
+    rcases F.reward_eq_zero_or_one a y with h | h <;> simp [h]
   have hpot := F.potential_mem_Icc a
   have hx : (primary B x L).val = F.startCopy HP a := by
     rw [primary_val]
@@ -283,7 +283,7 @@ theorem three_quarters_startEstimate (hv : c.Valid HP) (a : α) :
       · rw [HierarchyBase.exists_embed_iff, not_lt] at hy
         exact hs.symm.le.trans hy
   have key := h (F.potential a ∘ cst) (F.reward a ∘ cst) hlin (fun y => hpot.1 _)
-    (fun y => hpot.2 _) (fun y => (he01 _).1) (fun y => (he01 _).2) x
+    (fun y => hpot.2 _) (fun y => he0 (cst y)) x
   refine ⟨hx ▸ (primary B x L).isLt.trans_le hL, ?_⟩
   simp only [hz, hrew] at key
   exact key

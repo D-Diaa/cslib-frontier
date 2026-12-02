@@ -15,9 +15,11 @@ import CslibFrontier.Computability.LogSpaceDerandomization.RootMetric.Conditioni
 /-!
 # The estimate of the reward at one vertex
 
-At a budget and a field that are exponential in the logarithm of the number of vertices only, the
-estimate of the reward of a late stage, at the primary copy of a vertex, is close to the solution of
-`(1 - S) p = e` for most environments that retain this copy.
+For a base matrix with at most `2 ^ L` vertices, the estimator budget is linear in `L` and the
+field size is exponential in `L`. At the primary copy of a vertex in the final stage, the reward
+estimate is within `1 / 32` of the solution of `(1 - S) q = e` in at least three quarters of the
+environments that retain this copy. The conditioning argument uses the fourth-moment bound of
+this estimator with fixed tolerances.
 
 ## Main results
 
@@ -26,7 +28,8 @@ estimate of the reward of a late stage, at the primary copy of a vertex, is clos
 ## References
 
 * [OpenAI, *Exact Derandomization of Logarithmic Space: L = RL = BPL*][OpenAI2026LogSpace],
-  Sections 7–8 (preprint, not peer reviewed).
+  Sections 7–8 for the estimator and Section 12.2, Lemma 12.2, for conditioning at one vertex
+  (preprint, not peer reviewed).
 -/
 
 public section
@@ -71,16 +74,26 @@ structure StartParams where
   roof := (1 + c.budget) * L
   pad := c.pad
 
+/-- The right hand side is at most one if the solution is in the unit interval. -/
+private theorem le_one_of_sub_mulVec_eq {V : Type*} [Fintype V] [DecidableEq V]
+    {S : Matrix V V ℝ} (hS : ∀ x y, 0 ≤ S x y) {q e : V → ℝ} (hq : (1 - S) *ᵥ q = e) (hq0 : 0 ≤ q)
+    (hq1 : q ≤ 1) : e ≤ 1 := by
+  rw [← hq, sub_mulVec, one_mulVec]
+  exact (sub_le_self _ fun a => sum_nonneg fun b _ => mul_nonneg (hS a b) (hq0 b)).trans hq1
+
 open Classical in
 /-- **The estimate at one vertex.** For constants `c` that depend on the hierarchy parameters only:
-if a matrix has at most `2 ^ L` vertices and `P` is a prime between `2 ^ (c.field * L)` and twice
-this number, then at most a quarter of the environments that retain the primary copy of a vertex
-have an estimate that that differs from the solution by more than `1 / 32`. -/
+let `3 ≤ L`, let `S` be a strictly upper triangular, nonnegative, substochastic matrix with at most
+`2 ^ L` vertices, let `P` be a prime with `2 ^ (c.field * L) < P ≤ 2 ^ (c.field * L + 1)`, and let
+`(1 - S) q = e` with `0 ≤ q ≤ 1` and `0 ≤ e`. Then the vertices of the stages `0` and `L` fit into
+the field, and for every vertex `x` some environment retains its primary copy at stage `L`, and at
+most a quarter of the environments that retain it have an estimate, at the budget
+`8 * c.budget * L`, that differs from `q x` by more than `1 / 32`. -/
 theorem exists_start_estimate (HP : FourthRootHierarchyParams 16 1 16 32 8) : ∃ c : StartParams,
     ∀ (L P : ℕ) [Fact P.Prime] (B : HierarchyBase HP), 3 ≤ L → B.n ≤ 2 ^ L →
       2 ^ (c.field * L) < P → P ≤ 2 ^ (c.field * L + 1) →
       ∃ (h0 : B.size 0 ≤ P) (hL : B.size L ≤ P), ∀ (q e : Fin (B.size 0) → ℝ),
-        (1 - B.matrix) *ᵥ q = e → 0 ≤ q → q ≤ 1 → 0 ≤ e → e ≤ 1 → ∀ x : Fin (B.size 0),
+        (1 - B.matrix) *ᵥ q = e → 0 ≤ q → q ≤ 1 → 0 ≤ e → ∀ x : Fin (B.size 0),
         let z := B.embed P L hL (primary B x L)
         let R : Finset (Environment P 3) := {σ | (startTask P L).frame.X (copyBase P HP) σ z}
         R.Nonempty ∧ (#{σ ∈ R | 1 / 32 < |q x - (estimates (c.toParams L) B
@@ -106,7 +119,8 @@ theorem exists_start_estimate (HP : FourthRootHierarchyParams 16 1 16 32 8) : �
           nlinarith [Nat.mul_le_mul_left r hl]
       _ ≤ P := hP.le
   refine ⟨hsize 0 (Nat.zero_le _), hsize L le_rfl, ?_⟩
-  intro q e hq hq0 hq1 he0 he1 x z R
+  intro q e hq hq0 hq1 he0 x z R
+  have he1 := le_one_of_sub_mulVec_eq B.nonneg hq hq0 hq1
   have hroof : 2 ^ ((1 + D) * L) ≤ P :=
     (Nat.pow_le_pow_right (by norm_num) (Nat.mul_le_mul_right L (by omega))).trans hP.le
   let Hz : Horizon P := ⟨(1 + D) * L, 0, hroof, (Fact.out : P.Prime).pos⟩
@@ -150,7 +164,7 @@ theorem exists_start_estimate (HP : FourthRootHierarchyParams 16 1 16 32 8) : �
   refine ⟨hne, ?_⟩
   have hcard : (0 : ℝ) < #R := by exact_mod_cast hne.card_pos
   have hfar := sub_rewardVec_mem_Icc hfit (hsize 0 (Nat.zero_le _)) hq hq0 hq1 x
-  have hn8 : (B.n : ℝ) * ((2 : ℝ) ^ 3)⁻¹ ^ L ≤ 1 / 64 := by
+  have hbias : (B.n : ℝ) * ((2 : ℝ) ^ 3)⁻¹ ^ L ≤ 1 / 64 := by
     have h1 : (B.n : ℝ) ≤ 2 ^ L := by exact_mod_cast hn
     have h2 : ((2 : ℝ) ^ 3)⁻¹ ^ L = (2 ^ L)⁻¹ * ((4 : ℝ)⁻¹) ^ L := by
       rw [inv_pow, ← inv_pow 2 L, ← mul_pow, ← inv_pow]; norm_num
@@ -169,7 +183,7 @@ theorem exists_start_estimate (HP : FourthRootHierarchyParams 16 1 16 32 8) : �
     obtain ⟨hσR, hσ'⟩ := mem_filter.1 hσ
     refine mem_filter.2 ⟨hσR, ?_⟩
     have h1 : q x - w z ∈ Set.Icc 0 _ := hfar
-    have h2 : |q x - w z| ≤ 1 / 64 := by rw [abs_of_nonneg h1.1]; exact h1.2.trans hn8
+    have h2 : |q x - w z| ≤ 1 / 64 := by rw [abs_of_nonneg h1.1]; exact h1.2.trans hbias
     have h4 := abs_sub_le (q x) (w z) (E σ z)
     linarith
   have hallow : (P : ℝ) * (Cb * allowance A M ((startTask P L).rank HP.k) L L) ^ 4 ≤
