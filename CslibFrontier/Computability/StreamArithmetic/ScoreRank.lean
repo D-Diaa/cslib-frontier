@@ -59,7 +59,7 @@ theorem scoreWord_eq_zero {x : ℕ → Dig} (hx : streamVal (fun j => (x j).val)
 
 /-- Scan the positive words downwards. A bucket supplies the number of sources at its word.
 The residual rank falls by that number before visiting the next word. -/
-def scoreBucketScan (count : ℕ → ℕ) : ℕ → ℕ → ℕ
+@[expose] def scoreBucketScan (count : ℕ → ℕ) : ℕ → ℕ → ℕ
   | 0, _ => 0
   | q + 1, need =>
     if need ≤ count (q + 1) then q + 1 else scoreBucketScan count q (need - count (q + 1))

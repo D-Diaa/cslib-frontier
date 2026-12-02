@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Christian Reitwiessner
 -/
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ColumnGateDigits
+import CslibFrontier.Computability.StreamArithmetic.ScoreBucketProc
 import CslibFrontier.Computability.StreamArithmetic.ScoreWordProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ColumnMultiplierDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CandidateScan
@@ -436,6 +437,16 @@ example :
     let count q := ((Finset.univ : Finset (Fin 5)).filter fun x => scoreWord (read x) 1 = q).card
     scoreBucketScan (fun q => min 2 (count q)) 2 2 = 2 ∧
       scoreBucketScan (fun q => min 6 (count q)) 2 6 = 0 := by decide
+
+open Cslib.StreamArithmetic Turing.MultiTapeTM in
+-- The scan crosses an empty bucket, consumes the word, and preserves the other register.
+example :
+    let b (q : ℕ) : Fin 3 := if q = 4 then 1 else if q = 2 then 2 else 0
+    let count (state : ℕ × Bool) := (b state.1, state)
+    (ScoreBucketProc.proc 2).RunsTo () (ScoreBucketProc.oracle 2 count)
+      ((ScoreBucketProc.proc 2).start (), none) (99, true) (2, 0, true) := by
+  intro b count
+  exact ScoreBucketProc.runsTo 2 count b 99 true (fun _ _ _ => rfl)
 
 open Cslib.StreamArithmetic Turing.MultiTapeTM in
 -- The first two signed digits represent one half. At output place one the rounded word is one.

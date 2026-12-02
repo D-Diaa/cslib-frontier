@@ -9655,6 +9655,7 @@ public import CslibFrontier.Computability.Machines.Turing.TM2.Computable
 public import CslibFrontier.GameTheory.PerfectInformation
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.ConnectedEuler
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.EdgeContraction
+public import CslibFrontier.Computability.StreamArithmetic.ScoreBucketProc
 public import CslibFrontier.Computability.Complexity.FineGrained.CountingParameterBounds
 public import CslibFrontier.Computability.Complexity.RealAlgebraic.TraceExponential
 public import CslibFrontier.Computability.Complexity.Problems.CSP.Constant
