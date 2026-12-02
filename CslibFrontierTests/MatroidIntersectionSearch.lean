@@ -4,6 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Samuel Schlesinger
 -/
 
+module
+
 import CslibFrontier.Algorithms.WordRAM.MatroidIntersection.Search
 
 /-!
@@ -13,6 +15,8 @@ The first two matrix rows and columns belong to the virtual endpoints. Inside th
 graph a second-matroid arc reverses its stored pair. A source that is already a target
 needs no internal arc.
 -/
+
+set_option linter.privateModule false
 
 namespace CslibFrontierTests.MatroidIntersectionSearch
 
