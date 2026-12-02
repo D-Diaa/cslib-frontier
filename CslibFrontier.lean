@@ -9845,6 +9845,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.SparseCompleteness.
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Lyubashevsky.Signature.Parameters
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinct.Dispatch.SlotOps.ItemWords
 public import CslibFrontier.Foundations.Data.Nat.Bitwise.Packing
+public import CslibFrontier.Languages.Electrical.PortImmittance
 public import CslibFrontier.Computability.Complexity.Classes.IP.Guessing
 public import CslibFrontier.Foundations.Data.BitString.Agree
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Alternating.Marking
