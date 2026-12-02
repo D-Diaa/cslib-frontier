@@ -3555,6 +3555,7 @@ public import CslibFrontier.Crypto.Protocols.MPC.Composition.HybridChallenge
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.OrElse
 public import CslibFrontier.Computability.Automata.Weighted.Rep
 public import CslibFrontier.Computability.Machines.Turing.TM2.Reverse.Input
+public import CslibFrontier.Computability.WordRAM.Realization.FramedLoop.Init
 public import CslibFrontier.Computability.WordRAM.SymbolicExec.Havoc
 public import CslibFrontier.Foundations.Data.MvPolynomial.CriticalSystem
 public import CslibFrontier.Foundations.Data.MvPolynomial.WeightedHomogeneous
