@@ -38,7 +38,7 @@ import Mathlib.Tactic.FinCases
 import Mathlib.Data.Nat.Log
 import Mathlib.Data.Nat.Size
 
--- The sweep uses ReplayBufferedQuery, replayQueryBudget, replayQuery_parameters,
+-- The sweep uses ReplayBufferedQuery, replayQueryBudget,
 -- exists_replayBufferedQuery_of_inSpace, length_encReplayWeightState_le,
 -- and ReplayVisitReady.withState.
 import all CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.NativeReplay
@@ -2830,20 +2830,23 @@ private theorem exists_compiledLayerCommandQuery {A : Type} (encA : A ↪ List B
   classical
   intro s t
   obtain ⟨hs, ht⟩ := compileAuxPDA_window_clock_inSpace encA spaceFactor timeFactor timeDegree
-  have hRadius : s ≼ fun a => (encA a).length.log2 + 1 :=
-    .of_le_linear spaceFactor 0 fun _ => by simp [s]
   let encR := encLayerControllerRegisters
-  obtain ⟨hctx, hs', hRadius', ht'⟩ := replayQuery_parameters encR encA s t hs ht hRadius
   let circuit (p : LayerControllerRegisters × A) :=
     compileAuxPDA M eStack eState (encA p.2) (s p.2) (t p.2)
   let budget := replayQueryBudget encR encA
+  have hctx := replayQueryBudget_covers encR encA
+  have hlog : (fun p : LayerControllerRegisters × A => (encA p.2).length.log2 + 1) ≼ budget :=
+    .of_le fun _ => Nat.le_add_left _ _
+  have hRadius : (fun p : LayerControllerRegisters × A => s p.2) ≼ budget :=
+    .trans (.of_le_linear spaceFactor 0 fun _ => by simp [s]) hlog
   have hreg := budget_registers hctx
   have hc := encLayerControllerRegisters_request_budget hreg
   have hsuspended := encLayerControllerRegisters_state_budget hreg
   have hscan := budget_optionGetD (⟨0, none, .inspect⟩ : NextLayerState ℕ) hsuspended
   have hreq := encLayerActionRequest_mk_budget hscan (encLayerSweepRequest_level_budget hc)
     (encLayerSweepRequest_seed_budget hc)
-  have haction := compiledLayerAction_inSpace M eStack eState hctx hs' hRadius' ht' hreq
+  have haction := compiledLayerAction_inSpace M eStack eState hctx
+    (budget_ofInput hs hctx hlog) hRadius (budget_ofInput ht hctx hlog) hreq
   have hprepare := encLayerCommandContext_mk_budget hc (encNextLayerState_parent_budget hscan)
     (encNextLayerState_tally_budget hscan)
   have hcommand := budget_comp_linear layerCommandPrepare_inSpace
