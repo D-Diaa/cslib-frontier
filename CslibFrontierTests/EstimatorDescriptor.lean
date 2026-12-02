@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Christian Reitwiessner
 -/
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ColumnGateDigits
+import CslibFrontier.Computability.StreamArithmetic.ScoreWordProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ColumnMultiplierDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CandidateScan
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CopyParentRead
@@ -435,6 +436,16 @@ example :
     let count q := ((Finset.univ : Finset (Fin 5)).filter fun x => scoreWord (read x) 1 = q).card
     scoreBucketScan (fun q => min 2 (count q)) 2 2 = 2 ∧
       scoreBucketScan (fun q => min 6 (count q)) 2 6 = 0 := by decide
+
+open Cslib.StreamArithmetic Turing.MultiTapeTM in
+-- The first two signed digits represent one half. At output place one the rounded word is one.
+example :
+    let read (j : ℕ) := if j = 0 then toDig 1 else if j = 1 then toDig (-1) else zeroDig
+    let oracle (q : Option ℕ) (s : Bool) := (q.elim zeroDig (fun i => read (5 - i)), s)
+    (scoreWordProc.script 1).run oracle true = (1, true) := by
+  intro read oracle
+  rw [run_scoreWordProc read 1 oracle true (fun _ _ => rfl) rfl]
+  decide +revert
 
 open Cslib.StreamArithmetic Turing.MultiTapeTM in
 -- A correction port can reach a midpoint that rejects the reward read. The return

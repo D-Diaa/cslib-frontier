@@ -36,7 +36,7 @@ namespace Cslib.StreamArithmetic
 open Finset Cslib.SignedDigitStream
 
 /-- Clip the floor of a normalized score's scaled signed prefix to the unsigned score range. -/
-def scoreWord (x : ℕ → Dig) (t : ℕ) : ℕ :=
+@[expose] def scoreWord (x : ℕ → Dig) (t : ℕ) : ℕ :=
   min (2 ^ t) (intPrefix (fun j => (x j).val) (t + 4) / 16).toNat
 
 private theorem le_scoreWord_iff {x : ℕ → Dig} {t q : ℕ} (hq : 0 < q) :
