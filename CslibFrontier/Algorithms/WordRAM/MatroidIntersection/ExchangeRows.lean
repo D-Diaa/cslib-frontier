@@ -52,14 +52,7 @@ private theorem insideStep_exec {w r lim Q : ℕ} (g : Fin 9 ↪ Fin r) (b : Blo
       (if x ∈ I then Q * ((List.finRange b.length).filter (· ∉ I)).length + 20 * b.length + 7
         else 6) ∧ TableOutput g lim d z (row indep I x) ∧
       RowRegisters g b none z ∧ z.regs (g 1) = x.val + 1 := by
-  let a := (d.set (g 5) (d.regs (g 0) + d.regs (g 1))).set (g 5)
-    (d.mem (d.regs (g 0) + d.regs (g 1)))
-  have ha : Exec w (readAt (g 5) (g 5) (g 0) (g 1)) d a 2 :=
-    readAt_exec (hw.of_le (by rw [p.base, hx]; omega))
-  have ar {j : Fin 9} (hj : j ≠ 5) : a.regs (g j) = d.regs (g j) := by
-    simp [a, Function.update_of_ne (g.injective.ne hj)]
-  have abit : a.regs (g 5) = if x ∈ I then 1 else 0 := by
-    simpa [a, p.base, hx, Block.read, membership] using hm x
+  obtain ⟨a, ha, am, ar, abit⟩ := readMembership_exec g 1 b I x d p.base hx hm (hw.of_le (by omega))
   let reset : Code .standard r := .op (.copy (g 2) (g 3))
   let branch := Code.branch (.eq (g 5) (g 4)) (.seq reset (scanOutside g true ask))
     (.op (.copy (g 8) (g 8)))
@@ -80,10 +73,10 @@ private theorem insideStep_exec {w r lim Q : ℕ} (g : Fin 9 ↪ Fin r) (b : Blo
           (a'r (by decide) (by decide)).trans p.size⟩
       have acur := a'r (j := 7) (by decide) (by decide)
       have ay : a'.regs (g 2) = 0 := by
-        simpa [a'] using (ar (j := 3) (by decide)).trans p.zero
+        simpa [a'] using (ar (k := 3) (by decide)).trans p.zero
       obtain ⟨z, he, hout, _, hframe⟩ :=
         scanOutside_exec g b indep ask hr I (some x) (by simpa) a'
-          (resetRun.bounded (ha.bounded hb)) pa ay hm hw (acur ▸ hs)
+          (resetRun.bounded (ha.bounded hb)) pa ay (am ▸ hm) hw (acur ▸ hs)
           (by simpa [acur, row, hI] using hcap)
       have hc : (Cond.eq (g 5) (g 4)).Holds a :=
         (by simpa [hI] using abit : a.regs (g 5) = 1).trans ((ar (by decide)).trans p.one).symm
@@ -94,21 +87,18 @@ private theorem insideStep_exec {w r lim Q : ℕ} (g : Fin 9 ↪ Fin r) (b : Blo
       · refine ⟨by simpa [acur, row, hI] using hout.cursor,
           by simpa [acur, row, hI] using hout.array, ?_⟩
         intro j hj hother
-        exact hout.frame _ hj (by simpa [acur, row, hI] using hother)
+        exact (hout.frame _ hj (by simpa [acur, row, hI] using hother)).trans (congrFun am j)
       · exact fun j h₂ h₅ h₇ h₈ => (hframe j h₂ h₅ h₇ h₈).trans (a'r h₂ h₅)
     · have hc : ¬(Cond.eq (g 5) (g 4)).Holds a := by
         change a.regs (g 5) ≠ a.regs (g 4)
         rw [abit, ar (by decide), p.one]
         simp [hI]
       have run := Exec.branch_neg (w := w) (pos := .seq reset (scanOutside g true ask)) hc
-        (Exec.copy (x := a) (d := g 8) (s := g 8))
+        (Exec.copy_self (x := a) (d := g 8))
       refine ⟨_, run.within.mono (by simp [hI]), ?_, ?_⟩
-      · simpa [row, hI] using TableOutput.empty (g := g) (lim := lim) (d := d)
-          (z := a.set (g 8) (a.regs (g 8)))
-          (by simpa [Function.update_of_ne (g.injective.ne (by decide : (7 : Fin 9) ≠ 8))] using
-            ar (j := 7) (by decide)) rfl
-      · intro j _ h₅ _ h₈
-        simpa [Function.update_of_ne (g.injective.ne h₈)] using ar h₅
+      · simpa [row, hI] using TableOutput.empty (g := g) (lim := lim) (d := d) (z := a)
+          (ar (k := 7) (by decide)) am
+      · exact fun _ _ h₅ _ _ => ar h₅
   obtain ⟨z, eb, hout, hf⟩ := hbranch
   have hzidx := (hf 1 (by decide) (by decide) (by decide) (by decide)).trans hx
   have hone := (hf 4 (by decide) (by decide) (by decide) (by decide)).trans p.one
@@ -204,14 +194,12 @@ theorem scanPairs_exec {w r limit budget : ℕ} (g : Fin 9 ↪ Fin r) (b : Block
       TableOutput g limit d z words ∧ RowRegisters g b none z ∧ z.regs (g 1) = b.length := by
   dsimp only
   intro hcap
-  have hs : (List.finRange b.length).map Fin.val =
-      List.range' 0 (List.finRange b.length).length := by
-    apply List.ext_getElem <;> simp
   have hn : (List.finRange b.length).Nodup := List.nodup_finRange _
   have hi : I ⊆ (List.finRange b.length).toFinset := by simp
   obtain ⟨hin, hout⟩ := hn.length_filter_mem_finset hi
-  have h := scanPairSuffix_exec g b indep ask hr I hw (List.finRange b.length) 0 d hb p hx hm hs
-    (by simp) hsep (by simpa only [row_eq, exchPairs] using hcap)
+  have h := scanPairSuffix_exec g b indep ask hr I hw (List.finRange b.length) 0 d hb p hx hm
+    (by simp [List.map_coe_finRange_eq_range, List.range_eq_range']) (by simp) hsep
+    (by simpa only [row_eq, exchPairs] using hcap)
   simpa only [row_eq, exchPairs, hin, hout, List.length_finRange] using h
 
 end Cslib.Algorithms.WordRAM.MatroidIntersection
