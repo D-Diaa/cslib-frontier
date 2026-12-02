@@ -373,10 +373,10 @@ theorem guardedExactTerminal_inSpace {Par Req Z : Type}
     [Inhabited Par] [Inhabited Req] [Inhabited Z]
     {encPar : Par ↪ List Bool} {encReq : Req ↪ List Bool} {encZ : Z ↪ List Bool}
     {step : Par → Req → Par} {stop : Req → Bool}
-    {check : Par × Req → Option (DescEndpointMap m)} {C : ℕ}
-    (hstep : ComputableInSpace (fun x : Par × Req => step x.1 x.2)
-      (encPair encPar encReq) encPar fun x => (encPair encPar encReq x).length)
-    (hgrow : ∀ p q, (encPar (step p q)).length ≤ (encPar p).length + C * ((encReq q).length + 1))
+    {check : Par × Req → Option (DescEndpointMap m)}
+    (hreplay : ComputableInSpace (ProcSystem.reconstruct (Z := Z) id step)
+      (DescEndpointMap.encStackContext encReq encZ encPar) encPar fun s =>
+        (DescEndpointMap.encStackContext encReq encZ encPar s).length)
     (hstop : ComputableInSpace stop encReq encBool fun x => (encReq x).length)
     (hcheck : ComputableInSpace check (encPair encPar encReq) (encOption encDescEndpointMap)
       fun s => (encPair encPar encReq s).length) :
@@ -395,7 +395,7 @@ theorem guardedExactTerminal_inSpace {Par Req Z : Type}
     (exactTerminal_inSpace F p N) (.refl _) hinput
   have hx := hr.fst'.snd'.snd'
   have hP := encLeafContext_modulus_budget hr.fst'.fst'
-  have hg := budget_comp_linear (DescEndpointMap.scanStack_inSpace hstep hgrow hstop hcheck)
+  have hg := budget_comp_linear (DescEndpointMap.scanStack_inSpace hreplay hstop hcheck)
     (budget_prod hr.snd' (budget_prod hP he.snd'))
   have hs := budget_boolAnd he.fst' (budget_optionIsSome hg)
   refine (budget_prod hs (budget_ite hs (budget_optionGetD 0 hg) hx)).of_enc_eq ?_

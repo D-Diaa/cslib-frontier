@@ -73,6 +73,15 @@ theorem reconstruct_cons (init : α → Par) (step : Par → Req → Par)
     reconstruct init step ((q, f :: l), a) = step (reconstruct init step ((f.1, l), a)) q := by
   simp [reconstruct]
 
+private theorem waitingStep_inSpace {step : Par → Req → Par}
+    (hstep : ComputableInSpace (fun x : Par × Req => step x.1 x.2)
+      (encPair encPar encReq) encPar fun x => (encPair encPar encReq x).length) :
+    ComputableInSpace (fun (p, frame) => step p frame.1)
+      (encPair encPar (encPair encReq encZ)) encPar fun x =>
+        (encPair encPar (encPair encReq encZ) x).length :=
+  budget_comp_linear hstep
+    (budget_prod (fst encPar (encPair encReq encZ)) (snd encPar (encPair encReq encZ)).fst')
+
 /-- Recompute parameters within a common budget that covers the stack and initialization.
 Each request may lengthen the parameters by a constant times its encoded length plus one. -/
 theorem reconstruct_budget {init : α → Par} {step : Par → Req → Par} {C : ℕ}
@@ -88,17 +97,35 @@ theorem reconstruct_budget {init : α → Par} {step : Par → Req → Par} {C :
   let encFrame := encPair encReq encZ
   have hregs := budget_registers hstack
   have hbase := budget_ofInput hinit hstack hS
-  have hnext : ComputableInSpace (fun x : Par × (Req × Z) => step x.1 x.2.1)
-      (encPair encPar encFrame) encPar fun x => (encPair encPar encFrame x).length :=
-    budget_comp_linear hstep (budget_prod (fst encPar encFrame) (snd encPar encFrame).fst')
   have hg (frame : Req × Z) (p : Par) :
       (encPar (step p frame.1)).length ≤ (encPar p).length + C * ((encFrame frame).length + 1) := by
     refine (hgrow p frame.1).trans (Nat.add_le_add_left (Nat.mul_le_mul_left C ?_) _)
     dsimp only [encFrame]
     rw [length_encPair]
     omega
-  have hfold := budget_foldr hnext hg hregs.snd' hbase
+  have hfold := budget_foldr (waitingStep_inSpace hstep) hg hregs.snd' hbase
   exact (budget_comp_linear hstep (budget_prod hfold hregs.fst')).of_enc_eq fun _ => rfl
+
+/-- Reconstruct parameters when every replayed request preserves a common length invariant.
+This permits a request to replace the current parameters with larger registers, provided the
+new registers still fit the bound supplied by the initial input. -/
+theorem reconstruct_invariant {init : α → Par} {step : Par → Req → Par}
+    {S W : α → ℕ} {B : (Req × List (Req × Z)) × α → ℕ} {Inv : α → Par → Prop}
+    (hinit : ComputableInSpace init encA encPar S)
+    (hstep : ComputableInSpace (fun x : Par × Req => step x.1 x.2)
+      (encPair encPar encReq) encPar fun x => (encPair encPar encReq x).length)
+    (hstack : (fun x => (encRequestStack encReq encZ x.1).length +
+      Nat.log2 (encA x.2).length) ≼ B) (hS : (fun x => S x.2) ≼ B)
+    (hbase : ∀ a, Inv a (init a)) (hkeep : ∀ a q p, Inv a p → Inv a (step p q))
+    (hsize : ∀ a p, Inv a p → (encPar p).length ≤ W a) (hW : (fun x => W x.2) ≼ B) :
+    ComputableInSpace (reconstruct (Z := Z) init step)
+      (encPair (encRequestStack encReq encZ) encA) encPar B := by
+  have hr := budget_registers hstack
+  have hi := budget_ofInput hinit hstack hS
+  have hf := budget_foldr_invariant (waitingStep_inSpace hstep) hr.snd' hi
+    (Inv := fun x p => Inv x.2 p) (fun x => hbase x.2) (fun x f p _ => hkeep x.2 f.1 p)
+    (fun x p => hsize x.2 p) hW
+  exact (budget_comp_linear hstep (budget_prod hf hr.fst')).of_enc_eq (fun _ => rfl)
 
 /-- Parameters can be recomputed in space linear in the stored frames and logarithmic in the
 read-only input. Each request may lengthen the parameters by a constant times its length. -/
@@ -140,10 +167,10 @@ theorem callerAt_succ [Inhabited Z] (root : Par) (step : Par → Req → Par)
 
 /-- An indexed reconstruction uses workspace linear in the saved request stack, the
 encoded initial registers, and the index. It reconstructs a single caller at a time. -/
-theorem callerAt_inSpace [Inhabited Req] [Inhabited Z] {step : Par → Req → Par} {C : ℕ}
-    (hstep : ComputableInSpace (fun x : Par × Req => step x.1 x.2)
-      (encPair encPar encReq) encPar fun x => (encPair encPar encReq x).length)
-    (hgrow : ∀ p q, (encPar (step p q)).length ≤ (encPar p).length + C * ((encReq q).length + 1)) :
+theorem callerAt_inSpace [Inhabited Req] [Inhabited Z] {step : Par → Req → Par}
+    (hreplay : ComputableInSpace (reconstruct (Z := Z) id step)
+      (encPair (encRequestStack encReq encZ) encPar) encPar fun s =>
+        (encPair (encRequestStack encReq encZ) encPar s).length) :
     ComputableInSpace (fun ((stack, root), i) => callerAt root step stack i)
       (encPair (encPair (encRequestStack encReq encZ) encPar) encNat)
       (encOption (encPair encPar encReq)) fun s =>
@@ -161,19 +188,7 @@ theorem callerAt_inSpace [Inhabited Req] [Inhabited Z] {step : Par → Req → P
   have hparents := budget_tail hdrop
   have hchild := (budget_headD (default, default) hdrop).fst'
   have hparent := (budget_headD (default, default) hparents).fst'
-  have hcaller : ComputableInSpace (reconstruct (Z := Z) id step) eRoot encPar
-      (fun s => (eRoot s).length) := by
-    have hbase : ComputableInSpace id encPar encPar (fun p => (encPar p).length) :=
-      of_inO ComputableInO.id'
-    apply reconstruct_budget hbase hstep hgrow
-    · refine .of_le fun s => ?_
-      change (eStack s.1).length + Nat.log2 (encPar s.2).length ≤ (eRoot s).length
-      have h := Nat.log2_le_self (encPar s.2).length
-      have he := length_encPair (enc₁ := eStack) (enc₂ := encPar) s
-      change (eRoot s).length = _ at he
-      omega
-    · exact .of_le fun s => by simp [eRoot]
-  have hp := budget_comp_linear hcaller
+  have hp := budget_comp_linear hreplay
     (budget_prod (budget_prod hparent (budget_tail hparents)) hroot)
   refine (budget_ite (budget_isEmpty hparents) (budget_const none)
     (budget_optionSome (budget_prod hp hchild))).of_enc_eq ?_

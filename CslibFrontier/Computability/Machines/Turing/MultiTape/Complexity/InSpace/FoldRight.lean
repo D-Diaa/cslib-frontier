@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpaceLib
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.List.Size
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
+import CslibFrontier.Foundations.Data.List.Fold
 
 /-!
 # Right folds over stored lists
@@ -22,6 +23,8 @@ recursion, the first caller first.
 
 * `Turing.MultiTapeTM.ComputableInSpace.budget_listReverse`: the reverse of a list.
 * `Turing.MultiTapeTM.ComputableInSpace.budget_foldr`: a right fold.
+* `Turing.MultiTapeTM.ComputableInSpace.budget_foldr_invariant`: a right fold bounded by a
+  state invariant.
 -/
 
 public section
@@ -85,7 +88,48 @@ theorem budget_listReverse {l : α → List δ} (hl : ComputableInSpace l enc (e
   exact (((((BigOLe.refl _).add (.refl _)).add ((hlen.const_mul 4).add (.const 1 _))).add hlen).add
     hlen)
 
-/-- **A right fold** within a budget. -/
+private theorem budget_foldr_prefix {step : δ → β → β} {l : α → List δ} {init : α → β}
+    {B : α → ℕ}
+    (hstep : ComputableInSpace (fun p : β × δ => step p.2 p.1) (encPair encB encD) encB
+      fun p => (encPair encB encD p).length)
+    (hl : ComputableInSpace l enc (encList encD) S) (hi : ComputableInSpace init enc encB S)
+    (hstate : ∀ x i, i ≤ (l x).length →
+      (encB (((l x).reverse.take i).foldl (fun b d => step d b) (init x))).length ≤ B x)
+    (hB : B ≼ S) :
+    ComputableInSpace (fun x => (l x).foldr step (init x)) enc encB S := by
+  have hr := budget_listReverse hl
+  have h := foldl (encL := encList encD) (step := fun b d => step d b) hr hi hstep
+    (Q := fun x => 2 * B x + 1 + (encList encD (l x).reverse).length) (B := B)
+    (fun x i hi => by
+      have h₁ := hstate x i (by simpa only [List.length_reverse] using hi.le)
+      have h₂ := length_le_encList_of_mem encD (List.getElem_mem hi)
+      rw [length_encPair]
+      dsimp only
+      omega)
+    (fun x i hi => hstate x i (by simpa only [List.length_reverse] using hi))
+  refine (h.weaken ?_).of_enc_eq fun x => by rw [List.foldl_reverse]
+  exact (((((BigOLe.refl _).add (.refl _)).add (((hB.const_mul 2).add (.const 1 _)).add
+    hr.length_le)).add hB).add hr.length_le)
+
+/-- A right fold stays within the common budget if an invariant bounds every accumulator,
+even when the size of one accumulator can grow independently of the current list element. -/
+theorem budget_foldr_invariant {step : δ → β → β} {l : α → List δ} {init : α → β}
+    {B : α → ℕ} {Inv : α → β → Prop}
+    (hstep : ComputableInSpace (fun p : β × δ => step p.2 p.1) (encPair encB encD) encB
+      fun p => (encPair encB encD p).length)
+    (hl : ComputableInSpace l enc (encList encD) S) (hi : ComputableInSpace init enc encB S)
+    (hinit : ∀ x, Inv x (init x))
+    (hpreserve : ∀ x d b, d ∈ l x → Inv x b → Inv x (step d b))
+    (hsize : ∀ x b, Inv x b → (encB b).length ≤ B x) (hB : B ≼ S) :
+    ComputableInSpace (fun x => (l x).foldr step (init x)) enc encB S := by
+  refine budget_foldr_prefix hstep hl hi (fun x i hi => hsize x _ ?_) hB
+  apply List.foldl_take_invariant (l x).reverse (fun b d => step d b) (init x)
+    (fun _ b => Inv x b) (hinit x)
+  · intro j hj b hb
+    exact hpreserve x _ b (List.mem_reverse.mp (List.getElem_mem hj)) hb
+  · simpa only [List.length_reverse] using hi
+
+/-- A right fold whose accumulator growth is charged to the current element. -/
 theorem budget_foldr {step : δ → β → β} {l : α → List δ} {init : α → β} {C : ℕ}
     (hstep : ComputableInSpace (fun p : β × δ => step p.2 p.1) (encPair encB encD) encB
       fun p => (encPair encB encD p).length)
@@ -107,22 +151,7 @@ theorem budget_foldr {step : δ → β → β} {l : α → List δ} {init : α �
       (encB ((w.take i).foldl (fun b d => step d b) b)).length ≤
         (encB b).length + C * (encList encD w).length :=
     (hfold _ _).trans (Nat.add_le_add_left (Nat.mul_le_mul_left _ (length_encList_take w i)) _)
-  have hr := budget_listReverse hl
-  have h := foldl (encL := encList encD) (step := fun b d => step d b) hr hi hstep
-    (Q := fun x => 2 * ((encB (init x)).length + C * (encList encD (l x).reverse).length) + 1 +
-      (encList encD (l x).reverse).length)
-    (B := fun x => (encB (init x)).length + C * (encList encD (l x).reverse).length)
-    (fun x i hi => by
-      have h₁ := hstate (l x).reverse (init x) i
-      have h₂ := length_le_encList_of_mem encD (List.getElem_mem hi)
-      rw [length_encPair]
-      dsimp only
-      omega)
-    (fun x i _ => hstate (l x).reverse (init x) i)
-  refine (h.weaken ?_).of_enc_eq fun x => by rw [List.foldl_reverse]
-  have hlen := hr.length_le
-  have hb := hi.length_le.add (hlen.const_mul C)
-  exact (((((BigOLe.refl _).add (.refl _)).add (((hb.const_mul 2).add (.const 1 _)).add hlen)).add
-    hb).add hlen)
+  exact budget_foldr_prefix hstep hl hi (fun x i _ => hstate (l x).reverse (init x) i)
+    (hi.length_le.add ((budget_listReverse hl).length_le.const_mul C))
 
 end Turing.MultiTapeTM.ComputableInSpace

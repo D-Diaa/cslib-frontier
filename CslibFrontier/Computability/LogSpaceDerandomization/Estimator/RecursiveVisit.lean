@@ -403,10 +403,10 @@ uses the saved requests for that frame. No reconstructed maps are part of the st
 theorem scanStack_inSpace [Inhabited Req] [Inhabited Par]
     {encPar : Par ↪ List Bool} {encReq : Req ↪ List Bool} {encZ : Z ↪ List Bool}
     {step : Par → Req → Par} {stop : Req → Bool}
-    {check : Par × Req → Option (DescEndpointMap m)} {C : ℕ}
-    (hstep : ComputableInSpace (fun x : Par × Req => step x.1 x.2)
-      (encPair encPar encReq) encPar fun x => (encPair encPar encReq x).length)
-    (hgrow : ∀ p q, (encPar (step p q)).length ≤ (encPar p).length + C * ((encReq q).length + 1))
+    {check : Par × Req → Option (DescEndpointMap m)}
+    (hreplay : ComputableInSpace (ProcSystem.reconstruct (Z := Z) id step)
+      (encStackContext encReq encZ encPar) encPar fun s =>
+        (encStackContext encReq encZ encPar s).length)
     (hstop : ComputableInSpace stop encReq encBool fun x => (encReq x).length)
     (hcheck : ComputableInSpace check (encPair encPar encReq) (encOption encDescEndpointMap)
       fun s => (encPair encPar encReq s).length) :
@@ -416,7 +416,7 @@ theorem scanStack_inSpace [Inhabited Req] [Inhabited Par]
   let eCtx := encStackContext encReq encZ encPar
   let eAt := encPair eCtx encNat
   let e := encPair eCtx (encPair encNat encNat)
-  have hcaller := ProcSystem.callerAt_inSpace (encZ := encZ) hstep hgrow
+  have hcaller := ProcSystem.callerAt_inSpace hreplay
   have hm : ComputableInSpace (stackMap step check) eAt (encOption encDescEndpointMap)
       (fun s => (eAt s).length) :=
     (budget_comp_linear (optionElim none hcheck) hcaller).of_enc_eq

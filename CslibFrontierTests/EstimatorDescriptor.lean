@@ -487,6 +487,52 @@ example :
       DescEndpointMap.scanStack Nat.add (fun _ => false) check (stack, 0) 20 0 = none := by
   decide
 
+open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace in
+-- A one-bit request can copy a whole root register into a shorter field. Replay uses
+-- the root width as an invariant across all such requests.
+example :
+    let e := encPair (ProcSystem.encRequestStack encBool encUnit) encNat
+    let init (n : ℕ) := (n, 0)
+    let step (p : ℕ × ℕ) (b : Bool) := (p.1, if b then p.1 else 0)
+    ComputableInSpace (ProcSystem.reconstruct (Z := Unit) init step) e (encPair encNat encNat)
+      fun s => (e s).length := by
+  let e := encPair (ProcSystem.encRequestStack encBool encUnit) encNat
+  let ePar := encPair encNat encNat
+  let init (n : ℕ) := (n, 0)
+  let step (p : ℕ × ℕ) (b : Bool) := (p.1, if b then p.1 else 0)
+  change ComputableInSpace (ProcSystem.reconstruct (Z := Unit) init step) e ePar
+    (fun s => (e s).length)
+  have hi : ComputableInSpace init encNat ePar (fun n => (encNat n).length) :=
+    budget_prod (budget_id (.refl _)) (budget_const 0)
+  have hp := fst ePar encBool
+  have hroot := hp.fst'
+  have hs : ComputableInSpace (fun x => step x.1 x.2)
+      (encPair ePar encBool) ePar (fun p => (encPair ePar encBool p).length) :=
+    budget_prod hroot (budget_ite (snd ePar encBool) hroot (budget_const 0))
+  refine ProcSystem.reconstruct_invariant (encZ := encUnit) (Inv := fun n p => p.1 = n ∧ p.2 ≤ n)
+    (W := fun n => 3 * (encNat n).length + 1) hi hs ?_ ?_ ?_ ?_ ?_ ?_
+  · refine .of_le fun s => ?_
+    have h := Nat.log2_le_self (encNat s.2).length
+    have he := length_encPair (enc₁ := ProcSystem.encRequestStack encBool encUnit)
+      (enc₂ := encNat) s
+    change (e s).length = _ at he
+    change (ProcSystem.encRequestStack encBool encUnit s.1).length +
+      Nat.log2 (encNat s.2).length ≤ (e s).length
+    omega
+  · refine .of_le fun s => ?_
+    rw [length_encPair]
+    omega
+  · exact fun _ => ⟨rfl, Nat.zero_le _⟩
+  · intro n b p h
+    cases b <;> simp [step, h.1]
+  · rintro n p ⟨h, hd⟩
+    have hd' := Turing.MultiTapeTM.length_encNat_mono hd
+    rw [length_encPair, h]
+    omega
+  · refine .of_le_linear 3 1 fun s => ?_
+    rw [length_encPair]
+    omega
+
 -- The budget bound is strict. An open bin takes the plain row branch.
 example :
     storedBin.estimateRequest 3 3 1 80 env 0 4 = none ∧
