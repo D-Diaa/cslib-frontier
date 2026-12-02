@@ -140,6 +140,8 @@ inductive Kind where
   | compare
   /-- Resolve a candidate to its immediately preceding list or its local descriptor. -/
   | visitCandidate
+  /-- Select a retained ordinal and visit it without moving the caller's cursor. -/
+  | visitList
   /-- Run the selected recursive descriptor operation. -/
   | descriptor (kind : DescriptorTerminal.Kind)
   deriving DecidableEq, Fintype
@@ -160,6 +162,7 @@ def kind (m : ℕ) : Request K → Option Kind
   | .retention (.inl _) => some .representative
   | .candidate (some (.inr _)) => some .compare
   | .candidate (some (.inl _)) => some .visitCandidate
+  | .visit (.inl _) => some .visitList
   | .retention (.inr _) | .candidate none | .compare _ | .visit _ => none
 
 private theorem keptKind_inSpace (m : ℕ) :
@@ -196,7 +199,10 @@ theorem kind_inSpace (m K : ℕ) :
   have hp := optionElim (encE := e) none
     (sumElim (budget_const (encIn := encNat) (some Kind.visitCandidate))
       (budget_const (encIn := Proc.encBoundPos) (some Kind.compare)))
-  have hc := sumElim hr (sumElim hp (budget_const (encIn := encComparisonOrVisit) none))
+  have hv := sumElim (budget_const (encIn := encNat) (encB := e) (some Kind.visitList))
+    (budget_const (encIn := encNat) none)
+  have hc := sumElim hr (sumElim hp
+    (sumElim (budget_const (encIn := encFinite CandidateEqRequest) none) hv))
   refine (budget_comp_linear (sumElim (keptKind_inSpace m) (sumElim hd (sumElim ha hc)))
     (requestRepr_inSpace K)).of_enc_eq ?_
   rintro (q | q | a | q | q | q | r)
@@ -208,7 +214,7 @@ theorem kind_inSpace (m K : ℕ) :
     · rfl
     · cases q <;> rfl
   · rfl
-  · rfl
+  · cases r <;> rfl
 
 /-- Forward calls preserve the pending terminal scope. Tests and paired motions start their
 own scope before inspecting an endpoint. -/
@@ -275,12 +281,12 @@ private def decodeComparison (d : Dig) : Bool × ZMod 2 :=
   (decide (1 ≤ d.val), if d.val = -1 ∨ d.val = 2 then 1 else 0)
 
 private def comparisonAnswer : Reply K → Bool × ZMod 2 :=
-  Sum.elim (fun _ => (false, 0)) decodeComparison
+  Sum.elim (fun a => (replyBit a, 0)) decodeComparison
 
 private theorem comparisonAnswer_space (K : ℕ) :
     ComputableInSpace comparisonAnswer (encReply K) encCandidateEqAnswer
       fun r => (encReply K r).length :=
-  sumElim (budget_const (false, 0))
+  sumElim (of_finite (encB := encCandidateEqAnswer) (fun a => (replyBit a, 0)))
     (of_finite (encB := encCandidateEqAnswer) decodeComparison)
 
 private theorem comparisonAnswer_reply (a : Bool × ZMod 2) :
@@ -294,13 +300,11 @@ private theorem comparisonReply_space (K : ℕ) :
       fun a => (encCandidateEqAnswer a).length :=
   budget_sumInr (encB := encFinite (DescriptorTerminal.Reply K)) (of_finite comparisonDigit)
 
-private def boolReply : Reply K → Bool :=
-  Sum.elim replyBit (Prod.fst ∘ decodeComparison)
+private def boolReply : Reply K → Bool := Prod.fst ∘ comparisonAnswer
 
 private theorem boolReply_space (K : ℕ) :
     ComputableInSpace boolReply (encReply K) encBool fun r => (encReply K r).length :=
-  sumElim (of_finite (encB := encBool) (replyBit (K := K)))
-    (of_finite (encB := encBool) (Prod.fst ∘ decodeComparison))
+  (comparisonAnswer_space K).fst'
 
 private theorem boolReply_comparisonReply (a : Bool × ZMod 2) :
     boolReply (comparisonReply (K := K) a) = a.1 :=
@@ -348,6 +352,25 @@ private noncomputable def returnBit {Q : Type} {encQ : Q ↪ List Bool}
     (budget_sumInl (encC := encDig)
       (budget_finite (encC := encFinite (DescriptorTerminal.Reply K))
         terminal (snd encPar encBool)))
+
+private noncomputable def liftComparison {Q : Type} {encQ : Q ↪ List Bool}
+    (k : Proc encPar encQ encCandidateEqAnswer encCandidateEqAnswer) :
+    Proc encPar encQ (encReply K) (encReply K) :=
+  let r := k.mapAns comparisonAnswer (comparisonAnswer_space K)
+  let outSpace := budget_comp_linear (f := Prod.snd) (g := comparisonReply (K := K))
+    (comparisonReply_space K) (snd encPar encCandidateEqAnswer)
+  r.map (fun a => comparisonReply a.2) outSpace
+
+private theorem run_liftComparison {Q State : Type} {encQ : Q ↪ List Bool}
+    (k : Proc encPar encQ encCandidateEqAnswer encCandidateEqAnswer)
+    (call : Q → State → Reply K × State) (read : Q → State → (Bool × ZMod 2) × State)
+    (hread : ∀ q s, (comparisonAnswer (call q s).1, (call q s).2) = read q s)
+    (p : Par) (s : State) :
+    ((liftComparison k).script p).run call s =
+      let r := (k.script p).run read s
+      (comparisonReply r.1, r.2) := by
+  rw [liftComparison, Proc.script_map, Script.run_bind, Proc.run_mapAns _ _ hread]
+  rfl
 
 private noncomputable def guardCandidate (m l K N : ℕ)
     (k : Proc encPar (encRequest K) (encReply K) (encReply K)) :
@@ -400,17 +423,40 @@ private noncomputable def candidateVisitProc (m l K N : ℕ) :
     Proc encPar (encRequest K) (encReply K) (encReply K) :=
   let k := (descriptorCandidateRouteProc m l K N).comap
     (fun a => (query a).getD ⟨0, 0, 0⟩) (budget_optionGetD ⟨0, 0, 0⟩ hq)
-  let r := k.mapAns comparisonAnswer (comparisonAnswer_space K)
-  let outSpace := budget_comp_linear (f := Prod.snd) (g := comparisonReply (K := K))
-    (comparisonReply_space K) (snd encPar encCandidateEqAnswer)
-  let out := r.map (fun a => comparisonReply a.2) outSpace
   let tag := budget_sumInr (encB := encKeptMotionRequest)
     (budget_sumInr (encB := encFinite (DescriptorTerminal.Request K))
       (budget_sumInr (encB := encFinite RowAction)
         (budget_sumInr (encB := encDescriptorRetentionRequest)
           (budget_sumInr (encB := encDescriptorRepRequest)
             (budget_sumInr (encB := encFinite CandidateEqRequest) (snd encPar encVisitRoute))))))
-  (out.mapAsk (Request.visit ∘ Prod.snd) (tag.of_enc_eq fun _ => rfl)).guard
+  ((liftComparison k).mapAsk (Request.visit ∘ Prod.snd) (tag.of_enc_eq fun _ => rfl)).guard
+    (comparisonReply (false, 0)) (budget_optionIsSome hq)
+
+private def listVisitAsk : Option ℕ ⊕ ℕ → Request K
+  | .inl q => .kept (.inl q)
+  | .inr i => .candidate (some (.inl i))
+
+private theorem listVisitAsk_inSpace (K : ℕ) :
+    ComputableInSpace listVisitAsk encKeptVisitRequest (encRequest K)
+      fun q => (encKeptVisitRequest q).length := by
+  let right := encSum (encFinite (DescriptorTerminal.Request K)) encRowOrCandidate
+  have hl := budget_sumInl (encC := right)
+    (budget_sumInl (encC := encVisitRoute) (budget_id (enc := encOption encNat) (.refl _)))
+  have hr := budget_sumInr (encB := encKeptMotionRequest)
+    (budget_sumInr (encB := encFinite (DescriptorTerminal.Request K))
+      (budget_sumInr (encB := encFinite RowAction)
+        (budget_sumInr (encB := encDescriptorRetentionRequest)
+          (budget_sumInl (encC := encComparisonOrVisit)
+            (budget_optionSome (budget_sumInl (encC := Proc.encBoundPos)
+              (budget_id (enc := encNat) (.refl _))))))))
+  exact (sumElim hl hr).of_enc_eq (fun q => by cases q <;> rfl)
+
+private noncomputable def listVisitProc (m l K N : ℕ) :
+    Proc encPar (encRequest K) (encReply K) (encReply K) :=
+  let k := (descriptorKeptVisitProc m l K N).comap
+    (fun a => (query a).getD ⟨0, 0, 0⟩) (budget_optionGetD ⟨0, 0, 0⟩ hq)
+  let tag := budget_comp_linear (listVisitAsk_inSpace K) (snd encPar encKeptVisitRequest)
+  ((liftComparison k).mapAsk (fun q => listVisitAsk q.2) tag).guard
     (comparisonReply (false, 0)) (budget_optionIsSome hq)
 
 /-- Invoke the row-entry, retained-list, retention, comparison and descriptor procedures through
@@ -423,6 +469,7 @@ noncomputable def proc (m l K N b ηBits : ℕ) :
   | .representative => representativeProc query hq m l K N
   | .compare => guardCandidate query hq m l K N comparisonProc
   | .visitCandidate => candidateVisitProc query hq m l K N
+  | .visitList => listVisitProc query hq m l K N
   | .descriptor κ =>
     let k := (DescriptorTerminal.proc K κ).comap (encP' := encPar) (fun _ => ()) (budget_const ())
     liftReply ((k.mapAsk (Request.descriptor ∘ Prod.snd)
@@ -1162,7 +1209,7 @@ theorem representative_runs {State ι : Type} {m l K N b ηBits : ℕ} {c : Cont
   let scan := descriptorRepProc.mapAns boolReply (boolReply_space K)
   have hr := run_descriptorRepProc positions p.ordinal decoded s hn
     (by simp only [decoded, oracle, hvalid, boolReply_comparisonReply])
-    (fun i hi => by simp [decoded, oracle, heq i hi, boolReply, replyBit])
+    (fun i hi => by simp [decoded, oracle, heq i hi, boolReply, comparisonAnswer, replyBit])
   have hscript : (k.script c).run read s =
       (.inl (terminal (decide (IsRep positions p.ordinal))), s) := by
     dsimp only [k, proc, representativeProc, guardCandidate]
@@ -1251,7 +1298,6 @@ theorem candidateVisit_runs {State : Type} {m l K N b ηBits : ℕ} {c : Context
       m l K N b ηBits .visitCandidate
   let calls route state := read (.visit route) state
   let source := descriptorCandidateRouteProc m l K N
-  let mapped := source.mapAns comparisonAnswer (comparisonAnswer_space K)
   let r := if p.validCandidate m l K N then
     oracle (descriptorCandidateRoute K (groups p.budget) p.producingGroup p.ordinal) s
     else ((false, 0), s)
@@ -1260,16 +1306,13 @@ theorem candidateVisit_runs {State : Type} {m l K N b ηBits : ℕ} {c : Context
     rw [Proc.run_guard]
     simp only [hp, Option.isSome_some, ↓reduceIte]
     change (Script.mapAsk Request.visit
-      ((mapped.script (c.query.getD ⟨0, 0, 0⟩)).bind fun a =>
-        Script.ret (comparisonReply a))).run read s = _
+      ((liftComparison source).script (c.query.getD ⟨0, 0, 0⟩))).run read s = _
     simp only [hp, Option.getD_some]
-    rw [Proc.run_mapAsk Request.visit _ (oracle := calls) (fun _ _ => rfl), Script.run_bind]
+    rw [Proc.run_mapAsk Request.visit _ (oracle := calls) (fun _ _ => rfl)]
     have he q state :
         (comparisonAnswer (calls q state).1, (calls q state).2) = oracle q state := by
       simp [calls, hread, comparisonAnswer_reply]
-    rw [(Proc.run_mapAns _ (comparisonAnswer_space K) (oracle := oracle) he p s).trans
-      (run_descriptorCandidateRouteProc m l K N p oracle s)]
-    rfl
+    rw [run_liftComparison source calls oracle he, run_descriptorCandidateRouteProc]
   have hs := k.runsTo_raw c read s
   rw [hscript] at hs
   exact hs
@@ -1299,6 +1342,89 @@ theorem candidateVisit_charge (m l K N b ηBits : ℕ) :
       encCandidateRequest, encCandidateProbe, encComparisonOrVisit, encVisitRoute, encSum_inr,
       List.length_cons, Nat.add_mul]
     omega
+
+open Classical in
+/-- The native list visitor scans in the earlier group. The tests restore shared state,
+then the selected candidate visit supplies the full presence and catalytic reply. -/
+theorem listVisit_runs {State : Type} {m l K N b ηBits : ℕ} {c : Context m}
+    {p : KeptVisitInput} (hp : c.query = some p)
+    (read : Request K → State → Reply K × State)
+    (s : State) (keep : ℕ → Bool)
+    (hn : (read (.kept (.inl none)) s).2 = s)
+    (hk : ∀ i < descriptorCandidateCount m l K N (groups p.budget) p.producingGroup,
+      read (.kept (.inl (some i))) s = (.inl (.inr (.inr (keep i))), s))
+    (oracle : ℕ → State → (Bool × ZMod 2) × State)
+    (hread : ∀ i s, read (.candidate (some (.inl i))) s =
+      (comparisonReply (oracle i s).1, (oracle i s).2)) :
+    let k := controller m l K N b ηBits .visitList
+    let bound := descriptorCandidateCount m l K N (groups p.budget) p.producingGroup
+    let r := (nthCand bound (fun i => keep i = true) p.ordinal).elim ((false, 0), s)
+      (oracle · s)
+    k.RunsTo c read (k.start c, none) s (comparisonReply r.1, r.2) := by
+  let k := proc Context.query
+    (budget_query (budget_id (enc := encContext (m := m)) (.refl _)))
+      m l K N b ηBits .visitList
+  let calls q state := read (listVisitAsk q) state
+  let source := descriptorKeptVisitProc m l K N
+  let decoded q state := (comparisonAnswer (calls q state).1, (calls q state).2)
+  let bound := descriptorCandidateCount m l K N (groups p.budget) p.producingGroup
+  let r := (nthCand bound (fun i => keep i = true) p.ordinal).elim ((false, 0), s) (oracle · s)
+  have hscript : (k.script c).run read s = (comparisonReply r.1, r.2) := by
+    dsimp only [k, proc, listVisitProc]
+    rw [Proc.run_guard]
+    simp only [hp, Option.isSome_some, ↓reduceIte]
+    change (Script.mapAsk listVisitAsk ((liftComparison source).script
+      (c.query.getD ⟨0, 0, 0⟩))).run read s = _
+    simp only [hp, Option.getD_some]
+    rw [Proc.run_mapAsk listVisitAsk _ (oracle := calls) (fun _ _ => rfl),
+      run_liftComparison source calls decoded (fun _ _ => rfl)]
+    rw [run_descriptorKeptVisitSelection m l K N p decoded s keep hn
+      (fun i hi => by simp [decoded, calls, listVisitAsk, hk i hi, comparisonAnswer, replyBit])]
+    cases hsel : nthCand bound (fun i => keep i = true) p.ordinal with
+    | none => simp [r, hsel]
+    | some i => simp [r, hsel, decoded, calls, listVisitAsk, hread, comparisonAnswer_reply]
+  have hs := k.runsTo_raw c read s
+  rw [hscript] at hs
+  exact hs
+
+/-- The retained-list visitor charges the complete frame and request to the earlier group's
+slack. It needs no copy of the input row or cursor while the selected visit runs. -/
+theorem listVisit_charge (m l K N b ηBits : ℕ) :
+    ∃ C : ℕ, ∀ {c : Context m} {p : KeptVisitInput}
+      {z : (controller m l K N b ηBits .visitList).Z} {req : Request K},
+      c.query = some p → p.producingGroup < groups p.budget →
+      (controller m l K N b ηBits .visitList).Saves c z req →
+      ((controller m l K N b ηBits .visitList).enc z).length + (encRequest K req).length +
+        1 ≤ C * p.slack := by
+  obtain ⟨C, hC⟩ := descriptorKeptVisitProc_saves m l K N
+  refine ⟨C + 6, fun {c p z req} hp hg h => ?_⟩
+  change (if c.query.isSome then
+    ∃ r, (descriptorKeptVisitProc m l K N).Saves (c.query.getD ⟨0, 0, 0⟩) z r ∧
+      req = listVisitAsk r else False) at h
+  simp only [hp, Option.isSome_some, Option.getD_some, ↓reduceIte] at h
+  obtain ⟨r, hr, rfl⟩ := h
+  have hb : ((descriptorKeptVisitProc m l K N).enc z).length +
+      (encKeptVisitRequest r).length + 1 ≤ C * p.slack := (hC hg hr).2
+  have htag : (encRequest K (listVisitAsk r)).length ≤ (encKeptVisitRequest r).length + 6 := by
+    cases r with
+    | inl o =>
+      change (encRequestRepr K (.inl (.inl o))).length ≤
+        (encKeptVisitRequest (.inl o)).length + 6
+      simp only [encRequestRepr, encKeptMotionRequest, encKeptVisitRequest, encSum_inl,
+        List.length_cons]
+      omega
+    | inr i =>
+      change (encRequestRepr K (.inr (.inr (.inr (.inr (.inl (some (.inl i)))))))).length ≤
+        (encKeptVisitRequest (.inr i)).length + 6
+      simp only [encRequestRepr, encRowOrCandidate, encCandidateRequest, encCandidateProbe,
+        encDescriptorRepRequest, encKeptVisitRequest, encSum_inl, encSum_inr, encOption_some,
+        List.length_cons]
+      omega
+  have hs := Nat.le_mul_of_pos_right 6 p.slack_pos
+  change ((descriptorKeptVisitProc m l K N).enc z).length +
+    (encRequest K (listVisitAsk r)).length + 1 ≤ _
+  rw [Nat.add_mul]
+  omega
 
 /-- A suspended recursive descriptor controller carries its original finite frame and
 local request. -/

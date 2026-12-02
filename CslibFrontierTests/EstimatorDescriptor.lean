@@ -528,6 +528,41 @@ example :
   have hp : child.query = some ⟨3, 0, 2⟩ := rfl
   exact ⟨rfl, ForwardTerminal.candidateVisit_runs hp read oracle (fun _ _ => rfl) true⟩
 
+open Cslib.RowCompression in
+-- A preceding-list request reads that group's retention bits before visiting its selected
+-- candidate. The selected reply changes the catalytic observation without moving the cursor.
+example :
+    let c : ForwardTerminal.Context 3 := ⟨11, copyActionParams.roof,
+      some ⟨copyActionTask, env, ⟨3, 1, 2⟩⟩⟩
+    let q : ForwardTerminal.Request 1 := .visit (.inl 0)
+    let child := c.step copyActionParams 3 2 q
+    let k := ForwardTerminal.controller 3 0 1 2 0 0 .visitList
+    let oracle : ℕ → ℕ × Bool → (Bool × ZMod 2) × ℕ × Bool
+      | 0, (x, flag) => ((true, 1), x, !flag)
+      | _, s => ((false, 0), s)
+    let read : ForwardTerminal.Request 1 → ℕ × Bool → ForwardTerminal.Reply 1 × ℕ × Bool
+      | .kept (.inl _), s => (.inl (.inr (.inr true)), s)
+      | .candidate (some (.inl i)), s =>
+        (ForwardTerminal.comparisonReply (oracle i s).1, (oracle i s).2)
+      | _, s => (ForwardTerminal.comparisonReply (false, 0), s)
+    ForwardTerminal.kind 3 q = some .visitList ∧
+      k.RunsTo child read (k.start child, none) (5, true)
+        (ForwardTerminal.comparisonReply (true, 1), 5, false) := by
+  intro c q child k oracle read
+  have hp : child.query = some ⟨3, 0, 0⟩ := rfl
+  have hr := ForwardTerminal.listVisit_runs (l := 0) (N := 2) (b := 0) (ηBits := 0)
+    hp read (5, true) (fun _ => true) rfl (fun _ _ => rfl) oracle (fun _ _ => rfl)
+  have hbound : 0 < descriptorCandidateCount 3 0 1 2 (groups 3) 0 := by decide
+  have hselect : nthCand (descriptorCandidateCount 3 0 1 2 (groups 3) 0)
+      (fun _ => true = true) 0 = some 0 := by
+    simp [nthCand, hbound]
+  change k.RunsTo child read (k.start child, none) (5, true)
+    (let r := (nthCand (descriptorCandidateCount 3 0 1 2 (groups 3) 0)
+      (fun _ => true = true) 0).elim ((false, 0), (5, true)) (oracle · (5, true))
+     (ForwardTerminal.comparisonReply r.1, r.2)) at hr
+  rw [hselect] at hr
+  exact ⟨rfl, hr⟩
+
 -- A missing call returns zero and cannot run a state-changing oracle.
 example :
     (singlePortDigitProc.script false).run

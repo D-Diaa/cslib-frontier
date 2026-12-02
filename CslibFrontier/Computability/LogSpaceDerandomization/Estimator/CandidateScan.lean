@@ -428,6 +428,33 @@ private noncomputable def keptVisitProc :
   keptVisitSearch.seq visitSelected (.inl none)
 
 open Classical in
+/-- The retained-list scan visits the selected candidate, if present, after restoring
+the state of its retention tests. -/
+private theorem run_keptVisitSelection {S : Type} (bound ordinal : ℕ)
+    (read : (Option ℕ ⊕ ℕ) → S → (Bool × ZMod 2) × S) (s : S) (keep : ℕ → Bool)
+    (hn : (read (.inl none) s).2 = s)
+    (hk : ∀ i < bound, ((read (.inl (some i)) s).1.1, (read (.inl (some i)) s).2) =
+      (keep i, s)) :
+    (keptVisitProc.script (bound, ordinal)).run read s =
+      (nthCand bound (fun i => keep i = true) ordinal).elim ((false, 0), s)
+        (fun i => read (.inr i) s) := by
+  let scanOracle (q : Option ℕ) (s : S) := ((read (.inl q) s).1.1, (read (.inl q) s).2)
+  have hscan : (keptVisitSearch.script (bound, ordinal)).run read s =
+      (nthCand bound (fun i => keep i = true) ordinal, s) := by
+    unfold keptVisitSearch
+    rw [Proc.run_mapAns _ _ (oracle := fun q s => ((read q s).1.1, (read q s).2))
+      (fun _ _ => rfl)]
+    change (((CandidateRow.keptProc none someOrdinal_space).script (bound, ordinal)).mapAsk
+      Sum.inl).run (fun q s => ((read q s).1.1, (read q s).2)) s = _
+    rw [Proc.run_mapAsk Sum.inl _ (oracle := scanOracle) (fun _ _ => rfl)]
+    exact CandidateRow.run_keptProc none someOrdinal_space bound ordinal keep hn hk
+  rw [keptVisitProc, Proc.script_seq, Proc.run_seqScript _ _ hscan hn,
+    visitSelected, Proc.run_guard]
+  cases nthCand bound (fun i => keep i = true) ordinal with
+  | none => rfl
+  | some i => simp [Proc.run_ask]
+
+open Classical in
 /-- The selected candidate visit acts at the next group's position for the ordinal. The
 retention calls preserve the shared state and the visit receives it once the scan succeeds. -/
 private theorem run_keptVisitProc {ι S : Type} {s : Finset ι} {Δ : ℕ → ι → Fin 2 → ℝ}
@@ -443,25 +470,12 @@ private theorem run_keptVisitProc {ι S : Type} {s : Finset ι} {Δ : ℕ → ι
       oracle (.inr c) state = (X.cand n j c).elim ((false, 0), state) (action · state)) :
     (keptVisitProc.script (X.count n j, o)).run oracle state =
       (X.pos n (j + 1) o).elim ((false, 0), state) (action · state) := by
-  let scanOracle (q : Option ℕ) (s : S) :=
-    ((oracle (.inl q) s).1.1, (oracle (.inl q) s).2)
-  have hscan : (keptVisitSearch.script (X.count n j, o)).run oracle state =
-      (nthCand (X.count n j) (fun c => X.keep j c = true) o, state) := by
-    unfold keptVisitSearch
-    rw [Proc.run_mapAns _ _ (oracle := fun q s => ((oracle q s).1.1, (oracle q s).2))
-      (fun _ _ => rfl)]
-    change (((CandidateRow.keptProc none someOrdinal_space).script (X.count n j, o)).mapAsk
-      Sum.inl).run (fun q s => ((oracle q s).1.1, (oracle q s).2)) state = _
-    rw [Proc.run_mapAsk Sum.inl _ (oracle := scanOracle) (fun _ _ => rfl)]
-    exact CandidateRow.run_keptProc none someOrdinal_space (X.count n j) o (X.keep j) hnoop hkeep
-  rw [keptVisitProc, Proc.script_seq, Proc.run_seqScript _ _ hscan hnoop, CandidateRow.pos_succ]
-  unfold visitSelected
-  rw [Proc.run_guard]
+  rw [run_keptVisitSelection _ _ _ _ _ hnoop hkeep, CandidateRow.pos_succ]
   cases hc : nthCand (X.count n j) (fun c => X.keep j c = true) o with
   | none => rfl
   | some c =>
     obtain ⟨hb, hk⟩ := nthCand_spec hc
-    simp [Proc.run_ask, CandidateRow.repPos, hrep c hb hk, hvisit c hb hk]
+    simp [CandidateRow.repPos, hrep c hb hk, hvisit c hb hk]
 
 /-- The scan and its selected visit suspend only on an in-range candidate or a no-op.
 Their saved frame, request and delimiter take space linear in the binary search bound. -/
@@ -1532,6 +1546,20 @@ theorem descriptorOrdinalMotion_spec {ι S : Type} {s : Finset ι}
 noncomputable def descriptorKeptVisitProc (m l K N : ℕ) :
     Proc encKeptVisitInput encKeptVisitRequest encCandidateEqAnswer encCandidateEqAnswer :=
   keptVisitProc.comap (keptVisitParams m l K N) (keptVisitParams_space m l K N)
+
+open Classical in
+/-- Visit just the candidate selected by the producing group's retention bits. -/
+theorem run_descriptorKeptVisitSelection {S : Type} (m l K N : ℕ) (q : KeptVisitInput)
+    (read : (Option ℕ ⊕ ℕ) → S → (Bool × ZMod 2) × S) (s : S) (keep : ℕ → Bool)
+    (hn : (read (.inl none) s).2 = s)
+    (hk : ∀ i < descriptorCandidateCount m l K N (groups q.budget) q.producingGroup,
+      let ((kept, _), updated) := read (.inl (some i)) s
+      (kept, updated) = (keep i, s)) :
+    let bound := descriptorCandidateCount m l K N (groups q.budget) q.producingGroup
+    ((descriptorKeptVisitProc m l K N).script q).run read s =
+      (nthCand bound (fun i => keep i = true) q.ordinal).elim ((false, 0), s)
+        (fun i => read (.inr i) s) :=
+  run_keptVisitSelection _ _ _ _ _ hn hk
 
 open Classical in
 /-- The scan runs the action at the kept ordinal's row position, using the producing group's
