@@ -240,7 +240,8 @@ private theorem bfsLayerStep_realizes :
   refine ⟨⟨⟨hlay, hws, hwb⟩, hl, by omega⟩, ?_⟩
   rw [clientResult_bfsMidStep]; omega
 
-private theorem bfsProg_realizes :
+/-- The dense residual search compiles to exact-basis RAM code with zero extra work grade. -/
+theorem bfsProg_realizes :
     Realizes .exact bfsProg (WordEncoding.encode (α := Ctx × ℕ))
       (WordEncoding.encode (α := Unit))
       (fun w d _ => CtxFits w d.1 ∧ d.2 < d.1.n) (fun _ _ => 0) := by
