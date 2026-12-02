@@ -7258,6 +7258,7 @@ public import CslibFrontier.Computability.Complexity.Fagin.Ordered
 public import CslibFrontier.Foundations.Combinatorics.Digraph.Arborescence
 public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.Primal.ContinuousFaces
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.LinearCodecPrimitives
+public import CslibFrontier.Computability.QueryComplexity.FractionalBlockSensitivity
 public import CslibFrontier.Foundations.Quantum.Algebra.Involution
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Planar.Crossover
 public import CslibFrontier.Computability.TreeEval.Ary.Packed.AssignmentLabelsCorrect
