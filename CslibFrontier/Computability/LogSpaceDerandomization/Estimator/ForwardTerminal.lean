@@ -59,6 +59,8 @@ in its producing group. The comparison requests validity and individual catalyti
 * `ContributionStack.system_forward_transition` and
   `ContributionStack.system_contribution_transition` charge the saved frames and child requests
   to decreases in the combined stack rank.
+* `ContributionStack.systemMeaning` and `ContributionStack.system_calls_of_meaning`
+  give the combined evaluator bounded call semantics.
 -/
 
 public section
@@ -4352,7 +4354,7 @@ theorem system_contribution_transition (l N rate : ℕ)
       let child := sys.par ((req, saved :: waiting), a)
       parent.forward.base.ValidGroup →
       (sys.proc kind).Saves parent z req →
-      child.rank < parent.rank ∧
+      child.forward.base.ValidGroup ∧ child.rank < parent.rank ∧
         (sys.encFrame saved).length + 1 + (2 * (encRoute K req).length + C * child.rank) ≤
           2 * (encRoute K (.inr call)).length + C * parent.rank := by
   let sys := system P l N rate read hread
@@ -4399,6 +4401,7 @@ theorem system_contribution_transition (l N rate : ℕ)
   rw [Nat.mul_add] at hpay
   change (sys.encFrame saved).length + 1 + 2 * (encRoute K req).length ≤
     2 * (encRoute K (.inr call)).length + C * r.slack at hcost
+  refine ⟨hc.symm ▸ hvalid, ?_⟩
   change child.rank < parent.rank ∧
     (sys.encFrame saved).length + 1 + (2 * (encRoute K req).length + C * child.rank) ≤
       2 * (encRoute K (.inr call)).length + C * parent.rank
@@ -4760,6 +4763,184 @@ theorem system_forward_transition (rate : ℕ) :
         2 * (encRoute K (.inl (.inl q))).length + (C₀ + overhead) * parent.rank
     have hpos := query.slack_pos
     exact ⟨by omega, by omega⟩
+
+private def Parameters.stepAt (rate : ℕ) (a : α) (i : Parameters m K) (q : Route K) :
+    Parameters m K :=
+  parameters (P) l N rate
+    ((q, (i.current, none) :: i.forward.waiting.map fun r => (.inl (.inl r), none)), a)
+
+private theorem parameters_cons (rate : ℕ) (a : α)
+    (q : Route K) (f : Frame (P) l N rate) (waiting : List (Frame (P) l N rate)) :
+    parameters (P) l N rate ((q, f :: waiting), a) =
+      Parameters.stepAt F m l K N b ηBits rounds p widths hw hwidth init hinit depth
+        hN hdepth henv hgroup hkind read hread rate a
+          (parameters (P) l N rate ((f.1, waiting), a)) q := by
+  let base := (P)
+  let prior := waiting.filterMap (projectFrame base l N rate)
+  let embed (r : base.Frame) : Frame base l N rate := (.inl (.inl r.1), none)
+  have he : (prior.map embed).filterMap (projectFrame base l N rate) = prior := by
+    simp only [prior, List.filterMap_map, List.filterMap_filterMap]
+    apply congrArg (fun f => waiting.filterMap f)
+    funext frame
+    rcases frame with ⟨(r | r) | r, z⟩ <;> rfl
+  change parameters base l N rate ((q, f :: waiting), a) =
+    parameters base l N rate ((q,
+      (f.1, none) :: (prior.map Prod.fst).map (fun r => (.inl (.inl r), none))), a)
+  simp only [List.map_map]
+  change parameters base l N rate ((q, f :: waiting), a) =
+    parameters base l N rate ((q, (f.1, none) :: prior.map embed), a)
+  simp only [parameters, project, List.filterMap_cons, he]
+  rfl
+
+private def operandLeaf (rate : ℕ) (a : α)
+    (reader : (Parameters m K × ℕ × VertexMemory) × α → Reply K × ℕ × VertexMemory)
+    (i : Parameters m K) (s : ℕ × VertexMemory) : Reply K × ℕ × VertexMemory :=
+  if legalOperand l N rate i then reader ((i, s), a) else (.inr zeroDig, s)
+
+private def leafAt (rate : ℕ) (a : α)
+    (reader : (Parameters m K × ℕ × VertexMemory) × α → Reply K × ℕ × VertexMemory)
+    (i : Parameters m K) (s : ℕ × VertexMemory) : Reply K × ℕ × VertexMemory :=
+  match i.current with
+  | .inl (.inl _) => (P).leaf ((i.forward.requestStack, s), a)
+  | _ => operandLeaf (m := m) (l := l) (K := K) (N := N) (rate := rate) a reader i s
+
+/-- Bounded call semantics for forward and contribution controllers on one evaluator stack.
+Leaf readers must preserve the chosen cursor and memory invariant. -/
+noncomputable def systemMeaning (rate : ℕ) (a : α) (Inv : ℕ × VertexMemory → Prop)
+    (capacity live : ℕ) (hlive : ∀ s, Inv s → (encState s).length ≤ live)
+    (hForwardInv : ∀ (i : Invocation m K) s, i.base.ValidGroup →
+      (P).kind i.request = none → Inv s →
+      Inv ((P).leaf (((i.request, i.waiting.map fun q => (q, none)), s), a)).2)
+    (hOperandInv : ∀ (i : Parameters m K) s, i.forward.base.ValidGroup → Inv s →
+      Inv (readOperand ((i, s), a)).2) :
+    (system (P) l N rate readOperand hoperand).Meaning a := by
+  let base := (P)
+  let sys := system base l N rate readOperand hoperand
+  let step := Parameters.stepAt F m l K N b ηBits rounds p widths hw hwidth init hinit depth
+    hN hdepth henv hgroup hkind read hread rate a
+  let leaf := leafAt F m l K N b ηBits rounds p widths hw hwidth init hinit depth
+    hN hdepth henv hgroup hkind read hread rate a readOperand
+  let forward := system_forward_transition F m l K N b ηBits rounds p widths hw hwidth init
+    hinit depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand) rate
+  let contribution := system_contribution_transition base (hread := hoperand) l N rate
+    (system_candidate_base F m l K N b ηBits rounds p widths hw hwidth init hinit depth
+      hN hdepth henv hgroup hkind read hread)
+  let C := max forward.choose contribution.choose
+  let need (i : Parameters m K) := 2 * (encRoute K i.current).length + C * i.rank
+  have hreplay (q : Route K) (f : sys.Frame) (stack : List sys.Frame) :
+      sys.par ((q, f :: stack), a) = step (sys.par ((f.1, stack), a)) q :=
+    parameters_cons F m l K N b ηBits rounds p widths hw hwidth init hinit depth
+      hN hdepth henv hgroup hkind read hread rate a q f stack
+  refine {
+    step := step
+    kind := fun i => sys.kind i.current
+    leaf := leaf
+    Legal := fun i => i.forward.base.ValidGroup ∧ need i ≤ capacity ∧
+      ∀ q, i.current = .inl (.inl q) → i.forward.request = q
+    rank := Parameters.rank
+    need := need
+    Inv := Inv
+    W := max (capacity + 1) live
+    par_cons := hreplay
+    kind_eq := fun _ _ _ => rfl
+    leaf_eq := ?_
+    leaf_inv := ?_
+    state_le := fun s hs => (hlive s hs).trans (Nat.le_max_right ..)
+    entry_le := ?_
+    call := ?_ }
+  · rintro ((q | q) | q) waiting s _ _ _
+    · exact system_leaf_reconstruct F m l K N b ηBits rounds p widths hw hwidth init hinit
+        depth hN hdepth henv hgroup hkind read hread (project base l N rate (.inl (.inl q), waiting))
+          s.1 s.2 a
+    · rfl
+    · rfl
+  · intro i s hlegal hk hs
+    rcases hq : i.current with (q | q) | q
+    · change kind base i.current = none at hk
+      rw [hq] at hk
+      have hNone : base.kind q = none := by
+        simpa [kind] using hk
+      have hRequest := hlegal.2.2 q hq
+      have hLeaf : leaf i s = base.leaf ((i.forward.requestStack, s), a) := by
+        simp only [leaf, leafAt, hq, base]
+      rw [hLeaf]
+      exact hForwardInv _ _ hlegal.1 ((congrArg base.kind hRequest).trans hNone) hs
+    · change Inv (leafAt F m l K N b ηBits rounds p widths hw hwidth init hinit depth
+        hN hdepth henv hgroup hkind read hread rate a readOperand i s).2
+      simp only [leafAt, hq, operandLeaf]
+      split
+      · exact hOperandInv _ _ hlegal.1 hs
+      · exact hs
+    · change kind base i.current = none at hk
+      simp [hq, kind] at hk
+  · intro q waiting hlegal
+    have hc : 2 * (encRoute K q).length + C * (sys.par ((q, waiting), a)).rank ≤ capacity :=
+      hlegal.2.1
+    have hf : (sys.encFrame (q, none)).length = 2 * (encRoute K q).length + 1 := by
+      change (encPair (encRoute K) (encOption sys.encZ) (q, none)).length = _
+      rw [length_encPair, encOption_none]
+      rfl
+    exact (show (sys.encFrame (q, none)).length ≤ capacity + 1 by omega).trans
+      (Nat.le_max_left ..)
+  · intro q waiting k z req hlegal hk hs
+    let i := sys.par ((q, waiting), a)
+    let saved : sys.Frame := (q, some ⟨k, z⟩)
+    let child := sys.par ((req, saved :: waiting), a)
+    have hvalid : i.forward.base.ValidGroup := hlegal.1
+    have hcapacity : need i ≤ capacity := hlegal.2.1
+    rw [← hreplay req saved waiting]
+    have hcall : ∃ D ≤ C, child.forward.base.ValidGroup ∧ child.rank < i.rank ∧
+        (sys.encFrame saved).length + 1 + (2 * (encRoute K req).length + D * child.rank) ≤
+          2 * (encRoute K q).length + D * i.rank := by
+      rcases q with (q | q) | call
+      · change (base.kind q).map Sum.inl = some k at hk
+        obtain ⟨tag, htag, rfl⟩ := Option.map_eq_some_iff.mp hk
+        exact ⟨forward.choose, Nat.le_max_left .., forward.choose_spec hvalid htag hs⟩
+      · change none = some k at hk
+        contradiction
+      · change some (Sum.inr ()) = some k at hk
+        cases hk
+        exact ⟨contribution.choose, Nat.le_max_right .., contribution.choose_spec hvalid hs⟩
+    obtain ⟨D, hD, hg, hrank, hcost⟩ := hcall
+    have hspace : (sys.encFrame saved).length + 1 + need child ≤ need i := by
+      obtain ⟨extra, he⟩ := Nat.exists_eq_add_of_le hD
+      have hextra := Nat.mul_le_mul_left extra hrank.le
+      change (sys.encFrame saved).length + 1 +
+          (2 * (encRoute K req).length + C * child.rank) ≤
+        2 * (encRoute K q).length + C * i.rank
+      rw [he, Nat.add_mul, Nat.add_mul]
+      omega
+    have hchild : need child ≤ capacity := by omega
+    have hframe : (sys.encFrame saved).length ≤ capacity := by omega
+    have hrequest q' (hq' : req = .inl (.inl q')) : child.forward.request = q' := by
+      subst req
+      rfl
+    exact ⟨⟨hg, hchild, hrequest⟩, hrank,
+      hframe.trans ((Nat.le_add_right ..).trans (Nat.le_max_left ..)), hspace⟩
+
+/-- The shared evaluator follows the finite scripts of both controller families. -/
+theorem system_calls_of_meaning (rate : ℕ) (a : α)
+    (X : (system (P) l N rate readOperand hoperand).Meaning a)
+    (q : Route K) (waiting : List (system (P) l N rate readOperand hoperand).Frame)
+    (s : ℕ × VertexMemory)
+    (hq : X.Legal ((system (P) l N rate readOperand hoperand).par ((q, waiting), a)))
+    (hs : X.Inv s) :
+    let sys := system (P) l N rate readOperand hoperand
+    Calls sys.body sys.encFrame encState a X.W waiting (((q, none), none), s)
+      (X.need (sys.par ((q, waiting), a))) (X.value (sys.par ((q, waiting), a)) s) := by
+  refine X.calls (fun i _ k _ registers _ => ?_) q waiting hq hs
+  change (Kind ⊕ Unit) at k
+  rcases k with k | ⟨⟩
+  · let old := (contextProc m l K N b ηBits k).comap Invocation.context
+      (invocationContext_inSpace m K)
+    let proc := (old.comap Parameters.forward
+      (encParameters_forward_budget m K (budget_id (.refl _)))).mapAsk
+        (fun (_, req) => (.inl (.inl req) : Route K))
+        (budget_sumInl (encC := encCall) (budget_sumInl (encC := encNumReq)
+          (snd (encParameters m K) (encRequest K))))
+    exact ⟨_, proc.runsTo_raw i (fun req => X.value (X.step i req)) registers⟩
+  · exact ⟨_, (contributionController m l K N rate).runsTo_raw i
+      (fun req => X.value (X.step i req)) registers⟩
 
 end ForwardCharge
 
