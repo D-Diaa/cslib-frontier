@@ -8633,6 +8633,7 @@ public import CslibFrontier.Algorithms.LinearAlgebra.SparseDescriptorCertificate
 public import CslibFrontier.Computability.Circuit.Boolean.WordConstant.PolyTime
 public import CslibFrontier.Computability.Communication.Lifting.DiscrepancyLifting
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Interpreter.Postpone
+public import CslibFrontier.Logics.SecondOrder.LeastFixedPoint
 public import CslibFrontier.Computability.Kolmogorov.MINKTStar.Hardness
 public import CslibFrontier.Foundations.Geometry.Polygonal.AnnularSpokes
 public import CslibFrontier.Foundations.Data.PFunctor.Free.Eval
@@ -10157,6 +10158,7 @@ public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.CyclicConvol
 public import CslibFrontier.Computability.Complexity.Problems.Hamiltonian.Diamond.Soundness
 public import CslibFrontier.Logics.Propositional.PseudoBoolean.Rename
 public import CslibFrontier.Foundations.Data.BitString.List.Rows
+public import CslibFrontier.Logics.ScopedVar
 public import CslibFrontier.Foundations.BooleanAnalysis.LightPatterns
 public import CslibFrontier.Logics.Propositional.CNF
 public import CslibFrontier.Computability.Circuit.Boolean.Layered.Compile
