@@ -33,12 +33,13 @@ example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a 
       (fun _ => by simp) (((q, []), cursor), a) = (.inr (.inr false), cursor) := by
   rfl
 
-open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace in
+open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace Cslib.Catalytic in
 /-- A routed exact presence test owns its rejection and skips an unrelated callback. -/
 example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α)
-    (p : EstimatorParams) (cursor : ℕ) :
+    (p : EstimatorParams) (cursor : ℕ) (memory : VertexMemory) :
     let init (_ : α) : ForwardTerminal.Context 3 := ⟨2, 0, none⟩
-    let leaf := ForwardTerminal.system 3 0 1 1 0 0 0 p enc encUnit F init (budget_const _)
+    let leaf := ForwardTerminal.system 3 0 1 1 0 0 0 p enc F (fun _ => vertexWidths 1 1)
+      (budget_const _) (.const _ _) init (budget_const _)
       20 (by decide) (by decide)
       (fun _ => ⟨Nat.prime_two, by simp⟩)
       (fun _ => by simp [ForwardTerminal.Context.ValidGroup])
@@ -46,8 +47,8 @@ example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a 
       (fun s => (.inl (.inr (.inr true)), s.1.2))
       (budget_prod (budget_const _) (budget_registers (.refl _)).snd')
     let q : ForwardTerminal.Request 1 := .visit (.inr 8)
-    leaf.leaf (((q, []), cursor, ()), a) =
-      (ForwardTerminal.comparisonReply (false, 0), cursor, ()) := by
+    leaf.leaf (((q, []), cursor, memory), a) =
+      (ForwardTerminal.comparisonReply (false, 0), cursor, memory) := by
   rfl
 
 /-- An exact leaf passes a target-only test and returns the port for the reverse leaf. -/

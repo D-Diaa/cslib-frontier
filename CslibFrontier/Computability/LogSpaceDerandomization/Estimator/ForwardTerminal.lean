@@ -167,6 +167,9 @@ private def rowKind : RowAction K → Option Kind
   | .select => some .selectKept
   | .visit q => if q.delegatesTerminal then some .enterVisit else none
 
+private def compareKind (q : CandidateEqRequest) : Option Kind :=
+  q.endpoint.map fun _ => .visitCandidate
+
 /-- Classify a compact request without reading the reconstructed row parameters. -/
 def kind (m : ℕ) : Request K → Option Kind
   | .kept q => keptKind m q
@@ -175,9 +178,10 @@ def kind (m : ℕ) : Request K → Option Kind
   | .retention (.inl _) => some .representative
   | .candidate (some (.inr _)) => some .compare
   | .candidate (some (.inl _)) => some .visitCandidate
+  | .compare q => compareKind q
   | .visit (.inl _) => some .visitList
   | .visit (.inr i) => (DescriptorTerminal.kindAt m i).map Kind.visitDescriptor
-  | .retention (.inr _) | .candidate none | .compare _ => none
+  | .retention (.inr _) | .candidate none => none
 
 private theorem keptKind_inSpace (m : ℕ) :
     ComputableInSpace (keptKind m) encKeptMotionRequest (encOption (encFinite Kind))
@@ -215,7 +219,7 @@ theorem kind_inSpace (m K : ℕ) :
     (budget_comp_linear (optionElim (encE := e) none (of_finite (some ∘ Kind.visitDescriptor)))
       (DescriptorTerminal.kindAt_inSpace m))
   have hc := sumElim hr (sumElim hp
-    (sumElim (budget_const (encIn := encFinite CandidateEqRequest) none) hv))
+    (sumElim (of_finite (encIn := encFinite CandidateEqRequest) (encB := e) compareKind) hv))
   refine (budget_comp_linear (sumElim (keptKind_inSpace m) (sumElim hd (sumElim ha hc)))
     (requestRepr_inSpace K)).of_enc_eq ?_
   rintro (q | q | a | q | q | q | r)
@@ -238,9 +242,10 @@ theorem kind_inSpace (m K : ℕ) :
 own scope before inspecting an endpoint. -/
 def Request.keepsScope : Request K → Bool
   | .kept (.inl _) => false
-  | .kept (.inr _) | .row _ | .visit _ | .candidate (some (.inl _)) => true
+  | .kept (.inr _) | .row .enter | .row .select | .visit _
+    | .candidate (some (.inl _)) => true
   | .retention _ | .candidate _ | .compare _ => false
-  | .descriptor q => q.delegatesTerminal
+  | .descriptor q | .row (.visit q) => q.delegatesTerminal
 
 /-- Decide whether a request belongs to the surrounding terminal scope in linear space. -/
 theorem keepsScope_inSpace (K : ℕ) :
@@ -251,14 +256,15 @@ theorem keepsScope_inSpace (K : ℕ) :
     sumElim (budget_const false) (budget_const true)
   have hd := of_finite (encIn := encFinite (DescriptorTerminal.Request K)) (encB := encBool)
     DescriptorTerminal.Request.delegatesTerminal
+  have ha := of_finite (encIn := encFinite (RowAction K)) (encB := encBool)
+    (fun a => (Request.row a).keepsScope)
   have hv := sumElim (encE := encBool)
     (budget_const (encIn := encFinite CandidateEqRequest) false)
     (budget_const (encIn := encVisitRoute) true)
   have hp := optionElim (encE := encBool) false
     (sumElim (budget_const (encIn := encNat) true) (budget_const (encIn := Proc.encBoundPos) false))
   have hc := sumElim (budget_const (encIn := encDescriptorRetentionRequest) false) (sumElim hp hv)
-  refine (budget_comp_linear (sumElim hk (sumElim hd
-    (sumElim (budget_const (encIn := encFinite (RowAction K)) true) hc)))
+  refine (budget_comp_linear (sumElim hk (sumElim hd (sumElim ha hc)))
     (requestRepr_inSpace K)).of_enc_eq ?_
   rintro (q | q | a | q | q | q | r)
   · cases q <;> rfl
@@ -1136,11 +1142,14 @@ end Space
 
 /-! ### Common evaluator -/
 
+private noncomputable abbrev contextProc (m l K N b ηBits : ℕ) (k : Kind) :=
+  proc Context.query (budget_query (budget_id (enc := encContext (m := m)) (.refl _)))
+    m l K N b ηBits k
+
 /-- The native controllers with the row query extracted from reconstructed registers. -/
 noncomputable def controller (m l K N b ηBits : ℕ) (k : Kind) :
     RawProc (encContext (m := m)) (encRequest K) (encReply K) (encReply K) :=
-  (proc Context.query (budget_query (budget_id (enc := encContext (m := m)) (.refl _)))
-    m l K N b ηBits k).raw
+  (contextProc m l K N b ηBits k).raw
 
 /-- A suspended retained-list scan saves the same frame and underlying request as the
 bounded selection procedure. The surrounding controller adds just its request tag. -/
@@ -1261,7 +1270,8 @@ theorem retention_rejects {State : Type} {m l K N b ηBits : ℕ} {c : Context m
     let k := controller m l K N b ηBits .retain
     k.RunsTo c read (k.start c, none) s (.inl (.inr (.inr false)), s) := by
   refine RawProc.RunsTo.ret ?_
-  simp [controller, proc, retentionProc, guardCandidate, Proc.raw, Proc.guard, h, terminal]
+  simp [controller, contextProc, proc, retentionProc, guardCandidate, Proc.raw, Proc.guard,
+    h, terminal]
 
 /-- The representative scan stays in the current group. Its comparisons, when present,
 address candidates strictly earlier than the active one. -/
@@ -1716,8 +1726,8 @@ theorem entry_runs_zero {State : Type} {m l K N b ηBits : ℕ} {c : Context m} 
     let k := controller m l K N b ηBits .enterRow
     k.RunsTo c read (k.start c, none) s (.inl (.inr (.inr false)), s) := by
   refine RawProc.RunsTo.ret ?_
-  simp [controller, proc, liftReply, entryProc, Proc.raw, Proc.map, Proc.mapAns, Proc.guard,
-    h, hz, terminal]
+  simp [controller, contextProc, proc, liftReply, entryProc, Proc.raw, Proc.map, Proc.mapAns,
+    Proc.guard, h, hz, terminal]
 
 /-- A forward stack contains the active compact request and the suspended controller frames. -/
 abbrev Stack (m l K N b ηBits : ℕ) : Type :=
@@ -1727,6 +1737,184 @@ abbrev Stack (m l K N b ηBits : ℕ) : Type :=
 noncomputable abbrev encStack (m l K N b ηBits : ℕ) : Stack m l K N b ηBits ↪ List Bool :=
   ProcSystem.encRequestStack (encRequest K)
     (encOption (encSigma (encFinite Kind) fun k => (controller m l K N b ηBits k).enc))
+
+private def Request.comparisonEndpoint : Request K → Option (CandidateEndpointAction × Bool)
+  | .compare q => q.endpoint
+  | _ => none
+
+private abbrev encComparisonEndpoint := encFinite (CandidateEndpointAction × Bool)
+
+private theorem comparisonEndpoint_inSpace (K : ℕ) :
+    ComputableInSpace Request.comparisonEndpoint (encRequest K)
+      (encOption encComparisonEndpoint) fun q => (encRequest K q).length := by
+  let e := encOption encComparisonEndpoint
+  have hq := of_finite (encIn := encFinite CandidateEqRequest) (encB := e)
+    CandidateEqRequest.endpoint
+  have hv := sumElim hq (budget_const (encIn := encVisitRoute) none)
+  have hc := sumElim (budget_const (encIn := encDescriptorRepRequest) (encB := e) none) hv
+  have hr := sumElim (budget_const (encIn := encDescriptorRetentionRequest) none) hc
+  have ha := sumElim (budget_const (encIn := encFinite (RowAction K)) none) hr
+  have hd := sumElim (budget_const (encIn := encFinite (DescriptorTerminal.Request K)) none) ha
+  refine (budget_comp_linear
+    (sumElim (budget_const (encIn := encKeptMotionRequest) none) hd)
+    (requestRepr_inSpace K)).of_enc_eq ?_
+  intro q
+  cases q <;> rfl
+
+private def Request.boundaryAction (q : Request K) : CandidateEndpointAction :=
+  q.comparisonEndpoint.elim .test Prod.fst
+
+private theorem boundaryAction_inSpace (K : ℕ) :
+    ComputableInSpace Request.boundaryAction (encRequest K) (encFinite CandidateEndpointAction)
+      fun q => (encRequest K q).length :=
+  budget_comp_linear (f := Request.comparisonEndpoint)
+    (optionElim (encE := encFinite CandidateEndpointAction) .test
+      (of_finite (encIn := encComparisonEndpoint) Prod.fst))
+    (comparisonEndpoint_inSpace K)
+
+private def actionStep (active : CandidateEndpointAction) (q : Request K) :
+    CandidateEndpointAction :=
+  if q.keepsScope then active else q.boundaryAction
+
+/-- Recover the active endpoint action. A comparison phase selects a catalytic action.
+Transparent terminal delegations inherit it. Independent motions and tests use the presence test. -/
+def scopeAction {m l K N b ηBits : ℕ} (stack : Stack m l K N b ηBits) :
+    CandidateEndpointAction :=
+  ProcSystem.reconstruct (fun (_ : Unit) => .test) actionStep (stack, ())
+
+private theorem scopeAction_inSpace (m l K N b ηBits : ℕ) :
+    ComputableInSpace (scopeAction (m := m) (l := l) (K := K) (N := N) (b := b) (ηBits := ηBits))
+      (encStack m l K N b ηBits) (encFinite CandidateEndpointAction)
+      fun stack => (encStack m l K N b ηBits stack).length := by
+  let e := encFinite CandidateEndpointAction
+  let ez := encOption (encSigma (encFinite Kind) fun k => (controller m l K N b ηBits k).enc)
+  have hq := snd e (encRequest K)
+  have htest := budget_comp_linear (keepsScope_inSpace K) hq
+  have hact := budget_comp_linear (boundaryAction_inSpace K) hq
+  have hstep : ComputableInSpace (fun x : CandidateEndpointAction × Request K =>
+      actionStep x.1 x.2) (encPair e (encRequest K)) e
+      fun x => (encPair e (encRequest K) x).length :=
+    budget_ite htest (fst e (encRequest K)) hact
+  have hgrow (a : CandidateEndpointAction) (q : Request K) :
+      (e (actionStep a q)).length ≤ (e a).length +
+        Nat.card CandidateEndpointAction * ((encRequest K q).length + 1) :=
+    (length_encFinite_lt (actionStep a q)).le.trans
+      ((Nat.le_mul_of_pos_right _ (Nat.succ_pos _)).trans (Nat.le_add_left _ _))
+  have h := ProcSystem.reconstruct_space (encA := encUnit) (encZ := ez)
+    (budget_const CandidateEndpointAction.test) hstep hgrow
+  have hsize : (fun s : Stack m l K N b ηBits =>
+      (encStack m l K N b ηBits s).length + Nat.log2 (encUnit ()).length) ≼
+        fun s => (encStack m l K N b ηBits s).length := .of_le fun _ => le_rfl
+  exact (budget_comp h
+    (budget_prod (budget_id (enc := encStack m l K N b ηBits) (.refl _)) (budget_const ()))
+    hsize).of_enc_eq fun _ => rfl
+
+private def Request.candidatePair : Request K → Option (ℕ × ℕ)
+  | .candidate (some (.inr pair)) => some pair
+  | _ => none
+
+private theorem candidatePair_inSpace (K : ℕ) :
+    ComputableInSpace Request.candidatePair (encRequest K) (encOption Proc.encBoundPos)
+      fun q => (encRequest K q).length := by
+  let e := encOption Proc.encBoundPos
+  have hp := optionElim (encE := e) none
+    (sumElim (budget_const (encIn := encNat) none)
+      (budget_optionSome (budget_id (enc := Proc.encBoundPos) (.refl _))))
+  have hc := sumElim hp (budget_const (encIn := encComparisonOrVisit) none)
+  have hr := sumElim (budget_const (encIn := encDescriptorRetentionRequest) none) hc
+  have ha := sumElim (budget_const (encIn := encFinite (RowAction K)) none) hr
+  have hd := sumElim (budget_const (encIn := encFinite (DescriptorTerminal.Request K)) none) ha
+  refine (budget_comp_linear
+    (sumElim (budget_const (encIn := encKeptMotionRequest) none) hd)
+    (requestRepr_inSpace K)).of_enc_eq ?_
+  rintro (q | q | a | q | q | q | r)
+  · rfl
+  · rfl
+  · rfl
+  · rfl
+  · rcases q with _ | i | pair <;> rfl
+  · rfl
+  · rfl
+
+private def Request.comparisonSide (q : Request K) : Option Bool :=
+  q.comparisonEndpoint.elim none (some ∘ Prod.snd)
+
+private theorem comparisonSide_inSpace (K : ℕ) :
+    ComputableInSpace Request.comparisonSide (encRequest K) (encOption encBool)
+      fun q => (encRequest K q).length :=
+  budget_comp_linear (f := Request.comparisonEndpoint)
+    (optionElim (encE := encOption encBool) none
+      (of_finite (encIn := encComparisonEndpoint) (some ∘ Prod.snd)))
+    (comparisonEndpoint_inSpace K)
+
+/-- Parameters reconstructed for a forward invocation. The comparison indices come only from
+the immediate caller. The surrounding endpoint action is inherited through terminal delegation. -/
+structure Invocation (m K : ℕ) where
+  /-- The shared row registers before resolving the selected comparison side. -/
+  base : Context m
+  /-- The current call's tagged request. -/
+  request : Request K
+  /-- The comparison candidates from the immediate caller, if it is a comparison. -/
+  pair : Option (ℕ × ℕ)
+  /-- The operation performed upon reaching the endpoint in the current scope. -/
+  action : CandidateEndpointAction
+
+/-- Frame the row context, active request, and optional pair before the finite action. -/
+enc_structure encInvocation (m : ℕ) (K : ℕ) : Invocation m K where
+  base : (encContext (m := m)), request : (encRequest K),
+  pair : (encOption Proc.encBoundPos), action : (encFinite CandidateEndpointAction)
+
+/-- The phase visits the earlier candidate on the left and the current candidate on the right.
+A comparison request without an immediate candidate pair has no row to visit. -/
+def Invocation.context (i : Invocation m K) : Context m :=
+  match i.request.comparisonSide with
+  | none => i.base
+  | some right => match i.pair with
+    | none => {i.base with row := none}
+    | some (current, earlier) =>
+      i.base.replayKept (.inl (some (if right then current else earlier)))
+
+private theorem invocationContext_inSpace (m K : ℕ) :
+    ComputableInSpace Invocation.context (encInvocation m K) encContext
+      fun i => (encInvocation m K i).length := by
+  have hi := budget_id (enc := encInvocation m K) (.refl _)
+  have hb := encInvocation_base_budget m K hi
+  have hp := encInvocation_pair_budget m K hi
+  have hs := budget_comp_linear (comparisonSide_inSpace K) (encInvocation_request_budget m K hi)
+  have hidx := budget_optionGetD (0, 0) hp
+  have hwhich := budget_ite (budget_optionGetD false hs) hidx.fst' hidx.snd'
+  have hkept := budget_sumInl (encC := encVisitRoute) (budget_optionSome hwhich)
+  have hvalid := budget_comp_linear replayKept_inSpace (budget_prod hb hkept)
+  have hmissing := encContext_mk_budget (m := m) (encContext_modulus_budget hb)
+    (encContext_roof_budget hb) (budget_const none)
+  refine (budget_ite (budget_optionIsSome hs) (budget_ite (budget_optionIsSome hp) hvalid hmissing)
+    hb).of_enc_eq ?_
+  intro i
+  cases he : i.request.comparisonSide <;> cases hp' : i.pair <;> simp [Invocation.context, he, hp']
+
+/-- Apply a child request, inheriting precisely its immediate comparison caller and its scope. -/
+def Invocation.step (p : EstimatorParams) (rounds N : ℕ) (i : Invocation m K)
+    (q : Request K) : Invocation m K :=
+  ⟨i.base.step p rounds N q, q, i.request.candidatePair, actionStep i.action q⟩
+
+/-- Reconstruct the active invocation from the encoded call stack and the initial row. -/
+def Invocation.reconstruct {α : Type} (p : EstimatorParams) (rounds : ℕ)
+    {m l K N b ηBits : ℕ} (init : α → Context m) (x : Stack m l K N b ηBits × α) :
+    Invocation m K :=
+  let (stack, a) := x
+  let base := ProcSystem.reconstruct init (fun c q => c.step p rounds N q) (stack, a)
+  let pair := stack.2.head?.bind (fun f => f.1.candidatePair)
+  ⟨base, stack.1, pair, scopeAction stack⟩
+
+/-- Replaying one more frame applies the invocation's child step. -/
+theorem Invocation.reconstruct_cons {α : Type} {m l K N b ηBits : ℕ}
+    (p : EstimatorParams) (rounds : ℕ) (init : α → Context m) (a : α)
+    (q : Request K) (f : Request K × Option (Σ k, (controller m l K N b ηBits k).Z))
+    (waiting : List (Request K × Option (Σ k, (controller m l K N b ηBits k).Z))) :
+    Invocation.reconstruct p rounds init ((q, f :: waiting), a) =
+      (Invocation.reconstruct p rounds init ((f.1, waiting), a)).step p rounds N q := by
+  simp only [Invocation.reconstruct, Invocation.step, ProcSystem.reconstruct_cons, scopeAction]
+  rfl
 
 /-- The reconstructed stack registers followed by the shared state. -/
 noncomputable abbrev encLeafInput {State : Type} (m l K N b ηBits : ℕ)
@@ -1852,6 +2040,24 @@ theorem reconstruct_inSpace {α : Type} (m l K N b ηBits rounds : ℕ) (p : Est
         (hLen.const_mul (RowTaskData.frameRate m + 1))
     exact (((hAllow.const_mul 28).add (hLen.const_mul 292)).add (.const _ _)).add hWidth
       |>.add (.const _ _)
+
+private theorem invocation_inSpace {α : Type} (m l K N b ηBits rounds : ℕ)
+    (p : EstimatorParams) (encA : α ↪ List Bool) (init : α → Context m)
+    (hReplay : ComputableInSpace
+      (ProcSystem.reconstruct init (fun c q => c.step p rounds N q))
+      (encPair (encStack m l K N b ηBits) encA) encContext
+        fun s => (encStack m l K N b ηBits s.1).length + Nat.log2 (encA s.2).length) :
+    ComputableInSpace (Invocation.reconstruct p rounds init)
+      (encPair (encStack m l K N b ηBits) encA) (encInvocation m K)
+      fun s => (encStack m l K N b ηBits s.1).length + Nat.log2 (encA s.2).length := by
+  let e := encStack m l K N b ηBits
+  have hr := budget_registers (encR := e) (encA := encA) (.refl _)
+  have hf := budget_headD ((.row .enter : Request K), none) hr.snd'
+  have hp := budget_comp_linear (candidatePair_inSpace K) hf.fst'
+  have hact := budget_comp_linear (scopeAction_inSpace m l K N b ηBits) hr
+  refine (encInvocation_mk_budget m K hReplay hr.fst' hp hact).of_enc_eq ?_
+  rintro ⟨⟨q, waiting⟩, a⟩
+  cases waiting <;> rfl
 
 private abbrev ReplayRoot (m rounds depth : ℕ) :=
   {c : Context m // c.ValidEnvironment ∧ c.ValidGroup ∧ c.KindBound rounds depth}
@@ -2183,23 +2389,26 @@ private theorem budget_contextLocalResult {α : Type} {enc : α ↪ List Bool} {
   cases he : (ctx a).row <;> simp [Context.localResult, Row.leafContext, he]
 
 /-- Run kept selections and recursive terminal descriptors on a common stack. An exact
-candidate visit tests its mapped endpoint and preserves the cursor. Local descriptor
-operations leave shared memory alone. The caller supplies the remaining digit, comparison
-phase and paired-row operations. -/
-noncomputable def system {α Memory : Type} (m l K N b ηBits rounds : ℕ) (p : EstimatorParams)
-    (encA : α ↪ List Bool) (encMemory : Memory ↪ List Bool) (F : PairedTimeLayerFamily encA)
+candidate visit performs the active action at its mapped endpoint and preserves the cursor.
+Local descriptor operations leave shared memory alone. The caller supplies the remaining
+digit and paired-row operations. -/
+noncomputable def system {α : Type} (m l K N b ηBits rounds : ℕ) (p : EstimatorParams)
+    (encA : α ↪ List Bool) (F : PairedTimeLayerFamily encA) (widths : α → VertexWidths)
+    (hw : ComputableInSpace widths encA encVertexWidths fun a => Nat.log2 (encA a).length)
+    (hwidth : (fun a => (widths a).size) ≼ fun a => Nat.log2 (encA a).length)
     (init : α → Context m)
     (hinit : ComputableInSpace init encA encContext fun a => Nat.log2 (encA a).length)
     (depth : ℕ) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
     (henv : ∀ a, (init a).ValidEnvironment) (hgroup : ∀ a, (init a).ValidGroup)
     (hkind : ∀ a, ∀ r ∈ (init a).row, r.task.kind.depth rounds ≤ depth)
-    (read : (Stack m l K N b ηBits × ℕ × Memory) × α → Reply K × ℕ × Memory)
+    (read : (Stack m l K N b ηBits × ℕ × VertexMemory) × α → Reply K × ℕ × VertexMemory)
     (hread : ComputableInSpace read
-      (encPair (encLeafInput m l K N b ηBits (encPair encNat encMemory)) encA)
-      (encPair (encReply K) (encPair encNat encMemory)) fun s =>
-        (encLeafInput m l K N b ηBits (encPair encNat encMemory) s.1).length +
+      (encPair (encLeafInput m l K N b ηBits (encPair encNat encVertexMemory)) encA)
+      (encPair (encReply K) (encPair encNat encVertexMemory)) fun s =>
+        (encLeafInput m l K N b ηBits (encPair encNat encVertexMemory) s.1).length +
           Nat.log2 (encA s.2).length) :
-    ProcSystem encA (encContext (m := m)) (encRequest K) (encReply K) (encPair encNat encMemory) :=
+    ProcSystem encA (encInvocation m K) (encRequest K) (encReply K)
+      (encPair encNat encVertexMemory) :=
   let replay : Stack m l K N b ηBits × α → Context m :=
     ProcSystem.reconstruct init (fun c q => c.step p rounds N q)
   let hReplay := reconstruct_inSpace m l K N b ηBits rounds p encA init hinit (.refl _)
@@ -2207,26 +2416,29 @@ noncomputable def system {α Memory : Type} (m l K N b ηBits rounds : ℕ) (p :
   { κ := Kind
     finite := inferInstance
     kind := kind m
-    proc := controller m l K N b ηBits
-    par := replay
+    proc := fun k => ((contextProc m l K N b ηBits k).comap
+      Invocation.context (invocationContext_inSpace m K)).raw
+    par := Invocation.reconstruct p rounds init
     leaf := fun v =>
       let ((stack, x, memory), a) := v
       match exactMode m stack.1 with
-      | some restore =>
+      | some true =>
+        exactVisitLeaf F m l K N b ηBits rounds depth p init hdepth henv hgroup hkind
+          (widths a) (scopeAction stack) v
+      | some false =>
         let r := exactLeaf F m l K N b ηBits rounds depth p init hdepth henv hgroup hkind
           ((stack, x), a)
-        if restore then (comparisonReply (replyBit r.1, 0), x, memory)
-        else (.inl r.1, r.2, memory)
+        (.inl r.1, r.2, memory)
       | none =>
         if stack.1.isNoop then (.inl (terminal false), x, memory)
         else (requestLocalOp stack.1).elim (read v) fun op =>
           let r := (replay (stack, a)).localResult p rounds N op x
           (.inl (.inr (.inl r.1)), r.2, memory)
     kind_space := kind_inSpace m K
-    par_space := hReplay
+    par_space := invocation_inSpace m l K N b ηBits rounds p encA init hReplay
     leaf_space := by
-      let encR := encLeafInput m l K N b ηBits (encPair encNat encMemory)
-      let S (v : (Stack m l K N b ηBits × ℕ × Memory) × α) :=
+      let encR := encLeafInput m l K N b ηBits (encPair encNat encVertexMemory)
+      let S (v : (Stack m l K N b ηBits × ℕ × VertexMemory) × α) :=
         (encR v.1).length + Nat.log2 (encA v.2).length
       have hcover : CoversContext encR encA S := .refl _
       have hinput : (fun v => Nat.log2 (encA v.2).length) ≼ S :=
@@ -2253,11 +2465,11 @@ noncomputable def system {α Memory : Type} (m l K N b ηBits rounds : ℕ) (p :
         regs.snd'
       have hmove := budget_prod (budget_sumInl (encC := encDig) he.fst')
         (budget_prod he.snd' regs.snd'.snd')
-      have hbit := budget_finite (encC := encBool) replyBit he.fst'
-      have htest := budget_comp_linear (comparisonReply_space K)
-        (budget_prod hbit (budget_const (encB := encFinite (ZMod 2)) 0))
-      have hrestore := budget_ite (budget_optionGetD false hmode)
-        (budget_prod htest regs.snd') hmove
+      have hact := budget_comp_linear (scopeAction_inSpace m l K N b ηBits) regs.fst'
+      have hvisit := exactVisitLeaf_inSpace F m l K N b ηBits rounds depth p init
+        hdepth henv hgroup hkind hN hinit hcover hinput (budget_ofInput hw hcover hinput)
+        (hwidth.comp Prod.snd |>.trans hinput) hact regs
+      have hrestore := budget_ite (budget_optionGetD false hmode) hvisit hmove
       refine (budget_ite (budget_optionIsSome hmode) hrestore (budget_ite hnoop hdefault hother))
         |>.of_enc_eq ?_
       rintro ⟨⟨stack, x, memory⟩, a⟩

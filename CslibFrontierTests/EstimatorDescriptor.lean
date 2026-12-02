@@ -589,6 +589,29 @@ example (same : Bool) (cat : VertexCatState 1 1) :
   exact ⟨rfl, ForwardTerminal.comparison_runs hp (by decide) read oracle (fun _ _ => rfl)
     (4, cat) (4, cat) same hr⟩
 
+open Cslib.Catalytic in
+-- A comparison phase selects a candidate from the immediate caller. Its action reaches
+-- an exact endpoint through a restoring visit, but does not enter a paired midpoint move.
+example :
+    let c : ForwardTerminal.Context 3 := ⟨11, copyActionParams.roof,
+      some ⟨copyActionTask, env, ⟨3, 0, 0⟩⟩⟩
+    let main : ForwardTerminal.Request 1 := .candidate (some (.inr (2, 1)))
+    let left : ForwardTerminal.Request 1 := .compare (.visit (0, 0))
+    let right : ForwardTerminal.Request 1 := .compare (.visit (1, 0))
+    let exactRoute : ForwardTerminal.Request 1 := .visit (.inr 8)
+    let mid : ForwardTerminal.Request 1 := .row (.visit (.product .left))
+    let stack (q : ForwardTerminal.Request 1) : ForwardTerminal.Stack 3 0 1 2 0 0 :=
+      (q, [(main, none)])
+    let invoke (stack : ForwardTerminal.Stack 3 0 1 2 0 0) :=
+      ForwardTerminal.Invocation.reconstruct copyActionParams 3 (fun _ : Unit => c) (stack, ())
+    ForwardTerminal.kind 3 left = some .visitCandidate ∧
+      (invoke (stack left)).context.query = some ⟨3, 0, 1⟩ ∧
+      (invoke (stack right)).context.query = some ⟨3, 0, 2⟩ ∧
+      (invoke (exactRoute, [(right, none), (main, none)])).action = .phase (1, 0) ∧
+      (invoke (exactRoute, [(mid, none), (right, none), (main, none)])).action = .test ∧
+      (invoke (left, [])).context.query = none := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 -- A presence request uses the named candidate rather than the caller's current ordinal.
 -- The first group routes directly to its local descriptor and passes back the full reply.
 example :
