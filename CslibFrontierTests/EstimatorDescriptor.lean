@@ -330,6 +330,17 @@ example :
       ({ D with kind := .product }.singlePortCall p τ 3 2 3 2 5 env).isNone := by
   decide
 
+-- The guarded direct visit keeps the successful child destination, even when it differs
+-- from the source cursor. An invalid right port must skip that child altogether.
+example :
+    let τ : RowTaskData 3 := { storedBin with kind := .score 2 }
+    let p : EstimatorParams := { params with walk := 0 }
+    let D : Desc 3 := { descriptor 3 0 0 with kind := .direct, left := 1 }
+    let child (_ : RowCallData 3) (_ : DescEndpointMap 3) (x : ℕ) := (true, x + 1)
+    D.singleTerminal p τ 3 2 3 2 5 env child 0 = (true, 1) ∧
+      { D with right := 1 }.singleTerminal p τ 3 2 3 2 5 env child 0 = (false, 0) := by
+  decide
+
 -- A missing call returns zero and cannot run a state-changing oracle.
 example :
     (singlePortDigitProc.script false).run

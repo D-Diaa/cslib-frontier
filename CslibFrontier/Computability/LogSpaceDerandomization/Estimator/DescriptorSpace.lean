@@ -614,6 +614,49 @@ theorem budget_firstRowCall (p : EstimatorParams) (rounds N : ℕ) {τ : α → 
       ((D x).exponent (τ x).frame.a (d x)) <;>
     simp [Desc.firstRowCall, hv', hc']
 
+/-- The kinds that read a single previous-table port at the current cursor. -/
+def DescKind.readsSinglePort {S : Type} : DescKind S → Bool
+  | .prep | .direct | .neg => true
+  | _ => false
+
+@[simp] theorem DescKind.readsSinglePort_iff {S : Type} (kind : DescKind S) :
+    kind.readsSinglePort ↔ kind = .prep ∨ kind = .direct ∨ kind = .neg := by
+  cases kind <;> simp [DescKind.readsSinglePort]
+
+/-- Reconstruct a single-port value request at the same cursor. The actual endpoint check
+is performed by the calling descriptor procedure. -/
+noncomputable def Desc.singlePortCall {m : ℕ} (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) : Option (RowCallData m) :=
+  if D.kind.readsSinglePort && D.right % N == 0 then D.firstRowCall p τ rounds N M d P σ else none
+
+/-- The single-port lookup selects the first child when the kind and unused port agree. -/
+theorem Desc.singlePortCall_eq {m : ℕ} (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) :
+    D.singlePortCall p τ rounds N M d P σ =
+      if D.kind.readsSinglePort && D.right % N == 0 then D.firstRowCall p τ rounds N M d P σ
+      else none := by
+  unfold singlePortCall
+  rfl
+
+/-- The reconstruction runs within the same register budget as the first descriptor call. -/
+theorem budget_singlePortCall {m : ℕ} {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
+    (p : EstimatorParams) (rounds N : ℕ) {D : α → Desc m} {τ : α → RowTaskData m}
+    {M d P : α → ℕ} {σ : α → EnvData 3} (hD : ComputableInSpace D enc encDesc S)
+    (hτ : ComputableInSpace τ enc encRowTaskData S) (hM : ComputableInSpace M enc encNat S)
+    (hd : ComputableInSpace d enc encNat S) (hs : d ≼ S) (hP : ComputableInSpace P enc encNat S)
+    (hσ : ComputableInSpace σ enc (encEnvData 3) S)
+    {roof : α → ℕ} (hroof : ComputableInSpace roof enc encNat S) :
+    ComputableInSpace (fun x =>
+      (D x).singlePortCall { p with roof := roof x } (τ x) rounds N (M x) (d x) (P x) (σ x))
+      enc (encOption encRowCallData) S := by
+  have hk := budget_finite (encC := encBool) DescKind.readsSinglePort (encDesc_kind_budget hD)
+  have hright := budget_natMod (encDesc_right_budget hD) (budget_const N)
+  have hz := budget_natEq hright (budget_const 0)
+  refine (budget_ite (budget_boolAnd hk hz)
+    (budget_firstRowCall p rounds N hD hτ hM hd hs hP hσ hroof)
+    (budget_const none)).of_enc_eq fun x => ?_
+  simp [Desc.singlePortCall]
+
 /-- Reconstruct the right lookup of a product. The caller must first reach an accepted midpoint.
 Both children use the same moved environment and table budget. -/
 noncomputable def Desc.secondRowCall (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
