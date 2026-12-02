@@ -277,6 +277,7 @@ public import CslibFrontier.Computability.Circuit.Quantum.GateMatrix
 public import CslibFrontier.DataStructure.Queue.Spec
 public import CslibFrontier.Computability.Circuit.Frontier.TensorRank.ThreeWayCut.BadCountPointwise
 public import CslibFrontier.Computability.Complexity.Problems.LinearProgramming
+public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.IncidenceBlockIndex
 public import CslibFrontier.Probability.CorrelatedSampling
 public import CslibFrontier.Computability.Circuit.Rational.SmallExpansion
 public import CslibFrontier.Algorithms.WordRAM.TrimmedYates.Program
@@ -9236,6 +9237,7 @@ public import CslibFrontier.Foundations.Analysis.Convex.ExtendedFormulation.Redu
 public import CslibFrontier.Foundations.Algebra.Polynomial.RealRoot.AlgebraicValueBounds
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.FastContractionPolyTime
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Pruned.Flat
+public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.IncidenceContraction
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.CliqueCover
 public import CslibFrontier.Foundations.BooleanAnalysis.Mobius
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordsCfg
