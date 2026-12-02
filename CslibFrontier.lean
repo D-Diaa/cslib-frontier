@@ -10937,6 +10937,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Li
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockTrace
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputation.InitializedEvaluatorCorrect
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.SqrtLog
+public import CslibFrontier.Computability.Complexity.Classes.CZK
 public import CslibFrontier.Computability.Complexity.Problems.NCL.ConstraintGraph.SelectorNetwork.Boundary
 public import CslibFrontier.Computability.Complexity.Problems.Graph.EulerianCircuits
 public import CslibFrontier.Crypto.Computational.Homomorphic.Efficiency
