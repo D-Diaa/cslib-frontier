@@ -4531,6 +4531,7 @@ public import CslibFrontier.Algorithms.Lean.Query.Submodular.MatroidGreedy
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.MultiPass
 public import CslibFrontier.Computability.Complexity.CookLevin.Completeness
 public import CslibFrontier.Logics.Propositional.Algebraic.Boolean
+public import CslibFrontier.Computability.Interactive.GKR.DelegatedMessages
 public import CslibFrontier.Computability.PolyTime.Int.Table
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Decision.Intermediates
 public import CslibFrontier.Computability.LogSpaceDerandomization.GridRowMoment
@@ -5679,6 +5680,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSyst
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Diagram.Pad
 public import CslibFrontier.Computability.Circuit.Boolean.Iteration.Depth
 public import CslibFrontier.Computability.WordRAM.Trace
+public import CslibFrontier.Computability.Probabilistic.Oracle.Time.Capture
 public import CslibFrontier.DataStructure.PriorityQueue.FibonacciHeap.Native.Reset
 public import CslibFrontier.DataStructure.Dictionary.SubconstantRedundancy.Canonical
 public import CslibFrontier.Algorithms.WordRAM.DPLL.Refutation
