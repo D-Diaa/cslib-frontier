@@ -159,6 +159,13 @@ structure VecTask where
   | .corr i => 16 + 6 * T + 2 * i
   | .copyBin _ => 20 + 8 * T
 
+/-- A left-factor kind is at least two levels below its caller's kind. -/
+theorem RowKind.depth_leftFactor_add_two_le {S : Type} {T : ℕ} {kind child : RowKind S}
+    (h : kind.leftFactor T = some child) : child.depth T + 2 ≤ kind.depth T := by
+  rcases kind with _ | j | (_ | i) | (_ | i) | (_ | i) <;>
+    simp only [leftFactor, Option.some.injEq, reduceCtorEq] at h <;>
+    subst h <;> simp only [depth] <;> omega
+
 /-- The distance of the ranks of two stages. -/
 @[expose] def stageLag (T : ℕ) : ℕ := 50 + 8 * T
 

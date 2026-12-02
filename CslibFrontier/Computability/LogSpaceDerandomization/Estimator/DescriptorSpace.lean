@@ -492,6 +492,11 @@ noncomputable def RowTaskData.frameCost (τ : RowTaskData m) : ℕ :=
 /-- A unit of clock pays for binary exponent growth and two framed suffix symbols. -/
 noncomputable def RowTaskData.frameRate (m : ℕ) : ℕ := 4 * (encNat m).length + 4
 
+/-- At least one bit can be charged per unit of table clock. -/
+theorem RowTaskData.one_le_frameRate (m : ℕ) : 1 ≤ RowTaskData.frameRate m := by
+  unfold RowTaskData.frameRate
+  omega
+
 /-- Bound the entire stored task by its long registers, the kind code, and fixed tags. -/
 theorem RowTaskData.length_encRowTaskData_le (τ : RowTaskData m) :
     (encRowTaskData τ).length ≤ 14 * τ.frameCost +
@@ -839,6 +844,64 @@ theorem Desc.secondRowCall_environment (D : Desc m) (p : EstimatorParams)
   split at h
   · obtain ⟨first, hr, rfl⟩ := Option.map_eq_some_iff.mp h
     exact D.firstRowCall_environment p τ rounds N M d σ (r := first) hr
+  · cases h
+
+/-- A first lookup uses the descriptor's left port reduced modulo the port cap. -/
+theorem Desc.firstRowCall_port (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) {r : RowCallData m}
+    (h : D.firstRowCall p τ rounds N M d P σ = some r) : r.port = D.left % N := by
+  obtain ⟨_, _, hrow⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hrow
+  rfl
+
+/-- A right lookup uses the descriptor's right port reduced modulo the port cap. -/
+theorem Desc.secondRowCall_port (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) {r : RowCallData m}
+    (h : D.secondRowCall p τ rounds N M d P σ = some r) : r.port = D.right % N := by
+  unfold secondRowCall at h
+  split at h
+  · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+    rfl
+  · cases h
+
+private theorem firstRowTask_depth_le (kind : DescKind (Fin (m + 1))) (τ : RowTaskData m)
+    (rounds P k bound : ℕ) {child : RowTaskData m}
+    (hbase : 20 + 8 * rounds ≤ bound) (hkind : τ.kind.depth rounds ≤ bound)
+    (h : kind.firstRowTask τ rounds P k = some child) : child.kind.depth rounds ≤ bound := by
+  cases kind with
+  | prep =>
+    simp only [DescKind.firstRowTask] at h
+    split at h
+    · cases h
+      exact hkind
+    · cases h
+  | product =>
+    obtain ⟨_, hk, rfl⟩ := Option.map_eq_some_iff.mp h
+    have hd := RowKind.depth_leftFactor_add_two_le hk
+    exact (Nat.le_of_add_right_le hd).trans hkind
+  | exact => cases h
+  | neg | direct | copy =>
+    cases h
+    simp only [RowTaskData.negative, RowTaskData.direct, RowTaskData.copy, RowKind.depth]
+    omega
+
+/-- First row lookups preserve a common upper bound on kind depth. -/
+theorem Desc.firstRowCall_depth_le (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P bound : ℕ) (σ : EnvData 3) {r : RowCallData m}
+    (hbase : 20 + 8 * rounds ≤ bound) (hkind : τ.kind.depth rounds ≤ bound)
+    (h : D.firstRowCall p τ rounds N M d P σ = some r) : r.task.kind.depth rounds ≤ bound := by
+  obtain ⟨_, _, hrow⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨_, hchild, rfl⟩ := Option.map_eq_some_iff.mp hrow
+  exact firstRowTask_depth_le D.kind τ rounds P _ bound hbase hkind hchild
+
+/-- The product's right lookup uses the fixed bin kind. -/
+theorem Desc.secondRowCall_kind (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) {r : RowCallData m}
+    (h : D.secondRowCall p τ rounds N M d P σ = some r) : r.task.kind = .bin := by
+  unfold secondRowCall at h
+  split at h
+  · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+    rfl
   · cases h
 
 /-- Reconstruct the right lookup within the common register budget covering the slack. -/

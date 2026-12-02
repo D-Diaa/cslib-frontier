@@ -279,12 +279,9 @@ theorem rank_right (h : τ.kind ≠ .bin) (k : ℕ) : (τ.right k).rank + 1 ≤ 
 omit [Fact P.Prime] in
 theorem rank_left {κ : RowKind (Fin (HP.m + 1))} (hκ : τ.leftKind = some κ) :
     (τ.left κ).rank + 1 ≤ τ.rank := by
-  have hk := HP.k_pos
-  obtain ⟨F, l, κ', b⟩ := τ
-  rcases κ' with _ | j | (_ | i) | (_ | i) | (_ | i) <;>
-    simp only [RowTask.leftKind, RowKind.leftFactor, Option.some.injEq, reduceCtorEq] at hκ <;>
-    subst hκ <;>
-    simp only [RowTask.rank, RowTask.left, RowKind.depth, Bool.false_eq_true, ↓reduceIte] <;> omega
+  have h := RowKind.depth_leftFactor_add_two_le hκ
+  simp only [RowTask.rank, RowTask.left, Bool.false_eq_true, ↓reduceIte]
+  omega
 
 omit [Fact P.Prime] in
 theorem rank_negative {j : Fin (HP.m + 1)} (hj : τ.kind = .copyBin j) :

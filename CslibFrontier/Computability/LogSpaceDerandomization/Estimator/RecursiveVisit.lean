@@ -610,6 +610,27 @@ theorem terminalReadCall_environment (D : Desc m) (p : EstimatorParams) (τ : Ro
   · exact D.firstRowCall_environment p τ rounds N M d σ hr
   · exact D.secondRowCall_environment p τ rounds N M d σ hr
 
+/-- A final lookup uses a numbered port below the positive port cap. -/
+theorem terminalReadCall_port_lt (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) {r : TerminalReadCall m}
+    (hN : 0 < N) (h : D.terminalReadCall p τ rounds N M d P σ = some r) : r.row.port < N := by
+  rcases terminalReadCall_row_cases D p τ rounds N M d P σ h with hr | hr
+  · rw [D.firstRowCall_port p τ rounds N M d P σ hr]
+    exact Nat.mod_lt _ hN
+  · rw [D.secondRowCall_port p τ rounds N M d P σ hr]
+    exact Nat.mod_lt _ hN
+
+/-- Final lookups preserve the common upper bound on kind depth. -/
+theorem terminalReadCall_depth_le (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P bound : ℕ) (σ : EnvData 3) {r : TerminalReadCall m}
+    (hbase : 20 + 8 * rounds ≤ bound) (hkind : τ.kind.depth rounds ≤ bound)
+    (h : D.terminalReadCall p τ rounds N M d P σ = some r) :
+    r.row.task.kind.depth rounds ≤ bound := by
+  rcases terminalReadCall_row_cases D p τ rounds N M d P σ h with hr | hr
+  · exact D.firstRowCall_depth_le p τ rounds N M d P bound σ hbase hkind hr
+  · rw [D.secondRowCall_kind p τ rounds N M d P σ hr, RowKind.depth]
+    omega
+
 /-- Restore a copy visit's source from the current parent cursor and the descriptor. -/
 def copyVisitRestore (D : Desc m) (P x : ℕ) : ℕ :=
   match D.kind with

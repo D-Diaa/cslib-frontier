@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.I
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Finite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Sum
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LinearSpaceArith
 import Mathlib.Tactic.FinCases
 
 /-!
@@ -53,6 +54,32 @@ and score in that order. -/
 noncomputable def encoding (m : ℕ) : RowKind (Fin (m + 1)) ↪ List Bool :=
   (storedKind m).toEmbedding.trans
     (encOption (encSum (encFinite (Fin (m + 1))) (encPair (encFinite (Fin 3)) encNat)))
+
+/-- A bound on the kind depth also bounds its encoded index and tags. -/
+theorem length_encoding_le_depth (m rounds : ℕ) (kind : RowKind (Fin (m + 1))) :
+    (encoding m kind).length ≤ kind.depth rounds + m + 2 := by
+  have htag (t : Fin 3) : (encFinite _ t).length < 3 := by
+    simpa using length_encFinite_lt t
+  have hcopy (j : Fin (m + 1)) : (encFinite _ j).length ≤ m := by
+    have h := length_encFinite_lt j
+    simp only [Nat.card_fin] at h
+    omega
+  cases kind with
+  | bin =>
+    simp [encoding, storedKind, depth]
+  | copyBin j =>
+    have h := hcopy j
+    simp only [encoding, storedKind, Equiv.toEmbedding_apply, Function.Embedding.trans_apply,
+      Equiv.coe_fn_mk, encOption_some, encSum_inl, List.length_cons, depth]
+    omega
+  | pilotCorr i | corr i | score i =>
+    have h := length_encNat_le_self i
+    have h0 := htag 0
+    have h1 := htag 1
+    have h2 := htag 2
+    simp only [encoding, storedKind, Equiv.toEmbedding_apply, Function.Embedding.trans_apply,
+      Equiv.coe_fn_mk, encOption_some, encSum_inr, List.length_cons, length_encPair, depth]
+    omega
 
 /-- Attach the score tag to a computed index within its register budget. -/
 theorem budget_score {m : ℕ} {α : Type} {enc : α ↪ List Bool} {S index : α → ℕ}

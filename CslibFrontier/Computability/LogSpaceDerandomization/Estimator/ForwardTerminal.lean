@@ -414,6 +414,109 @@ theorem Context.validEnvironment_step (p : EstimatorParams) (rounds N : ℕ)
         exact q.terminalChild_environment _ _ _ rounds N _ _ σ ha
     · exact hc
 
+/-- When a row is present, its stored group belongs to the producing groups of its clock. -/
+def Context.ValidGroup (c : Context m) : Prop :=
+  ∀ r ∈ c.row, r.query.producingGroup < groups r.query.budget
+
+/-- A preceding-list request moves to an earlier group, and a final child starts its last group. -/
+theorem Context.validGroup_step (p : EstimatorParams) (rounds N : ℕ)
+    (c : Context m) (q : Request K) (hc : c.ValidGroup) : (c.step p rounds N q).ValidGroup := by
+  cases q with
+  | row => exact hc
+  | kept q =>
+    intro r hr
+    obtain ⟨old, hold, hnew⟩ := Option.mem_bind_iff.mp hr
+    change old.kept q = some r at hnew
+    unfold Row.kept at hnew
+    split at hnew
+    · cases hnew
+    · cases hnew
+      simpa only [keptMotionContext_budget] using
+        (keptMotionContext_group_le old.query q).trans_lt (hc old hold)
+  | descriptor q =>
+    simp only [step, replayDescriptor]
+    split
+    · intro r hr
+      obtain ⟨a, _, rfl⟩ := Option.map_eq_some_iff.mp (Option.mem_def.mp hr)
+      simp [Row.ofCall, groups]
+    · exact hc
+
+private theorem Context.step_constants (p : EstimatorParams) (rounds N : ℕ)
+    (c : Context m) (q : Request K) :
+    (c.step p rounds N q).modulus = c.modulus ∧ (c.step p rounds N q).roof = c.roof := by
+  cases q with
+  | kept | row => exact ⟨rfl, rfl⟩
+  | descriptor q =>
+    simp only [step, replayDescriptor]
+    split <;> exact ⟨rfl, rfl⟩
+
+private def Context.KindBound (rounds bound : ℕ) (c : Context m) : Prop :=
+  ∀ r ∈ c.row, r.task.kind.depth rounds ≤ bound
+
+private theorem Context.kindBound_step (p : EstimatorParams) (rounds N bound : ℕ)
+    (c : Context m) (q : Request K) (hbase : 20 + 8 * rounds ≤ bound)
+    (hc : c.KindBound rounds bound) : (c.step p rounds N q).KindBound rounds bound := by
+  cases q with
+  | row => exact hc
+  | kept q =>
+    intro r hr
+    obtain ⟨old, hold, hnew⟩ := Option.mem_bind_iff.mp hr
+    change old.kept q = some r at hnew
+    unfold Row.kept at hnew
+    split at hnew
+    · cases hnew
+    · cases hnew
+      exact hc old hold
+  | descriptor q =>
+    simp only [step, replayDescriptor]
+    split
+    · intro r hr
+      obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.mp (Option.mem_def.mp hr)
+      cases ht : c.row with
+      | none => simp [terminalRead, ht] at ha
+      | some old =>
+        simp only [terminalRead, ht, bind, Option.bind_some] at ha
+        have hchild := q.terminalChild_eq_some _ _ _ rounds N _ _ _ _ ha
+        exact Desc.terminalReadCall_depth_le _ _ _ rounds N _ _ _ bound _
+          hbase (hc old (by simp [ht])) hchild
+    · exact hc
+
+private def Context.OrdinalBound (width : ℕ) (c : Context m) : Prop :=
+  ∀ r ∈ c.row, (encNat r.query.ordinal).length ≤ width
+
+private theorem Context.ordinalBound_step (p : EstimatorParams) (rounds N width : ℕ)
+    (c : Context m) (q : Request K) (hN : 0 < N) (hport : (encNat N).length ≤ width)
+    (hq : (encRequest K q).length ≤ width) (hc : c.OrdinalBound width) :
+    (c.step p rounds N q).OrdinalBound width := by
+  cases q with
+  | row => exact hc
+  | kept q =>
+    intro r hr
+    obtain ⟨old, _, hnew⟩ := Option.mem_bind_iff.mp hr
+    change old.kept q = some r at hnew
+    unfold Row.kept at hnew
+    split at hnew
+    · cases hnew
+    · cases hnew
+      apply (keptMotionContext_ordinal_length_le old.query q).trans
+      apply Nat.le_trans _ hq
+      change (encKeptMotionRequest q).length ≤ (encRequestRepr K (.inl q)).length
+      simp only [encRequestRepr, encSum_inl, List.length_cons]
+      omega
+  | descriptor q =>
+    simp only [step, replayDescriptor]
+    split
+    · intro r hr
+      obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.mp (Option.mem_def.mp hr)
+      cases ht : c.row with
+      | none => simp [terminalRead, ht] at ha
+      | some old =>
+        simp only [terminalRead, ht, bind, Option.bind_some] at ha
+        have hchild := q.terminalChild_eq_some _ _ _ rounds N _ _ _ _ ha
+        have hp := Desc.terminalReadCall_port_lt _ _ _ rounds N _ _ _ _ hN hchild
+        exact (length_encNat_mono hp.le).trans hport
+    · exact hc
+
 section Space
 
 variable {α : Type} {enc : α ↪ List Bool} {B : α → ℕ}
@@ -662,19 +765,86 @@ abbrev encLeafInput {State : Type} (m l K N : ℕ) (encState : State ↪ List Bo
     Stack m l K N × State ↪ List Bool :=
   encPair (encStack m l K N) encState
 
+private structure ReplayBound (root : Context m) (rounds depth width : ℕ)
+    (c : Context m) : Prop where
+  modulus_eq : c.modulus = root.modulus
+  roof_eq : c.roof = root.roof
+  frame_le : c.frameAllowance ≤ root.frameAllowance
+  environment : c.ValidEnvironment
+  group : c.ValidGroup
+  kind : c.KindBound rounds depth
+  ordinal : c.OrdinalBound width
+
+private theorem ReplayBound.step {root c : Context m} {rounds depth width N : ℕ}
+    (h : ReplayBound root rounds depth width c) (p : EstimatorParams) (q : Request K)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) (hport : (encNat N).length ≤ width)
+    (hq : (encRequest K q).length ≤ width) :
+    ReplayBound root rounds depth width (c.step p rounds N q) := by
+  obtain ⟨hm, hr⟩ := c.step_constants p rounds N q
+  exact ⟨hm.trans h.modulus_eq, hr.trans h.roof_eq,
+    (c.frameAllowance_step_le p rounds N q).trans h.frame_le,
+    c.validEnvironment_step p rounds N q h.environment, c.validGroup_step p rounds N q h.group,
+    c.kindBound_step p rounds N depth q hdepth h.kind,
+    c.ordinalBound_step p rounds N width q hN hport hq h.ordinal⟩
+
+private def replayWidth (root : Context m) (depth width : ℕ) : ℕ :=
+  28 * root.frameAllowance + 292 * (encContext root).length + 4 * (depth + m + 2) + width + 240
+
+private theorem ReplayBound.length_le {root c : Context m} {rounds depth width : ℕ}
+    (h : ReplayBound root rounds depth width c) :
+    (encContext c).length ≤ replayWidth root depth width := by
+  have hp : (encNat c.modulus).length ≤ (encContext root).length := by
+    rw [h.modulus_eq]
+    simp only [encContext_apply, encContextFields, length_encPair]
+    omega
+  have hr : (encNat c.roof).length ≤ (encContext root).length := by
+    rw [h.roof_eq]
+    simp only [encContext_apply, encContextFields, length_encPair]
+    omega
+  unfold replayWidth
+  generalize (encContext root).length = rootLength at hp hr ⊢
+  cases hc : c.row with
+  | none =>
+    simp only [encContext_apply, encContextFields, hc, encOption_none, length_encPair,
+      List.length_nil]
+    omega
+  | some r =>
+    have hm : r ∈ c.row := Option.mem_def.mpr hc
+    obtain ⟨σ, hσ⟩ := h.environment.2 r hm
+    have _ : NeZero c.modulus := ⟨h.environment.1.ne_zero⟩
+    have he := length_encEnvData_ofEnv_le σ
+    rw [← hσ] at he
+    have hkind := (RowKind.length_encoding_le_depth m rounds r.task.kind).trans
+      (show r.task.kind.depth rounds + m + 2 ≤ depth + m + 2 by
+        have := h.kind r hm
+        omega)
+    have hframe := h.frame_le
+    change (c.row.map Row.frameAllowance).getD 0 ≤ root.frameAllowance at hframe
+    simp only [hc, Option.map_some, Option.getD_some, Row.frameAllowance] at hframe
+    have hpos := RowTaskData.one_le_frameRate m
+    have hclock := Nat.mul_le_mul_right r.query.budget hpos
+    rw [Nat.one_mul] at hclock
+    have hg : (encNat r.query.producingGroup).length ≤ r.query.budget := by
+      have hh := h.group r hm
+      unfold groups at hh
+      exact (length_encNat_le_self _).trans ((Nat.le_of_lt_succ hh).trans (Nat.log_le_self _ _))
+    have ht := r.task.length_encRowTaskData_le
+    have ho := h.ordinal r hm
+    simp only [encContext_apply, encContextFields, hc, encOption_some, List.length_cons,
+      encRow_apply, encRowFields, encKeptVisitInput_apply, encKeptVisitInputFields,
+      length_encPair, encUnary_apply, List.length_replicate]
+    omega
+
 /-- Run kept selections and recursive terminal descriptors on a common stack. The
 remaining leaves implement retention, paired moves, and the exact descriptors.
-The invariant bounds reconstructed contexts in the space of the stack and logarithm of the input. -/
+Replay uses space linear in the encoded stack and logarithmic in the read-only input. -/
 def system {α State : Type} (m l K N rounds : ℕ) (p : EstimatorParams)
     (encA : α ↪ List Bool) (encState : State ↪ List Bool)
     (init : α → Context m)
     (hinit : ComputableInSpace init encA encContext fun a => Nat.log2 (encA a).length)
-    (W : Stack m l K N × α → ℕ) (Inv : (Stack m l K N × α) → Context m → Prop)
-    (hbase : ∀ s, Inv s (init s.2))
-    (hkeep : ∀ (stack : Stack m l K N) a f c, f ∈ stack.2 →
-      Inv (stack, a) c → Inv (stack, a) (c.step p rounds N f.1))
-    (hsize : ∀ s c, Inv s c → (encContext c).length ≤ W s)
-    (hW : W ≼ fun s => (encStack m l K N s.1).length + Nat.log2 (encA s.2).length)
+    (depth : ℕ) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ a, (init a).ValidEnvironment) (hgroup : ∀ a, (init a).ValidGroup)
+    (hkind : ∀ a, ∀ r ∈ (init a).row, r.task.kind.depth rounds ≤ depth)
     (read : (Stack m l K N × State) × α → DescriptorTerminal.Reply K × State)
     (hread : ComputableInSpace read (encPair (encLeafInput m l K N encState) encA)
       (encPair (encFinite (DescriptorTerminal.Reply K)) encState) fun s =>
@@ -688,9 +858,41 @@ def system {α State : Type} (m l K N rounds : ℕ) (p : EstimatorParams)
     par := ProcSystem.reconstruct init (fun c q => c.step p rounds N q)
     leaf := read
     kind_space := kind_inSpace m K
-    par_space := ProcSystem.reconstruct_invariant hinit (step_inSpace p rounds N) (.refl _)
-      (.of_le fun _ => Nat.le_add_left _ _) hbase
-      (fun active waiting a => hkeep (active, waiting) a) hsize hW
+    par_space := by
+      let S := Stack m l K N × α
+      let B := fun s : S => (encStack m l K N s.1).length + Nat.log2 (encA s.2).length
+      let width := fun s : S =>
+        (encStack m l K N s.1).length + (encContext (init s.2)).length + (encNat N).length
+      let W := fun s : S => replayWidth (init s.2) depth (width s)
+      let Inv := fun (s : S) (c : Context m) => ReplayBound (init s.2) rounds depth (width s) c
+      refine ProcSystem.reconstruct_invariant (B := B) (Inv := Inv) (W := W)
+        hinit (step_inSpace p rounds N) (.refl _) (.of_le fun _ => Nat.le_add_left _ _)
+        ?_ ?_ (fun _ _ h => h.length_le) ?_
+      · intro s
+        refine ⟨rfl, rfl, le_rfl, henv s.2, hgroup s.2, hkind s.2, ?_⟩
+        intro r hr
+        have he : (init s.2).row = some r := Option.mem_def.mp hr
+        simp only [width, encContext_apply, encContextFields, he, encOption_some, List.length_cons,
+          encRow_apply, encRowFields, encKeptVisitInput_apply, encKeptVisitInputFields,
+          length_encPair]
+        omega
+      · intro active waiting a f p' hf h
+        have hf' : (encRequest K f.1).length ≤ (encStack m l K N (active, waiting)).length :=
+          (length_le_encPair_left _ _ f).trans
+            ((length_le_encList_of_mem _ hf).trans
+              (length_le_encPair_right _ _ (active, waiting)))
+        exact h.step p f.1 hN hdepth (by dsimp only [width]; omega)
+          (by dsimp only [width]; omega)
+      · have hStack : (fun s : S => (encStack m l K N s.1).length) ≼ B :=
+          .of_le fun _ => Nat.le_add_right _ _
+        have hLen : (fun s : S => (encContext (init s.2)).length) ≼ B :=
+          (hinit.length_le.comp Prod.snd).trans_le fun _ => Nat.le_add_left _ _
+        have hWidth : width ≼ B := (hStack.add hLen).add (.const _ _)
+        have hAllow : (fun s : S => (init s.2).frameAllowance) ≼ B :=
+          (BigOLe.of_le fun s : S => (init s.2).frameAllowance_le).trans
+            (hLen.const_mul (RowTaskData.frameRate m + 1))
+        exact (((hAllow.const_mul 28).add (hLen.const_mul 292)).add (.const _ _)).add hWidth
+          |>.add (.const _ _)
     leaf_space := hread }
 
 end Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal

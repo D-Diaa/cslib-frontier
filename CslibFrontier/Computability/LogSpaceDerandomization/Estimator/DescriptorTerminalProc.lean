@@ -102,15 +102,23 @@ noncomputable def Request.terminalChild (q : Request K) (D : Desc m) (p : Estima
     (τ : RowTaskData m) (rounds N M d P : ℕ) (σ : EnvData 3) : Option (Desc.TerminalReadCall m) :=
   if q.canDelegate D.kind then D.terminalReadCall p τ rounds N M d P σ else none
 
+/-- A successful request guard leaves precisely the descriptor's final child lookup. -/
+theorem Request.terminalChild_eq_some (q : Request K) (D : Desc m) (p : EstimatorParams)
+    (τ : RowTaskData m) (rounds N M d P : ℕ) (σ : EnvData 3) {r : Desc.TerminalReadCall m}
+    (h : q.terminalChild D p τ rounds N M d P σ = some r) :
+    D.terminalReadCall p τ rounds N M d P σ = some r := by
+  unfold terminalChild at h
+  split at h
+  · exact h
+  · cases h
+
 /-- A delegated child call decreases the clock by at least the caller's slack. -/
 theorem Request.terminalChild_budget_add_slack_le (q : Request K)
     (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
     (rounds N M d P : ℕ) (σ : EnvData 3) {r : Desc.TerminalReadCall m}
     (h : q.terminalChild D p τ rounds N M d P σ = some r) : r.row.clock + d ≤ M := by
-  unfold terminalChild at h
-  split at h
-  · exact D.terminalReadCall_budget_add_slack_le p τ rounds N M d P σ h
-  · cases h
+  exact D.terminalReadCall_budget_add_slack_le p τ rounds N M d P σ
+    (q.terminalChild_eq_some D p τ rounds N M d P σ h)
 
 /-- The clock spent by a delegated terminal child covers the change in its stored frame. -/
 theorem Request.terminalChild_frameCost_add_clock_le (q : Request K)
@@ -119,10 +127,8 @@ theorem Request.terminalChild_frameCost_add_clock_le (q : Request K)
     (hoff : D.offset < 2 * d) (h : q.terminalChild D p τ rounds N M d P σ = some r) :
     r.row.task.frameCost + RowTaskData.frameRate m * r.row.clock ≤
       τ.frameCost + RowTaskData.frameRate m * M := by
-  unfold terminalChild at h
-  split at h
-  · exact D.terminalReadCall_frameCost_add_clock_le p τ rounds N M d P σ hoff h
-  · cases h
+  exact D.terminalReadCall_frameCost_add_clock_le p τ rounds N M d P σ hoff
+    (q.terminalChild_eq_some D p τ rounds N M d P σ h)
 
 /-- Delegation preserves the canonical representation of the caller's field environment. -/
 theorem Request.terminalChild_environment (q : Request K)
@@ -131,10 +137,8 @@ theorem Request.terminalChild_environment (q : Request K)
     {r : Desc.TerminalReadCall m}
     (h : q.terminalChild D p τ rounds N M d P (ofEnv σ) = some r) :
     ∃ σ' : Environment P 3, r.row.environment = ofEnv σ' := by
-  unfold terminalChild at h
-  split at h
-  · exact D.terminalReadCall_environment p τ rounds N M d σ h
-  · cases h
+  exact D.terminalReadCall_environment p τ rounds N M d σ
+    (q.terminalChild_eq_some D p τ rounds N M d P (ofEnv σ) h)
 
 /-- Decode a terminal child request within the shared register budget, without using the
 shared cursor. This is the parameter transition of a terminal delegation. -/

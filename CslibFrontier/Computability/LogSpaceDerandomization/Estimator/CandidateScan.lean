@@ -849,6 +849,25 @@ def keptMotionContext (p : KeptVisitInput) (q : Option ℕ ⊕ (ℕ ⊕ ℕ)) : 
     (keptMotionContext p q).budget = p.budget := by
   rcases q with q | q | q <;> rfl
 
+/-- Moving within a kept row preserves or decreases its producing group. -/
+theorem keptMotionContext_group_le (p : KeptVisitInput) (q : Option ℕ ⊕ (ℕ ⊕ ℕ)) :
+    (keptMotionContext p q).producingGroup ≤ p.producingGroup := by
+  rcases q with q | q | q
+  · exact le_rfl
+  · exact Nat.sub_le _ _
+  · exact le_rfl
+
+/-- The context's ordinal is supplied entirely by the incoming kept request. -/
+theorem keptMotionContext_ordinal_length_le (p : KeptVisitInput) (q : Option ℕ ⊕ (ℕ ⊕ ℕ)) :
+    (encNat (keptMotionContext p q).ordinal).length ≤ (encKeptMotionRequest q).length := by
+  have hzero : (encNat 0).length = 0 := rfl
+  rcases q with (_ | i) | i | i
+  all_goals
+    simp only [keptMotionContext, encKeptMotionRequest, encSum_inl, encSum_inr,
+      encOption_none, encOption_some, Option.getD_none, Option.getD_some,
+      List.length_cons, List.length_nil, hzero]
+    omega
+
 /-- Reconstruction can regenerate the table budget and absolute group in scratch space. -/
 theorem keptMotionContext_inSpace :
     ComputableInSpace (fun x => keptMotionContext x.1 x.2)
