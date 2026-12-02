@@ -189,7 +189,7 @@ private theorem scoreWordRank_isScaledApprox {ι : Type*} (sources : Finset ι)
   exact (sub_le_sub_right (min_le_right _ _) _).trans_lt hu
 
 /-- Decode a signed rank digit from only the two low residues of the scanned rank. -/
-def scoreBucketRankDigit (count : ℕ → ℕ → ℕ) (k t : ℕ) : Dig :=
+@[expose] def scoreBucketRankDigit (count : ℕ → ℕ → ℕ) (k t : ℕ) : Dig :=
   let residue q := (scoreBucketScan (count q) (2 ^ q) k : ℤ) % 16
   toDig (decodeDiffResidue 4 (residue t) (residue (t - 1)) t)
 

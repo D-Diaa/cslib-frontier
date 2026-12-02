@@ -23,7 +23,7 @@ public section
 namespace Matrix.HierarchyParams.H4RankEnvironment
 
 open Cslib Cslib.Probability Cslib.RowCompression Cslib.SignedDigitStream Cslib.StreamArithmetic
-open Matrix.FourthRootHierarchyParams Turing.MultiTapeTM
+open Matrix.FourthRootHierarchyParams Turing.MultiTapeTM Finset
 
 variable {HP : FourthRootHierarchyParams 16 1 16 32 8} {P : ℕ} [Fact P.Prime]
 
@@ -40,6 +40,14 @@ private theorem rowEst_score_mem (p : EstimatorParams) (B : HierarchyBase HP)
       (mul_le_of_le_one_left (HP.ρ_nonneg _) (HP.ϕ_le_one _)).trans (HP.ρ_le_one _)⟩
   · rw [rowEst, ite_eq_right ho]
     exact ⟨le_rfl, zero_le_one⟩
+
+private theorem streamVal_detectorScore {c : ℕ} {read : ℕ → Dig} {score : ℝ}
+    (hs : score ∈ Set.Icc 0 1)
+    (hr : (2 : ℝ) ^ c * streamVal (fun t => (read t).val) = score) :
+    (streamVal fun t => (shiftClipDigit c read t).val) = score := by
+  have h := shiftClipDigit_value_mul c (R := 1) (input := read) zero_le_one
+    (by simpa only [one_mul] using hr)
+  rwa [one_mul, min_eq_right hs.2, max_eq_right (by linarith [hs.1])] at h
 
 /-- The rank of the score column after converting the row digits to the vector unit. -/
 noncomputable def detectorLineDigits {V : Type} (pos : ℕ → Option V) (read : V → ℕ → Dig)
@@ -106,11 +114,32 @@ theorem detectorLineDigits_value (B : HierarchyBase HP) (p : EstimatorParams)
   intro score hpos hread
   rw [VecTask.line, hkind]
   refine columnRankDigits_value _ HP.J_pos hpos (rowEst_score_mem p B R M i v σ · y) ?_
-  intro x
-  have hx := rowEst_score_mem p B R M i v σ x y
-  have hs := shiftClipDigit_value_mul c (R := 1) (input := read x) zero_le_one
-    (by simpa only [one_mul] using hread x)
-  rw [one_mul, min_eq_right hx.2, max_eq_right (by linarith [hx.1])] at hs
-  exact hs
+  exact fun x => streamVal_detectorScore (rowEst_score_mem p B R M i v σ x y) (hread x)
+
+open Classical in
+/-- The detector line is the rank stream obtained by scanning positive buckets on the score
+frame. The buckets use the same shifted stream on each retained source, and saturate at the
+detector rank. Each count is taken in the detector trial's environment. -/
+theorem detectorBucketRankDigit_value (B : HierarchyBase HP) (p : EstimatorParams)
+    (R : ℕ → Estimates P HP) (M i c : ℕ) (v : VecTask P) (σ : Environment P 3) (y : ZMod P)
+    (hkind : v.kind = .detector i) (read : ZMod P → ℕ → Dig) (count : ℕ → ℕ → ℕ)
+    (q : Bool × Fin (HP.m + 1)) :
+    let score x := rowEst p B R M (v.score i) σ x y
+    let shifted x := shiftClipDigit c (read x)
+    let sources : Finset (ZMod P) := {x | v.scoreFrame.X (copyBase P HP) σ x}
+    (∀ t bucket, 0 < bucket → bucket ≤ 2 ^ t →
+      count t bucket = min HP.J #{x ∈ sources | scoreWord (shifted x) t = bucket}) →
+    (∀ x, (2 : ℝ) ^ c * streamVal (fun t => (read x t).val) = score x) →
+    (streamVal fun t => (scoreBucketRankDigit count HP.J t).val) =
+      v.line (rowEst p B R M) (R M).vec (v.weights (R M).vec) q σ y := by
+  intro score shifted sources hcount hread
+  have hscore x := rowEst_score_mem p B R M i v σ x y
+  have hshift x : (streamVal fun t => (shifted x t).val) = score x :=
+    streamVal_detectorScore (hscore x) (hread x)
+  have hval := streamVal_scoreBucketRankDigit sources shifted HP.J_pos count hcount
+    (fun x _ => (hshift x).trans_le (hscore x).2)
+  simp_rw [hshift] at hval
+  rw [VecTask.line, hkind]
+  exact hval
 
 end Matrix.HierarchyParams.H4RankEnvironment

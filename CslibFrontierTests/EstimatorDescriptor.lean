@@ -458,6 +458,26 @@ example :
   rw [run_scoreWordProc read 1 oracle true (fun _ _ => rfl) rfl]
   decide +revert
 
+-- The second pass scans precision zero. A tied positive bucket fills rank two,
+-- while rank three exhausts both scans and returns zero.
+example :
+    let count (t q : ℕ) := if t = 1 ∧ q = 1 then 2 else 0
+    let scan (k : ℕ) (previous : Bool) (state : ℕ × Bool) :=
+      let t := if previous then 0 else 1
+      (Fin.ofNat 16 (scoreBucketScan (count t) (2 ^ t) k), 0, state.2)
+    ScoreBucketProc.rankProc.RunsTo false (scan 2)
+      (ScoreBucketProc.rankProc.start false, none) (99, true) (toDig 1, 0, true) ∧
+    ScoreBucketProc.rankProc.RunsTo false (scan 3)
+      (ScoreBucketProc.rankProc.start false, none) (99, true) (zeroDig, 0, true) := by
+  intro count scan
+  have two : scoreBucketRankDigit count 2 1 = toDig 1 := by decide +revert
+  have three : scoreBucketRankDigit count 3 1 = zeroDig := by decide +revert
+  constructor
+  · rw [← two]
+    exact ScoreBucketProc.rankProc_runsTo count 2 1 (scan 2) 99 true (fun _ _ => rfl)
+  · rw [← three]
+    exact ScoreBucketProc.rankProc_runsTo count 3 1 (scan 3) 99 true (fun _ _ => rfl)
+
 open Cslib.StreamArithmetic.ScoreWordTour in
 -- The same pending node reverses at the cursor that supplied its digit. A cursor with a
 -- different digit rejects the edge and remains in place.

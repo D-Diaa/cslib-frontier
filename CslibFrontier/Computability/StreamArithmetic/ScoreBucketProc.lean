@@ -187,4 +187,74 @@ theorem runsTo {k : ℕ} {S : Type} (t : ℕ)
   rw [← hw] at h
   exact h
 
+section RankDigit
+
+open Cslib.SignedDigitStream
+
+private inductive RankPhase where
+  | start
+  | current
+  | previous (currentResidue : Fin 16)
+  deriving Fintype
+
+private def rankView (atZero : Bool) :
+    RankPhase × Option (Fin 16) → (RankPhase × Bool) ⊕ Dig
+  | (.start, _) => .inl (.current, false)
+  | (.current, some r) =>
+    if atZero then .inr (toDig (decodeDiffResidue 4 r.val 0 0))
+    else .inl (.previous r, true)
+  | (.previous r, some s) => .inr (toDig (decodeDiffResidue 4 r.val s.val 1))
+  | _ => .inr (toDig 0)
+
+/-- Decode one rank digit from two restoring bucket scans. The Boolean parameter tests whether
+the precision is zero. A false request scans the current precision, and a true request scans
+the preceding precision. Only the current residue is saved for the second scan. -/
+noncomputable def rankProc : RawProc encBool encBool (encFinite (Fin 16)) (encFinite Dig) where
+  Z := RankPhase
+  enc := encFinite _
+  start _ := .start
+  view x := rankView x.1 x.2
+  Saves atZero z q := ∃ x, rankView atZero x = .inl (z, q)
+  start_space := budget_const _
+  view_space := of_finite _
+
+/-- The rank digit procedure has constant saved-frame, request, and answer lengths. -/
+theorem rankProc_lengths :
+    ∃ C : ℕ, ∀ z : rankProc.Z, ∀ q : Bool, ∀ b : Fin 16,
+      (rankProc.enc z).length + (encBool q).length + (encFinite (Fin 16) b).length + 1 ≤ C := by
+  refine ⟨Nat.card RankPhase + 18, fun z q b => ?_⟩
+  have hz := length_encFinite_lt (α := RankPhase) z
+  have hb := length_encFinite_lt b
+  simp only [encBool_apply, List.length_cons, List.length_nil]
+  change (encFinite RankPhase z).length + 1 + (encFinite (Fin 16) b).length + 1 ≤ _
+  simp only [Nat.card_fin] at hb
+  omega
+
+/-- When the child scans return their stated residues and restore the cursor with the word
+cleared, the two passes return the signed rank digit with the same shared state. -/
+theorem rankProc_runsTo {S : Type} (count : ℕ → ℕ → ℕ) (k t : ℕ)
+    (scan : Bool → ℕ × S → Fin 16 × ℕ × S) (word : ℕ) (s : S)
+    (hscan : ∀ previous w,
+      let u := if previous then t - 1 else t
+      scan previous (w, s) =
+        (Fin.ofNat 16 (scoreBucketScan (count u) (2 ^ u) k), 0, s)) :
+    rankProc.RunsTo (decide (t = 0)) scan (rankProc.start (decide (t = 0)), none) (word, s)
+      (scoreBucketRankDigit count k t, 0, s) := by
+  have hv : rankView (decide (t = 0)) (.start, none) = .inl (.current, false) := rfl
+  refine .ask hv ⟨_, hv⟩ ?_
+  rw [hscan false word]
+  cases t with
+  | zero =>
+    refine .ret ?_
+    simp [rankProc, rankView, scoreBucketRankDigit, decodeDiffResidue, Fin.ofNat]
+  | succ t =>
+    let r := Fin.ofNat 16 (scoreBucketScan (count (t + 1)) (2 ^ (t + 1)) k)
+    have hv' : rankView false (.current, some r) = .inl (.previous r, true) := rfl
+    refine .ask hv' ⟨_, hv'⟩ ?_
+    rw [hscan true 0]
+    refine .ret ?_
+    simp [rankProc, rankView, scoreBucketRankDigit, decodeDiffResidue, Fin.ofNat, r]
+
+end RankDigit
+
 end Cslib.StreamArithmetic.ScoreBucketProc
