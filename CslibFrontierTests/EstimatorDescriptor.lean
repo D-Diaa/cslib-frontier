@@ -427,6 +427,15 @@ example :
   · simp [streamVal, zeroDig]
   · simp [streamVal, zeroDig]
 
+open Cslib.StreamArithmetic in
+-- Four sources tie at the top word. Saturation preserves the second rank, and the sixth rank
+-- is zero because the column contains only five sources.
+example :
+    let read (x : Fin 5) := if x = 0 then unitBitDigit 1 else unitBitDigit 0
+    let count q := ((Finset.univ : Finset (Fin 5)).filter fun x => scoreWord (read x) 1 = q).card
+    scoreBucketScan (fun q => min 2 (count q)) 2 2 = 2 ∧
+      scoreBucketScan (fun q => min 6 (count q)) 2 6 = 0 := by decide
+
 open Cslib.StreamArithmetic Turing.MultiTapeTM in
 -- A correction port can reach a midpoint that rejects the reward read. The return
 -- port still restores the original cursor, even when the unused read would move it.
