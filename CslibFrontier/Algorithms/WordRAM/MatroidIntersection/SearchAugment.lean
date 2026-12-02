@@ -42,12 +42,13 @@ private theorem apply_chain {w : ℕ} (b : Block) (p : List (Fin b.length))
     (hc : (1 :: (p.map (fun i => i.val + 2) ++ [0])).IsChain
       (fun a c => x.mem (x.regs 0 + a) = c))
     (hb : x.regs 6 = b.base) (hm : b.Realizes x.mem (membership I))
-    (hfit : Fits w (x.regs 0 + b.length + 2)) (hout : Fits w (x.regs 7 + p.length))
+    (hout : Fits w (x.regs 7 + p.length))
     (hbit : ∀ i : Fin b.length, Fits w (b.base + i.val))
     (hsep : x.regs 0 + b.length + 2 ≤ x.regs 7)
     (hdisj : ∀ a, x.regs 7 ≤ a → a < x.regs 7 + p.length → ¬ b.Owns a) :
     ∃ z, Exec w tracebackAugment x z (15 * p.length + 9) ∧
       b.Realizes z.mem (membership (I ∆ p.toFinset)) ∧
+      Block.HoldsList (x.regs 7) (p.map Fin.val) z.mem ∧
       (∀ a, ¬b.Owns a → a < x.regs 7 ∨ x.regs 7 + p.length ≤ a → z.mem a = x.mem a) := by
   let low := Fin.castAdd (n := 6) 2
   let bank : Fin 6 → Fin 8 := ![6, 7, 1, 2, 4, 5]
@@ -60,7 +61,7 @@ private theorem apply_chain {w : ℕ} (b : Block) (p : List (Fin b.length))
   have aout : (a.comap low).regs 1 = x.regs 7 := by simp [a, low, Data.comap, Data.set]
   have abase : (a.comap low).regs 0 = x.regs 0 := by simp [a, low, Data.comap, Data.set]
   obtain ⟨t, ht, path, endpos, unit, tf⟩ := traceback_exec p (a.comap low)
-    (abase ▸ hc) (abase ▸ hfit) (aout ▸ hout) (abase ▸ aout ▸ hsep)
+    (abase ▸ hc) (aout ▸ hout) (abase ▸ aout ▸ hsep)
   let u := t.extend low a
   have ru : Exec w (traceback.rename low) a u (7 * p.length + 6) := ht.rename hi
   have lowreg (i : Fin 6) : u.regs (low i) = t.regs i :=
@@ -92,9 +93,13 @@ private theorem apply_chain {w : ℕ} (b : Block) (p : List (Fin b.length))
       exact path
     · simpa only [start, stop] using hdisj
   obtain ⟨v, hv, hmem, _, vf⟩ := augment_exec p I (u.comap bank) hnd layout
-  refine ⟨v.extend bank u, ?_, hmem, fun k hk hp => (vf _ hk).trans (readmem k hp)⟩
-  rw [show 15 * p.length + 9 = 1 + ((7 * p.length + 6) + (8 * p.length + 2)) by omega]
-  exact init.seq (ru.seq (hv.rename hj))
+  refine ⟨v.extend bank u, ?_, hmem, ?_, fun k hk hp => (vf _ hk).trans (readmem k hp)⟩
+  · rw [show 15 * p.length + 9 = 1 + ((7 * p.length + 6) + (8 * p.length + 2)) by omega]
+    exact init.seq (ru.seq (hv.rename hj))
+  · rw [aout] at path
+    apply path.frame
+    intro k hk hend
+    exact vf _ (hdisj _ hk (by simpa using hend))
 
 /-- On a successful exchange search, the physical predecessor words determine a shortest
 augmenting walk. Reconstructing and toggling it costs exactly fifteen instructions per
@@ -104,7 +109,7 @@ theorem tracebackAugment_exec_of_predecessors {w : ℕ} (b : Block)
     (h₁ : ∀ S, indep₁ S = true ↔ M₁.Indep (S : Set (Fin b.length)))
     (h₂ : ∀ S, indep₂ S = true ↔ M₂.Indep (S : Set (Fin b.length)))
     (I : Finset (Fin b.length)) (x : Data 8) (hb : x.regs 6 = b.base)
-    (hm : b.Realizes x.mem (membership I)) (hpredFit : Fits w (x.regs 0 + b.length + 2))
+    (hm : b.Realizes x.mem (membership I))
     (hout : Fits w (x.regs 7 + b.length)) (hbit : ∀ i : Fin b.length, Fits w (b.base + i.val))
     (hsep : x.regs 0 + b.length + 2 ≤ x.regs 7)
     (hdisj : ∀ a, x.regs 7 ≤ a → a < x.regs 7 + b.length → ¬ b.Owns a) :
@@ -117,6 +122,9 @@ theorem tracebackAugment_exec_of_predecessors {w : ℕ} (b : Block)
       x.mem (x.regs 0 + v.val) = u.val ∧ f.resDist u + 1 = f.resDist v ∧ 0 < N.cap u v) →
     ∃ (p : List (Fin b.length)) (z : Data 8),
       IsShortestExchAugWalk M₁ M₂ V.toFinset I p ∧ p.length ≤ b.length ∧
+      (1 :: (p.reverse.map (fun i => i.val + 2) ++ [0])).IsChain
+        (fun a c => x.mem (x.regs 0 + a) = c) ∧
+      Block.HoldsList (x.regs 7) (p.reverse.map Fin.val) z.mem ∧
       Exec w tracebackAugment x z (15 * p.length + 9) ∧
       b.Realizes z.mem (membership (I ∆ p.toFinset)) ∧
       IsCommonIndep M₁ M₂ (I ∆ p.toFinset) ∧ (I ∆ p.toFinset).card = I.card + 1 ∧
@@ -127,10 +135,10 @@ theorem tracebackAugment_exec_of_predecessors {w : ℕ} (b : Block)
   have hshort := isShortestExchAugWalk_of_exchTables h₁ h₂ hIV hwalk
   have hlen : p.length ≤ b.length := by simpa using hnd.length_le_card
   have hr : p.reverse.length = p.length := List.length_reverse
-  obtain ⟨z, run, bits, frame⟩ := apply_chain b p.reverse I x (by simpa using hnd) hc hb hm hpredFit
+  obtain ⟨z, run, bits, stored, frame⟩ := apply_chain b p.reverse I x (by simpa using hnd) hc hb hm
     (hout.of_le (by omega)) hbit hsep (fun a ha h => hdisj a ha (by omega))
   obtain ⟨_, hind, hcard⟩ := hshort.augment hIV
-  exact ⟨p, z, hshort, hlen, by simpa only [hr] using run, by simpa using bits, hind, hcard,
-    by simpa only [hr] using frame⟩
+  exact ⟨p, z, hshort, hlen, hc, stored, by simpa only [hr] using run,
+    by simpa using bits, hind, hcard, by simpa only [hr] using frame⟩
 
 end Cslib.Algorithms.WordRAM.MatroidIntersection

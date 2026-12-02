@@ -32,27 +32,27 @@ private abbrev one : Fin 6 := 2
 private abbrev two : Fin 6 := 3
 private abbrev cur : Fin 6 := 4
 
+local macro "readSink" : term =>
+  `((let base : Fin 6 := 0
+   let one : Fin 6 := 2
+   let two : Fin 6 := 3
+   let cur : Fin 6 := 4
+   let tmp : Fin 6 := 5
+   ram[ one ← #1; two ← #2; tmp ← base + one; cur ← *tmp ] : Code .standard 6))
+
+local macro "emitVertex" : term =>
+  `((let base : Fin 6 := 0
+   let out : Fin 6 := 1
+   let one : Fin 6 := 2
+   let two : Fin 6 := 3
+   let cur : Fin 6 := 4
+   let tmp : Fin 6 := 5
+   ram[ tmp ← cur - two; *out ← tmp; out ← out + one; tmp ← base + cur; cur ← *tmp ] :
+     Code .standard 6))
+
 /-- Read predecessors starting at the sink and emit unshifted original vertices.
 Registers zero and one supply the predecessor base and the output cursor respectively. -/
-@[expose] def traceback : Code .standard 6 := .seq prepare (.loop (.lt 2 4) next)
-where
-  /-- Fetch the sink's predecessor and initialize the two constants. -/
-  prepare : Code .standard 6 :=
-    let base : Fin 6 := 0
-    let one : Fin 6 := 2
-    let two : Fin 6 := 3
-    let cur : Fin 6 := 4
-    let tmp : Fin 6 := 5
-    ram[ one ← #1; two ← #2; tmp ← base + one; cur ← *tmp ]
-  /-- Emit the current vertex and fetch its predecessor. -/
-  next : Code .standard 6 :=
-    let base : Fin 6 := 0
-    let out : Fin 6 := 1
-    let one : Fin 6 := 2
-    let two : Fin 6 := 3
-    let cur : Fin 6 := 4
-    let tmp : Fin 6 := 5
-    ram[ tmp ← cur - two; *out ← tmp; out ← out + one; tmp ← base + cur; cur ← *tmp ]
+@[expose] def traceback : Code .standard 6 := .seq readSink (.loop (.lt 2 4) emitVertex)
 
 private def labels {n : ℕ} (p : List (Fin n)) : List ℕ := p.map (fun i => i.val + 2) ++ [0]
 
@@ -67,11 +67,11 @@ private theorem next_exec {w : ℕ} (b a j parent : ℕ) (x : Data 6)
     (hb : x.regs base = b) (ho : x.regs out = a) (h₁ : x.regs one = 1)
     (h₂ : x.regs two = 2) (hc : x.regs cur = j + 2) (hr : x.mem (b + (j + 2)) = parent)
     (hf : Fits w (b + (j + 2))) (ha : Fits w (a + 1)) (hsep : b + (j + 2) ≠ a) :
-    ∃ y, Exec w traceback.next x y 5 ∧ y.regs base = b ∧ y.regs out = a + 1 ∧
+    ∃ y, Exec w emitVertex x y 5 ∧ y.regs base = b ∧ y.regs out = a + 1 ∧
       y.regs one = 1 ∧ y.regs two = 2 ∧ y.regs cur = parent ∧
       y.mem = Function.update x.mem a j := by
   have hj : Fits w j := hf.of_le (by omega)
-  wram_exec [traceback.next, hb, ho, h₁, h₂, hc, hf, ha, hsep, hr, hj]
+  wram_exec [hb, ho, h₁, h₂, hc, hf, ha, hsep, hr, hj]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> wram_simp [hb, ho, h₁, h₂, hc, hsep, hr]
 
 private theorem loop_exec {n w : ℕ} (b : ℕ) (ρ : ℕ → ℕ) (p : List (Fin n))
@@ -80,7 +80,7 @@ private theorem loop_exec {n w : ℕ} (b : ℕ) (ρ : ℕ → ℕ) (p : List (Fi
     (hc : x.regs cur = first p) (hread : ∀ v < n + 2, x.mem (b + v) = ρ v)
     (hfit : Fits w (b + n + 2)) (hout : Fits w (x.regs out + p.length))
     (hsep : b + n + 2 ≤ x.regs out) :
-    ∃ y, Exec w (.loop (.lt one cur) traceback.next) x y (7 * p.length + 2) ∧
+    ∃ y, Exec w (.loop (.lt one cur) emitVertex) x y (7 * p.length + 2) ∧
       Block.HoldsList (x.regs out) (p.map Fin.val) y.mem ∧
       y.regs out = x.regs out + p.length ∧
       ∀ k, k < x.regs out ∨ x.regs out + p.length ≤ k → y.mem k = x.mem k := by
@@ -127,7 +127,7 @@ array entry and writes no sentinel. Memory outside the emitted array is preserve
 theorem traceback_exec {n w : ℕ} (p : List (Fin n)) (x : Data 6)
     (hc : (1 :: (p.map (fun i => i.val + 2) ++ [0])).IsChain
       (fun a b => x.mem (x.regs 0 + a) = b))
-    (hfit : Fits w (x.regs 0 + n + 2)) (hout : Fits w (x.regs 1 + p.length))
+    (hout : Fits w (x.regs 1 + p.length))
     (hsep : x.regs 0 + n + 2 ≤ x.regs 1) :
     ∃ y, Exec w traceback x y (7 * p.length + 6) ∧
       Block.HoldsList (x.regs 1) (p.map Fin.val) y.mem ∧
@@ -136,13 +136,14 @@ theorem traceback_exec {n w : ℕ} (p : List (Fin n)) (x : Data 6)
   let ρ := fun j => x.mem (x.regs 0 + j)
   have hstart : ρ 1 = first p ∧ (labels p).IsChain (fun a b => ρ a = b) := by
     cases p <;> simpa [first, labels, ρ] using hc
+  have hfit : Fits w (x.regs 0 + n + 2) := hout.of_le (by omega)
   have h₁ : Fits w 1 := hfit.of_le (by omega)
   have h₂ : Fits w 2 := hfit.of_le (by omega)
   have ha : Fits w (x.regs base + 1) := hfit.of_le (by change _ ≤ x.regs base + n + 2; omega)
-  have hp : ∃ y, Exec w traceback.prepare x y 4 ∧ y.regs base = x.regs base ∧
+  have hp : ∃ y, Exec w readSink x y 4 ∧ y.regs base = x.regs base ∧
       y.regs out = x.regs out ∧ y.regs one = 1 ∧ y.regs two = 2 ∧
       y.regs cur = ρ 1 ∧ y.mem = x.mem := by
-    wram_exec [traceback.prepare, h₁, h₂, ha]
+    wram_exec [h₁, h₂, ha]
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> wram_simp [ρ]
   obtain ⟨y, hy, hyb, hyo, hy₁, hy₂, hyc, hym⟩ := hp
   obtain ⟨z, hz, hwords, hcursor, hframe⟩ :=
