@@ -110,6 +110,22 @@ theorem expBadInst_sound (P : Cslib.Complexity.Prover Unit) :
   have hCost : layerCost (powerSumCircuit expPS) = 10356 := by decide
   simpa [expBadInst, powerSumGKRFamily, hCost] using h
 
+/-- The same false table on a circuit with `2 ^ 60` internal gates is rejected by a strict
+word verifier obtained from Boolean wiring uniformity alone. -/
+theorem expBadInst_delegated_sound :
+    ∃ check : LineEquation PowerSumParams → WordOracleComp Unit Bool,
+      IsOraclePPTOn (encInstance PowerSumParams encPowerSumParams) encBool
+        (verifierWithLineCheck powerSumCircuit check) ∧
+      ∀ P, acceptProb (verifierWithLineCheck powerSumCircuit check expBadInst) P ≤
+        10356 / 1000003 + 1 / 100 := by
+  obtain ⟨check, hclock, _, _, hs⟩ :=
+    exists_isOraclePPTOn_verifierWithLineCheck powerSumGKRFamily.uniform
+  refine ⟨check, hclock, fun P => ?_⟩
+  have h := acceptProb_verifierWithLineCheck_sound powerSumCircuit check hs expBadInst
+    (by unfold expBadInst; norm_num) expBadInst_incorrect P
+  have hCost : layerCost (powerSumCircuit expPS) = 10356 := by decide
+  simpa [expBadInst, hCost] using h
+
 theorem expZero_mem_language :
     (⟨expZeroInst, by unfold expZeroInst; norm_num⟩ : PrimeInstance PowerSumParams) ∈
       {a : PrimeInstance PowerSumParams |
