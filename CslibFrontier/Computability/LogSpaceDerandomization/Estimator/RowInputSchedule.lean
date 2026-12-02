@@ -447,6 +447,26 @@ noncomputable def run {S : Type} (m l N : ℕ) (p : RowInputContext)
     (read : RowInputContext → S → Dig × S) (s : S) : Dig × S :=
   ((proc m l N false).script p).run (inputReply m l N p read) s
 
+/-- The scheduled increment computes the sum digit and restores the caller's state. -/
+theorem runIncrement_spec {S : Type} (m l N : ℕ) (p : RowInputContext)
+    (read : RowInputContext → S → Dig × S) (s : S) (term : ℕ → ℕ → Dig)
+    (hterm : ∀ i < descCount m l N p.slack, ∀ t,
+      read ⟨p.clock, p.group, t, .descriptor, i⟩ s = (term i t, s))
+    (hnorm : |∑ i ∈ Finset.range (descCount m l N p.slack),
+      streamVal (fun t => (term i t).val)| ≤ 1) :
+    ((proc m l N true).script p).run
+      (fun q state => if q.call = .descriptor then read (p.step q) state else (zeroDig, state)) s =
+        (descriptorIncrementDigit m l N p.slack term p.place, s) := by
+  change (((descriptorIncrementProc m l N).script (incrementParameters p)).mapAsk
+    RowInputRequest.incrementAsk).run _ s = _
+  rw [Proc.run_mapAsk RowInputRequest.incrementAsk _ (fun _ _ => rfl)]
+  refine run_descriptorIncrementProc m l N _ _ _ _ ?_ rfl hnorm
+  intro i hi j
+  rw [incrementAsk_encoded]
+  change read (p.step ⟨.descriptor, IndexedDigitOffset.ofRequest p.place (some (i, j))⟩) s = _
+  rw [step_encoded]
+  exact hterm i hi j
+
 /-- The routed scans recover the previous entry and sum the numbered descriptors in the
 specified units. The supplied leaves preserve the state. -/
 theorem run_spec {S : Type} (m l N : ℕ) (p : RowInputContext)
@@ -464,22 +484,8 @@ theorem run_spec {S : Type} (m l N : ℕ) (p : RowInputContext)
         (descriptorIncrementDigit m l N p.slack term) p.place, s) := by
   let increment := descriptorIncrementDigit m l N p.slack term
   have hinc (t : ℕ) :
-      runIncrement m l N ⟨p.clock, p.group, t, .increment, 1⟩ read s = (increment t, s) := by
-    let context : RowInputContext := ⟨p.clock, p.group, t, .increment, 1⟩
-    change runIncrement m l N context read s = _
-    unfold runIncrement
-    change (((descriptorIncrementProc m l N).script (incrementParameters context)).mapAsk
-      RowInputRequest.incrementAsk).run _ s = _
-    rw [Proc.run_mapAsk RowInputRequest.incrementAsk _ (fun _ _ => rfl)]
-    apply run_descriptorIncrementProc
-    · intro i hi j
-      rw [incrementAsk_encoded]
-      change read (context.step ⟨.descriptor,
-        IndexedDigitOffset.ofRequest context.place (some (i, j))⟩) s = _
-      rw [step_encoded]
-      exact hterm i hi j
-    · rfl
-    · exact hnorm
+      runIncrement m l N ⟨p.clock, p.group, t, .increment, 1⟩ read s = (increment t, s) :=
+    runIncrement_spec m l N ⟨p.clock, p.group, t, .increment, 1⟩ read s term hterm hnorm
   have hincNorm : |streamVal fun t => (increment t).val| ≤ 1 := by
     dsimp only [increment]
     rw [descriptorIncrementDigit_sum _ _ _ _ _ hnorm]
