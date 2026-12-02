@@ -1546,17 +1546,26 @@ private theorem budget_leafContext {α : Type} {enc : α ↪ List Bool} {B : α 
     (encContext_roof_budget hc) (budget_unaryToNat hclock) hdu
     (encContext_modulus_budget hc) (encRow_environment_budget hr)
 
-private def numberedRequest : Request K → Bool
-  | .kept (.inr (.inr _)) => true
-  | _ => false
+private def exactMode (m : ℕ) : Request K → Option Bool
+  | .kept (.inr (.inr _)) => some false
+  | .visit (.inr i) => if (DescriptorTerminal.kindAt m i).isNone then some true else none
+  | _ => none
 
-private theorem numberedRequest_inSpace (K : ℕ) :
-    ComputableInSpace numberedRequest (encRequest K) encBool
+private theorem exactMode_inSpace (m K : ℕ) :
+    ComputableInSpace (exactMode m) (encRequest K) (encOption encBool)
       (fun q => (encRequest K q).length) := by
-  have hk := sumElim (budget_const (encIn := encOption encNat) (encB := encBool) false)
-    (sumElim (budget_const (encIn := encNat) false) (budget_const (encIn := encNat) true))
-  let e := encSum (encFinite (DescriptorTerminal.Request K)) encRowOrCandidate
-  refine (budget_comp_linear (sumElim hk (budget_const (encIn := e) false))
+  let e := encOption encBool
+  have hk := sumElim (budget_const (encIn := encOption encNat) (encB := e) none)
+    (sumElim (budget_const (encIn := encNat) none) (budget_const (encIn := encNat) (some false)))
+  have ht := budget_ite (budget_boolNot (budget_optionIsSome (DescriptorTerminal.kindAt_inSpace m)))
+    (budget_const (encB := e) (some true)) (budget_const none)
+  have hv := sumElim (budget_const (encIn := encNat) none) ht
+  have hc := sumElim (budget_const (encIn := encFinite CandidateEqRequest) none) hv
+  have hp := sumElim (budget_const (encIn := encDescriptorRepRequest) none) hc
+  have hr := sumElim (budget_const (encIn := encDescriptorRetentionRequest) none) hp
+  have hd := sumElim (budget_const (encIn := encFinite (DescriptorTerminal.Request K)) none)
+    (sumElim (budget_const (encIn := encFinite RowAction) none) hr)
+  refine (budget_comp_linear (sumElim hk hd)
     (requestRepr_inSpace K)).of_enc_eq ?_
   rintro (q | q | a | q | q | q | r)
   · rcases q with q | q | q <;> rfl
@@ -1565,7 +1574,13 @@ private theorem numberedRequest_inSpace (K : ℕ) :
   · rfl
   · rfl
   · rfl
-  · rfl
+  · cases r with
+    | inl => rfl
+    | inr i =>
+      let κ := DescriptorTerminal.kindAt m i
+      change e (if κ.isNone then some true else none) =
+        e (if !κ.isSome then some true else none)
+      cases κ <;> rfl
 
 section ExactLeaf
 
@@ -1582,7 +1597,7 @@ noncomputable def exactLeaf (v : (Stack m l K N b ηBits × ℕ) × α) :
     DescriptorTerminal.Reply K × ℕ :=
   let ((stack, x), a) := v
   let c := ProcSystem.reconstruct init (fun c q => c.step p rounds N q) (stack, a)
-  if numberedRequest stack.1 then
+  if (exactMode m stack.1).isSome then
     c.row.elim (terminal false, x) fun row =>
       let root : ReplayRoot m rounds depth := ⟨init a, henv a, hgroup a, hkind a⟩
       let r := DescriptorTour.guardedExactTerminal F a p N
@@ -1626,14 +1641,14 @@ theorem exactLeaf_inSpace (hN : 0 < N)
     (budget_prod (encKeptVisitInput_ordinal_budget (encRow_query_budget hrow)) regs.snd')
   have hrun := budget_let (S := fun a => Nat.log2 (encA a).length)
     (budget_prod hreg (budget_prod regs.fst' hr)) hguard hcover hinput
-  have hnumber := budget_comp_linear (numberedRequest_inSpace K) regs.fst'.fst'
+  have hnumber := budget_optionIsSome (budget_comp_linear (exactMode_inSpace m K) regs.fst'.fst')
   have hvalid := budget_boolAnd hnumber (budget_optionIsSome hor)
   have hbit := budget_finite (encC := encFinite (DescriptorTerminal.Reply K)) terminal hrun.fst'
   have hresult := budget_prod hbit hrun.snd'
   refine (budget_ite hvalid hresult
     (budget_prod (budget_const (terminal (K := K) false)) regs.snd')).of_enc_eq ?_
   rintro ⟨⟨stack, x⟩, a⟩
-  cases hq : numberedRequest stack.1 <;>
+  cases hq : exactMode m stack.1 <;>
     cases hc : (ProcSystem.reconstruct init (fun c q => c.step p rounds N q) (stack, a)).row <;>
       simp [exactLeaf, hq, hc]
 
@@ -1789,9 +1804,10 @@ private theorem budget_contextLocalResult {α : Type} {enc : α ↪ List Bool} {
     (budget_prod (budget_const false) hx)).of_enc_eq fun a => ?_
   cases he : (ctx a).row <;> simp [Context.localResult, Row.leafContext, he]
 
-/-- Run kept selections and recursive terminal descriptors on a common stack. Exact leaves
-and local descriptor operations leave the shared memory alone. The caller supplies
-retention tests and paired row moves. -/
+/-- Run kept selections and recursive terminal descriptors on a common stack. An exact
+candidate visit tests its mapped endpoint and preserves the cursor. Local descriptor
+operations leave shared memory alone. The caller supplies the remaining digit, descriptor
+visit and paired row operations. -/
 noncomputable def system {α Memory : Type} (m l K N b ηBits rounds : ℕ) (p : EstimatorParams)
     (encA : α ↪ List Bool) (encMemory : Memory ↪ List Bool) (F : PairedTimeLayerFamily encA)
     (init : α → Context m)
@@ -1817,14 +1833,17 @@ noncomputable def system {α Memory : Type} (m l K N b ηBits rounds : ℕ) (p :
     par := replay
     leaf := fun v =>
       let ((stack, x, memory), a) := v
-      if numberedRequest stack.1 then
+      match exactMode m stack.1 with
+      | some restore =>
         let r := exactLeaf F m l K N b ηBits rounds depth p init hdepth henv hgroup hkind
           ((stack, x), a)
-        (.inl r.1, r.2, memory)
-      else if stack.1.isNoop then (.inl (terminal false), x, memory)
-      else (requestLocalOp stack.1).elim (read v) fun op =>
-        let r := (replay (stack, a)).localResult p rounds N op x
-        (.inl (.inr (.inl r.1)), r.2, memory)
+        if restore then (comparisonReply (replyBit r.1, 0), x, memory)
+        else (.inl r.1, r.2, memory)
+      | none =>
+        if stack.1.isNoop then (.inl (terminal false), x, memory)
+        else (requestLocalOp stack.1).elim (read v) fun op =>
+          let r := (replay (stack, a)).localResult p rounds N op x
+          (.inl (.inr (.inl r.1)), r.2, memory)
     kind_space := kind_inSpace m K
     par_space := hReplay
     leaf_space := by
@@ -1835,7 +1854,7 @@ noncomputable def system {α Memory : Type} (m l K N b ηBits rounds : ℕ) (p :
       have hinput : (fun v => Nat.log2 (encA v.2).length) ≼ S :=
         .of_le fun _ => Nat.le_add_left _ _
       have regs := budget_registers hcover
-      have hq := budget_comp_linear (numberedRequest_inSpace K) regs.fst'.fst'
+      have hmode := budget_comp_linear (exactMode_inSpace m K) regs.fst'.fst'
       have he := budget_let (S := fun a => Nat.log2 (encA a).length)
         (budget_prod regs.fst' regs.snd'.fst')
         (exactLeaf_inSpace F m l K N b ηBits rounds depth p init hdepth henv hgroup hkind hN hinit)
@@ -1854,12 +1873,20 @@ noncomputable def system {α Memory : Type} (m l K N b ηBits rounds : ℕ) (p :
       have hnoop := budget_comp_linear (noopRequest_inSpace K) regs.fst'.fst'
       have hdefault := budget_prod (budget_const (encB := encReply K) (.inl (terminal false)))
         regs.snd'
-      have hexact := budget_prod (budget_sumInl (encC := encDig) he.fst')
+      have hmove := budget_prod (budget_sumInl (encC := encDig) he.fst')
         (budget_prod he.snd' regs.snd'.snd')
-      refine (budget_ite hq hexact (budget_ite hnoop hdefault hother))
+      have hbit := budget_finite (encC := encBool) replyBit he.fst'
+      have htest := budget_comp_linear (comparisonReply_space K)
+        (budget_prod hbit (budget_const (encB := encFinite (ZMod 2)) 0))
+      have hrestore := budget_ite (budget_optionGetD false hmode)
+        (budget_prod htest regs.snd') hmove
+      refine (budget_ite (budget_optionIsSome hmode) hrestore (budget_ite hnoop hdefault hother))
         |>.of_enc_eq ?_
       rintro ⟨⟨stack, x, memory⟩, a⟩
-      cases hq : numberedRequest stack.1 <;> cases hn : stack.1.isNoop <;>
-        cases ho : requestLocalOp stack.1 <;> simp [hq, hn, ho, replay] }
+      cases hq : exactMode m stack.1 with
+      | none =>
+        cases hn : stack.1.isNoop <;> cases ho : requestLocalOp stack.1 <;>
+          simp [hq, hn, ho, replay]
+      | some restore => cases restore <;> simp [hq] }
 
 end Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal
