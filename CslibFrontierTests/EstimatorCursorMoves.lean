@@ -176,25 +176,27 @@ example :
     moveTour_runs_overflow (K := 1) (tok := 1) hs ho trivial le_rfl hm (by decide)⟩
 
 -- The forward token reverses to the retained ordinal, even when the raw port differs.
--- An unretained predecessor
--- forces replay of the raw forward move, leaving the target cursor in place.
+-- An unretained predecessor forces replay, leaving the target cursor in place.
 example :
     let lookup (_ x : ℕ) := if x = 0 then some 0 else none
     let forward (_ x : ℕ) : Option ℕ × ℕ := (some x, 2)
     let backward (_ q _ : ℕ) : Option ℕ × ℕ := (some 9, q)
     let oracle := retainedMoveOracle lookup forward backward
-    let entry : RetainedForwardCall := ⟨5, 2⟩
+    let entry : RetainedForwardCall := ⟨5, 1, 2⟩
+    let empty : RetainedForwardCall := ⟨5, 0, 2⟩
     let accepted : RetainedBackCall := ⟨5, 0, 2⟩
     let rejected : RetainedBackCall := ⟨0, 1, 2⟩
     retainedForwardProc.raw.RunsTo entry oracle (retainedForwardProc.raw.start entry, none) 0
       (some accepted.token, 2) ∧
     retainedForwardProc.raw.RunsTo entry oracle (retainedForwardProc.raw.start entry, none) 1
       (none, 1) ∧
+    retainedForwardProc.raw.RunsTo empty oracle (retainedForwardProc.raw.start empty, none) 0
+      (none, 0) ∧
     retainedBackProc.RunsTo accepted oracle (retainedBackProc.start accepted, none) 2
       (some 5, 0) ∧
     retainedBackProc.RunsTo rejected oracle (retainedBackProc.start rejected, none) 2
       (none, 2) := by
-  intro lookup forward backward oracle entry accepted rejected
+  intro lookup forward backward oracle entry empty accepted rejected
   have hf : retainedForward lookup forward entry.width entry.ordinal 0 =
       (some accepted.token, 2) := by
     norm_num [retainedForward, entry, accepted, lookup, forward]
@@ -206,8 +208,10 @@ example :
   have hr : retainedBackward lookup forward backward rejected.width rejected.ordinal
       rejected.token 2 = (none, 2) := by
     norm_num [retainedBackward, rejected, lookup, forward, backward]
-  exact ⟨hf ▸ retainedForwardProc_runsTo lookup forward backward entry 0,
-    hn ▸ retainedForwardProc_runsTo lookup forward backward entry 1,
+  exact ⟨hf ▸ retainedForwardProc_runsTo lookup forward backward entry 0
+      (by simp [entry, lookup]),
+    hn ▸ retainedForwardProc_runsTo lookup forward backward entry 1 (by simp [entry, lookup]),
+    Turing.MultiTapeTM.Proc.runsTo_raw retainedForwardProc empty oracle 0,
     ha ▸ retainedBackProc_runsTo lookup forward backward accepted 2,
     hr ▸ retainedBackProc_runsTo lookup forward backward rejected 2⟩
 

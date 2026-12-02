@@ -1272,19 +1272,36 @@ theorem retainedBackProc_runsTo {S : Type} (lookup : ℕ → S → Option ℕ)
 structure RetainedForwardCall where
   /-- The retained ordinal to look up at the source. -/
   ordinal : ℕ
+  /-- The producing group's exclusive candidate bound. -/
+  count : ℕ
   /-- The width used to pack the raw incoming port. -/
   width : ℕ
 
-/-- Frame the binary ordinal before the binary incoming-port width. -/
+/-- Frame the binary ordinal and candidate bound before the binary incoming-port width. -/
 enc_structure encRetainedForwardCall : RetainedForwardCall where
-  ordinal : encNat, width : encNat
+  ordinal : encNat, count : encNat, width : encNat
+
+private def boundedDescriptor : RetainedForwardCall × Option ℕ → Option ℕ
+  | (p, some d) => if d < p.count then some d else none
+  | (_, none) => none
+
+private theorem boundedDescriptor_inSpace :
+    ComputableInSpace boundedDescriptor (encPair encRetainedForwardCall encPortAnswer)
+      encPortAnswer fun x => (encPair encRetainedForwardCall encPortAnswer x).length := by
+  have hd := snd encRetainedForwardCall encNat
+  have hc := encRetainedForwardCall_count_budget (fst encRetainedForwardCall encNat)
+  refine (optionElimSnd (budget_const none)
+    (budget_ite (budget_natLt hd hc) (budget_optionSome hd) (budget_const none))).of_enc_eq ?_
+  rintro ⟨p, _ | d⟩
+  · rfl
+  · by_cases h : d < p.count <;> simp [boundedDescriptor, h]
 
 private noncomputable def retainedLookupProc :
     Proc encRetainedForwardCall encRetainedMoveRequest encPortAnswer encPortAnswer :=
-  Proc.ask (fun p => .inl p.ordinal) Prod.snd
+  Proc.ask (fun p => .inl p.ordinal) boundedDescriptor
     (budget_sumInl (encC := encRequest)
       (encRetainedForwardCall_ordinal_budget (budget_id (.refl _))))
-    (snd encRetainedForwardCall encPortAnswer)
+    boundedDescriptor_inSpace
 
 private abbrev encForwardStage := encPair encRetainedForwardCall encPortAnswer
 
@@ -1309,21 +1326,78 @@ private noncomputable def retainedVisitProc :
     none (budget_optionIsSome (snd encRetainedForwardCall encPortAnswer))
 
 /-- Look up a retained ordinal and follow its representative. The next frame stores only the
-descriptor number. The final answer packs the descriptor and returned incoming port. -/
+descriptor number, which must be below the producing group's bound. The final answer packs
+the descriptor and returned incoming port. -/
 noncomputable def retainedForwardProc :
     Proc encRetainedForwardCall encRetainedMoveRequest (encOption encNat) (encOption encNat) :=
   retainedLookupProc.seq retainedVisitProc (.inr .nop)
 
+/-- The saved descriptor fits the search bound even if the lookup supplies an arbitrary number.
+The only other requests are the initial ordinal lookup and the sequencing no-op. -/
+theorem retainedForwardProc_saves {p : RetainedForwardCall} {z : retainedForwardProc.Z}
+    {q : ℕ ⊕ Request} (h : retainedForwardProc.Saves p z q) :
+    (q = .inl p.ordinal ∨ q = .inr .nop ∨ ∃ d < p.count, q = .inr (.exactVisit d)) ∧
+      (retainedForwardProc.enc z).length + (encRetainedMoveRequest q).length + 1 ≤
+        3 * (encNat p.count).length + (encNat p.ordinal).length + 10 := by
+  rcases Proc.saves_seq h with ⟨w, hw, hlen⟩ | ⟨r, hr, hw⟩
+  · have hq : q = .inl p.ordinal := hw
+    subst q
+    have hwlen : (retainedLookupProc.enc w).length = 0 := rfl
+    change (retainedForwardProc.enc z).length = _ at hlen
+    refine ⟨.inl rfl, ?_⟩
+    change (retainedForwardProc.enc z).length +
+      (encRetainedMoveRequest (.inl p.ordinal)).length + 1 ≤ _
+    have hq : (encRetainedMoveRequest (.inl p.ordinal)).length = (encNat p.ordinal).length + 1 :=
+      rfl
+    omega
+  · have hin : ∀ {d}, r = some d → d < p.count := by
+      intro d hd
+      obtain ⟨a, ha⟩ := hr
+      subst r
+      cases a with
+      | none => cases ha
+      | some a =>
+        by_cases hlt : a < p.count
+        · have he : d = a := by simpa [boundedDescriptor, hlt] using ha
+          exact he ▸ hlt
+        · simp [boundedDescriptor, hlt] at ha
+    have hrap : (encPortAnswer r).length ≤ (encNat p.count).length + 1 := by
+      cases r with
+      | none => simp [encPortAnswer]
+      | some d => exact Nat.succ_le_succ (length_encNat_mono (hin rfl).le)
+    rcases hw with ⟨rfl, hlen⟩ | ⟨w, hw, hlen⟩
+    · change (retainedForwardProc.enc z).length = _ at hlen
+      have hq : (encRetainedMoveRequest (.inr .nop)).length = 2 := rfl
+      exact ⟨.inr (.inl rfl), by omega⟩
+    · cases r with
+      | none => exact False.elim hw
+      | some d =>
+        have hq : q = .inr (.exactVisit d) := hw
+        subst q
+        have hwlen : (retainedVisitProc.enc w).length = 0 := rfl
+        change (retainedForwardProc.enc z).length = _ at hlen
+        refine ⟨.inr (.inr ⟨d, hin rfl, rfl⟩), ?_⟩
+        change (retainedForwardProc.enc z).length +
+          (encRetainedMoveRequest (.inr (.exactVisit d))).length + 1 ≤ _
+        have hq : (encRetainedMoveRequest (.inr (.exactVisit d))).length = (encNat d).length + 3 :=
+          rfl
+        have hd := length_encNat_mono (hin rfl).le
+        omega
+
 /-- The forward procedure returns the packed token of the representative move and its cursor. -/
 theorem retainedForwardProc_runsTo {S : Type} (lookup : ℕ → S → Option ℕ)
     (forward : ℕ → S → Option ℕ × S) (backward : ℕ → ℕ → S → Option ℕ × S)
-    (p : RetainedForwardCall) (x : S) :
+    (p : RetainedForwardCall) (x : S) (hbound : ∀ d, lookup p.ordinal x = some d → d < p.count) :
     retainedForwardProc.raw.RunsTo p (retainedMoveOracle lookup forward backward)
       (retainedForwardProc.raw.start p, none) x
       (retainedForward lookup forward p.width p.ordinal x) := by
   have hr := Proc.runsTo_raw retainedForwardProc p (retainedMoveOracle lookup forward backward) x
   have hlookup : (retainedLookupProc.script p).run (retainedMoveOracle lookup forward backward) x =
-      (lookup p.ordinal x, x) := rfl
+      (lookup p.ordinal x, x) := by
+    change (boundedDescriptor (p, lookup p.ordinal x), x) = _
+    cases h : lookup p.ordinal x with
+    | none => rfl
+    | some d => simp [boundedDescriptor, hbound d h]
   have he : (retainedForwardProc.script p).run (retainedMoveOracle lookup forward backward) x =
       retainedForward lookup forward p.width p.ordinal x := by
     rw [retainedForwardProc, Proc.script_seq, Proc.run_seqScript _ _ hlookup rfl]
