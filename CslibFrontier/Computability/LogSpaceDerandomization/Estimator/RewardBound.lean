@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Tasks
+import all CslibFrontier.Computability.LogSpaceDerandomization.DetectedHierarchy
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.MatrixFacts
 import Mathlib.Data.Nat.Prime.Infinite
 import Mathlib.Tactic.Linarith
@@ -152,13 +153,10 @@ theorem seqCorr_eq {l : ℕ} (h : ∀ l' ≤ l, F l' = P) : seqCorr B F l =
 theorem parent_embed {l : ℕ} (h : B.size (l + 1) ≤ P) (h' : B.size l ≤ P)
     (c : Fin (B.size (l + 1))) : HierarchyBase.parent HP (B.embed P (l + 1) h c) =
       B.embed P l h' (ofLex (radixCopyEquiv B.n HP.m l c)).1 := by
-  have hv := radixCopyEquiv_val B.n HP.m l c
-  have hd := (ofLex (radixCopyEquiv B.n HP.m l c)).2.isLt
   unfold HierarchyBase.parent
   rw [HierarchyBase.embed_val]
   change _ = (((ofLex (radixCopyEquiv B.n HP.m l c)).1.val : ℕ) : ZMod P)
   congr 1
-  rw [hv, Nat.add_mul_div_left _ _ (Nat.succ_pos _), Nat.div_eq_of_lt hd, zero_add]
 
 /-- The symbol of a vertex of a stage. -/
 theorem symbol_embed {l : ℕ} (h : B.size (l + 1) ≤ P) (c : Fin (B.size (l + 1))) :
@@ -324,6 +322,20 @@ variable (B) in
 noncomputable def primary (x : Fin (B.size 0)) (l : ℕ) : Fin (B.size l) :=
   primaryCopy HP.toHierarchyParams (V := fun l => Fin (B.n * (HP.m + 1) ^ l))
     (radixCopyEquiv B.n HP.m) x l
+
+/-- The number of the primary copy of a vertex. -/
+theorem primary_val (B : HierarchyBase HP) (x : Fin (B.size 0)) (l : ℕ) :
+    (primary B x l).val = x.val * (HP.m + 1) ^ l := by
+  induction l with
+  | zero => simp [primary, primaryCopy]
+  | succ l ih =>
+    have h := radixCopyEquiv_val B.n HP.m l (primary B x (l + 1))
+    have he : radixCopyEquiv B.n HP.m l (primary B x (l + 1)) = toLex (primary B x l, 0) :=
+      Equiv.apply_symm_apply _ _
+    rw [he] at h
+    have h' : (primary B x (l + 1)).val = 0 + (HP.m + 1) * (primary B x l).val := h
+    rw [h', ih]
+    ring
 
 /-- **The rewards approach the solution** along primary copies. -/
 theorem sub_rewardVec_mem_Icc (hL : B.Fits Hz L) (h0 : B.size 0 ≤ P) {p e : Fin (B.size 0) → ℝ}

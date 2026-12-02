@@ -255,6 +255,23 @@ private theorem length_environmentCode_le (c : StartParams) (a : α)
       enc_len
   exact (h (List.range 24)).trans_eq (by rw [List.length_range])
 
+/-- An evaluator from an approximation with finitely many values, such as a digit prefix of fixed
+length. -/
+theorem EvaluatorInLogSpace.of_approx {β : Type} [Finite β] {encB : β ↪ List Bool}
+    (approx : (Σ a : α, Environment (F.modulus c a) 3) → β) (value : β → ℝ)
+    (hc : ComputableInLogSpace approx (F.encQuery c) encB)
+    (h : ∀ a σ, F.RetainsStart HP c a σ →
+      |value (approx ⟨a, σ⟩) - F.startEstimate HP c a σ| < 1 / 8) :
+    F.EvaluatorInLogSpace HP c := by
+  classical
+  refine ⟨fun q => decide (1 / 2 < value (approx q)),
+    (ComputableInLogSpace.of_finite (encIn := encB) fun b => decide (1 / 2 < value b)).comp hc,
+    ⟨fun a σ hr he => ?_, fun a σ hr he => ?_⟩⟩
+  · have := (abs_lt.1 (h a σ hr)).1
+    exact decide_eq_true (by linarith)
+  · have := (abs_lt.1 (h a σ hr)).2
+    exact decide_eq_false (by linarith)
+
 /-- An evaluator from a function of lists of naturals and the input, within space that is linear in
 the list and logarithmic in the input. Only the codes of environments matter for its values. -/
 theorem EvaluatorInLogSpace.of_lists (eval : List ℕ × α → Bool)
@@ -313,7 +330,7 @@ theorem mem_L_of_evaluator (hv : c.Valid HP) (hE : F.EvaluatorInLogSpace HP c)
   obtain ⟨t, k, hdec, -⟩ := hdec.weaken (S₁ := fun a => Nat.log2 (enc a).length)
     (.of_le_linear 2 0 fun a => by omega)
   refine ⟨_, ⟨t, k, hdec⟩, fun a => ?_⟩
-  rw [majority_iff hv he hA a, decide_eq_true_eq, hcount₁, hcount₂]
+  rw [retainedMajority_iff_of_evaluator hv he hA a, decide_eq_true_eq, hcount₁, hcount₂]
 
 end PairedTimeLayerFamily
 
