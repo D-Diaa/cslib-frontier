@@ -18,6 +18,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.I
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcAnswer
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcGuard
@@ -593,6 +594,20 @@ private theorem keptVisitParams_space (m l K N : ℕ) :
   let base := budget_id (enc := encKeptVisitInput) (BigOLe.refl _)
   exact budget_ordinalBound m l K N (encKeptVisitInput_budget_budget base)
     (encKeptVisitInput_producingGroup_budget base) (encKeptVisitInput_ordinal_budget base)
+
+/-- Check the group and candidate bounds before starting a retention or representative scan. -/
+def KeptVisitInput.validCandidate (m l K N : ℕ) (q : KeptVisitInput) : Bool :=
+  decide (q.producingGroup < groups q.budget) &&
+    decide (q.ordinal < descriptorCandidateCount m l K N (groups q.budget) q.producingGroup)
+
+theorem KeptVisitInput.validCandidate_space (m l K N : ℕ) :
+    ComputableInSpace (KeptVisitInput.validCandidate m l K N) encKeptVisitInput encBool
+      fun q => (encKeptVisitInput q).length := by
+  have h := budget_id (enc := encKeptVisitInput) (.refl _)
+  have hclock := budget_unaryToNat (encKeptVisitInput_budget_budget h)
+  have hgroup := budget_natLt (encKeptVisitInput_producingGroup_budget h) (budget_groupCount hclock)
+  have hpair := keptVisitParams_space m l K N
+  exact budget_boolAnd hgroup (budget_natLt hpair.snd' hpair.fst')
 
 /-- Find the producing group's candidate index at a kept ordinal. A request is either a retention
 test for a binary index or `none` for a no-op. The answer is local to the producing group. -/

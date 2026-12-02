@@ -246,7 +246,7 @@ private noncomputable def liftReply
   (k.mapAns (·.elim id fun _ => terminal false) h).map (Sum.inl ∘ Prod.snd)
     (budget_sumInl (encC := encDig) (snd encPar (encFinite (DescriptorTerminal.Reply K))))
 
-private noncomputable def retentionProc (b ηBits : ℕ) :
+private noncomputable def retentionProc (m l K N b ηBits : ℕ) :
     Proc encPar (encRequest K) (encReply K) (encReply K) :=
   let k := (descriptorRetentionProc b ηBits).comap (fun a => (query a).getD ⟨0, 0, 0⟩)
     (budget_optionGetD ⟨0, 0, 0⟩ hq)
@@ -258,8 +258,10 @@ private noncomputable def retentionProc (b ηBits : ℕ) :
   let tag := budget_sumInr (encB := encKeptMotionRequest)
     (budget_sumInr (encB := encFinite (DescriptorTerminal.Request K))
       (budget_sumInr (encB := encFinite RowAction) (snd encPar encDescriptorRetentionRequest)))
+  let valid := budget_comp_linear
+    (optionElim false (KeptVisitInput.validCandidate_space m l K N)) hq
   (out.mapAsk (Request.retention ∘ Prod.snd) (tag.of_enc_eq fun _ => rfl)).guard
-    (.inl (terminal false)) (budget_optionIsSome hq)
+    (.inl (terminal false)) valid
 
 /-- Invoke the row-entry, retained-list, retention and descriptor procedures through
 one evaluator. A missing reconstructed query returns failure. -/
@@ -267,7 +269,7 @@ noncomputable def proc (m l K N b ηBits : ℕ) :
     Kind → Proc encPar (encRequest K) (encReply K) (encReply K)
   | .enterRow => liftReply (entryProc query hq)
   | .selectKept => liftReply (selectionProc query hq m l K N)
-  | .retain => retentionProc query hq b ηBits
+  | .retain => retentionProc query hq m l K N b ηBits
   | .descriptor κ =>
     let k := (DescriptorTerminal.proc K κ).comap (encP' := encPar) (fun _ => ()) (budget_const ())
     liftReply ((k.mapAsk (Request.descriptor ∘ Prod.snd)
@@ -778,18 +780,20 @@ comparison frame. Its request carries only the representative tag or operand and
 theorem retention_saves {m l K N b ηBits : ℕ} {c : Context m}
     {z : (controller m l K N b ηBits .retain).Z} {req : Request K}
     (h : (controller m l K N b ηBits .retain).Saves c z req) :
-    ∃ p q z', c.query = some p ∧ req = .retention q ∧
+    ∃ p q z', c.query = some p ∧ p.validCandidate m l K N = true ∧ req = .retention q ∧
       (descriptorRetentionProc b ηBits).Saves p z' q ∧
       (descriptorRetentionProc b ηBits).enc z' = (controller m l K N b ηBits .retain).enc z := by
-  change (if c.query.isSome then
+  change (if c.query.elim false (KeptVisitInput.validCandidate m l K N) then
     ∃ q, (descriptorRetentionProc b ηBits).Saves (c.query.getD ⟨0, 0, 0⟩) z q ∧
       req = .retention q else False) at h
   cases he : c.query with
   | none => simp [he] at h
   | some p =>
-    simp only [he, Option.isSome_some, ↓reduceIte, Option.getD_some] at h
-    obtain ⟨q, hs, hq⟩ := h
-    exact ⟨p, q, z, rfl, hq, hs, rfl⟩
+    cases hv : p.validCandidate m l K N
+    · simp [he, hv] at h
+    · simp only [he, Option.elim_some, hv, ↓reduceIte, Option.getD_some] at h
+      obtain ⟨q, hs, hq⟩ := h
+      exact ⟨p, q, z, rfl, hv, hq, hs, rfl⟩
 
 /-- The retained frame and the complete tagged request fit in linear group slack,
 including the stack delimiter. -/
@@ -800,7 +804,7 @@ theorem retention_charge (m l K N b ηBits : ℕ) :
         C * (c.query.map KeptVisitInput.slack).getD 0 := by
   obtain ⟨C, hC⟩ := descriptorRetentionProc_saves b ηBits
   refine ⟨C + 3, fun {c z req} h => ?_⟩
-  obtain ⟨p, q, frame, hp, rfl, hs, he⟩ := retention_saves h
+  obtain ⟨p, q, frame, hp, _, rfl, hs, he⟩ := retention_saves h
   have hlen : (encRequest K (.retention q)).length =
       (encDescriptorRetentionRequest q).length + 3 := by
     change (encRequestRepr K (.inr (.inr (.inr q)))).length = _
@@ -815,7 +819,7 @@ open Classical in
 /-- The native retention controller performs the guarded comparison and restores the
 shared state. A failed representative test requires no digit calls. -/
 theorem retention_runs {State : Type} {m l K N b ηBits : ℕ} {c : Context m}
-    {p : KeptVisitInput} (hp : c.query = some p)
+    {p : KeptVisitInput} (hp : c.query = some p) (hv : p.validCandidate m l K N = true)
     (read : Request K → State → Reply K × State) (s : State)
     (representative : Bool) (size cutoff : ℕ → Dig)
     (hrep : read (.retention (.inl ())) s = (.inl (.inr (.inr representative)), s))
@@ -846,7 +850,7 @@ theorem retention_runs {State : Type} {m l K N b ηBits : ℕ} {c : Context m}
   have hscript : (k.script c).run read s = (.inl (terminal bit), s) := by
     dsimp only [k, proc, retentionProc]
     rw [Proc.run_guard]
-    simp only [hp, Option.isSome_some, ↓reduceIte]
+    simp only [hp, Option.elim_some, hv, ↓reduceIte]
     change (Script.mapAsk Request.retention
       ((scan.script (c.query.getD ⟨0, 0, 0⟩)).bind fun b =>
         Script.ret (.inl (terminal b) : Reply K))).run read s = _
@@ -861,6 +865,16 @@ theorem retention_runs {State : Type} {m l K N b ηBits : ℕ} {c : Context m}
   have hs := k.runsTo_raw c read s
   rw [hscript] at hs
   exact hs
+
+/-- A malformed candidate or missing row returns failure before any representative or digit
+request. -/
+theorem retention_rejects {State : Type} {m l K N b ηBits : ℕ} {c : Context m}
+    (h : c.query.elim false (KeptVisitInput.validCandidate m l K N) = false)
+    (read : Request K → State → Reply K × State) (s : State) :
+    let k := controller m l K N b ηBits .retain
+    k.RunsTo c read (k.start c, none) s (.inl (.inr (.inr false)), s) := by
+  refine RawProc.RunsTo.ret ?_
+  simp [controller, proc, retentionProc, Proc.raw, Proc.guard, h, terminal]
 
 /-- A suspended recursive descriptor controller carries its original finite frame and
 local request. -/

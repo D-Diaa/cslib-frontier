@@ -411,9 +411,23 @@ example :
   refine ⟨rfl, ?_⟩
   have hp : callee.query = some ⟨3, 0, 2⟩ := rfl
   simpa only [Bool.false_and] using
-    (ForwardTerminal.retention_runs (l := 0) (N := 2) (b := 0) (ηBits := 0) hp
+    (ForwardTerminal.retention_runs (l := 0) (N := 2) (b := 0) (ηBits := 0) hp (by decide)
       read true false (fun _ => Cslib.StreamArithmetic.zeroDig)
       (fun _ => Cslib.StreamArithmetic.zeroDig) rfl (by simp) (by simp) rfl)
+
+-- A candidate equal to the count is out of range. Even the representative
+-- reader would alter the state, so it must never be reached.
+example :
+    let count := descriptorCandidateCount 3 0 1 2 (groups 3) 0
+    let c : ForwardTerminal.Context 3 := ⟨11, copyActionParams.roof,
+      some ⟨copyActionTask, env, ⟨3, 0, count⟩⟩⟩
+    let k := ForwardTerminal.controller 3 0 1 2 0 0 .retain
+    let read : ForwardTerminal.Request 1 → Bool → ForwardTerminal.Reply 1 × Bool :=
+      fun _ flag => (.inl (.inr (.inr true)), !flag)
+    k.RunsTo c read (k.start c, none) true (.inl (.inr (.inr false)), true) := by
+  intro count c k read
+  refine ForwardTerminal.retention_rejects ?_ read true
+  simp [ForwardTerminal.Context.query, KeptVisitInput.validCandidate, c, count]
 
 -- A missing call returns zero and cannot run a state-changing oracle.
 example :
