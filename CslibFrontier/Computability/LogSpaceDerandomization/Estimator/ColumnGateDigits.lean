@@ -170,7 +170,7 @@ theorem taskAuxClamped_eq {HP : FourthRootHierarchyParams 16 1 16 32 8} {P : ℕ
       taskClamped p B E M b τ (fun v _ r => polynomialAuxCutoff4 HP.θ v r) := by
   obtain ⟨_, hF⟩ := exists_aux_rowFunction HP
   funext σ x y
-  exact taskTable_eq_taskClamped hF (by linarith [HP.θ_pos]) le_rfl
+  exact taskTable_eq_taskClamped hF le_rfl
     (by intros; rfl) hb hζ0 hζ1 hE τ σ x y
 
 open Classical in

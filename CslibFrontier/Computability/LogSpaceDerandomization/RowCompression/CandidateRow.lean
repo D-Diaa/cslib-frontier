@@ -173,7 +173,8 @@ theorem posList (hn : ∀ j, 0 < n j) (hR : ∀ j, 0 ≤ R j) :
   | succ j ih =>
     intro ht
     have hr := posList_reps (ih fun i hi => ht i (by omega))
-    have hz : 0 ≤ (state s n K ρ R Δ j).defaultValue := clampedIterate_default_nonneg le_rfl hR j
+    have hz : 0 ≤ (state s n K ρ R Δ j).defaultValue :=
+      clampedIterate_default_nonneg le_rfl (fun i _ => hR i)
     have hk := hr.kept (n := n j) (K := K j) (ρ := ρ j) hz (hn j)
       (p := fun c => X.keep j c = true) (ht j (Nat.lt_succ_self j)).sound
       (ht j (Nat.lt_succ_self j)).complete
@@ -189,7 +190,8 @@ theorem threshold_eq (hn : ∀ j, 0 < n j) (hR : ∀ j, 0 ≤ R j) {j : ℕ}
     (ht : ∀ i < j, X.Tests n K ρ R i) : thresholdAt s n K ρ R Δ j =
       max (state s n K ρ R Δ j).defaultValue (max (ρ j) (kthLargest (n j) (range (X.count n j))
         (PosList.guarded (X.repPos n j) fun y => entrySize (input s n K ρ R Δ j y)))) :=
-  (posList_reps (posList hn hR j ht)).threshold_eq (clampedIterate_default_nonneg le_rfl hR j)
+  (posList_reps (posList hn hR j ht)).threshold_eq
+    (clampedIterate_default_nonneg le_rfl (fun i _ => hR i))
     (hn j)
 
 /-- **The default** after a group from its representatives. -/
@@ -200,7 +202,7 @@ theorem default_eq (hn : ∀ j, 0 < n j) (hK : ∀ j, 0 < K j) (hR : ∀ j, 0 �
           (PosList.guarded (X.repPos n j) fun y => input s n K ρ R Δ j y 0)))
         (3 * thresholdAt s n K ρ R Δ j))) := by
   have h := (posList_reps (posList hn hR j ht)).newDefault_eq (n := n j) (ρ := ρ j)
-    (clampedIterate_default_nonneg le_rfl hR j) (hK j)
+    (clampedIterate_default_nonneg le_rfl (fun i _ => hR i)) (hK j)
   exact congrArg (min (R j)) h
 
 /-- The entries before a group at the position of a candidate: those of the old list, or the

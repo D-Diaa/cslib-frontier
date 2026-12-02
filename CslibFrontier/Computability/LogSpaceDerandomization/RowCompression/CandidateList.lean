@@ -7,7 +7,7 @@ Authors: Christian Reitwiessner
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.ClampedRow
+public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.Listing
 public import CslibFrontier.Foundations.Algebra.BigOperators.SparseSum
 import Mathlib.Tactic.Linarith
 

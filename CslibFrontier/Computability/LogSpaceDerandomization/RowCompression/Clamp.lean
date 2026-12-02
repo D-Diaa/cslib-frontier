@@ -30,6 +30,12 @@ large entries.
 ## Main results
 
 * `Cslib.RowCompression.RowFunction.clamped_eq`: the outputs agree.
+
+## References
+
+* [OpenAI2026LogSpace], revision `7ef5c0cc`, Section 8.5, Lemma 8.6, pp. 50–51. The output
+  equality uses an explicit bound on each common increment and a clamp radius covering their
+  remaining sum. The two signals have separate saturation hypotheses.
 -/
 
 public section
@@ -41,7 +47,7 @@ open scoped BigOperators
 
 variable {ι : Type*}
 
-/-- Clamp the default and the entries of a state to the range `R`. -/
+/-- Cap the default at `R` and clamp the entries of a state to `[-R, R]`. -/
 @[expose] noncomputable def clampState (R : ℝ) (a : State ι) : State ι where
   defaultValue := min R a.defaultValue
   row y ν := max (-R) (min R (a.row y ν))
@@ -105,18 +111,12 @@ private theorem Corr.lt_abs_iff {L x x' a : ℝ} (h : Corr L x x') (ha : 0 ≤ a
 private theorem min_kthLargest_congr {s : Finset ι} {k : ℕ} (hk : 0 < k) {L : ℝ} {f f' : ι → ℝ}
     (h : ∀ y ∈ s, ∀ a, 0 ≤ a → a < L → (a < f y ↔ a < f' y)) :
     min L (kthLargest k s f) = min L (kthLargest k s f') := by
-  have key {f f' : ι → ℝ} (h : ∀ y ∈ s, ∀ a, 0 ≤ a → a < L → (a < f y ↔ a < f' y)) :
-      min L (kthLargest k s f) ≤ kthLargest k s f' := by
-    by_contra hlt
-    push Not at hlt
-    have hL := hlt.trans_le (min_le_left _ _)
-    have h₁ := (lt_kthLargest_iff hk kthLargest_nonneg).1 (hlt.trans_le (min_le_right _ _))
-    refine lt_irrefl (kthLargest k s f') ((lt_kthLargest_iff hk kthLargest_nonneg).2 (h₁.trans
-      (card_le_card fun y hy => ?_)))
-    obtain ⟨hy, hy'⟩ := mem_filter.1 hy
-    exact mem_filter.2 ⟨hy, (h y hy _ kthLargest_nonneg hL).1 hy'⟩
-  exact le_antisymm (le_min (min_le_left _ _) (key h))
-    (le_min (min_le_left _ _) (key fun y hy a ha haL => (h y hy a ha haL).symm))
+  refine eq_of_forall_lt_iff fun t => ?_
+  simp only [lt_min_iff]
+  refine and_congr_right fun htL => ?_
+  rcases lt_or_ge t 0 with ht | ht
+  · exact iff_of_true (ht.trans_le kthLargest_nonneg) (ht.trans_le kthLargest_nonneg)
+  · rw [lt_kthLargest_iff hk ht, lt_kthLargest_iff hk ht, filter_congr fun y hy => h y hy t ht htL]
 
 section Step
 
@@ -229,7 +229,7 @@ private theorem iterate_corr (hn : ∀ j < m, 0 < n j) (hK : ∀ j < m, 0 < K j)
 `L` on and up to `-L`, and let `R j` be at least `L` plus the increments after group `j`. Then the
 iterations with and without clamped states have the same outputs. -/
 theorem RowFunction.clamped_eq {H : ℝ → ℝ → ℝ → ℝ} {e g η₀ T R₀ Lip : ℝ}
-    (h : RowFunction H e g η₀ T R₀ Lip) (hgL : 3 * g ≤ L) (hTL : T ≤ L)
+    (h : RowFunction H e g η₀ T R₀ Lip) (hTL : T ≤ L)
     (hsat : ∀ x v v' q, (L ≤ v ∧ L ≤ v') ∨ (v ≤ -L ∧ v' ≤ -L) → H x v q = H x v' q)
     (hn : ∀ j < m, 0 < n j) (hK : ∀ j < m, 0 < K j) (hδ0 : ∀ j < m, 0 ≤ δ j)
     (hδ : ∀ j < m, ∀ y ∈ s, ∀ ν, |Δ j y ν| ≤ δ j)
@@ -240,7 +240,7 @@ theorem RowFunction.clamped_eq {H : ℝ → ℝ → ℝ → ℝ} {e g η₀ T R�
       H (b.row y 0) (b.row y 1) (firstRank s k b.defaultValue b.row) := by
   have hg : 0 < g := h.flat_pos.trans h.flat_lt
   have he : 0 < e := by linarith [h.margin]
-  have hT := h.entry_le
+  have hgL : 3 * g ≤ L := h.margin.le.trans (h.entry_le.trans hTL)
   intro b c
   rcases iterate_corr (ρ := ρ) (a := a) hn hK hg hgL hδ hR hδ0 m le_rfl with
     ⟨h₁, h₂⟩ | ⟨hz, hrow⟩

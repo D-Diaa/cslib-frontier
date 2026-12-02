@@ -221,7 +221,7 @@ open Classical in
 /-- **The tables from clamped rows.** The row function saturates from `L` on in the entry, and in
 the second signal on both sides. -/
 theorem rowTable_eq_clampedTable {e g η₀ T R₀ Lip L : ℝ} (h : RowFunction H e g η₀ T R₀ Lip)
-    (hK : 0 < K) (hgL : 3 * g ≤ L) (hTL : T ≤ L)
+    (hK : 0 < K) (hTL : T ≤ L)
     (hsat : ∀ x v v' q, (L ≤ v ∧ L ≤ v') ∨ (v ≤ -L ∧ v' ≤ -L) → H x v q = H x v' q)
     {R : ℕ} {C : ℝ} (hC : 0 ≤ C) (hb : L + 4 * (R + 1) * C ≤ 2 ^ b)
     (hR : ∀ z, #{i ∈ S | lineOffset F.a (ℓ i).k = z} ≤ R) {M : ℕ} {σ : Environment P J}
@@ -229,15 +229,15 @@ theorem rowTable_eq_clampedTable {e g η₀ T R₀ Lip L : ℝ} (h : RowFunction
       (ℓ i).table F.a m σ x y| ≤ C * 2 ^ (lineOffset F.a (ℓ i).k).natAbs)
     (hA : ∀ m σ y, |ζ * A (m + 1) σ x y - ζ * A m σ x y| ≤ C) (y : ZMod P) :
     rowTable F D l K η ζ S ℓ A H M σ x y = clampedTable F D l K η ζ S ℓ A H b M σ x y := by
-  have hL : 0 ≤ L := by linarith [h.flat_pos, h.flat_lt]
+  have hL : 0 ≤ L := h.cap_pos.le.trans hTL
   have hdef : (⟨0, fun _ _ => 0⟩ : State (ZMod P)) = ⟨0, 0⟩ := rfl
   unfold rowTable clampedTable clampedState rowState
   rw [hdef]
   refine (h.clamped_eq_all (δ := fun j => 2 * (R + 1) * C * 2 ^ (3 * dyadicSlack (groups M) j))
-    hgL hTL hsat (fun j => hK.trans_le (compatibleCapacity_bounds K _ j).1) (fun _ => hK)
+    hTL hsat (fun j _ => hK.trans_le (compatibleCapacity_bounds K _ j).1) (fun _ _ => hK)
     (fun j _ => by positivity) (fun j hj y _ ν => abs_rowIncrement_le hC hR
       (fun i hi m σ => hℓ i hi m σ y) (fun m σ => hA m σ y) hj ν) (fun j hj => ?_)
-    (fun j => by unfold clampRange; positivity) (fun j y hy => rowIncrement_off
+    (fun j _ y hy => rowIncrement_off
       (Or.inr fun h => hy (by simpa using h)) j) hK y).symm
   have h1 : (1 : ℝ) ≤ 2 ^ (3 * dyadicSlack (groups M) j) := one_le_pow₀ (by norm_num)
   rw [← mul_sum, clampRange, pow_add]
@@ -374,13 +374,13 @@ theorem abs_taskRowIncrement_le_clampRange {b j : ℕ}
 /-- **The tables of the tasks from clamped rows**, for a row function with the cap `T` that
 saturates in the second signal beyond `L`. -/
 theorem taskTable_eq_taskClamped {H : ℝ → ℝ → ℝ → ℝ} {e g η₀ T R₀ Lip L : ℝ}
-    (h : RowFunction H e g η₀ T R₀ Lip) (hgL : 3 * g ≤ L) (hTL : T ≤ L)
+    (h : RowFunction H e g η₀ T R₀ Lip) (hTL : T ≤ L)
     (hsat : ∀ x v v' q, (L ≤ v ∧ L ≤ v') ∨ (v ≤ -L ∧ v' ≤ -L) → H x v q = H x v' q) {b : ℕ}
     (hb : L + 64 * (scaleCount HP + 1) * lineCap HP ≤ 2 ^ b) (hζ0 : 0 ≤ p.ζ) (hζ : p.ζ ≤ 1)
     (hE : ∀ m, (E m).Shaped) (τ : RowTask P HP) (σ : Environment P 3) (x y : ZMod P) :
     taskTable p B E M τ H σ x y = taskClamped p B E M b τ H σ x y := by
   have hcap := lineCap_nonneg (HP := HP)
-  refine rowTable_eq_clampedTable h HierarchyBase.K_pos hgL hTL hsat
+  refine rowTable_eq_clampedTable h HierarchyBase.K_pos hTL hsat
     (R := scaleCount HP) (C := 16 * lineCap HP) (by positivity) ?_
     (fun z => card_offset_le E _ _ z) (fun ix _ m σ y => abs_line_table_sub_le hE τ ix m σ x y)
     (fun m σ y => abs_prep_table_sub_le hζ0 hζ hE τ m σ x y) y
@@ -408,13 +408,13 @@ private theorem taskFn_second_saturates (τ : RowTask P HP) {L : ℝ}
 /-- In the actual task table, clipping the second signal preserves the decoder once the
 clamp covers the denominator's scale. -/
 private theorem taskTable_eq_taskClamped_taskFn (τ : RowTask P HP) {e g η₀ T R₀ Lip L : ℝ}
-    (h : RowFunction (taskFn p τ) e g η₀ T R₀ Lip) (hgL : 3 * g ≤ L) (hTL : T ≤ L)
+    (h : RowFunction (taskFn p τ) e g η₀ T R₀ Lip) (hTL : T ≤ L)
     (hζ : 0 < p.ζ) (hζ1 : p.ζ ≤ 1) (hL : p.ζ ≤ L) {b : ℕ}
     (hb : L + 64 * (scaleCount HP + 1) * lineCap HP ≤ 2 ^ b)
     (hE : ∀ m, (E m).Shaped) (σ : Environment P 3) (x y : ZMod P) :
     taskTable p B E M τ (taskFn p τ) σ x y =
       taskClamped p B E M b τ (taskFn p τ) σ x y :=
-  taskTable_eq_taskClamped h hgL hTL (taskFn_second_saturates τ hζ hL) hb hζ.le hζ1 hE τ σ x y
+  taskTable_eq_taskClamped h hTL (taskFn_second_saturates τ hζ hL) hb hζ.le hζ1 hE τ σ x y
 
 open Classical in
 /-- A source outside the retention mask has a row of default entries. The decoder sends each
@@ -425,7 +425,7 @@ theorem rowEst_zero_off_source (hζ : 0 < p.ζ) (τ : RowTask P HP) (σ : Enviro
   let state := rowState τ.frame (copyBase P HP) p.walk HP.K p.η p.ζ
     (lineSet p.roof p.pad τ) (lineOf B p.roof E τ) (prepEst E τ) M σ x
   have hstate : state.row y = defaultEntry state.defaultValue :=
-    iterate_off (fun j => rowIncrement_off (Or.inl hx) j) (groups M)
+    iterate_off (fun j _ => rowIncrement_off (Or.inl hx) j)
   obtain ⟨_, _, _, _, hH, _, _⟩ := exists_taskFn_rowFunction p hζ τ
   have htable : taskTable p B E M τ (taskFn p τ) σ x y = 0 := by
     change taskFn p τ (state.row y 0) (state.row y 1)
@@ -448,7 +448,7 @@ theorem exists_taskClamped_eq (HP : FourthRootHierarchyParams 16 1 16 32 8) :
       ∀ M (τ : RowTask P HP) (σ : Environment P 3) (x y : ZMod P),
         taskTable p B E M τ (taskFn p τ) σ x y =
           taskClamped p B E M b τ (taskFn p τ) σ x y := by
-  let L := max (max 1 (3 * HP.η₂)) (max HP.toHierarchyParams.atomCap (max (entryCap HP) 16))
+  let L := max 1 (max HP.toHierarchyParams.atomCap (max (entryCap HP) 16))
   obtain ⟨b, hb⟩ := pow_unbounded_of_one_lt
     (L + 64 * (scaleCount HP + 1) * lineCap HP) (by norm_num : (1 : ℝ) < 2)
   have hθ : HP.θ ≤ L :=
@@ -457,8 +457,7 @@ theorem exists_taskClamped_eq (HP : FourthRootHierarchyParams 16 1 16 32 8) :
   refine ⟨b, (add_le_add hθ le_rfl).trans hb.le, ?_⟩
   intro π _ p B E hζ hζ1 hE M τ σ x y
   obtain ⟨e, T, R₀, K, hH, _, hT⟩ := exists_taskFn_rowFunction p hζ τ
-  exact taskTable_eq_taskClamped_taskFn τ hH
-    ((le_max_right _ _).trans (le_max_left _ _)) (hT.trans (le_max_right _ _))
-    hζ hζ1 (hζ1.trans ((le_max_left _ _).trans (le_max_left _ _))) hb.le hE σ x y
+  exact taskTable_eq_taskClamped_taskFn τ hH (hT.trans (le_max_right _ _))
+    hζ hζ1 (hζ1.trans (le_max_left _ _)) hb.le hE σ x y
 
 end Matrix.HierarchyParams.H4RankEnvironment

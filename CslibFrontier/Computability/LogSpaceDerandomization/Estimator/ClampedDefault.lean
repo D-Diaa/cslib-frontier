@@ -118,7 +118,7 @@ theorem defaultQuarterDigits_spec (floor : ℕ → Dig)
       show U * a .firstRank = first from hfirst]
   have hnext : newDefault mask (n j) (K j) (ρ j) z w = next :=
     (X.posList_reps (X.posList hn hR j ht)).newDefault_eq
-      (clampedIterate_default_nonneg le_rfl hR j) (hK j)
+      (clampedIterate_default_nonneg le_rfl (fun i _ => hR i)) (hK j)
   dsimp only [defaultQuarterDigits]
   rw [NumExpr.streamVal_dig _ hvalid]
   exact ⟨NumExpr.abs_eval_le_one hvalid, hcalc.trans hnext.symm⟩

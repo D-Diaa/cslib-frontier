@@ -7,7 +7,7 @@ Authors: Christian Reitwiessner
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.Clamp
+public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.ClampedRow
 
 /-!
 # Compressed rows as short lists
@@ -142,13 +142,7 @@ theorem clamp {a : State ι} (h : Lists s a.defaultValue a.row R pt) (hz : 0 ≤
     {B : ℝ} (hB : 0 ≤ B) : Lists s (clampState B a).defaultValue (clampState B a).row R pt where
   inj := h.inj
   mem := h.mem
-  cover y hy := by
-    funext ν
-    simp only [clampState, h.cover y hy]
-    fin_cases ν
-    · simp only [defaultEntry]
-      exact max_eq_right (le_trans (by linarith) (le_min hB hz))
-    · simp [defaultEntry, hB]
+  cover y hy := clampState_row_eq_default hB hz (h.cover y hy)
 
 /-- The candidates may be renamed. -/
 theorem rename (h : Lists s z w R pt) {E : Type*} {T : Finset E} {f : E → C}

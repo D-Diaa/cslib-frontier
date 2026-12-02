@@ -118,7 +118,7 @@ theorem retentionInput_bounds {ι : Type} {mask : Finset ι} {Δ : ℕ → ι �
       · intro y i
         rw [← hscale]
         exact abs_clampedIterate_le ⟨0, 0⟩ k (hR k) y i
-      · rw [abs_of_nonneg (clampedIterate_default_nonneg le_rfl hR (k + 1)), ← hscale]
+      · rw [abs_of_nonneg (clampedIterate_default_nonneg le_rfl (fun i _ => hR i)), ← hscale]
         exact clampedIterate_default_le ⟨0, 0⟩ k
   have hΔunit : clampRange b M j ≤ prev := by
     change (2 : ℝ) ^ (b + 3 * d) ≤ 2 ^ (b + 6 * d)
