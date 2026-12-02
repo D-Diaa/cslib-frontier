@@ -427,6 +427,7 @@ public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.Explici
 public import CslibFrontier.Computability.Automata.MPDA.Separation
 public import CslibFrontier.Computability.Complexity.Problems.SetCover
 public import CslibFrontier.Computability.QueryComplexity.SensitivitySeparation.Internal.Or
+public import CslibFrontier.Algorithms.WordRAM.MatroidIntersection.TableSearch
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.Composition.Space
 public import CslibFrontier.Foundations.Combinatorics.InclusionExclusion
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Hardness
@@ -7065,6 +7066,7 @@ public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationReduct
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Realization.BouquetOrder
 public import CslibFrontier.Computability.Complexity.CookLevin.Parsimonious
 public import CslibFrontier.Computability.Complexity.RealAlgebraic.ControlledPowerSection
+public import CslibFrontier.Algorithms.WordRAM.MatroidIntersection.Matrix
 public import CslibFrontier.MachineLearning.Rademacher.GrowthFunction
 public import CslibFrontier.GameTheory.Bimatrix.LexicoLemkeHowson
 public import CslibFrontier.Foundations.Data.MvPolynomial.PartialDerivatives
@@ -9936,6 +9938,7 @@ public import CslibFrontier.Computability.Complexity.FineGrained.CountingNativeM
 public import CslibFrontier.Computability.PCP.TwoProverGame.MagicSquare
 public import CslibFrontier.Foundations.AlgebraicGeometry.EllipticCurve.Edwards
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.DoubleCounting.MembershipTally
+public import CslibFrontier.Algorithms.WordRAM.MatroidIntersection.Search
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.InputPrefix
 public import CslibFrontier.Computability.Complexity.Problems.MaxCut
 public import CslibFrontier.MachineLearning.OnlineLearning.Bandits.Basic
