@@ -2224,6 +2224,76 @@ private theorem Invocation.reconstruct_map_frames {α : Type} {m l K N b ηBits 
     scopeAction_map_frames, List.map_map]
   cases waiting <;> rfl
 
+private def Request.retentionDigit : Request K → Option (ℕ × ℕ)
+  | .retention (.inr q) => q
+  | _ => none
+
+private theorem retentionDigit_inSpace (K : ℕ) :
+    ComputableInSpace Request.retentionDigit (encRequest K) (encOption Proc.encBoundPos)
+      fun q => (encRequest K q).length := by
+  let e := encOption Proc.encBoundPos
+  have hr := sumElim (budget_const (encIn := encUnit) (encB := e) none)
+    (budget_id (enc := e) (.refl _))
+  have hc := sumElim hr (budget_const (encIn := encCandidateProbe) none)
+  have ha := sumElim (budget_const (encIn := encFinite (RowAction K)) none) hc
+  have hd := sumElim (budget_const (encIn := encFinite (DescriptorTerminal.Request K)) none) ha
+  refine (budget_comp_linear
+    (sumElim (budget_const (encIn := encKeptMotionRequest) none) hd)
+    (requestRepr_inSpace K)).of_enc_eq ?_
+  intro q
+  cases q with
+  | retention r => cases r <;> rfl
+  | _ => rfl
+
+private def Invocation.rejectRetentionRead (b ηBits : ℕ) (i : Invocation m K) : Bool :=
+  i.request.retentionDigit.any fun digit =>
+    !(i.context.query.any fun q =>
+      decide (digit.1 ≤ 1) && decide (digit.2 ≤ retentionPlace (b + 2) 6 ηBits q.slack))
+
+private theorem rejectRetentionRead_inSpace (m K b ηBits : ℕ) :
+    ComputableInSpace (Invocation.rejectRetentionRead b ηBits) (encInvocation m K) encBool
+      fun i => (encInvocation m K i).length := by
+  have hi := budget_id (enc := encInvocation m K) (.refl _)
+  have hd := budget_comp_linear (retentionDigit_inSpace K) (encInvocation_request_budget m K hi)
+  have hc := invocationContext_inSpace m K
+  have hq := budget_query hc
+  have hpair := budget_optionGetD (0, 0) hd
+  have hs := budget_comp_linear KeptVisitInput.slack_space (budget_optionGetD ⟨0, 0, 0⟩ hq)
+  have ht := budget_natAdd (budget_const (b + 2 + ηBits + 6))
+    (budget_natMul (budget_const (6 + 10)) hs)
+  have hvalid := budget_boolAnd (budget_optionIsSome hq)
+    (budget_boolAnd (budget_natLe hpair.fst' (budget_const 1)) (budget_natLe hpair.snd' ht))
+  refine (budget_boolAnd (budget_optionIsSome hd) (budget_boolNot hvalid)).of_enc_eq ?_
+  intro i
+  cases hstep : i.request.retentionDigit <;> cases hrow : i.context.query <;>
+    simp only [Invocation.rejectRetentionRead, hstep, hrow, Option.any_some, Option.any_none,
+      Option.isSome_some, Option.isSome_none, Option.getD_some, Bool.true_and, Bool.false_and,
+      Bool.not_false, retentionPlace]; rfl
+
+private theorem Invocation.context_eq_of_retain {i : Invocation m K}
+    (hk : kind m i.request = some .retain) : i.context = i.base := by
+  cases hr : i.request with
+  | compare q =>
+    rw [hr] at hk
+    cases he : q.endpoint <;> simp [kind, compareKind, he] at hk
+  | _ => simp [Invocation.context, Request.comparisonSide, Request.comparisonEndpoint, hr]
+
+private theorem retention_step_accepted (p : EstimatorParams) (rounds N : ℕ)
+    {m l K b ηBits : ℕ} {i : Invocation m K} {req : Request K}
+    {z : (controller m l K N b ηBits .retain).Z} (hk : kind m i.request = some .retain)
+    (hs : (controller m l K N b ηBits .retain).Saves i.context z req) :
+    (i.step p rounds N req).rejectRetentionRead b ηBits = false := by
+  obtain ⟨q, r, frame, hq, _, rfl, hs', _⟩ := retention_saves hs
+  have hbase : i.base.query = some q := by rwa [i.context_eq_of_retain hk] at hq
+  rcases ((descriptorRetentionProc_saves b ηBits).choose_spec hs').1 with rfl | rfl |
+    ⟨operand, place, rfl, hop, hplace⟩
+  · rfl
+  · rfl
+  · have hoperand : operand ≤ 1 := by omega
+    simp [Invocation.rejectRetentionRead, Invocation.step, Request.retentionDigit,
+      Invocation.context, Request.comparisonSide, Request.comparisonEndpoint, Context.step,
+      Request.onReplay, Context.replay, hbase, hoperand, hplace]
+
 private theorem Invocation.query_base {i : Invocation m K} {q : KeptVisitInput}
     (hq : i.context.query = some q) :
     ∃ r, i.base.row = some r ∧ r.query.budget = q.budget ∧
@@ -2964,9 +3034,12 @@ noncomputable def system {α : Type} (m l K N b ηBits rounds : ℕ) (p : Estima
         (.inl r.1, r.2, memory)
       | none =>
         if stack.1.isNoop then (.inl (terminal false), x, memory)
-        else (requestLocalOp stack.1).elim (read ((inv (stack, a), x, memory), a)) fun op =>
-          let r := (replay (stack, a)).localResult p rounds N op x
-          (.inl (.inr (.inl r.1)), r.2, memory)
+        else (requestLocalOp stack.1).elim
+          (let call := inv (stack, a)
+          if call.rejectRetentionRead b ηBits then (.inr (toDig 0), x, memory)
+          else read ((call, x, memory), a)) fun op =>
+            let r := (replay (stack, a)).localResult p rounds N op x
+            (.inl (.inr (.inl r.1)), r.2, memory)
     kind_space := kind_inSpace m K
     par_space := hinv
     leaf_space := by
@@ -2994,9 +3067,11 @@ noncomputable def system {α : Type} (m l K N b ηBits rounds : ℕ) (p : Estima
         regs.fst' hinv hcover hinput
       have hcallback := budget_let (S := fun a => Nat.log2 (encA a).length)
         (budget_prod hi regs.snd') hread hcover hinput
+      have hdigit := budget_ite (budget_comp_linear (rejectRetentionRead_inSpace m K b ηBits) hi)
+        (budget_prod (budget_const (encB := encReply K) (.inr (toDig 0))) regs.snd') hcallback
       have hother := budget_ite (budget_optionIsSome hop)
         (budget_prod (budget_sumInl (encC := encDig) hb)
-          (budget_prod hlocal.snd' regs.snd'.snd')) hcallback
+          (budget_prod hlocal.snd' regs.snd'.snd')) hdigit
       have hnoop := budget_comp_linear (noopRequest_inSpace K) regs.fst'.fst'
       have hdefault := budget_prod (budget_const (encB := encReply K) (.inl (terminal false)))
         regs.snd'
@@ -3055,7 +3130,9 @@ theorem system_leaf_valid (a : α) (B n : ℕ) (hw' : widths a = vertexWidths B 
     · exact hs
     · cases requestLocalOp q with
       | none =>
-        exact hreadValid (Invocation.reconstruct p rounds init ((q, waiting), a)) (x, memory) hs
+        split
+        · exact hs
+        · exact hreadValid (Invocation.reconstruct p rounds init ((q, waiting), a)) (x, memory) hs
       | some op =>
         let c := ProcSystem.reconstruct init (fun c q' => c.step p rounds N q') ((q, waiting), a)
         have hmod : c.modulus = (init a).modulus :=
@@ -3097,6 +3174,30 @@ theorem system_leaf_reconstruct
     cases restore
     · simp only [system, hm, he]
     · simp only [system, hm, exactVisitLeaf, scopeAction_map_frames, he]
+
+/-- A digit request saved by the retention controller reaches its reader with the
+reconstructed invocation and original shared registers. -/
+theorem system_retention_read (a : α) (parent : (P).Frame) (waiting : List (P).Frame)
+    (hk : kind m parent.1 = some .retain) {z : (controller m l K N b ηBits .retain).Z}
+    (operand place : ℕ)
+    (hs : (controller m l K N b ηBits .retain).Saves
+      ((P).par ((parent.1, waiting), a)).context z (.retention (.inr (some (operand, place)))))
+    (s : ℕ × VertexMemory) :
+    let stack := (.retention (.inr (some (operand, place))), parent :: waiting)
+    (P).leaf ((stack, s), a) = read (((P).par (stack, a), s), a) := by
+  change Request K × Option (Σ k, (controller m l K N b ηBits k).Z) at parent
+  change List (Request K × Option (Σ k, (controller m l K N b ηBits k).Z)) at waiting
+  obtain ⟨x, memory⟩ := s
+  let req : Request K := .retention (.inr (some (operand, place)))
+  have he := Invocation.reconstruct_cons p rounds init a req parent waiting
+  have hguard : Invocation.rejectRetentionRead b ηBits
+      (Invocation.reconstruct p rounds init ((req, parent :: waiting), a)) = false := by
+    rw [he]
+    exact retention_step_accepted p rounds N hk hs
+  dsimp only [req] at hguard
+  simp only [system, exactMode, Request.isNoop, requestLocalOp, Option.elim_none,
+    Option.isNone_some, Bool.false_eq_true, ↓reduceIte]
+  exact ite_eq_right fun h => Bool.noConfusion (hguard.symm.trans h)
 
 /-- A suspended forward controller pays from the incoming request and the current group's
 slack. The charge includes the actual encoded frame, its stack delimiter, and twice the

@@ -34,7 +34,7 @@ example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a 
   rfl
 
 open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace Cslib.Catalytic in
-/-- A routed exact presence test owns its rejection and skips an unrelated callback. -/
+/-- Exact presence and retention digit requests reject an absent row before the supplied reader. -/
 example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α)
     (p : EstimatorParams) (cursor : ℕ) (memory : VertexMemory) :
     let init (_ : α) : ForwardTerminal.Context 3 := ⟨2, 0, none⟩
@@ -47,9 +47,12 @@ example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a 
       (fun s => (.inl (.inr (.inr true)), s.1.2))
       (budget_prod (budget_const _) (budget_registers (.refl _)).snd')
     let q : ForwardTerminal.Request 1 := .visit (.inr 8)
+    let digit : ForwardTerminal.Request 1 := .retention (.inr (some (0, 0)))
     leaf.leaf (((q, []), cursor, memory), a) =
-      (ForwardTerminal.comparisonReply (false, 0), cursor, memory) := by
-  rfl
+      (ForwardTerminal.comparisonReply (false, 0), cursor, memory) ∧
+    leaf.leaf (((digit, []), cursor, memory), a) =
+      (.inr (Cslib.StreamArithmetic.toDig 0), cursor, memory) := by
+  exact ⟨rfl, rfl⟩
 
 /-- An exact leaf passes a target-only test and returns the port for the reverse leaf. -/
 example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α)
