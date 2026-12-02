@@ -7244,6 +7244,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSyst
 public import CslibFrontier.Computability.Complexity.CookLevin.Parsimonious
 public import CslibFrontier.Computability.Complexity.RealAlgebraic.ControlledPowerSection
 public import CslibFrontier.Algorithms.WordRAM.MatroidIntersection.Matrix
+public import CslibFrontier.Crypto.Protocols.Cipher.LaiMassey
 public import CslibFrontier.MachineLearning.Rademacher.GrowthFunction
 public import CslibFrontier.GameTheory.Bimatrix.LexicoLemkeHowson
 public import CslibFrontier.Foundations.Data.MvPolynomial.PartialDerivatives
