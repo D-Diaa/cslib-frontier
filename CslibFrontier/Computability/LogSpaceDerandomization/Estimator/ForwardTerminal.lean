@@ -9,11 +9,11 @@ module
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CandidateScan
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTerminalProc
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTour
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcAnswer
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcGuard
@@ -277,6 +277,15 @@ private theorem comparisonAnswer_reply (a : Bool × ZMod 2) :
   rcases a with ⟨b, bit⟩
   obtain ⟨i, rfl⟩ := ZMod.finEquiv 2 |>.surjective bit
   fin_cases i <;> cases b <;> rfl
+
+private theorem comparisonReply_space (K : ℕ) :
+    ComputableInSpace comparisonReply encCandidateEqAnswer (encReply K)
+      fun a => (encCandidateEqAnswer a).length :=
+  budget_sumInl (encC := encDig) (of_finite
+    (encIn := encCandidateEqAnswer) (encB := encFinite (DescriptorTerminal.Reply K))
+    (fun a : Bool × ZMod 2 =>
+      let bit := decide (a.2 = 1)
+      .inr (if a.1 then .inl bit else .inr bit)))
 
 section Controllers
 
@@ -1452,6 +1461,51 @@ theorem exactLeaf_inSpace (hN : 0 < N)
   cases hq : numberedRequest stack.1 <;>
     cases hc : (ProcSystem.reconstruct init (fun c q => c.step p rounds N q) (stack, a)).row <;>
       simp [exactLeaf, hq, hc]
+
+/-- Apply a candidate action to an accepted exact endpoint. The exact leaf resolves the
+pending endpoint maps first. The operation retains only the original cursor and updated memory. -/
+noncomputable def exactVisitLeaf (w : VertexWidths) (action : CandidateEndpointAction)
+    (v : (Stack m l K N b ηBits × ℕ × VertexMemory) × α) : Reply K × ℕ × VertexMemory :=
+  let ((stack, x, memory), a) := v
+  let leaf := exactLeaf F m l K N b ηBits rounds depth p init hdepth henv hgroup hkind
+    ((stack, x), a)
+  if replyBit leaf.1 then
+    let update := action.runNative w leaf.2 memory
+    (comparisonReply update.1, x, update.2)
+  else (comparisonReply (false, 0), x, memory)
+
+/-- A restoring exact visit and its catalytic operation fit the common register budget. -/
+theorem exactVisitLeaf_inSpace {β : Type} {encB : β ↪ List Bool} {V : β × α → ℕ}
+    (hN : 0 < N)
+    (hinit : ComputableInSpace init encA encContext fun a => Nat.log2 (encA a).length)
+    {w : β × α → VertexWidths} {action : β × α → CandidateEndpointAction}
+    {s : β × α → Stack m l K N b ηBits × ℕ × VertexMemory}
+    (hcover : CoversContext encB encA V)
+    (hinput : (fun z : β × α => Nat.log2 (encA z.2).length) ≼ V)
+    (hw : ComputableInSpace w (encPair encB encA) encVertexWidths V)
+    (hwidth : (fun z => (w z).size) ≼ V)
+    (hact : ComputableInSpace action (encPair encB encA) (encFinite CandidateEndpointAction) V)
+    (hs : ComputableInSpace s (encPair encB encA) (encLeafInput m l K N b ηBits
+      (encPair encNat encVertexMemory)) V) :
+    ComputableInSpace (fun z =>
+      exactVisitLeaf F m l K N b ηBits rounds depth p init hdepth henv hgroup hkind
+        (w z) (action z) (s z, z.2)) (encPair encB encA)
+      (encPair (encReply K) (encPair encNat encVertexMemory)) V := by
+  let e := encLeafInput m l K N b ηBits encNat
+  have hr : ComputableInSpace (fun z => ((s z).1, (s z).2.1)) (encPair encB encA) e V :=
+    budget_prod hs.fst' hs.snd'.fst'
+  have hl := budget_let (S := fun a => Nat.log2 (encA a).length) hr
+    (exactLeaf_inSpace F m l K N b ηBits rounds depth p init hdepth henv hgroup hkind
+      hN hinit) hcover hinput
+  have hb := budget_finite (encC := encBool) replyBit hl.fst'
+  have hm := hs.snd'.snd'
+  have hu := budget_candidateEndpointAction hw hact hl.snd' hm hwidth
+  have hreply := budget_comp_linear (comparisonReply_space K) hu.fst'
+  refine (budget_ite hb (budget_prod hreply (budget_prod hs.snd'.fst' hu.snd'))
+    (budget_prod (budget_const (comparisonReply (K := K) (false, 0))) hs.snd')).of_enc_eq ?_
+  intro z
+  obtain ⟨stack, x, memory⟩ := s z
+  simp only [exactVisitLeaf]
 
 end ExactLeaf
 

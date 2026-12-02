@@ -256,6 +256,22 @@ example :
       (((visit 1).1, (visit 1).2.2) = (false, 10) ∧ (visit 1).2.1 = 5) :=
   ⟨copyActionVisit 0 (some 7) (by decide), copyActionVisit 1 none (by decide)⟩
 
+-- A successful restoring controller returns the action result and restores the copy source.
+example :
+    let k := DescriptorTerminal.visitProc 1 false (fun _ => true) .copy
+    let read := DescriptorTerminal.visitOracle false copyActionDescriptor copyActionParams
+      copyActionTask 3 2 3 2 11 env (copyActionOracle 0)
+    k.raw.RunsTo () read (k.start (), none) (5, 10) (.inr (.inr true), (5, 17)) := by
+  intro k read
+  have hr := DescriptorTerminal.restoring_runsTo false copyActionDescriptor copyActionParams
+    copyActionTask 3 2 3 2 11 env (copyActionOracle 0) (5, 10) (κ := .copy) rfl
+  have h := copyActionVisit 0 (some 7) (by decide)
+  obtain ⟨hb, hm⟩ := Prod.mk.inj h.1
+  have he : copyActionDescriptor.restoringVisit false copyActionParams copyActionTask
+      3 2 3 2 11 env (copyActionOracle 0) (5, 10) = (true, (5, 17)) :=
+    Prod.ext hb (Prod.ext h.2 hm)
+  simpa only [he] using hr
+
 -- A failed midpoint skips the right action, and either path reverses the left move.
 example :
     let left (s : ℕ × Bool) : Option (Fin 1 × (ℕ × Bool)) := some (0, (s.1 + 1, s.2))
@@ -339,8 +355,9 @@ example :
     let p : EstimatorParams := { params with walk := 0 }
     let D : Desc 3 := { descriptor 3 0 0 with kind := .direct, left := 1 }
     let child (_ : RowCallData 3) (_ : DescEndpointMap 3) (x : ℕ) := (true, x + 1)
-    D.singleTerminal p τ 3 2 3 2 5 env child 0 = (true, 1) ∧
-      { D with right := 1 }.singleTerminal p τ 3 2 3 2 5 env child 0 = (false, 0) := by
+    D.singleTerminal false p τ 3 2 3 2 5 env id child 0 = (true, 1) ∧
+      { D with right := 1 }.singleTerminal false p τ 3 2 3 2 5 env id child 0 =
+        (false, 0) := by
   decide
 
 -- The common controller returns the child's terminal bit and final cursor through its

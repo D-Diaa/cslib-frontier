@@ -877,62 +877,67 @@ theorem budget_singleVisitCall {α : Type} {enc : α ↪ List Bool} {B : α → 
   exact budget_makeTerminalReadCall hp hr (budget_const none) hτ hP hσ
 
 /-- A single-child descriptor tail-calls its child after the local source and port checks. -/
-noncomputable def singleTerminal (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
-    (rounds N M d P : ℕ) (σ : EnvData 3)
-    (advance : RowCallData m → DescEndpointMap m → ℕ → Bool × ℕ) (x : ℕ) : Bool × ℕ :=
-  (D.singleVisitCall p τ rounds N M d P σ x).elim (false, x)
-    (fun r => advance r.row r.endpoint x)
+noncomputable def singleTerminal {R : Type} (fallback : R)
+    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ)
+    (read : RowCallData m → DescEndpointMap m → S → R × S) (s : S) : R × S :=
+  (D.singleVisitCall p τ rounds N M d P σ (cursor s)).elim (fallback, s)
+    (fun r => read r.row r.endpoint s)
 
 /-- Separate the source test from the last delegation of a single-child line. The source
 test leaves the cursor in place. The final request reconstructs the child from the descriptor
 and caller's registers alone. -/
-noncomputable def singleVisitOracle (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
-    (rounds N M d P : ℕ) (σ : EnvData 3)
-    (advance : RowCallData m → DescEndpointMap m → ℕ → Bool × ℕ) :
-    CopyParentRead.Request → ℕ → CopyParentRead.Answer Bool × ℕ :=
+noncomputable def singleVisitOracle {R : Type} (fallback : R)
+    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ)
+    (read : RowCallData m → DescEndpointMap m → S → R × S) :
+    CopyParentRead.Request → S → CopyParentRead.Answer R × S :=
   CopyParentRead.oracle
-    (fun x => ((D.singleVisitCall p τ rounds N M d P σ x).isSome, x))
-    (fun x =>
+    (fun s => ((D.singleVisitCall p τ rounds N M d P σ (cursor s)).isSome, s))
+    (fun s =>
       if D.kind.readsSinglePort then
-        (D.terminalReadCall p τ rounds N M d P σ).elim (false, x)
-          (fun r => advance r.row r.endpoint x)
-      else (false, x))
+        (D.terminalReadCall p τ rounds N M d P σ).elim (fallback, s)
+          (fun r => read r.row r.endpoint s)
+      else (fallback, s))
     id
 
 /-- After the source test, the single-child read passes through the reconstructed call. -/
-theorem singleVisitOracle_read (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
-    (rounds N M d P : ℕ) (σ : EnvData 3)
-    (advance : RowCallData m → DescEndpointMap m → ℕ → Bool × ℕ) (x : ℕ)
+theorem singleVisitOracle_read {R : Type} (fallback : R)
+    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ)
+    (read : RowCallData m → DescEndpointMap m → S → R × S) (s : S)
     (hk : D.kind.readsSinglePort) {r : TerminalReadCall m}
     (hr : D.terminalReadCall p τ rounds N M d P σ = some r) :
-    D.singleVisitOracle p τ rounds N M d P σ advance .read x =
-      (advance r.row r.endpoint x).map Sum.inr id := by
+    D.singleVisitOracle fallback p τ rounds N M d P σ cursor read .read s =
+      (read r.row r.endpoint s).map Sum.inr id := by
   simp [singleVisitOracle, CopyParentRead.oracle_read, hk, hr]
 
 /-- A single-child descriptor uses a source guard and leaves its cursor alone locally. -/
-theorem singleVisitOracle_local (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
-    (rounds N M d P : ℕ) (σ : EnvData 3)
-    (advance : RowCallData m → DescEndpointMap m → ℕ → Bool × ℕ) (x : ℕ) :
-    D.singleVisitOracle p τ rounds N M d P σ advance .enter x =
-      (.inl (D.singleVisitCall p τ rounds N M d P σ x).isSome, x) ∧
-    D.singleVisitOracle p τ rounds N M d P σ advance .restore x = (.inl true, x) :=
+theorem singleVisitOracle_local {R : Type} (fallback : R)
+    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ)
+    (read : RowCallData m → DescEndpointMap m → S → R × S) (s : S) :
+    D.singleVisitOracle fallback p τ rounds N M d P σ cursor read .enter s =
+      (.inl (D.singleVisitCall p τ rounds N M d P σ (cursor s)).isSome, s) ∧
+    D.singleVisitOracle fallback p τ rounds N M d P σ cursor read .restore s = (.inl true, s) :=
   CopyParentRead.oracle_local _ _ _ _
 
-/-- In the single-child branch the local source test and final request implement terminal
-delegation with a Boolean reply. The original source is already the child's source. -/
-theorem singleTerminal_runsTo (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
-    (rounds N M d P : ℕ) (σ : EnvData 3)
-    (advance : RowCallData m → DescEndpointMap m → ℕ → Bool × ℕ) (x : ℕ) :
-    let k := CopyParentRead.proc false (fun _ => false)
-    k.raw.RunsTo () (D.singleVisitOracle p τ rounds N M d P σ advance)
-      (k.start (), none) x (D.singleTerminal p τ rounds N M d P σ advance x) := by
-  have hr := (CopyParentRead.proc false (fun _ => false)).runsTo_raw ()
-    (D.singleVisitOracle p τ rounds N M d P σ advance) x
-  suffices he : ((CopyParentRead.proc false (fun _ => false)).script ()).run
-      (D.singleVisitOracle p τ rounds N M d P σ advance) x =
-      D.singleTerminal p τ rounds N M d P σ advance x by simpa only [he] using hr
+/-- The source guard and final request implement single-child terminal delegation. The
+original source is already the child's source. -/
+theorem singleTerminal_runsTo {R : Type} [Finite R] (fallback : R)
+    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ)
+    (read : RowCallData m → DescEndpointMap m → S → R × S) (s : S) :
+    let k := CopyParentRead.proc fallback (fun _ => false)
+    k.raw.RunsTo () (D.singleVisitOracle fallback p τ rounds N M d P σ cursor read)
+      (k.start (), none) s (D.singleTerminal fallback p τ rounds N M d P σ cursor read s) := by
+  have hr := (CopyParentRead.proc fallback (fun _ => false)).runsTo_raw ()
+    (D.singleVisitOracle fallback p τ rounds N M d P σ cursor read) s
+  suffices he : ((CopyParentRead.proc fallback (fun _ => false)).script ()).run
+      (D.singleVisitOracle fallback p τ rounds N M d P σ cursor read) s =
+      D.singleTerminal fallback p τ rounds N M d P σ cursor read s by simpa only [he] using hr
   rw [singleVisitOracle, CopyParentRead.run_proc_if, singleTerminal]
-  cases hv : D.visitPrelude p τ M d P σ x with
+  cases hv : D.visitPrelude p τ M d P σ (cursor s) with
   | none => simp [singleVisitCall, hv]
   | some v =>
     have hc := D.visitContext_eq_some_of_visitPrelude hv
@@ -956,7 +961,7 @@ theorem singleTerminal_eq_recursiveVisit (D : Desc m) (p : EstimatorParams) (τ 
     (hadvance : ∀ row resolve y, advance row resolve y =
       (((lookup row y).bind resolve.resolve).bind finish).elim (false, y) (fun z => (true, z)))
     (hk : D.kind.readsSinglePort) (x : ℕ) :
-    D.singleTerminal p τ rounds N M d P σ advance x =
+    D.singleTerminal false p τ rounds N M d P σ id advance x =
       ((D.recursiveVisit p τ rounds N M d P σ lookup x).bind finish).elim
         (false, x) (fun y => (true, y)) := by
   have he (v : DescVisitData) (r : RowCallData m) :
@@ -985,9 +990,7 @@ noncomputable def restoringVisit {R : Type} [Fintype R] (fallback : R)
   | .product =>
     ((ProductVisit.proc K fallback).script ()).run
       (D.productVisitOracle fallback p τ rounds N M d P σ o.cursor o.left o.read o.undo) s
-  | _ =>
-    (D.singleVisitCall p τ rounds N M d P σ (o.cursor s)).elim (fallback, s)
-      (fun r => o.read r.row r.endpoint s)
+  | _ => D.singleTerminal fallback p τ rounds N M d P σ o.cursor o.read s
 
 /-- The raw copy procedure executes the restoring visit using a finite phase and request.
 The row call and terminal test are reconstructed by its read operation. -/
@@ -1000,6 +1003,28 @@ theorem copyVisit_runsTo {R : Type} [Fintype R] (fallback : R)
       (k.start (), none) s (D.restoringVisit fallback p τ rounds N M d P σ o s) := by
   rw [restoringVisit, hk, restoringCopyVisit]
   exact (CopyParentRead.proc fallback).runsTo_raw () _ s
+
+/-- The native single-child stages implement the restoring visit using the child's reply. -/
+theorem singleVisit_runsTo {R : Type} [Fintype R] (fallback : R)
+    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (o : DescriptorVisitOracle m K S R) (s : S)
+    (hk : D.kind.readsSinglePort) :
+    let k := CopyParentRead.proc fallback (fun _ => false)
+    k.raw.RunsTo () (D.singleVisitOracle fallback p τ rounds N M d P σ o.cursor o.read)
+      (k.start (), none) s (D.restoringVisit fallback p τ rounds N M d P σ o s) := by
+  have hr := D.singleTerminal_runsTo fallback p τ rounds N M d P σ o.cursor o.read s
+  rcases D.kind.readsSinglePort_iff.mp hk with h | h | h <;> simpa only [restoringVisit, h] using hr
+
+/-- The native product procedure implements the restoring visit with its returned inverse port. -/
+theorem productVisit_runsTo {R : Type} [Fintype R] (fallback : R)
+    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (o : DescriptorVisitOracle m K S R) (s : S)
+    (hk : D.kind = .product) :
+    let k := ProductVisit.proc K fallback
+    k.raw.RunsTo () (D.productVisitOracle fallback p τ rounds N M d P σ o.cursor o.left o.read
+      o.undo) (k.start (), none) s (D.restoringVisit fallback p τ rounds N M d P σ o s) := by
+  rw [restoringVisit, hk]
+  exact (ProductVisit.proc K fallback).runsTo_raw () _ s
 
 /-- Follow a copy line to its terminal cursor. The child operation applies the supplied
 endpoint map at its terminal, and returns to the source parent if the endpoint is absent
@@ -1229,14 +1254,14 @@ theorem restoringVisit_spec {R C : Type} [Fintype R] (fallback : R)
             simp [hm, Option.filter_some_neg (Bool.eq_false_iff.mpr hm), hc, hs, hz]
   | prep | direct | neg =>
     cases hv : D.visitPrelude p τ M d P σ (o.cursor s) with
-    | none => simp [restoringVisit, recursiveVisit, singleVisitCall, hk, hv]
+    | none => simp [restoringVisit, singleTerminal, recursiveVisit, singleVisitCall, hk, hv]
     | some v =>
       cases hr : D.firstRowCall p τ rounds N M d P σ with
-      | none => simp [restoringVisit, recursiveVisit, recursiveEndpoint, singleVisitCall,
-          singlePortCall_eq, hk, hv, hr]
+      | none => simp [restoringVisit, singleTerminal, recursiveVisit, recursiveEndpoint,
+          singleVisitCall, singlePortCall_eq, hk, hv, hr]
       | some r =>
         by_cases hp : D.right % N = 0 <;>
-          simp [restoringVisit, recursiveVisit, recursiveEndpoint, hk, hv, hr, hp,
+          simp [restoringVisit, singleTerminal, recursiveVisit, recursiveEndpoint, hk, hv, hr, hp,
             singleVisitCall, singlePortCall_eq, ← Option.bind_guard,
             ho.read_action, ho.read_cursor, endpointMap_resolve_none]
 

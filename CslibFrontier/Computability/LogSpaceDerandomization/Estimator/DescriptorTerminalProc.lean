@@ -187,15 +187,19 @@ theorem budget_terminalChild {α : Type} {enc : α ↪ List Bool} {B : α → �
       (budget_prod hq (encDesc_kind_budget hD)))
     (Desc.budget_terminalReadCall p rounds N hD hτ hM hd hs hP hσ hroof) (budget_const none)
 
-private def terminal : Bool → Reply K := fun b => .inr (.inr b)
+private def terminal {R : Type} : R → ProductVisit.Answer K R := fun b => .inr (.inr b)
 
-private def sendCopy : CopyParentRead.Answer Bool → Reply K
+private def sendCopy {R : Type} : CopyParentRead.Answer R → ProductVisit.Answer K R
   | .inl b => .inr (.inl b)
   | .inr b => terminal b
 
-private def decodeCopy : Reply K → CopyParentRead.Answer Bool
+private def decodeCopy {R : Type} : ProductVisit.Answer K R → CopyParentRead.Answer R
   | .inl _ => .inl false
   | .inr a => a
+
+private theorem decodeCopy_sendCopy {R : Type} (a : CopyParentRead.Answer R) :
+    decodeCopy (sendCopy (K := K) a) = a := by
+  cases a <;> rfl
 
 /-- The local operations return a guard bit and a cursor. Only copy entry and restoration
 can change the cursor. -/
@@ -237,20 +241,39 @@ theorem budget_localResult {α : Type} {enc : α ↪ List Bool} {B : α → ℕ}
             (budget_prod (budget_const true) hx)))))).of_enc_eq fun a => ?_
   cases op a <;> simp [localResult]
 
-private noncomputable def relabel {Q A : Type} [Finite Q] [Finite A]
-    (p : Proc encUnit (encFinite Q) (encFinite A) (encFinite Bool))
-    (tag : Q → Request K) (decode : Reply K → A) :
-    Proc encUnit (encFinite (Request K)) (encFinite (Reply K)) (encFinite (Reply K)) :=
+private noncomputable def relabel {Q A R : Type} [Finite Q] [Finite A] [Finite R]
+    (p : Proc encUnit (encFinite Q) (encFinite A) (encFinite R))
+    (tag : Q → Request K) (decode : ProductVisit.Answer K R → A) :
+    Proc encUnit (encFinite (Request K)) (encFinite (ProductVisit.Answer K R))
+      (encFinite (ProductVisit.Answer K R)) :=
   ((p.mapAns decode (of_finite decode)).map (terminal ∘ Prod.snd) (of_finite _)).mapAsk
     (tag ∘ Prod.snd) (of_finite _)
 
-/-- Run any of the recursive descriptor controllers with the common alphabet. The original
-copy and product phases determine what is saved while each request runs. -/
-noncomputable def proc (K : ℕ) :
-    Kind → Proc encUnit (encFinite (Request K)) (encFinite (Reply K)) (encFinite (Reply K))
-  | .single => relabel (CopyParentRead.proc false (fun _ => false)) .single decodeCopy
-  | .copy => relabel (CopyParentRead.proc false (!·)) .copy decodeCopy
-  | .product => relabel (ProductVisit.proc K false (!·)) .product id
+/-- Run a recursive descriptor with finite terminal results. Single-child descriptors never
+change the source locally. For copies and products, the result determines whether to undo
+the local move after the terminal call. -/
+noncomputable def visitProc (K : ℕ) {R : Type} [Fintype R] (fallback : R)
+    (restoreAfter : R → Bool) : Kind → Proc encUnit (encFinite (Request K))
+      (encFinite (ProductVisit.Answer K R)) (encFinite (ProductVisit.Answer K R))
+  | .single => relabel (CopyParentRead.proc fallback (fun _ => false)) .single decodeCopy
+  | .copy => relabel (CopyParentRead.proc fallback restoreAfter) .copy decodeCopy
+  | .product => relabel (ProductVisit.proc K fallback restoreAfter) .product id
+
+/-- Follow a recursive descriptor to its terminal cursor, undoing local moves after rejection. -/
+noncomputable abbrev proc (K : ℕ) := visitProc K false (!·)
+
+/-- Interpret a descriptor's common requests with finite results and a shared state. The local
+part performs the same tests and reversible moves for all terminal actions. -/
+noncomputable def visitOracle {R S : Type} (fallback : R)
+    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (o : DescriptorVisitOracle m K S R) :
+    Request K → S → ProductVisit.Answer K R × S
+  | .single q, s =>
+    (D.singleVisitOracle fallback p τ rounds N M d P σ o.cursor o.read q s).map sendCopy id
+  | .copy q, s =>
+    (D.copyVisitOracle fallback p τ rounds N M d P σ o.cursor o.move o.read q s).map sendCopy id
+  | .product q, s =>
+    D.productVisitOracle fallback p τ rounds N M d P σ o.cursor o.left o.read o.undo q s
 
 section Interpretation
 
@@ -262,13 +285,8 @@ variable (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
 
 /-- Interpret the common requests using the supplied earlier-row operations. Selection and
 local cursor changes reuse the descriptor procedures. -/
-noncomputable def oracle : Request K → ℕ → Reply K × ℕ
-  | .single q, x =>
-    (D.singleVisitOracle p τ rounds N M d P σ advance q x).map sendCopy id
-  | .copy q, x =>
-    (D.copyVisitOracle false p τ rounds N M d P σ id (fun y _ => y) advance q x).map sendCopy id
-  | .product q, x =>
-    D.productVisitOracle false p τ rounds N M d P σ id left advance undo q x
+noncomputable def oracle : Request K → ℕ → Reply K × ℕ :=
+  visitOracle false D p τ rounds N M d P σ ⟨id, fun y _ => y, left, advance, undo⟩
 
 /-- The local interpreter returns the controller oracle's guard and cursor without supplying
 any child operation. -/
@@ -276,11 +294,12 @@ theorem oracle_local {q : Request K} {op : LocalOp} (h : q.localOp = some op) (x
     oracle D p τ rounds N M d P σ left advance undo q x =
       (let r := localResult D p τ rounds N M d P σ op x
        (.inr (.inl r.1), r.2)) := by
-  have hs := D.singleVisitOracle_local p τ rounds N M d P σ advance x
+  have hs := D.singleVisitOracle_local false p τ rounds N M d P σ id advance x
   have hc := D.copyVisitOracle_local false p τ rounds N M d P σ id (fun y _ => y) advance x
   have hp := D.productVisitOracle_local false p τ rounds N M d P σ id left advance undo x
   rcases q with q | q | q <;> cases q <;> cases h <;>
-    simp only [oracle, localResult, hs.1, hs.2, hc.1, hc.2, hp.1, hp.2, Prod.map, sendCopy, id_eq]
+    simp only [oracle, visitOracle, localResult, hs.1, hs.2, hc.1, hc.2, hp.1, hp.2, Prod.map,
+      sendCopy, id_eq]
 
 /-- A reconstructed terminal child is the call made by the controller's oracle. The reply
 passes the child's bit through the common encoding, and the child supplies the new cursor. -/
@@ -297,13 +316,15 @@ theorem oracle_terminalChild {q : Request K} {r : Desc.TerminalReadCall m}
     · cases qr <;> simp only [Request.delegatesTerminal, Bool.false_eq_true] at hd
       have hs : D.kind.readsSinglePort := by
         cases he : D.kind <;> simp_all [kindOf, Request.kind]
-      rw [oracle, D.singleVisitOracle_read p τ rounds N M d P σ advance x hs h]
+      dsimp only [oracle, visitOracle]
+      rw [D.singleVisitOracle_read false p τ rounds N M d P σ id advance x hs h]
       rfl
     · cases qr <;> simp only [Request.delegatesTerminal, Bool.false_eq_true] at hd
       have hs : ∃ i j, D.kind = .copy i j := by
         cases he : D.kind <;> simp_all [kindOf, Request.kind]
       obtain ⟨i, j, hs⟩ := hs
-      rw [oracle, D.copyVisitOracle_read false p τ rounds N M d P σ id
+      dsimp only [oracle, visitOracle]
+      rw [D.copyVisitOracle_read false p τ rounds N M d P σ id
         (fun y _ => y) advance x hs h]
       rfl
     · cases qr <;> simp only [Request.delegatesTerminal, Bool.false_eq_true] at hd
@@ -311,10 +332,10 @@ theorem oracle_terminalChild {q : Request K} {r : Desc.TerminalReadCall m}
       exact D.productVisitOracle_right false p τ rounds N M d P σ id left advance undo x hs h
   · cases h
 
-private theorem relabel_runs {S Q A : Type} [Finite Q] [Finite A]
-    (p : Proc encUnit (encFinite Q) (encFinite A) (encFinite Bool))
-    (tag : Q → Request K) (decode : Reply K → A)
-    {read : Q → S → A × S} {out : Request K → S → Reply K × S} {x : S} {r : Bool × S}
+private theorem relabel_runs {S Q A R : Type} [Finite Q] [Finite A] [Finite R]
+    (p : Proc encUnit (encFinite Q) (encFinite A) (encFinite R))
+    (tag : Q → Request K) (decode : ProductVisit.Answer K R → A)
+    {read : Q → S → A × S} {out : Request K → S → ProductVisit.Answer K R × S} {x : S} {r : R × S}
     (h : p.raw.RunsTo () read (p.start (), none) x r)
     (hout : ∀ q s, ((out (tag q) s).map decode id) = read q s) :
     let k := relabel p tag decode
@@ -332,7 +353,7 @@ private theorem relabel_runs {S Q A : Type} [Finite Q] [Finite A]
 /-- The result of the selected recursive descriptor operation. -/
 noncomputable def value (κ : Kind) (x : ℕ) : Bool × ℕ :=
   match κ with
-  | .single => D.singleTerminal p τ rounds N M d P σ advance x
+  | .single => D.singleTerminal false p τ rounds N M d P σ id advance x
   | .copy => D.copyTerminal p τ rounds N M d P σ advance x
   | .product => D.productTerminal p τ rounds N M d P σ left advance undo x
 
@@ -345,44 +366,71 @@ theorem runsTo (κ : Kind) (x : ℕ) :
   cases κ with
   | single =>
     refine relabel_runs _ .single decodeCopy
-      (D.singleTerminal_runsTo p τ rounds N M d P σ advance x) fun q s => ?_
-    change ((D.singleVisitOracle p τ rounds N M d P σ advance q s).map sendCopy id).map
-      decodeCopy id = _
-    rcases D.singleVisitOracle p τ rounds N M d P σ advance q s with ⟨b | b, _⟩ <;> rfl
+      (D.singleTerminal_runsTo false p τ rounds N M d P σ id advance x) fun q s => ?_
+    simp only [oracle, visitOracle, Prod.map, decodeCopy_sendCopy, id_eq]
   | copy =>
     refine relabel_runs _ .copy decodeCopy
       (D.copyTerminal_runsTo p τ rounds N M d P σ advance x) fun q s => ?_
-    change ((D.copyVisitOracle false p τ rounds N M d P σ id (fun y _ => y) advance q s).map
-      sendCopy id).map decodeCopy id = _
-    rcases D.copyVisitOracle false p τ rounds N M d P σ id (fun y _ => y) advance q s with
-      ⟨b | b, _⟩ <;> rfl
+    simp only [oracle, visitOracle, Prod.map, decodeCopy_sendCopy, id_eq]
   | product =>
     exact relabel_runs _ .product id
       (D.productTerminal_runsTo p τ rounds N M d P σ left advance undo x) (fun _ _ => rfl)
 
 end Interpretation
 
-/-- Both the frame and request have fixed encoded length for fixed inverse-port count. -/
-theorem proc_lengths (K : ℕ) :
-    ∃ C : ℕ, ∀ κ (z : (proc K κ).Z) q,
-      ((proc K κ).enc z).length + (encFinite (Request K) q).length ≤ C := by
-  obtain ⟨Cs, hs⟩ := CopyParentRead.proc_lengths false (fun _ => false)
-  obtain ⟨Cc, hc⟩ := CopyParentRead.proc_lengths false (!·)
-  obtain ⟨Cp, hp⟩ := ProductVisit.proc_lengths K false (!·)
+/-- The always-restoring controller runs the existing recursive visit with the shared reply
+encoding. The kind check excludes exact descriptors, whose endpoint is handled by a leaf. -/
+theorem restoring_runsTo {R S : Type} [Fintype R] (fallback : R)
+    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (o : DescriptorVisitOracle m K S R) (s : S)
+    {κ : Kind} (hκ : kindOf D.kind = some κ) :
+    let k := visitProc K fallback (fun _ => true) κ
+    let r := D.restoringVisit fallback p τ rounds N M d P σ o s
+    k.raw.RunsTo () (visitOracle fallback D p τ rounds N M d P σ o) (k.start (), none) s
+      (.inr (.inr r.1), r.2) := by
+  cases hk : D.kind with
+  | exact => simp [kindOf, hk] at hκ
+  | copy i j =>
+    have h : κ = .copy := by simpa [kindOf, hk, eq_comm] using hκ
+    subst κ
+    refine relabel_runs _ .copy decodeCopy (D.copyVisit_runsTo fallback p τ rounds N M d P σ
+      o s hk) fun _ _ => ?_
+    simp only [visitOracle, Prod.map, decodeCopy_sendCopy, id_eq]
+  | product =>
+    have h : κ = .product := by simpa [kindOf, hk, eq_comm] using hκ
+    subst κ
+    exact relabel_runs _ .product id (D.productVisit_runsTo fallback p τ rounds N M d P σ
+      o s hk) (fun _ _ => rfl)
+  | prep | direct | neg =>
+    have h : κ = .single := by simpa [kindOf, hk, eq_comm] using hκ
+    subst κ
+    have hs := D.kind.readsSinglePort_iff.mpr (by simp [hk])
+    refine relabel_runs _ .single decodeCopy
+      (D.singleVisit_runsTo fallback p τ rounds N M d P σ o s hs) fun _ _ => ?_
+    simp only [visitOracle, Prod.map, decodeCopy_sendCopy, id_eq]
+
+/-- Both the frame and request have fixed encoded length for fixed result type and port count. -/
+theorem proc_lengths (K : ℕ) {R : Type} [Fintype R] (fallback : R) (restoreAfter : R → Bool) :
+    ∃ C : ℕ, ∀ κ (z : (visitProc K fallback restoreAfter κ).Z) q,
+      ((visitProc K fallback restoreAfter κ).enc z).length +
+        (encFinite (Request K) q).length ≤ C := by
+  obtain ⟨Cs, hs⟩ := CopyParentRead.proc_lengths fallback (fun _ => false)
+  obtain ⟨Cc, hc⟩ := CopyParentRead.proc_lengths fallback restoreAfter
+  obtain ⟨Cp, hp⟩ := ProductVisit.proc_lengths K fallback restoreAfter
   refine ⟨Cs + Cc + Cp + Nat.card (Request K), fun κ z q => ?_⟩
   have hq := (length_encFinite_lt q).le
   cases κ with
   | single =>
     have hz := Nat.le_trans (Nat.le_add_right _ _) (hs z .enter)
-    change ((CopyParentRead.proc false (fun _ => false)).enc z).length + _ ≤ _
+    change ((CopyParentRead.proc fallback (fun _ => false)).enc z).length + _ ≤ _
     omega
   | copy =>
     have hz := Nat.le_trans (Nat.le_add_right _ _) (hc z .enter)
-    change ((CopyParentRead.proc false (!·)).enc z).length + _ ≤ _
+    change ((CopyParentRead.proc fallback restoreAfter).enc z).length + _ ≤ _
     omega
   | product =>
     have hz := Nat.le_trans (Nat.le_add_right _ _) (hp z .source)
-    change ((ProductVisit.proc K false (!·)).enc z).length + _ ≤ _
+    change ((ProductVisit.proc K fallback restoreAfter).enc z).length + _ ≤ _
     omega
 
 end Matrix.HierarchyParams.H4RankEnvironment.DescriptorTerminal
