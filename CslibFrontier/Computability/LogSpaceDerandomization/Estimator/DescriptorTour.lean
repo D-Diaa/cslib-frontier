@@ -963,15 +963,15 @@ def retainedForward (i : ℕ) (x : S) : Option ℕ × S :=
     let r := forward d x
     (r.1.map (fun q => d * width + q), r.2)
 
-/-- Reverse the representative encoded by the incoming token, then check it at the
-recovered source. A mismatch replays the raw forward move to restore the target. -/
+/-- Reverse the representative encoded by the incoming token and return the retained ordinal
+after checking it at the recovered source. A mismatch replays the raw move to restore the target. -/
 def retainedBackward (i token : ℕ) (y : S) : Option ℕ × S :=
   let d := token / width
   let r := backward d (token % width) y
   match r.1 with
   | none => r
   | some _ =>
-    if lookup i r.2 = some d then r else (none, (forward d r.2).2)
+    if lookup i r.2 = some d then (some i, r.2) else (none, (forward d r.2).2)
 
 private theorem retainedForward_eq_some {i token : ℕ} {x y : S} :
     retainedForward lookup forward width i x = (some token, y) ↔
@@ -1015,13 +1015,13 @@ theorem retainedMove_inverse (hwidth : 0 < width)
   · rintro ⟨port, h⟩
     change (match (backward d q y).1 with
       | none => backward d q y
-      | some _ => if lookup i (backward d q y).2 = some d then backward d q y
+      | some _ => if lookup i (backward d q y).2 = some d then (some i, (backward d q y).2)
         else (none, (forward d (backward d q y).2).2)) = (some port, x) at h
     rcases hb : backward d q y with ⟨_ | src, z⟩
     · simp [hb] at h
     · by_cases hr : lookup i z = some d
       · have he := (Prod.mk.inj
-          (show (some src, z) = (some port, x) by simpa [hb, hr] using h)).2
+          (show (some i, z) = (some port, x) by simpa [hb, hr] using h)).2
         subst z
         exact ⟨d, q, hr, hinv.mp ⟨src, hb⟩, (Nat.div_add_mod token width).symm.trans
           (by simp [d, q, Nat.mul_comm])⟩
@@ -1033,7 +1033,7 @@ theorem retainedMove_inverse (hwidth : 0 < width)
     have hmod : (d' * width + q') % width = q' := by
       rw [Nat.mul_comm d' width, Nat.mul_add_mod, Nat.mod_eq_of_lt hq]
     obtain ⟨src, hb⟩ := hinv.mpr hf
-    exact ⟨src, by simp [retainedBackward, hdiv, hmod, hb, hd]⟩
+    exact ⟨i, by simp [retainedBackward, hdiv, hmod, hb, hd]⟩
 
 /-- Rejected representative moves preserve their shared state in either direction. On a
 reverse rejection after a raw move, restoration follows from replaying that raw edge. -/
@@ -1090,16 +1090,16 @@ inductive BackFrame where
   | start
   /-- Read the outcome of the raw reverse move. -/
   | reversed
-  /-- Check the representative while retaining the returned port. -/
-  | checking (outgoing : ℕ)
+  /-- Check the representative at the recovered source. -/
+  | checking
   /-- Return failure after the replay restores the target. -/
   | replayed
 
-/-- Stage tag and the binary outgoing port when checking. -/
+/-- Encode the four reverse-move stages by tags. -/
 enc_inductive encBackFrame : BackFrame where
   | start
   | reversed
-  | checking : encNat
+  | checking
   | replayed
 
 private abbrev encPortAnswer := encOption encNat
@@ -1112,9 +1112,9 @@ private def retainedBackView :
       (BackFrame × (ℕ ⊕ Request)) ⊕ Option ℕ
   | (p, .start, _) =>
     .inl (.reversed, .inr (.exactUnvisit (p.token / p.width) (p.token % p.width)))
-  | (p, .reversed, some (some j)) => .inl (.checking j, .inl p.ordinal)
-  | (p, .checking j, answer) =>
-    if answer = some (some (p.token / p.width)) then .inr (some j)
+  | (p, .reversed, some (some _)) => .inl (.checking, .inl p.ordinal)
+  | (p, .checking, answer) =>
+    if answer = some (some (p.token / p.width)) then .inr (some p.ordinal)
     else .inl (.replayed, .inr (.exactVisit (p.token / p.width)))
   | _ => .inr none
 
@@ -1136,10 +1136,10 @@ private theorem retainedBackView_inSpace :
   have hs := budget_sumInl (encC := result) (budget_prod (budget_const (encB := ez) .reversed)
     (budget_sumInr (encB := encNat) he))
   have hrev : ComputableInSpace
-      (fun ((p, _), j) => Sum.inl (BackFrame.checking j, Sum.inl p.ordinal))
+      (fun ((p, _), _) => Sum.inl (BackFrame.checking, Sum.inl p.ordinal))
       en encBackViewOut fun x => (en x).length := by
     have hc' := fst ec encNat
-    exact budget_sumInl (budget_prod (encBackFrame_checking_inSpace (snd ec encNat))
+    exact budget_sumInl (budget_prod (budget_const (encB := ez) .checking)
       (budget_sumInl (encC := encRequest) (encRetainedBackCall_ordinal_budget hc'.fst')))
   have hsome := optionElimSnd (budget_const (encB := encBackViewOut) (Sum.inr none)) hrev
   have hsome := budget_comp_linear hsome (budget_prod (fst ec encPortAnswer)
@@ -1147,11 +1147,10 @@ private theorem retainedBackView_inSpace :
   have hr := budget_comp_linear (optionElimSnd
     (budget_const (encB := encBackViewOut) (Sum.inr none)) hsome)
     (budget_prod hc hc.snd')
-  have hf := fst ec encNat
-  have hd := budget_natDiv (encRetainedBackCall_token_budget hf.fst')
-    (encRetainedBackCall_width_budget hf.fst')
-  have hg := budget_decideEq hf.snd' (budget_optionSome (budget_optionSome hd))
-  have hon := budget_sumInr (encB := encPair ez eq) (budget_optionSome (snd ec encNat))
+  have hd := budget_natDiv ht hw
+  have hg := budget_decideEq hc.snd' (budget_optionSome (budget_optionSome hd))
+  have hon := budget_sumInr (encB := encPair ez eq)
+    (budget_optionSome (encRetainedBackCall_ordinal_budget hp))
   have hoff := budget_sumInl (encC := result) (budget_prod (budget_const (encB := ez) .replayed)
     (budget_sumInr (encB := encNat) (encRequest_exactVisit_inSpace hd)))
   have hcheck := budget_ite hg hon hoff
@@ -1172,7 +1171,7 @@ private theorem retainedBackView_inSpace :
   rintro ⟨p, k, o⟩
   cases k with
   | reversed => rcases o with _ | (_ | j) <;> rfl
-  | checking j =>
+  | checking =>
     by_cases h : o = some (some (p.token / p.width))
     · subst o
       simp [retainedBackView, encBackFrame_elim, encBackFrame_toSum]
@@ -1189,6 +1188,42 @@ noncomputable def retainedBackProc :
   Saves p z q := ∃ x, retainedBackView (p, x) = .inl (z, q)
   start_space := budget_const _
   view_space := retainedBackView_inSpace
+
+/-- A waiting reverse move saves only a stage tag. Its child request carries the retained
+ordinal, or the descriptor and port decoded from the token. -/
+theorem retainedBackProc_saves {p : RetainedBackCall} {z : retainedBackProc.Z}
+    {q : ℕ ⊕ Request} (h : retainedBackProc.Saves p z q) :
+    (q = .inl p.ordinal ∨ q = .inr (.exactVisit (p.token / p.width)) ∨
+      q = .inr (.exactUnvisit (p.token / p.width) (p.token % p.width))) ∧
+      (retainedBackProc.enc z).length + (encRetainedMoveRequest q).length + 1 ≤
+        3 * (encNat p.token).length + (encNat p.ordinal).length + 8 := by
+  have hcase : q = .inl p.ordinal ∨ q = .inr (.exactVisit (p.token / p.width)) ∨
+      q = .inr (.exactUnvisit (p.token / p.width) (p.token % p.width)) := by
+    rcases h with ⟨⟨stage, answer⟩, hview⟩
+    cases stage with
+    | start => exact .inr (.inr (Prod.mk.inj (Sum.inl.inj hview)).2.symm)
+    | reversed =>
+      rcases answer with _ | (_ | j)
+      · cases hview
+      · cases hview
+      · exact .inl (Prod.mk.inj (Sum.inl.inj hview)).2.symm
+    | checking =>
+      by_cases hr : answer = some (some (p.token / p.width))
+      · simp [retainedBackView, hr] at hview
+      · simp only [retainedBackView, hr, ↓reduceIte, Sum.inl.injEq] at hview
+        exact .inr (.inl (Prod.mk.inj hview).2.symm)
+    | replayed => cases hview
+  refine ⟨hcase, ?_⟩
+  have hframe : (retainedBackProc.enc z).length ≤ 3 := by
+    change (encBackFrame z).length ≤ 3
+    cases z <;> decide
+  have hdiv := length_encNat_mono (Nat.div_le_self p.token p.width)
+  have hmod := length_encNat_mono (Nat.mod_le p.token p.width)
+  rcases hcase with rfl | rfl | rfl
+  all_goals
+    simp only [encRetainedMoveRequest, encSum_inl, encSum_inr, encRequest_apply,
+      encRequest_toSum, length_encPair, List.length_cons]
+    omega
 
 /-- The scan is restoring. Raw descriptor moves supply and return the shared state. -/
 def retainedMoveOracle {S : Type} (lookup : ℕ → S → Option ℕ)
@@ -1219,17 +1254,17 @@ theorem retainedBackProc_runsTo {S : Type} (lookup : ℕ → S → Option ℕ)
       (show retainedBackProc.RunsTo p (retainedMoveOracle lookup forward backward)
         (.reversed, some none) x (none, x) from .ret rfl)
   · have hcheck : retainedBackView (p, .reversed, some (some port)) =
-        .inl (.checking port, .inl p.ordinal) := rfl
+        .inl (.checking, .inl p.ordinal) := rfl
     refine .ask hcheck ⟨_, hcheck⟩ ?_
-    change retainedBackProc.RunsTo p _ (.checking port, some (lookup p.ordinal x)) x _
+    change retainedBackProc.RunsTo p _ (.checking, some (lookup p.ordinal x)) x _
     dsimp only [d, q] at hb
     by_cases h : lookup p.ordinal x = some (p.token / p.width)
     · simpa only [retainedBackward, hb, h, ↓reduceIte] using
         (show retainedBackProc.RunsTo p (retainedMoveOracle lookup forward backward)
-          (.checking port, some (some (p.token / p.width))) x (some port, x)
+          (.checking, some (some (p.token / p.width))) x (some p.ordinal, x)
           from .ret (by simp [retainedBackProc, retainedBackView]))
     · simp only [retainedBackward, hb, h, ↓reduceIte]
-      have hreplay : retainedBackView (p, .checking port, some (lookup p.ordinal x)) =
+      have hreplay : retainedBackView (p, .checking, some (lookup p.ordinal x)) =
           .inl (.replayed, .inr (.exactVisit d)) := by simp [retainedBackView, h, d]
       exact .ask hreplay ⟨_, hreplay⟩ (.ret rfl)
 
