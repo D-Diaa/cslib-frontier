@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CandidateScan
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTerminalProc
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTermProc
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTour
 import CslibFrontier.Computability.Catalytic.VertexEqualitySpace
@@ -43,6 +44,8 @@ in its producing group. The comparison requests validity and individual catalyti
   frame and clock. `Context.validEnvironment_step` preserves canonical field storage.
 * `descriptorVisit_runs` relates the restoring controller to the recursive visit oracle.
   `descriptorVisit_charge` bounds its suspended frames and requests by the group slack.
+* `contribution_runs` routes a descriptor summand through the candidate comparison before
+  reading its signed product digits. `contribution_charge` bounds its suspended requests.
 * `selection_saves`, `descriptor_saves`, and `entry_saves` identify the suspended calls.
 * `system_call_charge` bounds the complete saved frame by the decrease in available space.
 * `systemMeaning` gives the forward evaluator a bounded call semantics with supplied leaf reads.
@@ -340,6 +343,202 @@ private theorem boolReply_space (K : ℕ) :
 private theorem boolReply_comparisonReply (a : Bool × ZMod 2) :
     boolReply (comparisonReply (K := K) a) = a.1 :=
   congrArg Prod.fst (comparisonAnswer_reply (K := K) a)
+
+section Contribution
+
+open Cslib.StreamArithmetic (encNumReq zeroDig NumNode)
+open NormalizedMoments
+
+/-- The selected candidate and the numbered contribution to its row entry. -/
+structure ContributionInput where
+  /-- The candidate being read in this group. -/
+  candidate : KeptVisitInput
+  /-- The zero-based descriptor number of the summand. -/
+  descriptor : ℕ
+  /-- The inclusion and sign bits and the digit place. -/
+  term : DescriptorTermQuery
+
+/-- Frame the candidate, then the binary descriptor number, followed by the arithmetic
+parameters. -/
+enc_structure encContributionInput : ContributionInput where
+  candidate : encKeptVisitInput, descriptor : encNat, term : encDescriptorTermQuery
+
+/-- A tag followed by a forward comparison request or by the multiplication operand
+and binary place. -/
+abbrev encContributionRequest (K : ℕ) := encSum (encRequest K) encNumReq
+
+/-- The candidate number of the summand, following all positions in the preceding list. -/
+def ContributionInput.summandCandidate (K : ℕ) (q : ContributionInput) : ℕ :=
+  CandidateRow.oldLen (compatibleCapacity K (groups q.candidate.budget))
+    q.candidate.producingGroup + q.descriptor
+
+/-- Compare the selected candidate with the descriptor, which lies after the preceding list. -/
+def ContributionInput.compare (K : ℕ) (q : ContributionInput) : Request K :=
+  .candidate (some (.inr (q.candidate.ordinal, q.summandCandidate K)))
+
+private theorem contributionCompare_inSpace (K : ℕ) :
+    ComputableInSpace (ContributionInput.compare K) encContributionInput (encRequest K)
+      fun q => (encContributionInput q).length := by
+  have h := budget_id (enc := encContributionInput) (.refl _)
+  have hq := encContributionInput_candidate_budget h
+  have hclock := encKeptVisitInput_budget_budget hq
+  have hg := budget_groupCount (budget_unaryToNat hclock)
+  have hj := encKeptVisitInput_producingGroup_budget hq
+  have hclock' : (fun q : ContributionInput => q.candidate.budget) ≼
+      fun q => (encContributionInput q).length := by
+    simpa only [encUnary_apply, List.length_replicate] using hclock.length_le
+  have hd : (fun q : ContributionInput => q.candidate.slack) ≼
+      fun q => (encContributionInput q).length :=
+    (BigOLe.of_le fun q : ContributionInput =>
+      dyadicSlack_groups_le q.candidate.budget q.candidate.producingGroup).trans
+      (hclock'.add (.const 1 _))
+  have hold := budget_descriptorOldLen K hg hj hd
+  have hidx := budget_natAdd hold (encContributionInput_descriptor_budget h)
+  have hp := budget_prod (encKeptVisitInput_ordinal_budget hq) hidx
+  have hr : ComputableInSpace
+      (fun q => some (.inr (q.candidate.ordinal, q.summandCandidate K)))
+      encContributionInput encDescriptorRepRequest (fun q => (encContributionInput q).length) :=
+    budget_optionSome (budget_sumInr (encB := encNat) hp)
+  exact (budget_sumInr (encB := encKeptMotionRequest)
+    (budget_sumInr (encB := encFinite (DescriptorTerminal.Request K))
+      (budget_sumInr (encB := encFinite (RowAction K))
+        (budget_sumInr (encB := encDescriptorRetentionRequest)
+          (budget_sumInl (encC := encComparisonOrVisit) hr))))).of_enc_eq fun _ => rfl
+
+private def contributionAsk (K : ℕ) (q : ContributionInput) :
+    Unit ⊕ Option (Bool × ℕ) → Request K ⊕ Option (Bool × ℕ)
+  | .inl _ => .inl (q.compare K)
+  | .inr r => .inr r
+
+private theorem contributionAsk_inSpace (K : ℕ) :
+    ComputableInSpace (fun x : ContributionInput × _ => contributionAsk K x.1 x.2)
+      (encPair encContributionInput encComparedTermRequest) (encContributionRequest K)
+      fun x => (encPair encContributionInput encComparedTermRequest x).length := by
+  have hl := budget_sumInl (encC := encNumReq)
+    (budget_comp_linear (contributionCompare_inSpace K) (fst encContributionInput encUnit))
+  have hr := budget_sumInr (encB := encRequest K) (snd encContributionInput encNumReq)
+  exact (sumElimSnd hl hr).of_enc_eq fun ⟨_, r⟩ => by cases r <;> rfl
+
+/-- Route the guarded contribution's comparison to the native forward candidate controller.
+After a match, delegate the coefficient and value digits to the multiplication operands. -/
+noncomputable def contributionProc (K : ℕ) :
+    Proc encContributionInput (encContributionRequest K) (encReply K) encDig :=
+  let input := budget_id (enc := encContributionInput) (.refl _)
+  let k := comparedDescriptorTermProc.comap ContributionInput.term
+    (encContributionInput_term_budget input)
+  ((k.mapAsk (fun (q, r) => contributionAsk K q r) (contributionAsk_inSpace K)).mapAns
+    (Sum.map replyBit id) (retentionReply_space K))
+
+/-- The comparison addresses the numbered descriptor on the new side of the list boundary. -/
+theorem ContributionInput.compare_route (K : ℕ) (q : ContributionInput) :
+    descriptorCandidateRoute K (groups q.candidate.budget) q.candidate.producingGroup
+      (q.summandCandidate K) = .inr q.descriptor := by
+  have h := Nat.le_add_right
+    (CandidateRow.oldLen (compatibleCapacity K (groups q.candidate.budget))
+      q.candidate.producingGroup) q.descriptor
+  simp [descriptorCandidateRoute, ContributionInput.summandCandidate, Nat.not_lt_of_ge h]
+
+/-- The controller restores the shared registers when the existing endpoint comparison and the
+product operands restore them. A nonmatching endpoint requires no operand reads. -/
+theorem contribution_runs {S : Type} {K : ℕ} (q : ContributionInput) (sameEndpoint : Bool)
+    (coefficient value : ℕ → Dig)
+    (read : (Request K ⊕ Option (Bool × ℕ)) → S → Reply K × S) (s : S)
+    (hcompare : q.term.enabled → read (.inl (q.compare K)) s =
+      (.inl (.inr (.inr sameEndpoint)), s))
+    (hcoeff : q.term.enabled → sameEndpoint → ∀ t ≤ q.term.place + 20,
+      read (.inr (some (false, t))) s = (.inr (coefficient t), s))
+    (hvalue : q.term.enabled → sameEndpoint → ∀ t ≤ q.term.place + 20,
+      read (.inr (some (true, t))) s = (.inr (value t), s))
+    (hnoop : q.term.enabled → sameEndpoint → read (.inr none) s = (.inr zeroDig, s)) :
+    let k := contributionProc K
+    k.raw.RunsTo q read (k.start q, none) s
+      (descriptorTermDigit { q.term with enabled := q.term.enabled && sameEndpoint }
+        coefficient value, s) := by
+  let oracle r state := let result := read (contributionAsk K q r) state
+    (Sum.map (replyBit (K := K)) id result.1, result.2)
+  have hs := run_comparedDescriptorTermProc q.term sameEndpoint coefficient value oracle s
+    (fun h => by simp [oracle, contributionAsk, hcompare h, replyBit])
+    (fun h he t ht => by simp [oracle, contributionAsk, hcoeff h he t ht])
+    (fun h he t ht => by simp [oracle, contributionAsk, hvalue h he t ht])
+    (fun h he => by simp [oracle, contributionAsk, hnoop h he])
+  let k := contributionProc K
+  have he : (k.script q).run read s =
+      (descriptorTermDigit { q.term with enabled := q.term.enabled && sameEndpoint }
+        coefficient value, s) := by
+    dsimp only [k, contributionProc]
+    rw [Proc.run_mapAns _ _ (oracle := fun r state =>
+      let result := read r state; (Sum.map replyBit id result.1, result.2)) (fun _ _ => rfl)]
+    change ((comparedDescriptorTermProc.script q.term).mapAsk (contributionAsk K q)).run
+      (fun r state => let result := read r state; (Sum.map replyBit id result.1, result.2)) s = _
+    rw [Proc.run_mapAsk (contributionAsk K q) _ (oracle := oracle) (fun _ _ => rfl)]
+    exact hs
+  rw [← he]
+  exact k.runsTo_raw q read s
+
+private theorem length_contributionCompare_le (m l K N : ℕ) :
+    ∃ C : ℕ, ∀ {q : ContributionInput}, q.candidate.validCandidate m l K N = true →
+      q.descriptor < descCount m l N q.candidate.slack →
+      (encContributionRequest K (.inl (q.compare K))).length + 1 ≤ C * q.candidate.slack := by
+  obtain ⟨C, hC⟩ := length_encNat_le_of_le_descriptorCandidateCount m l K N
+  refine ⟨3 * C + 10, fun {q} hq hi => ?_⟩
+  obtain ⟨hg, hq⟩ := (q.candidate.validCandidate_iff m l K N).mp hq
+  have hj : q.summandCandidate K ≤ descriptorCandidateCount m l K N
+      (groups q.candidate.budget) q.candidate.producingGroup := Nat.add_le_add_left hi.le _
+  have hleft : (encNat q.candidate.ordinal).length ≤ C * q.candidate.slack := hC hg hq.le
+  have hright : (encNat (q.summandCandidate K)).length ≤ C * q.candidate.slack := hC hg hj
+  have htag := Nat.le_mul_of_pos_right 10 q.candidate.slack_pos
+  change (encDescriptorRepRequest (some (.inr (q.candidate.ordinal, q.summandCandidate K)))).length
+      + 5 + 1 + 1 ≤ _
+  simp only [encDescriptorRepRequest, Proc.encBoundPos, encOption_some, encSum_inr,
+    List.length_cons, length_encPair, Nat.add_mul, Nat.mul_assoc]
+  omega
+
+private theorem length_contributionOperand_le (K : ℕ) {q : DescriptorTermQuery}
+    {r : Option (Bool × ℕ)} (h : ∀ b t, r = some (b, t) → t ≤ q.place + 20) :
+    (encContributionRequest K (.inr r)).length ≤ q.place + 25 := by
+  cases r with
+  | none => change 1 ≤ _; omega
+  | some bt =>
+    obtain ⟨b, t⟩ := bt
+    have hb := (length_encNat_le_self t).trans (h b t rfl)
+    simp only [encContributionRequest, encNumReq, encSum_inr, encOption_some, List.length_cons,
+      length_encPair, encBool_apply, List.length_nil]
+    omega
+
+/-- The comparison saves no local data. Operand frames fit in linear group slack when the
+incoming digit place is bounded by the group's schedule. The bound includes the exact
+encoded request and the stack delimiter. -/
+theorem contribution_charge (m l K N D : ℕ) :
+    ∃ C : ℕ, ∀ {q : ContributionInput} {z : (contributionProc K).Z}
+      {r : Request K ⊕ Option (Bool × ℕ)},
+      q.candidate.validCandidate m l K N = true →
+      q.descriptor < descCount m l N q.candidate.slack → q.term.place ≤ D * q.candidate.slack →
+      (contributionProc K).Saves q z r →
+      ((contributionProc K).enc z).length + (encContributionRequest K r).length + 1 ≤
+        C * q.candidate.slack := by
+  obtain ⟨C, hC⟩ := length_contributionCompare_le m l K N
+  let overhead := (NumNode.main descriptorProductExpr).slack + 27
+  refine ⟨max C (65 * D + overhead), fun {q z r} hq hi hp hs => ?_⟩
+  obtain ⟨request, h, rfl⟩ : ∃ req,
+      comparedDescriptorTermProc.Saves q.term z req ∧ r = contributionAsk K q req := hs
+  rcases (comparedDescriptorTermProc_saves h).2 with ⟨rfl, hf⟩ | ⟨op, rfl, hf, ho⟩
+  · change (comparedDescriptorTermProc.enc z).length +
+      (encContributionRequest K (.inl (q.compare K))).length + 1 ≤ _
+    rw [hf, Nat.zero_add]
+    exact (hC hq hi).trans (Nat.mul_le_mul_right _ (le_max_left ..))
+  · have hs' := length_contributionOperand_le K ho
+    have he := Nat.le_mul_of_pos_right overhead q.candidate.slack_pos
+    have ht := Nat.mul_le_mul_left 65 hp
+    change (comparedDescriptorTermProc.enc z).length +
+      (encContributionRequest K (.inr op)).length + 1 ≤ _
+    refine (show _ ≤ (65 * D + overhead) * q.candidate.slack from ?_).trans
+      (Nat.mul_le_mul_right _ (le_max_right ..))
+    rw [← Nat.mul_assoc] at ht
+    rw [Nat.add_mul]
+    dsimp only [overhead] at he ⊢
+    omega
+
+end Contribution
 
 section Controllers
 

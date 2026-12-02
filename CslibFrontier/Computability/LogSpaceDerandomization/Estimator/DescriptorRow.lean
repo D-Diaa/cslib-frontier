@@ -317,7 +317,9 @@ theorem length_encNat_le_of_le_descriptorCandidateCount (m l K N : ℕ) :
   rw [Nat.add_mul]
   omega
 
-private theorem budget_descriptorOldLen (K : ℕ) {α : Type} {enc : α ↪ List Bool}
+/-- Compute the boundary between the preceding list and the numbered descriptors in the
+current group. -/
+theorem budget_descriptorOldLen (K : ℕ) {α : Type} {enc : α ↪ List Bool}
     {S g j : α → ℕ} (hg : ComputableInSpace g enc encNat S)
     (hj : ComputableInSpace j enc encNat S) (hS : (fun x => dyadicSlack (g x) (j x)) ≼ S) :
     ComputableInSpace (fun x => CandidateRow.oldLen (compatibleCapacity K (g x)) (j x))

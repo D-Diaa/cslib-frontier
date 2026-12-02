@@ -9,7 +9,10 @@ module
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorScale
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcGuard
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcAnswer
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.RawProc
 
 /-!
 # The digit of a descriptor contribution
@@ -18,10 +21,22 @@ A descriptor that ends at the query position and matches the signal contributes 
 product of its coefficient and the value of its port. The other descriptors contribute zero
 and need no operand digits. The product uses the normalized multiplication procedure.
 
+The endpoint comparison can also be requested by the procedure, after the local inclusion
+test and before reading any digits.
+
+## Main definitions
+
+* `comparedDescriptorTermProc`: request endpoint equality after the local inclusion test
+  and compute the signed product on a match.
+
 ## Main results
 
 * `run_descriptorTermProc`: the procedure returns the signed product digit and restores the
   shared state if the operand requests do.
+* `run_comparedDescriptorTermProc`: the endpoint equality reply controls whether to read
+  the operands, and the procedure restores the shared state if the requests do.
+* `comparedDescriptorTermProc_saves`: the comparison frame is empty and the
+  operand frames are linear in the requested place.
 * `descriptorTermDigit_value`: the output stream represents the contribution in the group's
   clamp unit.
 -/
@@ -33,9 +48,10 @@ namespace Matrix.HierarchyParams.H4RankEnvironment
 open Cslib.RowCompression Cslib.SignedDigitStream Cslib.StreamArithmetic Turing.MultiTapeTM
 open Turing.MultiTapeTM.ComputableInSpace
 
-/-- The arithmetic parameters after testing the endpoint and signal of a descriptor. -/
+/-- The arithmetic parameters and inclusion flag of a descriptor. -/
 structure DescriptorTermQuery where
-  /-- Whether the descriptor contributes at the queried position and signal. -/
+  /-- Whether the descriptor passes the caller's inclusion tests. For
+  `comparedDescriptorTermProc`, the tests at this point are local to the descriptor and signal. -/
   enabled : Bool
   /-- Whether the resulting product is negated. -/
   negative : Bool
@@ -119,6 +135,222 @@ theorem descriptorTermProc_saves {q : DescriptorTermQuery} {z : descriptorTermPr
   unfold descriptorTermProc Proc.guard at h
   by_cases he : q.enabled
   · exact ⟨he, by simpa only [he, ↓reduceIte, Proc.map, Proc.comap] using h⟩
+  · simp only [he, Bool.false_eq_true, ↓reduceIte] at h
+
+private theorem descriptorTermProc_some_bounds {q : DescriptorTermQuery}
+    {z : descriptorTermProc.Z} {b : Bool} {t : ℕ}
+    (h : descriptorTermProc.Saves q z (some (b, t))) :
+    (descriptorTermProc.enc z).length ≤ (NumNode.main descriptorProductExpr).slack + 64 * q.place ∧
+      t ≤ q.place + 20 := by
+  obtain ⟨_, hs⟩ := descriptorTermProc_saves h
+  obtain ⟨_, _, hlen, hplace⟩ := NumNode.length_saves_some_le hs
+  exact ⟨(Nat.le_add_right _ _).trans hlen, (le_max_left _ _).trans hplace⟩
+
+/-- A comparison tag with no payload, or a right tag followed by a multiplication request. -/
+abbrev encComparedTermRequest : Unit ⊕ Option (Bool × ℕ) ↪ List Bool := encSum encUnit encNumReq
+
+/-- A tag followed by the endpoint equality bit or by a signed digit. -/
+noncomputable abbrev encComparedTermAnswer : Bool ⊕ Dig ↪ List Bool := encSum encBool encDig
+
+private noncomputable def comparedTermOperands :
+    Proc encDescriptorTermQuery encComparedTermRequest encComparedTermAnswer encDig :=
+  (descriptorTermProc.mapAsk (fun (_, req) => Sum.inr req)
+      (budget_sumInr (snd encDescriptorTermQuery encNumReq))).mapAns
+    (Sum.elim (fun _ => zeroDig) id) (sumElim (budget_const zeroDig) (budget_id (.refl _)))
+
+private noncomputable abbrev encComparedTermFrame := encOption comparedTermOperands.enc
+
+private noncomputable abbrev encComparedTermView :=
+  encProcViewOutput encComparedTermFrame encComparedTermRequest encDig
+
+private noncomputable def comparedTermOperandView
+    (x : (DescriptorTermQuery × Option (Bool ⊕ Dig)) × Option comparedTermOperands.Z) :
+    (Option comparedTermOperands.Z × (Unit ⊕ Option (Bool × ℕ))) ⊕ Dig :=
+  (comparedTermOperands.again x.1.1 x.2 x.1.2).elim (fun (z, r) => .inl (some z, r)) .inr
+
+private theorem comparedTermOperandView_space :
+    ComputableInSpace comparedTermOperandView
+      (encPair (encPair encDescriptorTermQuery (encOption encComparedTermAnswer))
+        encComparedTermFrame)
+      encComparedTermView
+      fun x => (encPair (encPair encDescriptorTermQuery (encOption encComparedTermAnswer))
+        encComparedTermFrame x).length := by
+  let k := comparedTermOperands
+  have h := budget_sumInl (encC := encDig) (budget_prod
+    (budget_optionSome (fst k.enc encComparedTermRequest)) (snd k.enc encComparedTermRequest))
+  exact (budget_comp_linear (sumElim h (budget_sumInr (budget_id (.refl _))))
+    k.again_space).of_enc_eq fun _ => rfl
+
+private noncomputable def comparedTermView
+    (x : DescriptorTermQuery × Option comparedTermOperands.Z × Option (Bool ⊕ Dig)) :
+    (Option comparedTermOperands.Z × (Unit ⊕ Option (Bool × ℕ))) ⊕ Dig :=
+  x.2.1.elim
+    (x.2.2.elim (.inl (none, .inl ())) fun b =>
+      if b.elim id (fun _ => false) then comparedTermOperandView ((x.1, none), none)
+      else .inr zeroDig)
+    (fun z => comparedTermOperandView ((x.1, x.2.2), some z))
+
+private theorem comparedTermView_space :
+    ComputableInSpace comparedTermView
+      (encProcViewInput encDescriptorTermQuery encComparedTermFrame encComparedTermAnswer)
+      encComparedTermView
+      fun x => (encProcViewInput encDescriptorTermQuery encComparedTermFrame encComparedTermAnswer
+        x).length := by
+  let encP := encDescriptorTermQuery
+  let encO := encOption encComparedTermAnswer
+  have hbit := sumElim (budget_id (enc := encBool) (.refl _))
+    (budget_const (encIn := encDig) (encB := encBool) false)
+  have hstart := budget_comp_linear comparedTermOperandView_space
+    (budget_prod (budget_prod (fst encP encComparedTermAnswer) (budget_const none))
+      (budget_const none))
+  have hcompare := optionElimSnd
+    (budget_const (encIn := encP) (encB := encComparedTermView) (.inl (none, .inl ())))
+    (budget_ite (budget_comp_linear hbit (snd encP encComparedTermAnswer))
+      hstart (budget_const (.inr zeroDig)))
+  have hresume := budget_comp_linear comparedTermOperandView_space
+    (budget_prod (fst (encPair encP encO) comparedTermOperands.enc)
+      (budget_optionSome (snd (encPair encP encO) comparedTermOperands.enc)))
+  let x := fst encP (encPair encComparedTermFrame encO)
+  let f := snd encP (encPair encComparedTermFrame encO)
+  exact (budget_comp_linear (optionElimSnd hcompare hresume)
+    (budget_prod (budget_prod x f.snd') f.fst')).of_enc_eq fun _ => rfl
+
+private noncomputable def compareThenTerm :
+    Proc encDescriptorTermQuery encComparedTermRequest encComparedTermAnswer encDig where
+  Z := Option comparedTermOperands.Z
+  enc := encComparedTermFrame
+  start _ := none
+  view := comparedTermView
+  script q := .ask (.inl ()) fun b =>
+    if b.elim id (fun _ => false) then comparedTermOperands.script q else .ret zeroDig
+  Saves q z r := z.elim (r = .inl ()) fun z => comparedTermOperands.Saves q z r
+  Res _ _ := True
+  start_space := budget_const none
+  view_space := comparedTermView_space
+  follows q := by
+    let k := comparedTermOperands
+    refine ⟨none, rfl, rfl, ?_⟩
+    intro b
+    by_cases h : b.elim id (fun _ => false)
+    · simp only [h, ↓reduceIte]
+      rw [← PFunctor.FreeM.bind_pure (k.script q)]
+      refine Script.Follows.bind (fun c c' =>
+        comparedTermView (q, c') = (k.view (q, c)).elim (fun (z, r) => .inl (some z, r)) .inr)
+        ?_ ?_ (k.all q) ?_ (k.follows q)
+      · intro c c' z r hrel hview hsave
+        refine ⟨some z, ?_, hsave, fun _ => rfl⟩
+        rw [hrel, hview]
+        rfl
+      · intro c c' r hrel _ hview
+        change comparedTermView (q, c') = .inr r
+        rw [hrel, hview]
+        rfl
+      · simp only [comparedTermView, Option.elim_none, Option.elim_some, h, ↓reduceIte]
+        rfl
+    · change Script.Follows _ _ (if b.elim id (fun _ => false)
+        then k.script q else .ret zeroDig) (none, some b)
+      rw [ite_eq_right h]
+      change comparedTermView (q, none, some b) = .inr zeroDig
+      simp only [comparedTermView, Option.elim_none, Option.elim_some, h, Bool.false_eq_true,
+        ↓reduceIte]
+  all q := by
+    intro b
+    dsimp only
+    split
+    · exact (comparedTermOperands.all q).mono fun _ _ => trivial
+    · trivial
+
+/-- Use the local inclusion flag before asking for endpoint equality. A matching endpoint starts
+the signed product directly. A disabled query or a nonmatching endpoint returns zero. -/
+noncomputable def comparedDescriptorTermProc :
+    Proc encDescriptorTermQuery encComparedTermRequest encComparedTermAnswer encDig :=
+  compareThenTerm.guard zeroDig (encDescriptorTermQuery_enabled_budget (budget_id (.refl _)))
+
+/-- The procedure starts with an empty frame. -/
+private theorem comparedDescriptorTermProc_length_start (q : DescriptorTermQuery) :
+    (comparedDescriptorTermProc.enc (comparedDescriptorTermProc.start q)).length = 0 := by
+  change ((encOption comparedTermOperands.enc) none).length = 0
+  rw [encOption_none]
+  rfl
+
+/-- The state is restored when the comparison and product replies restore it. The comparison
+is needed only when the query is locally enabled. A match needs operand replies up to
+`q.place + 20`, together with the multiplication procedure's empty request. -/
+theorem run_comparedDescriptorTermProc {S : Type} (q : DescriptorTermQuery) (sameEndpoint : Bool)
+    (coefficient value : ℕ → Dig)
+    (oracle : (Unit ⊕ Option (Bool × ℕ)) → S → (Bool ⊕ Dig) × S) (s : S)
+    (hcompare : q.enabled → oracle (.inl ()) s = (.inl sameEndpoint, s))
+    (hcoeff : q.enabled → sameEndpoint → ∀ t ≤ q.place + 20,
+      oracle (.inr (some (false, t))) s = (.inr (coefficient t), s))
+    (hvalue : q.enabled → sameEndpoint → ∀ t ≤ q.place + 20,
+      oracle (.inr (some (true, t))) s = (.inr (value t), s))
+    (hnoop : q.enabled → sameEndpoint → oracle (.inr none) s = (.inr zeroDig, s)) :
+    (comparedDescriptorTermProc.script q).run oracle s =
+      (descriptorTermDigit { q with enabled := q.enabled && sameEndpoint } coefficient value,
+        s) := by
+  rw [comparedDescriptorTermProc, Proc.run_guard]
+  by_cases he : q.enabled
+  · rw [ite_eq_left he]
+    change (Script.ask (.inl ()) _).run oracle s = _
+    rw [Script.run_ask, hcompare he]
+    cases sameEndpoint with
+    | false =>
+      simp only [Sum.elim_inl, id_eq, Bool.false_eq_true, ↓reduceIte,
+        Script.run_ret, Bool.and_false, descriptorTermDigit]
+    | true =>
+      simp only [Sum.elim_inl, id_eq, ↓reduceIte, Bool.and_true]
+      let read (r : Unit ⊕ Option (Bool × ℕ)) (t : S) :=
+        let reply := oracle r t
+        (reply.1.elim (fun _ => zeroDig) id, reply.2)
+      change (comparedTermOperands.script q).run oracle s = _
+      rw [comparedTermOperands, Proc.run_mapAns _ _ (oracle := read) (fun _ _ => rfl)]
+      change ((descriptorTermProc.script q).mapAsk Sum.inr).run read s = _
+      rw [Proc.run_mapAsk Sum.inr _ (oracle := fun r => read (.inr r)) (fun _ _ => rfl)]
+      let reply (r : Option (Bool × ℕ)) (s' : S) :=
+        (r.elim zeroDig (fun (b, t) => operand coefficient value b t), s')
+      have hrun := descriptorTermProc.runsTo_raw q reply s
+      rw [run_descriptorTermProc q coefficient value reply s
+        (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl)] at hrun
+      refine (descriptorTermProc.runsTo_raw q (fun r => read (.inr r)) s).unique
+        (hrun.congr (Inv := (· = s)) ?_ rfl).1
+      rintro z (_ | ⟨b, t⟩) _ hs rfl
+      · exact ⟨by simp [reply, read, hnoop he rfl], rfl⟩
+      · have ht := (descriptorTermProc_some_bounds hs).2
+        refine ⟨?_, rfl⟩
+        cases b
+        · simp [reply, read, operand, hcoeff he rfl t ht]
+        · simp [reply, read, operand, hvalue he rfl t ht]
+  · simp [he, descriptorTermDigit]
+
+/-- Comparison saves an empty frame. Each multiplication request saves one tag and a frame
+whose length is bounded by a fixed constant plus `64 * q.place`. Live operand places are at
+most `q.place + 20`. -/
+theorem comparedDescriptorTermProc_saves {q : DescriptorTermQuery}
+    {z : comparedDescriptorTermProc.Z} {r : Unit ⊕ Option (Bool × ℕ)}
+    (h : comparedDescriptorTermProc.Saves q z r) :
+    q.enabled ∧
+      ((r = .inl () ∧ (comparedDescriptorTermProc.enc z).length = 0) ∨
+        ∃ req, r = .inr req ∧
+          (comparedDescriptorTermProc.enc z).length ≤ (NumNode.main descriptorProductExpr).slack +
+            64 * q.place + 1 ∧
+          ∀ b t, req = some (b, t) → t ≤ q.place + 20) := by
+  change (if q.enabled then compareThenTerm.Saves q z r else False) at h
+  by_cases he : q.enabled
+  · refine ⟨he, ?_⟩
+    rw [ite_eq_left he] at h
+    change Option comparedTermOperands.Z at z
+    cases z with
+    | none => exact .inl ⟨h, comparedDescriptorTermProc_length_start q⟩
+    | some z =>
+      obtain ⟨req, hs, rfl⟩ : ∃ req, descriptorTermProc.Saves q z req ∧ r = .inr req := h
+      have hlen : (comparedDescriptorTermProc.enc (some z)).length =
+          (descriptorTermProc.enc z).length + 1 := rfl
+      rw [hlen]
+      refine .inr ⟨req, rfl, ?_, fun b t hreq => (descriptorTermProc_some_bounds (hreq ▸ hs)).2⟩
+      apply Nat.add_le_add_right
+      cases req with
+      | none => exact NumNode.length_saves_none_le (descriptorTermProc_saves hs).2
+      | some req => exact (descriptorTermProc_some_bounds hs).1
   · simp only [he, Bool.false_eq_true, ↓reduceIte] at h
 
 private theorem streamVal_descriptorProduct (coefficient value : ℕ → Dig)

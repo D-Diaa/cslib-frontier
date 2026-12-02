@@ -838,6 +838,28 @@ example :
     rw [length_encPair]
     omega
 
+open NormalizedMoments Cslib.RowCompression Turing.MultiTapeTM in
+-- Descriptor zero follows the last old-list position. A nonmatch leaves both registers
+-- intact, even though a misaddressed comparison or a digit request would alter them.
+example :
+    let old := CandidateRow.oldLen (compatibleCapacity 1 (groups 2)) 1
+    let input : ForwardTerminal.ContributionInput :=
+      ⟨⟨2, 1, old - 1⟩, 0, ⟨true, false, 4⟩⟩
+    let read : ForwardTerminal.Request 1 ⊕ Option (Bool × ℕ) →
+        (ℕ × Bool) → ForwardTerminal.Reply 1 × (ℕ × Bool)
+      | .inl (.candidate (some (.inr (left, right)))), s =>
+        (.inl (.inr (.inr false)),
+          if left = old - 1 ∧ right = old then s else (s.1 + 1, !s.2))
+      | _, s => (.inr (toDig 1), s.1 + 1, !s.2)
+    ((ForwardTerminal.contributionProc 1).script input).run read (5, true) =
+      (zeroDig, 5, true) := by
+  dsimp only
+  refine (Proc.runsTo_raw (ForwardTerminal.contributionProc 1) _ _ _).unique ?_
+  refine ForwardTerminal.contribution_runs _ false (fun _ => zeroDig) (fun _ => zeroDig)
+    _ _ ?_ (by simp) (by simp) (by simp)
+  intro _
+  simp [ForwardTerminal.ContributionInput.compare, ForwardTerminal.ContributionInput.summandCandidate]
+
 -- The budget bound is strict. An open bin takes the plain row branch.
 example :
     storedBin.estimateRequest 3 3 1 80 env 0 4 = none ∧
