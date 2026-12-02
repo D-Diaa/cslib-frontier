@@ -53,6 +53,10 @@ def ScoreSuffix.empty : ScoreSuffix := ⟨1, 0⟩
 def ScoreSuffix.step (r : ScoreSuffix) (d : Dig) : ScoreSuffix :=
   ⟨2 * r.weight, r.word + r.weight * digNat d⟩
 
+/-- Adding a digit doubles the weight. -/
+theorem ScoreSuffix.step_weight (r : ScoreSuffix) (d : Dig) : (r.step d).weight = 2 * r.weight := by
+  simp [ScoreSuffix.step]
+
 /-- Recover the preceding state for a given digit, rejecting an inconsistent state. -/
 def ScoreSuffix.unstep (r : ScoreSuffix) (d : Dig) : Option ScoreSuffix :=
   let w := r.weight / 2
@@ -79,7 +83,7 @@ theorem ScoreSuffix.unstep_eq_some {r s : ScoreSuffix} (d : Dig) :
 
 /-- Remove the digit shift and clip the rounded result. At the end of assembly the weight is
 `2 ^ (t + 5)`, so dividing it by 32 recovers the upper clip at place `t`. -/
-def ScoreSuffix.finish (r : ScoreSuffix) : ℕ :=
+@[expose] def ScoreSuffix.finish (r : ScoreSuffix) : ℕ :=
   min (r.weight / 32) ((r.word - 6 * (r.weight - 1)) / 16)
 
 section Space
@@ -131,10 +135,12 @@ private noncomputable def scoreSuffixRound :
     have hd := snd encScoreSuffixRound (encFinite Dig)
     exact ScoreSuffix.budget_step hp.snd'.fst' hd
 
-private abbrev ScoreSuffix.Valid (i : ℕ) (r : ScoreSuffix) : Prop :=
+/-- At offset `i` the weight is `2^i` and the shifted sum fits the digits read so far. -/
+abbrev ScoreSuffix.Valid (i : ℕ) (r : ScoreSuffix) : Prop :=
   r.weight = 2 ^ i ∧ r.word + 12 ≤ 12 * 2 ^ i
 
-private theorem ScoreSuffix.valid_step {i : ℕ} {r : ScoreSuffix} (hr : r.Valid i) (d : Dig) :
+/-- Adding a digit preserves the offset and shifted-sum bounds. -/
+theorem ScoreSuffix.valid_step {i : ℕ} {r : ScoreSuffix} (hr : r.Valid i) (d : Dig) :
     (r.step d).Valid (i + 1) := by
   obtain ⟨hw, hsum⟩ := hr
   refine ⟨by simp only [step, hw, pow_succ'], ?_⟩

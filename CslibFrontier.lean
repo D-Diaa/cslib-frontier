@@ -1214,6 +1214,7 @@ public import CslibFrontier.Computability.Complexity.Classes.IP.Games.Repetition
 public import CslibFrontier.GameTheory.Cooperative.VertexCoverCostSharing
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ToeplitzHash
 public import CslibFrontier.Foundations.Probability.Gaussian.SmoothingParameter
+public import CslibFrontier.Computability.StreamArithmetic.ScoreWordTour
 public import CslibFrontier.Logics.Propositional.Parity.DepthThree
 public import CslibFrontier.Computability.Complexity.Problems.NCL.HWord.BoundedReduction
 public import CslibFrontier.Crypto.Computational.Kilian.RawVerifier

@@ -5,7 +5,7 @@ Authors: Christian Reitwiessner
 -/
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ColumnGateDigits
 import CslibFrontier.Computability.StreamArithmetic.ScoreBucketProc
-import CslibFrontier.Computability.StreamArithmetic.ScoreWordProc
+import CslibFrontier.Computability.StreamArithmetic.ScoreWordTour
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ColumnMultiplierDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CandidateScan
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CopyParentRead
@@ -457,6 +457,32 @@ example :
   intro read oracle
   rw [run_scoreWordProc read 1 oracle true (fun _ _ => rfl) rfl]
   decide +revert
+
+open Cslib.StreamArithmetic.ScoreWordTour in
+-- The same pending node reverses at the cursor that supplied its digit. A cursor with a
+-- different digit rejects the edge and remains in place.
+example :
+    let read (cursor : Bool) (_ : ℕ) := toDig (if cursor then 1 else 0)
+    reply 0 read (.pre (.pending 0 0 (toDig 1)) .read) (0, true) =
+      (some (.inr (.suffix 0 0)), (0, true)) ∧
+    reply 0 read (.pre (.pending 0 0 (toDig 1)) .read) (0, false) = (none, (0, false)) := by
+  intro read
+  have h : Legal 0 (.pending 0 0 (toDig 1)) := by norm_num [Legal, sumCount]
+  rw [reply_reverse_read _ _ true h, reply_reverse_read _ _ false h]
+  decide +revert
+
+open Cslib.StreamArithmetic.ScoreWordTour in
+-- Both clipping endpoints admit multiple distinct sums. Accepted candidates clear the
+-- rounded word, and a rejected candidate retains it.
+example :
+    let read (_ : Bool) (_ : ℕ) := zeroDig
+    reply 0 read (.pre .done (.sum 0)) (0, true) = (some (.inr (.suffix 5 0)), (0, true)) ∧
+    reply 0 read (.pre .done (.sum 180)) (0, true) = (some (.inr (.suffix 5 180)), (0, true)) ∧
+    reply 0 read (.pre .done (.sum 202)) (1, true) = (some (.inr (.suffix 5 202)), (0, true)) ∧
+    reply 0 read (.pre .done (.sum 250)) (1, true) = (some (.inr (.suffix 5 250)), (0, true)) ∧
+    reply 0 read (.pre .done (.sum 180)) (1, true) = (none, (1, true)) := by
+  intro read
+  norm_num [reply_reverse_finish, sumCount, ScoreSuffix.finish]
 
 open Cslib.StreamArithmetic Turing.MultiTapeTM in
 -- A correction port can reach a midpoint that rejects the reward read. The return
