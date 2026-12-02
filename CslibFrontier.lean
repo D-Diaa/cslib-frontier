@@ -10077,6 +10077,7 @@ public import CslibFrontier.Computability.WordRAM.Realization.Result
 public import CslibFrontier.Crypto.Protocols.SecretSharing.BenalohLeichter
 public import CslibFrontier.Algorithms.WordRAM.Hungarian.Instance
 public import CslibFrontier.Computability.PropertyTesting.Distribution.ClosenessFlattening
+public import CslibFrontier.Computability.CostedIR.Widths
 public import CslibFrontier.Logics.SecondOrder.Horn.BoundedTreewidth
 public import CslibFrontier.Computability.Complexity.Problems.QuantifiedSAT.Evaluation
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.RunsBetween
@@ -10136,6 +10137,7 @@ public import CslibFrontier.Crypto.Computational.IndexedSignature
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.DoubleCounting.SourceRound
 public import CslibFrontier.Crypto.Protocols.PIR.Shamir
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.AuthenticatedEncryption
+public import CslibFrontier.Computability.CostedIR.Core
 public import CslibFrontier.Foundations.Data.Nat.Log
 public import CslibFrontier.Computability.BlumComplexity.Cancellation
 public import CslibFrontier.Algorithms.WordRAM.OddCycleTransversal.CompressProg
