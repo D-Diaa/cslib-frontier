@@ -458,6 +458,36 @@ example :
       (ForwardTerminal.representative_runs (l := 0) (N := 2) (b := 0) (ηBits := 0)
         hp1 (by decide) read true positions rfl rfl (by simp [read, positions]))
 
+open Cslib.Catalytic in
+-- Comparing two present candidates runs the catalytic phases and restores arbitrary memory.
+example (same : Bool) (cat : VertexCatState 1 1) :
+    let c : ForwardTerminal.Context 3 := ⟨11, copyActionParams.roof,
+      some ⟨copyActionTask, env, ⟨3, 0, 1⟩⟩⟩
+    let endpoint := fun side : Bool => some (if side && !same then 1 else 0)
+    let visit (action : CandidateEndpointAction) (side : Bool)
+        (s : ℕ × VertexCatState 1 1) :=
+      let r := action.run ((endpoint side).getD 0) s.2
+      (r.1, s.1, r.2)
+    let oracle := candidateEqOracle visit
+    let read : ForwardTerminal.Request 1 → (ℕ × VertexCatState 1 1) →
+        ForwardTerminal.Reply 1 × ℕ × VertexCatState 1 1
+      | .compare q, s => (ForwardTerminal.comparisonReply (oracle q s).1, (oracle q s).2)
+      | _, s => (.inl (.inr (.inr false)), s)
+    let k := ForwardTerminal.controller 3 0 1 2 0 0 .compare
+    ForwardTerminal.kind 3 (.candidate (some (.inr (1, 0))) : ForwardTerminal.Request 1) =
+      some .compare ∧
+      k.RunsTo c read (k.start c, none) (4, cat) (.inl (.inr (.inr same)), 4, cat) := by
+  intro c endpoint visit oracle read k
+  have hp : c.query = some ⟨3, 0, 1⟩ := rfl
+  have hr := run_candidateEqOracle endpoint (represent := id) visit 4 cat
+    (by intro side y hy; cases side <;> cases same <;> cases hy <;> decide)
+    (by intro action side memory; exact ⟨rfl, rfl⟩)
+  have hb : decide (endpoint false ≠ none ∧ endpoint false = endpoint true) = same := by
+    cases same <;> decide
+  rw [hb] at hr
+  exact ⟨rfl, ForwardTerminal.comparison_runs hp (by decide) read oracle (fun _ _ => rfl)
+    (4, cat) (4, cat) same hr⟩
+
 -- A missing call returns zero and cannot run a state-changing oracle.
 example :
     (singlePortDigitProc.script false).run
