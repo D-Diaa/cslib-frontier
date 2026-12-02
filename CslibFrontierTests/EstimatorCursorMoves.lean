@@ -10,6 +10,7 @@ import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CursorM
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTerminalProc
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTour
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactMoveSpace
+import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorScale
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ForwardTerminal
 
 /-!
@@ -60,6 +61,23 @@ example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a 
     combined.leaf ((((.inl (.inr (some (true, 0)))), []), cursor, memory), a) =
       (.inr (Cslib.StreamArithmetic.toDig 0), cursor, memory) := by
   exact ⟨rfl, rfl, ForwardTerminal.ContributionStack.system_rejects_unowned_operand _ _ _ _ _ _ _⟩
+
+open ForwardTerminal ForwardTerminal.ContributionStack
+  Cslib.Catalytic Cslib.StreamArithmetic in
+/-- The native preparation coefficient returns its nonzero digit with both registers intact.
+An exponent above the input cap gives zero. The earlier-row reader would move the cursor. -/
+example (memory : VertexMemory) :
+    let task : RowTaskData 3 := ⟨⟨0, 1, 1, 1, 1, [], []⟩, 0, .bin, false⟩
+    let row : ForwardTerminal.Row 3 := ⟨task, default, ⟨2, 1, 0⟩⟩
+    let inv : Invocation 3 1 := ⟨⟨3, 5, some row⟩, .row .enter, none, .test, []⟩
+    let input : Parameters 3 1 := ⟨inv, .inl (.inr (some (false, 7))), some ⟨1, 0, 7⟩⟩
+    let value : (Parameters 3 1 × ℕ × VertexMemory) × Unit → Dig × ℕ × VertexMemory :=
+      fun ((_, cursor, saved), _) => (toDig (-1), cursor + 1, saved)
+    readOperands 1 0 0 0 7 (fun _ => 1) value ((input, 2, memory), ()) =
+      (.inr (toDig 1), 2, memory) ∧
+    readOperands 1 0 0 0 7 (fun _ => 0) value ((input, 2, memory), ()) =
+      (.inr zeroDig, 2, memory) := by
+  exact ⟨rfl, rfl⟩
 
 /-- An exact leaf passes a target-only test and returns the port for the reverse leaf. -/
 example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α)

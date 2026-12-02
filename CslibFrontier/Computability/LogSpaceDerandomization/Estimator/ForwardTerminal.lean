@@ -1360,7 +1360,7 @@ theorem budget_coefficientRead (N walk ζBits margin rate : ℕ)
     {context : α → Context m} {number place : α → ℕ}
     (hc : ComputableInSpace context enc encContext B)
     (hi : ComputableInSpace number enc encNat B) (ht : ComputableInSpace place enc encNat B)
-    (hAllowance : (fun x => (context x).exponentAllowance) ≼ B) :
+    (hExponent : (fun x => ((context x).row.map fun r => r.task.frame.a).getD 0) ≼ B) :
     ComputableInSpace (fun x => (context x).coefficientRead N walk ζBits margin rate
       (number x) (place x)) enc encDig B := by
   let r x := (context x).row.getD (emptyRow m)
@@ -1368,12 +1368,10 @@ theorem budget_coefficientRead (N walk ζBits margin rate : ℕ)
   have hr := budget_optionGetD (emptyRow m) ho
   have hq := encRow_query_budget hr
   have ha := encRowFrameData_a_budget (encRowTaskData_frame_budget (encRow_task_budget hr))
-  have haSize : (fun x => (r x).task.frame.a) ≼ B := by
-    refine (BigOLe.of_le (v := fun x => (context x).exponentAllowance) fun x => ?_).trans hAllowance
-    change ((context x).row.getD (emptyRow m)).task.frame.a ≤ (context x).exponentAllowance
-    cases h : (context x).row with
-    | none => exact Nat.zero_le _
-    | some row => exact Context.rowExponent_le_allowance h
+  have haSize : (fun x => (r x).task.frame.a) ≼ B :=
+    (BigOLe.of_le fun x => by
+      dsimp only [r]
+      cases (context x).row <;> exact le_rfl).trans hExponent
   have hd := budget_comp_linear KeptVisitInput.slack_space hq
   have hdSize := rowContribution_slack hr
   have hdu := budget_comp (of_inO ComputableInO.natToUnary) hd hdSize
@@ -2630,6 +2628,29 @@ def Invocation.reconstruct {α : Type} (p : EstimatorParams) (rounds : ℕ)
   let base := ProcSystem.reconstruct init (fun c q => c.step p rounds N q) (stack, a)
   let pair := stack.2.head?.bind (fun f => f.1.candidatePair)
   ⟨base, stack.1, pair, scopeAction stack, stack.2.map Prod.fst⟩
+
+/-- Selecting a comparison side preserves the task and clock. Thus a row supplied by
+the reconstructed invocation still satisfies the initial numeric exponent allowance. -/
+theorem Invocation.context_exponent_le_reconstruct {α : Type} (p : EstimatorParams) (rounds : ℕ)
+    {m l K N b ηBits : ℕ} (init : α → Context m) (a : α) (stack : Stack m l K N b ηBits)
+    {r : Row m} (hr : (Invocation.reconstruct p rounds init (stack, a)).context.row = some r) :
+    r.task.frame.a ≤ (init a).exponentAllowance := by
+  let i := Invocation.reconstruct p rounds init (stack, a)
+  have hl : i.context.exponentAllowance ≤ i.base.exponentAllowance := by
+    cases hs : i.request.comparisonSide with
+    | none => simp [Invocation.context, hs]
+    | some right =>
+      cases hp : i.pair with
+      | none => simp [Invocation.context, hs, hp, Context.exponentAllowance]
+      | some pair =>
+        cases hbase : i.base.row with
+        | none =>
+          simp [Invocation.context, hs, hp, Context.replayKept, Context.exponentAllowance, hbase]
+        | some row =>
+          simp [Invocation.context, hs, hp, Context.replayKept, Context.exponentAllowance, hbase,
+            Row.kept, earlierList]
+  exact ((Context.rowExponent_le_allowance hr).trans hl).trans
+    (Context.allowances_reconstruct_le p rounds N init a stack.1 stack.2).1
 
 /-- Replaying one more frame applies the invocation's child step. -/
 theorem Invocation.reconstruct_cons {α : Type} {m l K N b ηBits : ℕ}
@@ -4192,6 +4213,154 @@ theorem system_rejects_unowned_operand (l N rate : ℕ) (place : Option (Bool ×
       (.inr zeroDig, state) := by
   cases place <;>
     simp [system, legalOperand, operand, parameters, activeCall, Route.contribution]
+
+private def Context.restrictCoefficient (c : Context m) (limit : ℕ) : Context m :=
+  { c with row := c.row.filter fun r => decide (r.task.frame.a ≤ limit) }
+
+private theorem budget_restrictCoefficient {α : Type} {enc : α ↪ List Bool} {V : α → ℕ}
+    {context : α → Context m} {limit : α → ℕ}
+    (hc : ComputableInSpace context enc encContext V)
+    (hl : ComputableInSpace limit enc encNat V) :
+    ComputableInSpace (fun x => Context.restrictCoefficient (context x) (limit x))
+      enc encContext V := by
+  have ho := encContext_row_budget hc
+  have hr := budget_optionGetD (emptyRow m) ho
+  have ha := encRowFrameData_a_budget (encRowTaskData_frame_budget (encRow_task_budget hr))
+  refine (encContext_mk_budget (encContext_modulus_budget hc) (encContext_roof_budget hc)
+    (budget_ite (budget_natLe ha hl) ho (budget_const none))).of_enc_eq ?_
+  intro x
+  cases he : (context x).row with
+  | none => simp [Context.restrictCoefficient, he]
+  | some r =>
+    by_cases h : r.task.frame.a ≤ limit x <;>
+      simp [Context.restrictCoefficient, he, Option.filter, h]
+
+private theorem restrictCoefficient_exponent_le (c : Context m) (limit : ℕ) :
+    (((Context.restrictCoefficient c limit).row.map fun r => r.task.frame.a).getD 0) ≤ limit := by
+  cases hr : c.row with
+  | none => simp [Context.restrictCoefficient, hr]
+  | some r =>
+    by_cases h : r.task.frame.a ≤ limit <;>
+      simp [Context.restrictCoefficient, hr, Option.filter, h]
+
+private abbrev OperandInput (α : Type) (m K : ℕ) :=
+  (Parameters m K × ℕ × VertexMemory) × α
+
+private def readOperands (N walk ζBits margin rate : ℕ) (limit : α → ℕ)
+    (readValue : OperandInput α m K → Dig × ℕ × VertexMemory)
+    (x : OperandInput α m K) : Reply K × ℕ × VertexMemory :=
+  let ((i, state), a) := x
+  match operand i with
+  | some (false, t) =>
+    let c := Context.restrictCoefficient i.forward.context (limit a)
+    (.inr (c.coefficientRead N walk ζBits margin rate i.selected.descriptor t), state)
+  | some (true, _) =>
+    let (d, state') := readValue x
+    (.inr d, state')
+  | none => (.inr zeroDig, state)
+
+private theorem readOperands_inSpace (N walk ζBits margin rate : ℕ) (limit : α → ℕ)
+    (hlimit : ComputableInSpace limit encA encNat fun a => Nat.log2 (encA a).length)
+    (hlimitSize : limit ≼ fun a => Nat.log2 (encA a).length)
+    (readValue : OperandInput α m K → Dig × ℕ × VertexMemory)
+    (hvalue : ComputableInSpace readValue (encPair (encOperandRegisters m K) encA)
+      (encPair encDig encState)
+      fun x => (encOperandRegisters m K x.1).length + Nat.log2 (encA x.2).length) :
+    ComputableInSpace (readOperands N walk ζBits margin rate limit readValue)
+      (encPair (encOperandRegisters m K) encA) (encPair (encReply K) encState)
+      fun x => (encOperandRegisters m K x.1).length + Nat.log2 (encA x.2).length := by
+  let er := encOperandRegisters m K
+  let V (x : OperandInput α m K) := (er x.1).length + Nat.log2 (encA x.2).length
+  have hcover : CoversContext er encA V := .refl _
+  have ha : (fun x : OperandInput α m K => Nat.log2 (encA x.2).length) ≼ V :=
+    .of_le fun _ => Nat.le_add_left _ _
+  have regs := budget_registers hcover
+  have hbound := budget_ofInput hlimit hcover ha
+  have hi := regs.fst'
+  have hctx := budget_comp_linear (invocationContext_inSpace m K)
+    (encParameters_forward_budget m K hi)
+  have hc := budget_restrictCoefficient hctx hbound
+  have he : (fun x : OperandInput α m K =>
+      (((Context.restrictCoefficient x.1.1.forward.context (limit x.2)).row.map
+        fun r => r.task.frame.a).getD 0)) ≼ V :=
+    (BigOLe.of_le fun _ => restrictCoefficient_exponent_le ..).trans
+      ((hlimitSize.comp Prod.snd).trans ha)
+  have ho := budget_comp_linear (operand_inSpace m K) hi
+  have hbt := budget_optionGetD (false, 0) ho
+  have hn := encCall_descriptor_budget (budget_comp_linear (budget_parameterSelected m K) hi)
+  have hd := budget_coefficientRead N walk ζBits margin rate hc hn hbt.snd' he
+  have hcoeff := budget_prod (budget_sumInr (encB := encFinite (DescriptorTerminal.Reply K)) hd)
+    regs.snd'
+  have hval := budget_prod (budget_sumInr (encB := encFinite (DescriptorTerminal.Reply K))
+    hvalue.fst') hvalue.snd'
+  have hzero := budget_prod (budget_const (encB := encReply K) (.inr zeroDig)) regs.snd'
+  refine (budget_ite (budget_optionIsSome ho) (budget_ite hbt.fst' hval hcoeff) hzero).of_enc_eq ?_
+  rintro ⟨⟨i, state⟩, a⟩
+  cases eo : operand i with
+  | none => simp [readOperands, eo]
+  | some bt =>
+    obtain ⟨b, t⟩ := bt
+    cases b <;> simp [readOperands, eo]
+
+/-- Dispatch multiplication operands on the shared stack. The coefficient uses native
+arithmetic from the stored descriptor and leaves both registers intact. The supplied
+value reader handles the earlier-row digit. The numeric cap comes from the read-only input. -/
+noncomputable def systemWithCoefficient (l N rate walk ζBits margin : ℕ) (limit : α → ℕ)
+    (hlimit : ComputableInSpace limit encA encNat fun a => Nat.log2 (encA a).length)
+    (hlimitSize : limit ≼ fun a => Nat.log2 (encA a).length)
+    (readValue : (Parameters m K × ℕ × VertexMemory) × α → Dig × ℕ × VertexMemory)
+    (hvalue : ComputableInSpace readValue (encPair (encOperandRegisters m K) encA)
+      (encPair encDig encState)
+      fun x => (encOperandRegisters m K x.1).length + Nat.log2 (encA x.2).length) :
+    ProcSystem encA (encParameters m K) (encRoute K) (encReply K) encState :=
+  system P l N rate (readOperands N walk ζBits margin rate limit readValue)
+    (readOperands_inSpace N walk ζBits margin rate limit hlimit hlimitSize readValue hvalue)
+
+/-- On a live coefficient request, the shared stack reads the descriptor named by its
+immediate caller and restores both registers. -/
+theorem systemWithCoefficient_read (l N rate walk ζBits margin : ℕ) {limit : α → ℕ}
+    {hlimit : ComputableInSpace limit encA encNat fun a => Nat.log2 (encA a).length}
+    {hlimitSize : limit ≼ fun a => Nat.log2 (encA a).length}
+    {readValue : (Parameters m K × ℕ × VertexMemory) × α → Dig × ℕ × VertexMemory}
+    {hvalue : ComputableInSpace readValue (encPair (encOperandRegisters m K) encA)
+      (encPair encDig encState)
+      fun x => (encOperandRegisters m K x.1).length + Nat.log2 (encA x.2).length}
+    (call : Call) (place : ℕ) (a : α) (state : ℕ × VertexMemory) :
+    let sys := systemWithCoefficient P l N rate walk ζBits margin limit hlimit hlimitSize
+      readValue hvalue
+    ∀ (parent : sys.Frame) (waiting : List sys.Frame),
+      parent.1 = .inr call →
+      let trace := (.inl (.inr (some (false, place))), parent :: waiting)
+      let c := (sys.par (trace, a)).forward.context
+      ∀ {r : Row m}, c.row = some r →
+        r.acceptsContribution l K N rate
+          ⟨r.query.budget, r.query.producingGroup, call.place, .descriptor, call.descriptor⟩ = true →
+        place ≤ call.place + 20 → r.task.frame.a ≤ limit a →
+        sys.leaf ((trace, state), a) =
+          (.inr (c.coefficientRead N walk ζBits margin rate call.descriptor place), state) := by
+  intro sys parent waiting hparent trace c r hrow hvalid hplace hmax
+  let i := parameters P l N rate (trace, a)
+  have hop : operand i = some (false, place) := rfl
+  have hcall : i.call = some call := by
+    change activeCall (.inl (.inr (some (false, place)))) parent.1 = some call
+    rw [hparent]
+    rfl
+  have hselected : i.selected = call := by simp [Parameters.selected, hcall]
+  change i.forward.context.row = some r at hrow
+  have hr : i.row = r := by simp [Parameters.row, hrow]
+  have hv : legalOperand l N rate i = true := by
+    simpa [legalOperand, hop, hrow, hcall, Parameters.position, hr, hselected, hplace] using hvalid
+  have hrestrict : Context.restrictCoefficient i.forward.context (limit a) =
+      i.forward.context := by
+    generalize i.forward.context = ctx at hrow ⊢
+    obtain ⟨_, _, row⟩ := ctx
+    cases hrow
+    simp [Context.restrictCoefficient, Option.filter, hmax]
+  change (if legalOperand l N rate i then
+    readOperands N walk ζBits margin rate limit readValue ((i, state), a) else
+    (.inr zeroDig, state)) = _
+  simp only [hv, ↓reduceIte, readOperands, hop, hrestrict, hselected]
+  rfl
 
 end System
 
