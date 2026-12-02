@@ -507,7 +507,7 @@ variable {F a p τ N M d P σ}
 range is large. -/
 theorem frame_length_le {count ports K : ℕ} {f : Tour.Frame Node Candidate}
     (h : (control count ports).Legal (Legal count ports) K f) :
-    (encFrame f).length ≤ 26 + 4 * (encNat (K + 1)).length +
+    (encFrame f).length ≤ 30 + 4 * (encNat (K + 1)).length +
       6 * (encNat count).length + 3 * (encNat ports).length := by
   let B := 3 + 2 * (encNat count).length + (encNat ports).length
   let I := 2 + 2 * (encNat count).length + (encNat ports).length

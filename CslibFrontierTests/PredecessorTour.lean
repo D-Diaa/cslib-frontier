@@ -669,4 +669,30 @@ example {encP : Option ℕ ↪ List Bool} {encF : Frame Node Idx ↪ List Bool}
       (P := fun _ => Legal' 1 1) (p := some 1) hframe ht hp trivial hb rfl
       (tok := 1) le_rfl (.inr (by rw [hL]; decide)) none
 
+open ComputableInSpace in
+/-- The tally at cap zero visits a start that flips the shared bit. The return walk restores
+the bit and reports the saturated count zero. -/
+example {encF : Frame Node Idx ↪ List Bool} {encQ : Fr ↪ List Bool} {encB : Val ↪ List Bool}
+    {W : ℕ}
+    (hstart : ComputableInSpace (fun _ : Unit => (⟨.tally, 1, 0, .rdy [], .enter⟩ : Frame Node Idx))
+      encUnit encF fun p => (encUnit p).length)
+    (hview : ComputableInSpace
+      (fun p : Unit × (Frame Node Idx × Option Val) => flipTour.toControl.act 0 p.2.1 p.2.2)
+      (encViewInput encUnit encF encB) (encViewOutput encF encQ encB)
+      fun p => (encViewInput encUnit encF encB p).length)
+    (hframe : ∀ f, flipTour.toControl.Legal (Legal' 1 1) 0 f → (encF f).length ≤ W) :
+    let k := Control.rawProc (fun _ => flipTour.toControl) (fun _ => Legal' 1 1) (fun _ => 0)
+      (fun _ => ⟨.tally, 1, 0, .rdy [], .enter⟩) hstart hview
+    k.RunsTo () flipOracle (k.start (), none) true (some (.inl 0), true) := by
+  have ht : flipTour.Sound (Legal' 1 1) (fun _ => True) :=
+    sound flipMove_valid (by intro p hp; simp)
+  have hp : Legal' 1 1 (.rdy []) := rdy_legal
+  have hb : flipTour.Below 4 (true, .rdy []) := below_rdy flipMove_valid trivial
+  have h := flipOracle_correct.runsTo_tally (tour := fun _ => flipTour) (K := fun _ => 0)
+    (P := fun _ => Legal' 1 1) (p := ()) (hstart := hstart) (hview := hview)
+    hframe ht hp trivial hb rfl none
+  have hout : flipTour.out (some (.inl 0)) = some (.inl 0) := rfl
+  rw [Nat.zero_min, hout] at h
+  exact h
+
 end CslibFrontierTests.PredecessorTour

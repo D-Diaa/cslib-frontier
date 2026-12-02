@@ -46,6 +46,7 @@ part of the state that is not shared, a candidate, two counters and a phase.
 * `Turing.MultiTapeTM.Tour.Control.Legal.length_encFrame_le`: the size of an encoded frame.
 * `Turing.MultiTapeTM.Tour.Oracle.runsTo_up`, `Turing.MultiTapeTM.Tour.Oracle.runsTo_down`
   and `Turing.MultiTapeTM.Tour.Oracle.runsTo_down_none`: the searches with oracle answers.
+* `Turing.MultiTapeTM.Tour.Oracle.runsTo_tally`: a saturated count restores the last state.
 
 ## References
 
@@ -165,18 +166,24 @@ inductive Phase
   | chkBack (b : Bool)
   /-- From the last state to a start. -/
   | back (b : Bool)
+  /-- Count the starts and return to the last state. -/
+  | tally
+  /-- Return to the last state after the tally exceeded the cap. -/
+  | tallyBack
 
-/-- Sum tags for the five phases in declaration order, followed by the flag when present. -/
+/-- Sum tags for the phases in declaration order, followed by the flag when present. -/
 enc_inductive encPhase : Phase where
   | out
   | outBack
   | chk : encBool
   | chkBack : encBool
   | back : encBool
+  | tally
+  | tallyBack
 
 attribute [nolint defsWithUnderscore] encPhase_toSum encPhase_elim
 
-private theorem length_encPhase_le (p : Phase) : (encPhase p).length ≤ 5 := by
+private theorem length_encPhase_le (p : Phase) : (encPhase p).length ≤ 7 := by
   cases p <;> simp [encPhase_apply, encPhase_toSum, encBool_apply, encUnit]
 
 /-- The direction of the search in a phase. -/
@@ -186,6 +193,8 @@ private theorem length_encPhase_le (p : Phase) : (encPhase p).length ≤ 5 := by
   | chk _ => false
   | chkBack _ => true
   | back _ => false
+  | tally => false
+  | tallyBack => true
 
 /-- The point of the search at a node. -/
 inductive Sub (ι : Type)
@@ -328,6 +337,7 @@ theorem after_append [DecidableEq ι] {i : ι} {u v : List ι} (h : i ∉ u) :
   match f.ph with
   | .out => .inl { f with ph := .outBack, ctr := K + 1 }
   | .chk b => .inl { f with ph := .chkBack b, ctr := K + 1 }
+  | .tally => .inl { f with ph := .tallyBack, ctr := K + 1 }
   | .back true => .inr (t.out (some (.inr f.node)))
   | _ => .inr (t.out none)
 
@@ -342,6 +352,8 @@ theorem after_append [DecidableEq ι] {i : ι} {u v : List ι} (h : i ∉ u) :
     if f.tok + f.ctr < K + 1 then .inl { f with ph := .back true, ctr := f.tok + 1, sub := .enter }
     else .inr (t.out none)
   | .chkBack false => .inl { f with ph := .back false, ctr := f.tok + 1, sub := .enter }
+  | .tally => .inr (t.out (some (.inl (K + 1 - f.ctr))))
+  | .tallyBack => .inr (t.out (some (.inl K)))
   | _ => .inr (t.out none)
 
 /-- A search step with caller-supplied operations for the first and next candidate in
@@ -629,7 +641,7 @@ theorem Control.Legal.length_encFrame_le {c : Control κ ι φ β} {P : κ → P
     (encK : κ ↪ List Bool) (encI : ι ↪ List Bool) (B I : ℕ)
     (hnode : (encK f.node).length ≤ B)
     (hcand : ∀ i ∈ c.cands f.node, (encI i).length ≤ I) :
-    (encFrame encK encI f).length ≤ 18 + 4 * (encNat (K + 1)).length + 2 * B + I := by
+    (encFrame encK encI f).length ≤ 22 + 4 * (encNat (K + 1)).length + 2 * B + I := by
   have hp := length_encPhase_le f.ph
   have hc := length_encNat_mono h.ctr
   have ht : (encNat f.tok).length ≤ (encNat (K + 1)).length :=
@@ -907,36 +919,39 @@ private theorem Realized.ends_back {b : Bool} {x : σ × κ} {u v : List (σ × 
   exact hw.ends (hr.ends_stop hv hPx hQx (by cases b <;> rfl))
 
 /-- Count a small number of starts. -/
-private theorem Realized.leads_chk {b : Bool} {tok : ℕ} (htok : tok ≤ K)
+private theorem Realized.leads_count (ph : Phase) (hdir : ph.fwd = false)
+    {tok : ℕ} (htok : tok ≤ K)
     (hK : (t.marks true h z).length ≤ K) :
-    Leads body T encF a l n wrap Ok (⟨.chk b, K + 1, tok, z.2, .enter⟩, z.1)
-      (⟨.chk b, K + 1 - (t.marks true h z).length, tok, z.2, .exit⟩, z.1) := by
-  have hseg := hr.seg ht (.chk b) htok hP hQ hb
-  rw [show (Phase.chk b).fwd = false from rfl, marks_false] at hseg
+    Leads body T encF a l n wrap Ok (⟨ph, K + 1, tok, z.2, .enter⟩, z.1)
+      (⟨ph, K + 1 - (t.marks true h z).length, tok, z.2, .exit⟩, z.1) := by
+  have hseg := hr.seg ht ph htok hP hQ hb
+  rw [hdir, marks_false] at hseg
   have := hseg.finish (fun c₁ c₂ c₃ => Leads.trans c₁ c₂ c₃) (r := K + 1)
     (by rw [List.length_reverse]; omega) le_rfl
   rwa [List.length_reverse] at this
 
 /-- Too many starts are met. -/
-private theorem Realized.leads_chkBack {b : Bool} {tok : ℕ} (htok : tok ≤ K)
+private theorem Realized.leads_countBack (ph ph' : Phase)
+    (hdir : ph.fwd = false) (hdir' : ph'.fwd = true) {tok : ℕ} (htok : tok ≤ K)
+    (hstop : ∀ node, t.toControl.stop K ⟨ph, 0, tok, node, .exit⟩ =
+      .inl ⟨ph', K + 1, tok, node, .exit⟩)
     (hK : K < (t.marks true h z).length) :
-    Leads body T encF a l n wrap Ok (⟨.chk b, K + 1, tok, z.2, .enter⟩, z.1)
-      (⟨.chkBack b, 1, tok, z.2, .exit⟩, z.1) := by
+    Leads body T encF a l n wrap Ok (⟨ph, K + 1, tok, z.2, .enter⟩, z.1)
+      (⟨ph', 1, tok, z.2, .exit⟩, z.1) := by
   have hK' : K < (t.marks true h z).reverse.length := by simpa using hK
   obtain ⟨u, x, v, hL, hu⟩ : ∃ u x v, (t.marks true h z).reverse = u ++ x :: v ∧ u.length = K :=
     exists_split hK'
-  have hseg := hr.seg ht (.chk b) htok hP hQ hb
-  rw [show (Phase.chk b).fwd = false from rfl, marks_false, hL] at hseg
+  have hseg := hr.seg ht ph htok hP hQ hb
+  rw [hdir, marks_false, hL] at hseg
   have h₁ := (hseg.split fun c₁ c₂ c₃ => Leads.trans c₁ c₂ c₃).1 0 (by omega)
   simp only [hu, Nat.add_zero] at h₁
   obtain ⟨-, hPx, hQx, -⟩ := ht.mem_marks (b := true) (h := h) hP hQ (x := x)
     (List.mem_reverse.1 (by simp [hL]))
-  have h₂ := hr.leads_stop (g := ⟨.chkBack b, K + 1, tok, x.2, .exit⟩) (ph := .chk b) htok hPx hQx
-    ⟨hPx, le_rfl, htok, by simp⟩ rfl
-  have hseg' := hr.seg ht (.chkBack b) htok hP hQ hb
+  have h₂ := hr.leads_stop htok hPx hQx ⟨hPx, le_rfl, htok, by simp⟩ (hstop x.2)
+  have hseg' := hr.seg ht ph' htok hP hQ hb
   have hL' : t.marks true h z = v.reverse ++ x :: u.reverse := by
     rw [← List.reverse_reverse (t.marks true h z), hL]; simp
-  rw [show (Phase.chkBack b).fwd = true from rfl, hL'] at hseg'
+  rw [hdir', hL'] at hseg'
   have h₃ := (hseg'.split fun c₁ c₂ c₃ => Leads.trans c₁ c₂ c₃).2.finish
     (fun c₁ c₂ c₃ => Leads.trans c₁ c₂ c₃) (r := K + 1)
     (by rw [List.length_reverse]; omega) le_rfl
@@ -988,9 +1003,10 @@ theorem Realized.runs_up {x : σ × κ} {u v : List (σ × κ)} (hL : t.marks tr
     refine (h₁.trans _ _ _ h₂).ends ?_
     rcases Nat.lt_or_ge K (t.marks true h z).length with hK | hK
     · rw [ite_eq_right (by omega)]
-      exact ((hr.leads_chkBack ht hP hQ hb hv hK).trans _ _ _ (hr.leads_finish hv (by omega)
-        (by omega) hP hQ hz hg rfl)).ends hback
-    · have h₃ := hr.leads_chk ht hP hQ hb (b := false) hv hK
+      exact ((hr.leads_countBack ht hP hQ hb (.chk false) (.chkBack false) rfl rfl hv
+        (fun _ => rfl) hK).trans _ _ _ (hr.leads_finish hv (by omega)
+          (by omega) hP hQ hz hg rfl)).ends hback
+    · have h₃ := hr.leads_count ht hP hQ hb (.chk false) rfl hv hK
       by_cases hfin : t.final z.2 = true
       · rw [ite_eq_left ⟨hK, hfin⟩]
         exact h₃.ends (hr.ends_finish hv (by omega) (by omega) hP hQ hz
@@ -1007,7 +1023,7 @@ theorem Realized.runs_down {x : σ × κ} {u v : List (σ × κ)} (hL : t.marks 
       (t.out (some (.inr x.2)), x.1) := by
   have hlen : (t.marks true h z).length = u.length + 1 + v.length := by rw [hL]; simp; omega
   have hv : v.length ≤ K := by omega
-  exact ((hr.leads_chk ht hP hQ hb hv hK).trans _ _ _ (hr.leads_finish
+  exact ((hr.leads_count ht hP hQ hb (.chk true) rfl hv hK).trans _ _ _ (hr.leads_finish
     (g := ⟨.back true, v.length + 1, v.length, z.2, .enter⟩) hv (by omega) (by omega) hP hQ hz
     ⟨hP, by simpa using hv, hv, by simp⟩
     (by simp only [Control.finish]; rw [ite_eq_left (by omega)]))).ends
@@ -1019,10 +1035,26 @@ theorem Realized.runs_down_none {tok : ℕ} (htok : tok ≤ K)
     Ends body T encF a l n wrap Ok (⟨.chk true, K + 1, tok, z.2, .enter⟩, z.1)
       (t.out none, z.1) := by
   rcases Nat.lt_or_ge K (t.marks true h z).length with hK | hK
-  · exact (hr.leads_chkBack ht hP hQ hb htok hK).ends (hr.ends_finish htok (by omega) (by omega)
+  · exact (hr.leads_countBack ht hP hQ hb (.chk true) (.chkBack true) rfl rfl htok
+      (fun _ => rfl) hK).ends (hr.ends_finish htok (by omega) (by omega)
       hP hQ hz rfl)
-  · exact (hr.leads_chk ht hP hQ hb htok hK).ends (hr.ends_finish htok (by omega) (by omega)
+  · exact (hr.leads_count ht hP hQ hb (.chk true) rfl htok hK).ends
+      (hr.ends_finish htok (by omega) (by omega)
       hP hQ hz (by simp only [Control.finish]; rw [ite_eq_right (by omega)]))
+
+/-- The tally returns the number of starts saturated at the cap and restores the last state. -/
+theorem Realized.runs_tally :
+    Ends body T encF a l n wrap Ok (⟨.tally, K + 1, 0, z.2, .enter⟩, z.1)
+      (t.out (some (.inl (min K (t.marks true h z).length))), z.1) := by
+  have htok : 0 ≤ K := Nat.zero_le _
+  rcases Nat.lt_or_ge K (t.marks true h z).length with hK | hK
+  · rw [min_eq_left hK.le]
+    exact (hr.leads_countBack ht hP hQ hb .tally .tallyBack rfl rfl htok (fun _ => rfl) hK).ends
+      (hr.ends_finish htok (by omega) (by omega) hP hQ hz rfl)
+  · rw [min_eq_right hK]
+    have hctr : K + 1 - (K + 1 - (t.marks true h z).length) = (t.marks true h z).length := by omega
+    exact (hr.leads_count ht hP hQ hb .tally rfl htok hK).ends
+      (hr.ends_finish htok (by omega) (by omega) hP hQ hz (by simp only [Control.finish, hctr]))
 
 end Walks
 
@@ -1229,6 +1261,12 @@ theorem Oracle.runsTo_down_none {tok : ℕ} (htok : tok ≤ K p)
     (tourProc).RunsTo p oracle (⟨.chk true, K p + 1, tok, z.2, .enter⟩, o) z.1
       ((tour p).out none, z.1) :=
   runsTo_of_runs ((ho.realized hframe).runs_down_none ht hP hQ hb hz htok hL o trivial) _ rfl le_rfl
+
+/-- The tally reports up to the cap and returns to the last state's shared registers. -/
+theorem Oracle.runsTo_tally (o : Option β) :
+    (tourProc).RunsTo p oracle (⟨.tally, K p + 1, 0, z.2, .enter⟩, o) z.1
+      ((tour p).out (some (.inl (min (K p) ((tour p).marks true h z).length))), z.1) :=
+  runsTo_of_runs ((ho.realized hframe).runs_tally ht hP hQ hb hz o trivial) _ rfl le_rfl
 
 end Correctness
 

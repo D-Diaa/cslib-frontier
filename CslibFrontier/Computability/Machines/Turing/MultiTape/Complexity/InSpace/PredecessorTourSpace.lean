@@ -32,7 +32,7 @@ namespace Turing.MultiTapeTM.Tour
 open ComputableInSpace
 
 private theorem phaseCases_inSpace {α β : Type} {encA : α ↪ List Bool} {encB : β ↪ List Bool}
-    {out outBack : α → β} {chk chkBack back : α × Bool → β}
+    {out outBack tally tallyBack : α → β} {chk chkBack back : α × Bool → β}
     (ho : ComputableInSpace out encA encB fun x => (encA x).length)
     (hob : ComputableInSpace outBack encA encB fun x => (encA x).length)
     (hc : ComputableInSpace chk (encPair encA encBool) encB
@@ -40,17 +40,22 @@ private theorem phaseCases_inSpace {α β : Type} {encA : α ↪ List Bool} {enc
     (hcb : ComputableInSpace chkBack (encPair encA encBool) encB
       fun x => (encPair encA encBool x).length)
     (hb : ComputableInSpace back (encPair encA encBool) encB
-      fun x => (encPair encA encBool x).length) :
+      fun x => (encPair encA encBool x).length)
+    (ht : ComputableInSpace tally encA encB fun x => (encA x).length)
+    (htb : ComputableInSpace tallyBack encA encB fun x => (encA x).length) :
     ComputableInSpace (fun (x, ph) => match ph with
       | Phase.out => out x
       | .outBack => outBack x
       | .chk b => chk (x, b)
       | .chkBack b => chkBack (x, b)
-      | .back b => back (x, b))
+      | .back b => back (x, b)
+      | .tally => tally x
+      | .tallyBack => tallyBack x)
       (encPair encA encPhase) encB fun x => (encPair encA encPhase x).length := by
   have hp := fst encA encUnit
-  have h := encPhase_elim_inSpace (budget_comp_linear ho hp) (budget_comp_linear hob hp) hc hcb hb
-  refine (h.of_enc_eq ?_).weaken ⟨6, ?_⟩
+  have h := encPhase_elim_inSpace (budget_comp_linear ho hp) (budget_comp_linear hob hp)
+    hc hcb hb (budget_comp_linear ht hp) (budget_comp_linear htb hp)
+  refine (h.of_enc_eq ?_).weaken ⟨8, ?_⟩
   · rintro ⟨x, ph⟩
     cases ph <;> rfl
   · rintro ⟨x, ph⟩
@@ -62,7 +67,7 @@ private theorem direction_inSpace :
     ComputableInSpace Phase.fwd encPhase encBool fun x => (encPhase x).length := by
   have h := phaseCases_inSpace (encA := encUnit) (encB := encBool)
     (budget_const true) (budget_const false) (budget_const false) (budget_const true)
-    (budget_const false)
+    (budget_const false) (budget_const false) (budget_const true)
   exact (budget_comp_linear h (budget_prod (budget_const ()) (budget_id (.refl _)))).of_enc_eq
     fun ph => by cases ph <;> rfl
 
@@ -100,20 +105,21 @@ private theorem stop_inSpace
     exact budget_sumInl (encFrame_mk_budget encK encI hh (budget_natSucc
       (budget_comp_linear hK hpair)) (encFrame_tok_budget encK encI hg)
       (encFrame_node_budget encK encI hg) (encFrame_sub_budget encK encI hg))
-  have hstart := budget_sumInl (encC := encB) (encFrame_mk_budget encK encI
-    (budget_const .outBack) (budget_natSucc hK) (encFrame_tok_budget encK encI hf)
+  have hstart (ph : Phase) := budget_sumInl (encC := encB) (encFrame_mk_budget encK encI
+    (budget_const ph) (budget_natSucc hK) (encFrame_tok_budget encK encI hf)
     (encFrame_node_budget encK encI hf) (encFrame_sub_budget encK encI hf))
   have hback := budget_sumInr (encB := ef) (budget_comp_linear hout (budget_optionSome
     (budget_sumInr (encB := encNat) (encFrame_node_budget encK encI
       (budget_comp_linear hf hpair)))))
-  have hstep := phaseCases_inSpace hstart (budget_const (.inr (t.out none)))
+  have hstep := phaseCases_inSpace (hstart .outBack) (budget_const (.inr (t.out none)))
     (go _ (encPhase_chkBack_inSpace hflag)) (budget_const (.inr (t.out none)))
     (budget_ite hflag hback (budget_const (.inr (t.out none))))
+    (hstart .tallyBack) (budget_const (.inr (t.out none)))
   have h := budget_comp_linear hstep
     (budget_prod (budget_id (.refl _)) (encFrame_ph_budget encK encI hf))
   refine h.of_enc_eq ?_
   rintro ⟨K, f⟩
-  rcases f with ⟨_|_|b|b|b, ctr, tok, node, sub⟩ <;> try rfl
+  rcases f with ⟨_|_|b|b|b|_|_, ctr, tok, node, sub⟩ <;> try rfl
   cases b <;> rfl
 
 private theorem finish_inSpace
@@ -135,8 +141,11 @@ private theorem finish_inSpace
     (budget_const (.back b)) (budget_natSucc htok) htok hnode (budget_const .enter))
   have hno := budget_const (encIn := ec) (encB := encEndOutput encK encI encB)
     (Bs := fun x => (ec x).length) (.inr (t.out none))
-  have hyes := budget_sumInr (encB := ef) (budget_comp_linear hout
-    (budget_optionSome (budget_sumInl (encC := encK) htok)))
+  have hreport {n : ℕ × Frame κ ι → ℕ}
+      (hn : ComputableInSpace n ec encNat fun x => (ec x).length) :=
+    budget_sumInr (encB := ef) (budget_comp_linear hout
+      (budget_optionSome (budget_sumInl (encC := encK) hn)))
+  have hyes := hreport htok
   have hcheckFalse := budget_ite (budget_comp_linear hfinal hnode) hyes (hbeg false)
   have hcheckTrue := budget_ite (budget_natLt (budget_natAdd htok hctr) hlim) (hbeg true) hno
   have hp := fst ec encBool
@@ -144,12 +153,12 @@ private theorem finish_inSpace
   have hcase := phaseCases_inSpace hfirst hno
     (budget_ite hb (budget_comp_linear hcheckTrue hp) (budget_comp_linear hcheckFalse hp))
     (budget_ite hb (budget_comp_linear hno hp) (budget_comp_linear (hbeg false) hp))
-    (budget_comp_linear hno hp)
+    (budget_comp_linear hno hp) (hreport (budget_natSub hlim hctr)) (hreport (fst encNat ef))
   have h := budget_comp_linear hcase
     (budget_prod (budget_id (.refl _)) (encFrame_ph_budget encK encI hf))
   refine h.of_enc_eq ?_
   rintro ⟨K, f⟩
-  rcases f with ⟨_|_|b|b|b, ctr, tok, node, sub⟩ <;> try rfl
+  rcases f with ⟨_|_|b|b|b|_|_, ctr, tok, node, sub⟩ <;> try rfl
   all_goals cases b <;> simp [Control.finish]
 
 end Ends

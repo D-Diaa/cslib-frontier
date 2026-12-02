@@ -166,7 +166,7 @@ private theorem system_leaf {α : Type} {encA : α ↪ List Bool} (F : PairedTim
 /-- A common encoded-length bound for the tour frame, leaf request, cursor, and answer. -/
 noncomputable def workspace (v : Invocation m) : ℕ :=
   let g := v.call.geometry
-  32 + 2 * (encSystemRequest (.inl v)).length + 4 * (encNat (g.bound + 1)).length +
+  36 + 2 * (encSystemRequest (.inl v)).length + 4 * (encNat (g.bound + 1)).length +
     6 * (encNat g.count).length + 5 * (encNat g.ports).length +
     (encNat v.context.modulus).length
 
