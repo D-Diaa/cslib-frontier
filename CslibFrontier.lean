@@ -6974,6 +6974,7 @@ public import CslibFrontier.Logics.FirstOrder.ZeroOneLaw.ExtensionAxiom
 public import CslibFrontier.Computability.PolyTime.CSP.OccurrenceInitialization
 public import CslibFrontier.Computability.Complexity.Classes.SharpP.Space
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.GroupProgram.Roles
+public import CslibFrontier.Foundations.Analysis.ODE.AcyclicStabilityStages
 public import CslibFrontier.Computability.LogSpaceDerandomization.NormalizedAtomRows.ReserveOutput
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Embedding.CrossoverOriginal
 public import CslibFrontier.Crypto.Computational.SIS.MLKEM.PRFExpansion
@@ -10060,6 +10061,7 @@ public import CslibFrontier.Computability.PostCorrespondence.Modified
 public import CslibFrontier.Foundations.Analysis.ODE.LinearLyapunov
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Halting.RE
 public import CslibFrontier.Foundations.NumberTheory.PrimeWindowBounds
+public import CslibFrontier.Foundations.Analysis.ODE.AcyclicStability
 public import CslibFrontier.Algorithms.Lean.ZFunction.FromPrefix
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.OLoops
 public import CslibFrontier.Computability.Complexity.Problems.CSP.IncidenceRelabel
