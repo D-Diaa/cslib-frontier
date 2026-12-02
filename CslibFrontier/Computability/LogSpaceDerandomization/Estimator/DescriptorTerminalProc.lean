@@ -73,6 +73,12 @@ theorem kindAt_eq (m N d i : ℕ) :
     kindAt m i = kindOf (Desc.ofNat m N d i).kind := by
   rfl
 
+/-- The only descriptor kind without a recursive controller is the exact line. -/
+theorem kindAt_eq_none_iff (m N d i : ℕ) :
+    kindAt m i = none ↔ (Desc.ofNat m N d i).kind = .exact := by
+  rw [kindAt_eq m N d]
+  cases (Desc.ofNat m N d i).kind <;> simp [kindOf]
+
 /-- The dispatcher's kind selector uses linear space in the compact request index. -/
 theorem kindAt_inSpace (m : ℕ) :
     ComputableInSpace (kindAt m) encNat (encOption (encFinite Kind))

@@ -79,6 +79,24 @@ example (memory : VertexMemory) :
       (.inr zeroDig, 2, memory) := by
   exact ⟨rfl, rfl⟩
 
+open ForwardTerminal ForwardTerminal.ContributionStack
+  Cslib.Catalytic Cslib.StreamArithmetic in
+/-- The exact value dispatch uses the descriptor's source port and preserves both
+registers. A preparation value enters the supplied recursive reader. -/
+example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α)
+    (memory : VertexMemory) :
+    let task : RowTaskData 0 := ⟨⟨0, 1, 1, 1, 1, [], []⟩, 0, .bin, false⟩
+    let row : ForwardTerminal.Row 0 := ⟨task, default, ⟨2, 1, 0⟩⟩
+    let inv : Invocation 0 1 := ⟨⟨3, 5, some row⟩, .row .enter, none, .test, []⟩
+    let input (number : ℕ) : Parameters 0 1 :=
+      ⟨inv, .inl (.inr (some (true, 1))), some ⟨0, number, 1⟩⟩
+    let value : (Parameters 0 1 × ℕ × VertexMemory) × α → Dig × ℕ × VertexMemory :=
+      fun ((_, cursor, saved), _) => (toDig (-1), cursor + 1, saved)
+    let read := readOperands 2 0 0 0 7 (fun _ => 1) (exactOrRecursive F 2 4 value)
+    read ((input 44, 2, memory), a) = (.inr (F.exactPortDigit a 4 ⟨2, 1, 1, 1⟩), 2, memory) ∧
+      read ((input 0, 2, memory), a) = (.inr (toDig (-1)), 3, memory) := by
+  exact ⟨rfl, rfl⟩
+
 /-- An exact leaf passes a target-only test and returns the port for the reverse leaf. -/
 example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α)
     {x y p q : ℕ} (h : F.outPortNat a x p = some (y, q)) :

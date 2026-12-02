@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactMoveSpace
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 public import CslibFrontier.Computability.StreamArithmetic.NumProc
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 
@@ -20,6 +21,8 @@ by the common dyadic unit, each nonzero value is represented by a single bit. Th
 lookup keeps the machine input read-only.
 
 * `Cslib.Complexity.PairedTimeLayerFamily.exactPortDigit_inSpace` certifies the lookup.
+* `Cslib.Complexity.PairedTimeLayerFamily.budget_exactDescriptorDigit` certifies the value
+  operand obtained from a binary descriptor number.
 * `Cslib.Complexity.PairedTimeLayerFamily.exactPortDigit_value` identifies its stream
   with the value of an exact descriptor that reaches its endpoint.
 -/
@@ -149,6 +152,29 @@ theorem exactPortDigit_inSpace (c : ℕ) :
       omega) (fun _ => le_rfl)
   exact budget_exactBinDigit c (encExactPortDigitQuery_bin_budget hregs) hcount
     (encExactPortDigitQuery_place_budget hregs)
+
+/-- A binary descriptor number supplies an exact-line value digit within a budget that covers
+the stored registers and logarithmic space in the read-only input length. The caller checks
+the descriptor kind and endpoint comparison. -/
+theorem budget_exactDescriptorDigit (m N c : ℕ) {ρ : Type} {encR : ρ ↪ List Bool}
+    {S cursor slack rowExponent number place : ρ × α → ℕ}
+    (hcover : CoversContext encR enc S)
+    (hcursor : ComputableInSpace cursor (encPair encR enc) encNat S)
+    (hslack : ComputableInSpace slack (encPair encR enc) encNat S)
+    (hexponent : ComputableInSpace rowExponent (encPair encR enc) encNat S)
+    (hnumber : ComputableInSpace number (encPair encR enc) encNat S)
+    (hplace : ComputableInSpace place (encPair encR enc) encNat S) :
+    ComputableInSpace (fun x =>
+      let D := Desc.ofNat m N (slack x) (number x)
+      F.exactPortDigit x.2 c ⟨cursor x, D.left % N, D.exponent (rowExponent x) (slack x),
+        place x⟩) (encPair encR enc) encDig S := by
+  have hD := budget_descOfNat m (budget_const N) hslack hnumber
+  have hport := budget_natMod (encDesc_left_budget hD) (budget_const N)
+  have hbin := budget_descExponent hD hexponent hslack
+  exact budget_let (S := fun a => Nat.log2 (enc a).length)
+    (encExactPortDigitQuery_mk_budget hcursor hport hbin hplace)
+    (F.exactPortDigit_inSpace c) hcover
+    (BigOLe.trans (.of_le fun _ => Nat.le_add_left _ _) hcover)
 
 open Classical in
 /-- A contributing exact descriptor reads the value of the stage-zero bin at its source port. -/

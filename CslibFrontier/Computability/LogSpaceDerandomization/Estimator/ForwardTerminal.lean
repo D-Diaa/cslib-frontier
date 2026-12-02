@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CandidateScan
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTerminalProc
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTermProc
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactPortDigit
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowInputSchedule
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTour
@@ -53,7 +54,8 @@ in its producing group. The comparison requests validity and individual catalyti
 * `system_call_charge` bounds the complete saved frame by the decrease in available space.
 * `systemMeaning` gives the forward evaluator a bounded call semantics with supplied leaf reads.
 * `ContributionStack.system` dispatches a scheduled contribution and its forward comparison
-  on one stack. `ContributionStack.systemWithCoefficient` reads coefficients natively.
+  on one stack. `ContributionStack.systemWithNativeOperands` reads coefficients and
+  stage-zero values natively.
 * `ContributionStack.system_contribution_transition` charges the saved contribution frame
   and its child request to a decrease in the combined stack rank.
 -/
@@ -4478,10 +4480,47 @@ private theorem readOperands_inSpace (N walk ζBits margin rate : ℕ) (limit : 
     obtain ⟨b, t⟩ := bt
     cases b <;> simp [readOperands, eo]
 
-/-- Dispatch multiplication operands on the shared stack. The coefficient uses native
-arithmetic from the stored descriptor and leaves both registers intact. The supplied
-value reader handles the earlier-row digit. The numeric cap comes from the read-only input. -/
-noncomputable def systemWithCoefficient (l N rate walk ζBits margin : ℕ) (limit : α → ℕ)
+private def exactOrRecursive (F : PairedTimeLayerFamily encA) (N scale : ℕ)
+    (readValue : OperandInput α m K → Dig × ℕ × VertexMemory)
+    (x : OperandInput α m K) : Dig × ℕ × VertexMemory :=
+  let ((i, state), a) := x
+  if (DescriptorTerminal.kindAt m i.selected.descriptor).isNone then
+    let d := i.row.query.slack
+    let D := Desc.ofNat m N d i.selected.descriptor
+    let t := ((operand i).getD (false, 0)).2
+    (F.exactPortDigit a scale ⟨state.1, D.left % N, D.exponent i.row.task.frame.a d, t⟩, state)
+  else readValue x
+
+private theorem exactOrRecursive_inSpace (F : PairedTimeLayerFamily encA) (N scale : ℕ)
+    (readValue : OperandInput α m K → Dig × ℕ × VertexMemory)
+    (hvalue : ComputableInSpace readValue (encPair (encOperandRegisters m K) encA)
+      (encPair encDig encState)
+      fun x => (encOperandRegisters m K x.1).length + Nat.log2 (encA x.2).length) :
+    ComputableInSpace (exactOrRecursive F N scale readValue)
+      (encPair (encOperandRegisters m K) encA) (encPair encDig encState)
+      fun x => (encOperandRegisters m K x.1).length + Nat.log2 (encA x.2).length := by
+  let V (x : OperandInput α m K) :=
+    (encOperandRegisters m K x.1).length + Nat.log2 (encA x.2).length
+  have hc : CoversContext (encOperandRegisters m K) encA V := .refl _
+  have regs := budget_registers hc
+  have hi := regs.fst'
+  have hr := budget_comp_linear (budget_parameterRow m K) hi
+  have hd := budget_comp_linear KeptVisitInput.slack_space (encRow_query_budget hr)
+  have he := encRowFrameData_a_budget (encRowTaskData_frame_budget (encRow_task_budget hr))
+  have hn := encCall_descriptor_budget (budget_comp_linear (budget_parameterSelected m K) hi)
+  have ht := (budget_optionGetD (false, 0) (budget_comp_linear (operand_inSpace m K) hi)).snd'
+  have hk := budget_boolNot (budget_optionIsSome
+    (budget_comp_linear (DescriptorTerminal.kindAt_inSpace m) hn))
+  have hdigit := F.budget_exactDescriptorDigit m N scale hc regs.snd'.fst' hd he hn ht
+  refine (budget_ite hk (budget_prod hdigit regs.snd') hvalue).of_enc_eq ?_
+  rintro ⟨⟨i, state⟩, a⟩
+  cases h : DescriptorTerminal.kindAt m i.selected.descriptor <;> simp [exactOrRecursive, h]
+
+/-- Dispatch multiplication operands on the shared stack. Coefficients and stage-zero
+values use native arithmetic and preserve both registers. The supplied reader handles recursive
+values, and the coefficient's exponent cap comes from the read-only input. -/
+noncomputable def systemWithNativeOperands (F : PairedTimeLayerFamily encA)
+    (l N rate walk ζBits margin scale : ℕ) (limit : α → ℕ)
     (hlimit : ComputableInSpace limit encA encNat fun a => Nat.log2 (encA a).length)
     (hlimitSize : limit ≼ fun a => Nat.log2 (encA a).length)
     (readValue : (Parameters m K × ℕ × VertexMemory) × α → Dig × ℕ × VertexMemory)
@@ -4489,12 +4528,37 @@ noncomputable def systemWithCoefficient (l N rate walk ζBits margin : ℕ) (lim
       (encPair encDig encState)
       fun x => (encOperandRegisters m K x.1).length + Nat.log2 (encA x.2).length) :
     ProcSystem encA (encParameters m K) (encRoute K) (encReply K) encState :=
-  system P l N rate (readOperands N walk ζBits margin rate limit readValue)
-    (readOperands_inSpace N walk ζBits margin rate limit hlimit hlimitSize readValue hvalue)
+  let read := exactOrRecursive F N scale readValue
+  system P l N rate (readOperands N walk ζBits margin rate limit read)
+    (readOperands_inSpace N walk ζBits margin rate limit hlimit hlimitSize read
+      (exactOrRecursive_inSpace F N scale readValue hvalue))
+
+private theorem parameters_of_owned_operand (l N rate : ℕ) {call : Call}
+    (bit : Bool) (place : ℕ) (a : α) (parent : Frame P l N rate) (waiting : List (Frame P l N rate))
+    (hparent : parent.1 = .inr call) :
+    let trace := (.inl (.inr (some (bit, place))), parent :: waiting)
+    let i := parameters P l N rate (trace, a)
+    ∀ {r : Row m}, i.forward.context.row = some r →
+      r.acceptsContribution l K N rate
+        ⟨r.query.budget, r.query.producingGroup, call.place, .descriptor, call.descriptor⟩ = true →
+      place ≤ call.place + 20 →
+      operand i = some (bit, place) ∧ i.selected = call ∧ i.row = r ∧
+        legalOperand l N rate i = true := by
+  intro trace i r hrow hvalid hplace
+  have hop : operand i = some (bit, place) := rfl
+  have hcall : i.call = some call := by
+    change activeCall (.inl (.inr (some (bit, place)))) parent.1 = some call
+    rw [hparent]
+    rfl
+  have hselected : i.selected = call := by simp [Parameters.selected, hcall]
+  have hr : i.row = r := by simp [Parameters.row, hrow]
+  refine ⟨hop, hselected, hr, ?_⟩
+  simpa [legalOperand, hop, hrow, hcall, Parameters.position, hr, hselected, hplace] using hvalid
 
 /-- On a live coefficient request, the shared stack reads the descriptor named by its
 immediate caller and restores both registers. -/
-theorem systemWithCoefficient_read (l N rate walk ζBits margin : ℕ) {limit : α → ℕ}
+theorem systemWithNativeOperands_coefficient (F : PairedTimeLayerFamily encA)
+    (l N rate walk ζBits margin scale : ℕ) {limit : α → ℕ}
     {hlimit : ComputableInSpace limit encA encNat fun a => Nat.log2 (encA a).length}
     {hlimitSize : limit ≼ fun a => Nat.log2 (encA a).length}
     {readValue : (Parameters m K × ℕ × VertexMemory) × α → Dig × ℕ × VertexMemory}
@@ -4502,7 +4566,7 @@ theorem systemWithCoefficient_read (l N rate walk ζBits margin : ℕ) {limit : 
       (encPair encDig encState)
       fun x => (encOperandRegisters m K x.1).length + Nat.log2 (encA x.2).length}
     (call : Call) (place : ℕ) (a : α) (state : ℕ × VertexMemory) :
-    let sys := systemWithCoefficient P l N rate walk ζBits margin limit hlimit hlimitSize
+    let sys := systemWithNativeOperands P F l N rate walk ζBits margin scale limit hlimit hlimitSize
       readValue hvalue
     ∀ (parent : sys.Frame) (waiting : List sys.Frame),
       parent.1 = .inr call →
@@ -4516,16 +4580,12 @@ theorem systemWithCoefficient_read (l N rate walk ζBits margin : ℕ) {limit : 
           (.inr (c.coefficientRead N walk ζBits margin rate call.descriptor place), state) := by
   intro sys parent waiting hparent trace c r hrow hvalid hplace hmax
   let i := parameters P l N rate (trace, a)
-  have hop : operand i = some (false, place) := rfl
-  have hcall : i.call = some call := by
-    change activeCall (.inl (.inr (some (false, place)))) parent.1 = some call
-    rw [hparent]
-    rfl
-  have hselected : i.selected = call := by simp [Parameters.selected, hcall]
   change i.forward.context.row = some r at hrow
-  have hr : i.row = r := by simp [Parameters.row, hrow]
-  have hv : legalOperand l N rate i = true := by
-    simpa [legalOperand, hop, hrow, hcall, Parameters.position, hr, hselected, hplace] using hvalid
+  obtain ⟨hop, hselected, _, hv⟩ := parameters_of_owned_operand P l N rate false place a
+    parent waiting hparent hrow hvalid hplace
+  change operand i = some (false, place) at hop
+  change i.selected = call at hselected
+  change legalOperand l N rate i = true at hv
   have hrestrict : Context.restrictCoefficient i.forward.context (limit a) =
       i.forward.context := by
     generalize i.forward.context = ctx at hrow ⊢
@@ -4533,10 +4593,52 @@ theorem systemWithCoefficient_read (l N rate walk ζBits margin : ℕ) {limit : 
     cases hrow
     simp [Context.restrictCoefficient, Option.filter, hmax]
   change (if legalOperand l N rate i then
-    readOperands N walk ζBits margin rate limit readValue ((i, state), a) else
+    readOperands N walk ζBits margin rate limit (exactOrRecursive F N scale readValue)
+      ((i, state), a) else
     (.inr zeroDig, state)) = _
   simp only [hv, ↓reduceIte, readOperands, hop, hrestrict, hselected]
   rfl
+
+/-- A stage-zero value request reads the numbered descriptor's outgoing port and bin at
+the current source, and preserves both shared registers. -/
+theorem systemWithNativeOperands_exact (F : PairedTimeLayerFamily encA)
+    (l N rate walk ζBits margin scale : ℕ) {limit : α → ℕ}
+    {hlimit : ComputableInSpace limit encA encNat fun a => Nat.log2 (encA a).length}
+    {hlimitSize : limit ≼ fun a => Nat.log2 (encA a).length}
+    {readValue : (Parameters m K × ℕ × VertexMemory) × α → Dig × ℕ × VertexMemory}
+    {hvalue : ComputableInSpace readValue (encPair (encOperandRegisters m K) encA)
+      (encPair encDig encState)
+      fun x => (encOperandRegisters m K x.1).length + Nat.log2 (encA x.2).length}
+    (call : Call) (place : ℕ) (a : α) (state : ℕ × VertexMemory) :
+    let sys := systemWithNativeOperands P F l N rate walk ζBits margin scale limit hlimit hlimitSize
+      readValue hvalue
+    ∀ (parent : sys.Frame) (waiting : List sys.Frame),
+      parent.1 = .inr call →
+      let trace := (.inl (.inr (some (true, place))), parent :: waiting)
+      let c := (sys.par (trace, a)).forward.context
+      ∀ {r : Row m}, c.row = some r →
+        r.acceptsContribution l K N rate
+          ⟨r.query.budget, r.query.producingGroup, call.place, .descriptor, call.descriptor⟩ = true →
+        place ≤ call.place + 20 →
+        let D := Desc.ofNat m N r.query.slack call.descriptor
+        D.kind = .exact →
+        sys.leaf ((trace, state), a) =
+          (.inr (F.exactPortDigit a scale
+            ⟨state.1, D.left % N, D.exponent r.task.frame.a r.query.slack, place⟩), state) := by
+  intro sys parent waiting hparent trace c r hrow hvalid hplace D hkind
+  let i := parameters P l N rate (trace, a)
+  change i.forward.context.row = some r at hrow
+  obtain ⟨hop, hselected, hr, hv⟩ := parameters_of_owned_operand P l N rate true place a
+    parent waiting hparent hrow hvalid hplace
+  change operand i = some (true, place) at hop
+  change i.selected = call at hselected
+  change i.row = r at hr
+  change legalOperand l N rate i = true at hv
+  have hk := (DescriptorTerminal.kindAt_eq_none_iff m N r.query.slack call.descriptor).2 hkind
+  change (if legalOperand l N rate i then
+    readOperands N walk ζBits margin rate limit (exactOrRecursive F N scale readValue)
+      ((i, state), a) else (.inr zeroDig, state)) = _
+  simp [hv, readOperands, hop, exactOrRecursive, hselected, hk, hr, D]
 
 end System
 
