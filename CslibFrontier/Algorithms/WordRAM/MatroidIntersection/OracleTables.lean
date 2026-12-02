@@ -38,7 +38,7 @@ structure IndepRoutine {r : ℕ} (g : Fin 9 ↪ Fin r) (w limit budget : ℕ) (b
     (indep : Finset (Fin b.length) → Bool) (ask : Code .standard r) : Prop where
   /-- Each represented input has a bounded run with the right answer and caller frame. -/
   run (S : Finset (Fin b.length)) (d : Data r) : d.Bounded w → d.regs (g 0) = b.base →
-    b.Realizes d.mem (fun i => if i ∈ S then 1 else 0) →
+    b.Realizes d.mem (membership S) →
     ∃ z t, Exec w ask d z t ∧ t ≤ budget ∧ z.regs (g 8) = (indep S).toNat ∧
       (∀ i : Fin 9, i ≠ 5 → i ≠ 8 → z.regs (g i) = d.regs (g i)) ∧
       ∀ a < limit, z.mem a = d.mem a
@@ -157,7 +157,7 @@ theorem queryAndAppend_exec {w r limit budget : ℕ} (g : Fin 9 ↪ Fin r) (b : 
     (hask : IndepRoutine g w limit budget b indep ask)
     (I : Finset (Fin b.length)) (x : Option (Fin b.length)) (y : Fin b.length) (d : Data r)
     (hb : d.Bounded w) (hp : Positioned (tableCandidateRegs g) b x y d)
-    (hm : b.Realizes d.mem fun i => if i ∈ I then 1 else 0)
+    (hm : b.Realizes d.mem (membership I))
     (hx : ∀ i ∈ x, i ∈ I) (hy : y ∉ I) (hsep : b.base + b.length ≤ d.regs (g 7))
     (hw : Fits w limit)
     (hcap : d.regs (g 7) + (acceptedRecord x y (indep (exchangeCandidate I y x))).length ≤ limit) :
@@ -166,13 +166,13 @@ theorem queryAndAppend_exec {w r limit budget : ℕ} (g : Fin 9 ↪ Fin r) (b : 
       oracle ≤ budget ∧ host ≤ (if x.isSome then 14 else 10) ∧
       z.regs (g 7) = d.regs (g 7) + words.length ∧
       Block.HoldsList (d.regs (g 7)) words z.mem ∧
-      b.Realizes z.mem (fun i => if i ∈ I then 1 else 0) ∧
+      b.Realizes z.mem (membership I) ∧
       (∀ j : Fin 9, j ≠ 5 → j ≠ 7 → j ≠ 8 → z.regs (g j) = d.regs (g j)) ∧
       ∀ j < limit, j < d.regs (g 7) ∨ d.regs (g 7) + words.length ≤ j → z.mem j = d.mem j := by
   intro words
   have hin (i : Fin b.length) : b.base + i.val < limit := by omega
   have haddr (i : Fin b.length) : Fits w (b.base + i.val) := hw.of_le (hin i).le
-  obtain ⟨a, hab, pa, ham, har, haf, hcall⟩ := withCandidate_exec_state ask I hp haddr hm hx hy
+  obtain ⟨a, hab, pa, ham, har, haf, hcall⟩ := withCandidate_exec ask I hp haddr hm hx hy
   obtain ⟨z, oracle, hq, hbudget, hbit, hqr, hqm⟩ :=
     hask.run (exchangeCandidate I y x) a (hab hb) pa.base ham
   have pr {i : Fin 9} (hi : i ≠ 5) : a.regs (g i) = d.regs (g i) :=
