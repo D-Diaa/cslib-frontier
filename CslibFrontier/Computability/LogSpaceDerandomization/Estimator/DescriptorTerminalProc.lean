@@ -215,6 +215,19 @@ noncomputable def localResult (D : Desc m) (p : EstimatorParams) (τ : RowTaskDa
   | .productSource => (D.productVisitSource p τ M d P σ x, x)
   | .productMidpoint => (Desc.productVisitMidpoint (D.firstRowCall p τ rounds N M d P σ) P x, x)
 
+/-- Local guards and copy movements preserve the cursor's field range. -/
+theorem localResult_cursor_lt (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (op : LocalOp) {x : ℕ} (hx : x < P) :
+    (localResult D p τ rounds N M d P σ op x).2 < P := by
+  cases op with
+  | copyEnter =>
+    dsimp only [localResult]
+    split
+    · exact D.copyVisitEntry_cursor_lt p τ rounds N M d P σ hx
+    · exact hx
+  | copyRestore => exact D.copyVisitRestore_cursor_lt hx
+  | singleEnter | singleRestore | productSource | productMidpoint => exact hx
+
 /-- All local descriptor operations fit in the common register budget. -/
 theorem budget_localResult {α : Type} {enc : α ↪ List Bool} {B : α → ℕ} (p : EstimatorParams)
     (rounds N : ℕ) {op : α → LocalOp} {D : α → Desc m} {τ : α → RowTaskData m}

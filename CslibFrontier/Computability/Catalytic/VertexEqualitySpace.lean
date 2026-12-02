@@ -286,7 +286,8 @@ private theorem length_encList_residues_le {k ℓ : ℕ} (R : Fin ℓ → ZMod (
   rw [length_encNat_eq_size]
   omega
 
-private theorem length_encVertexMemory_le {B n : ℕ} (T : VertexCatState B n) :
+/-- The encoded state has linear size in the catalytic registers and key bits. -/
+theorem length_encVertexMemory_le {B n : ℕ} (T : VertexCatState B n) :
     (encVertexMemory (.ofState T)).length ≤ 12 * vertexCatBits B n + 20 := by
   obtain ⟨T₁, T₂, W⟩ := T
   have h₁ := length_encList_residues_le (T₁.1 ())

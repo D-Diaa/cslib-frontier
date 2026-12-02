@@ -292,7 +292,8 @@ def CandidateEndpointAction.runNative (w : VertexWidths) (a : CandidateEndpointA
     let updated := VertexMemory.step w p y (memory, bit)
     ((true, updated.2), updated.1)
 
-private theorem CandidateEndpointAction.runNative_ofState {B n : ℕ} (a : CandidateEndpointAction)
+/-- A native endpoint action on an encoded catalytic state agrees with the typed action. -/
+theorem CandidateEndpointAction.runNative_ofState {B n : ℕ} (a : CandidateEndpointAction)
     (y : ℕ) (memory : VertexCatState B n) :
     a.runNative (vertexWidths B n) y (.ofState memory) =
       let (reply, updated) := a.run y memory

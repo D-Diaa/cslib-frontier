@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Cand
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTerminalProc
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTour
+import CslibFrontier.Computability.Catalytic.VertexEqualitySpace
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
@@ -865,6 +866,16 @@ private theorem Context.step_constants (p : EstimatorParams) (rounds N : ℕ)
   | descriptor q =>
     simp only [replay, replayDescriptor]
     split <;> exact ⟨rfl, rfl⟩
+
+private theorem Context.modulus_reconstruct {α Z : Type} (p : EstimatorParams) (rounds N : ℕ)
+    (init : α → Context m) (a : α) (q : Request K) (waiting : List (Request K × Z)) :
+    (ProcSystem.reconstruct init (fun c q => c.step p rounds N q) ((q, waiting), a)).modulus =
+      (init a).modulus := by
+  induction waiting generalizing q with
+  | nil => exact ((init a).step_constants p rounds N q).1
+  | cons f waiting ih =>
+    rw [ProcSystem.reconstruct_cons]
+    exact (Context.step_constants p rounds N _ q).1.trans (ih f.1)
 
 private def Context.KindBound (rounds bound : ℕ) (c : Context m) : Prop :=
   ∀ r ∈ c.row, r.task.kind.depth rounds ≤ bound
@@ -2582,6 +2593,24 @@ private theorem exactMode_inSpace (m K : ℕ) :
         e (if !κ.isSome then some true else none)
       cases κ <;> rfl
 
+/-- The cursor is a field representative, and the memory encodes a typed catalytic state. -/
+def RegistersValid (modulus B n : ℕ) (s : ℕ × VertexMemory) : Prop :=
+  s.1 < modulus ∧ ∃ T : VertexCatState B n, s.2 = VertexMemory.ofState T
+
+/-- The store cost is linear in the field width and in the catalytic registers. -/
+theorem RegistersValid.length_le {modulus B n : ℕ} {s : ℕ × VertexMemory}
+    (h : RegistersValid modulus B n s) :
+    (encPair encNat encVertexMemory s).length ≤
+      2 * (encNat modulus).length + 12 * vertexCatBits B n + 21 := by
+  obtain ⟨cursor, memory⟩ := s
+  obtain ⟨hcursor, T, rfl⟩ := h
+  have hfirst : (encNat cursor).length ≤ (encNat modulus).length :=
+    length_encNat_mono hcursor.le
+  have hmemory := length_encVertexMemory_le T
+  rw [length_encPair]
+  change 2 * (encNat cursor).length + 1 + (encVertexMemory (VertexMemory.ofState T)).length ≤ _
+  omega
+
 section ExactLeaf
 
 variable {α : Type} {encA : α ↪ List Bool} (F : PairedTimeLayerFamily encA)
@@ -2606,6 +2635,24 @@ noncomputable def exactLeaf (v : (Stack m l K N b ηBits × ℕ) × α) :
         (stack, root) (row.leafContext c) row.query.ordinal x
       (terminal r.1, r.2)
   else (terminal false, x)
+
+private theorem exactLeaf_cursor_lt (stack : Stack m l K N b ηBits)
+    (a : α) {x : ℕ} (hx : x < (init a).modulus) :
+    (exactLeaf F m l K N b ηBits rounds depth p init hdepth henv hgroup hkind
+      ((stack, x), a)).2 < (init a).modulus := by
+  let c := ProcSystem.reconstruct init (fun c q => c.step p rounds N q) (stack, a)
+  have hm : c.modulus = (init a).modulus := Context.modulus_reconstruct p rounds N init a
+    stack.1 stack.2
+  have hcx : x < c.modulus := hm.symm ▸ hx
+  simp only [exactLeaf]
+  split
+  · change (c.row.elim (terminal (K := K) false, x) _).2 < (init a).modulus
+    cases hc : c.row with
+    | none => simpa only [hc, Option.elim_none] using hx
+    | some row =>
+      simp only [Option.elim_some, ← hm]
+      exact DescriptorTour.guardedExactTerminal_bounds F a p N _ _ _ _ _ row.query.ordinal hcx
+  · exact hx
 
 private theorem exactLeaf_map_frames (stack : Stack m l K N b ηBits) (x : ℕ) (a : α) :
     exactLeaf F m l K N b ηBits rounds depth p init hdepth henv hgroup hkind
@@ -2718,6 +2765,20 @@ theorem exactVisitLeaf_inSpace {β : Type} {encB : β ↪ List Bool} {V : β × 
   obtain ⟨stack, x, memory⟩ := s z
   simp only [exactVisitLeaf]
 
+private theorem exactVisitLeaf_valid (a : α) (stack : Stack m l K N b ηBits)
+    (action : CandidateEndpointAction) {B n : ℕ} {s : ℕ × VertexMemory}
+    (hs : RegistersValid (init a).modulus B n s) :
+    RegistersValid (init a).modulus B n
+      (exactVisitLeaf F m l K N b ηBits rounds depth p init hdepth henv hgroup hkind
+        (vertexWidths B n) action ((stack, s), a)).2 := by
+  rcases s with ⟨x, memory⟩
+  obtain ⟨hx, T, rfl⟩ := hs
+  dsimp only [exactVisitLeaf]
+  split
+  · rw [CandidateEndpointAction.runNative_ofState]
+    exact ⟨hx, _, rfl⟩
+  · exact ⟨hx, T, rfl⟩
+
 end ExactLeaf
 
 private def requestLocalOp : Request K → Option DescriptorTerminal.LocalOp
@@ -2791,6 +2852,15 @@ def Context.localResult (p : EstimatorParams) (rounds N : ℕ) (c : Context m)
     DescriptorTerminal.localResult (Desc.ofNat m N row.slack row.query.ordinal)
       {p with roof := c.roof} row.task rounds N row.query.budget row.slack c.modulus
       row.environment op x
+
+private theorem Context.localResult_cursor_lt (p : EstimatorParams) (rounds N : ℕ)
+    (c : Context m) (op : DescriptorTerminal.LocalOp) {x : ℕ} (hx : x < c.modulus) :
+    (c.localResult p rounds N op x).2 < c.modulus := by
+  cases hr : c.row with
+  | none => simpa only [Context.localResult, hr, Option.elim_none] using hx
+  | some row =>
+    simp only [Context.localResult, hr, Option.elim_some]
+    exact DescriptorTerminal.localResult_cursor_lt _ _ _ _ _ _ _ _ _ _ hx
 
 /-- A local request uses the caller's row and has exactly the recursive controller's
 local oracle behavior, for any implementations of the child operations. -/
@@ -2948,6 +3018,40 @@ variable {α : Type} {encA : α ↪ List Bool} (F : PairedTimeLayerFamily encA)
 local notation "P" =>
   system m l K N b ηBits rounds p encA F widths hw hwidth init hinit depth hN hdepth
     henv hgroup hkind read hread
+
+/-- The native exact and local descriptor leaves preserve the field cursor and typed
+catalytic memory. The remaining supplied operations must preserve the same invariant. -/
+theorem system_leaf_valid (a : α) (B n : ℕ) (hw' : widths a = vertexWidths B n)
+    (hreadValid : ∀ (stack : Stack m l K N b ηBits) (s : ℕ × VertexMemory),
+      RegistersValid (init a).modulus B n s →
+        RegistersValid (init a).modulus B n (read ((stack, s), a)).2)
+    (stack : Request K × List (P).Frame) {s : ℕ × VertexMemory}
+    (hs : RegistersValid (init a).modulus B n s) :
+    RegistersValid (init a).modulus B n ((P).leaf ((stack, s), a)).2 := by
+  change Stack m l K N b ηBits at stack
+  obtain ⟨q, waiting⟩ := stack
+  obtain ⟨x, memory⟩ := s
+  cases hm : exactMode m q with
+  | none =>
+    simp only [system, hm]
+    split
+    · exact hs
+    · cases requestLocalOp q with
+      | none => exact hreadValid (q, waiting) (x, memory) hs
+      | some op =>
+        let c := ProcSystem.reconstruct init (fun c q' => c.step p rounds N q') ((q, waiting), a)
+        have hmod : c.modulus = (init a).modulus :=
+          Context.modulus_reconstruct p rounds N init a q waiting
+        have hx := Context.localResult_cursor_lt p rounds N c op (hmod.symm ▸ hs.1)
+        exact ⟨hmod ▸ hx, hs.2⟩
+  | some restore =>
+    cases restore
+    · simp only [system, hm]
+      exact ⟨exactLeaf_cursor_lt F m l K N b ηBits rounds depth p init hdepth
+        henv hgroup hkind (q, waiting) a hs.1, hs.2⟩
+    · simp only [system, hm, hw']
+      exact exactVisitLeaf_valid F m l K N b ηBits rounds depth p init hdepth henv hgroup hkind
+        a (q, waiting) (scopeAction (q, waiting)) hs
 
 /-- The forward leaf can be evaluated from the invocation's waiting requests. The
 remaining reader must itself depend on requests and registers alone. -/

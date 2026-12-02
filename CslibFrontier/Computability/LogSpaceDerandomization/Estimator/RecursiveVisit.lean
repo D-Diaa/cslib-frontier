@@ -572,6 +572,20 @@ noncomputable def copyVisitEntry (D : Desc m) (p : EstimatorParams) (τ : RowTas
     else (false, x)
   | _ => (false, x)
 
+/-- Entering a copy either preserves the source or takes its parent in the field range. -/
+theorem copyVisitEntry_cursor_lt (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) {x : ℕ} (hx : x < P) :
+    (D.copyVisitEntry p τ rounds N M d P σ x).2 < P := by
+  unfold copyVisitEntry
+  split
+  · split
+    · unfold copyEnter
+      split
+      · exact (Nat.div_le_self ..).trans_lt hx
+      · exact hx
+    · exact hx
+  · exact hx
+
 private def copySymbol (target : Bool) : DescKind (Fin (m + 1)) → Option (Fin (m + 1))
   | .copy i j => some (if target then j else i)
   | _ => none
@@ -657,6 +671,14 @@ def copyVisitRestore (D : Desc m) (P x : ℕ) : ℕ :=
   match D.kind with
   | .copy i _ => (copyComplete m P i x).2
   | _ => x
+
+/-- Restoring a copy source preserves the field range. -/
+theorem copyVisitRestore_cursor_lt (D : Desc m) {P x : ℕ} (hx : x < P) :
+    D.copyVisitRestore P x < P := by
+  unfold copyVisitRestore
+  split
+  · exact copyComplete_cursor_lt hx
+  · exact hx
 
 section Space
 
