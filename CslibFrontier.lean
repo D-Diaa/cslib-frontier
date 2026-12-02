@@ -1887,6 +1887,7 @@ public import CslibFrontier.Logics.Propositional.CSP.Planar.Embedding.Boundary
 public import CslibFrontier.Computability.Circuit.Arithmetic.HittingSet.Concentrating
 public import CslibFrontier.DataStructure.WordRAM.Randomized.StateTransition
 public import CslibFrontier.Computability.Complexity.Problems.STCON.JustesenRoundCallback
+public import CslibFrontier.Crypto.Protocols.SecretSharing.TompaWoll
 public import CslibFrontier.Computability.PolyTime.CSP.Gadget
 public import CslibFrontier.Computability.Complexity.Classes.RP.Closure
 public import CslibFrontier.Logics.Propositional.ClauseSet.Sparsification.Step
