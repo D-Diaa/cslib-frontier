@@ -191,6 +191,7 @@ public import CslibFrontier.Computability.QueryComplexity.SensitivitySeparation.
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Interpreter.AccProg
 public import CslibFrontier.Logics.FirstOrder.Ordered.FullTuple
 public import CslibFrontier.Foundations.Combinatorics.AffineDisperser.Li.SumsetExtractor
+public import CslibFrontier.Crypto.Protocols.MPC.ICSignature
 public import CslibFrontier.Computability.Circuit.Frontier.Layouts.WeightedMatching
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.ProperColoring
 public import CslibFrontier.Computability.Circuit.Simulation
