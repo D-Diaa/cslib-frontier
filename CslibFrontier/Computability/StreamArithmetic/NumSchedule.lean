@@ -255,6 +255,19 @@ private theorem budget_outerFor {α : Type} {enc : α ↪ List Bool} {S : α →
   exact finite_cases (tagEncoding := encOption (encFinite e.ScheduledNode))
     (encScheduleContext_node_budget e hp) hcase
 
+/-- The caller of a reciprocal-free expression can reconstruct every child with outer
+place zero. Such a caller does not need to store an outer place in its requests. -/
+theorem step_outer_eq_zero (he : e.NoReciprocal) (p : e.ScheduleContext)
+    (q : Option e.OperandCall) : (p.step q).outer = 0 := by
+  cases q with
+  | none => rfl
+  | some r =>
+    cases h : p.node with
+    | none => simp [step, outerFor, h]
+    | some n =>
+      simpa only [step, outerFor, h, Option.elim_some] using
+        he.outer_eq_zero n.property r.slot p.place p.outer
+
 /-- Context reconstruction uses space linear in the encoded context and request. -/
 theorem step_space (e : NumExpr ι) :
     ComputableInSpace (fun p : e.ScheduleContext × Option e.OperandCall => p.1.step p.2)

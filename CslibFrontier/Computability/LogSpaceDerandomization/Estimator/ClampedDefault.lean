@@ -41,6 +41,11 @@ inductive DefaultDigitInput where
   let z := NumExpr.maximum (.leaf .oldDefault) (.leaf .firstRank)
   .maximum (.mul (.const 1 4) u) (.minimum (.mul (.const 1 4) z) (.mul (.const 3 4) u))
 
+/-- The expression fits a numeric call band with zero outer places. -/
+theorem defaultQuarterExpr_shape :
+    defaultQuarterExpr.NoReciprocal ∧ defaultQuarterExpr.height < 32 := by
+  simp [defaultQuarterExpr, NumExpr.NoReciprocal, NumExpr.height]
+
 namespace RetentionInputDigits
 
 variable {ι : Type} (x : RetentionInputDigits ι)

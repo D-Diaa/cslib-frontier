@@ -149,6 +149,11 @@ that unit. -/
 def retentionSizeExpr (half : Bool) : NumExpr (Fin 2) :=
   if half then .add 0 1 sizeExpr (.const 0 1) else sizeExpr
 
+/-- Both size expressions fit a numeric call band with zero outer places. -/
+theorem retentionSizeExpr_shape (half : Bool) :
+    (retentionSizeExpr half).NoReciprocal ∧ (retentionSizeExpr half).height < 32 := by
+  cases half <;> simp [retentionSizeExpr, sizeExpr, NumExpr.NoReciprocal, NumExpr.height]
+
 /-- The normalized threshold inputs. The rank takes the full entry size of each representative. -/
 inductive RetentionCutoffInput where
   /-- The old default. -/
@@ -166,6 +171,15 @@ inductive RetentionCutoffInput where
 /-- The comparison cutoff in twice the input unit. It adds half of the floor to the threshold. -/
 def retentionCutoffExpr : NumExpr RetentionCutoffInput :=
   .add 0 1 retentionThresholdExpr (.add 0 1 (.leaf .floor) (.const 0 1))
+
+/-- The threshold and the buffered cutoff fit numeric call bands with zero outer places. -/
+theorem retentionThresholdExpr_shape :
+    retentionThresholdExpr.NoReciprocal ∧ retentionThresholdExpr.height < 32 := by
+  simp [retentionThresholdExpr, NumExpr.NoReciprocal, NumExpr.height]
+
+theorem retentionCutoffExpr_shape :
+    retentionCutoffExpr.NoReciprocal ∧ retentionCutoffExpr.height < 32 := by
+  simp [retentionCutoffExpr, retentionThresholdExpr, NumExpr.NoReciprocal, NumExpr.height]
 
 /-- Digits for the input row in a common unit, before taking its order statistics. -/
 structure RetentionInputDigits (ι : Type) where

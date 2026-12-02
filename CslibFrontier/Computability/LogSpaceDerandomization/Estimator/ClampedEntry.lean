@@ -45,6 +45,11 @@ inductive EntryUpdateInput where
     (.neg (.mul (.const 1 4) (.leaf .quarterDefault)))
   .add 0 1 (.maximum (.neg rad) (.minimum disp rad)) def32
 
+/-- The expression fits a numeric call band with zero outer places. -/
+theorem entryUpdateExpr_shape :
+    entryUpdateExpr.NoReciprocal ∧ entryUpdateExpr.height < 32 := by
+  simp [entryUpdateExpr, NumExpr.NoReciprocal, NumExpr.height]
+
 private theorem entryUpdateExpr_valid (a : EntryUpdateInput → ℝ)
     (h : ∀ i, |a i| ≤ 1) : entryUpdateExpr.Valid a := by
   have hexcess := NumExpr.valid_halfAdd (a := a) (x := .leaf .halfSize)

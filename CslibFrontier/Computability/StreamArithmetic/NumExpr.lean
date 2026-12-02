@@ -230,6 +230,46 @@ variable {ι : Type}
   | minimum x y => insert (.main (minimum x y)) (nodes x ∪ nodes y)
   | recip x => {.main (recip x), .half x, .prod x, .alpha x, .beta x, .suffix x} ∪ nodes x
 
+/-- The expression uses constants, leaves and arithmetic without a reciprocal. -/
+@[expose] def NoReciprocal : NumExpr ι → Prop
+  | .leaf _ | .const _ _ => True
+  | .neg x => x.NoReciprocal
+  | .add _ _ x y | .mul x y | .maximum x y | .minimum x y =>
+    x.NoReciprocal ∧ y.NoReciprocal
+  | .recip _ => False
+
+/-- Nodes of a reciprocal-free expression remain reciprocal-free expressions and
+have depth at most the height of the root. -/
+theorem NoReciprocal.node_main {e : NumExpr ι} (he : e.NoReciprocal)
+    {n : NumNode ι} (hn : n ∈ e.nodes) :
+    ∃ f : NumExpr ι, n = .main f ∧ f.NoReciprocal ∧ f.height ≤ e.height := by
+  induction e with
+  | leaf i => exact ⟨.leaf i, Set.mem_singleton_iff.mp hn, he, le_rfl⟩
+  | const p q => exact ⟨.const p q, Set.mem_singleton_iff.mp hn, he, le_rfl⟩
+  | recip x => exact he.elim
+  | neg x ih =>
+    rcases (Set.mem_insert_iff.mp hn) with rfl | hn
+    · exact ⟨.neg x, rfl, he, le_rfl⟩
+    · obtain ⟨f, hf, hfree, hle⟩ := ih he hn
+      exact ⟨f, hf, hfree, hle.trans (Nat.le_succ _)⟩
+  | add v r x y ihx ihy | mul x y ihx ihy | maximum x y ihx ihy | minimum x y ihx ihy =>
+    rcases (Set.mem_insert_iff.mp hn) with rfl | hn
+    · exact ⟨_, rfl, he, le_rfl⟩
+    · have hxy : x.NoReciprocal ∧ y.NoReciprocal := he
+      change _ ∈ x.nodes ∨ _ ∈ y.nodes at hn
+      rcases hn with hx | hy
+      · obtain ⟨f, hf, hfree, hle⟩ := ihx hxy.1 hx
+        exact ⟨f, hf, hfree, hle.trans ((Nat.le_max_left ..).trans (Nat.le_succ _))⟩
+      · obtain ⟨f, hf, hfree, hle⟩ := ihy hxy.2 hy
+        exact ⟨f, hf, hfree, hle.trans ((Nat.le_max_right ..).trans (Nat.le_succ _))⟩
+
+/-- Reciprocal-free nodes never need an outer digit place. -/
+theorem NoReciprocal.outer_eq_zero {e : NumExpr ι} (he : e.NoReciprocal)
+    {n : NumNode ι} (hn : n ∈ e.nodes) (slot : Bool) (t outer : ℕ) :
+    n.outer slot t outer = 0 := by
+  obtain ⟨f, rfl, hf, _⟩ := he.node_main hn
+  cases f <;> first | rfl | exact hf.elim
+
 /-- **An expression has finitely many nodes.** -/
 theorem finite_nodes : ∀ e : NumExpr ι, e.nodes.Finite
   | leaf _ => Set.finite_singleton _

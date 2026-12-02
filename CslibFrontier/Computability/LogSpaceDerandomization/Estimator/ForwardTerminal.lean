@@ -5293,17 +5293,29 @@ private theorem system_contribution_call_charge (l N rate : ℕ) :
           simp [hrow, hc, hg, hsel, ht']
     · exact hs.elim
 
-private def forwardTier (tier : Fin 8) : Fin 64 :=
+private def bandTier (tier : Fin 64) : Fin 2048 :=
+  ⟨32 * tier.val, by have := tier.isLt; omega⟩
+
+private theorem bandTier_strictMono : StrictMono bandTier := by
+  intro a b h
+  change a.val < b.val at h
+  change 32 * a.val < 32 * b.val
+  omega
+
+private def forwardBand (tier : Fin 8) : Fin 64 :=
   ⟨8 * tier.val, by have := tier.isLt; omega⟩
 
+private def forwardTier (tier : Fin 8) : Fin 2048 := bandTier (forwardBand tier)
+
 private theorem forwardTier_strictMono : StrictMono forwardTier := by
+  apply bandTier_strictMono.comp
   intro a b h
   change a.val < b.val at h
   change 8 * a.val < 8 * b.val
   omega
 
-private def routeTier (m : ℕ) : Route K → Fin 64
-  | .inl (.inl r) => forwardTier (r.tier m)
+private def routeBand (m : ℕ) : Route K → Fin 64
+  | .inl (.inl r) => forwardBand (r.tier m)
   | .inl (.inr _) => 63
   | .inr (.inl _) => 28
   | .inr (.inr (.inl .input, _)) => 25
@@ -5319,8 +5331,11 @@ private def routeTier (m : ℕ) : Route K → Fin 64
     | .update => 11
     | .rankOperand _ => 23
 
+private def routeTier (m : ℕ) (route : Route K) : Fin 2048 :=
+  bandTier (routeBand m route)
+
 /-- Rank the reconstructed row and the active route on the combined stack. The spacing
-between the forward tiers allows arithmetic stages to run in the same producing group. -/
+between route bands leaves room for arithmetic expression nodes in the same producing group. -/
 def Parameters.rank (i : Parameters m K) : ℕ :=
   i.forward.base.rankAt (routeTier m i.current)
 
@@ -5332,9 +5347,9 @@ private theorem Parameters.sameGroup_drop {parent child : Parameters m K}
     (hc : child.forward.base = parent.forward.base)
     (htier : routeTier m parent.current < routeTier m child.current) :
     q.slack + child.rank ≤ parent.rank := by
-  let parentLevel : RowCallLevel 64 := ⟨base.query.budget, ⟨base.query.producingGroup, hg⟩,
+  let parentLevel : RowCallLevel 2048 := ⟨base.query.budget, ⟨base.query.producingGroup, hg⟩,
     routeTier m parent.current⟩
-  let childLevel : RowCallLevel 64 := ⟨base.query.budget, ⟨base.query.producingGroup, hg⟩,
+  let childLevel : RowCallLevel 2048 := ⟨base.query.budget, ⟨base.query.producingGroup, hg⟩,
     routeTier m child.current⟩
   have hpRank : parent.rank = parentLevel.rank := by
     simp [Parameters.rank, Context.rankAt, hb, hg, parentLevel]
@@ -5385,10 +5400,10 @@ theorem system_contribution_transition (l N rate : ℕ)
   have htier : routeTier m parent.current < routeTier m child.current := by
     rcases hroute with h | ⟨op, h, _⟩
     · subst req
-      change (28 : Fin 64) < 32
+      change bandTier 28 < bandTier 32
       decide
     · subst req
-      change (28 : Fin 64) < 63
+      change bandTier 28 < bandTier 63
       decide
   have hd : r.slack + child.rank ≤ parent.rank :=
     Parameters.sameGroup_drop hb hg hclock hgroup hc htier
@@ -6023,9 +6038,9 @@ private theorem length_rowReadAsk_le (m l K N rate : ℕ) (increment : Bool) :
         routeTier m (rowInputAsk i q)
     refine ⟨hcharge, ?_⟩
     rcases hreq with h | ⟨c, h | h⟩ <;> rw [h]
-    · exact ⟨rfl, fun _ => show (25 : Fin 64) < 63 from by decide⟩
-    · exact ⟨rfl, fun _ => show (25 : Fin 64) < 27 from by decide⟩
-    · exact ⟨rfl, fun _ => show (25 : Fin 64) < 26 from by decide⟩
+    · exact ⟨rfl, fun _ => show bandTier 25 < bandTier 63 from by decide⟩
+    · exact ⟨rfl, fun _ => show bandTier 25 < bandTier 27 from by decide⟩
+    · exact ⟨rfl, fun _ => show bandTier 25 < bandTier 26 from by decide⟩
   · obtain ⟨C, hC⟩ := length_incrementAsk_le m l K N rate
     refine ⟨C, fun {i q z} hg hp hs => ?_⟩
     obtain ⟨hcharge, hreq⟩ := hC (i := i) (q := q) hg hp hs
@@ -6035,8 +6050,8 @@ private theorem length_rowReadAsk_le (m l K N rate : ℕ) (increment : Bool) :
         routeTier m (incrementAsk i q)
     refine ⟨hcharge, ?_⟩
     rcases hreq with h | ⟨c, h⟩ <;> rw [h]
-    · exact ⟨rfl, fun _ => show (27 : Fin 64) < 63 from by decide⟩
-    · exact ⟨rfl, fun _ => show (27 : Fin 64) < 28 from by decide⟩
+    · exact ⟨rfl, fun _ => show bandTier 27 < bandTier 63 from by decide⟩
+    · exact ⟨rfl, fun _ => show bandTier 27 < bandTier 28 from by decide⟩
 
 private theorem system_rowRead_transition (l N rate : ℕ) (increment : Bool)
     (henter : ∀ (a : α) (q : Request K) (waiting : List P.Frame),
@@ -6615,9 +6630,9 @@ private theorem system_previous_transition (rate : ℕ) :
       ⟨he.symm ▸ hvalid, Parameters.sameGroup_drop hb hg rfl rfl he ht⟩
     rcases hroute with h | ⟨j, h⟩ | ⟨ordinal, h⟩
     · subst req
-      exact same rfl (show (26 : Fin 64) < 56 from by decide)
+      exact same rfl (show bandTier 26 < bandTier 56 from by decide)
     · subst req
-      exact same rfl (show (26 : Fin 64) < 32 from by decide)
+      exact same rfl (show bandTier 26 < bandTier 32 from by decide)
     · subst req
       have he : child.forward.base =
           parent.forward.base.step p rounds N (previousStep (K := K) ordinal) := rfl
@@ -6629,10 +6644,10 @@ private theorem system_previous_transition (rate : ℕ) :
         rw [he]
         exact Context.row_previousStep p rounds N K _ hb hpos ordinal
       have ht := hnext target (Option.mem_def.mpr htarget)
-      let parentLevel : RowCallLevel 64 := ⟨r.query.budget, ⟨r.query.producingGroup, hg⟩,
+      let parentLevel : RowCallLevel 2048 := ⟨r.query.budget, ⟨r.query.producingGroup, hg⟩,
         routeTier m parent.current⟩
-      let childLevel : RowCallLevel 64 := ⟨target.query.budget, ⟨target.query.producingGroup, ht⟩,
-        routeTier m child.current⟩
+      let childLevel : RowCallLevel 2048 :=
+        ⟨target.query.budget, ⟨target.query.producingGroup, ht⟩, routeTier m child.current⟩
       have hp : parent.rank = parentLevel.rank := by
         simp [Parameters.rank, Context.rankAt, hb, hg, parentLevel]
       have hc : child.rank = childLevel.rank := by
@@ -6783,8 +6798,8 @@ private theorem system_clamp_transition (rate : ℕ) :
     rcases hroute with rfl | ⟨_, _, rfl⟩ <;> rfl
   have htier : routeTier m parent.current < routeTier m child.current := by
     rcases hroute with rfl | ⟨_, _, rfl⟩
-    · exact show (9 : Fin 64) < 63 from by decide
-    · exact show (9 : Fin 64) < 10 from by decide
+    · exact show bandTier 9 < bandTier 63 from by decide
+    · exact show bandTier 9 < bandTier 10 from by decide
   have hdrop : r.slack + child.rank ≤ parent.rank :=
     Parameters.sameGroup_drop hb hg rfl rfl he htier
   have htag : (encFinite sys.κ tag).length ≤ Nat.card sys.κ := (length_encFinite_lt tag).le
@@ -6994,9 +7009,9 @@ private theorem Parameters.sameGroup_kept_step (p : EstimatorParams) (rounds N :
     rw [he]
     simp [Context.step, Request.onReplay, Context.replay, Context.replayKept, hr,
       Row.kept, earlierList]
-  let parentLevel : RowCallLevel 64 := ⟨r.query.budget, ⟨r.query.producingGroup, hg⟩,
+  let parentLevel : RowCallLevel 2048 := ⟨r.query.budget, ⟨r.query.producingGroup, hg⟩,
     routeTier m parent.current⟩
-  let childLevel : RowCallLevel 64 := ⟨r.query.budget, ⟨r.query.producingGroup, hg⟩,
+  let childLevel : RowCallLevel 2048 := ⟨r.query.budget, ⟨r.query.producingGroup, hg⟩,
     routeTier m child.current⟩
   have hbudget := keptMotionContext_budget r.query (.inl o)
   have hgroup := keptMotionContext_producingGroup r.query (.inl o)
@@ -7045,15 +7060,15 @@ private theorem system_resolveUpdate_transition (rate : ℕ) :
     rcases hroute with h | ⟨o, h⟩ | ⟨c, h⟩
     · subst req
       exact ⟨hv, Parameters.sameGroup_drop hr hg rfl rfl rfl
-        (show (10 : Fin 64) < 63 from by decide)⟩
+        (show bandTier 10 < bandTier 63 from by decide)⟩
     · subst req
       refine Parameters.sameGroup_kept_step (m := m) (K := K) p rounds N hr hv o rfl ?_
       cases o
-      · exact show (10 : Fin 64) < 56 from by decide
-      · exact show (10 : Fin 64) < 16 from by decide
+      · exact show bandTier 10 < bandTier 56 from by decide
+      · exact show bandTier 10 < bandTier 16 from by decide
     · subst req
       exact Parameters.sameGroup_kept_step (m := m) (K := K) p rounds N hr hv (some c) rfl
-        (show (10 : Fin 64) < 11 from by decide)
+        (show bandTier 10 < bandTier 11 from by decide)
   have hd : 0 < r.slack := r.query.slack_pos
   have htag : (encFinite sys.κ tag).length ≤ Nat.card sys.κ := (length_encFinite_lt tag).le
   have htags : 2 * Nat.card sys.κ + 3 ≤ tags * r.slack := Nat.le_mul_of_pos_right tags hd
@@ -7108,10 +7123,10 @@ private theorem system_groupRank_transition (rate : ℕ) (threshold : Bool) :
     rcases hroute with h | ⟨c, t, h⟩
     · subst req
       exact ⟨hv, Parameters.sameGroup_drop hr hg rfl rfl rfl
-        (show (22 : Fin 64) < 63 from by decide)⟩
+        (show bandTier 22 < bandTier 63 from by decide)⟩
     · subst req
       exact Parameters.sameGroup_kept_step (m := m) (K := K) p rounds N hr hv (some c) rfl
-        (show (22 : Fin 64) < 23 from by decide)
+        (show bandTier 22 < bandTier 23 from by decide)
   have hd : 0 < r.slack := r.query.slack_pos
   have htag : (encFinite sys.κ tag).length ≤ Nat.card sys.κ := (length_encFinite_lt tag).le
   have htags : 2 * Nat.card sys.κ + 3 ≤ tags * r.slack := Nat.le_mul_of_pos_right tags hd
@@ -7245,12 +7260,12 @@ private theorem system_rankOperand_transition (rate : ℕ) :
       ⟨he.symm ▸ hv, Parameters.sameGroup_drop hr hg rfl rfl he ht⟩
     rcases hroute with h | h | h
     · subst req
-      exact same rfl (show (23 : Fin 64) < 24 from by decide)
+      exact same rfl (show bandTier 23 < bandTier 24 from by decide)
     · subst req
-      exact same rfl (show (23 : Fin 64) < 63 from by decide)
+      exact same rfl (show bandTier 23 < bandTier 63 from by decide)
     · subst req
       apply same rfl
-      cases threshold <;> exact show (23 : Fin 64) < 25 from by decide
+      cases threshold <;> exact show bandTier 23 < bandTier 25 from by decide
   have hd : 0 < r.slack := r.query.slack_pos
   have htag : (encFinite sys.κ tag).length ≤ Nat.card sys.κ := (length_encFinite_lt tag).le
   have htags : 2 * Nat.card sys.κ + 3 ≤ tags * r.slack := Nat.le_mul_of_pos_right tags hd
