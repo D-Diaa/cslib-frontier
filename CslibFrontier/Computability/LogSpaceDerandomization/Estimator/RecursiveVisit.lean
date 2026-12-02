@@ -104,6 +104,152 @@ theorem DescEndpointMap.budget_resolve {m : ℕ} {α : Type} {enc : α ↪ List 
     cases ht' : childNat m (d x).modulus (y x) j <;>
       simp [DescEndpointMap.resolve, Option.filter, hs, ht']
 
+namespace DescEndpointMap
+
+variable {m : ℕ} {C : Type}
+
+private structure ScanState (C : Type) where
+  context : C
+  modulus : ℕ
+  index : ℕ
+  endpoint : Option ℕ
+  deriving Inhabited
+
+private enc_structure encScanState (enc : C ↪ List Bool) : ScanState C where
+  context : enc, modulus : encNat, index : encNat, endpoint : (encOption encNat)
+
+/-- Local inputs to an innermost-first scan of suspended terminal checks. -/
+structure ScanInput (C : Type) where
+  /-- Registers from which the pending checks are reconstructed. -/
+  context : C
+  /-- Field modulus for the shared cursor. -/
+  modulus : ℕ
+  /-- Number of pending frames to examine. -/
+  count : ℕ
+  /-- Candidate cursor from the terminal move. -/
+  endpoint : ℕ
+
+/-- Frame the reconstruction registers, binary modulus, and binary count before the cursor. -/
+enc_structure encScanInput (enc : C ↪ List Bool) : ScanInput C where
+  context : enc, modulus : encNat, count : encNat, endpoint : encNat
+
+private def scanStep (check : C × ℕ → Option (DescEndpointMap m))
+    (s : ScanState C) : ScanState C :=
+  let next := s.endpoint.bind fun y =>
+    (check (s.context, s.index)).elim (some y) (fun d => d.resolve y)
+  { s with index := s.index + 1, endpoint := next.filter (· < s.modulus) }
+
+/-- In innermost-first order, apply the first `n` reconstructed terminal maps to `y`.
+An absent map is skipped. A rejected map or an out-of-field result rejects the entire scan.
+Only the current endpoint and the index are carried from one check to the next. -/
+def scan (check : C × ℕ → Option (DescEndpointMap m)) (ctx : C) (P n y : ℕ) : Option ℕ :=
+  ((scanStep check)^[n] ⟨ctx, P, 0, (some y).filter (· < P)⟩).endpoint
+
+private theorem scanStep_inSpace (enc : C ↪ List Bool)
+    {check : C × ℕ → Option (DescEndpointMap m)}
+    (hc : ComputableInSpace check (encPair enc encNat) (encOption encDescEndpointMap)
+      fun s => (encPair enc encNat s).length) :
+    ComputableInSpace (scanStep check) (encScanState enc) (encScanState enc)
+      fun s => (encScanState enc s).length := by
+  have hs : ComputableInSpace id (encScanState enc) (encScanState enc)
+      (fun s => (encScanState enc s).length) := of_inO ComputableInO.id'
+  have hctx := encScanState_context_budget enc hs
+  have hP := encScanState_modulus_budget enc hs
+  have hi := encScanState_index_budget enc hs
+  have hy := encScanState_endpoint_budget enc hs
+  have hd := budget_comp_linear hc (budget_prod hctx hi)
+  let fallback : DescEndpointMap m := ⟨0, ⟨0, 1, 0, 0, 0, [], []⟩, 0, [], default, none⟩
+  have hr := budget_ite (budget_optionIsSome hd)
+    (budget_resolve (budget_optionGetD fallback hd) (budget_optionGetD 0 hy)) hy
+  have hg := budget_ite (budget_boolAnd (budget_optionIsSome hy)
+    (budget_natLt (budget_optionGetD 0 hr) hP)) hr (budget_const none)
+  refine (encScanState_mk_budget enc hctx hP (budget_natSucc hi) hg).of_enc_eq ?_
+  rintro ⟨ctx, P, i, y⟩
+  cases y with
+  | none => simp [scanStep]
+  | some z =>
+    cases hd' : check (ctx, i) with
+    | none => simp [scanStep, hd', Option.filter]
+    | some d => cases hr' : d.resolve z <;> simp [scanStep, hd', hr', Option.filter]
+
+private theorem scanStep_invariant (check : C × ℕ → Option (DescEndpointMap m))
+    (ctx : C) (P y k : ℕ) :
+    let s := (scanStep check)^[k] ⟨ctx, P, 0, (some y).filter (· < P)⟩
+    s.context = ctx ∧ s.modulus = P ∧ s.index = k ∧ ∀ z ∈ s.endpoint, z < P := by
+  induction k with
+  | zero =>
+    simp only [Function.iterate_zero, id_eq, true_and, Option.mem_def]
+    intro z hz
+    exact of_decide_eq_true (Option.filter_eq_some_iff.mp hz).2
+  | succ k ih =>
+    rw [Function.iterate_succ_apply']
+    obtain ⟨hctx, hP, hi, -⟩ := ih
+    simp only [scanStep, hctx, hP, hi, true_and, Option.mem_def]
+    intro z hz
+    exact of_decide_eq_true (Option.filter_eq_some_iff.mp hz).2
+
+/-- The next frame is checked at the endpoint obtained from all the closer frames. -/
+theorem scan_succ (check : C × ℕ → Option (DescEndpointMap m)) (ctx : C) (P n y : ℕ) :
+    scan check ctx P (n + 1) y =
+      ((scan check ctx P n y).bind
+        fun z => (check (ctx, n)).elim (some z) (fun d => d.resolve z)).filter (· < P) := by
+  obtain ⟨hctx, hP, hi, -⟩ := scanStep_invariant check ctx P y n
+  rw [scan, Function.iterate_succ_apply']
+  simp only [scanStep, scan, hctx, hP, hi]
+
+/-- A scan of reconstructed maps uses space linear in the encoded context, modulus,
+length of the counter, and initial cursor. The space certificate for one reconstruction
+is used on the current index. The reconstructed maps are temporary. -/
+theorem scan_inSpace (enc : C ↪ List Bool) [Inhabited C]
+    {check : C × ℕ → Option (DescEndpointMap m)}
+    (hc : ComputableInSpace check (encPair enc encNat) (encOption encDescEndpointMap)
+      fun s => (encPair enc encNat s).length) :
+    ComputableInSpace (fun s => scan check s.context s.modulus s.count s.endpoint)
+      (encScanInput enc) (encOption encNat) fun s => (encScanInput enc s).length := by
+  have hid : ComputableInSpace id (encScanInput enc) (encScanInput enc)
+      (fun s => (encScanInput enc s).length) := of_inO ComputableInO.id'
+  have hP := encScanInput_modulus_budget enc hid
+  have hn := encScanInput_count_budget enc hid
+  have hy := encScanInput_endpoint_budget enc hid
+  have hstart := budget_ite (budget_natLt hy hP) (budget_optionSome hy) (budget_const none)
+  have hi := encScanState_mk_budget enc (encScanInput_context_budget enc hid)
+    hP (budget_const (encB := encNat) 0) hstart
+  have hrun := budget_iterate hn hi (scanStep_inSpace enc hc)
+    (B := fun s => (encScanInput enc s).length + (encNat s.modulus).length + 1)
+    (fun s k hk => ?_)
+    (.of_le_linear 2 1 fun s => by
+      simp only [encScanInput_apply, encScanInputFields, length_encPair]
+      omega)
+  · exact (encScanState_endpoint_budget enc hrun).of_enc_eq fun s => by
+      obtain ⟨ctx, P, n, y⟩ := s
+      by_cases h : y < P <;> simp [scan, Option.filter, h]
+  · obtain ⟨ctx, P, n, y⟩ := s
+    have hs : (if y < P then some y else none) = (some y).filter (· < P) := by
+      simp [Option.filter]
+    simp only [id_eq, decide_eq_true_eq, hs]
+    obtain ⟨hctx, hP, hi, hb⟩ := scanStep_invariant check ctx P y k
+    let r := (scanStep check)^[k] ⟨ctx, P, 0, (some y).filter (· < P)⟩
+    change (encScanState enc r).length ≤ (encScanInput enc ⟨ctx, P, n, y⟩).length +
+      (encNat P).length + 1
+    change k ≤ n at hk
+    change r.context = ctx at hctx
+    change r.modulus = P at hP
+    change r.index = k at hi
+    change ∀ z ∈ r.endpoint, z < P at hb
+    have hk' := length_encNat_mono hk
+    have hy' : (encOption encNat r.endpoint).length ≤ (encNat P).length + 1 := by
+      cases hz : r.endpoint with
+      | none => simp [encOption_none]
+      | some z =>
+        have h := length_encNat_mono (Nat.le_of_lt (hb z (by simpa only [Option.mem_def] using hz)))
+        simp only [encOption_some, List.length_cons]
+        omega
+    simp only [encScanState_apply, encScanStateFields, encScanInput_apply, encScanInputFields,
+      length_encPair, hctx, hP, hi]
+    omega
+
+end DescEndpointMap
+
 /-- Operations used by a restoring descriptor endpoint test on a shared cursor. -/
 structure DescriptorVisitOracle (m K : ℕ) (S R : Type) where
   /-- Read the current cursor. -/

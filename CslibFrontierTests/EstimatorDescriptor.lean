@@ -440,6 +440,16 @@ example :
       omega)
   simpa [columnScoreDigits, read] using h
 
+-- Two copy completions must run from the innermost frame outward. The outer completion
+-- rejects at the modulus boundary even though the inner one succeeds.
+example :
+    let check (P : ℕ) (q : Unit × ℕ) : Option (DescEndpointMap 3) :=
+      some ⟨P, storedBin.frame, 0, [], env, some (if q.2 = 0 then 1 else 2)⟩
+    DescEndpointMap.scan (check 7) () 7 2 0 = some 6 ∧
+      DescEndpointMap.scan (check 6) () 6 1 0 = some 1 ∧
+      DescEndpointMap.scan (check 6) () 6 2 0 = none := by
+  decide
+
 -- The budget bound is strict. An open bin takes the plain row branch.
 example :
     storedBin.estimateRequest 3 3 1 80 env 0 4 = none ∧
