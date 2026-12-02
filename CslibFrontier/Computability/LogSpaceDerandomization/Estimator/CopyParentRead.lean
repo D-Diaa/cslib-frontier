@@ -17,6 +17,8 @@ import Mathlib.Tactic.DeriveFintype
 A copy can ask its parent for a digit or a port test without storing the source cursor.
 It enters through its source symbol, reads the answer at the parent, and appends the same
 source symbol to restore the cursor. A rejected entry needs no parent answer.
+For terminal motion, a successful child can return directly at its destination. On failure
+the child leaves the cursor at the source parent, so the same restore request applies.
 
 ## Main results
 
@@ -60,29 +62,36 @@ private instance {R : Type} [Finite R] : Finite (Phase R) :=
 
 private def reply {R : Type} (fallback : R) : Answer R → R := Sum.elim (fun _ => fallback) id
 
-private def view {R : Type} (fallback : R) :
+private def view {R : Type} (fallback : R) (restoreAfter : R → Bool) :
     Phase R × Option (Answer R) → (Phase R × Request) ⊕ R
   | (.start, _) => .inl (.entered, .enter)
   | (.entered, some (.inl true)) => .inl (.reading, .read)
   | (.entered, _) => .inr fallback
-  | (.reading, some a) => .inl (.restoring (reply fallback a), .restore)
+  | (.reading, some a) =>
+    let result := reply fallback a
+    if restoreAfter result then .inl (.restoring result, .restore) else .inr result
   | (.reading, none) => .inr fallback
   | (.restoring result, _) => .inr result
 
-private def script {R : Type} (fallback : R) : Script Request (Answer R) R :=
+private def script {R : Type} (fallback : R) (restoreAfter : R → Bool) :
+    Script Request (Answer R) R :=
   .ask .enter fun
-    | .inl true => .ask .read fun a => .ask .restore fun _ => .ret (reply fallback a)
+    | .inl true => .ask .read fun a =>
+      let r := reply fallback a
+      if restoreAfter r then .ask .restore fun _ => .ret r else .ret r
     | _ => .ret fallback
 
-/-- Read a finite answer at the parent and then restore the cursor. -/
-noncomputable def proc {R : Type} [Finite R] (fallback : R) :
+/-- Read a finite answer at the parent. By default, restore the cursor afterward. A terminal
+caller may use the answer to decide whether to restore. -/
+noncomputable def proc {R : Type} [Finite R] (fallback : R)
+    (restoreAfter : R → Bool := fun _ => true) :
     Proc encUnit (encFinite Request) (encFinite (Answer R)) (encFinite R) where
   Z := Phase R
   enc := encFinite _
   start _ := .start
-  view x := view fallback x.2
-  script _ := script fallback
-  Saves _ z q := ∃ state, view fallback state = .inl (z, q)
+  view x := view fallback restoreAfter x.2
+  script _ := script fallback restoreAfter
+  Saves _ z q := ∃ state, view fallback restoreAfter state = .inl (z, q)
   Res _ _ := True
   start_space := budget_const _
   view_space := of_finite _
@@ -92,20 +101,29 @@ noncomputable def proc {R : Type} [Finite R] (fallback : R) :
     rintro (accepted | _)
     · cases accepted
       · rfl
-      · exact ⟨.reading, rfl, ⟨(.entered, some (.inl true)), rfl⟩, fun a =>
-          ⟨.restoring (reply fallback a), rfl, ⟨(.reading, some a), rfl⟩, fun _ => rfl⟩⟩
+      · refine ⟨.reading, rfl, ⟨(.entered, some (.inl true)), rfl⟩, fun a => ?_⟩
+        dsimp only
+        by_cases h : restoreAfter (reply fallback a)
+        · rw [ite_eq_left h]
+          have hv : view fallback restoreAfter (.reading, some a) =
+              .inl (.restoring (reply fallback a), .restore) := by
+            simp only [view, h, ↓reduceIte]
+          exact ⟨.restoring (reply fallback a), hv, ⟨(.reading, some a), hv⟩, fun _ => rfl⟩
+        · rw [ite_eq_right h]
+          simp only [Script.Follows, view, h, Bool.false_eq_true, ↓reduceIte]
     · rfl
   all := by
     have h (q : Script Request (Answer R) R) : q.All (fun _ => True) := by
       induction q with
       | pure => trivial
       | liftBind _ _ ih => exact ih
-    exact fun _ => h (script fallback)
+    exact fun _ => h (script fallback restoreAfter)
 
 /-- The saved frame and child request have fixed finite size. -/
-theorem proc_lengths {R : Type} [Finite R] (fallback : R) :
-    ∃ C : ℕ, ∀ (z : (proc fallback).Z) (q : Request),
-      ((proc fallback).enc z).length + (encFinite Request q).length ≤ C :=
+theorem proc_lengths {R : Type} [Finite R] (fallback : R)
+    (restoreAfter : R → Bool := fun _ => true) :
+    ∃ C : ℕ, ∀ (z : (proc fallback restoreAfter).Z) (q : Request),
+      ((proc fallback restoreAfter).enc z).length + (encFinite Request q).length ≤ C :=
   ⟨Nat.card (Phase R) + Nat.card Request, fun z q =>
     Nat.add_le_add (length_encFinite_lt (α := Phase R) z).le (length_encFinite_lt q).le⟩
 
@@ -116,7 +134,26 @@ def oracle {S R : Type} (enter : S → Bool × S) (read : S → R × S) (restore
   | .read, s => (.inr (read s).1, (read s).2)
   | .restore, s => (.inl true, restore s)
 
-/-- On success the run returns the parent operation's answer after applying the restoration. -/
+/-- On accepted entry the run returns the parent operation's answer. The configured predicate
+determines whether the procedure restores the cursor before returning. -/
+theorem run_proc_if {S R : Type} [Finite R] (fallback : R) (restoreAfter : R → Bool)
+    (enter : S → Bool × S)
+    (read : S → R × S) (restore : S → S) (s : S) :
+    ((proc fallback restoreAfter).script ()).run (oracle enter read restore) s =
+      if (enter s).1 then
+        let r := read (enter s).2
+        (r.1, if restoreAfter r.1 then restore r.2 else r.2)
+      else (fallback, (enter s).2) := by
+  cases he : enter s with
+  | mk accepted z =>
+    cases accepted
+    · simp only [proc, script, Script.run_ask, Script.run_ret, oracle, he,
+        Bool.false_eq_true, ↓reduceIte]
+    · by_cases hr : restoreAfter (read z).1 <;>
+        simp only [proc, script, Script.run_ask, Script.run_ret, oracle, he, reply,
+          Sum.elim_inr, id_eq, hr, ↓reduceIte, Bool.false_eq_true]
+
+/-- Restore the cursor unconditionally after an accepted parent read. -/
 theorem run_proc {S R : Type} [Finite R] (fallback : R) (enter : S → Bool × S)
     (read : S → R × S) (restore : S → S) (s : S) :
     ((proc fallback).script ()).run (oracle enter read restore) s =
@@ -124,10 +161,8 @@ theorem run_proc {S R : Type} [Finite R] (fallback : R) (enter : S → Bool × S
         let r := read (enter s).2
         (r.1, restore r.2)
       else (fallback, (enter s).2) := by
-  cases h : enter s with
-  | mk accepted z =>
-    cases accepted <;> simp only [proc, script, Script.run_ask, Script.run_ret, oracle, h,
-      ↓reduceIte, Bool.false_eq_true, reply, Sum.elim_inr, id_eq]
+  simpa using
+    run_proc_if fallback (fun _ => true) enter read restore s
 
 /-- The guarded digit at a copy vertex, from a digit function evaluated at its parent. -/
 @[expose] def digit {m : ℕ} (i : Fin (m + 1)) (atParent : ℕ → Dig) (x : ℕ) : Dig :=

@@ -389,6 +389,73 @@ theorem copyVisit_runsTo {R : Type} [Fintype R] (fallback : R)
   rw [restoringVisit, hk, restoringCopyVisit]
   exact (CopyParentRead.proc fallback).runsTo_raw () _ s
 
+/-- Follow a copy line to its terminal cursor. The child operation applies the supplied
+endpoint map at its terminal, and returns to the source parent if the endpoint is absent
+or the map rejects it. Only a rejected child triggers the source-symbol restoration. -/
+noncomputable def copyTerminal (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3)
+    (advance : RowCallData m → DescEndpointMap m → ℕ → Bool × ℕ) (x : ℕ) : Bool × ℕ :=
+  ((CopyParentRead.proc false (!·)).script ()).run
+    (D.copyVisitOracle false p τ rounds N M d P σ id (fun y _ => y) advance) x
+
+/-- The native copy phases realize the terminal operation with a Boolean reply. The frame
+contains neither the source cursor nor the reconstructed child call. -/
+theorem copyTerminal_runsTo (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3)
+    (advance : RowCallData m → DescEndpointMap m → ℕ → Bool × ℕ) (x : ℕ) :
+    let k := CopyParentRead.proc false (!·)
+    k.raw.RunsTo () (D.copyVisitOracle false p τ rounds N M d P σ id (fun y _ => y) advance)
+      (k.start (), none) x (D.copyTerminal p τ rounds N M d P σ advance x) :=
+  (CopyParentRead.proc false (!·)).runsTo_raw () _ x
+
+/-- Copy terminal motion agrees with the recursive endpoint lookup, including restoration
+on rejected projection or child motion. The guarded child interprets the endpoint map at its
+destination and leaves its own source unchanged on rejection. -/
+theorem copyTerminal_eq_recursiveVisit (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3)
+    (lookup : RowCallData m → ℕ → Option ℕ)
+    (advance : RowCallData m → DescEndpointMap m → ℕ → Bool × ℕ)
+    (hadvance : ∀ row resolve parent, advance row resolve parent =
+      ((lookup row parent).bind resolve.resolve).elim (false, parent) (fun y => (true, y)))
+    {i j : Fin (m + 1)} (hk : D.kind = .copy i j) {x : ℕ} (hx : x < P) :
+    D.copyTerminal p τ rounds N M d P σ advance x =
+      (D.recursiveVisit p τ rounds N M d P σ lookup x).elim (false, x) (fun y => (true, y)) := by
+  by_cases hp : D.right % N = 0
+  · cases hv : D.visitPrelude p τ M d P σ x with
+    | none => simp [copyTerminal, copyVisitOracle, copyVisitEntry, CopyParentRead.run_proc_if,
+        recursiveVisit, hk, hp, hv]
+    | some v =>
+      cases hf : D.firstRowCall p τ rounds N M d P σ with
+      | none => simp [copyTerminal, copyVisitOracle, copyVisitEntry, CopyParentRead.run_proc_if,
+          recursiveVisit, recursiveEndpoint, hk, hp, hv, hf]
+      | some first =>
+        have hctx := D.visitContext_eq_some_of_visitPrelude hv
+        rcases he : copyEnter m i x with ⟨accepted, parent⟩
+        cases accepted
+        · simp [copyTerminal, copyVisitOracle, copyVisitEntry, CopyParentRead.run_proc_if,
+            recursiveVisit, recursiveEndpoint, hk, hp, hv, hf, he]
+        · have hb := (copyEnter_eq_true_iff_copyComplete hx).mp he
+          simp only [copyTerminal, copyVisitOracle, copyVisitEntry, CopyParentRead.run_proc_if,
+            copyVisitRead, copyVisitRestore, recursiveVisit, recursiveEndpoint, id_eq, hk, hp,
+            hv, hf, he, hctx, decide_true, Option.isSome_some, Bool.and_self, ↓reduceIte,
+            ne_eq, not_true_eq_false, bind, Option.bind_some, Option.elim_some]
+          rw [hadvance]
+          cases hl : lookup first parent with
+          | none => simp [hb]
+          | some y =>
+            cases hy : childNat m P y j with
+            | none => simp [endpointMap, DescEndpointMap.resolve, hy, hb]
+            | some z =>
+              simp only [Option.bind_some, endpointMap, DescEndpointMap.resolve, hy]
+              generalize (some z).filter
+                (τ.frame.terminalFits P m v.terminalExponent v.word σ) = target
+              cases target with
+              | none => simp [hb]
+              | some y => rfl
+  · cases D.visitPrelude p τ M d P σ x <;>
+      simp [copyTerminal, copyVisitOracle, copyVisitEntry, CopyParentRead.run_proc_if,
+        recursiveVisit, recursiveEndpoint, *]
+
 /-- The recursive visit acts once at the accepted endpoint and restores the source cursor.
 On rejection the observation and fallback are returned unchanged. -/
 theorem restoringVisit_spec {R C : Type} [Fintype R] (fallback : R)

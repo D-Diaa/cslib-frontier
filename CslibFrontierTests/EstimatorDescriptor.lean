@@ -356,6 +356,20 @@ example :
   rw [CopyParentRead.run_proc, CopyParentRead.run_proc]
   exact ⟨rfl, rfl⟩
 
+-- A successful terminal move keeps the completed target. A rejection at the parent
+-- appends the source symbol again.
+example :
+    let enter := copyEnter 3 (1 : Fin 4)
+    let restore z := (copyComplete 3 12 (1 : Fin 4) z).2
+    let k := CopyParentRead.proc false (!·)
+    (k.script ()).run (CopyParentRead.oracle enter (fun _ => (true, 10)) restore) 5 =
+      (true, 10) ∧
+    (k.script ()).run (CopyParentRead.oracle enter (fun z => (false, z)) restore) 5 =
+      (false, 5) := by
+  dsimp only
+  rw [CopyParentRead.run_proc_if, CopyParentRead.run_proc_if]
+  exact ⟨rfl, rfl⟩
+
 -- A detector inherits the copy row's source suffix, stage and earlier clock.
 example :
     let row : RowCallData 3 := ⟨{ storedBin with
