@@ -3201,6 +3201,7 @@ public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem
 public import CslibFrontier.Computability.PolyTime.CSP.Gadget.Size
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxQuery.Step
 public import CslibFrontier.Computability.Circuit.Frontier.Layouts.Cubic
+public import CslibFrontier.Crypto.Computational.CamenischLysyanskayaSig
 public import CslibFrontier.Computability.QueryComplexity.SensitivitySeparation.Internal.TournamentCounts
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Substitution.CopyOccurrences
 public import CslibFrontier.Probability.BitString.CoinFlips
