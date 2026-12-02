@@ -9,9 +9,11 @@ module
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CandidateScan
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTerminalProc
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTour
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcAnswer
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcGuard
@@ -25,8 +27,9 @@ retained-list scan at positive clock and rejects at clock zero, where `estimates
 an empty support.
 
 The local frames use compact requests. The row query comes from context reconstruction, and
-a missing query stops the procedure at its current cursor. Retention tests, paired moves, and
-the exact descriptors are supplied as leaves.
+a missing query stops the procedure at its current cursor. The exact leaf reads the
+base edge and checks the pending terminal maps. Retention tests and local recursive
+descriptor operations are supplied separately.
 
 ## Main results
 
@@ -41,7 +44,7 @@ noncomputable section
 
 namespace Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal
 
-open Cslib.LogSpaceEstimation Cslib.Probability Cslib.RowCompression
+open Cslib.Complexity Cslib.LogSpaceEstimation Cslib.Probability Cslib.RowCompression
   Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
 
 /-- Requests that enter a row or choose its first operation. -/
@@ -835,64 +838,259 @@ private theorem ReplayBound.length_le {root c : Context m} {rounds depth width :
       length_encPair, encUnary_apply, List.length_replicate]
     omega
 
-/-- Run kept selections and recursive terminal descriptors on a common stack. The
-remaining leaves implement retention, paired moves, and the exact descriptors.
-Replay uses space linear in the encoded stack and logarithmic in the read-only input. -/
-def system {α State : Type} (m l K N rounds : ℕ) (p : EstimatorParams)
-    (encA : α ↪ List Bool) (encState : State ↪ List Bool)
+/-- Reconstruct the controller parameters from the active request and saved frames. The
+budget is linear in the stack length and in the workspace of the initializer. -/
+theorem reconstruct_inSpace {α : Type} (m l K N rounds : ℕ) (p : EstimatorParams)
+    (encA : α ↪ List Bool) (init : α → Context m) {workspace : α → ℕ}
+    (hinit : ComputableInSpace init encA encContext workspace)
+    (hlog : (fun a => Nat.log2 (encA a).length) ≼ workspace)
+    (depth : ℕ) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ a, (init a).ValidEnvironment) (hgroup : ∀ a, (init a).ValidGroup)
+    (hkind : ∀ a, ∀ r ∈ (init a).row, r.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (ProcSystem.reconstruct init (fun c q => c.step p rounds N q))
+      (encPair (encStack m l K N) encA) encContext
+      (fun s => (encStack m l K N s.1).length + workspace s.2) := by
+  let S := Stack m l K N × α
+  let B := fun s : S => (encStack m l K N s.1).length + workspace s.2
+  let width := fun s : S =>
+    (encStack m l K N s.1).length + (encContext (init s.2)).length + (encNat N).length
+  let W := fun s : S => replayWidth (init s.2) depth (width s)
+  let Inv := fun (s : S) (c : Context m) => ReplayBound (init s.2) rounds depth (width s) c
+  have hStack : (fun s : S => (encStack m l K N s.1).length) ≼ B :=
+    .of_le fun _ => Nat.le_add_right _ _
+  have hSpace : (fun s : S => workspace s.2) ≼ B := .of_le fun _ => Nat.le_add_left _ _
+  have hLog := (hlog.comp (Prod.snd : S → α)).trans hSpace
+  refine ProcSystem.reconstruct_invariant (B := B) (Inv := Inv) (W := W)
+    hinit (step_inSpace p rounds N) (hStack.add hLog) hSpace
+    ?_ ?_ (fun _ _ h => h.length_le) ?_
+  · intro s
+    refine ⟨rfl, rfl, le_rfl, henv s.2, hgroup s.2, hkind s.2, ?_⟩
+    intro r hr
+    have he : (init s.2).row = some r := Option.mem_def.mp hr
+    simp only [width, encContext_apply, encContextFields, he, encOption_some, List.length_cons,
+      encRow_apply, encRowFields, encKeptVisitInput_apply, encKeptVisitInputFields,
+      length_encPair]
+    omega
+  · intro active waiting a f p' hf h
+    have hf' : (encRequest K f.1).length ≤ (encStack m l K N (active, waiting)).length :=
+      (length_le_encPair_left _ _ f).trans
+        ((length_le_encList_of_mem _ hf).trans
+          (length_le_encPair_right _ _ (active, waiting)))
+    exact h.step p f.1 hN hdepth (by dsimp only [width]; omega)
+      (by dsimp only [width]; omega)
+  · have hLen : (fun s : S => (encContext (init s.2)).length) ≼ B :=
+      (hinit.length_le.comp Prod.snd).trans_le fun _ => Nat.le_add_left _ _
+    have hWidth : width ≼ B := (hStack.add hLen).add (.const _ _)
+    have hAllow : (fun s : S => (init s.2).frameAllowance) ≼ B :=
+      (BigOLe.of_le fun s : S => (init s.2).frameAllowance_le).trans
+        (hLen.const_mul (RowTaskData.frameRate m + 1))
+    exact (((hAllow.const_mul 28).add (hLen.const_mul 292)).add (.const _ _)).add hWidth
+      |>.add (.const _ _)
+
+private abbrev ReplayRoot (m rounds depth : ℕ) :=
+  {c : Context m // c.ValidEnvironment ∧ c.ValidGroup ∧ c.KindBound rounds depth}
+
+private abbrev encReplayRoot (m rounds depth : ℕ) : ReplayRoot m rounds depth ↪ List Bool :=
+  (Function.Embedding.subtype _).trans encContext
+
+private instance (m rounds depth : ℕ) : Inhabited (ReplayRoot m rounds depth) :=
+  ⟨⟨⟨2, 0, none⟩, ⟨Nat.prime_two, by simp⟩, by simp [Context.ValidGroup],
+    by simp [Context.KindBound]⟩⟩
+
+private instance (K : ℕ) : Inhabited (Request K) := ⟨.row .enter⟩
+
+private def ReplayRoot.step (p : EstimatorParams) {N depth rounds : ℕ}
+    (hdepth : 20 + 8 * rounds ≤ depth) (c : ReplayRoot m rounds depth) (q : Request K) :
+    ReplayRoot m rounds depth :=
+  ⟨c.val.step p rounds N q, c.val.validEnvironment_step p rounds N q c.property.1,
+    c.val.validGroup_step p rounds N q c.property.2.1,
+    c.val.kindBound_step p rounds N depth q hdepth c.property.2.2⟩
+
+private theorem ReplayRoot.reconstruct_val {Z : Type} (p : EstimatorParams)
+    {N rounds depth : ℕ} (hdepth : 20 + 8 * rounds ≤ depth)
+    (root : ReplayRoot m rounds depth) (q : Request K) (waiting : List (Request K × Z)) :
+    (ProcSystem.reconstruct id (ReplayRoot.step p (N := N) hdepth) ((q, waiting), root)).val =
+      ProcSystem.reconstruct Subtype.val (fun c q => c.step p rounds N q) ((q, waiting), root) := by
+  induction waiting generalizing q with
+  | nil => rfl
+  | cons f waiting ih =>
+    rw [ProcSystem.reconstruct_cons, ProcSystem.reconstruct_cons]
+    change (ProcSystem.reconstruct id (ReplayRoot.step p (N := N) hdepth)
+        ((f.1, waiting), root)).val.step p rounds N q = _
+    rw [ih]
+
+private theorem rootReplay_inSpace (m l K N rounds depth : ℕ) (p : EstimatorParams)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
+    let er := encReplayRoot m rounds depth
+    let es := encPair (encStack m l K N) er
+    ComputableInSpace (ProcSystem.reconstruct id (ReplayRoot.step p (N := N) hdepth))
+      es er fun s => (es s).length := by
+  let er := encReplayRoot m rounds depth
+  let es := encPair (encStack m l K N) er
+  have hc : ComputableInSpace Subtype.val er (encContext (m := m)) (fun s => (er s).length) :=
+    (budget_id (enc := er) (.refl _)).of_enc_eq fun _ => rfl
+  have h := reconstruct_inSpace m l K N rounds p er Subtype.val hc
+    (.of_le fun s => Nat.log2_le_self (er s).length) depth hN hdepth
+    (fun s => s.property.1) (fun s => s.property.2.1) (fun s => s.property.2.2)
+  refine (h.mono_le (fun s => ?_)).of_enc_eq fun ⟨⟨q, waiting⟩, root⟩ =>
+    congrArg encContext (ReplayRoot.reconstruct_val p hdepth root q waiting)
+  simp only [er, length_encPair]
+  omega
+
+private def Row.exactContext (r : Row m) (c : Context m) : DescriptorTour.LeafContext m :=
+  ⟨r.task, c.roof, r.query.budget, r.slack, c.modulus, r.environment⟩
+
+private theorem budget_exactContext {α : Type} {enc : α ↪ List Bool} {B : α → ℕ}
+    {ctx : α → Context m} {row : α → Row m}
+    (hc : ComputableInSpace ctx enc encContext B) (hr : ComputableInSpace row enc encRow B) :
+    ComputableInSpace (fun x => (row x).exactContext (ctx x))
+      enc DescriptorTour.encLeafContext B := by
+  have hclock := encKeptVisitInput_budget_budget (encRow_query_budget hr)
+  have hg := encKeptVisitInput_producingGroup_budget (encRow_query_budget hr)
+  have hd := budget_groupSlack (budget_unaryToNat hclock) hg
+  have hlen := hclock.length_le
+  simp only [encUnary_apply, List.length_replicate] at hlen
+  have hs : (fun x => (row x).slack) ≼ B :=
+    (BigOLe.of_le fun _ => dyadicSlack_groups_le _ _).trans (hlen.add (.const 1 _))
+  have hu : ComputableInSpace id encNat encUnary id := of_inO ComputableInO.natToUnary
+  have hdu := budget_comp hu hd hs
+  exact DescriptorTour.encLeafContext_mk_budget (encRow_task_budget hr)
+    (encContext_roof_budget hc) (budget_unaryToNat hclock) hdu
+    (encContext_modulus_budget hc) (encRow_environment_budget hr)
+
+private def numberedRequest : Request K → Bool
+  | .kept (.inr (.inr _)) => true
+  | _ => false
+
+private theorem numberedRequest_inSpace (K : ℕ) :
+    ComputableInSpace numberedRequest (encRequest K) encBool
+      (fun q => (encRequest K q).length) := by
+  have hk := sumElim (budget_const (encIn := encOption encNat) (encB := encBool) false)
+    (sumElim (budget_const (encIn := encNat) false) (budget_const (encIn := encNat) true))
+  let e := encSum (encFinite (DescriptorTerminal.Request K)) (encFinite RowAction)
+  refine (budget_comp_linear (sumElim hk (budget_const (encIn := e) false))
+    (requestRepr_inSpace K)).of_enc_eq ?_
+  rintro (q | q | a)
+  · rcases q with q | q | q <;> rfl
+  · rfl
+  · rfl
+
+section ExactLeaf
+
+variable {α : Type} {encA : α ↪ List Bool} (F : PairedTimeLayerFamily encA)
+  (m l K N rounds depth : ℕ) (p : EstimatorParams) (init : α → Context m)
+  (hdepth : 20 + 8 * rounds ≤ depth)
+  (henv : ∀ a, (init a).ValidEnvironment) (hgroup : ∀ a, (init a).ValidGroup)
+  (hkind : ∀ a, ∀ r ∈ (init a).row, r.task.kind.depth rounds ≤ depth)
+
+/-- Interpret a numbered exact descriptor in the reconstructed row. A successful visit
+passes through the pending endpoint maps before returning. A missing row, a rejected
+edge, or a request for another leaf leaves the cursor at its original source. -/
+def exactLeaf (v : (Stack m l K N × ℕ) × α) : DescriptorTerminal.Reply K × ℕ :=
+  let ((stack, x), a) := v
+  let c := ProcSystem.reconstruct init (fun c q => c.step p rounds N q) (stack, a)
+  if numberedRequest stack.1 then
+    c.row.elim (terminal false, x) fun row =>
+      let root : ReplayRoot m rounds depth := ⟨init a, henv a, hgroup a, hkind a⟩
+      let r := DescriptorTour.guardedExactTerminal F a p N
+        (ReplayRoot.step p (N := N) hdepth) (fun q => !q.keepsScope)
+        (fun (c, q) => c.val.endpointCheck p rounds N q)
+        (stack, root) (row.exactContext c) row.query.ordinal x
+      (terminal r.1, r.2)
+  else (terminal false, x)
+
+/-- The forward exact leaf reconstructs row parameters and checks pending endpoint maps
+in the common space of the encoded stack, cursor, and read-only input. -/
+theorem exactLeaf_inSpace (hN : 0 < N)
+    (hinit : ComputableInSpace init encA encContext fun a => Nat.log2 (encA a).length) :
+    ComputableInSpace (exactLeaf F m l K N rounds depth p init hdepth henv hgroup hkind)
+      (encPair (encLeafInput m l K N encNat) encA)
+      (encPair (encFinite (DescriptorTerminal.Reply K)) encNat)
+      (fun v => (encLeafInput m l K N encNat v.1).length + Nat.log2 (encA v.2).length) := by
+  let e := encLeafInput m l K N encNat
+  let E := encPair e encA
+  let S := fun v : (Stack m l K N × ℕ) × α => (e v.1).length + Nat.log2 (encA v.2).length
+  have hcover : CoversContext e encA S := .refl _
+  have hinput : (fun v : (Stack m l K N × ℕ) × α => Nat.log2 (encA v.2).length) ≼ S :=
+    .of_le fun _ => Nat.le_add_left _ _
+  have regs := budget_registers hcover
+  have hpar := budget_let (S := fun a => Nat.log2 (encA a).length) regs.fst'
+    (reconstruct_inSpace m l K N rounds p encA init hinit (.refl _) depth hN hdepth
+      henv hgroup hkind) hcover hinput
+  let rootEnc := encReplayRoot m rounds depth
+  have hr : ComputableInSpace (fun v : (Stack m l K N × ℕ) × α =>
+      (⟨init v.2, henv v.2, hgroup v.2, hkind v.2⟩ : ReplayRoot m rounds depth))
+      E rootEnc S := (budget_ofInput hinit hcover hinput).of_enc_eq fun _ => rfl
+  have hrp := rootReplay_inSpace m l K N rounds depth p hN hdepth
+  have hstop := budget_boolNot (keepsScope_inSpace K)
+  have hc := (endpointCheck_inSpace (K := K) (m := m) p rounds N).of_encIn_eq
+    (encIn' := encPair rootEnc (encRequest K))
+    (fun s : ReplayRoot m rounds depth × Request K => (s.1.val, s.2)) (fun _ => rfl)
+  have hguard := DescriptorTour.guardedExactTerminal_inSpace F p N hrp hstop hc
+  have hor := encContext_row_budget hpar
+  have hrow := budget_optionGetD (emptyRow m) hor
+  have hreg := budget_prod (budget_exactContext hpar hrow)
+    (budget_prod (encKeptVisitInput_ordinal_budget (encRow_query_budget hrow)) regs.snd')
+  have hrun := budget_let (S := fun a => Nat.log2 (encA a).length)
+    (budget_prod hreg (budget_prod regs.fst' hr)) hguard hcover hinput
+  have hnumber := budget_comp_linear (numberedRequest_inSpace K) regs.fst'.fst'
+  have hvalid := budget_boolAnd hnumber (budget_optionIsSome hor)
+  have hbit := budget_finite (encC := encFinite (DescriptorTerminal.Reply K)) terminal hrun.fst'
+  have hresult := budget_prod hbit hrun.snd'
+  refine (budget_ite hvalid hresult
+    (budget_prod (budget_const (terminal (K := K) false)) regs.snd')).of_enc_eq ?_
+  rintro ⟨⟨stack, x⟩, a⟩
+  cases hq : numberedRequest stack.1 <;>
+    cases hc : (ProcSystem.reconstruct init (fun c q => c.step p rounds N q) (stack, a)).row <;>
+      simp [exactLeaf, hq, hc]
+
+end ExactLeaf
+
+/-- Run kept selections and recursive terminal descriptors on a common stack. The exact leaf
+uses the input family's base edge and leaves the shared memory alone. The caller supplies
+retention tests and the local guards and moves of recursive descriptors. -/
+def system {α Memory : Type} (m l K N rounds : ℕ) (p : EstimatorParams)
+    (encA : α ↪ List Bool) (encMemory : Memory ↪ List Bool) (F : PairedTimeLayerFamily encA)
     (init : α → Context m)
     (hinit : ComputableInSpace init encA encContext fun a => Nat.log2 (encA a).length)
     (depth : ℕ) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
     (henv : ∀ a, (init a).ValidEnvironment) (hgroup : ∀ a, (init a).ValidGroup)
     (hkind : ∀ a, ∀ r ∈ (init a).row, r.task.kind.depth rounds ≤ depth)
-    (read : (Stack m l K N × State) × α → DescriptorTerminal.Reply K × State)
-    (hread : ComputableInSpace read (encPair (encLeafInput m l K N encState) encA)
-      (encPair (encFinite (DescriptorTerminal.Reply K)) encState) fun s =>
-        (encLeafInput m l K N encState s.1).length + Nat.log2 (encA s.2).length) :
+    (read : (Stack m l K N × ℕ × Memory) × α → DescriptorTerminal.Reply K × ℕ × Memory)
+    (hread : ComputableInSpace read (encPair (encLeafInput m l K N (encPair encNat encMemory)) encA)
+      (encPair (encFinite (DescriptorTerminal.Reply K)) (encPair encNat encMemory)) fun s =>
+        (encLeafInput m l K N (encPair encNat encMemory) s.1).length +
+          Nat.log2 (encA s.2).length) :
     ProcSystem encA (encContext (m := m)) (encRequest K)
-      (encFinite (DescriptorTerminal.Reply K)) encState :=
+      (encFinite (DescriptorTerminal.Reply K)) (encPair encNat encMemory) :=
   { κ := Kind
     finite := inferInstance
     kind := kind m
     proc := controller m l K N
     par := ProcSystem.reconstruct init (fun c q => c.step p rounds N q)
-    leaf := read
+    leaf := fun v =>
+      let ((stack, x, memory), a) := v
+      if numberedRequest stack.1 then
+        let r := exactLeaf F m l K N rounds depth p init hdepth henv hgroup hkind ((stack, x), a)
+        (r.1, r.2, memory)
+      else read v
     kind_space := kind_inSpace m K
-    par_space := by
-      let S := Stack m l K N × α
-      let B := fun s : S => (encStack m l K N s.1).length + Nat.log2 (encA s.2).length
-      let width := fun s : S =>
-        (encStack m l K N s.1).length + (encContext (init s.2)).length + (encNat N).length
-      let W := fun s : S => replayWidth (init s.2) depth (width s)
-      let Inv := fun (s : S) (c : Context m) => ReplayBound (init s.2) rounds depth (width s) c
-      refine ProcSystem.reconstruct_invariant (B := B) (Inv := Inv) (W := W)
-        hinit (step_inSpace p rounds N) (.refl _) (.of_le fun _ => Nat.le_add_left _ _)
-        ?_ ?_ (fun _ _ h => h.length_le) ?_
-      · intro s
-        refine ⟨rfl, rfl, le_rfl, henv s.2, hgroup s.2, hkind s.2, ?_⟩
-        intro r hr
-        have he : (init s.2).row = some r := Option.mem_def.mp hr
-        simp only [width, encContext_apply, encContextFields, he, encOption_some, List.length_cons,
-          encRow_apply, encRowFields, encKeptVisitInput_apply, encKeptVisitInputFields,
-          length_encPair]
-        omega
-      · intro active waiting a f p' hf h
-        have hf' : (encRequest K f.1).length ≤ (encStack m l K N (active, waiting)).length :=
-          (length_le_encPair_left _ _ f).trans
-            ((length_le_encList_of_mem _ hf).trans
-              (length_le_encPair_right _ _ (active, waiting)))
-        exact h.step p f.1 hN hdepth (by dsimp only [width]; omega)
-          (by dsimp only [width]; omega)
-      · have hStack : (fun s : S => (encStack m l K N s.1).length) ≼ B :=
-          .of_le fun _ => Nat.le_add_right _ _
-        have hLen : (fun s : S => (encContext (init s.2)).length) ≼ B :=
-          (hinit.length_le.comp Prod.snd).trans_le fun _ => Nat.le_add_left _ _
-        have hWidth : width ≼ B := (hStack.add hLen).add (.const _ _)
-        have hAllow : (fun s : S => (init s.2).frameAllowance) ≼ B :=
-          (BigOLe.of_le fun s : S => (init s.2).frameAllowance_le).trans
-            (hLen.const_mul (RowTaskData.frameRate m + 1))
-        exact (((hAllow.const_mul 28).add (hLen.const_mul 292)).add (.const _ _)).add hWidth
-          |>.add (.const _ _)
-    leaf_space := hread }
+    par_space := reconstruct_inSpace m l K N rounds p encA init hinit (.refl _)
+      depth hN hdepth henv hgroup hkind
+    leaf_space := by
+      let encR := encLeafInput m l K N (encPair encNat encMemory)
+      let S (v : (Stack m l K N × ℕ × Memory) × α) :=
+        (encR v.1).length + Nat.log2 (encA v.2).length
+      have hcover : CoversContext encR encA S := .refl _
+      have hinput : (fun v => Nat.log2 (encA v.2).length) ≼ S :=
+        .of_le fun _ => Nat.le_add_left _ _
+      have regs := budget_registers hcover
+      have hq := budget_comp_linear (numberedRequest_inSpace K) regs.fst'.fst'
+      have he := budget_let (S := fun a => Nat.log2 (encA a).length)
+        (budget_prod regs.fst' regs.snd'.fst')
+        (exactLeaf_inSpace F m l K N rounds depth p init hdepth henv hgroup hkind hN hinit)
+        hcover hinput
+      exact (budget_ite hq (budget_prod he.fst' (budget_prod he.snd' regs.snd'.snd')) hread)
+        |>.of_enc_eq fun ⟨⟨stack, x, memory⟩, a⟩ => rfl }
 
 end Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal

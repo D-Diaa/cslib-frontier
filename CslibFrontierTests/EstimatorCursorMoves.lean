@@ -9,6 +9,7 @@ module
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CursorMoves
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTour
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactMoveSpace
+import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ForwardTerminal
 
 /-!
 # Estimator cursor move checks
@@ -19,6 +20,17 @@ and the last block of children can be incomplete.
 
 open Matrix.HierarchyParams.H4RankEnvironment
 open Cslib.Complexity Cslib.Complexity.PairedTimeLayerFamily
+
+/-- A numbered exact request without a row context cannot move the cursor. -/
+example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α)
+    (p : EstimatorParams) (cursor : ℕ) :
+    let init (_ : α) : ForwardTerminal.Context 3 := ⟨2, 0, none⟩
+    let q : ForwardTerminal.Request 1 := .kept (.inr (.inr 0))
+    ForwardTerminal.exactLeaf F 3 0 1 1 0 20 p init (by omega)
+      (fun _ => ⟨Nat.prime_two, by simp⟩)
+      (fun _ => by simp [ForwardTerminal.Context.ValidGroup])
+      (fun _ => by simp) (((q, []), cursor), a) = (.inr (.inr false), cursor) := by
+  rfl
 
 /-- An exact leaf passes a target-only test and returns the port for the reverse leaf. -/
 example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α)
