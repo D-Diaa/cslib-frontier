@@ -2288,17 +2288,6 @@ private theorem runWith_exactVerifier {I : Type} (circuit : I → LayeredCircuit
         (C.outputStep (F := ZMod p)).verifier.append (C.descend x C.depth).verifier := rfl
   rw [wordVerifierWith_eq_runWordState, hProtoV, gkrCodecs, gkrSamplers, runWordState_append,
     ProbOracleComp.runWith_map]
-  have hVerDef : verifierWithLineCheck circuit (fun q => pure (check q)) inst = (do
-      let r ← ProbOracleComp.sample
-        (OracleComp.replicate (C.width C.depth) (sampleModNat cw p))
-      let _ ← List.take 0 <$> ProbOracleComp.query ((), encNatList r)
-      let init : LayerState :=
-        ⟨C.depth, r, evalTableMLEMod p (C.width C.depth) inst.claimedOutput r, true⟩
-      let final ← OracleComp.iterate C.depth
-        (layerExecWith circuit (fun q => pure (check q)) inst cw) init
-      return final.ok && decide
-        (evalTableMLEMod p (C.width 0) inst.input final.point = final.value % p)) := by
-    simp [verifierWithLineCheck, hmin, C, p, cw]
   let prefixL := outputPrefix C p cw inst.claimedOutput
   have hLHS : verifierWithLineCheck circuit (fun q => pure (check q)) inst =
       prefixL >>= fun init =>
@@ -2306,8 +2295,8 @@ private theorem runWith_exactVerifier {I : Type} (circuit : I → LayeredCircuit
           (evalTableMLEMod p (C.width 0) inst.input final.point = final.value % p)) <$>
           OracleComp.iterate C.depth
             (layerExecWith circuit (fun q => pure (check q)) inst cw) init := by
-    rw [hVerDef]
-    simp only [prefixL, outputPrefix, bind_assoc, map_eq_pure_bind, pure_bind]
+    simp only [verifierWithLineCheck, hmin, decide_true, ↓reduceIte, prefixL, outputPrefix,
+      C, p, cw, bind_assoc, map_eq_pure_bind, pure_bind]
   rw [hLHS]
   have hPrefixEq := runWith_outputPrefix C p cw inst.claimedOutput respond s
   have hPrefixRem := remaining_of_mem_outputPrefix C p cw inst.claimedOutput
@@ -2348,23 +2337,6 @@ private theorem runWith_exactVerifier {I : Type} (circuit : I → LayeredCircuit
       simpa only [Prod.map_id, PMF.map_id, ProbOracleComp.runWith_map, PMF.map_comp,
         Function.comp_def, Prod.map, id_eq, hOutEq] using hMap
   simpa only [PMF.map_id, Prod.map_id, ProbOracleComp.runWith_map] using hEq
-
-private theorem runWith_verifier_eq_wordVerifierWith {I : Type} {encI : I ↪ List Bool}
-    (F : UniformGKRFamily I encI) (inst : Instance I) [Fact inst.modulus.Prime]
-    (hmin : minModulus (F.circuit inst.index) ≤ inst.modulus)
-    {State : Type} (respond : Unit × List Bool → StateT State PMF (List Bool)) (s : State) :
-    ProbOracleComp.runWith respond (F.verifier inst) s =
-      ProbOracleComp.runWith respond
-        (((F.circuit inst.index).protocol (tableFn inst.modulus
-            ((F.circuit inst.index).width 0) inst.input)).verifier.wordVerifierWith
-          (gkrCodecs (F.circuit inst.index) inst.modulus)
-          (gkrSamplers (F.circuit inst.index) inst.modulus
-            (coinBits inst.modulus (challengeCount (F.circuit inst.index))))
-          (tableFn inst.modulus ((F.circuit inst.index).width (F.circuit inst.index).depth)
-            inst.claimedOutput))
-        s := by
-  exact runWith_exactVerifier F.circuit (directLineCheck F) (directLineCheck_correct F)
-    inst hmin respond s
 
 /-! ### Statistical closeness, soundness, completeness, and `IP` membership -/
 
@@ -2756,7 +2728,8 @@ theorem UniformGKRFamily.acceptProb_verifier_sound {I : Type} {encI : I ↪ List
         Complexity.acceptProb
           ((C.protocol x).verifier.wordVerifierWith (gkrCodecs C p) (gkrSamplers C p cw) D) P := by
       simp only [Complexity.acceptProb, Complexity.Prover.run_eq_runWith,
-        runWith_verifier_eq_wordVerifierWith F inst hmin]
+        UniformGKRFamily.verifier, runWith_exactVerifier F.circuit (directLineCheck F)
+          (directLineCheck_correct F) inst hmin]
       rfl
     rw [hSim]
     have hSound :
@@ -3221,17 +3194,8 @@ private theorem exactVerifier_complete {I : Type} (circuit : I → LayeredCircui
     rw [Reduction.run, World.plain_eval_execute, PMF.toOuterMeasure_map_apply] at hComp
     have hNotIn : (r.1, (C.protocol x).verifier.outputOn D r.1, r.2) ∉
         {e | ¬ (e.2.1 = some e.2.2.1 ∧ Accept e.2.2.1 e.2.2.2)} := by
-      intro hmem
-      have hzero : plainLaw (Pcomp >>= runStrategy _ (C.protocol x).verifier.samplers) r = 0 := by
-        have h1 :
-            plainLaw (Pcomp >>= runStrategy _ (C.protocol x).verifier.samplers) r ≤
-              (plainLaw (Pcomp >>= runStrategy _ (C.protocol x).verifier.samplers)).toOuterMeasure
-                {e | (e.1, (C.protocol x).verifier.outputOn D e.1, e.2) ∈
-                  {e' | ¬ (e'.2.1 = some e'.2.2.1 ∧ Accept e'.2.2.1 e'.2.2.2)}} := by
-          rw [← PMF.toOuterMeasure_apply_singleton]
-          exact MeasureTheory.OuterMeasure.mono _ (Set.singleton_subset_iff.mpr hmem)
-        exact le_antisymm (h1.trans hComp) zero_le
-      exact (PMF.mem_support_iff _ _).mp hrFull hzero
+      exact Set.disjoint_left.mp ((PMF.toOuterMeasure_apply_eq_zero_iff _ _).mp
+        (le_antisymm hComp zero_le)) hrFull
     simp only [Set.mem_ofPred_eq, not_not] at hNotIn
     obtain ⟨hout, _⟩ := hNotIn
     dsimp only at hfalse
@@ -3244,8 +3208,9 @@ private theorem exactVerifier_complete {I : Type} (circuit : I → LayeredCircui
   exact hSum
 
 /-- A log-space-uniform Boolean wiring predicate suffices for the native word GKR loop on
-prime moduli. One strict polynomial-time verifier works across all instances. Correct outputs
-have a single stateful honest prover accepted with certainty. For incorrect outputs the error
+prime moduli. One strict polynomial-time verifier works across all instances. When the prime
+meets `minModulus`, a stateful honest prover is accepted with certainty on each correct output.
+For incorrect outputs the error
 is at most `layerCost / modulus + 1 / 100`. The clock is polynomial in the full instance
 encoding, and the honest prover is computationally unbounded. -/
 theorem exists_complete_sound_uniformVerifier {I : Type} {encI : I ↪ List Bool}

@@ -498,10 +498,8 @@ noncomputable def honestWord (ψ : QBF ℕ) (message : List Bool) : List Bool :=
   else []
 
 /-- The honest prover on `ψ`, which keeps no state. -/
-noncomputable def honestProver (ψ : QBF ℕ) : Prover Unit where
-  State := Unit
-  init := ()
-  respond q s := PMF.pure (honestWord ψ q.2, s)
+noncomputable def honestProver (ψ : QBF ℕ) : Prover Unit :=
+  Prover.stateless fun q => honestWord ψ q.2
 
 /-- Messages determine the subformula and the point on the variables of `xs`. -/
 private theorem eq_of_queryMessage_eq {I : LoopInput} {q q' : QueryAt (ZMod I.modulus)}
@@ -542,23 +540,11 @@ theorem length_honestWord_le (msg : List Bool) :
   classical
   unfold honestWord
   split
-  · rename_i h
-    have hword (a : ZMod (loopInput ψ).modulus) :
-        (BitString.binaryWord (width (loopInput ψ).modulus) a.val).length =
-          width (loopInput ψ).modulus :=
-      BitString.length_binaryWord ((ZMod.val_lt a).trans
-        (Nat.lt_pow_succ_log_self (by decide) _))
-    have hlen (xs : List (ZMod (loopInput ψ).modulus)) :
-        (encodeReply (loopInput ψ).modulus (xs.map ZMod.val)).length =
-          xs.length * width (loopInput ψ).modulus := by
-      induction xs with
-      | nil => simp [encodeReply]
-      | cons x xs ih =>
-        simp only [encodeReply, List.map_cons, List.flatMap_cons, List.length_append, hword,
-          List.length_cons, Nat.succ_mul] at ih ⊢
-        omega
-    rw [hlen]
-    exact Nat.mul_le_mul_right _ (length_honestReplyAt_le ψ _ _)
+  · apply length_encodeReply_le
+    · intro a ha
+      obtain ⟨b, _, rfl⟩ := List.mem_map.mp ha
+      exact ZMod.val_lt b
+    · simpa only [List.length_map] using length_honestReplyAt_le ψ _ _
   · simp
 
 /-- The decoded honest reply to a query about a subformula whose variables lie in `xs`. -/
@@ -610,7 +596,7 @@ theorem acceptProb_verifier_honestProver (hψ : ψ ∈ TQBF) :
   have heval : (arithOf ψ).eval 0 = (1 : ZMod (loopInput ψ).modulus) := by
     simp [arithOf, QBF.eval_arithmetize_zero _ hψ.1 (fun _ => false), hψ.2]
   rw [htyped]
-  dsimp only [honestProver]
+  dsimp only [honestProver, Prover.stateless]
   rw [← heval,
     run_verifyAt_of_agreesAt (samplerOf (loopInput ψ)) (loopInput ψ).degree f (loopInput ψ).xs
       (fun q hq => agreesAt_honest ψ q.formula q.rest q.point hq) (arithOf ψ)
