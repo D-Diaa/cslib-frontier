@@ -306,35 +306,26 @@ private theorem NativeLayerScanData.prepare {core capacity : ℕ} {S T : Type}
   have hcore : ReplayVisitReady layout
       (maskIdleReplayFrame layout N ⟨viewCfg lift prepared.tapes, prepared.stack⟩)
       ([] : List (Fin N)) ⟨seed, total⟩ := by
-    let old : AuxPDA.Cfg core Bool Bool S input :=
-      maskIdleReplayFrame layout N ⟨viewCfg lift cfg.tapes, cfg.stack⟩
-    let new : AuxPDA.Cfg core Bool Bool T input :=
-      maskIdleReplayFrame layout N ⟨viewCfg lift prepared.tapes, prepared.stack⟩
-    have he : new = ⟨old.tapes.withState state, old.stack⟩ := by
-      refine AuxPDA.Cfg.ext (Cfg.ext rfl hreplay.input_pos.symm ?_ ?_ hreplay.output_nil.symm) rfl
-      · funext i
-        change Function.update (fun j => prepared.tapes.workTapes (lift j)) layout.gate.frame
-            (tapeOfList (List.replicate N.size true)) i =
-          Function.update (fun j => cfg.tapes.workTapes (lift j)) layout.gate.frame
-            (tapeOfList (List.replicate N.size true)) i
-        by_cases hi : i = layout.gate.frame
-        · subst i
-          rw [Function.update_self, Function.update_self]
-        · rw [Function.update_of_ne hi, Function.update_of_ne hi]
-          change (embed e _ cfg.tapes.workTapes cfg.tapes.workTapePos).workTapes (lift i) = _
-          rw [embed_workTapes_of_notMem_range _ _ _ _
-            (layerGateInstallLayout_replay_separate _ _ hi)]
-      · funext i
-        change prepared.tapes.workTapePos (lift i) = cfg.tapes.workTapePos (lift i)
-        by_cases hi : i = layout.gate.frame
-        · subst i
-          rw [← hzero, embed_workTapePos_embed]
-          exact hreplay.frame_pos.symm
-        · rw [embed_workTapePos_of_notMem_range _ _ _ _
-            (layerGateInstallLayout_replay_separate _ _ hi)]
-    change ReplayVisitReady layout new _ _
-    rw [he]
-    exact hreplay.withState state
+    let masked := maskIdleReplayFrame layout N ⟨viewCfg lift prepared.tapes, prepared.stack⟩
+    change ReplayVisitReady layout masked _ _
+    refine hreplay.of_frame_replaced (List.replicate N.size true) (by simp) rfl
+      hreplay.input_pos.symm hreplay.output_nil.symm ?_ (Function.update_self _ _ _) ?_
+    · funext i
+      change prepared.tapes.workTapePos (lift i) = cfg.tapes.workTapePos (lift i)
+      by_cases hi : i = layout.gate.frame
+      · subst i
+        rw [← hzero, embed_workTapePos_embed]
+        exact hreplay.frame_pos.symm
+      · rw [embed_workTapePos_of_notMem_range _ _ _ _
+          (layerGateInstallLayout_replay_separate _ _ hi)]
+    · intro i hi
+      change Function.update (fun j => prepared.tapes.workTapes (lift j)) layout.gate.frame
+          (tapeOfList (List.replicate N.size true)) i =
+        Function.update (fun j => cfg.tapes.workTapes (lift j)) layout.gate.frame
+          (tapeOfList (List.replicate N.size true)) i
+      rw [Function.update_of_ne hi, Function.update_of_ne hi]
+      change (embed e _ cfg.tapes.workTapes cfg.tapes.workTapePos).workTapes (lift i) = _
+      rw [embed_workTapes_of_notMem_range _ _ _ _ (layerGateInstallLayout_replay_separate _ _ hi)]
   have hroot : prepared.tapes.workTapes (lift layout.gate.frame) =
       tapeOfList (answer.getD []) := by
     change (embed e _ cfg.tapes.workTapes cfg.tapes.workTapePos).workTapes
@@ -2648,7 +2639,7 @@ private theorem initialNativeLayerScan_ready {core capacity : ℕ} {S : Type}
       change out.tapes.workTapes i = _
       rw [hword (Nat.le_of_succ_le hi)]
       simp only [words, ite_eq_right hic, ite_eq_right hig, tapeOfList_nil]
-  · simp [LayerScanRegisters.Bounded, initialLayerScanRegisters]
+  · constructor <;> simp [initialLayerScanRegisters]
   · exact (embed_workTapes_embed lift c.tapes _ _ _).trans hinit.weight_word
 
 private structure LayerSweepRequest where
@@ -3679,8 +3670,8 @@ private theorem exists_nativeLayerIteration
         (indexedLayerSlots D level).drop s.cursor) (htally : r.tally = s.tally) : r = s := by
     have hlen := congrArg List.length hslots
     simp only [List.length_drop, indexedLayerSlots, List.length_map, List.length_finRange] at hlen
-    have hc₁ : r.cursor ≤ N := hr.limit ▸ hr.bounded.1
-    have hc₂ : s.cursor ≤ N := hl ▸ hb.1
+    have hc₁ : r.cursor ≤ N := hr.limit ▸ hr.bounded.cursor_le
+    have hc₂ : s.cursor ≤ N := hl ▸ hb.cursor_le
     have hc : r.cursor = s.cursor := by omega
     have hl' := hr.limit.trans hl.symm
     have hd' := hr.layer.trans hlayer.symm
@@ -4190,7 +4181,7 @@ private theorem nativeLayerScan_correct
     have hlen := congrArg List.length hrest
     simp only [List.length_drop, indexedLayerSlots, List.length_map, List.length_finRange,
       List.length_nil] at hlen
-    have hle : r.cursor ≤ N := h.limit ▸ h.bounded.1
+    have hle : r.cursor ≤ N := h.limit ▸ h.bounded.cursor_le
     exact ⟨final, r, heq.symm, h, by omega⟩
   · intro hisolated
     exact step.existsUnique_passing_trace readTally hread cfg gates hstart hn hall hisolated

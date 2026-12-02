@@ -3090,7 +3090,6 @@ private abbrev NativeLayerRestartSpec {A : Type} (encA : A ↪ List Bool) (facto
       let padded := padLayerAdvance k cfg
       let machine := nativeLayerRequestThenRestart (n := nested) (k := kCmd) (q := kReply) tm
       let start := Sequential.start machine padded
-      Finite (layerMachineState machine) ∧
       machine.HaltsWithin (updateClock + restartClock) start ∧
       (∃! trace, ∃ out, machine.runBranch start trace = some out ∧ out.Halted) ∧
       (∀ radius : ℕ, (∀ i, |padded.tapes.workTapePos i| ≤ (radius : ℤ)) →
@@ -3155,8 +3154,7 @@ private theorem exists_nativeLayerRequestThenRestart {A : Type}
     hStart.symm ▸ Sequential.runBranch_append update restart hPrefix rfl hSuffix
   have hEnd : (Sequential.right (First := layerMachineState update) final).Halted :=
     Option.map_eq_none_iff.mpr hHalt
-  let _ : Finite Q := hQ
-  refine ⟨nativeLayerRequestThenRestart_finite tm, ?_,
+  refine ⟨?_,
     ⟨before ++ after, ⟨_, hExact, hEnd⟩, ?_⟩, ?_, ?_⟩
   · rw [hStart]
     exact Sequential.haltsWithin_left_of_unique_first update restart hTime
@@ -5439,8 +5437,6 @@ private theorem nativeSeedRetry_of_run {m a b : ℕ} {S T : Type}
     let start := Sequential.start machine (padLayerExit a b cfg [false] marks visited)
     let target := padLayerExit a b next [true] marks 0
     machine.HaltsWithin (clock + (visited + 3)) start ∧
-    (∀ c : AuxPDA.Cfg _ Bool Bool (layerMachineState machine) input,
-      (machine.actions c).length ≤ 1) ∧
     (∃ trace, machine.runBranch start trace = some ⟨target.tapes.withState none, target.stack⟩) ∧
     ∀ trace out, machine.runBranch start trace = some out →
       ∀ i, |out.tapes.workTapePos i| ≤ (radius + (visited + 3) : ℕ) := by
@@ -5463,8 +5459,7 @@ private theorem nativeSeedRetry_of_run {m a b : ℕ} {S T : Type}
   obtain ⟨hFinishTime, ⟨after, hAfter, _⟩⟩ := deterministicAux_runBetween rearm middle
     (target.tapes.withState none) hEnd
   have hMiddle : middle.Halted := hDone
-  refine ⟨?_, seq_actions_length_le_one lifted finish hLiftDet
-    (ofDeterministic_actions_length_le_one rearm), ?_, ?_⟩
+  refine ⟨?_, ?_, ?_⟩
   · rw [hEntry]
     exact Sequential.haltsWithin_left_of_deterministic_first lifted finish hLiftDet hLiftTime
       hLifted hMiddle hFinishTime
@@ -5626,7 +5621,7 @@ private theorem compiledSeedRetry_run {A : Type} (encA : A ↪ List Bool)
     abs_workTapePos_le_of_viewCfg_eq
       (viewCfg_padLayerExit_advance aBank vBank cfg [false] (marks n) visited) hWide
   have hInput := hFit n context fits
-  obtain ⟨_, hTime, ⟨before, ⟨out, hr, hh⟩, _⟩, hHeads, hFinish⟩ :=
+  obtain ⟨hTime, ⟨before, ⟨out, hr, hh⟩, _⟩, hHeads, hFinish⟩ :=
     hRestart a context none hInput layout (marker a) (width a) cfg complete hTally
   obtain ⟨he, hReady⟩ := hFinish before out hr hh
   let next := out.viewTapes (layerAdvancePad m aBank)
@@ -5640,7 +5635,7 @@ private theorem compiledSeedRetry_run {A : Type} (encA : A ↪ List Bool)
       |out.tapes.workTapePos i| ≤ (span : ℤ) :=
     (hHeads entry hPadded trace out hr i).trans (Int.ofNat_le.mpr
       (add_layerPhaseRadius hKernelCost))
-  obtain ⟨hTime', _, ⟨trace, hExact⟩, hSpace⟩ :=
+  obtain ⟨hTime', ⟨trace, hExact⟩, hSpace⟩ :=
     nativeSeedRetry_of_run (b := vBank) restart cfg next (marks n) visited (kernelClock n)
       span hVisited hh hTime (nativeLayerRequestThenRestart_deterministic tm) before hRun
       (fun i => (hWide i).trans (Int.ofNat_le.mpr (Nat.le_add_right _ _))) hKernel
@@ -5891,7 +5886,7 @@ private theorem exists_compiledLayerRound {A : Type} {encA : A ↪ List Bool}
   · intro value he _ raw hRaw hw complete
     have hl : (encLayerCompletionQuery (some (some value), context)).length ≤ factor * L := by
       simpa only [he] using hInput
-    obtain ⟨_, hBound, ⟨trace, ⟨out, hr, hh⟩, _⟩, hHead, hEnd⟩ :=
+    obtain ⟨hBound, ⟨trace, ⟨out, hr, hh⟩, _⟩, hHead, hEnd⟩ :=
       hAdvance a context (some value) hl layout marker width raw complete hw
     have hReady := hEnd trace out hr hh
     refine ⟨hBound, ⟨trace, ⟨viewCfg (layerAdvancePad m aBank) out.tapes, out.stack⟩,
@@ -5914,6 +5909,18 @@ private theorem exists_compiledLayerRound {A : Type} {encA : A ↪ List Bool}
       have hBig := hHead scanRadius hPad tr branch hb i
       exact hBig.trans (Int.ofNat_le.mpr (add_layerPhaseRadius hVerdictCost))
 
+/-- A bounded branch run with one selected completion and an effect for every halted branch. -/
+private structure SelectedRunSpec {m : ℕ} {S : Type} {input : List Bool}
+    (machine : CountingAuxPDA m Bool Bool S) (start : AuxPDA.Cfg m Bool Bool S input)
+    (clock radius : ℕ) (selected : AuxPDA.Cfg m Bool Bool S input → Bool)
+    (effect : AuxPDA.Cfg m Bool Bool S input → Prop) : Prop where
+  halts : machine.HaltsWithin clock start
+  unique : ∃! tr, ∃ out, machine.runBranch start tr = some out ∧ out.Halted ∧ selected out = true
+  complete : ∀ tr out, machine.runBranch start tr = some out → out.Halted →
+    (selected out = true → effect out) ∧ (selected out = false → out.tapes.output ≠ [true])
+  headBound : ∀ tr out, machine.runBranch start tr = some out →
+    ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ)
+
 /-- Compose selected occurrence traces across a decreasing loop. A rejected iteration
 stops the loop and preserves rejection. A single head bound applies to all iterations. -/
 private theorem selectedCountdownLoop {m : ℕ} {Control : Type}
@@ -5926,17 +5933,10 @@ private theorem selectedCountdownLoop {m : ℕ} {Control : Type}
     (hSelect : ∀ c : AuxPDA.Cfg m Bool Bool Control input,
       Loop.test guard c = true → selected (layerExitDataOnly c) = true)
     (hStep : ∀ c r, active c r →
-      let start := Loop.enter body c
-      body.HaltsWithin clock start ∧
-      (∃! tr, ∃ out, body.runBranch start tr = some out ∧ out.Halted ∧
-        selected (layerExitDataOnly out) = true) ∧
-      (∀ tr out, body.runBranch start tr = some out → out.Halted →
-        (selected (layerExitDataOnly out) = true →
-          if Loop.test guard out then ∃ r' < r, active out r'
-          else result (layerExitDataOnly out)) ∧
-        (selected (layerExitDataOnly out) = false → out.tapes.output ≠ [true])) ∧
-      ∀ tr out, body.runBranch start tr = some out →
-        ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ))
+      SelectedRunSpec body (Loop.enter body c) clock radius
+        (fun out => selected (layerExitDataOnly out))
+        (fun out => if Loop.test guard out then ∃ r' < r, active out r'
+          else result (layerExitDataOnly out)))
     (cfg : AuxPDA.Cfg m Bool Bool Control input) (r : ℕ) (hActive : active cfg r) :
     let machine := body.repeatWhile guard
     let start := Loop.check cfg
@@ -5964,15 +5964,15 @@ private theorem selectedCountdownLoop {m : ℕ} {Control : Type}
   have hBody c (hv : valid c) (hg : Loop.test guard c = true) :
       body.HaltsWithin clock (Loop.enter body c) := by
     rcases hv with ⟨i, ha⟩ | ht
-    · exact (hStep c i ha).1
+    · exact (hStep c i ha).halts
     · exact Bool.noConfusion (ht.1.symm.trans hg)
   have hDecrease c (hv : valid c) (hg : Loop.test guard c = true) tr out
       (hr : body.runBranch (Loop.enter body c) tr = some out) (hh : out.Halted) :
       valid out ∧ rank out < rank c := by
     have hc : live c := hv.resolve_right fun ht => Bool.noConfusion (ht.1.symm.trans hg)
     have ha := Nat.find_spec hc
-    obtain ⟨hNext, hReject⟩ := (hStep c (Nat.find hc) ha).2.2.1 tr out hr hh
-    have hHead := (hStep c (Nat.find hc) ha).2.2.2 tr out hr
+    obtain ⟨hNext, hReject⟩ := (hStep c (Nat.find hc) ha).complete tr out hr hh
+    have hHead := (hStep c (Nat.find hc) ha).headBound tr out hr
     rw [hRank c hc]
     by_cases hGo : Loop.test guard out = true
     · obtain ⟨i, hi, ha'⟩ := (ite_eq_left hGo ▸ hNext (hSelect out hGo))
@@ -6015,17 +6015,17 @@ private theorem selectedCountdownLoop {m : ℕ} {Control : Type}
         (P := fun _ j => |j| ≤ (radius : ℤ)) ?_ ?_ hNext cfg hValid hr
       · intro c hc i
         rcases hc with ⟨j, hj⟩ | ht
-        · exact (hStep c j hj).2.2.2 [] (Loop.enter body c) rfl i
+        · exact (hStep c j hj).headBound [] (Loop.enter body c) rfl i
         · exact ht.2.2.2 i
       · intro c hc hg trace reached hr
         rcases hc with ⟨j, hj⟩ | ht
-        · exact (hStep c j hj).2.2.2 trace reached hr
+        · exact (hStep c j hj).headBound trace reached hr
         · exact Bool.noConfusion (ht.1.symm.trans hg)
   · intro c i hi
     refine ⟨?_, ?_⟩
-    · simpa only [hProgress] using (hStep c i hi).2.1
+    · simpa only [hProgress] using (hStep c i hi).unique
     · intro tr out hr hh hp
-      exact (hStep c i hi).2.2.1 tr out hr hh |>.1 ((hProgress out).mp hp)
+      exact (hStep c i hi).complete tr out hr hh |>.1 ((hProgress out).mp hp)
 
 private abbrev IsolatesLayer {N : ℕ} (C : LayeredSemiUnboundedCircuit (Fin N))
     (w : Fin N → ℕ) (level : ℕ) : Prop :=
@@ -6746,22 +6746,9 @@ private theorem replaceWorkWord_embed {m n : ℕ} {S : Type}
     (slot : Fin m) (word : List Bool) :
     (replaceWorkWord cfg slot word).embedTapes e cells heads =
       replaceWorkWord (cfg.embedTapes e cells heads) (e slot) word := by
-  refine AuxPDA.Cfg.ext (Cfg.ext rfl rfl (funext fun i => ?_) rfl rfl) rfl
-  by_cases hi : i ∈ Set.range e
-  · obtain ⟨j, rfl⟩ := hi
-    change (embed e (replaceWorkWord cfg slot word).tapes cells heads).workTapes (e j) =
-      Function.update (embed e cfg.tapes cells heads).workTapes (e slot) (tapeOfList word) (e j)
-    rw [embed_workTapes_embed]
-    change Function.update cfg.tapes.workTapes slot (tapeOfList word) j = _
-    by_cases hj : j = slot
-    · rw [hj, Function.update_self, Function.update_self]
-    · rw [Function.update_of_ne hj, Function.update_of_ne (e.injective.ne hj),
-        embed_workTapes_embed]
-  · have ho : i ≠ e slot := fun h => hi ⟨slot, h.symm⟩
-    change (embed e (replaceWorkWord cfg slot word).tapes cells heads).workTapes i =
-      Function.update (embed e cfg.tapes cells heads).workTapes (e slot) (tapeOfList word) i
-    rw [embed_workTapes_of_notMem_range _ _ _ _ hi, Function.update_of_ne ho,
-      embed_workTapes_of_notMem_range _ _ _ _ hi]
+  exact AuxPDA.Cfg.ext
+    (Cfg.ext rfl rfl (embed_workTapes_replace e cfg.tapes (replaceWorkWord cfg slot word).tapes
+      cells heads slot (tapeOfList word) rfl) rfl rfl) rfl
 
 private theorem replaceWorkWord_embed_outside {m n : ℕ} {S : Type}
     (cfg : AuxPDA.Cfg m Bool Bool S input) (e : Fin m ↪ Fin n)
@@ -7020,11 +7007,11 @@ private theorem emptyColdSeedEntry_ready {core capacity : ℕ} (k q a b : ℕ)
     let reset := seedBootSweepTape core capacity k q a b
     let progress := layerExitMarker m a b
     let empty := emptyColdSeedEntry (input := input) (capacity := capacity) k q a b layout
-    empty.tapes.inputPos = 0 ∧ empty.tapes.output = [] ∧ empty.stack = [] ∧
+    empty.tapes.inputPos = 0 ∧
     ∀ i ∈ [ctx, reset, progress],
       empty.tapes.workTapes i = tapeOfList [] ∧ empty.tapes.workTapePos i = 0 := by
   intro n m ctx reset progress empty
-  refine ⟨rfl, rfl, rfl, ?_⟩
+  refine ⟨rfl, ?_⟩
   let r : LayerSweepRequest := ⟨0, 0, 0, [], 0, 0⟩
   let before := coldSeedControllerEntry (input := input) (capacity := capacity) k q layout [] r
   let base := padLayerExit a b before [false] 0 0
@@ -7572,7 +7559,7 @@ private theorem exists_compiledSeedBoot {A : Type} (encA : A ↪ List Bool)
   have hSpaceP : spaceP * L ≤ radius := Nat.mul_le_mul_right L (by dsimp only [spaceFactor]; omega)
   have hGeometry := (emptyColdSeedEntry_ready (input := encA a) (capacity := capacity)
     kCmd kReply aBank vBank layout)
-  obtain ⟨hInput, _, _, hBlank⟩ := hGeometry
+  obtain ⟨hInput, hBlank⟩ := hGeometry
   change ∀ i ∈ [ctx, reset, progress],
     entry.tapes.workTapes i = tapeOfList [] ∧ entry.tapes.workTapePos i = 0 at hBlank
   have hCtx := hBlank ctx List.mem_cons_self

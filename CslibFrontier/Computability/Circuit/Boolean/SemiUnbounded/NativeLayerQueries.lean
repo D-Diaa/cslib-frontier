@@ -176,23 +176,6 @@ private def clearedReplayReply {m : ℕ} {S : Type} (answerTape prefixTape : Fin
       if i ∈ [answerTape, prefixTape] then fun _ => none else c.workTapes i }
 
 open MultiTapeTM in
-/-- The buffered answer is at the origin on the query's last work tape. -/
-private theorem embed_inputPrefix_answerTape {k m : ℕ} {S : Type}
-    (query : Fin (k + 1 + 1) ↪ Fin m) (pre answer : List Bool) (state : Option S)
-    (cells : Fin m → ℤ → Option Bool) (heads : Fin m → ℤ) :
-    let result := InputPrefix.config pre (wordsCfg (pre ++ input) state
-      (Function.update (fun _ => []) (Fin.last k) answer) [])
-    let cfg := embed query result cells heads
-    cfg.workTapes (query (Fin.last k).castSucc) = tapeOfList answer ∧
-      cfg.workTapePos (query (Fin.last k).castSucc) = 0 := by
-  intro result cfg
-  exact ⟨(embed_workTapes_embed query result cells heads _).trans (by
-    simp [result, InputPrefix.config_workTapes, wordsCfg]),
-    (embed_workTapePos_embed query result cells heads _).trans (by
-      rw [show result = _ from rfl, InputPrefix.config_workTapePos]
-      rfl)⟩
-
-open MultiTapeTM in
 /-- Clearing the answer and prefix leaves each work tape in the query bank blank. -/
 private theorem clearedReplayReply_embed_inputPrefix {k m : ℕ} {S : Type}
     (query : Fin (k + 1 + 1) ↪ Fin m) (pre answer : List Bool) (state : Option S)
@@ -435,8 +418,15 @@ private theorem deterministicAux_runBetween {m : ℕ} {Q S : Type}
     machine.HaltsWithin clock start ∧
       (∃ trace, machine.runBranch start trace = some out ∧
         ∀ other final, machine.runBranch start other = some final → final.Halted →
-          other = trace ∧ final = out) :=
-  deterministicAux_runFrom tm _ _ hRun.1 rfl
+          other = trace ∧ final = out) := by
+  intro machine start out
+  obtain ⟨hclock, trace, ⟨_, hTrace⟩, _⟩ :=
+    ofDeterministic_runBranch_of_runsBetween tm hRun cfg.stack
+  refine ⟨hclock, trace, hTrace, ?_⟩
+  intro other final hr hh
+  have hdet := ofDeterministic_actions_length_le_one (Stack := Bool) (input := input) tm
+  have he := runBranch_unique_of_actions_length_le_one machine hdet hr hTrace hh rfl
+  exact ⟨he, Option.some.inj ((he ▸ hr).symm.trans hTrace)⟩
 
 open MultiTapeTM in
 private theorem clearReplayReplyAux_runBranch {m : ℕ} {S : Type}
@@ -542,8 +532,12 @@ private theorem updateFramedReplayRegister_runBranch {k m : ℕ} {Q : Type}
     change (if i ∈ [copy 1, prefixTape] then fun _ => none else buffered.workTapes i) =
       raw.workTapes i at h
     simpa only [List.mem_cons, List.not_mem_nil, or_false, hi, hp, ite_false] using h
-  have hAnswer := embed_inputPrefix_answerTape (input := input) query pre answer
-    (none : Option Q) packed.workTapes packed.workTapePos
+  have hAnswer := replayQuery_outputWord (input := input) (Q := Q)
+    query pre answer (delimit_ne_nil word)
+    packed.workTapes packed.workTapePos
+  have hAnswerHead := replayQuery_outputHead (input := input) (Q := Q)
+    query pre (delimit_ne_nil word)
+    (Function.update (fun _ => []) (Fin.last k) answer) packed.workTapes packed.workTapePos
   have hword (i : Fin 3) : c.workTapes (copy i) = tapeOfList (![old, answer, []] i) := by
     change buffered.workTapes (copy i) = _
     fin_cases i
@@ -551,7 +545,7 @@ private theorem updateFramedReplayRegister_runBranch {k m : ℕ} {Q : Type}
       exact (hUnchanged _ (copy.injective.ne (by decide)) hm.symm).trans hold
     · change buffered.workTapes (copy 1) = _
       rw [hsource]
-      exact hAnswer.1
+      exact hAnswer
     · change buffered.workTapes (copy 2) = _
       have hne : copy 2 ≠ prefixTape := by
         change copy 2 ≠ query (Fin.last (k + 1))
@@ -565,7 +559,7 @@ private theorem updateFramedReplayRegister_runBranch {k m : ℕ} {Q : Type}
     · exact congrFun hnormalHeads (copy 0) |>.trans hopos
     · change buffered.workTapePos (copy 1) = 0
       rw [hsource]
-      exact hAnswer.2
+      exact hAnswerHead
     · change buffered.workTapePos (copy 2) = 0
       rw [hnormalHeads, hscratch, embed_workTapePos_embed]
       rfl
@@ -609,13 +603,13 @@ private theorem updateFramedReplayRegister_runBranch {k m : ℕ} {Q : Type}
   refine ⟨?_, ?_, ?_⟩
   · exact Sequential.haltsWithin_left_of_deterministic_first read store hdet hclock
       hbefore hdone hstoreClock
-  · have htrace := Sequential.runBranch_append read store hbefore hdone hlive
+  · obtain ⟨_, htrace, hUnique, _⟩ :=
+      seq_det_runBranch read store hdet hstoreDet hbefore hdone hlive rfl
     refine ⟨before ++ tail, ⟨_, htrace, rfl, rfl, ?_, ?_, hnormalHeads, hnormalTapes⟩, ?_⟩
     · exact congrArg Cfg.inputPos hreply
     · exact congrArg Cfg.output hreply
     · intro indices ⟨out, hout, hh, _⟩
-      exact runBranch_unique_of_actions_length_le_one _ (seq_actions_length_le_one _ _
-        hdet hstoreDet) hout htrace hh rfl
+      exact hUnique indices out hout hh
   · intro r hraw indices out hout
     exact Sequential.abs_workTapePos_le_of_short_second read store hdet hbefore hdone
       (hspan hraw) hstoreClock hout
@@ -756,18 +750,22 @@ private theorem updatePackedReplayRegister_runBranch {k m : ℕ} {Q : Type}
   have hPrefix := embed_inputPrefix_prefixTape (input := input) query pre (delimit_ne_nil word)
     (none : Option Q) (Function.update (fun _ => []) (Fin.last k) answer) []
     ready.workTapes ready.workTapePos
-  have hAnswer := embed_inputPrefix_answerTape (input := input) query pre answer
-    (none : Option Q) ready.workTapes ready.workTapePos
+  have hAnswer := replayQuery_outputWord (input := input) (Q := Q)
+    query pre answer (delimit_ne_nil word)
+    ready.workTapes ready.workTapePos
+  have hAnswerHead := replayQuery_outputHead (input := input) (Q := Q)
+    query pre (delimit_ne_nil word)
+    (Function.update (fun _ => []) (Fin.last k) answer) ready.workTapes ready.workTapePos
   let c := mid.tapes.withState (none : Option Unit)
   obtain ⟨hclear, after, hafter, _⟩ := clearReplayReplyAux_runBranch (copy 1) prefixTape hd
     mid answer pre
     (by
       rw [ht, Function.update_of_ne (copy.injective.ne (by decide)), hsource]
-      exact hAnswer.1)
+      exact hAnswer)
     (by rw [ht, Function.update_of_ne hn]; exact hPrefix.1)
     (by
       rw [hp, Function.update_of_ne (copy.injective.ne (by decide)), hsource]
-      exact hAnswer.2)
+      exact hAnswerHead)
     (by rw [hp, Function.update_of_ne hn]; exact hPrefix.2)
   have hoverlay (i : Fin m) :
       (if i ∈ [copy 1, prefixTape] then fun _ => none else c.workTapes i) = done.workTapes i ∧
@@ -859,11 +857,11 @@ private theorem updatePackedReplayRegister_runBranch {k m : ℕ} {Q : Type}
   refine ⟨?_, ?_, ?_⟩
   · exact Sequential.haltsWithin_left_of_deterministic_first read scrub hdet hread'
       hbefore hmh hclear
-  · have full := Sequential.runBranch_append read scrub hbefore hmh hafter
+  · obtain ⟨_, full, hUnique, _⟩ := seq_det_runBranch read scrub hdet
+      (ofDeterministic_actions_length_le_one clearTM) hbefore hmh hafter rfl
     refine ⟨before ++ after, full, ?_⟩
     intro other out ho hh
-    have he := runBranch_unique_of_actions_length_le_one _ (seq_actions_length_le_one _ _ hdet
-      (ofDeterministic_actions_length_le_one clearTM)) ho full hh rfl
+    have he := hUnique other out ho hh
     exact ⟨he, Option.some.inj ((he ▸ ho).symm.trans full)⟩
   · intro r hraw houter trace out hrun
     have hready := packedPrefixQueryReady_abs_workTapePos_le (input := input) regs first old
@@ -1114,26 +1112,29 @@ private theorem LayerScanRegisters.record_ne_skip (r : LayerScanRegisters) (weig
   exact Nat.succ_ne_self _ (congrArg (fun registers => registers.tally.count) h)
 
 /-- The counters charge only processed gates and each selected tree weighs at most `bound`. -/
-private def LayerScanRegisters.Bounded (r : LayerScanRegisters) (bound : ℕ) : Prop :=
-  r.cursor ≤ r.limit ∧ r.tally.count ≤ r.cursor ∧ r.tally.total ≤ r.cursor * bound ∧
-    ∀ weight ∈ r.tally.targetWeight, weight ≤ bound
+private structure LayerScanRegisters.Bounded (r : LayerScanRegisters) (bound : ℕ) : Prop where
+  cursor_le : r.cursor ≤ r.limit
+  count_le : r.tally.count ≤ r.cursor
+  total_le : r.tally.total ≤ r.cursor * bound
+  weight_le : ∀ weight ∈ r.tally.targetWeight, weight ≤ bound
 
 private theorem LayerScanRegisters.Bounded.skip {r : LayerScanRegisters} {bound : ℕ}
     (h : r.Bounded bound) (hlive : r.cursor < r.limit) : r.skip.Bounded bound :=
-  ⟨Nat.succ_le_of_lt hlive, h.2.1.trans (Nat.le_succ _),
-    h.2.2.1.trans (Nat.mul_le_mul_right _ (Nat.le_succ _)), h.2.2.2⟩
+  ⟨Nat.succ_le_of_lt hlive, h.count_le.trans (Nat.le_succ _),
+    h.total_le.trans (Nat.mul_le_mul_right _ (Nat.le_succ _)), h.weight_le⟩
 
 private theorem LayerScanRegisters.Bounded.record {r : LayerScanRegisters} {bound weight : ℕ}
     (h : r.Bounded bound) (hlive : r.cursor < r.limit) (hw : weight ≤ bound) :
     (r.record weight).Bounded bound := by
-  refine ⟨Nat.succ_le_of_lt hlive, Nat.succ_le_succ h.2.1, ?_, ?_⟩
-  · exact (Nat.add_le_add h.2.2.1 hw).trans_eq (Nat.succ_mul _ _).symm
+  refine ⟨Nat.succ_le_of_lt hlive, Nat.succ_le_succ h.count_le, ?_, ?_⟩
+  · exact (Nat.add_le_add h.total_le hw).trans_eq (Nat.succ_mul _ _).symm
   · intro out hout
     by_cases he : r.cursor = r.target
     · have hoe : weight = out := by
         simpa [LayerScanRegisters.record, LayerScanTally.record, he] using hout
       exact hoe ▸ hw
-    · exact h.2.2.2 out (by simpa [LayerScanRegisters.record, LayerScanTally.record, he] using hout)
+    · apply h.weight_le out
+      simpa [LayerScanRegisters.record, LayerScanTally.record, he] using hout
 
 
 open MultiTapeTM in
@@ -1141,15 +1142,15 @@ private theorem LayerScanRegisters.Bounded.length_le {r : LayerScanRegisters} {b
     (h : r.Bounded bound) :
     (encLayerScanRegisters r).length ≤ 6 * r.limit.size + 2 * r.layer.size + 2 * r.target.size +
       2 * (r.limit * bound).size + bound.size + 7 := by
-  have hcursor := Nat.size_le_size h.1
-  have hcount := Nat.size_le_size (h.2.1.trans h.1)
-  have htotal := Nat.size_le_size (h.2.2.1.trans (Nat.mul_le_mul_right bound h.1))
+  have hcursor := Nat.size_le_size h.cursor_le
+  have hcount := Nat.size_le_size (h.count_le.trans h.cursor_le)
+  have htotal := Nat.size_le_size (h.total_le.trans (Nat.mul_le_mul_right bound h.cursor_le))
   have htarget : (encOption encNat r.tally.targetWeight).length ≤ bound.size + 1 := by
     cases he : r.tally.targetWeight with
     | none => simp [encOption_none]
     | some weight =>
       rw [encOption_some, List.length_cons, length_encNat_eq_size]
-      exact Nat.succ_le_succ (Nat.size_le_size (h.2.2.2 weight (by simp [he])))
+      exact Nat.succ_le_succ (Nat.size_le_size (h.weight_le weight (by simp [he])))
   change (encProd encNat (encProd encNat (encProd encNat (encProd encNat
     (encProd encNat (encProd encNat (encOption encNat))))))
     (r.limit, r.cursor, r.layer, r.target,
@@ -1865,8 +1866,8 @@ private theorem finishLayerStepIfSuccessful_abs_workTapePos_le
         exact (abs_workTapePos_le_of_length_le hs (hreplay trace mid hr) hlen i).trans
           (Int.ofNat_le.mpr (le_max_left _ _))
 
-/-- All complete traces run the replay first. The selector contributes one fixed occurrence
-and allows the tally callback only when the replay's status is true. -/
+/-- A completed continuation consists of a replay, one dispatch occurrence, and the
+suffix for the selected route. -/
 private theorem finishLayerContinuation_runBranch_iff {m : ℕ} {Replay Record : Type}
     (replay : CountingAuxPDA m Bool Bool Replay)
     (select : Option Bool → (Fin m → Option Bool) → Option Bool → Bool)
@@ -3312,14 +3313,19 @@ private theorem queryAndChooseLayerGate_correct {k m : ℕ} {Q : Type} {Phase : 
   let install := prepareLayerReply e prefixTape
   let selector := layerGateVisit (e 1) phase
   let ready := wordsCfgAt input 0 (some install.q₀) ws []
-  have hAnswer := embed_inputPrefix_answerTape (input := input) query pre (encOption encBits answer)
-    (none : Option Q) packed.workTapes packed.workTapePos
+  let reply := encOption encBits answer
+  have hAnswer := replayQuery_outputWord (input := input) (Q := Q)
+    query pre reply (delimit_ne_nil word)
+    packed.workTapes packed.workTapePos
+  have hAnswerHead := replayQuery_outputHead (input := input) (Q := Q)
+    query pre (delimit_ne_nil word)
+    (Function.update (fun _ => []) (Fin.last k) reply) packed.workTapes packed.workTapePos
   have hcells' (i : Fin 4) : buffered.workTapes (e i) = ready.workTapes i := by
     change _ = tapeOfList (ws i)
     by_cases hi : i = 2
     · subst i
       rw [hsource, hanswer]
-      exact hAnswer.1
+      exact hAnswer
     · rw [embed_workTapes_of_notMem_range _ _ _ _ (hdisjoint i hi).1,
         embed_workTapes_of_notMem_range _ _ _ _ (hdisjoint i hi).2]
       exact hcells i hi
@@ -3328,7 +3334,7 @@ private theorem queryAndChooseLayerGate_correct {k m : ℕ} {Q : Type} {Phase : 
     by_cases hi : i = 2
     · subst i
       rw [hsource]
-      exact hAnswer.2
+      exact hAnswerHead
     · rw [embed_workTapePos_of_notMem_range _ _ _ _ (hdisjoint i hi).1,
         embed_workTapePos_of_notMem_range _ _ _ _ (hdisjoint i hi).2]
       exact hheads i hi
