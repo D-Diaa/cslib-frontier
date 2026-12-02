@@ -33,6 +33,7 @@ to the current group, keeping the candidate index local.
 * `descriptorCandidateVisit` and `descriptorOrdinalVisit`: restoring visits to descriptors and
   the kept ordinals of preceding lists.
 * `candidateEqProc`: the guarded catalytic equality test for two candidates.
+* `descriptorRepProc`: the scan for a first candidate at an endpoint.
 
 ## Main results
 
@@ -42,6 +43,7 @@ to the current group, keeping the candidate index local.
   of the producing group's slack.
 * `descriptorCandidateVisit_spec`: the action runs at the mathematical candidate position.
 * `run_candidateEqProc`: the comparison restores the catalytic memory and checks equality.
+* `descriptorRepresentative_spec`: the representative scan restores both shared registers.
 -/
 
 public section
@@ -724,6 +726,77 @@ theorem descriptorOrdinalVisit_spec {α : Type} {enc : α ↪ List Bool} {K P N 
         have hmemory := congrArg Prod.snd hs.1
         exact Prod.ext hreply (Prod.ext hs.2 hmemory)
 
+private noncomputable def descriptorGroupVisit {α : Type} {enc : α ↪ List Bool} {K : ℕ}
+    (F : PairedTimeLayerFamily enc) (a : α) (p : EstimatorParams)
+    (τ : RowTaskData concreteParams.m) (N M P capacity group index : ℕ) (σ : EnvData 3)
+    (w : VertexWidths) (action : CandidateEndpointAction)
+    (o : ℕ → DescriptorVisitOracle concreteParams.m K (ℕ × VertexMemory) (Bool × ZMod 2))
+    (retain : ℕ → ℕ → ℕ × VertexMemory → Bool × ℕ × VertexMemory)
+    (s : ℕ × VertexMemory) : (Bool × ZMod 2) × ℕ × VertexMemory :=
+  let atEndpoint := action.atEndpoint w
+  let previous := descriptorOrdinalVisit F a p τ N M P capacity σ o atEndpoint retain
+  descriptorCandidateVisit (false, 0) F a p τ N M P capacity group index σ (o group)
+    atEndpoint (previous group) s
+
+open Classical in
+private theorem descriptorGroupVisit_spec {α : Type} {enc : α ↪ List Bool} {K P N : ℕ}
+    [Fact P.Prime] [NeZero N] {F : PairedTimeLayerFamily enc} {a : α}
+    {E : ℕ → Estimates P concreteParams}
+    (Q : PortSystem (F.hierarchyBase concreteParams a) E N)
+    (hP : (F.hierarchyBase concreteParams a).size 0 ≤ P)
+    (hbase : ∀ x q, Q.base x q = F.basePort a P x q.val)
+    (p : EstimatorParams) (τ : RowTask P concreteParams) (M capacity group index : ℕ)
+    (hgroup : group ≤ groups M) (hcover : ∀ {m}, m < M → Q.CoversRowsAt m)
+    (σ : Environment P 3) (x : ZMod P) (keep : ℕ → ℕ → Bool) (w : VertexWidths)
+    (action : CandidateEndpointAction)
+    (o : ℕ → DescriptorVisitOracle concreteParams.m K (ℕ × VertexMemory) (Bool × ZMod 2))
+    (retain : ℕ → ℕ → ℕ × VertexMemory → Bool × ℕ × VertexMemory)
+    (hcur : ∀ j ≤ group, (o j).cursor = Prod.fst)
+    (lookup : RowCallData concreteParams.m → ℕ → Option ℕ)
+    (ho : ∀ j ≤ group, (o j).Agrees lookup Prod.snd (false, 0) (action.runNative w))
+    (hlookup : ∀ j ≤ group, Q.PositionReadAgrees M (dyadicSlack (groups M) j) lookup) :
+    let c := compatibleCapacity capacity (groups M)
+    let X := descriptorCandidateRow Q p τ M hcover σ x keep
+    (∀ j < group, ∀ i < X.count c j, ∀ state,
+      retain j i (x.val, state) = (X.keep j i, x.val, state)) →
+    (∀ j < group, ∀ i < X.count c j, X.keep j i = true → IsRep (X.cand c j) i) →
+    ∀ memory,
+      let r := descriptorGroupVisit F a p (.ofTask τ) N M P capacity group index
+        (ofEnv σ) w action o retain (x.val, memory)
+      (r.1, r.2.2) = (X.cand c group index).elim ((false, 0), memory)
+        (fun y => action.runNative w y.val memory) ∧ r.2.1 = x.val := by
+  let c := compatibleCapacity capacity (groups M)
+  let X := descriptorCandidateRow Q p τ M hcover σ x keep
+  let run := action.runNative w
+  let atEndpoint := action.atEndpoint w
+  let previous := descriptorOrdinalVisit F a p (.ofTask τ) N M P capacity (ofEnv σ)
+    o atEndpoint retain group
+  dsimp only
+  intro hkeep hrep memory
+  have hact y (s : ℕ × VertexMemory) :
+      let result := atEndpoint y s
+      (result.1, result.2.2) = run y s.2 ∧
+        (o group).cursor result.2 = (o group).cursor s := by
+    rw [hcur group le_rfl]
+    exact ⟨rfl, rfl⟩
+  have h := descriptorCandidateVisit_spec Q hP hbase p τ M capacity group index hcover σ x keep
+    (false, 0) (o group) atEndpoint previous (x.val, memory) (by rw [hcur group le_rfl])
+    lookup Prod.snd run (ho group le_rfl) hact (hlookup group le_rfl)
+  have hp : previous index (x.val, memory) =
+      (X.pos c group index).elim ((false, 0), x.val, memory)
+        (fun y => atEndpoint y.val (x.val, memory)) :=
+    descriptorOrdinalVisit_spec Q hP hbase p τ M capacity hcover σ x keep o run
+      retain lookup group hgroup (fun j hj => hcur j hj.le) (fun j hj => ho j hj.le)
+      (fun j hj => hlookup j hj.le) hkeep hrep index memory
+  dsimp only at h
+  have hs := h (fun _ => by
+    rw [hcur group le_rfl, hp]
+    change (_, _) = (X.pos c group index).elim ((false, 0), memory)
+      (fun y => run y.val memory) ∧ _ = _
+    cases X.pos c group index <;> exact ⟨rfl, rfl⟩)
+  rw [hcur group le_rfl] at hs
+  exact hs
+
 /-- Compare two candidates in one group. Every phase uses the same restoring candidate
 visitor as the validity checks, with the phase's operation at the endpoint. -/
 noncomputable def descriptorCandidateEq {α : Type} {enc : α ↪ List Bool} {K : ℕ}
@@ -734,10 +807,8 @@ noncomputable def descriptorCandidateEq {α : Type} {enc : α ↪ List Bool} {K 
     (retain : ℕ → ℕ → ℕ × VertexMemory → Bool × ℕ × VertexMemory)
     (x : ℕ) (memory : VertexMemory) : Bool × ℕ × VertexMemory :=
   (candidateEqProc.script ()).run (candidateEqOracle fun action side =>
-    let atEndpoint := action.atEndpoint w
-    let previous := descriptorOrdinalVisit F a p τ N M P capacity σ (o action) atEndpoint retain
-    descriptorCandidateVisit (false, 0) F a p τ N M P capacity group
-      (bif side then right else left) σ (o action group) atEndpoint (previous group)) (x, memory)
+    descriptorGroupVisit F a p τ N M P capacity group (bif side then right else left)
+      σ w action (o action) retain) (x, memory)
 
 open Classical in
 /-- The comparison recognizes two present candidates with the same position and restores
@@ -789,33 +860,9 @@ theorem descriptorCandidateEq_spec {α : Type} {enc : α ↪ List Bool} {K B n P
     exact v.val_lt.trans_le hwidth
   · intro action side state
     let run := action.runNative (vertexWidths B n)
-    let atEndpoint := action.atEndpoint (vertexWidths B n)
-    let previous := descriptorOrdinalVisit F a p (.ofTask τ) N M P capacity (ofEnv σ)
-      (o action) atEndpoint retain group
-    have hact y (s : ℕ × VertexMemory) :
-        let result := atEndpoint y s
-        (result.1, result.2.2) = run y s.2 ∧
-          (o action group).cursor result.2 = (o action group).cursor s := by
-      rw [hcur action group le_rfl]
-      exact ⟨rfl, rfl⟩
-    have h := descriptorCandidateVisit_spec Q hP hbase p τ M capacity group (index side)
-      hcover σ x keep (false, 0) (o action group) atEndpoint previous
-      (x.val, VertexMemory.ofState state) (by rw [hcur action group le_rfl]) lookup Prod.snd run
-      (ho action group le_rfl) hact (hlookup group le_rfl)
-    have hp : previous (index side) (x.val, VertexMemory.ofState state) =
-        (X.pos c group (index side)).elim ((false, 0), x.val, VertexMemory.ofState state)
-          (fun y => atEndpoint y.val (x.val, VertexMemory.ofState state)) :=
-      descriptorOrdinalVisit_spec Q hP hbase p τ M capacity hcover σ x keep (o action) run
-        retain lookup group hgroup.le (fun j hj => hcur action j hj.le)
-        (fun j hj => ho action j hj.le) (fun j hj => hlookup j hj.le) hkeep hrep
-        (index side) (.ofState state)
-    dsimp only at h
-    have hs := h (fun _ => by
-      rw [hcur action group le_rfl, hp]
-      change (_, _) = (X.pos c group (index side)).elim ((false, 0), VertexMemory.ofState state)
-        (fun y => run y.val (.ofState state)) ∧ _ = _
-      cases X.pos c group (index side) <;> exact ⟨rfl, rfl⟩)
-    rw [hcur action group le_rfl] at hs
+    have hs := descriptorGroupVisit_spec Q hP hbase p τ M capacity group (index side)
+      hgroup.le hcover σ x keep (vertexWidths B n) action (o action) retain
+      (hcur action) lookup (ho action) hlookup hkeep hrep (.ofState state)
     have heq : (X.cand c group (index side)).elim ((false, 0), VertexMemory.ofState state)
         (fun y => run y.val (.ofState state)) =
         (endpoint side).elim ((false, 0), VertexMemory.ofState state)
@@ -826,6 +873,134 @@ theorem descriptorCandidateEq_spec {α : Type} {enc : α ↪ List Bool} {K B n P
       | none => rfl
       | some y => exact action.runNative_ofState y.val state
     exact ⟨hs.1.trans heq, hs.2⟩
+
+/-- A presence bit, a tag for validity or equality, and the binary candidate indices. -/
+abbrev encDescriptorRepRequest : Option (ℕ ⊕ ℕ × ℕ) ↪ List Bool :=
+  encOption (encSum encNat Proc.encBoundPos)
+
+private theorem descriptorRep_valid_space :
+    ComputableInSpace (fun c : ℕ => some (.inl c)) encNat encDescriptorRepRequest
+      fun c => (encNat c).length :=
+  budget_optionSome (budget_sumInl (budget_id (.refl _)))
+
+private theorem descriptorRep_equal_space :
+    ComputableInSpace (fun ci : ℕ × ℕ => some (.inr ci)) Proc.encBoundPos encDescriptorRepRequest
+      fun ci => (Proc.encBoundPos ci).length :=
+  budget_optionSome (budget_sumInr (budget_id (.refl _)))
+
+/-- Check validity and compare a candidate with earlier ones in its group. -/
+noncomputable def descriptorRepProc : Proc encNat encDescriptorRepRequest encBool encBool :=
+  CandidateRow.repProc none descriptorRep_valid_space descriptorRep_equal_space
+
+/-- Run the representative scan with restoring descriptor visits. A validity request visits a
+single candidate. A comparison uses the catalytic equality procedure on its two candidates. -/
+noncomputable def descriptorRepresentative {α : Type} {enc : α ↪ List Bool} {K : ℕ}
+    (F : PairedTimeLayerFamily enc) (a : α) (p : EstimatorParams)
+    (τ : RowTaskData concreteParams.m) (N M P capacity group index : ℕ) (σ : EnvData 3)
+    (w : VertexWidths) (o : CandidateEndpointAction → ℕ →
+      DescriptorVisitOracle concreteParams.m K (ℕ × VertexMemory) (Bool × ZMod 2))
+    (retain : ℕ → ℕ → ℕ × VertexMemory → Bool × ℕ × VertexMemory)
+    (s : ℕ × VertexMemory) : Bool × ℕ × VertexMemory :=
+  (descriptorRepProc.script index).run (fun q state =>
+    match q with
+    | none => (false, state)
+    | some (.inl c) =>
+      let ((valid, _), rest) :=
+        descriptorGroupVisit F a p τ N M P capacity group c σ w .test (o .test) retain state
+      (valid, rest)
+    | some (.inr (c, i)) =>
+      descriptorCandidateEq F a p τ N M P capacity group i c σ w o retain state.1 state.2) s
+
+open Classical in
+/-- The scan selects exactly the first candidate at each endpoint and restores the cursor and
+catalytic memory. Retention specifications are needed only from preceding groups. -/
+theorem descriptorRepresentative_spec {α : Type} {enc : α ↪ List Bool} {K B n P N : ℕ}
+    [Fact P.Prime] [NeZero N] {F : PairedTimeLayerFamily enc} {a : α}
+    {E : ℕ → Estimates P concreteParams}
+    (Q : PortSystem (F.hierarchyBase concreteParams a) E N)
+    (hP : (F.hierarchyBase concreteParams a).size 0 ≤ P) (hwidth : P ≤ 2 ^ n)
+    (hbase : ∀ x q, Q.base x q = F.basePort a P x q.val)
+    (p : EstimatorParams) (τ : RowTask P concreteParams) (M capacity group index : ℕ)
+    (hgroup : group < groups M) (hcover : ∀ {m}, m < M → Q.CoversRowsAt m)
+    (σ : Environment P 3) (x : ZMod P) (keep : ℕ → ℕ → Bool)
+    (o : CandidateEndpointAction → ℕ →
+      DescriptorVisitOracle concreteParams.m K (ℕ × VertexMemory) (Bool × ZMod 2))
+    (retain : ℕ → ℕ → ℕ × VertexMemory → Bool × ℕ × VertexMemory)
+    (memory : VertexCatState B n)
+    (hcur : ∀ action j, j ≤ group → (o action j).cursor = Prod.fst)
+    (lookup : RowCallData concreteParams.m → ℕ → Option ℕ)
+    (ho : ∀ action j, j ≤ group → (o action j).Agrees lookup Prod.snd (false, 0)
+      (action.runNative (vertexWidths B n)))
+    (hlookup : ∀ j ≤ group, Q.PositionReadAgrees M (dyadicSlack (groups M) j) lookup) :
+    let c := compatibleCapacity capacity (groups M)
+    let X := descriptorCandidateRow Q p τ M hcover σ x keep
+    (∀ j < group, ∀ i < X.count c j, ∀ state,
+      retain j i (x.val, state) = (X.keep j i, x.val, state)) →
+    (∀ j < group, ∀ i < X.count c j, X.keep j i = true → IsRep (X.cand c j) i) →
+    descriptorRepresentative F a p (.ofTask τ) N M P capacity group index (ofEnv σ)
+      (vertexWidths B n) o retain (x.val, .ofState memory) =
+      ((X.repPos c group index).isSome, x.val, .ofState memory) := by
+  let c := compatibleCapacity capacity (groups M)
+  let X := descriptorCandidateRow Q p τ M hcover σ x keep
+  dsimp only
+  intro hkeep hrep
+  have hrepPos : decide (IsRep (X.cand c group) index) = (X.repPos c group index).isSome := by
+    apply Bool.eq_iff_iff.mpr
+    rw [decide_eq_true_eq, CandidateRow.repPos, Option.isSome_iff_ne_none]
+    by_cases hr : IsRep (X.cand c group) index
+    · simp [hr, hr.1]
+    · simp [hr]
+  change _ = ((X.repPos c group index).isSome, x.val, VertexMemory.ofState memory)
+  rw [← hrepPos]
+  unfold descriptorRepresentative descriptorRepProc
+  refine CandidateRow.run_repProc (X := X) (n := c) (j := group) none
+    descriptorRep_valid_space descriptorRep_equal_space rfl ?_ ?_
+  · let r := descriptorGroupVisit F a p (.ofTask τ) N M P capacity group index
+      (ofEnv σ) (vertexWidths B n) .test (o .test) retain (x.val, .ofState memory)
+    change (r.1.1, r.2) = ((X.cand c group index).isSome, x.val, .ofState memory)
+    have hs := descriptorGroupVisit_spec Q hP hbase p τ M capacity group index
+      hgroup.le hcover σ x keep (vertexWidths B n) .test (o .test) retain
+      (hcur .test) lookup (ho .test) hlookup hkeep hrep (.ofState memory)
+    change (r.1, r.2.2) = (X.cand c group index).elim ((false, 0), .ofState memory)
+      (fun _ => ((true, 0), .ofState memory)) ∧ r.2.1 = x.val at hs
+    cases he : X.cand c group index <;> rw [he] at hs
+    all_goals
+      have hbit := congrArg (fun y => y.1.1) hs.1
+      have hmemory := congrArg Prod.snd hs.1
+      exact Prod.ext hbit (Prod.ext hs.2 hmemory)
+  · intro i _
+    have hs := descriptorCandidateEq_spec Q hP hwidth hbase p τ M capacity group i index
+      hgroup hcover σ x keep o retain memory hcur lookup ho hlookup hkeep hrep
+    exact hs.trans (Prod.ext (Bool.eq_iff_iff.mpr (by simp only [decide_eq_true_eq, X, c])) rfl)
+
+/-- A suspended representative scan saves only data linear in the group's slack, including the
+encoded subrequest and delimiter. Comparison requests use a strictly earlier candidate. -/
+theorem descriptorRepProc_saves (m l K N : ℕ) :
+    ∃ C : ℕ, ∀ {M j c : ℕ} {z : descriptorRepProc.Z} {q : Option (ℕ ⊕ ℕ × ℕ)},
+      j < groups M → c < descriptorCandidateCount m l K N (groups M) j →
+      descriptorRepProc.Saves c z q →
+      (q = none ∨ q = some (.inl c) ∨ ∃ i < c, q = some (.inr (c, i))) ∧
+      (descriptorRepProc.enc z).length + (encDescriptorRepRequest q).length + 1 ≤
+        C * dyadicSlack (groups M) j := by
+  obtain ⟨C, hC⟩ := length_encNat_le_of_le_descriptorCandidateCount m l K N
+  obtain ⟨D, hD⟩ := CandidateRow.length_repProc_request_le none
+    descriptorRep_valid_space descriptorRep_equal_space
+  refine ⟨2 * C + D * C + (10 + D + 1), fun {M j c z q} hj hc h => ?_⟩
+  let d := dyadicSlack (groups M) j
+  have hd : 0 < d := dyadicSlack_pos _ _
+  have hlen : (encNat c).length ≤ C * d := hC hj hc.le
+  obtain ⟨hreq, hz⟩ := CandidateRow.saves_repProc none
+    descriptorRep_valid_space descriptorRep_equal_space h
+  refine ⟨hreq, ?_⟩
+  calc
+    _ ≤ 2 * (C * d) + 10 + D * (C * d + 1) + 1 := by
+      have hframe := hz.trans (Nat.add_le_add_right (Nat.mul_le_mul_left 2 hlen) 10)
+      have hquery := (hD h).trans (Nat.mul_le_mul_left D (Nat.add_le_add_right hlen 1))
+      exact Nat.add_le_add_right (Nat.add_le_add hframe hquery) 1
+    _ = (2 * C + D * C) * d + (10 + D + 1) := by ring
+    _ ≤ (2 * C + D * C + (10 + D + 1)) * d := by
+      conv_rhs => rw [Nat.add_mul]
+      exact Nat.add_le_add_left (Nat.le_mul_of_pos_right _ hd) _
 
 variable {Q S : Type} {encQ : Q ↪ List Bool} (noop : Q) {keep : ℕ → Q}
   (hkeep : ComputableInSpace keep encNat encQ fun i => (encNat i).length)
