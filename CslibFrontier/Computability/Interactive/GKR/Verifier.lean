@@ -1899,7 +1899,7 @@ private theorem directLineCheck_correct {I : Type} {encI : I ↪ List Bool}
   have hwire (g : Gate) := F.wiringMLE.eval_eq q.index q.modulus g q.layer hi q.point q.left q.right
   simp only [directLineCheck, decide_eq_true_eq, LineEquation.Correct, hi, hp, true_and]
   rw [← ZMod.natCast_eq_natCast_iff']
-  simp only [ZMod.natCast_mod, Nat.cast_add, Nat.cast_mul, hwire]
+  simp only [ZMod.natCast_mod, Nat.cast_add, Nat.cast_mul, hwire, LayeredCircuit.combine]
 
 private theorem runWith_lineStep_eq {I : Type} (circuit : I → LayeredCircuit)
     (check : LineEquation I → Bool)
