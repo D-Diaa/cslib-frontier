@@ -363,7 +363,9 @@ example :
     let call (q : DescriptorTerminal.Request 1) := q.terminalChild copyActionDescriptor
       copyActionParams copyActionTask 3 2 3 2 11 env
     (call (.copy .read)).isSome ∧ (call (.copy .enter)).isNone ∧
-      (call (.single .read)).isNone := by
+      (call (.single .read)).isNone ∧
+      DescriptorTerminal.kindAt 3 (copyActionDescriptor.toNat 2 2) = some .copy ∧
+      DescriptorTerminal.kindAt 3 ((descriptor 3 0 0).toNat 2 2) = none := by
   decide
 
 -- A missing call returns zero and cannot run a state-changing oracle.

@@ -61,6 +61,25 @@ def kindOf {m : ℕ} : DescKind (Fin (m + 1)) → Option Kind
   | .product => some .product
   | _ => some .single
 
+/-- Select the recursive controller from a numbered descriptor. The kind digit precedes
+the group-dependent digits, so selection needs only the requested index. -/
+def kindAt (m i : ℕ) : Option Kind :=
+  kindOf (Desc.ofNat m 0 0 i).kind
+
+/-- Decoding the other digits at the actual group and port bounds preserves controller
+selection. -/
+theorem kindAt_eq (m N d i : ℕ) :
+    kindAt m i = kindOf (Desc.ofNat m N d i).kind := by
+  rfl
+
+/-- The dispatcher's kind selector uses linear space in the compact request index. -/
+theorem kindAt_inSpace (m : ℕ) :
+    ComputableInSpace (kindAt m) encNat (encOption (encFinite Kind))
+      fun i => (encNat i).length :=
+  budget_finite kindOf
+    (encDesc_kind_budget (budget_descOfNat m (budget_const 0) (budget_const 0)
+      (budget_id (.refl _))))
+
 /-- This request extends the current terminal scope with the caller's endpoint check. -/
 def Request.delegatesTerminal {K : ℕ} : Request K → Bool
   | .single .read | .copy .read | .product .right => true
