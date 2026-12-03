@@ -2086,11 +2086,11 @@ example (F : PairedTimeLayerFamily encUnit) :
       let undoTag := Stack.routeCallback q .undo
       sys.kind (.inr (.inr moveTag)) = none ∧ sys.kind (.inr (.inr undoTag)) = none ∧
         sys.leaf (((.inr (.inr moveTag), [entry]), (99, 1, true)), ()) =
-          (.inr (.inr (some (.inr outer))), 99, 5, true) ∧
+          (Stack.motionReply (some (.inr outer)), 99, 5, true) ∧
         sys.leaf (((.inr (.inr undoTag), [entry]), (99, 5, true)), ()) =
-          (.inr (.inr (some (.inr inner))), 99, 1, true) ∧
+          (Stack.motionReply (some (.inr inner)), 99, 1, true) ∧
         sys.leaf (((.inr (.inr moveTag), []), (99, 1, true)), ()) =
-          (.inr (.inr none), 99, 1, true) := by
+          (Stack.motionReply none, 99, 1, true) := by
   intro eq eb state
   let idle : OrdinalStack.Request 3 := .inr (.inl none)
   let reply : OrdinalStack.Reply 3 := .inr (.inl none)
@@ -2113,8 +2113,8 @@ example (F : PairedTimeLayerFamily encUnit) :
           (show CoversContext (encPair estack state) encUnit _ from .refl _)
         exact budget_prod (budget_const reply) regs.snd' }
   let ep := encOption (SourceTour.encMotionSite 3 3)
-  let reject {R : Type} (out : R ↪ List Bool) (value : R) :
-      RawProc ep (Stack.encCall eq 3) (Stack.encStackReply eb 3) out :=
+  let reject {P R : Type} (input : P ↪ List Bool) (out : R ↪ List Bool) (value : R) :
+      RawProc input (Stack.encCall eq 3) (Stack.encStackReply eb 3) out :=
     { Z := Unit, enc := encUnit, start := fun _ => (), view := fun _ => .inr value
       Saves := fun _ _ _ => False
       start_space := budget_const ()
@@ -2123,11 +2123,14 @@ example (F : PairedTimeLayerFamily encUnit) :
   let canonical : EnvData 3 := fun _ => (fun _ => 0, fun i => if i = 0 then 1 else 0)
   let root : Context 3 := ⟨11, copyActionParams.roof,
     some ⟨copyActionTask, canonical, ⟨3, 0, 0⟩⟩⟩
-  let backend := Stack.nativeBackend encBool (reject (SourceTour.encAnswer 3) none) F
+  let lower : Stack.ProductRowProc eq eb 3 3 :=
+    reject (encOption SourceTour.encPairedChild) (encFinite (ProductVisit.Answer 3 Bool))
+      (.inr (.inl false))
+  let backend := Stack.nativeBackend encBool (reject ep (SourceTour.encAnswer 3) none) lower F
     copyActionParams 3 2 44 (by decide) (by decide)
   let sys := Stack.system base idle (fun _ => root) (budget_const root)
     id (budget_id (.refl _)) some (budget_optionSome (budget_id (.refl _)))
-    backend (reject encBool false) 0 2 .auxiliary 0 0 0
+    backend (reject ep encBool false) 0 2 .auxiliary 0 0 0
   let copy : ExactOrigin := ⟨[⟨0, copyActionDescriptor.toNat 2 2⟩], ⟨0, 0⟩⟩
   let inner := SourceTour.atSource (K := 3) copy []
   let outer := SourceTour.atSource (K := 3) copy [none]
@@ -2136,13 +2139,13 @@ example (F : PairedTimeLayerFamily encUnit) :
   · have hm : SourceTour.checkedLocalMotion F () copyActionParams 3 2 44 root q 1 =
         (some (.inr outer), 5) := (copyAction_checkedLocalMotion F ()).2.1
     change (SourceTour.checkedLocalMotion F () copyActionParams 3 2 44 root q 1).map
-      (Sum.inr ∘ Sum.inr) (99, ·, true) = _
+      Stack.motionReply (99, ·, true) = _
     rw [hm]
     rfl
   · have hm : SourceTour.checkedLocalMotion F () copyActionParams 3 2 44 root (.step outer) 5 =
         (some (.inr inner), 1) := (copyAction_checkedLocalMotion F ()).1
     change (SourceTour.checkedLocalMotion F () copyActionParams 3 2 44 root (.step outer) 5).map
-      (Sum.inr ∘ Sum.inr) (99, ·, true) = _
+      Stack.motionReply (99, ·, true) = _
     rw [hm]
     rfl
 
@@ -2166,7 +2169,7 @@ example :
       id (budget_id (.refl _)) some (budget_optionSome (budget_id (.refl _)))
       p 3 2 44 (by decide) (by decide)
     let oracle (ordinal : ℕ) : Stack.Call (OrdinalStack.Request 3) 3 → ℕ × Bool →
-        (OrdinalStack.Reply 3 ⊕ (Bool ⊕ SourceTour.Answer 3)) × ℕ × Bool
+        Stack.StackReply (OrdinalStack.Reply 3) 3 × ℕ × Bool
       | .inl (.inr (.inl r)), s => (.inl (.inr (.inl (r.map (fun _ => ordinal)))), s)
       | _, (x, b) => (.inr (.inl false), (x + 1, !b))
     (proc.script (some (root, q))).run (oracle 1) (17, true) = (true, (17, true)) ∧
@@ -2179,36 +2182,78 @@ open ForwardTerminal Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
   Cslib.Complexity SourceTour.GuardedMotion ContributionStack in
 -- A scored predecessor at the sink enters guarded motion with the live word intact.
 -- The result resumes the tally as a scored motion node. Marked attachments are
--- still interpreted by the score assembly.
+-- still interpreted by the score assembly. The product callback enters a lower
+-- row only when the two waiting frames are adjacent and in order.
 example (F : PairedTimeLayerFamily encUnit) (e : NumExpr RowOutputInput)
     (base : ProcSystem encUnit encUnit (ScoreStack.encRequest e 3 3)
-      (ScoreStack.encReply 3 3) (Stack.encMotionState encBool))
-    (callbacks : Stack.ProductCallbacks (ScoreStack.encRequest e 3 3)
-      (ScoreStack.encReply 3 3) 3) :
-    let root : Context 3 := ⟨11, 0, none⟩
+      (ScoreStack.encReply 3 3) (Stack.encMotionState encBool)) :
+    let p : EstimatorParams := { params with walk := 0 }
+    let τ : RowTaskData 3 := { storedBin with kind := .score 2 }
+    let canonical : EnvData 3 := fun _ => (fun _ => 0, fun i => if i = 0 then 1 else 0)
+    let root : Context 3 := ⟨11, p.roof, some ⟨τ, canonical, ⟨3, 0, 0⟩⟩⟩
+    let lower : Stack.ProductRowProc (ScoreStack.encRequest e 3 3) (ScoreStack.encReply 3 3) 3 3 :=
+      { Z := Unit, enc := encUnit, start := fun _ => (), view := fun _ => .inr (.inl 1)
+        Saves := fun _ _ _ => False
+        start_space := budget_const ()
+        view_space := budget_const (encB := encProcViewOutput encUnit
+          (Stack.encCall (ScoreStack.encRequest e 3 3) 3)
+          (encFinite (ProductVisit.Answer 3 Bool))) (.inr (.inl 1)) }
     let sys := Stack.withScoredEvaluator encBool e F base (fun _ => root) (budget_const root)
-      callbacks copyActionParams 3 2 44 (by decide) (by decide) .auxiliary 0 0 0
+      lower p 3 2 44 (by decide) (by decide) .auxiliary 0 0 0
     let sink : SourceTour.Node 3 := .motion (.complete [])
     let i : SourceTour.Candidate 3 := .motion (.completion ⟨0, 0⟩)
     let scored := ScoreTerminalTour.Request.pre (.motion sink) (.motion i)
     let entry : Stack.Call (ScoreStack.StackRequest e 3 3) 3 := .inl (.inl (.inr (.inl scored)))
     let target : SourceTour.Node 3 := SourceTour.atSource ⟨[], ⟨0, 0⟩⟩ []
+    let desc : Desc 3 := { descriptor 3 0 0 with kind := .product, right := 1 }
+    let origin : ExactOrigin := ⟨[⟨0, desc.toNat 2 2⟩], ⟨0, 0⟩⟩
+    let paired : SourceTour.Query 3 := .pre (SourceTour.atSource origin []) (.entry (some 2))
+    let outer : sys.Frame := (.inr (.inl paired), none)
+    let inner : sys.Frame := (.inr (.inr .move), none)
+    let child : Stack.Call (ScoreStack.StackRequest e 3 3) 3 := Stack.productCall .left
     let live := (99, 5, true)
+    (sys.par ((child, [inner, outer]), ())).2.2 = some (root, paired) ∧
+      (sys.par ((child, [outer, inner]), ())).2.2 = none ∧
+      sys.body (((((child, none), none), [inner, outer]), live), ()) =
+        (.inr (Stack.productReply (.inl 1)), live) ∧
+      sys.body (((((child, none), none), [outer, inner]), live), ()) =
+        (.inr (Stack.productReply (.inr (.inl false))), live) ∧
     let marked := ScoreTerminalTour.Request.pre (.motion target) (.motion i)
     SourceTour.scoredMotionQuery marked = none ∧
       SourceTour.scoredMotionQuery (.pre (.motion target) (.attach)) = none ∧
       ∃ saved : sys.Frame,
         sys.body (((((entry, none), none), []), live), ()) =
           (.inl (saved, (.inr (.inl (.pre sink i)), none)), live) ∧
-        sys.body ((((saved, some (.inr (.inr (some (.inr target))))), []), live), ()) =
+        sys.body ((((saved, some (Stack.motionReply (some (.inr target)))), []), live), ()) =
           (.inr (.inl (.inl (.inl (some (.inr (.motion target)))))), live) := by
-  intro root sys sink i scored entry target live marked
+  intro p τ canonical root lower sys sink i scored entry target desc origin paired outer inner
+    child live
+  refine ⟨rfl, rfl, ?_, ?_, ?_⟩
+  · have hk : sys.kind child = some (.inr (Stack.Kind.productMove none)) := rfl
+    rw [sys.body_proc_of_kind hk]
+    have hc : (Stack.productRowInput p 3 2 44 .left (some (root, paired))).isSome = true := by
+      decide
+    let k := sys.proc (.inr (Stack.Kind.productMove none))
+    let inputs := sys.par ((child, [inner, outer]), ())
+    have hv : k.view (inputs, k.start inputs, none) = .inr
+        (Stack.productReply (.inl 1)) := by
+      change Sum.map id Stack.productReply
+        ((Stack.productRowController lower p 3 2 44 .left (by decide) (by decide)).view
+          (some (root, paired), (), none)) = _
+      simp only [Stack.productRowController, hc, ↓reduceIte]
+      rfl
+    simp only [Option.bind_none, RawProc.again_eq, Option.elim_none]
+    rw [show (sys.proc (.inr (Stack.Kind.productMove none))).view
+      (inputs, k.start inputs, none) = _ from hv]
+    rfl
+  · rfl
+  intro marked
   let tag : sys.κ := .inr Stack.Kind.baseMotion
   let z : (sys.proc tag).Z := ()
   let suspended : sys.Frame := (entry, some ⟨tag, z⟩)
   refine ⟨rfl, rfl, suspended, rfl, ?_⟩
   have hk : sys.kind entry = some tag := rfl
-  change sys.body (((((entry, some ⟨tag, z⟩), some (.inr (.inr (some (.inr target))))),
+  change sys.body (((((entry, some ⟨tag, z⟩), some (Stack.motionReply (some (.inr target)))),
     []), live), ()) = _
   rw [sys.body_proc_of_kind hk]
   simp only [RawProc.again_eq, Option.bind_some, untag_mk, Option.elim_some]
@@ -2234,8 +2279,14 @@ example :
       | _, state => (.inr (.inl true), state)
     let inspect (out : SourceTour.Answer 3 × ℕ × Option (Fin 3)) :=
       (((Tour.answerNode (some out.1)).bind SourceTour.sourcePart).map Prod.snd, out.2)
+    let observe (c : SourceTour.PairedChild 3 3) := (c.row.clock, c.forward, c.port)
+    let reverse : SourceTour.Query 3 := .pre (SourceTour.atSource o []) (.entry (some 2))
+    (SourceTour.GuardedMotion.Stack.productRowInput p 3 2 44 .left (some (root, reverse))).map
+        observe = some (1, false, 2) ∧
+      (SourceTour.GuardedMotion.Stack.productRowInput p 3 2 44 (.undo 1)
+        (some (root, reverse))).map observe = some (1, true, 1) ∧
     inspect ((k.script (some (root, q))).run (callback 2) (0, none)) = (some [], 1, none) ∧
       inspect ((k.script (some (root, q))).run (callback 1) (0, none)) = (none, 0, some 1) ∧
       inspect ((k.script (some ({ root with modulus := 9 }, q))).run
         (fun _ (x, _) => (.inr (.inl true), x + 1, some 0)) (0, none)) = (none, 0, none) := by
-  exact ⟨by decide, by decide, by decide⟩
+  exact ⟨by decide, by decide, by decide, by decide, by decide⟩
