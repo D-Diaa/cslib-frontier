@@ -641,11 +641,11 @@ private theorem rowBody_map (a : α)
         (word, ·) := by
   rcases control with ⟨⟨q, stored⟩, answer⟩
   let combined := (sys)
-  let embedKind : row.κ → combined.κ := fun k => by
-    change tally.κ ⊕ (Unit ⊕ row.κ)
-    exact .inr (.inr k)
-  let embedSaved (z : Σ k, (row.proc k).Z) : Σ k, (combined.proc k).Z :=
-    ⟨embedKind z.1, z.2⟩
+  let embedKind : row.κ ↪ combined.κ :=
+    ⟨fun k => by change tally.κ ⊕ (Unit ⊕ row.κ); exact .inr (.inr k),
+      fun _ _ he => Sum.inr.inj (Sum.inr.inj he)⟩
+  let embedSaved : (Σ k, (row.proc k).Z) → Σ k, (combined.proc k).Z :=
+    fun ⟨k, z⟩ => ⟨embedKind k, z⟩
   have hkind : combined.kind (.inr (.inr q)) = (row.kind q).map embedKind := rfl
   change combined.body (((((.inr (.inr q), stored.map embedSaved), answer.map Sum.inr), waiting),
     (word, s)), a) = _
@@ -663,21 +663,11 @@ private theorem rowBody_map (a : α)
     have hp : (combined.par ((.inr (.inr q), waiting), a)).2.1 = row.par ((q, l), a) := by
       change row.par ((q, (rows) waiting), a) = _
       rw [hwaiting, hpar]
-    have hs : (stored.map embedSaved).bind (untag (embedKind k)) = stored.bind (untag k) := by
-      rcases stored with _ | ⟨k', z⟩
-      · rfl
-      · change untag (embedKind k) (embedSaved ⟨k', z⟩) =
-          untag k (⟨k', z⟩ : Σ tag, (row.proc tag).Z)
-        dsimp only [embedSaved]
-        by_cases he : k' = k
-        · subst k'
-          erw [untag_mk (Z := fun tag => (combined.proc tag).Z),
-            untag_mk (Z := fun tag => (row.proc tag).Z)]
-          rfl
-        · have hn : embedKind k' ≠ embedKind k := fun he' => he (Sum.inr.inj (Sum.inr.inj he'))
-          erw [untag_of_ne (Z := fun tag => (combined.proc tag).Z) hn,
-            untag_of_ne (Z := fun tag => (row.proc tag).Z) he]
-          rfl
+    have hs : (stored.map embedSaved).bind
+        (untag (Z := fun t => (combined.proc t).Z) (embedKind k)) = stored.bind (untag k) := by
+      have h := untag_map (Z' := fun t => (combined.proc t).Z) embedKind (fun _ z => z) k stored
+      rw [Option.map_id_fun'] at h
+      exact h
     rw [RawProc.again_eq, RawProc.again_eq, hs]
     let p' := combined.par ((.inr (.inr q), waiting), a)
     let p := row.par ((q, l), a)

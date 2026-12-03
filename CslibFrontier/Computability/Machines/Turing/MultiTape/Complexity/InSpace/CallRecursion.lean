@@ -68,6 +68,14 @@ theorem answer_ok (h : Calls body encF encS a W l c n r AnswerOk) : AnswerOk r.1
   | ret _ _ _ hv => exact hv
   | call _ _ _ _ _ _ _ _ ih => exact ih
 
+/-- Increasing the waiting-frame budget preserves a certified call. -/
+theorem weaken_budget (h : Calls body encF encS a W l c n r AnswerOk) {n' : ℕ} (hn : n ≤ n') :
+    Calls body encF encS a W l c n' r AnswerOk := by
+  cases h with
+  | ret hbody hf hs hv => exact .ret hbody hf hs hv
+  | call hb hf hs hchild hnext h₁ h₂ =>
+    exact .call hb hf hs hchild hnext (h₁.trans hn) (h₂.trans hn)
+
 /-- Lift a call run through consistent translations of frames, answers, and state.
 The waiting stacks may use different representations if pushing translated frames
 preserves their relation. A uniform factor bounds the cost of each translated frame

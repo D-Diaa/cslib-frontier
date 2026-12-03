@@ -489,6 +489,140 @@ theorem system_leaf_erase (q : Request e K) (waiting : List (sys).Frame) (a : α
       (baseRequest q).elim _ (fun _ => P.leaf ((project P (q, waiting), s), a))
   rw [project_erase P cap hcap]
 
+private def baseKind : P.κ ↪ (sys).κ where
+  toFun := Sum.inl
+  inj' := fun _ _ h => Sum.inl.inj h
+
+/-- A request for the underlying row evaluator keeps its local controller frame. -/
+def baseFrame (frame : P.Frame) : (sys).Frame :=
+  (.inl frame.1, frame.2.map fun ⟨k, z⟩ => ⟨baseKind (e := e) P cap hcap k, z⟩)
+
+private theorem baseWaiting_cons (frame : P.Frame) (waiting : List (sys).Frame) :
+    baseWaiting P cap hcap (baseFrame P cap hcap frame :: waiting) =
+      (frame.1, none) :: baseWaiting P cap hcap waiting := by
+  unfold baseWaiting baseFrame
+  rfl
+
+private theorem baseWaiting_erase (waiting : List (sys).Frame) :
+    (baseWaiting P cap hcap waiting).map (fun f => (f.1, none)) =
+      baseWaiting P cap hcap waiting := by
+  induction waiting with
+  | nil => rfl
+  | cons frame waiting ih =>
+    unfold baseWaiting at ih ⊢
+    rw [List.filterMap_cons]
+    cases baseRequest frame.1 <;> simp only [Option.map_none, Option.map_some, List.map_cons, ih]
+
+local notation "baseFactor" => 2 * Nat.card (ProcSystem.κ (sys)) + 3
+
+private theorem baseFrame_cost (frame : P.Frame) :
+    ((sys).encFrame (baseFrame P cap hcap frame)).length + 1 ≤
+      baseFactor * ((P.encFrame frame).length + 1) := by
+  let _ := P.finite
+  let _ := (sys).finite
+  let extra := 2 * Nat.card (sys).κ + 2
+  have hb : ((sys).encFrame (baseFrame P cap hcap frame)).length ≤
+      (P.encFrame frame).length + extra := by
+    rcases frame with ⟨q, _ | ⟨k, z⟩⟩
+    · simp only [baseFrame, Option.map_none, ProcSystem.encFrame, length_encPair,
+        encOption_none, List.length_nil, encRequest, encSum_inl, List.length_cons, extra]
+      omega
+    · let tag := baseKind (e := e) P cap hcap k
+      have ht := (length_encFinite_lt tag).le
+      change ((sys).encFrame (.inl q, some ⟨tag, z⟩)).length ≤ _
+      rw [(sys).length_encFrame_some (.inl q) tag z, P.length_encFrame_some]
+      change 2 * (encRequest e K (.inl q)).length + 2 * (encFinite (sys).κ tag).length +
+        ((P.proc k).enc z).length + 3 ≤ _
+      simp only [encRequest, encSum_inl, List.length_cons, extra]
+      omega
+  have hscale : extra ≤ extra * ((P.encFrame frame).length + 1) :=
+    Nat.le_mul_of_pos_right extra (Nat.succ_pos _)
+  change _ ≤ (extra + 1) * _
+  rw [Nat.add_mul, Nat.one_mul]
+  omega
+
+private theorem baseBody_map (a : α)
+    (hpar : ∀ q waiting, P.par ((q, waiting.map fun f => (f.1, none)), a) =
+      P.par ((q, waiting), a))
+    (hleaf : ∀ q waiting s, P.leaf (((q, waiting.map fun f => (f.1, none)), s), a) =
+      P.leaf (((q, waiting), s), a))
+    {l : List P.Frame} {waiting : List (sys).Frame}
+    (hwaiting : baseWaiting P cap hcap waiting = l.map fun f => (f.1, none))
+    (control : P.Frame × Option (OrdinalStack.Reply K)) (s : σ) :
+    (sys).body ((((baseFrame P cap hcap control.1, control.2), waiting), s), a) =
+      (P.body (((control, l), s), a)).map
+        (Sum.map (Prod.map (baseFrame P cap hcap) (baseFrame P cap hcap)) id) id := by
+  rcases control with ⟨⟨q, stored⟩, answer⟩
+  let tag := baseKind (e := e) P cap hcap
+  have hkind : (sys).kind (.inl q) = (P.kind q).map tag := rfl
+  change (sys).body (((((.inl q, stored.map (fun ⟨k, z⟩ => ⟨tag k, z⟩)), answer),
+    waiting), s), a) = _
+  cases hk : P.kind q with
+  | none =>
+    rw [hk, Option.map_none] at hkind
+    rw [(sys).body_leaf_of_kind hkind, P.body_leaf_of_kind hk]
+    change (P.leaf (((q, baseWaiting P cap hcap waiting), s), a)).map Sum.inr id = _
+    rw [hwaiting, hleaf]
+    rcases P.leaf (((q, l), s), a) with ⟨reply, live⟩
+    rfl
+  | some k =>
+    rw [hk, Option.map_some] at hkind
+    rw [(sys).body_proc_of_kind hkind, P.body_proc_of_kind hk]
+    have hp : ((sys).par ((.inl q, waiting), a)).2 = P.par ((q, l), a) := by
+      rw [system_base_context, hwaiting, hpar]
+    have htag : (stored.map (fun ⟨key, z⟩ => ⟨tag key, z⟩)).bind
+        (untag (Z := fun t => ((sys).proc t).Z) (tag k)) = stored.bind (untag k) := by
+      have h := untag_map (Z' := fun t => ((sys).proc t).Z) tag (fun _ z => z) k stored
+      rw [Option.map_id_fun'] at h
+      exact h
+    rw [RawProc.again_eq, RawProc.again_eq, htag]
+    let p : Par := P.par ((q, l), a)
+    let input := (stored.bind (untag k)).elim ((P.proc k).start p, none) fun z => (z, answer)
+    have hstart : ((sys).proc (tag k)).start ((sys).par ((.inl q, waiting), a)) =
+        (P.proc k).start p := by
+      change (P.proc k).start ((sys).par ((.inl q, waiting), a)).2 = (P.proc k).start p
+      rw [hp]
+    have hview : ((sys).proc (tag k)).view
+        ((sys).par ((.inl q, waiting), a),
+          (stored.bind (untag k)).elim
+            (((sys).proc (tag k)).start ((sys).par ((.inl q, waiting), a)), none)
+            fun z => (z, answer)) =
+        ((P.proc k).view (p, input)).map (Prod.map id Sum.inl) id := by
+      change (controller (e := e) P (.inl k)).view _ = _
+      simp only [controller, RawProc.mapAsk, RawProc.comap]
+      rw [hp]
+      erw [hstart]
+      rfl
+    erw [hview]
+    cases (P.proc k).view (p, input) <;> rfl
+
+/-- Run a certified ordinal or row call on the row-output stack. Numeric
+waiting frames have no effect on the underlying evaluator's replay. -/
+theorem system_base_calls (a : α)
+    (hpar : ∀ q waiting, P.par ((q, waiting.map fun f => (f.1, none)), a) =
+      P.par ((q, waiting), a))
+    (hleaf : ∀ q waiting s, P.leaf (((q, waiting.map fun f => (f.1, none)), s), a) =
+      P.leaf (((q, waiting), s), a))
+    (q : OrdinalStack.Request K) {l : List P.Frame} (waiting : List (sys).Frame)
+    (hwaiting : baseWaiting P cap hcap waiting = l.map fun f => (f.1, none))
+    {s : σ} {out : OrdinalStack.Reply K × σ} {W W' n : ℕ}
+    (hsize : baseFactor * (W + 1) ≤ W')
+    (hrun : Calls P.body P.encFrame encS a W l (((q, none), none), s) n out) :
+    Calls (sys).body (sys).encFrame encS a W' waiting (((.inl q, none), none), s)
+      (baseFactor * n) out := by
+  have hscaled : W ≤ W' := by
+    have hpos : 0 < baseFactor := by omega
+    have hW := Nat.le_mul_of_pos_left (W + 1) hpos
+    omega
+  rcases out with ⟨reply, live⟩
+  exact hrun.map (baseFrame P cap hcap) id id
+    (fun l waiting => baseWaiting P cap hcap waiting = l.map fun f => (f.1, none))
+    (fun {_ _} h frame => by rw [baseWaiting_cons, h, List.map_cons])
+    (fun {_ _} h control s => by
+      simpa only [Option.map_id, id_eq] using baseBody_map P cap hcap a hpar hleaf h control s)
+    (baseFrame_cost P cap hcap) hsize (fun _ h => h.trans hscaled)
+    (AnswerOk' := fun _ => True) (fun _ _ => trivial) hwaiting
+
 /-- The cap is replayed from the read-only input rather than stored in a waiting frame. -/
 theorem system_cap (q : Request e K) (waiting : List (sys).Frame) (a : α) :
     ((sys).par ((q, waiting), a)).1.numeric.cap = cap a := by
@@ -909,7 +1043,137 @@ theorem system_entry_calls {ι : Type} :
   rw [hrank, hp] at run
   exact run
 
+private theorem rowOutputLeafRoute_injective (ordinal : ℕ) :
+    Function.Injective (fun (request : RowOutputInput × ℕ) =>
+      rowOutputLeafRoute (K := K) ordinal request.1 request.2) := by
+  rintro ⟨i, j⟩ ⟨i', j'⟩ h
+  cases i <;> cases i' <;>
+    simp only [rowOutputLeafRoute, clampedReadRoute, finalRankRoute, Option.elim_some,
+      Sum.inr.injEq, Sum.inr_ne_inl, Sum.inl_ne_inr,
+      Prod.mk.injEq, RowSignalRead.mk.injEq, true_and, zero_ne_one, one_ne_zero,
+      false_and] at h ⊢
+  all_goals exact h
+
+open Classical in
+/-- Original row-evaluator certificates for the selected coordinates and rank
+suffice to execute a row-output entry. Each certificate uses the projected
+row context and its budget is lifted into the numeric stack once per call. -/
+theorem system_entry_calls_of_base {ι : Type} :
+    ∃ C : ℕ, ∀ (a : α) (entry : Entry) (waiting : List (sys).Frame)
+      (x : RetentionInputDigits ι) (pos : ℕ → Option ι) (count : ℕ) (y : ι)
+      (s : σ) (W baseBound baseFuel : ℕ),
+      let digits := x.rowOutputOperand pos K count y
+      let req : Request e K := .inr (.inl entry)
+      let limit := entry.place + e.height * gapBound e
+      let fuel := 2 * (encRequest e K req).length +
+        C * (limit + (encNat entry.ordinal).length + 1) * ((NumNode.main e).depth + 1) +
+        baseFactor * baseFuel
+      limit ≤ cap a → (NumNode.main e).leaf? = none →
+      (encS s).length ≤ W → fuel ≤ W → baseFactor * (baseBound + 1) ≤ W →
+      (∀ r l, P.par ((r, l.map fun f => (f.1, none)), a) = P.par ((r, l), a)) →
+      (∀ r l live, P.leaf (((r, l.map fun f => (f.1, none)), live), a) =
+        P.leaf (((r, l), live), a)) →
+      (∀ input j, j ≤ limit →
+        let child : OrdinalStack.Request K := .inr (.inr (rowOutputLeafRoute entry.ordinal input j))
+        Calls P.body P.encFrame encS a baseBound (baseWaiting P cap hcap waiting)
+          (((child, none), none), s) baseFuel (.inr (.inr (.inr (digits input j))), s)) →
+      Calls (sys).body (sys).encFrame encS a W waiting (((req, none), none), s) fuel
+        (.inr (.inr (.inr (x.rowOutputDigits e pos K count y entry.place))), s) := by
+  obtain ⟨C, hC⟩ := system_entry_calls (e := e) P cap hcap (ι := ι)
+  refine ⟨C, ?_⟩
+  intro a entry waiting x pos count y s W baseBound baseFuel digits req limit fuel
+    hlimit hleaf hs hfuel hsize hpar hleafBase hread
+  let _ : Nonempty (RowOutputInput × ℕ) := ⟨(.first, 0)⟩
+  let route := fun (request : RowOutputInput × ℕ) =>
+    rowOutputLeafRoute (K := K) entry.ordinal request.1 request.2
+  let readLeaf := fun q =>
+    let (input, j) := Function.invFun route q
+    digits input j
+  have hreadLeaf (i : RowOutputInput) (j : ℕ) :
+      readLeaf (rowOutputLeafRoute entry.ordinal i j) = digits i j := by
+    exact congrArg (fun request : RowOutputInput × ℕ => digits request.1 request.2)
+      (Function.leftInverse_invFun (rowOutputLeafRoute_injective (K := K) entry.ordinal) (i, j))
+  refine hC a entry waiting x pos count y readLeaf s W (baseFactor * baseFuel)
+    hlimit hleaf hs hfuel hreadLeaf ?_
+  intro input j stack hj hscope child
+  let route : OrdinalStack.Request K := .inr (.inr (rowOutputLeafRoute entry.ordinal input j))
+  have hreplay : baseWaiting P cap hcap stack =
+      (baseWaiting P cap hcap waiting).map fun f => (f.1, none) :=
+    hscope.trans (baseWaiting_erase P cap hcap waiting).symm
+  have hc := system_base_calls (e := e) P cap hcap a hpar hleafBase route stack hreplay
+    hsize (hread input j hj)
+  exact hc.weaken_budget (Nat.le_add_left ..)
+
 end System
+
+section OrdinalSystem
+
+open Cslib.Catalytic (VertexMemory)
+
+variable {α Par : Type} {encA : α ↪ List Bool} {encPar : Par ↪ List Bool} {m walk N : ℕ}
+  (init : α → Bool ⊕ TerminalFrame × Context m)
+  (hinit : ComputableInSpace init encA (SourceTour.encChildOrdinalCheck m)
+    fun a => (encA a).length.log2)
+  (P : ProcSystem encA encPar (encRoute K) (ForwardTerminal.encReply K) encState)
+  (cap : α → ℕ)
+  (hcap : ComputableInSpace cap encA encUnary fun a => (encA a).length.log2)
+
+local notation "ordSys" =>
+  OrdinalStack.sharedSystem (m := m) (walk := walk) (K := K) (N := N) init hinit P
+local notation "rowSys" => system (e := e) (ordSys) cap hcap
+
+/-- Execute a score digit using the native row controller's meaning for its
+clamped coordinates and padded rank. Both frame multipliers are uniform across
+inputs and the row's meaning receives the projected arithmetic waiting stack. -/
+theorem system_entry_calls_of_meaning {ι : Type} :
+    ∃ C D : ℕ, ∀ (a : α) (X : P.Meaning a),
+      (∀ p, X.Occurs p → ∀ k, X.kind p = some k → ∀ s, X.Inv s → ∃ t,
+        (P.proc k).RunsTo p (fun q => X.value (X.step p q))
+          ((P.proc k).start p, none) s t) →
+      ∀ (entry : Entry) (waiting : List (rowSys).Frame) (x : RetentionInputDigits ι)
+        (pos : ℕ → Option ι) (count : ℕ) (y : ι) (s : ℕ × VertexMemory)
+        (W leafFuel : ℕ),
+      let digits := x.rowOutputOperand pos K count y
+      let req : Request e K := .inr (.inl entry)
+      let limit := entry.place + e.height * gapBound e
+      let rowFrames := OrdinalStack.sharedWaiting (m := m) (walk := walk) (K := K) (N := N)
+        init hinit P (baseWaiting (ordSys) cap hcap waiting)
+      let arithmeticFactor := 2 * Nat.card (rowSys).κ + 3
+      let fuel := 2 * (encRequest e K req).length +
+        C * (limit + (encNat entry.ordinal).length + 1) * ((NumNode.main e).depth + 1) +
+        arithmeticFactor * (D * leafFuel)
+      limit ≤ cap a → (NumNode.main e).leaf? = none →
+      X.Inv s → (encState s).length ≤ W → fuel ≤ W →
+      arithmeticFactor * (D * (X.W + 1) + 1) ≤ W →
+      (∀ input j, j ≤ limit →
+        let p := P.par ((rowOutputLeafRoute entry.ordinal input j, rowFrames), a)
+        X.Legal p ∧ X.need p ≤ leafFuel ∧ X.value p s = (.inr (digits input j), s)) →
+      Calls (rowSys).body (rowSys).encFrame encState a W waiting (((req, none), none), s) fuel
+        (.inr (.inr (.inr (x.rowOutputDigits e pos K count y entry.place))), s) := by
+  obtain ⟨C, hC⟩ := system_entry_calls_of_base (e := e) (ordSys) cap hcap (ι := ι)
+  obtain ⟨D, hD⟩ :=
+    OrdinalStack.sharedSystem_calls_of_base (m := m) (walk := walk) (K := K) (N := N)
+      init hinit P
+  refine ⟨C, D, ?_⟩
+  intro a X hX entry waiting x pos count y s W leafFuel digits req limit rowFrames arithmeticFactor
+    fuel hlimit hleaf hstate hs hfuel hsize hread
+  refine hC a entry waiting x pos count y s W (D * (X.W + 1)) (D * leafFuel)
+    hlimit hleaf hs hfuel hsize ?_ ?_ ?_
+  · intro r stack
+    exact OrdinalStack.sharedSystem_par_erase (m := m) (walk := walk) (K := K) (N := N)
+      init hinit P r stack a
+  · intro r stack live
+    exact OrdinalStack.sharedSystem_leaf_erase (m := m) (walk := walk) (K := K) (N := N)
+      init hinit P r stack live a
+  · intro input j hj child
+    obtain ⟨hlegal, hbudget, hvalue⟩ := hread input j hj
+    have hc := hD a X hX (rowOutputLeafRoute entry.ordinal input j)
+      (baseWaiting (ordSys) cap hcap waiting) s hlegal hstate
+    rw [hvalue] at hc
+    exact hc.weaken_budget (Nat.mul_le_mul_left D hbudget)
+
+end OrdinalSystem
+
 end Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal.ContributionStack.RowOutputStack
 
 end

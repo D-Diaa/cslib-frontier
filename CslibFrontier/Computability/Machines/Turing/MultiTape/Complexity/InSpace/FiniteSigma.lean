@@ -66,6 +66,20 @@ omit [Finite κ] in
 theorem untag_of_ne {k k' : κ} (h : k' ≠ k) (z : Z k') :
     untag k ⟨k', z⟩ = none := by simp [untag, h]
 
+omit [Finite κ] in
+/-- Translating the tags and their states commutes with resuming a saved state. -/
+theorem untag_map {κ' : Type} {Z' : κ' → Type} (tag : κ ↪ κ')
+    (lift : ∀ k, Z k → Z' (tag k)) (k : κ) (stored : Option (Σ k, Z k)) :
+    (stored.map (fun ⟨key, z⟩ => ⟨tag key, lift key z⟩)).bind (untag (tag k)) =
+      (stored.bind (untag k)).map (lift k) := by
+  rcases stored with _ | ⟨key, z⟩
+  · rfl
+  · by_cases h : key = k
+    · subst key
+      simp only [Option.map_some, Option.bind_some, untag_mk]
+    · have h' : tag key ≠ tag k := fun he => h (tag.injective he)
+      simp only [Option.map_some, Option.bind_some, untag_of_ne h, untag_of_ne h', Option.map_none]
+
 theorem ComputableInSpace.budget_untag (k : κ) {f : α → Σ k, Z k}
     (hf : ComputableInSpace f encA (encSigma (encFinite κ) enc) S) :
     ComputableInSpace (fun a => untag k (f a)) encA (encOption (enc k)) S := by

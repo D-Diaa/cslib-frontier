@@ -21718,6 +21718,35 @@ Suspended ordinal checks carry no request for the arithmetic replay. -/
 def sharedWaiting (waiting : List (shared).Frame) : List P.Frame :=
   waiting.filterMap (projectFrame (m := m) (walk := walk) (K := K) (N := N) P)
 
+private theorem sharedProject_erase (q : Request K) (waiting : List (shared).Frame) :
+    project (m := m) (walk := walk) (K := K) (N := N) P q
+        (waiting.map fun f => (f.1, none)) =
+      project (m := m) (walk := walk) (K := K) (N := N) P q waiting := by
+  simp only [project, List.filterMap_map, Function.comp_def]
+  rfl
+
+/-- Ordinal and ordinary parameters replay waiting requests independently of saved states. -/
+theorem sharedSystem_par_erase (q : Request K) (waiting : List (shared).Frame) (a : α) :
+    (shared).par ((q, waiting.map fun f => (f.1, none)), a) =
+      (shared).par ((q, waiting), a) := by
+  change ((init a, groupQuery (init a) (groupRequest q)),
+      P.par (project (m := m) (walk := walk) (K := K) (N := N) P q
+        (waiting.map fun f => (f.1, none)), a)) =
+    ((init a, groupQuery (init a) (groupRequest q)),
+      P.par (project (m := m) (walk := walk) (K := K) (N := N) P q waiting, a))
+  rw [sharedProject_erase (m := m) (walk := walk) (K := K) (N := N) init hinit P]
+
+/-- Erasing waiting controller states preserves the ordinal and ordinary leaf replies. -/
+theorem sharedSystem_leaf_erase (q : Request K) (waiting : List (shared).Frame)
+    (s : ℕ × VertexMemory) (a : α) :
+    (shared).leaf (((q, waiting.map fun f => (f.1, none)), s), a) =
+      (shared).leaf (((q, waiting), s), a) := by
+  change sharedLeaf (m := m) (walk := walk) (K := K) (N := N) P q
+      (waiting.map fun f => (f.1, none)) s a =
+    sharedLeaf (m := m) (walk := walk) (K := K) (N := N) P q waiting s a
+  unfold sharedLeaf
+  rw [sharedProject_erase (m := m) (walk := walk) (K := K) (N := N) init hinit P]
+
 /-- The combined kind that runs an ordinary estimator procedure. -/
 def sharedBaseKind (k : P.κ) : (shared).κ := by
   change Bool ⊕ P.κ
@@ -21859,19 +21888,23 @@ theorem sharedSystem_check_charge :
 /-- Ordinary evaluator calls execute on the combined stack with the same result.
 A fixed factor absorbs the added route and kind tags, including every delimiter
 on the waiting stack. -/
-theorem sharedSystem_calls_of_base (a : α) (X : P.Meaning a)
-    (hX : ∀ p, X.Occurs p → ∀ k, X.kind p = some k → ∀ s, X.Inv s → ∃ t,
-      (P.proc k).RunsTo p (fun q => X.value (X.step p q)) ((P.proc k).start p, none) s t) :
-    ∃ D : ℕ, ∀ (r : Route K) (waiting : List (shared).Frame) (s : ℕ × VertexMemory),
-      let w := sharedWaiting (m := m) (walk := walk) (K := K) (N := N) init hinit P waiting
-      let p := P.par ((r, w), a)
-      X.Legal p → X.Inv s →
-      Calls (shared).body (shared).encFrame encState a (D * (X.W + 1)) waiting
-        (((.inr (.inr r), none), none), s) (D * X.need p)
-        ((X.value p s).map (fun b => .inr (.inr b)) id) := by
+theorem sharedSystem_calls_of_base :
+    ∃ D : ℕ, ∀ (a : α) (X : P.Meaning a),
+      (∀ p, X.Occurs p → ∀ k, X.kind p = some k → ∀ s, X.Inv s → ∃ t,
+        (P.proc k).RunsTo p (fun q => X.value (X.step p q))
+          ((P.proc k).start p, none) s t) →
+      ∀ (r : Route K) (waiting : List (shared).Frame) (s : ℕ × VertexMemory),
+        let w := sharedWaiting (m := m) (walk := walk) (K := K) (N := N) init hinit P waiting
+        let p := P.par ((r, w), a)
+        X.Legal p → X.Inv s →
+        Calls (shared).body (shared).encFrame encState a (D * (X.W + 1)) waiting
+          (((.inr (.inr r), none), none), s) (D * X.need p)
+          ((X.value p s).map (fun b => .inr (.inr b)) id) := by
   let _ := P.finite
   let extra := 2 * Nat.card (Bool ⊕ P.κ) + 4
   let D := extra + 1
+  refine ⟨D, ?_⟩
+  intro a X hX
   let W := D * (X.W + 1)
   let frames := sharedWaiting (m := m) (walk := walk) (K := K) (N := N) init hinit P
   let decorate (f : P.Frame) : (shared).Frame :=
@@ -21911,7 +21944,6 @@ theorem sharedSystem_calls_of_base (a : α) (X : P.Meaning a)
     (Nat.le_succ _).trans ((size f).trans (Nat.mul_le_mul_left _ (Nat.succ_le_succ h)))
   have live (s : ℕ × VertexMemory) (h : X.Inv s) : (encState s).length ≤ W :=
     (X.state_le s h).trans ((Nat.le_succ _).trans (Nat.le_mul_of_pos_left _ (Nat.succ_pos _)))
-  refine ⟨D, ?_⟩
   intro r waiting s
   change X.Legal (P.par ((r, frames waiting), a)) → X.Inv s → _
   generalize hn : X.rank (P.par ((r, frames waiting), a)) = n
@@ -22007,7 +22039,8 @@ theorem sharedSystem_group_calls (a : α) (X : P.Meaning a)
   obtain ⟨C, hC⟩ :=
     sharedSystem_group_charge (m := m) (walk := walk) (K := K) (N := N) init hinit P
   obtain ⟨D, hD⟩ :=
-    sharedSystem_calls_of_base (m := m) (walk := walk) (K := K) (N := N) init hinit P a X hX
+    sharedSystem_calls_of_base (m := m) (walk := walk) (K := K) (N := N) init hinit P
+  have hD := hD a X hX
   refine ⟨C, D, fun req q waiting keep state budget => ?_⟩
   intro route projected n W hpar hn hinv answers
   let i := (shared).par ((route, waiting), a)
