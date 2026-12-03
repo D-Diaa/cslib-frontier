@@ -110,8 +110,8 @@ in its producing group. The comparison requests validity and individual catalyti
   the indexed searches and capped count with supplied paired moves.
   The scored source tally reuses the same indexed traversal and counts only starts
   whose prescribed score rounds to its queried word.
-  `SourceTour.pairedRequest_runsTo` connects the decoded product address and lower row
-  to the matching-port controller.
+  `SourceTour.pairedReply_runsTo` connects the decoded product address and lower row
+  to the matching-port controller, and `SourceTour.budget_pairedReply` bounds its callbacks.
 * `ContributionStack.system_previous_value` resolves the previous ordinal or default
   on the shared stack. `ContributionStack.system_clamped_value` evaluates the default
   or resolves a retained ordinal and clamps the selected update.
@@ -8482,29 +8482,6 @@ private theorem pairedAddress_query (o : ExactOrigin) (ts : List (Option (Fin K)
     rfl
   · rfl
 
-/-- A decoded product request invokes the same matching-port controller as its source-tour
-transition. Its reconstructed outgoing port supplies the forward start or backward check. -/
-theorem pairedRequest_runsTo (M : PairedRowMotion m K) (o : ExactOrigin)
-    (ts : List (Option (Fin K))) (incoming : Fin K) (forward : Bool) (x : ℕ)
-    {address : PairedAddress K} {u : PairedReplay m}
-    (h : pairedRequest p rounds N root (if forward then .step (.source o (some incoming :: ts))
-      else .pre (atSource o ts) (.entry (some incoming))) = some (address, u)) :
-    ∃ outgoing, outgoingPort u.row = some outgoing ∧
-      let k := ProductVisit.matchingProc K false (!·)
-      let src := if address.forward then outgoing else address.incoming
-      let expected := if address.forward then address.incoming else outgoing
-      let q : Query K := if forward then .step (.source o (some incoming :: ts))
-        else .pre (atSource o ts) (.entry (some incoming))
-      k.raw.RunsTo expected (u.record.pairedSourceOracle p rounds N u.parent M address.forward src)
-        (k.start expected, none) x
-        (let r := oracle p rounds N root M.left M.back F a q x
-         (r.1.isSome, r.2)) := by
-  obtain ⟨ha, hr, hp⟩ := pairedRequest_spec p rounds N root h
-  rw [pairedAddress_query] at ha
-  cases ha
-  have hout : outgoingPort u.row = some (⟨u.row.port, hp⟩ : Fin K) := dite_eq_left hp
-  exact ⟨_, hout, replayPaired_runsTo p rounds N root F a M o ts incoming forward x hr hout⟩
-
 /-- If a source query names a product port but cannot reconstruct a valid lower call,
 the source oracle rejects it at the original cursor. -/
 theorem pairedRequest_reject (M : PairedRowMotion m K) (o : ExactOrigin)
@@ -8538,6 +8515,138 @@ theorem pairedRequest_reject (M : PairedRowMotion m K) (o : ExactOrigin)
         TerminalFrame.pairedSourceMotion, target]
     · simp [oracle, transition, step_paired p rounds N root F a M o ts incoming x hg hc,
         TerminalFrame.pairedSourceMotion, target]
+
+/-- Frame the replayed row, direction, finite port and binary live cursor of a lower move. -/
+abbrev encLowerMove (m K : ℕ) := encPair (encRowCallData (m := m))
+  (encPair encBool (encPair (encFinite (Fin K)) encNat))
+
+/-- The optional inverse port and new binary cursor of a successful lower move. -/
+abbrev encLowerResult (K : ℕ) := encOption (encPair (encFinite (Fin K)) encNat)
+
+/-- Run a product controller callback on its replayed lower row. The midpoint and source
+tests read the live cursor. The undo request uses the returned token on the same row. -/
+noncomputable def pairedReply (M : PairedRowMotion m K)
+    (prepared : Option (PairedAddress K × PairedReplay m))
+    (q : ProductVisit.Request K) (x : ℕ) : ProductVisit.Answer K Bool × ℕ :=
+  (prepared.bind fun (address, u) => (outgoingPort u.row).map fun outgoing =>
+    let dir := address.forward
+    let src := if dir then outgoing else address.incoming
+    ProductVisit.oracle (u.record.pairedSourceGuard p rounds N u.parent dir)
+      (M.move u.row dir src) (u.record.pairedSourceGuard p rounds N u.parent (!dir))
+      (fun z => (true, z)) (fun i z => ((M.move u.row (!dir) i z).map Prod.snd).getD z)
+      q x).getD (.inr (.inl false), x)
+
+private theorem budget_outgoingPort {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
+    {row : X → RowCallData m} (hr : ComputableInSpace row e encRowCallData B)
+    (hK : 0 < K) :
+    ComputableInSpace (fun x => outgoingPort (K := K) (row x)) e
+      (encOption (encFinite (Fin K))) B := by
+  let ei := encFinite (Fin K)
+  have hp := encRowCallData_port_budget hr
+  have hi := budget_finite (encC := ei) id (budget_finMod hK hp)
+  refine (budget_iteProp (budget_natLt hp (budget_const K))
+    (budget_optionSome hi) (budget_const none)).of_enc_eq ?_
+  intro x
+  by_cases h : (row x).port < K
+  · have eq : (⟨(row x).port % K, Nat.mod_lt _ hK⟩ : Fin K) = ⟨(row x).port, h⟩ :=
+      Fin.ext (Nat.mod_eq_of_lt h)
+    simp [outgoingPort, h, eq, ei]
+  · simp [outgoingPort, h]
+
+/-- Replay supplies the product controller's local callbacks in the common register budget.
+A native lower move reads the original input alongside the reconstructed row registers. -/
+theorem budget_pairedReply {X β : Type} {e : X ↪ List Bool} {eb : β ↪ List Bool}
+    {B : X × β → ℕ} (M : β → PairedRowMotion m K)
+    {prepared : X × β → Option (PairedAddress K × PairedReplay m)}
+    {call : X × β → ProductVisit.Request K} {cursor : X × β → ℕ}
+    (hp : ComputableInSpace prepared (encPair e eb)
+      (encOption (encPair encPairedAddress encPairedReplay)) B)
+    (hq : ComputableInSpace call (encPair e eb) (encFinite (ProductVisit.Request K)) B)
+    (hx : ComputableInSpace cursor (encPair e eb) encNat B)
+    (hcover : CoversContext e eb B)
+    (hinput : (fun a : X × β => Nat.log2 (eb a.2).length) ≼ B)
+    (hmove : ComputableInSpace (fun (v, input) => (M input).move v.1 v.2.1 v.2.2.1 v.2.2.2)
+      (encPair (encLowerMove m K) eb) (encLowerResult K)
+      fun s => (encLowerMove m K s.1).length + Nat.log2 (eb s.2).length) :
+    ComputableInSpace (fun x => pairedReply p rounds N (M x.2) (prepared x) (call x) (cursor x))
+      (encPair e eb) (encPair (encFinite (ProductVisit.Answer K Bool)) encNat) B := by
+  let er := encFinite (ProductVisit.Answer K Bool)
+  let failure : ProductVisit.Answer K Bool := .inr (.inl false)
+  have reject := budget_prod (budget_const (encB := er) failure) hx
+  by_cases hK : 0 < K
+  · let i : Fin K := ⟨0, hK⟩
+    let initial : PairedAddress K := ⟨⟨[], ⟨0, 0⟩⟩, 0, false, i⟩
+    let initReplay : PairedReplay m := ⟨⟨0, 0⟩, ⟨0, 0, none⟩, emptyRowCall m⟩
+    have base := budget_optionGetD (initial, initReplay) hp
+    have row := encPairedReplay_row_budget base.snd'
+    have hport := budget_outgoingPort row hK
+    have dir := encPairedAddress_forward_budget base.fst'
+    have rev := budget_boolNot dir
+    have src := budget_ite dir (budget_optionGetD i hport)
+      (encPairedAddress_incoming_budget base.fst')
+    have move {d : X × β → Bool} {j : X × β → Fin K}
+        (hd : ComputableInSpace d (encPair e eb) encBool B)
+        (hj : ComputableInSpace j (encPair e eb) (encFinite (Fin K)) B) :=
+      budget_let (S := fun input => Nat.log2 (eb input).length)
+        (budget_prod row (budget_prod hd (budget_prod hj hx))) hmove hcover hinput
+    have test {d : X × β → Bool} (hd : ComputableInSpace d (encPair e eb) encBool B) :=
+      TerminalFrame.budget_pairedSourceGuard p rounds N
+        (encPairedReplay_record_budget base.snd') (encPairedReplay_parent_budget base.snd') hd hx
+    let hright := budget_prod (budget_const (encB := encFinite Bool) true) hx
+    let em := encPair (encFinite (Fin K)) encNat
+    have hu := optionElimSnd (budget_id (enc := encNat) (.refl _)) (snd encNat em).snd'
+    let hundo (j : Fin K) := budget_comp_linear hu (budget_prod hx (move rev (budget_const j)))
+    have run := ProductVisit.budget_oracle hx hq (test dir) (move dir src) (test rev) hright hundo
+    refine (budget_ite (budget_boolAnd (budget_optionIsSome hp) (budget_optionIsSome hport))
+      run reject).of_enc_eq ?_
+    have hget (r : Option (Fin K × ℕ)) (x : ℕ) :
+        (r.map Prod.snd).getD x = r.elim x Prod.snd := by cases r <;> rfl
+    intro x
+    cases hp : prepared x with
+    | none => rfl
+    | some registers =>
+      obtain ⟨address, replay⟩ := registers
+      cases hport : outgoingPort (K := K) replay.row with
+      | none => simp [pairedReply, hport, failure]
+      | some outgoing =>
+        simp [pairedReply, hport, hget, ProductVisit.oracle_at]
+  · refine reject.of_enc_eq ?_
+    intro x
+    cases hp : prepared x with
+    | none => rfl
+    | some registers =>
+      have h := registers.1.incoming.isLt
+      exact (hK (Nat.zero_lt_of_lt h)).elim
+
+/-- The matching-port procedure can use the replayed callbacks directly, with the same
+success bit and cursor as the source oracle. -/
+theorem pairedReply_runsTo (M : PairedRowMotion m K) (o : ExactOrigin)
+    (ts : List (Option (Fin K))) (incoming : Fin K) (forward : Bool) (x : ℕ)
+    {address : PairedAddress K} {u : PairedReplay m}
+    (h : pairedRequest p rounds N root (if forward then .step (.source o (some incoming :: ts))
+      else .pre (atSource o ts) (.entry (some incoming))) = some (address, u)) :
+    ∃ outgoing, outgoingPort u.row = some outgoing ∧
+      let k := ProductVisit.matchingProc K false (!·)
+      let expected := if address.forward then address.incoming else outgoing
+      let q : Query K := if forward then .step (.source o (some incoming :: ts))
+        else .pre (atSource o ts) (.entry (some incoming))
+      k.raw.RunsTo expected (pairedReply p rounds N M (some (address, u)))
+        (k.start expected, none) x
+        (let r := oracle p rounds N root M.left M.back F a q x
+         (r.1.isSome, r.2)) := by
+  obtain ⟨ha, hr, hp⟩ := pairedRequest_spec p rounds N root h
+  rw [pairedAddress_query] at ha
+  cases ha
+  let outgoing : Fin K := ⟨u.row.port, hp⟩
+  have hout : outgoingPort u.row = some outgoing := dite_eq_left hp
+  have hrow := (replayPaired_spec p rounds N root hr).2.2
+  have heq : pairedReply p rounds N M (some (⟨o, ts.length, forward, incoming⟩, u)) =
+      u.record.pairedSourceOracle p rounds N u.parent M forward
+        (if forward then outgoing else incoming) := by
+    funext q y
+    simp [pairedReply, hout, TerminalFrame.pairedSourceOracle, hrow]
+  have hrun := replayPaired_runsTo p rounds N root F a M o ts incoming forward x hr hout
+  exact ⟨outgoing, hout, by simpa only [heq] using hrun⟩
 
 private theorem wrapSearch_inSpace (K : ℕ) :
     ComputableInSpace (@wrapSearch K) (Tour.encSub TerminalTour.encCandidate)

@@ -9,6 +9,9 @@ module
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Proc
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Finite
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Finite
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 import Mathlib.Tactic.DeriveFintype
 
 /-!
@@ -188,6 +191,51 @@ def oracle (source : σ → Bool) (left : σ → Option (Fin K × σ))
   | .midpoint, s => (.inr (.inl (midpoint s)), s)
   | .right, s => (.inr (.inr (right s).1), (right s).2)
   | .undo token, s => (.inr (.inl false), undo token s)
+
+/-- A callback uses each argument only at the given shared state. -/
+theorem oracle_at (source : σ → Bool) (left : σ → Option (Fin K × σ))
+    (midpoint : σ → Bool) (right : σ → R × σ) (undo : Fin K → σ → σ)
+    (q : Request K) (s : σ) :
+    oracle source left midpoint right undo q s =
+      oracle (fun _ => source s) (fun _ => left s) (fun _ => midpoint s)
+        (fun _ => right s) (fun i _ => undo i s) q s := by cases q <;> rfl
+
+/-- Route a finite product request through bounded-space local tests, a lower move or its
+inverse. A failed left move returns the original shared state. -/
+theorem budget_oracle {X : Type} {e : X ↪ List Bool} {es : σ ↪ List Bool} {B : X → ℕ}
+    {source midpoint : X → Bool} {left : X → Option (Fin K × σ)}
+    {right : X → R × σ} {undo : Fin K → X → σ} {q : X → Request K} {s : X → σ}
+    [Finite R]
+    (hs : ComputableInSpace s e es B)
+    (hq : ComputableInSpace q e (encFinite (Request K)) B)
+    (hsource : ComputableInSpace source e encBool B)
+    (hleft : ComputableInSpace left e (encOption (encPair (encFinite (Fin K)) es)) B)
+    (hmidpoint : ComputableInSpace midpoint e encBool B)
+    (hright : ComputableInSpace right e (encPair (encFinite R) es) B)
+    (hundo : ∀ i, ComputableInSpace (undo i) e es B) :
+    ComputableInSpace (fun x => oracle (fun _ => source x) (fun _ => left x)
+      (fun _ => midpoint x) (fun _ => right x) (fun i _ => undo i x) (q x) (s x))
+      e (encPair (encFinite (Answer K R)) es) B := by
+  let ea := encFinite (Answer K R)
+  let ei := encFinite (Fin K)
+  let guard (b : Bool) : Answer K R := .inr (.inl b)
+  apply finite_cases (branch := fun tag x => oracle (fun _ => source x) (fun _ => left x)
+    (fun _ => midpoint x) (fun _ => right x) (fun i _ => undo i x) tag (s x)) hq
+  intro tag
+  cases tag with
+  | source => exact budget_prod (budget_finite (encC := ea) guard hsource) hs
+  | midpoint => exact budget_prod (budget_finite (encC := ea) guard hmidpoint) hs
+  | right =>
+    exact budget_prod (budget_finite (encC := ea) (fun r => .inr (.inr r)) hright.fst')
+      hright.snd'
+  | undo i => exact budget_prod (budget_const (encB := ea) (guard false)) (hundo i)
+  | left =>
+    let em := encPair ei es
+    have hnone := budget_prod (budget_const (encB := ea) (guard false))
+      (budget_id (enc := es) (.refl _))
+    have hsome := budget_prod (budget_finite (encC := ea) Sum.inl (snd es em).fst')
+      (snd es em).snd'
+    exact budget_comp_linear (optionElimSnd hnone hsome) (budget_prod hs hleft)
 
 /-- Source and midpoint checks return guard replies while leaving the shared state alone. -/
 theorem oracle_local (source : σ → Bool) (left : σ → Option (Fin K × σ))
