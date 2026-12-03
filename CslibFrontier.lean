@@ -2812,6 +2812,7 @@ public import CslibFrontier.Logics.Propositional.CSP.Boolean.FiniteSignature
 public import CslibFrontier.Computability.WordRAM.Turing.ListOutput
 public import CslibFrontier.GameTheory.Strategic.Correlated
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.EdgeDeletion
+public import CslibFrontier.Computability.Complexity.Classes.Hierarchy.ParityInput
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCObliviousTransfer.CorruptSender
 public import CslibFrontier.Foundations.BooleanAnalysis.Unate
 public import CslibFrontier.Foundations.Data.Finset.PowerSum
