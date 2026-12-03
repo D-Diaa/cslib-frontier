@@ -282,6 +282,14 @@ must have a matching table entry. The output must consist of one true symbol. -/
   ∃ rows : List (WorkTranscriptRow d.tapes), rows.length ≤ fuel ∧ BinaryReads rows ∧
     check d (input.map eBit) (fun _ => Tape.blank) (some d.q₀) 1 rows = some [eBit true]
 
+/-- A binary transcript needs at least one transition to leave its initial state. -/
+public theorem not_acceptsBinaryTranscript_zero (d : Desc) (input : List Bool) :
+    ¬ AcceptsBinaryTranscript d input 0 := by
+  rintro ⟨rows, hrows, _, hcheck⟩
+  have hn : rows = [] := List.length_eq_zero_iff.mp (Nat.eq_zero_of_le_zero hrows)
+  subst rows
+  simp [check, checkControl] at hcheck
+
 private theorem binaryReads_of_checkControl {d : Desc} {input : List ℕ}
     (hTable : ∀ entry ∈ d.table, ∀ val ∈ entry.1.work, ∃ bit : Option Bool, bit.map eBit = val)
     {state : Option ℕ} {pos : ℕ} {rows : List (WorkTranscriptRow k)} {out : List ℕ}
