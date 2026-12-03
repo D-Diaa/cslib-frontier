@@ -30,6 +30,35 @@ noncomputable section
 variable {α : Type} {enc : α ↪ List Bool} {P N K : ℕ} [Fact P.Prime] [NeZero N]
   {F : PairedTimeLayerFamily enc} {a : α} {E : ℕ → Estimates P concreteParams}
 
+private theorem descriptorFinalAddress
+    (Q : PortSystem (F.hierarchyBase concreteParams a) E N)
+    (p : EstimatorParams) (τ : RowTask P concreteParams) (M b : ℕ)
+    (σ : Environment P 3) (x : ZMod P) (ordinal : ℕ)
+    (hcover : ∀ {k}, k < M → Q.CoversRowsAt k) (keep : ℕ → ℕ → Bool) :
+    let X := descriptorCandidateRow Q p τ M hcover σ x keep
+    let n := compatibleCapacity concreteParams.K (groups M)
+    let j := groups M - 1
+    let value := X.pos n (groups M) ordinal
+    let address := TerminalFrame.resolveKept concreteParams.m p.walk concreteParams.K N M keep
+      j ordinal
+    (∀ k < groups M, X.Tests n (fun _ => concreteParams.K)
+      (dyadicFloor p.η (groups M)) (clampRange b M) k) →
+    value = address.bind (fun f => X.term (j - f.groupLag) f.descriptor) ∧
+      value.isSome = address.isSome := by
+  intro X n j value address htests
+  have hgroups : 0 < groups M := Nat.succ_pos _
+  have hj : j < groups M := by dsimp only [j]; omega
+  have hlast : j + 1 = groups M := by dsimp only [j]; omega
+  have hrep k (hk : k ≤ j) c (hc : c < X.count n k) (hkeep : X.keep k c = true) :
+      IsRep (X.cand n k) c := by
+    obtain ⟨z, hz, _⟩ := (htests k (hk.trans_lt hj)).sound c hc hkeep
+    by_contra hn
+    simp [CandidateRow.repPos, hn] at hz
+  have h := TerminalFrame.resolveKept_term concreteParams.m p.walk concreteParams.K N M X
+    (j := j) (fun _ _ => rfl) hrep ordinal
+  rw [hlast] at h
+  exact h
+
 /-- A successful final retained lookup resolves to an enumerated descriptor at its original
 producing group. The descriptor's exact move or recursive visit returns the same target. -/
 theorem descriptor_of_retainedLookup
@@ -62,15 +91,9 @@ theorem descriptor_of_retainedLookup
     have hg : 0 < groups M := Nat.succ_pos _
     dsimp only [j]
     omega
-  have hlast : j + 1 = groups M := by dsimp only [j]; omega
-  have hrep k (hk : k ≤ j) c (hc : c < X.count n k) (hkeep : X.keep k c = true) :
-      IsRep (X.cand n k) c := by
-    obtain ⟨z, hz, _⟩ := (htests k (hk.trans_lt hj)).sound c hc hkeep
-    by_contra hn
-    simp [CandidateRow.repPos, hn] at hz
-  have hselected := TerminalFrame.resolveKept_term concreteParams.m p.walk concreteParams.K N M X
-    (j := j) (fun _ _ => rfl) hrep ordinal
-  rw [← hlast, hselected] at hpos
+  have hselected := (descriptorFinalAddress Q p τ M b σ x ordinal hcover keep htests).1
+  change X.pos n (groups M) ordinal = _ at hselected
+  rw [hselected] at hpos
   obtain ⟨f, hf, hterm⟩ := Option.bind_eq_some_iff.mp hpos
   have hmem : f ∈ TerminalFrame.candidates concreteParams.m p.walk N q :=
     TerminalFrame.resolveKept_mem_candidates concreteParams.m p.walk concreteParams.K N keep hf
@@ -169,6 +192,54 @@ theorem existsUnique_complete_mark_of_retainedLookup
   have hmark := (SourceTour.existsUnique_complete_mark_iff p concreteParams.k N owner left back
     F a inverse concreteParams.K keep x y forward).mp horigin
   simpa only [hq, Option.bind_some] using hmark
+
+/-- A completion mark at the selected address of an agreeing retained list reaches the
+endpoint returned by that lookup. A selected address cannot represent a hole. -/
+theorem retainedLookup_eq_of_complete_mark
+    (back : RowCallData concreteParams.m → Fin K → ℕ → Option ℕ)
+    (inverse : ∀ row x y i, left row x = some (i, y) ↔ back row i y = some x)
+    (τ : RowTask P concreteParams) (σ : Environment P 3) (M port : ℕ)
+    (x : ZMod P) (y columnOrdinal : ℕ) (forward : Bool) (k : SourceTour.Node K)
+    (f : TerminalFrame) :
+    let call : RowCallData concreteParams.m := ⟨.ofTask τ, M, ofEnv σ, port⟩
+    let owner : Context concreteParams.m := ⟨P, p.roof, some (Row.ofCall call)⟩
+    let q := (Row.ofCall call).query
+    let root := owner.withOrdinal columnOrdinal
+    let X := descriptorCandidateRow Q p τ M (fun {j} _ => hcover j) σ x (keep owner x.val)
+    let n := compatibleCapacity concreteParams.K (groups M)
+    let ordinal (parent : Context concreteParams.m) (descriptor : TerminalFrame) (source : ℕ) :=
+      parent.query.bind fun q => TerminalFrame.keptOrdinal concreteParams.m p.walk
+        concreteParams.K N q.budget (keep parent source) q.producingGroup descriptor
+    let g := SourceTour.retainedGraph p concreteParams.k N root left back F a ordinal
+    (∀ j < groups M, X.Tests n (fun _ => concreteParams.K)
+      (dyadicFloor p.η (groups M)) (clampRange b M) j) →
+    lookup call x.val = (X.pos n (groups M) port).map ZMod.val →
+    TerminalFrame.resolveKept concreteParams.m p.walk concreteParams.K N q.budget
+      (keep owner x.val) q.producingGroup port = some f →
+    SourceTour.retainedAddress k = some f →
+    (x.val, k) ∈ g.marks forward (2 * TerminalFrame.stackClock p concreteParams.k N root [] + 3)
+      (y, .motion (.complete [])) → lookup call x.val = some y := by
+  intro call owner q root X n ordinal g htest hlookup' hf hk hm
+  have h := (descriptorFinalAddress Q p τ M b σ x port (fun {j} _ => hcover j)
+    (keep owner x.val) htest).2
+  change (X.pos n (groups M) port).isSome = _ at h
+  rw [show TerminalFrame.resolveKept concreteParams.m p.walk concreteParams.K N M
+    (keep owner x.val) (groups M - 1) port = some f from hf, Option.isSome_some] at h
+  obtain ⟨z, hz⟩ := Option.isSome_iff_exists.mp h
+  have hval : lookup call x.val = some z.val := by rw [hlookup', hz, Option.map_some]
+  obtain ⟨l, ⟨hl, hla⟩, _⟩ := existsUnique_complete_mark_of_retainedLookup Q hP hbase p b
+    hcover keep lookup left hleft hlookup hrows back inverse call hval columnOrdinal forward
+  have hq : owner.query = some q := Context.query_of_row rfl
+  dsimp only [g, root] at hm hl
+  simp only [SourceTour.retainedGraph_withOrdinal, TerminalFrame.stackClock_nil_withOrdinal]
+    at hm hl
+  have hf' : TerminalFrame.resolveKept concreteParams.m p.walk concreteParams.K N q.budget
+      (keep owner x.val) q.producingGroup q.ordinal = some f := hf
+  have he := SourceTour.eq_complete_marks_of_selectedAddress p concreteParams.k N owner
+    left back F a inverse concreteParams.K keep forward hm
+    (by simpa only [hq, Option.bind_some, hf'] using hk) hl
+    (by simpa only [hq, Option.bind_some] using hla)
+  exact hval.trans (congrArg (fun r : ℕ × SourceTour.Node K => some r.1) he.symm)
 
 end RetainedLookup
 

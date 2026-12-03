@@ -1844,22 +1844,26 @@ theorem resolveKept_mem_candidates {q : KeptVisitInput} {f : TerminalFrame}
       exact ⟨Nat.succ_le_succ hl, by simpa only [Nat.succ_sub_succ_eq_sub] using hi⟩
 
 /-- For representative retention tests, a resolved address reads exactly the retained
-endpoint. In particular, aliases to earlier lists preserve the endpoint. -/
+endpoint. Aliases to earlier lists preserve the endpoint, and resolved addresses and
+positions are absent at the same ordinals. -/
 theorem resolveKept_term {ι : Type*} {s : Finset ι} {Δ : ℕ → ι → Fin 2 → ℝ}
     (X : CandidateRow s Δ) {j : ℕ}
     (hterms : ∀ k ≤ j, X.terms k = descCount m walk N (dyadicSlack (groups M) k))
     (hrep : ∀ k ≤ j, ∀ c < X.count (compatibleCapacity K (groups M)) k,
       X.keep k c = true → IsRep (X.cand (compatibleCapacity K (groups M)) k) c) (o : ℕ) :
-    X.pos (compatibleCapacity K (groups M)) (j + 1) o =
-      (resolveKept m walk K N M X.keep j o).bind
-        (fun f => X.term (j - f.groupLag) f.descriptor) := by
+    let value := X.pos (compatibleCapacity K (groups M)) (j + 1) o
+    let address := resolveKept m walk K N M X.keep j o
+    value = address.bind (fun f => X.term (j - f.groupLag) f.descriptor) ∧
+      value.isSome = address.isSome := by
   let n := compatibleCapacity K (groups M)
+  have countEq k (hk : k ≤ j) :
+      X.count n k = descriptorCandidateCount m walk K N (groups M) k := by
+    rw [X.count_eq, descriptorCandidateCount, hterms k hk]
   have readPos (k : ℕ) (hk : k ≤ j) (ord : ℕ) :
       X.pos n (k + 1) ord =
         (Proc.nthTrue (descriptorCandidateCount m walk K N (groups M) k) (X.keep k) ord).bind
           (X.cand n k) := by
-    have hc : X.count n k = descriptorCandidateCount m walk K N (groups M) k := by
-      rw [X.count_eq, descriptorCandidateCount, hterms k hk]
+    have hc := countEq k hk
     rw [X.pos_succ, hc]
     have hn : nthCand (descriptorCandidateCount m walk K N (groups M) k)
         (fun c => X.keep k c = true) ord =
@@ -1874,34 +1878,52 @@ theorem resolveKept_term {ι : Type*} {s : Finset ι} {Δ : ℕ → ι → Fin 2
       rw [← hc] at hb
       have hr : IsRep (X.cand n k) c := hrep k hk c hb ht
       simp only [← hn, hs, Option.bind_some, CandidateRow.repPos, ite_eq_left hr]
-  revert o
-  suffices ∀ k ≤ j, ∀ ord, X.pos n (k + 1) ord =
-      (resolveKept m walk K N M X.keep k ord).bind
-        (fun f => X.term (k - f.groupLag) f.descriptor) by
-    exact this j le_rfl
-  intro k
-  induction k with
-  | zero =>
-    intro hk ord
-    rw [readPos 0 hk, resolveKept, keptRouteAt]
-    cases hs : Proc.nthTrue (descriptorCandidateCount m walk K N (groups M) 0) (X.keep 0) ord
-    · rfl
-    · simp [descriptorCandidateRoute, CandidateRow.cand, candPos, CandidateRow.oldLen]
-  | succ k ih =>
-    intro hk ord
-    rw [readPos (k + 1) hk, resolveKept, keptRouteAt]
-    cases hs : Proc.nthTrue (descriptorCandidateCount m walk K N (groups M) (k + 1))
-        (X.keep (k + 1)) ord with
-    | none => rfl
+  have hpos : X.pos n (j + 1) o = (resolveKept m walk K N M X.keep j o).bind
+      (fun f => X.term (j - f.groupLag) f.descriptor) := by
+    suffices ∀ k ≤ j, ∀ ord, X.pos n (k + 1) ord =
+        (resolveKept m walk K N M X.keep k ord).bind
+          (fun f => X.term (k - f.groupLag) f.descriptor) by
+      exact this j le_rfl o
+    intro k
+    induction k with
+    | zero =>
+      intro hk ord
+      rw [readPos 0 hk, resolveKept, keptRouteAt]
+      cases hs : Proc.nthTrue (descriptorCandidateCount m walk K N (groups M) 0) (X.keep 0) ord
+      · rfl
+      · simp [descriptorCandidateRoute, CandidateRow.cand, candPos, CandidateRow.oldLen]
+    | succ k ih =>
+      intro hk ord
+      rw [readPos (k + 1) hk, resolveKept, keptRouteAt]
+      cases hs : Proc.nthTrue (descriptorCandidateCount m walk K N (groups M) (k + 1))
+          (X.keep (k + 1)) ord with
+      | none => rfl
+      | some c =>
+        have oldEq : CandidateRow.oldLen n (k + 1) =
+            CandidateRow.oldLen (compatibleCapacity K (groups M)) (k + 1) := rfl
+        by_cases hc : c < CandidateRow.oldLen (compatibleCapacity K (groups M)) (k + 1)
+        · simp only [Option.bind_some, Option.map_some, descriptorCandidateRoute, CandidateRow.cand,
+            candPos, oldEq, ite_eq_left hc, Sum.elim_inl]
+          rw [ih (Nat.le_of_succ_le hk)]
+          cases resolveKept m walk K N M X.keep k c <;> simp
+        · simp [descriptorCandidateRoute, CandidateRow.cand, candPos, oldEq, hc]
+  refine ⟨hpos, ?_⟩
+  change (X.pos n (j + 1) o).isSome = (resolveKept m walk K N M X.keep j o).isSome
+  cases h : resolveKept m walk K N M X.keep j o with
+  | none =>
+    simp only [hpos, h, Option.bind_none, Option.isSome_none]
+  | some f =>
+    cases hs : Proc.nthTrue (descriptorCandidateCount m walk K N (groups M) j) (X.keep j) o with
+    | none =>
+      have hr : keptRouteAt m walk K N M X.keep j o = none := by simp [keptRouteAt, hs]
+      cases j <;> simp [resolveKept, hr] at h
     | some c =>
-      have oldEq : CandidateRow.oldLen n (k + 1) =
-          CandidateRow.oldLen (compatibleCapacity K (groups M)) (k + 1) := rfl
-      by_cases hc : c < CandidateRow.oldLen (compatibleCapacity K (groups M)) (k + 1)
-      · simp only [Option.bind_some, Option.map_some, descriptorCandidateRoute, CandidateRow.cand,
-          candPos, oldEq, ite_eq_left hc, Sum.elim_inl]
-        rw [ih (Nat.le_of_succ_le hk)]
-        cases resolveKept m walk K N M X.keep k c <;> simp
-      · simp [descriptorCandidateRoute, CandidateRow.cand, candPos, oldEq, hc]
+      have hn : nthCand (X.count n j) (fun c => X.keep j c = true) o = some c := by
+        rw [countEq j le_rfl]
+        simpa [nthCand, Proc.nthTrue] using hs
+      obtain ⟨hc, hk⟩ := nthCand_spec hn
+      rw [readPos j le_rfl, hs, Option.bind_some, Option.isSome_some, Option.isSome_iff_ne_none]
+      exact (hrep j le_rfl c hc hk).1
 
 end KeptAddress
 
@@ -10091,6 +10113,45 @@ private theorem retainedAddress_atSource {o : ExactOrigin} {ts : List (Option (F
   simp [retainedAddress, sourcePart_atSource, hlen]
 
 include inverse in
+/-- At one source and selected address, completion marks have the same recovered node
+and target, even when obtained from separate traversals. -/
+theorem eq_complete_marks_of_selectedAddress
+    (capacity : ℕ) (keep : Context m → ℕ → ℕ → ℕ → Bool)
+    {x y z : ℕ} {k l : Node K} (forward : Bool) :
+    let select (owner : Context m) (x : ℕ) := owner.query.bind fun q =>
+      TerminalFrame.resolveKept m p.walk capacity N q.budget
+        (keep owner x) q.producingGroup q.ordinal
+    let ordinal (owner : Context m) (f : TerminalFrame) (x : ℕ) := owner.query.bind fun q =>
+      TerminalFrame.keptOrdinal m p.walk capacity N q.budget (keep owner x) q.producingGroup f
+    let g := retainedGraph p rounds N root left back F a ordinal
+    let height := 2 * TerminalFrame.stackClock p rounds N root [] + 3
+    (x, k) ∈ g.marks forward height (y, .motion (.complete [])) →
+    retainedAddress k = select root x →
+    (x, l) ∈ g.marks forward height (z, .motion (.complete [])) →
+    retainedAddress l = select root x → (y, k) = (z, l) := by
+  intro select ordinal g height hk hka hl hla
+  obtain ⟨_, o, ts, he, _, hlen, hy⟩ :=
+    (mem_complete_marks p rounds N root left back F a inverse ordinal forward y _).mp hk
+  obtain ⟨_, o', ss, he', _, hlen', hz⟩ :=
+    (mem_complete_marks p rounds N root left back F a inverse ordinal forward z _).mp hl
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj he'
+  have resolve (owner : Context m) (f : TerminalFrame) (s : ℕ) (q : KeptVisitInput)
+      (hq : owner.query = some q) (h : ordinal owner f s = some q.ordinal) :
+      select owner s = some f := by
+    simp only [ordinal, hq, Option.bind_some] at h
+    simp only [select, hq, Option.bind_some]
+    exact (TerminalFrame.resolveKept_eq_some_iff m p.walk capacity N q.budget
+      (keep owner s)).mpr h
+  obtain ⟨rfl, rfl⟩ := retainedGraph_complete_origin_unique p rounds N root left back F a
+    ordinal select resolve hlen hlen'
+    (hka.symm.trans (retainedAddress_atSource hlen))
+    (hla.symm.trans (retainedAddress_atSource hlen')) hy hz
+  have hend := hy.unique hz rfl rfl
+  have htarget := congrArg (fun w : ℕ × Node K => w.1) hend
+  exact Prod.ext htarget rfl
+
+include inverse in
 /-- A successful terminal return from a reconstructed retained lookup is equivalent to
 having exactly one completion mark at its source and selected address. Exposure and digit
 tests can then restrict this mark when counting positive score buckets. The retained row
@@ -10129,12 +10190,10 @@ theorem existsUnique_complete_mark_iff
     refine ⟨atSource o ts, ⟨(hm _).mpr ⟨x, o, ts, rfl, hlegal, hlen, hreach⟩,
       (retainedAddress_atSource hlen).trans houter.symm⟩, ?_⟩
     rintro k ⟨hk, haddr⟩
-    obtain ⟨z, o', ss, he, _, hlen', hreach'⟩ := (hm _).mp hk
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
-    have houter' := haddr.symm.trans (retainedAddress_atSource hlen')
-    obtain ⟨rfl, rfl⟩ := retainedGraph_complete_origin_unique p rounds N root left back F a
-      ordinal select hresolve hlen hlen' houter houter' hreach hreach'
-    rfl
+    exact congrArg Prod.snd (eq_complete_marks_of_selectedAddress p rounds N root left back F a
+      inverse capacity keep forward hk haddr
+      ((hm _).mpr ⟨x, o, ts, rfl, hlegal, hlen, hreach⟩)
+      ((retainedAddress_atSource hlen).trans houter.symm))
   · rintro ⟨k, ⟨hk, haddr⟩, _⟩
     obtain ⟨z, o, ts, he, _, hlen, hreach⟩ := (hm _).mp hk
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
