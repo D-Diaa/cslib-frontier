@@ -2817,6 +2817,7 @@ public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.MetricGraph.Ge
 public import CslibFrontier.GameTheory.Cooperative.Scarf
 public import CslibFrontier.Probability.HashFamily.Uniform
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.ToSingleTape.Passes
+public import CslibFrontier.Foundations.Quantum.DensityMatrix.ClassicalQuantumConditioning
 public import CslibFrontier.Algorithms.WordRAM.ZFunction.FromPrefix
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString.Positions
 public import CslibFrontier.Foundations.Geometry.Polyhedra.PiecewiseLinear
