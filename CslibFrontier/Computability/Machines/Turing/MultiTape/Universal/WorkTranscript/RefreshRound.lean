@@ -214,12 +214,12 @@ private theorem outputReg {timed : TimedRoundTapes layout} (reset : RoundRefresh
     (i : Fin 3) : reset.output i ∈ reset.localRegisters :=
   Or.inl (Or.inr ⟨i, rfl⟩)
 
-/-- The timed result on any register that both the controller and clock preserve. -/
-private theorem timedRound_workTape_of_preserves (timed : TimedRoundTapes layout)
+/-- The timed endpoint on every tape preserved by the phases and the clock. -/
+private theorem timedRound_frame (timed : TimedRoundTapes layout)
     (c : Cfg K Bool Unit input) (d : Desc) (q : ℕ) (reads : Fin d.tapes → Option Bool)
     (start : ℤ) (rows : List (WorkTranscriptRow d.tapes)) (prior : List ℕ)
     (tape : Fin K) (hframe : layout.Preserves tape)
-    (hgo : tape ≠ timed.clock 3) (hdone : tape ≠ timed.clock 4) :
+    (hfuel : tape ≠ timed.clock 2) (hgo : tape ≠ timed.clock 3) (hdone : tape ≠ timed.clock 4) :
     let bits := tagCells (List.ofFn reads)
     let work := fun i => (reads i).map eBit
     let response :=
@@ -228,17 +228,19 @@ private theorem timedRound_workTape_of_preserves (timed : TimedRoundTapes layout
     let append := lookupAppendCfg layout.read.append decoder d q work start rows
     let advanced :=
       (advanceControlCfg layout.advance append response prior).withState (none : Option Unit)
-    (finishRoundClockOn timed.clock advanced).workTapes tape = c.workTapes tape := by
-  intro bits work response decoder append advanced
-  calc
-    _ = advanced.workTapes tape := finishRoundClockOn_workTape timed.clock advanced tape hgo hdone
-    _ = append.workTapes tape :=
-      (advanceControlCfg_frame layout.advance append response prior tape hframe.2).1
-    _ = decoder.workTapes tape :=
-      (lookupAppendCfg_frame layout.read.append decoder d q work start rows tape hframe.1.2.2).1
-    _ = c.workTapes tape :=
-      (decodedReadCfg_frame layout.read.guess layout.read.decoded c (2 * d.tapes) bits tape
-        hframe.1.1 hframe.1.2.1).1
+    let endpoint := finishRoundClockOn timed.clock advanced
+    endpoint.workTapes tape = c.workTapes tape ∧
+      endpoint.workTapePos tape = c.workTapePos tape := by
+  intro bits work response decoder append advanced endpoint
+  obtain ⟨hdw, hdp⟩ := decodedReadCfg_frame layout.read.guess layout.read.decoded
+    c (2 * d.tapes) bits tape hframe.1.1 hframe.1.2.1
+  obtain ⟨hlw, hlp⟩ := lookupAppendCfg_frame layout.read.append decoder d q work start rows
+    tape hframe.1.2.2
+  obtain ⟨haw, hap⟩ := advanceControlCfg_frame layout.advance append response prior tape hframe.2
+  exact ⟨(finishRoundClockOn_workTape timed.clock advanced tape hgo hdone).trans
+    (haw.trans (hlw.trans hdw)),
+    (finishRoundClockOn_workTapePos timed.clock advanced tape hfuel).trans
+      (hap.trans (hlp.trans hdp))⟩
 
 /-- The expected physical endpoint after carrying control data and clearing scratch. -/
 @[expose] public def RoundRefreshTapes.refreshedCfg {timed : TimedRoundTapes layout}
@@ -270,6 +272,45 @@ public theorem RoundRefreshTapes.refreshedCfg_cleared {timed : TimedRoundTapes l
     (reset.refreshedCfg c nextState nextOutput).workTapes i = tapeOfList [] ∧
       (reset.refreshedCfg c nextState nextOutput).workTapePos i = 0 := by
   simp only [refreshedCfg, ite_eq_left hi, tapeOfList_nil, and_self]
+
+/-- On the standard layout, any blank and parked tape outside the retained registers
+stays blank and parked after the complete successful round and refresh. -/
+public theorem RoundRefreshTapes.refreshedCfg_blank (timed : TimedRoundTapes layout)
+    (reset : RoundRefreshTapes timed)
+    (hscratch : ∀ i, i ∈ reset.scratch ↔ ¬ layout.Preserves i ∧ i ∉ retained timed)
+    (c : Cfg K Bool Unit input) (d : Desc) (q : ℕ) (reads : Fin d.tapes → Option Bool)
+    (start : ℤ) (rows : List (WorkTranscriptRow d.tapes)) (prior : List ℕ) (i : Fin K)
+    (hi : i ∉ retained timed) (hw : c.workTapes i = tapeOfList []) (hp : c.workTapePos i = 0) :
+    let bits := tagCells (List.ofFn reads)
+    let work := fun i => (reads i).map eBit
+    let response := lookupAction (d, ⟨q, (inputSymbolAt input c.inputPos).map eBit,
+      List.ofFn work⟩)
+    let decoder := decodedReadCfg layout.read.guess layout.read.decoded c (2 * d.tapes) bits
+    let append := lookupAppendCfg layout.read.append decoder d q work start rows
+    let advanced :=
+      (advanceControlCfg layout.advance append response prior).withState (none : Option Unit)
+    let endpoint := finishRoundClockOn timed.clock advanced
+    let nextState := response.elim none Act.state
+    let nextOutput := encList encUnary ((prior ++ (response.elim none Act.output).toList).take 2)
+    let after := reset.refreshedCfg endpoint nextState nextOutput
+    after.workTapes i = tapeOfList [] ∧ after.workTapePos i = 0 := by
+  intro bits work response decoder append advanced endpoint nextState nextOutput after
+  classical
+  by_cases h : i ∈ reset.scratch
+  · exact reset.refreshedCfg_cleared endpoint nextState nextOutput h
+  · have hframe : layout.Preserves i := by
+      by_contra hn
+      exact h ((hscratch i).mpr ⟨hn, hi⟩)
+    have hne (j) (hj : j ∈ retained timed) : i ≠ j := fun he => hi (he.symm ▸ hj)
+    have hkey := hne (layout.read.append.key 1) (by simp [retained])
+    have hprior := hne (layout.advance.pack 0) (by simp [retained])
+    have hfuel := hne (timed.clock 2) (by simp [retained])
+    have hgo := hne (timed.clock 3) (by simp [retained])
+    have hdone := hne (timed.clock 4) (by simp [retained])
+    obtain ⟨hword, hpos⟩ := timedRound_frame timed c d q reads start rows prior i hframe
+      hfuel hgo hdone
+    simpa only [after, refreshedCfg, ite_eq_right h, Function.update_of_ne hkey,
+      Function.update_of_ne hprior] using And.intro (hword.trans hw) (hpos.trans hp)
 
 /-- Clearing a successful round on the standard layout restores the start of the scanner.
 Embedding the next scanner configuration is therefore just viewing the existing tapes. -/
@@ -425,8 +466,8 @@ public theorem runsBetween_refreshSuccessfulTimedRound (timed : TimedRoundTapes 
     exact advanceControlCfg_output_word _ _ _ _
   have marker (i) (hi : i ∈ reset.localRegisters) (hkeep : layout.Preserves i) :
       endpoint.workTapes i = c.workTapes i :=
-    timedRound_workTape_of_preserves timed c d q reads start rows prior i hkeep
-      (fun he => hgo (he ▸ hi)) (fun he => hdone (he ▸ hi))
+    (timedRound_frame timed c d q reads start rows prior i hkeep
+      (fun he => hfuel (he ▸ hi)) (fun he => hgo (he ▸ hi)) (fun he => hdone (he ▸ hi))).1
   have hsWords (i) :
       endpoint.workTapes (reset.state i) = tapeOfList (![oldState, eSym nextState, []] i) := by
     fin_cases i
