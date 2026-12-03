@@ -230,7 +230,8 @@ update ranks first coordinates. -/
   if threshold then x.rankOperand pos else x.firstRankOperand pos
 
 /-- Digits of the cutoff in twice the unit of the input streams. -/
-noncomputable def cutoff (floor : ℕ → Dig) (pos : ℕ → Option ι) (k count t : ℕ) : Dig :=
+@[expose] noncomputable def cutoff (floor : ℕ → Dig) (pos : ℕ → Option ι)
+    (k count t : ℕ) : Dig :=
   NumCtx.dig (x.cutoffOperand floor pos k count) ⟨.main retentionCutoffExpr, t, 0⟩
 
 private theorem scale_entrySize (v : Fin 2 → ℝ) {U : ℝ} (hU : 0 ≤ U) :

@@ -70,8 +70,8 @@ in its producing group. The comparison requests validity and individual catalyti
   realizes both ranks from the representative tests and row input streams.
   `ContributionStack.system_rowInput_value` combines the preceding clamped stream and the
   scheduled sum of numbered contributions on the same candidate.
-  `ContributionStack.system_retention_expression_replay` gives
-  the two expression calls made by the guarded retention comparison.
+  `ContributionStack.system_retention_value` evaluates the guarded retention comparison
+  using the half-size and buffered cutoff expressions.
 * `ContributionStack.system_previous_value` resolves the previous ordinal or default
   on the shared stack. `ContributionStack.system_clamped_value` evaluates the default
   or resolves a retained ordinal and clamps the selected update.
@@ -7836,7 +7836,7 @@ def systemRetainKind (rate : ℕ) : (system (P) l N rate readOperand hoperand).�
 open Classical in
 /-- The shared-stack retention controller asks for the two arithmetic expressions only after
 a successful representative test. The supplied replies determine the retained bit. -/
-theorem system_retention_runsTo (rate : ℕ) (q : Request K) (a : α)
+private theorem retention_runsTo (rate : ℕ) (q : Request K) (a : α)
     (hrequest : ForwardTerminal.kind m q = some Kind.retain)
     (waiting : List (system (P) l N rate readOperand hoperand).Frame)
     (state : ℕ × VertexMemory)
@@ -9285,6 +9285,180 @@ theorem system_rowInput_value (rate : ℕ) {a : α} (index : Option ℕ)
 
 
 open Classical in
+private noncomputable def oracleWithRestoringAnswers {Q β σ : Type} (state : σ)
+    (oracle : Q → σ → β × σ) (answer : Q → Option β) (q : Q) (s : σ) : β × σ :=
+  if s = state then (answer q).elim (oracle q s) (·, s) else oracle q s
+
+private theorem value_eq_of_restoring_answers
+    {sys : ProcSystem encA (encParameters m K) (encRoute K) (encReply K) encState} {a : α}
+    (A : sys.Meaning a) {i : Parameters m K} {tag : sys.κ} {state : ℕ × VertexMemory}
+    {result : Reply K × ℕ × VertexMemory} (answer : Route K → Option (Reply K))
+    (hi : A.Occurs i) (hk : A.kind i = some tag) (hstate : A.Inv state)
+    (hrun : (sys.proc tag).RunsTo i
+      (oracleWithRestoringAnswers state (fun q => A.value (A.step i q)) answer)
+      ((sys.proc tag).start i, none) state result)
+    (hread : ∀ {z q}, (sys.proc tag).Saves i z q →
+      (answer q).elim True (fun reply => A.value (A.step i q) state = (reply, state))) :
+    A.value i state = result := by
+  apply A.value_eq_of_runsTo hi hk hstate
+  refine (hrun.congr (Inv := A.Inv) ?_ hstate).1
+  intro z req live hs hlive
+  have hInv := A.value_inv (hi.call hk hs).1 hlive
+  have he : oracleWithRestoringAnswers state (fun q => A.value (A.step i q)) answer req live =
+      A.value (A.step i req) live := by
+    by_cases h : live = state
+    · subst live
+      cases ha : answer req with
+      | none => simp only [oracleWithRestoringAnswers, ↓reduceIte, ha, Option.elim_none]
+      | some reply =>
+        simp only [oracleWithRestoringAnswers, ↓reduceIte, ha, Option.elim_some]
+        exact (show A.value (A.step i req) state = (reply, state) from by
+          simpa only [ha, Option.elim_some] using hread hs).symm
+    · simp only [oracleWithRestoringAnswers, h, ↓reduceIte]
+  exact ⟨he, he.symm ▸ hInv⟩
+
+private theorem forward_noop_value (rate : ℕ) {a : α} (q : Request K)
+    (hkind : ForwardTerminal.kind m q = none) (hexact : exactMode m q = none)
+    (hnoop : q.isNoop) :
+    let sys := system (P) l N rate readOperand hoperand
+    ∀ (A : sys.Meaning a) (waiting : List sys.Frame) (state : ℕ × VertexMemory),
+      let route : Route K := .inl (.inl q)
+      let i := sys.par ((route, waiting), a)
+      A.Occurs i → A.Inv state → A.value i state = (.inl (.inr (.inr false)), state) := by
+  intro sys A waiting state route i hi hs
+  have hk : sys.kind route = none := by
+    change (ForwardTerminal.kind m q).map Sum.inl = none
+    rw [hkind]
+    rfl
+  rw [A.value_leaf ((A.kind_eq route waiting hi.1).symm.trans hk),
+    ← A.leaf_eq route waiting state hi.1 hk hs]
+  change (P).leaf (((q, waiting.filterMap (projectFrame (P) l N rate)), state), a) = _
+  rcases state with ⟨cursor, memory⟩
+  simp only [ForwardTerminal.system, hexact, hnoop, ↓reduceIte, terminal]
+
+open Classical in
+/-- The shared evaluator makes the prescribed finite-prefix retention comparison. It reads
+the half-size and buffered cutoff after the representative check succeeds, and restores
+the cursor and catalytic memory. -/
+theorem system_retention_value (rate : ℕ) {a : α} {ι : Type} (q : Request K)
+    (hrequest : ForwardTerminal.kind m q = some Kind.retain)
+    (x : RetentionInputDigits ι) (positions : ℕ → Option ι) (r : Row m)
+    (state : ℕ × VertexMemory) (hrate : retentionExpressionRate m l N b ηBits ≤ rate) :
+    let sys := system (P) l N rate readOperand hoperand
+    let route : Route K := .inl (.inl q)
+    let floor := retentionFloorDigit b ηBits r.slack
+    let capacity := NormalizedMoments.compatibleCapacity K (groups r.query.budget)
+      r.query.producingGroup
+    let count := descriptorCandidateCount m l K N (groups r.query.budget) r.query.producingGroup
+    let pos := positions r.query.ordinal
+    let size := fun j => pos.elim zeroDig (fun y => x.compareSize y j)
+    let cutoff := x.cutoff floor positions capacity count
+    ∀ (A : sys.Meaning a) (waiting : List sys.Frame),
+      let i := sys.par ((route, waiting), a)
+      A.Inv state → A.Occurs i → i.forward.context.row = some r →
+      r.query.validCandidate m l K N = true →
+      (∀ stack : List sys.Frame,
+        let child := sys.par ((.inl (.inl (.retention (.inl ()))), stack), a)
+        A.Occurs child → child.forward.context.row = some r →
+        A.value child state = (.inl (.inr (.inr pos.isSome)), state)) →
+      (∀ {y}, pos = some y → ∀ (mode : Bool) (kind : RowReadKind) (operand : RowSignalRead)
+        (stack : List sys.Frame) (digit : Dig),
+        let child := sys.par ((.inr (.inr (.inl kind, operand)), stack), a)
+        (retentionProgram mode).Reads kind → A.Occurs child →
+        child.forward.context.row = some r →
+        operand.place + (descriptorSumWidth m l N r.slack + 8 + kind.reserve) ≤ rate * r.slack →
+        kind ≠ .zero →
+        rowOperandDigit x floor positions capacity K count y kind operand.signal operand.place =
+          some digit →
+        A.value child state = (.inr digit, state)) →
+      A.value i state = (.inl (.inr (.inr (retentionDecision
+        (retentionPlace (b + 2) 6 ηBits r.slack) pos.isSome size cutoff))), state) := by
+  intro sys route floor capacity count pos size cutoff A waiting i hstate hi hrow hvalid
+    hrep hreadAtom
+  let tag := systemRetainKind F m l K N b ηBits rounds p widths hw hwidth init hinit depth
+    hN hdepth henv hgroup hkind read hread (hoperand := hoperand) rate
+  let answer : Route K → Option (Reply K)
+    | .inl (.inl (.retention (.inl ()))) => some (.inl (.inr (.inr pos.isSome)))
+    | .inl (.inl (.retention (.inr none))) => some (.inl (.inr (.inr false)))
+    | .inr (.inr (.inl (.expression ⟨.size true, _⟩), operand)) =>
+      if pos.isSome then some (.inr (size operand.place)) else none
+    | .inr (.inr (.inl (.expression ⟨.threshold true, _⟩), operand)) =>
+      if pos.isSome then some (.inr (cutoff operand.place)) else none
+    | _ => none
+  have routeAnswer (mode : Bool) (t : ℕ) :
+      answer (retentionExpressionRoute mode t) =
+        if pos.isSome then some (.inr (if mode then cutoff t else size t)) else none := by
+    cases mode <;> rfl
+  let model := oracleWithRestoringAnswers state (fun req => A.value (A.step i req)) answer
+  have hquery : i.forward.context.query = some r.query := congrArg (Option.map Row.query) hrow
+  obtain ⟨hkindSys, hrun⟩ :=
+    retention_runsTo F m l K N b ηBits rounds p widths hw hwidth init hinit depth
+      hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+      rate q a hrequest waiting state model pos.isSome size cutoff hquery hvalid
+      (by simp [model, oracleWithRestoringAnswers, answer])
+      (fun hr _ _ => by simp [model, oracleWithRestoringAnswers, routeAnswer, hr])
+      (fun hr _ _ => by simp [model, oracleWithRestoringAnswers, routeAnswer, hr])
+      (by simp [model, oracleWithRestoringAnswers, answer])
+  have hk : A.kind i = some tag := (A.kind_eq route waiting hi.1).symm.trans hkindSys
+  refine value_eq_of_restoring_answers (m := m) (K := K) A answer hi hk hstate hrun ?_
+  intro z req hs
+  obtain ⟨he, hc⟩ := saved_child_occurs (m := m) (K := K) A hi hk hs
+  rw [he]
+  change ∃ reqF, (controller m l K N b ηBits .retain).Saves i.forward.context z reqF ∧
+    req = forwardRoute reqF at hs
+  obtain ⟨reqF, hs, rfl⟩ := hs
+  obtain ⟨query, rq, _, hrq, _, hroute, hsRq, _⟩ := retention_saves hs
+  have heq : query = r.query := Option.some.inj (hrq.symm.trans hquery)
+  subst query
+  subst reqF
+  rcases ((descriptorRetentionProc_saves b ηBits).choose_spec hsRq).1 with rfl | rfl |
+    ⟨operand, j, rfl, hop, _⟩
+  · have hb : i.forward.base.row = some r := by
+      rwa [i.forward.context_eq_of_retain hrequest] at hrow
+    exact hrep _ hc hb
+  · exact forward_noop_value F m l K N b ηBits rounds p widths hw hwidth init hinit
+      depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+      rate (.retention (.inr none)) rfl rfl rfl A _ state hc hstate
+  · let mode := (operand == 1)
+    let program := retentionProgram mode
+    have hroute : forwardRoute (.retention (.inr (some (operand, j)))) =
+        (retentionExpressionRoute mode j : Route K) := by
+      rcases hop with rfl | rfl <;> rfl
+    rw [hroute] at hc ⊢
+    rw [routeAnswer]
+    by_cases hrepBit : pos.isSome
+    · obtain ⟨y, hy⟩ := Option.isSome_iff_exists.mp hrepBit
+      obtain ⟨row, hparent, hchild, hvalidRow, hbudget⟩ :=
+        system_retention_expression_replay F m l K N b ηBits rounds p widths hw hwidth init
+          hinit depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+          rate q a waiting hrequest operand j hrate (route, some ⟨tag, z⟩) rfl hs
+      have e : row = r := Option.some.inj (hparent.symm.trans hrow)
+      subst row
+      have hform : retentionExpressionRoute mode j =
+          (expressionRoute program program.root.2 ⟨0, j⟩ none : Route K) := rfl
+      have hd := system_rowArithmetic_value F m l K N b ηBits rounds p widths hw hwidth init
+        hinit depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+        rate x positions y r state program A hstate
+        (fun kind operand stack digit hused hocc hrow' _ hbound hzero hspec =>
+          hreadAtom hy mode kind operand stack digit hused hocc hrow' hbound hzero hspec)
+        program.root.2 ⟨0, j⟩ none ((route, some ⟨tag, z⟩) :: waiting)
+        (hform ▸ hc) rfl (hform ▸ hchild) program.root_nonleaf (fun _ => hvalidRow) hbudget
+      rw [← hform] at hd
+      simp only [hrepBit, ↓reduceIte, Option.elim_some]
+      have hcanonical (mode' : Bool) :
+          let p := retentionProgram mode'
+          NumCtx.dig (RowExprProgram.operandDigits x floor positions capacity K count y p)
+            ⟨p.root.2.val, j, 0⟩ = if mode' then cutoff j else size j := by
+        cases mode' with
+        | false =>
+          change x.compareSize y j = size j
+          simp only [size, hy, Option.elim_some]
+        | true => rfl
+      exact hd.trans (congrArg (fun d => ((.inr d : Reply K), state)) (hcanonical mode))
+    · simp only [ite_eq_right hrepBit, Option.elim_none]
+
+
+open Classical in
 /-- The preceding-row read compares the current endpoint with the old list, reads the
 first matching ordinal or the default in the preceding group, and restores both registers. -/
 theorem system_previous_value (rate : ℕ) {a : α} {ι : Type} {s : Finset ι}
@@ -9338,13 +9512,9 @@ theorem system_previous_value (rate : ℕ) {a : α} {ι : Type} {s : Finset ι}
   · obtain ⟨he, hc⟩ := saved_child_occurs (m := m) (K := K) A hi hk hs
     refine ⟨?_, rfl⟩
     rw [he]
-    let stack : List sys.Frame := (route, some ⟨tag, z⟩) :: waiting
-    let noop : Route K := oldCompareRoute none
-    have hnone : sys.kind noop = none := rfl
-    change (.inl (.inr (.inr false)), state) = A.value (sys.par ((noop, stack), a)) state
-    rw [A.value_leaf ((A.kind_eq noop stack hc.1).symm.trans hnone),
-      ← A.leaf_eq noop stack state hc.1 hnone hstate]
-    rfl
+    exact (forward_noop_value F m l K N b ηBits rounds p widths hw hwidth init hinit
+      depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+      rate (.candidate none) rfl rfl rfl A _ state hc hstate).symm
   · obtain ⟨he, hc⟩ := saved_child_occurs (m := m) (K := K) A hi hk hs
     refine ⟨?_, rfl⟩
     rw [he]
@@ -9426,7 +9596,6 @@ private theorem resolveUpdate_value (rate : ℕ) {a : α} (call : RowSignalRead)
   intro sys route count raw A waiting i hstate hi hrow hrowGroup hplace hprobe hreadDigit
   let tag := resolveUpdateKind (P) (hread := hoperand) l N rate
   have hk : A.kind i = some tag := (A.kind_eq route waiting hi.1).symm.trans rfl
-  let oracle (req : Route K) := A.value (A.step i req)
   -- A saved frame may contain a different in-range index. Only the scanned index
   -- needs an update specification; all other update requests use the actual oracle.
   let answer : Route K → Option (Reply K)
@@ -9436,73 +9605,56 @@ private theorem resolveUpdate_value (rate : ℕ) {a : α} (call : RowSignalRead)
     | .inr (.inr (.inr (.inr address), _)) =>
       if raw = some address.index then some (.inr (digits address.index)) else none
     | _ => none
-  let model (q : Route K) (s : ℕ × VertexMemory) :=
-    if s = state then (answer q).elim (oracle q s) (·, s) else oracle q s
+  let model := oracleWithRestoringAnswers state (fun req => A.value (A.step i req)) answer
   have hrun := resolveUpdate_runsTo (P) (hread := hoperand) l N rate call a waiting state
     model retained (fun o => o.elim zeroDig digits) hrow hplace
-    (by simp [model, answer]) (fun c _ => by simp [model, answer])
-    (by simp [model, answer])
-    (fun c hc => by simp [model, answer, resolvedUpdateRoute, show raw = some c from hc])
-  apply A.value_eq_of_runsTo hi hk hstate
-  refine (hrun.congr (Inv := A.Inv) ?_ hstate).1
-  intro z req live hs hlive
+    (by simp [model, oracleWithRestoringAnswers, answer])
+    (fun c _ => by simp [model, oracleWithRestoringAnswers, answer])
+    (by simp [model, oracleWithRestoringAnswers, answer])
+    (fun c hc => by
+      simp [model, oracleWithRestoringAnswers, answer, resolvedUpdateRoute,
+        show raw = some c from hc])
+  refine value_eq_of_restoring_answers (m := m) (K := K) A answer hi hk hstate hrun ?_
+  intro z req hs
   obtain ⟨he, hc⟩ := saved_child_occurs (m := m) (K := K) A hi hk hs
-  have hvalueInv : A.Inv (oracle req live).2 := by
-    change A.Inv (A.value (A.step i req) live).2
-    rw [he]
-    exact A.value_inv hc hlive
-  suffices hh : model req live = oracle req live by
-    exact ⟨hh, hh.symm ▸ hvalueInv⟩
-  by_cases heq : live = state
-  · subst live
-    change model req state = A.value (A.step i req) state
-    rw [he]
-    have hsave : (resolveUpdateController m l K N rate).Saves i z req := hs
-    obtain ⟨row, hr, _, hroute⟩ :=
-      (resolveUpdateController_saves m l K N rate).choose_spec
-        (validGroup_of_row hrow hrowGroup) hsave
-    have erow : row = r := Option.some.inj (hr.symm.trans hrow)
-    subst row
-    rcases hroute with rfl | ⟨ordinal, rfl, hordinal⟩ | ⟨c, hroute, _⟩
-    · have hresult := arithmetic_zero_value F m l K N b ηBits rounds p widths hw hwidth init hinit
+  rw [he]
+  have hsave : (resolveUpdateController m l K N rate).Saves i z req := hs
+  obtain ⟨row, hr, _, hroute⟩ :=
+    (resolveUpdateController_saves m l K N rate).choose_spec
+      (validGroup_of_row hrow hrowGroup) hsave
+  have erow : row = r := Option.some.inj (hr.symm.trans hrow)
+  subst row
+  rcases hroute with rfl | ⟨ordinal, rfl, hordinal⟩ | ⟨c, hroute, _⟩
+  · have hresult := arithmetic_zero_value F m l K N b ηBits rounds p widths hw hwidth init hinit
+      depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+      rate A _ _ state hc hstate (.inl rfl)
+    exact hresult
+  · cases ordinal with
+    | none =>
+      exact forward_noop_value F m l K N b ηBits rounds p widths hw hwidth init hinit
         depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
-        rate A _ _ state hc hstate (.inl rfl)
-      simpa only [model, answer, ↓reduceIte, Option.elim_some] using hresult.symm
-    · cases ordinal with
-      | none =>
-        let stack : List sys.Frame := (route, some ⟨tag, z⟩) :: waiting
-        let idle : Route K := keepProbe none
-        have hn : sys.kind idle = none := rfl
-        have hresult : (.inl (.inr (.inr false)), state) =
-            A.value (sys.par ((idle, stack), a)) state := by
-          rw [A.value_leaf ((A.kind_eq idle stack hc.1).symm.trans hn),
-            ← A.leaf_eq idle stack state hc.1 hn hstate]
-          rfl
-        change model idle state = A.value (sys.par ((idle, stack), a)) state
-        simpa only [model, idle, answer, keepProbe, ↓reduceIte, Option.elim_some] using hresult
-      | some c =>
-        have htarget :
-            (sys.par ((keepProbe (some c), (route, some ⟨tag, z⟩) :: waiting),
-              a)).forward.context.row = some {r with query := {r.query with ordinal := c}} := by
-          change (i.forward.base.step p rounds N (rawInputStep (K := K) c)).row = _
-          exact Context.row_rawInputStep m (K := K) (p := p) (rounds := rounds) (N := N) c hrow
-        have hresult := hprobe c (hordinal c rfl) _ hc htarget
-        simpa only [model, answer, keepProbe, ↓reduceIte, Option.elim_some]
-          using hresult.symm
-    · change req = resolvedUpdateRoute (some c) call at hroute
-      subst req
-      by_cases hselected : raw = some c
-      · obtain ⟨htarget, hvalid, _, _⟩ :=
-          system_resolved_update_replay F m l K N b ηBits rounds p widths hw hwidth init hinit
-            depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
-            rate call c a waiting z hrow hrowGroup hs
-        have hresult := hreadDigit c hselected _ hc htarget hvalid
-        simpa only [model, answer, resolvedUpdateRoute, Option.elim_some, ↓reduceIte, hselected]
-          using hresult.symm
-      · simp only [model, answer, resolvedUpdateRoute, Option.elim_some, ↓reduceIte, hselected,
-          Option.elim_none, oracle]
-        exact congrArg (fun child => A.value child state) he
-  · simp only [model, heq, ↓reduceIte]
+        rate (.kept (.inl none)) rfl rfl rfl A _ state hc hstate
+    | some c =>
+      have htarget :
+          (sys.par ((keepProbe (some c), (route, some ⟨tag, z⟩) :: waiting),
+            a)).forward.context.row = some {r with query := {r.query with ordinal := c}} := by
+        change (i.forward.base.step p rounds N (rawInputStep (K := K) c)).row = _
+        exact Context.row_rawInputStep m (K := K) (p := p) (rounds := rounds) (N := N) c hrow
+      have hresult := hprobe c (hordinal c rfl) _ hc htarget
+      exact hresult
+  · change req = resolvedUpdateRoute (some c) call at hroute
+    subst req
+    by_cases hselected : raw = some c
+    · obtain ⟨htarget, hvalid, _, _⟩ :=
+        system_resolved_update_replay F m l K N b ηBits rounds p widths hw hwidth init hinit
+          depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+          rate call c a waiting z hrow hrowGroup hs
+      have hresult := hreadDigit c hselected _ hc htarget hvalid
+      simpa only [answer, resolvedUpdateRoute, Option.elim_some, ↓reduceIte, hselected]
+        using hresult
+    · simp only [answer, resolvedUpdateRoute, Option.elim_some, ↓reduceIte, hselected,
+        Option.elim_none]
+
 
 open Classical in
 /-- Clamping selects the quarter-default stream or resolves the retained ordinal and reads its
