@@ -124,7 +124,7 @@ noncomputable def proc (n : e.ScheduledNode) :
   n.val.proc.mapAsk (fun p => n.route p.2) (budget_route n)
 
 /-- Answer a routed request by evaluating its node above the caller's digit places. -/
-noncomputable def answer {S : Type} (n : e.ScheduledNode) (t k : ℕ)
+@[expose] noncomputable def answer {S : Type} (n : e.ScheduledNode) (t k : ℕ)
     (read : ι → ℕ → S → Dig × S) (q : Option e.OperandCall) (s : S) : Dig × S :=
   match q with
   | none => (zeroDig, s)

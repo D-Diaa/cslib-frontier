@@ -309,7 +309,7 @@ example :
       ⟨inv, .inr (.inr (.inr (.inl ordinal), ⟨signal, 0⟩)), none⟩
     let oracle (_ : Route 1) (state : ℕ) : ForwardTerminal.Reply 1 × ℕ :=
       (.inr (toDig 1), state + 1)
-    clampAsk (arg (some 7) 0) (some 2) = .inr (.inr (.inl (.unscaled false), ⟨0, 2⟩)) ∧
+    clampAsk (arg (some 7) 0) (some 2) = .inr (.inr (.inl .resolveUpdate, ⟨0, 2⟩)) ∧
       clampAsk (arg none 0) (some 2) =
         .inr (.inr (.inl (.expression (RowExprProgram.root .quarterDefault)), ⟨0, 2⟩)) ∧
       (arg (some 7) 0).clampShift = (arg none 0).clampShift + 4 ∧
@@ -317,20 +317,21 @@ example :
   exact ⟨rfl, rfl, rfl, rfl⟩
 
 open ForwardTerminal ForwardTerminal.ContributionStack Turing.MultiTapeTM in
--- A raw entry read replaces the retained ordinal. Both scheduled operands inherit the
--- raw index without applying another group step.
+-- A resolved update replaces the retained ordinal. Its input and quarter-default requests
+-- inherit the raw index without applying another group step.
 example (p : EstimatorParams) :
     let task : RowTaskData 3 := ⟨⟨0, 1, 1, 1, 1, [], []⟩, 0, .bin, false⟩
     let row : ForwardTerminal.Row 3 := ⟨task, default, ⟨8, 2, 1⟩⟩
     let ctx : Context 3 := ⟨3, 5, some row⟩
     let call : RowSignalRead := ⟨1, 3⟩
-    let addressed : Route 1 := rowReadRoute false (some 7) call
+    let addressed : Route 1 := resolvedUpdateRoute (some 7) call
     let child (op : RowReadKind) : Route 1 := .inr (.inr (.inl op, call))
     let reconstruct (active : Route 1) :=
       ProcSystem.reconstruct (fun (_ : Unit) => ctx) (fun c q => c.step p 0 1 q)
         ((active.replay.getD (.row .enter), [(addressed.replay.getD (.row .enter), ())]), ())
-    (reconstruct (child .increment)).query = some ⟨8, 2, 7⟩ ∧
-      (reconstruct (child .previousEntry)).query = some ⟨8, 2, 7⟩ ∧
+    (reconstruct (child .input)).query = some ⟨8, 2, 7⟩ ∧
+      (reconstruct (child (.expression (RowExprProgram.root .quarterDefault)))).query =
+        some ⟨8, 2, 7⟩ ∧
       (reconstruct (resolvedUpdateRoute (some 9) call)).query = some ⟨8, 2, 9⟩ ∧
       resolvedUpdateRoute (K := 1) none call = .inl (.inr none) := by
   exact ⟨rfl, rfl, rfl, rfl⟩
@@ -445,6 +446,16 @@ example (place : ℕ) :
       forwardRoute (K := 1) (.retention (.inl ())) = .inl (.inl (.retention (.inl ()))) ∧
       forwardRoute (K := 1) (.retention (.inr none)) = .inl (.inl (.retention (.inr none))) := by
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+open ForwardTerminal ForwardTerminal.ContributionStack Turing.MultiTapeTM in
+-- The addressed route selects the entry expression directly, using the requested coordinate.
+example {enc : Unit ↪ List Bool}
+    (P : ProcSystem enc (encInvocation 3 1) (encRequest 1) (encReply 1) encState)
+    (index place : ℕ) :
+    ∀ signal : Fin 2,
+      ContributionStack.kind P (resolvedUpdateRoute (some index) ⟨signal, place⟩) =
+        some (.inr (.expression (RowExprProgram.root (.entry signal)))) :=
+  fun _ => rfl
 
 open ForwardTerminal.ContributionStack Cslib.StreamArithmetic in
 -- Explicit entries use the quarter-default only in signal zero.
