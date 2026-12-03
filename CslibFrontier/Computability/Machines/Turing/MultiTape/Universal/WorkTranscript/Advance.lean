@@ -139,7 +139,8 @@ public theorem ResponseControlTapes.exists_standard {b : ℕ} (prior response : 
       · exact (separate _ _ he).elim
     · exact (onWordsTapes_avoids O output (old j) (fun i => separate _ _) i hj).elim
 
-private theorem responseLengths_le (d : Desc) (k : Key) (prior : List ℕ)
+/-- The response and the words it generates are bounded by the description length. -/
+public theorem responseLengths_le (d : Desc) (k : Key) (prior : List ℕ)
     (hlen : prior.length ≤ 2) (hprior : ∀ a ∈ prior, a ≤ descLen d) :
     let response := lookupAction (d, k)
     let size := 12 * (descLen d + 1)
@@ -222,6 +223,31 @@ public theorem advanceControlCfg_frame (layout : ResponseControlTapes K s m o)
   simp only [advanceControlCfg, Function.update_of_ne h.1, Function.update_of_ne h.2.1,
     Function.update_of_ne h.2.2.1, Function.update_of_ne h.2.2.2, and_self]
 
+/-- The state result holds the tagged optional state, with its head unchanged. -/
+public theorem advanceControlCfg_state_word (layout : ResponseControlTapes K s m o)
+    (c : Cfg K Bool Unit input) (response : Option Act) (prior : List ℕ) :
+    (advanceControlCfg layout c response prior).workTapes
+      (layout.stateRegs ((Fin.last s).castAdd 2)) =
+        tapeOfList (eSym (response.elim none Act.state)) := by
+  let tape := layout.stateRegs ((Fin.last s).castAdd 2)
+  have hm : tape ≠ layout.moveRegs ((Fin.last m).castAdd 2) :=
+    fun h => layout.stateFrame ⟨_, h.symm⟩
+  have hp : tape ≠ layout.pack 3 := ((layout.outputFrame _ (Or.inl ⟨3, rfl⟩)).1).symm
+  have ho : tape ≠ layout.outputRegs ((Fin.last o).castAdd 2) :=
+    ((layout.outputFrame _ (Or.inr ⟨_, rfl⟩)).1).symm
+  dsimp only [tape] at hm hp ho
+  simp only [advanceControlCfg, Function.update_self, Function.update_of_ne hm,
+    Function.update_of_ne hp, Function.update_of_ne ho]
+
+/-- The output result holds the encoded prefix after emitting the response's output. -/
+public theorem advanceControlCfg_output_word (layout : ResponseControlTapes K s m o)
+    (c : Cfg K Bool Unit input) (response : Option Act) (prior : List ℕ) :
+    (advanceControlCfg layout c response prior).workTapes
+      (layout.outputRegs ((Fin.last o).castAdd 2)) =
+        tapeOfList
+          (encList encUnary ((prior ++ (response.elim none Act.output).toList).take 2)) := by
+  simp only [advanceControlCfg, Function.update_self]
+
 /-- At the origin, the projected state is nonblank exactly when the selected action has
 a next state. State zero is stored with its tag. -/
 public theorem advanceControlCfg_state_flag (layout : ResponseControlTapes K s m o)
@@ -230,16 +256,9 @@ public theorem advanceControlCfg_state_flag (layout : ResponseControlTapes K s m
     (advanceControlCfg layout c response prior).workTapeSymbols
       (layout.stateRegs ((Fin.last s).castAdd 2)) =
         (response.elim none Act.state).map (fun _ => true) := by
-  let tape := layout.stateRegs ((Fin.last s).castAdd 2)
-  have hm : tape ≠ layout.moveRegs ((Fin.last m).castAdd 2) :=
-    fun h => layout.stateFrame ⟨_, h.symm⟩
-  have hp : tape ≠ layout.pack 3 := ((layout.outputFrame _ (Or.inl ⟨3, rfl⟩)).1).symm
-  have ho : tape ≠ layout.outputRegs ((Fin.last o).castAdd 2) :=
-    ((layout.outputFrame _ (Or.inr ⟨_, rfl⟩)).1).symm
-  dsimp only [tape] at hm hp ho
-  simp only [advanceControlCfg, Cfg.workTapeSymbols, Function.update_self,
-    Function.update_of_ne hm, Function.update_of_ne hp, Function.update_of_ne ho, hhead,
-    tapeOfList_zero]
+  have hp : (advanceControlCfg layout c response prior).workTapePos
+      (layout.stateRegs ((Fin.last s).castAdd 2)) = 0 := hhead
+  simp only [Cfg.workTapeSymbols, advanceControlCfg_state_word, tapeOfList_zero, hp]
   cases response.elim none Act.state <;> rfl
 
 /-- The buffered response, parked output prefix, and blank scratch for the advance phase. -/

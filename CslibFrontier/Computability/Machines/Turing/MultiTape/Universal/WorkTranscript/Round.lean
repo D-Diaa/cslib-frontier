@@ -45,10 +45,18 @@ public structure TranscriptRoundTapes (K g s f r a m o : ℕ) where
     (layout : TranscriptRoundTapes K g s f r a m o) (tape : Fin K) : Prop :=
   layout.read.Preserves tape ∧ tape ∉ layout.advance.writes
 
+/-- Additional tapes outside every register of the counted round can hold the clock
+or cleanup markers without aliasing the round's input and output words. -/
+@[expose] public def TranscriptRoundTapes.FreshTape {K g s f r a m o : ℕ}
+    (layout : TranscriptRoundTapes K g s f r a m o) (tape : Fin K) : Prop :=
+  tape ∉ layout.read.registers ∧
+    tape ∉ Set.range layout.advance.stateRegs ∪ Set.range layout.advance.moveRegs ∪
+      Set.range layout.advance.pack ∪ Set.range layout.advance.outputRegs
+
 /-- The two phases share one layout. Any additional reserved tapes survive the whole round. -/
 public theorem TranscriptRoundTapes.exists_standard (g s f r a m o extra : ℕ) :
     ∃ (K : ℕ) (layout : TranscriptRoundTapes K g s f r a m o) (fresh : Fin extra ↪ Fin K),
-      ∀ i, layout.Preserves (fresh i) := by
+      ∀ i, layout.Preserves (fresh i) ∧ layout.FreshTape (fresh i) := by
   let size := (s + f + r + 18) + (g + 7)
   let n := a + m + o
   let lookup := ReadLookupAppendTapes.standard g s f r
@@ -77,23 +85,26 @@ public theorem TranscriptRoundTapes.exists_standard (g s f r a m o extra : ℕ) 
       rcases hframe i hi (existing j) hj.symm with hp | hr
       · exact separate j 0 hp
       · exact hne ((hj.symm.trans (congrArg base hr)).trans hresponse.symm) }
-  refine ⟨_, layout, fresh, fun i => ⟨?_, ?_⟩⟩
-  · apply lookup.extendTapes_preserves carry
+  have outside (i : Fin extra) : fresh i ∉ Set.range carry := by
     rintro ⟨j, hj⟩
     exact separate j i.succ (base.injective hj)
-  · intro hm
-    have hu : fresh i ∈ Set.range advance.stateRegs ∪ Set.range advance.moveRegs ∪
-        Set.range advance.pack ∪ Set.range advance.outputRegs := by
-      change fresh i ∈ advance.writes at hm
-      simp only [ResponseControlTapes.writes, List.mem_cons, List.not_mem_nil, or_false] at hm
-      rcases hm with he | he | he | he
-      · exact Or.inl (Or.inl (Or.inl ⟨_, he.symm⟩))
-      · exact Or.inl (Or.inl (Or.inr ⟨_, he.symm⟩))
-      · exact Or.inl (Or.inr ⟨_, he.symm⟩)
-      · exact Or.inr ⟨_, he.symm⟩
-    rcases hframe _ hu (reserve i.succ) rfl with hp | hr
+  have noAdvance (i : Fin extra) : (fresh i) ∉ Set.range advance.stateRegs ∪
+      Set.range advance.moveRegs ∪ Set.range advance.pack ∪ Set.range advance.outputRegs := by
+    intro hi
+    rcases hframe _ hi (reserve i.succ) rfl with hp | hr
     · exact Fin.succ_ne_zero i (reserve.injective hp)
     · exact separate _ _ hr.symm
+  refine ⟨_, layout, fresh, fun i => ⟨⟨lookup.extendTapes_preserves carry (outside i), ?_⟩,
+    ⟨fun h => outside i (lookup.registers_extendTapes carry h), noAdvance i⟩⟩⟩
+  intro hm
+  apply noAdvance i
+  change fresh i ∈ advance.writes at hm
+  simp only [ResponseControlTapes.writes, List.mem_cons, List.not_mem_nil, or_false] at hm
+  rcases hm with he | he | he | he
+  · exact Or.inl (Or.inl (Or.inl ⟨_, he.symm⟩))
+  · exact Or.inl (Or.inl (Or.inr ⟨_, he.symm⟩))
+  · exact Or.inl (Or.inr ⟨_, he.symm⟩)
+  · exact Or.inr ⟨_, he.symm⟩
 
 variable {K g s f r a m o : ℕ} {input : List Bool}
 
@@ -154,7 +165,8 @@ private theorem advanceReady_of_frame (layout : TranscriptRoundTapes K g s f r a
   · intro j
     exact parked _ (Or.inr ⟨j, rfl⟩) (ready.outputHeads j)
 
-private theorem advance_preserves_readWrite (layout : TranscriptRoundTapes K g s f r a m o)
+/-- The advance phase preserves the writer's updated tapes outside the shared response. -/
+public theorem advanceControlCfg_frame_append (layout : TranscriptRoundTapes K g s f r a m o)
     (c : Cfg K Bool Unit input) (response : Option Act) (prior : List ℕ)
     (tape : Fin K) (hwritten : tape ∈ layout.read.append.writes)
     (hsource : tape ≠ layout.advance.pack 1) :
@@ -356,9 +368,9 @@ public theorem exists_transcriptRound :
     by_cases h : (rowFromResponse work response).isSome
     · rw [ite_eq_left h]
       let tape := layout.read.append.writer 1
-      have hframe' := advance_preserves_readWrite layout appended response prior tape
+      have hframe' := advanceControlCfg_frame_append layout appended response prior tape
         (by simp [tape, LookupAppendTapes.writes]) (readWrite_ne_response layout tape (Or.inr rfl))
-      have hflagFrame := advance_preserves_readWrite layout appended response prior signal
+      have hflagFrame := advanceControlCfg_frame_append layout appended response prior signal
         (by simp [signal, LookupAppendTapes.writes])
         (readWrite_ne_response layout signal (Or.inl ⟨_, rfl⟩))
       have hsignal :

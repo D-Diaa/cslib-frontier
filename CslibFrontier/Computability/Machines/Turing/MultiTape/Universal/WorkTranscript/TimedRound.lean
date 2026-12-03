@@ -37,12 +37,19 @@ public structure TimedRoundTapes (layout : TranscriptRoundTapes K g s f r a m o)
   next : clock 1 = layout.advance.stateRegs ((Fin.last a).castAdd 2)
   /-- The unary budget word is only traversed by the clock phase. -/
   fuel : layout.Preserves (clock 2)
+  /-- Clock writes never alias controller registers. -/
+  fresh : ∀ i : Fin 3, layout.FreshTape (clock (Fin.natAdd 2 i))
 
 /-- Use three reserved tapes to add a budget cursor and the two clock flags. -/
-public theorem TimedRoundTapes.exists_standard (g s f r a m o : ℕ) :
-    ∃ (K : ℕ) (layout : TranscriptRoundTapes K g s f r a m o),
-      Nonempty (TimedRoundTapes layout) := by
-  obtain ⟨K, layout, fresh, hframe⟩ := TranscriptRoundTapes.exists_standard g s f r a m o 3
+public theorem TimedRoundTapes.exists_standard (g s f r a m o reserve : ℕ) :
+    ∃ (K : ℕ) (layout : TranscriptRoundTapes K g s f r a m o)
+      (timed : TimedRoundTapes layout) (remaining : Fin reserve ↪ Fin K),
+      ∀ i, layout.Preserves (remaining i) ∧ layout.FreshTape (remaining i) ∧
+        remaining i ∉ Set.range timed.clock := by
+  obtain ⟨K, layout, fresh, hframe⟩ :=
+    TranscriptRoundTapes.exists_standard g s f r a m o (reserve + 3)
+  let flags := (Fin.natAddEmb (m := 3) reserve).trans fresh
+  let remaining := (Fin.castAddEmb (n := reserve) 3).trans fresh
   let signal := layout.read.append.flag ((Fin.last f).castAdd 2)
   let state := layout.advance.stateRegs ((Fin.last a).castAdd 2)
   have hsignal : signal ∈ layout.read.append.writes := by simp [signal, LookupAppendTapes.writes]
@@ -55,13 +62,32 @@ public theorem TimedRoundTapes.exists_standard (g s f r a m o : ℕ) :
     have hpres := layout.advanceFrame state (Or.inl (Or.inl (Or.inl ⟨_, rfl⟩))) hresponse
     exact fun h => hpres.2.2 (h ▸ hsignal)
   let original := Function.Embedding.embFinTwo hne
-  let clock := Fin.Embedding.append (x := original) (y := fresh) (by
+  let clock := Fin.Embedding.append (x := original) (y := flags) (by
     rw [Set.disjoint_left]
     rintro _ ⟨i, rfl⟩ ⟨j, hj⟩
     fin_cases i
-    · exact (hframe j).1.2.2 (hj.symm ▸ hsignal)
-    · exact (hframe j).2 (hj.symm ▸ hstate))
-  exact ⟨K, layout, ⟨⟨clock, rfl, rfl, hframe 0⟩⟩⟩
+    · exact (hframe (Fin.natAdd reserve j)).1.1.2.2 (hj.symm ▸ hsignal)
+    · exact (hframe (Fin.natAdd reserve j)).1.2 (hj.symm ▸ hstate))
+  have hflags (j : Fin 3) : clock (Fin.natAdd 2 j) = flags j := by
+    simp only [clock, Fin.Embedding.coe_append, Fin.append_right]
+  let timed : TimedRoundTapes layout := {
+    clock := clock
+    valid := rfl
+    next := rfl
+    fuel := (hframe (Fin.natAdd reserve 0)).1
+    fresh := fun j => (hflags j).symm ▸ (hframe (Fin.natAdd reserve j)).2 }
+  refine ⟨K, layout, timed, remaining, fun i => ⟨(hframe (i.castAdd 3)).1,
+    (hframe (i.castAdd 3)).2, ?_⟩⟩
+  rintro ⟨j, hj⟩
+  induction j using Fin.addCases (m := 2) (n := 3) with
+  | left j =>
+    simp only [timed, clock, Fin.Embedding.coe_append, Fin.append_left] at hj
+    fin_cases j
+    · exact (hframe (i.castAdd 3)).1.1.2.2 (hj ▸ hsignal)
+    · exact (hframe (i.castAdd 3)).1.2 (hj ▸ hstate)
+  | right j =>
+    have he : flags j = remaining i := (hflags j).symm.trans hj
+    exact Fin.castAdd_ne_natAdd i j (fresh.injective he.symm)
 
 /-- Count a full round, then consume one fuel cell on each branch. Every raw guess
 has one endpoint. Continuation requires a valid row, a live successor and fuel for one

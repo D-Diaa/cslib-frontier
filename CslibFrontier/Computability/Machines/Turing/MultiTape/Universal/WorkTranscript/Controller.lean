@@ -195,6 +195,23 @@ public theorem LookupAppendTapes.standard_readFrame (s f r : ℕ) :
     · exact Or.inr (Or.inr (Or.inl ⟨a, e.injective he⟩))
     · exact Or.inr (Or.inr (Or.inr (e.injective he)))
 
+/-- All registers selected for lookup and append, including the immutable inputs. -/
+@[expose] public def LookupAppendTapes.registers {K s f r : ℕ}
+    (layout : LookupAppendTapes K s f r) : Set (Fin K) :=
+  Set.range layout.sample ∪ Set.range layout.key ∪ Set.range layout.lookup ∪
+    Set.range layout.request ∪ Set.range layout.flag ∪ Set.range layout.row ∪
+    Set.range layout.writer
+
+/-- Extending the layout uses only tapes selected by the embedding. -/
+public theorem LookupAppendTapes.registers_extendTapes {K K' s f r : ℕ}
+    (layout : LookupAppendTapes K s f r) (e : Fin K ↪ Fin K') :
+    (layout.extendTapes e).registers ⊆ Set.range e := by
+  intro i hi
+  simp only [LookupAppendTapes.registers, LookupAppendTapes.extendTapes, Set.mem_union,
+    Set.mem_range, Function.Embedding.trans_apply] at hi
+  rcases hi with ((((((⟨j, h⟩ | ⟨j, h⟩) | ⟨j, h⟩) | ⟨j, h⟩) | ⟨j, h⟩) | ⟨j, h⟩) | ⟨j, h⟩)
+  all_goals exact ⟨_, h⟩
+
 /-- Every live read-frame register in an extended layout comes from its original layout. -/
 public theorem LookupAppendTapes.readFrame_extendTapes {K K' s f r : ℕ}
     (layout : LookupAppendTapes K s f r) (e : Fin K ↪ Fin K') {i : Fin K'}

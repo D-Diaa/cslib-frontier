@@ -130,6 +130,14 @@ public theorem runsBetween_refreshControlWords (state output : Fin 3 ↪ Fin K)
     simp only [Nat.mul_add, Nat.mul_one] at hm ⊢
     omega
 
+/-- Positions and bounded words on selected local tapes suffice for clearing at the end of
+a round. The offset may be at the word's right frontier. -/
+@[expose] public def ClearableWorkWords (selected : Set (Fin K)) (limit : ℕ)
+    (c : Cfg K Bool Unit input) : Prop :=
+  ∀ i ∈ selected, ∃ (word : List Bool) (offset : ℕ),
+    c.workTapes i = tapeOfList word ∧ c.workTapePos i = (offset : ℤ) ∧
+      offset ≤ word.length ∧ word.length ≤ limit
+
 /-- Carry control data forward, then clear the designated local scratch tapes. -/
 public noncomputable def refreshAndClearControl (state output : Fin 3 ↪ Fin K)
     (scratch : List (Fin K)) :=
@@ -141,18 +149,14 @@ public theorem runsBetween_refreshAndClearControl (state output : Fin 3 ↪ Fin 
     (scratch : List (Fin K)) (hn : scratch.Nodup) (hs : state 0 ∉ scratch) (ho : output 0 ∉ scratch)
     (hframe : state 0 ∉ Set.range output)
     (c : Cfg K Bool Unit input) (oldState oldOutput nextOutput : List Bool) (nextState : Option ℕ)
-    (words : Fin K → List Bool) (offsets : Fin K → ℕ)
     (hstate : ∀ i, c.workTapes (state i) = tapeOfList (![oldState, eSym nextState, []] i))
     (hstateHead : ∀ i, c.workTapePos (state i) = 0)
     (hout : ∀ i, c.workTapes (output i) = tapeOfList (![oldOutput, nextOutput, []] i))
     (houtHead : ∀ i, c.workTapePos (output i) = 0)
-    (hw : ∀ i ∈ scratch, c.workTapes i = tapeOfList (words i))
-    (hp : ∀ i ∈ scratch, c.workTapePos i = (offsets i : ℤ))
-    (hoff : ∀ i ∈ scratch, offsets i ≤ (words i).length)
     (limit : ℕ)
     (hsize : oldState.length + oldOutput.length + (eSym nextState).length + nextOutput.length ≤
       limit)
-    (hbound : ∀ i ∈ scratch, (words i).length ≤ limit) :
+    (hclearable : ClearableWorkWords {i | i ∈ scratch} limit c) :
     let localTapes := Function.update (Function.update c.workTapes (state 0)
       (tapeOfList (encUnary (nextState.getD 0)))) (output 0) (tapeOfList nextOutput)
     let clearTime := scratch.length * (4 * limit + 5) + 1
@@ -162,26 +166,35 @@ public theorem runsBetween_refreshAndClearControl (state output : Fin 3 ↪ Fin 
         workTapePos := fun i => if i ∈ scratch then 0 else c.workTapePos i }
       (5 * limit + 36 + clearTime)
       (K * (3 * limit + 26) + 4 * limit + 18 + K * (clearTime + 1)) := by
+  classical
   intro localTapes clearTime
+  let words (i : Fin K) := if hi : i ∈ scratch then (hclearable i hi).choose else []
+  let offsets (i : Fin K) := if hi : i ∈ scratch then
+    (hclearable i hi).choose_spec.choose else 0
+  have data (i) (hi : i ∈ scratch) :
+      c.workTapes i = tapeOfList (words i) ∧ c.workTapePos i = (offsets i : ℤ) ∧
+        offsets i ≤ (words i).length ∧ (words i).length ≤ limit := by
+    simpa only [words, offsets, dite_eq_left hi] using (hclearable i hi).choose_spec.choose_spec
   let mid := { c with workTapes := localTapes }
   have hmid (i) (hi : i ∈ scratch) :
       mid.workTapes i = tapeOfList (words i) := by
     have hs' : i ≠ state 0 := fun h => hs (h ▸ hi)
     have ho' : i ≠ output 0 := fun h => ho (h ▸ hi)
-    simp only [mid, localTapes, Function.update_of_ne hs', Function.update_of_ne ho', hw i hi]
+    simp only [mid, localTapes, Function.update_of_ne hs', Function.update_of_ne ho', (data i hi).1]
   have hcarry := runsBetween_refreshControlWords state output hframe c oldState oldOutput
     nextOutput nextState hstate hstateHead hout houtHead
   have hclear := runsBetween_clearWorkTapes scratch hn mid words (fun _ => 0) offsets
     (by simpa only [sub_zero] using hmid)
-    (by simpa only [add_zero] using hp) hoff
+    (fun i hi => by simpa only [add_zero] using (data i hi).2.1)
+    (fun i hi => (data i hi).2.2.1)
   let localCost (i : Fin K) := offsets i + 2 + 3 * ((words i).length + 1)
   have hc : (scratch.map localCost).sum ≤ scratch.length * (4 * limit + 5) := by
     calc
       (scratch.map localCost).sum ≤ (scratch.map fun _ => 4 * limit + 5).sum := by
         apply List.sum_le_sum
         intro i hi
-        have := (hoff i hi).trans (hbound i hi)
-        have := hbound i hi
+        have hw := (data i hi).2.2.2
+        have hp := (data i hi).2.2.1.trans hw
         dsimp only [localCost]
         omega
       _ = _ := by simp

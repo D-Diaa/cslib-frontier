@@ -132,6 +132,22 @@ public def ReadLookupAppendTapes.standard (g s f r : ℕ) :
     exact ⟨fun ⟨p, hp⟩ => (layout.readFrame j hframe).1 ⟨p, e.injective hp⟩,
       fun ⟨p, hp⟩ => (layout.readFrame j hframe).2 ⟨p, e.injective hp⟩⟩
 
+/-- All tapes selected for reading, looking up and writing one row. -/
+@[expose] public def ReadLookupAppendTapes.registers {K g s f r : ℕ}
+    (layout : ReadLookupAppendTapes K g s f r) : Set (Fin K) :=
+  Set.range layout.guess ∪ Set.range layout.decoder ∪ Set.range layout.decoded ∪
+    layout.append.registers
+
+/-- Mounting the read/append layout does not use any tapes outside the embedding. -/
+public theorem ReadLookupAppendTapes.registers_extendTapes {K K' g s f r : ℕ}
+    (layout : ReadLookupAppendTapes K g s f r) (e : Fin K ↪ Fin K') :
+    (layout.extendTapes e).registers ⊆ Set.range e := by
+  rintro i (((⟨j, h⟩ | ⟨j, h⟩) | ⟨j, h⟩) | hi)
+  · exact ⟨_, h⟩
+  · exact ⟨_, h⟩
+  · exact ⟨_, h⟩
+  · exact layout.append.registers_extendTapes e hi
+
 /-- Extending the read and append stages preserves all tapes outside the embedding. -/
 public theorem ReadLookupAppendTapes.extendTapes_preserves {K K' g s f r : ℕ}
     (layout : ReadLookupAppendTapes K g s f r) (e : Fin K ↪ Fin K') {i : Fin K'}
