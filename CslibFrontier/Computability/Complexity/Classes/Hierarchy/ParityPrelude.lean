@@ -14,6 +14,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Fun
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.PolynomialPadding
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.LinearCodecPrimitives
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.PolyTime
 import Mathlib.Tactic.FinCases
 
@@ -32,7 +33,7 @@ open Turing Turing.MultiTapeTM Turing.MultiTapeTM.Universal WorkTranscriptRow
 
 variable {K g s f r a m o : ℕ} {layout : TranscriptRoundTapes K g s f r a m o}
 
-private noncomputable def fixedWord (timed : TimedRoundTapes layout)
+private noncomputable def fixedWord (layout : TranscriptRoundTapes K g s f r a m o)
     (reserve : Fin 10 ↪ Fin K) (i : Fin K) (d : Desc) : List Bool := by
   classical
   exact
@@ -41,13 +42,12 @@ private noncomputable def fixedWord (timed : TimedRoundTapes layout)
     else if i = layout.read.append.key 1 then encUnary d.q₀
     else if i = layout.read.append.sample 1 then peekWord none
     else if i = layout.read.append.request 0 then encUnary (descLen d + 2)
-    else if i = timed.clock 3 then [true]
     else if h : i ∈ Set.range reserve then verdictReserveWords (descLen d + 2) d.tapes h.choose
     else []
 
-private theorem computableInPolyTime_fixedWord (timed : TimedRoundTapes layout)
+private theorem computableInPolyTime_fixedWord (layout : TranscriptRoundTapes K g s f r a m o)
     (reserve : Fin 10 ↪ Fin K) (i : Fin K) :
-    ComputableInPolyTime (fixedWord timed reserve i) eDesc encBits := by
+    ComputableInPolyTime (fixedWord layout reserve i) eDesc encBits := by
   classical
   have ht : ComputableInPolyTime Desc.tapes eDesc encUnary := by fun_prop
   have hq : ComputableInPolyTime Desc.q₀ eDesc encUnary := by fun_prop
@@ -65,8 +65,6 @@ private theorem computableInPolyTime_fixedWord (timed : TimedRoundTapes layout)
   · exact (ComputableInPolyTime.unary_add' (ComputableInPolyTime.encoding_length eDesc)
       (ComputableInPolyTime.const 2)).encoding_comp
   split
-  · exact ComputableInPolyTime.const [true]
-  split
   · exact computableInPolyTime_verdictReserveWord _
   · exact ComputableInPolyTime.const []
 
@@ -79,7 +77,9 @@ private def fuel (bound overhead : ℕ → ℕ) (x : List Bool) : ℕ :=
 private noncomputable def controllerWord (timed : TimedRoundTapes layout)
     (reserve : Fin 10 ↪ Fin K) (bound overhead : ℕ → ℕ) (x : List Bool) (i : Fin K) : List Bool :=
   if i = timed.clock 2 then encUnary (fuel bound overhead x)
-  else fixedWord timed reserve i (parityDesc x)
+  else if i = timed.clock 3 then
+    if shortDesc (undelimit x) then (encUnary (fuel bound overhead x)).take 1 else []
+  else fixedWord layout reserve i (parityDesc x)
 
 /-- The diagonal verifier's work words before placing the left boundary markers.
 The six extra words hold the certificate length, its marker and guess destination,
@@ -120,9 +120,8 @@ public theorem parityWorkWords_scanMarker (timed : TimedRoundTapes layout)
   have hr : layout.read.guess 1 ∉ Set.range reserve :=
     fun ⟨j, hj⟩ => (hreserve j).1 (hj.symm ▸ read)
   simp only [parityWorkWords, Fin.append_left, controllerWord, fixedWord, ite_eq_right n₂,
-    ite_eq_right (layout.read.guess.injective.ne (by decide : (1 : Fin 3) ≠ 0)),
-    ite_eq_right key0, ite_eq_right key1, ite_eq_right sample, ite_eq_right width,
-    ite_eq_right n₃, dite_eq_right hr]
+    ite_eq_right n₃, ite_eq_right (layout.read.guess.injective.ne (by decide : (1 : Fin 3) ≠ 0)),
+    ite_eq_right key0, ite_eq_right key1, ite_eq_right sample, ite_eq_right width, dite_eq_right hr]
 
 /-- Load the diagonal work words in time and space linear in input length plus the
 original clock. The scratch tapes finish blank, and the deterministic loader emits no bits. -/
@@ -156,6 +155,11 @@ public theorem exists_loadParityWorkWords (timed : TimedRoundTapes layout)
     h.mono 1 (fun x => by dsimp [B]; omega) (fun x => by dsimp [B]; omega)
   have hblank : ComputableInO (fun _ : List Bool => []) encBits encBits B B :=
     charge ((ComputableInO.constZero []).mono 1 (fun x => by simp) (fun _ => Nat.zero_le _))
+  have hone : ComputableInO (fun n => (encUnary n).take 1) encUnary encBits
+      (fun n => (encUnary n).length) (fun n => (encUnary n).length) :=
+    ComputableInO.of_linear (ComputableInDegree.of_take_one fun _ => rfl)
+  have hlive := hshort.ite (hone.comp_linear hbudgets.snd')
+    (ComputableInO.constZero ([] : List Bool))
   have hw (i : Fin (K + 6)) :
       ComputableInO (fun x => parityWorkWords timed reserve bound overhead x i)
         encBits encBits B B := by
@@ -164,8 +168,13 @@ public theorem exists_loadParityWorkWords (timed : TimedRoundTapes layout)
       simp only [parityWorkWords, Fin.append_left, controllerWord]
       split
       · exact hread.comp_linear hbudgets.snd'
+      split
+      · refine hlive.mono 2 ?_ ?_ <;> intro x
+        all_goals
+          have hx : (encBits x).length = x.length := by rfl
+          split <;> dsimp only [B] <;> omega
       · exact charge (computableInO_shortEnvelope
-          ((computableInPolyTime_fixedWord timed reserve i).comp computableInPolyTime_decodeDesc))
+          ((computableInPolyTime_fixedWord layout reserve i).comp computableInPolyTime_decodeDesc))
     | right i =>
       simp only [parityWorkWords, Fin.append_right]
       fin_cases i
@@ -188,6 +197,48 @@ scanner's marker tape. The physical simulated input has its own cursor. -/
     (layout.read.guess 1) (Function.update (fun _ => none) (-1) (some true)),
     fun _ => 0, []⟩
 
+/-- The completion flag is blank before any simulation step. -/
+public theorem parityVerifierCfg_completion {input : List Bool} (p : Fin (input.length + 2))
+    (timed : TimedRoundTapes layout) (reserve : Fin 10 ↪ Fin K)
+    (hreserve : ∀ i, reserve i ∉ Set.range timed.clock)
+    (bound overhead : ℕ → ℕ) (x : List Bool) :
+    (parityVerifierCfg p timed reserve bound overhead x).workTapeSymbols (timed.clock 4) =
+      none := by
+  have hg (i : Fin 3) : timed.clock 4 ≠ layout.read.guess i := fun h =>
+    (timed.fresh 2).1 (h.symm ▸ Or.inl (Or.inl (Or.inl ⟨i, rfl⟩)))
+  have hc (i : Fin K) (hi : i ∈ layout.read.append.carryRegisters) : timed.clock 4 ≠ i :=
+    fun h => (timed.fresh 2).1 (h.symm ▸ Or.inr
+      (layout.read.append.carryRegisters_subset_registers hi))
+  have key0 := hc (layout.read.append.key 0) (by simp [LookupAppendTapes.carryRegisters])
+  have key1 := hc (layout.read.append.key 1) (by simp [LookupAppendTapes.carryRegisters])
+  have sample := hc (layout.read.append.sample 1) (by simp [LookupAppendTapes.carryRegisters])
+  have width := hc (layout.read.append.request 0) (by simp [LookupAppendTapes.carryRegisters])
+  have hr : timed.clock 4 ∉ Set.range reserve := fun ⟨j, hj⟩ => hreserve j ⟨4, hj.symm⟩
+  have h₂ : timed.clock 4 ≠ timed.clock 2 := timed.clock.injective.ne (by decide)
+  have h₃ : timed.clock 4 ≠ timed.clock 3 := timed.clock.injective.ne (by decide)
+  simp only [Cfg.workTapeSymbols, parityVerifierCfg, Function.update_of_ne (hg 1), parityWorkWords,
+    Fin.append_left, controllerWord, ite_eq_right h₂, ite_eq_right h₃, fixedWord,
+    ite_eq_right (hg 0), ite_eq_right key0, ite_eq_right key1, ite_eq_right sample,
+    ite_eq_right width, dite_eq_right hr, tapeOfList_nil]
+
+/-- The writer skips every round when the envelope fails the shortness test or there
+is no fuel. Its continuation cell is blank in both cases. -/
+public theorem parityVerifierCfg_inactive {input : List Bool} (p : Fin (input.length + 2))
+    (timed : TimedRoundTapes layout) (reserve : Fin 10 ↪ Fin K) (bound overhead : ℕ → ℕ)
+    (x : List Bool) (h : shortDesc (undelimit x) ≠ true ∨
+      bound x.length / (overhead (undelimit x).length + 1) = 0) :
+    (parityVerifierCfg p timed reserve bound overhead x).workTapeSymbols (timed.clock 3) =
+      none := by
+  have hg : timed.clock 3 ≠ layout.read.guess 1 := fun h =>
+    (timed.fresh 1).1 (h.symm ▸ Or.inl (Or.inl (Or.inl ⟨1, rfl⟩)))
+  have h₂ : timed.clock 3 ≠ timed.clock 2 := timed.clock.injective.ne (by decide)
+  simp only [Cfg.workTapeSymbols, parityVerifierCfg, Function.update_of_ne hg, parityWorkWords,
+    Fin.append_left, controllerWord, ite_eq_right h₂, ite_true]
+  rcases h with hn | hz
+  · simp only [ite_eq_right hn, tapeOfList_nil]
+  · simp only [fuel, hz, encUnary_apply, List.replicate_zero, List.take_nil, ite_self,
+      tapeOfList_nil]
+
 /-- The loaded controller words start the transcript at the decoded initial state,
 with an empty log and prefix, parked fuel, live flag and blank completion flag. -/
 public theorem parityVerifierCfg_ready {input : List Bool} (p : Fin (input.length + 2))
@@ -195,7 +246,8 @@ public theorem parityVerifierCfg_ready {input : List Bool} (p : Fin (input.lengt
     (reserve : Fin 10 ↪ Fin K)
     (fresh : ∀ i, layout.FreshTape (reserve i) ∧ reserve i ∉ Set.range timed.clock ∧
       reserve i ∉ reset.localRegisters)
-    (bound overhead : ℕ → ℕ) (x : List Bool) (hshort : shortDesc (undelimit x) = true) :
+    (bound overhead : ℕ → ℕ) (x : List Bool) (hshort : shortDesc (undelimit x) = true)
+    (hpos : 0 < bound x.length / (overhead (undelimit x).length + 1)) :
     let d := decodeDesc (undelimit (undelimit x))
     let J := bound x.length / (overhead (undelimit x).length + 1)
     let c := parityVerifierCfg p timed reserve bound overhead x
@@ -227,16 +279,16 @@ public theorem parityVerifierCfg_ready {input : List Bool} (p : Fin (input.lengt
       c.workTapes i = tapeOfList (controllerWord timed reserve bound overhead x i) := by
     simp only [c, parityVerifierCfg, Function.update_of_ne hi, parityWorkWords, Fin.append_left]
   have keep (i : Fin K) (hi : i ∈ l.carryRegisters) :
-      c.workTapes i = tapeOfList (fixedWord timed reserve i d) := by
+      c.workTapes i = tapeOfList (fixedWord layout reserve i d) := by
     rw [word i (lookupMem i (l.carryRegisters_subset_registers hi)), controllerWord,
-      ite_eq_right (hfuel (hcarry i hi)), hd]
+      ite_eq_right (hfuel (hcarry i hi)), ite_eq_right (hlive (hcarry i hi)), hd]
   have empty (i : Fin K) (hi : i ∈ reset.roundRegisters)
       (hn : i ∉ RoundRefreshTapes.retained timed) : c.workTapes i = tapeOfList [] := by
     simp only [RoundRefreshTapes.retained, LookupAppendTapes.carryRegisters, List.mem_cons,
       List.cons_append, List.nil_append, List.not_mem_nil, or_false, not_or] at hn
     rcases hn with ⟨g0, g1, key0, key1, sample, width, _, _, fuel, live, _⟩
-    rw [word i g1, controllerWord, ite_eq_right fuel]
-    simp only [fixedWord, g0, key0, key1, sample, width, live, ite_false,
+    rw [word i g1, controllerWord, ite_eq_right fuel, ite_eq_right live]
+    simp only [fixedWord, g0, key0, key1, sample, width, ite_false,
       dite_eq_right (haver i hi)]
   have hb : reset.BlankScratch c := fun i hi hn => ⟨empty i hi hn, rfl⟩
   have hnotRetained {i : Fin K} (hi : i ∈ layout.read.registers)
@@ -273,7 +325,7 @@ public theorem parityVerifierCfg_ready {input : List Bool} (p : Fin (input.lengt
         if i = l.request 0 then encUnary (descLen d + 2) else []) := by
     have hr := hcarry i hi
     rw [keep i hi]
-    simp only [fixedWord, ite_eq_right (fromCarry i hi), ite_eq_right (hlive hr),
+    simp only [fixedWord, ite_eq_right (fromCarry i hi),
       dite_eq_right (haver i (Or.inl (Or.inl hr))), l]
   have key0 : c.workTapes (l.key 0) = tapeOfList (eDesc d) := by
     rw [carriedWord _ (by simp [l, LookupAppendTapes.carryRegisters]), ite_eq_left rfl]
@@ -323,15 +375,16 @@ public theorem parityVerifierCfg_ready {input : List Bool} (p : Fin (input.lengt
     have hpack : c.workTapes (layout.advance.pack 0) = tapeOfList [] := by
       obtain ⟨k0, k1, hs, hw⟩ := noCarry _ hk
       dsimp only [l] at k0 k1 hs hw
-      rw [word _ (hg 1), controllerWord, ite_eq_right h₂]
+      rw [word _ (hg 1), controllerWord, ite_eq_right h₂, ite_eq_right h₃]
       simp only [fixedWord, ite_eq_right (hg 0), ite_eq_right k0, ite_eq_right k1,
-        ite_eq_right hs, ite_eq_right hw, ite_eq_right h₃,
+        ite_eq_right hs, ite_eq_right hw,
         dite_eq_right (haver _ (Or.inl (Or.inr ha)))]
     exact RoundRefreshTapes.advanceReady_of_blank timed c d [] (by simp)
       (by simp) hpack rfl (fun i hi hn => ⟨empty i (Or.inl (Or.inr hi)) hn, rfl⟩)
   · have hw0 : c.workTapes (layout.read.guess 0) = tapeOfList (encUnary (2 * d.tapes)) := by
       rw [word _ (layout.read.guess.injective.ne (by decide)), controllerWord,
-        ite_eq_right (hfuel (hport 0)), fixedWord, ite_eq_left rfl, hd]
+        ite_eq_right (hfuel (hport 0)), ite_eq_right (hlive (hport 0)),
+        fixedWord, ite_eq_left rfl, hd]
     have hw2 := empty (layout.read.guess 2) (Or.inl (Or.inl (hport 2)))
       (hnotRetained (hport 2) (layout.read.guess.injective.ne (by decide))
         (layout.read.guess.injective.ne (by decide))
@@ -350,41 +403,28 @@ public theorem parityVerifierCfg_ready {input : List Bool} (p : Fin (input.lengt
       fun z _ => hblank z, by simp, by simp, by simp [BinaryReads]⟩
   · rw [word _ (fun h => hfuel (hport 1) h.symm), controllerWord, ite_eq_left rfl]
     rfl
-  · have hnot (i : Fin K) (hi : i ∈ l.carryRegisters) : timed.clock 3 ≠ i :=
-      fun h => hlive (hcarry i hi) h.symm
-    have hc : c.workTapes (timed.clock 3) = tapeOfList [true] := by
+  · have hc : c.workTapes (timed.clock 3) = tapeOfList [true] := by
       rw [word _ (fun h => hlive (hport 1) h.symm), controllerWord,
-        ite_eq_right (timed.clock.injective.ne (by decide)), fixedWord]
-      obtain ⟨k0, k1, hs, hw⟩ := noCarry _ hnot
-      dsimp only [l] at k0 k1 hs hw
-      simp only [ite_eq_right (Ne.symm (hlive (hport 0))), ite_eq_right k0, ite_eq_right k1,
-        ite_eq_right hs, ite_eq_right hw, ite_true]
+        ite_eq_right (timed.clock.injective.ne (by decide)), ite_eq_left rfl, ite_eq_left hshort]
+      change tapeOfList ((encUnary J).take 1) = tapeOfList [true]
+      obtain ⟨j, hj⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt (show 0 < J from hpos))
+      rw [hj]
+      rfl
     change c.workTapes (timed.clock 3) ((0 : ℕ) : ℤ) ≠ none
     rw [hc, tapeOfList_ofNat]
     decide
-  · have hnot (i : Fin K) (hi : i ∈ l.carryRegisters) : timed.clock 4 ≠ i :=
-      fun h => hdone (hcarry i hi) h.symm
-    have hr : timed.clock 4 ∉ Set.range reserve := fun ⟨j, hj⟩ => (fresh j).2.1 ⟨4, hj.symm⟩
-    have hc : c.workTapes (timed.clock 4) = tapeOfList [] := by
-      rw [word _ (fun h => hdone (hport 1) h.symm), controllerWord,
-        ite_eq_right (timed.clock.injective.ne (by decide)), fixedWord]
-      obtain ⟨k0, k1, hs, hw⟩ := noCarry _ hnot
-      dsimp only [l] at k0 k1 hs hw
-      simp only [ite_eq_right (Ne.symm (hdone (hport 0))), ite_eq_right k0, ite_eq_right k1,
-        ite_eq_right hs, ite_eq_right hw,
-        ite_eq_right (timed.clock.injective.ne (by decide : (4 : Fin 5) ≠ 3)), dite_eq_right hr]
-    change c.workTapes (timed.clock 4) 0 = none
-    simp [hc]
+  · exact parityVerifierCfg_completion p timed reserve (fun i => (fresh i).2.1) bound overhead x
   · refine ⟨fun j => ?_, fun _ => rfl⟩
     have hn (i : Fin K) (hi : i ∈ layout.read.registers) : reserve j ≠ i := fun h =>
       (fresh j).1.1 (h.symm ▸ hi)
     have hc (i : Fin K) (hi : i ∈ l.carryRegisters) : reserve j ≠ i := hn _ (hcarry i hi)
     have ht (i : Fin 5) : reserve j ≠ timed.clock i := fun h => (fresh j).2.1 ⟨i, h.symm⟩
-    rw [word _ (hn _ (hport 1)), controllerWord, ite_eq_right (ht 2), hd, fixedWord]
+    rw [word _ (hn _ (hport 1)), controllerWord, ite_eq_right (ht 2), ite_eq_right (ht 3), hd,
+      fixedWord]
     obtain ⟨k0, k1, hs, hw⟩ := noCarry _ hc
     dsimp only [l] at k0 k1 hs hw
     simp only [ite_eq_right (hn _ (hport 0)), ite_eq_right k0, ite_eq_right k1,
-      ite_eq_right hs, ite_eq_right hw, ite_eq_right (ht 3)]
+      ite_eq_right hs, ite_eq_right hw]
     split
     · rename_i h
       rw [reserve.injective h.choose_spec]

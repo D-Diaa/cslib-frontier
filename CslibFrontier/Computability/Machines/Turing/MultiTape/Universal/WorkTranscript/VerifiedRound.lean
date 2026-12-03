@@ -116,6 +116,13 @@ public def RoundRefreshTapes.verdictTapes (reset : RoundRefreshTapes timed)
         have hv : j.val = 9 := congrArg Fin.val he
         omega) h
 
+/-- The verdict reads the writer's completion flag. -/
+public theorem RoundRefreshTapes.verdictTapes_completed (reset : RoundRefreshTapes timed)
+    (reserve : Fin 10 ↪ Fin K) (fresh : ∀ i, layout.FreshTape (reserve i)) :
+    (reset.verdictTapes reserve fresh).completed = timed.clock 4 := by
+  unfold RoundRefreshTapes.verdictTapes
+  rfl
+
 /-- The ten reserved words for the verdict. The scratch tape and failure flag start
 blank, and all width and column-count templates start at their first cell. -/
 @[expose] public def verdictReserveWords (w k : ℕ) : Fin 10 → List Bool :=
@@ -229,6 +236,37 @@ private theorem verdictClock_poly :
   simp only [checkTranscriptClock, checkColumnsFromFrontierClock, checkColumnsClock,
     checkOneColumnClock, rewindColumnClock, columnClock, scratchStride, columnGap]
   fun_prop
+
+/-- With both flags blank, the writer and verdict halt without a single accepting
+occurrence. This uses just the initial blank test and the incomplete verdict. -/
+public theorem checkedTranscript_inactive {Q : Type} (body : MultiTapeCTM K Bool Q)
+    (hbody : body.Nonblocking) (flag : Fin K) (ports : TranscriptVerdictTapes K)
+    (c : Cfg K Bool Unit input) (hlive : c.workTapeSymbols flag = none)
+    (hcomplete : c.workTapeSymbols ports.completed = none) (hsilent : c.output = []) :
+    let tm := (startAtCheck flag body).seq (ofDeterministic (checkTranscript ports))
+    let start := c.withState (some tm.initial)
+    HaltsWithin tm 3 start ∧ branchCount tm (fun word => decide (word = [true])) 3 start = 0 := by
+  intro tm start
+  let writer : MultiTapeCTM K Bool (Q ⊕ Unit) := startAtCheck flag body
+  let cfg := Config.emptyOracleEquiv.symm (c.withState (some writer.initial))
+  have hwriter := haltsWithin_runList_repeatUntilBlank flag body hbody 0
+    (fun n (q : Cfg K Bool Unit input) => n = 0 ∧ q.workTapeSymbols flag = none)
+    (fun _ h => h.2) (fun n _ h _ => (Nat.succ_ne_zero n h.1).elim) 0 c ⟨rfl, hlive⟩
+  have hconst : writer.runList 1 cfg.tapes = [c.withState none] := hwriter.2
+  have hnon : Nonblocking writer := hbody.repeatUntilBlank flag
+  have h := haltsWithin_runList_seq_ofDeterministic (checkTranscript ports) cfg
+    (t := 1) (u := 2) hnon hwriter.1 (fun _ => c) (by
+      intro q hq
+      rw [hconst] at hq
+      obtain rfl := List.mem_singleton.mp hq
+      exact checkTranscript_run_incomplete ports c hcomplete 1 le_rfl)
+  refine ⟨h.1, ?_⟩
+  have hr : runList tm 3 start = [c.withState none] := by
+    change runList (writer.seq (ofDeterministic (checkTranscript ports))) (1 + 2)
+      (Sequential.left (ofDeterministic (checkTranscript ports)) cfg).tapes = _
+    rw [h.2, hconst, List.map_singleton]
+  rw [← countP_runList, hr]
+  simp [Cfg.withState, hsilent]
 
 /-- On prepared registers, the counted writer followed by the verdict halts within
 the sum of the two clocks. Its accepting branch count is one precisely when the

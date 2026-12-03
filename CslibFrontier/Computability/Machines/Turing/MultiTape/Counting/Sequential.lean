@@ -69,6 +69,22 @@ theorem runList_seq (first : MultiTapeCTM k Symbol State₀) (second : MultiTape
     List.map_map, Function.comp_def, Config.emptyOracleEquiv, Sequential.start,
     Sequential.right] using congrArg (List.map Config.tapes) h
 
+/-- The terminal count of a sequence sums one continuation count per first-phase
+occurrence. Different first-phase paths may reach the same configuration. -/
+public theorem branchCount_seq (first : MultiTapeCTM k Symbol State₀)
+    (second : MultiTapeCTM k Symbol State₁) (cfg : Config k Symbol State₀ Empty input)
+    (firstTime secondTime : ℕ) (hfirst : first.HaltsWithin firstTime cfg.tapes)
+    (hsecond : ∀ result ∈ first.runList firstTime cfg.tapes,
+      second.HaltsWithin secondTime (result.withState (some second.initial)))
+    (verdict : List Symbol → Bool) :
+    branchCount (first.seq second) verdict (firstTime + secondTime)
+        (Sequential.left second cfg).tapes =
+      ((first.runList firstTime cfg.tapes).map (fun result =>
+        second.branchCount verdict secondTime (result.withState (some second.initial)))).sum := by
+  rw [← countP_runList, runList_seq first second cfg firstTime secondTime hfirst hsecond,
+    List.countP_flatMap]
+  simp only [List.countP_map, Function.comp_def, Cfg.mapState, Option.isNone_map, countP_runList]
+
 /-- Under the explicit no-stuck table hypotheses, every sequential branch halts within the sum.
 The conclusion is the native occurrence-labelled bound, not just a support condition. -/
 theorem HaltsWithin.seq (hnonfirst : first.Nonblocking) (hnonsecond : second.Nonblocking)
