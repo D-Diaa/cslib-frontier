@@ -30,6 +30,7 @@ at a leaf. Product callbacks recover the move and query from two adjacent waitin
 They read the cursor locally or pass a checked child to the lower-row controller.
 Forward address lookup and backward ordinal recovery share the group ordinal callback.
 The selected record's port scan uses the same motion requests as the backward traversal.
+Forward preparation composes lookup and entry, leaving exact addresses for the base leaf.
 -/
 
 public section
@@ -195,6 +196,10 @@ abbrev encLocalMotionInput {α S : Type} (ea : α ↪ List Bool) (es : S ↪ Lis
 private def readMotion {B : Type} {K : ℕ} : StackReply B K → Option (Answer K)
   | .inr (.inr (.inl r)) => some r
   | _ => none
+
+/-- Read a motion reply, using the rejection answer for other stack replies. -/
+def decodeMotion {B : Type} {K : ℕ} (r : StackReply B K) : Answer K :=
+  (readMotion r).getD none
 
 private theorem readMotion_space {B : Type} (eb : B ↪ List Bool) (K : ℕ) :
     ComputableInSpace readMotion (encStackReply eb K) (encOption (encAnswer K))
@@ -762,7 +767,8 @@ private theorem childQuery_space :
   (budget_optionGetD ⟨0, 0, 0⟩
     (budget_query (PairedChild.nativeContext_inSpace m K))).of_enc_eq fun _ => rfl
 
-private def forwardQuery (child : PairedChild m K) : KeptVisitInput :=
+/-- Use the requested outgoing motion port in the row's final producing group. -/
+@[expose] def forwardQuery (child : PairedChild m K) : KeptVisitInput :=
   ⟨child.row.clock, groups child.row.clock - 1, child.port.val⟩
 
 private theorem forwardQuery_space :
@@ -775,18 +781,36 @@ private theorem forwardQuery_space :
   have port := budget_finite (encC := encNat) Fin.val (encNativePairedChild_port_budget input)
   exact encKeptVisitInput_mk_budget clock group port
 
+private def forwardAddressProc :
+    Proc (encNativePairedChild (m := m) (K := K)) er ei (encOption encTerminalFrame) :=
+  let e := encNativePairedChild (m := m) (K := K)
+  let scan := TerminalFrame.resolveKeptProc m walk capacity N
+  let k := scan.comap forwardQuery forwardQuery_space
+  let ask := budget_comp_linear (childGuardRequest_space (K := K) rowCall hcall)
+    (snd e (encOption TerminalFrame.encOrdinalRequest))
+  (k.mapAsk (childGuardRequest rowCall ∘ Prod.snd) ask).mapAns
+    (childGuardReply rowReply) (childGuardReply_space rowReply hreply)
+
+private theorem forwardAddressProc_run {S : Type} (child : PairedChild m K)
+    (reply : Call Q K → S → StackReply B K × S) (s : S) :
+    let k := forwardAddressProc (m := m) (K := K) rowCall hcall rowReply hreply walk N
+    let query := forwardQuery child
+    let oracle := fun r live =>
+      (reply (childGuardRequest rowCall r) live).map (childGuardReply rowReply) id
+    (k.script child).run reply s =
+      ((TerminalFrame.resolveKeptProc m walk capacity N).script query).run oracle s := by
+  dsimp only [forwardAddressProc]
+  rw [Proc.run_mapAns _ _
+    (oracle := fun q live => (reply q live).map (childGuardReply rowReply) id) (fun _ _ => rfl)]
+  change ((((TerminalFrame.resolveKeptProc m walk capacity N).script (forwardQuery child)).mapAsk
+    (childGuardRequest rowCall)).run _) s = _
+  rw [Proc.run_mapAsk (childGuardRequest rowCall) _ (fun _ _ => rfl)]
+
 /-- Resolve the forward child's outgoing port on the common stack. The existing
 ordinal route supplies group retention tests at the live source. -/
 def forwardAddressOnStack :
     RawProc (encNativePairedChild (m := m) (K := K)) er ei (encOption encTerminalFrame) :=
-  let e := encNativePairedChild (m := m) (K := K)
-  let scan := TerminalFrame.resolveKeptProc m walk capacity N
-  let k := scan.raw.comap forwardQuery forwardQuery_space
-  let ask := budget_comp_linear (childGuardRequest_space (K := K) rowCall hcall)
-    (snd e (encOption TerminalFrame.encOrdinalRequest))
-  (k.mapAnswers (some ∘ childGuardReply rowReply) id
-    (budget_optionSome (childGuardReply_space rowReply hreply)) (budget_id (.refl _))).mapAsk
-    (childGuardRequest rowCall ∘ Prod.snd) ask
+  (forwardAddressProc rowCall hcall rowReply hreply walk N).raw
 
 /-- The forward scan starts from the actual motion port. An undo can supply
 a different port from the original row's request. -/
@@ -799,19 +823,293 @@ theorem forwardAddressOnStack_runsTo {S : Type} (child : PairedChild m K)
     (((TerminalFrame.resolveKeptProc m walk capacity N).script query).run oracle s = out) →
     k.RunsTo child reply (k.start child, none) s out := by
   intro k query oracle result
-  let scan := TerminalFrame.resolveKeptProc m walk capacity N
-  let view := scan.raw.comap (forwardQuery (m := m) (K := K)) forwardQuery_space
-  have h := scan.runsTo_raw query oracle s
-  rw [result] at h
-  have localRun := RawProc.RunsTo.comap forwardQuery_space (x' := child) h
-  have tagged := RawProc.RunsTo.mapAnswers (p := view)
-    (decode := some ∘ childGuardReply rowReply) (encode := id)
-    (hdecode := budget_optionSome (childGuardReply_space rowReply hreply))
-    (hencode := budget_id (.refl _)) (c := (view.start child, none))
-    (oracle' := fun r => reply (childGuardRequest rowCall r)) localRun (fun _ _ => ⟨rfl, rfl⟩)
-  exact RawProc.RunsTo.mapAsk
-    (budget_comp_linear (childGuardRequest_space (K := K) rowCall hcall)
-      (snd encNativePairedChild _)) tagged
+  have h := (forwardAddressProc rowCall hcall rowReply hreply walk N).runsTo_raw child reply s
+  have outEq := (forwardAddressProc_run rowCall hcall rowReply hreply walk N child reply s
+    ).trans result
+  rw [outEq] at h
+  exact h
+
+/-- Encode either an exact descriptor address or an entered recursive record
+with the port needed to reverse its source move. -/
+abbrev encPreparedSource (K : ℕ) :=
+  encOption (encSum encTerminalFrame (encSourceRecord (K := K)))
+
+private abbrev encSelectedAddress (m K : ℕ) :=
+  encPair (encNativePairedChild (m := m) (K := K)) (encOption encTerminalFrame)
+
+private abbrev encProbeChoice (K : ℕ) := encFinite (Option (Option (Fin K)))
+
+private def preparesChild (m : ℕ) (f : Option TerminalFrame) : Bool :=
+  f.any fun f => (DescriptorTerminal.kindAt m f.descriptor).isSome
+
+private theorem preparesChild_space (m : ℕ) :
+    ComputableInSpace (preparesChild m) (encOption encTerminalFrame) encBool
+      fun x => (encOption encTerminalFrame x).length := by
+  have index := encTerminalFrame_descriptor_budget (budget_id (enc := encTerminalFrame) (.refl _))
+  have recursive := budget_optionIsSome (budget_comp_linear
+    (DescriptorTerminal.kindAt_inSpace m) index)
+  refine (optionElim false recursive).of_enc_eq ?_
+  intro f
+  cases f <;> rfl
+
+private def preparedSource (m : ℕ) (f : Option TerminalFrame)
+    (token : Option (Option (Fin K))) : Option (TerminalFrame ⊕ SourceRecord K) :=
+  f.bind fun f =>
+    if (DescriptorTerminal.kindAt m f.descriptor).isSome then
+      token.map fun t => .inr ⟨f, t⟩
+    else some (.inl f)
+
+private theorem preparedSource_space (m K : ℕ) :
+    let e := encPair (encOption encTerminalFrame) (encProbeChoice K)
+    ComputableInSpace (fun x => preparedSource m x.1 x.2) e (encPreparedSource K)
+      fun x => (e x).length := by
+  intro e
+  have f := snd (encProbeChoice K) encTerminalFrame
+  have response := fst (encProbeChoice K) encTerminalFrame
+  have check := budget_optionIsSome (budget_comp_linear
+    (DescriptorTerminal.kindAt_inSpace m) (encTerminalFrame_descriptor_budget f))
+  have token := budget_finite (encC := encOption (encFinite (Fin K))) (·.getD none) response
+  have found := budget_finite (encC := encBool) Option.isSome response
+  have recursive := budget_optionSome
+    (budget_sumInr (encB := encTerminalFrame) (encSourceRecord_mk_budget f token))
+  have exactLeaf := budget_optionSome
+    (budget_sumInl (encC := encSourceRecord (K := K)) f)
+  have pick := optionElimSnd (encP := encProbeChoice K) (encA := encTerminalFrame)
+    (budget_const (encB := encPreparedSource K) none)
+    (budget_ite check (budget_ite found recursive (budget_const none)) exactLeaf)
+  refine (budget_comp_linear pick (budget_prod (snd _ _) (fst _ _))).of_enc_eq ?_
+  rintro ⟨_ | f, _ | token⟩
+  · rfl
+  · rfl
+  · cases DescriptorTerminal.kindAt m f.descriptor <;> rfl
+  · cases DescriptorTerminal.kindAt m f.descriptor <;> rfl
+
+private def entryOnStackProc {Q B : Type} (eq : Q ↪ List Bool) (eb : B ↪ List Bool) (K : ℕ) :
+    Proc encTerminalFrame (encCall eq K) (encStackReply eb K) (encProbeChoice K) :=
+  let p := selectedEntryProc K
+  let read := budget_optionGetD (none : Answer K) (readMotion_space eb K)
+  (p.mapAsk (sourceCall ∘ Prod.snd) (sourceCall_space eq encTerminalFrame K)).mapAns
+    (fun r => (readMotion r).getD none) read
+
+private theorem entryOnStackProc_run {S : Type} (f : TerminalFrame)
+    (reply : Call Q K → S → StackReply B K × S) (s : S) :
+    let oracle := fun q live => (reply (sourceCall q) live).map
+      (fun r => (readMotion r).getD none) id
+    (((entryOnStackProc eq eb K).script f).run reply s) =
+      ((selectedEntryProc K).script f).run oracle s := by
+  dsimp only [entryOnStackProc]
+  rw [Proc.run_mapAns _ _
+    (oracle := fun q live => (reply q live).map (fun r => (readMotion r).getD none) id)
+    (fun _ _ => rfl)]
+  change (((selectedEntryProc K).script f).mapAsk sourceCall).run _ s = _
+  rw [Proc.run_mapAsk sourceCall _ (fun _ _ => rfl)]
+
+private def addressOrZero (f : Option TerminalFrame) : TerminalFrame :=
+  f.getD ⟨0, 0⟩
+
+private theorem addressOrZero_space :
+    ComputableInSpace addressOrZero (encOption encTerminalFrame) encTerminalFrame
+      fun x => (encOption encTerminalFrame x).length :=
+  (budget_optionGetD (⟨0, 0⟩ : TerminalFrame)
+    (budget_id (enc := encOption encTerminalFrame) (.refl _))).of_enc_eq fun _ => rfl
+
+private def prepareSelectedProc (m K : ℕ) :
+    Proc (encOption encTerminalFrame) (encCall eq K) (encStackReply eb K)
+      (encPreparedSource K) :=
+  let probe := (entryOnStackProc eq eb K).comap addressOrZero addressOrZero_space
+  let guarded := probe.guard none (preparesChild_space m)
+  guarded.map (fun x => preparedSource m x.1 x.2) (preparedSource_space m K)
+
+private def prepareSelectedStep :
+    Proc (encSelectedAddress m K) er ei (encPreparedSource K) :=
+  (prepareSelectedProc (eq := eq) (eb := eb) m K).comap Prod.snd
+    (snd encNativePairedChild (encOption encTerminalFrame))
+
+private def prepareSourceProc :
+    Proc (encNativePairedChild (m := m) (K := K)) er ei (encPreparedSource K) :=
+  (forwardAddressProc rowCall hcall rowReply hreply walk N).seq
+    (prepareSelectedStep (m := m) (K := K) (eq := eq) (eb := eb)) (sourceCall .nop)
+
+/-- Look up the forward port and enter its selected recursive record when one
+exists. Exact addresses return at their original cursor for the base-leaf motion. -/
+def prepareSourceOnStack :
+    RawProc (encNativePairedChild (m := m) (K := K)) er ei (encPreparedSource K) :=
+  (prepareSourceProc rowCall hcall rowReply hreply walk N).raw
+
+/-- The result of starting from the selected address, with the cursor after the
+guarded entry on the recursive branch. -/
+@[expose] def selectedEntryResult {S : Type} (m : ℕ)
+    (oracle : Query K → S → Answer K × S) (f : Option TerminalFrame) (s : S) :
+    Option (TerminalFrame ⊕ SourceRecord K) × S :=
+  match f with
+  | none => (none, s)
+  | some f =>
+    if (DescriptorTerminal.kindAt m f.descriptor).isSome then
+      let a := ((selectedEntryProc K).script f).run oracle s
+      (a.1.map fun t => .inr ⟨f, t⟩, a.2)
+    else (some (.inl f), s)
+
+private theorem prepareSelectedProc_run {S : Type} (child : PairedChild m K)
+    (reply : Call Q K → S → StackReply B K × S) (f : Option TerminalFrame) (s : S) :
+    let oracle := fun q live => (reply (sourceCall q) live).map
+      (fun r => (readMotion r).getD none) id
+    ((prepareSelectedStep (eq := eq) (eb := eb)).script (child, f)).run reply s =
+      selectedEntryResult m oracle f s := by
+  rw [prepareSelectedStep, Proc.script_comap, prepareSelectedProc, Proc.script_map,
+    Script.run_bind, Proc.run_guard]
+  cases f with
+  | none => rfl
+  | some f =>
+    by_cases h : (DescriptorTerminal.kindAt m f.descriptor).isSome = true
+    · simp [preparesChild, h, Proc.script_comap, addressOrZero, entryOnStackProc_run,
+        selectedEntryResult, preparedSource, Script.run_ret]
+    · simp [preparesChild, h, selectedEntryResult, preparedSource, Script.run_ret]
+
+/-- With an administrative motion reply that restores the state, the composed
+procedure returns immediately after an absent or exact address. A recursive
+result carries the original record and its confirmed reverse port. -/
+theorem prepareSourceOnStack_runsTo {S : Type} (child : PairedChild m K)
+    (reply : Call Q K → S → StackReply B K × S) (s : S) (f : Option TerminalFrame) :
+    let k := prepareSourceOnStack (m := m) (K := K) rowCall hcall rowReply hreply walk N
+    let query : KeptVisitInput := ⟨child.row.clock, groups child.row.clock - 1, child.port.val⟩
+    let ordinal := fun r live =>
+      (reply (.inl (rowCall (.inr (.inl r)))) live).map (childGuardReply rowReply) id
+    let motion := fun q live => (reply (.inr (.inl q)) live).map decodeMotion id
+    ((reply (.inr (.inl .nop)) s).2 = s) →
+    (((TerminalFrame.resolveKeptProc m walk capacity N).script query).run ordinal s = (f, s)) →
+    k.RunsTo child reply (k.start child, none) s (selectedEntryResult m motion f s) := by
+  intro k query ordinal motion hn h
+  let proc := prepareSourceProc (m := m) (K := K) rowCall hcall rowReply hreply walk N
+  have run := proc.runsTo_raw child reply s
+  have scan : ((forwardAddressProc rowCall hcall rowReply hreply walk N).script child).run reply s =
+      (f, s) := by
+    exact (forwardAddressProc_run rowCall hcall rowReply hreply walk N child reply s).trans h
+  have outcome : (proc.script child).run reply s = selectedEntryResult m motion f s := by
+    dsimp only [proc, prepareSourceProc]
+    rw [Proc.script_seq]
+    have restore : (reply (sourceCall (.nop : Query K)) s).2 = s := hn
+    exact (Proc.run_seqScript _ _ scan restore).trans (prepareSelectedProc_run child reply f s)
+  rw [outcome] at run
+  exact run
+
+private theorem prepareSelected_charge :
+    ∃ C : ℕ, ∀ {site : PairedChild m K × Option TerminalFrame}
+      {z : (prepareSelectedStep (m := m) (K := K) (eq := eq) (eb := eb)).Z} {next : Call Q K},
+      (prepareSelectedStep (eq := eq) (eb := eb)).Saves site z next →
+      ∃ f, site.2 = some f ∧
+        ((prepareSelectedStep (m := m) (K := K) (eq := eq) (eb := eb)).enc z).length +
+          2 * (er next).length + 1 ≤ C * ((encTerminalFrame f).length + 1) := by
+  obtain ⟨C, hC⟩ := selectedEntryOnStack_charge (eq := eq) (eb := eb) K
+  refine ⟨C, fun {site z next} hs => ?_⟩
+  change (if preparesChild m site.2 then (entryOnStackProc eq eb K).Saves
+    (site.2.getD ⟨0, 0⟩) z next else False) at hs
+  rcases he : site.2 with _ | f
+  · simp [he, preparesChild] at hs
+  · refine ⟨f, rfl, ?_⟩
+    rw [he] at hs
+    split at hs
+    · have h : (selectedEntryOnStack (eq := eq) (eb := eb) K).Saves f z next := hs
+      exact hC h
+    · contradiction
+
+/-- Charge construction to the group it is scanning or whose descriptor it has
+selected. In the entry phase the saved address is the only retained lookup result. -/
+theorem prepareSourceOnStack_charge :
+    let k := prepareSourceOnStack (m := m) (K := K) rowCall hcall rowReply hreply walk N
+    ∃ C : ℕ, ∀ {child : PairedChild m K} {z : k.Z} {next : Call Q K}, k.Saves child z next →
+      let q := forwardQuery child
+      ∃ lag ≤ q.producingGroup,
+        (k.enc z).length + 2 * (er next).length + 1 ≤
+          C * Cslib.RowCompression.dyadicSlack (groups q.budget) (q.producingGroup - lag) := by
+  intro k
+  obtain ⟨A, hA⟩ := TerminalFrame.resolveKeptProc_saves m walk capacity N K
+  obtain ⟨B, hB⟩ := (childGuardRequest_space (K := K) rowCall hcall).length_le
+  obtain ⟨D, hD⟩ := prepareSelected_charge (m := m) (K := K) (eq := eq) (eb := eb)
+  obtain ⟨E, hE⟩ := TerminalFrame.candidate_charge m walk N
+  let scan := (2 * B + 2) * A
+  let enter := (D + 16) * E
+  let C := scan + enter + 16
+  have scan_le : scan ≤ C := (Nat.le_add_right scan enter).trans (Nat.le_add_right ..)
+  have enter_le : enter ≤ C := (Nat.le_add_left enter scan).trans (Nat.le_add_right ..)
+  have fixed_le : 16 ≤ C := Nat.le_add_left 16 (scan + enter)
+  refine ⟨C, fun {child z next} hs => ?_⟩
+  intro q
+  have hg : q.producingGroup < groups q.budget := by
+    change groups child.row.clock - 1 < groups child.row.clock
+    exact Nat.sub_lt (Nat.succ_pos _) Nat.one_pos
+  have port : q.ordinal ≤ K := child.port.isLt.le
+  let slack (lag : ℕ) := Cslib.RowCompression.dyadicSlack
+    (groups q.budget) (q.producingGroup - lag)
+  have nap : (er (sourceCall .nop)).length = 5 := rfl
+  change (prepareSourceProc rowCall hcall rowReply hreply walk N).Saves child z next at hs
+  rcases Proc.saves_seq hs with ⟨old, h, frame⟩ | ⟨address, res, continuation⟩
+  · obtain ⟨r, hr, rfl⟩ : ∃ r, (TerminalFrame.resolveKeptProc m walk capacity N).Saves q old r ∧
+      next = childGuardRequest rowCall r := h
+    obtain ⟨lag, hl, _, small⟩ := hA hg port hr
+    refine ⟨lag, hl, ?_⟩
+    let size := ((TerminalFrame.resolveKeptProc m walk capacity N).enc old).length
+    let request := (encOption TerminalFrame.encOrdinalRequest r).length
+    change size + request + 1 ≤ A * slack lag at small
+    have wire : 2 * (er (childGuardRequest rowCall r)).length ≤ (2 * B) * (request + 1) := by
+      simpa only [Nat.mul_assoc] using Nat.mul_le_mul_left 2 (hB r)
+    have pay : size + 1 + 2 * (er (childGuardRequest rowCall r)).length + 1 ≤
+        (2 * B + 2) * (size + request + 1) := by
+      simp only [Nat.mul_add, Nat.add_mul] at wire ⊢
+      omega
+    change (k.enc z).length = size + 1 at frame
+    rw [frame]
+    calc
+      _ ≤ (2 * B + 2) * (size + request + 1) := pay
+      _ ≤ (2 * B + 2) * (A * slack lag) := Nat.mul_le_mul_left _ small
+      _ = scan * slack lag := by rw [Nat.mul_assoc]
+      _ ≤ C * slack lag := Nat.mul_le_mul_right _ scan_le
+  · have addressFit (f : TerminalFrame) (hf : address = some f) :
+        f.groupLag ≤ q.producingGroup ∧ (encTerminalFrame f).length + 1 ≤ E * slack f.groupLag := by
+      rw [hf] at res
+      have valid := TerminalFrame.resolveKeptProc_res (m := m) (walk := walk)
+        (K := capacity) (N := N) (q := q) res
+      exact ⟨(TerminalFrame.mem_candidates.mp valid).1, hE hg valid⟩
+    have chargeEntry (f : TerminalFrame)
+        (h : (encTerminalFrame f).length + 1 ≤ E * slack f.groupLag) :
+        (D + 16) * ((encTerminalFrame f).length + 1) ≤ C * slack f.groupLag := by
+      calc
+        _ ≤ (D + 16) * (E * slack f.groupLag) := Nat.mul_le_mul_left _ h
+        _ = enter * slack f.groupLag := by rw [Nat.mul_assoc]
+        _ ≤ C * slack f.groupLag := Nat.mul_le_mul_right _ enter_le
+    rcases continuation with ⟨rfl, frame⟩ | ⟨u, h, frame⟩
+    · change (k.enc z).length = 2 * (encOption encTerminalFrame address).length + 2 at frame
+      cases ha : address with
+      | none =>
+        have positive : 0 < slack 0 := Cslib.RowCompression.dyadicSlack_pos _ _
+        refine ⟨0, Nat.zero_le _, ?_⟩
+        rw [frame, nap]
+        simp only [ha, encOption_none, List.length_nil]
+        exact (show 13 ≤ 16 * slack 0 from by omega).trans
+          (Nat.mul_le_mul_right _ fixed_le)
+      | some f =>
+        obtain ⟨hl, small⟩ := addressFit f ha
+        refine ⟨f.groupLag, hl, ?_⟩
+        rw [frame, nap]
+        simp only [ha, encOption_some, List.length_cons]
+        have pay : 2 * ((encTerminalFrame f).length + 1) + 13 ≤
+            (D + 16) * ((encTerminalFrame f).length + 1) := by
+          rw [Nat.add_mul]
+          omega
+        exact pay.trans (chargeEntry f small)
+    · obtain ⟨f, he, small⟩ := hD h
+      have ha : address = some f := he
+      obtain ⟨hl, bound⟩ := addressFit f ha
+      refine ⟨f.groupLag, hl, ?_⟩
+      change (k.enc z).length = 2 * (encOption encTerminalFrame address).length +
+        ((prepareSelectedStep (m := m) (K := K) (eq := eq) (eb := eb)).enc u).length + 3 at frame
+      rw [frame, ha]
+      simp only [encOption_some, List.length_cons]
+      have pay : 2 * ((encTerminalFrame f).length + 1) +
+          ((prepareSelectedStep (m := m) (K := K) (eq := eq) (eb := eb)).enc u).length + 3 +
+            2 * (er next).length + 1 ≤ (D + 16) * ((encTerminalFrame f).length + 1) := by
+        rw [Nat.add_mul]
+        omega
+      exact pay.trans (chargeEntry f bound)
 
 include hcall hreply in
 private def backwardOrdinalProc :

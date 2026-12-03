@@ -2474,3 +2474,45 @@ example :
       | _, x => (none, x)
     ((SourceTour.selectedEntryProc 1).script f).run oracle 3 = (some none, 4) := by
   decide +kernel
+
+open ForwardTerminal Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
+  Cslib.Complexity SourceTour.GuardedMotion ContributionStack in
+-- Exercise the combined lookup and entry through the common reply type.
+-- Only a selected recursive descriptor at the matching port can advance the cursor.
+example :
+    let child : SourceTour.PairedChild 3 3 :=
+      ⟨⟨storedBin, 1, fun _ => (fun _ => 0, fun _ => 0), 1⟩, true, 0, 11, 0⟩
+    let reply (keep : Option ℕ) :
+        Stack.Call (OrdinalStack.Request 3) 3 → ℕ → Stack.StackReply (OrdinalStack.Reply 3) 3 × ℕ
+      | .inl (.inr (.inl (some r))), x =>
+        (.inl (.inr (.inl (if keep = some r.candidate then some 0 else none))), x)
+      | .inr (.inl (.step (.source o [some i]))), x =>
+        if i = 2 then (Stack.motionReply (some (.inr (.motion (.source o)))), x + 7)
+        else (Stack.motionReply none, x)
+      | _, x => (Stack.motionReply none, x)
+    let k := Stack.prepareSourceOnStack id (budget_id (.refl _)) some
+      (budget_optionSome (budget_id (.refl _))) 0 1
+    k.RunsTo child (reply (some 4)) (k.start child, none) 4 (some (.inr ⟨⟨0, 4⟩, some 2⟩), 11) ∧
+      k.RunsTo child (reply (some 8)) (k.start child, none) 4 (some (.inl ⟨0, 8⟩), 4) ∧
+      k.RunsTo child (reply none) (k.start child, none) 4 (none, 4) := by
+  intro child reply k
+  constructor
+  · have run := Stack.prepareSourceOnStack_runsTo id (budget_id (.refl _)) some
+      (budget_optionSome (budget_id (.refl _))) 0 1 child (reply (some 4)) 4 (some ⟨0, 4⟩)
+      rfl (by decide +kernel)
+    have kind : (DescriptorTerminal.kindAt 3 4).isSome = true := by decide +kernel
+    have entry : ((SourceTour.selectedEntryProc 3).script ⟨0, 4⟩).run
+        (fun q live => (reply (some 4) (.inr (.inl q)) live).map Stack.decodeMotion id)
+        4 = (some (some 2), 11) := by decide +kernel
+    simp only [Stack.selectedEntryResult, kind, ↓reduceIte, entry, Option.map_some] at run
+    exact run
+  · constructor
+    · have run := Stack.prepareSourceOnStack_runsTo id (budget_id (.refl _)) some
+        (budget_optionSome (budget_id (.refl _))) 0 1 child (reply (some 8)) 4 (some ⟨0, 8⟩)
+        rfl (by decide +kernel)
+      have kind : (DescriptorTerminal.kindAt 3 8).isSome = false := by decide +kernel
+      simp only [Stack.selectedEntryResult, kind, Bool.false_eq_true, ↓reduceIte] at run
+      exact run
+    · exact Stack.prepareSourceOnStack_runsTo id (budget_id (.refl _)) some
+        (budget_optionSome (budget_id (.refl _))) 0 1 child (reply none) 4 none
+        rfl (by decide +kernel)

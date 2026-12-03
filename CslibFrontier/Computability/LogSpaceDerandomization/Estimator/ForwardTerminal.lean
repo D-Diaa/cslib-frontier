@@ -2724,6 +2724,18 @@ noncomputable def resolveKeptProc (m walk K N : ℕ) :
     (budget_comp_linear (sumElim (budget_const (encIn := encOption encNat) none)
       (budget_optionSome (budget_id (.refl _)))) (snd encKeptVisitInput encResolveState))
 
+/-- Every returned address belongs to the producing groups of the input row,
+even when the supplying reader's retention replies are arbitrary. -/
+theorem resolveKeptProc_res {m walk K N : ℕ} {q : KeptVisitInput} {f : TerminalFrame}
+    (h : (resolveKeptProc m walk K N).Res q (some f)) : f ∈ candidates m walk N q := by
+  obtain ⟨state, legal, result⟩ := h
+  cases state with
+  | inl o => cases result
+  | inr g =>
+    change some f = some g at result
+    obtain rfl := Option.some.inj result
+    exact legal.1
+
 private def resolveStep (m walk K N : ℕ) (q : KeptVisitInput) (keep : ℕ → ℕ → Bool)
     (state : ResolveState) (lag : ℕ) : ResolveState :=
   resolveReply lag state ((pendingOrdinal state).bind
@@ -3291,6 +3303,18 @@ noncomputable def TerminalFrame.sourceEntry (p : EstimatorParams) (rounds N : �
   let (owner, r) ← f.sourceOwner p rounds N parent
   (Desc.ofNat m N r.slack r.query.ordinal).sourceEntry {p with roof := owner.roof}
     r.task rounds N r.query.budget r.slack owner.modulus r.environment left x
+
+/-- An accepted recursive source entry supplies the replayed child call.
+Its clock and the producing group's slack fit in the parent row's budget. -/
+theorem TerminalFrame.sourceEntry_child (p : EstimatorParams) (rounds N : ℕ)
+    {f : TerminalFrame} {parent : Context m} {r : Row m} (hr : parent.row = some r)
+    {left : RowCallData m → ℕ → Option (Fin K × ℕ)} {x y : ℕ} {port : Option (Fin K)}
+    (h : f.sourceEntry p rounds N parent left x = some (port, y)) :
+    ∃ call, f.read p rounds N parent = some call ∧
+      call.row.clock + f.slack r.query ≤ r.query.budget := by
+  cases hread : f.read p rounds N parent with
+  | none => simp [sourceEntry, sourceOwner, hread] at h
+  | some call => exact ⟨call, rfl, (read_spec p rounds N hr hread).2.2⟩
 
 /-- Recover the source of the same record. A product needs the incoming index of its
 left move. A direct or copy record has no such index. -/
