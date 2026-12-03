@@ -23,6 +23,7 @@ import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVi
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetainedScoreProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowEstimateDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.SinglePortDigit
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.SourceMotionStack
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorLineDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowInputSchedule
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorPrefixSchedule
@@ -1856,6 +1857,20 @@ example :
       true rfl rfl rfl,
     SourceTour.GuardedMotion.runsTo_predecessor (oracle false) source (7, true) (4, true)
       false rfl rfl rfl⟩
+
+open ForwardTerminal SourceTour.GuardedMotion in
+-- A reverse arrival query uses the outer exposure tag at its reconstructed source.
+-- An incomplete history uses the child guard, and a forward query has no undo route.
+example :
+    let origin : ExactOrigin := ⟨[], ⟨0, 0⟩⟩
+    let source := SourceTour.atSource (K := 3) origin []
+    let inner := SourceTour.atSource (K := 3) { origin with stack := [⟨0, 0⟩] } []
+    let reverse : SourceTour.Query 3 := .pre (.motion (.arrived origin 0)) (.motion .source)
+    Stack.routeCallback reverse .guard = none ∧
+      Stack.routeCallback (.step inner) .guard = some .guard ∧
+      Stack.callbackQuery reverse (some .undo) = some (.step source) ∧
+      Stack.callbackQuery (.step source) (some .undo) = none :=
+  ⟨rfl, rfl, rfl, rfl⟩
 
 open ForwardTerminal in
 -- A raw history through the requested child keeps its inner representative. The same

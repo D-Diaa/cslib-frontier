@@ -10415,7 +10415,8 @@ theorem existsUnique_complete_mark_iff
         (retainedGraph_completion_reach_iff p rounds N root left back F a ordinal
           o.stack v y).mp hrest⟩
 
-private theorem retainedAddress_inSpace (K : ℕ) :
+/-- Recover the producing record in space linear in a fully recovered source node. -/
+theorem retainedAddress_inSpace (K : ℕ) :
     ComputableInSpace retainedAddress (encNode K) (encOption encTerminalFrame)
       fun k => (encNode K k).length := by
   let et := encSourceTokens K

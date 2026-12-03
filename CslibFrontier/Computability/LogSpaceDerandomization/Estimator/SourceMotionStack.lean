@@ -1,0 +1,771 @@
+/-
+Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Christian Reitwiessner
+-/
+
+module
+-- upstream: candidate
+
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.GuardedSourceMotion
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ScoreStack
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcAnswer
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcGuard
+
+/-!
+# Guarded source motion on the estimator stack
+
+A guarded source query suspends over a finite callback tag. The active tag and the immediately
+waiting query reconstruct the move, undo, or exposure parameters. The outer exposure procedure
+sends its ordinal and arithmetic requests to the base evaluator. Its suspended frames keep only
+the local exposure state and the base request. The supplied unguarded motion procedure can
+itself make calls on the assembled stack.
+-/
+
+public section
+
+noncomputable section
+
+namespace Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal.SourceTour.GuardedMotion.Stack
+
+open Cslib.StreamArithmetic Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
+open Cslib.Encoding (encSigma)
+open ContributionStack
+
+/-- A callback carries its finite motion or child-guard tag. The empty tag selects
+outer exposure. -/
+abbrev Callback := Option Request
+
+/-- The guarded source query and its callbacks, tagged separately from the base requests. -/
+abbrev Call (Q : Type) (K : ℕ) := Q ⊕ (Query K ⊕ Callback)
+
+/-- A base tag or a tag followed by a framed query or finite callback. -/
+abbrev encCall {Q : Type} (eq : Q ↪ List Bool) (K : ℕ) :=
+  encSum eq (encSum (encQuery K) (encFinite Callback))
+
+/-- Tag a base reply separately from a guard bit or a source motion reply. -/
+abbrev encStackReply {B : Type} (eb : B ↪ List Bool) (K : ℕ) := encSum eb (encReply K)
+
+/-- The base parameters, followed by the active guarded query and the callback's optional
+replayed row and motion query. -/
+abbrev encParameters {Par : Type} (ep : Par ↪ List Bool) (m K : ℕ) :=
+  encPair ep (encPair (encQuery K) (encOption (encExposureInput m K)))
+
+/-- The native unguarded motion receives the query reconstructed at its callback. -/
+abbrev MotionProc {Q B : Type} (eq : Q ↪ List Bool) (eb : B ↪ List Bool) (m K : ℕ) :=
+  RawProc (encOption (encExposureInput m K)) (encCall eq K) (encStackReply eb K) (encAnswer K)
+
+/-- The remaining source guard checks an inner ordinal or returns a local decision. -/
+abbrev ChildGuardProc {Q B : Type} (eq : Q ↪ List Bool) (eb : B ↪ List Bool) (m K : ℕ) :=
+  RawProc (encOption (encExposureInput m K)) (encCall eq K) (encStackReply eb K) encBool
+
+/-- The added procedure kinds, distinguished independently of their replayed parameters. -/
+inductive Kind
+  | guarded | exposure | childGuard | motion
+  deriving Fintype
+
+variable {α Par Q B S : Type} {ea : α ↪ List Bool} {ep : Par ↪ List Bool}
+  {eq : Q ↪ List Bool} {eb : B ↪ List Bool} {es : S ↪ List Bool} {m K capacity : ℕ}
+  (base : ProcSystem ea ep eq eb es) (idle : Q)
+  (rowContext : Par → Context m)
+  (hcontext : ComputableInSpace rowContext ep encContext fun p => (ep p).length)
+  (rowCall : OrdinalStack.Request capacity → Q)
+  (hcall : ComputableInSpace rowCall (OrdinalStack.encRequest capacity) eq
+    fun q => (OrdinalStack.encRequest capacity q).length)
+  (rowReply : B → Option (OrdinalStack.Reply capacity))
+  (hreply : ComputableInSpace rowReply eb (encOption (OrdinalStack.encReply capacity))
+    fun b => (eb b).length)
+  (motion : MotionProc eq eb m K) (childGuard : ChildGuardProc eq eb m K)
+  (walk N : ℕ) (classify : RowAccessClass) (θ : ℝ) (b precision : ℕ)
+
+local notation "er" => encCall eq K
+local notation "ei" => encStackReply eb K
+local notation "param" => encParameters ep m K
+
+private def newKind : Query K ⊕ Callback → Kind
+  | .inl _ => .guarded
+  | .inr none => .exposure
+  | .inr (some .guard) => .childGuard
+  | .inr (some _) => .motion
+
+private theorem newKind_space :
+    ComputableInSpace (newKind (K := K)) (encSum (encQuery K) (encFinite Callback))
+      (encFinite Kind) fun q => (encSum (encQuery K) (encFinite Callback) q).length :=
+  (sumElim (budget_const (encIn := encQuery K) Kind.guarded)
+    (of_finite (fun r : Callback => newKind (K := K) (.inr r)))).of_enc_eq
+    fun q => by cases q <;> rfl
+
+private def kind : Call Q K → Option (base.κ ⊕ Kind)
+  | .inl q => (base.kind q).map .inl
+  | .inr q => some (.inr (newKind q))
+
+private theorem kind_space :
+    let _ := base.finite
+    ComputableInSpace (kind (K := K) base) er (encOption (encFinite (base.κ ⊕ Kind)))
+      fun q => (er q).length := by
+  let _ := base.finite
+  let ek := encOption (encFinite (base.κ ⊕ Kind))
+  have keep := budget_comp_linear (optionElim (encE := ek) none (of_finite (some ∘ Sum.inl)))
+    base.kind_space
+  have add := budget_comp_linear (of_finite (encB := ek) (some ∘ Sum.inr))
+    (newKind_space (K := K))
+  refine (sumElim keep add).of_enc_eq ?_
+  intro q
+  rcases q with q | q
+  · cases h : base.kind q <;> simp [kind, h, ek]
+  · rfl
+
+private def basePart : Call Q K → Option Q
+  | .inl q => some q
+  | .inr _ => none
+
+private theorem basePart_space :
+    ComputableInSpace (basePart (Q := Q) (K := K)) er (encOption eq) fun q => (er q).length :=
+  (sumElim (budget_optionSome (budget_id (enc := eq) (.refl _)))
+    (budget_const (encIn := encSum (encQuery K) (encFinite Callback)) none)).of_enc_eq
+    fun q => by cases q <;> rfl
+
+private def entryPart : Call Q K → Option (Query K)
+  | .inr (.inl q) => some q
+  | _ => none
+
+private theorem entryPart_space :
+    ComputableInSpace (entryPart (Q := Q) (K := K)) er (encOption (encQuery K))
+      fun q => (er q).length :=
+  (sumElim (budget_const (encIn := eq) none) (sumElim (budget_optionSome
+    (budget_id (enc := encQuery K) (.refl _)))
+    (budget_const (encIn := encFinite Callback) none))).of_enc_eq fun q => by
+    rcases q with _ | (_ | _) <;> rfl
+
+private def tagPart : Call Q K → Option Callback
+  | .inr (.inr r) => some r
+  | _ => none
+
+private theorem tagPart_space :
+    ComputableInSpace (tagPart (Q := Q) (K := K)) er (encOption (encFinite Callback))
+      fun q => (er q).length :=
+  (sumElim (budget_const (encIn := eq) none) (sumElim
+    (budget_const (encIn := encQuery K) none) (budget_optionSome
+      (budget_id (enc := encFinite Callback) (.refl _))))).of_enc_eq fun q => by
+    rcases q with _ | (_ | _) <;> rfl
+
+/-- Use a separate outer tag only at a completely recovered source. The other guard
+uses the same source address and is responsible for child-ordinal or local checks. -/
+def routeCallback {K : ℕ} (q : Query K) (r : Request) : Callback :=
+  if (match r with | .guard => true | _ => false) &&
+      ((guardedSource q).bind retainedAddress).isSome then none else some r
+
+private theorem routeCallback_space (K : ℕ) :
+    let input := encPair (encQuery K) (encFinite Request)
+    ComputableInSpace (fun x => routeCallback x.1 x.2) input (encFinite Callback)
+      fun x => (input x).length := by
+  intro input
+  let en := encQuery K
+  let et := encFinite Request
+  have subject := budget_comp_linear (guardedSource_inSpace K) (fst en et)
+  have outer := budget_comp_linear (optionElim none (retainedAddress_inSpace K)) subject
+  have guard := budget_comp_linear (of_finite (encB := encBool)
+    (fun r : Request => match r with | .guard => true | _ => false)) (snd en et)
+  have keep := budget_comp_linear (of_finite (encB := encFinite Callback) some) (snd en et)
+  refine (budget_ite (budget_boolAnd guard (budget_optionIsSome outer))
+    (budget_const none) keep).of_enc_eq ?_
+  intro x
+  unfold routeCallback
+  cases guardedSource x.1 <;> rfl
+
+private theorem taggedReply_space :
+    ComputableInSpace (Sum.elim (fun _ => none) some : B ⊕ (Bool ⊕ Answer K) → _)
+      ei (encOption (encReply K)) fun r => (ei r).length :=
+  sumElim (budget_const (encIn := eb) none)
+    (budget_optionSome (budget_id (enc := encReply K) (.refl _)))
+
+private def optionalExposure (m walk capacity N K : ℕ) (c : RowAccessClass) (θ : ℝ)
+    (b precision : ℕ) : Proc (encOption (encExposureInput m K))
+      (OrdinalStack.encRequest capacity) (OrdinalStack.encReply capacity) encBool :=
+  let input := encOption (encExposureInput m K)
+  let h := budget_id (enc := input) (.refl _)
+  let fallback : Context m × Query K := (⟨0, 0, none⟩, .nop)
+  let p : Proc input (OrdinalStack.encRequest capacity) (OrdinalStack.encReply capacity) encBool :=
+    (outerExposureProc m walk capacity N K c θ b precision).comap (encP' := input)
+      (fun x => x.getD fallback) (budget_optionGetD fallback h)
+  p.guard false (budget_optionIsSome h)
+
+private def controller : base.κ ⊕ Kind → RawProc param er ei ei
+  | .inl k =>
+    let p := (base.proc k).comap Prod.fst (fst ep _)
+    let p := p.mapAnswers (Sum.elim some (fun _ => none)) Sum.inl
+      (sumElim (budget_optionSome (budget_id (.refl _))) (budget_const none))
+      (budget_sumInl (budget_id (.refl _)))
+    p.mapAsk (Sum.inl ∘ Prod.snd) (budget_sumInl (snd _ _))
+  | .inr .guarded =>
+    let p := (rawProc K).comap (fun x => x.2.1) (snd ep _).fst'
+    let p := p.mapAnswers (Sum.elim (fun _ => none) some) (Sum.inr ∘ Sum.inr)
+      taggedReply_space (budget_sumInr (budget_sumInr (budget_id (.refl _))))
+    let address := (fst param (encFinite Request)).snd'.fst'
+    let tag := snd param (encFinite Request)
+    let route := budget_comp_linear (routeCallback_space K) (budget_prod address tag)
+    p.mapAsk (fun x => .inr (.inr (routeCallback x.1.2.1 x.2)))
+      (budget_sumInr (budget_sumInr route))
+  | .inr .exposure =>
+    let p := (optionalExposure m walk capacity N K classify θ b precision).raw.comap
+      (fun x => x.2.2) (snd ep _).snd'
+    let p := p.mapAnswers (Sum.elim rowReply (fun _ => none)) (Sum.inr ∘ Sum.inl)
+      (sumElim hreply (budget_const none)) (budget_sumInr (budget_sumInl (budget_id (.refl _))))
+    let send := budget_comp_linear hcall (snd param (OrdinalStack.encRequest capacity))
+    p.mapAsk (fun x => .inl (rowCall x.2)) (budget_sumInl send)
+  | .inr .childGuard =>
+    let p := childGuard.comap (fun x => x.2.2) (snd ep _).snd'
+    p.mapAnswers some (Sum.inr ∘ Sum.inl) (budget_optionSome (budget_id (.refl _)))
+      (budget_sumInr (budget_sumInl (budget_id (.refl _))))
+  | .inr .motion =>
+    let p := motion.comap (fun x => x.2.2) (snd ep _).snd'
+    p.mapAnswers some (Sum.inr ∘ Sum.inr) (budget_optionSome (budget_id (.refl _)))
+      (budget_sumInr (budget_sumInr (budget_id (.refl _))))
+
+local notation "ctrl" => controller base rowCall hcall rowReply hreply motion childGuard
+  walk N classify θ b precision
+
+private abbrev Saved := Option (Σ k, (ctrl k).Z)
+
+local notation "saved" => Saved base rowCall hcall rowReply hreply motion childGuard
+  walk N classify θ b precision
+
+private abbrev encSaved : saved ↪ List Bool :=
+  let _ := base.finite
+  encOption (encSigma (encFinite (base.κ ⊕ Kind)) fun k => (ctrl k).enc)
+
+local notation "ez" => encSaved base rowCall hcall rowReply hreply motion childGuard
+  walk N classify θ b precision
+
+local notation "trace" => Call Q K × List (Call Q K × saved)
+local notation "encTrace" => ProcSystem.encRequestStack er ez
+
+private def baseTrace (x : trace) : Q × List base.Frame :=
+  ((basePart x.1).getD idle, x.2.filterMap fun f => (basePart f.1).map (fun q => (q, none)))
+
+local notation "project" => baseTrace base idle rowCall hcall rowReply hreply motion childGuard
+  walk N classify θ b precision
+
+private theorem baseTrace_space :
+    ComputableInSpace project encTrace (ProcSystem.encRequestStack eq (encOption base.encZ))
+      fun x => (encTrace x).length :=
+  ProcSystem.projectRequests_space (basePart (Q := Q) (K := K)) idle none basePart_space
+
+/-- Recover the original query for either guard and the underlying query for a move. -/
+@[expose] def callbackQuery (parent : Query K) : Callback → Option (Query K)
+  | none | some .guard => some parent
+  | some r => motionQuery parent r
+
+private theorem callbackQuery_space :
+    ComputableInSpace (fun x : Query K × Callback => callbackQuery x.1 x.2)
+      (encPair (encQuery K) (encFinite Callback)) (encOption (encQuery K))
+      fun x => (encPair (encQuery K) (encFinite Callback) x).length := by
+  let en := encQuery K
+  let tag := encFinite Callback
+  let et := encFinite Request
+  have guard := budget_comp_linear (of_finite (encB := encBool)
+    (fun r : Callback => match r with | none | some .guard => true | _ => false)) (snd en tag)
+  have move := budget_comp_linear (of_finite (encB := et) (fun r : Callback => r.getD .move))
+    (snd en tag)
+  refine (budget_ite guard (budget_optionSome (fst en tag))
+    (budget_comp_linear (motionQuery_inSpace K) (budget_prod (fst en tag) move))).of_enc_eq ?_
+  rintro ⟨q, _ | r⟩
+  · rfl
+  · cases r <;> rfl
+
+private def callback (x : trace) : Option (Query K) := do
+  let tag ← tagPart x.1
+  let q ← entryPart (x.2.headD (.inl idle, none)).1
+  callbackQuery q tag
+
+private theorem callback_space :
+    ComputableInSpace (callback base idle rowCall hcall rowReply hreply motion childGuard
+      walk N classify θ b precision) encTrace (encOption (encQuery K))
+      fun x => (encTrace x).length := by
+  let et := encFinite Callback
+  let en := encQuery K
+  let ef := encPair er ez
+  let el := encList ef
+  have htag := budget_comp_linear tagPart_space (fst er el)
+  have hhead := (budget_headD (.inl idle, none) (snd er el)).fst'
+  have hquery := budget_comp_linear entryPart_space hhead
+  have hboth := optionElimSnd (budget_const (encIn := et) none)
+    (budget_comp_linear (callbackQuery_space (K := K))
+      (budget_prod (snd et en) (fst et en)))
+  have h := optionElimSnd (budget_const (encIn := encOption en) none)
+    (budget_comp_linear hboth (budget_prod (snd (encOption en) et) (fst (encOption en) et)))
+  exact (budget_comp_linear h (budget_prod hquery htag)).of_enc_eq fun x => by
+    unfold callback
+    cases tagPart x.1 <;> cases entryPart (x.2.headD (.inl idle, none)).1 <;> rfl
+
+private def parameters (x : trace × α) :=
+  let p := base.par (project x.1, x.2)
+  let callback := (callback base idle rowCall hcall rowReply hreply motion childGuard
+    walk N classify θ b precision x.1).map fun q => (rowContext p, q)
+  (p, (entryPart x.1.1).getD .nop, callback)
+
+include hcontext in
+private theorem parameters_space :
+    ComputableInSpace (parameters base idle rowContext rowCall hcall rowReply hreply motion
+      childGuard walk N classify θ b precision) (encPair encTrace ea) param
+      fun x => (encTrace x.1).length + (ea x.2).length.log2 := by
+  let budget := fun x : trace × α => (encTrace x.1).length + (ea x.2).length.log2
+  have covered : CoversContext encTrace ea budget := .refl _
+  have logBound : (fun x => (ea x.2).length.log2) ≼ budget := .of_le fun _ => Nat.le_add_left _ _
+  have regs := budget_registers covered
+  have p := budget_let (S := fun a => (ea a).length.log2)
+    (budget_comp_linear (baseTrace_space base idle rowCall hcall rowReply hreply motion
+      childGuard walk N classify θ b precision) regs) base.par_space covered logBound
+  have entry := budget_optionGetD .nop (budget_comp_linear entryPart_space regs.fst')
+  have q := budget_comp_linear (callback_space base idle rowCall hcall rowReply hreply motion
+    childGuard walk N classify θ b precision) regs
+  have h := optionElimSnd (budget_const (encIn := encContext (m := m)) none)
+    (budget_optionSome (budget_id (enc := encExposureInput m K) (.refl _)))
+  have hcallback := budget_comp_linear h (budget_prod (budget_comp_linear hcontext p) q)
+  exact (budget_prod p (budget_prod entry hcallback)).of_enc_eq fun x => by
+    unfold parameters
+    cases callback base idle rowCall hcall rowReply hreply motion childGuard
+      walk N classify θ b precision x.1 <;> rfl
+
+private def leaf (x : (trace × S) × α) : (B ⊕ (Bool ⊕ Answer K)) × S :=
+  match x.1.1.1 with
+  | .inl _ => (base.leaf ((project x.1.1, x.1.2), x.2)).map Sum.inl id
+  | .inr _ => (.inr (.inr none), x.1.2)
+
+private theorem leaf_space :
+    let input := encPair encTrace es
+    ComputableInSpace (leaf base idle rowCall hcall rowReply hreply motion childGuard
+      walk N classify θ b precision) (encPair input ea) (encPair ei es)
+      fun x => (input x.1).length + (ea x.2).length.log2 := by
+  intro input
+  let budget := fun x : (trace × S) × α => (input x.1).length + (ea x.2).length.log2
+  have covered : CoversContext input ea budget := .refl _
+  have logBound : (fun x => (ea x.2).length.log2) ≼ budget := .of_le fun _ => Nat.le_add_left _ _
+  have regs := budget_registers covered
+  have call := budget_comp_linear (baseTrace_space base idle rowCall hcall rowReply hreply motion
+    childGuard walk N classify θ b precision) regs.fst'
+  have reply := budget_let (S := fun a => (ea a).length.log2) (budget_prod call regs.snd')
+    base.leaf_space covered logBound
+  have chosen := budget_optionIsSome (budget_comp_linear basePart_space regs.fst'.fst')
+  refine (budget_ite chosen (budget_prod (budget_sumInl reply.fst') reply.snd')
+    (budget_prod (budget_const (encB := ei) (.inr (.inr none))) regs.snd')).of_enc_eq ?_
+  rintro ⟨⟨⟨q, _⟩, _⟩, _⟩
+  cases q <;> rfl
+
+/-- Add guarded source motion to an estimator evaluator. Each callback reads only the
+active tag and its immediate waiting query. The base evaluator sees its original requests
+in order, and the exposure procedure issues base arithmetic requests on the same stack. -/
+def system : ProcSystem ea param er ei es where
+  κ := base.κ ⊕ Kind
+  finite := let _ := base.finite; inferInstance
+  kind := kind base
+  proc := ctrl
+  par := parameters base idle rowContext rowCall hcall rowReply hreply motion childGuard
+    walk N classify θ b precision
+  leaf := leaf base idle rowCall hcall rowReply hreply motion childGuard
+    walk N classify θ b precision
+  kind_space := kind_space base
+  par_space := parameters_space base idle rowContext hcontext rowCall hcall rowReply hreply motion
+    childGuard walk N classify θ b precision
+  leaf_space := leaf_space base idle rowCall hcall rowReply hreply motion childGuard
+    walk N classify θ b precision
+
+local notation "sys" => system base idle rowContext hcontext rowCall hcall rowReply hreply motion
+  childGuard walk N classify θ b precision
+
+/-- Project the waiting frames of the base evaluator, with its local states erased. -/
+def baseWaiting (waiting : List (sys).Frame) : List base.Frame :=
+  waiting.filterMap fun f => (basePart f.1).map (fun q => (q, none))
+
+/-- The base evaluator sees its original parameters after projecting the waiting
+requests. No local guarded-motion state is used by base replay. -/
+theorem base_parameters (q : Q) (waiting : List (sys).Frame) (a : α) :
+    ((sys).par ((.inl q, waiting), a)).1 =
+      base.par ((q, baseWaiting base idle rowContext hcontext rowCall hcall rowReply hreply
+        motion childGuard walk N classify θ b precision waiting), a) := by rfl
+
+/-- A base leaf uses the projected waiting requests and the original shared state. -/
+theorem base_leaf (q : Q) (waiting : List (sys).Frame) (a : α) (s : S) :
+    (sys).leaf ((((.inl q, waiting), s), a)) =
+      (base.leaf (((q, baseWaiting base idle rowContext hcontext rowCall hcall rowReply hreply
+        motion childGuard walk N classify θ b precision waiting), s), a)).map Sum.inl id := by rfl
+
+/-- A callback uses the immediate waiting source query. Motion and undo both obtain
+their row from the base replay, just as the outer exposure test does. -/
+theorem callback_parameters (q : Query K) (r : Callback)
+    (z : Option (Σ k, ((sys).proc k).Z)) (waiting : List (sys).Frame) (a : α) :
+    let root := rowContext (base.par ((idle, baseWaiting base idle rowContext hcontext rowCall
+      hcall rowReply hreply motion childGuard walk N classify θ b precision waiting), a))
+    (fun (_, _, callback) => callback)
+      ((sys).par ((.inr (.inr r), (.inr (.inl q), z) :: waiting), a)) =
+        (callbackQuery q r).map (root, ·) := by rfl
+
+/-- The outer guard replays the original motion query rather than an undo query. -/
+theorem exposure_parameters (q : Query K) (z : Option (Σ k, ((sys).proc k).Z))
+    (waiting : List (sys).Frame) (a : α) :
+    let root := rowContext (base.par ((idle, baseWaiting base idle rowContext hcontext rowCall
+      hcall rowReply hreply motion childGuard walk N classify θ b precision waiting), a))
+    (fun (_, _, callback) => callback)
+      ((sys).par ((.inr (.inr none), (.inr (.inl q), z) :: waiting), a)) = some (root, q) :=
+  by rfl
+
+/-- A tag entered without a waiting source query cannot recover a row or an address. -/
+theorem unowned_parameters (r : Callback) (a : α) :
+    (fun (_, _, callback) => callback) ((sys).par ((.inr (.inr r), []), a)) = none := by
+  cases r <;> rfl
+
+/-- The guarded entry's tag in the assembled evaluator. -/
+def guardedKind : (sys).κ := by exact Sum.inr Kind.guarded
+
+/-- The outer checker tag in the assembled evaluator. -/
+def exposureKind : (sys).κ := by exact Sum.inr Kind.exposure
+
+local notation "gkind" => guardedKind base idle rowContext hcontext rowCall hcall rowReply hreply
+  motion childGuard walk N classify θ b precision
+local notation "ekind" => exposureKind base idle rowContext hcontext rowCall hcall rowReply hreply
+  motion childGuard walk N classify θ b precision
+
+/-- The original query selects the guarded controller. -/
+theorem guarded_kind (q : Query K) : (sys).kind (.inr (.inl q)) = some gkind := by rfl
+
+/-- The outer exposure tag selects the exposure procedure. -/
+theorem exposure_kind : (sys).kind (.inr (.inr none)) = some ekind := by rfl
+
+/-- The active guarded query is supplied directly to its controller. -/
+theorem guarded_parameters (q : Query K) (waiting : List (sys).Frame) (a : α) :
+    (fun (_, query, _) => query) ((sys).par ((.inr (.inl q), waiting), a)) = q := by rfl
+
+/-- Interpret the added tags by the corresponding guarded-motion replies. -/
+def guardedOracle (model : Request → S → (Bool ⊕ Answer K) × S) :
+    Call Q K → S → (B ⊕ (Bool ⊕ Answer K)) × S
+  | .inr (.inr r), s => (model (r.getD .guard) s).map .inr id
+  | _, s => (.inr (.inr none), s)
+
+private theorem routeCallback_getD (q : Query K) (r : Request) :
+    (routeCallback q r).getD .guard = r := by
+  cases r with
+  | guard =>
+    by_cases h : ((guardedSource q).bind retainedAddress).isSome <;> simp [routeCallback, h]
+  | move | undo => rfl
+
+/-- The guarded entry follows the local motion controller with finite callback tags. -/
+theorem guarded_runsTo (q : Query K) (waiting : List (sys).Frame) (a : α)
+    (model : Request → S → (Bool ⊕ Answer K) × S) (s : S) (out : Answer K × S) :
+    let p := rawProc K
+    let params := (sys).par ((.inr (.inl q), waiting), a)
+    let run := (sys).proc gkind
+    p.RunsTo q model (p.start q, none) s out →
+    run.RunsTo params (guardedOracle model) (run.start params, none) s (out.map
+      (Sum.inr ∘ Sum.inr) id) := by
+  intro p params run h
+  have hq : params.2.1 = q := rfl
+  have hread (r : Request) (s : S) :
+      guardedOracle (Q := Q) (B := B) model (.inr (.inr (routeCallback params.2.1 r))) s =
+        (model r s).map Sum.inr id := by
+    rw [guardedOracle, routeCallback_getD]
+  let input := encPair (encQuery K) (encOption (encExposureInput m K))
+  have hrun : p.RunsTo params.2.1 model (p.start params.2.1, none) s out := by
+    rw [hq]
+    exact h
+  have hp := RawProc.RunsTo.comap (x' := params) ((snd ep input).fst') hrun
+  let tagged : Request → S → (B ⊕ (Bool ⊕ Answer K)) × S :=
+    fun r s => (model r s).map Sum.inr id
+  have hencode := budget_sumInr (encB := eb) (budget_sumInr (encB := encBool)
+    (budget_id (enc := encAnswer K) (.refl _)))
+  let prepared : RawProc param (encFinite Request) (encReply K) (encAnswer K) :=
+    p.comap (fun x => x.2.1) (snd ep input).fst'
+  have rp := RawProc.RunsTo.mapAnswers (p := prepared) (oracle' := tagged)
+    (decode := Sum.elim (fun _ => none) some) (encode := Sum.inr ∘ Sum.inr)
+    (hdecode := taggedReply_space (eb := eb) (K := K)) (hencode := hencode)
+    (c := (p.start params.2.1, none)) hp (by
+      intro r live
+      dsimp only [tagged]
+      rcases model r live with ⟨_, _⟩
+      exact ⟨rfl, rfl⟩)
+  let address := (fst param (encFinite Request)).snd'.fst'
+  let tag := snd param (encFinite Request)
+  let route := budget_comp_linear (routeCallback_space K) (budget_prod address tag)
+  apply RawProc.RunsTo.mapAsk (budget_sumInr (encB := eq)
+    (budget_sumInr (encB := encQuery K) route))
+  have horacle : (fun r => guardedOracle (Q := Q) (B := B) model
+      (.inr (.inr (routeCallback params.2.1 r)))) = tagged := by
+    funext r live
+    exact hread r live
+  rw [← horacle] at rp
+  rcases out with ⟨v, t⟩
+  exact rp
+
+/-- The guarded entry suspends with its original query, finite phase and finite
+callback tag. The encoded frame includes the common evaluator's framing bits. -/
+theorem guarded_charge :
+    let evaluator := sys
+    let _ := evaluator.finite
+    ∃ C : ℕ, ∀ {q : Query K} {waiting : List evaluator.Frame} {a : α}
+      {z : (evaluator.proc gkind).Z} {req : Call Q K},
+      (evaluator.proc gkind).Saves (evaluator.par ((.inr (.inl q), waiting), a)) z req →
+        ∃ tag : Callback, req = .inr (.inr tag) ∧
+          (evaluator.encFrame (.inr (.inl q), some ⟨gkind, z⟩)).length + 1 +
+            2 * (er req).length ≤ 2 * (er (.inr (.inl q))).length + C := by
+  intro evaluator inst
+  obtain ⟨C, hC⟩ := rawProc_charge K
+  refine ⟨C + 2 * Nat.card evaluator.κ + 2 * Nat.card Callback + 8, ?_⟩
+  intro q waiting a z req hs
+  let p := rawProc K
+  let params := evaluator.par ((.inr (.inl q), waiting), a)
+  change ∃ r, p.Saves params.2.1 z r ∧ req = .inr (.inr (routeCallback params.2.1 r)) at hs
+  obtain ⟨r, _, rfl⟩ := hs
+  let tag := routeCallback params.2.1 r
+  refine ⟨tag, rfl, ?_⟩
+  rw [evaluator.length_encFrame_some]
+  have hz : (p.enc z).length ≤ C := by
+    have hb : (p.enc z).length + (encFinite Request r).length + 1 ≤ C := hC z r
+    omega
+  have hk : (encFinite evaluator.κ gkind).length ≤ Nat.card evaluator.κ :=
+    (length_encFinite_lt gkind).le
+  have htag : (encFinite Callback tag).length ≤ Nat.card Callback :=
+    (length_encFinite_lt tag).le
+  change 2 * (er (.inr (.inl q))).length + 2 * (encFinite evaluator.κ gkind).length +
+      (p.enc z).length + 3 + 1 + 2 * (er (.inr (.inr tag))).length ≤ _
+  simp only [encCall, encSum_inr, List.length_cons]
+  omega
+
+/-- Execute the guarded query from restoring guard and motion callbacks on the same
+stack. The invariant can relate the live cursor and catalytic state throughout motion. -/
+theorem guarded_calls :
+    let evaluator := sys
+    ∃ C : ℕ, ∀ (q : Query K) (waiting : List evaluator.Frame) (a : α)
+      (model : Request → S → (Bool ⊕ Answer K) × S) (s : S) (out : Answer K × S)
+      (fuel W : ℕ) (Inv : S → Prop),
+      let entry : Call Q K := .inr (.inl q)
+      let allowance := 2 * (er entry).length + C + fuel
+      let p := rawProc K
+      (evaluator.encFrame (entry, none)).length ≤ W → allowance ≤ W →
+      (∀ s, Inv s → (es s).length ≤ W) → Inv s →
+      p.RunsTo q model (p.start q, none) s out →
+      (∀ z tag live, (evaluator.proc gkind).Saves (evaluator.par ((entry, waiting), a)) z
+          (.inr (.inr tag)) → Inv live →
+        Inv ((model (tag.getD .guard) live).2) ∧
+          Calls evaluator.body evaluator.encFrame es a W ((entry, some ⟨gkind, z⟩) :: waiting)
+            (((.inr (.inr tag), none), none), live) fuel
+              (guardedOracle (Q := Q) model (.inr (.inr tag)) live)) →
+      Calls evaluator.body evaluator.encFrame es a W waiting (((entry, none), none), s)
+        allowance (out.map (Sum.inr ∘ Sum.inr) id) := by
+  intro evaluator
+  obtain ⟨C, hC⟩ := guarded_charge base idle rowContext hcontext rowCall hcall rowReply hreply
+    motion childGuard walk N classify θ b precision
+  refine ⟨C, ?_⟩
+  intro q waiting a model s out fuel W Inv entry allowance p hentry hW hS hs hrun hchild
+  have native := guarded_runsTo base idle rowContext hcontext rowCall hcall rowReply hreply motion
+    childGuard walk N classify θ b precision q waiting a model s out hrun
+  apply evaluator.calls_raw (Inv := Inv) (oracle := guardedOracle model) (AnswerOk := fun _ => True)
+    (guarded_kind base idle rowContext hcontext rowCall hcall rowReply hreply motion childGuard
+      walk N classify θ b precision q) rfl native hentry ?_ hS ?_ hs trivial
+  · intro z req hsave
+    obtain ⟨_, _, hcost⟩ := hC hsave
+    change (evaluator.encFrame (entry, some ⟨gkind, z⟩)).length + 1 + 2 * (er req).length ≤
+      2 * (er entry).length + C at hcost
+    change 2 * (er entry).length + C + fuel ≤ W at hW
+    change (evaluator.encFrame (entry, some ⟨gkind, z⟩)).length ≤ W
+    omega
+  · intro z req live hsave hlive
+    obtain ⟨tag, rfl, hcost⟩ := hC hsave
+    obtain ⟨hinv, hrun⟩ := hchild z tag live hsave hlive
+    refine ⟨?_, fuel, ?_, hrun⟩
+    · exact hinv
+    · change (evaluator.encFrame (entry, some ⟨gkind, z⟩)).length + 1 +
+          2 * (er (.inr (.inr tag))).length ≤ 2 * (er entry).length + C at hcost
+      change (evaluator.encFrame (entry, some ⟨gkind, z⟩)).length + 1 + fuel ≤
+        2 * (er entry).length + C + fuel
+      omega
+
+/-- Interpret base calls using the row evaluator's replies. -/
+def exposureOracle (model : Q → S → B × S) :
+    Call Q K → S → (B ⊕ (Bool ⊕ Answer K)) × S
+  | .inl r, s => (model r s).map .inl id
+  | .inr _, s => (.inr (.inl false), s)
+
+private theorem optionalExposure_runsTo (site : Context m × Query K)
+    (model : OrdinalStack.Request capacity → S → OrdinalStack.Reply capacity × S)
+    (s : S) (pass : Bool) :
+    let p := outerExposureProc m walk capacity N K classify θ b precision
+    let lifted := optionalExposure m walk capacity N K classify θ b precision
+    p.raw.RunsTo site model (p.start site, none) s (pass, s) →
+    lifted.raw.RunsTo (some site) model (lifted.start (some site), none) s (pass, s) := by
+  intro p lifted h
+  exact RawProc.RunsTo.recOn (k := p.raw) (x := site) (oracle := model)
+    (motive := fun frame start out _ => lifted.raw.RunsTo (some site) model frame start out)
+    h (fun hv => .ret hv) (fun hv hsave _ ih => .ask hv hsave ih)
+
+/-- The outer guard uses the reconstructed query and runs its arithmetic calls
+through the base evaluator's request and reply tags. -/
+theorem exposure_runsTo (waiting : List (sys).Frame) (a : α) (site : Context m × Query K)
+    (model : OrdinalStack.Request capacity → S → OrdinalStack.Reply capacity × S)
+    (baseModel : Q → S → B × S) (s : S) (pass : Bool)
+    (hmodel : ∀ r live, rowReply (baseModel (rowCall r) live).1 = some (model r live).1 ∧
+      (baseModel (rowCall r) live).2 = (model r live).2) :
+    let params := (sys).par ((.inr (.inr none), waiting), a)
+    let body := (sys).proc ekind
+    let p := outerExposureProc m walk capacity N K classify θ b precision
+    (fun (_, _, callback) => callback) params = some site →
+    p.raw.RunsTo site model (p.start site, none) s (pass, s) →
+    body.RunsTo params (exposureOracle baseModel) (body.start params, none) s
+      (.inr (.inl pass), s) := by
+  intro params body p hsite hrun
+  let source := optionalExposure m walk capacity N K classify θ b precision
+  let input := encPair (encQuery K) (encOption (encExposureInput m K))
+  have hinput : params.2.2 = some site := hsite
+  have h₀ : source.raw.RunsTo params.2.2 model (source.start params.2.2, none) s (pass, s) := by
+    rw [hinput]
+    exact optionalExposure_runsTo (walk := walk) (N := N) (classify := classify) (θ := θ)
+      (b := b) (precision := precision) site model s pass hrun
+  have h₁ := RawProc.RunsTo.comap (x' := params) ((snd ep input).snd') h₀
+  let tagged : OrdinalStack.Request capacity → S → (B ⊕ (Bool ⊕ Answer K)) × S :=
+    fun r s => exposureOracle baseModel (.inl (rowCall r)) s
+  have hdecode := sumElim (encB := encReply K) hreply (budget_const none)
+  have hencode := budget_sumInr (encB := eb) (budget_sumInl (encC := encAnswer K)
+    (budget_id (enc := encBool) (.refl _)))
+  let prepared : RawProc param (OrdinalStack.encRequest capacity)
+      (OrdinalStack.encReply capacity) encBool :=
+    source.raw.comap (fun x => x.2.2) (snd ep input).snd'
+  have h₂ := RawProc.RunsTo.mapAnswers (p := prepared) (oracle' := tagged)
+    (decode := Sum.elim rowReply (fun _ => none)) (encode := Sum.inr ∘ Sum.inl)
+    (hdecode := hdecode) (hencode := hencode) (c := (source.start params.2.2, none)) h₁
+    (by intro r live; exact hmodel r live)
+  let send := budget_comp_linear hcall (snd param (OrdinalStack.encRequest capacity))
+  exact RawProc.RunsTo.mapAsk
+    (budget_sumInl (encC := encSum (encQuery K) (encFinite Callback)) send) h₂
+
+/-- The outer guard's suspended frame carries its callback tag. Its next row request
+pays for the base encoding, while its local frame is the shared exposure frame. -/
+theorem exposure_charge :
+    let evaluator := sys
+    let _ := evaluator.finite
+    let p := outerExposureProc m walk capacity N K classify θ b precision
+    ∃ C D : ℕ, ∀ {site : Context m × Query K} {waiting : List evaluator.Frame} {a : α}
+      {z : (evaluator.proc ekind).Z} {req : Call Q K},
+      let params := evaluator.par ((.inr (.inr none), waiting), a)
+      (fun (_, _, callback) => callback) params = some site →
+        (evaluator.proc ekind).Saves params z req →
+        ∃ r : OrdinalStack.Request capacity, ∃ frame : p.Z, req = .inl (rowCall r) ∧
+          p.Saves site frame r ∧
+          (evaluator.encFrame (.inr (.inr none), some ⟨ekind, z⟩)).length + 1 +
+            2 * (er req).length ≤
+              C + D * ((p.enc frame).length + 2 * (OrdinalStack.encRequest capacity r).length +
+                1) := by
+  intro evaluator inst p
+  obtain ⟨D, hD⟩ := hcall.length_le
+  let allowance := 2 * (er (.inr (.inr none))).length + 2 * Nat.card evaluator.κ + 6
+  refine ⟨allowance, 2 * D + 1, ?_⟩
+  intro site waiting a z req params hsite hs
+  let localProc := optionalExposure m walk capacity N K classify θ b precision
+  change ∃ r, localProc.Saves params.2.2 z r ∧ req = .inl (rowCall r) at hs
+  obtain ⟨r, hr, rfl⟩ := hs
+  have hinput : params.2.2 = some site := hsite
+  rw [hinput] at hr
+  have hsave : p.Saves site z r := hr
+  refine ⟨r, z, rfl, hsave, ?_⟩
+  rw [evaluator.length_encFrame_some]
+  have hk : (encFinite evaluator.κ ekind).length ≤ Nat.card evaluator.κ :=
+    (length_encFinite_lt ekind).le
+  let bound := (p.enc z).length + 2 * (OrdinalStack.encRequest capacity r).length + 1
+  have hrequest : (eq (rowCall r)).length ≤ D * bound :=
+    (hD r).trans (Nat.mul_le_mul_left D (by dsimp only [bound]; omega))
+  change 2 * (er (.inr (.inr none))).length + 2 * (encFinite evaluator.κ ekind).length +
+      (p.enc z).length + 3 + 1 + 2 * (er (.inl (rowCall r))).length ≤
+        allowance + (2 * D + 1) * bound
+  simp only [allowance, encCall, encSum_inl, List.length_cons, Nat.add_mul, Nat.one_mul,
+    Nat.mul_assoc]
+  have hw : (p.enc z).length ≤ bound := by dsimp only [bound]; omega
+  omega
+
+/-- Run the outer exposure request on the common stack. The caller budgets each
+ordinal or arithmetic subcall against the translated local frame charge. -/
+theorem exposure_calls :
+    let evaluator := sys
+    ∃ C D : ℕ, ∀ (waiting : List evaluator.Frame) (a : α) (site : Context m × Query K)
+      (model : OrdinalStack.Request capacity → S → OrdinalStack.Reply capacity × S)
+      (baseModel : Q → S → B × S) (s : S) (pass : Bool) (fuel W : ℕ)
+      (need : OrdinalStack.Request capacity → ℕ),
+      let entry : Call Q K := .inr (.inr none)
+      let params := evaluator.par ((entry, waiting), a)
+      let p := outerExposureProc m walk capacity N K classify θ b precision
+      (fun (_, _, callback) => callback) params = some site →
+      (evaluator.encFrame (entry, none)).length ≤ W →
+      C + fuel ≤ W → (es s).length ≤ W →
+      (∀ r live, rowReply (baseModel (rowCall r) live).1 = some (model r live).1 ∧
+        (baseModel (rowCall r) live).2 = (model r live).2) →
+      p.raw.RunsTo site model (p.start site, none) s (pass, s) →
+      (∀ frame r, p.Saves site frame r →
+        D * ((p.enc frame).length + 2 * (OrdinalStack.encRequest capacity r).length + 1) +
+          need r ≤ fuel) →
+      (∀ z r, (evaluator.proc ekind).Saves params z (.inl (rowCall r)) →
+        (baseModel (rowCall r) s).2 = s ∧
+          Calls evaluator.body evaluator.encFrame es a W ((entry, some ⟨ekind, z⟩) :: waiting)
+            (((.inl (rowCall r), none), none), s) (need r)
+              (exposureOracle (K := K) baseModel (.inl (rowCall r)) s)) →
+      Calls evaluator.body evaluator.encFrame es a W waiting (((entry, none), none), s)
+        (C + fuel) (.inr (.inl pass), s) := by
+  intro evaluator
+  obtain ⟨C, D, hC⟩ := exposure_charge base idle rowContext hcontext rowCall hcall rowReply
+    hreply motion childGuard walk N classify θ b precision
+  refine ⟨C, D, ?_⟩
+  intro waiting a site model baseModel s pass fuel W need entry params p hsite hentry hW hstate
+    hmodel hrun hlocal hrow
+  have native := exposure_runsTo base idle rowContext hcontext rowCall hcall rowReply hreply
+    motion childGuard walk N classify θ b precision waiting a site model baseModel s pass
+      hmodel hsite hrun
+  have pay {z : (evaluator.proc ekind).Z} {req : Call Q K}
+      (hsave : (evaluator.proc ekind).Saves params z req) :
+      ∃ r : OrdinalStack.Request capacity, req = .inl (rowCall r) ∧
+        (evaluator.encFrame (entry, some ⟨ekind, z⟩)).length + 1 + need r ≤ C + fuel := by
+    obtain ⟨r, f, hr, hsave', hbound⟩ := hC hsite hsave
+    refine ⟨r, hr, ?_⟩
+    have hl := hlocal f r hsave'
+    change (evaluator.encFrame (entry, some ⟨ekind, z⟩)).length + 1 + 2 * (er req).length ≤
+      C + D * ((p.enc f).length + 2 * (OrdinalStack.encRequest capacity r).length + 1) at hbound
+    omega
+  apply evaluator.calls_raw (Inv := (· = s)) (oracle := exposureOracle baseModel)
+    (AnswerOk := fun _ => True) (exposure_kind base idle rowContext hcontext rowCall hcall
+      rowReply hreply motion childGuard walk N classify θ b precision) rfl native hentry ?_
+    (fun _ h => h ▸ hstate) ?_ rfl trivial
+  · intro z req hsave
+    obtain ⟨_, _, hcost⟩ := pay hsave
+    change (evaluator.encFrame (entry, some ⟨ekind, z⟩)).length ≤ W
+    omega
+  · intro z req live hsave hlive
+    subst live
+    obtain ⟨r, rfl, hcost⟩ := pay hsave
+    obtain ⟨hrestore, hrun⟩ := hrow z r hsave
+    exact ⟨hrestore, need r, hcost, hrun⟩
+
+/-- Use the score and row evaluator as the base of guarded source motion. Exposure
+calls enter its existing ordinal layer, sharing its row and arithmetic stack. -/
+def withScoredEvaluator (e : NumExpr RowOutputInput)
+    (base : ProcSystem ea ep (ScoreStack.encRequest e K capacity)
+      (ScoreStack.encReply K capacity) es)
+    (rowContext : Par → Context m)
+    (hcontext : ComputableInSpace rowContext ep encContext fun p => (ep p).length)
+    (motion : MotionProc (ScoreStack.encRequest e K capacity) (ScoreStack.encReply K capacity) m K)
+    (childGuard : ChildGuardProc (ScoreStack.encRequest e K capacity)
+      (ScoreStack.encReply K capacity) m K)
+    (walk N : ℕ) (classify : RowAccessClass) (θ : ℝ) (b precision : ℕ) :
+    ProcSystem ea (encParameters ep m K) (encCall (ScoreStack.encRequest e K capacity) K)
+      (encStackReply (ScoreStack.encReply K capacity) K) es :=
+  let rowCall : OrdinalStack.Request capacity → ScoreStack.StackRequest e K capacity :=
+    fun q => .inr (.inr (.inl q))
+  let hcall : ComputableInSpace rowCall (OrdinalStack.encRequest capacity)
+      (ScoreStack.encRequest e K capacity) fun q => (OrdinalStack.encRequest capacity q).length :=
+    budget_sumInr (budget_sumInr (budget_sumInl (budget_id (.refl _))))
+  let rowReply := Sum.elim (fun _ => none) some
+  let hreply : ComputableInSpace rowReply (ScoreStack.encReply K capacity)
+      (encOption (OrdinalStack.encReply capacity))
+      fun b => (ScoreStack.encReply K capacity b).length :=
+    sumElim (budget_const none) (budget_optionSome (budget_id (.refl _)))
+  system base (rowCall (.inr (.inl none))) rowContext hcontext rowCall hcall rowReply hreply motion
+    childGuard walk N classify θ b precision
+
+end Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal.SourceTour.GuardedMotion.Stack
+
+end

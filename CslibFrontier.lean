@@ -8335,6 +8335,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputa
 public import CslibFrontier.Algorithms.Lean.EdgeCSP.Blossom.Arms
 public import CslibFrontier.DataStructure.Dictionary.DoubleHashing
 public import CslibFrontier.Algorithms.MatrixMultiplication.Schonhage.Alphabets
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.SourceMotionStack
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.RecordBoxProduct.Exec
 public import CslibFrontier.Computability.Circuit.Boolean.Encoding.Certificate
 public import CslibFrontier.Crypto.Computational.RSACommonRoot
