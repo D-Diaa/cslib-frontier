@@ -2393,3 +2393,55 @@ example :
       let goingForward := some { child with forward := true }
       k.view (goingForward, k.start goingForward, none) = .inr (.inl 0) := by
   exact ⟨rfl, rfl⟩
+
+open ForwardTerminal Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
+  Cslib.Complexity SourceTour.GuardedMotion ContributionStack in
+-- Motion port zero starts the lookup even though the row request held port
+-- one. The two old-list entries resolve to descriptor four in the first group.
+example :
+    let child : SourceTour.PairedChild 3 3 :=
+      ⟨⟨storedBin, 7, fun _ => (fun _ => 0, fun _ => 0), 1⟩, true, 0, 11, 0⟩
+    let keep (group i : ℕ) : Bool :=
+      match group with
+      | 2 => i == 1
+      | 1 => i == 0 || i == 2
+      | _ => i == 0 || i == 1 || i == 4
+    let reply : Stack.Call (OrdinalStack.Request 3) 3 → ℕ × ℕ × Bool →
+        Stack.StackReply (OrdinalStack.Reply 3) 3 × ℕ × ℕ × Bool
+      | .inl (.inr (.inl (some r))), s =>
+        (.inl (.inr (.inl (if keep (2 - r.lag) r.candidate then some 0 else none))), s)
+      | _, s => (.inl (.inr (.inl none)), s)
+    let k := Stack.forwardAddressOnStack id (budget_id (.refl _)) some
+      (budget_optionSome (budget_id (.refl _))) 0 2
+    k.RunsTo child reply (k.start child, none) (7, 11, true) (some ⟨2, 4⟩, 7, 11, true) := by
+  intro child keep reply k
+  apply Stack.forwardAddressOnStack_runsTo id (budget_id (.refl _)) some
+    (budget_optionSome (budget_id (.refl _))) 0 2 child reply
+  let query : KeptVisitInput := ⟨7, 2, 0⟩
+  have finalGroup : groups 7 - 1 = 2 := by decide +kernel
+  have shape : (⟨child.row.clock, groups child.row.clock - 1, child.port.val⟩ : KeptVisitInput) =
+      query := by
+    change (⟨7, groups 7 - 1, 0⟩ : KeptVisitInput) = query
+    rw [finalGroup]
+  rw [shape, TerminalFrame.run_resolveKeptProc 3 0 3 2 query keep _ _ rfl]
+  · have address : TerminalFrame.resolveKept 3 0 3 2 7 keep 2 0 = some ⟨2, 4⟩ :=
+      (TerminalFrame.resolveKept_eq_some_iff 3 0 3 2 7 keep).mpr (by decide +kernel)
+    simp only [query]
+    rw [address]
+  · intro lag _ i _
+    refine ⟨?_, rfl⟩
+    change (Stack.childGuardReply (K := 3) (some : OrdinalStack.Reply 3 → Option _)
+      (.inl (.inr (.inl (if keep (2 - lag) i then some 0 else none))))).isSome =
+        keep (2 - lag) i
+    have decode (o : Option ℕ) :
+        Stack.childGuardReply (K := 3) (some : OrdinalStack.Reply 3 → Option _)
+          (.inl (.inr (.inl o))) = o := by cases o <;> rfl
+    rw [decode]
+    cases keep (2 - lag) i <;> rfl
+
+open ForwardTerminal Turing.MultiTapeTM in
+-- An absent kept ordinal leaves the original state unchanged.
+example :
+    let scan := TerminalFrame.resolveKeptProc 0 0 1 1
+    ((scan.script ⟨1, 0, 0⟩).run (fun _ s => (none, s)) (7, 11, true)) =
+      (none, 7, 11, true) := by decide +kernel

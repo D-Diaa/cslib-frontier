@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.GuardedSourceMotion
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ScoreStack
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Finite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FoldRight
@@ -27,6 +28,7 @@ scope encoded by its immediate source query during base replay. The projection r
 these requests without saving a second copy of the address. Local motion reads the cursor
 at a leaf. Product callbacks recover the move and query from two adjacent waiting frames.
 They read the cursor locally or pass a checked child to the lower-row controller.
+Forward address lookup and backward ordinal recovery share the group ordinal callback.
 -/
 
 public section
@@ -687,14 +689,65 @@ private theorem backwardOrdinalReply_space (K : ℕ) :
     exact (budget_const (encB := encFinite (ProductVisit.Answer 0 Bool)) (.inr (.inl false))
       ).of_enc_eq fun o => by simp [backwardOrdinalReply]
 
-private def backwardQuery (child : PairedChild m K) : KeptVisitInput :=
+private def childQuery (child : PairedChild m K) : KeptVisitInput :=
   child.context.query.getD ⟨0, 0, 0⟩
 
-private theorem backwardQuery_space :
-    ComputableInSpace (backwardQuery (m := m) (K := K)) encNativePairedChild encKeptVisitInput
+private theorem childQuery_space :
+    ComputableInSpace (childQuery (m := m) (K := K)) encNativePairedChild encKeptVisitInput
       fun x => (encNativePairedChild x).length :=
   (budget_optionGetD ⟨0, 0, 0⟩
     (budget_query (PairedChild.nativeContext_inSpace m K))).of_enc_eq fun _ => rfl
+
+private def forwardQuery (child : PairedChild m K) : KeptVisitInput :=
+  ⟨child.row.clock, groups child.row.clock - 1, child.port.val⟩
+
+private theorem forwardQuery_space :
+    ComputableInSpace (forwardQuery (m := m) (K := K)) encNativePairedChild encKeptVisitInput
+      fun x => (encNativePairedChild x).length := by
+  let e := encNativePairedChild (m := m) (K := K)
+  have input := budget_id (enc := e) (.refl _)
+  have clock := encNativeRowCall_clock_budget (encNativePairedChild_row_budget input)
+  have group := budget_natSub (budget_groupCount (budget_unaryToNat clock)) (budget_const 1)
+  have port := budget_finite (encC := encNat) Fin.val (encNativePairedChild_port_budget input)
+  exact encKeptVisitInput_mk_budget clock group port
+
+/-- Resolve the forward child's outgoing port on the common stack. The existing
+ordinal route supplies group retention tests at the live source. -/
+def forwardAddressOnStack :
+    RawProc (encNativePairedChild (m := m) (K := K)) er ei (encOption encTerminalFrame) :=
+  let e := encNativePairedChild (m := m) (K := K)
+  let scan := TerminalFrame.resolveKeptProc m walk capacity N
+  let k := scan.raw.comap forwardQuery forwardQuery_space
+  let ask := budget_comp_linear (childGuardRequest_space (K := K) rowCall hcall)
+    (snd e (encOption TerminalFrame.encOrdinalRequest))
+  (k.mapAnswers (some ∘ childGuardReply rowReply) id
+    (budget_optionSome (childGuardReply_space rowReply hreply)) (budget_id (.refl _))).mapAsk
+    (childGuardRequest rowCall ∘ Prod.snd) ask
+
+/-- The forward scan starts from the actual motion port. An undo can supply
+a different port from the original row's request. -/
+theorem forwardAddressOnStack_runsTo {S : Type} (child : PairedChild m K)
+    (reply : Call Q K → S → StackReply B K × S) (s : S) (out : Option TerminalFrame × S) :
+    let k := forwardAddressOnStack (m := m) (K := K) rowCall hcall rowReply hreply walk N
+    let query : KeptVisitInput := ⟨child.row.clock, groups child.row.clock - 1, child.port.val⟩
+    let oracle := fun r live =>
+      (reply (.inl (rowCall (.inr (.inl r)))) live).map (childGuardReply rowReply) id
+    (((TerminalFrame.resolveKeptProc m walk capacity N).script query).run oracle s = out) →
+    k.RunsTo child reply (k.start child, none) s out := by
+  intro k query oracle result
+  let scan := TerminalFrame.resolveKeptProc m walk capacity N
+  let view := scan.raw.comap (forwardQuery (m := m) (K := K)) forwardQuery_space
+  have h := scan.runsTo_raw query oracle s
+  rw [result] at h
+  have localRun := RawProc.RunsTo.comap forwardQuery_space (x' := child) h
+  have tagged := RawProc.RunsTo.mapAnswers (p := view)
+    (decode := some ∘ childGuardReply rowReply) (encode := id)
+    (hdecode := budget_optionSome (childGuardReply_space rowReply hreply))
+    (hencode := budget_id (.refl _)) (c := (view.start child, none))
+    (oracle' := fun r => reply (childGuardRequest rowCall r)) localRun (fun _ _ => ⟨rfl, rfl⟩)
+  exact RawProc.RunsTo.mapAsk
+    (budget_comp_linear (childGuardRequest_space (K := K) rowCall hcall)
+      (snd encNativePairedChild _)) tagged
 
 include hcall hreply in
 private def backwardOrdinalProc :
@@ -717,21 +770,21 @@ local notation "ef" => encSum (RawProc.enc tour) (RawProc.enc ord)
 local notation "eo" => encFinite (ProductVisit.Answer K Bool)
 
 private def beginOrdinal (child : PairedChild m K) (f : TerminalFrame) :=
-  (ord).again (backwardQuery child, f) none none
+  (ord).again (childQuery child, f) none none
 
 include hcall hreply in
 private theorem beginOrdinal_space :
     let e := encPair ec encTerminalFrame
     ComputableInSpace (fun x => beginOrdinal rowCall hcall rowReply hreply walk N x.1 x.2)
       e (encProcViewOutput (ord).enc er eo) fun x => (e x).length := by
-  let arg := budget_prod (budget_comp_linear backwardQuery_space (fst ec encTerminalFrame))
+  let arg := budget_prod (budget_comp_linear childQuery_space (fst ec encTerminalFrame))
     (snd ec encTerminalFrame)
   exact budget_comp_linear (RawProc.again_space ord)
     (budget_prod (budget_prod arg (budget_const none)) (budget_const none))
 
 include hcall hreply in
 private def resumeOrdinal (child : PairedChild m K) (z : (ord).Z) (ans : Option (StackReply B K)) :=
-  let parameters := TerminalFrame.ordinalResumeInput m walk capacity N (backwardQuery child) z
+  let parameters := TerminalFrame.ordinalResumeInput m walk capacity N (childQuery child) z
   (ord).view (parameters, z, ans)
 
 include hcall hreply in
@@ -742,7 +795,7 @@ private theorem resumeOrdinal_space :
   intro e
   let regs := snd ec (encPair (ord).enc (encOption ei))
   have params := budget_comp_linear (TerminalFrame.ordinalResumeInput_space m walk capacity N)
-    (budget_prod (budget_comp_linear backwardQuery_space (fst ec _)) regs.fst')
+    (budget_prod (budget_comp_linear childQuery_space (fst ec _)) regs.fst')
   exact budget_comp_linear (ord).view_space (budget_prod params regs)
 
 private def backwardJoinView
@@ -810,7 +863,7 @@ def backwardPortProc : RawProc ec er ei eo where
   view := backwardJoinView rowCall hcall rowReply hreply walk N tour
   Saves child z r := match z with
     | .inl z => tour.Saves child z r
-    | .inr z => ∃ f, (ord).Saves (backwardQuery child, f) z r
+    | .inr z => ∃ f, (ord).Saves (childQuery child, f) z r
   start_space := budget_sumInl tour.start_space
   view_space := backwardJoinView_space rowCall hcall rowReply hreply walk N tour
 
@@ -819,12 +872,12 @@ local notation "joined" => backwardPortProc rowCall hcall rowReply hreply walk N
 include hcall hreply in
 private theorem resumeOrdinal_eq (child : PairedChild m K) (f : TerminalFrame)
     {z : (ord).Z} {prior : Call Q K}
-    (hs : (ord).Saves (backwardQuery child, f) z prior) (ans : Option (StackReply B K)) :
+    (hs : (ord).Saves (childQuery child, f) z prior) (ans : Option (StackReply B K)) :
     resumeOrdinal rowCall hcall rowReply hreply walk N child z ans =
-      (ord).view ((backwardQuery child, f), z, ans) := by
+      (ord).view ((childQuery child, f), z, ans) := by
   let k := TerminalFrame.ordinalProc m walk capacity N
   obtain ⟨r, hr, _⟩ := hs
-  have he := TerminalFrame.ordinalResumeInput_view m walk capacity N (backwardQuery child) f
+  have he := TerminalFrame.ordinalResumeInput_view m walk capacity N (childQuery child) f
     hr (ans.bind (some ∘ childGuardReply rowReply))
   unfold resumeOrdinal backwardOrdinalProc
   dsimp only [RawProc.mapAsk, RawProc.mapAnswers, Prod.snd, Function.comp_apply, Proc.raw]
@@ -834,8 +887,8 @@ include hcall hreply in
 private theorem runResumedOrdinal {S : Type} (child : PairedChild m K) (f : TerminalFrame)
     (reply : Call Q K → S → StackReply B K × S)
     {c : (ord).Z × Option (StackReply B K)} {s : S} {out : ProductVisit.Answer K Bool × S}
-    {prior : Call Q K} (hs : (ord).Saves (backwardQuery child, f) c.1 prior)
-    (h : (ord).RunsTo (backwardQuery child, f) reply c s out) :
+    {prior : Call Q K} (hs : (ord).Saves (childQuery child, f) c.1 prior)
+    (h : (ord).RunsTo (childQuery child, f) reply c s out) :
     (joined).RunsTo child reply (.inr c.1, c.2) s out := by
   induction h generalizing prior with
   | ret hv =>
@@ -845,7 +898,7 @@ private theorem runResumedOrdinal {S : Type} (child : PairedChild m K) (f : Term
     rfl
   | @ask c s z req out hv hnext _ ih =>
     have save : (joined).Saves child (Sum.inr z) req := by
-      change ∃ f, (ord).Saves (backwardQuery child, f) z req
+      change ∃ f, (ord).Saves (childQuery child, f) z req
       exact ⟨f, hnext⟩
     refine .ask ?_ save (ih hnext)
     simp only [backwardPortProc, backwardJoinView,
@@ -857,7 +910,7 @@ private def finishOrdinal {S : Type} (child : PairedChild m K)
     Option TerminalFrame × S → Prop
   | (none, middle) => out = (backwardOrdinalReply K none, middle)
   | (some f, middle) =>
-    (ord).RunsTo (backwardQuery child, f) reply ((ord).start (backwardQuery child, f), none)
+    (ord).RunsTo (childQuery child, f) reply ((ord).start (childQuery child, f), none)
       middle out
 
 include hcall hreply in
@@ -876,8 +929,8 @@ private theorem runBackwardThenOrdinal {S : Type} (child : PairedChild m K)
       rw [hnext]
       exact .ret (by simp only [backwardPortProc, backwardJoinView, hv])
     | some f =>
-      change (ord).RunsTo (backwardQuery child, f) reply
-        ((ord).start (backwardQuery child, f), none) s out at hnext
+      change (ord).RunsTo (childQuery child, f) reply
+        ((ord).start (childQuery child, f), none) s out at hnext
       cases hnext with
       | ret ho =>
         refine .ret ?_
@@ -886,7 +939,7 @@ private theorem runBackwardThenOrdinal {S : Type} (child : PairedChild m K)
         rfl
       | @ask _ _ z req _ ho hoSave more =>
         have save : (joined).Saves child (Sum.inr z) req := by
-          change ∃ f, (ord).Saves (backwardQuery child, f) z req
+          change ∃ f, (ord).Saves (childQuery child, f) z req
           exact ⟨f, hoSave⟩
         refine .ask ?_ save
           (runResumedOrdinal rowCall hcall rowReply hreply walk N tour child f reply hoSave more)
