@@ -2489,15 +2489,35 @@ example :
       | .inr (.inl (.step (.source o [some i]))), x =>
         if i = 2 then (Stack.motionReply (some (.inr (.motion (.source o)))), x + 7)
         else (Stack.motionReply none, x)
+      | .inr (.inl (.pre (.motion (.source o)) (.entry (some i)))), x =>
+        if i = 2 then (Stack.motionReply (some (.inr (.source o [some i]))), x - 7)
+        else (Stack.motionReply none, x)
       | _, x => (Stack.motionReply none, x)
+    let inner : SourceRecord 3 := ⟨⟨1, 13⟩, none⟩
+    let outer : SourceRecord 3 := ⟨⟨0, 4⟩, some 2⟩
+    let descend :
+        Stack.DescentCall (OrdinalStack.Request 3) 3 → ℕ →
+          Stack.DescentReply (OrdinalStack.Reply 3) 3 × ℕ
+      | .inl q, x => (reply (some 4) q x).map Sum.inl id
+      | .inr (some f), x =>
+        if f = outer.terminal then (.inr ⟨[inner], none⟩, x + 5)
+        else (.inr ⟨[], none⟩, x)
+      | .inr none, x => (.inr ⟨[], none⟩, x)
+    let body := Stack.sourceDescentOnStack id (budget_id (.refl _)) some
+      (budget_optionSome (budget_id (.refl _))) 0 1
+    let undo := Stack.restoreSourceRecordOnStack
+      (eq := OrdinalStack.encRequest 3) (eb := OrdinalStack.encReply 3) (K := 3)
     let k := Stack.prepareSourceOnStack id (budget_id (.refl _)) some
       (budget_optionSome (budget_id (.refl _))) 0 1
     k.RunsTo child (reply (some 4)) (k.start child, none) 4 (some (.inr ⟨⟨0, 4⟩, some 2⟩), 11) ∧
       k.RunsTo child (reply (some 8)) (k.start child, none) 4 (some (.inl ⟨0, 8⟩), 4) ∧
-      k.RunsTo child (reply none) (k.start child, none) 4 (none, 4) := by
-  intro child reply k
-  constructor
-  · have run := Stack.prepareSourceOnStack_runsTo id (budget_id (.refl _)) some
+      k.RunsTo child (reply none) (k.start child, none) 4 (none, 4) ∧
+      body.RunsTo child descend (body.start child, none) 4 (⟨[inner, outer], none⟩, 16) ∧
+      undo.RunsTo outer (reply (some 4)) (undo.start outer, none) 11 (true, 4) := by
+  intro child reply inner outer descend body undo k
+  have productRun : k.RunsTo child (reply (some 4)) (k.start child, none) 4
+      (some (.inr outer), 11) := by
+    have run := Stack.prepareSourceOnStack_runsTo id (budget_id (.refl _)) some
       (budget_optionSome (budget_id (.refl _))) 0 1 child (reply (some 4)) 4 (some ⟨0, 4⟩)
       rfl (by decide +kernel)
     have kind : (DescriptorTerminal.kindAt 3 4).isSome = true := by decide +kernel
@@ -2506,13 +2526,32 @@ example :
         4 = (some (some 2), 11) := by decide +kernel
     simp only [Stack.selectedEntryResult, kind, ↓reduceIte, entry, Option.map_some] at run
     exact run
-  · constructor
-    · have run := Stack.prepareSourceOnStack_runsTo id (budget_id (.refl _)) some
-        (budget_optionSome (budget_id (.refl _))) 0 1 child (reply (some 8)) 4 (some ⟨0, 8⟩)
-        rfl (by decide +kernel)
-      have kind : (DescriptorTerminal.kindAt 3 8).isSome = false := by decide +kernel
-      simp only [Stack.selectedEntryResult, kind, Bool.false_eq_true, ↓reduceIte] at run
-      exact run
-    · exact Stack.prepareSourceOnStack_runsTo id (budget_id (.refl _)) some
-        (budget_optionSome (budget_id (.refl _))) 0 1 child (reply none) 4 none
-        rfl (by decide +kernel)
+  refine ⟨productRun, ?_, ?_, ?_, ?_⟩
+  · have run := Stack.prepareSourceOnStack_runsTo id (budget_id (.refl _)) some
+      (budget_optionSome (budget_id (.refl _))) 0 1 child (reply (some 8)) 4 (some ⟨0, 8⟩)
+      rfl (by decide +kernel)
+    have kind : (DescriptorTerminal.kindAt 3 8).isSome = false := by decide +kernel
+    simp only [Stack.selectedEntryResult, kind, Bool.false_eq_true, ↓reduceIte] at run
+    exact run
+  · exact Stack.prepareSourceOnStack_runsTo id (budget_id (.refl _)) some
+      (budget_optionSome (budget_id (.refl _))) 0 1 child (reply none) 4 none
+      rfl (by decide +kernel)
+  · have ordinary : (fun q x => (descend (.inl q) x).map Stack.motionDuringDescent id) =
+        reply (some 4) := by
+      funext q x
+      change ((reply (some 4) q x).map Sum.inl id).map Stack.motionDuringDescent id = _
+      cases reply (some 4) q x
+      rfl
+    have run := Stack.sourceDescentOnStack_runsTo id (budget_id (.refl _)) some
+      (budget_optionSome (budget_id (.refl _))) 0 1 child descend 4 11 (some (.inr outer))
+    have entered := run (by rw [ordinary]; exact productRun) rfl
+    have hchild : descend (.inr (some outer.terminal)) 11 = (.inr ⟨[inner], none⟩, 16) := by
+      change (if outer.terminal = outer.terminal then (Sum.inr ⟨[inner], none⟩, 11 + 5)
+        else (Sum.inr ⟨[], none⟩, 11) : Stack.DescentReply (OrdinalStack.Reply 3) 3 × ℕ) = _
+      rw [ite_eq_left rfl]
+    have result : Stack.sourceDescentResult (some (.inr outer)) descend 11 =
+        (⟨[inner, outer], none⟩, 16) := by
+      rw [Stack.sourceDescentResult, hchild]
+      rfl
+    rwa [result] at entered
+  · exact Stack.restoreSourceRecordOnStack_runsTo outer (reply (some 4)) 11

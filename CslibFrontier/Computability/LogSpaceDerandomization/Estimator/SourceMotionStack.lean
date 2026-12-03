@@ -1111,6 +1111,277 @@ theorem prepareSourceOnStack_charge :
         omega
       exact pay.trans (chargeEntry f bound)
 
+/-- Source preparation can ask for ordinary guarded motion or prepare at a
+terminal child. A child request carries just the selected record address. -/
+abbrev DescentCall (Q : Type) (K : ℕ) := Call Q K ⊕ Option TerminalFrame
+
+/-- Frame an ordinary request or an optional child address for source preparation. -/
+abbrev encDescentCall {Q : Type} (eq : Q ↪ List Bool) (K : ℕ) :=
+  encSum (encCall eq K) (encOption encTerminalFrame)
+
+/-- Source preparation reuses motion replies and receives the child's entered records. -/
+abbrev DescentReply (B : Type) (K : ℕ) := StackReply B K ⊕ SourcePreparation K
+
+/-- Tag a motion reply or a source preparation result. -/
+abbrev encDescentReply {B : Type} (eb : B ↪ List Bool) (K : ℕ) :=
+  encSum (encStackReply eb K) (encSourcePreparation (K := K))
+
+private def emptyPreparation (K : ℕ) : SourcePreparation K := ⟨[], none⟩
+
+/-- Decode an ordinary reply, treating a child history as a rejected motion. -/
+def motionDuringDescent {B : Type} {K : ℕ} : DescentReply B K → StackReply B K :=
+  Sum.elim id fun _ => motionReply none
+
+private theorem motionDuringDescent_space {B : Type} (eb : B ↪ List Bool) (K : ℕ) :
+    ComputableInSpace motionDuringDescent (encDescentReply eb K) (encStackReply eb K)
+      fun r => (encDescentReply eb K r).length :=
+  sumElim (budget_id (.refl _)) (budget_const (motionReply none))
+
+private def childPreparation {B : Type} {K : ℕ} : DescentReply B K → SourcePreparation K :=
+  Sum.elim (fun _ => emptyPreparation K) id
+
+private theorem childPreparation_space {B : Type} (eb : B ↪ List Bool) (K : ℕ) :
+    ComputableInSpace childPreparation (encDescentReply eb K) encSourcePreparation
+      fun r => (encDescentReply eb K r).length :=
+  sumElim (budget_const (emptyPreparation K)) (budget_id (.refl _))
+
+private def descentAddress (ready : Option (TerminalFrame ⊕ SourceRecord K)) :
+    Option TerminalFrame :=
+  ready.bind (Sum.elim (fun _ => none) fun r => some r.terminal)
+
+private theorem descentAddress_space (K : ℕ) :
+    ComputableInSpace (descentAddress (K := K)) (encPreparedSource K) (encOption encTerminalFrame)
+      fun r => (encPreparedSource K r).length := by
+  let f := encSourceRecord_terminal_budget (budget_id (enc := encSourceRecord (K := K)) (.refl _))
+  refine (optionElim none (sumElim (budget_const none) (budget_optionSome f))).of_enc_eq ?_
+  rintro (_ | (_ | _)) <;> rfl
+
+private def finishDescent (ready : Option (TerminalFrame ⊕ SourceRecord K))
+    (child : SourcePreparation K) : SourcePreparation K :=
+  match ready with
+  | none => emptyPreparation K
+  | some (.inl leaf) => ⟨[], some leaf⟩
+  | some (.inr r) => child.addOuter r
+
+private theorem finishDescent_space (K : ℕ) :
+    let e := encPair (encPreparedSource K) (encSourcePreparation (K := K))
+    ComputableInSpace (fun x => finishDescent x.1 x.2) e encSourcePreparation
+      fun r => (e r).length := by
+  intro e
+  let es := encSourcePreparation (K := K)
+  let er' := encSourceRecord (K := K)
+  have leaf := encSourcePreparation_mk_budget (budget_const (encB := encList er') [])
+    (budget_optionSome (snd es encTerminalFrame))
+  have entered := SourcePreparation.addOuter_inSpace K
+  have branch := sumElimSnd leaf entered
+  have h := optionElimSnd (budget_const (encIn := es) (emptyPreparation K)) branch
+  exact (budget_comp_linear h (budget_prod (snd (encPreparedSource K) es)
+    (fst (encPreparedSource K) es))).of_enc_eq fun ⟨r, child⟩ => by
+      rcases r with _ | (_ | _) <;> rfl
+
+private def advanceSourceProc :
+    Proc (encPreparedSource K) (encDescentCall eq K) (encDescentReply eb K)
+      (encSourcePreparation (K := K)) :=
+  let ready := encPreparedSource K
+  let reply := encDescentReply eb K
+  let address := descentAddress_space K
+  let read := budget_comp_linear (childPreparation_space eb K) (snd ready reply)
+  let p : Proc ready (encDescentCall eq K) reply encSourcePreparation :=
+    Proc.ask (fun f => Sum.inr (descentAddress f)) (childPreparation ∘ Prod.snd)
+      (budget_sumInr (encB := er) address) read
+  (p.guard (emptyPreparation K) (budget_optionIsSome address)).map
+    (fun x => finishDescent x.1 x.2) (finishDescent_space K)
+
+private def beginDescentProc :
+    Proc (encNativePairedChild (m := m) (K := K)) (encDescentCall eq K) (encDescentReply eb K)
+      (encPreparedSource K) :=
+  let p := prepareSourceProc (m := m) (K := K) rowCall hcall rowReply hreply walk N
+  let ep := encNativePairedChild (m := m) (K := K)
+  (p.mapAsk (fun x => Sum.inl x.2)
+    (budget_sumInl (encC := encOption encTerminalFrame) (snd ep er))).mapAns
+    motionDuringDescent (motionDuringDescent_space eb K)
+
+private def sourceDescentProc :
+    Proc (encNativePairedChild (m := m) (K := K)) (encDescentCall eq K) (encDescentReply eb K)
+      (encSourcePreparation (K := K)) :=
+  let p := beginDescentProc rowCall hcall rowReply hreply walk N
+  let ep := encNativePairedChild (m := m) (K := K)
+  let next := (advanceSourceProc (eq := eq) (eb := eb) (K := K)).comap Prod.snd
+    (snd ep (encPreparedSource K))
+  p.seq next (.inl (sourceCall .nop))
+
+/-- Source preparation's recursive body. It enters the chosen record, calls
+the replayed child, and appends the parent's record when the child returns. The
+cursor stays at the end of the descent while the history is assembled. -/
+def sourceDescentOnStack :
+    RawProc (encNativePairedChild (m := m) (K := K)) (encDescentCall eq K) (encDescentReply eb K)
+      (encSourcePreparation (K := K)) :=
+  (sourceDescentProc rowCall hcall rowReply hreply walk N).raw
+
+/-- Interpret the source descent after the first local lookup. A recursive
+branch retains the entered record even if the child has no exact address. -/
+@[expose] def sourceDescentResult {Q B S : Type} {K : ℕ}
+    (ready : Option (TerminalFrame ⊕ SourceRecord K))
+    (reply : DescentCall Q K → S → DescentReply B K × S) (s : S) : SourcePreparation K × S :=
+  match ready with
+  | none => (⟨[], none⟩, s)
+  | some (.inl leaf) => (⟨[], some leaf⟩, s)
+  | some (.inr r) =>
+    let child := reply (.inr (some r.terminal)) s
+    let history := child.1.elim (fun _ => ⟨[], none⟩) id
+    (history.addOuter r, child.2)
+
+private theorem advanceSourceProc_run {S : Type} (ready : Option (TerminalFrame ⊕ SourceRecord K))
+    (reply : DescentCall Q K → S → DescentReply B K × S) (s : S) :
+    ((advanceSourceProc (eq := eq) (eb := eb)).script ready).run reply s =
+      sourceDescentResult ready reply s := by
+  rw [advanceSourceProc, Proc.script_map, Script.run_bind, Proc.run_guard]
+  rcases ready with _ | (f | r)
+  · rfl
+  · rfl
+  · have guard : (descentAddress (some (Sum.inr r))).isSome = true := rfl
+    rw [ite_eq_left guard, Proc.run_ask]
+    rfl
+
+/-- The descent reuses the actual local preparation run and reads the child
+result at that run's live cursor. The only post-child operation is attaching
+the caller's record. -/
+theorem sourceDescentOnStack_runsTo {S : Type} (child : PairedChild m K)
+    (reply : DescentCall Q K → S → DescentReply B K × S) (s middle : S)
+    (ready : Option (TerminalFrame ⊕ SourceRecord K)) :
+    let k := sourceDescentOnStack (m := m) (K := K) rowCall hcall rowReply hreply walk N
+    let prepare := prepareSourceOnStack (m := m) (K := K) rowCall hcall rowReply hreply walk N
+    let ordinary := fun q live => (reply (.inl q) live).map motionDuringDescent id
+    prepare.RunsTo child ordinary (prepare.start child, none) s (ready, middle) →
+    (reply (.inl (.inr (.inl .nop))) middle).2 = middle →
+    k.RunsTo child reply (k.start child, none) s (sourceDescentResult ready reply middle) := by
+  intro k prepare ordinary h hnoop
+  let p := prepareSourceProc (m := m) (K := K) rowCall hcall rowReply hreply walk N
+  let begin := beginDescentProc (m := m) (K := K) rowCall hcall rowReply hreply walk N
+  have localRun : (p.script child).run ordinary s = (ready, middle) :=
+    (p.runsTo_raw child ordinary s).unique h
+  have initial : (begin.script child).run reply s = (ready, middle) := by
+    dsimp only [begin, beginDescentProc]
+    rw [Proc.run_mapAns _ _
+      (oracle := fun q live => (reply q live).map motionDuringDescent id) (fun _ _ => rfl)]
+    change ((p.script child).mapAsk Sum.inl).run _ s = _
+    rw [Proc.run_mapAsk Sum.inl _ (oracle := ordinary) (fun _ _ => rfl), localRun]
+  let proc := sourceDescentProc (m := m) (K := K) rowCall hcall rowReply hreply walk N
+  have run := proc.runsTo_raw child reply s
+  have outcome : (proc.script child).run reply s = sourceDescentResult ready reply middle := by
+    dsimp only [proc, sourceDescentProc]
+    rw [Proc.script_seq]
+    have hn : (reply (.inl (sourceCall .nop)) middle).2 = middle := hnoop
+    exact (Proc.run_seqScript _ _ initial hn).trans (advanceSourceProc_run ready reply middle)
+  rw [outcome] at run
+  exact run
+
+private theorem prepareSourceProc_record_res {child : PairedChild m K} {r : SourceRecord K}
+    (h : (prepareSourceProc rowCall hcall rowReply hreply walk N).Res child (some (.inr r))) :
+    r.terminal ∈ TerminalFrame.candidates m walk N (forwardQuery child) := by
+  obtain ⟨selected, scan, token, _, output⟩ := h
+  change some (.inr r) = preparedSource m selected token at output
+  have selected_eq : selected = some r.terminal := by
+    rcases selected with _ | f
+    · cases output
+    · change some (Sum.inr r : TerminalFrame ⊕ SourceRecord K) =
+        (if (DescriptorTerminal.kindAt m f.descriptor).isSome then
+          token.map (fun t => Sum.inr ⟨f, t⟩) else some (Sum.inl f)) at output
+      split at output
+      · rcases token with _ | token
+        · cases output
+        · cases output
+          rfl
+      · cases output
+  rw [selected_eq] at scan
+  exact TerminalFrame.resolveKeptProc_res (m := m) (walk := walk) (K := capacity) (N := N) scan
+
+private theorem advanceSourceProc_child {ready : Option (TerminalFrame ⊕ SourceRecord K)}
+    {z : (advanceSourceProc (eq := eq) (eb := eb) (K := K)).Z} {next : Option TerminalFrame}
+    (h : (advanceSourceProc (eq := eq) (eb := eb)).Saves ready z (.inr next)) :
+    ∃ r, ready = some (.inr r) ∧ next = some r.terminal := by
+  change (if (descentAddress ready).isSome then
+    (Sum.inr next : DescentCall Q K) = .inr (descentAddress ready) else False) at h
+  rcases ready with _ | (_ | r)
+  · cases h
+  · cases h
+  · exact ⟨r, rfl, Sum.inr.inj h⟩
+
+/-- At a recursive preparation call, the saved state contains just the caller's
+entered record. The address and port fit the slack spent by that descent. -/
+theorem sourceDescentOnStack_child_charge :
+    let k := sourceDescentOnStack (m := m) (K := K) rowCall hcall rowReply hreply walk N
+    ∃ C : ℕ, ∀ {child : PairedChild m K} {z : k.Z} {next : Option TerminalFrame},
+      k.Saves child z (.inr next) →
+      ∃ r : SourceRecord K, next = some r.terminal ∧
+        r.terminal ∈ TerminalFrame.candidates m walk N (forwardQuery child) ∧
+        (k.enc z).length + 2 * (encDescentCall eq K (.inr next)).length + 1 ≤
+          C * r.terminal.slack (forwardQuery child) := by
+  intro k
+  obtain ⟨C, hC⟩ := SourceRecord.charge m walk N K
+  refine ⟨12 * C, fun {child z next} hs => ?_⟩
+  change (sourceDescentProc rowCall hcall rowReply hreply walk N).Saves child z (.inr next) at hs
+  rcases Proc.saves_seq hs with ⟨z', h, _⟩ | ⟨ready, res, h⟩
+  · obtain ⟨_, _, eq⟩ := h
+    cases eq
+  · rcases h with ⟨eq, _⟩ | ⟨localFrame, hlocal, frame⟩
+    · cases eq
+    · obtain ⟨r, rfl, rfl⟩ := advanceSourceProc_child (eq := eq) (eb := eb) hlocal
+      have valid := prepareSourceProc_record_res rowCall hcall rowReply hreply walk N res
+      have hg : (forwardQuery child).producingGroup < groups (forwardQuery child).budget :=
+        Nat.sub_lt (Nat.succ_pos _) Nat.one_pos
+      have charge := hC hg valid
+      refine ⟨r, rfl, valid, ?_⟩
+      let advance := advanceSourceProc (eq := eq) (eb := eb) (K := K)
+      have emptyFrame : (advance.enc localFrame).length = 0 := rfl
+      change (k.enc z).length = 2 * (encPreparedSource K (some (.inr r))).length +
+        (advance.enc localFrame).length + 3 at frame
+      rw [emptyFrame] at frame
+      have wire : (encDescentCall eq K (.inr (some r.terminal))).length =
+          (encTerminalFrame r.terminal).length + 2 := rfl
+      have input : (encPreparedSource K (some (.inr r))).length =
+          (encSourceRecord r).length + 2 := rfl
+      have record : (encTerminalFrame r.terminal).length ≤ (encSourceRecord r).length :=
+        length_le_encPair_left encTerminalFrame (encOption (encFinite (Fin K)))
+          (r.terminal, r.incoming)
+      rw [frame, wire, input, Nat.mul_assoc]
+      exact (show 2 * ((encSourceRecord r).length + 2) + 0 + 3 +
+        2 * ((encTerminalFrame r.terminal).length + 2) + 1 ≤
+          12 * ((encSourceRecord r).length + 1) by omega).trans (Nat.mul_le_mul_left 12 charge)
+
+private def restoreRecordRequest (r : SourceRecord K) : Call Q K :=
+  sourceCall (selectedReturnQuery r.terminal r.incoming)
+
+private theorem restoreRecordRequest_space :
+    ComputableInSpace (restoreRecordRequest (Q := Q) (K := K)) encSourceRecord er
+      fun x => (encSourceRecord x).length :=
+  budget_sumInr (budget_sumInl (selectedReturnQuery_inSpace K))
+
+private def restoreRecordProc :
+    Proc (encSourceRecord (K := K)) er ei encBool :=
+  let read := budget_optionGetD (none : Answer K) (readMotion_space eb K)
+  let answer := budget_comp_linear (budget_optionSome read) (snd encSourceRecord ei)
+  let node := budget_comp_linear (Tour.answerNode_inSpace (encNode K)) answer
+  Proc.ask (restoreRecordRequest (Q := Q)) (fun x =>
+    (Tour.answerNode (some (decodeMotion x.2))).isSome)
+    restoreRecordRequest_space (budget_optionIsSome node)
+
+/-- Undo one entered record using its saved port at the replayed owner.
+The flag reports whether the motion returned a source node. -/
+def restoreSourceRecordOnStack :
+    RawProc (encSourceRecord (K := K)) er ei encBool :=
+  (restoreRecordProc (eq := eq) (eb := eb)).raw
+
+/-- A return request invokes exactly the source inverse at the stored port.
+Other reply tags yield the rejection flag. -/
+theorem restoreSourceRecordOnStack_runsTo {S : Type} (r : SourceRecord K)
+    (reply : Call Q K → S → StackReply B K × S) (s : S) :
+    let k := restoreSourceRecordOnStack (K := K) (eq := eq) (eb := eb)
+    let out := reply (.inr (.inl (selectedReturnQuery r.terminal r.incoming))) s
+    k.RunsTo r reply (k.start r, none) s ((Tour.answerNode (some (decodeMotion out.1))).isSome,
+      out.2) :=
+  (restoreRecordProc (eq := eq) (eb := eb)).runsTo_raw r reply s
+
 include hcall hreply in
 private def backwardOrdinalProc :
     RawProc TerminalFrame.encOrdinalInput er ei (encFinite (ProductVisit.Answer K Bool)) :=

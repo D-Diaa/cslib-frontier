@@ -3402,6 +3402,39 @@ structure SourceRecord (K : ℕ) where
 enc_structure encSourceRecord : SourceRecord K where
   terminal : encTerminalFrame, incoming : (encOption (encFinite (Fin K)))
 
+/-- The records crossed during source preparation, stored innermost first, and
+the exact address if one was found. A failed descent still returns its entered
+records so the caller can restore the cursor. -/
+structure SourcePreparation (K : ℕ) where
+  /-- Enclosing records whose entry motions were taken. -/
+  records : List (SourceRecord K)
+  /-- The selected leaf at the final cursor. -/
+  exact : Option TerminalFrame
+
+/-- Frame the list of entered records before the optional exact descriptor. -/
+enc_structure encSourcePreparation : SourcePreparation K where
+  records : (encList (encSourceRecord (K := K))), exact : (encOption encTerminalFrame)
+
+/-- Attach the record of an enclosing entry to the child's history. -/
+@[expose] def SourcePreparation.addOuter (s : SourcePreparation K) (r : SourceRecord K) :
+    SourcePreparation K :=
+  { s with records := s.records ++ [r] }
+
+/-- Attaching an enclosing record preserves the exact address and requires space
+linear in the two encoded inputs. -/
+theorem SourcePreparation.addOuter_inSpace (K : ℕ) :
+    let e := encPair (encSourcePreparation (K := K)) (encSourceRecord (K := K))
+    ComputableInSpace (fun x => x.1.addOuter x.2) e encSourcePreparation
+      fun x => (e x).length := by
+  intro e
+  have result := fst (encSourcePreparation (K := K)) (encSourceRecord (K := K))
+  have frames := encSourcePreparation_records_budget result
+  have last := budget_cons (snd (encSourcePreparation (K := K)) (encSourceRecord (K := K)))
+    (budget_const [])
+  have append := frames.append last (fun x => encList_append _ x.1.records [x.2])
+  have append' := append.weaken (.add (.refl _) (.refl _))
+  exact encSourcePreparation_mk_budget append' (encSourcePreparation_exact_budget result)
+
 /-- The extra midpoint index has bounded size, so the complete source record is charged
 to the same clock decrease as the selected terminal record. -/
 theorem SourceRecord.charge (m walk N K : ℕ) :
@@ -3438,6 +3471,42 @@ noncomputable def enterSourceStack (p : EstimatorParams) (rounds N : ℕ) (root 
     let u ← enterSourceStack p rounds N root left older x
     let move ← record.terminal.sourceEntry p rounds N parent left u
     if move.1 = record.incoming then some move.2 else none
+
+/-- An entered source record selects the same shorter child through ordinary
+request replay. The live cursor is already the input to this reconstructed row. -/
+theorem SourceRecord.scope_child (capacity : ℕ) (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+    (r : SourceRecord K) {row : Row m} {x y : ℕ} (hrow : root.row = some row)
+    (hentry : r.terminal.sourceEntry p rounds N root left x = some (r.incoming, y)) :
+    ∃ call : Desc.TerminalReadCall m, r.terminal.read p rounds N root = some call ∧
+      (TerminalFrame.scopeRequests capacity m [r.terminal]).foldr
+        (fun q c => Context.step p rounds N c q) root =
+          {root with row := some (Row.ofCall call.row)} ∧
+      call.row.clock + r.terminal.slack row.query ≤ row.query.budget := by
+  obtain ⟨call, hcall, clock⟩ := TerminalFrame.sourceEntry_child p rounds N hrow hentry
+  have replay := TerminalFrame.replay_cons_of_read p rounds N root (frames := []) rfl hcall
+  exact ⟨call, hcall, TerminalFrame.scopeRequests_replay capacity p rounds N root replay, clock⟩
+
+/-- A child history followed from the live child cursor is the history
+obtained by appending the caller's entered record on the outside. -/
+theorem SourceRecord.enter_append (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    (left : RowCallData m → ℕ → Option (Fin K × ℕ)) (r : SourceRecord K)
+    (inner : List (SourceRecord K)) {call : Desc.TerminalReadCall m} {x y : ℕ}
+    (hcall : r.terminal.read p rounds N root = some call)
+    (hentry : r.terminal.sourceEntry p rounds N root left x = some (r.incoming, y)) :
+    enterSourceStack p rounds N root left (inner ++ [r]) x =
+      enterSourceStack p rounds N {root with row := some (Row.ofCall call.row)} left inner y := by
+  have replay : TerminalFrame.replay p rounds N root [r.terminal] =
+      some {root with row := some (Row.ofCall call.row)} :=
+    TerminalFrame.replay_cons_of_read p rounds N root (frames := []) rfl hcall
+  induction inner with
+  | nil =>
+    simp only [List.nil_append, enterSourceStack, List.map_nil, TerminalFrame.replay,
+      List.foldr_nil, bind, Option.bind_some, hentry, ↓reduceIte]
+  | cons f inner ih =>
+    simp only [List.cons_append, enterSourceStack, List.map_append, List.map_singleton,
+      TerminalFrame.replay_append_of_some p rounds N root (inner.map SourceRecord.terminal) replay,
+      ih]
 
 /-- Return from the exact source to the outermost row, consuming the stored inverse
 indices from the innermost move out. -/
@@ -3476,6 +3545,29 @@ theorem enterSourceStack_eq_some_iff (p : EstimatorParams) (rounds N : ℕ)
       exact ⟨parent, hp, u, ih.mpr hu, (r.incoming, y),
         (r.terminal.sourceEntry_eq_some_iff p rounds N parent left back inverse).mpr hlocal,
         rfl, rfl⟩
+
+/-- Undo the innermost entered record in the context reconstructed from the
+pending outer suffix. The shorter suffix still describes the remaining path
+back to the original source. -/
+theorem SourceRecord.unwind_head (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+    (back : RowCallData m → Fin K → ℕ → Option ℕ)
+    (inverse : ∀ row x y i, left row x = some (i, y) ↔ back row i y = some x)
+    (r : SourceRecord K) (older : List (SourceRecord K)) {x y : ℕ}
+    (h : enterSourceStack p rounds N root left (r :: older) x = some y) :
+    ∃ parent u,
+      TerminalFrame.replay p rounds N root (older.map SourceRecord.terminal) = some parent ∧
+      r.terminal.sourceReturn p rounds N parent back r.incoming y = some u ∧
+      enterSourceStack p rounds N root left older x = some u := by
+  have recover :=
+    (enterSourceStack_eq_some_iff p rounds N root left back inverse (r :: older)).mp h
+  change ((TerminalFrame.replay p rounds N root (older.map SourceRecord.terminal)).bind
+    fun parent => (r.terminal.sourceReturn p rounds N parent back r.incoming y).bind
+      (recoverSourceStack p rounds N root back older)) = some x at recover
+  obtain ⟨parent, replay, rest⟩ := Option.bind_eq_some_iff.mp recover
+  obtain ⟨u, undo, rest⟩ := Option.bind_eq_some_iff.mp rest
+  exact ⟨parent, u, replay, undo,
+    (enterSourceStack_eq_some_iff p rounds N root left back inverse older).mpr rest⟩
 
 /-- Run the source check of a direct or copy record at the live cursor. Rejection, including
 a product sent to the local path, preserves that cursor. -/
@@ -4186,6 +4278,40 @@ theorem TerminalFrame.replay_charge (p : EstimatorParams) (rounds N : ℕ) :
           Context.query, Option.map_some, Option.getD_some, Row.ofCall]
         omega
 
+
+private theorem SourceRecord.list_length_le (rs : List (SourceRecord K)) :
+    (encList encSourceRecord rs).length ≤
+      (2 * K + 7) * (encList encTerminalFrame (rs.map SourceRecord.terminal)).length := by
+  induction rs with
+  | nil => simp
+  | cons r rs ih =>
+    have tag : (encOption (encFinite (Fin K)) r.incoming).length ≤ K + 1 := by
+      cases h : r.incoming with
+      | none => simp
+      | some t =>
+        have ht := length_encFinite_lt t
+        rw [Nat.card_fin] at ht
+        exact Nat.succ_le_succ ht.le
+    simp only [List.map_cons, encList_cons, List.length_append, length_frame,
+      encSourceRecord_apply, encSourceRecordFields, length_encPair, Nat.mul_add,
+      Nat.add_mul, Nat.mul_assoc] at ⊢
+    rw [Nat.add_mul, Nat.mul_assoc] at ih
+    omega
+
+/-- The encoded records and inverse tokens fit the spent portion of the root
+clock. As records are consumed, the outer suffix is charged to that suffix's
+replay depth. -/
+theorem SourceRecord.replay_charge (p : EstimatorParams) (rounds N K : ℕ) :
+    ∃ C : ℕ, ∀ {root target : Context m} {rs : List (SourceRecord K)},
+      root.ValidGroup →
+      TerminalFrame.replay p rounds N root (rs.map SourceRecord.terminal) = some target →
+      (encList encSourceRecord rs).length + C * (target.query.getD ⟨0, 0, 0⟩).budget ≤
+        C * (root.query.getD ⟨0, 0, 0⟩).budget := by
+  obtain ⟨C, hC⟩ := TerminalFrame.replay_charge (m := m) p rounds N
+  refine ⟨(2 * K + 7) * C, fun {root target rs} valid replay => ?_⟩
+  have pay := Nat.mul_le_mul_left (2 * K + 7) (hC valid replay).2.2
+  rw [Nat.mul_add, ← Nat.mul_assoc, ← Nat.mul_assoc] at pay
+  exact (Nat.add_le_add_right (list_length_le rs) _).trans pay
 
 private theorem TerminalFrame.stack_charge (p : EstimatorParams) (rounds N : ℕ) :
     ∃ C D : ℕ, ∀ {root : Context m} {stack : List TerminalFrame},
@@ -10620,6 +10746,21 @@ def selectedEntryQuery (f : TerminalFrame) (token : Option (Fin K)) : Query K :=
 /-- Reverse a successful entry of the selected record with its returned port. -/
 def selectedReturnQuery (f : TerminalFrame) (token : Option (Fin K)) : Query K :=
   .pre (atSource (entryOrigin f) []) (.entry token)
+
+/-- Reconstruct an inverse request from the compact entered record and its
+saved port in linear space in the record encoding. -/
+theorem selectedReturnQuery_inSpace (K : ℕ) :
+    let e := encSourceRecord (K := K)
+    ComputableInSpace (fun r => selectedReturnQuery r.terminal r.incoming) e (encQuery K)
+      fun x => (e x).length := by
+  intro e
+  have input := budget_id (enc := e) (.refl _)
+  have f := encSourceRecord_terminal_budget input
+  have origin := encExactOrigin_mk_budget (budget_cons f (budget_const [])) (budget_const ⟨0, 0⟩)
+  have node := encNode_motion_inSpace K (TerminalTour.encNode_source_inSpace origin)
+  have token := encCandidate_entry_inSpace K (encSourceRecord_incoming_budget input)
+  exact (encQuery_pre_inSpace K node token).weaken
+    ⟨8, fun x => by dsimp only [e]; omega⟩
 
 private theorem selectedEntryQuery_inSpace (K : ℕ) :
     let ei := encPair encTerminalFrame (encFinite (Option (Fin K)))
