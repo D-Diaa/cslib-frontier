@@ -96,6 +96,7 @@ in its producing group. The comparison requests validity and individual catalyti
   `TerminalTour.view_inSpace` runs the controller with an indexed predecessor search.
   `TerminalTour.budget_oracle` implements its leaf requests in the common register budget,
   and `TerminalTour.frame_charge` bounds the framed state by the initial clock.
+  `TerminalTour.tally_inSpace` computes the saturated count through the shared evaluator.
 * `ContributionStack.system_previous_value` resolves the previous ordinal or default
   on the shared stack. `ContributionStack.system_clamped_value` evaluates the default
   or resolves a retained ordinal and clamps the selected update.
@@ -5167,6 +5168,28 @@ private theorem completeResult_eq_some_iff {move : Option (ℕ × List TerminalF
     rcases pair with ⟨y, stack⟩
     simp [completeResult, and_comm, eq_comm]
 
+/-- Terminal tour control depends only on the stored root and the number of incoming
+ports. The leaf oracle supplies the input-dependent moves. -/
+def control (p : EstimatorParams) (rounds N ports : ℕ) (root : Context m)
+    (marked : ExactOrigin → Bool) : Tour.Control Node Candidate (Option Query) Answer where
+  cands := candidates p rounds N ports root
+  idx
+    | .source _ => .source
+    | .arrived origin q => .arrival origin.leaf q
+    | .complete frames => .completion (frames.headD ⟨0, 0⟩)
+  mark
+    | .source o => marked o
+    | _ => false
+  final
+    | .complete [] => true
+    | _ => false
+  out := id
+  nop := none
+  ask := fun k i => some ⟨k, some i⟩
+  got := fun _ _ => Tour.answerNode
+  askUp := fun k => some ⟨k, none⟩
+  gotUp := fun _ => Tour.answerNode
+
 section Graph
 variable {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α)
   (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
@@ -5192,36 +5215,20 @@ selects exact origins. The two forward steps separate the cursor move from compl
 so the incoming port is available to the inverse candidate search. -/
 noncomputable def graph (marked : ExactOrigin → Bool) :
     Tour ℕ Node Candidate (Option Query) Answer where
-  cands := candidates p rounds N F.dIn root
-  idx
-    | .source _ => .source
-    | .arrived origin q => .arrival origin.leaf q
-    | .complete frames => .completion (frames.headD ⟨0, 0⟩)
-  mark
-    | .source o => marked o
-    | _ => false
-  final
-    | .complete [] => true
-    | _ => false
-  out := id
-  nop := none
-  ask := fun k i => some ⟨k, some i⟩
-  got := fun _ _ => Tour.answerNode
-  askUp := fun k => some ⟨k, none⟩
-  gotUp := fun _ => Tour.answerNode
+  toControl := control p rounds N F.dIn root marked
   step := step F a p rounds N root
   pre := pre F a p rounds N root
 
 /-- The combined controller uses the indexed search in both directions. Its executable
 candidate operations agree with the list semantics, including on an absent index. -/
-theorem actWithSearch_eq (marked : ExactOrigin → Bool) (hN : 0 < N) (K : ℕ)
+theorem actWithSearch_eq (ports : ℕ) (marked : ExactOrigin → Bool) (hN : 0 < N) (K : ℕ)
     (f : Tour.Frame Node Candidate) (o : Option Answer) :
-    let t := (graph F a p rounds N root marked).toControl
-    t.actWithCandidates (fun b k => search p rounds N F.dIn root b k none)
-      (fun b k i => search p rounds N F.dIn root b k (some i)) K f o = t.act K f o := by
-  have hfirst := funext fun b => funext fun k => search_spec p rounds N F.dIn root b k none hN
+    let t := control p rounds N ports root marked
+    t.actWithCandidates (fun b k => search p rounds N ports root b k none)
+      (fun b k i => search p rounds N ports root b k (some i)) K f o = t.act K f o := by
+  have hfirst := funext fun b => funext fun k => search_spec p rounds N ports root b k none hN
   have hnext := funext fun b => funext fun k => funext fun i =>
-    search_spec p rounds N F.dIn root b k (some i) hN
+    search_spec p rounds N ports root b k (some i) hN
   dsimp only
   rw [Tour.Control.act, hfirst, hnext]
   rfl
@@ -5234,8 +5241,8 @@ private theorem budget_answerNode :
       (budget_optionSome (budget_id (enc := encNode) (.refl _)))))).of_enc_eq fun x => by
         rcases x with _ | (_ | (_ | _)) <;> rfl
 
-private theorem idx_inSpace (marked : ExactOrigin → Bool) :
-    ComputableInSpace (graph F a p rounds N root marked).idx encNode encCandidate
+private theorem idx_inSpace (ports : ℕ) (marked : ExactOrigin → Bool) :
+    ComputableInSpace (control p rounds N ports root marked).idx encNode encCandidate
       fun x => (encNode x).length := by
   let harg := encNode_arrived_payload?_inSpace
   let ef := encPair encExactOrigin encNat
@@ -5253,7 +5260,7 @@ private theorem idx_inSpace (marked : ExactOrigin → Bool) :
 
 /-- One step of the terminal controller runs in linear space in its stored parameter,
 frame and answer. Its marked-origin test is supplied by the row traversal. -/
-theorem view_inSpace {Par : Type} {encPar : Par ↪ List Bool} (depth : ℕ)
+theorem view_inSpace {Par : Type} {encPar : Par ↪ List Bool} (ports depth : ℕ)
     (initial : Par → Context m) (cap : Par → ℕ) (marked : ExactOrigin → Bool)
     (hinit : ComputableInSpace initial encPar encContext fun x => (encPar x).length)
     (hcap : ComputableInSpace cap encPar encNat fun x => (encPar x).length)
@@ -5261,18 +5268,19 @@ theorem view_inSpace {Par : Type} {encPar : Par ↪ List Bool} (depth : ℕ)
     (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
     (henv : ∀ a, (initial a).ValidEnvironment) (hgroup : ∀ a, (initial a).ValidGroup)
     (hkind : ∀ a, ∀ r ∈ (initial a).row, r.task.kind.depth rounds ≤ depth) :
-    ComputableInSpace (fun (t, f, o) => (graph F a p rounds N (initial t) marked).act (cap t) f o)
+    ComputableInSpace
+      (fun (t, f, o) => (control p rounds N ports (initial t) marked).act (cap t) f o)
       (Tour.encViewInput encPar encFrame encAnswer)
       (Tour.encViewOutput encFrame encRequest encAnswer)
       fun x => (Tour.encViewInput encPar encFrame encAnswer x).length := by
-  let g := graph F a p rounds N (default : Context m) marked
+  let g := control p rounds N ports (default : Context m) marked
   let e1 := encPair encBool encNode
   let e2 := encPair encBool (encPair encNode encCandidate)
-  let hfirst := budget_search p rounds N F.dIn depth
+  let hfirst := budget_search p rounds N ports depth
     (budget_comp_linear hinit (fst encPar e1)) (snd encPar e1).snd' (snd encPar e1).fst'
     (budget_const none) hN hdepth (fun x => henv x.1) (fun x => hgroup x.1) (fun x => hkind x.1)
   let hnextArgs := snd encPar e2
-  let hnext := budget_search p rounds N F.dIn depth
+  let hnext := budget_search p rounds N ports depth
     (budget_comp_linear hinit (fst encPar e2)) hnextArgs.snd'.fst' hnextArgs.fst'
     (budget_optionSome hnextArgs.snd'.snd')
     hN hdepth (fun x => henv x.1) (fun x => hgroup x.1) (fun x => hkind x.1)
@@ -5292,25 +5300,25 @@ theorem view_inSpace {Par : Type} {encPar : Par ↪ List Bool} (depth : ℕ)
   let hgot := budget_comp_linear budget_answerNode
     (snd encNode (encPair encCandidate (encOption encAnswer))).snd'
   let hgotUp := budget_comp_linear budget_answerNode (snd encNode (encOption encAnswer))
-  have h := Tour.actWithCandidates_inSpace g.toControl cap
-    (fun t b k => search p rounds N F.dIn (initial t) b k none)
-    (fun t b k i => search p rounds N F.dIn (initial t) b k (some i)) (fun _ => g.idx)
+  have h := Tour.actWithCandidates_inSpace g cap
+    (fun t b k => search p rounds N ports (initial t) b k none)
+    (fun t b k i => search p rounds N ports (initial t) b k (some i)) (fun _ => g.idx)
     hcap hfirst hnext hmarked hfinal (budget_id (enc := encAnswer) (.refl _))
-    (budget_comp_linear (idx_inSpace F a p rounds N (default : Context m) marked)
+    (budget_comp_linear (idx_inSpace p rounds N (default : Context m) ports marked)
       (snd encPar encNode)) hask hgot haskUp hgotUp
   refine h.of_enc_eq ?_
   rintro ⟨t, f, o⟩
   dsimp only
-  rw [← actWithSearch_eq F a p rounds N (initial t) marked hN (cap t) f o]
+  rw [← actWithSearch_eq p rounds N (initial t) ports marked hN (cap t) f o]
   rcases f with ⟨ph, ctr, tok, node, sub⟩
   cases sub <;> rfl
 
 /-- An exact node addresses an enumerated descriptor at its replayed row. An arrival
 also holds a valid incoming port. A completion only needs its stack to replay. -/
-def Legal : Node → Prop
+def Legal (p : EstimatorParams) (rounds N ports : ℕ) (root : Context m) : Node → Prop
   | .source origin => origin.leaf ∈ TerminalFrame.stackCandidates p rounds N root origin.stack
   | .arrived origin q =>
-    origin.leaf ∈ TerminalFrame.stackCandidates p rounds N root origin.stack ∧ q < F.dIn
+    origin.leaf ∈ TerminalFrame.stackCandidates p rounds N root origin.stack ∧ q < ports
   | .complete frames => TerminalFrame.Replays p rounds N root frames
 
 private theorem completion_replays {frames : List TerminalFrame} {f : TerminalFrame}
@@ -5324,33 +5332,33 @@ private def records : Node → List TerminalFrame
   | .source o | .arrived o _ => o.stack
   | .complete stack => stack
 
-private theorem replays_of_legal {k : Node} (hk : Legal F p rounds N root k) :
+private theorem replays_of_legal (ports : ℕ) {k : Node} (hk : Legal p rounds N ports root k) :
     TerminalFrame.Replays p rounds N root (records k) := by
   cases k with
   | source => exact completion_replays p rounds N root hk
   | arrived => exact completion_replays p rounds N root hk.1
   | complete => exact hk
 
-private theorem register_charge :
-    ∃ C D : ℕ, ∀ {k : Node}, root.ValidGroup → Legal F p rounds N root k →
+private theorem register_charge (ports : ℕ) :
+    ∃ C D : ℕ, ∀ {root : Context m} {k : Node}, root.ValidGroup → Legal p rounds N ports root k →
       let total := TerminalFrame.stackClock p rounds N root []
-      let port := (encNat F.dIn).length
+      let port := (encNat ports).length
       (encNode k).length ≤ 4 * (C * total) + 2 * (D * (total + 1)) + port + 5 ∧
-        ∀ i ∈ candidates p rounds N F.dIn root k,
+        ∀ i ∈ candidates p rounds N ports root k,
           (encCandidate i).length ≤ 2 * (D * (total + 1)) + port + 3 := by
   obtain ⟨C, D, hCD⟩ := TerminalFrame.stack_charge (m := m) p rounds N
-  refine ⟨C, D, fun {k} hg hk => ?_⟩
+  refine ⟨C, D, fun {root k} hg hk => ?_⟩
   let total := TerminalFrame.stackClock p rounds N root []
   let clock := TerminalFrame.stackClock p rounds N root (records k)
-  obtain ⟨hs, hc, hi⟩ := hCD hg (replays_of_legal F p rounds N root hk)
+  obtain ⟨hs, hc, hi⟩ := hCD hg (replays_of_legal p rounds N root ports hk)
   change (encList encTerminalFrame (records k)).length + C * clock ≤ C * total at hs
   have hb (f : TerminalFrame) (h : f ∈ TerminalFrame.stackCandidates p rounds N root (records k)) :
       (encTerminalFrame f).length ≤ D * (total + 1) :=
     (hi f h).trans (Nat.mul_le_mul_left D (Nat.succ_le_succ hc))
   change (encNode k).length ≤ 4 * (C * total) + 2 * (D * (total + 1)) +
-    (encNat F.dIn).length + 5 ∧
-    ∀ i ∈ candidates p rounds N F.dIn root k,
-      (encCandidate i).length ≤ 2 * (D * (total + 1)) + (encNat F.dIn).length + 3
+    (encNat ports).length + 5 ∧
+    ∀ i ∈ candidates p rounds N ports root k,
+      (encCandidate i).length ≤ 2 * (D * (total + 1)) + (encNat ports).length + 3
   constructor
   · cases k with
     | source o =>
@@ -5395,17 +5403,18 @@ private theorem register_charge :
 
 /-- A legal frame of the combined tour uses space linear in the initial table clock,
 with extra binary counters for the cap and the incoming ports. -/
-theorem frame_charge (marked : ExactOrigin → Bool) (hg : root.ValidGroup) :
-    ∃ C : ℕ, ∀ {K : ℕ} {f : Tour.Frame Node Candidate},
-      (graph F a p rounds N root marked).toControl.Legal (Legal F p rounds N root) K f →
+theorem frame_charge (ports : ℕ) (marked : ExactOrigin → Bool) :
+    ∃ C : ℕ, ∀ {root : Context m} {K : ℕ} {f : Tour.Frame Node Candidate},
+      root.ValidGroup →
+      (control p rounds N ports root marked).Legal (Legal p rounds N ports root) K f →
       (encFrame f).length ≤ 35 + 4 * (encNat (K + 1)).length +
-        3 * (encNat F.dIn).length + C * (TerminalFrame.stackClock p rounds N root [] + 1) := by
-  obtain ⟨C, D, hCD⟩ := register_charge F p rounds N root
-  refine ⟨8 * C + 6 * D, fun {K f} hf => ?_⟩
+        3 * (encNat ports).length + C * (TerminalFrame.stackClock p rounds N root [] + 1) := by
+  obtain ⟨C, D, hCD⟩ := register_charge (m := m) p rounds N ports
+  refine ⟨8 * C + 6 * D, fun {root K f} hg hf => ?_⟩
   obtain ⟨hn, hi⟩ := hCD hg hf.node
   have h := hf.length_encFrame_le encNode encCandidate _ _ hn hi
   let total := TerminalFrame.stackClock p rounds N root []
-  let port := (encNat F.dIn).length
+  let port := (encNat ports).length
   change (encFrame f).length ≤ 22 + 4 * (encNat (K + 1)).length +
     2 * (4 * (C * total) + 2 * (D * (total + 1)) + port + 5) +
     (2 * (D * (total + 1)) + port + 3) at h
@@ -5433,7 +5442,7 @@ private theorem arrival_pre {o : ExactOrigin} {q x y : ℕ} {k : Node}
 /-- Exact, arrival, and completion edges each reverse at their own canonical index.
 Their predecessor lists also carry the legality of reconstructed exact nodes. -/
 theorem graph_sound (marked : ExactOrigin → Bool) :
-    (graph F a p rounds N root marked).Sound (Legal F p rounds N root) (fun _ => True) := by
+    (graph F a p rounds N root marked).Sound (Legal p rounds N F.dIn root) (fun _ => True) := by
   have hc := TerminalFrame.completionTour_sound p rounds N root
   refine ⟨?_, ?_, ?_, ?_, candidates_nodup p rounds N F.dIn root, ?_⟩
   · rintro ⟨y, ky⟩ ⟨x, kx⟩ i hy _ hi hm
@@ -5444,7 +5453,7 @@ theorem graph_sound (marked : ExactOrigin → Bool) :
       cases i with
       | source =>
         obtain ⟨h, rfl⟩ := arrival_pre F a p rounds N root hm
-        exact ⟨by simp [graph, step, h], rfl⟩
+        exact ⟨by simp [graph, control, step, h], rfl⟩
       | completion | arrival => cases hm
     | complete frames =>
       cases i with
@@ -5467,7 +5476,7 @@ theorem graph_sound (marked : ExactOrigin → Bool) :
     | source o =>
       obtain ⟨q, h, rfl⟩ := source_step F a p rounds N root hm
       obtain ⟨r, hr⟩ := (o.move_eq_some_iff F a p rounds N root).mp h
-      exact ⟨by simp [graph, candidates], by simp [graph, pre, hr]⟩
+      exact ⟨by simp [graph, control, candidates], by simp [graph, control, pre, hr]⟩
     | arrived o q =>
       cases hm
       exact ⟨candidates_arrival_iff.mpr hx, rfl⟩
@@ -5477,8 +5486,8 @@ theorem graph_sound (marked : ExactOrigin → Bool) :
       obtain ⟨hi, hback⟩ := hc.pre_eq (x := (x, frames)) (y := (y, older)) hx trivial hmove
       change TerminalFrame.unpopStack p rounds N root older (frames.headD ⟨0, 0⟩) y =
         some (x, frames) at hback
-      exact ⟨candidates_completion_iff.mpr hi, by simp only [graph, pre, completeResult, hback,
-        Option.map_some]⟩
+      refine ⟨candidates_completion_iff.mpr hi, ?_⟩
+      simp only [graph, control, pre, completeResult, hback, Option.map_some]
   · rintro ⟨y, ky⟩ ⟨x, kx⟩ i hy _ hi hm
     change pre F a p rounds N root (y, ky) i = some (x, kx) at hm
     refine ⟨?_, trivial⟩
@@ -5532,7 +5541,7 @@ theorem exact_edges (marked : ExactOrigin → Bool) (origin : ExactOrigin) {x y 
       t.pre (y, .arrived origin q) .source = some (x, .source origin) := by
   obtain ⟨r, hr⟩ := (origin.move_eq_some_iff F a p rounds N root).mp h
   cases origin
-  exact ⟨by simp [graph, step, h], rfl, rfl, by simp [graph, pre, hr]⟩
+  exact ⟨by simp [graph, control, step, h], rfl, rfl, by simp [graph, control, pre, hr]⟩
 
 /-- The combined graph takes the same completion as the replayed stack, and the popped
 record reverses that edge. -/
@@ -5580,7 +5589,7 @@ noncomputable def oracle (q : Option Query) (x : ℕ) : Answer × ℕ :=
 
 /-- Low-level graph queries realize the controller's transitions. -/
 theorem graph_oracle (marked : ExactOrigin → Bool) :
-    (graph F a p rounds N root marked).Oracle (Legal F p rounds N root) (fun _ => True)
+    (graph F a p rounds N root marked).Oracle (Legal p rounds N F.dIn root) (fun _ => True)
       (oracle F a p rounds N root) := by
   have h (move : Option (ℕ × Node)) (x : ℕ) :
       let r := moveReply move x
@@ -5590,15 +5599,17 @@ theorem graph_oracle (marked : ExactOrigin → Bool) :
 
 /-- The encoded request and reply of a suspended legal tour step fit a common bound
 linear in the initial table clock. A rejected request carries no node in its reply. -/
-theorem savedQuery_charge (marked : ExactOrigin → Bool) (hg : root.ValidGroup) :
-    ∃ C : ℕ, ∀ {K : ℕ} {f : Tour.Frame Node Candidate} {q : Option Query},
-      (graph F a p rounds N root marked).toControl.Saves (Legal F p rounds N root) K f q →
+theorem savedQuery_charge (marked : ExactOrigin → Bool) :
+    ∃ C : ℕ, ∀ (input : α) {root : Context m} {K : ℕ}
+      {f : Tour.Frame Node Candidate} {q : Option Query},
+      root.ValidGroup →
+      (graph F input p rounds N root marked).toControl.Saves (Legal p rounds N F.dIn root) K f q →
       let W := 16 + 3 * (encNat F.dIn).length +
         C * (TerminalFrame.stackClock p rounds N root [] + 1)
       (encRequest q).length ≤ W ∧
-        ∀ x, (encAnswer (oracle F a p rounds N root q x).1).length ≤ W := by
-  obtain ⟨C, D, hCD⟩ := register_charge F p rounds N root
-  refine ⟨8 * C + 6 * D, fun {K f q} h => ?_⟩
+        ∀ x, (encAnswer (oracle F input p rounds N root q x).1).length ≤ W := by
+  obtain ⟨C, D, hCD⟩ := register_charge (m := m) p rounds N F.dIn
+  refine ⟨8 * C + 6 * D, fun input {root K f q} hg h => ?_⟩
   let total := TerminalFrame.stackClock p rounds N root []
   let port := (encNat F.dIn).length
   let node := 4 * (C * total) + 2 * (D * (total + 1)) + port + 5
@@ -5609,9 +5620,9 @@ theorem savedQuery_charge (marked : ExactOrigin → Bool) (hg : root.ValidGroup)
     dsimp only [node, index]
     rw [Nat.add_mul, Nat.mul_assoc, Nat.mul_assoc]
     omega
-  have hnode {k : Node} (hk : Legal F p rounds N root k) : (encNode k).length ≤ node :=
+  have hnode {k : Node} (hk : Legal p rounds N F.dIn root k) : (encNode k).length ≤ node :=
     (hCD hg hk).1
-  have hindex {i : Candidate} (hi : i ∈ (graph F a p rounds N root marked).cands f.node) :
+  have hindex {i : Candidate} (hi : i ∈ (graph F input p rounds N root marked).cands f.node) :
       (encCandidate i).length ≤ index :=
     (hCD hg h.1.node).2 i hi
   constructor
@@ -5633,10 +5644,10 @@ theorem savedQuery_charge (marked : ExactOrigin → Bool) (hg : root.ValidGroup)
         encQueryFields, length_encPair]
       omega
   · intro x
-    let move := q.bind fun v => v.candidate.elim (step F a p rounds N root (x, v.node))
-      (pre F a p rounds N root (x, v.node))
-    have hvalid {y : ℕ} {k : Node} (hr : move = some (y, k)) : Legal F p rounds N root k := by
-      have hs := graph_sound F a p rounds N root marked
+    let move := q.bind fun v => v.candidate.elim (step F input p rounds N root (x, v.node))
+      (pre F input p rounds N root (x, v.node))
+    have hvalid {y : ℕ} {k : Node} (hr : move = some (y, k)) : Legal p rounds N F.dIn root k := by
+      have hs := graph_sound F input p rounds N root marked
       rcases h.2 with hq | ⟨i, hi, hq⟩ | ⟨_, hq⟩
       · subst q
         change (none : Option (ℕ × Node)) = some (y, k) at hr
@@ -5808,7 +5819,7 @@ private theorem arrived_below (marked : ExactOrigin → Bool) (y : ℕ)
     (o : ExactOrigin) (q : ℕ) :
     (graph F a p rounds N root marked).Below 2 (y, .arrived o q) := by
   refine Or.inr fun i hi ⟨x, k⟩ h => ?_
-  have hi : i = .source := by simpa [graph, candidates] using hi
+  have hi : i = .source := by simpa [graph, control, candidates] using hi
   subst i
   obtain ⟨_, rfl⟩ := arrival_pre F a p rounds N root h
   exact source_below F a p rounds N root marked x o
@@ -5835,6 +5846,324 @@ theorem complete_below (marked : ExactOrigin → Bool) (x : ℕ) (frames : List 
         (arrived_below F a p rounds N root marked x ⟨frames, f⟩ q) (by omega)
 
 end Graph
+/-- The stored parameters of a terminal tour supply a root, a start cap, and an
+initial frame. The marked-origin test may select any locally recognizable origins. -/
+structure Program (m rounds depth : ℕ) {Par : Type} (encPar : Par ↪ List Bool) where
+  /-- Recover the initial row registers from the stored parameters. -/
+  initial : Par → Context m
+  /-- Saturate the number of marked origins at this cap. -/
+  cap : Par → ℕ
+  /-- The initial phase, node and counters. -/
+  start : Par → Tour.Frame Node Candidate
+  /-- Select the exact origins counted by this tour. -/
+  marked : ExactOrigin → Bool
+  /-- The initial context fits in the parameter space. -/
+  initial_space : ComputableInSpace initial encPar encContext fun x => (encPar x).length
+  /-- The cap fits in the parameter space. -/
+  cap_space : ComputableInSpace cap encPar encNat fun x => (encPar x).length
+  /-- The initial frame fits in the parameter space. -/
+  start_space : ComputableInSpace start encPar encFrame fun x => (encPar x).length
+  /-- Marking runs in the space of the exact origin. -/
+  marked_space : ComputableInSpace marked encExactOrigin encBool fun x => (encExactOrigin x).length
+  /-- The initial field environment uses canonical storage. -/
+  environment : ∀ t, (initial t).ValidEnvironment
+  /-- Producing groups are in range. -/
+  group : ∀ t, (initial t).ValidGroup
+  /-- The initial row kind fits the replay depth allowance. -/
+  kind : ∀ t, ∀ r ∈ (initial t).row, r.task.kind.depth rounds ≤ depth
+
+section Evaluator
+
+variable {Par : Type} {encPar : Par ↪ List Bool} {m rounds depth N : ℕ}
+  (P : Program m rounds depth encPar) (p : EstimatorParams)
+  (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+
+/-- The controller runs from its stored parameters. Exact and completion moves are
+requests to its oracle, so the procedure does not read the original input. -/
+noncomputable def Program.rawProc (ports : ℕ) : RawProc encPar encRequest encAnswer encAnswer :=
+  Tour.Control.rawProc (fun t => control p rounds N ports (P.initial t) P.marked)
+    (fun t => Legal p rounds N ports (P.initial t)) P.cap P.start P.start_space
+    (view_inSpace p rounds N ports depth P.initial P.cap P.marked P.initial_space P.cap_space
+      P.marked_space hN hdepth P.environment P.group P.kind)
+
+/-- A sum tag, followed by either the stored tour parameters or one terminal query. -/
+abbrev encSystemRequest (encPar : Par ↪ List Bool) :
+    (Par ⊕ Option Query) ↪ List Bool :=
+  encSum encPar encRequest
+
+private noncomputable def systemProc (ports : ℕ) :
+    RawProc encPar (encSystemRequest encPar) encAnswer encAnswer :=
+  (P.rawProc p (ports := ports) (hN := hN) (hdepth := hdepth)).mapAsk (fun (_, q) => .inr q)
+    (budget_sumInr (snd encPar encRequest))
+
+private abbrev SystemFrame (k : RawProc encPar (encSystemRequest encPar) encAnswer encAnswer) :=
+  (Par ⊕ Option Query) × Option (Σ _ : Unit, k.Z)
+
+private noncomputable abbrev encSystemFrame
+    (k : RawProc encPar (encSystemRequest encPar) encAnswer encAnswer) :
+    SystemFrame k ↪ List Bool :=
+  encPair (encSystemRequest encPar) (encOption (encSigma (encFinite Unit) fun _ => k.enc))
+
+private noncomputable abbrev encStack
+    (k : RawProc encPar (encSystemRequest encPar) encAnswer encAnswer) :=
+  encPair (encSystemRequest encPar) (encList (encSystemFrame k))
+
+private noncomputable abbrev encLeafInput
+    (k : RawProc encPar (encSystemRequest encPar) encAnswer encAnswer) :=
+  encPair (encStack k) encNat
+
+private def pendingParameter (k : RawProc encPar (encSystemRequest encPar) encAnswer encAnswer)
+    (waiting : List (SystemFrame k)) : Option Par :=
+  (waiting.headD (.inr none, none)).1.elim some (fun _ => none)
+
+private theorem pendingParameter_inSpace
+    (k : RawProc encPar (encSystemRequest encPar) encAnswer encAnswer) :
+    ComputableInSpace (pendingParameter k) (encList (encSystemFrame k)) (encOption encPar)
+      fun x => (encList (encSystemFrame k) x).length := by
+  let e := encList (encSystemFrame k)
+  let hf := budget_headD (.inr none, none) (budget_id (enc := e) (.refl _))
+  exact (budget_comp_linear (sumElim (encB := encRequest)
+    (budget_optionSome (budget_id (enc := encPar) (.refl _))) (budget_const none))
+    hf.fst').of_enc_eq fun _ => rfl
+
+section Input
+
+variable {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc)
+variable [Inhabited Par]
+
+private noncomputable def systemLeaf
+    (k : RawProc encPar (encSystemRequest encPar) encAnswer encAnswer)
+    (v : (((Par ⊕ Option Query) × List (SystemFrame k)) × ℕ) × α) : Answer × ℕ :=
+  let (((q, waiting), x), a) := v
+  (pendingParameter k waiting).elim (none, x) fun t =>
+    oracle F a p rounds N (P.initial t) (q.elim (fun _ => none) id) x
+
+include hN hdepth in
+private theorem systemLeaf_inSpace
+    (k : RawProc encPar (encSystemRequest encPar) encAnswer encAnswer) :
+    ComputableInSpace (systemLeaf P p (N := N) F k)
+      (encPair (encLeafInput k) enc) (encPair encAnswer encNat)
+      fun x => (encLeafInput k x.1).length + Nat.log2 (enc x.2).length := by
+  let e := encLeafInput k
+  let B := fun x : (((Par ⊕ Option Query) × List (SystemFrame k)) × ℕ) × α =>
+    (e x.1).length + Nat.log2 (enc x.2).length
+  have hcover : CoversContext e enc B := .refl _
+  have hinput : (fun x => Nat.log2 (enc x.2).length) ≼ B :=
+    .of_le fun _ => Nat.le_add_left _ _
+  let regs := budget_registers hcover
+  let hp := budget_comp_linear (pendingParameter_inSpace k) regs.fst'.snd'
+  let hinit := budget_comp_linear P.initial_space (budget_optionGetD default hp)
+  let hreq := budget_comp_linear (sumElim (encA := encPar)
+    (budget_const none) (budget_id (enc := encRequest) (.refl _))) regs.fst'.fst'
+  have hleaf := budget_oracle F p rounds N depth hinit hreq regs.snd' hcover hinput hN hdepth
+    (fun v => P.environment ((pendingParameter k v.1.1.2).getD default))
+    (fun v => P.group ((pendingParameter k v.1.1.2).getD default))
+    (fun v => P.kind ((pendingParameter k v.1.1.2).getD default))
+  refine (budget_ite (budget_optionIsSome hp) hleaf
+    (budget_prod (budget_const none) regs.snd')).of_enc_eq ?_
+  rintro ⟨⟨⟨q, waiting⟩, x⟩, a⟩
+  cases h : pendingParameter k waiting <;> cases q <;> simp [systemLeaf, h]
+
+/-- Interpret the terminal tour on the shared procedure evaluator. The local frame and
+request stay in the evaluator, and the original input is available only to the leaf. -/
+noncomputable def system :
+    ProcSystem enc encPar (encSystemRequest encPar) encAnswer encNat where
+  κ := Unit
+  finite := inferInstance
+  kind q := q.elim (fun _ => some ()) (fun _ => none)
+  proc _ := systemProc P p (ports := F.dIn) (hN := hN) (hdepth := hdepth)
+  par := fun ((q, _), _) => q.elim id (fun _ => default)
+  leaf := systemLeaf P p F (systemProc P p (ports := F.dIn) (hN := hN) (hdepth := hdepth))
+  kind_space := sumElim (budget_const (some ())) (budget_const none)
+  par_space :=
+    let ek := encStack (systemProc P p (ports := F.dIn) (hN := hN) (hdepth := hdepth))
+    have hcover : CoversContext ek enc (fun x => (ek x.1).length + Nat.log2 (enc x.2).length) :=
+      .refl _
+    budget_comp_linear (sumElim (budget_id (enc := encPar) (.refl _)) (budget_const default))
+      (budget_registers hcover).fst'
+  leaf_space := systemLeaf_inSpace P p F (hN := hN) (hdepth := hdepth)
+    (systemProc P p (ports := F.dIn) (hN := hN) (hdepth := hdepth))
+
+/-- The modeled storage for one invocation of the terminal tour. The clock coefficient
+covers the local frames and leaf queries, and the other terms store the invocation,
+cursor and bounded counters. -/
+private noncomputable def Program.workspace (ports C : ℕ) (t : Par) : ℕ :=
+  60 + 2 * (encPar t).length + 4 * (encNat (P.cap t + 1)).length +
+    6 * (encNat ports).length + C * (TerminalFrame.stackClock p rounds N (P.initial t) [] + 1) +
+    (encNat (P.initial t).modulus).length
+
+private theorem system_calls :
+    let S := system P p (F := F) (hN := hN) (hdepth := hdepth)
+    ∃ C : ℕ, ∀ (a : α) (t : Par) (waiting : List S.Frame) {x : ℕ} {r : Answer × ℕ},
+      F.dim a ≤ (P.initial t).modulus → x < (P.initial t).modulus →
+      let k := P.rawProc p (ports := F.dIn) (hN := hN) (hdepth := hdepth)
+      let W := P.workspace p (N := N) F.dIn C t
+      k.RunsTo t (oracle F a p rounds N (P.initial t)) (k.start t, none) x r →
+      (encAnswer r.1).length ≤ W →
+      Calls S.body S.encFrame encNat a W waiting ((((Sum.inl t, none) : S.Frame), none), x)
+        (W + 1) r (fun ans => (encAnswer ans).length ≤ W) := by
+  obtain ⟨Cf, hf⟩ := frame_charge (m := m) p rounds N F.dIn P.marked
+  obtain ⟨Cq, hq⟩ := savedQuery_charge (m := m) F p rounds N P.marked
+  refine ⟨Cf + 2 * Cq, fun a t waiting {x r} hP hx hrun hanswer => ?_⟩
+  let S := system P p (F := F) (hN := hN) (hdepth := hdepth)
+  let k := P.rawProc p (ports := F.dIn) (hN := hN) (hdepth := hdepth)
+  let root := P.initial t
+  let W := P.workspace p (N := N) F.dIn (Cf + 2 * Cq) t
+  let leaf := oracle F a p rounds N root
+  let read : Par ⊕ Option Query → ℕ → Answer × ℕ := fun req =>
+    req.elim (fun _ x => (none, x)) leaf
+  have hrun' : (S.proc ()).RunsTo t read ((S.proc ()).start t, none) x r :=
+    RawProc.RunsTo.mapAsk (k := k) (oracle' := read) (encQ' := encSystemRequest encPar)
+      (f := fun (_, q) => Sum.inr q) (budget_sumInr (snd encPar encRequest)) hrun
+  have hstart : (S.encFrame (Sum.inl t, none)).length ≤ W := by
+    change (encSystemFrame (S.proc ()) (Sum.inl t, none)).length ≤ W
+    simp only [encSystemFrame, length_encPair, encOption_none, List.length_nil, encSystemRequest,
+      length_encSum, Sum.elim_inl, W, Program.workspace]
+    omega
+  have hcursor (y : ℕ) (hy : y < root.modulus) : (encNat y).length ≤ W := by
+    have hlen := length_encNat_mono hy.le
+    change (encNat y).length ≤ _
+    dsimp only [W, Program.workspace, root] at hlen ⊢
+    omega
+  have hsaved (z : (S.proc ()).Z) (req : Par ⊕ Option Query) (hz : (S.proc ()).Saves t z req) :
+      (S.encFrame (Sum.inl t, some ⟨(), z⟩)).length ≤ W := by
+    obtain ⟨q, hsave, rfl⟩ := hz
+    have hlen := hf (P.group t) hsave.1
+    have hunit : (encFinite Unit ()).length ≤ 1 :=
+      (length_encFinite_lt ()).le.trans (by simp)
+    change (encSystemFrame (S.proc ()) (Sum.inl t, some ⟨(), z⟩)).length ≤ W
+    simp only [encSystemFrame, length_encPair, encOption_some, List.length_cons, length_encSigma,
+      encSystemRequest, length_encSum, Sum.elim_inl]
+    change 2 * ((encPar t).length + 1) + 1 +
+      (2 * (encFinite Unit ()).length + 1 + (encFrame z).length + 1) ≤ _
+    dsimp only [W, Program.workspace]
+    rw [Nat.add_mul]
+    omega
+  refine ProcSystem.calls_raw (P := S) (k := ()) (p := t) (Inv := (· < root.modulus)) rfl rfl
+    hrun' hstart hsaved hcursor ?_ hx hanswer
+  intro z req y hz hy
+  obtain ⟨q, hsave, rfl⟩ := hz
+  obtain ⟨hreq, hans⟩ := hq a (P.group t) hsave
+  have hlen : (S.encFrame (Sum.inr q, none)).length ≤ W := by
+    change (encSystemFrame (S.proc ()) (Sum.inr q, none)).length ≤ W
+    simp only [encSystemFrame, length_encPair, encOption_none, List.length_nil, encSystemRequest,
+      length_encSum, Sum.elim_inr]
+    dsimp only [W, Program.workspace]
+    rw [Nat.add_mul, Nat.mul_assoc]
+    omega
+  have hreply : (encAnswer (leaf q y).1).length ≤ W := by
+    have hh := hans y
+    dsimp only [W, Program.workspace]
+    rw [Nat.add_mul, Nat.mul_assoc]
+    exact hh.trans (by omega)
+  have hl : S.leaf (((Sum.inr q, (Sum.inl t, some ⟨(), z⟩) :: waiting), y), a) = leaf q y :=
+    rfl
+  refine ⟨oracle_cursor_lt F a p rounds N root hP hy q, 0, ?_, ?_⟩
+  · have hh := hsaved z (Sum.inr q) ⟨q, hsave, rfl⟩
+    omega
+  · let below : List S.Frame := (Sum.inl t, some ⟨(), z⟩) :: waiting
+    have hh := S.calls_leaf (l := below) (n := 0) rfl hlen (hcursor y hy)
+      (fun ans => (encAnswer ans).length ≤ W) (hl.symm ▸ hreply)
+    change Calls S.body S.encFrame encNat a W below (((Sum.inr q, none), none), y)
+      0 (leaf q y) _
+    rw [← hl]
+    exact hh
+
+/-- The saturated count of marked exact origins reaching a root endpoint. -/
+noncomputable def Program.tally (a : α) (t : Par) (x : ℕ) : ℕ :=
+  let root := P.initial t
+  let g := graph F a p rounds N root P.marked
+  min (P.cap t) ((g.marks true (TerminalFrame.stackClock p rounds N root [] + 3)
+    (x, .complete [])).length)
+
+omit [Inhabited Par] in
+private theorem raw_tally (a : α) (t : Par) (x : ℕ)
+    (hstart : P.start t = ⟨.tally, P.cap t + 1, 0, .complete [], .enter⟩) :
+    let k := P.rawProc p (ports := F.dIn) (hN := hN) (hdepth := hdepth)
+    k.RunsTo t (oracle F a p rounds N (P.initial t)) (k.start t, none) x
+      (some (.inl (P.tally p (N := N) F a t x)), x) := by
+  let g := fun t => graph F a p rounds N (P.initial t) P.marked
+  obtain ⟨C, hC⟩ := frame_charge (m := m) p rounds N F.dIn P.marked
+  let W := 35 + 4 * (encNat (P.cap t + 1)).length + 3 * (encNat F.dIn).length +
+    C * (TerminalFrame.stackClock p rounds N (P.initial t) [] + 1)
+  have hframe (f : Tour.Frame Node Candidate)
+      (hf : (g t).toControl.Legal (Legal p rounds N F.dIn (P.initial t)) (P.cap t) f) :
+      (encFrame f).length ≤ W :=
+    hC (P.group t) hf
+  have hview := view_inSpace p rounds N F.dIn depth P.initial P.cap P.marked
+    P.initial_space P.cap_space P.marked_space hN hdepth P.environment P.group P.kind
+  have hroot : Legal p rounds N F.dIn (P.initial t) (.complete []) := ⟨P.initial t, rfl⟩
+  have hr := Tour.Oracle.runsTo_tally
+    (tour := g) (P := fun t => Legal p rounds N F.dIn (P.initial t)) (K := P.cap) (p := t)
+    (start := P.start) (hstart := P.start_space) (hview := hview)
+    (graph_oracle F a p rounds N (P.initial t) P.marked) hframe
+    (graph_sound F a p rounds N (P.initial t) P.marked) hroot trivial
+    (complete_below F a p rounds N (P.initial t) P.marked x []) rfl none
+  dsimp only [Program.rawProc, Tour.Control.rawProc]
+  rw [hstart]
+  exact hr
+
+omit [Inhabited Par] in
+private theorem workspace_le {init : α → Par} {budget : α → ℕ} (C : ℕ)
+    (hi : ComputableInSpace init enc encPar budget) :
+    (fun a => P.workspace p (N := N) F.dIn C (init a)) ≼ budget := by
+  have hcap := (budget_natSucc (budget_comp_linear P.cap_space hi)).length_le
+  have hc := budget_comp_linear P.initial_space hi
+  have hmod := (encContext_modulus_budget hc).length_le
+  have hclock := (encKeptVisitInput_budget_budget
+    (budget_optionGetD ⟨0, 0, 0⟩ (budget_query hc))).length_le
+  simp only [encUnary_apply, List.length_replicate] at hclock
+  have ht : (fun a => TerminalFrame.stackClock p rounds N (P.initial (init a)) []) ≼ budget := by
+    refine (BigOLe.of_le fun a => ?_).trans hclock
+    unfold TerminalFrame.stackClock TerminalFrame.stackQuery
+    change (((P.initial (init a)).query.map KeptVisitInput.budget).getD 0) ≤ _
+    cases (P.initial (init a)).query <;> exact le_rfl
+  unfold Program.workspace
+  exact (((((BigOLe.const 60 _).add (hi.length_le.const_mul 2)).add (hcap.const_mul 4)).add
+    (.const (6 * (encNat F.dIn).length) _)).add ((ht.add (.const 1 _)).const_mul C)).add hmod
+
+include hN hdepth in
+/-- The shared evaluator computes the saturated count of marked exact origins and
+returns the original cursor. The caller supplies the marked-origin test, the stored
+row parameters, and the initial tally frame. -/
+theorem tally_inSpace {init : α → Par × ℕ} {S : α → ℕ}
+    (hi : ComputableInSpace init enc (encPair encPar encNat) S)
+    (hP : ∀ a, F.dim a ≤ (P.initial (init a).1).modulus)
+    (hx : ∀ a, (init a).2 < (P.initial (init a).1).modulus)
+    (hstart : ∀ a, P.start (init a).1 = ⟨.tally, P.cap (init a).1 + 1, 0, .complete [], .enter⟩) :
+    ComputableInSpace (fun a => (some (.inl (P.tally p (N := N) F a (init a).1 (init a).2)),
+      (init a).2)) enc (encPair encAnswer encNat)
+      fun a => S a + Nat.log2 (enc a).length := by
+  let T := system P p (F := F) (hN := hN) (hdepth := hdepth)
+  obtain ⟨C, hC⟩ := system_calls P p (F := F) (hN := hN) (hdepth := hdepth)
+  let W := fun a => P.workspace p (N := N) F.dIn C (init a).1
+  have hi' := budget_prod (budget_sumInl (encC := encRequest) hi.fst') hi.snd'
+  let output : α → Answer × ℕ := fun a =>
+    (some (.inl (P.tally p (N := N) F a (init a).1 (init a).2)), (init a).2)
+  have h := T.computableInSpace_with_answers (f := output) hi'
+    (W := W) (B := fun a => W a + 1) (b := W)
+    (AnswerOk := fun a ans => (encAnswer ans).length ≤ W a) (fun _ _ h => h) ?_
+  · have hs : S ≼ (fun a => S a + Nat.log2 (enc a).length) :=
+      .of_le fun _ => Nat.le_add_right _ _
+    have hl : (fun a => Nat.log2 (enc a).length) ≼ (fun a => S a + Nat.log2 (enc a).length) :=
+      .of_le fun _ => Nat.le_add_left _ _
+    have hw := (workspace_le P p F (N := N) C hi.fst').trans hs
+    exact h.weaken (((hs.add hw).add (hw.add (.const 1 _))).add hw |>.add hl)
+  · intro a
+    have hr := raw_tally P p (F := F) (hN := hN) (hdepth := hdepth)
+      a (init a).1 (init a).2 (hstart a)
+    refine hC a (init a).1 [] (hP a) (hx a) hr ?_
+    have ht : P.tally p (N := N) F a (init a).1 (init a).2 ≤ P.cap (init a).1 := Nat.min_le_left _ _
+    have hl : (encNat (P.tally p (N := N) F a (init a).1 (init a).2)).length ≤
+        (encNat (P.cap (init a).1 + 1)).length :=
+      length_encNat_mono (Nat.le_succ_of_le ht)
+    change (encAnswer (some (.inl (P.tally p (N := N) F a (init a).1 (init a).2)))).length ≤ W a
+    simp only [encAnswer, encOption_some, List.length_cons, length_encSum, Sum.elim_inl,
+      W, Program.workspace]
+    omega
+
+end Input
+end Evaluator
 end TerminalTour
 
 private def exactMode (m : ℕ) : Request K → Option Bool

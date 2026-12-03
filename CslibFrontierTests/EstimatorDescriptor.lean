@@ -636,6 +636,37 @@ example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a 
       oracle (some ⟨.complete [], some .source⟩) 7 = (none, 7) := by
   exact ⟨rfl, rfl, rfl, rfl⟩
 
+section TerminalTally
+
+open ForwardTerminal Cslib.Complexity Cslib.Encoding Turing.MultiTapeTM
+open Turing.MultiTapeTM.ComputableInSpace
+
+private def emptyTerminalTally : TerminalTour.Program 3 0 20 encUnit where
+  initial := fun _ => ⟨11, 0, none⟩
+  cap := fun _ => 3
+  start := fun _ => ⟨.tally, 4, 0, .complete [], .enter⟩
+  marked := fun _ => true
+  initial_space := budget_const _
+  cap_space := budget_const _
+  start_space := budget_const _
+  marked_space := budget_const _
+  environment := fun _ => ⟨by decide, by simp⟩
+  group := fun _ => by simp [Context.ValidGroup]
+  kind := fun _ => by simp
+
+-- The shared evaluator returns zero at an isolated terminal and preserves its field cursor.
+example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc)
+    (hF : ∀ a, F.dim a ≤ 11) :
+    ComputableInSpace (fun _ => (some (.inl 0), 2)) enc
+      (encPair TerminalTour.encAnswer encNat) fun a => Nat.log2 (enc a).length := by
+  have h := TerminalTour.tally_inSpace emptyTerminalTally copyActionParams
+    (F := F) (N := 2) (hN := by decide) (hdepth := by decide) (S := fun _ => 0)
+    (init := fun _ => ((), 2)) (budget_const ((), 2)) hF (fun _ => by decide) (fun _ => rfl)
+  have he (a : α) : emptyTerminalTally.tally copyActionParams (N := 2) F a () 2 = 0 := rfl
+  simpa only [he, Nat.zero_add] using h
+
+end TerminalTally
+
 -- A reconstructible copy child at clock zero must reject before any list visits.
 example :
     let D := { copyActionDescriptor with sign := false }
