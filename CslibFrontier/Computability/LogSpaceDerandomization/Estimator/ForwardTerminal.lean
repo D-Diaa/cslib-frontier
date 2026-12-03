@@ -61,7 +61,8 @@ in its producing group. The comparison requests validity and individual catalyti
   values and the dyadic floor natively. The input and increment controllers route preceding-entry
   reads and descriptor sums through the same stack.
 * `ContributionStack.system_expression_runsTo` routes size and threshold arithmetic and their
-  operands on the shared stack.
+  operands on the shared stack. `ContributionStack.system_retention_expression_replay` gives
+  the two expression calls made by the guarded retention comparison.
 * `ContributionStack.system_previous_runsTo` resolves the previous ordinal or default.
   `ContributionStack.system_clamped_replay` reconstructs that preceding group.
 * `ContributionStack.system_forward_transition` and
@@ -3989,6 +3990,136 @@ abbrev encArithmeticCall := encSum encCall encRowReadCall
 abbrev encRoute (K : ℕ) : Route K ↪ List Bool :=
   encSum (encContributionRequest K) encArithmeticCall
 
+/-- The guarded retention comparison reads the half-size stream or the buffered cutoff,
+both in twice the input unit. -/
+@[expose] def retentionProgram (cutoff : Bool) : RowExprProgram :=
+  if cutoff then .threshold true else .size true
+
+private def expressionRootReserve (p : RowExprProgram) : ℕ :=
+  p.expr.height * gapBound p.expr + p.reserve
+
+/-- A sufficient digit budget per unit of slack for both expressions of the retention test. -/
+def retentionExpressionRate (m l N b ηBits : ℕ) : ℕ :=
+  retentionPlace (b + 2) 6 ηBits 1 + descriptorSumWidth m l N 1 + 8 +
+    max (expressionRootReserve (retentionProgram false))
+      (expressionRootReserve (retentionProgram true))
+
+/-- The guarded comparison's last digit fits in either operand's expression budget. -/
+theorem retentionExpressionRate_admits (m l N b ηBits rate : ℕ) (cutoff : Bool)
+    {d t : ℕ} (hd : 0 < d) (ht : t ≤ retentionPlace (b + 2) 6 ηBits d)
+    (hrate : retentionExpressionRate m l N b ηBits ≤ rate) :
+    let p := retentionProgram cutoff
+    t + p.root.2.val.depth * gapBound p.expr +
+      (descriptorSumWidth m l N d + 8 + p.reserve) ≤ rate * d := by
+  let p := retentionProgram cutoff
+  let reserve := max (expressionRootReserve (retentionProgram false))
+    (expressionRootReserve (retentionProgram true))
+  have hr : expressionRootReserve p ≤ reserve := by
+    cases cutoff
+    · exact Nat.le_max_left ..
+    · exact Nat.le_max_right ..
+  have hp : retentionPlace (b + 2) 6 ηBits d ≤ retentionPlace (b + 2) 6 ηBits 1 * d := by
+    let fixed := b + 2 + ηBits + 6
+    change fixed + 16 * d ≤ (fixed + 16) * d
+    rw [Nat.add_mul]
+    exact Nat.add_le_add_right (Nat.le_mul_of_pos_right _ hd) _
+  have hw : descriptorSumWidth m l N d ≤ descriptorSumWidth m l N 1 * d := by
+    unfold descriptorSumWidth
+    rw [Nat.mul_assoc]
+    exact Nat.mul_le_mul_left _ (by omega)
+  have hc : 8 + reserve ≤ (8 + reserve) * d := Nat.le_mul_of_pos_right _ hd
+  have hbudget := Nat.mul_le_mul_right d hrate
+  change (retentionPlace (b + 2) 6 ηBits 1 + descriptorSumWidth m l N 1 + 8 + reserve) * d ≤
+    rate * d at hbudget
+  simp only [Nat.add_mul] at hbudget hc
+  change t + p.expr.height * gapBound p.expr +
+    (descriptorSumWidth m l N d + 8 + p.reserve) ≤ rate * d
+  dsimp only [expressionRootReserve] at hr
+  omega
+
+/-- Request an operand of the retention comparison at a binary digit place. -/
+def retentionExpressionRoute (cutoff : Bool) (place : ℕ) : Route K :=
+  .inr (.inr (.inl (.expression (retentionProgram cutoff).root), ⟨0, place⟩))
+
+private theorem budget_retentionExpressionRoute {γ : Type} {enc : γ ↪ List Bool}
+    {S : γ → ℕ} {cutoff : γ → Bool} {place : γ → ℕ}
+    (hc : ComputableInSpace cutoff enc encBool S)
+    (ht : ComputableInSpace place enc encNat S) :
+    ComputableInSpace (fun x => retentionExpressionRoute (K := K) (cutoff x) (place x))
+      enc (encRoute K) S :=
+  let mode := budget_finite (encC := encFinite RowReadKind)
+    (fun f => RowReadKind.expression (retentionProgram f).root) hc
+  let target := budget_sumInl (encC := encSum (encOption encNat) encRawRowAddress) mode
+  let payload := encRowSignalRead_mk_budget (budget_const 0) ht
+  budget_sumInr (encB := encContributionRequest K)
+    (budget_sumInr (encB := encCall) (budget_prod target payload))
+
+private def forwardRoute (req : Request K) : Route K :=
+  match req.retentionDigit with
+  | some (operand, place) =>
+    if operand ≤ 1 then retentionExpressionRoute (operand == 1) place else .inl (.inl req)
+  | none => .inl (.inl req)
+
+private theorem forwardRoute_space (K : ℕ) :
+    ComputableInSpace (forwardRoute (K := K)) (encRequest K) (encRoute K)
+      fun q => (encRequest K q).length := by
+  let h := retentionDigit_inSpace K
+  let pair := budget_optionGetD (0, 0) h
+  have hc := budget_natLe pair.fst' (budget_const 1)
+  have hcutoff := budget_boolNot (budget_natLt pair.fst' (budget_const 1))
+  let right := budget_retentionExpressionRoute (K := K) hcutoff pair.snd'
+  let left := budget_sumInl (encC := encArithmeticCall) (budget_sumInl (encC := encNumReq)
+    (budget_id (enc := encRequest K) (.refl _)))
+  refine (budget_ite (budget_boolAnd (budget_optionIsSome h) hc) right left).of_enc_eq ?_
+  intro q
+  cases hq : q.retentionDigit with
+  | none => simp [forwardRoute, hq]
+  | some pair =>
+    obtain ⟨i, t⟩ := pair
+    by_cases h : i ≤ 1
+    · have hi : i = 0 ∨ i = 1 := by omega
+      rcases hi with rfl | rfl <;> simp [forwardRoute, hq]
+    · simp [forwardRoute, hq, h]
+
+private theorem forwardRoute_cases (r : Request K) :
+    forwardRoute r = .inl (.inl r) ∨ ∃ operand place, operand ≤ 1 ∧
+      r = .retention (.inr (some (operand, place))) ∧
+      forwardRoute r = retentionExpressionRoute (operand == 1) place := by
+  cases r with
+  | retention q =>
+    rcases q with _ | _ | ⟨operand, place⟩
+    · exact .inl rfl
+    · exact .inl rfl
+    · by_cases h : operand ≤ 1
+      · exact .inr ⟨operand, place, h, rfl, by simp [forwardRoute, Request.retentionDigit, h]⟩
+      · exact .inl (by simp [forwardRoute, Request.retentionDigit, h])
+  | _ => exact .inl rfl
+
+private theorem forwardRoute_length (r : Request K) :
+    (encRoute K (forwardRoute r)).length ≤ (encRequest K r).length +
+      (2 * Nat.card RowReadKind + 2 * Nat.card (Fin 2) + 6) := by
+  rcases forwardRoute_cases r with h | ⟨operand, place, _, rfl, h⟩
+  · rw [h]
+    change (encRequest K r).length + 2 ≤ _
+    omega
+  · rw [h]
+    let mode := RowReadKind.expression (retentionProgram (operand == 1)).root
+    have hm := (length_encFinite_lt mode).le
+    have hν := (length_encFinite_lt (0 : Fin 2)).le
+    have hplace : (encNat place).length ≤
+        (encRequest K (.retention (.inr (some (operand, place))))).length := by
+      change (encNat place).length ≤
+        (encRequestRepr K (.inr (.inr (.inr (.inl (.inr (some (operand, place)))))))).length
+      simp only [encRequestRepr, encRowOrCandidate, encCandidateRequest,
+        encDescriptorRetentionRequest, encRetentionRequest, Proc.encBoundPos, encSum_inl,
+        encSum_inr, encOption_some, List.length_cons, length_encPair]
+      omega
+    change (encRowReadCall (.inl mode, ⟨0, place⟩)).length + 1 + 1 ≤ _
+    dsimp only [encRowReadCall]
+    simp only [length_encPair, encRowSignalRead_apply, encRowReadTarget, encSum_inl,
+      List.length_cons]
+    omega
+
 private def Route.forward : Route K → Option (Request K)
   | .inl (.inl r) => some r
   | _ => none
@@ -5154,13 +5285,17 @@ abbrev encState := encPair encNat encVertexMemory
 
 variable (P : ProcSystem encA (encInvocation m K) (encRequest K) (encReply K) encState)
 
+private theorem forwardAsk_space (m K : ℕ) :
+    ComputableInSpace (fun x : Parameters m K × Request K => forwardRoute x.2)
+      (encPair (encParameters m K) (encRequest K)) (encRoute K) fun x =>
+        (encPair (encParameters m K) (encRequest K) x).length :=
+  budget_comp_linear (forwardRoute_space K) (snd (encParameters m K) (encRequest K))
+
 private noncomputable def ctrl (l N rate : ℕ) :
     P.κ ⊕ ArithmeticKind → RawProc (encParameters m K) (encRoute K) (encReply K) (encReply K)
   | .inl k => ((P.proc k).comap Parameters.forward
       (encParameters_forward_budget m K (budget_id (.refl _)))).mapAsk
-        (fun (_, req) => .inl (.inl req))
-        (budget_sumInl (encC := encArithmeticCall) (budget_sumInl (encC := encNumReq)
-          (snd (encParameters m K) (encRequest K))))
+        (fun (_, req) => forwardRoute req) (forwardAsk_space m K)
   | .inr .contribution => (contributionController m l K N rate).raw
   | .inr (.row increment) => (groupController m l K N rate increment).raw
   | .inr .previous => (previousController m l K N rate).raw
@@ -7296,6 +7431,14 @@ local notation "P" =>
   ForwardTerminal.system m l K N b ηBits rounds p encA F widths hw hwidth init hinit depth
     hN hdepth henv hgroup hkind read hread
 
+private theorem retentionExpressionRoute_tier (cutoff : Bool) (place : ℕ) :
+    forwardTier Kind.retain.tier <
+      routeTier m (retentionExpressionRoute (K := K) cutoff place) := by
+  cases cutoff <;>
+    simp only [retentionExpressionRoute, retentionProgram, Bool.false_eq_true,
+      ite_false, ite_true, routeTier, RowExprProgram.root, expressionTier, expressionBand,
+      forwardTier, forwardBand, Kind.tier, bandTier, Fin.lt_def] <;> omega
+
 /-- Forward calls on the shared stack preserve their replay transition. Each call
 releases enough rank to pay for the saved frame, delimiter and tagged child request. -/
 theorem system_forward_transition (rate : ℕ) :
@@ -7315,30 +7458,57 @@ theorem system_forward_transition (rate : ℕ) :
   let sys := system base l N rate readOperand hoperand
   obtain ⟨C₀, hC₀⟩ := system_frame_charge F m l K N b ηBits rounds p widths hw hwidth init hinit
     depth hN hdepth henv hgroup hkind read hread
-  let overhead := 2 * Nat.card sys.κ + 4
+  let routeTags := 2 * Nat.card RowReadKind + 2 * Nat.card (Fin 2) + 6
+  let overhead := 2 * Nat.card sys.κ + 2 * routeTags
   refine ⟨C₀ + overhead, fun {q waiting a k z req} hvalid hk hsave => ?_⟩
   let parent := sys.par ((.inl (.inl q), waiting), a)
   let tag := forwardKind base (hread := hoperand) l N rate k
   let saved : sys.Frame := (.inl (.inl q), some ⟨tag, z⟩)
-  change ∃ r, (base.proc k).Saves parent.forward z r ∧ req = .inl (.inl r) at hsave
+  change ∃ r, (base.proc k).Saves parent.forward z r ∧ req = forwardRoute r at hsave
   obtain ⟨r, hs, rfl⟩ := hsave
-  let child := sys.par ((.inl (.inl r), saved :: waiting), a)
-  have hreplay : child.forward = parent.forward.step p rounds N r := by
+  let child := sys.par ((forwardRoute r, saved :: waiting), a)
+  have hreplay (active : Request K)
+      (he : (forwardRoute r).replay.getD (.row .enter) = active) :
+      child.forward = parent.forward.step p rounds N active := by
     change Invocation.reconstruct p rounds init
-      ((r, (q, none) :: waiting.filterMap (projectFrame base l N rate)), a) = _
-    exact Invocation.reconstruct_cons p rounds init a r (q, none) _
+      (((forwardRoute r).replay.getD (.row .enter),
+        (q, none) :: waiting.filterMap (projectFrame base l N rate)), a) = _
+    rw [he]
+    exact Invocation.reconstruct_cons p rounds init a active (q, none) _
   change Kind at k
   have hctl : (controller m l K N b ηBits k).Saves parent.forward.context z r := hs
   obtain ⟨query, hq⟩ := controller_saves_query hctl
   obtain ⟨row, hr, hclock, hgroup'⟩ := parent.forward.query_base hq
   have hg : query.producingGroup < groups query.budget := by
     simpa only [hclock, hgroup'] using hvalid row (Option.mem_def.mpr hr)
-  have hdrop : query.slack + child.rank ≤ parent.rank := by
-    change query.slack + child.forward.base.rankAt (forwardTier (r.tier m)) ≤
-      parent.forward.base.rankAt (forwardTier (q.tier m))
-    rw [hreplay]
-    exact Invocation.slack_add_rankAt_step_le p rounds N forwardTier_strictMono
-      hvalid hq hk (controller_calls hq hctl)
+  have hcalls := controller_calls hq hctl
+  have hchild : child.forward.base.ValidGroup ∧ query.slack + child.rank ≤ parent.rank := by
+    rcases forwardRoute_cases r with h | ⟨operand, place, _, rfl, h⟩
+    · have hstep := hreplay r (by rw [h]; rfl)
+      refine ⟨?_, ?_⟩
+      · rw [hstep]
+        exact parent.forward.base.validGroup_step p rounds N r hvalid
+      · unfold Parameters.rank
+        change query.slack + child.forward.base.rankAt (routeTier m (forwardRoute r)) ≤
+          parent.forward.base.rankAt (forwardTier (q.tier m))
+        rw [hstep, h]
+        exact Invocation.slack_add_rankAt_step_le p rounds N forwardTier_strictMono
+          hvalid hq hk hcalls
+    · have hk' : k = .retain := by cases k <;> simp [Kind.calls] at hcalls ⊢
+      subst k
+      have hstep := hreplay (.row .enter) (by rw [h]; rfl)
+      have he : child.forward.base = parent.forward.base := by rw [hstep]; rfl
+      have htier : routeTier m parent.current < routeTier m child.current := by
+        change forwardTier (q.tier m) < routeTier m (forwardRoute (.retention (.inr
+          (some (operand, place)))))
+        rw [h]
+        have hqt : q.tier m = Kind.retain.tier := by
+          change ForwardTerminal.kind m q = some .retain at hk
+          simp [Request.tier, hk]
+        rw [hqt]
+        exact retentionExpressionRoute_tier (K := K) m _ _
+      exact ⟨he.symm ▸ hvalid, Parameters.sameGroup_drop hr (hvalid row (Option.mem_def.mpr hr))
+        hclock hgroup' he htier⟩
   have hcost₀ := hC₀ hq hg hs
   let _ := base.finite
   let _ := sys.finite
@@ -7352,24 +7522,119 @@ theorem system_forward_transition (rate : ℕ) :
       2 * (encRoute K (.inl (.inl q))).length + 2 * (encFinite sys.κ tag).length +
         ((base.proc k).enc z).length + 3 :=
     sys.length_encFrame_some (.inl (.inl q)) tag z
-  have hrLength : (encRoute K (.inl (.inl r))).length = (encRequest K r).length + 2 := rfl
-  have hframe : (sys.encFrame saved).length + 1 + 2 * (encRoute K (.inl (.inl r))).length ≤
-      2 * (encRoute K (.inl (.inl q))).length + (C₀ + overhead) * query.slack := by
-    rw [hf, hrLength, Nat.add_mul]
-    change 2 * Nat.card sys.κ + 4 ≤ overhead * query.slack at hconst
+  have hrLength := forwardRoute_length r
+  have hlocal : (sys.encFrame saved).length + 1 + 2 * (encRoute K (forwardRoute r)).length ≤
+      2 * (encRoute K (.inl (.inl q))).length + (C₀ * query.slack + overhead) := by
+    rw [hf]
+    dsimp only [overhead]
+    change (encRoute K (forwardRoute r)).length ≤ (encRequest K r).length + routeTags at hrLength
     omega
-  have hpay := Nat.mul_le_mul_left (C₀ + overhead) hdrop
+  have hframe := hlocal.trans (Nat.add_le_add_left (Nat.add_le_add_left hconst _) _)
+  rw [← Nat.add_mul] at hframe
+  have hpay := Nat.mul_le_mul_left (C₀ + overhead) hchild.2
   rw [Nat.mul_add] at hpay
-  constructor
-  · change child.forward.base.ValidGroup
-    rw [hreplay]
-    exact parent.forward.base.validGroup_step p rounds N r hvalid
-  · change child.rank < parent.rank ∧
-      (sys.encFrame saved).length + 1 +
-        (2 * (encRoute K (.inl (.inl r))).length + (C₀ + overhead) * child.rank) ≤
-        2 * (encRoute K (.inl (.inl q))).length + (C₀ + overhead) * parent.rank
-    have hpos := query.slack_pos
-    exact ⟨by omega, by omega⟩
+  change child.forward.base.ValidGroup ∧ child.rank < parent.rank ∧
+    (sys.encFrame saved).length + 1 +
+      (2 * (encRoute K (forwardRoute r)).length + (C₀ + overhead) * child.rank) ≤
+      2 * (encRoute K (.inl (.inl q))).length + (C₀ + overhead) * parent.rank
+  have hpos := query.slack_pos
+  exact ⟨hchild.1, by omega, by omega⟩
+
+/-- A saved retention digit request keeps the selected candidate, and both expression
+roots fit the calibrated digit budget. -/
+theorem system_retention_expression_replay (rate : ℕ) (q : Request K) (a : α)
+    (waiting : List (system (P) l N rate readOperand hoperand).Frame)
+    (hkind : ForwardTerminal.kind m q = some Kind.retain) (operand place : ℕ)
+    (hrate : retentionExpressionRate m l N b ηBits ≤ rate) :
+    let sys := system (P) l N rate readOperand hoperand
+    ∀ saved : sys.Frame, saved.1 = .inl (.inl q) →
+      let parent := sys.par ((.inl (.inl q), waiting), a)
+      ∀ {z : (controller m l K N b ηBits Kind.retain).Z},
+      (controller m l K N b ηBits Kind.retain).Saves parent.forward.context z
+        (.retention (.inr (some (operand, place)))) →
+      let program := retentionProgram (operand == 1)
+      let child := sys.par ((retentionExpressionRoute (operand == 1) place, saved :: waiting), a)
+      ∃ r : Row m, parent.forward.context.row = some r ∧ child.forward.context.row = some r ∧
+        r.query.validCandidate m l K N = true ∧
+        place + program.root.2.val.depth * gapBound program.expr +
+          (descriptorSumWidth m l N r.slack + 8 + program.reserve) ≤ rate * r.slack := by
+  intro sys saved hframe parent z hs program child
+  rcases saved with ⟨caller, savedState⟩
+  change caller = .inl (.inl q) at hframe
+  subst caller
+  obtain ⟨query, req, _, hquery, hvalid, hreq, hsave, _⟩ := retention_saves hs
+  have he : req = .inr (some (operand, place)) := Request.retention.inj hreq.symm
+  subst req
+  have ht : place ≤ retentionPlace (b + 2) 6 ηBits query.slack := by
+    rcases ((descriptorRetentionProc_saves b ηBits).choose_spec hsave).1 with h | h |
+      ⟨_, j, hj, _, hbound⟩
+    · cases h
+    · cases h
+    · have hplace : place = j := congrArg Prod.snd (Option.some.inj (Sum.inr.inj hj))
+      simpa only [hplace] using hbound
+  obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.mp
+    (show parent.forward.context.row.map Row.query = some query from hquery)
+  refine ⟨r, hr, ?_, hvalid, ?_⟩
+  · have hc : parent.forward.context = parent.forward.base :=
+      Invocation.context_eq_of_retain hkind
+    rw [hc] at hr
+    change (Invocation.reconstruct p rounds init
+      (((.row .enter : Request K), (q, none) :: waiting.filterMap
+        (projectFrame (P) l N rate)), a)).context.row = some r
+    rw [Invocation.reconstruct_cons]
+    exact hr
+  · exact retentionExpressionRate_admits m l N b ηBits rate (operand == 1) r.query.slack_pos
+      ht hrate
+
+/-- The retention controller selected on a shared forward stack. -/
+def systemRetainKind (rate : ℕ) : (system (P) l N rate readOperand hoperand).κ := by
+  change Kind ⊕ ArithmeticKind
+  exact .inl .retain
+
+open Classical in
+/-- The shared-stack retention controller asks for the two arithmetic expressions only after
+a successful representative test. The supplied replies determine the retained bit. -/
+theorem system_retention_runsTo (rate : ℕ) (q : Request K) (a : α)
+    (hrequest : ForwardTerminal.kind m q = some Kind.retain)
+    (waiting : List (system (P) l N rate readOperand hoperand).Frame)
+    (state : ℕ × VertexMemory)
+    (oracle : Route K → (ℕ × VertexMemory) → Reply K × ℕ × VertexMemory)
+    (representative : Bool) (size cutoff : ℕ → Dig) {query : KeptVisitInput}
+    (hrow : ((system (P) l N rate readOperand hoperand).par
+      ((.inl (.inl q), waiting), a)).forward.context.query = some query)
+    (hcandidate : query.validCandidate m l K N = true)
+    (hrep : oracle (.inl (.inl (.retention (.inl ())))) state =
+      (.inl (.inr (.inr representative)), state))
+    (hsize : representative → ∀ j ≤ retentionPlace (b + 2) 6 ηBits query.slack,
+      oracle (retentionExpressionRoute false j) state = (.inr (size j), state))
+    (hcutoff : representative → ∀ j ≤ retentionPlace (b + 2) 6 ηBits query.slack,
+      oracle (retentionExpressionRoute true j) state = (.inr (cutoff j), state))
+    (hidle : (oracle (.inl (.inl (.retention (.inr none)))) state).2 = state) :
+    let sys := system (P) l N rate readOperand hoperand
+    let i := sys.par ((.inl (.inl q), waiting), a)
+    let tag := systemRetainKind F m l K N b ηBits rounds p widths hw hwidth init hinit depth
+      hN hdepth henv hgroup hkind read hread (hoperand := hoperand) rate
+    let proc := sys.proc tag
+    let t := retentionPlace (b + 2) 6 ηBits query.slack
+    sys.kind (.inl (.inl q)) = some tag ∧
+      proc.RunsTo i oracle (proc.start i, none) state
+        (.inl (.inr (.inr (representative &&
+          decide (streamPrefix (fun j => (cutoff j).val) t <
+            streamPrefix (fun j => (size j).val) t)))), state) := by
+  let base := (P)
+  let sys := system base l N rate readOperand hoperand
+  let i := sys.par ((.inl (.inl q), waiting), a)
+  let model (req : Request K) (s : ℕ × VertexMemory) := oracle (forwardRoute req) s
+  change i.forward.context.query = some query at hrow
+  have hrun := retention_runs (b := b) (ηBits := ηBits) hrow hcandidate model state
+    representative size cutoff hrep
+    (fun hr j hj => hsize hr j hj) (fun hr j hj => hcutoff hr j hj) hidle
+  refine ⟨?_, RawProc.RunsTo.mapAsk (forwardAsk_space m K)
+    (RawProc.RunsTo.comap (encParameters_forward_budget m K (budget_id (.refl _)))
+      (RawProc.RunsTo.comap (invocationContext_inSpace m K) hrun))⟩
+  change (ForwardTerminal.kind m q).map Sum.inl = some (Sum.inl Kind.retain)
+  rw [hrequest]
+  rfl
 
 /-- A clamped read replays one preceding-group step at the selected ordinal.
 The signal request retains the default tag when there is no ordinal. Inside the schedule,
@@ -8441,9 +8706,7 @@ theorem system_calls_of_meaning (rate : ℕ) (a : α)
       (invocationContext_inSpace m K)
     let proc := (old.comap Parameters.forward
       (encParameters_forward_budget m K (budget_id (.refl _)))).mapAsk
-        (fun (_, req) => (.inl (.inl req) : Route K))
-        (budget_sumInl (encC := encArithmeticCall) (budget_sumInl (encC := encNumReq)
-          (snd (encParameters m K) (encRequest K))))
+        (fun (_, req) => forwardRoute req) (forwardAsk_space m K)
     exact ⟨_, proc.runsTo_raw i (fun req => X.value (X.step i req)) registers⟩
   · cases flag with
     | contribution =>

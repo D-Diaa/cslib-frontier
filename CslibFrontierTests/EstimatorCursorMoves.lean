@@ -429,3 +429,17 @@ example (memory : Cslib.Catalytic.VertexMemory) :
     floorOrSupplied 2 3 (fun _ => (zeroDig, 0, memory))
         ((arg, 17, memory), ()) = (toDig 1, 17, memory) := by
   rfl
+
+open ForwardTerminal ForwardTerminal.ContributionStack in
+-- The comparator uses the half-size and buffered cutoff programs. Its administrative
+-- requests and a malformed operand stay on the ordinary forward route.
+example (place : ℕ) :
+    let digit (operand : ℕ) : Request 1 := .retention (.inr (some (operand, place)))
+    forwardRoute (digit 0) =
+        .inr (.inr (.inl (.expression (RowExprProgram.root (.size true))), ⟨0, place⟩)) ∧
+      forwardRoute (digit 1) =
+        .inr (.inr (.inl (.expression (RowExprProgram.root (.threshold true))), ⟨0, place⟩)) ∧
+      forwardRoute (digit 2) = .inl (.inl (digit 2)) ∧
+      forwardRoute (K := 1) (.retention (.inl ())) = .inl (.inl (.retention (.inl ()))) ∧
+      forwardRoute (K := 1) (.retention (.inr none)) = .inl (.inl (.retention (.inr none))) := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
