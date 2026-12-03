@@ -27,38 +27,6 @@ namespace Turing.MultiTapeTM.Universal.WorkTranscriptRow
 
 open Cslib MultiTapeCTM MultiTapeMachine
 
-/-- Encode a vector of binary work symbols as successive presence/value bit pairs. -/
-@[expose] public def readWord (reads : List (Option Bool)) : List Bool :=
-  reads.flatMap peekWord
-
-/-- Every guessed cell takes exactly two bit choices. -/
-@[simp] public theorem length_readWord (reads : List (Option Bool)) :
-    (readWord reads).length = 2 * reads.length := by
-  induction reads with
-  | nil => rfl
-  | cons a rest ih =>
-    simp [readWord, List.flatMap_cons, peekWord] at ih ⊢
-    omega
-
-/-- Distinct read vectors have distinct canonical guesses. -/
-public theorem readWord_injective : Function.Injective readWord := by
-  intro reads reads' h
-  induction reads generalizing reads' with
-  | nil =>
-    have hlen := congrArg List.length h
-    simpa using hlen.symm
-  | cons a rest ih =>
-    cases reads' with
-    | nil =>
-      have hlen := congrArg List.length h
-      simp at hlen
-    | cons b tail =>
-      simp only [readWord, List.flatMap_cons, peekWord, List.cons_append, List.nil_append,
-        List.cons.injEq] at h
-      obtain ⟨hab, hval, hrest⟩ := h
-      have heq : a = b := by cases a <;> cases b <;> simp_all
-      exact congrArg₂ List.cons heq (ih hrest)
-
 /-- Read the unary length on virtual input tapes and leave the guessed word on the output
 work tape. The redirectors add no choice occurrences or time steps. -/
 public abbrev guessReadBits : MultiTapeCTM 3 Bool Unit :=

@@ -63,6 +63,34 @@ public theorem TransformsTapesAt.tapeEmb {tm : MultiTapeTM 1 Symbol State}
 symbol. -/
 @[expose] public def peekWord (a : Option Bool) : List Bool := [a.isSome, a.getD false]
 
+/-- Successive presence/value pairs encode a list of optional binary tape symbols. -/
+@[expose] public def tagCells (cells : List (Option Bool)) : List Bool :=
+  cells.flatMap peekWord
+
+/-- Each cell contributes two bits. -/
+@[simp] public theorem length_tagCells (cells : List (Option Bool)) :
+    (tagCells cells).length = 2 * cells.length := by
+  simp [tagCells, peekWord, List.length_flatMap, Nat.mul_comm]
+
+/-- The presence/value encoding determines the entire list of cells. -/
+public theorem tagCells_injective : Function.Injective tagCells := by
+  intro reads reads' h
+  induction reads generalizing reads' with
+  | nil =>
+    have hlen := congrArg List.length h
+    simpa using hlen.symm
+  | cons a rest ih =>
+    cases reads' with
+    | nil =>
+      have hlen := congrArg List.length h
+      simp at hlen
+    | cons b tail =>
+      simp only [tagCells, List.flatMap_cons, peekWord, List.cons_append, List.nil_append,
+        List.cons.injEq] at h
+      obtain ⟨hab, hval, hrest⟩ := h
+      have heq : a = b := by cases a <;> cases b <;> simp_all
+      exact congrArg₂ List.cons heq (ih hrest)
+
 /-- The states of `peekInput`: before writing the first and the second cell. -/
 public inductive PeekState
   | first | second

@@ -7,6 +7,7 @@ Authors: Christian Reitwiessner
 module
 -- upstream: local-only (tests of candidate modules)
 
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WriteTaggedCells
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Control
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.EncodeReads
 
@@ -22,7 +23,7 @@ set_option linter.privateModule false
 
 namespace CslibFrontierTests.UniversalTranscriptControl
 
-open Cslib.Encoding Turing.MultiTapeTM Turing.MultiTapeTM.Universal WorkTranscriptRow
+open Cslib.Encoding Turing Turing.MultiTapeTM Turing.MultiTapeTM.Universal WorkTranscriptRow
 
 private def reads : List (Option ℕ) := [none, some 1, some 0]
 private def actions : List TapeAct := [(none, 0), (some none, -1), (none, 1)]
@@ -36,18 +37,40 @@ example : lookupAction (machine, request) = some first := rfl
 example : lookupAction (machine, { request with work := reads.tail }) = none := by decide
 
 example :
-    encodeReadWord (readWord [none, some true, some false]) =
+    encodeReadWord (tagCells [none, some true, some false]) =
       encList eSym reads ++ [true] :=
-  encodeReadWord_readWord _
+  encodeReadWord_tagCells _
 
 example : (encodeReadWord [false, true]).getLast? ≠ some true := by
   intro valid
   obtain ⟨word, h⟩ := (encodeReadWord_valid_iff _).mp valid
   have hn := congrArg List.length h
-  simp only [List.length_cons, List.length_nil, length_readWord] at hn
+  simp only [List.length_cons, List.length_nil, length_tagCells] at hn
   obtain ⟨a, rfl⟩ := List.length_eq_one_iff.mp (show word.length = 1 by omega)
   cases a with
-  | none => exact (by decide : [false, true] ≠ readWord [none]) h
+  | none => exact (by decide : [false, true] ≠ tagCells [none]) h
   | some b => cases b <;> contradiction
+
+private def emittedCells : List (Option Bool) := [none, some false, some true]
+
+private def writerCfg : Cfg 2 Bool Unit [false] :=
+  ⟨none, 1, ![fun z => if z < 5 then some false else tapeOfList (tagCells emittedCells) (z - 5),
+    tapeOfList [true, true, true, true]], ![5, 2], [false]⟩
+
+example :
+    let final := writeTaggedCells.runFrom (writerCfg.withState (some writeTaggedCells.q₀)) 7
+    final.workTapes 1 1 = some true ∧ final.workTapes 1 2 = none ∧
+      final.workTapes 1 3 = some false ∧ final.workTapes 1 4 = some true ∧
+      final.workTapePos 1 = 5 ∧ final.output = [false] := by
+  have h := WriteTaggedCells.run writerCfg emittedCells (by
+    intro i
+    change (if (5 : ℤ) + i < 5 then some false else
+      tapeOfList (tagCells emittedCells) (5 + i - 5)) = _
+    rw [ite_eq_right (by omega), show (5 : ℤ) + i - 5 = i by omega]
+    rfl)
+  dsimp only
+  erw [h]
+  decide
+
 
 end CslibFrontierTests.UniversalTranscriptControl
