@@ -1607,14 +1607,15 @@ example :
         .pre (SourceTour.atSource o []) (.entry (some i))
       let outward : SourceTour.Query 3 := .step (SourceTour.atSource o [some 2])
       let inspect (child : SourceTour.PairedChild 3 3) :=
-        (child.row.clock, child.row.port, child.forward, child.port.val)
+        (child.context.query.map (fun q => (q.budget, q.producingGroup, q.ordinal)),
+          child.context.modulus, child.context.roof, child.forward, child.port.val)
       execute outward 0 = (true, 1) ∧ execute (backward 2) 1 = (true, 0) ∧
         execute (backward 1) 1 = (false, 1) ∧ execute .nop 1 = (false, 1) ∧
         (k.script none).run (fun _ x => (.inr (.inl true), x + 1)) 1 = (false, 1) ∧
         (SourceTour.pairedChild (program (backward 1)) .left).map inspect =
-          some (1, 0, false, 1) ∧
+          some (some (1, 0, 0), 11, root.roof, false, 1) ∧
         (SourceTour.pairedChild (program (backward 1)) (.undo 1)).map inspect =
-          some (1, 0, true, 1) := by
+          some (some (1, 0, 0), 11, root.roof, true, 1) := by
   intro p τ D root o move
   let M : PairedRowMotion 3 3 := ⟨fun _ => move, by
     intro _ b i j x y

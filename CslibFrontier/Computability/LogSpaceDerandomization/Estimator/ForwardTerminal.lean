@@ -114,7 +114,8 @@ in its producing group. The comparison requests validity and individual catalyti
   `SourceTour.pairedReply_runsTo` connects the decoded product address and lower row
   to the matching-port controller, and `SourceTour.budget_pairedReply` bounds its callbacks.
   `SourceTour.PairedStack.child_charge` pays for the actual suspended product frame
-  when entering its reconstructed lower row.
+  when entering its reconstructed lower row. `SourceTour.budget_pairedChildContext`
+  rebuilds the child's entry context within the parent's register budget.
 * `ContributionStack.system_previous_value` resolves the previous ordinal or default
   on the shared stack. `ContributionStack.system_clamped_value` evaluates the default
   or resolves a retained ordinal and clamps the selected update.
@@ -8628,19 +8629,25 @@ structure PairedChild (m K : ℕ) where
   forward : Bool
   /-- The port of the child edge. -/
   port : Fin K
+  /-- The field modulus inherited from the producing row. -/
+  modulus : ℕ
+  /-- The exponent roof inherited from the producing row. -/
+  roof : ℕ
 
-/-- Frame the lower row and direction before the port. -/
+/-- Frame the lower row, direction, finite port and binary modulus before the binary roof. -/
 enc_structure encPairedChild : PairedChild m K where
-  row : (encRowCallData (m := m)), forward : encBool, port : (encFinite (Fin K))
+  row : (encRowCallData (m := m)), forward : encBool, port : (encFinite (Fin K)),
+  modulus : encNat, roof : encNat
 
 /-- Local guard requests have no child. The inverse uses the port returned by the first
 move and reuses the same row, including its environment. -/
 def pairedChild (params : Option (PairedParameters m K))
     (q : ProductVisit.Request K) : Option (PairedChild m K) :=
   params.bind fun input =>
+    let parent := input.replay.parent
     match q with
-    | .left => some ⟨input.replay.row, input.forward, input.start⟩
-    | .undo token => some ⟨input.replay.row, !input.forward, token⟩
+    | .left => some ⟨input.replay.row, input.forward, input.start, parent.modulus, parent.roof⟩
+    | .undo token => some ⟨input.replay.row, !input.forward, token, parent.modulus, parent.roof⟩
     | _ => none
 
 /-- The child request is decoded from the suspended query and a finite callback tag. -/
@@ -8653,11 +8660,16 @@ theorem budget_pairedChild {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
   let ep := encPairedParameters (m := m) (K := K)
   let out := encOption (encPairedChild (m := m) (K := K))
   have base := budget_id (enc := ep) (.refl _)
-  have row := encPairedReplay_row_budget (encPairedParameters_replay_budget base)
+  have replay := encPairedParameters_replay_budget base
+  have row := encPairedReplay_row_budget replay
+  have parent := encPairedReplay_parent_budget replay
+  have modulus := encContext_modulus_budget parent
+  have roof := encContext_roof_budget parent
   have dir := encPairedParameters_forward_budget base
-  have move := encPairedChild_mk_budget row dir (encPairedParameters_start_budget base)
+  have move := encPairedChild_mk_budget row dir
+    (encPairedParameters_start_budget base) modulus roof
   have undo (token : Fin K) :=
-    encPairedChild_mk_budget row (budget_boolNot dir) (budget_const token)
+    encPairedChild_mk_budget row (budget_boolNot dir) (budget_const token) modulus roof
   apply finite_cases (branch := fun tag x => pairedChild (params x) tag) hq
   intro tag
   cases tag with
@@ -8670,6 +8682,111 @@ theorem budget_pairedChild {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
   | undo token =>
     exact (budget_comp_linear (optionElim none (budget_optionSome (undo token))) hp).of_enc_eq
       fun x => by cases params x <;> rfl
+
+/-- Enter the decoded row at its last producing group. The chosen motion port is
+kept separately, since the incoming port of an inverse can differ from the row ordinal. -/
+def PairedChild.context (child : PairedChild m K) : Context m :=
+  ⟨child.modulus, child.roof, some (Row.ofCall child.row)⟩
+
+/-- The child context retains the decoded binary clock as its unary row clock. -/
+theorem PairedChild.context_clock (child : PairedChild m K) :
+    TerminalFrame.stackClock p rounds N child.context [] = child.row.clock := by
+  simp only [TerminalFrame.stackClock, TerminalFrame.stackQuery, TerminalFrame.replay,
+    List.foldr_nil, Option.bind_some, Context.query, PairedChild.context, Row.ofCall,
+    Option.map_some, Option.getD_some]
+
+/-- Rebuild the lower evaluation context after charging the conversion of its clock
+to unary. Both directions start in the last producing group of the same row. -/
+theorem PairedChild.budget_context {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
+    {child : X → PairedChild m K} (hc : ComputableInSpace child e encPairedChild B)
+    (hclock : (fun x => (child x).row.clock) ≼ B) :
+    ComputableInSpace (fun x => (child x).context) e encContext B := by
+  let shell (x : X) : Context m := ⟨(child x).modulus, (child x).roof, none⟩
+  have hs : ComputableInSpace shell e encContext B :=
+    encContext_mk_budget (encPairedChild_modulus_budget hc)
+      (encPairedChild_roof_budget hc) (budget_const none)
+  have hr : ComputableInSpace (fun x => some (child x).row) e (encOption encRowCallData) B :=
+    budget_optionSome (encPairedChild_row_budget hc)
+  refine (budget_spawn hs hr hclock).of_enc_eq ?_
+  intro x
+  rfl
+
+private theorem pairedChild_spec {ready : Option (PairedAddress K × PairedReplay m)}
+    {tag : ProductVisit.Request K} {child : PairedChild m K}
+    (h : pairedChild (pairedParameters ready) tag = some child) :
+    ∃ address replay, ready = some (address, replay) ∧ child.row = replay.row := by
+  cases ready with
+  | none => cases h
+  | some regs =>
+    obtain ⟨addr, replay⟩ := regs
+    refine ⟨addr, replay, rfl, ?_⟩
+    cases hport : outgoingPort (K := K) replay.row <;> cases tag <;>
+      simp only [hport, pairedParameters, pairedChild, bind, Option.bind_some, Option.bind_none,
+        Option.some.injEq, reduceCtorEq] at h <;> cases h <;> rfl
+
+private theorem pairedChild_clock_lt {q : Query K}
+    {tag : ProductVisit.Request K} {child : PairedChild m K}
+    (h : pairedChild (pairedParameters (pairedRequest p rounds N root q)) tag = some child) :
+    child.row.clock < TerminalFrame.stackClock p rounds N root [] := by
+  obtain ⟨addr, replay, hreq, hrow⟩ := pairedChild_spec h
+  obtain ⟨r, _, hclock⟩ := pairedRequest_clock p rounds N root hreq
+  have hslack : 0 < replay.record.slack r.query := dyadicSlack_pos _ _
+  rw [hrow]
+  omega
+
+private theorem stackClock_nil_le_length (c : Context m) :
+    TerminalFrame.stackClock p rounds N c [] ≤ (encContext c).length := by
+  cases h : c.row with
+  | none =>
+    simp [TerminalFrame.stackClock, TerminalFrame.stackQuery, TerminalFrame.replay,
+      Context.query, h]
+  | some r =>
+    simp only [TerminalFrame.stackClock, TerminalFrame.stackQuery, TerminalFrame.replay,
+      List.foldr_nil, Option.bind_some, Context.query, h, Option.map_some, Option.getD_some,
+      encContext_apply, encContextFields, encOption_some, List.length_cons, encRow_apply,
+      encRowFields, encKeptVisitInput_apply, encKeptVisitInputFields, length_encPair,
+      encUnary_apply, List.length_replicate]
+    omega
+
+/-- The child row's native entry fits the root's register budget. Its binary clock
+is converted to unary only after replay bounds it by the encoded root clock. -/
+theorem budget_pairedChildContext {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
+    (p : EstimatorParams) (rounds N depth : ℕ) {c : X → Context m}
+    {q : X → Query K} {tag : X → ProductVisit.Request K}
+    (hc : ComputableInSpace c e encContext B) (hq : ComputableInSpace q e (encQuery K) B)
+    (ht : ComputableInSpace tag e (encFinite (ProductVisit.Request K)) B)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ a, (c a).ValidEnvironment) (hgroup : ∀ a, (c a).ValidGroup)
+    (hkind : ∀ a, ∀ r ∈ (c a).row, r.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun x =>
+      (pairedChild (pairedParameters (pairedRequest p rounds N (c x) (q x))) (tag x)).map
+        PairedChild.context) e (encOption encContext) B := by
+  let child (x : X) := pairedChild (pairedParameters (pairedRequest p rounds N (c x) (q x))) (tag x)
+  by_cases hK : 0 < K
+  · have hb : ComputableInSpace child e (encOption encPairedChild) B :=
+      budget_pairedChild (budget_pairedParameters
+        (budget_pairedRequest p rounds N depth hc hq hN hdepth henv hgroup hkind)) ht
+    let base : PairedChild m K := ⟨emptyRowCall m, false, ⟨0, hK⟩, 0, 0⟩
+    have le_root (x : X) : ((child x).getD base).row.clock ≤ (encContext (c x)).length := by
+      cases h : child x with
+      | none => exact Nat.zero_le _
+      | some u =>
+        exact (pairedChild_clock_lt p rounds N (c x) h).le.trans
+          (stackClock_nil_le_length p rounds N (c x))
+    have hclock := (BigOLe.of_le le_root).trans hc.length_le
+    have hctx := PairedChild.budget_context (budget_optionGetD base hb) hclock
+    refine (budget_ite (budget_optionIsSome hb) (budget_optionSome hctx)
+      (budget_const (encB := encOption encContext) none)).of_enc_eq ?_
+    intro x
+    change (encOption encContext ((child x).map PairedChild.context)) = _
+    cases child x <;> rfl
+  · let out := encOption (encContext (m := m))
+    refine (budget_const (encIn := e) (encB := out) (Bs := B) none).of_enc_eq ?_
+    intro x
+    change (encOption encContext ((child x).map PairedChild.context)) = _
+    cases child x with
+    | none => rfl
+    | some u => exact (hK (Nat.zero_lt_of_lt u.port.isLt)).elim
 
 /-- Replay supplies the product controller's local callbacks in the common register budget.
 A native lower move reads the original input alongside the reconstructed row registers. -/
@@ -8914,17 +9031,88 @@ variable {α : Type} {encA : α ↪ List Bool}
   (henv : ∀ a, (init a).ValidEnvironment) (hgroup : ∀ a, (init a).ValidGroup)
   (hrow : ∀ a, ∀ r ∈ (init a).row, r.task.kind.depth rounds ≤ depth)
 
-/-- A lower controller with the same replay and live cursor as its caller. -/
+/-- A lower controller receives the decoded row, direction and port together. -/
 abbrev LowerProc :=
-  RawProc (encOption (encPairedParameters (m := m) (K := K))) (encRequest K)
+  RawProc (encOption (encPairedChild (m := m) (K := K))) (encRequest K)
     (encFinite (ProductVisit.Answer K Bool)) (encFinite (ProductVisit.Answer K Bool))
 
-variable (lower : Option (Fin K) → LowerProc (m := m) (K := K))
+private def motionTag (token : Option (Fin K)) : ProductVisit.Request K :=
+  token.elim .left .undo
+
+private def lowerParameter (token : Option (Fin K))
+    (input : Option (PairedParameters m K)) : Option (PairedChild m K) :=
+  pairedChild input (motionTag token)
+
+private theorem lowerParameter_inSpace (m K : ℕ) (token : Option (Fin K)) :
+    ComputableInSpace (lowerParameter (m := m) token)
+      (encOption encPairedParameters) (encOption encPairedChild)
+      fun x => (encOption encPairedParameters x).length :=
+  budget_pairedChild (budget_id (.refl _)) (budget_const (motionTag token))
+
+private def lowerEnabled : Option (PairedChild m K) → Bool :=
+  fun child => child.any fun r => decide (0 < r.row.clock)
+
+private theorem lowerEnabled_inSpace (m K : ℕ) :
+    ComputableInSpace (lowerEnabled (m := m) (K := K)) (encOption encPairedChild) encBool
+      fun x => (encOption encPairedChild x).length := by
+  let e := encPairedChild (m := m) (K := K)
+  have row := encPairedChild_row_budget (budget_id (enc := e) (.refl _))
+  have hc := encRowCallData_clock_budget row
+  exact (optionElim false (budget_natLt (budget_const 0) hc)).of_enc_eq
+    fun child => by cases child <;> rfl
+
+variable (lower : LowerProc (m := m) (K := K))
+
+private noncomputable def lowerController (token : Option (Fin K)) :
+    RawProc (encOption (encPairedParameters (m := m) (K := K))) (encRequest K)
+      (encFinite (ProductVisit.Answer K Bool)) (encFinite (ProductVisit.Answer K Bool)) :=
+  let h := lowerParameter_inSpace m K token
+  let k := lower.comap (lowerParameter token) h
+  let enabled := fun input => lowerEnabled (lowerParameter token input)
+  { Z := k.Z
+    enc := k.enc
+    start := k.start
+    Saves := fun input z q => enabled input = true ∧ k.Saves input z q
+    view := fun x => if enabled x.1 then k.view x else .inr (.inr (.inl false))
+    start_space := k.start_space
+    view_space := budget_ite
+      (budget_comp_linear (budget_comp_linear (lowerEnabled_inSpace m K) h) (fst _ _))
+      k.view_space (budget_const _) }
+
+private theorem lowerController_runsTo (token : Option (Fin K))
+    {input : Option (PairedParameters m K)} {child : PairedChild m K}
+    {reply : Request K → ℕ → ProductVisit.Answer K Bool × ℕ}
+    {z : lower.Z × Option (ProductVisit.Answer K Bool)} {x : ℕ}
+    {out : ProductVisit.Answer K Bool × ℕ}
+    (hc : lowerParameter token input = some child) (hp : 0 < child.row.clock)
+    (h : lower.RunsTo (some child) reply z x out) :
+    (lowerController lower token).RunsTo input reply z x out := by
+  have hen' : lowerEnabled (some child) = true := by simp [lowerEnabled, hp]
+  have hen : lowerEnabled (lowerParameter token input) = true := by rw [hc, hen']
+  induction h with
+  | ret hv =>
+    refine .ret ?_
+    simpa only [lowerController, RawProc.comap, hc, hen', ↓reduceIte] using hv
+  | ask hv hs _ ih =>
+    refine .ask ?_ ⟨hen, ?_⟩ ih
+    · simpa only [lowerController, RawProc.comap, hc, hen', ↓reduceIte] using hv
+    · simpa only [RawProc.comap, hc] using hs
+
+private theorem lowerController_reject (token : Option (Fin K))
+    (input : Option (PairedParameters m K))
+    (reply : Request K → ℕ → ProductVisit.Answer K Bool × ℕ) (x : ℕ)
+    (h : lowerEnabled (lowerParameter token input) = false) :
+    (lowerController lower token).RunsTo input reply
+      ((lowerController lower token).start input, none) x (.inr (.inl false), x) := by
+  refine .ret ?_
+  simp only [lowerController, h, Bool.false_eq_true, ↓reduceIte]
 
 private noncomputable def procedures :
-    Unit ⊕ Option (Fin K) → LowerProc (m := m) (K := K)
+    Unit ⊕ Option (Fin K) →
+      RawProc (encOption (encPairedParameters (m := m) (K := K))) (encRequest K)
+        (encFinite (ProductVisit.Answer K Bool)) (encFinite (ProductVisit.Answer K Bool))
   | .inl _ => controller m K
-  | .inr i => lower i
+  | .inr i => lowerController lower i
 
 private noncomputable def parameters (a : α) (active caller : Request K) :
     Option (PairedParameters m K) :=
@@ -8946,7 +9134,7 @@ private theorem budget_parameters {X : Type} {e : X ↪ List Bool} {B : X × α 
 
 /-- The matching controller and its lower procedures run on one stack. Local tests read
 the live cursor; each child reconstructs the same row from the waiting product request.
-The supplied lower controller receives no parameters when that replay fails. -/
+The stack rejects an absent or zero-clock child before running the lower controller. -/
 noncomputable def system :
     ProcSystem encA (encOption (encPairedParameters (m := m) (K := K))) (encRequest K)
       (encFinite (ProductVisit.Answer K Bool)) encNat where
@@ -8998,6 +9186,66 @@ theorem child_parameters (a : α) (q : Query K) (tag : ProductVisit.Request K)
   unfold system parameters parentQuery
   rfl
 
+/-- A lower controller's kind is the finite move tag. A present token selects undo. -/
+noncomputable def childKind (token : Option (Fin K)) : (sys).κ := Sum.inr token
+
+local notation "childOf" =>
+  childKind p rounds N init depth hinit hN hdepth henv hgroup hrow lower
+
+private theorem lowerParameter_replay (a : α) (q : Query K) (token : Option (Fin K))
+    (l : List (sys).Frame) (z : ((sys).proc product).Z) :
+    lowerParameter token ((sys).par ((.inr (motionTag token),
+      (.inl q, some ⟨product, z⟩) :: l), a)) =
+      pairedChild (pairedParameters (pairedRequest p rounds N (init a) q)) (motionTag token) :=
+  child_parameters p rounds N init depth hinit hN hdepth henv hgroup hrow lower a q
+    (motionTag token) l z
+
+/-- A live lower controller is started with the decoded row, direction and port from
+the product frame. The first call and undo use the same lower procedure. -/
+theorem child_runsTo (a : α) (q : Query K) (token : Option (Fin K))
+    (l : List (sys).Frame) (z : ((sys).proc product).Z)
+    {child : PairedChild m K} {reply : Request K → ℕ → ProductVisit.Answer K Bool × ℕ}
+    {x : ℕ} {out : ProductVisit.Answer K Bool × ℕ}
+    (hc : pairedChild (pairedParameters (pairedRequest p rounds N (init a) q))
+      (token.elim .left .undo) = some child)
+    (hp : 0 < child.row.clock)
+    (h : lower.RunsTo (some child) reply (lower.start (some child), none) x out) :
+    let i := (sys).par ((.inr (token.elim .left .undo), (.inl q, some ⟨product, z⟩) :: l), a)
+    let k := (sys).proc (childOf token)
+    k.RunsTo i reply (k.start i, none) x out := by
+  intro i k
+  have he : lowerParameter token i = some child :=
+    (lowerParameter_replay p rounds N init depth hinit hN hdepth henv hgroup hrow lower
+      a q token l z).trans hc
+  change (lowerController lower token).RunsTo i reply
+    ((lowerController lower token).start i, none) x out
+  change (lowerController lower token).RunsTo i reply
+    (lower.start (lowerParameter token i), none) x out
+  rw [he]
+  exact lowerController_runsTo lower token he hp h
+
+/-- An absent or zero-clock child returns a negative guard at the original cursor
+before making any request, regardless of the supplied lower controller. -/
+theorem child_rejects (a : α) (q : Query K) (token : Option (Fin K))
+    (l : List (sys).Frame) (z : ((sys).proc product).Z)
+    (reply : Request K → ℕ → ProductVisit.Answer K Bool × ℕ) (x : ℕ)
+    (hzero : ∀ child, pairedChild (pairedParameters (pairedRequest p rounds N (init a) q))
+      (token.elim .left .undo) = some child → child.row.clock = 0) :
+    let i := (sys).par ((.inr (token.elim .left .undo), (.inl q, some ⟨product, z⟩) :: l), a)
+    let k := (sys).proc (childOf token)
+    k.RunsTo i reply (k.start i, none) x (.inr (.inl false), x) := by
+  intro i k
+  have he : lowerParameter token i =
+      pairedChild (pairedParameters (pairedRequest p rounds N (init a) q))
+        (token.elim .left .undo) :=
+    lowerParameter_replay p rounds N init depth hinit hN hdepth henv hgroup hrow lower a q token l z
+  apply lowerController_reject
+  rw [he]
+  cases h : pairedChild (pairedParameters (pairedRequest p rounds N (init a) q))
+      (token.elim .left .undo) with
+  | none => rfl
+  | some child => simp [lowerEnabled, hzero child h]
+
 /-- Charge the actual suspended product frame and a child entry to the incoming query
 credit and the clock decrease of the replayed row. -/
 theorem child_charge :
@@ -9012,35 +9260,23 @@ theorem child_charge :
   obtain ⟨D, hD⟩ := ProductVisit.optionalMatchingProc_length K
   let C := 2 * D + 2 * Nat.card (Unit ⊕ Option (Fin K)) + 6
   refine ⟨C, fun a q tag z child h => ?_⟩
-  cases hreq : pairedRequest p rounds N (init a) q with
-  | none => simp [hreq, pairedParameters, pairedChild] at h
-  | some regs =>
-    obtain ⟨addr, replay⟩ := regs
-    have row : child.row = replay.row := by
-      cases hport : outgoingPort (K := K) replay.row <;> cases tag <;>
-        simp only [hreq, hport, pairedParameters, pairedChild, bind, Option.bind_some,
-          Option.bind_none, Option.some.injEq, reduceCtorEq] at h <;> cases h <;> rfl
-    obtain ⟨r, _, hclock⟩ := pairedRequest_clock p rounds N (init a) hreq
-    have hslack : 0 < replay.record.slack r.query := dyadicSlack_pos _ _
-    have hdesc : child.row.clock + 1 ≤ TerminalFrame.stackClock p rounds N (init a) [] := by
-      rw [row]
-      omega
-    refine ⟨hdesc, ?_⟩
-    have hf := (sys).length_encFrame_some (.inl q) product z
-    let _ := (sys).finite
-    have hp : (encFinite (sys).κ product).length ≤ Nat.card (Unit ⊕ Option (Fin K)) :=
-      (length_encFinite_lt (α := Unit ⊕ Option (Fin K)) (.inl ())).le
-    have hlocal : (((sys).proc product).enc z).length +
-        (encFinite (ProductVisit.Request K) tag).length ≤ D := hD z tag
-    have htag : (encRequest K (.inr tag)).length =
-        (encFinite (ProductVisit.Request K) tag).length + 1 := rfl
-    have hpay := Nat.mul_le_mul_left C hdesc
-    rw [Nat.mul_add, Nat.mul_one] at hpay
-    change ((sys).encFrame (.inl q, some ⟨product, z⟩)).length + 1 +
-      (2 * (encRequest K (.inr tag)).length + C * child.row.clock) ≤ _
-    rw [hf, htag]
-    dsimp only [C] at hpay ⊢
-    omega
+  have hdesc := pairedChild_clock_lt p rounds N (init a) h
+  refine ⟨hdesc, ?_⟩
+  have hf := (sys).length_encFrame_some (.inl q) product z
+  let _ := (sys).finite
+  have hp : (encFinite (sys).κ product).length ≤ Nat.card (Unit ⊕ Option (Fin K)) :=
+    (length_encFinite_lt (α := Unit ⊕ Option (Fin K)) (.inl ())).le
+  have hlocal : (((sys).proc product).enc z).length +
+      (encFinite (ProductVisit.Request K) tag).length ≤ D := hD z tag
+  have htag : (encRequest K (.inr tag)).length =
+      (encFinite (ProductVisit.Request K) tag).length + 1 := rfl
+  have hpay := Nat.mul_le_mul_left C hdesc
+  rw [Nat.mul_succ] at hpay
+  change ((sys).encFrame (.inl q, some ⟨product, z⟩)).length + 1 +
+    (2 * (encRequest K (.inr tag)).length + C * child.row.clock) ≤ _
+  rw [hf, htag]
+  dsimp only [C] at hpay ⊢
+  omega
 
 private theorem mapController_runsTo {arg : Option (PairedParameters m K)}
     {reply : Request K → ℕ → ProductVisit.Answer K Bool × ℕ}
