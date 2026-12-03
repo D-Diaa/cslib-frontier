@@ -274,6 +274,15 @@ def encRequest (K : ℕ) : Request K ↪ List Bool :=
 private theorem length_encOrdinalGroup (K : ℕ) (r : TerminalFrame.OrdinalRequest) :
     (encRequest K (.ordinalGroup r)).length = (TerminalFrame.encOrdinalRequest r).length + 7 := rfl
 
+private theorem encOrdinalGroup_inSpace {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
+    (K : ℕ) {r : X → TerminalFrame.OrdinalRequest}
+    (hr : ComputableInSpace r e TerminalFrame.encOrdinalRequest B) :
+    ComputableInSpace (fun x => Request.ordinalGroup (K := K) (r x)) e (encRequest K) B := by
+  refine .of_enc_eq (encB := encRequestRepr K)
+    (f := fun x => requestRepr K (.ordinalGroup (r x))) ?_ (fun _ => rfl)
+  exact budget_sumInr (budget_sumInr (budget_sumInr (budget_sumInr
+    (budget_sumInr (budget_sumInr (budget_sumInr hr))))))
+
 private theorem requestRepr_inSpace (K : ℕ) :
     ComputableInSpace (requestRepr K) (encRequest K) (encRequestRepr K)
       (fun q => (encRequest K q).length) := of_inO (.of_eq fun _ => rfl)
@@ -2685,12 +2694,7 @@ theorem TerminalFrame.scopeRequests_inSpace (K m : ℕ) :
   have ho : ComputableInSpace (fun x : List (Request K) × TerminalFrame =>
       Request.ordinalGroup ⟨x.2.groupLag, x.2.descriptor⟩) (encPair el encTerminalFrame) er
       fun x => (encPair el encTerminalFrame x).length := by
-    refine .of_enc_eq (encB := encRequestRepr K)
-      (f := fun x => requestRepr K (.ordinalGroup ⟨x.2.groupLag, x.2.descriptor⟩)) ?_ ?_
-    · exact budget_sumInr (budget_sumInr (budget_sumInr (budget_sumInr
-        (budget_sumInr (budget_sumInr (budget_sumInr (encOrdinalRequest_mk_budget hlag hi)))))))
-    · intro x
-      rfl
+    exact encOrdinalGroup_inSpace K (encOrdinalRequest_mk_budget hlag hi)
   apply budget_foldr (C := 2 * Nat.card (DescriptorTerminal.Request K) + 22)
     _ _ (budget_id (.refl _)) (budget_const [])
   · refine (budget_ite (budget_optionIsSome hk) (budget_cons hd (budget_cons ho ht)) ht)
@@ -11215,6 +11219,88 @@ theorem pairedAddress_inSpace (K : ℕ) :
       | motion k => cases k <;> rfl
       | source => rfl
 
+private def productWaitingRequests (capacity m : ℕ) :
+    List TerminalFrame → List (Request capacity)
+  | [] => []
+  | f :: older =>
+    .descriptor (.product .left) :: .ordinalGroup ⟨f.groupLag, f.descriptor⟩ ::
+      TerminalFrame.scopeRequests capacity m older
+
+/-- Replay the terminal records outside a product move, then enter the selected
+record's left child. The direction and the actual motion port are kept separately. -/
+def productScopeRequests (capacity m : ℕ) (q : Query K) : List (Request capacity) :=
+  ((pairedAddress q).map fun a => productWaitingRequests capacity m
+    (a.origin.stack.drop a.offset)).getD []
+
+/-- Expand the compact product address using space linear in the query encoding. -/
+theorem productScopeRequests_inSpace (capacity m K : ℕ) :
+    ComputableInSpace (productScopeRequests capacity m) (encQuery K)
+      (encList (encRequest capacity)) fun q => (encQuery K q).length := by
+  let ea := encPairedAddress (K := K)
+  let el := encList encTerminalFrame
+  let out := encList (encRequest capacity)
+  let h := budget_id (enc := ea) (.refl _)
+  have tail := budget_comp_linear (listDrop encTerminalFrame)
+    (budget_prod (encExactOrigin_stack_budget (encPairedAddress_origin_budget h))
+      (encPairedAddress_offset_budget h))
+  have scope : ComputableInSpace (productWaitingRequests capacity m) el out
+      fun l => (el l).length := by
+    let l := budget_id (enc := el) (.refl _)
+    have f := budget_headD ⟨0, 0⟩ l
+    have group := encOrdinalGroup_inSpace capacity
+      (TerminalFrame.encOrdinalRequest_mk_budget (encTerminalFrame_groupLag_budget f)
+        (encTerminalFrame_descriptor_budget f))
+    have older := budget_comp_linear (TerminalFrame.scopeRequests_inSpace capacity m)
+      (budget_tail l)
+    have prepend := budget_cons
+      (budget_const (encB := encRequest capacity) (.descriptor (.product .left)))
+      (budget_cons group older)
+    refine (budget_ite (budget_isEmpty l) (budget_const []) prepend).of_enc_eq ?_
+    intro frames
+    cases frames <;> rfl
+  refine (budget_comp_linear (optionElim (encE := out) [] (budget_comp_linear scope tail))
+    (pairedAddress_inSpace K)).of_enc_eq ?_
+  intro q
+  cases hq : pairedAddress q <;> simp only [productScopeRequests, hq] <;> rfl
+
+private theorem productWaitingRequests_replay (capacity : ℕ) (p : EstimatorParams)
+    (rounds N : ℕ) {f : TerminalFrame} {older : List TerminalFrame}
+    {root parent : Context m} {row : RowCallData m}
+    (hp : TerminalFrame.replay p rounds N root older = some parent)
+    (hr : f.sourceFirstRead p rounds N parent = some row) :
+    (productWaitingRequests capacity m (f :: older)).foldr
+      (fun q c => Context.step p rounds N c q) root =
+      { parent with row := some (Row.ofCall row) } := by
+  have source := Option.bind_eq_some_iff.mp hr
+  obtain ⟨⟨owner, _⟩, ho, hc⟩ := source
+  obtain ⟨_, _, howner⟩ := Option.bind_eq_some_iff.mp ho
+  obtain ⟨selected, hs, hrow⟩ := Option.bind_eq_some_iff.mp howner
+  obtain ⟨_, _, he⟩ := Option.bind_eq_some_iff.mp hrow
+  have heq : selected = owner := congrArg Prod.fst (Option.some.inj he)
+  subst selected
+  have hfirst : owner.firstRead p rounds N = some row := hc
+  have hgroup : (⟨f.groupLag, f.descriptor⟩ : TerminalFrame.OrdinalRequest).groupContext
+      parent = owner := by
+    cases hpar : parent.row with
+    | none => simp [TerminalFrame.owner, hpar] at hs
+    | some r =>
+      simp only [TerminalFrame.owner, hpar, bind, Option.bind_some] at hs
+      split at hs
+      · rename_i h
+        obtain rfl := Option.some.inj hs
+        simp [TerminalFrame.OrdinalRequest.groupContext, TerminalFrame.ownerRow,
+          TerminalFrame.OrdinalRequest.replay, hpar, h.1]
+      · cases hs
+  rw [productWaitingRequests, List.foldr_cons, List.foldr_cons,
+    TerminalFrame.scopeRequests_replay capacity p rounds N root hp]
+  change ((⟨f.groupLag, f.descriptor⟩ : TerminalFrame.OrdinalRequest).groupContext parent
+    ).replayDescriptor p rounds N (.product (.left : ProductVisit.Request capacity)) = _
+  rw [hgroup]
+  simp only [Context.replayDescriptor, entersChild, Context.childRow,
+    DescriptorTerminal.Request.productMotion_left, Option.isSome_some, Bool.or_true, ↓reduceIte,
+    hfirst, Option.map_some]
+  congr 1 <;> rw [← hgroup] <;> rfl
+
 private theorem directEntry (p : EstimatorParams) (rounds N : ℕ) (f : TerminalFrame)
     (parent : Context m) (left : RowCallData m → ℕ → Option (Fin K × ℕ)) (x : ℕ) :
     (f.sourceEntry p rounds N parent left x).bind
@@ -11730,6 +11816,33 @@ theorem pairedSite_child_clock (p : EstimatorParams) (rounds N depth : ℕ) (roo
   · have hc : pairedChild (pairedParameters (pairedRequest p rounds N root q)) tag = some child :=
       by simpa [pairedSite, ready] using h
     exact pairedChild_clock_lt p rounds N root hc
+  · have hn : pairedChild (none : Option (PairedParameters m K)) tag = none := rfl
+    simp [pairedSite, ready, hn] at h
+
+/-- The arithmetic evaluator's ordinary row replay enters the same child as the
+checked product callback, in either direction and for any returned port. -/
+theorem pairedSite_child_scope (capacity : ℕ) (p : EstimatorParams) (rounds N depth : ℕ)
+    (root : Context m) (q : Query K) {tag : ProductVisit.Request K} {child : PairedChild m K}
+    (h : pairedChild (pairedSite p rounds N depth (some (root, q))) tag = some child) :
+    (productScopeRequests capacity m q).foldr (fun r c => Context.step p rounds N c r) root =
+      child.context := by
+  by_cases ready : replayReady rounds depth root = true
+  · have hc : pairedChild (pairedParameters (pairedRequest p rounds N root q)) tag = some child :=
+      by simpa [pairedSite, ready] using h
+    obtain ⟨a, u, hu, hrow, hmod, hroof⟩ := pairedChild_spec hc
+    obtain ⟨address, ha, hr⟩ := Option.bind_eq_some_iff.mp hu
+    obtain ⟨replay, hp, hv⟩ := Option.bind_eq_some_iff.mp hr
+    split at hv
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hv)
+      obtain ⟨hf, hp, hfirst⟩ := replayPaired_spec p rounds N root hp
+      have hdrop : address.origin.stack.drop address.offset =
+          replay.record :: address.origin.stack.drop (address.offset + 1) := by
+        obtain ⟨hlt, he⟩ := List.getElem?_eq_some_iff.mp hf
+        rw [List.drop_eq_getElem_cons hlt, he]
+      simp only [productScopeRequests, ha, Option.map_some, Option.getD_some, hdrop]
+      rw [productWaitingRequests_replay capacity p rounds N hp hfirst]
+      simp only [PairedChild.context, hmod, hroof, hrow]
+    · cases hv
   · have hn : pairedChild (none : Option (PairedParameters m K)) tag = none := rfl
     simp [pairedSite, ready, hn] at h
 

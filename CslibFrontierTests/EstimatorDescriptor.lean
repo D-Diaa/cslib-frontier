@@ -2184,8 +2184,9 @@ open ForwardTerminal Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
 -- The result resumes the tally as a scored motion node. Marked attachments are
 -- still interpreted by the score assembly. The product callback enters a lower
 -- row only when the two waiting frames are adjacent and in order.
-example (F : PairedTimeLayerFamily encUnit) (e : NumExpr RowOutputInput)
-    (base : ProcSystem encUnit encUnit (ScoreStack.encRequest e 3 3)
+example {P : Type} {ep : P ↪ List Bool} (F : PairedTimeLayerFamily encUnit)
+    (e : NumExpr RowOutputInput)
+    (base : ProcSystem encUnit ep (ScoreStack.encRequest e 3 3)
       (ScoreStack.encReply 3 3) (Stack.encMotionState encBool)) :
     let p : EstimatorParams := { params with walk := 0 }
     let τ : RowTaskData 3 := { storedBin with kind := .score 2 }
@@ -2203,7 +2204,8 @@ example (F : PairedTimeLayerFamily encUnit) (e : NumExpr RowOutputInput)
     let sink : SourceTour.Node 3 := .motion (.complete [])
     let i : SourceTour.Candidate 3 := .motion (.completion ⟨0, 0⟩)
     let scored := ScoreTerminalTour.Request.pre (.motion sink) (.motion i)
-    let entry : Stack.Call (ScoreStack.StackRequest e 3 3) 3 := .inl (.inl (.inr (.inl scored)))
+    let baseRequest : ScoreStack.StackRequest e 3 3 := .inl (.inr (.inl scored))
+    let entry : Stack.Call (ScoreStack.StackRequest e 3 3) 3 := .inl baseRequest
     let target : SourceTour.Node 3 := SourceTour.atSource ⟨[], ⟨0, 0⟩⟩ []
     let desc : Desc 3 := { descriptor 3 0 0 with kind := .product, right := 1 }
     let origin : ExactOrigin := ⟨[⟨0, desc.toNat 2 2⟩], ⟨0, 0⟩⟩
@@ -2212,6 +2214,12 @@ example (F : PairedTimeLayerFamily encUnit) (e : NumExpr RowOutputInput)
     let inner : sys.Frame := (.inr (.inr .move), none)
     let child : Stack.Call (ScoreStack.StackRequest e 3 3) 3 := Stack.productCall .left
     let live := (99, 5, true)
+    let scope : List base.Frame := (SourceTour.productScopeRequests 3 3 paired).map fun r =>
+      (.inr (.inr (.inl (.inr (.inr (.inl (.inl r)))))), none)
+    (sys.par ((entry, [(child, none), inner, outer]), ())).1 =
+        base.par ((baseRequest, scope), ()) ∧
+      (sys.par ((entry, [(child, none), outer, inner]), ())).1 =
+        base.par ((baseRequest, []), ()) ∧
     (sys.par ((child, [inner, outer]), ())).2.2 = some (root, paired) ∧
       (sys.par ((child, [outer, inner]), ())).2.2 = none ∧
       sys.body (((((child, none), none), [inner, outer]), live), ()) =
@@ -2226,9 +2234,9 @@ example (F : PairedTimeLayerFamily encUnit) (e : NumExpr RowOutputInput)
           (.inl (saved, (.inr (.inl (.pre sink i)), none)), live) ∧
         sys.body ((((saved, some (Stack.motionReply (some (.inr target)))), []), live), ()) =
           (.inr (.inl (.inl (.inl (some (.inr (.motion target)))))), live) := by
-  intro p τ canonical root lower sys sink i scored entry target desc origin paired outer inner
-    child live
-  refine ⟨rfl, rfl, ?_, ?_, ?_⟩
+  intro p τ canonical root lower sys sink i scored baseRequest entry target desc origin paired
+    outer inner child live scope
+  refine ⟨rfl, rfl, rfl, rfl, ?_, ?_, ?_⟩
   · have hk : sys.kind child = some (.inr (Stack.Kind.productMove none)) := rfl
     rw [sys.body_proc_of_kind hk]
     have hc : (Stack.productRowInput p 3 2 44 .left (some (root, paired))).isSome = true := by
@@ -2262,6 +2270,7 @@ example (F : PairedTimeLayerFamily encUnit) (e : NumExpr RowOutputInput)
 open ForwardTerminal Turing.MultiTapeTM in
 -- A guarded product returns the next source node on success. A wrong port
 -- invokes undo with the returned port, and invalid replay issues no callbacks.
+-- Both directions replay the same lower row at its own outgoing ordinal.
 example :
     let p : EstimatorParams := { params with walk := 0 }
     let τ : RowTaskData 3 := { storedBin with kind := .score 2 }
@@ -2281,6 +2290,10 @@ example :
       (((Tour.answerNode (some out.1)).bind SourceTour.sourcePart).map Prod.snd, out.2)
     let observe (c : SourceTour.PairedChild 3 3) := (c.row.clock, c.forward, c.port)
     let reverse : SourceTour.Query 3 := .pre (SourceTour.atSource o []) (.entry (some 2))
+    let scope := SourceTour.productScopeRequests 3 3 reverse
+    let context := scope.foldr (fun r c => Context.step p 3 2 c r) root
+    scope = SourceTour.productScopeRequests 3 3 q ∧
+      context.query.map (fun r => (r.budget, r.producingGroup, r.ordinal)) = some (1, 0, 0) ∧
     (SourceTour.GuardedMotion.Stack.productRowInput p 3 2 44 .left (some (root, reverse))).map
         observe = some (1, false, 2) ∧
       (SourceTour.GuardedMotion.Stack.productRowInput p 3 2 44 (.undo 1)
@@ -2289,4 +2302,4 @@ example :
       inspect ((k.script (some (root, q))).run (callback 1) (0, none)) = (none, 0, some 1) ∧
       inspect ((k.script (some ({ root with modulus := 9 }, q))).run
         (fun _ (x, _) => (.inr (.inl true), x + 1, some 0)) (0, none)) = (none, 0, none) := by
-  exact ⟨by decide, by decide, by decide, by decide, by decide⟩
+  exact ⟨rfl, by decide, by decide, by decide, by decide, by decide, by decide⟩
