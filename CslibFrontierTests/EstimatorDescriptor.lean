@@ -2124,7 +2124,7 @@ example (F : PairedTimeLayerFamily encUnit) :
   let root : Context 3 := ⟨11, copyActionParams.roof,
     some ⟨copyActionTask, canonical, ⟨3, 0, 0⟩⟩⟩
   let lower : Stack.ProductRowProc eq eb 3 3 :=
-    reject (encOption SourceTour.encPairedChild) (encFinite (ProductVisit.Answer 3 Bool))
+    reject (encOption SourceTour.encNativePairedChild) (encFinite (ProductVisit.Answer 3 Bool))
       (.inr (.inl false))
   let backend := Stack.nativeBackend encBool (reject ep (SourceTour.encAnswer 3) none) lower F
     copyActionParams 3 2 44 (by decide) (by decide)
@@ -2303,3 +2303,48 @@ example :
       inspect ((k.script (some ({ root with modulus := 9 }, q))).run
         (fun _ (x, _) => (.inr (.inl true), x + 1, some 0)) (0, none)) = (none, 0, none) := by
   exact ⟨rfl, by decide, by decide, by decide, by decide, by decide, by decide⟩
+
+open ForwardTerminal Turing.MultiTapeTM Cslib.Probability Cslib.Complexity
+  SourceTour.GuardedMotion in
+-- A column whose predecessor guards all reject returns no record and restores
+-- the target, score word, and catalytic memory.
+example (F : PairedTimeLayerFamily encUnit) (moves : PairedRowMotion 3 3) :
+    let hdim : 1 ≤ 4 := by decide
+    let frame : Frame 11 4 1 :=
+      ⟨Pi.basisFun (ZMod 11) (Fin 4) ∘ Fin.castLE hdim,
+        (Pi.basisFun (ZMod 11) (Fin 4)).linearIndependent.comp _ (Fin.castLE_injective hdim)⟩
+    let σ : Environment 11 3 := fun _ => (0, frame)
+    let child : SourceTour.PairedChild 3 3 :=
+      ⟨⟨{ storedBin with kind := .score 2 }, 1, ofEnv σ, 0⟩, false, 2, 11, params.roof⟩
+    let g := SourceTour.graph params 3 2 child.context moves.left moves.back F ()
+    let reply := SourceTour.transitionReply (g.guardSteps (fun _ => false))
+    let k := Stack.backwardOnStack (eq := encUnit) (eb := encUnit)
+      params 3 3 3 2 F.dIn 44 (by decide) (by decide)
+    k.RunsTo child (Stack.backwardStackOracle reply) (k.start child, none)
+      (99, 5, true) (none, 99, 5, true) := by
+  intro hdim frame σ child g reply k
+  have he : child.context.ValidEnvironment := ⟨by decide, by
+    intro row hr
+    obtain rfl := Option.some.inj (Option.mem_def.mp hr)
+    exact ⟨σ, rfl⟩⟩
+  have hg : child.context.ValidGroup := by
+    intro row hr
+    obtain rfl := Option.some.inj (Option.mem_def.mp hr)
+    decide
+  have hk : ∀ row ∈ child.context.row, row.task.kind.depth 3 ≤ 44 := by
+    intro row hr
+    obtain rfl := Option.some.inj (Option.mem_def.mp hr)
+    decide
+  have empty : (g.guardSteps (fun _ => false)).marks true 5 (5, .motion (.complete [])) = [] := by
+    have hm : g.mark (.motion (.complete [])) = false := rfl
+    simp [Tour.marks, Tour.guardSteps, hm]
+  apply Stack.backwardOnStack_runsTo params 3 3 3 2 F.dIn 44 (by decide) (by decide)
+    child reply 99 5 5 true (none : SourceTour.Answer 3)
+  have run := SourceTour.backwardSourceProc_runsTo params 3 2 44 (by decide) (by decide) F () moves
+    child (fun _ => false) he hg hk 5
+  dsimp only at run
+  have height : 2 * child.row.clock + 3 = 5 := rfl
+  have empty' : ((SourceTour.graph params 3 2 child.context moves.left moves.back F ()
+    ).guardSteps (fun _ => false)).marks true 5 (5, .motion (.complete [])) = [] := empty
+  rw [height, empty'] at run
+  exact run

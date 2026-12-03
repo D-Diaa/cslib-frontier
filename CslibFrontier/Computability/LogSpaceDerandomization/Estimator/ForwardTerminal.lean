@@ -11846,7 +11846,8 @@ theorem pairedSite_child_scope (capacity : ℕ) (p : EstimatorParams) (rounds N 
   · have hn : pairedChild (none : Option (PairedParameters m K)) tag = none := rfl
     simp [pairedSite, ready, hn] at h
 
-private theorem stackClock_nil_le_length (c : Context m) :
+/-- The unary table clock is bounded by the encoded row context. -/
+theorem stackClock_nil_le_length (c : Context m) :
     TerminalFrame.stackClock p rounds N c [] ≤ (encContext c).length := by
   cases h : c.row with
   | none =>
@@ -11899,6 +11900,54 @@ theorem budget_pairedChildContext {X : Type} {e : X ↪ List Bool} {B : X → �
     cases child x with
     | none => rfl
     | some u => exact (hK (Nat.zero_lt_of_lt u.port.isLt)).elim
+
+/-- A lower traversal uses the row clock in unary while the outgoing port stays binary. -/
+enc_structure encNativeRowCall : RowCallData m where
+  task : (encRowTaskData (m := m)), clock : encUnary, environment : (encEnvData 3), port : encNat
+
+/-- Frame the lower row with its unary clock, followed by the direction, motion port,
+modulus and roof. The lower evaluator uses this encoding only after checked replay. -/
+enc_structure encNativePairedChild : PairedChild m K where
+  row : (encNativeRowCall (m := m)), forward : encBool, port : (encFinite (Fin K)),
+  modulus : encNat, roof : encNat
+
+/-- Convert the clock to unary after bounding its value by the caller's workspace. -/
+theorem PairedChild.budget_nativeEncoding {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
+    {child : X → Option (PairedChild m K)}
+    (hc : ComputableInSpace child e (encOption encPairedChild) B)
+    (hw : (fun x => (child x).elim 0 (fun c => c.row.clock)) ≼ B) :
+    ComputableInSpace child e (encOption encNativePairedChild) B := by
+  let ep := encPairedChild (m := m) (K := K)
+  have clock := encRowCallData_clock_budget
+    (encPairedChild_row_budget (budget_id (enc := ep) (.refl _)))
+  have read := budget_comp_linear (optionElim 0 clock) hc
+  have unary := budget_comp (of_inO ComputableInO.natToUnary) read hw
+  have decoded := snd encUnary ep
+  have row := encPairedChild_row_budget decoded
+  have native := encNativeRowCall_mk_budget (encRowCallData_task_budget row) (fst encUnary ep)
+    (encRowCallData_environment_budget row) (encRowCallData_port_budget row)
+  have pack := budget_optionSome (encNativePairedChild_mk_budget native
+    (encPairedChild_forward_budget decoded) (encPairedChild_port_budget decoded)
+    (encPairedChild_modulus_budget decoded) (encPairedChild_roof_budget decoded))
+  refine (budget_comp_linear (optionElimSnd (budget_const (encIn := encUnary) none) pack)
+    (budget_prod unary hc)).of_enc_eq ?_
+  intro x
+  cases child x <;> rfl
+
+/-- Install the native child's row at its final producing group. The unary clock
+in the parameters pays for constructing the new row context. -/
+theorem PairedChild.nativeContext_inSpace (m K : ℕ) :
+    ComputableInSpace (PairedChild.context (m := m) (K := K)) encNativePairedChild encContext
+      fun x => (encNativePairedChild x).length := by
+  have inp := budget_id (enc := encNativePairedChild (m := m) (K := K)) (.refl _)
+  have row := encNativePairedChild_row_budget inp
+  have clock := encNativeRowCall_clock_budget row
+  have last := budget_natSub (budget_groupCount (budget_unaryToNat clock)) (budget_const 1)
+  have q := encKeptVisitInput_mk_budget clock last (encNativeRowCall_port_budget row)
+  have r := encRow_mk_budget (encNativeRowCall_task_budget row)
+    (encNativeRowCall_environment_budget row) q
+  exact encContext_mk_budget (encNativePairedChild_modulus_budget inp)
+    (encNativePairedChild_roof_budget inp) (budget_optionSome r)
 
 private theorem pairedAddress_frames_length (K : ℕ) :
     ∃ C : ℕ, ∀ {q : Query K} {addr : PairedAddress K} {f : TerminalFrame},
@@ -13557,6 +13606,109 @@ theorem raw_tally (y : ℕ) (hs : start t = ⟨.tally, cap t + 1, 0, sink, .ente
   exact hrun
 
 end Procedure
+
+private def backwardRoot (rounds depth : ℕ) (child : PairedChild m K) : Context m :=
+  replayRoot rounds depth child.context
+
+private theorem backwardRoot_space (m K rounds depth : ℕ) :
+    ComputableInSpace (backwardRoot (m := m) (K := K) rounds depth)
+      encNativePairedChild encContext fun x => (encNativePairedChild x).length :=
+  (budget_comp_linear (replayRoot_inSpace m rounds depth)
+    (PairedChild.nativeContext_inSpace m K)).of_enc_eq fun _ => rfl
+
+private def backwardStart (child : PairedChild m K) : Tour.Frame (Node K) (Candidate K) :=
+  ⟨.chk true, K + 1, child.port.val, .motion (.complete []), .enter⟩
+
+private theorem backwardStart_space (m K : ℕ) :
+    ComputableInSpace (backwardStart (m := m) (K := K)) encNativePairedChild (encFrame K)
+      fun x => (encNativePairedChild x).length := by
+  let e := encNativePairedChild (m := m) (K := K)
+  have port := encNativePairedChild_port_budget (budget_id (enc := e) (.refl _))
+  have token := budget_finite (encC := encNat) Fin.val port
+  exact Tour.encFrame_mk_budget (encNode K) (encCandidate K)
+    (budget_const (Tour.Phase.chk true)) (budget_const (K + 1)) token
+    (budget_const (Node.motion (K := K) (.complete [])))
+    (budget_const (Tour.Sub.enter : Tour.Sub (Candidate K)))
+
+/-- Find the source at the given incoming port by scanning the checked column.
+The procedure executes the existing source traversal, with elementary moves and
+exposure tests requested from the guarded stack. -/
+noncomputable def backwardSourceProc (p : EstimatorParams) (m K rounds N ports depth : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
+    RawProc (encNativePairedChild (m := m) (K := K)) (encQuery K) (encAnswer K) (encAnswer K) :=
+  rawProc p rounds N ports K depth (backwardRoot rounds depth) (fun _ => K)
+    backwardStart (backwardRoot_space m K rounds depth) (budget_const K)
+    (backwardStart_space m K) hN hdepth
+    (fun child => (replayRoot_valid rounds depth child.context).left)
+    (fun child => (replayRoot_valid rounds depth child.context).right.left)
+    (fun child => (replayRoot_valid rounds depth child.context).right.right)
+
+/-- A guarded backward move selects the reverse position in the capped column.
+Both overflow and an absent incoming port preserve the original target cursor. -/
+theorem backwardSourceProc_runsTo (p : EstimatorParams) (rounds N depth : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    {α : Type} {e : α ↪ List Bool} (F : PairedTimeLayerFamily e) (a : α)
+    (motion : PairedRowMotion m K) (child : PairedChild m K) (accept : ℕ × Node K → Bool)
+    (henv : child.context.ValidEnvironment) (hgroup : child.context.ValidGroup)
+    (hkind : ∀ r ∈ child.context.row, r.task.kind.depth rounds ≤ depth) (target : ℕ) :
+    let k := backwardSourceProc p m K rounds N F.dIn depth hN hdepth
+    let tour := (graph p rounds N child.context motion.left motion.back F a).guardSteps accept
+    let height := 2 * child.row.clock + 3
+    let starts := tour.marks true height (target, .motion (.complete []))
+    k.RunsTo child (transitionReply tour) (k.start child, none) target
+      (if starts.length ≤ K then
+        starts.reverse[child.port.val]?.elim (none, target)
+          (fun x => (some (.inr x.2), x.1))
+      else (none, target)) := by
+  intro k tour height starts
+  have hc : backwardRoot rounds depth child = child.context := by
+    have ready := (replayReady_iff rounds depth child.context).mpr ⟨henv, hgroup, hkind⟩
+    simp [backwardRoot, replayRoot, ready]
+  have h := raw_guarded_backward p rounds N K depth (backwardRoot rounds depth) (fun _ => K)
+    backwardStart (backwardRoot_space m K rounds depth) (budget_const K) (backwardStart_space m K)
+    hN hdepth (fun c => (replayRoot_valid rounds depth c.context).1)
+    (fun c => (replayRoot_valid rounds depth c.context).2.1)
+    (fun c => (replayRoot_valid rounds depth c.context).2.2)
+    F a (fun _ => motion) child accept target child.port.val child.port.isLt.le rfl
+  change k.RunsTo child _ (k.start child, none) target _ at h
+  simp only [hc, PairedChild.context_clock] at h
+  exact h
+
+/-- A backward traversal's saved frame and child request remain linear in the
+checked row clock. The port depends on the fixed column capacity. -/
+theorem backwardSourceProc_charge (p : EstimatorParams) (rounds N depth : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    {α : Type} {e : α ↪ List Bool} (F : PairedTimeLayerFamily e) (input : α) :
+    let k := backwardSourceProc p m K rounds N F.dIn depth hN hdepth
+    ∃ C : ℕ, ∀ {child : PairedChild m K} {z : k.Z} {q : Query K},
+      k.Saves child z q →
+      (k.enc z).length + (encQuery K q).length + 1 ≤ C * (child.row.clock + 1) := by
+  intro k
+  obtain ⟨C, hC⟩ := saved_charge (m := m) (K := K) p rounds N F
+  let overhead := 4 * (encNat (K + 1)).length
+  refine ⟨C + overhead, ?_⟩
+  intro child z q hs
+  let root := backwardRoot rounds depth child
+  let left : RowCallData m → ℕ → Option (Fin K × ℕ) := fun _ _ => none
+  let back : RowCallData m → Fin K → ℕ → Option ℕ := fun _ _ _ => none
+  have inv : ∀ row x y i, left row x = some (i, y) ↔ back row i y = some x := by
+    simp [left, back]
+  have hg : root.ValidGroup := (replayRoot_valid rounds depth child.context).2.1
+  have hframe : (graph p rounds N root left back F input).toControl.Saves
+      (Legal p rounds N F.dIn root) K z q := hs
+  have bound := hC input left back inv hg hframe 0
+  have hc : TerminalFrame.stackClock p rounds N root [] ≤ child.row.clock := by
+    unfold root backwardRoot replayRoot
+    split
+    · simp only [PairedChild.context_clock, le_refl]
+    · exact Nat.zero_le _
+  have pay := Nat.mul_le_mul_left C (Nat.add_le_add_right hc 1)
+  have ho : overhead ≤ overhead * (child.row.clock + 1) :=
+    Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
+  change (encFrame K z).length + (encQuery K q).length + 1 ≤ _
+  rw [Nat.add_mul]
+  change _ ≤ C * _ + overhead at bound
+  omega
 
 section ScoredTally
 

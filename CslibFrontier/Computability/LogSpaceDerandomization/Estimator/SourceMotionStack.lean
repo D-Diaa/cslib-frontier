@@ -189,9 +189,125 @@ abbrev encLocalMotionInput {α S : Type} (ea : α ↪ List Bool) (es : S ↪ Lis
     (m K : ℕ) :=
   encPair (encPair (encOption (encMotionSite m K)) es) ea
 
-/-- The recursive row controller receives the checked child, its direction and its port. -/
+private def readMotion {B : Type} {K : ℕ} : StackReply B K → Option (Answer K)
+  | .inr (.inr (.inl r)) => some r
+  | _ => none
+
+private theorem readMotion_space {B : Type} (eb : B ↪ List Bool) (K : ℕ) :
+    ComputableInSpace readMotion (encStackReply eb K) (encOption (encAnswer K))
+      fun r => (encStackReply eb K r).length :=
+  (sumElim (budget_const (encIn := eb) none)
+    (sumElim (budget_const (encIn := encBool) none)
+      (sumElim (budget_optionSome (budget_id (.refl _))) (budget_const none)))).of_enc_eq
+    fun r => by rcases r with _ | (_ | (_ | _)) <;> rfl
+
+private def sourceAddress {K : ℕ} (a : Answer K) : Option TerminalFrame :=
+  (Tour.answerNode (some a)).bind retainedAddress
+
+private theorem sourceAddress_space (K : ℕ) :
+    ComputableInSpace sourceAddress (encAnswer K) (encOption encTerminalFrame)
+      fun r => (encAnswer K r).length := by
+  have node := budget_comp_linear (Tour.answerNode_inSpace (encNode K))
+    (budget_optionSome (budget_id (enc := encAnswer K) (.refl _)))
+  refine (budget_comp_linear (optionElim none (retainedAddress_inSpace K)) node).of_enc_eq ?_
+  intro r
+  unfold sourceAddress
+  cases Tour.answerNode (some r) <;> rfl
+
+private def sourceCall {Q : Type} {K : ℕ} (q : Query K) : Call Q K := .inr (.inl q)
+
+private theorem sourceCall_space {Q : Type} (eq : Q ↪ List Bool) (m K : ℕ) :
+    let e := encPair (encNativePairedChild (m := m) (K := K)) (encQuery K)
+    ComputableInSpace (fun x => sourceCall x.2) e (encCall eq K) fun x => (e x).length :=
+  budget_sumInr (budget_sumInl (snd _ _))
+
+/-- Run the capped backward traversal using guarded source calls on the common
+stack. On return keep only the producing record needed for ordinal recovery. -/
+def backwardOnStack {Q B : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Bool}
+    (p : EstimatorParams) (m K rounds N ports depth : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
+    RawProc (encNativePairedChild (m := m) (K := K)) (encCall eq K) (encStackReply eb K)
+      (encOption encTerminalFrame) :=
+  ((backwardSourceProc p m K rounds N ports depth hN hdepth).mapAnswers readMotion sourceAddress
+    (readMotion_space eb K) (sourceAddress_space K)).mapAsk (sourceCall ∘ Prod.snd)
+    (sourceCall_space eq m K)
+
+private def cursorOracle {A Q : Type} (C : Type) (oracle : Q → ℕ → A × ℕ)
+    (q : Q) (registers : ℕ × ℕ × C) : A × ℕ × ℕ × C :=
+  let (word, x, memory) := registers
+  (oracle q x).map id (word, ·, memory)
+
+private theorem liftCursor {Par Q R A C : Type} {ep : Par ↪ List Bool}
+    {eq : Q ↪ List Bool} {ea : A ↪ List Bool} {er : R ↪ List Bool}
+    {k : RawProc ep eq ea er} {parameters : Par} {oracle : Q → ℕ → A × ℕ}
+    {localState : k.Z × Option A} {x y : ℕ} {reply : R} {word : ℕ} {memory : C}
+    (h : k.RunsTo parameters oracle localState x (reply, y)) :
+    k.RunsTo parameters (cursorOracle C oracle) localState (word, x, memory)
+      (reply, word, y, memory) := by
+  generalize he : (reply, y) = out at h
+  induction h with
+  | ret hv =>
+    cases he
+    exact .ret hv
+  | ask hv hs _ ih => exact .ask hv hs (ih he)
+
+/-- Interpret guarded source calls while threading the unaffected word and memory. -/
+def backwardStackOracle {Q B C : Type} {K : ℕ} (oracle : Query K → ℕ → Answer K × ℕ) :
+    Call Q K → (ℕ × ℕ × C) → StackReply B K × ℕ × ℕ × C
+  | .inr (.inl q), regs => (cursorOracle C oracle q regs).map motionReply id
+  | _, regs => (motionReply none, regs)
+
+/-- The backward controller uses the guarded replies and preserves the word and
+memory. The result carries the selected source's record for the ordinal scan. -/
+theorem backwardOnStack_runsTo {Q B C : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Bool}
+    (p : EstimatorParams) (m K rounds N ports depth : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (child : PairedChild m K) (oracle : Query K → ℕ → Answer K × ℕ)
+    (word x y : ℕ) (memory : C) (answer : Answer K) :
+    let tour := backwardSourceProc p m K rounds N ports depth hN hdepth
+    let routed := backwardOnStack (eq := eq) (eb := eb) p m K rounds N ports depth hN hdepth
+    tour.RunsTo child oracle (tour.start child, none) x (answer, y) →
+    routed.RunsTo child (backwardStackOracle (Q := Q) (B := B) oracle)
+      (routed.start child, none) (word, x, memory)
+      ((Tour.answerNode (some answer)).bind retainedAddress, word, y, memory) := by
+  intro tour routed h
+  have lift := liftCursor (word := word) (memory := memory) h
+  have tagged := RawProc.RunsTo.mapAnswers (p := tour) (decode := readMotion)
+    (encode := sourceAddress) (hdecode := readMotion_space eb K) (hencode := sourceAddress_space K)
+    (oracle' := fun q => backwardStackOracle (Q := Q) (B := B) oracle (sourceCall q))
+    (c := (tour.start child, none)) lift (fun _ _ => ⟨rfl, rfl⟩)
+  exact RawProc.RunsTo.mapAsk (sourceCall_space eq m K) tagged
+
+/-- Tagging the backward requests adds only the common source tag. The saved
+traversal frame and framed request fit a linear bound in the child clock. -/
+theorem backwardOnStack_charge {Q B : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Bool}
+    (p : EstimatorParams) (m K rounds N depth : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    {α : Type} {e : α ↪ List Bool} (F : PairedTimeLayerFamily e) (a : α) :
+    let k := backwardOnStack (eq := eq) (eb := eb) p m K rounds N F.dIn depth hN hdepth
+    ∃ C : ℕ, ∀ {child : PairedChild m K} {z : k.Z} {next : Call Q K},
+      k.Saves child z next →
+      ∃ q, next = .inr (.inl q) ∧
+        (k.enc z).length + 2 * (encCall eq K next).length + 1 ≤ C * (child.row.clock + 1) := by
+  intro k
+  let tour := backwardSourceProc p m K rounds N F.dIn depth hN hdepth
+  obtain ⟨C, hC⟩ := backwardSourceProc_charge (m := m) (K := K) p rounds N depth hN hdepth F a
+  refine ⟨2 * C + 4, ?_⟩
+  intro child z next hs
+  change ∃ q, tour.Saves child z q ∧ next = sourceCall q at hs
+  obtain ⟨q, hq, rfl⟩ := hs
+  refine ⟨q, rfl, ?_⟩
+  have bound := hC hq
+  change (tour.enc z).length + (encQuery K q).length + 1 ≤ C * (child.row.clock + 1) at bound
+  have tag : 4 ≤ 4 * (child.row.clock + 1) :=
+    Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
+  change (tour.enc z).length + 2 * ((encQuery K q).length + 1 + 1) + 1 ≤ _
+  rw [Nat.add_mul, Nat.mul_assoc]
+  omega
+
+/-- The lower row receives the checked child with its unary clock, direction and port. -/
 abbrev ProductRowProc {Q B : Type} (eq : Q ↪ List Bool) (eb : B ↪ List Bool) (m K : ℕ) :=
-  RawProc (encOption (encPairedChild (m := m) (K := K))) (encCall eq K) (encStackReply eb K)
+  RawProc (encOption (encNativePairedChild (m := m) (K := K))) (encCall eq K) (encStackReply eb K)
     (encFinite (ProductVisit.Answer K Bool))
 
 /-- Frame the optional owner, finite callback tag and shared state. -/
@@ -203,7 +319,10 @@ tag preserves the same row and passes the actual port returned by the first move
 def productRowInput {m K : ℕ} (p : EstimatorParams) (rounds N depth : ℕ)
     (tag : ProductVisit.Request K) (site : Option (Context m × Query K)) :
     Option (PairedChild m K) :=
-  (pairedChild (pairedSite p rounds N depth site) tag).filter fun row => decide (0 < row.row.clock)
+  if site.isSome then
+    (pairedChild (pairedSite p rounds N depth site) tag).filter
+      fun row => decide (0 < row.row.clock)
+  else none
 
 /-- A guarded product callback enters a row with a positive, strictly smaller clock. -/
 theorem productRowInput_clock {m K : ℕ} (p : EstimatorParams) (rounds N depth : ℕ)
@@ -226,11 +345,37 @@ theorem productRowInput_space (p : EstimatorParams) (m K rounds N depth : ℕ)
   have clock := encRowCallData_clock_budget (encPairedChild_row_budget
     (budget_id (enc := ec) (.refl _)))
   have live := budget_comp_linear (optionElim false (budget_natLt (budget_const 0) clock)) child
-  refine (budget_ite live child (budget_const (encB := encOption ec) none)).of_enc_eq ?_
-  intro x
-  cases h : pairedChild (pairedSite p rounds N depth x) tag with
-  | none => simp [productRowInput, h]
-  | some c => by_cases hp : 0 < c.row.clock <;> simp [productRowInput, Option.filter, h, hp]
+  have reject : ComputableInSpace (fun _ => none) e (encOption ec) fun x => (e x).length :=
+    budget_const none
+  refine (budget_ite (budget_optionIsSome (budget_id (enc := e) (.refl _)))
+    (budget_ite live child reject) reject).of_enc_eq ?_
+  rintro (_ | x)
+  · rfl
+  · cases h : pairedChild (pairedSite p rounds N depth (some x)) tag with
+    | none => simp [productRowInput, h]
+    | some c => by_cases hp : 0 < c.row.clock <;> simp [productRowInput, Option.filter, h, hp]
+
+/-- Enter the lower controller with a unary child clock bounded by the parent's
+encoded clock. The direction and motion port remain those of the checked request. -/
+theorem productRowInput_nativeSpace (p : EstimatorParams) (m K rounds N depth : ℕ)
+    (tag : ProductVisit.Request K) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
+    let e := encOption (encMotionSite m K)
+    ComputableInSpace (productRowInput (m := m) p rounds N depth tag) e
+      (encOption encNativePairedChild) fun x => (e x).length := by
+  intro e
+  apply PairedChild.budget_nativeEncoding
+    (productRowInput_space p m K rounds N depth tag hN hdepth)
+  apply BigOLe.of_le
+  rintro (_ | ⟨root, q⟩)
+  · exact Nat.zero_le _
+  · cases h : productRowInput p rounds N depth tag (some (root, q)) with
+    | none => exact Nat.zero_le _
+    | some child =>
+      have hclock := (productRowInput_clock p rounds N depth tag root q h).2.le.trans
+        (stackClock_nil_le_length p rounds N root)
+      have hs := length_le_encPair_left (encContext (m := m)) (encQuery K) (root, q)
+      simp only [Option.elim_some]
+      exact hclock.trans (hs.trans (Nat.le_succ _))
 
 /-- Run a lower row only when the waiting product callback recovers a checked child. -/
 @[expose] def productRowController {Q B : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Bool}
@@ -239,7 +384,7 @@ theorem productRowInput_space (p : EstimatorParams) (m K rounds N depth : ℕ)
     (tag : ProductVisit.Request K) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
     RawProc (encOption (encMotionSite m K)) (encCall eq K) (encStackReply eb K)
       (encFinite (ProductVisit.Answer K Bool)) :=
-  let hc := productRowInput_space p m K rounds N depth tag hN hdepth
+  let hc := productRowInput_nativeSpace p m K rounds N depth tag hN hdepth
   let k := lower.comap (productRowInput p rounds N depth tag) hc
   let enabled := fun site => (productRowInput p rounds N depth tag site).isSome
   { Z := k.Z
