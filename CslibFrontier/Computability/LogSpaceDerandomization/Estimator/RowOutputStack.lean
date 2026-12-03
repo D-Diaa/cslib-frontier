@@ -232,6 +232,65 @@ theorem scoreProc_saves (e : NumExpr RowOutputInput) (m walk capacity N K : ℕ)
       encSum_inl, List.length_cons, encEntry_apply, length_encPair]
     omega
 
+open Cslib.LogSpaceEstimation Cslib.RowCompression TerminalFrame NormalizedMoments in
+/-- A translated read adds the encoded digit place only to the numeric entry.
+Earlier-group retention requests keep the slack bound of their replayed group. -/
+theorem scoreProc_saves_bound (e : NumExpr RowOutputInput) (m walk capacity N K : ℕ)
+    (c : RowAccessClass) (θ : ℝ) (b precision : ℕ) :
+    let p := scoreProc e m walk capacity N K c θ b precision
+    ∃ C : ℕ, ∀ {q : KeptVisitInput} {k : SourceTour.Node K} {j : ℕ} {z : p.Z}
+      {r : Request e capacity}, p.Saves ((q, k), j) z r →
+      ∃ source : SourceTour.RetainedScoreRequest, r = scoreRequest j
+        (SourceTour.retainedScoreRoute source) ∧
+        let charge := (p.enc z).length + 2 * (encRequest e capacity r).length + 4
+        match source with
+        | .retention req =>
+          ∃ f, SourceTour.retainedAddress k = some f ∧ ∃ lag ≤ f.groupLag,
+            (req = none ∨ ∃ i, req = some ⟨lag, i⟩ ∧
+              ((⟨lag, i⟩ : OrdinalRequest).replay q).validCandidate
+                m walk capacity N = true) ∧
+            charge ≤ C * dyadicSlack (groups q.budget) (q.producingGroup - lag)
+        | .idle => charge ≤ C
+        | .exposure i req =>
+          i < compatibleCapacity capacity 1 0 ∧
+            (req = none ∨ ∃ k j, j ≤ precision ∧ req = some (k, j)) ∧ charge ≤ C
+        | .digit i =>
+          i < compatibleCapacity capacity 1 0 ∧ charge ≤ C + 2 * (encNat j).length := by
+  intro p
+  obtain ⟨B, hB⟩ :=
+    SourceTour.routedRetainedScoreProc_saves m walk capacity N K c θ b precision
+  let cap := compatibleCapacity capacity 1 0
+  let C := B + 2 * (encNat cap).length + 7
+  refine ⟨C, fun {q k j z r} hs => ?_⟩
+  obtain ⟨request, saved, hsave, rfl, he⟩ :=
+    scoreProc_saves e m walk capacity N K c θ b precision hs
+  obtain ⟨source, rfl, hsrc⟩ := hB hsave
+  refine ⟨source, rfl, ?_⟩
+  cases source with
+  | retention req =>
+    obtain ⟨f, hf, lag, hlag, hv, hl⟩ := hsrc
+    refine ⟨f, hf, lag, hlag, hv, ?_⟩
+    have hpos := dyadicSlack_pos (groups q.budget) (q.producingGroup - lag)
+    have hstep := Nat.le_mul_of_pos_right (2 * (encNat cap).length + 7) hpos
+    simp only [p, C, SourceTour.retainedScoreRoute, Nat.add_zero, Nat.add_mul] at he hl ⊢
+    rw [Nat.add_mul] at hstep
+    omega
+  | idle =>
+    simp only [p, C, SourceTour.retainedScoreRoute, Nat.add_zero] at he hsrc ⊢
+    omega
+  | exposure i req =>
+    obtain ⟨hi, hreq, hl⟩ := hsrc
+    refine ⟨hi, hreq, ?_⟩
+    simp only [p, C, SourceTour.retainedScoreRoute, Nat.add_zero] at he hl ⊢
+    omega
+  | digit i =>
+    obtain ⟨hi, hl⟩ := hsrc
+    refine ⟨hi, ?_⟩
+    have hlen : (encNat i).length ≤ (encNat cap).length :=
+      Turing.MultiTapeTM.length_encNat_mono hi.le
+    simp only [p, C, SourceTour.retainedScoreRoute] at he hl ⊢
+    omega
+
 private def arithmeticKind (q : Entry ⊕ Option e.OperandCall) : Option e.ScheduledNode :=
   match q with
   | .inl _ => some ⟨.main e, e.main_mem_nodes⟩

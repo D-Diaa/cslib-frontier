@@ -537,6 +537,115 @@ theorem scoredSystem_tally_calls
       rw [he]
       exact hq
 
+include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
+/-- The selected digit replays the immediate probe request, using the same row
+context as the stack before the probe was suspended. -/
+theorem scoredSystem_digit_input (waiting : List (assembled).Frame) (a : α)
+    (q : ScoreQuery K) (saved : Option (Σ k, ((assembled).proc k).Z)) :
+    let evaluator := assembled
+    let rowPar := (fun (_, rp, _) => rp) (evaluator.par ((.inl digitCall, waiting), a))
+    let parent : evaluator.Frame := (.inl (.inr (.inl q)), saved)
+    let (_, _, input) := evaluator.par ((.inl digitCall, parent :: waiting), a)
+    input = RowOutputStack.inverseScoreInput (rowContext rowPar) (place (init a)) q := by
+  rfl
+
+include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
+/-- The scored evaluator's controller kind for the tag-only digit request. -/
+def scoredDigitKind : (assembled).κ :=
+  digitKind base row walk N classify θ b precision rowContext
+    (fun x => place x.1) hcontext (replayPlace_space (K := K) place hplace)
+
+include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
+/-- An accepted inverse probe invokes the retained-score reader at its decoded
+source and digit place. The frame charge uses the score procedure's saved row
+requests. The guard has a fixed cost and each row subcall keeps its own budget. -/
+theorem scoredSystem_selected_digit_calls
+    (waiting : List (assembled).Frame) (a : α) (s : ℕ × S)
+    (q : ScoreQuery K) (saved : Option (Σ k, ((assembled).proc k).Z))
+    (query : KeptVisitInput) (origin : SourceTour.Node K) (i : ℕ)
+    (read : SourceTour.Node K → S → ℕ → Dig)
+    (fuel W : ℕ) (need : RowOutputStack.Request e capacity → ℕ)
+    (rowReply : RowOutputStack.Request e capacity → ℕ × S →
+      OrdinalStack.Reply capacity × (ℕ × S))
+    (hoff : ScoreTerminalTour.inverseProbeOffset (place (init a)) q s.1 = some (origin, i))
+    (hstate : (encPair encNat encS s).length ≤ W)
+    (hentry : ((assembled).encFrame (.inl digitCall, none)).length ≤ W)
+    (hguard : ((assembled).encFrame (.inr (.inl ()), none)).length ≤ W)
+    (hguardFuel : 3 ≤ fuel) :
+    let evaluator := assembled
+    let rowPar := (fun (_, rp, _) => rp) (evaluator.par ((.inl digitCall, waiting), a))
+    let parent : evaluator.Frame := (.inl (.inr (.inl q)), saved)
+    let digitWaiting := parent :: waiting
+    let tag := scoredDigitKind place hplace other hother init hinit tally row walk N classify
+      θ b precision rowContext hcontext
+    let params := evaluator.par ((.inl digitCall, digitWaiting), a)
+    let credit := 2 * (encRequest e K capacity (.inl digitCall)).length +
+      2 * Nat.card evaluator.κ + 5
+    let j := place (init a) + 4 - i
+    let score := RowOutputStack.scoreProc e m walk capacity N K classify θ b precision
+    (rowContext rowPar).query = some query →
+    credit + fuel ≤ W →
+    score.raw.RunsTo ((query, origin), j) rowReply
+      (score.start ((query, origin), j), none) s (read origin s.2 j, s) →
+    (∀ frame r, score.Saves ((query, origin), j) frame r →
+      (score.enc frame).length + 2 * (RowOutputStack.encRequest e capacity r).length + 4 +
+        need r ≤ fuel) →
+    (∀ z r, (evaluator.proc tag).Saves params z (.inr (.inr r)) →
+      (rowReply r s).2 = s ∧
+        Calls evaluator.body evaluator.encFrame (encPair encNat encS) a W
+          ((.inl digitCall, some ⟨tag, z⟩) :: digitWaiting)
+          (((.inr (.inr r), none), none), s) (need r) ((rowReply r s).map Sum.inr id)) →
+    Calls evaluator.body evaluator.encFrame (encPair encNat encS) a W digitWaiting
+      (((.inl digitCall, none), none), s) (credit + fuel)
+      (.inl (.inr (inverseProbeCallback (place (init a)) q read .digit s).1), s) := by
+  intro evaluator rowPar parent digitWaiting tag params credit j score hquery hW hscore hcost hrow
+  have hw : s.1 = 0 := by
+    by_contra hn
+    rw [ScoreTerminalTour.inverseProbeOffset_ne_zero _ _ hn] at hoff
+    cases hoff
+  let input := params.2.2
+  have hinput : input = some ((query, origin), j) :=
+    (scoredSystem_digit_input place hplace other hother init hinit tally row walk N classify θ b
+      precision rowContext hcontext waiting a q saved).trans
+      (RowOutputStack.inverseScoreInput_of_offset hquery hoff)
+  let model : Unit ⊕ RowOutputStack.Request e capacity → ℕ × S →
+      (Bool ⊕ OrdinalStack.Reply capacity) × (ℕ × S) :=
+    fun r live => r.elim (fun _ => (.inl (decide (live.1 = 0)), live))
+      (fun r => (rowReply r live).map Sum.inr id)
+  have hrun := RowOutputStack.inverseScoreProc_runsTo e m walk capacity N K classify θ b
+    precision input s model (fun _ => rfl) (fun p => read p.1.2 s.2 p.2)
+    (fun p he _ => by
+      obtain rfl : p = ((query, origin), j) := Option.some.inj (he.symm.trans hinput)
+      exact hscore)
+  rw [hinput, ite_eq_left hw] at hrun
+  let digit := RowOutputStack.inverseScoreProc e m walk capacity N K classify θ b precision
+  have hrun' : digit.raw.RunsTo input model (digit.start input, none) s
+      (.inr (read origin s.2 j), s) := by
+    rw [hinput]
+    exact hrun
+  have hreply : (inverseProbeCallback (place (init a)) q read .digit s).1 =
+      .inr (read origin s.2 j) := by
+    unfold inverseProbeCallback
+    rw [hoff]
+    rfl
+  rw [hreply]
+  unfold scoredSystem at *
+  apply system_digit_calls base row walk N classify θ b precision rowContext
+    (fun x => place x.1) hcontext (replayPlace_space (K := K) place hplace) digitWaiting a s
+    (.inr (read origin s.2 j)) fuel W need model rfl hstate hentry hguard hW hrun'
+  · intro frame source hs
+    obtain ⟨p, hp, hsave | ⟨r, z, hr, hsave, he⟩⟩ :=
+      RowOutputStack.inverseScoreProc_saves e m walk capacity N K classify θ b precision hs
+    · obtain ⟨rfl, hlen⟩ := hsave
+      rw [hlen]
+      exact hguardFuel
+    · obtain rfl : p = ((query, origin), j) := Option.some.inj (hp.symm.trans hinput)
+      obtain rfl := hr
+      rw [he]
+      exact hcost z r hsave
+  · intro z r hs
+    exact hrow z r hs
+
 section InverseCharge
 
 variable

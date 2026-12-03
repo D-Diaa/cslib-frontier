@@ -177,7 +177,11 @@ example :
     let row : RowOutputStack.Request scoreExpr 3 := .inl (.inr (.inl none))
     let nativeParent : native.Frame := (.inl (.inr (.inl q)), none)
     let guard : ScoreStack.StackRequest scoreExpr 3 3 := .inl (.inr (.inr .guard))
+    let rowPar := (fun (_, r, _) => r) (native.par ((.inl ScoreStack.digitCall, []), ()))
+    let selected := (fun (_, _, i) => i)
+      (native.par ((.inl ScoreStack.digitCall, [nativeParent]), ()))
     input = some ((⟨7, 0, 2⟩, source), 95) ∧
+      selected = RowOutputStack.inverseScoreInput rowPar 95 q ∧
       scoreFixture.leaf ((((.inr (.inl ()), [parent]), (1, false)), ())) =
         (.inl (.inr (.inl false)), (1, false)) ∧
       scoreFixture.leaf ((((.inr (.inr row), [parent]), (1, false)), ())) =
@@ -191,7 +195,7 @@ example :
       ∃ n W, Calls native.body native.encFrame (encPair encNat encBool) () W []
         (((.inl (.inl ()), none), none), (0, false)) n (.inl (.inl none), (0, false)) := by
   intro fixture scoreScope scoreExpr tallyFixture rowFixture scoreFixture testProc raw other
-    otherSpace native source q parent input row nativeParent guard
+    otherSpace native source q parent input row nativeParent guard rowPar selected
   change RowOutputStack.inverseScoreInput scoreScope 95 q = some ((⟨7, 0, 2⟩, source), 95) ∧ _
   have hoff : ScoreTerminalTour.inverseProbeOffset 95 q 0 = some (source, 4) := by
     change ScoreTerminalTour.inverseProbeOffset (ι := SourceTour.Candidate 3) 95
@@ -201,7 +205,11 @@ example :
     other otherSpace (fun _ : Unit => 95) (budget_const 95) raw rowFixture 0 1 .auxiliary
     1 8 10 id (budget_id (.refl _)) q [] none () (word, false)).2
   have hrejected := ScoreTerminalTour.inverseProbeOffset_ne_zero 95 q Nat.one_ne_zero
-  refine ⟨RowOutputStack.inverseScoreInput_of_offset rfl hoff, rfl, rfl,
+  have hinput : selected = RowOutputStack.inverseScoreInput rowPar 95 q :=
+    ScoreStack.scoredSystem_digit_input id (budget_id (.refl _)) other otherSpace
+      (fun _ : Unit => 95) (budget_const 95) raw rowFixture 0 1 .auxiliary 1 8 10 id
+      (budget_id (.refl _)) [] () q none
+  refine ⟨RowOutputStack.inverseScoreInput_of_offset rfl hoff, hinput, rfl, rfl,
     by simpa only [id_eq, hoff, Option.isSome_some] using hguard 0,
     by simpa only [id_eq, hrejected, Option.isSome_none] using hguard 1, ?_⟩
   let motion : Tour Bool (SourceTour.Node 3) (SourceTour.Candidate 3) Unit Unit := {

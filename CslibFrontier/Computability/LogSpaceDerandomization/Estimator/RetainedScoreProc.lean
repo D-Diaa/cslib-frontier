@@ -393,6 +393,7 @@ private theorem exposureRoute_space (capacity : ℕ) :
 
 /-- Install score-reader subcalls on the shared ordinal evaluator. The score digit
 itself is requested only after both finite exposure tests have passed. -/
+@[expose]
 def retainedScoreRoute {capacity : ℕ} : RetainedScoreRequest → RoutedScoreRequest capacity
   | .idle => .inl (.inr (.inr (.inl (.inr none))))
   | .retention r => .inl (.inr (.inl r))
