@@ -11050,6 +11050,7 @@ public import CslibFrontier.DataStructure.PriorityQueue.WordRAM.SoftHeap.Insert
 public import CslibFrontier.Computability.PolyTime.FixedPointExp
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Tape.RunWord
 public import CslibFrontier.Algorithms.WordRAM.StoerWagner
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.TimedRound
 public import CslibFrontier.GameTheory.Security.AdverseSelection
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.ComponentBounds.Init
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Diagram.Enumeration

@@ -45,34 +45,55 @@ public structure TranscriptRoundTapes (K g s f r a m o : ℕ) where
     (layout : TranscriptRoundTapes K g s f r a m o) (tape : Fin K) : Prop :=
   layout.read.Preserves tape ∧ tape ∉ layout.advance.writes
 
-/-- The two phases can be mounted on one tape layout. The output prefix is in one
-additional register and the advance phase reuses the lookup response. -/
-public theorem TranscriptRoundTapes.exists_standard (g s f r a m o : ℕ) :
-    ∃ K, Nonempty (TranscriptRoundTapes K g s f r a m o) := by
+/-- The two phases share one layout. Any additional reserved tapes survive the whole round. -/
+public theorem TranscriptRoundTapes.exists_standard (g s f r a m o extra : ℕ) :
+    ∃ (K : ℕ) (layout : TranscriptRoundTapes K g s f r a m o) (fresh : Fin extra ↪ Fin K),
+      ∀ i, layout.Preserves (fresh i) := by
   let size := (s + f + r + 18) + (g + 7)
   let n := a + m + o
   let lookup := ReadLookupAppendTapes.standard g s f r
-  let prior := Fin.last size
-  let response := (lookup.append.request 2).castSucc
-  have hsep : prior ≠ response := (Fin.castSucc_ne_last _).symm
+  let reserve : Fin (extra + 1) ↪ Fin (size + (extra + 1)) := Fin.natAddEmb size
+  let existing : Fin size ↪ Fin (size + (extra + 1)) := Fin.castAddEmb (extra + 1)
+  let prior := reserve 0
+  let response := existing (lookup.append.request 2)
+  have separate (i : Fin size) (j : Fin (extra + 1)) : existing i ≠ reserve j :=
+    Fin.castAdd_ne_natAdd i j
+  have hsep : prior ≠ response := (separate _ _).symm
   obtain ⟨advance, _, hresponse, houtput, hframe⟩ :=
     ResponseControlTapes.exists_standard prior response hsep a m o
-  let base : Fin (size + 1) ↪ Fin (n + (size + 1 + 8)) :=
+  let base : Fin (size + (extra + 1)) ↪ Fin (n + (size + (extra + 1) + 8)) :=
     (Fin.castAddEmb 8).trans (Fin.natAddEmb n)
-  let embed : Fin size ↪ Fin (n + (size + 1 + 8)) := (Fin.castAddEmb 1).trans base
-  refine ⟨_, ⟨{
-    read := lookup.extendTapes embed
+  let carry := existing.trans base
+  let fresh := ((Fin.succEmb extra).trans reserve).trans base
+  let layout : TranscriptRoundTapes _ g s f r a m o := {
+    read := lookup.extendTapes carry
     advance := advance
     responseShared := hresponse
     outputResponse := houtput
-    advanceFrame := ?_ }⟩⟩
-  intro i hi hne
-  apply lookup.extendTapes_preserves embed
-  rintro ⟨j, hj⟩
-  have h : i = base j.castSucc := hj.symm
-  rcases hframe i hi j.castSucc h with hprior | hresponse'
-  · exact Fin.castSucc_ne_last _ hprior
-  · exact hne ((h.trans (congrArg base hresponse')).trans hresponse.symm)
+    advanceFrame := by
+      intro i hi hne
+      apply lookup.extendTapes_preserves carry
+      rintro ⟨j, hj⟩
+      rcases hframe i hi (existing j) hj.symm with hp | hr
+      · exact separate j 0 hp
+      · exact hne ((hj.symm.trans (congrArg base hr)).trans hresponse.symm) }
+  refine ⟨_, layout, fresh, fun i => ⟨?_, ?_⟩⟩
+  · apply lookup.extendTapes_preserves carry
+    rintro ⟨j, hj⟩
+    exact separate j i.succ (base.injective hj)
+  · intro hm
+    have hu : fresh i ∈ Set.range advance.stateRegs ∪ Set.range advance.moveRegs ∪
+        Set.range advance.pack ∪ Set.range advance.outputRegs := by
+      change fresh i ∈ advance.writes at hm
+      simp only [ResponseControlTapes.writes, List.mem_cons, List.not_mem_nil, or_false] at hm
+      rcases hm with he | he | he | he
+      · exact Or.inl (Or.inl (Or.inl ⟨_, he.symm⟩))
+      · exact Or.inl (Or.inl (Or.inr ⟨_, he.symm⟩))
+      · exact Or.inl (Or.inr ⟨_, he.symm⟩)
+      · exact Or.inr ⟨_, he.symm⟩
+    rcases hframe _ hu (reserve i.succ) rfl with hp | hr
+    · exact Fin.succ_ne_zero i (reserve.injective hp)
+    · exact separate _ _ hr.symm
 
 variable {K g s f r a m o : ℕ} {input : List Bool}
 
