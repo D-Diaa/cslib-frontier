@@ -228,7 +228,7 @@ theorem rawProc_charge (K : ℕ) :
 
 /-- Route a movement request using its waiting query. Undo is available only for a
 reverse source query and replays its forward edge. -/
-def motionQuery {K : ℕ} (q : Query K) : Request → Option (Query K)
+@[expose] def motionQuery {K : ℕ} (q : Query K) : Request → Option (Query K)
   | .guard => none
   | .move => some q
   | .undo => (guardedPlan q).2.map Query.step

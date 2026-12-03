@@ -1533,13 +1533,14 @@ example :
 open ForwardTerminal Cslib.Complexity in
 -- A native copy move enters and recovers the source through the same address.
 -- Out-of-block cursors, fabricated product ports and malformed rows preserve the cursor.
-example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α) :
+private theorem copyAction_checkedLocalMotion {α : Type} {enc : α ↪ List Bool}
+    (F : PairedTimeLayerFamily enc) (a : α) :
     let canonical : EnvData 3 := fun _ => (fun _ => 0, fun i => if i = 0 then 1 else 0)
     let root : Context 3 := ⟨11, copyActionParams.roof,
       some ⟨copyActionTask, canonical, ⟨3, 0, 0⟩⟩⟩
     let o : ExactOrigin := ⟨[⟨0, copyActionDescriptor.toNat 2 2⟩], ⟨0, 0⟩⟩
-    let outer := SourceTour.atSource (K := 1) o [none]
-    let inner := SourceTour.atSource (K := 1) o []
+    let outer := SourceTour.atSource (K := 3) o [none]
+    let inner := SourceTour.atSource (K := 3) o []
     let move := SourceTour.checkedLocalMotion F a copyActionParams 3 2 44
     move root (.step outer) 5 = (some (.inr inner), 1) ∧
       move root (.pre inner (.entry none)) 1 = (some (.inr outer), 5) ∧
@@ -1885,10 +1886,10 @@ example :
     let source := SourceTour.atSource (K := 3) origin []
     let inner := SourceTour.atSource (K := 3) { origin with stack := [⟨0, 0⟩] } []
     let reverse : SourceTour.Query 3 := .pre (.motion (.arrived origin 0)) (.motion .source)
-    Stack.routeCallback reverse .guard = none ∧
-      Stack.routeCallback (.step inner) .guard = some .guard ∧
-      Stack.callbackQuery reverse (some .undo) = some (.step source) ∧
-      Stack.callbackQuery (.step source) (some .undo) = none :=
+    Stack.routeCallback reverse .guard = .exposure ∧
+      Stack.routeCallback (.step inner) .guard = .guard ∧
+      Stack.callbackQuery reverse .localUndo = some (.step source) ∧
+      Stack.callbackQuery (.step source) .localUndo = none :=
   ⟨rfl, rfl, rfl, rfl⟩
 
 open ForwardTerminal in
@@ -2050,45 +2051,67 @@ example :
   exact ⟨sys, rfl, rfl⟩
 
 open ForwardTerminal Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
-  SourceTour.GuardedMotion ContributionStack in
+  Cslib.Complexity SourceTour.GuardedMotion ContributionStack in
 -- A waiting child guard inserts the inner row scope into base replay. Exposure
 -- and a guard separated from the source by another frame leave ordinary replay alone.
-example :
+-- The local undo reads the forward edge from the same waiting query and restores the cursor
+-- without changing the score word or the catalytic register.
+example (F : PairedTimeLayerFamily encUnit) :
     let eq := OrdinalStack.encRequest 3
     let eb := OrdinalStack.encReply 3
+    let state := encPair encNat (encPair encNat encBool)
     ∃ sys : ProcSystem encUnit (Stack.encParameters eq 3 3) (Stack.encCall eq 3)
-        (Stack.encStackReply eb 3) encUnit,
+        (Stack.encStackReply eb 3) state,
       let D : Desc 3 := { descriptor 3 0 0 with kind := .product }
       let outer : TerminalFrame := ⟨0, D.toNat 2 4⟩
       let origin : ExactOrigin := ⟨[⟨1, 0⟩, outer], ⟨0, 0⟩⟩
       let source : sys.Frame := (.inr (.inl (.step (SourceTour.atSource origin [some 2]))), none)
-      let guard : sys.Frame := (.inr (.inr (some .guard)), none)
-      let exposure : sys.Frame := (.inr (.inr none), none)
+      let guard : sys.Frame := (.inr (.inr .guard), none)
+      let exposure : sys.Frame := (.inr (.inr .exposure), none)
       let old : OrdinalStack.Request 3 := .inl ()
       let oldFrame : sys.Frame := (.inl old, none)
       let active : OrdinalStack.Request 3 := .inr (.inl (some ⟨0, 2⟩))
       let seen waiting := (sys.par ((.inl active, waiting), ())).1
       seen [guard, source, oldFrame] = .inr (.inr (.inl (.inl (.descriptor (.product .right))))) ∧
-        seen [exposure, source, oldFrame] = old ∧
-        seen [guard, oldFrame, source] = old := by
-  intro eq eb
+      seen [exposure, source, oldFrame] = old ∧
+      seen [guard, oldFrame, source] = old ∧
+      (sys.kind (.inr (.inr (Stack.routeCallback
+        (.step (SourceTour.atSource (K := 3) origin [some 2])) .move)))).isSome = true ∧
+      let copy : ExactOrigin := ⟨[⟨0, copyActionDescriptor.toNat 2 2⟩], ⟨0, 0⟩⟩
+      let inner := SourceTour.atSource (K := 3) copy []
+      let outer := SourceTour.atSource (K := 3) copy [none]
+      let q : SourceTour.Query 3 := .pre inner (.entry none)
+      let entry : sys.Frame := (.inr (.inl q), none)
+      let moveTag := Stack.routeCallback q .move
+      let undoTag := Stack.routeCallback q .undo
+      sys.kind (.inr (.inr moveTag)) = none ∧ sys.kind (.inr (.inr undoTag)) = none ∧
+        sys.leaf (((.inr (.inr moveTag), [entry]), (99, 1, true)), ()) =
+          (.inr (.inr (some (.inr outer))), 99, 5, true) ∧
+        sys.leaf (((.inr (.inr undoTag), [entry]), (99, 5, true)), ()) =
+          (.inr (.inr (some (.inr inner))), 99, 1, true) ∧
+        sys.leaf (((.inr (.inr moveTag), []), (99, 1, true)), ()) =
+          (.inr (.inr none), 99, 1, true) := by
+  intro eq eb state
   let idle : OrdinalStack.Request 3 := .inr (.inl none)
   let reply : OrdinalStack.Reply 3 := .inr (.inl none)
   let unused (k : Empty) : RawProc eq eq eb eb := nomatch k
   let ez := encOption (Cslib.Encoding.encSigma (encFinite Empty) fun k => (unused k).enc)
   let estack := ProcSystem.encRequestStack eq ez
-  let base : ProcSystem encUnit eq eq eb encUnit :=
+  let base : ProcSystem encUnit eq eq eb state :=
     { κ := Empty
       finite := inferInstance
       kind := fun _ => none
       proc := unused
       par := fun ((_, waiting), _) => (waiting.headD (idle, none)).1
-      leaf := fun _ => (reply, ())
+      leaf := fun x => (reply, x.1.2)
       kind_space := budget_const none
       par_space := by
         have regs := budget_registers (encR := estack) (encA := encUnit) (.refl _)
         exact (budget_headD (idle, none) regs.snd').fst'
-      leaf_space := budget_const (reply, ()) }
+      leaf_space := by
+        have regs := budget_registers
+          (show CoversContext (encPair estack state) encUnit _ from .refl _)
+        exact budget_prod (budget_const reply) regs.snd' }
   let ep := encOption (encExposureInput 3 3)
   let reject {R : Type} (out : R ↪ List Bool) (value : R) :
       RawProc ep (Stack.encCall eq 3) (Stack.encStackReply eb 3) out :=
@@ -2097,11 +2120,31 @@ example :
       start_space := budget_const ()
       view_space := budget_const (encB := encProcViewOutput encUnit (Stack.encCall eq 3) out)
         (.inr value) }
-  let empty : Context 3 := ⟨11, 0, none⟩
-  let sys := Stack.system base idle (fun _ => empty) (budget_const empty)
+  let canonical : EnvData 3 := fun _ => (fun _ => 0, fun i => if i = 0 then 1 else 0)
+  let root : Context 3 := ⟨11, copyActionParams.roof,
+    some ⟨copyActionTask, canonical, ⟨3, 0, 0⟩⟩⟩
+  let backend := Stack.nativeBackend encBool (reject (SourceTour.encAnswer 3) none) F
+    copyActionParams 3 2 44 (by decide) (by decide)
+  let sys := Stack.system base idle (fun _ => root) (budget_const root)
     id (budget_id (.refl _)) some (budget_optionSome (budget_id (.refl _)))
-    (reject (SourceTour.encAnswer 3) none) (reject encBool false) 0 2 .auxiliary 0 0 0
-  exact ⟨sys, rfl, rfl, rfl⟩
+    backend (reject encBool false) 0 2 .auxiliary 0 0 0
+  let copy : ExactOrigin := ⟨[⟨0, copyActionDescriptor.toNat 2 2⟩], ⟨0, 0⟩⟩
+  let inner := SourceTour.atSource (K := 3) copy []
+  let outer := SourceTour.atSource (K := 3) copy [none]
+  let q : SourceTour.Query 3 := .pre inner (.entry none)
+  refine ⟨sys, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> try rfl
+  · have hm : SourceTour.checkedLocalMotion F () copyActionParams 3 2 44 root q 1 =
+        (some (.inr outer), 5) := (copyAction_checkedLocalMotion F ()).2.1
+    change (SourceTour.checkedLocalMotion F () copyActionParams 3 2 44 root q 1).map
+      (Sum.inr ∘ Sum.inr) (99, ·, true) = _
+    rw [hm]
+    rfl
+  · have hm : SourceTour.checkedLocalMotion F () copyActionParams 3 2 44 root (.step outer) 5 =
+        (some (.inr inner), 1) := (copyAction_checkedLocalMotion F ()).1
+    change (SourceTour.checkedLocalMotion F () copyActionParams 3 2 44 root (.step outer) 5).map
+      (Sum.inr ∘ Sum.inr) (99, ·, true) = _
+    rw [hm]
+    rfl
 
 open ForwardTerminal Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
   SourceTour.GuardedMotion ContributionStack in
