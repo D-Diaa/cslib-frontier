@@ -1040,6 +1040,24 @@ private theorem inverseReadData_inSpace :
     | motion => cases c <;> (try cases_type ScoreWordTour.Candidate) <;> rfl
     | score a n => cases n <;> cases c <;> (try cases_type ScoreWordTour.Candidate) <;> rfl
 
+/-- The request has the shape of a pending inverse read. The live guard still
+checks the word and relative offset. -/
+def isInverseRead (q : Request κ ι) : Bool := (inverseReadData q).isSome
+
+/-- Only the pending score-read predecessor enters the guarded probe. -/
+theorem isInverseRead_iff {q : Request κ ι} :
+    isInverseRead q ↔ ∃ a i w d, q = .pre (.score a (.pending i w d)) (.score .read) := by
+  constructor
+  · intro h
+    cases q with
+    | nop | step => cases h
+    | pre node c =>
+      cases node <;> (try cases_type ScoreWordTour.Node) <;> cases c <;>
+        (try cases_type ScoreWordTour.Candidate) <;>
+        first | exact ⟨_, _, _, _, rfl⟩ | cases h
+  · rintro ⟨_, _, _, _, rfl⟩
+    rfl
+
 /-- Select the originating port and relative offset of a pending inverse read at the live
 word. The waiting request and word determine the selection. -/
 def inverseProbeOffset (t : ℕ) (q : Request κ ι) (word : ℕ) : Option (κ × ℕ) :=
@@ -1959,6 +1977,66 @@ theorem system_probe_runsTo (p : Par) (q : Request κ ι) (s : ℕ × S)
     rw [hroute]
     exact ⟨rfl, rfl⟩
 
+/-- The procedure kind used for a tally entry. -/
+noncomputable def tallyKind : (sys).κ := false
+
+/-- Start the tally at the tally entry. -/
+theorem system_tally_kind :
+    (sys).kind (.inl ()) = some (tallyKind hplace hdigit hother hinit tally) := by
+  unfold system tallyKind
+  rfl
+
+/-- Dispatch only pending inverse reads to the probe. -/
+theorem system_query_kind (q : Request κ ι) :
+    (sys).kind (.inr (.inl q)) =
+      if isInverseRead q then some (probeKind hplace hdigit hother hinit tally) else none := by
+  unfold system isInverseRead probeKind kind
+  rfl
+
+/-- The original query dispatcher runs its supplied leaf for a routed tour request. -/
+theorem system_query_leaf (q : Request κ ι) (waiting : List (sys).Frame) (a : α) (s : ℕ × S) :
+    (sys).leaf ((((.inr (.inl q), waiting), s), a)) = (other (init a) q s).map Sum.inl id := by
+  unfold system
+  rfl
+
+/-- The tally's initial parameters come from the read-only input. -/
+theorem system_tally_parameters (waiting : List (sys).Frame) (a : α) :
+    (sys).par ((.inl (), waiting), a) = (init a, .nop) := by
+  unfold system
+  rfl
+
+/-- A suspended tally issues a tour request and keeps the original local frame. -/
+theorem system_tally_saves (p : Par) :
+    let k := tallyKind hplace hdigit hother hinit tally
+    ∀ {z : ((sys).proc k).Z} {req : Call κ ι},
+      ((sys).proc k).Saves (p, .nop) z req →
+      ∃ source frame, req = .inr (.inl source) ∧ tally.Saves p frame source ∧
+        ((.inl (), some ⟨k, z⟩) : (sys).Frame) = savedTally frame := by
+  intro k z req hs
+  obtain ⟨source, hsource, rfl⟩ := hs
+  exact ⟨source, z, rfl, hsource, rfl⟩
+
+/-- Lift the raw tally run into the dispatcher, with a caller-provided oracle
+for tour queries. -/
+theorem system_tally_runsTo (p : Par) (s : ℕ × S) (out : Answer κ × (ℕ × S))
+    (oracle : Request κ ι → ℕ × S → Answer κ × (ℕ × S))
+    (routed : Call κ ι → ℕ × S → (Answer κ ⊕ (Bool ⊕ Dig)) × (ℕ × S))
+    (hroute : ∀ q live, routed (.inr (.inl q)) live = (oracle q live).map Sum.inl id) :
+    let target := (sys).proc (tallyKind hplace hdigit hother hinit tally)
+    tally.RunsTo p oracle (tally.start p, none) s out →
+    target.RunsTo (p, .nop) routed (target.start (p, .nop), none) s
+      (out.map Sum.inl id) := by
+  intro target h
+  change (tallyController tally).RunsTo (p, .nop) routed (tally.start p, none) s _
+  unfold tallyController
+  refine RawProc.RunsTo.mapAsk _ ?_
+  apply RawProc.RunsTo.mapAnswers
+  · exact h.comap (fst encP (encRequest κ ι encK encI))
+  · intro q state
+    change tourReply (routed (.inr (.inl q)) state).1 = some (oracle q state).1 ∧ _
+    rw [hroute]
+    exact ⟨rfl, rfl⟩
+
 /-- A direct digit callback with a nonzero live word returns a negative guard, under any
 waiting stack. The rejection leaves the live word and cursor intact. -/
 theorem digit_leaf_rejects {a : α} (l : List (sys).Frame) {word : ℕ} (s : S) (hw : word ≠ 0) :
@@ -2119,16 +2197,8 @@ theorem tally_calls_of_runsTo {a : α} {l : List (sys).Frame} {W n : ℕ}
   let semantic := reply (motion p) (place p) (readAt p) motionReply
   let oracle (q : Call κ ι) (state : ℕ × S) : (Answer κ ⊕ (Bool ⊕ Dig)) × (ℕ × S) :=
     (semantic (scoreRequest q) state).map Sum.inl id
-  have hr : ((sys).proc false).RunsTo (p, Request.nop) oracle
-      (((sys).proc false).start (p, Request.nop), none) s (.inl out.1, out.2) := by
-    change (tallyController tally).RunsTo (p, Request.nop) oracle (tally.start p, none) s
-      (.inl out.1, out.2)
-    unfold tallyController
-    refine RawProc.RunsTo.mapAsk _ ?_
-    apply RawProc.RunsTo.mapAnswers
-    · exact hrun.comap (fst encP (encRequest κ ι encK encI))
-    · intro q state
-      exact ⟨rfl, rfl⟩
+  have hr := system_tally_runsTo hplace hdigit hother hinit tally p s out semantic oracle
+    (fun _ _ => rfl) hrun
   apply (sys).calls_raw (q := .inl ()) (l := l) (a := a) (k := false) (p := (p, Request.nop))
     (Inv := Inv) (oracle := oracle) (AnswerOk := fun _ => True)
     rfl rfl hr hentry ?_ hstate ?_ hs trivial
@@ -2149,19 +2219,10 @@ theorem tally_calls_of_runsTo {a : α} {l : List (sys).Frame} {W n : ℕ}
       (savedTally z :: l) (((.inr (.inl q), none), none), state) 0
       ((other p q state).map Sum.inl id) at hl
     rwa [hother_eq q state hk hv] at hl
-  · have hshape : (inverseReadData q).isSome := by
+  · have hshape : isInverseRead q := by
       by_contra h
-      apply hk
-      change (if (inverseReadData q).isSome then some true else none) = none
-      exact ite_eq_right h
-    have hreq : ∃ b i w d, q = .pre (.score b (.pending i w d)) (.score .read) := by
-      cases q with
-      | nop | step => cases hshape
-      | pre node c =>
-        cases node <;> (try cases_type ScoreWordTour.Node) <;> cases c <;>
-          (try cases_type ScoreWordTour.Candidate) <;>
-          first | exact ⟨_, _, _, _, rfl⟩ | cases hshape
-    obtain ⟨b, i, w, d, rfl⟩ := hreq
+      exact hk (by rw [system_query_kind, ite_eq_right h])
+    obtain ⟨b, i, w, d, rfl⟩ := isInverseRead_iff.mp hshape
     exact ⟨_, hb, probe_calls (motion := motion) hplace hdigit hother hinit tally b i w d state
       motionReply (hstate state hv) hcallback (hprobe rfl)⟩
 

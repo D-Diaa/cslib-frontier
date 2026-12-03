@@ -10,6 +10,7 @@ import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Forward
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowOutputProc
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ScoreStack
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ScoredTallyStack
+import all CslibFrontier.Computability.StreamArithmetic.ScoreTerminalTour
 
 /-! # Clamped row replay at the first producing group -/
 
@@ -154,8 +155,10 @@ example :
       (OrdinalStack.encReply 3) encBool scoreScope (.inl false) not (of_finite not)
     let scoreFixture := ScoreStack.system tallyFixture rowFixture 0 1 .auxiliary 1 8 10 id id
       (budget_id (.refl _)) (budget_id (.refl _))
-    let raw := (fixture encNat (SourceTour.encScoredQuery 3) (SourceTour.encScoredAnswer 3)
-      (encPair encNat encBool) 95 none id (budget_id (.refl _))).proc ()
+    let testProc := Proc.ask (fun _ : ℕ => ScoreTerminalTour.Request.nop) Prod.snd
+      (budget_const (encIn := encNat) (encB := SourceTour.encScoredQuery 3) .nop)
+      (snd encNat (SourceTour.encScoredAnswer 3))
+    let raw := testProc.raw
     let other : ℕ × ScoreTerminalTour.Request (SourceTour.Node 3) (SourceTour.Candidate 3) ×
         (ℕ × Bool) → ScoreTerminalTour.Answer (SourceTour.Node 3) × (ℕ × Bool) :=
       fun (_, _, s) => (none, s)
@@ -181,9 +184,11 @@ example :
       native.leaf (((guard, [nativeParent]), (0, false)), ()) =
         (.inl (.inr (.inl true)), (0, false)) ∧
       native.leaf (((guard, [nativeParent]), (1, false)), ()) =
-        (.inl (.inr (.inl false)), (1, false)) := by
-  intro fixture scoreScope scoreExpr tallyFixture rowFixture scoreFixture raw other otherSpace
-    native source q parent input row nativeParent guard
+        (.inl (.inr (.inl false)), (1, false)) ∧
+      ∃ n W, Calls native.body native.encFrame (encPair encNat encBool) () W []
+        (((.inl (.inl ()), none), none), (0, false)) n (.inl (.inl none), (0, false)) := by
+  intro fixture scoreScope scoreExpr tallyFixture rowFixture scoreFixture testProc raw other
+    otherSpace native source q parent input row nativeParent guard
   change RowOutputStack.inverseScoreInput scoreScope 95 q = some ((⟨7, 0, 2⟩, source), 95) ∧ _
   have hoff : ScoreTerminalTour.inverseProbeOffset 95 q 0 = some (source, 4) := by
     change ScoreTerminalTour.inverseProbeOffset (ι := SourceTour.Candidate 3) 95
@@ -193,8 +198,73 @@ example :
     other otherSpace (fun _ : Unit => 95) (budget_const 95) raw rowFixture 0 1 .auxiliary
     1 8 10 id (budget_id (.refl _)) q [] none () (word, false)).2
   have hrejected := ScoreTerminalTour.inverseProbeOffset_ne_zero 95 q Nat.one_ne_zero
-  exact ⟨RowOutputStack.inverseScoreInput_of_offset rfl hoff, rfl, rfl,
+  refine ⟨RowOutputStack.inverseScoreInput_of_offset rfl hoff, rfl, rfl,
     by simpa only [id_eq, hoff, Option.isSome_some] using hguard 0,
-    by simpa only [id_eq, hrejected, Option.isSome_none] using hguard 1⟩
+    by simpa only [id_eq, hrejected, Option.isSome_none] using hguard 1, ?_⟩
+  let motion : Tour Bool (SourceTour.Node 3) (SourceTour.Candidate 3) Unit Unit := {
+    cands _ := []
+    idx _ := .entry none
+    mark _ := false
+    final _ := true
+    out _ := ()
+    nop := ()
+    ask _ _ := ()
+    got _ _ _ := none
+    askUp _ := ()
+    gotUp _ _ := none
+    step _ := none
+    pre _ _ := none
+  }
+  let motionReply : Unit → Bool → Unit × Bool := fun _ s => ((), s)
+  let read : SourceTour.Node 3 → Bool → ℕ → Dig := fun _ _ _ => zeroDig
+  let suspended := ScoreStack.scoredTallyFrame id (budget_id (.refl _)) other otherSpace
+    (fun _ : Unit => 95) (budget_const 95) raw rowFixture 0 1 .auxiliary 1 8 10 id
+    (budget_id (.refl _)) ()
+  let live : ℕ × Bool := (0, false)
+  let n := (native.encFrame suspended).length + 1
+  let entry := (native.encFrame (.inl (.inl ()), none)).length
+  let guardEntry := (native.encFrame (guard, none)).length
+  let childEntry := (native.encFrame (.inl (.inr (.inl .nop)), none)).length
+  let state := (encPair encNat encBool live).length
+  let W := n + entry + guardEntry + childEntry + state
+  refine ⟨n, W, ?_⟩
+  apply ScoreStack.scoredSystem_tally_calls id (budget_id (.refl _)) other otherSpace
+    (fun _ : Unit => 95) (budget_const 95) raw rowFixture 0 1 .auxiliary 1 8 10 id
+    (budget_id (.refl _)) motion motionReply read () live (none, live) []
+    n W (· = live) (fun _ _ => 0) rfl (by dsimp only [W]; omega)
+    (fun _ h => h ▸ (show state ≤ W by dsimp only [W]; omega))
+    (show entry ≤ W by dsimp only [W]; omega) (show guardEntry ≤ W by dsimp only [W]; omega)
+  · exact testProc.runsTo_raw 95 (ScoreTerminalTour.reply motion 95 read motionReply) live
+  · intro _ r s hr hs
+    change r = .nop at hr
+    subst r
+    exact hs
+  · intro _ r _ hr _ _
+    change r = .nop at hr
+    subst r
+    rfl
+  · intro _ r hr
+    change r = .nop at hr
+    subst r
+    change childEntry ≤ W
+    dsimp only [W]
+    omega
+  · intro frame r s hr _
+    change Unit at frame
+    cases frame
+    change r = .nop at hr
+    subst r
+    have hn : ¬ ScoreTerminalTour.isInverseRead (ScoreTerminalTour.Request.nop :
+        ScoreTerminalTour.Request (SourceTour.Node 3) (SourceTour.Candidate 3)) := by
+      intro hi
+      obtain ⟨_, _, _, _, he⟩ := ScoreTerminalTour.isInverseRead_iff.mp hi
+      cases he
+    simp only [hn, Nat.add_zero]
+    rfl
+  · intro _ r _ hr _ hi
+    change r = .nop at hr
+    subst r
+    obtain ⟨_, _, _, _, he⟩ := ScoreTerminalTour.isInverseRead_iff.mp hi
+    cases he
 
 end ScoreStackChecks

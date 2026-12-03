@@ -502,7 +502,7 @@ def embedTourFrame (frame : tally.Frame) : (sys).Frame := by
   exact (.inl frame.1, frame.2.map fun ⟨k, z⟩ => ⟨.inl k, z⟩)
 
 /-- A suspended tally or probe keeps its local state when embedded on the common stack. -/
-def tourFrame (q : TourCall K) (k : tally.κ) (z : (tally.proc k).Z) : (sys).Frame :=
+@[expose] def tourFrame (q : TourCall K) (k : tally.κ) (z : (tally.proc k).Z) : (sys).Frame :=
   embedTourFrame tally row walk N classify θ b precision rowContext place hcontext hplace
     (q, some ⟨k, z⟩)
 
