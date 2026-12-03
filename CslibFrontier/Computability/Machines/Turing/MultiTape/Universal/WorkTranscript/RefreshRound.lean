@@ -901,6 +901,8 @@ the final row and output in place on stopping branches and refreshes the continu
           ((finish bits).workTapes (layout.read.append.writer 1)) start nextRows ∧
         (finish bits).workTapePos (layout.read.append.writer 1) =
           entryPos (descLen d + 2) 0 (nextRows.length * d.tapes) start ∧
+        (∀ z < start, (finish bits).workTapes (layout.read.append.writer 1) z =
+          c.workTapes (layout.read.append.writer 1) z) ∧
         ((finish bits).workTapeSymbols (timed.clock 3) ≠ none ↔ continuing) ∧
         ((finish bits).workTapeSymbols (timed.clock 4) ≠ none ↔
           row.isSome ∧ ¬nextState.isSome) ∧
@@ -1047,11 +1049,47 @@ public theorem exists_refreshingTimedTranscriptRound :
       simp only [Cfg.workTapeSymbols, hw, hh]
     have writerNe (j : Fin 3) : layout.read.append.writer 1 ≠ timed.clock (Fin.natAdd 2 j) :=
       fun h => (timed.fresh j).1 (h ▸ Or.inr (Or.inr ⟨1, rfl⟩))
-    refine ⟨hs, ?_, ?_, ?_, ?_, hfinish⟩
+    refine ⟨hs, ?_, ?_, ?_, ?_, ?_, hfinish⟩
     · rw [logFrame.1, finishRoundClockOn_workTape _ _ _ (writerNe 1) (writerNe 2)]
       exact hr
     · rw [logFrame.2, finishRoundClockOn_workTapePos _ _ _ (writerNe 0)]
       exact hp
+    · intro z hz
+      let l := layout.read.append
+      let tape := l.writer 1
+      have readFrame : l.ReadFrame tape :=
+        Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl)))))
+      obtain ⟨hguess, hfields⟩ := layout.read.readFrame tape readFrame
+      obtain ⟨hv, hh⟩ := decodedReadCfg_frame layout.read.guess layout.read.decoded c
+        n bits tape hguess hfields
+      have hstart : z < (decoded bits).workTapePos tape := by
+        change z < (decodedReadCfg layout.read.guess layout.read.decoded c n bits).workTapePos tape
+        rw [hh]
+        have hfront :
+            c.workTapePos tape = entryPos (descLen d + 2) 0 (rows.length * d.tapes) start := hpos
+        rw [hfront]
+        have hh : 0 ≤ (↑(rows.length * d.tapes) : ℤ) * (2 + 2 * ↑(descLen d + 2) + 0) :=
+          by positivity
+        exact hz.trans_le (le_add_of_nonneg_right hh)
+      have hwrite := lookupAppendCfg_before l (decoded bits) d q work start rows z hstart
+      have hn : tape ≠ layout.advance.pack 1 := fun he =>
+        layout.repeatSeparate.response ((he.trans layout.responseShared) ▸
+          (show tape ∈ l.carryRegisters by simp [tape, LookupAppendTapes.carryRegisters]))
+      have ha := advanceControlCfg_frame_append layout appended response prior tape
+        (by simp [tape, l, LookupAppendTapes.writes]) hn
+      have hstaged : (staged bits).workTapes tape = appended.workTapes tape := by
+        change staged bits = (if row.isSome then _ else _) at hs
+        rw [hs]
+        split
+        · exact ha.1
+        · rfl
+      calc
+        _ = (endpoint bits).workTapes tape z := congrFun logFrame.1 z
+        _ = (staged bits).workTapes tape z := congrFun
+          (finishRoundClockOn_workTape timed.clock _ tape (writerNe 1) (writerNe 2)) z
+        _ = appended.workTapes tape z := congrFun hstaged z
+        _ = (decoded bits).workTapes tape z := hwrite
+        _ = c.workTapes tape z := congrFun hv z
     · rw [ht _ (fun h => (reset.protects _ h).2.2.2.1 rfl)]
       exact hg
     · rw [ht _ (fun h => (reset.protects _ h).2.2.2.2 rfl)]

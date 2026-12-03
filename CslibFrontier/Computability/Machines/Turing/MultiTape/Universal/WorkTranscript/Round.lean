@@ -176,14 +176,8 @@ public theorem advanceControlCfg_frame_append (layout : TranscriptRoundTapes K g
       Set.range layout.advance.moveRegs ∪ Set.range layout.advance.pack ∪
       Set.range layout.advance.outputRegs) : False :=
     (layout.advanceFrame tape h hsource).2.2 hwritten
-  apply advanceControlCfg_frame
-  intro h
-  simp only [ResponseControlTapes.writes, List.mem_cons, List.not_mem_nil, or_false] at h
-  rcases h with h | h | h | h
-  · exact notAdvance (Or.inl (Or.inl (Or.inl ⟨_, h.symm⟩)))
-  · exact notAdvance (Or.inl (Or.inl (Or.inr ⟨_, h.symm⟩)))
-  · exact notAdvance (Or.inl (Or.inr ⟨_, h.symm⟩))
-  · exact notAdvance (Or.inr ⟨_, h.symm⟩)
+  exact advanceControlCfg_frame _ _ _ _ _ fun h =>
+    notAdvance (layout.advance.writes_subset_registers tape h)
 
 private theorem readWrite_ne_response (layout : TranscriptRoundTapes K g s f r a m o)
     (tape : Fin K) (h : (∃ i, layout.read.append.flag i = tape) ∨

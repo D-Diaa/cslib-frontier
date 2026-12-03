@@ -60,6 +60,13 @@ public structure RoundRefreshTapes.Ready (reset : RoundRefreshTapes timed)
   /-- The writer is parked immediately after the accumulated rows. -/
   frontier : c.workTapePos (layout.read.append.writer 1) =
     entryPos (descLen d + 2) 0 (rows.length * d.tapes) start
+  /-- The transcript preserves a blank prefix for the replay rewind. -/
+  logBefore : ∀ z < start, c.workTapes (layout.read.append.writer 1) z = none
+  /-- Every stored read fits the reserved symbol field. -/
+  readFits : ∀ i, ∀ row ∈ rows, (eSym (row.read i)).length ≤ descLen d + 2
+  /-- Every stored write fits the reserved symbol field. -/
+  writeFits : ∀ i, ∀ row ∈ rows, ∀ v, (row.action i).1 = some v →
+    (eSym v).length ≤ descLen d + 2
   /-- Fixed unary fuel, read by moving the head without erasing any of the word. -/
   fuelWord : c.workTapes (timed.clock 2) = tapeOfList (encUnary fuel)
   /-- Exactly one cell has been passed for each round already run. -/
@@ -117,10 +124,12 @@ private theorem nextReady {reset : RoundRefreshTapes timed}
     RowsAt (descLen d + 2) (after.workTapes (layout.read.append.writer 1)) start nextRows →
     after.workTapePos (layout.read.append.writer 1) =
       entryPos (descLen d + 2) 0 (nextRows.length * d.tapes) start →
+    (∀ z < start, after.workTapes (layout.read.append.writer 1) z =
+      c.workTapes (layout.read.append.writer 1) z) →
     after.workTapePos (timed.clock 2) = ((consumed + 1 : ℕ) : ℤ) →
     reset.Ready d (nextState.getD 0) (peekWord (inputSymbolAt input c.inputPos))
       start nextRows nextPrior (consumed + 1) fuel after := by
-  intro k response nextState nextPrior nextRows after hrows hlog hfuel
+  intro k response nextState nextPrior nextRows after hrows hlog hbefore hfuel
   have blank : reset.BlankScratch after := by
     intro i hi hn
     obtain ⟨hw, hh⟩ := h.blank i hi hn
@@ -134,8 +143,20 @@ private theorem nextReady {reset : RoundRefreshTapes timed}
     (fun i hi hn => h.blank i (Or.inl (Or.inr hi)) hn)
   obtain ⟨hd, hf⟩ := reset.continuingCfg_decoderReady timed hscratch c d q reads start rows prior
     (fun i hi hn => h.blank i (Or.inl (Or.inl hi)) hn)
+  have readFits (i) (row) (hr : row ∈ nextRows) : (eSym (row.read i)).length ≤ descLen d + 2 := by
+    rcases List.mem_append.mp hr with hr | hr
+    · exact h.readFits i row hr
+    · obtain ⟨_, _, hread, _⟩ := rowFromResponse_some (Option.mem_toList.mp hr)
+      rw [hread]
+      exact length_eSym_le ((getD_map_eBit_le (reads i)).trans (Nat.le_add_left _ _))
+  have writeFits (i) (row) (hr : row ∈ nextRows) (v) (hv : (row.action i).1 = some v) :
+      (eSym v).length ≤ descLen d + 2 := by
+    rcases List.mem_append.mp hr with hr | hr
+    · exact h.writeFits i row hr v hv
+    · exact rowFromLookup_write_fits d k _ row (Option.mem_toList.mp hr) i v hv
   exact ⟨blank, look, hd, hf, ha,
     reset.refreshedCfg_guessReady timed hscratch c d q reads start rows prior, hrows, hlog,
+    fun z hz => (hbefore z hz).trans (h.logBefore z hz), readFits, writeFits,
     (reset.continuingCfg_fuelWord timed c d q reads start rows prior).trans h.fuelWord, hfuel⟩
 
 /-- The guarded native loop runs at most one round per remaining fuel cell.
@@ -200,7 +221,7 @@ public theorem exists_repeatingTranscript :
     by_cases htag : (encodeReadWord bits).getLast? = some true
     · obtain ⟨reads, rfl⟩ :=
         (encodeReadWord_valid_iff_vector (BitString.length_of_mem_enumList hbits)).mp htag
-      obtain ⟨hstaged, hrows, hfront, hgo, _, hfinish⟩ := hgood reads
+      obtain ⟨hstaged, hrows, hfront, hbefore, hgo, _, hfinish⟩ := hgood reads
       let bits := tagCells (List.ofFn reads)
       let work := fun i : Fin d.tapes => (reads i).map eBit
       let response := lookupAction (d, ⟨st, (inputSymbolAt input p.inputPos).map eBit,
@@ -228,12 +249,12 @@ public theorem exists_repeatingTranscript :
           rw [hfinal]
           exact Cfg.ext hstate.symm rfl rfl rfl rfl
         rw [hresult]
-        rw [hfinal] at hrows hfront
+        rw [hfinal] at hrows hfront hbefore
         have hfp := hfuel bits hbits
         rw [hfinal] at hfp
         exact Or.inr ⟨nextState.getD 0, peekWord (inputSymbolAt input p.inputPos),
           log ++ row.toList, nextPrior, done + 1, cont.2.2, by omega,
-          nextReady hscratch ready reads hrows hfront hfp⟩
+          nextReady hscratch ready reads hrows hfront hbefore hfp⟩
       · exact Or.inl (not_not.mp (fun h => cont (hgo.mp h)))
     · exact Or.inl (hbad bits hbits htag).2.2.1
   have hi : I (fuel - consumed) c :=

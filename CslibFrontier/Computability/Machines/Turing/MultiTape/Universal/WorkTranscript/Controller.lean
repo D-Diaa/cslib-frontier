@@ -521,6 +521,37 @@ public theorem lookupAppendCfg_saved (l : LookupAppendTapes K s f r)
     Function.update_of_ne ht, Function.update_of_ne hw, Function.update_of_ne hkey,
     Function.update_of_ne hresponse, Function.update_self, and_self]
 
+/-- The selected row writes only symbols whose encodings fit the native transcript width. -/
+public theorem rowFromLookup_write_fits (d : Desc) (key : Key) (reads : Fin d.tapes → Option ℕ)
+    (row : WorkTranscriptRow d.tapes)
+    (hrow : rowFromResponse reads (lookupAction (d, key)) = some row)
+    (i : Fin d.tapes) (v : Option ℕ) (hv : (row.action i).1 = some v) :
+    (eSym v).length ≤ descLen d + 2 := by
+  obtain ⟨act, hact, _, hwork⟩ := rowFromResponse_some hrow
+  obtain ⟨entry, he, rfl⟩ := exists_entry_of_lookupAction hact
+  have hm : row.action i ∈ entry.2.workTapes := by rw [hwork]; exact List.mem_ofFn.mpr ⟨i, rfl⟩
+  have hb := write_le he hm
+  rw [hv, Option.getD_some] at hb
+  exact (length_eSym_le hb).trans (Nat.le_succ _)
+
+/-- Lookup and append preserve the blank sentinel before the first transcript row. -/
+public theorem lookupAppendCfg_before (l : LookupAppendTapes K s f r)
+    (c : Cfg K Bool Unit input) (d : Desc) (q : ℕ) (reads : Fin d.tapes → Option ℕ)
+    (start : ℤ) (rows : List (WorkTranscriptRow d.tapes))
+    (z : ℤ) (hz : z < c.workTapePos (l.writer 1)) :
+    (lookupAppendCfg l c d q reads start rows).workTapes (l.writer 1) z =
+      c.workTapes (l.writer 1) z := by
+  let symbol := inputSymbolAt input c.inputPos
+  let key : Desc × Key := (d, ⟨q, symbol.map eBit, List.ofFn reads⟩)
+  let response := lookupAction key
+  let request : RowRequest := ⟨descLen d + 2, List.ofFn reads, response⟩
+  let buffered := { c with workTapes := (lookupResultTapes l.sample (l.key 5)
+    (l.lookup ((Fin.last s).castAdd 2)) c.workTapes symbol key) }
+  have hw := rowWriteCfg_before _ _ l.writer buffered request start rows
+    (rowFromResponse reads response) l.writerPackedFrame l.writerFlagFrame z hz
+  exact hw.trans (congrFun (lookupResultTapes_frame l c symbol key (l.writer 1)
+    (l.lookupFrame _ (Or.inr (Or.inr (Or.inr rfl))))) z)
+
 /-- The append uses the physical input cursor without advancing it. -/
 public theorem lookupAppendCfg_inputPos (layout : LookupAppendTapes K s f r)
     (c : Cfg K Bool Unit input) (d : Desc) (q : ℕ) (reads : Fin d.tapes → Option ℕ)

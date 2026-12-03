@@ -56,11 +56,6 @@ private theorem small_le_roundWordLimit (d : Desc) : 40 * descLen d + 41 ≤ rou
   simp only [roundWordLimit, pow_two]
   nlinarith [Nat.zero_le (descLen d)]
 
-private theorem getD_map_eBit_le (b : Option Bool) : (b.map eBit).getD 0 ≤ 1 := by
-  rcases b with _ | b
-  · exact Nat.zero_le _
-  · cases b <;> decide
-
 /-- The read phase writes only bounded words on selected local tapes. Its left boundary
 marker is kept separate. -/
 public theorem decodedReadCfg_boundedWorkWords {g s f r : ℕ}

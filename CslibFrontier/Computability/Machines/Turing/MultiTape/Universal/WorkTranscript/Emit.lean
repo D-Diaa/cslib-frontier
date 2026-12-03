@@ -257,7 +257,8 @@ public theorem flag_rowFromResponse {k : ℕ} (w : ℕ) (reads : Fin k → Optio
     by_cases h : a.workTapes.length = k <;>
       simp [rowActionFlag, rowFromResponse, flagWord, h]
 
-private theorem rowFromResponse_some {k : ℕ} {reads : Fin k → Option ℕ}
+/-- A successful response row has the supplied reads and the exact action vector. -/
+public theorem rowFromResponse_some {k : ℕ} {reads : Fin k → Option ℕ}
     {response : Option Act} {row : WorkTranscriptRow k}
     (h : rowFromResponse reads response = some row) :
     ∃ action, response = some action ∧ row.read = reads ∧
@@ -292,6 +293,20 @@ frontier when the response supplied a row. -/
         (2 * word.length : ℤ)) (writer 1)
         (entryPos request.width 0 ((rows ++ next.toList).length * k) start) }
   else { c with workTapes := checked }
+
+/-- Appending a row preserves every transcript cell before the writer's frontier. -/
+public theorem rowWriteCfg_before {K k : ℕ} {input : List Bool} (pack signal : Fin K)
+    (writer : Fin 2 ↪ Fin K) (c : Cfg K Bool Unit input) (request : RowRequest)
+    (start : ℤ) (rows : List (WorkTranscriptRow k)) (next : Option (WorkTranscriptRow k))
+    (hpack : writer 1 ≠ pack) (hsignal : writer 1 ≠ signal)
+    (z : ℤ) (hz : z < c.workTapePos (writer 1)) :
+    (rowWriteCfg pack signal writer c request start rows next).workTapes (writer 1) z =
+      c.workTapes (writer 1) z := by
+  simp only [rowWriteCfg]
+  split
+  · simp only [Function.update_self]
+    exact CopyBlock.writeBlock_apply_of_outside _ _ _ _ (Or.inl hz)
+  · simp only [Function.update_of_ne hpack, Function.update_of_ne hsignal]
 
 /-- The guarded writer packs the current request once and checks the response in a separate
 flag register. A passing response appends its row at the current transcript frontier.
