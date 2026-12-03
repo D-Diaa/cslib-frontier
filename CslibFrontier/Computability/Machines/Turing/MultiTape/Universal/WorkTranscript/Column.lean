@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Replay
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.RunsBetween
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.OutputFlag
 import CslibFrontier.Foundations.Data.List.Counting
 import CslibFrontier.Foundations.Data.List.RowMajor
 import Mathlib.Tactic.FinCases
@@ -236,6 +237,10 @@ private theorem all_fold_record (i : Fin k) (rows : List (WorkTranscriptRow k))
     rw [List.foldl_cons, ih]
     simp [record, checkTape, List.all_append, Bool.and_assoc, eq_comm (a := s.1.read)]
 
+/-- The native column clock, including the final test of the end flag. -/
+@[expose] public def columnClock (w gap rows : ℕ) : ℕ :=
+  rows * (8 * w + 2 * gap + 21) + 1
+
 /-- The entire native column pass takes time linear in the number of rows for
 each fixed width and gap. The transcript head finishes at the blank end flag, with the
 transcript tape and both width templates unchanged. Conjoining the emitted comparisons
@@ -250,7 +255,7 @@ public theorem replayTape_run (c : Cfg 4 Bool Unit input) {w gap : ℕ} (hw : 0 
     (hread : ∀ row ∈ rows, (eSym (row.read i)).length ≤ w)
     (hwrite : ∀ row ∈ rows, ∀ v, (row.action i).1 = some v → (eSym v).length ≤ w) :
     let final := replayTape.runFrom (c.withState (some replayTape.q₀))
-      (rows.length * (8 * w + 2 * gap + 21) + 1)
+      (columnClock w gap rows.length)
     final.Halted ∧ final.inputPos = c.inputPos ∧
       final.workTapes 1 = c.workTapes 1 ∧ final.workTapes 2 = c.workTapes 2 ∧
       final.workTapes 3 = c.workTapes 3 ∧
@@ -327,9 +332,10 @@ public theorem replayTape_run (c : Cfg 4 Bool Unit input) {w gap : ℕ} (hw : 0 
     (fun _ => 8 * w + 2 * gap + 20) (fun _ => 3 * (8 * w + 17) + 4 * (2 * gap + 5) + 1)
     hround hend
   have hr : replayTape.runFrom (c.withState (some replayTape.q₀))
-      (rows.length * (8 * w + 2 * gap + 21) + 1) = (cfg rows.length).withState none := by
+      (columnClock w gap rows.length) = (cfg rows.length).withState none := by
     have ht : 8 * w + 2 * gap + 20 + 1 = 8 * w + 2 * gap + 21 := by omega
-    simpa only [Finset.sum_const, Finset.card_range, nsmul_eq_mul, Nat.cast_id, ht, hc, replayTape]
+    simpa only [Finset.sum_const, Finset.card_range, nsmul_eq_mul, Nat.cast_id, ht, hc, replayTape,
+      columnClock]
       using hrun.1
   rw [hr]
   refine ⟨rfl, rfl, ?_, ?_, ?_, rfl, rfl, rfl, ?_⟩
@@ -338,5 +344,63 @@ public theorem replayTape_run (c : Cfg 4 Bool Unit input) {w gap : ℕ} (hw : 0 
   · simp [cfg, Cfg.withState]
   · change (s rows.length).2.all id = _
     simpa [s] using all_fold_record i rows (tape₀, c.output)
+
+/-- Replay one column, marking the last tape if any claimed read disagrees with the tape.
+The comparison bits are consumed by the flag adapter. -/
+public noncomputable def replayTapeFlag := replayTape.flagOutput Bool.not true
+
+/-- A column replay leaves a blank failure flag exactly when all of its reads agree.
+The tape and head effects of the underlying pass and its linear clock are preserved. -/
+public theorem replayTapeFlag_run (c : Cfg 4 Bool Unit input) {w gap : ℕ} (hw : 0 < w)
+    (tape₀ : Tape) (i : Fin k) (rows : List (WorkTranscriptRow k))
+    (hwidth : WidthAt (c.workTapes 2) (c.workTapePos 2) w)
+    (hgap : WidthAt (c.workTapes 3) (c.workTapePos 3) gap)
+    (htape : c.workTapes 0 = tape w tape₀.cellAt) (hpos : c.workTapePos 0 = w * tape₀.head)
+    (hcol : ColumnAt w gap (c.workTapes 1) (c.workTapePos 1) i rows)
+    (hfit : ∀ z, (eSym (tape₀.cellAt z)).length ≤ w)
+    (hread : ∀ row ∈ rows, (eSym (row.read i)).length ≤ w)
+    (hwrite : ∀ row ∈ rows, ∀ v, (row.action i).1 = some v → (eSym v).length ≤ w) :
+    let before := flagOutputCfg Bool.not true c
+    let final := replayTapeFlag.runFrom (before.withState (some replayTapeFlag.q₀))
+      (columnClock w gap rows.length)
+    final.Halted ∧ final.inputPos = c.inputPos ∧ final.output = [] ∧
+      final.workTapes 1 = c.workTapes 1 ∧ final.workTapes 2 = c.workTapes 2 ∧
+      final.workTapes 3 = c.workTapes 3 ∧
+      final.workTapePos 1 = entryPos w gap rows.length (c.workTapePos 1) ∧
+      final.workTapePos 2 = c.workTapePos 2 ∧ final.workTapePos 3 = c.workTapePos 3 ∧
+      final.workTapePos 4 = 0 ∧
+      final.workTapes 4 = Function.update (fun _ => none) 0
+        (if c.output.all id && checkTape i tape₀ rows then none else some true) := by
+  intro before final
+  have hr := replayTape_run c hw tape₀ i rows hwidth hgap htape hpos hcol hfit hread hwrite
+  let src := replayTape.runFrom (c.withState (some replayTape.q₀))
+    (columnClock w gap rows.length)
+  have he : final = flagOutputCfg Bool.not true src := by
+    change replayTapeFlag.runFrom (before.withState (some replayTapeFlag.q₀)) _ = _
+    rw [replayTapeFlag, flagOutput_q₀]
+    exact runFrom_flagOutput replayTape Bool.not true (c.withState (some replayTape.q₀)) _
+  obtain ⟨halt, hin, ht, hw', hg', hpos', hwp, hgp, hflag⟩ := hr
+  rw [he]
+  refine ⟨halt, hin, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · change (flagOutputCfg Bool.not true src).workTapes (1 : Fin 4).castSucc = _
+    simpa only [flagOutputCfg, Fin.lastCases_castSucc] using ht
+  · change (flagOutputCfg Bool.not true src).workTapes (2 : Fin 4).castSucc = _
+    simpa only [flagOutputCfg, Fin.lastCases_castSucc] using hw'
+  · change (flagOutputCfg Bool.not true src).workTapes (3 : Fin 4).castSucc = _
+    simpa only [flagOutputCfg, Fin.lastCases_castSucc] using hg'
+  · change (flagOutputCfg Bool.not true src).workTapePos (1 : Fin 4).castSucc = _
+    simpa only [flagOutputCfg, Fin.lastCases_castSucc] using hpos'
+  · change (flagOutputCfg Bool.not true src).workTapePos (2 : Fin 4).castSucc = _
+    simpa only [flagOutputCfg, Fin.lastCases_castSucc] using hwp
+  · change (flagOutputCfg Bool.not true src).workTapePos (3 : Fin 4).castSucc = _
+    simpa only [flagOutputCfg, Fin.lastCases_castSucc] using hgp
+  · change (flagOutputCfg Bool.not true src).workTapePos (Fin.last 4) = 0
+    simp only [flagOutputCfg, Fin.lastCases_last]
+  · change (flagOutputCfg Bool.not true src).workTapes (Fin.last 4) = _
+    have hn : src.output.any Bool.not = !(c.output.all id && checkTape i tape₀ rows) := by
+      change src.output.all id = (c.output.all id && checkTape i tape₀ rows) at hflag
+      simpa [List.not_all_eq_any_not] using congrArg Bool.not hflag
+    simp only [flagOutputCfg, Fin.lastCases_last, hn]
+    cases c.output.all id && checkTape i tape₀ rows <;> rfl
 
 end Turing.MultiTapeTM.Universal.WorkTranscriptRow

@@ -8,7 +8,8 @@ module
 -- upstream: local-only (tests of candidate modules)
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Column
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.ReplayColumns
+import Mathlib.Tactic.FinCases
 
 /-! # Work-tape transcript checks
 
@@ -112,10 +113,13 @@ private def columnCfg : Cfg 4 Bool Unit [] :=
   ⟨none, 1, ![WorkCell.tape 1 Tape.blank.cellAt, columnCells, tapeOfList [true],
     tapeOfList [true, true, true, true]], ![0, 2, 0, 0], []⟩
 
-private theorem columnAt : WorkTranscriptRow.ColumnAt 1 4 columnCells 2 0 rejectedColumn := by
+private theorem rowsAt : WorkTranscriptRow.RowsAt 1 columnCells 2 rejectedColumn := by
   have h : WorkTranscriptRow.RowsAt 1 (fun _ => none) 2 ([] : List (WorkTranscriptRow 2)) :=
     ⟨fun j => j.elim0, fun _ _ => rfl⟩
-  exact ((h.writeRow firstRow).writeRow secondRow).column 0
+  exact (h.writeRow firstRow).writeRow secondRow
+
+private theorem columnAt : WorkTranscriptRow.ColumnAt 1 4 columnCells 2 0 rejectedColumn :=
+  rowsAt.column 0
 
 example :
     let tm := WorkTranscriptRow.replayTape
@@ -138,5 +142,42 @@ example :
     (WorkCell.WidthAt.unary 4) rfl rfl columnAt (by simp [Tape.blank, Tape.cellAt, eSym])
     hwread hwwrite
   exact ⟨hh, hp, hb⟩
+
+private def allColumnCfg : Cfg 9 Bool Unit [] :=
+  ⟨none, 1, ![fun _ => none, columnCells, tapeOfList (MultiTapeTM.encUnary 1),
+    tapeOfList (MultiTapeTM.encUnary 4), fun _ => none, tapeOfList (MultiTapeTM.encUnary 8),
+    tapeOfList (MultiTapeTM.encUnary 152), tapeOfList (MultiTapeTM.encUnary 4),
+    tapeOfList (MultiTapeTM.encUnary 2)], ![0, 2, 0, 0, 0, 0, 0, 0, 0], []⟩
+
+-- The first column fails, the second succeeds, and the final flag still records the failure.
+example :
+    let tm := WorkTranscriptRow.checkColumns
+    let time := 2 * (WorkTranscriptRow.checkOneColumnClock 1 4 2 + 2) + 1
+    let final := tm.runFrom (allColumnCfg.withState (some tm.q₀)) time
+    final.Halted ∧ final.workTapeSymbols 4 ≠ none := by
+  have ready : WorkTranscriptRow.ColumnReplayReady 1 rejectedColumn 2 0 true
+      (MultiTapeTM.viewCfg (Fin.castSuccEmb : Fin 8 ↪ Fin 9) allColumnCfg) := by
+    refine ⟨rowsAt, ?_, rfl, fun _ _ => rfl, WorkCell.WidthAt.unary 1, WorkCell.WidthAt.unary 4,
+      ?_, rfl, WorkCell.WidthAt.unary 8, WorkCell.WidthAt.unary 152, WorkCell.WidthAt.unary 4, rfl⟩
+    · intro z hz
+      simp [allColumnCfg, MultiTapeTM.viewCfg, columnCells, written,
+        MultiTapeTM.CopyBlock.writeBlock, show ¬ (10 : ℤ) ≤ z by omega,
+        show ¬ (2 : ℤ) ≤ z by omega]
+    · change (fun _ : ℤ => (none : Option Bool)) = Function.update (fun _ => none) 0 none
+      exact (Function.update_eq_self _ _).symm
+  have reads : ∀ i : Fin 2, ∀ row ∈ rejectedColumn, (eSym (row.read i)).length ≤ 1 := by
+    intro i row h
+    simp only [rejectedColumn, List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with rfl | rfl <;> fin_cases i <;> decide
+  have writes : ∀ i : Fin 2, ∀ row ∈ rejectedColumn, ∀ v,
+      (row.action i).1 = some v → (eSym v).length ≤ 1 := by
+    intro i row h v hv
+    simp only [rejectedColumn, List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with rfl | rfl <;> fin_cases i <;> cases hv
+    decide
+  obtain ⟨halt, -, -, flag⟩ := WorkTranscriptRow.checkColumns_run allColumnCfg
+    (by decide : 0 < 1) 2 rejectedColumn ready rfl rfl reads writes
+  exact ⟨halt, fun h => (by decide : WorkTranscriptRow.checkTape 0 Tape.blank rejectedColumn ≠ true)
+    (flag.mp h 0)⟩
 
 end CslibFrontierTests.UniversalWorkTranscript
