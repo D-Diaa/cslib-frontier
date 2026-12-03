@@ -8997,6 +8997,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.HierarchySampl
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputation.OuterSearchCorrect
 public import CslibFrontier.Foundations.Computability.RecursiveInUniversal
 public import CslibFrontier.Computability.Circuit.Boolean.IncidenceCNF.Unconditional
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Controller
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.CountPrime.Access
 public import CslibFrontier.Crypto.Primitives.Garbling.Arithmetic.AffineLabel
 public import CslibFrontier.Crypto.Protocols.AnonymousToken.Unlinkability

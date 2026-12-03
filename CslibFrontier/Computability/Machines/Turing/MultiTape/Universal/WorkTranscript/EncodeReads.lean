@@ -379,6 +379,45 @@ public theorem exists_prepareReadFields :
   have hspace : K - 4 ≤ K := Nat.sub_le _ _
   exact (he.seq hs).mono (by omega) (by omega)
 
+/-- Put one guessed word and its decoded fields in the controller's registers. -/
+@[expose] public def decodedReadCfg {K : ℕ} {input : List Bool} (guess : Fin 3 ↪ Fin K)
+    (fields : Fin 4 ↪ Fin K) (c : Cfg K Bool Unit input) (n : ℕ) (bits : List Bool) :
+    Cfg K Bool Unit input :=
+  let result := embed guess (guessReadReady c.inputPos n bits) c.workTapes c.workTapePos
+  { result with workTapes := preparedReadTapes fields result.workTapes bits }
+
+/-- The guessed word and its decoder leave other tapes and heads in place. -/
+public theorem decodedReadCfg_frame {K : ℕ} {input : List Bool} (guess : Fin 3 ↪ Fin K)
+    (fields : Fin 4 ↪ Fin K) (c : Cfg K Bool Unit input) (n : ℕ) (bits : List Bool)
+    (i : Fin K) (hGuess : i ∉ Set.range guess) (hFields : i ∉ Set.range fields) :
+    (decodedReadCfg guess fields c n bits).workTapes i = c.workTapes i ∧
+      (decodedReadCfg guess fields c n bits).workTapePos i = c.workTapePos i := by
+  simp only [decodedReadCfg, preparedReadTapes,
+    Function.update_of_ne (show i ≠ fields 0 from fun h => hFields ⟨0, h.symm⟩),
+    Function.update_of_ne (show i ≠ fields 1 from fun h => hFields ⟨1, h.symm⟩),
+    Function.update_of_ne (show i ≠ fields 2 from fun h => hFields ⟨2, h.symm⟩),
+    embed, partialInv_eq_none guess hGuess, and_self]
+
+/-- The decoded read flag is nonblank exactly on canonical encodings. -/
+public theorem decodedReadCfg_flag {K : ℕ} {input : List Bool} (guess : Fin 3 ↪ Fin K)
+    (fields : Fin 4 ↪ Fin K) (c : Cfg K Bool Unit input) (n : ℕ) (bits : List Bool)
+    (hsep : fields 1 ∉ Set.range guess) (hhead : c.workTapePos (fields 1) = 0) :
+    (decodedReadCfg guess fields c n bits).workTapeSymbols (fields 1) =
+      if (encodeReadWord bits).getLast? = some true then some true else none := by
+  simp only [Cfg.workTapeSymbols, decodedReadCfg, preparedReadTapes, Function.update_self,
+    embed, partialInv_eq_none guess hsep, hhead, tapeOfList_zero]
+  split_ifs <;> rfl
+
+/-- A canonical guess puts the usual encoded read vector in its designated key field. -/
+public theorem decodedReadCfg_payload {K : ℕ} {input : List Bool} (guess : Fin 3 ↪ Fin K)
+    (fields : Fin 4 ↪ Fin K) (c : Cfg K Bool Unit input) (n : ℕ) (reads : List (Option Bool)) :
+    (decodedReadCfg guess fields c n (tagCells reads)).workTapes (fields 0) =
+      tapeOfList (encList eSym (reads.map (Option.map eBit))) := by
+  simp only [decodedReadCfg, preparedReadTapes, Function.update_self, encodeReadWord_tagCells,
+    Function.update_of_ne (fields.injective.ne (by decide : (0 : Fin 4) ≠ 1)),
+    List.dropLast_append_of_ne_nil (by decide : ([true] : List Bool) ≠ []), List.dropLast_singleton,
+    List.append_nil]
+
 open Cslib MultiTapeCTM MultiTapeMachine in
 /-- The complete nondeterministic read phase guesses two bits per work tape, returns all
 three scanner heads to their origins, and fills the decoded read vector and validity flag.
@@ -401,14 +440,10 @@ public theorem exists_guessReadFields :
             let budget := (2 * n + 3) + (2 * factor * (n + 1) + 9 * (20 * n + 41) + 35)
             let start := embed guess (guessReadCfg c.inputPos n (some ()) 0 [])
               c.workTapes c.workTapePos
-            let result := fun bits => embed guess (guessReadReady c.inputPos n bits)
-              c.workTapes c.workTapePos
             tm.HaltsWithin budget (start.withState (some tm.initial)) ∧
               (tm.runList budget (start.withState (some tm.initial))).Perm
                 ((BitString.enumList n).map fun bits =>
-                  ({ result bits with
-                    workTapes := preparedReadTapes fields (result bits).workTapes bits }).withState
-                      none) := by
+                  (decodedReadCfg guess fields c n bits).withState none) := by
   obtain ⟨s, B, hexists⟩ := exists_prepareReadFields
   refine ⟨s, B, fun {K} guess registers fields hinput hresult hregs hfields => ?_⟩
   obtain ⟨Q, hQ, decoder, hdecoder⟩ := hexists registers fields hresult
@@ -416,7 +451,8 @@ public theorem exists_guessReadFields :
   have hn := guessReadWords_nonblocking
   refine ⟨_, inferInstance, first.seq (ofDeterministic decoder),
     (hn.extendTapes guess).seq (nonblocking_ofDeterministic decoder), ?_⟩
-  intro x c width hblank hheads hfieldBlank hfieldHeads n budget start result
+  intro x c width hblank hheads hfieldBlank hfieldHeads n budget start
+  let result := fun bits => embed guess (guessReadReady c.inputPos n bits) c.workTapes c.workTapePos
   let roundCost := 2 * B * (n + 1) + 9 * (20 * n + 41) + 35
   let ready := (guessReadCfg c.inputPos n none 0 []).withState (some guessReadWords.initial)
   let before := embed guess ready c.workTapes c.workTapePos

@@ -272,6 +272,26 @@ private theorem rowFromResponse_some {k : ℕ} {reads : Fin k → Option ℕ}
       rw [← List.ofFn_congr (h := hlen), List.ofFn_get]
     · cases h
 
+/-- The guarded writer's final configuration, including its flag and the new transcript
+frontier when the response supplied a row. -/
+@[expose] public def rowWriteCfg {K k : ℕ} {input : List Bool} (pack signal : Fin K)
+    (writer : Fin 2 ↪ Fin K) (c : Cfg K Bool Unit input) (request : RowRequest)
+    (start : ℤ) (rows : List (WorkTranscriptRow k)) (next : Option (WorkTranscriptRow k)) :
+    Cfg K Bool Unit input :=
+  let packed := Function.update c.workTapes pack (tapeOfList (eRowRequest request))
+  let checked := Function.update packed signal (tapeOfList (rowActionFlag request))
+  let word := next.elim [] (rowCells request.width)
+  if next.isSome then
+    { c with
+      workTapes := Function.update (Function.update checked (writer 0)
+        (tapeOfList (tagCells word))) (writer 1)
+        (CopyBlock.writeBlock (c.workTapes (writer 1)) (c.workTapePos (writer 1))
+          (fun z => word[z.toNat]?.getD none) word.length)
+      workTapePos := Function.update (Function.update c.workTapePos (writer 0)
+        (2 * word.length : ℤ)) (writer 1)
+        (entryPos request.width 0 ((rows ++ next.toList).length * k) start) }
+  else { c with workTapes := checked }
+
 /-- The guarded writer packs the current request once and checks the response in a separate
 flag register. A passing response appends its row at the current transcript frontier.
 A missing or wrong-arity response leaves the transcript and its head in place.
@@ -304,18 +324,7 @@ public theorem exists_encodeAndWriteRow :
             (∀ i, c.workTapePos (rowRegisters i) = 0) →
             RowsAt w (c.workTapes (writer 1)) start rows →
             c.workTapePos (writer 1) = entryPos w 0 (rows.length * k) start →
-            let packed := Function.update c.workTapes (fields 4) (tapeOfList encoded)
-            let checked := Function.update packed signal (tapeOfList (rowActionFlag request))
-            let after := if next.isSome then
-              { c with
-                workTapes := Function.update (Function.update checked (writer 0)
-                  (tapeOfList (tagCells word))) (writer 1)
-                  (CopyBlock.writeBlock (c.workTapes (writer 1)) (c.workTapePos (writer 1))
-                    (fun z => word[z.toNat]?.getD none) word.length)
-                workTapePos := Function.update (Function.update c.workTapePos (writer 0)
-                  (2 * word.length : ℤ)) (writer 1)
-                  (entryPos w 0 ((rows ++ next.toList).length * k) start) }
-              else { c with workTapes := checked }
+            let after := rowWriteCfg (fields 4) signal writer c request start rows next
             let time := 100 * (encoded.length + 1) + flagCost + rowCost + 4 * word.length + 15
             let space := 100 * (encoded.length + 1) + flagCost + rowCost + 4 * encoded.length +
               8 * word.length + 3 * (flagScratch + rowScratch) + 42 + 5 * K
@@ -332,8 +341,9 @@ public theorem exists_encodeAndWriteRow :
   let guarded := branch signal emit (nop K Bool)
   refine ⟨_, inferInstance, ((prepareRowRequest.extendTapes fields).seq flagger).seq guarded, ?_⟩
   intro k input c w start rows reads response request encoded next word flagCost rowCost
-    hfields hfieldHeads hflagBlank hflagHeads hrowBlank hrowHeads hrows hpos packed checked
-    after time space
+    hfields hfieldHeads hflagBlank hflagHeads hrowBlank hrowHeads hrows hpos after time space
+  let packed := Function.update c.workTapes (fields 4) (tapeOfList encoded)
+  let checked := Function.update packed signal (tapeOfList (rowActionFlag request))
   let preparedCfg := { c with workTapes := packed }
   let checkedCfg := { c with workTapes := checked }
   have hp := prepareRowRequest_run request input c.inputPos.val
@@ -373,7 +383,7 @@ public theorem exists_encodeAndWriteRow :
         rw [hflagSym, hflagWord, hnext]
         rfl
       refine hchoose (fun h => (h hblank).elim) fun _ => ?_
-      simp only [after, hnext, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+      simp only [after, rowWriteCfg, hnext, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
       exact (RunsBetween.of_runFrom (runFrom_nop_withState checkedCfg)).mono
         (show 1 ≤ budget by dsimp only [budget]; omega) (by omega)
     | some row =>
@@ -435,7 +445,8 @@ public theorem exists_encodeAndWriteRow :
           (K - (s + 3))) + (4 * word.length + 4 + (K - 2)) ≤ rowSpace
         dsimp only [rowSpace]
         omega)
-      simpa only [after, hnext, Option.toList_some, Option.isSome_some, ↓reduceIte] using hemit
+      simpa only [after, rowWriteCfg, mid, checkedCfg, checked, packed, tagged, word, request,
+        hnext, Option.elim_some, Option.toList_some, Option.isSome_some, ↓reduceIte] using hemit
   constructor
   · refine (hprefix.seq hfinish).mono ?_ ?_
     · change 100 * (encoded.length + 1) + (flagCost + (rowActionFlag request).length + 6) +
@@ -451,11 +462,14 @@ public theorem exists_encodeAndWriteRow :
       omega
   · cases hnext : next with
     | none =>
-      simpa only [after, hnext, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
-        Option.toList_none, List.append_nil, hchecked] using hrows
+      simp only [after, rowWriteCfg, hnext, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
+        Option.toList_none, List.append_nil]
+      change RowsAt w (checked (writer 1)) start rows
+      rw [hchecked]
+      exact hrows
     | some row =>
-      simp only [after, hnext, Option.isSome_some, ↓reduceIte, Option.toList_some,
-        Function.update_self, word, Option.elim_some, hpos]
+      simp only [after, rowWriteCfg, hnext, Option.isSome_some, ↓reduceIte, Option.toList_some,
+        Function.update_self, Option.elim_some, hpos]
       exact hrows.writeRow row
 
 end Turing.MultiTapeTM.Universal.WorkTranscriptRow

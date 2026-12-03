@@ -370,6 +370,15 @@ public theorem exists_lookupFromFields :
   · change 100 * (packed.length + 1) + (K - 6) + _ ≤ _
     omega
 
+/-- Sampled input, packed key and lookup response on their assigned tapes. -/
+@[expose] public def lookupResultTapes {K : ℕ} (sample : Fin 3 ↪ Fin K) (packed response : Fin K)
+    (tapes : Fin K → ℤ → Option Bool) (symbol : Option Bool) (request : Desc × Key) :
+    Fin K → ℤ → Option Bool :=
+  let sampled := Function.update (Function.update tapes (sample 0)
+    (tapeOfList (eSym request.2.input))) (sample 1) (tapeOfList (peekWord symbol))
+  let withKey := Function.update sampled packed (tapeOfList (eLookupRequest request))
+  Function.update withKey response (tapeOfList (encOption eAct (lookupAction request)))
+
 /-- Sample the actual input head into the key register, then run lookup with the supplied
 state and work reads. The sample and request use the same input-symbol field, and the
 input cursor remains in place. -/
@@ -393,11 +402,8 @@ public theorem exists_lookupAtCursor :
           (∀ i, c.workTapePos (sample i) = 0) →
           (∀ i, c.workTapes (registers i) = tapeOfList []) →
           (∀ i, c.workTapePos (registers i) = 0) →
-          let sampled := Function.update (Function.update c.workTapes (sample 0)
-            (tapeOfList (eSym r.2.input))) (sample 1) (tapeOfList (peekWord symbol))
-          let packed := Function.update sampled (fields 5) (tapeOfList (eLookupRequest r))
-          let tapes := Function.update packed (registers ((Fin.last scratch).castAdd 2))
-            (tapeOfList (encOption eAct (lookupAction r)))
+          let tapes := lookupResultTapes sample (fields 5)
+            (registers ((Fin.last scratch).castAdd 2)) c.workTapes symbol r
           let size := 8 * (descLen d + 1) ^ 2
           RunsBetween tm c { c with workTapes := tapes }
             (100 * size + C * (size ^ 3 + size + 1) + 32)
@@ -407,7 +413,9 @@ public theorem exists_lookupAtCursor :
   obtain ⟨Q, hQ, lookup, C, hlookup⟩ := hs fields registers hpacked
   refine ⟨_, inferInstance, (sampleLookupBit.extendTapes sample).seq lookup, C, ?_⟩
   intro d q work saved x c hq hn hw hsaved symbol r hfields hheads hsample hsampleHeads hblank
-    hregs sampled packed tapes size
+    hregs tapes size
+  let sampled := Function.update (Function.update c.workTapes (sample 0)
+    (tapeOfList (eSym r.2.input))) (sample 1) (tapeOfList (peekWord symbol))
   let mid := { c with workTapes := sampled }
   have hf (i : Fin K) (hi : i ∉ Set.range sample) : mid.workTapes i = c.workTapes i := by
     change sampled i = c.workTapes i

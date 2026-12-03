@@ -1,0 +1,379 @@
+/-
+Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Christian Reitwiessner
+-/
+
+module
+-- upstream: candidate
+
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Control
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Emit
+import Mathlib.Data.Fin.Tuple.Embedding
+import Mathlib.Tactic.FinCases
+
+/-!
+# Lookup and append a transcript row
+
+The read vector and the lookup response are shared between the local transition lookup and
+the guarded transcript writer. Both phases run with the actual input head parked at the
+simulated cursor. A missing or malformed action leaves the transcript frontier in place.
+-/
+
+namespace Turing.MultiTapeTM.Universal.WorkTranscriptRow
+
+open Cslib Cslib.Encoding
+
+/-- The selected word registers of a lookup followed by a guarded row append. -/
+public structure LookupAppendTapes (K lookupScratch flagScratch rowScratch : ℕ) where
+  /-- Native input-symbol sampling. -/
+  sample : Fin 3 ↪ Fin K
+  /-- Separate key fields, marker and packed request. -/
+  key : Fin 6 ↪ Fin K
+  /-- The buffered lookup routine. -/
+  lookup : Fin (lookupScratch + 3) ↪ Fin K
+  /-- Width, reads, response, packing marker and packed row request. -/
+  request : Fin 5 ↪ Fin K
+  /-- The buffered action-arity check. -/
+  flag : Fin (flagScratch + 3) ↪ Fin K
+  /-- The tagged row encoder. -/
+  row : Fin (rowScratch + 3) ↪ Fin K
+  /-- The tagged source and transcript frontier. -/
+  writer : Fin 2 ↪ Fin K
+  /-- The sampler writes the input-symbol field in place. -/
+  sampleTarget : sample 0 = key 2
+  /-- Lookup reads the packed key. -/
+  lookupSource : lookup (Fin.natAdd (lookupScratch + 1) (0 : Fin 2)) = key 5
+  /-- The sampler changes only the input-symbol field of the key. -/
+  sampleKeyFrame : ∀ i ≠ 2, key i ∉ Set.range sample
+  /-- The sampler leaves the buffered lookup registers alone. -/
+  sampleLookupFrame : ∀ i, lookup i ∉ Set.range sample
+  /-- The writer uses the reads already present in the lookup key. -/
+  readsShared : request 1 = key 3
+  /-- The writer reads the response directly from the lookup's output register. -/
+  responseShared : request 2 = lookup ((Fin.last lookupScratch).castAdd 2)
+  /-- The arity check reads the packed row request. -/
+  flagSource : flag (Fin.natAdd (flagScratch + 1) (0 : Fin 2)) = request 4
+  /-- The row encoder reads the same packed request. -/
+  rowSource : row (Fin.natAdd (rowScratch + 1) (0 : Fin 2)) = request 4
+  /-- The row encoder leaves the arity flag alone. -/
+  rowFlagFrame : ∀ i, row i ≠ flag ((Fin.last flagScratch).castAdd 2)
+  /-- The tape writer reads the encoder's output. -/
+  writerSource : writer 0 = row ((Fin.last rowScratch).castAdd 2)
+  /-- Packing leaves the transcript alone. -/
+  writerPackedFrame : writer 1 ≠ request 4
+  /-- Checking arity leaves the transcript alone. -/
+  writerFlagFrame : writer 1 ≠ flag ((Fin.last flagScratch).castAdd 2)
+  /-- Lookup changes no append register except the shared response. -/
+  lookupFrame : ∀ i,
+    (∃ j ≠ 2, request j = i) ∨ (∃ j, flag j = i) ∨ (∃ j, row j = i) ∨ i = writer 1 →
+    i ∉ [sample 0, sample 1, key 5, lookup ((Fin.last lookupScratch).castAdd 2)]
+
+private def sampleSlots : Fin 3 ↪ Fin 18 := ⟨![2, 6, 7], by decide⟩
+private def keySlots : Fin 6 ↪ Fin 18 := Fin.castLEEmb (by decide)
+private def requestSlots : Fin 5 ↪ Fin 18 := ⟨![9, 3, 8, 10, 11], by decide⟩
+private def writerSlots : Fin 2 ↪ Fin 18 := ⟨![13, 14], by decide⟩
+private def lookupSlots : Fin 3 ↪ Fin 18 := ⟨![8, 5, 15], by decide⟩
+private def flagSlots : Fin 3 ↪ Fin 18 := ⟨![12, 11, 16], by decide⟩
+private def rowSlots : Fin 3 ↪ Fin 18 := ⟨![13, 11, 17], by decide⟩
+
+private theorem privateTape_ne_fixed {n : ℕ} (a : Fin n) (b : Fin 18) :
+    a.castAdd 18 ≠ Fin.natAdd n b := by
+  intro h
+  have he := congrArg Fin.val h
+  have hl := a.isLt
+  simp only [Fin.val_castAdd, Fin.val_natAdd] at he
+  omega
+
+private def bufferedTapes {n k : ℕ} (scratch : Fin k ↪ Fin n) (slots : Fin 3 ↪ Fin 18) :
+    Fin (k + 3) ↪ Fin (n + 18) :=
+  Fin.Embedding.append (x := scratch.trans (Fin.castAddEmb 18))
+    (y := slots.trans (Fin.natAddEmb n)) (by
+      rw [Set.disjoint_left]
+      rintro _ ⟨a, rfl⟩ ⟨b, hb⟩
+      exact privateTape_ne_fixed (scratch a) (slots b) hb.symm)
+
+private theorem bufferedTapes_source {n k : ℕ} (scratch : Fin k ↪ Fin n)
+    (slots : Fin 3 ↪ Fin 18) :
+    bufferedTapes scratch slots (Fin.natAdd (k + 1) (0 : Fin 2)) =
+      Fin.natAdd n (slots 1) := by
+  rw [show Fin.natAdd (k + 1) (0 : Fin 2) = Fin.natAdd k (1 : Fin 3) from rfl]
+  simp only [bufferedTapes, Fin.Embedding.coe_append, Fin.append_right]
+  rfl
+
+private theorem bufferedTapes_target {n k : ℕ} (scratch : Fin k ↪ Fin n)
+    (slots : Fin 3 ↪ Fin 18) :
+    bufferedTapes scratch slots ((Fin.last k).castAdd 2) = Fin.natAdd n (slots 0) := by
+  rw [show (Fin.last k).castAdd 2 = Fin.natAdd k (0 : Fin 3) from rfl]
+  simp only [bufferedTapes, Fin.Embedding.coe_append, Fin.append_right]
+  rfl
+
+private theorem bufferedTapes_avoids {n k : ℕ} (scratch : Fin k ↪ Fin n)
+    (slots : Fin 3 ↪ Fin 18) (fixed : Fin 18) (h : ∀ j, slots j ≠ fixed)
+    (i : Fin (k + 3)) : bufferedTapes scratch slots i ≠ Fin.natAdd n fixed := by
+  induction i using Fin.addCases with
+  | left i =>
+    simp only [bufferedTapes, Fin.Embedding.coe_append, Fin.append_left]
+    exact privateTape_ne_fixed (scratch i) fixed
+  | right i =>
+    simp only [bufferedTapes, Fin.Embedding.coe_append, Fin.append_right]
+    exact fun hi => h i ((Fin.natAddEmb n).injective hi)
+
+/-- Allocate distinct scratch blocks for lookup, arity checking and row encoding. The fixed
+slots connect the input observation, guessed reads, lookup response and tagged writer. -/
+public def LookupAppendTapes.standard (s f r : ℕ) : LookupAppendTapes (s + f + r + 18) s f r := by
+  let n := s + f + r
+  let fixed := Fin.natAddEmb (m := 18) n
+  let L : Fin s ↪ Fin n := Fin.castAddEmb f |>.trans (Fin.castAddEmb r)
+  let F : Fin f ↪ Fin n := Fin.natAddEmb s |>.trans (Fin.castAddEmb r)
+  let R : Fin r ↪ Fin n := Fin.natAddEmb (s + f)
+  refine {
+    sample := sampleSlots.trans fixed
+    key := keySlots.trans fixed
+    lookup := bufferedTapes L lookupSlots
+    request := requestSlots.trans fixed
+    flag := bufferedTapes F flagSlots
+    row := bufferedTapes R rowSlots
+    writer := writerSlots.trans fixed
+    sampleTarget := rfl
+    lookupSource := (bufferedTapes_source L lookupSlots).trans rfl
+    sampleKeyFrame := ?_
+    sampleLookupFrame := ?_
+    readsShared := rfl
+    responseShared := (bufferedTapes_target L lookupSlots).symm.trans rfl
+    flagSource := (bufferedTapes_source F flagSlots).trans rfl
+    rowSource := (bufferedTapes_source R rowSlots).trans rfl
+    rowFlagFrame := ?_
+    writerSource := (bufferedTapes_target R rowSlots).symm.trans rfl
+    writerPackedFrame := ?_
+    writerFlagFrame := ?_
+    lookupFrame := ?_ }
+  · rintro i hi ⟨j, hj⟩
+    have he := fixed.injective hj
+    fin_cases i <;> fin_cases j <;> first | exact hi rfl | exact (by decide : _ ≠ _) he
+  · rintro i ⟨j, hj⟩
+    exact bufferedTapes_avoids L lookupSlots (sampleSlots j)
+      (by fin_cases j <;> decide) i hj.symm
+  · rw [bufferedTapes_target]
+    exact bufferedTapes_avoids R rowSlots 12 (by decide)
+  · exact fun h => (by decide : writerSlots 1 ≠ requestSlots 4) (fixed.injective h)
+  · rw [bufferedTapes_target]
+    exact fun h => (by decide : writerSlots 1 ≠ flagSlots 0) (fixed.injective h)
+  · intro i hi hmem
+    rw [bufferedTapes_target] at hmem
+    change i ∈ ([2, 6, 5, 8] : List (Fin 18)).map fixed at hmem
+    obtain ⟨j, hj, hj'⟩ := List.mem_map.mp hmem
+    rcases hi with ⟨q, hq, rfl⟩ | ⟨q, rfl⟩ | ⟨q, rfl⟩ | rfl
+    · have he := fixed.injective hj'
+      subst j
+      fin_cases q <;> first | exact hq rfl | exact (by decide : requestSlots _ ∉ _) hj
+    · exact bufferedTapes_avoids F flagSlots j
+        (by simp only [List.mem_cons, List.not_mem_nil, or_false] at hj
+            rcases hj with rfl | rfl | rfl | rfl <;> decide) q hj'.symm
+    · exact bufferedTapes_avoids R rowSlots j
+        (by simp only [List.mem_cons, List.not_mem_nil, or_false] at hj
+            rcases hj with rfl | rfl | rfl | rfl <;> decide) q hj'.symm
+    · have he := fixed.injective hj'
+      subst j
+      exact (by decide : writerSlots 1 ∉ ([2, 6, 5, 8] : List (Fin 18))) hj
+
+/-- Place the lookup-and-append layout in a larger machine without changing its shared slots. -/
+public def LookupAppendTapes.extendTapes {K K' s f r : ℕ} (layout : LookupAppendTapes K s f r)
+    (e : Fin K ↪ Fin K') : LookupAppendTapes K' s f r := by
+  refine {
+    sample := layout.sample.trans e
+    key := layout.key.trans e
+    lookup := layout.lookup.trans e
+    request := layout.request.trans e
+    flag := layout.flag.trans e
+    row := layout.row.trans e
+    writer := layout.writer.trans e
+    sampleTarget := congrArg e layout.sampleTarget
+    lookupSource := congrArg e layout.lookupSource
+    sampleKeyFrame := ?_
+    sampleLookupFrame := ?_
+    readsShared := congrArg e layout.readsShared
+    responseShared := congrArg e layout.responseShared
+    flagSource := congrArg e layout.flagSource
+    rowSource := congrArg e layout.rowSource
+    rowFlagFrame := fun i h => layout.rowFlagFrame i (e.injective h)
+    writerSource := congrArg e layout.writerSource
+    writerPackedFrame := fun h => layout.writerPackedFrame (e.injective h)
+    writerFlagFrame := fun h => layout.writerFlagFrame (e.injective h)
+    lookupFrame := ?_ }
+  · rintro i hi ⟨j, hj⟩
+    exact layout.sampleKeyFrame i hi ⟨j, e.injective hj⟩
+  · rintro i ⟨j, hj⟩
+    exact layout.sampleLookupFrame i ⟨j, e.injective hj⟩
+  · intro i hi hmem
+    change i ∈ ([layout.sample 0, layout.sample 1, layout.key 5,
+      layout.lookup ((Fin.last s).castAdd 2)].map e) at hmem
+    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hmem
+    apply layout.lookupFrame j ?_ hj
+    rcases hi with ⟨a, ha, he⟩ | ⟨a, he⟩ | ⟨a, he⟩ | he
+    · exact Or.inl ⟨a, ha, e.injective he⟩
+    · exact Or.inr (Or.inl ⟨a, e.injective he⟩)
+    · exact Or.inr (Or.inr (Or.inl ⟨a, e.injective he⟩))
+    · exact Or.inr (Or.inr (Or.inr (e.injective he)))
+
+variable {K s f r : ℕ} {input : List Bool}
+
+/-- Selected registers hold their words at their parked heads. Other tapes are arbitrary. -/
+@[expose] public def HoldsRegisterWords {n : ℕ} (registers : Fin n ↪ Fin K)
+    (c : Cfg K Bool Unit input) (words : Fin n → List Bool) : Prop :=
+  (∀ i, c.workTapes (registers i) = tapeOfList (words i)) ∧
+    ∀ i, c.workTapePos (registers i) = 0
+
+/-- The control data and blank registers needed before sampling the physical input head. -/
+public structure LookupAppendReady (layout : LookupAppendTapes K s f r) (d : Desc) (q : ℕ)
+    (saved : List Bool) (c : Cfg K Bool Unit input) : Prop where
+  /-- The active state fits in the description. -/
+  stateBound : q ≤ descLen d
+  /-- The saved physical observation always occupies two cells. -/
+  sampleSize : saved.length = 2
+  /-- The key's fixed words before the read field is assembled. -/
+  key : ∀ i ≠ 3, c.workTapes (layout.key i) =
+    tapeOfList (requestWords (d, ⟨q, none, []⟩) [] i)
+  /-- The lookup's key heads stay at the origins of their words. -/
+  keyHeads : ∀ i, c.workTapePos (layout.key i) = 0
+  /-- Only the observation buffer starts nonblank among the sampler tapes. -/
+  sample : HoldsRegisterWords layout.sample c ![[], saved, []]
+  /-- Packed lookup input, result and scratch start blank. -/
+  lookup : HoldsRegisterWords layout.lookup c (fun _ => [])
+  /-- The width and packing words. Reads and the response have shared registers. -/
+  request : ∀ i ≠ 1, i ≠ 2 → c.workTapes (layout.request i) =
+    tapeOfList (rowRequestWords ⟨descLen d + 2, [], none⟩ [] i)
+  /-- All request heads start parked. -/
+  requestHeads : ∀ i, c.workTapePos (layout.request i) = 0
+  /-- The arity check's buffers start blank. -/
+  flag : HoldsRegisterWords layout.flag c (fun _ => [])
+  /-- The tagged encoder's buffers start blank. -/
+  row : HoldsRegisterWords layout.row c (fun _ => [])
+
+private theorem lookupResultTapes_frame (layout : LookupAppendTapes K s f r)
+    (c : Cfg K Bool Unit input) (symbol : Option Bool) (key : Desc × Key) (i : Fin K)
+    (hi : i ∉ [layout.sample 0, layout.sample 1, layout.key 5,
+      layout.lookup ((Fin.last s).castAdd 2)]) :
+    lookupResultTapes layout.sample (layout.key 5) (layout.lookup ((Fin.last s).castAdd 2))
+      c.workTapes symbol key i = c.workTapes i := by
+  simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hi
+  simp only [lookupResultTapes, Function.update_of_ne hi.1, Function.update_of_ne hi.2.1,
+    Function.update_of_ne hi.2.2.1, Function.update_of_ne hi.2.2.2]
+
+/-- Lookup at the current input cell and append the selected work-tape row, using the same
+response throughout. Time and space are bounded by polynomials in the description length,
+including when the response is absent or has the wrong arity. -/
+public theorem exists_lookupAndAppend :
+    ∃ (lookupScratch flagScratch rowScratch : ℕ),
+      ∀ {K : ℕ} (layout : LookupAppendTapes K lookupScratch flagScratch rowScratch),
+        ∃ (State : Type) (_ : Finite State) (tm : MultiTapeTM K Bool State)
+          (time space : ℕ → ℕ), PolynomiallyBounded time ∧ PolynomiallyBounded space ∧
+          ∀ {input : List Bool} (c : Cfg K Bool Unit input) (d : Desc) (q : ℕ)
+            (reads : Fin d.tapes → Option ℕ) (saved : List Bool) (start : ℤ)
+            (rows : List (WorkTranscriptRow d.tapes)),
+            LookupAppendReady layout d q saved c →
+            c.workTapes (layout.key 3) = tapeOfList (encList eSym (List.ofFn reads)) →
+            (∀ o ∈ List.ofFn reads, o.getD 0 ≤ descLen d + 1) →
+            let width := descLen d + 2
+            RowsAt width (c.workTapes (layout.writer 1)) start rows →
+            c.workTapePos (layout.writer 1) = entryPos width 0 (rows.length * d.tapes) start →
+            let symbol := inputSymbolAt input c.inputPos
+            let key : Desc × Key := (d, ⟨q, symbol.map eBit, List.ofFn reads⟩)
+            let response := lookupAction key
+            let request : RowRequest := ⟨width, List.ofFn reads, response⟩
+            let next := rowFromResponse reads response
+            let lookedUp := { c with
+              workTapes := lookupResultTapes layout.sample (layout.key 5)
+                (layout.lookup ((Fin.last lookupScratch).castAdd 2)) c.workTapes symbol key }
+            let after := rowWriteCfg (layout.request 4)
+              (layout.flag ((Fin.last flagScratch).castAdd 2)) layout.writer lookedUp
+              request start rows next
+            RunsBetween tm c after (time (descLen d)) (space (descLen d)) ∧
+              RowsAt width (after.workTapes (layout.writer 1)) start (rows ++ next.toList) := by
+  obtain ⟨s, hlookup⟩ := exists_lookupAtCursor
+  obtain ⟨f, r, CF, DF, CR, DR, hwrite⟩ := exists_encodeAndWriteRow
+  refine ⟨s, f, r, fun {K} layout => ?_⟩
+  obtain ⟨Q, hQ, lookup, C, hrunLookup⟩ := hlookup layout.sample layout.key layout.lookup
+    layout.sampleTarget layout.lookupSource layout.sampleKeyFrame layout.sampleLookupFrame
+  obtain ⟨R, hR, write, hrunWrite⟩ := hwrite layout.request layout.flag layout.row layout.writer
+    layout.flagSource layout.rowSource layout.rowFlagFrame layout.writerSource
+    layout.writerPackedFrame layout.writerFlagFrame
+  let keySize (n : ℕ) := 8 * (n + 1) ^ 2
+  let rowSize (n : ℕ) := 12 * (n + 1) ^ 2
+  let cells (n : ℕ) := n * (2 + 2 * (n + 2))
+  let codeCost (n : ℕ) := CF * rowSize n ^ DF + CR * rowSize n ^ DR
+  let lookupTime (n : ℕ) := 100 * keySize n + C * (keySize n ^ 3 + keySize n + 1) + 32
+  let lookupSpace (n : ℕ) := 100 * keySize n + (3 * C + 2) * keySize n + 3 * s + 48 + 3 * K
+  let time (n : ℕ) := lookupTime n + 100 * rowSize n + codeCost n + 4 * cells n + 15
+  let space (n : ℕ) := lookupSpace n + 104 * rowSize n + codeCost n + 8 * cells n +
+    3 * (f + r) + 42 + 5 * K
+  refine ⟨_, inferInstance, lookup.seq write, time, space, ?_, ?_, ?_⟩
+  · dsimp only [time, lookupTime, keySize, rowSize, codeCost, cells]
+    fun_prop
+  · dsimp only [space, lookupSpace, keySize, rowSize, codeCost, cells]
+    fun_prop
+  intro input c d q reads saved start rows ready hreads hreadBound width hrows hpos symbol key
+    response request next lookedUp after
+  have hkey (i : Fin 6) (hi : i ≠ 2) :
+      c.workTapes (layout.key i) = tapeOfList (requestWords key [] i) := by
+    by_cases hr : i = 3
+    · subst i
+      exact hreads
+    · rw [ready.key i hr]
+      fin_cases i <;> first | rfl | exact (hi rfl).elim | exact (hr rfl).elim
+  have hfirst := hrunLookup d q (List.ofFn reads) saved c ready.stateBound (by simp) hreadBound
+    ready.sampleSize hkey ready.keyHeads ready.sample.1 ready.sample.2 ready.lookup.1 ready.lookup.2
+  have hframe (i : Fin K) (hi : i ∉ [layout.sample 0, layout.sample 1, layout.key 5,
+      layout.lookup ((Fin.last s).castAdd 2)]) : lookedUp.workTapes i = c.workTapes i :=
+    lookupResultTapes_frame layout c symbol key i hi
+  have hrequest (i : Fin 5) :
+      lookedUp.workTapes (layout.request i) = tapeOfList (rowRequestWords request [] i) := by
+    by_cases hi : i = 2
+    · subst i
+      rw [layout.responseShared]
+      change lookupResultTapes _ _ _ c.workTapes symbol key _ = _
+      simp only [lookupResultTapes, Function.update_self]
+      rfl
+    · rw [hframe _ (layout.lookupFrame _ (Or.inl ⟨i, hi, rfl⟩))]
+      by_cases hread : i = 1
+      · subst i
+        rw [layout.readsShared]
+        exact hreads
+      · rw [ready.request i hread hi]
+        fin_cases i <;> first | rfl | exact (hi rfl).elim | exact (hread rfl).elim
+  have hflag (i : Fin (f + 3)) : lookedUp.workTapes (layout.flag i) = tapeOfList [] :=
+    (hframe _ (layout.lookupFrame _ (Or.inr (Or.inl ⟨i, rfl⟩)))).trans (ready.flag.1 i)
+  have hrow (i : Fin (r + 3)) : lookedUp.workTapes (layout.row i) = tapeOfList [] :=
+    (hframe _ (layout.lookupFrame _ (Or.inr (Or.inr (Or.inl ⟨i, rfl⟩))))).trans (ready.row.1 i)
+  have htranscript : lookedUp.workTapes (layout.writer 1) = c.workTapes (layout.writer 1) :=
+    hframe _ (layout.lookupFrame _ (Or.inr (Or.inr (Or.inr rfl))))
+  have hsecond := hrunWrite lookedUp width start rows reads response hrequest ready.requestHeads
+    hflag ready.flag.2 hrow ready.row.2 (htranscript.symm ▸ hrows) hpos
+  have hresponse (a : Act) (ha : response = some a) : ∃ e ∈ d.table, e.2 = a := by
+    change (d.table.find? (·.1 = key.2)).map Prod.snd = some a at ha
+    obtain ⟨entry, hfind, he⟩ := Option.map_eq_some_iff.mp ha
+    exact ⟨entry, List.mem_of_find?_eq_some hfind, he⟩
+  have hlen : (eRowRequest request).length + 1 ≤ rowSize (descLen d) :=
+    length_rowRequest_le d request le_rfl (by simp [request]) hreadBound hresponse
+  have hcells : (next.elim [] (rowCells width)).length ≤ cells (descLen d) := by
+    cases hnext : next with
+    | none => exact Nat.zero_le _
+    | some row =>
+      rw [Option.elim_some, length_rowCells]
+      exact Nat.mul_le_mul_right _ (tapes_le d)
+  have hflagCost := Nat.mul_le_mul_left CF (Nat.pow_le_pow_left hlen DF)
+  have hrowCost := Nat.mul_le_mul_left CR (Nat.pow_le_pow_left hlen DR)
+  refine ⟨(hfirst.seq hsecond.1).mono ?_ ?_, hsecond.2⟩
+  · change lookupTime (descLen d) + (100 * ((eRowRequest request).length + 1) +
+      CF * ((eRowRequest request).length + 1) ^ DF + CR * ((eRowRequest request).length + 1) ^ DR +
+      4 * (next.elim [] (rowCells width)).length + 15) ≤ time (descLen d)
+    dsimp only [time, codeCost]
+    omega
+  · change lookupSpace (descLen d) + (100 * ((eRowRequest request).length + 1) +
+      CF * ((eRowRequest request).length + 1) ^ DF + CR * ((eRowRequest request).length + 1) ^ DR +
+      4 * (eRowRequest request).length + 8 * (next.elim [] (rowCells width)).length +
+      3 * (f + r) + 42 + 5 * K) ≤ space (descLen d)
+    dsimp only [space, codeCost]
+    omega
+
+end Turing.MultiTapeTM.Universal.WorkTranscriptRow
