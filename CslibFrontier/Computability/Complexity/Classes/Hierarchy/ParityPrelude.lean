@@ -102,6 +102,28 @@ public theorem parityWorkWords_aux (timed : TimedRoundTapes layout)
         if shortDesc envelope then [true] else []] i := by
   simp only [parityWorkWords, Fin.append_right, fuel]
 
+/-- The verifier's read scanner marker tape is initially blank. -/
+public theorem parityWorkWords_scanMarker (timed : TimedRoundTapes layout)
+    (reserve : Fin 10 ↪ Fin K) (hreserve : ∀ i, layout.FreshTape (reserve i))
+    (bound overhead : ℕ → ℕ) (x : List Bool) :
+    parityWorkWords timed reserve bound overhead x ((layout.read.guess 1).castAdd 6) = [] := by
+  have read : layout.read.guess 1 ∈ layout.read.registers := Or.inl (Or.inl (Or.inl ⟨1, rfl⟩))
+  have n₂ : layout.read.guess 1 ≠ timed.clock 2 := fun h => (timed.fresh 0).1 (h ▸ read)
+  have n₃ : layout.read.guess 1 ≠ timed.clock 3 := fun h => (timed.fresh 1).1 (h ▸ read)
+  have carry (i : Fin K) (hi : i ∈ layout.read.append.carryRegisters) :
+      layout.read.guess 1 ≠ i := fun h => layout.read.guess_not_mem_append 1
+    (h.symm ▸ layout.read.append.carryRegisters_subset_registers hi)
+  have key0 := carry (layout.read.append.key 0) (by simp [LookupAppendTapes.carryRegisters])
+  have key1 := carry (layout.read.append.key 1) (by simp [LookupAppendTapes.carryRegisters])
+  have sample := carry (layout.read.append.sample 1) (by simp [LookupAppendTapes.carryRegisters])
+  have width := carry (layout.read.append.request 0) (by simp [LookupAppendTapes.carryRegisters])
+  have hr : layout.read.guess 1 ∉ Set.range reserve :=
+    fun ⟨j, hj⟩ => (hreserve j).1 (hj.symm ▸ read)
+  simp only [parityWorkWords, Fin.append_left, controllerWord, fixedWord, ite_eq_right n₂,
+    ite_eq_right (layout.read.guess.injective.ne (by decide : (1 : Fin 3) ≠ 0)),
+    ite_eq_right key0, ite_eq_right key1, ite_eq_right sample, ite_eq_right width,
+    ite_eq_right n₃, dite_eq_right hr]
+
 /-- Load the diagonal work words in time and space linear in input length plus the
 original clock. The scratch tapes finish blank, and the deterministic loader emits no bits. -/
 public theorem exists_loadParityWorkWords (timed : TimedRoundTapes layout)
