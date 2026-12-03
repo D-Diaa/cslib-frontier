@@ -114,7 +114,9 @@ in its producing group. The comparison requests validity and individual catalyti
   The scored source tally reuses the same indexed traversal and counts only starts
   whose prescribed score rounds to its queried word.
   `SourceTour.retainedGraph_sound` preserves reversibility when each inner source is
-  checked against its parent's requested retained ordinal. `SourceTour.budget_childOrdinalCheck`
+  checked against its parent's retained ordinal. `SourceTour.retainedGraph_source_step_iff`
+  identifies the inner step's producing descriptor through the forward retained-list lookup.
+  `SourceTour.budget_childOrdinalCheck`
   recovers that inner address using the existing replay budget.
   `SourceTour.run_childOrdinalProc` compares the requested port with the ordinal
   recovered by the restoring scans. `ContributionStack.system_ordinalRetention_value`
@@ -8349,6 +8351,89 @@ The outer source still needs its exposure test before it can count as a port. -/
 noncomputable def retainedGraph (read : Context m → TerminalFrame → ℕ → Option ℕ) :
     Tour ℕ (Node K) (Candidate K) (Query K) (Answer K) :=
   (G).guardSteps (matchesChild p rounds N root read)
+
+/-- A replayed child passes the guard exactly at the source's forward-resolved address.
+The retention bits must be those for the live cursor in that replayed row. -/
+theorem matchesChild_resolve_iff {k : Node K} {f : TerminalFrame} {owner : Context m}
+    {q : KeptVisitInput} (ordinal : Context m → TerminalFrame → ℕ → Option ℕ)
+    (x : ℕ) (keep : ℕ → ℕ → Bool)
+    (hsite : childOrdinalCheck p rounds N root k = .inr (f, owner))
+    (hquery : owner.query = some q)
+    (hread : ordinal owner f x =
+      TerminalFrame.keptOrdinal m rounds K N q.budget keep q.producingGroup f) :
+    matchesChild p rounds N root ordinal (x, k) = true ↔
+      TerminalFrame.resolveKept m rounds K N q.budget keep q.producingGroup q.ordinal =
+          some f := by
+  simp only [matchesChild, hsite, Sum.elim_inr, checkChildOrdinal, hquery, Option.any_some,
+    hread, beq_iff_eq]
+  exact (TerminalFrame.resolveKept_eq_some_iff m rounds K N q.budget keep).symm
+
+/-- At a recovered source, one guarded step consumes the saved incoming token and uses the
+producing descriptor's forward entry. The outer step is unrestricted by child selection.
+For an inner step the descriptor is the unique address resolved from its owner's ordinal. -/
+theorem retainedGraph_source_step_iff
+    (ordinal : Context m → TerminalFrame → ℕ → Option ℕ)
+    (o : ExactOrigin) (token : Option (Fin K)) (older : List (Option (Fin K))) (x y : ℕ)
+    {f : TerminalFrame} {owner : Context m} {q : KeptVisitInput} (keep : ℕ → ℕ → Bool)
+    (hf : o.stack[older.length]? = some f)
+    (ho : TerminalFrame.replay p rounds N root (o.stack.drop (older.length + 1)) = some owner)
+    (hq : owner.query = some q)
+    (hread : ordinal owner f x =
+      TerminalFrame.keptOrdinal m rounds K N q.budget keep q.producingGroup f) :
+    (retainedGraph p rounds N root left back F a ordinal).step (x, .source o (token :: older)) =
+        some (y, atSource o older) ↔
+      f.sourceEntry p rounds N owner left x = some (token, y) ∧
+        (older.length + 1 = o.stack.length ∨
+          TerminalFrame.resolveKept m rounds K N q.budget keep q.producingGroup q.ordinal =
+            some f) := by
+  have hfocus : focus p rounds N root o older.length = some (f, owner) := by
+    simp [focus, hf, ho]
+  have hlen : older.length + 1 ≤ o.stack.length := (List.getElem?_eq_some_iff.mp hf).1
+  have hguard : matchesChild p rounds N root ordinal (x, .source o (token :: older)) = true ↔
+      older.length + 1 = o.stack.length ∨
+        TerminalFrame.resolveKept m rounds K N q.budget keep q.producingGroup q.ordinal =
+          some f := by
+    by_cases h : older.length + 1 < o.stack.length
+    · have hsite : childOrdinalCheck p rounds N root (.source o (token :: older)) =
+          .inr (f, owner) := by simp [childOrdinalCheck, h, hfocus]
+      rw [matchesChild_resolve_iff p rounds N root ordinal x keep hsite hq hread]
+      simp only [Nat.ne_of_lt h, false_or]
+    · have he : older.length + 1 = o.stack.length := Nat.le_antisymm hlen (Nat.le_of_not_gt h)
+      simp [matchesChild, childOrdinalCheck, he]
+  have henter : enter p rounds N root left o older.length token x = some y ↔
+      f.sourceEntry p rounds N owner left x = some (token, y) := by
+    unfold enter
+    rw [hfocus]
+    change ((f.sourceEntry p rounds N owner left x).bind fun (t, z) =>
+      if t = token then some z else none) = some y ↔ _
+    rw [Option.bind_eq_some_iff]
+    constructor
+    · rintro ⟨⟨t, z⟩, hentry, hcheck⟩
+      change (if t = token then some z else none) = some y at hcheck
+      split at hcheck
+      next ht =>
+        obtain rfl := Option.some.inj hcheck
+        simpa only [ht] using hentry
+      next => contradiction
+    · intro hentry
+      exact ⟨(token, y), hentry, by simp⟩
+  have hmap : ((enter p rounds N root left o older.length token x).map
+      (fun z => (z, atSource o older))) = some (y, atSource o older) ↔
+      f.sourceEntry p rounds N owner left x = some (token, y) := by
+    rw [← henter, Option.map_eq_some_iff]
+    constructor
+    · rintro ⟨z, hz, he⟩
+      have hzy : z = y := congrArg Prod.fst he
+      exact hz.trans (congrArg some hzy)
+    · intro hy
+      exact ⟨y, hy, rfl⟩
+  change ((if matchesChild p rounds N root ordinal (x, .source o (token :: older)) then
+      (enter p rounds N root left o older.length token x).map (fun z => (z, atSource o older))
+      else none) = some (y, atSource o older)) ↔ _
+  rw [← hguard]
+  by_cases ha : matchesChild p rounds N root ordinal (x, .source o (token :: older)) = true
+  · simp only [ha, ↓reduceIte, and_true, hmap]
+  · simp only [ha, ↓reduceIte, reduceCtorEq, and_false]
 
 include inverse in
 /-- Child ordinal filtering preserves the source tour's inverse laws. -/
