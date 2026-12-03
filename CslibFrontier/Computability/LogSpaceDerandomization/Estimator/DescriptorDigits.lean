@@ -7,8 +7,10 @@ Authors: Christian Reitwiessner
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ClampedRowDigits
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CopyPortDigit
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorIncrementProc
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorRow
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactPortDigit
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductPortDigit
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVisit
@@ -27,6 +29,8 @@ The endpoint test handles these same branches and restores the shared cursor.
 The signed descriptor procedure multiplies this value by the descriptor's coefficient. Summing
 the resulting streams gives the group's row increment in its clamp unit. These statements
 specify the digits in terms of earlier row and vector answers for use in the evaluator proof.
+`PortSystem.exists_at_of_digitStreams` extends the lower ports using the generated retention
+decisions and the clamped row they encode.
 -/
 
 public section
@@ -34,7 +38,7 @@ public section
 namespace Matrix.HierarchyParams.H4RankEnvironment
 
 open Cslib.Complexity Cslib.Probability Cslib.RowCompression Cslib.SignedDigitStream
-open Cslib.StreamArithmetic Matrix.FourthRootHierarchyParams
+open Cslib.StreamArithmetic Matrix.FourthRootHierarchyParams NormalizedMoments
 
 /-- Earlier table answers used by a descriptor. The natural cursor is passed separately from
 the request, which identifies the task, budget, environment and, for rows, the port. -/
@@ -220,6 +224,17 @@ noncomputable def Desc.contributionDigits (D : Desc concreteParams.m)
   fun t => descriptorTermDigit ⟨enabled, D.negativeTerm τ.frame.a d, t⟩ coefficient
     (D.portDigits F a c p τ N M d P σ x read)
 
+/-- The increment for a group, in its clamp unit. It sums all matching descriptors, including
+multiple descriptors with the same endpoint. -/
+noncomputable def DescriptorRead.incrementDigits (read : DescriptorRead concreteParams.m)
+    (F : PairedTimeLayerFamily enc) (a : α) (p : EstimatorParams) (τ : RowTask P concreteParams)
+    (N M ζBits c margin : ℕ) (σ : Environment P 3) (x : ZMod P)
+    (j : ℕ) (y : ZMod P) (ν : Fin 2) : ℕ → Dig :=
+  let d := dyadicSlack (groups M) j
+  let term (i : ℕ) := (Desc.ofNat concreteParams.m N d i).contributionDigits F a p
+    (.ofTask τ) N M d P ζBits c margin (ofEnv σ) x.val y.val ν read
+  descriptorIncrementDigit concreteParams.m p.walk N d term
+
 open Classical in
 /-- The selected descriptor digits sum to the row increment in the current group's clamp unit.
 The endpoint and signal comparisons are the guards of the term procedure. -/
@@ -241,7 +256,7 @@ theorem descriptorDigits_increment
     read.Agrees Q c M d →
       |∑ i ∈ Finset.range count, streamVal (fun t => (term i t).val)| ≤ 1 ∧
       clampRange (c + 4 + margin) M j * streamVal (fun t =>
-        (descriptorIncrementDigit concreteParams.m p.walk N d term t).val) =
+        (read.incrementDigits F a p τ N M ζBits c margin σ x j y ν t).val) =
         rowIncrement τ.frame (copyBase P concreteParams) p.walk p.ζ
           (lineSet p.roof p.pad τ) (lineOf (F.hierarchyBase concreteParams a) p.roof E τ)
           (prepEst E τ) M σ x j y ν := by
@@ -250,6 +265,7 @@ theorem descriptorDigits_increment
   have hζ1 : p.ζ ≤ 1 := by
     rw [hζ]
     exact inv_le_one_of_one_le₀ (one_le_pow₀ (by norm_num))
+  unfold DescriptorRead.incrementDigits
   apply descriptorIncrementDigit_value Q p τ σ x y ν term hcover hj hb hζ0 hζ1 hE
   intro i _
   let D := Desc.ofNat concreteParams.m N d i
@@ -269,5 +285,68 @@ theorem descriptorDigits_increment
   · intro he
     have hpos := (of_decide_eq_true he).1
     exact D.portDigits_value Q hP hbase p τ σ hc hcap (hE _) read hread hpos
+
+open Classical in
+/-- The canonical digit streams extend port coverage at the current budget. The earlier reads
+supply the descriptor operands. The generated finite-prefix comparisons determine both the
+retained positions and the clamped row at those positions. -/
+theorem PortSystem.exists_at_of_digitStreams (p : EstimatorParams) (e₀ : ZMod P → ℝ)
+    (Q : PortSystem (F.hierarchyBase concreteParams a) (estimates p
+      (F.hierarchyBase concreteParams a) e₀) N) (M ζBits ηBits c margin : ℕ)
+    (hP : (F.hierarchyBase concreteParams a).size 0 ≤ P)
+    (hbase : ∀ x q, Q.base x q = F.basePort a P x q.val)
+    (hcover : ∀ {m}, m < M → Q.CoversRowsAt m)
+    (hcap : compatibleCapacity concreteParams.K 1 0 ≤ N)
+    (hc : 3 ≤ c) (hline : lineCap concreteParams ≤ (2 : ℝ) ^ c)
+    (hb : 32 * (scaleCount concreteParams + 1) * lineCap concreteParams ≤ 2 ^ (c + 4 + margin))
+    (hζ : p.ζ = ((2 : ℝ) ^ ζBits)⁻¹) (hη : p.η = ((2 : ℝ) ^ ηBits)⁻¹)
+    (hE : ∀ m, (estimates p (F.hierarchyBase concreteParams a) e₀ m).Shaped)
+    (read : DescriptorRead concreteParams.m)
+    (hread : ∀ j < groups M, read.Agrees Q c M (dyadicSlack (groups M) j)) :
+    let B := F.hierarchyBase concreteParams a
+    let E := estimates p B e₀
+    let b := c + 4 + margin
+    let row τ σ x :=
+      let X := descriptorCandidateRow Q p τ M hcover σ x (fun _ _ => false)
+      let inc := read.incrementDigits F a p τ N M ζBits c margin σ x
+      ClampedRowDigits.iterate X concreteParams.K b ηBits M inc (groups M)
+    (∀ τ σ x y, taskTable p B E M τ (taskFn p τ) σ x y =
+      taskClamped p B E M b τ (taskFn p τ) σ x y) →
+    ∃ Q' : PortSystem B E N, Q'.base = Q.base ∧
+      (∀ m < M, ∀ τ, Q'.pos τ m = Q.pos τ m) ∧ Q'.CoversRowsAt M ∧
+      ∀ τ σ x, τ.frame.X (copyBase P concreteParams) σ x →
+        ∀ i : Fin (compatibleCapacity concreteParams.K 1 0),
+          Q'.pos τ M σ x (Fin.castLE hcap i) = (row τ σ x).position i.val := by
+  intro B E b row htable
+  let X τ σ x := descriptorCandidateRow Q p τ M hcover σ x (fun _ _ => false)
+  let inc τ σ x := read.incrementDigits (P := P) F a p τ N M ζBits c margin σ x
+  let Y τ σ x :=
+    ClampedRowDigits.candidateRow (X τ σ x) concreteParams.K b ηBits M (inc τ σ x)
+  let keep τ σ x := (Y τ σ x).keep
+  have hζ0 : 0 < p.ζ := by rw [hζ]; positivity
+  have hζ1 : p.ζ ≤ 1 := by rw [hζ]; exact inv_le_one_of_one_le₀ (one_le_pow₀ (by norm_num))
+  have hs τ σ x j (hj : j < groups M) :
+      (Y τ σ x).Tests (compatibleCapacity concreteParams.K (groups M))
+        (fun _ => concreteParams.K) (dyadicFloor p.η (groups M)) (clampRange b M) j := by
+    rw [hη]
+    have hΔ k (hk : k < groups M) y ν := abs_taskRowIncrement_le_clampRange
+      (B := B) (E := E) (p := p) (M := M) hb hζ0.le hζ1 hE τ σ x y hk ν
+    have hi k (hk : k < groups M) y ν := (descriptorDigits_increment Q hP hbase p τ σ x y ν
+      hcover hk hc hline hb hζ hE read (hread k hk)).2
+    exact (ClampedRowDigits.iterate_spec (X τ σ x) concreteParams.K b ηBits M (inc τ σ x)
+      HierarchyBase.K_pos hΔ hi (groups M) le_rfl).1 j hj
+  have hy τ σ x : descriptorCandidateRow Q p τ M hcover σ x (keep τ σ x) = Y τ σ x :=
+    (ClampedRowDigits.candidateRow_eq (X τ σ x) concreteParams.K b ηBits M (inc τ σ x)).symm
+  obtain ⟨Q', hb', hp, hcov, hout⟩ :=
+    PortSystem.exists_at_of_retained p e₀ Q hcover hcap b hζ0 keep htable
+      (fun τ σ x _ j hj => by
+        change (descriptorCandidateRow Q p τ M hcover σ x (keep τ σ x)).Tests _ _ _ _ j
+        rw [hy τ σ x]
+        exact hs τ σ x j hj)
+  refine ⟨Q', hb', hp, hcov, fun τ σ x hx i => (hout τ σ x hx i).trans ?_⟩
+  change (descriptorCandidateRow Q p τ M hcover σ x (keep τ σ x)).pos _ _ _ = _
+  rw [hy τ σ x]
+  exact congrFun (ClampedRowDigits.iterate_position (X τ σ x)
+    concreteParams.K b ηBits M (inc τ σ x) (groups M)).symm i.val
 
 end Matrix.HierarchyParams.H4RankEnvironment

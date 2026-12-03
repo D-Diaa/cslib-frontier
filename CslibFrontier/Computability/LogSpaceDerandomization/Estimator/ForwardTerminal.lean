@@ -1693,14 +1693,11 @@ theorem retention_runs {State : Type} {m l K N b ηBits : ℕ} {c : Context m}
     let k := controller m l K N b ηBits .retain
     let t := retentionPlace (b + 2) 6 ηBits p.slack
     k.RunsTo c read (k.start c, none) s
-      (.inl (.inr (.inr (representative &&
-        decide (streamPrefix (fun j => (cutoff j).val) t <
-          streamPrefix (fun j => (size j).val) t)))), s) := by
+      (.inl (.inr (.inr (retentionDecision t representative size cutoff))), s) := by
   let k := proc Context.query
     (budget_query (budget_id (enc := encContext (m := m)) (.refl _))) m l K N b ηBits .retain
   let t := retentionPlace (b + 2) 6 ηBits p.slack
-  let bit := representative && decide (streamPrefix (fun j => (cutoff j).val) t <
-    streamPrefix (fun j => (size j).val) t)
+  let bit := retentionDecision t representative size cutoff
   let oracle q := read (Request.retention q)
   let decoded q state := let r := oracle q state; (Sum.map replyBit id r.1, r.2)
   let scan := (descriptorRetentionProc b ηBits).mapAns (Sum.map replyBit id)
@@ -7718,9 +7715,7 @@ theorem system_retention_runsTo (rate : ℕ) (q : Request K) (a : α)
     let t := retentionPlace (b + 2) 6 ηBits query.slack
     sys.kind (.inl (.inl q)) = some tag ∧
       proc.RunsTo i oracle (proc.start i, none) state
-        (.inl (.inr (.inr (representative &&
-          decide (streamPrefix (fun j => (cutoff j).val) t <
-            streamPrefix (fun j => (size j).val) t)))), state) := by
+        (.inl (.inr (.inr (retentionDecision t representative size cutoff))), state) := by
   let base := (P)
   let sys := system base l N rate readOperand hoperand
   let i := sys.par ((.inl (.inl q), waiting), a)

@@ -2149,8 +2149,7 @@ theorem run_descriptorRetentionProc {S : Type} (b ηBits : ℕ) (p : KeptVisitIn
     (hn : (read (.inr none) s).2 = s) :
     let t := retentionPlace (b + 2) 6 ηBits p.slack
     ((descriptorRetentionProc b ηBits).script p).run read s =
-      (representative && decide (streamPrefix (fun j => (cutoff j).val) t <
-        streamPrefix (fun j => (size j).val) t), s) :=
+      (retentionDecision t representative size cutoff, s) :=
   run_retentionProc encDig retentionDigitRequest_space (b + 2) 6 ηBits p.slack _ _ _
     hrep hs hc hn
 

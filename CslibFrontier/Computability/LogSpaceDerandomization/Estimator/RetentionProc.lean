@@ -47,6 +47,13 @@ scale is at least `1 / 2^e`. -/
 @[expose] def retentionPlace (a v e d : ℕ) : ℕ :=
   a + e + 6 + (v + 10) * d
 
+open Classical in
+/-- Keep a representative when its size prefix strictly exceeds the buffered cutoff prefix. -/
+@[expose] noncomputable def retentionDecision (place : ℕ) (representative : Bool)
+    (size cutoff : ℕ → Dig) : Bool :=
+  representative && decide (streamPrefix (fun j => (cutoff j).val) place <
+    streamPrefix (fun j => (size j).val) place)
+
 private theorem retention_tail_le {U η : ℝ} {a v e g j : ℕ}
     (hU : U ≤ 2 ^ (a + v * dyadicSlack g j)) (hη : 1 / 2 ^ e ≤ η) :
     U * (6 / 2 ^ retentionPlace a v e (dyadicSlack g j)) ≤ dyadicFloor η g j / 8 := by
@@ -215,8 +222,8 @@ theorem run_retentionProc (a v e d : ℕ) (representative : Bool) (size cutoff :
       oracle (.inr (some (1, j))) s = (.inr (cutoff j), s))
     (hn : (oracle (.inr none) s).2 = s) :
     ((retentionProc encB hQ a v e).script d).run oracle s =
-      (representative && decide (streamPrefix (fun j => (cutoff j).val) (retentionPlace a v e d) <
-        streamPrefix (fun j => (size j).val) (retentionPlace a v e d)), s) := by
+      (retentionDecision (retentionPlace a v e d) representative size cutoff, s) := by
+  unfold retentionDecision
   have hfirst : ((representativeRequest (encQ := encQ) encB).script d).run oracle s =
       (representative, s) := by
     rw [representativeRequest, Proc.run_ask, hr]
@@ -323,7 +330,7 @@ theorem retentionProc_tests (a v e g j : ℕ) {U η : ℝ} (hU₀ : 0 < U)
     rw [hkeep c hc, run_retentionProc encB hQ a v e (dyadicSlack g j)
       (X.repPos n j c).isSome (size c) cutoff (hrep c hc)
       (hsize c hc) (hcutoff c hc) (hnoop c)]
-    simp only [Bool.and_eq_true, decide_eq_true_eq]
+    simp only [retentionDecision, Bool.and_eq_true, decide_eq_true_eq]
     refine and_congr_right fun _ => ?_
     change pref cutoff < pref (size c) ↔ U * pref cutoff - ρ j / 2 + ρ j / 2 < U * pref (size c)
     rw [sub_add_cancel, mul_lt_mul_iff_of_pos_left hU₀]

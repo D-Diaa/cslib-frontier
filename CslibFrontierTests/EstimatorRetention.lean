@@ -5,6 +5,7 @@ Authors: Christian Reitwiessner
 -/
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.BinOutputDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ClampedEntry
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ClampedRowDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DetectorLineDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetentionInputProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowAccess
@@ -15,6 +16,17 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 open Matrix.HierarchyParams.H4RankEnvironment
 open Cslib.SignedDigitStream Cslib.StreamArithmetic Turing.MultiTapeTM
 open Turing.MultiTapeTM.ComputableInSpace
+
+-- A hole reads zero. An unlisted endpoint reads the first-coordinate default, even if a
+-- position outside the scan range names it. A listed endpoint reads its own coordinate.
+example :
+    let x : ClampedRowDigits ℕ :=
+      ⟨fun i => if i = 1 then some 4 else if i = 2 then some 7 else none,
+        fun _ _ => unitBitDigit 3, unitBitDigit 2⟩
+    x.read (some 0) 0 2 = zeroDig ∧ x.lookup 2 7 0 2 = unitBitDigit 2 2 ∧
+      x.lookup 2 7 1 2 = zeroDig ∧ x.lookup 2 4 0 3 = unitBitDigit 3 3 := by
+  intro x
+  simp [x, ClampedRowDigits.read, ClampedRowDigits.lookup, List.range_succ, List.find?]
 
 -- A zero preparation weight can still have a correction precursor port.
 example :
@@ -109,7 +121,7 @@ example :
       (accept fun _ => zeroDig) false = (false, false) := by
   rw [run_retentionProc _ query_space 0 0 0 1 true (fun _ => zeroDig) (fun _ => zeroDig)
     rfl (fun _ _ _ => rfl) (fun _ _ _ => rfl) rfl]
-  simp
+  simp [retentionDecision]
 
 -- A strict difference at the final allowed place changes the decision.
 example :
@@ -117,7 +129,7 @@ example :
       (true, true) := by
   rw [run_retentionProc _ query_space 0 0 0 1 true last (fun _ => zeroDig)
     rfl (fun _ _ _ => rfl) (fun _ _ _ => rfl) rfl]
-  norm_num [retentionPlace, streamPrefix, Finset.sum_range_succ, last, zeroDig]
+  norm_num [retentionDecision, retentionPlace, streamPrefix, Finset.sum_range_succ, last, zeroDig]
 
 private def reject : (Unit ⊕ Option (ℕ × ℕ)) → Bool → (Bool ⊕ Dig) × Bool
   | .inl (), b => (.inl false, b)
@@ -128,7 +140,7 @@ private def reject : (Unit ⊕ Option (ℕ × ℕ)) → Bool → (Bool ⊕ Dig) 
 example :
     ((retentionProc (encFinite Dig) query_space 0 0 0).script 1).run reject false =
       (false, false) := by
-  simpa only [Bool.false_and] using
+  simpa only [retentionDecision, Bool.false_and] using
     (run_retentionProc _ query_space 0 0 0 1 false (fun _ => zeroDig) (fun _ => zeroDig)
       (oracle := reject) (s := false) rfl (by simp) (by simp) rfl)
 
