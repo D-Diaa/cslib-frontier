@@ -203,6 +203,35 @@ theorem scoreProc_runsTo {S : Type} (e : NumExpr RowOutputInput) (m walk capacit
   exact RawProc.RunsTo.mapAsk (oracle' := oracle)
     (budget_comp_linear (scoreRequest_space e capacity) args) h'
 
+/-- The score reader retains its local frame under request translation. Only the
+numeric entry adds a digit place and reframes the ordinal. -/
+theorem scoreProc_saves (e : NumExpr RowOutputInput) (m walk capacity N K : ℕ)
+    (c : RowAccessClass) (θ : ℝ) (b precision : ℕ) :
+    let source := SourceTour.routedRetainedScoreProc m walk capacity N K c θ b precision
+    let p := scoreProc e m walk capacity N K c θ b precision
+    ∀ {q : KeptVisitInput} {k : SourceTour.Node K} {place : ℕ} {z : p.Z}
+      {req : Request e capacity},
+      p.Saves ((q, k), place) z req →
+      ∃ (r : SourceTour.RoutedScoreRequest capacity) (saved : source.Z),
+        source.Saves (q, k) saved r ∧ req = scoreRequest place r ∧
+        (p.enc z).length + 2 * (encRequest e capacity req).length + 1 =
+          (source.enc saved).length + 2 * (SourceTour.encRoutedScoreRequest capacity r).length + 1 +
+            (match r with
+            | .inl _ => 0
+            | .inr i => 2 * ((encNat i).length + (encNat place).length + 2)) := by
+  intro source p q k place z req hs
+  let saved : source.Z := by exact z
+  change ∃ r, source.Saves (q, k) saved r ∧ req = scoreRequest place r at hs
+  obtain ⟨r, hr, rfl⟩ := hs
+  refine ⟨r, saved, hr, rfl, ?_⟩
+  change (source.enc saved).length +
+    2 * (encRequest e capacity (scoreRequest place r)).length + 1 = _
+  rcases r with r | i
+  · rfl
+  · simp only [scoreRequest, encRequest, SourceTour.encRoutedScoreRequest, encSum_inr,
+      encSum_inl, List.length_cons, encEntry_apply, length_encPair]
+    omega
+
 private def arithmeticKind (q : Entry ⊕ Option e.OperandCall) : Option e.ScheduledNode :=
   match q with
   | .inl _ => some ⟨.main e, e.main_mem_nodes⟩
