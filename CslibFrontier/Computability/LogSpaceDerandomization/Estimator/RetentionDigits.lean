@@ -234,6 +234,14 @@ update ranks first coordinates. -/
     (k count t : ℕ) : Dig :=
   NumCtx.dig (x.cutoffOperand floor pos k count) ⟨.main retentionCutoffExpr, t, 0⟩
 
+/-- The buffered retention decision for a numbered candidate in a group. Missing
+representatives supply zero and are rejected by the comparison. -/
+@[expose] noncomputable def retains (pos : ℕ → Option ι)
+    (capacity count b ηBits slack candidate : ℕ) : Bool :=
+  retentionDecision (retentionPlace (b + 2) 6 ηBits slack) (pos candidate).isSome
+    (fun t => (pos candidate).elim zeroDig fun y => x.compareSize y t)
+    (x.cutoff (retentionFloorDigit b ηBits slack) pos capacity count)
+
 private theorem scale_entrySize (v : Fin 2 → ℝ) {U : ℝ} (hU : 0 ≤ U) :
     U * entrySize v = entrySize (fun i => U * v i) := by
   simp only [entrySize, mul_max_of_nonneg _ _ hU, abs_mul, abs_of_nonneg hU]

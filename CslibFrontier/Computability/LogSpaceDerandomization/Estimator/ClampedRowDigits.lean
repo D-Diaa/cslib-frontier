@@ -126,10 +126,7 @@ private noncomputable def keep (x : ClampedRowDigits ι) (j c : ℕ) : Bool :=
   let d := dyadicSlack (groups M) j
   let r := x.representatives X K M j
   let v := x.input K M j (increment j)
-  let floor := retentionFloorDigit b ηBits d
-  retentionDecision (retentionPlace (b + 2) 6 ηBits d) (r c).isSome
-    (fun t => (r c).elim zeroDig fun y => v.compareSize y t)
-    (v.cutoff floor r (n j) (X.count n j))
+  v.retains r (n j) (X.count n j) b ηBits d c
 
 /-- The state before group `j`. Only the numbered endpoints of `X` are used.
 The comparison computes the actual retention bits. -/
@@ -196,9 +193,7 @@ theorem candidateRow_keep (j c : ℕ) :
     let r := Y.repPos n j
     let v := x.input K M j (increment j)
     let d := dyadicSlack (groups M) j
-    Y.keep j c = retentionDecision (retentionPlace (b + 2) 6 ηBits d) (r c).isSome
-      (fun t => (r c).elim zeroDig fun y => v.compareSize y t)
-      (v.cutoff (retentionFloorDigit b ηBits d) r (n j) (Y.count n j)) := by
+    Y.keep j c = v.retains r (n j) (Y.count n j) b ηBits d c := by
   intro n Y x r v d
   have hrep := representatives_eq X K M (Y := Y) (j := j) rfl
     (iterate_position X K b ηBits M increment j)

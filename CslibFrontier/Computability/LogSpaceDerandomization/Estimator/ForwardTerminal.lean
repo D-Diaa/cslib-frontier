@@ -117,8 +117,8 @@ in its producing group. The comparison requests validity and individual catalyti
   checked against its parent's requested retained ordinal. `SourceTour.budget_childOrdinalCheck`
   recovers that inner address using the existing replay budget.
   `SourceTour.run_childOrdinalProc` compares the requested port with the ordinal
-  recovered by the restoring scans. `ContributionStack.system_ordinalRetention_run`
-  reads the selected group's retention values through the shared evaluator.
+  recovered by the restoring scans. `ContributionStack.system_ordinalRetention_value`
+  uses the shared retention controller to compute the same decisions as the compressed row.
   `ContributionStack.OrdinalStack.system` combines the child check and its group scans
   on one stack. `ContributionStack.OrdinalStack.system_calls_of_retention` proves
   the encoded evaluator follows both scans with restoring retention replies.
@@ -15737,29 +15737,28 @@ private theorem Context.row_rawInputStep (index : ℕ) {base : Context m} {r : R
   simp [Context.step, Request.onReplay, Context.replay, Context.replayKept, rawInputStep,
     Row.kept, earlierList, hrow, keptMotionContext_raw]
 
-/-- An ordinal-group root enters the existing shared retention controller at the
-requested raw candidate. Selecting a candidate does not change the replayed group
-or the inherited task and environment. -/
-theorem system_ordinalRetention_replay (rate : ℕ) (a : α)
-    (req : TerminalFrame.OrdinalRequest) {owner : Context m} {row : Row m}
-    (hinitRoot : init a = req.groupContext owner) (hrow : owner.row = some row)
-    (hlag : req.lag ≤ row.query.producingGroup) (candidate : ℕ) :
+/-- Changing the active kept probe selects a raw candidate in the group replayed
+from the same waiting stack. The task, environment and group are inherited. -/
+private theorem system_keepProbe_row (rate : ℕ) (a : α) (candidate : ℕ) :
     let sys := system (P) l N rate readOperand hoperand
-    let route : Route K := keepProbe (some candidate)
-    sys.kind route = some (systemRetainKind F m l K N b ηBits rounds p widths hw hwidth
-      init hinit depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand) rate) ∧
-      (sys.par ((route, []), a)).forward.context.row =
-        some { row with query := { req.replay row.query with ordinal := candidate } } := by
-  intro sys route
-  refine ⟨rfl, ?_⟩
-  let q : Request K := .kept (.inl (some candidate))
-  let stack : Stack m l K N b ηBits := (q, [])
-  change (Invocation.reconstruct p rounds init (stack, a)).context.row = _
-  rw [Invocation.context_eq_of_retain (show ForwardTerminal.kind m q = some .retain from rfl)]
-  change ((init a).step p rounds N q).row = _
-  rw [hinitRoot]
-  exact Context.row_rawInputStep m (K := K) (N := N) (rounds := rounds) (p := p) candidate
-    (TerminalFrame.OrdinalRequest.groupContext_row hrow hlag)
+    ∀ (waiting : List sys.Frame) {r : Row m},
+      (sys.par ((keepProbe none, waiting), a)).forward.context.row = some r →
+      (sys.par ((keepProbe (some candidate), waiting), a)).forward.context.row =
+        some { r with query := { r.query with ordinal := candidate } } := by
+  intro sys waiting r hrow
+  let base := (P)
+  let prior := waiting.filterMap (projectFrame base l N rate)
+  let c := ProcSystem.reconstruct init (fun c q => c.step p rounds N q)
+    (((.row .enter : Request K), prior), a)
+  change (c.step p rounds N (.kept (.inl none) : Request K)).row = some r at hrow
+  simp only [Context.step, Request.onReplay, Context.replay, Context.replayKept,
+    Row.kept, earlierList, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+    keptMotionContext, Option.getD_none, Option.bind_eq_some_iff, Option.some.injEq] at hrow
+  obtain ⟨s, hs, rfl⟩ := hrow
+  have h := Context.row_rawInputStep m (K := K) (N := N) (rounds := rounds) (p := p)
+    candidate hs
+  change (c.step p rounds N (rawInputStep (K := K) candidate)).row = _
+  exact h
 
 open Classical in
 /-- The shared-stack retention controller asks for the two arithmetic expressions only after
@@ -17281,27 +17280,6 @@ private theorem forward_noop_value (rate : ℕ) {a : α} (q : Request K)
   rcases state with ⟨cursor, memory⟩
   simp only [ForwardTerminal.system, hexact, hnoop, ↓reduceIte, terminal]
 
-/-- An ordinal scan reads retention values on the shared stack. The evaluator's
-kept-list no-op supplies the restoring idle reply between candidate tests. -/
-theorem system_ordinalRetention_run (rate : ℕ) {a : α} (q : KeptVisitInput)
-    (keep : ℕ → Bool) (state : ℕ × VertexMemory) :
-    let sys := system (P) l N rate readOperand hoperand
-    ∀ (A : sys.Meaning a) (waiting : Route K → List sys.Frame),
-      let invocation (r : Route K) := sys.par ((r, waiting r), a)
-      A.Inv state →
-      A.Occurs (invocation (keepProbe none)) →
-      (∀ i < descriptorCandidateCount m l K N (groups q.budget) q.producingGroup,
-        A.value (invocation (keepProbe (some i))) state = (.inl (.inr (.inr (keep i))), state)) →
-      ((ordinalRetentionProc m l K N).script q).run
-          (fun r => A.value (invocation r)) state =
-        (if q.validCandidate m l K N then Proc.trueOrdinal keep q.ordinal else none, state) := by
-  intro sys A waiting invocation hstate hidle hkeep
-  apply run_ordinalRetentionProc m l K N q _ state keep _ hkeep
-  exact congrArg Prod.snd
-    (forward_noop_value F m l K N b ηBits rounds p widths hw hwidth init hinit
-      depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
-      rate (.kept (.inl none)) rfl rfl rfl A (waiting (keepProbe none)) state hidle hstate)
-
 /-- A numbered exact visit applies the inherited action at the endpoint surviving all
 pending maps. Failure leaves both registers intact, and success restores the source cursor. -/
 theorem system_exactVisit_value (rate descriptor : ℕ) {a : α}
@@ -18186,8 +18164,6 @@ theorem system_retention_value (rate : ℕ) {a : α} {ι : Type} (q : Request K)
       r.query.producingGroup
     let count := descriptorCandidateCount m l K N (groups r.query.budget) r.query.producingGroup
     let pos := positions r.query.ordinal
-    let size := fun j => pos.elim zeroDig (fun y => x.compareSize y j)
-    let cutoff := x.cutoff floor positions capacity count
     ∀ (A : sys.Meaning a) (waiting : List sys.Frame),
       let i := sys.par ((route, waiting), a)
       A.Inv state → A.Occurs i → i.forward.context.row = some r →
@@ -18206,10 +18182,12 @@ theorem system_retention_value (rate : ℕ) {a : α} {ι : Type} (q : Request K)
         rowOperandDigit x floor positions capacity K count y kind operand.signal operand.place =
           some digit →
         A.value child state = (.inr digit, state)) →
-      A.value i state = (.inl (.inr (.inr (retentionDecision
-        (retentionPlace (b + 2) 6 ηBits r.slack) pos.isSome size cutoff))), state) := by
-  intro sys route floor capacity count pos size cutoff A waiting i hstate hi hrow hvalid
-    hrep hreadAtom
+      A.value i state =
+        (.inl (.inr (.inr (x.retains positions capacity count b ηBits r.slack r.query.ordinal))),
+          state) := by
+  intro sys route floor capacity count pos A waiting i hstate hi hrow hvalid hrep hreadAtom
+  let size := fun j => pos.elim zeroDig (fun y => x.compareSize y j)
+  let cutoff := x.cutoff floor positions capacity count
   let tag := systemRetainKind F m l K N b ηBits rounds p widths hw hwidth init hinit depth
     hN hdepth henv hgroup hkind read hread (hoperand := hoperand) rate
   let answer : Route K → Option (Reply K)
@@ -18294,6 +18272,66 @@ theorem system_retention_value (rate : ℕ) {a : α} {ι : Type} (q : Request K)
       exact hd.trans (congrArg (fun d => ((.inr d : Reply K), state)) (hcanonical mode))
     · simp only [ite_eq_right hrepBit, Option.elim_none]
 
+
+/-- The ordinal scan reads the shared retention controller at each numbered candidate
+in its replayed group. The resulting ordinal uses the same finite comparison as
+the compressed row. The individual representative and digit reads are supplied
+at the corresponding legal child invocations. -/
+theorem system_ordinalRetention_value (rate : ℕ) {a : α} {ι : Type}
+    (x : RetentionInputDigits ι) (positions : ℕ → Option ι) (r : Row m)
+    (candidate : ℕ) (state : ℕ × VertexMemory)
+    (hg : r.query.producingGroup < groups r.query.budget)
+    (hrate : retentionExpressionRate m l N b ηBits ≤ rate) :
+    let sys := system (P) l N rate readOperand hoperand
+    let floor := retentionFloorDigit b ηBits r.slack
+    let capacity := NormalizedMoments.compatibleCapacity K (groups r.query.budget)
+      r.query.producingGroup
+    let count := descriptorCandidateCount m l K N (groups r.query.budget) r.query.producingGroup
+    let keep := x.retains positions capacity count b ηBits r.slack
+    let query := {r.query with ordinal := candidate}
+    ∀ (A : sys.Meaning a) (waiting : List sys.Frame),
+      let invocation (req : Route K) := sys.par ((req, waiting), a)
+      A.Inv state →
+      (invocation (keepProbe none)).forward.context.row = some r →
+      A.Occurs (invocation (keepProbe none)) →
+      (∀ i < count, A.Occurs (invocation (keepProbe (some i)))) →
+      (∀ (i : ℕ) (stack : List sys.Frame),
+        let child := sys.par ((.inl (.inl (.retention (.inl ()))), stack), a)
+        A.Occurs child →
+        child.forward.context.row = some { r with query := {r.query with ordinal := i} } →
+        A.value child state = (.inl (.inr (.inr (positions i).isSome)), state)) →
+      (∀ (i : ℕ) {y}, positions i = some y →
+        ∀ (mode : Bool) (kind : RowReadKind) (operand : RowSignalRead)
+          (stack : List sys.Frame) (digit : Dig),
+        let child := sys.par ((.inr (.inr (.inl kind, operand)), stack), a)
+        (retentionProgram mode).Reads kind → A.Occurs child →
+        child.forward.context.row = some { r with query := {r.query with ordinal := i} } →
+        operand.place + (descriptorSumWidth m l N r.slack + 8 + kind.reserve) ≤ rate * r.slack →
+        kind ≠ .zero →
+        rowOperandDigit x floor positions capacity K count y kind operand.signal operand.place =
+          some digit →
+        A.value child state = (.inr digit, state)) →
+      ((ordinalRetentionProc m l K N).script query).run
+          (fun req => A.value (invocation req)) state =
+        ((if query.validCandidate m l K N then Proc.trueOrdinal keep candidate else none),
+          state) := by
+  intro sys floor capacity count keep query A waiting invocation hstate hrow hidle hocc hrep hatom
+  have hnoOp := forward_noop_value F m l K N b ηBits rounds p widths hw hwidth init hinit
+    depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+    rate (.kept (.inl none)) rfl rfl rfl A waiting state hidle hstate
+  refine run_ordinalRetentionProc m l K N query (fun req => A.value (invocation req))
+    state keep (congrArg Prod.snd hnoOp) ?_
+  intro i hi
+  let selected := { r with query := {r.query with ordinal := i} }
+  have hselected := system_keepProbe_row F m l K N b ηBits rounds p widths hw hwidth init
+    hinit depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+    rate a i waiting hrow
+  have hvalid : selected.query.validCandidate m l K N = true :=
+    (KeptVisitInput.validCandidate_iff m l K N selected.query).2 ⟨hg, hi⟩
+  exact system_retention_value F m l K N b ηBits rounds p widths hw hwidth init hinit
+    depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+    rate (.kept (.inl (some i))) rfl x positions selected state hrate A waiting
+    hstate (hocc i hi) hselected hvalid (hrep i) (hatom i)
 
 open Classical in
 /-- The preceding-row read compares the current endpoint with the old list, reads the
