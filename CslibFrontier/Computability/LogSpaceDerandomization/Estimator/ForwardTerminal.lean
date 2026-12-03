@@ -9101,7 +9101,8 @@ theorem resolvesOrigin_of_retained_source
   exact h
 
 /-- A completed guarded traversal from an exposed address follows the forward origin
-reconstruction determined by that address and its inner ordinal replies. -/
+reconstruction determined by that address and its inner ordinal replies. The remaining
+traversal starts where the exact move arrives. -/
 theorem resolvesOrigin_of_retained_completion
     (ordinal : Context m → TerminalFrame → ℕ → Option ℕ)
     (select : Context m → ℕ → Option TerminalFrame)
@@ -9112,21 +9113,24 @@ theorem resolvesOrigin_of_retained_completion
     (houter : select root x = some (o.stack.reverse.headD o.leaf))
     (hreach : (retainedGraph p rounds N root left back F a ordinal).Reach
       (x, atSource o tokens) (y, .motion (.complete []))) :
-    ∃ u v port, ResolvesOrigin F a p rounds N left select root x o u v port := by
+    ∃ u v port, ResolvesOrigin F a p rounds N left select root x o u v port ∧
+      (retainedGraph p rounds N root left back F a ordinal).Reach
+        (v, .motion (.arrived o port)) (y, .motion (.complete [])) := by
   obtain ⟨u, ⟨hprefix, hexact⟩, _⟩ :=
     (retainedGraph_reach_through_exact p rounds N root left back F a ordinal o tokens x y _).mp
       hreach
-  rcases hexact.cases_head with he | ⟨⟨v, node⟩, hs, _⟩
+  rcases hexact.cases_head with he | ⟨⟨v, node⟩, hs, hrest⟩
   · cases he
   · have hg := retainedGraph_guard_of_step p rounds N root left back F a ordinal hs
     change ((if matchesChild p rounds N root ordinal (u, Node.motion (K := K) (.source o))
         then ((T).step (u, .source o)).map (fun (z, n) => (z, Node.motion (K := K) n))
         else none) = some (v, node)) at hs
     simp only [hg, ↓reduceIte, Option.map_eq_some_iff] at hs
-    obtain ⟨⟨z, n⟩, hraw, _⟩ := hs
-    obtain ⟨port, hmove, _⟩ := TerminalTour.source_step F a p rounds N root hraw
+    obtain ⟨⟨z, n⟩, hraw, he⟩ := hs
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
+    obtain ⟨port, hmove, rfl⟩ := TerminalTour.source_step F a p rounds N root hraw
     exact ⟨u, z, port, resolvesOrigin_of_retained_source p rounds N root left back F a ordinal
-      select hselect o tokens hsize houter hprefix hg hmove⟩
+      select hselect o tokens hsize houter hprefix hg hmove, hrest⟩
 
 /-- Two complete guarded histories starting at the same cursor and selected outer address
 have the same origin and incoming tokens, independent of the completion cursor. -/
@@ -9143,10 +9147,10 @@ theorem retainedGraph_complete_origin_unique
     g.Reach (x, atSource o s) (y, .motion (.complete [])) →
     g.Reach (x, atSource o' t) (z, .motion (.complete [])) → o = o' ∧ s = t := by
   intro g h h'
-  obtain ⟨_, _, _, ho⟩ :=
+  obtain ⟨_, _, _, ho, _⟩ :=
     resolvesOrigin_of_retained_completion p rounds N root left back F a ordinal
       select hselect o s hs houter h
-  obtain ⟨_, _, _, ho'⟩ :=
+  obtain ⟨_, _, _, ho', _⟩ :=
     resolvesOrigin_of_retained_completion p rounds N root left back F a ordinal
       select hselect o' t ht houter' h'
   obtain rfl := ResolvesOrigin.origin_unique F a p rounds N left select ho ho'
@@ -9900,6 +9904,70 @@ innermost first, so an enclosing descriptor takes precedence over the exact leaf
 def retainedAddress (k : Node K) : Option TerminalFrame :=
   (sourcePart k).elim none fun (o, ts) =>
     if ts.length = o.stack.length then some (o.stack.reverse.headD o.leaf) else none
+
+private theorem retainedAddress_atSource {o : ExactOrigin} {ts : List (Option (Fin K))}
+    (hlen : ts.length = o.stack.length) :
+    retainedAddress (atSource o ts) = some (o.stack.reverse.headD o.leaf) := by
+  simp [retainedAddress, sourcePart_atSource, hlen]
+
+include inverse in
+/-- A successful terminal return from a reconstructed retained lookup is equivalent to
+having exactly one completion mark at its source and selected address. Exposure and digit
+tests can then restrict this mark when counting positive score buckets. -/
+theorem existsUnique_complete_mark_iff
+    (keep : Context m → ℕ → ℕ → ℕ → Bool) (x y : ℕ) (forward : Bool) :
+    let select (owner : Context m) (x : ℕ) := owner.query.bind fun q =>
+      TerminalFrame.resolveKept m rounds K N q.budget (keep owner x) q.producingGroup q.ordinal
+    let ordinal (owner : Context m) (f : TerminalFrame) (x : ℕ) := owner.query.bind fun q =>
+      TerminalFrame.keptOrdinal m rounds K N q.budget (keep owner x) q.producingGroup f
+    let g := retainedGraph p rounds N root left back F a ordinal
+    (∃ o u v port, ResolvesOrigin F a p rounds N left select root x o u v port ∧
+      TerminalFrame.completionEndpoint p rounds N root o.stack v = some y) ↔
+    ∃! k : Node K,
+      (x, k) ∈ g.marks forward (2 * TerminalFrame.stackClock p rounds N root [] + 3)
+        (y, .motion (.complete [])) ∧ retainedAddress k = select root x := by
+  intro select ordinal g
+  have hselect owner f z (q : KeptVisitInput) (hq : owner.query = some q) :
+      select owner z = some f ↔ ordinal owner f z = some q.ordinal := by
+    simp only [select, ordinal, hq, Option.bind_some]
+    exact TerminalFrame.resolveKept_eq_some_iff m rounds K N q.budget (keep owner z)
+  have hm := mem_complete_marks p rounds N root left back F a inverse ordinal forward y
+  constructor
+  · rintro ⟨o, u, v, port, h, hreturn⟩
+    have houter : select root x = some (o.stack.reverse.headD o.leaf) := by
+      cases h with
+      | exact hf _ => exact hf
+      | child hf _ _ _ => simpa [List.reverse_append] using hf
+    obtain ⟨ts, hlen, hlegal, hreach⟩ :=
+      retained_completion_of_resolvesOrigin p rounds N root left back F a ordinal select
+        (fun owner f z hs => by
+          obtain ⟨q, hq, _⟩ := Option.bind_eq_some_iff.mp hs
+          exact ⟨q, hq, (hselect owner f z q hq).mp hs⟩) h hreturn
+    refine ⟨atSource o ts, ⟨(hm _).mpr ⟨x, o, ts, rfl, hlegal, hlen, hreach⟩,
+      (retainedAddress_atSource hlen).trans houter.symm⟩, ?_⟩
+    rintro k ⟨hk, haddr⟩
+    obtain ⟨z, o', ss, he, _, hlen', hreach'⟩ := (hm _).mp hk
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
+    have houter' := haddr.symm.trans (retainedAddress_atSource hlen')
+    obtain ⟨rfl, rfl⟩ := retainedGraph_complete_unique_of_keptOrdinal p rounds N root left back
+      F a keep hlen hlen' houter houter' hreach hreach'
+    rfl
+  · rintro ⟨k, ⟨hk, haddr⟩, _⟩
+    obtain ⟨z, o, ts, he, _, hlen, hreach⟩ := (hm _).mp hk
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
+    have houter := haddr.symm.trans (retainedAddress_atSource hlen)
+    obtain ⟨u, v, port, ho, harrived⟩ := resolvesOrigin_of_retained_completion
+      p rounds N root left back F a ordinal select
+        (fun owner f z q hq => (hselect owner f z q hq).mpr) o ts hlen houter hreach
+    rcases harrived.cases_head with he | ⟨next, hs, hrest⟩
+    · cases he
+    · have hstep : g.step (v, .motion (.arrived o port)) =
+          some (v, .motion (.complete o.stack)) := rfl
+      rw [hstep] at hs
+      obtain rfl := Option.some.inj hs
+      exact ⟨o, u, v, port, ho,
+        (retainedGraph_completion_reach_iff p rounds N root left back F a ordinal
+          o.stack v y).mp hrest⟩
 
 private theorem retainedAddress_inSpace (K : ℕ) :
     ComputableInSpace retainedAddress (encNode K) (encOption encTerminalFrame)
