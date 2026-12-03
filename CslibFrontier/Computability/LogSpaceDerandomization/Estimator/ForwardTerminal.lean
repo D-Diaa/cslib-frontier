@@ -79,6 +79,8 @@ in its producing group. The comparison requests validity and individual catalyti
   through raw dispatch and retained-ordinal selection.
   `ContributionStack.system_terminalVisit_target` reconstructs the lower row and retains the
   pending descriptor in the endpoint scope.
+  `ContributionStack.system_descriptorVisit_value` uses that replay to realize the
+  restoring descriptor oracle on the shared stack.
 * `ContributionStack.system_previous_value` resolves the previous ordinal or default
   on the shared stack. `ContributionStack.system_clamped_value` evaluates the default
   or resolves a retained ordinal and clamps the selected update.
@@ -9703,6 +9705,181 @@ theorem system_terminalVisit_target (rate descriptor : ℕ)
   · exact congrArg (· :: parent.forward.waiting) hcaller
   · intro target ht
     exact Context.terminalRead_drop p rounds N parent.forward.context q hrow ht
+
+
+private theorem system_descriptorLocal_value (rate : ℕ) {a : α}
+    (q : DescriptorTerminal.Request K) {op : DescriptorTerminal.LocalOp}
+    (hop : q.localOp = some op) (state : ℕ × VertexMemory) :
+    let sys := system (P) l N rate readOperand hoperand
+    let route : Route K := .inl (.inl (.descriptor q))
+    ∀ (A : sys.Meaning a) (waiting : List sys.Frame),
+      let i := sys.par ((route, waiting), a)
+      A.Inv state → A.Occurs i →
+      let result := i.forward.base.localResult p rounds N op state.1
+      A.value i state = (descriptorVisitReply (.inr (.inl result.1)), result.2, state.2) := by
+  intro sys route A waiting i hstate hi result
+  have hk : sys.kind route = none := by
+    change (ForwardTerminal.kind m (.descriptor q)).map Sum.inl = none
+    simp only [ForwardTerminal.kind, q.delegatesTerminal_of_local hop, Bool.false_eq_true,
+      ↓reduceIte, Option.map_none]
+  rw [A.value_leaf ((A.kind_eq route waiting hi.1).symm.trans hk),
+    ← A.leaf_eq route waiting state hi.1 hk hstate]
+  change (P).leaf (((.descriptor q, waiting.filterMap (projectFrame (P) l N rate)), state), a) = _
+  rcases state with ⟨x, memory⟩
+  simp only [ForwardTerminal.system, exactMode, Request.isNoop, Bool.false_eq_true,
+    ↓reduceIte, requestLocalOp, hop, Option.elim_some]
+  rfl
+
+/-- The shared evaluator follows the restoring descriptor oracle. Local motions and rejected
+terminal delegations are discharged directly. The hypotheses supply present lower-row reads in
+the inherited scope and the paired product movements. -/
+theorem system_descriptorVisit_value (rate descriptor : ℕ) {a : α}
+    (r : Row m) {κ : DescriptorTerminal.Kind}
+    (hkindAt : DescriptorTerminal.kindAt m descriptor = some κ)
+    (hordinal : r.query.ordinal = descriptor) (state : ℕ × VertexMemory)
+    (o : DescriptorVisitOracle m K (ℕ × VertexMemory) (Bool × ZMod 2))
+    (hcursor : ∀ s, o.cursor s = s.1) (hmove : ∀ x s, o.move x s = (x, s.2)) :
+    let sys := system (P) l N rate readOperand hoperand
+    let route : Route K := .inl (.inl (.visit (.inr descriptor)))
+    ∀ (A : sys.Meaning a) (waiting : List sys.Frame),
+      let i := sys.par ((route, waiting), a)
+      let c := i.forward.context
+      let D := Desc.ofNat m N r.slack r.query.ordinal
+      let oracle := DescriptorTerminal.visitOracle (false, 0) D {p with roof := c.roof} r.task
+        rounds N r.query.budget r.slack c.modulus r.environment o
+      A.Inv state → A.Occurs i → c.row = some r →
+      (∀ (q : DescriptorTerminal.Request K) (target : Desc.TerminalReadCall m)
+          (live : ℕ × VertexMemory) (saved : sys.Frame), saved.1 = route →
+        let child := sys.par ((.inl (.inl (.row (.visit q))), saved :: waiting), a)
+        A.Inv live → A.Occurs child → c.terminalRead p rounds N q = some target →
+        child.forward.context.row = some (Row.ofCall target.row) →
+        child.forward.action = i.forward.action →
+        target.row.clock + r.slack ≤ r.query.budget →
+        let out := o.read target.row target.endpoint live
+        A.value child live = (comparisonReply out.1, out.2)) →
+      (∀ (q : DescriptorTerminal.Request K) (live : ℕ × VertexMemory) (saved : sys.Frame),
+        saved.1 = route → q.delegatesTerminal = false → q.localOp = none →
+        let child := sys.par ((.inl (.inl (.descriptor q)), saved :: waiting), a)
+        A.Inv live → A.Occurs child →
+        let out := oracle q live
+        A.value child live = (descriptorVisitReply out.1, out.2)) →
+      let out := D.restoringVisit (false, 0) {p with roof := c.roof} r.task
+        rounds N r.query.budget r.slack c.modulus r.environment o state
+      A.value i state = (comparisonReply out.1, out.2) := by
+  intro sys route A waiting i c D oracle hstate hi hrow hterminal hpaired result
+  let code := Kind.visitDescriptor κ
+  let tag := forwardKind (P) (hread := hoperand) l N rate code
+  have htag : A.kind i = some tag := (A.kind_eq route waiting hi.1).symm.trans (by
+    change ((DescriptorTerminal.kindAt m descriptor).map Kind.visitDescriptor).map Sum.inl = _
+    rw [hkindAt]
+    rfl)
+  let model (req : Route K) (live : ℕ × VertexMemory) : Reply K × ℕ × VertexMemory :=
+    match req with
+    | .inl (.inl (.row (.visit q))) | .inl (.inl (.descriptor q)) =>
+      let out := oracle q live
+      (descriptorVisitReply out.1, out.2)
+    | _ => (comparisonReply (false, 0), live)
+  have hroute (q : DescriptorTerminal.Request K) :
+      forwardRoute (descriptorVisitAsk q) = .inl (.inl (descriptorVisitAsk q)) := by
+    unfold descriptorVisitAsk
+    split <;> rfl
+  have hreadModel q live :
+      model (forwardRoute (descriptorVisitAsk q)) live =
+        (descriptorVisitReply (oracle q live).1, (oracle q live).2) := by
+    rw [hroute]
+    unfold descriptorVisitAsk
+    split <;> rfl
+  have hrun := descriptorVisit_runs (l := l) (b := b) (ηBits := ηBits) p hrow
+    (hordinal.symm ▸ hkindAt) o (fun req => model (forwardRoute req)) hreadModel state
+  have hlift := system_forward_runsTo (P) (hread := hoperand) l N rate code
+    (RawProc.RunsTo.comap (invocationContext_inSpace m K) hrun)
+  apply A.value_eq_of_runsTo hi htag hstate
+  refine (hlift.congr (Inv := A.Inv) ?_ hstate).1
+  intro z req live hs hlive
+  obtain ⟨he, hchild⟩ := saved_child_occurs (m := m) (K := K) A hi htag hs
+  rw [he]
+  have hvalue : A.value (sys.par ((req, (route, some ⟨tag, z⟩) :: waiting), a)) live =
+      model req live := by
+    change ∃ reqF, (controller m l K N b ηBits code).Saves c z reqF ∧
+      req = forwardRoute reqF at hs
+    obtain ⟨reqF, hs, rfl⟩ := hs
+    let visit := DescriptorTerminal.visitProc K (false, (0 : ZMod 2)) (fun _ => true)
+    change (if c.query.isSome then
+      ∃ q, (visit κ).Saves () z q ∧ reqF = descriptorVisitAsk q else False) at hs
+    have hquery : c.query = some r.query := congrArg (Option.map Row.query) hrow
+    simp only [hquery, Option.isSome_some, ↓reduceIte] at hs
+    obtain ⟨q, _, rfl⟩ := hs
+    rw [hreadModel]
+    by_cases hdelegate : q.delegatesTerminal = true
+    · have htarget := system_terminalVisit_target F m l K N b ηBits rounds p
+        widths hw hwidth init hinit depth hN hdepth henv hgroup hkind read hread
+        (hoperand := hoperand) rate descriptor q hdelegate (a := a) r waiting
+        (route, some ⟨tag, z⟩) rfl hrow
+      have hroute' : forwardRoute (descriptorVisitAsk q) = .inl (.inl (.row (.visit q))) := by
+        rw [hroute]
+        simp only [descriptorVisitAsk, hdelegate, ↓reduceIte]
+      rw [hroute'] at hchild ⊢
+      have horacle : oracle q live =
+          ((c.terminalRead p rounds N q).elim ((false, 0), live)
+            (fun t => o.read t.row t.endpoint live)).map (fun b => .inr (.inr b)) id := by
+        unfold Context.terminalRead
+        rw [hrow]
+        exact DescriptorTerminal.visitOracle_terminal D {p with roof := c.roof} r.task
+          rounds N r.query.budget r.slack c.modulus r.environment (false, 0) o hdelegate live
+      rw [horacle]
+      rw [show descriptorVisitAsk q = .row (.visit q) by
+        simp only [descriptorVisitAsk, hdelegate, ↓reduceIte]] at htarget
+      obtain ⟨htrow, hscope, _, hdrop⟩ := htarget
+      change _ = (c.terminalRead p rounds N q).map (Row.ofCall ∘ Desc.TerminalReadCall.row)
+        at htrow
+      cases hcall : c.terminalRead p rounds N q with
+      | none =>
+        have hempty := htrow.trans (congrArg (Option.map (Row.ofCall ∘
+          Desc.TerminalReadCall.row)) hcall)
+        exact system_enterVisit_value_zero F m l K N b ηBits rounds p
+          widths hw hwidth init hinit depth hN hdepth henv hgroup hkind read hread
+          (hoperand := hoperand) rate (.row (.visit q))
+          (by simp only [ForwardTerminal.kind, rowKind, hdelegate, ↓reduceIte])
+          live A _ hlive hchild (by simp [Context.query, hempty])
+      | some t =>
+        exact hterminal q t live (route, some ⟨tag, z⟩) rfl hlive hchild hcall
+          (htrow.trans (congrArg (Option.map (Row.ofCall ∘ Desc.TerminalReadCall.row)) hcall))
+          hscope (hdrop hcall)
+    · have hd : q.delegatesTerminal = false := Bool.eq_false_iff.mpr hdelegate
+      have hroute' : forwardRoute (descriptorVisitAsk q) = .inl (.inl (.descriptor q)) := by
+        rw [hroute]
+        simp only [descriptorVisitAsk, hd, Bool.false_eq_true, ↓reduceIte]
+      rw [hroute'] at hchild ⊢
+      cases hop : q.localOp with
+      | none => exact hpaired q live (route, some ⟨tag, z⟩) rfl hd hop hlive hchild
+      | some op =>
+        have hreq : descriptorVisitAsk q = .descriptor q := by
+          simp only [descriptorVisitAsk, hd, Bool.false_eq_true, ↓reduceIte]
+        have hstep := forward_child_invocation F m l K N b ηBits rounds p
+          widths hw hwidth init hinit depth hN hdepth henv hgroup hkind read hread
+          (hoperand := hoperand) rate (.visit (.inr descriptor)) (descriptorVisitAsk q)
+          (by rw [hreq]; rfl) (a := a) waiting (route, some ⟨tag, z⟩) rfl
+        rw [hroute', hreq] at hstep
+        have hbase := congrArg Invocation.base hstep
+        have hctx : c = i.forward.base := rfl
+        have hsame :
+            (i.forward.base.step p rounds N (.descriptor q)) = i.forward.base := by
+          simp only [Context.step, Request.onReplay, Context.replay, Context.replayDescriptor,
+            hd, Bool.false_eq_true, ↓reduceIte]
+        change _ = i.forward.base.step p rounds N (.descriptor q) at hbase
+        rw [hsame, ← hctx] at hbase
+        have hlocal := system_descriptorLocal_value F m l K N b ηBits rounds p
+          widths hw hwidth init hinit depth hN hdepth henv hgroup hkind read hread
+          (hoperand := hoperand) rate q hop live A _ hlive hchild
+        dsimp only at hlocal
+        rw [hbase] at hlocal
+        have ho := DescriptorTerminal.visitOracle_local D {p with roof := c.roof} r.task
+          rounds N r.query.budget r.slack c.modulus r.environment (false, 0) o hop live
+          (by rw [hcursor, hmove])
+        change oracle q live = _ at ho
+        rw [hlocal, ho]
+        simp only [Context.localResult, hrow, Option.elim_some, hcursor, hmove, D]
+  exact ⟨hvalue.symm, hvalue ▸ A.value_inv hchild hlive⟩
 
 
 open Classical in

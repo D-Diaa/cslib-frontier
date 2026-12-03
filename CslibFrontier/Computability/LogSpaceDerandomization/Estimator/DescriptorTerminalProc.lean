@@ -300,7 +300,39 @@ section Interpretation
 
 variable (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
   (rounds N M d P : ℕ) (σ : EnvData 3)
-  (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+
+/-- The restoring oracle runs a descriptor's local test or motion on the shared cursor. -/
+theorem visitOracle_local {S R : Type} (fallback : R)
+    (o : DescriptorVisitOracle m K S R) {q : Request K} {op : LocalOp}
+    (h : q.localOp = some op) (s : S) (hmove : o.move (o.cursor s) s = s) :
+    visitOracle fallback D p τ rounds N M d P σ o q s =
+      (let r := localResult D p τ rounds N M d P σ op (o.cursor s)
+       (.inr (.inl r.1), o.move r.2 s)) := by
+  have hs := D.singleVisitOracle_local fallback p τ rounds N M d P σ o.cursor o.read s
+  have hc := D.copyVisitOracle_local fallback p τ rounds N M d P σ o.cursor o.move o.read s
+  have hp := D.productVisitOracle_local fallback p τ rounds N M d P σ o.cursor o.left o.read
+    o.undo s
+  rcases q with q | q | q <;> cases q <;> cases h <;>
+    simp only [visitOracle, localResult, hs.1, hs.2, hc.1, hc.2, hp.1, hp.2, Prod.map,
+      sendCopy, id_eq, hmove]
+  split <;> simp only [*]
+
+/-- Every terminal delegation uses its reconstructed child and endpoint map. A missing
+child returns the fallback and preserves the shared state. -/
+theorem visitOracle_terminal {S R : Type} (fallback : R)
+    (o : DescriptorVisitOracle m K S R) {q : Request K} (h : q.delegatesTerminal = true) (s : S) :
+    visitOracle fallback D p τ rounds N M d P σ o q s =
+      ((q.terminalChild D p τ rounds N M d P σ).elim (fallback, s)
+        (fun r => o.read r.row r.endpoint s)).map (fun b => .inr (.inr b)) id := by
+  rcases q with q | q | q <;> cases q <;> cases h
+  all_goals
+    cases hk : D.kind <;>
+      simp [visitOracle, Desc.singleVisitOracle_read, Desc.copyVisitOracle_read,
+        Desc.productVisitOracle_right, Request.terminalChild, Request.canDelegate,
+        Request.delegatesTerminal, Request.kind, hk, kindOf, Prod.map, sendCopy]
+  all_goals rfl
+
+variable (left : RowCallData m → ℕ → Option (Fin K × ℕ))
   (advance : RowCallData m → DescEndpointMap m → ℕ → Bool × ℕ)
   (undo : RowCallData m → Fin K → ℕ → ℕ)
 
@@ -314,44 +346,9 @@ any child operation. -/
 theorem oracle_local {q : Request K} {op : LocalOp} (h : q.localOp = some op) (x : ℕ) :
     oracle D p τ rounds N M d P σ left advance undo q x =
       (let r := localResult D p τ rounds N M d P σ op x
-       (.inr (.inl r.1), r.2)) := by
-  have hs := D.singleVisitOracle_local false p τ rounds N M d P σ id advance x
-  have hc := D.copyVisitOracle_local false p τ rounds N M d P σ id (fun y _ => y) advance x
-  have hp := D.productVisitOracle_local false p τ rounds N M d P σ id left advance undo x
-  rcases q with q | q | q <;> cases q <;> cases h <;>
-    simp only [oracle, visitOracle, localResult, hs.1, hs.2, hc.1, hc.2, hp.1, hp.2, Prod.map,
-      sendCopy, id_eq]
-
-/-- A reconstructed terminal child is the call made by the controller's oracle. The reply
-passes the child's bit through the common encoding, and the child supplies the new cursor. -/
-theorem oracle_terminalChild {q : Request K} {r : Desc.TerminalReadCall m}
-    (h : q.terminalChild D p τ rounds N M d P σ = some r) (x : ℕ) :
-    oracle D p τ rounds N M d P σ left advance undo q x =
-      (advance r.row r.endpoint x).map (fun b => .inr (.inr b)) id := by
-  unfold Request.terminalChild at h
-  split at h
-  · rename_i hdelegate
-    simp only [Request.canDelegate, Bool.and_eq_true, beq_iff_eq] at hdelegate
-    obtain ⟨hd, hkind⟩ := hdelegate
-    rcases q with qr | qr | qr
-    · cases qr <;> simp only [Request.delegatesTerminal, Bool.false_eq_true] at hd
-      have hs : D.kind.readsSinglePort := by
-        cases he : D.kind <;> simp_all [kindOf, Request.kind]
-      dsimp only [oracle, visitOracle]
-      rw [D.singleVisitOracle_read false p τ rounds N M d P σ id advance x hs h]
-      rfl
-    · cases qr <;> simp only [Request.delegatesTerminal, Bool.false_eq_true] at hd
-      have hs : ∃ i j, D.kind = .copy i j := by
-        cases he : D.kind <;> simp_all [kindOf, Request.kind]
-      obtain ⟨i, j, hs⟩ := hs
-      dsimp only [oracle, visitOracle]
-      rw [D.copyVisitOracle_read false p τ rounds N M d P σ id
-        (fun y _ => y) advance x hs h]
-      rfl
-    · cases qr <;> simp only [Request.delegatesTerminal, Bool.false_eq_true] at hd
-      have hs : D.kind = .product := by cases he : D.kind <;> simp_all [kindOf, Request.kind]
-      exact D.productVisitOracle_right false p τ rounds N M d P σ id left advance undo x hs h
-  · cases h
+       (.inr (.inl r.1), r.2)) :=
+  visitOracle_local D p τ rounds N M d P σ false
+    ⟨id, fun y _ => y, left, advance, undo⟩ h x rfl
 
 private theorem relabel_runs {S Q A R : Type} [Finite Q] [Finite A] [Finite R]
     (p : Proc encUnit (encFinite Q) (encFinite A) (encFinite R))

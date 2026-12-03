@@ -419,6 +419,17 @@ private def routedCopyOracle : DescriptorVisitOracle 3 1 (ℕ × ℕ) (Bool × Z
     fun r endpoint s => (copy.read r endpoint s).map (fun b => (b, if b then 1 else 0)) id,
     copy.undo⟩
 
+-- A fabricated single-child read of a copy returns absence without writing at the endpoint.
+example :
+    DescriptorTerminal.visitOracle (false, 0) copyActionDescriptor copyActionParams
+      copyActionTask 3 2 3 2 11 env routedCopyOracle (.single .read) (5, 10) =
+        (.inr (.inr (false, 0)), (5, 10)) := by
+  rw [DescriptorTerminal.visitOracle_terminal _ _ _ _ _ _ _ _ _ _ _ rfl]
+  have h : (DescriptorTerminal.Request.single (K := 1) .read).terminalChild
+      copyActionDescriptor copyActionParams copyActionTask 3 2 3 2 11 env = none := by decide
+  rw [h]
+  rfl
+
 private def routedCopyContext : ForwardTerminal.Context 3 := ⟨11, copyActionParams.roof,
   some ⟨copyActionTask, env, ⟨3, 0, copyActionDescriptor.toNat 2 2⟩⟩⟩
 

@@ -776,16 +776,17 @@ noncomputable def copyVisitOracle {R : Type} (fallback : R)
       else (fallback, s))
     (fun s => move (D.copyVisitRestore P (cursor s)) s)
 
-/-- For a copy read, the reconstructed final child supplies the result of the request. -/
+/-- A copy read uses the final child of a copy descriptor when present. -/
 theorem copyVisitOracle_read {R : Type} (fallback : R)
     (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
     (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ) (move : ℕ → S → S)
-    (read : RowCallData m → DescEndpointMap m → S → R × S) (s : S)
-    {i j : Fin (m + 1)} (hk : D.kind = .copy i j) {r : TerminalReadCall m}
-    (hr : D.terminalReadCall p τ rounds N M d P σ = some r) :
+    (read : RowCallData m → DescEndpointMap m → S → R × S) (s : S) :
     D.copyVisitOracle fallback p τ rounds N M d P σ cursor move read .read s =
-      (read r.row r.endpoint s).map Sum.inr id := by
-  simp [copyVisitOracle, CopyParentRead.oracle_read, hk, copySymbol, hr]
+      ((match D.kind with
+        | .copy _ _ => D.terminalReadCall p τ rounds N M d P σ
+        | _ => none).elim (fallback, s)
+          (fun r => read r.row r.endpoint s)).map Sum.inr id := by
+  cases h : D.kind <;> simp [copyVisitOracle, CopyParentRead.oracle_read, copySymbol, h]
 
 /-- Entering and restoring a copy descriptor use only the local cursor operations. -/
 theorem copyVisitOracle_local {R : Type} (fallback : R)
@@ -870,18 +871,17 @@ noncomputable def productVisitOracle {R : Type} (fallback : R)
   ProductVisit.oracle source (fun s => first.bind fun r => left r s) midpoint goRight
     (fun token s => first.elim s fun r => undo r token s)
 
-/-- The right request uses the reconstructed last child of the product. -/
+/-- The right request uses the final child of a product descriptor when present. -/
 theorem productVisitOracle_right {R : Type} (fallback : R)
     (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
     (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ)
     (left : RowCallData m → S → Option (Fin K × S))
     (right : RowCallData m → DescEndpointMap m → S → R × S)
-    (undo : RowCallData m → Fin K → S → S) (s : S)
-    (hk : D.kind = .product) {r : TerminalReadCall m}
-    (hr : D.terminalReadCall p τ rounds N M d P σ = some r) :
+    (undo : RowCallData m → Fin K → S → S) (s : S) :
     D.productVisitOracle fallback p τ rounds N M d P σ cursor left right undo .right s =
-      (right r.row r.endpoint s).map (fun b => .inr (.inr b)) id := by
-  simp [productVisitOracle, ProductVisit.oracle_right, hk, hr]
+      ((if D.kind = .product then D.terminalReadCall p τ rounds N M d P σ else none).elim
+        (fallback, s) (fun r => right r.row r.endpoint s)).map (fun b => .inr (.inr b)) id := by
+  by_cases hk : D.kind = .product <;> simp [productVisitOracle, ProductVisit.oracle_right, hk]
 
 /-- The product's source and midpoint requests leave the cursor alone. -/
 theorem productVisitOracle_local {R : Type} (fallback : R)
@@ -943,16 +943,16 @@ noncomputable def singleVisitOracle {R : Type} (fallback : R)
       else (fallback, s))
     id
 
-/-- After the source test, the single-child read passes through the reconstructed call. -/
+/-- A single-child read uses the final child of a single-port descriptor when present. -/
 theorem singleVisitOracle_read {R : Type} (fallback : R)
     (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
     (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ)
-    (read : RowCallData m → DescEndpointMap m → S → R × S) (s : S)
-    (hk : D.kind.readsSinglePort) {r : TerminalReadCall m}
-    (hr : D.terminalReadCall p τ rounds N M d P σ = some r) :
+    (read : RowCallData m → DescEndpointMap m → S → R × S) (s : S) :
     D.singleVisitOracle fallback p τ rounds N M d P σ cursor read .read s =
-      (read r.row r.endpoint s).map Sum.inr id := by
-  simp [singleVisitOracle, CopyParentRead.oracle_read, hk, hr]
+      ((if D.kind.readsSinglePort then D.terminalReadCall p τ rounds N M d P σ else none).elim
+        (fallback, s) (fun r => read r.row r.endpoint s)).map Sum.inr id := by
+  by_cases hk : D.kind.readsSinglePort <;>
+    simp [singleVisitOracle, CopyParentRead.oracle_read, hk]
 
 /-- A single-child descriptor uses a source guard and leaves its cursor alone locally. -/
 theorem singleVisitOracle_local {R : Type} (fallback : R)
