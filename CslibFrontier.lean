@@ -5716,6 +5716,7 @@ public import CslibFrontier.Foundations.BooleanAnalysis.SparseEquations
 public import CslibFrontier.Logics.Propositional.ClauseSet.Sparsification.PolyTime
 public import CslibFrontier.Foundations.Geometry.Orthogonal.Simple
 public import CslibFrontier.Computability.Complexity.Problems.CSP.Declared
+public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.TableSynthesis
 public import CslibFrontier.Computability.LogSpaceDerandomization.CorrectionRowRecipe
 public import CslibFrontier.Computability.Complexity.Classes.TFNP.Subclasses.PotentialLineNormalization
 public import CslibFrontier.Computability.Complexity.Problems.TwoSAT.Layout
