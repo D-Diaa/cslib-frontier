@@ -66,6 +66,8 @@ in its producing group. The comparison requests validity and individual catalyti
   candidate address before the entry expression runs.
   `ContributionStack.system_rowArithmetic_value` realizes these expressions on the shared
   stack from the input, rank, floor, and old-default streams.
+  `ContributionStack.system_groupRank_value`
+  realizes both ranks from the representative tests and row input streams.
   `ContributionStack.system_retention_expression_replay` gives
   the two expression calls made by the guarded retention comparison.
 * `ContributionStack.system_previous_runsTo` resolves the previous ordinal or default.
@@ -4995,7 +4997,8 @@ private noncomputable def resolveUpdateController (m l K N rate : ℕ) :
 open Cslib.StreamArithmetic
   (IndexedDigitOffset encIndexedDigitOffset encIndexedDigitRequest RankPar rankDigits)
 
-private def rankOperandRoute (threshold : Bool) (index place : ℕ) : Route K :=
+/-- Read a rank operand at the raw candidate index and requested place. -/
+@[expose] def rankOperandRoute (threshold : Bool) (index place : ℕ) : Route K :=
   .inr (.inr (.inr (.inr ⟨.rankOperand threshold, index⟩), ⟨0, place⟩))
 
 private def groupRankAsk (threshold : Bool) (i : Parameters m K) (q : Option IndexedDigitOffset) :
@@ -5092,7 +5095,8 @@ private def rankRepresentative (K : ℕ) : Route K :=
 private def rankDigitKind (threshold : Bool) : RowReadKind :=
   if threshold then .expression (RowExprProgram.root (.size false)) else .input
 
-private def rankDigitRoute (threshold : Bool) (place : ℕ) : Route K :=
+/-- The digit request made after the rank operand passes its representative guard. -/
+def rankDigitRoute (threshold : Bool) (place : ℕ) : Route K :=
   .inr (.inr (.inl (rankDigitKind threshold), ⟨0, place⟩))
 
 private noncomputable def rankRepresentativeProc (m K : ℕ) :
@@ -5125,7 +5129,8 @@ private noncomputable def rankOperandController (m l K N rate : ℕ) (threshold 
         (budget_comp_linear (KeptVisitInput.validCandidate_space m l K N)
           (encRow_query_budget (budget_parameterRow m K)))))
 
-private def expressionLeaf : (p : RowExprProgram) → p.Operand → RowReadKind × Fin 2
+/-- The arithmetic request that supplies a leaf of a row expression. -/
+@[expose] def expressionLeaf : (p : RowExprProgram) → p.Operand → RowReadKind × Fin 2
   | .size _, signal => (.input, signal)
   | .threshold _, .oldDefault => (.thresholdInput false, 0)
   | .threshold _, .floor => (.thresholdInput true, 0)
@@ -5138,6 +5143,20 @@ private def expressionLeaf : (p : RowExprProgram) → p.Operand → RowReadKind 
   | .entry signal, .coordinate => (.input, signal)
   | .entry signal, .quarterDefault =>
     if signal = 0 then (.expression (RowExprProgram.root .quarterDefault), 0) else (.zero, 0)
+
+/-- The operand kinds used by a program's own leaves and by its nested expressions. -/
+inductive RowExprProgram.Reads : RowExprProgram → RowReadKind → Prop
+  | leaf {p : RowExprProgram} (label : p.Operand) : Reads p (expressionLeaf p label).1
+  | nested {p : RowExprProgram} {sub : RowExprProgram.Node} {kind : RowReadKind}
+      (label : p.Operand) (route : (expressionLeaf p label).1 = .expression sub)
+      (read : Reads sub.1 kind) : Reads p kind
+
+/-- A size computation only reads the two input coordinates. -/
+theorem RowExprProgram.Reads.size_eq_input {half : Bool} {kind : RowReadKind}
+    (h : Reads (.size half) kind) : kind = .input := by
+  cases h with
+  | leaf => rfl
+  | nested _ h => cases h
 
 /-- The digit reserve for a scheduled read, before the common row-input allowance. -/
 def RowReadKind.reserve : RowReadKind → ℕ
@@ -5200,8 +5219,9 @@ request is evaluated by its numeric controller. -/
     (floor : ℕ → Dig) (positions : ℕ → Option ι) (capacity rank count : ℕ) (y : ι) :
     RowReadKind → Fin 2 → ℕ → Option Dig
   | .input, signal, t => some (x.entry y signal t)
-  | .groupRank true, _, t => some (rankDigits capacity count (x.rankOperand positions) t)
-  | .groupRank false, _, t => some (rankDigits rank count (x.firstRankOperand positions) t)
+  | .groupRank threshold, _, t =>
+    some (rankDigits (if threshold then capacity else rank) count
+      (x.groupRankOperand threshold positions) t)
   | .thresholdInput true, _, t => some (floor t)
   | .thresholdInput false, _, t => some (x.oldDefault t)
   | .zero, _, _ => some zeroDig
@@ -5243,6 +5263,15 @@ private theorem expressionNode_main (p : RowExprProgram) (node : p.expr.Schedule
       node.val = .main e ∧ e.height ≤ p.expr.height := by
   obtain ⟨e, he, _, hh⟩ := p.shape.1.node_main node.property
   exact ⟨e, he, hh⟩
+
+private theorem expressionNode_eq_leaf (p : RowExprProgram) (node : p.expr.ScheduledNode)
+    {label : p.Operand} (h : node.val.leaf? = some label) : node.val = .main (.leaf label) := by
+  obtain ⟨e, he, _⟩ := expressionNode_main p node
+  have hc : (NumNode.main e).leaf? = some label := he ▸ h
+  rw [he]
+  cases e <;> simp only [NumNode.leaf?, Option.some.injEq, reduceCtorEq] at hc
+  subst label
+  rfl
 
 private theorem expressionNode_clock (p : RowExprProgram) (node : p.expr.ScheduledNode)
     (place : ℕ) : node.val.clock place 0 = place := by
@@ -6544,12 +6573,6 @@ theorem system_groupRank_runsTo (l N rate : ℕ) (threshold : Bool) (call : RowS
       ((.inr (.inr (.inl (.groupRank threshold), call)), waiting), a)).forward.context.row = some r)
     (hplace : rankReadBound m l N rate threshold 4 call.place r.slack)
     (hgroup : r.query.producingGroup < groups r.query.budget)
-    (hreadDigit : ∀ c < descriptorCandidateCount m l K N (groups r.query.budget)
-        r.query.producingGroup, ∀ t ≤ call.place + 4,
-      rankReadBound m l N rate threshold 0 t r.slack →
-      oracle (.inr (.inr (.inr (.inr ⟨.rankOperand threshold, c⟩), ⟨0, t⟩))) state =
-        (.inr (digits c t), state))
-    (hidle : oracle (.inl (.inr none)) state = (.inr zeroDig, state))
     (hv : let p := descriptorGroupRankParams m l K N threshold r.query call.place
       |Finset.kthLargest p.rank (Finset.range p.count) (fun c =>
         streamVal fun j => (digits c j).val)| ≤ 1) :
@@ -6558,10 +6581,13 @@ theorem system_groupRank_runsTo (l N rate : ℕ) (threshold : Bool) (call : RowS
     let i := sys.par ((route, waiting), a)
     let proc := sys.proc (groupRankKind P (hread := hread) l N rate threshold)
     let p := descriptorGroupRankParams m l K N threshold r.query call.place
+    (∀ {z c t}, proc.Saves i z (rankOperandRoute threshold c t) →
+      oracle (rankOperandRoute threshold c t) state = (.inr (digits c t), state)) →
+    (∀ {z}, proc.Saves i z (.inl (.inr none)) →
+      oracle (.inl (.inr none)) state = (.inr zeroDig, state)) →
     proc.RunsTo i oracle (proc.start i, none) state
       (.inr (rankDigits p.rank p.count digits call.place), state) := by
-  let sys := system P l N rate read hread
-  let i := sys.par ((.inr (.inr (.inl (.groupRank threshold), call)), waiting), a)
+  intro sys route i k par hreadDigit hidle
   let proc := groupRankController m l K N rate threshold
   change i.forward.context.row = some r at hrow
   have hr : i.row = r := by simp [Parameters.row, hrow]
@@ -6608,10 +6634,9 @@ theorem system_groupRank_runsTo (l N rate : ℕ) (threshold : Bool) (call : RowS
     (groupRankController_saves m l K N rate threshold).choose_spec hvalid hsave
   have e : row = r := Option.some.inj (hsome.symm.trans hrow)
   subst row
-  rcases hroute with rfl | ⟨c, t, rfl, hi, ht, hbound⟩
-  · exact ⟨hidle.symm, rfl⟩
-  · rw [hc] at ht
-    exact ⟨(hreadDigit c hi t ht hbound).symm, rfl⟩
+  rcases hroute with rfl | ⟨c, t, rfl, _, _, _⟩
+  · exact ⟨(hidle hsave).symm, rfl⟩
+  · exact ⟨(hreadDigit hsave).symm, rfl⟩
 
 /-- The guarded operand controller for either group rank. -/
 def rankOperandKind (l N rate : ℕ) (threshold : Bool) : (system P l N rate read hread).κ :=
@@ -6629,24 +6654,21 @@ theorem system_rankOperand_runsTo (l N rate : ℕ) (threshold : Bool) (index : �
       let route : Route K := .inr (.inr (.inr (.inr ⟨.rankOperand threshold, index⟩), call))
       ((system P l N rate read hread).par ((route, waiting), a)).forward.context.row = some r)
     (hplace : rankReadBound m l N rate threshold 0 call.place r.slack)
-    (hvalid : r.query.validCandidate m l K N = true)
-    (hrep : oracle (.inl (.inl (.retention (.inl ())))) state =
-      (.inl (.inr (.inr representative)), state))
-    (hidle : (oracle (.inl (.inr none)) state).2 = state)
-    (hreadDigit : representative = true →
-      oracle (.inr (.inr (
-        .inl (if threshold then .expression (RowExprProgram.root (.size false)) else .input),
-        ⟨0, call.place⟩)))
-        state = (.inr digit, state)) :
+    (hvalid : r.query.validCandidate m l K N = true) :
     let sys := system P l N rate read hread
     let route : Route K := .inr (.inr (.inr (.inr ⟨.rankOperand threshold, index⟩), call))
     let i := sys.par ((route, waiting), a)
     let proc := sys.proc (rankOperandKind P (hread := hread) l N rate threshold)
+    (∀ {z}, proc.Saves i z (.inl (.inl (.retention (.inl ())))) →
+      oracle (.inl (.inl (.retention (.inl ())))) state =
+        (.inl (.inr (.inr representative)), state)) →
+    (∀ {z}, proc.Saves i z (.inl (.inr none)) →
+      (oracle (.inl (.inr none)) state).2 = state) →
+    (representative = true → ∀ {z}, proc.Saves i z (rankDigitRoute threshold call.place) →
+      oracle (rankDigitRoute threshold call.place) state = (.inr digit, state)) →
     proc.RunsTo i oracle (proc.start i, none) state
       (.inr (if representative then digit else zeroDig), state) := by
-  let sys := system P l N rate read hread
-  let route : Route K := .inr (.inr (.inr (.inr ⟨.rankOperand threshold, index⟩), call))
-  let i := sys.par ((route, waiting), a)
+  intro sys route i k hrep hidle hreadDigit
   let proc := rankOperandController m l K N rate threshold
   change i.forward.context.row = some r at hrow
   have hr : i.row = r := by simp [Parameters.row, hrow]
@@ -6657,19 +6679,44 @@ theorem system_rankOperand_runsTo (l N rate : ℕ) (threshold : Bool) (index : �
     simp [Parameters.rankOperandEnabled, htag, hg, hr, hvalid]
   have henabled : (i.rankOperand.isSome && (i.rankReadReady l N rate threshold 0 &&
       i.row.query.validCandidate m l K N)) = true := hguard
+  let probe := rankRepresentativeProc m K
+  let selected := rankSelectedProc m K threshold
+  have hsave (z : proc.Z) (req : Route K)
+      (h : (probe.seq selected (.inl (.inr none))).Saves i z req) :
+      proc.Saves i z req := by
+    change (if i.rankOperandEnabled l N rate threshold then
+      (probe.seq selected (.inl (.inr none))).Saves i z req else False)
+    simpa only [hguard, ↓reduceIte] using h
+  have hprobe : proc.Saves i (.inl ()) (rankRepresentative K) :=
+    hsave _ _ rfl
+  have hres : probe.Res i representative := ⟨.inl (.inr (.inr representative)), by
+    cases representative <;> rfl⟩
+  have hsaveIdle : proc.Saves i (.inr (representative, none)) (.inl (.inr none)) :=
+    hsave _ _ ⟨hres, .inl ⟨rfl, rfl⟩⟩
   have hscan : ((rankRepresentativeProc m K).script i).run oracle state =
       (representative, state) := by
-    simp [rankRepresentativeProc, rankRepresentative, Proc.run_ask, hrep, boolReply,
+    simp [rankRepresentativeProc, rankRepresentative, Proc.run_ask, hrep hprobe, boolReply,
       comparisonAnswer, replyBit]
   have he : (proc.script i).run oracle state =
       (.inr (if representative then digit else zeroDig), state) := by
     change ((rankOperandController m l K N rate threshold).script i).run oracle state = _
     simp only [rankOperandController, Proc.run_guard, henabled, ↓reduceIte]
-    rw [Proc.script_seq, Proc.run_seqScript _ _ hscan hidle]
+    rw [Proc.script_seq, Proc.run_seqScript _ _ hscan (hidle hsaveIdle)]
     cases representative
     · rfl
-    · simpa [rankSelectedProc, Proc.run_guard, Proc.run_ask, rankDigitRoute, rankDigitKind, hc]
-        using hreadDigit rfl
+    · have hs : selected.Saves (i, true) () (rankDigitRoute threshold call.place) := by
+        change (if (true : Bool) then
+          rankDigitRoute threshold call.place = rankDigitRoute threshold i.signalRead.place
+          else False)
+        simp only [hc, ↓reduceIte]
+      have hselected :
+          proc.Saves i (.inr (true, some ())) (rankDigitRoute threshold call.place) :=
+        hsave _ _ ⟨hres, .inr ⟨(), rfl, hs⟩⟩
+      change ((rankSelectedProc m K threshold).script (i, true)).run oracle state = _
+      rw [rankSelectedProc, Proc.run_guard]
+      change oracle (rankDigitRoute threshold i.signalRead.place) state = _
+      rw [hc]
+      exact hreadDigit rfl hselected
   change proc.raw.RunsTo i oracle (proc.start i, none) state _
   rw [← he]
   exact proc.runsTo_raw i oracle state
@@ -8750,7 +8797,7 @@ entry expressions. A primitive operand is a row input, a rank, the floor, or the
 default. The nested size, threshold, and quarter-default expressions use the same row. -/
 theorem system_rowArithmetic_value (rate : ℕ) {a : α} {ι : Type}
     (x : RetentionInputDigits ι) (positions : ℕ → Option ι) (y : ι)
-    (r : Row m) (state : ℕ × VertexMemory) :
+    (r : Row m) (state : ℕ × VertexMemory) (root : RowExprProgram) :
     let sys := system (P) l N rate readOperand hoperand
     let floor := retentionFloorDigit b ηBits r.slack
     let capacity := NormalizedMoments.compatibleCapacity K (groups r.query.budget)
@@ -8760,31 +8807,32 @@ theorem system_rowArithmetic_value (rate : ℕ) {a : α} {ι : Type}
     ∀ (A : sys.Meaning a), A.Inv state →
       (∀ (kind : RowReadKind) (operand : RowSignalRead) (waiting : List sys.Frame) (digit : Dig),
         let child := sys.par ((.inr (.inr (.inl kind, operand)), waiting), a)
-        A.Occurs child → child.forward.context.row = some r →
+        root.Reads kind → A.Occurs child → child.forward.context.row = some r →
         (kind = .input → r.query.validCandidate m l K N = true) →
         operand.place + (descriptorSumWidth m l N r.slack + 8 + kind.reserve) ≤ rate * r.slack →
         kind ≠ .zero →
         rowOperandDigit x floor positions capacity K count y kind operand.signal operand.place =
           some digit →
         A.value child state = (.inr digit, state)) →
-      ∀ (program : RowExprProgram) (node : program.expr.ScheduledNode) (call : RowSignalRead)
-        (index : Option ℕ) (waiting : List sys.Frame),
-        let q : Route K := expressionRoute program node call index
+      ∀ (node : root.expr.ScheduledNode) (call : RowSignalRead) (index : Option ℕ)
+        (waiting : List sys.Frame),
+        let q : Route K := expressionRoute root node call index
         let i := sys.par ((q, waiting), a)
-        let tag := expressionKind (P) (hread := hoperand) l N rate program node
+        let tag := expressionKind (P) (hread := hoperand) l N rate root node
         A.Occurs i → sys.kind q = some tag →
         i.forward.context.row = some r → node.val.leaf? = none →
-        (program.needsCandidate = true → r.query.validCandidate m l K N = true) →
-        call.place + node.val.depth * gapBound program.expr +
-          (descriptorSumWidth m l N r.slack + 8 + program.reserve) ≤ rate * r.slack →
+        (root.needsCandidate = true → r.query.validCandidate m l K N = true) →
+        call.place + node.val.depth * gapBound root.expr +
+          (descriptorSumWidth m l N r.slack + 8 + root.reserve) ≤ rate * r.slack →
         A.value i state =
-          (.inr (NumCtx.dig (digits program) ⟨node.val, call.place, 0⟩), state) := by
+          (.inr (NumCtx.dig (digits root) ⟨node.val, call.place, 0⟩), state) := by
   intro sys floor capacity count digits A hstate hreadAtom
   have run (n : ℕ) : ∀ (program : RowExprProgram) (node : program.expr.ScheduledNode)
       (call : RowSignalRead) (index : Option ℕ) (waiting : List sys.Frame),
       let q : Route K := expressionRoute program node call index
       let i := sys.par ((q, waiting), a)
       let tag := expressionKind (P) (hread := hoperand) l N rate program node
+      (∀ {kind}, program.Reads kind → root.Reads kind) →
       A.rank i = n → A.Occurs i → sys.kind q = some tag →
       i.forward.context.row = some r → node.val.leaf? = none →
       (program.needsCandidate = true → r.query.validCandidate m l K N = true) →
@@ -8794,7 +8842,7 @@ theorem system_rowArithmetic_value (rate : ℕ) {a : α} {ι : Type}
         (.inr (NumCtx.dig (digits program) ⟨node.val, call.place, 0⟩), state) := by
     induction n using Nat.strong_induction_on with
     | _ n ih =>
-      intro program node call index waiting q i tag hn hi hk hrow hleaf hvalid hplace
+      intro program node call index waiting q i tag hreads hn hi hk hrow hleaf hvalid hplace
       have hcall : i.signalRead = call := by cases index <;> rfl
       have hkindA := (A.kind_eq q waiting hi.1).symm.trans hk
       apply A.value_eq_of_runsTo hi hkindA hstate
@@ -8833,6 +8881,7 @@ theorem system_rowArithmetic_value (rate : ℕ) {a : α} {ι : Type}
         have evaluate (sub : RowExprProgram) (next : sub.expr.ScheduledNode)
             (he : target.1 = .expression ⟨sub, next⟩)
             (hne : next.val.leaf? = none)
+            (hsub : ∀ {kind}, sub.Reads kind → root.Reads kind)
             (hneed : sub.needsCandidate = true → program.needsCandidate = true) :
             A.value child state =
               (.inr (NumCtx.dig (digits sub) ⟨next.val, operand.place, 0⟩), state) := by
@@ -8848,7 +8897,7 @@ theorem system_rowArithmetic_value (rate : ℕ) {a : α} {ι : Type}
             omega
           exact hp.symm ▸
             ih (A.rank child) (hn ▸ hlt) sub next childCall none (frame :: waiting)
-              (hp ▸ rfl) (hp ▸ hc) rfl (hp ▸ hrow') hne (hvalid ∘ hneed) hb
+              hsub (hp ▸ rfl) (hp ▸ hc) rfl (hp ▸ hrow') hne (hvalid ∘ hneed) hb
         have hout : node.val.outer operand.slot call.place 0 = 0 :=
           program.shape.1.outer_eq_zero node.property operand.slot call.place 0
         simp only [ScheduledNode.answer, OperandCall.context, hout,
@@ -8858,13 +8907,10 @@ theorem system_rowArithmetic_value (rate : ℕ) {a : α} {ι : Type}
         | none =>
           have he : target.1 = .expression ⟨program, operand.node⟩ := by
             simp only [target, expressionTarget, hdest, Option.elim_none]
-          rw [evaluate program operand.node he hdest id]
+          rw [evaluate program operand.node he hdest hreads id]
           rfl
         | some label =>
-          obtain ⟨expr, hexpr, _⟩ := expressionNode_main program operand.node
-          have hnode : operand.node.val = .main (.leaf label) := by
-            cases expr <;> simp_all [NumNode.leaf?]
-          rw [hnode, NumCtx.dig_leaf]
+          rw [expressionNode_eq_leaf program operand.node hdest, NumCtx.dig_leaf]
           have ht : target = expressionLeaf program label := by
             simp only [target, expressionTarget, hdest, Option.elim_some]
           have hspec := expressionLeaf_operand x floor positions capacity K count y program label
@@ -8879,7 +8925,8 @@ theorem system_rowArithmetic_value (rate : ℕ) {a : α} {ι : Type}
               change NumCtx.dig (digits sub) ⟨next.val, operand.place, 0⟩ =
                 digits program label operand.place at hdigit
               rw [← hdigit]
-              exact evaluate sub next he hnext hneed
+              exact evaluate sub next he hnext
+                (fun h => hreads (.nested label ((congrArg Prod.fst ht).symm.trans he) h)) hneed
             · have hatom : (target.1 = .input → program.needsCandidate = true) ∧
                   rowOperandDigit x floor positions capacity K count y target.1 target.2
                     operand.place = some (digits program label operand.place) := by
@@ -8897,12 +8944,183 @@ theorem system_rowArithmetic_value (rate : ℕ) {a : α} {ι : Type}
                 exact arithmetic_zero_value F m l K N b ηBits rounds p widths hw hwidth init hinit
                   depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
                   rate A (frame :: waiting) _ state hc hstate (.inr ⟨_, hrq⟩)
-              · exact hreadAtom target.1 childCall (frame :: waiting) _
-                  hc hrow' (hvalid ∘ hatom.1) hbound hz hatom.2
+              · have hused : program.Reads target.1 :=
+                  (congrArg Prod.fst ht).symm ▸ RowExprProgram.Reads.leaf label
+                exact hreadAtom target.1 childCall (frame :: waiting) _
+                  (hreads hused) hc hrow' (hvalid ∘ hatom.1) hbound hz hatom.2
           rw [hv]
           rfl
-  intro program node call index waiting q i tag
-  exact run (A.rank i) program node call index waiting rfl
+  intro node call index waiting q i tag
+  exact run (A.rank i) root node call index waiting (fun h => h) rfl
+
+
+private theorem system_rankOperand_value (rate : ℕ) {a : α} {ι : Type}
+    (threshold : Bool) (place : ℕ) (x : RetentionInputDigits ι) (positions : ℕ → Option ι)
+    (r : Row m) (state : ℕ × VertexMemory) :
+    let sys := system (P) l N rate readOperand hoperand
+    let index := r.query.ordinal
+    let q : Route K := rankOperandRoute threshold index place
+    ∀ (A : sys.Meaning a) (waiting : List sys.Frame),
+      let i := sys.par ((q, waiting), a)
+      A.Inv state → A.Occurs i → i.forward.context.row = some r →
+      r.query.validCandidate m l K N = true →
+      rankReadBound m l N rate threshold 0 place r.slack →
+      (∀ stack : List sys.Frame,
+        let child := sys.par ((rankRepresentative K, stack), a)
+        A.Occurs child → child.forward.context.row = some r →
+        A.value child state = (.inl (.inr (.inr (positions index).isSome)), state)) →
+      (∀ {y}, positions index = some y → ∀ (read : RowSignalRead) (stack : List sys.Frame),
+        let child := sys.par ((.inr (.inr (.inl .input, read)), stack), a)
+        A.Occurs child → child.forward.context.row = some r →
+        read.place + descriptorSumWidth m l N r.slack + 8 ≤ rate * r.slack →
+        A.value child state = (.inr (x.entry y read.signal read.place), state)) →
+      A.value i state = (.inr (x.groupRankOperand threshold positions index place), state) := by
+  intro sys index q A waiting i hstate hi hrow hvalid hplace hrep hinput
+  let tag := rankOperandKind (P) (hread := hoperand) l N rate threshold
+  have hk : A.kind i = some tag := (A.kind_eq q waiting hi.1).symm.trans rfl
+  have savedCall {z : (sys.proc tag).Z} {req : Route K} (hs : (sys.proc tag).Saves i z req) :
+      let frame : sys.Frame := (q, some ⟨tag, z⟩)
+      let child := sys.par ((req, frame :: waiting), a)
+      A.step i req = child ∧ A.Occurs child := by
+    intro frame child
+    have he : child = A.step i req := A.par_cons req frame waiting
+    exact ⟨he.symm, he.symm ▸ (hi.call hk hs).1⟩
+  let digit := x.groupRankOperand threshold positions index place
+  have hmask : (if (positions index).isSome then digit else zeroDig) = digit := by
+    cases hp : positions index
+    · cases threshold <;> simp [digit, RetentionInputDigits.groupRankOperand,
+        RetentionInputDigits.rankOperand, RetentionInputDigits.firstRankOperand, hp]
+    · rfl
+  apply A.value_eq_of_runsTo hi hk hstate
+  change (sys.proc tag).RunsTo i (fun req => A.value (A.step i req))
+    ((sys.proc tag).start i, none) state (.inr digit, state)
+  rw [← hmask]
+  refine system_rankOperand_runsTo (P) (hread := hoperand) l N rate threshold index ⟨0, place⟩
+    a waiting state (fun req => A.value (A.step i req)) (positions index).isSome digit
+    hrow hplace hvalid ?_ ?_ ?_
+  · intro z hs
+    obtain ⟨he, hc⟩ := savedCall hs
+    rw [he]
+    exact hrep _ hc hrow
+  · intro z hs
+    obtain ⟨he, hc⟩ := savedCall hs
+    rw [he]
+    have h := arithmetic_zero_value F m l K N b ηBits rounds p widths hw hwidth init hinit
+      depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+      rate A _ _ state hc hstate (.inl rfl)
+    exact congrArg Prod.snd h
+  · intro hp z hs
+    obtain ⟨y, hy⟩ := Option.isSome_iff_exists.mp hp
+    obtain ⟨he, hc⟩ := savedCall hs
+    rw [he]
+    cases threshold with
+    | false =>
+        have hb : place + descriptorSumWidth m l N r.slack + 8 ≤ rate * r.slack := by
+          simpa only [rankReadBound, rankSizeReserve, Bool.false_eq_true, ↓reduceIte,
+            Nat.add_zero, Nat.add_assoc] using hplace
+        have h := hinput hy ⟨0, place⟩ _ hc hrow hb
+        rw [show rankDigitRoute (K := K) false place =
+          .inr (.inr (.inl .input, ⟨0, place⟩)) from rfl]
+        simpa only [digit, RetentionInputDigits.groupRankOperand, Bool.false_eq_true, ↓reduceIte,
+          RetentionInputDigits.firstRankOperand, hy, Option.elim_some] using h
+    | true =>
+        let size := RowExprProgram.size false
+        have hb : place + size.root.2.val.depth * gapBound size.expr +
+            (descriptorSumWidth m l N r.slack + 8 + size.reserve) ≤ rate * r.slack := by
+          change place + 0 + size.root.2.val.depth * gapBound size.expr +
+            (descriptorSumWidth m l N r.slack + 8) ≤ rate * r.slack at hplace
+          simpa only [Nat.add_zero, size, RowExprProgram.reserve] using hplace
+        have h := system_rowArithmetic_value F m l K N b ηBits rounds p widths hw hwidth init hinit
+          depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+          rate x positions y r state size A hstate (by
+            intro mode operand stack result arg hused ha hrow' _ hbudget _ hresult
+            have hok := hused.size_eq_input
+            subst mode
+            have heq : x.entry y operand.signal operand.place = result := Option.some.inj hresult
+            rw [← heq]
+            exact hinput hy operand stack ha hrow' (by
+              simpa only [RowReadKind.reserve, Nat.add_zero, Nat.add_assoc] using hbudget))
+          size.root.2 ⟨0, place⟩ none _ hc rfl hrow size.root_nonleaf (fun _ => hvalid) hb
+        rw [show rankDigitRoute (K := K) true place =
+          expressionRoute size size.root.2 ⟨0, place⟩ none from rfl]
+        have hdigit : digit = NumCtx.dig (x.entry y) ⟨size.root.2.val, place, 0⟩ := by
+          simp only [digit, RetentionInputDigits.groupRankOperand, ↓reduceIte,
+            RetentionInputDigits.rankOperand, hy, Option.elim_some]
+          rfl
+        rw [hdigit]
+        exact h
+
+/-- The shared-stack rank scan returns the normalized rank of the canonical guarded
+streams. The scan installs each raw index before its representative and input reads.
+An absent representative contributes zero and needs no input read. -/
+theorem system_groupRank_value (rate : ℕ) {a : α} {ι : Type}
+    (threshold : Bool) (call : RowSignalRead) (x : RetentionInputDigits ι)
+    (positions : ℕ → Option ι) (r : Row m) (state : ℕ × VertexMemory)
+    (hnorm : ∀ y i, |streamVal (fun t => (x.entry y i t).val)| ≤ 1) :
+    let sys := system (P) l N rate readOperand hoperand
+    let q : Route K := .inr (.inr (.inl (.groupRank threshold), call))
+    let par := descriptorGroupRankParams m l K N threshold r.query call.place
+    ∀ (A : sys.Meaning a) (waiting : List sys.Frame),
+      let i := sys.par ((q, waiting), a)
+      A.Inv state → A.Occurs i → i.forward.context.row = some r →
+      r.query.producingGroup < groups r.query.budget →
+      rankReadBound m l N rate threshold 4 call.place r.slack →
+      (∀ (index : ℕ) (stack : List sys.Frame),
+        let target := {r with query := {r.query with ordinal := index}}
+        let child := sys.par ((.inl (.inl (.retention (.inl ()))), stack), a)
+        A.Occurs child → child.forward.context.row = some target →
+        target.query.validCandidate m l K N = true →
+        A.value child state = (.inl (.inr (.inr (positions index).isSome)), state)) →
+      (∀ (index : ℕ) {y}, positions index = some y →
+        ∀ (read : RowSignalRead) (stack : List sys.Frame),
+          let target := {r with query := {r.query with ordinal := index}}
+          let child := sys.par ((.inr (.inr (.inl .input, read)), stack), a)
+          A.Occurs child → child.forward.context.row = some target →
+          target.query.validCandidate m l K N = true →
+          read.place + descriptorSumWidth m l N r.slack + 8 ≤ rate * r.slack →
+          A.value child state = (.inr (x.entry y read.signal read.place), state)) →
+      A.value i state =
+        (.inr (rankDigits par.rank par.count (x.groupRankOperand threshold positions) call.place),
+          state) := by
+  intro sys q par A waiting i hstate hi hrow hrowGroup hplace hrep hinput
+  let tag := groupRankKind (P) (hread := hoperand) l N rate threshold
+  have hk : A.kind i = some tag := (A.kind_eq q waiting hi.1).symm.trans rfl
+  have hv : |Finset.kthLargest par.rank (Finset.range par.count) (fun c =>
+      streamVal (fun t => (x.groupRankOperand threshold positions c t).val))| ≤ 1 := by
+    rw [abs_of_nonneg Finset.kthLargest_nonneg]
+    exact Finset.kthLargest_le (by norm_num) fun c _ =>
+      (abs_le.mp (x.groupRankOperand_norm hnorm threshold positions c)).2
+  have savedCall {z : (sys.proc tag).Z} {req : Route K} (hs : (sys.proc tag).Saves i z req) :
+      let frame : sys.Frame := (q, some ⟨tag, z⟩)
+      let child := sys.par ((req, frame :: waiting), a)
+      A.step i req = child ∧ A.Occurs child := by
+    intro frame child
+    have he : child = A.step i req := A.par_cons req frame waiting
+    exact ⟨he.symm, he.symm ▸ (hi.call hk hs).1⟩
+  apply A.value_eq_of_runsTo hi hk hstate
+  refine system_groupRank_runsTo (P) (hread := hoperand) l N rate threshold call a waiting
+    state (fun q' => A.value (A.step i q')) (x.groupRankOperand threshold positions)
+    hrow hplace hrowGroup hv ?_ ?_
+  · intro z index place hs
+    obtain ⟨he, hc⟩ := savedCall hs
+    rw [he]
+    obtain ⟨ht, hvalid, htPlace⟩ :=
+      system_groupRank_operand_replay F m l K N b ηBits rounds p widths hw hwidth init hinit
+        depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+        rate threshold call index place a waiting z hrow hrowGroup hs
+    let target : Row m := {r with query := {r.query with ordinal := index}}
+    exact system_rankOperand_value F m l K N b ηBits rounds p widths hw hwidth init hinit
+      depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+      rate threshold place x positions target state A ((q, some ⟨tag, z⟩) :: waiting)
+      hstate hc ht hvalid htPlace
+      (fun stack hc ht => hrep index stack hc ht hvalid)
+      (fun hy read stack hc ht hb => hinput index hy read stack hc ht hvalid hb)
+  · intro z hs
+    obtain ⟨he, hc⟩ := savedCall hs
+    rw [he]
+    exact arithmetic_zero_value F m l K N b ηBits rounds p widths hw hwidth init hinit
+      depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+      rate A _ _ state hc hstate (.inl rfl)
 
 
 private def leafAt (rate : ℕ) (a : α)

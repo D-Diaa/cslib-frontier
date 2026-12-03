@@ -484,3 +484,11 @@ example (x : RetentionInputDigits ℕ) (floor : ℕ → Dig) (positions : ℕ �
       RowExprProgram.operandDigits x floor positions 2 1 4 7 (.entry 1) .quarterDefault t =
         zeroDig :=
   ⟨rfl, rfl, rfl⟩
+
+open Cslib.StreamArithmetic in
+-- A raw hole contributes zero at every place for either group rank.
+example (x : RetentionInputDigits ℕ) (positions : ℕ → Option ℕ) (c t : ℕ)
+    (hole : positions c = none) (threshold : Bool) :
+    x.groupRankOperand threshold positions c t = zeroDig := by
+  cases threshold <;> simp [RetentionInputDigits.groupRankOperand, RetentionInputDigits.rankOperand,
+    RetentionInputDigits.firstRankOperand, hole]

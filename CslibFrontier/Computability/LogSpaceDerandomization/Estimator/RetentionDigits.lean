@@ -199,7 +199,7 @@ variable {ι : Type} (x : RetentionInputDigits ι)
 
 /-- Digits of a candidate size in the input unit, or zero when it has no representative
 position. These are the operands of the rank. -/
-noncomputable def rankOperand (pos : ℕ → Option ι) (c t : ℕ) : Dig :=
+@[expose] noncomputable def rankOperand (pos : ℕ → Option ι) (c t : ℕ) : Dig :=
   (pos c).elim zeroDig fun y => NumCtx.dig (x.entry y) ⟨.main (retentionSizeExpr false), t, 0⟩
 
 /-- Digits of an entry size in twice the unit of the input signals. -/
@@ -220,8 +220,14 @@ noncomputable def rankOperand (pos : ℕ → Option ι) (c t : ℕ) : Dig :=
   NumCtx.dig (x.cutoffOperand floor pos k count) ⟨.main retentionThresholdExpr, t, 0⟩
 
 /-- Digits of a representative's first signal, with zero padding for missing positions. -/
-noncomputable def firstRankOperand (pos : ℕ → Option ι) (c t : ℕ) : Dig :=
+@[expose] noncomputable def firstRankOperand (pos : ℕ → Option ι) (c t : ℕ) : Dig :=
   (pos c).elim zeroDig fun y => x.entry y 0 t
+
+/-- The guarded operand of a group rank. The threshold ranks full sizes, and the default
+update ranks first coordinates. -/
+@[expose] noncomputable def groupRankOperand (threshold : Bool) (pos : ℕ → Option ι) :
+    ℕ → ℕ → Dig :=
+  if threshold then x.rankOperand pos else x.firstRankOperand pos
 
 /-- Digits of the cutoff in twice the unit of the input streams. -/
 noncomputable def cutoff (floor : ℕ → Dig) (pos : ℕ → Option ι) (k count t : ℕ) : Dig :=
@@ -263,6 +269,22 @@ private theorem rankOperand_value (pos : ℕ → Option ι) (c : ℕ) :
     change (streamVal fun t => (NumCtx.dig (x.entry y) ⟨.main sizeExpr, t, 0⟩).val) = _
     rw [NumExpr.streamVal_dig (x := x.entry y) (sizeExpr_valid (hentry y)), sizeExpr_eval]
 
+include hentry in
+/-- Each guarded rank operand is normalized when the input coordinates are normalized. -/
+theorem groupRankOperand_norm (threshold : Bool) (pos : ℕ → Option ι) (i : ℕ) :
+    |streamVal (fun t => (x.groupRankOperand threshold pos i t).val)| ≤ 1 := by
+  cases threshold
+  · simp only [groupRankOperand, Bool.false_eq_true, ↓reduceIte]
+    cases hp : pos i with
+    | none => simp [firstRankOperand, hp, streamVal, zeroDig]
+    | some y => simpa only [firstRankOperand, hp, Option.elim_some] using hentry y 0
+  · rw [groupRankOperand, ite_eq_left rfl, x.rankOperand_value hentry pos i]
+    cases hp : pos i with
+    | none => simp [PosList.guarded, hp]
+    | some y =>
+      simp only [PosList.guarded, hp, Option.elim_some, ← sizeExpr_eval]
+      exact NumExpr.abs_eval_le_one (sizeExpr_valid (hentry y))
+
 private theorem rank_stream_spec {U : ℝ} (hU : 0 < U) (k count : ℕ)
     (operand : ℕ → ℕ → Dig) (value : ℕ → ℝ)
     (hnorm : ∀ i < count, |streamVal (fun t => (operand i t).val)| ≤ 1)
@@ -297,13 +319,7 @@ private theorem threshold_expr_spec (floor : ℕ → Dig) {mask : Finset ι} {Δ
   let pos := X.repPos n j
   obtain ⟨hrankBound, hrank⟩ := rank_stream_spec hU (n j) (X.count n j) (x.rankOperand pos)
     (PosList.guarded pos (entrySize ∘ w))
-    (fun i _ => by
-      rw [x.rankOperand_value hentry pos i]
-      cases hp : pos i with
-      | none => simp [PosList.guarded, hp]
-      | some y =>
-        simp only [PosList.guarded, hp, Option.elim_some, ← sizeExpr_eval]
-        exact NumExpr.abs_eval_le_one (sizeExpr_valid (hentry y)))
+    (fun i _ => x.groupRankOperand_norm hentry true pos i)
     (fun i _ => by
       rw [x.rankOperand_value hentry pos i]
       cases hp : pos i with
@@ -348,10 +364,7 @@ theorem firstRankDigits_spec (pos : ℕ → Option ι) (k count : ℕ) :
     |val| ≤ 1 ∧ U * val = Finset.kthLargest k (Finset.range count)
       (PosList.guarded pos (fun y => w y 0)) := by
   apply rank_stream_spec hU
-  · intro i _
-    cases hp : pos i with
-    | none => simp [firstRankOperand, hp, streamVal, zeroDig]
-    | some y => simpa only [firstRankOperand, hp, Option.elim_some] using hentry y 0
+  · exact fun i _ => x.groupRankOperand_norm hentry false pos i
   · intro i _
     cases hp : pos i with
     | none => simp [firstRankOperand, PosList.guarded, hp, streamVal, zeroDig]
