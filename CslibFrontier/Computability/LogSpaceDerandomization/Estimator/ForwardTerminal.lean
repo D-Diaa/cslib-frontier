@@ -2390,7 +2390,7 @@ theorem run_ordinalProc (m walk K N : ℕ) (q : KeptVisitInput) (f : TerminalFra
 
 /-- Replay an ordinal scan's request in the selected producing group, then count
 that group's retained raw candidates. The no-op does not enter a group. -/
-def ordinalRetentionReply {S : Type} (m walk K N : ℕ) (q : KeptVisitInput)
+@[expose] def ordinalRetentionReply {S : Type} (m walk K N : ℕ) (q : KeptVisitInput)
     (read : OrdinalRequest → Option ℕ → S → Bool × S)
     (req : Option OrdinalRequest) (s : S) : Option ℕ × S :=
   req.elim (none, s) fun r =>
@@ -14234,14 +14234,15 @@ private noncomputable def previousOrdinalProc (m K : ℕ) :
 
 /-- Read a clamped digit after selecting an ordinal or default. The current-group flag
 keeps the producing group and changes only the retained ordinal when one is supplied. -/
-def clampedReadRoute (ordinal : Option ℕ) (call : RowSignalRead)
+@[expose] def clampedReadRoute (ordinal : Option ℕ) (call : RowSignalRead)
     (currentGroup : Bool := false) : Route K :=
   match currentGroup with
   | false => .inr (.inr (.inr (.inl ordinal), call))
   | true => .inr (.inr
       (ordinal.elim (.inl .currentDefault) (fun i => .inr (.inr ⟨.currentClamp, i⟩)), call))
 
-private theorem budget_clampedReadRoute {γ : Type} {enc : γ ↪ List Bool} {S : γ → ℕ}
+/-- Build a clamped digit request within the space bounds of its address and place. -/
+theorem budget_clampedReadRoute {γ : Type} {enc : γ ↪ List Bool} {S : γ → ℕ}
     {ordinal : γ → Option ℕ} {call : γ → RowSignalRead}
     (ho : ComputableInSpace ordinal enc (encOption encNat) S)
     (hc : ComputableInSpace call enc encRowSignalRead S) (currentGroup : Bool := false) :
@@ -14872,10 +14873,11 @@ private theorem run_expressionController {S : Type} (m l K N rate : ℕ) (p : Ro
   rw [← show c = i.expressionContext l N rate p node from rfl, heq]
 
 /-- Enter the maximum of the clamped default and retained statistic, or the statistic itself. -/
-def finalRankRoute (statistic : Bool) (place : ℕ) : Route K :=
+@[expose] def finalRankRoute (statistic : Bool) (place : ℕ) : Route K :=
   .inr (.inr (.inl (.finalRank statistic), ⟨0, place⟩))
 
-private theorem budget_finalRankRoute {γ : Type} {e : γ ↪ List Bool} {S : γ → ℕ}
+/-- Build a padded-rank request within the space bound of its digit place. -/
+theorem budget_finalRankRoute {γ : Type} {e : γ ↪ List Bool} {S : γ → ℕ}
     {place : γ → ℕ} (statistic : Bool) (h : ComputableInSpace place e encNat S) :
     ComputableInSpace (fun x => finalRankRoute (K := K) statistic (place x))
       e (encRoute K) S :=

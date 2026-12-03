@@ -359,6 +359,262 @@ theorem retainedScoreProc_saves (m walk capacity N K : ℕ) (c : RowAccessClass)
             dsimp only at hreq ⊢
             omega
 
+/-- Use the ordinal evaluator's shared routes for retention and exposure. The outer
+right tag carries the retained ordinal for the subsequent score digit read. -/
+abbrev RoutedScoreRequest (capacity : ℕ) :=
+  ContributionStack.OrdinalStack.Request capacity ⊕ ℕ
+
+/-- Tag a shared evaluator request separately from a binary score ordinal. -/
+noncomputable abbrev encRoutedScoreRequest (capacity : ℕ) :
+    RoutedScoreRequest capacity ↪ List Bool :=
+  encSum (ContributionStack.OrdinalStack.encRequest capacity) encNat
+
+/-- Evaluate exposure in the recovered source's selected row. Rank requests read the
+padded maximum of that row, which is independent of the retained entry ordinal. -/
+def exposureRoute {capacity : ℕ} (ordinal : ℕ) (operand : Option (Bool × ℕ)) :
+    ContributionStack.Route capacity :=
+  operand.elim (.inl (.inr none)) fun (rank, place) =>
+    if rank then ContributionStack.finalRankRoute false place
+    else ContributionStack.clampedReadRoute (some ordinal) ⟨0, place⟩ true
+
+private theorem exposureRoute_space (capacity : ℕ) :
+    ComputableInSpace (fun x : ℕ × Option (Bool × ℕ) => exposureRoute x.1 x.2)
+      (encPair encNat encNumReq) (ContributionStack.encRoute capacity)
+      fun x => (encPair encNat encNumReq x).length := by
+  let e := encPair encBool encNat
+  have j := (snd encNat e).snd'
+  have rank := ContributionStack.budget_finalRankRoute (K := capacity) false j
+  have entry := ContributionStack.budget_clampedReadRoute (K := capacity)
+    (budget_optionSome (fst encNat e))
+    (ContributionStack.encRowSignalRead_mk_budget (budget_const 0) j)
+    (currentGroup := true)
+  exact optionElimSnd (budget_const (.inl (.inr none)))
+    (budget_ite (snd encNat e).fst' rank entry)
+
+/-- Install score-reader subcalls on the shared ordinal evaluator. The score digit
+itself is requested only after both finite exposure tests have passed. -/
+def retainedScoreRoute {capacity : ℕ} : RetainedScoreRequest → RoutedScoreRequest capacity
+  | .idle => .inl (.inr (.inr (.inl (.inr none))))
+  | .retention r => .inl (.inr (.inl r))
+  | .exposure i r => .inl (.inr (.inr (exposureRoute i r)))
+  | .digit i => .inr i
+
+private theorem retainedScoreRoute_space (capacity : ℕ) :
+    ComputableInSpace (retainedScoreRoute (capacity := capacity)) encRetainedScoreRequest
+      (encRoutedScoreRequest capacity) fun q => (encRetainedScoreRequest q).length := by
+  let e := encRoutedScoreRequest capacity
+  let route := ContributionStack.encRoute capacity
+  let retention := budget_sumInl (encC := encNat) (budget_sumInr (encB := encUnit)
+    (budget_sumInl (encC := route) (budget_id (enc := encOption encOrdinalRequest) (.refl _))))
+  let exposure := budget_sumInl (encC := encNat) (budget_sumInr (encB := encUnit)
+    (budget_sumInr (encB := encOption encOrdinalRequest) (exposureRoute_space capacity)))
+  let digit := budget_sumInr (encB := ContributionStack.OrdinalStack.encRequest capacity)
+    (budget_id (enc := encNat) (.refl _))
+  let idle := budget_const (encIn := encUnit) (encB := e) (Bs := fun u => (encUnit u).length)
+    (.inl (.inr (.inr (.inl (.inr none)))))
+  have h := sumElim idle
+    (sumElim retention (sumElim exposure digit))
+  refine (h.of_encIn_eq encRetainedScoreRequest_toSum (fun _ => rfl)).of_enc_eq ?_
+  intro q
+  cases q <;> rfl
+
+private def routedScoreAnswer {capacity : ℕ} :
+    ContributionStack.OrdinalStack.Reply capacity → Option ℕ ⊕ Dig
+  | .inr (.inl ordinal) => .inl ordinal
+  | .inr (.inr (.inr digit)) => .inr digit
+  | _ => .inr zeroDig
+
+private theorem routedScoreAnswer_space (capacity : ℕ) :
+    ComputableInSpace (routedScoreAnswer (capacity := capacity))
+      (ContributionStack.OrdinalStack.encReply capacity) encRetainedScoreReply
+      fun x => (ContributionStack.OrdinalStack.encReply capacity x).length :=
+  (sumElim (budget_const (encIn := encBool) (.inr zeroDig))
+    (sumElim (budget_sumInl (budget_id (enc := encOption encNat) (.refl _)))
+      (sumElim
+        (budget_const (encIn := encFinite (DescriptorTerminal.Reply capacity)) (.inr zeroDig))
+        (budget_sumInr (budget_id (enc := encDig) (.refl _)))))).of_enc_eq
+    fun x => by rcases x with b | i | r | d <;> rfl
+
+/-- Resolve and expose a retained source with the existing arithmetic procedures on
+its selected row. The path's port alphabet and the row's capacity can differ. -/
+noncomputable def routedRetainedScoreProc (m walk capacity N K : ℕ) (c : RowAccessClass)
+    (θ : ℝ) (b precision : ℕ) :
+    Proc (encRetainedSourceInput K) (encRoutedScoreRequest capacity)
+      (ContributionStack.OrdinalStack.encReply capacity) encDig :=
+  let p := retainedScoreProc m walk capacity N K c θ b precision
+  let ask := budget_comp_linear (retainedScoreRoute_space capacity)
+    (snd (encRetainedSourceInput K) encRetainedScoreRequest)
+  ((p.mapAsk (retainedScoreRoute ∘ Prod.snd) ask).mapAns routedScoreAnswer
+    (routedScoreAnswer_space capacity))
+
+open Classical in
+/-- The routed score reader uses the clamped first coordinate and the padded row rank
+at a recovered source. The ordinal and row calls return their prescribed replies and
+restore the registers; the score read is skipped when the finite margin test fails. -/
+theorem routedRetainedScoreProc_runsTo {S ι : Type} {K : ℕ} (m walk capacity N : ℕ)
+    (q : KeptVisitInput) (k : Node K) (c : RowAccessClass) {θ : ℝ} (hθ : 0 ≤ θ)
+    (b precision : ℕ) (s : S) (keep : ℕ → ℕ → Bool) (x : RetentionInputDigits ι)
+    (pos : ℕ → Option ι) (value : ℕ → Dig)
+    (oracle :
+      RoutedScoreRequest capacity → S → ContributionStack.OrdinalStack.Reply capacity × S)
+    (hgroup : ∀ r, oracle (.inl (.inr (.inl r))) s =
+      (ordinalRetentionReply m walk capacity N q
+        (fun req i live => (i.elim false (keep (q.producingGroup - req.lag)), live)) r s).map
+          (fun answer => .inr (.inl answer)) id)
+    (hidle : oracle (.inl (.inr (.inr (.inl (.inr none))))) s = (.inr (.inr (.inr zeroDig)), s))
+    (hentry : ∀ i < compatibleCapacity capacity 1 0, ∀ j ≤ precision,
+      oracle (.inl (.inr (.inr (ContributionStack.clampedReadRoute (some i) ⟨0, j⟩ true)))) s =
+        (.inr (.inr (.inr (x.firstRankOperand pos i j))), s))
+    (hrank : ∀ j ≤ precision,
+      oracle (.inl (.inr (.inr (ContributionStack.finalRankRoute false j)))) s =
+        let digit := x.finalRankDigits pos capacity (compatibleCapacity capacity 1 0) j
+        (.inr (.inr (.inr digit)), s))
+    (hvalue : ∀ i < compatibleCapacity capacity 1 0,
+      oracle (.inr i) s = (.inr (.inr (.inr (value i))), s)) :
+    let p := routedRetainedScoreProc m walk capacity N K c θ b precision
+    let cap := compatibleCapacity capacity 1 0
+    let resolved := retainedOrdinal m walk capacity N q k keep
+    let ordinal := if resolved.getD cap < cap then resolved else none
+    let U : ℝ := 2 ^ (b + 3)
+    p.raw.RunsTo (q, k) oracle (p.start (q, k), none) s
+      (ordinal.elim zeroDig (fun i => if c.Admits θ
+        (U * streamPrefix (fun j => (x.firstRankOperand pos i j).val) precision)
+        (U * streamPrefix (fun j => (x.finalRankDigits pos capacity cap j).val) precision)
+        then value i else zeroDig), s) := by
+  intro p cap resolved ordinal U
+  let base := retainedScoreProc m walk capacity N K c θ b precision
+  let digits (i : ℕ) (rank : Bool) (j : ℕ) :=
+    if rank then x.finalRankDigits pos capacity cap j else x.firstRankOperand pos i j
+  let retention (req : OrdinalRequest) (i : Option ℕ) (live : S) :=
+    (i.elim false (keep (q.producingGroup - req.lag)), live)
+  let operand (i : ℕ) (req : Option (Bool × ℕ)) (live : S) :=
+    (req.elim zeroDig (fun (rank, j) => digits i rank j), live)
+  let read (r : RoutedScoreRequest capacity) (live : S) := (oracle r live).map routedScoreAnswer id
+  let original (r : RetainedScoreRequest) := read (retainedScoreRoute r)
+  let model := retainedScoreOracle m walk capacity N q retention operand
+    (fun i live => (value i, live))
+  let target := (ordinal.elim zeroDig (fun i => if c.Admits θ
+    (U * streamPrefix (fun j => (x.firstRankOperand pos i j).val) precision)
+    (U * streamPrefix (fun j => (x.finalRankDigits pos capacity cap j).val) precision)
+    then value i else zeroDig), s)
+  have he : (base.script (q, k)).run model s = target := by
+    simpa only [digits, Bool.false_eq_true, ↓reduceIte] using
+      run_retainedScoreProc m walk capacity N q k c hθ b precision s keep retention operand
+        (fun i live => (value i, live)) digits value (fun _ => rfl) (fun _ _ _ => rfl)
+        (fun _ => rfl) (fun _ _ _ _ => rfl) (fun _ => rfl)
+  have run := base.runsTo_raw (q, k) model s
+  rw [he] at run
+  obtain ⟨_, hsave⟩ := retainedScoreProc_saves m walk capacity N K c θ b precision
+  have run' := (run.congr (Inv := (· = s)) (oracle' := original) ?_ rfl).1
+  · have hs : (base.script (q, k)).run original s = target :=
+      (base.runsTo_raw (q, k) original s).unique run'
+    have hp : (p.script (q, k)).run oracle s = target := by
+      simp only [p, routedRetainedScoreProc]
+      rw [Proc.run_mapAns _ _ (oracle := read) (fun _ _ => rfl)]
+      change (((base.script (q, k)).mapAsk retainedScoreRoute).run read s) = _
+      rw [Proc.run_mapAsk retainedScoreRoute _ (oracle := original) (fun _ _ => rfl), hs]
+    change p.raw.RunsTo (q, k) oracle (p.start (q, k), none) s target
+    rw [← hp]
+    exact p.runsTo_raw (q, k) oracle s
+  · intro z req live hf hs
+    subst live
+    have hb := hsave hf
+    refine ⟨?_, ?_⟩
+    · cases req with
+      | idle => simp [original, read, model, retainedScoreRoute, retainedScoreOracle, hidle,
+          routedScoreAnswer]
+      | retention r =>
+        simp only [original, read, model, retainedScoreRoute, retainedScoreOracle, hgroup r,
+          retention]
+        generalize ordinalRetentionReply m walk capacity N q _ r s = answer
+        cases answer
+        rfl
+      | exposure i r =>
+        obtain ⟨hi, hrequest, _⟩ := hb
+        rcases hrequest with rfl | ⟨rank, j, hj, rfl⟩
+        · simp [original, read, model, retainedScoreRoute, retainedScoreOracle, exposureRoute,
+            operand, hidle, routedScoreAnswer]
+        · cases rank
+          · simp [original, read, model, retainedScoreRoute, retainedScoreOracle, exposureRoute,
+              operand, digits, hentry i hi j hj, routedScoreAnswer]
+          · simp [original, read, model, retainedScoreRoute, retainedScoreOracle, exposureRoute,
+              operand, digits, hrank j hj, routedScoreAnswer, cap]
+      | digit i =>
+        obtain ⟨hi, _⟩ := hb
+        simp [original, read, model, retainedScoreRoute, retainedScoreOracle, hvalue i hi,
+          routedScoreAnswer]
+    · cases req with
+      | retention r =>
+        change (ordinalRetentionReply m walk capacity N q retention r s).2 = s
+        unfold ordinalRetentionReply
+        cases r with
+        | none => rfl
+        | some req =>
+          change (((descriptorKeptOrdinalProc m walk capacity N).script (req.replay q)).run
+            (retention req) s).2 = s
+          rw [run_descriptorKeptOrdinalProc m walk capacity N (req.replay q) (retention req) s
+            (keep (q.producingGroup - req.lag)) rfl (fun _ _ => rfl)]
+      | idle | exposure | digit => rfl
+
+/-- Translating the exposure and ordinal requests preserves their local space bounds.
+A group scan uses the slack of its replayed group. An exposure or score read uses a
+fixed frame allowance determined by the row capacity and exposure precision. -/
+theorem routedRetainedScoreProc_saves (m walk capacity N K : ℕ) (c : RowAccessClass) (θ : ℝ)
+    (b precision : ℕ) :
+    let p := routedRetainedScoreProc m walk capacity N K c θ b precision
+    ∃ C : ℕ, ∀ {q : KeptVisitInput} {k : Node K} {z : p.Z}
+      {req : RoutedScoreRequest capacity},
+      p.Saves (q, k) z req →
+      ∃ source : RetainedScoreRequest, req = retainedScoreRoute source ∧
+        let charge := (p.enc z).length + 2 * (encRoutedScoreRequest capacity req).length + 1
+        match source with
+        | .retention r =>
+          ∃ f, retainedAddress k = some f ∧ ∃ lag ≤ f.groupLag,
+            (r = none ∨ ∃ i, r = some ⟨lag, i⟩ ∧
+              ((⟨lag, i⟩ : OrdinalRequest).replay q).validCandidate
+                m walk capacity N = true) ∧
+            charge ≤ C * dyadicSlack (groups q.budget) (q.producingGroup - lag)
+        | .idle => charge ≤ C
+        | .exposure i r =>
+          i < compatibleCapacity capacity 1 0 ∧
+            (r = none ∨ ∃ k j, j ≤ precision ∧ r = some (k, j)) ∧ charge ≤ C
+        | .digit i => i < compatibleCapacity capacity 1 0 ∧ charge ≤ C := by
+  intro p
+  let base := retainedScoreProc m walk capacity N K c θ b precision
+  obtain ⟨B, hB⟩ := retainedScoreProc_saves m walk capacity N K c θ b precision
+  obtain ⟨D, hD⟩ := (retainedScoreRoute_space capacity).length_le
+  let C := (2 * D + 1) * B
+  refine ⟨C, fun {q k z req} hs => ?_⟩
+  change ∃ r, base.Saves (q, k) z r ∧ req = retainedScoreRoute r at hs
+  obtain ⟨r, hr, rfl⟩ := hs
+  refine ⟨r, rfl, ?_⟩
+  have hbase := hB hr
+  let charge := (p.enc z).length +
+    2 * (encRoutedScoreRequest capacity (retainedScoreRoute r)).length + 1
+  have htrans (d : ℕ)
+      (h : (base.enc z).length + (encRetainedScoreRequest r).length + 1 ≤ B * d) :
+      charge ≤ C * d := by
+    have hb : (encRetainedScoreRequest r).length + 1 ≤ B * d := by omega
+    have hd : (encRoutedScoreRequest capacity (retainedScoreRoute r)).length ≤ D * (B * d) :=
+      (hD r).trans (Nat.mul_le_mul_left D hb)
+    change (base.enc z).length +
+      2 * (encRoutedScoreRequest capacity (retainedScoreRoute r)).length + 1 ≤ C * d
+    simp only [C, Nat.add_mul, Nat.one_mul, Nat.mul_assoc]
+    omega
+  cases r with
+  | idle => simpa only [Nat.mul_one] using htrans 1 (by simpa only [Nat.mul_one] using hbase)
+  | retention r =>
+    obtain ⟨f, hf, lag, hlag, hv, hl⟩ := hbase
+    exact ⟨f, hf, lag, hlag, hv, htrans _ hl⟩
+  | exposure i r =>
+    obtain ⟨hi, hrequest, hl⟩ := hbase
+    exact ⟨hi, hrequest, by simpa only [Nat.mul_one] using htrans 1 (by
+      simpa only [Nat.mul_one] using hl)⟩
+  | digit i =>
+    obtain ⟨hi, hl⟩ := hbase
+    exact ⟨hi, by simpa only [Nat.mul_one] using htrans 1 (by
+      simpa only [Nat.mul_one] using hl)⟩
+
 end Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal.SourceTour
 
 end
