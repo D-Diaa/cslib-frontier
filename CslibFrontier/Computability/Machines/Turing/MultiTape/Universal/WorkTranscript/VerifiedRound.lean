@@ -290,7 +290,9 @@ public theorem exists_checkedTranscript :
           c.workTapeSymbols (timed.clock 4) = none →
           HoldsRegisterWords reserve c (verdictReserveWords (descLen d + 2) d.tapes) →
           let writer : MultiTapeCTM K Bool (State ⊕ Unit) := startAtCheck (timed.clock 3) body
-          let ports := reset.verdictTapes reserve (fun i => (hreserve i).2.1)
+          let ports := reset.verdictTapes reserve (fun i =>
+            let ⟨_, fresh, _, _⟩ := hreserve i
+            fresh)
           let verdict := checkTranscript ports
           let tm := writer.seq (ofDeterministic verdict)
           let writeTime := fuel * (clock d + 1) + 1
