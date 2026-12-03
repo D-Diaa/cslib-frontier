@@ -2348,3 +2348,44 @@ example (F : PairedTimeLayerFamily encUnit) (moves : PairedRowMotion 3 3) :
     ).guardSteps (fun _ => false)).marks true 5 (5, .motion (.complete [])) = [] := empty
   rw [height, empty'] at run
   exact run
+
+open ForwardTerminal Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
+  Cslib.Complexity SourceTour.GuardedMotion ContributionStack in
+-- After the traversal returns the record at lag one, resume at lag zero with
+-- the ordinal returned by the first group. The resulting port differs from the
+-- incoming port. The counter distinguishes both ordinal requests from no-ops.
+example :
+    let source : TerminalFrame := ⟨1, 0⟩
+    let eq := OrdinalStack.encRequest 3
+    let eb := OrdinalStack.encReply 3
+    let tour : RawProc (SourceTour.encNativePairedChild (m := 3) (K := 3))
+        (Stack.encCall eq 3) (Stack.encStackReply eb 3) (encOption encTerminalFrame) :=
+      { Z := Unit, enc := encUnit, start := fun _ => (), view := fun _ => .inr (some source)
+        Saves := fun _ _ _ => False, start_space := budget_const ()
+        view_space := budget_const
+          (encB := encProcViewOutput encUnit (Stack.encCall eq 3) (encOption encTerminalFrame))
+          (.inr (some source)) }
+    let child : SourceTour.PairedChild 3 3 :=
+      ⟨⟨storedBin, 7, fun _ => (fun _ => 0, fun _ => 0), 0⟩, false, 1, 11, 0⟩
+    let reply : Stack.Call (OrdinalStack.Request 3) 3 → ℕ →
+        Stack.StackReply (OrdinalStack.Reply 3) 3 × ℕ
+      | .inl (.inr (.inl (some r))), s =>
+        if r.lag = 1 then (.inl (.inr (.inl (some 0))), s + 1)
+        else if r.lag = 0 ∧ r.candidate = 0 then (.inl (.inr (.inl (some 2))), s + 10)
+        else (.inl (.inr (.inl none)), s)
+      | _, s => (.inl (.inr (.inl none)), s)
+    let k := Stack.backwardPortProc id (budget_id (.refl _)) some
+      (budget_optionSome (budget_id (.refl _))) 0 2 tour
+    k.RunsTo child reply (k.start child, none) 0 (.inl 2, 11) := by
+  intro source eq eb tour child reply k
+  have begins : tour.RunsTo child reply (tour.start child, none) 0 (some source, 0) := .ret rfl
+  refine Stack.backwardPortProc_runsTo id (budget_id (.refl _)) some
+    (budget_optionSome (budget_id (.refl _))) 0 2 tour child reply 0 0 11 (some source) (some 2)
+    begins ?_
+  let scan := TerminalFrame.ordinalProc 3 0 3 2
+  let query := child.context.query.getD ⟨0, 0, 0⟩
+  let oracle := fun r live =>
+    (reply (.inl (.inr (.inl r))) live).map (Stack.childGuardReply some) id
+  have hr := scan.runsTo_raw (query, source) oracle 0
+  have result : (scan.script (query, source)).run oracle 0 = (some 2, 11) := by decide
+  rwa [result] at hr

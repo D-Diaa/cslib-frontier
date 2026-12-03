@@ -2533,6 +2533,52 @@ theorem ordinalProc_saves (m walk K N : ℕ) :
     omega
   next => contradiction
 
+/-- Reconstruct the scan's parameters at a suspended group. The producing
+descriptor is needed to initialize the scan, and the saved lag suffices after that. -/
+def ordinalResumeInput (m walk K N : ℕ)
+    (q : KeptVisitInput) (z : (ordinalProc m walk K N).Z) : KeptVisitInput × TerminalFrame :=
+  (q, ⟨z.elim 0 (fun ((_, lag), _) => lag), 0⟩)
+
+/-- The resumed parameters use only the final row query and the lag in the scan frame. -/
+theorem ordinalResumeInput_space (m walk K N : ℕ) :
+    let k := ordinalProc m walk K N
+    let e := encPair encKeptVisitInput k.enc
+    ComputableInSpace (fun x => ordinalResumeInput m walk K N x.1 x.2)
+      e encOrdinalInput fun x => (e x).length := by
+  intro k e
+  have lag : ComputableInSpace (fun z : k.Z => z.elim 0 (fun ((_, lag), _) => lag))
+      k.enc encNat fun z => (k.enc z).length :=
+    optionElim 0 (fst (encPair (encOption encNat) encNat) (encOption encUnit)).snd'
+  have group := budget_comp_linear lag (snd encKeptVisitInput k.enc)
+  exact budget_prod (fst encKeptVisitInput k.enc)
+    (encTerminalFrame_mk_budget group (budget_const 0))
+
+/-- The scan resumes from its saved lag regardless of the initial descriptor and
+producing group. This lets a caller discard the descriptor before descending. -/
+theorem ordinalResumeInput_view (m walk K N : ℕ) (q : KeptVisitInput) (f : TerminalFrame)
+    {z : (ordinalProc m walk K N).Z} {prior : Option OrdinalRequest}
+    (h : (ordinalProc m walk K N).Saves (q, f) z prior) (answer : Option (Option ℕ)) :
+    let k := ordinalProc m walk K N
+    k.view (ordinalResumeInput m walk K N q z, z, answer) = k.view ((q, f), z, answer) := by
+  intro k
+  change (if ordinalAddressValid (q, f)
+    then (ordinalLoop m walk K N).Saves (q, f) z prior else False) at h
+  split at h
+  next hvalid =>
+    obtain ⟨hstart, hgroup⟩ : f.groupLag ≤ q.producingGroup ∧
+        q.producingGroup < groups q.budget := of_decide_eq_true hvalid
+    rcases h with ⟨acc, lag, phase, rfl, hlag, _, _⟩
+    have hl : lag ≤ q.producingGroup := by
+      have hh : lag < f.groupLag + 1 := List.mem_range.mp (List.mem_reverse.mp hlag)
+      omega
+    have hv : ordinalAddressValid (ordinalResumeInput m walk K N q
+        (some ((acc, lag), phase))) = true := decide_eq_true ⟨hl, hgroup⟩
+    simp only [k, ordinalProc, Proc.guard, hv, hvalid, ↓reduceIte]
+    cases phase with
+    | none => rfl
+    | some state => cases state; cases answer <;> rfl
+  next => contradiction
+
 end TerminalFrame
 
 /-- A candidate and its stack delimiter fit within its selected group's slack, including
