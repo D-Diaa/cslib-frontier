@@ -11958,6 +11958,7 @@ public import CslibFrontier.MachineLearning.OnlineLearning.RegretMatching
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.CoeffScheme
 public import CslibFrontier.Languages.Electrical.Scattering
 public import CslibFrontier.Computability.Circuit.Boolean.EvaluationTime
+public import CslibFrontier.Probability.LampChart.ChainLaw
 public import CslibFrontier.Foundations.Quantum.Algebra.SequentialDisturbance
 public import CslibFrontier.Foundations.Probability.IndependentSumNorm
 public import CslibFrontier.Computability.WordRAM.BoundedExec
@@ -12027,6 +12028,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.DuplicateFlags
 public import CslibFrontier.Computability.Machines.Turing.SingleTape.TM0WindowEncoding
 public import CslibFrontier.Computability.Complexity.Classes.FPAUS.Counting
 public import CslibFrontier.Foundations.Analysis.SignedDigitStream.Reciprocal
+public import CslibFrontier.Probability.LampChart.Reports
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Planar.Embedding.PolyTime.Serialization
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Contracting.LowerBound
 public import CslibFrontier.Computability.Circuit.Frontier.Layouts.Switched.EqMin
