@@ -33,14 +33,14 @@ theorem clampRange_last (b M : ℕ) : clampRange b M (groups M - 1) = (2 : ℝ) 
 
 /-- The clamped-row rank takes the maximum of the stored default and the rank of the
 listed first coordinates. -/
-def finalRankExpr : NumExpr Bool := .maximum (.leaf false) (.leaf true)
+@[expose] def finalRankExpr : NumExpr Bool := .maximum (.leaf false) (.leaf true)
 
 namespace RetentionInputDigits
 
 variable {ι : Type} (x : RetentionInputDigits ι)
 
 /-- The final rank reads the default and an order statistic of the listed positions. -/
-noncomputable def finalRankDigits (pos : ℕ → Option ι) (K count t : ℕ) : Dig :=
+@[expose] noncomputable def finalRankDigits (pos : ℕ → Option ι) (K count t : ℕ) : Dig :=
   let operand : Bool → ℕ → Dig := fun useRank =>
     if useRank then rankDigits K count (x.firstRankOperand pos) else x.oldDefault
   NumCtx.dig operand ⟨.main finalRankExpr, t, 0⟩

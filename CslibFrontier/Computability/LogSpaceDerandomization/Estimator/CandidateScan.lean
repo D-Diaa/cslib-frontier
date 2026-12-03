@@ -2346,10 +2346,70 @@ private theorem groupRankSome_space :
       encIndexedDigitRequest fun q => (encPair encNat encNat q).length :=
   budget_optionSome (budget_id (.refl _))
 
-private noncomputable def relativeRankProc :
+/-- Read a zero-padded rank with digit requests relative to the waiting caller's place. -/
+noncomputable def relativeRankProc :
     Proc encRankPar (encOption encIndexedDigitOffset) encDig encDig :=
   relativeDigitRequests (rankProc encDig groupRankSome_space)
     (encRankPar_place_budget (budget_id (.refl _)))
+
+/-- The relative rank procedure reads the prescribed operand streams and restores the state. -/
+theorem run_relativeRankProc (p : RankPar) {S : Type} (s : S) (x : ℕ → ℕ → Dig)
+    (oracle : Option IndexedDigitOffset → S → Dig × S)
+    (hread : ∀ i j, oracle (IndexedDigitOffset.ofRequest p.place (some (i, j))) s = (x i j, s))
+    (hidle : (oracle none s).2 = s)
+    (hv : |Finset.kthLargest p.rank (Finset.range p.count) (fun i =>
+      streamVal fun j => (x i j).val)| ≤ 1) :
+    (relativeRankProc.script p).run oracle s = (rankDigits p.rank p.count x p.place, s) := by
+  rw [relativeRankProc, run_relativeDigitRequests_encoded]
+  exact run_rankProc encDig groupRankSome_space hread hidle _ _ _ hv
+
+/-- Charge a relative rank request by the operand count and the distance released at the
+requested digit. Idle requests have no child whose place needs to be preserved. -/
+theorem relativeRankProc_saves {p : RankPar} {z : relativeRankProc.Z}
+    {r : Option IndexedDigitOffset} (hs : relativeRankProc.Saves p z r) :
+    let j := ((IndexedDigitOffset.decodeRequest p.place r).map Prod.snd).getD 0
+    (relativeRankProc.enc z).length + 2 * (encOption encIndexedDigitOffset r).length + 1 ≤
+        20 * (encNat p.count).length + 4 * (p.place + 4 - j) +
+          (4 * Nat.card Cmp + 2 * Nat.card Dig + 285) ∧
+      ∀ i j, IndexedDigitOffset.decodeRequest p.place r = some (i, j) →
+        i < p.count ∧ j ≤ p.place + 4 := by
+  obtain ⟨request, hs, rfl⟩ := hs
+  rw [IndexedDigitOffset.decodeRequest_ofRequest]
+  have hB (d : Dig) : (encDig d).length ≤ Nat.card Dig := (length_encFinite_lt d).le
+  rcases request with _ | ⟨i, j⟩
+  · have hframe := length_rankProc_frame_le encDig groupRankSome_space hB hs
+    have hplace := length_encNat_le_self (p.place + 4)
+    refine ⟨?_, fun _ _ h => by cases h⟩
+    change ((rankProc encDig groupRankSome_space).enc z).length +
+      2 * (encOption encIndexedDigitOffset none).length + 1 ≤
+      20 * (encNat p.count).length + 4 * (p.place + 4) + _
+    have hnone : (encOption encIndexedDigitOffset none).length = 0 := by
+      simp only [encOption_none, List.length_nil]
+    omega
+  · obtain ⟨hf, hj, hi⟩ := length_rankProc_le encDig groupRankSome_space hB hs
+    have hiLen : i.size ≤ (encNat p.count).length := by
+      rw [← length_encNat_eq_size]
+      exact length_encNat_mono hi.le
+    let d := p.place + 4 - j
+    change ((rankProc encDig groupRankSome_space).enc z).length ≤
+      16 * (encNat p.count).length + 2 * (encNat d).length +
+        4 * Nat.card Cmp + 2 * Nat.card Dig + 250 at hf
+    have hd := length_encNat_le_self d
+    have hdist : (d + 4).size ≤ d + 4 := by
+      rw [← length_encNat_eq_size]
+      exact length_encNat_le_self _
+    have hreq := IndexedDigitOffset.length_ofRequest p.place i j (d + 4) (by omega) (by
+      dsimp only [d]
+      omega)
+    refine ⟨?_, ?_⟩
+    · change ((rankProc encDig groupRankSome_space).enc z).length +
+        2 * (encOption encIndexedDigitOffset
+          (IndexedDigitOffset.ofRequest p.place (some (i, j)))).length + 1 ≤
+        20 * (encNat p.count).length + 4 * d + _
+      omega
+    · rintro a b h
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
+      exact ⟨hi, hj⟩
 
 /-- Rank the streams indexed by raw candidates in the current group. The caller supplies
 the representative guard as part of each operand stream and answers idle requests without
@@ -2371,9 +2431,8 @@ theorem run_descriptorGroupRankProc (m l K N : ℕ) (threshold : Bool) (q : Kept
     let p := descriptorGroupRankParams m l K N threshold q t
     ((descriptorGroupRankProc m l K N threshold).script (q, t)).run oracle s =
       (rankDigits p.rank p.count x t, s) := by
-  rw [descriptorGroupRankProc, Proc.script_comap, relativeRankProc,
-    run_relativeDigitRequests_encoded]
-  exact run_rankProc encDig groupRankSome_space hread hidle _ t _ hv
+  rw [descriptorGroupRankProc, Proc.script_comap]
+  exact run_relativeRankProc _ s x oracle hread hidle hv
 
 /-- Each rank call fits the group budget. A decoded operand request names an in-range
 raw candidate and can look ahead by four places. Idle requests carry only the frame cost. -/
@@ -2388,48 +2447,24 @@ theorem descriptorGroupRankProc_saves (m l K N rate : ℕ) (threshold : Bool) :
           i < descriptorCandidateCount m l K N (groups q.budget) q.producingGroup ∧
             j ≤ t + 4 := by
   obtain ⟨A, hA⟩ := length_encNat_le_of_le_descriptorCandidateCount m l K N
-  let tags := 4 * Nat.card Cmp + 2 * Nat.card Dig + 285
+  let constant := 4 * Nat.card Cmp + 2 * Nat.card Dig + 285
+  let tags := 4 * 4 + constant
   refine ⟨20 * A + 4 * rate + tags, fun {q t z r} hg ht hs => ?_⟩
   let p := descriptorGroupRankParams m l K N threshold q t
-  change ∃ request, (rankProc encDig groupRankSome_space).Saves p z request ∧
-    r = IndexedDigitOffset.ofRequest t request at hs
-  obtain ⟨request, hs, rfl⟩ := hs
+  obtain ⟨hframe, hindex⟩ := relativeRankProc_saves (p := p) (z := z) hs
   have hn : (encNat p.count).length ≤ A * q.slack := hA hg le_rfl
-  have hplace : (encNat (t + 4)).length ≤ rate * q.slack + 4 :=
-    (length_encNat_le_self _).trans (by omega)
-  have hframe := length_rankProc_frame_le encDig groupRankSome_space
-    (fun d => (length_encFinite_lt d).le) hs
-  change ((rankProc encDig groupRankSome_space).enc z).length ≤
-    16 * (encNat p.count).length + 2 * (encNat (t + 4)).length +
-      4 * Nat.card Cmp + 2 * Nat.card Dig + 250 at hframe
-  have htags : 4 * Nat.card Cmp + 2 * Nat.card Dig + 285 ≤ tags * q.slack :=
-    Nat.le_mul_of_pos_right tags q.slack_pos
-  have hrequest : (encOption encIndexedDigitOffset (IndexedDigitOffset.ofRequest t request)).length
-      ≤ 2 * (A * q.slack) + (rate * q.slack + 4) + 5 := by
-    rcases request with _ | ⟨i, j⟩
-    · exact Nat.zero_le _
-    · have hlen := length_rankProc_le encDig groupRankSome_space
-        (fun d => (length_encFinite_lt d).le) hs
-      have hj : j ≤ t + 4 := hlen.2.1
-      have hi : i < descriptorCandidateCount m l K N (groups q.budget) q.producingGroup :=
-        hlen.2.2
-      have hindex : i.size ≤ A * q.slack := by
-        rw [← length_encNat_eq_size]
-        exact hA hg hi.le
-      have hdist : (t + 4).size ≤ rate * q.slack + 4 := by
-        simpa only [length_encNat_eq_size] using hplace
-      have hb := IndexedDigitOffset.length_ofRequest t i j (t + 4) (by omega) (by omega)
-      omega
-  constructor
-  · change ((rankProc encDig groupRankSome_space).enc z).length +
-      2 * (encOption encIndexedDigitOffset (IndexedDigitOffset.ofRequest t request)).length +
-        1 ≤ _
-    rw [Nat.add_mul, Nat.add_mul, Nat.mul_assoc, Nat.mul_assoc]
-    omega
-  · intro i j h
-    rw [IndexedDigitOffset.decodeRequest_ofRequest] at h
-    subst request
-    exact (length_rankProc_le encDig groupRankSome_space
-      (fun d => (length_encFinite_lt d).le) hs).2.symm
+  have hd : p.place + 4 - ((IndexedDigitOffset.decodeRequest p.place r).map Prod.snd).getD 0 ≤
+      rate * q.slack + 4 := (Nat.sub_le _ _).trans (Nat.add_le_add_right ht _)
+  have htags : tags ≤ tags * q.slack := Nat.le_mul_of_pos_right tags q.slack_pos
+  refine ⟨hframe.trans ?_, hindex⟩
+  calc
+    _ ≤ 20 * (A * q.slack) + 4 * (rate * q.slack + 4) + constant :=
+      Nat.add_le_add_right (Nat.add_le_add (Nat.mul_le_mul_left 20 hn)
+        (Nat.mul_le_mul_left 4 hd)) _
+    _ = (20 * A + 4 * rate) * q.slack + tags := by
+      simp only [tags, Nat.mul_add, Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
+    _ ≤ (20 * A + 4 * rate) * q.slack + tags * q.slack :=
+      Nat.add_le_add_left htags _
+    _ = _ := by simp only [Nat.add_mul]
 
 end Matrix.HierarchyParams.H4RankEnvironment

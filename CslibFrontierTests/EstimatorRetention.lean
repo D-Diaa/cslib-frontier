@@ -7,6 +7,7 @@ import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.BinOutputDi
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ClampedEntry
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ClampedRowDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DetectorLineDigits
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.FinalRankProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetentionInputProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowAccess
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
@@ -27,6 +28,17 @@ example :
       x.lookup 2 7 1 2 = zeroDig ∧ x.lookup 2 4 0 3 = unitBitDigit 3 3 := by
   intro x
   simp [x, ClampedRowDigits.read, ClampedRowDigits.lookup, List.range_succ, List.find?]
+
+-- Either operand can supply the positive digit. Two zero operands give zero,
+-- and the read preserves the initial state in each case.
+example :
+    let input (positive : Option ℕ) (q : Option IndexedDigitOffset) (s : ℕ) :=
+      ((IndexedDigitOffset.decodeRequest 0 q).elim zeroDig fun (i, j) =>
+        if j = 0 ∧ positive = some i then toDig 1 else zeroDig, s)
+    (finalRankMaximumProc.script 0).run (input (some 0)) 7 = (toDig 1, 7) ∧
+      (finalRankMaximumProc.script 0).run (input (some 1)) 7 = (toDig 1, 7) ∧
+        (finalRankMaximumProc.script 0).run (input none) 7 = (zeroDig, 7) := by
+  decide
 
 -- A zero preparation weight can still have a correction precursor port.
 example :
