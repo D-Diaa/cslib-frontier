@@ -193,7 +193,7 @@ theorem proc_lengths (K : ℕ) [Fintype R] (fallback : R)
 variable {σ : Type}
 
 /-- Interpret the requests using the supplied source and midpoint tests and cursor operations. -/
-def oracle (source : σ → Bool) (left : σ → Option (Fin K × σ))
+@[expose] def oracle (source : σ → Bool) (left : σ → Option (Fin K × σ))
     (midpoint : σ → Bool) (right : σ → R × σ) (undo : Fin K → σ → σ) :
     Request K → σ → Answer K R × σ
   | .source, s => (.inr (.inl (source s)), s)

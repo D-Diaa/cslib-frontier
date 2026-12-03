@@ -1625,14 +1625,18 @@ example :
         (SourceTour.pairedChild (program (backward 1)) .left).map inspect =
           some (some (1, 0, 0), 11, root.roof, false, 1) ∧
         (SourceTour.pairedChild (program (backward 1)) (.undo 1)).map inspect =
-          some (some (1, 0, 0), 11, root.roof, true, 1) := by
+          some (some (1, 0, 0), 11, root.roof, true, 1) ∧
+        let row : RowCallData 3 := ⟨τ, 1, env, 0⟩
+        M.productReply row none 0 = (.inl 2, 1) ∧
+          M.productReply row (some 2) 1 = (.inr (.inl false), 0) ∧
+          M.productReply row (some 1) 1 = (.inr (.inl false), 1) := by
   intro p τ D root o move
   let M : PairedRowMotion 3 3 := ⟨fun _ => move, by
     intro _ b i j x y
     cases b <;> fin_cases i <;> fin_cases j <;> simp [move, Fin.isValue]
     all_goals grind⟩
   exact ⟨M, fun _ => rfl, by decide, by decide, by decide, by decide, by decide,
-    by decide, by decide⟩
+    by decide, by decide, by decide, by decide, by decide⟩
 
 open ForwardTerminal Cslib.Probability in
 -- Two product descents reduce the clock from seven to three and then to one.
