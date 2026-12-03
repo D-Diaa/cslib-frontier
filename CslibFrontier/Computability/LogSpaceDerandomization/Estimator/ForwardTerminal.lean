@@ -19321,8 +19321,8 @@ private theorem system_increment_value (rate : ℕ) {a : α}
 
 /-- The input evaluator reads the preceding clamped digit when the group is positive and
 sums the current numbered contributions at the same raw candidate. The normalized operands
-produce the canonical input digit, with both shared registers restored. -/
-theorem system_rowInput_value (rate : ℕ) {a : α} (index : Option ℕ)
+produce the input digit, with both shared registers restored. -/
+private theorem rowInput_value (rate : ℕ) {a : α} (index : Option ℕ)
     (call : RowSignalRead) (previous : ℕ → Dig) (term : ℕ → ℕ → Dig)
     (r : Row m) (state : ℕ × VertexMemory)
     (hprevNorm : 0 < r.query.producingGroup → |streamVal fun t => (previous t).val| ≤ 1)
@@ -20597,6 +20597,93 @@ theorem system_previous_value (rate : ℕ) {a : α} {ι : Type} {s : Finset ι}
     exact (hreadDigit ordinal hordinal _ hc htarget (by
       rw [hslack, Nat.mul_left_comm rate]
       exact Nat.mul_le_mul_left 2 hplace)).symm
+
+open Classical in
+/-- The native group input is the canonical digit at the candidate's endpoint. The preceding
+list supplies the retained coordinate or default, and the numbered contributions supply the
+current increment. Both registers are restored. -/
+theorem system_rowInput_value (rate : ℕ) {a : α} {ι : Type} {mask : Finset ι}
+    {Δ : ℕ → ι → Fin 2 → ℝ} (X : CandidateRow mask Δ)
+    (increment : ℕ → ι → Fin 2 → ℕ → Dig) (term : ℕ → ℕ → Dig)
+    (index : Option ℕ) (call : RowSignalRead) (r : Row m) (state : ℕ × VertexMemory)
+    (y : ι) (htermNorm : |∑ d ∈ Finset.range (descCount m l N r.slack),
+      streamVal (fun t => (term d t).val)| ≤ 1) :
+    let sys := system (P) l N rate readOperand hoperand
+    let route : Route K := rowReadRoute false index call
+    let M := r.query.budget
+    let group := r.query.producingGroup
+    let c := r.query.ordinal
+    let n := NormalizedMoments.compatibleCapacity K (groups M)
+    let Y := ClampedRowDigits.candidateRow X K b ηBits M increment
+    let before := ClampedRowDigits.iterate X K b ηBits M increment group
+    Y.cand n group c = some y →
+    increment group y call.signal = descriptorIncrementDigit m l N r.slack term →
+    ∀ (A : sys.Meaning a) (waiting : List sys.Frame),
+      let i := sys.par ((route, waiting), a)
+      A.Inv state → A.Occurs i → i.forward.context.row = some r →
+      r.query.validCandidate m l K N = true →
+      call.place + descriptorSumWidth m l N r.slack + 8 ≤ rate * r.slack →
+      (0 < group → ∀ k < CandidateRow.oldLen n group, ∀ stack : List sys.Frame,
+        let child := sys.par ((.inl (.inl (.candidate (some (.inr (c, k))))), stack), a)
+        A.Occurs child → child.forward.context.row = some r →
+        A.value child state = (.inl (.inr (.inr (decide (Y.cand n group k = some y)))), state)) →
+      (0 < group → ∀ (ordinal : Option ℕ),
+        (∀ k, ordinal = some k → k < CandidateRow.oldLen n group) →
+        ∀ (t : ℕ) (stack : List sys.Frame),
+          let target := {r with query := keptMotionContext r.query (.inr (.inl (ordinal.getD 0)))}
+          let child := sys.par ((clampedReadRoute ordinal ⟨call.signal, t⟩, stack), a)
+          A.Occurs child → child.forward.context.row = some target →
+          2 * t ≤ rate * target.slack →
+          A.value child state = (.inr (before.read ordinal call.signal t), state)) →
+      (∀ j < descCount m l N r.slack, ∀ t ≤ rate * r.slack, ∀ stack : List sys.Frame,
+        let child := sys.par ((.inr (.inl ⟨call.signal, j, t⟩), stack), a)
+        A.Occurs child → child.forward.context.row = some r →
+        A.value child state = (.inr (term j t), state)) →
+      let input := before.input K M group (increment group)
+      A.value i state = (.inr (input.entry y call.signal call.place), state) := by
+  intro sys route M group c n Y before hy hincrement A waiting i hstate hi hrow hvalid
+    hplace hcompare hclamp hterm input
+  let previous := before.lookup (CandidateRow.oldLen n group) y call.signal
+  have hp : before.position = Y.pos n group :=
+    ClampedRowDigits.iterate_position X K b ηBits M increment group
+  have hlookup : before.lookup (CandidateRow.oldLen n group) y =
+      before.read (Y.oldEndpointOrdinal n group c) :=
+    before.lookup_eq_oldEndpointOrdinal Y n hp hy
+  have hnorm (_ : 0 < group) : |streamVal (fun t => (previous t).val)| ≤ 1 := by
+    change |streamVal (fun t =>
+      (before.lookup (CandidateRow.oldLen n group) y call.signal t).val)| ≤ 1
+    rw [hlookup]
+    exact ClampedRowDigits.iterate_read_norm X K b ηBits M increment group _ call.signal
+  have h := rowInput_value F m l K N b ηBits rounds p widths hw hwidth init hinit depth
+    hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+    rate index call previous term r state hnorm htermNorm A waiting hstate hi hrow hvalid hplace
+    (by
+      intro t ht hg stack child ho hr
+      have value := system_previous_value F m l K N b ηBits rounds p widths hw hwidth init hinit
+        depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+        rate Y ⟨call.signal, t⟩ (fun ordinal => before.read ordinal call.signal t) r state
+        A stack hstate ho hr hvalid hg ht
+        (by
+          intro k hk tail request hc hrow'
+          have eq := hcompare hg k hk tail hc hrow'
+          change A.value request state =
+            (.inl (.inr (.inr (decide (Y.cand n group c ≠ none ∧
+              Y.cand n group c = Y.cand n group k)))), state)
+          simpa [hy, eq_comm] using eq)
+        (fun ordinal hk => hclamp hg ordinal hk t)
+      change A.value child state =
+        (.inr (before.lookup (CandidateRow.oldLen n group) y call.signal t), state)
+      rw [hlookup]
+      exact value)
+    hterm
+  have hdigit : (before.input K M group (increment group)).entry y call.signal call.place =
+      retentionInputDigit (decide (r.query.producingGroup = 0))
+        r.slack previous (descriptorIncrementDigit m l N r.slack term) call.place := by
+    change retentionInputDigit (decide (group = 0)) r.slack previous
+      (increment group y call.signal) call.place = _
+    rw [hincrement]
+  rw [hdigit]
+  exact h
 
 /-- An old-default operand reads signal zero one place earlier in the previous group.
 At group zero or place zero it returns the zero digit without a lower call. -/

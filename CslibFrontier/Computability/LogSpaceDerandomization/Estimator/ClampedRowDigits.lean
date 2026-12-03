@@ -115,7 +115,7 @@ private noncomputable def representatives (x : ClampedRowDigits ι) (j : ℕ) : 
   fun c => if IsRep cand c then cand c else none
 
 /-- The input streams of a group from the preceding clamped row and the numbered increment. -/
-noncomputable def input (x : ClampedRowDigits ι) (K M j : ℕ)
+@[expose] noncomputable def input (x : ClampedRowDigits ι) (K M j : ℕ)
     (increment : ι → Fin 2 → ℕ → Dig) : RetentionInputDigits ι :=
   RetentionInputDigits.ofClamped j (dyadicSlack (groups M) j)
     (x.lookup (CandidateRow.oldLen (compatibleCapacity K (groups M)) j))
@@ -220,6 +220,39 @@ theorem iterate_update (j : ℕ) :
     v.clampedDefaultDigits floor r (n j) K (X.count n j) d = _
   rw [show r = Y.repPos n j from hrep]
   exact ⟨rfl, rfl⟩
+
+/-- The clamped default and every updated coordinate have stream value in `[-1, 1]`. -/
+theorem iterate_norm (j : ℕ) :
+    let row := iterate X K b ηBits M increment j
+    |streamVal (fun t => (row.defaultDigit t).val)| ≤ 1 ∧
+      ∀ y ν, |streamVal (fun t => (row.coordinate y ν t).val)| ≤ 1 := by
+  cases j with
+  | zero => simp [iterate, streamVal, zeroDig]
+  | succ j =>
+    obtain ⟨entry, default⟩ := iterate_update X K b ηBits M increment j
+    dsimp only at entry default ⊢
+    constructor
+    · rw [default, RetentionInputDigits.clampedDefaultDigits, shiftClipDigit_value]
+      exact abs_shiftClipVal_le_one _ _
+    · intro y ν
+      rw [entry, RetentionInputDigits.clampedEntryDigits, shiftClipDigit_value]
+      exact abs_shiftClipVal_le_one _ _
+
+/-- Reading a retained coordinate, a hole, or the default preserves the unit bound. -/
+theorem iterate_read_norm (j : ℕ) (ordinal : Option ℕ) (ν : Fin 2) :
+    |streamVal (fun t => ((iterate X K b ηBits M increment j).read ordinal ν t).val)| ≤ 1 := by
+  let row := iterate X K b ηBits M increment j
+  obtain ⟨hd, hc⟩ := iterate_norm X K b ηBits M increment j
+  change |streamVal (fun t => (row.read ordinal ν t).val)| ≤ 1
+  cases ordinal with
+  | none =>
+    by_cases h : ν = 0
+    · simpa only [read, h, ↓reduceIte] using hd
+    · simp [read, h, streamVal, zeroDig]
+  | some i =>
+    cases h : row.position i with
+    | none => simp [read, h, streamVal, zeroDig]
+    | some y => simpa only [read, h, Option.elim_some] using hc y ν
 
 /-- Read the successor state by clamping the selected raw update. The ordinal lookup and
 the default branch use the same streams as the group iteration. -/

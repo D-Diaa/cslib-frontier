@@ -229,6 +229,7 @@ theorem clampRetentionInputDigit_value (b d : ℕ) {input : ℕ → Dig} {x : �
 
 /-- Construct the comparison operands from streams in their respective clamp units.
 The old default is a stream in the previous group's unit, half of the new input unit. -/
+@[expose]
 noncomputable def RetentionInputDigits.ofClamped {ι : Type} (j d : ℕ)
     (previous increment : ι → Fin 2 → ℕ → Dig) (default : ℕ → Dig) : RetentionInputDigits ι where
   entry y i := retentionInputDigit (decide (j = 0)) d (previous y i) (increment y i)
