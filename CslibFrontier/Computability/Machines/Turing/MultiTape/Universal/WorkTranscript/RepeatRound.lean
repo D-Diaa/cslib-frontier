@@ -180,8 +180,78 @@ private theorem nextReady {reset : RoundRefreshTapes timed}
     storedAppend (layout := layout) (q := q) h.stored reads hrows hlog hbefore,
     (reset.continuingCfg_fuelWord timed c d q reads start rows prior).trans h.fuelWord, hfuel⟩
 
+private theorem continuingInputPos (reset : RoundRefreshTapes timed)
+    (c : Cfg K Bool Unit input) (d : Desc) (q : ℕ) (reads : Fin d.tapes → Option Bool)
+    (start : ℤ) (rows : List (WorkTranscriptRow d.tapes)) (prior : List ℕ) :
+    let work := fun i => (reads i).map eBit
+    let response := lookupAction (d, ⟨q, (inputSymbolAt input c.inputPos).map eBit, List.ofFn work⟩)
+    (reset.continuingCfg timed c d q reads start rows prior).inputPos =
+      moveInputPos c.inputPos (response.elim 0 Act.inputTape) := by
+  intro work response
+  let decoded := decodedReadCfg layout.read.guess layout.read.decoded c
+    (2 * d.tapes) (tagCells (List.ofFn reads))
+  let appended := lookupAppendCfg layout.read.append decoded d q work start rows
+  let advanced :=
+    (advanceControlCfg layout.advance appended response prior).withState (none : Option Unit)
+  change (finishRoundClockOn timed.clock advanced).inputPos = _
+  rw [(finishRoundClockOn_io timed.clock advanced).1]
+  change moveInputPos appended.inputPos (response.elim 0 Act.inputTape) = _
+  rw [show appended.inputPos = decoded.inputPos from lookupAppendCfg_inputPos ..]
+  rfl
+
+private theorem checkControl_cons_lookup (d : Desc) (q : ℕ) (p : Fin (input.length + 2))
+    (reads : Fin d.tapes → Option Bool) (row : WorkTranscriptRow d.tapes)
+    (tail : List (WorkTranscriptRow d.tapes)) :
+    let work := fun i => (reads i).map eBit
+    let response := lookupAction (d, ⟨q, (inputSymbolAt input p).map eBit, List.ofFn work⟩)
+    rowFromResponse work response = some row →
+    let m := response.elim 0 Act.inputTape
+    checkControl d (input.map eBit) (some q) p.val (row :: tail) =
+      (checkControl d (input.map eBit) (response.elim none Act.state)
+        (moveInputPos p m).val tail).map
+        (fun out => (response.elim none Act.output).toList ++ out) := by
+  intro work response hrow m
+  obtain ⟨act, found, hr, ha⟩ := rowFromResponse_some hrow
+  have found' := found
+  change lookupAction (d, ⟨q, (inputSymbolAt input p).map eBit, List.ofFn work⟩) = _ at found'
+  obtain ⟨entry, hentry, hact⟩ := Option.map_eq_some_iff.mp found'
+  have hs : inputSymbol (input.map eBit) p.val = (inputSymbolAt input p).map eBit := by
+    by_cases hz : p.val = 0 <;>
+      simp [inputSymbol, inputSymbolAt, hz, List.head?_drop]
+  let p' : Fin ((input.map eBit).length + 2) := Fin.cast (by simp) p
+  have hm := moveInput_val (x := input.map eBit) p' act.inputTape
+  have he (m : SignType) : (moveInputPos p' m).val = (moveInputPos p m).val := by
+    exact_mod_cast (show ((moveInputPos p' m).val : ℤ) = ↑(moveInputPos p m).val by
+      simp only [val_moveInputPos_eq, List.length_map, p', Fin.val_cast])
+  have hv : moveInput p.val (inputSymbol (input.map eBit) p.val) act.inputTape =
+      (moveInputPos p act.inputTape).val := hm.trans (he _)
+  have he' : d.table.find? (·.1 =
+      ⟨q, inputSymbol (input.map eBit) p.val, List.ofFn row.read⟩) = some entry := by
+    rw [hr, hs]
+    exact hentry
+  have haction : entry.2.workTapes = List.ofFn row.action := by
+    rw [show entry.2 = act from hact, ha]
+  dsimp only [m]
+  rw [found]
+  simp only [checkControl, Option.bind_eq_bind, Option.bind_some, he', haction, ↓reduceIte]
+  change ((checkControl d (input.map eBit) entry.2.state
+    (moveInput p.val (inputSymbol (input.map eBit) p.val) entry.2.inputTape) tail).bind
+    (fun out => some (entry.2.output.toList ++ out))) = _
+  rw [show entry.2 = act from hact, hv, Option.map_eq_bind]
+  rfl
+
+private theorem extendOutputPrefix (xs ys : List ℕ) :
+    ((xs.take 2) ++ ys).take 2 = (xs ++ ys).take 2 := by
+  by_cases h : 2 ≤ xs.length
+  · have hlen : (xs.take 2).length = 2 := by simp [Nat.min_eq_left h]
+    rw [List.take_append_of_le_length hlen.ge, List.take_take, Nat.min_self,
+      List.take_append_of_le_length h]
+  · rw [List.take_of_length_le (by omega : xs.length ≤ 2)]
+
 /-- The guarded native loop runs at most one round per remaining fuel cell.
-Its clock is linear in that fuel, with a description-polynomial coefficient. -/
+Its clock is linear in that fuel, with a description-polynomial coefficient.
+Each completed branch stores the rows accepted by the control check and the first two
+output symbols for that run, including any prefix supplied at the start. -/
 public theorem exists_repeatingTranscript :
     ∃ (g s f r a m o : ℕ), ∀ {K : ℕ} (layout : TranscriptRoundTapes K g s f r a m o)
       (timed : TimedRoundTapes layout) (reset : RoundRefreshTapes timed)
@@ -208,11 +278,13 @@ public theorem exists_repeatingTranscript :
                 tape ∉ Set.range timed.clock →
                 out.workTapes tape = c.workTapes tape ∧ out.workTapePos tape = c.workTapePos tape) ∧
               (out.workTapeSymbols (timed.clock 4) ≠ none →
-                ∃ (log : List (WorkTranscriptRow d.tapes)) (outputPrefix : List ℕ),
-                  log.length ≤ rows.length + (fuel - consumed) ∧ outputPrefix.length ≤ 2 ∧
-                  StoredRows (layout.read.append.writer 1) d start log
+                ∃ (added : List (WorkTranscriptRow d.tapes)) (emitted : List ℕ),
+                  added.length ≤ fuel - consumed ∧
+                  checkControl d (input.map eBit) (some q) c.inputPos.val added = some emitted ∧
+                  StoredRows (layout.read.append.writer 1) d start (rows ++ added)
                     (out.withState (none : Option Unit)) ∧
-                  out.workTapes (reset.output 1) = tapeOfList (encList encUnary outputPrefix) ∧
+                  out.workTapes (reset.output 1) =
+                    tapeOfList (encList encUnary ((prior ++ emitted).take 2)) ∧
                   out.workTapePos (reset.output 1) = 0) := by
   obtain ⟨g, s, f, r, a, m, o, hbody⟩ := exists_refreshingTimedTranscriptRound
   refine ⟨g, s, f, r, a, m, o, fun {K} layout timed reset hscratch => ?_⟩
@@ -222,19 +294,25 @@ public theorem exists_repeatingTranscript :
   let Frame (p : Cfg K Bool Unit input) :=
     ∀ tape, layout.Preserves tape → tape ∉ reset.localRegisters → tape ∉ Set.range timed.clock →
       p.workTapes tape = c.workTapes tape ∧ p.workTapePos tape = c.workTapePos tape
+  let Control (p : Fin (input.length + 2)) (st : Option ℕ)
+      (added : List (WorkTranscriptRow d.tapes)) (emitted : List ℕ) :=
+    ∀ tail, checkControl d (input.map eBit) (some q) c.inputPos.val (added ++ tail) =
+      (checkControl d (input.map eBit) st p.val tail).map (fun out => emitted ++ out)
   let Completed (p : Cfg K Bool Unit input) :=
     p.workTapeSymbols (timed.clock 4) ≠ none →
-      ∃ (log : List (WorkTranscriptRow d.tapes)) (outputPrefix : List ℕ),
-        log.length ≤ rows.length + (fuel - consumed) ∧ outputPrefix.length ≤ 2 ∧
-        StoredRows (layout.read.append.writer 1) d start log p ∧
-        p.workTapes (reset.output 1) = tapeOfList (encList encUnary outputPrefix) ∧
+      ∃ (added : List (WorkTranscriptRow d.tapes)) (emitted : List ℕ),
+        added.length ≤ fuel - consumed ∧
+        checkControl d (input.map eBit) (some q) c.inputPos.val added = some emitted ∧
+        StoredRows (layout.read.append.writer 1) d start (rows ++ added) p ∧
+        p.workTapes (reset.output 1) = tapeOfList (encList encUnary ((prior ++ emitted).take 2)) ∧
         p.workTapePos (reset.output 1) = 0
   let I (remaining : ℕ) (p : Cfg K Bool Unit input) :=
     Frame p ∧
       (p.workTapeSymbols flag = none ∧ Completed p ∨
-        ∃ st obs log priorOut done, consumed ≤ done ∧ done < fuel ∧ done + remaining = fuel ∧
-          log.length ≤ rows.length + (done - consumed) ∧ p.workTapeSymbols (timed.clock 4) = none ∧
-          reset.Ready d st obs start log priorOut done fuel p)
+        ∃ st obs added emitted done, consumed ≤ done ∧ done < fuel ∧ done + remaining = fuel ∧
+          added.length ≤ done - consumed ∧ p.workTapeSymbols (timed.clock 4) = none ∧
+          Control p.inputPos (some st) added emitted ∧
+          reset.Ready d st obs start (rows ++ added) ((prior ++ emitted).take 2) done fuel p)
   have zero (p : Cfg K Bool Unit input) (h : I 0 p) : p.workTapeSymbols flag = none := by
     rcases h.2 with stopped | ⟨_, _, _, _, done, _, hdone, he, _⟩
     · exact stopped.1
@@ -245,8 +323,11 @@ public theorem exists_repeatingTranscript :
         ∀ next ∈ body.runList (T d) (p.withState (some body.initial)),
           I n (next.withState none) := by
     obtain ⟨frame, running⟩ := h
-    rcases running with stopped | ⟨st, obs, log, priorOut, done, hcons, hdone, he, hlog, _, ready⟩
+    rcases running with stopped |
+      ⟨st, obs, added, emitted, done, hcons, hdone, he, hadded, _, hcontrol, ready⟩
     · exact (live stopped.1).elim
+    let log := rows ++ added
+    let priorOut := (prior ++ emitted).take 2
     obtain ⟨hb, hp, hs, ho⟩ := localReady ready
     obtain ⟨staged, finish, hhalt, hperm, hfuel, hframe, hbad, hgood⟩ :=
       hbody p d st obs start log priorOut done fuel ready.lookup ready.decoder ready.fields
@@ -282,10 +363,30 @@ public theorem exists_repeatingTranscript :
       let nextPrior := (priorOut ++ (response.elim none Act.output).toList).take 2
       let go : Prop := row.isSome ∧ nextState.isSome ∧ done + 1 < fuel
       change (finish bits).workTapeSymbols flag ≠ none ↔ go at hgo
-      have hlen : (log ++ row.toList).length ≤ rows.length + (done + 1 - consumed) := by
+      let nextAdded := added ++ row.toList
+      let emittedNow := (response.elim none Act.output).toList
+      let nextEmitted := emitted ++ emittedNow
+      let nextPos := moveInputPos p.inputPos (response.elim 0 Act.inputTape)
+      have nextLog : log ++ row.toList = rows ++ nextAdded := List.append_assoc ..
+      have nextPrefix : nextPrior = (prior ++ nextEmitted).take 2 :=
+        (extendOutputPrefix (prior ++ emitted) emittedNow).trans
+          (congrArg (List.take 2) (List.append_assoc ..))
+      have hlen : nextAdded.length ≤ done + 1 - consumed := by
         have hrow : row.toList.length ≤ 1 := by cases row <;> simp
+        change (added ++ row.toList).length ≤ _
         rw [List.length_append]
         omega
+      have controlNext (valid : row.isSome) : Control nextPos nextState nextAdded nextEmitted := by
+        intro tail
+        obtain ⟨r, hr⟩ := Option.isSome_iff_exists.mp valid
+        change checkControl d (input.map eBit) (some q) c.inputPos.val
+          ((added ++ row.toList) ++ tail) = _
+        rw [List.append_assoc, hr]
+        change checkControl d (input.map eBit) (some q) c.inputPos.val (added ++ r :: tail) = _
+        rw [hcontrol, checkControl_cons_lookup d st p.inputPos reads r tail hr, Option.map_map]
+        congr 1
+        funext out
+        exact (List.append_assoc ..).symm
       by_cases cont : go
       · change (staged bits = if row.isSome then _ else _) at hstaged
         rw [ite_eq_left cont.1] at hstaged
@@ -309,21 +410,42 @@ public theorem exists_repeatingTranscript :
         rw [hfinal] at hrows hfront hbefore hdblank
         have hfp := hfuel bits hbits
         rw [hfinal] at hfp
+        have hc := controlNext cont.1
+        have hs : some (nextState.getD 0) = nextState :=
+          Option.getD_of_ne_none (Option.isSome_iff_ne_none.mp cont.2.1) 0
+        have hpos : (reset.continuingCfg timed p d st reads start log priorOut).inputPos =
+            nextPos := continuingInputPos reset p d st reads start log priorOut
+        have next : reset.Ready d (nextState.getD 0) (peekWord (inputSymbolAt input p.inputPos))
+            start (log ++ row.toList) nextPrior (done + 1) fuel
+            (reset.continuingCfg timed p d st reads start log priorOut) :=
+          nextReady hscratch ready reads hrows hfront hbefore hfp
+        rw [nextLog, nextPrefix] at next
         exact Or.inr ⟨nextState.getD 0, peekWord (inputSymbolAt input p.inputPos),
-          log ++ row.toList, nextPrior, done + 1, by omega, cont.2.2, by omega, hlen, hdblank,
-          nextReady hscratch ready reads hrows hfront hbefore hfp⟩
+          nextAdded, nextEmitted, done + 1, by omega, cont.2.2, by omega, hlen, hdblank,
+          by rw [hpos, hs]; exact hc, next⟩
       · refine Or.inl ⟨not_not.mp (fun h => cont (hgo.mp h)), fun hd => ?_⟩
         obtain ⟨hrow, hhalt⟩ := hcompleted.mp hd
-        refine ⟨log ++ row.toList, nextPrior, hlen.trans ?_, List.length_take_le _ _, ?_,
-          houtput hrow hhalt⟩
-        · omega
-        · exact storedAppend (layout := layout) (q := st) ready.stored reads hrows hfront hbefore
+        have hnone : nextState = none := Option.not_isSome_iff_eq_none.mp hhalt
+        have hcheck := controlNext hrow []
+        simp only [List.append_nil, hnone, checkControl, Option.isNone, ↓reduceIte,
+          Option.map_some] at hcheck
+        obtain ⟨hw, hh⟩ := houtput hrow hhalt
+        change (finish bits).workTapes (reset.output 1) =
+          tapeOfList (encList encUnary nextPrior) at hw
+        rw [nextPrefix] at hw
+        refine ⟨nextAdded, nextEmitted, hlen.trans (by omega), hcheck, ?_, hw, hh⟩
+        rw [← nextLog]
+        exact storedAppend (layout := layout) (q := st) ready.stored reads hrows hfront hbefore
     · obtain ⟨_, _, hg, hd⟩ := hbad bits hbits htag
       exact Or.inl ⟨hg, fun hn => (hn hd).elim⟩
+  have initControl : Control c.inputPos (some q) [] [] := by simp [Control]
+  have initReady :
+      reset.Ready d q saved start (rows ++ []) ((prior ++ []).take 2) consumed fuel c := by
+    simpa only [List.append_nil, List.take_of_length_le hready.advance.prefixLength] using hready
   have hi : I (fuel - consumed) c :=
     ⟨fun _ _ _ _ => ⟨rfl, rfl⟩,
-      Or.inr ⟨q, saved, rows, prior, consumed, le_rfl, haveFuel, by omega,
-        by simp, doneBlank, hready⟩⟩
+      Or.inr ⟨q, saved, [], [], consumed, le_rfl, haveFuel, by omega,
+        by simp, doneBlank, initControl, initReady⟩⟩
   obtain ⟨halt, exactRuns⟩ :=
     haltsWithin_runList_repeatUntilBlank flag body hnon (T d) I zero step _ c hi
   refine ⟨halt, exactRuns, ?_⟩
