@@ -20542,6 +20542,7 @@ theorem system_descriptorVisit_value (rate descriptor : ℕ) {a : α}
       A.Inv state → A.Occurs i → c.row = some r →
       (∀ (q : DescriptorTerminal.Request K) (target : Desc.TerminalReadCall m)
           (live : ℕ × VertexMemory) (saved : sys.Frame), saved.1 = route →
+        q.delegatesTerminal = true →
         let child := sys.par ((.inl (.inl (.row (.visit q))), saved :: waiting), a)
         A.Inv live → A.Occurs child → c.terminalRead p rounds N q = some target →
         child.forward.context.row = some (Row.ofCall target.row) →
@@ -20640,7 +20641,7 @@ theorem system_descriptorVisit_value (rate descriptor : ℕ) {a : α}
           (by simp only [ForwardTerminal.kind, rowKind, hdelegate, ↓reduceIte])
           live A _ hlive hchild (by simp [Context.query, hempty])
       | some t =>
-        exact hterminal q t live (route, some ⟨tag, z⟩) rfl hlive hchild hcall
+        exact hterminal q t live (route, some ⟨tag, z⟩) rfl hdelegate hlive hchild hcall
           (htrow.trans (congrArg (Option.map (Row.ofCall ∘ Desc.TerminalReadCall.row)) hcall))
           hscope (fun y => by
             have he := hresolve y
@@ -20716,6 +20717,153 @@ theorem system_descriptorVisit_value (rate descriptor : ℕ) {a : α}
         simp only [Context.localResult, hrow, Option.elim_some, hcursor, hmove, D]
   exact ⟨hvalue.symm, hvalue ▸ A.value_inv hchild hlive⟩
 
+
+open Classical in
+/-- A recursive descriptor visits its canonical endpoint through the earlier clamped rows.
+Each delegated visit uses the child clock and its composed endpoint map. The remaining
+machine obligations are the retention and descriptor visits of those rows and paired
+product motions. -/
+theorem system_descriptorVisit_clamped_value (rate descriptor : ℕ) {a : α} {ι : Type}
+    {mask : RowCallData m → ℕ → Finset ι}
+    {Δ : RowCallData m → ℕ → ℕ → ι → Fin 2 → ℝ}
+    (X : ∀ row x, CandidateRow (mask row x) (Δ row x))
+    (increment : RowCallData m → ℕ → ℕ → ι → Fin 2 → ℕ → Dig)
+    (vertex : ι → ℕ) (hvertex : ∀ z, vertex z < (init a).modulus)
+    (r : Row m) {κ : DescriptorTerminal.Kind}
+    (hkindAt : DescriptorTerminal.kindAt m descriptor = some κ)
+    (hordinal : r.query.ordinal = descriptor) (state : ℕ × VertexMemory)
+    (hsource : state.1 < (init a).modulus) (hroof : (init a).roof = p.roof)
+    (o : DescriptorVisitOracle m K (ℕ × VertexMemory) (Bool × ZMod 2))
+    (hcursor : ∀ s, o.cursor s = s.1) (hmove : ∀ x s, o.move x s = (x, s.2)) :
+    let sys := system (P) l N rate readOperand hoperand
+    let route : Route K := .inl (.inl (.visit (.inr descriptor)))
+    let modulus := (init a).modulus
+    let capacity (clock : ℕ) := NormalizedMoments.compatibleCapacity K (groups clock)
+    let Y row x := ClampedRowDigits.candidateRow (X row x) K b ηBits row.clock (increment row x)
+    let position (row : RowCallData m) x :=
+      if row.clock = 0 then none else (Y row x).pos (capacity row.clock) (groups row.clock) row.port
+    let lookup row x := (position row x).map vertex
+    let count (clock : ℕ) := descriptorCandidateCount m l K N (groups clock)
+    let row (call : RowCallData m) (g j : ℕ) :=
+      {Row.ofCall call with query := ⟨call.clock, g, j⟩}
+    ∀ (A : sys.Meaning a) (waiting : List sys.Frame),
+      let i := sys.par ((route, waiting), a)
+      let c := i.forward.context
+      let action := i.forward.action
+      let resolve := i.forward.resolveEndpoint (init a) p rounds N
+      let finish (target : Desc.TerminalReadCall m) (v : ℕ) :=
+        (((some v).filter (· < modulus)).bind target.endpoint.resolve).bind resolve
+      let D := Desc.ofNat m N r.slack r.query.ordinal
+      let oracle := DescriptorTerminal.visitOracle (false, 0) D {p with roof := c.roof} r.task
+        rounds N r.query.budget r.slack c.modulus r.environment o
+      A.Inv state → A.Occurs i → c.row = some r →
+      o.Agrees lookup Prod.snd (false, 0)
+        (fun v mem => (resolve v).elim ((false, 0), mem)
+          (fun z => action.runNative (widths a) z mem)) →
+      (∀ (sub : RowCallData m) (x : ℕ), sub.clock + r.slack ≤ r.query.budget →
+        0 < sub.clock → ∀ g < groups sub.clock,
+          (Y sub x).count (capacity sub.clock) g = count sub.clock g) →
+      (∀ (sub : RowCallData m) (live : ℕ × VertexMemory),
+        sub.clock + r.slack ≤ r.query.budget → A.Inv live → 0 < sub.clock →
+        ∀ g < groups sub.clock, ∀ k < count sub.clock g, ∀ stack : List sys.Frame,
+          let child := sys.par ((.inl (.inl (.kept (.inl (some k)))), stack), a)
+          A.Occurs child → child.forward.context.row = some (row sub g k) →
+          A.value child live = (.inl (.inr (.inr ((Y sub live.1).keep g k))), live)) →
+      (∀ (target : Desc.TerminalReadCall m) (live : ℕ × VertexMemory),
+        target.row.clock + r.slack ≤ r.query.budget → A.Inv live → 0 < target.row.clock →
+        ∀ g < groups target.row.clock,
+          ∀ j < descCount m l N (dyadicSlack (groups target.row.clock) g),
+          ∀ stack : List sys.Frame,
+            let child := sys.par ((.inl (.inl (.visit (.inr j))), stack), a)
+            A.Occurs child → child.forward.context.row = some (row target.row g j) →
+            child.forward.action = action →
+            (∀ v < modulus,
+              child.forward.resolveEndpoint (init a) p rounds N v = finish target v) →
+            let candidate := (Y target.row live.1).cand (capacity target.row.clock) g
+              (CandidateRow.oldLen (capacity target.row.clock) g + j)
+            let out := observedCandidate (widths a) vertex action (finish target) live candidate
+            A.value child live = (comparisonReply out.1, out.2)) →
+      (∀ (q : DescriptorTerminal.Request K) (inverse : Option (Fin K)) (first : RowCallData m)
+          (live : ℕ × VertexMemory) (saved : sys.Frame),
+        saved.1 = route → q.productMotion = some inverse →
+        let child := sys.par ((.inl (.inl (.descriptor q)), saved :: waiting), a)
+        A.Inv live → A.Occurs child → c.firstRead p rounds N = some first →
+        child.forward.context.row = some (Row.ofCall first) →
+        child.forward.action = .test → first.clock + r.slack ≤ r.query.budget →
+        let out := oracle q live
+        read ((child.forward, live), a) = (descriptorVisitReply out.1, out.2)) →
+      let endpoint := D.recursiveVisit p r.task rounds N r.query.budget r.slack
+        modulus r.environment lookup state.1
+      let out := observedCandidate (widths a) id action resolve state endpoint
+      A.value i state = (comparisonReply out.1, out.2) := by
+  intro sys route modulus capacity Y position lookup count row A waiting i c action resolve
+    finish D oracle hstate hi hrow hagrees hcount hkeep hdesc hpaired endpoint out
+  have terminal := system_descriptorVisit_value F m l K N b ηBits rounds p
+    widths hw hwidth init hinit depth hN hdepth henv hgroup hkind read hread
+    (hoperand := hoperand) rate descriptor r hkindAt hordinal state o hcursor hmove
+    A waiting hstate hi hrow
+    (by
+      intro q target live saved hs hdelegate child hl hc hcall hr ha hresolve hdrop expected
+      have hentry := system_enterVisit_clamped_value F m l K N b ηBits rounds p
+        widths hw hwidth init hinit depth hN hdepth henv hgroup hkind read hread
+        (hoperand := hoperand) rate (X target.row live.1) (increment target.row live.1)
+        vertex q hdelegate target.row live action (finish target)
+        (hcount target.row live.1 hdrop) A (saved :: waiting) hl hc hr ha
+        (fun v _ => hresolve v) (hkeep target.row live hdrop hl) (hdesc target live hdrop hl)
+      let observed := observedCandidate (widths a) vertex action (finish target) live
+        (position target.row live.1)
+      change A.value child live = (comparisonReply observed.1, observed.2) at hentry
+      have hreadAction := hagrees.read_action target.row target.endpoint live
+      change (expected.1, expected.2.2) = _ at hreadAction
+      have hreadCursor : expected.2.1 = live.1 := by
+        have h := hagrees.read_cursor target.row target.endpoint live
+        simpa only [hcursor] using h
+      have hstateAction : (expected.1, expected.2.2) = (observed.1, observed.2.2) := by
+        rw [hcursor] at hreadAction
+        cases hp : position target.row live.1 with
+        | none =>
+          simpa [lookup, hp, observed, observedCandidate] using hreadAction
+        | some z =>
+          have hz : vertex z < modulus := hvertex z
+          cases hm : target.endpoint.resolve (vertex z) <;>
+            simpa [lookup, hp, observed, observedCandidate, finish, Option.filter, hz, hm]
+              using hreadAction
+      obtain ⟨hanswer, hmemory⟩ := Prod.mk.inj hstateAction
+      have hstate' : expected.2 = observed.2 := Prod.ext hreadCursor hmemory
+      rw [← hanswer, ← hstate'] at hentry
+      exact hentry)
+    hpaired
+  have hconstants : c.modulus = modulus ∧ c.roof = (init a).roof :=
+    Context.constants_reconstruct p rounds N init a (.visit (.inr descriptor))
+      (waiting.filterMap (projectFrame (P) l N rate))
+  have hp : {p with roof := c.roof} = p := by rw [hconstants.2, hroof]
+  have hne : D.kind ≠ .exact := by
+    intro hk
+    have hn := (DescriptorTerminal.kindAt_eq_none_iff m N r.slack r.query.ordinal).2 hk
+    rw [hordinal, hkindAt] at hn
+    cases hn
+  let result := D.restoringVisit (false, 0) p r.task rounds N r.query.budget r.slack
+    modulus r.environment o state
+  let replayed := D.restoringVisit (false, 0) {p with roof := c.roof} r.task rounds N
+    r.query.budget r.slack c.modulus r.environment o state
+  change A.value i state = (comparisonReply replayed.1, replayed.2) at terminal
+  have hreplayed : replayed = result := by simp only [replayed, result, hp, hconstants.1]
+  rw [hreplayed] at terminal
+  have h := D.restoringVisit_spec (false, 0) p r.task rounds N r.query.budget r.slack
+    modulus r.environment o lookup Prod.snd _ hagrees state
+    (by simpa only [hcursor] using hsource) hne
+  change (result.1, result.2.2) =
+      (D.recursiveVisit p r.task rounds N r.query.budget r.slack modulus r.environment lookup
+        (o.cursor state)).elim ((false, 0), state.2)
+          (fun v => (resolve v).elim ((false, 0), state.2)
+            (fun z => action.runNative (widths a) z state.2)) ∧
+      o.cursor result.2 = o.cursor state at h
+  simp only [hcursor] at h
+  have hstateAction : (result.1, result.2.2) = (out.1, out.2.2) := by
+    cases he : endpoint <;> simpa [out, observedCandidate, endpoint, he] using h.1
+  obtain ⟨hanswer, hmemory⟩ := Prod.mk.inj hstateAction
+  have hstate' : result.2 = out.2 := Prod.ext h.2 hmemory
+  rwa [hanswer, hstate'] at terminal
 
 open Classical in
 /-- The shared comparison visits the selected endpoint on either side in the scope of its
