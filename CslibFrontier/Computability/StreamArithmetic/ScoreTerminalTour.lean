@@ -18,6 +18,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ListSlice
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Length
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcAnswer
 
 /-!
 # Score assembly followed by terminal motion
@@ -1631,64 +1632,6 @@ private theorem kind_inSpace :
         (budget_const (some true)) (budget_const none)) (budget_const none))).of_enc_eq
           fun q => by rcases q with u | q | tag <;> rfl
 
-private noncomputable def liftAnswer {Q B : Type} {encQ : Q ↪ List Bool} {encB : B ↪ List Bool}
-    (k : RawProc (encParams encP encK encI) encQ encB (encAnswer encK))
-    (decode : (Answer κ ⊕ (Bool ⊕ Dig)) → Option B)
-    (hdecode : ComputableInSpace decode (encReply encK) (encOption encB)
-      fun x => (encReply encK x).length) :
-    RawProc (encParams encP encK encI) encQ (encReply encK) (encReply encK) where
-  Z := k.Z
-  enc := k.enc
-  start := k.start
-  Saves := k.Saves
-  view x := (k.view (x.1, x.2.1, x.2.2.bind decode)).map id .inl
-  start_space := k.start_space
-  view_space := by
-    let ep := encParams encP encK encI
-    have h := snd ep (encPair k.enc (encOption (encReply encK)))
-    have hd := budget_comp_linear (optionElim none hdecode) h.snd'
-    have hv := budget_comp_linear k.view_space (budget_prod (fst ep _)
-      (budget_prod h.fst' hd))
-    have hr := sumElim (encE := encProcViewOutput k.enc encQ (encReply encK))
-      (budget_sumInl (budget_id (enc := encPair k.enc encQ) (.refl _)))
-      (budget_sumInr (budget_sumInl (budget_id (enc := encAnswer encK) (.refl _))))
-    exact (budget_comp_linear hr hv).of_enc_eq fun ⟨p, z, o⟩ => by
-      have he : o.elim none decode = o.bind decode := by cases o <;> rfl
-      change (encProcViewOutput k.enc encQ (encReply encK))
-          ((k.view (p, z, o.bind decode)).map id Sum.inl) =
-        (encProcViewOutput k.enc encQ (encReply encK))
-          ((k.view (p, z, o.elim none decode)).elim Sum.inl (Sum.inr ∘ Sum.inl))
-      rw [he]
-      cases k.view (p, z, o.bind decode) <;> rfl
-
-private theorem liftAnswer_runsTo {Q B σ : Type} {encQ : Q ↪ List Bool} {encB : B ↪ List Bool}
-    {k : RawProc (encParams encP encK encI) encQ encB (encAnswer encK)}
-    {decode : (Answer κ ⊕ (Bool ⊕ Dig)) → Option B}
-    {hdecode : ComputableInSpace decode (encReply encK) (encOption encB)
-      fun x => (encReply encK x).length}
-    {p : Par × Request κ ι} {oracle : Q → σ → B × σ}
-    {oracle' : Q → σ → (Answer κ ⊕ (Bool ⊕ Dig)) × σ}
-    {c : k.Z × Option (Answer κ ⊕ (Bool ⊕ Dig))} {s : σ} {out : Answer κ × σ}
-    (h : k.RunsTo p oracle (c.1, c.2.bind decode) s out)
-    (ho : ∀ q s, decode (oracle' q s).1 = some (oracle q s).1 ∧
-      (oracle' q s).2 = (oracle q s).2) :
-    (liftAnswer k decode hdecode).RunsTo p oracle' c s (.inl out.1, out.2) := by
-  generalize he : (c.1, c.2.bind decode) = c' at h
-  induction h generalizing c with
-  | ret hv =>
-    refine .ret ?_
-    change (k.view (p, (c.1, c.2.bind decode))).map id Sum.inl = _
-    rw [he, hv]
-    rfl
-  | @ask c' s z q out hv hs _ ih =>
-    refine RawProc.RunsTo.ask (k := liftAnswer k decode hdecode) (z := z) (q := q) ?_ hs ?_
-    · change (k.view (p, (c.1, c.2.bind decode))).map id Sum.inl = _
-      rw [he, hv]
-      rfl
-    · rw [(ho q s).2]
-      exact ih (c := (z, some (oracle' q s).1))
-        (by simp only [Option.bind_some, (ho q s).1])
-
 private def tourReply (x : Answer κ ⊕ (Bool ⊕ Dig)) : Option (Answer κ) :=
   x.elim some (fun _ => none)
 
@@ -1698,16 +1641,20 @@ private def probeReply (x : Answer κ ⊕ (Bool ⊕ Dig)) : Option (Bool ⊕ Dig
 private noncomputable def tallyController
     (k : RawProc encP (encRequest κ ι encK encI) (encAnswer encK) (encAnswer encK)) :
     RawProc (encParams encP encK encI) (encCall encK encI) (encReply encK) (encReply encK) :=
-  let lifted := liftAnswer (k.comap Prod.fst (fst encP (encRequest κ ι encK encI))) tourReply
+  let lifted := (k.comap Prod.fst (fst encP (encRequest κ ι encK encI))).mapAnswers
+    tourReply Sum.inl
     (sumElim (budget_optionSome (budget_id (.refl _))) (budget_const none))
+    (budget_sumInl (budget_id (.refl _)))
   lifted.mapAsk (fun x => .inr (.inl x.2))
     (budget_sumInr (budget_sumInl (snd _ _)))
 
 private noncomputable def probeController :
     RawProc (encParams encP encK encI) (encCall encK encI) (encReply encK) (encReply encK) :=
   let k := inverseProbe (encK := encK) (encI := encI)
-  let lifted := liftAnswer (k.raw.comap Prod.snd (snd encP (encRequest κ ι encK encI))) probeReply
+  let lifted := (k.raw.comap Prod.snd (snd encP (encRequest κ ι encK encI))).mapAnswers
+    probeReply Sum.inl
     (sumElim (budget_const none) (budget_optionSome (budget_id (.refl _))))
+    (budget_sumInl (budget_id (.refl _)))
   lifted.mapAsk (fun x => .inr (.inr x.2))
     (budget_sumInr (budget_sumInr (snd _ _)))
 
@@ -1973,7 +1920,7 @@ theorem probe_calls {a : α} {l : List (sys).Frame} {W : ℕ} (origin : κ) (i w
     change probeController.RunsTo (p, q) routed (false, none) s (.inl result.1, result.2)
     unfold probeController
     refine RawProc.RunsTo.mapAsk _ ?_
-    apply liftAnswer_runsTo
+    apply RawProc.RunsTo.mapAnswers
     · exact horig.comap (snd encP (encRequest κ ι encK encI))
     · intro tag state
       exact ⟨rfl, rfl⟩
@@ -2102,7 +2049,7 @@ theorem tally_calls_of_runsTo {a : α} {l : List (sys).Frame} {W n : ℕ}
       (.inl out.1, out.2)
     unfold tallyController
     refine RawProc.RunsTo.mapAsk _ ?_
-    apply liftAnswer_runsTo
+    apply RawProc.RunsTo.mapAnswers
     · exact hrun.comap (fst encP (encRequest κ ι encK encI))
     · intro q state
       exact ⟨rfl, rfl⟩

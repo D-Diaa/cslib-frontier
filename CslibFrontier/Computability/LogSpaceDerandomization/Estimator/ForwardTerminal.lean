@@ -19104,7 +19104,8 @@ private theorem groupRequest_inSpace (K : ℕ) :
       (budget_const (encIn := encRoute K) none))).of_enc_eq
         fun r => by rcases r with u | o | q <;> rfl
 
-private def retentionRequest : Request K → Option (Route K)
+/-- Extract an ordinary request from an ordinal stack route. -/
+def retentionRequest : Request K → Option (Route K)
   | .inr (.inr r) => some r
   | _ => none
 
@@ -19633,6 +19634,609 @@ theorem system_calls_of_retention :
         ((route, some ⟨checkTag, z⟩) :: waiting) state req hsite hrow hleg
         (keep (req.replay q).producingGroup) W (show sub + 1 ≤ W by omega) hstate
         (answers req hleg hv)
+
+section Shared
+
+variable {Par : Type} {encPar : Par ↪ List Bool}
+  (P : ProcSystem encA encPar (encRoute K) (ForwardTerminal.encReply K) encState)
+
+/-- Project a waiting group to its replay request. The ordinal controller's local
+state is needed for resumption only. -/
+private def sharedRoute : Request K → Option (Route K)
+  | .inl _ => none
+  | .inr (.inl req) => req.map fun r => .inl (.inl (.ordinalGroup r))
+  | .inr (.inr req) => some req
+
+private theorem groupRoute_inSpace (K : ℕ) :
+    ComputableInSpace (fun r : OrdinalRequest => (.inl (.inl (.ordinalGroup r)) : Route K))
+      encOrdinalRequest (encRoute K) fun r => (encOrdinalRequest r).length := by
+  let address := budget_id (enc := encOrdinalRequest) (.refl _)
+  let group := budget_sumInr (encB := encVisitRoute) address
+  let candidate := budget_sumInr (encB := encFinite CandidateEqRequest) group
+  let comparison := budget_sumInr (encB := encDescriptorRepRequest) candidate
+  let retained := budget_sumInr (encB := encDescriptorRetentionRequest) comparison
+  let row := budget_sumInr (encB := encFinite (RowAction K)) retained
+  let descriptor := budget_sumInr (encB := encFinite (DescriptorTerminal.Request K)) row
+  let forward := budget_sumInr (encB := encKeptMotionRequest) descriptor
+  have h : ComputableInSpace
+      (fun r : OrdinalRequest => (.ordinalGroup r : ForwardTerminal.Request K))
+      encOrdinalRequest (ForwardTerminal.encRequest K) fun r => (encOrdinalRequest r).length :=
+    forward.of_enc_eq fun _ => rfl
+  exact budget_sumInl (budget_sumInl h)
+
+private theorem sharedRoute_inSpace (K : ℕ) :
+    ComputableInSpace (sharedRoute (K := K)) (encRequest K) (encOption (encRoute K))
+      fun q => (encRequest K q).length := by
+  have hg := optionElim (encE := encOption (encRoute K)) none
+    (budget_optionSome (groupRoute_inSpace K))
+  refine (sumElim (budget_const (encIn := encUnit) none)
+    (sumElim hg (budget_optionSome (budget_id (.refl _))))).of_enc_eq ?_
+  rintro (_ | (_ | r) | r) <;> rfl
+
+private theorem sharedRoute_length (q : Request K) {r : Route K}
+    (h : sharedRoute (K := K) q = some r) :
+    (encRoute K r).length ≤ (encRequest K q).length + 6 := by
+  rcases q with u | (_ | req) | req
+  · cases h
+  · cases h
+  · obtain rfl := Option.some.inj h
+    change (ForwardTerminal.encRequest K (.ordinalGroup req)).length + 2 ≤
+      (encOrdinalRequest req).length + 3 + 6
+    rw [length_encOrdinalGroup]
+  · obtain rfl := Option.some.inj h
+    change (encRoute K req).length ≤ (encRoute K req).length + (2 + 6)
+    exact Nat.le_add_right ..
+
+private def sharedKind : Request K → Option (Bool ⊕ P.κ)
+  | .inr (.inr r) => (P.kind r).map .inr
+  | r => (kind r).map .inl
+
+private theorem sharedKind_inSpace :
+    let _ := P.finite
+    ComputableInSpace (sharedKind (K := K) P) (encRequest K) (encOption (encFinite (Bool ⊕ P.κ)))
+      fun r => (encRequest K r).length := by
+  let _ := P.finite
+  let out := encOption (encFinite (Bool ⊕ P.κ))
+  have hr := optionElim (encA := encFinite P.κ) (encE := out) none
+    (of_finite (some ∘ Sum.inr))
+  have hg := optionElim (encA := encOrdinalRequest) (encE := out) none
+    (budget_const (some (.inl true)))
+  refine (sumElim (budget_const (encIn := encUnit) (some (.inl false)))
+    (sumElim hg (budget_comp_linear hr P.kind_space))).of_enc_eq ?_
+  rintro (_ | (_ | r) | r)
+  · rfl
+  · rfl
+  · rfl
+  · change out ((P.kind r).map Sum.inr) = out ((P.kind r).elim none (some ∘ Sum.inr))
+    cases P.kind r <;> rfl
+
+private def sharedAnswer : Reply K → Option (ForwardTerminal.Reply K)
+  | .inr (.inr r) => some r
+  | _ => none
+
+private theorem sharedAnswer_inSpace (K : ℕ) :
+    ComputableInSpace (sharedAnswer K) (encReply K) (encOption (ForwardTerminal.encReply K))
+      fun r => (encReply K r).length :=
+  (sumElim (budget_const (encIn := encBool) none)
+    (sumElim (budget_const (encIn := encOption encNat) none)
+      (budget_optionSome (budget_id (.refl _))))).of_enc_eq
+        fun r => by rcases r with b | i | r <;> rfl
+
+/-- Frame the ordinal check's reconstructed scope before the common evaluator's registers. -/
+noncomputable abbrev encSharedParameters :=
+  encPair (encParameters m) encPar
+
+private noncomputable def sharedController :
+    Bool ⊕ P.κ → RawProc (encSharedParameters m (encPar := encPar)) (encRequest K)
+      (encReply K) (encReply K)
+  | .inl phase => (controller m walk K N phase).comap Prod.fst (fst (encParameters m) encPar)
+  | .inr k =>
+    let p := (P.proc k).comap Prod.snd (snd (encParameters m) encPar)
+    let p := p.mapAnswers (sharedAnswer K) (fun r => .inr (.inr r)) (sharedAnswer_inSpace K)
+      (budget_sumInr (budget_sumInr (budget_id (.refl _))))
+    p.mapAsk (fun x => .inr (.inr x.2)) (budget_sumInr (budget_sumInr (snd _ _)))
+
+private abbrev SharedFrame :=
+  Request K × Option (Σ k, (sharedController (m := m) (walk := walk) (K := K) (N := N) P k).Z)
+
+private noncomputable abbrev encSharedFrame :
+    SharedFrame (m := m) (walk := walk) (K := K) (N := N) P ↪ List Bool :=
+  let _ := P.finite
+  encPair (encRequest K)
+    (encOption (encSigma (encFinite (Bool ⊕ P.κ))
+      fun k => (sharedController (m := m) (walk := walk) (K := K) (N := N) P k).enc))
+
+private noncomputable abbrev encSharedTrace :=
+  encPair (encRequest K) (encList (encSharedFrame (m := m) (walk := walk) (K := K) (N := N) P))
+
+private def projectFrame (f : SharedFrame (m := m) (walk := walk) (K := K) (N := N) P) :
+    Option P.Frame :=
+  (sharedRoute (K := K) f.1).map fun r => (r, none)
+
+private def project (q : Request K)
+    (waiting : List (SharedFrame (m := m) (walk := walk) (K := K) (N := N) P)) :
+    Route K × List P.Frame :=
+  ((sharedRoute (K := K) q).getD (.inl (.inl (.row .enter))),
+    waiting.filterMap (projectFrame (m := m) (walk := walk) (K := K) (N := N) P))
+
+private theorem project_inSpace :
+    ComputableInSpace (fun x => project (m := m) (walk := walk) (K := K) (N := N) P x.1 x.2)
+      (encSharedTrace (m := m) (walk := walk) (K := K) (N := N) P)
+      (encPair (encRoute K) (encList P.encFrame))
+      fun x => (encSharedTrace (m := m) (walk := walk) (K := K) (N := N) P x).length := by
+  let _ := P.finite
+  let ef := encSharedFrame (m := m) (walk := walk) (K := K) (N := N) P
+  let ez := encOption (encSigma (encFinite (Bool ⊕ P.κ))
+    fun k => (sharedController (m := m) (walk := walk) (K := K) (N := N) P k).enc)
+  let er := encRequest K
+  let e := encList P.encFrame
+  have hf : ComputableInSpace (projectFrame (m := m) (walk := walk) (K := K) (N := N) P)
+      ef (encOption P.encFrame) fun f => (ef f).length := by
+    let ebase := encOption P.encZ
+    have hr := budget_comp_linear (sharedRoute_inSpace K) (fst er ez)
+    change ComputableInSpace _ (encPair er ez) (encOption (encPair (encRoute K) ebase)) _
+    let extract := optionElim (encE := encOption (encPair (encRoute K) ebase)) none
+      (budget_optionSome (budget_prod (budget_id (enc := encRoute K) (.refl _))
+        (budget_const (encB := ebase) none)))
+    refine (budget_comp_linear extract hr).of_enc_eq ?_
+    intro f
+    cases h : sharedRoute (K := K) f.1 <;> simp [projectFrame, h]
+  let step (f : SharedFrame (m := m) (walk := walk) (K := K) (N := N) P) (tail : List P.Frame) :=
+    (projectFrame (m := m) (walk := walk) (K := K) (N := N) P f).elim tail (· :: tail)
+  have hstep : ComputableInSpace (fun x => step x.2 x.1) (encPair e ef) e
+      fun x => (encPair e ef x).length := by
+    have h := optionElimSnd (budget_id (enc := e) (.refl _))
+      (budget_cons (snd e P.encFrame) (fst e P.encFrame))
+    exact (budget_comp_linear h (budget_prod (fst e ef)
+      (budget_comp_linear hf (snd e ef)))).of_enc_eq fun _ => rfl
+  have hgrow (f : SharedFrame (m := m) (walk := walk) (K := K) (N := N) P) (tail : List P.Frame) :
+      (e (step f tail)).length ≤ (e tail).length + 32 * ((ef f).length + 1) := by
+    cases h : sharedRoute (K := K) f.1 with
+    | none => simp [step, projectFrame, h]
+    | some r =>
+      have hr := sharedRoute_length K f.1 h
+      change (encRoute K r).length ≤ (er f.1).length + 6 at hr
+      have hl : (er f.1).length ≤ (ef f).length := length_le_encPair_left er ez f
+      simp only [step, projectFrame, h, Option.map_some, Option.elim_some, e, encList_cons,
+        List.length_append, length_frame, ProcSystem.encFrame, length_encPair,
+        encOption_none, List.length_nil]
+      omega
+  have hlist := budget_foldr hstep hgrow (snd er (encList ef)) (budget_const [])
+  have hreq := budget_optionGetD (.inl (.inl (.row .enter)))
+    (budget_comp_linear (sharedRoute_inSpace K) (fst er (encList ef)))
+  refine (budget_prod hreq hlist).of_enc_eq ?_
+  rintro ⟨q, waiting⟩
+  apply congrArg (encPair (encRoute K) e)
+  apply congrArg (Prod.mk ((sharedRoute (K := K) q).getD (.inl (.inl (.row .enter)))))
+  induction waiting with
+  | nil => rfl
+  | cons f waiting ih =>
+    simp only [List.foldr_cons, List.filterMap_cons, ih, step]
+    cases projectFrame (m := m) (walk := walk) (K := K) (N := N) P f <;> rfl
+
+private def sharedLeaf (q : Request K)
+    (waiting : List (SharedFrame (m := m) (walk := walk) (K := K) (N := N) P))
+    (s : ℕ × VertexMemory) (a : α) : Reply K × (ℕ × VertexMemory) :=
+  match retentionRequest q with
+  | none => (.inr (.inl none), s)
+  | some _ =>
+    (P.leaf ((project (m := m) (walk := walk) (K := K) (N := N) P q waiting, s), a)).map
+      (fun r => .inr (.inr r)) id
+
+/-- Dispatch ordinal checks and ordinary estimator requests on one stack. A saved
+group request supplies the replay scope of the common estimator's retention
+controller. Ordinary requests use the same procedures, leaves, and shared state
+as the underlying evaluator. -/
+noncomputable def sharedSystem :
+    ProcSystem encA (encSharedParameters m (encPar := encPar)) (encRequest K) (encReply K)
+      encState where
+  κ := Bool ⊕ P.κ
+  finite := let _ := P.finite; inferInstance
+  kind := sharedKind (K := K) P
+  proc := sharedController (m := m) (walk := walk) (K := K) (N := N) P
+  par := fun ((q, waiting), a) =>
+    ((init a, groupQuery (init a) (groupRequest q)),
+      P.par (project (m := m) (walk := walk) (K := K) (N := N) P q waiting, a))
+  leaf := fun (((q, waiting), s), a) =>
+    sharedLeaf (m := m) (walk := walk) (K := K) (N := N) P q waiting s a
+  kind_space := sharedKind_inSpace (K := K) P
+  par_space := by
+    let et := encSharedTrace (m := m) (walk := walk) (K := K) (N := N) P
+    have hcover : CoversContext et encA _ := .refl _
+    have regs := budget_registers hcover
+    have hinput : (fun x : _ × α => Nat.log2 (encA x.2).length) ≼
+        (fun x => (et x.1).length + Nat.log2 (encA x.2).length) :=
+      .of_le fun _ => Nat.le_add_left _ _
+    have root := budget_ofInput hinit hcover hinput
+    have request := budget_comp_linear (groupRequest_inSpace K) regs.fst'
+    have check := budget_prod root
+      (budget_comp_linear (groupQuery_inSpace m) (budget_prod root request))
+    let projected :=
+      budget_comp_linear (project_inSpace (m := m) (walk := walk) (K := K) (N := N) P) regs
+    exact budget_prod check (budget_let (S := fun a => Nat.log2 (encA a).length)
+      projected P.par_space hcover hinput)
+  leaf_space := by
+    let er := encPair (encSharedTrace (m := m) (walk := walk) (K := K) (N := N) P) encState
+    have hcover : CoversContext er encA _ := .refl _
+    have hinput : (fun x : _ × α => Nat.log2 (encA x.2).length) ≼
+        (fun x => (er x.1).length + Nat.log2 (encA x.2).length) :=
+      .of_le fun _ => Nat.le_add_left _ _
+    have regs := budget_registers hcover
+    have hroute := budget_comp_linear (retentionRequest_inSpace K) regs.fst'.fst'
+    have hproj :=
+      budget_comp_linear (project_inSpace (m := m) (walk := walk) (K := K) (N := N) P) regs.fst'
+    have hleaf := budget_let (S := fun a => Nat.log2 (encA a).length)
+      (budget_prod hproj regs.snd') P.leaf_space hcover hinput
+    have hdone := budget_prod (budget_sumInr (encB := encBool)
+      (budget_sumInr (encB := encOption encNat) hleaf.fst')) hleaf.snd'
+    have hidle := budget_prod (budget_const (encB := encReply K) (.inr (.inl none))) regs.snd'
+    refine (budget_ite (budget_optionIsSome hroute) hdone hidle).of_enc_eq ?_
+    rintro ⟨⟨⟨q, waiting⟩, s⟩, a⟩
+    cases h : retentionRequest q <;> simp [sharedLeaf, h]
+
+local notation "shared" => sharedSystem (m := m) (walk := walk) (K := K) (N := N) init hinit P
+
+/-- The arithmetic replay sees compact ordinal groups as waiting group requests.
+Suspended ordinal checks carry no request for the arithmetic replay. -/
+def sharedWaiting (waiting : List (shared).Frame) : List P.Frame :=
+  waiting.filterMap (projectFrame (m := m) (walk := walk) (K := K) (N := N) P)
+
+/-- The combined kind that runs an ordinary estimator procedure. -/
+def sharedBaseKind (k : P.κ) : (shared).κ := by
+  change Bool ⊕ P.κ
+  exact .inr k
+
+/-- The combined kind that checks a child or scans a single group. -/
+def sharedOrdinalKind (phase : Bool) : (shared).κ := by
+  change Bool ⊕ P.κ
+  exact .inl phase
+
+local notation "baseTag" => sharedBaseKind (m := m) (walk := walk) (K := K) (N := N) init hinit P
+local notation "ordinalTag" =>
+  sharedOrdinalKind (m := m) (walk := walk) (K := K) (N := N) init hinit P
+
+/-- A request from the ordinal scan selects the ordinary retention procedure. -/
+theorem sharedSystem_kind_retention (r : Route K) :
+    (shared).kind (.inr (.inr r)) = (P.kind r).map baseTag := by
+  unfold sharedSystem sharedKind sharedBaseKind
+  rfl
+
+/-- The arithmetic parameters at an ordinal callback are those of the underlying
+evaluator with the compact group request in its waiting stack. -/
+theorem sharedSystem_group_retention (a : α) (r : Route K) (req : OrdinalRequest)
+    (saved : (shared).Frame) (waiting : List (shared).Frame)
+    (hs : saved.1 = .inr (.inl (some req))) :
+    ((shared).par ((.inr (.inr r), saved :: waiting), a)).2 =
+      P.par ((r, (.inl (.inl (.ordinalGroup req)), none) ::
+        sharedWaiting (m := m) (walk := walk) (K := K) (N := N) init hinit P waiting), a) := by
+  change P.par
+    (project (m := m) (walk := walk) (K := K) (N := N) P (.inr (.inr r)) (saved :: waiting), a) = _
+  have hframe : projectFrame (m := m) (walk := walk) (K := K) (N := N) P saved =
+      some (.inl (.inl (.ordinalGroup req)), none) := by
+    unfold projectFrame
+    rw [hs]
+    rfl
+  simp only [project, sharedRoute, Option.getD_some, sharedWaiting]
+  erw [List.filterMap_cons, hframe]
+
+/-- Lift a native arithmetic run into the combined evaluator. The projected
+waiting stack controls its parameter replay, and each recursive request is sent
+back through the ordinary estimator route. -/
+theorem sharedSystem_retention_runsTo (a : α) (r : Route K) (k : P.κ)
+    (waiting : List (shared).Frame) (state : ℕ × VertexMemory)
+    (read : Route K → (ℕ × VertexMemory) → ForwardTerminal.Reply K × ℕ × VertexMemory)
+    (out : ForwardTerminal.Reply K × ℕ × VertexMemory) :
+    let i := (shared).par ((.inr (.inr r), waiting), a)
+    let proc := (shared).proc (baseTag k)
+    (P.proc k).RunsTo i.2 read ((P.proc k).start i.2, none) state out →
+    proc.RunsTo i (fun q s =>
+      ((retentionRequest q).elim (.inl (.inr (.inr false)), s) fun t => read t s).map
+        (fun answer => .inr (.inr answer)) id)
+      (proc.start i, none) state (.inr (.inr out.1), out.2) := by
+  intro i proc h
+  change (sharedController (m := m) (walk := walk) (K := K) (N := N) P (.inr k)).RunsTo _ _ _ _ _
+  unfold sharedController
+  refine RawProc.RunsTo.mapAsk _ ?_
+  apply RawProc.RunsTo.mapAnswers
+  · exact h.comap (snd (encParameters m) encPar)
+  · intro q s
+    exact ⟨rfl, rfl⟩
+
+/-- A suspended scan pays for its full combined-evaluator frame and outgoing
+retention request. The scan's incoming request supplies the framed group address
+and the replayed group's slack pays for the scan's local state. -/
+theorem sharedSystem_group_charge :
+    ∃ C : ℕ, ∀ {p : ((Bool ⊕ TerminalFrame × Context m) × Option KeptVisitInput) × Par}
+      {z : ((shared).proc (ordinalTag true)).Z} {next : Request K} (req : OrdinalRequest),
+      ((shared).proc (ordinalTag true)).Saves p z next →
+      ∃ (q : KeptVisitInput) (r : Route K),
+        (let ((_, input), _) := p; input = some q) ∧ next = .inr (.inr r) ∧
+        (r = keepProbe none ∨
+          ∃ i < descriptorCandidateCount m walk K N (groups q.budget) q.producingGroup,
+            r = keepProbe (some i)) ∧
+        ((shared).encFrame (.inr (.inl (some req)), some ⟨ordinalTag true, z⟩)).length + 1 +
+            2 * (encRequest K next).length ≤
+          2 * (encRequest K (.inr (.inl (some req)))).length + C * q.slack := by
+  obtain ⟨C, hC⟩ := ordinalRetentionProc_saves m walk K N
+  let _ := P.finite
+  refine ⟨2 * C + (2 * Nat.card (Bool ⊕ P.κ) + 8), fun {p z next} req hs => ?_⟩
+  change ∃ r, (if p.1.2.isSome then (ordinalRetentionProc m walk K N).Saves
+    (p.1.2.getD ⟨0, 0, 0⟩) z r else False) ∧ next = .inr (.inr r) at hs
+  obtain ⟨r, hr, rfl⟩ := hs
+  cases hq : p.1.2 with
+  | none => simp [hq] at hr
+  | some q =>
+    simp only [hq, Option.isSome_some, ↓reduceIte, Option.getD_some] at hr
+    obtain ⟨hreq, hcost⟩ := hC hr
+    refine ⟨q, r, ?_, rfl, hreq, ?_⟩
+    · rcases p with ⟨⟨_, input⟩, _⟩
+      exact hq
+    erw [(shared).length_encFrame_some _ (ordinalTag true) z]
+    have htag := (length_encFinite_lt (Sum.inl true : Bool ⊕ P.κ)).le
+    have hc := Nat.le_mul_of_pos_right (2 * Nat.card (Bool ⊕ P.κ) + 8) q.slack_pos
+    change 2 * (encRequest K (.inr (.inl (some req)))).length +
+        2 * (encFinite (Bool ⊕ P.κ) (.inl true)).length +
+        ((ordinalRetentionProc m walk K N).enc z).length + 3 + 1 +
+        2 * ((encRoute K r).length + 2) ≤ _
+    rw [Nat.add_mul, Nat.mul_assoc]
+    omega
+
+/-- The combined evaluator's child check pays for its full frame and outgoing
+group request from the slack of the selected group. -/
+theorem sharedSystem_check_charge :
+    ∃ C : ℕ, ∀ {p : ((Bool ⊕ TerminalFrame × Context m) × Option KeptVisitInput) × Par}
+      {z : ((shared).proc (ordinalTag false)).Z} {next : Request K},
+      ((shared).proc (ordinalTag false)).Saves p z next →
+      ∃ (req : Option OrdinalRequest) (f : TerminalFrame) (owner : Context m)
+        (q : KeptVisitInput) (lag : ℕ),
+        next = .inr (.inl req) ∧ (let ((scope, _), _) := p; scope = .inr (f, owner)) ∧
+        owner.query = some q ∧
+        lag ≤ f.groupLag ∧
+        (req = none ∨ ∃ c, req = some ⟨lag, c⟩ ∧
+          ((⟨lag, c⟩ : OrdinalRequest).replay q).validCandidate m walk K N = true) ∧
+        ((shared).encFrame (.inl (), some ⟨ordinalTag false, z⟩)).length + 1 +
+            2 * (encRequest K next).length ≤
+          C * dyadicSlack (groups q.budget) (q.producingGroup - lag) := by
+  obtain ⟨C, hC⟩ := SourceTour.childOrdinalProc_saves m walk K N
+  let _ := P.finite
+  refine ⟨2 * C + (2 * Nat.card (Bool ⊕ P.κ) + 10), fun {p z next} hs => ?_⟩
+  change ∃ req, (SourceTour.childOrdinalProc m walk K N).Saves p.1.1 z req ∧
+    next = .inr (.inl req) at hs
+  obtain ⟨req, hs, rfl⟩ := hs
+  obtain ⟨f, owner, q, hsite, hq, lag, hl, hr, hcost⟩ := hC hs
+  refine ⟨req, f, owner, q, lag, rfl, hsite, hq, hl, hr, ?_⟩
+  erw [(shared).length_encFrame_some _ (ordinalTag false) z]
+  let d := dyadicSlack (groups q.budget) (q.producingGroup - lag)
+  have htag := (length_encFinite_lt (Sum.inl false : Bool ⊕ P.κ)).le
+  have hd : 0 < d := dyadicSlack_pos _ _
+  have hc := Nat.le_mul_of_pos_right (2 * Nat.card (Bool ⊕ P.κ) + 10) hd
+  change 2 * 1 + 2 * (encFinite (Bool ⊕ P.κ) (.inl false)).length +
+      ((SourceTour.childOrdinalProc m walk K N).enc z).length + 3 + 1 +
+      2 * ((encOption encOrdinalRequest req).length + 2) ≤
+    (2 * C + (2 * Nat.card (Bool ⊕ P.κ) + 10)) * d
+  change ((SourceTour.childOrdinalProc m walk K N).enc z).length +
+    (encOption encOrdinalRequest req).length + 1 ≤ C * d at hcost
+  rw [Nat.add_mul, Nat.mul_assoc]
+  omega
+
+/-- Ordinary evaluator calls execute on the combined stack with the same result.
+A fixed factor absorbs the added route and kind tags, including every delimiter
+on the waiting stack. -/
+theorem sharedSystem_calls_of_base (a : α) (X : P.Meaning a)
+    (hX : ∀ p, X.Occurs p → ∀ k, X.kind p = some k → ∀ s, X.Inv s → ∃ t,
+      (P.proc k).RunsTo p (fun q => X.value (X.step p q)) ((P.proc k).start p, none) s t) :
+    ∃ D : ℕ, ∀ (r : Route K) (waiting : List (shared).Frame) (s : ℕ × VertexMemory),
+      let w := sharedWaiting (m := m) (walk := walk) (K := K) (N := N) init hinit P waiting
+      let p := P.par ((r, w), a)
+      X.Legal p → X.Inv s →
+      Calls (shared).body (shared).encFrame encState a (D * (X.W + 1)) waiting
+        (((.inr (.inr r), none), none), s) (D * X.need p)
+        ((X.value p s).map (fun b => .inr (.inr b)) id) := by
+  let _ := P.finite
+  let extra := 2 * Nat.card (Bool ⊕ P.κ) + 4
+  let D := extra + 1
+  let W := D * (X.W + 1)
+  let frames := sharedWaiting (m := m) (walk := walk) (K := K) (N := N) init hinit P
+  let decorate (f : P.Frame) : (shared).Frame :=
+    (.inr (.inr f.1), f.2.map fun t => ⟨baseTag t.1, t.2⟩)
+  have size (f : P.Frame) : ((shared).encFrame (decorate f)).length + 1 ≤
+      D * ((P.encFrame f).length + 1) := by
+    rcases f with ⟨r, o⟩
+    have overhead : ((shared).encFrame (decorate (r, o))).length ≤
+        (P.encFrame (r, o)).length + extra := by
+      cases o with
+      | none =>
+        simp only [decorate, Option.map_none, ProcSystem.encFrame, length_encPair,
+          encOption_none, List.length_nil]
+        change 2 * ((encRoute K r).length + 2) + 1 ≤ 2 * (encRoute K r).length + 1 + extra
+        dsimp only [extra]
+        omega
+      | some tagged =>
+        obtain ⟨k, z⟩ := tagged
+        have hnew := (shared).length_encFrame_some (.inr (.inr r)) (.inr k) z
+        have hold := P.length_encFrame_some r k z
+        have htag := (length_encFinite_lt (Sum.inr k : Bool ⊕ P.κ)).le
+        change ((shared).encFrame (.inr (.inr r), some ⟨baseTag k, z⟩)).length ≤
+          (P.encFrame (r, some ⟨k, z⟩)).length + extra
+        erw [hnew, hold]
+        change 2 * ((encRoute K r).length + 2) + 2 * (encFinite (Bool ⊕ P.κ) (.inr k)).length +
+            ((P.proc k).enc z).length + 3 ≤
+          2 * (encRoute K r).length + 2 * (encFinite P.κ k).length +
+            ((P.proc k).enc z).length + 3 + extra
+        dsimp only [extra]
+        omega
+    have hscale : extra ≤ extra * ((P.encFrame (r, o)).length + 1) :=
+      Nat.le_mul_of_pos_right extra (Nat.succ_pos (P.encFrame (r, o)).length)
+    simp only [D, Nat.add_mul, Nat.one_mul] at *
+    omega
+  have fits (f : P.Frame) (h : (P.encFrame f).length ≤ X.W) :
+      ((shared).encFrame (decorate f)).length ≤ W :=
+    (Nat.le_succ _).trans ((size f).trans (Nat.mul_le_mul_left _ (Nat.succ_le_succ h)))
+  have live (s : ℕ × VertexMemory) (h : X.Inv s) : (encState s).length ≤ W :=
+    (X.state_le s h).trans ((Nat.le_succ _).trans (Nat.le_mul_of_pos_left _ (Nat.succ_pos _)))
+  refine ⟨D, ?_⟩
+  intro r waiting s
+  change X.Legal (P.par ((r, frames waiting), a)) → X.Inv s → _
+  generalize hn : X.rank (P.par ((r, frames waiting), a)) = n
+  induction n using Nat.strong_induction_on generalizing r waiting s with
+  | ind n ih =>
+    intro hlegal hinv
+    let p := P.par ((r, frames waiting), a)
+    let i := (shared).par ((.inr (.inr r), waiting), a)
+    have hproj : i.2 = p := rfl
+    have hp : X.Occurs p := ⟨hlegal, r, frames waiting, rfl⟩
+    have hentry := fits (r, none) (X.entry_le r (frames waiting) hlegal)
+    cases hk : P.kind r with
+    | none =>
+      have hnone : (shared).kind (.inr (.inr r)) = none :=
+        congrArg (Option.map baseTag) hk
+      have hkind : X.kind p = none := (X.kind_eq r (frames waiting) hlegal).symm.trans hk
+      have hleaf := X.leaf_eq r (frames waiting) s hlegal hk hinv
+      rw [X.value_leaf hkind, ← hleaf]
+      exact (shared).calls_leaf hnone hentry (live s hinv)
+    | some k =>
+      have hsome : (shared).kind (.inr (.inr r)) = some (baseTag k) :=
+        congrArg (Option.map baseTag) hk
+      have hkind : X.kind p = some k := (X.kind_eq r (frames waiting) hlegal).symm.trans hk
+      obtain ⟨out, run⟩ := hX p hp k hkind s hinv
+      have hresult := X.value_eq_of_runsTo hp hkind hinv run
+      let read (q : Route K) (state : ℕ × VertexMemory) := X.value (X.step p q) state
+      let oracle (q : Request K) (state : ℕ × VertexMemory) :=
+        ((retentionRequest q).elim (.inl (.inr (.inr false)), state) fun r => read r state).map
+          (fun answer => (.inr (.inr answer) : Reply K)) id
+      have hr := sharedSystem_retention_runsTo (m := m) (walk := walk) (K := K) (N := N)
+        init hinit P a r k waiting s read out (hproj.symm ▸ run)
+      rw [hresult]
+      apply (shared).calls_raw (Inv := X.Inv) (oracle := oracle) hsome rfl hr hentry
+        ?_ live ?_ hinv trivial
+      · intro z child hs
+        change ∃ req, (P.proc k).Saves p z req ∧ child = .inr (.inr req) at hs
+        obtain ⟨req, hs, _⟩ := hs
+        obtain ⟨_, _, hframe, _⟩ := X.call r (frames waiting) k z req hlegal hk hs
+        exact fits (r, some ⟨k, z⟩) hframe
+      · intro z child state hsave hstate
+        change ∃ req, (P.proc k).Saves p z req ∧ child = .inr (.inr req) at hsave
+        obtain ⟨req, hsave, rfl⟩ := hsave
+        obtain ⟨hchild, hlt, _, hcost⟩ := X.call r (frames waiting) k z req hlegal hk hsave
+        let caller : (shared).Frame := decorate (r, some ⟨k, z⟩)
+        have hreplay : P.par ((req, frames (caller :: waiting)), a) = X.step p req :=
+          X.par_cons req (r, none) (frames waiting)
+        obtain ⟨hocc, _⟩ := hp.call hkind hsave
+        refine ⟨X.value_inv hocc hstate, D * X.need (X.step p req), ?_, ?_⟩
+        · have hb := size (r, some ⟨k, z⟩)
+          have hc := Nat.mul_le_mul_left D hcost
+          rw [Nat.mul_add] at hc
+          change ((shared).encFrame caller).length + 1 ≤
+            D * ((P.encFrame (r, some ⟨k, z⟩)).length + 1) at hb
+          change D * ((P.encFrame (r, some ⟨k, z⟩)).length + 1) +
+            D * X.need (X.step p req) ≤ D * X.need p at hc
+          change ((shared).encFrame caller).length + 1 +
+            D * X.need (X.step p req) ≤ D * X.need p
+          omega
+        · have hrank : X.rank (P.par ((req, frames (caller :: waiting)), a)) < n := by
+            rw [hreplay]
+            exact hn ▸ hlt
+          have legal : X.Legal (P.par ((req, frames (caller :: waiting)), a)) := hreplay ▸ hchild
+          have hrun := ih _ hrank req (caller :: waiting) state rfl legal hstate
+          change Calls (shared).body (shared).encFrame encState a W (caller :: waiting)
+            (((.inr (.inr req), none), none), state) (D * X.need (X.step p req))
+            ((X.value (X.step p req) state).map (fun b => .inr (.inr b)) id)
+          rwa [hreplay] at hrun
+
+/-- A group scan runs on the combined call stack with the native retention
+subtrees. Its suspended frames are charged to the group's slack, and the
+arithmetic calls retain their own scaled budget. -/
+theorem sharedSystem_group_calls (a : α) (X : P.Meaning a)
+    (hX : ∀ p, X.Occurs p → ∀ k, X.kind p = some k → ∀ s, X.Inv s → ∃ t,
+      (P.proc k).RunsTo p (fun q => X.value (X.step p q)) ((P.proc k).start p, none) s t) :
+    ∃ C D : ℕ, ∀ (req : OrdinalRequest) (q : KeptVisitInput) (waiting : List (shared).Frame)
+      (keep : ℕ → Bool) (state : ℕ × VertexMemory) (budget : ℕ),
+      let route : Request K := .inr (.inl (some req))
+      let projected := (.inl (.inl (.ordinalGroup req)), none) ::
+        sharedWaiting (m := m) (walk := walk) (K := K) (N := N) init hinit P waiting
+      let n := 2 * (encRequest K route).length + C * q.slack + D * budget
+      let W := D * (X.W + 1)
+      (let ((_, input), _) := (shared).par ((route, waiting), a); input = some q) →
+      n + 1 ≤ W → X.Inv state →
+      (∀ i : Option ℕ, (i.elim True fun i =>
+          i < descriptorCandidateCount m walk K N (groups q.budget) q.producingGroup) →
+        let p := P.par ((keepProbe i, projected), a)
+        X.Legal p ∧ X.need p ≤ budget ∧
+          X.value p state = (.inl (.inr (.inr (i.elim false keep))), state)) →
+      Calls (shared).body (shared).encFrame encState a W waiting (((route, none), none), state) n
+        (.inr (.inl (if q.validCandidate m walk K N then
+          Proc.trueOrdinal keep q.ordinal else none)),
+          state) := by
+  obtain ⟨C, hC⟩ :=
+    sharedSystem_group_charge (m := m) (walk := walk) (K := K) (N := N) init hinit P
+  obtain ⟨D, hD⟩ :=
+    sharedSystem_calls_of_base (m := m) (walk := walk) (K := K) (N := N) init hinit P a X hX
+  refine ⟨C, D, fun req q waiting keep state budget => ?_⟩
+  intro route projected n W hpar hn hinv answers
+  let i := (shared).par ((route, waiting), a)
+  let c := (groupController m walk K N).comap Prod.fst (fst (encParameters m) encPar)
+  have he : i.1 = (i.1.1, some q) := Prod.ext rfl hpar
+  have stateFit : (encState state).length ≤ W := by
+    have hs := X.state_le state hinv
+    have hDpos : 0 < D := by
+      by_contra! h
+      have hz : D = 0 := by omega
+      simp [W, hz] at hn
+    exact hs.trans ((Nat.le_succ _).trans (Nat.le_mul_of_pos_left _ hDpos))
+  change Calls (shared).body (shared).encFrame encState a W waiting (((route, none), none), state)
+    n (.inr (.inl _), state)
+  rw [← groupController_run m walk K N i.1.1 q keep state]
+  have hrun : (c.script i).run (groupOracle K keep) state =
+      ((groupController m walk K N).script (i.1.1, some q)).run
+        (groupOracle K keep) state := by
+    rw [Proc.script_comap]
+    erw [he]
+  rw [← hrun]
+  refine (shared).calls_proc (k := ordinalTag true) (p₀ := c) (Inv := (· = state))
+    (oracle := groupOracle K keep) rfl rfl rfl ?_ ?_ (fun _ hs => hs.symm ▸ stateFit) ?_ rfl
+  · simp only [ProcSystem.encFrame, length_encPair, encOption_none, List.length_nil]
+    dsimp only [n] at hn
+    omega
+  · intro z child hs
+    obtain ⟨q', r, hq', _, _, hcost⟩ := hC req hs
+    have hq : q' = q := Option.some.inj (hq'.symm.trans hpar)
+    subst q'
+    change ((shared).encFrame (route, some ⟨ordinalTag true, z⟩)).length + 1 +
+      2 * (encRequest K child).length ≤ 2 * (encRequest K route).length + C * q.slack at hcost
+    dsimp only [n] at hn
+    omega
+  · intro z child s hs he
+    subst s
+    obtain ⟨q', r, hq', rfl, hr, hcost⟩ := hC req hs
+    have hq : q' = q := Option.some.inj (hq'.symm.trans hpar)
+    subst q'
+    let saved : (shared).Frame := (route, some ⟨ordinalTag true, z⟩)
+    have hread :
+        ∃ j : Option ℕ, r = keepProbe j ∧
+          (j.elim True fun j => j < descriptorCandidateCount m walk K N
+            (groups q.budget) q.producingGroup) := by
+      rcases hr with rfl | ⟨j, hj, rfl⟩
+      · exact ⟨none, rfl, trivial⟩
+      · exact ⟨some j, rfl, hj⟩
+    obtain ⟨j, rfl, hj⟩ := hread
+    obtain ⟨hlegal, hbudget, hvalue⟩ := answers j hj
+    let p := P.par ((keepProbe j, projected), a)
+    have hcall := hD (keepProbe j) (saved :: waiting) state hlegal hinv
+    change Calls (shared).body (shared).encFrame encState a W (saved :: waiting)
+      (((.inr (.inr (keepProbe j)), none), none), state) (D * X.need p)
+      ((X.value p state).map (fun b => .inr (.inr b)) id) at hcall
+    rw [hvalue] at hcall
+    refine ⟨rfl, D * X.need p, ?_, hcall⟩
+    change X.need p ≤ budget at hbudget
+    have hb := Nat.mul_le_mul_left D hbudget
+    change ((shared).encFrame saved).length + 1 +
+      2 * (encRequest K (.inr (.inr (keepProbe j)))).length ≤
+        2 * (encRequest K route).length + C * q.slack at hcost
+    change ((shared).encFrame saved).length + 1 + D * X.need p ≤ n
+    dsimp only [n]
+    omega
+
+end Shared
 
 end OrdinalStack
 

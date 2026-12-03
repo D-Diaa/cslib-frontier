@@ -7,7 +7,7 @@ Authors: Christian Reitwiessner
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Proc
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.RawProc
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 
@@ -24,6 +24,7 @@ procedures with several types of answers.
 ## Main results
 
 * `Turing.MultiTapeTM.Proc.run_mapAns`: the runs.
+* `Turing.MultiTapeTM.RawProc.RunsTo.mapAnswers`: lift runs through reply and result tags.
 -/
 
 public section
@@ -59,6 +60,76 @@ theorem Follows.mapAns {Z : Type} {view : Z × Option β → (Z × Q) ⊕ R} {Ok
 
 end Script
 
+namespace RawProc
+
+variable {Par Q β β' R R' σ : Type} {encP : Par ↪ List Bool} {encQ : Q ↪ List Bool}
+  {encB : β ↪ List Bool} {encB' : β' ↪ List Bool}
+  {encR : R ↪ List Bool} {encR' : R' ↪ List Bool}
+
+/-- Decode the replies and encode the result of a procedure in a combined evaluator.
+A reply with the wrong tag is presented to the procedure as a missing reply.
+The procedure keeps its own suspended state and issues the same requests. -/
+@[expose] def mapAnswers (p : RawProc encP encQ encB encR)
+    (decode : β' → Option β) (encode : R → R')
+    (hdecode : ComputableInSpace decode encB' (encOption encB) fun b => (encB' b).length)
+    (hencode : ComputableInSpace encode encR encR' fun r => (encR r).length) :
+    RawProc encP encQ encB' encR' where
+  Z := p.Z
+  enc := p.enc
+  start := p.start
+  Saves := p.Saves
+  view := fun (params, saved, answer) => (p.view (params, saved, answer.bind decode)).map id encode
+  start_space := p.start_space
+  view_space := by
+    let es := encPair p.enc (encOption encB')
+    have h := snd encP es
+    have hd := budget_comp_linear (optionElim none hdecode) h.snd'
+    have hv := budget_comp_linear p.view_space
+      (budget_prod (fst encP es) (budget_prod h.fst' hd))
+    have hr := sumElim (encE := encProcViewOutput p.enc encQ encR')
+      (budget_sumInl (budget_id (enc := encPair p.enc encQ) (.refl _)))
+      (budget_sumInr hencode)
+    refine (budget_comp_linear hr hv).of_enc_eq ?_
+    rintro ⟨a, z, o⟩
+    have he : o.elim none decode = o.bind decode := by cases o <;> rfl
+    change (encProcViewOutput p.enc encQ encR')
+        ((p.view (a, z, o.bind decode)).map id encode) =
+      (encProcViewOutput p.enc encQ encR')
+        ((p.view (a, z, o.elim none decode)).elim Sum.inl (Sum.inr ∘ encode))
+    rw [he]
+    cases p.view (a, z, o.bind decode) <;> rfl
+
+/-- A run lifts through the reply and result tags when the tagged oracle returns the
+same decoded reply and next shared state. -/
+theorem RunsTo.mapAnswers {p : RawProc encP encQ encB encR}
+    {decode : β' → Option β} {encode : R → R'}
+    {hdecode : ComputableInSpace decode encB' (encOption encB) fun b => (encB' b).length}
+    {hencode : ComputableInSpace encode encR encR' fun r => (encR r).length}
+    {a : Par} {oracle : Q → σ → β × σ} {oracle' : Q → σ → β' × σ}
+    {c : p.Z × Option β'} {s : σ} {out : R × σ}
+    (h : p.RunsTo a oracle (c.1, c.2.bind decode) s out)
+    (ho : ∀ q s, decode (oracle' q s).1 = some (oracle q s).1 ∧
+      (oracle' q s).2 = (oracle q s).2) :
+    (p.mapAnswers decode encode hdecode hencode).RunsTo a oracle' c s (encode out.1, out.2) := by
+  generalize he : (c.1, c.2.bind decode) = c' at h
+  induction h generalizing c with
+  | ret hv =>
+    refine .ret ?_
+    change (p.view (a, (c.1, c.2.bind decode))).map id encode = _
+    rw [he, hv]
+    rfl
+  | @ask c' s z q out hv hs _ ih =>
+    refine RawProc.RunsTo.ask (k := p.mapAnswers decode encode hdecode hencode)
+      (z := z) (q := q) ?_ hs ?_
+    · change (p.view (a, (c.1, c.2.bind decode))).map id encode = _
+      rw [he, hv]
+      rfl
+    · rw [(ho q s).2]
+      exact ih (c := (z, some (oracle' q s).1))
+        (by simp only [Option.bind_some, (ho q s).1])
+
+end RawProc
+
 namespace Proc
 
 variable {Par Q β β' R σ : Type} {encP : Par ↪ List Bool} {encQ : Q ↪ List Bool}
@@ -71,7 +142,7 @@ variable {Par Q β β' R σ : Type} {encP : Par ↪ List Bool} {encQ : Q ↪ Lis
   Z := p.Z
   enc := p.enc
   start := p.start
-  view x := p.view (x.1, x.2.1, x.2.2.map g)
+  view := fun (params, saved, answer) => p.view (params, saved, answer.map g)
   script x := (p.script x).mapAns g
   Saves := p.Saves
   Res := p.Res
