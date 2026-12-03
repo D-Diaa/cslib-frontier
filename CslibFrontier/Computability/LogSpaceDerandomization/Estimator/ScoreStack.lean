@@ -567,6 +567,162 @@ theorem embedTourFrame_length_le (frame : tally.Frame) :
   · exact tourFrame_length_le tally row walk N classify θ b precision rowContext place hcontext
       hplace q k z
 
+/-- The row evaluator replays the waiting row requests, including numeric operands. -/
+def rowWaiting (waiting : List (sys).Frame) : List row.Frame :=
+  waiting.filterMap fun f => (rowPart f.1).map (fun q => (q, none))
+
+/-- Include a row frame without changing its local controller state. -/
+def rowFrame (frame : row.Frame) : (sys).Frame := by
+  unfold system
+  exact (.inr (.inr frame.1), frame.2.map fun ⟨k, z⟩ => ⟨.inr (.inr k), z⟩)
+
+local notation "liftRow" =>
+  rowFrame tally row walk N classify θ b precision rowContext place hcontext hplace
+
+local notation "rows" =>
+  rowWaiting tally row walk N classify θ b precision rowContext place hcontext hplace
+
+private theorem rowFrame_cons (frame : row.Frame) (waiting : List (sys).Frame) :
+    (rows) ((liftRow) frame :: waiting) = (frame.1, none) :: (rows) waiting := by
+  unfold rowWaiting rowFrame
+  rfl
+
+local notation "rowFactor" => 2 * Nat.card (ProcSystem.κ (sys)) + 5
+
+private theorem rowFrame_cost (frame : row.Frame) :
+    ((sys).encFrame ((liftRow) frame)).length + 1 ≤
+      rowFactor * ((row.encFrame frame).length + 1) := by
+  let _ := row.finite
+  let _ := (sys).finite
+  let overhead := 2 * Nat.card (sys).κ + 4
+  have hb : ((sys).encFrame ((liftRow) frame)).length ≤
+      (row.encFrame frame).length + overhead := by
+    rcases frame with ⟨q, _ | ⟨k, z⟩⟩
+    · simp only [rowFrame, Option.map_none, ProcSystem.encFrame, length_encPair,
+        encOption_none, List.length_nil]
+      change 2 * (encRequest e K capacity (.inr (.inr q))).length + 1 ≤
+        2 * (RowOutputStack.encRequest e capacity q).length + 1 + overhead
+      simp only [encRequest, encSum_inr, List.length_cons, overhead]
+      omega
+    · let tag : (sys).κ := by unfold system; exact .inr (.inr k)
+      have ht := (length_encFinite_lt tag).le
+      change ((sys).encFrame (.inr (.inr q), some ⟨tag, z⟩)).length ≤ _
+      rw [(sys).length_encFrame_some (.inr (.inr q)) tag z, row.length_encFrame_some]
+      change 2 * (encRequest e K capacity (.inr (.inr q))).length +
+        2 * (encFinite (sys).κ tag).length + ((row.proc k).enc z).length + 3 ≤ _
+      simp only [encRequest, encSum_inr, List.length_cons, overhead]
+      omega
+  have hscale : overhead ≤ overhead * ((row.encFrame frame).length + 1) :=
+    Nat.le_mul_of_pos_right overhead (Nat.succ_pos _)
+  change _ ≤ (overhead + 1) * _
+  rw [Nat.add_mul, Nat.one_mul]
+  omega
+
+private theorem rowBody_map (a : α)
+    (hpar : ∀ q waiting, row.par ((q, waiting.map fun f => (f.1, none)), a) =
+      row.par ((q, waiting), a))
+    (hleaf : ∀ q waiting live, row.leaf (((q, waiting.map fun f => (f.1, none)), live), a) =
+      row.leaf (((q, waiting), live), a))
+    {l : List row.Frame} {waiting : List (sys).Frame}
+    (hwaiting : (rows) waiting = l.map fun f => (f.1, none))
+    (control : row.Frame × Option (OrdinalStack.Reply capacity)) (s : S) (word : ℕ) :
+    (sys).body (((((liftRow) control.1, control.2.map Sum.inr), waiting), (word, s)), a) =
+      (row.body (((control, l), s), a)).map (Sum.map (Prod.map (liftRow) (liftRow)) Sum.inr)
+        (word, ·) := by
+  rcases control with ⟨⟨q, stored⟩, answer⟩
+  let combined := (sys)
+  let embedKind : row.κ → combined.κ := fun k => by
+    change tally.κ ⊕ (Unit ⊕ row.κ)
+    exact .inr (.inr k)
+  let embedSaved (z : Σ k, (row.proc k).Z) : Σ k, (combined.proc k).Z :=
+    ⟨embedKind z.1, z.2⟩
+  have hkind : combined.kind (.inr (.inr q)) = (row.kind q).map embedKind := rfl
+  change combined.body (((((.inr (.inr q), stored.map embedSaved), answer.map Sum.inr), waiting),
+    (word, s)), a) = _
+  cases hk : row.kind q with
+  | none =>
+    rw [hk, Option.map_none] at hkind
+    rw [combined.body_leaf_of_kind hkind, row.body_leaf_of_kind hk]
+    change ((row.leaf (((q, (rows) waiting), s), a)).map Sum.inr (word, ·)).map Sum.inr id = _
+    rw [hwaiting, hleaf]
+    rcases row.leaf (((q, l), s), a) with ⟨reply, live⟩
+    rfl
+  | some k =>
+    rw [hk, Option.map_some] at hkind
+    rw [combined.body_proc_of_kind hkind, row.body_proc_of_kind hk]
+    have hp : (combined.par ((.inr (.inr q), waiting), a)).2.1 = row.par ((q, l), a) := by
+      change row.par ((q, (rows) waiting), a) = _
+      rw [hwaiting, hpar]
+    have hs : (stored.map embedSaved).bind (untag (embedKind k)) = stored.bind (untag k) := by
+      rcases stored with _ | ⟨k', z⟩
+      · rfl
+      · change untag (embedKind k) (embedSaved ⟨k', z⟩) =
+          untag k (⟨k', z⟩ : Σ tag, (row.proc tag).Z)
+        dsimp only [embedSaved]
+        by_cases he : k' = k
+        · subst k'
+          erw [untag_mk (Z := fun tag => (combined.proc tag).Z),
+            untag_mk (Z := fun tag => (row.proc tag).Z)]
+          rfl
+        · have hn : embedKind k' ≠ embedKind k := fun he' => he (Sum.inr.inj (Sum.inr.inj he'))
+          erw [untag_of_ne (Z := fun tag => (combined.proc tag).Z) hn,
+            untag_of_ne (Z := fun tag => (row.proc tag).Z) he]
+          rfl
+    rw [RawProc.again_eq, RawProc.again_eq, hs]
+    let p' := combined.par ((.inr (.inr q), waiting), a)
+    let p := row.par ((q, l), a)
+    let input := (stored.bind (untag k)).elim ((row.proc k).start p, none) fun z => (z, answer)
+    have hstart : (combined.proc (embedKind k)).start p' = (row.proc k).start p := by
+      change (row.proc k).start p'.2.1 = (row.proc k).start p
+      rw [hp]
+    let tagReply := Sum.inr (α := ScoreTerminalTour.Answer (SourceTour.Node K) ⊕ (Bool ⊕ Dig))
+      (β := OrdinalStack.Reply capacity)
+    have hinput : (stored.bind (untag k)).elim ((combined.proc (embedKind k)).start p', none)
+        (fun z => (z, answer.map tagReply)) = (input.1, input.2.map tagReply) := by
+      erw [hstart]
+      unfold input
+      cases stored.bind (untag k) <;> rfl
+    have hdecode : (input.2.map tagReply).bind (Sum.elim (fun _ => none) some) = input.2 := by
+      cases input.2 <;> rfl
+    have hview : (combined.proc (embedKind k)).view (p', (input.1, input.2.map Sum.inr)) =
+        ((row.proc k).view (p, input)).map (Prod.map id fun r => .inr (.inr r)) Sum.inr := by
+      change (ctrl (.inr (.inr k))).view _ = _
+      simp only [controller, RawProc.mapAsk, RawProc.mapAnswers, RawProc.comap]
+      rw [show p'.2.1 = p from hp, hdecode]
+      cases (row.proc k).view (p, input) <;> rfl
+    erw [hinput, hview]
+    cases (row.proc k).view (p, input) <;> rfl
+
+/-- A certified row call executes on the scored evaluator with the same reply and
+row state. The tally word stays live throughout. Each translated waiting frame
+pays a fixed factor of its former cost. -/
+theorem system_row_calls (a : α)
+    (hpar : ∀ q waiting, row.par ((q, waiting.map fun f => (f.1, none)), a) =
+      row.par ((q, waiting), a))
+    (hleaf : ∀ q waiting live, row.leaf (((q, waiting.map fun f => (f.1, none)), live), a) =
+      row.leaf (((q, waiting), live), a))
+    (q : RowOutputStack.Request e capacity) {l : List row.Frame} (waiting : List (sys).Frame)
+    (hwaiting : (rows) waiting = l.map fun f => (f.1, none))
+    (word : ℕ) {s : S} {out : OrdinalStack.Reply capacity × S} {W W' n : ℕ}
+    (hsize : rowFactor * (W + 1) + 2 * (encNat word).length + 1 ≤ W')
+    (hrun : Calls row.body row.encFrame encS a W l (((q, none), none), s) n out) :
+    Calls (sys).body (sys).encFrame (encPair encNat encS) a W' waiting
+      (((.inr (.inr q), none), none), (word, s)) (rowFactor * n) (out.map Sum.inr (word, ·)) := by
+  have hstate (s : S) (hs : (encS s).length ≤ W) :
+      ((encPair encNat encS) (word, s)).length ≤ W' := by
+    have hfactor : 0 < rowFactor := by omega
+    have hscaled := Nat.le_mul_of_pos_left (W + 1) hfactor
+    rw [length_encPair]
+    change 2 * (encNat word).length + 1 + (encS s).length ≤ W'
+    omega
+  exact hrun.map (liftRow) Sum.inr (word, ·)
+    (fun l waiting => (rows) waiting = l.map fun f => (f.1, none))
+    (fun {_ _} h f => by rw [rowFrame_cons, h, List.map_cons])
+    (fun {_ _} h c s => rowBody_map tally row walk N classify θ b precision
+      rowContext place hcontext hplace a hpar hleaf h c s word)
+    (rowFrame_cost tally row walk N classify θ b precision rowContext place hcontext hplace)
+    (by omega) hstate (AnswerOk' := fun _ => True) (fun _ _ => trivial) hwaiting
+
 /-- The suspended digit entry and the routed child cost precisely the inverse-score
 procedure's local charge plus the outer request, kind and framing bits. -/
 theorem system_digit_charge (waiting : List (sys).Frame) (a : α)

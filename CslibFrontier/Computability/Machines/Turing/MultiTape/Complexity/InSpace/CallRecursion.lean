@@ -68,6 +68,46 @@ theorem answer_ok (h : Calls body encF encS a W l c n r AnswerOk) : AnswerOk r.1
   | ret _ _ _ hv => exact hv
   | call _ _ _ _ _ _ _ _ ih => exact ih
 
+/-- Lift a call run through consistent translations of frames, answers, and state.
+The waiting stacks may use different representations if pushing translated frames
+preserves their relation. A uniform factor bounds the cost of each translated frame
+including its delimiter. -/
+theorem map {φ' β' σ' : Type}
+    {body' : (((φ' × Option β') × List φ') × σ') × α → ((φ' × φ') ⊕ β') × σ'}
+    {encF' : φ' ↪ List Bool} {encS' : σ' ↪ List Bool} {W' D : ℕ}
+    (frame : φ → φ') (answer : β → β') (state : σ → σ')
+    (Related : List φ → List φ' → Prop)
+    (hpush : ∀ {l l'}, Related l l' → ∀ f, Related (f :: l) (frame f :: l'))
+    (hstep : ∀ {l l'}, Related l l' → ∀ (c : φ × Option β) s,
+      body' ((((frame c.1, c.2.map answer), l'), state s), a) =
+        (body (((c, l), s), a)).map (Sum.map (Prod.map frame frame) answer) state)
+    (hsize : ∀ f, (encF' (frame f)).length + 1 ≤ D * ((encF f).length + 1))
+    (hW : D * (W + 1) ≤ W')
+    (hstate : ∀ s, (encS s).length ≤ W → (encS' (state s)).length ≤ W')
+    {AnswerOk' : β' → Prop} (hanswer : ∀ b, AnswerOk b → AnswerOk' (answer b))
+    (h : Calls body encF encS a W l c n r AnswerOk)
+    {tail : List φ'} (htail : Related l tail) :
+    Calls body' encF' encS' a W' tail
+      (c.map (Prod.map frame (Option.map answer)) state) (D * n)
+      (r.map answer state) AnswerOk' := by
+  have fits (f : φ) (hf : (encF f).length ≤ W) : (encF' (frame f)).length ≤ W' :=
+    (Nat.le_succ _).trans ((hsize f).trans ((Nat.mul_le_mul_left _
+      (Nat.succ_le_succ hf)).trans hW))
+  induction h generalizing tail with
+  | ret hb hf hs hv =>
+    exact .ret ((hstep htail _ _).trans (congrArg
+      (fun r => r.map (Sum.map (Prod.map frame frame) answer) state) hb))
+      (fits _ hf) (hstate _ hs) (hanswer _ hv)
+  | @call l c s s' saved child n n₁ n₂ r₁ r₂ ok hb hf hs _ _ hn₁ hn₂ ih₁ ih₂ =>
+    have hpaid := Nat.mul_le_mul_left D hn₁
+    rw [Nat.mul_add] at hpaid
+    refine .call ((hstep htail _ _).trans (congrArg
+      (fun r => r.map (Sum.map (Prod.map frame frame) answer) state) hb))
+      (fits _ hf) (hstate _ hs) (ih₁ hanswer (hpush htail saved)) (ih₂ hanswer htail) ?_
+      (Nat.mul_le_mul_left D hn₂)
+    have hcost := hsize saved
+    omega
+
 private theorem runs {A : ℕ} {T : (((φ × Option β) × List φ) × σ) × α → ℕ} {b N : ℕ}
     (hT : ∀ q, T (q, a) = (encPair (encPair (encPair encF (encOption encB)) (encList encF))
       encS q).length + A) (hb : ∀ v, AnswerOk v → (encB v).length ≤ b)

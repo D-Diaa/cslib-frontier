@@ -466,6 +466,29 @@ theorem system_base_context (q : OrdinalStack.Request K) (waiting : List (sys).F
   unfold system project baseWaiting baseRequest
   rfl
 
+private theorem project_erase (q : Request e K) (waiting : List (sys).Frame) :
+    project P (q, waiting.map fun f => (f.1, none)) = project P (q, waiting) := by
+  simp only [project, List.filterMap_map, Function.comp_def]
+  rfl
+
+/-- The arithmetic and ordinary parameters depend only on the waiting requests. -/
+theorem system_par_erase (q : Request e K) (waiting : List (sys).Frame) (a : α) :
+    (sys).par ((q, waiting.map fun f => (f.1, none)), a) = (sys).par ((q, waiting), a) := by
+  let init := fun a => initial e (cap a)
+  change (ProcSystem.reconstruct init step ((q, waiting.map fun f => (f.1, none)), a),
+      P.par (project P (q, waiting.map fun f => (f.1, none)), a)) =
+    (ProcSystem.reconstruct init step ((q, waiting), a), P.par (project P (q, waiting), a))
+  rw [ProcSystem.reconstruct_map_frames (fun _ => none), project_erase P cap hcap]
+
+/-- The ordinary leaf sees the same requests when saved numeric states are erased. -/
+theorem system_leaf_erase (q : Request e K) (waiting : List (sys).Frame) (a : α) (s : σ) :
+    (sys).leaf (((q, waiting.map fun f => (f.1, none)), s), a) =
+      (sys).leaf (((q, waiting), s), a) := by
+  change (baseRequest q).elim _ (fun _ =>
+    P.leaf ((project P (q, waiting.map fun f => (f.1, none)), s), a)) =
+      (baseRequest q).elim _ (fun _ => P.leaf ((project P (q, waiting), s), a))
+  rw [project_erase P cap hcap]
+
 /-- The cap is replayed from the read-only input rather than stored in a waiting frame. -/
 theorem system_cap (q : Request e K) (waiting : List (sys).Frame) (a : α) :
     ((sys).par ((q, waiting), a)).1.numeric.cap = cap a := by

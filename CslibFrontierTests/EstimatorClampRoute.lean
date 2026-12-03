@@ -186,6 +186,8 @@ example :
         (.inl (.inr (.inl false)), (1, false)) ∧
       scoreFixture.leaf ((((.inr (.inr row), [parent]), (1, false)), ())) =
         (.inr (.inl false), (1, true)) ∧
+      (∃ W, Calls scoreFixture.body scoreFixture.encFrame (encPair encNat encBool) () W
+        [parent] (((.inr (.inr row), none), none), (1, false)) 0 (.inr (.inl false), (1, true))) ∧
       native.leaf (((guard, [nativeParent]), (0, false)), ()) =
         (.inl (.inr (.inl true)), (0, false)) ∧
       native.leaf (((guard, [nativeParent]), (1, false)), ()) =
@@ -209,7 +211,17 @@ example :
     ScoreStack.scoredSystem_digit_input id (budget_id (.refl _)) other otherSpace
       (fun _ : Unit => 95) (budget_const 95) raw rowFixture 0 1 .auxiliary 1 8 10 id
       (budget_id (.refl _)) [] () q none
-  refine ⟨RowOutputStack.inverseScoreInput_of_offset rfl hoff, hinput, rfl, rfl,
+  have hrow : ∃ W, Calls scoreFixture.body scoreFixture.encFrame (encPair encNat encBool) () W
+      [parent] (((.inr (.inr row), none), none), (1, false)) 0 (.inr (.inl false), (1, true)) := by
+    let B := (rowFixture.encFrame (row, none)).length + (encBool false).length
+    let W := (2 * Nat.card scoreFixture.κ + 5) * (B + 1) + 2 * (encNat 1).length + 1
+    have hr : Calls rowFixture.body rowFixture.encFrame encBool () B []
+        (((row, none), none), false) 0 (.inl false, true) := by
+      exact rowFixture.calls_leaf rfl (Nat.le_add_right ..) (Nat.le_add_left ..)
+    exact ⟨W, ScoreStack.system_row_calls tallyFixture rowFixture 0 1 .auxiliary 1 8 10 id id
+      (budget_id (.refl _)) (budget_id (.refl _)) () (fun _ _ => rfl) (fun _ _ _ => rfl)
+      row [parent] rfl 1 le_rfl hr⟩
+  refine ⟨RowOutputStack.inverseScoreInput_of_offset rfl hoff, hinput, rfl, rfl, hrow,
     by simpa only [id_eq, hoff, Option.isSome_some] using hguard 0,
     by simpa only [id_eq, hrejected, Option.isSome_none] using hguard 1, ?_⟩
   let motion : Tour Bool (SourceTour.Node 3) (SourceTour.Candidate 3) Unit Unit := {

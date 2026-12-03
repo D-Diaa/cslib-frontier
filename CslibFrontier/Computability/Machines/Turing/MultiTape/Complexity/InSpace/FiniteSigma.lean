@@ -61,6 +61,11 @@ noncomputable def untag (k : κ) (x : Σ k, Z k) : Option (Z k) :=
 omit [Finite κ] in
 theorem untag_mk (k : κ) (z : Z k) : untag k ⟨k, z⟩ = some z := by simp [untag]
 
+omit [Finite κ] in
+/-- A saved state with a different tag does not resume the current procedure. -/
+theorem untag_of_ne {k k' : κ} (h : k' ≠ k) (z : Z k') :
+    untag k ⟨k', z⟩ = none := by simp [untag, h]
+
 theorem ComputableInSpace.budget_untag (k : κ) {f : α → Σ k, Z k}
     (hf : ComputableInSpace f encA (encSigma (encFinite κ) enc) S) :
     ComputableInSpace (fun a => untag k (f a)) encA (encOption (enc k)) S := by

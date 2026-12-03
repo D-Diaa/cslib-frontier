@@ -134,6 +134,24 @@ noncomputable def body (x : (((P.Frame × Option β) × List P.Frame) × σ) × 
   let ((((qz, _), _), _), _) := x
   P.ans (P.kind qz.1) x
 
+/-- The evaluator body returns a leaf's reply and updated shared state. -/
+theorem body_leaf_of_kind {q : Req} (h : P.kind q = none) (z : Option (Σ k, (P.proc k).Z))
+    (o : Option β) (waiting : List P.Frame) (s : σ) (a : α) :
+    P.body (((((q, z), o), waiting), s), a) =
+      (P.leaf (((q, waiting), s), a)).map Sum.inr id := by
+  simp only [body, ans, h, Option.elim_none]
+  rfl
+
+/-- A procedure step reconstructs its parameters, decodes the saved state, and
+either returns or suspends the controller above its fresh child. -/
+theorem body_proc_of_kind {q : Req} {k : P.κ} (h : P.kind q = some k)
+    (z : Option (Σ k, (P.proc k).Z)) (o : Option β) (waiting : List P.Frame) (s : σ) (a : α) :
+    P.body (((((q, z), o), waiting), s), a) =
+      (((P.proc k).again (P.par ((q, waiting), a)) (z.bind (untag k)) o).map
+        (fun (localState, child) => ((q, some ⟨k, localState⟩), (child, none))) id, s) := by
+  simp only [body, ans, h, Option.elim_some]
+  rfl
+
 variable {P} {W n : ℕ} {a : α} {l : List P.Frame}
 
 /-- **A leaf** answers at once. -/
@@ -143,8 +161,7 @@ theorem calls_leaf {q : Req} (hq : P.kind q = none) {s : σ}
       by trivial) :
     Calls P.body P.encFrame encS a W l (((q, none), none), s) n
       (P.leaf (((q, l), s), a)) AnswerOk := by
-  refine .ret ?_ hf hs hanswer
-  simp only [body, ans, hq, Option.elim_none]
+  exact .ret (P.body_leaf_of_kind hq none none l s a) hf hs hanswer
 
 /-- Realize a native request from a raw run whose invariant includes the controller's current
 frame and reply. The actual view determines which subcall needs a certificate. -/
