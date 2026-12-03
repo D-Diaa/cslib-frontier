@@ -94,42 +94,34 @@ example :
   erw [hr.1]
   decide
 
-private def rejectedColumn : List (WorkTranscriptRow 1) :=
-  [⟨fun _ => none, fun _ => (some (some 0), 1)⟩,
-    ⟨fun _ => some 0, fun _ => (none, -1)⟩]
+private def firstRow : WorkTranscriptRow 2 :=
+  ⟨![none, none], ![(some (some 0), 1), (none, 0)]⟩
 
-private def columnCells (z : ℤ) : Option Bool :=
-  if z = 2 ∨ z = 3 ∨ z = 5 ∨ z = 8 then some true
-  else if z = 6 ∨ z = 7 then some false else none
+private def secondRow : WorkTranscriptRow 2 :=
+  ⟨![some 0, none], ![(none, -1), (none, 0)]⟩
 
-private def columnCfg : Cfg 3 Bool Unit [] :=
-  ⟨none, 1, ![WorkCell.tape 1 Tape.blank.cellAt, columnCells, tapeOfList [true]],
-    ![0, 2, 0], []⟩
+private def rejectedColumn : List (WorkTranscriptRow 2) := [firstRow, secondRow]
 
-private theorem columnAt : WorkTranscriptRow.ColumnAt 1 columnCells 2 0 rejectedColumn := by
-  constructor
-  · intro j
-    fin_cases j
-    all_goals
-      refine ⟨by decide, by decide, ?_, ?_⟩
-      · intro offset lo hi
-        have : offset = 0 := by omega
-        subst offset
-        decide
-    · intro v hv
-      cases hv
-      intro offset lo hi
-      have : offset = 0 := by omega
-      subst offset
-      decide
-    · intro v hv
-      cases hv
-  · decide
+private def written (cells : ℤ → Option Bool) (start : ℤ) (row : WorkTranscriptRow 2) :=
+  let word := WorkTranscriptRow.rowCells 1 row
+  MultiTapeTM.CopyBlock.writeBlock cells start (fun z => word[z.toNat]?.getD none) word.length
+
+private def columnCells : ℤ → Option Bool :=
+  written (written (fun _ => none) 2 firstRow) 10 secondRow
+
+private def columnCfg : Cfg 4 Bool Unit [] :=
+  ⟨none, 1, ![WorkCell.tape 1 Tape.blank.cellAt, columnCells, tapeOfList [true],
+    tapeOfList [true, true, true, true]], ![0, 2, 0, 0], []⟩
+
+private theorem columnAt : WorkTranscriptRow.ColumnAt 1 4 columnCells 2 0 rejectedColumn := by
+  have h : WorkTranscriptRow.RowsAt 1 (fun _ => none) 2 ([] : List (WorkTranscriptRow 2)) :=
+    ⟨fun j => j.elim0, fun _ _ => rfl⟩
+  exact ((h.writeRow firstRow).writeRow secondRow).column 0
 
 example :
     let tm := WorkTranscriptRow.replayTape
-    let final := tm.runFrom (columnCfg.withState (some tm.q₀)) 51
-    final.Halted ∧ final.workTapePos 1 = 10 ∧ final.output.all id = false := by
+    let final := tm.runFrom (columnCfg.withState (some tm.q₀)) 75
+    final.Halted ∧ final.workTapePos 1 = 18 ∧ final.output.all id = false := by
   have hwread : ∀ row ∈ rejectedColumn, (eSym (row.read 0)).length ≤ 1 := by
     intro row h
     simp only [rejectedColumn, List.mem_cons, List.not_mem_nil, or_false] at h
@@ -142,9 +134,10 @@ example :
     · cases hv
       decide
     · cases hv
-  obtain ⟨hh, -, -, -, hp, -, hb⟩ := WorkTranscriptRow.replayTape_run columnCfg
+  obtain ⟨hh, -, -, -, -, hp, -, -, hb⟩ := WorkTranscriptRow.replayTape_run columnCfg
     (w := 1) (by decide) Tape.blank 0 rejectedColumn (WorkCell.WidthAt.unary 1)
-    rfl rfl columnAt (by simp [Tape.blank, Tape.cellAt, eSym]) hwread hwwrite
+    (WorkCell.WidthAt.unary 4) rfl rfl columnAt (by simp [Tape.blank, Tape.cellAt, eSym])
+    hwread hwwrite
   exact ⟨hh, hp, hb⟩
 
 end CslibFrontierTests.UniversalWorkTranscript

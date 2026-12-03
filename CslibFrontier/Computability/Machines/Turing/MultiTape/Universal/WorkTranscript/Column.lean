@@ -10,15 +10,18 @@ module
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Replay
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.RunsBetween
+import CslibFrontier.Foundations.Data.List.Counting
+import CslibFrontier.Foundations.Data.List.RowMajor
 import Mathlib.Tactic.FinCases
 
 /-!
 # Replaying a transcript column with a native machine
 
-The head on the transcript tape advances from one physical entry to the next. The
-simulated tape is stored in place and the width template is reused after each entry.
+The transcript head advances from one entry in the selected column to the next,
+skipping the intervening fields of other columns. The simulated tape is stored in
+place. The entry and gap width templates are reused after each entry.
 The native pass emits one agreement bit per entry, with a linear bound in the number
-of entries for each fixed width. Taking the conjunction of these bits gives the
+of rows for each fixed entry width and gap. Taking the conjunction of these bits gives the
 semantic work-tape check.
 -/
 
@@ -29,22 +32,160 @@ open WorkCell
 variable {k : ℕ} {input : List Bool}
 
 /-- The physical address of a row's header in its column. -/
-@[expose] public def entryPos (w n : ℕ) (start : ℤ) : ℤ :=
-  start + n * (2 + 2 * (w : ℤ))
+@[expose] public def entryPos (w gap n : ℕ) (start : ℤ) : ℤ :=
+  start + n * (2 + 2 * (w : ℤ) + gap)
 
-/-- The selected column occupies consecutive fixed-width entries, ending at a blank flag. -/
-public structure ColumnAt (w : ℕ) (cells : ℤ → Option Bool) (start : ℤ)
+/-- The selected column is separated by a fixed gap between entries, ending at a blank flag. -/
+public structure ColumnAt (w gap : ℕ) (cells : ℤ → Option Bool) (start : ℤ)
     (i : Fin k) (rows : List (WorkTranscriptRow k)) : Prop where
   /-- The physical entry at each row matches that row's read and action on this tape. -/
   entry : ∀ j : Fin rows.length,
-    EntryAt w cells (entryPos w j start) (rows[j].read i) (rows[j].action i)
+    EntryAt w cells (entryPos w gap j start) (rows[j].read i) (rows[j].action i)
   /-- The next flag after the last row is blank. -/
-  endFlag : cells (entryPos w rows.length start) = none
+  endFlag : cells (entryPos w gap rows.length start) = none
 
-/-- Iterate the native row machine until the transcript's next write flag is blank. -/
-public noncomputable def replayTape :
-    MultiTapeTM 3 Bool ((ReplayEntryState ⊕ (Bool ⊕ Bool)) ⊕ Unit) :=
-  whileCond (fun _ work => (work 1).isSome) replayRow
+/-- A transcript written in time order, with all work-tape entries of one step stored
+consecutively. The cells beyond the last row are blank. -/
+public structure RowsAt (w : ℕ) (cells : ℤ → Option Bool) (start : ℤ)
+    (rows : List (WorkTranscriptRow k)) : Prop where
+  /-- The entries in each row are indexed by tape number. -/
+  entry : ∀ (j : Fin rows.length) (i : Fin k),
+    EntryAt w cells (entryPos w 0 (j * k + i) start) (rows[j].read i) (rows[j].action i)
+  /-- The unwritten part starts immediately after the final row. -/
+  blankFrom : ∀ z ≥ entryPos w 0 (rows.length * k) start, cells z = none
+
+/-- Replay can use the time-ordered tape directly. Each pass skips the entries belonging
+to the other work tapes and ends inside the blank suffix. -/
+public theorem RowsAt.column {w : ℕ} {cells : ℤ → Option Bool} {start : ℤ}
+    {rows : List (WorkTranscriptRow k)} (h : RowsAt w cells start rows) (i : Fin k) :
+    ColumnAt w ((k - 1) * (2 + 2 * w)) cells (entryPos w 0 i start) i rows := by
+  have hk : k - 1 + 1 = k := Nat.sub_add_cancel (by have := i.isLt; omega)
+  have hki : ((k - 1 : ℕ) : ℤ) + 1 = k := by exact_mod_cast hk
+  have hstride : 2 + 2 * (w : ℤ) + ↑((k - 1) * (2 + 2 * w)) = k * (2 + 2 * (w : ℤ)) := by
+    push_cast only [Nat.cast_mul, Nat.cast_add, Nat.cast_ofNat]
+    calc
+      _ = (↑(k - 1 : ℕ) + 1) * (2 + 2 * (w : ℤ)) := by ring
+      _ = _ := by rw [hki]
+  have hpos (j : ℕ) : entryPos w ((k - 1) * (2 + 2 * w)) j (entryPos w 0 i start) =
+      entryPos w 0 (j * k + i) start := by
+    unfold entryPos
+    rw [hstride]
+    push_cast
+    ring
+  constructor
+  · intro j
+    rw [hpos]
+    exact h.entry j i
+  · rw [hpos]
+    apply h.blankFrom
+    simp only [entryPos, Nat.cast_zero, add_zero]
+    gcongr
+    omega
+
+/-- The physical cells of a row, with the work tapes ordered by their indices. -/
+@[expose] public def rowCells (w : ℕ) (row : WorkTranscriptRow k) : List (Option Bool) :=
+  (List.finRange k).flatMap fun i => entryCells w (row.read i) (row.action i)
+
+@[simp]
+public theorem length_rowCells (w : ℕ) (row : WorkTranscriptRow k) :
+    (rowCells w row).length = k * (2 + 2 * w) := by
+  rw [rowCells, List.length_flatMap_of_forall_length_eq (fun _ _ => length_entryCells ..)]
+  simp [Nat.mul_comm]
+
+private theorem entryAt_congr {w : ℕ} {a : TapeAct} {report : Option ℕ} {start : ℤ}
+    {cells cells' : ℤ → Option Bool} (h : EntryAt w cells start report a)
+    (heq : ∀ z, start ≤ z → z < start + (2 + 2 * (w : ℤ)) → cells' z = cells z) :
+    EntryAt w cells' start report a := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rw [heq _ le_rfl (by omega), h.writeFlag]
+  · rw [heq _ (by omega) (by omega), h.direction]
+  · intro j h0 hw
+    rw [heq _ (by omega) (by omega), h.readBlock j h0 hw]
+  · intro v hv j h0 hw
+    rw [heq _ (by omega) (by omega), h.writeBlock v hv j h0 hw]
+
+/-- Writing a row at the frontier preserves all earlier entries and extends the time-ordered
+layout by one step. The width and the logical tape count are unchanged. -/
+public theorem RowsAt.writeRow {w : ℕ} {cells : ℤ → Option Bool} {start : ℤ}
+    {rows : List (WorkTranscriptRow k)} (h : RowsAt w cells start rows)
+    (row : WorkTranscriptRow k) :
+    let next := entryPos w 0 (rows.length * k) start
+    let word := rowCells w row
+    RowsAt w (CopyBlock.writeBlock cells next (fun z => word[z.toNat]?.getD none) word.length)
+      start (rows ++ [row]) := by
+  intro next word
+  have hw : word.length = k * (2 + 2 * w) := length_rowCells ..
+  let width := 2 + 2 * w
+  have hwidth : (width : ℤ) = 2 + 2 * (w : ℤ) := by simp [width]
+  have hadd (a b : ℕ) :
+      entryPos w 0 (a + b) start = entryPos w 0 a start + b * (width : ℤ) := by
+    simp only [entryPos, Nat.cast_zero, add_zero, Nat.cast_add, hwidth, add_mul, add_assoc]
+  constructor
+  · intro j i
+    change EntryAt w _ _ (((rows ++ [row])[j.val]'j.isLt).read i)
+      (((rows ++ [row])[j.val]'j.isLt).action i)
+    by_cases hj : j.val < rows.length
+    · have hlt : j.val * k + i.val + 1 ≤ rows.length * k := by
+        calc
+          j.val * k + i.val + 1 ≤ (j.val + 1) * k := by rw [Nat.add_mul, one_mul]; omega
+          _ ≤ rows.length * k := Nat.mul_le_mul_right _ (by omega)
+      rw [List.getElem_append_left hj]
+      refine entryAt_congr (h.entry ⟨j, hj⟩ i) fun z _ hz => ?_
+      apply CopyBlock.writeBlock_apply_of_outside
+      left
+      have hnext : entryPos w 0 (j.val * k + i.val) start + (width : ℤ) ≤ next := by
+        have hs : entryPos w 0 (j.val * k + i.val + 1) start =
+            entryPos w 0 (j.val * k + i.val) start + (width : ℤ) := by
+          simpa using hadd (j.val * k + i.val) 1
+        rw [← hs]
+        simp only [entryPos, next, Nat.cast_zero, add_zero, ← hwidth]
+        have hcast : ((j.val * k + i.val + 1 : ℕ) : ℤ) ≤ (rows.length * k : ℕ) := by
+          exact_mod_cast hlt
+        exact add_le_add_right (Int.mul_le_mul_of_nonneg_right hcast (Int.natCast_nonneg width)) _
+      rw [← hwidth] at hz
+      exact hz.trans_le hnext
+    · have hlast : j.val = rows.length := by
+        have := j.isLt
+        simp only [List.length_append, List.length_singleton] at this
+        omega
+      have hrow : (rows ++ [row])[j.val] = row := by
+        rw [List.getElem_append_right (by omega : rows.length ≤ j.val)]
+        simp only [hlast, Nat.sub_self, List.getElem_cons_zero]
+      rw [hrow, hlast, hadd]
+      refine entryAt_of_entryCells w (row.read i) (row.action i) _ _ fun n hn => ?_
+      have hn' : n < width := by simpa [width] using hn
+      have hindex : i.val * width + n < word.length := by
+        rw [hw]
+        change i.val * width + n < k * width
+        calc
+          i.val * width + n < (i.val + 1) * width := by rw [Nat.add_mul, one_mul]; omega
+          _ ≤ k * width := Nat.mul_le_mul_right _ i.isLt
+      have hpos : (next + i.val * (width : ℤ)) + n = next + (i.val * width + n : ℕ) := by
+        push_cast
+        ring
+      rw [hpos, CopyBlock.writeBlock_apply _ _ _ hindex, Int.toNat_natCast]
+      have hget := List.getElem?_flatMap_mul_add (List.finRange k)
+        (fun i => entryCells w (row.read i) (row.action i)) width
+        (fun _ _ => length_entryCells ..) (i := i.val) (by simp) hn'
+      change (rowCells w row)[i.val * width + n]? = _ at hget
+      have hfin : (List.finRange k)[i.val] = i := by simp [List.getElem_finRange]
+      rw [hget, hfin, List.getElem?_eq_getElem hn]
+      rfl
+  · intro z hz
+    have hend : entryPos w 0 ((rows ++ [row]).length * k) start = next + word.length := by
+      rw [List.length_append, List.length_singleton, Nat.add_mul, one_mul, hadd, hw, Nat.cast_mul]
+    rw [hend] at hz
+    rw [CopyBlock.writeBlock_apply_of_outside _ _ _ _ (Or.inr hz)]
+    exact h.blankFrom z (by omega)
+
+private def gapTapes : Fin 3 ↪ Fin 4 := ⟨![1, 0, 3], by decide⟩
+
+private noncomputable def replayAndSkip :=
+  (replayRow.extendTapes Fin.castSuccEmb).seq ((shift 1).extendTapes gapTapes)
+
+/-- Replay the selected entries until the transcript's next write flag is blank.
+The last tape holds the unary number of cells to skip after reading each entry. -/
+public noncomputable def replayTape := whileCond (fun _ work => (work 1).isSome) replayAndSkip
 
 private theorem cellAt_apply (t : Tape) (a : TapeAct) :
     (t.apply a).cellAt = a.1.elim t.cellAt (Function.update t.cellAt t.head) := by
@@ -95,29 +236,32 @@ private theorem all_fold_record (i : Fin k) (rows : List (WorkTranscriptRow k))
     rw [List.foldl_cons, ih]
     simp [record, checkTape, List.all_append, Bool.and_assoc, eq_comm (a := s.1.read)]
 
-/-- The entire native column pass, with a linear bound in the number of entries times
-their width. The transcript head finishes at the blank end flag, with the transcript
-and width tapes unchanged. Conjoining the emitted comparisons gives the semantic
-tape check. The width fits every initial symbol, claimed read and replacement. -/
-public theorem replayTape_run (c : Cfg 3 Bool Unit input) {w : ℕ} (hw : 0 < w)
+/-- The entire native column pass takes time linear in the number of rows for
+each fixed width and gap. The transcript head finishes at the blank end flag, with the
+transcript tape and both width templates unchanged. Conjoining the emitted comparisons
+gives the semantic tape check. The width fits every initial symbol, claimed read and replacement. -/
+public theorem replayTape_run (c : Cfg 4 Bool Unit input) {w gap : ℕ} (hw : 0 < w)
     (tape₀ : Tape) (i : Fin k) (rows : List (WorkTranscriptRow k))
     (hwidth : WidthAt (c.workTapes 2) (c.workTapePos 2) w)
+    (hgap : WidthAt (c.workTapes 3) (c.workTapePos 3) gap)
     (htape : c.workTapes 0 = tape w tape₀.cellAt) (hpos : c.workTapePos 0 = w * tape₀.head)
-    (hcol : ColumnAt w (c.workTapes 1) (c.workTapePos 1) i rows)
+    (hcol : ColumnAt w gap (c.workTapes 1) (c.workTapePos 1) i rows)
     (hfit : ∀ z, (eSym (tape₀.cellAt z)).length ≤ w)
     (hread : ∀ row ∈ rows, (eSym (row.read i)).length ≤ w)
     (hwrite : ∀ row ∈ rows, ∀ v, (row.action i).1 = some v → (eSym v).length ≤ w) :
     let final := replayTape.runFrom (c.withState (some replayTape.q₀))
-      (rows.length * (8 * w + 17) + 1)
+      (rows.length * (8 * w + 2 * gap + 21) + 1)
     final.Halted ∧ final.inputPos = c.inputPos ∧
       final.workTapes 1 = c.workTapes 1 ∧ final.workTapes 2 = c.workTapes 2 ∧
-      final.workTapePos 1 = entryPos w rows.length (c.workTapePos 1) ∧
-      final.workTapePos 2 = c.workTapePos 2 ∧
+      final.workTapes 3 = c.workTapes 3 ∧
+      final.workTapePos 1 = entryPos w gap rows.length (c.workTapePos 1) ∧
+      final.workTapePos 2 = c.workTapePos 2 ∧ final.workTapePos 3 = c.workTapePos 3 ∧
       final.output.all id = (c.output.all id && checkTape i tape₀ rows) := by
   let s n := (rows.take n).foldl (record i) (tape₀, c.output)
   let cfg n := { c with
     workTapes := Function.update c.workTapes 0 (tape w (s n).1.cellAt)
-    workTapePos := ![(w : ℤ) * (s n).1.head, entryPos w n (c.workTapePos 1), c.workTapePos 2]
+    workTapePos := ![(w : ℤ) * (s n).1.head, entryPos w gap n (c.workTapePos 1),
+      c.workTapePos 2, c.workTapePos 3]
     output := (s n).2 }
   have hc : cfg 0 = c := by
     refine Cfg.ext rfl rfl ?_ (funext fun j => ?_) rfl
@@ -126,7 +270,8 @@ public theorem replayTape_run (c : Cfg 3 Bool Unit input) {w : ℕ} (hw : 0 < w)
     · fin_cases j <;> simp [cfg, s, entryPos, hpos]
   have hround n (hn : n < rows.length) :
       ((cfg n).workTapeSymbols 1).isSome = true ∧
-        RunsBetween replayRow (cfg n) (cfg (n + 1)) (8 * w + 16) (3 * (8 * w + 17)) := by
+        RunsBetween replayAndSkip (cfg n) (cfg (n + 1))
+          (8 * w + 2 * gap + 20) (3 * (8 * w + 17) + 4 * (2 * gap + 5) + 1) := by
     have hrow : EntryAt w ((cfg n).workTapes 1) ((cfg n).workTapePos 1)
         (rows[n].read i) (rows[n].action i) := by simpa [cfg] using hcol.entry ⟨n, hn⟩
     constructor
@@ -135,37 +280,60 @@ public theorem replayTape_run (c : Cfg 3 Bool Unit input) {w : ℕ} (hw : 0 < w)
       simpa [cfg] using hwidth
     have hfit' : Fits w (s n).1 :=
       fold_record_fits i _ _ hfit fun row hm => hwrite row (List.mem_of_mem_take hm)
-    have h := replayRow_run (cfg n) hw (s n).1.cellAt (s n).1.head
-      (rows[n].read i) (rows[n].action i) hwidth' (by simp [cfg]) rfl hrow
-      (hfit' _) (hread _ (List.getElem_mem hn))
-    refine ⟨h.trans ?_, ?_⟩
-    · have hstep : s (n + 1) = record i (s n) rows[n] := by
-        change (rows.take (n + 1)).foldl (record i) (tape₀, c.output) = _
-        rw [List.take_succ_eq_append_getElem hn, List.foldl_append]
-        rfl
+    let view := viewCfg Fin.castSuccEmb (cfg n)
+    have hrowRun := (RunsBetween.of_runFrom (replayRow_run view hw (s n).1.cellAt (s n).1.head
+      (rows[n].read i) (rows[n].action i) hwidth' (by simp [view, viewCfg, cfg]) rfl hrow
+      (hfit' _) (hread _ (List.getElem_mem hn)))).extendTapes Fin.castSuccEmb
+    let m := { cfg (n + 1) with
+      workTapePos := Function.update (cfg (n + 1)).workTapePos 1
+        (entryPos w gap n (c.workTapePos 1) + 2 + w + w) }
+    have hstep : s (n + 1) = record i (s n) rows[n] := by
+      change (rows.take (n + 1)).foldl (record i) (tape₀, c.output) = _
+      rw [List.take_succ_eq_append_getElem hn, List.foldl_append]
+      rfl
+    have hfirst : RunsBetween (replayRow.extendTapes Fin.castSuccEmb) (cfg n) m
+        (8 * w + 16) (3 * (8 * w + 17) + 1) := by
+      refine ⟨hrowRun.1.trans (congrArg (fun f : Cfg 4 Bool Unit input => f.withState none) ?_),
+        hrowRun.2⟩
+      rw [embed_castSucc]
       refine Cfg.ext rfl rfl (funext fun j => ?_) (funext fun j => ?_) ?_
-      · fin_cases j <;> simp [cfg, hstep, record, cellAt_apply, Cfg.withState, Function.update]
-      · fin_cases j <;>
-          simp [cfg, hstep, record, head_apply, entryPos, Cfg.withState, Function.update, add_mul]
-        ring
-      · simp [cfg, hstep, record, Tape.read_eq, Cfg.withState]
-    · have hsp := (MultiTapeNTM.RunPath.ofDeterministic replayRow
-        ((cfg n).withState (some replayRow.q₀)) (8 * w + 16)).space_le_mul_time_add_one
-      change _ ≤ 3 * ((8 * w + 16) + 1) at hsp
-      exact hsp
+      · induction j using Fin.lastCases with
+        | last => rfl
+        | cast j =>
+          simp only [Fin.lastCases_castSucc]
+          fin_cases j <;> simp [view, viewCfg, m, cfg, hstep, record, cellAt_apply, Function.update]
+      · induction j using Fin.lastCases with
+        | last => rfl
+        | cast j =>
+          simp only [Fin.lastCases_castSucc]
+          fin_cases j <;> simp [view, viewCfg, m, cfg, hstep, record, head_apply, Function.update]
+      · simp [view, viewCfg, m, cfg, hstep, record, Tape.read_eq]
+    have hskip := RunsBetween.of_runFrom (shift_extendTapes_run gapTapes m gap 1
+      (by simpa [gapTapes, m, cfg] using hgap))
+    have hlast : { m with workTapePos := Function.update m.workTapePos 1 (m.workTapePos 1 + gap) } =
+        cfg (n + 1) := by
+      refine Cfg.ext rfl rfl rfl (funext fun j => ?_) rfl
+      fin_cases j <;> simp [m, cfg, entryPos, Function.update, add_mul]
+      ring
+    have hgapTape : gapTapes 0 = 1 := rfl
+    simp only [hgapTape, SignType.coe_one, mul_one] at hskip
+    rw [hlast] at hskip
+    exact (hfirst.seq hskip).mono (by omega) (by omega)
   have hend : ((cfg rows.length).workTapeSymbols 1).isSome = false := by
-    change (c.workTapes 1 (entryPos w rows.length (c.workTapePos 1))).isSome = false
+    change (c.workTapes 1 (entryPos w gap rows.length (c.workTapePos 1))).isSome = false
     rw [hcol.endFlag]
     rfl
   have hrun := runsBetween_whileCond (c := fun _ work => (work 1).isSome) cfg rows.length
-    (fun _ => 8 * w + 16) (fun _ => 3 * (8 * w + 17)) hround hend
+    (fun _ => 8 * w + 2 * gap + 20) (fun _ => 3 * (8 * w + 17) + 4 * (2 * gap + 5) + 1)
+    hround hend
   have hr : replayTape.runFrom (c.withState (some replayTape.q₀))
-      (rows.length * (8 * w + 17) + 1) = (cfg rows.length).withState none := by
-    have ht : 8 * w + 16 + 1 = 8 * w + 17 := by omega
+      (rows.length * (8 * w + 2 * gap + 21) + 1) = (cfg rows.length).withState none := by
+    have ht : 8 * w + 2 * gap + 20 + 1 = 8 * w + 2 * gap + 21 := by omega
     simpa only [Finset.sum_const, Finset.card_range, nsmul_eq_mul, Nat.cast_id, ht, hc, replayTape]
       using hrun.1
   rw [hr]
-  refine ⟨rfl, rfl, ?_, ?_, rfl, rfl, ?_⟩
+  refine ⟨rfl, rfl, ?_, ?_, ?_, rfl, rfl, rfl, ?_⟩
+  · simp [cfg, Cfg.withState]
   · simp [cfg, Cfg.withState]
   · simp [cfg, Cfg.withState]
   · change (s rows.length).2.all id = _
