@@ -77,6 +77,8 @@ in its producing group. The comparison requests validity and individual catalyti
   phases at their selected candidates. `ContributionStack.system_candidateVisit_value`
   and `ContributionStack.system_listVisit_value` preserve the current endpoint action
   through raw dispatch and retained-ordinal selection.
+  `ContributionStack.system_terminalVisit_target` reconstructs the lower row and retains the
+  pending descriptor in the endpoint scope.
 * `ContributionStack.system_previous_value` resolves the previous ordinal or default
   on the shared stack. `ContributionStack.system_clamped_value` evaluates the default
   or resolves a retained ordinal and clamps the selected update.
@@ -2752,13 +2754,19 @@ private theorem rejectRetentionRead_inSpace (m K b ηBits : ℕ) :
       Option.isSome_some, Option.isSome_none, Option.getD_some, Bool.true_and, Bool.false_and,
       Bool.not_false, retentionPlace]; rfl
 
-private theorem Invocation.context_eq_of_retain {i : Invocation m K}
-    (hk : kind m i.request = some .retain) : i.context = i.base := by
+private theorem Invocation.context_eq_of_non_candidate {i : Invocation m K}
+    (hk : kind m i.request ≠ some .visitCandidate) : i.context = i.base := by
   cases hr : i.request with
   | compare q =>
     rw [hr] at hk
-    cases he : q.endpoint <;> simp [kind, compareKind, he] at hk
+    cases he : q.endpoint with
+    | none => simp [Invocation.context, Request.comparisonSide, Request.comparisonEndpoint, hr, he]
+    | some action => simp [kind, compareKind, he] at hk
   | _ => simp [Invocation.context, Request.comparisonSide, Request.comparisonEndpoint, hr]
+
+private theorem Invocation.context_eq_of_retain {i : Invocation m K}
+    (hk : kind m i.request = some .retain) : i.context = i.base :=
+  i.context_eq_of_non_candidate (by rw [hk]; decide)
 
 private theorem retention_step_accepted (p : EstimatorParams) (rounds N : ℕ)
     {m l K b ηBits : ℕ} {i : Invocation m K} {req : Request K}
@@ -9512,19 +9520,21 @@ theorem system_candidateVisit_value (rate : ℕ) {a : α} (q : Request K)
 
 
 open Classical in
-/-- Scan the retention decisions of the replayed group and visit the raw index selected by the
-retained ordinal. The selection preserves state and only the selected visit carries out the
-active endpoint action. A missing retained ordinal returns absence. -/
-theorem system_listVisit_value (rate : ℕ) {a : α} (ordinal : ℕ) (retained : ℕ → Bool)
+/-- Scan the replayed group's retention decisions and apply the endpoint action at the
+selected raw candidate. Restoring row entry uses this scan only at a positive clock.
+A missing ordinal returns absence. -/
+theorem system_listVisit_value (rate : ℕ) {a : α} (q : Request K) (entry : Bool)
+    (hrequest : ForwardTerminal.kind m q = some (if entry then .enterVisit else .visitList))
+    (retained : ℕ → Bool)
     (r : Row m) (state : ℕ × VertexMemory) (result : (Bool × ZMod 2) × ℕ × VertexMemory) :
     let sys := system (P) l N rate readOperand hoperand
-    let route : Route K := .inl (.inl (.visit (.inl ordinal)))
+    let route : Route K := .inl (.inl q)
     let count := descriptorCandidateCount m l K N (groups r.query.budget) r.query.producingGroup
     let selected := nthCand count (fun i => retained i = true) r.query.ordinal
     ∀ (A : sys.Meaning a) (waiting : List sys.Frame),
       let i := sys.par ((route, waiting), a)
       A.Inv state → A.Occurs i → i.forward.context.row = some r →
-      r.query.producingGroup < groups r.query.budget →
+      r.query.producingGroup < groups r.query.budget → (entry → 0 < r.query.budget) →
       (∀ c < count, ∀ stack : List sys.Frame,
         let child := sys.par ((.inl (.inl (.kept (.inl (some c)))), stack), a)
         let target := {r with query := {r.query with ordinal := c}}
@@ -9538,10 +9548,18 @@ theorem system_listVisit_value (rate : ℕ) {a : α} (ordinal : ℕ) (retained :
         A.value child state = (comparisonReply result.1, result.2)) →
       let answer := selected.elim ((false, 0), state) (fun _ => result)
       A.value i state = (comparisonReply answer.1, answer.2) := by
-  intro sys route count selected A waiting i hstate hi hrow hg hkeep hvisit output
-  let q : Request K := .visit (.inl ordinal)
-  let tag := forwardKind (P) (hread := hoperand) l N rate Kind.visitList
-  have hk : A.kind i = some tag := (A.kind_eq route waiting hi.1).symm.trans rfl
+  intro sys route count selected A waiting i hstate hi hrow hg hclock hkeep hvisit output
+  let code := if entry then Kind.enterVisit else Kind.visitList
+  let tag := forwardKind (P) (hread := hoperand) l N rate code
+  have hk : A.kind i = some tag := (A.kind_eq route waiting hi.1).symm.trans (by
+    change (ForwardTerminal.kind m q).map Sum.inl = some tag
+    rw [hrequest]
+    rfl)
+  have hbase : i.forward.base.row = some r :=
+    i.forward.context_eq_of_non_candidate (by
+      change ForwardTerminal.kind m q ≠ some Kind.visitCandidate
+      rw [hrequest]
+      cases entry <;> decide) ▸ hrow
   let answer : Route K → Option (Reply K × ℕ × VertexMemory)
     | .inl (.inl (.kept (.inl none))) => some (.inl (.inr (.inr false)), state)
     | .inl (.inl (.kept (.inl (some c)))) => some (.inl (.inr (.inr (retained c))), state)
@@ -9557,26 +9575,44 @@ theorem system_listVisit_value (rate : ℕ) {a : α} (ordinal : ℕ) (retained :
     (fun _ _ => result) (fun c hc => by
       simp [model, oracleWithAnswers, forwardRoute, Request.retentionDigit, answer,
         show selected = some c from hc])
-  have hlift := system_forward_runsTo (P) (hread := hoperand) l N rate Kind.visitList
-    (RawProc.RunsTo.comap (invocationContext_inSpace m K) hrun)
+  have hrun' : (controller m l K N b ηBits code).RunsTo i.forward.context
+      (fun req => model (forwardRoute req)) ((controller m l K N b ηBits code).start
+        i.forward.context, none) state (comparisonReply output.1, output.2) := by
+    cases entry with
+    | false => exact hrun
+    | true => exact enterVisit_runs hquery (hclock rfl) hrun
+  have hlift := system_forward_runsTo (P) (hread := hoperand) l N rate code
+    (RawProc.RunsTo.comap (invocationContext_inSpace m K) hrun')
   refine value_eq_of_answers (m := m) (K := K) A answer hi hk hstate hlift ?_
   intro z req hs
   obtain ⟨he, hc⟩ := saved_child_occurs (m := m) (K := K) A hi hk hs
   rw [he]
-  change ∃ reqF, (controller m l K N b ηBits .visitList).Saves i.forward.context z reqF ∧
+  change ∃ reqF, (controller m l K N b ηBits code).Saves i.forward.context z reqF ∧
     req = forwardRoute reqF at hs
   obtain ⟨reqF, hs, rfl⟩ := hs
+  have hz : (sys.proc tag).Z = (controller m l K N b ηBits .visitList).Z := by
+    cases entry <;> rfl
+  let frame := cast hz z
+  have hsList : (controller m l K N b ηBits .visitList).Saves i.forward.context frame reqF := by
+    cases entry with
+    | false => exact hs
+    | true =>
+      change (if !decide ((i.forward.context.query.getD ⟨0, 0, 0⟩).budget = 0) then
+        (controller m l K N b ηBits .visitList).Saves i.forward.context z reqF else False) at hs
+      have hframe : frame = z := cast_eq hz z
+      simpa only [hframe, hquery, Option.getD_some, (hclock rfl).ne', decide_false,
+        Bool.not_false, ↓reduceIte] using hs
   change (if i.forward.context.query.isSome then
     ∃ sub, (descriptorKeptVisitProc m l K N).Saves (i.forward.context.query.getD ⟨0, 0, 0⟩)
-      z sub ∧ reqF = listVisitAsk sub else False) at hs
-  simp only [hquery, Option.isSome_some, ↓reduceIte, Option.getD_some] at hs
-  obtain ⟨sub, hsave, rfl⟩ := hs
+      frame sub ∧ reqF = listVisitAsk sub else False) at hsList
+  simp only [hquery, Option.isSome_some, ↓reduceIte, Option.getD_some] at hsList
+  obtain ⟨sub, hsave, rfl⟩ := hsList
   rcases ((descriptorKeptVisitProc_saves m l K N).choose_spec hg hsave).1 with rfl |
     ⟨c, hcBound, rfl | rfl⟩
   · exact forward_noop_value F m l K N b ηBits rounds p widths hw hwidth init hinit
       depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
       rate (.kept (.inl none)) rfl rfl rfl A _ state hc hstate
-  · have ht := Context.row_rawInputStep m (K := K) (p := p) (rounds := rounds) (N := N) c hrow
+  · have ht := Context.row_rawInputStep m (K := K) (p := p) (rounds := rounds) (N := N) c hbase
     exact hkeep c hcBound _ hc ht
   · by_cases hselected : selected = some c
     · have hstep := forward_child_invocation F m l K N b ηBits rounds p widths hw hwidth init
@@ -9584,13 +9620,89 @@ theorem system_listVisit_value (rate : ℕ) {a : α} (ordinal : ℕ) (retained :
         rate q (.candidate (some (.inl c))) rfl (a := a) waiting (route, some ⟨tag, z⟩) rfl
       have hchild := congrArg (fun inv : Invocation m K => inv.context.row) hstep
       have htarget := hchild.trans
-        (Context.row_rawInputStep m (K := K) (p := p) (rounds := rounds) (N := N) c hrow)
+        (Context.row_rawInputStep m (K := K) (p := p) (rounds := rounds) (N := N) c hbase)
       have haction := congrArg Invocation.action hstep
       have hr := hvisit c hselected _ hc htarget haction
       simpa only [answer, forwardRoute, listVisitAsk, Request.retentionDigit, hselected,
         ↓reduceIte, Option.elim_some] using hr
     · simp only [answer, forwardRoute, listVisitAsk, Request.retentionDigit, hselected,
         ↓reduceIte, Option.elim_none]
+
+
+/-- A restoring lower-row entry with zero clock returns absence without a list request.
+The same guard covers a missing reconstructed row. -/
+theorem system_enterVisit_value_zero (rate : ℕ) {a : α} (q : Request K)
+    (hrequest : ForwardTerminal.kind m q = some Kind.enterVisit) (state : ℕ × VertexMemory) :
+    let sys := system (P) l N rate readOperand hoperand
+    let route : Route K := .inl (.inl q)
+    ∀ (A : sys.Meaning a) (waiting : List sys.Frame),
+      let i := sys.par ((route, waiting), a)
+      A.Inv state → A.Occurs i →
+      (i.forward.context.query.getD ⟨0, 0, 0⟩).budget = 0 →
+      A.value i state = (comparisonReply (false, 0), state) := by
+  intro sys route A waiting i hstate hi hzero
+  let tag := forwardKind (P) (hread := hoperand) l N rate Kind.enterVisit
+  have hk : A.kind i = some tag := (A.kind_eq route waiting hi.1).symm.trans (by
+    change (ForwardTerminal.kind m q).map Sum.inl = some tag
+    rw [hrequest]
+    rfl)
+  let oracle (req : Route K) := A.value (A.step i req)
+  have hrun := enterVisit_runs_zero (m := m) (l := l) (K := K) (N := N) (b := b) (ηBits := ηBits)
+    hzero (fun req => oracle (forwardRoute req)) state
+  exact A.value_eq_of_runsTo hi hk hstate
+    (system_forward_runsTo (P) (hread := hoperand) l N rate Kind.enterVisit
+      (RawProc.RunsTo.comap (invocationContext_inSpace m K) hrun))
+
+/-- A restoring terminal delegation enters the reconstructed lower row in the same endpoint
+scope. The suspended descriptor remains in the replay trace, and a present child spends at least
+the producing group's slack from the descriptor clock. -/
+theorem system_terminalVisit_target (rate descriptor : ℕ)
+    (q : DescriptorTerminal.Request K) (hdelegate : q.delegatesTerminal = true)
+    {a : α} (r : Row m) :
+    let sys := system (P) l N rate readOperand hoperand
+    let caller : Request K := .visit (.inr descriptor)
+    let request := descriptorVisitAsk q
+    ∀ (waiting : List sys.Frame) (saved : sys.Frame), saved.1 = .inl (.inl caller) →
+      let parent := sys.par ((saved.1, waiting), a)
+      let child := sys.par ((.inl (.inl request), saved :: waiting), a)
+      let call := parent.forward.context.terminalRead p rounds N q
+      parent.forward.context.row = some r →
+      child.forward.context.row = call.map (Row.ofCall ∘ Desc.TerminalReadCall.row) ∧
+        child.forward.action = parent.forward.action ∧
+        child.forward.waiting = caller :: parent.forward.waiting ∧
+        ∀ {target}, call = some target → target.row.clock + r.slack ≤ r.query.budget := by
+  intro sys caller request waiting saved hs parent child call hrow
+  have hrequest : request = .row (.visit q) := by
+    simp only [request, descriptorVisitAsk, hdelegate, ↓reduceIte]
+  have hreplay : (forwardRoute request).replay = some request := by rw [hrequest]; rfl
+  have hstep := forward_child_invocation F m l K N b ηBits rounds p widths hw hwidth init hinit
+    depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+    rate caller request hreplay (a := a) waiting saved hs
+  have hcaller : parent.forward.request = caller := by
+    change (sys.par ((saved.1, waiting), a)).forward.request = caller
+    rw [hs]
+    rfl
+  have hbase : parent.forward.context = parent.forward.base := by
+    simp only [Invocation.context, hcaller, caller, Request.comparisonSide,
+      Request.comparisonEndpoint, Option.elim_none]
+  have hf : forwardRoute request = .inl (.inl request) := by rw [hrequest]; rfl
+  rw [hf] at hstep
+  have hchild : child.forward = (sys.par ((.inl (.inl caller), waiting), a)).forward.step
+      p rounds N request := hstep
+  rw [hchild]
+  have he : (sys.par ((.inl (.inl caller), waiting), a)).forward = parent.forward := by
+    simp only [parent, hs]
+  rw [he, hrequest]
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · dsimp only [call]
+    rw [hbase]
+    simp only [Invocation.context, Invocation.step, Request.comparisonSide,
+      Request.comparisonEndpoint, Option.elim_none, Context.step, Request.onReplay,
+      Context.replay, Context.replayDescriptor, hdelegate, ↓reduceIte]
+  · simp only [Invocation.step, actionStep, Request.keepsScope, hdelegate, ↓reduceIte]
+  · exact congrArg (· :: parent.forward.waiting) hcaller
+  · intro target ht
+    exact Context.terminalRead_drop p rounds N parent.forward.context q hrow ht
 
 
 open Classical in
