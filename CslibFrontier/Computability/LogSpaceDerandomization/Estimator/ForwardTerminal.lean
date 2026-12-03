@@ -117,7 +117,8 @@ in its producing group. The comparison requests validity and individual catalyti
   checked against its parent's retained ordinal. `SourceTour.retainedGraph_source_step_iff`
   identifies the inner step's producing descriptor through the forward retained-list lookup.
   `SourceTour.retainedGraph_complete_history_iff` separates source entry, the selected exact edge,
-  and the terminal return.
+  and the terminal return. A recovered source determines the exact cursor uniquely, and a
+  fixed origin and source cursor determine its incoming tokens.
   `SourceTour.budget_childOrdinalCheck`
   recovers that inner address using the existing replay budget.
   `SourceTour.run_childOrdinalProc` compares the requested port with the ordinal
@@ -8437,34 +8438,176 @@ theorem retainedGraph_source_step_iff
   · simp only [ha, ↓reduceIte, and_true, hmap]
   · simp only [ha, ↓reduceIte, reduceCtorEq, and_false]
 
+private theorem retainedGraph_motion_step
+    (ordinal : Context m → TerminalFrame → ℕ → Option ℕ)
+    {x y : ℕ} {k : TerminalTour.Node} {node : Node K}
+    (hs : (retainedGraph p rounds N root left back F a ordinal).step (x, .motion k) =
+      some (y, node)) :
+    ∃ n : TerminalTour.Node, node = .motion n ∧ ∀ o, n ≠ .source o := by
+  change ((if matchesChild p rounds N root ordinal (x, Node.motion (K := K) k) then
+      ((T).step (x, k)).map (fun (z, n) => (z, Node.motion (K := K) n))
+      else none) = some (y, node)) at hs
+  split at hs
+  next =>
+    obtain ⟨⟨z, n⟩, hraw, he⟩ := Option.map_eq_some_iff.mp hs
+    refine ⟨n, (congrArg Prod.snd he).symm, ?_⟩
+    cases k with
+    | source o =>
+      obtain ⟨port, _, rfl⟩ := TerminalTour.source_step F a p rounds N root hraw
+      intro _ h
+      cases h
+    | arrived o port =>
+      change some (x, TerminalTour.Node.complete o.stack) = some (z, n) at hraw
+      obtain ⟨_, rfl⟩ := Prod.mk.inj (Option.some.inj hraw)
+      intro _ h
+      cases h
+    | complete frames =>
+      change TerminalTour.completeResult (TerminalFrame.popStack p rounds N root frames x) =
+        some (z, n) at hraw
+      obtain ⟨_, _, rfl⟩ := TerminalTour.completeResult_eq_some_iff.mp hraw
+      intro _ h
+      cases h
+  next => contradiction
+
+private theorem retainedGraph_reach_to_source_from_motion
+    (ordinal : Context m → TerminalFrame → ℕ → Option ℕ) {x y : ℕ}
+    {k : TerminalTour.Node} {o : ExactOrigin}
+    (h : (retainedGraph p rounds N root left back F a ordinal).Reach
+      (x, .motion k) (y, .motion (.source o))) :
+    (x, Node.motion (K := K) k) = (y, .motion (.source o)) := by
+  let g := retainedGraph p rounds N root left back F a ordinal
+  have invariant (s : ℕ × Node K) (hr : g.Reach (x, .motion k) s) :
+      s = (x, .motion k) ∨
+        ∃ n : TerminalTour.Node, s.2 = .motion n ∧ ∀ q, n ≠ .source q := by
+    induction hr with
+    | refl => exact Or.inl rfl
+    | @tail u v _ hs ih =>
+      have hu : ∃ n : TerminalTour.Node, u.2 = .motion n := by
+        rcases ih with rfl | ⟨n, hn, _⟩
+        · exact ⟨k, rfl⟩
+        · exact ⟨n, hn⟩
+      obtain ⟨n, hn⟩ := hu
+      have he : u = (u.1, Node.motion (K := K) n) := Prod.ext rfl hn
+      rw [he] at hs
+      exact Or.inr (retainedGraph_motion_step p rounds N root left back F a ordinal hs)
+  rcases invariant _ h with he | ⟨n, hn, hnot⟩
+  · exact he.symm
+  · exact False.elim (hnot o (Node.motion.inj hn).symm)
+
+/-- The recovered source history determines the cursor at the first exact move.
+After entering terminal motion, a nonempty continuation cannot revisit any exact source. -/
+theorem retainedGraph_exact_cursor_unique
+    (ordinal : Context m → TerminalFrame → ℕ → Option ℕ)
+    (o : ExactOrigin) (tokens : List (Option (Fin K))) {x u v : ℕ} :
+    let g := retainedGraph p rounds N root left back F a ordinal
+    g.Reach (x, atSource o tokens) (u, .motion (.source o)) →
+    g.Reach (x, atSource o tokens) (v, .motion (.source o)) → u = v := by
+  intro g hu hv
+  rcases hu.total hv with h | h
+  · exact congrArg Prod.fst
+      (retainedGraph_reach_to_source_from_motion p rounds N root left back F a ordinal h)
+  · exact (congrArg Prod.fst
+      (retainedGraph_reach_to_source_from_motion p rounds N root left back F a ordinal h)).symm
+
+private theorem enter_token_unique {o : ExactOrigin} {d x v w : ℕ} {s t : Option (Fin K)}
+    (hs : enter p rounds N root left o d s x = some v)
+    (ht : enter p rounds N root left o d t x = some w) : s = t ∧ v = w := by
+  cases hfocus : focus p rounds N root o d with
+  | none => simp [enter, hfocus] at hs
+  | some address =>
+    rcases address with ⟨f, owner⟩
+    cases hentry : f.sourceEntry p rounds N owner left x with
+    | none => simp [enter, hfocus, hentry] at hs
+    | some result =>
+      rcases result with ⟨i, y⟩
+      have enter_eq (token : Option (Fin K)) : enter p rounds N root left o d token x =
+          (if i = token then some y else none) := by
+        unfold enter
+        rw [hfocus]
+        change ((f.sourceEntry p rounds N owner left x).bind fun (j, z) =>
+          if j = token then some z else none) = _
+        rw [hentry]
+        rfl
+      rw [enter_eq] at hs ht
+      simp only [ite_eq_iff, Option.some.injEq, reduceCtorEq, and_false, or_false] at hs ht
+      exact ⟨hs.1.symm.trans ht.1, hs.2.symm.trans ht.2⟩
+
+private theorem retainedGraph_source_cons_reach
+    (ordinal : Context m → TerminalFrame → ℕ → Option ℕ)
+    (o : ExactOrigin) (token : Option (Fin K)) (older : List (Option (Fin K))) {x y : ℕ}
+    {k : TerminalTour.Node} :
+    let g := retainedGraph p rounds N root left back F a ordinal
+    g.Reach (x, atSource o (token :: older)) (y, .motion k) →
+      ∃ z, enter p rounds N root left o older.length token x = some z ∧
+        g.step (x, atSource o (token :: older)) = some (z, atSource o older) ∧
+        g.Reach (z, atSource o older) (y, .motion k) := by
+  intro g h
+  rcases h.cases_head with he | ⟨⟨z, node⟩, hs, ht⟩
+  · cases he
+  · have hstep := hs
+    change ((if matchesChild p rounds N root ordinal (x, .source o (token :: older)) then
+        (enter p rounds N root left o older.length token x).map (fun v => (v, atSource o older))
+        else none) = some (z, node)) at hstep
+    split at hstep
+    next =>
+      obtain ⟨v, henter, hnode⟩ := Option.map_eq_some_iff.mp hstep
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj hnode
+      exact ⟨v, henter, hs, ht⟩
+    next => contradiction
+
+/-- At a fixed source cursor and exact origin, complete recovery paths cannot disagree on
+their incoming tokens. A forward entry fixes both the token and the next cursor. -/
+theorem retainedGraph_recovery_tokens_unique
+    (ordinal : Context m → TerminalFrame → ℕ → Option ℕ)
+    (o : ExactOrigin) {s t : List (Option (Fin K))} {x y z : ℕ} {k l : TerminalTour.Node}
+    (hlen : s.length = t.length) :
+    let g := retainedGraph p rounds N root left back F a ordinal
+    g.Reach (x, atSource o s) (y, .motion k) →
+    g.Reach (x, atSource o t) (z, .motion l) → s = t := by
+  intro g hs ht
+  induction s generalizing t x with
+  | nil => exact (List.eq_nil_of_length_eq_zero hlen.symm).symm
+  | cons i s ih =>
+    cases t with
+    | nil => simp at hlen
+    | cons j t =>
+      have hlen' : s.length = t.length := Nat.succ.inj hlen
+      obtain ⟨v, hleft, _, hleft'⟩ :=
+        retainedGraph_source_cons_reach p rounds N root left back F a ordinal o i s hs
+      obtain ⟨w, hright, _, hright'⟩ :=
+        retainedGraph_source_cons_reach p rounds N root left back F a ordinal o j t ht
+      rw [← hlen'] at hright
+      obtain ⟨rfl, rfl⟩ := enter_token_unique p rounds N root left hleft hright
+      exact congrArg (List.cons i) (ih hlen' hleft' hright')
+
 /-- A history starting at a recovered source consumes its entries before it enters terminal
-motion. The intermediate cursor is the input to the exact leaf of the same origin. -/
+motion. The unique intermediate cursor is the input to the exact leaf of the same origin. -/
 theorem retainedGraph_reach_through_exact
     (ordinal : Context m → TerminalFrame → ℕ → Option ℕ)
     (o : ExactOrigin) (tokens : List (Option (Fin K))) (x y : ℕ) (k : TerminalTour.Node) :
     let g := retainedGraph p rounds N root left back F a ordinal
     g.Reach (x, atSource o tokens) (y, .motion k) ↔
-      ∃ z, g.Reach (x, atSource o tokens) (z, .motion (.source o)) ∧
+      ∃! z, g.Reach (x, atSource o tokens) (z, .motion (.source o)) ∧
         g.Reach (z, .motion (.source o)) (y, .motion k) := by
   intro g
-  refine ⟨?_, fun ⟨_, hprefix, hmotion⟩ => hprefix.trans hmotion⟩
-  intro h
-  induction tokens generalizing x with
-  | nil => exact ⟨x, Relation.ReflTransGen.refl, h⟩
-  | cons token older ih =>
-    rcases h.cases_head with he | ⟨⟨z, node⟩, hs, ht⟩
-    · cases he
-    · have hstep := hs
-      change ((if matchesChild p rounds N root ordinal (x, .source o (token :: older)) then
-          (enter p rounds N root left o older.length token x).map (fun v => (v, atSource o older))
-          else none) = some (z, node)) at hstep
-      split at hstep
-      next =>
-        obtain ⟨v, _, hnode⟩ := Option.map_eq_some_iff.mp hstep
-        obtain ⟨rfl, rfl⟩ := Prod.mk.inj hnode
-        obtain ⟨u, hprefix, hmotion⟩ := ih _ ht
-        exact ⟨u, hprefix.head hs, hmotion⟩
-      next => contradiction
+  have hexists (h : g.Reach (x, atSource o tokens) (y, .motion k)) :
+      ∃ z, g.Reach (x, atSource o tokens) (z, .motion (.source o)) ∧
+        g.Reach (z, .motion (.source o)) (y, .motion k) := by
+    induction tokens generalizing x with
+    | nil => exact ⟨x, Relation.ReflTransGen.refl, h⟩
+    | cons token older ih =>
+      obtain ⟨v, _, hstep, hrest⟩ :=
+        retainedGraph_source_cons_reach p rounds N root left back F a ordinal o token older h
+      obtain ⟨u, hprefix, hmotion⟩ := ih _ hrest
+      exact ⟨u, hprefix.head hstep, hmotion⟩
+  constructor
+  · intro h
+    obtain ⟨z, hprefix, hmotion⟩ := hexists h
+    refine ⟨z, ⟨hprefix, hmotion⟩, fun u hu => ?_⟩
+    exact retainedGraph_exact_cursor_unique p rounds N root left back F a ordinal o tokens
+      hu.1 hprefix
+  · rintro ⟨z, ⟨hprefix, hmotion⟩, _⟩
+    exact hprefix.trans hmotion
 
 /-- At the innermost source, replay checks the origin's exact leaf against the owner's
 retained ordinal. Without an enclosing record the exact move starts at the outer source. -/
@@ -8526,7 +8669,7 @@ theorem retainedGraph_complete_history_iff
       g.step (v, .motion (.arrived o port)) = some (v, .motion (.complete o.stack)) := rfl
   constructor
   · intro h
-    obtain ⟨u, hsource, hr⟩ :=
+    obtain ⟨u, ⟨hsource, hr⟩, _⟩ :=
       (retainedGraph_reach_through_exact p rounds N root left back F a ordinal o tokens x y _).mp h
     rcases hr.cases_head with he | ⟨⟨v, node⟩, hs, ht⟩
     · cases he
