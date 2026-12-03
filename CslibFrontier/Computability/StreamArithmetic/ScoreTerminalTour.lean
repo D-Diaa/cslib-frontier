@@ -1643,11 +1643,13 @@ noncomputable abbrev encParams (encP : Par ↪ List Bool) (encK : κ ↪ List Bo
     (encI : ι ↪ List Bool) :=
   encPair encP (encRequest κ ι encK encI)
 
-private def scoreRequest : Call κ ι → Request κ ι
+/-- Recover the pending score request from the suspended probe's entry. -/
+@[expose] def scoreRequest : Call κ ι → Request κ ι
   | .inr (.inl q) => q
   | _ => .nop
 
-private theorem scoreRequest_inSpace :
+/-- Recover a probe request in space linear in its encoded entry. -/
+theorem scoreRequest_inSpace :
     ComputableInSpace (scoreRequest (κ := κ) (ι := ι)) (encCall encK encI)
       (encRequest κ ι encK encI) fun q => (encCall encK encI q).length :=
   (sumElim (encA := encUnit) (budget_const (Request.nop : Request κ ι))

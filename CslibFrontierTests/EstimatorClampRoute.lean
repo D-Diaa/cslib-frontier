@@ -8,7 +8,7 @@ module
 
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ForwardTerminal
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowOutputProc
-import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.InverseScoreProc
+import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ScoreStack
 
 /-! # Clamped row replay at the first producing group -/
 
@@ -105,3 +105,72 @@ example :
   · simpa only [Nat.one_ne_zero, ↓reduceIte] using inverseScoreProc_runsTo expr
       3 0 3 1 3 .auxiliary 1 8 10 input (1, false) oracle (fun _ => rfl)
       (fun _ => zeroDig) (fun _ _ h => (Nat.one_ne_zero h).elim)
+
+section ScoreStackChecks
+
+open Cslib.StreamArithmetic Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
+
+-- The native digit entry gets the source from its immediate tour caller. The guard checks
+-- the live word, and a row leaf can change its own register while preserving that word.
+example :
+    let fixture {Par Q R S : Type} (encPar : Par ↪ List Bool) (encQ : Q ↪ List Bool)
+        (encR : R ↪ List Bool) (encS : S ↪ List Bool) (par : Par) (answer : R)
+        (update : S → S)
+        (hupdate : ComputableInSpace update encS encS fun s => (encS s).length) :
+        ProcSystem encUnit encPar encQ encR encS := {
+      κ := Unit
+      finite := inferInstance
+      kind _ := none
+      proc _ := {
+        Z := Unit
+        enc := encUnit
+        start _ := ()
+        view _ := .inr answer
+        Saves _ _ _ := False
+        start_space := budget_const ()
+        view_space := budget_const (Sum.inr answer : (Unit × Q) ⊕ R)
+      }
+      par _ := par
+      leaf x := (answer, update x.1.2)
+      kind_space := budget_const none
+      par_space := budget_const par
+      leaf_space := by
+        let ef := encPair encQ (encOption (Cslib.Encoding.encSigma (encFinite Unit) fun _ =>
+          encUnit))
+        let er := encPair (encPair encQ (encList ef)) encS
+        have h : CoversContext er encUnit _ := .refl _
+        exact budget_prod (budget_const answer)
+          (budget_comp_linear hupdate (budget_registers h).snd')
+    }
+    let scoreScope : Context 3 :=
+      let task : RowTaskData 3 := ⟨⟨0, 1, 0, 0, 0, [], []⟩, 0, .bin, false⟩
+      let env : EnvData 3 := fun _ => (fun _ => 0, fun _ => 0)
+      ⟨11, 0, some ⟨task, env, ⟨7, 0, 2⟩⟩⟩
+    let scoreExpr := unitRowExpr 8 .auxiliary
+    let tallyFixture := fixture encNat (ScoreStack.encTourCall 3) (ScoreStack.encTourReply 3)
+      (encPair encNat encBool) 95 (.inl none) id (budget_id (.refl _))
+    let rowFixture := fixture (encContext (m := 3)) (RowOutputStack.encRequest scoreExpr 3)
+      (OrdinalStack.encReply 3) encBool scoreScope (.inl false) not (of_finite not)
+    let scoreFixture := ScoreStack.system tallyFixture rowFixture 0 1 .auxiliary 1 8 10 id id
+      (budget_id (.refl _)) (budget_id (.refl _))
+    let source : SourceTour.Node 3 := .motion (.complete [])
+    let q : ScoreTerminalTour.Request (SourceTour.Node 3) (SourceTour.Candidate 3) :=
+      .pre (.score source (.pending 4 0 zeroDig)) (.score .read)
+    let parent : scoreFixture.Frame := (.inl (.inr (.inl q)), none)
+    let input := (fun (_, _, input) => input)
+      (scoreFixture.par ((.inl ScoreStack.digitCall, [parent]), ()))
+    let row : RowOutputStack.Request scoreExpr 3 := .inl (.inr (.inl none))
+    input = some ((⟨7, 0, 2⟩, source), 95) ∧
+      scoreFixture.leaf ((((.inr (.inl ()), [parent]), (1, false)), ())) =
+        (.inl (.inr (.inl false)), (1, false)) ∧
+      scoreFixture.leaf ((((.inr (.inr row), [parent]), (1, false)), ())) =
+        (.inr (.inl false), (1, true)) := by
+  intro fixture scoreScope scoreExpr tallyFixture rowFixture scoreFixture source q parent input
+  change RowOutputStack.inverseScoreInput scoreScope 95 q = some ((⟨7, 0, 2⟩, source), 95) ∧ _
+  have hoff : ScoreTerminalTour.inverseProbeOffset 95 q 0 = some (source, 4) := by
+    change ScoreTerminalTour.inverseProbeOffset (ι := SourceTour.Candidate 3) 95
+      (.pre (.score source (.pending 4 0 zeroDig)) (.score .read)) 0 = _
+    rw [ScoreTerminalTour.inverseProbeOffset_pending, ite_eq_left (by decide)]
+  exact ⟨RowOutputStack.inverseScoreInput_of_offset rfl hoff, rfl, rfl⟩
+
+end ScoreStackChecks
