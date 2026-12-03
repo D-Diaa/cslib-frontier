@@ -107,4 +107,40 @@ public theorem finishRoundClockCfg_flags (c : Cfg 5 Bool Unit input) (consumed f
     rw [hs]
     cases c.workTapeSymbols 0 <;> cases c.workTapeSymbols 1 <;> simp [completedCell]
 
+variable {K : ℕ}
+
+/-- The clock phase's result when run on the five selected work tapes. -/
+@[expose] public def finishRoundClockOn (clock : Fin 5 ↪ Fin K) (c : Cfg K Bool Unit input) :
+    Cfg K Bool Unit input :=
+  embed clock (finishRoundClockCfg (viewCfg clock c)) c.workTapes c.workTapePos
+
+/-- Native clocks on selected tapes leave the physical input cursor and external output alone. -/
+public theorem finishRoundClockOn_io (clock : Fin 5 ↪ Fin K) (c : Cfg K Bool Unit input) :
+    (finishRoundClockOn clock c).inputPos = c.inputPos ∧
+      (finishRoundClockOn clock c).output = c.output :=
+  ⟨rfl, rfl⟩
+
+/-- Only the two external flags can change their tape contents. -/
+public theorem finishRoundClockOn_workTape (clock : Fin 5 ↪ Fin K) (c : Cfg K Bool Unit input)
+    (tape : Fin K) (hgo : tape ≠ clock 3) (hdone : tape ≠ clock 4) :
+    (finishRoundClockOn clock c).workTapes tape = c.workTapes tape := by
+  by_cases he : tape ∈ Set.range clock
+  · obtain ⟨i, rfl⟩ := he
+    have hg : i ≠ 3 := fun h => hgo (congrArg clock h)
+    have hd : i ≠ 4 := fun h => hdone (congrArg clock h)
+    simp only [finishRoundClockOn, embed_workTapes_embed, finishRoundClockCfg,
+      Function.update_of_ne hg, Function.update_of_ne hd, viewCfg]
+  · simp only [finishRoundClockOn, embed, partialInv_eq_none clock he]
+
+/-- Only the unary fuel cursor moves. -/
+public theorem finishRoundClockOn_workTapePos (clock : Fin 5 ↪ Fin K) (c : Cfg K Bool Unit input)
+    (tape : Fin K) (hi : tape ≠ clock 2) :
+    (finishRoundClockOn clock c).workTapePos tape = c.workTapePos tape := by
+  by_cases he : tape ∈ Set.range clock
+  · obtain ⟨i, rfl⟩ := he
+    have hn : i ≠ 2 := fun h => hi (congrArg clock h)
+    simp only [finishRoundClockOn, embed_workTapePos_embed, finishRoundClockCfg, incrementClockHead,
+      Function.update_of_ne hn, viewCfg]
+  · simp only [finishRoundClockOn, embed, partialInv_eq_none clock he]
+
 end Turing.MultiTapeTM.Universal.WorkTranscriptRow

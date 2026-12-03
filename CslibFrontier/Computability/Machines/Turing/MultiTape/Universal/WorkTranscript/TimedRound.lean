@@ -63,11 +63,6 @@ public theorem TimedRoundTapes.exists_standard (g s f r a m o : ℕ) :
     · exact (hframe j).2 (hj.symm ▸ hstate))
   exact ⟨K, layout, ⟨⟨clock, rfl, rfl, hframe 0⟩⟩⟩
 
-/-- The clock phase's result when run on the five selected work tapes. -/
-@[expose] public def finishRoundClockOn (clock : Fin 5 ↪ Fin K) (c : Cfg K Bool Unit input) :
-    Cfg K Bool Unit input :=
-  embed clock (finishRoundClockCfg (viewCfg clock c)) c.workTapes c.workTapePos
-
 /-- Count a full round, then consume one fuel cell on each branch. Every raw guess
 has one endpoint. Continuation requires a valid row, a live successor and fuel for one
 more round. Completion requires a valid row with a halted successor, even on the last
