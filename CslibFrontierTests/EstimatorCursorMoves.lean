@@ -395,3 +395,37 @@ example :
       ¬rankReadBound 3 1 1 rate true 0 15 1 := by
   simp only [rankReadBound, Nat.mul_one, Nat.add_zero]
   omega
+
+open ForwardTerminal ForwardTerminal.ContributionStack Cslib.StreamArithmetic Turing.MultiTapeTM in
+-- The first group and the first place produce zero without invoking the oracle.
+-- Later places use signal zero and the preceding clamped default, even from a second-signal call.
+example :
+    let task : RowTaskData 3 := ⟨⟨0, 1, 1, 1, 1, [], []⟩, 0, .bin, false⟩
+    let arg (group place : ℕ) : Parameters 3 1 :=
+      let row : ForwardTerminal.Row 3 := ⟨task, default, ⟨8, group, 7⟩⟩
+      let inv : Invocation 3 1 := ⟨⟨3, 5, some row⟩, .row .enter, none, .test, []⟩
+      ⟨inv, .inr (.inr (.inl (.thresholdInput false), ⟨1, place⟩)), none⟩
+    let oracle (q : Route 1) (state : ℕ) : ForwardTerminal.Reply 1 × ℕ :=
+      match q with
+      | .inr (.inr (.inr (.inl none), req)) =>
+        if req.signal = 0 ∧ req.place = 4 then (.inr (toDig 1), state)
+        else (.inr zeroDig, state + 1)
+      | _ => (.inr zeroDig, state + 1)
+    let proc := oldDefaultController 3 1 32
+    (proc.script (arg 0 5)).run oracle 17 = (.inr zeroDig, 17) ∧
+      (proc.script (arg 2 0)).run oracle 17 = (.inr zeroDig, 17) ∧
+      (proc.script (arg 2 5)).run oracle 17 = (.inr (toDig 1), 17) := by
+  exact ⟨rfl, rfl, rfl⟩
+
+open ForwardTerminal ForwardTerminal.ContributionStack Cslib.StreamArithmetic in
+-- At the one nonzero floor place, the floor reader returns one and preserves the state.
+example (memory : Cslib.Catalytic.VertexMemory) :
+    let task : RowTaskData 3 := ⟨⟨0, 1, 1, 1, 1, [], []⟩, 0, .bin, false⟩
+    let row : ForwardTerminal.Row 3 := ⟨task, default, ⟨8, 2, 7⟩⟩
+    let inv : Invocation 3 1 := ⟨⟨3, 5, some row⟩, .row .enter, none, .test, []⟩
+    let place := 3 + 10 * row.query.slack + retentionInputExp 2 row.query.slack
+    let arg : Parameters 3 1 :=
+      ⟨inv, .inr (.inr (.inl (.thresholdInput true), ⟨0, place⟩)), none⟩
+    floorOrSupplied 2 3 (fun _ => (zeroDig, 0, memory))
+        ((arg, 17, memory), ()) = (toDig 1, 17, memory) := by
+  rfl
