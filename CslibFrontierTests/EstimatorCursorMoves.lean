@@ -360,16 +360,29 @@ example :
     ((rankSelectedProc 3 1 false).script (arg, false)).run oracle 5 = (.inr zeroDig, 5) ∧
       rankDigitRoute (K := 1) false arg.signalRead.place = .inr (.inr (.inl .input, ⟨0, 4⟩)) ∧
       rankDigitRoute (K := 1) true arg.signalRead.place =
-        .inr (.inr (.inl (.rankSize rankSizeRoot), ⟨0, 4⟩)) :=
+        .inr (.inr (.inl (.expression (RowExprProgram.root (.size false))), ⟨0, 4⟩)) :=
   ⟨rfl, rfl, rfl⟩
 
 open ForwardTerminal.ContributionStack Cslib.StreamArithmetic in
 -- A rank-size operand for the second signal inherits the replayed candidate and requests
 -- signal one even though the arithmetic controller itself carries signal zero.
 example :
-    let node : RankSizeNode := ⟨.main (.leaf 1), by
-      simp [retentionSizeExpr, sizeExpr, NumExpr.nodes]⟩
-    sizeAsk (K := 1) (some ⟨node, false, 5⟩) = .inr (.inr (.inl .input, ⟨1, 5⟩)) := rfl
+    let program := RowExprProgram.size false
+    let node : program.expr.ScheduledNode := ⟨.main (.leaf (1 : Fin 2)), by
+      simp [program, RowExprProgram.expr, retentionSizeExpr, sizeExpr, NumExpr.nodes]⟩
+    expressionAsk (K := 1) program (some ⟨node, false, 5⟩) =
+      .inr (.inr (.inl .input, ⟨1, 5⟩)) := rfl
+
+open ForwardTerminal.ContributionStack Cslib.StreamArithmetic in
+-- Both versions of the threshold go through the same group-rank route, with the
+-- full-size rank rather than the rank of the first signals.
+example (buffered : Bool) :
+    let program := RowExprProgram.threshold buffered
+    let node : program.expr.ScheduledNode := ⟨.main (.leaf RetentionCutoffInput.rank), by
+      cases buffered <;> simp [program, RowExprProgram.expr, retentionCutoffExpr,
+        retentionThresholdExpr, NumExpr.nodes]⟩
+    expressionAsk (K := 1) program (some ⟨node, true, 6⟩) =
+      .inr (.inr (.inl (.groupRank true), ⟨0, 6⟩)) := rfl
 
 open ForwardTerminal.ContributionStack in
 -- With one unit of slack, the latest legal threshold-rank request can use all four
