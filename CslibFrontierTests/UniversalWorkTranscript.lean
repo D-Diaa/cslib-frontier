@@ -8,6 +8,7 @@ module
 -- upstream: local-only (tests of candidate modules)
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkCell.Compare
 
 /-! # Work-tape transcript checks
 
@@ -19,7 +20,7 @@ set_option linter.privateModule false
 
 namespace CslibFrontierTests.UniversalWorkTranscript
 
-open Turing.MultiTapeTM.Universal
+open Turing Turing.MultiTapeTM.Universal
 
 private def writeRight : TapeAct := (some (some 7), .pos)
 private def moveLeft : TapeAct := (none, .neg)
@@ -43,5 +44,25 @@ example : check rows = some [1] := by decide
 example : check [⟨fun _ => some 7, fun _ => writeRight⟩] = none := by decide
 
 example : check (rows ++ [⟨fun _ => some 7, fun _ => stay⟩]) = none := by decide
+
+private def compareCfg (left right : List Bool) : Cfg 3 Bool Unit [] :=
+  wordsCfg [] none ![left, right, [true, true]] []
+
+private noncomputable def compareWords (left right : List Bool) : List Bool :=
+  let tm := WorkCell.compareBlock
+  (tm.runFrom ((compareCfg left right).withState (some tm.q₀)) 3).output
+
+private theorem compareWords_eq (left right : List Bool) :
+    compareWords left right = [decide (WorkCell.BlocksAgree (compareCfg left right) 2)] :=
+  congrArg Cfg.output (WorkCell.compareBlock_run (compareCfg left right)
+    (WorkCell.WidthAt.unary 2)).1
+
+example : compareWords [true] [true] = [true] := by
+  rw [compareWords_eq]
+  decide +kernel
+
+example : compareWords [true] [true, false] = [false] := by
+  rw [compareWords_eq]
+  decide +kernel
 
 end CslibFrontierTests.UniversalWorkTranscript
