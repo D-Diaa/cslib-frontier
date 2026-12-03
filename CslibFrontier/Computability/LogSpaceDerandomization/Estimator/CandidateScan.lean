@@ -697,6 +697,59 @@ theorem descriptorKeptIndexProc_saves (m l K N : ℕ) :
   rw [Nat.add_mul, Nat.mul_assoc]
   omega
 
+/-- Recover a raw candidate's ordinal in the produced list. Here the input index is raw.
+Invalid groups, out-of-range candidates, and rejected candidates return no ordinal. -/
+noncomputable def descriptorKeptOrdinalProc (m l K N : ℕ) :
+    Proc encKeptVisitInput (encOption encNat) encBool (encOption encNat) :=
+  let p := Proc.ordinalProc someOrdinal_space id (budget_id (.refl _))
+  (p.comap KeptVisitInput.ordinal (encKeptVisitInput_ordinal_budget (budget_id (.refl _)))).guard
+    none (KeptVisitInput.validCandidate_space m l K N)
+
+/-- The inverse scan reads only the current group's tests and restores the cursor. -/
+theorem run_descriptorKeptOrdinalProc {S : Type} (m l K N : ℕ) (q : KeptVisitInput)
+    (oracle : Option ℕ → S → Bool × S) (s : S) (retained : ℕ → Bool)
+    (hnoop : (oracle none s).2 = s)
+    (hkeep : ∀ i < descriptorCandidateCount m l K N (groups q.budget) q.producingGroup,
+      oracle (some i) s = (retained i, s)) :
+    ((descriptorKeptOrdinalProc m l K N).script q).run oracle s =
+      (if q.validCandidate m l K N then Proc.trueOrdinal retained q.ordinal else none, s) := by
+  rw [descriptorKeptOrdinalProc, Proc.run_guard]
+  by_cases h : q.validCandidate m l K N
+  · rw [ite_eq_left h, ite_eq_left h, Proc.script_comap]
+    exact Proc.run_ordinalProc someOrdinal_space id _
+      (fun i hi => hkeep i (hi.trans_lt ((q.validCandidate_iff m l K N).mp h).2)) hnoop
+  · rw [ite_eq_right h, ite_eq_right h]
+
+/-- The inverse uses a no-op or a valid retention request. Its saved frame, request and
+delimiter fit the producing group's slack. -/
+theorem descriptorKeptOrdinalProc_saves (m l K N : ℕ) :
+    ∃ C : ℕ, ∀ {q : KeptVisitInput} {z : (descriptorKeptOrdinalProc m l K N).Z}
+      {r : Option ℕ}, (descriptorKeptOrdinalProc m l K N).Saves q z r →
+      (r = none ∨ ∃ i < descriptorCandidateCount m l K N (groups q.budget) q.producingGroup,
+        r = some i) ∧
+      ((descriptorKeptOrdinalProc m l K N).enc z).length + (encOption encNat r).length + 1 ≤
+        C * q.slack := by
+  obtain ⟨C, hC⟩ := length_encNat_le_of_le_descriptorCandidateCount m l K N
+  refine ⟨15 * C + 23, fun {q z r} hs => ?_⟩
+  let p := Proc.ordinalProc someOrdinal_space id (budget_id (.refl _))
+  by_cases h : q.validCandidate m l K N
+  · have hs' : p.Saves q.ordinal z r := by
+      change (if q.validCandidate m l K N then p.Saves q.ordinal z r else False) at hs
+      rwa [ite_eq_left h] at hs
+    obtain ⟨hg, hi⟩ := (q.validCandidate_iff m l K N).mp h
+    obtain ⟨hr, hframe⟩ := Proc.length_ordinalProc_le someOrdinal_space id _ hs'
+    change ((descriptorKeptOrdinalProc m l K N).enc z).length ≤ _ at hframe
+    have hreq : (encOption encNat r).length ≤ (encNat q.ordinal).length + 1 := by
+      rcases hr with rfl | ⟨i, hi, rfl⟩
+      · simp
+      · exact Nat.succ_le_succ (length_encNat_mono hi)
+    have hlen : (encNat q.ordinal).length ≤ C * q.slack := hC hg hi.le
+    have hd := q.slack_pos
+    refine ⟨hr.imp_right (fun ⟨i, hle, he⟩ => ⟨i, hle.trans_lt hi, he⟩), ?_⟩
+    rw [Nat.add_mul, Nat.mul_assoc]
+    omega
+  · simp [descriptorKeptOrdinalProc, Proc.guard, h] at hs
+
 /-- A presence bit, then a tag and binary ordinal of the preceding list or binary index of
 an immediate descriptor. -/
 abbrev encKeptRoute : Option (ℕ ⊕ ℕ) ↪ List Bool := encOption (encSum encNat encNat)

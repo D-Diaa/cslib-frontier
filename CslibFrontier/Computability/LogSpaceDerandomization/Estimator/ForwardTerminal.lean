@@ -1504,6 +1504,229 @@ theorem TerminalFrame.mem_candidates {m walk N : ℕ} {q : KeptVisitInput} {f : 
   obtain ⟨lag, i⟩ := f
   simp [candidates, block, List.mem_flatMap, List.mem_map, count, slack, and_left_comm]
 
+namespace TerminalFrame
+
+section KeptAddress
+
+open NormalizedMoments
+
+variable (m walk K N M : ℕ) (keep : ℕ → ℕ → Bool)
+
+private def keptRouteAt (j o : ℕ) : Option (ℕ ⊕ ℕ) :=
+  (Proc.nthTrue (descriptorCandidateCount m walk K N (groups M) j) (keep j) o).map
+    (descriptorCandidateRoute K (groups M) j)
+
+private theorem keptRouteAt_eq_old {j o c : ℕ} :
+    keptRouteAt m walk K N M keep j o = some (.inl c) ↔
+      c < CandidateRow.oldLen (compatibleCapacity K (groups M)) j ∧
+        Proc.trueOrdinal (keep j) c = some o := by
+  let old := CandidateRow.oldLen (compatibleCapacity K (groups M)) j
+  simp only [keptRouteAt, Option.map_eq_some_iff, Proc.nthTrue_eq_some_iff,
+    descriptorCandidateRoute, descriptorCandidateCount]
+  change (∃ i, (i < old + _ ∧ _) ∧ (if i < old then _ else _) = _) ↔ _
+  constructor
+  · rintro ⟨i, ⟨_, hi⟩, h⟩
+    split at h
+    · obtain rfl := Sum.inl.inj h
+      exact ⟨‹_›, hi⟩
+    · cases h
+  · rintro ⟨hc, ho⟩
+    exact ⟨c, ⟨by omega, ho⟩, by rw [ite_eq_left hc]⟩
+
+private theorem keptRouteAt_eq_new {j o i : ℕ} :
+    keptRouteAt m walk K N M keep j o = some (.inr i) ↔
+      i < descCount m walk N (dyadicSlack (groups M) j) ∧
+        Proc.trueOrdinal (keep j) (CandidateRow.oldLen (compatibleCapacity K (groups M)) j + i) =
+          some o := by
+  let old := CandidateRow.oldLen (compatibleCapacity K (groups M)) j
+  let n := descCount m walk N (dyadicSlack (groups M) j)
+  simp only [keptRouteAt, Option.map_eq_some_iff, Proc.nthTrue_eq_some_iff,
+    descriptorCandidateRoute, descriptorCandidateCount]
+  change (∃ c, (c < old + n ∧ _) ∧ (if c < old then _ else _) = _) ↔ i < n ∧ _
+  constructor
+  · rintro ⟨c, ⟨hc, ho⟩, h⟩
+    split at h
+    · cases h
+    · have he := Sum.inr.inj h
+      have hci : c = old + i := by omega
+      exact ⟨by omega, hci ▸ ho⟩
+  · rintro ⟨hi, ho⟩
+    refine ⟨old + i, ⟨by omega, ho⟩, ?_⟩
+    rw [ite_eq_right (by omega), show old + i - old = i by omega]
+
+/-- Resolve an ordinal in the list produced at group `j` to the current or earlier descriptor
+that supplied its position. A missing ordinal resolves to no address. -/
+def resolveKept : ℕ → ℕ → Option TerminalFrame
+  | 0, o => (keptRouteAt m walk K N M keep 0 o).bind
+      fun r => r.elim (fun _ => none) (fun i => some ⟨0, i⟩)
+  | j + 1, o => (keptRouteAt m walk K N M keep (j + 1) o).bind fun r =>
+      r.elim (fun c => (resolveKept j c).map fun f => ⟨f.groupLag + 1, f.descriptor⟩)
+        (fun i => some ⟨0, i⟩)
+
+/-- Follow a descriptor's index through the produced lists. Return no ordinal if the descriptor
+or any later occurrence at its old-list position fails the corresponding group's test. -/
+def keptOrdinal : ℕ → TerminalFrame → Option ℕ
+  | j, ⟨0, i⟩ =>
+      if i < descCount m walk N (dyadicSlack (groups M) j) then
+        Proc.trueOrdinal (keep j) (CandidateRow.oldLen (compatibleCapacity K (groups M)) j + i)
+      else none
+  | 0, ⟨_ + 1, _⟩ => none
+  | j + 1, ⟨lag + 1, i⟩ => (keptOrdinal j ⟨lag, i⟩).bind fun c =>
+      if c < CandidateRow.oldLen (compatibleCapacity K (groups M)) (j + 1) then
+        Proc.trueOrdinal (keep (j + 1)) c
+      else none
+
+/-- Resolving a kept ordinal and recovering it from its descriptor address are partial inverses. -/
+theorem resolveKept_eq_some_iff {j o : ℕ} {f : TerminalFrame} :
+    resolveKept m walk K N M keep j o = some f ↔
+      keptOrdinal m walk K N M keep j f = some o := by
+  induction j generalizing o f with
+  | zero =>
+    obtain ⟨_ | lag, i⟩ := f
+    · simp only [resolveKept, keptOrdinal, Option.bind_eq_some_iff, ite_eq_iff, reduceCtorEq,
+        and_false, or_false]
+      constructor
+      · rintro ⟨r, hr, h⟩
+        cases r with
+        | inl c => cases h
+        | inr k =>
+          have he : k = i := congrArg TerminalFrame.descriptor (Option.some.inj h)
+          subst k
+          exact (keptRouteAt_eq_new m walk K N M keep).mp hr
+      · rintro ⟨hi, ho⟩
+        exact ⟨.inr i, (keptRouteAt_eq_new m walk K N M keep).mpr ⟨hi, ho⟩, rfl⟩
+    · simp only [resolveKept, keptOrdinal, Option.bind_eq_some_iff, reduceCtorEq,
+        iff_false]
+      rintro ⟨r, _, h⟩
+      cases r with
+      | inl c => cases h
+      | inr k =>
+        have he := congrArg TerminalFrame.groupLag (Option.some.inj h)
+        simp at he
+  | succ j ih =>
+    obtain ⟨_ | lag, i⟩ := f
+    · simp only [resolveKept, keptOrdinal, Option.bind_eq_some_iff, ite_eq_iff, reduceCtorEq,
+        and_false, or_false]
+      constructor
+      · rintro ⟨r, hr, h⟩
+        cases r with
+        | inl c =>
+          obtain ⟨a, _, he⟩ := Option.map_eq_some_iff.mp h
+          have he' := congrArg TerminalFrame.groupLag he
+          simp at he'
+        | inr k =>
+          have he : k = i := congrArg TerminalFrame.descriptor (Option.some.inj h)
+          subst k
+          exact (keptRouteAt_eq_new m walk K N M keep).mp hr
+      · rintro ⟨hi, ho⟩
+        exact ⟨.inr i, (keptRouteAt_eq_new m walk K N M keep).mpr ⟨hi, ho⟩, rfl⟩
+    · simp only [resolveKept, keptOrdinal, Option.bind_eq_some_iff, ite_eq_iff, reduceCtorEq,
+        and_false, or_false]
+      constructor
+      · rintro ⟨r, hr, h⟩
+        cases r with
+        | inl c =>
+          obtain ⟨⟨g, k⟩, hf, he⟩ := Option.map_eq_some_iff.mp h
+          cases he
+          have hlocal := (keptRouteAt_eq_old m walk K N M keep).mp hr
+          exact ⟨c, ih.mp hf, by simp [hlocal.1, hlocal.2]⟩
+        | inr k =>
+          have he := congrArg TerminalFrame.groupLag (Option.some.inj h)
+          simp at he
+      · rintro ⟨c, hc, ho⟩
+        exact ⟨.inl c, (keptRouteAt_eq_old m walk K N M keep).mpr ho,
+          Option.map_eq_some_iff.mpr ⟨⟨lag, i⟩, ih.mpr hc, rfl⟩⟩
+
+/-- Every resolved address is enumerated by the terminal graph for that row. -/
+theorem resolveKept_mem_candidates {q : KeptVisitInput} {f : TerminalFrame}
+    (h : resolveKept m walk K N q.budget keep q.producingGroup q.ordinal = some f) :
+    f ∈ candidates m walk N q := by
+  rw [mem_candidates]
+  have hi := (resolveKept_eq_some_iff m walk K N q.budget keep).mp h
+  suffices ∀ j (a : TerminalFrame) o, keptOrdinal m walk K N q.budget keep j a = some o →
+      a.groupLag ≤ j ∧
+        a.descriptor < descCount m walk N (dyadicSlack (groups q.budget) (j - a.groupLag)) by
+    exact this _ _ _ hi
+  intro j
+  induction j with
+  | zero =>
+    rintro ⟨_ | lag, i⟩ o ho
+    · simp only [keptOrdinal, ite_eq_iff, reduceCtorEq, and_false, or_false] at ho
+      exact ⟨le_rfl, ho.1⟩
+    · cases ho
+  | succ j ih =>
+    rintro ⟨_ | lag, i⟩ o ho
+    · simp only [keptOrdinal, ite_eq_iff, reduceCtorEq, and_false, or_false] at ho
+      exact ⟨Nat.zero_le _, ho.1⟩
+    · rw [keptOrdinal, Option.bind_eq_some_iff] at ho
+      obtain ⟨c, hc, _⟩ := ho
+      obtain ⟨hl, hi⟩ := ih _ c hc
+      exact ⟨Nat.succ_le_succ hl, by simpa only [Nat.succ_sub_succ_eq_sub] using hi⟩
+
+/-- For representative retention tests, a resolved address reads exactly the retained
+endpoint. In particular, aliases to earlier lists preserve the endpoint. -/
+theorem resolveKept_term {ι : Type*} {s : Finset ι} {Δ : ℕ → ι → Fin 2 → ℝ}
+    (X : CandidateRow s Δ) {j : ℕ}
+    (hterms : ∀ k ≤ j, X.terms k = descCount m walk N (dyadicSlack (groups M) k))
+    (hrep : ∀ k ≤ j, ∀ c < X.count (compatibleCapacity K (groups M)) k,
+      X.keep k c = true → IsRep (X.cand (compatibleCapacity K (groups M)) k) c) (o : ℕ) :
+    X.pos (compatibleCapacity K (groups M)) (j + 1) o =
+      (resolveKept m walk K N M X.keep j o).bind
+        (fun f => X.term (j - f.groupLag) f.descriptor) := by
+  let n := compatibleCapacity K (groups M)
+  have readPos (k : ℕ) (hk : k ≤ j) (ord : ℕ) :
+      X.pos n (k + 1) ord =
+        (Proc.nthTrue (descriptorCandidateCount m walk K N (groups M) k) (X.keep k) ord).bind
+          (X.cand n k) := by
+    have hc : X.count n k = descriptorCandidateCount m walk K N (groups M) k := by
+      rw [X.count_eq, descriptorCandidateCount, hterms k hk]
+    rw [X.pos_succ, hc]
+    have hn : nthCand (descriptorCandidateCount m walk K N (groups M) k)
+        (fun c => X.keep k c = true) ord =
+          Proc.nthTrue (descriptorCandidateCount m walk K N (groups M) k) (X.keep k) ord := by
+      classical
+      simp [nthCand, Proc.nthTrue]
+    cases hs : nthCand (descriptorCandidateCount m walk K N (groups M) k)
+        (fun c => X.keep k c = true) ord with
+    | none => rw [← hn, hs, Option.bind_none, Option.bind_none]
+    | some c =>
+      have ⟨hb, ht⟩ := nthCand_spec hs
+      rw [← hc] at hb
+      have hr : IsRep (X.cand n k) c := hrep k hk c hb ht
+      simp only [← hn, hs, Option.bind_some, CandidateRow.repPos, ite_eq_left hr]
+  revert o
+  suffices ∀ k ≤ j, ∀ ord, X.pos n (k + 1) ord =
+      (resolveKept m walk K N M X.keep k ord).bind
+        (fun f => X.term (k - f.groupLag) f.descriptor) by
+    exact this j le_rfl
+  intro k
+  induction k with
+  | zero =>
+    intro hk ord
+    rw [readPos 0 hk, resolveKept, keptRouteAt]
+    cases hs : Proc.nthTrue (descriptorCandidateCount m walk K N (groups M) 0) (X.keep 0) ord
+    · rfl
+    · simp [descriptorCandidateRoute, CandidateRow.cand, candPos, CandidateRow.oldLen]
+  | succ k ih =>
+    intro hk ord
+    rw [readPos (k + 1) hk, resolveKept, keptRouteAt]
+    cases hs : Proc.nthTrue (descriptorCandidateCount m walk K N (groups M) (k + 1))
+        (X.keep (k + 1)) ord with
+    | none => rfl
+    | some c =>
+      have oldEq : CandidateRow.oldLen n (k + 1) =
+          CandidateRow.oldLen (compatibleCapacity K (groups M)) (k + 1) := rfl
+      by_cases hc : c < CandidateRow.oldLen (compatibleCapacity K (groups M)) (k + 1)
+      · simp only [Option.bind_some, Option.map_some, descriptorCandidateRoute, CandidateRow.cand,
+          candPos, oldEq, ite_eq_left hc, Sum.elim_inl]
+        rw [ih (Nat.le_of_succ_le hk)]
+        cases resolveKept m walk K N M X.keep k c <;> simp
+      · simp [descriptorCandidateRoute, CandidateRow.cand, candPos, oldEq, hc]
+
+end KeptAddress
+
+end TerminalFrame
+
 private theorem TerminalFrame.candidates_nodup (m walk N : ℕ) (q : KeptVisitInput) :
     (candidates m walk N q).Nodup :=
   List.nodup_flatMap_map List.nodup_range (fun _ => List.nodup_range)

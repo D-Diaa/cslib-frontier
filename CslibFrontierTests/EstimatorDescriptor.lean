@@ -1443,3 +1443,38 @@ example (cat : VertexCatState 1 1) :
   exact run_candidateEqProc none (some 0) (represent := id) oracle 4 cat
     (by intro b; cases b <;> exact ⟨rfl, rfl⟩) (fun _ => rfl)
     (fun _ h => nomatch h) (by intro v h; cases h; decide) (fun _ _ h => nomatch h)
+
+open ForwardTerminal Turing.MultiTapeTM in
+-- A raw index counts only earlier retained entries. An invalid group never invokes the oracle.
+example :
+    let keep (i : ℕ) := i == 0 || i == 2
+    let oracle : Option ℕ → ℕ → Bool × ℕ
+      | some i, state => (keep i, state)
+      | none, state => (false, state)
+    let proc := descriptorKeptOrdinalProc 0 0 0 1
+    (proc.script ⟨2, 0, 2⟩).run oracle 7 = (some 1, 7) ∧
+      (proc.script ⟨2, 0, 1⟩).run oracle 7 = (none, 7) ∧
+      (proc.script ⟨2, 2, 0⟩).run (fun _ state => (true, state + 1)) 7 = (none, 7) := by
+  intro keep oracle proc
+  have runs (i : ℕ) : (proc.script ⟨2, 0, i⟩).run oracle 7 =
+      (if (⟨2, 0, i⟩ : KeptVisitInput).validCandidate 0 0 0 1
+        then Proc.trueOrdinal keep i else none, 7) :=
+    run_descriptorKeptOrdinalProc 0 0 0 1 _ oracle 7 keep rfl (fun _ _ => rfl)
+  rw [runs 2, runs 1]
+  constructor
+  · decide
+  · refine ⟨by decide, ?_⟩
+    change ((descriptorKeptOrdinalProc 0 0 0 1).script ⟨2, 2, 0⟩).run _ 7 = _
+    rw [descriptorKeptOrdinalProc, Proc.run_guard]
+    rfl
+
+open ForwardTerminal in
+-- Group 1 retains the first group's selected endpoint through an old-list slot.
+example :
+    let keep (j c : ℕ) := if j = 0 then c == 2 else c == 0
+    TerminalFrame.resolveKept 0 0 0 1 2 keep 1 0 = some ⟨1, 2⟩ ∧
+      TerminalFrame.keptOrdinal 0 0 0 1 2 (fun j c => j == 0 && c == 2) 1 ⟨1, 2⟩ = none ∧
+      TerminalFrame.keptOrdinal 0 0 0 1 2 keep 1 ⟨2, 2⟩ = none := by
+  intro keep
+  rw [TerminalFrame.resolveKept_eq_some_iff]
+  decide
