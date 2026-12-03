@@ -116,6 +116,8 @@ in its producing group. The comparison requests validity and individual catalyti
   `SourceTour.PairedStack.child_charge` pays for the actual suspended product frame
   when entering its reconstructed lower row. `SourceTour.budget_pairedChildContext`
   rebuilds the child's entry context within the parent's register budget.
+  `SourceTour.PairedStack.budget_replayContext` replays nested source requests with
+  one row context and at most one pending product query.
 * `ContributionStack.system_previous_value` resolves the previous ordinal or default
   on the shared stack. `ContributionStack.system_clamped_value` evaluates the default
   or resolves a retained ordinal and clamps the selected update.
@@ -5200,6 +5202,17 @@ private structure ReplayBound (root : Context m) (rounds depth width : ℕ)
   kind : c.KindBound rounds depth
   ordinal : c.OrdinalBound width
 
+private theorem ReplayBound.initial {c : Context m} {rounds depth width : ℕ}
+    (henv : c.ValidEnvironment) (hgroup : c.ValidGroup) (hkind : c.KindBound rounds depth)
+    (hlen : (encContext c).length ≤ width) : ReplayBound c rounds depth width c := by
+  refine ⟨rfl, rfl, le_rfl, henv, hgroup, hkind, ?_⟩
+  intro r hr
+  have he := Option.mem_def.mp hr
+  simp only [encContext_apply, encContextFields, he, encOption_some, List.length_cons,
+    encRow_apply, encRowFields, encKeptVisitInput_apply, encKeptVisitInputFields,
+    length_encPair] at hlen
+  omega
+
 private theorem ReplayBound.step {root c : Context m} {rounds depth width N : ℕ}
     (h : ReplayBound root rounds depth width c) (p : EstimatorParams) (q : Request K)
     (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) (hport : (encNat N).length ≤ width)
@@ -5309,6 +5322,26 @@ theorem reconstruct_inSpace {α : Type} (m l K N b ηBits rounds : ℕ) (p : Est
     exact (((hAllow.const_mul 28).add (hLen.const_mul 292)).add (.const _ _)).add hWidth
       |>.add (.const _ _)
 
+private theorem ReplayBound.ownerRow {root c : Context m} {rounds depth width : ℕ}
+    (h : ReplayBound root rounds depth width c) (f : TerminalFrame)
+    {r : Row m} (hr : c.row = some r) (hf : (encTerminalFrame f).length ≤ width) :
+    ReplayBound root rounds depth width {c with row := some (f.ownerRow r)} := by
+  refine ⟨h.modulus_eq, h.roof_eq, ?_, ⟨h.environment.1, ?_⟩, ?_, ?_, ?_⟩
+  · simpa only [Context.frameAllowance, hr, Option.map_some, Option.getD_some,
+      Row.frameAllowance, TerminalFrame.ownerRow] using h.frame_le
+  · rintro row hrow
+    obtain rfl := Option.some.inj (Option.mem_def.mp hrow)
+    exact h.environment.2 r (Option.mem_def.mpr hr)
+  · rintro row hrow
+    obtain rfl := Option.some.inj (Option.mem_def.mp hrow)
+    exact (Nat.sub_le _ _).trans_lt (h.group r (Option.mem_def.mpr hr))
+  · rintro row hrow
+    obtain rfl := Option.some.inj (Option.mem_def.mp hrow)
+    exact h.kind r (Option.mem_def.mpr hr)
+  · rintro row hrow
+    obtain rfl := Option.some.inj (Option.mem_def.mp hrow)
+    exact (length_le_encPair_right encNat encNat (f.groupLag, f.descriptor)).trans hf
+
 private theorem ReplayBound.terminalFrame {root c target : Context m}
     {rounds depth width N : ℕ} (h : ReplayBound root rounds depth width c)
     (p : EstimatorParams) (f : TerminalFrame)
@@ -5334,27 +5367,7 @@ private theorem ReplayBound.terminalFrame {root c target : Context m}
         let owner : Context m := { c with row := some r' }
         let req : DescriptorTerminal.Request 0 := κ.terminalRequest
         change owner.terminalRead p rounds N req = some call at hcall
-        have howner : ReplayBound root rounds depth width owner := by
-          refine ⟨h.modulus_eq, h.roof_eq, ?_, ⟨h.environment.1, ?_⟩, ?_, ?_, ?_⟩
-          · simpa only [Context.frameAllowance, hr, Option.map_some, Option.getD_some,
-              Row.frameAllowance, owner, r', TerminalFrame.ownerRow] using h.frame_le
-          · intro row hy
-            have he' : r' = row := Option.some.inj (Option.mem_def.mp hy)
-            subst row
-            exact h.environment.2 r (Option.mem_def.mpr hr)
-          · intro row hy
-            have he' : r' = row := Option.some.inj (Option.mem_def.mp hy)
-            subst row
-            exact (Nat.sub_le _ _).trans_lt (h.group r (Option.mem_def.mpr hr))
-          · intro row hy
-            have he' : r' = row := Option.some.inj (Option.mem_def.mp hy)
-            subst row
-            exact h.kind r (Option.mem_def.mpr hr)
-          · intro row hy
-            have he' : r' = row := Option.some.inj (Option.mem_def.mp hy)
-            subst row
-            have hlen := length_le_encPair_right encNat encNat (f.groupLag, f.descriptor)
-            exact hlen.trans hf
+        have howner : ReplayBound root rounds depth width owner := h.ownerRow f hr hf
         have hq : (encRequest 0 (.descriptor req)).length ≤ width := by
           change (encFinite (DescriptorTerminal.Request 0) req).length + 2 ≤ width
           exact (Nat.add_le_add_right (length_encFinite_lt req).le 2).trans htags
@@ -5369,6 +5382,61 @@ private theorem ReplayBound.terminalFrame {root c target : Context m}
         rw [← hnext]
         exact howner.step p (.descriptor req) hN hdepth hport hq
     · simp at hcall
+
+private theorem ReplayBound.terminalReplay {root c target : Context m}
+    {rounds depth width N : ℕ} (h : ReplayBound root rounds depth width c)
+    (p : EstimatorParams) {frames : List TerminalFrame}
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) (hport : (encNat N).length ≤ width)
+    (htags : Nat.card (DescriptorTerminal.Request 0) + 2 ≤ width)
+    (hframes : ∀ f ∈ frames, (encTerminalFrame f).length ≤ width)
+    (hresult : TerminalFrame.replay p rounds N c frames = some target) :
+    ReplayBound root rounds depth width target := by
+  induction frames generalizing target with
+  | nil =>
+    cases hresult
+    exact h
+  | cons f older ih =>
+    change f.replayStep p rounds N (TerminalFrame.replay p rounds N c older) =
+      some target at hresult
+    cases hp : TerminalFrame.replay p rounds N c older with
+    | none => simp [TerminalFrame.replayStep, hp] at hresult
+    | some parent =>
+      have hparent := ih (fun g hg => hframes g (List.mem_cons_of_mem _ hg)) hp
+      rw [hp] at hresult
+      exact hparent.terminalFrame p f hN hdepth hport htags
+        (hframes f (List.mem_cons_self ..)) hresult
+
+private theorem ReplayBound.sourceRow {root c : Context m} {rounds depth width N : ℕ}
+    (h : ReplayBound root rounds depth width c) (p : EstimatorParams) (f : TerminalFrame)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) (hport : (encNat N).length ≤ width)
+    (htags : Nat.card (DescriptorTerminal.Request 0) + 2 ≤ width)
+    (hf : (encTerminalFrame f).length ≤ width)
+    {call : RowCallData m} (hread : f.sourceFirstRead p rounds N c = some call) :
+    ReplayBound root rounds depth width {c with row := some (Row.ofCall call)} := by
+  obtain ⟨⟨owner, row⟩, hs, hfirst⟩ := Option.bind_eq_some_iff.mp hread
+  change owner.firstRead p rounds N = some call at hfirst
+  obtain ⟨_, _, hs⟩ := Option.bind_eq_some_iff.mp hs
+  obtain ⟨owner', ho, hs⟩ := Option.bind_eq_some_iff.mp hs
+  obtain ⟨_, _, he⟩ := Option.bind_eq_some_iff.mp hs
+  obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj he)
+  cases hr : c.row with
+  | none => simp [TerminalFrame.owner, hr] at ho
+  | some r =>
+    simp only [TerminalFrame.owner, hr, bind, Option.bind_some] at ho
+    split at ho
+    · obtain rfl := Option.some.inj ho
+      let req : DescriptorTerminal.Request 0 := .product .left
+      have hq : (encRequest 0 (.descriptor req)).length ≤ width :=
+        (Nat.add_le_add_right (length_encFinite_lt req).le 2).trans htags
+      have hm : req.productMotion = some none := DescriptorTerminal.Request.productMotion_left 0
+      have hnext : ({c with row := some (f.ownerRow r)} : Context m).step p rounds N
+          (.descriptor req) = {c with row := some (Row.ofCall call)} := by
+        simp only [Context.step, Request.onReplay, Context.replay, Context.replayDescriptor,
+          entersChild, Context.childRow, hm, Option.isSome_some, Bool.or_true,
+          ↓reduceIte, hfirst, Option.map_some]
+      rw [← hnext]
+      exact (h.ownerRow f hr hf).step p (.descriptor req) hN hdepth hport hq
+    · cases ho
 
 /-- Replay the chain in space linear in the encoded records and the caller's workspace.
 A single reconstructed context is kept while folding from the outermost frame. -/
@@ -5391,13 +5459,7 @@ theorem TerminalFrame.replay_inSpace {α : Type} {enc : α ↪ List Bool} {B : �
   · intro a c hmem
     have he : root a = c := by simpa only [Option.mem_some_iff] using hmem
     subst c
-    refine ⟨rfl, rfl, le_rfl, henv a, hgroup a, hkind a, ?_⟩
-    intro r hr
-    have he := Option.mem_def.mp hr
-    simp only [width, encContext_apply, encContextFields, he, encOption_some, List.length_cons,
-      encRow_apply, encRowFields, encKeptVisitInput_apply, encKeptVisitInputFields,
-      length_encPair]
-    omega
+    exact ReplayBound.initial (henv a) (hgroup a) (hkind a) (by dsimp only [width]; omega)
   · intro a f parent hf' hparent next hnext
     cases parent with
     | none => simp [replayStep] at hnext
@@ -8714,7 +8776,8 @@ theorem PairedChild.budget_context {X : Type} {e : X ↪ List Bool} {B : X → �
 private theorem pairedChild_spec {ready : Option (PairedAddress K × PairedReplay m)}
     {tag : ProductVisit.Request K} {child : PairedChild m K}
     (h : pairedChild (pairedParameters ready) tag = some child) :
-    ∃ address replay, ready = some (address, replay) ∧ child.row = replay.row := by
+    ∃ address replay, ready = some (address, replay) ∧ child.row = replay.row ∧
+      child.modulus = replay.parent.modulus ∧ child.roof = replay.parent.roof := by
   cases ready with
   | none => cases h
   | some regs =>
@@ -8722,13 +8785,13 @@ private theorem pairedChild_spec {ready : Option (PairedAddress K × PairedRepla
     refine ⟨addr, replay, rfl, ?_⟩
     cases hport : outgoingPort (K := K) replay.row <;> cases tag <;>
       simp only [hport, pairedParameters, pairedChild, bind, Option.bind_some, Option.bind_none,
-        Option.some.injEq, reduceCtorEq] at h <;> cases h <;> rfl
+        Option.some.injEq, reduceCtorEq] at h <;> cases h <;> exact ⟨rfl, rfl, rfl⟩
 
 private theorem pairedChild_clock_lt {q : Query K}
     {tag : ProductVisit.Request K} {child : PairedChild m K}
     (h : pairedChild (pairedParameters (pairedRequest p rounds N root q)) tag = some child) :
     child.row.clock < TerminalFrame.stackClock p rounds N root [] := by
-  obtain ⟨addr, replay, hreq, hrow⟩ := pairedChild_spec h
+  obtain ⟨addr, replay, hreq, hrow, _, _⟩ := pairedChild_spec h
   obtain ⟨r, _, hclock⟩ := pairedRequest_clock p rounds N root hreq
   have hslack : 0 < replay.record.slack r.query := dyadicSlack_pos _ _
   rw [hrow]
@@ -8787,6 +8850,43 @@ theorem budget_pairedChildContext {X : Type} {e : X ↪ List Bool} {B : X → �
     cases child x with
     | none => rfl
     | some u => exact (hK (Nat.zero_lt_of_lt u.port.isLt)).elim
+
+private theorem pairedAddress_frames_length (K : ℕ) :
+    ∃ C : ℕ, ∀ {q : Query K} {addr : PairedAddress K} {f : TerminalFrame},
+      pairedAddress q = some addr → f ∈ addr.origin.stack →
+      (encTerminalFrame f).length ≤ C * ((encQuery K q).length + 1) := by
+  obtain ⟨C, hC⟩ := (pairedAddress_inSpace K).length_le
+  refine ⟨C, fun {q addr f} ha hf => ?_⟩
+  have hlen := hC q
+  change (encOption (encPairedAddress (K := K)) (pairedAddress q)).length ≤ _ at hlen
+  rw [ha] at hlen
+  have hs : (encList encTerminalFrame addr.origin.stack).length ≤
+      (encOption (encPairedAddress (K := K)) (some addr)).length := by
+    simp only [encOption_some, List.length_cons, encPairedAddress_apply, encPairedAddressFields,
+      encExactOrigin_apply, encExactOriginFields, length_encPair]
+    omega
+  exact (length_le_encList_of_mem encTerminalFrame hf).trans (hs.trans hlen)
+
+private theorem pairedChild_replayBound {initial root : Context m} {depth width : ℕ}
+    (hroot : ReplayBound initial rounds depth width root)
+    {q : Query K} {tag : ProductVisit.Request K} {child : PairedChild m K}
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) (hport : (encNat N).length ≤ width)
+    (htags : Nat.card (DescriptorTerminal.Request 0) + 2 ≤ width)
+    (hframes : ∀ {address f}, pairedAddress q = some address → f ∈ address.origin.stack →
+      (encTerminalFrame f).length ≤ width)
+    (h : pairedChild (pairedParameters (pairedRequest p rounds N root q)) tag = some child) :
+    ReplayBound initial rounds depth width child.context := by
+  obtain ⟨addr, replay, hreq, hrow, hmod, hroof⟩ := pairedChild_spec h
+  obtain ⟨ha, hp, _⟩ := pairedRequest_spec p rounds N root hreq
+  obtain ⟨hf, hparent, hread⟩ := replayPaired_spec p rounds N root hp
+  have hb := hroot.terminalReplay p hN hdepth hport htags
+    (fun f hm => hframes ha (List.mem_of_mem_drop hm)) hparent
+  have hkeep := hb.sourceRow p replay.record hN hdepth hport htags
+    (hframes ha (List.mem_of_getElem? hf)) hread
+  change ReplayBound initial rounds depth width
+    ⟨child.modulus, child.roof, some (Row.ofCall child.row)⟩
+  rw [hmod, hroof, hrow]
+  exact hkeep
 
 /-- Replay supplies the product controller's local callbacks in the common register budget.
 A native lower move reads the original input alongside the reconstructed row registers. -/
@@ -8891,20 +8991,316 @@ abbrev Request (K : ℕ) := Query K ⊕ ProductVisit.Request K
 abbrev encRequest (K : ℕ) :=
   encSum (encQuery K) (encFinite (ProductVisit.Request K))
 
-private def parentQuery (active caller : Request K) : Query K :=
-  active.elim id fun _ => caller.elim id fun _ => .nop
+private abbrev ValidContext (m rounds depth : ℕ) :=
+  {c : Context m // c.ValidEnvironment ∧ c.ValidGroup ∧ c.KindBound rounds depth}
 
-private theorem parentQuery_inSpace (K : ℕ) :
-    ComputableInSpace (fun x : Request K × Request K => parentQuery x.1 x.2)
-      (encPair (encRequest K) (encRequest K)) (encQuery K)
-      fun x => (encPair (encRequest K) (encRequest K) x).length := by
-  let e := encRequest K
-  let ec := encFinite (ProductVisit.Request K)
-  have hc := sumElim (budget_id (enc := encQuery K) (.refl _)) (budget_const (encIn := ec) .nop)
-  have h := sumElimSnd
-    (snd e (encQuery K)) (budget_comp_linear hc (fst e ec))
-  exact (budget_comp_linear h (budget_prod (snd e e) (fst e e))).of_enc_eq
-    fun ⟨a, b⟩ => by cases a <;> cases b <;> rfl
+private abbrev encValidContext (m rounds depth : ℕ) : ValidContext m rounds depth ↪ List Bool :=
+  let embed : ValidContext m rounds depth ↪ Context m := ⟨Subtype.val, Subtype.val_injective⟩
+  embed.trans encContext
+
+private noncomputable def validChild
+    (p : EstimatorParams) (rounds N depth : ℕ) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (c : ValidContext m rounds depth) (q : Query K) (tag : ProductVisit.Request K) :
+    Option (ValidContext m rounds depth) :=
+  match h : pairedChild (pairedParameters (pairedRequest p rounds N c.val q)) tag with
+  | none => none
+  | some child =>
+    let C := (pairedAddress_frames_length K).choose
+    let width := (encContext c.val).length + (encNat N).length +
+      (Nat.card (DescriptorTerminal.Request 0) + 2) + C * ((encQuery K q).length + 1)
+    have hroot : ReplayBound c.val rounds depth width c.val :=
+      ReplayBound.initial c.property.1 c.property.2.1 c.property.2.2 (by dsimp only [width]; omega)
+    have hc := pairedChild_replayBound p rounds N hroot hN hdepth
+      (by dsimp only [width]; omega) (by dsimp only [width]; omega)
+      (fun ha hf => ((pairedAddress_frames_length K).choose_spec ha hf).trans
+        (by dsimp only [width, C]; omega)) h
+    some ⟨child.context, hc.environment, hc.group, hc.kind⟩
+
+private theorem validChild_inSpace
+    (p : EstimatorParams) (rounds N depth K : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
+    let ev := encValidContext m rounds depth
+    let et := encFinite (ProductVisit.Request K)
+    let e := encPair ev (encPair (encQuery K) et)
+    ComputableInSpace (fun x => validChild p rounds N depth hN hdepth x.1 x.2.1 x.2.2)
+      e (encOption ev) fun x => (e x).length := by
+  intro ev et e
+  have h := fst ev (encPair (encQuery K) et)
+  have hc : ComputableInSpace (fun x => x.1.val) e encContext fun x => (e x).length :=
+    h.of_enc_eq fun _ => rfl
+  refine (budget_pairedChildContext p rounds N depth hc
+    (snd ev (encPair (encQuery K) et)).fst' (snd ev (encPair (encQuery K) et)).snd'
+    hN hdepth (fun x => x.1.property.1) (fun x => x.1.property.2.1)
+    (fun x => x.1.property.2.2)).of_enc_eq ?_
+  intro x
+  unfold validChild
+  split <;> rename_i hm <;> simp only [hm, Option.map_none, Option.map_some] <;> rfl
+
+private abbrev ReplayScope (m K rounds depth : ℕ) :=
+  Option (ValidContext m rounds depth × Option (Query K))
+
+private abbrev encReplayScope (m K rounds depth : ℕ) :
+    ReplayScope m K rounds depth ↪ List Bool :=
+  encOption (encPair (encValidContext m rounds depth) (encOption (encQuery K)))
+
+private noncomputable def scopeStep
+    (p : EstimatorParams) (rounds N depth : ℕ) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
+    Request K → ReplayScope m K rounds depth → ReplayScope m K rounds depth
+  | .inl q, some (c, none) => some (c, some q)
+  | .inr tag, some (c, some q) =>
+    (validChild p rounds N depth hN hdepth c q tag).map fun child => (child, none)
+  | _, _ => none
+
+private theorem scopeStep_inSpace
+    (p : EstimatorParams) (rounds N depth K : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
+    let es := encReplayScope m K rounds depth
+    let e := encPair es (encRequest K)
+    ComputableInSpace (fun x => scopeStep p rounds N depth hN hdepth x.2 x.1)
+      e es fun x => (e x).length := by
+  intro es e
+  let ev := encValidContext m rounds depth
+  let eq := encQuery K
+  let et := encFinite (ProductVisit.Request K)
+  let er := encRequest K
+  let eo := encPair ev (encOption eq)
+  have henter : ComputableInSpace (fun x : (ValidContext m rounds depth × Option (Query K)) ×
+        Query K => if x.1.2.isSome then none else some (x.1.1, some x.2))
+      (encPair eo eq) es fun x => (encPair eo eq x).length :=
+    budget_ite (budget_optionIsSome (fst eo eq).snd') (budget_const none)
+      (budget_optionSome (budget_prod (fst eo eq).fst' (budget_optionSome (snd eo eq))))
+  let ec := encPair ev et
+  have hchild := budget_comp_linear (validChild_inSpace (m := m) p rounds N depth K hN hdepth)
+    (budget_prod (fst ec eq).fst' (budget_prod (snd ec eq) (fst ec eq).snd'))
+  have hpack := optionElim (encE := es) none
+    (budget_optionSome (budget_prod (budget_id (enc := ev) (.refl _)) (budget_const none)))
+  have hcall := optionElimSnd (budget_const (encB := es) none) (budget_comp_linear hpack hchild)
+  have hcall' := budget_comp_linear hcall
+    (budget_prod (budget_prod (fst eo et).fst' (snd eo et)) (fst eo et).snd')
+  have hsome := sumElimSnd henter hcall'
+  refine (budget_comp_linear (optionElimSnd (budget_const (encB := es) none)
+    (budget_comp_linear hsome (budget_prod (snd er eo) (fst er eo))))
+    (budget_prod (snd es er) (fst es er))).of_enc_eq ?_
+  rintro ⟨_ | ⟨c, _ | q⟩, r | tag⟩ <;> try rfl
+  let child := validChild p rounds N depth hN hdepth c q tag
+  change es (child.map fun d => (d, none)) = es (child.elim none fun d => some (d, none))
+  cases child <;> rfl
+
+private theorem validChild_spec
+    (p : EstimatorParams) (rounds N depth : ℕ) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (c : ValidContext m rounds depth) (q : Query K) (tag : ProductVisit.Request K)
+    {d : ValidContext m rounds depth} (h : validChild p rounds N depth hN hdepth c q tag = some d) :
+    ∃ move, pairedChild (pairedParameters (pairedRequest p rounds N c.val q)) tag = some move ∧
+      d.val = move.context := by
+  unfold validChild at h
+  split at h
+  · cases h
+  · rename_i move hm
+    exact ⟨move, hm, congrArg Subtype.val (Option.some.inj h).symm⟩
+
+private noncomputable def replayScope
+    (p : EstimatorParams) (rounds N depth : ℕ) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (root : ValidContext m rounds depth) (waiting : List (Request K)) :
+    ReplayScope m K rounds depth :=
+  waiting.foldr (scopeStep p rounds N depth hN hdepth) (some (root, none))
+
+private theorem budget_replayScope {X Z : Type} {e : X ↪ List Bool} {ez : Z ↪ List Bool}
+    {B : X → ℕ}
+    (p : EstimatorParams) (rounds N depth : ℕ) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    {root : X → ValidContext m rounds depth} {waiting : X → List Z} {get : Z → Request K}
+    (hr : ComputableInSpace root e (encValidContext m rounds depth) B)
+    (hw : ComputableInSpace waiting e (encList ez) B)
+    (hg : ComputableInSpace get ez (encRequest K) fun f => (ez f).length)
+    (hget : ∀ f, (encRequest K (get f)).length ≤ (ez f).length) :
+    ComputableInSpace (fun x => replayScope p rounds N depth hN hdepth (root x)
+      ((waiting x).map get))
+      e (encReplayScope m K rounds depth) B := by
+  obtain ⟨C, hC⟩ := pairedAddress_frames_length K
+  let L (x : X) := (encList ez (waiting x)).length
+  let w (x : X) := (encContext (root x).val).length + (encNat N).length +
+    (Nat.card (DescriptorTerminal.Request 0) + 2) + C * (L x + 1)
+  let W (x : X) := 2 * replayWidth (root x).val depth (w x) + L x + 3
+  let Inv (x : X) (s : ReplayScope m K rounds depth) :=
+    ∀ a ∈ s, ReplayBound (root x).val rounds depth (w x) a.1.val ∧
+      ∀ q ∈ a.2, (encQuery K q).length ≤ L x
+  have hi := budget_optionSome (budget_prod hr
+    (budget_const (encB := encOption (encQuery K)) none))
+  let es := encReplayScope m K rounds depth
+  let step := scopeStep (m := m) (K := K) p rounds N depth hN hdepth
+  have stepSpace : ComputableInSpace (fun x => step (get x.2) x.1) (encPair es ez) es
+      fun x => (encPair es ez x).length :=
+    budget_comp_linear (scopeStep_inSpace p rounds N depth K hN hdepth)
+      (budget_prod (fst es ez) (budget_comp_linear hg (snd es ez)))
+  refine (budget_foldr_invariant (Inv := Inv) (B := W)
+    (step := fun f s => step (get f) s) stepSpace hw hi ?_ ?_ ?_ ?_).of_enc_eq ?_
+  · intro x a ha
+    obtain rfl := Option.some.inj (Option.mem_def.mp ha)
+    exact ⟨ReplayBound.initial (root x).property.1 (root x).property.2.1 (root x).property.2.2
+      (by dsimp only [w]; omega), by simp⟩
+  · intro x frame s hframe hs a ha
+    have hlen := (hget frame).trans (length_le_encList_of_mem ez hframe)
+    have preserve (req : Request K) (hreq : (encRequest K req).length ≤ L x)
+        (ha : a ∈ scopeStep p rounds N depth hN hdepth req s) :
+        ReplayBound (root x).val rounds depth (w x) a.1.val ∧
+          ∀ q ∈ a.2, (encQuery K q).length ≤ L x := by
+      cases s with
+      | none => cases req <;> cases ha
+      | some data =>
+        obtain ⟨c, pending⟩ := data
+        obtain ⟨hc, hq⟩ := hs (c, pending) (by simp)
+        rcases req with q | tag
+        · cases pending with
+          | some old => cases ha
+          | none =>
+            obtain rfl := Option.some.inj (Option.mem_def.mp ha)
+            refine ⟨hc, fun query hquery => ?_⟩
+            obtain rfl := Option.some.inj (Option.mem_def.mp hquery)
+            change (encQuery K q).length + 1 ≤ L x at hreq
+            omega
+        · cases pending with
+          | none => cases ha
+          | some q =>
+            change a ∈ (validChild p rounds N depth hN hdepth c q tag).map _ at ha
+            obtain ⟨d, hd, rfl⟩ := Option.map_eq_some_iff.mp (Option.mem_def.mp ha)
+            obtain ⟨move, hm, he⟩ := validChild_spec p rounds N depth hN hdepth c q tag hd
+            have hmul := Nat.mul_le_mul_left C (Nat.add_le_add_right (hq q (by simp)) 1)
+            refine ⟨?_, by simp⟩
+            rw [he]
+            exact pairedChild_replayBound p rounds N hc hN hdepth
+              (by dsimp only [w]; omega) (by dsimp only [w]; omega)
+              (fun had hf => (hC had hf).trans (by dsimp only [w]; omega)) hm
+    exact preserve (get frame) hlen ha
+  · intro x s hs
+    cases s with
+    | none => exact Nat.zero_le _
+    | some data =>
+      obtain ⟨c, pending⟩ := data
+      obtain ⟨hc, hq⟩ := hs (c, pending) (by simp)
+      have hlen : (encContext c.val).length ≤ replayWidth (root x).val depth (w x) := hc.length_le
+      cases pending with
+      | none =>
+        simp only [es, encReplayScope, encOption_none, encOption_some, List.length_cons,
+          length_encPair, List.length_nil, W]
+        change 2 * (encContext c.val).length + 1 + 0 + 1 ≤ _
+        omega
+      | some q =>
+        have hlenq := hq q (by simp)
+        simp only [es, encReplayScope, encOption_some, List.length_cons, length_encPair, W]
+        change 2 * (encContext c.val).length + 1 + ((encQuery K q).length + 1) + 1 ≤ _
+        omega
+  · have hlen : (fun x => (encContext (root x).val).length) ≼ B := hr.length_le
+    have hallow : (fun x => (root x).val.frameAllowance) ≼ B :=
+      (BigOLe.of_le fun x => (root x).val.frameAllowance_le).trans
+        (hlen.const_mul (RowTaskData.frameRate m + 1))
+    have hL : L ≼ B := hw.length_le
+    have hw' : w ≼ B := (((hlen.add (.const _ _)).add (.const _ _)).add
+      ((hL.add (.const 1 _)).const_mul C))
+    have hW : (fun x => replayWidth (root x).val depth (w x)) ≼ B :=
+      ((((hallow.const_mul 28).add (hlen.const_mul 292)).add (.const _ _)).add hw').add (.const _ _)
+    exact ((hW.const_mul 2).add hL).add (.const 3 _)
+  · intro x
+    unfold replayScope
+    rw [List.foldr_map]
+
+/-- A replayed scope stores the current row context and at most one waiting source query. -/
+abbrev encScopedContext (m K : ℕ) :=
+  encOption (encPair (encContext (m := m)) (encOption (encQuery K)))
+
+/-- Replay waiting requests from oldest to newest. A completed product call starts a
+new row scope. An unmatched source query is available to its immediate callbacks. -/
+noncomputable def replayContext
+    (p : EstimatorParams) (rounds N depth : ℕ) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (root : Context m) (henv : root.ValidEnvironment) (hgroup : root.ValidGroup)
+    (hkind : ∀ r ∈ root.row, r.task.kind.depth rounds ≤ depth)
+    (waiting : List (Request K)) : Option (Context m × Option (Query K)) :=
+  (replayScope p rounds N depth hN hdepth ⟨root, henv, hgroup, hkind⟩ waiting).map
+    fun a => (a.1.val, a.2)
+
+/-- The nested request trace is replayed with one row context and one pending query
+in the accumulator, in space linear in the encoded root and waiting trace. -/
+theorem budget_replayContext {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
+    (p : EstimatorParams) (rounds N depth : ℕ) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    {root : X → Context m} {waiting : X → List (Request K)}
+    (hr : ComputableInSpace root e encContext B)
+    (hw : ComputableInSpace waiting e (encList (encRequest K)) B)
+    (henv : ∀ x, (root x).ValidEnvironment) (hgroup : ∀ x, (root x).ValidGroup)
+    (hkind : ∀ x, ∀ r ∈ (root x).row, r.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun x =>
+      replayContext p rounds N depth hN hdepth (root x) (henv x) (hgroup x) (hkind x) (waiting x))
+      e (encScopedContext m K) B := by
+  have hi : ComputableInSpace (fun x => (⟨root x, henv x, hgroup x, hkind x⟩ :
+      ValidContext m rounds depth)) e (encValidContext m rounds depth) B :=
+    hr.of_enc_eq fun _ => rfl
+  refine (budget_replayScope p rounds N depth hN hdepth (get := id) hi hw
+    (budget_id (.refl _)) (fun _ => le_rfl)).of_enc_eq ?_
+  intro x
+  change (encScopedContext m K ((replayScope p rounds N depth hN hdepth
+    ⟨root x, henv x, hgroup x, hkind x⟩ (waiting x)).map fun a => (a.1.val, a.2))) = _
+  rw [List.map_id]
+  cases replayScope p rounds N depth hN hdepth
+      ⟨root x, henv x, hgroup x, hkind x⟩ (waiting x) <;> rfl
+
+private def scopeQuery {rounds depth : ℕ}
+    (s : ReplayScope m K rounds depth) (req : Request K) :
+    Option (ValidContext m rounds depth × Query K) :=
+  match s, req with
+  | some (c, none), .inl q => some (c, q)
+  | some (c, some q), .inr _ => some (c, q)
+  | _, _ => none
+
+private theorem scopeQuery_inSpace (m K rounds depth : ℕ) :
+    let ev := encValidContext m rounds depth
+    let es := encReplayScope m K rounds depth
+    let e := encPair es (encRequest K)
+    ComputableInSpace (fun x => scopeQuery x.1 x.2)
+      e (encOption (encPair ev (encQuery K))) fun x => (e x).length := by
+  intro ev es e
+  let eq := encQuery K
+  let et := encFinite (ProductVisit.Request K)
+  let er := encRequest K
+  let ef := encPair ev eq
+  let eo := encPair ev (encOption eq)
+  let out := encOption ef
+  have fromRoot : ComputableInSpace (fun x : (ValidContext m rounds depth × Option (Query K)) ×
+        Query K => if x.1.2.isSome then none else some (x.1.1, x.2))
+      (encPair eo eq) out fun x => (encPair eo eq x).length :=
+    budget_ite (budget_optionIsSome (fst eo eq).snd') (budget_const none)
+      (budget_optionSome (budget_prod (fst eo eq).fst' (snd eo eq)))
+  have fromChild := budget_comp_linear (optionElimSnd (budget_const (encB := out) none)
+    (budget_optionSome (budget_id (enc := ef) (.refl _)))) (fst eo et)
+  have both := sumElimSnd fromRoot fromChild
+  refine (budget_comp_linear (optionElimSnd (budget_const (encB := out) none)
+    (budget_comp_linear both (budget_prod (snd er eo) (fst er eo))))
+    (budget_prod (snd es er) (fst es er))).of_enc_eq ?_
+  rintro ⟨_ | ⟨c, _ | q⟩, r | tag⟩ <;> rfl
+
+private noncomputable def scopeParameters
+    (p : EstimatorParams) (rounds N depth : ℕ)
+    (s : ReplayScope m K rounds depth) (req : Request K) :
+    Option (PairedParameters m K) :=
+  (scopeQuery s req).bind fun (c, q) => pairedParameters (pairedRequest p rounds N c.val q)
+
+private theorem scopeParameters_inSpace
+    (p : EstimatorParams) (rounds N depth K : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
+    let es := encReplayScope m K rounds depth
+    let e := encPair es (encRequest K)
+    ComputableInSpace (fun x => scopeParameters p rounds N depth x.1 x.2)
+      e (encOption (encPairedParameters (m := m) (K := K))) fun x => (e x).length := by
+  intro es e
+  let ev := encValidContext m rounds depth
+  let eq := encQuery K
+  let ec := encPair ev eq
+  have hc : ComputableInSpace (fun x => x.1.val) ec encContext fun x => (ec x).length :=
+    (fst ev eq).of_enc_eq fun _ => rfl
+  have hh := budget_pairedParameters
+    (budget_pairedRequest p rounds N depth hc (snd ev eq) hN hdepth
+      (fun x => x.1.property.1) (fun x => x.1.property.2.1) (fun x => x.1.property.2.2))
+  have hparams := budget_comp_linear (optionElim none hh) (scopeQuery_inSpace m K rounds depth)
+  refine hparams.of_enc_eq ?_
+  intro x
+  unfold scopeParameters
+  cases scopeQuery x.1 x.2 <;> rfl
 
 /-- A product query enters the matching controller. Its two motion tags enter lower
 row controllers; guard tags run locally. -/
@@ -9114,26 +9510,35 @@ private noncomputable def procedures :
   | .inl _ => controller m K
   | .inr i => lowerController lower i
 
-private noncomputable def parameters (a : α) (active caller : Request K) :
+include hN hdepth henv hgroup hrow in
+private noncomputable def parameters (a : α) (active : Request K) (waiting : List (Request K)) :
     Option (PairedParameters m K) :=
-  pairedParameters (pairedRequest p rounds N (init a) (parentQuery active caller))
+  scopeParameters p rounds N depth
+    (replayScope p rounds N depth hN hdepth ⟨init a, henv a, hgroup a, hrow a⟩ waiting) active
 
 include hinit hN hdepth henv hgroup hrow in
-private theorem budget_parameters {X : Type} {e : X ↪ List Bool} {B : X × α → ℕ}
-    {active caller : X × α → Request K}
+private theorem budget_parameters {X Z : Type} {e : X ↪ List Bool} {B : X × α → ℕ}
+    {ez : Z ↪ List Bool} {active : X × α → Request K}
+    {waiting : X × α → List (Request K × Z)}
     (hcover : CoversContext e encA B)
     (hi : (fun x : X × α => Nat.log2 (encA x.2).length) ≼ B)
     (ha : ComputableInSpace active (encPair e encA) (encRequest K) B)
-    (hc : ComputableInSpace caller (encPair e encA) (encRequest K) B) :
-    ComputableInSpace (fun x => parameters p rounds N init x.2 (active x) (caller x))
-      (encPair e encA) (encOption (encPairedParameters (m := m) (K := K))) B :=
-  budget_pairedParameters
-    (budget_pairedRequest p rounds N depth (budget_ofInput hinit hcover hi)
-      (budget_comp_linear (parentQuery_inSpace K) (budget_prod ha hc))
-      hN hdepth (fun x => henv x.2) (fun x => hgroup x.2) (fun x => hrow x.2))
+    (hw : ComputableInSpace waiting (encPair e encA) (encList (encPair (encRequest K) ez)) B) :
+    ComputableInSpace (fun x => parameters p rounds N init depth hN hdepth henv hgroup hrow
+      x.2 (active x) ((waiting x).map Prod.fst)) (encPair e encA)
+      (encOption (encPairedParameters (m := m) (K := K))) B := by
+  have hc : ComputableInSpace (fun x : X × α =>
+      (⟨init x.2, henv x.2, hgroup x.2, hrow x.2⟩ : ValidContext m rounds depth))
+      (encPair e encA) (encValidContext m rounds depth) B :=
+    (budget_ofInput hinit hcover hi).of_enc_eq fun _ => rfl
+  have hs := budget_replayScope p rounds N depth hN hdepth hc hw
+    (fst (encRequest K) ez) (length_le_encPair_left _ _)
+  exact budget_comp_linear (scopeParameters_inSpace p rounds N depth K hN hdepth)
+    (budget_prod hs ha)
 
 /-- The matching controller and its lower procedures run on one stack. Local tests read
-the live cursor; each child reconstructs the same row from the waiting product request.
+the live cursor. The waiting frames are replayed from the outermost row, using
+each completed product descent as the context of the next row.
 The stack rejects an absent or zero-clock child before running the lower controller. -/
 noncomputable def system :
     ProcSystem encA (encOption (encPairedParameters (m := m) (K := K))) (encRequest K)
@@ -9143,10 +9548,10 @@ noncomputable def system :
   kind := kind
   proc := procedures lower
   par := fun ((q, waiting), a) =>
-    parameters p rounds N init a q (waiting.headD (.inl .nop, none)).1
+    parameters p rounds N init depth hN hdepth henv hgroup hrow a q (waiting.map Prod.fst)
   leaf := fun (((q, waiting), x), a) =>
     localReply p rounds N
-      (parameters p rounds N init a q (waiting.headD (.inl .nop, none)).1) q x
+      (parameters p rounds N init depth hN hdepth henv hgroup hrow a q (waiting.map Prod.fst)) q x
   kind_space := kind_inSpace K
   par_space := by
     let eq := encRequest K
@@ -9157,7 +9562,7 @@ noncomputable def system :
     have regs := budget_registers hcover
     exact budget_parameters p rounds N init depth hinit hN hdepth henv hgroup hrow hcover
       (.of_le fun _ => Nat.le_add_left _ _) regs.fst'
-      (budget_headD (.inl .nop, none) regs.snd').fst'
+      regs.snd'
   leaf_space := by
     let eq := encRequest K
     let ek := encFinite (Unit ⊕ Option (Fin K))
@@ -9168,7 +9573,7 @@ noncomputable def system :
     exact localReply_inSpace p rounds N
       (budget_parameters p rounds N init depth hinit hN hdepth henv hgroup hrow hcover
         (.of_le fun _ => Nat.le_add_left _ _) regs.fst'.fst'
-        (budget_headD (.inl .nop, none) regs.fst'.snd').fst') regs.fst'.fst' regs.snd'
+        regs.fst'.snd') regs.fst'.fst' regs.snd'
 
 local notation "sys" => system p rounds N init depth hinit hN hdepth henv hgroup hrow lower
 
@@ -9182,9 +9587,17 @@ direction and actual port are reconstructed from its finite tag. -/
 theorem child_parameters (a : α) (q : Query K) (tag : ProductVisit.Request K)
     (l : List (sys).Frame) (z : ((sys).proc product).Z) :
     pairedChild ((sys).par ((.inr tag, (.inl q, some ⟨product, z⟩) :: l), a)) tag =
-      pairedChild (pairedParameters (pairedRequest p rounds N (init a) q)) tag := by
-  unfold system parameters parentQuery
-  rfl
+      pairedChild ((sys).par ((.inl q, l), a)) tag := by
+  let s := replayScope p rounds N depth hN hdepth ⟨init a, henv a, hgroup a, hrow a⟩
+    (l.map Prod.fst)
+  change pairedChild (scopeParameters p rounds N depth
+    (scopeStep p rounds N depth hN hdepth (.inl q) s) (.inr tag)) tag =
+    pairedChild (scopeParameters p rounds N depth s (.inl q)) tag
+  cases s with
+  | none => rfl
+  | some frame =>
+    obtain ⟨c, pending⟩ := frame
+    cases pending <;> rfl
 
 /-- A lower controller's kind is the finite move tag. A present token selects undo. -/
 noncomputable def childKind (token : Option (Fin K)) : (sys).κ := Sum.inr token
@@ -9196,7 +9609,7 @@ private theorem lowerParameter_replay (a : α) (q : Query K) (token : Option (Fi
     (l : List (sys).Frame) (z : ((sys).proc product).Z) :
     lowerParameter token ((sys).par ((.inr (motionTag token),
       (.inl q, some ⟨product, z⟩) :: l), a)) =
-      pairedChild (pairedParameters (pairedRequest p rounds N (init a) q)) (motionTag token) :=
+      pairedChild ((sys).par ((.inl q, l), a)) (motionTag token) :=
   child_parameters p rounds N init depth hinit hN hdepth henv hgroup hrow lower a q
     (motionTag token) l z
 
@@ -9206,7 +9619,7 @@ theorem child_runsTo (a : α) (q : Query K) (token : Option (Fin K))
     (l : List (sys).Frame) (z : ((sys).proc product).Z)
     {child : PairedChild m K} {reply : Request K → ℕ → ProductVisit.Answer K Bool × ℕ}
     {x : ℕ} {out : ProductVisit.Answer K Bool × ℕ}
-    (hc : pairedChild (pairedParameters (pairedRequest p rounds N (init a) q))
+    (hc : pairedChild ((sys).par ((.inl q, l), a))
       (token.elim .left .undo) = some child)
     (hp : 0 < child.row.clock)
     (h : lower.RunsTo (some child) reply (lower.start (some child), none) x out) :
@@ -9229,19 +9642,19 @@ before making any request, regardless of the supplied lower controller. -/
 theorem child_rejects (a : α) (q : Query K) (token : Option (Fin K))
     (l : List (sys).Frame) (z : ((sys).proc product).Z)
     (reply : Request K → ℕ → ProductVisit.Answer K Bool × ℕ) (x : ℕ)
-    (hzero : ∀ child, pairedChild (pairedParameters (pairedRequest p rounds N (init a) q))
+    (hzero : ∀ child, pairedChild ((sys).par ((.inl q, l), a))
       (token.elim .left .undo) = some child → child.row.clock = 0) :
     let i := (sys).par ((.inr (token.elim .left .undo), (.inl q, some ⟨product, z⟩) :: l), a)
     let k := (sys).proc (childOf token)
     k.RunsTo i reply (k.start i, none) x (.inr (.inl false), x) := by
   intro i k
   have he : lowerParameter token i =
-      pairedChild (pairedParameters (pairedRequest p rounds N (init a) q))
+      pairedChild ((sys).par ((.inl q, l), a))
         (token.elim .left .undo) :=
     lowerParameter_replay p rounds N init depth hinit hN hdepth henv hgroup hrow lower a q token l z
   apply lowerController_reject
   rw [he]
-  cases h : pairedChild (pairedParameters (pairedRequest p rounds N (init a) q))
+  cases h : pairedChild ((sys).par ((.inl q, l), a))
       (token.elim .left .undo) with
   | none => rfl
   | some child => simp [lowerEnabled, hzero child h]
@@ -9249,18 +9662,18 @@ theorem child_rejects (a : α) (q : Query K) (token : Option (Fin K))
 /-- Charge the actual suspended product frame and a child entry to the incoming query
 credit and the clock decrease of the replayed row. -/
 theorem child_charge :
-    ∃ C : ℕ, ∀ (a : α) (q : Query K) (tag : ProductVisit.Request K)
+    ∃ C : ℕ, ∀ (root : Context m) (q : Query K) (tag : ProductVisit.Request K)
       (z : ((sys).proc product).Z) (child : PairedChild m K),
-      pairedChild (pairedParameters (pairedRequest p rounds N (init a) q)) tag = some child →
-      child.row.clock < TerminalFrame.stackClock p rounds N (init a) [] ∧
+      pairedChild (pairedParameters (pairedRequest p rounds N root q)) tag = some child →
+      child.row.clock < TerminalFrame.stackClock p rounds N root [] ∧
         ((sys).encFrame (.inl q, some ⟨product, z⟩)).length + 1 +
             (2 * (encRequest K (.inr tag)).length + C * child.row.clock) ≤
           2 * (encRequest K (.inl q)).length +
-            C * TerminalFrame.stackClock p rounds N (init a) [] := by
+            C * TerminalFrame.stackClock p rounds N root [] := by
   obtain ⟨D, hD⟩ := ProductVisit.optionalMatchingProc_length K
   let C := 2 * D + 2 * Nat.card (Unit ⊕ Option (Fin K)) + 6
-  refine ⟨C, fun a q tag z child h => ?_⟩
-  have hdesc := pairedChild_clock_lt p rounds N (init a) h
+  refine ⟨C, fun root q tag z child h => ?_⟩
+  have hdesc := pairedChild_clock_lt p rounds N root h
   refine ⟨hdesc, ?_⟩
   have hf := (sys).length_encFrame_some (.inl q) product z
   let _ := (sys).finite
@@ -9312,39 +9725,63 @@ private theorem controller_runsTo (arg : Option (PairedParameters m K))
     (raw.comap (expected_inSpace m K)).mapAsk (budget_sumInr (snd _ _))
   exact mapController_runsTo mapped
 
+/-- A new product query uses the current row at an open entry in the waiting trace. -/
+theorem parameters_at_row (a : α) (q : Query K) (l : List (sys).Frame)
+    {c : Context m}
+    (hscope : replayContext p rounds N depth hN hdepth (init a)
+      (henv a) (hgroup a) (hrow a) (l.map Prod.fst) = some (c, none)) :
+    (sys).par ((.inl q, l), a) = pairedParameters (pairedRequest p rounds N c q) := by
+  unfold replayContext at hscope
+  change scopeParameters p rounds N depth
+    (replayScope p rounds N depth hN hdepth ⟨init a, henv a, hgroup a, hrow a⟩
+      (l.map Prod.fst)) (.inl q) = _
+  cases hs : replayScope p rounds N depth hN hdepth
+      ⟨init a, henv a, hgroup a, hrow a⟩ (l.map Prod.fst) with
+  | none => simp [hs] at hscope
+  | some r =>
+    obtain ⟨ctx, pending⟩ := r
+    have he := Option.some.inj (show some (ctx.val, pending) = some (c, none) by
+      simpa only [hs, Option.map_some] using hscope)
+    obtain ⟨rfl, hp⟩ := Prod.mk.inj he
+    cases hp
+    rfl
+
 /-- Above a waiting stack, the product controller executes the source oracle's move.
 The product result is tagged separately from lower port and guard replies. -/
 theorem root_runsTo (F : PairedTimeLayerFamily encA) (a : α)
-    (M : PairedRowMotion m K) (l : List (sys).Frame)
-    (o : ExactOrigin) (ts : List (Option (Fin K))) (incoming : Fin K) (forward : Bool) (x : ℕ) :
+    (M : PairedRowMotion m K) (l : List (sys).Frame) (c : Context m)
+    (o : ExactOrigin) (ts : List (Option (Fin K))) (incoming : Fin K) (forward : Bool) (x : ℕ)
+    (hscope : replayContext p rounds N depth hN hdepth (init a) (henv a) (hgroup a)
+      (hrow a) (l.map Prod.fst) = some (c, none)) :
     let q : Query K := if forward then .step (.source o (some incoming :: ts))
       else .pre (atSource o ts) (.entry (some incoming))
     let i := (sys).par ((.inl q, l), a)
     let k := (sys).proc product
     let reply : Request K → ℕ → ProductVisit.Answer K Bool × ℕ :=
       fun req s => req.elim (fun _ => (.inr (.inl false), s))
-        (pairedReply p rounds N M (pairedRequest p rounds N (init a) q) · s)
-    let result := oracle p rounds N (init a) M.left M.back F a q x
+        (pairedReply p rounds N M (pairedRequest p rounds N c q) · s)
+    let result := oracle p rounds N c M.left M.back F a q x
     k.RunsTo i reply (k.start i, none) x (.inr (.inr result.1.isSome), result.2) := by
   intro q i k reply result
-  let ready := pairedRequest p rounds N (init a) q
+  let ready := pairedRequest p rounds N c q
   let callback := pairedReply p rounds N M ready
   have h := controller_runsTo i callback x
-  have hi : i = pairedParameters ready := rfl
+  have hi : i = pairedParameters ready :=
+    parameters_at_row p rounds N init depth hinit hN hdepth henv hgroup hrow lower a q l hscope
   have run : ((ProductVisit.optionalMatchingProc K).script (expected i)).run callback x =
       (result.1.isSome, result.2) := by
     rw [ProductVisit.run_optionalMatchingProc, hi]
     cases hready : ready with
     | none =>
       have hrejected :=
-        pairedRequest_reject p rounds N (init a) F a M o ts incoming forward x hready
+        pairedRequest_reject p rounds N c F a M o ts incoming forward x hready
       change result = (none, x) at hrejected
       rw [hrejected]
       rfl
     | some regs =>
       obtain ⟨addr, replay⟩ := regs
       obtain ⟨port, hport, hr⟩ :=
-        pairedReply_runsTo p rounds N (init a) F a M o ts incoming forward x hready
+        pairedReply_runsTo p rounds N c F a M o ts incoming forward x hready
       have hpar : expected (pairedParameters (some (addr, replay))) =
           some (if addr.forward then addr.incoming else port) := by
         simp [expected, pairedParameters, hport]

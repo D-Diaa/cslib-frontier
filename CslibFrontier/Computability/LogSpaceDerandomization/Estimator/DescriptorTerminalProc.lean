@@ -141,6 +141,11 @@ def Request.productMotion {K : ℕ} : Request K → Option (Option (Fin K))
   | .product (.undo token) => some (some token)
   | _ => none
 
+/-- The forward midpoint request selects the outgoing port. -/
+theorem Request.productMotion_left (K : ℕ) :
+    (Request.product (.left : ProductVisit.Request K)).productMotion = some none := by
+  simp only [Request.productMotion]
+
 /-- A local guard or copy operation never invokes a paired row move. -/
 theorem Request.productMotion_of_local {K : ℕ} {q : Request K} {op : LocalOp}
     (h : q.localOp = some op) : q.productMotion = none := by

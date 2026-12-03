@@ -1624,6 +1624,46 @@ example :
   exact ⟨M, fun _ => rfl, by decide, by decide, by decide, by decide, by decide,
     by decide, by decide⟩
 
+open ForwardTerminal Cslib.Probability in
+-- Two product descents reduce the clock from seven to three and then to one.
+-- The inner query's group lag is valid only after the outer descent.
+example :
+    let p : EstimatorParams := { params with walk := 0 }
+    let hdim : 1 ≤ 4 := by decide
+    let frame : Frame 11 4 1 :=
+      ⟨Pi.basisFun (ZMod 11) (Fin 4) ∘ Fin.castLE hdim,
+        (Pi.basisFun (ZMod 11) (Fin 4)).linearIndependent.comp _ (Fin.castLE_injective hdim)⟩
+    let σ : Environment 11 3 := fun _ => (0, frame)
+    let task : RowTaskData 3 := { storedBin with kind := .score 2 }
+    let r : Row 3 := ⟨task, ofEnv σ, ⟨7, 0, 0⟩⟩
+    let root : Context 3 := ⟨11, p.roof, some r⟩
+    let hen : root.ValidEnvironment := ⟨by decide, by
+      intro row hr
+      obtain rfl := Option.some.inj (Option.mem_def.mp hr)
+      exact ⟨σ, rfl⟩⟩
+    let hg : root.ValidGroup := by
+      intro row hr
+      obtain rfl := Option.some.inj (Option.mem_def.mp hr)
+      decide
+    let hk : ∀ row ∈ root.row, row.task.kind.depth 3 ≤ 44 := by
+      intro row hr
+      obtain rfl := Option.some.inj (Option.mem_def.mp hr)
+      decide
+    let D : Desc 3 := { descriptor 3 0 0 with kind := .product, right := 1 }
+    let outer : ExactOrigin := ⟨[⟨0, ({ D with offset := 4 }).toNat 2 4⟩], ⟨0, 0⟩⟩
+    let inner : ExactOrigin := ⟨[⟨1, D.toNat 2 2⟩], ⟨0, 0⟩⟩
+    let q : SourceTour.Query 3 := .step (SourceTour.atSource outer [some 2])
+    let q' : SourceTour.Query 3 := .step (SourceTour.atSource inner [some 2])
+    let replay := SourceTour.PairedStack.replayContext p 3 2 44 (by decide) (by decide)
+      root hen hg hk
+    let clock trace := ((replay trace).bind (·.1.query)).map KeptVisitInput.budget
+    let one : List (SourceTour.PairedStack.Request 3) := [.inr .left, .inl q]
+    let two : List (SourceTour.PairedStack.Request 3) := [.inr .left, .inl q']
+    clock one = some 3 ∧ clock two = none ∧ clock (two ++ one) = some 1 ∧
+      (replay [.inr .source, .inl q]).isNone = true ∧
+      (replay [.inl q, .inl q]).isNone = true := by
+  decide
+
 open ForwardTerminal Cslib.Complexity Cslib.Encoding Turing.MultiTapeTM
   Turing.MultiTapeTM.ComputableInSpace in
 -- A backward lookup at an isolated terminal rejects even the first port and keeps the cursor.
