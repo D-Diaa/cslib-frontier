@@ -107,6 +107,30 @@ A blank test preserves the current occurrence for all remaining rounds. -/
       (body.runList t (c.withState (some body.initial))).flatMap fun result =>
         runRounds i body t n (result.withState none)
 
+/-- The guarded list execution ends at a blank flag if each running body endpoint
+establishes the remaining-round invariant and the zero-round case requires that flag. -/
+public theorem runRounds_terminal (i : Fin k)
+    (body : MultiTapeCTM k Symbol State) (t : ℕ)
+    (I : ℕ → Cfg k Symbol Unit input → Prop)
+    (hzero : ∀ c, I 0 c → c.workTapeSymbols i = none)
+    (hstep : ∀ n c, I (n + 1) c → c.workTapeSymbols i ≠ none →
+      ∀ next ∈ body.runList t (c.withState (some body.initial)), I n (next.withState none))
+    {n : ℕ} {c out : Cfg k Symbol Unit input} (h : I n c)
+    (hm : out ∈ runRounds i body t n c) : out.workTapeSymbols i = none := by
+  induction n generalizing c with
+  | zero =>
+    simp only [runRounds, List.mem_singleton] at hm
+    exact hm.symm ▸ hzero c h
+  | succ n ih =>
+    rw [runRounds] at hm
+    split at hm
+    · rename_i hblank
+      simp only [List.mem_singleton] at hm
+      exact hm.symm ▸ hblank
+    · rename_i hlive
+      obtain ⟨next, hn, hout⟩ := List.mem_flatMap.mp hm
+      exact ih (hstep n c h hlive _ hn) hout
+
 /-- A bounded number of guarded rounds, with a uniform body clock. The native run halts
 within the sum of those clocks and the tests, with the exact list of endpoint occurrences. -/
 public theorem haltsWithin_runList_repeatUntilBlank (i : Fin k)
