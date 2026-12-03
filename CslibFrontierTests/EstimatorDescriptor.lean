@@ -558,6 +558,23 @@ example :
       TerminalFrame.nextCandidate 3 0 2 q false ⟨0, 0⟩ = .exit := by
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+-- The completion oracle consumes the same record as the traversal's upward query.
+-- The inverse reconstructs the source, and a wrong target leaves the cursor alone.
+open ForwardTerminal in
+example :
+    let i := copyActionDescriptor.toNat 2 2
+    let c : Context 3 := ⟨11, copyActionParams.roof,
+      some ⟨copyActionTask, env, ⟨3, 1, 0⟩⟩⟩
+    let f : TerminalFrame := ⟨1, i⟩
+    let t := TerminalFrame.completionTour copyActionParams 3 2 c
+    let reply := TerminalFrame.completionOracle copyActionParams 3 2 c
+    reply (t.askUp [f]) 1 = (some (.inr []), 7) ∧
+      reply (t.ask [] f) 7 = (some (.inr [f]), 1) ∧
+      reply (t.ask [] f) 6 = (none, 6) ∧
+      TerminalFrame.searchStack copyActionParams 3 2 c [f] true none = .ask ⟨0, 0⟩ ∧
+      TerminalFrame.searchStack copyActionParams 3 2 c [] true (some ⟨2, 0⟩) = .exit := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
 -- A reconstructible copy child at clock zero must reject before any list visits.
 example :
     let D := { copyActionDescriptor with sign := false }

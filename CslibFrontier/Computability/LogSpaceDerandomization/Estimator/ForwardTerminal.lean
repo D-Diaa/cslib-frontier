@@ -28,6 +28,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcGuard
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
 
+import CslibFrontier.Foundations.Data.List.NodupFlatMap
 /-!
 # Forward terminal calls of a retained row
 
@@ -87,7 +88,8 @@ in its producing group. The comparison requests validity and individual catalyti
   the first child and start an independent endpoint scope.
 * `TerminalFrame.replay_inSpace` reconstructs a chain of terminal completions from its
   compact records. `TerminalFrame.popStack_eq_some_iff` identifies the predecessor indexed
-  by the popped record.
+  by the popped record. `TerminalFrame.completionAct_eq` connects that enumeration to the
+  tour controller, and `TerminalFrame.completionTour_below` bounds its predecessor height.
 * `ContributionStack.system_previous_value` resolves the previous ordinal or default
   on the shared stack. `ContributionStack.system_clamped_value` evaluates the default
   or resolves a retained ordinal and clamps the selected update.
@@ -1757,6 +1759,20 @@ def TerminalFrame.replay (p : EstimatorParams) (rounds N : ℕ) (root : Context 
     (frames : List TerminalFrame) : Option (Context m) :=
   frames.foldr (replayStep p rounds N) (some root)
 
+/-- The active stack reconstructs a context from the supplied root. -/
+def TerminalFrame.Replays (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    (frames : List TerminalFrame) : Prop :=
+  ∃ c, replay p rounds N root frames = some c
+
+private theorem TerminalFrame.replay_cons_of_read (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) {frames : List TerminalFrame} {f : TerminalFrame} {parent : Context m}
+    {call : Desc.TerminalReadCall m} (hp : replay p rounds N root frames = some parent)
+    (ht : f.read p rounds N parent = some call) :
+    replay p rounds N root (f :: frames) =
+      some { parent with row := some (Row.ofCall call.row) } := by
+  change replayStep p rounds N f (replay p rounds N root frames) = _
+  simp only [replayStep, hp, ht, bind, Option.bind_some]
+
 /-- Pop the innermost map, reconstructing its owner from the older records. -/
 def TerminalFrame.popStack (p : EstimatorParams) (rounds N : ℕ) (root : Context m) :
     List TerminalFrame → ℕ → Option (ℕ × List TerminalFrame)
@@ -1800,6 +1816,62 @@ theorem TerminalFrame.popStack_eq_some_iff (p : EstimatorParams) (rounds N : ℕ
       simp only [popStack, hparent, bind, Option.bind_some,
         (f.pop_eq_some_iff_unpop p rounds N parent).mpr hz]
 
+private def TerminalFrame.stackQuery (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) (frames : List TerminalFrame) : Option KeptVisitInput :=
+  (replay p rounds N root frames).bind Context.query
+
+private def TerminalFrame.stackCandidates (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) (frames : List TerminalFrame) : List TerminalFrame :=
+  (stackQuery p rounds N root frames).elim [] (candidates m p.walk N)
+
+private def TerminalFrame.searchAt (m walk N : ℕ) (q : KeptVisitInput)
+    (forward : Bool) : Option TerminalFrame → Tour.Sub TerminalFrame
+  | none => firstCandidate m walk N q forward
+  | some f =>
+    if f.groupLag ≤ q.producingGroup ∧ f.descriptor < count m walk N q f.groupLag then
+      nextCandidate m walk N q forward f
+    else .exit
+
+/-- After replaying the surviving stack, enter its predecessor search or advance past
+a guessed index. A malformed surviving stack or candidate ends the search. -/
+def TerminalFrame.searchStack (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    (frames : List TerminalFrame) (forward : Bool) (after : Option TerminalFrame) :
+    Tour.Sub TerminalFrame :=
+  (stackQuery p rounds N root frames).elim .exit fun q => searchAt m p.walk N q forward after
+
+private theorem TerminalFrame.searchAt_spec (m walk N : ℕ) (q : KeptVisitInput)
+    (forward : Bool) (after : Option TerminalFrame) (hN : 0 < N) :
+    let l := if forward then candidates m walk N q else (candidates m walk N q).reverse
+    searchAt m walk N q forward after =
+      Tour.go (after.elim l (fun f => Tour.after f l)) := by
+  dsimp only
+  cases after with
+  | none => exact (firstCandidate_spec m walk N q forward hN).symm
+  | some f =>
+    by_cases h : f ∈ candidates m walk N q
+    · have hvalid : f.groupLag ≤ q.producingGroup ∧
+          f.descriptor < count m walk N q f.groupLag := mem_candidates.mp h
+      simpa only [searchAt, Option.elim_some, ite_eq_left hvalid]
+        using (nextCandidate_spec m walk N q forward f hN h).symm
+    · have hinvalid : ¬ (f.groupLag ≤ q.producingGroup ∧
+          f.descriptor < count m walk N q f.groupLag) := mt mem_candidates.mpr h
+      have hnot : f ∉ if forward then candidates m walk N q else
+          (candidates m walk N q).reverse := by
+        cases forward <;> simpa using h
+      simp only [searchAt, Option.elim_some, ite_eq_right hinvalid,
+        Tour.after_of_not_mem hnot, Tour.go]
+
+private theorem TerminalFrame.unpopStack_spec (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) {frames older : List TerminalFrame} {x y : ℕ} {f : TerminalFrame}
+    (h : unpopStack p rounds N root older f y = some (x, frames)) :
+    frames = f :: older ∧ ∃ parent call,
+      replay p rounds N root older = some parent ∧ f.read p rounds N parent = some call := by
+  obtain ⟨parent, hp, hn⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨z, hz, he⟩ := Option.bind_eq_some_iff.mp hn
+  obtain ⟨call, ht, _⟩ := Option.bind_eq_some_iff.mp hz
+  cases he
+  exact ⟨rfl, parent, call, hp, ht⟩
+
 /-- Every successful completion inverse uses a record in the surviving row's enumeration. -/
 theorem TerminalFrame.unpopStack_mem_candidates
     (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
@@ -1807,14 +1879,176 @@ theorem TerminalFrame.unpopStack_mem_candidates
     (h : unpopStack p rounds N root older f y = some (x, frames)) :
     ∃ parent row, replay p rounds N root older = some parent ∧ parent.row = some row ∧
       f ∈ candidates m p.walk N row.query := by
-  obtain ⟨parent, hp, hn⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨z, hz, _⟩ := Option.bind_eq_some_iff.mp hn
-  obtain ⟨call, ht, _⟩ := Option.bind_eq_some_iff.mp hz
+  obtain ⟨_, parent, call, hp, ht⟩ := unpopStack_spec p rounds N root h
   cases hr : parent.row with
   | none => simp [read, owner, hr] at ht
   | some row =>
     obtain ⟨hl, hi, _⟩ := read_spec p rounds N hr ht
     exact ⟨parent, row, hp, hr, mem_candidates.mpr ⟨hl, hi⟩⟩
+
+/-- The record stack and optional record to guess for a completion move. Without a guess,
+the move consumes the head of the supplied stack. -/
+structure TerminalFrame.CompletionMove where
+  /-- The current stack, stored innermost record first. -/
+  frames : List TerminalFrame
+  /-- The candidate predecessor head for an inverse move. -/
+  candidate : Option TerminalFrame
+
+/-- Frame the record stack before the tagged optional guess. -/
+enc_structure TerminalFrame.encCompletionMove : TerminalFrame.CompletionMove where
+  frames : (encList encTerminalFrame), candidate : (encOption encTerminalFrame)
+
+/-- An idle request or a completion move. -/
+abbrev TerminalFrame.CompletionRequest := Option CompletionMove
+
+/-- The returned stack on success, in the answer format used by the tour controller. -/
+abbrev TerminalFrame.CompletionAnswer := Option (ℕ ⊕ List TerminalFrame)
+
+private def TerminalFrame.completionAnswer
+    (move : Option (ℕ × List TerminalFrame)) (x : ℕ) : CompletionAnswer × ℕ :=
+  move.elim (none, x) fun (y, stack) => (some (.inr stack), y)
+
+private theorem TerminalFrame.completionAnswer_spec
+    (move : Option (ℕ × List TerminalFrame)) (x : ℕ) :
+    let r := completionAnswer move x
+    (Tour.answerNode (some r.1)).map (r.2, ·) = move ∧ (move = none → r.2 = x) := by
+  rcases move with _ | ⟨y, stack⟩ <;> simp [completionAnswer, Tour.answerNode]
+
+/-- The completion branch of the terminal graph. Each successor consumes one record and
+each inverse checks one candidate at the surviving row. The terminal graph attaches its
+marked origins to this branch through exact leaf reads. -/
+def TerminalFrame.completionTour (p : EstimatorParams) (rounds N : ℕ) (root : Context m) :
+    Tour ℕ (List TerminalFrame) TerminalFrame CompletionRequest CompletionAnswer where
+  cands := stackCandidates p rounds N root
+  idx := fun frames => frames.headD ⟨0, 0⟩
+  mark := fun _ => false
+  final := List.isEmpty
+  out := id
+  nop := none
+  ask := fun frames i => some ⟨frames, some i⟩
+  got := fun _ _ => Tour.answerNode
+  askUp := fun frames => some ⟨frames, none⟩
+  gotUp := fun _ => Tour.answerNode
+  step := fun (x, frames) => popStack p rounds N root frames x
+  pre := fun (y, frames) f => unpopStack p rounds N root frames f y
+
+/-- The optional request frames the record stack before a tagged optional guess. -/
+abbrev TerminalFrame.encCompletionRequest : CompletionRequest ↪ List Bool :=
+  encOption encCompletionMove
+
+/-- The reply is an optional sum with a binary count or the encoded record stack. -/
+abbrev TerminalFrame.encCompletionAnswer : CompletionAnswer ↪ List Bool :=
+  encOption (encSum encNat (encList encTerminalFrame))
+
+/-- Evaluate completion queries with the cursor in shared state. Rejected moves and
+administrative requests return it unchanged. -/
+def TerminalFrame.completionOracle (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) (q : CompletionRequest) (x : ℕ) : CompletionAnswer × ℕ :=
+  match q with
+  | none => (none, x)
+  | some ⟨frames, none⟩ => completionAnswer (popStack p rounds N root frames x) x
+  | some ⟨frames, some f⟩ => completionAnswer (unpopStack p rounds N root frames f x) x
+
+/-- These queries realize both directions of the completion branch, including rejection. -/
+theorem TerminalFrame.completionTour_oracle (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) :
+    (completionTour p rounds N root).Oracle (Replays p rounds N root) (fun _ => True)
+      (completionOracle p rounds N root) := by
+  exact ⟨fun _ => rfl, fun _ _ _ => completionAnswer_spec _ _,
+    fun _ _ => completionAnswer_spec _ _⟩
+
+/-- Every completion predecessor reverses with its own head index, and every successful
+completion exposes that index in the surviving row's candidate list. -/
+theorem TerminalFrame.completionTour_sound (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) :
+    (completionTour p rounds N root).Sound (Replays p rounds N root) (fun _ => True) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, by simp [completionTour]⟩
+  · rintro ⟨y, older⟩ ⟨x, frames⟩ f _ _ _ h
+    change unpopStack p rounds N root older f y = some (x, frames) at h
+    obtain ⟨rfl, _⟩ := unpopStack_spec p rounds N root h
+    exact ⟨(popStack_eq_some_iff p rounds N root).mpr ⟨f, rfl, h⟩, rfl⟩
+  · rintro ⟨y, older⟩ ⟨x, frames⟩ _ _ h
+    obtain ⟨f, rfl, hu⟩ := (popStack_eq_some_iff p rounds N root).mp h
+    obtain ⟨parent, row, hp, hr, hm⟩ := unpopStack_mem_candidates p rounds N root hu
+    exact ⟨by simpa only [completionTour, List.headD_cons, stackCandidates, stackQuery, hp,
+      Option.bind_some, Context.query, hr, Option.map_some, Option.elim_some] using hm, hu⟩
+  · rintro ⟨y, older⟩ ⟨x, frames⟩ f _ _ _ h
+    obtain ⟨rfl, _, _, hp, ht⟩ := unpopStack_spec p rounds N root h
+    exact ⟨⟨_, replay_cons_of_read p rounds N root hp ht⟩, trivial⟩
+  · rintro ⟨y, older⟩ ⟨x, frames⟩ _ _ h
+    obtain ⟨f, rfl, hu⟩ := (popStack_eq_some_iff p rounds N root).mp h
+    obtain ⟨_, parent, _, hp, _⟩ := unpopStack_spec p rounds N root hu
+    exact ⟨⟨parent, hp⟩, trivial⟩
+  · intro frames
+    change (stackCandidates p rounds N root frames).Nodup
+    unfold stackCandidates
+    cases h : stackQuery p rounds N root frames with
+    | none => exact List.nodup_nil
+    | some q =>
+      exact List.nodup_flatMap_map List.nodup_range (fun _ => List.nodup_range)
+        (fun _ _ _ _ he => ⟨congrArg groupLag he, congrArg descriptor he⟩)
+
+/-- The completion controller uses the compact enumerator after replay, including when
+a saved reply rejects and the controller must advance to another candidate. -/
+theorem TerminalFrame.completionAct_eq (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) (hN : 0 < N) (K : ℕ)
+    (f : Tour.Frame (List TerminalFrame) TerminalFrame) (o : Option CompletionAnswer) :
+    let t := (completionTour p rounds N root).toControl
+    t.actWithCandidates (fun b frames => searchStack p rounds N root frames b none)
+      (fun b frames i => searchStack p rounds N root frames b (some i)) K f o = t.act K f o := by
+  have hs (b : Bool) (frames : List TerminalFrame) (i : Option TerminalFrame) :
+      searchStack p rounds N root frames b i =
+        Tour.go (i.elim ((completionTour p rounds N root).toControl.order b frames)
+          (fun f => Tour.after f ((completionTour p rounds N root).toControl.order b frames))) := by
+    let l := stackCandidates p rounds N root frames
+    change searchStack p rounds N root frames b i =
+      Tour.go (i.elim (if b then l else l.reverse)
+        (fun f => Tour.after f (if b then l else l.reverse)))
+    dsimp only [searchStack, l, stackCandidates]
+    cases h : stackQuery p rounds N root frames with
+    | none => cases b <;> cases i <;> rfl
+    | some q => exact searchAt_spec m p.walk N q b i hN
+  have hfirst := funext fun b => funext fun frames => hs b frames none
+  have hnext := funext fun b => funext fun frames => funext fun i => hs b frames (some i)
+  dsimp only
+  rw [Tour.Control.act, hfirst, hnext]
+  rfl
+
+/-- The remaining table clock after replay, or zero when replay cannot supply a row. -/
+def TerminalFrame.stackClock (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    (frames : List TerminalFrame) : ℕ :=
+  ((stackQuery p rounds N root frames).map KeptVisitInput.budget).getD 0
+
+private theorem TerminalFrame.unpopStack_clock_lt (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) {frames older : List TerminalFrame} {x y : ℕ} {f : TerminalFrame}
+    (h : unpopStack p rounds N root older f y = some (x, frames)) :
+    stackClock p rounds N root frames < stackClock p rounds N root older := by
+  obtain ⟨rfl, parent, call, hp, ht⟩ := unpopStack_spec p rounds N root h
+  cases hr : parent.row with
+  | none => simp [read, owner, hr] at ht
+  | some row =>
+    obtain ⟨_, _, hclock⟩ := read_spec p rounds N hr ht
+    have hpos := dyadicSlack_pos (groups row.query.budget) (row.query.producingGroup - f.groupLag)
+    change 0 < f.slack row.query at hpos
+    have hreplay := replay_cons_of_read p rounds N root hp ht
+    simp only [stackClock, stackQuery, hreplay, hp, Option.bind_some, Context.query,
+      Option.map_some, Option.getD_some, Row.ofCall, hr]
+    omega
+
+/-- The completion search is finite even at a fabricated stack: a successful predecessor
+consumes some of the replayed table clock, and invalid replays have no predecessors. -/
+theorem TerminalFrame.completionTour_below (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) (x : ℕ) (frames : List TerminalFrame) :
+    (completionTour p rounds N root).Below (stackClock p rounds N root frames + 1) (x, frames) := by
+  generalize he : stackClock p rounds N root frames = n
+  induction n using Nat.strong_induction_on generalizing x frames with
+  | ind n ih =>
+    refine Or.inr fun i _ y hy => ?_
+    obtain ⟨v, earlier⟩ := y
+    have hlt := unpopStack_clock_lt p rounds N root hy
+    rw [he] at hlt
+    exact Tour.Below.mono (completionTour p rounds N root) (ih _ hlt v earlier rfl)
+      (Nat.succ_le_of_lt hlt)
 
 /-- All records on a successfully replayed chain are charged to the total drop in table
 clock. The charge includes the framing of every entry in the encoded list. -/
@@ -1852,6 +2086,59 @@ theorem TerminalFrame.replay_charge (p : EstimatorParams) (rounds N : ℕ) :
           Context.query, Option.map_some, Option.getD_some, Row.ofCall]
         omega
 
+
+/-- A legal completion frame fits in the initial table clock plus its two bounded binary
+counters. The surviving stack is charged to spent clock, and a guessed candidate to
+the remaining clock, even when its inverse later rejects. -/
+theorem TerminalFrame.completionFrame_charge (p : EstimatorParams) (rounds N : ℕ) :
+    ∃ C D : ℕ, ∀ {root : Context m} {K : ℕ} {f : Tour.Frame (List TerminalFrame) TerminalFrame},
+      root.ValidGroup →
+      (completionTour p rounds N root).toControl.Legal (Replays p rounds N root) K f →
+      (Tour.encFrame (encList encTerminalFrame) encTerminalFrame f).length +
+        C * stackClock p rounds N root f.node ≤
+        22 + 4 * (encNat (K + 1)).length + C * stackClock p rounds N root [] +
+          D * (stackClock p rounds N root f.node + 1) := by
+  obtain ⟨C, hC⟩ := replay_charge (m := m) p rounds N
+  obtain ⟨D, hD⟩ := candidate_charge m p.walk N
+  refine ⟨2 * C, D, fun {root K f} hg hf => ?_⟩
+  obtain ⟨ctx, hctx⟩ := hf.node
+  obtain ⟨hgroup, hstack⟩ := hC hg hctx
+  let clock := stackClock p rounds N root f.node
+  let total := stackClock p rounds N root []
+  let size := (encList encTerminalFrame f.node).length
+  have hclock : clock = (ctx.query.getD ⟨0, 0, 0⟩).budget := by
+    unfold clock stackClock stackQuery
+    rw [hctx, Option.bind_some]
+    cases ctx.query <;> rfl
+  have htotal : total = (root.query.getD ⟨0, 0, 0⟩).budget := by
+    unfold total stackClock stackQuery
+    change ((root.query.map KeptVisitInput.budget).getD 0) = _
+    cases root.query <;> rfl
+  have hspent : size + C * clock ≤ C * total := by
+    rw [hclock, htotal]
+    exact hstack
+  have hcand : ∀ i ∈ (completionTour p rounds N root).cands f.node,
+      (encTerminalFrame i).length ≤ D * (clock + 1) := by
+    intro i hi
+    change i ∈ stackCandidates p rounds N root f.node at hi
+    cases hr : ctx.row with
+    | none => simp [stackCandidates, stackQuery, hctx, Context.query, hr] at hi
+    | some row =>
+      simp only [stackCandidates, stackQuery, hctx, Option.bind_some, Context.query, hr,
+        Option.map_some, Option.elim_some] at hi
+      have hbits := hD (hgroup row (Option.mem_def.mpr hr)) hi
+      have hslack := dyadicSlack_groups_le row.query.budget (row.query.producingGroup - i.groupLag)
+      change i.slack row.query ≤ row.query.budget + 1 at hslack
+      have hm := Nat.mul_le_mul_left D hslack
+      simp only [hclock, Context.query, hr, Option.map_some, Option.getD_some]
+      omega
+  have hlen := hf.length_encFrame_le (encList encTerminalFrame) encTerminalFrame
+    size (D * (clock + 1)) le_rfl hcand
+  have hcharge := Nat.mul_le_mul_left 2 hspent
+  rw [Nat.mul_add, ← Nat.mul_assoc, ← Nat.mul_assoc] at hcharge
+  change _ + 2 * C * clock ≤ 22 + 4 * (encNat (K + 1)).length +
+    2 * C * total + D * (clock + 1)
+  omega
 
 section Space
 
@@ -3949,6 +4236,78 @@ theorem TerminalFrame.budget_unpopStack {α : Type} {enc : α ↪ List Bool} {B 
   | none => simp [unpopStack, hc']
   | some c =>
     cases h : (f x).unpop p rounds N c (v x) <;> simp [unpopStack, hc', h]
+
+
+/-- Enter or advance the completion search without materializing the predecessor list. The
+workspace bound includes replay and checking a guessed candidate at the replayed group. -/
+theorem TerminalFrame.budget_searchStack {α : Type} {enc : α ↪ List Bool} {B : α → ℕ}
+    (p : EstimatorParams) (rounds N depth : ℕ) {root : α → Context m}
+    {frames : α → List TerminalFrame} {b : α → Bool} {after : α → Option TerminalFrame}
+    (hc : ComputableInSpace root enc encContext B)
+    (hf : ComputableInSpace frames enc (encList encTerminalFrame) B)
+    (hb : ComputableInSpace b enc encBool B)
+    (ha : ComputableInSpace after enc (encOption encTerminalFrame) B)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ a, (root a).ValidEnvironment) (hgroup : ∀ a, (root a).ValidGroup)
+    (hkind : ∀ a, ∀ r ∈ (root a).row, r.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun x => searchStack p rounds N (root x) (frames x) (b x) (after x))
+      enc (Tour.encSub encTerminalFrame) B := by
+  let hctx := replay_inSpace p rounds N depth hc hf hN hdepth henv hgroup hkind
+  let hquery := budget_query (budget_optionGetD ⟨0, 0, none⟩ hctx)
+  let hq := budget_optionGetD ⟨0, 0, 0⟩ hquery
+  let hi := budget_optionGetD ⟨0, 0⟩ ha
+  let hlag := encTerminalFrame_groupLag_budget hi
+  let hvalid := budget_decideAnd (budget_natLe hlag (encKeptVisitInput_producingGroup_budget hq))
+    (budget_natLt (encTerminalFrame_descriptor_budget hi) (budget_count m p.walk N hq hlag))
+  let hexit := budget_const (encIn := enc) (encB := Tour.encSub encTerminalFrame)
+    (Bs := B) Tour.Sub.exit
+  refine (budget_ite (budget_optionIsSome hquery)
+    (budget_ite (budget_optionIsSome ha)
+      (budget_iteProp hvalid (budget_nextCandidate m p.walk N hq hb hi) hexit)
+      (budget_firstCandidate m p.walk N hq hb)) hexit).of_enc_eq ?_
+  intro x
+  cases h : replay p rounds N (root x) (frames x) with
+  | none => simp [searchStack, stackQuery, Context.query, h]
+  | some c =>
+    cases ht : c.query with
+    | none => simp [searchStack, stackQuery, h, ht]
+    | some q =>
+      cases after x <;> simp [searchStack, stackQuery, searchAt, h, ht]
+
+/-- The completion queries run in the common register budget, leaving the cursor untouched
+on rejection. The state and answer encodings both keep the binary record stack compact. -/
+theorem TerminalFrame.budget_completionOracle {α : Type} {enc : α ↪ List Bool} {B : α → ℕ}
+    (p : EstimatorParams) (rounds N depth : ℕ) {root : α → Context m}
+    {request : α → CompletionRequest} {v : α → ℕ}
+    (hc : ComputableInSpace root enc encContext B)
+    (hr : ComputableInSpace request enc encCompletionRequest B)
+    (hv : ComputableInSpace v enc encNat B)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ a, (root a).ValidEnvironment) (hgroup : ∀ a, (root a).ValidGroup)
+    (hkind : ∀ a, ∀ r ∈ (root a).row, r.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun x => completionOracle p rounds N (root x) (request x) (v x))
+      enc (encPair encCompletionAnswer encNat) B := by
+  let hargs := budget_optionGetD ⟨[], none⟩ hr
+  let hframes := encCompletionMove_frames_budget hargs
+  let hcandidate := encCompletionMove_candidate_budget hargs
+  let hf := budget_optionGetD ⟨0, 0⟩ hcandidate
+  let hpop := budget_popStack p rounds N depth hc hframes hv hN hdepth henv hgroup hkind
+  let hunpop := budget_unpopStack p rounds N depth hc hframes hf hv hN hdepth henv hgroup hkind
+  let hmove := budget_ite (budget_optionIsSome hcandidate) hunpop hpop
+  let hz := budget_optionGetD (0, []) hmove
+  let hok := budget_boolAnd (budget_optionIsSome hr) (budget_optionIsSome hmove)
+  refine (budget_ite hok
+    (budget_prod (budget_optionSome (budget_sumInr (encB := encNat) hz.snd')) hz.fst')
+    (budget_prod (budget_const none) hv)).of_enc_eq ?_
+  intro x
+  cases request x with
+  | none => simp [completionOracle]
+  | some args =>
+    obtain ⟨frames, _ | f⟩ := args
+    · cases h : popStack p rounds N (root x) frames (v x) <;>
+        simp [completionOracle, completionAnswer, h]
+    · cases h : unpopStack p rounds N (root x) frames f (v x) <;>
+        simp [completionOracle, completionAnswer, h]
 
 
 private theorem waiting_inSpace (m l K N b ηBits : ℕ) :
