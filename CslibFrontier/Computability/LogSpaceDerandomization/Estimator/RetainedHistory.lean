@@ -85,29 +85,34 @@ theorem descriptor_of_retainedLookup
     (D.encodedEndpoint_eq_some_iff (F := F) (a := a) p (.ofTask τ) N M d P (ofEnv σ)
       x.val y.val lookup).mp he⟩
 
+section RetainedLookup
+
+variable (Q : PortSystem (F.hierarchyBase concreteParams a) E N)
+  (hP : (F.hierarchyBase concreteParams a).size 0 ≤ P)
+  (hbase : ∀ x q, Q.base x q = F.basePort a P x q.val)
+  (p : EstimatorParams) (b : ℕ) (hcover : ∀ M, Q.CoversRowsAt M)
+  (keep : Context concreteParams.m → ℕ → ℕ → ℕ → Bool)
+  (lookup : RowCallData concreteParams.m → ℕ → Option ℕ)
+  (left : RowCallData concreteParams.m → ℕ → Option (Fin K × ℕ))
+  (hleft : ∀ row x, (left row x).map Prod.snd = lookup row x)
+  (hlookup : ∀ M j, j < groups M →
+    Q.PositionReadAgrees M (dyadicSlack (groups M) j) lookup)
+  (hrows : ∀ (call : RowCallData concreteParams.m) (x y : ℕ), lookup call x = some y →
+    ∃ (τ : RowTask P concreteParams) (σ : Environment P 3) (z w : ZMod P) (M ordinal : ℕ),
+      call = ⟨.ofTask τ, M, ofEnv σ, ordinal⟩ ∧ x = z.val ∧ y = w.val ∧
+      let owner : Context concreteParams.m := ⟨P, p.roof, some (Row.ofCall call)⟩
+      let X := descriptorCandidateRow Q p τ M (fun {k} _ => hcover k) σ z (keep owner z.val)
+      let n := compatibleCapacity concreteParams.K (groups M)
+      (∀ j < groups M, X.Tests n (fun _ => concreteParams.K)
+        (dyadicFloor p.η (groups M)) (clampRange b M) j) ∧
+      X.pos n (groups M) ordinal = some w)
+
+include Q hP hbase b hcover hleft hlookup hrows
+
 /-- If successful encoded reads return positions of the retained lists, they reconstruct
 exact origins whose checked terminal returns reach those positions. The lower read must
 agree with the same mathematical port system, including missing ports. -/
 theorem exists_resolvesOrigin_of_retainedLookup
-    (Q : PortSystem (F.hierarchyBase concreteParams a) E N)
-    (hP : (F.hierarchyBase concreteParams a).size 0 ≤ P)
-    (hbase : ∀ x q, Q.base x q = F.basePort a P x q.val)
-    (p : EstimatorParams) (b : ℕ) (hcover : ∀ M, Q.CoversRowsAt M)
-    (keep : Context concreteParams.m → ℕ → ℕ → ℕ → Bool)
-    (lookup : RowCallData concreteParams.m → ℕ → Option ℕ)
-    (left : RowCallData concreteParams.m → ℕ → Option (Fin K × ℕ))
-    (hleft : ∀ row x, (left row x).map Prod.snd = lookup row x)
-    (hlookup : ∀ M j, j < groups M →
-      Q.PositionReadAgrees M (dyadicSlack (groups M) j) lookup)
-    (hrows : ∀ (call : RowCallData concreteParams.m) (x y : ℕ), lookup call x = some y →
-      ∃ (τ : RowTask P concreteParams) (σ : Environment P 3) (z w : ZMod P) (M ordinal : ℕ),
-        call = ⟨.ofTask τ, M, ofEnv σ, ordinal⟩ ∧ x = z.val ∧ y = w.val ∧
-        let owner : Context concreteParams.m := ⟨P, p.roof, some (Row.ofCall call)⟩
-        let X := descriptorCandidateRow Q p τ M (fun {k} _ => hcover k) σ z (keep owner z.val)
-        let n := compatibleCapacity concreteParams.K (groups M)
-        (∀ j < groups M, X.Tests n (fun _ => concreteParams.K)
-          (dyadicFloor p.η (groups M)) (clampRange b M) j) ∧
-        X.pos n (groups M) ordinal = some w)
     (call : RowCallData concreteParams.m) {x y : ℕ} (h : lookup call x = some y) :
     let owner : Context concreteParams.m := ⟨P, p.roof, some (Row.ofCall call)⟩
     let select (parent : Context concreteParams.m) (source : ℕ) :=
@@ -134,6 +139,35 @@ theorem exists_resolvesOrigin_of_retainedLookup
     simp only [select, hq, Option.bind_some]
     exact hselected
   · exact hvisit
+
+/-- A successful lookup in an agreeing retained list determines exactly one completion mark
+for the source and retained ordinal. This is the existence and uniqueness input to scoring
+that retained source's digit stream. -/
+theorem existsUnique_complete_mark_of_retainedLookup
+    (back : RowCallData concreteParams.m → Fin K → ℕ → Option ℕ)
+    (inverse : ∀ row x y i, left row x = some (i, y) ↔ back row i y = some x)
+    (call : RowCallData concreteParams.m) {x y : ℕ} (h : lookup call x = some y)
+    (forward : Bool) :
+    let owner : Context concreteParams.m := ⟨P, p.roof, some (Row.ofCall call)⟩
+    let q := (Row.ofCall call).query
+    let ordinal (parent : Context concreteParams.m) (f : TerminalFrame) (source : ℕ) :=
+      parent.query.bind fun q => TerminalFrame.keptOrdinal concreteParams.m p.walk
+        concreteParams.K N q.budget (keep parent source) q.producingGroup f
+    let g := SourceTour.retainedGraph p concreteParams.k N owner left back F a ordinal
+    ∃! k : SourceTour.Node K,
+      (x, k) ∈ g.marks forward (2 * TerminalFrame.stackClock p concreteParams.k N owner [] + 3)
+        (y, .motion (.complete [])) ∧
+      SourceTour.retainedAddress k = TerminalFrame.resolveKept concreteParams.m p.walk
+        concreteParams.K N q.budget (keep owner x) q.producingGroup q.ordinal := by
+  intro owner q ordinal g
+  have hq : owner.query = some q := Context.query_of_row rfl
+  have horigin := exists_resolvesOrigin_of_retainedLookup Q hP hbase p b hcover keep lookup
+    left hleft hlookup hrows call h
+  have hmark := (SourceTour.existsUnique_complete_mark_iff p concreteParams.k N owner left back
+    F a inverse concreteParams.K keep x y forward).mp horigin
+  simpa only [hq, Option.bind_some] using hmark
+
+end RetainedLookup
 
 end
 end Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal

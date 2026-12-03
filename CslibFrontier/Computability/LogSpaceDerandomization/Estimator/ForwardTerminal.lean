@@ -9157,29 +9157,6 @@ theorem retainedGraph_complete_origin_unique
   exact ⟨rfl, retainedGraph_recovery_tokens_unique p rounds N root left back F a ordinal
     o (hs.trans ht.symm) h h'⟩
 
-/-- For the retained-list ordinal reader, two completed histories for the same source
-and exposed ordinal agree. The outer address must resolve in the source row. -/
-theorem retainedGraph_complete_unique_of_keptOrdinal
-    (keep : Context m → ℕ → ℕ → ℕ → Bool)
-    {o o' : ExactOrigin} {s t : List (Option (Fin K))} {x y z : ℕ}
-    (hs : s.length = o.stack.length) (ht : t.length = o'.stack.length) :
-    let select (owner : Context m) (x : ℕ) := owner.query.bind fun q =>
-      TerminalFrame.resolveKept m rounds K N q.budget (keep owner x) q.producingGroup q.ordinal
-    let ordinal (owner : Context m) (f : TerminalFrame) (x : ℕ) := owner.query.bind fun q =>
-      TerminalFrame.keptOrdinal m rounds K N q.budget (keep owner x) q.producingGroup f
-    let g := retainedGraph p rounds N root left back F a ordinal
-    select root x = some (o.stack.reverse.headD o.leaf) →
-    select root x = some (o'.stack.reverse.headD o'.leaf) →
-    g.Reach (x, atSource o s) (y, .motion (.complete [])) →
-    g.Reach (x, atSource o' t) (z, .motion (.complete [])) → o = o' ∧ s = t := by
-  intro select ordinal g houter houter' h h'
-  refine retainedGraph_complete_origin_unique p rounds N root left back F a ordinal select
-    ?_ hs ht houter houter' h h'
-  intro owner f u q hq hretained
-  dsimp only [select, ordinal] at hretained ⊢
-  simp only [hq, Option.bind_some] at hretained ⊢
-  exact (TerminalFrame.resolveKept_eq_some_iff m rounds K N q.budget (keep owner u)).mpr hretained
-
 /-- A forward reconstruction supplies the guarded source entries and the exact move.
 The surrounding records are already fixed by replay. For an inner source, a selected
 address must be accepted by the ordinal reader in the corresponding replayed row. -/
@@ -9913,13 +9890,15 @@ private theorem retainedAddress_atSource {o : ExactOrigin} {ts : List (Option (F
 include inverse in
 /-- A successful terminal return from a reconstructed retained lookup is equivalent to
 having exactly one completion mark at its source and selected address. Exposure and digit
-tests can then restrict this mark when counting positive score buckets. -/
+tests can then restrict this mark when counting positive score buckets. The retained row
+capacity controls ordinal resolution, while `K` controls the incoming port tokens. -/
 theorem existsUnique_complete_mark_iff
-    (keep : Context m → ℕ → ℕ → ℕ → Bool) (x y : ℕ) (forward : Bool) :
+    (capacity : ℕ) (keep : Context m → ℕ → ℕ → ℕ → Bool) (x y : ℕ) (forward : Bool) :
     let select (owner : Context m) (x : ℕ) := owner.query.bind fun q =>
-      TerminalFrame.resolveKept m rounds K N q.budget (keep owner x) q.producingGroup q.ordinal
+      TerminalFrame.resolveKept m p.walk capacity N q.budget
+        (keep owner x) q.producingGroup q.ordinal
     let ordinal (owner : Context m) (f : TerminalFrame) (x : ℕ) := owner.query.bind fun q =>
-      TerminalFrame.keptOrdinal m rounds K N q.budget (keep owner x) q.producingGroup f
+      TerminalFrame.keptOrdinal m p.walk capacity N q.budget (keep owner x) q.producingGroup f
     let g := retainedGraph p rounds N root left back F a ordinal
     (∃ o u v port, ResolvesOrigin F a p rounds N left select root x o u v port ∧
       TerminalFrame.completionEndpoint p rounds N root o.stack v = some y) ↔
@@ -9930,7 +9909,8 @@ theorem existsUnique_complete_mark_iff
   have hselect owner f z (q : KeptVisitInput) (hq : owner.query = some q) :
       select owner z = some f ↔ ordinal owner f z = some q.ordinal := by
     simp only [select, ordinal, hq, Option.bind_some]
-    exact TerminalFrame.resolveKept_eq_some_iff m rounds K N q.budget (keep owner z)
+    exact TerminalFrame.resolveKept_eq_some_iff m p.walk capacity N q.budget (keep owner z)
+  have hresolve owner f z q hq := (hselect owner f z q hq).mpr
   have hm := mem_complete_marks p rounds N root left back F a inverse ordinal forward y
   constructor
   · rintro ⟨o, u, v, port, h, hreturn⟩
@@ -9949,16 +9929,15 @@ theorem existsUnique_complete_mark_iff
     obtain ⟨z, o', ss, he, _, hlen', hreach'⟩ := (hm _).mp hk
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
     have houter' := haddr.symm.trans (retainedAddress_atSource hlen')
-    obtain ⟨rfl, rfl⟩ := retainedGraph_complete_unique_of_keptOrdinal p rounds N root left back
-      F a keep hlen hlen' houter houter' hreach hreach'
+    obtain ⟨rfl, rfl⟩ := retainedGraph_complete_origin_unique p rounds N root left back F a
+      ordinal select hresolve hlen hlen' houter houter' hreach hreach'
     rfl
   · rintro ⟨k, ⟨hk, haddr⟩, _⟩
     obtain ⟨z, o, ts, he, _, hlen, hreach⟩ := (hm _).mp hk
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
     have houter := haddr.symm.trans (retainedAddress_atSource hlen)
     obtain ⟨u, v, port, ho, harrived⟩ := resolvesOrigin_of_retained_completion
-      p rounds N root left back F a ordinal select
-        (fun owner f z q hq => (hselect owner f z q hq).mpr) o ts hlen houter hreach
+      p rounds N root left back F a ordinal select hresolve o ts hlen houter hreach
     rcases harrived.cases_head with he | ⟨next, hs, hrest⟩
     · cases he
     · have hstep : g.step (v, .motion (.arrived o port)) =
