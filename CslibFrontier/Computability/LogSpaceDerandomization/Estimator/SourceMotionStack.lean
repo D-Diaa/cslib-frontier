@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.GuardedSourceMotion
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ScoreStack
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FoldRight
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcAnswer
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcGuard
@@ -20,8 +21,10 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 A guarded source query suspends over a finite callback tag. The active tag and the immediately
 waiting query reconstruct the move, undo, or exposure parameters. The outer exposure procedure
 sends its ordinal and arithmetic requests to the base evaluator. Its suspended frames keep only
-the local exposure state and the base request. The supplied unguarded motion procedure can
-itself make calls on the assembled stack.
+the local exposure state and the base request. The waiting child-guard tag activates the
+scope encoded by its immediate source query during base replay. The projection reconstructs
+these requests without saving a second copy of the address. The supplied unguarded motion
+procedure can itself make calls on the assembled stack.
 -/
 
 public section
@@ -242,16 +245,159 @@ local notation "ez" => encSaved base rowCall hcall rowReply hreply motion childG
 local notation "trace" => Call Q K × List (Call Q K × saved)
 local notation "encTrace" => ProcSystem.encRequestStack er ez
 
-private def baseTrace (x : trace) : Q × List base.Frame :=
-  ((basePart x.1).getD idle, x.2.filterMap fun f => (basePart f.1).map (fun q => (q, none)))
+private def scopeFrame (r : ForwardTerminal.Request capacity) : base.Frame :=
+  (rowCall (.inr (.inr (.inl (.inl r)))), none)
 
-local notation "project" => baseTrace base idle rowCall hcall rowReply hreply motion childGuard
-  walk N classify θ b precision
+private def scopeWaiting (q : Query K) : List base.Frame :=
+  let origin := ((guardedSource q).map childOrdinalScope).getD []
+  (TerminalFrame.scopeRequests capacity m origin).map (scopeFrame base rowCall)
+
+include hcall in
+private theorem scopeWaiting_space :
+    ComputableInSpace (scopeWaiting (K := K) (m := m) base rowCall) (encQuery K)
+      (encList base.encFrame) fun q => (encQuery K q).length := by
+  let e := ForwardTerminal.encRequest capacity
+  let out := encList base.encFrame
+  have hr : ComputableInSpace (fun r => .inr (.inr (.inl (.inl r)))) e
+      (OrdinalStack.encRequest capacity) fun r => (e r).length :=
+    budget_sumInr (budget_sumInr (budget_sumInl (budget_sumInl (budget_id (.refl _)))))
+  have hf : ComputableInSpace (scopeFrame base rowCall) e base.encFrame fun r => (e r).length :=
+    budget_prod (budget_comp_linear hcall hr) (budget_const none)
+  obtain ⟨C, hC⟩ := hf.length_le
+  have hstep : ComputableInSpace
+      (fun x : List base.Frame × ForwardTerminal.Request capacity => scopeFrame base rowCall x.2 ::
+        x.1) (encPair out e) out fun x => (encPair out e x).length :=
+    budget_cons (budget_comp_linear hf (snd out e)) (fst out e)
+  have hg (r : ForwardTerminal.Request capacity) (tail : List base.Frame) :
+      (out (scopeFrame base rowCall r :: tail)).length ≤
+        (out tail).length + (2 * C + 1) * ((e r).length + 1) := by
+    have hc : 2 * (base.encFrame (scopeFrame base rowCall r)).length ≤
+        2 * C * ((e r).length + 1) := by
+      simpa only [Nat.mul_assoc] using Nat.mul_le_mul_left 2 (hC r)
+    simp only [out, encList_cons, List.length_append, length_frame, Nat.add_mul, Nat.one_mul]
+    omega
+  have hscope := budget_optionGetD [] (budget_comp_linear
+    (optionElim (encA := encNode K) (encE := encOption (encList encTerminalFrame)) none
+      (budget_optionSome (childOrdinalScope_inSpace K))) (guardedSource_inSpace K))
+  have hs := budget_comp_linear (TerminalFrame.scopeRequests_inSpace capacity m) hscope
+  refine (budget_foldr hstep hg hs (budget_const [])).of_enc_eq ?_
+  intro q
+  have hfold (frames : List (ForwardTerminal.Request capacity)) :
+      frames.foldr (fun r tail => scopeFrame base rowCall r :: tail) [] =
+        frames.map (scopeFrame base rowCall) := by
+    induction frames with
+    | nil => rfl
+    | cons r frames ih => simp only [List.foldr_cons, List.map_cons, ih]
+  unfold scopeWaiting
+  rw [hfold]
+  cases guardedSource q <;> rfl
+
+-- The first list is the scope proposed by the next older source frame. Only
+-- the adjacent child-guard frame can move it into the replay list.
+private def waitingStep (q : Call Q K) (acc : List base.Frame × List base.Frame) :
+    List base.Frame × List base.Frame :=
+  match q with
+  | .inl r => ([], (r, none) :: acc.2)
+  | .inr (.inl source) => (scopeWaiting (m := m) base rowCall source, acc.2)
+  | .inr (.inr (some .guard)) => ([], acc.1 ++ acc.2)
+  | .inr (.inr _) => ([], acc.2)
+
+include hcall in
+private theorem waitingStep_space :
+    let ef := encList base.encFrame
+    let ea := encPair ef ef
+    ComputableInSpace (fun x => waitingStep (m := m) base rowCall x.2 x.1) (encPair ea er) ea
+      fun x => (encPair ea er x).length := by
+  intro ef ea
+  have hbase := budget_prod (budget_const (encB := ef) [])
+    (budget_cons (budget_prod (snd ea eq) (budget_const none)) (fst ea eq).snd')
+  have hquery := budget_prod
+    (budget_comp_linear (scopeWaiting_space (K := K) (m := m) base rowCall hcall)
+      (snd ea (encQuery K))) (fst ea (encQuery K)).snd'
+  let et := encFinite Callback
+  let acc := fst ea et
+  have happend := (acc.fst'.append acc.snd' (fun x => encList_append _ x.1.1 x.1.2)).weaken
+    (.add (.refl _) (.refl _))
+  have keep : ComputableInSpace (fun x : (List base.Frame × List base.Frame) × Callback =>
+      match x.2 with | some .guard => true | _ => false) (encPair ea et) encBool
+      fun x => (encPair ea et x).length :=
+    budget_comp_linear (of_finite (encB := encBool)
+      (fun r : Callback => match r with | some .guard => true | _ => false)) (snd ea et)
+  have htag := budget_prod (budget_const (encB := ef) [])
+    (budget_ite keep happend acc.snd')
+  refine (sumElimSnd hbase (sumElimSnd hquery htag)).of_enc_eq ?_
+  rintro ⟨acc, r | (q | tag)⟩
+  · rfl
+  · rfl
+  · cases tag with
+    | none => rfl
+    | some r => cases r <;> rfl
+
+private def projectedWaiting (waiting : List (Call Q K × saved)) : List base.Frame :=
+  (waiting.foldr (fun f => waitingStep (m := m) base rowCall f.1) ([], [])).2
+
+private theorem projectedWaiting_space :
+    let input := encList (encPair er ez)
+    ComputableInSpace
+      (projectedWaiting (m := m) base rowCall hcall rowReply hreply motion childGuard
+        walk N classify θ b precision) input (encList base.encFrame)
+      fun x => (input x).length := by
+  intro input
+  let ef := encList base.encFrame
+  let ea := encPair ef ef
+  let ed := encPair er ez
+  have hs := budget_comp_linear (waitingStep_space (m := m) base rowCall hcall)
+    (budget_prod (fst ea ed) (snd ea ed).fst')
+  obtain ⟨C, hC⟩ := (scopeWaiting_space (K := K) (m := m) base rowCall hcall).length_le
+  have hg (f : Call Q K × saved) (acc : List base.Frame × List base.Frame) :
+      (ea (waitingStep (m := m) base rowCall f.1 acc)).length ≤
+        (ea acc).length + (2 * C + 8) * ((ed f).length + 1) := by
+    obtain ⟨request, z⟩ := f
+    have hlen := length_le_encPair_left er ez (request, z)
+    rcases request with r | (q | tag)
+    · change (eq r).length + 1 ≤ (ed (.inl r, z)).length at hlen
+      simp only [waitingStep, ea, ef, length_encPair, encList_nil, List.length_nil,
+        encList_cons, List.length_append, length_frame, ProcSystem.encFrame, encOption_none,
+        Nat.add_mul]
+      omega
+    · change (encQuery K q).length + 2 ≤ (ed (.inr (.inl q), z)).length at hlen
+      have hquery : 2 * (ef (scopeWaiting (m := m) base rowCall q)).length ≤
+          2 * C * ((encQuery K q).length + 1) := by
+        simpa only [Nat.mul_assoc] using Nat.mul_le_mul_left 2 (hC q)
+      have hcharge := Nat.mul_le_mul_left (2 * C)
+        (show (encQuery K q).length + 1 ≤ (ed (.inr (.inl q), z)).length + 1 by omega)
+      simp only [waitingStep, ea, ef, length_encPair, Nat.add_mul]
+      change 2 * ((encList base.encFrame) (scopeWaiting (m := m) base rowCall q)).length ≤ _
+        at hquery
+      omega
+    · cases tag with
+      | none =>
+        simp only [waitingStep, ea, ef, length_encPair, encList_nil, List.length_nil]
+        omega
+      | some r =>
+        cases r <;>
+          simp only [waitingStep, ea, ef, length_encPair, encList_nil, List.length_nil,
+            encList_append, List.length_append] <;> omega
+  exact (budget_foldr hs hg (budget_id (.refl _)) (budget_const ([], []))).snd'
+
+private def baseTrace (x : trace) : Q × List base.Frame :=
+  ((basePart x.1).getD idle, projectedWaiting (m := m) base rowCall hcall rowReply hreply motion
+    childGuard walk N classify θ b precision x.2)
+
+local notation "project" => baseTrace (m := m) base idle rowCall hcall rowReply hreply motion
+  childGuard walk N classify θ b precision
 
 private theorem baseTrace_space :
-    ComputableInSpace project encTrace (ProcSystem.encRequestStack eq (encOption base.encZ))
-      fun x => (encTrace x).length :=
-  ProcSystem.projectRequests_space (basePart (Q := Q) (K := K)) idle none basePart_space
+    ComputableInSpace (baseTrace (m := m) base idle rowCall hcall rowReply hreply motion
+      childGuard walk N classify θ b precision) encTrace
+      (ProcSystem.encRequestStack eq (encOption base.encZ))
+      fun x => (encTrace x).length := by
+  let ef := encList (encPair er ez)
+  have active := budget_optionGetD idle (budget_comp_linear basePart_space (fst er ef))
+  have waiting := budget_comp_linear
+    (projectedWaiting_space (m := m) base rowCall hcall rowReply hreply motion childGuard
+      walk N classify θ b precision) (snd er ef)
+  exact budget_prod active waiting
 
 /-- Recover the original query for either guard and the underlying query for a move. -/
 @[expose] def callbackQuery (parent : Query K) : Callback → Option (Query K)
@@ -355,8 +501,8 @@ private theorem leaf_space :
   cases q <;> rfl
 
 /-- Add guarded source motion to an estimator evaluator. Each callback reads only the
-active tag and its immediate waiting query. The base evaluator sees its original requests
-in order, and the exposure procedure issues base arithmetic requests on the same stack. -/
+active tag and its immediate waiting query. Base replay keeps the original request order
+and inserts terminal scopes at waiting child guards. Exposure uses the same base stack. -/
 def system : ProcSystem ea param er ei es where
   κ := base.κ ⊕ Kind
   finite := let _ := base.finite; inferInstance
@@ -375,9 +521,26 @@ def system : ProcSystem ea param er ei es where
 local notation "sys" => system base idle rowContext hcontext rowCall hcall rowReply hreply motion
   childGuard walk N classify θ b precision
 
-/-- Project the waiting frames of the base evaluator, with its local states erased. -/
+/-- Project the waiting frames and the child scopes into ordinary row requests.
+The saved local procedure states supply no replay registers. -/
 def baseWaiting (waiting : List (sys).Frame) : List base.Frame :=
-  waiting.filterMap fun f => (basePart f.1).map (fun q => (q, none))
+  projectedWaiting (m := m) base rowCall hcall rowReply hreply motion childGuard
+    walk N classify θ b precision waiting
+
+/-- The guarded query's scope is inserted immediately above its older callers
+while the child guard is suspended. The other callbacks keep the older replay. -/
+theorem baseWaiting_callback (q : Query K) (tag : Callback)
+    (guardState sourceState : Option (Σ k, ((sys).proc k).Z)) (older : List (sys).Frame) :
+    let replay := baseWaiting base idle rowContext hcontext rowCall hcall rowReply hreply motion
+      childGuard walk N classify θ b precision
+    let origin := ((guardedSource q).map childOrdinalScope).getD []
+    let requests := (TerminalFrame.scopeRequests capacity m origin).map
+      fun r => (rowCall (.inr (.inr (.inl (.inl r)))), none)
+    replay ((.inr (.inr tag), guardState) :: (.inr (.inl q), sourceState) :: older) =
+      (match tag with | some .guard => requests | _ => []) ++ replay older := by
+  cases tag with
+  | none => rfl
+  | some r => cases r <;> rfl
 
 /-- The base evaluator sees its original parameters after projecting the waiting
 requests. No local guarded-motion state is used by base replay. -/

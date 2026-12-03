@@ -2029,3 +2029,57 @@ example :
   let sys := OrdinalStack.sharedSystem (m := 3) (walk := 0) (K := 3) (N := 1)
     init (budget_const _) p id (budget_id (.refl _))
   exact ⟨sys, rfl, rfl⟩
+
+open ForwardTerminal Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
+  SourceTour.GuardedMotion ContributionStack in
+-- A waiting child guard inserts the inner row scope into base replay. Exposure
+-- and a guard separated from the source by another frame leave ordinary replay alone.
+example :
+    let eq := OrdinalStack.encRequest 3
+    let eb := OrdinalStack.encReply 3
+    ∃ sys : ProcSystem encUnit (Stack.encParameters eq 3 3) (Stack.encCall eq 3)
+        (Stack.encStackReply eb 3) encUnit,
+      let D : Desc 3 := { descriptor 3 0 0 with kind := .product }
+      let outer : TerminalFrame := ⟨0, D.toNat 2 4⟩
+      let origin : ExactOrigin := ⟨[⟨1, 0⟩, outer], ⟨0, 0⟩⟩
+      let source : sys.Frame := (.inr (.inl (.step (SourceTour.atSource origin [some 2]))), none)
+      let guard : sys.Frame := (.inr (.inr (some .guard)), none)
+      let exposure : sys.Frame := (.inr (.inr none), none)
+      let old : OrdinalStack.Request 3 := .inl ()
+      let oldFrame : sys.Frame := (.inl old, none)
+      let active : OrdinalStack.Request 3 := .inr (.inl (some ⟨0, 2⟩))
+      let seen waiting := (sys.par ((.inl active, waiting), ())).1
+      seen [guard, source, oldFrame] = .inr (.inr (.inl (.inl (.descriptor (.product .right))))) ∧
+        seen [exposure, source, oldFrame] = old ∧
+        seen [guard, oldFrame, source] = old := by
+  intro eq eb
+  let idle : OrdinalStack.Request 3 := .inr (.inl none)
+  let reply : OrdinalStack.Reply 3 := .inr (.inl none)
+  let unused (k : Empty) : RawProc eq eq eb eb := nomatch k
+  let ez := encOption (Cslib.Encoding.encSigma (encFinite Empty) fun k => (unused k).enc)
+  let estack := ProcSystem.encRequestStack eq ez
+  let base : ProcSystem encUnit eq eq eb encUnit :=
+    { κ := Empty
+      finite := inferInstance
+      kind := fun _ => none
+      proc := unused
+      par := fun ((_, waiting), _) => (waiting.headD (idle, none)).1
+      leaf := fun _ => (reply, ())
+      kind_space := budget_const none
+      par_space := by
+        have regs := budget_registers (encR := estack) (encA := encUnit) (.refl _)
+        exact (budget_headD (idle, none) regs.snd').fst'
+      leaf_space := budget_const (reply, ()) }
+  let ep := encOption (encExposureInput 3 3)
+  let reject {R : Type} (out : R ↪ List Bool) (value : R) :
+      RawProc ep (Stack.encCall eq 3) (Stack.encStackReply eb 3) out :=
+    { Z := Unit, enc := encUnit, start := fun _ => (), view := fun _ => .inr value
+      Saves := fun _ _ _ => False
+      start_space := budget_const ()
+      view_space := budget_const (encB := encProcViewOutput encUnit (Stack.encCall eq 3) out)
+        (.inr value) }
+  let empty : Context 3 := ⟨11, 0, none⟩
+  let sys := Stack.system base idle (fun _ => empty) (budget_const empty)
+    id (budget_id (.refl _)) some (budget_optionSome (budget_id (.refl _)))
+    (reject (SourceTour.encAnswer 3) none) (reject encBool false) 0 2 .auxiliary 0 0 0
+  exact ⟨sys, rfl, rfl, rfl⟩
