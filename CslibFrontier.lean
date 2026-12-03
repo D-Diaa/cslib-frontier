@@ -7058,6 +7058,7 @@ public import CslibFrontier.Foundations.Data.Polynomial.CoeffProd
 public import CslibFrontier.Computability.Circuit.Boolean.Layered.PolyTime
 public import CslibFrontier.Probability.MarkovChain.LampChain
 public import CslibFrontier.Foundations.GroupTheory.Perm.RemoveTwo
+public import CslibFrontier.Probability.RandomColoring
 public import CslibFrontier.Computability.Complexity.Classes.RP.Collapse
 public import CslibFrontier.Logics.Propositional.PseudoBoolean.Symmetry
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.ExplicitBlockNetwork.GraphPolyTime
@@ -12042,6 +12043,7 @@ public import CslibFrontier.Computability.Complexity.FineGrained.CountingExponen
 public import CslibFrontier.DataStructure.SplayTree.Basic
 public import CslibFrontier.Computability.Complexity.Problems.NCL.ConstraintGraph.Replacement
 public import CslibFrontier.Logics.FirstOrder.Operator.TransitiveClosure.Definability
+public import CslibFrontier.Probability.HashSpread
 public import CslibFrontier.Foundations.RingTheory.MvPolynomial.Line
 public import CslibFrontier.Foundations.Combinatorics.Hypergeometric.Superset
 public import CslibFrontier.MachineLearning.PACLearning.NatarajanDimension
