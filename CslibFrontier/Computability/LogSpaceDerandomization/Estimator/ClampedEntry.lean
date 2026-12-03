@@ -118,6 +118,7 @@ noncomputable def entryUpdateDigits (floor : ℕ → Dig) (pos : ℕ → Option 
   NumCtx.dig (x.entryUpdateOperand floor pos n K count y ν) ⟨.main entryUpdateExpr, t, 0⟩
 
 /-- The updated coordinate in the group's clamp unit. -/
+@[expose]
 noncomputable def clampedEntryDigits (floor : ℕ → Dig) (pos : ℕ → Option ι) (n K count d : ℕ)
     (y : ι) (ν : Fin 2) : ℕ → Dig :=
   shiftClipDigit (3 * d + 7) (x.entryUpdateDigits floor pos n K count y ν)

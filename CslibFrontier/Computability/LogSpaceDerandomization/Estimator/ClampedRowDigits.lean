@@ -221,6 +221,47 @@ theorem iterate_update (j : ℕ) :
   rw [show r = Y.repPos n j from hrep]
   exact ⟨rfl, rfl⟩
 
+/-- Read the successor state by clamping the selected raw update. The ordinal lookup and
+the default branch use the same streams as the group iteration. -/
+theorem iterate_read_succ (j : ℕ) (ordinal : Option ℕ) (signal : Fin 2) (t : ℕ) :
+    let n := compatibleCapacity K (groups M)
+    let Y := candidateRow X K b ηBits M increment
+    let d := dyadicSlack (groups M) j
+    let f := retentionFloorDigit b ηBits d
+    let v := (iterate X K b ηBits M increment j).input K M j (increment j)
+    let count := Y.count n j
+    let raw := fun i => nthCand count (fun c => Y.keep j c = true) i
+    let input := fun c =>
+      (Y.repPos n j c).elim (fun _ => zeroDig)
+        fun y => v.entryUpdateDigits f (Y.repPos n j) (n j) K count y signal
+    (iterate X K b ηBits M increment (j + 1)).read ordinal signal t =
+      if ordinal.isNone then
+        if signal = 0 then
+          shiftClipDigit (3 * d + 3) (v.defaultQuarterDigits f (Y.repPos n j) (n j) K count) t
+        else zeroDig
+      else (raw (ordinal.getD 0)).elim zeroDig
+        (fun c => shiftClipDigit (3 * d + 7) (input c) t) := by
+  intro n Y d f v count raw input
+  obtain ⟨hentry, hdefault⟩ := iterate_update X K b ηBits M increment j
+  cases ordinal with
+  | none => exact congrArg (fun s => if signal = 0 then s t else zeroDig) hdefault
+  | some i =>
+    have hpos := congrFun (iterate_position X K b ηBits M increment (j + 1)) i
+    change (iterate X K b ηBits M increment (j + 1)).position i = Y.pos n (j + 1) i at hpos
+    rw [CandidateRow.pos_succ] at hpos
+    simp only [read, hentry, hpos, Option.isNone_some, Bool.false_eq_true, ite_false,
+      Option.getD_some]
+    change ((raw i).bind (Y.repPos n j)).elim zeroDig _ = (raw i).elim zeroDig _
+    cases hr : raw i with
+    | none => rfl
+    | some c =>
+      cases hc : Y.repPos n j c with
+      | none => simpa only [Option.bind_some, hc, Option.elim_none, Option.elim_some, input]
+          using (shiftClipDigit_zero (3 * d + 7) t).symm
+      | some y =>
+        simp only [Option.bind_some, hc, Option.elim_some, input]
+        rfl
+
 /-- Prefix comparison establishes the retention test at the current group, given the
 canonical values of its two input signals and old default. -/
 private theorem tests_next {j : ℕ} (hj : j < groups M)

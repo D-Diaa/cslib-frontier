@@ -67,6 +67,7 @@ digits before clamping the next state. -/
 
 /-- The new default in the clamp unit. The shift accounts for both the change of unit and the
 quarter factor used for intermediate values. -/
+@[expose]
 noncomputable def clampedDefaultDigits (floor : ℕ → Dig) (pos : ℕ → Option ι) (n K count d : ℕ) :
     ℕ → Dig :=
   shiftClipDigit (3 * d + 3) (x.defaultQuarterDigits floor pos n K count)

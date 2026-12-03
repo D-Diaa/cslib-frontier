@@ -20710,18 +20710,33 @@ private theorem resolveUpdate_value (rate : ℕ) {a : α} (call : RowSignalRead)
 
 
 open Classical in
-/-- Clamping selects the quarter-default stream or resolves the retained ordinal and reads its
-raw update stream. An unresolved retained ordinal and the default's second signal give zero. -/
-theorem system_clamped_value (rate readRate : ℕ) {a : α} (ordinal : Option ℕ)
-    (call : RowSignalRead) (currentGroup : Bool) (retained : ℕ → Bool)
-    (entry : ℕ → ℕ → Dig)
-    (quarterDefault : ℕ → Dig) (r : Row m) (state : ℕ × VertexMemory)
+/-- Clamping reads the successor of the canonical compressed-row iteration. The controller
+resolves the retained ordinal using the group's retention bits, then reads the raw update.
+An unresolved ordinal and the default's second signal give zero. -/
+theorem system_clamped_value (rate readRate : ℕ) {a : α} {ι : Type} {mask : Finset ι}
+    {Δ : ℕ → ι → Fin 2 → ℝ} (X : CandidateRow mask Δ)
+    (increment : ℕ → ι → Fin 2 → ℕ → Dig)
+    (ordinal : Option ℕ) (call : RowSignalRead) (currentGroup : Bool)
+    (r : Row m) (state : ℕ × VertexMemory)
     (hrate : readRate + clampedUpdateOverhead m l N ≤ rate) :
     let sys := system (P) l N rate readOperand hoperand
     let route : Route K := clampedReadRoute ordinal call currentGroup
-    let count := descriptorCandidateCount m l K N (groups r.query.budget) r.query.producingGroup
+    let M := r.query.budget
+    let group := r.query.producingGroup
+    let n := NormalizedMoments.compatibleCapacity K (groups M)
+    let Y := ClampedRowDigits.candidateRow X K b ηBits M increment
+    let before := ClampedRowDigits.iterate X K b ηBits M increment group
+    let inputs := before.input K M group (increment group)
+    let floor := retentionFloorDigit b ηBits r.slack
+    let count := descriptorCandidateCount m l K N (groups M) group
+    let retained := Y.keep group
+    let positions := Y.repPos n group
     let raw := nthCand count (fun c => retained c = true) r.query.ordinal
+    let entry c := (positions c).elim (fun _ => zeroDig)
+      fun y => inputs.entryUpdateDigits floor positions (n group) K count y call.signal
+    let quarterDefault := inputs.defaultQuarterDigits floor positions (n group) K count
     let program := if ordinal.isNone then RowExprProgram.quarterDefault else .entry call.signal
+    X.count n group = count →
     ∀ (A : sys.Meaning a) (waiting : List sys.Frame),
       let i := sys.par ((route, waiting), a)
       A.Inv state → A.Occurs i → i.forward.context.row = some r →
@@ -20746,14 +20761,59 @@ theorem system_clamped_value (rate readRate : ℕ) {a : α} (ordinal : Option �
         j + program.root.2.val.depth * gapBound program.expr +
           (descriptorSumWidth m l N r.slack + 8 + program.reserve) ≤ rate * r.slack →
         A.value child state = (.inr (quarterDefault j), state)) →
-      let digit :=
-        if ordinal.isNone then
-          if call.signal = 0 then shiftClipDigit (3 * r.slack + 3) quarterDefault call.place
-          else zeroDig
-        else raw.elim zeroDig (fun c => shiftClipDigit (3 * r.slack + 7) (entry c) call.place)
-      A.value i state = (.inr digit, state) := by
-  intro sys route count raw program A waiting i hstate hi hrow hrowGroup hplace
-    hprobe hentry hdefault digit
+      let after := ClampedRowDigits.iterate X K b ηBits M increment (group + 1)
+      A.value i state = (.inr (after.read ordinal call.signal call.place), state) := by
+  intro sys route M group n Y before inputs floor count retained positions raw entry quarterDefault
+    program hcount A waiting i hstate hi hrow hrowGroup hplace hprobe hentry hdefault after
+  have count_eq : Y.count n group = count := by
+    change (ClampedRowDigits.candidateRow X K b ηBits M increment).count n group = count
+    rw [ClampedRowDigits.candidateRow_eq, CandidateRow.count_eq]
+    exact (X.count_eq n group).symm.trans hcount
+  let clampedDigit (candidate : Option ℕ) :=
+    if ordinal.isNone then
+      if call.signal = 0 then shiftClipDigit (3 * r.slack + 3) quarterDefault call.place
+      else zeroDig
+    else candidate.elim zeroDig (fun c => shiftClipDigit (3 * r.slack + 7) (entry c) call.place)
+  let digit := clampedDigit raw
+  have canonical : after.read ordinal call.signal call.place = digit := by
+    have h := ClampedRowDigits.iterate_read_succ X K b ηBits M increment group
+      ordinal call.signal call.place
+    dsimp only at h
+    rw [show (ClampedRowDigits.candidateRow X K b ηBits M increment).count n group = count
+      from count_eq] at h
+    change after.read ordinal call.signal call.place =
+      clampedDigit (nthCand count (fun c => retained c = true) (ordinal.getD 0)) at h
+    cases ordinal with
+    | none => exact h
+    | some index =>
+      let caller := sys.par ((.inl (.inr none), waiting), a)
+      have replayed : r.query.ordinal = index := by
+        cases currentGroup
+        · change (caller.forward.base.step p rounds N (previousStep (K := K) (some index))).row =
+            some r at hrow
+          cases hr : caller.forward.base.row with
+          | none => simp [Context.step, Request.onReplay, Context.replay, Context.replayKept,
+              previousStep, hr] at hrow
+          | some owner =>
+            by_cases hpos : 0 < owner.query.producingGroup
+            · have he := Context.row_previousStep p rounds N K caller.forward.base hr hpos
+                (some index)
+              exact congrArg (fun u : Row m => u.query.ordinal)
+                (Option.some.inj (hrow.symm.trans he))
+            · simp [Context.step, Request.onReplay, Context.replay, Context.replayKept,
+                previousStep, Row.kept, earlierList, hr, Nat.eq_zero_of_not_pos hpos] at hrow
+        · change (caller.forward.base.step p rounds N (rawInputStep (K := K) index)).row =
+            some r at hrow
+          cases hr : caller.forward.base.row with
+          | none => simp [Context.step, Request.onReplay, Context.replay, Context.replayKept,
+              rawInputStep, hr] at hrow
+          | some owner =>
+            have he := Context.row_rawInputStep m (K := K) (p := p) (rounds := rounds) (N := N)
+              index hr
+            exact congrArg (fun u : Row m => u.query.ordinal) (Option.some.inj (hrow.symm.trans he))
+      dsimp only [digit, raw]
+      rwa [replayed]
+  rw [canonical]
   let digits := if ordinal.isNone then quarterDefault else raw.elim (fun _ => zeroDig) entry
   let tag := clampKind (P) (hread := hoperand) l N rate
   have hk : A.kind i = some tag := by
@@ -20772,11 +20832,11 @@ theorem system_clamped_value (rate readRate : ℕ) {a : α} (ordinal : Option �
         else shiftClipDigit (3 * r.slack + (if ordinal.isNone then 3 else 7)) digits call.place) =
         digit := by
     cases ordinal with
-    | none => by_cases h : call.signal = 0 <;> simp [digit, digits, h]
+    | none => by_cases h : call.signal = 0 <;> simp [digit, clampedDigit, digits, h]
     | some ordinal =>
       cases hraw : raw with
-      | none => simp [digit, digits, hraw, Cslib.StreamArithmetic.shiftClipDigit_zero]
-      | some c => simp [digit, digits, hraw]
+      | none => simp [digit, clampedDigit, digits, hraw, Cslib.StreamArithmetic.shiftClipDigit_zero]
+      | some c => simp [digit, clampedDigit, digits, hraw]
   have hrun := clamped_runsTo (P) (hread := hoperand) l N rate ordinal call currentGroup
     a waiting state model digits hrow hp (fun _ _ => rfl) rfl
   rw [hdigit] at hrun
