@@ -2464,16 +2464,151 @@ theorem scoredBackend_motionQuery {C : Type} (ec : C ↪ List Bool) {e : NumExpr
   change scoredMotionQuery q = some r
   exact h
 
+section Direction
+
+private def backwardChild (input : Option (PairedChild m K)) : Option (PairedChild m K) :=
+  input.filter (fun child => !child.forward)
+
+local notation "epair" => encNativePairedChild (m := m) (K := K)
+local notation "eparams" => encOption epair
+local notation "eport" => encFinite (ProductVisit.Answer K Bool)
+
+private theorem backwardChild_space :
+    ComputableInSpace (backwardChild (m := m) (K := K)) eparams eparams
+      fun x => (eparams x).length := by
+  let h := budget_id (enc := epair) (.refl _)
+  have pick := optionElim false (budget_boolNot (encNativePairedChild_forward_budget h))
+  refine (budget_ite pick (budget_id (.refl _)) (budget_const none)).of_enc_eq ?_
+  rintro (_ | child)
+  · rfl
+  · cases h : child.forward <;> simp [backwardChild, Option.filter, h]
+
+variable (forward : ProductRowProc eq eb m K)
+  (backward : RawProc (encNativePairedChild (m := m) (K := K))
+    (encCall eq K) (encStackReply eb K) (encFinite (ProductVisit.Answer K Bool)))
+
+local notation "edirection" => encSum (RawProc.enc forward) (RawProc.enc backward)
+
+private def directionStart (input : Option (PairedChild m K)) : forward.Z ⊕ backward.Z :=
+  (backwardChild input).elim (.inl (forward.start input)) (Sum.inr ∘ backward.start)
+
+private theorem directionStart_space :
+    ComputableInSpace (directionStart forward backward) eparams edirection
+      fun x => (eparams x).length := by
+  have pick := optionElimSnd
+    (budget_sumInl (encC := backward.enc) forward.start_space)
+    (budget_sumInr (encB := forward.enc)
+      (budget_comp_linear backward.start_space (snd eparams epair)))
+  exact (budget_comp_linear pick (budget_prod (budget_id (.refl _)) backwardChild_space))
+    |>.of_enc_eq fun _ => rfl
+
+private def directionView
+    (x : Option (PairedChild m K) × (forward.Z ⊕ backward.Z) × Option (StackReply B K)) :
+    ((forward.Z ⊕ backward.Z) × Call Q K) ⊕ ProductVisit.Answer K Bool :=
+  let (input, phase, reply) := x
+  match phase with
+  | .inl z => (forward.view (input, z, reply)).map (Prod.map Sum.inl id) id
+  | .inr z =>
+    match backwardChild input with
+    | none => .inr (backwardOrdinalReply K none)
+    | some child => (backward.view (child, z, reply)).map (Prod.map Sum.inr id) id
+
+private theorem directionView_space :
+    let e := encProcViewInput eparams edirection ei
+    let out := encProcViewOutput edirection er eport
+    ComputableInSpace (directionView forward backward) e out fun x => (e x).length := by
+  intro e out
+  let eans := encOption ei
+  let contextReply := encPair eparams eans
+  let forwardOut := encProcViewOutput forward.enc er eport
+  let backwardOut := encProcViewOutput backward.enc er eport
+  have tagF : ComputableInSpace (Sum.map (Prod.map Sum.inl id) id) forwardOut out
+      fun x => (forwardOut x).length :=
+    sumElim
+      (budget_sumInl (budget_prod (budget_sumInl (fst forward.enc er)) (snd forward.enc er)))
+      (budget_sumInr (budget_id (.refl _)))
+  have tagB : ComputableInSpace (Sum.map (Prod.map Sum.inr id) id) backwardOut out
+      fun x => (backwardOut x).length :=
+    sumElim
+      (budget_sumInl (budget_prod (budget_sumInr (fst backward.enc er)) (snd backward.enc er)))
+      (budget_sumInr (budget_id (.refl _)))
+  let first := fst contextReply forward.enc
+  have front := budget_comp_linear tagF
+    (budget_comp_linear forward.view_space
+      (budget_prod first.fst' (budget_prod (snd contextReply forward.enc) first.snd')))
+  let localReply := encPair backward.enc eans
+  have live := budget_comp_linear tagB
+    (budget_comp_linear backward.view_space
+      (budget_prod (snd localReply epair) (fst localReply epair)))
+  have rear := optionElimSnd (budget_const (.inr (backwardOrdinalReply K none))) live
+  let second := fst contextReply backward.enc
+  have back := budget_comp_linear rear
+    (budget_prod (budget_prod (snd contextReply backward.enc) second.snd')
+      (budget_comp_linear backwardChild_space second.fst'))
+  let regs := snd eparams (encPair edirection eans)
+  refine (budget_comp_linear (sumElimSnd front back)
+    (budget_prod (budget_prod (fst eparams _) regs.snd') regs.fst')).of_enc_eq ?_
+  rintro ⟨input, phase | phase, reply⟩
+  · rfl
+  · dsimp only [directionView, Sum.elim_inr]
+    cases backwardChild input <;> rfl
+
+/-- Select the forward or backward procedure from the checked child's direction. -/
+def productDirectionProc : ProductRowProc eq eb m K where
+  Z := forward.Z ⊕ backward.Z
+  enc := edirection
+  start := directionStart forward backward
+  view := directionView forward backward
+  Saves input phase q := phase.elim (fun z => forward.Saves input z q) fun z =>
+    ∃ c ∈ backwardChild input, backward.Saves c z q
+  start_space := directionStart_space forward backward
+  view_space := directionView_space forward backward
+
+/-- A checked backward child runs the backward procedure from its original
+start frame and returns exactly that procedure's reply and shared state. -/
+theorem productDirection_backward_runsTo {S : Type} (child : PairedChild m K)
+    (hdir : child.forward = false) (reply : Call Q K → S → StackReply B K × S)
+    {s : S} {out : ProductVisit.Answer K Bool × S}
+    (h : backward.RunsTo child reply (backward.start child, none) s out) :
+    let k := productDirectionProc forward backward
+    k.RunsTo (some child) reply (k.start (some child), none) s out := by
+  intro k
+  have hc : backwardChild (some child) = some child := by
+    simp [backwardChild, Option.filter, hdir]
+  have lift {localState : backward.Z × Option (StackReply B K)} {u : S}
+      {result : ProductVisit.Answer K Bool × S}
+      (run : backward.RunsTo child reply localState u result) :
+      k.RunsTo (some child) reply (Sum.inr localState.1, localState.2) u result := by
+    induction run with
+    | ret hv =>
+      refine .ret ?_
+      simp only [k, productDirectionProc, directionView, hc, hv]
+      rfl
+    | @ask localState u z req result hv hs _ ih =>
+      have save : k.Saves (some child) (Sum.inr z) req := by
+        change ∃ c ∈ backwardChild (some child), backward.Saves c z req
+        exact ⟨child, Option.mem_def.mpr hc, hs⟩
+      refine .ask ?_ save ih
+      simp only [k, productDirectionProc, directionView, hc, hv]
+      rfl
+  have start : k.start (some child) = Sum.inr (backward.start child) := by
+    simp only [k, productDirectionProc, directionStart, hc, Option.elim_some]
+    rfl
+  rw [start]
+  exact lift h
+
+end Direction
+
 /-- Use the score and row evaluator as the base of guarded source motion. The
 child guard and outer exposure share its ordinal and arithmetic calls. Product
-callbacks dispatch checked child queries to the supplied lower-row procedure. -/
+callbacks use the native backward port controller and the supplied forward procedure. -/
 def withScoredEvaluator {C : Type} (ec : C ↪ List Bool) (e : NumExpr RowOutputInput)
     (F : PairedTimeLayerFamily ea)
     (base : ProcSystem ea ep (ScoreStack.encRequest e K capacity)
       (ScoreStack.encReply K capacity) (encMotionState ec))
     (rowContext : Par → Context m)
     (hcontext : ComputableInSpace rowContext ep encContext fun p => (ep p).length)
-    (lower : ProductRowProc (ScoreStack.encRequest e K capacity) (ScoreStack.encReply K capacity)
+    (forward : ProductRowProc (ScoreStack.encRequest e K capacity) (ScoreStack.encReply K capacity)
       m K)
     (p : EstimatorParams) (rounds N depth : ℕ)
     (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
@@ -2491,6 +2626,9 @@ def withScoredEvaluator {C : Type} (ec : C ↪ List Bool) (e : NumExpr RowOutput
       fun b => (ScoreStack.encReply K capacity b).length :=
     sumElim (budget_const none) (budget_optionSome (budget_id (.refl _)))
   let childGuard := nativeChildGuard rowCall hcall rowReply hreply p rounds N depth hN hdepth
+  let traversal := backwardOnStack p m K rounds N F.dIn depth hN hdepth
+  let backward := backwardPortProc rowCall hcall rowReply hreply p.walk N traversal
+  let lower := productDirectionProc forward backward
   let motion := scoredBackend ec lower F p rounds N depth hN hdepth
   system base (rowCall (.inr (.inl none))) rowContext hcontext rowCall hcall rowReply hreply motion
     childGuard.raw p.walk N classify θ b precision

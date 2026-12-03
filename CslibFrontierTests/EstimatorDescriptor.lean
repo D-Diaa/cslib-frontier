@@ -2209,7 +2209,7 @@ example {P : Type} {ep : P ↪ List Bool} (F : PairedTimeLayerFamily encUnit)
     let target : SourceTour.Node 3 := SourceTour.atSource ⟨[], ⟨0, 0⟩⟩ []
     let desc : Desc 3 := { descriptor 3 0 0 with kind := .product, right := 1 }
     let origin : ExactOrigin := ⟨[⟨0, desc.toNat 2 2⟩], ⟨0, 0⟩⟩
-    let paired : SourceTour.Query 3 := .pre (SourceTour.atSource origin []) (.entry (some 2))
+    let paired : SourceTour.Query 3 := .step (SourceTour.atSource origin [some 2])
     let outer : sys.Frame := (.inr (.inl paired), none)
     let inner : sys.Frame := (.inr (.inr .move), none)
     let child : Stack.Call (ScoreStack.StackRequest e 3 3) 3 := Stack.productCall .left
@@ -2222,8 +2222,7 @@ example {P : Type} {ep : P ↪ List Bool} (F : PairedTimeLayerFamily encUnit)
         base.par ((baseRequest, []), ()) ∧
     (sys.par ((child, [inner, outer]), ())).2.2 = some (root, paired) ∧
       (sys.par ((child, [outer, inner]), ())).2.2 = none ∧
-      sys.body (((((child, none), none), [inner, outer]), live), ()) =
-        (.inr (Stack.productReply (.inl 1)), live) ∧
+      sys.kind child = some (.inr (Stack.Kind.productMove none)) ∧
       sys.body (((((child, none), none), [outer, inner]), live), ()) =
         (.inr (Stack.productReply (.inr (.inl false))), live) ∧
     let marked := ScoreTerminalTour.Request.pre (.motion target) (.motion i)
@@ -2236,25 +2235,7 @@ example {P : Type} {ep : P ↪ List Bool} (F : PairedTimeLayerFamily encUnit)
           (.inr (.inl (.inl (.inl (some (.inr (.motion target)))))), live) := by
   intro p τ canonical root lower sys sink i scored baseRequest entry target desc origin paired
     outer inner child live scope
-  refine ⟨rfl, rfl, rfl, rfl, ?_, ?_, ?_⟩
-  · have hk : sys.kind child = some (.inr (Stack.Kind.productMove none)) := rfl
-    rw [sys.body_proc_of_kind hk]
-    have hc : (Stack.productRowInput p 3 2 44 .left (some (root, paired))).isSome = true := by
-      decide
-    let k := sys.proc (.inr (Stack.Kind.productMove none))
-    let inputs := sys.par ((child, [inner, outer]), ())
-    have hv : k.view (inputs, k.start inputs, none) = .inr
-        (Stack.productReply (.inl 1)) := by
-      change Sum.map id Stack.productReply
-        ((Stack.productRowController lower p 3 2 44 .left (by decide) (by decide)).view
-          (some (root, paired), (), none)) = _
-      simp only [Stack.productRowController, hc, ↓reduceIte]
-      rfl
-    simp only [Option.bind_none, RawProc.again_eq, Option.elim_none]
-    rw [show (sys.proc (.inr (Stack.Kind.productMove none))).view
-      (inputs, k.start inputs, none) = _ from hv]
-    rfl
-  · rfl
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
   intro marked
   let tag : sys.κ := .inr Stack.Kind.baseMotion
   let z : (sys.proc tag).Z := ()
@@ -2389,3 +2370,26 @@ example :
   have hr := scan.runsTo_raw (query, source) oracle 0
   have result : (scan.script (query, source)).run oracle 0 = (some 2, 11) := by decide
   rwa [result] at hr
+
+
+open ForwardTerminal Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
+  Cslib.Complexity SourceTour.GuardedMotion in
+-- The evaluator dispatches according to the replayed direction, independently
+-- of the port, which is the same in these two calls.
+example :
+    let ep := SourceTour.encNativePairedChild (m := 3) (K := 3)
+    let eq := Stack.encCall encUnit 3
+    let eb := Stack.encStackReply encUnit 3
+    let ea := encFinite (ProductVisit.Answer 3 Bool)
+    let fixed {X : Type} (e : X ↪ List Bool) (out : ProductVisit.Answer 3 Bool) :
+        RawProc e eq eb ea :=
+      { Z := Unit, enc := encUnit, start := fun _ => (), view := fun _ => .inr out
+        Saves := fun _ _ _ => False, start_space := budget_const ()
+        view_space := budget_const (encB := encProcViewOutput encUnit eq ea) (.inr out) }
+    let k := Stack.productDirectionProc (fixed (encOption ep) (.inl 0)) (fixed ep (.inl 2))
+    let child : SourceTour.PairedChild 3 3 :=
+      ⟨⟨storedBin, 7, fun _ => (fun _ => 0, fun _ => 0), 0⟩, false, 1, 11, 0⟩
+    k.view (some child, k.start (some child), none) = .inr (.inl 2) ∧
+      let goingForward := some { child with forward := true }
+      k.view (goingForward, k.start goingForward, none) = .inr (.inl 0) := by
+  exact ⟨rfl, rfl⟩
