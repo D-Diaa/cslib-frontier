@@ -1609,7 +1609,7 @@ theorem directSourceEntry_eq_true_iff (D : Desc m) (p : EstimatorParams) (τ : R
     next => cases h
 
 /-- The local source and midpoint guards common to both paired source directions. -/
-noncomputable def pairedSourcePass (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+@[expose] noncomputable def pairedSourcePass (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
     (M d P : ℕ) (σ : EnvData 3) (row : RowCallData m) (x y : ℕ) : Bool :=
   (decide (x < P) && D.productVisitSource p τ M d P σ x) &&
     row.acceptsMidpoint P y
@@ -1715,20 +1715,6 @@ theorem budget_directSourceReturn (p : EstimatorParams) (rounds N : ℕ)
     (budget_prod (budget_const (encB := encBool) true) hx)
     (budget_prod (budget_const false) hy)).of_enc_eq fun a => by
       simp only [directSourceReturn, decide_eq_true_eq, Bool.and_eq_true, beq_iff_eq]
-
-/-- Check the source and midpoint of a paired move without running either row lookup. -/
-theorem budget_pairedSourcePass (p : EstimatorParams) {row : α → RowCallData m}
-    (hD : ComputableInSpace D enc encDesc B) (hτ : ComputableInSpace τ enc encRowTaskData B)
-    (hM : ComputableInSpace M enc encNat B) (hd : ComputableInSpace d enc encNat B) (hs : d ≼ B)
-    (hP : ComputableInSpace P enc encNat B) (hσ : ComputableInSpace σ enc (encEnvData 3) B)
-    (hrow : ComputableInSpace row enc encRowCallData B)
-    (hx : ComputableInSpace x enc encNat B) (hy : ComputableInSpace y enc encNat B)
-    (hroof : ComputableInSpace roof enc encNat B) :
-    ComputableInSpace (fun a => (D a).pairedSourcePass {p with roof := roof a} (τ a) (M a)
-      (d a) (P a) (σ a) (row a) (x a) (y a)) enc encBool B :=
-  budget_boolAnd (budget_boolAnd (budget_natLt hx hP)
-    (budget_productVisitSource p hD hτ hM hd hs hP hσ hx hroof))
-    (budget_acceptsMidpoint hrow hP hy)
 
 end SourceSpace
 

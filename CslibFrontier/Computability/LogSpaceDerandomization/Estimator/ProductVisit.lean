@@ -62,11 +62,12 @@ private def returned (fallback : R) : Option (Answer K R) → R
   | some (.inr (.inr r)) => r
   | _ => fallback
 
-private def view (fallback : R) (restoreAfter : R → Bool) :
+private def view (fallback : R) (restoreAfter : R → Bool) (check : Fin K → Bool) :
     Phase K R × Option (Answer K R) → (Phase K R × Request K) ⊕ R
   | (.start, _) => .inl (.source, .source)
   | (.source, a) => if accepted a then .inl (.left, .left) else .inr fallback
-  | (.left, some (.inl token)) => .inl (.midpoint token, .midpoint)
+  | (.left, some (.inl token)) =>
+    if check token then .inl (.midpoint token, .midpoint) else .inl (.undo fallback, .undo token)
   | (.left, _) => .inr fallback
   | (.midpoint token, a) =>
     if accepted a then .inl (.right token, .right) else .inl (.undo fallback, .undo token)
@@ -75,75 +76,97 @@ private def view (fallback : R) (restoreAfter : R → Bool) :
     if restoreAfter result then .inl (.undo result, .undo token) else .inr result
   | (.undo r, _) => .inr r
 
-private def script (fallback : R) (restoreAfter : R → Bool) : Script (Request K) (Answer K R) R :=
+private def script (fallback : R) (restoreAfter : R → Bool) (check : Fin K → Bool) :
+    Script (Request K) (Answer K R) R :=
   .ask .source fun source =>
     if accepted (some source) then
       .ask .left fun
         | .inr _ => .ret fallback
         | .inl token =>
-          .ask .midpoint fun midpoint =>
-            if accepted (some midpoint) then
-              .ask .right fun r =>
-                let result := returned fallback (some r)
-                if restoreAfter result then .ask (.undo token) fun _ => .ret result else .ret result
-            else .ask (.undo token) fun _ => .ret fallback
+          if check token then
+            .ask .midpoint fun midpoint =>
+              if accepted (some midpoint) then
+                .ask .right fun r =>
+                  let result := returned fallback (some r)
+                  if restoreAfter result then .ask (.undo token) fun _ => .ret result
+                  else .ret result
+              else .ask (.undo token) fun _ => .ret fallback
+          else .ask (.undo token) fun _ => .ret fallback
     else .ret fallback
 
-/-- Visit a product line, using finite requests, answers and saved frames. The left move is
-reversed after midpoint rejection. After a right visit the answer determines whether to undo. -/
-noncomputable def proc (K : ℕ) [Fintype R] (fallback : R)
-    (restoreAfter : R → Bool := fun _ => true) :
-    Proc encUnit (encFinite (Request K)) (encFinite (Answer K R)) (encFinite R) where
+private noncomputable def makeProc (K : ℕ) [Fintype R] {Par : Type} [Finite Par]
+    (encPar : Par ↪ List Bool) (fallback : R) (restoreAfter : R → Bool)
+    (check : Par → Fin K → Bool) :
+    Proc encPar (encFinite (Request K)) (encFinite (Answer K R)) (encFinite R) where
   Z := Phase K R
   enc := encFinite _
   start _ := .start
-  view x := view fallback restoreAfter x.2
-  script _ := script fallback restoreAfter
-  Saves _ z q := ∃ c, view fallback restoreAfter c = .inl (z, q)
+  view x := view fallback restoreAfter (check x.1) x.2
+  script p := script fallback restoreAfter (check p)
+  Saves p z q := ∃ c, view fallback restoreAfter (check p) c = .inl (z, q)
   Res _ _ := True
   start_space := budget_const _
   view_space := of_finite _
   follows := by
     intro p
+    let v := view fallback restoreAfter (check p)
     refine ⟨.source, rfl, ⟨(.start, none), rfl⟩, fun a => ?_⟩
-    change Script.Follows (view fallback restoreAfter) _
-      (if accepted (some a) then _ else _) (.source, some a)
+    change Script.Follows v _ (if accepted (some a) then _ else _) (.source, some a)
     split
     next ha =>
-      have hv : view fallback restoreAfter (.source, some a) = .inl (.left, .left) := by
-        simp [view, ha]
+      have hv : v (.source, some a) = .inl (.left, .left) := by simp [v, view, ha]
       refine ⟨.left, hv, ⟨_, hv⟩, ?_⟩
       rintro (token | _)
-      · refine ⟨.midpoint token, rfl, ⟨(.left, some (.inl token)), rfl⟩, fun b => ?_⟩
-        change Script.Follows (view fallback restoreAfter) _ (if accepted (some b) then _ else _)
-          (.midpoint token, some b)
-        split
-        next hb =>
-          have hv : view fallback restoreAfter (.midpoint token, some b) =
-              .inl (.right token, .right) := by simp [view, hb]
-          refine ⟨.right token, hv, ⟨_, hv⟩, fun r => ?_⟩
-          dsimp only
-          by_cases h : restoreAfter (returned fallback (some r))
-          · rw [ite_eq_left h]
-            have hu : view fallback restoreAfter (.right token, some r) =
-                .inl (.undo (returned fallback (some r)), .undo token) := by
-              simp only [view, h, ↓reduceIte]
-            exact ⟨_, hu, ⟨(.right token, some r), hu⟩, fun _ => rfl⟩
-          · rw [ite_eq_right h]
-            simp only [Script.Follows, view, h, Bool.false_eq_true, ↓reduceIte]
-        next hb =>
-          have hv : view fallback restoreAfter (.midpoint token, some b) =
-              .inl (.undo fallback, .undo token) := by
-            simp [view, hb]
+      · change Script.Follows v _ (if check p token then _ else _) (.left, some (.inl token))
+        by_cases ht : check p token
+        · rw [ite_eq_left ht]
+          have hv : v (.left, some (.inl token)) = .inl (.midpoint token, .midpoint) := by
+            simp [v, view, ht]
+          refine ⟨.midpoint token, hv, ⟨_, hv⟩, fun b => ?_⟩
+          change Script.Follows v _ (if accepted (some b) then _ else _) (.midpoint token, some b)
+          split
+          next hb =>
+            have hv : v (.midpoint token, some b) = .inl (.right token, .right) := by
+              simp [v, view, hb]
+            refine ⟨.right token, hv, ⟨_, hv⟩, fun r => ?_⟩
+            dsimp only
+            by_cases h : restoreAfter (returned fallback (some r))
+            · rw [ite_eq_left h]
+              have hu : v (.right token, some r) =
+                  .inl (.undo (returned fallback (some r)), .undo token) := by
+                simp only [v, view, h, ↓reduceIte]
+              exact ⟨_, hu, ⟨(.right token, some r), hu⟩, fun _ => rfl⟩
+            · rw [ite_eq_right h]
+              simp only [Script.Follows, v, view, h, Bool.false_eq_true, ↓reduceIte]
+          next hb =>
+            have hv : v (.midpoint token, some b) = .inl (.undo fallback, .undo token) := by
+              simp [v, view, hb]
+            exact ⟨.undo fallback, hv, ⟨_, hv⟩, fun _ => rfl⟩
+        · rw [ite_eq_right ht]
+          have hv : v (.left, some (.inl token)) = .inl (.undo fallback, .undo token) := by
+            simp [v, view, ht]
           exact ⟨.undo fallback, hv, ⟨_, hv⟩, fun _ => rfl⟩
       · rfl
-    next ha => simp [Script.Follows, view, ha]
+    next ha => simp [Script.Follows, v, view, ha]
   all := by
     have h (q : Script (Request K) (Answer K R) R) : q.All (fun _ => True) := by
       induction q with
       | pure => trivial
       | liftBind _ _ ih => exact ih
-    exact fun _ => h (script fallback restoreAfter)
+    exact fun p => h (script fallback restoreAfter (check p))
+
+/-- Visit a product line, using finite requests, answers and saved frames. The left move is
+reversed after midpoint rejection. After a right visit the answer determines whether to undo. -/
+noncomputable def proc (K : ℕ) [Fintype R] (fallback : R)
+    (restoreAfter : R → Bool := fun _ => true) :
+    Proc encUnit (encFinite (Request K)) (encFinite (Answer K R)) (encFinite R) :=
+  makeProc K encUnit fallback restoreAfter (fun _ _ => true)
+
+/-- Visit a product line only if the left move returns the supplied inverse port.
+A mismatch reverses the move using the actual returned port before returning the fallback. -/
+noncomputable def matchingProc (K : ℕ) [Fintype R] (fallback : R) (restoreAfter : R → Bool) :
+    Proc (encFinite (Fin K)) (encFinite (Request K)) (encFinite (Answer K R)) (encFinite R) :=
+  makeProc K (encFinite (Fin K)) fallback restoreAfter (fun i j => j == i)
 
 /-- Both a saved phase and a request have bounded encoded length for fixed inverse port count. -/
 theorem proc_lengths (K : ℕ) [Fintype R] (fallback : R)
@@ -191,6 +214,34 @@ theorem oracle_right (source : σ → Bool) (left : σ → Option (Fin K × σ))
       (right s).map (fun r => .inr (.inr r)) id := by
   rfl
 
+private theorem run_makeProc {Par : Type} [Finite Par] (encPar : Par ↪ List Bool)
+    [Fintype R] (fallback : R) (restoreAfter : R → Bool) (check : Par → Fin K → Bool)
+    (i : Par) (source : σ → Bool) (left : σ → Option (Fin K × σ))
+    (midpoint : σ → Bool) (right : σ → R × σ) (undo : Fin K → σ → σ) (s : σ) :
+    ((makeProc K encPar fallback restoreAfter check).script i).run
+        (oracle source left midpoint right undo) s =
+      if source s then
+        (left s).elim (fallback, s) fun (token, z) =>
+          if check i token && midpoint z then
+            let result := right z
+            (result.1, if restoreAfter result.1 then undo token result.2 else result.2)
+          else (fallback, undo token z)
+      else (fallback, s) := by
+  by_cases hs : source s
+  · cases h : left s with
+    | none =>
+      simp only [makeProc, script, Script.run_ask, Script.run_ret, oracle, accepted, returned,
+        hs, h, ↓reduceIte, Option.elim_none]
+    | some move =>
+      obtain ⟨token, z⟩ := move
+      cases ht : check i token <;> cases hm : midpoint z <;>
+        by_cases hr : restoreAfter (right z).1 <;>
+        simp only [makeProc, script, Script.run_ask, Script.run_ret, oracle, accepted, returned,
+          hs, h, hm, ht, hr, ↓reduceIte, Option.elim_some, Bool.false_eq_true, Bool.and_self,
+          Bool.false_and, Bool.true_and]
+  · simp only [makeProc, script, Script.run_ask, Script.run_ret, oracle, accepted, returned, hs,
+      Bool.false_eq_true, ↓reduceIte]
+
 /-- A rejected midpoint triggers the inverse left move. Once the right visit is reached,
 the configured predicate determines whether to use that inverse. -/
 theorem run_proc_if [Fintype R] (fallback : R) (restoreAfter : R → Bool)
@@ -203,19 +254,43 @@ theorem run_proc_if [Fintype R] (fallback : R) (restoreAfter : R → Bool)
             let result := right z
             (result.1, if restoreAfter result.1 then undo token result.2 else result.2)
           else (fallback, undo token z)
-      else (fallback, s) := by
-  by_cases hs : source s
-  · cases h : left s with
-    | none =>
-      simp only [proc, script, Script.run_ask, Script.run_ret, oracle, accepted, returned,
-        hs, h, ↓reduceIte, Option.elim_none]
-    | some move =>
-      obtain ⟨token, z⟩ := move
-      cases hm : midpoint z <;> by_cases hr : restoreAfter (right z).1 <;>
-        simp only [proc, script, Script.run_ask, Script.run_ret, oracle, accepted, returned,
-          hs, h, hm, hr, ↓reduceIte, Option.elim_some, Bool.false_eq_true]
-  · simp only [proc, script, Script.run_ask, Script.run_ret, oracle, accepted, returned, hs,
-      Bool.false_eq_true, ↓reduceIte]
+      else (fallback, s) :=
+  run_makeProc encUnit fallback restoreAfter (fun _ _ => true) () source left midpoint right undo s
+
+/-- An accepted token continues exactly as in the ordinary product visit. A rejected token
+returns the fallback after reversing the move. -/
+theorem run_matchingProc [Fintype R] (fallback : R) (restoreAfter : R → Bool) (i : Fin K)
+    (source : σ → Bool) (left : σ → Option (Fin K × σ))
+    (midpoint : σ → Bool) (right : σ → R × σ) (undo : Fin K → σ → σ) (s : σ) :
+    ((matchingProc K fallback restoreAfter).script i).run
+        (oracle source left midpoint right undo) s =
+      if source s then
+        (left s).elim (fallback, s) fun (token, z) =>
+          if token == i && midpoint z then
+            let result := right z
+            (result.1, if restoreAfter result.1 then undo token result.2 else result.2)
+          else (fallback, undo token z)
+      else (fallback, s) :=
+  run_makeProc (encFinite (Fin K)) fallback restoreAfter (fun i j => j == i) i
+    source left midpoint right undo s
+
+/-- Use a product's left move alone, guarded by its two endpoints and the expected inverse port.
+A mismatch or failed endpoint test restores the original state with the actual inverse port. -/
+theorem run_matchingMove (i : Fin K) (source : σ → Bool) (left : σ → Option (Fin K × σ))
+    (midpoint : σ → Bool) (undo : Fin K → σ → σ) (s : σ)
+    (hundo : ∀ {token z}, left s = some (token, z) → undo token z = s) :
+    ((matchingProc K false (!·)).script i).run
+        (oracle source left midpoint (fun z => (true, z)) undo) s =
+      ((left s).filter fun (token, z) => source s && token == i && midpoint z).elim
+        (false, s) (fun (_, z) => (true, z)) := by
+  rw [run_matchingProc]
+  cases hl : left s with
+  | none => cases source s <;> rfl
+  | some move =>
+    obtain ⟨token, z⟩ := move
+    cases hs : source s <;> cases ht : token == i <;> cases hz : midpoint z <;>
+      simp only [ht, hz, Option.filter, Option.elim_some, Option.elim_none, ↓reduceIte,
+        Bool.false_eq_true, Bool.false_and, Bool.true_and, Bool.not_true, hundo hl]
 
 /-- In the default restoring mode, a successful left move is always reversed. -/
 theorem run_proc [Fintype R] (fallback : R) (source : σ → Bool) (left : σ → Option (Fin K × σ))

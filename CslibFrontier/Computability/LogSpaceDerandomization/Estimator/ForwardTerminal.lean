@@ -49,6 +49,8 @@ in its producing group. The comparison requests validity and individual catalyti
 
 * `kind_inSpace` and `step_inSpace` certify dispatch and replay in linear register space.
 * `enterSourceStack_eq_some_iff` recovers an outer row source using the product indices.
+  `TerminalFrame.pairedSourceMotion_runsTo` implements both directions of a selected
+  product source move given the lower row's reversible port calls.
 * `TerminalFrame.run_ordinalProc` recovers the retained ordinal from a terminal address.
   `TerminalFrame.ordinalProc_saves` charges each pending inverse scan to its producing group.
 * `Context.frameAllowance_reconstruct_le` bounds exponent and suffix growth by the initial
@@ -2634,6 +2636,229 @@ theorem TerminalFrame.pairedSource_spec (p : EstimatorParams) (rounds N : ℕ)
       · simp
       · simp
 
+/-- A lower row move takes a port in either direction and returns the inverse port at the
+new cursor. The inverse uses the same row task, budget and environment. -/
+structure PairedRowMotion (m K : ℕ) where
+  /-- Move forward when the flag is true and backward when it is false. -/
+  move : RowCallData m → Bool → Fin K → ℕ → Option (Fin K × ℕ)
+  /-- Replay with the returned port reverses a successful move. -/
+  inverse : ∀ row dir i j x y,
+    move row dir i x = some (j, y) ↔ move row (!dir) j y = some (i, x)
+
+/-- The requested outgoing port when it fits the lower row port set. -/
+def outgoingPort (row : RowCallData m) : Option (Fin K) :=
+  if h : row.port < K then some ⟨row.port, h⟩ else none
+
+/-- Take the requested outgoing port of a reconstructed row. -/
+def PairedRowMotion.left (M : PairedRowMotion m K) (row : RowCallData m) (x : ℕ) :
+    Option (Fin K × ℕ) :=
+  (outgoingPort row).bind fun i => M.move row true i x
+
+/-- Reverse the incoming port only if the resulting edge has the requested outgoing port. -/
+def PairedRowMotion.back (M : PairedRowMotion m K) (row : RowCallData m) (i : Fin K) (y : ℕ) :
+    Option ℕ :=
+  (outgoingPort row).bind fun j =>
+    ((M.move row false i y).filter (fun (t, _) => t == j)).map Prod.snd
+
+/-- Restricting both directions to the reconstructed outgoing port preserves their inverse law. -/
+theorem PairedRowMotion.left_eq_some_iff (M : PairedRowMotion m K) (row : RowCallData m)
+    (x y : ℕ) (i : Fin K) : M.left row x = some (i, y) ↔ M.back row i y = some x := by
+  cases h : outgoingPort (K := K) row with
+  | none => simp [left, back, h]
+  | some j =>
+    simp only [left, back, h, Option.bind_some, M.inverse row true,
+      Bool.not_true, Option.map_eq_some_iff, Option.filter_eq_some_iff]
+    constructor
+    · intro hm
+      exact ⟨(j, x), ⟨hm, beq_self_eq_true _⟩, rfl⟩
+    · rintro ⟨⟨t, z⟩, ⟨hm, ht⟩, rfl⟩
+      cases beq_iff_eq.mp ht
+      exact hm
+
+/-- Test the source when moving forward, or the original midpoint when moving backward.
+Both tests replay the same producing row and descriptor. -/
+noncomputable def TerminalFrame.pairedSourceGuard (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) (parent : Context m) (forward : Bool) (x : ℕ) : Bool :=
+  (f.sourceOwner p rounds N parent).any fun (owner, r) =>
+    (owner.firstRead p rounds N).any fun child =>
+      if forward then
+        decide (x < owner.modulus) &&
+          (Desc.ofNat m N r.slack r.query.ordinal).productVisitSource
+            {p with roof := owner.roof} r.task r.query.budget r.slack owner.modulus r.environment x
+      else child.acceptsMidpoint owner.modulus x
+
+private theorem TerminalFrame.pairedSourceCheck_eq_guards (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) (parent : Context m) (x y : ℕ) :
+    f.pairedSourceCheck p rounds N parent x y =
+      (f.pairedSourceGuard p rounds N parent true x &&
+        f.pairedSourceGuard p rounds N parent false y) := by
+  cases h : f.sourceOwner p rounds N parent with
+  | none => simp [pairedSourceCheck, pairedSourceGuard, h]
+  | some owner =>
+    obtain ⟨c, r⟩ := owner
+    cases he : c.firstRead p rounds N <;>
+      simp [pairedSourceCheck, pairedSourceGuard, Desc.pairedSourcePass, h, he]
+
+/-- Supply the local tests and reversible lower move of a paired product source visit.
+Each move replays the lower row. A rejected candidate reverses along the actual returned
+port, including when that port differs from the one requested by the caller. -/
+noncomputable def TerminalFrame.pairedSourceOracle (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) (parent : Context m) (M : PairedRowMotion m K)
+    (forward : Bool) (startPort : Fin K) :
+    ProductVisit.Request K → ℕ → ProductVisit.Answer K Bool × ℕ :=
+  let first := f.sourceFirstRead p rounds N parent
+  let step dir port x := first.bind fun row => M.move row dir port x
+  ProductVisit.oracle (f.pairedSourceGuard p rounds N parent forward) (step forward startPort)
+    (f.pairedSourceGuard p rounds N parent (!forward)) (fun z => (true, z))
+    (fun token z => ((step (!forward) token z).map Prod.snd).getD z)
+
+private noncomputable def pairedSourceResult (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) (parent : Context m) (M : PairedRowMotion m K)
+    (row : RowCallData m) (forward : Bool) (startPort expected : Fin K) (x : ℕ) : Option ℕ :=
+  ((M.move row forward startPort x).filter fun (token, y) =>
+    f.pairedSourceGuard p rounds N parent forward x && token == expected &&
+      f.pairedSourceGuard p rounds N parent (!forward) y).map Prod.snd
+
+private theorem pairedSourceOracle_run (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) (parent : Context m) (M : PairedRowMotion m K)
+    (row : RowCallData m) (forward : Bool) (startPort expected : Fin K) (x : ℕ)
+    (hr : f.sourceFirstRead p rounds N parent = some row) :
+    let k := ProductVisit.matchingProc K false (!·)
+    (k.script expected).run (f.pairedSourceOracle p rounds N parent M forward startPort) x =
+      (pairedSourceResult p rounds N f parent M row forward startPort expected x).elim
+        (false, x) (true, ·) := by
+  simp only [TerminalFrame.pairedSourceOracle, hr, Option.bind_some]
+  rw [ProductVisit.run_matchingMove]
+  · change Option.elim _ _ _ = Option.elim (Option.map Prod.snd _) _ _
+    cases ((M.move row forward startPort x).filter fun (i, y) =>
+      f.pairedSourceGuard p rounds N parent forward x && i == expected &&
+        f.pairedSourceGuard p rounds N parent (!forward) y) <;> rfl
+  · intro j y h
+    rw [(M.inverse row forward startPort j x y).mp h]
+    rfl
+
+/-- The guarded source move's endpoint. An absent producing row or out-of-range outgoing
+port rejects before starting the lower move. -/
+private noncomputable def TerminalFrame.pairedSourceTarget (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) (parent : Context m) (M : PairedRowMotion m K)
+    (forward : Bool) (incoming : Fin K) (x : ℕ) : Option ℕ := do
+  let row ← f.sourceFirstRead p rounds N parent
+  let outgoing ← outgoingPort row
+  let startPort := if forward then outgoing else incoming
+  let expected := if forward then incoming else outgoing
+  pairedSourceResult p rounds N f parent M row forward startPort expected x
+
+private theorem pairedSourceResult_eq_some_iff (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) (parent : Context m) (M : PairedRowMotion m K)
+    (row : RowCallData m) (forward : Bool) (startPort expected : Fin K) {x y : ℕ} :
+    pairedSourceResult p rounds N f parent M row forward startPort expected x = some y ↔
+      M.move row forward startPort x = some (expected, y) ∧
+        (if forward then f.pairedSourceCheck p rounds N parent x y
+          else f.pairedSourceCheck p rounds N parent y x) = true := by
+  have he : pairedSourceResult p rounds N f parent M row forward startPort expected x = some y ↔
+      M.move row forward startPort x = some (expected, y) ∧
+        f.pairedSourceGuard p rounds N parent forward x = true ∧
+          f.pairedSourceGuard p rounds N parent (!forward) y = true := by
+    simp only [pairedSourceResult, Option.map_eq_some_iff, Option.filter_eq_some_iff,
+      Bool.and_eq_true, beq_iff_eq]
+    constructor
+    · rintro ⟨⟨j, z⟩, ⟨hm, ⟨⟨ha, rfl⟩, hb⟩⟩, rfl⟩
+      exact ⟨hm, ha, hb⟩
+    · rintro ⟨hm, ha, hb⟩
+      exact ⟨(expected, y), ⟨hm, ⟨⟨ha, rfl⟩, hb⟩⟩, rfl⟩
+  rw [he]
+  cases forward
+  · simp [TerminalFrame.pairedSourceCheck_eq_guards p rounds N f parent, and_comm]
+  · simp [TerminalFrame.pairedSourceCheck_eq_guards p rounds N f parent]
+
+private theorem TerminalFrame.pairedSourceTarget_forward (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) (parent : Context m) (M : PairedRowMotion m K)
+    (i : Fin K) {x y : ℕ} :
+    f.pairedSourceTarget p rounds N parent M true i x = some y ↔
+      f.sourceEntry p rounds N parent M.left x = some (some i, y) := by
+  rw [(f.pairedSource_spec p rounds N parent M.left M.back x y i).1]
+  simp only [pairedSourceTarget, Option.bind_eq_some_iff, bind, ↓reduceIte,
+    pairedSourceResult_eq_some_iff, PairedRowMotion.left]
+  constructor
+  · rintro ⟨row, hr, j, hj, hm, hg⟩
+    exact ⟨row, hr, ⟨j, hj, hm⟩, hg⟩
+  · rintro ⟨row, hr, ⟨j, hj, hm⟩, hg⟩
+    exact ⟨row, hr, j, hj, hm, hg⟩
+
+private theorem TerminalFrame.pairedSourceTarget_backward (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) (parent : Context m) (M : PairedRowMotion m K)
+    (i : Fin K) {x y : ℕ} :
+    f.pairedSourceTarget p rounds N parent M false i y = some x ↔
+      f.sourceReturn p rounds N parent M.back (some i) y = some x := by
+  rw [(f.pairedSource_spec p rounds N parent M.left M.back x y i).2]
+  simp only [pairedSourceTarget, Option.bind_eq_some_iff, bind, Bool.false_eq_true, ↓reduceIte,
+    pairedSourceResult_eq_some_iff, PairedRowMotion.back, Option.map_eq_some_iff,
+    Option.filter_eq_some_iff, beq_iff_eq]
+  constructor
+  · rintro ⟨row, hr, j, hj, hm, hg⟩
+    exact ⟨row, hr, ⟨j, hj, (j, x), ⟨hm, rfl⟩, rfl⟩, hg⟩
+  · rintro ⟨row, hr, ⟨t, ht, ⟨j, z⟩, ⟨hm, hj⟩, hz⟩, hg⟩
+    change j = t at hj
+    change z = x at hz
+    subst j
+    subst z
+    exact ⟨row, hr, t, ht, hm, hg⟩
+
+/-- The checked paired source motion. Rejected moves restore the original cursor. -/
+noncomputable def TerminalFrame.pairedSourceMotion (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) (parent : Context m) (M : PairedRowMotion m K)
+    (forward : Bool) (incoming : Fin K) (x : ℕ) : Bool × ℕ :=
+  (f.pairedSourceTarget p rounds N parent M forward incoming x).elim (false, x) (true, ·)
+
+/-- The finite controller realizes either direction after replaying the lower row.
+The initial port and the expected return port swap roles on reversal. -/
+theorem TerminalFrame.pairedSourceMotion_runsTo (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) (parent : Context m) (M : PairedRowMotion m K) (forward : Bool)
+    (incoming : Fin K) (x : ℕ) {row : RowCallData m} {outgoing : Fin K}
+    (hr : f.sourceFirstRead p rounds N parent = some row) (ho : outgoingPort row = some outgoing) :
+    let k := ProductVisit.matchingProc K false (!·)
+    let src := if forward then outgoing else incoming
+    let expected := if forward then incoming else outgoing
+    k.raw.RunsTo expected (f.pairedSourceOracle p rounds N parent M forward src)
+      (k.start expected, none) x (f.pairedSourceMotion p rounds N parent M forward incoming x) := by
+  dsimp only
+  have h := (ProductVisit.matchingProc K false (!·)).runsTo_raw
+    (if forward then incoming else outgoing) (f.pairedSourceOracle p rounds N parent M forward
+      (if forward then outgoing else incoming)) x
+  rw [pairedSourceOracle_run (row := row) (hr := hr)] at h
+  simpa only [pairedSourceMotion, pairedSourceTarget, hr, ho, bind, Option.bind_some] using h
+
+/-- The paired controller implements precisely the product rules of the source tour. -/
+theorem TerminalFrame.pairedSourceMotion_spec (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) (parent : Context m) (M : PairedRowMotion m K)
+    (i : Fin K) (x : ℕ) :
+    f.pairedSourceMotion p rounds N parent M true i x =
+      ((f.sourceEntry p rounds N parent M.left x).filter (fun r => r.1 == some i)).elim
+        (false, x) (fun (_, y) => (true, y)) ∧
+    f.pairedSourceMotion p rounds N parent M false i x =
+      (f.sourceReturn p rounds N parent M.back (some i) x).elim (false, x) (true, ·) := by
+  constructor
+  · have h : f.pairedSourceTarget p rounds N parent M true i x =
+        ((f.sourceEntry p rounds N parent M.left x).filter (fun r => r.1 == some i)).map
+          Prod.snd := by
+      apply Option.ext
+      intro y
+      simp only [pairedSourceTarget_forward, Option.map_eq_some_iff,
+        Option.filter_eq_some_iff, beq_iff_eq]
+      constructor
+      · intro h
+        exact ⟨(some i, y), ⟨h, rfl⟩, rfl⟩
+      · rintro ⟨⟨_, _⟩, ⟨h, rfl⟩, rfl⟩
+        exact h
+    rw [pairedSourceMotion, h]
+    cases (f.sourceEntry p rounds N parent M.left x).filter (fun r => r.1 == some i) <;> rfl
+  · have h : f.pairedSourceTarget p rounds N parent M false i x =
+        f.sourceReturn p rounds N parent M.back (some i) x := by
+      apply Option.ext
+      intro y
+      exact pairedSourceTarget_backward p rounds N f parent M i
+    rw [pairedSourceMotion, h]
+
 /-- Test a guessed head record and reconstruct the predecessor before its completion. -/
 def TerminalFrame.unpopStack (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
     (older : List TerminalFrame) (f : TerminalFrame) (y : ℕ) :
@@ -3522,14 +3747,13 @@ theorem TerminalFrame.budget_sourceFirstRead (p : EstimatorParams) (rounds N : �
   cases h : (f a).sourceOwner p rounds N (parent a) <;> simp [sourceFirstRead, h]
 
 
-/-- Recheck a paired move's source and midpoint using only replayed registers and the
-two cursors. The native lower call can release its frame before running this check. -/
-theorem TerminalFrame.budget_pairedSourceCheck (p : EstimatorParams) (rounds N : ℕ)
-    {y : α → ℕ} (hf : ComputableInSpace f enc encTerminalFrame B)
+/-- Test the selected end of a paired move using only replayed registers and the live cursor. -/
+theorem TerminalFrame.budget_pairedSourceGuard (p : EstimatorParams) (rounds N : ℕ)
+    (hf : ComputableInSpace f enc encTerminalFrame B)
     (hp : ComputableInSpace parent enc encContext B)
-    (hx : ComputableInSpace x enc encNat B) (hy : ComputableInSpace y enc encNat B) :
-    ComputableInSpace (fun a => (f a).pairedSourceCheck p rounds N (parent a) (x a) (y a))
-      enc encBool B := by
+    (hb : ComputableInSpace forward enc encBool B) (hx : ComputableInSpace x enc encNat B) :
+    ComputableInSpace (fun a =>
+      (f a).pairedSourceGuard p rounds N (parent a) (forward a) (x a)) enc encBool B := by
   have hs := TerminalFrame.budget_sourceOwner p rounds N hf hp
   have howner := budget_optionGetD (⟨0, 0, none⟩, emptyRow m) hs
   have hr := howner.snd'
@@ -3538,18 +3762,22 @@ theorem TerminalFrame.budget_pairedSourceCheck (p : EstimatorParams) (rounds N :
   have hd := budget_comp_linear KeptVisitInput.slack_space hq
   have hD := budget_descOfNat m (budget_const N) hd (encKeptVisitInput_ordinal_budget hq)
   have hleft := TerminalFrame.budget_sourceFirstRead p rounds N hf hp
-  have hcall := budget_optionGetD ⟨(emptyRow m).task, 0, default, 0⟩ hleft
-  have hcheck := Desc.budget_pairedSourcePass p hD (encRow_task_budget hr) hM hd
-    (rowContribution_slack hr) (encContext_modulus_budget howner.fst')
-    (encRow_environment_budget hr) hcall hx hy (encContext_roof_budget howner.fst')
-  refine (budget_ite (budget_optionIsSome hleft) hcheck (budget_const false)).of_enc_eq ?_
+  have hcall := budget_optionGetD (emptyRowCall m) hleft
+  have hP := encContext_modulus_budget howner.fst'
+  have hsource := budget_boolAnd (budget_natLt hx hP)
+    (Desc.budget_productVisitSource p hD (encRow_task_budget hr) hM hd
+      (rowContribution_slack hr) hP (encRow_environment_budget hr) hx
+      (encContext_roof_budget howner.fst'))
+  have hmid := budget_acceptsMidpoint hcall hP hx
+  refine (budget_ite (budget_optionIsSome hleft) (budget_ite hb hsource hmid)
+    (budget_const false)).of_enc_eq ?_
   intro a
   cases h : (f a).sourceOwner p rounds N (parent a) with
-  | none => simp [pairedSourceCheck, sourceFirstRead, h]
+  | none => simp [pairedSourceGuard, sourceFirstRead, h]
   | some d =>
     obtain ⟨owner, r⟩ := d
     cases hrow : owner.firstRead p rounds N <;>
-      simp [pairedSourceCheck, sourceFirstRead, h, hrow, Row.slack, KeptVisitInput.slack]
+      simp [pairedSourceGuard, sourceFirstRead, h, hrow, Row.slack, KeptVisitInput.slack]
 
 end SourceSpace
 
@@ -7794,6 +8022,54 @@ theorem saved_charge :
   rw [he, Nat.add_mul, Nat.add_mul, Nat.mul_assoc 7, Nat.mul_assoc 12]
   dsimp only [b, i, j, E]
   omega
+
+/-- After replaying the enclosing product record, its forward traversal step uses the paired
+source controller. The recorded incoming port is the expected return port of that controller. -/
+theorem step_paired (M : PairedRowMotion m K) (o : ExactOrigin) (ts : List (Option (Fin K)))
+    (i : Fin K) (x : ℕ)
+    {f : TerminalFrame} {owner : Context m} (hf : o.stack[ts.length]? = some f)
+    (ho : TerminalFrame.replay p rounds N root (o.stack.drop (ts.length + 1)) = some owner) :
+    (graph p rounds N root M.left M.back F a).step (x, .source o (some i :: ts)) =
+      let r := f.pairedSourceMotion p rounds N owner M true i x
+      if r.1 then some (r.2, atSource o ts) else none := by
+  change (enter p rounds N root M.left o ts.length (some i) x).map _ = _
+  have hx : enter p rounds N root M.left o ts.length (some i) x =
+      f.pairedSourceTarget p rounds N owner M true i x := by
+    apply Option.ext
+    intro y
+    rw [f.pairedSourceTarget_forward]
+    simp only [enter, focus, hf, ho, bind, Option.bind_some, Option.bind_eq_some_iff,
+      ite_eq_iff, Option.some.injEq, reduceCtorEq, and_false, or_false]
+    constructor
+    · rintro ⟨⟨token, z⟩, h, rfl, rfl⟩
+      exact h
+    · intro h
+      exact ⟨(some i, y), h, rfl, rfl⟩
+  rw [hx, TerminalFrame.pairedSourceMotion]
+  cases f.pairedSourceTarget p rounds N owner M true i x <;> rfl
+
+/-- A predecessor query with a proposed incoming port uses the backward paired controller.
+A different returned outgoing port leaves the cursor at the queried vertex. -/
+theorem pre_paired (M : PairedRowMotion m K) (o : ExactOrigin) (ts : List (Option (Fin K)))
+    (i : Fin K) (y : ℕ)
+    {f : TerminalFrame} {owner : Context m} (hf : o.stack[ts.length]? = some f)
+    (ho : TerminalFrame.replay p rounds N root (o.stack.drop (ts.length + 1)) = some owner) :
+    (graph p rounds N root M.left M.back F a).pre (y, atSource o ts) (.entry (some i)) =
+      let r := f.pairedSourceMotion p rounds N owner M false i y
+      if r.1 then some (r.2, .source o (some i :: ts)) else none := by
+  change (sourcePart (atSource o ts)).bind (fun (q, ls) =>
+    (recover p rounds N root M.back q ls.length (some i) y).map
+      (fun x => (x, Node.source q (some i :: ls)))) = _
+  rw [sourcePart_atSource, Option.bind_some]
+  have hx : recover p rounds N root M.back o ts.length (some i) y =
+      f.pairedSourceTarget p rounds N owner M false i y := by
+    apply Option.ext
+    intro x
+    rw [f.pairedSourceTarget_backward]
+    simp [recover, focus, hf, ho]
+  change (recover p rounds N root M.back o ts.length (some i) y).map _ = _
+  rw [hx, TerminalFrame.pairedSourceMotion]
+  cases f.pairedSourceTarget p rounds N owner M false i y <;> rfl
 
 end SourceTour
 

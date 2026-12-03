@@ -1562,3 +1562,47 @@ example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a 
       reply (.pre inner (.entry (some 2))) 1 = (some (.inr outer), 0) ∧
       reply (.pre inner (.entry (some 0))) 1 = (none, 1) := by
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+open ForwardTerminal Turing.MultiTapeTM in
+-- The wrong incoming port lands at source 2 with outgoing port 1. Undoing with that
+-- port restores vertex 1, whereas the requested port 0 would land at vertex 2.
+example :
+    let p : EstimatorParams := { params with walk := 0 }
+    let τ : RowTaskData 3 := { storedBin with kind := .score 2 }
+    let D : Desc 3 := { descriptor 3 0 0 with kind := .product, right := 1 }
+    let root : Context 3 := ⟨11, p.roof, some ⟨τ, env, ⟨3, 0, 0⟩⟩⟩
+    let f : TerminalFrame := ⟨0, D.toNat 2 2⟩
+    let move (forward : Bool) (i : Fin 3) (x : ℕ) : Option (Fin 3 × ℕ) :=
+      if forward then
+        if i = 0 ∧ x = 0 then some (2, 1)
+        else if i = 1 ∧ x = 2 then some (1, 1)
+        else if i = 0 ∧ x = 2 then some (0, 2) else none
+      else
+        if i = 2 ∧ x = 1 then some (0, 0)
+        else if i = 1 ∧ x = 1 then some (1, 2)
+        else if i = 0 ∧ x = 2 then some (0, 2) else none
+    ∃ M : PairedRowMotion 3 3, (∀ row, M.move row = move) ∧
+      let k := ProductVisit.matchingProc 3 false (!·)
+      ((k.script 2).run (f.pairedSourceOracle p 3 2 root M true 0) 0 = (true, 1)) ∧
+        ((k.script 0).run (f.pairedSourceOracle p 3 2 root M false 2) 1 = (true, 0)) ∧
+        ((k.script 0).run (f.pairedSourceOracle p 3 2 root M false 1) 1 = (false, 1)) := by
+  intro p τ D root f move
+  have inv : ∀ b i j x y, move b i x = some (j, y) ↔ move (!b) j y = some (i, x) := by
+    intro b i j x y
+    cases b <;> fin_cases i <;> fin_cases j <;> simp [move, Fin.isValue]
+    all_goals grind
+  let M : PairedRowMotion 3 3 := ⟨fun _ => move, fun _ => inv⟩
+  have hpresent : (f.sourceFirstRead p 3 2 root).isSome = true := by decide
+  obtain ⟨row, hrow⟩ := Option.isSome_iff_exists.mp hpresent
+  have hsource : f.pairedSourceGuard p 3 2 root true 0 = true := by decide
+  have hmid : f.pairedSourceGuard p 3 2 root false 1 = true := by decide
+  refine ⟨M, fun _ => rfl, ?_, ?_, ?_⟩ <;>
+    rw [TerminalFrame.pairedSourceOracle, ProductVisit.run_matchingProc] <;>
+    simp only [hrow, Option.bind_some, hsource, hmid, M, Bool.not_true, Bool.not_false, ↓reduceIte]
+  · have hm : move true 0 0 = some (2, 1) := rfl
+    simp [hm, hmid]
+  · have hm : move false 2 1 = some (0, 0) := rfl
+    simp [hm, hsource]
+  · have hm : move false 1 1 = some (1, 2) := rfl
+    have hu : move true 1 2 = some (1, 1) := rfl
+    simp [hm, hu]
