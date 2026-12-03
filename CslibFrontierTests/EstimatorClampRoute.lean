@@ -7,6 +7,7 @@ Authors: Christian Reitwiessner
 module
 
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ForwardTerminal
+import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowOutputProc
 
 /-! # Clamped row replay at the first producing group -/
 
@@ -38,3 +39,21 @@ example :
       ask false 1 10 = finalRankRoute true 10 ∧
         ask true 1 10 = clampedReadRoute (some 1) ⟨0, 10⟩ true := by
   simp [finalRankAsk, IndexedDigitOffset.decodeRequest_ofRequest]
+
+open Cslib.StreamArithmetic Cslib.StreamArithmetic.NumExpr in
+-- A late score place is preserved. The coordinate leaves keep the ordinal and the
+-- second signal, and the rank leaf enters the common padded rank.
+example :
+    let leaf (i : RowOutputInput) : Option (Route 3) :=
+      let e : NumExpr RowOutputInput := .leaf i
+      let child : e.OperandCall := ⟨⟨.main e, e.main_mem_nodes⟩, false, 95⟩
+      match rowOutputAsk 17 (some child) with
+      | .inl _ => none
+      | .inr route => some route
+    let expr := unitRowExpr 8 .auxiliary
+    let root := rowOutputRoot expr 17 95
+    leaf .first = some (clampedReadRoute (some 17) ⟨0, 95⟩ true) ∧
+      leaf .second = some (clampedReadRoute (some 17) ⟨1, 95⟩ true) ∧
+        leaf .rank = some (finalRankRoute false 95) ∧ root.numeric.place = 95 ∧
+          root.numeric.Legal root.numeric.cap (gapBound expr) := by
+  exact ⟨rfl, rfl, rfl, rfl, rowOutputRoot_legal _ _ _⟩

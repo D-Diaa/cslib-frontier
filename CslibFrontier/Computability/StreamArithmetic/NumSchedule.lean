@@ -387,8 +387,17 @@ theorem depth_lt_of_step_rank_lt {p : e.ScheduleContext} {n : e.ScheduledNode}
       n.val.clock p.place p.outer + n.val.depth * G ≤ B
 
 /-- Start an expression at a digit place with outer place zero and an explicit unary cap. -/
-def root (e : NumExpr ι) (cap place : ℕ) : e.ScheduleContext :=
+@[expose] def root (e : NumExpr ι) (cap place : ℕ) : e.ScheduleContext :=
   ⟨cap, some ⟨.main e, e.main_mem_nodes⟩, place, 0⟩
+
+/-- Add the expression's fixed lookahead to a unary input place. -/
+theorem budget_rootCap (e : NumExpr ι) {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
+    {place : α → ℕ} (h : ComputableInSpace place enc encUnary S) :
+    ComputableInSpace (fun x => place x + e.height * gapBound e) enc encUnary S :=
+  (budget_bitsAppend (budget_bitsReplicate true h)
+    (budget_const (List.replicate (e.height * gapBound e) true))).of_enc_eq
+    (encC := encUnary) fun a => by
+      simp only [encUnary_apply, encBits_apply, List.replicate_add]
 
 /-- Construct the root in the caller's budget from its unary cap and binary place. -/
 theorem budget_root (e : NumExpr ι) {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
@@ -405,6 +414,19 @@ theorem root_legal (e : NumExpr ι) {cap place : ℕ}
   have he : (⟨.main e, e.main_mem_nodes⟩ : e.ScheduledNode) = n := Option.some.inj hn
   subst n
   exact h
+
+/-- The unclipped node's clock pays for its saved frame. At a routed operand, the
+child's clock and place use at most the caller's clock and its fixed lookahead. -/
+theorem saved_call_clock {p : e.ScheduleContext} {n : e.ScheduledNode}
+    {r : e.OperandCall} {z : (proc n).Z} (ht : p.place ≤ p.cap) (hk : p.outer ≤ p.cap)
+    (hs : (proc n).Saves p z (some r)) :
+    let caller : NumCtx ι := ⟨n.val, p.place, p.outer⟩
+    let child := r.context caller
+    ((proc n).enc z).length + 64 * child.clock ≤ n.val.slack + 64 * caller.clock ∧
+      max child.place child.clock ≤ caller.clock + n.val.gap := by
+  change (ScheduledNode.proc n).Saves (parameters p) z (some r) at hs
+  rw [parameters, min_eq_left ht, min_eq_left hk] at hs
+  exact (ScheduledNode.saves_some hs).2
 
 private theorem saved_context {p : e.ScheduleContext} {n : e.ScheduledNode} {B G : ℕ}
     {q : Option e.OperandCall} {z : (proc n).Z}
@@ -721,11 +743,7 @@ private theorem computableInSpace_run_tagged {α σ : Type}
       encA (encPair encDig encS) fun a => S a + W a + Nat.log2 (encA a).length := by
   let extra := e.height * gapBound e
   let I a : e.ScheduleContext := ⟨t a + extra, none, 0, 0⟩
-  have hcap : ComputableInSpace (fun a => t a + extra) encA encUnary
-      fun a => Nat.log2 (encA a).length :=
-    (budget_bitsAppend (budget_bitsReplicate true ht)
-      (budget_const (List.replicate extra true))).of_enc_eq (encC := encUnary) fun a => by
-        simp only [encUnary_apply, encBits_apply, List.replicate_add]
+  have hcap := ScheduleContext.budget_rootCap e ht
   have hi := encScheduleContext_mk_budget e hcap (budget_const none)
     (budget_const 0) (budget_const 0)
   let root : e.ScheduledNode := ⟨.main e, e.main_mem_nodes⟩
