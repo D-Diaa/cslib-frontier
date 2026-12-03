@@ -543,6 +543,21 @@ example :
       (unpop f 6).isNone ∧ (unpop f 11).isNone ∧ (unpop { f with groupLag := 2 } 7).isNone := by
   decide
 
+-- At a group boundary, the next record uses the next group's descriptor count.
+-- Going backwards from that record recovers the last descriptor of the preceding group.
+open ForwardTerminal in
+example :
+    let q : KeptVisitInput := ⟨3, 1, 0⟩
+    let small : TerminalFrame := ⟨0, descCount 3 0 2 1 - 1⟩
+    let large : TerminalFrame := ⟨1, descCount 3 0 2 2 - 1⟩
+    TerminalFrame.firstCandidate 3 0 2 q true = .ask ⟨0, 0⟩ ∧
+      TerminalFrame.firstCandidate 3 0 2 q false = .ask large ∧
+      TerminalFrame.nextCandidate 3 0 2 q true small = .ask ⟨1, 0⟩ ∧
+      TerminalFrame.nextCandidate 3 0 2 q false ⟨1, 0⟩ = .ask small ∧
+      TerminalFrame.nextCandidate 3 0 2 q true large = .exit ∧
+      TerminalFrame.nextCandidate 3 0 2 q false ⟨0, 0⟩ = .exit := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 -- A reconstructible copy child at clock zero must reject before any list visits.
 example :
     let D := { copyActionDescriptor with sign := false }

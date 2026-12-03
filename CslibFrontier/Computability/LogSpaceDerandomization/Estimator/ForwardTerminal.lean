@@ -1460,6 +1460,7 @@ structure TerminalFrame where
   groupLag : ℕ
   /-- Number of the descriptor within the selected group. -/
   descriptor : ℕ
+  deriving DecidableEq
 
 /-- Frame the binary group lag before the binary descriptor number. -/
 enc_structure encTerminalFrame : TerminalFrame where
@@ -1468,6 +1469,185 @@ enc_structure encTerminalFrame : TerminalFrame where
 /-- The selected group's slack uses the caller's clock and its relative group address. -/
 def TerminalFrame.slack (f : TerminalFrame) (q : KeptVisitInput) : ℕ :=
   dyadicSlack (groups q.budget) (q.producingGroup - f.groupLag)
+
+private def TerminalFrame.count (m walk N : ℕ) (q : KeptVisitInput) (lag : ℕ) : ℕ :=
+  descCount m walk N ((TerminalFrame.mk lag 0).slack q)
+
+private theorem TerminalFrame.count_pos (m walk N : ℕ) (q : KeptVisitInput)
+    (lag : ℕ) (hN : 0 < N) : 0 < count m walk N q lag := by
+  have hd := dyadicSlack_pos (groups q.budget) (q.producingGroup - lag)
+  unfold count slack descCount kindCount
+  positivity
+
+private def TerminalFrame.block (m walk N : ℕ) (q : KeptVisitInput)
+    (lag : ℕ) : List TerminalFrame :=
+  (List.range (count m walk N q lag)).map (TerminalFrame.mk lag)
+
+/-- All syntactic predecessors of a completion, ordered by group lag and then descriptor
+number. The reverse test rejects those that do not reconstruct a valid terminal move. -/
+def TerminalFrame.candidates (m walk N : ℕ) (q : KeptVisitInput) : List TerminalFrame :=
+  (List.range (q.producingGroup + 1)).flatMap (block m walk N q)
+
+/-- Membership checks only the relative group and that group's descriptor bound. -/
+theorem TerminalFrame.mem_candidates {m walk N : ℕ} {q : KeptVisitInput} {f : TerminalFrame} :
+    f ∈ candidates m walk N q ↔
+      f.groupLag ≤ q.producingGroup ∧ f.descriptor < descCount m walk N (f.slack q) := by
+  obtain ⟨lag, i⟩ := f
+  simp [candidates, block, List.mem_flatMap, List.mem_map, count, slack, and_left_comm]
+
+private def TerminalFrame.enterBlock (m walk N : ℕ) (q : KeptVisitInput)
+    (forward : Bool) (lag : ℕ) : Tour.Sub TerminalFrame :=
+  let n := count m walk N q lag
+  Tour.atOrExit n (TerminalFrame.mk lag) (if forward then 0 else n - 1)
+
+/-- Start at the first or last group, computing its descriptor bound on demand. -/
+def TerminalFrame.firstCandidate (m walk N : ℕ) (q : KeptVisitInput)
+    (forward : Bool) : Tour.Sub TerminalFrame :=
+  enterBlock m walk N q forward (if forward then 0 else q.producingGroup)
+
+/-- Advance within the current group, or compute the neighboring group's first candidate in
+the traversal direction. The caller supplies a candidate in the current enumeration. -/
+def TerminalFrame.nextCandidate (m walk N : ℕ) (q : KeptVisitInput)
+    (forward : Bool) (f : TerminalFrame) : Tour.Sub TerminalFrame :=
+  if forward then
+    if f.descriptor + 1 < count m walk N q f.groupLag then
+      .ask ⟨f.groupLag, f.descriptor + 1⟩
+    else if f.groupLag < q.producingGroup then
+      enterBlock m walk N q true (f.groupLag + 1)
+    else .exit
+  else if 0 < f.descriptor then .ask ⟨f.groupLag, f.descriptor - 1⟩
+  else if 0 < f.groupLag then enterBlock m walk N q false (f.groupLag - 1)
+  else .exit
+
+private theorem TerminalFrame.go_enterBlock (m walk N : ℕ) (q : KeptVisitInput)
+    (forward : Bool) (lag : ℕ) :
+    Tour.go (if forward then block m walk N q lag else (block m walk N q lag).reverse) =
+      enterBlock m walk N q forward lag := by
+  cases forward
+  · exact Tour.go_reverse_map_range _ _
+  · exact Tour.go_map_range _ _
+
+private theorem TerminalFrame.block_ne_nil (m walk N : ℕ) (q : KeptVisitInput)
+    (lag : ℕ) (hN : 0 < N) : block m walk N q lag ≠ [] := by
+  simpa [block, Nat.ne_of_gt] using (count_pos m walk N q lag hN).ne'
+
+private theorem TerminalFrame.go_append {u v : List TerminalFrame} (h : u ≠ []) :
+    Tour.go (u ++ v) = Tour.go u := by
+  cases u with
+  | nil => exact (h rfl).elim
+  | cons => rfl
+
+/-- The compact entry agrees with the head of the ordered predecessor specification. -/
+theorem TerminalFrame.firstCandidate_spec (m walk N : ℕ) (q : KeptVisitInput)
+    (forward : Bool) (hN : 0 < N) :
+    Tour.go (if forward then candidates m walk N q else (candidates m walk N q).reverse) =
+      firstCandidate m walk N q forward := by
+  cases forward
+  · simp only [candidates, List.range_succ, List.flatMap_append, List.flatMap_cons,
+      List.flatMap_nil, List.append_nil, List.reverse_append, firstCandidate,
+      Bool.false_eq_true, ↓reduceIte]
+    rw [go_append (by simpa using block_ne_nil m walk N q q.producingGroup hN)]
+    exact go_enterBlock m walk N q false q.producingGroup
+  · simp only [candidates, List.range_succ_eq_map, List.flatMap_cons, firstCandidate,
+      ↓reduceIte]
+    rw [go_append (block_ne_nil m walk N q 0 hN)]
+    exact go_enterBlock m walk N q true 0
+
+private theorem TerminalFrame.go_after_block {f : TerminalFrame} {u b v : List TerminalFrame}
+    (hu : f ∉ u) (hb : f ∈ b) :
+    Tour.go (Tour.after f (u ++ b ++ v)) =
+      match Tour.go (Tour.after f b) with
+      | .exit => Tour.go v
+      | step => step := by
+  induction u with
+  | cons a u ih =>
+    rw [List.mem_cons, not_or] at hu
+    simpa only [List.cons_append, Tour.after, ite_eq_right (Ne.symm hu.1)] using ih hu.2
+  | nil =>
+    simp only [List.nil_append]
+    induction b with
+    | nil => simp at hb
+    | cons a b ih =>
+      by_cases he : a = f
+      · simp only [List.cons_append, Tour.after, ite_eq_left he]
+        cases b <;> rfl
+      · simp only [List.cons_append, Tour.after, ite_eq_right he]
+        exact ih ((List.mem_cons.mp hb).resolve_left (Ne.symm he))
+
+private theorem TerminalFrame.mem_blocks {m walk N : ℕ} {q : KeptVisitInput}
+    {f : TerminalFrame} {lags : List ℕ}
+    (h : f ∈ lags.flatMap (block m walk N q)) : f.groupLag ∈ lags := by
+  obtain ⟨lag, hlag, hi⟩ := List.mem_flatMap.mp h
+  obtain ⟨i, _, rfl⟩ := List.mem_map.mp hi
+  exact hlag
+
+private theorem TerminalFrame.go_adjacent (m walk N : ℕ) (q : KeptVisitInput)
+    (lag : ℕ) (hN : 0 < N) :
+    Tour.go ((List.range' (lag + 1) (q.producingGroup - lag)).flatMap (block m walk N q)) =
+      if lag < q.producingGroup then enterBlock m walk N q true (lag + 1) else .exit := by
+  cases hd : q.producingGroup - lag with
+  | zero =>
+    rw [ite_eq_right (by omega)]
+    rfl
+  | succ n =>
+    rw [ite_eq_left (by omega), List.range'_succ, List.flatMap_cons,
+      go_append (block_ne_nil m walk N q (lag + 1) hN)]
+    exact go_enterBlock m walk N q true (lag + 1)
+
+private theorem TerminalFrame.go_previous (m walk N : ℕ) (q : KeptVisitInput)
+    (lag : ℕ) (hN : 0 < N) :
+    Tour.go (((List.range lag).flatMap (block m walk N q)).reverse) =
+      if 0 < lag then enterBlock m walk N q false (lag - 1) else .exit := by
+  cases lag with
+  | zero => rfl
+  | succ n =>
+    simp only [Nat.succ_pos', ↓reduceIte, Nat.add_sub_cancel, List.range_succ, List.flatMap_append,
+      List.flatMap_cons, List.flatMap_nil, List.append_nil, List.reverse_append]
+    rw [go_append (by simpa using block_ne_nil m walk N q n hN)]
+    exact go_enterBlock m walk N q false n
+
+/-- Each compact advance agrees with the remainder of the chosen traversal order. -/
+theorem TerminalFrame.nextCandidate_spec (m walk N : ℕ) (q : KeptVisitInput)
+    (forward : Bool) (f : TerminalFrame) (hN : 0 < N) (hf : f ∈ candidates m walk N q) :
+    Tour.go (Tour.after f
+      (if forward then candidates m walk N q else (candidates m walk N q).reverse)) =
+      nextCandidate m walk N q forward f := by
+  cases f with
+  | mk lag i =>
+    obtain ⟨hl, hi⟩ := mem_candidates.mp hf
+    change lag ≤ q.producingGroup at hl
+    change i < count m walk N q lag at hi
+    let before := (List.range lag).flatMap (block m walk N q)
+    let rest := (List.range' (lag + 1) (q.producingGroup - lag)).flatMap (block m walk N q)
+    let middle := block m walk N q lag
+    have hc : candidates m walk N q = before ++ middle ++ rest := by
+      have hlen : q.producingGroup + 1 = lag + 1 + (q.producingGroup - lag) := by omega
+      simp only [candidates, hlen, List.range_add, ← List.range'_eq_map_range,
+        List.range_succ, List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+        before, middle, rest]
+    have hb : (⟨lag, i⟩ : TerminalFrame) ∈ middle :=
+      List.mem_map.mpr ⟨i, List.mem_range.mpr hi, rfl⟩
+    have hpre : (⟨lag, i⟩ : TerminalFrame) ∉ before := fun h =>
+      (Nat.lt_irrefl lag) (List.mem_range.mp (mem_blocks h))
+    have hrest : (⟨lag, i⟩ : TerminalFrame) ∉ rest.reverse := by
+      intro h
+      obtain ⟨j, _, hj⟩ := List.mem_range'.mp (mem_blocks (List.mem_reverse.mp h))
+      change lag = lag + 1 + 1 * j at hj
+      omega
+    have hstep := Tour.go_after_map_range (TerminalFrame.mk lag)
+      (fun a _ b _ he => congrArg TerminalFrame.descriptor he) hi forward
+    cases forward
+    · simp only [Bool.false_eq_true, ↓reduceIte, hc, List.reverse_append, ← List.append_assoc,
+        nextCandidate]
+      rw [go_after_block hrest (List.mem_reverse.mpr hb)]
+      rw [show Tour.go (Tour.after ⟨lag, i⟩ middle.reverse) = _ from hstep,
+        show Tour.go before.reverse = _ from go_previous m walk N q lag hN]
+      by_cases h : 0 < i <;> simp [h]
+    · simp only [↓reduceIte, hc, nextCandidate]
+      rw [go_after_block hpre hb]
+      rw [show Tour.go (Tour.after ⟨lag, i⟩ middle) = _ from hstep,
+        show Tour.go rest = _ from go_adjacent m walk N q lag hN]
+      by_cases h : i + 1 < count m walk N q lag <;> simp [Tour.atOrExit, h]
 
 private def TerminalFrame.ownerRow (f : TerminalFrame) (r : Row m) : Row m :=
   { r with query := ⟨r.query.budget, r.query.producingGroup - f.groupLag, f.descriptor⟩ }
@@ -1526,26 +1706,23 @@ private theorem TerminalFrame.read_spec (p : EstimatorParams) (rounds N : ℕ)
         (κ.terminalRequest (K := 0)) (r := owner) rfl ht⟩
   · simp at ht
 
-/-- A present terminal record consumes at least its selected group's slack. Its encoding
-and a stack delimiter are charged to that slack, including when a predecessor guesses it. -/
-theorem TerminalFrame.read_charge (p : EstimatorParams) (rounds N : ℕ) :
-    ∃ C : ℕ, ∀ {f : TerminalFrame} {c : Context m} {r : Row m} {t : Desc.TerminalReadCall m},
-      c.row = some r → c.ValidGroup → f.read p rounds N c = some t →
-      t.row.clock + f.slack r.query ≤ r.query.budget ∧
-        (encTerminalFrame f).length + 1 ≤ C * f.slack r.query := by
-  let a := 80 * p.walk + 2 * N + kindCount m + 2
-  refine ⟨2 * a + 4, fun {f c r t} hr hgroup ht => ?_⟩
-  obtain ⟨hl, hi, hdrop⟩ := read_spec p rounds N hr ht
-  refine ⟨hdrop, ?_⟩
-  let d := f.slack r.query
+/-- A candidate and its stack delimiter fit within its selected group's slack, including
+candidates that the inverse test later rejects. -/
+theorem TerminalFrame.candidate_charge (m walk N : ℕ) :
+    ∃ C : ℕ, ∀ {f : TerminalFrame} {q : KeptVisitInput},
+      q.producingGroup < groups q.budget → f ∈ candidates m walk N q →
+      (encTerminalFrame f).length + 1 ≤ C * f.slack q := by
+  let a := 80 * walk + 2 * N + kindCount m + 2
+  refine ⟨2 * a + 4, fun {f q} hg hf => ?_⟩
+  obtain ⟨hl, hi⟩ := mem_candidates.mp hf
+  let d := f.slack q
   have hd : 0 < d := dyadicSlack_pos _ _
-  have hg := hgroup r (Option.mem_def.mpr hr)
   have hLag : f.groupLag ≤ d := by
-    have hle : f.groupLag ≤ groups r.query.budget - (r.query.producingGroup - f.groupLag + 1) :=
+    have hle : f.groupLag ≤ groups q.budget - (q.producingGroup - f.groupLag + 1) :=
       by omega
     exact Nat.lt_two_pow_self.le.trans (Nat.pow_le_pow_right (by decide) hle)
   have hDesc : (encNat f.descriptor).length ≤ a * d + a :=
-    length_encNat_le_of_lt_two_pow (hi.trans_le (descCount_le m p.walk N d))
+    length_encNat_le_of_lt_two_pow (hi.trans_le (descCount_le m walk N d))
   have hLen := length_encNat_le_self f.groupLag
   have ha : a ≤ a * d := Nat.le_mul_of_pos_right _ hd
   simp only [encTerminalFrame_apply, encTerminalFrameFields, length_encPair,
@@ -1553,6 +1730,19 @@ theorem TerminalFrame.read_charge (p : EstimatorParams) (rounds N : ℕ) :
   change (encNat f.groupLag).length + (encNat f.groupLag).length + 1 +
     (encNat f.descriptor).length + 1 ≤ a * d + a * d + 4 * d
   omega
+
+
+/-- A present terminal record consumes at least its selected group's slack. Its encoding
+and a stack delimiter are charged to that slack, including when a predecessor guesses it. -/
+theorem TerminalFrame.read_charge (p : EstimatorParams) (rounds N : ℕ) :
+    ∃ C : ℕ, ∀ {f : TerminalFrame} {c : Context m} {r : Row m} {t : Desc.TerminalReadCall m},
+      c.row = some r → c.ValidGroup → f.read p rounds N c = some t →
+      t.row.clock + f.slack r.query ≤ r.query.budget ∧
+        (encTerminalFrame f).length + 1 ≤ C * f.slack r.query := by
+  obtain ⟨C, hC⟩ := candidate_charge m p.walk N
+  refine ⟨C, fun {f c r t} hr hgroup ht => ?_⟩
+  obtain ⟨hl, hi, hdrop⟩ := read_spec p rounds N hr ht
+  exact ⟨hdrop, hC (hgroup r (Option.mem_def.mpr hr)) (mem_candidates.mpr ⟨hl, hi⟩)⟩
 
 
 private def TerminalFrame.replayStep (p : EstimatorParams) (rounds N : ℕ) (f : TerminalFrame)
@@ -1609,6 +1799,22 @@ theorem TerminalFrame.popStack_eq_some_iff (p : EstimatorParams) (rounds N : ℕ
       cases he
       simp only [popStack, hparent, bind, Option.bind_some,
         (f.pop_eq_some_iff_unpop p rounds N parent).mpr hz]
+
+/-- Every successful completion inverse uses a record in the surviving row's enumeration. -/
+theorem TerminalFrame.unpopStack_mem_candidates
+    (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    {older : List TerminalFrame} {f : TerminalFrame} {x y : ℕ} {frames : List TerminalFrame}
+    (h : unpopStack p rounds N root older f y = some (x, frames)) :
+    ∃ parent row, replay p rounds N root older = some parent ∧ parent.row = some row ∧
+      f ∈ candidates m p.walk N row.query := by
+  obtain ⟨parent, hp, hn⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨z, hz, _⟩ := Option.bind_eq_some_iff.mp hn
+  obtain ⟨call, ht, _⟩ := Option.bind_eq_some_iff.mp hz
+  cases hr : parent.row with
+  | none => simp [read, owner, hr] at ht
+  | some row =>
+    obtain ⟨hl, hi, _⟩ := read_spec p rounds N hr ht
+    exact ⟨parent, row, hp, hr, mem_candidates.mpr ⟨hl, hi⟩⟩
 
 /-- All records on a successfully replayed chain are charged to the total drop in table
 clock. The charge includes the framing of every entry in the encoded list. -/
@@ -1947,6 +2153,68 @@ theorem endpointCheck_inSpace (p : EstimatorParams) (rounds N : ℕ) :
   | row a => cases a <;> rfl
   | descriptor | kept | retention | candidate | compare | visit => rfl
 
+private theorem TerminalFrame.budget_count (m walk N : ℕ)
+    {q : α → KeptVisitInput} {lag : α → ℕ}
+    (hq : ComputableInSpace q enc encKeptVisitInput B)
+    (hlag : ComputableInSpace lag enc encNat B) :
+    ComputableInSpace (fun x => count m walk N (q x) (lag x)) enc encNat B := by
+  let hclock := encKeptVisitInput_budget_budget hq
+  let hj := budget_natSub (encKeptVisitInput_producingGroup_budget hq) hlag
+  have hslack : (fun x => dyadicSlack (groups (q x).budget) ((q x).producingGroup - lag x)) ≼
+      B := by
+    have hlen := hclock.length_le
+    simp only [encUnary_apply, List.length_replicate] at hlen
+    exact (BigOLe.of_le fun _ => dyadicSlack_groups_le _ _).trans (hlen.add (.const 1 _))
+  exact budget_descCount m walk N (budget_groupSlack (budget_unaryToNat hclock) hj) hslack
+
+private theorem TerminalFrame.budget_enterBlock (m walk N : ℕ)
+    {q : α → KeptVisitInput} {lag : α → ℕ} {b : α → Bool}
+    (hq : ComputableInSpace q enc encKeptVisitInput B)
+    (hlag : ComputableInSpace lag enc encNat B)
+    (hb : ComputableInSpace b enc encBool B) :
+    ComputableInSpace (fun x => enterBlock m walk N (q x) (b x) (lag x))
+      enc (Tour.encSub encTerminalFrame) B := by
+  let hn := budget_count m walk N hq hlag
+  let hi := budget_ite hb (budget_const 0) (budget_natSub hn (budget_const 1))
+  exact budget_iteProp (budget_natLt hi hn)
+    (Tour.budget_subCandidate (budget_const false) (encTerminalFrame_mk_budget hlag hi))
+    (budget_const Tour.Sub.exit)
+
+/-- Starting the search uses workspace linear in the caller's row and direction registers. -/
+theorem TerminalFrame.budget_firstCandidate (m walk N : ℕ)
+    {q : α → KeptVisitInput} {b : α → Bool}
+    (hq : ComputableInSpace q enc encKeptVisitInput B)
+    (hb : ComputableInSpace b enc encBool B) :
+    ComputableInSpace (fun x => firstCandidate m walk N (q x) (b x))
+      enc (Tour.encSub encTerminalFrame) B :=
+  budget_enterBlock m walk N hq
+    (budget_ite hb (budget_const 0) (encKeptVisitInput_producingGroup_budget hq)) hb
+
+/-- Each advance computes only the relevant group's count and one binary record. -/
+theorem TerminalFrame.budget_nextCandidate (m walk N : ℕ)
+    {q : α → KeptVisitInput} {b : α → Bool} {f : α → TerminalFrame}
+    (hq : ComputableInSpace q enc encKeptVisitInput B)
+    (hb : ComputableInSpace b enc encBool B)
+    (hf : ComputableInSpace f enc encTerminalFrame B) :
+    ComputableInSpace (fun x => nextCandidate m walk N (q x) (b x) (f x))
+      enc (Tour.encSub encTerminalFrame) B := by
+  let hlag := encTerminalFrame_groupLag_budget hf
+  let hi := encTerminalFrame_descriptor_budget hf
+  let hnext := budget_natSucc hi
+  let hprev := budget_natSub hi (budget_const 1)
+  let hexit := budget_const (encIn := enc) (encB := Tour.encSub encTerminalFrame)
+    (Bs := B) Tour.Sub.exit
+  exact budget_ite hb
+    (budget_iteProp (budget_natLt hnext (budget_count m walk N hq hlag))
+      (Tour.budget_subCandidate (budget_const false) (encTerminalFrame_mk_budget hlag hnext))
+      (budget_iteProp (budget_natLt hlag (encKeptVisitInput_producingGroup_budget hq))
+        (budget_enterBlock m walk N hq (budget_natSucc hlag) (budget_const true)) hexit))
+    (budget_iteProp (budget_natLt (budget_const 0) hi)
+      (Tour.budget_subCandidate (budget_const false) (encTerminalFrame_mk_budget hlag hprev))
+      (budget_iteProp (budget_natLt (budget_const 0) hlag)
+        (budget_enterBlock m walk N hq (budget_natSub hlag (budget_const 1))
+          (budget_const false)) hexit))
+
 private theorem TerminalFrame.budget_owner (p : EstimatorParams) (N : ℕ)
     {f : α → TerminalFrame} {c : α → Context m}
     (hf : ComputableInSpace f enc encTerminalFrame B)
@@ -1960,12 +2228,7 @@ private theorem TerminalFrame.budget_owner (p : EstimatorParams) (N : ℕ)
   let hlag := encTerminalFrame_groupLag_budget hf
   let hindex := encTerminalFrame_descriptor_budget hf
   let hj := budget_natSub hgroup hlag
-  let hd := budget_groupSlack (budget_unaryToNat hclock) hj
-  have hslack : (fun x => (f x).slack ((c x).row.getD (emptyRow m)).query) ≼ B := by
-    have hlen := hclock.length_le
-    simp only [encUnary_apply, List.length_replicate] at hlen
-    exact (BigOLe.of_le fun _ => dyadicSlack_groups_le _ _).trans (hlen.add (.const 1 _))
-  let hcount := budget_descCount m p.walk N hd hslack
+  let hcount := budget_count m p.walk N hq hlag
   let hvalid := budget_boolAnd (budget_optionIsSome hr)
     (budget_boolAnd (budget_natLe hlag hgroup) (budget_natLt hindex hcount))
   let hselected := encRow_mk_budget (encRow_task_budget hrow)
