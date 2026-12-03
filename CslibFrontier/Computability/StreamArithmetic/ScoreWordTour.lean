@@ -1444,6 +1444,42 @@ private theorem length_encCandidate_suffix {finishCount i w : ℕ} {c : Candidat
 private theorem length_encCandidate_read : (encCandidate .read).length = 1 := by
   simp [encCandidate_apply, encCandidate_toSum, encUnit]
 
+/-- The scored node and the current predecessor index fit a bound linear in precision.
+At the clipped end the predecessor index can carry one complete shifted sum. -/
+theorem register_lengths {S : Type} (t : ℕ) (read : S → ℕ → Dig) {k : Node}
+    (hk : Legal t k) :
+    (encNode k).length ≤ 20 * (t + 6) + Nat.card Dig ∧
+      ∀ c ∈ (tour t read).cands k, (encCandidate c).length ≤ t + 11 + Nat.card Dig := by
+  constructor
+  · cases k with
+    | suffix i w =>
+      have h := length_encNode_suffix hk.2
+      have hi := hk.1
+      omega
+    | pending i w d =>
+      have h := length_encNode_pending hk.2 d
+      have hi := hk.1
+      omega
+    | done =>
+      change 2 ≤ _
+      omega
+  · intro c hc
+    cases k with
+    | suffix i w =>
+      have h := length_encCandidate_suffix hc
+      omega
+    | pending i w d =>
+      change c ∈ [Candidate.read] at hc
+      obtain rfl := List.mem_singleton.mp hc
+      rw [length_encCandidate_read]
+      omega
+    | done =>
+      change c ∈ (List.range (sumCount (t + 5))).map Candidate.sum at hc
+      obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hc
+      have h := length_encNat_sum (List.mem_range.mp hw)
+      simp only [encCandidate_apply, encCandidate_toSum, encSum_inr, List.length_cons]
+      omega
+
 /-- The encoded lookup request is short even during reverse traversal. Its length is linear in
 the relative offset, and the shared rounded word has already been cleared. -/
 theorem digitOffset_request_length {t word i : ℕ} {q : Request}

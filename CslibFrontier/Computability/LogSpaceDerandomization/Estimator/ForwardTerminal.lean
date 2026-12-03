@@ -107,6 +107,8 @@ in its producing group. The comparison requests validity and individual catalyti
   encoded suspended queries and replies by the initial clock and the binary cap.
   `SourceTour.raw_forward`, `SourceTour.raw_backward` and `SourceTour.raw_tally` certify
   the indexed searches and capped count with supplied paired moves.
+  The scored source tally reuses the same indexed traversal and counts only starts
+  whose prescribed score rounds to its queried word.
 * `ContributionStack.system_previous_value` resolves the previous ordinal or default
   on the shared stack. `ContributionStack.system_clamped_value` evaluates the default
   or resolves a retained ordinal and clamps the selected update.
@@ -7837,6 +7839,35 @@ theorem mem_complete_marks (forward : Bool) (y : ℕ) (u : ℕ × Node K) :
       ((mark_atSource p rounds N root left back F a o ts).mpr hlen) hr
       (complete_below p rounds N root left back F a y)
 
+open Cslib.StreamArithmetic in
+include inverse in
+/-- A scored mark is a fully recovered source whose prescribed digit stream rounds to the
+queried word and whose motion reaches the target. The stream is evaluated at the outer cursor. -/
+theorem mem_scored_marks (read : Node K → ℕ → ℕ → Dig) (place : ℕ)
+    (forward : Bool) (word y : ℕ) (u : (ℕ × ℕ) × ScoreTerminalTour.Node (Node K)) :
+    let height := 2 * TerminalFrame.stackClock p rounds N root [] + 3
+    let scored := ScoreTerminalTour.tour (G) place read
+    u ∈ scored.marks forward (height + (2 * (place + 5) + 2))
+      ((word, y), .motion (.motion (.complete []))) ↔
+      ∃ (x : ℕ) (o : ExactOrigin) (ts : List (Option (Fin K))),
+        u = ((0, x), .score (atSource o ts) (.suffix 0 0)) ∧
+          LegalMotion (.source o) ∧ ts.length = o.stack.length ∧
+          scoreWord (read (atSource o ts) x) place = word ∧
+          (G).Reach (x, atSource o ts) (y, .motion (.complete [])) := by
+  dsimp only
+  rw [ScoreTerminalTour.mem_marks_motion (G) place read
+    (graph_sound p rounds N root left back F a inverse)
+    (show LegalSource (.motion (.complete [])) from ⟨root, rfl⟩) trivial
+    (complete_below p rounds N root left back F a y) forward u]
+  constructor
+  · rintro ⟨x, k, hk, hlegal, _, hmark, hword, hreach⟩
+    obtain ⟨o, ts, rfl, hlen⟩ := marked_atSource p rounds N root left back F a hlegal hmark
+    have ho := (sourcePart_legal p rounds N root F hlegal (sourcePart_atSource o ts)).2
+    exact ⟨x, o, ts, hk, ho, hlen, hword, hreach⟩
+  · rintro ⟨x, o, ts, rfl, ho, hlen, hword, hreach⟩
+    exact ⟨x, atSource o ts, rfl, legal_atSource p rounds N root F ho hlen.le, trivial,
+      (mark_atSource p rounds N root left back F a o ts).mpr hlen, hword, hreach⟩
+
 private noncomputable def transition : Query K → ℕ → Option (ℕ × Node K)
   | .nop, _ => none
   | .step k, x => (G).step (x, k)
@@ -7979,6 +8010,42 @@ private theorem reply_charge (node cap : ℕ) {f : Tour.Frame (Node K) (Candidat
     simp only [encAnswer, encOption_some, List.length_cons, length_encSum, Sum.elim_inr]
     omega
 
+private theorem motion_register_bounds :
+    ∃ C : ℕ, ∀ {root : Context m}, root.ValidGroup →
+      ∀ (input : α) (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+        (back : RowCallData m → Fin K → ℕ → Option ℕ),
+      let limit := C * (TerminalFrame.stackClock p rounds N root [] + 1)
+      ∀ k : Node K, Legal p rounds N F.dIn root k →
+        (encNode K k).length ≤ limit ∧
+        ∀ i ∈ (graph p rounds N root left back F input).cands k,
+          (encCandidate K i).length ≤ limit := by
+  obtain ⟨C, D, hCD⟩ := TerminalTour.register_charge (m := m) p rounds N F.dIn
+  let A := 16 * C + 8 * D + 2 * (2 * K + 3)
+  let d := (encNat F.dIn).length
+  let E := 4 * d + 2 * K + 25
+  refine ⟨A + 4 * D + E, fun {root} hg input left back k hk => ?_⟩
+  let n := TerminalFrame.stackClock p rounds N root [] + 1
+  have hn := node_charge p rounds N root F C D (fun hk => (hCD hg hk).1) hk
+  have hE : E ≤ E * n := Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
+  constructor
+  · change (encNode K k).length ≤ (A + 4 * D + E) * n
+    rw [Nat.add_mul, Nat.add_mul, Nat.mul_assoc 4]
+    change (encNode K k).length ≤ A * n + 4 * d + 25 at hn
+    change 4 * d + 2 * K + 25 ≤ E * n at hE
+    omega
+  · intro i hi
+    have him := candidate_charge p rounds N root left back F input hi (2 * (D * n) + d + 3)
+      (by
+        intro q c he hc
+        have hq : TerminalTour.Legal p rounds N F.dIn root q := by
+          rw [he] at hk
+          exact hk
+        exact (hCD hg hq).2 c hc)
+    change (encCandidate K i).length ≤ (A + 4 * D + E) * n
+    rw [Nat.add_mul, Nat.add_mul, Nat.mul_assoc 4]
+    change 4 * d + 2 * K + 25 ≤ E * n at hE
+    omega
+
 /-- The encoded frame, query, reply and stack delimiter fit a common bound in the
 initial clock and binary cap, uniform in the input and the lower row's inverse operations.
 The cursor stays in shared state. -/
@@ -7993,38 +8060,22 @@ theorem saved_charge :
       ∀ x, (encFrame K f).length + (encQuery K q).length +
         (encAnswer K (oracle p rounds N root left back F input q x).1).length + 1 ≤
         C * (TerminalFrame.stackClock p rounds N root [] + 1) + 4 * (encNat (cap + 1)).length := by
-  obtain ⟨C, D, hCD⟩ := TerminalTour.register_charge (m := m) p rounds N F.dIn
-  let A := 16 * C + 8 * D + 2 * (2 * K + 3)
-  let d := (encNat F.dIn).length
-  refine ⟨7 * A + 12 * D + 34 * d + 6 * K + 240,
-    fun input left back inverse {root cap f q} hg hs x => ?_⟩
-  let n := TerminalFrame.stackClock p rounds N root []
-  let b := A * (n + 1) + 4 * d + 25
-  let j := 2 * (D * (n + 1)) + d + 3
-  let i := 2 * j + 2 * K + 5
+  obtain ⟨C, hC⟩ := motion_register_bounds (m := m) (K := K) p rounds N F
+  refine ⟨10 * C + 32, fun input left back inverse {root cap f q} hg hs x => ?_⟩
+  let n := TerminalFrame.stackClock p rounds N root [] + 1
+  let b := C * n
   have hn (k : Node K) (hk : Legal p rounds N F.dIn root k) : (encNode K k).length ≤ b :=
-    node_charge p rounds N root F C D (fun hk => (hCD hg hk).1) hk
-  have hi (z : Candidate K) (hz : z ∈ (graph p rounds N root left back F input).cands f.node) :
-      (encCandidate K z).length ≤ i := by
-    refine candidate_charge p rounds N root left back F input hz j ?_
-    rintro k c hk hc
-    have hf := hs.1.node
-    rw [hk] at hf
-    exact (hCD hg hf).2 c hc
-  have hf := hs.1.length_encFrame_le (encNode K) (encCandidate K) b i (hn _ hs.1.node) hi
-  have hq := query_charge p rounds N root left back F input b i cap hs (hn _ hs.1.node) hi
+    (hC hg input left back k hk).1
+  have hi := (hC hg input left back f.node hs.1.node).2
+  have hf := hs.1.length_encFrame_le (encNode K) (encCandidate K) b b (hn _ hs.1.node) hi
+  have hq := query_charge p rounds N root left back F input b b cap hs (hn _ hs.1.node) hi
   have hr := reply_charge p rounds N root left back F input inverse b cap hs hn x
-  refine (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add hf hq) hr) (Nat.le_refl 1)).trans ?_
-  have hd : (34 * d + 6 * K + 240) ≤ (34 * d + 6 * K + 240) * (n + 1) :=
-    Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
-  let E := 34 * d + 6 * K + 240
-  have he : 7 * A + 12 * D + 34 * d + 6 * K + 240 = 7 * A + 12 * D + E := by
-    dsimp only [E]
-    omega
-  change _ ≤ (7 * A + 12 * D + 34 * d + 6 * K + 240) * (n + 1) +
-    4 * (encNat (cap + 1)).length
-  rw [he, Nat.add_mul, Nat.add_mul, Nat.mul_assoc 7, Nat.mul_assoc 12]
-  dsimp only [b, i, j, E]
+  have hd : 32 ≤ 32 * n := Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
+  change _ ≤ (10 * C + 32) * n + 4 * (encNat (cap + 1)).length
+  rw [Nat.add_mul, Nat.mul_assoc]
+  have hlen : (encFrame K f).length ≤ 22 + 4 * (encNat (cap + 1)).length + 2 * b + b := hf
+  dsimp only [b] at hlen hq hr
+  change _ ≤ 10 * (C * n) + 32 * n + 4 * (encNat (cap + 1)).length
   omega
 
 /-- After replaying the enclosing product record, its forward traversal step uses the paired
@@ -8344,6 +8395,37 @@ private theorem index_inSpace (K : ℕ) :
   intro k
   cases k <;> rfl
 
+section IndexedSearch
+
+variable {Par : Type} {encPar : Par ↪ List Bool} (K depth : ℕ) (init : Par → Context m)
+  (hinit : ComputableInSpace init encPar encContext fun x => (encPar x).length)
+  (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+  (henv : ∀ t, (init t).ValidEnvironment) (hgroup : ∀ t, (init t).ValidGroup)
+  (hkind : ∀ t, ∀ r ∈ (init t).row, r.task.kind.depth rounds ≤ depth)
+
+include hinit hN hdepth henv hgroup hkind in
+private theorem first_inSpace :
+    let e := Tour.encFirstInput encPar (encNode K)
+    ComputableInSpace (fun (t, b, k) => search p rounds N ports (init t) b k none)
+      e (Tour.encSub (encCandidate K)) fun x => (e x).length := by
+  let e1 := encPair encBool (encNode K)
+  exact budget_search p rounds N ports depth
+    (budget_comp_linear hinit (fst encPar e1)) (snd encPar e1).snd' (snd encPar e1).fst'
+    (budget_const none) hN hdepth (fun x => henv x.1) (fun x => hgroup x.1) (fun x => hkind x.1)
+
+include hinit hN hdepth henv hgroup hkind in
+private theorem next_inSpace :
+    let e := Tour.encNextInput encPar (encNode K) (encCandidate K)
+    ComputableInSpace (fun (t, b, k, i) => search p rounds N ports (init t) b k (some i))
+      e (Tour.encSub (encCandidate K)) fun x => (e x).length := by
+  let e2 := encPair encBool (encPair (encNode K) (encCandidate K))
+  have hn := snd encPar e2
+  exact budget_search p rounds N ports depth
+    (budget_comp_linear hinit (fst encPar e2)) hn.snd'.fst' hn.fst' (budget_optionSome hn.snd'.snd')
+    hN hdepth (fun x => henv x.1) (fun x => hgroup x.1) (fun x => hkind x.1)
+
+end IndexedSearch
+
 /-- A control step scans predecessors without materializing the list of terminal records.
 It stores only the indexed candidate and sends cursor operations to its caller. -/
 theorem view_inSpace {Par : Type} {encPar : Par ↪ List Bool} (K depth : ℕ)
@@ -8364,15 +8446,8 @@ theorem view_inSpace {Par : Type} {encPar : Par ↪ List Bool} (K depth : ℕ)
   let ei := encCandidate K
   let eb := encAnswer K
   let er := encOption eb
-  let e1 := encPair encBool en
-  let e2 := encPair encBool (encPair en ei)
-  have hfirst := budget_search p rounds N ports depth
-    (budget_comp_linear hinit (fst encPar e1)) (snd encPar e1).snd' (snd encPar e1).fst'
-    (budget_const none) hN hdepth (fun x => henv x.1) (fun x => hgroup x.1) (fun x => hkind x.1)
-  have hn := snd encPar e2
-  have hnext := budget_search p rounds N ports depth
-    (budget_comp_linear hinit (fst encPar e2)) hn.snd'.fst' hn.fst' (budget_optionSome hn.snd'.snd')
-    hN hdepth (fun x => henv x.1) (fun x => hgroup x.1) (fun x => hkind x.1)
+  have hfirst := first_inSpace p rounds N ports K depth init hinit hN hdepth henv hgroup hkind
+  have hnext := next_inSpace p rounds N ports K depth init hinit hN hdepth henv hgroup hkind
   have hreq : ComputableInSpace (fun x => Query.pre x.1 x.2) (encPair en ei) (encQuery K)
       fun x => (encPair en ei x).length :=
     (encQuery_pre_inSpace K (fst en ei) (snd en ei)).weaken
@@ -8396,6 +8471,38 @@ theorem view_inSpace {Par : Type} {encPar : Par ↪ List Bool} (K depth : ℕ)
   cases sub with
   | enter | ask | got => rfl
   | exit | up => cases ph <;> rfl
+
+open Cslib.StreamArithmetic in
+/-- The scored traversal uses the same source and terminal searches as the unscored controller.
+The score callback reads digits at the recovered source cursor. -/
+theorem scoredView_inSpace {Par α : Type} {encPar : Par ↪ List Bool} {enc : α ↪ List Bool}
+    (F : PairedTimeLayerFamily enc) (a : α) (K depth : ℕ)
+    (init : Par → Context m) (moves : Par → PairedRowMotion m K)
+    (read : Par → Node K → ℕ → ℕ → Dig) (place cap : Par → ℕ)
+    (hinit : ComputableInSpace init encPar encContext fun x => (encPar x).length)
+    (hscore : ComputableInSpace (fun x => ScoreWordTour.ControlParams.ofPlace (place x) (cap x))
+      encPar ScoreWordTour.encControlParams fun x => (encPar x).length)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ t, (init t).ValidEnvironment) (hgroup : ∀ t, (init t).ValidGroup)
+    (hkind : ∀ t, ∀ r ∈ (init t).row, r.task.kind.depth rounds ≤ depth) :
+    let ef := ScoreTerminalTour.encFrame (encNode K) (encCandidate K)
+    let eq := ScoreTerminalTour.encRequest (Node K) (Candidate K) (encNode K) (encCandidate K)
+    let eb := ScoreTerminalTour.encAnswer (encNode K)
+    ComputableInSpace (fun (t, f, o) =>
+      let motion := graph p rounds N (init t) (moves t).left (moves t).back F a
+      (ScoreTerminalTour.tour motion (place t) (read t)).act (cap t) f o)
+      (Tour.encViewInput encPar ef eb) (Tour.encViewOutput ef eq eb)
+      fun x => (Tour.encViewInput encPar ef eb x).length := by
+  let motion t := graph p rounds N (init t) (moves t).left (moves t).back F a
+  let ctl := control (K := K)
+    (TerminalTour.control p rounds N F.dIn (default : Context m) (fun _ => true))
+  have hfirst := first_inSpace p rounds N F.dIn K depth init hinit hN hdepth henv hgroup hkind
+  have hnext := next_inSpace p rounds N F.dIn K depth init hinit hN hdepth henv hgroup hkind
+  exact ScoreTerminalTour.view_inSpace motion read place cap ctl hscore (mark_inSpace K)
+    (final_inSpace p rounds N F.dIn K) (index_inSpace p rounds N F.dIn K)
+    (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) hfirst hnext
+    (fun t b k => search_spec p rounds N F.dIn (init t) b k none hN)
+    (fun t b k i => search_spec p rounds N F.dIn (init t) b k (some i) hN)
 
 end ControlSpace
 
@@ -8567,6 +8674,75 @@ theorem raw_tally (y : ℕ) (hs : start t = ⟨.tally, cap t + 1, 0, sink, .ente
   exact hrun
 
 end Procedure
+
+section ScoredTally
+
+open Cslib.StreamArithmetic
+
+/-- A scored request carries a source-tour node and either a source or score predecessor index. -/
+abbrev encScoredQuery (K : ℕ) :=
+  ScoreTerminalTour.encRequest (Node K) (Candidate K) (encNode K) (encCandidate K)
+
+/-- A score tally reply is rejection, a binary count, or the next scored node. -/
+abbrev encScoredAnswer (K : ℕ) := ScoreTerminalTour.encAnswer (encNode K)
+
+variable {Par α : Type} {encPar : Par ↪ List Bool} {enc : α ↪ List Bool}
+  (F : PairedTimeLayerFamily enc) (a : α) (p : EstimatorParams) (rounds N K depth : ℕ)
+  (init : Par → Context m) (moves : Par → PairedRowMotion m K)
+  (read : Par → Node K → ℕ → ℕ → Dig) (place cap : Par → ℕ)
+  (hinit : ComputableInSpace init encPar encContext fun x => (encPar x).length)
+  (hplace : ComputableInSpace place encPar encNat fun x => (encPar x).length)
+  (hplaceBound : place ≼ fun x => (encPar x).length)
+  (hcap : ComputableInSpace cap encPar encNat fun x => (encPar x).length)
+  (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+  (henv : ∀ t, (init t).ValidEnvironment) (hgroup : ∀ t, (init t).ValidGroup)
+  (hkind : ∀ t, ∀ r ∈ (init t).row, r.task.kind.depth rounds ≤ depth)
+
+local notation "motionFamily" =>
+  (fun t => graph p rounds N (init t) (PairedRowMotion.left (moves t))
+    (PairedRowMotion.back (moves t)) F a)
+local notation "sink" => Node.motion (K := K) (TerminalTour.Node.complete [])
+
+/-- Start a scored source tally at the completed target. Movement and digit reads are
+requests to the evaluator, while candidate enumeration is performed by the view. -/
+noncomputable def scoredTallyProc :
+    RawProc encPar (encScoredQuery K) (encScoredAnswer K) (encScoredAnswer K) :=
+  ScoreTerminalTour.tallyProc motionFamily read place cap
+    (fun t => Legal p rounds N F.dIn (init t)) (fun _ => sink)
+    hcap (budget_const sink) (scoredView_inSpace p rounds N F a K depth init moves read place cap
+      hinit (ScoreWordTour.budget_controlParams hplace hplaceBound hcap)
+      hN hdepth henv hgroup hkind)
+
+/-- The scored source tally returns the capped bucket count and restores the shared word and
+cursor. Its marks are exactly the recovered starts with the queried rounded word. -/
+theorem scoredTally_runsTo (t : Par) (word y : ℕ) :
+    let k := scoredTallyProc F a p rounds N K depth init moves read place cap
+      hinit hplace hplaceBound hcap hN hdepth henv hgroup hkind
+    let scored := ScoreTerminalTour.tour (motionFamily t) (place t) (read t)
+    let height := 2 * TerminalFrame.stackClock p rounds N (init t) [] + 3 + (2 * (place t + 5) + 2)
+    k.RunsTo t (ScoreTerminalTour.reply (motionFamily t) (place t) (read t)
+      (oracle p rounds N (init t) (moves t).left (moves t).back F a))
+      (k.start t, none) (word, y)
+      (some (.inl (min (cap t) (scored.marks true height ((word, y), .motion sink)).length)),
+        (word, y)) := by
+  obtain ⟨C, hC⟩ := motion_register_bounds (m := m) (K := K) p rounds N F
+  have hb := hC (hgroup t) a (moves t).left (moves t).back
+  let B := C * (TerminalFrame.stackClock p rounds N (init t) [] + 1)
+  have hn := fun k hk => (hb k hk).1
+  have hi := fun k hk => (hb k hk).2
+  have hview := scoredView_inSpace p rounds N F a K depth init moves read place cap
+    hinit (ScoreWordTour.budget_controlParams hplace hplaceBound hcap) hN hdepth henv hgroup hkind
+  exact ScoreTerminalTour.tallyProc_runsTo (encK := encNode K) (encI := encCandidate K)
+    motionFamily read place cap (fun t => Legal p rounds N F.dIn (init t)) (fun _ => sink)
+    hcap (budget_const sink) hview
+    (graph_sound p rounds N (init t) (moves t).left (moves t).back F a (moves t).left_eq_some_iff)
+    (graph_oracle p rounds N (init t) (moves t).left (moves t).back F a)
+    (show Legal p rounds N F.dIn (init t) sink from ⟨init t, rfl⟩) trivial
+    (complete_below p rounds N (init t) (moves t).left (moves t).back F a y) rfl
+    (fun _ hf => ScoreTerminalTour.frame_length_le (motionFamily t) (place t) (read t)
+      (encNode K) (encCandidate K) hf B B hn hi)
+
+end ScoredTally
 
 end SourceTour
 

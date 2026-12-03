@@ -809,6 +809,55 @@ private theorem length_encCandidate_score (encI : ι ↪ List Bool) (c : ScoreWo
     List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, encSum_inl, List.length_cons]
   omega
 
+/-- Bound a legal scored frame from the motion node and candidate bounds and the score
+precision. The rounded bucket word lives in shared state. -/
+theorem frame_length_le (encK : κ ↪ List Bool) (encI : ι ↪ List Bool)
+    {P : κ → Prop} {K : ℕ} {f : Tour.Frame (Node κ) (Candidate ι)}
+    (hf : (tour m t read).toControl.Legal (Legal m t P) K f)
+    (B I : ℕ) (hn : ∀ k, P k → (encK k).length ≤ B)
+    (hi : ∀ k, P k → ∀ i ∈ m.cands k, (encI i).length ≤ I) :
+    (encFrame encK encI f).length ≤ 22 + 4 * (encNat (K + 1)).length +
+      2 * (5 + 4 * B + 2 * (20 * (t + 6) + Nat.card Dig)) +
+      (5 + 2 * I + 2 * (t + 11 + Nat.card Dig)) := by
+  refine hf.length_encFrame_le (encNode κ encK) (encCandidate ι encI) _ _ ?_ ?_
+  · have hk := hf.node
+    cases he : f.node with
+    | score a k =>
+      rw [he] at hk
+      rw [length_encNode_score]
+      have h := (ScoreWordTour.register_lengths t (read a) hk.2.2).1
+      have ha := hn a hk.1
+      omega
+    | motion k =>
+      rw [he] at hk
+      have h := hn k hk
+      simp only [encNode_apply, encNode_tokens, encNodeTokenEncoding, length_encList,
+        List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, encSum_inr, List.length_cons]
+      omega
+  · intro j hj
+    have hk := hf.node
+    cases he : f.node with
+    | score a k =>
+      rw [he] at hk hj
+      change j ∈ ((ScoreWordTour.tour t (read a)).cands k).map Candidate.score at hj
+      obtain ⟨i, hm, rfl⟩ := List.mem_map.mp hj
+      rw [length_encCandidate_score]
+      have h := (ScoreWordTour.register_lengths t (read a) hk.2.2).2 i hm
+      omega
+    | motion k =>
+      rw [he] at hk hj
+      change j ∈ (if m.mark k then [Candidate.attach] else (m.cands k).map Candidate.motion) at hj
+      split at hj
+      · obtain rfl := List.mem_singleton.mp hj
+        change 5 ≤ _
+        omega
+      · obtain ⟨i, hm, rfl⟩ := List.mem_map.mp hj
+        have h := hi k hk i hm
+        simp only [encCandidate_apply, encCandidate_tokens, encCandidateTokenEncoding,
+          length_encList, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, encSum_inr,
+          List.length_cons]
+        omega
+
 private theorem length_encRequest_step (encK : κ ↪ List Bool) (encI : ι ↪ List Bool)
     (k : Node κ) :
     (encRequest κ ι encK encI (.step k)).length =

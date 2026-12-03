@@ -1626,3 +1626,24 @@ example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a 
     (fun _ => by simp [Context.ValidGroup, init, root]) (fun _ => by simp [init, root])
     F a (fun _ => moves) () 2 0 (by decide) rfl
   exact ⟨_, h⟩
+
+open ForwardTerminal Cslib.Complexity Cslib.Encoding Turing.MultiTapeTM
+  Turing.MultiTapeTM.ComputableInSpace in
+-- A scored tally at an isolated terminal returns zero without clearing the queried word.
+example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α) :
+    let root : Context 3 := ⟨11, 0, none⟩
+    let moves : PairedRowMotion 3 1 := ⟨fun _ _ _ _ => none, by intros; simp⟩
+    let motion := SourceTour.graph copyActionParams 0 2 root moves.left moves.back F a
+    let oracle := SourceTour.oracle copyActionParams 0 2 root moves.left moves.back F a
+    ∃ k : RawProc encUnit (SourceTour.encScoredQuery 1) (SourceTour.encScoredAnswer 1)
+        (SourceTour.encScoredAnswer 1),
+      k.RunsTo () (ScoreTerminalTour.reply motion 0 (fun _ _ _ => zeroDig) oracle)
+        (k.start (), none) (1, 2) (some (.inl 0), (1, 2)) := by
+  intro root moves motion oracle
+  let init : Unit → Context 3 := fun _ => root
+  have h := SourceTour.scoredTally_runsTo (encPar := encUnit) F a copyActionParams 0 2 1 20
+    init (fun _ => moves) (fun _ _ _ _ => zeroDig) (fun _ => 0) (fun _ => 3)
+    (budget_const root) (budget_const 0) (.const 0 _) (budget_const 3)
+    (by decide) (by decide) (fun _ => ⟨by decide, by simp [init, root]⟩)
+    (fun _ => by simp [Context.ValidGroup, init, root]) (fun _ => by simp [init, root]) () 1 2
+  exact ⟨_, h⟩
