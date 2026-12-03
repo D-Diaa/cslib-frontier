@@ -273,7 +273,7 @@ public theorem exists_repeatingTranscript :
               (runRounds flag body (clock d) (fuel - consumed) c).map
                 (fun c' => c'.withState none) ∧
             ∀ out ∈ runList tm cap (c.withState (some tm.initial)),
-              out.workTapeSymbols flag = none ∧
+              out.workTapeSymbols flag = none ∧ out.output = [] ∧
               (∀ tape, layout.Preserves tape → tape ∉ reset.localRegisters →
                 tape ∉ Set.range timed.clock →
                 out.workTapes tape = c.workTapes tape ∧ out.workTapePos tape = c.workTapePos tape) ∧
@@ -292,8 +292,9 @@ public theorem exists_repeatingTranscript :
   refine ⟨Q, hQ, body, T, B, hnon, hB, hT, hbody, ?_⟩
   intro input c d q saved start rows prior consumed fuel hready haveFuel doneBlank flag tm cap
   let Frame (p : Cfg K Bool Unit input) :=
-    ∀ tape, layout.Preserves tape → tape ∉ reset.localRegisters → tape ∉ Set.range timed.clock →
-      p.workTapes tape = c.workTapes tape ∧ p.workTapePos tape = c.workTapePos tape
+    p.output = [] ∧
+      ∀ tape, layout.Preserves tape → tape ∉ reset.localRegisters → tape ∉ Set.range timed.clock →
+        p.workTapes tape = c.workTapes tape ∧ p.workTapePos tape = c.workTapePos tape
   let Control (p : Fin (input.length + 2)) (st : Option ℕ)
       (added : List (WorkTranscriptRow d.tapes)) (emitted : List ℕ) :=
     ∀ tail, checkControl d (input.map eBit) (some q) c.inputPos.val (added ++ tail) =
@@ -329,7 +330,7 @@ public theorem exists_repeatingTranscript :
     let log := rows ++ added
     let priorOut := (prior ++ emitted).take 2
     obtain ⟨hb, hp, hs, ho⟩ := localReady ready
-    obtain ⟨staged, finish, hhalt, hperm, hfuel, hframe, hbad, hgood⟩ :=
+    obtain ⟨staged, finish, hhalt, hperm, hfuel, hsilent, hframe, hbad, hgood⟩ :=
       hbody p d st obs start log priorOut done fuel ready.lookup ready.decoder ready.fields
         ready.stored.transcript ready.stored.frontier ready.advance ready.fuelWord ready.fuelHead
         hb hp hs ho
@@ -346,9 +347,10 @@ public theorem exists_repeatingTranscript :
     intro next hn
     obtain ⟨bits, hbits, rfl⟩ := List.mem_map.mp (hperm.mem_iff.mp hn)
     refine ⟨?_, ?_⟩
-    · intro tape hpreserve hlocal hclock
+    · refine ⟨hsilent bits hbits, ?_⟩
+      intro tape hpreserve hlocal hclock
       obtain ⟨hw, hh⟩ := hframe bits hbits tape hpreserve hlocal hclock
-      obtain ⟨hw', hh'⟩ := frame tape hpreserve hlocal hclock
+      obtain ⟨hw', hh'⟩ := frame.2 tape hpreserve hlocal hclock
       exact ⟨hw.trans hw', hh.trans hh'⟩
     by_cases htag : (encodeReadWord bits).getLast? = some true
     · obtain ⟨reads, rfl⟩ :=
@@ -442,8 +444,9 @@ public theorem exists_repeatingTranscript :
   have initReady :
       reset.Ready d q saved start (rows ++ []) ((prior ++ []).take 2) consumed fuel c := by
     simpa only [List.append_nil, List.take_of_length_le hready.advance.prefixLength] using hready
+  have silent : c.output = [] := (congrArg Cfg.output hready.scanner).symm
   have hi : I (fuel - consumed) c :=
-    ⟨fun _ _ _ _ => ⟨rfl, rfl⟩,
+    ⟨⟨silent, fun _ _ _ _ => ⟨rfl, rfl⟩⟩,
       Or.inr ⟨q, saved, [], [], consumed, le_rfl, haveFuel, by omega,
         by simp, doneBlank, initControl, initReady⟩⟩
   obtain ⟨halt, exactRuns⟩ :=
@@ -454,7 +457,7 @@ public theorem exists_repeatingTranscript :
   obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hout
   obtain ⟨⟨remaining, frame, found⟩, blank⟩ :=
     runRounds_terminal flag body (T d) I zero (fun n p h hl => (step n p h hl).2) hi hp
-  refine ⟨blank, frame, ?_⟩
+  refine ⟨blank, frame.1, frame.2, ?_⟩
   intro hd
   rcases found with stopped | ⟨_, _, _, _, _, _, _, _, _, hblank, _⟩
   · obtain ⟨log, output, hlen, hprefix, hstored, hword, hpos⟩ := stopped.2 hd

@@ -898,6 +898,7 @@ the final row and output in place on stopping branches and refreshes the continu
         ((BitString.enumList n).map fun bits => (finish bits).withState none) ∧
       (∀ bits ∈ BitString.enumList n, (finish bits).workTapePos (timed.clock 2) =
         ((consumed + 1 : ℕ) : ℤ)) ∧
+      (∀ bits ∈ BitString.enumList n, (finish bits).output = []) ∧
       (∀ bits ∈ BitString.enumList n, ∀ tape, layout.Preserves tape →
         tape ∉ reset.localRegisters → tape ∉ Set.range timed.clock →
         (finish bits).workTapes tape = c.workTapes tape ∧
@@ -1046,13 +1047,36 @@ public theorem exists_refreshingTimedTranscriptRound :
         rfl
     exact Cfg.ext stopped rfl rfl rfl rfl
   have hseq := haltsWithin_runList_seq_ofDeterministic guard source hnon hhalt post hpost
-  refine ⟨staged, finish, hseq.1, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨staged, finish, hseq.1, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · change (runList _ _ (Sequential.left (ofDeterministic guard) source).tapes).Perm _
     rw [hseq.2]
     exact (hperm.map _).trans (by rw [List.map_map]; rfl)
   · intro bits hb
     exact (finishFrame bits hb _ (fun h => (reset.protects _ h).2.2.1 rfl)).2.trans
       (hfuel bits hb)
+  · intro bits hb
+    by_cases hv : (encodeReadWord bits).getLast? = some true
+    · obtain ⟨reads, rfl⟩ :=
+        (encodeReadWord_valid_iff_vector (BitString.length_of_mem_enumList hb)).mp hv
+      let bits := tagCells (List.ofFn reads)
+      have same : (finish bits).output = (endpoint bits).output := by
+        change (run (endpoint (tagCells (List.ofFn reads)))).output = _
+        rw [hstep reads]
+        split <;> rfl
+      obtain ⟨hstage, _, _, _, _⟩ := hcanon reads
+      change (finish bits).output = []
+      rw [same, show (endpoint bits).output = (staged bits).output from
+        (finishRoundClockOn_io timed.clock _).2, hstage]
+      split <;> simp only [advanceControlCfg, Cfg.withState, lookupAppendCfg, rowWriteCfg] <;>
+        split <;> rfl
+    · obtain ⟨hstage, hgo, _⟩ := hinvalid bits hb hv
+      have h := idle _ hgo
+      dsimp only [finish]
+      rw [h]
+      change (endpoint bits).output = []
+      rw [show (endpoint bits).output = (staged bits).output from
+        (finishRoundClockOn_io timed.clock _).2, hstage]
+      rfl
   · intro bits hb tape hpreserve hlocal hclock
     have hne (j : Fin 5) : tape ≠ timed.clock j := fun h => hclock ⟨j, h.symm⟩
     obtain ⟨hw, hp⟩ := finishFrame bits hb tape hlocal
