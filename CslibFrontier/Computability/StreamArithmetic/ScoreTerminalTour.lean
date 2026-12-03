@@ -2181,15 +2181,16 @@ theorem mem_marks_motion {P : κ → Prop} {Q : S → Prop} (ht : m.Sound P Q)
     exact reach_score_motion m t read hmove
 
 open Classical in
-/-- A finite set of source ports reaching a motion target gives its exact rounded bucket
-cardinality. Different source ports with equal rounded words each contribute one mark. -/
+/-- A finite set of source ports reaching a motion target at the chosen rounded word gives
+the exact bucket cardinality. Equal words at distinct ports contribute separate marks. -/
 theorem marks_motion_length {P : κ → Prop} {Q : S → Prop} (ht : m.Sound P Q)
     {h q : ℕ} {y : S} {k : κ} (hk : P k) (hy : Q y) (hb : m.Below h (y, k))
     (ports : Finset (S × κ))
-    (hports : ∀ x a, (x, a) ∈ ports ↔ P a ∧ Q x ∧ m.mark a = true ∧ m.Reach (x, a) (y, k))
+    (hports : ∀ x a, (x, a) ∈ ports ↔ P a ∧ Q x ∧ m.mark a = true ∧
+      scoreWord (read a x) t = q ∧ m.Reach (x, a) (y, k))
     (forward : Bool) :
     ((tour m t read).marks forward (h + (2 * (t + 5) + 2)) ((q, y), .motion k)).length =
-      (ports.filter fun (x, a) => scoreWord (read a x) t = q).card := by
+      ports.card := by
   let L := (tour m t read).marks forward (h + (2 * (t + 5) + 2)) ((q, y), .motion k)
   let toMark : S × κ ↪ (ℕ × S) × Node κ := ⟨fun (x, a) => ((0, x), .score a (.suffix 0 0)), by
     rintro ⟨x, a⟩ ⟨x', a'⟩ he
@@ -2198,75 +2199,70 @@ theorem marks_motion_length {P : κ → Prop} {Q : S → Prop} (ht : m.Sound P Q
     exact Prod.ext hx ha⟩
   have hn : L.Nodup := (sound m t read ht).nodup_marks (y := ((q, y), .motion k))
     hk hy (below_motion m t read hb)
-  have he : L.toFinset = (ports.filter fun (x, a) => scoreWord (read a x) t = q).map toMark := by
+  have he : L.toFinset = ports.map toMark := by
     ext z
     rw [List.mem_toFinset, Finset.mem_map, mem_marks_motion m t read ht hk hy hb forward]
     constructor
-    · rintro ⟨x, a, rfl, hpa, hqx, hma, hword, hreach⟩
-      exact ⟨(x, a), Finset.mem_filter.mpr ⟨(hports x a).mpr ⟨hpa, hqx, hma, hreach⟩, hword⟩,
-        rfl⟩
+    · rintro ⟨x, a, rfl, hm⟩
+      exact ⟨(x, a), (hports x a).mpr hm, rfl⟩
     · rintro ⟨⟨x, a⟩, ha, rfl⟩
-      obtain ⟨hm, hword⟩ := Finset.mem_filter.mp ha
-      obtain ⟨hpa, hqx, hma, hreach⟩ := (hports x a).mp hm
-      exact ⟨x, a, rfl, hpa, hqx, hma, hword, hreach⟩
+      exact ⟨x, a, rfl, (hports x a).mp ha⟩
   change L.length = _
   rw [← List.toFinset_card_of_nodup hn, he, Finset.card_map]
 
 open Classical Finset in
-/-- Count a rounded bucket by projecting marked terminal starts to their sources. Each
-source in the bucket has one accepted start, and the word is read from the same
-signed-digit stream at the start and at its source. -/
+/-- Count a rounded bucket by projecting eligible terminal starts to their sources. Eligibility
+may depend on the cursor. An ineligible start's word must differ from the requested bucket.
+Each source in the bucket has one accepted start using its prescribed signed-digit stream. -/
 theorem marks_sourceBucket_length {S κ ι φ β X I : Type} [Finite I]
     (m : Tour S κ ι φ β) (t : ℕ) (read : κ → S → ℕ → Dig)
     {P : κ → Prop} {Q : S → Prop} (ht : m.Sound P Q)
     {h q : ℕ} {y : S} {k : κ} (hk : P k) (hy : Q y) (hb : m.Below h (y, k))
     (sources : Finset X) (accepts : X → I → Prop) (cursor : X ↪ S) (start : I ↪ κ)
-    (digits : X → ℕ → Dig)
-    (hreach : ∀ s a, P a ∧ Q s ∧ m.mark a = true ∧ m.Reach (s, a) (y, k) ↔
-      ∃ x ∈ sources, ∃ i, s = cursor x ∧ a = start i ∧ accepts x i)
+    (digits : X → ℕ → Dig) (eligible : S → κ → Prop)
+    (hreach : ∀ s a,
+      P a ∧ Q s ∧ m.mark a = true ∧ m.Reach (s, a) (y, k) ∧ eligible s a ↔
+        ∃ x ∈ sources, ∃ i, s = cursor x ∧ a = start i ∧ accepts x i)
+    (heligible : ∀ s a, scoreWord (read a s) t = q → eligible s a)
     (hread : ∀ x i, x ∈ sources → accepts x i → read (start i) (cursor x) = digits x)
     (hunique : ∀ x ∈ sources, scoreWord (digits x) t = q → ∃! i, accepts x i)
     (forward : Bool) :
     ((tour m t read).marks forward (h + (2 * (t + 5) + 2)) ((q, y), .motion k)).length =
       (sources.filter fun x => scoreWord (digits x) t = q).card := by
   let _ : Fintype I := Fintype.ofFinite I
-  let ports := (sources ×ˢ (univ : Finset I)).filter fun z => accepts z.1 z.2
+  let ports := ((sources.filter fun x => scoreWord (digits x) t = q) ×ˢ
+    (univ : Finset I)).filter fun z => accepts z.1 z.2
   let embed := cursor.prodMap start
   have hm (s : S) (a : κ) : (s, a) ∈ ports.map embed ↔
-      P a ∧ Q s ∧ m.mark a = true ∧ m.Reach (s, a) (y, k) := by
-    rw [hreach, mem_map]
+      P a ∧ Q s ∧ m.mark a = true ∧ scoreWord (read a s) t = q ∧ m.Reach (s, a) (y, k) := by
     constructor
-    · rintro ⟨⟨x, i⟩, hz, he⟩
+    · intro hm
+      obtain ⟨⟨x, i⟩, hz, he⟩ := mem_map.mp hm
       change (cursor x, start i) = (s, a) at he
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
       obtain ⟨hsrc, hp⟩ := mem_filter.mp hz
-      exact ⟨x, (mem_product.mp hsrc).1, i, rfl, rfl, hp⟩
-    · rintro ⟨x, hx, i, rfl, rfl, hi⟩
-      exact ⟨(x, i), mem_filter.mpr ⟨mem_product.mpr ⟨hx, mem_univ i⟩, hi⟩, rfl⟩
-  rw [marks_motion_length m t read ht hk hy hb _ hm, filter_map, card_map]
-  have he : (ports.filter fun z => scoreWord (read (start z.2) (cursor z.1)) t = q) =
-      ports.filter (fun z => scoreWord (digits z.1) t = q) := by
-    refine filter_congr fun z hz => ?_
-    obtain ⟨hs, hp⟩ := mem_filter.mp hz
-    rw [hread z.1 z.2 (mem_product.mp hs).1 hp]
-  change (ports.filter fun z => scoreWord (read (start z.2) (cursor z.1)) t = q).card = _
-  rw [he]
-  refine card_bij (fun z _ => z.1) ?_ ?_ ?_
-  · intro z hz
-    obtain ⟨hport, hword⟩ := mem_filter.mp hz
-    exact mem_filter.mpr ⟨(mem_product.mp (mem_filter.mp hport).1).1, hword⟩
+      obtain ⟨hx, hword⟩ := mem_filter.mp (mem_product.mp hsrc).1
+      obtain ⟨hpa, hqx, hma, hreach, _⟩ :=
+        (hreach _ _).mpr ⟨x, hx, i, rfl, rfl, hp⟩
+      exact ⟨hpa, hqx, hma, (congrArg (scoreWord · t) (hread x i hx hp)).trans hword, hreach⟩
+    · rintro ⟨hpa, hqs, hma, hword, hr⟩
+      obtain ⟨x, hx, i, rfl, rfl, hi⟩ :=
+        (hreach s a).mp ⟨hpa, hqs, hma, hr, heligible s a hword⟩
+      rw [hread x i hx hi] at hword
+      exact mem_map.mpr ⟨(x, i), mem_filter.mpr
+        ⟨mem_product.mpr ⟨mem_filter.mpr ⟨hx, hword⟩, mem_univ i⟩, hi⟩, rfl⟩
+  rw [marks_motion_length m t read ht hk hy hb _ hm, card_map]
+  refine card_bij (fun z _ => z.1) (fun z hz => (mem_product.mp (mem_filter.mp hz).1).1) ?_ ?_
   · rintro ⟨x, i⟩ hi ⟨x', i'⟩ hi' hxx
     change x = x' at hxx
     subst x'
-    obtain ⟨hp, hw⟩ := mem_filter.mp hi
-    obtain ⟨hs, ha⟩ := mem_filter.mp hp
-    obtain ⟨_, _, huni⟩ := hunique x (mem_product.mp hs).1 hw
-    exact congrArg (Prod.mk x) ((huni i ha).trans
-      (huni i' (mem_filter.mp (mem_filter.mp hi').1).2).symm)
+    obtain ⟨hp, ha⟩ := mem_filter.mp hi
+    obtain ⟨hx, hw⟩ := mem_filter.mp (mem_product.mp hp).1
+    obtain ⟨_, _, huni⟩ := hunique x hx hw
+    exact congrArg (Prod.mk x) ((huni i ha).trans (huni i' (mem_filter.mp hi').2).symm)
   · intro x hx
     obtain ⟨hm, hw⟩ := mem_filter.mp hx
     obtain ⟨i, hi, -⟩ := hunique x hm hw
-    exact ⟨(x, i), mem_filter.mpr ⟨mem_filter.mpr ⟨mem_product.mpr ⟨hm, mem_univ i⟩, hi⟩, hw⟩,
-      rfl⟩
+    exact ⟨(x, i), mem_filter.mpr ⟨mem_product.mpr ⟨hx, mem_univ i⟩, hi⟩, rfl⟩
 
 end Cslib.StreamArithmetic.ScoreTerminalTour

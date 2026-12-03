@@ -637,13 +637,16 @@ private theorem twoPortTour_reach (x : Bool) (p : ℕ) :
 
 open Cslib.StreamArithmetic in
 -- Two different source cursors have equal positive rounded scores at the same target.
--- The tour counts both after motion through different ports and counts none at word zero.
+-- A zero stream removes an ineligible cursor from the positive bucket before counting.
 example :
     let read (_ : Node) (_ : Bool) (_ : ℕ) := toDig 1
+    let filtered (_ : Node) (x : Bool) (_ : ℕ) := toDig (if x then 0 else 1)
     let scored := ScoreTerminalTour.tour twoPortTour 0 read
+    let scoredFiltered := ScoreTerminalTour.tour twoPortTour 0 filtered
     ((scored.marks true 16 ((1, true), .motion (.rdy []))).length = 2) ∧
-      ((scored.marks true 16 ((0, true), .motion (.rdy []))).length = 0) := by
-  intro read scored
+      ((scored.marks true 16 ((0, true), .motion (.rdy []))).length = 0) ∧
+      ((scoredFiltered.marks true 16 ((1, true), .motion (.rdy []))).length = 1) := by
+  intro read filtered scored scoredFiltered
   let ports : Finset (Bool × Node) := {(false, .start 0), (true, .start 1)}
   have hs : twoPortTour.Sound (Legal' 2 1) (fun _ => True) :=
     sound twoPortMove_valid (fun p hp => ⟨by simp, fun c hc => (List.mem_singleton.mp hc) ▸ hp⟩)
@@ -692,12 +695,40 @@ example :
       simpa [ports, hstart1] using hi
   have hcount q := ScoreTerminalTour.marks_sourceBucket_length twoPortTour 0 read hs
     (q := q) (y := true) (k := .rdy []) (by simp [Legal']) trivial hb Finset.univ
-    (fun x i => (x, start i) ∈ ports) (Function.Embedding.refl _) start digits hreach
-    (fun _ _ _ _ => rfl) (fun x _ _ => huniq x) true
+    (fun x i => (x, start i) ∈ ports) (Function.Embedding.refl _) start digits
+    (fun _ _ => True)
+    (fun x a => by simpa only [and_true, Function.Embedding.refl_apply] using hreach x a)
+    (fun _ _ _ => trivial) (fun _ _ _ _ => rfl) (fun x _ _ => huniq x) true
   have hw (x : Bool) : scoreWord (digits x) 0 = 1 := by
     change scoreWord (fun _ => toDig 1) 0 = 1
     decide
-  exact ⟨by simpa [hw] using hcount 1, by simpa [hw] using hcount 0⟩
+  refine ⟨by simpa [hw] using hcount 1, by simpa [hw] using hcount 0, ?_⟩
+  let sources : Finset Bool := {false}
+  have heligible (x : Bool) (a : Node) (hw : scoreWord (filtered a x) 0 = 1) : x = false := by
+    cases x
+    · rfl
+    · exact False.elim ((show scoreWord (fun _ => toDig 0) 0 ≠ 1 by decide) hw)
+  have hreached (x : Bool) (a : Node) :
+      Legal' 2 1 a ∧ True ∧ twoPortTour.mark a = true ∧
+        twoPortTour.Reach (x, a) (true, .rdy []) ∧ x = false ↔
+      ∃ z ∈ sources, ∃ i : Fin 2, x = z ∧ a = start i ∧ (z, start i) ∈ ports := by
+    constructor
+    · rintro ⟨hl, _, hm, hr, he⟩
+      obtain ⟨z, _, i, rfl, rfl, hi⟩ := (hreach x a).mp ⟨hl, trivial, hm, hr⟩
+      exact ⟨x, Finset.mem_singleton.mpr he, i, rfl, rfl, hi⟩
+    · rintro ⟨z, hz, i, rfl, rfl, hi⟩
+      obtain ⟨hl, _, hm, hr⟩ :=
+        (hreach x (start i)).mpr ⟨x, Finset.mem_univ _, i, rfl, rfl, hi⟩
+      exact ⟨hl, trivial, hm, hr, Finset.mem_singleton.mp hz⟩
+  have hf := ScoreTerminalTour.marks_sourceBucket_length twoPortTour 0 filtered hs
+    (q := 1) (y := true) (k := .rdy []) (by simp [Legal']) trivial hb sources
+    (fun x i => (x, start i) ∈ ports) (Function.Embedding.refl _) start digits
+    (fun x _ => x = false) hreached heligible
+    (fun x _ hx _ => by
+      obtain rfl := Finset.mem_singleton.mp hx
+      rfl)
+    (fun x _ _ => huniq x) true
+  simpa [sources, hw] using hf
 
 private def flipTour : Tour Bool Node Idx Fr Val := tour 1 1 (fun _ => [0]) flipMove
 

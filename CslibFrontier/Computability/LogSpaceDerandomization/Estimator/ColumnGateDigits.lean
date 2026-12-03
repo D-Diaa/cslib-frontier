@@ -205,9 +205,9 @@ theorem rowEst_zero_of_correction_overfull {HP : FourthRootHierarchyParams 16 1 
   simp [rowEst, hτ, hgate]
 
 open Classical in
-/-- If the terminal program reaches the target exactly from the exposed auxiliary ports, the
-composed tour counts the entire positive bucket of the pre-incoming scores. The exposure test,
-score and forward digit query use the same clamped row and padded rank. -/
+/-- The scored tour counts the positive bucket of pre-incoming auxiliary scores. Eligible
+starts reach the target exactly through the exposed ports. The exposure test, score and digit
+query use the same clamped row and padded rank. -/
 theorem marks_taskAuxClamped_scoreBucket {HP : FourthRootHierarchyParams 16 1 16 32 8}
     {P : ℕ} [Fact P.Prime] {B : HierarchyBase HP} {E : ℕ → Estimates P HP}
     {N : ℕ} [NeZero N] (Q : PortSystem B E N) (p : EstimatorParams) (τ : RowTask P HP)
@@ -223,7 +223,8 @@ theorem marks_taskAuxClamped_scoreBucket {HP : FourthRootHierarchyParams 16 1 16
     (cursor : ZMod P ↪ S) (start : Fin (compatibleCapacity HP.K 1 0) ↪ κ)
     (target : κ) (htarget : LegalMotion target) (hy : LegalCursor (cursor y)) {h : ℕ}
     (hb : motion.Below h (cursor y, target))
-    (read : ZMod P → ℕ → Dig) (readPort : κ → S → ℕ → Dig) (t : ℕ) {q : ℕ}
+    (read : ZMod P → ℕ → Dig) (readPort : κ → S → ℕ → Dig)
+    (eligible : S → κ → Prop) (t : ℕ) {q : ℕ}
     (hq : 0 < q) (entry : ZMod P → ZMod P → ℝ) (rank : ZMod P → ℝ) :
     let a (x : ZMod P) := taskClampedState p B E M b τ σ x
     let terminals : Finset (ZMod P) := {z | τ.frame.Y (copyBase P HP) τ.frame.a σ z}
@@ -238,25 +239,31 @@ theorem marks_taskAuxClamped_scoreBucket {HP : FourthRootHierarchyParams 16 1 16
     (∀ x, streamVal (fun j => (read x j).val) =
       taskClamped p B E M b τ (fun v _ r => polynomialAuxCutoff4 HP.θ v r) σ x y) →
     (∀ s a, LegalMotion a ∧ LegalCursor s ∧ motion.mark a = true ∧
-      motion.Reach (s, a) (cursor y, target) ↔
+      motion.Reach (s, a) (cursor y, target) ∧ eligible s a ↔
         ∃ x ∈ sources, ∃ i, s = cursor x ∧ a = start i ∧ port x i = some y) →
+    (∀ s a, ¬eligible s a → streamVal (fun j => (readPort a s j).val) = 0) →
     (∀ x i, x ∈ sources → port x i = some y → readPort (start i) (cursor x) = read x) →
     ((ScoreTerminalTour.tour motion t readPort).marks true
       (h + (2 * (t + 5) + 2)) ((q, cursor y), .motion target)).length =
       #{x ∈ sources | scoreWord (read x) t = q} := by
-  intro a terminals port sources he hr hread hreach hreadPort
+  intro a terminals port sources he hr hread hreach hzero hreadPort
   apply ScoreTerminalTour.marks_sourceBucket_length motion t readPort hs htarget hy hb sources
-    (fun x i => port x i = some y) cursor start read hreach hreadPort _ true
-  intro x hx hw
-  have hn : taskClamped p B E M b τ (fun v _ r => polynomialAuxCutoff4 HP.θ v r) σ x y ≠ 0 := by
-    intro hz
-    exact hq.ne' (hw.symm.trans (scoreWord_eq_zero ((hread x).trans hz) t))
-  change polynomialAuxCutoff4 HP.θ ((a x).row y 0)
-    (firstRank terminals HP.K (a x).defaultValue (a x).row) ≠ 0 at hn
-  have hlist := descriptorCandidateRow_final_posList Q p τ hcover σ x (keep x) b
-    (hkeep x (mem_filter.mp hx).2)
-  exact (RowAccessClass.existsUnique_position HP.θ_pos hlist (entry x) (rank x) y
-    (he x hx) (hr x hx)).mpr (RowAccessClass.auxiliary_of_ne_zero HP.θ_pos (he x hx) (hr x hx) hn)
+    (fun x i => port x i = some y) cursor start read eligible hreach ?_ hreadPort ?_ true
+  · intro s a hw
+    by_contra hn
+    exact hq.ne' (hw.symm.trans (scoreWord_eq_zero (hzero s a hn) t))
+  · intro x hx hw
+    have hn : taskClamped p B E M b τ (fun v _ r => polynomialAuxCutoff4 HP.θ v r)
+        σ x y ≠ 0 := by
+      intro hz
+      exact hq.ne' (hw.symm.trans (scoreWord_eq_zero ((hread x).trans hz) t))
+    change polynomialAuxCutoff4 HP.θ ((a x).row y 0)
+      (firstRank terminals HP.K (a x).defaultValue (a x).row) ≠ 0 at hn
+    have hlist := descriptorCandidateRow_final_posList Q p τ hcover σ x (keep x) b
+      (hkeep x (mem_filter.mp hx).2)
+    exact (RowAccessClass.existsUnique_position HP.θ_pos hlist (entry x) (rank x) y
+      (he x hx) (hr x hx)).mpr
+      (RowAccessClass.auxiliary_of_ne_zero HP.θ_pos (he x hx) (hr x hx) hn)
 
 open Classical in
 /-- The task's incoming gate uses saturated counts of rounded auxiliary scores before the gate
