@@ -120,7 +120,8 @@ in its producing group. The comparison requests validity and individual catalyti
   recovered by the restoring scans. `ContributionStack.system_ordinalRetention_run`
   reads the selected group's retention values through the shared evaluator.
   `ContributionStack.OrdinalStack.system` combines the child check and its group scans
-  on one stack and charges both encoded frames.
+  on one stack. `ContributionStack.OrdinalStack.system_calls_of_retention` proves
+  the encoded evaluator follows both scans with restoring retention replies.
   `SourceTour.pairedReply_runsTo` connects the decoded product address and lower row
   to the matching-port controller, and `SourceTour.budget_pairedReply` bounds its callbacks.
   `SourceTour.PairedStack.child_charge` pays for the actual suspended product frame
@@ -19236,6 +19237,235 @@ theorem system_group_charge :
     have hconst := Nat.le_mul_of_pos_right (2 * Nat.card Bool + 8) q.slack_pos
     rw [Nat.add_mul, Nat.mul_assoc]
     omega
+
+private def keepAnswer (keep : ℕ → Bool) (r : Route K) : ForwardTerminal.Reply K :=
+  let test := match r.forward with
+    | some (.kept (.inl i)) => i.elim false keep
+    | _ => false
+  .inl (.inr (.inr test))
+
+private def groupOracle {S : Type} (keep : ℕ → Bool) (req : Request K) (s : S) : Reply K × S :=
+  (.inr (.inr (keepAnswer K keep ((retentionRequest req).getD (keepProbe none)))), s)
+
+private theorem groupController_run {S : Type} (site : Bool ⊕ TerminalFrame × Context m)
+    (q : KeptVisitInput) (keep : ℕ → Bool) (s : S) :
+    ((groupController m walk K N).script (site, some q)).run (groupOracle K keep) s =
+      (.inr (.inl (if q.validCandidate m walk K N then Proc.trueOrdinal keep q.ordinal else none)),
+        s) := by
+  rw [groupController, Proc.script_map, Script.run_bind, Proc.run_mapAns _ _
+    (fun _ _ => rfl)]
+  simp only [Proc.mapAsk]
+  rw [Proc.run_mapAsk _ _ (fun _ _ => rfl), Proc.run_guard]
+  simp only [Option.isSome_some, ↓reduceIte, Proc.script_comap, Option.getD_some]
+  let out := ((ordinalRetentionProc m walk K N).script q).run
+    (fun r u => (keepAnswer K keep r, u)) s
+  change ((.inr (.inl out.1) : Reply K), out.2) = _
+  dsimp only [out]
+  rw [run_ordinalRetentionProc m walk K N q (fun r u => (keepAnswer K keep r, u)) s keep
+    rfl (fun _ _ => rfl)]
+
+private def groupRead {S : Type} (q : KeptVisitInput) (keep : ℕ → ℕ → Bool)
+    (r : OrdinalRequest) (i : Option ℕ) (s : S) : Bool × S :=
+  (i.elim false (keep (r.replay q).producingGroup), s)
+
+private def checkOracle {S : Type} (q : KeptVisitInput) (keep : ℕ → ℕ → Bool)
+    (req : Request K) (s : S) : Reply K × S :=
+  (ordinalRetentionReply m walk K N q (groupRead q keep) (groupRequest req) s).map
+    (fun o => .inr (.inl o)) id
+
+private theorem checkController_run {S : Type} (owner : Context m) (q : KeptVisitInput)
+    (f : TerminalFrame) (hquery : owner.query = some q) (hlag : f.groupLag ≤ q.producingGroup)
+    (hgroup : q.producingGroup < groups q.budget) (keep : ℕ → ℕ → Bool) (s : S) :
+    ((checkController m walk K N).script (.inr (f, owner), none)).run
+        (checkOracle m walk K N q keep) s =
+      (.inl (keptOrdinal m walk K N q.budget keep q.producingGroup f == some q.ordinal), s) := by
+  rw [checkController, Proc.script_map, Script.run_bind, Proc.run_mapAns _ _ (fun _ _ => rfl)]
+  simp only [Proc.mapAsk]
+  rw [Proc.run_mapAsk _ _ (fun _ _ => rfl), Proc.script_comap]
+  let out := ((SourceTour.childOrdinalProc m walk K N).script (.inr (f, owner))).run
+    (ordinalRetentionReply m walk K N q (groupRead q keep)) s
+  change ((.inl out.1 : Reply K), out.2) = _
+  dsimp only [out]
+  rw [SourceTour.run_childOrdinalProc m walk K N owner q f hquery s keep
+    (groupRead q keep) (fun _ => rfl) (fun _ _ _ => rfl)]
+  simp [hlag, hgroup]
+
+private theorem entry_length (req : Request K) :
+    ((sys).encFrame (req, none)).length = 2 * (encRequest K req).length + 1 := by
+  change (encPair (encRequest K) (encOption (sys).encZ) (req, none)).length = _
+  rw [length_encPair, encOption_none]
+  rfl
+
+local notation "groupBound" =>
+  Classical.choose (system_group_charge m walk K N init hinit read hread)
+
+private theorem group_calls
+    (a : α) (waiting : List (sys).Frame) (state : ℕ × VertexMemory)
+    (req : OrdinalRequest) {f : TerminalFrame} {owner : Context m} {row : Row m}
+    (hsite : init a = .inr (f, owner)) (hrow : owner.row = some row)
+    (hlag : req.lag ≤ row.query.producingGroup) (keep : ℕ → Bool) (W : ℕ) :
+    let q := req.replay row.query
+    let route : Request K := .inr (.inl (some req))
+    let n := 2 * (encRequest K route).length + groupBound * q.slack
+    n + 1 ≤ W → (encState state).length ≤ W →
+    (∀ i : Option ℕ, (i.elim True fun i =>
+        i < descriptorCandidateCount m walk K N (groups q.budget) q.producingGroup) →
+      read ((req.groupContext owner, keepProbe i, state), a) =
+        (.inl (.inr (.inr (i.elim false keep))), state)) →
+    Calls (sys).body (sys).encFrame encState a W waiting (((route, none), none), state) n
+      (.inr (.inl (if q.validCandidate m walk K N then Proc.trueOrdinal keep q.ordinal else none)),
+        state) := by
+  intro q route n hW hstate answers
+  have charge {z : ((sys).proc scanTag).Z} {next : Request K}
+      (hs : ((sys).proc scanTag).Saves (init a, some q) z next) :=
+    (system_group_charge m walk K N init hinit read hread).choose_spec (req := req) hs
+  let params := (init a, some q)
+  have hp : (sys).par ((route, waiting), a) = params :=
+    Prod.ext rfl (system_group_query m walk K N init hinit read hread a waiting req hsite hrow hlag)
+  let c := groupController m walk K N
+  rw [← groupController_run m walk K N (init a) q keep state]
+  refine (sys).calls_proc (k := scanTag) (p₀ := c) (Inv := (· = state))
+    (oracle := groupOracle K keep) (show (sys).kind route = some scanTag from rfl) hp rfl ?_ ?_
+    (fun s hs => hs.symm ▸ hstate) ?_ rfl
+  · rw [entry_length]
+    omega
+  · intro z next hs
+    obtain ⟨q', r, hq', hnext, _, hcost⟩ := charge hs
+    have he : q = q' := Option.some.inj hq'
+    subst q'
+    change ((sys).encFrame (route, some ⟨scanTag, z⟩)).length + 1 +
+      2 * (encRequest K next).length ≤ n at hcost
+    omega
+  · intro z next s hs he
+    subst s
+    obtain ⟨q', r, hq', rfl, hr, hcost⟩ := charge hs
+    have he : q = q' := Option.some.inj hq'
+    subst q'
+    have hread' : read ((req.groupContext owner, r, state), a) = (keepAnswer K keep r, state) := by
+      rcases hr with rfl | ⟨i, hi, rfl⟩
+      · exact answers none trivial
+      · exact answers (some i) hi
+    have hleaf := system_retention_leaf m walk K N init hinit read hread a r state
+      (route, some ⟨scanTag, z⟩) waiting req hsite rfl hrow hlag
+    rw [hread'] at hleaf
+    change ((sys).encFrame (route, some ⟨scanTag, z⟩)).length + 1 +
+      2 * (encRequest K (.inr (.inr r))).length ≤ n at hcost
+    refine ⟨rfl, 0, by omega, ?_⟩
+    rw [show groupOracle K keep (.inr (.inr r)) state = _ from hleaf.symm]
+    apply (sys).calls_leaf rfl _ hstate
+    rw [entry_length]
+    omega
+
+private theorem checkOracle_group (q : KeptVisitInput) (keep : ℕ → ℕ → Bool)
+    (req : OrdinalRequest) (s : ℕ × VertexMemory) :
+    let query := req.replay q
+    checkOracle m walk K N q keep (.inr (.inl (some req))) s =
+      (.inr (.inl (if query.validCandidate m walk K N then
+        Proc.trueOrdinal (keep query.producingGroup) query.ordinal else none)), s) := by
+  intro query
+  change (((descriptorKeptOrdinalProc m walk K N).script query).run (groupRead q keep req) s).map
+    (fun o => (.inr (.inl o) : Reply K)) id = _
+  rw [run_descriptorKeptOrdinalProc m walk K N query (groupRead q keep req) s
+    (keep query.producingGroup) rfl (fun _ _ => rfl)]
+  rfl
+
+/-- Run the child check, its ordinal scans and their retention replies on the
+same encoded evaluator stack. Each child call spends the workspace released by
+its parent's charge. The reader supplies the restoring retention bits. -/
+theorem system_calls_of_retention :
+    ∃ C : ℕ, ∀ {a : α} {f : TerminalFrame} {owner : Context m} {row : Row m},
+      init a = .inr (f, owner) → owner.row = some row →
+      f.groupLag ≤ row.query.producingGroup →
+      row.query.producingGroup < groups row.query.budget →
+      ∀ (keep : ℕ → ℕ → Bool) (state : ℕ × VertexMemory) (waiting : List (sys).Frame),
+      let q := row.query
+      let n := C * (q.budget + 1) + 3
+      let W := max (n + 1) (encState state).length
+      (∀ req : OrdinalRequest, req.lag ≤ q.producingGroup →
+        (req.replay q).validCandidate m walk K N = true →
+        ∀ i : Option ℕ, (i.elim True fun i => i < descriptorCandidateCount m walk K N
+          (groups q.budget) (req.replay q).producingGroup) →
+        read ((req.groupContext owner, keepProbe i, state), a) =
+          (.inl (.inr (.inr (i.elim false (keep (req.replay q).producingGroup)))), state)) →
+      Calls (sys).body (sys).encFrame encState a W waiting (((.inl (), none), none), state) n
+        (.inl (keptOrdinal m walk K N q.budget keep q.producingGroup f == some q.ordinal),
+          state) := by
+  obtain ⟨C, charge⟩ := system_check_charge m walk K N init hinit read hread
+  refine ⟨C + groupBound, fun {a f owner row} hsite hrow hlag hgroup keep state waiting => ?_⟩
+  intro q n W answers
+  let c := checkController m walk K N
+  let route : Request K := .inl ()
+  let params : (Bool ⊕ TerminalFrame × Context m) × Option KeptVisitInput :=
+    (.inr (f, owner), none)
+  have readOwner : owner.query = some q := by simp [Context.query, hrow, q]
+  have hp : (sys).par ((route, waiting), a) = params := by
+    change (init a, groupQuery (init a) none) = params
+    rw [hsite]
+    rfl
+  have hW : n + 1 ≤ W := Nat.le_max_left ..
+  have hstate : (encState state).length ≤ W := Nat.le_max_right ..
+  have outgoing {z : ((sys).proc checkTag).Z} {next : Request K}
+      (hs : ((sys).proc checkTag).Saves params z next) :
+      ∃ (req : Option OrdinalRequest) (lag : ℕ),
+        next = .inr (.inl req) ∧ lag ≤ f.groupLag ∧
+        (req = none ∨ ∃ i, req = some ⟨lag, i⟩ ∧
+          ((⟨lag, i⟩ : OrdinalRequest).replay q).validCandidate m walk K N = true) ∧
+        ((sys).encFrame (route, some ⟨checkTag, z⟩)).length + 1 +
+          2 * (encRequest K next).length ≤ C * dyadicSlack (groups q.budget)
+            (q.producingGroup - lag) := by
+    obtain ⟨r, f', owner', q', lag, hn, hsite', hq', hl, hr, hc⟩ := charge hs
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Sum.inr.inj hsite')
+    have he : q = q' := Option.some.inj (readOwner.symm.trans hq')
+    subst q'
+    exact ⟨r, lag, hn, hl, hr, hc⟩
+  rw [← checkController_run m walk K N owner q f readOwner hlag hgroup keep state]
+  refine (sys).calls_proc (k := checkTag) (p₀ := c) (Inv := (· = state))
+    (oracle := checkOracle m walk K N q keep)
+    (show (sys).kind route = some checkTag from rfl) hp rfl ?_ ?_
+    (fun _ he => he.symm ▸ hstate) ?_ rfl
+  · rw [entry_length]
+    change 3 ≤ W
+    dsimp only [n] at hW
+    omega
+  · intro z next hs
+    obtain ⟨r, lag, hn, hl, hr, hc⟩ := outgoing hs
+    have hbound := Nat.mul_le_mul_left (C + groupBound) (dyadicSlack_groups_le q.budget
+      (q.producingGroup - lag))
+    rw [Nat.add_mul] at hbound
+    dsimp only [n] at hW
+    omega
+  · intro z next s hs he
+    subst s
+    obtain ⟨r, lag, rfl, hl, hr, hc⟩ := outgoing hs
+    have hbound := Nat.mul_le_mul_left (C + groupBound) (dyadicSlack_groups_le q.budget
+      (q.producingGroup - lag))
+    rw [Nat.add_mul] at hbound
+    dsimp only [n] at hW ⊢
+    rcases hr with rfl | ⟨i, rfl, hv⟩
+    · refine ⟨rfl, 0, by omega, ?_⟩
+      change Calls (sys).body (sys).encFrame encState a W
+        ((route, some ⟨checkTag, z⟩) :: waiting) (((.inr (.inl none), none), none), state) 0
+        (.inr (.inl none), state)
+      rw [← system_idle_leaf m walk K N init hinit read hread a _ state]
+      apply (sys).calls_leaf rfl _ hstate
+      rw [entry_length]
+      omega
+    · let req : OrdinalRequest := ⟨lag, i⟩
+      let next : Request K := .inr (.inl (some req))
+      let sub := 2 * (encRequest K next).length + groupBound * (req.replay q).slack
+      have hs : (req.replay q).slack = dyadicSlack (groups q.budget) (q.producingGroup - lag) := rfl
+      have hp : ((sys).encFrame (route, some ⟨checkTag, z⟩)).length + 1 + sub ≤ n := by
+        dsimp only [sub, next, req]
+        rw [hs]
+        dsimp only [n]
+        omega
+      rw [checkOracle_group]
+      refine ⟨rfl, sub, hp, ?_⟩
+      have hleg := hl.trans hlag
+      exact group_calls m walk K N init hinit read hread a
+        ((route, some ⟨checkTag, z⟩) :: waiting) state req hsite hrow hleg
+        (keep (req.replay q).producingGroup) W (show sub + 1 ≤ W by omega) hstate
+        (answers req hleg hv)
 
 end OrdinalStack
 
