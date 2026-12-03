@@ -1798,3 +1798,46 @@ example :
   rw [ContributionStack.run_ordinalRetentionProc 3 0 3 1 (request.replay q) read (17, true)
     keep rfl (fun _ _ => rfl)]
   decide
+
+open ForwardTerminal Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
+  Cslib.Catalytic in
+-- A retention leaf reads the group's restored scope and the live cursor. The idle
+-- group request preserves the cursor even with this deliberately mutating test reader.
+example (memory : VertexMemory) :
+    let request : TerminalFrame.OrdinalRequest := ⟨1, 2⟩
+    ∃ sys : ProcSystem encUnit (ContributionStack.OrdinalStack.encParameters 3)
+        (ContributionStack.OrdinalStack.encRequest 3) (ContributionStack.OrdinalStack.encReply 3)
+        ContributionStack.encState,
+      let group : ContributionStack.OrdinalStack.Request 3 := .inr (.inl (some request))
+      let route : ContributionStack.OrdinalStack.Request 3 :=
+        .inr (.inr (ContributionStack.keepProbe (some 2)))
+      ((sys.par ((group, []), ())).2 = some ⟨7, 0, 2⟩) ∧
+        sys.leaf (((route, [(group, none)]), (5, memory)), ()) =
+          (.inr (.inr (.inl (.inr (.inr true)))), (6, memory)) ∧
+        sys.leaf (((.inr (.inl none), [(group, none)]), (5, memory)), ()) =
+          (.inr (.inl none), (5, memory)) := by
+  intro request
+  let owner : Context 3 := ⟨11, 0, some ⟨storedBin, env, ⟨7, 1, 0⟩⟩⟩
+  let site : Bool ⊕ TerminalFrame × Context 3 := .inr (⟨1, 2⟩, owner)
+  let init : Unit → Bool ⊕ TerminalFrame × Context 3 := fun _ => site
+  let er := ContributionStack.OrdinalStack.encReadInput 3 3
+  let read (x : (Context 3 × (ContributionStack.Route 3 × (ℕ × VertexMemory))) × Unit) :
+      Reply 3 × ℕ × VertexMemory :=
+    let ((_, _, cursor, mem), _) := x
+    (.inl (.inr (.inr true)), cursor + 1, mem)
+  have readSpace : ComputableInSpace read (encPair er encUnit)
+      (encPair (encReply 3) ContributionStack.encState) fun x => (er x.1).length + Nat.log2 (encUnit x.2).length := by
+    have regs := budget_registers
+      (show CoversContext er encUnit (fun x => (er x.1).length + Nat.log2 (encUnit x.2).length)
+        from .refl _)
+    have state := regs.snd'.snd'
+    exact budget_prod (budget_const (encB := encReply 3) (.inl (.inr (.inr true))))
+      (budget_prod (budget_natAdd state.fst' (budget_const 1)) state.snd')
+  let sys := ContributionStack.OrdinalStack.system 3 0 3 1 init (budget_const site) read readSpace
+  refine ⟨sys, ?_, ?_, ?_⟩
+  · exact ContributionStack.OrdinalStack.system_group_query 3 0 3 1 init (budget_const site)
+      read readSpace () [] request rfl rfl (by decide)
+  · exact ContributionStack.OrdinalStack.system_retention_leaf 3 0 3 1 init (budget_const site)
+      read readSpace () _ (5, memory) _ [] request rfl rfl rfl (by decide)
+  · exact ContributionStack.OrdinalStack.system_idle_leaf 3 0 3 1 init (budget_const site)
+      read readSpace () _ (5, memory)

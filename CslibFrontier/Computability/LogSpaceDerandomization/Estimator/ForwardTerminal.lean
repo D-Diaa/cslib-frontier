@@ -119,6 +119,8 @@ in its producing group. The comparison requests validity and individual catalyti
   `SourceTour.run_childOrdinalProc` compares the requested port with the ordinal
   recovered by the restoring scans. `ContributionStack.system_ordinalRetention_run`
   reads the selected group's retention values through the shared evaluator.
+  `ContributionStack.OrdinalStack.system` combines the child check and its group scans
+  on one stack and charges both encoded frames.
   `SourceTour.pairedReply_runsTo` connects the decoded product address and lower row
   to the matching-port controller, and `SourceTour.budget_pairedReply` bounds its callbacks.
   `SourceTour.PairedStack.child_charge` pays for the actual suspended product frame
@@ -18895,6 +18897,347 @@ theorem system_calls_of_meaning (rate : ℕ) (a : α)
         (fun req => X.value (X.step i req)) registers⟩
 
 end ForwardCharge
+
+namespace OrdinalStack
+
+open TerminalFrame
+
+/-- Enter the child check, call a single-group scan, or read a retention reply. -/
+abbrev Request (K : ℕ) := Unit ⊕ (Option OrdinalRequest ⊕ Route K)
+
+/-- Sum tags for the child check, compact ordinal request, and retention route. -/
+noncomputable abbrev encRequest (K : ℕ) :=
+  encSum encUnit (encSum (encOption encOrdinalRequest) (encRoute K))
+
+/-- The child decision, single-group ordinal, or underlying retention reply. -/
+abbrev Reply (K : ℕ) := Bool ⊕ (Option ℕ ⊕ ForwardTerminal.Reply K)
+
+/-- Sum tags for a decision, an optional binary ordinal, or a forward reply. -/
+noncomputable abbrev encReply (K : ℕ) :=
+  encSum encBool (encSum (encOption encNat) (ForwardTerminal.encReply K))
+
+/-- Frame the reconstructed child address before the optional single-group query. -/
+abbrev encParameters (m : ℕ) :=
+  encPair (SourceTour.encChildOrdinalCheck m) (encOption encKeptVisitInput)
+
+/-- Frame the group owner before the retention route and the two shared registers. -/
+noncomputable abbrev encReadInput (m K : ℕ) :=
+  encPair (encContext (m := m)) (encPair (encRoute K) encState)
+
+private def groupRequest : Request K → Option OrdinalRequest
+  | .inr (.inl r) => r
+  | _ => none
+
+private theorem groupRequest_inSpace (K : ℕ) :
+    ComputableInSpace groupRequest (encRequest K) (encOption encOrdinalRequest)
+      fun r => (encRequest K r).length :=
+  (sumElim (budget_const (encIn := encUnit) none)
+    (sumElim (budget_id (enc := encOption encOrdinalRequest) (.refl _))
+      (budget_const (encIn := encRoute K) none))).of_enc_eq
+        fun r => by rcases r with u | o | q <;> rfl
+
+private def retentionRequest : Request K → Option (Route K)
+  | .inr (.inr r) => some r
+  | _ => none
+
+private theorem retentionRequest_inSpace (K : ℕ) :
+    ComputableInSpace retentionRequest (encRequest K) (encOption (encRoute K))
+      fun r => (encRequest K r).length :=
+  (sumElim (budget_const (encIn := encUnit) none)
+    (sumElim (budget_const (encIn := encOption encOrdinalRequest) none)
+      (budget_optionSome (budget_id (enc := encRoute K) (.refl _))))).of_enc_eq
+        fun r => by rcases r with u | o | q <;> rfl
+
+private def kind : Request K → Option Bool
+  | .inl _ => some false
+  | .inr (.inl (.some _)) => some true
+  | _ => none
+
+private theorem kind_inSpace (K : ℕ) :
+    ComputableInSpace kind (encRequest K) (encOption (encFinite Bool))
+      fun r => (encRequest K r).length :=
+  (sumElim (budget_const (encIn := encUnit) (some false))
+    (sumElim (optionElim (encA := encOrdinalRequest) none (budget_const (some true)))
+      (budget_const (encIn := encRoute K) none))).of_enc_eq fun r => by
+        rcases r with _ | (_ | r) | _ <;> rfl
+
+private def groupOwner (site : Bool ⊕ TerminalFrame × Context m)
+    (req : Option OrdinalRequest) : Option (Context m) :=
+  site.elim (fun _ => none) fun (_, owner) => req.map (·.groupContext owner)
+
+private theorem groupOwner_inSpace (m : ℕ) :
+    let e := encPair (SourceTour.encChildOrdinalCheck m) (encOption encOrdinalRequest)
+    ComputableInSpace (fun x => groupOwner x.1 x.2) e (encOption encContext)
+      fun x => (e x).length := by
+  intro e
+  let ef := encPair encTerminalFrame (encContext (m := m))
+  let eq := encOrdinalRequest
+  let er := encOption eq
+  have hreplay := OrdinalRequest.budget_groupContext (fst ef eq).snd' (snd ef eq)
+  have hopen := optionElimSnd
+    (budget_const (encIn := ef) (encB := encOption encContext) none)
+    (budget_optionSome hreplay)
+  refine (sumElimFst (budget_const (encIn := encPair encBool er) none) hopen).of_enc_eq ?_
+  rintro ⟨b | ⟨f, c⟩, r⟩
+  · rfl
+  · cases r <;> rfl
+
+private def groupQuery (site : Bool ⊕ TerminalFrame × Context m) (req : Option OrdinalRequest) :
+    Option KeptVisitInput := (groupOwner site req).bind Context.query
+
+private theorem groupQuery_inSpace (m : ℕ) :
+    let e := encPair (SourceTour.encChildOrdinalCheck m) (encOption encOrdinalRequest)
+    ComputableInSpace (fun x => groupQuery x.1 x.2) e (encOption encKeptVisitInput)
+      fun x => (e x).length := by
+  intro e
+  have hquery := budget_query (budget_id (enc := encContext (m := m)) (.refl _))
+  refine (budget_comp_linear (optionElim none hquery) (groupOwner_inSpace m)).of_enc_eq ?_
+  rintro ⟨site, r⟩
+  unfold groupQuery
+  cases groupOwner site r <;> rfl
+
+private def decodeOrdinal : Reply K → Option ℕ
+  | .inr (.inl i) => i
+  | _ => none
+
+private theorem decodeOrdinal_inSpace (K : ℕ) :
+    ComputableInSpace decodeOrdinal (encReply K) (encOption encNat)
+      fun r => (encReply K r).length :=
+  (sumElim (budget_const (encIn := encBool) none)
+    (sumElim (budget_id (enc := encOption encNat) (.refl _))
+      (budget_const (encIn := ForwardTerminal.encReply K) none))).of_enc_eq
+        fun r => by rcases r with b | i | r <;> rfl
+
+private def decodeRetention : Reply K → ForwardTerminal.Reply K
+  | .inr (.inr r) => r
+  | _ => .inl (.inr (.inr false))
+
+private theorem decodeRetention_inSpace (K : ℕ) :
+    ComputableInSpace decodeRetention (encReply K) (ForwardTerminal.encReply K)
+      fun r => (encReply K r).length :=
+  (sumElim (budget_const (encIn := encBool) (.inl (.inr (.inr false))))
+    (sumElim (budget_const (encIn := encOption encNat) (.inl (.inr (.inr false))))
+      (budget_id (enc := ForwardTerminal.encReply K) (.refl _)))).of_enc_eq
+        fun r => by rcases r with b | i | r <;> rfl
+
+private noncomputable def checkController (m walk K N : ℕ) :
+    Proc (encParameters m) (encRequest K) (encReply K) (encReply K) :=
+  let ep := encParameters m
+  let eo := encOption encOrdinalRequest
+  let c := (SourceTour.childOrdinalProc m walk K N).comap Prod.fst
+    (fst (SourceTour.encChildOrdinalCheck m) (encOption encKeptVisitInput))
+  let send := budget_sumInr (encB := encUnit)
+    (budget_sumInl (encC := encRoute K) (snd ep eo))
+  let c := (c.mapAsk (fun x => .inr (.inl x.2)) send).mapAns decodeOrdinal (decodeOrdinal_inSpace K)
+  c.map (fun x => .inl x.2) (budget_sumInl (snd ep encBool))
+
+private noncomputable def groupController (m walk K N : ℕ) :
+    Proc (encParameters m) (encRequest K) (encReply K) (encReply K) :=
+  let ep := encParameters m
+  let e := encOption encNat
+  let query := snd (SourceTour.encChildOrdinalCheck m) (encOption encKeptVisitInput)
+  let c := (ordinalRetentionProc m walk K N).comap (fun x => x.2.getD ⟨0, 0, 0⟩)
+    (budget_optionGetD ⟨0, 0, 0⟩ query)
+  let c := c.guard none (budget_optionIsSome query)
+  let send := budget_sumInr (encB := encUnit)
+    (budget_sumInr (encB := encOption encOrdinalRequest) (snd ep (encRoute K)))
+  let c := (c.mapAsk (fun x => .inr (.inr x.2)) send).mapAns
+    decodeRetention (decodeRetention_inSpace K)
+  c.map (fun x => .inr (.inl x.2)) (budget_sumInr (budget_sumInl (snd ep e)))
+
+private noncomputable def controller (m walk K N : ℕ) (b : Bool) :
+    RawProc (encParameters m) (encRequest K) (encReply K) (encReply K) :=
+  if b then (groupController m walk K N).raw else (checkController m walk K N).raw
+
+private abbrev Frame (m walk K N : ℕ) :=
+  Request K × Option (Σ b : Bool, (controller m walk K N b).Z)
+
+private noncomputable abbrev encFrame (m walk K N : ℕ) : Frame m walk K N ↪ List Bool :=
+  encPair (encRequest K) (encOption (encSigma (encFinite Bool) fun b =>
+    (controller m walk K N b).enc))
+
+private noncomputable abbrev encTrace (m walk K N : ℕ) :=
+  encPair (encRequest K) (encList (encFrame m walk K N))
+
+variable {α : Type} {encA : α ↪ List Bool} (m walk K N : ℕ)
+  (init : α → Bool ⊕ TerminalFrame × Context m)
+  (hinit : ComputableInSpace init encA (SourceTour.encChildOrdinalCheck m)
+    fun a => Nat.log2 (encA a).length)
+  (read : (Context m × (Route K × (ℕ × VertexMemory))) × α →
+    ForwardTerminal.Reply K × ℕ × VertexMemory)
+  (hread : ComputableInSpace read (encPair (encReadInput m K) encA)
+    (encPair (ForwardTerminal.encReply K) encState)
+    fun x => (encReadInput m K x.1).length + Nat.log2 (encA x.2).length)
+
+private def leafReply (a : α) (current parent : Request K) (s : ℕ × VertexMemory) :
+    Reply K × (ℕ × VertexMemory) :=
+  let owner := groupOwner (init a) (groupRequest parent)
+  let c := owner.getD ⟨0, 0, none⟩
+  let route := (retentionRequest current).getD (keepProbe none)
+  if (retentionRequest current).isSome && c.query.isSome then
+    (read ((c, route, s), a)).map (fun r => .inr (.inr r)) id
+  else (.inr (.inl none), s)
+
+/-- Run the child ordinal scan and its single-group scans on one stack. The retention
+reader receives the group reconstructed from the compact waiting request and the live
+cursor and memory. An idle scan request or a missing group returns immediately. -/
+noncomputable def system :
+    ProcSystem encA (encParameters m) (encRequest K) (encReply K) encState where
+  κ := Bool
+  finite := inferInstance
+  kind := kind
+  proc := controller m walk K N
+  par := fun ((q, _), a) => (init a, groupQuery (init a) (groupRequest q))
+  leaf := fun (((q, waiting), s), a) =>
+    leafReply m K init read a q (waiting.headD (.inl (), none)).1 s
+  kind_space := kind_inSpace K
+  par_space := by
+    let et := encTrace m walk K N
+    have hcover : CoversContext et encA _ := .refl _
+    have regs := budget_registers hcover
+    have root := budget_ofInput hinit hcover (.of_le fun _ => Nat.le_add_left _ _)
+    have request := budget_comp_linear (groupRequest_inSpace K) regs.fst'
+    exact budget_prod root (budget_comp_linear (groupQuery_inSpace m) (budget_prod root request))
+  leaf_space := by
+    let et := encTrace m walk K N
+    let er := encPair et encState
+    let B (x : _ × α) := (er x.1).length + Nat.log2 (encA x.2).length
+    have hcover : CoversContext er encA B := .refl _
+    have hinput : (fun x : _ × α => Nat.log2 (encA x.2).length) ≼ B :=
+      .of_le fun _ => Nat.le_add_left _ _
+    have regs := budget_registers hcover
+    have root := budget_ofInput hinit hcover hinput
+    have parent := (budget_headD (.inl (), none) regs.fst'.snd').fst'
+    have hgroup := budget_comp_linear (groupRequest_inSpace K) parent
+    have owner := budget_comp_linear (groupOwner_inSpace m) (budget_prod root hgroup)
+    have hc := budget_optionGetD ⟨0, 0, none⟩ owner
+    have request := budget_comp_linear (retentionRequest_inSpace K) regs.fst'.fst'
+    have route := budget_optionGetD (keepProbe none) request
+    have hread := budget_let (S := fun a => Nat.log2 (encA a).length)
+      (budget_prod hc (budget_prod route regs.snd')) hread hcover hinput
+    have htag := budget_sumInr (encB := encBool)
+      (budget_sumInr (encB := encOption encNat) hread.fst')
+    have hret := budget_prod htag hread.snd'
+    have hnone := budget_prod (budget_const (encB := encReply K) (.inr (.inl none))) regs.snd'
+    exact budget_ite (budget_boolAnd (budget_optionIsSome request)
+      (budget_optionIsSome (budget_query hc))) hret hnone
+
+local notation "sys" => system m walk K N init hinit read hread
+
+/-- The scan uses the query obtained by replaying the compact group request. -/
+theorem system_group_query (a : α) (waiting : (List (sys).Frame))
+    (req : OrdinalRequest) {f : TerminalFrame} {owner : Context m} {row : Row m}
+    (hsite : init a = .inr (f, owner)) (hrow : owner.row = some row)
+    (hlag : req.lag ≤ row.query.producingGroup) :
+    ((sys).par ((.inr (.inl (some req)), waiting), a)).2 = some (req.replay row.query) := by
+  simp [system, groupQuery, groupOwner, groupRequest, hsite, Context.query,
+    OrdinalRequest.groupContext_row hrow hlag]
+
+/-- A retention call uses the waiting ordinal request to reconstruct the group owner.
+The retention callback receives both live registers. -/
+theorem system_retention_leaf (a : α) (r : Route K) (state : ℕ × VertexMemory)
+    (frame : (sys).Frame) (waiting : List (sys).Frame) (req : OrdinalRequest)
+    {f : TerminalFrame} {owner : Context m} {row : Row m}
+    (hsite : init a = .inr (f, owner)) (hframe : frame.1 = .inr (.inl (some req)))
+    (hrow : owner.row = some row) (hlag : req.lag ≤ row.query.producingGroup) :
+    (sys).leaf ((((.inr (.inr r), frame :: waiting), state), a)) =
+      (read ((req.groupContext owner, r, state), a)).map (fun r => .inr (.inr r)) id := by
+  simp [system, leafReply, List.headD, hsite, hframe, groupOwner, groupRequest, retentionRequest,
+    Context.query, OrdinalRequest.groupContext_row hrow hlag]
+
+/-- An idle scan reply leaves the shared registers alone. -/
+theorem system_idle_leaf (a : α) (waiting : List (sys).Frame) (state : ℕ × VertexMemory) :
+    (sys).leaf ((((.inr (.inl none), waiting), state), a)) = (.inr (.inl none), state) := by
+  simp [system, leafReply, retentionRequest]
+
+/-- The stack entry that checks a child's retained ordinal. -/
+def checkKind : (sys).κ := by
+  change Bool
+  exact false
+
+/-- The stack entry that scans one producing group. -/
+def scanKind : (sys).κ := by
+  change Bool
+  exact true
+
+local notation "checkTag" => checkKind m walk K N init hinit read hread
+local notation "scanTag" => scanKind m walk K N init hinit read hread
+
+/-- Charge the full saved child-check frame and its outgoing request to the
+queried group's slack. The address and owner are reconstructed at resumption. -/
+theorem system_check_charge :
+    ∃ C : ℕ, ∀ {site : Bool ⊕ TerminalFrame × Context m} {group : Option KeptVisitInput}
+      {z : ((sys).proc checkTag).Z} {next : Request K},
+      ((sys).proc checkTag).Saves (site, group) z next →
+      ∃ (req : Option OrdinalRequest) (f : TerminalFrame) (owner : Context m)
+        (q : KeptVisitInput) (lag : ℕ),
+        next = .inr (.inl req) ∧ site = .inr (f, owner) ∧ owner.query = some q ∧
+        lag ≤ f.groupLag ∧
+        (req = none ∨ ∃ c, req = some ⟨lag, c⟩ ∧
+          ((⟨lag, c⟩ : OrdinalRequest).replay q).validCandidate m walk K N = true) ∧
+        ((sys).encFrame (.inl (), some ⟨checkTag, z⟩)).length + 1 +
+          2 * (encRequest K next).length ≤ C * dyadicSlack (groups q.budget)
+            (q.producingGroup - lag) := by
+  obtain ⟨C, hC⟩ := SourceTour.childOrdinalProc_saves m walk K N
+  refine ⟨2 * C + (2 * Nat.card Bool + 10), fun {site group z next} hs => ?_⟩
+  change ∃ req, (SourceTour.childOrdinalProc m walk K N).Saves site z req ∧
+    next = .inr (.inl req) at hs
+  obtain ⟨req, hs, rfl⟩ := hs
+  obtain ⟨f, owner, q, hf, hq, lag, hl, hr, hcost⟩ := hC hs
+  refine ⟨req, f, owner, q, lag, rfl, hf, hq, hl, hr, ?_⟩
+  let d := dyadicSlack (groups q.budget) (q.producingGroup - lag)
+  let _ := (sys).finite
+  have hf := (sys).length_encFrame_some (.inl ()) checkTag z
+  rw [hf]
+  change 2 * 1 + 2 * (encFinite Bool false).length +
+    ((SourceTour.childOrdinalProc m walk K N).enc z).length + 3 + 1 +
+      2 * ((encOption encOrdinalRequest req).length + 2) ≤ (2 * C + (2 * Nat.card Bool + 10)) * d
+  have htag := (length_encFinite_lt false).le
+  change ((SourceTour.childOrdinalProc m walk K N).enc z).length +
+    (encOption encOrdinalRequest req).length + 1 ≤ C * d at hcost
+  have hd : 0 < d := dyadicSlack_pos _ _
+  have hconst := Nat.le_mul_of_pos_right (2 * Nat.card Bool + 10) hd
+  rw [Nat.add_mul, Nat.mul_assoc]
+  omega
+
+/-- The scan's incoming request credit accounts for its framed group address. The
+group slack pays for its local frame, delimiter and outgoing retention request. -/
+theorem system_group_charge :
+    ∃ C : ℕ, ∀ {site : Bool ⊕ TerminalFrame × Context m} {req : OrdinalRequest}
+      {group : Option KeptVisitInput} {z : ((sys).proc scanTag).Z} {next : Request K},
+      ((sys).proc scanTag).Saves (site, group) z next →
+      ∃ (q : KeptVisitInput) (r : Route K),
+        group = some q ∧ next = .inr (.inr r) ∧
+        (r = keepProbe none ∨
+          ∃ i < descriptorCandidateCount m walk K N (groups q.budget) q.producingGroup,
+            r = keepProbe (some i)) ∧
+        ((sys).encFrame (.inr (.inl (some req)), some ⟨scanTag, z⟩)).length + 1 +
+          2 * (encRequest K next).length ≤
+            2 * (encRequest K (.inr (.inl (some req)))).length + C * q.slack := by
+  obtain ⟨C, hC⟩ := ordinalRetentionProc_saves m walk K N
+  refine ⟨2 * C + (2 * Nat.card Bool + 8), fun {site req group z next} hs => ?_⟩
+  change ∃ r, (if group.isSome then (ordinalRetentionProc m walk K N).Saves
+    (group.getD ⟨0, 0, 0⟩) z r else False) ∧ next = .inr (.inr r) at hs
+  obtain ⟨r, hs, rfl⟩ := hs
+  cases group with
+  | none => cases hs
+  | some q =>
+    change (ordinalRetentionProc m walk K N).Saves q z r at hs
+    obtain ⟨hr, hcost⟩ := hC (q := q) hs
+    refine ⟨q, r, rfl, rfl, hr, ?_⟩
+    let _ := (sys).finite
+    have hf := (sys).length_encFrame_some (.inr (.inl (some req))) scanTag z
+    rw [hf]
+    let width := (encRequest K (.inr (.inl (some req)))).length
+    change 2 * width + 2 * (encFinite Bool true).length +
+      ((ordinalRetentionProc m walk K N).enc z).length + 3 + 1 +
+        2 * ((encRoute K r).length + 2) ≤ 2 * width + (2 * C + (2 * Nat.card Bool + 8)) * q.slack
+    have htag := (length_encFinite_lt true).le
+    have hconst := Nat.le_mul_of_pos_right (2 * Nat.card Bool + 8) q.slack_pos
+    rw [Nat.add_mul, Nat.mul_assoc]
+    omega
+
+end OrdinalStack
 
 end ContributionStack
 
