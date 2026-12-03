@@ -140,4 +140,30 @@ public theorem rewindColumn_run (c : Cfg 4 Bool Unit input) {w gap reserve : ℕ
       dsimp only [body, time]
       ring] using run
 
+/-- The append frontier is also the endpoint for column zero. The same rewind
+therefore starts the all-column check directly from the native writer's endpoint. -/
+public theorem rewindColumn_run_fromFrontier (c : Cfg 4 Bool Unit input)
+    {w reserve : ℕ} (hk : 0 < k) (start : ℤ) (rows : List (WorkTranscriptRow k))
+    (hrows : RowsAt w (c.workTapes 0) start rows)
+    (hpos : c.workTapePos 0 = entryPos w 0 (rows.length * k) start)
+    (hs : WidthAt (c.workTapes 2) (c.workTapePos 2) (2 + 2 * w + columnGap w k))
+    (hr : WidthAt (c.workTapes 3) (c.workTapePos 3) reserve)
+    (hblank : ∀ z < start, c.workTapes 0 z = none) :
+    let stride := 2 + 2 * w + columnGap w k
+    let time := (rows.length + 1) * (2 * stride + 2 * reserve + 9) + (2 * stride + 4)
+    rewindColumn.runFrom (c.withState (some rewindColumn.q₀)) time =
+      (columnHeads c start (c.workTapePos 1 + ((rows.length + 1 : ℕ) : ℤ) * reserve)).withState
+        none := by
+  intro stride time
+  let i : Fin k := ⟨0, hk⟩
+  have hi : entryPos w 0 i start = start := by simp [i, entryPos]
+  have hcol : ColumnAt w (columnGap w k) (c.workTapes 0) start i rows := by
+    simpa only [hi] using hrows.column i
+  have hend : c.workTapePos 0 = entryPos w (columnGap w k) rows.length start := by
+    rw [← hi, entryPos_column]
+    simpa only [show i.val = 0 from rfl, Nat.add_zero] using hpos
+  have hstride : 0 < (2 + 2 * (w : ℤ) + columnGap w k) := by positivity
+  have hbefore : start - (2 + 2 * (w : ℤ) + columnGap w k) < start := by omega
+  exact rewindColumn_run c i start rows hcol hend hs hr (hblank _ hbefore)
+
 end Turing.MultiTapeTM.Universal.WorkTranscriptRow

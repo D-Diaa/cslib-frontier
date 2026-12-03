@@ -55,29 +55,36 @@ public structure RowsAt (w : ℕ) (cells : ℤ → Option Bool) (start : ℤ)
   /-- The unwritten part starts immediately after the final row. -/
   blankFrom : ∀ z ≥ entryPos w 0 (rows.length * k) start, cells z = none
 
-/-- Replay can use the time-ordered tape directly. Each pass skips the entries belonging
-to the other work tapes and ends inside the blank suffix. -/
-public theorem RowsAt.column {w : ℕ} {cells : ℤ → Option Bool} {start : ℤ}
-    {rows : List (WorkTranscriptRow k)} (h : RowsAt w cells start rows) (i : Fin k) :
-    ColumnAt w ((k - 1) * (2 + 2 * w)) cells (entryPos w 0 i start) i rows := by
+/-- The gap between entries in one column of the time-ordered log. -/
+@[expose] public def columnGap (w k : ℕ) : ℕ := (k - 1) * (2 + 2 * w)
+
+/-- The row-major address and the strided-column address select the same entry. -/
+public theorem entryPos_column (w : ℕ) (start : ℤ) (i : Fin k) (j : ℕ) :
+    entryPos w (columnGap w k) j (entryPos w 0 i start) =
+      entryPos w 0 (j * k + i) start := by
   have hk : k - 1 + 1 = k := Nat.sub_add_cancel (by have := i.isLt; omega)
   have hki : ((k - 1 : ℕ) : ℤ) + 1 = k := by exact_mod_cast hk
-  have hstride : 2 + 2 * (w : ℤ) + ↑((k - 1) * (2 + 2 * w)) = k * (2 + 2 * (w : ℤ)) := by
+  have hstride : 2 + 2 * (w : ℤ) + ↑(columnGap w k) = k * (2 + 2 * (w : ℤ)) := by
+    unfold columnGap
     push_cast only [Nat.cast_mul, Nat.cast_add, Nat.cast_ofNat]
     calc
       _ = (↑(k - 1 : ℕ) + 1) * (2 + 2 * (w : ℤ)) := by ring
       _ = _ := by rw [hki]
-  have hpos (j : ℕ) : entryPos w ((k - 1) * (2 + 2 * w)) j (entryPos w 0 i start) =
-      entryPos w 0 (j * k + i) start := by
-    unfold entryPos
-    rw [hstride]
-    push_cast
-    ring
+  unfold entryPos
+  rw [hstride]
+  push_cast
+  ring
+
+/-- Replay can use the time-ordered tape directly. Each pass skips the entries belonging
+to the other work tapes and ends inside the blank suffix. -/
+public theorem RowsAt.column {w : ℕ} {cells : ℤ → Option Bool} {start : ℤ}
+    {rows : List (WorkTranscriptRow k)} (h : RowsAt w cells start rows) (i : Fin k) :
+    ColumnAt w (columnGap w k) cells (entryPos w 0 i start) i rows := by
   constructor
   · intro j
-    rw [hpos]
+    rw [entryPos_column]
     exact h.entry j i
-  · rw [hpos]
+  · rw [entryPos_column]
     apply h.blankFrom
     simp only [entryPos, Nat.cast_zero, add_zero]
     gcongr

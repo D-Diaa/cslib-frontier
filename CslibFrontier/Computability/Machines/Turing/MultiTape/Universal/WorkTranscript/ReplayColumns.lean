@@ -25,9 +25,6 @@ open Cslib WorkCell
 
 variable {k : ℕ} {input : List Bool}
 
-/-- The gap between entries in one column of the time-ordered log. -/
-@[expose] public def columnGap (w k : ℕ) : ℕ := (k - 1) * (2 + 2 * w)
-
 /-- Each backward row stride advances the simulated head by this many cells. -/
 @[expose] public def scratchStride (w gap : ℕ) : ℕ := 4 * columnClock w gap 1
 
