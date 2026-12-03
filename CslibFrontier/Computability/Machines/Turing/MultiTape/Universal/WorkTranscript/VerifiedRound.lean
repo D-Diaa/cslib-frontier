@@ -233,7 +233,8 @@ public theorem exists_checkedTranscript :
                 (fun out => (finish out).withState none) ∧
             ∀ out ∈ writer.runList writeTime (c.withState (some writer.initial)),
               ((finish out).output = [true] →
-                ∃ (rows : List (WorkTranscriptRow d.tapes)) (emitted : List ℕ), rows.length ≤ fuel ∧
+                ∃ (rows : List (WorkTranscriptRow d.tapes)) (emitted : List ℕ),
+                  rows.length ≤ fuel ∧ BinaryReads rows ∧
                 check d (input.map eBit) (fun _ => Tape.blank) (some q) c.inputPos.val rows =
                   some emitted ∧ emitted = [eBit true]) := by
   obtain ⟨g, s, f, r, a, m, o, hwriter⟩ := exists_repeatingTranscript
@@ -256,7 +257,8 @@ public theorem exists_checkedTranscript :
       (ho : out ∈ writer.runList writeTime (c.withState (some writer.initial))) :
       (verdict.runFrom (out.withState (some verdict.q₀)) readTime).Halted ∧
         ((finish out).output = [true] →
-          ∃ (rows : List (WorkTranscriptRow d.tapes)) (emitted : List ℕ), rows.length ≤ fuel ∧
+          ∃ (rows : List (WorkTranscriptRow d.tapes)) (emitted : List ℕ),
+            rows.length ≤ fuel ∧ BinaryReads rows ∧
           check d (input.map eBit) (fun _ => Tape.blank) (some q) c.inputPos.val rows =
             some emitted ∧ emitted = [eBit true]) := by
     have hm : out ∈ writer.runList ((fuel - 0) * (clock d + 1) + 1)
@@ -317,7 +319,8 @@ public theorem exists_checkedTranscript :
           cases rest with
           | nil => simpa using hout
           | cons b tail => simp at hout
-      exact ⟨rows, emitted, hlen, by simpa [check, htapes] using hcontrol, hsingleton⟩
+      exact ⟨rows, emitted, hlen, hstored.binaryReads,
+        by simpa [check, htapes] using hcontrol, hsingleton⟩
   let config := Config.emptyOracleEquiv.symm (c.withState (some writer.initial))
   have hnon : writer.Nonblocking := hn.repeatUntilBlank (timed.clock 3)
   have he := haltsWithin_runList_seq_ofDeterministic verdict config hnon writerHalt finish

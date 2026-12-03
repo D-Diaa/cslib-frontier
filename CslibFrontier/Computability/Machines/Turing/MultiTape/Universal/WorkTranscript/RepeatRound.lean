@@ -51,6 +51,8 @@ public structure StoredRows (writer : Fin K) (d : Desc) (start : ℤ)
   /-- Every stored write fits the reserved symbol field. -/
   writeFits : ∀ i, ∀ row ∈ rows, ∀ v, (row.action i).1 = some v →
     (eSym v).length ≤ descLen d + 2
+  /-- Each logged observation is blank or a bit symbol. -/
+  binaryReads : BinaryReads rows
 
 /-- The buffered words needed to start a round, together with the fuel cursor and frontier. -/
 public structure RoundRefreshTapes.Ready (reset : RoundRefreshTapes timed)
@@ -127,7 +129,7 @@ private theorem storedAppend {d : Desc} {q : ℕ} {start : ℤ}
       c.workTapes (layout.read.append.writer 1) z) →
     StoredRows (layout.read.append.writer 1) d start nextRows after := by
   intro k response nextRows hrows hlog hbefore
-  refine ⟨hrows, hlog, fun z hz => (hbefore z hz).trans (h.logBefore z hz), ?_, ?_⟩
+  refine ⟨hrows, hlog, fun z hz => (hbefore z hz).trans (h.logBefore z hz), ?_, ?_, ?_⟩
   · intro i row hr
     rcases List.mem_append.mp hr with hr | hr
     · exact h.readFits i row hr
@@ -138,6 +140,11 @@ private theorem storedAppend {d : Desc} {q : ℕ} {start : ℤ}
     rcases List.mem_append.mp hr with hr | hr
     · exact h.writeFits i row hr v hv
     · exact rowFromLookup_write_fits d k _ row (Option.mem_toList.mp hr) i v hv
+  · intro row hr i
+    rcases List.mem_append.mp hr with hr | hr
+    · exact h.binaryReads row hr i
+    · obtain ⟨_, _, hread, _⟩ := rowFromResponse_some (Option.mem_toList.mp hr)
+      exact ⟨reads i, congrFun hread.symm i⟩
 
 private theorem nextReady {reset : RoundRefreshTapes timed}
     (hscratch : ∀ i, i ∈ reset.scratch ↔
@@ -463,7 +470,7 @@ public theorem exists_repeatingTranscript :
   · obtain ⟨log, output, hlen, hprefix, hstored, hword, hpos⟩ := stopped.2 hd
     exact ⟨log, output, hlen, hprefix,
       ⟨hstored.transcript, hstored.frontier, hstored.logBefore, hstored.readFits,
-        hstored.writeFits⟩, hword, hpos⟩
+        hstored.writeFits, hstored.binaryReads⟩, hword, hpos⟩
   · exact (hd hblank).elim
 
 end Turing.MultiTapeTM.Universal.WorkTranscriptRow

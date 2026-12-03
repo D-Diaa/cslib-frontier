@@ -47,6 +47,27 @@ example : check [⟨fun _ => some 7, fun _ => writeRight⟩] = none := by decide
 
 example : check (rows ++ [⟨fun _ => some 7, fun _ => stay⟩]) = none := by decide
 
+private def missingTransition : Desc :=
+  ⟨0, 0, [(⟨0, none, []⟩, ⟨.zero, [], some 1, some 1⟩)]⟩
+
+-- The total interpreter halts after a lookup miss, but a completed transcript
+-- requires an actual halting transition.
+example : simulate missingTransition [] 2 = ([eBit true], true) := by decide
+
+example : ¬ WorkTranscriptRow.AcceptsBinaryTranscript missingTransition [] 2 := by
+  rintro ⟨rows, _, _, h⟩
+  unfold WorkTranscriptRow.check at h
+  split at h
+  · change WorkTranscriptRow.checkControl missingTransition [] (some 0) 1 rows =
+      some [eBit true] at h
+    cases rows with
+    | nil => simp [WorkTranscriptRow.checkControl] at h
+    | cons row tail =>
+      cases tail <;>
+        simp [WorkTranscriptRow.checkControl, missingTransition, inputSymbol, moveInput,
+          Option.bind_eq_bind] at h
+  · contradiction
+
 private def compareCfg (left right : List Bool) : Cfg 3 Bool Unit [] :=
   wordsCfg [] none ![left, right, [true, true]] []
 
