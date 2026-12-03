@@ -2083,3 +2083,32 @@ example :
     id (budget_id (.refl _)) some (budget_optionSome (budget_id (.refl _)))
     (reject (SourceTour.encAnswer 3) none) (reject encBool false) 0 2 .auxiliary 0 0 0
   exact ⟨sys, rfl, rfl, rfl⟩
+
+open ForwardTerminal Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
+  SourceTour.GuardedMotion ContributionStack in
+-- A native check reads the child ordinal through the ordinary group route. A
+-- different ordinal rejects. A nonprime root rejects before calling the reader.
+example :
+    let p : EstimatorParams := { params with walk := 0 }
+    let canonical : EnvData 3 := fun _ => (fun _ => 0, fun i => if i = 0 then 1 else 0)
+    let τ : RowTaskData 3 := { storedBin with kind := .score 2 }
+    let root : Context 3 := ⟨11, p.roof, some ⟨τ, canonical, ⟨7, 0, 0⟩⟩⟩
+    let D : Desc 3 := { descriptor 3 0 0 with kind := .product }
+    let outer : TerminalFrame := ⟨0, ({ D with offset := 4, right := 1 }).toNat 2 4⟩
+    let inner : TerminalFrame := ⟨1, D.toNat 2 2⟩
+    let origin : ExactOrigin := ⟨[inner, outer], ⟨0, 0⟩⟩
+    let q : SourceTour.Query 3 := .step (SourceTour.atSource origin [some 2])
+    let eq := OrdinalStack.encRequest 3
+    let eb := OrdinalStack.encReply 3
+    let proc := Stack.nativeChildGuard (eq := eq) (eb := eb) (m := 3) (K := 3)
+      id (budget_id (.refl _)) some (budget_optionSome (budget_id (.refl _)))
+      p 3 2 44 (by decide) (by decide)
+    let oracle (ordinal : ℕ) : Stack.Call (OrdinalStack.Request 3) 3 → ℕ × Bool →
+        (OrdinalStack.Reply 3 ⊕ (Bool ⊕ SourceTour.Answer 3)) × ℕ × Bool
+      | .inl (.inr (.inl r)), s => (.inl (.inr (.inl (r.map (fun _ => ordinal)))), s)
+      | _, (x, b) => (.inr (.inl false), (x + 1, !b))
+    (proc.script (some (root, q))).run (oracle 1) (17, true) = (true, (17, true)) ∧
+      (proc.script (some (root, q))).run (oracle 0) (17, true) = (false, (17, true)) ∧
+      (proc.script (some ({ root with modulus := 9 }, q))).run
+        (fun _ (x, b) => (.inr (.inl true), (x + 1, !b))) (17, true) = (false, (17, true)) := by
+  decide

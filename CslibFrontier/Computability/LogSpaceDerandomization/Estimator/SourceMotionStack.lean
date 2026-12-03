@@ -60,7 +60,7 @@ abbrev encParameters {Par : Type} (ep : Par ↪ List Bool) (m K : ℕ) :=
 abbrev MotionProc {Q B : Type} (eq : Q ↪ List Bool) (eb : B ↪ List Bool) (m K : ℕ) :=
   RawProc (encOption (encExposureInput m K)) (encCall eq K) (encStackReply eb K) (encAnswer K)
 
-/-- The remaining source guard checks an inner ordinal or returns a local decision. -/
+/-- A source guard checks an inner ordinal or returns a local decision. -/
 abbrev ChildGuardProc {Q B : Type} (eq : Q ↪ List Bool) (eb : B ↪ List Bool) (m K : ℕ) :=
   RawProc (encOption (encExposureInput m K)) (encCall eq K) (encStackReply eb K) encBool
 
@@ -194,6 +194,117 @@ private def optionalExposure (m walk capacity N K : ℕ) (c : RowAccessClass) (�
     (outerExposureProc m walk capacity N K c θ b precision).comap (encP' := input)
       (fun x => x.getD fallback) (budget_optionGetD fallback h)
   p.guard false (budget_optionIsSome h)
+
+/-- Decode only the ordinal answer from the callback's base-evaluator reply. -/
+def childGuardReply :
+    B ⊕ (Bool ⊕ Answer K) → Option ℕ :=
+  Sum.elim (fun b => (rowReply b).elim none OrdinalStack.decodeOrdinal) (fun _ => none)
+
+include hreply in
+private theorem childGuardReply_space :
+    ComputableInSpace (childGuardReply (K := K) rowReply) ei (encOption encNat)
+      fun r => (ei r).length := by
+  have decode := optionElim (encA := OrdinalStack.encReply capacity) none
+    (OrdinalStack.decodeOrdinal_inSpace capacity)
+  refine (sumElim (budget_comp_linear decode hreply) (budget_const none)).of_enc_eq ?_
+  intro answer
+  cases answer <;> rfl
+
+private def childGuardRequest (r : Option TerminalFrame.OrdinalRequest) : Call Q K :=
+  .inl (rowCall (.inr (.inl r)))
+
+include hcall in
+private theorem childGuardRequest_space :
+    let eo := encOption TerminalFrame.encOrdinalRequest
+    ComputableInSpace (childGuardRequest (K := K) rowCall) eo er fun r => (eo r).length := by
+  intro eo
+  have group : ComputableInSpace (fun r => .inr (.inl r)) eo (OrdinalStack.encRequest capacity)
+      fun r => (eo r).length :=
+    budget_sumInr (budget_sumInl (budget_id (.refl _)))
+  exact budget_sumInl (budget_comp_linear hcall group)
+
+/-- The native child guard replays the site and sends its compact single-group
+ordinal requests to the base evaluator. Its suspended state is the existing
+child ordinal scan's frame. -/
+def nativeChildGuard (useRow : OrdinalStack.Request capacity → Q)
+    (hUse : ComputableInSpace useRow (OrdinalStack.encRequest capacity) eq
+      fun q => (OrdinalStack.encRequest capacity q).length)
+    (decodeRow : B → Option (OrdinalStack.Reply capacity))
+    (hDecode : ComputableInSpace decodeRow eb (encOption (OrdinalStack.encReply capacity))
+      fun b => (eb b).length)
+    (p : EstimatorParams) (rounds N depth : ℕ) (hN : 0 < N)
+    (hdepth : 20 + 8 * rounds ≤ depth) :
+    Proc (encOption (encExposureInput m K)) er ei encBool :=
+  let e := encOption (encExposureInput m K)
+  let r := encOption TerminalFrame.encOrdinalRequest
+  let c := (childOrdinalProc m p.walk capacity N).comap (childOrdinalSite p rounds N depth)
+    (childOrdinalSite_inSpace p m K rounds N depth hN hdepth)
+  let send := budget_comp_linear (childGuardRequest_space (K := K) useRow hUse) (snd e r)
+  let c := c.mapAsk (fun x => childGuardRequest useRow x.2) send
+  c.mapAns (childGuardReply decodeRow) (childGuardReply_space decodeRow hDecode)
+
+/-- A run of the native guard agrees with the existing ordinal scan when given
+the same replies. With restoring group replies the run leaves the cursor and
+catalytic registers in their original state. -/
+theorem nativeChildGuard_runsTo (p : EstimatorParams) (rounds N depth : ℕ) (hN : 0 < N)
+    (hdepth : 20 + 8 * rounds ≤ depth) (input : Option (Context m × Query K))
+    (oracle : Call Q K → S → (B ⊕ (Bool ⊕ Answer K)) × S)
+    (read : Option TerminalFrame.OrdinalRequest → S → Option ℕ × S)
+    (s : S) (pass : Bool)
+    (hread : ∀ r live, (oracle (.inl (rowCall (.inr (.inl r)))) live).map
+      (childGuardReply rowReply) id = read r live)
+    (hrun : ((childOrdinalProc m p.walk capacity N).script
+      (childOrdinalSite p rounds N depth input)).run read s = (pass, s)) :
+    let proc := nativeChildGuard rowCall hcall rowReply hreply p rounds N depth hN hdepth
+    proc.raw.RunsTo input oracle (proc.start input, none) s (pass, s) := by
+  intro proc
+  have native := proc.runsTo_raw input oracle s
+  suffices h : (proc.script input).run oracle s = (pass, s) by
+    rwa [h] at native
+  let next (q : Call Q K) (live : S) := (oracle q live).map (childGuardReply rowReply) id
+  change ((nativeChildGuard rowCall hcall rowReply hreply p rounds N depth hN hdepth).script
+    input).run oracle s = (pass, s)
+  rw [nativeChildGuard, Proc.run_mapAns _ _ (oracle := next) (fun _ _ => rfl)]
+  change ((((childOrdinalProc m p.walk capacity N).script
+      (childOrdinalSite p rounds N depth input)).mapAsk (childGuardRequest rowCall)).run
+        next s) = (pass, s)
+  rw [Proc.run_mapAsk (childGuardRequest rowCall) _ (oracle := read) hread]
+  exact hrun
+
+private theorem nativeChildGuard_charge (p : EstimatorParams) (rounds N depth : ℕ) (hN : 0 < N)
+    (hdepth : 20 + 8 * rounds ≤ depth) :
+    let proc := nativeChildGuard rowCall hcall rowReply hreply p rounds N depth hN hdepth
+    ∃ C : ℕ, ∀ {input : Option (Context m × Query K)} {z : proc.Z} {next : Call Q K},
+      proc.Saves input z next →
+      ∃ (r : Option TerminalFrame.OrdinalRequest) (f : TerminalFrame) (owner : Context m)
+        (q : KeptVisitInput) (lag : ℕ),
+        next = .inl (rowCall (.inr (.inl r))) ∧
+        childOrdinalSite p rounds N depth input = .inr (f, owner) ∧ owner.query = some q ∧
+        lag ≤ f.groupLag ∧
+        (r = none ∨ ∃ c, r = some ⟨lag, c⟩ ∧
+          ((⟨lag, c⟩ : TerminalFrame.OrdinalRequest).replay q).validCandidate
+            m p.walk capacity N = true) ∧
+        (proc.enc z).length + 2 * (er next).length + 1 ≤
+          C * Cslib.RowCompression.dyadicSlack (groups q.budget) (q.producingGroup - lag) := by
+  intro proc
+  obtain ⟨C, hC⟩ := childOrdinalProc_saves m p.walk capacity N
+  obtain ⟨D, hD⟩ := (childGuardRequest_space (K := K) rowCall hcall).length_le
+  refine ⟨(2 * D + 1) * C, ?_⟩
+  intro input z next hs
+  change ∃ r, (childOrdinalProc m p.walk capacity N).Saves
+    (childOrdinalSite p rounds N depth input) z r ∧ next = childGuardRequest rowCall r at hs
+  obtain ⟨r, hr, rfl⟩ := hs
+  obtain ⟨f, owner, q, hsite, hq, lag, hl, hv, hcost⟩ := hC hr
+  refine ⟨r, f, owner, q, lag, rfl, hsite, hq, hl, hv, ?_⟩
+  have hlen : 2 * (er (childGuardRequest rowCall r)).length ≤
+      (2 * D) * ((encOption TerminalFrame.encOrdinalRequest r).length + 1) := by
+    simpa only [Nat.mul_assoc] using Nat.mul_le_mul_left 2 (hD r)
+  have hpay := Nat.mul_le_mul_left (2 * D + 1) hcost
+  rw [← Nat.mul_assoc] at hpay
+  change ((childOrdinalProc m p.walk capacity N).enc z).length +
+      2 * (er (childGuardRequest rowCall r)).length + 1 ≤ _
+  simp only [Nat.mul_add, Nat.add_mul, Nat.one_mul] at hpay hlen ⊢
+  omega
 
 private def controller : base.κ ⊕ Kind → RawProc param er ei ei
   | .inl k =>
@@ -585,6 +696,9 @@ def guardedKind : (sys).κ := by exact Sum.inr Kind.guarded
 /-- The outer checker tag in the assembled evaluator. -/
 def exposureKind : (sys).κ := by exact Sum.inr Kind.exposure
 
+/-- The child-ordinal checker tag in the assembled evaluator. -/
+def childGuardKind : (sys).κ := by exact Sum.inr Kind.childGuard
+
 local notation "gkind" => guardedKind base idle rowContext hcontext rowCall hcall rowReply hreply
   motion childGuard walk N classify θ b precision
 local notation "ekind" => exposureKind base idle rowContext hcontext rowCall hcall rowReply hreply
@@ -903,17 +1017,71 @@ theorem exposure_calls :
     obtain ⟨hrestore, hrun⟩ := hrow z r hsave
     exact ⟨hrestore, need r, hcost, hrun⟩
 
-/-- Use the score and row evaluator as the base of guarded source motion. Exposure
-calls enter its existing ordinal layer, sharing its row and arithmetic stack. -/
+/-- The scored stack's native child guard retains the scope recovered by replay
+and makes ordinal requests on the common stack. The actual saved frame, its
+delimiter and the encoded child request fit in the selected group's slack. -/
+theorem nativeChildGuard_stack_charge (p : EstimatorParams) (rounds N depth : ℕ) (hN : 0 < N)
+    (hdepth : 20 + 8 * rounds ≤ depth) :
+    let guard := nativeChildGuard rowCall hcall rowReply hreply p rounds N depth hN hdepth
+    let evaluator := system base idle rowContext hcontext rowCall hcall rowReply hreply motion
+      guard.raw p.walk N classify θ b precision
+    let tag := childGuardKind base idle rowContext hcontext rowCall hcall rowReply hreply motion
+      guard.raw p.walk N classify θ b precision
+    let entry : Call Q K := .inr (.inr (some .guard))
+    ∃ C : ℕ, ∀ {params : Par × (Query K × Option (Context m × Query K))}
+      {z : (evaluator.proc tag).Z} {next : Call Q K},
+      (evaluator.proc tag).Saves params z next →
+      ∃ (r : Option TerminalFrame.OrdinalRequest) (f : TerminalFrame) (owner : Context m)
+        (q : KeptVisitInput) (lag : ℕ),
+        next = .inl (rowCall (.inr (.inl r))) ∧
+        (let (_, _, callback) := params
+         childOrdinalSite p rounds N depth callback = .inr (f, owner)) ∧
+        owner.query = some q ∧ lag ≤ f.groupLag ∧
+        (r = none ∨ ∃ c, r = some ⟨lag, c⟩ ∧
+          ((⟨lag, c⟩ : TerminalFrame.OrdinalRequest).replay q).validCandidate
+            m p.walk capacity N = true) ∧
+        (evaluator.encFrame (entry, some ⟨tag, z⟩)).length + 1 + 2 * (er next).length ≤
+          C * Cslib.RowCompression.dyadicSlack (groups q.budget) (q.producingGroup - lag) := by
+  intro guard evaluator tag entry
+  let _ := evaluator.finite
+  obtain ⟨D, hD⟩ :=
+    nativeChildGuard_charge rowCall hcall rowReply hreply p rounds N depth hN hdepth
+  let allowance := 2 * (er entry).length + 2 * Nat.card evaluator.κ + 3
+  refine ⟨D + allowance, ?_⟩
+  intro params z next hsave
+  change guard.Z at z
+  have hs : guard.Saves params.2.2 z next := hsave
+  obtain ⟨r, f, owner, q, lag, hr, hsite, hq, hl, hv, hcost⟩ := hD hs
+  refine ⟨r, f, owner, q, lag, hr, ?_, hq, hl, hv, ?_⟩
+  · rcases params with ⟨_, _, _⟩
+    exact hsite
+  · erw [evaluator.length_encFrame_some]
+    let d := Cslib.RowCompression.dyadicSlack (groups q.budget) (q.producingGroup - lag)
+    have ht : (encFinite evaluator.κ tag).length ≤ Nat.card evaluator.κ :=
+      (length_encFinite_lt tag).le
+    have hoff : 2 * (er entry).length + 2 * (encFinite evaluator.κ tag).length + 3 ≤
+        allowance := by
+      dsimp only [allowance]
+      omega
+    have ha : allowance ≤ allowance * d :=
+      Nat.le_mul_of_pos_right _ (Cslib.RowCompression.dyadicSlack_pos _ _)
+    change 2 * (er entry).length + 2 * (encFinite evaluator.κ tag).length +
+      (guard.enc z).length + 3 + 1 + 2 * (er next).length ≤ (D + allowance) * d
+    change (guard.enc z).length + 2 * (er next).length + 1 ≤ D * d at hcost
+    rw [Nat.add_mul]
+    omega
+
+/-- Use the score and row evaluator as the base of guarded source motion. The
+child guard and outer exposure share its ordinal and arithmetic calls. -/
 def withScoredEvaluator (e : NumExpr RowOutputInput)
     (base : ProcSystem ea ep (ScoreStack.encRequest e K capacity)
       (ScoreStack.encReply K capacity) es)
     (rowContext : Par → Context m)
     (hcontext : ComputableInSpace rowContext ep encContext fun p => (ep p).length)
     (motion : MotionProc (ScoreStack.encRequest e K capacity) (ScoreStack.encReply K capacity) m K)
-    (childGuard : ChildGuardProc (ScoreStack.encRequest e K capacity)
-      (ScoreStack.encReply K capacity) m K)
-    (walk N : ℕ) (classify : RowAccessClass) (θ : ℝ) (b precision : ℕ) :
+    (p : EstimatorParams) (rounds N depth : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (classify : RowAccessClass) (θ : ℝ) (b precision : ℕ) :
     ProcSystem ea (encParameters ep m K) (encCall (ScoreStack.encRequest e K capacity) K)
       (encStackReply (ScoreStack.encReply K capacity) K) es :=
   let rowCall : OrdinalStack.Request capacity → ScoreStack.StackRequest e K capacity :=
@@ -926,8 +1094,9 @@ def withScoredEvaluator (e : NumExpr RowOutputInput)
       (encOption (OrdinalStack.encReply capacity))
       fun b => (ScoreStack.encReply K capacity b).length :=
     sumElim (budget_const none) (budget_optionSome (budget_id (.refl _)))
+  let childGuard := nativeChildGuard rowCall hcall rowReply hreply p rounds N depth hN hdepth
   system base (rowCall (.inr (.inl none))) rowContext hcontext rowCall hcall rowReply hreply motion
-    childGuard walk N classify θ b precision
+    childGuard.raw p.walk N classify θ b precision
 
 end Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal.SourceTour.GuardedMotion.Stack
 

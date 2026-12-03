@@ -28,6 +28,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FoldRight
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ListSlice
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatPrime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcAnswer
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcGuard
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
@@ -10477,6 +10478,116 @@ theorem guardedSource_inSpace (K : ℕ) :
     (budget_ite (budget_optionIsSome hn) hpred (budget_const none))).of_enc_eq ?_
   intro q
   cases q <;> rfl
+
+private def replayReady (rounds depth : ℕ) (c : Context m) : Bool :=
+  decide c.modulus.Prime && c.row.elim true fun r =>
+    decide (∀ j, IsChannelData c.modulus (r.environment j)) &&
+      (decide (r.query.producingGroup < groups r.query.budget) &&
+        decide (r.task.kind.depth rounds ≤ depth))
+
+private theorem replayReady_iff (rounds depth : ℕ) (c : Context m) :
+    replayReady rounds depth c = true ↔
+      c.ValidEnvironment ∧ c.ValidGroup ∧ c.KindBound rounds depth := by
+  cases hrow : c.row with
+  | none =>
+    simp [replayReady, Context.ValidEnvironment, Context.ValidGroup, Context.KindBound, hrow]
+  | some r =>
+    simp only [replayReady, hrow, Option.elim_some, Bool.and_eq_true, decide_eq_true_eq,
+      Context.ValidEnvironment, Context.ValidGroup, Context.KindBound, Option.mem_some_iff]
+    constructor
+    · rintro ⟨hp, he, hj, hd⟩
+      let _ : Fact c.modulus.Prime := ⟨hp⟩
+      refine ⟨⟨hp, ?_⟩, ?_, ?_⟩
+      · rintro _ rfl
+        exact ⟨toEnv c.modulus r.environment, (ofEnv_toEnv he).symm⟩
+      · rintro _ rfl
+        exact hj
+      · rintro _ rfl
+        exact hd
+    · rintro ⟨⟨hp, he⟩, hj, hd⟩
+      let _ : Fact c.modulus.Prime := ⟨hp⟩
+      obtain ⟨σ, hσ⟩ := he r rfl
+      refine ⟨hp, ?_, hj r rfl, hd r rfl⟩
+      intro j
+      rw [hσ]
+      exact isChannelData_ofChannel (σ j)
+
+private theorem replayReady_inSpace (m rounds depth : ℕ) :
+    ComputableInSpace (replayReady rounds depth) (encContext (m := m)) encBool
+      fun c => (encContext c).length := by
+  have hc := budget_id (enc := encContext (m := m)) (.refl _)
+  have hp := encContext_modulus_budget hc
+  have hprime := budget_comp_linear natPrime hp
+  have hr := encContext_row_budget hc
+  have row := budget_optionGetD (emptyRow m) hr
+  have henv := budget_isEnvData hp (encRow_environment_budget row)
+  have hq := encRow_query_budget row
+  have hg := budget_natLt (encKeptVisitInput_producingGroup_budget hq)
+    (budget_groupCount (budget_unaryToNat (encKeptVisitInput_budget_budget hq)))
+  have hd := budget_natLe (budget_comp_linear (RowKind.depth_inSpace m rounds)
+    (encRowTaskData_kind_budget (encRow_task_budget row))) (budget_const depth)
+  refine (budget_boolAnd hprime
+    (budget_ite (budget_optionIsSome hr) (budget_boolAnd henv (budget_boolAnd hg hd))
+      (budget_const true))).of_enc_eq ?_
+  intro c
+  cases h : c.row <;> simp [replayReady, h]
+
+/-- Recover the inner ordinal check from the waiting source query. A missing source,
+noncanonical environment or out-of-range group or kind rejects before replay. -/
+def childOrdinalSite (p : EstimatorParams) (rounds N depth : ℕ) :
+    Option (Context m × Query K) → Bool ⊕ TerminalFrame × Context m
+  | none => .inl false
+  | some (c, q) =>
+    if replayReady rounds depth c then
+      (guardedSource q).elim (.inl false) (childOrdinalCheck p rounds N c)
+    else .inl false
+
+/-- On a well-formed row, the source callback uses exactly the child check of the
+retained graph. -/
+theorem childOrdinalSite_eq (p : EstimatorParams) (rounds N depth : ℕ)
+    {c : Context m} {q : Query K} {k : Node K} (henv : c.ValidEnvironment) (hgroup : c.ValidGroup)
+    (hkind : ∀ r ∈ c.row, r.task.kind.depth rounds ≤ depth) (hq : guardedSource q = some k) :
+    childOrdinalSite p rounds N depth (some (c, q)) = childOrdinalCheck p rounds N c k := by
+  have h := (replayReady_iff rounds depth c).mpr ⟨henv, hgroup, hkind⟩
+  simp [childOrdinalSite, h, hq]
+
+/-- Decode and validate the child site in linear space in the query and row registers. -/
+theorem childOrdinalSite_inSpace (p : EstimatorParams) (m K rounds N depth : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
+    let input := encOption (encPair (encContext (m := m)) (encQuery K))
+    ComputableInSpace (childOrdinalSite p rounds N depth) input (encChildOrdinalCheck m)
+      fun x => (input x).length := by
+  intro input
+  let defaultRoot : Context m := ⟨2, 0, none⟩
+  let root (x : Option (Context m × Query K)) := (x.getD (defaultRoot, .nop)).1
+  let clean (x : Option (Context m × Query K)) :=
+    if replayReady rounds depth (root x) then root x else defaultRoot
+  have hdefault : defaultRoot.ValidEnvironment ∧ defaultRoot.ValidGroup ∧
+      defaultRoot.KindBound rounds depth := by
+    simp [defaultRoot, Context.ValidEnvironment, Context.ValidGroup, Context.KindBound,
+      Nat.prime_two]
+  have hvalid (x) : (clean x).ValidEnvironment ∧ (clean x).ValidGroup ∧
+      (clean x).KindBound rounds depth := by
+    unfold clean
+    split
+    · exact (replayReady_iff rounds depth (root x)).mp ‹_›
+    · exact hdefault
+  have hi := budget_id (enc := input) (.refl _)
+  have hx := budget_optionGetD (defaultRoot, .nop) hi
+  have ready := budget_comp_linear (replayReady_inSpace m rounds depth) hx.fst'
+  have hc : ComputableInSpace clean input encContext fun x => (input x).length :=
+    (budget_ite ready hx.fst' (budget_const defaultRoot)).of_enc_eq fun _ => rfl
+  have hnode := budget_comp_linear (guardedSource_inSpace K) hx.snd'
+  have check := budget_childOrdinalCheck p rounds N depth hc
+    (budget_optionGetD (.motion (.complete [])) hnode) hN hdepth
+    (fun x => (hvalid x).1) (fun x => (hvalid x).2.1) (fun x => (hvalid x).2.2)
+  have enabled := budget_boolAnd (budget_optionIsSome hi)
+    (budget_boolAnd ready (budget_optionIsSome hnode))
+  refine (budget_ite enabled check (budget_const (.inl false))).of_enc_eq ?_
+  rintro (_ | ⟨c, q⟩)
+  · rfl
+  · cases h : guardedSource q <;> cases hv : replayReady rounds depth c <;>
+      simp [childOrdinalSite, h, hv, clean, root]
 
 /-- The producing descriptor of a completely recovered source. The enclosing records are
 innermost first, so an enclosing descriptor takes precedence over the exact leaf. -/
@@ -23225,11 +23336,13 @@ private theorem groupQuery_inSpace (m : ℕ) :
   unfold groupQuery
   cases groupOwner site r <;> rfl
 
-private def decodeOrdinal : Reply K → Option ℕ
+/-- Read the ordinal reply. An answer from a different route supplies no ordinal. -/
+def decodeOrdinal : Reply K → Option ℕ
   | .inr (.inl i) => i
   | _ => none
 
-private theorem decodeOrdinal_inSpace (K : ℕ) :
+/-- Decode an ordinal reply in space linear in the tagged answer. -/
+theorem decodeOrdinal_inSpace (K : ℕ) :
     ComputableInSpace decodeOrdinal (encReply K) (encOption encNat)
       fun r => (encReply K r).length :=
   (sumElim (budget_const (encIn := encBool) none)

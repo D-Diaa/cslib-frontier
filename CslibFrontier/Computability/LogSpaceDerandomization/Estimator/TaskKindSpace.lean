@@ -108,6 +108,26 @@ theorem cases_inSpace {β : Type} {encB : β ↪ List Bool} (m : ℕ) (bin : β)
   ((optionElim bin (sumElim hc hi)).of_encIn_eq (storedKind m) fun _ => rfl).of_enc_eq
     fun k => by cases k <;> rfl
 
+/-- Compute the within-stage depth from the tagged kind and its binary index. -/
+theorem depth_inSpace (m rounds : ℕ) :
+    ComputableInSpace (depth rounds) (encoding m) encNat fun k => (encoding m k).length := by
+  let et := encFinite (Fin 3)
+  let ei := encPair et encNat
+  let indexed (x : Fin 3 × ℕ) :=
+    if decide (x.1 = 0) then 13 + 6 * x.2
+    else if decide (x.1 = 1) then 16 + 6 * rounds + 2 * x.2 else 10 + 6 * x.2
+  have hi := snd et encNat
+  have scaled := budget_natMul (budget_const 6) hi
+  have tag (i : Fin 3) : ComputableInSpace (fun x : Fin 3 × ℕ => decide (x.1 = i)) ei encBool
+      fun x => (ei x).length :=
+    budget_finite (fun j => decide (j = i)) (fst et encNat)
+  have hc : ComputableInSpace indexed ei encNat fun x => (ei x).length :=
+    budget_ite (tag 0) (budget_natAdd (budget_const 13) scaled)
+      (budget_ite (tag 1) (budget_natAdd (budget_const (16 + 6 * rounds))
+        (budget_natMul (budget_const 2) hi)) (budget_natAdd (budget_const 10) scaled))
+  exact (cases_inSpace m 3 (budget_const (20 + 8 * rounds)) hc).of_enc_eq fun k => by
+    cases k <;> rfl
+
 private noncomputable abbrev encIndexed : Fin 3 × ℕ ↪ List Bool :=
   encPair (encFinite (Fin 3)) encNat
 
