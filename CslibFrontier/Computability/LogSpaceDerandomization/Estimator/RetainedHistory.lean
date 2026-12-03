@@ -7,15 +7,17 @@ Authors: Christian Reitwiessner
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ColumnGateDigits
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorDigits
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ForwardTerminal
 
 /-!
-# Descriptor witnesses for retained histories
+# Retained histories and auxiliary score buckets
 
 A successful lookup in the final retained list identifies the descriptor that first
 supplied the position. Its natural-number endpoint, evaluated using agreeing lower
-port lookups, is the endpoint of the retained entry.
+port lookups, is the endpoint of the retained entry. The guarded column tour
+uses these histories to count distinct sources in a positive score bucket.
 -/
 
 public section
@@ -24,6 +26,7 @@ namespace Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal
 
 open Cslib Cslib.Complexity Cslib.Probability Cslib.RowCompression NormalizedMoments
 open Turing.MultiTapeTM Matrix.FourthRootHierarchyParams
+open Cslib.SignedDigitStream Cslib.StreamArithmetic Finset
 
 noncomputable section
 
@@ -113,22 +116,24 @@ section RetainedLookup
 variable (Q : PortSystem (F.hierarchyBase concreteParams a) E N)
   (hP : (F.hierarchyBase concreteParams a).size 0 ≤ P)
   (hbase : ∀ x q, Q.base x q = F.basePort a P x q.val)
-  (p : EstimatorParams) (b : ℕ) (hcover : ∀ M, Q.CoversRowsAt M)
+  (p : EstimatorParams) (b bound : ℕ) (hcover : ∀ m < bound, Q.CoversRowsAt m)
   (keep : Context concreteParams.m → ℕ → ℕ → ℕ → Bool)
   (lookup : RowCallData concreteParams.m → ℕ → Option ℕ)
   (left : RowCallData concreteParams.m → ℕ → Option (Fin K × ℕ))
   (hleft : ∀ row x, (left row x).map Prod.snd = lookup row x)
-  (hlookup : ∀ M j, j < groups M →
+  (hlookup : ∀ M ≤ bound, ∀ j < groups M,
     Q.PositionReadAgrees M (dyadicSlack (groups M) j) lookup)
-  (hrows : ∀ (call : RowCallData concreteParams.m) (x y : ℕ), lookup call x = some y →
-    ∃ (τ : RowTask P concreteParams) (σ : Environment P 3) (z w : ZMod P) (M ordinal : ℕ),
-      call = ⟨.ofTask τ, M, ofEnv σ, ordinal⟩ ∧ x = z.val ∧ y = w.val ∧
-      let owner : Context concreteParams.m := ⟨P, p.roof, some (Row.ofCall call)⟩
-      let X := descriptorCandidateRow Q p τ M (fun {k} _ => hcover k) σ z (keep owner z.val)
-      let n := compatibleCapacity concreteParams.K (groups M)
-      (∀ j < groups M, X.Tests n (fun _ => concreteParams.K)
-        (dyadicFloor p.η (groups M)) (clampRange b M) j) ∧
-      X.pos n (groups M) ordinal = some w)
+  (hrows : ∀ (call : RowCallData concreteParams.m) (x y : ℕ) (hclock : call.clock ≤ bound),
+    lookup call x = some y →
+      ∃ (τ : RowTask P concreteParams) (σ : Environment P 3) (z w : ZMod P),
+        call.task = .ofTask τ ∧ call.environment = ofEnv σ ∧ x = z.val ∧ y = w.val ∧
+        let owner : Context concreteParams.m := ⟨P, p.roof, some (Row.ofCall call)⟩
+        let X := descriptorCandidateRow Q p τ call.clock (fun {k} hk =>
+          hcover k (hk.trans_le hclock)) σ z (keep owner z.val)
+        let n := compatibleCapacity concreteParams.K (groups call.clock)
+        (∀ j < groups call.clock, X.Tests n (fun _ => concreteParams.K)
+          (dyadicFloor p.η (groups call.clock)) (clampRange b call.clock) j) ∧
+        X.pos n (groups call.clock) call.port = some w)
 
 include Q hP hbase b hcover hleft hlookup hrows
 
@@ -136,7 +141,8 @@ include Q hP hbase b hcover hleft hlookup hrows
 exact origins whose checked terminal returns reach those positions. The lower read must
 agree with the same mathematical port system, including missing ports. -/
 theorem exists_resolvesOrigin_of_retainedLookup
-    (call : RowCallData concreteParams.m) {x y : ℕ} (h : lookup call x = some y) :
+    (call : RowCallData concreteParams.m) (hclock : call.clock ≤ bound)
+    {x y : ℕ} (h : lookup call x = some y) :
     let owner : Context concreteParams.m := ⟨P, p.roof, some (Row.ofCall call)⟩
     let select (parent : Context concreteParams.m) (source : ℕ) :=
       parent.query.bind fun q => TerminalFrame.resolveKept concreteParams.m p.walk
@@ -147,14 +153,15 @@ theorem exists_resolvesOrigin_of_retainedLookup
   intro owner select
   let base : Context concreteParams.m := ⟨P, p.roof, none⟩
   refine exists_resolvesOrigin_of_lookup p concreteParams.k N F a base lookup left select hleft
-    ?_ call h
-  intro c source target hsuccess
-  obtain ⟨τ, σ, z, w, M, ord, rfl, rfl, rfl, htests, hpos⟩ := hrows c source target hsuccess
+    bound ?_ call hclock h
+  rintro ⟨task, M, env, ord⟩ source target hM hsuccess
+  obtain ⟨τ, σ, z, w, rfl, rfl, rfl, rfl, htests, hpos⟩ := hrows _ source target hM hsuccess
   let parent : Context concreteParams.m :=
     ⟨P, p.roof, some (Row.ofCall ⟨.ofTask τ, M, ofEnv σ, ord⟩)⟩
   obtain ⟨f, hf, hselected, hvisit⟩ :=
-    descriptor_of_retainedLookup Q hP hbase p τ M b σ z w ord (fun {k} _ => hcover k)
-      (keep parent z.val) lookup (hlookup M) htests hpos
+    descriptor_of_retainedLookup Q hP hbase p τ M b σ z w ord
+      (fun {k} hk => hcover k (hk.trans_le hM)) (keep parent z.val) lookup (hlookup M hM)
+      htests hpos
   refine ⟨z.val_lt, w.val_lt, f, hf, ?_, ?_⟩
   · have hq : parent.query = some (Row.ofCall ⟨.ofTask τ, M, ofEnv σ, ord⟩).query :=
       Context.query_of_row rfl
@@ -169,8 +176,8 @@ one common root ordinal for the traversal. -/
 theorem existsUnique_complete_mark_of_retainedLookup
     (back : RowCallData concreteParams.m → Fin K → ℕ → Option ℕ)
     (inverse : ∀ row x y i, left row x = some (i, y) ↔ back row i y = some x)
-    (call : RowCallData concreteParams.m) {x y : ℕ} (h : lookup call x = some y)
-    (columnOrdinal : ℕ) (forward : Bool) :
+    (call : RowCallData concreteParams.m) (hclock : call.clock ≤ bound)
+    {x y : ℕ} (h : lookup call x = some y) (columnOrdinal : ℕ) (forward : Bool) :
     let owner : Context concreteParams.m := ⟨P, p.roof, some (Row.ofCall call)⟩
     let q := (Row.ofCall call).query
     let ordinal (parent : Context concreteParams.m) (f : TerminalFrame) (source : ℕ) :=
@@ -187,8 +194,8 @@ theorem existsUnique_complete_mark_of_retainedLookup
   dsimp only [g, root]
   rw [SourceTour.retainedGraph_withOrdinal, TerminalFrame.stackClock_nil_withOrdinal]
   have hq : owner.query = some q := Context.query_of_row rfl
-  have horigin := exists_resolvesOrigin_of_retainedLookup Q hP hbase p b hcover keep lookup
-    left hleft hlookup hrows call h
+  have horigin := exists_resolvesOrigin_of_retainedLookup Q hP hbase p b bound hcover keep lookup
+    left hleft hlookup hrows call hclock h
   have hmark := (SourceTour.existsUnique_complete_mark_iff p concreteParams.k N owner left back
     F a inverse concreteParams.K keep x y forward).mp horigin
   simpa only [hq, Option.bind_some] using hmark
@@ -198,14 +205,15 @@ endpoint returned by that lookup. A selected address cannot represent a hole. -/
 theorem retainedLookup_eq_of_complete_mark
     (back : RowCallData concreteParams.m → Fin K → ℕ → Option ℕ)
     (inverse : ∀ row x y i, left row x = some (i, y) ↔ back row i y = some x)
-    (τ : RowTask P concreteParams) (σ : Environment P 3) (M port : ℕ)
+    (τ : RowTask P concreteParams) (σ : Environment P 3) (M port : ℕ) (hM : M ≤ bound)
     (x : ZMod P) (y columnOrdinal : ℕ) (forward : Bool) (k : SourceTour.Node K)
     (f : TerminalFrame) :
     let call : RowCallData concreteParams.m := ⟨.ofTask τ, M, ofEnv σ, port⟩
     let owner : Context concreteParams.m := ⟨P, p.roof, some (Row.ofCall call)⟩
     let q := (Row.ofCall call).query
     let root := owner.withOrdinal columnOrdinal
-    let X := descriptorCandidateRow Q p τ M (fun {j} _ => hcover j) σ x (keep owner x.val)
+    let X := descriptorCandidateRow Q p τ M (fun {j} hj => hcover j (hj.trans_le hM)) σ x
+      (keep owner x.val)
     let n := compatibleCapacity concreteParams.K (groups M)
     let ordinal (parent : Context concreteParams.m) (descriptor : TerminalFrame) (source : ℕ) :=
       parent.query.bind fun q => TerminalFrame.keptOrdinal concreteParams.m p.walk
@@ -220,15 +228,15 @@ theorem retainedLookup_eq_of_complete_mark
     (x.val, k) ∈ g.marks forward (2 * TerminalFrame.stackClock p concreteParams.k N root [] + 3)
       (y, .motion (.complete [])) → lookup call x.val = some y := by
   intro call owner q root X n ordinal g htest hlookup' hf hk hm
-  have h := (descriptorFinalAddress Q p τ M b σ x port (fun {j} _ => hcover j)
+  have h := (descriptorFinalAddress Q p τ M b σ x port (fun {j} hj => hcover j (hj.trans_le hM))
     (keep owner x.val) htest).2
   change (X.pos n (groups M) port).isSome = _ at h
   rw [show TerminalFrame.resolveKept concreteParams.m p.walk concreteParams.K N M
     (keep owner x.val) (groups M - 1) port = some f from hf, Option.isSome_some] at h
   obtain ⟨z, hz⟩ := Option.isSome_iff_exists.mp h
   have hval : lookup call x.val = some z.val := by rw [hlookup', hz, Option.map_some]
-  obtain ⟨l, ⟨hl, hla⟩, _⟩ := existsUnique_complete_mark_of_retainedLookup Q hP hbase p b
-    hcover keep lookup left hleft hlookup hrows back inverse call hval columnOrdinal forward
+  obtain ⟨l, ⟨hl, hla⟩, _⟩ := existsUnique_complete_mark_of_retainedLookup Q hP hbase p b bound
+    hcover keep lookup left hleft hlookup hrows back inverse call hM hval columnOrdinal forward
   have hq : owner.query = some q := Context.query_of_row rfl
   dsimp only [g, root] at hm hl
   simp only [SourceTour.retainedGraph_withOrdinal, TerminalFrame.stackClock_nil_withOrdinal]
@@ -240,6 +248,128 @@ theorem retainedLookup_eq_of_complete_mark
     (by simpa only [hq, Option.bind_some, hf'] using hk) hl
     (by simpa only [hq, Option.bind_some] using hla)
   exact hval.trans (congrArg (fun r : ℕ × SourceTour.Node K => some r.1) he.symm)
+
+open Classical in
+/-- The guarded column tour counts distinct sources in a positive auxiliary score bucket.
+The exposure uses the clamped row and padded rank. Retained-list agreement covers both
+present and absent ordinals, and accepted marks read the prescribed digit stream.
+With `bound = M`, the coverage premise concerns only earlier budgets. -/
+theorem marks_retainedAuxiliary_scoreBucket
+    (back : RowCallData concreteParams.m → Fin K → ℕ → Option ℕ)
+    (inverse : ∀ row x y i, left row x = some (i, y) ↔ back row i y = some x)
+    (τ : RowTask P concreteParams) (σ : Environment P 3) (M : ℕ) (hM : M ≤ bound) (y : ZMod P)
+    (entry : ZMod P → ZMod P → ℝ) (rank : ZMod P → ℝ)
+    (read : ZMod P → ℕ → Dig) (readPort : SourceTour.Node K → ℕ → ℕ → Dig)
+    (t : ℕ) {word : ℕ} (hword : 0 < word) :
+    let call (i : ℕ) : RowCallData concreteParams.m := ⟨.ofTask τ, M, ofEnv σ, i⟩
+    let owner (i : ℕ) : Context concreteParams.m := ⟨P, p.roof, some (Row.ofCall (call i))⟩
+    let root := owner 0
+    let n := compatibleCapacity concreteParams.K (groups M)
+    let cap := compatibleCapacity concreteParams.K 1 0
+    let X (x : ZMod P) := descriptorCandidateRow Q p τ M
+      (fun {j} hj => hcover j (hj.trans_le hM)) σ x (keep root x.val)
+    let pos (x : ZMod P) := (X x).pos n (groups M)
+    let address (x : ZMod P) (i : Fin cap) :=
+      TerminalFrame.resolveKept concreteParams.m p.walk concreteParams.K N M
+        (keep root x.val) (groups M - 1) i.val
+    let selects (x : ZMod P) (i : Fin cap) (k : SourceTour.Node K) :=
+      ∃ f, address x i = some f ∧ SourceTour.retainedAddress k = some f
+    let sources : Finset (ZMod P) := {x | τ.frame.X (copyBase P concreteParams) σ x}
+    let eligible (s : ℕ) (k : SourceTour.Node K) :=
+      ∃ x ∈ sources, s = x.val ∧
+        RowAccessClass.auxiliary.Admits concreteParams.θ (entry x y) (rank x) ∧
+        ∃ i, selects x i k
+    let ordinal (parent : Context concreteParams.m) (f : TerminalFrame) (s : ℕ) :=
+      parent.query.bind fun q => TerminalFrame.keptOrdinal concreteParams.m p.walk
+        concreteParams.K N q.budget (keep parent s) q.producingGroup f
+    let g := SourceTour.retainedGraph p concreteParams.k N root left back F a ordinal
+    let height := 2 * TerminalFrame.stackClock p concreteParams.k N root [] + 3
+    let state (x : ZMod P) := taskClampedState p (F.hierarchyBase concreteParams a) E M b τ σ x
+    let terminals : Finset (ZMod P) := {z | τ.frame.Y (copyBase P concreteParams) τ.frame.a σ z}
+    (∀ x ∈ sources, ∀ i : Fin cap, keep (owner i.val) x.val = keep root x.val) →
+    (∀ x ∈ sources, ∀ j < groups M, (X x).Tests n (fun _ => concreteParams.K)
+      (dyadicFloor p.η (groups M)) (clampRange b M) j) →
+    (∀ x ∈ sources, ∀ i : Fin cap, lookup (call i.val) x.val = (pos x i.val).map ZMod.val) →
+    (∀ x ∈ sources, |(state x).row y 0 - entry x y| ≤ concreteParams.θ / 10000) →
+    (∀ x ∈ sources,
+      |firstRank terminals concreteParams.K (state x).defaultValue (state x).row - rank x| ≤
+        concreteParams.θ / 10000) →
+    (∀ x, streamVal (fun j => (read x j).val) =
+      taskClamped p (F.hierarchyBase concreteParams a) E M b τ
+        (fun v _ r => polynomialAuxCutoff4 concreteParams.θ v r) σ x y) →
+    (∀ s k, ¬eligible s k → streamVal (fun j => (readPort k s j).val) = 0) →
+    (∀ x ∈ sources, ∀ k, eligible x.val k → readPort k x.val = read x) →
+    ((ScoreTerminalTour.tour g t readPort).marks true
+      (height + (2 * (t + 5) + 2)) ((word, y.val), .motion (.motion (.complete [])))).length =
+      (sources.filter fun x => scoreWord (read x) t = word).card := by
+  intro call owner root n cap X pos address selects sources eligible ordinal g height
+    state terminals hstable htests hpositions he hr hread hzero hdigit
+  let sink := SourceTour.Node.motion (K := K) (TerminalTour.Node.complete [])
+  let start (x : ZMod P) (i : Fin cap) (k : SourceTour.Node K) :=
+    (x.val, k) ∈ g.marks true height (y.val, sink) ∧ selects x i k
+  have hsound := SourceTour.retainedGraph_sound p concreteParams.k N root
+    left back F a inverse ordinal
+  have hbelow := SourceTour.retainedGraph_complete_below p concreteParams.k N root
+    left back F a ordinal y.val
+  have hroot (i : ℕ) :
+      (⟨P, p.roof, some (Row.ofCall (call i))⟩ : Context concreteParams.m).withOrdinal 0 =
+        root := Context.withOrdinal_ofCall P p.roof (call i) 0
+  have htarget : SourceTour.Legal p concreteParams.k N F.dIn root sink :=
+    SourceTour.legal_complete_nil p concreteParams.k N F.dIn root
+  let cursor : ZMod P ↪ ℕ := ⟨ZMod.val, ZMod.val_injective P⟩
+  refine marks_taskAuxClamped_scoreBucket Q p τ (fun {m} hm => hcover m (hm.trans_le hM)) σ y
+    (fun x => keep root x.val) b (fun x hx => htests x (mem_filter.mpr ⟨mem_univ _, hx⟩))
+    g hsound cursor start sink htarget trivial hbelow read readPort eligible t hword entry rank
+    he hr hread ?_ hzero ?_ (fun x k hx => hdigit x hx k)
+  · intro s k
+    constructor
+    · rintro ⟨hlegal, _, hmark, hreach, x, hx, rfl, hadmit, i, f, hf, hk⟩
+      have hm := hsound.mem_marks_of_reach (b := true) hlegal trivial hmark hreach hbelow
+      have hs := hstable x hx i
+      have htest' : ∀ j < groups M,
+          (descriptorCandidateRow Q p τ M (fun {v} hv => hcover v (hv.trans_le hM)) σ x
+            (keep (owner i.val) x.val)).Tests n (fun _ => concreteParams.K)
+            (dyadicFloor p.η (groups M)) (clampRange b M) j := by
+        simpa only [hs] using htests x hx
+      have hpos' : lookup (call i.val) x.val =
+          ((descriptorCandidateRow Q p τ M (fun {v} hv => hcover v (hv.trans_le hM)) σ x
+            (keep (owner i.val) x.val)).pos n (groups M) i.val).map ZMod.val := by
+        simpa only [hs] using hpositions x hx i
+      have hf' : TerminalFrame.resolveKept concreteParams.m p.walk concreteParams.K N M
+          (keep (owner i.val) x.val) (groups M - 1) i.val = some f := by
+        simpa only [hs] using hf
+      have hresult := retainedLookup_eq_of_complete_mark Q hP hbase p b bound hcover keep lookup
+        left hleft hlookup hrows back inverse τ σ M i.val hM x y.val 0 true k f htest' hpos' hf' hk
+        (by
+          rw [← hroot i.val] at hm
+          exact hm)
+      have hy : pos x i.val = some y :=
+        (Option.map_injective (ZMod.val_injective P)) ((hpositions x hx i).symm.trans hresult)
+      exact ⟨x, hx, rfl, i, RowAccessClass.position_eq_some_iff.mpr ⟨hy, hadmit⟩,
+        hm, f, hf, hk⟩
+    · rintro ⟨x, hx, rfl, i, hi, hm, ha⟩
+      obtain ⟨hmark, hlegal, hc, hreach⟩ := hsound.mem_marks htarget trivial hm
+      exact ⟨hlegal, hc, hmark, hreach, x, hx, rfl,
+        (RowAccessClass.position_eq_some_iff.mp hi).2, i, ha⟩
+  · intro x i hx hi
+    have hxpos : pos x i.val = some y := (RowAccessClass.position_eq_some_iff.mp hi).1
+    have hget : lookup (call i.val) x.val = some y.val := by
+      rw [hpositions x hx i, hxpos, Option.map_some]
+    have he := (descriptorFinalAddress Q p τ M b σ x i.val (fun {v} hv => hcover v (hv.trans_le hM))
+      (keep root x.val) (htests x hx)).2
+    change (pos x i.val).isSome = (address x i).isSome at he
+    rw [hxpos, Option.isSome_some, eq_comm] at he
+    obtain ⟨f, hf⟩ := Option.isSome_iff_exists.mp he
+    obtain ⟨k, ⟨hm, hk⟩, hunique⟩ := existsUnique_complete_mark_of_retainedLookup Q hP hbase
+      p b bound hcover keep lookup left hleft hlookup hrows back inverse (call i.val) hM hget 0 true
+    simp only [hroot i.val] at hm hunique
+    have haddress : TerminalFrame.resolveKept concreteParams.m p.walk concreteParams.K N M
+        (keep (owner i.val) x.val) (groups M - 1) i.val = some f := by
+      simpa only [hstable x hx i] using hf
+    refine ⟨k, ⟨hm, f, hf, hk.trans haddress⟩, ?_⟩
+    rintro l ⟨hl, f', hf', ha⟩
+    obtain rfl := Option.some.inj (hf'.symm.trans hf)
+    exact hunique l ⟨hl, ha.trans haddress.symm⟩
 
 end RetainedLookup
 

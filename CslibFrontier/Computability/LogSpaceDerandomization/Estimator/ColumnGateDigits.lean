@@ -220,7 +220,8 @@ theorem marks_taskAuxClamped_scoreBucket {HP : FourthRootHierarchyParams 16 1 16
     {S κ ι φ β : Type} (motion : Tour S κ ι φ β)
     {LegalMotion : κ → Prop} {LegalCursor : S → Prop}
     (hs : motion.Sound LegalMotion LegalCursor)
-    (cursor : ZMod P ↪ S) (address : ZMod P → Fin (compatibleCapacity HP.K 1 0) → Option κ)
+    (cursor : ZMod P ↪ S)
+    (start : ZMod P → Fin (compatibleCapacity HP.K 1 0) → κ → Prop)
     (target : κ) (htarget : LegalMotion target) (hy : LegalCursor (cursor y)) {h : ℕ}
     (hb : motion.Below h (cursor y, target))
     (read : ZMod P → ℕ → Dig) (readPort : κ → S → ℕ → Dig)
@@ -240,19 +241,22 @@ theorem marks_taskAuxClamped_scoreBucket {HP : FourthRootHierarchyParams 16 1 16
       taskClamped p B E M b τ (fun v _ r => polynomialAuxCutoff4 HP.θ v r) σ x y) →
     (∀ s a, LegalMotion a ∧ LegalCursor s ∧ motion.mark a = true ∧
       motion.Reach (s, a) (cursor y, target) ∧ eligible s a ↔
-        ∃ x ∈ sources, ∃ i, s = cursor x ∧ address x i = some a ∧ port x i = some y) →
+        ∃ x ∈ sources, s = cursor x ∧ ∃ i, port x i = some y ∧ start x i a) →
     (∀ s a, ¬eligible s a → streamVal (fun j => (readPort a s j).val) = 0) →
-    (∀ x i, x ∈ sources → port x i = some y →
-      ∃ a, address x i = some a ∧ readPort a (cursor x) = read x) →
+    (∀ x i, x ∈ sources → port x i = some y → ∃! a, start x i a) →
+    (∀ x a, x ∈ sources → eligible (cursor x) a → readPort a (cursor x) = read x) →
     ((ScoreTerminalTour.tour motion t readPort).marks true
       (h + (2 * (t + 5) + 2)) ((q, cursor y), .motion target)).length =
       #{x ∈ sources | scoreWord (read x) t = q} := by
-  intro a terminals port sources he hr hread hreach hzero hreadPort
-  apply ScoreTerminalTour.marks_sourceBucket_length motion t readPort hs htarget hy hb sources
-    (fun x i => port x i = some y) cursor address read eligible hreach ?_ hreadPort ?_ true
+  intro a terminals port sources he hr hread hreach hzero hstart hreadPort
+  apply ScoreTerminalTour.marks_sourceBucket_length_of_starts motion t readPort hs htarget hy hb
+    sources (fun x a => ∃ i, port x i = some y ∧ start x i a) cursor read eligible
+    hreach ?_ ?_ ?_ true
   · intro s a hw
     by_contra hn
     exact hq.ne' (hw.symm.trans (scoreWord_eq_zero (hzero s a hn) t))
+  · intro x a hx ha
+    exact hreadPort x a hx ((hreach (cursor x) a).mpr ⟨x, hx, rfl, ha⟩).2.2.2.2
   · intro x hx hw
     have hn : taskClamped p B E M b τ (fun v _ r => polynomialAuxCutoff4 HP.θ v r)
         σ x y ≠ 0 := by
@@ -262,9 +266,15 @@ theorem marks_taskAuxClamped_scoreBucket {HP : FourthRootHierarchyParams 16 1 16
       (firstRank terminals HP.K (a x).defaultValue (a x).row) ≠ 0 at hn
     have hlist := descriptorCandidateRow_final_posList Q p τ hcover σ x (keep x) b
       (hkeep x (mem_filter.mp hx).2)
-    exact (RowAccessClass.existsUnique_position HP.θ_pos hlist (entry x) (rank x) y
-      (he x hx) (hr x hx)).mpr
-      (RowAccessClass.auxiliary_of_ne_zero HP.θ_pos (he x hx) (hr x hx) hn)
+    obtain ⟨i, hi, hindex⟩ :=
+      (RowAccessClass.existsUnique_position HP.θ_pos hlist (entry x) (rank x) y
+        (he x hx) (hr x hx)).mpr
+        (RowAccessClass.auxiliary_of_ne_zero HP.θ_pos (he x hx) (hr x hx) hn)
+    obtain ⟨k, hk, hnode⟩ := hstart x i hx hi
+    refine ⟨k, ⟨i, hi, hk⟩, ?_⟩
+    rintro u ⟨j, hj, hu⟩
+    obtain rfl := hindex j hj
+    exact hnode u hu
 
 open Classical in
 /-- The task's incoming gate uses saturated counts of rounded auxiliary scores before the gate

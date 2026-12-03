@@ -1107,6 +1107,12 @@ enc_structure encContext : Context m where
 def Context.withOrdinal (c : Context m) (ordinal : ℕ) : Context m :=
   {c with row := c.row.map fun r => {r with query := {r.query with ordinal}}}
 
+/-- At row entry, replacing the ordinal is the same as replacing the call's port. -/
+theorem Context.withOrdinal_ofCall (P roof : ℕ) (call : RowCallData m) (ordinal : ℕ) :
+    (⟨P, roof, some (Row.ofCall call)⟩ : Context m).withOrdinal ordinal =
+      ⟨P, roof, some (Row.ofCall {call with port := ordinal})⟩ := by
+  simp [Context.withOrdinal, Row.ofCall]
+
 /-- The controllers use the row's current query when reconstruction succeeded. -/
 def Context.query (c : Context m) : Option KeptVisitInput := c.row.map Row.query
 
@@ -6514,7 +6520,8 @@ theorem ResolvesOrigin.origin_unique {parent : Context m} {x : ℕ} {o o' : Exac
 
 /-- If each successful port lookup is supplied by its selected descriptor, it reconstructs
 an exact origin and the terminal maps return the lookup's target. The recursive step uses
-only the successful lower lookup and its strictly smaller table budget. -/
+only the successful lower lookup and its strictly smaller table budget. The descriptor
+specification only needs to cover budgets up to `bound`. -/
 theorem exists_resolvesOrigin_of_lookup
     (p : EstimatorParams) (rounds N : ℕ) {α : Type} {enc : α ↪ List Bool}
     (F : PairedTimeLayerFamily enc) (a : α) (base : Context m)
@@ -6522,7 +6529,9 @@ theorem exists_resolvesOrigin_of_lookup
     (left : RowCallData m → ℕ → Option (Fin K × ℕ))
     (select : Context m → ℕ → Option TerminalFrame)
     (hleft : ∀ row x, (left row x).map Prod.snd = lookup row x)
-    (hdescriptor : ∀ (call : RowCallData m) (x y : ℕ), lookup call x = some y →
+    (bound : ℕ)
+    (hdescriptor : ∀ (call : RowCallData m) (x y : ℕ), call.clock ≤ bound →
+      lookup call x = some y →
       let r := Row.ofCall call
       let parent := { base with row := some r }
       x < parent.modulus ∧ y < parent.modulus ∧
@@ -6535,25 +6544,25 @@ theorem exists_resolvesOrigin_of_lookup
               r.query.budget d parent.modulus r.environment x = (some port, y)
           else D.recursiveVisit { p with roof := parent.roof } r.task rounds N
             r.query.budget d parent.modulus r.environment lookup x = some y)
-    (call : RowCallData m) {x y : ℕ} (h : lookup call x = some y) :
+    (call : RowCallData m) (hbound : call.clock ≤ bound) {x y : ℕ} (h : lookup call x = some y) :
     let parent := { base with row := some (Row.ofCall call) }
     ∃ (o : ExactOrigin) (u v port : ℕ),
       ResolvesOrigin F a p rounds N left select parent x o u v port ∧
       TerminalFrame.completionEndpoint p rounds N parent o.stack v = some y := by
-  suffices ∀ (clock : ℕ) (call : RowCallData m), call.clock = clock →
+  suffices ∀ clock ≤ bound, ∀ (call : RowCallData m), call.clock = clock →
       ∀ x y, lookup call x = some y →
       ∃ (o : ExactOrigin) (u v port : ℕ),
         let parent := { base with row := some (Row.ofCall call) }
         ResolvesOrigin F a p rounds N left select parent x o u v port ∧
         TerminalFrame.completionEndpoint p rounds N parent o.stack v = some y by
-    exact this call.clock call rfl x y h
+    exact this call.clock hbound call rfl x y h
   intro clock
   induction clock using Nat.strongRecOn with
   | ind clock ih =>
-    intro call hclock x y h
+    intro hclockBound call hclock x y h
     let r := Row.ofCall call
     let parent := { base with row := some r }
-    obtain ⟨hx, hy, f, hf, hselect, hvisit⟩ := hdescriptor call x y h
+    obtain ⟨hx, hy, f, hf, hselect, hvisit⟩ := hdescriptor call x y (hclock.trans_le hclockBound) h
     let d := f.slack r.query
     let D := Desc.ofNat m N d f.descriptor
     change (if D.kind = .exact then ∃ port, D.exactVisit F a { p with roof := parent.roof }
@@ -6585,7 +6594,7 @@ theorem exists_resolvesOrigin_of_lookup
         change lower.row.clock + d ≤ r.query.budget at hdrop
         omega
       obtain ⟨o, u, v, port, hchild, hreturn⟩ :=
-        ih lower.row.clock hless lower.row rfl source target hlookup
+        ih lower.row.clock hless (hless.le.trans hclockBound) lower.row rfl source target hlookup
       have hfinish : TerminalFrame.completionEndpoint p rounds N parent (o.stack ++ [f]) v =
           some y := by
         rw [TerminalFrame.completionEndpoint_snoc_of_read p rounds N parent o.stack hread]
@@ -8119,6 +8128,10 @@ def Legal (p : EstimatorParams) (rounds N ports : ℕ) (root : Context m) : Node
   | .source o ts => TerminalTour.Legal p rounds N ports root (.source o) ∧
       ts ≠ [] ∧ ts.length ≤ o.stack.length
 
+/-- The sink with an empty completion stack is legal at any root. -/
+theorem legal_complete_nil (p : EstimatorParams) (rounds N ports : ℕ) (root : Context m) :
+    Legal (K := K) p rounds N ports root (.motion (.complete [])) := ⟨root, rfl⟩
+
 private def indices (K : ℕ) : List (Candidate K) :=
   .entry none :: (List.finRange K).map (fun i => .entry (some i))
 
@@ -9583,7 +9596,7 @@ theorem mem_complete_marks (ordinal : Context m → TerminalFrame → ℕ → Op
   constructor
   · intro hm
     obtain ⟨hm, hk, _, hr⟩ := hs.mem_marks (x := u) (y := (y, .motion (.complete [])))
-      (show LegalSource (.motion (.complete [])) from ⟨root, rfl⟩) trivial hm
+      (legal_complete_nil p rounds N F.dIn root) trivial hm
     obtain ⟨o, ts, ht, hlen⟩ := marked_atSource p rounds N root left back F a hk hm
     have ho := (sourcePart_legal p rounds N root F hk (by rw [ht, sourcePart_atSource])).2
     have he : u = (u.1, atSource o ts) := Prod.ext rfl ht
