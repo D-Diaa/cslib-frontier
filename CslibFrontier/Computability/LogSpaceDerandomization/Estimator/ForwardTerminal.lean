@@ -1100,11 +1100,16 @@ enc_structure encContext : Context m where
   modulus : encNat, roof : encNat, row : (encOption (encRow (m := m)))
 
 /-- A row entry starts in the last producing group, with the requested port as its ordinal. -/
-def Row.ofCall (c : RowCallData m) : Row m :=
+@[expose] def Row.ofCall (c : RowCallData m) : Row m :=
   ⟨c.task, c.environment, ⟨c.clock, groups c.clock - 1, c.port⟩⟩
 
 /-- The controllers use the row's current query when reconstruction succeeded. -/
 def Context.query (c : Context m) : Option KeptVisitInput := c.row.map Row.query
+
+/-- A reconstructed row supplies its own query. -/
+theorem Context.query_of_row {c : Context m} {r : Row m} (h : c.row = some r) :
+    c.query = some r.query := by
+  simp [Context.query, h]
 
 /-- The slack of the current producing group. -/
 def Row.slack (r : Row m) : ℕ := dyadicSlack (groups r.query.budget) r.query.producingGroup
@@ -1647,7 +1652,7 @@ enc_structure encTerminalFrame : TerminalFrame where
   groupLag : encNat, descriptor : encNat
 
 /-- The selected group's slack uses the caller's clock and its relative group address. -/
-def TerminalFrame.slack (f : TerminalFrame) (q : KeptVisitInput) : ℕ :=
+@[expose] def TerminalFrame.slack (f : TerminalFrame) (q : KeptVisitInput) : ℕ :=
   dyadicSlack (groups q.budget) (q.producingGroup - f.groupLag)
 
 private def TerminalFrame.count (m walk N : ℕ) (q : KeptVisitInput) (lag : ℕ) : ℕ :=

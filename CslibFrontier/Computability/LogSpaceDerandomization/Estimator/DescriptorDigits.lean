@@ -143,6 +143,20 @@ noncomputable def Desc.encodedEndpoint (D : Desc concreteParams.m)
     result.1.map fun _ => result.2
   else D.recursiveVisit p τ concreteParams.k N M d P σ position x
 
+/-- A successful encoded endpoint exposes its exact move or its lower-port lookup. -/
+theorem Desc.encodedEndpoint_eq_some_iff (D : Desc concreteParams.m) (p : EstimatorParams)
+    (τ : RowTaskData concreteParams.m) (N M d P : ℕ) (σ : EnvData 3) (x y : ℕ)
+    (position : RowCallData concreteParams.m → ℕ → Option ℕ) :
+    D.encodedEndpoint F a p τ N M d P σ x position = some y ↔
+      if D.kind = .exact then
+        ∃ port, D.exactVisit F a p τ N M d P σ x = (some port, y)
+      else D.recursiveVisit p τ concreteParams.k N M d P σ position x = some y := by
+  unfold encodedEndpoint
+  split
+  next =>
+    rcases h : D.exactVisit F a p τ N M d P σ x with ⟨_ | port, z⟩ <;> simp [eq_comm]
+  next => rfl
+
 /-- Act at a descriptor endpoint. The exact branch applies the action directly at
 the base edge's destination. Recursive branches use the restoring port visits. -/
 noncomputable def Desc.runEndpointVisit {K : ℕ} {S R : Type} [Fintype R] (fallback : R)
