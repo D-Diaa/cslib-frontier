@@ -471,3 +471,16 @@ example (place : ℕ) :
       expressionAsk (K := 1) second (some ⟨quarter', false, place⟩) =
         .inr (.inr (.inl .zero, ⟨0, place⟩)) :=
   ⟨rfl, rfl⟩
+
+open ForwardTerminal.ContributionStack Cslib.StreamArithmetic in
+-- Threshold and first-coordinate requests use different ranks. The second update coordinate
+-- uses a zero default even when the previous default stream is nonzero.
+example (x : RetentionInputDigits ℕ) (floor : ℕ → Dig) (positions : ℕ → Option ℕ)
+    (t : ℕ) :
+    rowOperandDigit x floor positions 2 1 4 7 (.groupRank true) 0 t =
+        some (rankDigits 2 4 (x.rankOperand positions) t) ∧
+      rowOperandDigit x floor positions 2 1 4 7 (.groupRank false) 0 t =
+        some (rankDigits 1 4 (x.firstRankOperand positions) t) ∧
+      RowExprProgram.operandDigits x floor positions 2 1 4 7 (.entry 1) .quarterDefault t =
+        zeroDig :=
+  ⟨rfl, rfl, rfl⟩

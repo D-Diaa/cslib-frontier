@@ -51,7 +51,8 @@ namespace RetentionInputDigits
 variable {ι : Type} (x : RetentionInputDigits ι)
 
 /-- The leaf streams of the default expression. -/
-noncomputable def defaultOperand (floor : ℕ → Dig) (pos : ℕ → Option ι) (n K count : ℕ) :
+@[expose] noncomputable def defaultOperand (floor : ℕ → Dig)
+    (pos : ℕ → Option ι) (n K count : ℕ) :
     DefaultDigitInput → ℕ → Dig
   | .oldDefault => x.oldDefault
   | .threshold => x.thresholdDigits floor pos n count
@@ -59,7 +60,8 @@ noncomputable def defaultOperand (floor : ℕ → Dig) (pos : ℕ → Option ι)
 
 /-- The unclamped default in four times the input unit. The entry update uses these
 digits before clamping the next state. -/
-noncomputable def defaultQuarterDigits (floor : ℕ → Dig) (pos : ℕ → Option ι) (n K count t : ℕ) :
+@[expose] noncomputable def defaultQuarterDigits (floor : ℕ → Dig)
+    (pos : ℕ → Option ι) (n K count t : ℕ) :
     Dig :=
   NumCtx.dig (x.defaultOperand floor pos n K count) ⟨.main defaultQuarterExpr, t, 0⟩
 

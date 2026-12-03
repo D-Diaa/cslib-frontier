@@ -103,7 +103,8 @@ namespace RetentionInputDigits
 variable {ι : Type} (x : RetentionInputDigits ι)
 
 /-- Streams for a coordinate of the update before clamping. -/
-noncomputable def entryUpdateOperand (floor : ℕ → Dig) (pos : ℕ → Option ι) (n K count : ℕ)
+@[expose] noncomputable def entryUpdateOperand (floor : ℕ → Dig)
+    (pos : ℕ → Option ι) (n K count : ℕ)
     (y : ι) (ν : Fin 2) : EntryUpdateInput → ℕ → Dig
   | .halfSize => x.compareSize y
   | .threshold => x.thresholdDigits floor pos n count

@@ -149,6 +149,11 @@ that unit. -/
 def retentionSizeExpr (half : Bool) : NumExpr (Fin 2) :=
   if half then .add 0 1 sizeExpr (.const 0 1) else sizeExpr
 
+/-- Size reads enter the numeric scheduler at an operation, for either normalization. -/
+theorem retentionSizeExpr_nonleaf (half : Bool) :
+    (NumNode.main (retentionSizeExpr half)).leaf? = none := by
+  cases half <;> rfl
+
 /-- Both size expressions fit a numeric call band with zero outer places. -/
 theorem retentionSizeExpr_shape (half : Bool) :
     (retentionSizeExpr half).NoReciprocal ∧ (retentionSizeExpr half).height < 32 := by
@@ -169,7 +174,7 @@ inductive RetentionCutoffInput where
   .maximum (.leaf .oldDefault) (.maximum (.leaf .floor) (.leaf .rank))
 
 /-- The comparison cutoff in twice the input unit. It adds half of the floor to the threshold. -/
-def retentionCutoffExpr : NumExpr RetentionCutoffInput :=
+@[expose] def retentionCutoffExpr : NumExpr RetentionCutoffInput :=
   .add 0 1 retentionThresholdExpr (.add 0 1 (.leaf .floor) (.const 0 1))
 
 /-- The threshold and the buffered cutoff fit numeric call bands with zero outer places. -/
@@ -198,18 +203,20 @@ noncomputable def rankOperand (pos : ℕ → Option ι) (c t : ℕ) : Dig :=
   (pos c).elim zeroDig fun y => NumCtx.dig (x.entry y) ⟨.main (retentionSizeExpr false), t, 0⟩
 
 /-- Digits of an entry size in twice the unit of the input signals. -/
-noncomputable def compareSize (y : ι) (t : ℕ) : Dig :=
+@[expose] noncomputable def compareSize (y : ι) (t : ℕ) : Dig :=
   NumCtx.dig (x.entry y) ⟨.main (retentionSizeExpr true), t, 0⟩
 
 /-- The cutoff expression reads the old default, floor and order statistic. -/
-noncomputable def cutoffOperand (floor : ℕ → Dig) (pos : ℕ → Option ι) (k count : ℕ) :
+@[expose] noncomputable def cutoffOperand (floor : ℕ → Dig)
+    (pos : ℕ → Option ι) (k count : ℕ) :
     RetentionCutoffInput → ℕ → Dig
   | .oldDefault => x.oldDefault
   | .floor => floor
   | .rank => rankDigits k count (x.rankOperand pos)
 
 /-- The exact threshold in the input unit, shared by retention and the row update. -/
-noncomputable def thresholdDigits (floor : ℕ → Dig) (pos : ℕ → Option ι) (k count t : ℕ) : Dig :=
+@[expose] noncomputable def thresholdDigits (floor : ℕ → Dig)
+    (pos : ℕ → Option ι) (k count t : ℕ) : Dig :=
   NumCtx.dig (x.cutoffOperand floor pos k count) ⟨.main retentionThresholdExpr, t, 0⟩
 
 /-- Digits of a representative's first signal, with zero padding for missing positions. -/

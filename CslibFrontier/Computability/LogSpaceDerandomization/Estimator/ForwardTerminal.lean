@@ -64,6 +64,8 @@ in its producing group. The comparison requests validity and individual catalyti
 * `ContributionStack.system_expression_runsTo` evaluates row updates, sizes and thresholds
   on the shared stack. `ContributionStack.system_resolved_update_replay` installs the raw
   candidate address before the entry expression runs.
+  `ContributionStack.system_rowArithmetic_value` realizes these expressions on the shared
+  stack from the input, rank, floor, and old-default streams.
   `ContributionStack.system_retention_expression_replay` gives
   the two expression calls made by the guarded retention comparison.
 * `ContributionStack.system_previous_runsTo` resolves the previous ordinal or default.
@@ -3882,6 +3884,14 @@ noncomputable instance : DecidableEq Node := Classical.decEq _
 @[expose] def root (p : RowExprProgram) : Node :=
   ⟨p, ⟨.main p.expr, p.expr.main_mem_nodes⟩⟩
 
+/-- Each row program enters the numeric scheduler at an operation. -/
+theorem root_nonleaf (p : RowExprProgram) : p.root.2.val.leaf? = none := by
+  cases p with
+  | size half => exact retentionSizeExpr_nonleaf half
+  | threshold buffered => cases buffered <;> rfl
+  | quarterDefault => rfl
+  | entry signal => rfl
+
 private theorem shape (p : RowExprProgram) : p.expr.NoReciprocal ∧ p.expr.height < 32 := by
   cases p with
   | size half => exact retentionSizeExpr_shape half
@@ -5175,6 +5185,28 @@ def expressionAsk (p : RowExprProgram) (q : Option p.expr.OperandCall) : Route K
     let target := expressionTarget p r.node
     .inr (.inr (.inl target.1, ⟨target.2, r.place⟩))
 
+/-- The canonical operands of each row expression, in the units of the retention streams. -/
+@[expose] noncomputable def RowExprProgram.operandDigits {ι : Type} (x : RetentionInputDigits ι)
+    (floor : ℕ → Dig) (positions : ℕ → Option ι) (capacity rank count : ℕ) (y : ι) :
+    (program : RowExprProgram) → program.Operand → ℕ → Dig
+  | .size _ => x.entry y
+  | .threshold _ => x.cutoffOperand floor positions capacity count
+  | .quarterDefault => x.defaultOperand floor positions capacity rank count
+  | .entry signal => x.entryUpdateOperand floor positions capacity rank count y signal
+
+/-- The digits supplied by input, rank, floor, and old-default requests. An expression
+request is evaluated by its numeric controller. -/
+@[expose] noncomputable def rowOperandDigit {ι : Type} (x : RetentionInputDigits ι)
+    (floor : ℕ → Dig) (positions : ℕ → Option ι) (capacity rank count : ℕ) (y : ι) :
+    RowReadKind → Fin 2 → ℕ → Option Dig
+  | .input, signal, t => some (x.entry y signal t)
+  | .groupRank true, _, t => some (rankDigits capacity count (x.rankOperand positions) t)
+  | .groupRank false, _, t => some (rankDigits rank count (x.firstRankOperand positions) t)
+  | .thresholdInput true, _, t => some (floor t)
+  | .thresholdInput false, _, t => some (x.oldDefault t)
+  | .zero, _, _ => some zeroDig
+  | _, _, _ => none
+
 private theorem expressionAsk_space (K : ℕ) (p : RowExprProgram) :
     ComputableInSpace (expressionAsk (K := K) p) (encScheduledRequest p.expr)
       (encRoute K) fun q => (encScheduledRequest p.expr q).length := by
@@ -5909,6 +5941,40 @@ private def expressionBand : RowExprProgram → ℕ
   | .quarterDefault => 14
   | .entry _ => 12
 
+private theorem expressionLeaf_operand {ι : Type} (x : RetentionInputDigits ι)
+    (floor : ℕ → Dig) (positions : ℕ → Option ι) (capacity rank count : ℕ) (y : ι)
+    (program : RowExprProgram) (label : program.Operand) (t : ℕ) :
+    let target := expressionLeaf program label
+    let digits := RowExprProgram.operandDigits x floor positions capacity rank count y
+    match target.1 with
+    | .expression ⟨child, node⟩ =>
+      (child.needsCandidate = true → program.needsCandidate = true) ∧ node.val.leaf? = none ∧
+        NumCtx.dig (digits child) ⟨node.val, t, 0⟩ = digits program label t
+    | kind => (kind = .input → program.needsCandidate = true) ∧
+        rowOperandDigit x floor positions capacity rank count y kind target.2 t =
+          some (digits program label t) := by
+  cases program with
+  | size half => exact ⟨fun _ => rfl, rfl⟩
+  | threshold buffered => cases label <;> exact ⟨nofun, rfl⟩
+  | quarterDefault =>
+    cases label with
+    | oldDefault => exact ⟨nofun, rfl⟩
+    | threshold => exact ⟨nofun, (.threshold false : RowExprProgram).root_nonleaf, rfl⟩
+    | firstRank => exact ⟨nofun, rfl⟩
+  | entry signal =>
+    cases label with
+    | halfSize => exact ⟨fun _ => rfl, (.size true : RowExprProgram).root_nonleaf, rfl⟩
+    | threshold => exact ⟨nofun, (.threshold false : RowExprProgram).root_nonleaf, rfl⟩
+    | coordinate => exact ⟨fun _ => rfl, rfl⟩
+    | quarterDefault =>
+      by_cases h : signal = 0
+      · simp only [expressionLeaf, h, ↓reduceIte, RowExprProgram.operandDigits,
+          RetentionInputDigits.entryUpdateOperand]
+        exact ⟨nofun, RowExprProgram.quarterDefault.root_nonleaf, rfl⟩
+      · simp only [expressionLeaf, h, ↓reduceIte, RowExprProgram.operandDigits,
+          RetentionInputDigits.entryUpdateOperand]
+        exact ⟨nofun, rfl⟩
+
 private def expressionTier (p : RowExprProgram) (node : p.expr.ScheduledNode) : Fin 2048 :=
   ⟨32 * expressionBand p + (31 - node.val.depth), by
     cases p <;> simp only [expressionBand] <;> omega⟩
@@ -5945,7 +6011,8 @@ private theorem Parameters.sameGroup_drop {parent child : Parameters m K}
     (.inl ⟨rfl, .inl ⟨rfl, htier⟩⟩)
   rwa [hslack, ← hpRank, ← hqRank] at hd
 
-private def expressionRoute (p : RowExprProgram) (node : p.expr.ScheduledNode)
+/-- Start a node in the current row, or enter an explicit update at a resolved raw index. -/
+@[expose] def expressionRoute (p : RowExprProgram) (node : p.expr.ScheduledNode)
     (call : RowSignalRead) (index : Option ℕ) : Route K :=
   index.elim (.inr (.inr (.inl (.expression ⟨p, node⟩), call)))
     (fun c => resolvedUpdateRoute (some c) call)
@@ -8645,6 +8712,197 @@ private theorem parameters_cons (rate : ℕ) (a : α)
     parameters base l N rate ((q, (f.1, none) :: prior.map embed), a)
   simp only [parameters, project, List.filterMap_cons, he]
   rfl
+
+
+private theorem expression_child_context (rate : ℕ) (program : RowExprProgram)
+    (node : program.expr.ScheduledNode) (call : RowSignalRead) (index : Option ℕ)
+    (req : Option program.expr.OperandCall) {a : α} :
+    let sys := system (P) l N rate readOperand hoperand
+    let route : Route K := expressionRoute program node call index
+    ∀ (waiting : List sys.Frame) (saved : sys.Frame), saved.1 = route →
+      (sys.par ((expressionAsk program req, saved :: waiting), a)).forward.context =
+        (sys.par ((route, waiting), a)).forward.context := by
+  intro sys route waiting saved he
+  rcases saved with ⟨parent, z⟩
+  change parent = route at he
+  subst parent
+  change ((P).par (project (P) l N rate (expressionAsk program req,
+    (route, z) :: waiting), a)).context =
+      ((P).par (project (P) l N rate (route, waiting), a)).context
+  simp only [project, expressionAsk_replay, Option.getD_none]
+  cases index <;> rfl
+
+private theorem arithmetic_zero_value (rate : ℕ) {a : α} :
+    let sys := system (P) l N rate readOperand hoperand
+    ∀ (A : sys.Meaning a) (waiting : List sys.Frame) (q : Route K) (state : ℕ × VertexMemory),
+      let i := sys.par ((q, waiting), a)
+      A.Occurs i → A.Inv state →
+      (q = .inl (.inr none) ∨ ∃ call, q = .inr (.inr (.inl .zero, call))) →
+      A.value i state = (.inr zeroDig, state) := by
+  intro sys A waiting q state i hi hs hq
+  have hk : sys.kind q = none := by rcases hq with rfl | ⟨_, rfl⟩ <;> rfl
+  rw [A.value_leaf ((A.kind_eq q waiting hi.1).symm.trans hk),
+    ← A.leaf_eq q waiting state hi.1 hk hs]
+  rcases hq with rfl | ⟨_, rfl⟩ <;> rfl
+
+/-- Row arithmetic on the shared stack agrees with the canonical retention, default, and
+entry expressions. A primitive operand is a row input, a rank, the floor, or the old
+default. The nested size, threshold, and quarter-default expressions use the same row. -/
+theorem system_rowArithmetic_value (rate : ℕ) {a : α} {ι : Type}
+    (x : RetentionInputDigits ι) (positions : ℕ → Option ι) (y : ι)
+    (r : Row m) (state : ℕ × VertexMemory) :
+    let sys := system (P) l N rate readOperand hoperand
+    let floor := retentionFloorDigit b ηBits r.slack
+    let capacity := NormalizedMoments.compatibleCapacity K (groups r.query.budget)
+      r.query.producingGroup
+    let count := descriptorCandidateCount m l K N (groups r.query.budget) r.query.producingGroup
+    let digits := RowExprProgram.operandDigits x floor positions capacity K count y
+    ∀ (A : sys.Meaning a), A.Inv state →
+      (∀ (kind : RowReadKind) (operand : RowSignalRead) (waiting : List sys.Frame) (digit : Dig),
+        let child := sys.par ((.inr (.inr (.inl kind, operand)), waiting), a)
+        A.Occurs child → child.forward.context.row = some r →
+        (kind = .input → r.query.validCandidate m l K N = true) →
+        operand.place + (descriptorSumWidth m l N r.slack + 8 + kind.reserve) ≤ rate * r.slack →
+        kind ≠ .zero →
+        rowOperandDigit x floor positions capacity K count y kind operand.signal operand.place =
+          some digit →
+        A.value child state = (.inr digit, state)) →
+      ∀ (program : RowExprProgram) (node : program.expr.ScheduledNode) (call : RowSignalRead)
+        (index : Option ℕ) (waiting : List sys.Frame),
+        let q : Route K := expressionRoute program node call index
+        let i := sys.par ((q, waiting), a)
+        let tag := expressionKind (P) (hread := hoperand) l N rate program node
+        A.Occurs i → sys.kind q = some tag →
+        i.forward.context.row = some r → node.val.leaf? = none →
+        (program.needsCandidate = true → r.query.validCandidate m l K N = true) →
+        call.place + node.val.depth * gapBound program.expr +
+          (descriptorSumWidth m l N r.slack + 8 + program.reserve) ≤ rate * r.slack →
+        A.value i state =
+          (.inr (NumCtx.dig (digits program) ⟨node.val, call.place, 0⟩), state) := by
+  intro sys floor capacity count digits A hstate hreadAtom
+  have run (n : ℕ) : ∀ (program : RowExprProgram) (node : program.expr.ScheduledNode)
+      (call : RowSignalRead) (index : Option ℕ) (waiting : List sys.Frame),
+      let q : Route K := expressionRoute program node call index
+      let i := sys.par ((q, waiting), a)
+      let tag := expressionKind (P) (hread := hoperand) l N rate program node
+      A.rank i = n → A.Occurs i → sys.kind q = some tag →
+      i.forward.context.row = some r → node.val.leaf? = none →
+      (program.needsCandidate = true → r.query.validCandidate m l K N = true) →
+      call.place + node.val.depth * gapBound program.expr +
+        (descriptorSumWidth m l N r.slack + 8 + program.reserve) ≤ rate * r.slack →
+      A.value i state =
+        (.inr (NumCtx.dig (digits program) ⟨node.val, call.place, 0⟩), state) := by
+    induction n using Nat.strong_induction_on with
+    | _ n ih =>
+      intro program node call index waiting q i tag hn hi hk hrow hleaf hvalid hplace
+      have hcall : i.signalRead = call := by cases index <;> rfl
+      have hkindA := (A.kind_eq q waiting hi.1).symm.trans hk
+      apply A.value_eq_of_runsTo hi hkindA hstate
+      have hrun := system_expression_runsTo (P) (hread := hoperand) l N rate program node q
+        a waiting state (fun req => A.value (A.step i req)) (digits program) hrow hvalid
+        (by rwa [hcall]) hleaf
+      rw [hcall] at hrun
+      refine hrun ?_
+      intro z req hsave
+      obtain ⟨hc, hlt⟩ := hi.call hkindA hsave
+      let frame : sys.Frame := (q, some ⟨tag, z⟩)
+      let child := sys.par ((expressionAsk program req, frame :: waiting), a)
+      have hstep : child = A.step i (expressionAsk program req) :=
+        A.par_cons _ frame waiting
+      rw [← hstep] at hc hlt ⊢
+      have hcontext : child.forward.context = i.forward.context :=
+        expression_child_context F m l K N b ηBits rounds p widths hw hwidth init hinit depth
+          hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+          rate program node call index req waiting frame rfl
+      have hrow' : child.forward.context.row = some r :=
+        (congrArg Context.row hcontext).trans hrow
+      cases req with
+      | none =>
+        have hz := arithmetic_zero_value F m l K N b ηBits rounds p widths hw hwidth init hinit
+          depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+          rate A (frame :: waiting) (expressionAsk program none) state hc hstate (.inl rfl)
+        change A.value child state = _ at hz
+        change ((A.value child state).1.elim (fun _ => zeroDig) id, (A.value child state).2) = _
+        rw [hz]
+        rfl
+      | some operand =>
+        let target := expressionTarget program operand.node
+        let childCall : RowSignalRead := ⟨target.2, operand.place⟩
+        have hbound := system_expression_read_bound (P) (hread := hoperand) l N rate
+          program node q a waiting target.1 childCall hrow hsave
+        have evaluate (sub : RowExprProgram) (next : sub.expr.ScheduledNode)
+            (he : target.1 = .expression ⟨sub, next⟩)
+            (hne : next.val.leaf? = none)
+            (hneed : sub.needsCandidate = true → program.needsCandidate = true) :
+            A.value child state =
+              (.inr (NumCtx.dig (digits sub) ⟨next.val, operand.place, 0⟩), state) := by
+          have hp : child =
+              sys.par ((expressionRoute sub next childCall none, frame :: waiting), a) := by
+            change sys.par ((.inr (.inr (.inl target.1, childCall)), frame :: waiting), a) = _
+            rw [he]
+            rfl
+          have hb : childCall.place + next.val.depth * gapBound sub.expr +
+              (descriptorSumWidth m l N r.slack + 8 + sub.reserve) ≤ rate * r.slack := by
+            rw [he] at hbound
+            simp only [RowReadKind.reserve] at hbound
+            omega
+          exact hp.symm ▸
+            ih (A.rank child) (hn ▸ hlt) sub next childCall none (frame :: waiting)
+              (hp ▸ rfl) (hp ▸ hc) rfl (hp ▸ hrow') hne (hvalid ∘ hneed) hb
+        have hout : node.val.outer operand.slot call.place 0 = 0 :=
+          program.shape.1.outer_eq_zero node.property operand.slot call.place 0
+        simp only [ScheduledNode.answer, OperandCall.context, hout,
+          NumCtx.run_eq_dig (digits program) (fun _ _ => rfl)]
+        change ((A.value child state).1.elim (fun _ => zeroDig) id, (A.value child state).2) = _
+        cases hdest : operand.node.val.leaf? with
+        | none =>
+          have he : target.1 = .expression ⟨program, operand.node⟩ := by
+            simp only [target, expressionTarget, hdest, Option.elim_none]
+          rw [evaluate program operand.node he hdest id]
+          rfl
+        | some label =>
+          obtain ⟨expr, hexpr, _⟩ := expressionNode_main program operand.node
+          have hnode : operand.node.val = .main (.leaf label) := by
+            cases expr <;> simp_all [NumNode.leaf?]
+          rw [hnode, NumCtx.dig_leaf]
+          have ht : target = expressionLeaf program label := by
+            simp only [target, expressionTarget, hdest, Option.elim_some]
+          have hspec := expressionLeaf_operand x floor positions capacity K count y program label
+            operand.place
+          dsimp only at hspec
+          rw [← ht] at hspec
+          have hv : A.value child state = (.inr (digits program label operand.place), state) := by
+            by_cases he : ∃ sub, target.1 = .expression sub
+            · obtain ⟨⟨sub, next⟩, he⟩ := he
+              rw [he] at hspec
+              obtain ⟨hneed, hnext, hdigit⟩ := hspec
+              change NumCtx.dig (digits sub) ⟨next.val, operand.place, 0⟩ =
+                digits program label operand.place at hdigit
+              rw [← hdigit]
+              exact evaluate sub next he hnext hneed
+            · have hatom : (target.1 = .input → program.needsCandidate = true) ∧
+                  rowOperandDigit x floor positions capacity K count y target.1 target.2
+                    operand.place = some (digits program label operand.place) := by
+                cases h : target.1 <;> simp only [h] at hspec ⊢
+                all_goals first | exact hspec | exact (he ⟨_, h⟩).elim
+              by_cases hz : target.1 = .zero
+              · have hd : digits program label operand.place = zeroDig := by
+                  rw [hz] at hatom
+                  exact (Option.some.inj hatom.2).symm
+                have hrq : expressionAsk (K := K) program (some operand) =
+                    .inr (.inr (.inl .zero, childCall)) := by
+                  change (.inr (.inr (.inl target.1, childCall)) : Route K) = _
+                  rw [hz]
+                rw [hd]
+                exact arithmetic_zero_value F m l K N b ηBits rounds p widths hw hwidth init hinit
+                  depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+                  rate A (frame :: waiting) _ state hc hstate (.inr ⟨_, hrq⟩)
+              · exact hreadAtom target.1 childCall (frame :: waiting) _
+                  hc hrow' (hvalid ∘ hatom.1) hbound hz hatom.2
+          rw [hv]
+          rfl
+  intro program node call index waiting q i tag
+  exact run (A.rank i) program node call index waiting rfl
 
 
 private def leafAt (rate : ℕ) (a : α)
