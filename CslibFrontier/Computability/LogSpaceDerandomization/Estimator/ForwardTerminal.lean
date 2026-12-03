@@ -119,6 +119,8 @@ in its producing group. The comparison requests validity and individual catalyti
   `SourceTour.retainedGraph_complete_history_iff` separates source entry, the selected exact edge,
   and the terminal return. A recovered source determines the exact cursor uniquely, and a
   fixed origin and source cursor determine its incoming tokens.
+  `ResolvesOrigin.origin_unique` proves that following the selected addresses gives at most one
+  exact origin, using disjoint exact and recursive descriptors.
   `SourceTour.budget_childOrdinalCheck`
   recovers that inner address using the existing replay budget.
   `SourceTour.run_childOrdinalProc` compares the requested port with the ordinal
@@ -6190,7 +6192,90 @@ theorem ExactOrigin.budget_move {ρ : Type} {er : ρ ↪ List Bool} {B : ρ × �
             ctx.modulus row.environment (cursor x) q = r
           rcases r with ⟨_ | _, _⟩ <;> rfl
 
+/-- A successful exact move ends the descent. Its record has no recursive terminal child
+in the parent context reconstructed from the enclosing stack. -/
+theorem ExactOrigin.read_eq_none_of_move {origin : ExactOrigin} {parent : Context m}
+    {x y port : ℕ}
+    (hreplay : TerminalFrame.replay p rounds N root origin.stack = some parent)
+    (hmove : origin.move F a p rounds N root none x = (some port, y)) :
+    origin.leaf.read p rounds N parent = none := by
+  cases hr : parent.row with
+  | none => simp [move, context, hreplay, TerminalFrame.owner, hr] at hmove
+  | some r =>
+    by_cases h : origin.leaf.groupLag ≤ r.query.producingGroup ∧
+        origin.leaf.descriptor < descCount m p.walk N (origin.leaf.slack r.query)
+    · let row := origin.leaf.ownerRow r
+      let owner := { parent with row := some row }
+      have howner : origin.leaf.owner p N parent = some owner := by
+        simp [TerminalFrame.owner, hr, h, row, owner]
+      have hv : (Desc.ofNat m N row.slack origin.leaf.descriptor).exactVisit
+          F a {p with roof := parent.roof} row.task N row.query.budget row.slack
+            parent.modulus row.environment x = (some port, y) := by
+        simpa [move, context, hreplay, howner, owner, row, TerminalFrame.ownerRow] using hmove
+      have hk := (Desc.ofNat m N row.slack origin.leaf.descriptor).exactVisit_kind F a
+        {p with roof := parent.roof} row.task N row.query.budget row.slack
+        parent.modulus row.environment x hv
+      have hkind := (DescriptorTerminal.kindAt_eq_none_iff m N row.slack
+        origin.leaf.descriptor).mpr hk
+      simp [TerminalFrame.read, howner, hkind]
+    · simp [move, context, hreplay, TerminalFrame.owner, hr, h] at hmove
+
 end ExactOrigin
+
+section ForwardOrigin
+
+variable {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α)
+  (p : EstimatorParams) (rounds N : ℕ)
+  (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+  (select : Context m → ℕ → Option TerminalFrame)
+
+/-- Following the selected retained address at each source ends at an exact origin.
+A recursive descent uses the selected record's reconstructed row and its forward source move.
+The enclosing records in the resulting origin are stored innermost first. -/
+inductive ResolvesOrigin : Context m → ℕ → ExactOrigin → Prop where
+  | exact {parent : Context m} {f : TerminalFrame} {x y port : ℕ} :
+      select parent x = some f →
+      (⟨[], f⟩ : ExactOrigin).move F a p rounds N parent none x = (some port, y) →
+      ResolvesOrigin parent x ⟨[], f⟩
+  | child {parent : Context m} {f : TerminalFrame} {call : Desc.TerminalReadCall m}
+      {x y : ℕ} {token : Option (Fin K)} {o : ExactOrigin} :
+      select parent x = some f →
+      f.read p rounds N parent = some call →
+      f.sourceEntry p rounds N parent left x = some (token, y) →
+      ResolvesOrigin { parent with row := some (Row.ofCall call.row) } y o →
+      ResolvesOrigin parent x ⟨o.stack ++ [f], o.leaf⟩
+
+/-- Forward reconstruction determines at most one exact origin. The exact and recursive
+cases are disjoint, and the selected address, child context and next cursor are deterministic. -/
+theorem ResolvesOrigin.origin_unique {parent : Context m} {x : ℕ} {o o' : ExactOrigin}
+    (h : ResolvesOrigin F a p rounds N left select parent x o)
+    (h' : ResolvesOrigin F a p rounds N left select parent x o') : o = o' := by
+  induction h generalizing o' with
+  | @exact parent f x y port hf hm =>
+    cases h' with
+    | exact hf' _ =>
+      obtain rfl := Option.some.inj (hf.symm.trans hf')
+      rfl
+    | child hf' hread _ _ =>
+      obtain rfl := Option.some.inj (hf.symm.trans hf')
+      have hnone := ExactOrigin.read_eq_none_of_move F a p rounds N parent rfl hm
+      rw [hnone] at hread
+      cases hread
+  | @child parent f call x y token o hf hread hentry _ ih =>
+    cases h' with
+    | exact hf' hm =>
+      obtain rfl := Option.some.inj (hf.symm.trans hf')
+      have hnone := ExactOrigin.read_eq_none_of_move F a p rounds N parent rfl hm
+      rw [hnone] at hread
+      cases hread
+    | child hf' hread' hentry' hchild' =>
+      obtain rfl := Option.some.inj (hf.symm.trans hf')
+      obtain rfl := Option.some.inj (hread.symm.trans hread')
+      obtain ⟨_, rfl⟩ := Prod.mk.inj (Option.some.inj (hentry.symm.trans hentry'))
+      obtain rfl := ih hchild'
+      rfl
+
+end ForwardOrigin
 
 namespace TerminalTour
 

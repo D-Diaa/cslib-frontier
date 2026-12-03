@@ -216,6 +216,13 @@ theorem exactVisit_of_none (D : Desc m) (p : EstimatorParams) (τ : RowTaskData 
         split_ifs at h ⊢ <;> simp_all
   · rfl
 
+/-- A successful exact visit certifies the exact descriptor kind. -/
+theorem exactVisit_kind (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (N M d P : ℕ) (σ : EnvData 3) (x : ℕ) {port y : ℕ}
+    (h : D.exactVisit F a p τ N M d P σ x = (some port, y)) : D.kind = .exact := by
+  by_contra hn
+  simp [exactVisit, hn] at h
+
 /-- A successful exact visit traversed the descriptor's outgoing base port. -/
 theorem exactVisit_outPort (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
     (N M d P : ℕ) (σ : EnvData 3) (x : ℕ) {q y : ℕ}
