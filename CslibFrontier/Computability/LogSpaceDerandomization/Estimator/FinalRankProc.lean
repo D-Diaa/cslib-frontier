@@ -59,6 +59,40 @@ def finalRankStatisticProc (capacity : ℕ) :
   relativeRankProc.comap (fun place => ⟨place, compatibleCapacity capacity 1 0, capacity⟩)
     (encRankPar_mk_budget (budget_id (.refl _)) (budget_const _) (budget_const _))
 
+/-- The order statistic reads the supplied signed streams and restores the shared state. -/
+theorem run_finalRankStatisticProc {S : Type} (capacity t : ℕ) (s : S)
+    (digits : ℕ → ℕ → Dig) (read : Option IndexedDigitOffset → S → Dig × S)
+    (hread : ∀ i j, read (IndexedDigitOffset.ofRequest t (some (i, j))) s = (digits i j, s))
+    (hidle : (read none s).2 = s)
+    (hval : |Finset.kthLargest capacity (Finset.range (compatibleCapacity capacity 1 0))
+      (fun i => streamVal fun j => (digits i j).val)| ≤ 1) :
+    ((finalRankStatisticProc capacity).script t).run read s =
+      (rankDigits capacity (compatibleCapacity capacity 1 0) digits t, s) := by
+  rw [finalRankStatisticProc, Proc.script_comap]
+  exact run_relativeRankProc _ s digits read hread hidle hval
+
+/-- The maximum uses the same finite digit choices as the expression evaluator. -/
+theorem run_finalRankMaximumProc_ofOperands {S : Type} (t : ℕ) (s : S)
+    (digit : Bool → ℕ → Dig) (read : Option IndexedDigitOffset → S → Dig × S)
+    (hread : ∀ k j, read (IndexedDigitOffset.ofRequest t (some (k.toNat, j))) s = (digit k j, s))
+    (hidle : read none s = (zeroDig, s)) :
+    (finalRankMaximumProc.script t).run read s =
+      (NumCtx.dig digit ⟨.main finalRankExpr, t, 0⟩, s) := by
+  let oracle (q : Option (ℕ × ℕ)) := read (IndexedDigitOffset.ofRequest t q)
+  rw [finalRankMaximumProc, run_relativeDigitRequests_encoded, maximum]
+  change (((NumNode.main finalRankExpr).proc.script (t, 0)).mapAsk operandIndex).run oracle s = _
+  rw [Proc.run_mapAsk operandIndex _ (fun _ _ => rfl)]
+  apply NumCtx.run_proc _ (c := (⟨.main finalRankExpr, t, 0⟩ : NumCtx Bool)) rfl
+  rintro (_ | ⟨rank, j⟩)
+  · rw [NumCtx.answer_none]
+    exact hidle
+  · have hstep : (⟨.main finalRankExpr, t, 0⟩ : NumCtx Bool).step (rank, j) =
+        some ⟨.main (.leaf rank), j, 0⟩ := by cases rank <;> rfl
+    rw [NumCtx.answer_some _ _ hstep, NumCtx.dig_leaf]
+    cases rank
+    · exact hread false j
+    · exact hread true j
+
 /-- Interpret the maximum's requests through the final default and the retained rank.
 Each order-statistic call reads clamped entries at the reconstructed ordinal and place.
 An absent request preserves the live cursor. -/
@@ -84,36 +118,22 @@ theorem run_finalRankMaximumProc {ι S : Type} (x : RetentionInputDigits ι)
       (fun i => streamVal fun j => (x.firstRankOperand pos i j).val)| ≤ 1) :
     (finalRankMaximumProc.script t).run (finalRankOracle capacity t clamped) s =
       (x.finalRankDigits pos capacity (compatibleCapacity capacity 1 0) t, s) := by
-  let count := compatibleCapacity capacity 1 0
-  let read (q : Option (ℕ × ℕ)) := finalRankOracle capacity t clamped
-    (IndexedDigitOffset.ofRequest t q)
-  rw [finalRankMaximumProc, run_relativeDigitRequests_encoded, maximum]
-  change (((NumNode.main finalRankExpr).proc.script (t, 0)).mapAsk operandIndex).run read s = _
-  rw [Proc.run_mapAsk operandIndex _ (fun _ _ => rfl)]
   unfold RetentionInputDigits.finalRankDigits
-  apply NumCtx.run_proc _ (c := (⟨.main finalRankExpr, t, 0⟩ : NumCtx Bool)) rfl
-  intro r
-  rcases r with _ | ⟨rank, j⟩
-  · rw [NumCtx.answer_none]
-    rfl
-  · have ans (b : Bool) : NumCtx.answer
-        (fun useRank => if useRank then rankDigits capacity count (x.firstRankOperand pos)
-          else x.oldDefault)
-        ⟨.main finalRankExpr, t, 0⟩ (some (b, j)) =
-        if b then rankDigits capacity count (x.firstRankOperand pos) j else x.oldDefault j := by
-      have hstep : (⟨.main finalRankExpr, t, 0⟩ : NumCtx Bool).step (b, j) =
-          some ⟨.main (.leaf b), j, 0⟩ := by cases b <;> rfl
-      rw [NumCtx.answer_some _ _ hstep, NumCtx.dig_leaf]
-      cases b <;> rfl
-    rw [ans]
-    simp only [read, operandIndex, Option.map_some, finalRankOracle,
-      IndexedDigitOffset.decodeRequest_ofRequest]
-    cases rank
-    · exact hdefault j
-    · simp only [one_ne_zero, ↓reduceIte, finalRankStatisticProc, Proc.script_comap]
-      exact run_relativeRankProc ⟨j, count, capacity⟩ s _ _
-        (fun i k => by rw [IndexedDigitOffset.decodeRequest_ofRequest]; exact hentry i k)
-        rfl hval
+  apply run_finalRankMaximumProc_ofOperands _ _
+  · intro k j
+    cases k
+    · change finalRankOracle capacity t clamped
+          (IndexedDigitOffset.ofRequest t (some (0, j))) s = (x.oldDefault j, s)
+      simpa only [finalRankOracle, IndexedDigitOffset.decodeRequest_ofRequest, ↓reduceIte]
+        using hdefault j
+    · change finalRankOracle capacity t clamped
+          (IndexedDigitOffset.ofRequest t (some (1, j))) s =
+        (rankDigits capacity (compatibleCapacity capacity 1 0) (x.firstRankOperand pos) j, s)
+      simp only [finalRankOracle, IndexedDigitOffset.decodeRequest_ofRequest,
+        one_ne_zero, ↓reduceIte]
+      exact run_finalRankStatisticProc capacity j s _ _
+        (fun i k => by rw [IndexedDigitOffset.decodeRequest_ofRequest]; exact hentry i k) rfl hval
+  · rfl
 
 /-- The order statistic queries only retained ordinals and looks ahead by at most four
 digit positions. The local frame and request are charged to the remaining distance. -/

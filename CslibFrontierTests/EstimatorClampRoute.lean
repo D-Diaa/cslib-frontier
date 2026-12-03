@@ -27,3 +27,14 @@ example :
     read (some 6) true = some {row with query := {row.query with ordinal := 6}} ∧
       read none true = some row ∧ read (some 6) false = none := by
   exact ⟨rfl, rfl, rfl⟩
+
+open Cslib.StreamArithmetic Turing.MultiTapeTM in
+-- The root's operands are the row default and the retained statistic. Only the
+-- statistic interprets the index as a retained ordinal, at the same digit place.
+example :
+    let ask (statistic : Bool) (index place : ℕ) : Route 3 :=
+      finalRankAsk statistic 9 (IndexedDigitOffset.ofRequest 9 (some (index, place)))
+    ask false 0 10 = clampedReadRoute none ⟨0, 10⟩ true ∧
+      ask false 1 10 = finalRankRoute true 10 ∧
+        ask true 1 10 = clampedReadRoute (some 1) ⟨0, 10⟩ true := by
+  simp [finalRankAsk, IndexedDigitOffset.decodeRequest_ofRequest]
