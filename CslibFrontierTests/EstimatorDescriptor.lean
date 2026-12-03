@@ -1782,7 +1782,7 @@ example :
 
 open ForwardTerminal Turing.MultiTapeTM Cslib.SignedDigitStream in
 -- The path has four ports and the row capacity is three. A recovered entry with
--- zero first coordinate is rejected even though its score callback returns two.
+-- zero first coordinate is rejected by both routes even when a score digit is supplied.
 example :
     let origin : ExactOrigin := ⟨[⟨0, 9⟩, ⟨1, 0⟩], ⟨0, 4⟩⟩
     let k := SourceTour.atSource (K := 4) origin [some 1, some 2]
@@ -1791,19 +1791,25 @@ example :
     let pos : ℕ → Option Unit := fun i => if i = 0 then some () else none
     let retention (_ : TerminalFrame.OrdinalRequest) (i : Option ℕ) (s : ℕ) :=
       (i.elim false (· == 0), s)
-    let oracle :
-        SourceTour.RoutedScoreRequest 3 → ℕ → ContributionStack.OrdinalStack.Reply 3 × ℕ
-      | .inl (.inr (.inl r)), s =>
+    let rowOracle :
+        ContributionStack.OrdinalStack.Request 3 → ℕ →
+          ContributionStack.OrdinalStack.Reply 3 × ℕ
+      | .inr (.inl r), s =>
         (TerminalFrame.ordinalRetentionReply 3 2 3 2 q retention r s).map
           (fun answer => .inr (.inl answer)) id
-      | .inl (.inr (.inr (.inr (.inr (.inl (.finalRank false), call))))), s =>
+      | .inr (.inr (.inr (.inr (.inl (.finalRank false), call)))), s =>
         let digit := x.finalRankDigits pos 3 (NormalizedMoments.compatibleCapacity 3 1 0) call.place
         (.inr (.inr (.inr digit)), s)
-      | .inr _, s => (.inr (.inr (.inr (toDig 2))), s)
       | _, s => (.inr (.inr (.inr zeroDig)), s)
+    let oracle :
+        SourceTour.RoutedScoreRequest 3 → ℕ → ContributionStack.OrdinalStack.Reply 3 × ℕ
+      | .inl r, s => rowOracle r s
+      | .inr _, s => (.inr (.inr (.inr (toDig 2))), s)
     let proc := SourceTour.routedRetainedScoreProc 3 2 3 2 4 .auxiliary 1 0 0
-    proc.raw.RunsTo (q, k) oracle (proc.start (q, k), none) 11 (zeroDig, 11) := by
-  intro origin k q x pos retention oracle proc
+    let exposure := SourceTour.routedRetainedExposureProc 3 2 3 2 4 .auxiliary 1 0 0
+    proc.raw.RunsTo (q, k) oracle (proc.start (q, k), none) 11 (zeroDig, 11) ∧
+      exposure.raw.RunsTo (q, k) rowOracle (exposure.start (q, k), none) 11 (false, 11) := by
+  intro origin k q x pos retention rowOracle oracle proc exposure
   have hord : SourceTour.retainedOrdinal 3 2 3 2 q k (fun _ i => i == 0) = some 0 := by
     decide
   have hcap : 0 < NormalizedMoments.compatibleCapacity 3 1 0 := by
@@ -1812,12 +1818,19 @@ example :
   have h := SourceTour.routedRetainedScoreProc_runsTo 3 2 3 2 q k .auxiliary (θ := 1)
     (by norm_num) 0 0 11 (fun _ i => i == 0) x pos (fun _ => toDig 2) oracle
     (fun _ => rfl) rfl (fun i _ _ _ => by
-      by_cases hi : i = 0 <;> simp [oracle, ContributionStack.clampedReadRoute,
+      by_cases hi : i = 0 <;> simp [oracle, rowOracle, ContributionStack.clampedReadRoute,
         RetentionInputDigits.firstRankOperand, pos, x, hi]) (fun _ _ => rfl) (fun _ _ => rfl)
   have hz : zeroDig.val = 0 := by decide
   norm_num [hord, hcap, RetentionInputDigits.firstRankOperand, pos, x, streamPrefix_zero,
     RowAccessClass.Admits, RowAccessClass.entryThreshold, hz] at h
-  exact h
+  have hb := SourceTour.routedRetainedExposureProc_runsTo 3 2 3 2 q k .auxiliary (θ := 1)
+    (by norm_num) 0 0 11 (fun _ i => i == 0) x pos rowOracle
+    (fun _ => rfl) rfl (fun i _ _ _ => by
+      by_cases hi : i = 0 <;> simp [rowOracle, ContributionStack.clampedReadRoute,
+        RetentionInputDigits.firstRankOperand, pos, x, hi]) (fun _ _ => rfl)
+  norm_num [hord, hcap, RetentionInputDigits.firstRankOperand, pos, x, streamPrefix_zero,
+    RowAccessClass.Admits, RowAccessClass.entryThreshold, hz] at hb
+  exact ⟨h, hb⟩
 
 open ForwardTerminal in
 -- A raw history through the requested child keeps its inner representative. The same
