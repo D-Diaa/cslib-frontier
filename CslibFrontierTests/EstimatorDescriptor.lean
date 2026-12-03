@@ -1777,3 +1777,24 @@ example (requestOne : Bool) :
   rw [SourceTour.run_childOrdinalProc 3 0 3 1 owner q f rfl 17 keep read
     (fun _ => rfl) (fun _ _ _ => rfl)]
   cases requestOne <;> decide
+
+open ForwardTerminal Turing.MultiTapeTM in
+-- The ordinal request selects an earlier group. The scan accepts the ordinary retention
+-- replies and leaves both shared registers alone, including between its candidate queries.
+example :
+    let q : KeptVisitInput := ⟨7, 1, 0⟩
+    let owner : Context 3 := ⟨11, 0, some ⟨storedBin, env, q⟩⟩
+    let request : TerminalFrame.OrdinalRequest := ⟨1, 2⟩
+    let keep (i : ℕ) := i == 0 || i == 2
+    let read : ContributionStack.Route 3 → ℕ × Bool → Reply 3 × ℕ × Bool
+      | .inl (.inl (.kept (.inl r))), s => (.inl (.inr (.inr (r.elim false keep))), s)
+      | _, (x, b) => (.inl (.inr (.inr false)), x + 1, !b)
+    let proc := ContributionStack.ordinalRetentionProc 3 0 3 1
+    (request.groupContext owner).query = some ⟨7, 0, 2⟩ ∧
+      ((⟨2, 2⟩ : TerminalFrame.OrdinalRequest).groupContext owner).query = none ∧
+      (proc.script (request.replay q)).run read (17, true) = (some 1, 17, true) := by
+  intro q owner request keep read proc
+  refine ⟨rfl, rfl, ?_⟩
+  rw [ContributionStack.run_ordinalRetentionProc 3 0 3 1 (request.replay q) read (17, true)
+    keep rfl (fun _ _ => rfl)]
+  decide

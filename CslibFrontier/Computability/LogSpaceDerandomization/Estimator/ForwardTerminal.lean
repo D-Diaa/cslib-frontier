@@ -117,7 +117,8 @@ in its producing group. The comparison requests validity and individual catalyti
   checked against its parent's requested retained ordinal. `SourceTour.budget_childOrdinalCheck`
   recovers that inner address using the existing replay budget.
   `SourceTour.run_childOrdinalProc` compares the requested port with the ordinal
-  recovered by the restoring scans.
+  recovered by the restoring scans. `ContributionStack.system_ordinalRetention_run`
+  reads the selected group's retention values through the shared evaluator.
   `SourceTour.pairedReply_runsTo` connects the decoded product address and lower row
   to the matching-port controller, and `SourceTour.budget_pairedReply` bounds its callbacks.
   `SourceTour.PairedStack.child_charge` pays for the actual suspended product frame
@@ -2262,6 +2263,66 @@ theorem ordinalReplay_space {α : Type} {e : α ↪ List Bool} {B : α → ℕ}
   encKeptVisitInput_mk_budget (encKeptVisitInput_budget_budget hq)
     (budget_natSub (encKeptVisitInput_producingGroup_budget hq) (encOrdinalRequest_lag_budget hr))
     (encOrdinalRequest_candidate_budget hr)
+
+/-- Install the single-group inverse query in the inherited row. A guessed lag
+outside the row's producing groups leaves no active row. -/
+def OrdinalRequest.groupContext (req : OrdinalRequest) (owner : Context m) : Context m :=
+  { owner with row := owner.row.bind fun row =>
+      if req.lag ≤ row.query.producingGroup then some { row with query := req.replay row.query }
+      else none }
+
+/-- Replaying an ordinal group retains the row task and environment and selects the
+group and candidate specified by the request. -/
+theorem OrdinalRequest.groupContext_row {req : OrdinalRequest} {owner : Context m} {row : Row m}
+    (hrow : owner.row = some row) (hlag : req.lag ≤ row.query.producingGroup) :
+    (req.groupContext owner).row = some { row with query := req.replay row.query } := by
+  simp [groupContext, hrow, hlag]
+
+/-- An ordinal-group replay preserves the group invariant. -/
+theorem OrdinalRequest.groupContext_validGroup (req : OrdinalRequest) {owner : Context m}
+    (h : owner.ValidGroup) : (req.groupContext owner).ValidGroup := by
+  intro row hrow
+  obtain ⟨parent, hparent, hs⟩ := Option.mem_bind_iff.mp hrow
+  split at hs
+  · obtain rfl := Option.mem_some_iff.mp hs
+    exact (Nat.sub_le ..).trans_lt (h parent hparent)
+  · cases hs
+
+/-- An ordinal-group replay preserves the row's canonical environment. -/
+theorem OrdinalRequest.groupContext_validEnvironment (req : OrdinalRequest) {owner : Context m}
+    (h : owner.ValidEnvironment) : (req.groupContext owner).ValidEnvironment := by
+  refine ⟨h.1, ?_⟩
+  intro row hrow
+  obtain ⟨parent, hparent, hs⟩ := Option.mem_bind_iff.mp hrow
+  split at hs
+  · obtain rfl := Option.mem_some_iff.mp hs
+    exact h.2 parent hparent
+  · cases hs
+
+/-- Rebuild the ordinal scan's row registers without reading or saving the cursor. -/
+theorem OrdinalRequest.budget_groupContext {α : Type} {e : α ↪ List Bool} {B : α → ℕ}
+    {owner : α → Context m} {req : α → OrdinalRequest}
+    (ho : ComputableInSpace owner e encContext B)
+    (hr : ComputableInSpace req e encOrdinalRequest B) :
+    ComputableInSpace (fun x => (req x).groupContext (owner x)) e encContext B := by
+  let er := encRow (m := m)
+  let eq := encOrdinalRequest
+  let row := fst er eq
+  let call := snd er eq
+  let hq := encRow_query_budget row
+  let htest := budget_natLe (encOrdinalRequest_lag_budget call)
+    (encKeptVisitInput_producingGroup_budget hq)
+  let hnew := encRow_mk_budget (encRow_task_budget row) (encRow_environment_budget row)
+    (ordinalReplay_space hq call)
+  let hrow := budget_ite htest (budget_optionSome hnew) (budget_const none)
+  let hpart := optionElimSnd
+    (budget_const (encIn := eq) (encB := encOption er) none)
+    (budget_comp_linear hrow (budget_prod (snd eq er) (fst eq er)))
+  have rows := budget_comp_linear hpart (budget_prod hr (encContext_row_budget ho))
+  have out := encContext_mk_budget (encContext_modulus_budget ho) (encContext_roof_budget ho) rows
+  refine out.of_enc_eq ?_
+  intro x
+  cases h : (owner x).row <;> simp [groupContext, h]
 
 /-- A saved ordinal scan fits its current group's slack. Its nonempty request replays
 to a valid input for the restoring inverse index scan. -/
@@ -11995,6 +12056,75 @@ private theorem previousStep_space (K : ℕ) :
 private def rawInputStep (index : ℕ) : Request K :=
   .kept (.inl (some index))
 
+/-- A single-group ordinal scan uses the ordinary retention request for each raw
+candidate and the kept-list no-op between tests. -/
+def keepProbe (r : Option ℕ) : Route K :=
+  .inl (.inl (.kept (.inl r)))
+
+private theorem keepProbe_space (K : ℕ) :
+    ComputableInSpace (keepProbe (K := K)) (encOption encNat) (encRoute K)
+      fun r => (encOption encNat r).length := by
+  have h : ComputableInSpace (fun r : Option ℕ => Request.kept (K := K) (.inl r))
+      (encOption encNat) (encRequest K) fun r => (encOption encNat r).length :=
+    (budget_sumInl (encC := encSum (encFinite (DescriptorTerminal.Request K)) (encRowOrCandidate K))
+      (budget_sumInl (encC := encSum encNat encNat)
+        (budget_id (enc := encOption encNat) (.refl _)))).of_enc_eq fun _ => rfl
+  exact (budget_comp_linear (forwardRoute_space K) h).of_enc_eq fun _ => rfl
+
+private noncomputable def keptScanOnStack {Par : Type} {e : Par ↪ List Bool} (K : ℕ)
+    (scan : Proc e (encOption encNat) encBool (encOption encNat)) :
+    Proc e (encRoute K) (encReply K) (encOption encNat) :=
+  let send (p : Par × Option ℕ) := keepProbe (K := K) p.2
+  let sendSpace := budget_comp_linear (keepProbe_space K) (snd e (encOption encNat))
+  (scan.mapAsk send sendSpace).mapAns boolReply (boolReply_space K)
+
+/-- Read one group's retention tests through the shared evaluator's ordinary route.
+The enclosing ordinal request supplies the group's clock and raw scan limit. -/
+noncomputable def ordinalRetentionProc (m walk K N : ℕ) :
+    Proc encKeptVisitInput (encRoute K) (encReply K) (encOption encNat) :=
+  keptScanOnStack K (descriptorKeptOrdinalProc m walk K N)
+
+/-- The single-group scan uses the shared retention bits and returns the raw
+candidate's ordinal, leaving both shared registers alone. -/
+theorem run_ordinalRetentionProc {S : Type} (m walk K N : ℕ) (q : KeptVisitInput)
+    (read : Route K → S → Reply K × S) (s : S) (keep : ℕ → Bool)
+    (hn : (read (keepProbe none) s).2 = s)
+    (hkeep : ∀ i < descriptorCandidateCount m walk K N (groups q.budget) q.producingGroup,
+      read (keepProbe (some i)) s = (.inl (.inr (.inr (keep i))), s)) :
+    ((ordinalRetentionProc m walk K N).script q).run read s =
+      (if q.validCandidate m walk K N then Proc.trueOrdinal keep q.ordinal else none, s) := by
+  rw [ordinalRetentionProc, keptScanOnStack, Proc.run_mapAns _ _ (fun _ _ => rfl)]
+  change (((descriptorKeptOrdinalProc m walk K N).script q).mapAsk
+    (keepProbe (K := K))).run (fun r u => (boolReply (read r u).1, (read r u).2)) s = _
+  rw [Proc.run_mapAsk _ _ (fun _ _ => rfl)]
+  refine run_descriptorKeptOrdinalProc m walk K N q _ s keep hn ?_
+  intro i hi
+  rw [hkeep i hi]
+  rfl
+
+/-- The scan's saved frame and routed retention request fit the replayed group's slack. -/
+theorem ordinalRetentionProc_saves (m walk K N : ℕ) :
+    ∃ C : ℕ, ∀ {q : KeptVisitInput} {z : (ordinalRetentionProc m walk K N).Z}
+      {r : Route K}, (ordinalRetentionProc m walk K N).Saves q z r →
+      (r = keepProbe none ∨
+        ∃ i < descriptorCandidateCount m walk K N (groups q.budget) q.producingGroup,
+          r = keepProbe (some i)) ∧
+      ((ordinalRetentionProc m walk K N).enc z).length + (encRoute K r).length + 1 ≤
+        C * q.slack := by
+  obtain ⟨C, hC⟩ := descriptorKeptOrdinalProc_saves m walk K N
+  refine ⟨C + 4, fun {q z r} hs => ?_⟩
+  change ∃ t, (descriptorKeptOrdinalProc m walk K N).Saves q z t ∧
+    r = keepProbe t at hs
+  obtain ⟨t, ht, rfl⟩ := hs
+  obtain ⟨hreq, hcost⟩ := hC ht
+  refine ⟨hreq.elim (fun h => .inl (congrArg _ h))
+    (fun ⟨i, hi, h⟩ => .inr ⟨i, hi, congrArg _ h⟩), ?_⟩
+  change ((descriptorKeptOrdinalProc m walk K N).enc z).length +
+    ((encOption encNat t).length + 4) + 1 ≤ (C + 4) * q.slack
+  have hc : 4 ≤ 4 * q.slack := Nat.le_mul_of_pos_right _ q.slack_pos
+  rw [Nat.add_mul]
+  omega
+
 private def Route.replay : Route K → Option (Request K)
   | .inr (.inr (.inr (.inl ordinal), _)) => some (previousStep ordinal)
   | .inr (.inr (.inr (.inr address), _)) => some (rawInputStep address.index)
@@ -12744,19 +12874,10 @@ private noncomputable def resolvedUpdateProc (m K : ℕ) :
     ((optionElimSnd (budget_const (.inl (.inr none))) ask).of_enc_eq
       (fun ⟨_, index⟩ => by cases index <;> rfl)) (snd _ _)
 
-private def keepProbe (q : Option ℕ) : Route K :=
-  .inl (.inl (.kept (.inl q)))
-
 private noncomputable def keptIndexOnStack (m l K N : ℕ) :
     Proc (encParameters m K) (encRoute K) (encReply K) (encOption encNat) :=
-  let k := (descriptorKeptIndexProc m l K N).comap (fun i => i.row.query)
-    (encRow_query_budget (budget_parameterRow m K))
-  let e := encSum (encFinite (DescriptorTerminal.Request K)) (encRowOrCandidate K)
-  let motion := budget_sumInl (encC := encSum encNat encNat)
-    (snd (encParameters m K) (encOption encNat))
-  let ask := budget_sumInl (encC := encArithmeticCall)
-    (budget_sumInl (encC := encNumReq) (budget_sumInl (encC := e) motion))
-  (k.mapAsk (keepProbe ∘ Prod.snd) ask).mapAns boolReply (boolReply_space K)
+  keptScanOnStack K ((descriptorKeptIndexProc m l K N).comap (fun i => i.row.query)
+    (encRow_query_budget (budget_parameterRow m K)))
 
 private noncomputable def resolveUpdateController (m l K N rate : ℕ) :
     Proc (encParameters m K) (encRoute K) (encReply K) (encReply K) :=
@@ -14236,7 +14357,7 @@ private theorem resolveUpdate_runsTo (l N rate : ℕ) (call : RowSignalRead) (a 
     let result := oracle q s
     (boolReply result.1, result.2)
   have hscan : ((keptIndexOnStack m l K N).script i).run oracle state = (raw, state) := by
-    simp only [keptIndexOnStack]
+    simp only [keptIndexOnStack, keptScanOnStack]
     rw [Proc.run_mapAns _ _ (oracle := decode) (fun _ _ => rfl)]
     change ((descriptorKeptIndexProc m l K N).script i.row.query
       |>.mapAsk (keepProbe (K := K))).run decode state = _
@@ -15606,6 +15727,37 @@ def systemRetainKind (rate : ℕ) : (system (P) l N rate readOperand hoperand).�
   change Kind ⊕ ArithmeticKind
   exact .inl .retain
 
+private theorem Context.row_rawInputStep (index : ℕ) {base : Context m} {r : Row m}
+    (hrow : base.row = some r) :
+    (base.step p rounds N (rawInputStep (K := K) index)).row =
+      some {r with query := {r.query with ordinal := index}} := by
+  simp [Context.step, Request.onReplay, Context.replay, Context.replayKept, rawInputStep,
+    Row.kept, earlierList, hrow, keptMotionContext_raw]
+
+/-- An ordinal-group root enters the existing shared retention controller at the
+requested raw candidate. Selecting a candidate does not change the replayed group
+or the inherited task and environment. -/
+theorem system_ordinalRetention_replay (rate : ℕ) (a : α)
+    (req : TerminalFrame.OrdinalRequest) {owner : Context m} {row : Row m}
+    (hinitRoot : init a = req.groupContext owner) (hrow : owner.row = some row)
+    (hlag : req.lag ≤ row.query.producingGroup) (candidate : ℕ) :
+    let sys := system (P) l N rate readOperand hoperand
+    let route : Route K := keepProbe (some candidate)
+    sys.kind route = some (systemRetainKind F m l K N b ηBits rounds p widths hw hwidth
+      init hinit depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand) rate) ∧
+      (sys.par ((route, []), a)).forward.context.row =
+        some { row with query := { req.replay row.query with ordinal := candidate } } := by
+  intro sys route
+  refine ⟨rfl, ?_⟩
+  let q : Request K := .kept (.inl (some candidate))
+  let stack : Stack m l K N b ηBits := (q, [])
+  change (Invocation.reconstruct p rounds init (stack, a)).context.row = _
+  rw [Invocation.context_eq_of_retain (show ForwardTerminal.kind m q = some .retain from rfl)]
+  change ((init a).step p rounds N q).row = _
+  rw [hinitRoot]
+  exact Context.row_rawInputStep m (K := K) (N := N) (rounds := rounds) (p := p) candidate
+    (TerminalFrame.OrdinalRequest.groupContext_row hrow hlag)
+
 open Classical in
 /-- The shared-stack retention controller asks for the two arithmetic expressions only after
 a successful representative test. The supplied replies determine the retained bit. -/
@@ -16191,13 +16343,6 @@ private theorem system_resolveUpdate_transition (rate : ℕ) :
     (sys.encFrame saved).length + 1 + (2 * (encRoute K req).length + C * child.rank) ≤
       2 * (encRoute K q).length + C * parent.rank
   exact ⟨hchild.1, by omega, by omega⟩
-
-private theorem Context.row_rawInputStep (index : ℕ) {base : Context m} {r : Row m}
-    (hrow : base.row = some r) :
-    (base.step p rounds N (rawInputStep (K := K) index)).row =
-      some {r with query := {r.query with ordinal := index}} := by
-  simp [Context.step, Request.onReplay, Context.replay, Context.replayKept, rawInputStep,
-    Row.kept, earlierList, hrow, keptMotionContext_raw]
 
 /-- A saved update request installs an in-range raw index in the same producing group and runs
 the entry expression for the requested signal. -/
@@ -17132,6 +17277,27 @@ private theorem forward_noop_value (rate : ℕ) {a : α} (q : Request K)
   change (P).leaf (((q, waiting.filterMap (projectFrame (P) l N rate)), state), a) = _
   rcases state with ⟨cursor, memory⟩
   simp only [ForwardTerminal.system, hexact, hnoop, ↓reduceIte, terminal]
+
+/-- An ordinal scan reads retention values on the shared stack. The evaluator's
+kept-list no-op supplies the restoring idle reply between candidate tests. -/
+theorem system_ordinalRetention_run (rate : ℕ) {a : α} (q : KeptVisitInput)
+    (keep : ℕ → Bool) (state : ℕ × VertexMemory) :
+    let sys := system (P) l N rate readOperand hoperand
+    ∀ (A : sys.Meaning a) (waiting : Route K → List sys.Frame),
+      let invocation (r : Route K) := sys.par ((r, waiting r), a)
+      A.Inv state →
+      A.Occurs (invocation (keepProbe none)) →
+      (∀ i < descriptorCandidateCount m l K N (groups q.budget) q.producingGroup,
+        A.value (invocation (keepProbe (some i))) state = (.inl (.inr (.inr (keep i))), state)) →
+      ((ordinalRetentionProc m l K N).script q).run
+          (fun r => A.value (invocation r)) state =
+        (if q.validCandidate m l K N then Proc.trueOrdinal keep q.ordinal else none, state) := by
+  intro sys A waiting invocation hstate hidle hkeep
+  apply run_ordinalRetentionProc m l K N q _ state keep _ hkeep
+  exact congrArg Prod.snd
+    (forward_noop_value F m l K N b ηBits rounds p widths hw hwidth init hinit
+      depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+      rate (.kept (.inl none)) rfl rfl rfl A (waiting (keepProbe none)) state hidle hstate)
 
 /-- A numbered exact visit applies the inherited action at the endpoint surviving all
 pending maps. Failure leaves both registers intact, and success restores the source cursor. -/
