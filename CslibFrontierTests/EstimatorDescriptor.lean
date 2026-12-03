@@ -1757,3 +1757,23 @@ example :
       address (SourceTour.atSource { o with stack := [outer] } []) = some (o.leaf, 3, 1) ∧
       address (SourceTour.atSource o []) = none := by
   decide
+
+open ForwardTerminal Turing.MultiTapeTM in
+-- The descriptor was kept as ordinal one in the preceding group and remains ordinal one.
+-- The child check compares the final ordinal, even when both scans preserve the cursor.
+example (requestOne : Bool) :
+    let q : KeptVisitInput := ⟨2, 1, requestOne.toNat⟩
+    let owner : Context 3 := ⟨11, 0, some ⟨storedBin, env, q⟩⟩
+    let f : TerminalFrame := ⟨1, 2⟩
+    let keep (j c : ℕ) := if j = 0 then c == 0 || c == 2 else decide (c < 2)
+    let read (r : TerminalFrame.OrdinalRequest) (i : Option ℕ) (s : ℕ) :=
+      (i.elim false (keep (q.producingGroup - r.lag)), s)
+    let proc := SourceTour.childOrdinalProc 3 0 3 1
+    (proc.script (.inr (f, owner))).run
+        (TerminalFrame.ordinalRetentionReply 3 0 3 1 q read) 17 = (requestOne, 17) ∧
+      (proc.script (.inl true)).run (fun _ s => (none, s + 1)) 17 = (true, 17) := by
+  intro q owner f keep read proc
+  refine ⟨?_, SourceTour.run_childOrdinalProc_decision 3 0 3 1 true _ _⟩
+  rw [SourceTour.run_childOrdinalProc 3 0 3 1 owner q f rfl 17 keep read
+    (fun _ => rfl) (fun _ _ _ => rfl)]
+  cases requestOne <;> decide
