@@ -23,6 +23,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Con
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FoldRight
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ListSlice
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcAnswer
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcGuard
@@ -7714,6 +7715,107 @@ private theorem replay_length_le {frames : List TerminalFrame} {target : Context
         List.length_cons] at hh ⊢
       omega
 
+/-- Registers reconstructed for a product move through a recovered source address. -/
+structure PairedReplay (m : ℕ) where
+  /-- The enclosing terminal record. -/
+  record : TerminalFrame
+  /-- Its parent before selecting the descriptor. -/
+  parent : Context m
+  /-- The lower row task, environment, clock and outgoing port. -/
+  row : RowCallData m
+
+/-- Frame the enclosing record and parent before the selected lower row. -/
+enc_structure encPairedReplay : PairedReplay m where
+  record : encTerminalFrame, parent : (encContext (m := m)), row : (encRowCallData (m := m))
+
+/-- Replay the enclosing record at the recovery depth and select its lower product row. -/
+noncomputable def replayPaired (o : ExactOrigin) (d : ℕ) : Option (PairedReplay m) := do
+  let (f, parent) ← focus p rounds N root o d
+  let row ← f.sourceFirstRead p rounds N parent
+  some ⟨f, parent, row⟩
+
+private theorem replayPaired_spec {o : ExactOrigin} {d : ℕ} {u : PairedReplay m}
+    (h : replayPaired p rounds N root o d = some u) :
+    o.stack[d]? = some u.record ∧
+      TerminalFrame.replay p rounds N root (o.stack.drop (d + 1)) = some u.parent ∧
+      u.record.sourceFirstRead p rounds N u.parent = some u.row := by
+  obtain ⟨⟨f, c⟩, hfocus, hrow⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨r, hr, he⟩ := Option.bind_eq_some_iff.mp hrow
+  cases he
+  obtain ⟨f', hf, hparent⟩ := Option.bind_eq_some_iff.mp hfocus
+  obtain ⟨c', hc, he⟩ := Option.bind_eq_some_iff.mp hparent
+  cases he
+  exact ⟨hf, hc, hr⟩
+
+/-- A replayed product row has strictly less clock than the root. The drop funds the
+producing group's slack and the number of enclosing records already replayed. -/
+theorem replayPaired_clock {o : ExactOrigin} {d : ℕ} {u : PairedReplay m}
+    (h : replayPaired p rounds N root o d = some u) :
+    ∃ r, u.parent.row = some r ∧
+      u.row.clock + (o.stack.drop (d + 1)).length + u.record.slack r.query ≤
+        TerminalFrame.stackClock p rounds N root [] := by
+  obtain ⟨_, hp, hr⟩ := replayPaired_spec p rounds N root h
+  have hc := replay_length_le p rounds N root hp
+  cases hrow : u.parent.row with
+  | none => simp [TerminalFrame.sourceFirstRead, TerminalFrame.sourceOwner, TerminalFrame.read,
+      TerminalFrame.owner, hrow] at hr
+  | some r =>
+    have hd := TerminalFrame.sourceFirstRead_drop p rounds N hrow hr
+    refine ⟨r, rfl, ?_⟩
+    simp only [Context.query, hrow, Option.map_some, Option.getD_some] at hc
+    have he : TerminalFrame.stackClock p rounds N root [] =
+        (root.query.getD ⟨0, 0, 0⟩).budget := by
+      cases hq : root.query <;> simp [TerminalFrame.stackClock, TerminalFrame.stackQuery,
+        TerminalFrame.replay, hq]
+    rw [he]
+    change (o.stack.drop (d + 1)).length + r.query.budget ≤
+      (root.query.getD ⟨0, 0, 0⟩).budget at hc
+    omega
+
+/-- Recomputing a product's lower call uses only the stored origin, depth and root context.
+In particular, no copy of either endpoint is needed for replay. -/
+theorem budget_replayPaired {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
+    (p : EstimatorParams) (rounds N depth : ℕ) {root : X → Context m}
+    {o : X → ExactOrigin} {d : X → ℕ}
+    (hc : ComputableInSpace root e encContext B)
+    (ho : ComputableInSpace o e encExactOrigin B)
+    (hd : ComputableInSpace d e encNat B)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ a, (root a).ValidEnvironment) (hgroup : ∀ a, (root a).ValidGroup)
+    (hkind : ∀ a, ∀ r ∈ (root a).row, r.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun x => replayPaired p rounds N (root x) (o x) (d x)) e
+      (encOption encPairedReplay) B := by
+  have hs := encExactOrigin_stack_budget ho
+  have suffix := budget_comp_linear (listDrop encTerminalFrame) (budget_prod hs hd)
+  have record := budget_headD ⟨0, 0⟩ suffix
+  have parent := TerminalFrame.replay_inSpace p rounds N depth hc (budget_tail suffix)
+    hN hdepth henv hgroup hkind
+  have c := budget_optionGetD ⟨0, 0, none⟩ parent
+  have read := TerminalFrame.budget_sourceFirstRead p rounds N record c
+  have good := budget_boolAnd (budget_boolNot (budget_isEmpty suffix))
+    (budget_boolAnd (budget_optionIsSome parent) (budget_optionIsSome read))
+  refine (budget_ite good (budget_optionSome
+    (encPairedReplay_mk_budget record c (budget_optionGetD (emptyRowCall m) read)))
+    (budget_const none)).of_enc_eq ?_
+  intro x
+  have hl : ((o x).stack.drop (d x)).head? = (o x).stack[d x]? := by
+    rw [List.head?_eq_getElem?, List.getElem?_drop, Nat.add_zero]
+  have ht := List.drop_drop (i := 1) (j := d x) (l := (o x).stack)
+  cases hs' : (o x).stack.drop (d x) with
+  | nil =>
+    have hf : (o x).stack[d x]? = none := hl.symm.trans (by rw [hs']; rfl)
+    simp [replayPaired, focus, hf]
+  | cons f fs =>
+    have hf : (o x).stack[d x]? = some f := by simpa [hs'] using hl.symm
+    have htail : (o x).stack.drop (d x + 1) = fs := by
+      rw [← ht, hs']
+      rfl
+    cases hc' : TerminalFrame.replay p rounds N (root x) fs with
+    | none => simp [replayPaired, focus, hf, htail, hc']
+    | some c =>
+      cases hr : f.sourceFirstRead p rounds N c <;>
+        simp [replayPaired, focus, hf, htail, hc', hr]
+
 private theorem origin_length_le {o : ExactOrigin} (ho : LegalMotion (.source o)) :
     o.stack.length ≤ TerminalFrame.stackClock p rounds N root [] := by
   obtain ⟨target, ht⟩ := TerminalTour.completion_replays p rounds N root ho
@@ -8125,6 +8227,60 @@ theorem pre_paired (M : PairedRowMotion m K) (o : ExactOrigin) (ts : List (Optio
   change (recover p rounds N root M.back o ts.length (some i) y).map _ = _
   rw [hx, TerminalFrame.pairedSourceMotion]
   cases f.pairedSourceTarget p rounds N owner M false i y <;> rfl
+
+/-- A replayed product record supplies both directions of the matching-port controller.
+The Boolean result is the success bit of the source-tour query, and the cursor is the
+one returned by that query, including on rejection. -/
+theorem replayPaired_runsTo (M : PairedRowMotion m K) (o : ExactOrigin)
+    (ts : List (Option (Fin K))) (incoming : Fin K) (forward : Bool) (x : ℕ)
+    {u : PairedReplay m} {outgoing : Fin K}
+    (hu : replayPaired p rounds N root o ts.length = some u)
+    (hp : outgoingPort u.row = some outgoing) :
+    let k := ProductVisit.matchingProc K false (!·)
+    let src := if forward then outgoing else incoming
+    let expected := if forward then incoming else outgoing
+    let q : Query K := if forward then .step (.source o (some incoming :: ts))
+      else .pre (atSource o ts) (.entry (some incoming))
+    k.raw.RunsTo expected (u.record.pairedSourceOracle p rounds N u.parent M forward src)
+      (k.start expected, none) x
+      (let r := oracle p rounds N root M.left M.back F a q x
+       (r.1.isSome, r.2)) := by
+  obtain ⟨hf, hc, hr⟩ := replayPaired_spec p rounds N root hu
+  have hrun := u.record.pairedSourceMotion_runsTo p rounds N u.parent M forward incoming x hr hp
+  have step_eq := step_paired p rounds N root F a M o ts incoming x hf hc
+  have pre_eq := pre_paired p rounds N root F a M o ts incoming x hf hc
+  have he : ∀ (move : Option ℕ) (next : Node K),
+      let r := move.elim (false, x) (true, ·)
+      let s : Answer K × ℕ := (if r.1 then some (r.2, next) else none).elim
+        (none, x) (fun (y, n) => (some (.inr n), y))
+      (s.1.isSome, s.2) = r := by
+    intro move next
+    cases move <;> rfl
+  let k := ProductVisit.matchingProc K false (!·)
+  cases forward
+  · have eq : oracle p rounds N root M.left M.back F a
+        (.pre (atSource o ts) (.entry (some incoming))) x =
+        (let r := u.record.pairedSourceMotion p rounds N u.parent M false incoming x
+         (if r.1 then some (r.2, Node.source o (some incoming :: ts)) else none).elim
+            (none, x) (fun (y, n) => (some (.inr n), y))) := by
+      exact congrArg (fun r : Option (ℕ × Node K) =>
+        r.elim (none, x) (fun (y, n) => ((some (.inr n) : Answer K), y))) pre_eq
+    have hout := (congrArg (fun r : Answer K × ℕ => (r.1.isSome, r.2)) eq).trans
+      (he (u.record.pairedSourceTarget p rounds N u.parent M false incoming x) _)
+    exact (congrArg (fun result => k.raw.RunsTo outgoing
+      (u.record.pairedSourceOracle p rounds N u.parent M false incoming)
+      (k.raw.start outgoing, none) x result) hout).mpr hrun
+  · have eq : oracle p rounds N root M.left M.back F a (.step (.source o (some incoming :: ts))) x =
+        (let r := u.record.pairedSourceMotion p rounds N u.parent M true incoming x
+         (if r.1 then some (r.2, atSource o ts) else none).elim
+            (none, x) (fun (y, n) => (some (.inr n), y))) := by
+      exact congrArg (fun r : Option (ℕ × Node K) =>
+        r.elim (none, x) (fun (y, n) => ((some (.inr n) : Answer K), y))) step_eq
+    have hout := (congrArg (fun r : Answer K × ℕ => (r.1.isSome, r.2)) eq).trans
+      (he (u.record.pairedSourceTarget p rounds N u.parent M true incoming x) _)
+    exact (congrArg (fun result => k.raw.RunsTo incoming
+      (u.record.pairedSourceOracle p rounds N u.parent M true outgoing)
+      (k.raw.start incoming, none) x result) hout).mpr hrun
 
 private def wrapSearch : Tour.Sub TerminalTour.Candidate → Tour.Sub (Candidate K)
   | .ask i => .ask (.motion i)

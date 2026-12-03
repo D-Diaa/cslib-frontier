@@ -1527,6 +1527,7 @@ example :
     let D : Desc 3 := { descriptor 3 0 0 with kind := .product, right := 1 }
     let root : Context 3 := ⟨11, p.roof, some ⟨τ, env, ⟨3, 0, 0⟩⟩⟩
     let record : SourceRecord 3 := ⟨⟨0, D.toNat 2 2⟩, some 2⟩
+    let o : ExactOrigin := ⟨[record.terminal], ⟨0, 0⟩⟩
     let left (r : RowCallData 3) (x : ℕ) :=
       if r.port = 0 ∧ x = 0 then some ((2 : Fin 3), 1) else none
     let right (r : RowCallData 3) (i : Fin 3) (y : ℕ) :=
@@ -1534,8 +1535,9 @@ example :
     enterSourceStack p 3 2 root left [record] 0 = some 1 ∧
       recoverSourceStack p 3 2 root right [record] 1 = some 0 ∧
       recoverSourceStack p 3 2 root right [{ record with incoming := some 0 }] 1 = none ∧
-      (record.terminal.sourceFirstRead p 3 2 root).map (fun r => (r.clock, r.port)) =
-        some (1, 0) ∧ record.terminal.pairedSourceCheck p 3 2 root 0 1 = true := by
+      (SourceTour.replayPaired p 3 2 root o 0).map (fun u => (u.row.clock, u.row.port)) =
+        some (1, 0) ∧ (SourceTour.replayPaired p 3 2 root o 1).isNone = true ∧
+      record.terminal.pairedSourceCheck p 3 2 root 0 1 = true := by
   decide
 
 open ForwardTerminal Cslib.Complexity in
