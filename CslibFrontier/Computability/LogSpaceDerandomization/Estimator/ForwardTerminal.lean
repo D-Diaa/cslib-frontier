@@ -10532,6 +10532,27 @@ private theorem replayReady_inSpace (m rounds depth : ℕ) :
   intro c
   cases h : c.row <;> simp [replayReady, h]
 
+private def emptyReplayRoot (m : ℕ) : Context m := ⟨2, 0, none⟩
+
+private def replayRoot (rounds depth : ℕ) (root : Context m) : Context m :=
+  if replayReady rounds depth root then root else emptyReplayRoot m
+
+private theorem replayRoot_valid (rounds depth : ℕ) (root : Context m) :
+    (replayRoot rounds depth root).ValidEnvironment ∧
+      (replayRoot rounds depth root).ValidGroup ∧
+      (replayRoot rounds depth root).KindBound rounds depth := by
+  unfold replayRoot
+  split
+  · exact (replayReady_iff rounds depth root).mp ‹_›
+  · simp [emptyReplayRoot, Context.ValidEnvironment, Context.ValidGroup, Context.KindBound,
+      Nat.prime_two]
+
+private theorem replayRoot_inSpace (m rounds depth : ℕ) :
+    ComputableInSpace (replayRoot rounds depth) (encContext (m := m)) encContext
+      fun x => (encContext x).length :=
+  budget_ite (replayReady_inSpace m rounds depth) (budget_id (.refl _))
+    (budget_const (emptyReplayRoot m))
+
 /-- Recover the inner ordinal check from the waiting source query. A missing source,
 noncanonical environment or out-of-range group or kind rejects before replay. -/
 def childOrdinalSite (p : EstimatorParams) (rounds N depth : ℕ) :
@@ -10558,26 +10579,13 @@ theorem childOrdinalSite_inSpace (p : EstimatorParams) (m K rounds N depth : ℕ
     ComputableInSpace (childOrdinalSite p rounds N depth) input (encChildOrdinalCheck m)
       fun x => (input x).length := by
   intro input
-  let defaultRoot : Context m := ⟨2, 0, none⟩
-  let root (x : Option (Context m × Query K)) := (x.getD (defaultRoot, .nop)).1
-  let clean (x : Option (Context m × Query K)) :=
-    if replayReady rounds depth (root x) then root x else defaultRoot
-  have hdefault : defaultRoot.ValidEnvironment ∧ defaultRoot.ValidGroup ∧
-      defaultRoot.KindBound rounds depth := by
-    simp [defaultRoot, Context.ValidEnvironment, Context.ValidGroup, Context.KindBound,
-      Nat.prime_two]
-  have hvalid (x) : (clean x).ValidEnvironment ∧ (clean x).ValidGroup ∧
-      (clean x).KindBound rounds depth := by
-    unfold clean
-    split
-    · exact (replayReady_iff rounds depth (root x)).mp ‹_›
-    · exact hdefault
   have hi := budget_id (enc := input) (.refl _)
-  have hx := budget_optionGetD (defaultRoot, .nop) hi
+  have hx := budget_optionGetD (emptyReplayRoot m, .nop) hi
   have ready := budget_comp_linear (replayReady_inSpace m rounds depth) hx.fst'
-  have hc : ComputableInSpace clean input encContext fun x => (input x).length :=
-    (budget_ite ready hx.fst' (budget_const defaultRoot)).of_enc_eq fun _ => rfl
+  have hc := budget_comp_linear (replayRoot_inSpace m rounds depth) hx.fst'
   have hnode := budget_comp_linear (guardedSource_inSpace K) hx.snd'
+  have hvalid (x : Option (Context m × Query K)) :=
+    replayRoot_valid rounds depth (x.getD (emptyReplayRoot m, .nop)).1
   have check := budget_childOrdinalCheck p rounds N depth hc
     (budget_optionGetD (.motion (.complete [])) hnode) hN hdepth
     (fun x => (hvalid x).1) (fun x => (hvalid x).2.1) (fun x => (hvalid x).2.2)
@@ -10587,7 +10595,7 @@ theorem childOrdinalSite_inSpace (p : EstimatorParams) (m K rounds N depth : ℕ
   rintro (_ | ⟨c, q⟩)
   · rfl
   · cases h : guardedSource q <;> cases hv : replayReady rounds depth c <;>
-      simp [childOrdinalSite, h, hv, clean, root]
+      simp [childOrdinalSite, h, hv, replayRoot]
 
 /-- The producing descriptor of a completely recovered source. The enclosing records are
 innermost first, so an enclosing descriptor takes precedence over the exact leaf. -/
@@ -10926,6 +10934,211 @@ theorem childOrdinalProc_saves (m walk K N : ℕ) :
 
 end RetainedSource
 
+private def terminalQuery : Query K → Option TerminalTour.Query
+  | .step (.motion node) => some ⟨node, none⟩
+  | .pre (.motion node) (.motion candidate) => some ⟨node, some candidate⟩
+  | _ => none
+
+private theorem terminalQuery_inSpace (K : ℕ) :
+    ComputableInSpace terminalQuery (encQuery K) TerminalTour.encRequest
+      fun q => (encQuery K q).length := by
+  let hstep := encQuery_step_field0?_inSpace K
+  let hforward := budget_optionIsSome hstep
+  let selected := budget_optionGetD (.motion (.complete []))
+    (budget_ite hforward hstep (encQuery_pre_field0?_inSpace K))
+  let node := budget_comp_linear (encNode_motion_field0?_inSpace K) selected
+  let idx := budget_optionGetD (.entry none) (encQuery_pre_field1?_inSpace K)
+  let index := budget_ite hforward (budget_const none)
+    (budget_comp_linear (encCandidate_motion_field0?_inSpace K) idx)
+  let ready := budget_boolAnd (budget_optionIsSome node)
+    (budget_boolOr hforward (budget_optionIsSome index))
+  let query := TerminalTour.encQuery_mk_budget (budget_optionGetD (.complete []) node) index
+  refine (budget_ite ready (budget_optionSome query) (budget_const none)).of_enc_eq ?_
+  intro q
+  cases q with
+  | nop => rfl
+  | step k => cases k <;> rfl
+  | pre k i => cases k <;> cases i <;> rfl
+
+private structure DirectAddress (K : ℕ) where
+  origin : ExactOrigin
+  older : List (Option (Fin K))
+  forward : Bool
+
+private enc_structure encDirectAddress : DirectAddress K where
+  origin : encExactOrigin, older : (encSourceTokens K), forward : encBool
+
+private def directAddress (q : Query K) : Option (DirectAddress K) :=
+  match (guardedSource q).bind sourcePart with
+  | some (o, none :: older) =>
+    some ⟨o, older, match q with | .step _ => true | _ => false⟩
+  | _ => none
+
+private theorem directAddress_inSpace (K : ℕ) :
+    ComputableInSpace directAddress (encQuery K) (encOption (encDirectAddress (K := K)))
+      fun q => (encQuery K q).length := by
+  have part := budget_comp_linear (optionElim (encE := encOption (encSourcePart K)) none
+    (sourcePart_inSpace K)) (guardedSource_inSpace K)
+  have data := budget_optionGetD (⟨[], ⟨0, 0⟩⟩, []) part
+  have tokens := data.snd'
+  have head := budget_headD none tokens
+  have ready := budget_boolAnd (budget_boolNot (budget_isEmpty tokens))
+    (budget_boolNot (budget_optionIsSome head))
+  have dir := encQuery_step_matches_inSpace K
+  refine (budget_ite ready
+    (budget_optionSome (encDirectAddress_mk_budget data.fst' (budget_tail tokens) dir))
+    (budget_const none)).of_enc_eq ?_
+  intro q
+  have hd : encQuery_step_matches K q =
+      (match q with | .step _ => true | _ => false) := by cases q <;> rfl
+  cases h : guardedSource q with
+  | none => simp [directAddress, h]
+  | some k =>
+    cases hk : sourcePart k with
+    | none => simp [directAddress, h, hk]
+    | some value =>
+      rcases value with ⟨o, tokens⟩
+      rcases tokens with _ | ⟨_ | i, older⟩ <;> simp [directAddress, h, hk, hd]
+
+private def directNode (d : DirectAddress K) : Node K :=
+  if d.forward then atSource d.origin d.older else .source d.origin (none :: d.older)
+
+private theorem directNode_inSpace (K : ℕ) :
+    ComputableInSpace directNode (encDirectAddress (K := K)) (encNode K)
+      fun d => (encDirectAddress d).length := by
+  have h : ComputableInSpace id (encDirectAddress (K := K)) encDirectAddress
+      (fun d => (encDirectAddress d).length) :=
+    budget_id (enc := encDirectAddress (K := K)) (.refl _)
+  let input := encDirectAddress (K := K)
+  let size := fun d => (input d).length
+  have o : ComputableInSpace DirectAddress.origin input encExactOrigin size :=
+    encDirectAddress_origin_budget h
+  have ts : ComputableInSpace DirectAddress.older input (encSourceTokens K) size :=
+    encDirectAddress_older_budget h
+  have start : ComputableInSpace (fun d => TerminalTour.Node.source d.origin)
+      input TerminalTour.encNode size := TerminalTour.encNode_source_inSpace o
+  have empty : ComputableInSpace (fun d => .motion (.source d.origin)) input (encNode K) size :=
+    (encNode_motion_inSpace K start).weaken ⟨3, fun _ => by dsimp only [size, input]; omega⟩
+  have nonempty : ComputableInSpace (fun d => .source d.origin d.older) input (encNode K) size :=
+    (encNode_source_inSpace K o ts).weaken ⟨4, fun _ => by dsimp only [size, input]; omega⟩
+  have forward : ComputableInSpace (fun d => atSource d.origin d.older) input (encNode K) size :=
+    (budget_ite (budget_isEmpty ts) empty nonempty).of_enc_eq (by
+      rintro ⟨o, ts, b⟩
+      cases ts <;> rfl)
+  let backward := encNode_source_inSpace K o (budget_cons (budget_const none) ts)
+  refine (budget_ite (encDirectAddress_forward_budget h) forward
+    (backward.weaken ⟨4, fun _ => by dsimp only [size, input]; omega⟩)).of_enc_eq ?_
+  rintro ⟨o, ts, b⟩
+  cases b <;> rfl
+
+private def directOracle (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    (address : DirectAddress K) (x : ℕ) : Answer K × ℕ :=
+  (focus p rounds N root address.origin address.older.length).elim (none, x) fun (f, owner) =>
+    let (ok, y) := f.directSourceMotion p rounds N owner address.forward x
+    if ok then (some (.inr (directNode address)), y) else (none, x)
+
+private def wrapTerminal (result : TerminalTour.Answer × ℕ) : Answer K × ℕ :=
+  result.map (Option.map (Sum.map id Node.motion)) id
+
+/-- Dispatch exact moves, terminal completions and direct or copy source edges.
+A product edge with an incoming index belongs to the recursive paired-motion route. -/
+private noncomputable def localMotion (F : PairedTimeLayerFamily enc) (a : α)
+    (p : EstimatorParams) (rounds N : ℕ) (root : Context m) (q : Query K) (x : ℕ) :
+    Answer K × ℕ :=
+  match terminalQuery q with
+  | some request => wrapTerminal (TerminalTour.oracle F a p rounds N root (some request) x)
+  | none => (directAddress q).elim (none, x) fun address => directOracle p rounds N root address x
+
+private theorem budget_wrapTerminal {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
+    {move : X → TerminalTour.Answer × ℕ}
+    (hm : ComputableInSpace move e (encPair TerminalTour.encAnswer encNat) B) :
+    ComputableInSpace (fun x => wrapTerminal (K := K) (move x))
+      e (encPair (encAnswer K) encNat) B := by
+  let out := encAnswer K
+  let answer := optionElim (encE := out) none
+    (sumElim (budget_optionSome (budget_sumInl (encC := encNode K)
+      (budget_id (enc := encNat) (.refl _))))
+      (budget_optionSome (budget_sumInr (encB := encNat)
+        ((encNode_motion_inSpace K
+          (budget_id (enc := TerminalTour.encNode) (.refl _))).weaken
+            ⟨3, fun _ => by dsimp only; omega⟩))))
+  exact (budget_prod (budget_comp_linear answer hm.fst') hm.snd').of_enc_eq fun x => by
+    rcases move x with ⟨_ | (_ | _), _⟩ <;> rfl
+
+/-- Local motion reuses the native terminal oracle and the direct descriptor
+operation. Address replay, exact input reads and cursor updates fit the common
+register budget, including on rejected queries. -/
+private theorem budget_localMotion {ρ : Type} {er : ρ ↪ List Bool} {B : ρ × α → ℕ}
+    (F : PairedTimeLayerFamily enc) (p : EstimatorParams) (rounds N depth : ℕ)
+    {root : ρ × α → Context m} {q : ρ × α → Query K} {x : ρ × α → ℕ}
+    (hc : ComputableInSpace root (encPair er enc) encContext B)
+    (hq : ComputableInSpace q (encPair er enc) (encQuery K) B)
+    (hx : ComputableInSpace x (encPair er enc) encNat B)
+    (hcover : CoversContext er enc B) (hinput : (fun a => (enc a.2).length.log2) ≼ B)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ a, (root a).ValidEnvironment) (hgroup : ∀ a, (root a).ValidGroup)
+    (hkind : ∀ a, ∀ r ∈ (root a).row, r.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun a => localMotion F a.2 p rounds N (root a) (q a) (x a))
+      (encPair er enc) (encPair (encAnswer K) encNat) B := by
+  have hterm := budget_comp_linear (terminalQuery_inSpace K) hq
+  have term := budget_wrapTerminal (K := K) (TerminalTour.budget_oracle F p rounds N depth hc
+    hterm hx hcover hinput hN hdepth henv hgroup hkind)
+  have ha := budget_comp_linear (directAddress_inSpace K) hq
+  let addr := budget_optionGetD ⟨⟨[], ⟨0, 0⟩⟩, [], false⟩ ha
+  have parent := budget_focus p rounds N depth hc (encDirectAddress_origin_budget addr)
+    (budget_length (encDirectAddress_older_budget addr)) hN hdepth henv hgroup hkind
+  let focused := budget_optionGetD (⟨0, 0⟩, ⟨0, 0, none⟩) parent
+  have move := TerminalFrame.budget_directSourceMotion p rounds N focused.fst' focused.snd'
+    (encDirectAddress_forward_budget addr) hx
+  have hnode := budget_comp_linear (directNode_inSpace K) addr
+  have result := budget_prod (budget_optionSome (budget_sumInr (encB := encNat) hnode)) move.snd'
+  have reject := budget_prod (budget_const (encB := encAnswer K) none) hx
+  have direct := budget_ite (budget_boolAnd (budget_optionIsSome ha)
+    (budget_boolAnd (budget_optionIsSome parent) move.fst')) result reject
+  refine (budget_ite (budget_optionIsSome hterm) term direct).of_enc_eq ?_
+  intro a
+  cases ht : terminalQuery (q a) with
+  | some request => simp [localMotion, ht]
+  | none =>
+    cases hd : directAddress (q a) with
+    | none => simp [localMotion, ht, hd]
+    | some address =>
+      cases hf : focus p rounds N (root a) address.origin address.older.length with
+      | none => simp [localMotion, ht, hd, hf, directOracle]
+      | some focused =>
+        rcases focused with ⟨f, owner⟩
+        cases hm : f.directSourceMotion p rounds N owner address.forward (x a)
+        simp [localMotion, ht, hd, hf, hm, directOracle]
+
+/-- Execute a local motion query only when its replayed row has a canonical
+environment, a valid producing group and a task kind within the evaluator's depth. -/
+noncomputable def checkedLocalMotion (F : PairedTimeLayerFamily enc) (a : α)
+    (p : EstimatorParams) (rounds N depth : ℕ) (root : Context m) (q : Query K) (x : ℕ) :
+    Answer K × ℕ :=
+  if replayReady rounds depth root then localMotion F a p rounds N root q x else (none, x)
+
+/-- A state-reading leaf can execute checked motion with an arbitrary replayed
+root. Rejected roots leave the cursor in place before any motion. -/
+theorem budget_checkedLocalMotion {ρ : Type} {er : ρ ↪ List Bool} {B : ρ × α → ℕ}
+    (F : PairedTimeLayerFamily enc) (p : EstimatorParams) (rounds N depth : ℕ)
+    {root : ρ × α → Context m} {q : ρ × α → Query K} {x : ρ × α → ℕ}
+    (hc : ComputableInSpace root (encPair er enc) encContext B)
+    (hq : ComputableInSpace q (encPair er enc) (encQuery K) B)
+    (hx : ComputableInSpace x (encPair er enc) encNat B)
+    (hcover : CoversContext er enc B) (hinput : (fun a => (enc a.2).length.log2) ≼ B)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
+    ComputableInSpace (fun a => checkedLocalMotion F a.2 p rounds N depth (root a) (q a) (x a))
+      (encPair er enc) (encPair (encAnswer K) encNat) B := by
+  have ready := budget_comp_linear (replayReady_inSpace m rounds depth) hc
+  have clean := budget_comp_linear (replayRoot_inSpace m rounds depth) hc
+  have valid := fun a => replayRoot_valid rounds depth (root a)
+  have validMove := budget_localMotion F p rounds N depth clean hq hx hcover hinput hN hdepth
+    (fun a => (valid a).1) (fun a => (valid a).2.1) (fun a => (valid a).2.2)
+  have reject := budget_prod (budget_const (encB := encAnswer K) none) hx
+  refine (budget_ite ready validMove reject).of_enc_eq ?_
+  intro a
+  cases h : replayReady rounds depth (root a) <;> simp [checkedLocalMotion, replayRoot, h]
+
 /-- A product source query's replay address and proposed incoming port. -/
 structure PairedAddress (K : ℕ) where
   /-- The exact origin of the enclosing records. -/
@@ -10998,6 +11211,137 @@ theorem pairedAddress_inSpace (K : ℕ) :
       cases i <;> cases k with
       | motion k => cases k <;> rfl
       | source => rfl
+
+private theorem directEntry (p : EstimatorParams) (rounds N : ℕ) (f : TerminalFrame)
+    (parent : Context m) (left : RowCallData m → ℕ → Option (Fin K × ℕ)) (x : ℕ) :
+    (f.sourceEntry p rounds N parent left x).bind
+      (fun (token, y) => if token = none then some y else none) =
+      let move := f.directSourceMotion p rounds N parent true x
+      if move.1 then some move.2 else none := by
+  cases h : f.sourceOwner p rounds N parent with
+  | none => simp [TerminalFrame.sourceEntry, TerminalFrame.directSourceMotion, h]
+  | some data =>
+    obtain ⟨owner, row⟩ := data
+    let D := Desc.ofNat m N row.slack row.query.ordinal
+    let params := {p with roof := owner.roof}
+    by_cases hk : D.kind = .product
+    · simp only [TerminalFrame.sourceEntry, h, bind, Option.bind_some,
+        TerminalFrame.directSourceMotion, Option.elim_some, Desc.sourceEntry, D, hk, ↓reduceIte,
+        Bool.false_eq_true]
+      cases he : (Desc.ofNat m N row.slack row.query.ordinal).productLeftCall params row.task rounds
+          N row.query.budget row.slack owner.modulus row.environment with
+      | none => rfl
+      | some child =>
+        change ((left child x).filter _ |>.map (Prod.map some id)).bind _ = none
+        cases hh : (left child x).filter _ with
+        | none => rfl
+        | some value => rcases value with ⟨i, y⟩; rfl
+    · simp only [TerminalFrame.sourceEntry, h, bind, Option.bind_some,
+        TerminalFrame.directSourceMotion, Option.elim_some, Desc.sourceEntry, D, hk, ↓reduceIte]
+      rcases D.directSourceEntry params row.task rounds N row.query.budget row.slack
+        owner.modulus row.environment x with ⟨ok, y⟩
+      cases ok <;> rfl
+
+private theorem localStep_none (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    (left : RowCallData m → ℕ → Option (Fin K × ℕ)) (o : ExactOrigin)
+    (older : List (Option (Fin K))) (x : ℕ) :
+    directOracle p rounds N root ⟨o, older, true⟩ x =
+      ((enter p rounds N root left o older.length none x).map
+        (fun y => (y, atSource o older))).elim (none, x) (fun (y, k) => (some (.inr k), y)) := by
+  cases h : focus p rounds N root o older.length with
+  | none => simp [directOracle, enter, h]
+  | some data =>
+    obtain ⟨f, owner⟩ := data
+    simp only [directOracle, enter, h, Option.elim_some, bind, Option.bind_some]
+    rw [directEntry p rounds N f owner left x]
+    rcases f.directSourceMotion p rounds N owner true x with ⟨ok, y⟩
+    cases ok <;> rfl
+
+private theorem localPre_none (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    (back : RowCallData m → Fin K → ℕ → Option ℕ) (o : ExactOrigin)
+    (older : List (Option (Fin K))) (x : ℕ) :
+    directOracle p rounds N root ⟨o, older, false⟩ x =
+      ((recover p rounds N root back o older.length none x).map
+        (fun y => (y, Node.source o (none :: older)))).elim
+          (none, x) (fun (y, k) => (some (.inr k), y)) := by
+  cases h : focus p rounds N root o older.length with
+  | none => simp [directOracle, recover, h]
+  | some data =>
+    obtain ⟨f, owner⟩ := data
+    simp only [directOracle, recover, h, Option.elim_some, bind, Option.bind_some]
+    rw [← (f.directSourceMotion_spec p rounds N owner x back).2]
+    rcases f.directSourceMotion p rounds N owner false x with ⟨ok, y⟩
+    cases ok <;> rfl
+
+private theorem wrapTerminal_move (move : Option (ℕ × TerminalTour.Node)) (x : ℕ) :
+    wrapTerminal (K := K) (TerminalTour.moveReply move x) =
+      (move.map fun (y, k) => (y, Node.motion (K := K) k)).elim
+        (none, x) (fun (y, k) => (some (.inr k), y)) := by
+  rcases move with _ | ⟨_, _⟩ <;> rfl
+
+/-- On every query outside the paired-product route, native local motion gives
+the graph's reply and cursor. This includes malformed inverse candidates and
+failed terminal or direct checks. -/
+private theorem localMotion_eq (F : PairedTimeLayerFamily enc) (a : α)
+    (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+    (back : RowCallData m → Fin K → ℕ → Option ℕ) (q : Query K) (x : ℕ)
+    (h : pairedAddress q = none) :
+    localMotion F a p rounds N root q x = oracle p rounds N root left back F a q x := by
+  rw [oracle, transitionReply_def]
+  cases q with
+  | nop => rfl
+  | step k =>
+    cases k with
+    | motion k =>
+      exact wrapTerminal_move
+        ((TerminalTour.graph F a p rounds N root (fun _ => true)).step (x, k)) x
+    | source o recovered =>
+      rcases recovered with _ | ⟨_ | token, older⟩
+      · rfl
+      · exact localStep_none p rounds N root left o older x
+      · cases h
+  | pre k i =>
+    cases i with
+    | motion i =>
+      cases k with
+      | motion k =>
+        exact wrapTerminal_move
+          ((TerminalTour.graph F a p rounds N root (fun _ => true)).pre (x, k) i) x
+      | source => rfl
+    | entry i =>
+      cases hs : sourcePart k with
+      | none =>
+        simp [localMotion, terminalQuery, directAddress, guardedSource, predecessorSource, hs,
+          graph, pre]
+      | some value =>
+        obtain ⟨o, older⟩ := value
+        cases i with
+        | none =>
+          have ht : terminalQuery (.pre k (.entry none)) = none := by cases k <;> rfl
+          have hd : directAddress (.pre k (.entry none)) = some ⟨o, older, false⟩ := by
+            simp only [directAddress, guardedSource, predecessorSource, hs]
+            rfl
+          simp only [localMotion, ht, hd, Option.elim_some]
+          change _ = ((sourcePart k).bind _).elim (none, x) _
+          rw [hs]
+          exact localPre_none p rounds N root back o older x
+        | some i => simp [pairedAddress, hs] at h
+
+/-- With a valid row and a local edge, the checked leaf agrees with the graph
+regardless of which lower paired-motion functions the graph uses. -/
+theorem checkedLocalMotion_eq (F : PairedTimeLayerFamily enc) (a : α)
+    (p : EstimatorParams) (rounds N depth : ℕ) (root : Context m)
+    (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+    (back : RowCallData m → Fin K → ℕ → Option ℕ) (q : Query K) (x : ℕ)
+    (henv : root.ValidEnvironment) (hgroup : root.ValidGroup)
+    (hkind : ∀ r ∈ root.row, r.task.kind.depth rounds ≤ depth)
+    (h : pairedAddress q = none) :
+    checkedLocalMotion F a p rounds N depth root q x =
+      oracle p rounds N root left back F a q x := by
+  have ready := (replayReady_iff rounds depth root).mpr ⟨henv, hgroup, hkind⟩
+  rw [checkedLocalMotion, ite_eq_left ready]
+  exact localMotion_eq F a p rounds N root left back q x h
 
 /-- The optional prepared query frames the product address before the replayed row. -/
 abbrev encPreparedPaired (m K : ℕ) :=

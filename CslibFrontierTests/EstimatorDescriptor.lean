@@ -1530,6 +1530,25 @@ example :
       record.terminal.directSourceMotion copyActionParams 3 2 root false 3 = (false, 3) := by
   decide
 
+open ForwardTerminal Cslib.Complexity in
+-- A native copy move enters and recovers the source through the same address.
+-- Out-of-block cursors, fabricated product ports and malformed rows preserve the cursor.
+example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α) :
+    let canonical : EnvData 3 := fun _ => (fun _ => 0, fun i => if i = 0 then 1 else 0)
+    let root : Context 3 := ⟨11, copyActionParams.roof,
+      some ⟨copyActionTask, canonical, ⟨3, 0, 0⟩⟩⟩
+    let o : ExactOrigin := ⟨[⟨0, copyActionDescriptor.toNat 2 2⟩], ⟨0, 0⟩⟩
+    let outer := SourceTour.atSource (K := 1) o [none]
+    let inner := SourceTour.atSource (K := 1) o []
+    let move := SourceTour.checkedLocalMotion F a copyActionParams 3 2 44
+    move root (.step outer) 5 = (some (.inr inner), 1) ∧
+      move root (.pre inner (.entry none)) 1 = (some (.inr outer), 5) ∧
+      move root (.pre inner (.entry none)) 3 = (none, 3) ∧
+      move root (.pre inner (.entry (some 0))) 1 = (none, 1) ∧
+      move { root with row := some ⟨copyActionTask, env, ⟨3, 0, 0⟩⟩ } (.step outer) 5 =
+        (none, 5) := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
 open ForwardTerminal in
 -- A product records the lower move's incoming index, even when it differs from its
 -- outgoing port. Recovery rejects a fabricated index and keeps the original descriptor.
