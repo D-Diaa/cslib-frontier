@@ -655,7 +655,9 @@ example :
         (ForwardTerminal.comparisonReply (true, 1), true) := by
   intro c q child k oracle read
   have hp : child.query = some ⟨3, 0, 2⟩ := rfl
-  exact ⟨rfl, ForwardTerminal.candidateVisit_runs hp read oracle (fun _ _ => rfl) true⟩
+  refine ⟨rfl, ForwardTerminal.candidateVisit_runs hp read oracle ?_ true⟩
+  intro route s
+  exact Prod.ext (ForwardTerminal.comparisonAnswer_reply (K := 1) _) rfl
 
 open Cslib.RowCompression in
 -- A preceding-list request reads that group's retention bits before visiting its selected

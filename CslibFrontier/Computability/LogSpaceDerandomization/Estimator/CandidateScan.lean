@@ -781,6 +781,16 @@ private theorem candidateRoute_length_le {m l K N M j : ℕ} {r : ℕ ⊕ ℕ}
     simp only [encSum_inr, List.length_cons]
     exact Nat.succ_le_succ (length_encNat_mono (h.le.trans (Nat.le_add_left ..)))
 
+/-- The guarded dispatcher saves exactly the route computed from the current raw index. -/
+theorem descriptorCandidateRouteProc_saves_iff (m l K N : ℕ) {q : KeptVisitInput}
+    {z : (descriptorCandidateRouteProc m l K N).Z} {r : ℕ ⊕ ℕ} :
+    (descriptorCandidateRouteProc m l K N).Saves q z r ↔
+      q.validCandidate m l K N = true ∧
+        r = descriptorCandidateRoute K (groups q.budget) q.producingGroup q.ordinal := by
+  change (if q.validCandidate m l K N then
+    r = descriptorCandidateRoute K (groups q.budget) q.producingGroup q.ordinal else False) ↔ _
+  cases q.validCandidate m l K N <;> simp
+
 /-- The selected earlier list is strictly earlier and the selected descriptor is in range.
 The route, empty frame and delimiter fit in the producing group's slack. -/
 theorem descriptorCandidateRouteProc_saves (m l K N : ℕ) :
@@ -793,22 +803,17 @@ theorem descriptorCandidateRouteProc_saves (m l K N : ℕ) :
         1 ≤ C * q.slack := by
   obtain ⟨C, hC⟩ := length_encNat_le_of_le_descriptorCandidateCount m l K N
   refine ⟨C + 2, fun {q z r} h => ?_⟩
-  change (if q.validCandidate m l K N then
-    r = descriptorCandidateRoute K (groups q.budget) q.producingGroup q.ordinal else False) at h
-  split at h
-  · rename_i hv
-    subst r
-    obtain ⟨hg, hi⟩ := (q.validCandidate_iff m l K N).mp hv
-    have hb := candidateRoute_bounds hi
-    refine ⟨hb, ?_⟩
-    have hroute := candidateRoute_length_le (M := q.budget) hb
-    have hlen : (encNat (descriptorCandidateCount m l K N (groups q.budget)
-        q.producingGroup)).length ≤ C * q.slack := hC hg le_rfl
-    have htags := Nat.le_mul_of_pos_right 2 q.slack_pos
-    change 0 + (encSum encNat encNat _).length + 1 ≤ (C + 2) * q.slack
-    rw [Nat.add_mul]
-    omega
-  · exact h.elim
+  obtain ⟨hv, rfl⟩ := (descriptorCandidateRouteProc_saves_iff m l K N).mp h
+  obtain ⟨hg, hi⟩ := (q.validCandidate_iff m l K N).mp hv
+  have hb := candidateRoute_bounds hi
+  refine ⟨hb, ?_⟩
+  have hroute := candidateRoute_length_le (M := q.budget) hb
+  have hlen : (encNat (descriptorCandidateCount m l K N (groups q.budget)
+      q.producingGroup)).length ≤ C * q.slack := hC hg le_rfl
+  have htags := Nat.le_mul_of_pos_right 2 q.slack_pos
+  change 0 + (encSum encNat encNat _).length + 1 ≤ (C + 2) * q.slack
+  rw [Nat.add_mul]
+  omega
 
 /-- Find the next step from a retained ordinal using just the current group's retention tests.
 A missing ordinal has no next step. The result carries one local index, even when the endpoint
@@ -984,7 +989,8 @@ theorem descriptorKeptMotionProc_saves (m l K N : ℕ) :
 
 /-- Reconstruct the child context from its caller and compact request. Preceding-list calls
 decrement the producing group. Retention and immediate descriptor calls use the current group. -/
-def keptMotionContext (p : KeptVisitInput) (q : Option ℕ ⊕ (ℕ ⊕ ℕ)) : KeptVisitInput :=
+@[expose] def keptMotionContext (p : KeptVisitInput)
+    (q : Option ℕ ⊕ (ℕ ⊕ ℕ)) : KeptVisitInput :=
   match q with
   | .inl r => ⟨p.budget, p.producingGroup, r.getD 0⟩
   | .inr (.inl i) => ⟨p.budget, p.producingGroup - 1, i⟩
