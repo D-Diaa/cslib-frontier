@@ -1115,11 +1115,14 @@ variable {α Par : Type} {encA : α ↪ List Bool} {encPar : Par ↪ List Bool} 
   (hinit : ComputableInSpace init encA (SourceTour.encChildOrdinalCheck m)
     fun a => (encA a).length.log2)
   (P : ProcSystem encA encPar (encRoute K) (ForwardTerminal.encReply K) encState)
+  (rowContext : Par → Context m)
+  (hcontext : ComputableInSpace rowContext encPar encContext fun p => (encPar p).length)
   (cap : α → ℕ)
   (hcap : ComputableInSpace cap encA encUnary fun a => (encA a).length.log2)
 
 local notation "ordSys" =>
-  OrdinalStack.sharedSystem (m := m) (walk := walk) (K := K) (N := N) init hinit P
+  OrdinalStack.sharedSystem (m := m) (walk := walk) (K := K) (N := N)
+    init hinit P rowContext hcontext
 local notation "rowSys" => system (e := e) (ordSys) cap hcap
 
 /-- Execute a score digit using the native row controller's meaning for its
@@ -1137,7 +1140,7 @@ theorem system_entry_calls_of_meaning {ι : Type} :
       let req : Request e K := .inr (.inl entry)
       let limit := entry.place + e.height * gapBound e
       let rowFrames := OrdinalStack.sharedWaiting (m := m) (walk := walk) (K := K) (N := N)
-        init hinit P (baseWaiting (ordSys) cap hcap waiting)
+        init hinit P rowContext hcontext (baseWaiting (ordSys) cap hcap waiting)
       let arithmeticFactor := 2 * Nat.card (rowSys).κ + 3
       let fuel := 2 * (encRequest e K req).length +
         C * (limit + (encNat entry.ordinal).length + 1) * ((NumNode.main e).depth + 1) +
@@ -1153,7 +1156,7 @@ theorem system_entry_calls_of_meaning {ι : Type} :
   obtain ⟨C, hC⟩ := system_entry_calls_of_base (e := e) (ordSys) cap hcap (ι := ι)
   obtain ⟨D, hD⟩ :=
     OrdinalStack.sharedSystem_calls_of_base (m := m) (walk := walk) (K := K) (N := N)
-      init hinit P
+      init hinit P rowContext hcontext
   refine ⟨C, D, ?_⟩
   intro a X hX entry waiting x pos count y s W leafFuel digits req limit rowFrames arithmeticFactor
     fuel hlimit hleaf hstate hs hfuel hsize hread
@@ -1161,10 +1164,10 @@ theorem system_entry_calls_of_meaning {ι : Type} :
     hlimit hleaf hs hfuel hsize ?_ ?_ ?_
   · intro r stack
     exact OrdinalStack.sharedSystem_par_erase (m := m) (walk := walk) (K := K) (N := N)
-      init hinit P r stack a
+      init hinit P rowContext hcontext r stack a
   · intro r stack live
     exact OrdinalStack.sharedSystem_leaf_erase (m := m) (walk := walk) (K := K) (N := N)
-      init hinit P r stack live a
+      init hinit P rowContext hcontext r stack live a
   · intro input j hj child
     obtain ⟨hlegal, hbudget, hvalue⟩ := hread input j hj
     have hc := hD a X hX (rowOutputLeafRoute entry.ordinal input j)

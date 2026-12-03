@@ -1998,3 +1998,34 @@ example (memory : VertexMemory) :
       read readSpace () _ (5, memory) _ [] request rfl rfl rfl (by decide)
   · exact ContributionStack.OrdinalStack.system_idle_leaf 3 0 3 1 init (budget_const site)
       read readSpace () _ (5, memory)
+
+open ForwardTerminal Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
+  ContributionStack in
+-- The ordinal scan must use the replayed row. This fixture gives it a different clock,
+-- group and ordinal from the fixed initial check's row.
+example :
+    let req : TerminalFrame.OrdinalRequest := ⟨1, 2⟩
+    let ep := OrdinalStack.encSharedParameters 3 (encPar := encContext (m := 3))
+    ∃ sys : ProcSystem encUnit ep (OrdinalStack.encRequest 3) (OrdinalStack.encReply 3) encState,
+      (sys.par ((.inr (.inl (some req)), []), ())).1.2 = some ⟨3, 0, 2⟩ ∧
+        (sys.par ((.inr (.inl none), []), ())).1.2 = none := by
+  intro req ep
+  let root : Context 3 := ⟨11, 0, some ⟨storedBin, env, ⟨7, 2, 0⟩⟩⟩
+  let selected : Context 3 := ⟨11, 0, some ⟨storedBin, env, ⟨3, 0, 2⟩⟩⟩
+  let p : ProcSystem encUnit (encContext (m := 3)) (encRoute 3)
+      (ForwardTerminal.encReply 3) encState :=
+    { κ := Empty
+      finite := inferInstance
+      kind := fun _ => none
+      proc := fun k => nomatch k
+      par := fun _ => selected
+      leaf := fun x => (.inl (.inr (.inr false)), x.1.2)
+      kind_space := budget_const none
+      par_space := budget_const selected
+      leaf_space := budget_prod
+        (budget_const (encB := ForwardTerminal.encReply 3) (.inl (.inr (.inr false))))
+        (budget_registers (show CoversContext _ encUnit _ from .refl _)).snd' }
+  let init : Unit → Bool ⊕ TerminalFrame × Context 3 := fun _ => .inr (⟨1, 2⟩, root)
+  let sys := OrdinalStack.sharedSystem (m := 3) (walk := 0) (K := 3) (N := 1)
+    init (budget_const _) p id (budget_id (.refl _))
+  exact ⟨sys, rfl, rfl⟩

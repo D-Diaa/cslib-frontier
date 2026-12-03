@@ -8971,6 +8971,25 @@ theorem childOrdinalCheck_scope {k : Node K} {f : TerminalFrame} {owner : Contex
           simpa only [childOrdinalScope, hstack] using
             And.intro (List.cons_ne_nil t ts) (he ▸ hr)
 
+/-- Appending the compact scope above the existing callers makes the ordinary
+group request select the same row as the child check. The saved local states do
+not enter reconstruction. -/
+theorem childOrdinalCheck_group_replay {α Z : Type} (init : α → Context m) (a : α)
+    (waiting : List (ForwardTerminal.Request K × Z)) (z : Z)
+    (address : TerminalFrame.OrdinalRequest) {k : Node K} {f : TerminalFrame} {owner : Context m}
+    (h : childOrdinalCheck p rounds N
+      (ProcSystem.reconstruct init (fun c q => c.step p rounds N q)
+        ((.row .enter, waiting), a)) k = .inr (f, owner)) :
+    let scope := (TerminalFrame.scopeRequests K m (childOrdinalScope k)).map (·, z)
+    ProcSystem.reconstruct init (fun c q => c.step p rounds N q)
+      ((.ordinalGroup address, scope ++ waiting), a) = address.groupContext owner := by
+  let root : Context m := waiting.foldr (fun frame c => c.step p rounds N frame.1) (init a)
+  change childOrdinalCheck p rounds N root k = .inr (f, owner) at h
+  have hreplay := (childOrdinalCheck_scope p rounds N root h).2
+  simp only [ProcSystem.reconstruct, List.foldr_append, List.foldr_map]
+  rw [TerminalFrame.scopeRequests_replay K p rounds N root hreplay]
+  rfl
+
 /-- An ordinal check enters a strictly smaller clock before selecting the descriptor.
 The enclosing records account for at least one unit of the decrease. -/
 theorem childOrdinalCheck_clock_lt {k : Node K} {f : TerminalFrame} {owner : Context m}
@@ -14337,6 +14356,18 @@ structure Parameters (m K : ℕ) where
 enc_structure encParameters (m : ℕ) (K : ℕ) : Parameters m K where
   forward : (encInvocation m K), current : (encRoute K), call : (encOption encCall)
 
+/-- The active row scope of the contribution evaluator, including its selected group
+and any resolved comparison side. -/
+abbrev Parameters.context (i : Parameters m K) : Context m := i.forward.context
+
+/-- Recover the active row scope from the contribution evaluator's registers. -/
+theorem Parameters.context_inSpace (m K : ℕ) :
+    ComputableInSpace (Parameters.context (m := m) (K := K)) (encParameters m K) encContext
+      fun i => (encParameters m K i).length := by
+  have hreplay := budget_comp_linear (invocationContext_inSpace m K)
+    (encParameters_forward_budget m K (budget_id (enc := encParameters m K) (.refl _)))
+  exact hreplay.of_enc_eq fun _ => rfl
+
 private def Parameters.row (i : Parameters m K) : Row m :=
   i.forward.context.row.getD (emptyRow m)
 
@@ -14353,8 +14384,7 @@ private theorem budget_parameterRow (m K : ℕ) :
     ComputableInSpace (Parameters.row (m := m) (K := K)) (encParameters m K) encRow
       fun i => (encParameters m K i).length :=
   budget_optionGetD (emptyRow m)
-    (encContext_row_budget (budget_comp_linear (invocationContext_inSpace m K)
-      (encParameters_forward_budget m K (budget_id (.refl _)))))
+    (encContext_row_budget (Parameters.context_inSpace m K))
 
 private theorem budget_parameterSelected (m K : ℕ) :
     ComputableInSpace (Parameters.selected (m := m) (K := K)) (encParameters m K) encCall
@@ -18277,6 +18307,17 @@ private theorem Context.row_rawInputStep (index : ℕ) {base : Context m} {r : R
       some {r with query := {r.query with ordinal := index}} := by
   simp [Context.step, Request.onReplay, Context.replay, Context.replayKept, rawInputStep,
     Row.kept, earlierList, hrow, keptMotionContext_raw]
+
+/-- The active ordinal-group request applies its group offset and candidate to the
+row reconstructed from the older requests. -/
+theorem system_ordinalGroup_context (rate : ℕ) (a : α)
+    (address : TerminalFrame.OrdinalRequest) :
+    let sys := system (P) l N rate readOperand hoperand
+    ∀ waiting : List sys.Frame,
+      (sys.par ((.inl (.inl (.ordinalGroup address)), waiting), a)).context =
+        address.groupContext (sys.par ((.inl (.inl (.row .enter)), waiting), a)).context := by
+  intro sys waiting
+  rfl
 
 /-- Replay the ordinal scan's selected group on the shared retention stack. The
 group request supplies the scope for its ordinary candidate probes. -/
@@ -23659,6 +23700,9 @@ section Shared
 variable {Par : Type} {encPar : Par ↪ List Bool}
   (P : ProcSystem encA encPar (encRoute K) (ForwardTerminal.encReply K) encState)
 
+variable (rowContext : Par → Context m)
+  (hcontext : ComputableInSpace rowContext encPar encContext fun p => (encPar p).length)
+
 /-- Project a waiting group to its replay request. The ordinal controller's local
 state is needed for resumption only. -/
 private def sharedRoute : Request K → Option (Route K)
@@ -23781,10 +23825,9 @@ private def sharedLeaf (q : Request K)
     (P.leaf ((project (m := m) (walk := walk) (K := K) (N := N) P q waiting, s), a)).map
       (fun r => .inr (.inr r)) id
 
-/-- Dispatch ordinal checks and ordinary estimator requests on one stack. A saved
-group request supplies the replay scope of the common estimator's retention
-controller. Ordinary requests use the same procedures, leaves, and shared state
-as the underlying evaluator. -/
+/-- Dispatch ordinal checks and ordinary estimator requests on one stack. The
+group scan and its retention calls use the row reconstructed by ordinary request
+replay. Ordinary requests share the underlying procedures, leaves, and state. -/
 noncomputable def sharedSystem :
     ProcSystem encA (encSharedParameters m (encPar := encPar)) (encRequest K) (encReply K)
       encState where
@@ -23793,8 +23836,8 @@ noncomputable def sharedSystem :
   kind := sharedKind (K := K) P
   proc := sharedController (m := m) (walk := walk) (K := K) (N := N) P
   par := fun ((q, waiting), a) =>
-    ((init a, groupQuery (init a) (groupRequest q)),
-      P.par (project (m := m) (walk := walk) (K := K) (N := N) P q waiting, a))
+    let p := P.par (project (m := m) (walk := walk) (K := K) (N := N) P q waiting, a)
+    ((init a, if (groupRequest q).isSome then (rowContext p).query else none), p)
   leaf := fun (((q, waiting), s), a) =>
     sharedLeaf (m := m) (walk := walk) (K := K) (N := N) P q waiting s a
   kind_space := sharedKind_inSpace (K := K) P
@@ -23807,12 +23850,13 @@ noncomputable def sharedSystem :
       .of_le fun _ => Nat.le_add_left _ _
     have root := budget_ofInput hinit hcover hinput
     have request := budget_comp_linear (groupRequest_inSpace K) regs.fst'
-    have check := budget_prod root
-      (budget_comp_linear (groupQuery_inSpace m) (budget_prod root request))
     let projected :=
       budget_comp_linear (project_inSpace (m := m) (walk := walk) (K := K) (N := N) P) regs
-    exact budget_prod check (budget_let (S := fun a => Nat.log2 (encA a).length)
-      projected P.par_space hcover hinput)
+    have replay := budget_let (S := fun a => Nat.log2 (encA a).length)
+      projected P.par_space hcover hinput
+    have query := budget_query (budget_comp_linear hcontext replay)
+    exact budget_prod (budget_prod root
+      (budget_ite (budget_optionIsSome request) query (budget_const none))) replay
   leaf_space := by
     let er := encPair (encSharedTrace (m := m) (walk := walk) (K := K) (N := N) P) encState
     have hcover : CoversContext er encA _ := .refl _
@@ -23832,7 +23876,8 @@ noncomputable def sharedSystem :
     rintro ⟨⟨⟨q, waiting⟩, s⟩, a⟩
     cases h : retentionRequest q <;> simp [sharedLeaf, h]
 
-local notation "shared" => sharedSystem (m := m) (walk := walk) (K := K) (N := N) init hinit P
+local notation "shared" =>
+  sharedSystem (m := m) (walk := walk) (K := K) (N := N) init hinit P rowContext hcontext
 
 /-- The arithmetic replay sees compact ordinal groups as waiting group requests.
 Suspended ordinal checks carry no request for the arithmetic replay. -/
@@ -23850,12 +23895,21 @@ private theorem sharedProject_erase (q : Request K) (waiting : List (shared).Fra
 theorem sharedSystem_par_erase (q : Request K) (waiting : List (shared).Frame) (a : α) :
     (shared).par ((q, waiting.map fun f => (f.1, none)), a) =
       (shared).par ((q, waiting), a) := by
-  change ((init a, groupQuery (init a) (groupRequest q)),
-      P.par (project (m := m) (walk := walk) (K := K) (N := N) P q
-        (waiting.map fun f => (f.1, none)), a)) =
-    ((init a, groupQuery (init a) (groupRequest q)),
-      P.par (project (m := m) (walk := walk) (K := K) (N := N) P q waiting, a))
-  rw [sharedProject_erase (m := m) (walk := walk) (K := K) (N := N) init hinit P]
+  let pack (p : Par) :=
+    ((init a, if (groupRequest q).isSome then (rowContext p).query else none), p)
+  apply congrArg (fun args => pack (P.par (args, a)))
+  exact sharedProject_erase (m := m) (walk := walk) (K := K) (N := N)
+    init hinit P rowContext hcontext q waiting
+
+/-- At a group request the ordinal controller reads the same replay as the underlying
+row evaluator. The active group selection is included in that replay. -/
+theorem sharedSystem_group_query (a : α) (req : OrdinalRequest)
+    (waiting : List (shared).Frame) :
+    let ((_, query), _) := (shared).par ((.inr (.inl (some req)), waiting), a)
+    query = (rowContext (P.par ((.inl (.inl (.ordinalGroup req)),
+        sharedWaiting (m := m) (walk := walk) (K := K) (N := N)
+          init hinit P rowContext hcontext waiting), a))).query := by
+  rfl
 
 /-- Erasing waiting controller states preserves the ordinal and ordinary leaf replies. -/
 theorem sharedSystem_leaf_erase (q : Request K) (waiting : List (shared).Frame)
@@ -23866,7 +23920,8 @@ theorem sharedSystem_leaf_erase (q : Request K) (waiting : List (shared).Frame)
       (waiting.map fun f => (f.1, none)) s a =
     sharedLeaf (m := m) (walk := walk) (K := K) (N := N) P q waiting s a
   unfold sharedLeaf
-  rw [sharedProject_erase (m := m) (walk := walk) (K := K) (N := N) init hinit P]
+  rw [sharedProject_erase (m := m) (walk := walk) (K := K) (N := N)
+    init hinit P rowContext hcontext]
 
 /-- The combined kind that runs an ordinary estimator procedure. -/
 def sharedBaseKind (k : P.κ) : (shared).κ := by
@@ -23878,9 +23933,10 @@ def sharedOrdinalKind (phase : Bool) : (shared).κ := by
   change Bool ⊕ P.κ
   exact .inl phase
 
-local notation "baseTag" => sharedBaseKind (m := m) (walk := walk) (K := K) (N := N) init hinit P
+local notation "baseTag" =>
+  sharedBaseKind (m := m) (walk := walk) (K := K) (N := N) init hinit P rowContext hcontext
 local notation "ordinalTag" =>
-  sharedOrdinalKind (m := m) (walk := walk) (K := K) (N := N) init hinit P
+  sharedOrdinalKind (m := m) (walk := walk) (K := K) (N := N) init hinit P rowContext hcontext
 
 /-- A request from the ordinal scan selects the ordinary retention procedure. -/
 theorem sharedSystem_kind_retention (r : Route K) :
@@ -23895,7 +23951,8 @@ theorem sharedSystem_group_retention (a : α) (r : Route K) (req : OrdinalReques
     (hs : saved.1 = .inr (.inl (some req))) :
     ((shared).par ((.inr (.inr r), saved :: waiting), a)).2 =
       P.par ((r, (.inl (.inl (.ordinalGroup req)), none) ::
-        sharedWaiting (m := m) (walk := walk) (K := K) (N := N) init hinit P waiting), a) := by
+        sharedWaiting (m := m) (walk := walk) (K := K) (N := N)
+          init hinit P rowContext hcontext waiting), a) := by
   change P.par
     (project (m := m) (walk := walk) (K := K) (N := N) P (.inr (.inr r)) (saved :: waiting), a) = _
   have hframe : projectFrame (m := m) (walk := walk) (K := K) (N := N) P saved =
@@ -24015,7 +24072,8 @@ theorem sharedSystem_calls_of_base :
         (P.proc k).RunsTo p (fun q => X.value (X.step p q))
           ((P.proc k).start p, none) s t) →
       ∀ (r : Route K) (waiting : List (shared).Frame) (s : ℕ × VertexMemory),
-        let w := sharedWaiting (m := m) (walk := walk) (K := K) (N := N) init hinit P waiting
+        let w := sharedWaiting (m := m) (walk := walk) (K := K) (N := N)
+          init hinit P rowContext hcontext waiting
         let p := P.par ((r, w), a)
         X.Legal p → X.Inv s →
         Calls (shared).body (shared).encFrame encState a (D * (X.W + 1)) waiting
@@ -24027,7 +24085,8 @@ theorem sharedSystem_calls_of_base :
   refine ⟨D, ?_⟩
   intro a X hX
   let W := D * (X.W + 1)
-  let frames := sharedWaiting (m := m) (walk := walk) (K := K) (N := N) init hinit P
+  let frames :=
+    sharedWaiting (m := m) (walk := walk) (K := K) (N := N) init hinit P rowContext hcontext
   let decorate (f : P.Frame) : (shared).Frame :=
     (.inr (.inr f.1), f.2.map fun t => ⟨baseTag t.1, t.2⟩)
   have size (f : P.Frame) : ((shared).encFrame (decorate f)).length + 1 ≤
@@ -24095,7 +24154,7 @@ theorem sharedSystem_calls_of_base :
         ((retentionRequest q).elim (.inl (.inr (.inr false)), state) fun r => read r state).map
           (fun answer => (.inr (.inr answer) : Reply K)) id
       have hr := sharedSystem_retention_runsTo (m := m) (walk := walk) (K := K) (N := N)
-        init hinit P a r k waiting s read out (hproj.symm ▸ run)
+        init hinit P rowContext hcontext a r k waiting s read out (hproj.symm ▸ run)
       rw [hresult]
       apply (shared).calls_raw (Inv := X.Inv) (oracle := oracle) hsome rfl hr hentry
         ?_ live ?_ hinv trivial
@@ -24143,7 +24202,8 @@ theorem sharedSystem_group_calls (a : α) (X : P.Meaning a)
       (keep : ℕ → Bool) (state : ℕ × VertexMemory) (budget : ℕ),
       let route : Request K := .inr (.inl (some req))
       let projected := (.inl (.inl (.ordinalGroup req)), none) ::
-        sharedWaiting (m := m) (walk := walk) (K := K) (N := N) init hinit P waiting
+        sharedWaiting (m := m) (walk := walk) (K := K) (N := N)
+          init hinit P rowContext hcontext waiting
       let n := 2 * (encRequest K route).length + C * q.slack + D * budget
       let W := D * (X.W + 1)
       (let ((_, input), _) := (shared).par ((route, waiting), a); input = some q) →
@@ -24158,9 +24218,11 @@ theorem sharedSystem_group_calls (a : α) (X : P.Meaning a)
           Proc.trueOrdinal keep q.ordinal else none)),
           state) := by
   obtain ⟨C, hC⟩ :=
-    sharedSystem_group_charge (m := m) (walk := walk) (K := K) (N := N) init hinit P
+    sharedSystem_group_charge (m := m) (walk := walk) (K := K) (N := N)
+      init hinit P rowContext hcontext
   obtain ⟨D, hD⟩ :=
-    sharedSystem_calls_of_base (m := m) (walk := walk) (K := K) (N := N) init hinit P
+    sharedSystem_calls_of_base (m := m) (walk := walk) (K := K) (N := N)
+      init hinit P rowContext hcontext
   have hD := hD a X hX
   refine ⟨C, D, fun req q waiting keep state budget => ?_⟩
   intro route projected n W hpar hn hinv answers
@@ -24245,10 +24307,16 @@ theorem sharedSystem_check_calls (a : α) (X : P.Meaning a)
       n + 1 ≤ W → X.Inv state →
       (∀ req : OrdinalRequest, req.lag ≤ f.groupLag →
         (req.replay q).validCandidate m walk K N = true →
+        (rowContext (P.par ((.inl (.inl (.ordinalGroup req)),
+          sharedWaiting (m := m) (walk := walk) (K := K) (N := N)
+            init hinit P rowContext hcontext waiting), a))).query = some (req.replay q)) →
+      (∀ req : OrdinalRequest, req.lag ≤ f.groupLag →
+        (req.replay q).validCandidate m walk K N = true →
         ∀ i : Option ℕ, (i.elim True fun i => i < descriptorCandidateCount m walk K N
           (groups q.budget) (req.replay q).producingGroup) →
         let p := P.par ((keepProbe i, (.inl (.inl (.ordinalGroup req)), none) ::
-          sharedWaiting (m := m) (walk := walk) (K := K) (N := N) init hinit P waiting), a)
+          sharedWaiting (m := m) (walk := walk) (K := K) (N := N)
+          init hinit P rowContext hcontext waiting), a)
         X.Legal p ∧ X.need p ≤ budget ∧
           X.value p state = (.inl (.inr (.inr (i.elim false (keep (req.replay q).producingGroup)))),
             state)) →
@@ -24256,19 +24324,20 @@ theorem sharedSystem_check_calls (a : α) (X : P.Meaning a)
         (.inl (keptOrdinal m walk K N q.budget keep q.producingGroup f == some q.ordinal),
           state) := by
   obtain ⟨C, hC⟩ :=
-    sharedSystem_check_charge (m := m) (walk := walk) (K := K) (N := N) init hinit P
+    sharedSystem_check_charge (m := m) (walk := walk) (K := K) (N := N)
+      init hinit P rowContext hcontext
   obtain ⟨G, D, hG⟩ :=
-    sharedSystem_group_calls (m := m) (walk := walk) (K := K) (N := N) init hinit P a X hX
+    sharedSystem_group_calls (m := m) (walk := walk) (K := K) (N := N)
+      init hinit P rowContext hcontext a X hX
   refine ⟨C + G, D, fun {f owner row} hsite hrow hlag hgroup keep state waiting budget => ?_⟩
-  intro q n W hW hInv answers
+  intro q n W hW hInv hgroups answers
   let c := (checkController m walk K N).comap Prod.fst (fst (encParameters m) encPar)
   let route : Request K := .inl ()
   let p := (shared).par ((route, waiting), a)
   have readOwner : owner.query = some q := by simp [Context.query, hrow, q]
   have hp : p.1 = (.inr (f, owner), none) := by
-    change (init a, groupQuery (init a) none) = _
+    change (init a, none) = _
     rw [hsite]
-    rfl
   have stateFit : (encState state).length ≤ W := by
     have hD : 0 < D := by
       by_contra! h
@@ -24333,7 +24402,6 @@ theorem sharedSystem_check_calls (a : α) (X : P.Meaning a)
     · let req : OrdinalRequest := ⟨lag, i⟩
       let next : Request K := .inr (.inl (some req))
       let sub := 2 * (encRequest K next).length + G * (req.replay q).slack + D * budget
-      have hleg : req.lag ≤ row.query.producingGroup := hl.trans hlag
       have hslack : (req.replay q).slack =
           dyadicSlack (groups q.budget) (q.producingGroup - lag) := rfl
       have hsub : ((shared).encFrame saved).length + 1 + sub ≤ n := by
@@ -24342,9 +24410,8 @@ theorem sharedSystem_check_calls (a : α) (X : P.Meaning a)
         omega
       have hroom : sub + 1 ≤ W :=
         (Nat.succ_le_succ ((Nat.le_add_left _ _).trans hsub)).trans hW
-      have hquery : groupQuery (init a) (some req) = some (req.replay q) := by
-        simp [groupQuery, groupOwner, hsite, Context.query,
-          OrdinalRequest.groupContext_row (req := req) hrow hleg, q]
+      have hquery : ((shared).par ((next, saved :: waiting), a)).1.2 =
+          some (req.replay q) := hgroups req hl hv
       rw [checkOracle_group]
       refine ⟨rfl, sub, hsub, ?_⟩
       exact hG req (req.replay q) (saved :: waiting) (keep (req.replay q).producingGroup)
