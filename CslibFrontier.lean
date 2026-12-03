@@ -2247,6 +2247,7 @@ public import CslibFrontier.Foundations.Data.List.Fold
 public import CslibFrontier.Logics.Propositional.Resolution.ExistentialPebble
 public import CslibFrontier.Algorithms.ThreeSum.ChanHe.ShiftedSizes
 public import CslibFrontier.Crypto.Protocols.AnonymousToken.PolyTime
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Control
 public import CslibFrontier.Computability.Complexity.Classes.UP
 public import CslibFrontier.Computability.QueryComplexity.Quantum.AmbainisAdversary.WeightLayers
 public import CslibFrontier.Computability.Circuit.Boolean.AffineDisperser4n.RefuterSearch
@@ -4698,6 +4699,7 @@ public import CslibFrontier.DataStructure.FusionTree.Routing
 public import CslibFrontier.Algorithms.WordRAM.MinimumSpanningForest.GraphOps.CSR
 public import CslibFrontier.Foundations.Combinatorics.Expander.Existence
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxQuery.Prepare
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.GuessReads
 public import CslibFrontier.Foundations.Probability.Gaussian.CDF
 public import CslibFrontier.DataStructure.BPlusTree.PredSucc
 public import CslibFrontier.Foundations.Data.BitString.ListParity
@@ -6517,6 +6519,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSyst
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryOrder
 public import CslibFrontier.Foundations.Geometry.Orthogonal.Subdivision
 public import CslibFrontier.Computability.PCP.TwoProverGame.LinearSystem
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.EncodeReads
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.Bits
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Instance.Reachability
 public import CslibFrontier.Languages.Probabilistic.QueryCount.Expected
