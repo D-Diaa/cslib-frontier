@@ -367,6 +367,18 @@ noncomputable def guardedExactTerminal {Par Req Z : Type} [Inhabited Z]
       (fun y => (true, y))
   else (false, x)
 
+/-- The guarded leaf applies the pending completions to the unguarded endpoint.
+A missing endpoint or a rejected completion leaves the source unchanged. -/
+theorem guardedExactTerminal_of_endpoint {Par Req Z : Type} [Inhabited Z]
+    (step : Par → Req → Par) (stop : Req → Bool) (check : Par × Req → Option (DescEndpointMap m))
+    (stack : (Req × List (Req × Z)) × Par) (c : LeafContext m) (i x : ℕ) {endpoint : Option ℕ}
+    (h : exactTerminal F a p N c i x = endpoint.elim (false, x) (fun y => (true, y))) :
+    guardedExactTerminal F a p N step stop check stack c i x =
+      (endpoint.bind (DescEndpointMap.scanStack step stop check stack c.modulus)).elim
+        (false, x) (fun y => (true, y)) := by
+  rw [guardedExactTerminal, h]
+  cases endpoint <;> rfl
+
 /-- Guarding an exact terminal visit uses requests alone from the supplied stack. -/
 theorem guardedExactTerminal_map_frames {Par Req Z Z' : Type} [Inhabited Z] [Inhabited Z']
     (f : Z → Z') (step : Par → Req → Par) (stop : Req → Bool)
@@ -2021,19 +2033,5 @@ theorem exactTerminal_eq_pos (i : ℕ) (x : ZMod P) (hP : F.dim a ≤ P)
       rw [hy] at h
       cases h
 
-/-- The guarded leaf applies the pending completions to the mathematical exact endpoint.
-An absent endpoint or a rejected completion leaves the source unchanged. -/
-theorem guardedExactTerminal_eq_pos {Par Req Z : Type} [Inhabited Z]
-    (step : Par → Req → Par) (stop : Req → Bool) (check : Par × Req → Option (DescEndpointMap HP.m))
-    (stack : (Req × List (Req × Z)) × Par) (i : ℕ) (x : ZMod P) (hP : F.dim a ≤ P)
-    (hkind : (Desc.ofNat HP.m N d i).kind = .exact)
-    (hb : ∀ x q, Q.base x q = F.basePort a P x q.val) :
-    guardedExactTerminal F a p N step stop check stack
-        ⟨.ofTask τ, p.roof, M, d, P, ofEnv σ⟩ i x.val =
-      (((Desc.ofNat HP.m N d i).pos Q p τ M d σ x).bind fun y =>
-        DescEndpointMap.scanStack step stop check stack P y.val).elim (false, x.val)
-        (fun y => (true, y)) := by
-  rw [guardedExactTerminal, exactTerminal_eq_pos F a p Q τ M d σ i x hP hkind hb]
-  cases (Desc.ofNat HP.m N d i).pos Q p τ M d σ x <;> rfl
 
 end Matrix.HierarchyParams.H4RankEnvironment.DescriptorTour

@@ -11,12 +11,12 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Cand
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ClampedEntry
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTerminalProc
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTermProc
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTour
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactPortDigit
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowInputSchedule
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetentionDigits
 public import CslibFrontier.Computability.StreamArithmetic.NumSchedule
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
-import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTour
 import CslibFrontier.Computability.Catalytic.VertexEqualitySpace
 import CslibFrontier.Computability.StreamArithmetic.ShiftClipProc
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
@@ -75,10 +75,12 @@ in its producing group. The comparison requests validity and individual catalyti
   `ContributionStack.system_representative_value` selects the first present candidate at
   each endpoint. `ContributionStack.system_candidateEquality_value` interprets the comparison
   phases at their selected candidates. `ContributionStack.system_candidateVisit_value`
-  and `ContributionStack.system_listVisit_value` preserve the current endpoint action
-  through raw dispatch and retained-ordinal selection.
+  and `ContributionStack.system_listVisit_value` preserve the current endpoint action and
+  maps through raw dispatch and retained-ordinal selection.
   `ContributionStack.system_terminalVisit_target` reconstructs the lower row and retains the
   pending descriptor in the endpoint scope.
+  `ContributionStack.system_exactVisit_value` applies the inherited action at the exact
+  endpoint after the pending maps have run.
   `ContributionStack.system_descriptorVisit_value` uses that replay to realize the
   restoring descriptor oracle on the shared stack.
 * `ContributionStack.system_previous_value` resolves the previous ordinal or default
@@ -2908,6 +2910,40 @@ private theorem Invocation.reconstruct_requestStack {α : Type} {m l K N b ηBit
   simp only [Invocation.requestStack, Invocation.reconstruct, List.map_map]
   rfl
 
+/-- Resolve an endpoint through the active terminal requests, beginning with the innermost
+one. The initial context fixes the field range and reconstructs each caller's parameters. -/
+def Invocation.resolveEndpoint (i : Invocation m K) (root : Context m) (p : EstimatorParams)
+    (rounds N y : ℕ) : Option ℕ :=
+  DescEndpointMap.scanStack (fun c q => c.step p rounds N q) (fun q => !q.keepsScope)
+    (fun (c, q) => c.endpointCheck p rounds N q)
+    ((i.request, i.waiting.map fun q => (q, ())), root) root.modulus y
+
+private theorem Invocation.resolveEndpoint_reconstruct {α : Type} {m l K N b ηBits : ℕ}
+    (p : EstimatorParams) (rounds : ℕ) (init : α → Context m) (a : α)
+    (stack : Stack m l K N b ηBits) (y : ℕ) :
+    (Invocation.reconstruct p rounds init (stack, a)).resolveEndpoint (init a) p rounds N y =
+      DescEndpointMap.scanStack (fun c q => c.step p rounds N q) (fun q => !q.keepsScope)
+        (fun (c, q) => c.endpointCheck p rounds N q) (stack, init a) (init a).modulus y := by
+  obtain ⟨q, waiting⟩ := stack
+  simp only [Invocation.resolveEndpoint, Invocation.reconstruct, List.map_map]
+  exact DescEndpointMap.scanStack_map_frames (fun _ => ()) _ _ _ _ q waiting _ y
+
+private theorem Invocation.resolveEndpoint_reconstruct_cons {α : Type} {m l K N b ηBits : ℕ}
+    (p : EstimatorParams) (rounds : ℕ) (init : α → Context m) (a : α)
+    (q : Request K) (f : Request K × Option (Σ k, (controller m l K N b ηBits k).Z))
+    (waiting : List (Request K × Option (Σ k, (controller m l K N b ηBits k).Z))) (y : ℕ)
+    (hq : q.keepsScope = true) :
+    let i := Invocation.reconstruct p rounds init ((f.1, waiting), a)
+    (Invocation.reconstruct p rounds init ((q, f :: waiting), a)).resolveEndpoint
+      (init a) p rounds N y =
+      (((some y).filter (· < (init a).modulus)).bind fun z =>
+        (i.base.endpointCheck p rounds N q).elim (some z) (fun d => d.resolve z)).bind
+          (i.resolveEndpoint (init a) p rounds N) := by
+  dsimp only
+  simp only [Invocation.resolveEndpoint_reconstruct]
+  exact DescEndpointMap.scanStack_push _ _ _ _ q f waiting _ y (by simp [hq])
+
+
 /-- The reconstructed stack registers followed by the shared state. -/
 noncomputable abbrev encLeafInput {State : Type} (m l K N b ηBits : ℕ)
     (encState : State ↪ List Bool) :
@@ -3107,6 +3143,29 @@ private theorem ReplayRoot.reconstruct_val {Z : Type} (p : EstimatorParams)
     change (ProcSystem.reconstruct id (ReplayRoot.step p (N := N) hdepth)
         ((f.1, waiting), root)).val.step p rounds N q = _
     rw [ih]
+
+private theorem ReplayRoot.scanStack_val {Z : Type} [Inhabited Z] (p : EstimatorParams)
+    {N rounds depth : ℕ} (hdepth : 20 + 8 * rounds ≤ depth)
+    (root : ReplayRoot m rounds depth) (q : Request K) (waiting : List (Request K × Z)) (y : ℕ) :
+    DescEndpointMap.scanStack (ReplayRoot.step p (N := N) hdepth) (fun q => !q.keepsScope)
+        (fun (c, q) => c.val.endpointCheck p rounds N q) ((q, waiting), root)
+        root.val.modulus y =
+      DescEndpointMap.scanStack (fun c q => c.step p rounds N q) (fun q => !q.keepsScope)
+        (fun (c, q) => c.endpointCheck p rounds N q) ((q, waiting), root.val)
+        root.val.modulus y := by
+  let step := fun (c : Context m) (q : Request K) => c.step p rounds N q
+  let check := fun v : Context m × Request K => v.1.endpointCheck p rounds N v.2
+  induction waiting generalizing q y with
+  | nil => simp only [DescEndpointMap.scanStack_nil]
+  | cons f waiting ih =>
+    cases hq : (!q.keepsScope)
+    · rw [DescEndpointMap.scanStack_push (ReplayRoot.step p hdepth) _ _ _ q f waiting _ _ hq,
+        DescEndpointMap.scanStack_push step _ check _ q f waiting _ _ hq]
+      simp only [ReplayRoot.reconstruct_val, ih]
+      rfl
+    · rw [DescEndpointMap.scanStack_stop (ReplayRoot.step p hdepth) _ _ _ q _ _ _ hq,
+        DescEndpointMap.scanStack_stop step _ check _ q _ _ _ hq]
+
 
 private theorem rootReplay_inSpace (m l K N b ηBits rounds depth : ℕ) (p : EstimatorParams)
     (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
@@ -9385,6 +9444,74 @@ private theorem forward_noop_value (rate : ℕ) {a : α} (q : Request K)
   rcases state with ⟨cursor, memory⟩
   simp only [ForwardTerminal.system, hexact, hnoop, ↓reduceIte, terminal]
 
+/-- A numbered exact visit applies the inherited action at the endpoint surviving all
+pending maps. Failure leaves both registers intact, and success restores the source cursor. -/
+theorem system_exactVisit_value (rate descriptor : ℕ) {a : α}
+    (hkindAt : DescriptorTerminal.kindAt m descriptor = none)
+    (r : Row m) (state : ℕ × VertexMemory) (endpoint : Option ℕ) :
+    let sys := system (P) l N rate readOperand hoperand
+    let route : Route K := .inl (.inl (.visit (.inr descriptor)))
+    ∀ (A : sys.Meaning a) (waiting : List sys.Frame),
+      let i := sys.par ((route, waiting), a)
+      let c := i.forward.context
+      A.Occurs i → A.Inv state → c.row = some r →
+      DescriptorTour.exactTerminal F a p N
+          ⟨r.task, c.roof, r.query.budget, r.slack, c.modulus, r.environment⟩
+          r.query.ordinal state.1 =
+        endpoint.elim (false, state.1) (fun y => (true, y)) →
+      let resolved := endpoint.bind (i.forward.resolveEndpoint (init a) p rounds N)
+      let answer := resolved.elim ((false, 0), state.2)
+        (fun y => i.forward.action.runNative (widths a) y state.2)
+      A.value i state = (comparisonReply answer.1, state.1, answer.2) := by
+  intro sys route A waiting i c hi hs hrow hendpoint resolved answer
+  have hk : sys.kind route = none := by
+    change ((DescriptorTerminal.kindAt m descriptor).map Kind.visitDescriptor).map Sum.inl = _
+    rw [hkindAt]
+    rfl
+  rw [A.value_leaf ((A.kind_eq route waiting hi.1).symm.trans hk),
+    ← A.leaf_eq route waiting state hi.1 hk hs]
+  let q : Request K := .visit (.inr descriptor)
+  let stack : Stack m l K N b ηBits := (q, waiting.filterMap (projectFrame (P) l N rate))
+  change (P).leaf ((stack, state), a) = _
+  have hinv : Invocation.reconstruct p rounds init (stack, a) = i.forward := rfl
+  have hc : ProcSystem.reconstruct init (fun c q => c.step p rounds N q) (stack, a) = c := rfl
+  have hmod : c.modulus = (init a).modulus :=
+    Context.modulus_reconstruct p rounds N init a stack.1 stack.2
+  have hm : exactMode m stack.1 = some true := by
+    simp only [stack, q, exactMode, hkindAt, Option.isNone_none, ↓reduceIte]
+  let root : ReplayRoot m rounds depth := ⟨init a, henv a, hgroup a, hkind a⟩
+  rcases state with ⟨x, memory⟩
+  have hg := DescriptorTour.guardedExactTerminal_of_endpoint F a p N
+    (ReplayRoot.step p (N := N) hdepth) (fun q => !q.keepsScope)
+    (fun (c, q) => c.val.endpointCheck p rounds N q) (stack, root) (r.leafContext c)
+    r.query.ordinal x hendpoint
+  have hsScan (y : ℕ) :
+      DescEndpointMap.scanStack (ReplayRoot.step p (N := N) hdepth) (fun q => !q.keepsScope)
+          (fun (c, q) => c.val.endpointCheck p rounds N q) (stack, root)
+          (r.leafContext c).modulus y =
+        i.forward.resolveEndpoint (init a) p rounds N y := by
+    change DescEndpointMap.scanStack _ _ _ (stack, root) c.modulus y = _
+    rw [hmod, ← hinv, Invocation.resolveEndpoint_reconstruct p rounds init a stack y]
+    exact ReplayRoot.scanStack_val p hdepth root stack.1 stack.2 y
+  have hsBind :
+      endpoint.bind (DescEndpointMap.scanStack (ReplayRoot.step p (N := N) hdepth)
+        (fun q => !q.keepsScope) (fun (c, q) => c.val.endpointCheck p rounds N q)
+        (stack, root) (r.leafContext c).modulus) = resolved :=
+    congrArg (endpoint.bind) (funext hsScan)
+  have he : exactLeaf F m l K N b ηBits rounds depth p init hdepth henv hgroup hkind
+      ((stack, x), a) = resolved.elim (terminal false, x) (fun y => (terminal true, y)) := by
+    simp only [exactLeaf, hm, Option.isSome_some, ↓reduceIte, hc, hrow, Option.elim_some]
+    change (terminal (K := K) (DescriptorTour.guardedExactTerminal F a p N _ _ _
+        (stack, root) (r.leafContext c) r.query.ordinal x).1,
+      (DescriptorTour.guardedExactTerminal F a p N _ _ _
+        (stack, root) (r.leafContext c) r.query.ordinal x).2) = _
+    rw [hg, hsBind]
+    cases resolved <;> rfl
+  have ha : scopeAction stack = i.forward.action := rfl
+  simp only [ForwardTerminal.system, hm, exactVisitLeaf, he, ha, answer]
+  cases resolved <;> rfl
+
+
 private theorem forward_child_invocation (rate : ℕ) {a : α} (caller req : Request K)
     (hreplay : (forwardRoute req).replay = some req) :
     let sys := system (P) l N rate readOperand hoperand
@@ -9400,6 +9527,31 @@ private theorem forward_child_invocation (rate : ℕ) {a : α} (caller req : Req
       (caller, none) :: waiting.filterMap (projectFrame (P) l N rate)), a) = _
   rw [hreplay]
   exact Invocation.reconstruct_cons p rounds init a req (caller, none) _
+
+private theorem forward_child_resolve (rate : ℕ) {a : α} (caller req : Request K)
+    (hreplay : (forwardRoute req).replay = some req) (hscope : req.keepsScope = true)
+    (hcheck : ∀ c : Context m, c.endpointCheck p rounds N req = none) :
+    let sys := system (P) l N rate readOperand hoperand
+    ∀ (waiting : List sys.Frame) (saved : sys.Frame), saved.1 = .inl (.inl caller) →
+      ∀ y < (init a).modulus,
+        (sys.par ((forwardRoute req, saved :: waiting), a)).forward.resolveEndpoint
+            (init a) p rounds N y =
+          (sys.par ((.inl (.inl caller), waiting), a)).forward.resolveEndpoint
+            (init a) p rounds N y := by
+  intro sys waiting saved hs y hy
+  rcases saved with ⟨route, z⟩
+  change route = .inl (.inl caller) at hs
+  subst route
+  let older := waiting.filterMap (projectFrame (P) l N rate)
+  change (Invocation.reconstruct p rounds init
+      (((forwardRoute req).replay.getD (.row .enter), (caller, none) :: older),
+        a)).resolveEndpoint (init a) p rounds N y =
+    (Invocation.reconstruct p rounds init ((caller, older), a)).resolveEndpoint
+      (init a) p rounds N y
+  simp only [hreplay, Option.getD_some]
+  rw [Invocation.resolveEndpoint_reconstruct_cons p rounds init a req
+    (caller, none) older y hscope]
+  simp [Option.filter_some, hy, hcheck]
 
 private theorem Invocation.row_in_base {i : Invocation m K} {r : Row m}
     (hrow : i.context.row = some r) :
@@ -9455,6 +9607,8 @@ theorem system_candidateVisit_value (rate : ℕ) {a : α} (q : Request K)
         let target := {r with query := keptMotionContext r.query (.inr selected)}
         A.Occurs child → child.forward.context.row = some target →
         child.forward.action = i.forward.action →
+        (∀ y < (init a).modulus, child.forward.resolveEndpoint (init a) p rounds N y =
+          i.forward.resolveEndpoint (init a) p rounds N y) →
         A.value child state = (comparisonReply result.1, result.2)) →
       let answer := if r.query.validCandidate m l K N then result else ((false, 0), state)
       A.value i state = (comparisonReply answer.1, answer.2) := by
@@ -9506,7 +9660,11 @@ theorem system_candidateVisit_value (rate : ℕ) {a : α} (q : Request K)
       rw [Invocation.row_after_visit (m := m) (K := K) (p := p) (rounds := rounds) (N := N)
         hrow selected hpos] at htarget
       have hsAction := congrArg Invocation.action hstep
-      have hvalue := hvisit hv _ hc htarget hsAction
+      have hsResolve := forward_child_resolve F m l K N b ηBits rounds p
+        widths hw hwidth init hinit depth hN hdepth henv hgroup hkind read hread
+        (hoperand := hoperand) rate q (.visit selected) rfl rfl (fun _ => rfl)
+        (a := a) waiting (route, some ⟨tag, z⟩) rfl
+      have hvalue := hvisit hv _ hc htarget hsAction hsResolve
       have hreadVisit : readVisit selected state = result := by
         dsimp only [readVisit, oracle]
         change (let out := A.value (A.step i (.inl (.inl (.visit selected)))) state
@@ -9547,6 +9705,8 @@ theorem system_listVisit_value (rate : ℕ) {a : α} (q : Request K) (entry : Bo
         let target := {r with query := {r.query with ordinal := c}}
         A.Occurs child → child.forward.context.row = some target →
         child.forward.action = i.forward.action →
+        (∀ y < (init a).modulus, child.forward.resolveEndpoint (init a) p rounds N y =
+          i.forward.resolveEndpoint (init a) p rounds N y) →
         A.value child state = (comparisonReply result.1, result.2)) →
       let answer := selected.elim ((false, 0), state) (fun _ => result)
       A.value i state = (comparisonReply answer.1, answer.2) := by
@@ -9624,7 +9784,11 @@ theorem system_listVisit_value (rate : ℕ) {a : α} (q : Request K) (entry : Bo
       have htarget := hchild.trans
         (Context.row_rawInputStep m (K := K) (p := p) (rounds := rounds) (N := N) c hbase)
       have haction := congrArg Invocation.action hstep
-      have hr := hvisit c hselected _ hc htarget haction
+      have hresolve := forward_child_resolve F m l K N b ηBits rounds p
+        widths hw hwidth init hinit depth hN hdepth henv hgroup hkind read hread
+        (hoperand := hoperand) rate q (.candidate (some (.inl c))) rfl rfl
+        (fun _ => rfl) (a := a) waiting (route, some ⟨tag, z⟩) rfl
+      have hr := hvisit c hselected _ hc htarget haction hresolve
       simpa only [answer, forwardRoute, listVisitAsk, Request.retentionDigit, hselected,
         ↓reduceIte, Option.elim_some] using hr
     · simp only [answer, forwardRoute, listVisitAsk, Request.retentionDigit, hselected,
@@ -9656,8 +9820,8 @@ theorem system_enterVisit_value_zero (rate : ℕ) {a : α} (q : Request K)
       (RawProc.RunsTo.comap (invocationContext_inSpace m K) hrun))
 
 /-- A restoring terminal delegation enters the reconstructed lower row in the same endpoint
-scope. The suspended descriptor remains in the replay trace, and a present child spends at least
-the producing group's slack from the descriptor clock. -/
+scope. Its endpoint map runs before the caller's maps. A present child spends at least the
+producing group's slack from the descriptor clock. -/
 theorem system_terminalVisit_target (rate descriptor : ℕ)
     (q : DescriptorTerminal.Request K) (hdelegate : q.delegatesTerminal = true)
     {a : α} (r : Row m) :
@@ -9672,6 +9836,10 @@ theorem system_terminalVisit_target (rate descriptor : ℕ)
       child.forward.context.row = call.map (Row.ofCall ∘ Desc.TerminalReadCall.row) ∧
         child.forward.action = parent.forward.action ∧
         child.forward.waiting = caller :: parent.forward.waiting ∧
+        (∀ y, child.forward.resolveEndpoint (init a) p rounds N y =
+          (((some y).filter (· < (init a).modulus)).bind fun z =>
+            call.elim (some z) (fun d => d.endpoint.resolve z)).bind
+              (parent.forward.resolveEndpoint (init a) p rounds N)) ∧
         ∀ {target}, call = some target → target.row.clock + r.slack ≤ r.query.budget := by
   intro sys caller request waiting saved hs parent child call hrow
   have hrequest : request = .row (.visit q) := by
@@ -9691,18 +9859,33 @@ theorem system_terminalVisit_target (rate descriptor : ℕ)
   rw [hf] at hstep
   have hchild : child.forward = (sys.par ((.inl (.inl caller), waiting), a)).forward.step
       p rounds N request := hstep
-  rw [hchild]
   have he : (sys.par ((.inl (.inl caller), waiting), a)).forward = parent.forward := by
     simp only [parent, hs]
-  rw [he, hrequest]
-  refine ⟨?_, ?_, ?_, ?_⟩
+  rw [he, hrequest] at hchild
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · dsimp only [call]
-    rw [hbase]
+    rw [hchild, hbase]
     simp only [Invocation.context, Invocation.step, Request.comparisonSide,
       Request.comparisonEndpoint, Option.elim_none, Context.step, Request.onReplay,
       Context.replay, Context.replayDescriptor, hdelegate, ↓reduceIte]
-  · simp only [Invocation.step, actionStep, Request.keepsScope, hdelegate, ↓reduceIte]
-  · exact congrArg (· :: parent.forward.waiting) hcaller
+  · rw [hchild]
+    simp only [Invocation.step, actionStep, Request.keepsScope, hdelegate, ↓reduceIte]
+  · rw [hchild]
+    exact congrArg (· :: parent.forward.waiting) hcaller
+  · intro y
+    have hrs := Invocation.resolveEndpoint_reconstruct_cons p rounds init a (.row (.visit q))
+      (caller, none) (waiting.filterMap (projectFrame (P) l N rate)) y hdelegate
+    dsimp only at hrs
+    rw [Invocation.reconstruct_cons] at hrs
+    change ((sys.par ((.inl (.inl caller), waiting), a)).forward.step p rounds N
+      (.row (.visit q))).resolveEndpoint (init a) p rounds N y = _ at hrs
+    have hparent :
+        Invocation.reconstruct p rounds init
+          (((caller, waiting.filterMap (projectFrame (P) l N rate)) :
+            Stack m l K N b ηBits), a) = parent.forward := he
+    rw [he, hparent, ← hbase] at hrs
+    rw [hchild, hrs]
+    simp only [Context.endpointCheck, Option.elim_map, Function.comp_def, call]
   · intro target ht
     exact Context.terminalRead_drop p rounds N parent.forward.context q hrow ht
 
@@ -9754,6 +9937,9 @@ theorem system_descriptorVisit_value (rate descriptor : ℕ) {a : α}
         A.Inv live → A.Occurs child → c.terminalRead p rounds N q = some target →
         child.forward.context.row = some (Row.ofCall target.row) →
         child.forward.action = i.forward.action →
+        (∀ y, child.forward.resolveEndpoint (init a) p rounds N y =
+          (((some y).filter (· < (init a).modulus)).bind target.endpoint.resolve).bind
+            (i.forward.resolveEndpoint (init a) p rounds N)) →
         target.row.clock + r.slack ≤ r.query.budget →
         let out := o.read target.row target.endpoint live
         A.value child live = (comparisonReply out.1, out.2)) →
@@ -9829,7 +10015,7 @@ theorem system_descriptorVisit_value (rate descriptor : ℕ) {a : α}
       rw [horacle]
       rw [show descriptorVisitAsk q = .row (.visit q) by
         simp only [descriptorVisitAsk, hdelegate, ↓reduceIte]] at htarget
-      obtain ⟨htrow, hscope, _, hdrop⟩ := htarget
+      obtain ⟨htrow, hscope, _, hresolve, hdrop⟩ := htarget
       change _ = (c.terminalRead p rounds N q).map (Row.ofCall ∘ Desc.TerminalReadCall.row)
         at htrow
       cases hcall : c.terminalRead p rounds N q with
@@ -9844,7 +10030,12 @@ theorem system_descriptorVisit_value (rate descriptor : ℕ) {a : α}
       | some t =>
         exact hterminal q t live (route, some ⟨tag, z⟩) rfl hlive hchild hcall
           (htrow.trans (congrArg (Option.map (Row.ofCall ∘ Desc.TerminalReadCall.row)) hcall))
-          hscope (hdrop hcall)
+          hscope (fun y => by
+            have he := hresolve y
+            change _ = (((some y).filter (· < (init a).modulus)).bind fun z =>
+              (c.terminalRead p rounds N q).elim (some z) (fun d => d.endpoint.resolve z)).bind
+                (i.forward.resolveEndpoint (init a) p rounds N) at he
+            simpa only [hcall, Option.elim_some] using he) (hdrop hcall)
     · have hd : q.delegatesTerminal = false := Bool.eq_false_iff.mpr hdelegate
       have hroute' : forwardRoute (descriptorVisitAsk q) = .inl (.inl (.descriptor q)) := by
         rw [hroute]

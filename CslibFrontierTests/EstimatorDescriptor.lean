@@ -487,22 +487,24 @@ example :
   exact hr
 
 -- The restoring request replays the same lower row and endpoint map as the moving request.
--- The intervening retained-list candidate visit is transparent to that map.
+-- The retained-list visit passes the map through, including rejection at the field boundary.
 example :
     let i := copyActionDescriptor.toNat 2 2
     let c : ForwardTerminal.Context 3 := ⟨11, copyActionParams.roof,
       some ⟨copyActionTask, env, ⟨3, 0, i⟩⟩⟩
     let q : ForwardTerminal.Request 1 := ForwardTerminal.descriptorVisitAsk (.copy .read)
     let step := ForwardTerminal.Context.step copyActionParams 3 2
-    let check := ForwardTerminal.Context.endpointCheck copyActionParams 3 2
-    let stop := fun req : ForwardTerminal.Request 1 => !req.keepsScope
     let route : ForwardTerminal.Request 1 := .visit (.inr i)
     let visit : ForwardTerminal.Request 1 := .candidate (some (.inl 0))
     let exactRoute : ForwardTerminal.Request 1 := .visit (.inr 0)
+    let stack : ForwardTerminal.Stack 3 0 1 2 0 0 :=
+      (exactRoute, [(visit, none), (q, none), (route, none)])
+    let i := ForwardTerminal.Invocation.reconstruct copyActionParams 3 (fun (_ : Unit) => c)
+      (stack, ())
     ForwardTerminal.kind 3 q = some .enterVisit ∧
       (step c q).query.map KeptVisitInput.budget = some 1 ∧
-      DescEndpointMap.scanStack step stop (fun (c, q) => check c q)
-        ((exactRoute, [(visit, ()), (q, ()), (route, ())]), c) 11 1 = some 7 := by
+      i.resolveEndpoint c copyActionParams 3 2 1 = some 7 ∧
+      i.resolveEndpoint c copyActionParams 3 2 2 = none := by
   decide
 
 -- A reconstructible copy child at clock zero must reject before any list visits.

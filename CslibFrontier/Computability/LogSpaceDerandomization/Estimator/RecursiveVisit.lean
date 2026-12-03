@@ -356,6 +356,12 @@ def scanStack (step : Par → Req → Par) (stop : Req → Bool)
     (ctx : (Req × List (Req × Z)) × Par) (P y : ℕ) : Option ℕ :=
   scan (stackMap step check) ctx P (stackScopeLength step stop ctx) y
 
+/-- With no suspended caller, endpoint resolution only checks the field range. -/
+theorem scanStack_nil (step : Par → Req → Par) (stop : Req → Bool)
+    (check : Par × Req → Option (DescEndpointMap m)) (root : Par) (q : Req) (P x : ℕ) :
+    scanStack (Z := Z) step stop check ((q, []), root) P x = (some x).filter (· < P) := by
+  simp [scanStack, stackScopeLength, Cslib.findCode, scan]
+
 /-- A request inside the terminal scope adds its own endpoint check before those of its caller.
 The map uses the original parameters of the waiting caller reconstructed from the older frames. -/
 theorem scanStack_push (step : Par → Req → Par) (stop : Req → Bool)
