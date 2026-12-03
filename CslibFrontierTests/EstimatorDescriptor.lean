@@ -2301,7 +2301,7 @@ example (F : PairedTimeLayerFamily encUnit) (moves : PairedRowMotion 3 3) :
     let reply := SourceTour.transitionReply (g.guardSteps (fun _ => false))
     let k := Stack.backwardOnStack (eq := encUnit) (eb := encUnit)
       params 3 3 3 2 F.dIn 44 (by decide) (by decide)
-    k.RunsTo child (Stack.backwardStackOracle reply) (k.start child, none)
+    k.RunsTo child (Stack.sourceStackOracle reply) (k.start child, none)
       (99, 5, true) (none, 99, 5, true) := by
   intro hdim frame σ child g reply k
   have he : child.context.ValidEnvironment := ⟨by decide, by
@@ -2445,3 +2445,32 @@ example :
     let scan := TerminalFrame.resolveKeptProc 0 0 1 1
     ((scan.script ⟨1, 0, 0⟩).run (fun _ s => (none, s)) (7, 11, true)) =
       (none, 7, 11, true) := by decide +kernel
+
+open ForwardTerminal Turing.MultiTapeTM Cslib.Complexity
+  SourceTour.GuardedMotion in
+-- Two mismatching product ports fail before the retained port succeeds.
+-- The cursor advances once. The word and catalytic memory survive the scan.
+example :
+    let f : TerminalFrame := ⟨1, 4⟩
+    let oracle : SourceTour.Query 3 → ℕ → SourceTour.Answer 3 × ℕ
+      | .step (.source o [some i]), x =>
+        if i = 2 then (some (.inr (.motion (.source o))), x + 7) else (none, x)
+      | _, x => (none, x)
+    let k := Stack.selectedEntryOnStack (eq := encUnit) (eb := encUnit) 3
+    k.RunsTo f (Stack.sourceStackOracle oracle) (k.start f, none)
+      (9, 4, true) (some (some 2), 9, 11, true) := by
+  intro f oracle k
+  apply Stack.selectedEntryOnStack_runsTo (eq := encUnit) (eb := encUnit)
+  decide +kernel
+
+open ForwardTerminal Turing.MultiTapeTM in
+-- A direct descriptor's successful entry returns a port choice of `some none`.
+-- A count reply cannot impersonate an entry.
+example :
+    let f : TerminalFrame := ⟨0, 3⟩
+    let oracle : SourceTour.Query 1 → ℕ → SourceTour.Answer 1 × ℕ
+      | .step (.source o [none]), x => (some (.inr (.motion (.source o))), x + 1)
+      | .step _, x => (some (.inl 12), x)
+      | _, x => (none, x)
+    ((SourceTour.selectedEntryProc 1).script f).run oracle 3 = (some none, 4) := by
+  decide +kernel

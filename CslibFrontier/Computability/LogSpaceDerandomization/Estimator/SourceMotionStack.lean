@@ -29,6 +29,7 @@ these requests without saving a second copy of the address. Local motion reads t
 at a leaf. Product callbacks recover the move and query from two adjacent waiting frames.
 They read the cursor locally or pass a checked child to the lower-row controller.
 Forward address lookup and backward ordinal recovery share the group ordinal callback.
+The selected record's port scan uses the same motion requests as the backward traversal.
 -/
 
 public section
@@ -218,10 +219,19 @@ private theorem sourceAddress_space (K : ℕ) :
 
 private def sourceCall {Q : Type} {K : ℕ} (q : Query K) : Call Q K := .inr (.inl q)
 
-private theorem sourceCall_space {Q : Type} (eq : Q ↪ List Bool) (m K : ℕ) :
-    let e := encPair (encNativePairedChild (m := m) (K := K)) (encQuery K)
+private theorem sourceCall_space {Q Par : Type} (eq : Q ↪ List Bool) (ep : Par ↪ List Bool)
+    (K : ℕ) :
+    let e := encPair ep (encQuery K)
     ComputableInSpace (fun x => sourceCall x.2) e (encCall eq K) fun x => (e x).length :=
   budget_sumInr (budget_sumInl (snd _ _))
+
+private def motionOnStack {Q B Par A R : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Bool}
+    {ep : Par ↪ List Bool} {ea : A ↪ List Bool} {er : R ↪ List Bool} {K : ℕ}
+    (k : RawProc ep (encQuery K) (encAnswer K) ea) (finish : A → R)
+    (hfinish : ComputableInSpace finish ea er fun a => (ea a).length) :
+    RawProc ep (encCall eq K) (encStackReply eb K) er :=
+  (k.mapAnswers readMotion finish (readMotion_space eb K) hfinish).mapAsk
+    (sourceCall ∘ Prod.snd) (sourceCall_space eq ep K)
 
 /-- Run the capped backward traversal using guarded source calls on the common
 stack. On return keep only the producing record needed for ordinal recovery. -/
@@ -230,9 +240,8 @@ def backwardOnStack {Q B : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Bool}
     (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
     RawProc (encNativePairedChild (m := m) (K := K)) (encCall eq K) (encStackReply eb K)
       (encOption encTerminalFrame) :=
-  ((backwardSourceProc p m K rounds N ports depth hN hdepth).mapAnswers readMotion sourceAddress
-    (readMotion_space eb K) (sourceAddress_space K)).mapAsk (sourceCall ∘ Prod.snd)
-    (sourceCall_space eq m K)
+  motionOnStack (backwardSourceProc p m K rounds N ports depth hN hdepth) sourceAddress
+    (sourceAddress_space K)
 
 private def cursorOracle {A Q : Type} (C : Type) (oracle : Q → ℕ → A × ℕ)
     (q : Q) (registers : ℕ × ℕ × C) : A × ℕ × ℕ × C :=
@@ -254,10 +263,70 @@ private theorem liftCursor {Par Q R A C : Type} {ep : Par ↪ List Bool}
   | ask hv hs _ ih => exact .ask hv hs (ih he)
 
 /-- Interpret guarded source calls while threading the unaffected word and memory. -/
-def backwardStackOracle {Q B C : Type} {K : ℕ} (oracle : Query K → ℕ → Answer K × ℕ) :
+def sourceStackOracle {Q B C : Type} {K : ℕ} (oracle : Query K → ℕ → Answer K × ℕ) :
     Call Q K → (ℕ × ℕ × C) → StackReply B K × ℕ × ℕ × C
   | .inr (.inl q), regs => (cursorOracle C oracle q regs).map motionReply id
   | _, regs => (motionReply none, regs)
+
+private theorem motionOnStack_runsTo
+    {Q B Par A R C : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Bool} {ep : Par ↪ List Bool}
+    {ea : A ↪ List Bool} {er : R ↪ List Bool} {K : ℕ}
+    {k : RawProc ep (encQuery K) (encAnswer K) ea} {par : Par} {finish : A → R}
+    (hfinish : ComputableInSpace finish ea er fun a => (ea a).length)
+    {oracle : Query K → ℕ → Answer K × ℕ} {x y word : ℕ} {memory : C} {answer : A}
+    (h : k.RunsTo par oracle (k.start par, none) x (answer, y)) :
+    let routed := motionOnStack (eq := eq) (eb := eb) k finish hfinish
+    routed.RunsTo par (sourceStackOracle (Q := Q) (B := B) oracle)
+      (routed.start par, none) (word, x, memory) (finish answer, word, y, memory) := by
+  intro routed
+  have lift := liftCursor (word := word) (memory := memory) h
+  have tagged := RawProc.RunsTo.mapAnswers (p := k) (decode := readMotion)
+    (encode := finish) (hdecode := readMotion_space eb K) (hencode := hfinish)
+    (oracle' := fun q => sourceStackOracle (Q := Q) (B := B) oracle (sourceCall q))
+    (c := (k.start par, none)) lift (fun _ _ => ⟨rfl, rfl⟩)
+  exact RawProc.RunsTo.mapAsk (sourceCall_space eq ep K) tagged
+
+/-- Try the selected record's incoming ports using the source-motion route. A
+successful reply leaves the child cursor live and returns the port for its undo. -/
+def selectedEntryOnStack {Q B : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Bool} (K : ℕ) :
+    RawProc encTerminalFrame (encCall eq K) (encStackReply eb K)
+      (encFinite (Option (Option (Fin K)))) :=
+  motionOnStack (selectedEntryProc K).raw id (budget_id (.refl _))
+
+/-- The selected-entry scan uses the guarded motion replies without disturbing
+the other shared registers. -/
+theorem selectedEntryOnStack_runsTo {Q B C : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Bool}
+    {K : ℕ} (f : TerminalFrame) (oracle : Query K → ℕ → Answer K × ℕ)
+    (word x y : ℕ) (memory : C) (token : Option (Option (Fin K)))
+    (h : ((selectedEntryProc K).script f).run oracle x = (token, y)) :
+    let k := selectedEntryOnStack (eq := eq) (eb := eb) K
+    k.RunsTo f (sourceStackOracle (Q := Q) (B := B) oracle)
+      (k.start f, none) (word, x, memory) (token, word, y, memory) := by
+  have run := (selectedEntryProc K).runsTo_raw f oracle x
+  rw [h] at run
+  exact motionOnStack_runsTo (budget_id (.refl _)) run
+
+/-- The encoded frame and common motion request fit a linear bound in the
+selected terminal record's length. The request names only that record and a trial port. -/
+theorem selectedEntryOnStack_charge {Q B : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Bool}
+    (K : ℕ) :
+    let k := selectedEntryOnStack (eq := eq) (eb := eb) K
+    ∃ C : ℕ, ∀ {f z next}, k.Saves f z next →
+      (k.enc z).length + 2 * (encCall eq K next).length + 1 ≤
+        C * ((encTerminalFrame f).length + 1) := by
+  intro k
+  obtain ⟨C, hC⟩ := selectedEntryProc_saves K
+  refine ⟨2 * C + 3, fun {f z next} hs => ?_⟩
+  obtain ⟨q, hq, rfl⟩ : ∃ q, (selectedEntryProc K).Saves f z q ∧ next = sourceCall q := hs
+  have bound := (hC hq).2
+  let width := (encTerminalFrame f).length + 1
+  have small : 3 ≤ 3 * width := Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
+  have size : (encCall eq K (sourceCall q)).length = (encQuery K q).length + 2 := rfl
+  change ((selectedEntryProc K).enc z).length + 2 * (encCall eq K (sourceCall q)).length + 1 ≤
+    (2 * C + 3) * width
+  change _ ≤ C * width at bound
+  rw [size, Nat.add_mul, Nat.mul_assoc]
+  omega
 
 /-- The backward controller uses the guarded replies and preserves the word and
 memory. The result carries the selected source's record for the ordinal scan. -/
@@ -269,16 +338,11 @@ theorem backwardOnStack_runsTo {Q B C : Type} {eq : Q ↪ List Bool} {eb : B ↪
     let tour := backwardSourceProc p m K rounds N ports depth hN hdepth
     let routed := backwardOnStack (eq := eq) (eb := eb) p m K rounds N ports depth hN hdepth
     tour.RunsTo child oracle (tour.start child, none) x (answer, y) →
-    routed.RunsTo child (backwardStackOracle (Q := Q) (B := B) oracle)
+    routed.RunsTo child (sourceStackOracle (Q := Q) (B := B) oracle)
       (routed.start child, none) (word, x, memory)
       ((Tour.answerNode (some answer)).bind retainedAddress, word, y, memory) := by
   intro tour routed h
-  have lift := liftCursor (word := word) (memory := memory) h
-  have tagged := RawProc.RunsTo.mapAnswers (p := tour) (decode := readMotion)
-    (encode := sourceAddress) (hdecode := readMotion_space eb K) (hencode := sourceAddress_space K)
-    (oracle' := fun q => backwardStackOracle (Q := Q) (B := B) oracle (sourceCall q))
-    (c := (tour.start child, none)) lift (fun _ _ => ⟨rfl, rfl⟩)
-  exact RawProc.RunsTo.mapAsk (sourceCall_space eq m K) tagged
+  exact motionOnStack_runsTo (sourceAddress_space K) h
 
 /-- Tagging the backward requests adds only the common source tag. The saved
 traversal frame and framed request fit a linear bound in the child clock. -/

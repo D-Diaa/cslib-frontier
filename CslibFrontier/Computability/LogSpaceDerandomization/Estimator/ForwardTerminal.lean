@@ -62,6 +62,8 @@ in its producing group. The comparison requests validity and individual catalyti
   source using restoring single-group retention tests.
 * `TerminalFrame.run_resolveKeptProc` implements the forward lookup using the same group
   ordinal requests. Its suspended frames are bounded by `TerminalFrame.resolveKeptProc_saves`.
+* `SourceTour.run_selectedEntry` finds the incoming port of a selected source entry
+  using the same guarded motion queries as the traversal.
 * `Context.frameAllowance_reconstruct_le` bounds exponent and suffix growth by the initial
   frame and clock. `Context.validEnvironment_step` preserves canonical field storage.
 * `descriptorVisit_runs` relates the restoring controller to the recursive visit oracle.
@@ -10582,6 +10584,339 @@ theorem pre_paired (M : PairedRowMotion m K) (o : ExactOrigin) (ts : List (Optio
   change (recover p rounds N root M.back o ts.length (some i) y).map _ = _
   rw [hx, TerminalFrame.pairedSourceMotion]
   cases f.pairedSourceTarget p rounds N owner M false i y <;> rfl
+
+/-- Address one enclosing record for the entry and return queries, with a fixed exact-leaf field. -/
+@[expose] def entryOrigin (f : TerminalFrame) : ExactOrigin :=
+  ⟨[f], ⟨0, 0⟩⟩
+
+/-- Probe one selected enclosing record at its local row. -/
+def selectedEntryQuery (f : TerminalFrame) (token : Option (Fin K)) : Query K :=
+  .step (atSource (entryOrigin f) [token])
+
+/-- Reverse a successful entry of the selected record with its returned port. -/
+def selectedReturnQuery (f : TerminalFrame) (token : Option (Fin K)) : Query K :=
+  .pre (atSource (entryOrigin f) []) (.entry token)
+
+private theorem selectedEntryQuery_inSpace (K : ℕ) :
+    let ei := encPair encTerminalFrame (encFinite (Option (Fin K)))
+    ComputableInSpace (fun x => selectedEntryQuery x.1 x.2) ei (encQuery K)
+      fun x => (ei x).length := by
+  intro ei
+  have f := fst encTerminalFrame (encFinite (Option (Fin K)))
+  have o := encExactOrigin_mk_budget (budget_cons f (budget_const [])) (budget_const ⟨0, 0⟩)
+  have token := budget_finite_encFinite (encC := encOption (encFinite (Fin K))) id
+    (snd encTerminalFrame (encFinite (Option (Fin K))))
+  have node := encNode_source_inSpace K o (budget_cons token (budget_const []))
+  exact (encQuery_step_inSpace K node).weaken
+    ⟨6, fun x => by dsimp only [ei]; omega⟩
+
+private def probeToken (K i : ℕ) : Option (Fin K) :=
+  if hi : i < K then some ⟨i, hi⟩ else none
+
+private theorem probeToken_space (K : ℕ) :
+    ComputableInSpace (probeToken K) encNat (encFinite (Option (Fin K)))
+      fun i => (encNat i).length := by
+  by_cases hK : 0 < K
+  · have hi := budget_id (enc := encNat) (.refl _)
+    have yes := budget_finite (encC := encFinite (Option (Fin K))) some (budget_finMod hK hi)
+    refine (budget_iteProp (budget_natLt hi (budget_const K)) yes (budget_const none)
+      ).of_enc_eq ?_
+    intro i
+    by_cases h : i < K
+    · have he : (⟨i % K, Nat.mod_lt _ hK⟩ : Fin K) = ⟨i, h⟩ := Fin.ext (Nat.mod_eq_of_lt h)
+      simp [probeToken, h, he]
+    · simp [probeToken, h]
+  · exact (budget_const (encB := encFinite (Option (Fin K))) none).of_enc_eq
+      fun i => by simp [probeToken, show ¬i < K by omega]
+
+private abbrev encEntryChoice (K : ℕ) := encFinite (Option (Option (Fin K)))
+
+private abbrev encEntryRound (K : ℕ) := encRound encTerminalFrame (encEntryChoice K) encNat
+
+private def entryRequest (K : ℕ) (x : TerminalFrame × Option (Option (Fin K)) × ℕ) : Query K :=
+  if x.2.1.isSome then .nop else selectedEntryQuery x.1 (probeToken K x.2.2)
+
+private theorem entryRequest_space (K : ℕ) :
+    ComputableInSpace (entryRequest K) (encEntryRound K) (encQuery K)
+      fun x => (encEntryRound K x).length := by
+  have regs := snd encTerminalFrame (encPair (encEntryChoice K) encNat)
+  have selected := budget_prod (fst encTerminalFrame _) (budget_comp_linear (probeToken_space K)
+    regs.snd')
+  have found := budget_finite (encC := encBool) Option.isSome regs.fst'
+  have query := budget_comp_linear (selectedEntryQuery_inSpace K) selected
+  exact budget_ite found (budget_const (Query.nop : Query K)) query
+
+private def entryChoice (K : ℕ)
+    (x : (TerminalFrame × Option (Option (Fin K)) × ℕ) × Answer K) : Option (Option (Fin K)) :=
+  if x.1.2.1.isSome then x.1.2.1
+  else if (Tour.answerNode (some x.2)).isSome then some (probeToken K x.1.2.2) else none
+
+private theorem entryChoice_space (K : ℕ) :
+    let e := encPair (encEntryRound K) (encAnswer K)
+    ComputableInSpace (entryChoice K) e (encEntryChoice K) fun x => (e x).length := by
+  intro e
+  have arg := (fst (encEntryRound K) (encAnswer K)).snd'
+  have choice := arg.fst'
+  have token := budget_comp_linear (probeToken_space K) arg.snd'
+  have someChoice := budget_finite_encFinite (encC := encEntryChoice K) some token
+  have node := budget_comp_linear (Tour.answerNode_inSpace (encNode K))
+    (budget_optionSome (snd (encEntryRound K) (encAnswer K)))
+  exact budget_ite (budget_finite (encC := encBool) Option.isSome choice) choice
+    (budget_ite (budget_optionIsSome node) someChoice (budget_const none))
+
+private noncomputable def entryRound (K : ℕ) :
+    Proc (encEntryRound K) (encQuery K) (encAnswer K) (encEntryChoice K) :=
+  Proc.ask (entryRequest K) (entryChoice K) (entryRequest_space K) (entryChoice_space K)
+
+/-- Enter the selected descriptor with its first successful incoming port. Failed
+guesses are undone by the motion controller. The scan stores the port choice
+and its counter. A successful direct entry returns `some none`. -/
+noncomputable def selectedEntryProc (K : ℕ) :
+    Proc encTerminalFrame (encQuery K) (encAnswer K) (encFinite (Option (Option (Fin K)))) :=
+  (entryRound K).forRange .nop (fun _ => none) (fun _ => 0) (fun _ => K + 1)
+    (budget_const none) (budget_const 0) (budget_const (K + 1))
+    (fun _ _ _ => True) (fun _ => trivial) (fun _ _ _ _ _ _ _ _ => trivial)
+
+private theorem entryRound_found {S : Type} (f : TerminalFrame) (t : Option (Fin K))
+    (oracle : Query K → S → Answer K × S) (hn : ∀ s, (oracle .nop s).2 = s) (i : ℕ) (s : S) :
+    ((entryRound K).script (f, some t, i)).run oracle s = (some t, s) := by
+  rw [entryRound, Proc.run_ask]
+  change (some t, (oracle .nop s).2) = _
+  rw [hn]
+
+private theorem selectedEntryLoop_found {S : Type} (f : TerminalFrame) (t : Option (Fin K))
+    (oracle : Query K → S → Answer K × S) (hn : ∀ s, (oracle .nop s).2 = s) (s : S) (is : List ℕ) :
+    (Proc.loopScript .nop (fun r i => (entryRound K).script (f, r, i)) (some t) is).run
+      oracle s = (some t, s) := by
+  induction is with
+  | nil => rfl
+  | cons i rest ih =>
+    cases rest with
+    | nil => exact entryRound_found f t oracle hn i s
+    | cons j rest =>
+      rw [Proc.loopScript, Proc.run_seqScript _ _ (entryRound_found f t oracle hn i s) (hn s), ih]
+
+private theorem entryRound_pending {S : Type} (f : TerminalFrame) (i : ℕ)
+    (oracle : Query K → S → Answer K × S) (s : S)
+    (test : Option (Option (Fin K) × S))
+    (hanswer : let a := oracle (selectedEntryQuery f (probeToken K i)) s
+      ((Tour.answerNode (some a.1)).isSome, a.2) =
+        if test.any (fun r => r.1 == probeToken K i) then (true, (test.getD (none, s)).2)
+        else (false, s)) :
+    ((entryRound K).script (f, none, i)).run oracle s =
+      if test.any (fun r => r.1 == probeToken K i) then
+        (some (probeToken K i), (test.getD (none, s)).2)
+      else (none, s) := by
+  rw [entryRound, Proc.run_ask]
+  let a := oracle (selectedEntryQuery f (probeToken K i)) s
+  change (fun (z : Bool × S) => (if z.1 then some (probeToken K i) else none, z.2))
+    ((Tour.answerNode (some a.1)).isSome, a.2) = _
+  change ((Tour.answerNode (some a.1)).isSome, a.2) = _ at hanswer
+  rw [hanswer]
+  split <;> rfl
+
+private theorem selectedEntryLoop_pending {S : Type} (f : TerminalFrame)
+    (oracle : Query K → S → Answer K × S) (hn : ∀ s, (oracle .nop s).2 = s) (s : S)
+    (test : Option (Option (Fin K) × S)) (is : List ℕ)
+    (hanswer : ∀ i ∈ is, let a := oracle (selectedEntryQuery f (probeToken K i)) s
+      ((Tour.answerNode (some a.1)).isSome, a.2) =
+        if test.any (fun r => r.1 == probeToken K i) then (true, (test.getD (none, s)).2)
+        else (false, s)) :
+    (Proc.loopScript .nop (fun r i => (entryRound K).script (f, r, i)) none is).run
+      oracle s =
+      if is.any (fun i => test.any fun r => r.1 == probeToken K i) then
+        ((test.map Prod.fst), (test.getD (none, s)).2)
+      else (none, s) := by
+  induction is with
+  | nil => rfl
+  | cons i rest ih =>
+    have round := entryRound_pending f i oracle s test (hanswer i List.mem_cons_self)
+    have hrest := fun j hj => hanswer j (List.mem_cons_of_mem _ hj)
+    cases h : test.any (fun r => r.1 == probeToken K i)
+    · simp only [h, Bool.false_eq_true, ↓reduceIte] at round
+      cases rest with
+      | nil => simpa only [Proc.loopScript, List.any_cons, h, List.any_nil, Bool.false_or,
+          Bool.false_eq_true, ↓reduceIte] using round
+      | cons j rest =>
+        rw [Proc.loopScript, Proc.run_seqScript _ _ round (hn s), ih hrest]
+        simp only [List.any_cons, h, Bool.false_or]
+        rfl
+    · simp only [h, ↓reduceIte] at round
+      have he : test.map Prod.fst = some (probeToken K i) := by
+        cases test with
+        | none => cases h
+        | some t => exact congrArg some (beq_iff_eq.mp h)
+      cases rest with
+      | nil => simpa only [Proc.loopScript, List.any_cons, h, List.any_nil, Bool.true_or,
+          ↓reduceIte, he] using round
+      | cons j rest =>
+        rw [Proc.loopScript, Proc.run_seqScript _ _ round (hn _), selectedEntryLoop_found]
+        · simp only [List.any_cons, h, Bool.true_or, ↓reduceIte, he]
+        · exact hn
+
+private theorem selectedEntryLoop_complete (K : ℕ) (t : Option (Fin K)) :
+    ∃ i ∈ List.range' 0 (K + 1), probeToken K i = t := by
+  cases t with
+  | none => exact ⟨K, List.mem_range'_1.mpr ⟨by omega, by omega⟩,
+      by simp [probeToken]⟩
+  | some t =>
+    refine ⟨t.val, List.mem_range'_1.mpr ⟨by omega, by have := t.isLt; omega⟩, ?_⟩
+    simp [probeToken, t.isLt]
+
+/-- If each local motion reply tests the proposed port and rejected guesses restore
+the state, the scan finds the actual port. Missing entries restore
+the original state, and successful entries leave the cursor at the child source. -/
+private theorem run_selectedEntryProc {S : Type} (f : TerminalFrame)
+    (oracle : Query K → S → Answer K × S) (s : S) (move : Option (Option (Fin K) × S))
+    (hn : ∀ s, (oracle .nop s).2 = s)
+    (hanswer : ∀ token, let a := oracle (selectedEntryQuery f token) s
+      ((Tour.answerNode (some a.1)).isSome, a.2) =
+        if move.any (fun r => r.1 == token) then (true, (move.getD (none, s)).2)
+        else (false, s)) :
+    ((selectedEntryProc K).script f).run oracle s =
+      move.elim (none, s) (fun r => (some r.1, r.2)) := by
+  change (Proc.loopScript .nop (fun r i => (entryRound K).script (f, r, i)) none
+    (List.range' 0 (K + 1))).run oracle s = _
+  rw [selectedEntryLoop_pending f oracle hn s move _ (fun i _ => hanswer (probeToken K i))]
+  cases move with
+  | none => simp
+  | some t =>
+    obtain ⟨i, hi, he⟩ := selectedEntryLoop_complete K t.1
+    have hex : (List.range' 0 (K + 1)).any (fun i =>
+        (some t).any fun r => r.1 == probeToken K i) = true :=
+      List.any_eq_true.mpr ⟨i, hi, by simp [he]⟩
+    rw [ite_eq_left hex]
+    rfl
+
+private theorem entryOrigin_focus (f : TerminalFrame) :
+    focus p rounds N root (entryOrigin f) 0 = some (f, root) := rfl
+
+/-- A one-record motion query tests exactly the proposed incoming port. The
+motion oracle commits on a guarded match and restores the cursor on rejection. -/
+private theorem selectedEntry_reply (accept : ℕ × Node K → Bool)
+    (f : TerminalFrame) (token : Option (Fin K)) (x : ℕ) :
+    let a := transitionReply ((G).guardSteps accept) (selectedEntryQuery f token) x
+    let move := (f.sourceEntry p rounds N root left x).filter fun r =>
+      accept (x, atSource (entryOrigin f) [r.1])
+    ((Tour.answerNode (some a.1)).isSome, a.2) =
+      if move.any (fun r => r.1 == token) then (true, (move.getD (none, x)).2)
+      else (false, x) := by
+  have hs : (G).step (x, atSource (entryOrigin f) [token]) =
+      ((f.sourceEntry p rounds N root left x).bind fun (t, y) =>
+        if t = token then some y else none).map (fun y => (y, atSource (entryOrigin f) [])) := by
+    change (enter p rounds N root left (entryOrigin f) 0 token x).map _ = _
+    rw [enter, entryOrigin_focus p rounds N root f]
+    rfl
+  simp only [selectedEntryQuery, transitionReply_def, Tour.guardSteps, hs]
+  cases h : f.sourceEntry p rounds N root left x with
+  | none => simp [Tour.answerNode]
+  | some r =>
+    obtain ⟨t, y⟩ := r
+    by_cases ht : t = token
+    · subst t
+      cases ha : accept (x, atSource (entryOrigin f) [token]) <;>
+        simp [Option.filter, ha, Tour.answerNode]
+    · cases accept (x, atSource (entryOrigin f) [t]) <;>
+        cases accept (x, atSource (entryOrigin f) [token]) <;>
+        simp [ht, Tour.answerNode]
+
+/-- At the returned child cursor, the matching reverse query reads the same record.
+The guard is checked at the recovered source. A rejection leaves the cursor in place. -/
+theorem selectedReturn_reply (accept : ℕ × Node K → Bool)
+    (f : TerminalFrame) (token : Option (Fin K)) (y : ℕ) :
+    let a := transitionReply ((G).guardSteps accept) (selectedReturnQuery f token) y
+    ((Tour.answerNode (some a.1)).isSome, a.2) =
+      ((f.sourceReturn p rounds N root back token y).filter fun x =>
+        accept (x, atSource (entryOrigin f) [token])).elim (false, y) (true, ·) := by
+  have hp : (G).pre (y, atSource (entryOrigin f) []) (.entry token) =
+      (f.sourceReturn p rounds N root back token y).map
+        (fun x => (x, atSource (entryOrigin f) [token])) := by
+    change (recover p rounds N root back (entryOrigin f) 0 token y).map _ = _
+    rw [recover, entryOrigin_focus p rounds N root f]
+    rfl
+  simp only [selectedReturnQuery, transitionReply_def, Tour.guardSteps, hp]
+  cases f.sourceReturn p rounds N root back token y with
+  | none => rfl
+  | some x =>
+    cases ha : accept (x, atSource (entryOrigin f) [token]) <;>
+      simp [Option.filter, ha, Tour.answerNode]
+
+/-- The selected-entry scan runs the existing exposed source oracle. A
+one-record entry is a marked outer source, so its only selection guard is exposure. -/
+theorem run_selectedEntry (read : Context m → TerminalFrame → ℕ → Option ℕ)
+    (exposed : ℕ × Node K → Bool) (f : TerminalFrame) (x : ℕ) :
+    ((selectedEntryProc K).script f).run
+      (transitionReply ((G).guardSteps (exposedSourceGuard p rounds N root read exposed))) x =
+      ((f.sourceEntry p rounds N root left x).filter fun r =>
+        exposed (x, atSource (entryOrigin f) [r.1])).elim (none, x) (fun r => (some r.1, r.2)) := by
+  let accept := exposedSourceGuard p rounds N root read exposed
+  have exposedAt (token : Option (Fin K)) :
+      accept (x, atSource (entryOrigin f) [token]) =
+        exposed (x, atSource (entryOrigin f) [token]) := rfl
+  apply run_selectedEntryProc f _ x _ (fun _ => rfl)
+  intro token
+  have h := selectedEntry_reply p rounds N root left back F a accept f token x
+  simpa only [exposedAt] using h
+
+/-- Every suspended probe keeps a bounded counter and port. Its only nontrivial
+request carries the selected record, with no copy of either endpoint or of the
+already processed records. -/
+theorem selectedEntryProc_saves (K : ℕ) :
+    ∃ C : ℕ, ∀ {f : TerminalFrame} {z : (selectedEntryProc K).Z} {q : Query K},
+      (selectedEntryProc K).Saves f z q →
+      (q = .nop ∨ ∃ t, q = selectedEntryQuery f t) ∧
+        ((selectedEntryProc K).enc z).length + (encQuery K q).length + 1 ≤
+          C * ((encTerminalFrame f).length + 1) := by
+  obtain ⟨D, hD⟩ := (selectedEntryQuery_inSpace K).length_le
+  let B := 4 * Nat.card (Option (Option (Fin K))) + 2 * K + 5
+  let A := D * (Nat.card (Option (Fin K)) + 4)
+  refine ⟨B + A + 4, fun {f z q} h => ?_⟩
+  change ((entryRound K).forRange ..).Saves f z q at h
+  obtain ⟨r, i, _, hi, _, hsave⟩ := Proc.saves_forRange_cases h
+  change i < K + 1 at hi
+  have choice : (encEntryChoice K r).length ≤ Nat.card (Option (Option (Fin K))) :=
+    (length_encFinite_lt r).le
+  have index := (length_encNat_le_self i).trans (show i ≤ K by omega)
+  have frame : ((selectedEntryProc K).enc z).length ≤ B := by
+    rcases hsave with ⟨_, hf⟩ | ⟨z', _, hf⟩
+    · change ((selectedEntryProc K).enc z).length = _ at hf
+      rw [hf]
+      omega
+    · have hlen : ((entryRound K).enc z').length = 0 := rfl
+      change ((selectedEntryProc K).enc z).length = _ at hf
+      rw [hf, hlen]
+      omega
+  have route : q = .nop ∨ ∃ t, q = selectedEntryQuery f t := by
+    rcases hsave with ⟨rfl, _⟩ | ⟨z', hz', _⟩
+    · exact .inl rfl
+    · change q = entryRequest K (f, r, i) at hz'
+      rw [hz']
+      cases r with
+      | none => exact .inr ⟨probeToken K i, rfl⟩
+      | some _ => exact .inl rfl
+  refine ⟨route, ?_⟩
+  let width := (encTerminalFrame f).length + 1
+  have width_pos : 0 < width := Nat.succ_pos _
+  have small : B + 4 ≤ (B + 4) * width := Nat.le_mul_of_pos_right _ width_pos
+  change _ ≤ (B + A + 4) * width
+  rw [show B + A + 4 = B + 4 + A by omega, Nat.add_mul]
+  rcases route with rfl | ⟨token, rfl⟩
+  · have h : (encQuery K .nop).length = 3 := rfl
+    omega
+  · have hlen : (encPair encTerminalFrame (encFinite (Option (Fin K))) (f, token)).length + 1 ≤
+        (Nat.card (Option (Fin K)) + 4) * width := by
+      have tokenBound := (length_encFinite_lt token).le
+      have cardBound := Nat.le_mul_of_pos_right (Nat.card (Option (Fin K))) width_pos
+      rw [length_encPair, Nat.add_mul]
+      change 2 * (encTerminalFrame f).length + 1 +
+        (encFinite (Option (Fin K)) token).length + 1 ≤
+          Nat.card (Option (Fin K)) * width + 4 * ((encTerminalFrame f).length + 1)
+      omega
+    have pay := (hD (f, token)).trans (Nat.mul_le_mul_left D hlen)
+    change (encQuery K (selectedEntryQuery f token)).length ≤ D * _ at pay
+    rw [← Nat.mul_assoc] at pay
+    change (encQuery K (selectedEntryQuery f token)).length ≤ A * width at pay
+    omega
 
 /-- A replayed product record supplies both directions of the matching-port controller.
 The Boolean result is the success bit of the source-tour query, and the cursor is the
