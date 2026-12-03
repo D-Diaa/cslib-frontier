@@ -48,6 +48,7 @@ in its producing group. The comparison requests validity and individual catalyti
 ## Main results
 
 * `kind_inSpace` and `step_inSpace` certify dispatch and replay in linear register space.
+* `enterSourceStack_eq_some_iff` recovers an outer row source using the product indices.
 * `TerminalFrame.run_ordinalProc` recovers the retained ordinal from a terminal address.
   `TerminalFrame.ordinalProc_saves` charges each pending inverse scan to its producing group.
 * `Context.frameAllowance_reconstruct_le` bounds exponent and suffix growth by the initial
@@ -2372,6 +2373,264 @@ def TerminalFrame.popStack (p : EstimatorParams) (rounds N : ℕ) (root : Contex
     let y ← f.pop p rounds N parent x
     some (y, older)
 
+private noncomputable def TerminalFrame.sourceOwner (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) (parent : Context m) : Option (Context m × Row m) := do
+  let _ ← f.read p rounds N parent
+  let owner ← f.owner p N parent
+  let row ← owner.row
+  some (owner, row)
+
+/-- Enter the terminal child of a checked record. The original owner is reconstructed before
+the source guard, so the guard uses the descriptor's group, task and environment. -/
+noncomputable def TerminalFrame.sourceEntry (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) (parent : Context m)
+    (left : RowCallData m → ℕ → Option (Fin K × ℕ)) (x : ℕ) :
+    Option (Option (Fin K) × ℕ) := do
+  let (owner, r) ← f.sourceOwner p rounds N parent
+  (Desc.ofNat m N r.slack r.query.ordinal).sourceEntry {p with roof := owner.roof}
+    r.task rounds N r.query.budget r.slack owner.modulus r.environment left x
+
+/-- Recover the source of the same record. A product needs the incoming index of its
+left move. A direct or copy record has no such index. -/
+noncomputable def TerminalFrame.sourceReturn (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) (parent : Context m)
+    (back : RowCallData m → Fin K → ℕ → Option ℕ) (incoming : Option (Fin K)) (y : ℕ) :
+    Option ℕ := do
+  let (owner, r) ← f.sourceOwner p rounds N parent
+  (Desc.ofNat m N r.slack r.query.ordinal).sourceReturn {p with roof := owner.roof}
+    r.task rounds N r.query.budget r.slack owner.modulus r.environment back incoming y
+
+/-- The two source directions use the same replay context and are inverse at the
+returned index. -/
+theorem TerminalFrame.sourceEntry_eq_some_iff (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) (parent : Context m)
+    (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+    (back : RowCallData m → Fin K → ℕ → Option ℕ)
+    (inverse : ∀ row x y i, left row x = some (i, y) ↔ back row i y = some x)
+    {x y : ℕ} {incoming : Option (Fin K)} :
+    f.sourceEntry p rounds N parent left x = some (incoming, y) ↔
+      f.sourceReturn p rounds N parent back incoming y = some x := by
+  cases h : f.sourceOwner p rounds N parent with
+  | none => simp [sourceEntry, sourceReturn, h]
+  | some d =>
+    obtain ⟨owner, r⟩ := d
+    simp only [sourceEntry, sourceReturn, h, bind, Option.bind_some]
+    exact Desc.sourceEntry_eq_some_iff _ _ _ rounds N _ _ _ _ left back inverse
+
+/-- An enclosing terminal record and the incoming index of its left move, when it has one. -/
+structure SourceRecord (K : ℕ) where
+  /-- Numbered descriptor and producing group. -/
+  terminal : TerminalFrame
+  /-- Incoming midpoint index for a product. Absent for direct and copy descriptors. -/
+  incoming : Option (Fin K)
+
+/-- Frame the terminal record before the optional finite midpoint index. -/
+enc_structure encSourceRecord : SourceRecord K where
+  terminal : encTerminalFrame, incoming : (encOption (encFinite (Fin K)))
+
+/-- The extra midpoint index has bounded size, so the complete source record is charged
+to the same clock decrease as the selected terminal record. -/
+theorem SourceRecord.charge (m walk N K : ℕ) :
+    ∃ C : ℕ, ∀ {r : SourceRecord K} {q : KeptVisitInput},
+      q.producingGroup < groups q.budget → r.terminal ∈ TerminalFrame.candidates m walk N q →
+      (encSourceRecord r).length + 1 ≤ C * r.terminal.slack q := by
+  obtain ⟨C, hC⟩ := TerminalFrame.candidate_charge m walk N
+  refine ⟨2 * C + K + 1, fun {r q} hg hr => ?_⟩
+  have hframe := hC hg hr
+  have hin : (encOption (encFinite (Fin K)) r.incoming).length ≤ K + 1 := by
+    rcases hi : r.incoming with _ | i
+    · simp
+    · have hbits := length_encFinite_lt i
+      rw [Nat.card_fin] at hbits
+      exact Nat.succ_le_succ hbits.le
+  let d := r.terminal.slack q
+  change (encTerminalFrame r.terminal).length + 1 ≤ C * d at hframe
+  have hd : 0 < d := dyadicSlack_pos _ _
+  have htags : K + 1 ≤ (K + 1) * d := Nat.le_mul_of_pos_right _ hd
+  rw [encSourceRecord_apply, encSourceRecordFields, length_encPair]
+  change 2 * (encTerminalFrame r.terminal).length + 1 +
+      (encOption (encFinite (Fin K)) r.incoming).length + 1 ≤ (2 * C + K + 1) * d
+  rw [show 2 * C + K + 1 = 2 * C + (K + 1) by omega, Nat.add_mul, Nat.mul_assoc]
+  omega
+
+/-- Follow a checked sequence of source entries from the outermost row to the exact leaf.
+Each product record must carry the index returned by its left move. -/
+noncomputable def enterSourceStack (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    (left : RowCallData m → ℕ → Option (Fin K × ℕ)) :
+    List (SourceRecord K) → ℕ → Option ℕ
+  | [], x => some x
+  | record :: older, x => do
+    let parent ← TerminalFrame.replay p rounds N root (older.map SourceRecord.terminal)
+    let u ← enterSourceStack p rounds N root left older x
+    let move ← record.terminal.sourceEntry p rounds N parent left u
+    if move.1 = record.incoming then some move.2 else none
+
+/-- Return from the exact source to the outermost row, consuming the stored inverse
+indices from the innermost move out. -/
+noncomputable def recoverSourceStack (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    (back : RowCallData m → Fin K → ℕ → Option ℕ) :
+    List (SourceRecord K) → ℕ → Option ℕ
+  | [], x => some x
+  | record :: older, y => do
+    let parent ← TerminalFrame.replay p rounds N root (older.map SourceRecord.terminal)
+    let u ← record.terminal.sourceReturn p rounds N parent back record.incoming y
+    recoverSourceStack p rounds N root back older u
+
+/-- Replaying the successful entrance records recovers precisely the outer source whose
+forward entries use those same records. The terminal endpoint maps are independent of this
+recovery and still apply to the child destination. -/
+theorem enterSourceStack_eq_some_iff (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+    (back : RowCallData m → Fin K → ℕ → Option ℕ)
+    (inverse : ∀ row x y i, left row x = some (i, y) ↔ back row i y = some x)
+    (records : List (SourceRecord K)) {x y : ℕ} :
+    enterSourceStack p rounds N root left records x = some y ↔
+      recoverSourceStack p rounds N root back records y = some x := by
+  induction records generalizing x y with
+  | nil => simp [enterSourceStack, recoverSourceStack, eq_comm]
+  | cons r older ih =>
+    simp only [enterSourceStack, recoverSourceStack, bind, Option.bind_eq_some_iff,
+      ite_eq_iff, Option.some.injEq, reduceCtorEq, and_false, or_false]
+    constructor
+    · rintro ⟨parent, hp, u, hu, ⟨i, z⟩, hlocal, hi, rfl⟩
+      change i = r.incoming at hi
+      subst i
+      exact ⟨parent, hp, u,
+        (r.terminal.sourceEntry_eq_some_iff p rounds N parent left back inverse).mp hlocal,
+        ih.mp hu⟩
+    · rintro ⟨parent, hp, u, hlocal, hu⟩
+      exact ⟨parent, hp, u, ih.mpr hu, (r.incoming, y),
+        (r.terminal.sourceEntry_eq_some_iff p rounds N parent left back inverse).mpr hlocal,
+        rfl, rfl⟩
+
+/-- Run the source check of a direct or copy record at the live cursor. Rejection, including
+a product sent to the local path, preserves that cursor. -/
+noncomputable def TerminalFrame.directSourceMotion (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) (parent : Context m) (forward : Bool) (x : ℕ) : Bool × ℕ :=
+  (f.sourceOwner p rounds N parent).elim (false, x) fun (owner, r) =>
+    let D := Desc.ofNat m N r.slack r.query.ordinal
+    let params := {p with roof := owner.roof}
+    if D.kind = .product then (false, x)
+    else if forward then
+      D.directSourceEntry params r.task rounds N r.query.budget r.slack owner.modulus
+        r.environment x
+    else
+      D.directSourceReturn params r.task rounds N r.query.budget r.slack owner.modulus
+        r.environment x
+
+/-- The direct motion realizes forward source entry when there is no paired row reply,
+and realizes recovery when no midpoint index is supplied. -/
+theorem TerminalFrame.directSourceMotion_spec (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) (parent : Context m) (x : ℕ)
+    (back : RowCallData m → Fin K → ℕ → Option ℕ) :
+    (let move := f.directSourceMotion p rounds N parent true x
+     (if move.1 then some (none, move.2) else none) =
+       f.sourceEntry p rounds N parent (fun _ _ => none : _ → _ → Option (Fin K × ℕ)) x) ∧
+    (let move := f.directSourceMotion p rounds N parent false x
+     (if move.1 then some move.2 else none) =
+       f.sourceReturn p rounds N parent back none x) := by
+  cases h : f.sourceOwner p rounds N parent with
+  | none => simp [directSourceMotion, sourceEntry, sourceReturn, h]
+  | some d =>
+    obtain ⟨owner, r⟩ := d
+    by_cases hk : (Desc.ofNat m N r.slack r.query.ordinal).kind = .product <;>
+      simp [directSourceMotion, sourceEntry, sourceReturn, Desc.sourceEntry, Desc.sourceReturn,
+        h, hk]
+
+/-- Recover the first child of a checked product record. The child request retains its
+outgoing index, which the inverse checks against the index returned by the lower row. -/
+noncomputable def TerminalFrame.sourceFirstRead (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) (parent : Context m) : Option (RowCallData m) :=
+  (f.sourceOwner p rounds N parent).bind fun (owner, _) => owner.firstRead p rounds N
+
+/-- A paired source call is strictly earlier than its enclosing row. Its remaining clock
+and the selected group's slack fit within the enclosing budget. -/
+theorem TerminalFrame.sourceFirstRead_drop (p : EstimatorParams) (rounds N : ℕ)
+    {f : TerminalFrame} {parent : Context m} {r : Row m} {call : RowCallData m}
+    (hr : parent.row = some r) (hc : f.sourceFirstRead p rounds N parent = some call) :
+    call.clock + f.slack r.query ≤ r.query.budget := by
+  obtain ⟨⟨owner, row⟩, ho, hc⟩ := Option.bind_eq_some_iff.mp hc
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp ho
+  obtain ⟨c, howner, hrow⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨r', hrow', he⟩ := Option.bind_eq_some_iff.mp hrow
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj he)
+  simp only [owner, hr, bind, Option.bind_some] at howner
+  split at howner
+  · obtain rfl := Option.some.inj howner
+    have e : (Desc.ofNat m N (f.ownerRow r).slack f.descriptor).productLeftCall
+        {p with roof := parent.roof} r.task rounds N r.query.budget (f.ownerRow r).slack
+        parent.modulus r.environment = some call := by
+      simpa only [Context.firstRead, Option.bind_some, bind, ownerRow] using hc
+    exact Desc.firstRowCall_budget_add_slack_le _ _ _ rounds N _ _ _ _
+      (Desc.productLeftCall_eq_some _ _ _ rounds N _ _ _ _ e)
+  · cases howner
+
+
+/-- Check the source and midpoint after evaluating a paired source move. Replay supplies
+the original forward child request in either direction. -/
+noncomputable def TerminalFrame.pairedSourceCheck (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) (parent : Context m) (x y : ℕ) : Bool :=
+  (f.sourceOwner p rounds N parent).any fun (owner, r) =>
+    (owner.firstRead p rounds N).any fun left =>
+      (Desc.ofNat m N r.slack r.query.ordinal).pairedSourcePass {p with roof := owner.roof}
+        r.task r.query.budget r.slack owner.modulus r.environment left x y
+
+private theorem TerminalFrame.sourceOwner_row (p : EstimatorParams) (rounds N : ℕ)
+    {f : TerminalFrame} {parent owner : Context m} {row : Row m}
+    (h : f.sourceOwner p rounds N parent = some (owner, row)) : owner.row = some row := by
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨_, hr, he⟩ := Option.bind_eq_some_iff.mp h
+  cases Option.some.inj he
+  exact hr
+
+/-- Both product directions use the same local tests and child request. These equations
+let an evaluator run that lower call before checking the recovered source and midpoint. -/
+theorem TerminalFrame.pairedSource_spec (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) (parent : Context m)
+    (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+    (back : RowCallData m → Fin K → ℕ → Option ℕ)
+    (x y : ℕ) (i : Fin K) :
+    (f.sourceEntry p rounds N parent left x = some (some i, y) ↔
+      ∃ row, f.sourceFirstRead p rounds N parent = some row ∧
+        left row x = some (i, y) ∧ f.pairedSourceCheck p rounds N parent x y = true) ∧
+    (f.sourceReturn p rounds N parent back (some i) y = some x ↔
+      ∃ row, f.sourceFirstRead p rounds N parent = some row ∧
+        back row i y = some x ∧ f.pairedSourceCheck p rounds N parent x y = true) := by
+  cases he : f.sourceOwner p rounds N parent with
+  | none => simp [sourceEntry, sourceReturn, sourceFirstRead, he]
+  | some d =>
+    obtain ⟨owner, r⟩ := d
+    have hr := TerminalFrame.sourceOwner_row p rounds N he
+    have hf : (Desc.ofNat m N r.slack r.query.ordinal).productLeftCall {p with roof := owner.roof}
+        r.task rounds N r.query.budget r.slack owner.modulus r.environment =
+          owner.firstRead p rounds N := by simp [Context.firstRead, hr]
+    by_cases hk : (Desc.ofNat m N r.slack r.query.ordinal).kind = .product
+    · simp only [sourceEntry, sourceReturn, sourceFirstRead, pairedSourceCheck, he, bind,
+        Option.bind_some, Option.any_some, Desc.sourceEntry, Desc.sourceReturn,
+        ite_eq_left hk, hf]
+      cases hrow : owner.firstRead p rounds N with
+      | none => simp
+      | some row =>
+        simp only [Option.bind_some, Option.any_some, Option.some.injEq, exists_eq_left',
+          Option.map_eq_some_iff, Option.filter_eq_some_iff]
+        refine ⟨⟨?_, ?_⟩, trivial⟩
+        · rintro ⟨⟨j, z⟩, ⟨ha, hp⟩, heq⟩
+          obtain ⟨ht, rfl⟩ := Prod.mk.inj heq
+          obtain rfl := Option.some.inj ht
+          exact ⟨ha, hp⟩
+        · rintro ⟨ha, hp⟩
+          exact ⟨(i, y), ⟨ha, hp⟩, rfl⟩
+    · have hnone : owner.firstRead p rounds N = none := by
+        rw [← hf, Desc.productLeftCall, ite_eq_right hk]
+      simp only [sourceEntry, sourceReturn, sourceFirstRead, he, Desc.sourceReturn,
+        Desc.sourceEntry, hnone, bind, Option.bind_some, ite_eq_right hk,
+        Option.isNone_some, Bool.false_eq_true, ↓reduceIte, reduceCtorEq, false_and,
+        exists_false, iff_self, and_true, iff_false]
+      split
+      · simp
+      · simp
+
 /-- Test a guessed head record and reconstruct the predecessor before its completion. -/
 def TerminalFrame.unpopStack (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
     (older : List TerminalFrame) (f : TerminalFrame) (y : ℕ) :
@@ -3180,6 +3439,116 @@ theorem TerminalFrame.budget_read (p : EstimatorParams) (rounds N : ℕ)
   intro x
   cases ho' : (f x).owner p N (c x) <;> cases hk' : DescriptorTerminal.kindAt m (f x).descriptor <;>
     simp [TerminalFrame.read, ho', hk']
+
+section SourceSpace
+
+variable {f : α → TerminalFrame} {parent : α → Context m}
+  {forward : α → Bool} {x : α → ℕ}
+
+private noncomputable abbrev encSourceOwner :
+    Context m × Row m ↪ List Bool := encPair encContext encRow
+
+private theorem TerminalFrame.budget_sourceOwner (p : EstimatorParams) (rounds N : ℕ)
+    (hf : ComputableInSpace f enc encTerminalFrame B)
+    (hp : ComputableInSpace parent enc encContext B) :
+    ComputableInSpace (fun x => (f x).sourceOwner p rounds N (parent x))
+      enc (encOption encSourceOwner) B := by
+  have hc := TerminalFrame.budget_owner p N hf hp
+  have hctx := budget_optionGetD ⟨0, 0, none⟩ hc
+  have hrow := encContext_row_budget hctx
+  have hr := budget_optionGetD (emptyRow m) hrow
+  have hready := budget_optionIsSome (TerminalFrame.budget_read p rounds N hf hp)
+  refine (budget_ite (budget_boolAnd hready
+    (budget_boolAnd (budget_optionIsSome hc) (budget_optionIsSome hrow)))
+    (budget_optionSome (budget_prod hctx hr)) (budget_const none)).of_enc_eq ?_
+  intro a
+  cases h : (f a).read p rounds N (parent a)
+  · simp [sourceOwner, h]
+  · cases h' : (f a).owner p N (parent a)
+    · simp [sourceOwner, h, h']
+    · rename_i c
+      cases h'' : c.row <;> simp [sourceOwner, h, h', h'']
+
+/-- The complete local source step, including terminal replay and validity tests, fits
+the common register budget. -/
+theorem TerminalFrame.budget_directSourceMotion (p : EstimatorParams) (rounds N : ℕ)
+    (hf : ComputableInSpace f enc encTerminalFrame B)
+    (hp : ComputableInSpace parent enc encContext B)
+    (hb : ComputableInSpace forward enc encBool B) (hx : ComputableInSpace x enc encNat B) :
+    ComputableInSpace (fun a => (f a).directSourceMotion p rounds N (parent a) (forward a) (x a))
+      enc encCopyMove B := by
+  have hs := TerminalFrame.budget_sourceOwner p rounds N hf hp
+  have howner := budget_optionGetD (⟨0, 0, none⟩, emptyRow m) hs
+  have hr := howner.snd'
+  have hq := encRow_query_budget hr
+  have hM := budget_unaryToNat (encKeptVisitInput_budget_budget hq)
+  have hd := budget_comp_linear KeptVisitInput.slack_space hq
+  have hsize := rowContribution_slack hr
+  have hD := budget_descOfNat m (budget_const N) hd (encKeptVisitInput_ordinal_budget hq)
+  have hτ := encRow_task_budget hr
+  have hP := encContext_modulus_budget howner.fst'
+  have hσ := encRow_environment_budget hr
+  have hroof := encContext_roof_budget howner.fst'
+  have hentry := Desc.budget_directSourceEntry p rounds N hD hτ hM hd hsize hP hσ hx hroof
+  have hreturn := Desc.budget_directSourceReturn p rounds N hD hτ hM hd hsize hP hσ hx hroof
+  have hproduct := budget_finite (encC := encBool) (fun k : DescKind (Fin (m + 1)) =>
+    decide (k = .product)) (encDesc_kind_budget hD)
+  refine (budget_ite (budget_boolAnd (budget_optionIsSome hs) (budget_boolNot hproduct))
+    (budget_ite hb hentry hreturn) (budget_prod (budget_const false) hx)).of_enc_eq ?_
+  intro a
+  cases h : (f a).sourceOwner p rounds N (parent a) with
+  | none => simp [directSourceMotion, h]
+  | some data =>
+    obtain ⟨owner, r⟩ := data
+    by_cases hk : (Desc.ofNat m N (dyadicSlack (groups r.query.budget) r.query.producingGroup)
+        r.query.ordinal).kind = .product <;>
+      simp [directSourceMotion, h, Row.slack, KeptVisitInput.slack, hk]
+
+/-- Recompute the left child and its outgoing port without moving the cursor. -/
+theorem TerminalFrame.budget_sourceFirstRead (p : EstimatorParams) (rounds N : ℕ)
+    (hf : ComputableInSpace f enc encTerminalFrame B)
+    (hp : ComputableInSpace parent enc encContext B) :
+    ComputableInSpace (fun a => (f a).sourceFirstRead p rounds N (parent a))
+      enc (encOption encRowCallData) B := by
+  have hs := TerminalFrame.budget_sourceOwner p rounds N hf hp
+  have howner := budget_optionGetD (⟨0, 0, none⟩, emptyRow m) hs
+  have hfirst := (budget_descriptorReads p rounds N howner.fst'
+    (budget_const (encB := encFinite (DescriptorTerminal.Request 0)) (.product .left))).2
+  refine (budget_ite (budget_optionIsSome hs) hfirst (budget_const none)).of_enc_eq ?_
+  intro a
+  cases h : (f a).sourceOwner p rounds N (parent a) <;> simp [sourceFirstRead, h]
+
+
+/-- Recheck a paired move's source and midpoint using only replayed registers and the
+two cursors. The native lower call can release its frame before running this check. -/
+theorem TerminalFrame.budget_pairedSourceCheck (p : EstimatorParams) (rounds N : ℕ)
+    {y : α → ℕ} (hf : ComputableInSpace f enc encTerminalFrame B)
+    (hp : ComputableInSpace parent enc encContext B)
+    (hx : ComputableInSpace x enc encNat B) (hy : ComputableInSpace y enc encNat B) :
+    ComputableInSpace (fun a => (f a).pairedSourceCheck p rounds N (parent a) (x a) (y a))
+      enc encBool B := by
+  have hs := TerminalFrame.budget_sourceOwner p rounds N hf hp
+  have howner := budget_optionGetD (⟨0, 0, none⟩, emptyRow m) hs
+  have hr := howner.snd'
+  have hq := encRow_query_budget hr
+  have hM := budget_unaryToNat (encKeptVisitInput_budget_budget hq)
+  have hd := budget_comp_linear KeptVisitInput.slack_space hq
+  have hD := budget_descOfNat m (budget_const N) hd (encKeptVisitInput_ordinal_budget hq)
+  have hleft := TerminalFrame.budget_sourceFirstRead p rounds N hf hp
+  have hcall := budget_optionGetD ⟨(emptyRow m).task, 0, default, 0⟩ hleft
+  have hcheck := Desc.budget_pairedSourcePass p hD (encRow_task_budget hr) hM hd
+    (rowContribution_slack hr) (encContext_modulus_budget howner.fst')
+    (encRow_environment_budget hr) hcall hx hy (encContext_roof_budget howner.fst')
+  refine (budget_ite (budget_optionIsSome hleft) hcheck (budget_const false)).of_enc_eq ?_
+  intro a
+  cases h : (f a).sourceOwner p rounds N (parent a) with
+  | none => simp [pairedSourceCheck, sourceFirstRead, h]
+  | some d =>
+    obtain ⟨owner, r⟩ := d
+    cases hrow : owner.firstRead p rounds N <;>
+      simp [pairedSourceCheck, sourceFirstRead, h, hrow, Row.slack, KeptVisitInput.slack]
+
+end SourceSpace
 
 /-- Both directions of terminal completion fit the common register budget. The inverse
 replays the guessed record and then tests the live target before changing the cursor. -/

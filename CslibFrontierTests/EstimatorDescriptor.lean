@@ -1503,3 +1503,37 @@ example (retainAlias : Bool) :
         (Nat.sub_le _ _).trans_lt (by decide : query.producingGroup < groups query.budget)
       simp [KeptVisitInput.validCandidate, hgroup, q, TerminalFrame.OrdinalRequest.replay]
     · exact fun _ _ => rfl
+
+open ForwardTerminal in
+-- A copy strips the source symbol before the terminal child and restores that same symbol.
+-- A fabricated midpoint index and a source outside the partial block both reject.
+example :
+    let root : Context 3 := ⟨11, copyActionParams.roof,
+      some ⟨copyActionTask, env, ⟨3, 0, 0⟩⟩⟩
+    let record : SourceRecord 1 := ⟨⟨0, copyActionDescriptor.toNat 2 2⟩, none⟩
+    let enter := enterSourceStack copyActionParams 3 2 root (fun _ _ => none)
+    let back := recoverSourceStack copyActionParams 3 2 root (fun _ _ _ => none)
+    enter [record] 5 = some 1 ∧ back [record] 1 = some 5 ∧
+      back [{ record with incoming := some 0 }] 1 = none ∧
+      record.terminal.directSourceMotion copyActionParams 3 2 root false 3 = (false, 3) := by
+  decide
+
+open ForwardTerminal in
+-- A product records the lower move's incoming index, even when it differs from its
+-- outgoing port. Recovery rejects a fabricated index and keeps the original descriptor.
+example :
+    let p : EstimatorParams := { params with walk := 0 }
+    let τ : RowTaskData 3 := { storedBin with kind := .score 2 }
+    let D : Desc 3 := { descriptor 3 0 0 with kind := .product, right := 1 }
+    let root : Context 3 := ⟨11, p.roof, some ⟨τ, env, ⟨3, 0, 0⟩⟩⟩
+    let record : SourceRecord 3 := ⟨⟨0, D.toNat 2 2⟩, some 2⟩
+    let left (r : RowCallData 3) (x : ℕ) :=
+      if r.port = 0 ∧ x = 0 then some ((2 : Fin 3), 1) else none
+    let right (r : RowCallData 3) (i : Fin 3) (y : ℕ) :=
+      if r.port = 0 ∧ i = 2 ∧ y = 1 then some 0 else none
+    enterSourceStack p 3 2 root left [record] 0 = some 1 ∧
+      recoverSourceStack p 3 2 root right [record] 1 = some 0 ∧
+      recoverSourceStack p 3 2 root right [{ record with incoming := some 0 }] 1 = none ∧
+      (record.terminal.sourceFirstRead p 3 2 root).map (fun r => (r.clock, r.port)) =
+        some (1, 0) ∧ record.terminal.pairedSourceCheck p 3 2 root 0 1 = true := by
+  decide

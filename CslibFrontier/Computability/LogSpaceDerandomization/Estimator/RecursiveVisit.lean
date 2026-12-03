@@ -33,6 +33,8 @@ descriptor's slack are used.
 and that the visit restores the source cursor. The copy and product terminal procedures keep
 the accepted destination and restore the cursor on rejection. Their final child call
 reconstructs the row and terminal test without saving a second cursor.
+`Desc.sourceEntry_eq_some_iff` checks the source of a terminal child in both directions,
+using the incoming midpoint index on a product.
 -/
 
 public section
@@ -1550,6 +1552,186 @@ theorem recursiveVisit_eq_pos_of_ne_exact (hne : D.kind ≠ .exact) (x : ZMod P)
   · rfl
 
 end Agreement
+
+/-! ### Reversible source entry -/
+
+/-- Check source entry into a descriptor with at most one recursive child. A copy enters
+through its source symbol. A single port enters at the unchanged cursor. -/
+noncomputable def directSourceEntry (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (x : ℕ) : Bool × ℕ :=
+  if x < P then
+    if (copySymbol false D.kind).isSome then
+      D.copyVisitEntry p τ rounds N M d P σ x
+    else ((D.singleVisitCall p τ rounds N M d P σ x).isSome, x)
+  else (false, x)
+
+/-- Undo a direct source entry. The candidate must pass the same source and port guards
+as forward entry. A failed inverse preserves the cursor. -/
+noncomputable def directSourceReturn (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (y : ℕ) : Bool × ℕ :=
+  let x := D.copyVisitRestore P y
+  let out := D.directSourceEntry p τ rounds N M d P σ x
+  if out.1 && out.2 == y then (true, x) else (false, y)
+
+private theorem copyVisitRestore_of_directSourceEntry (D : Desc m) (p : EstimatorParams)
+    (τ : RowTaskData m) (rounds N M d P : ℕ) (σ : EnvData 3) {x y : ℕ}
+    (h : D.directSourceEntry p τ rounds N M d P σ x = (true, y)) :
+    D.copyVisitRestore P y = x := by
+  unfold directSourceEntry at h
+  split at h
+  next hx =>
+    cases hk : D.kind <;>
+      simp only [copyVisitRestore, hk, copySymbol, Option.isSome_none, Option.isSome_some,
+        Bool.false_eq_true, ↓reduceIte] at h ⊢
+    all_goals try exact (congrArg Prod.snd h).symm
+    rename_i i j
+    simp only [copyVisitEntry, hk] at h
+    split at h
+    · rw [(copyEnter_eq_true_iff_copyComplete hx).mp h]
+    · cases h
+  next => cases h
+
+/-- Direct entry and its inverse agree, including the guard on the recovered source. -/
+theorem directSourceEntry_eq_true_iff (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) {x y : ℕ} :
+    D.directSourceEntry p τ rounds N M d P σ x = (true, y) ↔
+      D.directSourceReturn p τ rounds N M d P σ y = (true, x) := by
+  constructor
+  · intro h
+    simp [directSourceReturn, D.copyVisitRestore_of_directSourceEntry p τ rounds N M d P σ h, h]
+  · intro h
+    simp only [directSourceReturn, Bool.and_eq_true, beq_iff_eq] at h
+    split at h
+    next he =>
+      have hz : D.copyVisitRestore P y = x := congrArg Prod.snd h
+      rw [← hz]
+      exact Prod.ext he.1 he.2
+    next => cases h
+
+/-- The local source and midpoint guards common to both paired source directions. -/
+noncomputable def pairedSourcePass (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (M d P : ℕ) (σ : EnvData 3) (row : RowCallData m) (x y : ℕ) : Bool :=
+  (decide (x < P) && D.productVisitSource p τ M d P σ x) &&
+    row.acceptsMidpoint P y
+
+/-- Enter a descriptor's terminal child. A product enters through the first row's selected
+port and records that move's incoming index. The other recursive lines need no inverse index. -/
+@[expose] noncomputable def sourceEntry {K : ℕ} (D : Desc m)
+    (p : EstimatorParams) (τ : RowTaskData m) (rounds N M d P : ℕ) (σ : EnvData 3)
+    (left : RowCallData m → ℕ → Option (Fin K × ℕ)) (x : ℕ) :
+    Option (Option (Fin K) × ℕ) :=
+  if D.kind = .product then
+    (D.productLeftCall p τ rounds N M d P σ).bind fun row =>
+      ((left row x).filter (fun r => D.pairedSourcePass p τ M d P σ row x r.2)).map
+        (Prod.map some id)
+  else
+    let r := D.directSourceEntry p τ rounds N M d P σ x
+    if r.1 then some (none, r.2) else none
+
+/-- Recover a descriptor's source from the terminal child's cursor. The inverse of a product
+uses its recorded incoming index and requires the same source and midpoint tests. -/
+@[expose] noncomputable def sourceReturn {K : ℕ} (D : Desc m)
+    (p : EstimatorParams) (τ : RowTaskData m) (rounds N M d P : ℕ) (σ : EnvData 3)
+    (back : RowCallData m → Fin K → ℕ → Option ℕ) (incoming : Option (Fin K)) (y : ℕ) :
+    Option ℕ :=
+  if D.kind = .product then do
+    let i ← incoming
+    let row ← D.productLeftCall p τ rounds N M d P σ
+    (back row i y).filter (fun x => D.pairedSourcePass p τ M d P σ row x y)
+  else if incoming.isNone then
+    let r := D.directSourceReturn p τ rounds N M d P σ y
+    if r.1 then some r.2 else none
+  else none
+
+/-- Source entry and recovery are partial inverses. The paired-row inverse is for the same
+outgoing row port, so it must reject if a guessed incoming index returns a different port. -/
+theorem sourceEntry_eq_some_iff {K : ℕ} (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3)
+    (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+    (back : RowCallData m → Fin K → ℕ → Option ℕ)
+    (inverse : ∀ row x y i, left row x = some (i, y) ↔ back row i y = some x)
+    {x y : ℕ} {incoming : Option (Fin K)} :
+    D.sourceEntry p τ rounds N M d P σ left x = some (incoming, y) ↔
+      D.sourceReturn p τ rounds N M d P σ back incoming y = some x := by
+  by_cases hk : D.kind = .product
+  · cases incoming with
+    | none =>
+      simp only [sourceEntry, sourceReturn, hk, ↓reduceIte, bind, Option.bind_none,
+        Option.bind_eq_some_iff, Option.map_eq_some_iff, Option.filter_eq_some_iff, reduceCtorEq,
+        iff_false]
+      rintro ⟨r, _, ⟨i, z⟩, _, he⟩
+      cases congrArg Prod.fst he
+    | some i =>
+      simp only [sourceEntry, sourceReturn, hk, ↓reduceIte, bind, Option.bind_some,
+        Option.bind_eq_some_iff, Option.map_eq_some_iff, Option.filter_eq_some_iff]
+      constructor
+      · rintro ⟨row, hr, ⟨j, z⟩, ⟨hl, hm⟩, he⟩
+        obtain ⟨he₁, rfl⟩ := Prod.mk.inj he
+        obtain rfl := Option.some.inj he₁
+        exact ⟨row, hr, (inverse _ _ _ _).mp hl, hm⟩
+      · rintro ⟨row, hr, hb, hm⟩
+        exact ⟨row, hr, (i, y), ⟨(inverse _ _ _ _).mpr hb, hm⟩, rfl⟩
+  · have hd := D.directSourceEntry_eq_true_iff p τ rounds N M d P σ (x := x) (y := y)
+    cases he : D.directSourceEntry p τ rounds N M d P σ x with
+    | mk b z =>
+      cases hr : D.directSourceReturn p τ rounds N M d P σ y with
+      | mk c v =>
+        cases b <;> cases c <;> cases incoming <;>
+          simp_all [sourceEntry, sourceReturn]
+
+section SourceSpace
+
+variable {α : Type} {enc : α ↪ List Bool} {B : α → ℕ} {D : α → Desc m}
+  {τ : α → RowTaskData m} {M d P x y roof : α → ℕ} {σ : α → EnvData 3}
+
+/-- Check direct source entry in the common register budget. -/
+theorem budget_directSourceEntry (p : EstimatorParams) (rounds N : ℕ)
+    (hD : ComputableInSpace D enc encDesc B) (hτ : ComputableInSpace τ enc encRowTaskData B)
+    (hM : ComputableInSpace M enc encNat B) (hd : ComputableInSpace d enc encNat B) (hs : d ≼ B)
+    (hP : ComputableInSpace P enc encNat B) (hσ : ComputableInSpace σ enc (encEnvData 3) B)
+    (hx : ComputableInSpace x enc encNat B) (hroof : ComputableInSpace roof enc encNat B) :
+    ComputableInSpace (fun a =>
+      (D a).directSourceEntry {p with roof := roof a} (τ a)
+        rounds N (M a) (d a) (P a) (σ a) (x a)) enc encCopyMove B :=
+  budget_iteProp (budget_natLt hx hP)
+    (budget_ite (budget_optionIsSome (budget_copySymbol false hD))
+      (budget_copyVisitEntry p rounds N hD hτ hM hd hs hP hσ hx hroof)
+      (budget_prod (budget_optionIsSome
+        (budget_singleVisitCall p rounds N hD hτ hM hd hs hP hσ hx hroof)) hx))
+    (budget_prod (budget_const false) hx)
+
+/-- Reconstruct and check a direct source inverse in the common register budget. -/
+theorem budget_directSourceReturn (p : EstimatorParams) (rounds N : ℕ)
+    (hD : ComputableInSpace D enc encDesc B) (hτ : ComputableInSpace τ enc encRowTaskData B)
+    (hM : ComputableInSpace M enc encNat B) (hd : ComputableInSpace d enc encNat B) (hs : d ≼ B)
+    (hP : ComputableInSpace P enc encNat B) (hσ : ComputableInSpace σ enc (encEnvData 3) B)
+    (hy : ComputableInSpace y enc encNat B) (hroof : ComputableInSpace roof enc encNat B) :
+    ComputableInSpace (fun a =>
+      (D a).directSourceReturn {p with roof := roof a} (τ a)
+        rounds N (M a) (d a) (P a) (σ a) (y a)) enc encCopyMove B := by
+  let hx := budget_copyVisitRestore hD hP hy
+  let he := budget_directSourceEntry p rounds N hD hτ hM hd hs hP hσ hx hroof
+  exact (budget_ite (budget_boolAnd he.fst' (budget_natEq he.snd' hy))
+    (budget_prod (budget_const (encB := encBool) true) hx)
+    (budget_prod (budget_const false) hy)).of_enc_eq fun a => by
+      simp only [directSourceReturn, decide_eq_true_eq, Bool.and_eq_true, beq_iff_eq]
+
+/-- Check the source and midpoint of a paired move without running either row lookup. -/
+theorem budget_pairedSourcePass (p : EstimatorParams) {row : α → RowCallData m}
+    (hD : ComputableInSpace D enc encDesc B) (hτ : ComputableInSpace τ enc encRowTaskData B)
+    (hM : ComputableInSpace M enc encNat B) (hd : ComputableInSpace d enc encNat B) (hs : d ≼ B)
+    (hP : ComputableInSpace P enc encNat B) (hσ : ComputableInSpace σ enc (encEnvData 3) B)
+    (hrow : ComputableInSpace row enc encRowCallData B)
+    (hx : ComputableInSpace x enc encNat B) (hy : ComputableInSpace y enc encNat B)
+    (hroof : ComputableInSpace roof enc encNat B) :
+    ComputableInSpace (fun a => (D a).pairedSourcePass {p with roof := roof a} (τ a) (M a)
+      (d a) (P a) (σ a) (row a) (x a) (y a)) enc encBool B :=
+  budget_boolAnd (budget_boolAnd (budget_natLt hx hP)
+    (budget_productVisitSource p hD hτ hM hd hs hP hσ hx hroof))
+    (budget_acceptsMidpoint hrow hP hy)
+
+end SourceSpace
+
 
 end Desc
 
