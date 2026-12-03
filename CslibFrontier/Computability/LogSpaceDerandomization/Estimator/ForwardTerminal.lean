@@ -114,7 +114,8 @@ in its producing group. The comparison requests validity and individual catalyti
   The scored source tally reuses the same indexed traversal and counts only starts
   whose prescribed score rounds to its queried word.
   `SourceTour.retainedGraph_sound` preserves reversibility when each inner source is
-  checked against its parent's requested retained ordinal.
+  checked against its parent's requested retained ordinal. `SourceTour.budget_childOrdinalCheck`
+  recovers that inner address using the existing replay budget.
   `SourceTour.pairedReply_runsTo` connects the decoded product address and lower row
   to the matching-port controller, and `SourceTour.budget_pairedReply` bounds its callbacks.
   `SourceTour.PairedStack.child_charge` pays for the actual suspended product frame
@@ -7520,6 +7521,44 @@ private def focus (o : ExactOrigin) (d : ℕ) : Option (TerminalFrame × Context
   let owner ← TerminalFrame.replay p rounds N root (o.stack.drop (d + 1))
   some (f, owner)
 
+private abbrev encFocusedRecord (m : ℕ) := encPair encTerminalFrame (encContext (m := m))
+
+private theorem budget_focus {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
+    (p : EstimatorParams) (rounds N depth : ℕ) {root : X → Context m}
+    {o : X → ExactOrigin} {d : X → ℕ}
+    (hc : ComputableInSpace root e encContext B)
+    (ho : ComputableInSpace o e encExactOrigin B)
+    (hd : ComputableInSpace d e encNat B)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ a, (root a).ValidEnvironment) (hgroup : ∀ a, (root a).ValidGroup)
+    (hkind : ∀ a, ∀ r ∈ (root a).row, r.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun x => focus p rounds N (root x) (o x) (d x)) e
+      (encOption (encFocusedRecord m)) B := by
+  have hs := encExactOrigin_stack_budget ho
+  have suffix := budget_comp_linear (listDrop encTerminalFrame) (budget_prod hs hd)
+  have record := budget_headD ⟨0, 0⟩ suffix
+  have parent := TerminalFrame.replay_inSpace p rounds N depth hc (budget_tail suffix)
+    hN hdepth henv hgroup hkind
+  have c := budget_optionGetD ⟨0, 0, none⟩ parent
+  have good := budget_boolAnd (budget_boolNot (budget_isEmpty suffix)) (budget_optionIsSome parent)
+  have pack := budget_optionSome (budget_prod record c)
+  refine (budget_ite good pack (budget_const none)).of_enc_eq ?_
+  intro x
+  have hl : ((o x).stack.drop (d x)).head? = (o x).stack[d x]? := by
+    rw [List.head?_eq_getElem?, List.getElem?_drop, Nat.add_zero]
+  have ht := List.drop_drop (i := 1) (j := d x) (l := (o x).stack)
+  cases hs' : (o x).stack.drop (d x) with
+  | nil =>
+    have hf : (o x).stack[d x]? = none := hl.symm.trans (by rw [hs']; rfl)
+    simp [focus, hf]
+  | cons f fs =>
+    have hf : (o x).stack[d x]? = some f := by simpa [hs'] using hl.symm
+    have htail : (o x).stack.drop (d x + 1) = fs := by
+      rw [← ht, hs']
+      rfl
+    cases hc' : TerminalFrame.replay p rounds N (root x) fs <;>
+      simp [focus, hf, htail, hc']
+
 private theorem focus_bound {o : ExactOrigin} {d : ℕ}
     (h : (focus p rounds N root o d).isSome) : d < o.stack.length := by
   cases hs : o.stack[d]? with
@@ -7857,36 +7896,22 @@ theorem budget_replayPaired {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
     (hkind : ∀ a, ∀ r ∈ (root a).row, r.task.kind.depth rounds ≤ depth) :
     ComputableInSpace (fun x => replayPaired p rounds N (root x) (o x) (d x)) e
       (encOption encPairedReplay) B := by
-  have hs := encExactOrigin_stack_budget ho
-  have suffix := budget_comp_linear (listDrop encTerminalFrame) (budget_prod hs hd)
-  have record := budget_headD ⟨0, 0⟩ suffix
-  have parent := TerminalFrame.replay_inSpace p rounds N depth hc (budget_tail suffix)
-    hN hdepth henv hgroup hkind
-  have c := budget_optionGetD ⟨0, 0, none⟩ parent
-  have read := TerminalFrame.budget_sourceFirstRead p rounds N record c
-  have good := budget_boolAnd (budget_boolNot (budget_isEmpty suffix))
-    (budget_boolAnd (budget_optionIsSome parent) (budget_optionIsSome read))
-  refine (budget_ite good (budget_optionSome
-    (encPairedReplay_mk_budget record c (budget_optionGetD (emptyRowCall m) read)))
-    (budget_const none)).of_enc_eq ?_
+  let ef := encFocusedRecord m
+  have hf := budget_focus p rounds N depth hc ho hd hN hdepth henv hgroup hkind
+  let fr := fst encTerminalFrame (encContext (m := m))
+  let ctx := snd encTerminalFrame (encContext (m := m))
+  have read := TerminalFrame.budget_sourceFirstRead p rounds N fr ctx
+  have pair := budget_optionSome
+    (encPairedReplay_mk_budget fr ctx (budget_optionGetD (emptyRowCall m) read))
+  have pack := budget_ite (budget_optionIsSome read) pair (budget_const none)
+  refine (budget_comp_linear (optionElim (encA := ef) none pack) hf).of_enc_eq ?_
   intro x
-  have hl : ((o x).stack.drop (d x)).head? = (o x).stack[d x]? := by
-    rw [List.head?_eq_getElem?, List.getElem?_drop, Nat.add_zero]
-  have ht := List.drop_drop (i := 1) (j := d x) (l := (o x).stack)
-  cases hs' : (o x).stack.drop (d x) with
-  | nil =>
-    have hf : (o x).stack[d x]? = none := hl.symm.trans (by rw [hs']; rfl)
-    simp [replayPaired, focus, hf]
-  | cons f fs =>
-    have hf : (o x).stack[d x]? = some f := by simpa [hs'] using hl.symm
-    have htail : (o x).stack.drop (d x + 1) = fs := by
-      rw [← ht, hs']
-      rfl
-    cases hc' : TerminalFrame.replay p rounds N (root x) fs with
-    | none => simp [replayPaired, focus, hf, htail, hc']
-    | some c =>
-      cases hr : f.sourceFirstRead p rounds N c <;>
-        simp [replayPaired, focus, hf, htail, hc', hr]
+  unfold replayPaired
+  cases h : focus p rounds N (root x) (o x) (d x) with
+  | none => rfl
+  | some z =>
+    obtain ⟨f, c⟩ := z
+    cases hread : f.sourceFirstRead p rounds N c <;> simp [hread]
 
 private theorem origin_length_le {o : ExactOrigin} (ho : LegalMotion (.source o)) :
     o.stack.length ≤ TerminalFrame.stackClock p rounds N root [] := by
@@ -8076,19 +8101,79 @@ private def checkChildOrdinal (read : Context m → TerminalFrame → ℕ → Op
     (x : ℕ) (f : TerminalFrame) (owner : Context m) : Bool :=
   owner.query.any fun q => read owner f x == some q.ordinal
 
-/-- At each inner source, check the selected descriptor against the requested retained
-ordinal in its replayed row. The outer source is classified separately because it has
-no parent port. The reader receives the live source cursor in either direction. -/
-def matchesChild (read : Context m → TerminalFrame → ℕ → Option ℕ) : ℕ × Node K → Bool
-  | (x, .source o (_ :: ts)) =>
+/-- Tag either a decision that needs no ordinal read or a terminal record followed by
+its replayed owner. The owner carries the ordinal requested by the parent. -/
+abbrev encChildOrdinalCheck (m : ℕ) :=
+  encSum encBool (encPair encTerminalFrame (encContext (m := m)))
+
+/-- Reconstruct the inner descriptor and its owner before any read of the live cursor.
+Outer source edges are left for exposure. Malformed token lists and failed replays reject. -/
+def childOrdinalCheck : Node K → Bool ⊕ (TerminalFrame × Context m)
+  | .source o (_ :: ts) =>
     if ts.length + 1 < o.stack.length then
-      (focus p rounds N root o ts.length).any fun (f, owner) => checkChildOrdinal read x f owner
-    else ts.length + 1 == o.stack.length
-  | (_, .source _ []) => false
-  | (x, .motion (.source o)) =>
-    if o.stack.isEmpty then true else
-      (TerminalFrame.replay p rounds N root o.stack).any (checkChildOrdinal read x o.leaf)
-  | (_, .motion _) => true
+      (focus p rounds N root o ts.length).elim (.inl false) .inr
+    else .inl (ts.length + 1 == o.stack.length)
+  | .source _ [] => .inl false
+  | .motion (.source o) =>
+    if o.stack.isEmpty then .inl true else
+      (TerminalFrame.replay p rounds N root o.stack).elim (.inl false) fun c => .inr (o.leaf, c)
+  | .motion _ => .inl true
+
+/-- Every child-ordinal read is in the scope of at least one enclosing terminal
+descent. Its owner is obtained by replaying precisely that enclosing suffix. -/
+theorem childOrdinalCheck_scope {k : Node K} {f : TerminalFrame} {owner : Context m}
+    (h : childOrdinalCheck p rounds N root k = .inr (f, owner)) :
+    ∃ frames : List TerminalFrame, frames ≠ [] ∧
+      TerminalFrame.replay p rounds N root frames = some owner := by
+  cases k with
+  | source o ts =>
+    cases ts with
+    | nil => cases h
+    | cons t ts =>
+      by_cases hl : ts.length + 1 < o.stack.length
+      · simp only [childOrdinalCheck, hl, ↓reduceIte] at h
+        cases hh : focus p rounds N root o ts.length with
+        | none => simp [hh] at h
+        | some z =>
+          have hz : z = (f, owner) := by simpa only [hh, Option.elim_some, Sum.inr.injEq] using h
+          subst z
+          obtain ⟨record, _, hc⟩ := Option.bind_eq_some_iff.mp hh
+          obtain ⟨c, hc, he⟩ := Option.bind_eq_some_iff.mp hc
+          have hr : c = owner := congrArg Prod.snd (Option.some.inj he)
+          exact ⟨o.stack.drop (ts.length + 1), by simpa using hl, hr ▸ hc⟩
+      · simp [childOrdinalCheck, hl] at h
+  | motion node =>
+    cases node with
+    | arrived | complete => cases h
+    | source o =>
+      cases hstack : o.stack with
+      | nil => simp [childOrdinalCheck, hstack] at h
+      | cons t ts =>
+        cases hr : TerminalFrame.replay p rounds N root (t :: ts) with
+        | none => simp [childOrdinalCheck, hstack, hr] at h
+        | some c =>
+          have hpair : (o.leaf, c) = (f, owner) := by
+            simpa [childOrdinalCheck, hstack, hr] using h
+          have he : c = owner := congrArg Prod.snd hpair
+          exact ⟨t :: ts, List.cons_ne_nil _ _, he ▸ hr⟩
+
+/-- An ordinal check enters a strictly smaller clock before selecting the descriptor.
+The enclosing records account for at least one unit of the decrease. -/
+theorem childOrdinalCheck_clock_lt {k : Node K} {f : TerminalFrame} {owner : Context m}
+    (h : childOrdinalCheck p rounds N root k = .inr (f, owner)) :
+    (owner.query.getD ⟨0, 0, 0⟩).budget < (root.query.getD ⟨0, 0, 0⟩).budget := by
+  obtain ⟨frames, hn, hr⟩ := childOrdinalCheck_scope p rounds N root h
+  have hc := replay_length_le p rounds N root hr
+  have hp := List.length_pos_iff.mpr hn
+  omega
+
+/-- At each inner source, check the selected descriptor against the requested retained
+ordinal in its replayed row. The same check uses the live source cursor in either
+direction and skips the outer edge, which has no parent port. -/
+def matchesChild (read : Context m → TerminalFrame → ℕ → Option ℕ)
+    (u : ℕ × Node K) : Bool :=
+  (childOrdinalCheck p rounds N root u.2).elim id fun (f, owner) =>
+    checkChildOrdinal read u.1 f owner
 
 /-- The source graph with child selections restricted to their retained representatives.
 The outer source still needs its exposure test before it can count as a port. -/
@@ -8456,6 +8541,74 @@ private theorem sourcePart_inSpace (K : ℕ) :
   cases k with
   | motion k => cases k <;> rfl
   | source => rfl
+
+/-- Preparing the child-ordinal read uses the existing replay budget. The subject
+descriptor and owner come from the address, while the cursor is available to the reader
+as shared state. -/
+theorem budget_childOrdinalCheck {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
+    (p : EstimatorParams) (rounds N depth : ℕ) {root : X → Context m}
+    {k : X → Node K}
+    (hc : ComputableInSpace root e encContext B)
+    (hk : ComputableInSpace k e (encNode K) B)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ a, (root a).ValidEnvironment) (hgroup : ∀ a, (root a).ValidGroup)
+    (hkind : ∀ a, ∀ r ∈ (root a).row, r.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun x => childOrdinalCheck p rounds N (root x) (k x)) e
+      (encChildOrdinalCheck m) B := by
+  let ef := encFocusedRecord m
+  let out := encChildOrdinalCheck m
+  let reject : Bool ⊕ (TerminalFrame × Context m) := .inl false
+  let allow : Bool ⊕ (TerminalFrame × Context m) := .inl true
+  let hno := budget_const (encB := out) (encIn := e) (Bs := B) reject
+  let hyes := budget_const (encB := out) (encIn := e) (Bs := B) allow
+  let hmotion := budget_comp_linear (encNode_motion_field0?_inSpace K) hk
+  let hm := budget_optionGetD (.complete []) hmotion
+  let hsource := budget_comp_linear TerminalTour.encNode_source_field0?_inSpace hm
+  let fallback : ExactOrigin := ⟨[], ⟨0, 0⟩⟩
+  let ho := budget_optionGetD fallback hsource
+  let hs := encExactOrigin_stack_budget ho
+  have hparent := TerminalFrame.replay_inSpace p rounds N depth hc hs
+    hN hdepth henv hgroup hkind
+  have hleaf := budget_ite (budget_optionIsSome hparent)
+    (budget_sumInr (encB := encBool) (budget_prod (encExactOrigin_leaf_budget ho)
+      (budget_optionGetD ⟨0, 0, none⟩ hparent))) hno
+  have hmotionCheck := budget_ite (budget_optionIsSome hsource)
+    (budget_ite (budget_isEmpty hs) hyes hleaf) hyes
+  let hrecord := budget_comp_linear (encNode_source_field0?_inSpace K) hk
+  let hnested := budget_optionGetD fallback hrecord
+  let ht := budget_optionGetD [] (budget_comp_linear (encNode_source_field1?_inSpace K) hk)
+  let hlen := budget_length ht
+  let hframes := budget_length (encExactOrigin_stack_budget hnested)
+  have hfocus := budget_focus p rounds N depth hc hnested (budget_natSub hlen (budget_const 1))
+    hN hdepth henv hgroup hkind
+  have hinner := budget_comp_linear (optionElim (encE := out) reject
+    (budget_sumInr (encB := encBool) (budget_id (enc := ef) (.refl _)))) hfocus
+  let hout := budget_sumInl (encC := ef) (budget_natEq hlen hframes)
+  have hsourceCheck := budget_ite (budget_isEmpty ht) hno
+    (budget_ite (budget_natLt hlen hframes) hinner hout)
+  refine (budget_ite (budget_optionIsSome hmotion) hmotionCheck hsourceCheck).of_enc_eq ?_
+  intro x
+  cases k x with
+  | motion node =>
+    cases node with
+    | source o =>
+      let replay := TerminalFrame.replay p rounds N (root x) o.stack
+      change out (if o.stack.isEmpty then allow else replay.elim reject fun c => .inr (o.leaf, c)) =
+        out (if o.stack.isEmpty then allow else if replay.isSome
+          then .inr (o.leaf, replay.getD ⟨0, 0, none⟩) else reject)
+      split
+      · rfl
+      · cases replay <;> rfl
+    | complete | arrived => rfl
+  | source o ts =>
+    cases ts with
+    | nil => rfl
+    | cons t ts =>
+      simp only [childOrdinalCheck, encNode_motion_field0?.eq_2, Option.isSome_none,
+        Bool.false_eq_true, ↓reduceIte, encNode_source_field1?.eq_2, encNode_source_field0?.eq_2,
+        Option.getD_some, List.isEmpty_cons, List.length_cons, Nat.add_sub_cancel,
+        decide_eq_true_eq, beq_eq_decide]
+      rfl
 
 /-- The producing descriptor of a completely recovered source. The enclosing records are
 innermost first, so an enclosing descriptor takes precedence over the exact leaf. -/

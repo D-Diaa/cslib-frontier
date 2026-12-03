@@ -1748,6 +1748,12 @@ example :
       if c.query.map KeptVisitInput.budget = some 3 ∧ f = inner ∧ x = 0
       then some retained else none
     let check retained := SourceTour.matchesChild p 3 2 root (read retained)
+    let address (k : SourceTour.Node 3) :=
+      (SourceTour.childOrdinalCheck p 3 2 root k).elim (fun _ => none)
+        fun (f, c) => c.query.map fun q => (f, q.budget, q.ordinal)
     check 1 (0, recovered) = true ∧ check 0 (0, recovered) = false ∧
-      check 1 (1, recovered) = false ∧ check 1 (0, .source o []) = false := by
+      check 1 (1, recovered) = false ∧ check 1 (0, .source o []) = false ∧
+      address recovered = some (inner, 3, 1) ∧
+      address (SourceTour.atSource { o with stack := [outer] } []) = some (o.leaf, 3, 1) ∧
+      address (SourceTour.atSource o []) = none := by
   decide
