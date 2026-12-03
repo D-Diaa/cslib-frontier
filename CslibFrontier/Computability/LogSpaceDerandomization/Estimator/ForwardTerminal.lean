@@ -15410,6 +15410,30 @@ theorem system_contribution_asks (l N rate : ℕ) (call : Call) (a : α)
   simp [contributionAsk, ContributionInput.compare, ContributionInput.summandCandidate,
     q, Row.contributionInput, Parameters.position, hr, hsel, newIndex]
 
+private theorem run_contributionController {S : Type} (m l K N rate : ℕ)
+    (i : Parameters m K) (oracle : Route K → S → Reply K × S) (state : S)
+    (hvalid : (i.forward.context.row.isSome && i.call.isSome) = true)
+    (hguard : i.row.acceptsContribution l K N rate i.position = true) :
+    ((contributionController m l K N rate).script i).run oracle state =
+      let q := i.row.contributionInput N rate i.selected.signal i.position
+      let result := ((contributionProc K).script q).run (fun r => oracle (.inl r)) state
+      (.inr result.1, result.2) := by
+  let scheduled := scheduledContributionProc l K N rate Parameters.row Parameters.position
+    (fun i => i.selected.signal) (budget_parameterRow m K) (budget_parameterPosition m K)
+    (encCall_signal_budget (budget_parameterSelected m K))
+  let guarded := scheduled.guard zeroDig (budget_parameterValid m K)
+  let ask (r : Request K ⊕ Option (Bool × ℕ)) : Route K := .inl r
+  simp only [contributionController, Proc.script_map, Script.run_bind]
+  change (let result := ((guarded.script i).mapAsk ask).run oracle state
+    ((.inr result.1 : Reply K), result.2)) = _
+  rw [Proc.run_mapAsk ask _ (fun _ _ => rfl)]
+  dsimp only [guarded]
+  rw [Proc.run_guard]
+  simp only [hvalid, ↓reduceIte, scheduled, scheduledContributionProc]
+  rw [Proc.run_guard]
+  simp only [hguard, ↓reduceIte, Proc.script_comap]
+  rfl
+
 /-- A suspended contribution charges its encoded frame, stack delimiter and twice the child
 request length to the incoming request and the current row's slack. Its child is the candidate
 equality for this descriptor or a multiplication request. A multiplication request carrying a
@@ -15432,7 +15456,7 @@ private theorem system_contribution_call_charge (l N rate : ℕ) :
             CandidateRow.oldLen (NormalizedMoments.compatibleCapacity K (groups r.query.budget))
               r.query.producingGroup + call.descriptor))))) ∨
           ∃ op, req = .inl (.inr op) ∧
-            ∀ b t, op = some (b, t) →
+            ∀ b t, op = some (b, t) → t ≤ call.place + 20 ∧
               legalOperand l N rate (sys.par ((req, saved :: waiting), a)) = true) := by
   let sys := system P l N rate read hread
   let k := contributionKind P (hread := hread) l N rate
@@ -15493,6 +15517,7 @@ private theorem system_contribution_call_charge (l N rate : ℕ) :
           have hplace : q.term.place ≤ call.place := by
             simp [q, Row.contributionInput, Parameters.position, hsel]
           have ht' := (hb b t rfl).trans (Nat.add_le_add_right hplace 20)
+          refine ⟨ht', ?_⟩
           change (arg.forward.context.row.isSome && arg.call.isSome &&
             arg.row.acceptsContribution l K N rate arg.position &&
             decide (t ≤ arg.selected.place + 20)) = true
@@ -19441,6 +19466,143 @@ private theorem value_eq_of_restoring_answers
   | none => simp only [Option.map_none, Option.elim_none]
   | some reply =>
     simpa only [h, Option.map_some, Option.elim_some] using hread hs
+
+open Classical in
+/-- The shared evaluator reads a numbered descriptor contribution at the selected raw
+candidate. The comparison runs only for a matching signal. A failed comparison gives
+zero, and a successful one uses the signed product of the addressed coefficient and value.
+All replies preserve the cursor and catalytic memory. -/
+theorem system_contribution_value (rate : ℕ) {a : α} {ι : Type}
+    (call : Call) (candidates : ℕ → Option ι) (coefficient value : ℕ → Dig)
+    (r : Row m) (state : ℕ × VertexMemory)
+    (hvalid : r.query.validCandidate m l K N = true)
+    (hdescriptor : call.descriptor < descCount m l N r.slack)
+    (hplace : call.place ≤ rate * r.slack) :
+    let sys := system (P) l N rate readOperand hoperand
+    let route : Route K := .inr (.inl call)
+    let D := Desc.ofNat m N r.slack call.descriptor
+    let n := NormalizedMoments.compatibleCapacity K (groups r.query.budget)
+    let j := CandidateRow.oldLen n r.query.producingGroup + call.descriptor
+    let compare : Route K := .inl (.inl (.candidate (some (.inr (r.query.ordinal, j)))))
+    let same := decide (candidates r.query.ordinal ≠ none ∧
+      candidates r.query.ordinal = candidates j)
+    ∀ (A : sys.Meaning a) (waiting : List sys.Frame),
+      let i := sys.par ((route, waiting), a)
+      A.Inv state → A.Occurs i → i.forward.context.row = some r →
+      (call.signal = D.kind.signal → ∀ stack : List sys.Frame,
+        let child := sys.par ((compare, stack), a)
+        A.Occurs child → child.forward.context.row = some r →
+        A.value child state = (.inl (.inr (.inr same)), state)) →
+      (call.signal = D.kind.signal → same → ∀ bit t, t ≤ call.place + 20 →
+        ∀ stack : List sys.Frame,
+          let trace : Route K × List sys.Frame := (.inl (.inr (some (bit, t))), stack)
+          let child := sys.par (trace, a)
+          A.Occurs child → child.forward.context.row = some r → child.call = some call →
+          sys.leaf ((trace, state), a) = (.inr (if bit then value t else coefficient t), state)) →
+      A.value i state = (.inr (descriptorTermDigit
+        ⟨decide (call.signal = D.kind.signal) && same, D.negativeTerm r.task.frame.a r.slack,
+          call.place⟩ coefficient value), state) := by
+  intro sys route D n j compare same A waiting i hstate hi hrow hcompare hdigit
+  let tag := contributionKind (P) (hread := hoperand) l N rate
+  have hk : A.kind i = some tag := (A.kind_eq route waiting hi.1).symm.trans rfl
+  have hr : i.row = r := by simp [Parameters.row, hrow]
+  have hcall : i.call = some call := rfl
+  have hselected : i.selected = call := by simp [Parameters.selected, hcall]
+  have howner : (i.forward.context.row.isSome && i.call.isSome) = true := by simp [hrow, hcall]
+  let pos : RowInputContext :=
+    ⟨r.query.budget, r.query.producingGroup, call.place, .descriptor, call.descriptor⟩
+  have hp : i.position = pos := by simp only [Parameters.position, hr, hselected, pos]
+  have hplace' : call.place ≤ rate * r.query.slack := hplace
+  have hdescriptor' : call.descriptor < descCount m l N r.query.slack := hdescriptor
+  have hg : i.row.acceptsContribution l K N rate i.position = true := by
+    rw [hr, hp]
+    simp [Row.acceptsContribution, pos, hvalid, hdescriptor', hplace']
+  let q := r.contributionInput N rate call.signal pos
+  have hq : i.row.contributionInput N rate i.selected.signal i.position = q := by
+    rw [hr, hp, hselected]
+  have hterm : q.term =
+      ⟨decide (call.signal = D.kind.signal), D.negativeTerm r.task.frame.a r.slack,
+        call.place⟩ := by
+    simp only [q, pos, D, Row.contributionInput, Nat.min_eq_left hplace']
+    rfl
+  let answer : Route K → Option (Reply K)
+    | .inl (.inl _) =>
+      if call.signal = D.kind.signal then some (.inl (.inr (.inr same))) else none
+    | .inl (.inr none) => some (.inr zeroDig)
+    | .inl (.inr (some (bit, t))) =>
+      if call.signal = D.kind.signal ∧ same then
+        some (.inr (if bit then value t else coefficient t)) else none
+    | _ => none
+  let model := oracleWithRestoringAnswers state (fun req => A.value (A.step i req)) answer
+  let modelTerm := fun req => model (.inl req)
+  have hc : (contributionProc K).raw.RunsTo q modelTerm ((contributionProc K).start q, none) state
+      (descriptorTermDigit {q.term with enabled := q.term.enabled && same} coefficient value,
+        state) := by
+    apply contribution_runs q same coefficient value modelTerm state
+    · intro he
+      have hmatch : call.signal = D.kind.signal := by simpa only [hterm, decide_eq_true_eq] using he
+      simp [modelTerm, model, oracleWithRestoringAnswers, oracleWithAnswers, answer, hmatch]
+    · intro he hs t ht
+      have hmatch : call.signal = D.kind.signal := by simpa only [hterm, decide_eq_true_eq] using he
+      simp [modelTerm, model, oracleWithRestoringAnswers, oracleWithAnswers, answer, hmatch, hs]
+    · intro he hs t ht
+      have hmatch : call.signal = D.kind.signal := by simpa only [hterm, decide_eq_true_eq] using he
+      simp [modelTerm, model, oracleWithRestoringAnswers, oracleWithAnswers, answer, hmatch, hs]
+    · intros
+      simp [modelTerm, model, oracleWithRestoringAnswers, oracleWithAnswers, answer]
+  have hf := ((contributionProc K).runsTo_raw q modelTerm state).unique hc
+  let proc := contributionController m l K N rate
+  have heval : (proc.script i).run model state = (.inr (descriptorTermDigit
+      ⟨decide (call.signal = D.kind.signal) && same, D.negativeTerm r.task.frame.a r.slack,
+        call.place⟩ coefficient value), state) := by
+    rw [show (proc.script i).run model state = _ from
+      run_contributionController m l K N rate i model state howner hg]
+    dsimp only
+    rw [hq]
+    change (let result := ((contributionProc K).script q).run modelTerm state
+      ((.inr result.1 : Reply K), result.2)) = _
+    rw [hf, hterm]
+  have hrun := proc.runsTo_raw i model state
+  rw [heval] at hrun
+  refine value_eq_of_restoring_answers (m := m) (K := K) A answer hi hk hstate hrun ?_
+  intro z req hs
+  obtain ⟨he, hchild⟩ := saved_child_occurs (m := m) (K := K) A hi hk hs
+  rw [he]
+  obtain ⟨row, hrow', _, _, target⟩ :=
+    (system_contribution_call_charge (P) (hread := hoperand) l N rate).choose_spec hs
+  have erow : row = r := Option.some.inj (hrow'.symm.trans hrow)
+  subst row
+  let saved : sys.Frame := (route, some ⟨tag, z⟩)
+  rcases target with h | ⟨op, rfl, hlegal⟩
+  · have eq : req = compare := h
+    subst req
+    change (answer compare).elim True _
+    by_cases hmatch : call.signal = D.kind.signal
+    · have htarget :
+          (sys.par ((compare, saved :: waiting), a)).forward.context.row = some r := hrow
+      exact (by simpa only [answer, compare, hmatch, ↓reduceIte, Option.elim_some]
+        using hcompare hmatch (saved :: waiting) hchild htarget)
+    · simp [answer, compare, hmatch]
+  · let child := sys.par ((.inl (.inr op), saved :: waiting), a)
+    have hkind : sys.kind (.inl (.inr op)) = none := rfl
+    have leaf : A.value child state =
+        sys.leaf (((.inl (.inr op), saved :: waiting), state), a) :=
+      (A.value_leaf ((A.kind_eq _ _ hchild.1).symm.trans hkind) state).trans
+        (A.leaf_eq _ _ state hchild.1 hkind hstate).symm
+    cases op with
+    | none =>
+      simp only [answer, Option.elim_some]
+      rw [leaf]
+      rfl
+    | some bt =>
+      obtain ⟨bit, t⟩ := bt
+      by_cases hmatch : call.signal = D.kind.signal ∧ same
+      · have ht := (hlegal bit t rfl).1
+        have htarget : child.forward.context.row = some r := hrow
+        simp only [answer, hmatch, ↓reduceIte]
+        rw [leaf]
+        exact hdigit hmatch.1 hmatch.2 bit t ht (saved :: waiting) hchild htarget rfl
+      · simp [answer, hmatch]
 
 private theorem forward_noop_value (rate : ℕ) {a : α} (q : Request K)
     (hkind : ForwardTerminal.kind m q = none) (hexact : exactMode m q = none)
