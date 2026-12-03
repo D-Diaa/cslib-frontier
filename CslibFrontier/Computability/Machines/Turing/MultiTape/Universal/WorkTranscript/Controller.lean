@@ -202,30 +202,141 @@ public theorem LookupAppendTapes.standard_readFrame (s f r : ℕ) :
     Set.range layout.request ∪ Set.range layout.flag ∪ Set.range layout.row ∪
     Set.range layout.writer
 
-/-- The state key, sample and writer are separate from the shared response.
-The writer and state destination are also disjoint. -/
-@[expose] public def LookupAppendTapes.RepeatSeparate {K s f r : ℕ}
-    (l : LookupAppendTapes K s f r) : Prop :=
-  l.key 1 ≠ l.request 2 ∧ l.sample 1 ≠ l.request 2 ∧
-    (∀ i, l.writer i ≠ l.request 2) ∧ ∀ i, l.key 1 ≠ l.writer i
+/-- The only registers updated by sampling, lookup, and conditional row writing. -/
+@[expose] public def LookupAppendTapes.writes {K s f r : ℕ}
+    (layout : LookupAppendTapes K s f r) : List (Fin K) :=
+  [layout.sample 0, layout.sample 1, layout.key 5, layout.request 2, layout.request 4,
+    layout.flag ((Fin.last f).castAdd 2), layout.writer 0, layout.writer 1]
+
+/-- The selected registers with blank initial words, including both shared fields. -/
+@[expose] public def LookupAppendTapes.blankRegisters {K s f r : ℕ}
+    (l : LookupAppendTapes K s f r) : Set (Fin K) :=
+  {i | (∃ j ≠ 0, j ≠ 1 ∧ l.key j = i) ∨ (∃ j ≠ 1, l.sample j = i) ∨
+    (∃ j ≠ 0, l.request j = i) ∨ i ∈ Set.range l.lookup ∨ i ∈ Set.range l.flag ∨
+    i ∈ Set.range l.row}
+
+/-- Blank lookup ports, like the carry ports, belong to the controller's layout. -/
+public theorem LookupAppendTapes.blankRegisters_subset_registers {K s f r : ℕ}
+    (l : LookupAppendTapes K s f r) {i : Fin K} (hi : i ∈ l.blankRegisters) :
+    i ∈ l.registers := by
+  simp only [blankRegisters, Set.mem_ofPred, Set.mem_range] at hi
+  simp only [registers, Set.mem_union, Set.mem_range]
+  aesop
+
+/-- The persistent words of lookup and append, including the transcript frontier. -/
+@[expose] public def LookupAppendTapes.carryRegisters {K s f r : ℕ}
+    (l : LookupAppendTapes K s f r) : List (Fin K) :=
+  [l.key 0, l.key 1, l.sample 1, l.request 0, l.writer 1]
+
+/-- Every persistent word belongs to the lookup-and-append register assignment. -/
+public theorem LookupAppendTapes.carryRegisters_subset_registers {K s f r : ℕ}
+    (l : LookupAppendTapes K s f r) {i : Fin K} (hi : i ∈ l.carryRegisters) :
+    i ∈ l.registers := by
+  simp only [carryRegisters, List.mem_cons, List.not_mem_nil, or_false] at hi
+  simp only [registers, Set.mem_union, Set.mem_range]
+  aesop
+
+/-- The standard lookup's carry ports are distinct from its blank ports and keep
+the immutable words away from the written registers. -/
+public structure LookupAppendTapes.RepeatSeparate {K s f r : ℕ}
+    (l : LookupAppendTapes K s f r) : Prop where
+  /-- Ports that start blank do not alias any of the carried words. -/
+  blank : ∀ i ∈ l.blankRegisters, i ∉ l.carryRegisters
+  /-- The persistent word slots are pairwise distinct. -/
+  carryNodup : l.carryRegisters.Nodup
+  /-- Refreshing the state does not touch either writer tape. -/
+  stateWriter : ∀ i, l.key 1 ≠ l.writer i
+  /-- The encoded description never changes. -/
+  description : l.key 0 ∉ l.writes
+  /-- The row's unary field width never changes. -/
+  width : l.request 0 ∉ l.writes
+
+/-- The shared response is a temporary field. -/
+public theorem LookupAppendTapes.RepeatSeparate.response {K s f r : ℕ}
+    {l : LookupAppendTapes K s f r} (h : l.RepeatSeparate) : l.request 2 ∉ l.carryRegisters :=
+  h.blank _ (Or.inr (Or.inr (Or.inl ⟨2, by decide, rfl⟩)))
+
+/-- Each carried lookup word is inside the read phase's frame. -/
+public theorem LookupAppendTapes.readFrame_of_mem_carry {K s f r : ℕ}
+    (l : LookupAppendTapes K s f r) {i : Fin K} (hi : i ∈ l.carryRegisters) :
+    l.ReadFrame i := by
+  simp only [carryRegisters, List.mem_cons, List.not_mem_nil, or_false] at hi
+  rcases hi with rfl | rfl | rfl | rfl | rfl
+  · exact Or.inl ⟨0, by decide, rfl⟩
+  · exact Or.inl ⟨1, by decide, rfl⟩
+  · exact Or.inr (Or.inl ⟨1, rfl⟩)
+  · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨0, by decide, rfl⟩)))
+  · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl)))))
 
 /-- The standard register assignment separates the fixed words needed across rounds. -/
 public theorem LookupAppendTapes.standard_repeatSeparate (s f r : ℕ) :
     (LookupAppendTapes.standard s f r).RepeatSeparate := by
-  have inj := (Fin.natAddEmb (m := 18) (s + f + r)).injective
-  refine ⟨fun h => (by decide : (1 : Fin 18) ≠ 8) (inj h),
-    fun h => (by decide : (6 : Fin 18) ≠ 8) (inj h), ?_, ?_⟩
+  let fixed := Fin.natAddEmb (m := 18) (s + f + r)
+  let carry : List (Fin 18) := [0, 1, 6, 9, 14]
+  let l := LookupAppendTapes.standard s f r
+  have carryWord (i) (hi : i ∈ l.carryRegisters) : ∃ j ∈ carry, fixed j = i :=
+    List.mem_map.mp hi
+  have scratchFrame (reg : Fin 3 ↪ Fin 18) (hj : ∀ j, reg j ∉ carry) (j : Fin 18)
+      (hi : j ∈ carry) (k : ℕ) (e : Fin k ↪ Fin (s + f + r)) (i : Fin (k + 3)) :
+      onWordsTapes e reg i ≠ fixed j :=
+    onWordsTapes_avoids e reg j (fun u he => hj u (he.symm ▸ hi)) i
+  have hflag : l.flag ((Fin.last f).castAdd 2) = fixed 12 := onWordsTapes_target _ _
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro i hb hc
+    obtain ⟨j, hj, rfl⟩ := carryWord i hc
+    rcases hb with ⟨k, hk0, hk1, he⟩ | ⟨k, hk, he⟩ | ⟨k, hk, he⟩ |
+      ⟨k, he⟩ | ⟨k, he⟩ | ⟨k, he⟩
+    · have hslot : keySlots k ∈ carry := (fixed.injective he).symm ▸ hj
+      fin_cases k <;> first | exact hk0 rfl | exact hk1 rfl | exact (by decide : _ ∉ carry) hslot
+    · have hslot : sampleSlots k ∈ carry := (fixed.injective he).symm ▸ hj
+      fin_cases k <;> first | exact hk rfl | exact (by decide : _ ∉ carry) hslot
+    · have hslot : requestSlots k ∈ carry := (fixed.injective he).symm ▸ hj
+      fin_cases k <;> first | exact hk rfl | exact (by decide : _ ∉ carry) hslot
+    · exact scratchFrame lookupSlots (by intro u; fin_cases u <;> decide) j hj s _ k he
+    · exact scratchFrame flagSlots (by intro u; fin_cases u <;> decide) j hj f _ k he
+    · exact scratchFrame rowSlots (by intro u; fin_cases u <;> decide) j hj r _ k he
+  · exact (show (carry.map fixed).Nodup from List.Nodup.map fixed.injective (by decide))
   · intro i hi
-    fin_cases i <;> exact (by decide : writerSlots _ ≠ 8) (inj hi)
-  · intro i hi
-    fin_cases i <;> exact (by decide : (1 : Fin 18) ≠ writerSlots _) (inj hi)
+    fin_cases i <;> exact (by decide : (1 : Fin 18) ≠ writerSlots _) (fixed.injective hi)
+  · change l.key 0 ∉ l.writes
+    rw [writes, hflag]
+    change fixed 0 ∉ ([2, 6, 5, 8, 11, 12, 13, 14] : List (Fin 18)).map fixed
+    intro hi
+    obtain ⟨j, hj, he⟩ := List.mem_map.mp hi
+    exact (by decide : (0 : Fin 18) ∉ [2, 6, 5, 8, 11, 12, 13, 14]) ((fixed.injective he) ▸ hj)
+  · change l.request 0 ∉ l.writes
+    rw [writes, hflag]
+    change fixed 9 ∉ ([2, 6, 5, 8, 11, 12, 13, 14] : List (Fin 18)).map fixed
+    intro hi
+    obtain ⟨j, hj, he⟩ := List.mem_map.mp hi
+    exact (by decide : (9 : Fin 18) ∉ [2, 6, 5, 8, 11, 12, 13, 14]) ((fixed.injective he) ▸ hj)
 
 /-- The separation of recurring registers survives a tape embedding. -/
 public theorem LookupAppendTapes.RepeatSeparate.extendTapes {K K' s f r : ℕ}
     {layout : LookupAppendTapes K s f r} (h : layout.RepeatSeparate) (e : Fin K ↪ Fin K') :
-    (layout.extendTapes e).RepeatSeparate :=
-  ⟨e.injective.ne h.1, e.injective.ne h.2.1, fun i => e.injective.ne (h.2.2.1 i),
-    fun i => e.injective.ne (h.2.2.2 i)⟩
+    (layout.extendTapes e).RepeatSeparate := by
+  refine ⟨?_, h.carryNodup.map e.injective, fun i => e.injective.ne (h.stateWriter i), ?_, ?_⟩
+  · intro i hb hc
+    change i ∈ layout.carryRegisters.map e at hc
+    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hc
+    apply h.blank j ?_ hj
+    rcases hb with ⟨k, hk, hk', he⟩ | ⟨k, hk, he⟩ | ⟨k, hk, he⟩ |
+      ⟨k, he⟩ | ⟨k, he⟩ | ⟨k, he⟩
+    · exact Or.inl ⟨k, hk, hk', e.injective he⟩
+    · exact Or.inr (Or.inl ⟨k, hk, e.injective he⟩)
+    · exact Or.inr (Or.inr (Or.inl ⟨k, hk, e.injective he⟩))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨k, e.injective he⟩)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨k, e.injective he⟩))))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨k, e.injective he⟩))))
+  · exact fun hi => h.description ((List.mem_map_of_injective e.injective).mp hi)
+  · exact fun hi => h.width ((List.mem_map_of_injective e.injective).mp hi)
+
+/-- A mounted lookup uses a selected tape exactly when the original lookup uses it. -/
+public theorem LookupAppendTapes.mem_registers_extendTapes {K K' s f r : ℕ}
+    (l : LookupAppendTapes K s f r) (e : Fin K ↪ Fin K') (i : Fin K) :
+    e i ∈ (l.extendTapes e).registers ↔ i ∈ l.registers := by
+  simp only [registers, extendTapes, Set.mem_union, Set.mem_range,
+    Function.Embedding.trans_apply, e.injective.eq_iff]
 
 /-- Extending the layout uses only tapes selected by the embedding. -/
 public theorem LookupAppendTapes.registers_extendTapes {K K' s f r : ℕ}
@@ -298,6 +409,41 @@ public structure LookupAppendReady (layout : LookupAppendTapes K s f r) (d : Des
   /-- The tagged encoder's buffers start blank. -/
   row : HoldsRegisterWords layout.row c (fun _ => [])
 
+/-- The four carried lookup words and blank parked buffers prepare the next lookup. -/
+public theorem LookupAppendReady.of_blank (l : LookupAppendTapes K s f r) (d : Desc) (q : ℕ)
+    (saved : List Bool) (c : Cfg K Bool Unit input)
+    (hq : q ≤ descLen d) (hs : saved.length = 2)
+    (hd : c.workTapes (l.key 0) = tapeOfList (eDesc d) ∧ c.workTapePos (l.key 0) = 0)
+    (hk : c.workTapes (l.key 1) = tapeOfList (encUnary q) ∧ c.workTapePos (l.key 1) = 0)
+    (hsaved : c.workTapes (l.sample 1) = tapeOfList saved ∧ c.workTapePos (l.sample 1) = 0)
+    (hwidth : c.workTapes (l.request 0) = tapeOfList (encUnary (descLen d + 2)) ∧
+      c.workTapePos (l.request 0) = 0)
+    (hb : ∀ i ∈ l.blankRegisters, c.workTapes i = tapeOfList [] ∧ c.workTapePos i = 0) :
+    LookupAppendReady l d q saved c := by
+  have key (j) (h0 : j ≠ 0) (h1 : j ≠ 1) := hb (l.key j) (Or.inl ⟨j, h0, h1, rfl⟩)
+  have sample (j) (h : j ≠ 1) := hb (l.sample j) (Or.inr (Or.inl ⟨j, h, rfl⟩))
+  have request (j) (h : j ≠ 0) := hb (l.request j) (Or.inr (Or.inr (Or.inl ⟨j, h, rfl⟩)))
+  have lookup (j) := hb (l.lookup j) (Or.inr (Or.inr (Or.inr (Or.inl ⟨j, rfl⟩))))
+  have flag (j) := hb (l.flag j) (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨j, rfl⟩)))))
+  have row (j) := hb (l.row j) (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨j, rfl⟩)))))
+  refine ⟨hq, hs, ?_, ?_, ⟨?_, ?_⟩, ⟨fun j => (lookup j).1, fun j => (lookup j).2⟩,
+    ?_, ?_, ⟨fun j => (flag j).1, fun j => (flag j).2⟩,
+    ⟨fun j => (row j).1, fun j => (row j).2⟩⟩
+  · intro j hj
+    fin_cases j <;> first | exact hd.1 | exact hk.1 | exact (hj rfl).elim |
+      exact (key _ (by decide) (by decide)).1
+  · intro j
+    fin_cases j <;> first | exact hd.2 | exact hk.2 | exact (key _ (by decide) (by decide)).2
+  · intro j
+    fin_cases j <;> first | exact hsaved.1 | exact (sample _ (by decide)).1
+  · intro j
+    fin_cases j <;> first | exact hsaved.2 | exact (sample _ (by decide)).2
+  · intro j h1 h2
+    fin_cases j <;> first | exact hwidth.1 | exact (h1 rfl).elim | exact (h2 rfl).elim |
+      exact (request _ (by decide)).1
+  · intro j
+    fin_cases j <;> first | exact hwidth.2 | exact (request _ (by decide)).2
+
 private theorem lookupResultTapes_frame (layout : LookupAppendTapes K s f r)
     (c : Cfg K Bool Unit input) (symbol : Option Bool) (key : Desc × Key) (i : Fin K)
     (hi : i ∉ [layout.sample 0, layout.sample 1, layout.key 5,
@@ -321,11 +467,6 @@ private theorem lookupResultTapes_frame (layout : LookupAppendTapes K s f r)
       (layout.lookup ((Fin.last s).castAdd 2)) c.workTapes symbol key }
   rowWriteCfg (layout.request 4) (layout.flag ((Fin.last f).castAdd 2)) layout.writer
     lookedUp request start rows (rowFromResponse reads response)
-
-/-- The only registers updated by sampling, lookup, and conditional row writing. -/
-@[expose] public def LookupAppendTapes.writes (layout : LookupAppendTapes K s f r) : List (Fin K) :=
-  [layout.sample 0, layout.sample 1, layout.key 5, layout.request 2, layout.request 4,
-    layout.flag ((Fin.last f).castAdd 2), layout.writer 0, layout.writer 1]
 
 /-- Each named write tape is an input or a result register of the layout. -/
 public theorem LookupAppendTapes.writes_subset_registers (layout : LookupAppendTapes K s f r) :
@@ -352,6 +493,33 @@ public theorem lookupAppendCfg_frame (layout : LookupAppendTapes K s f r)
       Function.update_of_ne hi.2.2.2.2.2.2.1, Function.update_of_ne hi.2.2.2.2.2.2.2, hw, and_self]
   · simp only [Function.update_of_ne hi.2.2.2.2.1, Function.update_of_ne hi.2.2.2.2.2.1,
       hw, and_self]
+
+/-- The append keeps the observed input symbol on the sampler's parked saved tape. -/
+public theorem lookupAppendCfg_saved (l : LookupAppendTapes K s f r)
+    (c : Cfg K Bool Unit input) (d : Desc) (q : ℕ) (reads : Fin d.tapes → Option ℕ)
+    (start : ℤ) (rows : List (WorkTranscriptRow d.tapes)) :
+    let after := lookupAppendCfg l c d q reads start rows
+    after.workTapes (l.sample 1) = tapeOfList (peekWord (inputSymbolAt input c.inputPos)) ∧
+      after.workTapePos (l.sample 1) = c.workTapePos (l.sample 1) := by
+  intro after
+  have keep (i) (hi :
+      (∃ j ≠ 2, l.request j = i) ∨ (∃ j, l.flag j = i) ∨
+        (∃ j, l.row j = i) ∨ i = l.writer 1) :
+      l.sample 1 ≠ i := by
+    intro he
+    exact l.lookupFrame i hi (by simp [← he])
+  have hp := keep (l.request 4) (Or.inl ⟨4, by decide, rfl⟩)
+  have hf := keep (l.flag ((Fin.last f).castAdd 2)) (Or.inr (Or.inl ⟨_, rfl⟩))
+  have ht := keep (l.writer 0) (Or.inr (Or.inr (Or.inl ⟨_, l.writerSource.symm⟩)))
+  have hw := keep (l.writer 1) (Or.inr (Or.inr (Or.inr rfl)))
+  have hkey : l.sample 1 ≠ l.key 5 := fun h =>
+    l.sampleKeyFrame 5 (by decide) ⟨1, h⟩
+  have hresponse : l.sample 1 ≠ l.lookup ((Fin.last s).castAdd 2) := fun h =>
+    l.sampleLookupFrame _ ⟨1, h⟩
+  simp only [after, lookupAppendCfg, rowWriteCfg]
+  split <;> simp only [lookupResultTapes, Function.update_of_ne hp, Function.update_of_ne hf,
+    Function.update_of_ne ht, Function.update_of_ne hw, Function.update_of_ne hkey,
+    Function.update_of_ne hresponse, Function.update_self, and_self]
 
 /-- The append uses the physical input cursor without advancing it. -/
 public theorem lookupAppendCfg_inputPos (layout : LookupAppendTapes K s f r)

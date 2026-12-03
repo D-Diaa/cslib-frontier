@@ -42,6 +42,8 @@ public structure ReadLookupAppendTapes
   /-- The encoder leaves the other scanner tapes alone. -/
   decoderGuessFrame : ∀ i ≠ Fin.natAdd (readScratch + 1) (0 : Fin 2),
     decoder i ∉ Set.range guess
+  /-- The raw-word encoder has no lookup or append registers. -/
+  decoderAppendFrame : ∀ i, decoder i ∉ append.registers
   /-- The splitter and the scanner occupy disjoint registers. -/
   splitterGuessFrame : ∀ i, decoded i ∉ Set.range guess
   /-- The decoded payload is exactly the lookup's read field. -/
@@ -88,6 +90,7 @@ public def ReadLookupAppendTapes.standard (g s f r : ℕ) :
     decoderSource := rfl
     splitterSource := rfl
     decoderGuessFrame := ?_
+    decoderAppendFrame := ?_
     splitterGuessFrame := ?_
     readTarget := rfl
     readFrame := ?_ }
@@ -101,6 +104,9 @@ public def ReadLookupAppendTapes.standard (g s f r : ℕ) :
     · change g + 4 = i.val at hv
       omega
     · exact hi (Fin.ext hv.symm)
+  · intro i hi
+    obtain ⟨j, hj⟩ := base.registers_extendTapes old hi
+    exact separate j _ hj
   · rintro i ⟨j, hj⟩
     refine Fin.cases ?_ (fun u => ?_) i hj
     · exact fun h => separate _ _ h.symm
@@ -135,6 +141,8 @@ public theorem ReadLookupAppendTapes.standard_repeatSeparate (g s f r : ℕ) :
   decoderGuessFrame := by
     rintro i hi ⟨j, hj⟩
     exact layout.decoderGuessFrame i hi ⟨j, e.injective hj⟩
+  decoderAppendFrame := fun i hi => layout.decoderAppendFrame i
+    ((layout.append.mem_registers_extendTapes e (layout.decoder i)).mp hi)
   splitterGuessFrame := by
     rintro i ⟨j, hj⟩
     exact layout.splitterGuessFrame i ⟨j, e.injective hj⟩

@@ -35,8 +35,6 @@ public structure TranscriptRoundTapes (K g s f r a m o : ℕ) where
   responseShared : advance.pack 1 = read.append.request 2
   /-- The output projector does not use the unframed response tape as scratch. -/
   outputResponse : advance.pack 1 ∉ Set.range advance.outputRegs
-  /-- The output projector does not use the prior prefix as scratch. -/
-  outputPrior : advance.pack 0 ∉ Set.range advance.outputRegs
   /-- Only the response tape belongs to both phases. -/
   advanceSeparate : ∀ i ∈ advance.registers, i ≠ advance.pack 1 → i ∉ read.registers
   /-- The lookup's recurring registers permit a disjoint refresh. -/
@@ -85,8 +83,7 @@ public theorem TranscriptRoundTapes.exists_standard (g s f r a m o extra : ℕ) 
     read := lookup.extendTapes carry
     advance := advance
     responseShared := hresponse
-    outputResponse := houtput 1
-    outputPrior := houtput 0
+    outputResponse := houtput
     advanceSeparate := by
       intro i hi hne hread
       obtain ⟨j, hj⟩ := lookup.registers_extendTapes carry hread

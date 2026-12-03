@@ -46,6 +46,8 @@ public structure ResponseControlTapes (K stateScratch moveScratch outputScratch 
       i ≠ moveRegs ((Fin.last moveScratch).castAdd 2)
   /-- The output encoder reads the packed request. -/
   outputSource : outputRegs (Fin.natAdd (outputScratch + 1) (0 : Fin 2)) = pack 3
+  /-- The previous prefix is separate from all registers used by the projections. -/
+  priorSeparate : pack 0 ∉ Set.range stateRegs ∪ Set.range moveRegs ∪ Set.range outputRegs
 
 /-- The state, movement and output registers, including the shared inputs. -/
 @[expose] public def ResponseControlTapes.registers {K s m o : ℕ}
@@ -61,7 +63,7 @@ public theorem ResponseControlTapes.exists_standard {b : ℕ} (prior response : 
     let base : Fin b ↪ Fin (n + (b + 8)) := (Fin.castAddEmb 8).trans (Fin.natAddEmb n)
     ∃ layout : ResponseControlTapes (n + (b + 8)) s m o,
       layout.pack 0 = base prior ∧ layout.pack 1 = base response ∧
-      (∀ j : Fin 2, layout.pack (j.castAdd 2) ∉ Set.range layout.outputRegs) ∧
+      layout.pack 1 ∉ Set.range layout.outputRegs ∧
       ∀ i ∈ layout.registers, ∀ j, i = base j → j = prior ∨ j = response := by
   intro n base
   let old : Fin b ↪ Fin (b + 8) := Fin.castAddEmb 8
@@ -92,7 +94,8 @@ public theorem ResponseControlTapes.exists_standard {b : ℕ} (prior response : 
       moveSource := onWordsTapes_source M move
       stateFrame := ?_
       outputFrame := ?_
-      outputSource := onWordsTapes_source O output }
+      outputSource := onWordsTapes_source O output
+      priorSeparate := ?_ }
     · rintro ⟨i, hi⟩
       rw [onWordsTapes_target] at hi
       apply onWordsTapes_avoids M move (new 0) _ i hi
@@ -108,6 +111,20 @@ public theorem ResponseControlTapes.exists_standard {b : ℕ} (prior response : 
         all_goals first | exact (separate _ _).symm | exact new.injective.ne (by decide)
       · constructor <;> apply onWordsTapes_avoids O output <;> intro j <;> fin_cases j <;>
           exact new.injective.ne (by decide)
+    · rintro ((⟨j, hj⟩ | ⟨j, hj⟩) | ⟨j, hj⟩)
+      · apply onWordsTapes_avoids S state (old prior) _ j hj
+        intro i
+        fin_cases i
+        · exact separate _ _
+        · exact old.injective.ne h.symm
+        · exact separate _ _
+      · apply onWordsTapes_avoids M move (old prior) _ j hj
+        intro i
+        fin_cases i
+        · exact separate _ _
+        · exact old.injective.ne h.symm
+        · exact separate _ _
+      · exact onWordsTapes_avoids O output (old prior) (fun k => separate _ _) j hj
   have reach {k : ℕ} (scratch : Fin k ↪ Fin n) (ports : Fin 3 ↪ Fin (b + 8))
       (hp : ∀ i j, ports i = old j → j = prior ∨ j = response)
       (i : Fin (k + 3)) (j : Fin b) (he : onWordsTapes scratch ports i = base j) :
@@ -120,10 +137,8 @@ public theorem ResponseControlTapes.exists_standard {b : ℕ} (prior response : 
       rw [onWordsTapes_right] at he
       exact hp i j (fixed.injective he)
   refine ⟨layout, rfl, rfl, ?_, ?_⟩
-  · rintro j ⟨i, hi⟩
-    fin_cases j
-    · exact onWordsTapes_avoids O output (old prior) (fun k => separate _ _) i hi
-    · exact onWordsTapes_avoids O output (old response) (fun k => separate _ _) i hi
+  · rintro ⟨i, hi⟩
+    exact onWordsTapes_avoids O output (old response) (fun k => separate _ _) i hi
   · rintro _ (((⟨i, rfl⟩ | ⟨i, rfl⟩) | ⟨i, rfl⟩) | ⟨i, rfl⟩) j hj
     · apply reach S state ?_ i j hj
       intro i j hh
