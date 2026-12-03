@@ -9,7 +9,6 @@ module
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Column
-import Mathlib.Tactic.FinCases
 
 /-! # Work-tape transcript checks
 
