@@ -2174,3 +2174,41 @@ example :
       (proc.script (some ({ root with modulus := 9 }, q))).run
         (fun _ (x, b) => (.inr (.inl true), (x + 1, !b))) (17, true) = (false, (17, true)) := by
   decide
+
+open ForwardTerminal Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
+  Cslib.Complexity SourceTour.GuardedMotion ContributionStack in
+-- A scored predecessor at the sink enters guarded motion with the live word intact.
+-- The result resumes the tally as a scored motion node. Marked attachments are
+-- still interpreted by the score assembly.
+example (F : PairedTimeLayerFamily encUnit) (e : NumExpr RowOutputInput)
+    (base : ProcSystem encUnit encUnit (ScoreStack.encRequest e 3 3)
+      (ScoreStack.encReply 3 3) (Stack.encMotionState encBool))
+    (paired : Stack.MotionProc (ScoreStack.encRequest e 3 3) (ScoreStack.encReply 3 3) 3 3) :
+    let root : Context 3 := ⟨11, 0, none⟩
+    let sys := Stack.withScoredEvaluator encBool e F base (fun _ => root) (budget_const root)
+      paired copyActionParams 3 2 44 (by decide) (by decide) .auxiliary 0 0 0
+    let sink : SourceTour.Node 3 := .motion (.complete [])
+    let i : SourceTour.Candidate 3 := .motion (.completion ⟨0, 0⟩)
+    let scored := ScoreTerminalTour.Request.pre (.motion sink) (.motion i)
+    let entry : Stack.Call (ScoreStack.StackRequest e 3 3) 3 := .inl (.inl (.inr (.inl scored)))
+    let target : SourceTour.Node 3 := SourceTour.atSource ⟨[], ⟨0, 0⟩⟩ []
+    let live := (99, 5, true)
+    let marked := ScoreTerminalTour.Request.pre (.motion target) (.motion i)
+    SourceTour.scoredMotionQuery marked = none ∧
+      SourceTour.scoredMotionQuery (.pre (.motion target) (.attach)) = none ∧
+      ∃ saved : sys.Frame,
+        sys.body (((((entry, none), none), []), live), ()) =
+          (.inl (saved, (.inr (.inl (.pre sink i)), none)), live) ∧
+        sys.body ((((saved, some (.inr (.inr (some (.inr target))))), []), live), ()) =
+          (.inr (.inl (.inl (.inl (some (.inr (.motion target)))))), live) := by
+  intro root sys sink i scored entry target live marked
+  let tag : sys.κ := .inr Stack.Kind.baseMotion
+  let z : (sys.proc tag).Z := ()
+  let suspended : sys.Frame := (entry, some ⟨tag, z⟩)
+  refine ⟨rfl, rfl, suspended, rfl, ?_⟩
+  have hk : sys.kind entry = some tag := rfl
+  change sys.body (((((entry, some ⟨tag, z⟩), some (.inr (.inr (some (.inr target))))),
+    []), live), ()) = _
+  rw [sys.body_proc_of_kind hk]
+  simp only [RawProc.again_eq, Option.bind_some, untag_mk, Option.elim_some]
+  rfl

@@ -260,7 +260,7 @@ inductive Leaf (κ ι : Type) where
   | motionPre (node : κ) (index : ι)
 
 /-- Scores use the source's reader. Motion and handoff requests have their own branches. -/
-def route (mark : κ → Bool) : Request κ ι → Leaf κ ι
+@[expose] def route (mark : κ → Bool) : Request κ ι → Leaf κ ι
   | .step (.score a .done) => .immediate (some (.motion a))
   | .step (.score a k) => .score a (.step k)
   | .step (.motion k) => .motionStep k

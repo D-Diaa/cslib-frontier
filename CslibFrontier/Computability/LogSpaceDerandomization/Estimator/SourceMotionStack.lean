@@ -92,13 +92,24 @@ structure MotionBackend {Q B α S : Type} (eq : Q ↪ List Bool) (eb : B ↪ Lis
     fun x => (encPair (encOption (encExposureInput m K)) es x.1).length +
       (ea x.2).length.log2
 
+  /-- If a base request needs source motion, recover its guarded query. -/
+  baseQuery : Q → Option (Query K)
+  /-- Base request dispatch reads only the compact encoded request. -/
+  baseQuery_space : ComputableInSpace baseQuery eq (encOption (encQuery K))
+    fun q => (eq q).length
+  /-- Translate the guarded answer to the base request's reply format. -/
+  baseReply : Answer K → B ⊕ (Bool ⊕ Answer K)
+  /-- The reply adapter uses only the returned motion node. -/
+  baseReply_space : ComputableInSpace baseReply (encAnswer K) (encStackReply eb K)
+    fun r => (encAnswer K r).length
+
 /-- A source guard checks an inner ordinal or returns a local decision. -/
 abbrev ChildGuardProc {Q B : Type} (eq : Q ↪ List Bool) (eb : B ↪ List Bool) (m K : ℕ) :=
   RawProc (encOption (encExposureInput m K)) (encCall eq K) (encStackReply eb K) encBool
 
 /-- The added procedure kinds, distinguished independently of their replayed parameters. -/
 inductive Kind
-  | guarded | exposure | childGuard | motion
+  | guarded | exposure | childGuard | motion | baseMotion
   deriving Fintype
 
 variable {α Par Q B S : Type} {ea : α ↪ List Bool} {ep : Par ↪ List Bool}
@@ -134,23 +145,26 @@ private theorem newKind_space :
     fun q => by cases q <;> rfl
 
 private def kind : Call Q K → Option (base.κ ⊕ Kind)
-  | .inl q => (base.kind q).map .inl
+  | .inl q =>
+    if (motion.baseQuery q).isSome then some (.inr .baseMotion) else (base.kind q).map .inl
   | .inr q => (newKind q).map .inr
 
 private theorem kind_space :
     let _ := base.finite
-    ComputableInSpace (kind (K := K) base) er (encOption (encFinite (base.κ ⊕ Kind)))
+    ComputableInSpace (kind base motion) er (encOption (encFinite (base.κ ⊕ Kind)))
       fun q => (er q).length := by
   let _ := base.finite
   let ek := encOption (encFinite (base.κ ⊕ Kind))
   have keep := budget_comp_linear (optionElim (encE := ek) none (of_finite (some ∘ Sum.inl)))
     base.kind_space
+  have route := budget_ite (budget_optionIsSome motion.baseQuery_space)
+    (budget_const (encB := ek) (some (.inr Kind.baseMotion))) keep
   have add := budget_comp_linear (optionElim (encE := ek) none (of_finite (some ∘ Sum.inr)))
     (newKind_space (K := K))
-  refine (sumElim keep add).of_enc_eq ?_
+  refine (sumElim route add).of_enc_eq ?_
   intro q
   rcases q with q | (q | tag)
-  · cases h : base.kind q <;> simp [kind, h, ek]
+  · cases h : motion.baseQuery q <;> cases hk : base.kind q <;> simp [kind, h, hk, ek]
   · rfl
   · cases tag <;> rfl
 
@@ -348,6 +362,22 @@ private theorem nativeChildGuard_charge (p : EstimatorParams) (rounds N depth : 
   simp only [Nat.mul_add, Nat.add_mul, Nat.one_mul] at hpay hlen ⊢
   omega
 
+private def baseMotionResult (reply : B ⊕ (Bool ⊕ Answer K)) : B ⊕ (Bool ⊕ Answer K) :=
+  match reply with
+  | .inr (.inr answer) => motion.baseReply answer
+  | _ => .inr (.inr none)
+
+private def baseMotionProc : Proc param er ei ei := by
+  have translate : ComputableInSpace (baseMotionResult motion) ei ei (fun x => (ei x).length) :=
+    (sumElim (budget_const (encIn := eb) (encB := ei) (.inr (.inr none)))
+      (sumElim (budget_const (encIn := encBool) (encB := ei) (.inr (.inr none)))
+        motion.baseReply_space)).of_enc_eq
+        fun x => by rcases x with _ | (_ | _) <;> rfl
+  exact Proc.ask (fun x => .inr (.inl x.2.1))
+    (fun x => baseMotionResult motion x.2)
+    (budget_sumInr (budget_sumInl (snd ep _).fst'))
+    (budget_comp_linear translate (snd param ei))
+
 private def controller : base.κ ⊕ Kind → RawProc param er ei ei
   | .inl k =>
     let p := (base.proc k).comap Prod.fst (fst ep _)
@@ -379,6 +409,7 @@ private def controller : base.κ ⊕ Kind → RawProc param er ei ei
     let p := motion.paired.comap (fun x => x.2.2) (snd ep _).snd'
     p.mapAnswers some (Sum.inr ∘ Sum.inr) (budget_optionSome (budget_id (.refl _)))
       (budget_sumInr (budget_sumInr (budget_id (.refl _))))
+  | .inr .baseMotion => (baseMotionProc (ep := ep) motion).raw
 
 local notation "ctrl" => controller base rowCall hcall rowReply hreply motion childGuard
   walk N classify θ b precision
@@ -591,11 +622,23 @@ private theorem callback_space :
     unfold callback
     cases tagPart x.1 <;> cases entryPart (x.2.headD (.inl idle, none)).1 <;> rfl
 
+private def activeQuery : Call Q K → Query K
+  | .inl q => (motion.baseQuery q).getD .nop
+  | .inr (.inl q) => q
+  | .inr (.inr _) => .nop
+
+private theorem activeQuery_space :
+    ComputableInSpace (activeQuery motion) er (encQuery K) fun q => (er q).length :=
+  (sumElim (budget_optionGetD .nop motion.baseQuery_space)
+    (sumElim (budget_id (enc := encQuery K) (.refl _))
+      (budget_const (encIn := encFinite Callback) .nop))).of_enc_eq
+        fun q => by rcases q with q | (q | tag) <;> rfl
+
 private def parameters (x : trace × α) :=
   let p := base.par (project x.1, x.2)
   let callback := (callback base idle rowCall hcall rowReply hreply motion childGuard
     walk N classify θ b precision x.1).map fun q => (rowContext p, q)
-  (p, (entryPart x.1.1).getD .nop, callback)
+  (p, activeQuery motion x.1.1, callback)
 
 include hcontext in
 private theorem parameters_space :
@@ -609,7 +652,7 @@ private theorem parameters_space :
   have p := budget_let (S := fun a => (ea a).length.log2)
     (budget_comp_linear (baseTrace_space base idle rowCall hcall rowReply hreply motion
       childGuard walk N classify θ b precision) regs) base.par_space covered logBound
-  have entry := budget_optionGetD .nop (budget_comp_linear entryPart_space regs.fst')
+  have entry := budget_comp_linear (activeQuery_space motion) regs.fst'
   have q := budget_comp_linear (callback_space base idle rowCall hcall rowReply hreply motion
     childGuard walk N classify θ b precision) regs
   have h := optionElimSnd (budget_const (encIn := encContext (m := m)) none)
@@ -670,13 +713,13 @@ and inserts terminal scopes at waiting child guards. Exposure uses the same base
 def system : ProcSystem ea param er ei es where
   κ := base.κ ⊕ Kind
   finite := let _ := base.finite; inferInstance
-  kind := kind base
+  kind := kind base motion
   proc := ctrl
   par := parameters base idle rowContext rowCall hcall rowReply hreply motion childGuard
     walk N classify θ b precision
   leaf := leaf base idle rowContext rowCall hcall rowReply hreply motion childGuard
     walk N classify θ b precision
-  kind_space := kind_space base
+  kind_space := kind_space base motion
   par_space := parameters_space base idle rowContext hcontext rowCall hcall rowReply hreply motion
     childGuard walk N classify θ b precision
   leaf_space := leaf_space base idle rowContext hcontext rowCall hcall rowReply hreply motion
@@ -703,6 +746,13 @@ theorem baseWaiting_callback (q : Query K) (tag : Callback)
     replay ((.inr (.inr tag), guardState) :: (.inr (.inl q), sourceState) :: older) =
       (match tag with | .guard => requests | _ => []) ++ replay older := by
   cases tag <;> rfl
+
+/-- The scored motion bridge is an ordinary waiting request for base replay. -/
+theorem baseWaiting_base (q : Q) (z : Option (Σ k, ((sys).proc k).Z))
+    (older : List (sys).Frame) :
+    let replay := baseWaiting base idle rowContext hcontext rowCall hcall rowReply hreply motion
+      childGuard walk N classify θ b precision
+    replay ((.inl q, z) :: older) = (q, none) :: replay older := by rfl
 
 /-- The base evaluator sees its original parameters after projecting the waiting
 requests. No local guarded-motion state is used by base replay. -/
@@ -941,6 +991,115 @@ theorem guarded_calls :
         2 * (er entry).length + C + fuel
       omega
 
+/-- The scored motion adapter's kind on the guarded evaluator. -/
+def baseMotionKind : (sys).κ := by exact Sum.inr Kind.baseMotion
+
+local notation "bkind" => baseMotionKind base idle rowContext hcontext rowCall hcall rowReply hreply
+  motion childGuard walk N classify θ b precision
+
+/-- A decoded scored request selects the motion adapter instead of the base
+dispatcher. Other score and row requests still use that dispatcher. -/
+theorem baseMotion_kind {q : Q} {r : Query K} (h : motion.baseQuery q = some r) :
+    (sys).kind (.inl q) = some bkind := by
+  change (if (motion.baseQuery q).isSome then some bkind else (base.kind q).map .inl) = _
+  rw [h]
+  rfl
+
+/-- The scored bridge saves the incoming request and the initial unit phase. -/
+def baseMotionFrame (q : Q) (waiting : List (sys).Frame) (a : α) : (sys).Frame :=
+  let entry : Call Q K := .inl q
+  (entry, some ⟨bkind, ((sys).proc bkind).start ((sys).par ((entry, waiting), a))⟩)
+
+local notation "bridgeFrame" q:arg l:arg a:arg =>
+  baseMotionFrame base idle rowContext hcontext rowCall hcall rowReply hreply motion
+    childGuard walk N classify θ b precision q l a
+
+/-- The adapter saves no registers beyond the encoded request and its unit
+phase. This bound includes the delimiter and the encoded guarded child. -/
+theorem baseMotion_charge :
+    let evaluator := sys
+    let _ := evaluator.finite
+    ∃ C : ℕ, ∀ {q : Q} {r : Query K} (waiting : List evaluator.Frame) (a : α),
+      motion.baseQuery q = some r →
+      (evaluator.encFrame (bridgeFrame q waiting a)).length + 1 +
+        2 * (er (.inr (.inl r))).length ≤ C * ((er (.inl q)).length + 1) := by
+  intro evaluator inst
+  obtain ⟨D, hD⟩ := motion.baseQuery_space.length_le
+  let overhead := 2 * Nat.card evaluator.κ + 8
+  refine ⟨2 * D + 2 + overhead, ?_⟩
+  intro q r waiting a h
+  have hr := hD q
+  change ((encOption (encQuery K)) (motion.baseQuery q)).length ≤ D * ((eq q).length + 1) at hr
+  rw [h, encOption_some, List.length_cons] at hr
+  have hk : (encFinite evaluator.κ bkind).length ≤ Nat.card evaluator.κ :=
+    (length_encFinite_lt bkind).le
+  let L := (er (.inl q)).length + 1
+  have hbase : (eq q).length + 1 ≤ L := by
+    simp only [L, encCall, encSum_inl, List.length_cons]
+    omega
+  have hr' := hr.trans (Nat.mul_le_mul_left D hbase)
+  have hguard : (er (.inr (.inl r))).length ≤ D * L + 1 := by
+    simp only [encCall, encSum_inr, encSum_inl, List.length_cons]
+    omega
+  have hoff : 2 * (encFinite evaluator.κ bkind).length + 6 ≤ overhead * L :=
+    (show 2 * (encFinite evaluator.κ bkind).length + 6 ≤ overhead by
+      dsimp only [overhead]
+      omega).trans (Nat.le_mul_of_pos_right overhead (by dsimp only [L]; omega))
+  have hL : (er (.inl q)).length ≤ L := by dsimp only [L]; omega
+  rw [baseMotionFrame, evaluator.length_encFrame_some]
+  change 2 * (er (.inl q)).length + 2 * (encFinite evaluator.κ bkind).length + 0 + 3 + 1 +
+    2 * (er (.inr (.inl r))).length ≤ (2 * D + 2 + overhead) * L
+  rw [Nat.add_mul, Nat.add_mul, Nat.mul_assoc]
+  omega
+
+/-- Run the scored adapter above a certified guarded child. The saved frame
+contains the original score request and the child receives the same live state. -/
+theorem baseMotion_calls {q : Q} {r : Query K} (h : motion.baseQuery q = some r)
+    (waiting : List (sys).Frame) (a : α) (s t : S) (answer : Answer K) (W fuel : ℕ) :
+    let evaluator := sys
+    let entry : Call Q K := .inl q
+    let request : Call Q K := .inr (.inl r)
+    let suspended : evaluator.Frame := baseMotionFrame base idle rowContext hcontext
+      rowCall hcall rowReply hreply motion childGuard walk N classify θ b precision q waiting a
+    let allowance := (evaluator.encFrame suspended).length + 1 + fuel
+    (evaluator.encFrame (entry, none)).length ≤ W → allowance ≤ W →
+    (es s).length ≤ W → (es t).length ≤ W →
+    Calls evaluator.body evaluator.encFrame es a W (suspended :: waiting)
+      (((request, none), none), s) fuel (.inr (.inr answer), t) →
+    Calls evaluator.body evaluator.encFrame es a W waiting (((entry, none), none), s)
+      allowance (motion.baseReply answer, t) := by
+  intro evaluator entry request suspended allowance hentry hW hs ht hchild
+  have hk := baseMotion_kind base idle rowContext hcontext rowCall hcall rowReply hreply motion
+    childGuard walk N classify θ b precision h
+  have hp : (evaluator.par ((entry, waiting), a)).2.1 = r := by
+    change (motion.baseQuery q).getD .nop = r
+    rw [h]
+    rfl
+  have hstart : evaluator.body (((((entry, none), none), waiting), s), a) =
+      (.inl (suspended, (request, none)), s) := by
+    rw [evaluator.body_proc_of_kind hk]
+    let par := evaluator.par ((entry, waiting), a)
+    let child : Call Q K := .inr (.inl par.2.1)
+    change (Sum.inl (suspended, (child, none)), s) = _
+    have hreq : child = request := by
+      change Sum.inr (Sum.inl par.2.1) = _
+      rw [hp]
+    rw [hreq]
+  have hreturn : evaluator.body
+      ((((suspended, some (.inr (.inr answer))), waiting), t), a) =
+        (.inr (motion.baseReply answer), t) := by
+    let par := evaluator.par ((entry, waiting), a)
+    let z := (evaluator.proc bkind).start par
+    change evaluator.body (((((entry, some ⟨bkind, z⟩), some (.inr (.inr answer))),
+      waiting), t), a) = _
+    rw [evaluator.body_proc_of_kind hk]
+    simp only [RawProc.again_eq, Option.bind_some, untag_mk, Option.elim_some]
+    rfl
+  have hframe : (evaluator.encFrame suspended).length ≤ W := by
+    dsimp only [allowance] at hW
+    omega
+  exact .call hstart hentry hs hchild (.ret hreturn hframe ht) (Nat.le_refl _) (Nat.zero_le _)
+
 /-- Interpret base calls using the row evaluator's replies. -/
 def exposureOracle (model : Q → S → B × S) :
     Call Q K → S → (B ⊕ (Bool ⊕ Answer K)) × S
@@ -1155,6 +1314,11 @@ theorem nativeChildGuard_stack_charge (p : EstimatorParams) (rounds N depth : �
     rw [Nat.add_mul]
     omega
 
+/-- The framed binary score word, followed by a framed binary cursor and
+the catalytic register. -/
+abbrev encMotionState {C : Type} (ec : C ↪ List Bool) : ℕ × ℕ × C ↪ List Bool :=
+  encPair encNat (encPair encNat ec)
+
 private def nativeLocalStep {C : Type} (F : PairedTimeLayerFamily ea) (p : EstimatorParams)
     (rounds N depth : ℕ) (x : (Option (Context m × Query K) × (ℕ × ℕ × C)) × α) :
     Answer K × (ℕ × ℕ × C) :=
@@ -1168,7 +1332,7 @@ private def nativeLocalStep {C : Type} (F : PairedTimeLayerFamily ea) (p : Estim
 private theorem nativeLocalStep_space {C : Type} (ec : C ↪ List Bool)
     (F : PairedTimeLayerFamily ea) (p : EstimatorParams) (rounds N depth : ℕ)
     (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
-    let state := encPair encNat (encPair encNat ec)
+    let state := encMotionState ec
     let regs := encPair (encOption (encExposureInput m K)) state
     ComputableInSpace (nativeLocalStep F p rounds N depth) (encPair regs ea)
       (encPair (encAnswer K) state)
@@ -1196,10 +1360,14 @@ shared registers. Only the paired edge uses the recursive controller. -/
 def nativeBackend {C : Type} (ec : C ↪ List Bool)
     (paired : MotionProc eq eb m K) (F : PairedTimeLayerFamily ea) (p : EstimatorParams)
     (rounds N depth : ℕ) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
-    MotionBackend eq eb ea (encPair encNat (encPair encNat ec)) m K where
+    MotionBackend eq eb ea (encMotionState ec) m K where
   paired := paired
   localStep := nativeLocalStep F p rounds N depth
   local_space := nativeLocalStep_space ec F p rounds N depth hN hdepth
+  baseQuery := fun _ => none
+  baseQuery_space := budget_const none
+  baseReply := fun _ => .inr (.inr none)
+  baseReply_space := budget_const (encB := encStackReply eb K) (.inr (.inr none))
 
 /-- On a well-formed row, the native reply and cursor agree with the source
 graph's local edge. The score word and catalytic memory are restored. -/
@@ -1219,12 +1387,64 @@ theorem nativeBackend_localStep {C : Type} (ec : C ↪ List Bool)
   rw [checkedLocalMotion_eq F a p rounds N depth root left back q cursor henv hgroup hkind
     hlocal]
 
+private def scoreBaseQuery {e : NumExpr RowOutputInput}
+    (q : ScoreStack.StackRequest e K capacity) : Option (Query K) :=
+  match q with
+  | .inl r => scoredMotionQuery (ScoreTerminalTour.RoutedTally.scoreRequest r)
+  | .inr _ => none
+
+private theorem scoreBaseQuery_space {e : NumExpr RowOutputInput} :
+    ComputableInSpace (scoreBaseQuery (e := e) (K := K) (capacity := capacity))
+      (ScoreStack.encRequest e K capacity) (encOption (encQuery K))
+      fun q => (ScoreStack.encRequest e K capacity q).length :=
+  (sumElim (budget_comp_linear (scoredMotionQuery_inSpace K)
+    ScoreTerminalTour.RoutedTally.scoreRequest_inSpace) (budget_const none)).of_enc_eq
+      fun q => by cases q <;> rfl
+
+/-- Inject the adapted node into the ordinary scored tally reply. -/
+def scoreBaseReply (answer : Answer K) :
+    (ScoreTerminalTour.Answer (Node K) ⊕ (Bool ⊕ Dig)) ⊕
+      OrdinalStack.Reply capacity :=
+  .inl (.inl (scoredMotionAnswer answer))
+
+private theorem scoreBaseReply_space :
+    ComputableInSpace (scoreBaseReply (K := K) (capacity := capacity))
+      (encAnswer K) (ScoreStack.encReply K capacity) fun a => (encAnswer K a).length :=
+  budget_sumInl (budget_sumInl (scoredMotionAnswer_inSpace K))
+
+/-- Use native local motion for the scored stack and redirect its motion
+requests through the same guarded entry. -/
+def scoredBackend {C : Type} (ec : C ↪ List Bool) {e : NumExpr RowOutputInput}
+    (paired : MotionProc (ScoreStack.encRequest e K capacity) (ScoreStack.encReply K capacity) m K)
+    (F : PairedTimeLayerFamily ea) (p : EstimatorParams) (rounds N depth : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
+    MotionBackend (ScoreStack.encRequest e K capacity) (ScoreStack.encReply K capacity)
+      ea (encMotionState ec) m K :=
+  { nativeBackend ec paired F p rounds N depth hN hdepth with
+    baseQuery := scoreBaseQuery
+    baseQuery_space := scoreBaseQuery_space
+    baseReply := Sum.inl ∘ scoreBaseReply
+    baseReply_space := budget_sumInl scoreBaseReply_space }
+
+/-- A score query that decodes as motion is handed off with exactly the
+unscored request. The score reader and attachment both stay in the tally. -/
+theorem scoredBackend_motionQuery {C : Type} (ec : C ↪ List Bool) {e : NumExpr RowOutputInput}
+    (paired : MotionProc (ScoreStack.encRequest e K capacity) (ScoreStack.encReply K capacity) m K)
+    (F : PairedTimeLayerFamily ea) (p : EstimatorParams) (rounds N depth : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (q : ScoreTerminalTour.Request (Node K) (Candidate K)) {r : Query K}
+    (h : scoredMotionQuery q = some r) :
+    (scoredBackend ec paired F p rounds N depth hN hdepth).baseQuery
+      (.inl (.inr (.inl q))) = some r := by
+  change scoredMotionQuery q = some r
+  exact h
+
 /-- Use the score and row evaluator as the base of guarded source motion. The
 child guard and outer exposure share its ordinal and arithmetic calls. -/
 def withScoredEvaluator {C : Type} (ec : C ↪ List Bool) (e : NumExpr RowOutputInput)
     (F : PairedTimeLayerFamily ea)
     (base : ProcSystem ea ep (ScoreStack.encRequest e K capacity)
-      (ScoreStack.encReply K capacity) (encPair encNat (encPair encNat ec)))
+      (ScoreStack.encReply K capacity) (encMotionState ec))
     (rowContext : Par → Context m)
     (hcontext : ComputableInSpace rowContext ep encContext fun p => (ep p).length)
     (paired : MotionProc (ScoreStack.encRequest e K capacity) (ScoreStack.encReply K capacity) m K)
@@ -1232,7 +1452,7 @@ def withScoredEvaluator {C : Type} (ec : C ↪ List Bool) (e : NumExpr RowOutput
     (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
     (classify : RowAccessClass) (θ : ℝ) (b precision : ℕ) :
     ProcSystem ea (encParameters ep m K) (encCall (ScoreStack.encRequest e K capacity) K)
-      (encStackReply (ScoreStack.encReply K capacity) K) (encPair encNat (encPair encNat ec)) :=
+      (encStackReply (ScoreStack.encReply K capacity) K) (encMotionState ec) :=
   let rowCall : OrdinalStack.Request capacity → ScoreStack.StackRequest e K capacity :=
     fun q => .inr (.inr (.inl q))
   let hcall : ComputableInSpace rowCall (OrdinalStack.encRequest capacity)
@@ -1244,7 +1464,7 @@ def withScoredEvaluator {C : Type} (ec : C ↪ List Bool) (e : NumExpr RowOutput
       fun b => (ScoreStack.encReply K capacity b).length :=
     sumElim (budget_const none) (budget_optionSome (budget_id (.refl _)))
   let childGuard := nativeChildGuard rowCall hcall rowReply hreply p rounds N depth hN hdepth
-  let motion := nativeBackend ec paired F p rounds N depth hN hdepth
+  let motion := scoredBackend ec paired F p rounds N depth hN hdepth
   system base (rowCall (.inr (.inl none))) rowContext hcontext rowCall hcall rowReply hreply motion
     childGuard.raw p.walk N classify θ b precision
 

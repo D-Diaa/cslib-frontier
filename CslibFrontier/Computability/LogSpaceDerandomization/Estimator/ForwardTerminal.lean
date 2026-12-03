@@ -13243,6 +13243,110 @@ abbrev encScoredQuery (K : ℕ) :=
 /-- A score tally reply is rejection, a binary count, or the next scored node. -/
 abbrev encScoredAnswer (K : ℕ) := ScoreTerminalTour.encAnswer (encNode K)
 
+/-- Recover a guarded source query only for the motion branches of a scored
+request. A marked predecessor takes the score-attachment branch instead. -/
+def scoredMotionQuery (q : ScoreTerminalTour.Request (Node K) (Candidate K)) :
+    Option (Query K) :=
+  match ScoreTerminalTour.route mark q with
+  | .motionStep k => some (.step k)
+  | .motionPre k i => some (.pre k i)
+  | _ => none
+
+/-- Decide whether to enter guarded motion and recover its query in linear space
+in the scored request. The mark test is the same one used by the tally view. -/
+theorem scoredMotionQuery_inSpace (K : ℕ) :
+    ComputableInSpace scoredMotionQuery (encScoredQuery K) (encOption (encQuery K))
+      fun q => (encScoredQuery K q).length := by
+  let en := encNode K
+  let ei := encCandidate K
+  let el := ScoreTerminalTour.encLeaf (Node K) (Candidate K) en ei
+  let out := encOption (encQuery K)
+  let step := ScoreTerminalTour.encLeaf_motionStep_field0?_inSpace (Node K) (Candidate K) en ei
+  let node := ScoreTerminalTour.encLeaf_motionPre_field0?_inSpace (Node K) (Candidate K) en ei
+  let index := ScoreTerminalTour.encLeaf_motionPre_field1?_inSpace (Node K) (Candidate K) en ei
+  have next : ComputableInSpace (fun x => some (Query.step x)) en out
+      (fun x => (en x).length) :=
+    (budget_optionSome (encQuery_step_inSpace K (budget_id (.refl _)))).weaken
+      ⟨3, fun _ => by dsimp only [en]; omega⟩
+  let fromStep := budget_comp_linear (optionElim (encE := out) none next) step
+  let k := budget_optionGetD (.motion (.complete [])) node
+  let i := budget_optionGetD (.entry none) index
+  have preBudget := (encQuery_pre_inSpace K k i).weaken
+    (show _ ≼ (fun x => (el x).length) from ⟨4, fun _ => by dsimp only [el]; omega⟩)
+  let fromPre := budget_optionSome preBudget
+  have pick : ComputableInSpace
+      (fun x => match x with
+        | ScoreTerminalTour.Leaf.motionStep k => some (.step k)
+        | .motionPre k i => some (.pre k i)
+        | _ => none) el out (fun x => (el x).length) :=
+    (budget_ite (budget_optionIsSome node) fromPre fromStep).of_enc_eq
+      fun x => by cases x <;> rfl
+  exact (budget_comp_linear pick
+    (ScoreTerminalTour.route_inSpace (encI := ei) (mark_inSpace K))).of_enc_eq fun _ => rfl
+
+/-- Embed a returned motion node in a scored reply. A rejection or a count
+carries no motion node, just as in the tour's control. -/
+def scoredMotionAnswer (answer : Answer K) : ScoreTerminalTour.Answer (Node K) :=
+  (Tour.answerNode (some answer)).map (fun n => .inr (.motion n))
+
+/-- Translate the motion reply with workspace linear in the returned node. -/
+theorem scoredMotionAnswer_inSpace (K : ℕ) :
+    ComputableInSpace scoredMotionAnswer (encAnswer K) (encScoredAnswer K)
+      fun x => (encAnswer K x).length := by
+  let en := encNode K
+  have node := budget_comp_linear (Tour.answerNode_inSpace en)
+    (budget_optionSome (budget_id (enc := encAnswer K) (.refl _)))
+  have motion := (ScoreTerminalTour.encNode_motion_inSpace (Node K) en
+    (budget_id (enc := en) (.refl _))).weaken
+      (show _ ≼ (fun x => (en x).length) from ⟨3, fun _ => by dsimp only [en]; omega⟩)
+  refine (budget_comp_linear (optionElim none (budget_optionSome
+    (budget_sumInr (encB := encNat) motion))) node).of_enc_eq ?_
+  rintro (_ | (_ | _)) <;> rfl
+
+/-- The scored interpreter maps a routed motion reply through the motion tag
+and keeps the word. The caller can supply guarded motion as the interpreter. -/
+theorem scoredMotion_reply (F : PairedTimeLayerFamily enc) (a : α)
+    (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+    (back : RowCallData m → Fin K → ℕ → Option ℕ)
+    (t : ℕ) (read : Node K → ℕ → ℕ → Dig) (move : Query K → ℕ → Answer K × ℕ)
+    (q : ScoreTerminalTour.Request (Node K) (Candidate K)) (word x : ℕ)
+    {r : Query K} (hr : scoredMotionQuery q = some r) :
+    ScoreTerminalTour.reply (graph p rounds N root left back F a) t read move q (word, x) =
+      let (reply, y) := move r x
+      (scoredMotionAnswer reply, word, y) := by
+  cases q with
+  | nop => cases hr
+  | step k =>
+    cases k with
+    | score k z => cases z <;> cases hr
+    | motion k =>
+      have he : r = .step k := Option.some.inj hr.symm
+      subst r
+      rw [ScoreTerminalTour.reply_motion_step]
+      change (scoredMotionAnswer (move (.step k) x).1, word, (move (.step k) x).2) = _
+      rcases move (.step k) x with ⟨_, _⟩
+      rfl
+  | pre k i =>
+    cases k with
+    | score k z => cases i <;> cases hr
+    | motion k =>
+      cases i with
+      | attach => cases hr
+      | score i => cases hr
+      | motion i =>
+        have hm : mark k = false := by
+          cases h : mark k
+          · rfl
+          · simp [scoredMotionQuery, ScoreTerminalTour.route, h] at hr
+        have he : r = .pre k i := by
+          simpa [scoredMotionQuery, ScoreTerminalTour.route, hm] using hr.symm
+        subst r
+        rw [ScoreTerminalTour.reply_motion_pre _ _ _ _ _ _ _ _ hm]
+        change (scoredMotionAnswer (move (.pre k i) x).1, word, (move (.pre k i) x).2) = _
+        rcases move (.pre k i) x with ⟨_, _⟩
+        rfl
+
 variable {Par α : Type} {encPar : Par ↪ List Bool} {enc : α ↪ List Bool}
   (F : PairedTimeLayerFamily enc) (a : α) (p : EstimatorParams) (rounds N K depth : ℕ)
   (init : Par → Context m) (moves : Par → PairedRowMotion m K)
