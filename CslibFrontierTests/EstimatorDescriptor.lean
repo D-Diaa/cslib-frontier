@@ -2112,7 +2112,7 @@ example (F : PairedTimeLayerFamily encUnit) :
         have regs := budget_registers
           (show CoversContext (encPair estack state) encUnit _ from .refl _)
         exact budget_prod (budget_const reply) regs.snd' }
-  let ep := encOption (encExposureInput 3 3)
+  let ep := encOption (SourceTour.encMotionSite 3 3)
   let reject {R : Type} (out : R ↪ List Bool) (value : R) :
       RawProc ep (Stack.encCall eq 3) (Stack.encStackReply eb 3) out :=
     { Z := Unit, enc := encUnit, start := fun _ => (), view := fun _ => .inr value
@@ -2183,10 +2183,11 @@ open ForwardTerminal Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
 example (F : PairedTimeLayerFamily encUnit) (e : NumExpr RowOutputInput)
     (base : ProcSystem encUnit encUnit (ScoreStack.encRequest e 3 3)
       (ScoreStack.encReply 3 3) (Stack.encMotionState encBool))
-    (paired : Stack.MotionProc (ScoreStack.encRequest e 3 3) (ScoreStack.encReply 3 3) 3 3) :
+    (callbacks : Stack.ProductCallbacks (ScoreStack.encRequest e 3 3)
+      (ScoreStack.encReply 3 3) 3) :
     let root : Context 3 := ⟨11, 0, none⟩
     let sys := Stack.withScoredEvaluator encBool e F base (fun _ => root) (budget_const root)
-      paired copyActionParams 3 2 44 (by decide) (by decide) .auxiliary 0 0 0
+      callbacks copyActionParams 3 2 44 (by decide) (by decide) .auxiliary 0 0 0
     let sink : SourceTour.Node 3 := .motion (.complete [])
     let i : SourceTour.Candidate 3 := .motion (.completion ⟨0, 0⟩)
     let scored := ScoreTerminalTour.Request.pre (.motion sink) (.motion i)
@@ -2212,3 +2213,29 @@ example (F : PairedTimeLayerFamily encUnit) (e : NumExpr RowOutputInput)
   rw [sys.body_proc_of_kind hk]
   simp only [RawProc.again_eq, Option.bind_some, untag_mk, Option.elim_some]
   rfl
+
+open ForwardTerminal Turing.MultiTapeTM in
+-- A guarded product returns the next source node on success. A wrong port
+-- invokes undo with the returned port, and invalid replay issues no callbacks.
+example :
+    let p : EstimatorParams := { params with walk := 0 }
+    let τ : RowTaskData 3 := { storedBin with kind := .score 2 }
+    let canonical : EnvData 3 := fun _ => (fun _ => 0, fun i => if i = 0 then 1 else 0)
+    let root : Context 3 := ⟨11, p.roof, some ⟨τ, canonical, ⟨3, 0, 0⟩⟩⟩
+    let D : Desc 3 := { descriptor 3 0 0 with kind := .product, right := 1 }
+    let o : ExactOrigin := ⟨[⟨0, D.toNat 2 2⟩], ⟨0, 0⟩⟩
+    let q : SourceTour.Query 3 := .step (SourceTour.atSource o [some 2])
+    let k := SourceTour.PairedStack.motionProc p 3 3 3 2 44 (by decide) (by decide)
+    let callback (token : Fin 3) : ProductVisit.Request 3 → ℕ × Option (Fin 3) →
+        ProductVisit.Answer 3 Bool × (ℕ × Option (Fin 3))
+      | .left, (x, recorded) => (.inl token, x + 1, recorded)
+      | .undo i, (x, _) => (.inr (.inl true), x - 1, some i)
+      | .right, state => (.inr (.inr true), state)
+      | _, state => (.inr (.inl true), state)
+    let inspect (out : SourceTour.Answer 3 × ℕ × Option (Fin 3)) :=
+      (((Tour.answerNode (some out.1)).bind SourceTour.sourcePart).map Prod.snd, out.2)
+    inspect ((k.script (some (root, q))).run (callback 2) (0, none)) = (some [], 1, none) ∧
+      inspect ((k.script (some (root, q))).run (callback 1) (0, none)) = (none, 0, some 1) ∧
+      inspect ((k.script (some ({ root with modulus := 9 }, q))).run
+        (fun _ (x, _) => (.inr (.inl true), x + 1, some 0)) (0, none)) = (none, 0, none) := by
+  exact ⟨by decide, by decide, by decide⟩

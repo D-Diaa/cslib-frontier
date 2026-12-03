@@ -67,16 +67,85 @@ abbrev encStackReply {B : Type} (eb : B ↪ List Bool) (K : ℕ) := encSum eb (e
 /-- The base parameters, followed by the active guarded query and the callback's optional
 replayed row and motion query. -/
 abbrev encParameters {Par : Type} (ep : Par ↪ List Bool) (m K : ℕ) :=
-  encPair ep (encPair (encQuery K) (encOption (encExposureInput m K)))
+  encPair ep (encPair (encQuery K) (encOption (encMotionSite m K)))
 
 /-- The native unguarded motion receives the query reconstructed at its callback. -/
 abbrev MotionProc {Q B : Type} (eq : Q ↪ List Bool) (eb : B ↪ List Bool) (m K : ℕ) :=
-  RawProc (encOption (encExposureInput m K)) (encCall eq K) (encStackReply eb K) (encAnswer K)
+  RawProc (encOption (encMotionSite m K)) (encCall eq K) (encStackReply eb K) (encAnswer K)
+
+/-- Product callbacks enter the shared stack by a finite tag and decode the
+corresponding guard bit, returned port or terminal reply. -/
+structure ProductCallbacks {Q B : Type} (eq : Q ↪ List Bool) (eb : B ↪ List Bool)
+    (K : ℕ) where
+  /-- Route a local test, lower move or undo onto the common stack. -/
+  send : ProductVisit.Request K → Call Q K
+  /-- A finite-tag route does not need the waiting query or the live cursor. -/
+  send_space : ComputableInSpace send (encFinite (ProductVisit.Request K)) (encCall eq K)
+    fun r => (encFinite (ProductVisit.Request K) r).length
+  /-- Recover the product payload from the stack's reply. -/
+  read : B ⊕ (Bool ⊕ Answer K) → Option (ProductVisit.Answer K Bool)
+  /-- The reply payload is decoded in linear space in the returned registers. -/
+  read_space : ComputableInSpace read (encStackReply eb K)
+    (encOption (encFinite (ProductVisit.Answer K Bool))) fun r => (encStackReply eb K r).length
+
+/-- Run native paired motion inside the guarded evaluator with its product
+callbacks routed to the shared stack. The original source address stays in the waiting query. -/
+def nativePairedMotion {Q B : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Bool} {m K : ℕ}
+    (callbacks : ProductCallbacks eq eb K) (p : EstimatorParams) (rounds N depth : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) : MotionProc eq eb m K :=
+  let proc := SourceTour.PairedStack.motionProc p m K rounds N depth hN hdepth
+  let translated := proc.raw.mapAnswers callbacks.read id callbacks.read_space
+    (budget_id (enc := encAnswer K) (.refl _))
+  translated.mapAsk (fun x => callbacks.send x.2)
+    (budget_comp_linear callbacks.send_space (snd _ _))
+
+/-- The guarded embedding keeps the native phase and dispatches each finite
+callback against the same source query, with a constant charge for fixed ports and routing. -/
+theorem nativePairedMotion_charge {Q B : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Bool}
+    {m K : ℕ}
+    (callbacks : ProductCallbacks eq eb K) (p : EstimatorParams) (rounds N depth : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
+    let program := nativePairedMotion (m := m) callbacks p rounds N depth hN hdepth
+    ∃ C : ℕ, ∀ {site z next}, program.Saves site z next →
+      ∃ (tag : ProductVisit.Request K), next = callbacks.send tag ∧
+        (program.enc z).length + (encCall eq K next).length ≤ C := by
+  intro program
+  obtain ⟨C, hC⟩ := SourceTour.PairedStack.motionProc_length p m K rounds N depth hN hdepth
+  obtain ⟨D, hD⟩ := callbacks.send_space.length_le
+  refine ⟨C + D * (C + 1), ?_⟩
+  intro site z next hs
+  obtain ⟨tag, _, rfl⟩ := hs
+  have hc := hC z tag
+  have htag : (encFinite (ProductVisit.Request K) tag).length + 1 ≤ C + 1 := by omega
+  have hlen := (hD tag).trans (Nat.mul_le_mul_left D htag)
+  exact ⟨tag, rfl, Nat.add_le_add (by exact Nat.le_of_add_right_le hc) hlen⟩
+
+/-- A matching run lifts to the guarded stack when its callbacks return the
+corresponding decoded answer and live state. -/
+theorem nativePairedMotion_runsTo {Q B S : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Bool}
+    {m K : ℕ} (callbacks : ProductCallbacks eq eb K)
+    (p : EstimatorParams) (rounds N depth : ℕ) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (site : Option (Context m × Query K)) (s : S) (out : Answer K × S)
+    (productReply : ProductVisit.Request K → S → ProductVisit.Answer K Bool × S)
+    (reply : Call Q K → S → (B ⊕ (Bool ⊕ Answer K)) × S)
+    (hreply : ∀ tag live,
+      callbacks.read (reply (callbacks.send tag) live).1 = some (productReply tag live).1 ∧
+      (reply (callbacks.send tag) live).2 = (productReply tag live).2) :
+    let core := SourceTour.PairedStack.motionProc p m K rounds N depth hN hdepth
+    let program := nativePairedMotion (m := m) callbacks p rounds N depth hN hdepth
+    core.raw.RunsTo site productReply (core.start site, none) s out →
+    program.RunsTo site reply (program.start site, none) s out := by
+  intro core program h
+  have raw := RawProc.RunsTo.mapAnswers (p := core.raw)
+    (decode := callbacks.read) (encode := id) (hdecode := callbacks.read_space)
+    (hencode := budget_id (enc := encAnswer K) (.refl _))
+    (c := (core.start site, none)) h hreply
+  exact raw.mapAsk (budget_comp_linear callbacks.send_space (snd _ _))
 
 /-- Frame the optional replay site and the shared state before the read-only input. -/
 abbrev encLocalMotionInput {α S : Type} (ea : α ↪ List Bool) (es : S ↪ List Bool)
     (m K : ℕ) :=
-  encPair (encPair (encOption (encExposureInput m K)) es) ea
+  encPair (encPair (encOption (encMotionSite m K)) es) ea
 
 /-- Paired motion can call the evaluator. Local motion directly reads its
 replayed row, cursor and original input. -/
@@ -89,7 +158,7 @@ structure MotionBackend {Q B α S : Type} (eq : Q ↪ List Bool) (eb : B ↪ Lis
   /-- Space bound in the compact replay registers and the logarithmic input length. -/
   local_space : ComputableInSpace localStep (encLocalMotionInput ea es m K)
     (encPair (encAnswer K) es)
-    fun x => (encPair (encOption (encExposureInput m K)) es x.1).length +
+    fun x => (encPair (encOption (encMotionSite m K)) es x.1).length +
       (ea x.2).length.log2
 
   /-- If a base request needs source motion, recover its guarded query. -/
@@ -105,7 +174,7 @@ structure MotionBackend {Q B α S : Type} (eq : Q ↪ List Bool) (eb : B ↪ Lis
 
 /-- A source guard checks an inner ordinal or returns a local decision. -/
 abbrev ChildGuardProc {Q B : Type} (eq : Q ↪ List Bool) (eb : B ↪ List Bool) (m K : ℕ) :=
-  RawProc (encOption (encExposureInput m K)) (encCall eq K) (encStackReply eb K) encBool
+  RawProc (encOption (encMotionSite m K)) (encCall eq K) (encStackReply eb K) encBool
 
 /-- The added procedure kinds, distinguished independently of their replayed parameters. -/
 inductive Kind
@@ -241,9 +310,9 @@ private theorem taggedReply_space :
     (budget_optionSome (budget_id (enc := encReply K) (.refl _)))
 
 private def optionalExposure (m walk capacity N K : ℕ) (c : RowAccessClass) (θ : ℝ)
-    (b precision : ℕ) : Proc (encOption (encExposureInput m K))
+    (b precision : ℕ) : Proc (encOption (encMotionSite m K))
       (OrdinalStack.encRequest capacity) (OrdinalStack.encReply capacity) encBool :=
-  let input := encOption (encExposureInput m K)
+  let input := encOption (encMotionSite m K)
   let h := budget_id (enc := input) (.refl _)
   let fallback : Context m × Query K := (⟨0, 0, none⟩, .nop)
   let p : Proc input (OrdinalStack.encRequest capacity) (OrdinalStack.encReply capacity) encBool :=
@@ -290,8 +359,8 @@ def nativeChildGuard (useRow : OrdinalStack.Request capacity → Q)
       fun b => (eb b).length)
     (p : EstimatorParams) (rounds N depth : ℕ) (hN : 0 < N)
     (hdepth : 20 + 8 * rounds ≤ depth) :
-    Proc (encOption (encExposureInput m K)) er ei encBool :=
-  let e := encOption (encExposureInput m K)
+    Proc (encOption (encMotionSite m K)) er ei encBool :=
+  let e := encOption (encMotionSite m K)
   let r := encOption TerminalFrame.encOrdinalRequest
   let c := (childOrdinalProc m p.walk capacity N).comap (childOrdinalSite p rounds N depth)
     (childOrdinalSite_inSpace p m K rounds N depth hN hdepth)
@@ -656,7 +725,7 @@ private theorem parameters_space :
   have q := budget_comp_linear (callback_space base idle rowCall hcall rowReply hreply motion
     childGuard walk N classify θ b precision) regs
   have h := optionElimSnd (budget_const (encIn := encContext (m := m)) none)
-    (budget_optionSome (budget_id (enc := encExposureInput m K) (.refl _)))
+    (budget_optionSome (budget_id (enc := encMotionSite m K) (.refl _)))
   have hcallback := budget_comp_linear h (budget_prod (budget_comp_linear hcontext p) q)
   exact (budget_prod p (budget_prod entry hcallback)).of_enc_eq fun x => by
     unfold parameters
@@ -876,7 +945,7 @@ theorem guarded_runsTo (q : Query K) (waiting : List (sys).Frame) (a : α)
       guardedOracle (Q := Q) (B := B) model (.inr (.inr (routeCallback params.2.1 r))) s =
         (model r s).map Sum.inr id := by
     rw [guardedOracle, routeCallback_request]
-  let input := encPair (encQuery K) (encOption (encExposureInput m K))
+  let input := encPair (encQuery K) (encOption (encMotionSite m K))
   have hrun : p.RunsTo params.2.1 model (p.start params.2.1, none) s out := by
     rw [hq]
     exact h
@@ -1134,7 +1203,7 @@ theorem exposure_runsTo (waiting : List (sys).Frame) (a : α) (site : Context m 
       (.inr (.inl pass), s) := by
   intro params body p hsite hrun
   let source := optionalExposure m walk capacity N K classify θ b precision
-  let input := encPair (encQuery K) (encOption (encExposureInput m K))
+  let input := encPair (encQuery K) (encOption (encMotionSite m K))
   have hinput : params.2.2 = some site := hsite
   have h₀ : source.raw.RunsTo params.2.2 model (source.start params.2.2, none) s (pass, s) := by
     rw [hinput]
@@ -1333,7 +1402,7 @@ private theorem nativeLocalStep_space {C : Type} (ec : C ↪ List Bool)
     (F : PairedTimeLayerFamily ea) (p : EstimatorParams) (rounds N depth : ℕ)
     (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
     let state := encMotionState ec
-    let regs := encPair (encOption (encExposureInput m K)) state
+    let regs := encPair (encOption (encMotionSite m K)) state
     ComputableInSpace (nativeLocalStep F p rounds N depth) (encPair regs ea)
       (encPair (encAnswer K) state)
       fun x => (regs x.1).length + (ea x.2).length.log2 := by
@@ -1447,7 +1516,8 @@ def withScoredEvaluator {C : Type} (ec : C ↪ List Bool) (e : NumExpr RowOutput
       (ScoreStack.encReply K capacity) (encMotionState ec))
     (rowContext : Par → Context m)
     (hcontext : ComputableInSpace rowContext ep encContext fun p => (ep p).length)
-    (paired : MotionProc (ScoreStack.encRequest e K capacity) (ScoreStack.encReply K capacity) m K)
+    (callbacks : ProductCallbacks (ScoreStack.encRequest e K capacity)
+      (ScoreStack.encReply K capacity) K)
     (p : EstimatorParams) (rounds N depth : ℕ)
     (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
     (classify : RowAccessClass) (θ : ℝ) (b precision : ℕ) :
@@ -1464,6 +1534,7 @@ def withScoredEvaluator {C : Type} (ec : C ↪ List Bool) (e : NumExpr RowOutput
       fun b => (ScoreStack.encReply K capacity b).length :=
     sumElim (budget_const none) (budget_optionSome (budget_id (.refl _)))
   let childGuard := nativeChildGuard rowCall hcall rowReply hreply p rounds N depth hN hdepth
+  let paired := nativePairedMotion (m := m) callbacks p rounds N depth hN hdepth
   let motion := scoredBackend ec paired F p rounds N depth hN hdepth
   system base (rowCall (.inr (.inl none))) rowContext hcontext rowCall hcall rowReply hreply motion
     childGuard.raw p.walk N classify θ b precision

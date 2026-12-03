@@ -8241,6 +8241,9 @@ enc_inductive encQuery (K : ℕ) : Query K where
 /-- The optional answer contains a tagged binary count or a returned node. -/
 abbrev encAnswer (K : ℕ) : Answer K ↪ List Bool := encOption (encSum encNat (encNode K))
 
+/-- The guarded source callback receives the framed row context and the motion query. -/
+abbrev encMotionSite (m K : ℕ) := encPair (encContext (m := m)) (encQuery K)
+
 /-- The framed phase, counters, node and candidate of a source tour. -/
 abbrev encFrame (K : ℕ) := Tour.encFrame (encNode K) (encCandidate K)
 
@@ -11563,6 +11566,46 @@ theorem budget_pairedParameters {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
     | none => rfl
     | some regs => exact (hK (Nat.zero_lt_of_lt regs.1.incoming.isLt)).elim
 
+/-- Reconstruct matching-port parameters from a guarded motion site. The replay
+rejects an absent row, a malformed context or an unowned product port. -/
+noncomputable def pairedSite (p : EstimatorParams) (rounds N depth : ℕ) :
+    Option (Context m × Query K) → Option (PairedParameters m K)
+  | none => none
+  | some (root, q) =>
+    if replayReady rounds depth root then pairedParameters (pairedRequest p rounds N root q)
+    else none
+
+/-- On a well-formed row, guarded replay selects the same record as the source graph. -/
+theorem pairedSite_eq (p : EstimatorParams) (rounds N depth : ℕ) (root : Context m) (q : Query K)
+    (henv : root.ValidEnvironment) (hgroup : root.ValidGroup)
+    (hkind : ∀ r ∈ root.row, r.task.kind.depth rounds ≤ depth) :
+    pairedSite p rounds N depth (some (root, q)) =
+      pairedParameters (pairedRequest p rounds N root q) := by
+  have ready := (replayReady_iff rounds depth root).mpr ⟨henv, hgroup, hkind⟩
+  simp [pairedSite, ready]
+
+/-- Validate and replay the guarded site's query in space linear in its encoded registers. -/
+theorem pairedSite_inSpace (p : EstimatorParams) (m K rounds N depth : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
+    let input := encOption (encMotionSite m K)
+    ComputableInSpace (pairedSite p rounds N depth) input (encOption encPairedParameters)
+      fun x => (input x).length := by
+  intro input
+  have h := budget_id (enc := input) (.refl _)
+  let get := fun x : Option (Context m × Query K) => x.getD (emptyReplayRoot m, .nop)
+  have regs := budget_optionGetD (emptyReplayRoot m, .nop) h
+  have root := budget_comp_linear (replayRoot_inSpace m rounds depth) regs.fst'
+  have valid := fun x => replayRoot_valid rounds depth (get x).1
+  have decoded := budget_pairedParameters
+    (budget_pairedRequest p rounds N depth root regs.snd' hN hdepth
+      (fun x => (valid x).1) (fun x => (valid x).2.1) (fun x => (valid x).2.2))
+  have enabled := budget_boolAnd (budget_optionIsSome h)
+    (budget_comp_linear (replayReady_inSpace m rounds depth) regs.fst')
+  refine (budget_ite enabled decoded (budget_const none)).of_enc_eq ?_
+  rintro (_ | ⟨c, q⟩)
+  · rfl
+  · cases h : replayReady rounds depth c <;> simp [pairedSite, replayRoot, h]
+
 /-- A lower paired move reconstructs its input independently of the shared cursor. -/
 structure PairedChild (m K : ℕ) where
   /-- The reconstructed lower row. -/
@@ -11676,6 +11719,19 @@ private theorem pairedChild_clock_lt {q : Query K}
   have hslack : 0 < replay.record.slack r.query := dyadicSlack_pos _ _
   rw [hrow]
   omega
+
+/-- A lower callback of a guarded product move strictly decreases the row clock.
+The same decrease applies to undo because replay selects the same lower row. -/
+theorem pairedSite_child_clock (p : EstimatorParams) (rounds N depth : ℕ) (root : Context m)
+    (q : Query K) {tag : ProductVisit.Request K} {child : PairedChild m K}
+    (h : pairedChild (pairedSite p rounds N depth (some (root, q))) tag = some child) :
+    child.row.clock < TerminalFrame.stackClock p rounds N root [] := by
+  by_cases ready : replayReady rounds depth root = true
+  · have hc : pairedChild (pairedParameters (pairedRequest p rounds N root q)) tag = some child :=
+      by simpa [pairedSite, ready] using h
+    exact pairedChild_clock_lt p rounds N root hc
+  · have hn : pairedChild (none : Option (PairedParameters m K)) tag = none := rfl
+    simp [pairedSite, ready, hn] at h
 
 private theorem stackClock_nil_le_length (c : Context m) :
     TerminalFrame.stackClock p rounds N c [] ≤ (encContext c).length := by
@@ -12307,6 +12363,95 @@ variable {α : Type} {encA : α ↪ List Bool}
   (henv : ∀ a, (init a).ValidEnvironment) (hgroup : ∀ a, (init a).ValidGroup)
   (hrow : ∀ a, ∀ r ∈ (init a).row, r.task.kind.depth rounds ≤ depth)
 
+/-- The guarded product controller's source and midpoint tests read the live
+cursor and restore it. Move and undo have their own lower-row route. -/
+noncomputable def motionLocalReply (p : EstimatorParams) (rounds N depth : ℕ)
+    (site : Option (Context m × Query K)) (tag : ProductVisit.Request K) (x : ℕ) :
+    ProductVisit.Answer K Bool × ℕ :=
+  localReply p rounds N (pairedSite p rounds N depth site) (.inr tag) x
+
+/-- Native local product tests use only the replay and the shared cursor. -/
+theorem budget_motionLocalReply {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
+    (p : EstimatorParams) (rounds N depth : ℕ) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    {site : X → Option (Context m × Query K)} {tag : X → ProductVisit.Request K}
+    {x : X → ℕ}
+    (hs : ComputableInSpace site e (encOption (encMotionSite m K)) B)
+    (ht : ComputableInSpace tag e (encFinite (ProductVisit.Request K)) B)
+    (hx : ComputableInSpace x e encNat B) :
+    ComputableInSpace (fun v => motionLocalReply p rounds N depth (site v) (tag v) (x v)) e
+      (encPair (encFinite (ProductVisit.Answer K Bool)) encNat) B :=
+  localReply_inSpace p rounds N
+    (budget_comp_linear (pairedSite_inSpace p m K rounds N depth hN hdepth) hs)
+    (budget_sumInr ht) hx
+
+private def returnNode : Query K → Option (Node K)
+  | .step k => (sourcePart k).map fun (o, ts) => atSource o ts.tail
+  | .pre k i => predecessorSource k i
+  | .nop => none
+
+private theorem returnNode_inSpace (K : ℕ) :
+    ComputableInSpace returnNode (encQuery K) (encOption (encNode K))
+      fun q => (encQuery K q).length := by
+  let en := encNode K
+  let es := encSourcePart K
+  let eo := encOption en
+  let address : ComputableInSpace (fun x : ExactOrigin × List (Option (Fin K)) =>
+        (⟨x.1, x.2.tail, true⟩ : DirectAddress K))
+      es encDirectAddress (fun x => (es x).length) :=
+    encDirectAddress_mk_budget (fst encExactOrigin (encSourceTokens K))
+      (budget_tail (snd encExactOrigin (encSourceTokens K))) (budget_const true)
+  have outputs := budget_comp_linear (directNode_inSpace K) address
+  have parts := budget_comp_linear (optionElim none (sourcePart_inSpace K))
+    (encQuery_step_field0?_inSpace K)
+  have forward := budget_comp_linear (optionElim (encE := eo) none (budget_optionSome outputs))
+    parts
+  have inv := budget_comp_linear (predecessorSource_inSpace K)
+    (budget_prod (budget_optionGetD (.motion (.complete [])) (encQuery_pre_field0?_inSpace K))
+      (budget_optionGetD (.entry none) (encQuery_pre_field1?_inSpace K)))
+  refine (budget_ite (budget_optionIsSome (encQuery_step_field0?_inSpace K)) forward
+    (budget_ite (budget_optionIsSome (encQuery_pre_field0?_inSpace K)) inv
+      (budget_const none))).of_enc_eq ?_
+  intro q
+  cases q with
+  | nop | pre => rfl
+  | step k =>
+    change eo ((sourcePart k).map fun (o, ts) => atSource o ts.tail) =
+      eo ((sourcePart k).elim none fun (o, ts) => some (atSource o ts.tail))
+    rcases sourcePart k with _ | ⟨_, _⟩ <;> rfl
+
+private def finishMotion (x : Option (Context m × Query K) × Bool) : Answer K :=
+  if x.2 then (x.1.bind fun s => returnNode s.2).map Sum.inr else none
+
+private theorem finishMotion_inSpace (m K : ℕ) :
+    let ep := encOption (encMotionSite m K)
+    let e := encPair ep (encFinite Bool)
+    ComputableInSpace finishMotion e (encAnswer K) fun x => (e x).length := by
+  intro ep e
+  have q := (budget_optionGetD (emptyReplayRoot m, .nop) (fst ep (encFinite Bool))).snd'
+  have node := budget_comp_linear (returnNode_inSpace K) q
+  have answer := budget_comp_linear (optionElim (encE := encAnswer K) none
+    (budget_optionSome (budget_sumInr (encB := encNat)
+      (budget_id (enc := encNode K) (.refl _))))) node
+  have pass := budget_finite (encC := encBool) id (snd ep (encFinite Bool))
+  refine (budget_ite (budget_boolAnd pass (budget_optionIsSome (fst ep (encFinite Bool))))
+    answer (budget_const none)).of_enc_eq ?_
+  rintro ⟨_ | ⟨root, q⟩, _ | _⟩ <;> try rfl
+  change (encAnswer K) ((returnNode q).map Sum.inr) =
+    (encAnswer K) ((returnNode q).elim none (fun k => some (.inr k)))
+  cases returnNode q <;> rfl
+
+/-- A guarded product move reuses the matching controller. It asks only finite
+callbacks and recovers the answer node from the original query after success. -/
+noncomputable def motionProc (p : EstimatorParams) (m K rounds N depth : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
+    Proc (encOption (encMotionSite m K)) (encFinite (ProductVisit.Request K))
+      (encFinite (ProductVisit.Answer K Bool)) (encAnswer K) :=
+  ((ProductVisit.optionalMatchingProc K).comap
+    (fun site => expected (pairedSite p rounds N depth site))
+    (budget_comp_linear (expected_inSpace m K)
+      (pairedSite_inSpace p m K rounds N depth hN hdepth))).map
+    finishMotion (finishMotion_inSpace m K)
+
 /-- A lower controller receives the decoded row, direction and port together. -/
 abbrev LowerProc :=
   RawProc (encOption (encPairedChild (m := m) (K := K))) (encRequest K)
@@ -12626,6 +12771,95 @@ theorem parameters_at_row (a : α) (q : Query K) (l : List (sys).Frame)
     cases hp
     rfl
 
+private theorem runPairedMatching (F : PairedTimeLayerFamily encA) (a : α)
+    (M : PairedRowMotion m K) (c : Context m) (o : ExactOrigin) (ts : List (Option (Fin K)))
+    (incoming : Fin K) (forward : Bool) (x : ℕ) :
+    let q : Query K := if forward then .step (.source o (some incoming :: ts))
+      else .pre (atSource o ts) (.entry (some incoming))
+    let ready := pairedRequest p rounds N c q
+    let callback := pairedReply p rounds N M ready
+    let result := oracle p rounds N c M.left M.back F a q x
+    ((ProductVisit.optionalMatchingProc K).script (expected (pairedParameters ready))).run
+      callback x = (result.1.isSome, result.2) := by
+  intro q ready callback result
+  rw [ProductVisit.run_optionalMatchingProc]
+  cases hready : ready with
+  | none =>
+    have hrejected :=
+      pairedRequest_reject p rounds N c F a M o ts incoming forward x hready
+    change result = (none, x) at hrejected
+    rw [hrejected]
+    rfl
+  | some regs =>
+    obtain ⟨addr, replay⟩ := regs
+    obtain ⟨port, hport, hr⟩ :=
+      pairedReply_runsTo p rounds N c F a M o ts incoming forward x hready
+    have hpar : expected (pairedParameters (some (addr, replay))) =
+        some (if addr.forward then addr.incoming else port) := by
+      simp [expected, pairedParameters, hport]
+    rw [hpar]
+    change ((ProductVisit.matchingProc K false (!·)).script _).run callback x = _
+    have hcallback : callback = pairedReply p rounds N M (some (addr, replay)) := by
+      change pairedReply p rounds N M ready = _
+      rw [hready]
+    rw [hcallback]
+    exact RawProc.RunsTo.unique
+      ((ProductVisit.matchingProc K false (!·)).runsTo_raw _ _ _) hr
+
+private theorem finishMotion_eq (F : PairedTimeLayerFamily encA) (a : α)
+    (M : PairedRowMotion m K) (c : Context m) (o : ExactOrigin) (ts : List (Option (Fin K)))
+    (incoming : Fin K) (forward : Bool) (x : ℕ) :
+    let q : Query K := if forward then .step (.source o (some incoming :: ts))
+      else .pre (atSource o ts) (.entry (some incoming))
+    let result := oracle p rounds N c M.left M.back F a q x
+    finishMotion (some (c, q), result.1.isSome) = result.1 := by
+  cases forward
+  · simp only [Bool.false_eq_true, ↓reduceIte, oracle, transitionReply_def, graph, pre,
+      sourcePart_atSource]
+    cases hr : recover p rounds N c M.back o ts.length (some incoming) x <;>
+      simp [finishMotion, returnNode, predecessorSource, sourcePart_atSource, hr]
+  · simp only [↓reduceIte, oracle, transitionReply_def, graph, step]
+    cases enter p rounds N c M.left o ts.length (some incoming) x <;> rfl
+
+/-- The guarded-site controller returns the source graph's node and live cursor.
+Only the supplied product callbacks can move the lower row. -/
+theorem motionProc_runsTo (F : PairedTimeLayerFamily encA) (a : α)
+    (M : PairedRowMotion m K) (c : Context m) (o : ExactOrigin) (ts : List (Option (Fin K)))
+    (incoming : Fin K) (forward : Bool) (x : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : c.ValidEnvironment) (hgroup : c.ValidGroup)
+    (hkind : ∀ r ∈ c.row, r.task.kind.depth rounds ≤ depth) :
+    let q : Query K := if forward then .step (.source o (some incoming :: ts))
+      else .pre (atSource o ts) (.entry (some incoming))
+    let proc := motionProc p m K rounds N depth hN hdepth
+    let input := some (c, q)
+    let reply := pairedReply p rounds N M (pairedRequest p rounds N c q)
+    proc.raw.RunsTo input reply (proc.start input, none) x
+      (oracle p rounds N c M.left M.back F a q x) := by
+  intro q proc input reply
+  have hr := proc.runsTo_raw input reply x
+  have run := runPairedMatching p rounds N F a M c o ts incoming forward x
+  change ((ProductVisit.optionalMatchingProc K).script
+      (expected (pairedParameters (pairedRequest p rounds N c q)))).run reply x = _ at run
+  have hsite := pairedSite_eq p rounds N depth c q henv hgroup hkind
+  have he : (proc.script input).run reply x = oracle p rounds N c M.left M.back F a q x := by
+    change Script.run reply (((ProductVisit.optionalMatchingProc K).script
+      (expected (pairedSite p rounds N depth (some (c, q))))).bind
+        fun b => Script.ret (finishMotion (some (c, q), b))) x = _
+    rw [hsite, Script.run_bind, run, finishMotion_eq p rounds N F a M c o ts incoming forward x]
+    rcases oracle p rounds N c M.left M.back F a q x with ⟨_, _⟩
+    rfl
+  rw [he] at hr
+  exact hr
+
+/-- Neither the replayed row nor the counterpart node is stored across a product callback. -/
+theorem motionProc_length (p : EstimatorParams) (m K rounds N depth : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
+    let program := motionProc p m K rounds N depth hN hdepth
+    ∃ C : ℕ, ∀ (z : program.Z) (q : ProductVisit.Request K),
+      (program.enc z).length + (encFinite (ProductVisit.Request K) q).length ≤ C :=
+  ProductVisit.optionalMatchingProc_length K
+
 /-- Above a waiting stack, the product controller executes the source oracle's move.
 The product result is tagged separately from lower port and guard replies. -/
 theorem root_runsTo (F : PairedTimeLayerFamily encA) (a : α)
@@ -12650,29 +12884,8 @@ theorem root_runsTo (F : PairedTimeLayerFamily encA) (a : α)
     parameters_at_row p rounds N init depth hinit hN hdepth henv hgroup hrow lower a q l hscope
   have run : ((ProductVisit.optionalMatchingProc K).script (expected i)).run callback x =
       (result.1.isSome, result.2) := by
-    rw [ProductVisit.run_optionalMatchingProc, hi]
-    cases hready : ready with
-    | none =>
-      have hrejected :=
-        pairedRequest_reject p rounds N c F a M o ts incoming forward x hready
-      change result = (none, x) at hrejected
-      rw [hrejected]
-      rfl
-    | some regs =>
-      obtain ⟨addr, replay⟩ := regs
-      obtain ⟨port, hport, hr⟩ :=
-        pairedReply_runsTo p rounds N c F a M o ts incoming forward x hready
-      have hpar : expected (pairedParameters (some (addr, replay))) =
-          some (if addr.forward then addr.incoming else port) := by
-        simp [expected, pairedParameters, hport]
-      rw [hpar]
-      change ((ProductVisit.matchingProc K false (!·)).script _).run callback x = _
-      have hcallback : callback = pairedReply p rounds N M (some (addr, replay)) := by
-        change pairedReply p rounds N M ready = _
-        rw [hready]
-      rw [hcallback]
-      exact RawProc.RunsTo.unique
-        ((ProductVisit.matchingProc K false (!·)).runsTo_raw _ _ _) hr
+    rw [hi]
+    exact runPairedMatching p rounds N F a M c o ts incoming forward x
   have hk : k = controller m K := by
     change (sys).proc product = _
     unfold system productKind procedures

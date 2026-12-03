@@ -348,16 +348,13 @@ theorem runsTo_exposed {α : Type} {enc : α ↪ List Bool} {m K : ℕ}
         simp only [Option.filter_some_pos (p := accept) ha, Option.elim_some, guardedPlan, hs]
         exact runsTo_unguarded _ x (some (.inr l), t) hm
 
-/-- Frame the replayed row context and the source motion query of the outer guard. -/
-abbrev encExposureInput (m K : ℕ) := encPair (encContext (m := m)) (encQuery K)
-
 private def exposureInput {m K : ℕ} (x : Context m × Query K) : KeptVisitInput × Node K :=
   x.1.query.elim (⟨0, 0, 0⟩, .motion (.complete [])) fun q =>
     (q, (guardedSource x.2).getD (.motion (.complete [])))
 
 private theorem exposureInput_inSpace (m K : ℕ) :
-    ComputableInSpace exposureInput (encExposureInput m K) (encRetainedSourceInput K)
-      fun x => (encExposureInput m K x).length := by
+    ComputableInSpace exposureInput (encMotionSite m K) (encRetainedSourceInput K)
+      fun x => (encMotionSite m K x).length := by
   let ec := encContext (m := m)
   let eq := encQuery K
   let missing : Node K := .motion (.complete [])
@@ -379,7 +376,7 @@ private theorem exposureInput_eq {m K : ℕ} {root : Context m} {q : Query K}
 selected by the waiting motion query. It passes only ordinal and row arithmetic requests. -/
 noncomputable def outerExposureProc (m walk capacity N K : ℕ) (c : RowAccessClass) (θ : ℝ)
     (b precision : ℕ) :
-    Proc (encExposureInput m K) (ContributionStack.OrdinalStack.encRequest capacity)
+    Proc (encMotionSite m K) (ContributionStack.OrdinalStack.encRequest capacity)
       (ContributionStack.OrdinalStack.encReply capacity) encBool :=
   (routedRetainedExposureProc m walk capacity N K c θ b precision).comap
     exposureInput (exposureInput_inSpace m K)
