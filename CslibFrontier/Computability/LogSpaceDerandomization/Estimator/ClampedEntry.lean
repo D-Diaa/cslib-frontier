@@ -105,17 +105,19 @@ variable {ι : Type} (x : RetentionInputDigits ι)
 /-- Streams for a coordinate of the update before clamping. -/
 @[expose] noncomputable def entryUpdateOperand (floor : ℕ → Dig)
     (pos : ℕ → Option ι) (n K count : ℕ)
-    (y : ι) (ν : Fin 2) : EntryUpdateInput → ℕ → Dig
-  | .halfSize => x.compareSize y
+    (coordinate : Fin 2 → ℕ → Dig) (ν : Fin 2) : EntryUpdateInput → ℕ → Dig
+  | .halfSize => halfSizeDigits coordinate
   | .threshold => x.thresholdDigits floor pos n count
-  | .coordinate => x.entry y ν
+  | .coordinate => coordinate ν
   | .quarterDefault =>
     if ν = 0 then x.defaultQuarterDigits floor pos n K count else fun _ => zeroDig
 
 /-- The arithmetic digit read by the shift procedure. -/
+@[expose]
 noncomputable def entryUpdateDigits (floor : ℕ → Dig) (pos : ℕ → Option ι) (n K count : ℕ)
     (y : ι) (ν : Fin 2) (t : ℕ) : Dig :=
-  NumCtx.dig (x.entryUpdateOperand floor pos n K count y ν) ⟨.main entryUpdateExpr, t, 0⟩
+  NumCtx.dig (x.entryUpdateOperand floor pos n K count (x.entry y) ν)
+    ⟨.main entryUpdateExpr, t, 0⟩
 
 /-- The updated coordinate in the group's clamp unit. -/
 @[expose]
@@ -157,7 +159,7 @@ theorem clampedEntryDigits_value (floor : ℕ → Dig)
   have hs1 := hnorm (unit := 2 * U) (by positivity) hsize (by
     rw [abs_of_nonneg (entrySize_nonneg _), entrySize]
     exact (max_le (hwB y 0) (hwB y 1)).trans (by linarith))
-  let operand := x.entryUpdateOperand floor (X.repPos n j) (n j) (K j) (X.count n j) y ν
+  let operand := x.entryUpdateOperand floor (X.repPos n j) (n j) (K j) (X.count n j) (x.entry y) ν
   let a i := streamVal fun t => (operand i t).val
   let next := newDefault mask (n j) (K j) (ρ j) z w
   have hdef : |a .quarterDefault| ≤ 1 ∧ 4 * U * a .quarterDefault = defaultEntry next ν := by

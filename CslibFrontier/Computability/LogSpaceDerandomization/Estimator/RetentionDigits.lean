@@ -193,6 +193,10 @@ structure RetentionInputDigits (ι : Type) where
   /-- The default from the previous group. -/
   oldDefault : ℕ → Dig
 
+/-- Digits of an entry size in twice the unit of its input coordinates. -/
+@[expose] noncomputable def halfSizeDigits (coordinate : Fin 2 → ℕ → Dig) (t : ℕ) : Dig :=
+  NumCtx.dig coordinate ⟨.main (retentionSizeExpr true), t, 0⟩
+
 namespace RetentionInputDigits
 
 variable {ι : Type} (x : RetentionInputDigits ι)
@@ -201,10 +205,6 @@ variable {ι : Type} (x : RetentionInputDigits ι)
 position. These are the operands of the rank. -/
 @[expose] noncomputable def rankOperand (pos : ℕ → Option ι) (c t : ℕ) : Dig :=
   (pos c).elim zeroDig fun y => NumCtx.dig (x.entry y) ⟨.main (retentionSizeExpr false), t, 0⟩
-
-/-- Digits of an entry size in twice the unit of the input signals. -/
-@[expose] noncomputable def compareSize (y : ι) (t : ℕ) : Dig :=
-  NumCtx.dig (x.entry y) ⟨.main (retentionSizeExpr true), t, 0⟩
 
 /-- The cutoff expression reads the old default, floor and order statistic. -/
 @[expose] noncomputable def cutoffOperand (floor : ℕ → Dig)
@@ -239,7 +239,7 @@ representatives supply zero and are rejected by the comparison. -/
 @[expose] noncomputable def retains (pos : ℕ → Option ι)
     (capacity count b ηBits slack candidate : ℕ) : Bool :=
   retentionDecision (retentionPlace (b + 2) 6 ηBits slack) (pos candidate).isSome
-    (fun t => (pos candidate).elim zeroDig fun y => x.compareSize y t)
+    (fun t => (pos candidate).elim zeroDig fun y => halfSizeDigits (x.entry y) t)
     (x.cutoff (retentionFloorDigit b ηBits slack) pos capacity count)
 
 private theorem scale_entrySize (v : Fin 2 → ℝ) {U : ℝ} (hU : 0 ≤ U) :
@@ -253,7 +253,7 @@ variable {U : ℝ} {w : ι → Fin 2 → ℝ}
 include hU hentry hw in
 /-- The comparison size represents the mathematical entry size in twice the input unit. -/
 theorem compareSize_value (y : ι) :
-    2 * U * streamVal (fun t => (x.compareSize y t).val) = entrySize (w y) := by
+    2 * U * streamVal (fun t => (halfSizeDigits (x.entry y) t).val) = entrySize (w y) := by
   have hv : (retentionSizeExpr true).Valid (fun i => streamVal fun t => (x.entry y i t).val) :=
     NumExpr.valid_halfAdd (sizeExpr_valid (hentry y)) (by simp [NumExpr.Valid])
   change 2 * U * (streamVal fun t => (NumCtx.dig (x.entry y)
@@ -437,7 +437,7 @@ theorem tests_of_retentionProc {mask : Finset ι} {Δ : ℕ → ι → Fin 2 →
     (∀ c < X.count n j, answer c (.inl ()) s = (.inl (X.repPos n j c).isSome, s)) →
     (∀ c < X.count n j, ∀ {y}, X.repPos n j c = some y →
       ∀ t ≤ retentionPlace (b + 2) 6 ηBits d,
-        answer c (.inr (some (0, t))) s = (.inr (x.compareSize y t), s)) →
+        answer c (.inr (some (0, t))) s = (.inr (halfSizeDigits (x.entry y) t), s)) →
     (∀ c < X.count n j, (X.repPos n j c).isSome →
       ∀ t ≤ retentionPlace (b + 2) 6 ηBits d,
         answer c (.inr (some (1, t))) s =
@@ -469,7 +469,7 @@ theorem tests_of_retentionProc {mask : Finset ι} {Δ : ℕ → ι → Fin 2 →
     change 2 * (2 : ℝ) ^ (b + 6 * d + 1) ≤ 2 ^ (b + 2 + 6 * d)
     rw [← pow_succ']
     exact pow_le_pow_right₀ (by norm_num) (by omega)
-  let size c t := (X.repPos n j c).elim zeroDig fun y => x.compareSize y t
+  let size c t := (X.repPos n j c).elim zeroDig fun y => halfSizeDigits (x.entry y) t
   have hcut :=
     x.cutoff_value hU he hw floor X hn hR ht rfl hz hfloor (hnorm hz hzBound) (hnorm hfloor hρBound)
   refine retentionProc_tests encB hQ (b + 2) 6 ηBits g j (by positivity) hunit

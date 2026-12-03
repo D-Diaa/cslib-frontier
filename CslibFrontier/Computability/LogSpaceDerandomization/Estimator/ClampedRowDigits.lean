@@ -284,7 +284,7 @@ private theorem tests_next {j : ℕ} (hj : j < groups M)
   let r := Y.repPos n j
   let d := dyadicSlack (groups M) j
   let floor := retentionFloorDigit b ηBits d
-  let size (c t : ℕ) := (r c).elim zeroDig fun y => v.compareSize y t
+  let size (c t : ℕ) := (r c).elim zeroDig fun y => halfSizeDigits (v.entry y) t
   let cutoff := v.cutoff floor r (n j) (Y.count n j)
   let answer (c : ℕ) (q : Unit ⊕ Option (ℕ × ℕ)) (s : Unit) : (Bool ⊕ Dig) × Unit :=
     (match q with

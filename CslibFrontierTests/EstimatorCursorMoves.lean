@@ -477,13 +477,20 @@ open ForwardTerminal.ContributionStack Cslib.StreamArithmetic in
 -- uses a zero default even when the previous default stream is nonzero.
 example (x : RetentionInputDigits ℕ) (floor : ℕ → Dig) (positions : ℕ → Option ℕ)
     (t : ℕ) :
-    rowOperandDigit x floor positions 2 1 4 7 (.groupRank true) 0 t =
+    rowOperandDigit x floor positions 2 1 4 (x.entry 7) (.groupRank true) 0 t =
         some (rankDigits 2 4 (x.rankOperand positions) t) ∧
-      rowOperandDigit x floor positions 2 1 4 7 (.groupRank false) 0 t =
+      rowOperandDigit x floor positions 2 1 4 (x.entry 7) (.groupRank false) 0 t =
         some (rankDigits 1 4 (x.firstRankOperand positions) t) ∧
-      RowExprProgram.operandDigits x floor positions 2 1 4 7 (.entry 1) .quarterDefault t =
-        zeroDig :=
+      RowExprProgram.operandDigits x floor positions 2 1 4 (x.entry 7) (.entry 1)
+        .quarterDefault t = zeroDig :=
   ⟨rfl, rfl, rfl⟩
+
+open ForwardTerminal.ContributionStack Cslib.StreamArithmetic in
+-- A default update has the same operands for any input coordinates, even in an empty row.
+example (x : RetentionInputDigits Empty) (floor : ℕ → Dig) (positions : ℕ → Option Empty)
+    (left right : Fin 2 → ℕ → Dig) :
+    RowExprProgram.operandDigits x floor positions 2 1 4 left .quarterDefault =
+      RowExprProgram.operandDigits x floor positions 2 1 4 right .quarterDefault := rfl
 
 open Cslib.StreamArithmetic in
 -- A raw hole contributes zero at every place for either group rank.
