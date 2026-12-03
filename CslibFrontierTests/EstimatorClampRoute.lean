@@ -8,6 +8,7 @@ module
 
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ForwardTerminal
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowOutputProc
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowOutputStack
 
 /-! # Clamped row replay at the first producing group -/
 
@@ -57,3 +58,18 @@ example :
         leaf .rank = some (finalRankRoute false 95) ∧ root.numeric.place = 95 ∧
           root.numeric.Legal root.numeric.cap (gapBound expr) := by
   exact ⟨rfl, rfl, rfl, rfl, rowOutputRoot_legal _ _ _⟩
+
+open Cslib.StreamArithmetic Cslib.StreamArithmetic.NumExpr in
+-- A score callback enters the numeric schedule with the retained ordinal and requested
+-- place. A subsequent shared row request leaves those numeric registers available.
+example :
+    let expr := unitRowExpr 8 .auxiliary
+    let cap := 95 + expr.height * gapBound expr
+    let initial : RowOutputRegisters expr := ⟨⟨cap, none, 0, 0⟩, 0⟩
+    let entry : RowOutputStack.Request expr 3 := RowOutputStack.scoreRequest 95 (.inr 17)
+    let entered := RowOutputStack.step initial entry
+    let row : RowOutputStack.Request expr 3 :=
+      .inl (.inr (.inr (clampedReadRoute (some 17) ⟨0, 99⟩ true)))
+    entered = ⟨ScheduleContext.root expr cap 95, 17⟩ ∧
+      RowOutputStack.step entered row = entered := by
+  exact ⟨RowOutputStack.step_entry _ _ (by rfl), rfl⟩

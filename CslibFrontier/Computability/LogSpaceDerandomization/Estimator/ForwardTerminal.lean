@@ -21571,20 +21571,6 @@ private theorem sharedRoute_inSpace (K : ℕ) :
     (sumElim hg (budget_optionSome (budget_id (.refl _))))).of_enc_eq ?_
   rintro (_ | (_ | r) | r) <;> rfl
 
-private theorem sharedRoute_length (q : Request K) {r : Route K}
-    (h : sharedRoute (K := K) q = some r) :
-    (encRoute K r).length ≤ (encRequest K q).length + 6 := by
-  rcases q with u | (_ | req) | req
-  · cases h
-  · cases h
-  · obtain rfl := Option.some.inj h
-    change (ForwardTerminal.encRequest K (.ordinalGroup req)).length + 2 ≤
-      (encOrdinalRequest req).length + 3 + 6
-    rw [length_encOrdinalGroup]
-  · obtain rfl := Option.some.inj h
-    change (encRoute K req).length ≤ (encRoute K req).length + (2 + 6)
-    exact Nat.le_add_right ..
-
 private def sharedKind : Request K → Option (Bool ⊕ P.κ)
   | .inr (.inr r) => (P.kind r).map .inr
   | r => (kind r).map .inl
@@ -21661,56 +21647,9 @@ private theorem project_inSpace :
     ComputableInSpace (fun x => project (m := m) (walk := walk) (K := K) (N := N) P x.1 x.2)
       (encSharedTrace (m := m) (walk := walk) (K := K) (N := N) P)
       (encPair (encRoute K) (encList P.encFrame))
-      fun x => (encSharedTrace (m := m) (walk := walk) (K := K) (N := N) P x).length := by
-  let _ := P.finite
-  let ef := encSharedFrame (m := m) (walk := walk) (K := K) (N := N) P
-  let ez := encOption (encSigma (encFinite (Bool ⊕ P.κ))
-    fun k => (sharedController (m := m) (walk := walk) (K := K) (N := N) P k).enc)
-  let er := encRequest K
-  let e := encList P.encFrame
-  have hf : ComputableInSpace (projectFrame (m := m) (walk := walk) (K := K) (N := N) P)
-      ef (encOption P.encFrame) fun f => (ef f).length := by
-    let ebase := encOption P.encZ
-    have hr := budget_comp_linear (sharedRoute_inSpace K) (fst er ez)
-    change ComputableInSpace _ (encPair er ez) (encOption (encPair (encRoute K) ebase)) _
-    let extract := optionElim (encE := encOption (encPair (encRoute K) ebase)) none
-      (budget_optionSome (budget_prod (budget_id (enc := encRoute K) (.refl _))
-        (budget_const (encB := ebase) none)))
-    refine (budget_comp_linear extract hr).of_enc_eq ?_
-    intro f
-    cases h : sharedRoute (K := K) f.1 <;> simp [projectFrame, h]
-  let step (f : SharedFrame (m := m) (walk := walk) (K := K) (N := N) P) (tail : List P.Frame) :=
-    (projectFrame (m := m) (walk := walk) (K := K) (N := N) P f).elim tail (· :: tail)
-  have hstep : ComputableInSpace (fun x => step x.2 x.1) (encPair e ef) e
-      fun x => (encPair e ef x).length := by
-    have h := optionElimSnd (budget_id (enc := e) (.refl _))
-      (budget_cons (snd e P.encFrame) (fst e P.encFrame))
-    exact (budget_comp_linear h (budget_prod (fst e ef)
-      (budget_comp_linear hf (snd e ef)))).of_enc_eq fun _ => rfl
-  have hgrow (f : SharedFrame (m := m) (walk := walk) (K := K) (N := N) P) (tail : List P.Frame) :
-      (e (step f tail)).length ≤ (e tail).length + 32 * ((ef f).length + 1) := by
-    cases h : sharedRoute (K := K) f.1 with
-    | none => simp [step, projectFrame, h]
-    | some r =>
-      have hr := sharedRoute_length K f.1 h
-      change (encRoute K r).length ≤ (er f.1).length + 6 at hr
-      have hl : (er f.1).length ≤ (ef f).length := length_le_encPair_left er ez f
-      simp only [step, projectFrame, h, Option.map_some, Option.elim_some, e, encList_cons,
-        List.length_append, length_frame, ProcSystem.encFrame, length_encPair,
-        encOption_none, List.length_nil]
-      omega
-  have hlist := budget_foldr hstep hgrow (snd er (encList ef)) (budget_const [])
-  have hreq := budget_optionGetD (.inl (.inl (.row .enter)))
-    (budget_comp_linear (sharedRoute_inSpace K) (fst er (encList ef)))
-  refine (budget_prod hreq hlist).of_enc_eq ?_
-  rintro ⟨q, waiting⟩
-  apply congrArg (encPair (encRoute K) e)
-  apply congrArg (Prod.mk ((sharedRoute (K := K) q).getD (.inl (.inl (.row .enter)))))
-  induction waiting with
-  | nil => rfl
-  | cons f waiting ih =>
-    simp only [List.foldr_cons, List.filterMap_cons, ih, step]
-    cases projectFrame (m := m) (walk := walk) (K := K) (N := N) P f <;> rfl
+      fun x => (encSharedTrace (m := m) (walk := walk) (K := K) (N := N) P x).length :=
+  ProcSystem.projectRequests_space (sharedRoute (K := K)) (.inl (.inl (.row .enter)))
+    none (sharedRoute_inSpace K)
 
 private def sharedLeaf (q : Request K)
     (waiting : List (SharedFrame (m := m) (walk := walk) (K := K) (N := N) P))

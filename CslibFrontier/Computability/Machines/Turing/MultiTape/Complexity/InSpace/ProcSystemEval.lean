@@ -14,6 +14,8 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ListSlice
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.FunProp
 
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
+
 /-!
 # The values of a system of procedures
 
@@ -59,6 +61,56 @@ variable {Z : Type} {encZ : Z ↪ List Bool}
 frame puts its framed request before its local procedure state. -/
 abbrev encRequestStack (encReq : Req ↪ List Bool) (encZ : Z ↪ List Bool) :=
   encPair encReq (encList (encPair encReq encZ))
+
+/-- Project the requests in an evaluator stack onto another request type, dropping scopes
+without an image and replacing the saved procedure state by a fixed value. -/
+theorem projectRequests_space {Req' Z' : Type} {encReq' : Req' ↪ List Bool}
+    {encZ' : Z' ↪ List Bool} (project : Req → Option Req') (idle : Req') (empty : Z')
+    (hproject : ComputableInSpace project encReq (encOption encReq') fun q => (encReq q).length) :
+    ComputableInSpace (fun x : Req × List (Req × Z) => ((project x.1).getD idle,
+      x.2.filterMap fun f => (project f.1).map (fun q => (q, empty))))
+      (encRequestStack encReq encZ) (encRequestStack encReq' encZ')
+      fun x => (encRequestStack encReq encZ x).length := by
+  let ef := encPair encReq encZ
+  let eg := encPair encReq' encZ'
+  let out := encList eg
+  let frame (f : Req × Z) := (project f.1).map fun q => (q, empty)
+  let step (f : Req × Z) (tail : List (Req' × Z')) := (frame f).elim tail (· :: tail)
+  have hf : ComputableInSpace frame ef (encOption eg) fun f => (ef f).length := by
+    refine (budget_comp_linear (optionElim (encE := encOption eg) none
+      (budget_optionSome (budget_prod (budget_id (enc := encReq') (.refl _))
+        (budget_const (encB := encZ') empty))))
+      (budget_comp_linear hproject (fst encReq encZ))).of_enc_eq ?_
+    intro f
+    cases h : project f.1 <;> simp [frame, h]
+  obtain ⟨C, hC⟩ := hf.length_le
+  have hstep : ComputableInSpace (fun x => step x.2 x.1) (encPair out ef) out
+      fun x => (encPair out ef x).length := by
+    exact (budget_comp_linear (optionElimSnd (budget_id (enc := out) (.refl _))
+      (budget_cons (snd out eg) (fst out eg)))
+      (budget_prod (fst out ef) (budget_comp_linear hf (snd out ef)))).of_enc_eq fun _ => rfl
+  have hgrow (f : Req × Z) (tail : List (Req' × Z')) :
+      (out (step f tail)).length ≤ (out tail).length + (2 * C + 1) * ((ef f).length + 1) := by
+    cases h : frame f with
+    | none => simp [step, h]
+    | some g =>
+      have hb := hC f
+      change (encOption eg (frame f)).length ≤ C * ((ef f).length + 1) at hb
+      rw [h, encOption_some, List.length_cons] at hb
+      simp only [step, h, Option.elim_some, out, encList_cons, List.length_append, length_frame,
+        Nat.add_mul, Nat.one_mul, Nat.mul_assoc]
+      omega
+  have hlist := budget_foldr hstep hgrow (snd encReq (encList ef)) (budget_const [])
+  have hreq := budget_optionGetD idle (budget_comp_linear hproject (fst encReq (encList ef)))
+  refine (budget_prod hreq hlist).of_enc_eq ?_
+  intro x
+  apply congrArg (encRequestStack encReq' encZ')
+  apply congrArg (Prod.mk ((project x.1).getD idle))
+  induction x.2 with
+  | nil => rfl
+  | cons f tail ih =>
+    simp only [List.foldr_cons, List.filterMap_cons, ih, step, frame]
+    cases project f.1 <;> rfl
 
 /-- Reconstruct the current parameters by applying each request in call order. The waiting
 frames are stored with the immediate caller first. Their procedure states are immaterial. -/

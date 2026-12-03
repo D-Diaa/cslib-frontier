@@ -268,6 +268,11 @@ theorem step_outer_eq_zero (he : e.NoReciprocal) (p : e.ScheduleContext)
       simpa only [step, outerFor, h, Option.elim_some] using
         he.outer_eq_zero n.property r.slot p.place p.outer
 
+/-- A numeric child uses the same unary cap as its caller. -/
+theorem step_cap (p : e.ScheduleContext) (q : Option e.OperandCall) :
+    (p.step q).cap = p.cap := by
+  cases q <;> rfl
+
 /-- The child place is the requested place, or zero at an idle call. -/
 theorem step_place (p : e.ScheduleContext) (q : Option e.OperandCall) :
     (p.step q).place = (q.map OperandCall.place).getD 0 := by
