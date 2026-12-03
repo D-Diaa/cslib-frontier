@@ -989,6 +989,11 @@ def keptMotionContext (p : KeptVisitInput) (q : Option ℕ ⊕ (ℕ ⊕ ℕ)) : 
   | .inr (.inl i) => ⟨p.budget, p.producingGroup - 1, i⟩
   | .inr (.inr i) => ⟨p.budget, p.producingGroup, i⟩
 
+/-- A raw candidate request changes only the ordinal of the current group. -/
+theorem keptMotionContext_raw (p : KeptVisitInput) (index : ℕ) :
+    keptMotionContext p (.inl (some index)) = {p with ordinal := index} := by
+  simp [keptMotionContext]
+
 /-- Moving within a kept row preserves its table budget. -/
 @[simp] theorem keptMotionContext_budget (p : KeptVisitInput) (q : Option ℕ ⊕ (ℕ ⊕ ℕ)) :
     (keptMotionContext p q).budget = p.budget := by

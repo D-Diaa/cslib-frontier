@@ -370,3 +370,15 @@ example :
     let node : RankSizeNode := ⟨.main (.leaf 1), by
       simp [retentionSizeExpr, sizeExpr, NumExpr.nodes]⟩
     sizeAsk (K := 1) (some ⟨node, false, 5⟩) = .inr (.inr (.inl .input, ⟨1, 5⟩)) := rfl
+
+open ForwardTerminal.ContributionStack in
+-- With one unit of slack, the latest legal threshold-rank request can use all four
+-- extra places. Asking one place later would intrude on the size arithmetic's reserve.
+example :
+    let rate := 10 + 4 + rankSizeReserve true + (descriptorSumWidth 3 1 1 1 + 8)
+    rankReadBound 3 1 1 rate true 4 10 1 ∧
+      ¬rankReadBound 3 1 1 rate true 4 11 1 ∧
+      rankReadBound 3 1 1 rate true 0 14 1 ∧
+      ¬rankReadBound 3 1 1 rate true 0 15 1 := by
+  simp only [rankReadBound, Nat.mul_one, Nat.add_zero]
+  omega
