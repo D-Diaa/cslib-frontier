@@ -141,25 +141,28 @@ theorem exists_resolvesOrigin_of_retainedLookup
   · exact hvisit
 
 /-- A successful lookup in an agreeing retained list determines exactly one completion mark
-for the source and retained ordinal. This is the existence and uniqueness input to scoring
-that retained source's digit stream. -/
+for the source and retained ordinal. Every lookup contributing to the same column can use
+one common root ordinal for the traversal. -/
 theorem existsUnique_complete_mark_of_retainedLookup
     (back : RowCallData concreteParams.m → Fin K → ℕ → Option ℕ)
     (inverse : ∀ row x y i, left row x = some (i, y) ↔ back row i y = some x)
     (call : RowCallData concreteParams.m) {x y : ℕ} (h : lookup call x = some y)
-    (forward : Bool) :
+    (columnOrdinal : ℕ) (forward : Bool) :
     let owner : Context concreteParams.m := ⟨P, p.roof, some (Row.ofCall call)⟩
     let q := (Row.ofCall call).query
     let ordinal (parent : Context concreteParams.m) (f : TerminalFrame) (source : ℕ) :=
       parent.query.bind fun q => TerminalFrame.keptOrdinal concreteParams.m p.walk
         concreteParams.K N q.budget (keep parent source) q.producingGroup f
-    let g := SourceTour.retainedGraph p concreteParams.k N owner left back F a ordinal
+    let root := owner.withOrdinal columnOrdinal
+    let g := SourceTour.retainedGraph p concreteParams.k N root left back F a ordinal
     ∃! k : SourceTour.Node K,
-      (x, k) ∈ g.marks forward (2 * TerminalFrame.stackClock p concreteParams.k N owner [] + 3)
+      (x, k) ∈ g.marks forward (2 * TerminalFrame.stackClock p concreteParams.k N root [] + 3)
         (y, .motion (.complete [])) ∧
       SourceTour.retainedAddress k = TerminalFrame.resolveKept concreteParams.m p.walk
         concreteParams.K N q.budget (keep owner x) q.producingGroup q.ordinal := by
-  intro owner q ordinal g
+  intro owner q ordinal root g
+  dsimp only [g, root]
+  rw [SourceTour.retainedGraph_withOrdinal, TerminalFrame.stackClock_nil_withOrdinal]
   have hq : owner.query = some q := Context.query_of_row rfl
   have horigin := exists_resolvesOrigin_of_retainedLookup Q hP hbase p b hcover keep lookup
     left hleft hlookup hrows call h

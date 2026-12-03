@@ -1103,6 +1103,10 @@ enc_structure encContext : Context m where
 @[expose] def Row.ofCall (c : RowCallData m) : Row m :=
   ⟨c.task, c.environment, ⟨c.clock, groups c.clock - 1, c.port⟩⟩
 
+/-- Replace the selected port ordinal of the current row. A context without a row stays empty. -/
+def Context.withOrdinal (c : Context m) (ordinal : ℕ) : Context m :=
+  {c with row := c.row.map fun r => {r with query := {r.query with ordinal}}}
+
 /-- The controllers use the row's current query when reconstruction succeeded. -/
 def Context.query (c : Context m) : Option KeptVisitInput := c.row.map Row.query
 
@@ -2072,6 +2076,13 @@ private def TerminalFrame.owner (p : EstimatorParams) (N : ℕ) (f : TerminalFra
     then some { c with row := some (f.ownerRow r) }
     else none
 
+private theorem TerminalFrame.owner_withOrdinal (p : EstimatorParams) (N : ℕ)
+    (root : Context m) (ordinal : ℕ) (f : TerminalFrame) :
+    f.owner p N (root.withOrdinal ordinal) = f.owner p N root := by
+  cases h : root.row <;> simp only [owner, Context.withOrdinal, h, Option.map_none,
+    Option.map_some, bind, Option.bind_none, Option.bind_some]
+  rfl
+
 /-- Replay the row and terminal map represented by the record without reading the cursor.
 An out-of-range record or an exact descriptor has no recursive terminal child. -/
 def TerminalFrame.read (p : EstimatorParams) (rounds N : ℕ) (f : TerminalFrame)
@@ -2538,6 +2549,37 @@ def TerminalFrame.replay (p : EstimatorParams) (rounds N : ℕ) (root : Context 
     (frames : List TerminalFrame) : Option (Context m) :=
   frames.foldr (replayStep p rounds N) (some root)
 
+private theorem TerminalFrame.read_withOrdinal (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) (ordinal : ℕ) (f : TerminalFrame) :
+    f.read p rounds N (root.withOrdinal ordinal) = f.read p rounds N root := by
+  simp only [read, owner_withOrdinal]
+
+private theorem TerminalFrame.replay_withOrdinal (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) (ordinal : ℕ) {frames : List TerminalFrame} (h : frames ≠ []) :
+    replay p rounds N (root.withOrdinal ordinal) frames = replay p rounds N root frames := by
+  induction frames with
+  | nil => exact (h rfl).elim
+  | cons f older ih =>
+    change replayStep p rounds N f (replay p rounds N (root.withOrdinal ordinal) older) =
+      replayStep p rounds N f (replay p rounds N root older)
+    by_cases hn : older = []
+    · subst older
+      change replayStep p rounds N f (some (root.withOrdinal ordinal)) =
+        replayStep p rounds N f (some root)
+      simp only [replayStep, bind, Option.bind_some, read_withOrdinal]
+      rfl
+    · rw [ih hn]
+
+private theorem TerminalFrame.replay_bind_withOrdinal {β : Type}
+    (p : EstimatorParams) (rounds N : ℕ) (root : Context m) (ordinal : ℕ)
+    (frames : List TerminalFrame) (use : Context m → Option β)
+    (h : use (root.withOrdinal ordinal) = use root) :
+    (replay p rounds N (root.withOrdinal ordinal) frames).bind use =
+      (replay p rounds N root frames).bind use := by
+  cases frames with
+  | nil => exact h
+  | cons f older => rw [replay_withOrdinal p rounds N root ordinal (List.cons_ne_nil f older)]
+
 private theorem TerminalFrame.replay_modulus (p : EstimatorParams) (rounds N : ℕ)
     (root : Context m) {frames : List TerminalFrame} {target : Context m}
     (h : replay p rounds N root frames = some target) : target.modulus = root.modulus := by
@@ -2572,6 +2614,17 @@ def TerminalFrame.popStack (p : EstimatorParams) (rounds N : ℕ) (root : Contex
     let parent ← replay p rounds N root older
     let y ← f.pop p rounds N parent x
     some (y, older)
+
+private theorem TerminalFrame.popStack_withOrdinal (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) (ordinal : ℕ) (frames : List TerminalFrame) (x : ℕ) :
+    popStack p rounds N (root.withOrdinal ordinal) frames x =
+      popStack p rounds N root frames x := by
+  cases frames with
+  | nil => rfl
+  | cons f older =>
+    unfold popStack
+    apply replay_bind_withOrdinal
+    simp only [pop, read_withOrdinal]
 
 /-- The cursor after all enclosing terminal maps have completed. An empty stack leaves
 the cursor alone. A failed replay or endpoint check rejects the return. -/
@@ -2637,6 +2690,11 @@ private noncomputable def TerminalFrame.sourceOwner (p : EstimatorParams) (round
   let owner ← f.owner p N parent
   let row ← owner.row
   some (owner, row)
+
+private theorem TerminalFrame.sourceOwner_withOrdinal (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) (ordinal : ℕ) (f : TerminalFrame) :
+    f.sourceOwner p rounds N (root.withOrdinal ordinal) = f.sourceOwner p rounds N root := by
+  simp only [sourceOwner, read_withOrdinal, owner_withOrdinal]
 
 /-- Enter the terminal child of a checked record. The original owner is reconstructed before
 the source guard, so the guard uses the descriptor's group, task and environment. -/
@@ -3168,6 +3226,14 @@ def TerminalFrame.unpopStack (p : EstimatorParams) (rounds N : ℕ) (root : Cont
   let x ← f.unpop p rounds N parent y
   some (x, f :: older)
 
+private theorem TerminalFrame.unpopStack_withOrdinal (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) (ordinal : ℕ) (older : List TerminalFrame) (f : TerminalFrame) (y : ℕ) :
+    unpopStack p rounds N (root.withOrdinal ordinal) older f y =
+      unpopStack p rounds N root older f y := by
+  unfold unpopStack
+  apply replay_bind_withOrdinal
+  simp only [unpop, read_withOrdinal]
+
 /-- The popped record is the canonical predecessor index. Testing another record cannot
 recover the same predecessor stack. -/
 theorem TerminalFrame.popStack_eq_some_iff (p : EstimatorParams) (rounds N : ℕ)
@@ -3201,6 +3267,19 @@ private def TerminalFrame.stackQuery (p : EstimatorParams) (rounds N : ℕ)
 private def TerminalFrame.stackCandidates (p : EstimatorParams) (rounds N : ℕ)
     (root : Context m) (frames : List TerminalFrame) : List TerminalFrame :=
   (stackQuery p rounds N root frames).elim [] (candidates m p.walk N)
+
+private theorem TerminalFrame.stackCandidates_withOrdinal (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) (ordinal : ℕ) (frames : List TerminalFrame) :
+    stackCandidates p rounds N (root.withOrdinal ordinal) frames =
+      stackCandidates p rounds N root frames := by
+  cases frames with
+  | nil =>
+    cases h : root.row <;> simp only [stackCandidates, stackQuery, replay, List.foldr_nil,
+      Option.bind_some, Context.query, Context.withOrdinal, h, Option.map_none, Option.map_some]
+    rfl
+  | cons f older =>
+    unfold stackCandidates stackQuery
+    rw [replay_withOrdinal p rounds N root ordinal (List.cons_ne_nil f older)]
 
 private def TerminalFrame.searchAt (m walk N : ℕ) (q : KeptVisitInput)
     (forward : Bool) : Option TerminalFrame → Tour.Sub TerminalFrame
@@ -3419,6 +3498,13 @@ theorem TerminalFrame.completionAct_eq (p : EstimatorParams) (rounds N : ℕ)
 def TerminalFrame.stackClock (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
     (frames : List TerminalFrame) : ℕ :=
   ((stackQuery p rounds N root frames).map KeptVisitInput.budget).getD 0
+
+/-- An empty replay stack has the same clock for every port ordinal of the root row. -/
+theorem TerminalFrame.stackClock_nil_withOrdinal (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) (ordinal : ℕ) :
+    stackClock p rounds N (root.withOrdinal ordinal) [] = stackClock p rounds N root [] := by
+  cases h : root.row <;> simp only [stackClock, stackQuery, replay, List.foldr_nil,
+    Option.bind_some, Context.query, Context.withOrdinal, h, Option.map_none, Option.map_some]
 
 private theorem TerminalFrame.unpopStack_clock_lt (p : EstimatorParams) (rounds N : ℕ)
     (root : Context m) {frames older : List TerminalFrame} {x y : ℕ} {f : TerminalFrame}
@@ -6154,6 +6240,15 @@ noncomputable def ExactOrigin.move {α : Type} {enc : α ↪ List Bool} (F : Pai
       (D.exactUnvisit F a {p with roof := c.roof} r.task N r.query.budget r.slack
         c.modulus r.environment x)
 
+private theorem ExactOrigin.move_withOrdinal {α : Type} {enc : α ↪ List Bool}
+    (F : PairedTimeLayerFamily enc) (a : α) (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) (ordinal : ℕ) (o : ExactOrigin) (incoming : Option ℕ) (x : ℕ) :
+    o.move F a p rounds N (root.withOrdinal ordinal) incoming x =
+      o.move F a p rounds N root incoming x := by
+  unfold move context
+  rw [TerminalFrame.replay_bind_withOrdinal p rounds N root ordinal o.stack _
+    (TerminalFrame.owner_withOrdinal p N root ordinal o.leaf)]
+
 section ExactOrigin
 variable {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α)
   (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
@@ -6958,6 +7053,27 @@ noncomputable def graph (marked : ExactOrigin → Bool) :
   toControl := control p rounds N F.dIn root marked
   step := step F a p rounds N root
   pre := pre F a p rounds N root
+
+private theorem graph_withOrdinal {α : Type} {enc : α ↪ List Bool}
+    (F : PairedTimeLayerFamily enc) (a : α) (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) (ordinal : ℕ) (marked : ExactOrigin → Bool) :
+    graph F a p rounds N (root.withOrdinal ordinal) marked =
+      graph F a p rounds N root marked := by
+  have hc : candidates p rounds N F.dIn (root.withOrdinal ordinal) =
+      candidates p rounds N F.dIn root := by
+    funext k
+    cases k <;> simp only [candidates, TerminalFrame.stackCandidates_withOrdinal]
+  have hs : step F a p rounds N (root.withOrdinal ordinal) = step F a p rounds N root := by
+    funext state
+    rcases state with ⟨x, k⟩
+    cases k <;> simp only [step, ExactOrigin.move_withOrdinal, TerminalFrame.popStack_withOrdinal]
+  have hp : pre F a p rounds N (root.withOrdinal ordinal) = pre F a p rounds N root := by
+    funext state index
+    rcases state with ⟨x, k⟩
+    cases k <;> cases index <;> simp only [pre, ExactOrigin.move_withOrdinal,
+      TerminalFrame.unpopStack_withOrdinal]
+  unfold graph control
+  rw [hc, hs, hp]
 
 /-- The combined controller uses the indexed search in both directions. Its executable
 candidate operations agree with the list semantics, including on an absent index. -/
@@ -8146,6 +8262,51 @@ noncomputable def graph :
   step := step p rounds N root left T
   pre := pre p rounds N root back T
 
+private theorem enter_withOrdinal (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) (ordinal : ℕ) (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+    (o : ExactOrigin) (d : ℕ) (t : Option (Fin K)) (x : ℕ) :
+    enter p rounds N (root.withOrdinal ordinal) left o d t x =
+      enter p rounds N root left o d t x := by
+  unfold enter focus
+  simp only [bind, Option.bind_assoc, Option.bind_some]
+  congr 1
+  funext f
+  apply TerminalFrame.replay_bind_withOrdinal
+  simp only [TerminalFrame.sourceEntry, TerminalFrame.sourceOwner_withOrdinal]
+
+private theorem recover_withOrdinal (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) (ordinal : ℕ) (back : RowCallData m → Fin K → ℕ → Option ℕ)
+    (o : ExactOrigin) (d : ℕ) (t : Option (Fin K)) (x : ℕ) :
+    recover p rounds N (root.withOrdinal ordinal) back o d t x =
+      recover p rounds N root back o d t x := by
+  unfold recover focus
+  simp only [bind, Option.bind_assoc, Option.bind_some]
+  congr 1
+  funext f
+  apply TerminalFrame.replay_bind_withOrdinal
+  simp only [TerminalFrame.sourceReturn, TerminalFrame.sourceOwner_withOrdinal]
+
+private theorem graph_withOrdinal {α : Type} {enc : α ↪ List Bool}
+    (p : EstimatorParams) (rounds N : ℕ) (root : Context m) (ordinal : ℕ)
+    (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+    (back : RowCallData m → Fin K → ℕ → Option ℕ)
+    (F : PairedTimeLayerFamily enc) (a : α) :
+    graph p rounds N (root.withOrdinal ordinal) left back F a =
+      graph p rounds N root left back F a := by
+  let t := TerminalTour.graph F a p rounds N root (fun _ => true)
+  unfold graph
+  rw [TerminalTour.graph_withOrdinal]
+  have hs : step p rounds N (root.withOrdinal ordinal) left t = step p rounds N root left t := by
+    funext state
+    obtain ⟨x, k⟩ := state
+    cases k with
+    | motion k => rfl
+    | source o ts => cases ts <;> simp only [step, enter_withOrdinal]
+  have hp : pre p rounds N (root.withOrdinal ordinal) back t = pre p rounds N root back t := by
+    funext state i
+    cases i <;> simp only [pre, recover_withOrdinal]
+  rw [hs, hp]
+
 local notation "G" => graph p rounds N root left back F a
 local notation "LegalMotion" => TerminalTour.Legal p rounds N F.dIn root
 local notation "LegalSource" => Legal (K := K) p rounds N F.dIn root
@@ -8642,6 +8803,48 @@ The outer source still needs its exposure test before it can count as a port. -/
 noncomputable def retainedGraph (read : Context m → TerminalFrame → ℕ → Option ℕ) :
     Tour ℕ (Node K) (Candidate K) (Query K) (Answer K) :=
   (G).guardSteps (matchesChild p rounds N root read)
+
+private theorem childOrdinalCheck_withOrdinal (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) (ordinal : ℕ) (k : Node K) :
+    childOrdinalCheck p rounds N (root.withOrdinal ordinal) k =
+      childOrdinalCheck p rounds N root k := by
+  cases k with
+  | source o ts =>
+    cases ts with
+    | nil => rfl
+    | cons t ts =>
+      by_cases h : ts.length + 1 < o.stack.length
+      · have hn : o.stack.drop (ts.length + 1) ≠ [] := by
+          apply List.length_pos_iff.mp
+          rw [List.length_drop]
+          omega
+        simp only [childOrdinalCheck, h, ↓reduceIte, focus,
+          TerminalFrame.replay_withOrdinal p rounds N root ordinal hn]
+      · simp only [childOrdinalCheck, h, ↓reduceIte]
+  | motion k =>
+    cases k with
+    | source o =>
+      by_cases h : o.stack = []
+      · simp [childOrdinalCheck, h]
+      · simp only [childOrdinalCheck, List.isEmpty_iff, h, ↓reduceIte,
+          TerminalFrame.replay_withOrdinal p rounds N root ordinal h]
+    | arrived | complete => rfl
+
+/-- The guarded tour enumerates all recoverable sources of a column. Changing the outer
+ordinal leaves the graph intact. The guard reads ordinals only in replayed child rows. -/
+theorem retainedGraph_withOrdinal {α : Type} {enc : α ↪ List Bool}
+    (p : EstimatorParams) (rounds N : ℕ) (root : Context m) (ordinal : ℕ)
+    (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+    (back : RowCallData m → Fin K → ℕ → Option ℕ)
+    (F : PairedTimeLayerFamily enc) (a : α) (read : Context m → TerminalFrame → ℕ → Option ℕ) :
+    retainedGraph p rounds N (root.withOrdinal ordinal) left back F a read =
+      retainedGraph p rounds N root left back F a read := by
+  have hc : matchesChild (K := K) p rounds N (root.withOrdinal ordinal) read =
+      matchesChild p rounds N root read := by
+    funext u
+    simp only [matchesChild, childOrdinalCheck_withOrdinal]
+  unfold retainedGraph
+  rw [graph_withOrdinal, hc]
 
 /-- A replayed child passes the guard exactly at the source's forward-resolved address.
 The retention bits must be those for the live cursor in that replayed row. -/
