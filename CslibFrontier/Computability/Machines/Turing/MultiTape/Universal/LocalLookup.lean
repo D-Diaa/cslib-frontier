@@ -121,9 +121,8 @@ private theorem firstWork_linear :
       (fun out => (encOption eAct out).length) fun out => (encOption eAct out).length :=
   optionMap_linear ((ComputableInDegree.listHeadD eTA (none, 0)).comp eAct_workTapes_deg)
 
-private noncomputable def appendFrame {k : ℕ} (e : Fin 3 ↪ Fin k) :=
-  ((((Encodings.frameT.toTM.seq (rewindInput Bool)).inputFromWord true).freezeInput).appendOutput)
-    |>.extendTapes e
+private noncomputable abbrev appendFrame {k : ℕ} (e : Fin 3 ↪ Fin k) :=
+  appendWorkWord (Encodings.frameT.toTM.seq (rewindInput Bool)) true e
 
 private theorem appendFrame_run {k : ℕ} (e : Fin 3 ↪ Fin k) (x : List Bool)
     (p : ℕ) (ws : Fin k → List Bool) (hblank : ws (e 1) = []) :
@@ -133,33 +132,9 @@ private theorem appendFrame_run {k : ℕ} (e : Fin 3 ↪ Fin k) (x : List Bool)
       (Function.update ws (e 2) (v ++ delimit w)) []
       (4 * w.length + 2 * v.length + (delimit w).length + 15)
       (2 * w.length + 3 * v.length + 2 * (delimit w).length + k + 19) := by
-  dsimp only
-  let w := ws (e 0)
-  let v := ws (e 2)
-  have hframe := (Encodings.frameT.computesTidily w).inputFromWord true
-  rw [Encodings.frameT_run] at hframe
-  have hword : TransformsWords ((Encodings.frameT.toTM.seq (rewindInput Bool)).inputFromWord true)
-      (![w, []] : Fin 2 → List Bool) ![w, []]
-      (delimit w) (4 * w.length + 8 + 4) (0 + 2 * (w.length + 2) + 2 * 0 + 8) := by
-    apply hframe.words
-    · intro _
-      exact ⟨trivial, by funext i; fin_cases i <;> simp⟩
-    · rintro _ _ _ ⟨h, rfl⟩
-      exact ⟨h.trans (by funext i; fin_cases i <;> simp), rfl⟩
-  have hk : 3 ≤ k := by simpa using Fintype.card_le_of_embedding e
-  have h := ((hword.freezeInput x p).appendOutput v)
-  refine (h.extendTapes e ?_ ?_ ?_).mono (by simp only [w, v, List.length_append]; omega)
-    (by simp only [w, v, List.length_append]; omega)
-  · intro j
-    fin_cases j
-    · rfl
-    · exact hblank
-    · rfl
-  · intro j
-    fin_cases j <;>
-      simp [w, v, e.injective.eq_iff, hblank]
-  · intro j hj
-    exact Function.update_of_ne (fun hj' => hj ⟨2, hj'.symm⟩) _ _
+  have h := (Encodings.frameT.computesTidily (ws (e 0))).appendWorkWord true e x p ws rfl hblank
+  rw [Encodings.frameT_run] at h
+  exact h.mono (by omega) (by omega)
 
 private theorem callback_run {k K : ℕ} {State : Type} {tm : MultiTapeTM k Bool State}
     {w y : List Bool} {t s : ℕ} (h : tm.ComputesTidilyInTimeAndSpace w y t s)
