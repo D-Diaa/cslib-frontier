@@ -351,6 +351,22 @@ noncomputable def exactTerminal (c : LeafContext m) (i x : ℕ) : Bool × ℕ :=
     c.modulus c.environment i x
   (r.1.isSome, r.2)
 
+/-- The numbered terminal reports the exact visit's endpoint and restores the source on failure. -/
+theorem exactTerminal_eq_endpoint (c : LeafContext m) (i x : ℕ) :
+    let result := (Desc.ofNat m N c.slack i).exactVisit F a {p with roof := c.roof}
+      c.task N c.clock c.slack c.modulus c.environment x
+    exactTerminal F a p N c i x =
+      (result.1.map fun _ => result.2).elim (false, x) (fun y => (true, y)) := by
+  intro result
+  change (result.1.isSome, result.2) = _
+  cases he : result.1 with
+  | none =>
+    have hr : result = (none, x) :=
+      (Desc.ofNat m N c.slack i).exactVisit_of_none F a {p with roof := c.roof}
+        c.task N c.clock c.slack c.modulus c.environment x he
+    simp [hr]
+  | some port => rfl
+
 /-- The terminal leaf uses the exact visit's native workspace and returns a Boolean answer. -/
 theorem exactTerminal_inSpace :
     ComputableInSpace (fun ((c, i, x), a) => exactTerminal F a p N c i x)
@@ -2028,7 +2044,9 @@ theorem exactTerminal_eq_pos (i : ℕ) (x : ZMod P) (hP : F.dim a ≤ P)
   let D := Desc.ofNat HP.m N d i
   have hs (y : ZMod P) := D.exactVisit_eq_some_iff F a hkind p Q τ M d σ x y hP (hb _ _)
   let r := D.exactVisit F a p (.ofTask τ) N M d P (ofEnv σ) x.val
-  change (r.1.isSome, r.2) = (D.pos Q p τ M d σ x).elim (false, x.val) _
+  rw [exactTerminal_eq_endpoint]
+  change (r.1.map fun _ => r.2).elim (false, x.val) _ =
+    (D.pos Q p τ M d σ x).elim (false, x.val) _
   cases hy : D.pos Q p τ M d σ x with
   | some y =>
     obtain ⟨q, hq⟩ := (hs y).mp hy
@@ -2037,12 +2055,7 @@ theorem exactTerminal_eq_pos (i : ℕ) (x : ZMod P) (hP : F.dim a ≤ P)
     rfl
   | none =>
     rcases hr : r with ⟨_ | q, z⟩
-    · have hnone : r.1 = none := congrArg Prod.fst hr
-      have h := D.exactVisit_of_none F a p (.ofTask τ) N M d P (ofEnv σ) x.val hnone
-      change r = (none, x.val) at h
-      have hz : z = x.val := congrArg Prod.snd (hr.symm.trans h)
-      subst z
-      rfl
+    · rfl
     · obtain ⟨hz, -⟩ := D.exactVisit_bounds F a p (.ofTask τ) N M d P (ofEnv σ) x.val hr
       have h := (hs (z : ZMod P)).mpr ⟨q, by
         rw [ZMod.val_natCast_of_lt (hz.trans_le hP)]

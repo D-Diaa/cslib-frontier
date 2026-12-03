@@ -153,6 +153,14 @@ noncomputable def Desc.encodedEndpoint (D : Desc concreteParams.m)
     result.1.map fun _ => result.2
   else D.recursiveVisit p τ concreteParams.k N M d P σ position x
 
+/-- The encoded endpoint of an exact descriptor is the result of its base-port visit. -/
+theorem Desc.encodedEndpoint_of_exact (D : Desc concreteParams.m) (p : EstimatorParams)
+    (τ : RowTaskData concreteParams.m) (N M d P : ℕ) (σ : EnvData 3) (x : ℕ)
+    (position : RowCallData concreteParams.m → ℕ → Option ℕ) (hk : D.kind = .exact) :
+    let result := D.exactVisit F a p τ N M d P σ x
+    D.encodedEndpoint F a p τ N M d P σ x position = result.1.map (fun _ => result.2) := by
+  simp [Desc.encodedEndpoint, hk]
+
 /-- A successful encoded endpoint exposes its exact move or its lower-port lookup. -/
 theorem Desc.encodedEndpoint_eq_some_iff (D : Desc concreteParams.m) (p : EstimatorParams)
     (τ : RowTaskData concreteParams.m) (N M d P : ℕ) (σ : EnvData 3) (x y : ℕ)
@@ -218,7 +226,7 @@ theorem Desc.encodedEndpoint_eq_pos
     D.encodedEndpoint F a p (.ofTask τ) N M d P (ofEnv σ) x.val lookup =
       (D.pos Q p τ M d σ x).map ZMod.val := by
   by_cases hk : D.kind = .exact
-  · rw [encodedEndpoint, ite_eq_left hk]
+  · rw [D.encodedEndpoint_of_exact p (.ofTask τ) N M d P (ofEnv σ) x.val lookup hk]
     have hdim : F.dim a ≤ P := (F.size_zero concreteParams a).symm.trans_le hP
     have hs (y : ZMod P) := D.exactVisit_eq_some_iff F a hk p Q τ M d σ x y hdim (hbase x _)
     cases hp : D.pos Q p τ M d σ x with
