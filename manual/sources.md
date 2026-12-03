@@ -5273,6 +5273,9 @@ Replacing the hash-chain batches by independent uniform batches incurs an additi
 This supplies the bounded-test hypothesis of `LampChart.separation_le`.
 [Property 1 in Section 7.1](https://github.com/openai/math/blob/3344da59991ed94f9ba711217b29c1d760badfa6/preprints/Circuit-lower-bounds-for-Hamiltonian-cycle-and-the-permanent-November-24-2026/build/lamps.tex#L133-L146) and its [bounded-test use in Section 7.3](https://github.com/openai/math/blob/3344da59991ed94f9ba711217b29c1d760badfa6/preprints/Circuit-lower-bounds-for-Hamiltonian-cycle-and-the-permanent-November-24-2026/build/lamps.tex#L338-L348).
 [Hash maps between batches](https://github.com/openai/math/blob/3344da59991ed94f9ba711217b29c1d760badfa6/preprints/Circuit-lower-bounds-for-Hamiltonian-cycle-and-the-permanent-November-24-2026/build/lamps.tex#L121-L131), in [Identifying a word from its reports](https://github.com/openai/math/blob/3344da59991ed94f9ba711217b29c1d760badfa6/preprints/Circuit-lower-bounds-for-Hamiltonian-cycle-and-the-permanent-November-24-2026/build/lamps.tex#L84-L152).
+[Coding.lean](../CslibFrontier/Probability/LampChart/Coding.lean) bounds the entropy of the lamp arrays for a stationary walk along lamp-graph edges and holds, using the stale-report correction argument in the proof of Lemma 7.2.
+It assumes explicit description-length budgets for the reset and increment moves and gives a finite-block inequality, leaving the absolute-constant parameter choice and the placement from Lemma 7.3 open in [#8623](https://github.com/cslib-community/cslib-frontier/issues/8623).
+[Coding estimate for the lamp graph](https://github.com/openai/math/blob/3344da59991ed94f9ba711217b29c1d760badfa6/preprints/Circuit-lower-bounds-for-Hamiltonian-cycle-and-the-permanent-November-24-2026/build/lamps.tex#L227-L256).
 
 <a id="openai-logspace26"></a>
 ## openai-logspace26
