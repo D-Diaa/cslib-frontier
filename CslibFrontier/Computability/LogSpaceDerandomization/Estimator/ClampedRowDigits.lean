@@ -201,6 +201,20 @@ theorem candidateRow_keep (j c : ℕ) :
   rw [keep, hrep]
   rfl
 
+/-- The clamped-row scan keeps only candidates that represent present endpoints. -/
+theorem candidateRow_keep_isRep (j c : ℕ) :
+    let n := compatibleCapacity K (groups M)
+    let Y := candidateRow X K b ηBits M increment
+    Y.keep j c = true → IsRep (Y.cand n j) c := by
+  intro n Y hkeep
+  have he := candidateRow_keep X K b ηBits M increment j c
+  dsimp only at he
+  change (candidateRow X K b ηBits M increment).keep j c = true at hkeep
+  rw [he] at hkeep
+  simp only [RetentionInputDigits.retains, retentionDecision, Bool.and_eq_true,
+    CandidateRow.isSome_repPos, decide_eq_true_eq] at hkeep
+  exact hkeep.1
+
 /-- The next state's streams are the entry and default updates on the representatives
 of the generated candidate row. -/
 theorem iterate_update (j : ℕ) :

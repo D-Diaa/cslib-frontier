@@ -20097,6 +20097,142 @@ theorem system_listVisit_value (rate : ℕ) {a : α} (q : Request K) (entry : Bo
         ↓reduceIte, Option.elim_none]
 
 
+open Classical in
+private theorem system_candidate_visit_rows_value (rate : ℕ) {a : α} {ι : Type}
+    {mask : Finset ι} {Δ : ℕ → ι → Fin 2 → ℝ} (Y : CandidateRow mask Δ)
+    (vertex : ι → ℕ) (root : Row m) (live : ℕ × VertexMemory)
+    (action : CandidateEndpointAction) :
+    let sys := system (P) l N rate readOperand hoperand
+    let M := root.query.budget
+    let n := NormalizedMoments.compatibleCapacity K (groups M)
+    let count := descriptorCandidateCount m l K N (groups M)
+    let row (g i : ℕ) : Row m := {root with query := ⟨M, g, i⟩}
+    let observe (pos : Option ι) :=
+      let out := pos.elim ((false, 0), live.2)
+        (fun z => action.runNative (widths a) (vertex z) live.2)
+      (out.1, live.1, out.2)
+    root.query.producingGroup < groups M →
+    (∀ g ≤ root.query.producingGroup, Y.count n g = count g) →
+    (∀ g < root.query.producingGroup, ∀ k, Y.keep g k = true → IsRep (Y.cand n g) k) →
+    ∀ (A : sys.Meaning a), A.Inv live →
+      (∀ g < root.query.producingGroup, ∀ k < count g, ∀ stack : List sys.Frame,
+        let child := sys.par ((.inl (.inl (.kept (.inl (some k)))), stack), a)
+        A.Occurs child → child.forward.context.row = some (row g k) →
+        A.value child live = (.inl (.inr (.inr (Y.keep g k))), live)) →
+      (∀ g ≤ root.query.producingGroup, ∀ j < descCount m l N (dyadicSlack (groups M) g),
+        ∀ stack : List sys.Frame,
+          let child := sys.par ((.inl (.inl (.visit (.inr j))), stack), a)
+          A.Occurs child → child.forward.context.row = some (row g j) →
+          child.forward.action = action →
+          (∀ v < (init a).modulus,
+            child.forward.resolveEndpoint (init a) p rounds N v = some v) →
+          let out := observe (Y.cand n g (CandidateRow.oldLen n g + j))
+          A.value child live = (comparisonReply out.1, out.2)) →
+      ∀ g ≤ root.query.producingGroup, ∀ c < count g, ∀ q : Request K,
+        ForwardTerminal.kind m q = some Kind.visitCandidate → ∀ stack : List sys.Frame,
+        let i := sys.par ((.inl (.inl q), stack), a)
+        A.Occurs i → i.forward.context.row = some (row g c) →
+        i.forward.action = action →
+        (∀ v < (init a).modulus, i.forward.resolveEndpoint (init a) p rounds N v = some v) →
+        let out := observe (Y.cand n g c)
+        A.value i live = (comparisonReply out.1, out.2) := by
+  intro sys M n count row observe hrootGroup hcount hrep A hinv hkeep hdesc g
+  induction g using Nat.strong_induction_on with
+  | _ g ih =>
+    intro hg c hc q hq stack i ho hr ha hs out
+    have hvalid : (row g c).query.validCandidate m l K N = true :=
+      (KeptVisitInput.validCandidate_iff m l K N _).mpr ⟨hg.trans_lt hrootGroup, hc⟩
+    have hdispatch := system_candidateVisit_value F m l K N b ηBits rounds p
+      widths hw hwidth init hinit depth hN hdepth henv hgroup hkind read hread
+      (hoperand := hoperand) rate q hq (row g c) live out A stack hinv ho hr (by
+        intro _ tail child target hchild htarget hchildAction hchildScope
+        have hact := hchildAction.trans ha
+        have hscope (v : ℕ) (hv : v < (init a).modulus) :=
+          (hchildScope v hv).trans (hs v hv)
+        let old := CandidateRow.oldLen n g
+        let move := descriptorCandidateRoute K (groups M) g c
+        let routed (next : ℕ ⊕ ℕ) := sys.par ((.inl (.inl (.visit next)), tail), a)
+        change A.Occurs (routed move) at hchild
+        change (routed move).forward.context.row =
+          some {row g c with query := keptMotionContext (row g c).query (.inr move)} at htarget
+        change (routed move).forward.action = action at hact
+        change ∀ v < (init a).modulus,
+          (routed move).forward.resolveEndpoint (init a) p rounds N v = some v at hscope
+        change A.value (routed move) live = _
+        by_cases hpre : c < old
+        · have hpos : 0 < g := by
+            apply Nat.pos_of_ne_zero
+            intro hz
+            change c < CandidateRow.oldLen n g at hpre
+            rw [hz] at hpre
+            exact Nat.not_lt_zero c hpre
+          let prev := g - 1
+          have hprev : prev < g := Nat.sub_lt hpos Nat.one_pos
+          have hprevRoot : prev < root.query.producingGroup := hprev.trans_le hg
+          have hsuc : prev + 1 = g := Nat.sub_add_cancel hpos
+          have hroute : move = .inl c := by
+            change ((if c < old then .inl c else .inr (c - old)) : ℕ ⊕ ℕ) = _
+            rw [ite_eq_left hpre]
+          rw [hroute] at hchild htarget hact hscope ⊢
+          let selected := nthCand (count prev) (fun k => Y.keep prev k = true) c
+          have hposition : Y.cand n g c = selected.bind (Y.repPos n prev) := by
+            change candPos old (Y.pos n g) (Y.term g) c = _
+            rw [candPos, ite_eq_left hpre]
+            rw [← hsuc, CandidateRow.pos_succ, hcount prev hprevRoot.le]
+          have hlist := system_listVisit_value F m l K N b ηBits rounds p
+            widths hw hwidth init hinit depth hN hdepth henv hgroup hkind read hread
+            (hoperand := hoperand) rate (.visit (.inl c)) false rfl
+            (Y.keep prev) (row prev c) live out A tail hinv
+            hchild htarget
+            (hprevRoot.trans hrootGroup) (by simp)
+            (fun k hk rest => hkeep prev hprevRoot k hk rest)
+            (by
+              intro k hselected rest next nextRow hocc hrow' hact' hscope'
+              obtain ⟨hk, hretained⟩ := nthCand_spec hselected
+              have he : Y.cand n g c = Y.cand n prev k := by
+                change selected = some k at hselected
+                rw [hposition, hselected, Option.bind_some, CandidateRow.repPos,
+                  ite_eq_left (hrep prev hprevRoot k hretained)]
+              have hnext := ih prev hprev hprevRoot.le k hk (.candidate (some (.inl k)))
+                rfl rest hocc hrow' (hact'.trans hact)
+                (fun v hv => (hscope' v hv).trans (hscope v hv))
+              change A.value next live =
+                (comparisonReply (observe (Y.cand n prev k)).1,
+                  (observe (Y.cand n prev k)).2) at hnext
+              rw [← he] at hnext
+              exact hnext)
+          have he : selected.elim ((false, 0), live) (fun _ => out) = out := by
+            cases hsel : selected with
+            | none =>
+              have hz : Y.cand n g c = none := hposition.trans (by simp [hsel])
+              simp [out, observe, hz]
+            | some k => simp
+          change A.value (sys.par ((.inl (.inl (.visit (.inl c))), tail), a)) live =
+            (comparisonReply (selected.elim ((false, 0), live) (fun _ => out)).1,
+              (selected.elim ((false, 0), live) (fun _ => out)).2) at hlist
+          rw [he] at hlist
+          exact hlist
+        · have hle : old ≤ c := Nat.le_of_not_gt hpre
+          let j := c - old
+          have hc' : c < old + descCount m l N (dyadicSlack (groups M) g) := hc
+          have he : old + j = c := Nat.add_sub_of_le hle
+          have hj : j < descCount m l N (dyadicSlack (groups M) g) := by omega
+          have hroute : move = .inr j := by
+            change ((if c < old then .inl c else .inr (c - old)) : ℕ ⊕ ℕ) = _
+            rw [ite_eq_right hpre]
+          rw [hroute] at hchild htarget hact hscope ⊢
+          have hresult := hdesc g hg j hj tail hchild htarget hact hscope
+          change A.value (sys.par ((.inl (.inl (.visit (.inr j))), tail), a)) live =
+            (comparisonReply (observe (Y.cand n g (old + j))).1,
+              (observe (Y.cand n g (old + j))).2) at hresult
+          rw [he] at hresult
+          exact hresult)
+    change A.value i live =
+      (comparisonReply (if (row g c).query.validCandidate m l K N then out
+        else ((false, 0), live)).1,
+        (if (row g c).query.validCandidate m l K N then out else ((false, 0), live)).2) at hdispatch
+    simpa only [hvalid, ↓reduceIte] using hdispatch
+
 /-- A restoring lower-row entry with zero clock returns absence without a list request.
 The same guard covers a missing reconstructed row. -/
 theorem system_enterVisit_value_zero (rate : ℕ) {a : α} (q : Request K)
@@ -21806,9 +21942,9 @@ private theorem systemWithNativeOperands_descriptorDigit_value (rate ζBits marg
 
 open Classical in
 /-- Evaluate a canonical row-input digit using the native signed contribution controller.
-The shared candidate visits supply the endpoint comparison for both the preceding-list
-lookup and the current-group terms. The other reads supply the preceding clamped row
-and the value operands of matched recursive descriptors. -/
+The candidate visits follow the retained lists using decisions from strictly earlier groups.
+The other reads supply the descriptor endpoints, the preceding clamped row, and the value
+operands of matched recursive descriptors. -/
 theorem systemWithNativeOperands_rowInput_value (rate ζBits margin scale : ℕ)
     {limit : α → ℕ}
     (hlimit : ComputableInSpace limit encA encNat fun a => Nat.log2 (encA a).length)
@@ -21840,9 +21976,12 @@ theorem systemWithNativeOperands_rowInput_value (rate ζBits margin scale : ℕ)
     let modulus := (init a).modulus
     let count := descCount concreteParams.m l N r.slack
     let old := CandidateRow.oldLen n group
+    let countAt := descriptorCandidateCount concreteParams.m l K N (groups M)
+    let row (g i : ℕ) : Row concreteParams.m := {r with query := ⟨M, g, i⟩}
     let D j := Desc.ofNat concreteParams.m N r.slack j
     let term j := (D j).contributionDigits F a p r.task N M r.slack modulus ζBits scale margin
       r.environment state.1 (vertex y) call.signal model
+    (∀ g ≤ group, Y.count n g = countAt g) →
     Y.cand n group c = some y →
     increment group y call.signal = descriptorIncrementDigit concreteParams.m l N r.slack term →
     |∑ j ∈ Finset.range count, streamVal (fun t => (term j t).val)| ≤ 1 →
@@ -21852,17 +21991,22 @@ theorem systemWithNativeOperands_rowInput_value (rate ζBits margin scale : ℕ)
       let i := sys.par ((route, waiting), a)
       A.Inv state → A.Occurs i → i.forward.context.row = some r →
       call.place + descriptorSumWidth concreteParams.m l N r.slack + 8 ≤ rate * r.slack →
-      (∀ k < old + count, ∀ (action : CandidateEndpointAction)
+      (∀ g < group, ∀ k < countAt g, ∀ (stack : List sys.Frame) (live : ℕ × VertexMemory),
+        let child := sys.par ((.inl (.inl (.kept (.inl (some k)))), stack), a)
+        A.Inv live → live.1 = cursor →
+        A.Occurs child → child.forward.context.row = some (row g k) →
+        A.value child live = (.inl (.inr (.inr (Y.keep g k))), live)) →
+      (∀ g ≤ group, ∀ j < descCount concreteParams.m l N (dyadicSlack (groups M) g),
+        ∀ (action : CandidateEndpointAction)
           (stack : List sys.Frame) (live : ℕ × VertexMemory),
-        let selected := descriptorCandidateRoute K (groups M) group k
-        let query := keptMotionContext {r.query with ordinal := k} (.inr selected)
-        let child := sys.par ((.inl (.inl (.visit selected)), stack), a)
-        A.Occurs child → child.forward.context.row = some {r with query := query} →
-        child.forward.action = action → A.Inv live → live.1 = cursor →
-        (∀ v < modulus, child.forward.resolveEndpoint (init a) p rounds N v = some v) →
-        let out := (Y.cand n group k).elim ((false, 0), live.2)
-          (fun z => action.runNative (widths a) (vertex z) live.2)
-        A.value child live = (comparisonReply out.1, live.1, out.2)) →
+          let child := sys.par ((.inl (.inl (.visit (.inr j))), stack), a)
+          A.Inv live → live.1 = cursor →
+          A.Occurs child → child.forward.context.row = some (row g j) →
+          child.forward.action = action →
+          (∀ v < modulus, child.forward.resolveEndpoint (init a) p rounds N v = some v) →
+          let out := (Y.cand n g (CandidateRow.oldLen n g + j)).elim ((false, 0), live.2)
+            (fun z => action.runNative (widths a) (vertex z) live.2)
+          A.value child live = (comparisonReply out.1, live.1, out.2)) →
       (0 < group → ∀ (ordinal : Option ℕ),
         (∀ k, ordinal = some k → k < old) →
         ∀ (t : ℕ) (stack : List sys.Frame),
@@ -21881,8 +22025,9 @@ theorem systemWithNativeOperands_rowInput_value (rate ζBits margin scale : ℕ)
             r.slack modulus r.environment state.1 model u, state)) →
       let input := before.input K M group (increment group)
       A.value i state = (.inr (input.entry y call.signal call.place), state) := by
-  intro sys state route M group c n Y before modulus count old D term hy hincrement hnorm hendpoint
-    A waiting i hstate hi hrow hplace hvisit hclamp hrecursive input
+  intro sys state route M group c n Y before modulus count old countAt row D term
+    hcount hy hincrement hnorm hendpoint
+    A waiting i hstate hi hrow hplace hkeep hdesc hclamp hrecursive input
   let supplied := exactOrRecursive F N scale (floorOrSupplied b ηBits readValue)
   have hsupplied := exactOrRecursive_inSpace F N scale _
     (floorOrSupplied_inSpace b ηBits readValue hvalue)
@@ -21910,25 +22055,23 @@ theorem systemWithNativeOperands_rowInput_value (rate ζBits margin scale : ℕ)
           cases right with
           | false => exact hk
           | true => exact ((r.query.validCandidate_iff concreteParams.m l K N).mp hvalid).2
-        have htarget : target.query.validCandidate concreteParams.m l K N = true :=
-          (target.query.validCandidate_iff concreteParams.m l K N).mpr ⟨hg, hj⟩
-        have result := system_candidateVisit_value F concreteParams.m l K N b ηBits rounds p
+        have result := system_candidate_visit_rows_value F concreteParams.m l K N b ηBits rounds p
           widths hw hwidth init hinit depth hN hdepth henv hgroup hkind read hread
-          (hoperand := hspace) rate (.compare req) hkindReq target live answer
-          A tail hl ho ht (by
-            intro _ rest targetVisit context hocc hrow' haction hresolve
-            have native := hvisit j hj action rest live hocc hrow'
-              (haction.trans ha) hl hsource (fun v hv => (hresolve v hv).trans (hs v hv))
-            let out := (Y.cand n group j).elim ((false, 0), live.2)
-              (fun z => action.runNative (widths a) (vertex z) live.2)
-            have he : answer = (out.1, live.1, out.2) := by
-              let encoded := (positions j).elim ((false, 0), live.2)
-                (fun v => action.runNative (vertexWidths B digitBits) v live.2)
-              change (encoded.1, live.1, encoded.2) = _
-              cases hz : Y.cand n group j <;> simp [encoded, out, positions, hz, hwidths]
-            rw [he]
-            exact native)
-        simpa only [htarget, ↓reduceIte] using result)
+          (hoperand := hspace) rate Y vertex r live action hg hcount
+          (fun g _ k => ClampedRowDigits.candidateRow_keep_isRep X K b ηBits M increment g k)
+          A hl
+          (fun g hg k hk tail => hkeep g hg k hk tail live hl hsource)
+          (fun g hg j hj tail => hdesc g hg j hj action tail live hl hsource)
+          group le_rfl j hj (.compare req) hkindReq tail ho ht ha hs
+        let out := (Y.cand n group j).elim ((false, 0), live.2)
+          (fun z => action.runNative (widths a) (vertex z) live.2)
+        have he : answer = (out.1, live.1, out.2) := by
+          let encoded := (positions j).elim ((false, 0), live.2)
+            (fun v => action.runNative (vertexWidths B digitBits) v live.2)
+          change (encoded.1, live.1, encoded.2) = _
+          cases hz : Y.cand n group j <;> simp [encoded, out, positions, hz, hwidths]
+        rw [he]
+        exact result)
     have htest : (positions k ≠ none ∧ positions k = positions c) ↔
         Y.cand n group k = some y := by
       constructor
