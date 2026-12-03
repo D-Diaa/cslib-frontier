@@ -124,7 +124,8 @@ in its producing group. The comparison requests validity and individual catalyti
   `SourceTour.retainedGraph_complete_origin_unique` transfers that uniqueness to guarded
   histories starting at the same exposed address.
   `SourceTour.mem_complete_marks_of_resolvesOrigin` constructs a mark from forward descent
-  and a successful terminal return.
+  and a successful terminal return. `SourceTour.retainedGraph_completion_reach_iff`
+  identifies that return with the composition of the checked endpoint maps.
   `SourceTour.budget_childOrdinalCheck`
   recovers that inner address using the existing replay budget.
   `SourceTour.run_childOrdinalProc` compares the requested port with the ordinal
@@ -2564,6 +2565,64 @@ def TerminalFrame.popStack (p : EstimatorParams) (rounds N : ℕ) (root : Contex
     let parent ← replay p rounds N root older
     let y ← f.pop p rounds N parent x
     some (y, older)
+
+/-- The cursor after all enclosing terminal maps have completed. An empty stack leaves
+the cursor alone. A failed replay or endpoint check rejects the return. -/
+def TerminalFrame.completionEndpoint (p : EstimatorParams) (rounds N : ℕ) (root : Context m) :
+    List TerminalFrame → ℕ → Option ℕ
+  | [], x => some x
+  | f :: older, x => (popStack p rounds N root (f :: older) x).bind fun result =>
+      completionEndpoint p rounds N root older result.1
+
+/-- After an enclosing suffix has replayed, inner records replay from its resulting context. -/
+theorem TerminalFrame.replay_append_of_some (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) (inner : List TerminalFrame) {older : List TerminalFrame}
+    {parent : Context m} (h : replay p rounds N root older = some parent) :
+    replay p rounds N root (inner ++ older) = replay p rounds N parent inner := by
+  unfold replay at h ⊢
+  rw [List.foldr_append, h]
+
+/-- Complete the inner maps in the replayed context, then complete the older suffix. -/
+theorem TerminalFrame.completionEndpoint_append (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) (inner : List TerminalFrame) {older : List TerminalFrame}
+    {parent : Context m} (h : replay p rounds N root older = some parent) (x : ℕ) :
+    completionEndpoint p rounds N root (inner ++ older) x =
+      (completionEndpoint p rounds N parent inner x).bind (completionEndpoint p rounds N root older)
+        := by
+  induction inner generalizing x with
+  | nil => rfl
+  | cons f inner ih =>
+    simp only [List.cons_append, completionEndpoint, popStack,
+      replay_append_of_some p rounds N root inner h]
+    cases hr : replay p rounds N parent inner with
+    | none => rfl
+    | some c =>
+      change ((f.pop p rounds N c x).bind (fun y => some (y, inner ++ older))).bind
+          (fun r => completionEndpoint p rounds N root (inner ++ older) r.1) =
+        (((f.pop p rounds N c x).bind (fun y => some (y, inner))).bind
+          (fun r => completionEndpoint p rounds N parent inner r.1)).bind
+          (completionEndpoint p rounds N root older)
+      cases f.pop p rounds N c x with
+      | none => rfl
+      | some y => exact ih y
+
+/-- After a child finishes at its target, the enclosing record applies the parent's
+checked endpoint map. -/
+theorem TerminalFrame.completionEndpoint_snoc_of_read
+    (p : EstimatorParams) (rounds N : ℕ) (root : Context m) (inner : List TerminalFrame)
+    {f : TerminalFrame} {call : Desc.TerminalReadCall m}
+    (h : f.read p rounds N root = some call) (x : ℕ) :
+    completionEndpoint p rounds N root (inner ++ [f]) x =
+      (completionEndpoint p rounds N { root with row := some (Row.ofCall call.row) } inner x).bind
+        (f.pop p rounds N root) := by
+  have hreplay := replay_cons_of_read p rounds N root (frames := []) rfl h
+  rw [completionEndpoint_append p rounds N root inner hreplay]
+  congr 1
+  funext y
+  unfold completionEndpoint popStack
+  change ((f.pop p rounds N root y).bind fun z => some (z, ([] : List TerminalFrame))).bind
+    (fun r => some r.1) = _
+  cases f.pop p rounds N root y <;> rfl
 
 private noncomputable def TerminalFrame.sourceOwner (p : EstimatorParams) (rounds N : ℕ)
     (f : TerminalFrame) (parent : Context m) : Option (Context m × Row m) := do
@@ -9057,6 +9116,63 @@ theorem retained_source_of_resolvesOrigin
     exact ⟨token :: tokens, u, v, port, by simp [hlen],
       hreach.head hstep, hguard, hmove⟩
 
+/-- The terminal return in the guarded graph succeeds exactly when the enclosing endpoint maps
+produce the target. Child ordinal filtering only affects source entries. -/
+theorem retainedGraph_completion_reach_iff
+    (ordinal : Context m → TerminalFrame → ℕ → Option ℕ)
+    (frames : List TerminalFrame) (x y : ℕ) :
+    (retainedGraph p rounds N root left back F a ordinal).Reach
+        (x, .motion (.complete frames)) (y, .motion (.complete [])) ↔
+      TerminalFrame.completionEndpoint p rounds N root frames x = some y := by
+  let g := retainedGraph p rounds N root left back F a ordinal
+  have move (frames : List TerminalFrame) (x : ℕ) :
+      g.step (x, .motion (.complete frames)) =
+        (TerminalFrame.popStack p rounds N root frames x).map
+          (fun (z, older) => (z, .motion (.complete older))) := by
+    change (TerminalTour.completeResult (TerminalFrame.popStack p rounds N root frames x)).map
+        (fun (z, n) => (z, Node.motion (K := K) n)) = _
+    cases TerminalFrame.popStack p rounds N root frames x <;> rfl
+  induction frames generalizing x with
+  | nil =>
+    constructor
+    · intro hr
+      rcases hr.cases_head with he | ⟨next, hs, _⟩
+      · exact congrArg some (congrArg Prod.fst he)
+      · rw [move] at hs
+        cases hs
+    · intro he
+      obtain rfl := Option.some.inj he
+      exact Relation.ReflTransGen.refl
+  | cons f older ih =>
+    let entry := (TerminalFrame.replay p rounds N root older).bind fun parent =>
+      f.pop p rounds N parent x
+    have hpop : TerminalFrame.popStack p rounds N root (f :: older) x =
+        entry.map (fun v => (v, older)) := by
+      cases hr : TerminalFrame.replay p rounds N root older with
+      | none => simp [entry, TerminalFrame.popStack, hr]
+      | some c =>
+        cases hp : f.pop p rounds N c x <;> simp [entry, TerminalFrame.popStack, hr, hp]
+    have hstep : g.step (x, .motion (.complete (f :: older))) =
+        entry.map (fun v => (v, .motion (.complete older))) := by
+      rw [move, hpop, Option.map_map]
+      rfl
+    have hend : TerminalFrame.completionEndpoint p rounds N root (f :: older) x =
+        entry.bind (TerminalFrame.completionEndpoint p rounds N root older) := by
+      rw [TerminalFrame.completionEndpoint, hpop]
+      cases entry <;> rfl
+    rw [hend, Option.bind_eq_some_iff]
+    constructor
+    · intro hr
+      rcases hr.cases_head with he | ⟨next, hs, ht⟩
+      · cases he
+      · rw [hstep] at hs
+        obtain ⟨v, hv, rfl⟩ := Option.map_eq_some_iff.mp hs
+        exact ⟨v, hv, (ih v).mp ht⟩
+    · rintro ⟨v, hv, he⟩
+      have hs : g.step (x, .motion (.complete (f :: older))) =
+          some (v, .motion (.complete older)) := by rw [hstep, hv, Option.map_some]
+      exact Relation.ReflTransGen.head (r := fun s t => g.step s = some t) hs ((ih v).mpr he)
+
 /-- If the exact move returns through its enclosing terminal records to the target, forward
 origin reconstruction supplies a completed guarded history for the selected source. -/
 theorem retained_completion_of_resolvesOrigin
@@ -9071,7 +9187,7 @@ theorem retained_completion_of_resolvesOrigin
     (∀ (tokens : List (Option (Fin K))) u v port, tokens.length = o.stack.length →
       g.Reach (x, atSource o tokens) (u, .motion (.source o)) →
       o.move F a p rounds N root none u = (some port, v) →
-      g.Reach (v, .motion (.complete o.stack)) (y, .motion (.complete []))) →
+      TerminalFrame.completionEndpoint p rounds N root o.stack v = some y) →
     ∃ tokens : List (Option (Fin K)), tokens.length = o.stack.length ∧
       LegalMotion (.source o) ∧ g.Reach (x, atSource o tokens) (y, .motion (.complete [])) := by
   intro g hreturn
@@ -9087,7 +9203,8 @@ theorem retained_completion_of_resolvesOrigin
     rfl
   have hfinish : g.Reach (v, .motion (.arrived o port)) (y, .motion (.complete [])) :=
     Relation.ReflTransGen.head (r := fun s t => g.step s = some t) harrival
-      (hreturn tokens u v port hlen hsource hmove)
+      ((retainedGraph_completion_reach_iff p rounds N root left back F a ordinal
+        o.stack v y).mpr (hreturn tokens u v port hlen hsource hmove))
   have hlegal := (ExactOrigin.move_valid F a p rounds N root hmove).1
   exact ⟨tokens, hlen, hlegal, hsource.trans
     (Relation.ReflTransGen.head (r := fun s t => g.step s = some t) hexact hfinish)⟩
@@ -9146,7 +9263,7 @@ theorem mem_complete_marks_of_resolvesOrigin
     (∀ (tokens : List (Option (Fin K))) u v port, tokens.length = o.stack.length →
       g.Reach (x, atSource o tokens) (u, .motion (.source o)) →
       o.move F a p rounds N root none u = (some port, v) →
-      g.Reach (v, .motion (.complete o.stack)) (y, .motion (.complete []))) →
+      TerminalFrame.completionEndpoint p rounds N root o.stack v = some y) →
     ∃ tokens : List (Option (Fin K)), tokens.length = o.stack.length ∧
       (x, atSource o tokens) ∈ g.marks forward height (y, .motion (.complete [])) := by
   intro height g hreturn
