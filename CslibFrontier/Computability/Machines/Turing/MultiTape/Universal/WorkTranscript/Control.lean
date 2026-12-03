@@ -10,12 +10,14 @@ module
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Bound
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.AppendOutput
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.InputHead
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Bit
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.CopyWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.FrameMachines
 import Mathlib.Tactic.FinCases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Option
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.NormalForm
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.OnWords
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.OnWords
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.InputHead
 
 /-!
@@ -82,6 +84,83 @@ public theorem length_lookupRequest_le (d : Desc) (q : ℕ) (inp : Option ℕ)
   simp only [eLookupRequest, length_encProd, eKey_apply, encUnary_apply,
     List.length_replicate, descLen] at *
   nlinarith
+
+private def bitSymbolWord : Transducer Bool (Option Bool) where
+  q₀ := none
+  step
+    | none, present => (some present, if present then [true] else [])
+    | some present, value => (some present, if present && value then [true] else [])
+  final _ := []
+  length_step_le := by
+    rintro (_ | present) value
+    · cases value <;> decide
+    · cases present <;> cases value <;> decide
+  length_final_le _ := by decide
+
+private theorem bitSymbolWord_run (a : Option Bool) :
+    bitSymbolWord.run none (peekWord a) = eSym (a.map eBit) := by
+  cases a with
+  | none => rfl
+  | some a => cases a <;> rfl
+
+/-- Read the input bit at the current cursor and prepare its unary optional-symbol code.
+Tape one holds a two-cell observation buffer. Tapes zero and two start blank, and tape
+zero receives the key field. -/
+public noncomputable def sampleLookupBit :=
+  (peekInput.extendTapes (tapeEmb (1 : Fin 3))).seq
+    (bitSymbolWord.projectWorkWord true (Function.Embedding.refl (Fin 3)))
+
+/-- Preparing the bit field takes constant time, including on both blank input endmarkers.
+The input cursor does not move. -/
+public theorem sampleLookupBit_run (x : List Bool) (p : Fin (x.length + 2))
+    (saved : List Bool) (hs : saved.length = 2) :
+    let symbol := Turing.MultiTapeTM.inputSymbolAt x p
+    TransformsWordsAt sampleLookupBit x p.val p.val ![[], saved, []]
+      ![eSym (symbol.map eBit), peekWord symbol, []] [] 26 30 := by
+  intro symbol
+  let ws : Fin 1 → List Bool := fun _ => saved
+  let peeked : Fin 1 → List Bool := fun _ => peekWord symbol
+  let mid : Fin 3 → List Bool := ![[], peekWord symbol, []]
+  have hpeek : TransformsWordsAt peekInput x p.val p.val ws peeked [] 2 2 := by
+    refine transformsTapesAt_peekInput.wordsAt (fun _ _ => hs.ge) ?_
+    intro q q' v e hq ⟨hpos, hword, hout⟩
+    have heq : q = p := Fin.ext hq
+    subst q
+    subst q'
+    refine ⟨rfl, funext fun i => ?_, hout⟩
+    rw [Fin.fin_one_eq_zero i]
+    simpa [symbol, ws, peeked, List.drop_eq_nil_of_le hs.le] using hword
+  have hpeek' : TransformsWordsAt (peekInput.extendTapes (tapeEmb (1 : Fin 3))) x
+      p.val p.val ![[], saved, []] mid [] 2 4 := by
+    refine hpeek.extendTapes (tapeEmb 1) (fun i => ?_) (fun i => ?_) (fun i hi => ?_)
+    · fin_cases i
+      rfl
+    · fin_cases i
+      rfl
+    · fin_cases i
+      · rfl
+      · exact (hi ⟨0, rfl⟩).elim
+      · rfl
+  have hproject := bitSymbolWord.transformsWordsAt_projectWorkWord true
+    (Function.Embedding.refl (Fin 3)) x p.val mid rfl rfl
+  dsimp only at hproject
+  change TransformsWordsAt _ _ _ _ _
+    (Function.update mid 0 (bitSymbolWord.run none (peekWord symbol))) []
+    (4 * (peekWord symbol).length + (bitSymbolWord.run none (peekWord symbol)).length + 14)
+    (2 * (peekWord symbol).length + 2 * (bitSymbolWord.run none (peekWord symbol)).length + 18)
+    at hproject
+  rw [bitSymbolWord_run] at hproject
+  have hmid : Function.update mid 0 (eSym (symbol.map eBit)) =
+      ![eSym (symbol.map eBit), peekWord symbol, []] := by
+    funext i
+    fin_cases i <;> rfl
+  rw [hmid] at hproject
+  have hsize : (eSym (symbol.map eBit)).length ≤ 2 := by
+    cases symbol with
+    | none => decide
+    | some a => cases a <;> decide
+  have hlen : (peekWord symbol).length = 2 := rfl
+  exact (hpeek'.seq hproject).mono (by omega) (by omega)
 
 private def requestTapes (i : Fin 4) : Fin 3 ↪ Fin 6 :=
   threeTapes (Fin.castAdd 2 i) 4 5
