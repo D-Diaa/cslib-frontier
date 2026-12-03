@@ -146,6 +146,38 @@ theorem calls_leaf {q : Req} (hq : P.kind q = none) {s : σ}
   refine .ret ?_ hf hs hanswer
   simp only [body, ans, hq, Option.elim_none]
 
+/-- Realize a native request from a raw run whose invariant includes the controller's current
+frame and reply. The actual view determines which subcall needs a certificate. -/
+theorem calls_raw_of_control {q : Req} {k : P.κ} (hq : P.kind q = some k) {p : Par}
+    {Inv : ((P.proc k).Z × Option β) → σ → Prop}
+    {AnswerOk : β → Prop}
+    {oracle : Req → σ → β × σ} (hp : P.par ((q, l), a) = p) {s : σ} {t : β × σ}
+    (hrun : (P.proc k).RunsTo p oracle ((P.proc k).start p, none) s t)
+    (hlen₀ : (P.encFrame (q, none)).length ≤ W)
+    (hlen : ∀ z q', (P.proc k).Saves p z q' → (P.encFrame (q, some ⟨k, z⟩)).length ≤ W)
+    (hS : ∀ c s, Inv c s → (encS s).length ≤ W)
+    (hchild : ∀ c z q' s, (P.proc k).view (p, c) = .inl (z, q') →
+      (P.proc k).Saves p z q' → Inv c s → Inv (z, some (oracle q' s).1) (oracle q' s).2 ∧
+      ∃ n₁, (P.encFrame (q, some ⟨k, z⟩)).length + 1 + n₁ ≤ n ∧
+        Calls P.body P.encFrame encS a W ((q, some ⟨k, z⟩) :: l) (((q', none), none), s) n₁
+          (oracle q' s) AnswerOk)
+    (hs : Inv ((P.proc k).start p, none) s) (hanswer : AnswerOk t.1) :
+    Calls P.body P.encFrame encS a W l (((q, none), none), s) n t AnswerOk := by
+  have hbody (z : Option (Σ k, (P.proc k).Z)) (o : Option β) (c : (P.proc k).Z × Option β)
+      (hz : z.bind (untag k) = some c.1 ∧ o = c.2 ∨ z = none ∧ c = ((P.proc k).start p, none))
+      (s : σ) : P.body ((((((q, z) : P.Frame), o), l), s), a) =
+        (((P.proc k).view (p, c)).map (fun q' => (((q, some ⟨k, q'.1⟩) : P.Frame),
+          ((q'.2, none) : P.Frame))) id, s) := by
+    rcases hz with ⟨hz, rfl⟩ | ⟨rfl, rfl⟩
+    · simp only [body, ans, ansProc, hq, Option.elim_some, hp, RawProc.again_eq, hz, wrap]
+    · simp only [body, ans, ansProc, hq, Option.elim_some, hp, RawProc.again_eq,
+        Option.bind_none, Option.elim_none, wrap]
+  exact hrun.calls_of_control (body := P.body) (encF := P.encFrame) (encS := encS)
+    (frame := fun z => (q, some ⟨k, z⟩)) (child := fun q' => (q', none)) (c₀ := ((q, none), none))
+    (fun s _ => hbody _ _ _ (.inr ⟨rfl, rfl⟩) s)
+    (fun c s _ => hbody _ _ c (.inl ⟨by rw [Option.bind_some, untag_mk], rfl⟩) s)
+    hlen₀ hlen hS AnswerOk hchild hs hanswer
+
 /-- **A request is answered by the run of its procedure**, if its requests are answered by `oracle`.
 Only the frames that the procedure saves have to be short. The answer of a request may depend on
 the request and the state, and not on the frame that waits. -/
@@ -161,21 +193,9 @@ theorem calls_raw {q : Req} {k : P.κ} (hq : P.kind q = some k) {p : Par} {Inv :
         Calls P.body P.encFrame encS a W ((q, some ⟨k, z⟩) :: l) (((q', none), none), s) n₁
           (oracle q' s) AnswerOk)
     (hs : Inv s) (hanswer : AnswerOk t.1) :
-    Calls P.body P.encFrame encS a W l (((q, none), none), s) n t AnswerOk := by
-  have hbody (z : Option (Σ k, (P.proc k).Z)) (o : Option β) (c : (P.proc k).Z × Option β)
-      (hz : z.bind (untag k) = some c.1 ∧ o = c.2 ∨ z = none ∧ c = ((P.proc k).start p, none))
-      (s : σ) (hs : Inv s) : P.body ((((((q, z) : P.Frame), o), l), s), a) =
-        (((P.proc k).view (p, c)).map (fun q' => (((q, some ⟨k, q'.1⟩) : P.Frame),
-          ((q'.2, none) : P.Frame))) id, s) := by
-    rcases hz with ⟨hz, rfl⟩ | ⟨rfl, rfl⟩
-    · simp only [body, ans, ansProc, hq, Option.elim_some, hp, RawProc.again_eq, hz, wrap]
-    · simp only [body, ans, ansProc, hq, Option.elim_some, hp, RawProc.again_eq,
-        Option.bind_none, Option.elim_none, wrap]
-  exact hrun.calls (body := P.body) (encF := P.encFrame) (encS := encS)
-    (frame := fun z => (q, some ⟨k, z⟩)) (child := fun q' => (q', none)) (c₀ := ((q, none), none))
-    (hbody _ _ _ (.inr ⟨rfl, rfl⟩))
-    (fun c => hbody _ _ c (.inl ⟨by rw [Option.bind_some, untag_mk], rfl⟩))
-    hlen₀ hlen hS AnswerOk hchild hs hanswer
+    Calls P.body P.encFrame encS a W l (((q, none), none), s) n t AnswerOk :=
+  P.calls_raw_of_control (Inv := fun _ => Inv) hq hp hrun hlen₀ hlen (fun _ => hS)
+    (fun _ z q s _ => hchild z q s) hs hanswer
 
 /-- **A request is answered by the run of the script of its procedure**, if this is the procedure
 `p₀`. -/

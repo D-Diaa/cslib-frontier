@@ -11,6 +11,7 @@ import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowOutp
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ScoreStack
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ScoredTallyStack
 import all CslibFrontier.Computability.StreamArithmetic.ScoreTerminalTour
+import all CslibFrontier.Computability.StreamArithmetic.ScoreWordTour
 
 /-! # Clamped row replay at the first producing group -/
 
@@ -185,6 +186,8 @@ example :
         (.inl (.inr (.inl true)), (0, false)) ∧
       native.leaf (((guard, [nativeParent]), (1, false)), ()) =
         (.inl (.inr (.inl false)), (1, false)) ∧
+      (∃ n W, Calls native.body native.encFrame (encPair encNat encBool) () W []
+        (((.inl (.inr (.inl q)), none), none), (1, false)) n (.inl (.inl none), (1, false))) ∧
       ∃ n W, Calls native.body native.encFrame (encPair encNat encBool) () W []
         (((.inl (.inl ()), none), none), (0, false)) n (.inl (.inl none), (0, false)) := by
   intro fixture scoreScope scoreExpr tallyFixture rowFixture scoreFixture testProc raw other
@@ -217,6 +220,28 @@ example :
   }
   let motionReply : Unit → Bool → Unit × Bool := fun _ s => ((), s)
   let read : SourceTour.Node 3 → Bool → ℕ → Dig := fun _ _ _ => zeroDig
+  have hreject : ∃ n W, Calls native.body native.encFrame (encPair encNat encBool) () W []
+      (((.inl (.inr (.inl q)), none), none), (1, false)) n (.inl (.inl none), (1, false)) := by
+    let n := ScoreStack.probeAllowance id (budget_id (.refl _)) other otherSpace
+      (fun _ : Unit => 95) (budget_const 95) raw rowFixture 0 1 .auxiliary 1 8 10 id
+      (budget_id (.refl _)) q
+    let entry := (native.encFrame (nativeParent.1, none)).length
+    let guardEntry := (native.encFrame (guard, none)).length
+    let state := (encPair encNat encBool (1, false)).length
+    let W := n + entry + guardEntry + state
+    refine ⟨n, W, ?_⟩
+    exact ScoreStack.scoredSystem_probe_calls id (budget_id (.refl _)) other otherSpace
+      (fun _ : Unit => 95) (budget_const 95) raw rowFixture 0 1 .auxiliary 1 8 10 id
+      (budget_id (.refl _)) motion motionReply read source 4 0 zeroDig () (1, false) [] 0 W
+      (show state ≤ W by dsimp only [W]; omega)
+      (show guardEntry ≤ W by dsimp only [W]; omega)
+      (show entry ≤ W by dsimp only [W]; omega)
+      (show n ≤ W by dsimp only [W]; omega)
+      (fun h => by
+        change (ScoreTerminalTour.inverseProbeOffset 95 q 1).isSome at h
+        rw [hrejected] at h
+        cases h)
+  refine ⟨hreject, ?_⟩
   let suspended := ScoreStack.scoredTallyFrame id (budget_id (.refl _)) other otherSpace
     (fun _ : Unit => 95) (budget_const 95) raw rowFixture 0 1 .auxiliary 1 8 10 id
     (budget_id (.refl _)) ()

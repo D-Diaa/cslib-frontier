@@ -188,6 +188,32 @@ theorem RunsTo.mapAsk {Q' : Type} {encQ' : Q' ↪ List Bool} {oracle' : Q' → �
 variable {α φ : Type} {body : (((φ × Option β) × List φ) × σ) × α → ((φ × φ) ⊕ β) × σ}
   {encF : φ ↪ List Bool} {encS : σ ↪ List Bool} {a : α} {W n : ℕ} {l : List φ}
 
+/-- Realize a raw run with an invariant on both the controller and the shared state.
+The current view can justify a subcall, for example when the preceding reply authorizes it. -/
+theorem RunsTo.calls_of_control {k : RawProc encP encQ encB encB}
+    {frame : k.Z → φ} {child : Q → φ} {Inv : (k.Z × Option β) → σ → Prop}
+    {c : k.Z × Option β} {t : β × σ} (h : k.RunsTo x oracle c s t)
+    {c₀ : φ × Option β} (h₀ : ∀ s, Inv c s → body (((c₀, l), s), a) =
+      ((k.view (x, c)).map (fun q => (frame q.1, child q.2)) id, s))
+    (hbody : ∀ (c : k.Z × Option β) s, Inv c s → body ((((frame c.1, c.2), l), s), a) =
+      ((k.view (x, c)).map (fun q => (frame q.1, child q.2)) id, s))
+    (hlen₀ : (encF c₀.1).length ≤ W)
+    (hlen : ∀ z q, k.Saves x z q → (encF (frame z)).length ≤ W)
+    (hS : ∀ c s, Inv c s → (encS s).length ≤ W)
+    (AnswerOk : β → Prop := fun _ => True)
+    (hchild : ∀ c z q s, k.view (x, c) = .inl (z, q) → k.Saves x z q → Inv c s →
+      Inv (z, some (oracle q s).1) (oracle q s).2 ∧
+      ∃ n₁, (encF (frame z)).length + 1 + n₁ ≤ n ∧
+        Calls body encF encS a W (frame z :: l) ((child q, none), s) n₁ (oracle q s) AnswerOk)
+    (hs : Inv c s) (hanswer : AnswerOk t.1) :
+    Calls body encF encS a W l (c₀, s) n t AnswerOk := by
+  induction h generalizing c₀ with
+  | ret hr => exact .ret (by rw [h₀ _ hs, hr]; rfl) hlen₀ (hS _ _ hs) hanswer
+  | ask hv hok _ ih =>
+    obtain ⟨hs', n₁, hn₁, hrun⟩ := hchild _ _ _ _ hv hok hs
+    exact .call (by rw [h₀ _ hs, hv]; rfl) hlen₀ (hS _ _ hs) hrun
+      (ih (hbody (_, some _)) (hlen _ _ hok) hs' hanswer) hn₁ le_rfl
+
 /-- **A body that answers like a raw procedure has its runs.** The first control `c₀` is answered
 like the frame `c`. Above the waiting frames `l` the body answers on the frames `frame z` like the
 procedure, without a change of the state, and requests are answered by the runs of their frames.
@@ -205,13 +231,9 @@ theorem RunsTo.calls {k : RawProc encP encQ encB encB} {frame : k.Z → φ} {chi
       ∃ n₁, (encF (frame z)).length + 1 + n₁ ≤ n ∧
         Calls body encF encS a W (frame z :: l) ((child q, none), s) n₁ (oracle q s) AnswerOk)
     (hs : Inv s) (hanswer : AnswerOk t.1) :
-    Calls body encF encS a W l (c₀, s) n t AnswerOk := by
-  induction h generalizing c₀ with
-  | ret hr => exact .ret (by rw [h₀ _ hs, hr]; rfl) hlen₀ (hS _ hs) hanswer
-  | ask hv hok _ ih =>
-    obtain ⟨hs', n₁, hn₁, hrun⟩ := hchild _ _ _ hok hs
-    exact .call (by rw [h₀ _ hs, hv]; rfl) hlen₀ (hS _ hs) hrun
-      (ih (hbody (_, some _)) (hlen _ _ hok) hs' hanswer) hn₁ le_rfl
+    Calls body encF encS a W l (c₀, s) n t AnswerOk :=
+  h.calls_of_control (Inv := fun _ => Inv) h₀ hbody hlen₀ hlen (fun _ => hS) AnswerOk
+    (fun _ z q s _ => hchild z q s) hs hanswer
 
 end RawProc
 

@@ -8,6 +8,8 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ScoreStack
+import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ScoreStack
+import all CslibFrontier.Computability.StreamArithmetic.ScoreTerminalTour
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 
 /-!
@@ -182,8 +184,8 @@ theorem scoredSystem_guard_leaf (q : ScoreQuery K) (waiting : List (assembled).F
     rfl
 
 include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
-/-- Execute one pending inverse-read probe on the common evaluator. The guard
-runs as a native leaf and the digit callback receives its own budget intact.
+/-- Execute one pending inverse-read probe on the common evaluator. The native
+guard restores the state. Only an accepting guard needs a digit-call certificate.
 The final reply is the scored traversal's inverse reply. -/
 theorem scoredSystem_probe_calls
     (motion : Tour S (SourceTour.Node K) (SourceTour.Candidate K) φ β)
@@ -200,7 +202,8 @@ theorem scoredSystem_probe_calls
       classify θ b precision rowContext hcontext q
     ((assembled).encFrame (request, none)).length ≤ W →
     allowance + digitFuel ≤ W →
-    (∀ saved : Option (Σ k, ((assembled).proc k).Z),
+    ((ScoreTerminalTour.inverseProbeOffset t q s.1).isSome →
+      ∀ saved : Option (Σ k, ((assembled).proc k).Z),
       Calls (assembled).body (assembled).encFrame (encPair encNat encS) a W
         ((request, saved) :: waiting) ((((.inl digitCall), none), none), s)
         digitFuel (.inl (.inr (inverseProbeCallback t q read .digit s).1), s)) →
@@ -258,30 +261,64 @@ theorem scoredSystem_probe_calls
         (evaluator.encFrame (request, some ⟨tag, z⟩)).length + 1 ≤ allowance := by
     exact probeSaved place hplace other hother init hinit tally row walk N classify θ b precision
       rowContext hcontext q waiting a child hs
-  apply evaluator.calls_raw (Inv := (· = s)) (oracle := oracle) (AnswerOk := fun _ => True)
-    hkind rfl hrun hentry ?_ (fun _ he => he ▸ hstate) ?_ rfl trivial
+  let Control := (evaluator.proc tag).Z ×
+    Option ((ScoreTerminalTour.Answer (SourceTour.Node K) ⊕ (Bool ⊕ Dig)) ⊕
+      OrdinalStack.Reply capacity)
+  let initial : Control := ((evaluator.proc tag).start params, none)
+  let guard : StackRequest e K capacity := .inl (.inr (.inr .guard))
+  let rejected : Control := (initial.1, some (.inl (.inr (.inl false))))
+  let enabled := (ScoreTerminalTour.inverseProbeOffset t q s.1).isSome
+  have hstart : (evaluator.proc tag).view (params, initial) =
+      .inl (initial.1, guard) := rfl
+  have hreject : (evaluator.proc tag).view (params, rejected) = .inr (.inl (.inl none)) := rfl
+  let Ready c live := live = s ∧ (enabled ∨ c = initial ∨ c = rejected)
+  apply evaluator.calls_raw_of_control (Inv := Ready) (oracle := oracle)
+    (AnswerOk := fun _ => True) hkind rfl hrun hentry ?_
+    (fun _ _ h => h.1 ▸ hstate) ?_ ⟨rfl, Or.inr (Or.inl rfl)⟩ trivial
   · intro z child hs
     obtain ⟨_, _, hcost⟩ := hsaves z child hs
     omega
-  · intro z child live hs hrest
+  · intro c z child live hv hs ⟨hrest, hphase⟩
     subst live
     obtain ⟨sub, rfl, hcost⟩ := hsaves z child hs
+    have disabled : ¬ enabled → c = initial := by
+      intro nh
+      rcases hphase with he | hc | hc
+      · exact (nh he).elim
+      · exact hc
+      · rw [hc, hreject] at hv
+        cases hv
     cases sub with
     | guard =>
       obtain ⟨hk, hleaf⟩ := scoredSystem_guard_leaf place hplace other hother init hinit tally
         row walk N classify θ b precision rowContext hcontext q waiting (some ⟨tag, z⟩) a s
-      refine ⟨rfl, 0, by omega, ?_⟩
+      refine ⟨⟨rfl, ?_⟩, 0, by omega, ?_⟩
+      · by_cases he : enabled
+        · exact Or.inl he
+        · have hv' := hv
+          rw [disabled he, hstart] at hv'
+          obtain ⟨rfl, _⟩ := Prod.mk.inj (Sum.inl.inj hv')
+          have hb : enabled = false := Bool.eq_false_iff.mpr he
+          refine Or.inr (Or.inr ?_)
+          change ((_, some (.inl (.inr (.inl enabled)))) : Control) = rejected
+          rw [hb]
       change Calls evaluator.body evaluator.encFrame (encPair encNat encS) a W
-        ((request, some ⟨tag, z⟩) :: waiting) (((.inl (.inr (.inr .guard)), none), none), s) 0
+        ((request, some ⟨tag, z⟩) :: waiting) (((guard, none), none), s) 0
         (.inl (.inr (.inl (ScoreTerminalTour.inverseProbeOffset t q s.1).isSome)), s)
       rw [← hleaf]
       exact evaluator.calls_leaf hk hentryGuard hstate
     | digit =>
-      refine ⟨rfl, digitFuel, by omega, ?_⟩
+      have he : enabled := by
+        by_contra hn
+        rw [disabled hn, hstart] at hv
+        obtain ⟨_, heq⟩ := Prod.mk.inj (Sum.inl.inj hv)
+        unfold guard at heq
+        cases heq
+      refine ⟨⟨rfl, Or.inl he⟩, digitFuel, by omega, ?_⟩
       change Calls (joined).body (joined).encFrame (encPair encNat encS) a W
         ((request, some ⟨tag, z⟩) :: waiting) (((.inl digitCall, none), none), s)
         digitFuel (.inl (.inr (inverseProbeCallback t q read .digit s).1), s)
-      exact hdigit (some ⟨tag, z⟩)
+      exact hdigit he (some ⟨tag, z⟩)
 
 include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
 /-- The scored tally's suspended frame on the common evaluator. -/
@@ -318,6 +355,7 @@ theorem scoredSystem_query_calls
     fuel ≤ W →
     (ScoreTerminalTour.isInverseRead q = false → other (init a, q, s) = result) →
     (ScoreTerminalTour.isInverseRead q →
+      (ScoreTerminalTour.inverseProbeOffset t q s.1).isSome →
       ∀ saved : Option (Σ k, ((assembled).proc k).Z),
         Calls (assembled).body (assembled).encFrame (encPair encNat encS) a W
           ((request, saved) :: waiting) (((.inl digitCall, none), none), s)
@@ -422,6 +460,7 @@ theorem scoredSystem_tally_calls
     (∀ z q live, tally.Saves (init a) z q → Inv live →
       ((assembled).encFrame (suspend z)).length + 1 + childFuel q live ≤ n) →
     (∀ z q live, tally.Saves (init a) z q → Inv live → ScoreTerminalTour.isInverseRead q →
+      (ScoreTerminalTour.inverseProbeOffset t q live.1).isSome →
       ∀ saved : Option (Σ k, ((assembled).proc k).Z),
         Calls (assembled).body (assembled).encFrame (encPair encNat encS) a W
           ((.inl (.inr (.inl q)), saved) :: suspend z :: waiting)
