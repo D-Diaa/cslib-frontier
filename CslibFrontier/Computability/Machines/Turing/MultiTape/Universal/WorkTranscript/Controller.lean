@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Control
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Emit
-import Mathlib.Data.Fin.Tuple.Embedding
 import Mathlib.Tactic.FinCases
 
 /-!
@@ -77,40 +76,6 @@ private def lookupSlots : Fin 3 ↪ Fin 18 := ⟨![8, 5, 15], by decide⟩
 private def flagSlots : Fin 3 ↪ Fin 18 := ⟨![12, 11, 16], by decide⟩
 private def rowSlots : Fin 3 ↪ Fin 18 := ⟨![13, 11, 17], by decide⟩
 
-private def bufferedTapes {n k : ℕ} (scratch : Fin k ↪ Fin n) (slots : Fin 3 ↪ Fin 18) :
-    Fin (k + 3) ↪ Fin (n + 18) :=
-  Fin.Embedding.append (x := scratch.trans (Fin.castAddEmb 18))
-    (y := slots.trans (Fin.natAddEmb n)) (by
-      rw [Set.disjoint_left]
-      rintro _ ⟨a, rfl⟩ ⟨b, hb⟩
-      exact Fin.castAdd_ne_natAdd (scratch a) (slots b) hb.symm)
-
-private theorem bufferedTapes_source {n k : ℕ} (scratch : Fin k ↪ Fin n)
-    (slots : Fin 3 ↪ Fin 18) :
-    bufferedTapes scratch slots (Fin.natAdd (k + 1) (0 : Fin 2)) =
-      Fin.natAdd n (slots 1) := by
-  rw [show Fin.natAdd (k + 1) (0 : Fin 2) = Fin.natAdd k (1 : Fin 3) from rfl]
-  simp only [bufferedTapes, Fin.Embedding.coe_append, Fin.append_right]
-  rfl
-
-private theorem bufferedTapes_target {n k : ℕ} (scratch : Fin k ↪ Fin n)
-    (slots : Fin 3 ↪ Fin 18) :
-    bufferedTapes scratch slots ((Fin.last k).castAdd 2) = Fin.natAdd n (slots 0) := by
-  rw [show (Fin.last k).castAdd 2 = Fin.natAdd k (0 : Fin 3) from rfl]
-  simp only [bufferedTapes, Fin.Embedding.coe_append, Fin.append_right]
-  rfl
-
-private theorem bufferedTapes_avoids {n k : ℕ} (scratch : Fin k ↪ Fin n)
-    (slots : Fin 3 ↪ Fin 18) (fixed : Fin 18) (h : ∀ j, slots j ≠ fixed)
-    (i : Fin (k + 3)) : bufferedTapes scratch slots i ≠ Fin.natAdd n fixed := by
-  induction i using Fin.addCases with
-  | left i =>
-    simp only [bufferedTapes, Fin.Embedding.coe_append, Fin.append_left]
-    exact Fin.castAdd_ne_natAdd (scratch i) fixed
-  | right i =>
-    simp only [bufferedTapes, Fin.Embedding.coe_append, Fin.append_right]
-    exact fun hi => h i ((Fin.natAddEmb n).injective hi)
-
 /-- Allocate distinct scratch blocks for lookup, arity checking and row encoding. The fixed
 slots connect the input observation, guessed reads, lookup response and tagged writer. -/
 public def LookupAppendTapes.standard (s f r : ℕ) : LookupAppendTapes (s + f + r + 18) s f r := by
@@ -122,21 +87,21 @@ public def LookupAppendTapes.standard (s f r : ℕ) : LookupAppendTapes (s + f +
   refine {
     sample := sampleSlots.trans fixed
     key := keySlots.trans fixed
-    lookup := bufferedTapes L lookupSlots
+    lookup := onWordsTapes L lookupSlots
     request := requestSlots.trans fixed
-    flag := bufferedTapes F flagSlots
-    row := bufferedTapes R rowSlots
+    flag := onWordsTapes F flagSlots
+    row := onWordsTapes R rowSlots
     writer := writerSlots.trans fixed
     sampleTarget := rfl
-    lookupSource := (bufferedTapes_source L lookupSlots).trans rfl
+    lookupSource := (onWordsTapes_source L lookupSlots).trans rfl
     sampleKeyFrame := ?_
     sampleLookupFrame := ?_
     readsShared := rfl
-    responseShared := (bufferedTapes_target L lookupSlots).symm.trans rfl
-    flagSource := (bufferedTapes_source F flagSlots).trans rfl
-    rowSource := (bufferedTapes_source R rowSlots).trans rfl
+    responseShared := (onWordsTapes_target L lookupSlots).symm.trans rfl
+    flagSource := (onWordsTapes_source F flagSlots).trans rfl
+    rowSource := (onWordsTapes_source R rowSlots).trans rfl
     rowFlagFrame := ?_
-    writerSource := (bufferedTapes_target R rowSlots).symm.trans rfl
+    writerSource := (onWordsTapes_target R rowSlots).symm.trans rfl
     writerPackedFrame := ?_
     writerFlagFrame := ?_
     lookupFrame := ?_ }
@@ -144,25 +109,25 @@ public def LookupAppendTapes.standard (s f r : ℕ) : LookupAppendTapes (s + f +
     have he := fixed.injective hj
     fin_cases i <;> fin_cases j <;> first | exact hi rfl | exact (by decide : _ ≠ _) he
   · rintro i ⟨j, hj⟩
-    exact bufferedTapes_avoids L lookupSlots (sampleSlots j)
+    exact onWordsTapes_avoids L lookupSlots (sampleSlots j)
       (by fin_cases j <;> decide) i hj.symm
-  · rw [bufferedTapes_target]
-    exact bufferedTapes_avoids R rowSlots 12 (by decide)
+  · rw [onWordsTapes_target]
+    exact onWordsTapes_avoids R rowSlots 12 (by decide)
   · exact fun h => (by decide : writerSlots 1 ≠ requestSlots 4) (fixed.injective h)
-  · rw [bufferedTapes_target]
+  · rw [onWordsTapes_target]
     exact fun h => (by decide : writerSlots 1 ≠ flagSlots 0) (fixed.injective h)
   · intro i hi hmem
-    rw [bufferedTapes_target] at hmem
+    rw [onWordsTapes_target] at hmem
     change i ∈ ([2, 6, 5, 8] : List (Fin 18)).map fixed at hmem
     obtain ⟨j, hj, hj'⟩ := List.mem_map.mp hmem
     rcases hi with ⟨q, hq, rfl⟩ | ⟨q, rfl⟩ | ⟨q, rfl⟩ | rfl
     · have he := fixed.injective hj'
       subst j
       fin_cases q <;> first | exact hq rfl | exact (by decide : requestSlots _ ∉ _) hj
-    · exact bufferedTapes_avoids F flagSlots j
+    · exact onWordsTapes_avoids F flagSlots j
         (by simp only [List.mem_cons, List.not_mem_nil, or_false] at hj
             rcases hj with rfl | rfl | rfl | rfl <;> decide) q hj'.symm
-    · exact bufferedTapes_avoids R rowSlots j
+    · exact onWordsTapes_avoids R rowSlots j
         (by simp only [List.mem_cons, List.not_mem_nil, or_false] at hj
             rcases hj with rfl | rfl | rfl | rfl <;> decide) q hj'.symm
     · have he := fixed.injective hj'
@@ -184,11 +149,11 @@ public theorem LookupAppendTapes.standard_readFrame (s f r : ℕ) :
   · exact hj ((LookupAppendTapes.standard s f r).key.injective he)
   · have h := (Fin.natAddEmb (s + f + r)).injective he
     fin_cases j <;> exact (by decide : _ ≠ _) h
-  · exact bufferedTapes_avoids _ lookupSlots 3 (by decide) j he
+  · exact onWordsTapes_avoids _ lookupSlots 3 (by decide) j he
   · have h := (Fin.natAddEmb (s + f + r)).injective he
     fin_cases j <;> first | exact hj rfl | exact (by decide : _ ≠ _) h
-  · exact bufferedTapes_avoids _ flagSlots 3 (by decide) j he
-  · exact bufferedTapes_avoids _ rowSlots 3 (by decide) j he
+  · exact onWordsTapes_avoids _ flagSlots 3 (by decide) j he
+  · exact onWordsTapes_avoids _ rowSlots 3 (by decide) j he
   · exact (by decide : (3 : Fin 18) ≠ writerSlots 1) ((Fin.natAddEmb (s + f + r)).injective he)
 
 /-- Place the lookup-and-append layout in a larger machine without changing its shared slots. -/
@@ -229,6 +194,16 @@ public theorem LookupAppendTapes.standard_readFrame (s f r : ℕ) :
     · exact Or.inr (Or.inl ⟨a, e.injective he⟩)
     · exact Or.inr (Or.inr (Or.inl ⟨a, e.injective he⟩))
     · exact Or.inr (Or.inr (Or.inr (e.injective he)))
+
+/-- Every live read-frame register in an extended layout comes from its original layout. -/
+public theorem LookupAppendTapes.readFrame_extendTapes {K K' s f r : ℕ}
+    (layout : LookupAppendTapes K s f r) (e : Fin K ↪ Fin K') {i : Fin K'}
+    (h : (layout.extendTapes e).ReadFrame i) :
+    ∃ j, layout.ReadFrame j ∧ e j = i := by
+  simp only [LookupAppendTapes.ReadFrame, LookupAppendTapes.extendTapes,
+    Function.Embedding.trans_apply] at h ⊢
+  rcases h with ⟨j, hj, rfl⟩ | ⟨j, rfl⟩ | ⟨j, rfl⟩ | ⟨j, hj, rfl⟩ |
+    ⟨j, rfl⟩ | ⟨j, rfl⟩ | rfl <;> aesop
 
 variable {K s f r : ℕ} {input : List Bool}
 
@@ -287,6 +262,105 @@ private theorem lookupResultTapes_frame (layout : LookupAppendTapes K s f r)
       (layout.lookup ((Fin.last s).castAdd 2)) c.workTapes symbol key }
   rowWriteCfg (layout.request 4) (layout.flag ((Fin.last f).castAdd 2)) layout.writer
     lookedUp request start rows (rowFromResponse reads response)
+
+/-- The only registers updated by sampling, lookup, and conditional row writing. -/
+@[expose] public def LookupAppendTapes.writes (layout : LookupAppendTapes K s f r) : List (Fin K) :=
+  [layout.sample 0, layout.sample 1, layout.key 5, layout.request 2, layout.request 4,
+    layout.flag ((Fin.last f).castAdd 2), layout.writer 0, layout.writer 1]
+
+/-- Every work tape outside the updated registers is preserved, including its head position. -/
+public theorem lookupAppendCfg_frame (layout : LookupAppendTapes K s f r)
+    (c : Cfg K Bool Unit input) (d : Desc) (q : ℕ) (reads : Fin d.tapes → Option ℕ)
+    (start : ℤ) (rows : List (WorkTranscriptRow d.tapes)) (i : Fin K) (hi : i ∉ layout.writes) :
+    let after := lookupAppendCfg layout c d q reads start rows
+    after.workTapes i = c.workTapes i ∧ after.workTapePos i = c.workTapePos i := by
+  simp only [LookupAppendTapes.writes, List.mem_cons, List.not_mem_nil, or_false, not_or] at hi
+  simp only [lookupAppendCfg, rowWriteCfg]
+  have hw := lookupResultTapes_frame layout c (inputSymbolAt input c.inputPos)
+    (d, ⟨q, (inputSymbolAt input c.inputPos).map eBit, List.ofFn reads⟩) i (by
+      simp only [← layout.responseShared, List.mem_cons, List.not_mem_nil, or_false, not_or]
+      exact ⟨hi.1, hi.2.1, hi.2.2.1, hi.2.2.2.1⟩)
+  split
+  · simp only [Function.update_of_ne hi.2.2.2.2.1, Function.update_of_ne hi.2.2.2.2.2.1,
+      Function.update_of_ne hi.2.2.2.2.2.2.1, Function.update_of_ne hi.2.2.2.2.2.2.2, hw, and_self]
+  · simp only [Function.update_of_ne hi.2.2.2.2.1, Function.update_of_ne hi.2.2.2.2.2.1,
+      hw, and_self]
+
+/-- The append uses the physical input cursor without advancing it. -/
+public theorem lookupAppendCfg_inputPos (layout : LookupAppendTapes K s f r)
+    (c : Cfg K Bool Unit input) (d : Desc) (q : ℕ) (reads : Fin d.tapes → Option ℕ)
+    (start : ℤ) (rows : List (WorkTranscriptRow d.tapes)) :
+    (lookupAppendCfg layout c d q reads start rows).inputPos = c.inputPos := by
+  simp only [lookupAppendCfg, rowWriteCfg]
+  split <;> rfl
+
+/-- The guarded append leaves the selected response available and puts the row-validity
+flag under its parked head. -/
+public theorem lookupAppendCfg_response (layout : LookupAppendTapes K s f r)
+    (c : Cfg K Bool Unit input) (d : Desc) (q : ℕ) (reads : Fin d.tapes → Option ℕ)
+    (start : ℤ) (rows : List (WorkTranscriptRow d.tapes))
+    (hflag : c.workTapePos (layout.flag ((Fin.last f).castAdd 2)) = 0) :
+    let symbol := inputSymbolAt input c.inputPos
+    let response := lookupAction (d, ⟨q, symbol.map eBit, List.ofFn reads⟩)
+    let after := lookupAppendCfg layout c d q reads start rows
+    let signal := layout.flag ((Fin.last f).castAdd 2)
+    after.workTapes (layout.request 2) = tapeOfList (encOption eAct response) ∧
+      after.workTapePos (layout.request 2) = c.workTapePos (layout.request 2) ∧
+      after.workTapeSymbols signal = if (rowFromResponse reads response).isSome then
+        some true else none := by
+  intro symbol response after signal
+  let packed := layout.request 4
+  let tagged := layout.writer 0
+  let frontier := layout.writer 1
+  let buffer := layout.request 2
+  have hkeep (i) (hi :
+      (∃ j ≠ 2, layout.request j = i) ∨ (∃ j, layout.flag j = i) ∨
+        (∃ j, layout.row j = i) ∨ i = layout.writer 1) :
+      buffer ≠ i := by
+    intro he
+    have hm := layout.lookupFrame i hi
+    rw [← layout.responseShared, ← he] at hm
+    apply hm
+    change layout.request 2 ∈ _
+    simp
+  have hp : buffer ≠ packed := hkeep packed (Or.inl ⟨4, by decide, rfl⟩)
+  have hf : buffer ≠ signal :=
+    hkeep signal (Or.inr (Or.inl ⟨(Fin.last f).castAdd 2, rfl⟩))
+  have ht : buffer ≠ tagged :=
+    hkeep tagged (Or.inr (Or.inr (Or.inl ⟨(Fin.last r).castAdd 2, layout.writerSource.symm⟩)))
+  have hw : buffer ≠ frontier := hkeep frontier (Or.inr (Or.inr (Or.inr rfl)))
+  have htag : signal ≠ tagged := by
+    change layout.flag ((Fin.last f).castAdd 2) ≠ layout.writer 0
+    rw [layout.writerSource]
+    exact (layout.rowFlagFrame _).symm
+  have hfront : signal ≠ frontier := layout.writerFlagFrame.symm
+  dsimp only [buffer, packed, tagged, signal, frontier] at hp hf ht hw htag hfront
+  constructor
+  · simp only [after, lookupAppendCfg, rowWriteCfg]
+    split
+    · simp only [lookupResultTapes, ← layout.responseShared, Function.update_of_ne hp,
+        Function.update_of_ne hf, Function.update_of_ne ht, Function.update_of_ne hw,
+        Function.update_self]
+      rfl
+    · simp only [lookupResultTapes, ← layout.responseShared, Function.update_of_ne hp,
+        Function.update_of_ne hf, Function.update_self]
+      rfl
+  constructor
+  · simp only [after, lookupAppendCfg, rowWriteCfg]
+    split
+    · simp only [Function.update_of_ne ht, Function.update_of_ne hw]
+    · rfl
+  · have hbit : (tapeOfList (flagWord (rowFromResponse reads response).isSome)) 0 =
+        if (rowFromResponse reads response).isSome then some true else none := by
+      cases rowFromResponse reads response <;> rfl
+    dsimp only [response, symbol] at hbit
+    simp only [after, signal, lookupAppendCfg, rowWriteCfg, Cfg.workTapeSymbols]
+    split
+    · rename_i h
+      simp only [Function.update_of_ne htag, Function.update_of_ne hfront,
+        Function.update_self, hflag, flag_rowFromResponse, hbit, ite_eq_left h]
+    · rename_i h
+      simp only [Function.update_self, hflag, flag_rowFromResponse, hbit, ite_eq_right h]
 
 /-- Lookup at the current input cell and append the selected work-tape row, using the same
 response throughout. Time and space are bounded by polynomials in the description length,
@@ -375,10 +449,8 @@ public theorem exists_lookupAndAppend :
     hframe _ (layout.lookupFrame _ (Or.inr (Or.inr (Or.inr rfl))))
   have hsecond := hrunWrite lookedUp width start rows reads response hrequest ready.requestHeads
     hflag ready.flag.2 hrow ready.row.2 (htranscript.symm ▸ hrows) hpos
-  have hresponse (a : Act) (ha : response = some a) : ∃ e ∈ d.table, e.2 = a := by
-    change (d.table.find? (·.1 = key.2)).map Prod.snd = some a at ha
-    obtain ⟨entry, hfind, he⟩ := Option.map_eq_some_iff.mp ha
-    exact ⟨entry, List.mem_of_find?_eq_some hfind, he⟩
+  have hresponse (a : Act) (ha : response = some a) : ∃ e ∈ d.table, e.2 = a :=
+    exists_entry_of_lookupAction ha
   have hlen : (eRowRequest request).length + 1 ≤ rowSize (descLen d) :=
     length_rowRequest_le d request le_rfl (by simp [request]) hreadBound hresponse
   have hcells : (next.elim [] (rowCells width)).length ≤ cells (descLen d) := by

@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.Ker
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ExtendCursor
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.NormalForm
+import Mathlib.Data.Fin.Tuple.Embedding
 import Mathlib.Tactic.FinCases
 
 /-! # Running tidy machines on selected work tapes
@@ -56,6 +57,56 @@ public theorem transformsTapes_onWords_embed {k K : ℕ} {Symbol S : Type*}
         simp
       · rw [Function.update_of_ne hj, Function.update_of_ne (e.injective.ne hj)]
     · rw [hx l hl, Function.update_of_ne fun h => hl ⟨_, h.symm⟩]
+
+/-- Select scratch tapes from the first block and the output, input and marker tapes from
+the second block for a buffered word computation. -/
+public def onWordsTapes {n k b : ℕ} (scratch : Fin k ↪ Fin n)
+    (ports : Fin 3 ↪ Fin b) : Fin (k + 3) ↪ Fin (n + b) :=
+  Fin.Embedding.append (x := scratch.trans (Fin.castAddEmb b))
+    (y := ports.trans (Fin.natAddEmb n)) (by
+      rw [Set.disjoint_left]
+      rintro _ ⟨i, rfl⟩ ⟨j, h⟩
+      exact Fin.castAdd_ne_natAdd (scratch i) (ports j) h.symm)
+
+/-- Indices in the first block access the selected scratch tapes. -/
+public theorem onWordsTapes_left {n k b : ℕ} (scratch : Fin k ↪ Fin n)
+    (ports : Fin 3 ↪ Fin b) (i : Fin k) :
+    onWordsTapes scratch ports (i.castAdd 3) = (scratch i).castAdd b := by
+  simp only [onWordsTapes, Fin.Embedding.coe_append, Fin.append_left]
+  rfl
+
+/-- Indices in the second block access the fixed ports. -/
+public theorem onWordsTapes_right {n k b : ℕ} (scratch : Fin k ↪ Fin n)
+    (ports : Fin 3 ↪ Fin b) (i : Fin 3) :
+    onWordsTapes scratch ports (Fin.natAdd k i) = Fin.natAdd n (ports i) := by
+  simp only [onWordsTapes, Fin.Embedding.coe_append, Fin.append_right]
+  rfl
+
+/-- In an `onWordsTapes` layout, the source is the second fixed port. -/
+public theorem onWordsTapes_source {n k b : ℕ} (scratch : Fin k ↪ Fin n)
+    (ports : Fin 3 ↪ Fin b) :
+    onWordsTapes scratch ports (Fin.natAdd (k + 1) (0 : Fin 2)) =
+      Fin.natAdd n (ports 1) := by
+  exact onWordsTapes_right scratch ports 1
+
+/-- In an `onWordsTapes` layout, the result is the first fixed port. -/
+public theorem onWordsTapes_target {n k b : ℕ} (scratch : Fin k ↪ Fin n)
+    (ports : Fin 3 ↪ Fin b) :
+    onWordsTapes scratch ports ((Fin.last k).castAdd 2) = Fin.natAdd n (ports 0) := by
+  rw [show (Fin.last k).castAdd 2 = Fin.natAdd k (0 : Fin 3) from rfl]
+  exact onWordsTapes_right scratch ports 0
+
+/-- A fixed slot outside the ports is untouched by a buffered word computation. -/
+public theorem onWordsTapes_avoids {n k b : ℕ} (scratch : Fin k ↪ Fin n)
+    (ports : Fin 3 ↪ Fin b) (fixed : Fin b) (h : ∀ j, ports j ≠ fixed)
+    (i : Fin (k + 3)) : onWordsTapes scratch ports i ≠ Fin.natAdd n fixed := by
+  induction i using Fin.addCases with
+  | left i =>
+    rw [onWordsTapes_left]
+    exact Fin.castAdd_ne_natAdd (scratch i) fixed
+  | right i =>
+    rw [onWordsTapes_right]
+    exact fun hi => h i ((Fin.natAddEmb n).injective hi)
 
 /-- The selected tapes start blank apart from the input word of `onWords`. -/
 @[expose] public def onWordsRegisters {Symbol : Type*} (k : ℕ) (word : List Symbol) :

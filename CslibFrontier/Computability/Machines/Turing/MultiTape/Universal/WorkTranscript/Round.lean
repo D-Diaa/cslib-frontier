@@ -1,0 +1,256 @@
+/-
+Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Christian Reitwiessner
+-/
+
+module
+-- upstream: candidate
+
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.CountedController
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Advance
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Branch
+import Mathlib.Tactic.FinCases
+
+/-!
+# One counted transcript round
+
+A round guesses the read vector, looks up the selected transition and appends its row.
+Only a valid row reaches the deterministic cursor, state and output update. The round keeps
+exactly one endpoint occurrence per raw guess and uses a description-bounded clock.
+-/
+
+namespace Turing.MultiTapeTM.Universal.WorkTranscriptRow
+
+open Cslib Cslib.Encoding MultiTapeCTM MultiTapeMachine
+
+/-- The append and advance phases share a response word. Other advance registers survive
+the read, lookup and append phases. -/
+public structure TranscriptRoundTapes (K g s f r a m o : ℕ) where
+  /-- Read guesses, decoder, lookup and row append. -/
+  read : ReadLookupAppendTapes K g s f r
+  /-- Input cursor, next state and output update. -/
+  advance : ResponseControlTapes K a m o
+  /-- Only one response word is stored. -/
+  responseShared : advance.pack 1 = read.append.request 2
+  /-- The output projector does not use the unframed response tape as scratch. -/
+  outputResponse : advance.pack 1 ∉ Set.range advance.outputRegs
+  /-- All other registers for the control update are preserved by the read and append. -/
+  advanceFrame : ∀ i ∈ Set.range advance.stateRegs ∪ Set.range advance.moveRegs ∪
+      Set.range advance.pack ∪ Set.range advance.outputRegs,
+    i ≠ advance.pack 1 → read.Preserves i
+
+/-- The two phases can be mounted on one tape layout. The output prefix is in one
+additional register and the advance phase reuses the lookup response. -/
+public theorem TranscriptRoundTapes.exists_standard (g s f r a m o : ℕ) :
+    ∃ K, Nonempty (TranscriptRoundTapes K g s f r a m o) := by
+  let size := (s + f + r + 18) + (g + 7)
+  let n := a + m + o
+  let lookup := ReadLookupAppendTapes.standard g s f r
+  let prior := Fin.last size
+  let response := (lookup.append.request 2).castSucc
+  have hsep : prior ≠ response := (Fin.castSucc_ne_last _).symm
+  obtain ⟨advance, _, hresponse, houtput, hframe⟩ :=
+    ResponseControlTapes.exists_standard prior response hsep a m o
+  let base : Fin (size + 1) ↪ Fin (n + (size + 1 + 8)) :=
+    (Fin.castAddEmb 8).trans (Fin.natAddEmb n)
+  let embed : Fin size ↪ Fin (n + (size + 1 + 8)) := (Fin.castAddEmb 1).trans base
+  refine ⟨_, ⟨{
+    read := lookup.extendTapes embed
+    advance := advance
+    responseShared := hresponse
+    outputResponse := houtput
+    advanceFrame := ?_ }⟩⟩
+  intro i hi hne
+  apply lookup.extendTapes_preserves embed
+  rintro ⟨j, hj⟩
+  have h : i = base j.castSucc := hj.symm
+  rcases hframe i hi j.castSucc h with hprior | hresponse'
+  · exact Fin.castSucc_ne_last _ hprior
+  · exact hne ((h.trans (congrArg base hresponse')).trans hresponse.symm)
+
+variable {K g s f r a m o : ℕ} {input : List Bool}
+
+private theorem advanceReady_of_frame (layout : TranscriptRoundTapes K g s f r a m o)
+    (c after : Cfg K Bool Unit input) (d : Desc) (prior : List ℕ) (response : Option Act)
+    (ready : ResponseControlReady layout.advance d none prior c)
+    (frame : ∀ i, layout.read.Preserves i →
+      after.workTapes i = c.workTapes i ∧ after.workTapePos i = c.workTapePos i)
+    (hword : after.workTapes (layout.advance.pack 1) = tapeOfList (encOption eAct response))
+    (hhead : after.workTapePos (layout.advance.pack 1) = 0) :
+    ResponseControlReady layout.advance d response prior after := by
+  let l := layout.advance
+  let source := l.pack 1
+  have preserve (i) (hi : i ∈ Set.range l.stateRegs ∪ Set.range l.moveRegs ∪
+      Set.range l.pack ∪ Set.range l.outputRegs) (hn : i ≠ source) :=
+    frame i (layout.advanceFrame i hi hn)
+  have parked (i) (hi : i ∈ Set.range l.stateRegs ∪ Set.range l.moveRegs ∪
+      Set.range l.pack ∪ Set.range l.outputRegs) (h : c.workTapePos i = 0) :
+      after.workTapePos i = 0 := by
+    by_cases hn : i = source
+    · exact hn ▸ hhead
+    · exact (preserve i hi hn).2.trans h
+  refine {
+    prefixLength := ready.prefixLength
+    prefixBound := ready.prefixBound
+    stateBlank := ?_
+    stateHeads := ?_
+    moveBlank := ?_
+    moveHeads := ?_
+    packWords := ?_
+    packHeads := ?_
+    outputBlank := ?_
+    outputHeads := ?_ }
+  · intro j hj
+    exact (preserve (l.stateRegs j) (Or.inl (Or.inl (Or.inl ⟨j, rfl⟩)))
+      (fun he => hj (l.stateRegs.injective (he.trans l.stateSource.symm)))).1.trans
+      (ready.stateBlank j hj)
+  · intro j
+    exact parked _ (Or.inl (Or.inl (Or.inl ⟨j, rfl⟩))) (ready.stateHeads j)
+  · intro j hj
+    exact (preserve (l.moveRegs j) (Or.inl (Or.inl (Or.inr ⟨j, rfl⟩)))
+      (fun he => hj (l.moveRegs.injective (he.trans l.moveSource.symm)))).1.trans
+      (ready.moveBlank j hj)
+  · intro j
+    exact parked _ (Or.inl (Or.inl (Or.inr ⟨j, rfl⟩))) (ready.moveHeads j)
+  · intro j
+    by_cases hj : j = 1
+    · subst j
+      exact hword
+    · refine (preserve (l.pack j) (Or.inl (Or.inr ⟨j, rfl⟩)) (l.pack.injective.ne hj)).1.trans
+        ((ready.packWords j).trans ?_)
+      fin_cases j <;> first | exact (hj rfl).elim | rfl
+  · intro j
+    exact parked _ (Or.inl (Or.inr ⟨j, rfl⟩)) (ready.packHeads j)
+  · intro j
+    exact (preserve (l.outputRegs j) (Or.inr ⟨j, rfl⟩)
+      (fun he => layout.outputResponse ⟨j, he⟩)).1.trans (ready.outputBlank j)
+  · intro j
+    exact parked _ (Or.inr ⟨j, rfl⟩) (ready.outputHeads j)
+
+/-- Run a complete counted control round. Invalid tags and missing or wrong-arity actions
+add no rows and do not advance control. Each valid row advances the physical input cursor
+and updates the next-state and output-prefix registers from the same lookup response. -/
+public theorem exists_transcriptRound :
+    ∃ (g s f r a m o : ℕ), ∀ {K : ℕ} (layout : TranscriptRoundTapes K g s f r a m o),
+      ∃ (State : Type) (_ : Finite State) (tm : MultiTapeCTM K Bool State)
+        (clock : Desc → ℕ) (bound : ℕ → ℕ), tm.Nonblocking ∧ PolynomiallyBounded bound ∧
+        (∀ d, clock d ≤ bound (descLen d)) ∧
+        ∀ {input : List Bool} (c : Cfg K Bool Unit input) (d : Desc) (q : ℕ)
+          (saved : List Bool) (start : ℤ) (rows : List (WorkTranscriptRow d.tapes))
+          (prior : List ℕ),
+          LookupAppendReady layout.read.append d q saved c →
+          HoldsRegisterWords layout.read.decoder c (fun _ => []) →
+          HoldsRegisterWords layout.read.decoded c (fun _ => []) →
+          RowsAt (descLen d + 2) (c.workTapes (layout.read.append.writer 1)) start rows →
+          c.workTapePos (layout.read.append.writer 1) =
+            entryPos (descLen d + 2) 0 (rows.length * d.tapes) start →
+          ResponseControlReady layout.advance d none prior c →
+          let n := 2 * d.tapes
+          let before := embed layout.read.guess (guessReadCfg c.inputPos n (some ()) 0 [])
+            c.workTapes c.workTapePos
+          let decoded := decodedReadCfg layout.read.guess layout.read.decoded c n
+          ∃ finish : List Bool → Cfg K Bool Unit input,
+            HaltsWithin tm (clock d) (before.withState (some tm.initial)) ∧
+            (runList tm (clock d) (before.withState (some tm.initial))).Perm
+              ((BitString.enumList n).map fun bits => (finish bits).withState none) ∧
+            (∀ bits, (encodeReadWord bits).getLast? ≠ some true → finish bits = decoded bits) ∧
+            (∀ reads : Fin d.tapes → Option Bool,
+              let bits := tagCells (List.ofFn reads)
+              let work := fun i => (reads i).map eBit
+              let response := lookupAction (d, ⟨q, (inputSymbolAt input c.inputPos).map eBit,
+                List.ofFn work⟩)
+              let appended := (lookupAppendCfg layout.read.append (decoded bits) d q work start
+                rows).withState (none : Option Unit)
+              finish bits = if (rowFromResponse work response).isSome then
+                (advanceControlCfg layout.advance appended response prior).withState none
+                else appended) := by
+  obtain ⟨g, s, f, r, hread⟩ := exists_countedLookupAndAppend
+  obtain ⟨a, m, o, hadvance⟩ := exists_advanceControl
+  refine ⟨g, s, f, r, a, m, o, fun {K} layout => ?_⟩
+  obtain ⟨G, hG, guess, T, B, hnon, hB, hT, hguess⟩ := hread layout.read
+  obtain ⟨Q, hQ, advance, U, V, hU, _, hr⟩ := hadvance layout.advance
+  let signal := layout.read.append.flag ((Fin.last f).castAdd 2)
+  let guard := branch signal advance (nop K Bool)
+  let cap (d : Desc) := max (U (descLen d)) 1
+  let clock (d : Desc) := T d + (1 + cap d)
+  let bound (n : ℕ) := B n + U n + 2
+  refine ⟨_, inferInstance, guess.seq (ofDeterministic guard), clock, bound,
+    hnon.seq (nonblocking_ofDeterministic guard), ?_, ?_, ?_⟩
+  · dsimp only [bound]
+    fun_prop
+  · intro d
+    have := hT d
+    dsimp only [clock, cap, bound]
+    omega
+  intro input c d q saved start rows prior ready hdecoder hfields hrows hpos hready n before decoded
+  obtain ⟨out, hhalt, hperm, hframe, hinvalid, hcanonical⟩ :=
+    hguess c d q saved start rows ready hdecoder hfields hrows hpos
+  let run (p : Cfg K Bool Unit input) := guard.runFrom (p.withState (some guard.q₀)) (1 + cap d)
+  let finish (bits : List Bool) : Cfg K Bool Unit input := (run (out bits)).withState none
+  have idle (p : Cfg K Bool Unit input) (hblank : p.workTapeSymbols signal = none) :
+      run p = p.withState none := by
+    have hnop := (RunsBetween.of_runFrom (runFrom_nop_withState p)).mono
+      (show 1 ≤ cap d from le_max_right _ _) le_rfl
+    dsimp only [run, guard]
+    rw [runFrom_branch, ite_eq_left hblank, hnop.1]
+    rfl
+  have hstep (reads : Fin d.tapes → Option Bool) :
+      let bits := tagCells (List.ofFn reads)
+      let work := fun i => (reads i).map eBit
+      let key : Key := ⟨q, (inputSymbolAt input c.inputPos).map eBit, List.ofFn work⟩
+      let response := lookupAction (d, key)
+      run (out bits) = if (rowFromResponse work response).isSome then
+        (advanceControlCfg layout.advance (out bits) response prior).withState none
+        else (out bits).withState none := by
+    intro bits work key response
+    have hmem : bits ∈ BitString.enumList n := BitString.mem_enumList.mpr (by simp [bits, n])
+    obtain ⟨_, hword, hhead, hflag⟩ := hcanonical reads
+    change (out bits).workTapeSymbols signal =
+      (if (rowFromResponse work response).isSome then some true else none) at hflag
+    by_cases hv : (rowFromResponse work response).isSome
+    · rw [ite_eq_left hv] at hflag ⊢
+      have ha := advanceReady_of_frame layout c (out bits) d prior response hready
+        (hframe bits hmem).2 (layout.responseShared ▸ hword) (layout.responseShared ▸ hhead)
+      have hm := (hr (out bits) d key prior ha).mono
+        (show U (descLen d) ≤ cap d from le_max_left _ _) le_rfl
+      have hnonempty : (out bits).workTapeSymbols signal ≠ none := hflag ▸ Option.some_ne_none _
+      dsimp only [run, guard]
+      rw [runFrom_branch, ite_eq_right hnonempty, hm.1]
+      rfl
+    · rw [ite_eq_right hv] at hflag ⊢
+      exact idle _ hflag
+  let post (p : Cfg K Bool G input) := (run (p.withState (none : Option Unit))).withState
+    (none : Option Unit)
+  let source := Config.emptyOracleEquiv.symm (before.withState (some guess.initial))
+  have hpost (p : Cfg K Bool G input) (hp : p ∈ guess.runList (T d) source.tapes) :
+      guard.runFrom (p.withState (some guard.q₀)) (1 + cap d) = (post p).withState none := by
+    obtain ⟨bits, hb, rfl⟩ := List.mem_map.mp (hperm.mem_iff.mp hp)
+    change run (out bits) = (run (out bits)).withState none
+    have stopped : (run (out bits)).state = none := by
+      by_cases hv : (encodeReadWord bits).getLast? = some true
+      · obtain ⟨reads, rfl⟩ :=
+          (encodeReadWord_valid_iff_vector (BitString.length_of_mem_enumList hb)).mp hv
+        rw [hstep reads]
+        split <;> rfl
+      · rw [idle _ (hinvalid bits hv).2]
+        rfl
+    exact Cfg.ext stopped rfl rfl rfl rfl
+  have hseq := haltsWithin_runList_seq_ofDeterministic guard source hnon hhalt post hpost
+  refine ⟨finish, hseq.1, ?_, ?_, ?_⟩
+  · change (runList _ _ (Sequential.left (ofDeterministic guard) source).tapes).Perm _
+    rw [hseq.2]
+    have hm := hperm.map (fun p => (post p).withState (none : Option (G ⊕ Option (Q ⊕ Unit))))
+    rw [List.map_map] at hm
+    exact hm
+  · intro bits hv
+    change (run (out bits)).withState (none : Option Unit) = _
+    rw [idle _ (hinvalid bits hv).2, (hinvalid bits hv).1]
+    rfl
+  · intro reads bits work response appended
+    have he : out bits = appended := (hcanonical reads).1
+    change (run (out bits)).withState (none : Option Unit) = _
+    rw [hstep reads, he]
+    split <;> rfl
+
+end Turing.MultiTapeTM.Universal.WorkTranscriptRow

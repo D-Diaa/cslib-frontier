@@ -7373,6 +7373,7 @@ public import CslibFrontier.Computability.Complexity.Problems.NCL.Planar.Embeddi
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Clocked
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhpPermHealProg
 public import CslibFrontier.Algorithms.Dijkstra.ListInstance
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Round
 public import CslibFrontier.Computability.Complexity.Problems.IntegerProgramming
 public import CslibFrontier.Languages.Probabilistic.Oracle.Run
 public import CslibFrontier.Logics.FirstOrder.EhrenfeuchtFraisse.Connectivity
@@ -10650,6 +10651,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.CarrySave.Reduce
 public import CslibFrontier.Algorithms.Lean.Huffman.Entropy
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.NIZK
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Curvature.Fan
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Advance
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.IntervalOrder
 public import CslibFrontier.Logics.Propositional.CNF.SparseDesignCounter
 public import CslibFrontier.Probability.StatisticalDistance.L2Uniformity

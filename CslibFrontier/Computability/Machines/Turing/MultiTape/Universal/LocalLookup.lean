@@ -18,7 +18,6 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Opt
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.OnWords
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.AppendOutput
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ExtendCursor
-import Mathlib.Data.Fin.Tuple.Embedding
 import Mathlib.Tactic.FinCases
 
 /-!
@@ -239,14 +238,7 @@ private theorem prepare_run (s : ℕ) (r : Request) (x : List Bool) (p : ℕ) :
 private def callTapes {k s : ℕ} (scratch : Fin k ↪ Fin s)
     (out input : Fin 9) (h₀ : out ≠ input) (h₁ : out ≠ 8) (h₂ : input ≠ 8) :
     Fin (k + 3) ↪ Fin (s + 9) :=
-  Fin.Embedding.append (x := scratch.trans (Fin.castAddEmb 9))
-    (y := (threeTapes out input 8 h₀ h₁ h₂).trans (Fin.natAddEmb s)) (by
-      rw [Set.disjoint_left]
-      rintro _ ⟨j, rfl⟩ ⟨i, hi⟩
-      have h := congrArg Fin.val hi
-      have hj := (scratch j).isLt
-      change s + (threeTapes out input 8 h₀ h₁ h₂ i).val = (scratch j).val at h
-      omega)
+  onWordsTapes scratch (threeTapes out input 8 h₀ h₁ h₂)
 
 private theorem callTapes_words {k s : ℕ} (e : Fin k ↪ Fin s)
     (out src : Fin 9) (h₀ : out ≠ src) (h₁ : out ≠ 8) (h₂ : src ≠ 8)
@@ -262,12 +254,11 @@ private theorem callTapes_words {k s : ℕ} (e : Fin k ↪ Fin s)
       have hh := congrArg Fin.val h
       simp only [Fin.val_castAdd, Fin.val_natAdd, Fin.val_zero, add_zero] at hh
       exact (not_lt_of_ge (by omega) j.isLt).elim
-    simp [callTapes, words, Function.update_of_ne hn]
+    simp [callTapes, onWordsTapes_left, words, Function.update_of_ne hn]
   | right j =>
     have he : Fin.natAdd (k + 1) (0 : Fin 2) = Fin.natAdd k (1 : Fin 3) := rfl
     rw [he]
-    simp only [callTapes, Fin.Embedding.coe_append, Fin.append_right,
-      Function.Embedding.trans_apply, Fin.natAddEmb_apply]
+    rw [callTapes, onWordsTapes_right]
     fin_cases j
     · change words s r a b v (Fin.natAdd s out) =
         Function.update (fun _ => []) (Fin.natAdd k (1 : Fin 3)) w (Fin.natAdd k 0)
@@ -282,10 +273,8 @@ private theorem callTapes_words {k s : ℕ} (e : Fin k ↪ Fin s)
 
 private theorem callTapes_out {k s : ℕ} (e : Fin k ↪ Fin s)
     (out src : Fin 9) (h₀ : out ≠ src) (h₁ : out ≠ 8) (h₂ : src ≠ 8) :
-    callTapes e out src h₀ h₁ h₂ ((Fin.last k).castAdd 2) = Fin.natAdd s out := by
-  rw [show (Fin.last k).castAdd 2 = Fin.natAdd k (0 : Fin 3) from rfl]
-  simp only [callTapes, Fin.Embedding.coe_append, Fin.append_right]
-  rfl
+    callTapes e out src h₀ h₁ h₂ ((Fin.last k).castAdd 2) = Fin.natAdd s out :=
+  onWordsTapes_target e _
 
 private theorem exists_lookupWords :
     ∃ s, ∃ (State : Type) (_ : Finite State) (tm : MultiTapeTM (s + 9) Bool State) (C : ℕ),

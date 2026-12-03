@@ -42,6 +42,12 @@ public abbrev eLookupRequest : Desc × Key ↪ List Bool := encProd eDesc eKey
 @[expose] public def lookupAction (r : Desc × Key) : Option Act :=
   (r.1.table.find? (·.1 = r.2)).map Prod.snd
 
+/-- A successful lookup returns an action from the description's transition table. -/
+public theorem exists_entry_of_lookupAction {d : Desc} {key : Key} {a : Act}
+    (h : lookupAction (d, key) = some a) : ∃ e ∈ d.table, e.2 = a := by
+  obtain ⟨entry, hfind, he⟩ := Option.map_eq_some_iff.mp h
+  exact ⟨entry, List.mem_of_find?_eq_some hfind, he⟩
+
 /-- The capped input symbol selects the same transition as the original input symbol. -/
 public theorem lookupAction_clip (d : Desc) (q : ℕ) (input : Option ℕ)
     (work : List (Option ℕ)) :
@@ -461,12 +467,17 @@ public theorem responseState_polyTime :
       (encOption eAct) eSym :=
   responseField_polyTime none eAct_state_deg.computableInPolyTime
 
+/-- The encoded two-symbol prefix followed by the buffered action. The prefix uses list
+framing and the second field keeps the lookup's optional-action code. -/
+public abbrev eResponsePrefix : (List ℕ × Option Act) ↪ List Bool :=
+  encProd (encList encUnary) (encOption eAct)
+
 /-- Update the first two output symbols from the optional emission in the lookup response.
 Two symbols suffice for the simulator's singleton-output test. -/
 public theorem responseOutputPrefix_polyTime :
     ComputableInPolyTime (fun r : List ℕ × Option Act =>
       (r.1 ++ (r.2.elim none Act.output).toList).take 2)
-      (encProd (encList encUnary) (encOption eAct)) (encList encUnary) := by
+      eResponsePrefix (encList encUnary) := by
   have houtput := responseField_polyTime none eAct_output_deg.computableInPolyTime
   have hold := ComputableInPolyTime.fst (encList encUnary) (encOption eAct)
   have hresponse := ComputableInPolyTime.snd (encList encUnary) (encOption eAct)
@@ -524,6 +535,163 @@ public theorem exists_moveForResponse :
     omega
   · change cost + 2 * word.length + 2 * (encSign direction).length + 3 * s + 18 +
       (K - (s + 3)) + (2 + (K - 1)) ≤ _
+    omega
+
+open Cslib in
+/-- Project the next state and move the native input cursor using the same buffered response.
+The computation leaves the work tapes alone except for the two projection results. -/
+public theorem exists_advanceResponse :
+    ∃ (stateScratch moveScratch : ℕ),
+      ∀ {K : ℕ} (stateRegs : Fin (stateScratch + 3) ↪ Fin K)
+        (moveRegs : Fin (moveScratch + 3) ↪ Fin K),
+        stateRegs ((Fin.last stateScratch).castAdd 2) ∉ Set.range moveRegs →
+        ∃ (State : Type) (_ : Finite State) (tm : MultiTapeTM K Bool State)
+          (time space : ℕ → ℕ), PolynomiallyBounded time ∧ PolynomiallyBounded space ∧
+          ∀ {x : List Bool} (c : Cfg K Bool Unit x) (response : Option Act) (size : ℕ),
+            let word := encOption eAct response
+            let next := eSym (response.elim none Act.state)
+            let direction := response.elim 0 Act.inputTape
+            let stateTape := stateRegs ((Fin.last stateScratch).castAdd 2)
+            let moveTape := moveRegs ((Fin.last moveScratch).castAdd 2)
+            word.length ≤ size → next.length ≤ size →
+            (∀ i, c.workTapes (stateRegs i) =
+              tapeOfList (onWordsRegisters stateScratch word i)) →
+            (∀ i, c.workTapePos (stateRegs i) = 0) →
+            (∀ i, c.workTapes (moveRegs i) =
+              tapeOfList (onWordsRegisters moveScratch word i)) →
+            (∀ i, c.workTapePos (moveRegs i) = 0) →
+            RunsBetween tm c
+              { c with
+                inputPos := moveInputPos c.inputPos direction
+                workTapes := Function.update (Function.update c.workTapes stateTape
+                  (tapeOfList next)) moveTape (tapeOfList (encSign direction)) }
+              (time size) (space size) := by
+  obtain ⟨s, C, D, hexState⟩ := responseState_polyTime.exists_runsBetween_onWords true
+  obtain ⟨m, M, N, hexMove⟩ := exists_moveForResponse
+  refine ⟨s, m, fun {K} stateRegs moveRegs hframe => ?_⟩
+  obtain ⟨Q, hQ, project, hproject⟩ := hexState stateRegs
+  obtain ⟨R, hR, move, hmove⟩ := hexMove moveRegs
+  let stateCost (n : ℕ) := C * (n + 1) ^ D
+  let moveCost (n : ℕ) := M * (n + 1) ^ N
+  let time (n : ℕ) := stateCost n + moveCost n + n + 14
+  let space (n : ℕ) := stateCost n + moveCost n + 6 * n + 3 * s + 3 * m + 40 + 3 * K
+  refine ⟨_, inferInstance, project.seq move, time, space,
+    by dsimp only [time, stateCost, moveCost]; fun_prop,
+    by dsimp only [space, stateCost, moveCost]; fun_prop, ?_⟩
+  intro x c response size word next direction stateTape moveTape hword hnext hstate hstateHead
+    hmoves hmoveHead
+  let mid := { c with workTapes := Function.update c.workTapes stateTape (tapeOfList next) }
+  have hmid (i) : mid.workTapes (moveRegs i) =
+      tapeOfList (onWordsRegisters m word i) :=
+    (Function.update_of_ne (show moveRegs i ≠ stateTape from fun h => hframe ⟨i, h⟩)
+      _ _).trans (hmoves i)
+  have hp := hproject c response hstate hstateHead
+  have hm := hmove mid response hmid hmoveHead
+  have hstateBound : stateCost word.length ≤ stateCost size :=
+    Nat.mul_le_mul_left _ (Nat.pow_le_pow_left (Nat.succ_le_succ hword) _)
+  have hmoveBound : moveCost word.length ≤ moveCost size :=
+    Nat.mul_le_mul_left _ (Nat.pow_le_pow_left (Nat.succ_le_succ hword) _)
+  have hK := Nat.sub_le K (s + 3)
+  refine (hp.seq hm).mono ?_ ?_
+  · change stateCost word.length + next.length + 6 + (moveCost word.length + 8) ≤ time size
+    dsimp only [time]
+    omega
+  · change stateCost word.length + 2 * word.length + 2 * next.length + 3 * s + 18 +
+      (K - (s + 3)) + (moveCost word.length + 2 * word.length + 3 * m + 22 + 2 * K) ≤ space size
+    dsimp only [space]
+    omega
+
+private def responsePrefixPacking (i : Bool) : Fin 3 ↪ Fin 4 :=
+  if i then ⟨![0, 2, 3], by decide⟩ else ⟨![1, 2, 3], by decide⟩
+
+private noncomputable def prepareResponsePrefix :=
+  (appendWorkField true (responsePrefixPacking true)).seq
+    (appendWorkField false (responsePrefixPacking false))
+
+/-- The prefix and response fields, packing marker and destination of the output request. -/
+@[expose] public def responsePrefixWords (prior : List ℕ) (response : Option Act)
+    (packed : List Bool) : Fin 4 → List Bool :=
+  ![encList encUnary prior, encOption eAct response, [], packed]
+
+private theorem prepareResponsePrefix_run (prior : List ℕ) (response : Option Act)
+    (x : List Bool) (p : ℕ) :
+    let packed := eResponsePrefix (prior, response)
+    TransformsWordsAt prepareResponsePrefix x p p (responsePrefixWords prior response [])
+      (Function.update (responsePrefixWords prior response []) 3 packed) []
+      (12 * (packed.length + 1) + 32) (8 * (packed.length + 1) + 46) := by
+  intro packed
+  let old := encList encUnary prior
+  let act := encOption eAct response
+  let words := responsePrefixWords prior response
+  have heq : packed = delimit old ++ act := rfl
+  have hu (w : List Bool) : Function.update (words []) 3 w = words w := by
+    funext j
+    fin_cases j <;> simp [words, responsePrefixWords]
+  have h₁ := appendWorkField_run true (responsePrefixPacking true) x p (words []) rfl
+  have h₂ := appendWorkField_run false (responsePrefixPacking false) x p (words (delimit old)) rfl
+  change TransformsWordsAt _ _ _ _ _ (Function.update (words []) 3 (delimit old)) _
+    (4 * old.length + 2 * ([] : List Bool).length + (delimit old).length + 15)
+    (2 * old.length + 3 * ([] : List Bool).length + 2 * (delimit old).length + 4 + 19) at h₁
+  rw [hu] at h₁
+  change TransformsWordsAt _ _ _ _ _ (Function.update (words (delimit old)) 3 (delimit old ++ act))
+    _ (4 * act.length + 2 * (delimit old).length + act.length + 15)
+    (2 * act.length + 3 * (delimit old).length + 2 * act.length + 4 + 19) at h₂
+  have hpacked : Function.update (words (delimit old)) 3 (delimit old ++ act) =
+      Function.update (words []) 3 packed := by
+    rw [← heq, ← hu (delimit old), Function.update_idem]
+  rw [hpacked] at h₂
+  refine (h₁.seq h₂).mono ?_ ?_ <;>
+    simp only [heq, List.length_append, length_delimit, List.length_nil] <;> omega
+
+open Cslib in
+/-- Pack the previous output prefix and the lookup response, then write the first two symbols
+of the updated output to a fresh register. The input cursor and other work tapes are preserved. -/
+public theorem exists_advanceOutputPrefix :
+    ∃ scratch, ∀ {K : ℕ} (pack : Fin 4 ↪ Fin K) (registers : Fin (scratch + 3) ↪ Fin K),
+      registers (Fin.natAdd (scratch + 1) (0 : Fin 2)) = pack 3 →
+      ∃ (State : Type) (_ : Finite State) (tm : MultiTapeTM K Bool State)
+        (time space : ℕ → ℕ), PolynomiallyBounded time ∧ PolynomiallyBounded space ∧
+        ∀ {x : List Bool} (c : Cfg K Bool Unit x) (response : Option Act)
+          (prior : List ℕ) (size : ℕ),
+          let packed := eResponsePrefix (prior, response)
+          let result := encList encUnary ((prior ++ (response.elim none Act.output).toList).take 2)
+          let destination := registers ((Fin.last scratch).castAdd 2)
+          packed.length ≤ size → result.length ≤ size →
+          (∀ i, c.workTapes (pack i) = tapeOfList (responsePrefixWords prior response [] i)) →
+          (∀ i, c.workTapePos (pack i) = 0) →
+          (∀ i, c.workTapes (registers i) = tapeOfList []) →
+          (∀ i, c.workTapePos (registers i) = 0) →
+          RunsBetween tm c
+            { c with workTapes := Function.update (Function.update c.workTapes (pack 3)
+                (tapeOfList packed)) destination (tapeOfList result) }
+            (time size) (space size) := by
+  obtain ⟨s, C, D, hex⟩ := responseOutputPrefix_polyTime.exists_runsBetween_onWords true
+  refine ⟨s, fun {K} pack registers hsource => ?_⟩
+  obtain ⟨Q, hQ, project, hproject⟩ := hex registers
+  let cost (n : ℕ) := C * (n + 1) ^ D
+  let time (n : ℕ) := cost n + 13 * n + 50
+  let space (n : ℕ) := cost n + 12 * n + 3 * s + 72 + 2 * K
+  refine ⟨_, inferInstance, (prepareResponsePrefix.extendTapes pack).seq project, time, space,
+    by dsimp only [time, cost]; fun_prop,
+    by dsimp only [space, cost]; fun_prop, ?_⟩
+  intro x c response prior size packed result destination hpacked hresult hp hh hr hheads
+  let mid := { c with workTapes := Function.update c.workTapes (pack 3) (tapeOfList packed) }
+  have hpack := TransformsWordsAt.runsBetween_update pack c
+    (prepareResponsePrefix_run prior response x c.inputPos.val) hp hh
+  have hmid (i) : mid.workTapes (registers i) = tapeOfList (onWordsRegisters s packed i) :=
+    onWordsRegisters_update_source registers c.workTapes (pack 3) packed hsource hr i
+  have hproj := hproject mid (prior, response) hmid hheads
+  have hcost : cost packed.length ≤ cost size :=
+    Nat.mul_le_mul_left _ (Nat.pow_le_pow_left (Nat.succ_le_succ hpacked) _)
+  have := Nat.sub_le K 4
+  have := Nat.sub_le K (s + 3)
+  refine (hpack.seq hproj).mono ?_ ?_
+  · change 12 * (packed.length + 1) + 32 + (cost packed.length + result.length + 6) ≤ time size
+    dsimp only [time]
+    omega
+  · change 8 * (packed.length + 1) + 46 + (K - 4) + (cost packed.length +
+      2 * packed.length + 2 * result.length + 3 * s + 18 + (K - (s + 3))) ≤ space size
+    dsimp only [space]
     omega
 
 end Turing.MultiTapeTM.Universal.WorkTranscriptRow

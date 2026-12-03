@@ -167,6 +167,46 @@ public theorem encodeReadWord_tagCells (reads : List (Option Bool)) :
     | none => rfl
     | some b => cases b <;> rfl
 
+/-- At the required width, a valid raw word encodes a vector of that many read cells. -/
+public theorem encodeReadWord_valid_iff_vector {width : ℕ} {bits : List Bool}
+    (hlen : bits.length = 2 * width) :
+    (encodeReadWord bits).getLast? = some true ↔
+      ∃ reads : Fin width → Option Bool, bits = tagCells (List.ofFn reads) := by
+  refine ⟨?_, fun ⟨reads, h⟩ => (encodeReadWord_valid_iff bits).mpr ⟨List.ofFn reads, h⟩⟩
+  intro hv
+  obtain ⟨cells, he⟩ := (encodeReadWord_valid_iff bits).mp hv
+  rw [he, length_tagCells] at hlen
+  have hc : cells.length = width := by omega
+  let vector : Fin width → Option Bool := cells.get ∘ Fin.cast hc.symm
+  have hvector : List.ofFn vector = cells := by
+    change (List.ofFn fun i => cells.get (Fin.cast hc.symm i)) = cells
+    rw [← List.ofFn_congr, List.ofFn_get]
+    exact hc
+  exact ⟨vector, he.trans (congrArg tagCells hvector.symm)⟩
+
+open Cslib in
+/-- Restricting the raw word enumeration to valid encodings gives one occurrence per
+read vector. This permutation can be mapped to endpoints before counting. -/
+public theorem filter_validReadWords_perm (width : ℕ) :
+    ((BitString.enumList (2 * width)).filter fun bits =>
+      decide ((encodeReadWord bits).getLast? = some true)).Perm
+      ((Finset.univ : Finset (Fin width → Option Bool)).toList.map
+        (fun reads => tagCells (List.ofFn reads))) := by
+  let tags (reads : Fin width → Option Bool) := tagCells (List.ofFn reads)
+  let reads : Finset (Fin width → Option Bool) := Finset.univ
+  have htags : Function.Injective tags := fun _ _ h => List.ofFn_injective (tagCells_injective h)
+  apply (List.perm_ext_iff_of_nodup ((BitString.nodup_enumList _).filter _)
+    ((Finset.nodup_toList reads).map htags)).mpr
+  intro bits
+  rw [List.mem_filter, decide_eq_true_eq, List.mem_map]
+  refine ⟨?_, ?_⟩
+  · intro ⟨hm, hv⟩
+    obtain ⟨xs, he⟩ := (encodeReadWord_valid_iff_vector (BitString.length_of_mem_enumList hm)).mp hv
+    exact ⟨xs, Finset.mem_toList.mpr (Finset.mem_univ _), he.symm⟩
+  · rintro ⟨xs, -, rfl⟩
+    exact ⟨BitString.mem_enumList.mpr (by simp [tags]),
+      (encodeReadWord_valid_iff _).mpr ⟨List.ofFn xs, rfl⟩⟩
+
 open Cslib in
 /-- Counting valid guesses against any verdict on the raw word counts the corresponding
 vectors of read cells exactly once. -/
@@ -176,42 +216,16 @@ public theorem countP_validReadWords (width : ℕ) (verdict : List Bool → Bool
       (Finset.univ.filter fun reads : Fin width → Option Bool =>
         verdict (tagCells (List.ofFn reads))).card := by
   classical
-  rw [BitString.countP_enumList]
-  symm
-  let tags (reads : Fin width → Option Bool) : List Bool := tagCells (List.ofFn reads)
-  have hlen (reads : Fin width → Option Bool) : (tags reads).length = 2 * width := by
-    simp [tags]
-  let bits (reads : Fin width → Option Bool) : BitString (2 * width) :=
-    (tags reads).get ∘ Fin.cast (hlen reads).symm
-  have hbits (reads : Fin width → Option Bool) : List.ofFn (bits reads) = tags reads := by
-    change (List.ofFn fun i => (tags reads).get (Fin.cast (hlen reads).symm i)) = _
-    rw [← List.ofFn_congr, List.ofFn_get]
-    exact hlen reads
-  refine Finset.card_bij (fun reads _ => bits reads) ?_ ?_ ?_
-  · intro reads h
-    have hv : (encodeReadWord (tags reads)).getLast? = some true :=
-      (encodeReadWord_valid_iff _).mpr ⟨List.ofFn reads, rfl⟩
-    simpa [hbits, hv, tags] using h
-  · intro a _ b _ hab
-    have he := congrArg List.ofFn hab
-    rw [hbits, hbits] at he
-    exact List.ofFn_injective (tagCells_injective he)
-  · intro raw hraw
-    obtain ⟨hv, hverdict⟩ : (encodeReadWord (List.ofFn raw)).getLast? = some true ∧
-        verdict (List.ofFn raw) = true := by simpa using hraw
-    obtain ⟨cells, heq⟩ := (encodeReadWord_valid_iff _).mp hv
-    have hc : cells.length = width := by
-      have hk := congrArg List.length heq
-      simp only [List.length_ofFn, length_tagCells] at hk
-      omega
-    let reads : Fin width → Option Bool := cells.get ∘ Fin.cast hc.symm
-    have hreads : List.ofFn reads = cells := by
-      change (List.ofFn fun i => cells.get (Fin.cast hc.symm i)) = cells
-      rw [← List.ofFn_congr, List.ofFn_get]
-      exact hc
-    have he : List.ofFn (bits reads) = List.ofFn raw := by
-      rw [hbits, show tags reads = tagCells (List.ofFn reads) from rfl, hreads, ← heq]
-    exact ⟨reads, by simpa [hreads, ← heq] using hverdict, List.ofFn_injective he⟩
+  have hcount : ((BitString.enumList (2 * width)).countP fun bits =>
+      decide ((encodeReadWord bits).getLast? = some true) && verdict bits) =
+      (((BitString.enumList (2 * width)).filter fun bits =>
+        decide ((encodeReadWord bits).getLast? = some true)).countP verdict) := by
+    rw [List.countP_filter]
+    simp only [Bool.and_comm]
+  rw [hcount, (filter_validReadWords_perm width).countP_eq, List.countP_map]
+  simpa [Function.comp_def] using
+    ((Finset.nodup_toList (Finset.univ : Finset (Fin width → Option Bool))).card_eq_countP
+      (P := fun reads => verdict (tagCells (List.ofFn reads)))).symm
 
 /-- The canonicality check and translation are a pair of finite-state scans. Their native
 composition takes linear time and workspace in the guessed word. -/

@@ -246,7 +246,8 @@ exactly the tapes in the read vector. -/
       some ⟨reads, fun i => action.workTapes.get (Fin.cast h.symm i)⟩
     else none
 
-private theorem flag_rowFromResponse {k : ℕ} (w : ℕ) (reads : Fin k → Option ℕ)
+/-- The native arity flag is present exactly when the same response supplies a row. -/
+public theorem flag_rowFromResponse {k : ℕ} (w : ℕ) (reads : Fin k → Option ℕ)
     (response : Option Act) :
     rowActionFlag ⟨w, List.ofFn reads, response⟩ =
       flagWord (rowFromResponse reads response).isSome := by

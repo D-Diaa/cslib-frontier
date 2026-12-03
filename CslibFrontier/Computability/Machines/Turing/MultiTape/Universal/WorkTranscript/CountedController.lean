@@ -49,6 +49,11 @@ public structure ReadLookupAppendTapes
   /-- Every ready word other than that payload survives the read phase. -/
   readFrame : ∀ i, append.ReadFrame i → i ∉ Set.range guess ∧ i ∉ Set.range decoded
 
+/-- The registers preserved by both the read decoder and the guarded append. -/
+@[expose] public def ReadLookupAppendTapes.Preserves {K g s f r : ℕ}
+    (layout : ReadLookupAppendTapes K g s f r) (i : Fin K) : Prop :=
+  i ∉ Set.range layout.guess ∧ i ∉ Set.range layout.decoded ∧ i ∉ layout.append.writes
+
 /-- Put the scanner and encoder in fresh slots and share their decoded payload with the
 lookup key and the writer's read field. -/
 public def ReadLookupAppendTapes.standard (g s f r : ℕ) :
@@ -95,12 +100,7 @@ public def ReadLookupAppendTapes.standard (g s f r : ℕ) :
       have hh := fixed.injective h
       fin_cases j <;> fin_cases u <;> exact (by decide : _ ≠ _) hh
   · intro i hi
-    have lift : ∃ j, base.ReadFrame j ∧ old j = i := by
-      simp only [LookupAppendTapes.ReadFrame, LookupAppendTapes.extendTapes,
-        Function.Embedding.trans_apply] at hi ⊢
-      rcases hi with ⟨j, hj, rfl⟩ | ⟨j, rfl⟩ | ⟨j, rfl⟩ | ⟨j, hj, rfl⟩ |
-        ⟨j, rfl⟩ | ⟨j, rfl⟩ | rfl <;> aesop
-    obtain ⟨i, hprotected, rfl⟩ := lift
+    obtain ⟨i, hprotected, rfl⟩ := base.readFrame_extendTapes old hi
     refine ⟨fun ⟨j, hj⟩ => separate _ _ hj.symm, ?_⟩
     rintro ⟨j, hj⟩
     refine Fin.cases ?_ (fun u => ?_) j hj
@@ -108,6 +108,40 @@ public def ReadLookupAppendTapes.standard (g s f r : ℕ) :
       rw [← old.injective h] at hprotected
       exact LookupAppendTapes.standard_readFrame s f r hprotected
     · exact fun h => separate _ _ h.symm
+
+/-- Mount the read and append stages on a larger machine, preserving their shared slots. -/
+@[expose] public def ReadLookupAppendTapes.extendTapes {K K' g s f r : ℕ}
+    (layout : ReadLookupAppendTapes K g s f r) (e : Fin K ↪ Fin K') :
+    ReadLookupAppendTapes K' g s f r where
+  append := layout.append.extendTapes e
+  guess := layout.guess.trans e
+  decoder := layout.decoder.trans e
+  decoded := layout.decoded.trans e
+  decoderSource := congrArg e layout.decoderSource
+  splitterSource := congrArg e layout.splitterSource
+  decoderGuessFrame := by
+    rintro i hi ⟨j, hj⟩
+    exact layout.decoderGuessFrame i hi ⟨j, e.injective hj⟩
+  splitterGuessFrame := by
+    rintro i ⟨j, hj⟩
+    exact layout.splitterGuessFrame i ⟨j, e.injective hj⟩
+  readTarget := congrArg e layout.readTarget
+  readFrame := by
+    intro i hi
+    obtain ⟨j, hframe, rfl⟩ := layout.append.readFrame_extendTapes e hi
+    exact ⟨fun ⟨p, hp⟩ => (layout.readFrame j hframe).1 ⟨p, e.injective hp⟩,
+      fun ⟨p, hp⟩ => (layout.readFrame j hframe).2 ⟨p, e.injective hp⟩⟩
+
+/-- Extending the read and append stages preserves all tapes outside the embedding. -/
+public theorem ReadLookupAppendTapes.extendTapes_preserves {K K' g s f r : ℕ}
+    (layout : ReadLookupAppendTapes K g s f r) (e : Fin K ↪ Fin K') {i : Fin K'}
+    (hi : i ∉ Set.range e) : (layout.extendTapes e).Preserves i := by
+  refine ⟨fun ⟨j, hj⟩ => hi ⟨layout.guess j, hj⟩,
+    fun ⟨j, hj⟩ => hi ⟨layout.decoded j, hj⟩, ?_⟩
+  change i ∉ layout.append.writes.map e
+  rintro h
+  obtain ⟨j, _, hj⟩ := List.mem_map.mp h
+  exact hi ⟨j, hj⟩
 
 variable {K g s f r : ℕ} {input : List Bool}
 
@@ -187,11 +221,27 @@ public theorem exists_countedLookupAndAppend :
               HaltsWithin tm (clock d) (before.withState (some tm.initial)) ∧
               (runList tm (clock d) (before.withState (some tm.initial))).Perm
                 ((BitString.enumList n).map fun bits => (finish bits).withState none) ∧
-              (∀ bits, (encodeReadWord bits).getLast? ≠ some true → finish bits = decoded bits) ∧
+              (∀ bits ∈ BitString.enumList n, (finish bits).inputPos = c.inputPos ∧
+                ∀ i, layout.Preserves i →
+                  (finish bits).workTapes i = c.workTapes i ∧
+                    (finish bits).workTapePos i = c.workTapePos i) ∧
+              (∀ bits, (encodeReadWord bits).getLast? ≠ some true →
+                finish bits = decoded bits ∧
+                  (finish bits).workTapeSymbols
+                    (layout.append.flag ((Fin.last flagScratch).castAdd 2)) = none) ∧
               (∀ reads : Fin d.tapes → Option Bool,
                 let bits := tagCells (List.ofFn reads)
-                finish bits = (lookupAppendCfg layout.append (decoded bits) d q
-                  (fun i => (reads i).map eBit) start rows).withState none) := by
+                let work := fun i => (reads i).map eBit
+                let symbol := inputSymbolAt input c.inputPos
+                let response := lookupAction (d, ⟨q, symbol.map eBit, List.ofFn work⟩)
+                finish bits = (lookupAppendCfg layout.append (decoded bits) d q work
+                  start rows).withState none ∧
+                (finish bits).workTapes (layout.append.request 2) =
+                  tapeOfList (encOption eAct response) ∧
+                (finish bits).workTapePos (layout.append.request 2) = 0 ∧
+                (finish bits).workTapeSymbols
+                  (layout.append.flag ((Fin.last flagScratch).castAdd 2)) =
+                    if (rowFromResponse work response).isSome then some true else none) := by
   obtain ⟨g, B, hexGuess⟩ := exists_guessReadFields
   obtain ⟨s, f, r, hexAppend⟩ := exists_lookupAndAppend
   refine ⟨g, s, f, r, fun {K} layout => ?_⟩
@@ -271,16 +321,9 @@ public theorem exists_countedLookupAndAppend :
   have hhalt (bits : List Bool) (hb : bits ∈ BitString.enumList n) :
       (execute (decoded bits)).state = none := by
     by_cases hv : (encodeReadWord bits).getLast? = some true
-    · obtain ⟨cells, he⟩ := (encodeReadWord_valid_iff bits).mp hv
-      have hl := BitString.length_of_mem_enumList hb
-      rw [he, length_tagCells] at hl
-      have hc : cells.length = d.tapes := by dsimp only [n] at hl; omega
-      let vector : Fin d.tapes → Option Bool := cells.get ∘ Fin.cast hc.symm
-      have hvector : List.ofFn vector = cells := by
-        change (List.ofFn fun i => cells.get (Fin.cast hc.symm i)) = cells
-        rw [← List.ofFn_congr, List.ofFn_get]
-        exact hc
-      rw [he, ← hvector, hcanonical vector]
+    · obtain ⟨reads, he⟩ :=
+        (encodeReadWord_valid_iff_vector (BitString.length_of_mem_enumList hb)).mp hv
+      rw [he, hcanonical reads]
       rfl
     · rw [hinvalid bits hv]
       rfl
@@ -294,20 +337,60 @@ public theorem exists_countedLookupAndAppend :
     exact Cfg.ext (hhalt bits hb) rfl rfl rfl rfl
   let source := Config.emptyOracleEquiv.symm (before.withState (some guess.initial))
   have hseq := haltsWithin_runList_seq_ofDeterministic guarded source hnon hreadRun.1 post hpost
-  refine ⟨finish, hseq.1, ?_, ?_, ?_⟩
+  refine ⟨finish, hseq.1, ?_, ?_, ?_, ?_⟩
   · change (runList _ _ (Sequential.left (ofDeterministic guarded) source).tapes).Perm _
     rw [hseq.2]
     have hm := hreadRun.2.map (fun a => (post a).withState (none : Option (G ⊕ Option (Q ⊕ Unit))))
     rw [List.map_map] at hm
     exact hm
+  · intro bits hb
+    by_cases hv : (encodeReadWord bits).getLast? = some true
+    · obtain ⟨reads, rfl⟩ :=
+        (encodeReadWord_valid_iff_vector (BitString.length_of_mem_enumList hb)).mp hv
+      let bits := tagCells (List.ofFn reads)
+      let work := fun i => (reads i).map eBit
+      have he : finish bits =
+          (lookupAppendCfg layout.append (decoded bits) d q work start rows).withState none := by
+        change (execute (decoded bits)).withState none = _
+        rw [hcanonical reads]
+        rfl
+      change (finish bits).inputPos = c.inputPos ∧ _
+      rw [he]
+      refine ⟨lookupAppendCfg_inputPos _ _ _ _ _ _ _, fun i hi => ?_⟩
+      have hfirst := decodedReadCfg_frame layout.guess layout.decoded c n bits i hi.1 hi.2.1
+      have hsecond :=
+        lookupAppendCfg_frame layout.append (decoded bits) d q work start rows i hi.2.2
+      exact ⟨hsecond.1.trans hfirst.1, hsecond.2.trans hfirst.2⟩
+    · change ((execute (decoded bits)).withState (none : Option Unit)).inputPos = c.inputPos ∧ _
+      have he : finish bits = decoded bits := by
+        change (execute (decoded bits)).withState none = _
+        rw [hinvalid bits hv]
+        rfl
+      change (finish bits).inputPos = c.inputPos ∧ _
+      rw [he]
+      exact ⟨rfl, fun i hi =>
+        decodedReadCfg_frame layout.guess layout.decoded c n bits i hi.1 hi.2.1⟩
   · intro bits hv
-    change (execute (decoded bits)).withState none = _
-    rw [hinvalid bits hv]
+    have same : finish bits = decoded bits := by
+      change (execute (decoded bits)).withState none = _
+      rw [hinvalid bits hv]
+      rfl
+    refine ⟨same, ?_⟩
+    rw [same]
+    have hr := (lookupReady_decoded layout c d q saved bits ready).flag
+    rw [Cfg.workTapeSymbols, hr.2, hr.1]
     rfl
-  · intro reads
-    dsimp only
-    change (execute (decoded _)).withState none = _
-    rw [hcanonical reads]
-    rfl
+  · intro reads bits work symbol response
+    have same : finish bits =
+        (lookupAppendCfg layout.append (decoded bits) d q work start rows).withState none := by
+      change (execute (decoded bits)).withState none = _
+      rw [hcanonical reads]
+      rfl
+    refine ⟨same, ?_⟩
+    rw [same]
+    have hready := lookupReady_decoded layout c d q saved bits ready
+    obtain ⟨htape, hhead, hflag⟩ := lookupAppendCfg_response layout.append (decoded bits)
+      d q work start rows (hready.flag.2 _)
+    exact ⟨htape, hhead.trans (hready.requestHeads 2), hflag⟩
 
 end Turing.MultiTapeTM.Universal.WorkTranscriptRow
