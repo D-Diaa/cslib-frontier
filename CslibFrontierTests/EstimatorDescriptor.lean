@@ -508,6 +508,7 @@ example :
 
 -- The restoring request replays the same lower row and endpoint map as the moving request.
 -- The retained-list visit passes the map through, including rejection at the field boundary.
+-- A comparison under that same pending read starts a new scope.
 example :
     let i := copyActionDescriptor.toNat 2 2
     let c : ForwardTerminal.Context 3 := ⟨11, copyActionParams.roof,
@@ -519,12 +520,20 @@ example :
     let exactRoute : ForwardTerminal.Request 1 := .visit (.inr 0)
     let stack : ForwardTerminal.Stack 3 0 1 2 0 0 :=
       (exactRoute, [(visit, none), (q, none), (route, none)])
-    let i := ForwardTerminal.Invocation.reconstruct copyActionParams 3 (fun (_ : Unit) => c)
-      (stack, ())
+    let compare : ForwardTerminal.Request 1 := .compare (.visit (0, 0))
+    let comparisonStack : ForwardTerminal.Stack 3 0 1 2 0 0 :=
+      (exactRoute, [(compare, none), (q, none), (route, none)])
+    let invoke (s : ForwardTerminal.Stack 3 0 1 2 0 0) :=
+      ForwardTerminal.Invocation.reconstruct copyActionParams 3 (fun (_ : Unit) => c) (s, ())
+    let i := invoke stack
+    let j := invoke comparisonStack
     ForwardTerminal.kind 3 q = some .enterVisit ∧
       (step c q).query.map KeptVisitInput.budget = some 1 ∧
       i.resolveEndpoint c copyActionParams 3 2 1 = some 7 ∧
-      i.resolveEndpoint c copyActionParams 3 2 2 = none := by
+      i.resolveEndpoint c copyActionParams 3 2 2 = none ∧
+      j.resolveEndpoint c copyActionParams 3 2 1 = some 1 ∧
+      j.resolveEndpoint c copyActionParams 3 2 2 = some 2 ∧
+      j.resolveEndpoint c copyActionParams 3 2 11 = none := by
   decide
 
 -- The record addresses the preceding producing group. The inverse strips its target symbol,
