@@ -121,6 +121,8 @@ in its producing group. The comparison requests validity and individual catalyti
   fixed origin and source cursor determine its incoming tokens.
   `ResolvesOrigin.origin_unique` proves that following the selected addresses gives at most one
   exact origin, using disjoint exact and recursive descriptors.
+  `SourceTour.retainedGraph_complete_origin_unique` transfers that uniqueness to guarded
+  histories starting at the same exposed address.
   `SourceTour.budget_childOrdinalCheck`
   recovers that inner address using the existing replay budget.
   `SourceTour.run_childOrdinalProc` compares the requested port with the ordinal
@@ -8456,6 +8458,28 @@ theorem matchesChild_resolve_iff {k : Node K} {f : TerminalFrame} {owner : Conte
     hread, beq_iff_eq]
   exact (TerminalFrame.resolveKept_eq_some_iff m rounds K N q.budget keep).symm
 
+private theorem enter_eq_some_iff_sourceEntry
+    {o : ExactOrigin} {d x y : ℕ} {token : Option (Fin K)}
+    {f : TerminalFrame} {owner : Context m}
+    (hfocus : focus p rounds N root o d = some (f, owner)) :
+    enter p rounds N root left o d token x = some y ↔
+      f.sourceEntry p rounds N owner left x = some (token, y) := by
+  unfold enter
+  rw [hfocus]
+  change ((f.sourceEntry p rounds N owner left x).bind fun (t, z) =>
+    if t = token then some z else none) = some y ↔ _
+  rw [Option.bind_eq_some_iff]
+  constructor
+  · rintro ⟨⟨t, z⟩, hentry, hcheck⟩
+    change (if t = token then some z else none) = some y at hcheck
+    split at hcheck
+    next ht =>
+      obtain rfl := Option.some.inj hcheck
+      simpa only [ht] using hentry
+    next => contradiction
+  · intro hentry
+    exact ⟨(token, y), hentry, by simp⟩
+
 /-- At a recovered source, one guarded step consumes the saved incoming token and uses the
 producing descriptor's forward entry. The outer step is unrestricted by child selection.
 For an inner step the descriptor is the unique address resolved from its owner's ordinal. -/
@@ -8488,27 +8512,10 @@ theorem retainedGraph_source_step_iff
       simp only [Nat.ne_of_lt h, false_or]
     · have he : older.length + 1 = o.stack.length := Nat.le_antisymm hlen (Nat.le_of_not_gt h)
       simp [matchesChild, childOrdinalCheck, he]
-  have henter : enter p rounds N root left o older.length token x = some y ↔
-      f.sourceEntry p rounds N owner left x = some (token, y) := by
-    unfold enter
-    rw [hfocus]
-    change ((f.sourceEntry p rounds N owner left x).bind fun (t, z) =>
-      if t = token then some z else none) = some y ↔ _
-    rw [Option.bind_eq_some_iff]
-    constructor
-    · rintro ⟨⟨t, z⟩, hentry, hcheck⟩
-      change (if t = token then some z else none) = some y at hcheck
-      split at hcheck
-      next ht =>
-        obtain rfl := Option.some.inj hcheck
-        simpa only [ht] using hentry
-      next => contradiction
-    · intro hentry
-      exact ⟨(token, y), hentry, by simp⟩
   have hmap : ((enter p rounds N root left o older.length token x).map
       (fun z => (z, atSource o older))) = some (y, atSource o older) ↔
       f.sourceEntry p rounds N owner left x = some (token, y) := by
-    rw [← henter, Option.map_eq_some_iff]
+    rw [← enter_eq_some_iff_sourceEntry p rounds N root left hfocus, Option.map_eq_some_iff]
     constructor
     · rintro ⟨z, hz, he⟩
       have hzy : z = y := congrArg Prod.fst he
@@ -8782,6 +8789,189 @@ theorem retainedGraph_complete_history_iff
       Relation.ReflTransGen.head (r := fun s t => g.step s = some t) (arrived v port) hfinish
     exact hsource.trans (Relation.ReflTransGen.head
       (r := fun s t => g.step s = some t) hexact hreturn)
+
+private theorem retainedGraph_guard_of_step
+    (ordinal : Context m → TerminalFrame → ℕ → Option ℕ)
+    {s t : ℕ × Node K}
+    (h : (retainedGraph p rounds N root left back F a ordinal).step s = some t) :
+    matchesChild p rounds N root ordinal s = true := by
+  change (if matchesChild p rounds N root ordinal s then (G).step s else none) = some t at h
+  split at h
+  · assumption
+  · contradiction
+
+/-- A guarded source prefix followed by a successful exact move reconstructs the same origin
+by forward descent. At the outer source, the caller provides the exposed address. At inner
+sources, accepted ordinal replies must agree with the forward address selector. -/
+theorem resolvesOrigin_of_retained_source
+    (ordinal : Context m → TerminalFrame → ℕ → Option ℕ)
+    (select : Context m → ℕ → Option TerminalFrame)
+    (hselect : ∀ (owner : Context m) (f : TerminalFrame) (x : ℕ) (q : KeptVisitInput),
+      owner.query = some q → ordinal owner f x = some q.ordinal → select owner x = some f)
+    (o : ExactOrigin) (tokens : List (Option (Fin K))) {x u v port : ℕ}
+    (hsize : tokens.length = o.stack.length)
+    (houter : select root x = some (o.stack.reverse.headD o.leaf))
+    (hreach : (retainedGraph p rounds N root left back F a ordinal).Reach
+      (x, atSource o tokens) (u, .motion (.source o)))
+    (hguard : matchesChild p rounds N root ordinal (u, Node.motion (K := K) (.source o)) = true)
+    (hmove : o.move F a p rounds N root none u = (some port, v)) :
+    ResolvesOrigin F a p rounds N left select root x o := by
+  let g := retainedGraph p rounds N root left back F a ordinal
+  have selected {x : ℕ} {node : Node K} {f : TerminalFrame} {owner : Context m}
+      (hsite : childOrdinalCheck p rounds N root node = .inr (f, owner))
+      (hr : matchesChild p rounds N root ordinal (x, node) = true) :
+      select owner x = some f := by
+    cases hq : owner.query with
+    | none => simp [matchesChild, hsite, checkChildOrdinal, hq] at hr
+    | some q =>
+      exact hselect owner f x q hq (by
+        simpa [matchesChild, hsite, checkChildOrdinal, hq] using hr)
+  have descend (inner : List TerminalFrame) :
+      ∀ (frames : List TerminalFrame) (remaining : List (Option (Fin K)))
+        (parent : Context m) (source : ℕ),
+      o.stack = inner ++ frames →
+      remaining.length = inner.length →
+      TerminalFrame.replay p rounds N root frames = some parent →
+      (frames = [] → select parent source = some (inner.reverse.headD o.leaf)) →
+      g.Reach (source, atSource o remaining) (u, .motion (.source o)) →
+      ResolvesOrigin F a p rounds N left select parent source ⟨inner, o.leaf⟩ := by
+    induction inner using List.reverseRecOn with
+    | nil =>
+      intro frames remaining parent source hstack hlen hreplay hfirst hr
+      have hempty : remaining = [] := List.eq_nil_of_length_eq_zero hlen
+      subst remaining
+      have he := retainedGraph_reach_to_source_from_motion p rounds N root left back F a
+        ordinal hr
+      have hu : source = u := congrArg Prod.fst he
+      subst source
+      have hsel : select parent u = some o.leaf := by
+        by_cases hf : frames = []
+        · exact hfirst hf
+        · have hs : o.stack = frames := by simpa using hstack
+          have hsite : childOrdinalCheck p rounds N root
+              (Node.motion (K := K) (.source o)) = .inr (o.leaf, parent) := by
+            simp [childOrdinalCheck, hs, hreplay, hf]
+          exact selected hsite hguard
+      have hctx : o.context p rounds N root = (⟨[], o.leaf⟩ : ExactOrigin).context
+          p rounds N parent := by
+        simp only [ExactOrigin.context, List.nil_append] at hstack ⊢
+        rw [hstack, hreplay]
+        rfl
+      exact .exact hsel (by simpa only [ExactOrigin.move, hctx] using hmove)
+    | append_singleton inner f ih =>
+      intro frames remaining parent source hstack hlen hreplay hfirst hr
+      cases remaining with
+      | nil => simp at hlen
+      | cons token older =>
+        have hlength : older.length = inner.length := by simpa using hlen
+        obtain ⟨z, henter, hstep, hrest⟩ :=
+          retainedGraph_source_cons_reach p rounds N root left back F a ordinal o token older hr
+        have hstack' : o.stack = inner ++ f :: frames := by
+          simpa only [List.append_assoc, List.singleton_append] using hstack
+        have hrecord : o.stack[older.length]? = some f := by
+          rw [hstack', hlength, List.getElem?_append_right le_rfl, Nat.sub_self]
+          rfl
+        have htail : o.stack.drop (older.length + 1) = frames := by
+          have hpre : older.length + 1 = (inner ++ [f]).length := by simp [hlength]
+          rw [hstack, hpre, List.drop_left]
+        have hfocus : focus p rounds N root o older.length = some (f, parent) := by
+          simp [focus, hrecord, htail, hreplay]
+        have hsel : select parent source = some f := by
+          by_cases hf : frames = []
+          · simpa using hfirst hf
+          · have hlt : older.length + 1 < o.stack.length := by
+              have hn : 0 < frames.length := List.length_pos_iff.mpr hf
+              rw [hstack', hlength, List.length_append, List.length_cons]
+              omega
+            have hsite : childOrdinalCheck p rounds N root (.source o (token :: older)) =
+                .inr (f, parent) := by simp [childOrdinalCheck, hlt, hfocus]
+            exact selected hsite (retainedGraph_guard_of_step p rounds N root left back F a
+              ordinal hstep)
+        have hentry := (enter_eq_some_iff_sourceEntry p rounds N root left hfocus).mp henter
+        cases hread : f.read p rounds N parent with
+        | none => simp [TerminalFrame.sourceEntry, TerminalFrame.sourceOwner, hread] at hentry
+        | some call =>
+          have hchild := TerminalFrame.replay_cons_of_read p rounds N root hreplay hread
+          exact .child hsel hread hentry
+            (ih (f :: frames) older _ z hstack' hlength hchild (by simp) hrest)
+  have h := descend o.stack [] tokens root x (List.append_nil _).symm hsize rfl
+    (fun _ => houter) hreach
+  cases o
+  exact h
+
+/-- A completed guarded traversal from an exposed address follows the forward origin
+reconstruction determined by that address and its inner ordinal replies. -/
+theorem resolvesOrigin_of_retained_completion
+    (ordinal : Context m → TerminalFrame → ℕ → Option ℕ)
+    (select : Context m → ℕ → Option TerminalFrame)
+    (hselect : ∀ (owner : Context m) (f : TerminalFrame) (x : ℕ) (q : KeptVisitInput),
+      owner.query = some q → ordinal owner f x = some q.ordinal → select owner x = some f)
+    (o : ExactOrigin) (tokens : List (Option (Fin K))) {x y : ℕ}
+    (hsize : tokens.length = o.stack.length)
+    (houter : select root x = some (o.stack.reverse.headD o.leaf))
+    (hreach : (retainedGraph p rounds N root left back F a ordinal).Reach
+      (x, atSource o tokens) (y, .motion (.complete []))) :
+    ResolvesOrigin F a p rounds N left select root x o := by
+  obtain ⟨u, ⟨hprefix, hexact⟩, _⟩ :=
+    (retainedGraph_reach_through_exact p rounds N root left back F a ordinal o tokens x y _).mp
+      hreach
+  rcases hexact.cases_head with he | ⟨⟨v, node⟩, hs, _⟩
+  · cases he
+  · have hg := retainedGraph_guard_of_step p rounds N root left back F a ordinal hs
+    change ((if matchesChild p rounds N root ordinal (u, Node.motion (K := K) (.source o))
+        then ((T).step (u, .source o)).map (fun (z, n) => (z, Node.motion (K := K) n))
+        else none) = some (v, node)) at hs
+    simp only [hg, ↓reduceIte, Option.map_eq_some_iff] at hs
+    obtain ⟨⟨z, n⟩, hraw, _⟩ := hs
+    obtain ⟨port, hmove, _⟩ := TerminalTour.source_step F a p rounds N root hraw
+    exact resolvesOrigin_of_retained_source p rounds N root left back F a ordinal select
+      hselect o tokens hsize houter hprefix hg hmove
+
+/-- Two complete guarded histories starting at the same cursor and selected outer address
+have the same origin and incoming tokens, independent of the completion cursor. -/
+theorem retainedGraph_complete_origin_unique
+    (ordinal : Context m → TerminalFrame → ℕ → Option ℕ)
+    (select : Context m → ℕ → Option TerminalFrame)
+    (hselect : ∀ (owner : Context m) (f : TerminalFrame) (x : ℕ) (q : KeptVisitInput),
+      owner.query = some q → ordinal owner f x = some q.ordinal → select owner x = some f)
+    {o o' : ExactOrigin} {s t : List (Option (Fin K))} {x y z : ℕ}
+    (hs : s.length = o.stack.length) (ht : t.length = o'.stack.length)
+    (houter : select root x = some (o.stack.reverse.headD o.leaf))
+    (houter' : select root x = some (o'.stack.reverse.headD o'.leaf)) :
+    let g := retainedGraph p rounds N root left back F a ordinal
+    g.Reach (x, atSource o s) (y, .motion (.complete [])) →
+    g.Reach (x, atSource o' t) (z, .motion (.complete [])) → o = o' ∧ s = t := by
+  intro g h h'
+  have ho := resolvesOrigin_of_retained_completion p rounds N root left back F a ordinal
+    select hselect o s hs houter h
+  have ho' := resolvesOrigin_of_retained_completion p rounds N root left back F a ordinal
+    select hselect o' t ht houter' h'
+  obtain rfl := ResolvesOrigin.origin_unique F a p rounds N left select ho ho'
+  exact ⟨rfl, retainedGraph_recovery_tokens_unique p rounds N root left back F a ordinal
+    o (hs.trans ht.symm) h h'⟩
+
+/-- For the retained-list ordinal reader, two completed histories for the same source
+and exposed ordinal agree. The outer address must resolve in the source row. -/
+theorem retainedGraph_complete_unique_of_keptOrdinal
+    (keep : Context m → ℕ → ℕ → ℕ → Bool)
+    {o o' : ExactOrigin} {s t : List (Option (Fin K))} {x y z : ℕ}
+    (hs : s.length = o.stack.length) (ht : t.length = o'.stack.length) :
+    let select (owner : Context m) (x : ℕ) := owner.query.bind fun q =>
+      TerminalFrame.resolveKept m rounds K N q.budget (keep owner x) q.producingGroup q.ordinal
+    let ordinal (owner : Context m) (f : TerminalFrame) (x : ℕ) := owner.query.bind fun q =>
+      TerminalFrame.keptOrdinal m rounds K N q.budget (keep owner x) q.producingGroup f
+    let g := retainedGraph p rounds N root left back F a ordinal
+    select root x = some (o.stack.reverse.headD o.leaf) →
+    select root x = some (o'.stack.reverse.headD o'.leaf) →
+    g.Reach (x, atSource o s) (y, .motion (.complete [])) →
+    g.Reach (x, atSource o' t) (z, .motion (.complete [])) → o = o' ∧ s = t := by
+  intro select ordinal g houter houter' h h'
+  refine retainedGraph_complete_origin_unique p rounds N root left back F a ordinal select
+    ?_ hs ht houter houter' h h'
+  intro owner f u q hq hretained
+  dsimp only [select, ordinal] at hretained ⊢
+  simp only [hq, Option.bind_some] at hretained ⊢
+  exact (TerminalFrame.resolveKept_eq_some_iff m rounds K N q.budget (keep owner u)).mpr hretained
 
 include inverse in
 /-- Child ordinal filtering preserves the source tour's inverse laws. -/
