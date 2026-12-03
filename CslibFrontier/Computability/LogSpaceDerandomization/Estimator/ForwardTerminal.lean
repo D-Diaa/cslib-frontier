@@ -10282,53 +10282,59 @@ private theorem retainedGuardSpace (K : ℕ) :
       (encRetainedSourceInput K) encBool (fun x => (encRetainedSourceInput K x).length) :=
   budget_optionIsSome (retainedNodeSpace K)
 
+/-- Recover the ordinal of the producing address of a fully recovered source. -/
+def retainedOrdinal (m walk capacity N : ℕ) (q : KeptVisitInput) (k : Node K)
+    (keep : ℕ → ℕ → Bool) : Option ℕ :=
+  (retainedAddress k).bind fun f =>
+    if f.groupLag ≤ q.producingGroup ∧ q.producingGroup < groups q.budget then
+      TerminalFrame.keptOrdinal m walk capacity N q.budget keep q.producingGroup f
+    else none
+
 /-- Classify a fully recovered source by the ordinal of its outermost descriptor in the
 final retained row. Incomplete source nodes reject without starting the ordinal scan. -/
-def retainedSourceProc (m walk K N : ℕ) :
+def retainedSourceProc (m walk capacity N K : ℕ) :
     Proc (encRetainedSourceInput K) (encOption encOrdinalRequest) (encOption encNat)
       (encOption encNat) :=
-  Proc.guard ((TerminalFrame.ordinalProc m walk K N).comap
+  Proc.guard ((TerminalFrame.ordinalProc m walk capacity N).comap
     (encP' := encRetainedSourceInput K) retainedPair (retainedPairSpace K)) none
     (retainedGuardSpace K)
 
 /-- A fully recovered source is classified by the very address that the forward kept-list
 lookup returns. Its index scan consults only the indicated group's retention tests and
 restores the cursor. -/
-theorem run_retainedSourceProc {S : Type} (m walk K N : ℕ) (q : KeptVisitInput)
+theorem run_retainedSourceProc {S : Type} (m walk capacity N : ℕ) (q : KeptVisitInput)
     (k : Node K) (s : S) (keep : ℕ → ℕ → Bool)
     (read : OrdinalRequest → Option ℕ → S → Bool × S)
     (hn : ∀ r, (read r none s).2 = s)
-    (hkeep : ∀ r i, i < descriptorCandidateCount m walk K N (groups q.budget)
+    (hkeep : ∀ r i, i < descriptorCandidateCount m walk capacity N (groups q.budget)
       (q.producingGroup - r.lag) →
       read r (some i) s = (keep (q.producingGroup - r.lag) i, s)) :
-    ((retainedSourceProc m walk K N).script (q, k)).run
-        (ordinalRetentionReply m walk K N q read) s =
-      ((retainedAddress k).bind fun f =>
-        if f.groupLag ≤ q.producingGroup ∧ q.producingGroup < groups q.budget then
-          TerminalFrame.keptOrdinal m walk K N q.budget keep q.producingGroup f
-        else none, s) := by
-  rw [retainedSourceProc, Proc.run_guard]
+    ((retainedSourceProc m walk capacity N K).script (q, k)).run
+        (ordinalRetentionReply m walk capacity N q read) s =
+      (retainedOrdinal m walk capacity N q k keep, s) := by
+  rw [retainedSourceProc, Proc.run_guard, retainedOrdinal]
   change (if (retainedAddress k).isSome then _ else _) = _
   cases hf : retainedAddress k with
   | none => rfl
   | some f =>
     simp only [Option.isSome_some, ↓reduceIte, Proc.script_comap, Option.bind_some,
       retainedPair, hf, Option.getD_some]
-    exact TerminalFrame.run_ordinalProc_with_retention m walk K N q f s keep read hn hkeep
+    exact TerminalFrame.run_ordinalProc_with_retention m walk capacity N q f s keep read hn hkeep
 
 /-- Every suspended source classification queries a valid raw candidate within its
 replayed producing group's slack, without saving the source node in the local frame. -/
-theorem retainedSourceProc_saves (m walk K N : ℕ) :
-    ∃ C : ℕ, ∀ {q : KeptVisitInput} {k : Node K} {z : (retainedSourceProc m walk K N).Z}
-      {r : Option OrdinalRequest}, (retainedSourceProc m walk K N).Saves (q, k) z r →
+theorem retainedSourceProc_saves (m walk capacity N K : ℕ) :
+    ∃ C : ℕ, ∀ {q : KeptVisitInput} {k : Node K} {z : (retainedSourceProc m walk capacity N K).Z}
+      {r : Option OrdinalRequest}, (retainedSourceProc m walk capacity N K).Saves (q, k) z r →
       ∃ f, retainedAddress k = some f ∧ ∃ lag ≤ f.groupLag,
         (r = none ∨ ∃ c, r = some ⟨lag, c⟩ ∧
-          ((⟨lag, c⟩ : OrdinalRequest).replay q).validCandidate m walk K N = true) ∧
-        ((retainedSourceProc m walk K N).enc z).length + (encOption encOrdinalRequest r).length +
-          1 ≤ C * dyadicSlack (groups q.budget) (q.producingGroup - lag) := by
-  obtain ⟨C, hC⟩ := TerminalFrame.ordinalProc_saves m walk K N
+          ((⟨lag, c⟩ : OrdinalRequest).replay q).validCandidate m walk capacity N = true) ∧
+        ((retainedSourceProc m walk capacity N K).enc z).length +
+          (encOption encOrdinalRequest r).length + 1 ≤
+            C * dyadicSlack (groups q.budget) (q.producingGroup - lag) := by
+  obtain ⟨C, hC⟩ := TerminalFrame.ordinalProc_saves m walk capacity N
   refine ⟨C, fun {q k z r} hs => ?_⟩
-  change (if (retainedAddress k).isSome then (TerminalFrame.ordinalProc m walk K N).Saves
+  change (if (retainedAddress k).isSome then (TerminalFrame.ordinalProc m walk capacity N).Saves
     (q, (retainedAddress k).getD ⟨0, 0⟩) z r else False) at hs
   cases h : retainedAddress k with
   | none => simp [h] at hs

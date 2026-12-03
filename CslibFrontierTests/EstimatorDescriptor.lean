@@ -19,6 +19,7 @@ import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.MidpointRew
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ParentRewardDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductPortDigit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVisit
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetainedScoreProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowEstimateDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.SinglePortDigit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorLineDigits
@@ -1713,7 +1714,7 @@ example :
     let competing : ExactOrigin := ⟨[⟨0, 9⟩, ⟨1, 1⟩], ⟨0, 4⟩⟩
     let full : List (Option (Fin 3)) := [some 1, some 2]
     let q : KeptVisitInput := ⟨7, 1, 0⟩
-    let proc := SourceTour.retainedSourceProc 3 2 3 2
+    let proc := SourceTour.retainedSourceProc 3 2 3 2 3
     let test (i : Option ℕ) (s : ℕ) := (i.elim false (· == 0), s)
     let oracle (r : Option TerminalFrame.OrdinalRequest) (s : ℕ) :=
       r.elim (none, s) fun r =>
@@ -1723,14 +1724,48 @@ example :
       (proc.script (q, SourceTour.atSource kept [some 1])).run oracle 11 = (none, 11) := by
   intro kept competing full q proc test oracle
   have runs (k : SourceTour.Node 3) : (proc.script (q, k)).run oracle 11 =
-      ((SourceTour.retainedAddress k).bind fun f =>
-        if f.groupLag ≤ q.producingGroup ∧ q.producingGroup < groups q.budget then
-          TerminalFrame.keptOrdinal 3 2 3 2 q.budget (fun _ i => i == 0) q.producingGroup f
-        else none, 11) :=
+      (SourceTour.retainedOrdinal 3 2 3 2 q k (fun _ i => i == 0), 11) :=
     SourceTour.run_retainedSourceProc 3 2 3 2 q k 11 (fun _ i => i == 0)
       (fun _ => test) (fun _ => rfl) (fun _ _ _ => rfl)
   rw [runs, runs, runs]
   decide
+
+open ForwardTerminal Turing.MultiTapeTM Cslib.SignedDigitStream in
+-- A recovered retained ordinal reads the supplied score at a positive exposure margin.
+-- The same ordinal returns zero when the exposure fails, despite the nonzero score callback.
+example :
+    let origin : ExactOrigin := ⟨[⟨0, 9⟩, ⟨1, 0⟩], ⟨0, 4⟩⟩
+    let k := SourceTour.atSource (K := 3) origin [some 1, some 2]
+    let q : KeptVisitInput := ⟨7, 1, 0⟩
+    let proc := SourceTour.retainedScoreProc 3 2 3 2 3 .auxiliary 1 0 0
+    let retention (_ : TerminalFrame.OrdinalRequest) (i : Option ℕ) (s : ℕ) :=
+      (i.elim false (· == 0), s)
+    let operand (admit : Bool) (_ : ℕ) (r : Option (Bool × ℕ)) (s : ℕ) :=
+      (r.elim zeroDig (fun (isRank, _) => if admit && !isRank then toDig 1 else zeroDig), s)
+    let score (_ s : ℕ) := (toDig 2, s)
+    let run (admit : Bool) := (proc.script (q, k)).run
+      (SourceTour.retainedScoreOracle 3 2 3 2 q retention (operand admit) score) 11
+    run true = (toDig 2, 11) ∧ run false = (zeroDig, 11) := by
+  intro origin k q proc retention operand score run
+  have hord : SourceTour.retainedOrdinal 3 2 3 2 q k (fun _ i => i == 0) = some 0 := by
+    decide
+  have hv : (toDig 1).val = 1 := by decide
+  have hz : zeroDig.val = 0 := by decide
+  have hcap : 0 < NormalizedMoments.compatibleCapacity 3 1 0 := by
+    unfold NormalizedMoments.compatibleCapacity
+    positivity
+  have runs (admit : Bool) := SourceTour.run_retainedScoreProc 3 2 3 2 q k
+    RowAccessClass.auxiliary (θ := 1) (by norm_num) 0 0 11 (fun _ i => i == 0)
+    retention (operand admit) score (fun _ isRank _ =>
+      if admit && !isRank then toDig 1 else zeroDig) (fun _ => toDig 2)
+    (fun _ => rfl) (fun _ _ _ => rfl) (fun _ => rfl) (fun _ _ _ _ => rfl) (fun _ => rfl)
+  constructor
+  · rw [show run true = _ from runs true]
+    norm_num [hord, streamPrefix_zero, RowAccessClass.Admits, RowAccessClass.entryThreshold,
+      RowAccessClass.rankThreshold, hcap, hv, hz]
+  · rw [show run false = _ from runs false]
+    norm_num [hord, streamPrefix_zero, RowAccessClass.Admits, RowAccessClass.entryThreshold,
+      RowAccessClass.rankThreshold, hcap, hz]
 
 open ForwardTerminal in
 -- A raw history through the requested child keeps its inner representative. The same
