@@ -3932,6 +3932,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDra
 public import CslibFrontier.Crypto.Protocols.MAC.VariableLength
 public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Rotation
 public import CslibFrontier.Foundations.BooleanAnalysis.InnerProduct
+public import CslibFrontier.Foundations.Geometry.Flatness
 public import CslibFrontier.Crypto.Primitives.Garbling.FreeXOR.PrvSim
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Embedding.Relabel
 public import CslibFrontier.Computability.Complexity.Problems.SAT.ExactOne.DrawingPositions

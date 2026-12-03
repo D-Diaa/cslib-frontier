@@ -1647,6 +1647,15 @@ Section 15.5 ("Optimal binary search trees": the recurrence for `e[i, j]` and th
 Section 21.4 ("Analysis of union by rank with path compression", pp. 573–581, Lemmas 21.11–21.13 and Theorem 21.14, together with Exercise 21.4-2) gives the `(j + 1)`-fold Ackermann recurrence and `level`/`iter` node potential adapted (with an explicit `+ d` rank shift) in [InverseAckermann.lean](../CslibFrontier/Foundations/Data/Nat/InverseAckermann.lean), [UnionFind.lean](../CslibFrontier/DataStructure/DisjointSet/UnionFind.lean), and [Tarjan.lean](../CslibFrontier/DataStructure/DisjointSet/Tarjan.lean); the Section 21.4 statement numbers and page span were checked against secondary course material, not the printed book.
 Kosaraju's two-pass strongly connected components algorithm in [DFS/SCC.lean](../CslibFrontier/Algorithms/Lean/DFS/SCC.lean) cites the book without attributing a section or theorem number, as the corresponding section has not been checked against the printed book.
 
+<a id="codenottihallhofscheier2021"></a>
+## codenottihallhofscheier2021
+
+Giulia Codenotti, Thomas Hall and Johannes Hofscheier.
+*Generalised Flatness Constants: A Framework Applied in Dimension 2*.
+Preprint arXiv:2110.02770 (bibliography key `CodenottiHallHofscheier2021`), https://arxiv.org/abs/2110.02770.
+PDF of arXiv:2110.02770v1 (2021-09-21) checked on 2026-12-01 at https://arxiv.org/pdf/2110.02770v1 : Section 1 ("Introduction", p. 1) defines convex bodies `K^d` as nonempty compact convex sets in `ℝ^d`, defines the lattice width `width_u(K) := sup_{x, y ∈ K} |u(x) - u(y)|` and `width(K) := min_{u ∈ (ℤ^d)* \ {0}} width_u(K)`, and states Khinchin's flatness theorem ([khinchin1948](#khinchin1948)): for every dimension `d` there exists a constant bounding the width of convex bodies disjoint from `ℤ^d` (defining `Flt_d = sup { width(K) : K ∈ K^d, K ∩ ℤ^d = ∅ }`).
+Cited in [Flatness.lean](../CslibFrontier/Foundations/Geometry/Flatness.lean) and [KhinchinFlatness.lean](../CslibFrontierResults/Entries/KhinchinFlatness.lean) as the inspected secondary formulation of Khinchin's dimension-only flatness theorem.
+
 <a id="codenottivaradarajan2007"></a>
 ## codenottivaradarajan2007
 
@@ -3724,6 +3733,18 @@ Electronic Colloquium on Computational Complexity, Report No. 339 (2026) / https
 In [Linear.lean](../CslibFrontier/Algorithms/Lean/Query/MinimumSpanningForest/Linear.lean), `Cslib.Query.exists_msf_program_countQueries_le` (registered as `khanna-putterman-song-linear-msf-comparisons`) proves Theorem 4.1 in the comparison decision-tree model (`FreeM (LEQuery E)`) for arbitrary finite multigraphs and injective weights.
 As an unregistered word-sized natural-weight Word-RAM realization toward [#8624](https://github.com/cslib-community/cslib-frontier/issues/8624), [LinearTime.lean](../CslibFrontier/Algorithms/WordRAM/MinimumSpanningForest/LinearTime.lean) proves `exists_optDepthMN_le_linear`, `linearMSF_wordRAM_spec`, `linearMSF_connected_multigraph_wordRAM_spec`, and `linearMSF_simpleGraph_isMST_spec`, composing Theorem 4.1 with [Driver.lean](../CslibFrontier/Algorithms/WordRAM/MinimumSpanningForest/OptimalMSF/Driver.lean) (`optimalMSF_wordRAM_spec` and `optimalMSF_simpleGraph_isMST_spec`) under `Program .standard` / `ExecutesList` on `WeightedEdge n ℕ` with `Fits w e.weight` (allowing ties) and logarithmic sufficient word width (`Fits w (optimalMSFWordBound n m)`, any larger width allowed, additive `+ 1` small-input term), without supplying an opaque-key comparison-only interface; the comparison-only Theorem 1.1 / Corollary 4.2 endpoint and Remark 2.7's pointer-machine realization remain open under [#8624](https://github.com/cslib-community/cslib-frontier/issues/8624).
 
+<a id="khinchin1948"></a>
+## khinchin1948
+
+A. Ya.
+Khinchin.
+"A quantitative formulation of the approximation theory of Kronecker" (in Russian).
+*Izvestiya Akademii Nauk SSSR.
+Seriya Matematicheskaya* 12(2), 113–122, 1948 (bibliography key `Khinchin1948`).
+Math-Net.Ru bibliographic record checked on 2026-12-01: https://www.mathnet.ru/eng/im3022 (MR24925, Zbl 0030.02002).
+The Russian full text was not inspected locally, so no internal theorem or section locator in the 1948 paper is asserted here.
+Cited in [Flatness.lean](../CslibFrontier/Foundations/Geometry/Flatness.lean) and [KhinchinFlatness.lean](../CslibFrontierResults/Entries/KhinchinFlatness.lean) as the origin of Khinchin's flatness theorem (inspected secondary formulation in [codenottihallhofscheier2021](#codenottihallhofscheier2021), Section 1, p. 1); that module proves an elementary explicit dimension-only bound (`2 * n^2 * (n + 1) * 2^(n - 1) * (n - 1)!`) for all compact convex sets `K ⊆ ℝⁿ` disjoint from `ℤⁿ` (`n ≥ 1`), compared against [reisrothvoss2023](#reisrothvoss2023).
+
 <a id="khot10"></a>
 ## khot10
 
@@ -5578,6 +5599,15 @@ Nick Reingold, Jeffery Westbrook and Daniel D. Sleator.
 *Algorithmica* 11(1), 15–32, 1994. https://doi.org/10.1007/BF01294261 (bibliography key `ReingoldWestbrookSleator1994`).
 Bibliographic metadata checked on 2026-11-29; the paywalled journal PDF was not inspected firsthand, so no internal theorem or section locators are asserted.
 Cited by [ListUpdate/Bit.lean](../CslibFrontier/DataStructure/ListUpdate/Bit.lean) for the `BIT` algorithm and its `7/4`-competitiveness against oblivious adversaries.
+
+<a id="reisrothvoss2023"></a>
+## reisrothvoss2023
+
+Victor Reis and Thomas Rothvoss.
+*The Subspace Flatness Conjecture and Faster Integer Programming*.
+Preprint arXiv:2303.14605 (bibliography key `ReisRothvoss2023`), https://arxiv.org/abs/2303.14605.
+HTML version of arXiv:2303.14605v5 (2026-03-27) checked on 2026-12-01 at https://arxiv.org/html/2303.14605 : Section 1.1 (Corollary 9) and Section 7 state that every convex body `K ⊆ ℝⁿ` with `K ∩ ℤⁿ = ∅` admits `c ∈ ℤⁿ \ {0}` such that at most `O(n log² (2n))` integer hyperplanes `⟨c, x⟩ = δ` (`δ ∈ ℤ`) intersect `K`.
+Cited in [Flatness.lean](../CslibFrontier/Foundations/Geometry/Flatness.lean) for the lattice-free convex-body formulation and asymptotic scale comparison with the module's elementary bound `flatnessConst n`.
 
 <a id="renyi61"></a>
 ## renyi61
