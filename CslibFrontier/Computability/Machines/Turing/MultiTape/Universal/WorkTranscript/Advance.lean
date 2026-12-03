@@ -145,6 +145,34 @@ public theorem ResponseControlTapes.exists_standard {b : ℕ} (prior response : 
       · exact (separate _ _ he).elim
     · exact (onWordsTapes_avoids O output (old j) (fun i => separate _ _) i hj).elim
 
+/-- The buffered prefix contains only bounded output symbols after appending a response. -/
+public theorem mem_advanceOutputPrefix_le (d : Desc) (k : Key) (prior : List ℕ)
+    (hprior : ∀ a ∈ prior, a ≤ descLen d) (a : ℕ)
+    (ha : a ∈ ((prior ++ ((lookupAction (d, k)).elim none Act.output).toList).take 2)) :
+    a ≤ descLen d := by
+  let response := lookupAction (d, k)
+  rcases List.mem_append.mp (List.mem_of_mem_take ha) with hp | hm
+  · exact hprior a hp
+  · change a ∈ (response.elim none Act.output).toList at hm
+    cases h : response with
+    | none =>
+      rw [h] at hm
+      exact nomatch hm
+    | some a' =>
+      obtain ⟨entry, hentry, rfl⟩ := exists_entry_of_lookupAction h
+      rw [h] at hm
+      have he : entry.2.output = some a := Option.mem_toList.mp hm
+      simpa only [he, Option.getD_some] using output_le hentry
+
+/-- The successor state selected by a lookup fits inside the description. -/
+public theorem lookupAction_state_getD_le (d : Desc) (k : Key) :
+    ((lookupAction (d, k)).elim none Act.state).getD 0 ≤ descLen d := by
+  cases h : lookupAction (d, k) with
+  | none => exact Nat.zero_le _
+  | some a =>
+    obtain ⟨entry, hentry, rfl⟩ := exists_entry_of_lookupAction h
+    exact state_le hentry
+
 /-- The response and the words it generates are bounded by the description length. -/
 public theorem responseLengths_le (d : Desc) (k : Key) (prior : List ℕ)
     (hlen : prior.length ≤ 2) (hprior : ∀ a ∈ prior, a ≤ descLen d) :
@@ -162,29 +190,14 @@ public theorem responseLengths_le (d : Desc) (k : Key) (prior : List ℕ)
     | some a =>
       obtain ⟨entry, hentry, rfl⟩ := exists_entry_of_lookupAction h
       exact Nat.add_le_add_right (length_act_le hentry) 1
-  have hq : (eSym (response.elim none Act.state)).length ≤ descLen d + 1 := by
-    apply length_eSym_le
-    cases h : response with
-    | none => exact Nat.zero_le _
-    | some a =>
-      obtain ⟨entry, hentry, rfl⟩ := exists_entry_of_lookupAction h
-      exact state_le hentry
-  have hb (a) (hm : a ∈ (response.elim none Act.output).toList) : a ≤ descLen d := by
-    cases h : response with
-    | none =>
-      rw [h] at hm
-      exact nomatch hm
-    | some a' =>
-      obtain ⟨entry, hentry, rfl⟩ := exists_entry_of_lookupAction h
-      rw [h] at hm
-      have he : entry.2.output = some a := Option.mem_toList.mp hm
-      simpa only [he, Option.getD_some] using output_le hentry
+  have hq : (eSym (response.elim none Act.state)).length ≤ descLen d + 1 :=
+    length_eSym_le (lookupAction_state_getD_le d k)
   have hc := length_encList_le encUnary prior (b := descLen d) fun a hm => by
     simpa only [encUnary_apply, List.length_replicate] using hprior a hm
   have hd := length_encList_le encUnary ((prior ++ (response.elim none Act.output).toList).take 2)
     (b := descLen d) fun a hm => by
       simpa only [encUnary_apply, List.length_replicate] using
-        (List.mem_append.mp (List.mem_of_mem_take hm)).elim (hprior a) (hb a)
+        mem_advanceOutputPrefix_le d k prior hprior a hm
   have he := Nat.mul_le_mul_right (2 * descLen d + 1)
     (List.length_take_le 2 (prior ++ (response.elim none Act.output).toList))
   have hf := Nat.mul_le_mul_right (2 * descLen d + 1) hlen

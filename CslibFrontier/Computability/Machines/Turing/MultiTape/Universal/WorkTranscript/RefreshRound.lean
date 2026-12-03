@@ -265,6 +265,22 @@ public theorem RoundRefreshTapes.refreshedCfg_frame {timed : TimedRoundTapes lay
   have hc : i ∉ reset.scratch := fun h => hi (Or.inr h)
   simp [refreshedCfg, hs, ho, hc]
 
+/-- The refresh installs the next key and prefix on the two carry registers. -/
+public theorem RoundRefreshTapes.refreshedCfg_controlWords {timed : TimedRoundTapes layout}
+    (reset : RoundRefreshTapes timed) (c : Cfg K Bool Unit input)
+    (nextState : Option ℕ) (nextOutput : List Bool) :
+    let after := reset.refreshedCfg c nextState nextOutput
+    after.workTapes (layout.read.append.key 1) = tapeOfList (encUnary (nextState.getD 0)) ∧
+      after.workTapes (layout.advance.pack 0) = tapeOfList nextOutput ∧
+      after.workTapePos (layout.read.append.key 1) = c.workTapePos (layout.read.append.key 1) ∧
+      after.workTapePos (layout.advance.pack 0) = c.workTapePos (layout.advance.pack 0) := by
+  have hn : layout.read.append.key 1 ≠ layout.advance.pack 0 := fun h =>
+    reset.copyFrame ⟨0, reset.outputTarget.trans (h.symm.trans reset.stateTarget.symm)⟩
+  have hs : layout.read.append.key 1 ∉ reset.scratch := reset.stateTarget ▸ reset.keepState
+  have ho : layout.advance.pack 0 ∉ reset.scratch := reset.outputTarget ▸ reset.keepOutput
+  simp only [refreshedCfg, ite_eq_right hs, ite_eq_right ho, Function.update_of_ne hn,
+    Function.update_self, and_self]
+
 /-- Every selected scratch tape is erased and parked before the next round starts. -/
 public theorem RoundRefreshTapes.refreshedCfg_cleared {timed : TimedRoundTapes layout}
     (reset : RoundRefreshTapes timed) (c : Cfg K Bool Unit input)
