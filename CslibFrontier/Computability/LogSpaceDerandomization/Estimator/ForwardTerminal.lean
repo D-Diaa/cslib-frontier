@@ -113,6 +113,8 @@ in its producing group. The comparison requests validity and individual catalyti
   the indexed searches and capped count with supplied paired moves.
   The scored source tally reuses the same indexed traversal and counts only starts
   whose prescribed score rounds to its queried word.
+  `SourceTour.retainedGraph_sound` preserves reversibility when each inner source is
+  checked against its parent's requested retained ordinal.
   `SourceTour.pairedReply_runsTo` connects the decoded product address and lower row
   to the matching-port controller, and `SourceTour.budget_pairedReply` bounds its callbacks.
   `SourceTour.PairedStack.child_charge` pays for the actual suspended product frame
@@ -8040,23 +8042,84 @@ theorem mem_scored_marks (read : Node K → ℕ → ℕ → Dig) (place : ℕ)
     exact ⟨x, atSource o ts, rfl, legal_atSource p rounds N root F ho hlen.le, trivial,
       (mark_atSource p rounds N root left back F a o ts).mpr hlen, hword, hreach⟩
 
-private noncomputable def transition : Query K → ℕ → Option (ℕ × Node K)
+private def transition (g : Tour ℕ (Node K) (Candidate K) (Query K) (Answer K)) :
+    Query K → ℕ → Option (ℕ × Node K)
   | .nop, _ => none
-  | .step k, x => (G).step (x, k)
-  | .pre k i, y => (G).pre (y, k) i
+  | .step k, x => g.step (x, k)
+  | .pre k i, y => g.pre (y, k) i
 
-/-- Interpret the source and terminal transitions. Rejection preserves the live cursor. -/
-noncomputable def oracle (q : Query K) (x : ℕ) : Answer K × ℕ :=
-  (transition p rounds N root left back F a q x).elim (none, x) fun (y, k) => (some (.inr k), y)
+private def transitionReply (g : Tour ℕ (Node K) (Candidate K) (Query K) (Answer K))
+    (q : Query K) (x : ℕ) : Answer K × ℕ :=
+  (transition g q x).elim (none, x) fun (y, k) => (some (.inr k), y)
 
-/-- One restoring query realizes each elementary tour operation. -/
-theorem graph_oracle :
-    (G).Oracle LegalSource (fun _ => True) (oracle p rounds N root left back F a) := by
+private theorem transitionReply_oracle
+    (g : Tour ℕ (Node K) (Candidate K) (Query K) (Answer K)) (h : g.toControl = (G).toControl) :
+    g.Oracle LegalSource (fun _ => True) (transitionReply g) := by
   have move (v : Option (ℕ × Node K)) (x : ℕ) :
       let r : Answer K × ℕ := v.elim (none, x) fun (y, k) => (some (.inr k), y)
       (Tour.answerNode (some r.1)).map (r.2, ·) = v ∧ (v = none → r.2 = x) := by
     rcases v with _ | ⟨y, k⟩ <;> simp [Tour.answerNode]
+  rcases g with ⟨control, step, pre⟩
+  change control = (G).toControl at h
+  subst control
   exact ⟨fun _ => rfl, fun _ _ _ => move _ _, fun _ _ => move _ _⟩
+
+/-- Interpret the source and terminal transitions. Rejection preserves the live cursor. -/
+noncomputable def oracle : Query K → ℕ → Answer K × ℕ := transitionReply (G)
+
+/-- One restoring query realizes each elementary tour operation. -/
+theorem graph_oracle :
+    (G).Oracle LegalSource (fun _ => True) (oracle p rounds N root left back F a) :=
+  transitionReply_oracle p rounds N root left back F a (G) rfl
+
+private def checkChildOrdinal (read : Context m → TerminalFrame → ℕ → Option ℕ)
+    (x : ℕ) (f : TerminalFrame) (owner : Context m) : Bool :=
+  owner.query.any fun q => read owner f x == some q.ordinal
+
+/-- At each inner source, check the selected descriptor against the requested retained
+ordinal in its replayed row. The outer source is classified separately because it has
+no parent port. The reader receives the live source cursor in either direction. -/
+def matchesChild (read : Context m → TerminalFrame → ℕ → Option ℕ) : ℕ × Node K → Bool
+  | (x, .source o (_ :: ts)) =>
+    if ts.length + 1 < o.stack.length then
+      (focus p rounds N root o ts.length).any fun (f, owner) => checkChildOrdinal read x f owner
+    else ts.length + 1 == o.stack.length
+  | (_, .source _ []) => false
+  | (x, .motion (.source o)) =>
+    if o.stack.isEmpty then true else
+      (TerminalFrame.replay p rounds N root o.stack).any (checkChildOrdinal read x o.leaf)
+  | (_, .motion _) => true
+
+/-- The source graph with child selections restricted to their retained representatives.
+The outer source still needs its exposure test before it can count as a port. -/
+noncomputable def retainedGraph (read : Context m → TerminalFrame → ℕ → Option ℕ) :
+    Tour ℕ (Node K) (Candidate K) (Query K) (Answer K) :=
+  (G).guardSteps (matchesChild p rounds N root read)
+
+include inverse in
+/-- Child ordinal filtering preserves the source tour's inverse laws. -/
+theorem retainedGraph_sound (read : Context m → TerminalFrame → ℕ → Option ℕ) :
+    (retainedGraph p rounds N root left back F a read).Sound LegalSource (fun _ => True) :=
+  Tour.Sound.guardSteps (G) (graph_sound p rounds N root left back F a inverse)
+    (matchesChild p rounds N root read)
+
+/-- The existing completion height also bounds the retained source search. -/
+theorem retainedGraph_complete_below (read : Context m → TerminalFrame → ℕ → Option ℕ) (x : ℕ) :
+    (retainedGraph p rounds N root left back F a read).Below
+      (2 * TerminalFrame.stackClock p rounds N root [] + 3) (x, .motion (.complete [])) :=
+  Tour.Below.guardSteps (G) (matchesChild p rounds N root read)
+    (complete_below p rounds N root left back F a x)
+
+/-- Interpret the retained source tour. A rejected candidate keeps the cursor at the target. -/
+noncomputable def retainedOracle (read : Context m → TerminalFrame → ℕ → Option ℕ) :
+    Query K → ℕ → Answer K × ℕ :=
+  transitionReply (retainedGraph p rounds N root left back F a read)
+
+/-- A retained tour reply gives its guarded edge, with restoration on rejection. -/
+theorem retainedGraph_oracle (read : Context m → TerminalFrame → ℕ → Option ℕ) :
+    (retainedGraph p rounds N root left back F a read).Oracle LegalSource (fun _ => True)
+      (retainedOracle p rounds N root left back F a read) :=
+  transitionReply_oracle p rounds N root left back F a _ rfl
 
 private theorem token_charge (t : Option (Fin K)) :
     (encOption (encFinite (Fin K)) t).length ≤ K + 1 := by
@@ -8161,7 +8224,7 @@ private theorem reply_charge (node cap : ℕ) {f : Tour.Frame (Node K) (Candidat
     (hs : (G).toControl.Saves LegalSource cap f q)
     (hn : ∀ k, LegalSource k → (encNode K k).length ≤ node) (x : ℕ) :
     (encAnswer K (oracle p rounds N root left back F a q x).1).length ≤ node + 2 := by
-  let v := transition p rounds N root left back F a q x
+  let v := transition (G) q x
   have hout {y : ℕ} {k : Node K} (h : v = some (y, k)) : LegalSource k := by
     have hG := graph_sound p rounds N root left back F a inverse
     rcases hs.2 with hq | ⟨i, hgot, hq⟩ | ⟨_, hq⟩
@@ -8703,8 +8766,8 @@ theorem pairedRequest_reject (M : PairedRowMotion m K) (o : ExactOrigin)
   cases hf : focus p rounds N root o ts.length with
   | none =>
     cases forward
-    · simp [oracle, transition, graph, pre, sourcePart_atSource, recover, hf]
-    · simp [oracle, transition, graph, step, enter, hf]
+    · simp [oracle, transitionReply, transition, graph, pre, sourcePart_atSource, recover, hf]
+    · simp [oracle, transitionReply, transition, graph, step, enter, hf]
   | some registers =>
     obtain ⟨f, parent⟩ := registers
     obtain ⟨g, hg, hparent⟩ := Option.bind_eq_some_iff.mp hf
@@ -8719,9 +8782,11 @@ theorem pairedRequest_reject (M : PairedRowMotion m K) (o : ExactOrigin)
           simp [replayPaired, hf, hr, hport] at h
         simp [TerminalFrame.pairedSourceTarget, hr, outgoingPort, hp]
     cases forward
-    · simp [oracle, transition, pre_paired p rounds N root F a M o ts incoming x hg hc,
+    · simp [oracle, transitionReply, transition,
+        pre_paired p rounds N root F a M o ts incoming x hg hc,
         TerminalFrame.pairedSourceMotion, target]
-    · simp [oracle, transition, step_paired p rounds N root F a M o ts incoming x hg hc,
+    · simp [oracle, transitionReply, transition,
+        step_paired p rounds N root F a M o ts incoming x hg hc,
         TerminalFrame.pairedSourceMotion, target]
 
 /-- Frame the replayed row, direction, finite port and binary live cursor of a lower move. -/

@@ -1731,3 +1731,23 @@ example :
       (fun _ => test) (fun _ => rfl) (fun _ _ _ => rfl)
   rw [runs, runs, runs]
   decide
+
+open ForwardTerminal in
+-- A raw history through the requested child keeps its inner representative. The same
+-- frame at another cursor, or one resolving to another ordinal, fails the check.
+example :
+    let p : EstimatorParams := { params with walk := 0 }
+    let τ : RowTaskData 3 := { storedBin with kind := .score 2 }
+    let root : Context 3 := ⟨11, p.roof, some ⟨τ, env, ⟨7, 0, 0⟩⟩⟩
+    let D : Desc 3 := { descriptor 3 0 0 with kind := .product }
+    let outer : TerminalFrame := ⟨0, ({ D with offset := 4, right := 1 }).toNat 2 4⟩
+    let inner : TerminalFrame := ⟨1, D.toNat 2 2⟩
+    let o : ExactOrigin := ⟨[inner, outer], ⟨0, 0⟩⟩
+    let recovered := SourceTour.atSource (K := 3) o [some 2]
+    let read (retained : ℕ) (c : Context 3) (f : TerminalFrame) (x : ℕ) :=
+      if c.query.map KeptVisitInput.budget = some 3 ∧ f = inner ∧ x = 0
+      then some retained else none
+    let check retained := SourceTour.matchesChild p 3 2 root (read retained)
+    check 1 (0, recovered) = true ∧ check 0 (0, recovered) = false ∧
+      check 1 (1, recovered) = false ∧ check 1 (0, .source o []) = false := by
+  decide

@@ -718,6 +718,15 @@ example :
 
 private def flipTour : Tour Bool Node Idx Fr Val := tour 1 1 (fun _ => [0]) flipMove
 
+-- Both directions check the source cursor, even when the move flips it.
+example :
+    let guarded := flipTour.guardSteps Prod.fst
+    guarded.step (true, .rdy [0]) = some (false, .got 0 []) ∧
+      guarded.pre (false, .got 0 []) (.inl 0) = some (true, .rdy [0]) ∧
+      guarded.step (false, .rdy [0]) = none ∧
+      guarded.pre (true, .got 0 []) (.inl 0) = none := by
+  decide
+
 private def moveOracle (M : Move Bool) : Fr → Bool → Val × Bool
   | none, s => (none, s)
   | some f, s =>

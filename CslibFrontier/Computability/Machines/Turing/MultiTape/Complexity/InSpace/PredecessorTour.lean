@@ -517,6 +517,48 @@ structure Sound (P : κ → Prop) (Q : σ → Prop) : Prop where
   /-- Starts have no predecessors. -/
   mark_cands {k : κ} : t.mark k = true → t.cands k = []
 
+/-- Keep the edge out of a state only when that state passes the guard. The inverse
+tests the recovered predecessor, so both directions keep the same edges. -/
+@[expose] def guardSteps (accept : σ × κ → Bool) : Tour σ κ ι φ β where
+  toControl := t.toControl
+  step x := if accept x then t.step x else none
+  pre y i := (t.pre y i).filter accept
+
+/-- A guard on the predecessor preserves the original control's inverse laws. -/
+theorem Sound.guardSteps {P : κ → Prop} {Q : σ → Prop} (ht : t.Sound P Q)
+    (accept : σ × κ → Bool) : (t.guardSteps accept).Sound P Q where
+  step_eq hy hq hi hp := by
+    obtain ⟨hp, ha⟩ := Option.filter_eq_some_iff.mp hp
+    obtain ⟨hs, he⟩ := ht.step_eq hy hq hi hp
+    refine ⟨?_, he⟩
+    change (if accept _ then t.step _ else none) = some _
+    rw [ite_eq_left ha, hs]
+  pre_eq hx hq hs := by
+    change (if accept _ then t.step _ else none) = some _ at hs
+    split at hs
+    next ha =>
+      obtain ⟨hi, hp⟩ := ht.pre_eq hx hq hs
+      exact ⟨hi, Option.filter_eq_some_iff.mpr ⟨hp, ha⟩⟩
+    next => contradiction
+  pre_legal hy hq hi hp := ht.pre_legal hy hq hi (Option.filter_eq_some_iff.mp hp).1
+  step_legal hx hq hs := by
+    change (if accept _ then t.step _ else none) = some _ at hs
+    split at hs
+    · exact ht.step_legal hx hq hs
+    · contradiction
+  nodup := ht.nodup
+  mark_cands := ht.mark_cands
+
+/-- Every path in the guarded predecessor tree stays within the original height bound. -/
+theorem Below.guardSteps (accept : σ × κ → Bool) {h : ℕ} {u : σ × κ}
+    (hu : t.Below h u) : (t.guardSteps accept).Below h u := by
+  induction h generalizing u with
+  | zero => exact hu
+  | succ h ih =>
+    rcases hu with hm | hp
+    · exact Or.inl hm
+    · exact Or.inr fun i hi v hv => ih (hp i hi v (Option.filter_eq_some_iff.mp hv).1)
+
 variable {t} {P : κ → Prop} {Q : σ → Prop}
 
 theorem Control.mem_order {c : Control κ ι φ β} {b : Bool} {k : κ} {i : ι} :
