@@ -198,8 +198,8 @@ private theorem verdictClock_poly :
   fun_prop
 
 /-- On prepared registers, the counted writer followed by the verdict halts within
-the sum of the two clocks. Each writer occurrence gives exactly one checked occurrence.
-An accepting checked occurrence has a semantic transcript within the supplied fuel. -/
+the sum of the two clocks. Its accepting branch count is one precisely when the
+description has a completed accepting binary transcript within the supplied fuel. -/
 public theorem exists_checkedTranscript :
     ∃ (g s f r a m o : ℕ), ∀ {K : ℕ} (layout : TranscriptRoundTapes K g s f r a m o)
       (timed : TimedRoundTapes layout) (reset : RoundRefreshTapes timed)
@@ -211,9 +211,11 @@ public theorem exists_checkedTranscript :
       ∃ (State : Type) (_ : Finite State) (body : MultiTapeCTM K Bool State)
         (clock : Desc → ℕ) (bound : ℕ → ℕ), body.Nonblocking ∧ PolynomiallyBounded bound ∧
         (∀ d, clock d ≤ bound (descLen d)) ∧ reset.Executes body clock ∧
-        ∀ {input : List Bool} (c : Cfg K Bool Unit input) (d : Desc) (q : ℕ)
+        ∀ {input : List Bool} (c : Cfg K Bool Unit input) (d : Desc)
           (saved : List Bool) (start : ℤ) (fuel : ℕ),
-          reset.Ready d q saved start [] [] 0 fuel c → 0 < fuel →
+          reset.Ready d d.q₀ saved start [] [] 0 fuel c → 0 < fuel →
+          c.inputPos.val = 1 →
+          c.workTapeSymbols (timed.clock 3) ≠ none →
           c.workTapeSymbols (timed.clock 4) = none →
           HoldsRegisterWords reserve c (verdictReserveWords (descLen d + 2) d.tapes) →
           let writer : MultiTapeCTM K Bool (State ⊕ Unit) := startAtCheck (timed.clock 3) body
@@ -222,21 +224,11 @@ public theorem exists_checkedTranscript :
           let tm := writer.seq (ofDeterministic verdict)
           let writeTime := fuel * (clock d + 1) + 1
           let readTime := (fuel + 1) * checkTranscriptClock (descLen d + 2) d.tapes 1
-          let finish := fun out : Cfg K Bool (State ⊕ Unit) input =>
-            (verdict.runFrom (out.withState (some verdict.q₀)) readTime).withState
-              (none : Option Unit)
           let initial := c.withState (some tm.initial)
           writeTime + readTime ≤ (fuel + 1) * bound (descLen d) ∧
             HaltsWithin tm (writeTime + readTime) initial ∧
-            runList tm (writeTime + readTime) initial =
-              (writer.runList writeTime (c.withState (some writer.initial))).map
-                (fun out => (finish out).withState none) ∧
-            ∀ out ∈ writer.runList writeTime (c.withState (some writer.initial)),
-              ((finish out).output = [true] →
-                ∃ (rows : List (WorkTranscriptRow d.tapes)) (emitted : List ℕ),
-                  rows.length ≤ fuel ∧ BinaryReads rows ∧
-                check d (input.map eBit) (fun _ => Tape.blank) (some q) c.inputPos.val rows =
-                  some emitted ∧ emitted = [eBit true]) := by
+            branchCount tm (fun word => decide (word = [true])) (writeTime + readTime) initial =
+              @ite ℕ (AcceptsBinaryTranscript d input fuel) (Classical.propDecidable _) 1 0 := by
   obtain ⟨g, s, f, r, a, m, o, hwriter⟩ := exists_repeatingTranscript
   refine ⟨g, s, f, r, a, m, o, fun {K} layout timed reset hscratch reserve hreserve => ?_⟩
   obtain ⟨Q, hQ, body, clock, bound, hn, hb, hclock, hExec, hloop⟩ :=
@@ -248,90 +240,99 @@ public theorem exists_checkedTranscript :
   have hbound (d : Desc) : clock d ≤ cost (descLen d) :=
     (hclock d).trans (Nat.le_add_right _ _)
   refine ⟨Q, hQ, body, clock, cost, hn, hc, hbound, hExec, ?_⟩
-  intro input c d q saved start fuel ready hFuel doneBlank words
-    writer ports verdict tm writeTime readTime finish initial
-  obtain ⟨hhalt, _, hend⟩ := hloop c d q saved start [] [] 0 fuel ready hFuel doneBlank
+  intro input c d saved start fuel ready hFuel head live doneBlank words
+    writer ports verdict tm writeTime readTime initial
+  obtain ⟨hhalt, hwriterExact, hend⟩ :=
+    hloop c d d.q₀ saved start [] [] 0 fuel ready hFuel doneBlank
   have writerHalt : writer.HaltsWithin writeTime (c.withState (some writer.initial)) := by
     simpa only [Nat.sub_zero] using hhalt
+  let judged (out : Cfg K Bool Unit input) :=
+    verdict.runFrom (out.withState (some verdict.q₀)) readTime
+  let finish (out : Cfg K Bool (Q ⊕ Unit) input) :=
+    (judged (out.withState (none : Option Unit))).withState (none : Option Unit)
+  let accepts (out : Cfg K Bool Unit input) := decide ((judged out).output = [true])
+  have reject (out : Cfg K Bool Unit input)
+      (hdone : out.workTapeSymbols (timed.clock 4) = none) :
+      judged out = out.withState none := by
+    have htime : 2 ≤ readTime := by
+      have hprod : checkTranscriptClock (descLen d + 2) d.tapes 1 ≤ readTime :=
+        Nat.le_mul_of_pos_left _ (Nat.succ_pos fuel)
+      exact (show 2 ≤ checkTranscriptClock (descLen d + 2) d.tapes 1 by
+        unfold checkTranscriptClock
+        omega).trans hprod
+    have ht : readTime = 1 + (readTime - 1) := by omega
+    change verdict.runFrom (out.withState (some verdict.q₀)) readTime = _
+    rw [ht]
+    exact checkTranscript_run_incomplete ports out hdone (readTime - 1) (by omega)
+  have compare (out : Cfg K Bool Unit input) (rows : List (WorkTranscriptRow d.tapes))
+      (prefixWord : List ℕ) (frame : reset.PreservesAux c out)
+      (hdone : out.workTapeSymbols (timed.clock 4) ≠ none) (hlen : rows.length ≤ fuel)
+      (stored : StoredRows (layout.read.append.writer 1) d start rows out)
+      (hword : out.workTapes (reset.output 1) = tapeOfList (encList encUnary prefixWord))
+      (hpos : out.workTapePos (reset.output 1) = 0) :
+      (judged out).Halted ∧ (accepts out = true ↔
+        (∀ i, checkTape i Tape.blank rows = true) ∧ prefixWord = [eBit true]) := by
+    have hwords : HoldsRegisterWords reserve out
+        (verdictReserveWords (descLen d + 2) d.tapes) := by
+      have hframe (i : Fin 10) := frame.2 (reserve i) (hreserve i).1
+        (hreserve i).2.2.2 (hreserve i).2.2.1
+      exact ⟨fun i => (hframe i).1.trans (words.1 i),
+        fun i => (hframe i).2.trans (words.2 i)⟩
+    have hvReady := verdictReady reset reserve (fun i => (hreserve i).2.1) d start rows
+      prefixWord out stored hwords hword hpos frame.1
+    let t := checkTranscriptClock (descLen d + 2) d.tapes rows.length
+    have hv := checkTranscript_run_completed ports out hdone (by omega : 0 < descLen d + 2)
+      start rows prefixWord hvReady
+    have ht : t ≤ readTime :=
+      (checkTranscriptClock_le (descLen d + 2) d.tapes rows.length).trans
+        (Nat.mul_le_mul_right _ (Nat.succ_le_succ hlen))
+    have hr : judged out = verdict.runFrom (out.withState (some verdict.q₀)) t :=
+      runFrom_eq_of_halt _ _ ht hv.1
+    exact ⟨hr ▸ hv.1, by simpa only [accepts, decide_eq_true_eq, hr] using hv.2⟩
   have endpoint (out : Cfg K Bool (Q ⊕ Unit) input)
       (ho : out ∈ writer.runList writeTime (c.withState (some writer.initial))) :
-      (verdict.runFrom (out.withState (some verdict.q₀)) readTime).Halted ∧
-        ((finish out).output = [true] →
-          ∃ (rows : List (WorkTranscriptRow d.tapes)) (emitted : List ℕ),
-            rows.length ≤ fuel ∧ BinaryReads rows ∧
-          check d (input.map eBit) (fun _ => Tape.blank) (some q) c.inputPos.val rows =
-            some emitted ∧ emitted = [eBit true]) := by
+      (judged (out.withState (none : Option Unit))).Halted := by
+    let src := out.withState (none : Option Unit)
     have hm : out ∈ writer.runList ((fuel - 0) * (clock d + 1) + 1)
         (c.withState (some writer.initial)) := by simpa only [Nat.sub_zero] using ho
-    obtain ⟨_, silent, frame, stored⟩ := hend out hm
-    let src := out.withState (none : Option Unit)
-    have hsrc : src.output = [] := silent
-    by_cases hdone : src.workTapeSymbols ports.completed = none
-    · have htime : 2 ≤ readTime := by
-        have hprod : checkTranscriptClock (descLen d + 2) d.tapes 1 ≤ readTime :=
-          Nat.le_mul_of_pos_left _ (Nat.succ_pos fuel)
-        exact (show 2 ≤ checkTranscriptClock (descLen d + 2) d.tapes 1 by
-          unfold checkTranscriptClock
-          omega).trans hprod
-      have ht : readTime = 1 + (readTime - 1) := by omega
-      have run := checkTranscript_run_incomplete ports src hdone (readTime - 1) (by omega)
-      have hr : verdict.runFrom (out.withState (some verdict.q₀)) readTime =
-          src.withState none := by
-        rw [ht]
-        exact run
-      refine ⟨by rw [hr]; rfl, ?_⟩
-      change (verdict.runFrom (out.withState (some verdict.q₀)) readTime).output = [true] → _
-      rw [hr]
-      change src.output = [true] → _
-      simp [hsrc]
-    · have hc : out.workTapeSymbols (timed.clock 4) ≠ none := hdone
-      obtain ⟨rows, emitted, hrows, hcontrol, hstored, hword, hpos⟩ := stored hc
-      have hlen : rows.length ≤ fuel := by simpa only [Nat.sub_zero] using hrows
-      have hwords : HoldsRegisterWords reserve src
-          (verdictReserveWords (descLen d + 2) d.tapes) := by
-        have hframe (i : Fin 10) := frame (reserve i) (hreserve i).1
-          (hreserve i).2.2.2 (hreserve i).2.2.1
-        exact ⟨fun i => (hframe i).1.trans (words.1 i),
-          fun i => (hframe i).2.trans (words.2 i)⟩
-      have hvReady := verdictReady reset reserve (fun i => (hreserve i).2.1) d start rows
-        (emitted.take 2) src (by simpa only [List.nil_append] using hstored)
-        hwords (by
+    obtain ⟨_, frame, stored⟩ := hend out hm
+    by_cases hdone : src.workTapeSymbols (timed.clock 4) = none
+    · change (judged src).Halted
+      rw [reject src hdone]
+      rfl
+    · obtain ⟨rows, emitted, hrows, _, hstored, hword, hpos⟩ := stored hdone
+      exact (compare src rows (emitted.take 2) frame hdone
+        (by simpa only [Nat.sub_zero] using hrows) (by simpa only [List.nil_append] using hstored)
+        (by
           change out.workTapes (reset.output 1) = _
-          simpa only [List.nil_append] using hword) hpos hsrc
-      let t := checkTranscriptClock (descLen d + 2) d.tapes rows.length
-      have hv := checkTranscript_run_completed ports src hdone (by omega : 0 < descLen d + 2)
-        start rows (emitted.take 2) hvReady
-      have ht : t ≤ readTime :=
-        (checkTranscriptClock_le (descLen d + 2) d.tapes rows.length).trans
-          (Nat.mul_le_mul_right _ (Nat.succ_le_succ hlen))
-      have hr : verdict.runFrom (out.withState (some verdict.q₀)) readTime =
-          verdict.runFrom (src.withState (some verdict.q₀)) t :=
-        runFrom_eq_of_halt _ _ ht hv.1
-      refine ⟨hr ▸ hv.1, ?_⟩
-      intro h
-      change (verdict.runFrom (out.withState (some verdict.q₀)) readTime).output = [true] at h
-      rw [hr] at h
-      obtain ⟨htapes, hout⟩ := hv.2.mp h
-      have hsingleton : emitted = [eBit true] := by
-        cases emitted with
-        | nil => simp at hout
-        | cons a rest =>
-          cases rest with
-          | nil => simpa using hout
-          | cons b tail => simp at hout
-      exact ⟨rows, emitted, hlen, hstored.binaryReads,
-        by simpa [check, htapes] using hcontrol, hsingleton⟩
+          simpa only [List.nil_append] using hword) hpos).1
   let config := Config.emptyOracleEquiv.symm (c.withState (some writer.initial))
   have hnon : writer.Nonblocking := hn.repeatUntilBlank (timed.clock 3)
   have he := haltsWithin_runList_seq_ofDeterministic verdict config hnon writerHalt finish
-    (fun out ho => Cfg.ext (endpoint out ho).1 rfl rfl rfl rfl)
-  refine ⟨?_, he.1, he.2, fun out ho => (endpoint out ho).2⟩
-  have hread := verdictClock_mono_arity (descLen d + 2) (tapes_le d)
-  have htotal := Nat.mul_le_mul_left fuel (Nat.add_le_add_right (hclock d) 1)
-  have hread' := Nat.mul_le_mul_left (fuel + 1) hread
-  change fuel * (clock d + 1) + 1 +
-    (fuel + 1) * checkTranscriptClock (descLen d + 2) d.tapes 1 ≤ _
-  simp only [cost, Nat.mul_add, Nat.add_mul, Nat.one_mul] at htotal hread' ⊢
-  omega
+    (fun out ho => Cfg.ext (endpoint out ho) rfl rfl rfl rfl)
+  have hcount := countP_runRounds_transcript hExec hscratch c d start fuel saved ready head live
+    doneBlank accepts (fun out hframe hdone => by
+      simp only [accepts, reject out hdone]
+      change decide (out.output = [true]) = false
+      simp [hframe.1])
+    (fun out rows pref hf hd hl hs hw hp => (compare out rows pref hf hd hl hs hw hp).2)
+  have halted : HaltsWithin tm (writeTime + readTime) initial := he.1
+  refine ⟨?_, halted, ?_⟩
+  · have hread := verdictClock_mono_arity (descLen d + 2) (tapes_le d)
+    have htotal := Nat.mul_le_mul_left fuel (Nat.add_le_add_right (hclock d) 1)
+    have hread' := Nat.mul_le_mul_left (fuel + 1) hread
+    change fuel * (clock d + 1) + 1 +
+      (fuel + 1) * checkTranscriptClock (descLen d + 2) d.tapes 1 ≤ _
+    simp only [cost, Nat.mul_add, Nat.add_mul, Nat.one_mul] at htotal hread' ⊢
+    omega
+  · have hs : runList tm (writeTime + readTime) initial =
+        (writer.runList writeTime (c.withState (some writer.initial))).map
+          (fun out => (finish out).withState none) := he.2
+    have hw : writer.runList writeTime (c.withState (some writer.initial)) =
+        (runRounds (timed.clock 3) body (clock d) fuel c).map
+          (fun out => out.withState none) := by
+      simpa only [Nat.sub_zero] using hwriterExact
+    rw [halted.branchCount_eq_countP, hs, List.countP_map, hw, List.countP_map]
+    exact hcount
 
 end Turing.MultiTapeTM.Universal.WorkTranscriptRow

@@ -60,7 +60,9 @@ A missing transition, a mismatched action, or a row after halting rejects the tr
       some (entry.2.output.toList ++ out)
     else none
 
-private theorem checkControl_cons {d : Desc} {input : List ℕ} {state : Option ℕ}
+/-- A successful control check of a nonempty log determines its first action and
+a successful check of the remaining rows from that action's next state. -/
+theorem checkControl_cons {d : Desc} {input : List ℕ} {state : Option ℕ}
     {pos : ℕ} {row : WorkTranscriptRow k} {rest : List (WorkTranscriptRow k)} {out : List ℕ}
     (h : checkControl d input state pos (row :: rest) = some out) :
     ∃ q, state = some q ∧ ∃ entry,
