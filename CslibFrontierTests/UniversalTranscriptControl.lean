@@ -104,6 +104,10 @@ example :
   have h := countP_validReadWords 1 (fun _ => true)
   simpa using h
 
+example : rowActionFlag ⟨0, [], some ⟨0, [], none, none⟩⟩ = [true] := by decide
+example : rowActionFlag ⟨0, [], none⟩ = [] := by decide
+example : rowActionFlag ⟨0, [], some first⟩ = [] := by decide
+
 private def mixedRow : WorkTranscriptRow 2 :=
   ⟨![none, some 1], ![(some none, -1), (none, 0)]⟩
 

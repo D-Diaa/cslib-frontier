@@ -10,6 +10,8 @@ module
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelOnWords
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelTransducer
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ExtendCursor
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.PolyTime
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.NormalForm
 import Mathlib.Tactic.FinCases
 
 /-! # Running tidy machines on selected work tapes
@@ -79,6 +81,31 @@ public theorem ComputesTidilyInTimeAndSpace.runsBetween_onWords {k K : ℕ} {Sym
     (fun _ => rfl) (fun _ _ _ h => h)).freezeInput x c.inputPos.val
   change TransformsWordsAt _ _ _ _ ws (Function.update ws out result) [] _ _ at hcall
   exact TransformsWordsAt.runsBetween_update e c hcall hwords hheads
+
+/-- Realize a polynomial-time function on selected work registers while preserving the input
+cursor and every tape except its result tape. The bound includes the encoded result length. -/
+public theorem ComputableInPolyTime.exists_runsBetween_onWords {α β : Type}
+    {encIn : α ↪ List Bool} {encOut : β ↪ List Bool} {f : α → β}
+    (h : ComputableInPolyTime f encIn encOut) (mark : Bool) :
+    ∃ (scratch factor degree : ℕ), ∀ {K : ℕ} (registers : Fin (scratch + 3) ↪ Fin K),
+      ∃ (State : Type) (_ : Finite State) (tm : MultiTapeTM K Bool State),
+        ∀ {input : List Bool} (c : Cfg K Bool Unit input) (a : α),
+          let word := encIn a
+          let result := encOut (f a)
+          let cost := factor * (word.length + 1) ^ degree
+          (∀ i, c.workTapes (registers i) = tapeOfList (onWordsRegisters scratch word i)) →
+          (∀ i, c.workTapePos (registers i) = 0) →
+          RunsBetween tm c
+            { c with
+              workTapes := Function.update c.workTapes
+                (registers ((Fin.last scratch).castAdd 2)) (tapeOfList result) }
+            (cost + result.length + 6)
+            (cost + 2 * word.length + 2 * result.length + 3 * scratch + 18 +
+              (K - (scratch + 3))) := by
+  obtain ⟨C, D, s, State, _, encoder, hencoder⟩ := Internal.NormalForm.polyTime h
+  exact ⟨s, C, D, fun registers => ⟨_, inferInstance,
+    (encoder.onWords mark).freezeInput.extendTapes registers,
+    fun c a => (hencoder a).runsBetween_onWords mark registers c⟩⟩
 
 /-- Control for a projection from one buffered work word to another. -/
 public abbrev WorkWordProjectionState (Symbol Q : Type*) :=

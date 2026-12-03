@@ -13,9 +13,9 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Wo
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Bound
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.OnWords
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.PolyTime
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.MultiPass
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.CopyWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.NormalForm
 import Mathlib.Tactic.FinCases
 
 /-!
@@ -107,6 +107,28 @@ public theorem taggedRowWord_polyTime : ComputableInPolyTime taggedRowWord eRowR
   have hwidth := eRowRequest_width_deg.computableInPolyTime.comp (fst eRowRequest eEntryArgs)
   exact flatMapToBitsWithInput hentries
     (taggedEntry_polyTime.comp (hwidth.prod (snd eRowRequest eEntryArgs)))
+
+/-- The nonblank flag for a lookup response whose work actions match the number of reads. -/
+@[expose] public def rowActionFlag (r : RowRequest) : List Bool :=
+  r.response.elim [] fun action =>
+    flagWord (action.workTapes.length == r.reads.length)
+
+/-- The flag is computed from the current row request. It distinguishes a valid action on
+zero tapes from a missing response. -/
+public theorem rowActionFlag_polyTime : ComputableInPolyTime rowActionFlag eRowRequest encBits := by
+  have hreads := (length_list eSym).comp
+    (eRowRequest_reads_deg.computableInPolyTime.comp (fst eRowRequest eAct))
+  have hactions := (length_list eTA).comp
+    (eAct_workTapes_deg.computableInPolyTime.comp (snd eRowRequest eAct))
+  exact optionElimWithInput eRowRequest_response_deg.computableInPolyTime (const [])
+    (linear_flagWord.computableInPolyTime.comp (beq hactions hreads))
+
+/-- A nonblank flag supplies a matched response and the arity equality needed by the writer. -/
+public theorem rowActionFlag_ne_nil_iff (r : RowRequest) : rowActionFlag r ≠ [] ↔
+    ∃ action, r.response = some action ∧ action.workTapes.length = r.reads.length := by
+  cases h : r.response with
+  | none => simp [rowActionFlag, h]
+  | some action => simp [rowActionFlag, h, flagWord]
 
 /-- For a row of the expected arity, the word routine produces exactly the writer's
 canonical encoding. -/
@@ -253,12 +275,11 @@ public theorem exists_encodeAndWriteRow :
               (100 * (encoded.length + 1) + cost + 2 * encoded.length + 8 * word.length +
                 3 * scratch + 22 + 3 * K) ∧
             RowsAt w (tapes (writer 1)) start (rows ++ [row]) := by
-  obtain ⟨C, D, s, State, hState, encoder, hencoder⟩ :=
-    Internal.NormalForm.polyTime taggedRowWord_polyTime
+  obtain ⟨s, C, D, hexists⟩ := taggedRowWord_polyTime.exists_runsBetween_onWords true
   refine ⟨s, C, D, fun {K} fields registers writer hpack hsource hdest => ?_⟩
+  obtain ⟨State, hState, encoder, hencoder⟩ := hexists registers
   refine ⟨_, inferInstance, (prepareRowRequest.extendTapes fields).seq
-    (((encoder.onWords true).freezeInput.extendTapes registers).seq
-      (writeTaggedCells.extendTapes writer)), ?_⟩
+    (encoder.seq (writeTaggedCells.extendTapes writer)), ?_⟩
   intro k w input c start rows row action ha request word encoded cost hfields hfieldHeads
     hblank hheads hrows hpos
   let tagged := tagCells word
@@ -279,7 +300,7 @@ public theorem exists_encodeAndWriteRow :
       simp [onWordsRegisters]
     · simp [onWordsRegisters, hi, registers.injective.ne hi, hblank]
   have heq : encBits (taggedRowWord request) = tagged := taggedRowWord_of_row w row action ha
-  have hencode := (hencoder request).runsBetween_onWords true registers prepared hwords hheads
+  have hencode := hencoder prepared request hwords hheads
   rw [heq, ← hsource] at hencode
   have hzero : c.workTapePos (writer 0) = 0 := hsource ▸ hheads _
   have hsrc (i : ℕ) : mid.workTapes (writer 0) (mid.workTapePos (writer 0) + i) = tagged[i]? := by
