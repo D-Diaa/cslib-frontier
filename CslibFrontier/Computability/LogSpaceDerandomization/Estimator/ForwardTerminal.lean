@@ -90,6 +90,9 @@ in its producing group. The comparison requests validity and individual catalyti
   compact records. `TerminalFrame.popStack_eq_some_iff` identifies the predecessor indexed
   by the popped record. `TerminalFrame.completionAct_eq` connects that enumeration to the
   tour controller, and `TerminalFrame.completionTour_below` bounds its predecessor height.
+* `ExactOrigin.move_eq_some_iff` gives the paired exact edge after replaying its producing row.
+  `TerminalTour.graph_sound` joins these edges with terminal completions while retaining
+  the returned incoming port as part of the canonical inverse index.
 * `ContributionStack.system_previous_value` resolves the previous ordinal or default
   on the shared stack. `ContributionStack.system_clamped_value` evaluates the default
   or resolves a retained ordinal and clamps the selected update.
@@ -4446,6 +4449,535 @@ private theorem budget_leafContext {α : Type} {enc : α ↪ List Bool} {B : α 
   exact DescriptorTour.encLeafContext_mk_budget (encRow_task_budget hr)
     (encContext_roof_budget hc) (budget_unaryToNat hclock) hdu
     (encContext_modulus_budget hc) (encRow_environment_budget hr)
+
+/-- A numbered exact leaf in a row reached by replaying the surrounding terminal records. -/
+structure ExactOrigin where
+  /-- The enclosing terminal records, innermost first. -/
+  stack : List TerminalFrame
+  /-- The exact descriptor's relative group and number. -/
+  leaf : TerminalFrame
+  deriving DecidableEq
+
+/-- Frame the enclosing records before the exact descriptor address. -/
+enc_structure encExactOrigin : ExactOrigin where
+  stack : (encList encTerminalFrame), leaf : encTerminalFrame
+
+private def ExactOrigin.context (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    (origin : ExactOrigin) : Option (Context m) :=
+  (TerminalFrame.replay p rounds N root origin.stack).bind (origin.leaf.owner p N)
+
+/-- Read the numbered descriptor at its replayed row. Forward moves return the incoming
+port, and inverse moves take that port and return the outgoing port. -/
+noncomputable def ExactOrigin.move {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc)
+    (a : α) (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    (origin : ExactOrigin) (incoming : Option ℕ) (x : ℕ) : Option ℕ × ℕ :=
+  let c := origin.context p rounds N root
+  (c.bind fun c => c.row.map (fun r => (c, r))).elim (none, x) fun (c, r) =>
+    let D := Desc.ofNat m N r.slack r.query.ordinal
+    incoming.elim
+      (D.exactVisit F a {p with roof := c.roof} r.task N r.query.budget r.slack
+        c.modulus r.environment x)
+      (D.exactUnvisit F a {p with roof := c.roof} r.task N r.query.budget r.slack
+        c.modulus r.environment x)
+
+section ExactOrigin
+variable {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α)
+  (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+
+private theorem ExactOrigin.context_spec {origin : ExactOrigin} {c : Context m}
+    (h : origin.context p rounds N root = some c) :
+    origin.leaf ∈ TerminalFrame.stackCandidates p rounds N root origin.stack := by
+  obtain ⟨parent, hp, ho⟩ := Option.bind_eq_some_iff.mp h
+  cases hr : parent.row with
+  | none => simp [TerminalFrame.owner, hr] at ho
+  | some r =>
+    simp only [TerminalFrame.owner, hr, bind, Option.bind_some] at ho
+    split at ho
+    · rename_i hvalid
+      simpa only [TerminalFrame.stackCandidates, TerminalFrame.stackQuery, hp, Option.bind_some,
+        Context.query, hr, Option.map_some, Option.elim_some] using
+        (TerminalFrame.mem_candidates.mpr hvalid)
+    · simp at ho
+
+/-- Reversing with the returned incoming port recovers the source of the same replayed
+descriptor. An inverse success also certifies that its guessed incoming port was correct. -/
+theorem ExactOrigin.move_eq_some_iff (origin : ExactOrigin) {x y incoming : ℕ} :
+    origin.move F a p rounds N root none x = (some incoming, y) ↔
+      ∃ outgoing, origin.move F a p rounds N root (some incoming) y = (some outgoing, x) := by
+  cases hc : origin.context p rounds N root with
+  | none => simp [move, hc]
+  | some c =>
+    cases hr : c.row with
+    | none => simp [move, hc, hr]
+    | some r =>
+      simp only [move, hc, hr, Option.bind_some, Option.map_some, Option.elim_some,
+        Option.elim_none]
+      let D := Desc.ofNat m N r.slack r.query.ordinal
+      have hrev (outgoing : ℕ) := D.exactUnvisit_eq_some_iff F a {p with roof := c.roof} r.task
+        N r.query.budget r.slack c.modulus r.environment (x := x) (y := y) (q := incoming)
+        (port := outgoing)
+      exact ⟨fun h => ⟨_, (hrev (D.left % N)).mpr ⟨h, rfl⟩⟩,
+        fun ⟨outgoing, h⟩ => ((hrev outgoing).mp h).1⟩
+
+/-- A rejected read or inverse returns its supplied cursor. -/
+theorem ExactOrigin.move_of_none (origin : ExactOrigin) (incoming : Option ℕ) (x : ℕ)
+    (h : (origin.move F a p rounds N root incoming x).1 = none) :
+    origin.move F a p rounds N root incoming x = (none, x) := by
+  cases hc : origin.context p rounds N root with
+  | none => simp [move, hc]
+  | some c =>
+    cases hr : c.row with
+    | none => simp [move, hc, hr]
+    | some r =>
+      simp only [move, hc, hr, Option.bind_some, Option.map_some, Option.elim_some] at h ⊢
+      let D := Desc.ofNat m N r.slack r.query.ordinal
+      cases incoming with
+      | none =>
+        exact D.exactVisit_of_none F a {p with roof := c.roof} r.task
+          N r.query.budget r.slack c.modulus r.environment x h
+      | some q =>
+        exact D.exactUnvisit_of_none F a {p with roof := c.roof} r.task
+          N r.query.budget r.slack c.modulus r.environment x q h
+
+private theorem ExactOrigin.move_valid {origin : ExactOrigin} {x y q : ℕ}
+    (h : origin.move F a p rounds N root none x = (some q, y)) :
+    origin.leaf ∈ TerminalFrame.stackCandidates p rounds N root origin.stack ∧ q < F.dIn := by
+  cases hc : origin.context p rounds N root with
+  | none => simp [move, hc] at h
+  | some c =>
+    cases hr : c.row with
+    | none => simp [move, hc, hr] at h
+    | some r =>
+      simp only [move, hc, hr, Option.bind_some, Option.map_some, Option.elim_some,
+        Option.elim_none] at h
+      refine ⟨origin.context_spec p rounds N root hc, ?_⟩
+      exact ((Desc.ofNat m N r.slack r.query.ordinal).exactVisit_bounds F a
+        {p with roof := c.roof} r.task N r.query.budget r.slack c.modulus r.environment x h).2
+
+/-- Reconstruct the leaf owner in the common register budget and run the paired base
+read with the original input read-only. The unary clock pays for the chosen group's
+descriptor word. -/
+theorem ExactOrigin.budget_move {ρ : Type} {er : ρ ↪ List Bool} {B : ρ × α → ℕ}
+    (depth : ℕ) {root : ρ × α → Context m} {origin : ρ × α → ExactOrigin}
+    {incoming : ρ × α → Option ℕ} {cursor : ρ × α → ℕ}
+    (hc : ComputableInSpace root (encPair er enc) encContext B)
+    (ho : ComputableInSpace origin (encPair er enc) encExactOrigin B)
+    (hi : ComputableInSpace incoming (encPair er enc) (encOption encNat) B)
+    (hx : ComputableInSpace cursor (encPair er enc) encNat B)
+    (hcover : CoversContext er enc B) (hinput : (fun x => Nat.log2 (enc x.2).length) ≼ B)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ a, (root a).ValidEnvironment) (hgroup : ∀ a, (root a).ValidGroup)
+    (hkind : ∀ a, ∀ r ∈ (root a).row, r.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun x => (origin x).move F x.2 p rounds N (root x) (incoming x) (cursor x))
+      (encPair er enc) PairedTimeLayerFamily.encExactMove B := by
+  let hstack := encExactOrigin_stack_budget ho
+  let hf := encExactOrigin_leaf_budget ho
+  let hparent := TerminalFrame.replay_inSpace p rounds N depth hc hstack hN hdepth henv hgroup hkind
+  let howner := TerminalFrame.budget_owner p N hf (budget_optionGetD ⟨0, 0, none⟩ hparent)
+  let hctx := budget_optionGetD ⟨0, 0, none⟩ howner
+  let hrow := encContext_row_budget hctx
+  let hr := budget_optionGetD (emptyRow m) hrow
+  let hj := encKeptVisitInput_ordinal_budget (encRow_query_budget hr)
+  let hq := budget_ite (budget_optionIsSome hi)
+    ((DescriptorTour.encRequest_exactUnvisit_inSpace hj (budget_optionGetD 0 hi)).weaken
+      ((BigOLe.refl B).add (.refl B)))
+    (DescriptorTour.encRequest_exactVisit_inSpace hj)
+  let hreads := budget_let (S := fun a => Nat.log2 (enc a).length)
+    (budget_prod (budget_leafContext hctx hr) (budget_prod hq hx))
+    (DescriptorTour.exactOracle_inSpace F p N) hcover hinput
+  let hdecode := optionElim (encE := encOption encNat) none
+    (sumElim (budget_optionSome (budget_id (enc := encNat) (.refl _)))
+      (budget_const (encIn := DescriptorTour.encNode) none))
+  let hout := budget_prod (budget_comp_linear hdecode hreads.fst') hreads.snd'
+  let hvalid := budget_boolAnd (budget_optionIsSome hparent) (budget_optionIsSome hrow)
+  refine (budget_ite hvalid hout (budget_prod (budget_const none) hx)).of_enc_eq ?_
+  intro x
+  cases hp : TerminalFrame.replay p rounds N (root x) (origin x).stack with
+  | none => simp [move, context, hp]
+  | some parent =>
+    cases hc' : (origin x).leaf.owner p N parent with
+    | none => simp [move, context, hp, hc']
+    | some ctx =>
+      cases hr' : ctx.row with
+      | none => simp [move, context, hp, hc', hr']
+      | some row =>
+        cases incoming x with
+        | none =>
+          simp only [move, context, hp, hc', hr', Option.bind_some, Option.getD_some,
+            Option.map_some, Option.elim_some, Option.elim_none, Option.isSome_some,
+            Bool.true_and, ↓reduceIte, Row.leafContext, Option.isSome_none, Bool.false_eq_true,
+            DescriptorTour.exactOracle_visit]
+          generalize (Desc.ofNat m N row.slack row.query.ordinal).exactVisit F x.2
+            {p with roof := ctx.roof} row.task N row.query.budget row.slack
+            ctx.modulus row.environment (cursor x) = r
+          rcases r with ⟨_ | _, _⟩ <;> rfl
+        | some q =>
+          simp only [move, context, hp, hc', hr', Option.bind_some, Option.getD_some,
+            Option.map_some, Option.elim_some, Option.isSome_some, Bool.true_and,
+            ↓reduceIte, Row.leafContext, DescriptorTour.exactOracle_unvisit]
+          generalize (Desc.ofNat m N row.slack row.query.ordinal).exactUnvisit F x.2
+            {p with roof := ctx.roof} row.task N row.query.budget row.slack
+            ctx.modulus row.environment (cursor x) q = r
+          rcases r with ⟨_ | _, _⟩ <;> rfl
+
+end ExactOrigin
+
+namespace TerminalTour
+
+/-- The exact edge records its checked incoming port before entering the completion chain.
+This makes the next edge's inverse index a function of its node alone. -/
+inductive Node where
+  /-- The source of a numbered exact descriptor. -/
+  | source (origin : ExactOrigin)
+  /-- The exact edge has run and returned this incoming port. -/
+  | arrived (origin : ExactOrigin) (incoming : ℕ)
+  /-- The remaining endpoint maps to apply. -/
+  | complete (stack : List TerminalFrame)
+  deriving DecidableEq
+
+/-- A source has no predecessors, an arrival has at most one source, and a completion
+enumerates arriving exact edges and preceding completion records. -/
+inductive Candidate where
+  /-- Try the exact source of an arrived edge. -/
+  | source
+  /-- Try a predecessor stack with this extra head record. -/
+  | completion (record : TerminalFrame)
+  /-- Try this record and incoming port as an exact arrival. -/
+  | arrival (record : TerminalFrame) (incoming : ℕ)
+  deriving DecidableEq
+
+/-- A tag, followed by a framed origin and binary port for arrivals, by the origin for
+sources, or by the framed record list for completions. -/
+enc_inductive encNode : Node where
+  | source : encExactOrigin
+  | arrived : encExactOrigin, encNat
+  | complete : (encList encTerminalFrame)
+
+/-- Tags distinguish the source, completion record, and framed arrival record with binary port. -/
+enc_inductive encCandidate : Candidate where
+  | source
+  | completion : encTerminalFrame
+  | arrival : encTerminalFrame, encNat
+
+/-- A traversal query carries the local node and an optional predecessor index. Without an
+index it takes the forward step. The cursor is held in shared state. -/
+structure Query where
+  /-- The current local node. -/
+  node : Node
+  /-- An inverse candidate or a forward step. -/
+  candidate : Option Candidate
+
+/-- Frame the node before the tagged optional candidate. -/
+enc_structure encQuery : Query where
+  node : encNode, candidate : (encOption encCandidate)
+
+/-- A rejection, a binary start ordinal or count, or a returned node. -/
+abbrev Answer := Option (ℕ ⊕ Node)
+
+private def arrivals (ports : ℕ) (f : TerminalFrame) : List Candidate :=
+  (List.range ports).map (Candidate.arrival f)
+
+private def candidates (p : EstimatorParams) (rounds N ports : ℕ) (root : Context m) :
+    Node → List Candidate
+  | .source _ => []
+  | .arrived _ _ => [.source]
+  | .complete frames =>
+    let records := TerminalFrame.stackCandidates p rounds N root frames
+    records.map Candidate.completion ++ records.flatMap (arrivals ports)
+
+private theorem candidates_completion_iff {p : EstimatorParams} {rounds N ports : ℕ}
+    {root : Context m} {frames : List TerminalFrame} {f : TerminalFrame} :
+    Candidate.completion f ∈ candidates p rounds N ports root (.complete frames) ↔
+      f ∈ TerminalFrame.stackCandidates p rounds N root frames := by
+  simp [candidates, arrivals, List.mem_flatMap, List.mem_map]
+
+private theorem candidates_arrival_iff {p : EstimatorParams} {rounds N ports : ℕ}
+    {root : Context m} {frames : List TerminalFrame} {f : TerminalFrame} {q : ℕ} :
+    Candidate.arrival f q ∈ candidates p rounds N ports root (.complete frames) ↔
+      f ∈ TerminalFrame.stackCandidates p rounds N root frames ∧ q < ports := by
+  simp [candidates, arrivals, List.mem_flatMap, List.mem_map]
+
+private theorem candidates_nodup (p : EstimatorParams) (rounds N ports : ℕ)
+    (root : Context m) (node : Node) : (candidates p rounds N ports root node).Nodup := by
+  cases node with
+  | source => exact List.nodup_nil
+  | arrived => simp [candidates]
+  | complete frames =>
+    let records := TerminalFrame.stackCandidates p rounds N root frames
+    have hr : records.Nodup := (TerminalFrame.completionTour_sound p rounds N root).nodup frames
+    refine List.nodup_append.mpr ⟨hr.map (fun _ _ h => Candidate.completion.inj h), ?_, ?_⟩
+    · exact List.nodup_flatMap_map hr (fun _ => List.nodup_range)
+        (fun _ _ _ _ h => Candidate.arrival.inj h)
+    · simp only [List.mem_map, List.mem_flatMap, arrivals]
+      rintro _ ⟨f, _, rfl⟩ _ ⟨g, _, q, _, rfl⟩ he
+      cases he
+
+private def completeResult (move : Option (ℕ × List TerminalFrame)) : Option (ℕ × Node) :=
+  move.map fun (x, stack) => (x, .complete stack)
+
+private theorem completeResult_eq_some_iff {move : Option (ℕ × List TerminalFrame)}
+    {x : ℕ} {k : Node} :
+    completeResult move = some (x, k) ↔ ∃ stack, move = some (x, stack) ∧ k = .complete stack := by
+  cases move with
+  | none => simp [completeResult]
+  | some pair =>
+    rcases pair with ⟨y, stack⟩
+    simp [completeResult, and_comm, eq_comm]
+
+section Graph
+variable {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α)
+  (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+
+private def step : ℕ × Node → Option (ℕ × Node)
+  | (x, .source origin) =>
+    let r := origin.move F a p rounds N root none x
+    r.1.map fun q => (r.2, .arrived origin q)
+  | (x, .arrived origin _) => some (x, .complete origin.stack)
+  | (x, .complete frames) => completeResult (TerminalFrame.popStack p rounds N root frames x)
+
+private def pre : (ℕ × Node) → Candidate → Option (ℕ × Node)
+  | (y, .complete frames), .completion f =>
+    completeResult (TerminalFrame.unpopStack p rounds N root frames f y)
+  | (y, .complete frames), .arrival f q => some (y, .arrived ⟨frames, f⟩ q)
+  | (y, .arrived origin q), .source =>
+    let r := origin.move F a p rounds N root (some q) y
+    r.1.map fun _ => (r.2, .source origin)
+  | _, _ => none
+
+/-- Join exact edges to terminal completions at their shared endpoint. The supplied mark
+selects exact origins. The two forward steps separate the cursor move from completion
+so the incoming port is available to the inverse candidate search. -/
+noncomputable def graph (marked : ExactOrigin → Bool) :
+    Tour ℕ Node Candidate (Option Query) Answer where
+  cands := candidates p rounds N F.dIn root
+  idx
+    | .source _ => .source
+    | .arrived origin q => .arrival origin.leaf q
+    | .complete frames => .completion (frames.headD ⟨0, 0⟩)
+  mark
+    | .source o => marked o
+    | _ => false
+  final
+    | .complete [] => true
+    | _ => false
+  out := id
+  nop := none
+  ask := fun k i => some ⟨k, some i⟩
+  got := fun _ _ => Tour.answerNode
+  askUp := fun k => some ⟨k, none⟩
+  gotUp := fun _ => Tour.answerNode
+  step := step F a p rounds N root
+  pre := pre F a p rounds N root
+
+/-- An exact node addresses an enumerated descriptor at its replayed row. An arrival
+also holds a valid incoming port. A completion only needs its stack to replay. -/
+def Legal : Node → Prop
+  | .source origin => origin.leaf ∈ TerminalFrame.stackCandidates p rounds N root origin.stack
+  | .arrived origin q =>
+    origin.leaf ∈ TerminalFrame.stackCandidates p rounds N root origin.stack ∧ q < F.dIn
+  | .complete frames => TerminalFrame.Replays p rounds N root frames
+
+private theorem completion_replays {frames : List TerminalFrame} {f : TerminalFrame}
+    (h : f ∈ TerminalFrame.stackCandidates p rounds N root frames) :
+    TerminalFrame.Replays p rounds N root frames := by
+  cases hp : TerminalFrame.replay p rounds N root frames with
+  | none => simp [TerminalFrame.stackCandidates, TerminalFrame.stackQuery, hp] at h
+  | some ctx => exact ⟨ctx, hp⟩
+
+private theorem source_step {o : ExactOrigin} {x y : ℕ} {k : Node}
+    (h : step F a p rounds N root (x, .source o) = some (y, k)) :
+    ∃ q, o.move F a p rounds N root none x = (some q, y) ∧ k = .arrived o q := by
+  simp only [step, Option.map_eq_some_iff, Prod.mk.injEq] at h
+  obtain ⟨q, hq, rfl, hk⟩ := h
+  exact ⟨q, Prod.ext hq rfl, hk.symm⟩
+
+private theorem arrival_pre {o : ExactOrigin} {q x y : ℕ} {k : Node}
+    (h : pre F a p rounds N root (y, .arrived o q) .source = some (x, k)) :
+    o.move F a p rounds N root none x = (some q, y) ∧ k = .source o := by
+  simp only [pre, Option.map_eq_some_iff, Prod.mk.injEq] at h
+  obtain ⟨r, hr, rfl, hk⟩ := h
+  exact ⟨(o.move_eq_some_iff F a p rounds N root).mpr ⟨r, Prod.ext hr rfl⟩, hk.symm⟩
+
+/-- Exact, arrival, and completion edges each reverse at their own canonical index.
+Their predecessor lists also carry the legality of reconstructed exact nodes. -/
+theorem graph_sound (marked : ExactOrigin → Bool) :
+    (graph F a p rounds N root marked).Sound (Legal F p rounds N root) (fun _ => True) := by
+  have hc := TerminalFrame.completionTour_sound p rounds N root
+  refine ⟨?_, ?_, ?_, ?_, candidates_nodup p rounds N F.dIn root, ?_⟩
+  · rintro ⟨y, ky⟩ ⟨x, kx⟩ i hy _ hi hm
+    change pre F a p rounds N root (y, ky) i = some (x, kx) at hm
+    cases ky with
+    | source => cases i <;> cases hm
+    | arrived o q =>
+      cases i with
+      | source =>
+        obtain ⟨h, rfl⟩ := arrival_pre F a p rounds N root hm
+        exact ⟨by simp [graph, step, h], rfl⟩
+      | completion | arrival => cases hm
+    | complete frames =>
+      cases i with
+      | source => cases hm
+      | completion f =>
+        obtain ⟨older, hmove, rfl⟩ := completeResult_eq_some_iff.mp hm
+        change TerminalFrame.Replays p rounds N root frames at hy
+        change Candidate.completion f ∈ candidates p rounds N F.dIn root (.complete frames) at hi
+        obtain ⟨hup, hidx⟩ := hc.step_eq (y := (y, frames)) (x := (x, older))
+          hy trivial (candidates_completion_iff.mp hi) hmove
+        refine ⟨?_, congrArg Candidate.completion hidx⟩
+        simpa only [graph, step, TerminalFrame.completionTour, completeResult, Option.map_some]
+          using congrArg completeResult hup
+      | arrival f q =>
+        cases hm
+        exact ⟨rfl, rfl⟩
+  · rintro ⟨y, ky⟩ ⟨x, kx⟩ hx _ hm
+    change step F a p rounds N root (x, kx) = some (y, ky) at hm
+    cases kx with
+    | source o =>
+      obtain ⟨q, h, rfl⟩ := source_step F a p rounds N root hm
+      obtain ⟨r, hr⟩ := (o.move_eq_some_iff F a p rounds N root).mp h
+      exact ⟨by simp [graph, candidates], by simp [graph, pre, hr]⟩
+    | arrived o q =>
+      cases hm
+      exact ⟨candidates_arrival_iff.mpr hx, rfl⟩
+    | complete frames =>
+      obtain ⟨older, hmove, rfl⟩ := completeResult_eq_some_iff.mp hm
+      change TerminalFrame.Replays p rounds N root frames at hx
+      obtain ⟨hi, hback⟩ := hc.pre_eq (x := (x, frames)) (y := (y, older)) hx trivial hmove
+      change TerminalFrame.unpopStack p rounds N root older (frames.headD ⟨0, 0⟩) y =
+        some (x, frames) at hback
+      exact ⟨candidates_completion_iff.mpr hi, by simp only [graph, pre, completeResult, hback,
+        Option.map_some]⟩
+  · rintro ⟨y, ky⟩ ⟨x, kx⟩ i hy _ hi hm
+    change pre F a p rounds N root (y, ky) i = some (x, kx) at hm
+    refine ⟨?_, trivial⟩
+    cases ky with
+    | source => cases i <;> cases hm
+    | arrived o q =>
+      cases i with
+      | source =>
+        obtain ⟨_, rfl⟩ := arrival_pre F a p rounds N root hm
+        exact hy.1
+      | completion | arrival => cases hm
+    | complete frames =>
+      cases i with
+      | source => cases hm
+      | completion f =>
+        obtain ⟨older, hmove, rfl⟩ := completeResult_eq_some_iff.mp hm
+        change TerminalFrame.Replays p rounds N root frames at hy
+        change Candidate.completion f ∈ candidates p rounds N F.dIn root (.complete frames) at hi
+        exact (hc.pre_legal (y := (y, frames)) (x := (x, older))
+          hy trivial (candidates_completion_iff.mp hi) hmove).1
+      | arrival f q =>
+        cases hm
+        exact candidates_arrival_iff.mp hi
+  · rintro ⟨y, ky⟩ ⟨x, kx⟩ hx _ hm
+    change step F a p rounds N root (x, kx) = some (y, ky) at hm
+    refine ⟨?_, trivial⟩
+    cases kx with
+    | source o =>
+      obtain ⟨q, h, rfl⟩ := source_step F a p rounds N root hm
+      exact ExactOrigin.move_valid F a p rounds N root h
+    | arrived o q =>
+      cases hm
+      exact completion_replays p rounds N root hx.1
+    | complete frames =>
+      obtain ⟨older, hmove, rfl⟩ := completeResult_eq_some_iff.mp hm
+      change TerminalFrame.Replays p rounds N root frames at hx
+      exact (hc.step_legal (x := (x, frames)) (y := (y, older)) hx trivial hmove).1
+  · intro k h
+    cases k with
+    | source => rfl
+    | arrived | complete => cases h
+
+/-- A successful exact read provides both edges to its completion stack and both
+inverse indices. Only the exact edge changes the shared cursor. -/
+theorem exact_edges (marked : ExactOrigin → Bool) (origin : ExactOrigin) {x y q : ℕ}
+    (h : origin.move F a p rounds N root none x = (some q, y)) :
+    let t := graph F a p rounds N root marked
+    t.step (x, .source origin) = some (y, .arrived origin q) ∧
+      t.step (y, .arrived origin q) = some (y, .complete origin.stack) ∧
+      t.pre (y, .complete origin.stack) (.arrival origin.leaf q) = some (y, .arrived origin q) ∧
+      t.pre (y, .arrived origin q) .source = some (x, .source origin) := by
+  obtain ⟨r, hr⟩ := (origin.move_eq_some_iff F a p rounds N root).mp h
+  cases origin
+  exact ⟨by simp [graph, step, h], rfl, rfl, by simp [graph, pre, hr]⟩
+
+/-- The combined graph takes the same completion as the replayed stack, and the popped
+record reverses that edge. -/
+theorem completion_edges (marked : ExactOrigin → Bool) {frames : List TerminalFrame}
+    {f : TerminalFrame} {x y : ℕ}
+    (h : TerminalFrame.popStack p rounds N root (f :: frames) x = some (y, frames)) :
+    let t := graph F a p rounds N root marked
+    t.step (x, .complete (f :: frames)) = some (y, .complete frames) ∧
+      t.pre (y, .complete frames) (.completion f) = some (x, .complete (f :: frames)) := by
+  obtain ⟨record, he, hback⟩ := (TerminalFrame.popStack_eq_some_iff p rounds N root).mp h
+  have he := (List.cons.inj he).1
+  subst record
+  exact ⟨by simp [graph, step, completeResult, h], by simp [graph, pre, completeResult, hback]⟩
+
+/-- An incoming port outside the base family cannot reverse a fabricated arrival. -/
+theorem arrival_pre_of_port_ge (marked : ExactOrigin → Bool) (origin : ExactOrigin)
+    (y q : ℕ) (hq : F.dIn ≤ q) :
+    (graph F a p rounds N root marked).pre (y, .arrived origin q) .source = none := by
+  change pre F a p rounds N root (y, .arrived origin q) .source = none
+  cases h : pre F a p rounds N root (y, .arrived origin q) .source with
+  | none => rfl
+  | some pair =>
+    obtain ⟨x, k⟩ := pair
+    have hread := (arrival_pre F a p rounds N root h).1
+    exact (Nat.not_lt_of_ge hq (ExactOrigin.move_valid F a p rounds N root hread).2).elim
+
+/-- Answer the tour's steps and inverse probes, keeping the cursor unchanged on rejection. -/
+noncomputable def oracle (q : Option Query) (x : ℕ) : Answer × ℕ :=
+  (q.bind fun q => q.candidate.elim (step F a p rounds N root (x, q.node))
+    (pre F a p rounds N root (x, q.node))).elim (none, x) fun (y, k) => (some (.inr k), y)
+
+/-- Low-level graph queries realize the controller's transitions. -/
+theorem graph_oracle (marked : ExactOrigin → Bool) :
+    (graph F a p rounds N root marked).Oracle (Legal F p rounds N root) (fun _ => True)
+      (oracle F a p rounds N root) := by
+  have h (move : Option (ℕ × Node)) (x : ℕ) :
+      let r : Answer × ℕ := move.elim (none, x) fun (y, k) => (some (.inr k), y)
+      (Tour.answerNode (some r.1)).map (r.2, ·) = move ∧ (move = none → r.2 = x) := by
+    rcases move with _ | ⟨y, k⟩ <;> simp [Tour.answerNode]
+  exact ⟨fun _ => rfl, fun _ _ _ => h _ _, fun _ _ => h _ _⟩
+
+private theorem source_below (marked : ExactOrigin → Bool) (x : ℕ) (o : ExactOrigin) :
+    (graph F a p rounds N root marked).Below 1 (x, .source o) :=
+  Or.inr fun _ h => False.elim (List.not_mem_nil h)
+
+private theorem arrived_below (marked : ExactOrigin → Bool) (y : ℕ)
+    (o : ExactOrigin) (q : ℕ) :
+    (graph F a p rounds N root marked).Below 2 (y, .arrived o q) := by
+  refine Or.inr fun i hi ⟨x, k⟩ h => ?_
+  have hi : i = .source := by simpa [graph, candidates] using hi
+  subst i
+  obtain ⟨_, rfl⟩ := arrival_pre F a p rounds N root h
+  exact source_below F a p rounds N root marked x o
+
+/-- Between completions an exact predecessor chain has at most two edges. Along
+completion predecessors, the replayed table clock strictly decreases. -/
+theorem complete_below (marked : ExactOrigin → Bool) (x : ℕ) (frames : List TerminalFrame) :
+    (graph F a p rounds N root marked).Below
+      (TerminalFrame.stackClock p rounds N root frames + 3) (x, .complete frames) := by
+  generalize he : TerminalFrame.stackClock p rounds N root frames = n
+  induction n using Nat.strong_induction_on generalizing x frames with
+  | ind n ih =>
+    refine Or.inr fun i _ ⟨y, k⟩ h => ?_
+    cases i with
+    | source => cases h
+    | completion f =>
+      obtain ⟨older, hmove, rfl⟩ := completeResult_eq_some_iff.mp h
+      have hlt := TerminalFrame.unpopStack_clock_lt p rounds N root hmove
+      rw [he] at hlt
+      exact Tour.Below.mono (graph F a p rounds N root marked) (ih _ hlt y older rfl) (by omega)
+    | arrival f q =>
+      cases h
+      exact Tour.Below.mono (graph F a p rounds N root marked)
+        (arrived_below F a p rounds N root marked x ⟨frames, f⟩ q) (by omega)
+
+end Graph
+end TerminalTour
 
 private def exactMode (m : ℕ) : Request K → Option Bool
   | .kept (.inr (.inr _)) => some false

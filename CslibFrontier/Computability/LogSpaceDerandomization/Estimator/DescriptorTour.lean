@@ -221,6 +221,23 @@ noncomputable def exactOracle : Request → ℕ → Answer × ℕ :=
   moveOracle (visit F a p τ N M d P σ) (unvisit F a p τ N M d P σ)
 
 
+/-- The visit reply carries the incoming port of the numbered exact descriptor. -/
+theorem exactOracle_visit (i x : ℕ) :
+    exactOracle F a p τ N M d P σ (.exactVisit i) x =
+      let r := (Desc.ofNat m N d i).exactVisit F a p τ N M d P σ x
+      (r.1.map Sum.inl, r.2) := by
+  unfold exactOracle moveOracle visit
+  rfl
+
+/-- The unvisit reply carries the outgoing port recovered from the complete reverse test. -/
+theorem exactOracle_unvisit (i q y : ℕ) :
+    exactOracle F a p τ N M d P σ (.exactUnvisit i q) y =
+      let r := (Desc.ofNat m N d i).exactUnvisit F a p τ N M d P σ y q
+      (r.1.map Sum.inl, r.2) := by
+  unfold exactOracle moveOracle unvisit
+  rfl
+
+
 section LeafSpace
 
 /-- The row and group context shared by the exact tour's leaf requests. -/

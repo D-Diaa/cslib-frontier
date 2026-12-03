@@ -575,6 +575,29 @@ example :
       TerminalFrame.searchStack copyActionParams 3 2 c [] true (some ⟨2, 0⟩) = .exit := by
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
+-- An exact read inside the copy child can enter the completion chain at vertex 1.
+-- Its base port reverses the exact step. The copy record reverses the edge from 1 to 7.
+open ForwardTerminal Cslib.Complexity in
+example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α)
+    (x q : ℕ) :
+    let i := copyActionDescriptor.toNat 2 2
+    let c : Context 3 := ⟨11, copyActionParams.roof,
+      some ⟨copyActionTask, env, ⟨3, 1, 0⟩⟩⟩
+    let f : TerminalFrame := ⟨1, i⟩
+    let o : ExactOrigin := ⟨[f], ⟨0, 0⟩⟩
+    let t := TerminalTour.graph F a copyActionParams 3 2 c (fun _ => true)
+    o.move F a copyActionParams 3 2 c none x = (some q, 1) →
+      t.pre (7, .complete []) (.completion f) = some (1, .complete [f]) ∧
+      t.pre (1, .complete [f]) (.arrival o.leaf q) = some (1, .arrived o q) ∧
+      t.pre (1, .arrived o q) .source = some (x, .source o) ∧
+      t.pre (1, .arrived o F.dIn) .source = none := by
+  intro i c f o t h
+  have hpop : TerminalFrame.popStack copyActionParams 3 2 c [f] 1 = some (7, []) := by decide
+  have hfinish := TerminalTour.completion_edges F a copyActionParams 3 2 c (fun _ => true) hpop
+  have hedge := TerminalTour.exact_edges F a copyActionParams 3 2 c (fun _ => true) o h
+  exact ⟨hfinish.2, hedge.2.2.1, hedge.2.2.2,
+    TerminalTour.arrival_pre_of_port_ge F a copyActionParams 3 2 c (fun _ => true) o 1 F.dIn le_rfl⟩
+
 -- A reconstructible copy child at clock zero must reject before any list visits.
 example :
     let D := { copyActionDescriptor with sign := false }
