@@ -116,6 +116,8 @@ in its producing group. The comparison requests validity and individual catalyti
   `SourceTour.retainedGraph_sound` preserves reversibility when each inner source is
   checked against its parent's retained ordinal. `SourceTour.retainedGraph_source_step_iff`
   identifies the inner step's producing descriptor through the forward retained-list lookup.
+  `SourceTour.retainedGraph_complete_history_iff` separates source entry, the selected exact edge,
+  and the terminal return.
   `SourceTour.budget_childOrdinalCheck`
   recovers that inner address using the existing replay budget.
   `SourceTour.run_childOrdinalProc` compares the requested port with the ordinal
@@ -8434,6 +8436,124 @@ theorem retainedGraph_source_step_iff
   by_cases ha : matchesChild p rounds N root ordinal (x, .source o (token :: older)) = true
   · simp only [ha, ↓reduceIte, and_true, hmap]
   · simp only [ha, ↓reduceIte, reduceCtorEq, and_false]
+
+/-- A history starting at a recovered source consumes its entries before it enters terminal
+motion. The intermediate cursor is the input to the exact leaf of the same origin. -/
+theorem retainedGraph_reach_through_exact
+    (ordinal : Context m → TerminalFrame → ℕ → Option ℕ)
+    (o : ExactOrigin) (tokens : List (Option (Fin K))) (x y : ℕ) (k : TerminalTour.Node) :
+    let g := retainedGraph p rounds N root left back F a ordinal
+    g.Reach (x, atSource o tokens) (y, .motion k) ↔
+      ∃ z, g.Reach (x, atSource o tokens) (z, .motion (.source o)) ∧
+        g.Reach (z, .motion (.source o)) (y, .motion k) := by
+  intro g
+  refine ⟨?_, fun ⟨_, hprefix, hmotion⟩ => hprefix.trans hmotion⟩
+  intro h
+  induction tokens generalizing x with
+  | nil => exact ⟨x, Relation.ReflTransGen.refl, h⟩
+  | cons token older ih =>
+    rcases h.cases_head with he | ⟨⟨z, node⟩, hs, ht⟩
+    · cases he
+    · have hstep := hs
+      change ((if matchesChild p rounds N root ordinal (x, .source o (token :: older)) then
+          (enter p rounds N root left o older.length token x).map (fun v => (v, atSource o older))
+          else none) = some (z, node)) at hstep
+      split at hstep
+      next =>
+        obtain ⟨v, _, hnode⟩ := Option.map_eq_some_iff.mp hstep
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj hnode
+        obtain ⟨u, hprefix, hmotion⟩ := ih _ ht
+        exact ⟨u, hprefix.head hs, hmotion⟩
+      next => contradiction
+
+/-- At the innermost source, replay checks the origin's exact leaf against the owner's
+retained ordinal. Without an enclosing record the exact move starts at the outer source. -/
+theorem retainedGraph_exact_step_iff
+    (ordinal : Context m → TerminalFrame → ℕ → Option ℕ)
+    (o : ExactOrigin) (x y port : ℕ) {owner : Context m} {q : KeptVisitInput}
+    (keep : ℕ → ℕ → Bool) (ho : TerminalFrame.replay p rounds N root o.stack = some owner)
+    (hq : owner.query = some q)
+    (hread : ordinal owner o.leaf x =
+      TerminalFrame.keptOrdinal m rounds K N q.budget keep q.producingGroup o.leaf) :
+    (retainedGraph p rounds N root left back F a ordinal).step (x, .motion (.source o)) =
+        some (y, .motion (.arrived o port)) ↔
+      o.move F a p rounds N root none x = (some port, y) ∧
+        (o.stack = [] ∨
+          TerminalFrame.resolveKept m rounds K N q.budget keep q.producingGroup q.ordinal =
+            some o.leaf) := by
+  have hguard : matchesChild p rounds N root ordinal (x, Node.motion (K := K) (.source o)) =
+      true ↔ o.stack = [] ∨
+        TerminalFrame.resolveKept m rounds K N q.budget keep q.producingGroup q.ordinal =
+          some o.leaf := by
+    by_cases h : o.stack = []
+    · simp [matchesChild, childOrdinalCheck, h]
+    · have hsite : childOrdinalCheck p rounds N root
+          (.motion (.source o) : Node K) = .inr (o.leaf, owner) := by
+        simp [childOrdinalCheck, List.isEmpty_iff, h, ho]
+      rw [matchesChild_resolve_iff p rounds N root ordinal x keep hsite hq hread]
+      simp only [h, false_or]
+  change ((if matchesChild p rounds N root ordinal (x, Node.motion (K := K) (.source o)) then
+      ((T).step (x, .source o)).map (fun (z, n) => (z, Node.motion (K := K) n))
+      else none) = some (y, .motion (.arrived o port))) ↔ _
+  rw [← hguard]
+  by_cases h : matchesChild p rounds N root ordinal (x, Node.motion (K := K) (.source o)) =
+      true
+  · simp only [h, ↓reduceIte, and_true]
+    rcases hm : o.move F a p rounds N root none x with ⟨r, z⟩
+    cases r <;> simp [TerminalTour.graph, TerminalTour.step, hm, and_comm]
+  · simp only [h, ↓reduceIte, reduceCtorEq, and_false]
+
+/-- A completed history factors into the recovered source entries, the exact move,
+and the terminal's return through the enclosing records. The exact leaf of an inner
+history must be the descriptor selected by the forward retained-list lookup. -/
+theorem retainedGraph_complete_history_iff
+    (ordinal : Context m → TerminalFrame → ℕ → Option ℕ)
+    (o : ExactOrigin) (tokens : List (Option (Fin K))) (x y : ℕ)
+    {owner : Context m} {q : KeptVisitInput} (keep : ℕ → ℕ → Bool)
+    (ho : TerminalFrame.replay p rounds N root o.stack = some owner) (hq : owner.query = some q)
+    (hread : ∀ u, ordinal owner o.leaf u =
+      TerminalFrame.keptOrdinal m rounds K N q.budget keep q.producingGroup o.leaf) :
+    let g := retainedGraph p rounds N root left back F a ordinal
+    g.Reach (x, atSource o tokens) (y, .motion (.complete [])) ↔
+      ∃ (u v port : ℕ), g.Reach (x, atSource o tokens) (u, .motion (.source o)) ∧
+        o.move F a p rounds N root none u = (some port, v) ∧
+        (o.stack = [] ∨
+          TerminalFrame.resolveKept m rounds K N q.budget keep q.producingGroup q.ordinal =
+            some o.leaf) ∧
+        g.Reach (v, .motion (.complete o.stack)) (y, .motion (.complete [])) := by
+  intro g
+  have arrived (v port : ℕ) :
+      g.step (v, .motion (.arrived o port)) = some (v, .motion (.complete o.stack)) := rfl
+  constructor
+  · intro h
+    obtain ⟨u, hsource, hr⟩ :=
+      (retainedGraph_reach_through_exact p rounds N root left back F a ordinal o tokens x y _).mp h
+    rcases hr.cases_head with he | ⟨⟨v, node⟩, hs, ht⟩
+    · cases he
+    · have hstep := hs
+      change ((if matchesChild p rounds N root ordinal (u, Node.motion (K := K) (.source o))
+          then ((T).step (u, .source o)).map (fun (z, n) => (z, Node.motion (K := K) n))
+          else none) = some (v, node)) at hstep
+      split at hstep
+      next =>
+        obtain ⟨⟨z, n⟩, hraw, he⟩ := Option.map_eq_some_iff.mp hstep
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
+        obtain ⟨port, _, rfl⟩ := TerminalTour.source_step F a p rounds N root hraw
+        obtain ⟨hmove, hleaf⟩ := (retainedGraph_exact_step_iff p rounds N root left back F a
+          ordinal o u z port keep ho hq (hread u)).mp hs
+        rcases ht.cases_head with he | ⟨next, hnext, hfinish⟩
+        · cases he
+        · rw [arrived z port] at hnext
+          obtain rfl := Option.some.inj hnext
+          exact ⟨u, z, port, hsource, hmove, hleaf, hfinish⟩
+      next => contradiction
+  · rintro ⟨u, v, port, hsource, hmove, hleaf, hfinish⟩
+    have hexact := (retainedGraph_exact_step_iff p rounds N root left back F a
+      ordinal o u v port keep ho hq (hread u)).mpr ⟨hmove, hleaf⟩
+    have hreturn : g.Reach (v, .motion (.arrived o port)) (y, .motion (.complete [])) :=
+      Relation.ReflTransGen.head (r := fun s t => g.step s = some t) (arrived v port) hfinish
+    exact hsource.trans (Relation.ReflTransGen.head
+      (r := fun s t => g.step s = some t) hexact hreturn)
 
 include inverse in
 /-- Child ordinal filtering preserves the source tour's inverse laws. -/
