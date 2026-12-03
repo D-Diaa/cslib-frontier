@@ -7085,6 +7085,501 @@ end Input
 end Evaluator
 end TerminalTour
 
+namespace SourceTour
+
+/-- A terminal motion node, or a source partway back through its surrounding records. -/
+inductive Node (K : ℕ) where
+  /-- The existing terminal motion starts at the innermost source. -/
+  | motion (node : TerminalTour.Node)
+  /-- Already recovered incoming indices, outermost among those recovered first. -/
+  | source (origin : ExactOrigin) (recovered : List (Option (Fin K)))
+
+/-- A predecessor of terminal motion or an incoming index of a source step. -/
+inductive Candidate (K : ℕ) where
+  /-- A predecessor supplied by terminal motion. -/
+  | motion (index : TerminalTour.Candidate)
+  /-- The candidate incoming index, absent for a direct or copy entry. -/
+  | entry (index : Option (Fin K))
+  deriving DecidableEq
+
+/-- A local query of the combined motion and source graph. -/
+inductive Query (K : ℕ) where
+  /-- Administrative request. -/
+  | nop
+  /-- Forward motion. -/
+  | step (node : Node K)
+  /-- Invert a candidate edge. -/
+  | pre (node : Node K) (index : Candidate K)
+
+/-- The graph's answer is a count, a new node or rejection. -/
+abbrev Answer (K : ℕ) := Option (ℕ ⊕ Node K)
+
+variable {m K : ℕ}
+
+/-- The terminal node at an exact origin after recovering the given enclosing entries. -/
+def atSource (o : ExactOrigin) : List (Option (Fin K)) → Node K
+  | [] => .motion (.source o)
+  | t :: ts => .source o (t :: ts)
+
+private def sourcePart : Node K → Option (ExactOrigin × List (Option (Fin K)))
+  | .motion (.source o) => some (o, [])
+  | .source o ts => some (o, ts)
+  | _ => none
+
+private theorem sourcePart_atSource (o : ExactOrigin) (ts : List (Option (Fin K))) :
+    sourcePart (atSource o ts) = some (o, ts) := by cases ts <;> rfl
+
+/-- A recovered prefix has positive length and uses only enclosing records of a legal
+exact origin. The empty prefix is represented by the underlying motion node. -/
+def Legal (p : EstimatorParams) (rounds N ports : ℕ) (root : Context m) : Node K → Prop
+  | .motion k => TerminalTour.Legal p rounds N ports root k
+  | .source o ts => TerminalTour.Legal p rounds N ports root (.source o) ∧
+      ts ≠ [] ∧ ts.length ≤ o.stack.length
+
+private def indices (K : ℕ) : List (Candidate K) :=
+  .entry none :: (List.finRange K).map (fun i => .entry (some i))
+
+private theorem mem_indices (t : Option (Fin K)) : .entry t ∈ indices K := by
+  cases t <;> simp [indices]
+
+private theorem indices_nodup (K : ℕ) : (indices K).Nodup := by
+  refine List.nodup_cons.mpr ⟨by simp, ?_⟩
+  exact (List.nodup_finRange K).map (fun _ _ h => Option.some.inj (Candidate.entry.inj h))
+
+private def cands (t : Tour ℕ TerminalTour.Node TerminalTour.Candidate
+    (Option TerminalTour.Query) TerminalTour.Answer) : Node K → List (Candidate K)
+  | .motion (.source o) => if o.stack.isEmpty then [] else indices K
+  | .motion a => (t.cands a).map .motion
+  | .source o ts => if ts.length < o.stack.length then indices K else []
+
+private def index (t : Tour ℕ TerminalTour.Node TerminalTour.Candidate
+    (Option TerminalTour.Query) TerminalTour.Answer) : Node K → Candidate K
+  | .motion k => .motion (t.idx k)
+  | .source _ ts => .entry (ts.headD none)
+
+private def mark (k : Node K) : Bool :=
+  (sourcePart k).any fun (o, ts) => ts.length == o.stack.length
+
+private def final (t : Tour ℕ TerminalTour.Node TerminalTour.Candidate
+    (Option TerminalTour.Query) TerminalTour.Answer) : Node K → Bool
+  | .motion k => t.final k
+  | _ => false
+
+private def control (t : Tour ℕ TerminalTour.Node TerminalTour.Candidate
+    (Option TerminalTour.Query) TerminalTour.Answer) : Tour.Control (Node K) (Candidate K)
+      (Query K) (Answer K) where
+  cands := cands t
+  idx := index t
+  mark := mark
+  final := final t
+  out := id
+  nop := .nop
+  ask := .pre
+  got _ _ := Tour.answerNode
+  askUp := .step
+  gotUp _ := Tour.answerNode
+
+variable (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+
+private def focus (o : ExactOrigin) (d : ℕ) : Option (TerminalFrame × Context m) := do
+  let f ← o.stack[d]?
+  let owner ← TerminalFrame.replay p rounds N root (o.stack.drop (d + 1))
+  some (f, owner)
+
+private theorem focus_bound {o : ExactOrigin} {d : ℕ}
+    (h : (focus p rounds N root o d).isSome) : d < o.stack.length := by
+  cases hs : o.stack[d]? with
+  | none => simp [focus, hs] at h
+  | some _ => exact (List.getElem?_eq_some_iff.mp hs).1
+
+private noncomputable def enter
+    (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+    (o : ExactOrigin) (d : ℕ) (t : Option (Fin K)) (x : ℕ) : Option ℕ := do
+  let (f, owner) ← focus p rounds N root o d
+  let (token, y) ← f.sourceEntry p rounds N owner left x
+  if token = t then some y else none
+
+private noncomputable def recover
+    (back : RowCallData m → Fin K → ℕ → Option ℕ)
+    (o : ExactOrigin) (d : ℕ) (t : Option (Fin K)) (y : ℕ) : Option ℕ := do
+  let (f, owner) ← focus p rounds N root o d
+  f.sourceReturn p rounds N owner back t y
+
+variable (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+  (back : RowCallData m → Fin K → ℕ → Option ℕ)
+
+private theorem enter_eq_some_iff_recover
+    (inverse : ∀ row x y i, left row x = some (i, y) ↔ back row i y = some x)
+    {o : ExactOrigin} {d x y : ℕ} {t : Option (Fin K)} :
+    enter p rounds N root left o d t x = some y ↔
+      recover p rounds N root back o d t y = some x := by
+  cases h : focus p rounds N root o d with
+  | none => simp [enter, recover, h]
+  | some ctx =>
+    obtain ⟨f, owner⟩ := ctx
+    simp only [enter, recover, h, bind, Option.bind_some, Option.bind_eq_some_iff,
+      ite_eq_iff, Option.some.injEq, reduceCtorEq, and_false, or_false]
+    constructor
+    · rintro ⟨⟨j, z⟩, hsource, rfl, rfl⟩
+      exact (f.sourceEntry_eq_some_iff p rounds N owner left back inverse).mp hsource
+    · intro hback
+      exact ⟨(t, y), (f.sourceEntry_eq_some_iff p rounds N owner left back inverse).mpr hback,
+        rfl, rfl⟩
+
+private theorem recover_bound {o : ExactOrigin} {d x y : ℕ} {i : Option (Fin K)}
+    (h : recover p rounds N root back o d i y = some x) : d < o.stack.length := by
+  obtain ⟨ctx, hctx, _⟩ := Option.bind_eq_some_iff.mp h
+  exact focus_bound p rounds N root (by simp [hctx])
+
+private abbrev Motion :=
+  Tour ℕ TerminalTour.Node TerminalTour.Candidate (Option TerminalTour.Query) TerminalTour.Answer
+
+private noncomputable def step (t : Motion) : ℕ × Node K → Option (ℕ × Node K)
+  | (x, .motion k) => (t.step (x, k)).map (fun (y, a) => (y, .motion a))
+  | (_, .source _ []) => none
+  | (x, .source o (token :: older)) =>
+    (enter p rounds N root left o older.length token x).map (fun y => (y, atSource o older))
+
+private noncomputable def pre (t : Motion) (y : ℕ × Node K) : Candidate K → Option (ℕ × Node K)
+  | .motion i =>
+    match y.2 with
+    | .motion k => (t.pre (y.1, k) i).map (fun (x, b) => (x, .motion b))
+    | .source _ _ => none
+  | .entry i =>
+    (sourcePart y.2).bind fun (o, ts) =>
+      (recover p rounds N root back o ts.length i y.1).map (fun x => (x, .source o (i :: ts)))
+
+variable {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α)
+
+local notation "T" => TerminalTour.graph F a p rounds N root (fun _ => true)
+
+/-- The terminal graph preceded by checked source entries. Only the outer sources of
+complete recovery paths are marked, including the innermost source of an empty path. -/
+noncomputable def graph :
+    Tour ℕ (Node K) (Candidate K) (Query K) (Answer K) where
+  toControl := control T
+  step := step p rounds N root left T
+  pre := pre p rounds N root back T
+
+local notation "G" => graph p rounds N root left back F a
+local notation "LegalMotion" => TerminalTour.Legal p rounds N F.dIn root
+local notation "LegalSource" => Legal (K := K) p rounds N F.dIn root
+
+private theorem mem_motion_cands (k : TerminalTour.Node) (i : TerminalTour.Candidate) :
+    Candidate.motion i ∈ (G).cands (.motion k) ↔ i ∈ (T).cands k := by
+  cases k with
+  | source o =>
+    change Candidate.motion i ∈ (if o.stack.isEmpty then [] else indices K) ↔ i ∈ []
+    cases o.stack <;> simp [indices]
+  | arrived | complete => simp [graph, control, cands]
+
+private theorem mem_entry_atSource (o : ExactOrigin) (ts : List (Option (Fin K)))
+    (i : Option (Fin K)) : Candidate.entry i ∈ (G).cands (atSource o ts) ↔
+      ts.length < o.stack.length := by
+  cases ts with
+  | nil =>
+    change Candidate.entry i ∈ (if o.stack.isEmpty then [] else indices K) ↔ 0 < o.stack.length
+    cases o.stack <;> simp [mem_indices]
+  | cons j ts =>
+    change Candidate.entry i ∈ (if (j :: ts).length < o.stack.length then indices K else []) ↔ _
+    split <;> simp_all [mem_indices]
+
+private theorem legal_atSource {o : ExactOrigin} {ts : List (Option (Fin K))}
+    (ho : LegalMotion (.source o)) (ht : ts.length ≤ o.stack.length) :
+    LegalSource (atSource o ts) := by
+  cases ts with
+  | nil => exact ho
+  | cons i ts => exact ⟨ho, List.cons_ne_nil _ _, ht⟩
+
+private theorem sourcePart_legal {k : Node K} {o : ExactOrigin}
+    {ts : List (Option (Fin K))} (hk : LegalSource k) (hm : sourcePart k = some (o, ts)) :
+    k = atSource o ts ∧ LegalMotion (.source o) := by
+  cases k with
+  | motion k =>
+    cases k with
+    | source o' =>
+      cases hm
+      exact ⟨rfl, hk⟩
+    | arrived | complete => cases hm
+  | source o' ts' =>
+    cases hm
+    cases ts with
+    | nil => exact (hk.2.1 rfl).elim
+    | cons i ts => exact ⟨rfl, hk.1⟩
+
+private theorem step_motion {x y : ℕ} {k l : TerminalTour.Node}
+    (h : (T).step (x, k) = some (y, l)) : (G).step (x, .motion k) = some (y, .motion l) := by
+  change ((T).step (x, k)).map (fun (z, b) => (z, Node.motion b)) = _
+  rw [h]
+  rfl
+
+private theorem pre_motion {x y : ℕ} {k l : TerminalTour.Node} {i : TerminalTour.Candidate}
+    (h : (T).pre (y, k) i = some (x, l)) :
+    (G).pre (y, .motion k) (.motion i) = some (x, .motion l) := by
+  change ((T).pre (y, k) i).map (fun (z, b) => (z, Node.motion b)) = _
+  rw [h]
+  rfl
+
+variable (inverse : ∀ row x y i, left row x = some (i, y) ↔ back row i y = some x)
+
+include inverse in
+private theorem pre_spec {x y : ℕ} {k l : Node K} {i : Candidate K}
+    (hk : LegalSource k) (hi : i ∈ (G).cands k) (h : (G).pre (y, k) i = some (x, l)) :
+    LegalSource l ∧ (G).step (x, l) = some (y, k) ∧ (G).idx l = i := by
+  cases i with
+  | motion i =>
+    cases k with
+    | source o ts => cases h
+    | motion k =>
+      change ((T).pre (y, k) i).map (fun (z, b) => (z, Node.motion b)) = _ at h
+      obtain ⟨⟨z, b⟩, hback, he⟩ := Option.map_eq_some_iff.mp h
+      cases he
+      have hs := TerminalTour.graph_sound F a p rounds N root (fun _ => true)
+      have hi' := (mem_motion_cands p rounds N root left back F a k i).mp hi
+      change LegalMotion k at hk
+      obtain ⟨he, hidx⟩ := hs.step_eq (y := (y, k)) hk trivial hi' hback
+      exact ⟨(hs.pre_legal (y := (y, k)) hk trivial hi' hback).1,
+        step_motion p rounds N root left back F a he, congrArg Candidate.motion hidx⟩
+  | entry i =>
+    change (sourcePart k).bind (fun (o, ts) =>
+      (recover p rounds N root back o ts.length i y).map
+        (fun z => (z, Node.source o (i :: ts)))) = _ at h
+    obtain ⟨⟨o, ts⟩, ht, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨z, hz, he⟩ := Option.map_eq_some_iff.mp h
+    cases he
+    obtain ⟨rfl, ho⟩ := sourcePart_legal p rounds N root F hk ht
+    have hc := recover_bound p rounds N root back hz
+    refine ⟨⟨ho, List.cons_ne_nil _ _, Nat.succ_le_of_lt hc⟩, ?_, rfl⟩
+    have henter := (enter_eq_some_iff_recover p rounds N root left back inverse).mpr hz
+    change (enter p rounds N root left o ts.length i x).map (fun y => (y, atSource o ts)) = _
+    rw [henter]
+    rfl
+
+include inverse in
+private theorem step_spec {x y : ℕ} {k l : Node K}
+    (hk : LegalSource k) (h : (G).step (x, k) = some (y, l)) :
+    LegalSource l ∧ (G).idx k ∈ (G).cands l ∧ (G).pre (y, l) ((G).idx k) = some (x, k) := by
+  cases k with
+  | motion k =>
+    change ((T).step (x, k)).map (fun (z, b) => (z, Node.motion b)) = _ at h
+    obtain ⟨⟨z, b⟩, hstep, he⟩ := Option.map_eq_some_iff.mp h
+    cases he
+    have hs := TerminalTour.graph_sound F a p rounds N root (fun _ => true)
+    change LegalMotion k at hk
+    obtain ⟨hm, hback⟩ := hs.pre_eq (x := (x, k)) hk trivial hstep
+    exact ⟨(hs.step_legal (x := (x, k)) hk trivial hstep).1,
+      (mem_motion_cands p rounds N root left back F a b ((T).idx k)).mpr hm,
+      pre_motion p rounds N root left back F a hback⟩
+  | source o ts =>
+    cases ts with
+    | nil => cases h
+    | cons i ts =>
+      change (enter p rounds N root left o ts.length i x).map (fun z => (z, atSource o ts)) = _
+        at h
+      obtain ⟨z, hz, he⟩ := Option.map_eq_some_iff.mp h
+      cases he
+      have hback := (enter_eq_some_iff_recover p rounds N root left back inverse).mp hz
+      have hc := recover_bound p rounds N root back hback
+      refine ⟨legal_atSource p rounds N root F hk.1 hc.le,
+        (mem_entry_atSource p rounds N root left back F a o ts i).mpr hc, ?_⟩
+      change (sourcePart (atSource o ts)).bind (fun (q, ls) =>
+        (recover p rounds N root back q ls.length i y).map
+          (fun w => (w, Node.source q (i :: ls)))) = _
+      rw [sourcePart_atSource, Option.bind_some]
+      change (recover p rounds N root back o ts.length i y).map
+        (fun w => (w, Node.source o (i :: ts))) = _
+      rw [hback]
+      rfl
+
+include inverse in
+/-- Every checked source step and terminal motion step is undone by its recorded
+predecessor index. The sources are leaves of the resulting predecessor tree. -/
+theorem graph_sound : (G).Sound LegalSource (fun _ => True) where
+  step_eq hk _ hi h :=
+    let ⟨_, hr, hi'⟩ := pre_spec p rounds N root left back F a inverse hk hi h
+    ⟨hr, hi'⟩
+  pre_eq hk _ h := (step_spec p rounds N root left back F a inverse hk h).2
+  pre_legal hk _ hi h := ⟨(pre_spec p rounds N root left back F a inverse hk hi h).1, trivial⟩
+  step_legal hk _ h := ⟨(step_spec p rounds N root left back F a inverse hk h).1, trivial⟩
+  nodup k := by
+    have hs := TerminalTour.graph_sound F a p rounds N root (fun _ => true)
+    cases k with
+    | motion k =>
+      cases k with
+      | source o =>
+        change (if o.stack.isEmpty then [] else indices K).Nodup
+        split
+        · exact List.nodup_nil
+        · exact indices_nodup K
+      | arrived | complete =>
+        exact (hs.nodup _).map (fun _ _ h => Candidate.motion.inj h)
+    | source o ts =>
+      change (if ts.length < o.stack.length then indices K else []).Nodup
+      split
+      · exact indices_nodup K
+      · exact List.nodup_nil
+  mark_cands {k} h := by
+    cases k with
+    | motion k =>
+      cases k with
+      | source o =>
+        have he : o.stack.length = 0 := (beq_iff_eq.mp h).symm
+        have hn := List.length_eq_zero_iff.mp he
+        simp [graph, control, cands, hn]
+      | arrived | complete => cases h
+    | source o ts =>
+      have he : ts.length = o.stack.length := beq_iff_eq.mp h
+      simp [graph, control, cands, he]
+
+private theorem replay_length_le {frames : List TerminalFrame} {target : Context m}
+    (h : TerminalFrame.replay p rounds N root frames = some target) :
+    frames.length + (target.query.getD ⟨0, 0, 0⟩).budget ≤
+      (root.query.getD ⟨0, 0, 0⟩).budget := by
+  induction frames generalizing target with
+  | nil => cases h; simp
+  | cons f older ih =>
+    change TerminalFrame.replayStep p rounds N f
+      (TerminalFrame.replay p rounds N root older) = _ at h
+    obtain ⟨parent, hp, hn⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨call, hc, he⟩ := Option.bind_eq_some_iff.mp hn
+    cases he
+    have hh := ih hp
+    cases hr : parent.row with
+    | none => simp [TerminalFrame.read, TerminalFrame.owner, hr] at hc
+    | some row =>
+      obtain ⟨_, _, hd⟩ := TerminalFrame.read_spec p rounds N hr hc
+      have hpos : 0 < f.slack row.query := dyadicSlack_pos _ _
+      simp only [Context.query, hr, Option.map_some, Option.getD_some, Row.ofCall,
+        List.length_cons] at hh ⊢
+      omega
+
+private theorem origin_length_le {o : ExactOrigin} (ho : LegalMotion (.source o)) :
+    o.stack.length ≤ TerminalFrame.stackClock p rounds N root [] := by
+  obtain ⟨target, ht⟩ := TerminalTour.completion_replays p rounds N root ho
+  have hh := replay_length_le p rounds N root ht
+  change _ ≤ ((root.query.map KeptVisitInput.budget).getD 0)
+  cases h : root.query
+  · simpa only [h, Option.map_none, Option.getD_none] using (Nat.le_add_right ..).trans hh
+  · simpa only [h, Option.map_some, Option.getD_some] using (Nat.le_add_right ..).trans hh
+
+private theorem not_mem_motion_atSource (o : ExactOrigin) (ts : List (Option (Fin K)))
+    (i : TerminalTour.Candidate) : Candidate.motion i ∉ (G).cands (atSource o ts) := by
+  cases ts with
+  | nil =>
+    change Candidate.motion i ∉ (if o.stack.isEmpty then [] else indices K)
+    split <;> simp [indices]
+  | cons t ts =>
+    change Candidate.motion i ∉ (if (t :: ts).length < o.stack.length then indices K else [])
+    split <;> simp [indices]
+
+private theorem below_atSource (o : ExactOrigin) (ts : List (Option (Fin K))) (x : ℕ)
+    (ht : ts.length ≤ o.stack.length) :
+    (G).Below (o.stack.length - ts.length + 1) (x, atSource o ts) := by
+  generalize he : o.stack.length - ts.length = d
+  induction d using Nat.strong_induction_on generalizing ts x with
+  | ind d ih =>
+    refine Or.inr fun i hi ⟨y, k⟩ h => ?_
+    cases i with
+    | motion i =>
+      exact False.elim (not_mem_motion_atSource p rounds N root left back F a o ts i hi)
+    | entry i =>
+      change (sourcePart (atSource o ts)).bind (fun (b, us) =>
+        (recover p rounds N root back b us.length i x).map
+          (fun y => (y, Node.source b (i :: us)))) = _ at h
+      rw [sourcePart_atSource, Option.bind_some] at h
+      change (recover p rounds N root back o ts.length i x).map
+        (fun y => (y, Node.source o (i :: ts))) = _ at h
+      obtain ⟨z, hz, hh⟩ := Option.map_eq_some_iff.mp h
+      cases hh
+      have hc := recover_bound p rounds N root back hz
+      have hnext : (i :: ts).length ≤ o.stack.length := Nat.succ_le_of_lt hc
+      have hlt : o.stack.length - (i :: ts).length < d := by
+        simp only [List.length_cons]
+        omega
+      exact Tour.Below.mono (G) (ih _ hlt (i :: ts) y hnext rfl) (by omega)
+
+private theorem below_motion {k : TerminalTour.Node} {h x : ℕ}
+    (hk : LegalMotion k) (hb : (T).Below h (x, k)) :
+    (G).Below (h + TerminalFrame.stackClock p rounds N root []) (x, .motion k) := by
+  induction h generalizing x k with
+  | zero => exact hb.elim
+  | succ h ih =>
+    cases k with
+    | source o =>
+      have ho := origin_length_le p rounds N root F hk
+      apply Tour.Below.mono (G) (below_atSource p rounds N root left back F a o [] x (by simp))
+      simp only [List.length_nil, Nat.sub_zero]
+      omega
+    | arrived | complete =>
+      rw [Nat.succ_add]
+      refine Or.inr fun i hi ⟨y, b⟩ hpre => ?_
+      cases i with
+      | entry i => cases hpre
+      | motion i =>
+        change ((T).pre (x, _) i).map (fun (z, b) => (z, Node.motion b)) = _ at hpre
+        obtain ⟨⟨z, b'⟩, hback, he⟩ := Option.map_eq_some_iff.mp hpre
+        cases he
+        have hmem := (mem_motion_cands p rounds N root left back F a _ i).mp hi
+        have hs := TerminalTour.graph_sound F a p rounds N root (fun _ => true)
+        exact ih (hs.pre_legal (y := (x, _)) hk trivial hmem hback).1
+          ((hb.resolve_left (by intro hm; cases hm)) i hmem _ hback)
+
+/-- The added source steps consume a list whose length is bounded by the initial clock.
+The completion traversal uses the original bound plus at most that many source steps. -/
+theorem complete_below (x : ℕ) :
+    (G).Below (2 * TerminalFrame.stackClock p rounds N root [] + 3)
+      (x, .motion (.complete [])) := by
+  have hb := TerminalTour.complete_below F a p rounds N root (fun _ => true) x []
+  rw [show 2 * TerminalFrame.stackClock p rounds N root [] + 3 =
+      (TerminalFrame.stackClock p rounds N root [] + 3) +
+        TerminalFrame.stackClock p rounds N root [] by omega]
+  exact below_motion p rounds N root left back F a (k := .complete []) ⟨root, rfl⟩ hb
+
+/-- At a fully recovered path the mark is at its outer source. An empty path starts in
+the original motion node. -/
+theorem mark_atSource (o : ExactOrigin) (ts : List (Option (Fin K))) :
+    (G).mark (atSource o ts) = true ↔ ts.length = o.stack.length := by
+  simp [graph, control, mark, sourcePart_atSource]
+
+private theorem marked_atSource {k : Node K} (hLegal : LegalSource k) (hk : (G).mark k = true) :
+    ∃ o ts, k = atSource o ts ∧ ts.length = o.stack.length := by
+  by_cases hs : ∃ o ts, k = atSource o ts
+  · obtain ⟨o, ts, rfl⟩ := hs
+    exact ⟨o, ts, rfl, (mark_atSource p rounds N root left back F a _ _).mp hk⟩
+  · cases k with
+    | motion l =>
+      cases l with
+      | source o => exact False.elim (hs ⟨o, [], rfl⟩)
+      | arrived | complete => cases hk
+    | source o ts =>
+      cases ts with
+      | nil => exact False.elim (hLegal.2.1 rfl)
+      | cons i ts => exact False.elim (hs ⟨o, i :: ts, rfl⟩)
+
+include inverse in
+/-- The completion tally visits exactly the fully recovered sources that reach its target. -/
+theorem mem_complete_marks (forward : Bool) (y : ℕ) (u : ℕ × Node K) :
+    u ∈ (G).marks forward (2 * TerminalFrame.stackClock p rounds N root [] + 3)
+      (y, .motion (.complete [])) ↔
+      ∃ (x : ℕ) (o : ExactOrigin) (ts : List (Option (Fin K))),
+        u = (x, atSource o ts) ∧ LegalMotion (.source o) ∧ ts.length = o.stack.length ∧
+          (G).Reach (x, atSource o ts) (y, .motion (.complete [])) := by
+  have hs := graph_sound p rounds N root left back F a inverse
+  constructor
+  · intro hm
+    obtain ⟨hm, hk, _, hr⟩ := hs.mem_marks (x := u) (y := (y, .motion (.complete [])))
+      (show LegalSource (.motion (.complete [])) from ⟨root, rfl⟩) trivial hm
+    obtain ⟨o, ts, ht, hlen⟩ := marked_atSource p rounds N root left back F a hk hm
+    have ho := (sourcePart_legal p rounds N root F hk (by rw [ht, sourcePart_atSource])).2
+    have he : u = (u.1, atSource o ts) := Prod.ext rfl ht
+    exact ⟨u.1, o, ts, he, ho, hlen, he ▸ hr⟩
+  · rintro ⟨x, o, ts, rfl, ho, hlen, hr⟩
+    exact hs.mem_marks_of_reach (legal_atSource p rounds N root F ho hlen.le) trivial
+      ((mark_atSource p rounds N root left back F a o ts).mpr hlen) hr
+      (complete_below p rounds N root left back F a y)
+
+end SourceTour
+
 private def exactMode (m : ℕ) : Request K → Option Bool
   | .kept (.inr (.inr _)) => some false
   | .visit (.inr i) => if (DescriptorTerminal.kindAt m i).isNone then some true else none

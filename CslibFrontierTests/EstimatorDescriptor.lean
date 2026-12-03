@@ -1537,3 +1537,25 @@ example :
       (record.terminal.sourceFirstRead p 3 2 root).map (fun r => (r.clock, r.port)) =
         some (1, 0) ∧ record.terminal.pairedSourceCheck p 3 2 root 0 1 = true := by
   decide
+
+open ForwardTerminal Cslib.Complexity in
+-- A product source is marked at the original cursor, with the returned lower port
+-- as the predecessor index. An unrelated port cannot create a second marked source.
+example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α) :
+    let p : EstimatorParams := { params with walk := 0 }
+    let τ : RowTaskData 3 := { storedBin with kind := .score 2 }
+    let D : Desc 3 := { descriptor 3 0 0 with kind := .product, right := 1 }
+    let root : Context 3 := ⟨11, p.roof, some ⟨τ, env, ⟨3, 0, 0⟩⟩⟩
+    let o : ExactOrigin := ⟨[⟨0, D.toNat 2 2⟩], ⟨0, 0⟩⟩
+    let left (r : RowCallData 3) (x : ℕ) :=
+      if r.port = 0 ∧ x = 0 then some ((2 : Fin 3), 1) else none
+    let back (r : RowCallData 3) (i : Fin 3) (y : ℕ) :=
+      if r.port = 0 ∧ i = 2 ∧ y = 1 then some 0 else none
+    let t := SourceTour.graph p 3 2 root left back F a
+    let inner := SourceTour.atSource (K := 3) o []
+    let outer := SourceTour.atSource o [some 2]
+    t.pre (1, inner) (.entry (some 2)) = some (0, outer) ∧
+      t.pre (1, inner) (.entry (some 0)) = none ∧
+      t.step (0, outer) = some (1, inner) ∧
+      t.idx outer = .entry (some 2) ∧ t.mark outer = true ∧ t.mark inner = false := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
