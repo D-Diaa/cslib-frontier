@@ -1080,6 +1080,17 @@ theorem inverseProbeOffset_inSpace :
       cases h' : ScoreWordTour.checkOffset t i w <;> simp [eo, inverseProbeOffset, hw, h, h']
   · simp [eo, inverseProbeOffset, hw]
 
+/-- The expected guard bit or digit, using the waiting request and live word. Both
+callbacks leave the shared registers unchanged. -/
+@[expose] def inverseProbeCallback (t : ℕ) (waiting : Request κ ι)
+    (read : κ → S → ℕ → Dig) (tag : InverseProbeRequest) (s : ℕ × S) :
+    (Bool ⊕ Dig) × (ℕ × S) :=
+  let offset := inverseProbeOffset t waiting s.1
+  let value := match tag with
+    | .guard => Sum.inl offset.isSome
+    | .digit => offset.elim (.inl false) fun (origin, i) => .inr (read origin s.2 (t + 4 - i))
+  (value, s)
+
 private def inverseProbeAnswer (q : Request κ ι) (d : Dig) : Answer κ :=
   (inverseReadData q).bind fun (a, i, w, proposed) =>
     if d = proposed then some (.inr (.score a (.suffix i w))) else none
@@ -1719,10 +1730,7 @@ noncomputable abbrev encOtherInput (encP : Par ↪ List Bool) (encK : κ ↪ Lis
 
 private def callback (p : Par) (waiting : Request κ ι) (tag : InverseProbeRequest)
     (s : ℕ × S) : Bool ⊕ Dig :=
-  let offset := inverseProbeOffset (place p) waiting s.1
-  match tag with
-  | .guard => .inl offset.isSome
-  | .digit => offset.elim (.inl false) fun (b, i) => .inr (readAt p b s.2 (place p + 4 - i))
+  (inverseProbeCallback (place p) waiting (readAt p) tag s).1
 
 private def leafReply (p : Par) (waiting : Request κ ι) (q : Call κ ι) (s : ℕ × S) :
     (Answer κ ⊕ (Bool ⊕ Dig)) × (ℕ × S) :=
@@ -1774,10 +1782,15 @@ private theorem callback_inSpace :
     have hbase := fst (encPair encP encS) ed
     have hread := budget_comp_linear hdigit
       (budget_prod hbase.fst' (budget_prod (snd (encPair encP encS) ed) hbase.snd'))
-    exact budget_comp_linear
+    have h := budget_comp_linear
       (optionElimSnd (encE := encInverseProbeReply)
         (budget_const (.inl false)) (budget_sumInr hread))
       (budget_prod (budget_prod hx.fst' hx.snd'.snd'.snd') (budget_comp_linear hoff hx))
+    refine h.of_enc_eq ?_
+    rintro ⟨⟨p, q, s⟩, tag⟩
+    cases he : inverseProbeOffset (place p) q s.1 with
+    | none => simp [callback, inverseProbeCallback, he]
+    | some data => rcases data with ⟨origin, i⟩; simp [callback, inverseProbeCallback, he]
 
 include hplace hdigit hother in
 private theorem leafReply_inSpace :
@@ -1884,6 +1897,68 @@ theorem probe_charge (q : Request κ ι) (z : Bool) :
   omega
 
 
+/-- The procedure kind used for a pending inverse-read request. -/
+noncomputable def probeKind : (sys).κ := true
+
+/-- Dispatch a pending inverse read to the probe. -/
+theorem system_probe_kind (origin : κ) (i w : ℕ) (d : Dig) :
+    (sys).kind (.inr (.inl (.pre (.score origin (.pending i w d)) (.score .read)))) =
+      some (probeKind hplace hdigit hother hinit tally) := by
+  unfold system probeKind kind inverseReadData
+  rfl
+
+/-- A probe reads its request from the current frame and the precision parameters
+from the read-only input. -/
+theorem system_probe_parameters (q : Request κ ι) (waiting : List (sys).Frame) (a : α) :
+    (sys).par ((.inr (.inl q), waiting), a) = (init a, q) := by
+  unfold system
+  rfl
+
+/-- The guard is a leaf. It reconstructs the pending request from its immediate
+caller and reports whether the live state permits the read. -/
+theorem system_guard_leaf (q : Request κ ι) (waiting : List (sys).Frame)
+    (saved : Option (Σ k, ((sys).proc k).Z)) (a : α) (s : ℕ × S) :
+    (sys).kind (.inr (.inr .guard)) = none ∧
+      (sys).leaf ((((.inr (.inr .guard), (.inr (.inl q), saved) :: waiting), s), a)) =
+        (.inr (.inl (inverseProbeOffset (place (init a)) q s.1).isSome), s) := by
+  unfold system
+  exact ⟨rfl, rfl⟩
+
+/-- A saved probe requests either the live guard or the digit, with the same
+encoded frame allowance in both phases. -/
+theorem system_probe_saves (p : Par) (q : Request κ ι) :
+    let k := probeKind hplace hdigit hother hinit tally
+    ∀ {z : ((sys).proc k).Z} {req : Call κ ι},
+      ((sys).proc k).Saves (p, q) z req →
+      ∃ tag : InverseProbeRequest, req = .inr (.inr tag) ∧
+        ((sys).encFrame (.inr (.inl q), some ⟨k, z⟩)).length + 1 ≤
+          2 * (encCall encK encI (.inr (.inl q))).length + 7 := by
+  intro k z req hs
+  obtain ⟨tag, _, rfl⟩ := hs
+  exact ⟨tag, rfl, probe_charge hplace hdigit hother hinit tally q z⟩
+
+/-- Lift the raw inverse probe run into the tally dispatcher. The guard and
+digit callbacks use the caller's routed oracle. -/
+theorem system_probe_runsTo (p : Par) (q : Request κ ι) (s : ℕ × S)
+    (out : Answer κ × (ℕ × S))
+    (oracle : InverseProbeRequest → ℕ × S → (Bool ⊕ Dig) × (ℕ × S))
+    (routed : Call κ ι → ℕ × S → (Answer κ ⊕ (Bool ⊕ Dig)) × (ℕ × S))
+    (hroute : ∀ tag live, routed (.inr (.inr tag)) live = (oracle tag live).map Sum.inr id) :
+    let source := inverseProbe (encK := encK) (encI := encI)
+    let target := (sys).proc (probeKind hplace hdigit hother hinit tally)
+    source.raw.RunsTo q oracle (source.start q, none) s out →
+    target.RunsTo (p, q) routed (target.start (p, q), none) s (out.map Sum.inl id) := by
+  intro source target h
+  change probeController.RunsTo (p, q) routed (false, none) s _
+  unfold probeController
+  refine RawProc.RunsTo.mapAsk _ ?_
+  apply RawProc.RunsTo.mapAnswers
+  · exact h.comap (snd encP (encRequest κ ι encK encI))
+  · intro tag state
+    change probeReply (routed (.inr (.inr tag)) state).1 = some (oracle tag state).1 ∧ _
+    rw [hroute]
+    exact ⟨rfl, rfl⟩
+
 /-- A direct digit callback with a nonzero live word returns a negative guard, under any
 waiting stack. The rejection leaves the live word and cursor intact. -/
 theorem digit_leaf_rejects {a : α} (l : List (sys).Frame) {word : ℕ} (s : S) (hw : word ≠ 0) :
@@ -1892,7 +1967,7 @@ theorem digit_leaf_rejects {a : α} (l : List (sys).Frame) {word : ℕ} (s : S) 
   have he := inverseProbeOffset_ne_zero (place (init a)) q hw
   change (Sum.inr (α := Answer κ) (callback place readAt (init a) q .digit (word, s)),
     (word, s)) = _
-  rw [callback, he]
+  rw [callback, inverseProbeCallback, he]
   rfl
 
 /-- The guarded probe runs on the tally system's stack. Both callback requests are leaves
@@ -1922,17 +1997,10 @@ theorem probe_calls {a : α} {l : List (sys).Frame} {W : ℕ} (origin : κ) (i w
       (motion p) (place p) (readAt p) motionReply oracle origin i w d s rfl ?_).1
     intro b j hj
     change (callback place readAt p q .digit s, s) = _
-    rw [callback, hj]
+    rw [callback, inverseProbeCallback, hj]
     rfl
-  have hr : ((sys).proc true).RunsTo (p, q) routed (((sys).proc true).start (p, q), none) s
-      (.inl result.1, result.2) := by
-    change probeController.RunsTo (p, q) routed (false, none) s (.inl result.1, result.2)
-    unfold probeController
-    refine RawProc.RunsTo.mapAsk _ ?_
-    apply RawProc.RunsTo.mapAnswers
-    · exact horig.comap (snd encP (encRequest κ ι encK encI))
-    · intro tag state
-      exact ⟨rfl, rfl⟩
+  have hr := system_probe_runsTo hplace hdigit hother hinit tally p q s result oracle routed
+    (fun _ _ => rfl) horig
   have hentry : ((sys).encFrame (request, none)).length ≤ W := by
     have h := hprobe false
     have hf := probe_frame_charge hplace hdigit hother hinit tally q false
@@ -1957,28 +2025,30 @@ theorem probe_calls {a : α} {l : List (sys).Frame} {W : ℕ} (origin : κ) (i w
 /-- The pending inverse read's two edges share one place budget. The tally pays for its own
 frame and reserves the carried request length, using the structural terms and the `D * i`
 credit between places `t + 4` and `j = t + 4 - i`. The probe pays for the actual saved frame
-from that carried length and seven more bits, leaving the full `D * j` for the digit reader. -/
+from that carried length and seven more bits. The reader can implement the score separately
+and receives the full `D * j` allowance. -/
 theorem inverse_read_charges [DecidableEq ι] (cap : Par → ℕ) (P : Par → κ → Prop)
+    (score : Par → κ → S → ℕ → Dig)
     (target : Par → κ)
     (hcap : ComputableInSpace cap encP encNat fun p => (encP p).length)
     (htarget : ComputableInSpace target encP encK fun p => (encP p).length)
     (hview : ComputableInSpace
-      (fun (p, f, o) => (tour (motion p) (place p) (readAt p)).act (cap p) f o)
+      (fun (p, f, o) => (tour (motion p) (place p) (score p)).act (cap p) f o)
       (Tour.encViewInput encP (encFrame encK encI) (encAnswer encK))
       (Tour.encViewOutput (encFrame encK encI) (encRequest κ ι encK encI) (encAnswer encK))
       fun x => (Tour.encViewInput encP (encFrame encK encI) (encAnswer encK) x).length)
     {p : Par} {origin : κ} {word i D : ℕ} {q : Request κ ι}
     {f : Tour.Frame (Node κ) (Candidate ι)}
-    (hs : (tour (motion p) (place p) (readAt p)).toControl.Saves
+    (hs : (tour (motion p) (place p) (score p)).toControl.Saves
       (Legal (motion p) (place p) (P p)) (cap p) f q)
     (hd : inverseProbeOffset (place p) q word = some (origin, i)) (hD : 660 ≤ D) :
-    let tally := tallyProc motion readAt place cap P target hcap htarget hview
+    let tally := tallyProc motion score place cap P target hcap htarget hview
     let stackSystem :=
       system (encS := encS) hplace hdigit hother init hinit tally
     let request : Call κ ι := .inr (.inl q)
     let carry := 2 * (encCall encK encI request).length + 7
     let j := place p + 4 - i
-    let z := tallyState motion readAt place cap P target hcap htarget hview f
+    let z := tallyState motion score place cap P target hcap htarget hview f
     word = 0 ∧
       (stackSystem.encFrame (tallyFrame hplace hdigit hother hinit tally z)).length + 1 +
           (D * j + carry) ≤
@@ -1989,7 +2059,7 @@ theorem inverse_read_charges [DecidableEq ι] (cap : Par → ℕ) (P : Par → �
   intro k system' request carry j z
   have hoff : digitOffset (motion p) (place p) q word = some (origin, i) :=
     digitOffset_of_inverseProbeOffset _ _ hd
-  obtain ⟨hw, hlen⟩ := digitOffset_saves (motion p) (place p) (readAt p) encK encI hs hoff
+  obtain ⟨hw, hlen⟩ := digitOffset_saves (motion p) (place p) (score p) encK encI hs hoff
   have hi : i ≤ place p + 4 := by
     unfold digitOffset at hoff
     split at hoff

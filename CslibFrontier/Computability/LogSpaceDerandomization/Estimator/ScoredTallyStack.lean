@@ -1,0 +1,396 @@
+/-
+Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Christian Reitwiessner
+-/
+
+module
+-- upstream: candidate
+
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ScoreStack
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
+
+/-!
+# Run the inverse probe with a native retained-score callback
+
+The original tally dispatcher supplies the probe and the restoring guard.
+Its digit request enters the shared-stack score controller and keeps the
+rest of its place budget. The row evaluator supplies the ordinary row calls.
+-/
+
+public section
+
+noncomputable section
+
+namespace Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal.ContributionStack.ScoreStack
+
+open Cslib.StreamArithmetic Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
+open ScoreTerminalTour (InverseProbeRequest inverseProbeCallback)
+open ScoreTerminalTour.RoutedTally (encParams encOtherInput)
+
+variable {α TPar RPar S φ β : Type} {encA : α ↪ List Bool} {encT : TPar ↪ List Bool}
+  {encR : RPar ↪ List Bool} {encS : S ↪ List Bool} {e : NumExpr RowOutputInput}
+  {m K capacity : ℕ}
+
+local notation "ScoreQuery" k:arg =>
+    ScoreTerminalTour.Request (SourceTour.Node k) (SourceTour.Candidate k)
+
+variable (place : TPar → ℕ)
+  (hplace : ComputableInSpace place encT encNat fun p => (encT p).length)
+  (other : TPar × ScoreQuery K × (ℕ × S) →
+    ScoreTerminalTour.Answer (SourceTour.Node K) × (ℕ × S))
+  (hother : ComputableInSpace other
+    (encOtherInput encT (SourceTour.encNode K) (SourceTour.encCandidate K) encS)
+    (encPair (SourceTour.encScoredAnswer K) (encPair encNat encS))
+    fun x => (encOtherInput encT (SourceTour.encNode K) (SourceTour.encCandidate K) encS
+      x).length)
+  (init : α → TPar) (hinit : ComputableInSpace init encA encT fun a => (encA a).length.log2)
+  (tally : RawProc encT (SourceTour.encScoredQuery K)
+    (SourceTour.encScoredAnswer K) (SourceTour.encScoredAnswer K))
+  (row : ProcSystem encA encR (RowOutputStack.encRequest e capacity)
+    (OrdinalStack.encReply capacity) encS)
+  (walk N : ℕ) (classify : RowAccessClass) (θ : ℝ) (b precision : ℕ)
+  (rowContext : RPar → Context m)
+  (hcontext : ComputableInSpace rowContext encR encContext fun r => (encR r).length)
+
+local notation "otherLeaf" => fun p q s => other (p, q, s)
+
+include hother in
+private theorem otherLeaf_space :
+    ComputableInSpace (fun x => (otherLeaf) x.1 x.2.1 x.2.2)
+      (encOtherInput encT (SourceTour.encNode K) (SourceTour.encCandidate K) encS)
+      (encPair (SourceTour.encScoredAnswer K) (encPair encNat encS))
+      fun x => (encOtherInput encT (SourceTour.encNode K) (SourceTour.encCandidate K) encS
+        x).length :=
+  hother
+
+local notation "zeroRead" => fun _ _ _ _ => zeroDig
+
+local notation "base" =>
+  ScoreTerminalTour.RoutedTally.system (readAt := zeroRead)
+    (other := otherLeaf) hplace (budget_const zeroDig) (otherLeaf_space other hother)
+    init hinit tally
+
+include hplace in
+private theorem replayPlace_space :
+    ComputableInSpace (fun x : TPar × ScoreQuery K => place x.1)
+      (encParams encT (SourceTour.encNode K) (SourceTour.encCandidate K)) encNat
+      fun x => (encParams encT (SourceTour.encNode K) (SourceTour.encCandidate K) x).length :=
+  budget_comp_linear hplace (fst encT (SourceTour.encScoredQuery K))
+
+local notation "joined" => system base row walk N classify θ b precision
+  rowContext (fun x => place (Prod.fst x)) (hcontext) (replayPlace_space (K := K) place hplace)
+
+include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
+/-- The scored tally uses the usual tour dispatcher and runs its inverse digit
+callback on the row evaluator's common stack. -/
+def scoredSystem :
+    ProcSystem encA
+      (encParameters K (encParams encT (SourceTour.encNode K) (SourceTour.encCandidate K)) encR)
+      (encRequest e K capacity) (encReply K capacity) (encPair encNat encS) := joined
+
+local notation "assembled" =>
+  scoredSystem place hplace other hother init hinit tally row walk N classify θ b precision
+    rowContext hcontext
+
+include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
+/-- The encoded allowance of a suspended probe on the common stack. It includes
+the carried request and the extra space for the common dispatcher tag. -/
+def probeAllowance (q : ScoreQuery K) : ℕ :=
+  2 * (encTourCall K (.inr (.inl q))).length + 7 + (2 * Nat.card (joined).κ + 2)
+
+local notation "baseProbe" =>
+  ScoreTerminalTour.RoutedTally.probeKind (readAt := zeroRead) (other := otherLeaf)
+    hplace (budget_const zeroDig) (otherLeaf_space other hother) hinit tally
+
+local notation "sharedProbe" =>
+  tourKind base row walk N classify θ b precision rowContext (fun x => place (Prod.fst x))
+    hcontext (replayPlace_space (K := K) place hplace) baseProbe
+
+include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
+private theorem probeParameters (q : ScoreQuery K) (waiting : List (joined).Frame) (a : α) :
+    ((joined).par ((.inl (.inr (.inl q)), waiting), a)).1 = (init a, q) := by
+  rw [system_tour_parameters, ScoreTerminalTour.RoutedTally.system_probe_parameters]
+
+include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
+private theorem probeSaved (q : ScoreQuery K) (waiting : List (joined).Frame) (a : α)
+    (child : StackRequest e K capacity) :
+    let query : TourCall K := .inr (.inl q)
+    let params := (joined).par ((.inl query, waiting), a)
+    let probe := (joined).proc sharedProbe
+    ∀ {z : probe.Z}, probe.Saves params z child →
+      ∃ sub : InverseProbeRequest, child = .inl (.inr (.inr sub)) ∧
+        ((joined).encFrame (.inl query, some ⟨sharedProbe, z⟩)).length + 1 ≤
+          probeAllowance place hplace other hother init hinit tally row walk N classify θ b
+            precision rowContext hcontext q := by
+  intro query params probe z hs
+  obtain ⟨r, frame, rfl, hs', hframe⟩ := system_tour_saves base row walk N classify θ b
+    precision rowContext (fun x => place (Prod.fst x)) hcontext
+    (replayPlace_space (K := K) place hplace)
+    waiting a query baseProbe child hs
+  change ((base).proc baseProbe).Saves params.1 frame r at hs'
+  rw [probeParameters place hplace other hother init hinit tally row walk N classify θ b precision
+    rowContext hcontext q waiting a] at hs'
+  obtain ⟨sub, rfl, hbaseLen⟩ := ScoreTerminalTour.RoutedTally.system_probe_saves
+    (readAt := zeroRead) (other := otherLeaf) hplace (budget_const zeroDig)
+    (otherLeaf_space other hother) hinit tally (init a) q hs'
+  refine ⟨sub, rfl, ?_⟩
+  rw [hframe]
+  have hlen := tourFrame_length_le base row walk N classify θ b precision rowContext
+    (fun x => place (Prod.fst x)) hcontext
+    (replayPlace_space (K := K) place hplace) query baseProbe frame
+  have hcarry : ((base).encFrame (query, some ⟨baseProbe, frame⟩)).length + 1 ≤
+      2 * (encTourCall K query).length + 7 := hbaseLen
+  let extra := 2 * Nat.card (joined).κ + 2
+  calc
+    _ ≤ ((base).encFrame (query, some ⟨baseProbe, frame⟩)).length + extra + 1 :=
+      Nat.add_le_add_right hlen 1
+    _ = ((base).encFrame (query, some ⟨baseProbe, frame⟩)).length + 1 + extra :=
+      Nat.add_right_comm _ _ _
+    _ ≤ 2 * (encTourCall K query).length + 7 + extra := Nat.add_le_add_right hcarry _
+    _ = _ := rfl
+
+include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
+/-- The scored evaluator's probe guard checks the live word at the waiting request
+and restores the shared registers. -/
+theorem scoredSystem_guard_leaf (q : ScoreQuery K) (waiting : List (assembled).Frame)
+    (saved : Option (Σ k, ((assembled).proc k).Z)) (a : α) (s : ℕ × S) :
+    let guard : StackRequest e K capacity := .inl (.inr (.inr .guard))
+    (assembled).kind guard = none ∧
+      (assembled).leaf (((guard, (.inl (.inr (.inl q)), saved) :: waiting), s), a) =
+        (.inl (.inr (.inl (ScoreTerminalTour.inverseProbeOffset
+          (place (init a)) q s.1).isSome)), s) := by
+  intro guard
+  unfold scoredSystem at *
+  have hguard := ScoreTerminalTour.RoutedTally.system_guard_leaf
+    (readAt := zeroRead) (other := otherLeaf) hplace (budget_const zeroDig)
+    (otherLeaf_space other hother) hinit tally q
+    (tourWaiting base row walk N classify θ b precision rowContext
+      (fun x => place (Prod.fst x)) hcontext (replayPlace_space (K := K) place hplace) waiting)
+    none a s
+  constructor
+  · have hne : (Sum.inr (.inr .guard) : TourCall K) ≠ digitCall := by
+      intro h
+      unfold digitCall at h
+      cases h
+    change (joined).kind (.inl (.inr (.inr .guard))) = none
+    rw [system_tour_kind _ _ _ _ _ _ _ _ _ _ _ _ _ hne, hguard.1]
+    rfl
+  · change (joined).leaf
+      ((((.inl (.inr (.inr .guard)), (.inl (.inr (.inl q)), saved) :: waiting), s), a)) = _
+    rw [system_tour_leaf, tourWaiting_cons, hguard.2]
+    rfl
+
+include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
+/-- Execute one pending inverse-read probe on the common evaluator. The guard
+runs as a native leaf and the digit callback receives its own budget intact.
+The final reply is the scored traversal's inverse reply. -/
+theorem scoredSystem_probe_calls
+    (motion : Tour S (SourceTour.Node K) (SourceTour.Candidate K) φ β)
+    (motionReply : φ → S → β × S) (read : SourceTour.Node K → S → ℕ → Dig)
+    (origin : SourceTour.Node K) (i w : ℕ) (d : Dig) (a : α) (s : ℕ × S)
+    (waiting : List (assembled).Frame) (digitFuel W : ℕ)
+    (hstate : (encPair encNat encS s).length ≤ W)
+    (hentryGuard : ((assembled).encFrame (.inl (.inr (.inr .guard)), none)).length ≤ W) :
+    let q : ScoreQuery K := .pre (.score origin (.pending i w d)) (.score .read)
+    let request : StackRequest e K capacity := .inl (.inr (.inl q))
+    let t := place (init a)
+    let result := ScoreTerminalTour.reply motion t read motionReply q s
+    let allowance := probeAllowance place hplace other hother init hinit tally row walk N
+      classify θ b precision rowContext hcontext q
+    ((assembled).encFrame (request, none)).length ≤ W →
+    allowance + digitFuel ≤ W →
+    (∀ saved : Option (Σ k, ((assembled).proc k).Z),
+      Calls (assembled).body (assembled).encFrame (encPair encNat encS) a W
+        ((request, saved) :: waiting) ((((.inl digitCall), none), none), s)
+        digitFuel (.inl (.inr (inverseProbeCallback t q read .digit s).1), s)) →
+    Calls (assembled).body (assembled).encFrame (encPair encNat encS) a W waiting
+      (((request, none), none), s) (allowance + digitFuel) (.inl (.inl result.1), result.2) := by
+  intro q request t result allowance hentry hW hdigit
+  unfold scoredSystem at *
+  let originProc := ScoreTerminalTour.inverseProbe
+    (encK := SourceTour.encNode K) (encI := SourceTour.encCandidate K)
+  let query : TourCall K := .inr (.inl q)
+  let evaluator := joined
+  let callback := inverseProbeCallback t q read
+  let baseOracle : TourCall K → ℕ × S →
+      (ScoreTerminalTour.Answer (SourceTour.Node K) ⊕ (Bool ⊕ Dig)) × (ℕ × S) :=
+    fun r live => match r with
+      | .inr (.inr tag) => (callback tag live).map Sum.inr id
+      | _ => (.inl none, live)
+  let oracle : StackRequest e K capacity → ℕ × S →
+      ((ScoreTerminalTour.Answer (SourceTour.Node K) ⊕ (Bool ⊕ Dig)) ⊕
+        OrdinalStack.Reply capacity) × (ℕ × S) :=
+    fun r live => match r with
+      | .inl r => (baseOracle r live).map Sum.inl id
+      | .inr _ => (.inr (.inl false), live)
+  have hsemantic : originProc.raw.RunsTo q callback (originProc.start q, none) s result := by
+    refine (ScoreTerminalTour.inverseProbe_runsTo motion t read motionReply callback
+      origin i w d s rfl ?_).1
+    intro k j hj
+    change (Option.elim (ScoreTerminalTour.inverseProbeOffset t q s.1) (Sum.inl (β := Dig) false)
+      (fun (u, n) => Sum.inr (α := Bool) (read u s.2 (t + 4 - n))), s) = _
+    rw [hj]
+    rfl
+  let baseTag := baseProbe
+  let tag := sharedProbe
+  let params := evaluator.par ((request, waiting), a)
+  have hparams : params.1 = (init a, q) :=
+    probeParameters place hplace other hother init hinit tally row walk N classify θ b precision
+      rowContext hcontext q waiting a
+  have hbase := ScoreTerminalTour.RoutedTally.system_probe_runsTo
+    (readAt := zeroRead) (other := otherLeaf) hplace (budget_const zeroDig)
+    (otherLeaf_space other hother) hinit tally (init a) q s result callback baseOracle
+    (fun _ _ => rfl) hsemantic
+  have hrun := system_tour_runsTo base row walk N classify θ b precision rowContext
+    (fun x => place (Prod.fst x)) hcontext (replayPlace_space (K := K) place hplace)
+    waiting a query baseTag s (result.map Sum.inl id) baseOracle oracle (fun _ _ => rfl)
+    (by rw [hparams]; exact hbase)
+  have hkind : evaluator.kind request = some tag := by
+    change (joined).kind (.inl query) = _
+    have hne : query ≠ digitCall := by intro h; unfold query digitCall at h; cases h
+    rw [system_tour_kind _ _ _ _ _ _ _ _ _ _ _ _ query hne]
+    rw [ScoreTerminalTour.RoutedTally.system_probe_kind]
+    rfl
+  have hsaves (z : (evaluator.proc tag).Z) (child : StackRequest e K capacity)
+      (hs : (evaluator.proc tag).Saves params z child) :
+      ∃ sub : InverseProbeRequest, child = .inl (.inr (.inr sub)) ∧
+        (evaluator.encFrame (request, some ⟨tag, z⟩)).length + 1 ≤ allowance := by
+    exact probeSaved place hplace other hother init hinit tally row walk N classify θ b precision
+      rowContext hcontext q waiting a child hs
+  apply evaluator.calls_raw (Inv := (· = s)) (oracle := oracle) (AnswerOk := fun _ => True)
+    hkind rfl hrun hentry ?_ (fun _ he => he ▸ hstate) ?_ rfl trivial
+  · intro z child hs
+    obtain ⟨_, _, hcost⟩ := hsaves z child hs
+    omega
+  · intro z child live hs hrest
+    subst live
+    obtain ⟨sub, rfl, hcost⟩ := hsaves z child hs
+    cases sub with
+    | guard =>
+      obtain ⟨hk, hleaf⟩ := scoredSystem_guard_leaf place hplace other hother init hinit tally
+        row walk N classify θ b precision rowContext hcontext q waiting (some ⟨tag, z⟩) a s
+      refine ⟨rfl, 0, by omega, ?_⟩
+      change Calls evaluator.body evaluator.encFrame (encPair encNat encS) a W
+        ((request, some ⟨tag, z⟩) :: waiting) (((.inl (.inr (.inr .guard)), none), none), s) 0
+        (.inl (.inr (.inl (ScoreTerminalTour.inverseProbeOffset t q s.1).isSome)), s)
+      rw [← hleaf]
+      exact evaluator.calls_leaf hk hentryGuard hstate
+    | digit =>
+      refine ⟨rfl, digitFuel, by omega, ?_⟩
+      change Calls (joined).body (joined).encFrame (encPair encNat encS) a W
+        ((request, some ⟨tag, z⟩) :: waiting) (((.inl digitCall, none), none), s)
+        digitFuel (.inl (.inr (inverseProbeCallback t q read .digit s).1), s)
+      exact hdigit (some ⟨tag, z⟩)
+
+include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
+/-- The scored tally's suspended frame on the common evaluator. -/
+def scoredTallyFrame (z : tally.Z) : (assembled).Frame :=
+  embedTourFrame base row walk N classify θ b precision rowContext (fun x => place x.1) hcontext
+    (replayPlace_space (K := K) place hplace)
+    (ScoreTerminalTour.RoutedTally.tallyFrame (readAt := zeroRead) (other := otherLeaf)
+      hplace (budget_const zeroDig) (otherLeaf_space other hother) hinit tally z)
+
+include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
+/-- A suspended inverse probe on the common evaluator. -/
+def scoredProbeFrame (q : ScoreQuery K) (phase : Bool) : (assembled).Frame :=
+  embedTourFrame base row walk N classify θ b precision rowContext (fun x => place x.1) hcontext
+    (replayPlace_space (K := K) place hplace)
+    (ScoreTerminalTour.RoutedTally.probeFrame (readAt := zeroRead) (other := otherLeaf)
+      hplace (budget_const zeroDig) (otherLeaf_space other hother) hinit tally q phase)
+
+section InverseCharge
+
+variable
+  (motionFamily : TPar → Tour S (SourceTour.Node K) (SourceTour.Candidate K) φ β)
+  (score : TPar → SourceTour.Node K → S → ℕ → Dig)
+  (cap : TPar → ℕ) (valid : TPar → SourceTour.Node K → Prop)
+  (target : TPar → SourceTour.Node K)
+  (hcap : ComputableInSpace cap encT encNat fun p => (encT p).length)
+  (htarget : ComputableInSpace target encT (SourceTour.encNode K) fun p => (encT p).length)
+
+local notation "scoreFrame" k:arg =>
+  ScoreTerminalTour.encFrame (SourceTour.encNode k) (SourceTour.encCandidate k)
+
+local notation "scoreViewInput" et:arg k:arg =>
+  Tour.encViewInput et (scoreFrame k) (SourceTour.encScoredAnswer k)
+
+local notation "nativeTally" hv:arg =>
+  ScoreTerminalTour.tallyProc motionFamily score place cap valid target hcap htarget hv
+
+local notation "nativeBase" hv:arg =>
+  ScoreTerminalTour.RoutedTally.system (readAt := zeroRead) (other := otherLeaf)
+    hplace (budget_const zeroDig) (otherLeaf_space other hother) init hinit (nativeTally hv)
+
+local notation "nativeStack" hv:arg =>
+  scoredSystem place hplace other hother init hinit (nativeTally hv) row walk N classify θ b
+    precision rowContext hcontext
+
+include hplace hother init hinit row walk N classify θ b precision rowContext hcontext
+  hcap htarget in
+/-- Both suspended frames on the common stack are paid for by the relative
+offset and the carried probe request. The digit procedure keeps the full
+absolute-place budget and any additional structural allowance. -/
+theorem scoredSystem_inverse_read_charges
+    (hview : ComputableInSpace
+      (fun (p, f, o) =>
+        (ScoreTerminalTour.tour (motionFamily p) (place p) (score p)).act (cap p) f o)
+      (scoreViewInput encT K)
+      (Tour.encViewOutput (scoreFrame K)
+        (SourceTour.encScoredQuery K) (SourceTour.encScoredAnswer K))
+      fun x => ((scoreViewInput encT K) x).length)
+    (extra : ℕ)
+    {p : TPar} {origin : SourceTour.Node K} {word i D : ℕ}
+    {q : ScoreQuery K}
+    {f : Tour.Frame (ScoreTerminalTour.Node (SourceTour.Node K))
+      (ScoreTerminalTour.Candidate (SourceTour.Candidate K))}
+    (hs : (ScoreTerminalTour.tour (motionFamily p) (place p) (score p)).toControl.Saves
+      (ScoreTerminalTour.Legal (motionFamily p) (place p) (valid p)) (cap p) f q)
+    (hd : ScoreTerminalTour.inverseProbeOffset (place p) q word = some (origin, i))
+    (hD : 660 ≤ D) :
+    let z := ScoreTerminalTour.tallyState motionFamily score place cap valid target
+      hcap htarget hview f
+    let tf := scoredTallyFrame place hplace other hother init hinit (nativeTally hview)
+      row walk N classify θ b precision rowContext hcontext z
+    let pf := scoredProbeFrame place hplace other hother init hinit (nativeTally hview)
+      row walk N classify θ b precision rowContext hcontext q true
+    let j := place p + 4 - i
+    let probeFuel := probeAllowance place hplace other hother init hinit (nativeTally hview)
+      row walk N classify θ b precision rowContext hcontext q
+    let overhead := 2 * Nat.card (nativeStack hview).κ + 2
+    word = 0 ∧
+      ((nativeStack hview).encFrame tf).length + 1 + (probeFuel + (D * j + extra)) ≤
+        D * (place p + 4) + (678 + 48 * (SourceTour.encNode K origin).length +
+          36 * Nat.card Dig + 8 * (encNat (cap p + 1)).length) + 2 * overhead + extra ∧
+      ((nativeStack hview).encFrame pf).length + 1 + (D * j + extra) ≤
+        probeFuel + (D * j + extra) := by
+  intro z tf pf j probeFuel overhead
+  let carry := 2 * (encTourCall K (.inr (.inl q))).length + 7
+  have hc : probeFuel = carry + overhead := rfl
+  obtain ⟨hw, ht, hp⟩ := ScoreTerminalTour.RoutedTally.inverse_read_charges
+    (motion := motionFamily) (readAt := zeroRead) (other := otherLeaf)
+    hplace (budget_const zeroDig) (otherLeaf_space other hother) (init := init) hinit
+    cap valid score target hcap htarget hview hs hd hD
+  let baseTf := ScoreTerminalTour.RoutedTally.tallyFrame (readAt := zeroRead) (other := otherLeaf)
+    hplace (budget_const zeroDig) (otherLeaf_space other hother) hinit (nativeTally hview) z
+  let basePf := ScoreTerminalTour.RoutedTally.probeFrame (readAt := zeroRead) (other := otherLeaf)
+    hplace (budget_const zeroDig) (otherLeaf_space other hother) hinit (nativeTally hview) q true
+  have ht' : ((nativeStack hview).encFrame tf).length ≤
+      ((nativeBase hview).encFrame baseTf).length + overhead :=
+    embedTourFrame_length_le (nativeBase hview) row walk N classify θ b precision rowContext
+      (fun x => place (Prod.fst x)) hcontext (replayPlace_space (K := K) place hplace) baseTf
+  have hp' : ((nativeStack hview).encFrame pf).length ≤
+      ((nativeBase hview).encFrame basePf).length + overhead :=
+    embedTourFrame_length_le (nativeBase hview) row walk N classify θ b precision rowContext
+      (fun x => place (Prod.fst x)) hcontext (replayPlace_space (K := K) place hplace) basePf
+  change ((nativeBase hview).encFrame baseTf).length + 1 + (D * j + carry) ≤
+    D * (place p + 4) + (678 + 48 * (SourceTour.encNode K origin).length + 36 * Nat.card Dig +
+      8 * (encNat (cap p + 1)).length) at ht
+  change ((nativeBase hview).encFrame basePf).length + 1 + D * j ≤ D * j + carry at hp
+  refine ⟨hw, ?_, ?_⟩ <;> omega
+
+end InverseCharge
+
+end Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal.ContributionStack.ScoreStack
+
+end

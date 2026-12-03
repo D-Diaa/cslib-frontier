@@ -68,7 +68,7 @@ variable
     (OrdinalStack.encReply capacity) encS)
 
 /-- Enter the inverse probe's existing digit callback as a procedure. -/
-def digitCall : TourCall K := .inr (.inr .digit)
+@[expose] def digitCall : TourCall K := .inr (.inr .digit)
 
 private def isDigitCall : TourCall K → Bool
   | .inr (.inr .digit) => true
@@ -422,22 +422,52 @@ def tourKind (k : tally.κ) : (sys).κ := by
   unfold system
   exact .inl k
 
-/-- Only the probe's digit callback is intercepted. Other tour procedure entries
-dispatch to their original kind. -/
-theorem system_tour_kind (q : TourCall K) (k : tally.κ) (hne : q ≠ digitCall)
-    (hk : tally.kind q = some k) :
-    (sys).kind (.inl q) =
-      some (tourKind tally row walk N classify θ b precision rowContext place hcontext hplace k) :=
-  by
-    have h : isDigitCall q = false := by
-      rcases q with u | q | tag
-      · rfl
-      · rfl
-      · cases tag with
-        | guard => rfl
-        | digit => exact (hne rfl).elim
-    unfold system stackKind tourKind
-    simp [h, hk, id]
+/-- Only the probe's digit callback is intercepted. Other tour entries retain
+their procedure or leaf dispatch. -/
+theorem system_tour_kind (q : TourCall K) (hne : q ≠ digitCall) :
+    (sys).kind (.inl q) = (tally.kind q).map
+      (tourKind tally row walk N classify θ b precision rowContext place hcontext hplace) := by
+  have h : isDigitCall q = false := by
+    rcases q with u | q | tag
+    · rfl
+    · rfl
+    · cases tag with
+      | guard => rfl
+      | digit => exact (hne rfl).elim
+  unfold system stackKind tourKind
+  simp [h, id]
+
+/-- Replay the tour calls in the common stack, omitting row and live-word guard
+entries and initializing each projected saved state to empty. -/
+def tourWaiting (waiting : List (sys).Frame) : List tally.Frame :=
+  waiting.filterMap fun f => (tourPart f.1).map (fun q => (q, none))
+
+/-- A suspended tour call is the immediate caller in the projected tour trace. -/
+theorem tourWaiting_cons (q : TourCall K) (frame : Option (Σ k, ((sys).proc k).Z))
+    (waiting : List (sys).Frame) :
+    tourWaiting tally row walk N classify θ b precision rowContext place hcontext hplace
+        ((.inl q, frame) :: waiting) =
+      (q, none) :: tourWaiting tally row walk N classify θ b precision rowContext place
+        hcontext hplace waiting := by
+  unfold tourWaiting
+  rfl
+
+/-- At a tour entry the underlying evaluator reads the projected waiting trace. -/
+theorem system_tour_parameters (q : TourCall K) (waiting : List (sys).Frame) (a : α) :
+    ((sys).par ((.inl q, waiting), a)).1 = tally.par ((q,
+      tourWaiting tally row walk N classify θ b precision rowContext place hcontext hplace
+        waiting), a) := by
+  unfold system parameters tallyTrace tourWaiting
+  rfl
+
+/-- The existing tour leaf runs in the projected tour trace with the same shared state. -/
+theorem system_tour_leaf (q : TourCall K) (waiting : List (sys).Frame) (a : α)
+    (s : ℕ × S) :
+    (sys).leaf ((((.inl q, waiting), s), a)) =
+      (tally.leaf (((q, tourWaiting tally row walk N classify θ b precision rowContext place
+        hcontext hplace waiting), s), a)).map Sum.inl id := by
+  unfold system stackLeaf tallyTrace tourWaiting
+  rfl
 
 /-- Lift a raw tally or probe run to the common stack. This lets the probe's restoring
 digit oracle be discharged by the native digit entry. -/
@@ -466,10 +496,32 @@ theorem system_tour_runsTo (waiting : List (sys).Frame) (a : α) (q : TourCall K
     rw [hroute]
     exact ⟨rfl, rfl⟩
 
-/-- A suspended tally or probe keeps its local state when embedded in the common stack. -/
-def tourFrame (q : TourCall K) (k : tally.κ) (z : (tally.proc k).Z) : (sys).Frame := by
+/-- Embed the request and its optional local tour state on the common stack. -/
+def embedTourFrame (frame : tally.Frame) : (sys).Frame := by
   unfold system
-  exact (.inl q, some ⟨.inl k, z⟩)
+  exact (.inl frame.1, frame.2.map fun ⟨k, z⟩ => ⟨.inl k, z⟩)
+
+/-- A suspended tally or probe keeps its local state when embedded on the common stack. -/
+def tourFrame (q : TourCall K) (k : tally.κ) (z : (tally.proc k).Z) : (sys).Frame :=
+  embedTourFrame tally row walk N classify θ b precision rowContext place hcontext hplace
+    (q, some ⟨k, z⟩)
+
+/-- A saved tally or probe step requests an embedded tour child and keeps the
+local frame that its original controller would save. -/
+theorem system_tour_saves (waiting : List (sys).Frame) (a : α) (q : TourCall K)
+    (k : tally.κ) (req : StackRequest e K capacity) :
+    let params := (sys).par ((.inl q, waiting), a)
+    let tag := tourKind tally row walk N classify θ b precision rowContext place hcontext hplace k
+    ∀ {z : ((sys).proc tag).Z}, ((sys).proc tag).Saves params z req →
+      ∃ source frame, req = .inl source ∧ (tally.proc k).Saves params.1 frame source ∧
+        ((.inl q, some ⟨tag, z⟩) : (sys).Frame) =
+          tourFrame tally row walk N classify θ b precision rowContext place hcontext hplace
+            q k frame := by
+  intro params tag z hs
+  let frame : (tally.proc k).Z := by exact z
+  change ∃ r, (tally.proc k).Saves params.1 frame r ∧ req = .inl r at hs
+  obtain ⟨r, hr, rfl⟩ := hs
+  exact ⟨r, frame, rfl, hr, rfl⟩
 
 /-- Embedding a suspended tour frame adds an outer request tag and may enlarge the kind
 tag. In particular it leaves the probe's relative digit-place credit available. -/
@@ -494,6 +546,26 @@ theorem tourFrame_length_le (q : TourCall K) (k : tally.κ) (z : (tally.proc k).
       ((tally.proc k).enc z).length + 3 ≤ _
   simp only [encRequest, encSum_inl, List.length_cons]
   omega
+
+/-- The extra frame charge for embedding the tour dispatch is independent of the
+request and the saved local state. -/
+theorem embedTourFrame_length_le (frame : tally.Frame) :
+    let evaluator := sys
+    (evaluator.encFrame
+      (embedTourFrame tally row walk N classify θ b precision rowContext place hcontext hplace
+        frame)).length ≤
+      (tally.encFrame frame).length + 2 * Nat.card evaluator.κ + 2 := by
+  intro evaluator
+  rcases frame with ⟨q, _ | ⟨k, z⟩⟩
+  · change (evaluator.encFrame (.inl q, none)).length ≤ _
+    change (encPair (encRequest e K capacity) (encOption evaluator.encZ) (.inl q, none)).length ≤
+      (encPair (encTourCall K) (encOption tally.encZ) (q, none)).length +
+        2 * Nat.card evaluator.κ + 2
+    simp only [length_encPair, encOption_none, List.length_nil, encRequest,
+      encSum_inl, List.length_cons]
+    omega
+  · exact tourFrame_length_le tally row walk N classify θ b precision rowContext place hcontext
+      hplace q k z
 
 /-- The suspended digit entry and the routed child cost precisely the inverse-score
 procedure's local charge plus the outer request, kind and framing bits. -/

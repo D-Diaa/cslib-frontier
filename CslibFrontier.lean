@@ -6356,6 +6356,7 @@ public import CslibFrontier.DataStructure.AVLTree.PointerMachine.Insert
 public import CslibFrontier.Crypto.Computational.WeakPRF
 public import CslibFrontier.Computability.Interactive.ToIP
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhpEpochTickProg.Internal.Stage0
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ScoredTallyStack
 public import CslibFrontier.Computability.Circuit.Boolean.Unbounded
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.NativeCompiler.List
 public import CslibFrontier.Crypto.Computational.MLDSA.FIPS204SigningROM

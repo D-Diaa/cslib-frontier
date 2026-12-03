@@ -9,6 +9,7 @@ module
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ForwardTerminal
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowOutputProc
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ScoreStack
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ScoredTallyStack
 
 /-! # Clamped row replay at the first producing group -/
 
@@ -153,6 +154,16 @@ example :
       (OrdinalStack.encReply 3) encBool scoreScope (.inl false) not (of_finite not)
     let scoreFixture := ScoreStack.system tallyFixture rowFixture 0 1 .auxiliary 1 8 10 id id
       (budget_id (.refl _)) (budget_id (.refl _))
+    let raw := (fixture encNat (SourceTour.encScoredQuery 3) (SourceTour.encScoredAnswer 3)
+      (encPair encNat encBool) 95 none id (budget_id (.refl _))).proc ()
+    let other : ℕ × ScoreTerminalTour.Request (SourceTour.Node 3) (SourceTour.Candidate 3) ×
+        (ℕ × Bool) → ScoreTerminalTour.Answer (SourceTour.Node 3) × (ℕ × Bool) :=
+      fun (_, _, s) => (none, s)
+    let otherSpace := budget_prod (budget_const none)
+      (snd encNat (encPair (SourceTour.encScoredQuery 3) (encPair encNat encBool))).snd'
+    let native := ScoreStack.scoredSystem id (budget_id (.refl _)) other otherSpace
+      (fun _ : Unit => 95) (budget_const 95) raw rowFixture 0 1 .auxiliary 1 8 10 id
+      (budget_id (.refl _))
     let source : SourceTour.Node 3 := .motion (.complete [])
     let q : ScoreTerminalTour.Request (SourceTour.Node 3) (SourceTour.Candidate 3) :=
       .pre (.score source (.pending 4 0 zeroDig)) (.score .read)
@@ -160,17 +171,30 @@ example :
     let input := (fun (_, _, input) => input)
       (scoreFixture.par ((.inl ScoreStack.digitCall, [parent]), ()))
     let row : RowOutputStack.Request scoreExpr 3 := .inl (.inr (.inl none))
+    let nativeParent : native.Frame := (.inl (.inr (.inl q)), none)
+    let guard : ScoreStack.StackRequest scoreExpr 3 3 := .inl (.inr (.inr .guard))
     input = some ((⟨7, 0, 2⟩, source), 95) ∧
       scoreFixture.leaf ((((.inr (.inl ()), [parent]), (1, false)), ())) =
         (.inl (.inr (.inl false)), (1, false)) ∧
       scoreFixture.leaf ((((.inr (.inr row), [parent]), (1, false)), ())) =
-        (.inr (.inl false), (1, true)) := by
-  intro fixture scoreScope scoreExpr tallyFixture rowFixture scoreFixture source q parent input
+        (.inr (.inl false), (1, true)) ∧
+      native.leaf (((guard, [nativeParent]), (0, false)), ()) =
+        (.inl (.inr (.inl true)), (0, false)) ∧
+      native.leaf (((guard, [nativeParent]), (1, false)), ()) =
+        (.inl (.inr (.inl false)), (1, false)) := by
+  intro fixture scoreScope scoreExpr tallyFixture rowFixture scoreFixture raw other otherSpace
+    native source q parent input row nativeParent guard
   change RowOutputStack.inverseScoreInput scoreScope 95 q = some ((⟨7, 0, 2⟩, source), 95) ∧ _
   have hoff : ScoreTerminalTour.inverseProbeOffset 95 q 0 = some (source, 4) := by
     change ScoreTerminalTour.inverseProbeOffset (ι := SourceTour.Candidate 3) 95
       (.pre (.score source (.pending 4 0 zeroDig)) (.score .read)) 0 = _
     rw [ScoreTerminalTour.inverseProbeOffset_pending, ite_eq_left (by decide)]
-  exact ⟨RowOutputStack.inverseScoreInput_of_offset rfl hoff, rfl, rfl⟩
+  have hguard (word : ℕ) := (ScoreStack.scoredSystem_guard_leaf id (budget_id (.refl _))
+    other otherSpace (fun _ : Unit => 95) (budget_const 95) raw rowFixture 0 1 .auxiliary
+    1 8 10 id (budget_id (.refl _)) q [] none () (word, false)).2
+  have hrejected := ScoreTerminalTour.inverseProbeOffset_ne_zero 95 q Nat.one_ne_zero
+  exact ⟨RowOutputStack.inverseScoreInput_of_offset rfl hoff, rfl, rfl,
+    by simpa only [id_eq, hoff, Option.isSome_some] using hguard 0,
+    by simpa only [id_eq, hrejected, Option.isSome_none] using hguard 1⟩
 
 end ScoreStackChecks
