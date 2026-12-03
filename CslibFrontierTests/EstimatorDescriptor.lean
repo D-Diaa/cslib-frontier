@@ -1891,11 +1891,17 @@ example :
     let address (k : SourceTour.Node 3) :=
       (SourceTour.childOrdinalCheck p 3 2 root k).elim (fun _ => none)
         fun (f, c) => c.query.map fun q => (f, q.budget, q.ordinal)
+    let scope := SourceTour.childOrdinalScope recovered
+    let waiting := (TerminalFrame.scopeRequests 3 3 scope).map fun q => (q, ())
+    let active : Request 3 := .ordinalGroup ⟨0, 2⟩
+    let routed := Turing.MultiTapeTM.ProcSystem.reconstruct (fun (_ : Unit) => root)
+      (Context.step p 3 2) ((active, waiting), ())
     check 1 (0, recovered) = true ∧ check 0 (0, recovered) = false ∧
       check 1 (1, recovered) = false ∧ check 1 (0, .source o []) = false ∧
       address recovered = some (inner, 3, 1) ∧
       address (SourceTour.atSource { o with stack := [outer] } []) = some (o.leaf, 3, 1) ∧
-      address (SourceTour.atSource o []) = none := by
+      address (SourceTour.atSource o []) = none ∧
+      routed.query.map (fun q => (q.budget, q.ordinal)) = some (3, 2) := by
   decide
 
 open ForwardTerminal Turing.MultiTapeTM in

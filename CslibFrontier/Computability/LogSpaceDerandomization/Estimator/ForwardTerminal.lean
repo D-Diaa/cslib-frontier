@@ -2589,6 +2589,131 @@ def TerminalFrame.replay (p : EstimatorParams) (rounds N : ℕ) (root : Context 
     (frames : List TerminalFrame) : Option (Context m) :=
   frames.foldr (replayStep p rounds N) (some root)
 
+private def TerminalFrame.waitingRequests (K m : ℕ) (f : TerminalFrame)
+    (tail : List (Request K)) : List (Request K) :=
+  match DescriptorTerminal.kindAt m f.descriptor with
+  | none => tail
+  | some kind => .descriptor kind.terminalRequest :: .ordinalGroup ⟨f.groupLag, f.descriptor⟩ ::
+      tail
+
+/-- Expand a successfully replayed terminal scope into the ordinary waiting requests of
+the row evaluator. Each record selects its producing group before entering its terminal child.
+The requests are ordered with the immediate caller first. -/
+def TerminalFrame.scopeRequests (K m : ℕ) (frames : List TerminalFrame) : List (Request K) :=
+  frames.foldr (waitingRequests K m) []
+
+private theorem TerminalFrame.waitingRequests_replay (K : ℕ) (p : EstimatorParams)
+    (rounds N : ℕ) (f : TerminalFrame) (parent : Context m) {call : Desc.TerminalReadCall m}
+    (h : f.read p rounds N parent = some call) :
+    (waitingRequests K m f []).foldr (fun q c => Context.step p rounds N c q) parent =
+      {parent with row := some (Row.ofCall call.row)} := by
+  cases hr : parent.row with
+  | none => simp [read, owner, hr] at h
+  | some r =>
+    obtain ⟨hl, hd, _⟩ := read_spec p rounds N hr h
+    let rq : OrdinalRequest := ⟨f.groupLag, f.descriptor⟩
+    let c : Context m := rq.groupContext parent
+    have hc : c = {parent with row := some (f.ownerRow r)} := by
+      simp [c, rq, OrdinalRequest.groupContext, OrdinalRequest.replay, ownerRow, hr, hl]
+    simp only [read, owner, hr, bind, Option.bind_some, hl, hd, and_self, ↓reduceIte] at h
+    cases hk : DescriptorTerminal.kindAt m f.descriptor with
+    | none => simp [hk] at h
+    | some kind =>
+      have h0 : c.terminalRead p rounds N (kind.terminalRequest (K := 0)) = some call := by
+        simpa only [hk, Option.bind_some, hc] using h
+      have hread : c.terminalRead p rounds N (kind.terminalRequest (K := K)) = some call := by
+        have hkind d : DescriptorTerminal.kindOf (Desc.ofNat m N d f.descriptor).kind =
+            some kind :=
+          (DescriptorTerminal.kindAt_eq m N d f.descriptor).symm.trans hk
+        simp only [Context.terminalRead, bind, Option.bind_some, hc,
+          ownerRow, DescriptorTerminal.Kind.terminalRequest_child _ _ _ _ _ _ _ _ _ _ (hkind _)]
+          at h0 ⊢
+        exact h0
+      have hdeleg := kind.terminalRequest_delegates (K := K)
+      have hmotion := DescriptorTerminal.Request.productMotion_of_delegate hdeleg
+      simp only [waitingRequests, hk, List.foldr_cons, List.foldr_nil, Context.step,
+        Request.onReplay, Context.replay]
+      change c.replayDescriptor p rounds N kind.terminalRequest = _
+      simp only [Context.replayDescriptor, entersChild, Context.childRow, hdeleg, hmotion,
+        Bool.true_or, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, hread, Option.map_some]
+      rw [hc]
+
+/-- Ordinary request replay and terminal replay reconstruct the same row, modulus and
+roof at a validated scope. In particular the row's requested ordinal comes from the
+terminal child instead of the original root. -/
+theorem TerminalFrame.scopeRequests_replay (K : ℕ) (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) {frames : List TerminalFrame} {target : Context m}
+    (h : replay p rounds N root frames = some target) :
+    (scopeRequests K m frames).foldr (fun q c => Context.step p rounds N c q) root = target := by
+  induction frames generalizing target with
+  | nil => cases h; rfl
+  | cons f older ih =>
+    change replayStep p rounds N f (replay p rounds N root older) = _ at h
+    obtain ⟨parent, hp, hn⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨call, ht, he⟩ := Option.bind_eq_some_iff.mp hn
+    obtain rfl := Option.some.inj he
+    have hw (tail : List (Request K)) :
+        waitingRequests K m f tail = waitingRequests K m f [] ++ tail := by
+      cases hk : DescriptorTerminal.kindAt m f.descriptor <;> simp [waitingRequests, hk]
+    change (waitingRequests K m f (scopeRequests K m older)).foldr _ root = _
+    rw [hw, List.foldr_append, ih hp]
+    exact f.waitingRequests_replay K p rounds N parent ht
+
+/-- The expanded replay trace occupies linear space in the original compact scope. -/
+theorem TerminalFrame.scopeRequests_inSpace (K m : ℕ) :
+    ComputableInSpace (scopeRequests K m) (encList encTerminalFrame) (encList (encRequest K))
+      fun frames => (encList encTerminalFrame frames).length := by
+  let er := encRequest K
+  let el := encList er
+  have ht := fst el encTerminalFrame
+  have hf := snd el encTerminalFrame
+  have hlag := encTerminalFrame_groupLag_budget hf
+  have hi := encTerminalFrame_descriptor_budget hf
+  have hk := budget_comp_linear (DescriptorTerminal.kindAt_inSpace m) hi
+  let kind (x : List (Request K) × TerminalFrame) :=
+    (DescriptorTerminal.kindAt m x.2.descriptor).getD .single
+  have hb := budget_optionGetD .single hk
+  have hd : ComputableInSpace (fun x => Request.descriptor (kind x).terminalRequest)
+      (encPair el encTerminalFrame) er fun x => (encPair el encTerminalFrame x).length := by
+    refine .of_enc_eq (encB := encRequestRepr K)
+      (f := fun x => .inr (.inl (kind x).terminalRequest)) ?_ ?_
+    · exact budget_sumInr (budget_sumInl (budget_finite
+        DescriptorTerminal.Kind.terminalRequest hb))
+    · intro x
+      rfl
+  have ho : ComputableInSpace (fun x : List (Request K) × TerminalFrame =>
+      Request.ordinalGroup ⟨x.2.groupLag, x.2.descriptor⟩) (encPair el encTerminalFrame) er
+      fun x => (encPair el encTerminalFrame x).length := by
+    refine .of_enc_eq (encB := encRequestRepr K)
+      (f := fun x => requestRepr K (.ordinalGroup ⟨x.2.groupLag, x.2.descriptor⟩)) ?_ ?_
+    · exact budget_sumInr (budget_sumInr (budget_sumInr (budget_sumInr
+        (budget_sumInr (budget_sumInr (budget_sumInr (encOrdinalRequest_mk_budget hlag hi)))))))
+    · intro x
+      rfl
+  apply budget_foldr (C := 2 * Nat.card (DescriptorTerminal.Request K) + 22)
+    _ _ (budget_id (.refl _)) (budget_const [])
+  · refine (budget_ite (budget_optionIsSome hk) (budget_cons hd (budget_cons ho ht)) ht)
+      |>.of_enc_eq ?_
+    intro x
+    cases h : DescriptorTerminal.kindAt m x.2.descriptor <;>
+      simp only [waitingRequests, kind, h, Option.isSome_none, Option.isSome_some,
+        Bool.false_eq_true, ↓reduceIte, Option.getD_some] <;> rfl
+  · intro f tail
+    cases h : DescriptorTerminal.kindAt m f.descriptor with
+    | none => simp [waitingRequests, h]
+    | some kind =>
+      have hg := length_encOrdinalGroup K (⟨f.groupLag, f.descriptor⟩ : OrdinalRequest)
+      have hf' : (encOrdinalRequest ⟨f.groupLag, f.descriptor⟩).length =
+          (encTerminalFrame f).length := rfl
+      have hd' : (encRequest K (.descriptor kind.terminalRequest)).length ≤
+          Nat.card (DescriptorTerminal.Request K) + 2 :=
+        Nat.add_le_add_right (length_encFinite_lt (kind.terminalRequest (K := K))).le 2
+      simp only [waitingRequests, h, encList_cons, List.length_append, length_frame,
+        Nat.add_mul, Nat.mul_add]
+      rw [show (encRequest K (.ordinalGroup ⟨f.groupLag, f.descriptor⟩)).length = _ from
+        hg.trans (congrArg (· + 7) hf')]
+      omega
+
 private theorem TerminalFrame.read_withOrdinal (p : EstimatorParams) (rounds N : ℕ)
     (root : Context m) (ordinal : ℕ) (f : TerminalFrame) :
     f.read p rounds N (root.withOrdinal ordinal) = f.read p rounds N root := by
@@ -8800,12 +8925,19 @@ def childOrdinalCheck : Node K → Bool ⊕ (TerminalFrame × Context m)
       (TerminalFrame.replay p rounds N root o.stack).elim (.inl false) fun c => .inr (o.leaf, c)
   | .motion _ => .inl true
 
+/-- The enclosing terminal records at an inner ordinal check. A complete recovery,
+malformed empty token list, or non-source node has no enclosing ordinal scope. -/
+def childOrdinalScope : Node K → List TerminalFrame
+  | .source o (_ :: ts) => o.stack.drop (ts.length + 1)
+  | .motion (.source o) => o.stack
+  | _ => []
+
 /-- Every child-ordinal read is in the scope of at least one enclosing terminal
 descent. Its owner is obtained by replaying precisely that enclosing suffix. -/
 theorem childOrdinalCheck_scope {k : Node K} {f : TerminalFrame} {owner : Context m}
     (h : childOrdinalCheck p rounds N root k = .inr (f, owner)) :
-    ∃ frames : List TerminalFrame, frames ≠ [] ∧
-      TerminalFrame.replay p rounds N root frames = some owner := by
+    childOrdinalScope k ≠ [] ∧
+      TerminalFrame.replay p rounds N root (childOrdinalScope k) = some owner := by
   cases k with
   | source o ts =>
     cases ts with
@@ -8821,7 +8953,7 @@ theorem childOrdinalCheck_scope {k : Node K} {f : TerminalFrame} {owner : Contex
           obtain ⟨record, _, hc⟩ := Option.bind_eq_some_iff.mp hh
           obtain ⟨c, hc, he⟩ := Option.bind_eq_some_iff.mp hc
           have hr : c = owner := congrArg Prod.snd (Option.some.inj he)
-          exact ⟨o.stack.drop (ts.length + 1), by simpa using hl, hr ▸ hc⟩
+          exact ⟨by simpa [childOrdinalScope] using hl, hr ▸ hc⟩
       · simp [childOrdinalCheck, hl] at h
   | motion node =>
     cases node with
@@ -8836,14 +8968,15 @@ theorem childOrdinalCheck_scope {k : Node K} {f : TerminalFrame} {owner : Contex
           have hpair : (o.leaf, c) = (f, owner) := by
             simpa [childOrdinalCheck, hstack, hr] using h
           have he : c = owner := congrArg Prod.snd hpair
-          exact ⟨t :: ts, List.cons_ne_nil _ _, he ▸ hr⟩
+          simpa only [childOrdinalScope, hstack] using
+            And.intro (List.cons_ne_nil t ts) (he ▸ hr)
 
 /-- An ordinal check enters a strictly smaller clock before selecting the descriptor.
 The enclosing records account for at least one unit of the decrease. -/
 theorem childOrdinalCheck_clock_lt {k : Node K} {f : TerminalFrame} {owner : Context m}
     (h : childOrdinalCheck p rounds N root k = .inr (f, owner)) :
     (owner.query.getD ⟨0, 0, 0⟩).budget < (root.query.getD ⟨0, 0, 0⟩).budget := by
-  obtain ⟨frames, hn, hr⟩ := childOrdinalCheck_scope p rounds N root h
+  obtain ⟨hn, hr⟩ := childOrdinalCheck_scope p rounds N root h
   have hc := replay_length_le p rounds N root hr
   have hp := List.length_pos_iff.mpr hn
   omega
@@ -10104,6 +10237,26 @@ private theorem sourcePart_inSpace (K : ℕ) :
   cases k with
   | motion k => cases k <;> rfl
   | source => rfl
+
+/-- Extract the ordinal scope from a source node in linear space in its encoding. -/
+theorem childOrdinalScope_inSpace (K : ℕ) :
+    ComputableInSpace childOrdinalScope (encNode K) (encList encTerminalFrame)
+      fun k => (encNode K k).length := by
+  let ea := encExactOrigin
+  let et := encSourceTokens K
+  let hs := encExactOrigin_stack_budget (fst ea et)
+  let ht := snd ea et
+  have hdrop := budget_comp_linear (listDrop encTerminalFrame) (budget_prod hs (budget_length ht))
+  have h := optionElim (encA := encSourcePart K) [] hdrop
+  have htoks := encNode_source_field1?_inSpace K
+  have hempty := budget_boolAnd (budget_optionIsSome htoks)
+    (budget_isEmpty (budget_optionGetD [] htoks))
+  refine (budget_ite hempty (budget_const [])
+    (budget_comp_linear h (sourcePart_inSpace K))).of_enc_eq ?_
+  intro k
+  cases k with
+  | motion node => cases node <;> rfl
+  | source o ts => cases ts <;> rfl
 
 /-- Preparing the child-ordinal read uses the existing replay budget. The subject
 descriptor and owner come from the address, while the cursor is available to the reader
