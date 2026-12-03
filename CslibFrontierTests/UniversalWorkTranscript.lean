@@ -147,15 +147,17 @@ private def allColumnCfg : Cfg 9 Bool Unit [] :=
   ⟨none, 1, ![fun _ => none, columnCells, tapeOfList (MultiTapeTM.encUnary 1),
     tapeOfList (MultiTapeTM.encUnary 4), fun _ => none, tapeOfList (MultiTapeTM.encUnary 8),
     tapeOfList (MultiTapeTM.encUnary 152), tapeOfList (MultiTapeTM.encUnary 4),
-    tapeOfList (MultiTapeTM.encUnary 2)], ![0, 2, 0, 0, 0, 0, 0, 0, 0], []⟩
+    tapeOfList (MultiTapeTM.encUnary 2)], ![0, 18, 0, 0, 0, 0, 0, 0, 0], []⟩
 
--- The first column fails, the second succeeds, and the final flag still records the failure.
+-- Start at the writer endpoint. The first column fails and the successful second column
+-- leaves that failure visible in the final flag.
 example :
-    let tm := WorkTranscriptRow.checkColumns
-    let time := 2 * (WorkTranscriptRow.checkOneColumnClock 1 4 2 + 2) + 1
+    let tm := WorkTranscriptRow.checkColumnsFromFrontier
+    let time := WorkTranscriptRow.checkColumnsFromFrontierClock 1 2 rejectedColumn.length
     let final := tm.runFrom (allColumnCfg.withState (some tm.q₀)) time
     final.Halted ∧ final.workTapeSymbols 4 ≠ none := by
-  have ready : WorkTranscriptRow.ColumnReplayReady 1 rejectedColumn 2 0 true
+  have ready : WorkTranscriptRow.ColumnReplayReady 1 rejectedColumn 2
+      (rejectedColumn.length * 2) true
       (MultiTapeTM.viewCfg (Fin.castSuccEmb : Fin 8 ↪ Fin 9) allColumnCfg) := by
     refine ⟨rowsAt, ?_, rfl, fun _ _ => rfl, WorkCell.WidthAt.unary 1, WorkCell.WidthAt.unary 4,
       ?_, rfl, WorkCell.WidthAt.unary 8, WorkCell.WidthAt.unary 152, WorkCell.WidthAt.unary 4, rfl⟩
@@ -175,7 +177,7 @@ example :
     simp only [rejectedColumn, List.mem_cons, List.not_mem_nil, or_false] at h
     rcases h with rfl | rfl <;> fin_cases i <;> cases hv
     decide
-  obtain ⟨halt, -, -, flag⟩ := WorkTranscriptRow.checkColumns_run allColumnCfg
+  obtain ⟨halt, -, -, flag⟩ := WorkTranscriptRow.checkColumnsFromFrontier_run allColumnCfg
     (by decide : 0 < 1) 2 rejectedColumn ready rfl rfl reads writes
   exact ⟨halt, fun h => (by decide : WorkTranscriptRow.checkTape 0 Tape.blank rejectedColumn ≠ true)
     (flag.mp h 0)⟩

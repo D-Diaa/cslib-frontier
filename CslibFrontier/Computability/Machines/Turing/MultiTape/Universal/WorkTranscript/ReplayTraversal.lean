@@ -70,6 +70,11 @@ private theorem retreatRun (c : Cfg 4 Bool Unit input) (stride reserve n : ℕ)
   rw [hm] at h₂
   exact ((RunsBetween.of_runFrom h₁).seq (RunsBetween.of_runFrom h₂)).mono le_rfl (by omega)
 
+/-- The rewind clock, including the final forward step from the blank sentinel. -/
+@[expose] public def rewindColumnClock (w gap reserve rows : ℕ) : ℕ :=
+  let stride := 2 + 2 * w + gap
+  (rows + 1) * (2 * stride + 2 * reserve + 9) + (2 * stride + 4)
+
 /-- Rewinding takes time linear in the row count. The blank predecessor is a sentinel one
 row stride before the first entry in the column, including when there are no rows. -/
 public theorem rewindColumn_run (c : Cfg 4 Bool Unit input) {w gap reserve : ℕ}
@@ -79,12 +84,11 @@ public theorem rewindColumn_run (c : Cfg 4 Bool Unit input) {w gap reserve : ℕ
     (hs : WidthAt (c.workTapes 2) (c.workTapePos 2) (2 + 2 * w + gap))
     (hr : WidthAt (c.workTapes 3) (c.workTapePos 3) reserve)
     (hblank : c.workTapes 0 (start - (2 + 2 * (w : ℤ) + gap)) = none) :
-    let stride := 2 + 2 * w + gap
-    let time := (rows.length + 1) * (2 * stride + 2 * reserve + 9) + (2 * stride + 4)
-    rewindColumn.runFrom (c.withState (some rewindColumn.q₀)) time =
+    rewindColumn.runFrom (c.withState (some rewindColumn.q₀))
+      (rewindColumnClock w gap reserve rows.length) =
       (columnHeads c start (c.workTapePos 1 + ((rows.length + 1 : ℕ) : ℤ) * reserve)).withState
         none := by
-  intro stride time
+  let stride := 2 + 2 * w + gap
   let body := 2 * stride + 4 + (2 * reserve + 4)
   let cfg (n : ℕ) := retreatCfg c stride reserve (n + 1)
   have h0 : retreatCfg c stride reserve 0 = c := by
@@ -136,8 +140,9 @@ public theorem rewindColumn_run (c : Cfg 4 Bool Unit input) {w gap reserve : ℕ
   rw [hh] at h₃
   have run := (first.seq (loop.seq (RunsBetween.of_runFrom h₃))).1
   simpa only [rewindColumn, Finset.sum_const, Finset.card_range, nsmul_eq_mul, Nat.cast_id,
-    show body + (rows.length * (body + 1) + 1 + (2 * stride + 4)) = time by
-      dsimp only [body, time]
+    show body + (rows.length * (body + 1) + 1 + (2 * stride + 4)) =
+        rewindColumnClock w gap reserve rows.length by
+      dsimp only [body, rewindColumnClock, stride]
       ring] using run
 
 /-- The append frontier is also the endpoint for column zero. The same rewind
@@ -149,12 +154,10 @@ public theorem rewindColumn_run_fromFrontier (c : Cfg 4 Bool Unit input)
     (hs : WidthAt (c.workTapes 2) (c.workTapePos 2) (2 + 2 * w + columnGap w k))
     (hr : WidthAt (c.workTapes 3) (c.workTapePos 3) reserve)
     (hblank : ∀ z < start, c.workTapes 0 z = none) :
-    let stride := 2 + 2 * w + columnGap w k
-    let time := (rows.length + 1) * (2 * stride + 2 * reserve + 9) + (2 * stride + 4)
-    rewindColumn.runFrom (c.withState (some rewindColumn.q₀)) time =
+    rewindColumn.runFrom (c.withState (some rewindColumn.q₀))
+      (rewindColumnClock w (columnGap w k) reserve rows.length) =
       (columnHeads c start (c.workTapePos 1 + ((rows.length + 1 : ℕ) : ℤ) * reserve)).withState
         none := by
-  intro stride time
   let i : Fin k := ⟨0, hk⟩
   have hi : entryPos w 0 i start = start := by simp [i, entryPos]
   have hcol : ColumnAt w (columnGap w k) (c.workTapes 0) start i rows := by
