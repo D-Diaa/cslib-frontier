@@ -81,7 +81,7 @@ public theorem TimedRoundTapes.exists_standard (g s f r a m o reserve : ℕ) :
   rintro ⟨j, hj⟩
   induction j using Fin.addCases (m := 2) (n := 3) with
   | left j =>
-    simp only [timed, clock, Fin.Embedding.coe_append, Fin.append_left] at hj
+    simp only [timed, clock] at hj
     fin_cases j
     · exact (hframe (i.castAdd 3)).1.1.2.2 (hj ▸ hsignal)
     · exact (hframe (i.castAdd 3)).1.2 (hj ▸ hstate)

@@ -114,6 +114,11 @@ variable {K : ℕ}
     Cfg K Bool Unit input :=
   embed clock (finishRoundClockCfg (viewCfg clock c)) c.workTapes c.workTapePos
 
+/-- The expected tape update does not alter the configuration's state field. -/
+public theorem finishRoundClockOn_state (clock : Fin 5 ↪ Fin K) (c : Cfg K Bool Unit input) :
+    (finishRoundClockOn clock c).state = c.state := by
+  simp only [finishRoundClockOn, embed, finishRoundClockCfg, incrementClockHead, viewCfg]
+
 /-- Native clocks on selected tapes leave the physical input cursor and external output alone. -/
 public theorem finishRoundClockOn_io (clock : Fin 5 ↪ Fin K) (c : Cfg K Bool Unit input) :
     (finishRoundClockOn clock c).inputPos = c.inputPos ∧

@@ -47,6 +47,12 @@ public structure ResponseControlTapes (K stateScratch moveScratch outputScratch 
   /-- The output encoder reads the packed request. -/
   outputSource : outputRegs (Fin.natAdd (outputScratch + 1) (0 : Fin 2)) = pack 3
 
+/-- The state, movement and output registers, including the shared inputs. -/
+@[expose] public def ResponseControlTapes.registers {K s m o : ℕ}
+    (layout : ResponseControlTapes K s m o) : Set (Fin K) :=
+  Set.range layout.stateRegs ∪ Set.range layout.moveRegs ∪ Set.range layout.pack ∪
+    Set.range layout.outputRegs
+
 /-- Allocate the advance phase around a response and a previous output prefix in the
 existing block. Its scratch, markers, and result words are in fresh slots. -/
 public theorem ResponseControlTapes.exists_standard {b : ℕ} (prior response : Fin b)
@@ -55,10 +61,8 @@ public theorem ResponseControlTapes.exists_standard {b : ℕ} (prior response : 
     let base : Fin b ↪ Fin (n + (b + 8)) := (Fin.castAddEmb 8).trans (Fin.natAddEmb n)
     ∃ layout : ResponseControlTapes (n + (b + 8)) s m o,
       layout.pack 0 = base prior ∧ layout.pack 1 = base response ∧
-      layout.pack 1 ∉ Set.range layout.outputRegs ∧
-      ∀ i ∈ Set.range layout.stateRegs ∪ Set.range layout.moveRegs ∪
-          Set.range layout.pack ∪ Set.range layout.outputRegs,
-        ∀ j, i = base j → j = prior ∨ j = response := by
+      (∀ j : Fin 2, layout.pack (j.castAdd 2) ∉ Set.range layout.outputRegs) ∧
+      ∀ i ∈ layout.registers, ∀ j, i = base j → j = prior ∨ j = response := by
   intro n base
   let old : Fin b ↪ Fin (b + 8) := Fin.castAddEmb 8
   let new : Fin 8 ↪ Fin (b + 8) := Fin.natAddEmb b
@@ -116,8 +120,10 @@ public theorem ResponseControlTapes.exists_standard {b : ℕ} (prior response : 
       rw [onWordsTapes_right] at he
       exact hp i j (fixed.injective he)
   refine ⟨layout, rfl, rfl, ?_, ?_⟩
-  · rintro ⟨i, hi⟩
-    exact onWordsTapes_avoids O output (old response) (fun j => separate _ _) i hi
+  · rintro j ⟨i, hi⟩
+    fin_cases j
+    · exact onWordsTapes_avoids O output (old prior) (fun k => separate _ _) i hi
+    · exact onWordsTapes_avoids O output (old response) (fun k => separate _ _) i hi
   · rintro _ (((⟨i, rfl⟩ | ⟨i, rfl⟩) | ⟨i, rfl⟩) | ⟨i, rfl⟩) j hj
     · apply reach S state ?_ i j hj
       intro i j hh

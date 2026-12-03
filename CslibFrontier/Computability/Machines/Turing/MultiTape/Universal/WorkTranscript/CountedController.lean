@@ -109,6 +109,11 @@ public def ReadLookupAppendTapes.standard (g s f r : ℕ) :
       exact LookupAppendTapes.standard_readFrame s f r hprotected
     · exact fun h => separate _ _ h.symm
 
+/-- Mounting the standard lookup controller preserves its recurring layout. -/
+public theorem ReadLookupAppendTapes.standard_repeatSeparate (g s f r : ℕ) :
+    (ReadLookupAppendTapes.standard g s f r).append.RepeatSeparate :=
+  (LookupAppendTapes.standard_repeatSeparate s f r).extendTapes (Fin.castAddEmb (g + 7))
+
 /-- Mount the read and append stages on a larger machine, preserving their shared slots. -/
 @[expose] public def ReadLookupAppendTapes.extendTapes {K K' g s f r : ℕ}
     (layout : ReadLookupAppendTapes K g s f r) (e : Fin K ↪ Fin K') :
@@ -147,6 +152,13 @@ public theorem ReadLookupAppendTapes.registers_extendTapes {K K' g s f r : ℕ}
   · exact ⟨_, h⟩
   · exact ⟨_, h⟩
   · exact layout.append.registers_extendTapes e hi
+
+/-- A tape outside the controller's registers is preserved by all phases. -/
+public theorem ReadLookupAppendTapes.preserves_of_not_mem_registers {K g s f r : ℕ}
+    (layout : ReadLookupAppendTapes K g s f r) {i : Fin K} (h : i ∉ layout.registers) :
+    layout.Preserves i :=
+  ⟨fun hi => h (Or.inl (Or.inl (Or.inl hi))), fun hi => h (Or.inl (Or.inr hi)),
+    fun hi => h (Or.inr (layout.append.writes_subset_registers i hi))⟩
 
 /-- Extending the read and append stages preserves all tapes outside the embedding. -/
 public theorem ReadLookupAppendTapes.extendTapes_preserves {K K' g s f r : ℕ}

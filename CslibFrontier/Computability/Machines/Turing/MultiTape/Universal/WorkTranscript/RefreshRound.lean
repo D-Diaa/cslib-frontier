@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.ResetWords
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Counting.Sequential
 import Mathlib.Tactic.FinCases
 
 /-!
@@ -20,7 +21,7 @@ transcript, unary fuel and clock flags need no sweep.
 
 namespace Turing.MultiTapeTM.Universal.WorkTranscriptRow
 
-open Cslib.Encoding
+open Cslib Cslib.Encoding MultiTapeCTM MultiTapeMachine
 
 variable {K g s f r a m o : ℕ} {input : List Bool}
 variable {layout : TranscriptRoundTapes K g s f r a m o}
@@ -66,6 +67,145 @@ public structure RoundRefreshTapes (timed : TimedRoundTapes layout) where
     (reset : RoundRefreshTapes timed) : Set (Fin K) :=
   Set.range reset.state ∪ Set.range reset.output ∪ {i | i ∈ reset.scratch}
 
+/-- The state and prefix are carried forward by copy. These other words already
+occupy their final positions and must survive cleanup. -/
+@[expose] public def RoundRefreshTapes.retained (timed : TimedRoundTapes layout) : List (Fin K) :=
+  [layout.read.guess 0, layout.read.guess 1, layout.read.append.key 0, layout.read.append.key 1,
+    layout.read.append.sample 1, layout.read.append.request 0, layout.read.append.writer 1,
+    layout.advance.pack 0, timed.clock 2, timed.clock 3, timed.clock 4]
+
+/-- Add one marker per copy and erase just the controller's written scratch words.
+All additional reserved tapes remain available for the replay and its result. -/
+public theorem RoundRefreshTapes.exists_standard (g s f r a m o reserve : ℕ) :
+    ∃ (K : ℕ) (layout : TranscriptRoundTapes K g s f r a m o)
+      (timed : TimedRoundTapes layout) (reset : RoundRefreshTapes timed)
+      (extra : Fin reserve ↪ Fin K),
+      (∀ i, i ∈ reset.scratch ↔ ¬ layout.Preserves i ∧ i ∉ RoundRefreshTapes.retained timed) ∧
+      ∀ i, layout.Preserves (extra i) ∧ layout.FreshTape (extra i) ∧
+        extra i ∉ Set.range timed.clock ∧
+        extra i ∉ reset.localRegisters := by
+  classical
+  obtain ⟨K, layout, timed, fresh, hfresh⟩ :=
+    TimedRoundTapes.exists_standard g s f r a m o (reserve + 2)
+  let l := layout.read.append
+  let st := timed.clock 1
+  let src := layout.advance.outputRegs ((Fin.last o).castAdd 2)
+  let prior := layout.advance.pack 0
+  let markState := fresh (Fin.natAdd reserve (0 : Fin 2))
+  let markOut := fresh (Fin.natAdd reserve (1 : Fin 2))
+  have hst : st ∈ layout.advance.registers := Or.inl (Or.inl (Or.inl ⟨_, timed.next.symm⟩))
+  have hsrc : src ∈ layout.advance.registers := Or.inr ⟨_, rfl⟩
+  have hprior : prior ∈ layout.advance.registers := Or.inl (Or.inr ⟨_, rfl⟩)
+  have hstSep : st ≠ layout.advance.pack 1 := by
+    change timed.clock 1 ≠ layout.advance.pack 1
+    rw [timed.next, ← layout.advance.stateSource]
+    exact layout.advance.stateRegs.injective.ne
+      (Fin.castAdd_ne_natAdd (Fin.last a) (0 : Fin 2))
+  have hsrcSep : src ≠ layout.advance.pack 1 :=
+    fun h => layout.outputResponse ⟨_, h⟩
+  have hpSep : prior ≠ layout.advance.pack 1 := layout.advance.pack.injective.ne (by decide)
+  have hstRead := layout.advanceSeparate st hst hstSep
+  have hsrcRead := layout.advanceSeparate src hsrc hsrcSep
+  have hpRead := layout.advanceSeparate prior hprior hpSep
+  have keyReg : l.key 1 ∈ layout.read.registers :=
+    Or.inr (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr ⟨_, rfl⟩))))))
+  have writerReg (i) : l.writer i ∈ layout.read.registers := Or.inr (Or.inr ⟨_, rfl⟩)
+  have markerReg : layout.read.guess 1 ∈ layout.read.registers :=
+    Or.inl (Or.inl (Or.inl ⟨_, rfl⟩))
+  have hkey : l.key 1 ≠ layout.read.guess 1 := fun h =>
+    (layout.read.readFrame _ (Or.inl ⟨1, by decide, rfl⟩)).1 ⟨1, h.symm⟩
+  have avoidRead (j) (i) (hi : i ∈ layout.read.registers) : i ≠ fresh j :=
+    fun h => (hfresh j).2.1.1 (h ▸ hi)
+  have avoidAdvance (j) (i) (hi : i ∈ layout.advance.registers) : i ≠ fresh j :=
+    fun h => (hfresh j).2.1.2 (h ▸ hi)
+  let state := threeTapes (l.key 1) st markState
+    (fun h => hstRead (h ▸ keyReg)) (avoidRead _ _ keyReg) (avoidAdvance _ _ hst)
+  let output := threeTapes prior src markOut
+    (fun h => layout.outputPrior ⟨_, h.symm⟩) (avoidAdvance _ _ hprior) (avoidAdvance _ _ hsrc)
+  let scratch := (List.finRange K).filter
+    (fun i => decide (¬ layout.Preserves i ∧ i ∉ RoundRefreshTapes.retained timed))
+  have hscratch (i) :
+      i ∈ scratch ↔ ¬ layout.Preserves i ∧ i ∉ RoundRefreshTapes.retained timed := by
+    simp [scratch]
+  have hreadClock (i) (hi : i ∈ layout.read.registers) (j : Fin 3) :
+      i ≠ timed.clock (Fin.natAdd 2 j) :=
+    fun h => (timed.fresh j).1 (h ▸ hi)
+  have hadvClock (i) (hi : i ∈ layout.advance.registers) (j : Fin 3) :
+      i ≠ timed.clock (Fin.natAdd 2 j) :=
+    fun h => (timed.fresh j).2 (h ▸ hi)
+  have protectsRead (i) (hi : i ∈ layout.read.registers)
+      (hm : i ≠ layout.read.guess 1) (hw : i ≠ l.writer 1) :
+      i ≠ layout.read.guess 1 ∧ i ≠ l.writer 1 ∧
+        i ≠ timed.clock 2 ∧ i ≠ timed.clock 3 ∧ i ≠ timed.clock 4 :=
+    ⟨hm, hw, hreadClock i hi 0, hreadClock i hi 1, hreadClock i hi 2⟩
+  have protectsAdvance (i) (hi : i ∈ layout.advance.registers) (hr : i ∉ layout.read.registers) :
+      i ≠ layout.read.guess 1 ∧ i ≠ l.writer 1 ∧
+        i ≠ timed.clock 2 ∧ i ≠ timed.clock 3 ∧ i ≠ timed.clock 4 :=
+    ⟨fun h => hr (h.symm ▸ markerReg), fun h => hr (h.symm ▸ writerReg 1),
+      hadvClock i hi 0, hadvClock i hi 1, hadvClock i hi 2⟩
+  have protectsFresh (j) : fresh j ≠ layout.read.guess 1 ∧ fresh j ≠ l.writer 1 ∧
+      fresh j ≠ timed.clock 2 ∧ fresh j ≠ timed.clock 3 ∧ fresh j ≠ timed.clock 4 :=
+    ⟨(avoidRead j _ markerReg).symm, (avoidRead j _ (writerReg 1)).symm,
+      fun h => (hfresh j).2.2 ⟨2, h.symm⟩, fun h => (hfresh j).2.2 ⟨3, h.symm⟩,
+      fun h => (hfresh j).2.2 ⟨4, h.symm⟩⟩
+  let reset : RoundRefreshTapes timed := {
+    state := state
+    output := output
+    scratch := scratch
+    nodup := (List.nodup_finRange _).filter _
+    stateTarget := rfl
+    stateSource := rfl
+    outputTarget := rfl
+    outputSource := rfl
+    copyFrame := by
+      rintro ⟨i, hi⟩
+      fin_cases i
+      · exact hpRead ((show prior = l.key 1 from hi).symm ▸ keyReg)
+      · exact hsrcRead ((show src = l.key 1 from hi).symm ▸ keyReg)
+      · exact avoidRead _ _ keyReg hi.symm
+    keepState := fun h => (hscratch _).mp h |>.2
+      (show l.key 1 ∈ retained timed by simp [retained, l])
+    keepOutput := fun h => (hscratch _).mp h |>.2
+      (show prior ∈ retained timed by simp [retained, prior])
+    stateMarker := (hfresh _).1
+    outputMarker := (hfresh _).1
+    tagFrame := by
+      rintro (⟨i, hi⟩ | ⟨i, hi⟩)
+      · fin_cases i
+        · exact layout.repeatSeparate.2.2.2 0 hi
+        · exact hstRead ((show st = l.writer 0 from hi).symm ▸ writerReg 0)
+        · exact avoidRead _ _ (writerReg 0) hi.symm
+      · fin_cases i
+        · exact hpRead ((show prior = l.writer 0 from hi).symm ▸ writerReg 0)
+        · exact hsrcRead ((show src = l.writer 0 from hi).symm ▸ writerReg 0)
+        · exact avoidRead _ _ (writerReg 0) hi.symm
+    protects := by
+      rintro _ ((⟨i, rfl⟩ | ⟨i, rfl⟩) | hi)
+      · fin_cases i
+        · exact protectsRead _ keyReg hkey (layout.repeatSeparate.2.2.2 1)
+        · exact protectsAdvance st hst hstRead
+        · exact protectsFresh _
+      · fin_cases i
+        · exact protectsAdvance prior hprior hpRead
+        · exact protectsAdvance src hsrc hsrcRead
+        · exact protectsFresh _
+      · have hk := ((hscratch _).mp hi).2
+        refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> intro he <;> exact hk (by simp [retained, he]) }
+  let extra := (Fin.castAddEmb (n := reserve) 2).trans fresh
+  refine ⟨K, layout, timed, reset, extra, hscratch, fun i => ?_⟩
+  have h := hfresh (i.castAdd 2)
+  refine ⟨h.1, h.2.1, h.2.2, ?_⟩
+  rintro ((⟨j, hj⟩ | ⟨j, hj⟩) | hj)
+  · fin_cases j
+    · exact avoidRead _ _ keyReg hj
+    · exact avoidAdvance _ _ hst hj
+    · exact Fin.castAdd_ne_natAdd i 0 (fresh.injective hj.symm)
+  · fin_cases j
+    · exact avoidAdvance _ _ hprior hj
+    · exact avoidAdvance _ _ hsrc hj
+    · exact Fin.castAdd_ne_natAdd i 1 (fresh.injective hj.symm)
+  · exact ((hscratch _).mp hj).1 h.1
+
 private theorem stateReg {timed : TimedRoundTapes layout} (reset : RoundRefreshTapes timed)
     (i : Fin 3) : reset.state i ∈ reset.localRegisters :=
   Or.inl (Or.inl ⟨i, rfl⟩)
@@ -100,6 +240,29 @@ private theorem timedRound_workTape_of_preserves (timed : TimedRoundTapes layout
       (decodedReadCfg_frame layout.read.guess layout.read.decoded c (2 * d.tapes) bits tape
         hframe.1.1 hframe.1.2.1).1
 
+/-- The expected physical endpoint after carrying control data and clearing scratch. -/
+@[expose] public def RoundRefreshTapes.refreshedCfg {timed : TimedRoundTapes layout}
+    (reset : RoundRefreshTapes timed) (c : Cfg K Bool Unit input)
+    (nextState : Option ℕ) (nextOutput : List Bool) : Cfg K Bool Unit input :=
+  let carry := Function.update (Function.update c.workTapes (layout.read.append.key 1)
+    (tapeOfList (encUnary (nextState.getD 0)))) (layout.advance.pack 0) (tapeOfList nextOutput)
+  { c with
+    workTapes := fun i => if i ∈ reset.scratch then fun _ => none else carry i
+    workTapePos := fun i => if i ∈ reset.scratch then 0 else c.workTapePos i }
+
+/-- The state and prefix copies and scratch clear leave unselected tape words and heads alone. -/
+public theorem RoundRefreshTapes.refreshedCfg_frame {timed : TimedRoundTapes layout}
+    (reset : RoundRefreshTapes timed) (c : Cfg K Bool Unit input)
+    (nextState : Option ℕ) (nextOutput : List Bool) {i : Fin K} (hi : i ∉ reset.localRegisters) :
+    (reset.refreshedCfg c nextState nextOutput).workTapes i = c.workTapes i ∧
+      (reset.refreshedCfg c nextState nextOutput).workTapePos i = c.workTapePos i := by
+  have hs : i ≠ layout.read.append.key 1 := fun h =>
+    hi ((h.trans reset.stateTarget.symm) ▸ stateReg reset 0)
+  have ho : i ≠ layout.advance.pack 0 := fun h =>
+    hi ((h.trans reset.outputTarget.symm) ▸ outputReg reset 0)
+  have hc : i ∉ reset.scratch := fun h => hi (Or.inr h)
+  simp [refreshedCfg, hs, ho, hc]
+
 /-- Once a real row has been appended, refresh the exact timed endpoint in time bounded
 by the description. This carries the state and output prefix forward and clears every
 selected scratch tape without traversing the transcript or the remaining unary fuel. -/
@@ -124,17 +287,13 @@ public theorem runsBetween_refreshSuccessfulTimedRound (timed : TimedRoundTapes 
     let nextState := response.elim none Act.state
     let nextOutput := encList encUnary ((prior ++ (response.elim none Act.output).toList).take 2)
     let limit := 4 * roundWordLimit d
-    let carry := Function.update (Function.update endpoint.workTapes (layout.read.append.key 1)
-      (tapeOfList (encUnary (nextState.getD 0)))) (layout.advance.pack 0) (tapeOfList nextOutput)
     let clearTime := reset.scratch.length * (4 * limit + 5) + 1
     (rowFromResponse work response).isSome →
     RunsBetween (refreshAndClearControl reset.state reset.output reset.scratch) endpoint
-      { endpoint with
-        workTapes := fun i => if i ∈ reset.scratch then fun _ => none else carry i
-        workTapePos := fun i => if i ∈ reset.scratch then 0 else endpoint.workTapePos i }
+      (reset.refreshedCfg endpoint nextState nextOutput)
       (5 * limit + 36 + clearTime)
       (K * (3 * limit + 26) + 4 * limit + 18 + K * (clearTime + 1)) := by
-  intro bits work key response decoder append advanced endpoint nextState nextOutput limit carry
+  intro bits work key response decoder append advanced endpoint nextState nextOutput limit
     clearTime hvalid
   have off (i) (hi : i ∈ reset.localRegisters) := reset.protects i hi
   have hmarker : layout.read.guess 1 ∉ reset.localRegisters :=
@@ -197,6 +356,211 @@ public theorem runsBetween_refreshSuccessfulTimedRound (timed : TimedRoundTapes 
   have hr := runsBetween_refreshAndClearControl reset.state reset.output reset.scratch
     reset.nodup reset.keepState reset.keepOutput reset.copyFrame endpoint oldState oldOutput
     nextOutput nextState hsWords hsHead hoWords hoHead limit hsize hscratch
-  simpa only [carry, reset.stateTarget, reset.outputTarget] using hr
+  simpa only [RoundRefreshTapes.refreshedCfg, reset.stateTarget, reset.outputTarget] using hr
+
+/-- The guarded refresh adds no nondeterministic choices. A halted or rejected round
+keeps its final row and output, while a continuing one carries control into the next round. -/
+public theorem exists_refreshingTimedTranscriptRound :
+    ∃ (g s f r a m o : ℕ), ∀ {K : ℕ} (layout : TranscriptRoundTapes K g s f r a m o)
+      (timed : TimedRoundTapes layout) (reset : RoundRefreshTapes timed),
+      ∃ (State : Type) (_ : Finite State) (tm : MultiTapeCTM K Bool State)
+        (clock : Desc → ℕ) (bound : ℕ → ℕ), tm.Nonblocking ∧ PolynomiallyBounded bound ∧
+        (∀ d, clock d ≤ bound (descLen d)) ∧
+        ∀ {input : List Bool} (c : Cfg K Bool Unit input) (d : Desc) (q : ℕ)
+          (saved : List Bool) (start : ℤ) (rows : List (WorkTranscriptRow d.tapes))
+          (prior : List ℕ) (consumed fuel : ℕ),
+          LookupAppendReady layout.read.append d q saved c →
+          HoldsRegisterWords layout.read.decoder c (fun _ => []) →
+          HoldsRegisterWords layout.read.decoded c (fun _ => []) →
+          RowsAt (descLen d + 2) (c.workTapes (layout.read.append.writer 1)) start rows →
+          c.workTapePos (layout.read.append.writer 1) =
+            entryPos (descLen d + 2) 0 (rows.length * d.tapes) start →
+          ResponseControlReady layout.advance d none prior c →
+          c.workTapes (timed.clock 2) = tapeOfList (encUnary fuel) →
+          c.workTapePos (timed.clock 2) = (consumed : ℤ) →
+          BoundedWorkWords reset.localRegisters (roundWordLimit d) c.workTapes →
+          (∀ i ∈ reset.localRegisters, c.workTapePos i = 0) →
+          c.workTapes (reset.state 2) = tapeOfList [] →
+          c.workTapes (reset.output 2) = tapeOfList [] →
+          let n := 2 * d.tapes
+          let before := embed layout.read.guess (guessReadCfg c.inputPos n (some ()) 0 [])
+            c.workTapes c.workTapePos
+          let decoded := decodedReadCfg layout.read.guess layout.read.decoded c n
+          ∃ staged finish : List Bool → Cfg K Bool Unit input,
+            let endpoint := fun bits =>
+              finishRoundClockOn timed.clock ((staged bits).withState (none : Option Unit))
+            HaltsWithin tm (clock d) (before.withState (some tm.initial)) ∧
+            (runList tm (clock d) (before.withState (some tm.initial))).Perm
+              ((BitString.enumList n).map fun bits => (finish bits).withState none) ∧
+            (∀ bits ∈ BitString.enumList n, (finish bits).workTapePos (timed.clock 2) =
+              ((consumed + 1 : ℕ) : ℤ)) ∧
+            (∀ bits ∈ BitString.enumList n, (encodeReadWord bits).getLast? ≠ some true →
+              finish bits = endpoint bits ∧ staged bits = decoded bits ∧
+                (finish bits).workTapeSymbols (timed.clock 3) = none ∧
+                (finish bits).workTapeSymbols (timed.clock 4) = none) ∧
+            (∀ reads : Fin d.tapes → Option Bool,
+              let bits := tagCells (List.ofFn reads)
+              let work := fun i => (reads i).map eBit
+              let response := lookupAction (d, ⟨q, (inputSymbolAt input c.inputPos).map eBit,
+                List.ofFn work⟩)
+              let row := rowFromResponse work response
+              let nextState := response.elim none Act.state
+              let nextPrior := ((prior ++ (response.elim none Act.output).toList).take 2)
+              let appended := (lookupAppendCfg layout.read.append (decoded bits) d q work start
+                rows).withState (none : Option Unit)
+              let nextRows := rows ++ row.toList
+              let continuing := row.isSome ∧ nextState.isSome ∧ consumed + 1 < fuel
+              (staged bits = if row.isSome then
+                (advanceControlCfg layout.advance appended response prior).withState none
+                else appended) ∧
+              RowsAt (descLen d + 2)
+                ((finish bits).workTapes (layout.read.append.writer 1)) start nextRows ∧
+              (finish bits).workTapePos (layout.read.append.writer 1) =
+                entryPos (descLen d + 2) 0 (nextRows.length * d.tapes) start ∧
+              ((finish bits).workTapeSymbols (timed.clock 3) ≠ none ↔ continuing) ∧
+              ((finish bits).workTapeSymbols (timed.clock 4) ≠ none ↔
+                row.isSome ∧ ¬nextState.isSome) ∧
+              finish bits = if continuing then
+                reset.refreshedCfg (endpoint bits) nextState (encList encUnary nextPrior)
+                else endpoint bits) := by
+  classical
+  obtain ⟨g, s, f, r, a, m, o, hround⟩ := exists_timedTranscriptRound
+  refine ⟨g, s, f, r, a, m, o, fun {K} layout timed reset => ?_⟩
+  obtain ⟨Q, hQ, round, T, B, hnon, hB, hT, hround⟩ := hround layout timed
+  let clear := refreshAndClearControl reset.state reset.output reset.scratch
+  let guard := branch (timed.clock 3) clear (nop K Bool)
+  let extra (x : ℕ) :=
+    let limit := 4 * (64 * (x + 1) ^ 2)
+    5 * limit + 36 + (reset.scratch.length * (4 * limit + 5) + 1)
+  have he (d : Desc) : 1 ≤ extra (descLen d) := by dsimp only [extra]; omega
+  refine ⟨_, inferInstance, round.seq (ofDeterministic guard),
+    fun d => T d + (1 + extra (descLen d)), fun x => B x + (1 + extra x),
+    hnon.seq (nonblocking_ofDeterministic guard), ?_,
+    fun d => Nat.add_le_add_right (hT d) _, ?_⟩
+  · have hsize : PolynomiallyBounded extra := by dsimp only [extra]; fun_prop
+    fun_prop
+  intro input c d q saved start rows prior consumed fuel hread hdecoder hfields hrows hpos
+    hready hword hhead hbounded hpark hmarkState hmarkOut n before decoded
+  obtain ⟨staged, hhalt, hperm, hfuel, hinvalid, hcanon⟩ :=
+    hround c d q saved start rows prior consumed fuel hread hdecoder hfields hrows hpos
+      hready hword hhead
+  let endpoint (bits : List Bool) :=
+    finishRoundClockOn timed.clock ((staged bits).withState (none : Option Unit))
+  have stoppedEndpoint (bits : List Bool) : (endpoint bits).state = none :=
+    finishRoundClockOn_state _ _
+  let run (p : Cfg K Bool Unit input) :=
+    guard.runFrom (p.withState (some guard.q₀)) (1 + extra (descLen d))
+  let finish (bits : List Bool) : Cfg K Bool Unit input := (run (endpoint bits)).withState none
+  have idle (p : Cfg K Bool Unit input) (hblank : p.workTapeSymbols (timed.clock 3) = none) :
+      run p = p.withState none := by
+    have hnop := (RunsBetween.of_runFrom (runFrom_nop_withState p)).mono (he d) le_rfl
+    dsimp only [run, guard]
+    rw [runFrom_branch, ite_eq_left hblank, hnop.1]
+    rfl
+  have hstep (reads : Fin d.tapes → Option Bool) :
+      let bits := tagCells (List.ofFn reads)
+      let work := fun i => (reads i).map eBit
+      let response := lookupAction (d, ⟨q, (inputSymbolAt input c.inputPos).map eBit,
+        List.ofFn work⟩)
+      let row := rowFromResponse work response
+      let nextState := response.elim none Act.state
+      let nextPrior := ((prior ++ (response.elim none Act.output).toList).take 2)
+      run (endpoint bits) =
+        (if row.isSome ∧ nextState.isSome ∧ consumed + 1 < fuel then
+          reset.refreshedCfg (endpoint bits) nextState (encList encUnary nextPrior)
+          else endpoint bits).withState none := by
+    intro bits work response row nextState nextPrior
+    obtain ⟨hstaged, _, _, hgo, _⟩ := hcanon reads
+    change (endpoint bits).workTapeSymbols (timed.clock 3) ≠ none ↔
+      row.isSome ∧ nextState.isSome ∧ consumed + 1 < fuel at hgo
+    by_cases h : row.isSome ∧ nextState.isSome ∧ consumed + 1 < fuel
+    · have hrefresh := runsBetween_refreshSuccessfulTimedRound timed reset c d q reads
+        start rows prior hread.stateBound hready.prefixLength hready.prefixBound
+        hbounded hpark hmarkState hmarkOut h.1
+      rw [ite_eq_left h.1] at hstaged
+      dsimp only [run, guard]
+      rw [runFrom_branch, ite_eq_right (hgo.mpr h), ite_eq_left h]
+      have hrun : clear.runFrom ((endpoint bits).withState (some clear.q₀)) (extra (descLen d)) =
+          (reset.refreshedCfg (endpoint bits) nextState (encList encUnary nextPrior)).withState
+            none := by
+        dsimp only [endpoint]
+        rw [hstaged]
+        exact hrefresh.1
+      rw [hrun]
+      rfl
+    · rw [ite_eq_right h]
+      exact idle _ (not_not.mp (fun hn => h (hgo.mp hn)))
+  have finishFrame (bits : List Bool) (hb : bits ∈ BitString.enumList n)
+      (i : Fin K) (hi : i ∉ reset.localRegisters) :
+      (finish bits).workTapes i = (endpoint bits).workTapes i ∧
+        (finish bits).workTapePos i = (endpoint bits).workTapePos i := by
+    by_cases hv : (encodeReadWord bits).getLast? = some true
+    · obtain ⟨reads, rfl⟩ :=
+        (encodeReadWord_valid_iff_vector (BitString.length_of_mem_enumList hb)).mp hv
+      dsimp only [finish]
+      rw [hstep reads]
+      split
+      · exact reset.refreshedCfg_frame _ _ _ hi
+      · exact ⟨rfl, rfl⟩
+    · dsimp only [finish]
+      rw [idle _ (hinvalid bits hb hv).2.1]
+      exact ⟨rfl, rfl⟩
+  let source := Config.emptyOracleEquiv.symm (before.withState (some round.initial))
+  let post (p : Cfg K Bool Q input) := (run (p.withState (none : Option Unit))).withState
+    (none : Option Unit)
+  have hpost (p : Cfg K Bool Q input) (hp : p ∈ round.runList (T d) source.tapes) :
+      guard.runFrom (p.withState (some guard.q₀)) (1 + extra (descLen d)) =
+        (post p).withState none := by
+    obtain ⟨bits, hb, rfl⟩ := List.mem_map.mp (hperm.mem_iff.mp hp)
+    change run (endpoint bits) = (finish bits).withState none
+    have stopped : (run (endpoint bits)).state = none := by
+      by_cases hv : (encodeReadWord bits).getLast? = some true
+      · obtain ⟨reads, rfl⟩ :=
+          (encodeReadWord_valid_iff_vector (BitString.length_of_mem_enumList hb)).mp hv
+        rw [hstep reads]
+        rfl
+      · rw [idle _ (hinvalid bits hb hv).2.1]
+        rfl
+    exact Cfg.ext stopped rfl rfl rfl rfl
+  have hseq := haltsWithin_runList_seq_ofDeterministic guard source hnon hhalt post hpost
+  refine ⟨staged, finish, hseq.1, ?_, ?_, ?_, ?_⟩
+  · change (runList _ _ (Sequential.left (ofDeterministic guard) source).tapes).Perm _
+    rw [hseq.2]
+    exact (hperm.map _).trans (by rw [List.map_map]; rfl)
+  · intro bits hb
+    exact (finishFrame bits hb _ (fun h => (reset.protects _ h).2.2.1 rfl)).2.trans
+      (hfuel bits hb)
+  · intro bits hb hv
+    obtain ⟨hs, hg, hd⟩ := hinvalid bits hb hv
+    have hfinish : finish bits = endpoint bits := by
+      dsimp only [finish]
+      rw [idle _ hg]
+      exact Cfg.ext (stoppedEndpoint bits).symm rfl rfl rfl rfl
+    exact ⟨hfinish, hs, hfinish.symm ▸ hg, hfinish.symm ▸ hd⟩
+  · intro reads bits work response row nextState nextPrior appended nextRows continuing
+    obtain ⟨hs, hr, hp, hg, hd⟩ := hcanon reads
+    have hfinish : finish bits = if continuing then
+          reset.refreshedCfg (endpoint bits) nextState (encList encUnary nextPrior)
+          else endpoint bits := by
+      dsimp only [finish, bits]
+      rw [hstep reads]
+      split <;> exact Cfg.ext (stoppedEndpoint _).symm rfl rfl rfl rfl
+    have hm : bits ∈ BitString.enumList n := BitString.mem_enumList.mpr (by simp [bits, n])
+    have logFrame := finishFrame bits hm _ (fun h => (reset.protects _ h).2.1 rfl)
+    have ht (i : Fin K) (hx : i ∉ reset.localRegisters) :
+        (finish bits).workTapeSymbols i = (endpoint bits).workTapeSymbols i := by
+      obtain ⟨hw, hh⟩ := finishFrame bits hm i hx
+      simp only [Cfg.workTapeSymbols, hw, hh]
+    have writerNe (j : Fin 3) : layout.read.append.writer 1 ≠ timed.clock (Fin.natAdd 2 j) :=
+      fun h => (timed.fresh j).1 (h ▸ Or.inr (Or.inr ⟨1, rfl⟩))
+    refine ⟨hs, ?_, ?_, ?_, ?_, hfinish⟩
+    · rw [logFrame.1, finishRoundClockOn_workTape _ _ _ (writerNe 1) (writerNe 2)]
+      exact hr
+    · rw [logFrame.2, finishRoundClockOn_workTapePos _ _ _ (writerNe 0)]
+      exact hp
+    · rw [ht _ (fun h => (reset.protects _ h).2.2.2.1 rfl)]
+      exact hg
+    · rw [ht _ (fun h => (reset.protects _ h).2.2.2.2 rfl)]
+      exact hd
 
 end Turing.MultiTapeTM.Universal.WorkTranscriptRow

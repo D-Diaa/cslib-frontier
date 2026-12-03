@@ -202,6 +202,31 @@ public theorem LookupAppendTapes.standard_readFrame (s f r : ℕ) :
     Set.range layout.request ∪ Set.range layout.flag ∪ Set.range layout.row ∪
     Set.range layout.writer
 
+/-- The state key, sample and writer are separate from the shared response.
+The writer and state destination are also disjoint. -/
+@[expose] public def LookupAppendTapes.RepeatSeparate {K s f r : ℕ}
+    (l : LookupAppendTapes K s f r) : Prop :=
+  l.key 1 ≠ l.request 2 ∧ l.sample 1 ≠ l.request 2 ∧
+    (∀ i, l.writer i ≠ l.request 2) ∧ ∀ i, l.key 1 ≠ l.writer i
+
+/-- The standard register assignment separates the fixed words needed across rounds. -/
+public theorem LookupAppendTapes.standard_repeatSeparate (s f r : ℕ) :
+    (LookupAppendTapes.standard s f r).RepeatSeparate := by
+  have inj := (Fin.natAddEmb (m := 18) (s + f + r)).injective
+  refine ⟨fun h => (by decide : (1 : Fin 18) ≠ 8) (inj h),
+    fun h => (by decide : (6 : Fin 18) ≠ 8) (inj h), ?_, ?_⟩
+  · intro i hi
+    fin_cases i <;> exact (by decide : writerSlots _ ≠ 8) (inj hi)
+  · intro i hi
+    fin_cases i <;> exact (by decide : (1 : Fin 18) ≠ writerSlots _) (inj hi)
+
+/-- The separation of recurring registers survives a tape embedding. -/
+public theorem LookupAppendTapes.RepeatSeparate.extendTapes {K K' s f r : ℕ}
+    {layout : LookupAppendTapes K s f r} (h : layout.RepeatSeparate) (e : Fin K ↪ Fin K') :
+    (layout.extendTapes e).RepeatSeparate :=
+  ⟨e.injective.ne h.1, e.injective.ne h.2.1, fun i => e.injective.ne (h.2.2.1 i),
+    fun i => e.injective.ne (h.2.2.2 i)⟩
+
 /-- Extending the layout uses only tapes selected by the embedding. -/
 public theorem LookupAppendTapes.registers_extendTapes {K K' s f r : ℕ}
     (layout : LookupAppendTapes K s f r) (e : Fin K ↪ Fin K') :
@@ -284,6 +309,14 @@ private theorem lookupResultTapes_frame (layout : LookupAppendTapes K s f r)
 @[expose] public def LookupAppendTapes.writes (layout : LookupAppendTapes K s f r) : List (Fin K) :=
   [layout.sample 0, layout.sample 1, layout.key 5, layout.request 2, layout.request 4,
     layout.flag ((Fin.last f).castAdd 2), layout.writer 0, layout.writer 1]
+
+/-- Each named write tape is an input or a result register of the layout. -/
+public theorem LookupAppendTapes.writes_subset_registers (layout : LookupAppendTapes K s f r) :
+    ∀ i ∈ layout.writes, i ∈ layout.registers := by
+  intro i hi
+  simp only [LookupAppendTapes.writes, List.mem_cons, List.not_mem_nil, or_false] at hi
+  simp only [LookupAppendTapes.registers, Set.mem_union, Set.mem_range]
+  aesop
 
 /-- Every work tape outside the updated registers is preserved, including its head position. -/
 public theorem lookupAppendCfg_frame (layout : LookupAppendTapes K s f r)

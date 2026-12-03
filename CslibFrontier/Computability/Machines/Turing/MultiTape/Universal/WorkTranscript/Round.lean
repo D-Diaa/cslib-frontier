@@ -35,10 +35,19 @@ public structure TranscriptRoundTapes (K g s f r a m o : ℕ) where
   responseShared : advance.pack 1 = read.append.request 2
   /-- The output projector does not use the unframed response tape as scratch. -/
   outputResponse : advance.pack 1 ∉ Set.range advance.outputRegs
-  /-- All other registers for the control update are preserved by the read and append. -/
-  advanceFrame : ∀ i ∈ Set.range advance.stateRegs ∪ Set.range advance.moveRegs ∪
-      Set.range advance.pack ∪ Set.range advance.outputRegs,
-    i ≠ advance.pack 1 → read.Preserves i
+  /-- The output projector does not use the prior prefix as scratch. -/
+  outputPrior : advance.pack 0 ∉ Set.range advance.outputRegs
+  /-- Only the response tape belongs to both phases. -/
+  advanceSeparate : ∀ i ∈ advance.registers, i ≠ advance.pack 1 → i ∉ read.registers
+  /-- The lookup's recurring registers permit a disjoint refresh. -/
+  repeatSeparate : read.append.RepeatSeparate
+
+/-- Only the shared response can change before the advance phase. -/
+public theorem TranscriptRoundTapes.advanceFrame {K g s f r a m o : ℕ}
+    (layout : TranscriptRoundTapes K g s f r a m o) (i : Fin K)
+    (hi : i ∈ layout.advance.registers) (hne : i ≠ layout.advance.pack 1) :
+    layout.read.Preserves i :=
+  layout.read.preserves_of_not_mem_registers (layout.advanceSeparate i hi hne)
 
 /-- Tapes left unchanged by the entire counted round. -/
 @[expose] public def TranscriptRoundTapes.Preserves {K g s f r a m o : ℕ}
@@ -50,8 +59,7 @@ or cleanup markers without aliasing the round's input and output words. -/
 @[expose] public def TranscriptRoundTapes.FreshTape {K g s f r a m o : ℕ}
     (layout : TranscriptRoundTapes K g s f r a m o) (tape : Fin K) : Prop :=
   tape ∉ layout.read.registers ∧
-    tape ∉ Set.range layout.advance.stateRegs ∪ Set.range layout.advance.moveRegs ∪
-      Set.range layout.advance.pack ∪ Set.range layout.advance.outputRegs
+    tape ∉ layout.advance.registers
 
 /-- The two phases share one layout. Any additional reserved tapes survive the whole round. -/
 public theorem TranscriptRoundTapes.exists_standard (g s f r a m o extra : ℕ) :
@@ -77,19 +85,20 @@ public theorem TranscriptRoundTapes.exists_standard (g s f r a m o extra : ℕ) 
     read := lookup.extendTapes carry
     advance := advance
     responseShared := hresponse
-    outputResponse := houtput
-    advanceFrame := by
-      intro i hi hne
-      apply lookup.extendTapes_preserves carry
-      rintro ⟨j, hj⟩
+    outputResponse := houtput 1
+    outputPrior := houtput 0
+    advanceSeparate := by
+      intro i hi hne hread
+      obtain ⟨j, hj⟩ := lookup.registers_extendTapes carry hread
       rcases hframe i hi (existing j) hj.symm with hp | hr
       · exact separate j 0 hp
-      · exact hne ((hj.symm.trans (congrArg base hr)).trans hresponse.symm) }
+      · exact hne ((hj.symm.trans (congrArg base hr)).trans hresponse.symm)
+    repeatSeparate :=
+      (ReadLookupAppendTapes.standard_repeatSeparate g s f r).extendTapes carry }
   have outside (i : Fin extra) : fresh i ∉ Set.range carry := by
     rintro ⟨j, hj⟩
     exact separate j i.succ (base.injective hj)
-  have noAdvance (i : Fin extra) : (fresh i) ∉ Set.range advance.stateRegs ∪
-      Set.range advance.moveRegs ∪ Set.range advance.pack ∪ Set.range advance.outputRegs := by
+  have noAdvance (i : Fin extra) : fresh i ∉ advance.registers := by
     intro hi
     rcases hframe _ hi (reserve i.succ) rfl with hp | hr
     · exact Fin.succ_ne_zero i (reserve.injective hp)
