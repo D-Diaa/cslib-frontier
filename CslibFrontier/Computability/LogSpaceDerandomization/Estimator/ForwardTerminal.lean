@@ -8125,7 +8125,8 @@ def atSource (o : ExactOrigin) : List (Option (Fin K)) → Node K
   | [] => .motion (.source o)
   | t :: ts => .source o (t :: ts)
 
-private def sourcePart : Node K → Option (ExactOrigin × List (Option (Fin K)))
+/-- Extract an exact origin and the list of recovered enclosing indices at a source node. -/
+def sourcePart : Node K → Option (ExactOrigin × List (Option (Fin K)))
   | .motion (.source o) => some (o, [])
   | .source o ts => some (o, ts)
   | _ => none
@@ -8748,6 +8749,15 @@ def transitionReply (g : Tour ℕ (Node K) (Candidate K) (Query K) (Answer K))
     (q : Query K) (x : ℕ) : Answer K × ℕ :=
   (transition g q x).elim (none, x) fun (y, k) => (some (.inr k), y)
 
+/-- A motion query returns its node at the new cursor, or rejects at the old cursor. -/
+theorem transitionReply_def (g : Tour ℕ (Node K) (Candidate K) (Query K) (Answer K))
+    (q : Query K) (x : ℕ) :
+    transitionReply g q x = match q with
+    | .nop => (none, x)
+    | .step k => (g.step (x, k)).elim (none, x) fun (y, l) => (some (.inr l), y)
+    | .pre k i => (g.pre (x, k) i).elim (none, x) fun (y, l) => (some (.inr l), y) := by
+  cases q <;> rfl
+
 private theorem transitionReply_oracle
     (g : Tour ℕ (Node K) (Candidate K) (Query K) (Answer K)) (h : g.toControl = (G).toControl) :
     g.Oracle LegalSource (fun _ => True) (transitionReply g) := by
@@ -8899,6 +8909,18 @@ source. Internal nodes skip the exposure test. -/
 def exposedSourceGuard (read : Context m → TerminalFrame → ℕ → Option ℕ)
     (exposed : ℕ × Node K → Bool) (x : ℕ × Node K) : Bool :=
   matchesChild p rounds N root read x && (!mark x.2 || exposed x)
+
+/-- Completion and arrival nodes need neither a child-ordinal read nor exposure. -/
+theorem exposedSourceGuard_of_no_source (read : Context m → TerminalFrame → ℕ → Option ℕ)
+    (exposed : ℕ × Node K → Bool) (x : ℕ) {k : Node K} (h : (sourcePart k).isNone = true) :
+    exposedSourceGuard p rounds N root read exposed (x, k) = true := by
+  cases k with
+  | source => cases h
+  | motion k =>
+    cases k with
+    | source => cases h
+    | arrived | complete =>
+      simp [exposedSourceGuard, matchesChild, childOrdinalCheck, mark, sourcePart]
 
 /-- A capped source traversal counts precisely the exposed retained starts, in their original
 order. Unexposed sources have no edge into the guarded tree. -/
@@ -10150,6 +10172,139 @@ theorem budget_childOrdinalCheck {X : Type} {e : X ↪ List Bool} {B : X → ℕ
         Option.getD_some, List.isEmpty_cons, List.length_cons, Nat.add_sub_cancel,
         decide_eq_true_eq, beq_eq_decide]
       rfl
+
+/-- Reconstruct the source of a backward query from its target node and candidate.
+A completion or arrival predecessor has no source guard. -/
+def predecessorSource (k : Node K) (i : Candidate K) : Option (Node K) :=
+  match k, i with
+  | .motion (.arrived o _), .motion .source => some (.motion (.source o))
+  | k, .entry i => (sourcePart k).map fun (o, ts) => .source o (i :: ts)
+  | _, _ => none
+
+/-- A successful inverse query either reconstructs its guarded source or returns a
+node at which the exposure and child-ordinal tests are vacuous. -/
+theorem predecessorSource_of_pre {k u : Node K} {i : Candidate K} {x y : ℕ}
+    (h : (G).pre (y, k) i = some (x, u)) :
+    predecessorSource k i = some u ∨
+      (predecessorSource k i = none ∧ (sourcePart u).isNone = true) := by
+  cases i with
+  | entry i =>
+    change (sourcePart k).bind _ = _ at h
+    obtain ⟨⟨o, ts⟩, hs, hp⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨_, _, he⟩ := Option.map_eq_some_iff.mp hp
+    cases he
+    exact .inl (by cases k with
+      | motion k => cases k <;> simp_all [predecessorSource, sourcePart]
+      | source => simp [predecessorSource, hs])
+  | motion i =>
+    cases k with
+    | source => cases h
+    | motion k =>
+      change ((T).pre (y, k) i).map (fun (z, v) => (z, Node.motion (K := K) v)) = _ at h
+      obtain ⟨⟨z, node⟩, hm, he⟩ := Option.map_eq_some_iff.mp h
+      cases he
+      cases k <;> cases i <;> try (solve | cases hm)
+      · rename_i o port
+        cases hmove : (o.move F a p rounds N root (some port) y).1 with
+        | none => simp [TerminalTour.graph, TerminalTour.pre, hmove] at hm
+        | some a' =>
+          simp only [TerminalTour.graph, TerminalTour.pre, hmove, Option.map_some,
+            Option.some.injEq, Prod.mk.injEq] at hm
+          exact .inl (by rw [← hm.2]; rfl)
+      · change TerminalTour.completeResult (TerminalFrame.unpopStack p rounds N root _ _ y) =
+          _ at hm
+        obtain ⟨stack, _, rfl⟩ := TerminalTour.completeResult_eq_some_iff.mp hm
+        exact .inr ⟨rfl, rfl⟩
+      · cases hm
+        exact .inr ⟨rfl, rfl⟩
+
+/-- Replay the source used by the guard. On a step it is the requested node. On an
+inverse source query the returned source is determined by the candidate, independently
+of the live cursor. -/
+@[expose] def guardedSource : Query K → Option (Node K)
+  | .nop => none
+  | .step k => some k
+  | .pre k i => predecessorSource k i
+
+private theorem predecessorSource_inSpace (K : ℕ) :
+    let input := encPair (encNode K) (encCandidate K)
+    ComputableInSpace (fun x => predecessorSource x.1 x.2) input (encOption (encNode K))
+      fun x => (input x).length := by
+  intro input
+  let en := encNode K
+  let ei := encCandidate K
+  let token := encOption (encFinite (Fin K))
+  let es := encSourcePart K
+  let out := encOption en
+  have hn := fst en ei
+  have hi := snd en ei
+  have hentry := budget_comp_linear (encCandidate_entry_field0?_inSpace K) hi
+  have part := budget_comp_linear (sourcePart_inSpace K) hn
+  have build : ComputableInSpace (fun x => some (.source x.2.1 (x.1 :: x.2.2)))
+      (encPair token es) out (fun x => (encPair token es x).length) :=
+    (budget_optionSome (encNode_source_inSpace K (snd token es).fst'
+      (budget_cons (fst token es) (snd token es).snd'))).weaken
+      ⟨4, fun _ => by dsimp only; omega⟩
+  have fromEntry := budget_comp_linear
+    (optionElimSnd (budget_const (encB := out) none) build)
+    (budget_prod (budget_optionGetD none hentry) part)
+  have hmot := budget_optionGetD (.complete [])
+    (budget_comp_linear (encNode_motion_field0?_inSpace K) hn)
+  have ha := budget_comp_linear TerminalTour.encNode_arrived_field0?_inSpace hmot
+  have hc := budget_optionGetD (.completion ⟨0, 0⟩)
+    (budget_comp_linear (encCandidate_motion_field0?_inSpace K) hi)
+  have isSource := budget_comp_linear TerminalTour.encCandidate_source_matches_inSpace hc
+  have pack : ComputableInSpace (fun o => some (.motion (.source o))) encExactOrigin out
+      fun o => (encExactOrigin o).length :=
+    (budget_optionSome (encNode_motion_inSpace K
+      (TerminalTour.encNode_source_inSpace (budget_id (enc := encExactOrigin) (.refl _))))).weaken
+      ⟨3, fun _ => by dsimp only; omega⟩
+  have fromMotion := budget_ite isSource
+    (budget_comp_linear (optionElim none pack) ha) (budget_const none)
+  refine (budget_ite (budget_optionIsSome hentry) fromEntry fromMotion).of_enc_eq ?_
+  rintro ⟨k, i⟩
+  cases i with
+  | entry i => cases k with
+    | motion k => cases k <;> rfl
+    | source => rfl
+  | motion i => cases k with
+    | source => cases i <;> rfl
+    | motion k => cases k <;> cases i <;> rfl
+
+/-- The guarded controller tests a forward query before motion. In reverse it stores
+only a phase and recomputes the prospective source from the incoming query. -/
+@[expose] def guardedPlan : Query K → Bool × Option (Node K)
+  | .step _ => (true, none)
+  | .pre k i => (false, predecessorSource k i)
+  | .nop => (false, none)
+
+/-- Decode the guard direction and reverse source from the framed query. -/
+theorem guardedPlan_inSpace (K : ℕ) :
+    ComputableInSpace guardedPlan (encQuery K) (encPair encBool (encOption (encNode K)))
+      fun q => (encQuery K q).length := by
+  let fallback : Node K := .motion (.complete [])
+  have hstep := budget_optionIsSome (encQuery_step_field0?_inSpace K)
+  have hn := encQuery_pre_field0?_inSpace K
+  have hi := budget_optionGetD (.motion (.completion ⟨0, 0⟩)) (encQuery_pre_field1?_inSpace K)
+  have hpred := budget_comp_linear (predecessorSource_inSpace K)
+    (budget_prod (budget_optionGetD fallback hn) hi)
+  have hplan := budget_ite (budget_optionIsSome hn) (budget_prod (budget_const false) hpred)
+    (budget_prod hstep (budget_const none))
+  exact hplan.of_enc_eq fun q => by cases q <;> rfl
+
+/-- Recover the exact node passed to the source guard from the current query. -/
+theorem guardedSource_inSpace (K : ℕ) :
+    ComputableInSpace guardedSource (encQuery K) (encOption (encNode K))
+      fun q => (encQuery K q).length := by
+  have hstep := encQuery_step_field0?_inSpace K
+  have hn := encQuery_pre_field0?_inSpace K
+  have hi := budget_optionGetD (.motion (.completion ⟨0, 0⟩)) (encQuery_pre_field1?_inSpace K)
+  have hpred := budget_comp_linear (predecessorSource_inSpace K)
+    (budget_prod (budget_optionGetD (.motion (.complete [])) hn) hi)
+  refine (budget_ite (budget_optionIsSome hstep) hstep
+    (budget_ite (budget_optionIsSome hn) hpred (budget_const none))).of_enc_eq ?_
+  intro q
+  cases q <;> rfl
 
 /-- The producing descriptor of a completely recovered source. The enclosing records are
 innermost first, so an enclosing descriptor takes precedence over the exact leaf. -/

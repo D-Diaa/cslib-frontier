@@ -3599,6 +3599,7 @@ public import CslibFrontier.DataStructure.Dictionary.SuccinctWhpSwarBTreeInsert
 public import CslibFrontier.Crypto.Computational.CollisionResistant.GenericAttacks
 public import CslibFrontier.Computability.QueryComplexity.Quantum.WeightedAdversary
 public import CslibFrontier.Tactic.CommuteLeft
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.GuardedSourceMotion
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DetectorLineDigits
 public import CslibFrontier.Computability.Complexity.Classes.P.Slices
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Gadgets.Vnoc

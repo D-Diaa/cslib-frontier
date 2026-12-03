@@ -15,6 +15,7 @@ import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorT
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTermProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactPortDigit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ForwardTerminal
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.GuardedSourceMotion
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.MidpointRewardDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ParentRewardDigits
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductPortDigit
@@ -1806,10 +1807,12 @@ example :
       | .inl r, s => rowOracle r s
       | .inr _, s => (.inr (.inr (.inr (toDig 2))), s)
     let proc := SourceTour.routedRetainedScoreProc 3 2 3 2 4 .auxiliary 1 0 0
-    let exposure := SourceTour.routedRetainedExposureProc 3 2 3 2 4 .auxiliary 1 0 0
+    let exposure := SourceTour.GuardedMotion.outerExposureProc 3 2 3 2 4 .auxiliary 1 0 0
+    let root : Context 3 := ⟨11, 0, some ⟨storedBin, env, q⟩⟩
+    let input := (root, SourceTour.Query.step k)
     proc.raw.RunsTo (q, k) oracle (proc.start (q, k), none) 11 (zeroDig, 11) ∧
-      exposure.raw.RunsTo (q, k) rowOracle (exposure.start (q, k), none) 11 (false, 11) := by
-  intro origin k q x pos retention rowOracle oracle proc exposure
+      exposure.raw.RunsTo input rowOracle (exposure.start input, none) 11 (false, 11) := by
+  intro origin k q x pos retention rowOracle oracle proc exposure root input
   have hord : SourceTour.retainedOrdinal 3 2 3 2 q k (fun _ i => i == 0) = some 0 := by
     decide
   have hcap : 0 < NormalizedMoments.compatibleCapacity 3 1 0 := by
@@ -1830,7 +1833,29 @@ example :
         RetentionInputDigits.firstRankOperand, pos, x, hi]) (fun _ _ => rfl)
   norm_num [hord, hcap, RetentionInputDigits.firstRankOperand, pos, x, streamPrefix_zero,
     RowAccessClass.Admits, RowAccessClass.entryThreshold, hz] at hb
-  exact ⟨h, hb⟩
+  exact ⟨h, SourceTour.GuardedMotion.outerExposureProc_runsTo 2 3 2 .auxiliary 1 0 0
+    root (.step k) q k rfl rfl rowOracle 11 false hb⟩
+
+open ForwardTerminal Turing.MultiTapeTM in
+-- The reverse guard sees source 4, while a direct check at target 7 would fail.
+-- Rejection undoes the tentative predecessor and keeps the catalytic bit.
+example :
+    let source : SourceTour.Node 3 := .motion (.source ⟨[], ⟨0, 0⟩⟩)
+    let oracle (admit : Bool) : SourceTour.GuardedMotion.Request → ℕ × Bool →
+        (Bool ⊕ SourceTour.Answer 3) × (ℕ × Bool)
+      | .guard, s => (.inl (admit && s.1 == 4), s)
+      | .move, s => (.inr (some (.inr source)), (4, s.2))
+      | .undo, s => (.inr none, (7, s.2))
+    let proc := SourceTour.GuardedMotion.controller 3
+    let plan := (false, some source)
+    proc.RunsTo plan (oracle true) (proc.start plan, none) (7, true)
+        (some (.inr source), (4, true)) ∧
+      proc.RunsTo plan (oracle false) (proc.start plan, none) (7, true) (none, (7, true)) := by
+  intro source oracle proc plan
+  exact ⟨SourceTour.GuardedMotion.runsTo_predecessor (oracle true) source (7, true) (4, true)
+      true rfl rfl rfl,
+    SourceTour.GuardedMotion.runsTo_predecessor (oracle false) source (7, true) (4, true)
+      false rfl rfl rfl⟩
 
 open ForwardTerminal in
 -- A raw history through the requested child keeps its inner representative. The same
