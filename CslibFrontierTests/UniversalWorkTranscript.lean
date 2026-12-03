@@ -8,12 +8,14 @@ module
 -- upstream: local-only (tests of candidate modules)
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkCell.Compare
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Column
+import Mathlib.Tactic.FinCases
 
 /-! # Work-tape transcript checks
 
 A halt follows a write and a round trip of the work head. A forged observation and a suffix
-after that halt are rejected.
+after that halt are rejected. The native row test reads from a nonzero offset in a
+transcript and writes the replacement to a negative work-tape address.
 -/
 
 set_option linter.privateModule false
@@ -64,5 +66,85 @@ example : compareWords [true] [true] = [true] := by
 example : compareWords [true] [true, false] = [false] := by
   rw [compareWords_eq]
   decide +kernel
+
+private def transcriptCell (i : ℤ) : Option ℕ :=
+  if i = 1 then some 1 else if i = 2 then none else some 0
+
+private def replayCfg : Cfg 3 Bool Unit [] :=
+  ⟨none, 1, ![WorkCell.tape 2 (fun _ => none), WorkCell.tape 2 transcriptCell,
+    tapeOfList [true, true]], ![-2, 2, 0], []⟩
+
+example :
+    let tm := WorkTranscriptRow.replayEntry
+    let final := tm.runFrom (replayCfg.withState (some tm.q₀)) 24
+    final.output = [true] ∧ final.workTapes 0 (-2) = some true ∧
+      final.workTapePos 0 = 0 ∧ final.workTapePos 1 = 6 := by
+  let fields := { replayCfg with
+    workTapePos := Function.update replayCfg.workTapePos 1 (replayCfg.workTapePos 1 + 2) }
+  have hr := WorkTranscriptRow.replayAction_run fields (w := 2) (by decide)
+    (fun _ => none) (-1) none (some (some 0), 1)
+    (WorkCell.WidthAt.unary 2) rfl rfl
+    (WorkCell.symbolAt_tape (by decide) transcriptCell 2) (by decide) (by decide) (by
+      intro v hv
+      cases hv
+      exact WorkCell.symbolAt_tape (by decide) transcriptCell 3)
+  dsimp only
+  rw [show (24 : ℕ) = 2 + 22 by rfl,
+    WorkTranscriptRow.replayEntry_runFrom_add replayCfg true 1 (by decide) (by decide)]
+  erw [hr.1]
+  decide
+
+private def rejectedColumn : List (WorkTranscriptRow 1) :=
+  [⟨fun _ => none, fun _ => (some (some 0), 1)⟩,
+    ⟨fun _ => some 0, fun _ => (none, -1)⟩]
+
+private def columnCells (z : ℤ) : Option Bool :=
+  if z = 2 ∨ z = 3 ∨ z = 5 ∨ z = 8 then some true
+  else if z = 6 ∨ z = 7 then some false else none
+
+private def columnCfg : Cfg 3 Bool Unit [] :=
+  ⟨none, 1, ![WorkCell.tape 1 Tape.blank.cellAt, columnCells, tapeOfList [true]],
+    ![0, 2, 0], []⟩
+
+private theorem columnAt : WorkTranscriptRow.ColumnAt 1 columnCells 2 0 rejectedColumn := by
+  constructor
+  · intro j
+    fin_cases j
+    all_goals
+      refine ⟨by decide, by decide, ?_, ?_⟩
+      · intro offset lo hi
+        have : offset = 0 := by omega
+        subst offset
+        decide
+    · intro v hv
+      cases hv
+      intro offset lo hi
+      have : offset = 0 := by omega
+      subst offset
+      decide
+    · intro v hv
+      cases hv
+  · decide
+
+example :
+    let tm := WorkTranscriptRow.replayTape
+    let final := tm.runFrom (columnCfg.withState (some tm.q₀)) 51
+    final.Halted ∧ final.workTapePos 1 = 10 ∧ final.output.all id = false := by
+  have hwread : ∀ row ∈ rejectedColumn, (eSym (row.read 0)).length ≤ 1 := by
+    intro row h
+    simp only [rejectedColumn, List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with rfl | rfl <;> decide
+  have hwwrite :
+      ∀ row ∈ rejectedColumn, ∀ v, (row.action 0).1 = some v → (eSym v).length ≤ 1 := by
+    intro row h v hv
+    simp only [rejectedColumn, List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with rfl | rfl
+    · cases hv
+      decide
+    · cases hv
+  obtain ⟨hh, -, -, -, hp, -, hb⟩ := WorkTranscriptRow.replayTape_run columnCfg
+    (w := 1) (by decide) Tape.blank 0 rejectedColumn (WorkCell.WidthAt.unary 1)
+    rfl rfl columnAt (by simp [Tape.blank, Tape.cellAt, eSym]) hwread hwwrite
+  exact ⟨hh, hp, hb⟩
 
 end CslibFrontierTests.UniversalWorkTranscript

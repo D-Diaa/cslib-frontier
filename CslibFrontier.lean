@@ -5554,6 +5554,7 @@ public import CslibFrontier.Crypto.Primitives.PRF.Invertible
 public import CslibFrontier.Computability.Complexity.Problems.SAT.ExactOne.GeometryProfiles
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.MatrixFacts
 public import CslibFrontier.Computability.Circuit.Arithmetic.DepthFive.OfFintype
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Column
 public import CslibFrontier.Foundations.Combinatorics.Expander.MetricReplacement
 public import CslibFrontier.GameTheory.ResourceAllocation.NUMTrajectoryExistence
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.Program
@@ -10009,6 +10010,7 @@ public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinct.D
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Transvection
 public import CslibFrontier.Computability.Complexity.FineGrained.SparseParitySchedule
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxTable.InputLayout
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Replay
 public import CslibFrontier.Algorithms.Lean.Query.MinimumSpanningForest.Certificate.History
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhpBTreeProg.Lookup
 public import CslibFrontier.Computability.LocallyDecodable.Basic

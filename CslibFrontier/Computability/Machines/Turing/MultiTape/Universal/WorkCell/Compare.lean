@@ -21,7 +21,6 @@ start. The first blank width cell triggers the result.
 
 namespace Turing.MultiTapeTM.Universal.WorkCell
 
-
 /-- Compare two local blocks under a reusable width template. Each nonblank template
 cell advances all three heads. A blank template cell emits the decision and halts. -/
 @[expose] public def compareBlock : MultiTapeTM 3 Bool Bool :=
@@ -93,19 +92,16 @@ public theorem compareBlock_run (c : Cfg 3 Bool Unit input) {w : ℕ}
 
 /-- For well-sized symbol words, comparing the local tape blocks checks exactly the equality
 of the report and the actual symbol. -/
-public theorem blocksAgree_tape_iff (c : Cfg 3 Bool Unit input) {w : ℕ} (hw : 0 < w)
-    (actual report : ℤ → Option ℕ) (p r : ℤ)
-    (hc : c.workTapes 0 = tape w actual) (hr : c.workTapes 1 = tape w report)
-    (hp : c.workTapePos 0 = w * p) (hpos : c.workTapePos 1 = w * r)
-    (ha : (eSym (actual p)).length ≤ w) (hb : (eSym (report r)).length ≤ w) :
-    BlocksAgree c w ↔ actual p = report r := by
+public theorem blocksAgree_iff (c : Cfg 3 Bool Unit input) {w : ℕ} {actual report : Option ℕ}
+    (hc : SymbolAt w (c.workTapes 0) (c.workTapePos 0) actual)
+    (hr : SymbolAt w (c.workTapes 1) (c.workTapePos 1) report)
+    (ha : (eSym actual).length ≤ w) (hb : (eSym report).length ≤ w) :
+    BlocksAgree c w ↔ actual = report := by
   have hoffset (j : Fin w) :
-      c.workTapes 0 (c.workTapePos 0 + (j : ℕ)) = tapeOfList (eSym (actual p)) (j : ℕ) ∧
-      c.workTapes 1 (c.workTapePos 1 + (j : ℕ)) = tapeOfList (eSym (report r)) (j : ℕ) := by
+      c.workTapes 0 (c.workTapePos 0 + (j : ℕ)) = tapeOfList (eSym actual) (j : ℕ) ∧
+      c.workTapes 1 (c.workTapePos 1 + (j : ℕ)) = tapeOfList (eSym report) (j : ℕ) := by
     have hj : (j : ℕ) < w := j.isLt
-    rw [hc, hr, hp, hpos, tape_at hw _ _ _ (by positivity) (by exact_mod_cast hj),
-      tape_at hw _ _ _ (by positivity) (by exact_mod_cast hj)]
-    exact ⟨rfl, rfl⟩
+    exact ⟨hc _ (by positivity) (by exact_mod_cast hj), hr _ (by positivity) (by exact_mod_cast hj)⟩
   constructor
   · intro h
     apply eSym.injective
