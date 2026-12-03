@@ -8,7 +8,7 @@ module
 -- upstream: vendored crei:crei/tidy-universal @7f7c0696 (unsubmitted)
 -- vendored: `spaceUsed` is `space` since cslib #1133
 
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.TransformsTapes
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.RunsBetween
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.Equivalence
 
 /-!
@@ -178,6 +178,41 @@ public theorem runFrom_branch (i : Fin k) (tm₁ : MultiTapeTM k Symbol S₁)
       (f := some ∘ .inr) (fun _ _ _ => by simp [branch]) (c.withState (some tm₂.q₀)) t
   · exact runFrom_mapState (i := i) (tm₁ := tm₁) (tm₂ := tm₂) (tm := tm₁)
       (f := some ∘ .inl) (fun _ _ _ => by simp [branch]) (c.withState (some tm₁.q₀)) t
+
+open Branch in
+/-- Branch on the selected cell and run the chosen continuation from the same configuration. -/
+public theorem RunsBetween.branch (i : Fin k) {first : MultiTapeTM k Symbol S₁}
+    {second : MultiTapeTM k Symbol S₂} {c c' : Cfg k Symbol Unit input} {t s₁ s₂ : ℕ}
+    (hfirst : c.workTapeSymbols i ≠ none → RunsBetween first c c' t s₁)
+    (hsecond : c.workTapeSymbols i = none → RunsBetween second c c' t s₂) :
+    RunsBetween (MultiTapeTM.branch i first second) c c' (1 + t) (k + max s₁ s₂) := by
+  let tm := MultiTapeTM.branch i first second
+  let start := c.withState (some tm.q₀)
+  constructor
+  · rw [runFrom_branch]
+    split_ifs with h
+    · rw [(hsecond h).1]
+      rfl
+    · rw [(hfirst h).1]
+      rfl
+  · refine (space_add_le start 1 t).trans (Nat.add_le_add ?_ ?_)
+    · refine space_le_of_workTapePos_const _ _ fun n hn => ?_
+      rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hn with rfl | rfl
+      · rfl
+      · change (tm.step (c.withState (some none))).workTapePos = c.workTapePos
+        rw [step_check_cfg]
+        split_ifs <;> rfl
+    · by_cases h : c.workTapeSymbols i = none
+      · rw [space_eq_of_workTapePos (tm' := second) _ (c.withState (some second.q₀)) t]
+        · exact (hsecond h).2.trans (le_max_right _ _)
+        · intro n _
+          rw [← runFrom_add, runFrom_branch, ite_eq_left h]
+          rfl
+      · rw [space_eq_of_workTapePos (tm' := first) _ (c.withState (some first.q₀)) t]
+        · exact (hfirst h).2.trans (le_max_left _ _)
+        · intro n _
+          rw [← runFrom_add, runFrom_branch, ite_eq_right h]
+          rfl
 
 open Branch in
 /-- If `tm₁` performs the transformation `Q` within `t₁` steps and `s₁` cells whenever the word on

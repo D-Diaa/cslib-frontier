@@ -16,6 +16,9 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.CopyWor
 import Mathlib.Tactic.FinCases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Option
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.NormalForm
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.PolyTimeOptionPrimitives
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.SpaceBudget
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.StepMachineCompiler
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.OnWords
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.InputHead
 
@@ -355,13 +358,8 @@ public theorem exists_lookupFromFields :
     | none => rfl
     | some a => exact congrArg some (min_eq_right hi)
   have hwords (i : Fin (s + 3)) :
-      mid.workTapes (registers i) = tapeOfList (onWordsRegisters s (eLookupRequest r) i) := by
-    change Function.update c.workTapes (fields 5) (tapeOfList packed) (registers i) = _
-    rw [← hsrc]
-    by_cases h : i = Fin.natAdd (s + 1) (0 : Fin 2)
-    · subst i
-      simp [onWordsRegisters, packed]
-    · simp [onWordsRegisters, h, registers.injective.ne h, hblank]
+      mid.workTapes (registers i) = tapeOfList (onWordsRegisters s (eLookupRequest r) i) :=
+    onWordsRegisters_update_source registers c.workTapes (fields 5) packed hsrc hblank i
   have hrun := hlookup d q inp work mid hq hn hw (by simpa only [hclip] using hwords) hregs
   have hlen := length_lookupRequest_le d q inp work hq hi hn hw
   change packed.length + 1 ≤ _ at hlen
@@ -439,5 +437,85 @@ public theorem exists_lookupAtCursor :
     (fun i => (hf (registers i) (hscratch i)).trans (hblank i)) hregs
   have hspace : K - 3 ≤ K := Nat.sub_le _ _
   refine (hr.seq hl).mono ?_ ?_ <;> dsimp only [size] <;> omega
+
+private theorem responseField_polyTime {α : Type} {enc : α ↪ List Bool} {field : Act → α}
+    (fallback : α) (hfield : ComputableInPolyTime field eAct enc) :
+    ComputableInPolyTime (fun action : Option Act => action.elim fallback field)
+      (encOption eAct) enc :=
+  ComputableInPolyTime.optionElimWithInput ComputableInPolyTime.id'
+    (ComputableInPolyTime.const fallback)
+    (hfield.comp (ComputableInPolyTime.snd (encOption eAct) eAct))
+
+/-- Read the next-state register from the lookup response. A blank register represents a
+terminal state and a present state, including state zero, uses the optional unary code. -/
+public theorem responseState_polyTime :
+    ComputableInPolyTime (fun action : Option Act => action.elim none Act.state)
+      (encOption eAct) eSym :=
+  responseField_polyTime none eAct_state_deg.computableInPolyTime
+
+/-- Update the first two output symbols from the optional emission in the lookup response.
+Two symbols suffice for the simulator's singleton-output test. -/
+public theorem responseOutputPrefix_polyTime :
+    ComputableInPolyTime (fun r : List ℕ × Option Act =>
+      (r.1 ++ (r.2.elim none Act.output).toList).take 2)
+      (encProd (encList encUnary) (encOption eAct)) (encList encUnary) := by
+  have houtput := responseField_polyTime none eAct_output_deg.computableInPolyTime
+  have hold := ComputableInPolyTime.fst (encList encUnary) (encOption eAct)
+  have hresponse := ComputableInPolyTime.snd (encList encUnary) (encOption eAct)
+  exact (keepTwo_inO.computableInPolyTime .self .self).comp
+    (hold.prod (houtput.comp hresponse))
+
+/-- Read the input direction from the buffered lookup response and move the physical input
+head. In the absence of an action the input head stays parked. The move projection uses
+only the response word and leaves the other work registers in place. -/
+public theorem exists_moveForResponse :
+    ∃ (scratch factor degree : ℕ), ∀ {K : ℕ} (registers : Fin (scratch + 3) ↪ Fin K),
+      ∃ (State : Type) (_ : Finite State) (tm : MultiTapeTM K Bool State),
+        ∀ {x : List Bool} (c : Cfg K Bool Unit x) (response : Option Act),
+          let word := encOption eAct response
+          let direction := response.elim 0 Act.inputTape
+          let directionTape := registers ((Fin.last scratch).castAdd 2)
+          let cost := factor * (word.length + 1) ^ degree
+          (∀ i, c.workTapes (registers i) = tapeOfList (onWordsRegisters scratch word i)) →
+          (∀ i, c.workTapePos (registers i) = 0) →
+          RunsBetween tm c
+            { c with
+              inputPos := moveInputPos c.inputPos direction
+              workTapes := Function.update c.workTapes directionTape
+                (tapeOfList (encSign direction)) }
+            (cost + 8) (cost + 2 * word.length + 3 * scratch + 22 + 2 * K) := by
+  have hmove := responseField_polyTime 0 eAct_inputTape_deg.computableInPolyTime
+  obtain ⟨s, C, D, hexists⟩ := hmove.exists_runsBetween_onWords true
+  refine ⟨s, C, D, fun {K} registers => ?_⟩
+  obtain ⟨Q, hQ, project, hproject⟩ := hexists registers
+  let tape := registers ((Fin.last s).castAdd 2)
+  let e := tapeEmb tape
+  refine ⟨_, inferInstance, project.seq (MultiTapeTM.moveInput.extendTapes e), ?_⟩
+  intro x c response word direction directionTape cost hwords hheads
+  let mid := { c with
+    workTapes := Function.update c.workTapes directionTape (tapeOfList (encSign direction)) }
+  let final := { mid with inputPos := moveInputPos c.inputPos direction }
+  have hp := hproject c response hwords hheads
+  have hsym : (viewCfg e mid).workTapeSymbols 0 = (encSign direction).head? := by
+    change Function.update c.workTapes directionTape (tapeOfList (encSign direction)) directionTape
+      (c.workTapePos directionTape) = _
+    rw [Function.update_self, hheads _, tapeOfList_zero]
+  have hm := runFrom_moveInput (viewCfg e mid)
+  rw [hsym, moveOfCell_encSign] at hm
+  change MultiTapeTM.moveInput.runFrom
+    ((viewCfg e mid).withState (some MultiTapeTM.moveInput.q₀)) 1 =
+      (viewCfg e final).withState none at hm
+  have hr := (RunsBetween.of_runFrom hm).extendTapes e
+  change RunsBetween _ mid (embed e (viewCfg e final) final.workTapes final.workTapePos) _ _ at hr
+  rw [embed_viewCfg] at hr
+  have hlen : (encSign direction).length ≤ 1 := by cases direction <;> decide
+  have hregSpace : K - (s + 3) ≤ K := Nat.sub_le _ _
+  have hmoveSpace : K - 1 ≤ K := Nat.sub_le _ _
+  refine (hp.seq hr).mono ?_ ?_
+  · change cost + (encSign direction).length + 6 + 1 ≤ _
+    omega
+  · change cost + 2 * word.length + 2 * (encSign direction).length + 3 * s + 18 +
+      (K - (s + 3)) + (2 + (K - 1)) ≤ _
+    omega
 
 end Turing.MultiTapeTM.Universal.WorkTranscriptRow

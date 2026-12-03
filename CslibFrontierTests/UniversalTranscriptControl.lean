@@ -113,6 +113,11 @@ private def mixedRow : WorkTranscriptRow 2 :=
 
 private def mixedAction : Act := ⟨0, List.ofFn mixedRow.action, none, none⟩
 
+example : (rowFromResponse mixedRow.read (some mixedAction)).map (List.ofFn ∘ (·.action)) =
+    some [(some none, -1), (none, 0)] := by decide
+
+example : (rowFromResponse mixedRow.read (some first)).isNone := by decide
+
 example : taggedRowWord ⟨2, List.ofFn mixedRow.read, some mixedAction⟩ =
     [true, true, true, false, false, false, false, false, false, false, false, false,
       true, false, false, false, true, true, true, true, false, false, false, false] := by

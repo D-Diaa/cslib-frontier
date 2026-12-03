@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.AppendOutput
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Branch
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WriteTaggedCells
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Column
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Bound
@@ -123,13 +124,6 @@ public theorem rowActionFlag_polyTime : ComputableInPolyTime rowActionFlag eRowR
   exact optionElimWithInput eRowRequest_response_deg.computableInPolyTime (const [])
     (linear_flagWord.computableInPolyTime.comp (beq hactions hreads))
 
-/-- A nonblank flag supplies a matched response and the arity equality needed by the writer. -/
-public theorem rowActionFlag_ne_nil_iff (r : RowRequest) : rowActionFlag r ≠ [] ↔
-    ∃ action, r.response = some action ∧ action.workTapes.length = r.reads.length := by
-  cases h : r.response with
-  | none => simp [rowActionFlag, h]
-  | some action => simp [rowActionFlag, h, flagWord]
-
 /-- For a row of the expected arity, the word routine produces exactly the writer's
 canonical encoding. -/
 public theorem taggedRowWord_of_row {k : ℕ} (w : ℕ) (row : WorkTranscriptRow k) (action : Act)
@@ -147,17 +141,23 @@ public theorem taggedRowWord_of_row {k : ℕ} (w : ℕ) (row : WorkTranscriptRow
   intro i _
   exact taggedEntry_eq w (row.read i) (row.action i)
 
-/-- A row request for a selected action is bounded solely by the description when its
-width, number of reads, and read symbols fit the description. -/
-public theorem length_rowRequest_le (d : Desc) (w : ℕ) (reads : List (Option ℕ))
-    {entry : Key × Act} (hentry : entry ∈ d.table) (hw : w ≤ descLen d + 2)
-    (hr : reads.length ≤ d.tapes) (hread : ∀ o ∈ reads, o.getD 0 ≤ descLen d + 1) :
-    (eRowRequest ⟨w, reads, some entry.2⟩).length + 1 ≤ 12 * (descLen d + 1) ^ 2 := by
-  have ha := length_act_le hentry
+/-- A row request is bounded solely by the description when its width and reads fit the
+description and any returned action comes from its transition table. -/
+public theorem length_rowRequest_le (d : Desc) (r : RowRequest)
+    (hw : r.width ≤ descLen d + 2) (hr : r.reads.length ≤ d.tapes)
+    (hread : ∀ o ∈ r.reads, o.getD 0 ≤ descLen d + 1)
+    (hresponse : ∀ action, r.response = some action → ∃ entry ∈ d.table, entry.2 = action) :
+    (eRowRequest r).length + 1 ≤ 12 * (descLen d + 1) ^ 2 := by
+  have ha : (encSilentOption eAct r.response).length ≤ descLen d + 1 := by
+    cases h : r.response with
+    | none => exact Nat.zero_le _
+    | some action =>
+      obtain ⟨entry, hentry, rfl⟩ := hresponse action h
+      simpa only [encSilentOption_some, List.length_cons] using
+        Nat.add_le_add_right (length_act_le hentry) 1
   have hreads := (length_cells_le hread).trans
     (Nat.mul_le_mul_right _ (hr.trans (tapes_le d)))
-  simp only [eRowRequest_apply, length_encProd, encUnary_apply, List.length_replicate,
-    encSilentOption_some, List.length_cons]
+  simp only [eRowRequest_apply, length_encProd, encUnary_apply, List.length_replicate]
   nlinarith
 
 private def packTapes (i : Fin 3) : Fin 3 ↪ Fin 5 :=
@@ -237,110 +237,225 @@ public theorem prepareRowRequest_run (r : RowRequest) (x : List Bool) (p : ℕ) 
     simp only [p₀, p₁, List.length_nil, List.length_append, length_delimit]
     omega
 
-/-- A fixed native machine packs the local width, guessed reads, and lookup response,
-then encodes and appends one row to the transcript. The writer reads the encoder's output
-register and starts its destination head at the end of the earlier rows.
-The bound charges the request and new row, and it is independent of the earlier transcript. -/
+/-- Interpret a lookup response as a transcript row only when it supplies an action for
+exactly the tapes in the read vector. -/
+@[expose] public def rowFromResponse {k : ℕ} (reads : Fin k → Option ℕ)
+    (response : Option Act) : Option (WorkTranscriptRow k) :=
+  response.bind fun action =>
+    if h : action.workTapes.length = k then
+      some ⟨reads, fun i => action.workTapes.get (Fin.cast h.symm i)⟩
+    else none
+
+private theorem flag_rowFromResponse {k : ℕ} (w : ℕ) (reads : Fin k → Option ℕ)
+    (response : Option Act) :
+    rowActionFlag ⟨w, List.ofFn reads, response⟩ =
+      flagWord (rowFromResponse reads response).isSome := by
+  cases response with
+  | none => rfl
+  | some a =>
+    by_cases h : a.workTapes.length = k <;>
+      simp [rowActionFlag, rowFromResponse, flagWord, h]
+
+private theorem rowFromResponse_some {k : ℕ} {reads : Fin k → Option ℕ}
+    {response : Option Act} {row : WorkTranscriptRow k}
+    (h : rowFromResponse reads response = some row) :
+    ∃ action, response = some action ∧ row.read = reads ∧
+      action.workTapes = List.ofFn row.action := by
+  cases response with
+  | none => simp [rowFromResponse] at h
+  | some a =>
+    simp only [rowFromResponse, Option.bind_some] at h
+    split at h
+    · rename_i hlen
+      obtain rfl := Option.some.inj h
+      refine ⟨a, rfl, rfl, ?_⟩
+      rw [← List.ofFn_congr (h := hlen), List.ofFn_get]
+    · cases h
+
+/-- The guarded writer packs the current request once and checks the response in a separate
+flag register. A passing response appends its row at the current transcript frontier.
+A missing or wrong-arity response leaves the transcript and its head in place.
+The clock depends on the packed request and the cells in a single new row. -/
 public theorem exists_encodeAndWriteRow :
-    ∃ scratch factor degree : ℕ,
-      ∀ {K : ℕ} (fields : Fin 5 ↪ Fin K) (registers : Fin (scratch + 3) ↪ Fin K)
-        (writer : Fin 2 ↪ Fin K),
-        registers (Fin.natAdd (scratch + 1) (0 : Fin 2)) = fields 4 →
-        writer 0 = registers ((Fin.last scratch).castAdd 2) →
-        writer 1 ≠ fields 4 →
+    ∃ (flagScratch rowScratch flagFactor flagDegree rowFactor rowDegree : ℕ),
+      ∀ {K : ℕ} (fields : Fin 5 ↪ Fin K) (flagRegisters : Fin (flagScratch + 3) ↪ Fin K)
+        (rowRegisters : Fin (rowScratch + 3) ↪ Fin K) (writer : Fin 2 ↪ Fin K),
+        let signal := flagRegisters ((Fin.last flagScratch).castAdd 2)
+        flagRegisters (Fin.natAdd (flagScratch + 1) (0 : Fin 2)) = fields 4 →
+        rowRegisters (Fin.natAdd (rowScratch + 1) (0 : Fin 2)) = fields 4 →
+        (∀ i, rowRegisters i ≠ signal) →
+        writer 0 = rowRegisters ((Fin.last rowScratch).castAdd 2) →
+        writer 1 ≠ fields 4 → writer 1 ≠ signal →
         ∃ (State : Type) (_ : Finite State) (tm : MultiTapeTM K Bool State),
-          ∀ {k w : ℕ} {input : List Bool} (c : Cfg K Bool Unit input)
-            (start : ℤ) (rows : List (WorkTranscriptRow k)) (row : WorkTranscriptRow k)
-            (action : Act),
-            action.workTapes = List.ofFn row.action →
-            let request : RowRequest := ⟨w, List.ofFn row.read, some action⟩
-            let word := rowCells w row
+          ∀ {k : ℕ} {input : List Bool} (c : Cfg K Bool Unit input)
+            (w : ℕ) (start : ℤ) (rows : List (WorkTranscriptRow k))
+            (reads : Fin k → Option ℕ) (response : Option Act),
+            let request : RowRequest := ⟨w, List.ofFn reads, response⟩
             let encoded := eRowRequest request
-            let cost := factor * (encoded.length + 1) ^ degree
+            let next := rowFromResponse reads response
+            let word := next.elim [] (rowCells w)
+            let flagCost := flagFactor * (encoded.length + 1) ^ flagDegree
+            let rowCost := rowFactor * (encoded.length + 1) ^ rowDegree
             (∀ i, c.workTapes (fields i) = tapeOfList (rowRequestWords request [] i)) →
             (∀ i, c.workTapePos (fields i) = 0) →
-            (∀ i, c.workTapes (registers i) = tapeOfList []) →
-            (∀ i, c.workTapePos (registers i) = 0) →
+            (∀ i, c.workTapes (flagRegisters i) = tapeOfList []) →
+            (∀ i, c.workTapePos (flagRegisters i) = 0) →
+            (∀ i, c.workTapes (rowRegisters i) = tapeOfList []) →
+            (∀ i, c.workTapePos (rowRegisters i) = 0) →
             RowsAt w (c.workTapes (writer 1)) start rows →
             c.workTapePos (writer 1) = entryPos w 0 (rows.length * k) start →
             let packed := Function.update c.workTapes (fields 4) (tapeOfList encoded)
-            let tapes := Function.update (Function.update packed (writer 0)
-              (tapeOfList (tagCells word))) (writer 1)
-              (CopyBlock.writeBlock (c.workTapes (writer 1)) (c.workTapePos (writer 1))
-                (fun z => word[z.toNat]?.getD none) word.length)
-            let heads := Function.update (Function.update c.workTapePos (writer 0)
-              (2 * word.length : ℤ)) (writer 1) (entryPos w 0 ((rows ++ [row]).length * k) start)
-            RunsBetween tm c { c with workTapes := tapes, workTapePos := heads }
-              (100 * (encoded.length + 1) + cost + 4 * word.length + 7)
-              (100 * (encoded.length + 1) + cost + 2 * encoded.length + 8 * word.length +
-                3 * scratch + 22 + 3 * K) ∧
-            RowsAt w (tapes (writer 1)) start (rows ++ [row]) := by
-  obtain ⟨s, C, D, hexists⟩ := taggedRowWord_polyTime.exists_runsBetween_onWords true
-  refine ⟨s, C, D, fun {K} fields registers writer hpack hsource hdest => ?_⟩
-  obtain ⟨State, hState, encoder, hencoder⟩ := hexists registers
-  refine ⟨_, inferInstance, (prepareRowRequest.extendTapes fields).seq
-    (encoder.seq (writeTaggedCells.extendTapes writer)), ?_⟩
-  intro k w input c start rows row action ha request word encoded cost hfields hfieldHeads
-    hblank hheads hrows hpos
-  let tagged := tagCells word
-  let prepared := { c with
-    workTapes := Function.update c.workTapes (fields 4) (tapeOfList encoded) }
-  let mid := { prepared with
-    workTapes := Function.update prepared.workTapes (writer 0) (tapeOfList tagged) }
+            let checked := Function.update packed signal (tapeOfList (rowActionFlag request))
+            let after := if next.isSome then
+              { c with
+                workTapes := Function.update (Function.update checked (writer 0)
+                  (tapeOfList (tagCells word))) (writer 1)
+                  (CopyBlock.writeBlock (c.workTapes (writer 1)) (c.workTapePos (writer 1))
+                    (fun z => word[z.toNat]?.getD none) word.length)
+                workTapePos := Function.update (Function.update c.workTapePos (writer 0)
+                  (2 * word.length : ℤ)) (writer 1)
+                  (entryPos w 0 ((rows ++ next.toList).length * k) start) }
+              else { c with workTapes := checked }
+            let time := 100 * (encoded.length + 1) + flagCost + rowCost + 4 * word.length + 15
+            let space := 100 * (encoded.length + 1) + flagCost + rowCost + 4 * encoded.length +
+              8 * word.length + 3 * (flagScratch + rowScratch) + 42 + 5 * K
+            RunsBetween tm c after time space ∧
+              RowsAt w (after.workTapes (writer 1)) start (rows ++ next.toList) := by
+  obtain ⟨f, CF, DF, hFlag⟩ := rowActionFlag_polyTime.exists_runsBetween_onWords true
+  obtain ⟨s, CR, DR, hRow⟩ := taggedRowWord_polyTime.exists_runsBetween_onWords true
+  refine ⟨f, s, CF, DF, CR, DR, ?_⟩
+  intro K fields flagRegisters rowRegisters writer signal hflagPack hrowPack hrowFlag hsource
+    hdest hdestFlag
+  obtain ⟨F, hF, flagger, hflag⟩ := hFlag flagRegisters
+  obtain ⟨Q, hQ, encoder, hencode⟩ := hRow rowRegisters
+  let emit := encoder.seq (writeTaggedCells.extendTapes writer)
+  let guarded := branch signal emit (nop K Bool)
+  refine ⟨_, inferInstance, ((prepareRowRequest.extendTapes fields).seq flagger).seq guarded, ?_⟩
+  intro k input c w start rows reads response request encoded next word flagCost rowCost
+    hfields hfieldHeads hflagBlank hflagHeads hrowBlank hrowHeads hrows hpos packed checked
+    after time space
+  let preparedCfg := { c with workTapes := packed }
+  let checkedCfg := { c with workTapes := checked }
   have hp := prepareRowRequest_run request input c.inputPos.val
   dsimp only at hp
   rw [← rowRequestWords_update request [] encoded] at hp
   have hprepare := TransformsWordsAt.runsBetween_update fields c hp hfields hfieldHeads
-  have hwords (i : Fin (s + 3)) :
-      prepared.workTapes (registers i) = tapeOfList (onWordsRegisters s encoded i) := by
-    change Function.update c.workTapes (fields 4) (tapeOfList encoded) (registers i) = _
-    rw [← hpack]
-    by_cases hi : i = Fin.natAdd (s + 1) (0 : Fin 2)
-    · subst i
-      simp [onWordsRegisters]
-    · simp [onWordsRegisters, hi, registers.injective.ne hi, hblank]
-  have heq : encBits (taggedRowWord request) = tagged := taggedRowWord_of_row w row action ha
-  have hencode := hencoder prepared request hwords hheads
-  rw [heq, ← hsource] at hencode
-  have hzero : c.workTapePos (writer 0) = 0 := hsource ▸ hheads _
-  have hsrc (i : ℕ) : mid.workTapes (writer 0) (mid.workTapePos (writer 0) + i) = tagged[i]? := by
-    change Function.update prepared.workTapes (writer 0) (tapeOfList tagged) (writer 0)
-      (c.workTapePos (writer 0) + i) = _
-    rw [Function.update_self, hzero, zero_add, tapeOfList_ofNat]
-  have hwrite := WriteTaggedCells.runsBetween_extendTapes writer mid word hsrc
-  have hhead : c.workTapePos (writer 1) + word.length =
-      entryPos w 0 ((rows ++ [row]).length * k) start := by
-    change c.workTapePos (writer 1) + (rowCells w row).length = _
-    rw [hpos, length_rowCells, List.length_append, List.length_singleton]
-    simp only [entryPos, Nat.cast_zero, add_zero, Nat.cast_mul, Nat.cast_add, Nat.cast_one,
-      Nat.cast_ofNat]
-    ring
-  have hkeep : mid.workTapes (writer 1) = c.workTapes (writer 1) := by
-    change Function.update prepared.workTapes (writer 0) (tapeOfList tagged) (writer 1) = _
-    rw [Function.update_of_ne (writer.injective.ne (by decide : (1 : Fin 2) ≠ 0))]
-    exact Function.update_of_ne hdest _ _
-  have hcompose := hencode.seq hwrite
-  change RunsBetween _ _ { mid with
-    workTapes := Function.update mid.workTapes (writer 1) (CopyBlock.writeBlock
-      (mid.workTapes (writer 1)) (c.workTapePos (writer 1)) (fun z => word[z.toNat]?.getD none)
-      word.length)
-    workTapePos := Function.update (Function.update c.workTapePos (writer 0)
-      (c.workTapePos (writer 0) + 2 * word.length)) (writer 1)
-      (c.workTapePos (writer 1) + word.length) } _ _ at hcompose
-  rw [hkeep, hzero, zero_add, hhead] at hcompose
-  have htag : tagged.length = 2 * word.length := length_tagCells _
-  have hpackSpace : K - 5 ≤ K := Nat.sub_le _ _
-  have hspace : K - (s + 3) ≤ K := Nat.sub_le _ _
-  have hwriter : K - 2 ≤ K := Nat.sub_le _ _
+  have hflagRun := hflag preparedCfg request
+    (onWordsRegisters_update_source flagRegisters c.workTapes (fields 4) encoded
+      hflagPack hflagBlank) hflagHeads
+  have hprefix := hprepare.seq hflagRun
+  have hflagWord : rowActionFlag request = flagWord next.isSome :=
+    flag_rowFromResponse w reads response
+  have hflagSize : (rowActionFlag request).length ≤ 1 := by
+    rw [hflagWord]
+    cases next.isSome <;> decide
+  have hflagSym : checkedCfg.workTapeSymbols signal = (rowActionFlag request).head? := by
+    change Function.update packed signal (tapeOfList (rowActionFlag request)) signal
+      (c.workTapePos signal) = _
+    rw [Function.update_self, hflagHeads _, tapeOfList_zero]
+  have hchecked : checked (writer 1) = c.workTapes (writer 1) := by
+    change Function.update (Function.update c.workTapes (fields 4) (tapeOfList encoded))
+      signal (tapeOfList (rowActionFlag request)) (writer 1) = _
+    rw [Function.update_of_ne hdestFlag, Function.update_of_ne hdest]
+  let budget := rowCost + 4 * word.length + 7
+  let rowSpace := rowCost + 2 * encoded.length + 8 * word.length + 3 * s + 22 + 2 * K
+  have hfinish : RunsBetween guarded checkedCfg after (1 + budget) (K + rowSpace) := by
+    have hchoose (h₁ : checkedCfg.workTapeSymbols signal ≠ none →
+        RunsBetween emit checkedCfg after budget rowSpace)
+        (h₂ : checkedCfg.workTapeSymbols signal = none →
+          RunsBetween (nop K Bool) checkedCfg after budget (2 * K)) :
+        RunsBetween guarded checkedCfg after (1 + budget) (K + rowSpace) :=
+      (RunsBetween.branch signal h₁ h₂).mono le_rfl
+        (by rw [max_eq_left (show 2 * K ≤ rowSpace by dsimp only [rowSpace]; omega)])
+    cases hnext : next with
+    | none =>
+      have hblank : checkedCfg.workTapeSymbols signal = none := by
+        rw [hflagSym, hflagWord, hnext]
+        rfl
+      refine hchoose (fun h => (h hblank).elim) fun _ => ?_
+      simp only [after, hnext, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+      exact (RunsBetween.of_runFrom (runFrom_nop_withState checkedCfg)).mono
+        (show 1 ≤ budget by dsimp only [budget]; omega) (by omega)
+    | some row =>
+      have hnonempty : checkedCfg.workTapeSymbols signal ≠ none := by
+        rw [hflagSym, hflagWord, hnext]
+        exact Option.some_ne_none _
+      refine hchoose (fun _ => ?_) (fun h => (hnonempty h).elim)
+      obtain ⟨action, hresp, hr, ha⟩ := rowFromResponse_some hnext
+      have hword : word = rowCells w row := by simp only [word, hnext, Option.elim_some]
+      let tagged := tagCells word
+      let mid := { checkedCfg with
+        workTapes := Function.update checked (writer 0) (tapeOfList tagged) }
+      have hregistered (i : Fin (s + 3)) : checkedCfg.workTapes (rowRegisters i) =
+          tapeOfList (onWordsRegisters s encoded i) := by
+        change Function.update packed signal (tapeOfList (rowActionFlag request))
+          (rowRegisters i) = _
+        rw [Function.update_of_ne (hrowFlag i)]
+        exact onWordsRegisters_update_source rowRegisters c.workTapes (fields 4) encoded hrowPack
+          hrowBlank i
+      have hencoded : encBits (taggedRowWord request) = tagged := by
+        change taggedRowWord ⟨w, List.ofFn reads, response⟩ = tagCells word
+        rw [hresp, hword, ← hr]
+        exact taggedRowWord_of_row w row action ha
+      have hr := hencode checkedCfg request hregistered hrowHeads
+      rw [hencoded, ← hsource] at hr
+      have hzero : c.workTapePos (writer 0) = 0 := hsource ▸ hrowHeads _
+      have hsrc (j : ℕ) :
+          mid.workTapes (writer 0) (mid.workTapePos (writer 0) + j) = tagged[j]? := by
+        change Function.update checked (writer 0) (tapeOfList tagged) (writer 0)
+          (c.workTapePos (writer 0) + j) = _
+        rw [Function.update_self, hzero, zero_add, tapeOfList_ofNat]
+      have hwrite := WriteTaggedCells.runsBetween_extendTapes writer mid word hsrc
+      have hkeep : mid.workTapes (writer 1) = c.workTapes (writer 1) := by
+        change Function.update checked (writer 0) (tapeOfList tagged) (writer 1) = _
+        rw [Function.update_of_ne (writer.injective.ne (by decide : (1 : Fin 2) ≠ 0)), hchecked]
+      have hhead : c.workTapePos (writer 1) + word.length =
+          entryPos w 0 ((rows ++ [row]).length * k) start := by
+        rw [hpos, hword, length_rowCells, List.length_append, List.length_singleton]
+        simp only [entryPos, Nat.cast_zero, add_zero, Nat.cast_mul, Nat.cast_add, Nat.cast_one,
+          Nat.cast_ofNat]
+        ring
+      have hrun := hr.seq hwrite
+      change RunsBetween emit checkedCfg { mid with
+        workTapes := Function.update mid.workTapes (writer 1) (CopyBlock.writeBlock
+          (mid.workTapes (writer 1)) (c.workTapePos (writer 1)) (fun z => word[z.toNat]?.getD none)
+          word.length)
+        workTapePos := Function.update (Function.update c.workTapePos (writer 0)
+          (c.workTapePos (writer 0) + 2 * word.length)) (writer 1)
+          (c.workTapePos (writer 1) + word.length) } _ _ at hrun
+      rw [hkeep, hzero, zero_add, hhead] at hrun
+      have htag : tagged.length = 2 * word.length := length_tagCells _
+      have htime : rowCost + tagged.length + 6 + (2 * word.length + 1) = budget := by
+        dsimp only [budget]
+        omega
+      have hemit := hrun.mono htime.le (show _ ≤ rowSpace by
+        have hs : K - (s + 3) ≤ K := Nat.sub_le _ _
+        have hw : K - 2 ≤ K := Nat.sub_le _ _
+        change (rowCost + 2 * encoded.length + 2 * tagged.length + 3 * s + 18 +
+          (K - (s + 3))) + (4 * word.length + 4 + (K - 2)) ≤ rowSpace
+        dsimp only [rowSpace]
+        omega)
+      simpa only [after, hnext, Option.toList_some, Option.isSome_some, ↓reduceIte] using hemit
   constructor
-  · refine (hprepare.seq hcompose).mono ?_ ?_
-    · change 100 * (encoded.length + 1) + (cost + tagged.length + 6 + (2 * word.length + 1)) ≤ _
+  · refine (hprefix.seq hfinish).mono ?_ ?_
+    · change 100 * (encoded.length + 1) + (flagCost + (rowActionFlag request).length + 6) +
+        (1 + budget) ≤ time
+      dsimp only [budget, time]
       omega
-    · change (100 * (encoded.length + 1) + (K - 5)) +
-        (cost + 2 * encoded.length + 2 * tagged.length + 3 * s + 18 + (K - (s + 3)) +
-          (4 * word.length + 4 + (K - 2))) ≤ _
+    · have hp : K - 5 ≤ K := Nat.sub_le _ _
+      have hf : K - (f + 3) ≤ K := Nat.sub_le _ _
+      change (100 * (encoded.length + 1) + (K - 5)) +
+        (flagCost + 2 * encoded.length + 2 * (rowActionFlag request).length + 3 * f + 18 +
+          (K - (f + 3))) + (K + rowSpace) ≤ space
+      dsimp only [rowSpace, space]
       omega
-  · rw [Function.update_self, hpos]
-    exact hrows.writeRow row
+  · cases hnext : next with
+    | none =>
+      simpa only [after, hnext, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
+        Option.toList_none, List.append_nil, hchecked] using hrows
+    | some row =>
+      simp only [after, hnext, Option.isSome_some, ↓reduceIte, Option.toList_some,
+        Function.update_self, word, Option.elim_some, hpos]
+      exact hrows.writeRow row
 
 end Turing.MultiTapeTM.Universal.WorkTranscriptRow

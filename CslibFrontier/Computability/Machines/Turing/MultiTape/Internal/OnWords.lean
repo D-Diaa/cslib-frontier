@@ -62,6 +62,20 @@ public theorem transformsTapes_onWords_embed {k K : ℕ} {Symbol S : Type*}
     Fin (k + 3) → List Symbol :=
   Function.update (fun _ => []) (Fin.natAdd (k + 1) (0 : Fin 2)) word
 
+/-- Writing the source word on selected blank tapes prepares the registers for `onWords`. -/
+public theorem onWordsRegisters_update_source {K s : ℕ} {Symbol : Type*}
+    (registers : Fin (s + 3) ↪ Fin K) (tapes : Fin K → ℤ → Option Symbol)
+    (source : Fin K) (word : List Symbol)
+    (hsource : registers (Fin.natAdd (s + 1) (0 : Fin 2)) = source)
+    (hblank : ∀ i, tapes (registers i) = tapeOfList []) (i : Fin (s + 3)) :
+    Function.update tapes source (tapeOfList word) (registers i) =
+      tapeOfList (onWordsRegisters s word i) := by
+  rw [← hsource]
+  by_cases h : i = Fin.natAdd (s + 1) (0 : Fin 2)
+  · subst i
+    simp [onWordsRegisters]
+  · simp [onWordsRegisters, h, registers.injective.ne h, hblank]
+
 /-- Run a tidy input-to-output computation on prepared work registers at arbitrary tape
 positions outside the selection. Only the result tape changes. -/
 public theorem ComputesTidilyInTimeAndSpace.runsBetween_onWords {k K : ℕ} {Symbol S : Type*}
