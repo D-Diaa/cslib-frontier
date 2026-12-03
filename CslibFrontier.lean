@@ -390,6 +390,7 @@ public import CslibFrontier.Probability.MarkovChain.TranslationEntropy
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Emit
 public import CslibFrontier.Probability.HashFamily.PolynomialBirthday
 public import CslibFrontier.Crypto.Computational.BonehFranklinIBE
+public import CslibFrontier.Computability.Complexity.Classes.Hierarchy.ParityPrelude
 public import CslibFrontier.Computability.Circuit.Linear.AffineComplexity
 public import CslibFrontier.Computability.Circuit.Frontier.Compiler.GateSweep.Steiner
 public import CslibFrontier.Algorithms.PlantedClique.Directional

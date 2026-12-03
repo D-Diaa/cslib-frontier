@@ -9,7 +9,11 @@ module
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.RepeatRound
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Verdict
-import Mathlib.Data.Fin.Tuple.Basic
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.PolyTime
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
+import Mathlib.Tactic.FinCases
 
 /-!
 # Attaching the work-tape verdict to the counted writer
@@ -119,6 +123,35 @@ blank, and all width and column-count templates start at their first cell. -/
   ![[], encUnary w, encUnary gap, [], encUnary (2 + 2 * w + gap),
     encUnary (scratchStride w gap), encUnary (2 + 2 * w), encUnary k,
     acceptingOutputWord, encUnary (acceptingOutputWord.length + 1)]
+
+/-- Each verdict register word is computable in polynomial time in the encoded
+description. The clocks and strides have unary encodings. -/
+public theorem computableInPolyTime_verdictReserveWord (i : Fin 10) :
+    ComputableInPolyTime (fun d : Desc => verdictReserveWords (descLen d + 2) d.tapes i)
+      eDesc encBits := by
+  have hw : ComputableInPolyTime (fun d : Desc => descLen d + 2) eDesc encUnary :=
+    ComputableInPolyTime.unary_add' (ComputableInPolyTime.encoding_length eDesc)
+      (ComputableInPolyTime.const 2)
+  have hk : ComputableInPolyTime Desc.tapes eDesc encUnary := by fun_prop
+  have hgap : ComputableInPolyTime (fun d : Desc => columnGap (descLen d + 2) d.tapes)
+      eDesc encUnary := by unfold columnGap; fun_prop
+  have hstride : ComputableInPolyTime
+      (fun d : Desc => scratchStride (descLen d + 2) (columnGap (descLen d + 2) d.tapes))
+      eDesc encUnary := by unfold scratchStride columnClock; fun_prop
+  have hsingle : ComputableInPolyTime (fun d : Desc => 2 + 2 * (descLen d + 2))
+      eDesc encUnary := by fun_prop
+  have hfull := ComputableInPolyTime.unary_add' hsingle hgap
+  fin_cases i
+  · exact ComputableInPolyTime.const ([] : List Bool)
+  · exact hw.encoding_comp
+  · exact hgap.encoding_comp
+  · exact ComputableInPolyTime.const ([] : List Bool)
+  · exact hfull.encoding_comp
+  · exact hstride.encoding_comp
+  · exact hsingle.encoding_comp
+  · exact hk.encoding_comp
+  · exact ComputableInPolyTime.const acceptingOutputWord
+  · exact ComputableInPolyTime.const (encUnary (acceptingOutputWord.length + 1))
 
 private theorem verdictReady (reset : RoundRefreshTapes timed)
     (reserve : Fin 10 ↪ Fin K) (fresh : ∀ i, layout.FreshTape (reserve i))

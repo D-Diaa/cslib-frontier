@@ -7,10 +7,12 @@ Authors: Christian Reitwiessner
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.List
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelOnWords
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelTransducer
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ExtendCursor
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.PolyTime
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.NormalForm
 import Mathlib.Data.Fin.Tuple.Embedding
 import Mathlib.Tactic.FinCases
@@ -23,6 +25,8 @@ running their machine witnesses on selected tape layouts.
 -/
 
 namespace Turing.MultiTapeTM
+
+open Cslib
 
 /-- **`onWords` on embedded tapes**, with every other tape arbitrary: the input on the tape
 selected for the input of `onWords`, its other tapes blank. -/
@@ -205,6 +209,108 @@ public theorem Transducer.transformsWordsAt_projectWorkWord {k : ℕ} {Symbol Q 
   have ht := he.wordsAt (x := input) (p := pos) (p' := pos)
     (fun _ _ => ⟨rfl, hb⟩) fun _ _ _ _ hp ⟨rfl, hw, hem⟩ => ⟨hp, hw, hem⟩
   exact ht.mono (by omega) (by omega)
+
+/-- Realize a fixed finite family of word computations on the same input. The first
+`tapes` work words hold their respective results; the extra scratch tapes are blank
+at the end. Every head is reset, no output is emitted, and the total cost is linear
+in the common bound for the individual computations. -/
+public theorem ComputableInO.exists_loadWorkWords {α : Type} {tapes : ℕ}
+    {enc : α ↪ List Bool} {word : Fin tapes → α → List Bool} {B : α → ℕ}
+    (hword : ∀ i, ComputableInO (word i) enc encBits B B) :
+    ∃ (scratch C : ℕ) (Q : Type) (_ : Finite Q) (tm : MultiTapeTM (tapes + scratch) Bool Q),
+      ∀ a, TransformsTapes tm (fun input ws => input = enc a ∧ ws = fun _ => [])
+        (fun _ _ ws out => ws = Fin.append (fun i => word i a) (fun _ => []) ∧ out = [])
+        (C * (B a + 1)) (C * (B a + 1)) := by
+  classical
+  choose c hex hsize using fun i => Internal.NormalForm.inO (hword i)
+  choose k Q hQ tm hrun using hex
+  let scratch := Finset.univ.sup k
+  let K := tapes + scratch
+  have hk (i : Fin tapes) : k i ≤ scratch := Finset.le_sup (Finset.mem_univ i)
+  let place (i : Fin tapes) : Fin (k i + 1) → Fin K :=
+    Fin.lastCases (i.castAdd scratch) (fun j => Fin.natAdd tapes (j.castLE (hk i)))
+  let ports (i : Fin tapes) : Fin (k i + 1) ↪ Fin K := ⟨place i, by
+      intro l r e
+      dsimp only [place] at e
+      induction l using Fin.lastCases <;> induction r using Fin.lastCases
+      · rfl
+      · simp only [Fin.lastCases_last, Fin.lastCases_castSucc, Fin.ext_iff, Fin.val_castAdd,
+          Fin.val_natAdd, Fin.val_castLE] at e
+        omega
+      · simp only [Fin.lastCases_last, Fin.lastCases_castSucc, Fin.ext_iff, Fin.val_castAdd,
+          Fin.val_natAdd, Fin.val_castLE] at e
+        omega
+      · simpa only [Fin.lastCases_castSucc, Fin.ext_iff, Fin.val_natAdd, Fin.val_castLE,
+          Fin.val_castSucc, Nat.add_right_inj] using e⟩
+  let words (s : Finset (Fin tapes)) (a : α) : Fin K → List Bool :=
+    Fin.append (fun i => if i ∈ s then word i a else []) (fun _ => [])
+  have prep (s : Finset (Fin tapes)) : ∃ (C : ℕ) (S : Type) (_ : Finite S)
+      (M : MultiTapeTM K Bool S), ∀ a,
+      TransformsTapes M (fun input ws => input = enc a ∧ ws = fun _ => [])
+        (fun _ _ ws out => ws = words s a ∧ out = [])
+        (C * (B a + 1)) (C * (B a + 1)) := by
+    induction s using Finset.induction_on with
+    | empty =>
+      refine ⟨K + 1, _, inferInstance, nop K Bool, fun a => ?_⟩
+      have hb : K + 1 ≤ (K + 1) * (B a + 1) := Nat.le_mul_of_pos_right _ (by omega)
+      refine (transformsTapes_nop K Bool).imp (fun _ _ _ => trivial) ?_ (by omega) (by omega)
+      rintro _ _ _ _ ⟨_, rfl⟩ ⟨rfl, rfl⟩
+      refine ⟨funext (Fin.addCases ?_ ?_), rfl⟩ <;> simp [words]
+    | insert i s hi ih =>
+      obtain ⟨A, S, hS, M, hM⟩ := ih
+      let _ : Finite (Q i) := hQ i
+      let D := 3 * c i + K + 4
+      refine ⟨A + D, _, inferInstance, M.seq ((tm i).outputToWord.extendTapes (ports i)),
+        fun a => ?_⟩
+      have hone := (hrun i a).outputToWord_extendTapes (ports i)
+      have hblank (j : Fin (k i + 1)) : words s a (ports i j) = [] := by
+        induction j using Fin.lastCases with
+        | last =>
+          change words s a (place i (Fin.last (k i))) = []
+          simp [place, words, hi]
+        | cast j =>
+          change words s a (place i j.castSucc) = []
+          simp [place, words]
+      have hupdate : Function.update (words s a) (ports i (Fin.last (k i))) (word i a) =
+          words (insert i s) a := by
+        have hport : ports i (Fin.last (k i)) = i.castAdd scratch := by
+          change place i (Fin.last (k i)) = _
+          exact Fin.lastCases_last
+        rw [hport]
+        funext j
+        induction j using Fin.addCases with
+        | left j =>
+          by_cases h : j = i
+          · subst j
+            simp [words]
+          · have he : j.castAdd scratch ≠ i.castAdd scratch := fun e =>
+              h (Fin.ext (congrArg (fun z : Fin K => z.val) e))
+            simp [words, Function.update_of_ne he, Finset.mem_insert, h]
+        | right j =>
+          have h : Fin.natAdd tapes j ≠ i.castAdd scratch := by
+            intro e
+            have := congrArg Fin.val e
+            simp only [Fin.val_natAdd, Fin.val_castAdd] at this
+            omega
+          simp [words, Function.update_of_ne h]
+      have ho : (word i a).length ≤ c i * (B a + 1) := by simpa only [encBits_apply] using hsize i a
+      have hd : D * (B a + 1) = 3 * (c i * (B a + 1)) + (K + 4) * (B a + 1) := by
+        simp only [D, Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
+      have hK : K + 4 ≤ (K + 4) * (B a + 1) := Nat.le_mul_of_pos_right _ (by omega)
+      simp only [encBits_apply] at hone
+      have phase := transformsTapes_seq (hM a) hone (by
+        rintro _ _ _ _ ⟨rfl, _⟩ ⟨rfl, _⟩
+        exact ⟨rfl, hblank⟩)
+      refine phase.imp (fun _ _ h => h) ?_ ?_ ?_
+      · rintro _ _ _ _ _ ⟨_, _, _, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, rfl⟩
+        exact ⟨hupdate, rfl⟩
+      · rw [Nat.add_mul, hd]
+        omega
+      · have hkK : k i ≤ K := (hk i).trans (Nat.le_add_left _ _)
+        rw [Nat.add_mul, hd]
+        omega
+  obtain ⟨C, S, hS, M, hM⟩ := prep Finset.univ
+  exact ⟨scratch, C, S, hS, M, fun a => by simpa only [words, Finset.mem_univ, ite_true] using hM a⟩
 
 section Tapes
 
