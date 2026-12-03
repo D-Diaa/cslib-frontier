@@ -77,21 +77,13 @@ private def lookupSlots : Fin 3 ↪ Fin 18 := ⟨![8, 5, 15], by decide⟩
 private def flagSlots : Fin 3 ↪ Fin 18 := ⟨![12, 11, 16], by decide⟩
 private def rowSlots : Fin 3 ↪ Fin 18 := ⟨![13, 11, 17], by decide⟩
 
-private theorem privateTape_ne_fixed {n : ℕ} (a : Fin n) (b : Fin 18) :
-    a.castAdd 18 ≠ Fin.natAdd n b := by
-  intro h
-  have he := congrArg Fin.val h
-  have hl := a.isLt
-  simp only [Fin.val_castAdd, Fin.val_natAdd] at he
-  omega
-
 private def bufferedTapes {n k : ℕ} (scratch : Fin k ↪ Fin n) (slots : Fin 3 ↪ Fin 18) :
     Fin (k + 3) ↪ Fin (n + 18) :=
   Fin.Embedding.append (x := scratch.trans (Fin.castAddEmb 18))
     (y := slots.trans (Fin.natAddEmb n)) (by
       rw [Set.disjoint_left]
       rintro _ ⟨a, rfl⟩ ⟨b, hb⟩
-      exact privateTape_ne_fixed (scratch a) (slots b) hb.symm)
+      exact Fin.castAdd_ne_natAdd (scratch a) (slots b) hb.symm)
 
 private theorem bufferedTapes_source {n k : ℕ} (scratch : Fin k ↪ Fin n)
     (slots : Fin 3 ↪ Fin 18) :
@@ -114,7 +106,7 @@ private theorem bufferedTapes_avoids {n k : ℕ} (scratch : Fin k ↪ Fin n)
   induction i using Fin.addCases with
   | left i =>
     simp only [bufferedTapes, Fin.Embedding.coe_append, Fin.append_left]
-    exact privateTape_ne_fixed (scratch i) fixed
+    exact Fin.castAdd_ne_natAdd (scratch i) fixed
   | right i =>
     simp only [bufferedTapes, Fin.Embedding.coe_append, Fin.append_right]
     exact fun hi => h i ((Fin.natAddEmb n).injective hi)
@@ -177,9 +169,31 @@ public def LookupAppendTapes.standard (s f r : ℕ) : LookupAppendTapes (s + f +
       subst j
       exact (by decide : writerSlots 1 ∉ ([2, 6, 5, 8] : List (Fin 18))) hj
 
+/-- The read phase may overwrite the read field without changing the other live registers. -/
+@[expose] public def LookupAppendTapes.ReadFrame {K s f r : ℕ}
+    (layout : LookupAppendTapes K s f r) (i : Fin K) : Prop :=
+  (∃ j ≠ 3, layout.key j = i) ∨ (∃ j, layout.sample j = i) ∨ (∃ j, layout.lookup j = i) ∨
+    (∃ j ≠ 1, layout.request j = i) ∨ (∃ j, layout.flag j = i) ∨ (∃ j, layout.row j = i) ∨
+    i = layout.writer 1
+
+/-- In the standard layout, the read field is separate from all registers that must survive
+the read phase. -/
+public theorem LookupAppendTapes.standard_readFrame (s f r : ℕ) :
+    ¬ (LookupAppendTapes.standard s f r).ReadFrame ((LookupAppendTapes.standard s f r).key 3) := by
+  rintro (⟨j, hj, he⟩ | ⟨j, he⟩ | ⟨j, he⟩ | ⟨j, hj, he⟩ | ⟨j, he⟩ | ⟨j, he⟩ | he)
+  · exact hj ((LookupAppendTapes.standard s f r).key.injective he)
+  · have h := (Fin.natAddEmb (s + f + r)).injective he
+    fin_cases j <;> exact (by decide : _ ≠ _) h
+  · exact bufferedTapes_avoids _ lookupSlots 3 (by decide) j he
+  · have h := (Fin.natAddEmb (s + f + r)).injective he
+    fin_cases j <;> first | exact hj rfl | exact (by decide : _ ≠ _) h
+  · exact bufferedTapes_avoids _ flagSlots 3 (by decide) j he
+  · exact bufferedTapes_avoids _ rowSlots 3 (by decide) j he
+  · exact (by decide : (3 : Fin 18) ≠ writerSlots 1) ((Fin.natAddEmb (s + f + r)).injective he)
+
 /-- Place the lookup-and-append layout in a larger machine without changing its shared slots. -/
-public def LookupAppendTapes.extendTapes {K K' s f r : ℕ} (layout : LookupAppendTapes K s f r)
-    (e : Fin K ↪ Fin K') : LookupAppendTapes K' s f r := by
+@[expose] public def LookupAppendTapes.extendTapes {K K' s f r : ℕ}
+    (layout : LookupAppendTapes K s f r) (e : Fin K ↪ Fin K') : LookupAppendTapes K' s f r := by
   refine {
     sample := layout.sample.trans e
     key := layout.key.trans e
@@ -260,6 +274,20 @@ private theorem lookupResultTapes_frame (layout : LookupAppendTapes K s f r)
   simp only [lookupResultTapes, Function.update_of_ne hi.1, Function.update_of_ne hi.2.1,
     Function.update_of_ne hi.2.2.1, Function.update_of_ne hi.2.2.2]
 
+/-- Sample the cursor, look up the action and append its row when valid. -/
+@[expose] public def lookupAppendCfg (layout : LookupAppendTapes K s f r)
+    (c : Cfg K Bool Unit input) (d : Desc) (q : ℕ) (reads : Fin d.tapes → Option ℕ)
+    (start : ℤ) (rows : List (WorkTranscriptRow d.tapes)) : Cfg K Bool Unit input :=
+  let symbol := inputSymbolAt input c.inputPos
+  let key : Desc × Key := (d, ⟨q, symbol.map eBit, List.ofFn reads⟩)
+  let response := lookupAction key
+  let request : RowRequest := ⟨descLen d + 2, List.ofFn reads, response⟩
+  let lookedUp := { c with
+    workTapes := lookupResultTapes layout.sample (layout.key 5)
+      (layout.lookup ((Fin.last s).castAdd 2)) c.workTapes symbol key }
+  rowWriteCfg (layout.request 4) (layout.flag ((Fin.last f).castAdd 2)) layout.writer
+    lookedUp request start rows (rowFromResponse reads response)
+
 /-- Lookup at the current input cell and append the selected work-tape row, using the same
 response throughout. Time and space are bounded by polynomials in the description length,
 including when the response is absent or has the wrong arity. -/
@@ -280,14 +308,8 @@ public theorem exists_lookupAndAppend :
             let symbol := inputSymbolAt input c.inputPos
             let key : Desc × Key := (d, ⟨q, symbol.map eBit, List.ofFn reads⟩)
             let response := lookupAction key
-            let request : RowRequest := ⟨width, List.ofFn reads, response⟩
             let next := rowFromResponse reads response
-            let lookedUp := { c with
-              workTapes := lookupResultTapes layout.sample (layout.key 5)
-                (layout.lookup ((Fin.last lookupScratch).castAdd 2)) c.workTapes symbol key }
-            let after := rowWriteCfg (layout.request 4)
-              (layout.flag ((Fin.last flagScratch).castAdd 2)) layout.writer lookedUp
-              request start rows next
+            let after := lookupAppendCfg layout c d q reads start rows
             RunsBetween tm c after (time (descLen d)) (space (descLen d)) ∧
               RowsAt width (after.workTapes (layout.writer 1)) start (rows ++ next.toList) := by
   obtain ⟨s, hlookup⟩ := exists_lookupAtCursor
@@ -313,7 +335,11 @@ public theorem exists_lookupAndAppend :
   · dsimp only [space, lookupSpace, keySize, rowSize, codeCost, cells]
     fun_prop
   intro input c d q reads saved start rows ready hreads hreadBound width hrows hpos symbol key
-    response request next lookedUp after
+    response next after
+  let request : RowRequest := ⟨width, List.ofFn reads, response⟩
+  let lookedUp := { c with
+    workTapes := lookupResultTapes layout.sample (layout.key 5)
+      (layout.lookup ((Fin.last s).castAdd 2)) c.workTapes symbol key }
   have hkey (i : Fin 6) (hi : i ≠ 2) :
       c.workTapes (layout.key i) = tapeOfList (requestWords key [] i) := by
     by_cases hr : i = 3
