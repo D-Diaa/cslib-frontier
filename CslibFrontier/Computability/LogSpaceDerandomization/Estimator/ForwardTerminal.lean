@@ -105,6 +105,8 @@ in its producing group. The comparison requests validity and individual catalyti
 * `SourceTour.mem_complete_marks` locates the marked starts at their recovered sources,
   using supplied reversible lower-row moves. `SourceTour.saved_charge` bounds their
   encoded suspended queries and replies by the initial clock and the binary cap.
+  `SourceTour.raw_forward`, `SourceTour.raw_backward` and `SourceTour.raw_tally` certify
+  the indexed searches and capped count with supplied paired moves.
 * `ContributionStack.system_previous_value` resolves the previous ordinal or default
   on the shared stack. `ContributionStack.system_clamped_value` evaluates the default
   or resolves a retained ordinal and clamps the selected update.
@@ -7401,28 +7403,30 @@ private theorem indices_nodup (K : ℕ) : (indices K).Nodup := by
   refine List.nodup_cons.mpr ⟨by simp, ?_⟩
   exact (List.nodup_finRange K).map (fun _ _ h => Option.some.inj (Candidate.entry.inj h))
 
-private def cands (t : Tour ℕ TerminalTour.Node TerminalTour.Candidate
-    (Option TerminalTour.Query) TerminalTour.Answer) : Node K → List (Candidate K)
+private abbrev MotionControl :=
+  Tour.Control TerminalTour.Node TerminalTour.Candidate (Option TerminalTour.Query)
+    TerminalTour.Answer
+
+private def cands (t : MotionControl) : Node K → List (Candidate K)
   | .motion (.source o) => if o.stack.isEmpty then [] else indices K
   | .motion a => (t.cands a).map .motion
   | .source o ts => if ts.length < o.stack.length then indices K else []
 
-private def index (t : Tour ℕ TerminalTour.Node TerminalTour.Candidate
-    (Option TerminalTour.Query) TerminalTour.Answer) : Node K → Candidate K
+private def index (t : MotionControl) : Node K → Candidate K
   | .motion k => .motion (t.idx k)
   | .source _ ts => .entry (ts.headD none)
 
 private def mark (k : Node K) : Bool :=
   (sourcePart k).any fun (o, ts) => ts.length == o.stack.length
 
-private def final (t : Tour ℕ TerminalTour.Node TerminalTour.Candidate
-    (Option TerminalTour.Query) TerminalTour.Answer) : Node K → Bool
+private def final (t : MotionControl) : Node K → Bool
   | .motion k => t.final k
   | _ => false
 
-private def control (t : Tour ℕ TerminalTour.Node TerminalTour.Candidate
-    (Option TerminalTour.Query) TerminalTour.Answer) : Tour.Control (Node K) (Candidate K)
-      (Query K) (Answer K) where
+/-- The source controller extends terminal traversal with the indices of its enclosing records. -/
+def control (t : Tour.Control TerminalTour.Node TerminalTour.Candidate
+    (Option TerminalTour.Query) TerminalTour.Answer) :
+    Tour.Control (Node K) (Candidate K) (Query K) (Answer K) where
   cands := cands t
   idx := index t
   mark := mark
@@ -7512,7 +7516,7 @@ local notation "T" => TerminalTour.graph F a p rounds N root (fun _ => true)
 complete recovery paths are marked, including the innermost source of an empty path. -/
 noncomputable def graph :
     Tour ℕ (Node K) (Candidate K) (Query K) (Answer K) where
-  toControl := control T
+  toControl := control (T).toControl
   step := step p rounds N root left T
   pre := pre p rounds N root back T
 
@@ -8070,6 +8074,499 @@ theorem pre_paired (M : PairedRowMotion m K) (o : ExactOrigin) (ts : List (Optio
   change (recover p rounds N root M.back o ts.length (some i) y).map _ = _
   rw [hx, TerminalFrame.pairedSourceMotion]
   cases f.pairedSourceTarget p rounds N owner M false i y <;> rfl
+
+private def wrapSearch : Tour.Sub TerminalTour.Candidate → Tour.Sub (Candidate K)
+  | .ask i => .ask (.motion i)
+  | _ => .exit
+
+private theorem wrapSearch_go (xs : List TerminalTour.Candidate) :
+    wrapSearch (K := K) (Tour.go xs) = Tour.go (xs.map Candidate.motion) := by
+  cases xs <;> rfl
+
+private theorem after_motion (i : TerminalTour.Candidate) (xs : List TerminalTour.Candidate) :
+    Tour.after (.motion (K := K) i) (xs.map Candidate.motion) =
+      (Tour.after i xs).map Candidate.motion := by
+  induction xs with
+  | nil => rfl
+  | cons j xs ih =>
+    by_cases h : j = i <;> simp [Tour.after, h, ih]
+
+private abbrev encSourceTokens (K : ℕ) : List (Option (Fin K)) ↪ List Bool :=
+  encList (encOption (encFinite (Fin K)))
+
+private abbrev encSourcePart (K : ℕ) : (ExactOrigin × List (Option (Fin K))) ↪ List Bool :=
+  encPair encExactOrigin (encSourceTokens K)
+
+private theorem sourcePart_inSpace (K : ℕ) :
+    ComputableInSpace sourcePart (encNode K) (encOption (encSourcePart K))
+      fun k => (encNode K k).length := by
+  let es := encSourcePart K
+  have hm := encNode_motion_field0?_inSpace K
+  have horigin := encNode_source_field0?_inSpace K
+  have htokens := encNode_source_field1?_inSpace K
+  have hs := budget_optionSome
+    (budget_prod (budget_optionGetD ⟨[], ⟨0, 0⟩⟩ horigin) (budget_optionGetD [] htokens))
+  have hmo := budget_optionGetD (.complete []) hm
+  have ho := budget_comp_linear TerminalTour.encNode_source_field0?_inSpace hmo
+  have he := optionElim (encE := encOption es) none
+    (budget_optionSome (budget_prod (budget_id (enc := encExactOrigin) (.refl _))
+      (budget_const (encB := encSourceTokens K) [])))
+  refine (budget_ite (budget_optionIsSome hm) (budget_comp_linear he ho) hs).of_enc_eq ?_
+  intro k
+  cases k with
+  | motion k => cases k <;> rfl
+  | source => rfl
+
+private theorem wrapSearch_inSpace (K : ℕ) :
+    ComputableInSpace (@wrapSearch K) (Tour.encSub TerminalTour.encCandidate)
+      (Tour.encSub (encCandidate K)) fun s => (Tour.encSub TerminalTour.encCandidate s).length := by
+  let c := encCandidate K
+  let out := Tour.encSub c
+  let e := encPair encUnit TerminalTour.encCandidate
+  have h := encCandidate_motion_inSpace K (snd encUnit TerminalTour.encCandidate)
+  let hexit := budget_const (encB := out) (encIn := e)
+    (Bs := fun x => (e x).length) Tour.Sub.exit
+  let hconst := budget_const (encB := out) (encIn := encUnit)
+    (Bs := fun x => (encUnit x).length) Tour.Sub.exit
+  have h' := h.weaken (S₁ := fun x => (e x).length) ⟨3, fun x => by dsimp [e]; omega⟩
+  have hs := Tour.subCases_inSpace hconst hconst hconst
+    (Tour.budget_subCandidate (budget_const false) h') hexit
+  exact (budget_comp_linear hs (budget_prod (budget_const ()) (budget_id (.refl _)))).of_enc_eq
+    fun s => by cases s <;> rfl
+
+private def scanEntries (K : ℕ) (b : Bool) (after : Option (Option (Fin K))) :
+    Tour.Sub (Candidate K) :=
+  let xs := if b then indices K else (indices K).reverse
+  Tour.go (after.elim xs fun i => Tour.after (.entry i) xs)
+
+private theorem scanEntries_inSpace (K : ℕ) :
+    ComputableInSpace (fun x : Bool × Option (Option (Fin K)) => scanEntries K x.1 x.2)
+      (encPair encBool (encOption (encOption (encFinite (Fin K)))))
+      (Tour.encSub (encCandidate K))
+      (fun x => (encPair encBool (encOption (encOption (encFinite (Fin K)))) x).length) :=
+  of_finite _
+
+private def scanSource (b : Bool) (s : ExactOrigin × List (Option (Fin K)))
+    (after : Option (Candidate K)) : Tour.Sub (Candidate K) :=
+  if s.2.length < s.1.stack.length then
+    match after with
+    | none => scanEntries K b none
+    | some (.entry i) => scanEntries K b (some i)
+    | some (.motion _) => .exit
+  else .exit
+
+private def search (p : EstimatorParams) (rounds N ports : ℕ) (root : Context m)
+    (b : Bool) (k : Node K) (after : Option (Candidate K)) : Tour.Sub (Candidate K) :=
+  match sourcePart k with
+  | some s => scanSource b s after
+  | none => match k, after with
+    | .motion k, none => wrapSearch (TerminalTour.search p rounds N ports root b k none)
+    | .motion k, some (.motion i) =>
+      wrapSearch (TerminalTour.search p rounds N ports root b k (some i))
+    | _, _ => .exit
+
+private theorem scanSource_spec (b : Bool) (s : ExactOrigin × List (Option (Fin K)))
+    (after : Option (Candidate K)) :
+    let cs := if s.2.length < s.1.stack.length then indices K else []
+    let xs := if b then cs else cs.reverse
+    scanSource b s after = Tour.go (after.elim xs (fun i => Tour.after i xs)) := by
+  dsimp only
+  by_cases h : s.2.length < s.1.stack.length
+  · rcases after with _ | (i | i)
+    · simp [scanSource, scanEntries, h]
+    · have hnot : Candidate.motion (K := K) i ∉ (if b then indices K else (indices K).reverse) :=
+        by split <;> simp [indices]
+      simp [scanSource, h, Tour.after_of_not_mem hnot, Tour.go]
+    · simp [scanSource, scanEntries, h]
+  · cases b <;> cases after <;> simp [scanSource, h, Tour.go, Tour.after]
+
+private theorem searchMotion_spec (p : EstimatorParams) (rounds N ports : ℕ) (root : Context m)
+    (b : Bool) (k : TerminalTour.Node) (after : Option (Candidate K)) (hN : 0 < N) :
+    let c := TerminalTour.control p rounds N ports root (fun _ => true)
+    let xs := c.order b k
+    (match after with
+      | none => wrapSearch (TerminalTour.search p rounds N ports root b k none)
+      | some (.motion i) => wrapSearch (TerminalTour.search p rounds N ports root b k (some i))
+      | some (.entry _) => .exit) =
+      Tour.go (after.elim (xs.map Candidate.motion)
+        (fun i => Tour.after i (xs.map Candidate.motion))) := by
+  dsimp only
+  rcases after with _ | (i | i)
+  · simpa only [wrapSearch_go, Option.elim_none, Tour.Control.order, TerminalTour.control] using
+      congrArg (@wrapSearch K) (TerminalTour.search_spec p rounds N ports root b k none hN)
+  · simpa only [wrapSearch_go, Option.elim_some, after_motion, Tour.Control.order,
+      TerminalTour.control] using
+      congrArg (@wrapSearch K) (TerminalTour.search_spec p rounds N ports root b k (some i) hN)
+  · have hnot : Candidate.entry (K := K) i ∉
+        ((TerminalTour.control p rounds N ports root (fun _ => true)).order b k).map
+          Candidate.motion := by simp
+    rw [Option.elim_some, Tour.after_of_not_mem hnot]
+    rfl
+
+
+private theorem search_spec (p : EstimatorParams) (rounds N ports : ℕ) (root : Context m)
+    (b : Bool) (k : Node K) (after : Option (Candidate K)) (hN : 0 < N) :
+    let c := control (TerminalTour.control p rounds N ports root (fun _ => true))
+    search p rounds N ports root b k after =
+      Tour.go (after.elim (c.order b k) (fun i => Tour.after i (c.order b k))) := by
+  dsimp only
+  cases k with
+  | source o ts =>
+    simpa only [search, sourcePart, control, Tour.Control.order, cands] using
+      scanSource_spec b (o, ts) after
+  | motion k =>
+    cases k with
+    | source o =>
+      simpa only [search, sourcePart, control, Tour.Control.order, cands, List.length_nil,
+        List.isEmpty_iff, List.length_pos_iff, Bool.not_eq_true, ite_not] using
+        scanSource_spec b (o, []) after
+    | arrived o q =>
+      have h := searchMotion_spec p rounds N ports root b (.arrived o q) after hN
+      cases b <;> rcases after with _ | (_ | _) <;>
+        simpa [search, sourcePart, control, Tour.Control.order, cands,
+          List.map_reverse] using h
+    | complete fs =>
+      have h := searchMotion_spec p rounds N ports root b (.complete fs) after hN
+      cases b <;> rcases after with _ | (_ | _) <;>
+        simpa [search, sourcePart, control, Tour.Control.order, cands,
+          List.map_reverse] using h
+
+section SearchSpace
+
+variable {α : Type} {e : α ↪ List Bool} {B : α → ℕ}
+
+private theorem budget_search (p : EstimatorParams) (rounds N ports depth : ℕ)
+    {root : α → Context m} {k : α → Node K} {b : α → Bool} {after : α → Option (Candidate K)}
+    (hr : ComputableInSpace root e encContext B) (hk : ComputableInSpace k e (encNode K) B)
+    (hb : ComputableInSpace b e encBool B)
+    (ha : ComputableInSpace after e (encOption (encCandidate K)) B)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ a, (root a).ValidEnvironment) (hgroup : ∀ a, (root a).ValidGroup)
+    (hkind : ∀ a, ∀ r ∈ (root a).row, r.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun x => search p rounds N ports (root x) (b x) (k x) (after x))
+      e (Tour.encSub (encCandidate K)) B := by
+  let out := Tour.encSub (encCandidate K)
+  have hpart := budget_comp_linear (sourcePart_inSpace K) hk
+  let part := budget_optionGetD (⟨[], ⟨0, 0⟩⟩, []) hpart
+  have hremain := budget_natLt (budget_length part.snd')
+    (budget_length (encExactOrigin_stack_budget part.fst'))
+  have hmo := budget_optionGetD (.complete [])
+    (budget_comp_linear (encNode_motion_field0?_inSpace K) hk)
+  let prev := budget_optionGetD (.entry none) ha
+  have hm := budget_comp_linear (encCandidate_motion_field0?_inSpace K) prev
+  have he := budget_comp_linear (encCandidate_entry_field0?_inSpace K) prev
+  let hexit := budget_const (encB := out) (encIn := e) (Bs := B) Tour.Sub.exit
+  let hmScan := budget_comp_linear (wrapSearch_inSpace K)
+    (TerminalTour.budget_search p rounds N ports depth hr hmo hb
+      (budget_ite (budget_optionIsSome ha) hm (budget_const none)) hN hdepth henv hgroup hkind)
+  let heScan := budget_comp_linear (scanEntries_inSpace K)
+    (budget_prod hb (budget_ite (budget_optionIsSome ha) he (budget_const none)))
+  let first := budget_boolNot (budget_optionIsSome ha)
+  let hsource := budget_ite (budget_boolAnd hremain
+    (budget_boolOr first (budget_optionIsSome he))) heScan hexit
+  let hmotion := budget_ite (budget_boolOr first (budget_optionIsSome hm)) hmScan hexit
+  refine (budget_ite (budget_optionIsSome hpart) hsource hmotion).of_enc_eq ?_
+  intro a
+  cases k a with
+  | source o ts =>
+    cases after a with
+    | none => by_cases h : ts.length < o.stack.length <;>
+        simp [search, scanSource, sourcePart, h, encCandidate_entry_field0?]
+    | some i =>
+      cases i <;> by_cases h : ts.length < o.stack.length <;>
+        simp [search, scanSource, sourcePart, h, encCandidate_entry_field0?]
+  | motion k' =>
+    cases k' with
+    | source o =>
+      rcases o with ⟨_ | ⟨f, fs⟩, leaf⟩ <;> rcases after a with _ | (_ | _) <;>
+        simp [search, scanSource, sourcePart, encCandidate_entry_field0?]
+    | arrived | complete =>
+      rcases after a with _ | (_ | _) <;>
+        simp [search, sourcePart, encNode_motion_field0?, encCandidate_motion_field0?]
+
+end SearchSpace
+
+section ControlSpace
+
+variable (p : EstimatorParams) (rounds N ports : ℕ)
+
+local notation "motionSeed" =>
+  TerminalTour.control p rounds N ports (default : Context m) (fun _ => true)
+local notation "seed" => control (motionSeed)
+
+private theorem mark_inSpace (K : ℕ) :
+    ComputableInSpace mark (encNode K) encBool fun x => (encNode K x).length := by
+  let h := budget_natEq (budget_length (snd encExactOrigin (encSourceTokens K)))
+    (budget_length (encExactOrigin_stack_budget (fst encExactOrigin (encSourceTokens K))))
+  exact (budget_comp_linear (optionElim (encE := encBool) false h)
+    (sourcePart_inSpace K)).of_enc_eq fun k => by
+      cases hpart : sourcePart k with
+      | none => simp [mark, hpart]
+      | some v =>
+        simp only [mark, hpart, Option.any_some, Option.elim_some,
+          Function.Embedding.apply_eq_iff_eq]
+        exact Bool.eq_iff_iff.mpr (by simp [beq_iff_eq])
+
+private theorem final_inSpace (K : ℕ) :
+    ComputableInSpace ((seed).final : Node K → Bool) (encNode K) encBool
+      fun x => (encNode K x).length := by
+  let f := optionElim false (budget_isEmpty
+    (budget_id (enc := encList encTerminalFrame) (.refl _)))
+  have ht := budget_comp_linear f TerminalTour.encNode_complete_field0?_inSpace
+  exact (budget_comp_linear (optionElim false ht) (encNode_motion_field0?_inSpace K)).of_enc_eq
+    fun k => by
+      cases k with
+      | motion k =>
+        cases k with
+        | complete fs => cases fs <;> rfl
+        | _ => rfl
+      | source => rfl
+
+private theorem index_inSpace (K : ℕ) :
+    ComputableInSpace ((seed).idx : Node K → Candidate K) (encNode K) (encCandidate K)
+      fun x => (encNode K x).length := by
+  let en := encNode K
+  let ei := encCandidate K
+  have hm := encNode_motion_field0?_inSpace K
+  have hidx := TerminalTour.idx_inSpace p rounds N (default : Context m) ports (fun _ => true)
+  have hom := encCandidate_motion_inSpace K hidx
+  have hom' : ComputableInSpace
+      (fun z => Candidate.motion (K := K) ((motionSeed).idx z))
+      TerminalTour.encNode ei fun z => (TerminalTour.encNode z).length :=
+    hom.weaken ⟨3, fun z => by dsimp only; omega⟩
+  have hts := budget_optionGetD [] (encNode_source_field1?_inSpace K)
+  have he := encCandidate_entry_inSpace K (budget_headD none hts)
+  have he' : ComputableInSpace (fun x => Candidate.entry ((encNode_source_field1? K x).getD []
+      |>.headD none)) en ei fun x => (en x).length :=
+    he.weaken ⟨3, fun z => by dsimp only [en]; omega⟩
+  refine (budget_ite (budget_optionIsSome hm) (budget_comp_linear
+    (optionElim (.entry none) hom') hm) he').of_enc_eq ?_
+  intro k
+  cases k <;> rfl
+
+/-- A control step scans predecessors without materializing the list of terminal records.
+It stores only the indexed candidate and sends cursor operations to its caller. -/
+theorem view_inSpace {Par : Type} {encPar : Par ↪ List Bool} (K depth : ℕ)
+    (init : Par → Context m) (cap : Par → ℕ)
+    (hinit : ComputableInSpace init encPar encContext fun x => (encPar x).length)
+    (hcap : ComputableInSpace cap encPar encNat fun x => (encPar x).length)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ t, (init t).ValidEnvironment) (hgroup : ∀ t, (init t).ValidGroup)
+    (hkind : ∀ t, ∀ r ∈ (init t).row, r.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace
+      (fun (t, f, o) =>
+        (control (TerminalTour.control p rounds N ports (init t) (fun _ => true))).act (cap t) f o)
+      (Tour.encViewInput encPar (encFrame K) (encAnswer K))
+      (Tour.encViewOutput (encFrame K) (encQuery K) (encAnswer K))
+      fun x => (Tour.encViewInput encPar (encFrame K) (encAnswer K) x).length := by
+  let g : Tour.Control (Node K) (Candidate K) (Query K) (Answer K) := seed
+  let en := encNode K
+  let ei := encCandidate K
+  let eb := encAnswer K
+  let er := encOption eb
+  let e1 := encPair encBool en
+  let e2 := encPair encBool (encPair en ei)
+  have hfirst := budget_search p rounds N ports depth
+    (budget_comp_linear hinit (fst encPar e1)) (snd encPar e1).snd' (snd encPar e1).fst'
+    (budget_const none) hN hdepth (fun x => henv x.1) (fun x => hgroup x.1) (fun x => hkind x.1)
+  have hn := snd encPar e2
+  have hnext := budget_search p rounds N ports depth
+    (budget_comp_linear hinit (fst encPar e2)) hn.snd'.fst' hn.fst' (budget_optionSome hn.snd'.snd')
+    hN hdepth (fun x => henv x.1) (fun x => hgroup x.1) (fun x => hkind x.1)
+  have hreq : ComputableInSpace (fun x => Query.pre x.1 x.2) (encPair en ei) (encQuery K)
+      fun x => (encPair en ei x).length :=
+    (encQuery_pre_inSpace K (fst en ei) (snd en ei)).weaken
+    ⟨6, fun _ => by dsimp [en, ei]; omega⟩
+  have hup : ComputableInSpace Query.step en (encQuery K) fun x => (en x).length :=
+    (encQuery_step_inSpace K (budget_id (enc := en) (.refl _))).weaken
+    ⟨3, fun _ => by dsimp [en]; omega⟩
+  have hnode := Tour.answerNode_inSpace en
+  have h := Tour.actWithCandidates_inSpace g cap
+    (fun t b k => search p rounds N ports (init t) b k none)
+    (fun t b k i => search p rounds N ports (init t) b k (some i)) (fun _ => g.idx)
+    hcap hfirst hnext (mark_inSpace K) (final_inSpace p rounds N ports K)
+    (budget_id (enc := eb) (.refl _))
+    (budget_comp_linear (index_inSpace p rounds N ports K) (snd encPar en)) hreq
+    (budget_comp_linear hnode (snd en (encPair ei er)).snd') hup
+    (budget_comp_linear hnode (snd en er))
+  refine h.of_enc_eq ?_
+  rintro ⟨t, ⟨ph, ctr, tok, k, sub⟩, o⟩
+  have hs b (k : Node K) i := search_spec p rounds N ports (init t) b k i hN
+  simp only [hs, Option.elim_none, Option.elim_some]
+  cases sub with
+  | enter | ask | got => rfl
+  | exit | up => cases ph <;> rfl
+
+end ControlSpace
+
+section Procedure
+
+variable {Par : Type} {encPar : Par ↪ List Bool} (p : EstimatorParams) (rounds N ports K depth : ℕ)
+  (init : Par → Context m) (cap : Par → ℕ) (start : Par → Tour.Frame (Node K) (Candidate K))
+  (hinit : ComputableInSpace init encPar encContext fun x => (encPar x).length)
+  (hcap : ComputableInSpace cap encPar encNat fun x => (encPar x).length)
+  (hstart : ComputableInSpace start encPar (encFrame K) fun x => (encPar x).length)
+  (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+  (henv : ∀ t, (init t).ValidEnvironment) (hgroup : ∀ t, (init t).ValidGroup)
+  (hkind : ∀ t, ∀ r ∈ (init t).row, r.task.kind.depth rounds ≤ depth)
+
+/-- The encoded controller for source and terminal searches. The caller supplies motion
+replies and can initialize the same controller for forward, backward and tally searches. -/
+noncomputable def rawProc : RawProc encPar (encQuery K) (encAnswer K) (encAnswer K) :=
+  Tour.Control.rawProc
+    (fun t => control (TerminalTour.control p rounds N ports (init t) (fun _ => true)))
+    (fun t => Legal p rounds N ports (init t)) cap start hstart
+    (view_inSpace p rounds N ports K depth init cap hinit hcap hN hdepth henv hgroup hkind)
+
+variable {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α)
+  (M : Par → PairedRowMotion m K) (t : Par)
+
+local notation "proc" =>
+  rawProc p rounds N (PairedTimeLayerFamily.dIn F) K depth init cap start
+    hinit hcap hstart hN hdepth henv hgroup hkind
+
+local notation "searchFamily" =>
+  (fun u => graph p rounds N (init u) (PairedRowMotion.left (M u)) (PairedRowMotion.back (M u)) F a)
+local notation "requestOracle" =>
+  oracle p rounds N (init t) (PairedRowMotion.left (M t)) (PairedRowMotion.back (M t)) F a
+local notation "height" => (2 * TerminalFrame.stackClock p rounds N (init t) [] + 3)
+local notation "sink" => Node.motion (K := K) (TerminalTour.Node.complete [])
+
+include hgroup in
+private theorem frame_bound :
+    ∃ B, ∀ f, (searchFamily t).toControl.Legal (Legal p rounds N F.dIn (init t)) (cap t) f →
+      (encFrame K f).length ≤ B := by
+  obtain ⟨C, hC⟩ := saved_charge (m := m) (K := K) p rounds N F
+  refine ⟨C * (TerminalFrame.stackClock p rounds N (init t) [] + 1) +
+    4 * (encNat (cap t + 1)).length, fun f hf => ?_⟩
+  have h := hC a (M t).left (M t).back (M t).left_eq_some_iff (hgroup t)
+    (f := f) (q := .nop) ⟨hf, .inl rfl⟩ 0
+  omega
+
+include hgroup in
+/-- Starting at a marked source that reaches the target, the forward search returns its
+reverse position and moves to the target if the column fits the cap. Overflow restores
+the original cursor. -/
+theorem raw_forward {x : ℕ × Node K} (y : ℕ)
+    (hx : Legal p rounds N F.dIn (init t) x.2)
+    (hm : (searchFamily t).mark x.2 = true)
+    (hr : (searchFamily t).Reach x (y, sink))
+    (hs : start t = ⟨.out, cap t + 1, 0, x.2, .exit⟩) :
+    ∃ u v, (searchFamily t).marks true height (y, sink) = u ++ x :: v ∧
+      (proc).RunsTo t requestOracle ((proc).start t, none) x.1
+        (if (u ++ x :: v).length ≤ cap t then (some (.inl v.length), y) else (none, x.1)) := by
+  have hsound := graph_sound p rounds N (init t) (M t).left (M t).back F a
+    (M t).left_eq_some_iff
+  have hb := complete_below p rounds N (init t) (M t).left (M t).back F a y
+  have he : (searchFamily t).step (y, sink) = none := rfl
+  have hmem := hsound.mem_marks_of_reach (b := true) hx trivial hm hr hb
+  obtain ⟨u, v, hmarks⟩ := List.mem_iff_append.mp hmem
+  obtain ⟨_, hframe⟩ := frame_bound p rounds N K init cap hgroup F a M t
+  have hview := view_inSpace p rounds N F.dIn K depth init cap hinit hcap
+    hN hdepth henv hgroup hkind
+  have hrun := Tour.Oracle.runsTo_up (tour := searchFamily)
+    (P := fun t => Legal p rounds N F.dIn (init t)) (K := cap) (p := t) (start := start)
+    (hstart := hstart) (hview := hview)
+    (graph_oracle p rounds N (init t) (M t).left (M t).back F a) hframe hsound
+    (show Legal p rounds N F.dIn (init t) sink from ⟨init t, rfl⟩) trivial hb he hmarks none
+  refine ⟨u, v, hmarks, ?_⟩
+  change (proc).RunsTo t requestOracle (start t, none) x.1 _
+  rw [hs, ← hmarks]
+  have hout (r : Answer K) : (searchFamily t).out r = r := rfl
+  simp only [show (searchFamily t).final sink = true from rfl, and_true, hout] at hrun
+  exact hrun
+
+include hgroup in
+/-- The backward controller returns the source at the supplied reverse position. An
+out-of-range token or overflowing column rejects and preserves the target cursor. -/
+theorem raw_backward (y tok : ℕ) (htok : tok ≤ cap t)
+    (hs : start t = ⟨.chk true, cap t + 1, tok, sink, .enter⟩) :
+    let starts := (searchFamily t).marks true height (y, sink)
+    (proc).RunsTo t requestOracle ((proc).start t, none) y
+      (if starts.length ≤ cap t then
+        starts.reverse[tok]?.elim (none, y) (fun x => (some (.inr x.2), x.1))
+      else (none, y)) := by
+  let starts := (searchFamily t).marks true height (y, sink)
+  have ho := graph_oracle p rounds N (init t) (M t).left (M t).back F a
+  have hsound := graph_sound p rounds N (init t) (M t).left (M t).back F a
+    (M t).left_eq_some_iff
+  have hb := complete_below p rounds N (init t) (M t).left (M t).back F a y
+  have hz : (searchFamily t).step (y, sink) = none := rfl
+  have hp : Legal p rounds N F.dIn (init t) sink := ⟨init t, rfl⟩
+  obtain ⟨_, hframe⟩ := frame_bound p rounds N K init cap hgroup F a M t
+  have hview := view_inSpace p rounds N F.dIn K depth init cap hinit hcap
+    hN hdepth henv hgroup hkind
+  change (proc).RunsTo t requestOracle (start t, none) y
+    (if starts.length ≤ cap t then
+      starts.reverse[tok]?.elim (none, y) (fun x => (some (.inr x.2), x.1))
+    else (none, y))
+  rw [hs]
+  by_cases hk : starts.length ≤ cap t ∧ tok < starts.length
+  · let j := starts.length - (tok + 1)
+    have hj : j < starts.length := by
+      have := hk.2
+      dsimp only [j]
+      omega
+    let x := starts[j]
+    let u := starts.take j
+    let v := starts.drop (j + 1)
+    have hL : starts = u ++ x :: v := by
+      change starts = starts.take j ++ starts[j] :: starts.drop (j + 1)
+      rw [← List.drop_eq_getElem_cons hj, List.take_append_drop]
+    have hv : v.length = tok := by
+      change (starts.drop (j + 1)).length = tok
+      rw [List.length_drop]
+      have := hk.2
+      dsimp only [j]
+      omega
+    have hpos : starts.reverse[tok]? = some x := by
+      rw [List.getElem?_reverse hk.2]
+      change starts[starts.length - 1 - tok]? = some starts[j]
+      have he : starts.length - 1 - tok = j := by
+        dsimp only [j]
+        omega
+      rw [he]
+      exact List.getElem?_eq_getElem hj
+    have hrun := Tour.Oracle.runsTo_down (tour := searchFamily)
+      (P := fun t => Legal p rounds N F.dIn (init t)) (K := cap) (p := t) (start := start)
+      (hstart := hstart) (hview := hview)
+      ho hframe hsound hp trivial hb hz hL hk.1 none
+    rw [hv] at hrun
+    rw [ite_eq_left hk.1, hpos]
+    exact hrun
+  · have hfail : cap t < starts.length ∨ starts.length ≤ tok := by omega
+    have hrun := Tour.Oracle.runsTo_down_none (tour := searchFamily)
+      (P := fun t => Legal p rounds N F.dIn (init t)) (K := cap) (p := t) (start := start)
+      (hstart := hstart) (hview := hview)
+      ho hframe hsound hp trivial hb hz htok hfail none
+    split
+    · have hnone : starts.reverse[tok]? = none := List.getElem?_eq_none (by
+        rw [List.length_reverse]
+        exact hfail.resolve_left (by omega))
+      rwa [hnone]
+    · exact hrun
+
+/-- Count the marked sources up to the cap and restore the target cursor. -/
+theorem raw_tally (y : ℕ) (hs : start t = ⟨.tally, cap t + 1, 0, sink, .enter⟩) :
+    let starts := (searchFamily t).marks true height (y, sink)
+    (proc).RunsTo t requestOracle ((proc).start t, none) y
+      (some (.inl (min (cap t) starts.length)), y) := by
+  obtain ⟨_, hframe⟩ := frame_bound p rounds N K init cap hgroup F a M t
+  have hview := view_inSpace p rounds N F.dIn K depth init cap hinit hcap
+    hN hdepth henv hgroup hkind
+  have hrun := Tour.Oracle.runsTo_tally (tour := searchFamily)
+    (P := fun t => Legal p rounds N F.dIn (init t)) (K := cap) (p := t) (start := start)
+    (hstart := hstart) (hview := hview)
+    (graph_oracle p rounds N (init t) (M t).left (M t).back F a) hframe
+    (graph_sound p rounds N (init t) (M t).left (M t).back F a (M t).left_eq_some_iff)
+    (show Legal p rounds N F.dIn (init t) sink from ⟨init t, rfl⟩) trivial
+    (complete_below p rounds N (init t) (M t).left (M t).back F a y)
+    (show (searchFamily t).step (y, sink) = none from rfl) none
+  change (proc).RunsTo t requestOracle (start t, none) y _
+  rw [hs]
+  exact hrun
+
+end Procedure
 
 end SourceTour
 

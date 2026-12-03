@@ -1606,3 +1606,23 @@ example :
   · have hm : move false 1 1 = some (1, 2) := rfl
     have hu : move true 1 2 = some (1, 1) := rfl
     simp [hm, hu]
+
+open ForwardTerminal Cslib.Complexity Cslib.Encoding Turing.MultiTapeTM
+  Turing.MultiTapeTM.ComputableInSpace in
+-- A backward lookup at an isolated terminal rejects even the first port and keeps the cursor.
+example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α) :
+    let root : Context 3 := ⟨11, 0, none⟩
+    let moves : PairedRowMotion 3 1 := ⟨fun _ _ _ _ => none, by intros; simp⟩
+    ∃ k : RawProc encUnit (SourceTour.encQuery 1) (SourceTour.encAnswer 1) (SourceTour.encAnswer 1),
+      k.RunsTo () (SourceTour.oracle copyActionParams 0 2 root moves.left moves.back F a)
+        (k.start (), none) 2 (none, 2) := by
+  intro root moves
+  let init : Unit → Context 3 := fun _ => root
+  let start : Unit → Tour.Frame (SourceTour.Node 1) (SourceTour.Candidate 1) :=
+    fun _ => ⟨.chk true, 1, 0, .motion (.complete []), .enter⟩
+  have h := SourceTour.raw_backward (encPar := encUnit) copyActionParams 0 2 1 20
+    init (fun _ => 0) start (budget_const root) (budget_const 0) (budget_const (start ()))
+    (by decide) (by decide) (fun _ => ⟨by decide, by simp [init, root]⟩)
+    (fun _ => by simp [Context.ValidGroup, init, root]) (fun _ => by simp [init, root])
+    F a (fun _ => moves) () 2 0 (by decide) rfl
+  exact ⟨_, h⟩
