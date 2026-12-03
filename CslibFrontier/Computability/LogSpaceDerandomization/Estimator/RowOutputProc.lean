@@ -52,14 +52,6 @@ abbrev encRowOutputRequest (e : NumExpr RowOutputInput) (K : ℕ) :
     RowOutputRequest e K ↪ List Bool :=
   encSum (encScheduledRequest e) (encRoute K)
 
-/-- Read the requested leaf in the selected row. The rank is common to all retained
-ordinals, while each coordinate uses the requested ordinal. -/
-@[expose] def rowOutputLeafRoute (ordinal : ℕ) (input : RowOutputInput) (place : ℕ) : Route K :=
-  match input with
-  | .first => clampedReadRoute (some ordinal) ⟨0, place⟩ true
-  | .second => clampedReadRoute (some ordinal) ⟨1, place⟩ true
-  | .rank => finalRankRoute false place
-
 /-- Keep numeric operands on the same schedule and send leaf requests to the row evaluator. -/
 @[expose] def rowOutputAsk (ordinal : ℕ) (request : Option e.OperandCall) :
     RowOutputRequest e K :=
