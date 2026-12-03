@@ -9314,6 +9314,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.Iteration.Target
 public import CslibFrontier.Foundations.Combinatorics.Expander.Random
 public import CslibFrontier.Languages.Electrical.NetlistSubckt
 public import CslibFrontier.Foundations.Quantum.RegularCompression
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.VerifiedRound
 public import CslibFrontier.Crypto.Computational.MLDSA.QuantumCommitmentRegister
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.RecordProduct.Prepare
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.CallableBox.Pointer.Exec
