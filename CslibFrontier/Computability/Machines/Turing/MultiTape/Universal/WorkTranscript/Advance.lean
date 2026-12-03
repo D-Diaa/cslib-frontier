@@ -205,6 +205,43 @@ variable {K s m o : ℕ} {input : List Bool}
         (layout.pack 3) (tapeOfList (eResponsePrefix (prior, response)))) next
       (tapeOfList (encList encUnary out)) }
 
+/-- The advance phase changes only its four destination registers. -/
+@[expose] public def ResponseControlTapes.writes (layout : ResponseControlTapes K s m o) :
+    List (Fin K) :=
+  [layout.stateRegs ((Fin.last s).castAdd 2), layout.moveRegs ((Fin.last m).castAdd 2),
+    layout.pack 3, layout.outputRegs ((Fin.last o).castAdd 2)]
+
+/-- Work tapes outside those destinations, including a separate clock or a transcript,
+retain their tape contents and head positions. -/
+public theorem advanceControlCfg_frame (layout : ResponseControlTapes K s m o)
+    (c : Cfg K Bool Unit input) (response : Option Act) (prior : List ℕ)
+    (tape : Fin K) (h : tape ∉ layout.writes) :
+    let after := advanceControlCfg layout c response prior
+    after.workTapes tape = c.workTapes tape ∧ after.workTapePos tape = c.workTapePos tape := by
+  simp only [ResponseControlTapes.writes, List.mem_cons, List.not_mem_nil, or_false, not_or] at h
+  simp only [advanceControlCfg, Function.update_of_ne h.1, Function.update_of_ne h.2.1,
+    Function.update_of_ne h.2.2.1, Function.update_of_ne h.2.2.2, and_self]
+
+/-- At the origin, the projected state is nonblank exactly when the selected action has
+a next state. State zero is stored with its tag. -/
+public theorem advanceControlCfg_state_flag (layout : ResponseControlTapes K s m o)
+    (c : Cfg K Bool Unit input) (response : Option Act) (prior : List ℕ)
+    (hhead : c.workTapePos (layout.stateRegs ((Fin.last s).castAdd 2)) = 0) :
+    (advanceControlCfg layout c response prior).workTapeSymbols
+      (layout.stateRegs ((Fin.last s).castAdd 2)) =
+        (response.elim none Act.state).map (fun _ => true) := by
+  let tape := layout.stateRegs ((Fin.last s).castAdd 2)
+  have hm : tape ≠ layout.moveRegs ((Fin.last m).castAdd 2) :=
+    fun h => layout.stateFrame ⟨_, h.symm⟩
+  have hp : tape ≠ layout.pack 3 := ((layout.outputFrame _ (Or.inl ⟨3, rfl⟩)).1).symm
+  have ho : tape ≠ layout.outputRegs ((Fin.last o).castAdd 2) :=
+    ((layout.outputFrame _ (Or.inr ⟨_, rfl⟩)).1).symm
+  dsimp only [tape] at hm hp ho
+  simp only [advanceControlCfg, Cfg.workTapeSymbols, Function.update_self,
+    Function.update_of_ne hm, Function.update_of_ne hp, Function.update_of_ne ho, hhead,
+    tapeOfList_zero]
+  cases response.elim none Act.state <;> rfl
+
 /-- The buffered response, parked output prefix, and blank scratch for the advance phase. -/
 public structure ResponseControlReady (layout : ResponseControlTapes K s m o)
     (d : Desc) (response : Option Act) (prior : List ℕ) (c : Cfg K Bool Unit input) : Prop where

@@ -241,7 +241,12 @@ public theorem exists_countedLookupAndAppend :
                 (finish bits).workTapePos (layout.append.request 2) = 0 ∧
                 (finish bits).workTapeSymbols
                   (layout.append.flag ((Fin.last flagScratch).castAdd 2)) =
-                    if (rowFromResponse work response).isSome then some true else none) := by
+                    (if (rowFromResponse work response).isSome then some true else none) ∧
+                let nextRows := rows ++ (rowFromResponse work response).toList
+                RowsAt (descLen d + 2)
+                  ((finish bits).workTapes (layout.append.writer 1)) start nextRows ∧
+                (finish bits).workTapePos (layout.append.writer 1) =
+                  entryPos (descLen d + 2) 0 (nextRows.length * d.tapes) start) := by
   obtain ⟨g, B, hexGuess⟩ := exists_guessReadFields
   obtain ⟨s, f, r, hexAppend⟩ := exists_lookupAndAppend
   refine ⟨g, s, f, r, fun {K} layout => ?_⟩
@@ -283,7 +288,15 @@ public theorem exists_countedLookupAndAppend :
   have hcanonical (reads : Fin d.tapes → Option Bool) :
       let bits := tagCells (List.ofFn reads)
       execute (decoded bits) = (lookupAppendCfg layout.append (decoded bits) d q
-        (fun i => (reads i).map eBit) start rows).withState none := by
+        (fun i => (reads i).map eBit) start rows).withState none ∧
+      let work := fun i => (reads i).map eBit
+      let response := lookupAction
+        (d, ⟨q, (inputSymbolAt input c.inputPos).map eBit, List.ofFn work⟩)
+      let after := lookupAppendCfg layout.append (decoded bits) d q work start rows
+      let nextRows := rows ++ (rowFromResponse work response).toList
+      RowsAt (descLen d + 2) (after.workTapes (layout.append.writer 1)) start nextRows ∧
+      after.workTapePos (layout.append.writer 1) =
+        entryPos (descLen d + 2) 0 (nextRows.length * d.tapes) start := by
     intro bits
     let work := fun i => (reads i).map eBit
     have hword : (decoded bits).workTapes (layout.append.key 3) =
@@ -314,6 +327,7 @@ public theorem exists_countedLookupAndAppend :
     have hb : (decoded bits).workTapeSymbols test ≠ none := by
       rw [hflag, ite_eq_left hv]
       exact Option.some_ne_none _
+    refine ⟨?_, hr.2, lookupAppendCfg_frontier _ _ _ _ _ _ _ (hpreserve.2.trans hpos)⟩
     have hp := hr.1.mono (show T (descLen d) ≤ cap d from le_max_left _ _) le_rfl
     dsimp only [execute, guarded]
     rw [runFrom_branch, ite_eq_right hb, hp.1]
@@ -323,7 +337,7 @@ public theorem exists_countedLookupAndAppend :
     by_cases hv : (encodeReadWord bits).getLast? = some true
     · obtain ⟨reads, he⟩ :=
         (encodeReadWord_valid_iff_vector (BitString.length_of_mem_enumList hb)).mp hv
-      rw [he, hcanonical reads]
+      rw [he, (hcanonical reads).1]
       rfl
     · rw [hinvalid bits hv]
       rfl
@@ -352,7 +366,7 @@ public theorem exists_countedLookupAndAppend :
       have he : finish bits =
           (lookupAppendCfg layout.append (decoded bits) d q work start rows).withState none := by
         change (execute (decoded bits)).withState none = _
-        rw [hcanonical reads]
+        rw [(hcanonical reads).1]
         rfl
       change (finish bits).inputPos = c.inputPos ∧ _
       rw [he]
@@ -384,13 +398,13 @@ public theorem exists_countedLookupAndAppend :
     have same : finish bits =
         (lookupAppendCfg layout.append (decoded bits) d q work start rows).withState none := by
       change (execute (decoded bits)).withState none = _
-      rw [hcanonical reads]
+      rw [(hcanonical reads).1]
       rfl
     refine ⟨same, ?_⟩
     rw [same]
     have hready := lookupReady_decoded layout c d q saved bits ready
     obtain ⟨htape, hhead, hflag⟩ := lookupAppendCfg_response layout.append (decoded bits)
       d q work start rows (hready.flag.2 _)
-    exact ⟨htape, hhead.trans (hready.requestHeads 2), hflag⟩
+    exact ⟨htape, hhead.trans (hready.requestHeads 2), hflag, (hcanonical reads).2⟩
 
 end Turing.MultiTapeTM.Universal.WorkTranscriptRow

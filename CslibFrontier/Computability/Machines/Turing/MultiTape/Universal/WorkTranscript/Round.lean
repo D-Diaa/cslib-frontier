@@ -40,6 +40,11 @@ public structure TranscriptRoundTapes (K g s f r a m o : ℕ) where
       Set.range advance.pack ∪ Set.range advance.outputRegs,
     i ≠ advance.pack 1 → read.Preserves i
 
+/-- Tapes left unchanged by the entire counted round. -/
+@[expose] public def TranscriptRoundTapes.Preserves {K g s f r a m o : ℕ}
+    (layout : TranscriptRoundTapes K g s f r a m o) (tape : Fin K) : Prop :=
+  layout.read.Preserves tape ∧ tape ∉ layout.advance.writes
+
 /-- The two phases can be mounted on one tape layout. The output prefix is in one
 additional register and the advance phase reuses the lookup response. -/
 public theorem TranscriptRoundTapes.exists_standard (g s f r a m o : ℕ) :
@@ -128,6 +133,37 @@ private theorem advanceReady_of_frame (layout : TranscriptRoundTapes K g s f r a
   · intro j
     exact parked _ (Or.inr ⟨j, rfl⟩) (ready.outputHeads j)
 
+private theorem advance_preserves_readWrite (layout : TranscriptRoundTapes K g s f r a m o)
+    (c : Cfg K Bool Unit input) (response : Option Act) (prior : List ℕ)
+    (tape : Fin K) (hwritten : tape ∈ layout.read.append.writes)
+    (hsource : tape ≠ layout.advance.pack 1) :
+    let after := advanceControlCfg layout.advance c response prior
+    after.workTapes tape = c.workTapes tape ∧ after.workTapePos tape = c.workTapePos tape := by
+  intro after
+  have notAdvance (h : tape ∈ Set.range layout.advance.stateRegs ∪
+      Set.range layout.advance.moveRegs ∪ Set.range layout.advance.pack ∪
+      Set.range layout.advance.outputRegs) : False :=
+    (layout.advanceFrame tape h hsource).2.2 hwritten
+  apply advanceControlCfg_frame
+  intro h
+  simp only [ResponseControlTapes.writes, List.mem_cons, List.not_mem_nil, or_false] at h
+  rcases h with h | h | h | h
+  · exact notAdvance (Or.inl (Or.inl (Or.inl ⟨_, h.symm⟩)))
+  · exact notAdvance (Or.inl (Or.inl (Or.inr ⟨_, h.symm⟩)))
+  · exact notAdvance (Or.inl (Or.inr ⟨_, h.symm⟩))
+  · exact notAdvance (Or.inr ⟨_, h.symm⟩)
+
+private theorem readWrite_ne_response (layout : TranscriptRoundTapes K g s f r a m o)
+    (tape : Fin K) (h : (∃ i, layout.read.append.flag i = tape) ∨
+      tape = layout.read.append.writer 1) :
+    tape ≠ layout.advance.pack 1 := by
+  intro he
+  have hm := layout.read.append.lookupFrame tape
+    (Or.inr (h.imp id Or.inr))
+  have hr : tape = layout.read.append.lookup ((Fin.last s).castAdd 2) :=
+    (he.trans layout.responseShared).trans layout.read.append.responseShared
+  exact hm (by rw [hr]; simp)
+
 /-- Run a complete counted control round. Invalid tags and missing or wrong-arity actions
 add no rows and do not advance control. Each valid row advances the physical input cursor
 and updates the next-state and output-prefix registers from the same lookup response. -/
@@ -154,7 +190,13 @@ public theorem exists_transcriptRound :
             HaltsWithin tm (clock d) (before.withState (some tm.initial)) ∧
             (runList tm (clock d) (before.withState (some tm.initial))).Perm
               ((BitString.enumList n).map fun bits => (finish bits).withState none) ∧
-            (∀ bits, (encodeReadWord bits).getLast? ≠ some true → finish bits = decoded bits) ∧
+            (∀ bits ∈ BitString.enumList n, ∀ tape, layout.Preserves tape →
+              (finish bits).workTapes tape = c.workTapes tape ∧
+                (finish bits).workTapePos tape = c.workTapePos tape) ∧
+            (∀ bits, (encodeReadWord bits).getLast? ≠ some true →
+              finish bits = decoded bits ∧
+              (finish bits).workTapeSymbols
+                (layout.read.append.flag ((Fin.last f).castAdd 2)) = none) ∧
             (∀ reads : Fin d.tapes → Option Bool,
               let bits := tagCells (List.ofFn reads)
               let work := fun i => (reads i).map eBit
@@ -162,9 +204,19 @@ public theorem exists_transcriptRound :
                 List.ofFn work⟩)
               let appended := (lookupAppendCfg layout.read.append (decoded bits) d q work start
                 rows).withState (none : Option Unit)
-              finish bits = if (rowFromResponse work response).isSome then
+              let nextRows := rows ++ (rowFromResponse work response).toList
+              (finish bits = if (rowFromResponse work response).isSome then
                 (advanceControlCfg layout.advance appended response prior).withState none
-                else appended) := by
+                else appended) ∧
+              (finish bits).workTapeSymbols (layout.read.append.flag ((Fin.last f).castAdd 2)) =
+                (if (rowFromResponse work response).isSome then some true else none) ∧
+              ((rowFromResponse work response).isSome →
+                (finish bits).workTapeSymbols (layout.advance.stateRegs ((Fin.last a).castAdd 2)) =
+                  (response.elim none Act.state).map (fun _ => true)) ∧
+              RowsAt (descLen d + 2)
+                ((finish bits).workTapes (layout.read.append.writer 1)) start nextRows ∧
+              (finish bits).workTapePos (layout.read.append.writer 1) =
+                entryPos (descLen d + 2) 0 (nextRows.length * d.tapes) start) := by
   obtain ⟨g, s, f, r, hread⟩ := exists_countedLookupAndAppend
   obtain ⟨a, m, o, hadvance⟩ := exists_advanceControl
   refine ⟨g, s, f, r, a, m, o, fun {K} layout => ?_⟩
@@ -205,7 +257,7 @@ public theorem exists_transcriptRound :
         else (out bits).withState none := by
     intro bits work key response
     have hmem : bits ∈ BitString.enumList n := BitString.mem_enumList.mpr (by simp [bits, n])
-    obtain ⟨_, hword, hhead, hflag⟩ := hcanonical reads
+    obtain ⟨_, hword, hhead, hflag, _⟩ := hcanonical reads
     change (out bits).workTapeSymbols signal =
       (if (rowFromResponse work response).isSome then some true else none) at hflag
     by_cases hv : (rowFromResponse work response).isSome
@@ -237,20 +289,74 @@ public theorem exists_transcriptRound :
         rfl
     exact Cfg.ext stopped rfl rfl rfl rfl
   have hseq := haltsWithin_runList_seq_ofDeterministic guard source hnon hhalt post hpost
-  refine ⟨finish, hseq.1, ?_, ?_, ?_⟩
+  refine ⟨finish, hseq.1, ?_, ?_, ?_, ?_⟩
   · change (runList _ _ (Sequential.left (ofDeterministic guard) source).tapes).Perm _
     rw [hseq.2]
     have hm := hperm.map (fun p => (post p).withState (none : Option (G ⊕ Option (Q ⊕ Unit))))
     rw [List.map_map] at hm
     exact hm
+  · intro bits hb tape htape
+    have hf := (hframe bits hb).2 tape htape.1
+    by_cases hv : (encodeReadWord bits).getLast? = some true
+    · obtain ⟨reads, rfl⟩ :=
+        (encodeReadWord_valid_iff_vector (BitString.length_of_mem_enumList hb)).mp hv
+      let raw := tagCells (List.ofFn reads)
+      let response := lookupAction (d, ⟨q, (inputSymbolAt input c.inputPos).map eBit,
+        List.ofFn (fun i => (reads i).map eBit)⟩)
+      change ((run (out raw)).withState (none : Option Unit)).workTapes tape = c.workTapes tape ∧
+        ((run (out raw)).withState (none : Option Unit)).workTapePos tape = c.workTapePos tape
+      rw [hstep reads]
+      split
+      · have ho := advanceControlCfg_frame layout.advance (out raw) response prior tape htape.2
+        exact ⟨ho.1.trans hf.1, ho.2.trans hf.2⟩
+      · exact hf
+    · change ((run (out bits)).withState (none : Option Unit)).workTapes tape = c.workTapes tape ∧
+        ((run (out bits)).withState (none : Option Unit)).workTapePos tape = c.workTapePos tape
+      rw [idle _ (hinvalid bits hv).2]
+      exact hf
   · intro bits hv
-    change (run (out bits)).withState (none : Option Unit) = _
-    rw [idle _ (hinvalid bits hv).2, (hinvalid bits hv).1]
-    rfl
-  · intro reads bits work response appended
-    have he : out bits = appended := (hcanonical reads).1
-    change (run (out bits)).withState (none : Option Unit) = _
-    rw [hstep reads, he]
-    split <;> rfl
+    obtain ⟨he, hflag⟩ := hinvalid bits hv
+    have same : finish bits = out bits := by
+      change (run (out bits)).withState (none : Option Unit) = _
+      rw [idle _ hflag, he]
+      rfl
+    exact ⟨same.trans he, same.symm ▸ hflag⟩
+  · intro reads bits work response appended nextRows
+    obtain ⟨he, _, _, hflag, hrows', hpos'⟩ := hcanonical reads
+    change out bits = appended at he
+    have hend : finish bits = if (rowFromResponse work response).isSome then
+        (advanceControlCfg layout.advance appended response prior).withState none
+        else appended := by
+      change (run (out bits)).withState (none : Option Unit) = _
+      rw [hstep reads, he]
+      split <;> rfl
+    refine ⟨hend, ?_⟩
+    rw [hend]
+    by_cases h : (rowFromResponse work response).isSome
+    · rw [ite_eq_left h]
+      let tape := layout.read.append.writer 1
+      have hframe' := advance_preserves_readWrite layout appended response prior tape
+        (by simp [tape, LookupAppendTapes.writes]) (readWrite_ne_response layout tape (Or.inr rfl))
+      have hflagFrame := advance_preserves_readWrite layout appended response prior signal
+        (by simp [signal, LookupAppendTapes.writes])
+        (readWrite_ne_response layout signal (Or.inl ⟨_, rfl⟩))
+      have hsignal :
+          (advanceControlCfg layout.advance appended response prior).workTapeSymbols signal =
+            appended.workTapeSymbols signal :=
+        congrFun hflagFrame.1 _ |>.trans (congrArg (appended.workTapes signal) hflagFrame.2)
+      refine ⟨hsignal.trans (he ▸ ite_eq_left h ▸ hflag), fun _ => ?_,
+        hframe'.1.symm ▸ (he ▸ hrows'), hframe'.2.trans (he ▸ hpos')⟩
+      let stateTape := layout.advance.stateRegs ((Fin.last a).castAdd 2)
+      have hne : stateTape ≠ layout.advance.pack 1 := by
+        intro hv
+        have hbad := layout.advance.stateRegs.injective (hv.trans layout.advance.stateSource.symm)
+        exact Fin.castAdd_ne_natAdd (Fin.last a) (0 : Fin 2) hbad
+      have hmem : bits ∈ BitString.enumList n := BitString.mem_enumList.mpr (by simp [bits, n])
+      have hstate := (hframe bits hmem).2 stateTape
+        (layout.advanceFrame _ (Or.inl (Or.inl (Or.inl ⟨_, rfl⟩))) hne)
+      exact advanceControlCfg_state_flag _ _ _ _
+        (he ▸ hstate.2.trans (hready.stateHeads _))
+    · rw [ite_eq_right h]
+      exact ⟨he ▸ ite_eq_right h ▸ hflag, fun hv => (h hv).elim, he ▸ hrows', he ▸ hpos'⟩
 
 end Turing.MultiTapeTM.Universal.WorkTranscriptRow

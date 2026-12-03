@@ -294,6 +294,29 @@ public theorem lookupAppendCfg_inputPos (layout : LookupAppendTapes K s f r)
   simp only [lookupAppendCfg, rowWriteCfg]
   split <;> rfl
 
+/-- The head is parked at the next transcript entry even if the response supplied no row. -/
+public theorem lookupAppendCfg_frontier (layout : LookupAppendTapes K s f r)
+    (c : Cfg K Bool Unit input) (d : Desc) (q : ℕ) (reads : Fin d.tapes → Option ℕ)
+    (start : ℤ) (rows : List (WorkTranscriptRow d.tapes))
+    (hpos : c.workTapePos (layout.writer 1) =
+      entryPos (descLen d + 2) 0 (rows.length * d.tapes) start) :
+    let response := lookupAction
+      (d, ⟨q, (inputSymbolAt input c.inputPos).map eBit, List.ofFn reads⟩)
+    let nextRows := rows ++ (rowFromResponse reads response).toList
+    (lookupAppendCfg layout c d q reads start rows).workTapePos (layout.writer 1) =
+      entryPos (descLen d + 2) 0 (nextRows.length * d.tapes) start := by
+  intro response nextRows
+  change _ = entryPos _ _ ((rows ++ (rowFromResponse reads response).toList).length * _) _
+  simp only [lookupAppendCfg, rowWriteCfg]
+  split
+  · simp only [Function.update_self]
+    rfl
+  · rename_i h
+    change (rowFromResponse reads response).isSome ≠ true at h
+    have hnone : rowFromResponse reads response = none :=
+      Option.isNone_iff_eq_none.mp (Option.isSome_eq_false_iff.mp (Bool.eq_false_of_not_eq_true h))
+    simpa only [hnone, Option.toList_none, List.append_nil] using hpos
+
 /-- The guarded append leaves the selected response available and puts the row-validity
 flag under its parked head. -/
 public theorem lookupAppendCfg_response (layout : LookupAppendTapes K s f r)
