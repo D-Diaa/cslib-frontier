@@ -19494,10 +19494,11 @@ theorem system_contribution_value (rate : ℕ) {a : α} {ι : Type}
         A.Occurs child → child.forward.context.row = some r →
         A.value child state = (.inl (.inr (.inr same)), state)) →
       (call.signal = D.kind.signal → same → ∀ bit t, t ≤ call.place + 20 →
-        ∀ stack : List sys.Frame,
-          let trace : Route K × List sys.Frame := (.inl (.inr (some (bit, t))), stack)
+        ∀ (parent : sys.Frame) (stack : List sys.Frame),
+          parent.1 = route →
+          let trace : Route K × List sys.Frame := (.inl (.inr (some (bit, t))), parent :: stack)
           let child := sys.par (trace, a)
-          A.Occurs child → child.forward.context.row = some r → child.call = some call →
+          A.Occurs child → child.forward.context.row = some r →
           sys.leaf ((trace, state), a) = (.inr (if bit then value t else coefficient t), state)) →
       A.value i state = (.inr (descriptorTermDigit
         ⟨decide (call.signal = D.kind.signal) && same, D.negativeTerm r.task.frame.a r.slack,
@@ -19601,8 +19602,128 @@ theorem system_contribution_value (rate : ℕ) {a : α} {ι : Type}
         have htarget : child.forward.context.row = some r := hrow
         simp only [answer, hmatch, ↓reduceIte]
         rw [leaf]
-        exact hdigit hmatch.1 hmatch.2 bit t ht (saved :: waiting) hchild htarget rfl
+        exact hdigit hmatch.1 hmatch.2 bit t ht saved waiting rfl hchild htarget
       · simp [answer, hmatch]
+
+open Classical in
+/-- The native contribution evaluator reads its own coefficient and exact port digits.
+The supplied value reader only needs to agree on matching recursive descriptors. -/
+theorem systemWithNativeOperands_contribution_value (rate ζBits margin scale : ℕ)
+    {limit : α → ℕ}
+    (hlimit : ComputableInSpace limit encA encNat fun a => Nat.log2 (encA a).length)
+    (hlimitSize : limit ≼ fun a => Nat.log2 (encA a).length)
+    {readValue : (Parameters m K × ℕ × VertexMemory) × α → Dig × ℕ × VertexMemory}
+    (hvalue : ComputableInSpace readValue (encPair (encOperandRegisters m K) encA)
+      (encPair encDig encState)
+      fun x => (encOperandRegisters m K x.1).length + Nat.log2 (encA x.2).length)
+    {a : α} {ι : Type} (call : Call) (candidates : ℕ → Option ι)
+    (recursiveValue : ℕ → Dig)
+    (r : Row m) (state : ℕ × VertexMemory)
+    (hvalid : r.query.validCandidate m l K N = true)
+    (hdescriptor : call.descriptor < descCount m l N r.slack)
+    (hplace : call.place ≤ rate * r.slack) (hexponent : r.task.frame.a ≤ limit a) :
+    let sys := systemWithNativeOperands (P) F l N rate p.walk ζBits margin scale b ηBits
+      limit hlimit hlimitSize readValue hvalue
+    let route : Route K := .inr (.inl call)
+    let D := Desc.ofNat m N r.slack call.descriptor
+    let n := NormalizedMoments.compatibleCapacity K (groups r.query.budget)
+    let j := CandidateRow.oldLen n r.query.producingGroup + call.descriptor
+    let compare : Route K := .inl (.inl (.candidate (some (.inr (r.query.ordinal, j)))))
+    let same := decide (candidates r.query.ordinal ≠ none ∧
+      candidates r.query.ordinal = candidates j)
+    let coefficient t := descriptorScaleDigit ζBits margin
+      (D.scaleQuery (init a).modulus r.task.frame.a p.walk r.query.budget r.slack t)
+    let value t := if D.kind = .exact then
+      F.exactPortDigit a scale ⟨state.1, D.left % N, D.exponent r.task.frame.a r.slack, t⟩
+      else recursiveValue t
+    ∀ (A : sys.Meaning a) (waiting : List sys.Frame),
+      let i := sys.par ((route, waiting), a)
+      A.Inv state → A.Occurs i → i.forward.context.row = some r →
+      (call.signal = D.kind.signal → ∀ stack : List sys.Frame,
+        let child := sys.par ((compare, stack), a)
+        A.Occurs child → child.forward.context.row = some r →
+        A.value child state = (.inl (.inr (.inr same)), state)) →
+      (D.kind ≠ .exact → call.signal = D.kind.signal → same → ∀ t ≤ call.place + 20,
+        ∀ stack : List sys.Frame,
+          let child := sys.par ((.inl (.inr (some (true, t))), stack), a)
+          A.Occurs child → child.forward.context.row = some r → child.call = some call →
+          readValue ((child, state), a) = (recursiveValue t, state)) →
+      A.value i state = (.inr (descriptorTermDigit
+        ⟨decide (call.signal = D.kind.signal) && same, D.negativeTerm r.task.frame.a r.slack,
+          call.place⟩ coefficient value), state) := by
+  intro sys route D n j compare same coefficient value A waiting i
+    hstate hi hrow hcompare hrecursive
+  have hplace' : call.place ≤ rate * r.query.slack := hplace
+  have hdescriptor' : call.descriptor < descCount m l N r.query.slack := hdescriptor
+  let pos : RowInputContext :=
+    ⟨r.query.budget, r.query.producingGroup, call.place, .descriptor, call.descriptor⟩
+  have hguard : r.acceptsContribution l K N rate pos = true := by
+    simp [Row.acceptsContribution, pos, hvalid, hplace', hdescriptor']
+  let supplied := exactOrRecursive F N scale (floorOrSupplied b ηBits readValue)
+  have hsupplied := exactOrRecursive_inSpace F N scale _
+    (floorOrSupplied_inSpace b ηBits readValue hvalue)
+  refine system_contribution_value F m l K N b ηBits rounds p widths hw hwidth init hinit
+    depth hN hdepth henv hgroup hkind read hread
+    (hoperand := readOperands_inSpace N p.walk ζBits margin rate limit hlimit hlimitSize
+      supplied hsupplied)
+    rate call candidates coefficient value r state hvalid hdescriptor hplace A waiting
+    hstate hi hrow hcompare ?_
+  intro hsignal hsame bit t ht parent stack hparent trace child ho hr
+  cases bit with
+  | false =>
+    have h := systemWithNativeOperands_coefficient (P) F l N rate p.walk ζBits margin scale b
+      ηBits (hlimit := hlimit) (hlimitSize := hlimitSize) (hvalue := hvalue)
+      call t a state parent stack hparent hr hguard ht hexponent
+    have modulus : child.forward.context.modulus = (init a).modulus := by
+      change (ProcSystem.reconstruct init (fun c q => c.step p rounds N q)
+        ((.row .enter, (parent :: stack).filterMap (projectFrame (P) l N rate)), a)).modulus =
+        (init a).modulus
+      exact Context.modulus_reconstruct p rounds N init a _ _
+    have hb : t ≤ rate * r.query.slack + 20 := ht.trans (Nat.add_le_add_right hplace' 20)
+    have hcoeff : child.forward.context.coefficientRead N p.walk ζBits margin rate
+        call.descriptor t = coefficient t := by
+      simp only [Context.coefficientRead, hr, Option.elim_some, hb, ↓reduceIte,
+        modulus, coefficient, D]
+      rfl
+    have hleaf : sys.leaf ((trace, state), a) =
+        (.inr (child.forward.context.coefficientRead N p.walk ζBits margin rate
+          call.descriptor t), state) := h
+    rw [hcoeff] at hleaf
+    exact hleaf
+  | true =>
+    by_cases hk : D.kind = .exact
+    · have h := systemWithNativeOperands_exact (P) F l N rate p.walk ζBits margin scale b ηBits
+        (hlimit := hlimit) (hlimitSize := hlimitSize) (hvalue := hvalue)
+        call t a state parent stack hparent hr hguard ht hk
+      change sys.leaf ((trace, state), a) = (.inr (value t), state)
+      rw [show value t = F.exactPortDigit a scale
+          ⟨state.1, D.left % N, D.exponent r.task.frame.a r.slack, t⟩ by simp [value, hk]]
+      exact h
+    · obtain ⟨hop, hselected, _, hlegal⟩ := parameters_of_owned_operand (P) l N rate true t a
+        parent stack hparent hr hguard ht
+      change operand child = some (true, t) at hop
+      change child.selected = call at hselected
+      change legalOperand l N rate child = true at hlegal
+      have hcall : child.call = some call := by
+        change activeCall (.inl (.inr (some (true, t)))) parent.1 = some call
+        rw [hparent]
+        rfl
+      have hkAt : (DescriptorTerminal.kindAt m call.descriptor).isNone = false := by
+        cases he : DescriptorTerminal.kindAt m call.descriptor with
+        | none =>
+          exact (hk ((DescriptorTerminal.kindAt_eq_none_iff m N r.query.slack
+            call.descriptor).1 he)).elim
+        | some kind => rfl
+      have hoff : child.isFloorRead = false := rfl
+      have hrecursiveRead := hrecursive hk hsignal hsame t ht (parent :: stack) ho hr hcall
+      change readValue ((child, state), a) = (recursiveValue t, state) at hrecursiveRead
+      change (if legalOperand l N rate child || child.legalThresholdInput rate then
+        readOperands N p.walk ζBits margin rate limit
+          (exactOrRecursive F N scale (floorOrSupplied b ηBits readValue)) ((child, state), a)
+        else (.inr zeroDig, state)) = _
+      simp only [hlegal, Bool.true_or, ↓reduceIte, readOperands, hop, exactOrRecursive,
+        Option.isSome_some, hselected, hkAt, Bool.and_false, Bool.false_eq_true,
+        floorOrSupplied, hoff, hrecursiveRead, value, hk]
 
 private theorem forward_noop_value (rate : ℕ) {a : α} (q : Request K)
     (hkind : ForwardTerminal.kind m q = none) (hexact : exactMode m q = none)
