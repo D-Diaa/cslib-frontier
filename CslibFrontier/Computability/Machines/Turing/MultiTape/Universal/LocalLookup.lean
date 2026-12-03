@@ -18,7 +18,6 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Opt
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.OnWords
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.AppendOutput
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ExtendCursor
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.FrameMachines
 import Mathlib.Data.Fin.Tuple.Embedding
 import Mathlib.Tactic.FinCases
 
@@ -121,21 +120,6 @@ private theorem firstWork_linear :
       (fun out => (encOption eAct out).length) fun out => (encOption eAct out).length :=
   optionMap_linear ((ComputableInDegree.listHeadD eTA (none, 0)).comp eAct_workTapes_deg)
 
-private noncomputable abbrev appendFrame {k : ℕ} (e : Fin 3 ↪ Fin k) :=
-  appendWorkWord (Encodings.frameT.toTM.seq (rewindInput Bool)) true e
-
-private theorem appendFrame_run {k : ℕ} (e : Fin 3 ↪ Fin k) (x : List Bool)
-    (p : ℕ) (ws : Fin k → List Bool) (hblank : ws (e 1) = []) :
-    let w := ws (e 0)
-    let v := ws (e 2)
-    TransformsWordsAt (appendFrame e) x p p ws
-      (Function.update ws (e 2) (v ++ delimit w)) []
-      (4 * w.length + 2 * v.length + (delimit w).length + 15)
-      (2 * w.length + 3 * v.length + 2 * (delimit w).length + k + 19) := by
-  have h := (Encodings.frameT.computesTidily (ws (e 0))).appendWorkWord true e x p ws rfl hblank
-  rw [Encodings.frameT_run] at h
-  exact h.mono (by omega) (by omega)
-
 private theorem callback_run {k K : ℕ} {State : Type} {tm : MultiTapeTM k Bool State}
     {w y : List Bool} {t s : ℕ} (h : tm.ComputesTidilyInTimeAndSpace w y t s)
     (e : Fin (k + 3) ↪ Fin K) (x : List Bool) (p : ℕ) (ws : Fin K → List Bool)
@@ -192,9 +176,9 @@ private def frameTapes (s : ℕ) (i : Fin 5) : Fin 3 ↪ Fin (s + 9) :=
     (by decide)).trans (Fin.natAddEmb s)
 
 private noncomputable def prepare (s : ℕ) :=
-  (appendFrame (frameTapes s 0)).seq ((appendFrame (frameTapes s 1)).seq
-    ((appendFrame (frameTapes s 2)).seq ((appendFrame (frameTapes s 3)).seq
-      (appendFrame (frameTapes s 4)))))
+  (appendWorkField true (frameTapes s 0)).seq ((appendWorkField true (frameTapes s 1)).seq
+    ((appendWorkField true (frameTapes s 2)).seq ((appendWorkField true (frameTapes s 3)).seq
+      (appendWorkField true (frameTapes s 4)))))
 
 private def requestFields (r : Request) : Fin 5 → List Bool :=
   ![eDesc r.desc, encUnary r.state, eSym r.input, eSym r.left, eSym r.right]
@@ -202,7 +186,7 @@ private def requestFields (r : Request) : Fin 5 → List Bool :=
 private theorem prepareField_run (s : ℕ) (r : Request) (x : List Bool) (p : ℕ)
     (i : Fin 5) (v : List Bool) :
     let w := requestFields r i
-    TransformsWordsAt (appendFrame (frameTapes s i)) x p p (words s r [] [] v)
+    TransformsWordsAt (appendWorkField true (frameTapes s i)) x p p (words s r [] [] v)
       (words s r [] [] (v ++ delimit w)) []
       (4 * w.length + 2 * v.length + (delimit w).length + 15)
       (2 * w.length + 3 * v.length + 2 * (delimit w).length + (s + 9) + 19) := by
@@ -220,8 +204,8 @@ private theorem prepareField_run (s : ℕ) (r : Request) (x : List Bool) (p : �
     change words s r [] [] v (Fin.natAdd s 8) = []
     rw [words, Fin.append_right]
     rfl
-  have h := appendFrame_run (frameTapes s i) x p (words s r [] [] v) hb
-  simpa only [h₀, h₁, h₂, update_packed] using h
+  have h := appendWorkField_run true (frameTapes s i) x p (words s r [] [] v) hb
+  simpa only [ite_true, h₀, h₁, h₂, update_packed] using h
 
 private theorem prepare_run (s : ℕ) (r : Request) (x : List Bool) (p : ℕ) :
     TransformsWordsAt (prepare s) x p p (words s r [] [] []) (words s r [] [] (eRequest r)) []

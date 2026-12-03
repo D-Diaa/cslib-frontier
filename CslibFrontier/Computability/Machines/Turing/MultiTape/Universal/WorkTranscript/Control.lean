@@ -13,7 +13,6 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.App
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.InputHead
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Bit
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.CopyWord
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.FrameMachines
 import Mathlib.Tactic.FinCases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Option
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.NormalForm
@@ -169,7 +168,7 @@ private def requestTapes (i : Fin 4) : Fin 3 ↪ Fin 6 :=
     (by decide)
 
 private noncomputable abbrev appendRequestFrame (i : Fin 4) :=
-  appendWorkWord (Encodings.frameT.toTM.seq (rewindInput Bool)) true (requestTapes i)
+  appendWorkField true (requestTapes i)
 
 /-- Construct the lookup word from six work registers. The first four hold the
 encoded description, state, input symbol, and read vector. The last two are blank.
@@ -197,12 +196,12 @@ private theorem appendRequestFrame_run (r : Desc × Key) (x v : List Bool) (p : 
   have he : requestWords r v (requestTapes i 0) = w := by
     change requestWords r v (Fin.castAdd 2 i) = _
     fin_cases i <;> rfl
-  have h := (Encodings.frameT.computesTidily w).appendWorkWord true (requestTapes i) x p
-    (requestWords r v) he rfl
-  rw [Encodings.frameT_run] at h
+  have h := appendWorkField_run true (requestTapes i) x p (requestWords r v) rfl
+  dsimp only at h
+  rw [he] at h
   change TransformsWordsAt _ _ _ _ _ (Function.update (requestWords r v) 5 (v ++ delimit w))
-    _ (4 * w.length + 8 + 2 * v.length + (delimit w).length + 7)
-    (0 + 2 * w.length + 3 * v.length + 2 * (delimit w).length + 6 + 19) at h
+    _ (4 * w.length + 2 * v.length + (delimit w).length + 15)
+    (2 * w.length + 3 * v.length + 2 * (delimit w).length + 6 + 19) at h
   rw [requestWords_update] at h
   change TransformsWordsAt _ _ _ _ _ _ _ (6 * w.length + 2 * v.length + 16)
     (6 * w.length + 3 * v.length + 27)
@@ -250,12 +249,6 @@ public theorem prepareLookupRequest_run (r : Desc × Key) (x : List Bool) (p : �
     simp only [List.length_nil, v₂, v₁, v₀, List.length_append, length_delimit]
     omega
 
-/-- The packed request is on the input tape of the word subroutine. Its other selected
-work tapes are blank. -/
-@[expose] public def lookupRegisters (scratch : ℕ) (r : Desc × Key) :
-    Fin (scratch + 3) → List Bool :=
-  Function.update (fun _ => []) (Fin.natAdd (scratch + 1) (0 : Fin 2)) (eLookupRequest r)
-
 /-- A fixed native lookup works on embedded work registers. The input cursor, work-head
 positions and unselected tapes stay where they started. Only the response register changes.
 When the read vector is bounded by the description, so are the time and space of the lookup,
@@ -267,8 +260,8 @@ public theorem exists_lookupAction :
           {x : List Bool} (c : Cfg K Bool Unit x),
           q ≤ descLen d → work.length ≤ d.tapes →
           (∀ o ∈ work, o.getD 0 ≤ descLen d + 1) →
-          (∀ i, c.workTapes (registers i) = tapeOfList (lookupRegisters scratch
-            (d, ⟨q, inp.map (min (descLen d + 1)), work⟩) i)) →
+          (∀ i, c.workTapes (registers i) = tapeOfList (onWordsRegisters scratch
+            (eLookupRequest (d, ⟨q, inp.map (min (descLen d + 1)), work⟩)) i)) →
           (∀ i, c.workTapePos (registers i) = 0) →
           let response := encOption eAct (lookupAction (d, ⟨q, inp, work⟩))
           let size := 8 * (descLen d + 1) ^ 2
@@ -284,29 +277,10 @@ public theorem exists_lookupAction :
   let clipped := inp.map (min (descLen d + 1))
   let r : Desc × Key := (d, ⟨q, clipped, work⟩)
   let response := encOption eAct (lookupAction (d, ⟨q, inp, work⟩))
-  let out := (Fin.last k).castAdd 2
-  let tapes := Function.update c.workTapes (e out) (tapeOfList response)
   have heq : encOption eAct (lookupAction r) = response := by
     exact congrArg (encOption eAct) (lookupAction_clip d q inp work)
-  have hcall := (((htm r).onWords true).words
-    (fun _ => rfl) (fun _ _ _ h => h)).freezeInput x c.inputPos
-  change TransformsWordsAt body x _ _ (lookupRegisters k r)
-    (Function.update (lookupRegisters k r) out (encOption eAct (lookupAction r))) [] _ _ at hcall
-  rw [heq] at hcall
-  have hout (i : Fin (k + 3)) :
-      tapes (e i) = tapeOfList (Function.update (lookupRegisters k r) out response i) := by
-    by_cases h : i = out
-    · subst i
-      simp [tapes]
-    · simp [tapes, Function.update_of_ne h, Function.update_of_ne (e.injective.ne h),
-        hwords i, r, clipped]
-  have hframe (i : Fin K) (hi : i ∉ Set.range e) : tapes i = c.workTapes i :=
-    Function.update_of_ne (fun h => hi ⟨out, h.symm⟩) _ _
-  obtain ⟨pos, hp, hrun⟩ :=
-    hcall.runsBetween_extendTapes e c rfl hwords hhead hout hframe
-  have hp' : pos = c.inputPos := Fin.ext hp
-  subst pos
-  rw [List.append_nil] at hrun
+  have hrun := (htm r).runsBetween_onWords true e c hwords hhead
+  rw [heq] at hrun
   have hclip : clipped.getD 0 ≤ descLen d + 1 := by
     cases inp with
     | none => exact Nat.zero_le _
@@ -372,30 +346,22 @@ public theorem exists_lookupFromFields :
   let r : Desc × Key := (d, ⟨q, inp, work⟩)
   let packed := eLookupRequest r
   let mid := { c with workTapes := Function.update c.workTapes (fields 5) (tapeOfList packed) }
-  have hmid (i : Fin 6) : mid.workTapes (fields i) = tapeOfList (requestWords r packed i) := by
-    change Function.update c.workTapes (fields 5) (tapeOfList packed) (fields i) = _
-    by_cases h : i = 5
-    · subst i
-      simp [requestWords]
-    · rw [Function.update_of_ne (fields.injective.ne h), hfields]
-      rw [← requestWords_update r [] packed, Function.update_of_ne h]
-  obtain ⟨pos, hpos, hprep⟩ := (prepareLookupRequest_run r x c.inputPos.val).runsBetween_extendTapes
-    fields c rfl hfields hheads (tapes := mid.workTapes) hmid
-    (fun _ him => Function.update_of_ne (fun h => him ⟨5, h.symm⟩) _ _)
-  obtain rfl : pos = c.inputPos := Fin.ext hpos
-  rw [List.append_nil] at hprep
+  have hp := prepareLookupRequest_run r x c.inputPos.val
+  dsimp only at hp
+  rw [← requestWords_update r [] packed] at hp
+  have hprep := TransformsWordsAt.runsBetween_update fields c hp hfields hheads
   have hclip : inp.map (min (descLen d + 1)) = inp := by
     cases inp with
     | none => rfl
     | some a => exact congrArg some (min_eq_right hi)
   have hwords (i : Fin (s + 3)) :
-      mid.workTapes (registers i) = tapeOfList (lookupRegisters s r i) := by
+      mid.workTapes (registers i) = tapeOfList (onWordsRegisters s (eLookupRequest r) i) := by
     change Function.update c.workTapes (fields 5) (tapeOfList packed) (registers i) = _
     rw [← hsrc]
     by_cases h : i = Fin.natAdd (s + 1) (0 : Fin 2)
     · subst i
-      simp [lookupRegisters, packed]
-    · simp [lookupRegisters, h, registers.injective.ne h, hblank]
+      simp [onWordsRegisters, packed]
+    · simp [onWordsRegisters, h, registers.injective.ne h, hblank]
   have hrun := hlookup d q inp work mid hq hn hw (by simpa only [hclip] using hwords) hregs
   have hlen := length_lookupRequest_le d q inp work hq hi hn hw
   change packed.length + 1 ≤ _ at hlen

@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelOnWords
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelTransducer
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Cursor
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ExtendCursor
 import Mathlib.Tactic.FinCases
 
 /-! # Running tidy machines on selected work tapes
@@ -54,6 +54,31 @@ public theorem transformsTapes_onWords_embed {k K : ℕ} {Symbol S : Type*}
         simp
       · rw [Function.update_of_ne hj, Function.update_of_ne (e.injective.ne hj)]
     · rw [hx l hl, Function.update_of_ne fun h => hl ⟨_, h.symm⟩]
+
+/-- The selected tapes start blank apart from the input word of `onWords`. -/
+@[expose] public def onWordsRegisters {Symbol : Type*} (k : ℕ) (word : List Symbol) :
+    Fin (k + 3) → List Symbol :=
+  Function.update (fun _ => []) (Fin.natAdd (k + 1) (0 : Fin 2)) word
+
+/-- Run a tidy input-to-output computation on prepared work registers at arbitrary tape
+positions outside the selection. Only the result tape changes. -/
+public theorem ComputesTidilyInTimeAndSpace.runsBetween_onWords {k K : ℕ} {Symbol S : Type*}
+    {tm : MultiTapeTM k Symbol S} {word result : List Symbol} {t s : ℕ}
+    (h : tm.ComputesTidilyInTimeAndSpace word result t s) (mark : Symbol)
+    (e : Fin (k + 3) ↪ Fin K) {x : List Symbol} (c : Cfg K Symbol Unit x)
+    (hwords : ∀ i, c.workTapes (e i) = tapeOfList (onWordsRegisters k word i))
+    (hheads : ∀ i, c.workTapePos (e i) = 0) :
+    RunsBetween ((tm.onWords mark).freezeInput.extendTapes e) c
+      { c with
+        workTapes := Function.update c.workTapes (e ((Fin.last k).castAdd 2)) (tapeOfList result) }
+      (t + result.length + 6)
+      (s + 2 * word.length + 2 * result.length + 3 * k + 18 + (K - (k + 3))) := by
+  let out := (Fin.last k).castAdd 2
+  let ws := onWordsRegisters k word
+  have hcall := ((h.onWords mark).words
+    (fun _ => rfl) (fun _ _ _ h => h)).freezeInput x c.inputPos.val
+  change TransformsWordsAt _ _ _ _ ws (Function.update ws out result) [] _ _ at hcall
+  exact TransformsWordsAt.runsBetween_update e c hcall hwords hheads
 
 /-- Control for a projection from one buffered work word to another. -/
 public abbrev WorkWordProjectionState (Symbol Q : Type*) :=

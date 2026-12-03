@@ -11,7 +11,10 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Ext
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.InputFromTape
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.OutputToTape
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.RunsBetween
+public import Cslib.Computability.Encoding.Delimit
 public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.ForwardWork
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.FrameMachines
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.WordMachines
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Tactic.Step
 import Mathlib.Tactic.FinCases
 
@@ -165,5 +168,42 @@ theorem ComputesTidilyInTimeAndSpace.appendWorkWord {tm : MultiTapeTM 0 Symbol S
     fin_cases j <;> simp [v, e.injective.eq_iff, hsrc, hblank]
   · intro j hj
     exact Function.update_of_ne (fun hj' => hj ⟨2, hj'.symm⟩) _ _
+
+end Turing.MultiTapeTM
+
+end
+
+namespace Turing.MultiTapeTM
+
+variable {k : ℕ}
+
+open Cslib.Encoding in
+/-- Append a field to a packed word, adding a delimiter when requested. -/
+public noncomputable def appendWorkField (framed : Bool) (e : Fin 3 ↪ Fin k) :=
+  appendWorkWord (((if framed then Encodings.frameT else Internal.WordMachines.mapT id).toTM).seq
+    (rewindInput Bool)) true e
+
+open Cslib.Encoding in
+/-- The append preserves all other work words and charges the existing packed prefix. -/
+public theorem appendWorkField_run (framed : Bool) (e : Fin 3 ↪ Fin k) (x : List Bool)
+    (p : ℕ) (ws : Fin k → List Bool) (hblank : ws (e 1) = []) :
+    let source := ws (e 0)
+    let old := ws (e 2)
+    let field := if framed then delimit source else source
+    TransformsWordsAt (appendWorkField framed e) x p p ws
+      (Function.update ws (e 2) (old ++ field)) []
+      (4 * source.length + 2 * old.length + field.length + 15)
+      (2 * source.length + 3 * old.length + 2 * field.length + k + 19) := by
+  let source := ws (e 0)
+  let transducer := if framed then Encodings.frameT else Internal.WordMachines.mapT id
+  have hw : transducer.run transducer.q₀ source = if framed then delimit source else source := by
+    cases framed
+    · change (Internal.WordMachines.mapT id).run () source = source
+      simpa only [List.map_id] using Internal.WordMachines.mapT_run id source
+    · exact Encodings.frameT_run source
+  have h := (transducer.computesTidily source).appendWorkWord true e x p ws rfl hblank
+  dsimp only [source] at hw h ⊢
+  rw [hw] at h
+  exact h.mono (by omega) (by omega)
 
 end Turing.MultiTapeTM

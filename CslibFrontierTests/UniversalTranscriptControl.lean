@@ -10,6 +10,7 @@ module
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WriteTaggedCells
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Control
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.EncodeReads
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Emit
 
 /-!
 # Transcript control checks
@@ -72,5 +73,16 @@ example :
   erw [h]
   decide
 
+
+private def mixedRow : WorkTranscriptRow 2 :=
+  ⟨![none, some 1], ![(some none, -1), (none, 0)]⟩
+
+private def mixedAction : Act := ⟨0, List.ofFn mixedRow.action, none, none⟩
+
+example : taggedRowWord ⟨2, List.ofFn mixedRow.read, some mixedAction⟩ =
+    [true, true, true, false, false, false, false, false, false, false, false, false,
+      true, false, false, false, true, true, true, true, false, false, false, false] := by
+  rw [taggedRowWord_of_row 2 mixedRow mixedAction rfl]
+  decide
 
 end CslibFrontierTests.UniversalTranscriptControl
