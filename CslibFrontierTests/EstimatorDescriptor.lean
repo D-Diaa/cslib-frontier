@@ -1554,8 +1554,11 @@ example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a 
     let t := SourceTour.graph p 3 2 root left back F a
     let inner := SourceTour.atSource (K := 3) o []
     let outer := SourceTour.atSource o [some 2]
+    let reply := SourceTour.oracle p 3 2 root left back F a
     t.pre (1, inner) (.entry (some 2)) = some (0, outer) ∧
       t.pre (1, inner) (.entry (some 0)) = none ∧
       t.step (0, outer) = some (1, inner) ∧
-      t.idx outer = .entry (some 2) ∧ t.mark outer = true ∧ t.mark inner = false := by
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+      t.idx outer = .entry (some 2) ∧ t.mark outer = true ∧ t.mark inner = false ∧
+      reply (.pre inner (.entry (some 2))) 1 = (some (.inr outer), 0) ∧
+      reply (.pre inner (.entry (some 0))) 1 = (none, 1) := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩

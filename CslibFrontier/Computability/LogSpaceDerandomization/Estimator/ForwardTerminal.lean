@@ -100,6 +100,9 @@ in its producing group. The comparison requests validity and individual catalyti
   `TerminalTour.budget_oracle` implements its leaf requests in the common register budget,
   and `TerminalTour.frame_charge` bounds the framed state by the initial clock.
   `TerminalTour.tally_inSpace` computes the saturated count through the shared evaluator.
+* `SourceTour.mem_complete_marks` locates the marked starts at their recovered sources,
+  using supplied reversible lower-row moves. `SourceTour.saved_charge` bounds their
+  encoded suspended queries and replies by the initial clock and the binary cap.
 * `ContributionStack.system_previous_value` resolves the previous ordinal or default
   on the shared stack. `ContributionStack.system_clamped_value` evaluates the default
   or resolves a retained ordinal and clamps the selected update.
@@ -7114,6 +7117,30 @@ inductive Query (K : ℕ) where
 /-- The graph's answer is a count, a new node or rejection. -/
 abbrev Answer (K : ℕ) := Option (ℕ ⊕ Node K)
 
+/-- One framed token with a tag for motion or source. Motion carries its node. A source
+carries the framed origin followed by its list of optional indices. -/
+enc_inductive encNode (K : ℕ) : Node K where
+  | motion : TerminalTour.encNode
+  | source : encExactOrigin, (encList (encOption (encFinite (Fin K))))
+
+/-- One framed token with a motion or source-entry tag followed by the inverse index. -/
+enc_inductive encCandidate (K : ℕ) : Candidate K where
+  | motion : TerminalTour.encCandidate
+  | entry : (encOption (encFinite (Fin K)))
+
+/-- One framed token with a no-op, step or predecessor tag. The predecessor payload frames
+its node before the candidate. A step carries only its node. -/
+enc_inductive encQuery (K : ℕ) : Query K where
+  | nop
+  | step : (encNode K)
+  | pre : (encNode K), (encCandidate K)
+
+/-- The optional answer contains a tagged binary count or a returned node. -/
+abbrev encAnswer (K : ℕ) : Answer K ↪ List Bool := encOption (encSum encNat (encNode K))
+
+/-- The framed phase, counters, node and candidate of a source tour. -/
+abbrev encFrame (K : ℕ) := Tour.encFrame (encNode K) (encCandidate K)
+
 variable {m K : ℕ}
 
 /-- The terminal node at an exact origin after recovering the given enclosing entries. -/
@@ -7577,6 +7604,196 @@ theorem mem_complete_marks (forward : Bool) (y : ℕ) (u : ℕ × Node K) :
     exact hs.mem_marks_of_reach (legal_atSource p rounds N root F ho hlen.le) trivial
       ((mark_atSource p rounds N root left back F a o ts).mpr hlen) hr
       (complete_below p rounds N root left back F a y)
+
+private noncomputable def transition : Query K → ℕ → Option (ℕ × Node K)
+  | .nop, _ => none
+  | .step k, x => (G).step (x, k)
+  | .pre k i, y => (G).pre (y, k) i
+
+/-- Interpret the source and terminal transitions. Rejection preserves the live cursor. -/
+noncomputable def oracle (q : Query K) (x : ℕ) : Answer K × ℕ :=
+  (transition p rounds N root left back F a q x).elim (none, x) fun (y, k) => (some (.inr k), y)
+
+/-- One restoring query realizes each elementary tour operation. -/
+theorem graph_oracle :
+    (G).Oracle LegalSource (fun _ => True) (oracle p rounds N root left back F a) := by
+  have move (v : Option (ℕ × Node K)) (x : ℕ) :
+      let r : Answer K × ℕ := v.elim (none, x) fun (y, k) => (some (.inr k), y)
+      (Tour.answerNode (some r.1)).map (r.2, ·) = v ∧ (v = none → r.2 = x) := by
+    rcases v with _ | ⟨y, k⟩ <;> simp [Tour.answerNode]
+  exact ⟨fun _ => rfl, fun _ _ _ => move _ _, fun _ _ => move _ _⟩
+
+private theorem token_charge (t : Option (Fin K)) :
+    (encOption (encFinite (Fin K)) t).length ≤ K + 1 := by
+  rcases t with _ | i
+  · simp
+  · have h := length_encFinite_lt i
+    rw [Nat.card_fin] at h
+    exact Nat.succ_le_succ h.le
+
+private theorem node_charge (C D : ℕ)
+    (hCD : ∀ {k : TerminalTour.Node}, TerminalTour.Legal p rounds N F.dIn root k →
+      (TerminalTour.encNode k).length ≤ 4 * (C * TerminalFrame.stackClock p rounds N root []) +
+        2 * (D * (TerminalFrame.stackClock p rounds N root [] + 1)) + (encNat F.dIn).length + 5)
+    {k : Node K} (hk : LegalSource k) :
+    (encNode K k).length ≤
+      (16 * C + 8 * D + 2 * (2 * K + 3)) * (TerminalFrame.stackClock p rounds N root [] + 1) +
+        4 * (encNat F.dIn).length + 25 := by
+  let n := TerminalFrame.stackClock p rounds N root []
+  change _ ≤ (16 * C + 8 * D + 2 * (2 * K + 3)) * (n + 1) + 4 * (encNat F.dIn).length + 25
+  rw [Nat.add_mul, Nat.add_mul, Nat.mul_assoc 16, Nat.mul_assoc 8, Nat.mul_assoc 2 (2 * K + 3),
+    Nat.mul_succ C, Nat.mul_succ (2 * K + 3)]
+  cases k with
+  | motion k =>
+    have h := hCD hk
+    change (TerminalTour.encNode k).length ≤ 4 * (C * n) + 2 * (D * (n + 1)) +
+      (encNat F.dIn).length + 5 at h
+    simp only [encNode_apply, encNode_tokens, encNodeTokenEncoding, length_encList, List.map_cons,
+      List.map_nil, List.sum_cons, List.sum_nil, encSum_inl, List.length_cons]
+    omega
+  | source o ts =>
+    obtain ⟨ho, _, ht⟩ := hk
+    have h := hCD ho
+    simp only [TerminalTour.encNode_apply, TerminalTour.encNodePayload, TerminalTour.encNode_toSum,
+      length_encSum, Sum.elim_inl] at h
+    have hclock : o.stack.length ≤ n := origin_length_le p rounds N root F ho
+    have hl := length_encList_le (encOption (encFinite (Fin K))) ts
+      (fun i _ => token_charge i)
+    have hts := Nat.mul_le_mul_right (2 * K + 3) (ht.trans hclock)
+    rw [encNode_apply, encNode_tokens, encNodeTokenEncoding, length_encList]
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, encSum_inr,
+      List.length_cons, length_encPair]
+    change (encExactOrigin o).length + 1 ≤ 4 * (C * n) + 2 * (D * (n + 1)) +
+      (encNat F.dIn).length + 5 at h
+    have he : (2 * K + 3) = 2 * (K + 1) + 1 := by omega
+    rw [he] at hts ⊢
+    rw [Nat.mul_comm (2 * (K + 1) + 1) n]
+    omega
+
+private theorem candidate_charge {k : Node K} {i : Candidate K} (hi : i ∈ (G).cands k)
+    (b : ℕ) (h : ∀ {q : TerminalTour.Node} {c : TerminalTour.Candidate},
+      k = .motion q → c ∈ (TerminalTour.graph F a p rounds N root (fun _ => true)).cands q →
+        (TerminalTour.encCandidate c).length ≤ b) :
+    (encCandidate K i).length ≤ 2 * b + 2 * K + 5 := by
+  cases i with
+  | motion i =>
+    cases k with
+    | source o ts =>
+      exfalso
+      change Candidate.motion i ∈ (if ts.length < o.stack.length then indices K else []) at hi
+      split at hi
+      · simp [indices] at hi
+      · simp at hi
+    | motion k =>
+      have hb := h rfl ((mem_motion_cands p rounds N root left back F a k i).mp hi)
+      simp only [encCandidate_apply, encCandidate_tokens, encCandidateTokenEncoding,
+        length_encList, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, encSum_inl,
+        List.length_cons]
+      omega
+  | entry t =>
+    have ht := token_charge t
+    simp only [encCandidate_apply, encCandidate_tokens, encCandidateTokenEncoding,
+      length_encList, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, encSum_inr,
+      List.length_cons]
+    omega
+
+private theorem query_charge (node index cap : ℕ) {f : Tour.Frame (Node K) (Candidate K)}
+    {q : Query K} (hs : (G).toControl.Saves LegalSource cap f q)
+    (hn : (encNode K f.node).length ≤ node)
+    (hi : ∀ i ∈ (G).cands f.node, (encCandidate K i).length ≤ index) :
+    (encQuery K q).length ≤ 4 * node + 2 * index + 7 := by
+  rcases hs.2 with hq | ⟨i, hgot, hq⟩ | ⟨_, hq⟩
+  · subst q
+    change (encQuery K .nop).length ≤ _
+    rw [show (encQuery K .nop).length = 3 by rfl]
+    omega
+  · subst q
+    have hc := hi i (hs.1.sub i (.inr hgot))
+    change (encQuery K (.pre f.node i)).length ≤ _
+    simp only [encQuery_apply, encQuery_tokens, encQueryTokenEncoding, length_encList,
+      List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, encSum_inr, List.length_cons,
+      length_encPair]
+    omega
+  · subst q
+    change (encQuery K (.step f.node)).length ≤ _
+    simp only [encQuery_apply, encQuery_tokens, encQueryTokenEncoding, length_encList,
+      List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, encSum_inr, encSum_inl,
+      List.length_cons]
+    omega
+
+include inverse in
+private theorem reply_charge (node cap : ℕ) {f : Tour.Frame (Node K) (Candidate K)} {q : Query K}
+    (hs : (G).toControl.Saves LegalSource cap f q)
+    (hn : ∀ k, LegalSource k → (encNode K k).length ≤ node) (x : ℕ) :
+    (encAnswer K (oracle p rounds N root left back F a q x).1).length ≤ node + 2 := by
+  let v := transition p rounds N root left back F a q x
+  have hout {y : ℕ} {k : Node K} (h : v = some (y, k)) : LegalSource k := by
+    have hG := graph_sound p rounds N root left back F a inverse
+    rcases hs.2 with hq | ⟨i, hgot, hq⟩ | ⟨_, hq⟩
+    · subst q
+      change (none : Option (ℕ × Node K)) = some (y, k) at h
+      cases h
+    · subst q
+      exact (hG.pre_legal (x := (y, k)) (y := (x, f.node)) hs.1.node trivial
+        (hs.1.sub i (.inr hgot)) h).1
+    · subst q
+      exact (hG.step_legal (x := (x, f.node)) (y := (y, k)) hs.1.node trivial h).1
+  change (encAnswer K (v.elim (none, x) fun (y, k) => (some (.inr k), y)).1).length ≤ _
+  rcases hv : v with _ | ⟨y, k⟩
+  · change 0 ≤ _
+    exact Nat.zero_le _
+  · have hb := hn k (hout hv)
+    change (encAnswer K (some (.inr k))).length ≤ _
+    simp only [encAnswer, encOption_some, List.length_cons, length_encSum, Sum.elim_inr]
+    omega
+
+/-- The encoded frame, query, reply and stack delimiter fit a common bound in the
+initial clock and binary cap, uniform in the input and the lower row's inverse operations.
+The cursor stays in shared state. -/
+theorem saved_charge :
+    ∃ C : ℕ, ∀ (input : α) (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+      (back : RowCallData m → Fin K → ℕ → Option ℕ),
+      (∀ row x y i, left row x = some (i, y) ↔ back row i y = some x) →
+      ∀ {root : Context m} {cap : ℕ} {f : Tour.Frame (Node K) (Candidate K)}
+        {q : Query K}, root.ValidGroup →
+      (graph p rounds N root left back F input).toControl.Saves
+        (Legal p rounds N F.dIn root) cap f q →
+      ∀ x, (encFrame K f).length + (encQuery K q).length +
+        (encAnswer K (oracle p rounds N root left back F input q x).1).length + 1 ≤
+        C * (TerminalFrame.stackClock p rounds N root [] + 1) + 4 * (encNat (cap + 1)).length := by
+  obtain ⟨C, D, hCD⟩ := TerminalTour.register_charge (m := m) p rounds N F.dIn
+  let A := 16 * C + 8 * D + 2 * (2 * K + 3)
+  let d := (encNat F.dIn).length
+  refine ⟨7 * A + 12 * D + 34 * d + 6 * K + 240,
+    fun input left back inverse {root cap f q} hg hs x => ?_⟩
+  let n := TerminalFrame.stackClock p rounds N root []
+  let b := A * (n + 1) + 4 * d + 25
+  let j := 2 * (D * (n + 1)) + d + 3
+  let i := 2 * j + 2 * K + 5
+  have hn (k : Node K) (hk : Legal p rounds N F.dIn root k) : (encNode K k).length ≤ b :=
+    node_charge p rounds N root F C D (fun hk => (hCD hg hk).1) hk
+  have hi (z : Candidate K) (hz : z ∈ (graph p rounds N root left back F input).cands f.node) :
+      (encCandidate K z).length ≤ i := by
+    refine candidate_charge p rounds N root left back F input hz j ?_
+    rintro k c hk hc
+    have hf := hs.1.node
+    rw [hk] at hf
+    exact (hCD hg hf).2 c hc
+  have hf := hs.1.length_encFrame_le (encNode K) (encCandidate K) b i (hn _ hs.1.node) hi
+  have hq := query_charge p rounds N root left back F input b i cap hs (hn _ hs.1.node) hi
+  have hr := reply_charge p rounds N root left back F input inverse b cap hs hn x
+  refine (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add hf hq) hr) (Nat.le_refl 1)).trans ?_
+  have hd : (34 * d + 6 * K + 240) ≤ (34 * d + 6 * K + 240) * (n + 1) :=
+    Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
+  let E := 34 * d + 6 * K + 240
+  have he : 7 * A + 12 * D + 34 * d + 6 * K + 240 = 7 * A + 12 * D + E := by
+    dsimp only [E]
+    omega
+  change _ ≤ (7 * A + 12 * D + 34 * d + 6 * K + 240) * (n + 1) +
+    4 * (encNat (cap + 1)).length
+  rw [he, Nat.add_mul, Nat.add_mul, Nat.mul_assoc 7, Nat.mul_assoc 12]
+  dsimp only [b, i, j, E]
+  omega
 
 end SourceTour
 
