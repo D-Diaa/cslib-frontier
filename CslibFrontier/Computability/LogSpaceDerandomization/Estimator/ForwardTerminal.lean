@@ -8235,56 +8235,6 @@ private theorem marked_atSource {k : Node K} (hLegal : LegalSource k) (hk : (G).
       | nil => exact False.elim (hLegal.2.1 rfl)
       | cons i ts => exact False.elim (hs ⟨o, i :: ts, rfl⟩)
 
-include inverse in
-/-- The completion tally visits exactly the fully recovered sources that reach its target. -/
-theorem mem_complete_marks (forward : Bool) (y : ℕ) (u : ℕ × Node K) :
-    u ∈ (G).marks forward (2 * TerminalFrame.stackClock p rounds N root [] + 3)
-      (y, .motion (.complete [])) ↔
-      ∃ (x : ℕ) (o : ExactOrigin) (ts : List (Option (Fin K))),
-        u = (x, atSource o ts) ∧ LegalMotion (.source o) ∧ ts.length = o.stack.length ∧
-          (G).Reach (x, atSource o ts) (y, .motion (.complete [])) := by
-  have hs := graph_sound p rounds N root left back F a inverse
-  constructor
-  · intro hm
-    obtain ⟨hm, hk, _, hr⟩ := hs.mem_marks (x := u) (y := (y, .motion (.complete [])))
-      (show LegalSource (.motion (.complete [])) from ⟨root, rfl⟩) trivial hm
-    obtain ⟨o, ts, ht, hlen⟩ := marked_atSource p rounds N root left back F a hk hm
-    have ho := (sourcePart_legal p rounds N root F hk (by rw [ht, sourcePart_atSource])).2
-    have he : u = (u.1, atSource o ts) := Prod.ext rfl ht
-    exact ⟨u.1, o, ts, he, ho, hlen, he ▸ hr⟩
-  · rintro ⟨x, o, ts, rfl, ho, hlen, hr⟩
-    exact hs.mem_marks_of_reach (legal_atSource p rounds N root F ho hlen.le) trivial
-      ((mark_atSource p rounds N root left back F a o ts).mpr hlen) hr
-      (complete_below p rounds N root left back F a y)
-
-open Cslib.StreamArithmetic in
-include inverse in
-/-- A scored mark is a fully recovered source whose prescribed digit stream rounds to the
-queried word and whose motion reaches the target. The stream is evaluated at the outer cursor. -/
-theorem mem_scored_marks (read : Node K → ℕ → ℕ → Dig) (place : ℕ)
-    (forward : Bool) (word y : ℕ) (u : (ℕ × ℕ) × ScoreTerminalTour.Node (Node K)) :
-    let height := 2 * TerminalFrame.stackClock p rounds N root [] + 3
-    let scored := ScoreTerminalTour.tour (G) place read
-    u ∈ scored.marks forward (height + (2 * (place + 5) + 2))
-      ((word, y), .motion (.motion (.complete []))) ↔
-      ∃ (x : ℕ) (o : ExactOrigin) (ts : List (Option (Fin K))),
-        u = ((0, x), .score (atSource o ts) (.suffix 0 0)) ∧
-          LegalMotion (.source o) ∧ ts.length = o.stack.length ∧
-          scoreWord (read (atSource o ts) x) place = word ∧
-          (G).Reach (x, atSource o ts) (y, .motion (.complete [])) := by
-  dsimp only
-  rw [ScoreTerminalTour.mem_marks_motion (G) place read
-    (graph_sound p rounds N root left back F a inverse)
-    (show LegalSource (.motion (.complete [])) from ⟨root, rfl⟩) trivial
-    (complete_below p rounds N root left back F a y) forward u]
-  constructor
-  · rintro ⟨x, k, hk, hlegal, _, hmark, hword, hreach⟩
-    obtain ⟨o, ts, rfl, hlen⟩ := marked_atSource p rounds N root left back F a hlegal hmark
-    have ho := (sourcePart_legal p rounds N root F hlegal (sourcePart_atSource o ts)).2
-    exact ⟨x, o, ts, hk, ho, hlen, hword, hreach⟩
-  · rintro ⟨x, o, ts, rfl, ho, hlen, hword, hreach⟩
-    exact ⟨x, atSource o ts, rfl, legal_atSource p rounds N root F ho hlen.le, trivial,
-      (mark_atSource p rounds N root left back F a o ts).mpr hlen, hword, hreach⟩
 
 private def transition (g : Tour ℕ (Node K) (Candidate K) (Query K) (Answer K)) :
     Query K → ℕ → Option (ℕ × Node K)
@@ -8413,6 +8363,101 @@ theorem retainedGraph_complete_below (read : Context m → TerminalFrame → ℕ
       (2 * TerminalFrame.stackClock p rounds N root [] + 3) (x, .motion (.complete [])) :=
   Tour.Below.guardSteps (G) (matchesChild p rounds N root read)
     (complete_below p rounds N root left back F a x)
+
+include inverse in
+/-- The retained completion tally visits exactly the fully recovered sources whose guarded
+histories reach its target. -/
+theorem mem_complete_marks (ordinal : Context m → TerminalFrame → ℕ → Option ℕ)
+    (forward : Bool) (y : ℕ) (u : ℕ × Node K) :
+    let g := retainedGraph p rounds N root left back F a ordinal
+    u ∈ g.marks forward (2 * TerminalFrame.stackClock p rounds N root [] + 3)
+      (y, .motion (.complete [])) ↔
+      ∃ (x : ℕ) (o : ExactOrigin) (ts : List (Option (Fin K))),
+        u = (x, atSource o ts) ∧ LegalMotion (.source o) ∧ ts.length = o.stack.length ∧
+          g.Reach (x, atSource o ts) (y, .motion (.complete [])) := by
+  have hs := retainedGraph_sound p rounds N root left back F a inverse ordinal
+  constructor
+  · intro hm
+    obtain ⟨hm, hk, _, hr⟩ := hs.mem_marks (x := u) (y := (y, .motion (.complete [])))
+      (show LegalSource (.motion (.complete [])) from ⟨root, rfl⟩) trivial hm
+    obtain ⟨o, ts, ht, hlen⟩ := marked_atSource p rounds N root left back F a hk hm
+    have ho := (sourcePart_legal p rounds N root F hk (by rw [ht, sourcePart_atSource])).2
+    have he : u = (u.1, atSource o ts) := Prod.ext rfl ht
+    exact ⟨u.1, o, ts, he, ho, hlen, he ▸ hr⟩
+  · rintro ⟨x, o, ts, rfl, ho, hlen, hr⟩
+    exact hs.mem_marks_of_reach (legal_atSource p rounds N root F ho hlen.le) trivial
+      ((mark_atSource p rounds N root left back F a o ts).mpr hlen) hr
+      (retainedGraph_complete_below p rounds N root left back F a ordinal y)
+
+open Cslib.StreamArithmetic in
+include inverse in
+/-- A scored mark is a fully recovered source whose prescribed digit stream rounds to the
+queried word and whose guarded history reaches the target. Digits are read at the outer cursor. -/
+theorem mem_scored_marks (ordinal : Context m → TerminalFrame → ℕ → Option ℕ)
+    (read : Node K → ℕ → ℕ → Dig) (place : ℕ)
+    (forward : Bool) (word y : ℕ) (u : (ℕ × ℕ) × ScoreTerminalTour.Node (Node K)) :
+    let height := 2 * TerminalFrame.stackClock p rounds N root [] + 3
+    let g := retainedGraph p rounds N root left back F a ordinal
+    let scored := ScoreTerminalTour.tour g place read
+    u ∈ scored.marks forward (height + (2 * (place + 5) + 2))
+      ((word, y), .motion (.motion (.complete []))) ↔
+      ∃ (x : ℕ) (o : ExactOrigin) (ts : List (Option (Fin K))),
+        u = ((0, x), .score (atSource o ts) (.suffix 0 0)) ∧
+          LegalMotion (.source o) ∧ ts.length = o.stack.length ∧
+          scoreWord (read (atSource o ts) x) place = word ∧
+          g.Reach (x, atSource o ts) (y, .motion (.complete [])) := by
+  dsimp only
+  rw [ScoreTerminalTour.mem_marks_motion
+    (retainedGraph p rounds N root left back F a ordinal) place read
+    (retainedGraph_sound p rounds N root left back F a inverse ordinal)
+    (show LegalSource (.motion (.complete [])) from ⟨root, rfl⟩) trivial
+    (retainedGraph_complete_below p rounds N root left back F a ordinal y) forward u]
+  constructor
+  · rintro ⟨x, k, hk, hlegal, _, hmark, hword, hreach⟩
+    obtain ⟨o, ts, rfl, hlen⟩ := marked_atSource p rounds N root left back F a hlegal hmark
+    have ho := (sourcePart_legal p rounds N root F hlegal (sourcePart_atSource o ts)).2
+    exact ⟨x, o, ts, hk, ho, hlen, hword, hreach⟩
+  · rintro ⟨x, o, ts, rfl, ho, hlen, hword, hreach⟩
+    exact ⟨x, atSource o ts, rfl, legal_atSource p rounds N root F ho hlen.le, trivial,
+      (mark_atSource p rounds N root left back F a o ts).mpr hlen, hword, hreach⟩
+
+open Classical Cslib.StreamArithmetic in
+include inverse in
+/-- Count a bucket of retained sources from a relational description of their guarded histories.
+A source in the bucket needs exactly one eligible history with the prescribed stream. -/
+theorem scored_marks_length {I : Type}
+    (ordinal : Context m → TerminalFrame → ℕ → Option ℕ)
+    (read : Node K → ℕ → ℕ → Dig) (place : ℕ) (forward : Bool) (word y : ℕ)
+    (sources : Finset I) (cursor : I ↪ ℕ) (digits : I → ℕ → Dig)
+    (eligible : ℕ → Node K → Prop)
+    (heligible : ∀ x node, scoreWord (read node x) place = word → eligible x node) :
+    let height := 2 * TerminalFrame.stackClock p rounds N root [] + 3
+    let g := retainedGraph p rounds N root left back F a ordinal
+    let finish := (y, Node.motion (.complete []))
+    let starts (i : I) (node : Node K) : Prop :=
+      LegalSource node ∧ g.mark node = true ∧ g.Reach (cursor i, node) finish ∧
+        eligible (cursor i) node
+    (∀ x node, LegalSource node → g.mark node = true → g.Reach (x, node) finish →
+      eligible x node → ∃ i ∈ sources, x = cursor i) →
+    (∀ i ∈ sources, ∀ node, starts i node → read node (cursor i) = digits i) →
+    (∀ i ∈ sources, scoreWord (digits i) place = word → ∃! node, starts i node) →
+    ((ScoreTerminalTour.tour g place read).marks forward (height + (2 * (place + 5) + 2))
+      ((word, y), .motion (.motion (.complete [])))).length =
+      (sources.filter fun i => scoreWord (digits i) place = word).card := by
+  intro height g finish starts hsource hread hunique
+  refine ScoreTerminalTour.marks_sourceBucket_length_of_starts g place read
+    (retainedGraph_sound p rounds N root left back F a inverse ordinal)
+    (show LegalSource (.motion (.complete [])) from ⟨root, rfl⟩) trivial
+    (retainedGraph_complete_below p rounds N root left back F a ordinal y)
+    sources starts cursor digits eligible ?_ heligible (fun i node hi => hread i hi node)
+    hunique forward
+  intro x node
+  constructor
+  · rintro ⟨hlegal, -, hmark, hreach, he⟩
+    obtain ⟨i, hi, rfl⟩ := hsource x node hlegal hmark hreach he
+    exact ⟨i, hi, rfl, hlegal, hmark, hreach, he⟩
+  · rintro ⟨i, hi, rfl, hlegal, hmark, hreach, he⟩
+    exact ⟨hlegal, trivial, hmark, hreach, he⟩
 
 /-- Interpret the retained source tour. A rejected candidate keeps the cursor at the target. -/
 noncomputable def retainedOracle (read : Context m → TerminalFrame → ℕ → Option ℕ) :

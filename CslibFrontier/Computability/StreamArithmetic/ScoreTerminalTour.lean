@@ -2210,7 +2210,7 @@ open Classical Finset in
 /-- Count a rounded bucket by projecting eligible terminal starts to their sources. Each
 source in the bucket has one accepted start using its prescribed signed-digit stream.
 Both eligibility and the accepted start may depend on the source cursor. -/
-private theorem marks_sourceBucket_length_of_starts {S κ ι φ β X : Type}
+theorem marks_sourceBucket_length_of_starts {S κ ι φ β X : Type}
     (m : Tour S κ ι φ β) (t : ℕ) (read : κ → S → ℕ → Dig)
     {P : κ → Prop} {Q : S → Prop} (ht : m.Sound P Q)
     {h q : ℕ} {y : S} {k : κ} (hk : P k) (hy : Q y) (hb : m.Below h (y, k))
