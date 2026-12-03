@@ -1040,22 +1040,45 @@ private theorem inverseReadData_inSpace :
     | motion => cases c <;> (try cases_type ScoreWordTour.Candidate) <;> rfl
     | score a n => cases n <;> cases c <;> (try cases_type ScoreWordTour.Candidate) <;> rfl
 
-/-- Select the originating port and relative offset of a valid inverse read at the live word.
-The guard returns whether this succeeds. The digit callback uses the selected port and offset. -/
-def inverseProbeOffset (m : Tour S κ ι φ β) (t : ℕ) (q : Request κ ι) (word : ℕ) :
-    Option (κ × ℕ) :=
-  if (inverseReadData q).isSome then digitOffset m t q word else none
+/-- Select the originating port and relative offset of a pending inverse read at the live
+word. The waiting request and word determine the selection. -/
+def inverseProbeOffset (t : ℕ) (q : Request κ ι) (word : ℕ) : Option (κ × ℕ) :=
+  if word = 0 then (inverseReadData q).bind fun (a, i, w, _) =>
+    (ScoreWordTour.checkOffset t i w).map (a, ·)
+  else none
 
-/-- The state-reading guard and the digit dispatcher can compute the selection in space linear
+/-- A nonzero live word prevents an inverse read. -/
+theorem inverseProbeOffset_ne_zero (t : ℕ) (q : Request κ ι) {word : ℕ} (h : word ≠ 0) :
+    inverseProbeOffset t q word = none := by simp [inverseProbeOffset, h]
+
+/-- The state-reading guard and the digit dispatcher compute the selection in space linear
 in the encoded precision, request and live word. -/
-theorem inverseProbeOffset_inSpace
-    (hm : ComputableInSpace m.mark encK encBool fun x => (encK x).length) :
+theorem inverseProbeOffset_inSpace :
     let encIn := encPair encNat (encPair (encRequest κ ι encK encI) encNat)
-    ComputableInSpace (fun (t, q, w) => inverseProbeOffset m t q w)
+    ComputableInSpace (fun (t, q, w) => inverseProbeOffset t q w)
       encIn (encOption (encPair encK encNat)) fun x => (encIn x).length := by
   let eq := encRequest κ ι encK encI
-  exact budget_ite (budget_optionIsSome (budget_comp_linear inverseReadData_inSpace
-    (snd encNat (encPair eq encNat)).fst')) (digitOffset_inSpace m hm) (budget_const none)
+  let ef := encPair encK (encPair encNat (encPair encNat (encFinite Dig)))
+  let eo := encOption (encPair encK encNat)
+  have ht := fst encNat (encPair eq encNat)
+  have hx := snd encNat (encPair eq encNat)
+  have hf := budget_comp_linear inverseReadData_inSpace hx.fst'
+  have hctx := fst encNat ef
+  have hfields := snd encNat ef
+  have hcheck := budget_comp_linear ScoreWordTour.checkOffset_inSpace
+    (budget_prod hctx (budget_prod hfields.snd'.fst' hfields.snd'.snd'.fst'))
+  have hroute := budget_option_pair (budget_optionSome hfields.fst') hcheck
+  have hr := budget_comp_linear (optionElimSnd (budget_const (encB := eo) none) hroute)
+    (budget_prod ht hf)
+  refine (budget_ite (budget_natEq hx.snd' (budget_const 0)) hr (budget_const none)).of_enc_eq ?_
+  rintro ⟨t, q, word⟩
+  by_cases hw : word = 0
+  · cases h : inverseReadData q with
+    | none => simp [eo, inverseProbeOffset, hw, h]
+    | some fields =>
+      obtain ⟨a, i, w, d⟩ := fields
+      cases h' : ScoreWordTour.checkOffset t i w <;> simp [eo, inverseProbeOffset, hw, h, h']
+  · simp [eo, inverseProbeOffset, hw]
 
 private def inverseProbeAnswer (q : Request κ ι) (d : Dig) : Answer κ :=
   (inverseReadData q).bind fun (a, i, w, proposed) =>
@@ -1149,11 +1172,28 @@ noncomputable def inverseProbe :
 /-- For a pending read, the guard checks the live word, the relative offset and the
 shifted-sum bound before selecting the digit. -/
 theorem inverseProbeOffset_pending (a : κ) (i w : ℕ) (d : Dig) (word : ℕ) :
-    inverseProbeOffset m t (.pre (.score a (.pending i w d)) (.score .read)) word =
+    inverseProbeOffset (ι := ι) t (.pre (.score a (.pending i w d)) (.score .read)) word =
       if word = 0 ∧ i < t + 5 ∧ w < ScoreWordTour.sumCount i then some (a, i) else none := by
   by_cases hw : word = 0 <;> by_cases hv : i < t + 5 ∧ w < ScoreWordTour.sumCount i <;>
-    simp [inverseProbeOffset, inverseReadData, digitOffset, route, ScoreWordTour.digitOffset_eq,
-      ScoreWordTour.offsetFields, ScoreWordTour.checkOffset, hw, hv]
+    simp [inverseProbeOffset, inverseReadData, ScoreWordTour.checkOffset, hw, hv]
+
+private theorem digitOffset_of_inverseProbeOffset {q : Request κ ι} {word : ℕ}
+    {a : κ} {i : ℕ} (h : inverseProbeOffset t q word = some (a, i)) :
+    digitOffset m t q word = some (a, i) := by
+  rcases q with _ | k | ⟨k, c⟩
+  · simp [inverseProbeOffset, inverseReadData] at h
+  · simp [inverseProbeOffset, inverseReadData] at h
+  cases k with
+  | motion k => cases c <;> simp [inverseProbeOffset, inverseReadData] at h
+  | score b k =>
+    cases k <;> cases c <;> (try cases_type ScoreWordTour.Candidate) <;>
+      try (simp [inverseProbeOffset, inverseReadData] at h; done)
+    rw [inverseProbeOffset_pending] at h
+    split at h
+    · rename_i hvalid
+      simpa [digitOffset, route, ScoreWordTour.digitOffset_eq, ScoreWordTour.offsetFields,
+        ScoreWordTour.checkOffset, hvalid.1, hvalid.2] using h
+    · cases h
 
 /-- A rejecting guard returns immediately, for any implementation of the digit callback. -/
 theorem inverseProbe_runsTo_reject
@@ -1172,9 +1212,10 @@ when the live guard selects a digit. -/
 theorem inverseProbe_runsTo (motionReply : φ → S → β × S)
     (oracle : InverseProbeRequest → (ℕ × S) → (Bool ⊕ Dig) × (ℕ × S))
     (a : κ) (i w : ℕ) (d : Dig) (s : ℕ × S)
-    (hguard : let q := Request.pre (.score a (.pending i w d)) (.score .read)
-      oracle .guard s = (.inl (inverseProbeOffset m t q s.1).isSome, s))
-    (hdigit : ∀ b j, inverseProbeOffset m t (.pre (.score a (.pending i w d)) (.score .read)) s.1 =
+    (hguard : let q : Request κ ι := .pre (.score a (.pending i w d)) (.score .read)
+      oracle .guard s = (.inl (inverseProbeOffset t q s.1).isSome, s))
+    (hdigit : ∀ b j, inverseProbeOffset (ι := ι) t
+      (.pre (.score a (.pending i w d)) (.score .read)) s.1 =
       some (b, j) → oracle .digit s = (.inr (read b s.2 (t + 4 - j)), s)) :
     let k := inverseProbe (encK := encK) (encI := encI)
     let q := Request.pre (.score a (.pending i w d)) (.score .read)
@@ -1185,7 +1226,7 @@ theorem inverseProbe_runsTo (motionReply : φ → S → β × S)
   change k.raw.RunsTo q oracle (k.start q, none) s (reply m t read motionReply q s) ∧
     (reply m t read motionReply q s).2 = s
   by_cases hv : s.1 = 0 ∧ i < t + 5 ∧ w < ScoreWordTour.sumCount i
-  · have hoff : inverseProbeOffset m t q s.1 = some (a, i) := by
+  · have hoff : inverseProbeOffset t q s.1 = some (a, i) := by
       rw [show q = .pre (.score a (.pending i w d)) (.score .read) from rfl,
         inverseProbeOffset_pending, ite_eq_left hv]
     have hlocal : ScoreWordTour.digitOffset t (.pre (.pending i w d) .read) s.1 = some i := by
@@ -1211,12 +1252,12 @@ theorem inverseProbe_runsTo (motionReply : φ → S → β × S)
     refine ⟨?_, rfl⟩
     refine RawProc.RunsTo.ask (z := false) (q := .guard) rfl (Or.inl ⟨rfl, rfl⟩) ?_
     rw [hguard]
-    change k.raw.RunsTo q oracle (false, some (.inl (inverseProbeOffset m t q s.1).isSome)) s _
+    change k.raw.RunsTo q oracle (false, some (.inl (inverseProbeOffset t q s.1).isSome)) s _
     rw [hoff]
     refine RawProc.RunsTo.ask (z := true) (q := .digit) rfl (Or.inr ⟨rfl, rfl⟩) ?_
     rw [hdigit a i hoff]
     exact RawProc.RunsTo.ret rfl
-  · have hoff : inverseProbeOffset m t q s.1 = none := by
+  · have hoff : inverseProbeOffset t q s.1 = none := by
       rw [show q = .pre (.score a (.pending i w d)) (.score .read) from rfl,
         inverseProbeOffset_pending, ite_eq_right hv]
     have hreply : reply m t read motionReply q s = (none, s) := by
@@ -1262,17 +1303,13 @@ tag length, and five bits for the delimiters, continuation, phase and stack char
 theorem inverseProbe_digit_charge {P : κ → Prop} {K word i tagBits : ℕ} {a : κ}
     {f : Tour.Frame (Node κ) (Candidate ι)} {q : Request κ ι}
     (hs : (tour m t read).toControl.Saves (Legal m t P) K f q)
-    (hd : inverseProbeOffset m t q word = some (a, i)) :
+    (hd : inverseProbeOffset t q word = some (a, i)) :
     word = 0 ∧
       (encFrame encK encI f).length + 1 +
           (2 * (encRequest κ ι encK encI q).length + 2 * tagBits + 5) ≤
         330 * (i + 1) + 24 * (encK a).length + 18 * Nat.card Dig +
           4 * (encNat (K + 1)).length + (encRequest κ ι encK encI q).length + 2 * tagBits + 5 := by
-  have hoff : digitOffset m t q word = some (a, i) := by
-    unfold inverseProbeOffset at hd
-    split at hd
-    · exact hd
-    · cases hd
+  have hoff : digitOffset m t q word = some (a, i) := digitOffset_of_inverseProbeOffset _ _ hd
   obtain ⟨hw, hlen⟩ := digitOffset_saves m t read encK encI hs hoff
   exact ⟨hw, by omega⟩
 
@@ -1680,7 +1717,7 @@ noncomputable abbrev encOtherInput (encP : Par ↪ List Bool) (encK : κ ↪ Lis
 
 private def callback (p : Par) (waiting : Request κ ι) (tag : InverseProbeRequest)
     (s : ℕ × S) : Bool ⊕ Dig :=
-  let offset := inverseProbeOffset (motion p) (place p) waiting s.1
+  let offset := inverseProbeOffset (place p) waiting s.1
   match tag with
   | .guard => .inl offset.isSome
   | .digit => offset.elim (.inl false) fun (b, i) => .inr (readAt p b s.2 (place p + 4 - i))
@@ -1690,7 +1727,7 @@ private def leafReply (p : Par) (waiting : Request κ ι) (q : Call κ ι) (s : 
   match q with
   | .inl _ => (.inl none, s)
   | .inr (.inl q) => ((other p q s).map Sum.inl id)
-  | .inr (.inr tag) => (.inr (callback motion place readAt p waiting tag s), s)
+  | .inr (.inr tag) => (.inr (callback place readAt p waiting tag s), s)
 
 variable {motion place readAt other}
 variable
@@ -1703,43 +1740,19 @@ variable
 
 include hplace in
 private theorem offset_inSpace :
-    ComputableInSpace (fun (p, q, s) => inverseProbeOffset (motion p) (place p) q s.1)
+    ComputableInSpace (fun (p, q, s) => inverseProbeOffset (place p) q s.1)
       (encOtherInput encP encK encI encS) (encOption (encPair encK encNat))
       fun x => (encOtherInput encP encK encI encS x).length := by
   let eq := encRequest κ ι encK encI
   let es := encPair encNat encS
-  let ef := encPair encK (encPair encNat (encPair encNat (encFinite Dig)))
-  let eo := encOption (encPair encK encNat)
   have hp := fst encP (encPair eq es)
   have hx := snd encP (encPair eq es)
-  have hf := budget_comp_linear inverseReadData_inSpace hx.fst'
-  have ht := budget_comp_linear hplace hp
-  have hw := hx.snd'.fst'
-  have hctx := fst (encPair encNat encNat) ef
-  have hfields := snd (encPair encNat encNat) ef
-  have hcheck := budget_comp_linear ScoreWordTour.checkOffset_inSpace
-    (budget_prod hctx.fst' (budget_prod hfields.snd'.fst' hfields.snd'.snd'.fst'))
-  have hroute := budget_ite (budget_decideEq hctx.snd' (budget_const 0))
-    (budget_option_pair (budget_optionSome hfields.fst') hcheck) (budget_const (encB := eo) none)
-  refine (budget_comp_linear (optionElimSnd (budget_const none) hroute)
-    (budget_prod (budget_prod ht hw) hf)).of_enc_eq ?_
-  rintro ⟨p, q, word, cursor⟩
-  dsimp only [Prod.fst, Prod.snd]
-  cases q with
-  | nop | step => rfl
-  | pre node c =>
-    cases node with
-    | motion => cases c <;> (try cases_type ScoreWordTour.Candidate) <;> rfl
-    | score a node =>
-      cases node <;> cases c <;> (try cases_type ScoreWordTour.Candidate) <;> try rfl
-      rename_i i w d
-      rw [inverseProbeOffset_pending]
-      by_cases hw : word = 0 <;> by_cases hv : i < place p + 5 ∧ w < ScoreWordTour.sumCount i <;>
-        simp [inverseReadData, ScoreWordTour.checkOffset, hw, hv]
+  exact budget_comp_linear inverseProbeOffset_inSpace
+    (budget_prod (budget_comp_linear hplace hp) (budget_prod hx.fst' hx.snd'.fst'))
 
 include hplace hdigit in
 private theorem callback_inSpace :
-    ComputableInSpace (fun ((p, waiting, s), tag) => callback motion place readAt p waiting tag s)
+    ComputableInSpace (fun ((p, waiting, s), tag) => callback place readAt p waiting tag s)
       (encPair (encOtherInput encP encK encI encS) (encFinite InverseProbeRequest))
       encInverseProbeReply
       fun x =>
@@ -1748,9 +1761,9 @@ private theorem callback_inSpace :
   let et := encFinite InverseProbeRequest
   let ed := encPair encK encNat
   have hx := fst e et
-  have hoff := offset_inSpace (motion := motion) (encS := encS) (encK := encK) (encI := encI) hplace
+  have hoff := offset_inSpace (encS := encS) (encK := encK) (encI := encI) hplace
   apply finite_cases (branch := fun tag x =>
-    callback motion place readAt x.1.1 x.1.2.1 tag x.1.2.2) (snd e et)
+    callback place readAt x.1.1 x.1.2.1 tag x.1.2.2) (snd e et)
   intro tag
   cases tag with
   | guard =>
@@ -1767,7 +1780,7 @@ private theorem callback_inSpace :
 include hplace hdigit hother in
 private theorem leafReply_inSpace :
     ComputableInSpace
-      (fun ((p, waiting, s), q) => leafReply motion place readAt other p waiting q s)
+      (fun ((p, waiting, s), q) => leafReply place readAt other p waiting q s)
       (encPair (encOtherInput encP encK encI encS) (encCall encK encI))
       (encPair (encReply encK) (encPair encNat encS))
       fun x => (encPair (encOtherInput encP encK encI encS) (encCall encK encI) x).length := by
@@ -1779,7 +1792,7 @@ private theorem leafReply_inSpace :
     (budget_prod hx.fst' (budget_prod (snd e eq) hx.snd'.snd'))
   have h := sumElimSnd (budget_prod (budget_const (.inl none)) (fst e encUnit).snd'.snd')
     (sumElimSnd (budget_prod (budget_sumInl hfallback.fst') hfallback.snd')
-      (budget_prod (budget_sumInr (callback_inSpace (motion := motion) hplace hdigit))
+      (budget_prod (budget_sumInr (callback_inSpace hplace hdigit))
         (fst e et).snd'.snd'))
   exact h.of_enc_eq fun ⟨⟨p, waiting, s⟩, q⟩ => by
     rcases q with u | q | tag <;> rfl
@@ -1801,7 +1814,7 @@ noncomputable def system
   par := fun ((active, _), a) => (init a, scoreRequest active)
   leaf := fun (((active, waiting), registers), a) =>
     let (caller, _) := waiting.headD (.inl (), none)
-    leafReply motion place readAt other (init a) (scoreRequest caller) active registers
+    leafReply place readAt other (init a) (scoreRequest caller) active registers
   kind_space := kind_inSpace
   par_space := by
     let eq := encCall encK encI
@@ -1820,13 +1833,13 @@ noncomputable def system
     have hp := budget_ofInput hinit hcover (.of_le fun _ => Nat.le_add_left _ _)
     have hq := budget_comp_linear scoreRequest_inSpace
       (budget_headD (.inl (), none) regs.fst'.snd').fst'
-    exact budget_comp_linear (leafReply_inSpace (motion := motion) hplace hdigit hother)
+    exact budget_comp_linear (leafReply_inSpace hplace hdigit hother)
       (budget_prod (budget_prod hp (budget_prod hq regs.snd')) regs.fst'.fst')
 
 variable {init}
   (tally : RawProc encP (encRequest κ ι encK encI) (encAnswer encK) (encAnswer encK))
 
-local notation "sys" => system (motion := motion) hplace hdigit hother init hinit tally
+local notation "sys" => system hplace hdigit hother init hinit tally
 
 /-- Suspend the tally at the indicated tour frame. -/
 noncomputable def tallyFrame (z : tally.Z) : (sys).Frame :=
@@ -1874,14 +1887,8 @@ waiting stack. The rejection leaves the live word and cursor intact. -/
 theorem digit_leaf_rejects {a : α} (l : List (sys).Frame) {word : ℕ} (s : S) (hw : word ≠ 0) :
     (sys).leaf (((.inr (.inr .digit), l), (word, s)), a) = (.inr (.inl false), (word, s)) := by
   let q := scoreRequest ((l.headD (.inl (), none)).1)
-  have he : inverseProbeOffset (motion (init a)) (place (init a)) q word = none := by
-    unfold inverseProbeOffset
-    split
-    · cases h : digitOffset (motion (init a)) (place (init a)) q word with
-      | none => rfl
-      | some fields => exact (hw (digitOffset_zero h)).elim
-    · rfl
-  change (Sum.inr (α := Answer κ) (callback motion place readAt (init a) q .digit (word, s)),
+  have he := inverseProbeOffset_ne_zero (place (init a)) q hw
+  change (Sum.inr (α := Answer κ) (callback place readAt (init a) q .digit (word, s)),
     (word, s)) = _
   rw [callback, he]
   rfl
@@ -1903,7 +1910,7 @@ theorem probe_calls {a : α} {l : List (sys).Frame} {W : ℕ} (origin : κ) (i w
       (2 * (encCall encK encI request).length + 7) (.inl result.1, result.2) := by
   intro p q request result
   let k := inverseProbe (encK := encK) (encI := encI)
-  let oracle := fun tag state => (callback motion place readAt p q tag state, state)
+  let oracle := fun tag state => (callback place readAt p q tag state, state)
   let routed (tag : Call κ ι) (state : ℕ × S) : (Answer κ ⊕ (Bool ⊕ Dig)) × (ℕ × S) :=
     match tag with
     | .inr (.inr r) => (Sum.inr (oracle r state).1, state)
@@ -1912,7 +1919,7 @@ theorem probe_calls {a : α} {l : List (sys).Frame} {W : ℕ} (origin : κ) (i w
     refine (inverseProbe_runsTo (encK := encK) (encI := encI)
       (motion p) (place p) (readAt p) motionReply oracle origin i w d s rfl ?_).1
     intro b j hj
-    change (callback motion place readAt p q .digit s, s) = _
+    change (callback place readAt p q .digit s, s) = _
     rw [callback, hj]
     rfl
   have hr : ((sys).proc true).RunsTo (p, q) routed (((sys).proc true).start (p, q), none) s
@@ -1926,7 +1933,7 @@ theorem probe_calls {a : α} {l : List (sys).Frame} {W : ℕ} (origin : κ) (i w
       exact ⟨rfl, rfl⟩
   have hentry : ((sys).encFrame (request, none)).length ≤ W := by
     have h := hprobe false
-    have hf := probe_frame_charge (motion := motion) hplace hdigit hother hinit tally q false
+    have hf := probe_frame_charge hplace hdigit hother hinit tally q false
     change (encPair (encCall encK encI) (encOption (sys).encZ) (request, none)).length ≤ W
     simp only [length_encPair, encOption_none, List.length_nil]
     change 2 * (encCall encK encI (.inr (.inl q))).length + 1 + 0 ≤ W
@@ -1942,7 +1949,7 @@ theorem probe_calls {a : α} {l : List (sys).Frame} {W : ℕ} (origin : κ) (i w
   refine ⟨rfl, 0, ?_, ?_⟩
   · change ((sys).encFrame (savedProbe q z)).length + 1 + 0 ≤ _
     rw [Nat.add_zero]
-    exact probe_charge (motion := motion) hplace hdigit hother hinit tally q z
+    exact probe_charge hplace hdigit hother hinit tally q z
   · exact (sys).calls_leaf rfl (hcallback tag) hstate
 
 /-- The pending inverse read's two edges share one place budget. The tally pays for its own
@@ -1962,10 +1969,10 @@ theorem inverse_read_charges [DecidableEq ι] (cap : Par → ℕ) (P : Par → �
     {f : Tour.Frame (Node κ) (Candidate ι)}
     (hs : (tour (motion p) (place p) (readAt p)).toControl.Saves
       (Legal (motion p) (place p) (P p)) (cap p) f q)
-    (hd : inverseProbeOffset (motion p) (place p) q word = some (origin, i)) (hD : 660 ≤ D) :
+    (hd : inverseProbeOffset (place p) q word = some (origin, i)) (hD : 660 ≤ D) :
     let tally := tallyProc motion readAt place cap P target hcap htarget hview
     let stackSystem :=
-      system (motion := motion) (encS := encS) hplace hdigit hother init hinit tally
+      system (encS := encS) hplace hdigit hother init hinit tally
     let request : Call κ ι := .inr (.inl q)
     let carry := 2 * (encCall encK encI request).length + 7
     let j := place p + 4 - i
@@ -1978,11 +1985,8 @@ theorem inverse_read_charges [DecidableEq ι] (cap : Par → ℕ) (P : Par → �
       (stackSystem.encFrame (probeFrame hplace hdigit hother hinit tally q true)).length + 1 +
           D * j ≤ D * j + carry := by
   intro k system' request carry j z
-  have hoff : digitOffset (motion p) (place p) q word = some (origin, i) := by
-    unfold inverseProbeOffset at hd
-    split at hd
-    · exact hd
-    · cases hd
+  have hoff : digitOffset (motion p) (place p) q word = some (origin, i) :=
+    digitOffset_of_inverseProbeOffset _ _ hd
   obtain ⟨hw, hlen⟩ := digitOffset_saves (motion p) (place p) (readAt p) encK encI hs hoff
   have hi : i ≤ place p + 4 := by
     unfold digitOffset at hoff
@@ -1995,7 +1999,7 @@ theorem inverse_read_charges [DecidableEq ι] (cap : Par → ℕ) (P : Par → �
   have hsplit : D * (place p + 4) = D * j + D * i := by
     rw [← Nat.mul_add, Nat.sub_add_cancel hi]
   have hmul := Nat.mul_le_mul_right i hD
-  have hf := length_tally_frame (motion := motion) hplace hdigit hother hinit k z
+  have hf := length_tally_frame hplace hdigit hother hinit k z
   have hc : carry = 2 * (encRequest κ ι encK encI q).length + 11 := by
     simp only [carry, request, encCall, encSum_inl, encSum_inr, List.length_cons]
     omega
@@ -2003,7 +2007,7 @@ theorem inverse_read_charges [DecidableEq ι] (cap : Par → ℕ) (P : Par → �
   · change (system'.encFrame (tallyFrame hplace hdigit hother hinit k z)).length + 1 ≤
       (encFrame encK encI f).length + 8 at hf
     omega
-  · have hcharge := probe_charge (motion := motion) hplace hdigit hother hinit k q true
+  · have hcharge := probe_charge hplace hdigit hother hinit k q true
     change (system'.encFrame (probeFrame hplace hdigit hother hinit k q true)).length + 1 ≤
       carry at hcharge
     omega

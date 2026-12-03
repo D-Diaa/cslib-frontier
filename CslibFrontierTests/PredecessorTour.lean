@@ -785,32 +785,33 @@ example (encK : Node ↪ List Bool) (encI : Idx ↪ List Bool) :
     let d := toDig 0
     let q : ScoreTerminalTour.Request Node Idx := .pre (.score a (.pending 0 0 d)) (.score .read)
     let probe : InverseProbeRequest → (ℕ × Bool) → (Bool ⊕ Dig) × (ℕ × Bool)
-      | .guard, s => (.inl (inverseProbeOffset flipTour 0 q s.1).isSome, s)
+      | .guard, s => (.inl (inverseProbeOffset 0 q s.1).isSome, s)
       | .digit, (0, x) => (.inr d, (0, x))
       | .digit, (_ + 1, x) => (.inr d, (0, !x))
     k.raw.RunsTo q probe (k.start q, none) (1, false) (none, (1, false)) ∧
       ScoreTerminalTour.reply flipTour 0 (fun _ _ _ => d) flipOracle q (1, false) =
         (none, (1, false)) ∧
-      inverseProbeOffset flipTour 0 q 0 = some (a, 0) ∧
+      inverseProbeOffset 0 q 0 = some (a, 0) ∧
       k.raw.RunsTo q probe (k.start q, none) (0, false)
         (ScoreTerminalTour.reply flipTour 0 (fun _ _ _ => d) flipOracle q (0, false)) := by
   intro k a d q probe
-  have hreject : inverseProbeOffset flipTour 0 q 1 = none := by
-    change inverseProbeOffset flipTour 0 (.pre (.score a (.pending 0 0 d)) (.score .read)) 1 = none
+  have hreject : inverseProbeOffset 0 q 1 = none := by
+    change inverseProbeOffset (ι := Idx) 0
+      (.pre (.score a (.pending 0 0 d)) (.score .read)) 1 = none
     rw [inverseProbeOffset_pending]
     decide
   have hguard : probe .guard (1, false) = (.inl false, (1, false)) := by
-    change (Sum.inl (β := Dig) (inverseProbeOffset flipTour 0 q 1).isSome, (1, false)) = _
+    change (Sum.inl (β := Dig) (inverseProbeOffset 0 q 1).isSome, (1, false)) = _
     rw [hreject]
     rfl
   have hno := inverseProbe_runsTo_reject (encK := encK) (encI := encI) probe q (1, false) hguard
   have hrun := inverseProbe_runsTo (encK := encK) (encI := encI) flipTour 0 (fun _ _ _ => d)
     flipOracle probe a 0 0 d (1, false) rfl (fun b j hj => by
-      change inverseProbeOffset flipTour 0 q 1 = some (b, j) at hj
+      change inverseProbeOffset 0 q 1 = some (b, j) at hj
       rw [hreject] at hj
       cases hj)
   refine ⟨hno, hrun.1.unique hno, ?_, ?_⟩
-  · change inverseProbeOffset flipTour 0 (.pre (.score a (.pending 0 0 d)) (.score .read)) 0 = _
+  · change inverseProbeOffset (ι := Idx) 0 (.pre (.score a (.pending 0 0 d)) (.score .read)) 0 = _
     rw [inverseProbeOffset_pending, ite_eq_left (by decide)]
   · exact (inverseProbe_runsTo flipTour 0 (fun _ _ _ => d) flipOracle probe a 0 0 d
       (0, false) rfl (fun _ _ _ => rfl)).1
@@ -961,13 +962,13 @@ private theorem idleOtherSpace :
   budget_prod (budget_const none) (snd encUnit (encPair idleRequest (encPair encNat encUnit))).snd'
 
 private noncomputable def idleSystem :=
-  system (motion := fun _ => idleMotion) (place := fun _ => 0) (readAt := idleRead)
+  system (place := fun _ => 0) (readAt := idleRead)
     (other := fun _ _ s => (none, s)) (budget_const 0) (budget_const (toDig 0)) idleOtherSpace
     (fun _ : Unit => ()) (budget_const (encIn := encUnit) ()) idleTally
 
 private noncomputable def idleProbeFrame (q : ScoreTerminalTour.Request Unit Unit) (z : Bool) :
     idleSystem.Frame :=
-  probeFrame (motion := fun _ => idleMotion) (place := fun _ => 0) (readAt := idleRead)
+  probeFrame (place := fun _ => 0) (readAt := idleRead)
     (other := fun _ _ s => (none, s)) (budget_const 0) (budget_const (toDig 0)) idleOtherSpace
     (budget_const (encIn := encUnit) ()) idleTally q z
 
@@ -1002,7 +1003,7 @@ example :
         cases z
         · change start ≤ _; omega
         · change resume ≤ _; omega)
-  · exact digit_leaf_rejects (motion := fun _ => idleMotion) (place := fun _ => 0)
+  · exact digit_leaf_rejects (place := fun _ => 0)
       (readAt := idleRead) (other := fun _ _ s => (none, s)) (budget_const 0)
       (budget_const (toDig 0)) idleOtherSpace (budget_const (encIn := encUnit) ()) idleTally
       [idleProbeFrame q true] () (by decide)

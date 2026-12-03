@@ -8,7 +8,7 @@ module
 
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ForwardTerminal
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowOutputProc
-import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowOutputStack
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.InverseScoreProc
 
 /-! # Clamped row replay at the first producing group -/
 
@@ -73,3 +73,35 @@ example :
     entered = ⟨ScheduleContext.root expr cap 95, 17⟩ ∧
       RowOutputStack.step entered row = entered := by
   exact ⟨RowOutputStack.step_entry _ _ (by rfl), rfl⟩
+
+open Cslib.StreamArithmetic Turing.MultiTapeTM RowOutputStack in
+-- A pending inverse read at relative offset four selects digit 95. Direct entry with
+-- a nonzero word rejects even when a score call could mutate both live registers.
+example :
+    let task : RowTaskData 3 := ⟨⟨0, 1, 0, 0, 0, [], []⟩, 0, .bin, false⟩
+    let env : EnvData 3 := fun _ => (fun _ => 0, fun _ => 0)
+    let row : Row 3 := ⟨task, env, ⟨7, 0, 2⟩⟩
+    let owner : Context 3 := ⟨11, 0, some row⟩
+    let origin : SourceTour.Node 3 := .motion (.complete [])
+    let pending : ScoreTerminalTour.Request (SourceTour.Node 3) (SourceTour.Candidate 3) :=
+      .pre (.score origin (.pending 4 0 zeroDig)) (.score .read)
+    let input := inverseScoreInput owner 95 pending
+    let expr := unitRowExpr 8 .auxiliary
+    let prog := inverseScoreProc expr 3 0 3 1 3 .auxiliary 1 8 10
+    let oracle : Unit ⊕ RowOutputStack.Request expr 3 → ℕ × Bool →
+        (Bool ⊕ OrdinalStack.Reply 3) × (ℕ × Bool)
+      | .inl _, s => (.inl (decide (s.1 = 0)), s)
+      | .inr _, s => (.inr (.inl false), (0, !s.2))
+    input = some ((row.query, origin), 95) ∧
+      prog.raw.RunsTo input oracle (prog.start input, none) (1, false)
+        (.inl false, (1, false)) := by
+  intro task env row owner origin pending input expr prog oracle
+  constructor
+  · have hoff : ScoreTerminalTour.inverseProbeOffset 95 pending 0 = some (origin, 4) := by
+      change ScoreTerminalTour.inverseProbeOffset (ι := SourceTour.Candidate 3) 95
+        (.pre (.score origin (.pending 4 0 zeroDig)) (.score .read)) 0 = _
+      rw [ScoreTerminalTour.inverseProbeOffset_pending, ite_eq_left (by decide)]
+    exact inverseScoreInput_of_offset (Context.query_of_row (by rfl)) hoff
+  · simpa only [Nat.one_ne_zero, ↓reduceIte] using inverseScoreProc_runsTo expr
+      3 0 3 1 3 .auxiliary 1 8 10 input (1, false) oracle (fun _ => rfl)
+      (fun _ => zeroDig) (fun _ _ h => (Nat.one_ne_zero h).elim)

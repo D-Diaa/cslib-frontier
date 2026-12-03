@@ -1585,6 +1585,7 @@ public import CslibFrontier.Computability.PointerMachine.Program
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Membership
 public import CslibFrontier.Algorithms.Lean.HousingMarket.TopTradingCycles
 public import CslibFrontier.Computability.WordRAM.Realization.Function
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.InverseScoreProc
 public import CslibFrontier.Computability.Complexity.Problems.BoundedComputation
 public import CslibFrontier.Foundations.NumberTheory.Primality.Witness
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.VertexExtremePoints
